@@ -174,6 +174,20 @@ def test_numeros_de_uma_gravacao_de_verdade(tmp_path):
     assert cursos_robo.problema(cursos_robo.numeros(str(sem_som))) == "a gravação saiu sem o som"
 
 
+def test_a_medida_do_volume_da_aula_longa_tem_o_prazo_pela_duracao(monkeypatch):
+    # Aula de 3h11 (27/11): a medida do volume passou do prazo de sempre (120 s) e saiu vazia. O prazo cresce com a
+    # duração da gravação.
+    prazos = []
+    monkeypatch.setattr(cursos_robo.videos, "tem_audio", lambda arquivo: True)
+    monkeypatch.setattr(cursos_robo.videos, "duracao", lambda arquivo, timeout=30: 11460.0)
+    monkeypatch.setattr(cursos_robo.videos, "volume_do_som",
+                        lambda arquivo, timeout=120: prazos.append(timeout) or -20.04)
+    monkeypatch.setattr(cursos_robo, "brilho", lambda arquivo: 80)
+    assert cursos_robo.numeros("aula.mkv") == {"segundos": 11460, "tem_som": True, "som": -20.0, "brilho": 80}
+    assert prazos == [502]
+    assert cursos_robo.prazo_do_volume(60) == 122 and cursos_robo.prazo_do_volume(0) == 120
+
+
 def test_para_o_claude_grava_a_fala_com_o_segundo_de_cada_trecho(monkeypatch, tmp_path):
     monkeypatch.setattr(cursos_robo.videos, "folhas_de_quadros", lambda arquivo, pasta, maximo: 3)
     monkeypatch.setattr(cursos_robo.videos, "fala_em_trechos",
