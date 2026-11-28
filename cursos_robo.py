@@ -3978,12 +3978,29 @@ NOME_DA_AULA = re.compile(r"\d{8}-\d{6}-c\d{2}-a\d{3}")
 TAMANHO_DO_PACOTE = 40 * 1024 * 1024
 
 
+# A pasta sem o aula.json, que é gravado por último, ainda está sendo escrita pelo ajudante: com o curso o dia todo
+# (P332 1), a exportação roda no meio da gravação, e essa pasta não vai ao pacote nem sai no apagar (sairia pela
+# metade). A que ficou assim por mais de PELA_METADE_ATE, de um processo que parou no meio, vai ao pacote como está
+# (o Claude vê que veio pela metade) e sai no apagar: o disco não guarda pasta esquecida.
+PELA_METADE_ATE = 6 * 3600
+
+
+def _sendo_escrita(caminho, agora=None):
+    """A pasta da aula ainda está sendo escrita: sem o aula.json e mexida há menos de PELA_METADE_ATE."""
+    if os.path.isfile(os.path.join(caminho, "aula.json")):
+        return False
+    mexida = max((os.path.getmtime(os.path.join(raiz, nome)) for raiz, _, nomes in os.walk(caminho) for nome in nomes),
+                 default=os.path.getmtime(caminho))
+    return (time.time() if agora is None else agora) - mexida < PELA_METADE_ATE
+
+
 def aulas_guardadas():
-    """Os nomes das pastas das aulas guardadas, das mais velhas às mais novas."""
+    """Os nomes das pastas das aulas guardadas, das mais velhas às mais novas, sem a que ainda está sendo escrita."""
     if not os.path.isdir(PASTA_DAS_AULAS):
         return []
     return sorted(nome for nome in os.listdir(PASTA_DAS_AULAS)
-                  if NOME_DA_AULA.fullmatch(nome) and os.path.isdir(os.path.join(PASTA_DAS_AULAS, nome)))
+                  if NOME_DA_AULA.fullmatch(nome) and os.path.isdir(os.path.join(PASTA_DAS_AULAS, nome))
+                  and not _sendo_escrita(os.path.join(PASTA_DAS_AULAS, nome)))
 
 
 def guardar_a_aula(arquivo, curso, aula, fim, agora=None):

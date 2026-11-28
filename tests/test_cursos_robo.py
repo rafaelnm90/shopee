@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 
 import pytest
 
@@ -2473,6 +2474,7 @@ def test_pacote_das_aulas_ate_o_tamanho_e_o_apagar_so_das_que_foram(monkeypatch,
     for nome in nomes:
         (pasta / nome).mkdir(parents=True)
         (pasta / nome / "fala.txt").write_bytes(b"x" * 100)
+        (pasta / nome / "aula.json").write_text("{}")
     (pasta / "outra-coisa").mkdir()
     assert cursos_robo.aulas_guardadas() == nomes
     assert cursos_robo.aulas_do_pacote() == nomes[:2]
@@ -2483,6 +2485,32 @@ def test_pacote_das_aulas_ate_o_tamanho_e_o_apagar_so_das_que_foram(monkeypatch,
     assert cursos_robo.aulas_guardadas() == nomes[2:]
 
 
+def test_aula_ainda_sendo_escrita_fica_fora_do_pacote_e_do_apagar(monkeypatch, tmp_path):
+    # P332 1: com o curso o dia todo, o exportar roda no meio da gravação; a pasta que o ajudante ainda escreve (sem o
+    # aula.json, que vem por último) não vai ao pacote nem sai no apagar. A esquecida pela metade há mais de 6 h vai.
+    pasta = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pasta))
+    pronta, esquecida, escrevendo = ("20261128-160000-c04-a001", "20261128-090000-c04-a002",
+                                     "20261128-163000-c04-a003")
+    for nome in (pronta, esquecida, escrevendo):
+        (pasta / nome).mkdir(parents=True)
+        (pasta / nome / "tela_000010.jpg").write_bytes(b"foto")
+    (pasta / pronta / "aula.json").write_text("{}")
+    # As horas dos arquivos vão pelo mesmo relógio da conferência (o --relogio dos testes muda o time.time()).
+    agora = time.time()
+    velho = agora - cursos_robo.PELA_METADE_ATE - 60
+    for nome, hora in ((esquecida, velho), (escrevendo, agora)):
+        for caminho in (pasta / nome / "tela_000010.jpg", pasta / nome):
+            os.utime(caminho, (hora, hora))
+    assert cursos_robo.aulas_guardadas() == [esquecida, pronta]
+    assert cursos_robo.aulas_do_pacote() == [esquecida, pronta]
+    assert cursos_robo.apagar_aulas(escrevendo) == 2
+    assert sorted(os.listdir(pasta)) == [escrevendo]
+    # Terminada (o aula.json gravado), ela vai no próximo pacote.
+    (pasta / escrevendo / "aula.json").write_text("{}")
+    assert cursos_robo.aulas_guardadas() == [escrevendo]
+
+
 def test_aulas_vao_cifradas_e_so_abrem_com_a_chave(monkeypatch, tmp_path):
     from cryptography.fernet import Fernet
     import registro_privado
@@ -2490,6 +2518,7 @@ def test_aulas_vao_cifradas_e_so_abrem_com_a_chave(monkeypatch, tmp_path):
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pasta))
     (pasta / "20261123-230000-c01-a001").mkdir(parents=True)
     (pasta / "20261123-230000-c01-a001" / "fala.txt").write_text("[0.0s] conteúdo da aula")
+    (pasta / "20261123-230000-c01-a001" / "aula.json").write_text("{}")
     chave = Fernet.generate_key()
     monkeypatch.setattr(registro_privado, "chave", lambda: chave)
     texto = cursos_robo.cifrado_das_aulas()
@@ -2508,6 +2537,7 @@ def test_comando_das_aulas_do_workflow_so_com_contagens_e_nomes_de_pasta(monkeyp
     for nome in nomes:
         (pasta / nome).mkdir(parents=True)
         (pasta / nome / "fala.txt").write_text("[0.0s] conteúdo da aula")
+        (pasta / nome / "aula.json").write_text("{}")
     chave = Fernet.generate_key()
     monkeypatch.setattr(registro_privado, "chave", lambda: chave)
 
