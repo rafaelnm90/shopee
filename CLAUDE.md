@@ -197,7 +197,7 @@ python3 -m pytest tests -q --ordem aleatoria --relogio 23:59:30   # como o CI
 - Nunca presumir como um robô deve se comportar:
   - toda escolha que mudaria o que um robô faz, mesmo pequena (ex.: o texto pedido à IA, o formato de um post), vira pergunta ao Rafael no fim do trabalho, como em "Toda pergunta ao Rafael";
   - a parte que depende da resposta não vai ao ar antes dela (o PR espera); o resto segue;
-  - pergunta sem resposta entra na lista do "Lembrete diário: tudo o que o Rafael tem pendente" (`update_trigger`) e sai quando ele responder.
+  - pergunta sem resposta entra na lista do lembrete diário e sai quando ele responder. A lista não tem limite (P328 1): fica nas tarefas "Lembrete diário: a lista, parte N", que nunca disparam (`get_trigger` para ler, `update_trigger` para mudar, uma parte nova quando a de agora passa de 58 mil letras), e a tarefa das 08:47 só manda abri-las.
 - Investigação que depende de esperar o servidor (contagem, log, diagnóstico novo, correção que só se confirma com o uso):
   - o Rafael não precisa lembrar de conferir. Ao subir a mudança, agendar eu mesmo a conferência (`send_later`) para quando o resultado já deve existir (ex.: na manhã seguinte, se o canal posta de dia);
   - na conferência: ler o resultado (inventário, diagnóstico, `/status`) e concluir a causa;
