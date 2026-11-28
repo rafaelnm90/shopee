@@ -3149,3 +3149,69 @@ def test_janela_do_cupom_pela_validade_do_cartao():
     assert ps.janela_do_cupom("Válido em: 2 dias", lido)[0].strftime("%d/%m %H:%M") == "29/11 15:16"
     for estranha in ("", "Válido até 31/02/2026", "Válido até 20/11/2026", "Expira logo"):
         assert ps.janela_do_cupom(estranha, lido) is None
+
+
+# --- A página dos mais vendidos da área de afiliado (P324 1 e P325 1) ---
+
+def _no_dos_mais_vendidos(texto="", caixa=(0, 0, 10, 10), ident="", clicavel=False):
+    x1, y1, x2, y2 = caixa
+    rid = f' resource-id="com.shopee.br:id/{ident}"' if ident else ""
+    return (f'<node text="{texto}"{rid} class="android.view.View" clickable="{"true" if clicavel else "false"}" '
+            f'bounds="[{x1},{y1}][{x2},{y2}]" />')
+
+
+def _pagina_dos_mais_vendidos(*nos):
+    abas = [_no_dos_mais_vendidos("Tendência", (190, 491, 350, 570)),
+            _no_dos_mais_vendidos("Mais Vendidos", (688, 488, 933, 567)),
+            _no_dos_mais_vendidos("Semanal", (45, 648, 197, 685)),
+            _no_dos_mais_vendidos("Todas categorias", (311, 648, 533, 685)),
+            _no_dos_mais_vendidos("Shopee Vídeo", (646, 648, 873, 685))]
+    return ("<hierarchy><node class=\"android.widget.FrameLayout\" bounds=\"[0,0][1080,2400]\">"
+            + "".join(abas + list(nos)) + "</node></hierarchy>")
+
+
+def _produto_da_lista(posicao, topo, nome, vendidos, preco=None, nota=None):
+    nos = [_no_dos_mais_vendidos(str(posicao), (81, topo + 30, 101, topo + 75)),
+           _no_dos_mais_vendidos(nome, (394, topo, 1046, topo + 84)),
+           _no_dos_mais_vendidos(vendidos, (444, topo + 104, 718, topo + 141))]
+    if preco:
+        nos.append(_no_dos_mais_vendidos(preco, (397, topo + 160, 515, topo + 203)))
+    if nota:
+        nos.append(_no_dos_mais_vendidos(nota, (570, topo + 161, 610, topo + 202)))
+    nos += [_no_dos_mais_vendidos(ident="AN_component_IcLikeActiveIcLike_Img", clicavel=True,
+                                  caixa=(870, topo + 271, 915, topo + 316)),
+            _no_dos_mais_vendidos(ident="AN_component_IcShare_Img", clicavel=True,
+                                  caixa=(972, topo + 271, 1017, topo + 316))]
+    return nos
+
+
+def test_lista_dos_mais_vendidos_lida_da_tela_com_os_numeros_do_app():
+    # Como no Motorola (28/11/2026): "18,7mil Itens Vendidos", o preço "a partir de" e a nota com ponto.
+    xml = _pagina_dos_mais_vendidos(
+        *_produto_da_lista(1, 754, "Caneca de Cerâmica Azul 350ml", "18,7mil Itens Vendidos", "R$10,90", "4.8"),
+        *_produto_da_lista(2, 1124, "Cadeira Gamer Reclinável Preta", "1,2mi Itens Vendidos", "R$1.299,00", "4.9"),
+        *_produto_da_lista(3, 1494, "Meia Esportiva Kit 6 Pares", "850 Itens Vendidos", "R$19,99"),
+        # O 4º, cortado embaixo (sem o preço), fica para a leitura depois de rolar.
+        *_produto_da_lista(4, 1864, "Toalha de Banho Gigante", "10mil+ Itens Vendidos"))
+    lista = ps.elementos(xml)
+    assert ps.na_pagina_dos_mais_vendidos(lista)
+    assert ps.itens_dos_mais_vendidos(lista) == {
+        1: {"nome": "Caneca de Cerâmica Azul 350ml", "vendidos": 18700, "preco": 10.9, "nota": 4.8},
+        2: {"nome": "Cadeira Gamer Reclinável Preta", "vendidos": 1200000, "preco": 1299.0, "nota": 4.9},
+        3: {"nome": "Meia Esportiva Kit 6 Pares", "vendidos": 850, "preco": 19.99, "nota": 0}}
+    # Os filtros: o que a linha mostra, o rótulo para abrir as opções e nada de opção com a lista fechada.
+    assert ps.filtro_dos_mais_vendidos(lista, ps.CANAIS_DOS_MAIS_VENDIDOS) == "shopee vídeo"
+    assert ps.filtro_dos_mais_vendidos(lista, ps.PERIODOS_DOS_MAIS_VENDIDOS) == "semanal"
+    assert ps.rotulo_do_filtro(lista, ps.PERIODOS_DOS_MAIS_VENDIDOS) == (121, 666)
+    assert ps.opcao_do_filtro(lista, "Mensal") is None
+    # O coração e o compartilhar de cada produto nunca são tocados, nem pelo explorar.
+    assert ps.proibido_no_ponto(xml, 892, 754 + 293) and ps.proibido_no_ponto(xml, 994, 1124 + 293)
+    assert ps.eh_alvo_proibido("@AN_component_IcLikeActiveIcLike_Img")
+    assert not ps.na_pagina_dos_mais_vendidos(ps.elementos(TELA_EU))
+
+
+def test_passo_dos_mais_vendidos_no_explorar_so_no_horario_do_robo(de_madrugada):
+    assert ps.separar_passos("abrir; mais-vendidos") == [("abrir", ""), ("mais-vendidos", "")]
+    # De madrugada, só o Chrome do curso (P294 1): a Shopee não abre.
+    assert ps.recusa_da_madrugada([("abrir", "curso"), ("mais-vendidos", "")]) == (
+        "de madrugada, só os passos do Chrome do curso (o passo mais-vendidos não)")

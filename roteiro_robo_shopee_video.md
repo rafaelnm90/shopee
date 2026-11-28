@@ -630,6 +630,26 @@ post falam dele (`robo_shopee_video.cupom_do_video`).
 Nas lives, a própria live mostra o cupom dela ("R$ N OFF ... para Lives"), com o botão de
 pegar (`btn_claim_state`), que também nunca se toca.
 
+## Mais Vendidos (a lista da semana pela Shopee Vídeo, mapeada em 28/11/2026, só lendo)
+
+O caminho: **Eu** → **Criadores & Afiliados** → a aba **Oferta** (embaixo; a área abre na
+última aba usada) → **Mais Vendidos**, um pouco abaixo do alto da página (com a página rolada,
+ele fica mais acima). A página abre com as abas **Tendência** e **Mais Vendidos** e, logo
+abaixo delas, a linha dos filtros: o período (**Mensal**, o que ela mostra primeiro), **Todas
+categorias**, o canal (**Todos canais**) e **Todas Faixas de Preço(R$)**. O toque no rótulo do
+período ou do canal abre, embaixo, à esquerda, a lista das opções (**Diário**, **Semanal** e
+**Mensal**; **Todos**, **Shopee Live**, **Shopee Vídeo** e **Mídia Social**), e o toque numa
+opção a escolhe; a página volta aos filtros de antes cada vez que abre. Cada produto ocupa
+uns 370 px: a posição à esquerda (com o "Top" nos 3 primeiros), o nome em até 2 linhas, os
+vendidos ("18,7mil Itens Vendidos"), o preço "a partir de" ("R$10,90") e a nota ("4.8") na
+linha de baixo, a taxa de comissão e, embaixo à direita, o **coração**
+(`AN_component_IcLikeActiveIcLike_Img`) e o **compartilhar** (`AN_component_IcShare_Img`),
+que **nunca se tocam** (os dois estão nos `IDS_PROIBIDOS`), como o próprio produto. O que o
+robô faz (P324 1 e P325 1): uma vez por dia, depois da Saúde do Vídeo e de Meus Cupons, põe o
+canal Shopee Vídeo e o período Semanal e lê a lista rolando, até os 100 primeiros ou o fim
+dela (`robo_shopee_video.ler_os_mais_vendidos`, `ps.itens_dos_mais_vendidos`); o produto
+dela conta 50% a mais na escolha. O passo `mais-vendidos` do explorar faz a mesma leitura.
+
 ## Para voltar
 
 1. **Conta:** testar com um **perfil reserva**, nunca com a conta principal, até

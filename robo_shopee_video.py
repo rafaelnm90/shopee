@@ -3426,14 +3426,14 @@ def de_onde_veio_o_video(video, fonte):
     if video.get("video_ia"):
         # A lista de onde o produto veio (P234 1), quando o andamento do vídeo a diz, e a época (P311 1).
         origem = video["video_ia"].get("origem")
-        epoca = frase_da_epoca(video["video_ia"]["epoca"], "P311 1") if video["video_ia"].get("epoca") else ""
+        epoca = frase_do_bonus(video["video_ia"].get("epoca"), video["video_ia"].get("mais_vendido"), "P311 1")
         return (f"Vídeo: o vídeo de IA do dia, feito no Google Flow com o produto que paga mais por venda "
                 f"({assistente._reais(video.get('valor') or 0)}){f' entre {origem}' if origem else ''}, "
                 f"{SEM_POST_NEM_VIDEO_DE_IA} (P232 1, P234 1 e P312 1).{epoca}\n"
                 f"{flow.legenda_da_producao(video['video_ia'])}")
     if video.get("valor") is not None:
         vendas, nota = video.get("vendas") or 0, video.get("nota") or 0
-        epoca = frase_da_epoca(video["epoca"], "P310 1") if video.get("epoca") else ""
+        epoca = frase_do_bonus(video.get("epoca"), video.get("mais_vendido"), "P310 1")
         return (f"Vídeo: o de maior valor pelas vendas entre os próximos {VIDEOS_NA_ESCOLHA} de {nome_da_fonte} ainda "
                 f"não usados: {assistente._reais(video['valor'])} por venda, {_milhar(vendas)} vendidos (vale "
                 f"{peso_dos_vendidos(vendas)}x) e {_a_nota(nota)} (P194 1 e P308 1).{epoca}")
@@ -3495,6 +3495,20 @@ def frase_da_epoca(nome, pergunta):
     """A frase do aviso que diz que o produto combina com a época (P310 1 e P311 1), com o espaço na frente."""
     return (f" Combina com a época de {nome}: conta como se pagasse {round((BONUS_DA_EPOCA - 1) * 100)}% a mais "
             f"({pergunta}).")
+
+
+def frase_do_bonus(epoca, mais_vendido, pergunta):
+    """
+    As frases do aviso que dizem por que o produto contou a mais na escolha: a época (frase_da_epoca, com a pergunta
+    dela) e a lista dos mais vendidos da semana (P324 1), que não soma com a época. "" sem nenhum dos dois.
+    """
+    frase = frase_da_epoca(epoca, pergunta) if epoca else ""
+    if mais_vendido:
+        frase += (" Está também na lista dos mais vendidos da semana pela Shopee Vídeo, sem somar com a época (P324 1)."
+                  if epoca else
+                  " Está na lista dos mais vendidos da semana pela Shopee Vídeo: conta como se pagasse "
+                  f"{round((BONUS_DOS_MAIS_VENDIDOS - 1) * 100)}% a mais (P324 1).")
+    return frase
 
 
 def _pascoa(ano):
@@ -3612,6 +3626,53 @@ def combinam_com_a_epoca(produtos, agora=None):
     return {str(p["item"]): bool(itens.get(str(p["item"]))) for p in produtos}, epoca
 
 
+# A lista dos mais vendidos da semana pela Shopee Vídeo (P324 1 e P325 1), que o robô lê uma vez por dia na área de
+# afiliado (ler_os_mais_vendidos): na escolha dos próximos vídeos da fonte (P194 1) e na do produto do vídeo de IA
+# (P234 1), o produto que está nela conta como se pagasse BONUS_DOS_MAIS_VENDIDOS vezes mais por venda, sem somar com a
+# época (bonus_da_escolha: o da época e da lista conta uma vez só). Está na lista o produto de mesmo nome (a régua do
+# nome na tela, ps.nome_na_pagina) e de preço a até PRECO_NA_LISTA% do da lista: dois anúncios de nome igual e preço
+# bem diferente são outros produtos. A lista é da semana: vale por DIAS_DA_LISTA dias depois da leitura, e a leitura que
+# para deixa valendo a de antes. Escolha do Rafael (28/11/2026, P324 1 e P325 1): DECISOES.md, Shopee Vídeo.
+CHAVE_DOS_MAIS_VENDIDOS = "shopee_video_mais_vendidos"
+BONUS_DOS_MAIS_VENDIDOS = 1.5
+PRECO_NA_LISTA = 20
+DIAS_DA_LISTA = 7
+
+
+def lista_dos_mais_vendidos(agora=None):
+    """Os produtos da última lista dos mais vendidos ([{posicao, nome, vendidos, preco, nota}]); [] sem ela no prazo."""
+    dados = db.ler_config(CHAVE_DOS_MAIS_VENDIDOS, {}) or {}
+    lido_em = dados.get("lido_em") or ""
+    if not lido_em or lido_em < _momento(agora_br(agora) - timedelta(days=DIAS_DA_LISTA)):
+        return []
+    return list(dados.get("itens") or [])
+
+
+def na_lista_dos_mais_vendidos(nome, preco, lista):
+    """O produto (o nome do anúncio e o preço "a partir de") está na lista dos mais vendidos? Sem o preço, só o nome."""
+    if not nome:
+        return False
+    for item in lista:
+        if not ps.nome_na_pagina(item.get("nome") or "", nome):
+            continue
+        da_lista = assistente._numero(item.get("preco"))
+        if not preco or not da_lista or abs(preco - da_lista) <= da_lista * PRECO_NA_LISTA / 100:
+            return True
+    return False
+
+
+def bonus_da_escolha(epoca, mais_vendido):
+    """Quantas vezes o produto conta na escolha: o bônus da época (P310 1) ou o da lista (P324 1), sem somar os dois."""
+    return max(BONUS_DA_EPOCA if epoca else 1, BONUS_DOS_MAIS_VENDIDOS if mais_vendido else 1)
+
+
+def marcar_os_mais_vendidos(produtos, agora=None):
+    """Os produtos ([{nome, preco, ...}]) com "mais_vendido" (se estão na lista dos mais vendidos de agora) (P324 1)."""
+    lista = lista_dos_mais_vendidos(agora)
+    return [dict(produto, mais_vendido=bool(lista) and na_lista_dos_mais_vendidos(
+        produto.get("nome") or "", assistente._numero(produto.get("preco")), lista)) for produto in produtos]
+
+
 def _produto_do_link_do_video(video):
     """O produto do link do vídeo pela API de afiliado ({nome, preco, comissao, item}), ou None sem a oferta."""
     produtos, _ = asyncio.run(assistente.produtos_do_link(video["link"]))
@@ -3647,7 +3708,8 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
                     melhores.append({"pontos": valor * peso_dos_vendidos(vendas), "valor": valor, "vendas": vendas,
                                      "nota": assistente._numero(produto.get("nota")), "posicao": posicao,
                                      "video": video, "item": str(produto.get("item") or ""),
-                                     "nome": produto.get("nome") or "", "epoca": ""})
+                                     "nome": produto.get("nome") or "", "epoca": "",
+                                     "preco": assistente._numero(produto.get("preco"))})
                 continue
         # O de vários produtos, o sem oferta e o já postado: na vez deles, se nenhum antes paga o mínimo.
         if melhores:
@@ -3664,28 +3726,34 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
         registro_processos.registrar(REGISTRO, PROCESSO_DA_ESCOLHA, "todos abaixo do mínimo",
                                      f"{len(abaixo)} de {len(candidatos)}", ok=None)
         return None, f"os próximos {len(candidatos)} vídeos da fonte pagam menos que o mínimo por venda"
-    # O que combina com a próxima data do comércio vale BONUS_DA_EPOCA vezes mais (P310 1); com um só, nada muda.
+    # O que combina com a próxima data do comércio (P310 1) e o da lista dos mais vendidos da semana (P324 1) valem
+    # mais (bonus_da_escolha, sem somar os dois); com um só, nada muda.
     epoca = None
+    melhores = marcar_os_mais_vendidos(melhores, agora)
     if len(melhores) > 1:
         combinam, epoca = combinam_com_a_epoca([m for m in melhores if m["item"] and m["nome"]], agora)
         for melhor in melhores:
             if combinam.get(melhor["item"]):
-                melhor["pontos"] *= BONUS_DA_EPOCA
                 melhor["epoca"] = epoca[1]
+            melhor["pontos"] *= bonus_da_escolha(melhor["epoca"], melhor["mais_vendido"])
     # A nota abaixo de NOTA_DA_ESCOLHA só entra sem outro de nota boa (P308 1); no empate, o mais novo da fonte.
     de_nota_boa = [melhor for melhor in melhores if melhor["nota"] >= NOTA_DA_ESCOLHA]
     escolhido = max(de_nota_boa or melhores, key=lambda melhor: (melhor["pontos"], -melhor["posicao"]))
     da_epoca = sum(1 for melhor in melhores if melhor["epoca"])
+    da_lista = sum(1 for melhor in melhores if melhor["mais_vendido"])
     registro_processos.registrar(REGISTRO, PROCESSO_DA_ESCOLHA,
                                  "o de maior valor pelos vendidos" + ("" if de_nota_boa else ", sem nota boa")
-                                 + (", da época" if escolhido["epoca"] else ""),
+                                 + (", da época" if escolhido["epoca"] else "")
+                                 + (", dos mais vendidos" if escolhido["mais_vendido"] else ""),
                                  f"o {escolhido['posicao']}º de {len(candidatos)}; {len(abaixo)} abaixo do mínimo; "
                                  f"vale {peso_dos_vendidos(escolhido['vendas'])}x"
                                  + (f"; época: {da_epoca} de {len(melhores)}" if epoca else "")
+                                 + (f"; mais vendidos: {da_lista} de {len(melhores)}" if da_lista else "")
                                  + ("; campeão de volta" if escolhido["item"] in de_volta else ""),
                                  ok=True)
     return dict(escolhido["video"], **{campo: escolhido[campo]
-                                       for campo in ("valor", "vendas", "nota", "posicao", "epoca")}), ""
+                                       for campo in ("valor", "vendas", "nota", "posicao", "epoca",
+                                                     "mais_vendido")}), ""
 
 
 # O Preparar 1 Agora ⚡ que cai num vídeo com problema próprio (em análise na Shopee, a foto do
@@ -4036,9 +4104,9 @@ def candidatos_do_video_de_ia(ofertas, ja_postados, fora=()):
     (os produtos das ofertas que servem para o vídeo de IA, as contagens da peneira) (P234 1). Servem os de nota
     NOTA_MINIMA_DO_VIDEO_DE_IA ou mais, que pagam pelo menos MINIMO_POR_VENDA por venda (o preço "a partir de" vezes a
     comissão), não postados nos últimos 7 dias (ja_postados, P307) e fora dos que tiveram um vídeo gerado nesses dias
-    ou a foto recusada (fora, P312 1): [{item, link, nome, imagem, valor, vendas}], do que paga mais por venda para o
-    que paga menos (no empate, o que vende mais). As contagens ({"lista", "nota", "minimo", "novos"}, cada uma dentro
-    da anterior) vão ao registro.
+    ou a foto recusada (fora, P312 1): [{item, link, nome, imagem, valor, vendas, preco}], do que paga mais por venda
+    para o que paga menos (no empate, o que vende mais). As contagens ({"lista", "nota", "minimo", "novos"}, cada uma
+    dentro da anterior) vão ao registro.
     """
     fora = set(ja_postados) | set(fora)
     vistos, bons = set(), []
@@ -4072,12 +4140,14 @@ def pela_epoca(bons, agora=None):
     """
     (os candidatos do vídeo de IA na ordem com a época, a época ou None) (P311 1): o que combina com a próxima data do
     comércio (combinam_com_a_epoca) conta como se pagasse BONUS_DA_EPOCA vezes mais por venda, como nos vídeos da
-    fonte (P310 1), do que vale mais para o que vale menos (no empate, o que vende mais), cada um com "epoca" (o nome
-    da data, ou ""). Com um só, sem a data no prazo ou sem a resposta da IA, a ordem fica a mesma.
+    fonte (P310 1), e o da lista dos mais vendidos da semana também (P324 1), sem somar os dois (bonus_da_escolha), do
+    que vale mais para o que vale menos (no empate, o que vende mais), cada um com "epoca" (o nome da data, ou "") e
+    "mais_vendido". Sem a data no prazo, sem a resposta da IA e sem a lista, a ordem fica a mesma.
     """
     combinam, epoca = combinam_com_a_epoca(bons, agora) if len(bons) > 1 else ({}, None)
-    marcados = [dict(bom, epoca=epoca[1] if epoca and combinam.get(bom["item"]) else "") for bom in bons]
-    return sorted(marcados, key=lambda bom: (-bom["valor"] * (BONUS_DA_EPOCA if bom["epoca"] else 1),
+    marcados = [dict(bom, epoca=epoca[1] if epoca and combinam.get(bom["item"]) else "")
+                for bom in marcar_os_mais_vendidos(bons, agora)]
+    return sorted(marcados, key=lambda bom: (-bom["valor"] * bonus_da_escolha(bom["epoca"], bom["mais_vendido"]),
                                              -bom["vendas"])), epoca
 
 
@@ -4171,6 +4241,8 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
                + (" (sem a contagem do Espião)" if canais is None else "")
                + (f" ({sem_seguir} link(s) do Espião sem seguir)" if sem_seguir else "")
                + (f"; época: {sum(1 for bom in bons if bom['epoca'])} de {len(bons)}" if epoca else "")
+               + (f"; mais vendidos: {sum(1 for bom in bons if bom['mais_vendido'])} de {len(bons)}"
+                  if any(bom["mais_vendido"] for bom in bons) else "")
                + (f"; {sum(1 for bom in bons if bom['item'] in de_volta)} de volta depois de 7 dias"
                   if any(bom["item"] in de_volta for bom in bons) else ""))
     evitar = flow.evitar_os_recentes(flow.estilos_recentes())
@@ -4205,13 +4277,14 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
             formato = pedido.get("formato")
             _anotar_a_escolha(amostra, "produto escolhido", f"{peneira}; o {posicao}º; do {bom['nivel']}º nível; "
                               + ("da época; " if bom["epoca"] else "")
+                              + ("dos mais vendidos; " if bom["mais_vendido"] else "")
                               + ("de volta; " if bom["item"] in de_volta else "") + f"estilo {pedido['estilo']}"
                               + (f"; formato {formato}" if formato and formato != pedido["estilo"] else "")
                               + (f"; {pedido['duracao_pedida']} s" if pedido.get("duracao_pedida") else "")
                               + (f"; {mudam} pulado(s) pelo que a IA de vídeo muda" if mudam else ""), agora)
             return (dict(pedido, id=f"ia:{agora_br(agora).strftime('%Y-%m-%d')}", item=bom["item"],
                          valor=bom["valor"], posicao=posicao, origem=origem, nivel=bom["nivel"],
-                         filtros=filtros, epoca=bom["epoca"]), origem, True)
+                         filtros=filtros, epoca=bom["epoca"], mais_vendido=bom["mais_vendido"]), origem, True)
         if serve is False:
             recusadas += 1
             flow.lembrar_foto_recusada(bom["item"])
@@ -4412,7 +4485,7 @@ def de_onde_veio_o_produto_do_video_de_ia(atual):
     if not atual.get("origem"):
         return ""
     valor = assistente._reais(atual.get("valor") or 0)
-    epoca = frase_da_epoca(atual["epoca"], "P311 1") if atual.get("epoca") else ""
+    epoca = frase_do_bonus(atual.get("epoca"), atual.get("mais_vendido"), "P311 1")
     if atual.get("nivel") == 2 and atual.get("filtros"):
         return (f"Escolha: o que paga mais por venda ({valor}) entre {atual['origem']} que "
                 f"{texto_dos_filtros(atual['filtros'])}, {SEM_POST_NEM_VIDEO_DE_IA}.{epoca}\n")
@@ -8942,6 +9015,156 @@ def _ler_o_cupom_do_dia_junto(d, agora=None):
                                      agora=agora)
 
 
+# --- A leitura da lista dos mais vendidos da semana pela Shopee Vídeo (P324 1 e P325 1) ---
+# Uma vez por dia, de passagem depois da Saúde do Vídeo e de Meus Cupons, o robô lê na área de afiliado (Eu →
+# Criadores & Afiliados → Oferta → Mais Vendidos) a lista dos mais vendidos, com o canal Shopee Vídeo e o período
+# Semanal nos filtros (a página abre em Todos canais e Mensal), só lendo: rola até MAIS_VENDIDOS_NA_LISTA produtos ou o
+# fim da lista, sem tocar em nenhum produto, no coração ou no compartilhar (ps.IDS_PROIBIDOS). O nome, o preço, os
+# vendidos e a nota de cada um ficam só no banco (CHAVE_DOS_MAIS_VENDIDOS); o registro diz só quantos. A lista vale na
+# escolha (lista_dos_mais_vendidos). Escolha do Rafael (28/11/2026, P324 1 e P325 1): DECISOES.md, Shopee Vídeo.
+CAMINHO_DA_AREA_DE_AFILIADO = [("Eu", 6, "Criadores & Afiliados"), ("Criadores & Afiliados", 8, "Oferta")]
+PROCESSO_DOS_MAIS_VENDIDOS = "mais vendidos: leitura da lista"
+MAIS_VENDIDOS_NA_LISTA = 100
+ROLADAS_NOS_MAIS_VENDIDOS = 45
+# Sem produto novo depois de uma rolada, a lista pode estar carregando os próximos: espera e lê de novo, até estas
+# vezes seguidas, antes de dar a lista por acabada.
+SEM_NOVOS_NOS_MAIS_VENDIDOS = 2
+ESPERA_DOS_MAIS_VENDIDOS = 12
+PERIODO_DA_LISTA = "Semanal"
+CANAL_DA_LISTA = "Shopee Vídeo"
+MOTIVO_SEM_OS_MAIS_VENDIDOS = "a página dos mais vendidos não apareceu na tela"
+MOTIVO_FILTRO_DOS_MAIS_VENDIDOS = "o filtro dos mais vendidos não ficou como o robô pediu"
+
+
+def mais_vendidos_pendente(agora=None):
+    """
+    O robô ainda não tentou ler a lista dos mais vendidos hoje (uma vez por dia)? A lista lida hoje pelo passo do
+    explorar (ps.mais_vendidos_no_explorar) também conta.
+    """
+    dados = db.ler_config(CHAVE_DOS_MAIS_VENDIDOS, {}) or {}
+    hoje = agora_br(agora).strftime("%Y-%m-%d")
+    return not any((dados.get(campo) or "").startswith(hoje) for campo in ("tentado_em", "lido_em"))
+
+
+def _tocar_no_ponto(d, xml, ponto, espera):
+    """O toque num ponto da tela, nunca num proibido (ps.proibido_no_ponto)."""
+    if ps.proibido_no_ponto(xml, *ponto):
+        raise Parada(ps.RECUSA)
+    d.click(*ponto)
+    pausa(espera)
+
+
+def abrir_os_mais_vendidos(d):
+    """
+    A página dos mais vendidos aberta pela área de afiliado: o Eu, Criadores & Afiliados, a aba Oferta (a área abre na
+    última aba usada) e o Mais Vendidos dela, que pode estar mais acima se a página ficou rolada. Parada sem ela.
+    """
+    ir_ao_inicio(d)
+    seguir(d, CAMINHO_DA_AREA_DE_AFILIADO)
+    tocar(d, "Oferta", 4)
+    for _ in range(3):
+        if tem(tela(d), "Mais Vendidos"):
+            break
+        ps.rolar(d, para_cima=True)
+        pausa(2)
+    tocar(d, "Mais Vendidos", 6)
+    for _ in range(ESPERA_DOS_MAIS_VENDIDOS // 3 + 1):
+        if ps.na_pagina_dos_mais_vendidos(ps.elementos(tela(d))):
+            return
+        pausa(3)
+    raise Parada(MOTIVO_SEM_OS_MAIS_VENDIDOS)
+
+
+def _por_o_filtro(d, opcoes, alvo):
+    """
+    O filtro da página (o das opcoes) no alvo: toca no rótulo dele, na linha dos filtros, e na opção da lista que abre
+    embaixo, e confere na linha. Já no alvo, não toca em nada; com outra coisa na linha depois de 2 vezes, Parada.
+    """
+    for _ in range(2):
+        xml = tela(d)
+        lista = ps.elementos(xml)
+        if ps.filtro_dos_mais_vendidos(lista, opcoes) == ps._normal(alvo):
+            return
+        rotulo = ps.rotulo_do_filtro(lista, opcoes)
+        if not rotulo:
+            break
+        _tocar_no_ponto(d, xml, rotulo, 2)
+        xml = tela(d)
+        opcao = ps.opcao_do_filtro(ps.elementos(xml), alvo)
+        if not opcao:
+            break
+        _tocar_no_ponto(d, xml, opcao, 4)
+    if ps.filtro_dos_mais_vendidos(ps.elementos(tela(d)), opcoes) != ps._normal(alvo):
+        raise Parada(MOTIVO_FILTRO_DOS_MAIS_VENDIDOS)
+
+
+def rolar_os_mais_vendidos(d):
+    """
+    Os produtos da lista ({posição: {nome, vendidos, preco, nota}}), rolando até MAIS_VENDIDOS_NA_LISTA ou o fim (a
+    tela que não traz produto novo SEM_NOVOS_NOS_MAIS_VENDIDOS vezes seguidas), até ROLADAS_NOS_MAIS_VENDIDOS roladas.
+    """
+    itens, sem_novos = {}, 0
+    for _ in range(ROLADAS_NOS_MAIS_VENDIDOS + 1):
+        lista = ps.elementos(tela(d))
+        if not ps.na_pagina_dos_mais_vendidos(lista):
+            raise Parada(MOTIVO_SEM_OS_MAIS_VENDIDOS)
+        novos = {posicao: item for posicao, item in ps.itens_dos_mais_vendidos(lista).items() if posicao not in itens}
+        itens.update(novos)
+        if len([p for p in itens if p <= MAIS_VENDIDOS_NA_LISTA]) >= MAIS_VENDIDOS_NA_LISTA:
+            break
+        sem_novos = 0 if novos else sem_novos + 1
+        if sem_novos > SEM_NOVOS_NOS_MAIS_VENDIDOS:
+            break
+        ps.rolar(d)
+        pausa(2 if novos else 4)
+    return {posicao: item for posicao, item in itens.items() if posicao <= MAIS_VENDIDOS_NA_LISTA}
+
+
+def ler_os_mais_vendidos(d, agora=None, tentativa_do_dia=True):
+    """
+    A leitura do dia da lista dos mais vendidos da semana pela Shopee Vídeo (P324 1 e P325 1): abre a página, põe o
+    canal e o período nos filtros, lê a lista, guarda os produtos (CHAVE_DOS_MAIS_VENDIDOS; a lista sem nenhum produto
+    não troca a de antes) e volta ao Eu. A tentativa conta como a do dia mesmo quando para: a lista de antes fica
+    valendo até o prazo dela (DIAS_DA_LISTA). A do passo do explorar (tentativa_do_dia=False) só conta quando lê a
+    lista. Devolve quantos produtos leu.
+    """
+    momento = agora_br(agora)
+    if tentativa_do_dia:
+        db.atualizar_config(CHAVE_DOS_MAIS_VENDIDOS, lambda dados: dados.update(tentado_em=_momento(momento)))
+    abrir_os_mais_vendidos(d)
+    _por_o_filtro(d, ps.CANAIS_DOS_MAIS_VENDIDOS, CANAL_DA_LISTA)
+    _por_o_filtro(d, ps.PERIODOS_DOS_MAIS_VENDIDOS, PERIODO_DA_LISTA)
+    itens = rolar_os_mais_vendidos(d)
+    lidos = [dict(item, posicao=posicao) for posicao, item in sorted(itens.items())]
+    if lidos:
+        db.atualizar_config(CHAVE_DOS_MAIS_VENDIDOS, lambda dados: dados.update(lido_em=_momento(momento),
+                                                                                itens=lidos))
+    primeiro = min(itens) if itens else 0
+    registro_processos.registrar(REGISTRO, PROCESSO_DOS_MAIS_VENDIDOS, "lida" if lidos else "sem produto na lista",
+                                 f"{len(lidos)} produto(s); do {primeiro}º ao {max(itens) if itens else 0}º; "
+                                 f"{CANAL_DA_LISTA}, {PERIODO_DA_LISTA}", ok=bool(lidos), agora=momento)
+    voltar(d, "Eu")
+    return len(lidos)
+
+
+def _ler_os_mais_vendidos_junto(d, agora=None):
+    """A leitura do dia da lista dos mais vendidos, depois de Meus Cupons; o erro não derruba a rodada."""
+    if not mais_vendidos_pendente(agora):
+        return
+    try:
+        ler_os_mais_vendidos(d, agora)
+    except (Parada, Verificacao) as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Não li os mais vendidos: {ps.mascarar(getattr(e, 'motivo', ''))}")
+        registro_processos.registrar(REGISTRO, PROCESSO_DOS_MAIS_VENDIDOS, "parou",
+                                     getattr(e, "motivo", "") or "a Verificação na tela", ok=False, agora=agora)
+        if isinstance(e, Verificacao):
+            raise
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Erro ao ler os mais vendidos: {type(e).__name__}")
+        registro_processos.registrar(REGISTRO, PROCESSO_DOS_MAIS_VENDIDOS, f"erro ({type(e).__name__})", ok=False,
+                                     agora=agora)
+
+
 def medicao_da_capa(agora=None):
     """
     A comparação da capa com chamada (P76) com os vídeos postados nos últimos
@@ -12549,9 +12772,10 @@ def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de
                                                              else ".")
                        + "\n\nTudo em Relatório Geral 📊 → Saúde da Shopee Vídeo 🩺.")
             # De passagem, as visualizações dos vídeos na grade do Perfil (P76) e, uma vez por dia, o cupom do
-            # vídeo em Meus Cupons (P313 1).
+            # vídeo em Meus Cupons (P313 1) e a lista dos mais vendidos da semana (P324 1).
             _anotar_visualizacoes_junto(d, agora)
             _ler_o_cupom_do_dia_junto(d, agora)
+            _ler_os_mais_vendidos_junto(d, agora)
             return resultado
         if acao == "descurtir":
             # A lista só fica limpa se este descurtir chegar ao fim (P27).
