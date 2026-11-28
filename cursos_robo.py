@@ -875,6 +875,37 @@ def porque_deitada(d):
             f"rotação automática {automatica}, rotação do usuário {do_usuario}")
 
 
+ESPERA_DO_MENU = 3
+
+
+def menu_do_curso(d, pausa=None):
+    """
+    O Menu de acessibilidade ligado enquanto o curso grava (P333 1, celular_robo.ligar_o_menu): sem ele, o Chrome 158
+    não monta a página para a leitura da tela. Ligado agora ou sem ligar vai ao registro; já ligado, nada. Devolve o
+    que o ligar_o_menu deu ("" com o curso terminado ou a chave MENU_PARA_O_CURSO desligada).
+    """
+    import celular_robo   # aqui dentro: o celular_robo traz o adb, que o explorar já carrega
+    if not (CURSO_EM_ANDAMENTO and celular_robo.MENU_PARA_O_CURSO):
+        return ""
+    feito = celular_robo.ligar_o_menu(d)
+    if feito == celular_robo.MENU_LIGADO:
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, feito,
+                                     "o Chrome 158 só mostra a página com ele (P333 1)", ok=True)
+        (pausa or time.sleep)(ESPERA_DO_MENU)
+    elif feito != celular_robo.MENU_JA_LIGADO:
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "menu de acessibilidade sem ligar",
+                                     feito or "sem a leitura do celular", ok=False)
+    return feito
+
+
+def reabrir_o_chrome(d, pausa):
+    """O Chrome fechado e aberto de novo (as guias voltam): o que insiste na tela deitada e o da página vazia."""
+    d.app_stop(PACOTE_DO_CHROME)
+    pausa(ESPERA_DO_CHROME)
+    d.app_start(PACOTE_DO_CHROME, wait=True)
+    pausa(ESPERA_DO_CHROME)
+
+
 def chrome_em_pe(d, pausa):
     """
     O Chrome da frente com a tela em pé. Em pé, sem a leitura da rotação ou com outro app na frente, nada muda e
@@ -891,10 +922,7 @@ def chrome_em_pe(d, pausa):
     if rotacao_da_tela(d) not in TELA_DEITADA:
         resultado = CHROME_POSTO_EM_PE
     else:
-        d.app_stop(PACOTE_DO_CHROME)
-        pausa(ESPERA_DO_CHROME)
-        d.app_start(PACOTE_DO_CHROME, wait=True)
-        pausa(ESPERA_DO_CHROME)
+        reabrir_o_chrome(d, pausa)
         resultado = CHROME_REABERTO if rotacao_da_tela(d) not in TELA_DEITADA else CHROME_DEITADO
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, resultado,
                                  f"a rotação da tela era {antes}; {porque}", ok=resultado != CHROME_DEITADO)
@@ -1072,11 +1100,19 @@ def ir_para_o_endereco(d, endereco, pausa=None, entrar=None):
     """
     pausa = pausa or time.sleep
     entrar = entrar or _entrar
-    logado, porque = False, SEM_O_ENDERECO
+    logado, reaberto, porque = False, False, SEM_O_ENDERECO
     for _ in range(VEZES_NA_BARRA):
         tipo, porque, tela = _abrir_pela_barra(d, endereco, pausa)
         if tipo:
             return tipo, porque
+        if porque == EM_BRANCO and not reaberto:
+            # A página que o Chrome não mostra à leitura da tela (a "Visualização na Web" vazia, 28/11/2026): o
+            # Chrome fechado e aberto de novo uma vez, com o Menu de acessibilidade (P333 1), e o endereço de novo.
+            reaberto = True
+            menu_do_curso(d, pausa)
+            reabrir_o_chrome(d, pausa)
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, CHROME_REABERTO, EM_BRANCO, ok=True)
+            continue
         if porque == SEM_A_EDICAO or porque.startswith(SEM_A_ESCRITA):
             # A barra não abriu a edição ou não mostrou o endereço: com a página de antes como estava, de novo.
             continue
@@ -4354,6 +4390,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "posta em pé",
                                                  "rotação automática desligada", ok=True)
                     pausa(ESPERA_DA_TELA_EM_PE)
+                menu_do_curso(d, pausa)
                 chrome = chrome_em_pe(d, pausa)
                 if chrome == CHROME_DEITADO:
                     motivo = CHROME_DEITADO
