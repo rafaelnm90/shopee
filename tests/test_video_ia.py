@@ -91,6 +91,47 @@ def test_as_contagens_da_lista_da_sonda():
     assert video_ia.contagens_da_lista([], set(), lambda p, c: 0, 2.0)[1].endswith("vendas (mediana): - | nota (mediana): -")
 
 
+async def _sem_espera(valor):
+    return valor
+
+
+def test_a_sonda_das_ofertas_da_shopee_so_mostra_contagens_e_se_a_isca_converte(monkeypatch, capsys):
+    # P327 2: as ofertas da própria Shopee (shopeeOfferV2) podem dar a página dos cupons do dia sem o celular. A sonda
+    # conta as ofertas e diz se a 1ª de cupom ativa converte com a etiqueta do canal e a da isca; nenhum nome nem link
+    # vai ao log.
+    agora = 2_000_000_000
+    ofertas = [{"offerName": "Cupons Secretos do Dia", "offerType": 1, "periodStartTime": agora - 10,
+                "periodEndTime": agora + 10, "originalLink": "https://loja.exemplo/m/cupons-secretos"},
+               {"offerName": "Moda Rara", "offerType": 2, "periodStartTime": agora - 10, "periodEndTime": agora - 5,
+                "originalLink": "https://loja.exemplo/m/moda"}]
+    pedidos, conversoes = [], []
+
+    async def pedir(argumentos):
+        pedidos.append(argumentos)
+        return (ofertas, "") if "keyword" not in argumentos else ([], "código 10.020: Invalid argument")
+
+    async def converter(link, etiquetas, avisar_falha=True):
+        conversoes.append((link, etiquetas))
+        return "https://s.shopee.com.br/isca-exemplo"
+    monkeypatch.setattr(video_ia, "pedir_ofertas", pedir)
+    monkeypatch.setattr(video_ia.api_shopee, "converter_link_shopee", converter)
+    video_ia.sondar_ofertas(agora)
+    saida = capsys.readouterr().out
+    assert "== ofertas da Shopee, sem palavra: 2 oferta(s)" in saida
+    assert ("   ativas agora: 1 | de cupom no nome: 1 (ativas: 1) | coleção: 1, categoria: 1 | com o endereço da "
+            "página: 2") in saida
+    assert "== ofertas da Shopee, com a palavra cupom: a API recusou (código 10.020: Invalid argument)" in saida
+    assert "== Isca de cupons (P327 2): a 1ª oferta de cupom ativa converte em link de afiliado" in saida
+    assert conversoes == [("https://loja.exemplo/m/cupons-secretos", ["canalafiliados", "isca"])]
+    for privado in ("Secretos", "Moda", "loja.exemplo", "isca-exemplo"):
+        assert privado not in saida
+    # Sem oferta de cupom ativa, nada é convertido.
+    ofertas[0]["periodEndTime"] = agora - 1
+    conversoes.clear()
+    video_ia.sondar_ofertas(agora)
+    assert "nenhuma oferta de cupom ativa com o endereço da página" in capsys.readouterr().out and not conversoes
+
+
 def test_a_sonda_dos_produtos_so_mostra_contagens_no_log(monkeypatch, capsys):
     pedidos = []
 
@@ -108,6 +149,8 @@ def test_a_sonda_dos_produtos_so_mostra_contagens_no_log(monkeypatch, capsys):
 
     monkeypatch.setattr(video_ia, "pedir_lista", pedir_lista)
     monkeypatch.setattr(video_ia.api_shopee, "ofertas_em_alta_shopee", em_alta)
+    # As ofertas da Shopee (P327 2) também ficam sem a API de verdade.
+    monkeypatch.setattr(video_ia, "pedir_ofertas", lambda argumentos: _sem_espera(([], "")))
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
     video_ia.db.salvar_config("achadinhos_config", {"nichos": [{"nome": "Casa", "keywords": ["organizador secreto", "x"]},
                                                               {"nome": "Vazio", "keywords": []},
