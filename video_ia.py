@@ -11,7 +11,8 @@ modelo, estados e números; o nome do produto, a foto e o vídeo vão só no pri
 
     python3 video_ia.py modelos   # os modelos de vídeo que a chave do Google enxerga
     python3 video_ia.py testar    # 1 vídeo de teste do próximo produto da fonte, no privado
-    python3 video_ia.py produtos  # o que a API de afiliado devolve para o produto do vídeo de IA (P234 1)
+    python3 video_ia.py produtos  # o que a API de afiliado devolve para o produto do vídeo de IA (P234 1) e as
+                                  # ofertas da Shopee para a isca de cupons (P327 2)
 """
 import asyncio
 import json
@@ -192,6 +193,11 @@ async def pedir_lista(argumentos, extra=""):
     respondeu. O erro de sistema da Shopee tenta de novo, como na busca de ofertas.
     """
     consulta = f"query {{ productOfferV2({argumentos}) {{ nodes {{ {CAMPOS_DA_SONDA} }}{extra} }} }}"
+    return await _pedir_a_api(consulta, "productOfferV2")
+
+
+async def _pedir_a_api(consulta, raiz):
+    """(nós, erro, tem próxima página) da consulta à API de afiliado, com as novas tentativas no erro de sistema."""
     for tentativa in range(1, TENTATIVAS_DA_SONDA + 1):
         # A assinatura leva a hora: cada tentativa assina de novo.
         headers, corpo = api_shopee.gerar_headers_e_payload({"query": consulta})
@@ -211,9 +217,75 @@ async def pedir_lista(argumentos, extra=""):
             return [], erro_da_api(erros), None
         if estado != 200:
             return [], f"status {estado}", None
-        lista = ((dados or {}).get("data") or {}).get("productOfferV2") or {}
+        lista = ((dados or {}).get("data") or {}).get(raiz) or {}
         return lista.get("nodes") or [], "", (lista.get("pageInfo") or {}).get("hasNextPage")
     return [], "sem resposta", None
+
+
+# As ofertas da própria Shopee (shopeeOfferV2): as páginas de campanha, como a dos cupons do dia, que a isca de cupons
+# da P327 2 pode usar sem o celular. Na sonda, só contagens e o "converte" ou "não converte": nenhum nome de oferta nem
+# link vai ao log, que é público.
+CAMPOS_DAS_OFERTAS = "offerName offerType periodStartTime periodEndTime originalLink"
+BUSCAS_DAS_OFERTAS = (("ofertas da Shopee, sem palavra", "limit: 50"),
+                      ("ofertas da Shopee, com a palavra cupom", 'keyword: "cupom", limit: 50'))
+PALAVRAS_DE_CUPOM = ("cupom", "cupons", "cupon", "voucher")
+ETIQUETAS_DA_ISCA_NA_SONDA = (api_shopee.ETIQUETA_CANAL_AFILIADOS, "isca")
+
+
+async def pedir_ofertas(argumentos):
+    """(ofertas, erro) do shopeeOfferV2 com esses argumentos, como pedir_lista."""
+    consulta = f"query {{ shopeeOfferV2({argumentos}) {{ nodes {{ {CAMPOS_DAS_OFERTAS} }} }} }}"
+    ofertas, erro, _ = await _pedir_a_api(consulta, "shopeeOfferV2")
+    return ofertas, erro
+
+
+def oferta_de_cupom(oferta):
+    nome = str(oferta.get("offerName") or "").lower()
+    return any(palavra in nome for palavra in PALAVRAS_DE_CUPOM)
+
+
+def oferta_ativa(oferta, agora):
+    try:
+        inicio, fim = int(oferta.get("periodStartTime") or 0), int(oferta.get("periodEndTime") or 0)
+    except (TypeError, ValueError):
+        return False
+    return inicio <= agora and (not fim or agora <= fim)
+
+
+def contagens_das_ofertas(ofertas, agora):
+    """A linha de uma busca de ofertas da sonda, só com números: ativas, de cupom no nome, os tipos e o link."""
+    cupons = [oferta for oferta in ofertas if oferta_de_cupom(oferta)]
+    tipos = [str(oferta.get("offerType")) for oferta in ofertas]
+    return (f"   ativas agora: {sum(oferta_ativa(o, agora) for o in ofertas)} | de cupom no nome: {len(cupons)} "
+            f"(ativas: {sum(oferta_ativa(o, agora) for o in cupons)}) | coleção: {tipos.count('1')}, categoria: "
+            f"{tipos.count('2')} | com o endereço da página: {sum(bool(o.get('originalLink')) for o in ofertas)}")
+
+
+def sondar_ofertas(agora=None):
+    """
+    As ofertas da Shopee para a isca de cupons (P327 2): o que a API devolve, sem palavra e com a palavra cupom, e se
+    o endereço da 1ª oferta de cupom ativa converte em link de afiliado com a etiqueta do canal e a da isca.
+    """
+    agora = int(time.time() if agora is None else agora)
+    cupom = None
+    for rotulo, argumentos in BUSCAS_DAS_OFERTAS:
+        ofertas, erro = asyncio.run(pedir_ofertas(argumentos))
+        if erro:
+            print(f"== {rotulo}: a API recusou ({erro})")
+            continue
+        print(f"== {rotulo}: {len(ofertas)} oferta(s)")
+        print(contagens_das_ofertas(ofertas, agora))
+        cupom = cupom or next((o for o in ofertas if oferta_de_cupom(o) and oferta_ativa(o, agora)
+                               and o.get("originalLink")), None)
+    if cupom is None:
+        print("== Isca de cupons (P327 2): nenhuma oferta de cupom ativa com o endereço da página")
+        return
+    original = cupom["originalLink"]
+    link = asyncio.run(api_shopee.converter_link_shopee(original, list(ETIQUETAS_DA_ISCA_NA_SONDA),
+                                                        avisar_falha=False))
+    convertido = bool(link) and link != original and "s.shopee" in link
+    print(f"== Isca de cupons (P327 2): a 1ª oferta de cupom ativa {'converte' if convertido else 'não converte'} "
+          "em link de afiliado")
 
 
 def contagens_da_lista(produtos, ja_postados, valor_por_venda, minimo):
@@ -320,6 +392,7 @@ def sondar_produtos():
         for linha in contagens_da_lista(produtos, ja_postados, robo.valor_por_venda, robo.MINIMO_POR_VENDA):
             print(linha)
     print(f"== A escolha do robô agora: {escolha_do_robo(robo, ja_postados)}")
+    sondar_ofertas()
     return 0
 
 
