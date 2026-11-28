@@ -5,8 +5,11 @@ name: Aulas do curso (gravadas pelo celular do robô, cifradas)
 # estudar. Só roda à mão. Ações:
 #   exportar  leva as aulas mais velhas, cifradas pelo servidor, ao ramo aulas-curso (um
 #             commit só, trocado a cada exportação), num pacote de até 40 MB, com o mapa
-#             das aulas (a lista de cada curso, sem os endereços);
+#             das aulas (a lista de cada curso, sem os endereços); a aula maior que o
+#             pacote vai em partes, uma por exportação (o nome dela com o número da
+#             última folha da parte);
 #   apagar    depois de lido: apaga do servidor as aulas que foram no pacote, e o ramo;
+#             de uma parte, só as folhas dela (a aula fica até a última parte);
 #   conferir  o check do Claude: as aulas de "aulas" (os números da lista de cada curso,
 #             ex.: 4:15,16;5:2-35) vistas inteiras, conferidas e com algo aprendido;
 #   refazer   as aulas de "aulas" voltam para a noite gravar de novo, inteiras.
