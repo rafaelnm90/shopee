@@ -7385,8 +7385,47 @@ def test_sem_o_link_do_post_o_video_nao_vai_ao_canal_e_o_rafael_fica_sabendo(avi
     assert _resultado_no_registro() == ("de fora - sem o link do post", 0)
 
 
+def test_pedido_ao_canal_leva_a_nota_e_os_vendidos_de_cada_produto_na_ordem_dos_links(monkeypatch, avisos, tmp_path):
+    # P326 2: ao deixar o pedido, o robô lê na API a nota e os vendidos de cada produto, na ordem dos links; o que a API
+    # não dá fica sem os números. O registro conta só quantos vão com eles no post (nota 4,5 e 100 vendidos ou mais).
+    numeros = {"https://shopee.com.br/product/1/2": (4.8, 18234), "https://shopee.com.br/product/1/3": (4.1, 50)}
+    lidos = []
+
+    async def nota_e_vendidos(endereco):
+        lidos.append(endereco)
+        return numeros.get(endereco)
+    monkeypatch.setattr(robo, "produtos_para_o_canal", lambda rascunho: [
+        ("https://s.shopee.com.br/canal-2", "https://shopee.com.br/product/1/2"),
+        ("https://s.shopee.com.br/canal-3", "https://shopee.com.br/product/1/3"),
+        ("https://s.shopee.com.br/canal-4", "https://shopee.com.br/product/1/4")])
+    monkeypatch.setattr(robo.api_shopee, "nota_e_vendidos", nota_e_vendidos)
+    LEVAR_AO_CANAL(_postado_com_video(tmp_path), LINK_DO_POST)
+    [pedido] = robo.pedidos_do_canal.pendentes()
+    assert pedido["links"] == ["https://s.shopee.com.br/canal-2", "https://s.shopee.com.br/canal-3",
+                               "https://s.shopee.com.br/canal-4"]
+    assert pedido["numeros"] == [[4.8, 18234], [4.1, 50], None] and len(lidos) == 3
+    assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?",
+                     robo.PROCESSO_DO_CANAL) == ("pedido", "com a nota e os vendidos: 1 de 3", 1)
+
+
+def test_links_do_canal_e_os_enderecos_dos_produtos_saem_juntos_sem_repetir(monkeypatch):
+    # O mesmo link convertido duas vezes (o produto a mais igual ao do vídeo) vai uma vez só, com o endereço dele.
+    async def destino(link):
+        return "https://shopee.com.br/product/1/9"
+
+    async def converter(endereco, etiqueta, avisar_falha=True):
+        return "canal:9"
+    monkeypatch.setattr(robo, "link_para_converter", destino)
+    monkeypatch.setattr(robo.api_shopee, "converter_link_shopee", converter)
+    rascunho = {"link": "https://s.shopee.com.br/a", "produtos": ["A", "A"],
+                "mais_produtos": [{"nome": "A", "link": "https://s.shopee.com.br/b", "endereco": ""}]}
+    assert robo.produtos_para_o_canal(rascunho) == [("canal:9", "https://shopee.com.br/product/1/9")]
+    assert robo.links_para_o_canal(rascunho) == ["canal:9"]
+
+
 def test_erro_ao_guardar_o_pedido_avisa_sem_derrubar_o_post(monkeypatch, avisos, tmp_path):
-    monkeypatch.setattr(robo, "links_para_o_canal", lambda rascunho: ["https://s.shopee.com.br/canal1"])
+    monkeypatch.setattr(robo, "produtos_para_o_canal",
+                        lambda rascunho: [("https://s.shopee.com.br/canal1", "https://shopee.com.br/product/1/2")])
     rascunho = robo.pegar(_rascunho("postado", arquivo=str(tmp_path / "sumiu.mp4")))
     LEVAR_AO_CANAL(rascunho, LINK_DO_POST)
     assert robo.pedidos_do_canal.pendentes() == []

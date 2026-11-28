@@ -531,10 +531,10 @@ def canal(bm, monkeypatch, tmp_path):
     monkeypatch.setattr(bm, "converter_link_shopee", converter)
     bm.salvar_contador(7)
 
-    def pedir(links=LINKS, produto="Copo Térmico Inox Com Tampa 500ml Para Café", ident=5):
+    def pedir(links=LINKS, produto="Copo Térmico Inox Com Tampa 500ml Para Café", ident=5, numeros=None):
         video = tmp_path / f"rascunho_{ident}.mp4"
         video.write_bytes(f"video aprovado {ident}".encode())
-        return pedidos_do_canal.pedir(ident, str(video), LINK_DO_POST, links, produto)
+        return pedidos_do_canal.pedir(ident, str(video), LINK_DO_POST, links, produto, numeros=numeros)
 
     estado.pedir, estado.pedidos = pedir, pedidos_do_canal
     return estado
@@ -556,6 +556,20 @@ def test_video_do_robo_entra_na_fila_do_canal_com_o_numero_e_o_padrao(bm, canal)
     assert len(canal.avisos) == 1 and "Vídeo #7</b>" in canal.avisos[0] and "Publica" in canal.avisos[0]
     assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?",
                      bm.PROCESSO_ROBO_NO_CANAL) == ("na fila", bm.LINK_DO_POST_CONVERTIDO, 1)
+
+
+def test_video_do_robo_vai_ao_canal_com_a_nota_e_os_vendidos_de_cada_produto(bm, canal):
+    # P326 2: a nota e os vendidos que o robô leu na API vão embaixo do título (os do produto principal) e ao lado de
+    # cada link dos produtos; o produto com nota abaixo de 4,5 fica sem os números.
+    import legendas
+    canal.pedir(numeros=[(4.8, 18234), (4.2, 900)])
+    rodar(bm.levar_videos_do_robo_ao_canal())
+    legenda = consultar("SELECT legenda FROM fila_postagens")[0]
+    prova = "⭐ 4,8 · 18 mil vendidos"
+    assert legenda == legendas.legenda_do_canal("Vídeo 7\n📦 Item: Copo Térmico", shopee=(POST_CONVERTIDO, LINKS),
+                                                destaque=prova, provas=[prova, ""])
+    assert legenda.startswith(f"<b>Vídeo 7 | 📦 Item: Copo Térmico</b>\n{prova}\n")
+    assert f"👉 1º: {LINKS[0]} ({prova})\n👉 2º: {LINKS[1]}\n" in legenda
 
 
 def test_link_do_post_que_a_api_nao_converte_vai_como_o_app_copiou(bm, canal):
@@ -652,6 +666,18 @@ def test_video_do_robo_vai_ao_grupo_publico_na_janela_com_o_link_do_grupo(bm, ca
     # A volta seguinte não manda de novo.
     rodar(bm.levar_videos_do_robo_ao_canal())
     assert len(publico.enviados) == 1
+
+
+def test_video_do_robo_vai_ao_grupo_publico_com_a_nota_e_os_vendidos_do_produto_principal(bm, canal, publico,
+                                                                                            relogio):
+    # P326 2: no Grupo Público, a nota e os vendidos do produto principal embaixo do nome.
+    import legendas
+    relogio("15:00")
+    canal.pedir(numeros=[(4.8, 18234), (4.9, 500)])
+    rodar(bm.levar_videos_do_robo_ao_canal())
+    [(_, _, legenda, _)] = publico.enviados
+    assert legenda == legendas.legenda_grupo_publico("@Rafaelnm", "Copo Térmico", link_shopee=POST_DO_GRUPO,
+                                                     prova="⭐ 4,8 · 18 mil vendidos")
 
 
 def test_video_postado_antes_da_janela_espera_ela_abrir_e_os_que_esperam_saem_espacados(bm, canal, publico,
