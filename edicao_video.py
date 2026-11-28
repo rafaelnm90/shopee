@@ -1317,23 +1317,32 @@ SEM_RESPOSTA_DAS_LETRAS = "a IA não respondeu"
 LETRAS_ANOTADAS = {COM_LETRAS: "1", SEM_LETRAS: "0"}
 
 
-def _json_das_fotos(prompt, imagens):
-    """O JSON (dict) que a IA responde vendo as fotos [(bytes, tipo)], ou None sem resposta que sirva."""
+def _resposta_das_fotos(prompt, imagens):
+    """O texto que a IA responde vendo as fotos [(bytes, tipo)]; "" sem resposta, também quando o pedido falha."""
     import asyncio
-    import json
-    import re
 
     import api_gemini
     try:
-        resposta = asyncio.run(api_gemini.gerar_texto_gemini(prompt, imagens=imagens))
+        return asyncio.run(api_gemini.gerar_texto_gemini(prompt, imagens=imagens)) or ""
     except Exception:
-        resposta = None
-    achado = re.search(r"\{.*\}", resposta or "", re.S)
+        return ""
+
+
+def _json_do_texto(texto):
+    """O JSON (dict) do texto da IA, ou None quando ele não traz um que sirva."""
+    import json
+    import re
+    achado = re.search(r"\{.*\}", texto or "", re.S)
     try:
         dados = json.loads(achado.group(0)) if achado else None
     except ValueError:
         dados = None
     return dados if isinstance(dados, dict) else None
+
+
+def _json_das_fotos(prompt, imagens):
+    """O JSON (dict) que a IA responde vendo as fotos [(bytes, tipo)], ou None sem resposta que sirva."""
+    return _json_do_texto(_resposta_das_fotos(prompt, imagens))
 
 
 def letras_da_foto(foto):
@@ -2331,6 +2340,10 @@ PROMPT_DO_ALTO = (
 PROCESSO_DO_ALTO = "edição do vídeo: alto conferido nos quadros"
 ALTO_LIVRE, ALTO_OCUPADO, ALTO_LIVRE_EM_PARTE = "livre", "ocupado", "livre em parte"
 ALTO_SEM_RESPOSTA = "a 2ª pergunta ficou sem resposta"
+# Por que ela ficou sem resposta, no detalhe do registro (textos fixos), para a falha mostrar a causa.
+ALTO_SEM_OS_QUADROS = "um quadro do vídeo não saiu"
+ALTO_SEM_A_IA = "a IA não respondeu"
+ALTO_FORA_DO_FORMATO = "a resposta veio fora do formato"
 
 
 def caixa_do_alto(lado=MINIATURA_A_DIREITA):
@@ -2394,7 +2407,8 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome=""):
     quando a IA não disse). Muda textos["lugares_nos_momentos"] só com a resposta e devolve (conferidos, livres,
     discordou): quantos momentos foram conferidos, em quantos o alto estava livre nos quadros (None sem a
     resposta) e em quantos a 1ª resposta discordou dos quadros ({"livre": dados como livres e cobertos nos quadros,
-    "ocupado": dados como ocupados e livres nos quadros}); (0, 0, {}) sem nada a conferir.
+    "ocupado": dados como ocupados e livres nos quadros}; sem a resposta, {"motivo": ALTO_SEM_OS_QUADROS,
+    ALTO_SEM_A_IA ou ALTO_FORA_DO_FORMATO}); (0, 0, {}) sem nada a conferir.
     """
     alto = "alto_direita" if lado == MINIATURA_A_ESQUERDA else "alto_esquerda"
     momentos = []
@@ -2418,13 +2432,15 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome=""):
     for (inicio, fim, _livres), caixa in conferidos:
         imagem = _quadros_do_momento(video, inicio, fim, caixa)
         if imagem is None:
-            return len(conferidos), None, {}
+            return len(conferidos), None, {"motivo": ALTO_SEM_OS_QUADROS}
         imagens.append((imagem, "image/jpeg"))
-    resposta = _json_das_fotos(PROMPT_DO_ALTO.format(quadros=QUADROS_DO_ALTO, nome=nome or "o produto anunciado"),
-                               imagens) or {}
-    cobre = resposta.get("cobre")
+    texto = _resposta_das_fotos(PROMPT_DO_ALTO.format(quadros=QUADROS_DO_ALTO, nome=nome or "o produto anunciado"),
+                                imagens)
+    if not texto.strip():
+        return len(conferidos), None, {"motivo": ALTO_SEM_A_IA}
+    cobre = (_json_do_texto(texto) or {}).get("cobre")
     if not isinstance(cobre, list) or len(cobre) != len(conferidos) or not all(isinstance(c, bool) for c in cobre):
-        return len(conferidos), None, {}
+        return len(conferidos), None, {"motivo": ALTO_FORA_DO_FORMATO}
     discordou = {"livre": 0, "ocupado": 0}
     for (momento, _caixa), coberto in zip(conferidos, cobre):
         if coberto and alto in momento[2]:
@@ -2440,10 +2456,12 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome=""):
 def resultado_do_alto(conferidos, livres, discordou=None):
     """
     (resultado, detalhe) da 2ª pergunta do alto, para o registro (PROCESSO_DO_ALTO): só textos fixos e números, com
-    os momentos em que a 1ª resposta da IA discordou dos quadros (discordou, o de conferir_o_alto), quando algum.
+    os momentos em que a 1ª resposta da IA discordou dos quadros (discordou, o de conferir_o_alto), quando algum, e,
+    sem a resposta, o porquê, quando veio.
     """
     if livres is None:
-        return ALTO_SEM_RESPOSTA, f"{conferidos} momento(s) a conferir"
+        motivo = (discordou or {}).get("motivo")
+        return ALTO_SEM_RESPOSTA, f"{conferidos} momento(s) a conferir" + (f"; {motivo}" if motivo else "")
     resultado = ALTO_LIVRE if livres == conferidos else ALTO_OCUPADO if not livres else ALTO_LIVRE_EM_PARTE
     detalhe = f"{livres} de {conferidos} momento(s) com o alto livre nos quadros"
     if (discordou or {}).get("livre"):
