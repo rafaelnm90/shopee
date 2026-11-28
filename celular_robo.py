@@ -1072,6 +1072,105 @@ POSTA_EM_PE = "posta em pé"
 NAO_FICOU_EM_PE = "não ficou em pé"
 
 
+# O Chrome 158 (atualizado no celular do robô em 28/11/2026, à tarde) deixou de montar o conteúdo da página para a
+# leitura da tela da automação do Android (o UiAutomation do uiautomator2) quando nenhum serviço de acessibilidade
+# está ligado: a "Visualização na Web" vem vazia, e a noite do curso não vê a aula. Com um serviço de acessibilidade
+# do próprio Android ligado, o Chrome volta a montar a página. P333 1: o Menu de acessibilidade (não fala nem muda os
+# toques) fica ligado pelo servidor só enquanto o curso grava (MENU_PARA_O_CURSO) e sai antes de o robô da Shopee
+# usar o celular e no fim do curso; o que já estava ligado antes fica como estava (a chave guarda só o que o servidor
+# ligou).
+MENU_PARA_O_CURSO = True
+MENUS_DE_ACESSIBILIDADE = (
+    "com.android.systemui.accessibility.accessibilitymenu/"
+    "com.android.systemui.accessibility.accessibilitymenu.AccessibilityMenuService",
+    "com.google.android.marvin.talkback/"
+    "com.google.android.accessibility.accessibilitymenu.AccessibilityMenuService",
+)
+CHAVE_DO_MENU = "celular_menu_de_acessibilidade"
+MENU_LIGADO = "menu de acessibilidade ligado"
+MENU_JA_LIGADO = "menu de acessibilidade já ligado"
+MENU_DESLIGADO = "menu de acessibilidade desligado"
+SEM_O_MENU = "sem o menu de acessibilidade no celular"
+
+
+def _por_extenso(componente, pacote):
+    """O componente com a classe inteira (o Android escreve "pacote/.Classe" quando a classe começa pelo pacote)."""
+    return f"{pacote}/{pacote}{componente.split('/', 1)[1]}" if "/." in componente else componente
+
+
+def servicos_ligados(d=None):
+    """Os serviços de acessibilidade ligados no celular, com a classe inteira; None sem a leitura."""
+    saida = _no_celular(d, ["settings", "get", "secure", "enabled_accessibility_services"])
+    if saida is None:
+        return None
+    return [_por_extenso(s, s.split("/", 1)[0]) for s in saida.strip().split(":")
+            if "/" in s and s.strip() != "null"]
+
+
+def servicos_instalados(d=None):
+    """Os serviços de acessibilidade instalados no celular, com a classe inteira; None sem a leitura."""
+    saida = _no_celular(d, ["cmd", "package", "query-services", "--brief", "-a",
+                            "android.accessibilityservice.AccessibilityService"])
+    if saida is None:
+        return None
+    return [_por_extenso(linha.strip(), linha.strip().split("/", 1)[0]) for linha in saida.splitlines()
+            if re.fullmatch(r"[\w.]+/[\w.$]+", linha.strip())]
+
+
+def ligar_o_menu(d=None):
+    """
+    O Menu de acessibilidade ligado para o Chrome montar a página (P333 1), junto dos serviços que já estavam ligados.
+    MENU_LIGADO quando o servidor ligou agora, MENU_JA_LIGADO, SEM_O_MENU sem nenhum dos menus instalado, ou None sem
+    a leitura. A chave guarda o menu e se a acessibilidade estava desligada antes, para o desligar_o_menu devolver
+    tudo como estava.
+    """
+    ligados, instalados = servicos_ligados(d), servicos_instalados(d)
+    if ligados is None or instalados is None:
+        return None
+    if not instalados:
+        # Sem a lista do Android (o query-services de versões antigas): o pacote do menu instalado vale.
+        instalados = [m for m in MENUS_DE_ACESSIBILIDADE
+                      if (_no_celular(d, ["pm", "path", m.split("/", 1)[0]]) or "").startswith("package:")]
+    menu = next((m for m in MENUS_DE_ACESSIBILIDADE if m in instalados), "")
+    if not menu:
+        return SEM_O_MENU
+    if menu in ligados:
+        return MENU_JA_LIGADO
+    antes = (_no_celular(d, ["settings", "get", "secure", "accessibility_enabled"]) or "").strip()
+    db.salvar_config(CHAVE_DO_MENU, {"menu": menu, "acessibilidade_antes": antes or "0",
+                                      "em": datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M:%S")})
+    _no_celular(d, ["settings", "put", "secure", "enabled_accessibility_services", ":".join(ligados + [menu])])
+    _no_celular(d, ["settings", "put", "secure", "accessibility_enabled", "1"])
+    return MENU_LIGADO if menu in (servicos_ligados(d) or []) else None
+
+
+def desligar_o_menu(d=None):
+    """
+    O Menu de acessibilidade que o servidor ligou para o curso sai (antes de o robô da Shopee usar o celular e no fim
+    do curso), e os outros serviços ficam como estavam. MENU_DESLIGADO quando saiu agora, "" sem nada a fazer, ou None
+    sem a leitura (a chave fica, e a próxima vez tenta de novo).
+    """
+    guardado = db.ler_config(CHAVE_DO_MENU, {}) or {}
+    if not guardado.get("menu"):
+        return ""
+    ligados = servicos_ligados(d)
+    if ligados is None:
+        return None
+    if guardado["menu"] in ligados:
+        resto = [s for s in ligados if s != guardado["menu"]]
+        if resto:
+            _no_celular(d, ["settings", "put", "secure", "enabled_accessibility_services", ":".join(resto)])
+        else:
+            _no_celular(d, ["settings", "delete", "secure", "enabled_accessibility_services"])
+        if not resto and guardado.get("acessibilidade_antes") == "0":
+            _no_celular(d, ["settings", "put", "secure", "accessibility_enabled", "0"])
+        depois = servicos_ligados(d)
+        if depois is None or guardado["menu"] in depois:
+            return None
+    db.salvar_config(CHAVE_DO_MENU, {})
+    return MENU_DESLIGADO
+
+
 def _no_celular(d, partes):
     """O que um comando no celular escreveu, pelo d do uiautomator2 ou, sem ele, pelo adb; None sem resposta."""
     if d is not None:

@@ -1167,6 +1167,7 @@ class SiteDoCurso(CelularDoVolume):
         self.escrito, self.barra_em_foco, self.toques = edicao_aberta, edicao_aberta is not None, []
         self.teclado = self.barra_em_foco
         self.na_frente, self.abre_o_chrome, self.abertos = na_frente, abre_o_chrome, []
+        self.fechados = []
         self.autoplay, self.escreve, self.completa, self.rotulo_no_texto = autoplay, escreve, completa, rotulo_no_texto
         self.aberturas, self.gravando, self.teclas = [], False, []
         self.baixa, self.aviso_do_download, self.aviso = baixa, aviso, 0
@@ -1359,6 +1360,12 @@ class SiteDoCurso(CelularDoVolume):
         else:
             return False
         return True
+
+    def app_stop(self, pacote):
+        # O Chrome fechado (a página vazia, P333 1): a guia fica, e o endereço vai de novo.
+        self.fechados.append(pacote)
+        if self.na_frente == pacote:
+            self.na_frente = "com.motorola.launcher3"
 
     def app_start(self, pacote, wait=False):
         self.abertos.append(pacote)
@@ -1718,10 +1725,11 @@ def test_a_guia_em_branco_espera_mais_e_o_chrome_sai_da_frente_e_volta():
     # A que só demora mais que os 20 s também abre, na mesma espera.
     lenta = SiteDoCurso(AULAS_DO_SITE, em_branco=15)
     assert cursos_robo.ir_para_o_endereco(lenta, endereco, **SEM_ESPERA) == ("com vídeo", "")
-    # A que fica em branco: o Chrome sai da frente no máximo duas vezes, e o porquê vai ao registro.
+    # A que fica em branco: em cada vez, o Chrome sai da frente no máximo duas vezes; na página vazia, ele é fechado e
+    # aberto de novo uma vez só (P333 1), o endereço vai de novo, e o porquê vai ao registro.
     branca = SiteDoCurso(AULAS_DO_SITE, em_branco=1000)
     assert cursos_robo.ir_para_o_endereco(branca, endereco, **SEM_ESPERA) == (None, cursos_robo.EM_BRANCO)
-    assert branca.teclas == ["home", "home"] and branca.toques == [(451, 193)]
+    assert branca.teclas == ["home"] * 4 and branca.toques == [(451, 193)] * 2 and branca.fechados == [CHROME]
     # A página de verdade (com o que o site mostra) nunca passa por em branco.
     assert not cursos_robo.pagina_em_branco(SiteDoCurso(AULAS_DO_SITE, no_alto=True).dump_hierarchy())
 
@@ -3457,6 +3465,9 @@ def noite_do_curso(bm, monkeypatch, tmp_path):
     o site pode passar sozinho para a aula seguinte. Anota as aulas gravadas e a duração que cada uma levou.
     """
     import contextlib
+    import celular_robo
+    # O Menu de acessibilidade já ligado (P333 1): o celular de mentira da noite não tem as configurações do Android.
+    monkeypatch.setattr(celular_robo, "ligar_o_menu", lambda d=None: celular_robo.MENU_JA_LIGADO)
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(tmp_path / "brutas"))
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
     monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 20)
@@ -4494,3 +4505,58 @@ def test_o_curso_o_dia_todo_grava_a_qualquer_hora_em_vezes(monkeypatch):
     assert cursos_robo.aula_fora_da_madrugada(7 * 3600, config, tarde) == cursos_robo.MAIOR_QUE_A_MADRUGADA
     monkeypatch.setattr(cursos_robo, "CURSO_EM_ANDAMENTO", False)
     assert not cursos_robo.na_madrugada(config, tarde)
+
+
+def test_pagina_vazia_reabre_o_chrome_uma_vez_com_o_menu_e_abre_a_aula(monkeypatch, bm):
+    # 28/11/2026: o Chrome 158 deixou a "Visualização na Web" vazia para a leitura da tela. Na página vazia, o
+    # Menu de acessibilidade é ligado (P333 1), o Chrome é fechado e aberto de novo uma vez, e o endereço vai de novo.
+    respostas = [(None, cursos_robo.EM_BRANCO, ""), (cursos_robo.COM_VIDEO, "", "")]
+    feitos = []
+    monkeypatch.setattr(cursos_robo, "_abrir_pela_barra", lambda d, endereco, pausa: respostas.pop(0))
+    monkeypatch.setattr(cursos_robo, "reabrir_o_chrome", lambda d, pausa: feitos.append("reaberto"))
+    monkeypatch.setattr(cursos_robo, "menu_do_curso", lambda d, pausa=None: feitos.append("menu"))
+    endereco = "https://curso.exemplo/aulas/1"
+    assert cursos_robo.ir_para_o_endereco(object(), endereco, pausa=lambda s: None) == (cursos_robo.COM_VIDEO, "")
+    assert feitos == ["menu", "reaberto"]
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?",
+                     cursos_robo.PROCESSO_DA_TELA) == (cursos_robo.CHROME_REABERTO, cursos_robo.EM_BRANCO)
+    # Vazia de novo depois de reaberto: uma vez só, e a aula não abriu.
+    respostas[:] = [(None, cursos_robo.EM_BRANCO, ""), (None, cursos_robo.EM_BRANCO, "")]
+    feitos.clear()
+    assert cursos_robo.ir_para_o_endereco(object(), endereco, pausa=lambda s: None) == (None, cursos_robo.EM_BRANCO)
+    assert feitos == ["menu", "reaberto"]
+
+
+def test_menu_do_curso_ligado_vai_ao_registro_e_o_ja_ligado_nao(monkeypatch, bm):
+    import celular_robo
+    respostas = [celular_robo.MENU_LIGADO, celular_robo.MENU_JA_LIGADO, celular_robo.SEM_O_MENU, None]
+    monkeypatch.setattr(celular_robo, "ligar_o_menu", lambda d=None: respostas.pop(0))
+    pausas = []
+    for esperado in list(respostas):
+        assert cursos_robo.menu_do_curso(object(), pausas.append) == esperado
+    assert pausas == [cursos_robo.ESPERA_DO_MENU]
+    assert consultar("SELECT COUNT(*), SUM(ok) FROM registro_processos WHERE processo = ?",
+                     cursos_robo.PROCESSO_DA_TELA) == (3, 1)
+    # Sem a chave (ou com o curso terminado), nada é ligado.
+    monkeypatch.setattr(celular_robo, "MENU_PARA_O_CURSO", False)
+    assert cursos_robo.menu_do_curso(object(), pausas.append) == ""
+
+
+def test_a_noite_liga_o_menu_de_acessibilidade_antes_de_abrir_a_aula(noite_do_curso, monkeypatch):
+    # 28/11/2026: com o Chrome 158, a página do curso só aparece à leitura da tela com um serviço de acessibilidade
+    # ligado. A noite liga o Menu de acessibilidade (P333 1) antes do 1º toque, e o registro diz que ligou.
+    import celular_robo
+    import registro_processos
+    _lista_no_mapa(4)
+    site = _curso_da_noite()
+    toques_antes = []
+
+    def ligar(d=None):
+        toques_antes.append(len(site.toques))
+        return celular_robo.MENU_LIGADO if len(toques_antes) == 1 else celular_robo.MENU_JA_LIGADO
+    monkeypatch.setattr(celular_robo, "ligar_o_menu", ligar)
+    assert noite_do_curso(site, AjudanteNaHora()).startswith("3 aula(s) gravada(s)")
+    assert toques_antes[0] == 0
+    assert [(linha[2], linha[3]) for linha in registro_processos.sequencia(
+        "curso", "tela do celular", "2000-01-01 00:00:00")] == [
+        (celular_robo.MENU_LIGADO, "o Chrome 158 só mostra a página com ele (P333 1)")]

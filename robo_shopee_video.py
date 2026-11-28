@@ -2707,6 +2707,10 @@ def _tela_em_pe(agora=None):
     elif feito == celular_robo.NAO_FICOU_EM_PE:
         registro_processos.registrar(REGISTRO, PROCESSO_DA_TELA, "não ficou em pé", "a rotação não mudou", ok=False,
                                      agora=agora)
+    # O Menu de acessibilidade que o curso ligou (P333 1) sai antes de a rodada usar a Shopee.
+    if _ler(celular_robo.desligar_o_menu) == celular_robo.MENU_DESLIGADO:
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_TELA, celular_robo.MENU_DESLIGADO,
+                                     "antes da rodada do robô", ok=True, agora=agora)
 
 
 def _rodada_sem_a_tela(e, na_hora, preparar, pedido_de_post, treino, saude, pedidos, agora=None):

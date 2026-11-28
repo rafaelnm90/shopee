@@ -1242,6 +1242,8 @@ def de_madrugada(relogio, monkeypatch):
     relogio("23:30")
     monkeypatch.setattr(ps.celular_robo, "conectado", lambda: True)
     monkeypatch.setattr(ps.av, "tela_aberta", lambda: False)
+    # O Menu de acessibilidade já ligado (P333 1): o aparelho de mentira não tem as configurações do Android.
+    monkeypatch.setattr(ps.celular_robo, "ligar_o_menu", lambda d=None: ps.celular_robo.MENU_JA_LIGADO)
 
     def com(aparelho):
         monkeypatch.setattr(ps, "conectar", lambda celular: aparelho)
@@ -1311,6 +1313,8 @@ def de_dia(relogio, monkeypatch):
     relogio("10:00")
     monkeypatch.setattr(ps.celular_robo, "conectado", lambda: True)
     monkeypatch.setattr(ps.av, "tela_aberta", lambda: False)
+    # O Menu de acessibilidade já ligado (P333 1): o aparelho de mentira não tem as configurações do Android.
+    monkeypatch.setattr(ps.celular_robo, "ligar_o_menu", lambda d=None: ps.celular_robo.MENU_JA_LIGADO)
 
     def com(aparelho):
         monkeypatch.setattr(ps, "conectar", lambda celular: aparelho)
@@ -3215,3 +3219,32 @@ def test_passo_dos_mais_vendidos_no_explorar_so_no_horario_do_robo(de_madrugada)
     # De madrugada, só o Chrome do curso (P294 1): a Shopee não abre.
     assert ps.recusa_da_madrugada([("abrir", "curso"), ("mais-vendidos", "")]) == (
         "de madrugada, só os passos do Chrome do curso (o passo mais-vendidos não)")
+
+
+def test_explorar_liga_o_menu_nos_passos_do_curso_e_desliga_nos_da_shopee(monkeypatch):
+    # P333 1: o Menu de acessibilidade só com o Chrome do curso; nos passos da Shopee, ele sai antes.
+    import celular_robo
+    import cursos_robo
+    import postador_shopee_video as ps
+    feitos = []
+    monkeypatch.setattr(cursos_robo, "menu_do_curso", lambda d, pausa=None: feitos.append("ligar") or "")
+    monkeypatch.setattr(celular_robo, "desligar_o_menu", lambda d=None: feitos.append("desligar") or "")
+    ps.menu_do_explorar(object(), [("abrir", "curso"), ("tela", "")])
+    ps.menu_do_explorar(object(), [("abrir", "chrome"), ("curso", "lista:4")])
+    ps.menu_do_explorar(object(), [("abrir", ""), ("tocar", "Eu")])
+    assert feitos == ["ligar", "ligar", "desligar"]
+
+
+def test_o_menu_do_explorar_so_depois_do_celular_mudo(de_madrugada, monkeypatch):
+    # P333 1: de madrugada, o Menu de acessibilidade é ligado com o celular já mudo, antes do 1º passo; o explorar que
+    # para por não ficar mudo não liga nada.
+    aparelho = de_madrugada(AparelhoDoChrome())
+    momentos = []
+    monkeypatch.setattr(ps, "menu_do_explorar", lambda d, passos: momentos.append((aparelho.volume,
+                                                                                   list(aparelho.comandos))))
+    assert ps.explorar("abrir:chrome; xy:100,200", celular=True) is True
+    assert momentos == [(0, [])]
+    momentos.clear()
+    monkeypatch.setattr(ps.cursos_robo, "volume_de_midia", lambda d: None)
+    assert ps.explorar("abrir:chrome; xy:100,200", celular=True) is False
+    assert momentos == []

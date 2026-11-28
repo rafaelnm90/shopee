@@ -3264,6 +3264,20 @@ def explorar(texto, d=None, celular=False):
         logging.disable(logging.NOTSET)
 
 
+def menu_do_explorar(d, passos):
+    """
+    O Menu de acessibilidade (P333 1) no explorar do celular: ligado nos passos do Chrome do curso, como na noite (sem
+    ele, o Chrome 158 não mostra a página à leitura da tela), e desligado nos outros, antes da Shopee. Só o estado vai
+    ao log.
+    """
+    do_curso = any(nome == "curso" or (nome == "abrir" and argumento.lower() in APPS_DA_MADRUGADA)
+                   for nome, argumento in passos)
+    feito = cursos_robo.menu_do_curso(d) if do_curso else celular_robo.desligar_o_menu(d)
+    if feito and feito != celular_robo.MENU_JA_LIGADO:
+        print(f"acessibilidade: {feito}")
+    return feito
+
+
 def tela_em_pe(d, pausa=None):
     """
     A tela do celular sempre em pé (P301 2, 26/11/2026; DECISOES.md, Trabalho com o Claude): o explorar no celular a
@@ -3288,7 +3302,7 @@ def _explorar(texto, d, celular):
         return None
     if not passos:
         passos = [("tela", "")]
-    da_madrugada = False
+    da_madrugada, menu = False, False
     if d is None:
         if celular and not celular_robo.conectado():
             print("celular: desconectado; conecte pelo bot (Shopee Vídeo 🎬 → Celular do Robô 📱)")
@@ -3308,10 +3322,13 @@ def _explorar(texto, d, celular):
         d = conectar(celular)
         if celular:
             tela_em_pe(d)
+            menu = True
     if eh_verificacao(_tela(d)):
         return parar_na_verificacao(celular)
     # O vídeo de uma aula pode tocar: de madrugada e nos passos que abrem ou tocam uma aula, o celular fica mudo.
     if not da_madrugada and not any(cursos_robo.toca_aula(nome, argumento) for nome, argumento in passos):
+        if menu:
+            menu_do_explorar(d, passos)
         return _fazer_os_passos(d, passos, celular)
     print("celular: madrugada do curso (P294 1): só o Chrome do curso, com o celular mudo" if da_madrugada
           else "celular: aula do curso, com o celular mudo")
@@ -3324,6 +3341,9 @@ def _explorar(texto, d, celular):
     if not mudo or mudo[0] != 0:
         print(f"volume: o celular não ficou mudo ({motivo}); nada foi tocado")
         return False
+    if menu:
+        # O Menu de acessibilidade só com o celular já mudo: o explorar que para antes não muda nada (P333 1).
+        menu_do_explorar(d, passos)
     try:
         return _fazer_os_passos(d, passos, celular, da_madrugada=da_madrugada)
     finally:

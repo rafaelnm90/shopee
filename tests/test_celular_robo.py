@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from conftest import rodar
+from conftest import consultar, rodar
 
 IP = "100.70.1.2"
 
@@ -1629,3 +1629,79 @@ def test_a_rodada_do_robo_poe_a_tela_em_pe_pelo_adb_do_servidor(cr, monkeypatch)
     # Sem o celular pareado, nem tenta.
     cr._gravar(ip="", porta=0)
     assert cr.deixar_a_tela_em_pe() is None
+
+
+MENU_DA_SUITE = ("com.google.android.marvin.talkback/"
+                 "com.google.android.accessibility.accessibilitymenu.AccessibilityMenuService")
+
+
+class CelularDaAcessibilidade:
+    """O celular de mentira com os serviços de acessibilidade, pelo d.shell do uiautomator2."""
+
+    def __init__(self, instalados=(MENU_DA_SUITE,), ligados="", ativa="0", lista=True):
+        self.instalados, self.lista, self.comandos = list(instalados), lista, []
+        self.seguro = {"enabled_accessibility_services": ligados, "accessibility_enabled": ativa}
+
+    def shell(self, partes):
+        import types
+        self.comandos.append(partes)
+        saida = ""
+        if partes[:3] == ["settings", "get", "secure"]:
+            saida = (self.seguro.get(partes[3]) or "null") + "\n"
+        elif partes[:3] == ["settings", "put", "secure"]:
+            self.seguro[partes[3]] = partes[4]
+        elif partes[:3] == ["settings", "delete", "secure"]:
+            self.seguro.pop(partes[3], None)
+        elif partes[:3] == ["cmd", "package", "query-services"] and self.lista:
+            # O Android escreve "pacote/.Classe" quando a classe começa pelo pacote.
+            saida = "".join(f"{s.replace(s.split('/')[0] + '/' + s.split('/')[0], s.split('/')[0] + '/')}\n"
+                            for s in self.instalados)
+        elif partes[:2] == ["pm", "path"]:
+            saida = "".join(f"package:/system/{p}.apk\n" for p in {s.split("/")[0] for s in self.instalados}
+                            if p == partes[2])
+        return types.SimpleNamespace(output=saida, exit_code=0)
+
+
+def test_menu_de_acessibilidade_ligado_para_o_curso_e_desligado_como_estava(cr, bm):
+    # P333 (28/11/2026): o Chrome 158 só monta a página para a leitura da tela com um serviço de acessibilidade
+    # ligado. O servidor liga o Menu de acessibilidade para o curso e, antes da Shopee, o desliga: tudo volta como
+    # estava, também a acessibilidade desligada.
+    celular = CelularDaAcessibilidade()
+    assert cr.ligar_o_menu(celular) == cr.MENU_LIGADO
+    assert celular.seguro == {"enabled_accessibility_services": MENU_DA_SUITE, "accessibility_enabled": "1"}
+    assert cr.ligar_o_menu(celular) == cr.MENU_JA_LIGADO
+    assert cr.desligar_o_menu(celular) == cr.MENU_DESLIGADO
+    assert celular.seguro == {"accessibility_enabled": "0"}
+    assert cr.desligar_o_menu(celular) == ""   # nada mais a desligar
+
+
+def test_menu_de_acessibilidade_deixa_os_outros_servicos_como_estavam(cr, bm):
+    outro = "com.exemplo.leitor/com.exemplo.leitor.Servico"
+    celular = CelularDaAcessibilidade(instalados=(outro, MENU_DA_SUITE), ligados=outro, ativa="1")
+    assert cr.ligar_o_menu(celular) == cr.MENU_LIGADO
+    assert celular.seguro["enabled_accessibility_services"] == f"{outro}:{MENU_DA_SUITE}"
+    assert cr.desligar_o_menu(celular) == cr.MENU_DESLIGADO
+    assert celular.seguro == {"enabled_accessibility_services": outro, "accessibility_enabled": "1"}
+    # O menu que já estava ligado (por outra pessoa) não é do servidor: o desligar não mexe nele.
+    ja = CelularDaAcessibilidade(ligados=MENU_DA_SUITE, ativa="1")
+    assert cr.ligar_o_menu(ja) == cr.MENU_JA_LIGADO and cr.desligar_o_menu(ja) == ""
+    assert ja.seguro["enabled_accessibility_services"] == MENU_DA_SUITE
+
+
+def test_menu_de_acessibilidade_sem_o_menu_ou_sem_a_lista_do_android(cr, bm):
+    sem = CelularDaAcessibilidade(instalados=("com.exemplo.leitor/com.exemplo.leitor.Servico",))
+    assert cr.ligar_o_menu(sem) == cr.SEM_O_MENU
+    assert [c for c in sem.comandos if c[:2] == ["settings", "put"]] == []
+    # Sem o query-services (Android antigo), o pacote do menu instalado vale.
+    antigo = CelularDaAcessibilidade(lista=False)
+    assert cr.ligar_o_menu(antigo) == cr.MENU_LIGADO
+
+
+def test_a_rodada_do_robo_desliga_o_menu_do_curso_antes_da_shopee(monkeypatch):
+    import robo_shopee_video as robo
+    import celular_robo
+    monkeypatch.setattr(celular_robo, "deixar_a_tela_em_pe", lambda d=None: celular_robo.JA_EM_PE)
+    monkeypatch.setattr(celular_robo, "desligar_o_menu", lambda d=None: celular_robo.MENU_DESLIGADO)
+    robo._tela_em_pe()
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?",
+                     robo.PROCESSO_DA_TELA) == (celular_robo.MENU_DESLIGADO, "antes da rodada do robô")
