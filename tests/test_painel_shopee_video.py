@@ -2655,3 +2655,30 @@ def test_cancelar_na_faixa_de_comentarios_volta_a_tela_dos_comentarios(bm, Msg, 
     rodar(sv.voltar_depois_de_cancelar(msg, est, "ShopeeVideoFluxo:aguardando_comentarios"))
     assert "Comentários por dia" in msg.saidas[-1]
     assert sv.interacoes.CHAVE_DOS_COMENTARIOS not in sv.ler_config()
+
+
+def test_o_curso_o_dia_todo_pausa_o_robo_uma_vez_e_ele_volta_no_fim(bm, monkeypatch):
+    # P332 1: com o celular só no curso, o robô pausa pelo curso e o assistente manda os vídeos; retomado pelo Rafael no
+    # meio, não pausa de novo; no fim do curso, o pausado pelo curso volta sozinho, e a pausa do Rafael fica como está.
+    sv = _painel(bm)
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", True)
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_O_DIA_TODO", True)
+    sv.alterar_config(robo_pausado=False, robo_pausa_motivo="")
+    assert sv.pausa_do_curso() == sv.AVISO_DA_PAUSA_DO_CURSO
+    config = sv.ler_config()
+    assert config["robo_pausado"] and config["robo_pausa_motivo"] == sv.cursos_robo.MOTIVO_DA_PAUSA
+    assert not sv.assistente_em_espera(config) and not sv.cobrindo_o_robo(config)
+    assert "pausado" in sv.nota_do_curso(config) and sv.pausa_do_curso() == ""
+    sv.alterar_config(robo_pausado=False, robo_pausa_motivo="")
+    assert sv.pausa_do_curso() == "" and not sv.ler_config()["robo_pausado"]
+    sv.alterar_config(robo_pausado=True, robo_pausa_motivo=sv.cursos_robo.MOTIVO_DA_PAUSA)
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", False)
+    assert sv.pausa_do_curso() == sv.AVISO_DA_VOLTA_DO_CURSO
+    config = sv.ler_config()
+    assert not config["robo_pausado"] and not config["pausado_pelo_curso_em"] and sv.pausa_do_curso() == ""
+    # Pausado pelo Rafael quando o curso começa: no fim, continua pausado.
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", True)
+    sv.alterar_config(robo_pausado=True, robo_pausa_motivo="")
+    assert sv.pausa_do_curso() == ""
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", False)
+    assert sv.pausa_do_curso() == "" and sv.ler_config()["robo_pausado"]

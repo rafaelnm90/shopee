@@ -167,6 +167,16 @@ def sem_reconhecimento_de_voz(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def curso_so_de_madrugada(monkeypatch):
+    """
+    Os testes valem para o jeito de sempre do curso, só de madrugada e com o robô no Horário dele; o curso o dia todo
+    (P332 1, enquanto ele não termina) fica só nos testes que o ligam.
+    """
+    import cursos_robo
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", False)
+
+
+@pytest.fixture(autouse=True)
 def sem_ia_de_verdade(monkeypatch):
     """
     Os testes rodam sem rede: o pedido que chega ao cliente do Google (o teste que não pôs a sua IA de mentira) falha

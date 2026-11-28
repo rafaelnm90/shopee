@@ -3513,6 +3513,22 @@ PASSO_DA_ESPERA_DO_ROBO = 3
 # curso, para o Claude mapear o site (P294 1). Terminado o curso, volta a False e tudo volta ao normal (pedido do
 # Rafael, 22/11/2026: DECISOES.md, Trabalho com o Claude).
 CURSO_EM_ANDAMENTO = True
+# O curso o dia todo (P332 1, 28/11/2026): enquanto ele não termina, o celular fica só nele, o dia inteiro, e o robô da
+# Shopee Vídeo fica pausado (MOTIVO_DA_PAUSA), com o assistente mandando os vídeos para o Rafael postar à mão. A gravação
+# vai em vezes de até TEMPO_DA_VEZ desde que a vez começou, abaixo do limite da unidade da noite (o painel liga a
+# seguinte na volta do agendador), e a aula que não cabe no resto da vez espera a seguinte. Terminado o curso
+# (CURSO_EM_ANDAMENTO = False), o robô volta sozinho, como antes.
+CURSO_O_DIA_TODO = True
+MOTIVO_DA_PAUSA = "o celular só no curso"
+TEMPO_DA_VEZ = 6 * 3600
+_comeco_da_vez = None
+
+
+def curso_o_dia_todo():
+    """O celular está só no curso, o dia todo, com o robô pausado (P332 1)?"""
+    return CURSO_EM_ANDAMENTO and CURSO_O_DIA_TODO
+
+
 # A aula da vez só começa se cabe no resto da madrugada, com a duração da lista e a FOLGA_DA_AULA (abrir a aula antes e
 # guardar a página dela depois, em segundos): a que para às 3h45 fica pela metade (P295 1), e o site guarda onde ela
 # parou.
@@ -3547,6 +3563,8 @@ def na_madrugada(config, agora=None):
     horario_do_robo) e antes do FIM_DA_NOITE (P289 1)? Com o Horário do Robô no Dia Todo, da 0h às 3h45 enquanto o
     curso não termina (P296 1); terminado, nunca.
     """
+    if curso_o_dia_todo():
+        return True
     momento = _agora(agora)
     inicio, fim = horario_do_robo(config.get("robo_inicio", 8), config.get("robo_fim", 22))
     if inicio <= 0 and fim >= 24:
@@ -3570,6 +3588,8 @@ def _fim_da_madrugada(inicio):
 
 def janela_da_madrugada(config):
     """Os minutos da madrugada da gravação inteira (na_madrugada): do fim do Horário do Robô ao fim dela."""
+    if curso_o_dia_todo():
+        return TEMPO_DA_VEZ // 60
     inicio, fim = horario_do_robo(config.get("robo_inicio", 8), config.get("robo_fim", 22))
     if inicio <= 0 and fim >= 24:
         return 0
@@ -3577,8 +3597,13 @@ def janela_da_madrugada(config):
 
 
 def resto_da_madrugada(config, agora=None):
-    """Os segundos que faltam para a madrugada da gravação acabar (na_madrugada); 0 fora dela."""
+    """Os segundos que faltam para a madrugada da gravação acabar (na_madrugada); 0 fora dela. No curso o dia todo, o
+    resto da vez da gravação (TEMPO_DA_VEZ)."""
     momento = _agora(agora)
+    if curso_o_dia_todo():
+        if _comeco_da_vez is None:
+            return TEMPO_DA_VEZ
+        return max(0, TEMPO_DA_VEZ - int((momento - _comeco_da_vez).total_seconds()))
     if not na_madrugada(config, momento):
         return 0
     inicio, fim = horario_do_robo(config.get("robo_inicio", 8), config.get("robo_fim", 22))
@@ -4247,9 +4272,12 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
     metade. A aula sem vídeo (um documento ou um texto) é guardada com a página e o documento
     (guardar_a_aula_sem_video); da videoaula gravada inteira, a página também é guardada, com o celular mudo
     (_guardar_a_pagina_da_videoaula). A que não fica guardada volta na noite seguinte, e a noite segue para a próxima:
-    nenhuma aula é pulada. Devolve o que aconteceu numa frase só com números (vai ao log).
+    nenhuma aula é pulada. No curso o dia todo (P332 1), a madrugada é o dia inteiro, em vezes de até TEMPO_DA_VEZ.
+    Devolve o que aconteceu numa frase só com números (vai ao log).
     """
     import celular_robo
+    global _comeco_da_vez
+    _comeco_da_vez = _agora()
     pausa = pausa or time.sleep
     if conectar is None:
         import postador_shopee_video as ps
