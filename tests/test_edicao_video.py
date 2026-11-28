@@ -4934,12 +4934,30 @@ def test_o_alto_de_cada_momento_e_conferido_nos_quadros(monkeypatch):
         1, 1, {"livre": 0, "ocupado": 1})
     assert textos["lugares_nos_momentos"] == [[0.3, 2.4, ["alto_esquerda", "alto_direita"]]]
     assert edicao_video.caixa_do_alto(edicao_video.MINIATURA_A_ESQUERDA) == (250, 150, 652, 296)
-    # Sem a resposta (ou com outro número de respostas), vale a 1ª e o registro diz.
-    for resposta in (None, '{"cobre": [false, false]}', '{"cobre": "não"}'):
+    # Sem a resposta (ou com outro número de respostas), vale a 1ª, e o registro diz por quê: a IA calada, a
+    # resposta fora do formato ou um quadro que não saiu.
+    for resposta, motivo in ((None, edicao_video.ALTO_SEM_A_IA), ("  ", edicao_video.ALTO_SEM_A_IA),
+                             ('{"cobre": [false, false]}', edicao_video.ALTO_FORA_DO_FORMATO),
+                             ('{"cobre": "não"}', edicao_video.ALTO_FORA_DO_FORMATO),
+                             ("Não dá para ver os quadros.", edicao_video.ALTO_FORA_DO_FORMATO)):
         textos = {"nome": "Organizador", "lugares_nos_momentos": [[0.3, 2.4, ["meio"]]]}
         _ia_do_alto(monkeypatch, resposta)
-        assert edicao_video.conferir_o_alto("v.mp4", textos) == (1, None, {})
+        assert edicao_video.conferir_o_alto("v.mp4", textos) == (1, None, {"motivo": motivo})
         assert textos["lugares_nos_momentos"] == [[0.3, 2.4, ["meio"]]]
+        assert edicao_video.resultado_do_alto(1, None, {"motivo": motivo}) == (
+            edicao_video.ALTO_SEM_RESPOSTA, f"1 momento(s) a conferir; {motivo}")
+    import api_gemini
+
+    async def ia_que_falha(prompt, imagens=None):
+        raise RuntimeError("sem cota")
+
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", ia_que_falha)
+    textos = {"nome": "Organizador", "lugares_nos_momentos": [[0.3, 2.4, ["meio"]]]}
+    assert edicao_video.conferir_o_alto("v.mp4", textos) == (1, None, {"motivo": edicao_video.ALTO_SEM_A_IA})
+    pedidos, _quadros = _ia_do_alto(monkeypatch, '{"cobre": [false]}')
+    monkeypatch.setattr(edicao_video, "_quadros_do_momento", lambda video, inicio, fim, caixa: None)
+    assert edicao_video.conferir_o_alto("v.mp4", textos) == (1, None, {"motivo": edicao_video.ALTO_SEM_OS_QUADROS})
+    assert pedidos == [] and textos["lugares_nos_momentos"] == [[0.3, 2.4, ["meio"]]]
     assert edicao_video.resultado_do_alto(1, None) == (edicao_video.ALTO_SEM_RESPOSTA, "1 momento(s) a conferir")
     # Sem os lugares de cada momento, os 3 momentos partem da lista do vídeo todo.
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, timeout=30: 9.0)
@@ -4977,7 +4995,8 @@ def test_o_alto_que_a_ia_deu_como_livre_tambem_e_conferido_e_o_texto_no_rosto_sa
     # Sem a resposta, eles continuam sem a lista e entram, como antes.
     _ia_do_alto(monkeypatch, None)
     textos = {"nome": "Perfume em spray", "vantagem": "Alta fixação", "chamada": "Use o cupom de frete grátis"}
-    assert edicao_video.conferir_o_alto("v.mp4", textos) == (3, None, {}) and "lugares_nos_momentos" not in textos
+    assert edicao_video.conferir_o_alto("v.mp4", textos) == (3, None, {"motivo": edicao_video.ALTO_SEM_A_IA})
+    assert "lugares_nos_momentos" not in textos
 
 
 def test_o_retangulo_de_cada_texto_e_o_do_tamanho_dele_no_lugar_dele():
@@ -5077,6 +5096,12 @@ def test_o_que_vai_ao_ar_confere_o_alto_ocupado_e_o_texto_entra(monkeypatch, tmp
         "", edicao_video.SEM_LEGENDAS_NA_TELA, edicao_video.SEM_O_LUGAR_FIXO)
     registro = rp.sequencia("shopee_video", edicao_video.PROCESSO_DO_ALTO, "2000-01-01 00:00:00")
     assert (registro[-1][2], registro[-1][3]) == (edicao_video.ALTO_OCUPADO, "0 de 3 momento(s) com o alto livre nos quadros")
+    # Com a resposta fora do formato (outro número de respostas), o registro diz por que ficou sem ela.
+    _ia_do_alto(monkeypatch, '{"cobre": [false]}')
+    edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Organizador")
+    registro = rp.sequencia("shopee_video", edicao_video.PROCESSO_DO_ALTO, "2000-01-01 00:00:00")
+    assert (registro[-1][2], registro[-1][3]) == (
+        edicao_video.ALTO_SEM_RESPOSTA, f"3 momento(s) a conferir; {edicao_video.ALTO_FORA_DO_FORMATO}")
 
 
 def test_o_que_vai_ao_ar_tira_o_texto_que_os_quadros_veem_no_rosto(monkeypatch, tmp_path):
