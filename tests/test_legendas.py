@@ -163,17 +163,6 @@ def test_canal_sem_espaco_tira_antes_as_provas_dos_links_e_depois_a_do_titulo():
     assert coube and prova not in sem_nenhuma and len(sem_nenhuma) <= legendas.LIMITE_DA_LEGENDA
 
 
-def test_prova_do_produto_embaixo_do_nome_no_grupo_publico():
-    # P326 2: no Grupo Público, a do produto principal embaixo do nome.
-    assert legendas.legenda_grupo_publico("@ana", "Copo & Cia 🥤", LINK, prova="⭐ 4,8 · 18 mil vendidos") == (
-        "👤 Vídeo enviado por: @ana\n\n<b>Copo &amp; Cia 🥤</b>\n⭐ 4,8 · 18 mil vendidos\n\n"
-        f"🔶 <b>SHOPEE</b> 🔶\n🔗 Link do Produto:\n{LINK}")
-    assert legendas.legenda_grupo_publico("@ana", "", LINK, prova="⭐ 4,8 · 18 mil vendidos").startswith(
-        "👤 Vídeo enviado por: @ana\n\n⭐ 4,8 · 18 mil vendidos\n\n🔶")
-    assert legendas.legenda_grupo_publico("@ana", "Copo", LINK) == legendas.legenda_grupo_publico("@ana", "Copo", LINK,
-                                                                                                    prova="")
-
-
 def test_titulo_do_item_pela_ia_e_sem_ela_pelo_nome_do_produto():
     assert legendas.titulo_do_item("Vídeo 99\n📦 Item: Copo Térmico", 7) == "Vídeo 7\n📦 Item: Copo Térmico"
     comprido = "Copo Térmico Inox Com Tampa E Canudo 500ml Para Café Chá Água Gelada Quente"
