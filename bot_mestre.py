@@ -1151,7 +1151,10 @@ async def _levar_video_do_robo_ao_canal(pedido):
         resposta = ""
     titulo = legendas.titulo_do_item(resposta, numero, pedido.get("produto", ""))
     link_do_video, convertido = await link_do_post_no_canal(pedido["link_post"])
-    legenda, _ = legendas.legenda_do_canal_que_cabe(titulo, shopee=(link_do_video, pedido.get("links") or []))
+    # A nota e os vendidos de cada produto, que o robô leu na API ao deixar o pedido (P326 2).
+    provas = [legendas.prova_do_produto(numeros) for numeros in pedido.get("numeros") or []]
+    legenda, _ = legendas.legenda_do_canal_que_cabe(titulo, shopee=(link_do_video, pedido.get("links") or []),
+                                                    provas=provas)
     agora = datetime.now(fuso_horario)
     data_alvo = data_na_fila_do_canal(agora)
     if not adicionar_na_fila_do_canal(arquivo, None, legenda, data_alvo):
@@ -1194,7 +1197,8 @@ def _guardar_para_o_publico(pedido, arquivo, titulo):
             return
         achado = re.search(r"📦\s*Item:\s*([^\n<]+)", titulo or "")
         nome = achado.group(1).strip() if achado else ""
-        pedidos_do_canal.guardar_para_o_publico(pedido["id"], arquivo, nome, pedido["link_post"])
+        pedidos_do_canal.guardar_para_o_publico(pedido["id"], arquivo, nome, pedido["link_post"],
+                                                numeros=(pedido.get("numeros") or [None])[0])
         registro_processos.registrar("bot_mestre", PROCESSO_ROBO_NO_PUBLICO, "na espera", ok=True)
     except Exception as e:
         logger.error(f"❌ [Grupo Público] O vídeo do robô não ficou esperando o grupo: {type(e).__name__}")
@@ -1253,7 +1257,7 @@ async def levar_videos_do_robo_ao_publico():
         return
     link, convertido = await link_do_post_no_canal(entrada.get("link") or "", api_shopee.ETIQUETA_GRUPO_PUBLICO)
     legenda = legendas.legenda_grupo_publico(await obter_credito_repost(), entrada.get("nome") or "",
-                                             link_shopee=link)
+                                             link_shopee=link, prova=legendas.prova_do_produto(entrada.get("numeros")))
     # A pausa de agora: a conversão do link e o crédito levam alguns segundos.
     config = ler_submissao_config()
     if not config.get("ativo") or config.get("repost_pausado", False):

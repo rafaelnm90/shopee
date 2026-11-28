@@ -550,6 +550,33 @@ def _registrar_nova_tentativa(tentativa):
     except Exception as e:
         logger.error(f"❌ [API Shopee] Não anotou a nova tentativa da busca: {type(e).__name__}")
 
+async def _consultar_um_produto(loja, item, campos):
+    """
+    O anúncio loja/item na API de afiliado, com os campos pedidos: (True, o nó) quando ela respondeu, com o nó None
+    quando ela não acha o produto, e (False, None) quando a consulta não deu certo (rede, chave, limite).
+    """
+    if not (SHOPEE_APP_ID and SHOPEE_APP_SECRET):
+        return False, None
+    # Números direto na consulta: declarar a variável como Int64 dá "wrong type".
+    payload = {"query": f"query {{ productOfferV2(shopId: {int(loja)}, itemId: {int(item)}, limit: 1) "
+                        f"{{ nodes {{ {campos} }} }} }}"}
+    headers, corpo = gerar_headers_e_payload(payload)
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post("https://open-api.affiliate.shopee.com.br/graphql",
+                                    headers=headers, data=corpo) as resposta:
+                if resposta.status != 200:
+                    return False, None
+                dados = await resposta.json(content_type=None) or {}
+    except Exception as e:
+        logger.warning(f"⚠️ [API Shopee] Consulta de produto falhou: {type(e).__name__}")
+        return False, None
+    if dados.get("errors"):
+        return False, None
+    nos = ((dados.get("data") or {}).get("productOfferV2") or {}).get("nodes") or []
+    return True, (nos[0] if nos else None)
+
+
 async def produto_a_venda(loja, item):
     """
     O produto (loja/item) ainda está à venda pela API de afiliado? True se ela acha,
@@ -557,26 +584,27 @@ async def produto_a_venda(loja, item):
     deu certo (rede, chave, limite): quem chama não conta a falha como produto fora.
     Usado pela faxina do Acervo Viral (faxina_viral).
     """
-    if not (SHOPEE_APP_ID and SHOPEE_APP_SECRET):
+    consultou, no = await _consultar_um_produto(loja, item, "itemId")
+    return bool(no) if consultou else None
+
+
+async def nota_e_vendidos(link):
+    """
+    (a nota, os vendidos) do anúncio a que o link leva, pela API de afiliado: a nota e os vendidos no post do Canal
+    Afiliados e do Grupo Público (P326 2). None quando o link não leva a um produto ou a API não o acha ou não
+    responde.
+    """
+    produto = produto_do_link(link)
+    if not produto:
         return None
-    # Números direto na consulta: declarar a variável como Int64 dá "wrong type".
-    payload = {"query": f"query {{ productOfferV2(shopId: {int(loja)}, itemId: {int(item)}, limit: 1) "
-                        f"{{ nodes {{ itemId }} }} }}"}
-    headers, corpo = gerar_headers_e_payload(payload)
+    loja, item = produto.rsplit("/", 2)[-2:]
+    _, no = await _consultar_um_produto(loja, item, "ratingStar sales")
+    if not no:
+        return None
     try:
-        async with aiohttp.ClientSession() as session:
-            async with session.post("https://open-api.affiliate.shopee.com.br/graphql",
-                                    headers=headers, data=corpo) as resposta:
-                if resposta.status != 200:
-                    return None
-                dados = await resposta.json(content_type=None)
-    except Exception as e:
-        logger.warning(f"⚠️ [API Shopee] Consulta de produto falhou: {type(e).__name__}")
+        return float(no.get("ratingStar") or 0), int(float(no.get("sales") or 0))
+    except (TypeError, ValueError):
         return None
-    if dados.get("errors"):
-        return None
-    nos = ((dados.get("data") or {}).get("productOfferV2") or {}).get("nodes") or []
-    return bool(nos)
 
 
 async def testar_chaves_afiliado(link_teste, app_id, app_secret):

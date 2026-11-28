@@ -12,6 +12,7 @@ Um lugar só para que mudar o formato ou uma categoria valha para todos os canai
 (DECISOES.md, Código e manutenção).
 """
 import html
+import math
 import re
 
 # As categorias que a IA pode usar nas hashtags. Fora desta lista, nenhuma.
@@ -65,20 +66,22 @@ def montar_legenda(nome, link, hashtags=""):
     return legenda
 
 
-def legenda_grupo_publico(credito, nome, link_shopee=None, link_tiktok=None, hashtags=""):
+def legenda_grupo_publico(credito, nome, link_shopee=None, link_tiktok=None, hashtags="", prova=""):
     """
     O padrão dos vídeos do Grupo Público, igual para quem posta (o membro pelo painel, o
     Rafael nos reposts dos Autorais e o parceiro): o crédito de quem postou, o nome do
     produto, um bloco por plataforma com o rótulo (Shopee primeiro, TikTok depois) e as
     hashtags. A parte que falta (sem crédito, sem nome, sem um dos links) não aparece.
     O crédito já vem em HTML (o @ ou o nome clicável); nome e hashtags são escapados.
+    A prova (a nota e os vendidos do produto, prova_do_produto) vai embaixo do nome, nos
+    vídeos do robô da Shopee Vídeo (P326 2).
     Decisão do Rafael: DECISOES.md, Grupo Público e Achadinhos.
     """
     partes = []
     if credito:
         partes.append(f"👤 Vídeo enviado por: {credito}")
-    if nome:
-        partes.append(f"<b>{html.escape(nome)}</b>")
+    if nome or prova:
+        partes.append("\n".join(filter(None, [f"<b>{html.escape(nome)}</b>" if nome else "", prova])))
     if link_shopee:
         partes.append(f"🔶 <b>SHOPEE</b> 🔶\n🔗 Link do Produto:\n{link_shopee}")
     if link_tiktok:
@@ -134,6 +137,46 @@ def hashtags_da_legenda(legenda):
 
 # --- O padrão do Canal Afiliados ---
 
+# A nota e os vendidos do produto no post do Canal Afiliados e do Grupo Público, como prova de que
+# outras pessoas já compraram (P326 2): só no anúncio com a nota e os vendidos do anúncio bom do
+# robô da Shopee Vídeo (P309 1).
+NOTA_DA_PROVA = 4.5
+VENDIDOS_DA_PROVA = 100
+
+
+def prova_do_produto(numeros):
+    """
+    "⭐ 4,8 · 18 mil vendidos" para os (nota, vendidos) da API de afiliado; vazio sem os números ou com a nota abaixo
+    de NOTA_DA_PROVA ou os vendidos abaixo de VENDIDOS_DA_PROVA. Os dois vão cortados, nunca para cima: a nota 4,96
+    fica 4,9 e os 18.900 vendidos ficam 18 mil.
+    """
+    try:
+        nota, vendidos = float(numeros[0]), int(numeros[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return ""
+    if nota < NOTA_DA_PROVA or vendidos < VENDIDOS_DA_PROVA:
+        return ""
+    # A folga: 4.8 guardado como 4.7999999 não pode virar 4,7.
+    nota = math.floor(nota * 10 + 1e-6) / 10
+    return f"⭐ {nota:.1f}".replace(".", ",") + f" · {_vendidos_por_extenso(vendidos)} vendidos"
+
+
+def _vendidos_por_extenso(vendidos):
+    """350, "1,5 mil", "18 mil", "1,2 milhão", "3 milhões": como o app mostra, sem arredondar para cima."""
+    if vendidos < 1000:
+        return str(vendidos)
+    if vendidos < 1_000_000:
+        return f"{_sem_zero(vendidos // 100 / 10 if vendidos < 10_000 else vendidos // 1000)} mil"
+    milhoes = vendidos // 100_000 / 10
+    return f"{_sem_zero(milhoes)} {'milhão' if milhoes < 2 else 'milhões'}"
+
+
+def _sem_zero(numero):
+    """O número com uma casa e a vírgula, sem o ",0": 1.5 dá "1,5" e 18 dá "18"."""
+    texto = f"{numero:.1f}".replace(".", ",")
+    return texto[:-2] if texto.endswith(",0") else texto
+
+
 # Os posts do Canal Afiliados (o canal principal, Acervo Afiliados Shopee): o título "Vídeo
 # N | 📦 Item: ..." numa linha, uma linha divisória e o bloco de cada plataforma (o link do
 # vídeo, o texto de apoio e os links dos produtos numerados). O mesmo no Criar Postagem 📝
@@ -183,16 +226,18 @@ def titulo_do_item(resposta_ia, numero, produto=""):
     return f"Vídeo {numero}\n📦 Item: {item}"
 
 
-def legenda_do_canal(titulo, shopee=None, tiktok=None, apoio=APOIO_LONGO, rodape=False):
+def legenda_do_canal(titulo, shopee=None, tiktok=None, apoio=APOIO_LONGO, rodape=False, destaque="", provas=None):
     """
     A legenda de um post do Canal Afiliados. shopee e tiktok: (link do vídeo, [links dos
     produtos]) de cada plataforma, ou None. O título vai numa linha só (as quebras viram
-    " | ") e escapado; com rodape=True, o texto de apoio vai uma vez só, no fim.
+    " | ") e escapado; com rodape=True, o texto de apoio vai uma vez só, no fim. destaque: a
+    prova do produto principal, embaixo do título; provas: a de cada link dos produtos da
+    Shopee, na ordem deles, ao lado do link (P326 2; a vazia não aparece).
     """
     titulo_limpo = html.escape((titulo or "").replace("\n", " | "), quote=False)
-    legenda = f"<b>{titulo_limpo}</b>\n\n{LINHA_DO_CANAL}\n\n"
+    legenda = f"<b>{titulo_limpo}</b>\n" + (f"{destaque}\n" if destaque else "") + f"\n{LINHA_DO_CANAL}\n\n"
     if shopee:
-        legenda += _bloco_do_canal("🔶 <b>SHOPEE VÍDEO</b> 🔶", shopee, apoio, rodape)
+        legenda += _bloco_do_canal("🔶 <b>SHOPEE VÍDEO</b> 🔶", shopee, apoio, rodape, provas)
         legenda += f"\n{LINHA_DO_CANAL}\n\n" if tiktok else "\n"
     if tiktok:
         legenda += _bloco_do_canal("⬛ <b>TIKTOK</b> ⬛", tiktok, apoio, rodape) + "\n"
@@ -201,27 +246,37 @@ def legenda_do_canal(titulo, shopee=None, tiktok=None, apoio=APOIO_LONGO, rodape
     return legenda
 
 
-def _bloco_do_canal(cabecalho, plataforma, apoio, rodape):
+def _bloco_do_canal(cabecalho, plataforma, apoio, rodape, provas=None):
     # Os links também escapados: o link copiado de um post pode trazer "&" nos parâmetros.
     link_do_video, links = plataforma
+    provas = list(provas or [])
     bloco = f"{cabecalho}\n\n🎬 Link do Vídeo:\n{html.escape(link_do_video or '', quote=False)}\n"
     if not rodape:
         bloco += apoio
     if links:
-        bloco += "🔗 Links dos Produtos:\n" + "".join(f"👉 {n}º: {html.escape(link, quote=False)}\n"
-                                                   for n, link in enumerate(links, 1))
+        bloco += "🔗 Links dos Produtos:\n" + "".join(
+            f"👉 {n}º: {html.escape(link, quote=False)}"
+            + (f" ({provas[n - 1]})" if n <= len(provas) and provas[n - 1] else "") + "\n"
+            for n, link in enumerate(links, 1))
     return bloco
 
 
-def legenda_do_canal_que_cabe(titulo, shopee=None, tiktok=None):
+def legenda_do_canal_que_cabe(titulo, shopee=None, tiktok=None, provas=None):
     """
     A legenda do canal que cabe nos LIMITE_DA_LEGENDA caracteres do Telegram, nos níveis do
-    canal: o texto de apoio longo, o curto e só um rodapé. Devolve (legenda, coube); sem
-    caber nem com o rodapé, vem a do rodapé (com as duas plataformas, o Criar Postagem
-    divide em dois posts).
+    canal: o texto de apoio longo, o curto e só um rodapé. Com as provas dos produtos (P326 2;
+    a do 1º vai embaixo do título), depois do rodapé vêm a legenda sem as dos links e a sem
+    nenhuma. Devolve (legenda, coube); sem caber nem assim, vem a última (com as duas
+    plataformas, o Criar Postagem divide em dois posts).
     """
-    for apoio, rodape in ((APOIO_LONGO, False), (APOIO_CURTO, False), (APOIO_RODAPE, True)):
-        legenda = legenda_do_canal(titulo, shopee, tiktok, apoio, rodape)
+    provas = list(provas or [])
+    destaque = provas[0] if provas else ""
+    niveis = [(APOIO_LONGO, False, destaque, provas), (APOIO_CURTO, False, destaque, provas),
+              (APOIO_RODAPE, True, destaque, provas)]
+    if any(provas):
+        niveis += [(APOIO_RODAPE, True, destaque, None), (APOIO_RODAPE, True, "", None)]
+    for apoio, rodape, com_destaque, com_provas in niveis:
+        legenda = legenda_do_canal(titulo, shopee, tiktok, apoio, rodape, com_destaque, com_provas)
         if len(legenda) <= LIMITE_DA_LEGENDA:
             return legenda, True
     return legenda, False

@@ -191,6 +191,20 @@ def sem_ia_de_verdade(monkeypatch):
     monkeypatch.setattr(api_gemini, "client_genai", SemRede())
 
 
+@pytest.fixture(autouse=True)
+def sem_consulta_de_produto_de_verdade(monkeypatch):
+    """
+    Os testes rodam sem rede: a consulta de um anúncio à API de afiliado (a nota e os vendidos do post do canal,
+    P326 2, e o produto à venda da faxina do Viral) não sai, como a API sem resposta. O teste que quer a resposta põe
+    a sua no lugar.
+    """
+    import api_shopee
+
+    async def sem_rede(loja, item, campos):
+        return False, None
+    monkeypatch.setattr(api_shopee, "_consultar_um_produto", sem_rede)
+
+
 @pytest.fixture
 def bm(monkeypatch):
     """bot_mestre com banco novo, agendador novo e sem esperas (asyncio.sleep instantâneo)."""

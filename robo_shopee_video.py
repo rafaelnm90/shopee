@@ -109,7 +109,7 @@ import videos
 import visualizacoes_shopee_video as visualizacoes
 from api_shopee import eh_video, link_para_converter
 from fuso import fuso_horario
-from legendas import nome_da_legenda
+from legendas import nome_da_legenda, prova_do_produto
 
 logger = logging.getLogger("RoboShopeeVideo")
 
@@ -8971,9 +8971,14 @@ def levar_ao_canal(rascunho, link_post):
             avisar("📺 Canal Afiliados: o vídeo que postei não foi para a fila do canal, porque não consegui "
                    "copiar o link do post na Shopee Vídeo (sem o link, ele não vai).")
             return
-        pedidos_do_canal.pedir(rascunho["id"], rascunho["arquivo"], link_post, links_para_o_canal(rascunho),
-                               (rascunho["produtos"] or [""])[0])
-        registro_processos.registrar(REGISTRO, PROCESSO_DO_CANAL, "pedido", ok=True)
+        produtos = produtos_para_o_canal(rascunho)
+        numeros = numeros_dos_produtos([endereco for _, endereco in produtos])
+        pedidos_do_canal.pedir(rascunho["id"], rascunho["arquivo"], link_post, [link for link, _ in produtos],
+                               (rascunho["produtos"] or [""])[0], numeros=numeros)
+        # Quantos produtos vão com a nota e os vendidos no post do canal (P326 2): só a contagem.
+        com_prova = sum(1 for numero in numeros if prova_do_produto(numero))
+        registro_processos.registrar(REGISTRO, PROCESSO_DO_CANAL, "pedido",
+                                     f"com a nota e os vendidos: {com_prova} de {len(numeros)}", ok=True)
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] O vídeo não foi para o Canal Afiliados: {type(e).__name__}")
         registro_processos.registrar(REGISTRO, PROCESSO_DO_CANAL, f"erro ({type(e).__name__})", ok=False)
@@ -8981,8 +8986,29 @@ def levar_ao_canal(rascunho, link_post):
 
 
 def links_para_o_canal(rascunho):
+    """Os links de afiliado dos produtos do rascunho, com a etiqueta do Canal Afiliados (produtos_para_o_canal)."""
+    return [link for link, _ in produtos_para_o_canal(rascunho)]
+
+
+def numeros_dos_produtos(enderecos):
     """
-    Os links de afiliado dos produtos do rascunho, com a etiqueta do Canal Afiliados. No
+    A (nota, vendidos) de cada endereço de produto, pela API de afiliado, na hora em que o vídeo vai ao canal: a nota
+    e os vendidos no post do Canal Afiliados e do Grupo Público (P326 2). None no que a API não dá. Escolha do Rafael:
+    DECISOES.md, Canal principal.
+    """
+    numeros = []
+    for endereco in enderecos:
+        try:
+            numeros.append(asyncio.run(api_shopee.nota_e_vendidos(endereco)))
+        except Exception as e:
+            logger.warning(f"⚠️ [Robô Shopee Vídeo] A nota e os vendidos do produto não vieram: {type(e).__name__}")
+            numeros.append(None)
+    return numeros
+
+
+def produtos_para_o_canal(rascunho):
+    """
+    [(o link de afiliado, o endereço do anúncio)] de cada produto do rascunho, com a etiqueta do Canal Afiliados. No
     link de produto, o do produto anexado (o do link ou o da troca, P33) e os dos produtos a
     mais (P59), na ordem do post; no vídeo de Ver Produtos, cada produto anexado pelo link dele
     no rascunho (links_dos_produtos: o achado pelo nome, o trocado pelo da loja que paga mais,
@@ -9002,12 +9028,12 @@ def links_para_o_canal(rascunho):
     else:
         enderecos = [destino] + [produto.get("endereco") or asyncio.run(link_para_converter(produto["link"]))
                                  for produto in rascunho.get("mais_produtos") or []]
-    links = []
+    produtos = []
     for endereco in filter(None, enderecos):
         link = asyncio.run(api_shopee.converter_link_shopee(endereco, api_shopee.ETIQUETA_CANAL_AFILIADOS)) or endereco
-        if link not in links:
-            links.append(link)
-    return links
+        if link not in [ja for ja, _ in produtos]:
+            produtos.append((link, endereco))
+    return produtos
 
 
 def apagar_do_app(d, rascunho):

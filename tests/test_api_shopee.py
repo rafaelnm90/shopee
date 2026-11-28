@@ -8,6 +8,9 @@ import inventario
 import rotas_espelhador
 from conftest import consultar, rodar
 
+# A consulta de um anúncio de verdade: o conftest a troca pela sem rede em todo teste.
+CONSULTAR_UM_PRODUTO = api_shopee._consultar_um_produto
+
 
 @pytest.fixture(autouse=True)
 def fila_do_espelhador_na_pasta_do_teste(monkeypatch, tmp_path):
@@ -840,3 +843,75 @@ def test_a_busca_e_a_lista_em_alta_pedem_as_duas_partes_da_comissao():
     oferta = {"commissionRate": "0.07", "sellerCommissionRate": "0.05", "shopeeCommissionRate": "0.02"}
     assert api_shopee.porcento_no_video(oferta) == 6.5
     assert api_shopee.porcento_no_video({"commissionRate": "0.07"}) == 5.5
+
+
+def test_nota_e_vendidos_do_anuncio_pelo_endereco_do_produto(monkeypatch):
+    # P326 2: a nota e os vendidos do anúncio, pela API de afiliado, para o post do Canal Afiliados e do Grupo Público.
+    pedidos = []
+
+    async def consultar_produto(loja, item, campos):
+        pedidos.append((loja, item, campos))
+        return True, {"ratingStar": "4.8", "sales": "18234"}
+    monkeypatch.setattr(api_shopee, "_consultar_um_produto", consultar_produto)
+    assert rodar(api_shopee.nota_e_vendidos(PRODUTO + "?sp_atk=1")) == (4.8, 18234)
+    assert pedidos == [("123456", "7890123", "ratingStar sales")]
+    # O link que não leva a um produto nem pergunta à API.
+    assert rodar(api_shopee.nota_e_vendidos(CATEGORIA)) is None and len(pedidos) == 1
+
+    async def sem_o_produto(loja, item, campos):
+        return True, None
+    monkeypatch.setattr(api_shopee, "_consultar_um_produto", sem_o_produto)
+    assert rodar(api_shopee.nota_e_vendidos("https://shopee.com.br/product/1/2")) is None
+
+
+def test_produto_a_venda_e_a_nota_saem_da_mesma_consulta_do_anuncio(monkeypatch):
+    # A faxina do Viral continua: True quando a API acha o produto, False quando não acha e None sem a resposta.
+    respostas = [(True, {"itemId": 41}), (True, None), (False, None)]
+
+    async def consultar_produto(loja, item, campos):
+        assert campos == "itemId"
+        return respostas.pop(0)
+    monkeypatch.setattr(api_shopee, "_consultar_um_produto", consultar_produto)
+    assert [rodar(api_shopee.produto_a_venda("7", "41")) for _ in range(3)] == [True, False, None]
+
+
+def test_consulta_do_anuncio_pede_so_os_campos_e_separa_falha_de_produto_fora(monkeypatch):
+    class Resposta:
+        def __init__(self, status, corpo):
+            self.status, self.corpo = status, corpo
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def json(self, content_type=None):
+            return self.corpo
+
+    class Sessao:
+        respostas, postados = [], []
+
+        def __call__(self, *a, **k):
+            return self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def post(self, url, headers=None, data=None):
+            self.postados.append(json.loads(data)["query"])
+            return self.respostas.pop(0)
+    sessao = Sessao()
+    monkeypatch.setattr(api_shopee.aiohttp, "ClientSession", sessao)
+    monkeypatch.setattr(api_shopee, "SHOPEE_APP_ID", "1")
+    monkeypatch.setattr(api_shopee, "SHOPEE_APP_SECRET", "2")
+    no = {"ratingStar": "4.9", "sales": 350}
+    sessao.respostas[:] = [Resposta(200, {"data": {"productOfferV2": {"nodes": [no]}}}),
+                           Resposta(200, {"data": {"productOfferV2": {"nodes": []}}}),
+                           Resposta(200, {"errors": [{"message": "limite"}]}), Resposta(500, None)]
+    resultados = [rodar(CONSULTAR_UM_PRODUTO("7", "41", "ratingStar sales")) for _ in range(4)]
+    assert resultados == [(True, no), (True, None), (False, None), (False, None)]
+    assert "shopId: 7, itemId: 41" in sessao.postados[0] and "nodes { ratingStar sales }" in sessao.postados[0]

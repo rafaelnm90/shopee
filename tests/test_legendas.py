@@ -106,6 +106,74 @@ def test_legenda_do_canal_encurta_o_apoio_ate_caber_no_telegram():
     assert com(7)[1] is False
 
 
+def test_prova_do_produto_com_a_nota_e_os_vendidos_cortados_e_so_no_anuncio_bom():
+    # P326 2: "⭐ 4,8 · 18 mil vendidos", como o app mostra, nunca para cima; com nota abaixo de 4,5 ou menos de 100
+    # vendidos, nada aparece.
+    assert legendas.prova_do_produto((4.8, 18234)) == "⭐ 4,8 · 18 mil vendidos"
+    assert legendas.prova_do_produto([4.96, 1599]) == "⭐ 4,9 · 1,5 mil vendidos"
+    assert legendas.prova_do_produto((4.5, 100)) == "⭐ 4,5 · 100 vendidos"
+    assert legendas.prova_do_produto((4.7999999, 2_000_000)) == "⭐ 4,8 · 2 milhões vendidos"
+    assert legendas.prova_do_produto(("4.8", "1500000")) == "⭐ 4,8 · 1,5 milhão vendidos"
+    assert legendas.prova_do_produto((5, 1000)) == "⭐ 5,0 · 1 mil vendidos"
+    for sem in ((4.4, 5000), (4.9, 99), None, [], (None, None)):
+        assert legendas.prova_do_produto(sem) == ""
+    # O anúncio bom do robô da Shopee Vídeo (P309 1) e o da prova são o mesmo.
+    import robo_shopee_video
+    assert (legendas.NOTA_DA_PROVA, legendas.VENDIDOS_DA_PROVA) == (robo_shopee_video.NOTA_DO_ANUNCIO,
+                                                                    robo_shopee_video.VENDIDOS_DO_ANUNCIO)
+
+
+def test_prova_do_produto_embaixo_do_titulo_e_ao_lado_de_cada_link_no_canal():
+    # P326 2: no Canal, a do produto principal embaixo do título e a de cada produto ao lado do link dele; a vazia
+    # não aparece.
+    video = "https://sv.shopee.com.br/share-video/abc"
+    links = ["https://s.shopee.com.br/1", "https://s.shopee.com.br/2"]
+    provas = ["⭐ 4,8 · 18 mil vendidos", ""]
+    legenda, coube = legendas.legenda_do_canal_que_cabe("Vídeo 120\n📦 Item: Copo", shopee=(video, links),
+                                                        provas=provas)
+    assert coube and legenda == (
+        "<b>Vídeo 120 | 📦 Item: Copo</b>\n⭐ 4,8 · 18 mil vendidos\n\n━━━━━━━━━━━━━━━\n\n"
+        f"🔶 <b>SHOPEE VÍDEO</b> 🔶\n\n🎬 Link do Vídeo:\n{video}\n" + legendas.APOIO_LONGO
+        + f"🔗 Links dos Produtos:\n👉 1º: {links[0]} (⭐ 4,8 · 18 mil vendidos)\n👉 2º: {links[1]}\n\n")
+    # Sem a do principal, nada embaixo do título, e a do 2º produto vai ao lado dele.
+    so_o_segundo, _ = legendas.legenda_do_canal_que_cabe("Vídeo 120", shopee=(video, links),
+                                                         provas=["", "⭐ 4,6 · 350 vendidos"])
+    assert so_o_segundo.startswith("<b>Vídeo 120</b>\n\n━━━")
+    assert f"👉 1º: {links[0]}\n👉 2º: {links[1]} (⭐ 4,6 · 350 vendidos)\n" in so_o_segundo
+    # Sem as provas, o post é o de antes.
+    assert legendas.legenda_do_canal_que_cabe("Vídeo 120", shopee=(video, links))[0] == legendas.legenda_do_canal(
+        "Vídeo 120", shopee=(video, links))
+
+
+def test_canal_sem_espaco_tira_antes_as_provas_dos_links_e_depois_a_do_titulo():
+    # O limite de 1024 do Telegram: depois do apoio longo, do curto e do rodapé, saem as provas ao lado dos links e,
+    # sem caber ainda, a do título.
+    video = "https://sv.shopee.com.br/share-video/abc"
+    prova = "⭐ 4,8 · 18 mil vendidos"
+
+    def com(n, tamanho):
+        links = ["https://s.shopee.com.br/" + "x" * tamanho] * n
+        return legendas.legenda_do_canal_que_cabe("Vídeo 1\n📦 Item: Copo", shopee=(video, links), provas=[prova] * n)
+    tudo, coube = com(1, 100)
+    assert coube and legendas.APOIO_LONGO in tudo and tudo.count(prova) == 2
+    sem_os_dos_links, coube = com(6, 76)
+    assert coube and sem_os_dos_links.endswith(legendas.APOIO_RODAPE) and sem_os_dos_links.count(prova) == 1
+    assert sem_os_dos_links.startswith(f"<b>Vídeo 1 | 📦 Item: Copo</b>\n{prova}\n")
+    sem_nenhuma, coube = com(6, 100)
+    assert coube and prova not in sem_nenhuma and len(sem_nenhuma) <= legendas.LIMITE_DA_LEGENDA
+
+
+def test_prova_do_produto_embaixo_do_nome_no_grupo_publico():
+    # P326 2: no Grupo Público, a do produto principal embaixo do nome.
+    assert legendas.legenda_grupo_publico("@ana", "Copo & Cia 🥤", LINK, prova="⭐ 4,8 · 18 mil vendidos") == (
+        "👤 Vídeo enviado por: @ana\n\n<b>Copo &amp; Cia 🥤</b>\n⭐ 4,8 · 18 mil vendidos\n\n"
+        f"🔶 <b>SHOPEE</b> 🔶\n🔗 Link do Produto:\n{LINK}")
+    assert legendas.legenda_grupo_publico("@ana", "", LINK, prova="⭐ 4,8 · 18 mil vendidos").startswith(
+        "👤 Vídeo enviado por: @ana\n\n⭐ 4,8 · 18 mil vendidos\n\n🔶")
+    assert legendas.legenda_grupo_publico("@ana", "Copo", LINK) == legendas.legenda_grupo_publico("@ana", "Copo", LINK,
+                                                                                                    prova="")
+
+
 def test_titulo_do_item_pela_ia_e_sem_ela_pelo_nome_do_produto():
     assert legendas.titulo_do_item("Vídeo 99\n📦 Item: Copo Térmico", 7) == "Vídeo 7\n📦 Item: Copo Térmico"
     comprido = "Copo Térmico Inox Com Tampa E Canudo 500ml Para Café Chá Água Gelada Quente"

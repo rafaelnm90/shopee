@@ -45,16 +45,18 @@ PASTA = os.path.expanduser("~/shopee_video/canal")
 HORAS_PROTEGIDAS = 24
 
 
-def pedir(ident, arquivo, link_post, links, produto="", agora=None):
+def pedir(ident, arquivo, link_post, links, produto="", agora=None, numeros=None):
     """
     Guarda o pedido do rascunho ident, com uma cópia do vídeo. O mesmo rascunho pedido de
-    novo troca o pedido, não dobra. Devolve o caminho da cópia.
+    novo troca o pedido, não dobra. numeros: a (nota, vendidos) de cada link dos produtos, na
+    ordem deles, ou None no que a API não deu (P326 2). Devolve o caminho da cópia.
     """
     os.makedirs(PASTA, exist_ok=True)
     copia = os.path.join(PASTA, f"{ident}.mp4")
     shutil.copyfile(arquivo, copia)
     marca = videos.calcular_hash_video(copia)
     pedido = {"id": ident, "arquivo": copia, "link_post": link_post, "links": list(links or []),
+              "numeros": [list(n) if n else None for n in numeros or []],
               "produto": produto or "", "tentativas": 0,
               "pedido_em": (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")}
 
@@ -100,17 +102,18 @@ def parados(minutos, agora=None):
     return sum(1 for pedido in pendentes() if (pedido.get("pedido_em") or "") <= limite)
 
 
-def guardar_para_o_publico(ident, arquivo, nome, link, agora=None):
+def guardar_para_o_publico(ident, arquivo, nome, link, agora=None, numeros=None):
     """
     Guarda o vídeo do rascunho ident para o Grupo Público (P320 2): uma cópia própria (a da fila do canal sai depois
-    do post no canal), o nome do produto, o link do post e quando ficou pronto para o grupo (guardado_em), de onde
-    sai o prazo dele (fim_da_primeira_janela). O mesmo rascunho guardado de novo troca, não dobra. Devolve o caminho
-    da cópia.
+    do post no canal), o nome do produto, a (nota, vendidos) dele (P326 2), o link do post e quando ficou pronto para
+    o grupo (guardado_em), de onde sai o prazo dele (fim_da_primeira_janela). O mesmo rascunho guardado de novo troca,
+    não dobra. Devolve o caminho da cópia.
     """
     os.makedirs(PASTA, exist_ok=True)
     copia = os.path.join(PASTA, f"{ident}_publico.mp4")
     shutil.copyfile(arquivo, copia)
     entrada = {"id": ident, "arquivo": copia, "nome": nome or "", "link": link or "", "tentativas": 0,
+               "numeros": list(numeros) if numeros else None,
                "guardado_em": (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")}
 
     def trocar(dados):
