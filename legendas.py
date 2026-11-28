@@ -66,22 +66,20 @@ def montar_legenda(nome, link, hashtags=""):
     return legenda
 
 
-def legenda_grupo_publico(credito, nome, link_shopee=None, link_tiktok=None, hashtags="", prova=""):
+def legenda_grupo_publico(credito, nome, link_shopee=None, link_tiktok=None, hashtags=""):
     """
     O padrão dos vídeos do Grupo Público, igual para quem posta (o membro pelo painel, o
     Rafael nos reposts dos Autorais e o parceiro): o crédito de quem postou, o nome do
     produto, um bloco por plataforma com o rótulo (Shopee primeiro, TikTok depois) e as
     hashtags. A parte que falta (sem crédito, sem nome, sem um dos links) não aparece.
     O crédito já vem em HTML (o @ ou o nome clicável); nome e hashtags são escapados.
-    A prova (a nota e os vendidos do produto, prova_do_produto) vai embaixo do nome, nos
-    vídeos do robô da Shopee Vídeo (P326 2).
     Decisão do Rafael: DECISOES.md, Grupo Público e Achadinhos.
     """
     partes = []
     if credito:
         partes.append(f"👤 Vídeo enviado por: {credito}")
-    if nome or prova:
-        partes.append("\n".join(filter(None, [f"<b>{html.escape(nome)}</b>" if nome else "", prova])))
+    if nome:
+        partes.append(f"<b>{html.escape(nome)}</b>")
     if link_shopee:
         partes.append(f"🔶 <b>SHOPEE</b> 🔶\n🔗 Link do Produto:\n{link_shopee}")
     if link_tiktok:
@@ -137,7 +135,7 @@ def hashtags_da_legenda(legenda):
 
 # --- O padrão do Canal Afiliados ---
 
-# A nota e os vendidos do produto no post do Canal Afiliados e do Grupo Público, como prova de que
+# A nota e os vendidos do produto no post do Canal Afiliados, como prova de que
 # outras pessoas já compraram (P326 2): só no anúncio com a nota e os vendidos do anúncio bom do
 # robô da Shopee Vídeo (P309 1).
 NOTA_DA_PROVA = 4.5
