@@ -95,7 +95,7 @@ async def _sem_espera(valor):
     return valor
 
 
-def test_a_sonda_das_ofertas_da_shopee_so_mostra_contagens_e_se_a_isca_converte(monkeypatch, capsys):
+def test_a_sonda_das_ofertas_da_shopee_so_mostra_contagens_e_se_a_isca_converte(monkeypatch, capsys, tmp_path):
     # P327 2: as ofertas da própria Shopee (shopeeOfferV2) podem dar a página dos cupons do dia sem o celular. A sonda
     # conta as ofertas e diz se a 1ª de cupom ativa converte com a etiqueta do canal e a da isca; nenhum nome nem link
     # vai ao log.
@@ -115,6 +115,8 @@ def test_a_sonda_das_ofertas_da_shopee_so_mostra_contagens_e_se_a_isca_converte(
         return "https://s.shopee.com.br/isca-exemplo"
     monkeypatch.setattr(video_ia, "pedir_ofertas", pedir)
     monkeypatch.setattr(video_ia.api_shopee, "converter_link_shopee", converter)
+    import registro_privado
+    monkeypatch.setattr(registro_privado, "CHAVE_ARQUIVO", str(tmp_path / "chave"))
     video_ia.sondar_ofertas(agora)
     saida = capsys.readouterr().out
     assert "== ofertas da Shopee, sem palavra: 2 oferta(s)" in saida
@@ -125,6 +127,13 @@ def test_a_sonda_das_ofertas_da_shopee_so_mostra_contagens_e_se_a_isca_converte(
     assert conversoes == [("https://loja.exemplo/m/cupons-secretos", ["canalafiliados", "isca"])]
     for privado in ("Secretos", "Moda", "loja.exemplo", "isca-exemplo"):
         assert privado not in saida
+    # O nome e o endereço de cada oferta só vão cifrados, para o Claude abrir com a chave do registro_privado.
+    import json
+    cifrado = saida.split("as ofertas, cifradas (registro_privado.py ler): ")[1].split()[0]
+    aberto = json.loads(registro_privado.abrir(cifrado, registro_privado.chave().decode("ascii")))
+    assert [o["offerName"] for o in aberto["ofertas"]] == ["Cupons Secretos do Dia", "Moda Rara"]
+    assert aberto["oferta_da_isca"] == "Cupons Secretos do Dia"
+    assert aberto["link_da_isca"] == "https://s.shopee.com.br/isca-exemplo"
     # Sem oferta de cupom ativa, nada é convertido.
     ofertas[0]["periodEndTime"] = agora - 1
     conversoes.clear()
