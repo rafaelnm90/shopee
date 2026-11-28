@@ -267,7 +267,7 @@ def sondar_ofertas(agora=None):
     o endereço da 1ª oferta de cupom ativa converte em link de afiliado com a etiqueta do canal e a da isca.
     """
     agora = int(time.time() if agora is None else agora)
-    cupom = None
+    cupom, todas = None, []
     for rotulo, argumentos in BUSCAS_DAS_OFERTAS:
         ofertas, erro = asyncio.run(pedir_ofertas(argumentos))
         if erro:
@@ -275,17 +275,36 @@ def sondar_ofertas(agora=None):
             continue
         print(f"== {rotulo}: {len(ofertas)} oferta(s)")
         print(contagens_das_ofertas(ofertas, agora))
+        todas.extend(ofertas)
         cupom = cupom or next((o for o in ofertas if oferta_de_cupom(o) and oferta_ativa(o, agora)
                                and o.get("originalLink")), None)
+    link = ""
     if cupom is None:
         print("== Isca de cupons (P327 2): nenhuma oferta de cupom ativa com o endereço da página")
-        return
-    original = cupom["originalLink"]
-    link = asyncio.run(api_shopee.converter_link_shopee(original, list(ETIQUETAS_DA_ISCA_NA_SONDA),
-                                                        avisar_falha=False))
-    convertido = bool(link) and link != original and "s.shopee" in link
-    print(f"== Isca de cupons (P327 2): a 1ª oferta de cupom ativa {'converte' if convertido else 'não converte'} "
-          "em link de afiliado")
+    else:
+        original = cupom["originalLink"]
+        link = asyncio.run(api_shopee.converter_link_shopee(original, list(ETIQUETAS_DA_ISCA_NA_SONDA),
+                                                            avisar_falha=False))
+        convertido = bool(link) and link != original and "s.shopee" in link
+        resultado = "converte" if convertido else "não converte"
+        print(f"== Isca de cupons (P327 2): a 1ª oferta de cupom ativa {resultado} em link de afiliado")
+    if todas:
+        print(f"   as ofertas, cifradas (registro_privado.py ler): {ofertas_cifradas(todas, cupom, link)}")
+
+
+def ofertas_cifradas(ofertas, cupom=None, link=""):
+    """
+    As ofertas da Shopee da sonda, cifradas com a chave do registro_privado (P327 2): o nome, o tipo, o prazo e o
+    endereço de cada uma, e o link de afiliado da de cupom, para o Claude conferir qual é a página dos cupons do dia.
+    O log público só leva o texto cifrado; quem abre é o registro_privado.py ler, com a chave do ambiente do Claude.
+    """
+    from cryptography.fernet import Fernet
+    import registro_privado
+    campos = ("offerName", "offerType", "periodStartTime", "periodEndTime", "originalLink")
+    texto = json.dumps({"ofertas": [{campo: oferta.get(campo) for campo in campos} for oferta in ofertas],
+                        "oferta_da_isca": (cupom or {}).get("offerName"), "link_da_isca": link or ""},
+                       ensure_ascii=False, indent=1)
+    return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
 
 
 def contagens_da_lista(produtos, ja_postados, valor_por_venda, minimo):
