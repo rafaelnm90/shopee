@@ -2288,36 +2288,181 @@ def test_o_explorar_guarda_a_pagina_da_videoaula_sem_tocar_no_play(bm, monkeypat
         assert json.load(arquivo)["tipo"] == cursos_robo.PAGINA_DA_VIDEOAULA
 
 
-def test_quadros_da_aula_um_a_cada_20_s_de_40_a_120():
-    assert cursos_robo.quadros_da_aula(600) == 40
-    assert cursos_robo.quadros_da_aula(1800) == 90
-    assert cursos_robo.quadros_da_aula(7200) == 120
-    assert cursos_robo.quadros_da_aula(None) == 40
-
-
-def test_aula_guardada_so_com_a_fala_e_os_quadros_e_o_video_sai(monkeypatch, tmp_path):
-    # P290 1: o vídeo da aula sai logo depois de lido; ficam a fala e as folhas, e o aula.json só de números.
+def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_path):
+    # P290 1: o vídeo da aula sai logo depois de lido; ficam a fala e as telas, e o aula.json só de números. P331 1: as
+    # fotos saem recortadas no vídeo da aula, pelo lugar dele anotado ao lado da gravação, que também sai.
+    import json
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
     monkeypatch.setattr(cursos_robo, "numeros",
                         lambda arquivo: {"segundos": 1800, "tem_som": True, "som": -20.0, "brilho": 90})
+    monkeypatch.setattr(cursos_robo.videos, "tamanho_do_quadro", lambda arquivo: (864, 1920))
     pedidos = []
 
-    def para_o_claude(arquivo, pasta, quadros):
-        pedidos.append(quadros)
+    def aula_para_o_claude(arquivo, pasta, recorte):
+        pedidos.append(recorte)
         (tmp_path / "aulas").joinpath(os.path.basename(pasta), "fala.txt").write_text("[0.0s] texto da aula")
-        return 18, 4100
+        return 18, 4100, 52
 
-    monkeypatch.setattr(cursos_robo, "para_o_claude", para_o_claude)
+    monkeypatch.setattr(cursos_robo, "aula_para_o_claude", aula_para_o_claude)
     video = tmp_path / "aula.mkv"
     video.write_bytes(b"video")
+    player = tmp_path / "aula.mkv.player.json"
+    player.write_text(json.dumps({"caixa": [0, 400, 1080, 1008], "largura": 1080}))
     pasta, info = cursos_robo.guardar_a_aula(str(video), 1, 7, "o vídeo parou", _br("2026-11-23 23:30"))
     assert os.path.basename(pasta) == "20261123-233000-c01-a007"
-    assert not video.exists() and pedidos == [90]
+    assert not video.exists() and not player.exists() and pedidos == [(0, 320, 864, 486)]
     assert info == {"curso": 1, "aula": 7, "gravada_em": "2026-11-23 23:30:00", "fim": "o vídeo parou",
-                    "segundos": 1800, "som": -20.0, "brilho": 90, "folhas": 18, "palavras": 4100, "problema": ""}
-    import json
+                    "segundos": 1800, "som": -20.0, "brilho": 90, "folhas": 18, "fotos": 52, "recortada": True,
+                    "palavras": 4100, "problema": ""}
     assert json.loads((tmp_path / "aulas" / os.path.basename(pasta) / "aula.json").read_text()) == info
     assert cursos_robo.aulas_guardadas() == ["20261123-233000-c01-a007"]
+    # Sem o lugar anotado, a tela inteira.
+    video.write_bytes(b"video")
+    cursos_robo.guardar_a_aula(str(video), 1, 8, "o vídeo parou", _br("2026-11-23 23:40"))
+    assert pedidos[-1] is None
+
+
+# A tela do Chrome com a videoaula: o lugar do player inteiro, abaixo do alto da página.
+TELA_COM_O_PLAYER = ('<hierarchy><node bounds="[0,0][1080,2400]" class="android.widget.FrameLayout">'
+                     '<node bounds="[0,267][1080,2290]" class="android.webkit.WebView">'
+                     '<node bounds="[0,400][1080,1008]" resource-id="video-player-container" '
+                     'class="android.view.View"/></node></node></hierarchy>')
+
+
+def test_o_lugar_do_video_da_aula_vira_o_recorte_das_fotos(monkeypatch, tmp_path):
+    # P331 1: só o vídeo da aula nas fotos, na escala da gravação (a tela de 1080 gravada com 864 de largura).
+    import json
+
+    class Celular:
+        def __init__(self, tela):
+            self.tela = tela
+
+        def dump_hierarchy(self):
+            return self.tela
+
+    (tmp_path / "gravacoes").mkdir()
+    destino = str(tmp_path / "gravacoes" / "aula.mkv")
+    assert cursos_robo.anotar_o_player(Celular(TELA_COM_O_PLAYER), destino) == [0, 400, 1080, 1008]
+    assert json.loads(open(destino + ".player.json").read()) == {"caixa": [0, 400, 1080, 1008], "largura": 1080}
+    monkeypatch.setattr(cursos_robo.videos, "tamanho_do_quadro", lambda arquivo: (864, 1920))
+    assert cursos_robo.recorte_do_player(destino) == (0, 320, 864, 486)
+    # O player pela metade, acima do alto da página, não é anotado; sem a anotação, não há recorte.
+    outro = str(tmp_path / "gravacoes" / "outra.mkv")
+    assert cursos_robo.anotar_o_player(Celular(TELA_COM_O_PLAYER.replace("[0,400]", "[0,100]")), outro) is None
+    assert cursos_robo.anotar_o_player(object(), outro) is None
+    assert cursos_robo.recorte_do_player(outro) is None
+    # O que fica ao lado da gravação sai com ela.
+    for resto in (destino, destino + ".json"):
+        open(resto, "w").close()
+    cursos_robo.apagar_a_gravacao(destino)
+    assert os.listdir(tmp_path / "gravacoes") == []
+
+
+class AulaComOPlayer(AulaNoCelular):
+    def dump_hierarchy(self):
+        return TELA_COM_O_PLAYER
+
+
+def test_a_gravacao_anota_o_lugar_do_video_e_grava_nitida(bm, tmp_path):
+    # P331 1: com o vídeo tocando, o lugar dele fica ao lado da gravação; a tela é gravada com 1920 no lado maior e
+    # 4 Mbps, para as letras dos slides ficarem legíveis no vídeo da aula.
+    import json
+    tempo = [0.0]
+    feito, destino, gravadores = _gravar_a_aula(AulaComOPlayer(lambda: tempo[0], dura=60, volume=2), tmp_path, tempo)
+    assert feito == (True, True, "o vídeo parou")
+    assert json.loads(open(destino + ".player.json").read())["caixa"] == [0, 400, 1080, 1008]
+    assert "--max-size=1920" in gravadores[0].comando and "--video-bit-rate=4M" in gravadores[0].comando
+
+
+def test_telas_da_aula_com_o_minuto_a_fala_e_o_texto_de_cada_foto(monkeypatch, tmp_path):
+    # P329 1 e P331 1: cada foto da tela em folhas, com o minuto, a frase falada nessa hora e o texto da tela; as fotos
+    # soltas saem depois de postas nas folhas.
+    from PIL import Image
+
+    def fotos_da_tela(arquivo, pasta, recorte):
+        assert recorte == (0, 320, 864, 486)
+        fotos = []
+        for segundo in (0, 75):
+            nome = f"tela_{segundo:06d}.jpg"
+            Image.new("RGB", (160, 90), "white").save(os.path.join(pasta, nome))
+            fotos.append((segundo, nome))
+        return fotos
+
+    monkeypatch.setattr(cursos_robo.videos, "fotos_da_tela", fotos_da_tela)
+    textos = {"tela_000000.jpg": "Aula 1 escolha dos produtos", "tela_000075.jpg": ""}
+    pasta = tmp_path / "aula"
+    pasta.mkdir()
+    feito = cursos_robo.telas_para_o_claude("aula.mkv", str(pasta), (0, 320, 864, 486),
+                                            [(0.0, "bom dia"), (70.5, "agora a planilha")],
+                                            ler=lambda foto: textos[os.path.basename(foto)])
+    assert feito == (1, 2)
+    assert sorted(os.listdir(pasta)) == ["telas.txt", "telas_001.jpg"]
+    texto = (pasta / "telas.txt").read_text()
+    assert "[00:00] telas_001.jpg, foto 1\n  fala: bom dia\n  tela: Aula 1 escolha dos produtos\n" in texto
+    assert "[01:15] telas_001.jpg, foto 2\n  fala: agora a planilha\n" in texto and texto.count("tela:") == 1
+
+
+def test_a_aula_para_o_claude_com_a_fala_e_as_telas(monkeypatch, tmp_path):
+    monkeypatch.setattr(cursos_robo.videos, "fala_em_trechos", lambda arquivo: [(0.0, "bom dia a todos")])
+    pedidos = []
+    monkeypatch.setattr(cursos_robo, "telas_para_o_claude",
+                        lambda arquivo, pasta, recorte, trechos: pedidos.append((recorte, trechos)) or (3, 9))
+    assert cursos_robo.aula_para_o_claude("aula.mkv", str(tmp_path), (0, 2, 4, 6)) == (3, 4, 9)
+    assert pedidos == [((0, 2, 4, 6), [(0.0, "bom dia a todos")])]
+    assert (tmp_path / "fala.txt").read_text() == "[    0.0s] bom dia a todos\n"
+
+
+def test_frase_falada_na_hora_de_cada_foto():
+    trechos = [(0.0, "bom dia"), (12.5, "vamos ver a planilha"), (100.0, "fim")]
+    assert cursos_robo.frase_na_hora(trechos, 0) == "bom dia"
+    assert cursos_robo.frase_na_hora(trechos, 12) == "vamos ver a planilha"
+    assert cursos_robo.frase_na_hora(trechos, 60) == ""
+    assert cursos_robo.frase_na_hora(None, 10) == ""
+
+
+def test_texto_da_tela_pelo_leitor_e_sem_ele(monkeypatch, tmp_path):
+    # P329 1: o texto de cada foto, lido pelo próprio servidor; sem o leitor, a foto fica sem texto.
+    from PIL import Image
+    foto = tmp_path / "tela.jpg"
+    Image.new("RGB", (40, 20), "white").save(foto)
+    monkeypatch.setattr(cursos_robo.shutil, "which", lambda nome: None)
+    assert cursos_robo.texto_da_tela(str(foto)) == ""
+    monkeypatch.setattr(cursos_robo.shutil, "which", lambda nome: "/usr/bin/tesseract")
+    pedidos = []
+
+    def rodar(comando, **opcoes):
+        with Image.open(comando[1]) as maior:
+            pedidos.append((comando[2:], maior.size, maior.mode))
+        return Feito(stdout="Como escolher\n o  produto   certo\n")
+
+    assert cursos_robo.texto_da_tela(str(foto), rodar=rodar) == "Como escolher o produto certo"
+    assert pedidos == [(["stdout", "-l", "por"], (80, 40), "L")]
+    # Riscos soltos (de um rosto, de um produto) não viram texto, nem o leitor que falha.
+    assert cursos_robo.texto_da_tela(str(foto), rodar=lambda c, **o: Feito(stdout="| ~ ee — Sl\n")) == ""
+    assert cursos_robo.texto_da_tela(str(foto), rodar=lambda c, **o: Feito(1, stdout="Como escolher o produto")) == ""
+    assert len(cursos_robo.texto_que_vale("palavra " * 200)) == cursos_robo.LETRAS_DO_TEXTO
+
+
+def test_instalar_com_o_gravador_ja_instalado_poe_o_leitor_do_texto(monkeypatch, capsys):
+    # P331 1: o leitor do texto das fotos entra também no servidor que já tem o gravador.
+    leitor = {"instalado": False}
+    monkeypatch.setattr(cursos_robo.shutil, "which", lambda nome: "/usr/local/bin/scrcpy" if nome == "scrcpy" else (
+        "/usr/bin/tesseract" if leitor["instalado"] else None))
+    chamados = []
+
+    def rodar(comando, **opcoes):
+        chamados.append(comando)
+        if comando[-1] == "tesseract-ocr-por":
+            leitor["instalado"] = True
+        return Feito(stdout=f"scrcpy {cursos_robo.VERSAO_DO_GRAVADOR}\n")
+
+    assert cursos_robo.instalar(rodar=rodar, abrir=None) is True
+    assert chamados[1:] == [["sudo", "-n", "apt-get", "update", "-qq"],
+                            ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "-qq",
+                             "tesseract-ocr", "tesseract-ocr-por"]]
+    assert "leitor do texto: instalado" in capsys.readouterr().out
+    chamados.clear()
+    assert cursos_robo.instalar(rodar=rodar, abrir=None) is True and len(chamados) == 1
 
 
 def test_pacote_das_aulas_ate_o_tamanho_e_o_apagar_so_das_que_foram(monkeypatch, tmp_path):
@@ -4005,7 +4150,8 @@ def teste_de_dia(bm, monkeypatch, tmp_path):
         def guardar(arquivo, curso, aula, como_acabou, agora=None):
             lidas.append((os.path.exists(arquivo), curso, aula, como_acabou))
             os.remove(arquivo)
-            return "pasta", {"segundos": 95, "som": -21.4, "palavras": 230, "folhas": 2, "problema": ""}
+            return "pasta", {"segundos": 95, "som": -21.4, "palavras": 230, "folhas": 2, "fotos": 5, "recortada": True,
+                             "problema": ""}
 
         monkeypatch.setattr(cursos_robo, "gravar_a_aula", gravar, raising=False)
         monkeypatch.setattr(cursos_robo, "guardar_a_aula", guardar, raising=False)
@@ -4023,8 +4169,8 @@ def test_o_teste_de_dia_grava_uma_aula_da_lista_como_a_noite(teste_de_dia):
     _lista_no_mapa(4)
     site = _curso_da_noite(volume=6)
     assert teste_de_dia(site) == (
-        True, "aula 1 do curso 4 gravada inteira (o vídeo parou): 95 s, som -21.4 LUFS, 230 palavra(s), 2 folha(s) de "
-              "quadros, sem problema; para ler: cursos_robo.yml exportar")
+        True, "aula 1 do curso 4 gravada inteira (o vídeo parou): 95 s, som -21.4 LUFS, 230 palavra(s), 5 foto(s) da "
+              "tela em 2 folha(s), recortadas no vídeo da aula, sem problema; para ler: cursos_robo.yml exportar")
     assert teste_de_dia.gravacoes == [(cursos_robo.GRAVACAO_DO_TESTE, True, 300)]
     assert teste_de_dia.lidas == [(True, 0, 0, "o vídeo parou")] and not os.listdir(teste_de_dia.brutas)
     assert site.aberturas == [(0, False), (8, True)] and site.aberta == 0 and site.tocadas == [0]

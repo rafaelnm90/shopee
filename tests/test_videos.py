@@ -528,3 +528,97 @@ def test_assinatura_reconhece_o_mesmo_video_noutro_arquivo(tmp_path):
     assert original and copia and espelhado
     assert videos.mesmo_video(original, copia) and not videos.mesmo_video(original, espelhado)
     assert videos.assinatura_do_video(gravar("liso.mp4", origem="color=c=blue:size=64x64:rate=10:duration=3")) is None
+
+
+def _tela_da_aula(desenho=(), tamanho=(320, 180)):
+    """Uma tela branca de mentira com os retângulos pretos de desenho (um slide, um item, o mouse)."""
+    from PIL import Image, ImageDraw
+    imagem = Image.new("RGB", tamanho, "white")
+    pincel = ImageDraw.Draw(imagem)
+    for caixa in desenho:
+        pincel.rectangle(caixa, fill="black")
+    return imagem
+
+
+def test_fotos_da_tela_nova_quando_para_e_a_ultima_imagem_da_de_antes(tmp_path):
+    # P331 1: foto em cada tela nova que para (o slide, o item que apareceu nele), com a última imagem da tela de antes
+    # quando ela mudou depois da foto (o item piscando, que não parou); o mouse andando na mesma tela não vira foto.
+    titulo, item, outro, fim = (10, 10, 310, 40), (10, 60, 120, 75), (10, 10, 160, 170), (10, 100, 310, 170)
+    novo_item = (170, 60, 310, 75)
+    amostras = []
+    for segundo in range(0, 200, videos.FOTO_A_CADA):
+        if segundo < 20:
+            desenho = [titulo]
+        elif segundo < 30:
+            desenho = [titulo] + ([item] if segundo % 4 == 0 else [])
+        elif segundo < 130:
+            x = 200 + segundo % 40
+            desenho = [outro, (x, 152, x + 2, 154)] + ([novo_item] if segundo >= 80 else [])
+        else:
+            desenho = [titulo, fim]
+        amostras.append((segundo, _tela_da_aula(desenho)))
+    pasta = tmp_path / "aula"
+    pasta.mkdir()
+    fotos = videos.fotos_da_tela("aula.mkv", str(pasta), amostras=amostras)
+    assert [segundo for segundo, _nome in fotos] == [0, 28, 30, 80, 130]
+    assert sorted(os.listdir(pasta)) == [nome for _segundo, nome in fotos]
+
+
+def test_fotos_da_tela_uma_por_minuto_na_mudanca_pequena(tmp_path):
+    # P331 1: a pessoa se mexendo num canto (mudança pequena) dá uma foto por minuto, não uma a cada mudança.
+    canto = (250, 10, 289, 39)
+    amostras = [(segundo, _tela_da_aula([(10, 100, 310, 170)] + ([canto] if segundo % 4 == 0 else [])))
+                for segundo in range(0, 181, videos.FOTO_A_CADA)]
+    assert [segundo for segundo, _nome in videos.fotos_da_tela("aula.mkv", str(tmp_path), amostras=amostras)] == [
+        0, 62, 124]
+
+
+def test_fotos_da_tela_no_limite_por_minuto_as_novas_primeiro():
+    # P331 1: no máximo FOTOS_POR_MINUTO em média, para o disco e o pacote do Claude não lotarem; passado disso, saem
+    # primeiro as de um minuto, e do tipo que não cabe inteiro ficam as mais espalhadas.
+    novas = [(segundo, f"tela_{segundo:06d}.jpg", "nova") for segundo in range(0, 60, videos.FOTO_A_CADA)]
+    ficam = videos.no_limite(novas, 60)
+    assert [foto[0] for foto in ficam] == [0, 20, 40]
+    paradas = [(segundo, f"tela_{segundo:06d}.jpg", "parada") for segundo in (5, 15, 25, 35)]
+    assert videos.no_limite(novas[:2] + paradas, 60) == [novas[0], novas[1], paradas[0]]
+    assert videos.no_limite(novas[:3], 60) == novas[:3]
+
+
+def test_fotos_da_tela_de_quem_fala_para_a_camera_uma_por_minuto(tmp_path):
+    # P331 1: a imagem que não para de mexer (a pessoa falando para a câmera) não assenta: uma foto por minuto, como na
+    # mudança pequena, e não uma a cada 2 s.
+    mexe = (0, 20, -20)
+    amostras = [(segundo, _tela_da_aula([(100 + mexe[segundo // 2 % 3], 30, 220 + mexe[segundo // 2 % 3], 170)]))
+                for segundo in range(0, 130, videos.FOTO_A_CADA)]
+    pasta = tmp_path / "aula"
+    pasta.mkdir()
+    # A última imagem da aula entra quando mudou depois da última foto.
+    assert [segundo for segundo, _nome in videos.fotos_da_tela("aula.mkv", str(pasta), amostras=amostras)] == [
+        0, 62, 124, 128]
+
+
+def test_folhas_das_fotos_com_o_minuto_de_cada_uma(tmp_path, monkeypatch):
+    for segundo in (0, 28, 75, 3725):
+        _tela_da_aula().save(tmp_path / f"tela_{segundo:06d}.jpg")
+    fotos = [(segundo, f"tela_{segundo:06d}.jpg") for segundo in (0, 28, 75, 3725)]
+    monkeypatch.setattr(videos, "ALTURA_DA_FOLHA", 2 * (180 + videos.FAIXA_DO_MINUTO))
+    assert videos.folhas_das_fotos(fotos, str(tmp_path)) == [("telas_001.jpg", [0, 28]), ("telas_002.jpg", [75, 3725])]
+    from PIL import Image
+    with Image.open(tmp_path / "telas_001.jpg") as folha:
+        assert folha.size == (320, 2 * (180 + videos.FAIXA_DO_MINUTO))
+    assert [videos.minuto_do_video(s) for s in (0, 75, 3725)] == ["00:00", "01:15", "1:02:05"]
+
+
+def test_amostras_da_tela_recortadas_no_video(tmp_path):
+    import shutil
+    import subprocess
+    assert list(videos.amostras_da_tela(str(tmp_path / "nao_existe.mkv"))) == []
+    if not shutil.which("ffmpeg"):
+        return
+    video = tmp_path / "v.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=7:size=320x240:rate=10",
+                    str(video)], check=True)
+    assert videos.tamanho_do_quadro(str(video)) == (320, 240)
+    amostras = list(videos.amostras_da_tela(str(video), (10, 21, 101, 60)))
+    assert [segundo for segundo, _imagem in amostras] == [0, 2, 4, 6]
+    assert {imagem.size for _segundo, imagem in amostras} == {(100, 60)}

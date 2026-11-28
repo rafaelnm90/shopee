@@ -27,6 +27,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 
 logger = logging.getLogger("Videos")
 
@@ -666,6 +667,220 @@ def folhas_de_quadros(caminho, pasta, maximo=40, largura=360, por_folha=5, timeo
     except (OSError, subprocess.SubprocessError):
         return 0
     return len([nome for nome in os.listdir(pasta) if re.fullmatch(r"folha_\d+\.jpg", nome)])
+
+
+def tamanho_do_quadro(caminho, timeout=30):
+    """(largura, altura) do vídeo pelo ffprobe, sem o asyncio do dimensoes; (None, None) se não der para ler."""
+    try:
+        saida = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                "stream=width,height", "-of", "csv=s=x:p=0", caminho],
+                               capture_output=True, text=True, timeout=timeout).stdout
+        largura, altura = saida.strip().splitlines()[0].split("x")[:2]
+        return int(largura), int(altura)
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None, None
+
+
+# As fotos da tela de uma aula, para o Claude ver as telas com os próprios olhos (P331 1). O vídeo é olhado a cada
+# FOTO_A_CADA s, numa miniatura em cinza de CASAS_DA_MINIATURA casas (fina o bastante para a letra de um slide mudar
+# a casa); a casa que mudou mais de MUDOU_A_CASA tons conta como mudada. Tela nova (outro slide, um item que apareceu
+# nele, outra página, outro programa): foto quando pelo menos TELA_NOVA das casas mudaram desde a última foto e ficaram
+# paradas nas AMOSTRAS_PARADAS amostras seguintes, e isso é ao menos ASSENTOU do que mudou: a pessoa falando para a
+# câmera não para, e o slide com a câmera dela no canto, sim. Com ela, a última imagem da tela de antes, quando ela
+# mudou depois da última foto. Mudança pequena ou que não para (a pessoa se mexendo, o mouse): uma foto a cada
+# FOTO_PARADA s. Tela igual (menos de TELA_IGUAL das casas mudadas): nenhuma foto, porque seria repetida. No máximo
+# FOTOS_POR_MINUTO em média na aula inteira, para o disco e o pacote do Claude não lotarem: passado disso, saem
+# primeiro as de um minuto, depois as da tela de antes (TIPOS_DAS_FOTOS).
+FOTO_A_CADA = 2
+FOTO_PARADA = 60
+CASAS_DA_MINIATURA = (96, 54)
+MUDOU_A_CASA = 24
+TELA_NOVA = 0.015
+AMOSTRAS_PARADAS = 2
+ASSENTOU = 1 / 3
+TELA_IGUAL = 0.005
+FOTOS_POR_MINUTO = 3
+TIPOS_DAS_FOTOS = ("nova", "antes", "parada")
+QUALIDADE_DA_FOTO = 85
+# As folhas das fotos: uma embaixo da outra, cada uma com o minuto numa faixa em cima, até ALTURA_DA_FOLHA (o lado
+# maior que o Claude vê sem a imagem diminuir).
+ALTURA_DA_FOLHA = 1568
+FAIXA_DO_MINUTO = 30
+
+
+def _par(valor):
+    return int(valor) // 2 * 2
+
+
+def amostras_da_tela(caminho, recorte=None, timeout=5400, abrir=subprocess.Popen):
+    """
+    O vídeo a cada FOTO_A_CADA s, só no recorte (x, y, largura, altura, em pixels do vídeo) ou no quadro inteiro, sem
+    arquivo no meio: gera (segundo, imagem). Para no fim do vídeo ou no prazo; o vídeo que não abre não gera nada.
+    """
+    from PIL import Image
+    largura, altura = tamanho_do_quadro(caminho)
+    if not largura or not altura:
+        return
+    filtro = f"fps=1/{FOTO_A_CADA}"
+    if recorte:
+        x, y = min(max(0, _par(recorte[0])), largura - 2), min(max(0, _par(recorte[1])), altura - 2)
+        largura, altura = max(2, _par(min(recorte[2], largura - x))), max(2, _par(min(recorte[3], altura - y)))
+        filtro = f"crop={largura}:{altura}:{x}:{y},{filtro}"
+    tamanho = largura * altura * 3
+    try:
+        processo = abrir(["ffmpeg", "-v", "error", "-nostdin", "-i", caminho, "-an", "-vf", filtro, "-f", "rawvideo",
+                          "-pix_fmt", "rgb24", "pipe:1"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return
+    limite, numero = time.monotonic() + timeout, 0
+    try:
+        while time.monotonic() < limite:
+            dados = processo.stdout.read(tamanho)
+            if len(dados) < tamanho:
+                break
+            yield numero * FOTO_A_CADA, Image.frombytes("RGB", (largura, altura), dados)
+            numero += 1
+    finally:
+        processo.stdout.close()
+        processo.kill()
+        processo.wait()
+
+
+def _casas(imagem):
+    """A miniatura da imagem em cinza, casa por casa (cada uma, de 0 a 255, a média da casa)."""
+    import numpy
+    from PIL import Image
+    return numpy.asarray(imagem.convert("L").resize(CASAS_DA_MINIATURA, Image.Resampling.BOX), dtype=numpy.int16)
+
+
+def _mudadas(casas, outras):
+    """As casas que mudaram mais de MUDOU_A_CASA tons entre duas miniaturas (sim ou não, casa por casa)."""
+    return abs(casas - outras) > MUDOU_A_CASA
+
+
+def _mudou(casas, outras):
+    """A fração das casas que mudaram entre duas miniaturas."""
+    return float(_mudadas(casas, outras).mean())
+
+
+def escolher_as_fotos(amostras):
+    """
+    As amostras da tela [(segundo, imagem)], em ordem, que viram foto (a regra no alto de FOTO_A_CADA): gera (segundo,
+    imagem, tipo), da primeira à última, antes do limite de FOTOS_POR_MINUTO; o tipo é um dos TIPOS_DAS_FOTOS: a tela
+    nova, a última imagem da tela de antes ou a de um minuto na mudança pequena.
+    """
+    ultima, desde, anterior = None, 0, None
+    com_casas = iter((segundo, imagem, _casas(imagem)) for segundo, imagem in amostras)
+    fila = [amostra for _vez, amostra in zip(range(AMOSTRAS_PARADAS + 1), com_casas)]
+    while fila:
+        segundo, imagem, casas = fila[0]
+        tipo = "nova" if ultima is None else None
+        if ultima is not None:
+            mudadas = _mudadas(casas, ultima)
+            mexeram = mudadas & False
+            for antes, depois in zip(fila, fila[1:]):
+                mexeram = mexeram | _mudadas(depois[2], antes[2])
+            paradas, mudou = float((mudadas & ~mexeram).mean()), float(mudadas.mean())
+            if len(fila) > AMOSTRAS_PARADAS and paradas >= TELA_NOVA and paradas >= mudou * ASSENTOU:
+                if anterior is not None and _mudou(anterior[2], ultima) >= TELA_IGUAL:
+                    yield anterior[0], anterior[1], "antes"
+                tipo = "nova"
+            elif mudou >= TELA_IGUAL and segundo - desde >= FOTO_PARADA:
+                tipo = "parada"
+        if tipo:
+            yield segundo, imagem, tipo
+            ultima, desde, anterior = casas, segundo, None
+        else:
+            anterior = fila[0]
+        fila = fila[1:] + [amostra for _vez, amostra in zip(range(1), com_casas)]
+    if anterior is not None and _mudou(anterior[2], ultima) >= TELA_IGUAL:
+        yield anterior[0], anterior[1], "antes"
+
+
+def _espalhadas(fotos, quantas):
+    """Até `quantas` das fotos, espalhadas por igual na ordem delas."""
+    if quantas <= 0:
+        return []
+    passo = len(fotos) / quantas
+    return [fotos[int(numero * passo)] for numero in range(min(quantas, len(fotos)))]
+
+
+def no_limite(fotos, segundos):
+    """As fotos [(segundo, nome, tipo)] que ficam no limite de FOTOS_POR_MINUTO em média: passado dele, os tipos na
+    ordem de TIPOS_DAS_FOTOS, e, do tipo que não cabe inteiro, as mais espalhadas."""
+    vagas = max(FOTOS_POR_MINUTO, math.ceil(segundos * FOTOS_POR_MINUTO / 60))
+    ficam = []
+    for tipo in TIPOS_DAS_FOTOS:
+        do_tipo = [foto for foto in fotos if foto[2] == tipo]
+        ficam += do_tipo if len(do_tipo) <= vagas - len(ficam) else _espalhadas(do_tipo, vagas - len(ficam))
+    return sorted(ficam)
+
+
+def fotos_da_tela(caminho, pasta, recorte=None, timeout=5400, amostras=None):
+    """
+    As fotos da tela de uma aula (a regra no alto de FOTO_A_CADA), na pasta, cada uma pelo segundo do vídeo
+    (tela_000124.jpg): [(segundo, nome)], da primeira à última. amostras: as do vídeo (amostras_da_tela), nos testes.
+    """
+    vistas = [0]
+
+    def contadas(lista):
+        for segundo, imagem in lista:
+            vistas[0] = segundo + FOTO_A_CADA
+            yield segundo, imagem
+
+    fotos = []
+    lista = amostras_da_tela(caminho, recorte, timeout) if amostras is None else amostras
+    for segundo, imagem, tipo in escolher_as_fotos(contadas(lista)):
+        nome = f"tela_{segundo:06d}.jpg"
+        imagem.save(os.path.join(pasta, nome), quality=QUALIDADE_DA_FOTO)
+        fotos.append((segundo, nome, tipo))
+    ficam = no_limite(fotos, vistas[0])
+    for _segundo, nome, _tipo in set(fotos) - set(ficam):
+        os.remove(os.path.join(pasta, nome))
+    return [(segundo, nome) for segundo, nome, _tipo in ficam]
+
+
+def minuto_do_video(segundo):
+    """O segundo do vídeo como mm:ss (h:mm:ss passada uma hora)."""
+    horas, resto = divmod(int(segundo), 3600)
+    minutos, segundos = divmod(resto, 60)
+    return f"{horas}:{minutos:02d}:{segundos:02d}" if horas else f"{minutos:02d}:{segundos:02d}"
+
+
+def folhas_das_fotos(fotos, pasta):
+    """
+    As fotos [(segundo, nome)] da pasta em folhas para o Claude (telas_001.jpg...), uma embaixo da outra, cada uma com o
+    minuto em cima: [(nome da folha, [segundos das fotos nela, de cima para baixo])].
+    """
+    from PIL import Image, ImageDraw, ImageFont
+    try:
+        letra = ImageFont.load_default(size=22)
+    except TypeError:
+        letra = ImageFont.load_default()
+    grupos, altura = [], 0
+    for segundo, nome in fotos:
+        with Image.open(os.path.join(pasta, nome)) as imagem:
+            tamanho = imagem.size
+        if not grupos or altura + tamanho[1] + FAIXA_DO_MINUTO > ALTURA_DA_FOLHA:
+            grupos.append([])
+            altura = 0
+        grupos[-1].append((segundo, nome, tamanho))
+        altura += tamanho[1] + FAIXA_DO_MINUTO
+    folhas = []
+    for numero, grupo in enumerate(grupos, 1):
+        largura = max(tamanho[0] for _segundo, _nome, tamanho in grupo)
+        folha = Image.new("RGB", (largura, sum(tamanho[1] + FAIXA_DO_MINUTO for _s, _n, tamanho in grupo)), "white")
+        desenho, y = ImageDraw.Draw(folha), 0
+        for segundo, nome, tamanho in grupo:
+            desenho.rectangle((0, y, largura, y + FAIXA_DO_MINUTO - 1), fill=(32, 32, 32))
+            desenho.text((8, y + 3), f"[{minuto_do_video(segundo)}]", fill="white", font=letra)
+            with Image.open(os.path.join(pasta, nome)) as imagem:
+                folha.paste(imagem.convert("RGB"), (0, y + FAIXA_DO_MINUTO))
+            y += tamanho[1] + FAIXA_DO_MINUTO
+        nome_da_folha = f"telas_{numero:03d}.jpg"
+        folha.save(os.path.join(pasta, nome_da_folha), quality=QUALIDADE_DA_FOTO)
+        folhas.append((nome_da_folha, [segundo for segundo, _nome, _tamanho in grupo]))
+    return folhas
 
 
 # Na emenda de dois trechos, o som entra e sai em 30 ms, sem estalo.
