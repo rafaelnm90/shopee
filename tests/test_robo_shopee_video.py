@@ -12104,6 +12104,50 @@ def test_mais_vendidos_lidos_com_o_canal_e_a_semana_nos_filtros_so_lendo(monkeyp
     assert robo.ler_os_mais_vendidos(app, momento("2026-11-29 05:00")) == 2 and app.toques == [] and app.vez == 0
 
 
+class CelularQueDemoraALista(CelularDosMaisVendidos):
+    """
+    Como no app: trocado um filtro, a linha dos filtros muda na hora, mas a lista continua a de antes (Mensal e Todos
+    canais) nas próximas leituras da tela; e, antes de qualquer troca, a página mostra essa lista.
+    """
+
+    def __init__(self, telas, demora=4, **filtros):
+        super().__init__(telas, **filtros)
+        self.trocado, self.demora, self.falta = False, demora, 0
+
+    def dump_hierarchy(self):
+        if self.trocado and self.falta <= 0:
+            return super().dump_hierarchy()
+        self.falta -= 1
+        velha = [(1, 754, "Pano de Prato Kit 10 Unidades Algodão", "52mil Itens Vendidos", "R$19,90", "4.7"),
+                 (2, 1124, "Organizador de Gaveta Plástico 6 Divisórias", "31mil Itens Vendidos", "R$12,50", "4.8")]
+        opcoes = {"periodo": OPCOES_DO_PERIODO, "canal": OPCOES_DO_CANAL}.get(self.aberto)
+        return _pagina_dos_mais_vendidos(self.periodo, self.canal, velha, opcoes)
+
+    def click(self, x, y):
+        aberto = self.aberto
+        super().click(x, y)
+        if aberto and not self.aberto:
+            self.trocado, self.falta = True, self.demora
+
+    def swipe(self, *pontos):
+        if self.trocado and self.falta <= 0:
+            self.vez += 1
+
+
+def test_mais_vendidos_espera_a_lista_nova_depois_dos_filtros(monkeypatch):
+    # A lista de antes (Mensal e Todos canais) fica na tela por umas leituras depois da troca: os produtos guardados
+    # são só os da lista da semana pela Shopee Vídeo, sem rolar antes de ela aparecer.
+    monkeypatch.setattr(robo, "abrir_os_mais_vendidos", lambda d: None)
+    monkeypatch.setattr(robo, "voltar", lambda d, ate, vezes=15: None)
+    app = CelularQueDemoraALista(_telas_dos_mais_vendidos())
+    assert robo.ler_os_mais_vendidos(app, momento("2026-11-28 15:00")) == 4
+    guardados = robo.db.ler_config(robo.CHAVE_DOS_MAIS_VENDIDOS)["itens"]
+    assert [item["nome"] for item in guardados] == [GARRAFA, POTES, ESCOVA, LUMINARIA]
+    # A lista que não muda em ESPERA_DA_LISTA_NOVA segue assim mesmo (pode ser a nova com os mesmos produtos no alto).
+    app = CelularQueDemoraALista(_telas_dos_mais_vendidos(), demora=50)
+    assert robo.ler_os_mais_vendidos(app, momento("2026-11-29 15:00")) == 2
+
+
 class CelularSemAsOpcoes(CelularDosMaisVendidos):
     def click(self, x, y):
         self.toques.append((x, y))       # o toque no rótulo não abre a lista de opções

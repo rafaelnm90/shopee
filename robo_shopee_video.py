@@ -9030,6 +9030,9 @@ ROLADAS_NOS_MAIS_VENDIDOS = 45
 # vezes seguidas, antes de dar a lista por acabada.
 SEM_NOVOS_NOS_MAIS_VENDIDOS = 2
 ESPERA_DOS_MAIS_VENDIDOS = 12
+# Trocado um filtro, a lista na tela ainda pode ser a de antes por uns segundos: o robô espera os produtos mudarem,
+# até estes segundos, antes de ler (a lista nova com os mesmos produtos no alto também segue depois disso).
+ESPERA_DA_LISTA_NOVA = 12
 PERIODO_DA_LISTA = "Semanal"
 CANAL_DA_LISTA = "Shopee Vídeo"
 MOTIVO_SEM_OS_MAIS_VENDIDOS = "a página dos mais vendidos não apareceu na tela"
@@ -9079,12 +9082,14 @@ def _por_o_filtro(d, opcoes, alvo):
     """
     O filtro da página (o das opcoes) no alvo: toca no rótulo dele, na linha dos filtros, e na opção da lista que abre
     embaixo, e confere na linha. Já no alvo, não toca em nada; com outra coisa na linha depois de 2 vezes, Parada.
+    Devolve se trocou o filtro (a lista da tela pode ainda ser a de antes: _esperar_a_lista_nova).
     """
+    trocou = False
     for _ in range(2):
         xml = tela(d)
         lista = ps.elementos(xml)
         if ps.filtro_dos_mais_vendidos(lista, opcoes) == ps._normal(alvo):
-            return
+            return trocou
         rotulo = ps.rotulo_do_filtro(lista, opcoes)
         if not rotulo:
             break
@@ -9094,8 +9099,23 @@ def _por_o_filtro(d, opcoes, alvo):
         if not opcao:
             break
         _tocar_no_ponto(d, xml, opcao, 4)
+        trocou = True
     if ps.filtro_dos_mais_vendidos(ps.elementos(tela(d)), opcoes) != ps._normal(alvo):
         raise Parada(MOTIVO_FILTRO_DOS_MAIS_VENDIDOS)
+    return trocou
+
+
+def _esperar_a_lista_nova(d, antes):
+    """
+    Depois da troca dos filtros, espera na tela produtos diferentes dos de antes da troca (antes, como os devolve
+    ps.itens_dos_mais_vendidos), até ESPERA_DA_LISTA_NOVA s: sem isso, os primeiros da leitura seriam os da lista de
+    antes (Mensal e Todos canais), e as posições lidas não voltam a ser lidas.
+    """
+    for _ in range(ESPERA_DA_LISTA_NOVA // 3):
+        agora = ps.itens_dos_mais_vendidos(ps.elementos(tela(d)))
+        if agora and agora != antes:
+            return
+        pausa(3)
 
 
 def rolar_os_mais_vendidos(d):
@@ -9115,7 +9135,9 @@ def rolar_os_mais_vendidos(d):
         sem_novos = 0 if novos else sem_novos + 1
         if sem_novos > SEM_NOVOS_NOS_MAIS_VENDIDOS:
             break
-        ps.rolar(d)
+        # Sem nenhum produto lido ainda, a lista está carregando: rolar pularia os primeiros.
+        if itens:
+            ps.rolar(d)
         pausa(2 if novos else 4)
     return {posicao: item for posicao, item in itens.items() if posicao <= MAIS_VENDIDOS_NA_LISTA}
 
@@ -9132,8 +9154,10 @@ def ler_os_mais_vendidos(d, agora=None, tentativa_do_dia=True):
     if tentativa_do_dia:
         db.atualizar_config(CHAVE_DOS_MAIS_VENDIDOS, lambda dados: dados.update(tentado_em=_momento(momento)))
     abrir_os_mais_vendidos(d)
-    _por_o_filtro(d, ps.CANAIS_DOS_MAIS_VENDIDOS, CANAL_DA_LISTA)
-    _por_o_filtro(d, ps.PERIODOS_DOS_MAIS_VENDIDOS, PERIODO_DA_LISTA)
+    antes = ps.itens_dos_mais_vendidos(ps.elementos(tela(d)))
+    trocou = _por_o_filtro(d, ps.CANAIS_DOS_MAIS_VENDIDOS, CANAL_DA_LISTA)
+    if _por_o_filtro(d, ps.PERIODOS_DOS_MAIS_VENDIDOS, PERIODO_DA_LISTA) or trocou:
+        _esperar_a_lista_nova(d, antes)
     itens = rolar_os_mais_vendidos(d)
     lidos = [dict(item, posicao=posicao) for posicao, item in sorted(itens.items())]
     if lidos:
