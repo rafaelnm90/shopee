@@ -278,3 +278,15 @@ def legenda_do_canal_que_cabe(titulo, shopee=None, tiktok=None, provas=None):
         if len(legenda) <= LIMITE_DA_LEGENDA:
             return legenda, True
     return legenda, False
+
+
+def provas_na_legenda(legenda, provas):
+    """
+    O que coube da nota e dos vendidos (P326 2) na legenda do canal, para o registro do post contar só números: (a do
+    1º produto embaixo do título, quantas ao lado dos links, quantos produtos tinham os números).
+    """
+    provas = list(provas or [])
+    linhas = (legenda or "").split("\n")
+    no_titulo = bool(provas and provas[0]) and len(linhas) > 1 and linhas[1] == provas[0]
+    nos_links = sum(1 for linha in linhas if linha.startswith("👉 ") and "(⭐ " in linha)
+    return no_titulo, nos_links, sum(1 for prova in provas if prova)

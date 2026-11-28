@@ -161,6 +161,11 @@ def test_canal_sem_espaco_tira_antes_as_provas_dos_links_e_depois_a_do_titulo():
     assert sem_os_dos_links.startswith(f"<b>Vídeo 1 | 📦 Item: Copo</b>\n{prova}\n")
     sem_nenhuma, coube = com(6, 100)
     assert coube and prova not in sem_nenhuma and len(sem_nenhuma) <= legendas.LIMITE_DA_LEGENDA
+    # O que coube vai ao registro do post, só em números.
+    assert legendas.provas_na_legenda(tudo, [prova]) == (True, 1, 1)
+    assert legendas.provas_na_legenda(sem_os_dos_links, [prova] * 6) == (True, 0, 6)
+    assert legendas.provas_na_legenda(sem_nenhuma, [prova] * 6) == (False, 0, 6)
+    assert legendas.provas_na_legenda(tudo, ["", prova]) == (False, 1, 1)
 
 
 def test_titulo_do_item_pela_ia_e_sem_ela_pelo_nome_do_produto():

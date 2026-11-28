@@ -569,6 +569,9 @@ def test_video_do_robo_vai_ao_canal_com_a_nota_e_os_vendidos_de_cada_produto(bm,
                                                 destaque=prova, provas=[prova, ""])
     assert legenda.startswith(f"<b>Vídeo 7 | 📦 Item: Copo Térmico</b>\n{prova}\n")
     assert f"👉 1º: {LINKS[0]} ({prova})\n👉 2º: {LINKS[1]}\n" in legenda
+    # O registro do post diz o que coube dos números na legenda, só em números (conferência de 28/11/2026).
+    assert consultar("SELECT detalhe FROM registro_processos WHERE processo = ?", bm.PROCESSO_ROBO_NO_CANAL) == (
+        f"{bm.LINK_DO_POST_CONVERTIDO}; nota e vendidos: no título sim, nos links 1 de 1",)
 
 
 def test_link_do_post_que_a_api_nao_converte_vai_como_o_app_copiou(bm, canal):

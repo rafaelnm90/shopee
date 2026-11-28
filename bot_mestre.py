@@ -1147,8 +1147,13 @@ async def _levar_video_do_robo_ao_canal(pedido):
     if not adicionar_na_fila_do_canal(arquivo, None, legenda, data_alvo):
         raise RuntimeError("a fila do canal não gravou")
     pedidos_do_canal.concluir(pedido["id"])
-    registro_processos.registrar("bot_mestre", PROCESSO_ROBO_NO_CANAL, "na fila",
-                                 LINK_DO_POST_CONVERTIDO if convertido else LINK_DO_POST_SEM_CONVERSAO, ok=True)
+    detalhe = LINK_DO_POST_CONVERTIDO if convertido else LINK_DO_POST_SEM_CONVERSAO
+    no_titulo, nos_links, com_numeros = legendas.provas_na_legenda(legenda, provas)
+    if com_numeros:
+        # O que coube da nota e dos vendidos na legenda (P326 2), para o checkup: só números.
+        detalhe += (f"; nota e vendidos: no título {'sim' if no_titulo else 'não'}, nos links {nos_links} de "
+                    f"{com_numeros}")
+    registro_processos.registrar("bot_mestre", PROCESSO_ROBO_NO_CANAL, "na fila", detalhe, ok=True)
     if data_alvo == "2000-01-01" or data_alvo <= agora.strftime("%Y-%m-%d"):
         agendar_fila_postagens()
     sem_links = "" if pedido.get("links") else ("\n\n⚠️ Foi sem os links dos produtos (a API de afiliado não os "
