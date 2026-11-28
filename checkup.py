@@ -569,6 +569,8 @@ def rotinas_do_dia(agora=None, inicios=()):
             saidas[rotinas.canal_da_rotina(tipo)].append((_minutos(hora), tipo))
     pausado = {"canal principal": config.get("pausado"), "Viral": config.get("pausado_viral"),
                "Grupo Público": config.get("pausado_publico")}
+    # A isca de cupons sem o link guardado no painel não é agendada (P327 2): a que não saiu não conta.
+    com_link_da_isca = bool((db.ler_config(rotinas.CHAVE_DA_ISCA, {}) or {}).get("link"))
     resultado = {}
     for canal, lista in saidas.items():
         lista.sort()
@@ -597,7 +599,7 @@ def rotinas_do_dia(agora=None, inicios=()):
         fora, adiadas, linhas = [], [], {}
         for tipo, regra in config.items():
             if (not isinstance(regra, dict) or "frequencia" not in regra or not rotinas.conhecida(tipo)
-                    or rotinas.canal_da_rotina(tipo) != canal):
+                    or rotinas.canal_da_rotina(tipo) != canal or (rotinas.eh_isca(tipo) and not com_link_da_isca)):
                 continue
             esperado, feitas = int(regra.get("frequencia") or 0), por_assunto.get(tipo, 0)
             if feitas > esperado:
