@@ -682,25 +682,34 @@ def tamanho_do_quadro(caminho, timeout=30):
 
 
 # As fotos da tela de uma aula, para o Claude ver as telas com os próprios olhos (P331 1). O vídeo é olhado a cada
-# FOTO_A_CADA s, numa miniatura em cinza de CASAS_DA_MINIATURA casas (fina o bastante para a letra de um slide mudar
+# FOTO_A_CADA s, de segundo em segundo, para nenhuma parte da aula ficar de fora (pedido do Rafael, 28/11/2026), sem
+# arquivo no meio, numa miniatura em cinza de CASAS_DA_MINIATURA casas (fina o bastante para a letra de um slide mudar
 # a casa); a casa que mudou mais de MUDOU_A_CASA tons conta como mudada. Tela nova (outro slide, um item que apareceu
 # nele, outra página, outro programa): foto quando pelo menos TELA_NOVA das casas mudaram desde a última foto e ficaram
 # paradas nas AMOSTRAS_PARADAS amostras seguintes, e isso é ao menos ASSENTOU do que mudou: a pessoa falando para a
 # câmera não para, e o slide com a câmera dela no canto, sim. Com ela, a última imagem da tela de antes, quando ela
-# mudou depois da última foto. Mudança pequena ou que não para (a pessoa se mexendo, o mouse): uma foto a cada
-# FOTO_PARADA s. Tela igual (menos de TELA_IGUAL das casas mudadas): nenhuma foto, porque seria repetida. No máximo
-# FOTOS_POR_MINUTO em média na aula inteira, para o disco e o pacote do Claude não lotarem: passado disso, saem
-# primeiro as de um minuto, depois as da tela de antes (TIPOS_DAS_FOTOS).
-FOTO_A_CADA = 2
+# mudou depois da última foto. Mudança pequena que para (uma linha que apareceu, a pessoa digitando): foto quando ao
+# menos TELA_IGUAL das casas mudaram e pararam do mesmo jeito, no máximo uma a cada FOTO_PEQUENA s. Mudança que não
+# para (a pessoa se mexendo, o mouse): uma foto a cada FOTO_PARADA s. Tela igual à de uma foto que já ficou (menos de
+# TELA_IGUAL das casas mudadas), também a que volta depois (o slide e o programa, um depois do outro): nenhuma foto,
+# porque seria repetida. No máximo FOTOS_POR_MINUTO em média na aula inteira, uma trava só para o vídeo com defeito,
+# bem acima do que uma aula dá, para o disco não lotar: passado dela, saem primeiro as de um minuto, depois as da
+# mudança pequena e as da tela de antes (TIPOS_DAS_FOTOS).
+FOTO_A_CADA = 1
 FOTO_PARADA = 60
+FOTO_PEQUENA = 10
 CASAS_DA_MINIATURA = (96, 54)
 MUDOU_A_CASA = 24
 TELA_NOVA = 0.015
 AMOSTRAS_PARADAS = 2
 ASSENTOU = 1 / 3
 TELA_IGUAL = 0.005
-FOTOS_POR_MINUTO = 3
-TIPOS_DAS_FOTOS = ("nova", "antes", "parada")
+FOTOS_POR_MINUTO = 20
+TIPOS_DAS_FOTOS = ("nova", "antes", "pequena", "parada")
+# O prazo para olhar o vídeo inteiro: PRAZO_POR_SEGUNDO s para cada segundo de aula, nunca menos de PRAZO_DAS_FOTOS (a
+# aula de horas também é olhada até o fim).
+PRAZO_DAS_FOTOS = 5400
+PRAZO_POR_SEGUNDO = 3
 QUALIDADE_DA_FOTO = 85
 # As folhas das fotos: uma embaixo da outra, cada uma com o minuto numa faixa em cima, até ALTURA_DA_FOLHA (o lado
 # maior que o Claude vê sem a imagem diminuir).
@@ -712,7 +721,7 @@ def _par(valor):
     return int(valor) // 2 * 2
 
 
-def amostras_da_tela(caminho, recorte=None, timeout=5400, abrir=subprocess.Popen):
+def amostras_da_tela(caminho, recorte=None, timeout=PRAZO_DAS_FOTOS, abrir=subprocess.Popen):
     """
     O vídeo a cada FOTO_A_CADA s, só no recorte (x, y, largura, altura, em pixels do vídeo) ou no quadro inteiro, sem
     arquivo no meio: gera (segundo, imagem). Para no fim do vídeo ou no prazo; o vídeo que não abre não gera nada.
@@ -763,38 +772,74 @@ def _mudou(casas, outras):
     return float(_mudadas(casas, outras).mean())
 
 
-def escolher_as_fotos(amostras):
+class _JaFotografadas:
+    """As miniaturas das telas que viraram foto, para a tela que volta não virar foto repetida."""
+
+    def __init__(self):
+        import numpy
+        self.casas, self.quantas = numpy.zeros((64,) + CASAS_DA_MINIATURA[::-1], dtype=numpy.int16), 0
+
+    def tem(self, casas):
+        """Alguma das fotos é a mesma tela (menos de TELA_IGUAL das casas mudadas)?"""
+        if not self.quantas:
+            return False
+        return bool((_mudadas(self.casas[:self.quantas], casas).mean(axis=(1, 2)) < TELA_IGUAL).any())
+
+    def guardar(self, casas):
+        import numpy
+        if self.quantas == len(self.casas):
+            self.casas = numpy.concatenate([self.casas, numpy.zeros_like(self.casas)])
+        self.casas[self.quantas] = casas
+        self.quantas += 1
+
+
+def escolher_as_fotos(amostras, numeros=None):
     """
     As amostras da tela [(segundo, imagem)], em ordem, que viram foto (a regra no alto de FOTO_A_CADA): gera (segundo,
     imagem, tipo), da primeira à última, antes do limite de FOTOS_POR_MINUTO; o tipo é um dos TIPOS_DAS_FOTOS: a tela
-    nova, a última imagem da tela de antes ou a de um minuto na mudança pequena.
+    nova, a última imagem da tela de antes, a da mudança pequena que parou ou a de um minuto na que não para. numeros
+    (um dict), quando vem, ganha "repetidas": as telas iguais à de uma foto que já ficou, que não viraram foto.
     """
-    ultima, desde, anterior = None, 0, None
+    ultima, desde, anterior, repetidas = None, 0, None, 0
+    fotografadas = _JaFotografadas()
     com_casas = iter((segundo, imagem, _casas(imagem)) for segundo, imagem in amostras)
     fila = [amostra for _vez, amostra in zip(range(AMOSTRAS_PARADAS + 1), com_casas)]
     while fila:
         segundo, imagem, casas = fila[0]
-        tipo = "nova" if ultima is None else None
+        fotos = [(fila[0], "nova")] if ultima is None else []
         if ultima is not None:
             mudadas = _mudadas(casas, ultima)
             mexeram = mudadas & False
             for antes, depois in zip(fila, fila[1:]):
                 mexeram = mexeram | _mudadas(depois[2], antes[2])
             paradas, mudou = float((mudadas & ~mexeram).mean()), float(mudadas.mean())
-            if len(fila) > AMOSTRAS_PARADAS and paradas >= TELA_NOVA and paradas >= mudou * ASSENTOU:
+            assentou = len(fila) > AMOSTRAS_PARADAS and paradas >= mudou * ASSENTOU
+            if assentou and paradas >= TELA_NOVA:
                 if anterior is not None and _mudou(anterior[2], ultima) >= TELA_IGUAL:
-                    yield anterior[0], anterior[1], "antes"
-                tipo = "nova"
+                    fotos.append((anterior, "antes"))
+                fotos.append((fila[0], "nova"))
+            elif assentou and paradas >= TELA_IGUAL and segundo - desde >= FOTO_PEQUENA:
+                fotos.append((fila[0], "pequena"))
             elif mudou >= TELA_IGUAL and segundo - desde >= FOTO_PARADA:
-                tipo = "parada"
-        if tipo:
-            yield segundo, imagem, tipo
+                fotos.append((fila[0], "parada"))
+        for (de_segundo, de_imagem, de_casas), tipo in fotos:
+            if fotografadas.tem(de_casas):
+                repetidas += 1
+                continue
+            fotografadas.guardar(de_casas)
+            yield de_segundo, de_imagem, tipo
+        if fotos:
             ultima, desde, anterior = casas, segundo, None
         else:
             anterior = fila[0]
         fila = fila[1:] + [amostra for _vez, amostra in zip(range(1), com_casas)]
     if anterior is not None and _mudou(anterior[2], ultima) >= TELA_IGUAL:
-        yield anterior[0], anterior[1], "antes"
+        if fotografadas.tem(anterior[2]):
+            repetidas += 1
+        else:
+            yield anterior[0], anterior[1], "antes"
+    if numeros is not None:
+        numeros["repetidas"] = repetidas
 
 
 def _espalhadas(fotos, quantas):
@@ -816,10 +861,17 @@ def no_limite(fotos, segundos):
     return sorted(ficam)
 
 
-def fotos_da_tela(caminho, pasta, recorte=None, timeout=5400, amostras=None):
+def prazo_das_fotos(caminho):
+    """O prazo para olhar o vídeo inteiro (PRAZO_POR_SEGUNDO), pela duração dele."""
+    return max(PRAZO_DAS_FOTOS, PRAZO_POR_SEGUNDO * (duracao(caminho) or 0))
+
+
+def fotos_da_tela(caminho, pasta, recorte=None, timeout=None, amostras=None, numeros=None):
     """
     As fotos da tela de uma aula (a regra no alto de FOTO_A_CADA), na pasta, cada uma pelo segundo do vídeo
     (tela_000124.jpg): [(segundo, nome)], da primeira à última. amostras: as do vídeo (amostras_da_tela), nos testes.
+    numeros (um dict), quando vem, ganha as "candidatas" (as fotos antes do limite de FOTOS_POR_MINUTO) e as
+    "repetidas" (escolher_as_fotos), para a aula dizer se chegou na trava.
     """
     vistas = [0]
 
@@ -828,15 +880,18 @@ def fotos_da_tela(caminho, pasta, recorte=None, timeout=5400, amostras=None):
             vistas[0] = segundo + FOTO_A_CADA
             yield segundo, imagem
 
-    fotos = []
-    lista = amostras_da_tela(caminho, recorte, timeout) if amostras is None else amostras
-    for segundo, imagem, tipo in escolher_as_fotos(contadas(lista)):
+    fotos, contagem = [], {}
+    if amostras is None:
+        amostras = amostras_da_tela(caminho, recorte, prazo_das_fotos(caminho) if timeout is None else timeout)
+    for segundo, imagem, tipo in escolher_as_fotos(contadas(amostras), contagem):
         nome = f"tela_{segundo:06d}.jpg"
         imagem.save(os.path.join(pasta, nome), quality=QUALIDADE_DA_FOTO)
         fotos.append((segundo, nome, tipo))
     ficam = no_limite(fotos, vistas[0])
     for _segundo, nome, _tipo in set(fotos) - set(ficam):
         os.remove(os.path.join(pasta, nome))
+    if numeros is not None:
+        numeros.update(candidatas=len(fotos), repetidas=contagem.get("repetidas", 0))
     return [(segundo, nome) for segundo, nome, _tipo in ficam]
 
 
