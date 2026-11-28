@@ -542,15 +542,17 @@ def _tela_da_aula(desenho=(), tamanho=(320, 180)):
 
 def test_fotos_da_tela_nova_quando_para_e_a_ultima_imagem_da_de_antes(tmp_path):
     # P331 1: foto em cada tela nova que para (o slide, o item que apareceu nele), com a última imagem da tela de antes
-    # quando ela mudou depois da foto (o item piscando, que não parou); o mouse andando na mesma tela não vira foto.
-    titulo, item, outro, fim = (10, 10, 310, 40), (10, 60, 120, 75), (10, 10, 160, 170), (10, 100, 310, 170)
+    # quando ela mudou depois da foto (o item piscando, que não parou); o mouse andando na mesma tela não vira foto. O
+    # vídeo é olhado de segundo em segundo (pedido do Rafael, 28/11/2026).
+    assert videos.FOTO_A_CADA == 1
+    titulo, item, outro, fim = (10, 10, 310, 40), (170, 100, 300, 115), (10, 10, 160, 170), (10, 100, 310, 170)
     novo_item = (170, 60, 310, 75)
     amostras = []
     for segundo in range(0, 200, videos.FOTO_A_CADA):
         if segundo < 20:
             desenho = [titulo]
         elif segundo < 30:
-            desenho = [titulo] + ([item] if segundo % 4 == 0 else [])
+            desenho = [titulo] + ([item] if segundo % 2 else [])
         elif segundo < 130:
             x = 200 + segundo % 40
             desenho = [outro, (x, 152, x + 2, 154)] + ([novo_item] if segundo >= 80 else [])
@@ -560,41 +562,86 @@ def test_fotos_da_tela_nova_quando_para_e_a_ultima_imagem_da_de_antes(tmp_path):
     pasta = tmp_path / "aula"
     pasta.mkdir()
     fotos = videos.fotos_da_tela("aula.mkv", str(pasta), amostras=amostras)
-    assert [segundo for segundo, _nome in fotos] == [0, 28, 30, 80, 130]
+    assert [segundo for segundo, _nome in fotos] == [0, 29, 30, 80, 130]
+    assert sorted(os.listdir(pasta)) == [nome for _segundo, nome in fotos]
+    tipos = [tipo for _s, _i, tipo in videos.escolher_as_fotos(amostras)]
+    assert tipos == ["nova", "antes", "nova", "nova", "nova"]
+
+
+def test_fotos_da_tela_a_mudanca_pequena_que_para_a_cada_10_s(tmp_path):
+    # Pedido do Rafael (28/11/2026): a palavra que aparece na tela (pequena, menos que uma tela nova) também vira foto
+    # quando para, no máximo uma a cada FOTO_PEQUENA s; uma a cada 6 s dá uma foto a cada 10 s.
+    assert videos.FOTO_PEQUENA == 10
+    amostras = []
+    for segundo in range(0, 66):
+        palavras = [(20 + 30 * (numero - 1), 60, 39 + 30 * (numero - 1), 79) for numero in range(1, segundo // 6 + 1)]
+        amostras.append((segundo, _tela_da_aula([(10, 10, 310, 30)] + palavras)))
+    pasta = tmp_path / "aula"
+    pasta.mkdir()
+    fotos = videos.fotos_da_tela("aula.mkv", str(pasta), amostras=amostras)
+    assert [segundo for segundo, _nome in fotos] == [0, 10, 20, 30, 40, 50, 60]
+    assert [tipo for _s, _i, tipo in videos.escolher_as_fotos(amostras)] == ["nova"] + ["pequena"] * 6
+
+
+def test_fotos_da_tela_a_tela_que_volta_nao_vira_foto_repetida(tmp_path):
+    # Pedido do Rafael (28/11/2026): o slide e o programa, um depois do outro, ficam com uma foto cada; a tela igual à
+    # de uma foto que já ficou não vira outra, e o número delas vai ao aula.json com o das candidatas.
+    slide, programa, outro = [(10, 10, 310, 40)], [(10, 10, 160, 170)], [(10, 10, 310, 40), (10, 100, 310, 170)]
+    amostras = [(segundo, _tela_da_aula(slide if segundo < 30 or 60 <= segundo < 90 else
+                                        programa if segundo < 120 else outro)) for segundo in range(0, 150)]
+    pasta = tmp_path / "aula"
+    pasta.mkdir()
+    numeros = {}
+    fotos = videos.fotos_da_tela("aula.mkv", str(pasta), amostras=amostras, numeros=numeros)
+    assert [segundo for segundo, _nome in fotos] == [0, 30, 120]
+    assert numeros == {"candidatas": 3, "repetidas": 2}
     assert sorted(os.listdir(pasta)) == [nome for _segundo, nome in fotos]
 
 
-def test_fotos_da_tela_uma_por_minuto_na_mudanca_pequena(tmp_path):
-    # P331 1: a pessoa se mexendo num canto (mudança pequena) dá uma foto por minuto, não uma a cada mudança.
+def test_fotos_da_tela_uma_por_minuto_na_mudanca_que_nao_para(tmp_path):
+    # P331 1: a pessoa se mexendo num canto (mudança que não para) dá uma foto por minuto, não uma a cada mudança.
     canto = (250, 10, 289, 39)
-    amostras = [(segundo, _tela_da_aula([(10, 100, 310, 170)] + ([canto] if segundo % 4 == 0 else [])))
+    amostras = [(segundo, _tela_da_aula([(10, 100, 310, 170)] + ([canto] if segundo % 2 == 0 else [])))
                 for segundo in range(0, 181, videos.FOTO_A_CADA)]
     assert [segundo for segundo, _nome in videos.fotos_da_tela("aula.mkv", str(tmp_path), amostras=amostras)] == [
-        0, 62, 124]
+        0, 61]
 
 
 def test_fotos_da_tela_no_limite_por_minuto_as_novas_primeiro():
-    # P331 1: no máximo FOTOS_POR_MINUTO em média, para o disco e o pacote do Claude não lotarem; passado disso, saem
-    # primeiro as de um minuto, e do tipo que não cabe inteiro ficam as mais espalhadas.
-    novas = [(segundo, f"tela_{segundo:06d}.jpg", "nova") for segundo in range(0, 60, videos.FOTO_A_CADA)]
-    ficam = videos.no_limite(novas, 60)
-    assert [foto[0] for foto in ficam] == [0, 20, 40]
-    paradas = [(segundo, f"tela_{segundo:06d}.jpg", "parada") for segundo in (5, 15, 25, 35)]
-    assert videos.no_limite(novas[:2] + paradas, 60) == [novas[0], novas[1], paradas[0]]
-    assert videos.no_limite(novas[:3], 60) == novas[:3]
+    # A trava de FOTOS_POR_MINUTO em média, só para o vídeo com defeito (pedido do Rafael, 28/11/2026: o servidor não
+    # pode lotar); passado dela, saem primeiro as de um minuto, depois as da mudança pequena, e do tipo que não cabe
+    # inteiro ficam as mais espalhadas.
+    assert videos.FOTOS_POR_MINUTO == 20
+    novas = [(segundo, f"tela_{segundo:06d}.jpg", "nova") for segundo in range(0, 60)]
+    assert [foto[0] for foto in videos.no_limite(novas, 60)] == list(range(0, 60, 3))
+    antes = [(segundo, f"tela_{segundo:06d}.jpg", "antes") for segundo in (16, 17, 18, 19)]
+    pequenas = [(segundo, f"tela_{segundo:06d}.jpg", "pequena") for segundo in (21, 22, 23, 24)]
+    paradas = [(segundo, f"tela_{segundo:06d}.jpg", "parada") for segundo in (31, 32, 33, 34)]
+    ficam = videos.no_limite(novas[:15] + antes + pequenas + paradas, 60)
+    assert ficam == sorted(novas[:15] + antes + pequenas[:1])
+    assert videos.no_limite(novas[:20], 60) == novas[:20]
 
 
 def test_fotos_da_tela_de_quem_fala_para_a_camera_uma_por_minuto(tmp_path):
     # P331 1: a imagem que não para de mexer (a pessoa falando para a câmera) não assenta: uma foto por minuto, como na
-    # mudança pequena, e não uma a cada 2 s.
+    # mudança que não para, e não uma a cada segundo; a última imagem, igual à de uma foto, não vira outra.
     mexe = (0, 20, -20)
-    amostras = [(segundo, _tela_da_aula([(100 + mexe[segundo // 2 % 3], 30, 220 + mexe[segundo // 2 % 3], 170)]))
+    amostras = [(segundo, _tela_da_aula([(100 + mexe[segundo % 3], 30, 220 + mexe[segundo % 3], 170)]))
                 for segundo in range(0, 130, videos.FOTO_A_CADA)]
     pasta = tmp_path / "aula"
     pasta.mkdir()
-    # A última imagem da aula entra quando mudou depois da última foto.
-    assert [segundo for segundo, _nome in videos.fotos_da_tela("aula.mkv", str(pasta), amostras=amostras)] == [
-        0, 62, 124, 128]
+    numeros = {}
+    fotos = videos.fotos_da_tela("aula.mkv", str(pasta), amostras=amostras, numeros=numeros)
+    assert [segundo for segundo, _nome in fotos] == [0, 61, 122]
+    assert numeros == {"candidatas": 3, "repetidas": 1}
+
+
+def test_prazo_das_fotos_pela_duracao_da_aula(monkeypatch):
+    # A aula de horas é olhada até o fim (pedido do Rafael, 28/11/2026): o prazo cresce com a duração.
+    monkeypatch.setattr(videos, "duracao", lambda caminho: 3 * 3600)
+    assert videos.prazo_das_fotos("aula.mkv") == 3 * 3600 * videos.PRAZO_POR_SEGUNDO
+    monkeypatch.setattr(videos, "duracao", lambda caminho: 0.0)
+    assert videos.prazo_das_fotos("aula.mkv") == videos.PRAZO_DAS_FOTOS
 
 
 def test_folhas_das_fotos_com_o_minuto_de_cada_uma(tmp_path, monkeypatch):
@@ -620,5 +667,5 @@ def test_amostras_da_tela_recortadas_no_video(tmp_path):
                     str(video)], check=True)
     assert videos.tamanho_do_quadro(str(video)) == (320, 240)
     amostras = list(videos.amostras_da_tela(str(video), (10, 21, 101, 60)))
-    assert [segundo for segundo, _imagem in amostras] == [0, 2, 4, 6]
+    assert [segundo for segundo, _imagem in amostras] == list(range(0, 7, videos.FOTO_A_CADA))
     assert {imagem.size for _segundo, imagem in amostras} == {(100, 60)}
