@@ -310,11 +310,12 @@ def _palavras(trechos):
     return None if trechos is None else sum(len(texto.split()) for _inicio, texto in trechos)
 
 
-def aula_para_o_claude(arquivo, pasta, recorte=None):
+def aula_para_o_claude(arquivo, pasta, recorte=None, numeros=None):
     """A aula para o Claude (P331 1): a fala (fala.txt) e as fotos da tela com o texto de cada uma
-    (telas_para_o_claude). Devolve (folhas, palavras, fotos); palavras é None quando não deu para ouvir."""
+    (telas_para_o_claude). Devolve (folhas, palavras, fotos); palavras é None quando não deu para ouvir. numeros: como
+    no telas_para_o_claude."""
     trechos = _fala_para_o_claude(arquivo, pasta)
-    folhas, fotos = telas_para_o_claude(arquivo, pasta, recorte, trechos)
+    folhas, fotos = telas_para_o_claude(arquivo, pasta, recorte, trechos, numeros=numeros)
     return folhas, _palavras(trechos), fotos
 
 
@@ -363,14 +364,15 @@ def frase_na_hora(trechos, segundo):
     return antes[-1][1]
 
 
-def telas_para_o_claude(arquivo, pasta, recorte=None, trechos=None, ler=None):
+def telas_para_o_claude(arquivo, pasta, recorte=None, trechos=None, ler=None, numeros=None):
     """
     As fotos da tela da aula (videos.fotos_da_tela, só no recorte do vídeo da aula quando ele vem) em folhas na pasta
     (telas_001.jpg...) e o telas.txt: o minuto de cada foto, a folha e o lugar dela, a frase falada nessa hora e o texto
-    da tela. As fotos soltas saem depois de lidas e postas nas folhas. Devolve (folhas, fotos).
+    da tela. As fotos soltas saem depois de lidas e postas nas folhas. Devolve (folhas, fotos). numeros (um dict),
+    quando vem, ganha as candidatas e as repetidas do videos.fotos_da_tela.
     """
     ler = ler or texto_da_tela
-    fotos = videos.fotos_da_tela(arquivo, pasta, recorte)
+    fotos = videos.fotos_da_tela(arquivo, pasta, recorte, numeros=numeros)
     textos = {segundo: ler(os.path.join(pasta, nome)) for segundo, nome in fotos}
     folhas = videos.folhas_das_fotos(fotos, pasta)
     for _segundo, nome in fotos:
@@ -3503,6 +3505,109 @@ def _ler_a_aula(d, pasta, pausa, vigiar):
             "documento": documento}, ""
 
 
+# Os comentários da aula (pedido do Rafael, 28/11/2026: ver tudo o que a aula tem, também o que os alunos perguntam e a
+# equipe responde), só lendo, depois do texto da aula: a aba Comentários é tocada, e nada mais (nunca a caixa de
+# escrever, o anexo, o curtir, o responder, a ordem ou o menu de cada comentário). O Chrome dá o texto inteiro de cada
+# comentário, também a parte do "Ver mais" e os que estão fora da tela (mapeado em 28/11/2026); a página rola até a
+# lista parar de crescer, no máximo ROLAGENS_DOS_COMENTARIOS vezes. Ficam no comentarios.txt só os textos, na ordem,
+# com a resposta embaixo da pergunta; o nome de quem escreveu, as iniciais e a hora saem. O menu ⋮ embaixo do nome da
+# aula (Favoritar, Avaliar e Concluído) e a aba Anotações (as notas do próprio aluno) não têm material do curso: nunca
+# são tocados.
+ID_DA_ABA_DOS_COMENTARIOS = "trigger-coments"
+ID_DOS_COMENTARIOS = "content-coments"
+ROLAGENS_DOS_COMENTARIOS = 10
+ROLAGENS_ATE_A_ABA = 2
+ESPERA_DOS_COMENTARIOS = 2
+HORA_DO_COMENTARIO = re.compile(r"há (?:um|uma|\d+) \w+|agora(?: mesmo)?|ontem|\d{1,2}/\d{1,2}(?:/\d{2,4})?",
+                                re.IGNORECASE)
+INICIAIS_DE_QUEM_ESCREVEU = re.compile(r"[A-ZÀ-Ý]{1,3}")
+RECUO_DA_RESPOSTA = 40
+MARCA_DA_RESPOSTA = "↳ "
+CLASSES_SEM_TEXTO_DO_COMENTARIO = ("Button", "Spinner", "EditText", "ToggleButton")
+
+
+def comentarios_da_tela(xml):
+    """
+    Os comentários da aba Comentários, na ordem da página, também os fora da tela: ["texto", "↳ resposta"], sem o nome
+    de quem escreveu, as iniciais, a hora, a ordem (Recentes) e os botões. [] sem a aba aberta.
+    """
+    try:
+        raiz = ET.fromstring(xml or "")
+    except ET.ParseError:
+        return []
+    painel = next((no for no in raiz.iter("node") if (no.get("resource-id") or "").endswith(ID_DOS_COMENTARIOS)), None)
+    if painel is None:
+        return []
+    em_botao = set()
+    for no in painel.iter("node"):
+        if (no.get("class") or "").rsplit(".", 1)[-1] in CLASSES_SEM_TEXTO_DO_COMENTARIO:
+            em_botao.update(id(filho) for filho in no.iter("node"))
+    pecas = []
+    for no in painel.iter("node"):
+        dados = _no(no) if id(no) not in em_botao else None
+        texto = "\n".join(linha.strip() for linha in (no.get("text") or "").strip().splitlines())
+        if dados and texto and dados["classe"] in ("TextView", "View") and (not pecas or pecas[-1][1] != texto):
+            pecas.append((dados["caixa"][0], texto))
+    horas = [numero for numero, (_x, texto) in enumerate(pecas) if HORA_DO_COMENTARIO.fullmatch(texto)]
+    comentarios = []
+    for vez, numero in enumerate(horas):
+        fim = len(pecas)
+        if vez + 1 < len(horas):
+            # Antes da hora do comentário seguinte, o nome de quem o escreveu e, antes do nome, as iniciais.
+            fim = horas[vez + 1] - 1
+            if fim - 1 > numero and INICIAIS_DE_QUEM_ESCREVEU.fullmatch(pecas[fim - 1][1]):
+                fim -= 1
+        corpo = pecas[numero + 1:fim]
+        if corpo:
+            comentarios.append((corpo[0][0], "\n".join(texto for _x, texto in corpo)))
+    if not comentarios:
+        return []
+    esquerda = min(x for x, _texto in comentarios)
+    return [(MARCA_DA_RESPOSTA if x > esquerda + RECUO_DA_RESPOSTA else "") + texto for x, texto in comentarios]
+
+
+def _aba_dos_comentarios(tela):
+    """O centro da aba Comentários quando ela está à vista e livre para o toque; None sem ela."""
+    aba = next((no for no in _nos(tela) if no["id"].endswith(ID_DA_ABA_DOS_COMENTARIOS) and no["clicavel"]), None)
+    return _centro(aba["caixa"]) if aba and _livre_para_tocar(tela, _centro(aba["caixa"])) else None
+
+
+def _ler_os_comentarios(d, pasta, pausa, vigiar):
+    """
+    Os comentários da aula aberta, só lendo (a regra no alto de ID_DA_ABA_DOS_COMENTARIOS), no comentarios.txt da
+    pasta: (quantos, o porquê de parar no meio ou ""). Sem a aba à vista ou sem comentário, 0 e nada escrito.
+    """
+    tela = d.dump_hierarchy()
+    ponto = _aba_dos_comentarios(tela)
+    for _ in range(ROLAGENS_ATE_A_ABA):
+        if ponto or not any(no["id"].endswith(ID_DA_ABA_DOS_COMENTARIOS) for no in _nos(tela)):
+            break
+        rolar_a_pagina(d)
+        pausa(ESPERA_DA_ROLAGEM)
+        tela = d.dump_hierarchy()
+        ponto = _aba_dos_comentarios(tela)
+    if not ponto:
+        return 0, ""
+    d.click(*ponto)
+    pausa(ESPERA_DOS_COMENTARIOS)
+    comentarios, anterior = [], None
+    for _ in range(ROLAGENS_DOS_COMENTARIOS + 1):
+        porque = vigiar()
+        if porque:
+            return 0, porque
+        atuais = comentarios_da_tela(d.dump_hierarchy())
+        if atuais == anterior:
+            break
+        comentarios, anterior = juntar_os_textos(comentarios, atuais), atuais
+        rolar_a_pagina(d)
+        pausa(ESPERA_DA_ROLAGEM)
+    if comentarios:
+        with open(os.path.join(pasta, "comentarios.txt"), "w", encoding="utf-8") as saida:
+            saida.write(f"Os comentários da aula, na ordem da página ({MARCA_DA_RESPOSTA.strip()} é a resposta ao de "
+                        "cima), sem o nome de quem escreveu.\n\n" + "\n\n".join(comentarios) + "\n")
+    return len(comentarios), ""
+
+
 PAGINA_DA_VIDEOAULA = "página da videoaula"
 
 
@@ -3521,6 +3626,8 @@ def guardar_a_aula_sem_video(d, curso, numero, pausa=None, vigiar=None, agora=No
     os.makedirs(pasta, exist_ok=True)
     try:
         info, problema = _ler_a_aula(d, pasta, pausa, vigiar)
+        if not problema:
+            info["comentarios"], problema = _ler_os_comentarios(d, pasta, pausa, vigiar)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
         raise
@@ -3547,8 +3654,9 @@ def descrever_a_aula_guardada(info):
         doc = f"documento de {documento['bytes'] // 1024} KB"
     slides = f"{info['slides']} slide(s), " if info.get("slides") else ""
     abertos = f" ({info['links_abertos']} aberto(s))" if info.get("links") else ""
+    comentarios = f", {info['comentarios']} comentário(s)" if info.get("comentarios") else ""
     return (f"{info.get('telas', 0)} tela(s), {slides}{info.get('linhas', 0)} linha(s), {info.get('links', 0)} "
-            f"link(s){abertos}, {doc}")
+            f"link(s){abertos}, {doc}{comentarios}")
 
 
 # --- A gravação da madrugada (P289 1 a P293 1, 22/11/2026, e P296 1, 23/11/2026) ---
@@ -4031,9 +4139,15 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
 
 # As aulas gravadas ficam no servidor só como a fala e as fotos da tela, em folhas, com o texto de cada uma (o vídeo sai
 # logo depois), até o Claude ler: o cursos_robo.yml leva as mais velhas, cifradas, num pacote de até TAMANHO_DO_PACOTE
-# (o GitHub não aceita arquivo de mais de 100 MB), e o apagar tira do servidor as que foram no pacote.
+# (o GitHub não aceita arquivo de mais de 100 MB), e o apagar tira do servidor as que foram no pacote. A aula que
+# sozinha passa do pacote (a de horas) vai em partes, uma por pacote (PARTE_DA_AULA: o nome dela e o número da última
+# folha da parte): os textos dela em toda parte e as folhas que couberem, na ordem; o apagar de uma parte tira só as
+# folhas dela, e a aula fica no servidor até a última parte, para o Claude ver a aula inteira (pedido do Rafael,
+# 28/11/2026).
 PASTA_DAS_AULAS = os.path.expanduser("~/shopee_video/aulas")
 NOME_DA_AULA = re.compile(r"\d{8}-\d{6}-c\d{2}-a\d{3}")
+PARTE_DA_AULA = re.compile(r"(\d{8}-\d{6}-c\d{2}-a\d{3})-(\d{4,5})")
+FOLHA_DA_AULA = re.compile(r"telas_(\d+)\.jpg")
 TAMANHO_DO_PACOTE = 40 * 1024 * 1024
 
 
@@ -4075,10 +4189,13 @@ def guardar_a_aula(arquivo, curso, aula, fim, agora=None):
     pasta = os.path.join(PASTA_DAS_AULAS, f"{momento:%Y%m%d-%H%M%S}-c{int(curso):02d}-a{int(aula):03d}")
     os.makedirs(pasta, exist_ok=True)
     recorte = recorte_do_player(arquivo)
-    folhas, palavras, fotos = aula_para_o_claude(arquivo, pasta, recorte)
+    contagem = {}
+    folhas, palavras, fotos = aula_para_o_claude(arquivo, pasta, recorte, numeros=contagem)
+    # As candidatas acima das fotos dizem que a aula chegou na trava do videos.FOTOS_POR_MINUTO.
     info = {"curso": int(curso), "aula": int(aula), "gravada_em": _texto(momento), "fim": fim,
             "segundos": medidos.get("segundos"), "som": medidos.get("som"), "brilho": medidos.get("brilho"),
-            "folhas": folhas, "fotos": fotos, "recortada": bool(recorte), "palavras": palavras,
+            "folhas": folhas, "fotos": fotos, "fotos_candidatas": contagem.get("candidatas"),
+            "fotos_repetidas": contagem.get("repetidas"), "recortada": bool(recorte), "palavras": palavras,
             "problema": problema(medidos, palavras)}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
@@ -4090,18 +4207,76 @@ def _tamanho(pasta):
     return sum(os.path.getsize(os.path.join(raiz, nome)) for raiz, _, nomes in os.walk(pasta) for nome in nomes)
 
 
-def aulas_do_pacote(ate=None):
-    """As aulas do próximo pacote para o Claude: das mais velhas, até TAMANHO_DO_PACOTE (ao menos uma) e `ate`."""
+def _ate(ate):
+    """(aula, última folha) de um nome do pacote: a parte de uma aula (PARTE_DA_AULA) ou a aula, com a folha None."""
+    achado = PARTE_DA_AULA.fullmatch(ate or "")
+    return (achado.group(1), int(achado.group(2))) if achado else (ate or None, None)
+
+
+def _folhas_da_aula(nome):
+    """As folhas das fotos que ainda estão na pasta da aula: [(número, arquivo)], na ordem."""
+    caminho = os.path.join(PASTA_DAS_AULAS, nome)
+    folhas = [(int(achado.group(1)), arquivo) for arquivo in os.listdir(caminho)
+              if (achado := FOLHA_DA_AULA.fullmatch(arquivo)) and os.path.isfile(os.path.join(caminho, arquivo))]
+    return sorted(folhas)
+
+
+def _ate_a_folha_que_cabe(nome):
+    """
+    A última folha da 1ª parte da aula que não cabe inteira num pacote (os textos e as folhas, na ordem, até o tamanho,
+    ao menos uma); None quando ela cabe inteira ou não tem folhas para dividir.
+    """
+    caminho = os.path.join(PASTA_DAS_AULAS, nome)
+    folhas = _folhas_da_aula(nome)
+    if len(folhas) < 2:
+        return None
+    tamanho = _tamanho(caminho) - sum(os.path.getsize(os.path.join(caminho, arquivo)) for _n, arquivo in folhas)
+    ultima = folhas[0][0]
+    for numero, arquivo in folhas:
+        tamanho += os.path.getsize(os.path.join(caminho, arquivo))
+        if tamanho > TAMANHO_DO_PACOTE:
+            return ultima
+        ultima = numero
+    return None
+
+
+def partes_do_pacote(ate=None):
+    """
+    O próximo pacote para o Claude: [(aula, última folha)] das mais velhas, até TAMANHO_DO_PACOTE e `ate` (o nome que o
+    `ultima` deu); a última folha é None para a aula inteira. A aula que sozinha passa do pacote vai em partes
+    (PARTE_DA_AULA), cada uma sozinha num pacote; a sem folhas para dividir vai inteira, como antes. Com a parte em
+    `ate`, vai também o que o apagar tira junto dela: as aulas mais velhas que ela, inteiras.
+    """
+    ate_aula, ate_folha = _ate(ate)
+    guardadas = aulas_guardadas()
+    if ate_folha is not None:
+        mais_velhas = [(nome, None) for nome in guardadas if nome < ate_aula]
+        return mais_velhas + ([(ate_aula, ate_folha)] if ate_aula in guardadas else [])
     escolhidas, tamanho = [], 0
-    for nome in aulas_guardadas():
-        if ate and nome > ate:
+    for nome in guardadas:
+        if ate_aula and nome > ate_aula:
             break
         do_nome = _tamanho(os.path.join(PASTA_DAS_AULAS, nome))
         if escolhidas and tamanho + do_nome > TAMANHO_DO_PACOTE:
             break
-        escolhidas.append(nome)
+        if not escolhidas and ate_aula is None and do_nome > TAMANHO_DO_PACOTE:
+            ultima = _ate_a_folha_que_cabe(nome)
+            if ultima is not None:
+                return [(nome, ultima)]
+        escolhidas.append((nome, None))
         tamanho += do_nome
     return escolhidas
+
+
+def nome_do_pacote(parte):
+    """O nome da (aula, última folha) para o `ultima` e o apagar: a aula, ou ela e o número da folha (PARTE_DA_AULA)."""
+    nome, folha = parte
+    return nome if folha is None else f"{nome}-{folha:04d}"
+
+
+def aulas_do_pacote(ate=None):
+    """As aulas do próximo pacote para o Claude (partes_do_pacote), só os nomes das pastas."""
+    return [nome for nome, _folha in partes_do_pacote(ate)]
 
 
 def mapa_para_o_claude(mapa=None):
@@ -4130,15 +4305,28 @@ def tem_lista(mapa=None):
 
 
 def pacote_das_aulas(ate=None):
-    """O zip das aulas do próximo pacote, em bytes, com o mapa sem os endereços (mapa.json)."""
+    """
+    O zip das aulas do próximo pacote, em bytes, com o mapa sem os endereços (mapa.json). A parte de uma aula leva os
+    textos dela, as folhas até a última da parte e o parte.json: as folhas que vieram e as que ficam para a próxima.
+    """
     memoria = io.BytesIO()
     with zipfile.ZipFile(memoria, "w", zipfile.ZIP_DEFLATED) as arquivo_zip:
         arquivo_zip.writestr("mapa.json", json.dumps(mapa_para_o_claude(), ensure_ascii=False, indent=1))
-        for nome in aulas_do_pacote(ate):
+        for nome, ultima in partes_do_pacote(ate):
+            vieram = []
             for raiz, _, arquivos in os.walk(os.path.join(PASTA_DAS_AULAS, nome)):
                 for arquivo in arquivos:
+                    folha = FOLHA_DA_AULA.fullmatch(arquivo)
+                    if ultima is not None and folha and int(folha.group(1)) > ultima:
+                        continue
+                    if folha:
+                        vieram.append(int(folha.group(1)))
                     caminho = os.path.join(raiz, arquivo)
                     arquivo_zip.write(caminho, os.path.relpath(caminho, PASTA_DAS_AULAS))
+            if ultima is not None:
+                ficam = [numero for numero, _arquivo in _folhas_da_aula(nome) if numero > ultima]
+                parte = {"folhas": [min(vieram), max(vieram)] if vieram else [], "ficam_para_a_proxima": len(ficam)}
+                arquivo_zip.writestr(f"{nome}/parte.json", json.dumps(parte, ensure_ascii=False))
     return memoria.getvalue()
 
 
@@ -4150,10 +4338,26 @@ def cifrado_das_aulas(ate=None):
 
 
 def apagar_aulas(ate):
-    """Tira do servidor as aulas até `ate` (a mais nova do pacote exportado). Devolve quantas saíram."""
-    saem = [nome for nome in aulas_guardadas() if nome <= ate]
+    """
+    Tira do servidor as aulas até `ate` (a mais nova do pacote exportado). Devolve quantas saíram inteiras. Com a parte
+    de uma aula em `ate` (PARTE_DA_AULA), saem as mais velhas que ela e, dela, só as folhas da parte (apagar_a_parte).
+    """
+    ate_aula, ate_folha = _ate(ate)
+    saem = [nome for nome in aulas_guardadas() if nome <= ate_aula and (ate_folha is None or nome < ate_aula)]
     for nome in saem:
         shutil.rmtree(os.path.join(PASTA_DAS_AULAS, nome), ignore_errors=True)
+    if ate_folha is not None:
+        apagar_a_parte(ate_aula, ate_folha)
+    return len(saem)
+
+
+def apagar_a_parte(nome, ultima):
+    """Tira da aula as folhas até a `ultima` (a parte exportada); o resto dela fica para a próxima. Devolve quantas."""
+    if nome not in aulas_guardadas():
+        return 0
+    saem = [arquivo for numero, arquivo in _folhas_da_aula(nome) if numero <= ultima]
+    for arquivo in saem:
+        os.remove(os.path.join(PASTA_DAS_AULAS, nome, arquivo))
     return len(saem)
 
 
@@ -4560,8 +4764,8 @@ def _aulas(argumentos):
         print(len(aulas_guardadas()))
         return 0
     if argumentos == ["ultima"]:
-        lista = aulas_do_pacote()
-        print(lista[-1] if lista else "")
+        partes = partes_do_pacote()
+        print(nome_do_pacote(partes[-1]) if partes else "")
         return 0
     if argumentos == ["tem-lista"]:
         print(1 if tem_lista() else 0)
@@ -4569,8 +4773,16 @@ def _aulas(argumentos):
     if argumentos[:1] == ["cifrado"] and len(argumentos) <= 2:
         print(cifrado_das_aulas(argumentos[1] if len(argumentos) == 2 else None))
         return 0
-    if argumentos[:1] == ["apagar"] and len(argumentos) == 2 and NOME_DA_AULA.fullmatch(argumentos[1]):
-        print(f"{apagar_aulas(argumentos[1])} aula(s) apagada(s) do servidor.")
+    if argumentos[:1] == ["apagar"] and len(argumentos) == 2 and (
+            NOME_DA_AULA.fullmatch(argumentos[1]) or PARTE_DA_AULA.fullmatch(argumentos[1])):
+        aula, ultima = _ate(argumentos[1])
+        inteiras = apagar_aulas(argumentos[1])
+        if ultima is None:
+            print(f"{inteiras} aula(s) apagada(s) do servidor.")
+        else:
+            ficam = len(_folhas_da_aula(aula)) if aula in aulas_guardadas() else 0
+            print(f"{inteiras} aula(s) apagada(s) do servidor e a parte da aula grande, até a folha {ultima}; "
+                  f"{ficam} folha(s) dela ficam para a próxima parte.")
         return 0
     if argumentos[:1] == ["ler"] and len(argumentos) == 3:
         return _ler_aulas(argumentos[1], argumentos[2])

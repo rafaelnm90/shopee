@@ -2307,9 +2307,10 @@ def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_p
     monkeypatch.setattr(cursos_robo.videos, "tamanho_do_quadro", lambda arquivo: (864, 1920))
     pedidos = []
 
-    def aula_para_o_claude(arquivo, pasta, recorte):
+    def aula_para_o_claude(arquivo, pasta, recorte, numeros=None):
         pedidos.append(recorte)
         (tmp_path / "aulas").joinpath(os.path.basename(pasta), "fala.txt").write_text("[0.0s] texto da aula")
+        numeros.update(candidatas=52, repetidas=7)
         return 18, 4100, 52
 
     monkeypatch.setattr(cursos_robo, "aula_para_o_claude", aula_para_o_claude)
@@ -2321,8 +2322,8 @@ def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_p
     assert os.path.basename(pasta) == "20261123-233000-c01-a007"
     assert not video.exists() and not player.exists() and pedidos == [(0, 320, 864, 486)]
     assert info == {"curso": 1, "aula": 7, "gravada_em": "2026-11-23 23:30:00", "fim": "o vídeo parou",
-                    "segundos": 1800, "som": -20.0, "brilho": 90, "folhas": 18, "fotos": 52, "recortada": True,
-                    "palavras": 4100, "problema": ""}
+                    "segundos": 1800, "som": -20.0, "brilho": 90, "folhas": 18, "fotos": 52, "fotos_candidatas": 52,
+                    "fotos_repetidas": 7, "recortada": True, "palavras": 4100, "problema": ""}
     assert json.loads((tmp_path / "aulas" / os.path.basename(pasta) / "aula.json").read_text()) == info
     assert cursos_robo.aulas_guardadas() == ["20261123-233000-c01-a007"]
     # Sem o lugar anotado, a tela inteira.
@@ -2388,7 +2389,7 @@ def test_telas_da_aula_com_o_minuto_a_fala_e_o_texto_de_cada_foto(monkeypatch, t
     # soltas saem depois de postas nas folhas.
     from PIL import Image
 
-    def fotos_da_tela(arquivo, pasta, recorte):
+    def fotos_da_tela(arquivo, pasta, recorte, numeros=None):
         assert recorte == (0, 320, 864, 486)
         fotos = []
         for segundo in (0, 75):
@@ -2415,7 +2416,8 @@ def test_a_aula_para_o_claude_com_a_fala_e_as_telas(monkeypatch, tmp_path):
     monkeypatch.setattr(cursos_robo.videos, "fala_em_trechos", lambda arquivo: [(0.0, "bom dia a todos")])
     pedidos = []
     monkeypatch.setattr(cursos_robo, "telas_para_o_claude",
-                        lambda arquivo, pasta, recorte, trechos: pedidos.append((recorte, trechos)) or (3, 9))
+                        lambda arquivo, pasta, recorte, trechos, numeros=None:
+                        pedidos.append((recorte, trechos)) or (3, 9))
     assert cursos_robo.aula_para_o_claude("aula.mkv", str(tmp_path), (0, 2, 4, 6)) == (3, 4, 9)
     assert pedidos == [((0, 2, 4, 6), [(0.0, "bom dia a todos")])]
     assert (tmp_path / "fala.txt").read_text() == "[    0.0s] bom dia a todos\n"
@@ -2491,6 +2493,187 @@ def test_pacote_das_aulas_ate_o_tamanho_e_o_apagar_so_das_que_foram(monkeypatch,
     assert cursos_robo.aulas_do_pacote() == nomes[:1]   # ao menos uma, mesmo maior que o pacote
     assert cursos_robo.apagar_aulas(nomes[1]) == 2
     assert cursos_robo.aulas_guardadas() == nomes[2:]
+
+
+def _aula_com_folhas(pasta, nome, folhas, tamanho=300):
+    (pasta / nome).mkdir(parents=True)
+    (pasta / nome / "fala.txt").write_bytes(b"f" * 100)
+    (pasta / nome / "telas.txt").write_bytes(b"t" * 50)
+    (pasta / nome / "aula.json").write_text("{}")
+    for numero in range(1, folhas + 1):
+        (pasta / nome / f"telas_{numero:03d}.jpg").write_bytes(b"x" * tamanho)
+
+
+def test_aula_grande_vai_em_partes_e_so_sai_do_servidor_na_ultima(monkeypatch, tmp_path, capsys):
+    # Pedido do Rafael (28/11/2026): a aula de horas vai ao Claude em partes, cada uma num pacote, com os textos dela em
+    # toda parte; o apagar de uma parte tira só as folhas dela, e a aula fica no servidor até a última parte.
+    import io
+    import re
+    import zipfile
+    pasta = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pasta))
+    monkeypatch.setattr(cursos_robo, "TAMANHO_DO_PACOTE", 1000)
+    grande, pequena = "20261129-010000-c04-a010", "20261129-040000-c04-a011"
+    _aula_com_folhas(pasta, grande, 5)
+    _aula_com_folhas(pasta, pequena, 0)
+    assert cursos_robo.partes_do_pacote() == [(grande, 2)]
+    assert cursos_robo._aulas(["ultima"]) == 0
+    ultima = capsys.readouterr().out.strip()
+    # O nome passa pelo filtro do cursos_robo.yml (só números, a, c e o traço) sem mudar.
+    assert ultima == f"{grande}-0002" and re.sub(r"[^0-9ac-]", "", ultima) == ultima
+    with zipfile.ZipFile(io.BytesIO(cursos_robo.pacote_das_aulas(ultima))) as pacote:
+        nomes = sorted(pacote.namelist())
+        parte = json.loads(pacote.read(f"{grande}/parte.json"))
+    assert nomes == [f"{grande}/{arquivo}" for arquivo in (
+        "aula.json", "fala.txt", "parte.json", "telas.txt", "telas_001.jpg", "telas_002.jpg")] + ["mapa.json"]
+    assert parte == {"folhas": [1, 2], "ficam_para_a_proxima": 3}
+    assert cursos_robo._aulas(["apagar", ultima]) == 0
+    assert "3 folha(s) dela ficam para a próxima parte" in capsys.readouterr().out
+    assert sorted(os.listdir(pasta / grande)) == ["aula.json", "fala.txt", "telas.txt", "telas_003.jpg",
+                                                  "telas_004.jpg", "telas_005.jpg"]
+    assert cursos_robo.partes_do_pacote() == [(grande, 4)]
+    cursos_robo.apagar_aulas(cursos_robo.nome_do_pacote((grande, 4)))
+    # A última parte cabe com a aula seguinte: as duas vão inteiras, e só aí a aula grande sai do servidor.
+    assert cursos_robo.partes_do_pacote() == [(grande, None), (pequena, None)]
+    assert cursos_robo.apagar_aulas(pequena) == 2 and cursos_robo.aulas_guardadas() == []
+
+
+def test_a_parte_leva_o_que_o_apagar_tira_junto_dela(monkeypatch, tmp_path):
+    # A aula mais velha que o ajudante terminou entre o `ultima` e o `cifrado` sai no apagar da parte: ela vai no
+    # mesmo pacote, para nada sair do servidor sem ter ido ao Claude.
+    pasta = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pasta))
+    monkeypatch.setattr(cursos_robo, "TAMANHO_DO_PACOTE", 1000)
+    velha, grande = "20261129-005000-c04-a009", "20261129-010000-c04-a010"
+    _aula_com_folhas(pasta, grande, 5)
+    ultima = cursos_robo.nome_do_pacote(cursos_robo.partes_do_pacote()[-1])
+    _aula_com_folhas(pasta, velha, 1)
+    assert cursos_robo.partes_do_pacote(ultima) == [(velha, None), (grande, 2)]
+    assert cursos_robo.apagar_aulas(ultima) == 1
+    assert cursos_robo.aulas_guardadas() == [grande] and len(cursos_robo._folhas_da_aula(grande)) == 3
+    # A aula sem folhas para dividir vai inteira, mesmo maior que o pacote.
+    monkeypatch.setattr(cursos_robo, "TAMANHO_DO_PACOTE", 10)
+    assert cursos_robo.partes_do_pacote() == [(grande, 3)]
+    sem_folhas = "20261129-020000-c04-a012"
+    _aula_com_folhas(pasta, sem_folhas, 0)
+    cursos_robo.apagar_aulas(grande)
+    assert cursos_robo.partes_do_pacote() == [(sem_folhas, None)]
+
+
+def _no_da_tela(classe, texto="", caixa=(0, 0, 10, 10), rid="", clicavel=False, filhos=""):
+    x1, y1, x2, y2 = caixa
+    return (f'<node class="android.{classe}" resource-id="{rid}" text="{texto}" content-desc="" '
+            f'clickable="{"true" if clicavel else "false"}" bounds="[{x1},{y1}][{x2},{y2}]">{filhos}</node>')
+
+
+def _comentario(iniciais, nome, hora, corpo, x, y):
+    """Um comentário da aba Comentários como o Chrome o mostra (28/11/2026): iniciais, nome, hora e o texto inteiro."""
+    return (_no_da_tela("widget.TextView", iniciais, (x - 87, y, x - 63, y + 45))
+            + _no_da_tela("widget.TextView", nome, (x, y - 23, x + 300, y + 30))
+            + _no_da_tela("widget.TextView", hora, (x + 336, y - 18, x + 500, y + 21))
+            + _no_da_tela("widget.TextView", corpo, (x, y + 24, 1013, y + 230))
+            + _no_da_tela("widget.Button", "Ver mais", (x, y + 230, x + 147, y + 300), clicavel=True))
+
+
+def _pagina_com_comentarios(comentarios, aberta=True):
+    """A página da aula no Chrome com as abas e, com a de Comentários aberta, a lista: [(resposta, corpo)]."""
+    abas = (_no_da_tela("view.View", "Módulos", (60, 765, 336, 957), "radix-_r_m_-trigger-modules", True)
+            + _no_da_tela("view.View", "Comentários", (393, 765, 685, 957), "radix-_r_m_-trigger-coments", True)
+            + _no_da_tela("view.View", "Anotações", (742, 765, 1021, 957), "radix-_r_m_-trigger-notes", True))
+    painel = ""
+    if aberta:
+        itens = (_no_da_tela("widget.TextView", "XY", (60, 1010, 110, 1054))
+                 + _no_da_tela("widget.EditText", "Escreva um comentário...", (196, 999, 942, 1068), clicavel=True)
+                 + _no_da_tela("widget.Spinner", "", (861, 1173, 1039, 1220), clicavel=True,
+                               filhos=_no_da_tela("widget.TextView", "Recentes", (861, 1173, 997, 1220))))
+        y = 1350
+        for numero, (resposta, corpo) in enumerate(comentarios):
+            x = 280 if resposta else 160
+            itens += _no_da_tela("widget.Button", "", (958, y - 20, 1013, y + 35), f"radix-menu-{numero}", True)
+            itens += _comentario("AB", f"Pessoa {numero}", "há 2 meses", corpo, x, y)
+            if not resposta:
+                itens += _no_da_tela("widget.Spinner", "", (160, y + 300, 375, y + 360), clicavel=True,
+                                     filhos=_no_da_tela("widget.TextView", "Recentes", (160, y + 300, 333, y + 360)))
+            y += 420
+        painel = _no_da_tela("view.View", "", (42, 976, 1039, 1931), "radix-_r_m_-content-coments", filhos=itens)
+    proximo = _no_da_tela("widget.Button", "Próximo: Aula dois Próxima aula:", (0, 2028, 1080, 2247), clicavel=True)
+    pagina = _no_da_tela("webkit.WebView", "", (0, 270, 1080, 2394), filhos=abas + painel + proximo)
+    return f"<hierarchy>{_no_da_tela('widget.FrameLayout', '', (0, 0, 1080, 2520), filhos=pagina)}</hierarchy>"
+
+
+COMENTARIOS_DA_AULA = [(False, "Quantas aulas tem o curso todo?"),
+                       (True, "Bom dia! No módulo 1 são 3 aulas e no 2, mais 16.\n\nAtenciosamente,\nEquipe do curso")]
+
+
+def test_comentarios_da_tela_so_os_textos_sem_nome_nem_hora():
+    # Pedido do Rafael (28/11/2026): os comentários da aula lidos, também a parte do "Ver mais" (o Chrome dá o texto
+    # inteiro), com a resposta embaixo da pergunta; o nome de quem escreveu, as iniciais e a hora saem.
+    xml = _pagina_com_comentarios(COMENTARIOS_DA_AULA).replace("\n", "&#10;")
+    assert cursos_robo.comentarios_da_tela(xml) == [
+        "Quantas aulas tem o curso todo?",
+        "↳ Bom dia! No módulo 1 são 3 aulas e no 2, mais 16.\n\nAtenciosamente,\nEquipe do curso"]
+    lidos = cursos_robo.comentarios_da_tela(xml)
+    assert not any("Pessoa" in comentario or "há 2" in comentario for comentario in lidos)
+    # Sem a aba aberta, nada.
+    assert cursos_robo.comentarios_da_tela(_pagina_com_comentarios(COMENTARIOS_DA_AULA, aberta=False)) == []
+    assert cursos_robo.comentarios_da_tela("<hierarchy/>") == [] and cursos_robo.comentarios_da_tela("") == []
+
+
+class AulaComComentarios:
+    """
+    O Chrome de mentira com a página da aula: a aba Comentários abre a lista (os 2 primeiros, e o 3º depois da 1ª
+    rolagem, como uma lista que carrega aos poucos). toques: onde o dedo tocou; rolagens: quantas vezes a página rolou.
+    """
+
+    def __init__(self, comentarios, com_a_aba=True):
+        self.comentarios, self.com_a_aba = comentarios, com_a_aba
+        self.aberta, self.toques, self.rolagens = False, [], 0
+
+    def dump_hierarchy(self):
+        if not self.com_a_aba:
+            return "<hierarchy/>"
+        vistos = self.comentarios[:2] if self.rolagens < 1 else self.comentarios
+        return _pagina_com_comentarios(vistos, aberta=self.aberta).replace("\n", "&#10;")
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        if 393 <= x <= 685 and 765 <= y <= 957:
+            self.aberta = True
+
+    def swipe(self, *args):
+        self.rolagens += 1
+
+
+def test_os_comentarios_da_aula_so_lendo_no_comentarios_txt(tmp_path):
+    # O único toque é na aba Comentários: nunca a caixa de escrever, o curtir, o responder, a ordem ou o menu de cada
+    # um. A página rola até a lista parar de crescer.
+    comentarios = COMENTARIOS_DA_AULA + [(False, "A planilha da aula 3 está no material?")]
+    aula = AulaComComentarios(comentarios)
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda segundos: None, lambda: "")
+    assert feito == (3, "")
+    assert aula.toques == [(539, 861)] and aula.rolagens == 2
+    texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
+    assert texto.endswith("Quantas aulas tem o curso todo?\n\n↳ Bom dia! No módulo 1 são 3 aulas e no 2, mais "
+                          "16.\n\nAtenciosamente,\nEquipe do curso\n\nA planilha da aula 3 está no material?\n")
+    assert "Pessoa" not in texto
+    # Sem a aba na tela, nada é tocado nem escrito; o robô que pede o celular para a leitura no meio.
+    sem_aba = AulaComComentarios(comentarios, com_a_aba=False)
+    assert cursos_robo._ler_os_comentarios(sem_aba, str(tmp_path / "x"), lambda s: None, lambda: "") == (0, "")
+    assert sem_aba.toques == [] and sem_aba.rolagens == 0
+    parada = AulaComComentarios(comentarios)
+    assert cursos_robo._ler_os_comentarios(parada, str(tmp_path), lambda s: None, lambda: "o robô pediu o celular") == (
+        0, "o robô pediu o celular")
+
+
+def test_a_aula_guardada_leva_os_comentarios(monkeypatch, tmp_path):
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    monkeypatch.setattr(cursos_robo, "_ler_a_aula", lambda d, pasta, pausa, vigiar: (
+        {"telas": 1, "slides": 0, "linhas": 2, "links": 0, "links_abertos": 0, "links_sem_endereco": 0,
+         "documento": None}, ""))
+    pasta, info = cursos_robo.guardar_a_aula_sem_video(AulaComComentarios(COMENTARIOS_DA_AULA), 4, 1, **SEM_ESPERA)
+    assert info["comentarios"] == 2 and os.path.isfile(os.path.join(pasta, "comentarios.txt"))
+    assert cursos_robo.descrever_a_aula_guardada(info) == "1 tela(s), 2 linha(s), 0 link(s), sem documento, " \
+        "2 comentário(s)"
 
 
 def test_aula_ainda_sendo_escrita_fica_fora_do_pacote_e_do_apagar(monkeypatch, tmp_path):
