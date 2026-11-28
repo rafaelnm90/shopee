@@ -1171,6 +1171,46 @@ def desligar_o_menu(d=None):
     return MENU_DESLIGADO
 
 
+# A leitura da tela do uiautomator2 (o UiAutomation do servidor dele no celular) desliga por padrão os serviços de
+# acessibilidade enquanto está conectada: o Menu do P333 1 fica ligado nas configurações, mas o Android não o roda,
+# e o Chrome 158 só conta o serviço que roda (o log do Chrome de 28/11, às 17:55: o menu entre os ligados e nenhum
+# rodando; a página seguiu vazia). Com a opção do Android que não desliga os serviços
+# (UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES, o uiAutomationFlags do Configurator do servidor do
+# uiautomator2), a leitura seguinte reconecta e o menu roda junto. Sem nenhum serviço ligado, a opção não muda nada.
+LEITURA_SEM_DESLIGAR = 1
+
+
+def leitura_sem_desligar_os_servicos(d):
+    """
+    A leitura da tela do uiautomator2 passa a deixar rodando os serviços de acessibilidade ligados (vale a partir da
+    próxima leitura, que reconecta). True quando mudou agora, False quando já estava assim, None sem a resposta do
+    servidor do uiautomator2 no celular.
+    """
+    try:
+        atual = dict(d.jsonrpc.getConfigurator() or {})
+        bandeiras = int(atual.get("uiAutomationFlags") or 0)
+        if bandeiras & LEITURA_SEM_DESLIGAR:
+            return False
+        atual["uiAutomationFlags"] = bandeiras | LEITURA_SEM_DESLIGAR
+        d.jsonrpc.setConfigurator(atual)
+        return True
+    except Exception:
+        return None
+
+
+def servicos_rodando(d=None):
+    """
+    Quantos serviços de acessibilidade o Android tem rodando agora (os "Bound services" do dumpsys), para o registro
+    do curso dizer se o menu roda de verdade; None sem a leitura.
+    """
+    saida = _no_celular(d, ["dumpsys", "accessibility"]) or ""
+    inicio = saida.find("Bound services:")
+    if inicio < 0:
+        return None
+    fim = saida.find("Enabled services:", inicio)
+    return saida[inicio:fim if fim > inicio else len(saida)].count("Service[")
+
+
 def _no_celular(d, partes):
     """O que um comando no celular escreveu, pelo d do uiautomator2 ou, sem ele, pelo adb; None sem resposta."""
     if d is not None:

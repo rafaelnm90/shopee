@@ -3466,8 +3466,10 @@ def noite_do_curso(bm, monkeypatch, tmp_path):
     """
     import contextlib
     import celular_robo
-    # O Menu de acessibilidade já ligado (P333 1): o celular de mentira da noite não tem as configurações do Android.
+    # O Menu de acessibilidade já ligado (P333 1), com a leitura da tela que não o desliga: o celular de mentira da
+    # noite não tem as configurações do Android nem o servidor do uiautomator2.
     monkeypatch.setattr(celular_robo, "ligar_o_menu", lambda d=None: celular_robo.MENU_JA_LIGADO)
+    monkeypatch.setattr(celular_robo, "leitura_sem_desligar_os_servicos", lambda d: False)
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(tmp_path / "brutas"))
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
     monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 20)
@@ -4531,15 +4533,59 @@ def test_menu_do_curso_ligado_vai_ao_registro_e_o_ja_ligado_nao(monkeypatch, bm)
     import celular_robo
     respostas = [celular_robo.MENU_LIGADO, celular_robo.MENU_JA_LIGADO, celular_robo.SEM_O_MENU, None]
     monkeypatch.setattr(celular_robo, "ligar_o_menu", lambda d=None: respostas.pop(0))
+    monkeypatch.setattr(celular_robo, "leitura_sem_desligar_os_servicos", lambda d: False)
+    monkeypatch.setattr(celular_robo, "servicos_rodando", lambda d=None: 1)
     pausas = []
     for esperado in list(respostas):
         assert cursos_robo.menu_do_curso(object(), pausas.append) == esperado
     assert pausas == [cursos_robo.ESPERA_DO_MENU]
     assert consultar("SELECT COUNT(*), SUM(ok) FROM registro_processos WHERE processo = ?",
-                     cursos_robo.PROCESSO_DA_TELA) == (3, 1)
+                     cursos_robo.PROCESSO_DA_TELA) == (4, 2)
     # Sem a chave (ou com o curso terminado), nada é ligado.
     monkeypatch.setattr(celular_robo, "MENU_PARA_O_CURSO", False)
     assert cursos_robo.menu_do_curso(object(), pausas.append) == ""
+
+
+class AparelhoQueLe:
+    """O aparelho de mentira do menu do curso: só conta as leituras da tela."""
+
+    def __init__(self):
+        self.leituras = 0
+
+    def dump_hierarchy(self):
+        self.leituras += 1
+        return "<hierarchy/>"
+
+
+def test_menu_do_curso_poe_a_leitura_da_tela_sem_desligar_o_menu(monkeypatch, bm):
+    # 28/11/2026, 18:03: com o menu ligado, a aula seguiu em branco. A leitura da tela do uiautomator2 desligava o
+    # menu (o log do Chrome: ligado, mas nenhum serviço rodando). O menu do curso troca a opção da leitura, lê a
+    # tela uma vez para ela reconectar, espera e anota quantos serviços ficaram rodando; já trocada, não mexe.
+    import celular_robo
+    import registro_processos
+    menus = [celular_robo.MENU_JA_LIGADO, celular_robo.MENU_JA_LIGADO, celular_robo.MENU_JA_LIGADO]
+    leituras = [True, False, None]
+    monkeypatch.setattr(celular_robo, "ligar_o_menu", lambda d=None: menus.pop(0))
+    monkeypatch.setattr(celular_robo, "leitura_sem_desligar_os_servicos", lambda d: leituras.pop(0))
+    monkeypatch.setattr(celular_robo, "servicos_rodando", lambda d=None: 1)
+    aparelho, pausas = AparelhoQueLe(), []
+    for _ in range(3):
+        assert cursos_robo.menu_do_curso(aparelho, pausas.append) == celular_robo.MENU_JA_LIGADO
+    assert aparelho.leituras == 1 and pausas == [cursos_robo.ESPERA_DO_MENU]
+    assert [(linha[2], linha[3]) for linha in registro_processos.sequencia(
+        "curso", "tela do celular", "2000-01-01 00:00:00")] == [
+        (cursos_robo.LEITURA_SEM_DESLIGAR_O_MENU, "a opção do uiautomator2 que deixa o menu rodando (P333 1)"),
+        (cursos_robo.SERVICOS_RODANDO, "1"),
+        (cursos_robo.LEITURA_DESLIGANDO_O_MENU, "sem a resposta do servidor do uiautomator2")]
+    assert consultar("SELECT ok FROM registro_processos WHERE resultado = ?",
+                     cursos_robo.SERVICOS_RODANDO) == (1,)
+    # O menu que não roda (0 serviços) fica como falha no registro, para o checkup mostrar.
+    monkeypatch.setattr(celular_robo, "ligar_o_menu", lambda d=None: celular_robo.MENU_LIGADO)
+    monkeypatch.setattr(celular_robo, "leitura_sem_desligar_os_servicos", lambda d: False)
+    monkeypatch.setattr(celular_robo, "servicos_rodando", lambda d=None: 0)
+    assert cursos_robo.menu_do_curso(aparelho, pausas.append) == celular_robo.MENU_LIGADO
+    assert consultar("SELECT detalhe, ok FROM registro_processos WHERE resultado = ? ORDER BY rowid DESC LIMIT 1",
+                     cursos_robo.SERVICOS_RODANDO) == ("0", 0)
 
 
 def test_a_noite_liga_o_menu_de_acessibilidade_antes_de_abrir_a_aula(noite_do_curso, monkeypatch):
@@ -4555,8 +4601,13 @@ def test_a_noite_liga_o_menu_de_acessibilidade_antes_de_abrir_a_aula(noite_do_cu
         toques_antes.append(len(site.toques))
         return celular_robo.MENU_LIGADO if len(toques_antes) == 1 else celular_robo.MENU_JA_LIGADO
     monkeypatch.setattr(celular_robo, "ligar_o_menu", ligar)
+    leituras = [True]
+    monkeypatch.setattr(celular_robo, "leitura_sem_desligar_os_servicos", lambda d: bool(leituras and leituras.pop()))
+    monkeypatch.setattr(celular_robo, "servicos_rodando", lambda d=None: 1)
     assert noite_do_curso(site, AjudanteNaHora()).startswith("3 aula(s) gravada(s)")
     assert toques_antes[0] == 0
     assert [(linha[2], linha[3]) for linha in registro_processos.sequencia(
         "curso", "tela do celular", "2000-01-01 00:00:00")] == [
-        (celular_robo.MENU_LIGADO, "o Chrome 158 só mostra a página com ele (P333 1)")]
+        (celular_robo.MENU_LIGADO, "o Chrome 158 só mostra a página com ele (P333 1)"),
+        (cursos_robo.LEITURA_SEM_DESLIGAR_O_MENU, "a opção do uiautomator2 que deixa o menu rodando (P333 1)"),
+        (cursos_robo.SERVICOS_RODANDO, "1")]
