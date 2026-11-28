@@ -69,6 +69,11 @@ QUADROS_PARA_O_CLAUDE = 40
 BRILHO_DO_PRETO = 8
 QUADROS_DO_BRILHO = 6
 LARGURA_DO_BRILHO = 160
+# A medida do volume (o loudnorm do videos.volume_do_som) lê o som inteiro: numa aula de 3h11 (27/11), ela passou
+# do prazo de sempre e saiu vazia. O prazo cresce com a duração: PRAZO_DO_VOLUME mais PRAZO_DO_VOLUME_POR_HORA a
+# cada hora gravada, perto do dobro do que a medida leva.
+PRAZO_DO_VOLUME = 120
+PRAZO_DO_VOLUME_POR_HORA = 120
 
 # O curso abre no Chrome do celular, pelo link guardado no Acessos do Servidor 🔐, e o robô faz o login
 # com o e-mail e a senha que o Rafael mandou ao Claude (pedido dele, 22/11). Nada disso vai ao log.
@@ -229,11 +234,17 @@ def brilho(arquivo):
     return round(sum(medidas) / len(medidas)) if medidas else None
 
 
+def prazo_do_volume(segundos):
+    """O prazo (s) da medida do volume de uma gravação de `segundos`: PRAZO_DO_VOLUME e PRAZO_DO_VOLUME_POR_HORA."""
+    return PRAZO_DO_VOLUME + round(max(0.0, segundos or 0) * PRAZO_DO_VOLUME_POR_HORA / 3600)
+
+
 def numeros(arquivo):
     """Os números da gravação, nada do conteúdo: segundos, se tem a trilha de som, o volume (LUFS) e o brilho."""
     tem_som = videos.tem_audio(arquivo)
-    volume = videos.volume_do_som(arquivo) if tem_som else None
-    return {"segundos": round(videos.duracao(arquivo)), "tem_som": tem_som,
+    segundos = videos.duracao(arquivo)
+    volume = videos.volume_do_som(arquivo, timeout=prazo_do_volume(segundos)) if tem_som else None
+    return {"segundos": round(segundos), "tem_som": tem_som,
             "som": None if volume is None else round(volume, 1), "brilho": brilho(arquivo)}
 
 
