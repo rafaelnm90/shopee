@@ -42,9 +42,15 @@ NOMES_DOS_CANAIS = {
     "canalafiliados": "Canal Afiliados (vídeos do robô da Shopee Vídeo)",
     "grupoamigos": "Grupo dos Amigos (links abertos pelos amigos)",
     "grupopublico": "Grupo Público (vídeos do robô da Shopee Vídeo)",
+    "isca-canalafiliados": "Isca de cupons do Canal Afiliados",
+    "isca-viral": "Isca de cupons do Viral",
+    "isca-grupopublico": "Isca de cupons do Grupo Público",
     "geral": "Links de antes das etiquetas",
     "": "Sem etiqueta (Shopee Vídeo e compras fora dos links dos robôs)",
 }
+# A marca da isca de cupons, a 1ª etiqueta dos links dela (a mesma de api_shopee.ETIQUETA_ISCA; o
+# tests/test_vendas.py confere): o canal da isca leva também o lugar, para cada isca vir à parte (P334 1).
+MARCA_DA_ISCA = "isca"
 # Pedido cancelado não conta na comissão.
 CANCELADOS = ("CANCEL", "INVALID", "UNPAID")
 PRODUTOS_NO_RELATORIO = 5
@@ -59,8 +65,14 @@ def etiqueta_do_utm(utm):
 
 
 def canal(etiqueta):
-    """O canal é a primeira etiqueta (a mais geral): "achadinhos-casa" → "achadinhos"."""
-    return (etiqueta or "").split("-")[0]
+    """
+    O canal é a primeira etiqueta (a mais geral): "achadinhos-casa" → "achadinhos". Na isca de
+    cupons, com o lugar dela ("isca-viral"): cada isca vem à parte no relatório (P334 1).
+    """
+    partes = (etiqueta or "").split("-")
+    if partes[0] == MARCA_DA_ISCA and len(partes) > 1:
+        return "-".join(partes[:2])
+    return partes[0]
 
 
 def itens_do_pedido(pedido):

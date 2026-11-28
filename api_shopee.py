@@ -235,6 +235,9 @@ ETIQUETA_CANAL_AFILIADOS = "canalafiliados"
 # O link de cada vídeo que vai ao grupo dos amigos (amigos_shopee_video.py), o do Rafael: a compra
 # de quem abre o link, nos 7 dias da Shopee, fica com ele (pedido de 22/11).
 ETIQUETA_GRUPO_DOS_AMIGOS = "grupoamigos"
+# A isca de cupons de cada canal (P327 2 e P334 1): a 1ª etiqueta é esta marca, e a 2ª, o lugar
+# (rotinas.LUGAR_DA_ISCA), para cada isca vir à parte no relatório de vendas.
+ETIQUETA_ISCA = "isca"
 
 
 def etiquetas(sub_ids):

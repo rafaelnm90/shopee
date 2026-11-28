@@ -406,6 +406,7 @@ class ConfigRotina(StatesGroup):
     aguardando_confirmacao_disparo = State()  # disparos manuais do Público
     aguardando_alvos_rotina = State()  # tópicos que recebem as rotinas
     aguardando_confirmacao_alvos_rotina = State()
+    aguardando_link_da_isca = State()  # o link da página dos cupons do dia (P327 2)
 
 class ConfigPausa(StatesGroup):
     menu_principal = State()
@@ -2779,6 +2780,17 @@ async def _disparar_mensagem(tipo, forcar=False):
                 fim_da_espera_pelo_video(tipo)
                 return
 
+    # A isca de cupons (P327 2 e P334 1): o texto fixo e o link da página dos cupons convertido;
+    # sem o link guardado ou sem a conversão, não sai (e não entra no histórico do dia).
+    texto_da_isca = None
+    if rotinas.eh_isca(tipo):
+        texto_da_isca, motivo = await texto_da_isca_de_cupons(tipo)
+        if not texto_da_isca:
+            logger.warning(f"🛑 Isca de cupons ({tipo}) não saiu: {motivo}.")
+            registro_processos.registrar("bot_mestre", processo_rotina, f"não saiu ({motivo})", tipo, ok=False)
+            fim_da_espera_pelo_video(tipo)
+            return
+
     hora_exata_disparo = agora_tz.strftime("%H:%M")
     
     if tipo == "bom_dia":
@@ -2850,6 +2862,8 @@ async def _disparar_mensagem(tipo, forcar=False):
         prompt = "Atue como moderador do grupo público. Recomende nosso Acervo de Vídeos Virais para a galera copiar e colar as tendências do momento. Máximo 150 caracteres, use emojis, sem links."
     elif tipo == "promo_achadinhos_publico":
         prompt = "Atue como moderador do grupo público. Recomende nossa Central de Achadinhos VIP, onde saem ofertas garimpadas todos os dias com o link pronto para comprar. Fale como quem indica um achado, não como anúncio. Máximo 200 caracteres, use emojis, sem links."
+    elif tipo in ["isca_cupons", "isca_cupons_viral", "isca_cupons_publico"]:
+        prompt = ""  # o texto fixo da isca (texto_da_isca), sem a IA
 
     # Modo prova: em CHANCE_MODO_PROVA dos disparos, troca o convite por um dado real.
     # Sem número digno, mantém o convite.
@@ -2869,7 +2883,7 @@ async def _disparar_mensagem(tipo, forcar=False):
         else:
             logger.info(f"📊 [Modo Prova] Sorteado para '{tipo}', mas sem número digno. Mantendo o convite.")
 
-    texto = await gerar_mensagem_gemini(prompt)
+    texto = texto_da_isca or await gerar_mensagem_gemini(prompt)
     
     logger.info(f"🚀 Preparando rotina ({tipo}) para o chat {chat_destino}.")
     
@@ -2958,6 +2972,7 @@ def ler_config_rotina():
         "promo_viral": {"inicio": 10, "fim": 20, "frequencia": 1},
         "promo_publico": {"inicio": 10, "fim": 20, "frequencia": 1},
         "promo_achadinhos": {"inicio": 10, "fim": 20, "frequencia": 1},
+        "isca_cupons": {"inicio": 10, "fim": 20, "frequencia": 1},
 
         # Canal Viral
         "promo_principal": {"inicio": 10, "fim": 20, "frequencia": 1},
@@ -2965,12 +2980,14 @@ def ler_config_rotina():
         "link_grupo_viral": {"inicio": 9, "fim": 21, "frequencia": 2},
         "promo_publico_viral": {"inicio": 10, "fim": 20, "frequencia": 1},
         "promo_achadinhos_viral": {"inicio": 10, "fim": 20, "frequencia": 1},
+        "isca_cupons_viral": {"inicio": 10, "fim": 20, "frequencia": 1},
 
         # Grupo Público
         "link_grupo_publico": {"inicio": 9, "fim": 21, "frequencia": 2},
         "promo_principal_publico": {"inicio": 10, "fim": 20, "frequencia": 1},
         "promo_viral_publico": {"inicio": 10, "fim": 20, "frequencia": 1},
         "promo_achadinhos_publico": {"inicio": 10, "fim": 20, "frequencia": 1},
+        "isca_cupons_publico": {"inicio": 10, "fim": 20, "frequencia": 1},
 
         "pausado": False,
         "pausado_viral": False,
@@ -2994,6 +3011,49 @@ def ler_config_rotina():
 
 def salvar_config_rotina(dados):
     db.salvar_config("config_rotina", dados)
+
+
+def link_da_isca():
+    """O link da página dos cupons do dia que o Rafael guardou no painel; "" sem ele."""
+    return str((db.ler_config(rotinas.CHAVE_DA_ISCA, {}) or {}).get("link") or "")
+
+
+async def texto_da_isca_de_cupons(tipo):
+    """
+    (texto, "") do post da isca de cupons do canal do tipo: o texto fixo e o link da página dos
+    cupons do dia convertido em link de afiliado, com a marca da isca e a etiqueta do lugar
+    (rotinas.LUGAR_DA_ISCA). (None, motivo) sem o link guardado ou quando a conversão não sai: a
+    isca não vai com o link sem a marcação. Decisão do Rafael (P327 2 e P334 1): DECISOES.md,
+    Canal principal.
+    """
+    link = link_da_isca()
+    if not link:
+        return None, "sem o link da página dos cupons"
+    convertido = await api_shopee.converter_link_shopee(link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo]])
+    if not convertido or convertido == link:
+        return None, "o link da página dos cupons não converteu"
+    return f"{rotinas.TEXTO_DA_ISCA}\n{convertido}", ""
+
+
+def vezes_de_hoje(tipo):
+    """Quantas vezes a rotina saiu hoje (o histórico do dia em config_rotina)."""
+    historico = ler_config_rotina().get("historico_diario", {})
+    if historico.get("data") != datetime.now(fuso_horario).strftime("%Y-%m-%d"):
+        return 0
+    marcas = historico.get("contagem", {}).get(tipo, [])
+    return len(marcas) if isinstance(marcas, list) else int(marcas or 0)
+
+
+# O botão do link da página dos cupons, o mesmo no Editar Rotinas ✏️ dos 3 canais (o link é um só).
+BOTAO_LINK_DA_ISCA = "Link dos Cupons 🔗"
+
+
+def linha_do_link_da_isca():
+    """A linha dos painéis das rotinas que diz se o link da página dos cupons (a isca) está guardado."""
+    if link_da_isca():
+        return "🎟️ <b>Link dos cupons:</b> guardado (a isca sai na janela dela em cada canal)\n\n"
+    return ("🎟️ <b>Link dos cupons:</b> ainda não guardado; sem ele, a isca de cupons não sai "
+            f"(Editar Rotinas ✏️ → {BOTAO_LINK_DA_ISCA})\n\n")
 
 # Rotinas de cada robô; o que não está nestas listas é do canal principal.
 # As listas ficam no rotinas.py, que o checkup do dia também usa.
@@ -3192,9 +3252,11 @@ def agendar_tarefas_diarias(escopo="todos", manter_horarios=False):
             return ponto_insercao
         return None
 
-    # Só as rotinas que o código conhece: uma chave antiga no banco não ganha horário.
+    # Só as rotinas que o código conhece: uma chave antiga no banco não ganha horário. A isca de
+    # cupons, só com o link da página guardado no painel (P327 2).
+    com_link_da_isca = bool(link_da_isca())
     tipos_restantes = [t for t in dados_rotina.keys() if t not in ["bom_dia", "boa_noite", "pausado", "pausado_viral", "pausado_publico", "ultimo_bom_dia", "ultimo_boa_noite", "historico_diario"]
-                       and rotinas.conhecida(t)]
+                       and rotinas.conhecida(t) and (com_link_da_isca or not rotinas.eh_isca(t))]
     rotinas_virais = [t for t in tipos_restantes if t in rotinas_virais_lista]
     rotinas_publico = [t for t in tipos_restantes if t in rotinas_publico_lista]
     rotinas_principais = [t for t in tipos_restantes if t not in rotinas_virais_lista and t not in rotinas_publico_lista]
@@ -9995,12 +10057,47 @@ async def manual_promo_achadinhos(message: types.Message):
     await disparar_mensagem("promo_achadinhos", forcar=True)
     await message.answer("Mensagem de Achadinhos VIP enviada ao canal com sucesso! ✅")
 
+# A isca de cupons (P327 2 e P334 1) do canal principal e do Viral; a do Público vai pela confirmação.
+DISPAROS_DA_ISCA = {"Disparar Isca de Cupons 🎟️": "isca_cupons", "Disparar Isca de Cupons 🎫": "isca_cupons_viral"}
+
+
+@dp.message(F.text.in_(list(DISPAROS_DA_ISCA)), StateFilter("*"))
+async def manual_isca_de_cupons(message: types.Message):
+    """Disparo manual da isca de cupons do principal ou do Viral: valem as pausas e, no principal, o expediente."""
+    if message.from_user.id != ADMIN_ID: return
+    tipo = DISPAROS_DA_ISCA[message.text]
+    viral = tipo == "isca_cupons_viral"
+    dados_rotina = ler_config_rotina()
+    if dados_rotina.get("pausado_viral" if viral else "pausado", False):
+        canal = "do Canal Viral" if viral else "do Canal Principal"
+        return await message.answer(f"⚠️ <b>Ação Bloqueada:</b> As rotinas {canal} estão <b>PAUSADAS</b>.",
+                                    parse_mode="HTML")
+    hoje_str = datetime.now(fuso_horario).strftime("%Y-%m-%d")
+    fora_do_expediente = (dados_rotina.get("ultimo_bom_dia") != hoje_str
+                          or dados_rotina.get("ultimo_boa_noite") == hoje_str)
+    if not viral and fora_do_expediente:
+        return await message.answer("⚠️ <b>Ação Bloqueada:</b> Dispare esta mensagem apenas durante o expediente.",
+                                    parse_mode="HTML")
+    if not link_da_isca():
+        return await message.answer("⚠️ Sem o link da página dos cupons, a isca não sai. Guarde o link em "
+                                    f"Editar Rotinas ✏️ → {BOTAO_LINK_DA_ISCA}.")
+    antes = vezes_de_hoje(tipo)
+    await message.answer("Enviando a isca de cupons... ⏳")
+    await disparar_mensagem(tipo, forcar=True)
+    if vezes_de_hoje(tipo) > antes:
+        await message.answer("Isca de cupons enviada com sucesso! ✅")
+    else:
+        await message.answer("⚠️ A isca não saiu: o link da página dos cupons não converteu agora. Tente de novo "
+                             "daqui a pouco.")
+
 # Disparos manuais do Público pedem confirmação antes de enviar.
 MAPA_DISPAROS_PUBLICO = {
     "Disparar Convite (Próprio) 🔗": ("link_grupo_publico", "Convite (Próprio Grupo) 🔗", "convite para o próprio Grupo Público"),
     "Disparar Promo Principal 🌟": ("promo_principal_publico", "Promo Canal Principal 🌟", "divulgação do Canal Principal"),
     "Disparar Promo Viral 💥": ("promo_viral_publico", "Promo Canal Viral 💥", "divulgação do Canal Viral"),
-    "Disparar Achadinhos 🏪": ("promo_achadinhos_publico", "Promo Central de Achadinhos 🏪", "divulgação da Central de Achadinhos")
+    "Disparar Achadinhos 🏪": ("promo_achadinhos_publico", "Promo Central de Achadinhos 🏪",
+                               "divulgação da Central de Achadinhos"),
+    "Disparar Isca de Cupons 🏷️": ("isca_cupons_publico", "Isca de Cupons 🏷️", "isca de cupons")
 }
 
 @dp.message(F.text.in_(list(MAPA_DISPAROS_PUBLICO.keys())), StateFilter("*"))
@@ -10014,13 +10111,18 @@ async def pedir_confirmacao_disparo_publico(message: types.Message, state: FSMCo
         return await message.answer("⚠️ <b>Ação Bloqueada:</b> As rotinas do Grupo Público estão <b>PAUSADAS</b>.", parse_mode="HTML")
 
     tipo, nome_amigavel, descricao = MAPA_DISPAROS_PUBLICO[message.text]
+    if rotinas.eh_isca(tipo) and not link_da_isca():
+        return await message.answer("⚠️ Sem o link da página dos cupons, a isca não sai. Guarde o link em "
+                                    f"Editar Rotinas ✏️ → {BOTAO_LINK_DA_ISCA}.")
     await state.update_data(tipo_disparo_publico=tipo, nome_disparo_publico=nome_amigavel, menu_origem="publico")
 
     teclado_confirmacao = montar_teclado([[KeyboardButton(text="Confirmar Disparo ✅"), KeyboardButton(text="Cancelar ❌")]])
 
+    como = ("o post da isca, com o link da página dos cupons do dia, será enviado" if rotinas.eh_isca(tipo)
+            else f"a mensagem de {descricao} será gerada pela IA e enviada")
     texto = (
         f"⚠️ Tem certeza de que deseja <b>DISPARAR AGORA</b> a rotina <b>{nome_amigavel}</b>?\n\n"
-        f"<i>(A mensagem de {descricao} será gerada pela IA e enviada imediatamente aos tópicos configurados do Grupo Público)</i>"
+        f"<i>({como[0].upper() + como[1:]} imediatamente aos tópicos configurados do Grupo Público)</i>"
     )
     logger.info(f"🛡️ Disparo manual '{tipo}' interceptado. Aguardando confirmação do administrador...")
     await message.answer(texto, reply_markup=teclado_confirmacao, parse_mode="HTML")
@@ -10055,9 +10157,14 @@ async def processar_disparo_publico(message: types.Message, state: FSMContext):
         return
 
     await message.answer(f"⏳ Gerando e enviando <b>{nome_amigavel}</b>...", parse_mode="HTML")
+    antes = vezes_de_hoje(tipo)
     await disparar_mensagem(tipo, forcar=True)
     logger.info(f"🚀 Disparo manual confirmado e executado: {tipo}")
-    await message.answer(f"✅ <b>{nome_amigavel}</b> enviada ao Grupo Público com sucesso!", parse_mode="HTML")
+    if rotinas.eh_isca(tipo) and vezes_de_hoje(tipo) <= antes:
+        await message.answer("⚠️ A isca não saiu: o link da página dos cupons não converteu agora. Tente de novo "
+                             "daqui a pouco.")
+    else:
+        await message.answer(f"✅ <b>{nome_amigavel}</b> enviada ao Grupo Público com sucesso!", parse_mode="HTML")
 
     await state.update_data(menu_origem="publico")
     await state.set_state(ConfigRotina.menu_principal)
@@ -10509,7 +10616,7 @@ async def cancelar_fluxo_global(message: types.Message, state: FSMContext):
         await message.answer("Ação cancelada.")
 
         # Cancelar a edição de uma rotina volta ao submenu "Editar Rotinas" do canal certo.
-        if estado_atual == "ConfigRotina:aguardando_novo_horario":
+        if estado_atual in ("ConfigRotina:aguardando_novo_horario", "ConfigRotina:aguardando_link_da_isca"):
             if not menu_orig:
                 if tipo_edicao in ROTINAS_VIRAIS:
                     menu_orig = "espiao"
@@ -12898,6 +13005,7 @@ async def gerenciar_rotina_espiao(message: types.Message, state: FSMContext):
     logger.info("⚙️ Acessando painel de Rotinas do Espião...")
     config_pub_viral = dados.get("promo_publico_viral", {"inicio": 10, "fim": 20, "frequencia": 1})
     config_ach_viral = dados.get("promo_achadinhos_viral", {"inicio": 10, "fim": 20, "frequencia": 1})
+    config_isca_viral = dados.get("isca_cupons_viral", {"inicio": 10, "fim": 20, "frequencia": 1})
 
     texto = "⏰ <b>Rotina do Espião (Canal Viral)</b>\n\n"
     texto += "<i>Todas as mensagens abaixo são publicadas NO Canal Viral. O que muda é o que cada uma divulga.</i>\n\n"
@@ -12908,6 +13016,7 @@ async def gerenciar_rotina_espiao(message: types.Message, state: FSMContext):
         ("Convite do Grupo Afiliados 🛍️", "o Canal Afiliados", config_promo),
         ("Promoção do Grupo Público 👥", "o Grupo Público", config_pub_viral),
         ("Achadinhos VIP 🛒", "a Central de Achadinhos", config_ach_viral),
+        ("Isca de Cupons 🎫", "a página dos cupons do dia (link de afiliado)", config_isca_viral),
     ]
 
     for nome_rotina, o_que_divulga, cfg in linhas_rotinas:
@@ -12916,6 +13025,7 @@ async def gerenciar_rotina_espiao(message: types.Message, state: FSMContext):
         texto += f"   Janela de Sorteio: {cfg['inicio']}h às {cfg['fim']}h\n"
         texto += f"   Disparos por Dia: {cfg['frequencia']}x\n\n"
     
+    texto += linha_do_link_da_isca()
     texto += "Selecione o que deseja editar abaixo:"
     
     texto_botao_pausa = "Retomar Rotinas ▶️" if dados.get("pausado_viral") else "Pausar Rotinas ⏸️"
@@ -12940,13 +13050,15 @@ async def submenu_editar_rotinas(message: types.Message, state: FSMContext):
         teclado = montar_teclado([
             [KeyboardButton(text="Editar Convite do Grupo 🔗"), KeyboardButton(text="Editar Prompt GEM 🤖\u200b")],
             [KeyboardButton(text="Editar Convite Afiliados 🚀"), KeyboardButton(text="Editar Promo Público 👥")],
-            [KeyboardButton(text="Editar Achadinhos 🛒"), KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
+            [KeyboardButton(text="Editar Achadinhos 🛒"), KeyboardButton(text="Editar Isca de Cupons 🎫")],
+            [KeyboardButton(text=BOTAO_LINK_DA_ISCA), KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
         ])
         texto = "✏️ <b>Editar Rotinas (Canal Viral)</b>\nSelecione qual rotina deseja configurar:"
     elif origem == "publico":
         teclado = montar_teclado([
             [KeyboardButton(text="Editar Convite (Próprio) 🔗"), KeyboardButton(text="Editar Promo Principal 🌟")],
             [KeyboardButton(text="Editar Promo Viral 💥"), KeyboardButton(text="Editar Achadinhos 🏪")],
+            [KeyboardButton(text="Editar Isca de Cupons 🏷️"), KeyboardButton(text=BOTAO_LINK_DA_ISCA)],
             [KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
         ])
         texto = "✏️ <b>Editar Rotinas (Grupo Público)</b>\nSelecione qual rotina deseja configurar:"
@@ -12956,6 +13068,7 @@ async def submenu_editar_rotinas(message: types.Message, state: FSMContext):
             [KeyboardButton(text="Editar Convite 🔗"), KeyboardButton(text="Editar Prompt GEM 🤖")],
             [KeyboardButton(text="Editar Convite Viral 🚀"), KeyboardButton(text="Editar Promo Público 🗣️")],
             [KeyboardButton(text="Editar Achadinhos 🛍️"), KeyboardButton(text="Editar Boa Noite 🌙")],
+            [KeyboardButton(text="Editar Isca de Cupons 🎟️"), KeyboardButton(text=BOTAO_LINK_DA_ISCA)],
             [KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
         ])
         texto = "✏️ <b>Editar Rotinas (Canal Principal)</b>\nSelecione qual rotina deseja configurar:"
@@ -12975,14 +13088,15 @@ async def submenu_disparos_manuais(message: types.Message, state: FSMContext):
         teclado = montar_teclado([
             [KeyboardButton(text="Disparar Convite Afiliados 🚀"), KeyboardButton(text="Disparar Convite do Grupo 🔗\u200b")],
             [KeyboardButton(text="Disparar Prompt GEM 🤖\u200b"), KeyboardButton(text="Disparar Promo Público 👥")],
-            [KeyboardButton(text="Disparar Achadinhos 🛒"), KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
+            [KeyboardButton(text="Disparar Achadinhos 🛒"), KeyboardButton(text="Disparar Isca de Cupons 🎫")],
+            [KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
         ])
         texto = "🚀 <b>Disparos Manuais (Canal Viral)</b>\nSelecione qual mensagem deseja forçar o envio agora:"
     elif origem == "publico":
         teclado = montar_teclado([
             [KeyboardButton(text="Disparar Convite (Próprio) 🔗"), KeyboardButton(text="Disparar Promo Principal 🌟")],
             [KeyboardButton(text="Disparar Promo Viral 💥"), KeyboardButton(text="Disparar Achadinhos 🏪")],
-            [KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
+            [KeyboardButton(text="Disparar Isca de Cupons 🏷️"), KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
         ])
         texto = "🚀 <b>Disparos Manuais (Grupo Público)</b>\nSelecione qual mensagem deseja forçar o envio agora:"
     else:
@@ -12990,7 +13104,8 @@ async def submenu_disparos_manuais(message: types.Message, state: FSMContext):
             [KeyboardButton(text="Disparar Bom Dia ☀️"), KeyboardButton(text="Disparar Incentivo 🔥")],
             [KeyboardButton(text="Disparar Convite do Grupo 🔗"), KeyboardButton(text="Disparar Convite Viral 🚀")],
             [KeyboardButton(text="Disparar Promo Público 🗣️"), KeyboardButton(text="Disparar Achadinhos 🛍️")],
-            [KeyboardButton(text="Disparar Boa Noite 🌙"), KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
+            [KeyboardButton(text="Disparar Boa Noite 🌙"), KeyboardButton(text="Disparar Isca de Cupons 🎟️")],
+            [KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
         ])
         texto = "🚀 <b>Disparos Manuais (Canal Principal)</b>\nSelecione qual mensagem de rotina deseja forçar o envio agora:"
         
@@ -14349,10 +14464,12 @@ async def gerenciar_rotina(message: types.Message, state: FSMContext):
         "divulgar_gem": "Prompt GEM 🤖",
         "promo_viral": "Convite do Grupo Viral 🚀",
         "promo_publico": "Promo Público 🗣️",
-        "promo_achadinhos": "Achadinhos VIP 🛍️"
+        "promo_achadinhos": "Achadinhos VIP 🛍️",
+        "isca_cupons": "Isca de Cupons 🎟️"
     }
     
-    ordem_exibicao = ["bom_dia", "incentivo", "link_grupo", "divulgar_gem", "promo_viral", "promo_publico", "promo_achadinhos", "boa_noite"]
+    ordem_exibicao = ["bom_dia", "incentivo", "link_grupo", "divulgar_gem", "promo_viral", "promo_publico",
+                      "promo_achadinhos", "isca_cupons", "boa_noite"]
     
     for tipo in ordem_exibicao:
         if tipo in dados:
@@ -14362,6 +14479,7 @@ async def gerenciar_rotina(message: types.Message, state: FSMContext):
             texto += f"   Janela de Sorteio: {config['inicio']}h às {config['fim']}h\n"
             texto += f"   Disparos por Dia: {config['frequencia']}x\n\n"
         
+    texto += linha_do_link_da_isca()
     texto_botao_pausa = "Retomar Rotinas ▶️" if dados.get("pausado") else "Pausar Rotinas ⏸️"
     teclado_dinamico_rotina = montar_teclado([
         [KeyboardButton(text="Editar Rotinas ✏️"), KeyboardButton(text="Disparos Manuais 🚀")],
@@ -14373,31 +14491,37 @@ async def gerenciar_rotina(message: types.Message, state: FSMContext):
     await state.update_data(menu_origem="principal")
     await state.set_state(ConfigRotina.menu_principal)
 
-@dp.message(ConfigRotina.menu_principal, F.text.in_(["Editar Bom Dia ☀️", "Editar Boa Noite 🌙", "Editar Incentivo 🔥", "Editar Convite 🔗", "Editar Prompt GEM 🤖", "Editar Convite Viral 🚀", "Editar Promo Público 🗣️", "Editar Convite Afiliados 🚀", "Editar Convite do Grupo 🔗", "Editar Prompt GEM 🤖\u200b", "Editar Promo Público 👥", "Editar Convite (Próprio) 🔗", "Editar Promo Principal 🌟", "Editar Promo Viral 💥", "Editar Achadinhos 🛍️", "Editar Achadinhos 🛒", "Editar Achadinhos 🏪"]))
+# Cada botão "Editar ..." dos 3 canais e a rotina que ele edita.
+TIPOS_DOS_BOTOES_DE_EDITAR = {
+    "Editar Bom Dia ☀️": "bom_dia",
+    "Editar Boa Noite 🌙": "boa_noite",
+    "Editar Incentivo 🔥": "incentivo",
+    "Editar Convite 🔗": "link_grupo",
+    "Editar Prompt GEM 🤖": "divulgar_gem",
+    "Editar Convite Viral 🚀": "promo_viral",
+    "Editar Promo Público 🗣️": "promo_publico",
+    "Editar Convite Afiliados 🚀": "promo_principal",
+    "Editar Convite do Grupo 🔗": "link_grupo_viral",
+    "Editar Prompt GEM 🤖\u200b": "divulgar_gem_viral",
+    "Editar Promo Público 👥": "promo_publico_viral",
+    "Editar Convite (Próprio) 🔗": "link_grupo_publico",
+    "Editar Promo Principal 🌟": "promo_principal_publico",
+    "Editar Promo Viral 💥": "promo_viral_publico",
+    "Editar Achadinhos 🛍️": "promo_achadinhos",
+    "Editar Achadinhos 🛒": "promo_achadinhos_viral",
+    "Editar Achadinhos 🏪": "promo_achadinhos_publico",
+    "Editar Isca de Cupons 🎟️": "isca_cupons",
+    "Editar Isca de Cupons 🎫": "isca_cupons_viral",
+    "Editar Isca de Cupons 🏷️": "isca_cupons_publico"
+}
+
+
+@dp.message(ConfigRotina.menu_principal, F.text.in_(list(TIPOS_DOS_BOTOES_DE_EDITAR)))
 async def pedir_horario_rotina(message: types.Message, state: FSMContext):
     """Pede a janela (e a quantidade, se não for Bom Dia/Boa Noite) da rotina escolhida."""
     logger.info(f"✏️ Iniciando edição da rotina: {message.text}")
     logger.info(f"✏️ Processando edição da rotina selecionada: {message.text}")
-    tipo_map = {
-        "Editar Bom Dia ☀️": "bom_dia",
-        "Editar Boa Noite 🌙": "boa_noite",
-        "Editar Incentivo 🔥": "incentivo",
-        "Editar Convite 🔗": "link_grupo",
-        "Editar Prompt GEM 🤖": "divulgar_gem",
-        "Editar Convite Viral 🚀": "promo_viral",
-        "Editar Promo Público 🗣️": "promo_publico",
-        "Editar Convite Afiliados 🚀": "promo_principal",
-        "Editar Convite do Grupo 🔗": "link_grupo_viral",
-        "Editar Prompt GEM 🤖\u200b": "divulgar_gem_viral",
-        "Editar Promo Público 👥": "promo_publico_viral",
-        "Editar Convite (Próprio) 🔗": "link_grupo_publico",
-        "Editar Promo Principal 🌟": "promo_principal_publico",
-        "Editar Promo Viral 💥": "promo_viral_publico",
-        "Editar Achadinhos 🛍️": "promo_achadinhos",
-        "Editar Achadinhos 🛒": "promo_achadinhos_viral",
-        "Editar Achadinhos 🏪": "promo_achadinhos_publico"
-    }
-    tipo = tipo_map[message.text]
+    tipo = TIPOS_DOS_BOTOES_DE_EDITAR[message.text]
     logger.info(f"✅ Sucesso: Botão mapeado internamente para a chave '{tipo}'.")
     
     dados_atuais = ler_config_rotina()
@@ -14491,6 +14615,54 @@ async def salvar_horario_rotina(message: types.Message, state: FSMContext):
         await gerenciar_rotina_publico(message, state)
     else:
         await submenu_editar_rotinas(message, state)
+
+@dp.message(ConfigRotina.menu_principal, F.text == BOTAO_LINK_DA_ISCA)
+async def pedir_link_da_isca(message: types.Message, state: FSMContext):
+    """Pede o link da página dos cupons do dia, copiado do app da Shopee (P327 2 e P334 1)."""
+    if message.from_user.id != ADMIN_ID: return
+    atual = link_da_isca()
+    texto = ("🎟️ <b>Link da página dos cupons do dia</b>\n\n"
+             "No app da Shopee: <b>Início → Cupons</b> → o botão de compartilhar no alto da página → copie o "
+             "link e cole aqui.\n\n"
+             "O robô converte o link em link de afiliado, com a marca da isca de cada canal, e posta "
+             f"\"{html_escape(rotinas.TEXTO_DA_ISCA)}\" com ele no Canal Afiliados, no Viral e no Grupo "
+             "Público, na janela de cada um (Editar Isca de Cupons).\n\n"
+             + (f"Link de agora: {html_escape(atual)}" if atual else "Ainda não há link guardado."))
+    await message.answer(texto, reply_markup=teclado_cancelar, parse_mode="HTML", disable_web_page_preview=True)
+    await state.set_state(ConfigRotina.aguardando_link_da_isca)
+
+
+@dp.message(ConfigRotina.aguardando_link_da_isca)
+async def salvar_link_da_isca(message: types.Message, state: FSMContext):
+    """
+    Guarda o link da página dos cupons, mostra o link convertido para ele conferir e põe as iscas na
+    grade de hoje (os horários já marcados das outras rotinas continuam). O link que não converte
+    não é guardado.
+    """
+    if message.from_user.id != ADMIN_ID: return
+    link = links_shopee.primeiro_link(message.text or "", links_shopee.PADRAO_LINK_QUALQUER)
+    if not link:
+        await message.answer("Não achei um link da Shopee na mensagem. Cole só o link copiado do app.",
+                             reply_markup=teclado_cancelar)
+        return
+    convertido = await api_shopee.converter_link_shopee(
+        link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA["isca_cupons"]])
+    if not convertido or convertido == link:
+        await message.answer("⚠️ O link não converteu em link de afiliado agora, e não foi guardado. Confira se é "
+                             "o link da página dos cupons e mande de novo.", reply_markup=teclado_cancelar)
+        return
+    db.salvar_config(rotinas.CHAVE_DA_ISCA,
+                     {"link": link, "guardado_em": datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M")})
+    logger.info("🎟️ Link da isca de cupons guardado pelo painel.")
+    for escopo in ("principal", "viral", "publico"):
+        agendar_tarefas_diarias(escopo=escopo, manter_horarios=True)
+    await message.answer("✅ Link guardado! Este é o link que vai no post do Canal Afiliados (toque nele para "
+                         f"conferir que abre a página dos cupons):\n{convertido}\n\n"
+                         "A isca já entrou na grade de hoje dos 3 canais.", disable_web_page_preview=True)
+    data = await state.get_data()
+    await state.update_data(menu_origem=data.get("menu_origem") or "principal")
+    await state.set_state(ConfigRotina.menu_principal)
+    await submenu_editar_rotinas(message, state)
 
 # --- Gerenciar Fila de Postagens (canal principal) ---
 class GerenciarFilaFluxo(StatesGroup):
@@ -16026,11 +16198,15 @@ async def gerenciar_rotina_publico(message: types.Message, state: FSMContext):
     config_princ = dados.get("promo_principal_publico", {"inicio": 10, "fim": 20, "frequencia": 1})
     config_vir = dados.get("promo_viral_publico", {"inicio": 10, "fim": 20, "frequencia": 1})
     config_ach = dados.get("promo_achadinhos_publico", {"inicio": 10, "fim": 20, "frequencia": 1})
+    config_isca = dados.get("isca_cupons_publico", {"inicio": 10, "fim": 20, "frequencia": 1})
     
     texto += f"🔹 <b>Convite (Próprio Grupo) 🔗</b>\n   Janela: {config_pub['inicio']}h às {config_pub['fim']}h | {config_pub['frequencia']}x/dia\n\n"
     texto += f"🔹 <b>Promo Canal Principal 🌟</b>\n   Janela: {config_princ['inicio']}h às {config_princ['fim']}h | {config_princ['frequencia']}x/dia\n\n"
     texto += f"🔹 <b>Promo Canal Viral 💥</b>\n   Janela: {config_vir['inicio']}h às {config_vir['fim']}h | {config_vir['frequencia']}x/dia\n\n"
     texto += f"🔹 <b>Promo Central de Achadinhos 🏪</b>\n   Janela: {config_ach['inicio']}h às {config_ach['fim']}h | {config_ach['frequencia']}x/dia\n\n"
+    texto += (f"🔹 <b>Isca de Cupons 🏷️</b>\n   Janela: {config_isca['inicio']}h às {config_isca['fim']}h | "
+              f"{config_isca['frequencia']}x/dia\n\n")
+    texto += linha_do_link_da_isca()
     
     texto_botao_pausa = "Retomar Rotinas ▶️" if dados.get("pausado_publico") else "Pausar Rotinas ⏸️"
     teclado = montar_teclado([
