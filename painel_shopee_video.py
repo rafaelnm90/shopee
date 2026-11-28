@@ -228,6 +228,41 @@ async def rodar_robo(*argumentos):
             logger.warning("⚠️ [Robô Shopee Vídeo] A rodada passou de 30 min e foi interrompida.")
 
 
+# O curso o dia todo (P332 1, 28/11/2026): o robô pausa pelo curso, o assistente manda os vídeos, e, terminado o curso,
+# o robô pausado por ele volta sozinho. Os avisos vão uma vez ao privado do Rafael.
+AVISO_DA_PAUSA_DO_CURSO = ("⏸️ <b>Robô da Shopee Vídeo pausado pelo curso.</b>\n\nO celular fica só no curso, o dia todo, "
+                           "até ele acabar (P332 1). Enquanto isso, o modo assistente manda os vídeos aqui para você "
+                           "postar à mão (se ele estiver pausado, ligue em <b>Modo Assistente 📲</b>). No fim do curso, o "
+                           "robô volta sozinho.")
+AVISO_DA_VOLTA_DO_CURSO = "▶️ <b>Curso terminado.</b> O robô da Shopee Vídeo voltou ao normal, como antes do curso."
+
+
+def pausa_do_curso(agora=None):
+    """
+    O robô pausado pelo curso o dia todo (cursos_robo.MOTIVO_DA_PAUSA) uma vez, quando ele começa, e de volta, sozinho,
+    quando ele termina. A pausa fica anotada (pausado_pelo_curso_em): retomado pelo Rafael no meio do curso, o robô não é
+    pausado de novo; e a pausa dele, ou a de sem o celular, não é desfeita no fim. Devolve o aviso ao Rafael ("" sem
+    mudança).
+    """
+    config = ler_config()
+    momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
+    if cursos_robo.curso_o_dia_todo() and not config.get("pausado_pelo_curso_em"):
+        if config["robo_pausado"]:
+            alterar_config(pausado_pelo_curso_em=momento)
+            return ""
+        alterar_config(robo_pausado=True, robo_pausa_motivo=cursos_robo.MOTIVO_DA_PAUSA, pausado_pelo_curso_em=momento)
+        logger.info("⏸️ [Robô Shopee Vídeo] Pausado pelo curso o dia todo (P332 1).")
+        return AVISO_DA_PAUSA_DO_CURSO
+    if not cursos_robo.curso_o_dia_todo() and config.get("pausado_pelo_curso_em"):
+        if not (config["robo_pausado"] and config.get("robo_pausa_motivo") == cursos_robo.MOTIVO_DA_PAUSA):
+            alterar_config(pausado_pelo_curso_em="")
+            return ""
+        alterar_config(robo_pausado=False, robo_pausa_motivo="", pausado_pelo_curso_em="", robo_retomado_em=momento)
+        logger.info("▶️ [Robô Shopee Vídeo] O curso terminou: o robô voltou.")
+        return AVISO_DA_VOLTA_DO_CURSO
+    return ""
+
+
 async def verificar_robo():
     """
     Volta do agendador: uma rodada do robô, se ele está ativo e dentro do Horário do Robô
@@ -243,6 +278,12 @@ async def verificar_robo():
             logger.warning(f"⚠️ [Robô Shopee Vídeo] Aviso do fim da suspensão não saiu: {type(e).__name__}")
     # A gravação do curso de madrugada liga sozinha fora do Horário do Robô; o robô tem a preferência no celular (pedido
     # do Rafael, 22/11/2026: DECISOES.md, Trabalho com o Claude).
+    aviso = pausa_do_curso()
+    if aviso:
+        try:
+            await bot_instance.send_message(ADMIN_ID, aviso, parse_mode="HTML")
+        except Exception as e:
+            logger.warning(f"⚠️ [Robô Shopee Vídeo] Aviso da pausa pelo curso não saiu: {type(e).__name__}")
     try:
         await ligar_a_noite_do_curso()
     except Exception as e:
@@ -594,7 +635,12 @@ def rotulo_janela(inicio, fim):
 
 
 def nota_do_curso(config):
-    """Enquanto o curso não termina, o Horário do Robô que vale, sem a madrugada, que é do curso (P296 1)."""
+    """
+    Enquanto o curso não termina, o Horário do Robô que vale, sem a madrugada, que é do curso (P296 1); no curso o dia
+    todo, o robô pausado por ele (P332 1).
+    """
+    if cursos_robo.curso_o_dia_todo():
+        return " (até o curso acabar, o celular fica só nele, o dia todo, e o robô fica pausado: P332 1)"
     inicio, fim = cursos_robo.horario_do_robo(config["robo_inicio"], config["robo_fim"])
     if (inicio, fim) == (int(config["robo_inicio"]), int(config["robo_fim"])):
         return ""

@@ -4446,3 +4446,21 @@ def test_a_aula_rola_a_caixa_ate_o_link_aparecer_e_so_entao_o_dedo_o_segura(monk
     with open(tmp_path / "texto.txt", encoding="utf-8") as arquivo:
         texto = arquivo.read()
     assert texto.count("Regras do grupo:") == 1 and "[Link de teste]: https://exemplo.com/ficha" in texto
+
+
+def test_o_curso_o_dia_todo_grava_a_qualquer_hora_em_vezes(monkeypatch):
+    # P332 1: com o celular só no curso, a madrugada é o dia inteiro, em vezes de até TEMPO_DA_VEZ; a aula que não cabe
+    # no resto da vez espera a seguinte. Terminado o curso, volta a madrugada de sempre.
+    monkeypatch.setattr(cursos_robo, "CURSO_EM_ANDAMENTO", True)
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", True)
+    monkeypatch.setattr(cursos_robo, "_comeco_da_vez", None)
+    config, tarde = {"robo_inicio": 0, "robo_fim": 24}, _br("2026-11-28 15:00")
+    assert cursos_robo.na_madrugada(config, tarde)
+    assert cursos_robo.resto_da_madrugada(config, tarde) == cursos_robo.TEMPO_DA_VEZ
+    monkeypatch.setattr(cursos_robo, "_comeco_da_vez", _br("2026-11-28 10:00"))
+    assert cursos_robo.resto_da_madrugada(config, tarde) == 3600
+    assert cursos_robo.aula_fora_da_madrugada(2 * 3600, config, tarde) == cursos_robo.NAO_CABE
+    assert cursos_robo.aula_fora_da_madrugada(30 * 60, config, tarde) == ""
+    assert cursos_robo.aula_fora_da_madrugada(7 * 3600, config, tarde) == cursos_robo.MAIOR_QUE_A_MADRUGADA
+    monkeypatch.setattr(cursos_robo, "CURSO_EM_ANDAMENTO", False)
+    assert not cursos_robo.na_madrugada(config, tarde)
