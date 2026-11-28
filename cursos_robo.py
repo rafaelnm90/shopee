@@ -51,11 +51,15 @@ PACOTES_DO_GRAVADOR = (
     "ffmpeg", "libsdl2-2.0-0", "gcc", "git", "pkg-config", "meson", "ninja-build", "libsdl2-dev",
     "libavcodec-dev", "libavdevice-dev", "libavformat-dev", "libavutil-dev", "libswresample-dev",
     "libusb-1.0-0-dev")
+# O leitor do texto das fotos da tela das aulas (o tesseract, de graça, com o português; P331 1).
+PACOTES_DO_LEITOR = ("tesseract-ocr", "tesseract-ocr-por")
 
-# A gravação: o bastante para ler os slides e ouvir a fala, sem encher o disco do servidor.
-LADO_MAIOR = 1280
+# A gravação: nítida o bastante para ler as letras dos slides no vídeo da aula, que no Chrome em pé ocupa só a largura
+# da tela (P331 1), sem encher o disco do servidor (uns 1,8 GB por hora, que saem depois de lida; a noite só grava com o
+# disco abaixo de LIMITE_DO_DISCO).
+LADO_MAIOR = 1920
 QUADROS_POR_SEGUNDO = 15
-TAXA_DO_VIDEO = "2M"
+TAXA_DO_VIDEO = "4M"
 TAXA_DO_SOM = "64K"
 # Segundos a mais que a gravação, para o scrcpy abrir, fechar o arquivo e sair.
 FOLGA_DO_GRAVADOR = 60
@@ -156,11 +160,12 @@ def instalar(rodar=subprocess.run, abrir=urllib.request.urlopen):
     print("== Gravador das aulas (scrcpy)")
     if versao_instalada(rodar) == VERSAO_DO_GRAVADOR:
         print(f"gravador: já instalado (scrcpy {VERSAO_DO_GRAVADOR})")
-        return True
+        return instalar_o_leitor(rodar)
     if not _passo("lista de pacotes", rodar, ["sudo", "-n", "apt-get", "update", "-qq"], 600):
         return False
     if not _passo("pacotes do gravador", rodar, ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get",
-                                                 "install", "-y", "-qq", *PACOTES_DO_GRAVADOR], 1800):
+                                                 "install", "-y", "-qq", *PACOTES_DO_GRAVADOR, *PACOTES_DO_LEITOR],
+                  1800):
         return False
     shutil.rmtree(PASTA_DO_GRAVADOR, ignore_errors=True)
     if not _passo("código da versão", rodar, ["git", "clone", "-q", "--depth", "1", "--branch",
@@ -181,6 +186,21 @@ def instalar(rodar=subprocess.run, abrir=urllib.request.urlopen):
     versao = versao_instalada(rodar)
     print(f"gravador: instalado (scrcpy {versao})" if versao else "gravador: não respondeu depois de instalado")
     return versao == VERSAO_DO_GRAVADOR
+
+
+def instalar_o_leitor(rodar=subprocess.run):
+    """O leitor do texto das fotos da tela (PACOTES_DO_LEITOR), só se ainda não está. True se terminou instalado."""
+    if shutil.which("tesseract"):
+        print("leitor do texto: já instalado")
+        return True
+    if not _passo("lista de pacotes", rodar, ["sudo", "-n", "apt-get", "update", "-qq"], 600):
+        return False
+    if not _passo("pacotes do leitor do texto", rodar, ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive",
+                                                        "apt-get", "install", "-y", "-qq", *PACOTES_DO_LEITOR], 1800):
+        return False
+    instalado = bool(shutil.which("tesseract"))
+    print("leitor do texto: instalado" if instalado else "leitor do texto: não apareceu depois de instalado")
+    return instalado
 
 
 def comando_do_gravador(alvo, segundos, destino):
@@ -272,13 +292,101 @@ def para_o_claude(arquivo, pasta, quadros=QUADROS_PARA_O_CLAUDE):
     quando não deu para ouvir.
     """
     folhas = videos.folhas_de_quadros(arquivo, pasta, quadros)
+    return folhas, _palavras(_fala_para_o_claude(arquivo, pasta))
+
+
+def _fala_para_o_claude(arquivo, pasta):
+    """A fala do vídeo no fala.txt da pasta, com o segundo de cada trecho: os trechos, ou None sem dar para ouvir."""
     trechos = videos.fala_em_trechos(arquivo)
     if trechos is None:
-        return folhas, None
+        return None
     with open(os.path.join(pasta, "fala.txt"), "w", encoding="utf-8") as saida:
         for inicio, texto in trechos:
             saida.write(f"[{inicio:7.1f}s] {texto}\n")
-    return folhas, sum(len(texto.split()) for _inicio, texto in trechos)
+    return trechos
+
+
+def _palavras(trechos):
+    return None if trechos is None else sum(len(texto.split()) for _inicio, texto in trechos)
+
+
+def aula_para_o_claude(arquivo, pasta, recorte=None):
+    """A aula para o Claude (P331 1): a fala (fala.txt) e as fotos da tela com o texto de cada uma
+    (telas_para_o_claude). Devolve (folhas, palavras, fotos); palavras é None quando não deu para ouvir."""
+    trechos = _fala_para_o_claude(arquivo, pasta)
+    folhas, fotos = telas_para_o_claude(arquivo, pasta, recorte, trechos)
+    return folhas, _palavras(trechos), fotos
+
+
+# O texto de cada foto da tela, lido pelo próprio servidor, de graça (PACOTES_DO_LEITOR, P331 1), para o Claude achar o
+# que está escrito em cada tela junto da fala: a foto em cinza, AUMENTO_PARA_LER vezes maior (as letras pequenas do
+# vídeo leem melhor assim). Sem PALAVRAS_DO_TEXTO palavras de 3 letras ou mais, a foto fica sem texto: o que o leitor
+# acha numa imagem sem letras (um rosto, um produto) são riscos soltos.
+LINGUA_DO_TEXTO = "por"
+AUMENTO_PARA_LER = 2
+PALAVRAS_DO_TEXTO = 3
+LETRAS_DO_TEXTO = 600
+# A frase falada de uma foto: o trecho da fala que começou até 1 s depois dela, há no máximo FALA_PERTO s.
+FALA_PERTO = 30
+
+
+def texto_que_vale(texto):
+    """O texto do leitor numa linha só, até LETRAS_DO_TEXTO; "" sem PALAVRAS_DO_TEXTO palavras de verdade."""
+    texto = " ".join((texto or "").split())
+    if len(re.findall(r"[^\W\d_]{3,}", texto)) < PALAVRAS_DO_TEXTO:
+        return ""
+    return texto[:LETRAS_DO_TEXTO]
+
+
+def texto_da_tela(foto, rodar=subprocess.run):
+    """O texto que aparece numa foto da tela, pelo leitor; "" sem ele instalado, sem texto ou com o leitor calado."""
+    if not shutil.which("tesseract"):
+        return ""
+    with tempfile.TemporaryDirectory() as pasta:
+        maior = os.path.join(pasta, "maior.png")
+        try:
+            with Image.open(foto) as imagem:
+                imagem.convert("L").resize((imagem.width * AUMENTO_PARA_LER, imagem.height * AUMENTO_PARA_LER),
+                                           Image.Resampling.LANCZOS).save(maior)
+            feito = rodar(["tesseract", maior, "stdout", "-l", LINGUA_DO_TEXTO], capture_output=True, text=True,
+                          timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+    return texto_que_vale(feito.stdout) if feito.returncode == 0 else ""
+
+
+def frase_na_hora(trechos, segundo):
+    """A frase falada no segundo de uma foto (FALA_PERTO); "" sem fala perto dele."""
+    antes = [(inicio, texto) for inicio, texto in trechos or [] if inicio <= segundo + 1]
+    if not antes or segundo - antes[-1][0] > FALA_PERTO:
+        return ""
+    return antes[-1][1]
+
+
+def telas_para_o_claude(arquivo, pasta, recorte=None, trechos=None, ler=None):
+    """
+    As fotos da tela da aula (videos.fotos_da_tela, só no recorte do vídeo da aula quando ele vem) em folhas na pasta
+    (telas_001.jpg...) e o telas.txt: o minuto de cada foto, a folha e o lugar dela, a frase falada nessa hora e o texto
+    da tela. As fotos soltas saem depois de lidas e postas nas folhas. Devolve (folhas, fotos).
+    """
+    ler = ler or texto_da_tela
+    fotos = videos.fotos_da_tela(arquivo, pasta, recorte)
+    textos = {segundo: ler(os.path.join(pasta, nome)) for segundo, nome in fotos}
+    folhas = videos.folhas_das_fotos(fotos, pasta)
+    for _segundo, nome in fotos:
+        os.remove(os.path.join(pasta, nome))
+    with open(os.path.join(pasta, "telas.txt"), "w", encoding="utf-8") as saida:
+        saida.write("As fotos da tela da aula, na ordem: o minuto, a folha e a foto nela (de cima para baixo), a frase "
+                    "falada nessa hora e o texto da tela, lido pelo servidor.\n")
+        for nome_da_folha, segundos in folhas:
+            for lugar, segundo in enumerate(segundos, 1):
+                saida.write(f"\n[{videos.minuto_do_video(segundo)}] {nome_da_folha}, foto {lugar}\n")
+                frase = frase_na_hora(trechos, segundo)
+                if frase:
+                    saida.write(f"  fala: {frase}\n")
+                if textos.get(segundo):
+                    saida.write(f"  tela: {textos[segundo]}\n")
+    return len(folhas), len(fotos)
 
 
 def linha_dos_numeros(medidos, folhas=None, palavras=None):
@@ -1877,11 +1985,55 @@ def _topo_da_pagina(tela):
     return next((no["caixa"][1] for no in _nos(tela) if no["classe"] == "WebView"), TOPO_DA_PAGINA)
 
 
+def caixa_do_player(tela):
+    """A caixa [x1, y1, x2, y2] do lugar do player inteiro na tela, abaixo do alto da página; None sem ele."""
+    topo = _topo_da_pagina(tela)
+    return next((list(no["caixa"]) for no in _nos(tela)
+                 if no["id"] == ID_DO_LUGAR_DO_PLAYER and no["caixa"][1] >= topo and no["caixa"][3] <= BAIXO_DA_TELA
+                 and no["caixa"][3] - no["caixa"][1] >= 2 * METADE_DO_PLAYER - 20), None)
+
+
 def lugar_do_player_na_tela(tela):
     """O lugar do player inteiro na tela, abaixo do alto da página, mesmo antes de o player chegar a ele?"""
-    topo = _topo_da_pagina(tela)
-    return any(no["id"] == ID_DO_LUGAR_DO_PLAYER and no["caixa"][1] >= topo and no["caixa"][3] <= BAIXO_DA_TELA
-               and no["caixa"][3] - no["caixa"][1] >= 2 * METADE_DO_PLAYER - 20 for no in _nos(tela))
+    return caixa_do_player(tela) is not None
+
+
+# O lugar do vídeo da aula na tela, anotado ao lado da gravação quando o vídeo começa a tocar (P331 1): as fotos da tela
+# saem recortadas só nele, na escala da gravação (a tela inteira diminuída até LADO_MAIOR).
+PLAYER_DA_GRAVACAO = ".player.json"
+
+
+def anotar_o_player(d, destino):
+    """Ao lado da gravação, a caixa do vídeo da aula e a largura da tela; None (sem anotar) sem o player na tela."""
+    try:
+        tela = d.dump_hierarchy()
+    except Exception:
+        return None
+    caixa, nos = caixa_do_player(tela), _nos(tela)
+    if not caixa:
+        return None
+    with open(destino + PLAYER_DA_GRAVACAO, "w", encoding="utf-8") as saida:
+        json.dump({"caixa": caixa, "largura": nos[0]["caixa"][2] or caixa[2]}, saida)
+    return caixa
+
+
+def recorte_do_player(arquivo):
+    """O recorte (x, y, largura, altura) do vídeo da aula na gravação, pelo lugar anotado; None sem ele."""
+    try:
+        with open(arquivo + PLAYER_DA_GRAVACAO, encoding="utf-8") as entrada:
+            dados = json.load(entrada)
+        escala = videos.tamanho_do_quadro(arquivo)[0] / dados["largura"]
+        x1, y1, x2, y2 = dados["caixa"]
+    except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError):
+        return None
+    return round(x1 * escala), round(y1 * escala), round((x2 - x1) * escala), round((y2 - y1) * escala)
+
+
+def apagar_a_gravacao(arquivo):
+    """A gravação de uma aula e o que fica ao lado dela (a fila do ajudante e o lugar do player)."""
+    for caminho in (arquivo, arquivo + ".json", arquivo + PLAYER_DA_GRAVACAO):
+        if caminho and os.path.exists(caminho):
+            os.remove(caminho)
 
 
 def pagina_vindo(tela):
@@ -2067,8 +2219,7 @@ def _gravar_no_explorar(d, posicao, numero, pausa):
     if not tocou or not os.path.exists(destino) or not os.path.getsize(destino):
         # O robô que pede o celular o tem na hora (a leitura da fala o seguraria), e a aula que não tocou não tem o
         # que ler: a gravação sai sem ser lida, e o teste fica para depois.
-        if os.path.exists(destino):
-            os.remove(destino)
+        apagar_a_gravacao(destino)
         if fim not in PARADAS_DA_AULA:
             guardar_o_caso(d, fim, "teste da gravação", passo="gravar a aula")
         if fim == SEM_VIDEO:
@@ -2078,7 +2229,9 @@ def _gravar_no_explorar(d, posicao, numero, pausa):
     return not info.get("problema"), (
         f"aula {numero} do curso {posicao} gravada {'inteira' if inteira else 'pela metade'} ({fim}): "
         f"{info.get('segundos')} s, som {info.get('som')} LUFS, {info.get('palavras')} palavra(s), "
-        f"{info.get('folhas')} folha(s) de quadros, {info.get('problema') or 'sem problema'}; "
+        f"{info.get('fotos')} foto(s) da tela em {info.get('folhas')} folha(s), "
+        f"{'recortadas no vídeo da aula' if info.get('recortada') else 'na tela inteira'}, "
+        f"{info.get('problema') or 'sem problema'}; "
         f"para ler: cursos_robo.yml exportar")
 
 
@@ -3699,6 +3852,7 @@ def _gravar_de_novo(d, gravacao, alvo, destino, maximo, abrir, pausa):
     calar_o_celular(d)
     gravacao.parar()
     if os.path.exists(destino):
+        # Só o vídeo: o lugar do player anotado ao lado vale para a gravação de novo, da mesma página.
         os.remove(destino)
     gravacao = GravacaoEmFundo(alvo, destino, maximo, abrir=abrir)
     pausa(ESPERA_DO_GRAVADOR)
@@ -3748,6 +3902,7 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
             return True, False, NAO_TOCOU
         if na_aula_certa and not na_aula_certa(d):
             return True, False, OUTRA_PAGINA
+        anotar_o_player(d, destino)
         olho, comeco, comeco_conferido, reiniciada = OlhoNaAula(), relogio(), False, False
         while True:
             pausa(OLHADA_DA_AULA)
@@ -3790,20 +3945,12 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
             gravacao.parar()
 
 
-# As aulas gravadas ficam no servidor só como a fala e as folhas de quadros (o vídeo sai logo depois),
-# até o Claude ler: o cursos_robo.yml leva as mais velhas, cifradas, num pacote de até TAMANHO_DO_PACOTE
+# As aulas gravadas ficam no servidor só como a fala e as fotos da tela, em folhas, com o texto de cada uma (o vídeo sai
+# logo depois), até o Claude ler: o cursos_robo.yml leva as mais velhas, cifradas, num pacote de até TAMANHO_DO_PACOTE
 # (o GitHub não aceita arquivo de mais de 100 MB), e o apagar tira do servidor as que foram no pacote.
-# Nas aulas, um quadro a cada QUADROS_A_CADA s, entre o mínimo dos casos e QUADROS_DA_AULA.
 PASTA_DAS_AULAS = os.path.expanduser("~/shopee_video/aulas")
 NOME_DA_AULA = re.compile(r"\d{8}-\d{6}-c\d{2}-a\d{3}")
 TAMANHO_DO_PACOTE = 40 * 1024 * 1024
-QUADROS_A_CADA = 20
-QUADROS_DA_AULA = 120
-
-
-def quadros_da_aula(segundos):
-    """Quantos quadros da aula vão ao Claude: um a cada QUADROS_A_CADA s, de 40 a QUADROS_DA_AULA."""
-    return min(QUADROS_DA_AULA, max(QUADROS_PARA_O_CLAUDE, int(segundos or 0) // QUADROS_A_CADA))
 
 
 def aulas_guardadas():
@@ -3816,23 +3963,25 @@ def aulas_guardadas():
 
 def guardar_a_aula(arquivo, curso, aula, fim, agora=None):
     """
-    A aula gravada vira, na pasta das aulas, a fala (fala.txt) e as folhas de quadros, com o aula.json só de
-    números (o curso e a aula pela posição, nunca o nome); o vídeo sai logo depois (P290 1: o disco não
-    enche). Devolve (pasta, aula.json).
+    A aula gravada vira, na pasta das aulas, a fala (fala.txt) e as fotos da tela com o texto de cada uma (as folhas
+    telas_NNN.jpg e o telas.txt, recortadas no vídeo da aula pelo lugar anotado na gravação, P331 1), com o aula.json só
+    de números (o curso e a aula pela posição, nunca o nome); o vídeo sai logo depois (P290 1: o disco não enche).
+    Devolve (pasta, aula.json).
     """
     medidos = numeros(arquivo)
     momento = _agora(agora)
     os.makedirs(PASTA_DAS_AULAS, exist_ok=True)
     pasta = os.path.join(PASTA_DAS_AULAS, f"{momento:%Y%m%d-%H%M%S}-c{int(curso):02d}-a{int(aula):03d}")
     os.makedirs(pasta, exist_ok=True)
-    folhas, palavras = para_o_claude(arquivo, pasta, quadros_da_aula(medidos.get("segundos")))
+    recorte = recorte_do_player(arquivo)
+    folhas, palavras, fotos = aula_para_o_claude(arquivo, pasta, recorte)
     info = {"curso": int(curso), "aula": int(aula), "gravada_em": _texto(momento), "fim": fim,
             "segundos": medidos.get("segundos"), "som": medidos.get("som"), "brilho": medidos.get("brilho"),
-            "folhas": folhas, "palavras": palavras, "problema": problema(medidos, palavras)}
+            "folhas": folhas, "fotos": fotos, "recortada": bool(recorte), "palavras": palavras,
+            "problema": problema(medidos, palavras)}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
-    if os.path.exists(arquivo):
-        os.remove(arquivo)
+    apagar_a_gravacao(arquivo)
     return pasta, info
 
 
@@ -3978,9 +4127,7 @@ class Ajudante:
                 _pasta, info = self._guardar(arquivo, posicao, numero, fim)
             except Exception as e:
                 info = {"problema": f"a aula não foi lida ({type(e).__name__})"}
-            for resto in (arquivo, arquivo + ".json"):
-                if os.path.exists(resto):
-                    os.remove(resto)
+            apagar_a_gravacao(arquivo)
             if info.get("problema"):
                 # Preta ou muda: o player não deixa gravar (P288 3); a aula volta a ficar por gravar, e a noite para.
                 self.problema = self.problema or info["problema"]
@@ -4221,8 +4368,8 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                     motivo = parar_depois
                     break
                 continue
-            if destino and os.path.exists(destino):
-                os.remove(destino)
+            if destino:
+                apagar_a_gravacao(destino)
             if guardada:
                 # Um documento ou um texto, guardado com a página (pedidos do Rafael de 23/11/2026:
                 # DECISOES.md, Trabalho com o Claude).
