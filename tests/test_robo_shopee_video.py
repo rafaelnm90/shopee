@@ -27,6 +27,8 @@ def momento(texto):
 # A leitura da Saúde do Vídeo do dia fica de fora dos testes que não são dela.
 SAUDE_DO_DIA = robo.saude_do_dia_pendente
 CUPOM_DO_DIA = robo.cupom_do_dia_pendente
+# E a lista dos mais vendidos da semana, lida também de passagem depois da Saúde (P324 1).
+MAIS_VENDIDOS_DO_DIA = robo.mais_vendidos_pendente
 # A busca do mesmo produto com mais comissão (P33) também: ela vai à API de afiliado.
 TROCAR = robo.trocar_pela_maior_comissao
 ACHAR = robo.achar_o_produto_do_video
@@ -45,6 +47,8 @@ def sem_espera(monkeypatch):
     monkeypatch.setattr(robo, "saude_do_dia_pendente", lambda agora=None: False)
     # A leitura do cupom do dia em Meus Cupons, de passagem depois da Saúde (P313 1), tem testes próprios.
     monkeypatch.setattr(robo, "cupom_do_dia_pendente", lambda agora=None: False)
+    # A lista dos mais vendidos da semana (P324 1) também tem testes próprios.
+    monkeypatch.setattr(robo, "mais_vendidos_pendente", lambda agora=None: False)
     monkeypatch.setattr(robo, "limpeza_fora_da_hora_pendente", lambda agora=None: False)
     monkeypatch.setattr(robo, "trocar_pela_maior_comissao", lambda video: None)
     # A busca do produto do vídeo quando o do link é outro (P158 2) tem testes próprios.
@@ -11988,3 +11992,265 @@ def test_refazer_procura_pelo_anuncio_e_leva_o_nome_da_ia(monkeypatch, avisos):
     refeito = robo.pegar(ident)
     assert refeito["produtos"] == ["Vestido Florido Leve para o Verão 👗", mais[0]["nome"]]
     assert refeito["anuncios"] == [VESTIDO, mais[0]["nome"]]
+
+
+# --- A lista dos mais vendidos da semana pela Shopee Vídeo (P324 1 e P325 1) ---
+
+GARRAFA = "Garrafa Térmica Inox 500ml Tampa Rosca Café Chá Água"
+POTES = "Kit Potes Herméticos de Vidro com Tampa 10 Peças Cozinha"
+ESCOVA = "Escova Secadora Alisadora 3 em 1 Bivolt Cerâmica Íons"
+LUMINARIA = "Luminária de Mesa LED Recarregável Dobrável Toque 3 Cores"
+OPCOES_DO_PERIODO = ("Diário", "Semanal", "Mensal")
+OPCOES_DO_CANAL = ("Todos", "Shopee Live", "Shopee Vídeo", "Mídia Social")
+
+
+def _pagina_dos_mais_vendidos(periodo="Mensal", canal="Todos canais", produtos=(), opcoes=None):
+    """
+    A página dos mais vendidos como no Motorola (28/11/2026): as abas, a linha dos filtros, os produtos (posição, alto,
+    nome, vendidos, preço e nota; o preço None é o produto cortado embaixo) e a lista de opções aberta de um filtro.
+    """
+    nos = [_no("Tendência", caixa=(190, 491, 350, 570), clicavel=False),
+           _no("Mais Vendidos", caixa=(688, 488, 933, 567), clicavel=False),
+           _no(periodo, caixa=(45, 648, 197, 685), clicavel=False),
+           _no("Todas categorias", caixa=(311, 648, 533, 685), clicavel=False),
+           _no(canal, caixa=(646, 648, 829, 685), clicavel=False),
+           _no("Todas Faixas de Preço(R$)", caixa=(941, 648, 1080, 685), clicavel=False)]
+    for posicao, topo, nome, vendidos, preco, nota in produtos:
+        nos += [_no(str(posicao), caixa=(81, topo + 30, 101, topo + 75), clicavel=False),
+                _no(nome, caixa=(394, topo, 1046, topo + 84), clicavel=False),
+                _no(vendidos, caixa=(444, topo + 104, 718, topo + 141), clicavel=False)]
+        if preco:
+            nos += [_no(preco, caixa=(397, topo + 160, 515, topo + 203), clicavel=False),
+                    _no(nota, caixa=(570, topo + 161, 610, topo + 202), clicavel=False),
+                    _no(ident="AN_component_IcLikeActiveIcLike_Img", caixa=(870, topo + 271, 915, topo + 316)),
+                    _no(ident="AN_component_IcShare_Img", caixa=(972, topo + 271, 1017, topo + 316))]
+    for n, opcao in enumerate(opcoes or ()):
+        nos.append(_no(opcao, caixa=(34, 777 + 137 * n, 246, 824 + 137 * n), clicavel=False))
+    return _xml(*nos)
+
+
+class CelularDosMaisVendidos:
+    """
+    A página dos mais vendidos que responde aos toques: o rótulo de um filtro abre as opções dele, a opção o escolhe,
+    e cada arrasto desce a lista (a última tela fica no fim).
+    """
+
+    def __init__(self, telas, periodo="Mensal", canal="Todos canais"):
+        self.telas, self.vez, self.toques = list(telas), 0, []
+        self.periodo, self.canal, self.aberto = periodo, canal, None
+
+    def dump_hierarchy(self):
+        opcoes = {"periodo": OPCOES_DO_PERIODO, "canal": OPCOES_DO_CANAL}.get(self.aberto)
+        return _pagina_dos_mais_vendidos(self.periodo, self.canal, self.telas[min(self.vez, len(self.telas) - 1)],
+                                         opcoes)
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        if 648 <= y <= 685:
+            self.aberto = "periodo" if x < 300 else "canal" if 600 <= x <= 900 else None
+        elif self.aberto and y >= 777:
+            opcoes = OPCOES_DO_PERIODO if self.aberto == "periodo" else OPCOES_DO_CANAL
+            escolhida = opcoes[(y - 777) // 137]
+            if self.aberto == "periodo":
+                self.periodo = escolhida
+            else:
+                self.canal = "Todos canais" if escolhida == "Todos" else escolhida
+            self.aberto = None
+
+    def swipe(self, *pontos):
+        self.vez += 1
+
+    def window_size(self):
+        return 1080, 2400
+
+
+def _telas_dos_mais_vendidos():
+    """3 leituras: os 2 primeiros e o 3º cortado embaixo; o 3º e o 4º inteiros; e o fim da lista, que não muda."""
+    primeira = [(1, 754, GARRAFA, "18,7mil Itens Vendidos", "R$10,90", "4.8"),
+                (2, 1124, POTES, "14,1mil Itens Vendidos", "R$25,15", "4.9"),
+                (3, 1494, ESCOVA, "9,9mil Itens Vendidos", None, None)]
+    segunda = [(3, 754, ESCOVA, "9,9mil Itens Vendidos", "R$89,90", "4.7"),
+               (4, 1124, LUMINARIA, "850 Itens Vendidos", "R$32,00", "4.6")]
+    return [primeira, segunda, segunda]
+
+
+def test_mais_vendidos_lidos_com_o_canal_e_a_semana_nos_filtros_so_lendo(monkeypatch):
+    # Escolha do Rafael (28/11, P324 1 e P325 1): uma vez por dia, de passagem, o robô lê a lista semanal dos mais
+    # vendidos pela Shopee Vídeo, até os 100 primeiros, sem tocar em produto, no coração ou no compartilhar.
+    monkeypatch.setattr(robo, "mais_vendidos_pendente", MAIS_VENDIDOS_DO_DIA)
+    caminhos = []
+    monkeypatch.setattr(robo, "abrir_os_mais_vendidos", lambda d: caminhos.append("aberta"))
+    monkeypatch.setattr(robo, "voltar", lambda d, ate, vezes=15: caminhos.append(f"voltar até {ate}"))
+    app = CelularDosMaisVendidos(_telas_dos_mais_vendidos())
+    agora = momento("2026-11-28 15:00")
+    assert robo.mais_vendidos_pendente(agora)
+    assert robo.ler_os_mais_vendidos(app, agora) == 4
+    assert caminhos == ["aberta", "voltar até Eu"] and (app.canal, app.periodo) == ("Shopee Vídeo", "Semanal")
+    # Os toques: o rótulo do canal e a opção, o do período e a opção; nenhum na lista (o coração e o compartilhar
+    # ficam a partir de x = 870).
+    assert len(app.toques) == 4 and all(y < 700 or x < 300 for x, y in app.toques)
+    assert robo.db.ler_config(robo.CHAVE_DOS_MAIS_VENDIDOS)["itens"] == [
+        {"nome": GARRAFA, "vendidos": 18700, "preco": 10.9, "nota": 4.8, "posicao": 1},
+        {"nome": POTES, "vendidos": 14100, "preco": 25.15, "nota": 4.9, "posicao": 2},
+        {"nome": ESCOVA, "vendidos": 9900, "preco": 89.9, "nota": 4.7, "posicao": 3},
+        {"nome": LUMINARIA, "vendidos": 850, "preco": 32.0, "nota": 4.6, "posicao": 4}]
+    assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?",
+                     robo.PROCESSO_DOS_MAIS_VENDIDOS) == ("lida", "4 produto(s); do 1º ao 4º; Shopee Vídeo, Semanal", 1)
+    assert not robo.mais_vendidos_pendente(momento("2026-11-28 22:00"))
+    assert robo.mais_vendidos_pendente(momento("2026-11-29 05:00"))
+    # Com os filtros já no canal e na semana, nada é tocado; a lista para nos 100 primeiros.
+    monkeypatch.setattr(robo, "MAIS_VENDIDOS_NA_LISTA", 2)
+    app = CelularDosMaisVendidos(_telas_dos_mais_vendidos(), periodo="Semanal", canal="Shopee Vídeo")
+    assert robo.ler_os_mais_vendidos(app, momento("2026-11-29 05:00")) == 2 and app.toques == [] and app.vez == 0
+
+
+class CelularSemAsOpcoes(CelularDosMaisVendidos):
+    def click(self, x, y):
+        self.toques.append((x, y))       # o toque no rótulo não abre a lista de opções
+
+
+def test_filtro_que_nao_fica_e_a_pagina_que_nao_abre_param_sem_trocar_a_lista_de_antes(monkeypatch):
+    monkeypatch.setattr(robo, "mais_vendidos_pendente", MAIS_VENDIDOS_DO_DIA)
+    monkeypatch.setattr(robo, "abrir_os_mais_vendidos", lambda d: None)
+    antes = {"lido_em": "2026-11-27 05:00:00", "itens": [{"nome": GARRAFA, "preco": 10.9, "posicao": 1}]}
+    robo.db.salvar_config(robo.CHAVE_DOS_MAIS_VENDIDOS, antes)
+    agora = momento("2026-11-28 05:00")
+    robo._ler_os_mais_vendidos_junto(CelularSemAsOpcoes(_telas_dos_mais_vendidos()), agora)
+    assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?",
+                     robo.PROCESSO_DOS_MAIS_VENDIDOS) == ("parou", robo.MOTIVO_FILTRO_DOS_MAIS_VENDIDOS, 0)
+    # A tentativa é a do dia; a lista de antes continua valendo até o prazo dela.
+    assert not robo.mais_vendidos_pendente(momento("2026-11-28 10:00"))
+    assert robo.lista_dos_mais_vendidos(momento("2026-11-28 10:00")) == antes["itens"]
+    assert robo.lista_dos_mais_vendidos(momento("2026-12-04 06:00")) == []
+    # Lida hoje, não lê de novo; a Verificação na tela para a rodada, como sempre.
+    monkeypatch.setattr(robo, "ler_os_mais_vendidos", lambda d, agora=None: pytest.fail("leu duas vezes no dia"))
+    robo._ler_os_mais_vendidos_junto(object(), momento("2026-11-28 11:00"))
+
+    def verificacao(d, agora=None):
+        raise robo.Verificacao()
+
+    monkeypatch.setattr(robo, "ler_os_mais_vendidos", verificacao)
+    with pytest.raises(robo.Verificacao):
+        robo._ler_os_mais_vendidos_junto(object(), momento("2026-11-29 05:00"))
+
+
+def test_passo_do_explorar_le_a_lista_sem_gastar_a_tentativa_do_dia_do_robo(monkeypatch):
+    # O passo mais-vendidos do explorar (P324 1) lê como a rodada; no log, só os números.
+    monkeypatch.setattr(robo, "mais_vendidos_pendente", MAIS_VENDIDOS_DO_DIA)
+    monkeypatch.setattr(robo, "abrir_os_mais_vendidos", lambda d: None)
+    monkeypatch.setattr(robo, "voltar", lambda d, ate, vezes=15: None)
+    # A que não sai não conta como a tentativa do dia: a rodada lê depois.
+    assert robo.ps.mais_vendidos_no_explorar(CelularSemAsOpcoes(_telas_dos_mais_vendidos())) == (
+        False, robo.MOTIVO_FILTRO_DOS_MAIS_VENDIDOS)
+    assert robo.mais_vendidos_pendente() and robo.lista_dos_mais_vendidos() == []
+    assert robo.ps.mais_vendidos_no_explorar(CelularDosMaisVendidos(_telas_dos_mais_vendidos())) == (
+        True, "lista lida: 4 produto(s), do 1º ao 4º; com o preço: 4; com os vendidos: 4; com a nota: 4 "
+              "(Shopee Vídeo, Semanal)")
+    # Lida hoje pelo explorar, a rodada não lê de novo no dia.
+    assert not robo.mais_vendidos_pendente() and len(robo.lista_dos_mais_vendidos()) == 4
+
+    def verificacao(d, agora=None, tentativa_do_dia=True):
+        raise robo.Verificacao()
+
+    monkeypatch.setattr(robo, "ler_os_mais_vendidos", verificacao)
+    assert robo.ps.mais_vendidos_no_explorar(object()) == (False, "a Verificação da Shopee na tela")
+
+
+def test_produto_da_lista_pelo_mesmo_nome_e_preco_perto_do_da_lista():
+    lista = [{"nome": GARRAFA, "preco": 10.9}, {"nome": "Oficial " + POTES, "preco": 25.15}]
+    assert robo.na_lista_dos_mais_vendidos(GARRAFA, 11.9, lista)
+    # O selo curto antes do nome, na lista, não muda o produto.
+    assert robo.na_lista_dos_mais_vendidos(POTES, 25.15, lista)
+    # O mesmo nome com o preço muito diferente é outro anúncio; sem o preço, vale o nome.
+    assert not robo.na_lista_dos_mais_vendidos(GARRAFA, 19.9, lista)
+    assert robo.na_lista_dos_mais_vendidos(GARRAFA, 0, lista)
+    assert not robo.na_lista_dos_mais_vendidos(ESCOVA, 89.9, lista)
+    assert not robo.na_lista_dos_mais_vendidos("", 1, lista)
+    # O bônus da lista e o da época não somam.
+    assert robo.bonus_da_escolha("Natal", True) == robo.bonus_da_escolha("", True) == robo.BONUS_DOS_MAIS_VENDIDOS
+    assert robo.bonus_da_escolha("", False) == 1
+
+
+def _videos_dos_mais_vendidos(monkeypatch, produtos):
+    """Vídeos da fonte (v0 o mais novo), cada um com um produto [(nome, preço, comissão em %)]."""
+    for i, _produto in enumerate(produtos):
+        with open(f"archive/v{i}.mp4", "wb") as f:
+            f.write(b"video")
+        inserir("INSERT INTO fila_autorais VALUES (?, ?, ?, ?)", f"v{i}", f"archive/v{i}.mp4",
+                f"Produto {i}\nhttps://s.shopee.com.br/lista{i}", f"2026-11-28 {19 - i}:00:00")
+
+    async def produtos_do_link(link):
+        for i, (nome, preco, comissao) in enumerate(produtos):
+            if link.endswith(f"/lista{i}"):
+                return [{"nome": nome, "preco": preco, "comissao": comissao, "item": f"8{i}", "vendas": 50,
+                         "nota": 4.8}], link
+        return [{"nome": VESTIDO, "preco": 10.0, "comissao": 1.0, "item": "2"}], link
+
+    monkeypatch.setattr(robo.assistente, "produtos_do_link", produtos_do_link)
+
+
+def test_produto_da_lista_dos_mais_vendidos_conta_50_por_cento_a_mais_na_escolha_da_fonte(monkeypatch, avisos):
+    # P324 1, o exemplo da pergunta: a garrafa paga R$ 3 por venda e está na lista; o fone, fora dela, R$ 4; a garrafa
+    # conta como R$ 4,50 e vai. Sem a lista no prazo, vai o que paga mais.
+    _fonte(monkeypatch)
+    _videos_dos_mais_vendidos(monkeypatch, [("Fone de Ouvido Bluetooth Sem Fio", 40.0, 10.0), (GARRAFA, 30.0, 10.0)])
+    robo.db.salvar_config(robo.CHAVE_DOS_MAIS_VENDIDOS, {"lido_em": "2026-11-28 05:00:00",
+                                                         "itens": [{"nome": GARRAFA, "preco": 29.9, "posicao": 3}]})
+    config = {**robo.PADRAO, "fonte": "autorais"}
+    dia = momento("2026-11-28 12:00")
+    video, _ = robo.escolher_o_video(config, robo.evitar_hoje(config, dia), dia)
+    assert (video["id"], video["valor"], video["mais_vendido"], video["epoca"]) == ("v1", 3.0, True, "")
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ? ORDER BY id DESC",
+                     robo.PROCESSO_DA_ESCOLHA) == ("o de maior valor pelos vendidos, dos mais vendidos",
+                                                   "o 2º de 3; 1 abaixo do mínimo; vale 1x; mais vendidos: 1 de 2")
+    assert ("Está na lista dos mais vendidos da semana pela Shopee Vídeo: conta como se pagasse 50% a mais "
+            "(P324 1).") in robo.de_onde_veio_o_video(video, "autorais")
+    # A lista é da semana: 8 dias depois da leitura, a escolha fica como antes.
+    depois = momento("2026-12-06 12:00")
+    video, _ = robo.escolher_o_video(config, robo.evitar_hoje(config, depois), depois)
+    assert (video["id"], video["mais_vendido"]) == ("v0", False)
+
+
+def test_produto_da_lista_e_da_epoca_conta_uma_vez_so(monkeypatch, avisos):
+    # Sem somar (P324 1): a luz de Natal da lista paga R$ 3 (conta como R$ 4,50, não R$ 6,75) e perde para o fone de
+    # R$ 5.
+    _fonte(monkeypatch)
+    luz = "Luz de Natal Pisca Pisca 100 LEDs Fio Fino 10 Metros"
+    _videos_dos_mais_vendidos(monkeypatch, [("Fone de Ouvido Bluetooth Sem Fio", 50.0, 10.0), (luz, 30.0, 10.0)])
+    robo.db.salvar_config(robo.CHAVE_DOS_MAIS_VENDIDOS, {"lido_em": "2026-12-01 05:00:00",
+                                                         "itens": [{"nome": luz, "preco": 30.0, "posicao": 1}]})
+
+    async def gerar(prompt, imagens=None):
+        linhas = prompt.split("Produtos:\n", 1)[1].splitlines()
+        return json.dumps([{"n": n, "combina": "Natal" in linha} for n, linha in enumerate(linhas, 1)])
+
+    monkeypatch.setattr(robo.ps.api_gemini, "gerar_texto_gemini", gerar)
+    config = {**robo.PADRAO, "fonte": "autorais"}
+    dia = momento("2026-12-01 12:00")
+    video, _ = robo.escolher_o_video(config, robo.evitar_hoje(config, dia), dia)
+    assert video["id"] == "v0"
+    # Com o fone pagando R$ 4, a luz (R$ 4,50) vai, e o aviso diz que a lista não somou com a época.
+    _videos_dos_mais_vendidos(monkeypatch, [("Fone de Ouvido Bluetooth Sem Fio", 40.0, 10.0), (luz, 30.0, 10.0)])
+    video, _ = robo.escolher_o_video(config, robo.evitar_hoje(config, dia), dia)
+    assert (video["id"], video["epoca"], video["mais_vendido"]) == ("v1", "Natal", True)
+    assert "sem somar com a época (P324 1)" in robo.de_onde_veio_o_video(video, "autorais")
+
+
+def test_produto_da_lista_dos_mais_vendidos_tambem_na_escolha_do_video_de_ia(monkeypatch, tmp_path):
+    # P324 1: na lista em alta da API, o produto 61 (R$ 3,00) está na lista dos mais vendidos e conta como R$ 4,50,
+    # na frente do 60 (R$ 4,00).
+    ofertas = [_oferta_da_lista("60", comissao=0.055, vendas=50), _oferta_da_lista("61", comissao=0.045, vendas=50)]
+    foram = _lista_da_api(monkeypatch, ofertas)
+    robo.db.salvar_config(robo.CHAVE_DOS_MAIS_VENDIDOS, {"lido_em": "2026-11-28 05:00:00",
+                                                         "itens": [{"nome": "Produto 61", "preco": 100.0}]})
+    escolhido, _origem, _restam = robo.escolher_para_o_video_de_ia(momento("2026-11-28 08:05"))
+    assert foram == ["61"] and (escolhido["item"], escolhido["mais_vendido"]) == ("61", True)
+    assert _registro_do_video_de_ia()[-1] == (
+        "produto escolhido", f"{EM_ALTA}: 2 da lista; 2 com a nota; 2 pagam o mínimo; 2 novos; 0 no 2º nível; mais "
+        "vendidos: 1 de 2; o 1º; do 1º nível; dos mais vendidos; estilo fala")
+    # O aviso do vídeo pronto e o do começo do rascunho dizem a lista.
+    monkeypatch.setattr(robo.flow, "PASTA", str(tmp_path))
+    atual = robo.flow.comecar_producao("2026-11-28", escolhido, 1)
+    frase = "Está na lista dos mais vendidos da semana pela Shopee Vídeo: conta como se pagasse 50% a mais (P324 1)."
+    assert atual["mais_vendido"] is True and frase in robo.de_onde_veio_o_produto_do_video_de_ia(atual)
+    assert frase in robo.de_onde_veio_o_video({"video_ia": atual, "valor": 3.0}, "autorais")

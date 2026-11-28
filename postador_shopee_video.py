@@ -589,7 +589,9 @@ TEXTOS_PROIBIDOS = frozenset({"postar", "compre agora", "comprar agora", "adicio
                               "compartilhe para ganhar", "promover", "adicionar cupom",
                               "usar", "usar depois", "inserir código", "ganhe mais cupons"})
 COMECOS_PROIBIDOS = ("comprar", "compre")
-IDS_PROIBIDOS = frozenset({"btn_post", "buttonProductBuyNow", "buttonProductAddCart", "buttonProductChatNow"})
+# Na lista dos mais vendidos da área de afiliado (P324 1), o coração e o compartilhar de cada produto também.
+IDS_PROIBIDOS = frozenset({"btn_post", "buttonProductBuyNow", "buttonProductAddCart", "buttonProductChatNow",
+                           "AN_component_IcLikeActiveIcLike_Img", "AN_component_IcShare_Img"})
 RECUSA = "recusado: a exploração nunca toca em Postar nem nos botões de comprar (nem no Compartilhe para Ganhar)"
 # No Google Flow, o explorar só toca no Gerar com "0 créditos de IA" na tela (a imagem do modo Imagem, que
 # não gasta nada; P253 1): o que gasta crédito (o vídeo) só o robô gera, com tudo conferido antes.
@@ -1500,6 +1502,108 @@ def fala_do_cupom(texto):
     """O texto fala do cupom do vídeo (uma das PALAVRAS_DO_CUPOM)?"""
     normal = str(texto or "").casefold()
     return any(palavra in normal for palavra in PALAVRAS_DO_CUPOM)
+
+
+# --- A lista dos mais vendidos da Shopee Vídeo (P324 1 e P325 1) ---
+# A página MAIS VENDIDOS da área de afiliado (Eu → Criadores & Afiliados → Oferta → Mais Vendidos; no Motorola, em
+# 28/11/2026): as abas Tendência e Mais Vendidos no alto; embaixo delas, a linha dos filtros (o período, "Mensal" ao
+# abrir, com Diário, Semanal e Mensal; as categorias; o canal, "Todos canais" ao abrir, com Todos, Shopee Live, Shopee
+# Vídeo e Mídia Social; e a faixa de preço), cada um com a lista de opções que abre embaixo dele; e os produtos, cada um
+# com a posição ("Top" e o número nos 3 primeiros), a foto, o nome, os vendidos ("18,7mil Itens Vendidos"), o preço, a
+# nota, a taxa de comissão e o coração e o compartilhar, que o robô nunca toca (IDS_PROIBIDOS). A cada vez que abre, a
+# página volta aos filtros de quando abre.
+ABAS_DOS_MAIS_VENDIDOS = ("tendência", "mais vendidos")
+PERIODOS_DOS_MAIS_VENDIDOS = ("diário", "semanal", "mensal")
+CANAIS_DOS_MAIS_VENDIDOS = ("todos canais", "todos", "shopee live", "shopee vídeo", "mídia social")
+# A linha dos filtros fica até esta altura abaixo das abas; a lista de opções de um filtro abre mais embaixo, à
+# esquerda da tela.
+ALTURA_DA_LINHA_DOS_FILTROS = 150
+OPCAO_DO_FILTRO_ATE_X = 300
+# A foto e a posição de cada produto ficam à esquerda do nome.
+COLUNA_DA_POSICAO = 380
+VENDIDOS_DO_ITEM = re.compile(r"([\d.,]+)\s*(mil|mi)?\+?\s*itens vendidos")
+PRECO_DO_ITEM = re.compile(r"r\$\s*([\d.]+(?:,\d+)?)")
+NOTA_DO_ITEM = re.compile(r"\d[.,]\d")
+
+
+def na_pagina_dos_mais_vendidos(lista):
+    """A tela é a página dos mais vendidos da área de afiliado (as abas Tendência e Mais Vendidos)?"""
+    textos = {_normal(el["texto"]) for el in lista}
+    return all(aba in textos for aba in ABAS_DOS_MAIS_VENDIDOS)
+
+
+def _linha_dos_filtros(lista):
+    """Os elementos da linha dos filtros (logo abaixo das abas), ou [] sem as abas na tela."""
+    abas = [el for el in lista if _normal(el["texto"]) in ABAS_DOS_MAIS_VENDIDOS]
+    if not abas:
+        return []
+    embaixo = max(el["caixa"][3] for el in abas)
+    return [el for el in lista if embaixo <= el["caixa"][1] <= embaixo + ALTURA_DA_LINHA_DOS_FILTROS and el["texto"]]
+
+
+def filtro_dos_mais_vendidos(lista, opcoes):
+    """O rótulo do filtro (um das opcoes, em minúsculas) que a linha dos filtros mostra agora, ou ""."""
+    return next((_normal(el["texto"]) for el in _linha_dos_filtros(lista) if _normal(el["texto"]) in opcoes), "")
+
+
+def rotulo_do_filtro(lista, opcoes):
+    """O centro do rótulo do filtro (o das opcoes) na linha dos filtros, para abrir a lista de opções dele; None sem."""
+    rotulo = next((el for el in _linha_dos_filtros(lista) if _normal(el["texto"]) in opcoes), None)
+    return _centro(rotulo) if rotulo else None
+
+
+def opcao_do_filtro(lista, texto):
+    """O centro da opção com esse texto na lista de opções aberta embaixo da linha dos filtros; None sem ela."""
+    linha = _linha_dos_filtros(lista)
+    if not linha:
+        return None
+    embaixo = max(el["caixa"][3] for el in linha)
+    opcao = next((el for el in lista if _normal(el["texto"]) == _normal(texto) and el["caixa"][1] > embaixo
+                  and el["caixa"][0] < OPCAO_DO_FILTRO_ATE_X), None)
+    return _centro(opcao) if opcao else None
+
+
+def itens_dos_mais_vendidos(lista):
+    """
+    Os produtos inteiros da lista na tela, {posição: {"nome", "vendidos", "preco", "nota"}}: o nome como na tela, os
+    vendidos em unidades (18,7mil dá 18700), o preço e a nota em número (a nota 0 sem ela). O produto cortado na borda
+    de baixo (sem o preço) fica para a leitura depois de rolar; a lista de opções aberta por cima não entra.
+    """
+    textos = [el for el in lista if el["texto"]]
+    itens = {}
+    for vendidos_el in textos:
+        achado = VENDIDOS_DO_ITEM.search(_normal(vendidos_el["texto"]))
+        if not achado:
+            continue
+        numero = _numero_da_tela(achado.group(1))
+        if numero is None:
+            continue
+        vendidos = int(round(numero * {"mil": 1000, "mi": 1_000_000}.get(achado.group(2), 1)))
+        vx1, vy1, _, vy2 = vendidos_el["caixa"]
+        # O nome: o texto logo acima dos vendidos, na mesma coluna.
+        acima = [el for el in textos if el["caixa"][3] <= vy1 + 5 and vy1 - el["caixa"][3] < 120
+                 and abs(el["caixa"][0] - vx1) < 100 and el is not vendidos_el]
+        if not acima:
+            continue
+        nome_el = max(acima, key=lambda el: el["caixa"][3])
+        nx1, ny1, _, ny2 = nome_el["caixa"]
+        posicao = next((int(el["texto"].strip()) for el in textos if el["texto"].strip().isdigit()
+                        and el["caixa"][2] <= COLUNA_DA_POSICAO
+                        and ny1 - 20 <= (el["caixa"][1] + el["caixa"][3]) // 2 <= ny2 + 20), None)
+        preco_el = next((el for el in textos if PRECO_DO_ITEM.match(_normal(el["texto"]))
+                         and vy2 <= el["caixa"][1] <= vy2 + 100 and abs(el["caixa"][0] - nx1) < 60), None)
+        if posicao is None or preco_el is None:
+            continue
+        preco = _numero_da_tela(PRECO_DO_ITEM.match(_normal(preco_el["texto"])).group(1))
+        nota_el = next((el for el in textos if NOTA_DO_ITEM.fullmatch(el["texto"].strip())
+                        and abs(el["caixa"][1] - preco_el["caixa"][1]) <= 20
+                        and el["caixa"][0] > preco_el["caixa"][0]), None)
+        # A nota vem com ponto ("4.8"); a vírgula também vale.
+        nota = float(nota_el["texto"].strip().replace(",", ".")) if nota_el else None
+        if preco is None:
+            continue
+        itens[posicao] = {"nome": nome_el["texto"].strip(), "vendidos": vendidos, "preco": preco, "nota": nota or 0}
+    return itens
 
 
 def conferir_janela(d, nome, ponto):
@@ -2800,7 +2904,7 @@ def separar_passos(texto):
                   "escrever", "pagina-inicial",
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
-                  "midia", "curso"}
+                  "midia", "curso", "mais-vendidos"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -2844,6 +2948,30 @@ def gravar_no_explorar(d, argumento):
     if not caso:
         return False, f"gravado, mas o caso não foi guardado ({linha})"
     return True, f"gravado e guardado para o Claude, casos_robo.yml exportar ({linha})"
+
+
+def mais_vendidos_no_explorar(d):
+    """
+    O passo mais-vendidos do explorar (P324 1): a lista dos mais vendidos da semana pela Shopee Vídeo lida como a rodada
+    do robô lê uma vez por dia (robo_shopee_video.ler_os_mais_vendidos), para conferir de dia sem esperar por ela. A
+    lista lida fica no banco e vale na escolha como a do robô; a que não sai não gasta a tentativa do dia do robô. No
+    log, só os números e os motivos fixos do código.
+    """
+    import robo_shopee_video as robo   # o robô importa este módulo: só aqui, na hora do passo
+    try:
+        lidos = robo.ler_os_mais_vendidos(d, tentativa_do_dia=False)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
+    except robo.Parada as e:
+        return False, str(e)
+    if not lidos:
+        return False, "a página abriu, mas nenhum produto da lista foi lido"
+    itens = robo.lista_dos_mais_vendidos()
+    posicoes = [item.get("posicao") or 0 for item in itens]
+    return True, (f"lista lida: {lidos} produto(s), do {min(posicoes)}º ao {max(posicoes)}º; com o preço: "
+                  f"{sum(1 for item in itens if item.get('preco'))}; com os vendidos: "
+                  f"{sum(1 for item in itens if item.get('vendidos'))}; com a nota: "
+                  f"{sum(1 for item in itens if item.get('nota'))} ({robo.CANAL_DA_LISTA}, {robo.PERIODO_DA_LISTA})")
 
 
 def fazer_passo(d, nome, argumento):
@@ -2929,6 +3057,8 @@ def fazer_passo(d, nome, argumento):
         return cursos_robo.midia_no_explorar(d, argumento)
     if nome == "curso":
         return cursos_robo.curso_no_explorar(d, argumento)
+    if nome == "mais-vendidos":
+        return mais_vendidos_no_explorar(d)
     if nome == "caso":
         pasta = casos_robo.guardar(d, "explorar", "tela", argumento or "tela do explorar", passo="explorar")
         return (True, "tela guardada para o Claude (casos_robo.yml exportar)") if pasta else (

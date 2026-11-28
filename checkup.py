@@ -419,7 +419,7 @@ SEM_META = {
     ("notas", "envio de nota fiscal"),
     ("shopee_video", "anexar o produto"), ("shopee_video", "sinais do app no anexar"),
     ("shopee_video", "nome do produto no vídeo"), ("shopee_video", "cupom do produto"),
-    ("shopee_video", "cupom do vídeo: "),
+    ("shopee_video", "cupom do vídeo: "), ("shopee_video", "mais vendidos: "),
     ("shopee_video", "assistente: envio"), ("shopee_video", "assistente: links a mais"),
     ("shopee_video", "assistente: comentário para colar"),
     ("shopee_video", "grupo dos amigos: "),
