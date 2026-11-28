@@ -876,25 +876,48 @@ def porque_deitada(d):
 
 
 ESPERA_DO_MENU = 3
+LEITURA_SEM_DESLIGAR_O_MENU = "leitura da tela sem desligar o menu"
+LEITURA_DESLIGANDO_O_MENU = "leitura da tela desligando o menu"
+SERVICOS_RODANDO = "serviços de acessibilidade rodando"
 
 
 def menu_do_curso(d, pausa=None):
     """
     O Menu de acessibilidade ligado enquanto o curso grava (P333 1, celular_robo.ligar_o_menu): sem ele, o Chrome 158
-    não monta a página para a leitura da tela. Ligado agora ou sem ligar vai ao registro; já ligado, nada. Devolve o
+    não monta a página para a leitura da tela. A leitura da tela do uiautomator2 passa a não desligar o menu
+    (celular_robo.leitura_sem_desligar_os_servicos): sem isso, o menu fica ligado nas configurações, mas não roda. O
+    que mudou agora vai ao registro, com quantos serviços ficaram rodando; o que já estava como devia, não. Devolve o
     que o ligar_o_menu deu ("" com o curso terminado ou a chave MENU_PARA_O_CURSO desligada).
     """
     import celular_robo   # aqui dentro: o celular_robo traz o adb, que o explorar já carrega
     if not (CURSO_EM_ANDAMENTO and celular_robo.MENU_PARA_O_CURSO):
         return ""
     feito = celular_robo.ligar_o_menu(d)
+    if feito not in (celular_robo.MENU_LIGADO, celular_robo.MENU_JA_LIGADO):
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "menu de acessibilidade sem ligar",
+                                     feito or "sem a leitura do celular", ok=False)
+        return feito
     if feito == celular_robo.MENU_LIGADO:
         registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, feito,
                                      "o Chrome 158 só mostra a página com ele (P333 1)", ok=True)
+    leitura = celular_robo.leitura_sem_desligar_os_servicos(d)
+    if leitura is None:
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, LEITURA_DESLIGANDO_O_MENU,
+                                     "sem a resposta do servidor do uiautomator2", ok=False)
+    elif leitura:
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, LEITURA_SEM_DESLIGAR_O_MENU,
+                                     "a opção do uiautomator2 que deixa o menu rodando (P333 1)", ok=True)
+    if feito == celular_robo.MENU_LIGADO or leitura:
+        # A leitura seguinte reconecta com a opção nova, e o Android põe o menu para rodar; o registro diz se rodou.
+        try:
+            d.dump_hierarchy()
+        except Exception:
+            pass
         (pausa or time.sleep)(ESPERA_DO_MENU)
-    elif feito != celular_robo.MENU_JA_LIGADO:
-        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "menu de acessibilidade sem ligar",
-                                     feito or "sem a leitura do celular", ok=False)
+        rodando = celular_robo.servicos_rodando(d)
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, SERVICOS_RODANDO,
+                                     "sem a leitura" if rodando is None else str(rodando),
+                                     ok=None if rodando is None else rodando > 0)
     return feito
 
 

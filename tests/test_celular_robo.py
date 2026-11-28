@@ -1697,6 +1697,83 @@ def test_menu_de_acessibilidade_sem_o_menu_ou_sem_a_lista_do_android(cr, bm):
     assert cr.ligar_o_menu(antigo) == cr.MENU_LIGADO
 
 
+class ServidorDoUiautomator:
+    """O servidor do uiautomator2 no celular, de mentira: só o Configurator (o getConfigurator e o setConfigurator)."""
+
+    def __init__(self, bandeiras=0, responde=True):
+        self.config = {"actionAcknowledgmentTimeout": 3000, "keyInjectionDelay": 0, "scrollAcknowledgmentTimeout": 200,
+                       "uiAutomationFlags": bandeiras, "waitForIdleTimeout": 10000, "waitForSelectorTimeout": 10000}
+        self.responde, self.enviados = responde, []
+
+    def getConfigurator(self):
+        if not self.responde:
+            raise RuntimeError("sem o servidor do uiautomator2")
+        return dict(self.config)
+
+    def setConfigurator(self, info):
+        self.enviados.append(dict(info))
+        self.config = dict(info)
+        return dict(info)
+
+
+class AparelhoComServidor:
+    def __init__(self, servidor):
+        self.jsonrpc = servidor
+
+
+def test_leitura_da_tela_sem_desligar_os_servicos_de_acessibilidade(cr):
+    # 28/11/2026, 18:03: com o Menu ligado (P333 1), a aula seguiu em branco: a leitura da tela do uiautomator2
+    # desligava o menu (no log do Chrome, ligado, mas nenhum serviço rodando). A opção do Android que não desliga os
+    # serviços vai ao Configurator do servidor dele, com o resto da configuração como estava, uma vez só.
+    servidor = ServidorDoUiautomator()
+    aparelho = AparelhoComServidor(servidor)
+    assert cr.leitura_sem_desligar_os_servicos(aparelho) is True
+    assert servidor.enviados == [{**ServidorDoUiautomator().config, "uiAutomationFlags": cr.LEITURA_SEM_DESLIGAR}]
+    assert cr.leitura_sem_desligar_os_servicos(aparelho) is False   # já estava assim: não reconecta de novo
+    assert len(servidor.enviados) == 1
+    # As outras opções que já estavam na leitura ficam.
+    outra = ServidorDoUiautomator(bandeiras=2)
+    assert cr.leitura_sem_desligar_os_servicos(AparelhoComServidor(outra)) is True
+    assert outra.config["uiAutomationFlags"] == 2 | cr.LEITURA_SEM_DESLIGAR
+    # Sem a resposta do servidor (ou sem o uiautomator2), None, e nada muda.
+    calado = ServidorDoUiautomator(responde=False)
+    assert cr.leitura_sem_desligar_os_servicos(AparelhoComServidor(calado)) is None
+    assert cr.leitura_sem_desligar_os_servicos(object()) is None and calado.enviados == []
+
+
+DUMPSYS_COM_O_MENU = """ACCESSIBILITY MANAGER (dumpsys accessibility)
+
+currentUserId=0
+User state[
+     attributes:{id=0, touchExplorationEnabled=false, serviceHandlesDoubleTap=false}
+     Bound services:{Service[label=Menu de acessibilidade, feedbackType[FEEDBACK_GENERIC], capabilities=1, \
+eventTypes=TYPES_ALL_MASK, notificationTimeout=0, requestA11yBtn=false]}
+     Enabled services:{{%s}}
+     Binding services:{}
+     Crashed services:{}
+""" % MENU_DA_SUITE
+
+
+class CelularDoDumpsys:
+    def __init__(self, saida):
+        self.saida = saida
+
+    def shell(self, partes):
+        import types
+        return types.SimpleNamespace(output=self.saida if partes[:2] == ["dumpsys", "accessibility"] else "",
+                                     exit_code=0)
+
+
+def test_servicos_de_acessibilidade_rodando_pelo_dumpsys(cr):
+    # O registro do curso diz quantos serviços o Android tem rodando: o menu ligado e suprimido conta 0.
+    assert cr.servicos_rodando(CelularDoDumpsys(DUMPSYS_COM_O_MENU)) == 1
+    suprimido = DUMPSYS_COM_O_MENU.replace(DUMPSYS_COM_O_MENU[DUMPSYS_COM_O_MENU.index("Bound services:"):
+                                                              DUMPSYS_COM_O_MENU.index("     Enabled")],
+                                           "Bound services:{}\n")
+    assert cr.servicos_rodando(CelularDoDumpsys(suprimido)) == 0
+    assert cr.servicos_rodando(CelularDoDumpsys("")) is None   # sem a leitura (ou outro formato)
+
+
 def test_a_rodada_do_robo_desliga_o_menu_do_curso_antes_da_shopee(monkeypatch):
     import robo_shopee_video as robo
     import celular_robo

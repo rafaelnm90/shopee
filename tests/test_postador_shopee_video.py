@@ -1242,8 +1242,10 @@ def de_madrugada(relogio, monkeypatch):
     relogio("23:30")
     monkeypatch.setattr(ps.celular_robo, "conectado", lambda: True)
     monkeypatch.setattr(ps.av, "tela_aberta", lambda: False)
-    # O Menu de acessibilidade já ligado (P333 1): o aparelho de mentira não tem as configurações do Android.
+    # O Menu de acessibilidade já ligado (P333 1), com a leitura da tela que não o desliga: o aparelho de mentira não
+    # tem as configurações do Android nem o servidor do uiautomator2.
     monkeypatch.setattr(ps.celular_robo, "ligar_o_menu", lambda d=None: ps.celular_robo.MENU_JA_LIGADO)
+    monkeypatch.setattr(ps.celular_robo, "leitura_sem_desligar_os_servicos", lambda d: False)
 
     def com(aparelho):
         monkeypatch.setattr(ps, "conectar", lambda celular: aparelho)
@@ -1313,8 +1315,10 @@ def de_dia(relogio, monkeypatch):
     relogio("10:00")
     monkeypatch.setattr(ps.celular_robo, "conectado", lambda: True)
     monkeypatch.setattr(ps.av, "tela_aberta", lambda: False)
-    # O Menu de acessibilidade já ligado (P333 1): o aparelho de mentira não tem as configurações do Android.
+    # O Menu de acessibilidade já ligado (P333 1), com a leitura da tela que não o desliga: o aparelho de mentira não
+    # tem as configurações do Android nem o servidor do uiautomator2.
     monkeypatch.setattr(ps.celular_robo, "ligar_o_menu", lambda d=None: ps.celular_robo.MENU_JA_LIGADO)
+    monkeypatch.setattr(ps.celular_robo, "leitura_sem_desligar_os_servicos", lambda d: False)
 
     def com(aparelho):
         monkeypatch.setattr(ps, "conectar", lambda celular: aparelho)
