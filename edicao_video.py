@@ -1691,8 +1691,9 @@ _REGRAS_NO_PROMPT = ("Regras da Shopee Vídeo: nada de nome, logo ou slogan de m
                      "sem preço, desconto, promoção, emoji ou hashtag. Escreva com a ortografia e a acentuação "
                      "certas do português do Brasil e confira cada palavra antes de responder.\n")
 _FALAS_NO_PROMPT = (
-    "Diga também onde alguém fala no vídeo (voz de gente, não música): \"falas\", a lista dos trechos em "
-    "segundos desde o começo do vídeo, como [[início, fim], ...]; [] se ninguém fala.\n"
+    "Diga também onde alguém fala no vídeo (voz de gente, também a de quem narra sem aparecer; não música): "
+    "\"falas\", a lista dos trechos em segundos desde o começo do vídeo, como [[início, fim], ...]; [] se ninguém "
+    "fala.\n"
 )
 # O que o criador pôs por cima do vídeo é só o que ele acrescentou na edição, nunca o que foi
 # filmado: no rascunho dos fones de 02/11, a IA contou como coisa do criador no canto da nossa
@@ -1782,9 +1783,11 @@ _CANTO_NO_PROMPT = (
     "{outro_ate}% da largura, na mesma altura): \"outro_canto_ocupado\", true ou false.\n"
 )
 # As legendas da fala (P118): só a voz de gente falando em português, como foi dita; sem fala, só
-# música ou canto, ou com a fala em outra língua, nenhuma.
+# música ou canto, ou com a fala em outra língua, nenhuma. A narração de quem não aparece também é fala: no
+# vídeo da sapateira (29/11), o locutor narrava do começo ao fim, e a IA respondeu que ninguém falava.
 _LEGENDAS_NO_PROMPT = (
-    "Escreva também as legendas do que as pessoas falam no vídeo (voz de gente falando, não música nem canto), "
+    "Escreva também as legendas do que é falado no vídeo (voz de gente falando, também a de quem narra sem "
+    "aparecer: narração, locutor ou voz gerada por computador; não música nem canto), "
     "em português do Brasil, com a ortografia e a acentuação certas: \"legendas\", a lista dos trechos na ordem, "
     "cada um com o começo e o fim em segundos desde o começo do vídeo e o texto falado. O texto é exatamente o "
     "que foi dito, palavra por palavra, do começo ao fim da fala: sem resumir, sem encurtar, sem trocar palavras "
@@ -2978,6 +2981,7 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom=""):
         # Sem a miniatura, o canto dela não precisa da 2ª pergunta.
         if lado != SEM_MINIATURA:
             textos = _conferir_o_canto(video, textos, olhado)
+        textos = _conferir_a_fala(video, textos)
     return _revisar_ortografia(textos)
 
 
@@ -3039,6 +3043,62 @@ def legendas_da_fala(textos):
     if not textos["legendas"]:
         return [], SEM_FALA
     return list(textos["legendas"]), ""
+
+
+# A fala que a 1ª resposta não ouviu: no vídeo da sapateira (29/11), o locutor narrava do começo ao fim, sem
+# aparecer, e a IA respondeu que ninguém falava. Quando ela dá o vídeo sem fala (legendas []) e sem a fala escrita
+# na tela, e o reconhecimento de voz do servidor ouve nele PALAVRAS_PARA_CONFERIR palavras ou mais, a IA ouve o
+# vídeo de novo, com o que o reconhecimento ouviu (PROMPT_DA_FALA), e diz se é fala em português, de quem aparece
+# ou de quem narra, ou se é música, canto ou outra língua; sendo fala, as legendas são as dessa resposta (P118).
+# O registro diz o que ela achou, só com números.
+PALAVRAS_PARA_CONFERIR = 5
+MAXIMO_DO_OUVIDO = 1500
+PROCESSO_DA_FALA_CONFERIDA = "edição do vídeo: fala conferida"
+FALA_ACHADA = "com fala"
+FALA_NAO_ACHADA = "sem fala"
+FALA_SEM_RESPOSTA = "sem resposta"
+PROMPT_DA_FALA = (
+    "Ouça o vídeo. O reconhecimento de voz ouviu nele estas palavras: \"{ouvido}\"\n"
+    "Diga se o vídeo tem fala em português do Brasil: a voz de alguém que aparece no vídeo ou a de quem narra sem "
+    "aparecer (narração, locutor ou voz gerada por computador). Música, canto e fala em outra língua não contam: "
+    "\"fala\", true ou false.\n"
+    "Com fala, escreva as legendas do que é falado, com a ortografia e a acentuação certas: \"legendas\", a lista "
+    "dos trechos na ordem, cada um com o começo e o fim em segundos desde o começo do vídeo e o texto falado. O "
+    "texto é exatamente o que foi dito, palavra por palavra, do começo ao fim da fala: sem resumir, sem encurtar, "
+    "sem trocar palavras e sem pular nenhuma frase; as palavras ouvidas acima ajudam, mas vale o que o áudio diz. "
+    "Um trecho por frase (ou pedaço de frase) dita de uma vez. Sem fala, \"legendas\": [].\n"
+    "Responda só com um JSON, como {{\"fala\": true, \"legendas\": [{{\"inicio\": 0.0, \"fim\": 2.0, "
+    "\"texto\": \"...\"}}]}}."
+)
+
+
+def _conferir_a_fala(video, textos):
+    """
+    O vídeo que a IA deu sem fala (legendas []) e sem a fala escrita na tela, conferido pelo reconhecimento de voz
+    (videos.palavras_faladas): com PALAVRAS_PARA_CONFERIR palavras ou mais ouvidas, a IA ouve o vídeo de novo
+    (PROMPT_DA_FALA) e, sendo fala em português, as legendas dela entram em textos. Muda textos e o devolve.
+    """
+    if textos.get("legendas") != [] or textos.get("legenda_no_video"):
+        return textos
+    palavras = videos.palavras_faladas(video)
+    if not palavras or len(palavras) < PALAVRAS_PARA_CONFERIR:
+        return textos
+    ouvido = " ".join(palavra for _inicio, _fim, palavra in palavras)[:MAXIMO_DO_OUVIDO]
+    dados = _resposta_da_ia(video, PROMPT_DA_FALA.format(ouvido=ouvido.replace('"', "'")))
+    ouvidas = f"{len(palavras)} palavra(s) no reconhecimento de voz"
+    if not isinstance(dados.get("fala"), bool):
+        registro_processos.registrar("shopee_video", PROCESSO_DA_FALA_CONFERIDA, FALA_SEM_RESPOSTA, ouvidas)
+        return textos
+    legendas = _legendas(dados.get("legendas")) if dados["fala"] else None
+    if legendas:
+        textos["legendas"] = legendas
+        registro_processos.registrar("shopee_video", PROCESSO_DA_FALA_CONFERIDA, FALA_ACHADA,
+                                     f"{len(legendas)} trecho(s); {ouvidas}", ok=True)
+    else:
+        porque = "a IA deu fala, sem as legendas" if dados["fala"] else "música, canto ou outra língua"
+        registro_processos.registrar("shopee_video", PROCESSO_DA_FALA_CONFERIDA, FALA_NAO_ACHADA,
+                                     f"{porque}; {ouvidas}")
+    return textos
 
 
 # O tempo das legendas da fala vem do som do vídeo (videos.palavras_faladas), palavra por palavra: a IA
@@ -4217,6 +4277,9 @@ def textos_das_versoes(video, nome, lado=MINIATURA_A_DIREITA):
     textos = _vantagem_e_chamada(dados, _nome_lugar_e_falas(dados, _duracao_dos_trechos(duracao, dados), momentos))
     if dados and olhado != MINIATURA_A_DIREITA:
         textos["lado_olhado"] = olhado
+    if dados:
+        # O exemplo mostra as legendas da fala como vai ao ar, também a da narração que a 1ª resposta não ouviu.
+        textos = _conferir_a_fala(video, textos)
     versoes = []
     for bruta in dados.get("versoes") if isinstance(dados.get("versoes"), list) else []:
         if not isinstance(bruta, dict):
