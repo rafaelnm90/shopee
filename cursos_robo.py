@@ -3169,6 +3169,9 @@ TELAS_DO_LINK = 6
 # ainda andando, fica marcada no resumo do link (no_limite), para o Claude saber que o fim faltou.
 DOCUMENTO_DESENHADO = re.compile(r"^https?://docs\.google\.com/(?:document|presentation|spreadsheets)/", re.I)
 TELAS_DO_DOCUMENTO = 200
+# O vídeo curto do YouTube troca de vídeo a cada rolagem: rolar a página dele abria os curtos de outros canais, sem
+# nada a ver com a aula. Dele, só a 1ª tela.
+CURTO_DO_YOUTUBE = re.compile(r"^https?://(?:www\.|m\.)?youtube\.com/shorts/", re.I)
 ESPERA_DO_LINK = 20
 ESPERA_MINIMA_DO_LINK = 6
 VOLTAS_DO_LINK = 3
@@ -3577,7 +3580,12 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
     tela, app = _pagina_do_link_pronta(d, pausa)
     info["app"] = "chrome" if app == PACOTE_DO_CHROME else "outro app"
     desenhado = app == PACOTE_DO_CHROME and bool(DOCUMENTO_DESENHADO.match(endereco))
-    telas = TELAS_DO_DOCUMENTO if desenhado else TELAS_DO_LINK if app == PACOTE_DO_CHROME else 1
+    if desenhado:
+        telas = TELAS_DO_DOCUMENTO
+    elif app == PACOTE_DO_CHROME and not CURTO_DO_YOUTUBE.match(endereco):
+        telas = TELAS_DO_LINK
+    else:
+        telas = 1
     if app == PACOTE_DO_CHROME:
         tela, info["fechados"] = _fechar_os_avisos(d, tela, pausa)
         info["avisos"] = len(info["fechados"])
