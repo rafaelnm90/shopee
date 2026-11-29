@@ -3155,6 +3155,10 @@ ESQUEMAS_ABERTOS = ("http://", "https://")
 SEM_O_MENU = "o menu do link não abriu"
 NAO_E_PAGINA = "não é uma página da internet"
 NAO_VOLTOU = "a aula não voltou depois do link"
+# A página do link que não dá nenhum texto à leitura da tela (a página de compra fora do ar de uma aula ficou 20 s sem
+# nada dentro do WebView, e só a foto mostrava a frase): o texto vem da foto da tela, pelo leitor do texto das telas
+# (o tesseract), só da parte da página, com esta marca na frente; a barra do próprio Chrome nunca é o texto dela.
+MARCA_DA_FOTO = "[lido na foto da tela]"
 
 
 def _rotulos_na_tela(xml):
@@ -3448,10 +3452,40 @@ def _ler_o_mapa_mental(d, tela, pasta, numero, pausa, vigiar):
 
 
 def _textos_do_link(tela, app):
-    """No Chrome, só o que é da página (sem a barra do próprio Chrome); em outro app, a tela dele."""
+    """
+    No Chrome, só o que é da página, nunca a barra do próprio Chrome ([] com a página sem texto à leitura da tela); em
+    outro app, a tela dele.
+    """
     if app == PACOTE_DO_CHROME:
-        return textos_da_pagina(tela) or textos_da_tela(tela)
+        return textos_da_pagina(tela)
     return textos_da_tela(tela)
+
+
+def _texto_pela_foto(imagem, tela):
+    """
+    O texto da página do link lido na foto da tela (a imagem inteira, no tamanho da tela), só da caixa da página (o
+    WebView) quando ela vem, numa linha com MARCA_DA_FOTO na frente; [] sem texto que valha.
+    """
+    caixa = next((no["caixa"] for no in _nos(tela) if no["classe"] == "WebView"), None)
+    pagina = imagem.crop(tuple(caixa)) if caixa else imagem
+    with tempfile.TemporaryDirectory() as pasta:
+        caminho = os.path.join(pasta, "pagina.png")
+        pagina.save(caminho)
+        texto = texto_da_tela(caminho)
+    return [f"{MARCA_DA_FOTO} {texto}"] if texto else []
+
+
+def _ler_a_tela_do_link(d, tela, app, foto, mapa):
+    """
+    Os textos de uma tela da página do link e se a foto dela já foi guardada: no Chrome, a página sem nenhum texto à
+    leitura da tela tem a foto guardada aqui, e o texto vem dela (_texto_pela_foto). (os textos, True com a foto)
+    """
+    atuais = _textos_do_link(tela, app)
+    if mapa:
+        atuais = sem_os_botoes_do_mapa(atuais)
+    if atuais or app != PACOTE_DO_CHROME:
+        return atuais, False
+    return _texto_pela_foto(guardar_a_tela(d, foto), tela), True
 
 
 def _pagina_do_link_pronta(d, pausa):
@@ -3500,11 +3534,12 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
     próprio mapa (_ler_o_mapa_mental, P306 1); nada é escrito (pedido do Rafael de 26/11/2026: nunca dados de cartão
     ou pessoais, nunca a compra). O link que abre outro app (o Telegram, o YouTube) fica com uma tela dele, sem rolar e
     sem toque. O que tocar é pausado, e o arquivo que o link baixar vem ao servidor, como o documento da aula.
-    {"telas", "linhas", "app", "avisos", "fechados", "mapa", "documento", "voltou", "problema"}: fechados, os rótulos
-    tocados nos avisos; mapa, o que o mapa mental deu (None sem ele).
+    {"telas", "linhas", "pela_foto", "app", "avisos", "fechados", "mapa", "documento", "voltou", "problema"}:
+    pela_foto, as telas sem texto à leitura da tela, lidas na foto (MARCA_DA_FOTO); fechados, os rótulos tocados nos
+    avisos; mapa, o que o mapa mental deu (None sem ele).
     """
-    info = {"telas": 0, "linhas": 0, "app": "", "avisos": 0, "fechados": [], "mapa": None, "documento": None,
-            "voltou": False, "problema": ""}
+    info = {"telas": 0, "linhas": 0, "pela_foto": 0, "app": "", "avisos": 0, "fechados": [], "mapa": None,
+            "documento": None, "voltou": False, "problema": ""}
     marcar_antes_de_baixar(d)
     _saida(d, ["am", "start", "-a", "android.intent.action.VIEW", "-d", endereco, "-p", PACOTE_DO_CHROME])
     tela, app = _pagina_do_link_pronta(d, pausa)
@@ -3523,21 +3558,22 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
         if porque:
             info["problema"] = porque
             break
-        atuais = _textos_do_link(tela, app)
-        if info["mapa"]:
-            atuais = sem_os_botoes_do_mapa(atuais)
+        foto = os.path.join(pasta, f"link_{numero:02d}_tela_{tela_numero:02d}.jpg")
+        atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"])
         if atuais == anterior:
             # A rolagem não mudou nada: o fim da página ou o site ainda carregando; uma leitura a mais decide.
             pausa(PASSO_DA_ESPERA)
             tela = d.dump_hierarchy()
-            atuais = _textos_do_link(tela, app)
-            if info["mapa"]:
-                atuais = sem_os_botoes_do_mapa(atuais)
+            atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"])
             if atuais == anterior:
+                if pela_foto:
+                    os.remove(foto)
                 break
         textos = juntar_os_textos(textos, atuais)
-        guardar_a_tela(d, os.path.join(pasta, f"link_{numero:02d}_tela_{tela_numero:02d}.jpg"))
+        if not pela_foto:
+            guardar_a_tela(d, foto)
         info["telas"] += 1
+        info["pela_foto"] += pela_foto
         anterior = atuais
         if app != PACOTE_DO_CHROME or tela_numero == telas:
             break
@@ -3562,6 +3598,8 @@ def resumo_do_link(item):
     if item.get("problema") in (SEM_O_MENU, NAO_E_PAGINA):
         return item["problema"]
     partes = [f"{item.get('telas', 0)} tela(s)", f"{item.get('linhas', 0)} linha(s)"]
+    if item.get("pela_foto"):
+        partes.append(f"texto lido na foto em {item['pela_foto']} tela(s)")
     if item.get("app") == "outro app":
         partes.append("abriu outro app")
     if item.get("avisos"):
@@ -3685,10 +3723,15 @@ def juntar_os_textos(textos, novos):
 
 
 def guardar_a_tela(d, caminho):
-    """A tela do celular em JPEG, com o lado maior em LADO_DA_TELA (o pacote ao Claude tem até 40 MB)."""
+    """
+    A tela do celular em JPEG, com o lado maior em LADO_DA_TELA (o pacote ao Claude tem até 40 MB). Devolve a imagem
+    inteira, no tamanho da tela, para quem ainda a lê (_texto_pela_foto).
+    """
     imagem = d.screenshot().convert("RGB")
-    imagem.thumbnail((LADO_DA_TELA, LADO_DA_TELA))
-    imagem.save(caminho, "JPEG", quality=QUALIDADE_DA_TELA)
+    menor = imagem.copy()
+    menor.thumbnail((LADO_DA_TELA, LADO_DA_TELA))
+    menor.save(caminho, "JPEG", quality=QUALIDADE_DA_TELA)
+    return imagem
 
 
 def rolar_a_pagina(d, sem_embalo=False):
