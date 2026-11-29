@@ -4817,21 +4817,37 @@ def _ate_a_folha_que_cabe(nome):
     return None
 
 
+def _primeira_sendo_escrita():
+    """O nome da pasta de aula mais velha que o ajudante ainda está escrevendo (_sendo_escrita), ou None."""
+    if not os.path.isdir(PASTA_DAS_AULAS):
+        return None
+    escrevendo = [nome for nome in os.listdir(PASTA_DAS_AULAS)
+                  if NOME_DA_AULA.fullmatch(nome) and os.path.isdir(os.path.join(PASTA_DAS_AULAS, nome))
+                  and _sendo_escrita(os.path.join(PASTA_DAS_AULAS, nome))]
+    return min(escrevendo) if escrevendo else None
+
+
 def partes_do_pacote(ate=None):
     """
     O próximo pacote para o Claude: [(aula, última folha)] das mais velhas, até TAMANHO_DO_PACOTE e `ate` (o nome que o
     `ultima` deu); a última folha é None para a aula inteira. A aula que sozinha passa do pacote vai em partes
     (PARTE_DA_AULA), cada uma sozinha num pacote; a sem folhas para dividir vai inteira, como antes. Com a parte em
-    `ate`, vai também o que o apagar tira junto dela: as aulas mais velhas que ela, inteiras.
+    `ate`, vai também o que o apagar tira junto dela: as aulas mais velhas que ela, inteiras. O pacote para antes da
+    aula mais velha que ainda está sendo escrita (_primeira_sendo_escrita).
     """
     ate_aula, ate_folha = _ate(ate)
     guardadas = aulas_guardadas()
     if ate_folha is not None:
         mais_velhas = [(nome, None) for nome in guardadas if nome < ate_aula]
         return mais_velhas + ([(ate_aula, ate_folha)] if ate_aula in guardadas else [])
+    # A pasta leva a hora em que o ajudante começou a escrevê-la, e a que ele ainda escreve (o vídeo de uma aula longa)
+    # pode ser mais velha que uma já guardada (a página da aula seguinte). Sem parar antes dela, o apagar, que tira
+    # tudo até a mais nova do pacote, tirava a que ficasse pronta entre o exportar e o apagar, sem ela ter ido ao
+    # Claude (o vídeo da aula 11 do curso 4, em 29/11/2026).
+    escrevendo = _primeira_sendo_escrita()
     escolhidas, tamanho = [], 0
     for nome in guardadas:
-        if ate_aula and nome > ate_aula:
+        if (ate_aula and nome > ate_aula) or (escrevendo and nome > escrevendo):
             break
         do_nome = _tamanho(os.path.join(PASTA_DAS_AULAS, nome))
         if escolhidas and tamanho + do_nome > TAMANHO_DO_PACOTE:
