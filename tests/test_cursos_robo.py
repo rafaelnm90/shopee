@@ -1404,7 +1404,8 @@ class SiteDoCurso(CelularDoVolume):
     vista de esboço, com os tópicos em texto (em duas telas); "sem lista": o menu só tem o organograma; "direta": o
     toque na Vista do mapa já mostra os tópicos em texto, sem menu; "sem número": sem a lista e sem o número do
     zoom na tela. Os toques
-    no menos do zoom ficam em zooms (o zoom depois de cada um) e os arrastos do mapa em arrastos_do_mapa.
+    no menos do zoom ficam em zooms (o zoom depois de cada um) e os arrastos do mapa em arrastos_do_mapa. link_sem_nos:
+    a página do link não dá nenhum nó à leitura da tela (o WebView vazio), e só a foto mostra o texto dela.
     """
 
     def __init__(self, aulas, aberta=0, no_alto=False, play_toca=True, na_frente=CHROME, abre_o_chrome=True,
@@ -1414,11 +1415,11 @@ class SiteDoCurso(CelularDoVolume):
                  texto_na_videoaula=False, slides=4, carrossel_volta=False, em_branco=0, branco_ate_voltar=False,
                  edicao_lenta=0, abre_a_edicao=True, edicao_aberta=None, escrita_lenta=0, enderecos=None,
                  sem_a_copia=False, app_do_telegram=False, carregando=0, avisos_no_link=None, mapa_no_link=None,
-                 **opcoes):
+                 link_sem_nos=False, **opcoes):
         super().__init__(**opcoes)
         self.enderecos = dict(ENDERECOS_DOS_LINKS if enderecos is None else enderecos)
         self.sem_a_copia, self.app_do_telegram = sem_a_copia, app_do_telegram
-        self.carregando, self.leituras_carregando = carregando, 0
+        self.carregando, self.leituras_carregando, self.link_sem_nos = carregando, 0, link_sem_nos
         self.avisos_no_link, self.avisos_abertos, self.avisos_fechados = avisos_no_link, set(), []
         self.mapa_no_link, self.menu_do_mapa, self.vista_em_lista = mapa_no_link, False, False
         self.zoom, self.zooms, self.arrastos_do_mapa = 100, [], []
@@ -1583,6 +1584,8 @@ class SiteDoCurso(CelularDoVolume):
         elif self.mapa_no_link:
             # O título do site com a palavra lista, que nunca é a opção do menu (só o que o menu traz conta).
             partes = ["Lista de presentes do site"]
+        if self.link_sem_nos:
+            partes = []
         nos = "".join(f'<node class="android.widget.TextView" resource-id="" text="{texto}" content-desc="" '
                       f'bounds="[42,{400 + 100 * n}][1021,{480 + 100 * n}]" />' for n, texto in enumerate(partes))
         if self.mapa_no_link and not self.leituras_carregando:
@@ -2386,6 +2389,37 @@ def test_o_carregamento_mais_longo_que_a_espera_nao_perde_a_pagina(bm, monkeypat
     # e a página que chega depois é guardada (do ponto em que a rolagem estava), em vez de só o "carregando".
     texto = _texto_do_link_com_carregamento(monkeypatch, tmp_path, 4)
     assert "Rodapé da página" in texto
+
+
+def test_a_pagina_do_link_sem_texto_na_leitura_da_tela_e_lida_na_foto(bm, monkeypatch, tmp_path):
+    # A página de compra fora do ar de uma aula ficou 20 s sem nada dentro do WebView, e o texto guardado era só a
+    # barra do Chrome. O texto vem da foto da tela, só da caixa da página, com a marca, e a rolagem segue pela foto.
+    from PIL import Image
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    site, lidas = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, link_sem_nos=True), []
+
+    def ler(caminho):
+        with Image.open(caminho) as imagem:
+            lidas.append(imagem.size)
+        return "Produto fora do ar" if site.tela_do_link == 0 else "Fim da página do link"
+    monkeypatch.setattr(cursos_robo, "texto_da_tela", ler)
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    (pasta,) = os.listdir(tmp_path / "aulas")
+    pasta = os.path.join(tmp_path / "aulas", pasta)
+    with open(os.path.join(pasta, "link_01.txt"), encoding="utf-8") as arquivo:
+        pagina = arquivo.read().split("\n\n", 1)[1]
+    assert ok and site.toques_fora == [] and site.na_frente == CHROME
+    assert pagina == (f"{cursos_robo.MARCA_DA_FOTO} Produto fora do ar\n"
+                      f"{cursos_robo.MARCA_DA_FOTO} Fim da página do link\n")
+    # A caixa da página, sem a barra do Chrome nem a de status; a foto repetida do fim da página não fica.
+    assert set(lidas) == {(1080, 2394 - 267)}
+    assert {"link_01_tela_01.jpg", "link_01_tela_02.jpg"} <= set(os.listdir(pasta))
+    assert "link_01_tela_03.jpg" not in os.listdir(pasta)
+    with open(os.path.join(pasta, "links.json"), encoding="utf-8") as arquivo:
+        (link,) = json.load(arquivo)
+    assert (link["telas"], link["pela_foto"], link["linhas"]) == (2, 2, 2)
+    with open(os.path.join(pasta, "texto.txt"), encoding="utf-8") as arquivo:
+        assert "2 tela(s), 2 linha(s), texto lido na foto em 2 tela(s)" in arquivo.read()
 
 
 def test_os_avisos_que_tampam_a_pagina_do_link_sao_fechados_e_nada_mais(bm, monkeypatch, tmp_path):
