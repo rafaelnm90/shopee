@@ -2626,6 +2626,25 @@ def test_o_documento_do_google_maior_que_o_limite_de_telas_fica_marcado(bm, monk
     assert "parou no limite de 2 telas, sem chegar ao fim" in cursos_robo.resumo_do_link(documento)
 
 
+def test_o_video_curto_do_youtube_do_link_fica_so_na_1a_tela(bm, monkeypatch, tmp_path):
+    # O vídeo curto do YouTube troca de vídeo a cada rolagem: rolar a página dele abria os curtos de outros canais,
+    # sem nada a ver com a aula. Dele, só a 1ª tela, sem rolar.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True)
+    site.conteudo_do_pdf = _pdf_com_links(b"https://youtube.com/shorts/teste")
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    (pasta,) = os.listdir(tmp_path / "aulas")
+    pasta = os.path.join(tmp_path / "aulas", pasta)
+    with open(os.path.join(pasta, "links.json"), encoding="utf-8") as arquivo:
+        curto = json.load(arquivo)[1]
+    with open(os.path.join(pasta, "link_02.txt"), encoding="utf-8") as arquivo:
+        pagina = arquivo.read()
+    assert ok and site.links_abertos[-1] == "https://youtube.com/shorts/teste" and curto["telas"] == 1
+    assert "Texto do começo da página" in pagina and "Texto do fim da página" not in pagina
+    assert cursos_robo.CURTO_DO_YOUTUBE.match("https://m.youtube.com/shorts/abc")
+    assert not cursos_robo.CURTO_DO_YOUTUBE.match("https://youtu.be/abc")
+
+
 def _guardar_a_aula_com_o_mapa(monkeypatch, tmp_path, **opcoes):
     """A aula de documento guardada (o passo curso:guardar) com o link num mapa mental: (ok, site, pasta, link)."""
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
