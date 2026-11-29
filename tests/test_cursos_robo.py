@@ -1166,6 +1166,48 @@ def test_o_video_da_aula_vai_a_tela_cheia_deitada_e_volta_em_pe(bm):
     assert not celular.cheia
 
 
+PAGINA_NOS_COMENTARIOS = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node class="android.webkit.WebView" resource-id="" clickable="false" text="" content-desc=""
+        bounds="[0,120][1080,2394]">
+    <node class="android.widget.TextView" resource-id="" clickable="false" text="Aula de exemplo um" content-desc=""
+          bounds="[44,300][600,360]" />
+    <node class="android.widget.Button" resource-id="" clickable="true" text="Comentários" content-desc=""
+          bounds="[303,540][520,690]" />
+  </node>
+  <node class="android.widget.Button" resource-id="" clickable="true" text="Próximo: Aula de exemplo dois"
+        content-desc="" bounds="[0,2175][1080,2394]" />
+</hierarchy>"""
+
+
+class PaginaQueDesceu(TelaCheiaNoCelular):
+    """A página que desceu sozinha até os comentários depois do play: o player volta à tela no arrasto para cima."""
+
+    def __init__(self, **opcoes):
+        super().__init__(**opcoes)
+        self.arrastos = []
+
+    def dump_hierarchy(self):
+        return PAGINA_NOS_COMENTARIOS if not self.arrastos else super().dump_hierarchy()
+
+    def swipe(self, *arrasto):
+        self.arrastos.append(arrasto)
+
+
+def test_a_pagina_que_desceu_depois_do_play_sobe_ate_o_player_antes_da_tela_cheia(bm):
+    # Na noite de 28/11/2026, a página da aula 5 do curso 4 desceu sozinha até os comentários um segundo depois do play,
+    # e o player ficou fora da tela a aula toda: antes do botão de tela cheia, a página sobe até o player inteiro.
+    sem_espera = {"pausa": lambda s: None}
+    celular = PaginaQueDesceu()
+    assert cursos_robo.entrar_na_tela_cheia(celular, **sem_espera) == ""
+    assert celular.arrastos == [(*cursos_robo.SUBIDA_DA_PAGINA, 0.3)]
+    assert celular.toques == [(1023, 932)] and celular.cheia and celular.giro == 1
+    # Com o player inteiro à vista, a página não é arrastada.
+    celular = TelaCheiaNoCelular()
+    celular.swipe = lambda *arrasto: pytest.fail("arrastou a página com o player à vista")
+    assert cursos_robo.entrar_na_tela_cheia(celular, **sem_espera) == ""
+
+
 def test_a_tecla_voltar_so_sai_da_tela_cheia_com_o_botao_de_sair_a_vista(bm):
     # Na tela cheia, a tecla voltar do Android só sai dela; fora, sairia da página da aula: ela vai só quando o botão de
     # sair continua à vista depois do toque nele.
