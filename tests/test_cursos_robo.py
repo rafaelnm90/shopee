@@ -3359,6 +3359,34 @@ def test_aula_ainda_sendo_escrita_fica_fora_do_pacote_e_do_apagar(monkeypatch, t
     assert cursos_robo.aulas_guardadas() == [escrevendo]
 
 
+def test_o_pacote_para_antes_da_aula_mais_velha_que_ainda_esta_sendo_escrita(monkeypatch, tmp_path):
+    # 29/11/2026, 01:3x: o vídeo da aula 11 ainda estava no ajudante (a pasta com a hora em que ele começou, mais velha
+    # que a da página da aula 12, já guardada) quando o pacote foi exportado até a página da 12; ficou pronto antes do
+    # apagar, e o apagar, que tira tudo até a mais nova do pacote, tirou também ele, sem ele ter ido ao Claude. O
+    # pacote para antes dele, e o apagar só tira o que foi no pacote.
+    pasta = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pasta))
+    pagina_11, video_11, pagina_12 = ("20261129-011940-c04-a011", "20261129-012024-c04-a011",
+                                      "20261129-012903-c04-a012")
+    for nome in (pagina_11, video_11, pagina_12):
+        (pasta / nome).mkdir(parents=True)
+        (pasta / nome / "fala.txt").write_text("[0.0s] conteúdo da aula")
+    for nome in (pagina_11, pagina_12):
+        (pasta / nome / "aula.json").write_text("{}")
+    # As horas dos arquivos vão pelo mesmo relógio da conferência (o --relogio dos testes muda o time.time()).
+    agora = time.time()
+    for caminho in (pasta / video_11 / "fala.txt", pasta / video_11):
+        os.utime(caminho, (agora, agora))
+    ultima = cursos_robo.nome_do_pacote(cursos_robo.partes_do_pacote()[-1])
+    assert ultima == pagina_11 and cursos_robo.aulas_do_pacote(ultima) == [pagina_11]
+    # O vídeo fica pronto entre o exportar e o apagar: o apagar tira só o que foi no pacote.
+    (pasta / video_11 / "aula.json").write_text("{}")
+    assert cursos_robo.apagar_aulas(ultima) == 1
+    assert sorted(os.listdir(pasta)) == [video_11, pagina_12]
+    # No pacote seguinte, os dois vão, na ordem.
+    assert cursos_robo.aulas_do_pacote() == [video_11, pagina_12]
+
+
 def test_aulas_vao_cifradas_e_so_abrem_com_a_chave(monkeypatch, tmp_path):
     from cryptography.fernet import Fernet
     import registro_privado
