@@ -2989,10 +2989,16 @@ def _pagina_com_comentarios(comentarios, aberta=True, abertos=()):
     return f"<hierarchy>{_no_da_tela('widget.FrameLayout', '', (0, 0, 1080, 2520), filhos=pagina)}</hierarchy>"
 
 
-def _numeros(abertos, fechados, sem_o_fim=0, botoes=0):
-    """Os números da leitura dos comentários (_ler_os_comentarios), como no aula.json."""
-    return {"ver_mais_abertos": abertos, "ver_mais_fechados": fechados, "comentarios_sem_o_fim": sem_o_fim,
-            "botoes_sem_toque": botoes}
+def _numeros(abertos, fechados, sem_o_fim=0, botoes=0, onde=None):
+    """
+    Os números da leitura dos comentários (_ler_os_comentarios), como no aula.json; onde: com "Ver mais" fechado,
+    {lugar: quantos} (cursos_robo.onde_ficaram_os_fechados).
+    """
+    numeros = {"ver_mais_abertos": abertos, "ver_mais_fechados": fechados, "comentarios_sem_o_fim": sem_o_fim,
+               "botoes_sem_toque": botoes}
+    if onde:
+        numeros["ver_mais_fechados_onde"] = onde
+    return numeros
 
 
 COMENTARIOS_DA_AULA = [(False, "Quantas aulas tem o curso todo?"),
@@ -3055,12 +3061,15 @@ def test_os_comentarios_da_aula_so_lendo_no_comentarios_txt(tmp_path):
     feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda segundos: None, lambda: "")
     # O "Ver mais" do comentário à vista também (pedido do Rafael, 28/11/2026, 22:1x); o que está fora do painel e atrás
     # do Próximo, não, e fica contado como fechado. A página que não anda mais (2 vezes) encerra a leitura.
-    assert feito == (3, "", _numeros(1, 2))
+    assert feito == (3, "", _numeros(1, 2, onde={cursos_robo.FECHADO_ATRAS_DO_PROXIMO: 2}))
     assert aula.toques == [(539, 861), (233, 1615)] and aula.rolagens == 3 and aula.abertos == {0}
     texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
+    # Os 2 fechados vêm marcados no texto, e o cabeçalho diz onde ficaram (atrás do Próximo).
     assert texto.endswith("Quantas aulas tem o curso todo?\n\n↳ Bom dia! No módulo 1 são 3 aulas e no 2, mais "
-                          "16.\n\nAtenciosamente,\nEquipe do curso\n\nA planilha da aula 3 está no material?\n")
-    assert '"Ver mais" abertos: 1; fechados: 2.' in texto and "Pessoa" not in texto
+                          "16.\n\nAtenciosamente,\nEquipe do curso [Ver mais fechado]\n\nA planilha da aula 3 está "
+                          "no material? [Ver mais fechado]\n")
+    assert '"Ver mais" abertos: 1; fechados: 2. Os fechados, no fim da leitura: 2 atrás do Próximo (marcados no ' \
+        'texto).' in texto and "Pessoa" not in texto
     # Sem a aba na tela, nada é tocado nem escrito; o robô que pede o celular para a leitura no meio.
     sem_aba = AulaComComentarios(comentarios, com_a_aba=False)
     assert cursos_robo._ler_os_comentarios(sem_aba, str(tmp_path / "x"), lambda s: None, lambda: "") == (
@@ -3282,7 +3291,7 @@ def test_o_ver_mais_que_nao_abre_fica_contado_como_fechado(tmp_path):
     # para o Claude ver na conferência e mandar a aula de novo.
     aula = ListaQueRolaPorDentro(4, longos={0, 1}, teimosos={1})
     feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
-    assert feito == (4, "", _numeros(1, 1))
+    assert feito == (4, "", _numeros(1, 1, onde={cursos_robo.FECHADO_DENTRO_DA_LISTA: 1}))
     assert aula.abertos == {0} and aula.fora == [] and aula.proibidos == []
 
 
@@ -3310,7 +3319,7 @@ def test_o_ultimo_ver_mais_atras_da_barra_do_proximo_sem_a_pagina_andar_fica_con
     # inteiro do comentário vem do mesmo jeito).
     aula = ListaQueRolaPorDentro(4, longos={3})
     feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
-    assert feito == (4, "", _numeros(0, 1))
+    assert feito == (4, "", _numeros(0, 1, onde={cursos_robo.FECHADO_ATRAS_DO_PROXIMO: 1}))
     assert aula.abertos == set() and aula.fora == [] and aula.proibidos == [] and aula.deslocamento == aula.maximo()
     assert "Comentário 3 com o texto inteiro." in (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
 
@@ -3444,7 +3453,8 @@ def test_os_botoes_da_aba_sem_o_toque_vao_ao_comentarios_txt_sem_os_nomes(tmp_pa
 
     celular = Parada()
     quantos, porque, numeros = cursos_robo._ler_os_comentarios(celular, str(tmp_path), lambda s: None, lambda: "")
-    assert (quantos, porque) == (1, "") and numeros == _numeros(0, 1, botoes=2)
+    assert (quantos, porque) == (1, "") and numeros == _numeros(
+        0, 1, botoes=2, onde={cursos_robo.FECHADO_DENTRO_DA_LISTA: 1})
     # Só a aba e o "Ver mais" (que nesta tela parada não abre e fica contado como fechado).
     assert celular.toques[0] == (539, 695) and set(celular.toques[1:]) == {(233, 1465)}
     texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
