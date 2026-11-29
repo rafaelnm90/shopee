@@ -26,9 +26,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from datetime import datetime, timedelta
 
 from PIL import Image, ImageStat
@@ -3645,6 +3647,89 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar):
     return resultado, ""
 
 
+# Os links de dentro do documento da aula (o PDF que o Baixar do site trouxe ao servidor), abertos como os da página,
+# só para ver (abrir_o_link; os pedidos do Rafael de 23/11/2026, "todo link ou qualquer outra coisa que estiver nas
+# aulas", e de 28/11/2026, ver também os materiais escondidos): o documento de uma aula pode só levar a outro, e o
+# link dele ficava só anotado (pacote de 29/11/2026, 10:13). O endereço sai do próprio arquivo, no servidor: a ação
+# de link de cada um (/URI), também nos trechos comprimidos do PDF (até MAIOR_TRECHO_DO_PDF cada). O que o documento
+# abre é lido e guardado como o link da página; nada nele é tocado. O endereço quebrado (um "http://d/..." que não
+# leva a site nenhum, ao lado do link bom do mesmo documento) fica só anotado no texto, sem abrir uma página de erro.
+ROTULO_DO_LINK_DO_DOCUMENTO = "link do documento"
+ENDERECO_QUEBRADO = " [endereço quebrado no documento: não leva a um site, não foi aberto]"
+URI_DO_PDF = re.compile(rb"/URI\s*(?:\(((?:\\.|[^\\)])*)\)|<([0-9A-Fa-f\s]*)>)")
+TRECHO_DO_PDF = re.compile(rb"stream\r?\n(.*?)endstream", re.S)
+MAIOR_TRECHO_DO_PDF = 8 * 1024 * 1024
+ESCAPES_DO_PDF = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f"}
+
+
+def _texto_do_pdf(cru, hexa=False):
+    """O texto de uma cadeia do PDF: a escrita entre parênteses, com os escapes (\\n, \\( e o octal), ou a em
+    hexadecimal (hexa); com a marca do UTF-16 no começo, em UTF-16."""
+    if hexa:
+        try:
+            dados = bytes.fromhex(re.sub(rb"\s", b"", cru).decode("ascii"))
+        except ValueError:
+            return ""
+    else:
+        dados, vez = bytearray(), 0
+        while vez < len(cru):
+            letra = cru[vez:vez + 1]
+            if letra != b"\\" or vez + 1 >= len(cru):
+                dados += letra
+                vez += 1
+                continue
+            octal = re.match(rb"[0-7]{1,3}", cru[vez + 1:vez + 4])
+            if octal:
+                dados.append(int(octal.group(), 8) & 0xFF)
+                vez += 1 + len(octal.group())
+                continue
+            seguinte = cru[vez + 1:vez + 2]
+            dados += b"" if seguinte in (b"\r", b"\n") else ESCAPES_DO_PDF.get(seguinte, seguinte)
+            vez += 2
+        dados = bytes(dados)
+    if dados.startswith(b"\xfe\xff"):
+        return dados[2:].decode("utf-16-be", "ignore").strip()
+    return dados.decode("latin-1").strip()
+
+
+def links_do_documento(caminho):
+    """
+    Os endereços dos links do documento da aula (o PDF baixado), na ordem do arquivo e sem repetir: a ação de link de
+    cada um (/URI), também nos trechos comprimidos. [] sem eles, sem o arquivo ou com outro tipo de arquivo.
+    """
+    try:
+        with open(caminho, "rb") as arquivo:
+            dados = arquivo.read()
+    except OSError:
+        return []
+    if not dados.startswith(b"%PDF"):
+        return []
+    trechos = [dados]
+    for achado in TRECHO_DO_PDF.finditer(dados):
+        try:
+            trechos.append(zlib.decompressobj().decompress(achado.group(1), MAIOR_TRECHO_DO_PDF))
+        except zlib.error:
+            continue
+    enderecos = []
+    for trecho in trechos:
+        for achado in URI_DO_PDF.finditer(trecho):
+            endereco = (_texto_do_pdf(achado.group(2), hexa=True) if achado.group(2) is not None
+                        else _texto_do_pdf(achado.group(1)))
+            if endereco and endereco not in enderecos:
+                enderecos.append(endereco)
+    return enderecos
+
+
+def endereco_de_site(endereco):
+    """O endereço que abre uma página: http ou https e o nome do site com ponto (o quebrado, como "http://d/...", não
+    leva a site nenhum)."""
+    try:
+        partes = urllib.parse.urlsplit(endereco)
+        return partes.scheme in ("http", "https") and "." in (partes.hostname or "")
+    except ValueError:
+        return False
+
+
 def _botao_da_aula(xml, rotulo):
     # Só o botão à vista: o escondido embaixo da caixa que rola por dentro vem com a caixa em cima de outra coisa.
     return next((_centro(no["caixa"]) for no in _nos_da_aula_a_vista(xml)
@@ -3923,7 +4008,14 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None):
         pausa(ESPERA_DA_ROLAGEM)
     if not textos and not documento and not slides:
         return {}, PAGINA_VAZIA
-    abertos, porque = _abrir_os_links(d, pasta, achados, pausa, vigiar)
+    # Os links de dentro do documento, depois dos da página (o mesmo endereço abre uma vez só); o quebrado, só anotado.
+    do_documento = []
+    if documento and documento.get("nome"):
+        do_documento = [(f"{ROTULO_DO_LINK_DO_DOCUMENTO} {vez}", endereco) for vez, endereco in
+                        enumerate(links_do_documento(os.path.join(pasta, documento["nome"])), 1)]
+    quebrados = [item for item in do_documento if not endereco_de_site(item[1])]
+    abertos, porque = _abrir_os_links(d, pasta, achados + [item for item in do_documento if item not in quebrados],
+                                      pausa, vigiar)
     if porque:
         return {}, porque
     # O link da aula que nunca ficou à vista para o dedo (o Chrome o dá no texto, mas o endereço só vem do dedo
@@ -3935,6 +4027,10 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None):
         if links:
             saida.write("\nLinks da aula:\n" + "".join(
                 f"- {link}{LINK_FORA_DA_TELA if link in fora_da_tela else ''}\n" for link in links))
+        if do_documento:
+            saida.write("\nLinks do documento da aula:\n" + "".join(
+                f"- {texto}: {endereco}{ENDERECO_QUEBRADO if (texto, endereco) in quebrados else ''}\n"
+                for texto, endereco in do_documento))
         if abertos:
             saida.write("\nO que cada link abriu (as telas em link_NN_tela_MM.jpg, os textos em link_NN.txt):\n")
             saida.write("".join(f"- {item['texto']}: {item['endereco'] or '(sem o endereço)'}; {resumo_do_link(item)}\n"
@@ -3945,8 +4041,8 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None):
     return {"telas": telas, "slides": slides or 0, "linhas": len(textos), "links": len(links),
             "links_abertos": sum(1 for item in abertos if item.get("telas")),
             "links_sem_endereco": sum(1 for item in abertos if item.get("problema") == SEM_O_MENU),
-            "links_fora_da_tela": len(fora_da_tela),
-            "documento": documento}, ""
+            "links_fora_da_tela": len(fora_da_tela), "links_do_documento": len(do_documento) - len(quebrados),
+            "links_quebrados_do_documento": len(quebrados), "documento": documento}, ""
 
 
 # Os comentários da aula (pedido do Rafael, 28/11/2026: ver tudo o que a aula tem, também o que os alunos perguntam e a
@@ -4575,7 +4671,10 @@ def descrever_a_aula_guardada(info):
     else:
         doc = f"documento de {documento['bytes'] // 1024} KB"
     slides = f"{info['slides']} slide(s), " if info.get("slides") else ""
-    abertos = f" ({info['links_abertos']} aberto(s))" if info.get("links") else ""
+    do_documento = f" e {info['links_do_documento']} do documento" if info.get("links_do_documento") else ""
+    quebrados = (f", {info['links_quebrados_do_documento']} quebrado(s) no documento"
+                 if info.get("links_quebrados_do_documento") else "")
+    abertos = f" ({info['links_abertos']} aberto(s))" if info.get("links") or do_documento else ""
     if info.get("links_fora_da_tela"):
         abertos = abertos[:-1] + f", {info['links_fora_da_tela']} fora da tela)"
     comentarios = f", {info['comentarios']} comentário(s)" if info.get("comentarios") else ""
@@ -4593,7 +4692,7 @@ def descrever_a_aula_guardada(info):
         caixa = (f", caixa rolada {len(medidas)} vez(es) (o texto andou "
                  f"{razoes[len(razoes) // 2]:.1f}".replace(".", ",") + " vez(es) o arrasto)")
     return (f"{info.get('telas', 0)} tela(s), {slides}{info.get('linhas', 0)} linha(s), {info.get('links', 0)} "
-            f"link(s){abertos}, {doc}{comentarios}{caixa}")
+            f"link(s){do_documento}{abertos}{quebrados}, {doc}{comentarios}{caixa}")
 
 
 # --- A gravação da madrugada (P289 1 a P293 1, 22/11/2026, e P296 1, 23/11/2026) ---
