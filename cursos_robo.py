@@ -2863,6 +2863,16 @@ TEMPO_DA_ROLAGEM_DA_CAIXA = 0.8
 MARGEM_DA_CAIXA = 40
 
 
+def arrastar_sem_embalo(d, x, de_y, ate_y, tempo):
+    """
+    O dedo de (x, de_y) até (x, ate_y) em `tempo` segundos e parado ali outro tanto antes de sair da tela. O dedo que
+    sai da tela ainda andando deixa a rolagem seguir sozinha (o embalo), bem além do arrasto: na noite de 28/11/2026,
+    a caixa da descrição da aula 1 do curso 4 andou mais que o dobro do arrasto e passou direto por um link do meio
+    do texto, que nunca ficou à vista para o dedo. Parado antes de sair, a rolagem anda só o tanto do arrasto.
+    """
+    d.swipe_points([(x, de_y), (x, ate_y), (x, ate_y)], tempo)
+
+
 def caixa_com_link_embaixo(xml):
     """
     A parte à vista da caixa que rola por dentro da página da aula (a da descrição) com um link escondido embaixo
@@ -2899,7 +2909,7 @@ def rolar_a_caixa(d, xml, caixa):
     bx1, by1, bx2, by2 = BOLHA_DO_CHAT
     if bx1 <= x <= bx2 and by1 <= baixo and alto <= by2:
         x = x1 + (bx1 - x1) // 2
-    d.swipe(x, baixo, x, int(baixo - (baixo - alto) * PARTE_DA_ROLAGEM_DA_CAIXA), TEMPO_DA_ROLAGEM_DA_CAIXA)
+    arrastar_sem_embalo(d, x, baixo, int(baixo - (baixo - alto) * PARTE_DA_ROLAGEM_DA_CAIXA), TEMPO_DA_ROLAGEM_DA_CAIXA)
     return True
 
 
@@ -3468,9 +3478,16 @@ def guardar_a_tela(d, caminho):
     imagem.save(caminho, "JPEG", quality=QUALIDADE_DA_TELA)
 
 
-def rolar_a_pagina(d):
-    """A página da aula uma tela para baixo, pelo meio, longe do Próximo e da bolha do chat."""
-    d.swipe(540, 1800, 540, 900, 0.4)
+def rolar_a_pagina(d, sem_embalo=False):
+    """
+    A página da aula uma tela para baixo, pelo meio, longe do Próximo e da bolha do chat. sem_embalo: o dedo para
+    antes de sair da tela (arrastar_sem_embalo), e a página anda só o arrasto: na leitura da aula e dos comentários,
+    nada passa direto pela tela (um link, um "Ver mais").
+    """
+    if sem_embalo:
+        arrastar_sem_embalo(d, 540, 1800, 900, 0.4)
+    else:
+        d.swipe(540, 1800, 540, 900, 0.4)
 
 
 def _baixar_o_documento(d, ponto, pasta, pausa):
@@ -3486,6 +3503,7 @@ def _baixar_o_documento(d, ponto, pasta, pausa):
 
 
 PAGINA_VAZIA = "a página da aula não mostrou texto nem documento"
+LINK_FORA_DA_TELA = " (não ficou à vista para o dedo: sem o endereço, não foi aberto)"
 
 # A aula de slides (o teste de dia de 23/11/2026, a 3ª aula do curso 5): um carrossel de imagens, com o Anterior e o
 # Próximo dele (sem os dois pontos, que são da barra da aula seguinte) e as miniaturas embaixo. Cada imagem vai
@@ -3629,17 +3647,22 @@ def _ler_a_aula(d, pasta, pausa, vigiar):
             continue
         if abas_na_tela(tela):
             break
-        rolar_a_pagina(d)
+        rolar_a_pagina(d, sem_embalo=True)
         pausa(ESPERA_DA_ROLAGEM)
     if not textos and not documento and not slides:
         return {}, PAGINA_VAZIA
     abertos, porque = _abrir_os_links(d, pasta, achados, pausa, vigiar)
     if porque:
         return {}, porque
+    # O link da aula que nunca ficou à vista para o dedo (o Chrome o dá no texto, mas o endereço só vem do dedo
+    # segurado nele) fica marcado no texto e contado, para o Claude ver na conferência e mandar a aula de novo.
+    lidos = {texto for texto, _endereco in achados}
+    fora_da_tela = [link for link in links if link not in lidos]
     with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8") as saida:
         saida.write("\n".join(textos) + "\n")
         if links:
-            saida.write("\nLinks da aula:\n" + "".join(f"- {link}\n" for link in links))
+            saida.write("\nLinks da aula:\n" + "".join(
+                f"- {link}{LINK_FORA_DA_TELA if link in fora_da_tela else ''}\n" for link in links))
         if abertos:
             saida.write("\nO que cada link abriu (as telas em link_NN_tela_MM.jpg, os textos em link_NN.txt):\n")
             saida.write("".join(f"- {item['texto']}: {item['endereco'] or '(sem o endereço)'}; {resumo_do_link(item)}\n"
@@ -3650,6 +3673,7 @@ def _ler_a_aula(d, pasta, pausa, vigiar):
     return {"telas": telas, "slides": slides or 0, "linhas": len(textos), "links": len(links),
             "links_abertos": sum(1 for item in abertos if item.get("telas")),
             "links_sem_endereco": sum(1 for item in abertos if item.get("problema") == SEM_O_MENU),
+            "links_fora_da_tela": len(fora_da_tela),
             "documento": documento}, ""
 
 
@@ -3792,7 +3816,7 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar):
         if atuais == anterior:
             break
         comentarios, anterior = juntar_os_textos(comentarios, atuais), atuais
-        rolar_a_pagina(d)
+        rolar_a_pagina(d, sem_embalo=True)
         pausa(ESPERA_DA_ROLAGEM)
     if comentarios:
         with open(os.path.join(pasta, "comentarios.txt"), "w", encoding="utf-8") as saida:
@@ -3847,6 +3871,8 @@ def descrever_a_aula_guardada(info):
         doc = f"documento de {documento['bytes'] // 1024} KB"
     slides = f"{info['slides']} slide(s), " if info.get("slides") else ""
     abertos = f" ({info['links_abertos']} aberto(s))" if info.get("links") else ""
+    if info.get("links_fora_da_tela"):
+        abertos = abertos[:-1] + f", {info['links_fora_da_tela']} fora da tela)"
     comentarios = f", {info['comentarios']} comentário(s)" if info.get("comentarios") else ""
     return (f"{info.get('telas', 0)} tela(s), {slides}{info.get('linhas', 0)} linha(s), {info.get('links', 0)} "
             f"link(s){abertos}, {doc}{comentarios}")

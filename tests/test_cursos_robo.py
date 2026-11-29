@@ -439,6 +439,11 @@ class CelularDoVolume:
         # Android não muda a rotação pedida.
         self.rotacao, self.gira = (dict(rotacao) if rotacao is not None else None), gira
 
+    def swipe_points(self, pontos, duracao=None):
+        # O arrasto sem embalo (cursos_robo.arrastar_sem_embalo): do 1º ao último ponto, como o swipe.
+        (x1, y1), (x2, y2) = pontos[0], pontos[-1]
+        return self.swipe(x1, y1, x2, y2, duracao)
+
     def shell(self, partes):
         import types
         self.comandos.append(partes)
@@ -2923,6 +2928,11 @@ class AulaComComentarios:
     def swipe(self, *args):
         self.rolagens += 1
 
+    def swipe_points(self, pontos, duracao=None):
+        # O arrasto sem embalo (cursos_robo.arrastar_sem_embalo): do 1º ao último ponto, como o swipe.
+        (x1, y1), (x2, y2) = pontos[0], pontos[-1]
+        return self.swipe(x1, y1, x2, y2, duracao)
+
 
 def test_os_comentarios_da_aula_so_lendo_no_comentarios_txt(tmp_path):
     # O único toque é na aba Comentários: nunca a caixa de escrever, o curtir, o responder, a ordem ou o menu de cada
@@ -4956,6 +4966,11 @@ class PaginaComACaixa:
         if 65 <= x1 <= 1039 and 408 <= y1 <= 1411 and y2 < y1:
             self.deslocamento = 600
 
+    def swipe_points(self, pontos, duracao=None):
+        # O arrasto sem embalo (cursos_robo.arrastar_sem_embalo): do 1º ao último ponto, como o swipe.
+        (x1, y1), (x2, y2) = pontos[0], pontos[-1]
+        return self.swipe(x1, y1, x2, y2, duracao)
+
 
 def test_a_aula_rola_a_caixa_ate_o_link_aparecer_e_so_entao_o_dedo_o_segura(monkeypatch, tmp_path):
     # Curso 1, aula 5 (noite de 27/11/2026): as abas já estavam na tela, e a leitura parava sem o link; o dedo caía no
@@ -4976,6 +4991,97 @@ def test_a_aula_rola_a_caixa_ate_o_link_aparecer_e_so_entao_o_dedo_o_segura(monk
     with open(tmp_path / "texto.txt", encoding="utf-8") as arquivo:
         texto = arquivo.read()
     assert texto.count("Regras do grupo:") == 1 and "[Link de teste]: https://exemplo.com/ficha" in texto
+
+
+def _tela_com_tres_links(deslocamento=0):
+    """
+    A página da aula com a caixa da descrição que rola por dentro e três links nela, um embaixo do outro, como a da
+    aula 1 do curso 4 (um link no meio do texto). deslocamento: quanto a caixa já rolou.
+    """
+    def no(classe, caixa, texto="", descricao="", clicavel=False, rolavel=False, ident="", filhos=""):
+        x1, y1, x2, y2 = caixa
+        return (f'<node class="{classe}" text="{texto}" content-desc="{descricao}" resource-id="{ident}" '
+                f'clickable="{str(clicavel).lower()}" scrollable="{str(rolavel).lower()}" '
+                f'bounds="[{x1},{y1}][{x2},{y2}]">{filhos}</node>')
+
+    def link(nome, alto):
+        caixa = (65, alto - deslocamento, 790, alto + 48 - deslocamento)
+        return no("android.view.View", caixa, descricao=nome, clicavel=True,
+                  filhos=no("android.widget.TextView", caixa, texto=nome))
+    caixa = no("android.view.View", (65, 408, 1039, 1411), rolavel=True, filhos=(
+        no("android.widget.TextView", (65, 450 - deslocamento, 971, 508 - deslocamento), texto="Texto do começo")
+        + link("[Link A]", 1479) + link("[Link B]", 2050) + link("[Link C]", 2600)))
+    abas = no("android.view.View", (42, 1880, 1038, 2060), ident="trigger-modules",
+              filhos=no("android.widget.TextView", (100, 1950, 300, 2000), texto="Módulos"))
+    proximo = no("android.widget.Button", (0, 2175, 1080, 2394), texto="Próximo: Aula seguinte", clicavel=True)
+    pagina = no("android.webkit.WebView", (0, 120, 1080, 2394), rolavel=True, filhos=caixa + abas + proximo)
+    return f"<hierarchy>{pagina}</hierarchy>"
+
+
+class CaixaComEmbalo:
+    """
+    O Chrome de mentira da caixa que rola por dentro com o embalo de verdade: o dedo que sai da tela ainda andando (o
+    swipe de sempre, em velocidade constante) deixa a caixa seguir sozinha, 2,5 vezes o arrasto; parado no fim antes de
+    sair (o último trecho do swipe_points sem sair do lugar), ela anda só o arrasto.
+    """
+
+    def __init__(self):
+        self.deslocamento, self.com_embalo = 0, 0
+
+    def dump_hierarchy(self):
+        return _tela_com_tres_links(self.deslocamento)
+
+    def screenshot(self):
+        from PIL import Image
+        return Image.new("RGB", (1080, 2400), (20, 20, 20))
+
+    def _rolar(self, y1, y2, embalo):
+        if y2 < y1:
+            self.com_embalo += embalo
+            self.deslocamento = min(1800, self.deslocamento + int((y1 - y2) * (2.5 if embalo else 1)))
+
+    def swipe(self, x1, y1, x2, y2, duracao=None):
+        if 65 <= x1 <= 1039 and 408 <= y1 <= 1411:
+            self._rolar(y1, y2, embalo=True)
+
+    def swipe_points(self, pontos, duracao=None):
+        (x1, y1), y2 = pontos[0], pontos[-1][1]
+        if 65 <= x1 <= 1039 and 408 <= y1 <= 1411:
+            self._rolar(y1, y2, embalo=len(pontos) < 2 or pontos[-1] != pontos[-2])
+
+
+def test_a_caixa_rolada_sem_embalo_nao_passa_direto_por_nenhum_link(monkeypatch, tmp_path):
+    # Curso 4, aula 1 (noite de 28/11/2026): o dedo saía da tela ainda andando, a caixa da descrição seguia sozinha
+    # mais que o dobro do arrasto e passava direto por um link do meio do texto, que nunca ficou à vista para o dedo.
+    # Parado no fim antes de sair, cada arrasto anda só o que andou, e todos os links passam pela parte à vista.
+    segurados = []
+    monkeypatch.setattr(cursos_robo, "endereco_do_link",
+                        lambda d, ponto, pausa, ao_falhar=None: f"https://exemplo.com/{len(segurados)}")
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar: (
+        segurados.extend(texto for texto, _endereco in achados) or [], ""))
+    celular = CaixaComEmbalo()
+    info, porque = cursos_robo._ler_a_aula(celular, str(tmp_path), SEM_ESPERA["pausa"], lambda: "")
+    assert porque == "" and set(segurados) == {"[Link A]", "[Link B]", "[Link C]"}
+    assert info["links"] == 3 and info["links_fora_da_tela"] == 0 and celular.com_embalo == 0
+
+
+class CaixaQueNaoAnda(PaginaComACaixa):
+    """A caixa da descrição que não rola: o link escondido embaixo dela nunca fica à vista."""
+
+    def swipe(self, x1, y1, x2, y2, duracao=None):
+        self.arrastos.append((x1, y1, x2, y2))
+
+
+def test_o_link_que_nunca_fica_a_vista_e_contado_e_marcado_no_texto(monkeypatch, tmp_path):
+    # Sem o dedo no link, o endereço não vem e o link não é aberto: o texto da aula o marca, e o aula.json e o
+    # registro contam, para o Claude ver na conferência e mandar a aula de novo.
+    monkeypatch.setattr(cursos_robo, "endereco_do_link", lambda d, ponto, pausa, ao_falhar=None: pytest.fail(ponto))
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar: ([], ""))
+    info, porque = cursos_robo._ler_a_aula(CaixaQueNaoAnda(), str(tmp_path), SEM_ESPERA["pausa"], lambda: "")
+    assert porque == "" and (info["links"], info["links_abertos"], info["links_fora_da_tela"]) == (1, 0, 1)
+    with open(tmp_path / "texto.txt", encoding="utf-8") as arquivo:
+        assert f"- [Link de teste]{cursos_robo.LINK_FORA_DA_TELA}\n" in arquivo.read()
+    assert "1 link(s) (0 aberto(s), 1 fora da tela)" in cursos_robo.descrever_a_aula_guardada(info)
 
 
 def test_o_curso_o_dia_todo_grava_a_qualquer_hora_em_vezes(monkeypatch):
