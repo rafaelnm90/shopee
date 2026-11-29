@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import time
+import zlib
 
 import pytest
 
@@ -1446,6 +1447,8 @@ class SiteDoCurso(CelularDoVolume):
         self.autoplay, self.escreve, self.completa, self.rotulo_no_texto = autoplay, escreve, completa, rotulo_no_texto
         self.aberturas, self.gravando, self.teclas = [], False, []
         self.baixa, self.aviso_do_download, self.aviso = baixa, aviso, 0
+        # O que o documento baixado tem (o PDF que vem ao servidor pelo pull).
+        self.conteudo_do_pdf = b"%PDF-1.4 lista do dia"
         self.baixados, self.marcado, self.ver_mais_aberto, self.rolada, self.puxados = [], False, False, 0, []
         # O Próximo que só aparece depois de algumas leituras da página nova (ela ainda carrega) e o Baixar que abre o
         # documento no lugar da página da aula.
@@ -1827,7 +1830,7 @@ class SiteDoCurso(CelularDoVolume):
     def pull(self, remoto, local):
         self.puxados.append(remoto)
         with open(local, "wb") as arquivo:
-            arquivo.write(b"%PDF-1.4 lista do dia")
+            arquivo.write(self.conteudo_do_pdf)
 
     def shell(self, partes):
         import types
@@ -2296,6 +2299,76 @@ def test_o_explorar_guarda_a_aula_sem_video_aberta(bm, monkeypatch, tmp_path):
     assert pasta.endswith("-c00-a000") and site.baixados == []
     # O guardar abre os links da página, que podem tocar: também de dia, com o celular mudo.
     assert cursos_robo.toca_aula("curso", "guardar")
+
+
+def _pdf_com_links(*enderecos, comprimido=()):
+    """Um PDF pequeno com a ação de link de cada endereço (/URI) e, comprimidos num trecho, os de comprimido."""
+    partes = [b"%PDF-1.7\n"]
+    for numero, endereco in enumerate(enderecos, 1):
+        partes.append(b"%d 0 obj << /Type /Annot /Subtype /Link /A << /S /URI /URI (%s) >> >> endobj\n"
+                      % (numero, endereco))
+    if comprimido:
+        dentro = b" ".join(b"<< /S /URI /URI (%s) >>" % endereco for endereco in comprimido)
+        dados = zlib.compress(dentro)
+        partes.append(b"9 0 obj << /Type /ObjStm /Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream\nendobj\n"
+                      % (len(dados), dados))
+    return b"".join(partes) + b"%%EOF\n"
+
+
+def test_os_links_do_documento_saem_do_pdf_tambem_dos_trechos_comprimidos(tmp_path):
+    # O PDF de uma aula pode só levar a outro documento (pacote de 29/11/2026, 10:13): o endereço sai do próprio
+    # arquivo, a ação de link de cada um, também a comprimida, na ordem e sem repetir.
+    pdf = tmp_path / "documento_1.pdf"
+    pdf.write_bytes(_pdf_com_links(b"https://docs.exemplo.pro/d/dia01", b"https://exemplo.pro/a\\(1\\)",
+                                   b"https://docs.exemplo.pro/d/dia01", comprimido=[b"https://outro.exemplo.pro/x"])
+                    + b"<< /S /URI /URI <68747470733a2f2f6865782e6578656d706c6f2e70726f> >>\n")
+    assert cursos_robo.links_do_documento(str(pdf)) == [
+        "https://docs.exemplo.pro/d/dia01", "https://exemplo.pro/a(1)", "https://hex.exemplo.pro",
+        "https://outro.exemplo.pro/x"]
+    # Sem link, com outro tipo de arquivo ou sem o arquivo: nada.
+    (tmp_path / "sem.pdf").write_bytes(b"%PDF-1.4 lista do dia")
+    (tmp_path / "planilha.xlsx").write_bytes(b"PK /URI (https://exemplo.pro)")
+    assert cursos_robo.links_do_documento(str(tmp_path / "sem.pdf")) == []
+    assert cursos_robo.links_do_documento(str(tmp_path / "planilha.xlsx")) == []
+    assert cursos_robo.links_do_documento(str(tmp_path / "nao_existe.pdf")) == []
+
+
+def test_o_link_de_dentro_do_documento_da_aula_e_aberto_como_o_da_pagina(bm, monkeypatch, tmp_path):
+    # Os pedidos do Rafael de 23/11/2026 ("todo link ou qualquer outra coisa que estiver nas aulas") e de 28/11/2026
+    # (os materiais escondidos): o link de dentro do documento da aula é aberto como o da página, só para ver, depois
+    # dele, e o mesmo endereço nos dois abre uma vez só. O endereço quebrado do documento (nas aulas 7 e 8 do curso 5,
+    # um "http://d/..." ao lado do link bom do mesmo documento) fica só anotado, sem abrir uma página de erro.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True)
+    site.conteudo_do_pdf = _pdf_com_links(b"https://docs.exemplo.pro/d/dia01",
+                                          b"http://quebrado/https:/docs.exemplo.pro/d/dia01",
+                                          b"https://t.me/+grupoDeTeste")
+    assert cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA) == (
+        True, "aula sem vídeo guardada: 1 tela(s), 5 linha(s), 1 link(s) e 2 do documento (2 aberto(s)), "
+              "1 quebrado(s) no documento, documento de 2 KB")
+    assert site.links_abertos == ["https://t.me/+grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
+    assert site.toques_fora == [] and site.na_frente == CHROME
+    (pasta,) = os.listdir(tmp_path / "aulas")
+    pasta = os.path.join(tmp_path / "aulas", pasta)
+    with open(os.path.join(pasta, "texto.txt"), encoding="utf-8") as arquivo:
+        texto = arquivo.read()
+    assert ("\nLinks do documento da aula:\n- link do documento 1: https://docs.exemplo.pro/d/dia01\n"
+            "- link do documento 2: http://quebrado/https:/docs.exemplo.pro/d/dia01"
+            f"{cursos_robo.ENDERECO_QUEBRADO}\n- link do documento 3: https://t.me/+grupoDeTeste\n") in texto
+    with open(os.path.join(pasta, "link_02.txt"), encoding="utf-8") as arquivo:
+        assert arquivo.read().startswith("https://docs.exemplo.pro/d/dia01\n")
+    with open(os.path.join(pasta, "aula.json"), encoding="utf-8") as arquivo:
+        info = json.load(arquivo)
+    assert (info["links_do_documento"], info["links_quebrados_do_documento"]) == (2, 1)
+
+
+def test_so_o_endereco_de_um_site_e_aberto():
+    # O endereço de um site: http ou https e o nome com ponto. O quebrado, o de outro tipo e o malformado, não.
+    assert cursos_robo.endereco_de_site("https://docs.exemplo.pro/d/dia01")
+    assert cursos_robo.endereco_de_site("http://exemplo.pro")
+    for endereco in ("http://d/quebrado%20https:/docs.exemplo.pro/d/x", "mailto:time@exemplo.pro",
+                     "javascript:void(0)", "ftp://exemplo.pro/arquivo", "https://[::1", "exemplo.pro/sem-o-http", ""):
+        assert not cursos_robo.endereco_de_site(endereco), endereco
 
 
 def test_o_endereco_do_link_vem_do_menu_do_chrome_sem_abrir_a_pagina():
