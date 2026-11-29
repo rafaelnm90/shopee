@@ -1827,6 +1827,27 @@ def test_a_gravacao_do_curso_liga_numa_unidade_propria_so_na_hora_dela(bm, monke
     assert not rodar(sv.ligar_a_noite_do_curso()) and pedidos == []
 
 
+def test_a_vez_do_curso_que_acabou_porque_a_aula_nao_cabia_liga_a_seguinte_no_minuto(bm, monkeypatch):
+    # Pedido do Rafael (29/11/2026): o celular ficava até 15 min parado na página do curso entre uma vez e outra. A
+    # vez que acabou só porque a aula seguinte não cabia ganha a seguinte no vigia de 1 min; com outro fim, nem tenta.
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+    sv = _painel(bm)
+    agendador = AsyncIOScheduler(timezone=bm.FUSO_STR)
+    sv.configurar_dependencias(sv.bot_instance, agendador, sv.ADMIN_ID)
+    assert agendador.get_job("curso_vez_seguinte").trigger.interval.total_seconds() == 60
+    ligadas = []
+
+    async def ligar():
+        ligadas.append(True)
+        return True
+
+    monkeypatch.setattr(sv, "ligar_a_noite_do_curso", ligar)
+    monkeypatch.setattr(sv.cursos_robo, "vez_seguinte_logo", lambda agora=None: False)
+    assert not rodar(sv.religar_a_vez_do_curso()) and ligadas == []
+    monkeypatch.setattr(sv.cursos_robo, "vez_seguinte_logo", lambda agora=None: True)
+    assert rodar(sv.religar_a_vez_do_curso()) and ligadas == [True]
+
+
 def test_a_rodada_dos_15_min_liga_a_gravacao_do_curso(bm, monkeypatch):
     sv = _painel(bm)
     ligadas = []
