@@ -136,17 +136,19 @@ def pasta_limpa(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def celular_na_pasta_do_teste(tmp_path, monkeypatch):
     """
-    A trava do celular, os rascunhos, os casos do robô e as cópias do Canal Afiliados na
-    pasta do teste, nunca na casa de quem roda.
+    A trava do celular, os rascunhos, os casos do robô, as cópias do Canal Afiliados e os
+    vídeos de todos os segundos das aulas na pasta do teste, nunca na casa de quem roda.
     """
     import casos_robo
     import celular_robo
+    import cursos_robo
     import pedidos_do_canal
     import robo_shopee_video
     monkeypatch.setattr(celular_robo, "ARQUIVO_TRAVA", str(tmp_path / "celular.trava"))
     monkeypatch.setattr(robo_shopee_video, "PASTA_RASCUNHOS", str(tmp_path / "rascunhos"))
     monkeypatch.setattr(casos_robo, "PASTA", str(tmp_path / "casos"))
     monkeypatch.setattr(pedidos_do_canal, "PASTA", str(tmp_path / "canal"))
+    monkeypatch.setattr(cursos_robo, "PASTA_DOS_SEGUNDOS", str(tmp_path / "segundos"))
 
 
 @pytest.fixture(autouse=True)

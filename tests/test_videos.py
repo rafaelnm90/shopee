@@ -568,10 +568,11 @@ def test_fotos_da_tela_nova_quando_para_e_a_ultima_imagem_da_de_antes(tmp_path):
     assert tipos == ["nova", "antes", "nova", "nova", "nova"]
 
 
-def test_fotos_da_tela_a_mudanca_pequena_que_para_a_cada_10_s(tmp_path):
+def test_fotos_da_tela_a_mudanca_pequena_que_para_a_cada_5_s(tmp_path):
     # Pedido do Rafael (28/11/2026): a palavra que aparece na tela (pequena, menos que uma tela nova) também vira foto
-    # quando para, no máximo uma a cada FOTO_PEQUENA s; uma a cada 6 s dá uma foto a cada 10 s.
-    assert videos.FOTO_PEQUENA == 10
+    # quando para, no máximo uma a cada FOTO_PEQUENA s (5 s desde a P337 1, a comparação mais sensível); uma a cada 6 s
+    # dá uma foto a cada palavra.
+    assert videos.FOTO_PEQUENA == 5
     amostras = []
     for segundo in range(0, 66):
         palavras = [(20 + 30 * (numero - 1), 60, 39 + 30 * (numero - 1), 79) for numero in range(1, segundo // 6 + 1)]
@@ -579,8 +580,36 @@ def test_fotos_da_tela_a_mudanca_pequena_que_para_a_cada_10_s(tmp_path):
     pasta = tmp_path / "aula"
     pasta.mkdir()
     fotos = videos.fotos_da_tela("aula.mkv", str(pasta), amostras=amostras)
-    assert [segundo for segundo, _nome in fotos] == [0, 10, 20, 30, 40, 50, 60]
-    assert [tipo for _s, _i, tipo in videos.escolher_as_fotos(amostras)] == ["nova"] + ["pequena"] * 6
+    assert [segundo for segundo, _nome in fotos] == list(range(0, 61, 6))
+    assert [tipo for _s, _i, tipo in videos.escolher_as_fotos(amostras)] == ["nova"] + ["pequena"] * 10
+
+
+def _com_a_camera_no_canto(segundo, desenho):
+    """A tela da aula com a câmera de quem dá a aula num canto, mexendo a cada segundo (outro tom de cinza)."""
+    from PIL import ImageDraw
+    imagem = _tela_da_aula(desenho)
+    cinza = 30 if segundo == 0 else 120 + (segundo % 2) * 100
+    ImageDraw.Draw(imagem).rectangle((250, 10, 309, 59), fill=(cinza, cinza, cinza))
+    return imagem
+
+
+def test_fotos_da_tela_o_numero_que_aparece_com_a_camera_mexendo_no_canto(monkeypatch):
+    # P337 1 (a comparação mais sensível): o número que aparece no slide por 4 s vira foto mesmo com a câmera de quem
+    # dá a aula mexendo no canto; antes, a câmera, que não para, segurava a foto até a de um minuto, e o número que
+    # sumia antes dela ficava de fora. A câmera sozinha continua dando só a foto de um minuto.
+    titulo, numero = (10, 10, 230, 30), (150, 120, 169, 134)
+
+    def fotos(com_numero):
+        amostras = [(segundo, _com_a_camera_no_canto(segundo, [titulo] + ([numero] if com_numero and
+                                                                          40 <= segundo < 44 else [])))
+                    for segundo in range(0, 130)]
+        return [(segundo, tipo) for segundo, _imagem, tipo in videos.escolher_as_fotos(amostras)]
+
+    assert (40, "pequena") in fotos(True)
+    assert fotos(False) == [(0, "nova"), (60, "parada"), (121, "parada")]
+    # Sem a parte que não para de mexer (como antes), o número ficava sem foto.
+    monkeypatch.setattr(videos, "VIVA_DESDE", 10 ** 6)
+    assert [segundo for segundo, _tipo in fotos(True)] == [0, 60, 121]
 
 
 def test_fotos_da_tela_a_tela_que_volta_nao_vira_foto_repetida(tmp_path):
@@ -594,7 +623,7 @@ def test_fotos_da_tela_a_tela_que_volta_nao_vira_foto_repetida(tmp_path):
     numeros = {}
     fotos = videos.fotos_da_tela("aula.mkv", str(pasta), amostras=amostras, numeros=numeros)
     assert [segundo for segundo, _nome in fotos] == [0, 30, 120]
-    assert numeros == {"candidatas": 3, "repetidas": 2}
+    assert numeros == {"candidatas": 3, "repetidas": 2, "cortadas": []}
     assert sorted(os.listdir(pasta)) == [nome for _segundo, nome in fotos]
 
 
@@ -611,15 +640,30 @@ def test_fotos_da_tela_no_limite_por_minuto_as_novas_primeiro():
     # A trava de FOTOS_POR_MINUTO em média, só para o vídeo com defeito (pedido do Rafael, 28/11/2026: o servidor não
     # pode lotar); passado dela, saem primeiro as de um minuto, depois as da mudança pequena, e do tipo que não cabe
     # inteiro ficam as mais espalhadas.
-    assert videos.FOTOS_POR_MINUTO == 20
+    # Desde a P337 1, 30 por minuto: a aula de tela gravada (o app rolando) passava das 20.
+    assert videos.FOTOS_POR_MINUTO == 30
     novas = [(segundo, f"tela_{segundo:06d}.jpg", "nova") for segundo in range(0, 60)]
-    assert [foto[0] for foto in videos.no_limite(novas, 60)] == list(range(0, 60, 3))
-    antes = [(segundo, f"tela_{segundo:06d}.jpg", "antes") for segundo in (16, 17, 18, 19)]
-    pequenas = [(segundo, f"tela_{segundo:06d}.jpg", "pequena") for segundo in (21, 22, 23, 24)]
-    paradas = [(segundo, f"tela_{segundo:06d}.jpg", "parada") for segundo in (31, 32, 33, 34)]
-    ficam = videos.no_limite(novas[:15] + antes + pequenas + paradas, 60)
-    assert ficam == sorted(novas[:15] + antes + pequenas[:1])
-    assert videos.no_limite(novas[:20], 60) == novas[:20]
+    assert [foto[0] for foto in videos.no_limite(novas, 60)] == list(range(0, 60, 2))
+    antes = [(segundo, f"tela_{segundo:06d}.jpg", "antes") for segundo in (40, 41, 42, 43)]
+    pequenas = [(segundo, f"tela_{segundo:06d}.jpg", "pequena") for segundo in (45, 46, 47, 48)]
+    paradas = [(segundo, f"tela_{segundo:06d}.jpg", "parada") for segundo in (50, 51, 52, 53)]
+    ficam = videos.no_limite(novas[:25] + antes + pequenas + paradas, 60)
+    assert ficam == sorted(novas[:25] + antes + pequenas[:1])
+    assert videos.no_limite(novas[:30], 60) == novas[:30]
+
+
+def test_fotos_da_tela_cortadas_pela_trava_vao_para_o_claude_puxar(tmp_path):
+    # P337 1: a foto que passa da trava sai da pasta, mas o segundo dela vai nos números, para o telas.txt dizer onde
+    # o Claude puxa do vídeo de todos os segundos.
+    amostras = [(segundo, _tela_da_aula([(10, 10 + 2 * segundo, 310, 12 + 2 * segundo)])) for segundo in range(0, 60)]
+    pasta = tmp_path / "aula"
+    pasta.mkdir()
+    numeros = {}
+    fotos = videos.fotos_da_tela("aula.mkv", str(pasta), amostras=amostras, numeros=numeros)
+    assert len(fotos) == videos.FOTOS_POR_MINUTO and numeros["candidatas"] > len(fotos)
+    assert len(numeros["cortadas"]) == numeros["candidatas"] - len(fotos)
+    assert not set(numeros["cortadas"]) & {segundo for segundo, _nome in fotos}
+    assert sorted(os.listdir(pasta)) == [nome for _segundo, nome in fotos]
 
 
 def test_fotos_da_tela_de_quem_fala_para_a_camera_uma_por_minuto(tmp_path):
@@ -633,7 +677,7 @@ def test_fotos_da_tela_de_quem_fala_para_a_camera_uma_por_minuto(tmp_path):
     numeros = {}
     fotos = videos.fotos_da_tela("aula.mkv", str(pasta), amostras=amostras, numeros=numeros)
     assert [segundo for segundo, _nome in fotos] == [0, 61, 122]
-    assert numeros == {"candidatas": 3, "repetidas": 1}
+    assert numeros == {"candidatas": 3, "repetidas": 1, "cortadas": []}
 
 
 def test_prazo_das_fotos_pela_duracao_da_aula(monkeypatch):

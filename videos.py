@@ -688,23 +688,30 @@ def tamanho_do_quadro(caminho, timeout=30):
 # nele, outra página, outro programa): foto quando pelo menos TELA_NOVA das casas mudaram desde a última foto e ficaram
 # paradas nas AMOSTRAS_PARADAS amostras seguintes, e isso é ao menos ASSENTOU do que mudou: a pessoa falando para a
 # câmera não para, e o slide com a câmera dela no canto, sim. Com ela, a última imagem da tela de antes, quando ela
-# mudou depois da última foto. Mudança pequena que para (uma linha que apareceu, a pessoa digitando): foto quando ao
-# menos TELA_IGUAL das casas mudaram e pararam do mesmo jeito, no máximo uma a cada FOTO_PEQUENA s. Mudança que não
+# mudou depois da última foto. Mudança pequena que para (uma linha que apareceu, a pessoa digitando, um número que
+# mudou): foto quando ao menos TELA_IGUAL das casas mudaram e pararam do mesmo jeito, no máximo uma a cada FOTO_PEQUENA
+# s; nela, a parte da tela que não para de mexer (a câmera de quem dá a aula, num canto: a casa que mexeu em ao menos
+# VIVA_EM das últimas JANELA_VIVA trocas de amostra, contadas desde VIVA_DESDE trocas) não conta, para a mudança
+# pequena no slide virar foto mesmo com a pessoa falando no canto (P337 1, a comparação mais sensível). Mudança que não
 # para (a pessoa se mexendo, o mouse): uma foto a cada FOTO_PARADA s. Tela igual à de uma foto que já ficou (menos de
 # TELA_IGUAL das casas mudadas), também a que volta depois (o slide e o programa, um depois do outro): nenhuma foto,
 # porque seria repetida. No máximo FOTOS_POR_MINUTO em média na aula inteira, uma trava só para o vídeo com defeito,
 # bem acima do que uma aula dá, para o disco não lotar: passado dela, saem primeiro as de um minuto, depois as da
-# mudança pequena e as da tela de antes (TIPOS_DAS_FOTOS).
+# mudança pequena e as da tela de antes (TIPOS_DAS_FOTOS); o segundo de cada uma que saiu vai ao telas.txt, para o
+# Claude puxar do vídeo de todos os segundos (P337 1).
 FOTO_A_CADA = 1
 FOTO_PARADA = 60
-FOTO_PEQUENA = 10
+FOTO_PEQUENA = 5
 CASAS_DA_MINIATURA = (96, 54)
 MUDOU_A_CASA = 24
 TELA_NOVA = 0.015
 AMOSTRAS_PARADAS = 2
 ASSENTOU = 1 / 3
-TELA_IGUAL = 0.005
-FOTOS_POR_MINUTO = 20
+TELA_IGUAL = 0.003
+JANELA_VIVA = 10
+VIVA_EM = 0.3
+VIVA_DESDE = 5
+FOTOS_POR_MINUTO = 30
 TIPOS_DAS_FOTOS = ("nova", "antes", "pequena", "parada")
 # O prazo para olhar o vídeo inteiro: PRAZO_POR_SEGUNDO s para cada segundo de aula, nunca menos de PRAZO_DAS_FOTOS (a
 # aula de horas também é olhada até o fim).
@@ -721,6 +728,18 @@ def _par(valor):
     return int(valor) // 2 * 2
 
 
+def _corte_do_recorte(recorte, largura, altura):
+    """
+    O filtro do ffmpeg que corta o quadro no recorte (x, y, largura, altura, em pixels do vídeo), com tudo par e dentro
+    do quadro: ([filtro] ou [] sem recorte, largura, altura do que sai).
+    """
+    if not recorte:
+        return [], largura, altura
+    x, y = min(max(0, _par(recorte[0])), largura - 2), min(max(0, _par(recorte[1])), altura - 2)
+    largura, altura = max(2, _par(min(recorte[2], largura - x))), max(2, _par(min(recorte[3], altura - y)))
+    return [f"crop={largura}:{altura}:{x}:{y}"], largura, altura
+
+
 def amostras_da_tela(caminho, recorte=None, timeout=PRAZO_DAS_FOTOS, abrir=subprocess.Popen):
     """
     O vídeo a cada FOTO_A_CADA s, só no recorte (x, y, largura, altura, em pixels do vídeo) ou no quadro inteiro, sem
@@ -730,11 +749,8 @@ def amostras_da_tela(caminho, recorte=None, timeout=PRAZO_DAS_FOTOS, abrir=subpr
     largura, altura = tamanho_do_quadro(caminho)
     if not largura or not altura:
         return
-    filtro = f"fps=1/{FOTO_A_CADA}"
-    if recorte:
-        x, y = min(max(0, _par(recorte[0])), largura - 2), min(max(0, _par(recorte[1])), altura - 2)
-        largura, altura = max(2, _par(min(recorte[2], largura - x))), max(2, _par(min(recorte[3], altura - y)))
-        filtro = f"crop={largura}:{altura}:{x}:{y},{filtro}"
+    corte, largura, altura = _corte_do_recorte(recorte, largura, altura)
+    filtro = ",".join(corte + [f"fps=1/{FOTO_A_CADA}"])
     tamanho = largura * altura * 3
     try:
         processo = abrir(["ffmpeg", "-v", "error", "-nostdin", "-i", caminho, "-an", "-vf", filtro, "-f", "rawvideo",
@@ -793,6 +809,29 @@ class _JaFotografadas:
         self.quantas += 1
 
 
+class _ZonaViva:
+    """
+    A parte da tela que não para de mexer (a câmera de quem dá a aula, num canto): as casas que mexeram em ao menos
+    VIVA_EM das últimas JANELA_VIVA trocas de amostra; nenhuma antes de VIVA_DESDE trocas.
+    """
+
+    def __init__(self):
+        import collections
+        self.trocas, self.soma = collections.deque(), None
+
+    def somar(self, mexeu):
+        self.trocas.append(mexeu)
+        self.soma = mexeu.astype("int16") if self.soma is None else self.soma + mexeu
+        if len(self.trocas) > JANELA_VIVA:
+            self.soma = self.soma - self.trocas.popleft()
+
+    def casas(self):
+        """As casas vivas (sim ou não, casa por casa), ou False quando ainda não há trocas bastantes."""
+        if self.soma is None or len(self.trocas) < VIVA_DESDE:
+            return False
+        return self.soma >= VIVA_EM * len(self.trocas)
+
+
 def escolher_as_fotos(amostras, numeros=None):
     """
     As amostras da tela [(segundo, imagem)], em ordem, que viram foto (a regra no alto de FOTO_A_CADA): gera (segundo,
@@ -801,8 +840,18 @@ def escolher_as_fotos(amostras, numeros=None):
     (um dict), quando vem, ganha "repetidas": as telas iguais à de uma foto que já ficou, que não viraram foto.
     """
     ultima, desde, anterior, repetidas = None, 0, None, 0
-    fotografadas = _JaFotografadas()
-    com_casas = iter((segundo, imagem, _casas(imagem)) for segundo, imagem in amostras)
+    fotografadas, viva = _JaFotografadas(), _ZonaViva()
+
+    def com_casas_e_trocas():
+        antes = None
+        for segundo, imagem in amostras:
+            casas = _casas(imagem)
+            if antes is not None:
+                viva.somar(_mudadas(casas, antes))
+            antes = casas
+            yield segundo, imagem, casas
+
+    com_casas = com_casas_e_trocas()
     fila = [amostra for _vez, amostra in zip(range(AMOSTRAS_PARADAS + 1), com_casas)]
     while fila:
         segundo, imagem, casas = fila[0]
@@ -813,12 +862,19 @@ def escolher_as_fotos(amostras, numeros=None):
             for antes, depois in zip(fila, fila[1:]):
                 mexeram = mexeram | _mudadas(depois[2], antes[2])
             paradas, mudou = float((mudadas & ~mexeram).mean()), float(mudadas.mean())
-            assentou = len(fila) > AMOSTRAS_PARADAS and paradas >= mudou * ASSENTOU
-            if assentou and paradas >= TELA_NOVA:
+            completa = len(fila) > AMOSTRAS_PARADAS
+            assentou = completa and paradas >= mudou * ASSENTOU
+            # O mesmo longe da parte que não para de mexer (P337 1): a câmera no canto não segura a foto do slide.
+            vivas = viva.casas()
+            fora = True if vivas is False else ~vivas
+            paradas_fora, mudou_fora = float((mudadas & ~mexeram & fora).mean()), float((mudadas & fora).mean())
+            assentou_fora = completa and paradas_fora >= mudou_fora * ASSENTOU
+            if assentou and paradas >= TELA_NOVA or assentou_fora and paradas_fora >= TELA_NOVA:
                 if anterior is not None and _mudou(anterior[2], ultima) >= TELA_IGUAL:
                     fotos.append((anterior, "antes"))
                 fotos.append((fila[0], "nova"))
-            elif assentou and paradas >= TELA_IGUAL and segundo - desde >= FOTO_PEQUENA:
+            elif ((assentou and paradas >= TELA_IGUAL or assentou_fora and paradas_fora >= TELA_IGUAL)
+                  and segundo - desde >= FOTO_PEQUENA):
                 fotos.append((fila[0], "pequena"))
             elif mudou >= TELA_IGUAL and segundo - desde >= FOTO_PARADA:
                 fotos.append((fila[0], "parada"))
@@ -866,12 +922,72 @@ def prazo_das_fotos(caminho):
     return max(PRAZO_DAS_FOTOS, PRAZO_POR_SEGUNDO * (duracao(caminho) or 0))
 
 
+# Todos os segundos da aula num vídeo leve (P337 1): um quadro por segundo, só no recorte do vídeo da aula, no x264
+# com QUALIDADE_DOS_SEGUNDOS (a tela parada quase não ocupa, e a letra pequena continua legível) e um quadro inteiro a
+# cada QUADROS_ENTRE_CHAVES. Fica no servidor até o check da aula, para o Claude puxar qualquer segundo que quiser
+# (quadros_dos_segundos), mesmo o que não virou foto.
+QUALIDADE_DOS_SEGUNDOS = 28
+QUADROS_ENTRE_CHAVES = 600
+
+
+def video_dos_segundos(caminho, destino, recorte=None, timeout=None, rodar=subprocess.run):
+    """O vídeo de todos os segundos da aula (a regra no alto de QUALIDADE_DOS_SEGUNDOS) em destino; True quando saiu."""
+    largura, altura = tamanho_do_quadro(caminho)
+    if not largura or not altura:
+        return False
+    corte, _largura, _altura = _corte_do_recorte(recorte, largura, altura)
+    filtro = ",".join(corte + [f"fps=1/{FOTO_A_CADA}", "scale=trunc(iw/2)*2:trunc(ih/2)*2"])
+    comando = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", caminho, "-an", "-vf", filtro, "-c:v", "libx264",
+               "-preset", "veryfast", "-crf", str(QUALIDADE_DOS_SEGUNDOS), "-g", str(QUADROS_ENTRE_CHAVES),
+               "-pix_fmt", "yuv420p", "-movflags", "+faststart", destino]
+    try:
+        feito = rodar(comando, capture_output=True, timeout=prazo_das_fotos(caminho) if timeout is None else timeout)
+        saiu = feito.returncode == 0 and os.path.isfile(destino) and os.path.getsize(destino) > 0
+    except (OSError, subprocess.SubprocessError):
+        saiu = False
+    if not saiu and os.path.exists(destino):
+        os.remove(destino)
+    return saiu
+
+
+def _trechos(segundos):
+    """Os segundos em trechos seguidos: [3, 4, 5, 9] dá [(3, 5), (9, 9)]."""
+    trechos = []
+    for segundo in sorted(set(segundos)):
+        if trechos and segundo == trechos[-1][1] + 1:
+            trechos[-1] = (trechos[-1][0], segundo)
+        else:
+            trechos.append((segundo, segundo))
+    return trechos
+
+
+def quadros_dos_segundos(video, segundos, pasta, rodar=subprocess.run):
+    """
+    Os quadros dos segundos pedidos do vídeo de todos os segundos (video_dos_segundos), em JPEG na pasta
+    (segundo_000124.jpg): [(segundo, nome)], na ordem, só os que o vídeo tem.
+    """
+    for inicio, fim in _trechos(segundos):
+        try:
+            rodar(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", str(inicio), "-i", video, "-frames:v",
+                   str(fim - inicio + 1), "-vf", f"fps=1/{FOTO_A_CADA}", "-start_number", str(inicio), "-q:v", "2",
+                   os.path.join(pasta, "segundo_%06d.jpg")], capture_output=True, timeout=300)
+        except (OSError, subprocess.SubprocessError):
+            continue
+    feitos = []
+    for segundo in sorted(set(segundos)):
+        nome = f"segundo_{segundo:06d}.jpg"
+        if os.path.isfile(os.path.join(pasta, nome)):
+            feitos.append((segundo, nome))
+    return feitos
+
+
 def fotos_da_tela(caminho, pasta, recorte=None, timeout=None, amostras=None, numeros=None):
     """
     As fotos da tela de uma aula (a regra no alto de FOTO_A_CADA), na pasta, cada uma pelo segundo do vídeo
     (tela_000124.jpg): [(segundo, nome)], da primeira à última. amostras: as do vídeo (amostras_da_tela), nos testes.
-    numeros (um dict), quando vem, ganha as "candidatas" (as fotos antes do limite de FOTOS_POR_MINUTO) e as
-    "repetidas" (escolher_as_fotos), para a aula dizer se chegou na trava.
+    numeros (um dict), quando vem, ganha as "candidatas" (as fotos antes do limite de FOTOS_POR_MINUTO), as
+    "repetidas" (escolher_as_fotos), para a aula dizer se chegou na trava, e as "cortadas" (os segundos das que
+    passaram da trava, para o Claude puxar do vídeo de todos os segundos, P337 1).
     """
     vistas = [0]
 
@@ -888,10 +1004,12 @@ def fotos_da_tela(caminho, pasta, recorte=None, timeout=None, amostras=None, num
         imagem.save(os.path.join(pasta, nome), quality=QUALIDADE_DA_FOTO)
         fotos.append((segundo, nome, tipo))
     ficam = no_limite(fotos, vistas[0])
-    for _segundo, nome, _tipo in set(fotos) - set(ficam):
+    cortadas = sorted(set(fotos) - set(ficam))
+    for _segundo, nome, _tipo in cortadas:
         os.remove(os.path.join(pasta, nome))
     if numeros is not None:
-        numeros.update(candidatas=len(fotos), repetidas=contagem.get("repetidas", 0))
+        numeros.update(candidatas=len(fotos), repetidas=contagem.get("repetidas", 0),
+                       cortadas=[segundo for segundo, _nome, _tipo in cortadas])
     return [(segundo, nome) for segundo, nome, _tipo in ficam]
 
 

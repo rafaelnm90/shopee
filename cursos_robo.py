@@ -388,6 +388,11 @@ def telas_para_o_claude(arquivo, pasta, recorte=None, trechos=None, ler=None, nu
                     saida.write(f"  fala: {frase}\n")
                 if textos.get(segundo):
                     saida.write(f"  tela: {textos[segundo]}\n")
+        cortadas = (numeros or {}).get("cortadas") or []
+        if cortadas:
+            # P337 1: as fotos que passaram da trava, para o Claude puxar do vídeo de todos os segundos.
+            saida.write("\nFotos que passaram da trava de fotos por minuto (puxar do vídeo de todos os segundos): "
+                        + ", ".join(videos.minuto_do_video(segundo) for segundo in cortadas) + "\n")
     return len(folhas), len(fotos)
 
 
@@ -1358,7 +1363,11 @@ def conferir_as_aulas(posicao, numeros, vistas=True, agora=None):
                     aula.pop(chave, None)
             mudadas += 1
         return mudadas
-    return _mudar_o_curso(posicao, mudar) or 0
+    mudadas = _mudar_o_curso(posicao, mudar) or 0
+    # P337 1: com o check ou o refazer, o vídeo de todos os segundos da aula sai (o refazer grava outro).
+    for numero in numeros:
+        tirar_os_segundos(posicao, numero)
+    return mudadas
 
 
 def numeros_das_aulas(texto):
@@ -4446,6 +4455,128 @@ def _sendo_escrita(caminho, agora=None):
     return (time.time() if agora is None else agora) - mexida < PELA_METADE_ATE
 
 
+# Todos os segundos de cada aula (P337 1, resposta do Rafael em 29/11/2026: "vou confiar q na 1 seria o suficiente"):
+# o vídeo leve de um quadro por segundo (videos.video_dos_segundos) em PASTA_DOS_SEGUNDOS, um por aula (cCC-aAAA.mp4),
+# guardado até o check ou o refazer da aula (conferir_as_aulas), nunca mais de DIAS_DOS_SEGUNDOS dias nem com o disco
+# acima de LIMITE_DO_DISCO (pedido do Rafael: o servidor não pode lotar). O Claude puxa dele os segundos que quiser
+# (puxar_os_segundos, até MAXIMO_DE_SEGUNDOS por pedido), que vão à pasta das aulas como uma aula do tipo
+# SEGUNDOS_PEDIDOS e seguem no pacote seguinte, como as outras.
+PASTA_DOS_SEGUNDOS = os.path.expanduser("~/shopee_video/segundos")
+DIAS_DOS_SEGUNDOS = 7
+SEGUNDOS_PEDIDOS = "segundos pedidos"
+MAXIMO_DE_SEGUNDOS = 300
+SEM_OS_SEGUNDOS = "sem o vídeo de todos os segundos (a aula já teve o check ou não gravou)"
+
+
+def arquivo_dos_segundos(curso, aula):
+    """O vídeo de todos os segundos de uma aula (o curso e a aula pelos números da lista)."""
+    return os.path.join(PASTA_DOS_SEGUNDOS, f"c{int(curso):02d}-a{int(aula):03d}.mp4")
+
+
+def limpar_os_segundos(agora=None):
+    """Tira os vídeos de todos os segundos com mais de DIAS_DOS_SEGUNDOS dias. Devolve quantos saíram."""
+    if not os.path.isdir(PASTA_DOS_SEGUNDOS):
+        return 0
+    limite, saem = _agora(agora).timestamp() - DIAS_DOS_SEGUNDOS * 86400, 0
+    for nome in os.listdir(PASTA_DOS_SEGUNDOS):
+        caminho = os.path.join(PASTA_DOS_SEGUNDOS, nome)
+        if os.path.isfile(caminho) and os.path.getmtime(caminho) < limite:
+            os.remove(caminho)
+            saem += 1
+    return saem
+
+
+def tirar_os_segundos(curso, aula):
+    """Tira o vídeo de todos os segundos de uma aula (o check ou o refazer dela). True quando havia."""
+    caminho = arquivo_dos_segundos(curso, aula)
+    if not os.path.isfile(caminho):
+        return False
+    os.remove(caminho)
+    return True
+
+
+def guardar_os_segundos(arquivo, curso, aula, recorte=None, agora=None):
+    """
+    Todos os segundos da aula gravada no vídeo leve (a regra no alto de PASTA_DOS_SEGUNDOS). Devolve os MB dele, ou
+    None quando ficou sem (o disco acima do limite, o vídeo que não abre).
+    """
+    limpar_os_segundos(agora)
+    if disco_usado() >= LIMITE_DO_DISCO:
+        return None
+    os.makedirs(PASTA_DOS_SEGUNDOS, exist_ok=True)
+    destino = arquivo_dos_segundos(curso, aula)
+    if not videos.video_dos_segundos(arquivo, destino, recorte):
+        return None
+    return round(os.path.getsize(destino) / (1024 * 1024), 1)
+
+
+def segundos_pedidos(texto):
+    """
+    Os segundos que o Claude pede, por aula: "4:10:750-765,790;4:11:60" dá {(4, 10): [750, ..., 765, 790], (4, 11):
+    [60]}. ValueError no texto fora desse formato ou no trecho de mais de MAXIMO_DE_SEGUNDOS (só números vão ao log
+    público do cursos_robo.yml).
+    """
+    pedidos = {}
+    for parte in filter(None, (pedaco.strip() for pedaco in (texto or "").split(";"))):
+        achado = re.fullmatch(r"(\d+):(\d+):([\d,\-\s]+)", parte)
+        if not achado:
+            raise ValueError(parte)
+        segundos = pedidos.setdefault((int(achado.group(1)), int(achado.group(2))), set())
+        for trecho in filter(None, (pedaco.strip() for pedaco in achado.group(3).split(","))):
+            de, _traco, ate = trecho.partition("-")
+            de, ate = int(de), int(ate or de)
+            if ate < de or ate - de >= MAXIMO_DE_SEGUNDOS:
+                raise ValueError(trecho)
+            segundos.update(range(de, ate + 1))
+    return {chave: sorted(segundos) for chave, segundos in pedidos.items()}
+
+
+def puxar_os_segundos(texto, agora=None, ler=None):
+    """
+    Os segundos que o Claude pede do vídeo de todos os segundos de cada aula (P337 1), na pasta das aulas como uma aula
+    do tipo SEGUNDOS_PEDIDOS: as folhas dos quadros (telas_NNN.jpg, com o minuto em cima), o telas.txt com o texto da
+    tela de cada um e o aula.json só de números; até MAXIMO_DE_SEGUNDOS no pedido. Devolve [(curso, aula, quantos,
+    porque)], o porquê vazio quando saiu.
+    """
+    ler, momento = ler or texto_da_tela, _agora(agora)
+    resultado, restam = [], MAXIMO_DE_SEGUNDOS
+    for (curso, aula), segundos in sorted(segundos_pedidos(texto).items()):
+        video = arquivo_dos_segundos(curso, aula)
+        if not os.path.isfile(video):
+            resultado.append((curso, aula, 0, SEM_OS_SEGUNDOS))
+            continue
+        segundos = segundos[:restam]
+        if not segundos:
+            resultado.append((curso, aula, 0, f"o pedido passou de {MAXIMO_DE_SEGUNDOS} segundos"))
+            continue
+        restam -= len(segundos)
+        pasta = os.path.join(PASTA_DAS_AULAS, f"{momento:%Y%m%d-%H%M%S}-c{curso:02d}-a{aula:03d}")
+        os.makedirs(pasta, exist_ok=True)
+        quadros = videos.quadros_dos_segundos(video, segundos, pasta)
+        if not quadros:
+            shutil.rmtree(pasta, ignore_errors=True)
+            resultado.append((curso, aula, 0, "nenhum dos segundos pedidos está no vídeo"))
+            continue
+        textos = {segundo: ler(os.path.join(pasta, nome)) for segundo, nome in quadros}
+        folhas = videos.folhas_das_fotos(quadros, pasta)
+        for _segundo, nome in quadros:
+            os.remove(os.path.join(pasta, nome))
+        with open(os.path.join(pasta, "telas.txt"), "w", encoding="utf-8") as saida:
+            saida.write("Os segundos pedidos pelo Claude, do vídeo de todos os segundos da aula, na ordem: o minuto, a "
+                        "folha e o quadro nela (de cima para baixo) e o texto da tela, lido pelo servidor.\n")
+            for nome_da_folha, da_folha in folhas:
+                for lugar, segundo in enumerate(da_folha, 1):
+                    saida.write(f"\n[{videos.minuto_do_video(segundo)}] {nome_da_folha}, quadro {lugar}\n")
+                    if textos.get(segundo):
+                        saida.write(f"  tela: {textos[segundo]}\n")
+        info = {"curso": curso, "aula": aula, "gravada_em": _texto(momento), "tipo": SEGUNDOS_PEDIDOS,
+                "pedidos": len(segundos), "quadros": len(quadros), "folhas": len(folhas)}
+        with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
+            json.dump(info, saida, ensure_ascii=False, indent=1)
+        resultado.append((curso, aula, len(quadros), ""))
+    return resultado
+
+
 def aulas_guardadas():
     """Os nomes das pastas das aulas guardadas, das mais velhas às mais novas, sem a que ainda está sendo escrita."""
     if not os.path.isdir(PASTA_DAS_AULAS):
@@ -4459,8 +4590,8 @@ def guardar_a_aula(arquivo, curso, aula, fim, agora=None):
     """
     A aula gravada vira, na pasta das aulas, a fala (fala.txt) e as fotos da tela com o texto de cada uma (as folhas
     telas_NNN.jpg e o telas.txt, recortadas no vídeo da aula pelo lugar anotado na gravação, P331 1), com o aula.json só
-    de números (o curso e a aula pela posição, nunca o nome); o vídeo sai logo depois (P290 1: o disco não enche).
-    Devolve (pasta, aula.json).
+    de números (o curso e a aula pela posição, nunca o nome), e todos os segundos no vídeo leve, até o check (P337 1);
+    o vídeo gravado sai logo depois (P290 1: o disco não enche). Devolve (pasta, aula.json).
     """
     medidos = numeros(arquivo)
     momento = _agora(agora)
@@ -4470,12 +4601,15 @@ def guardar_a_aula(arquivo, curso, aula, fim, agora=None):
     recorte = recorte_do_player(arquivo)
     contagem = {}
     folhas, palavras, fotos = aula_para_o_claude(arquivo, pasta, recorte, numeros=contagem)
+    # P337 1: todos os segundos ficam no vídeo leve até o check (os MB dele, ou None sem ele).
+    todos = guardar_os_segundos(arquivo, curso, aula, recorte, agora)
     # As candidatas acima das fotos dizem que a aula chegou na trava do videos.FOTOS_POR_MINUTO.
     info = {"curso": int(curso), "aula": int(aula), "gravada_em": _texto(momento), "fim": fim,
             "segundos": medidos.get("segundos"), "som": medidos.get("som"), "brilho": medidos.get("brilho"),
             "folhas": folhas, "fotos": fotos, "fotos_candidatas": contagem.get("candidatas"),
             "fotos_repetidas": contagem.get("repetidas"), "recortada": bool(recorte),
-            "deitada": video_deitado(arquivo), "palavras": palavras, "problema": problema(medidos, palavras)}
+            "deitada": video_deitado(arquivo), "palavras": palavras, "problema": problema(medidos, palavras),
+            "todos_os_segundos": todos}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     apagar_a_gravacao(arquivo)
@@ -5071,9 +5205,28 @@ def _aulas(argumentos):
         return _ler_aulas(argumentos[1], argumentos[2])
     if argumentos[:1] in (["vistas"], ["refazer"]) and len(argumentos) == 2:
         return _conferir(argumentos[1], vistas=argumentos[0] == "vistas")
+    if argumentos[:1] == ["segundos"] and len(argumentos) == 2:
+        return _puxar(argumentos[1])
     print("uso: cursos_robo.py aulas contar | ultima | tem-lista | cifrado [ATE] | apagar ATE | ler ARQUIVO PASTA | "
-          "vistas AULAS | refazer AULAS (AULAS: 4:15,16;5:2-35)")
+          "vistas AULAS | refazer AULAS (AULAS: 4:15,16;5:2-35) | segundos PEDIDO (PEDIDO: 4:10:750-765,790)")
     return 2
+
+
+def _puxar(texto):
+    """Os segundos que o Claude pede pelo cursos_robo.yml (P337 1): o log diz só números."""
+    try:
+        feitos = puxar_os_segundos(texto)
+    except ValueError:
+        print(f"Os segundos vão como CURSO:AULA:SEGUNDOS, separados por ponto e vírgula, até {MAXIMO_DE_SEGUNDOS} "
+              "por trecho (ex.: 4:10:750-765,790;4:11:60).")
+        return 2
+    if not feitos:
+        print("Nenhum segundo pedido.")
+        return 2
+    for curso, aula, quantos, porque in feitos:
+        print(f"curso {curso}, aula {aula}: {quantos} segundo(s) na pasta das aulas"
+              + (f" ({porque})" if porque else ""))
+    return 0 if any(quantos for _curso, _aula, quantos, _porque in feitos) else 1
 
 
 def _conferir(texto, vistas):
