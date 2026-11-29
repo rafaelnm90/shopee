@@ -3164,10 +3164,11 @@ LINKS_POR_AULA = 20
 TELAS_DO_LINK = 6
 # O documento do Google desenha o texto na página, e a leitura da tela não traz nenhum nó com ele (no pacote do curso
 # de 29/11/2026, o link de dentro do documento da aula 6 do curso 5 ficou só com a propaganda do app por cima): cada
-# tela dele é lida na foto (_texto_pela_foto), rolando sem o embalo, até TELAS_DO_DOCUMENTO telas, porque ele costuma
-# ter muitas.
+# tela dele é lida na foto (_texto_pela_foto), rolando sem o embalo, até o fim (a tela que não muda mais) ou até
+# TELAS_DO_DOCUMENTO telas: o documento de uma aula passou de 40 telas. A leitura que para no limite, com o documento
+# ainda andando, fica marcada no resumo do link (no_limite), para o Claude saber que o fim faltou.
 DOCUMENTO_DESENHADO = re.compile(r"^https?://docs\.google\.com/(?:document|presentation|spreadsheets)/", re.I)
-TELAS_DO_DOCUMENTO = 40
+TELAS_DO_DOCUMENTO = 200
 ESPERA_DO_LINK = 20
 ESPERA_MINIMA_DO_LINK = 6
 VOLTAS_DO_LINK = 3
@@ -3584,7 +3585,7 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
             tela, info["mapa"] = _ler_o_mapa_mental(d, tela, pasta, numero, pausa, vigiar)
             # Na lista, o texto dos tópicos é lido rolando; com o zoom, os prints das partes já são o mapa.
             telas = TELAS_DO_MAPA if info["mapa"]["vista"] == "lista" else 1
-    textos, anterior = [], None
+    textos, anterior, chegou_ao_fim = [], None, False
     for tela_numero in range(1, telas + 1):
         porque = vigiar()
         if porque:
@@ -3600,6 +3601,7 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
             if atuais == anterior:
                 if pela_foto:
                     os.remove(foto)
+                chegou_ao_fim = True
                 break
         textos = juntar_os_textos(textos, atuais)
         if not pela_foto:
@@ -3613,6 +3615,8 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
         rolar_a_pagina(d, sem_embalo=desenhado)
         pausa(ESPERA_DA_ROLAGEM)
         tela = d.dump_hierarchy()
+    if desenhado and not chegou_ao_fim and not info["problema"] and info["telas"] >= telas:
+        info["no_limite"] = True
     pausar_o_que_toca(d, pausa)
     with open(os.path.join(pasta, f"link_{numero:02d}.txt"), "w", encoding="utf-8") as saida:
         saida.write(endereco + "\n\n" + "\n".join(textos) + "\n")
@@ -3633,6 +3637,8 @@ def resumo_do_link(item):
     partes = [f"{item.get('telas', 0)} tela(s)", f"{item.get('linhas', 0)} linha(s)"]
     if item.get("pela_foto"):
         partes.append(f"texto lido na foto em {item['pela_foto']} tela(s)")
+    if item.get("no_limite"):
+        partes.append(f"parou no limite de {item.get('telas', 0)} telas, sem chegar ao fim")
     if item.get("app") == "outro app":
         partes.append("abriu outro app")
     if item.get("avisos"):
