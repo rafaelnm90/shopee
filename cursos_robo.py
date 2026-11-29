@@ -3646,9 +3646,11 @@ def _ler_a_aula(d, pasta, pausa, vigiar):
 
 
 # Os comentários da aula (pedido do Rafael, 28/11/2026: ver tudo o que a aula tem, também o que os alunos perguntam e a
-# equipe responde), só lendo, depois do texto da aula: a aba Comentários é tocada, e nada mais (nunca a caixa de
-# escrever, o anexo, o curtir, o responder, a ordem ou o menu de cada comentário). O Chrome dá o texto inteiro de cada
-# comentário, também a parte do "Ver mais" e os que estão fora da tela (mapeado em 28/11/2026); a página rola até a
+# equipe responde), só lendo, depois do texto da aula: a aba Comentários é tocada e, em cada comentário cortado, o
+# "Ver mais" dele (pedido do Rafael, 28/11/2026, às 22:1x, vendo no celular a resposta que ficou cortada na tela), e
+# nada mais (nunca a caixa de escrever, o anexo, o curtir, o responder, a ordem ou o menu de cada comentário). O Chrome
+# já dava o texto inteiro de cada comentário, também a parte do "Ver mais" e os que estão fora da tela (mapeado em
+# 28/11/2026); com o toque, o comentário fica aberto também na tela, e o texto não depende disso. A página rola até a
 # lista parar de crescer, no máximo ROLAGENS_DOS_COMENTARIOS vezes. Ficam no comentarios.txt só os textos, na ordem,
 # com a resposta embaixo da pergunta; o nome de quem escreveu, as iniciais e a hora saem. O menu ⋮ embaixo do nome da
 # aula (Favoritar, Avaliar e Concluído) e a aba Anotações (as notas do próprio aluno) não têm material do curso: nunca
@@ -3664,6 +3666,7 @@ INICIAIS_DE_QUEM_ESCREVEU = re.compile(r"[A-ZÀ-Ý]{1,3}")
 RECUO_DA_RESPOSTA = 40
 MARCA_DA_RESPOSTA = "↳ "
 CLASSES_SEM_TEXTO_DO_COMENTARIO = ("Button", "Spinner", "EditText", "ToggleButton")
+VER_MAIS_DOS_COMENTARIOS = 40
 
 
 def comentarios_da_tela(xml):
@@ -3706,6 +3709,46 @@ def comentarios_da_tela(xml):
     return [(MARCA_DA_RESPOSTA if x > esquerda + RECUO_DA_RESPOSTA else "") + texto for x, texto in comentarios]
 
 
+def ver_mais_dos_comentarios(xml):
+    """
+    Os centros dos "Ver mais" dos comentários cortados à vista na aba Comentários (só os livres para o toque, longe do
+    Próximo e da bolha do chat), de cima para baixo; [] sem a aba aberta.
+    """
+    try:
+        raiz = ET.fromstring(xml or "")
+    except ET.ParseError:
+        return []
+    painel = next((no for no in raiz.iter("node") if (no.get("resource-id") or "").endswith(ID_DOS_COMENTARIOS)), None)
+    if painel is None:
+        return []
+    pontos = []
+    for no in painel.iter("node"):
+        dados = _no(no)
+        if dados and dados["clicavel"] and ROTULO_DO_VER_MAIS in (dados["texto"].strip(), dados["descricao"].strip()):
+            ponto = _centro(dados["caixa"])
+            if ponto not in pontos and _livre_para_tocar(xml, ponto):
+                pontos.append(ponto)
+    return sorted(pontos, key=lambda ponto: ponto[1])
+
+
+def _abrir_os_ver_mais(d, tela, pausa, ja_abertos):
+    """
+    Toca, um a um, os "Ver mais" dos comentários à vista (cada lugar uma vez, até VER_MAIS_DOS_COMENTARIOS na aula; o
+    texto abre e o resto da lista desce). (a tela depois dos toques, quantos foram tocados).
+    """
+    tocados, vistos = 0, set()
+    while ja_abertos + tocados < VER_MAIS_DOS_COMENTARIOS:
+        ponto = next((ponto for ponto in ver_mais_dos_comentarios(tela) if ponto not in vistos), None)
+        if not ponto:
+            break
+        vistos.add(ponto)
+        d.click(*ponto)
+        tocados += 1
+        pausa(1)
+        tela = d.dump_hierarchy()
+    return tela, tocados
+
+
 def _aba_dos_comentarios(tela):
     """O centro da aba Comentários quando ela está à vista e livre para o toque; None sem ela."""
     aba = next((no for no in _nos(tela) if no["id"].endswith(ID_DA_ABA_DOS_COMENTARIOS) and no["clicavel"]), None)
@@ -3730,12 +3773,14 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar):
         return 0, ""
     d.click(*ponto)
     pausa(ESPERA_DOS_COMENTARIOS)
-    comentarios, anterior = [], None
+    comentarios, anterior, abertos = [], None, 0
     for _ in range(ROLAGENS_DOS_COMENTARIOS + 1):
         porque = vigiar()
         if porque:
             return 0, porque
-        atuais = comentarios_da_tela(d.dump_hierarchy())
+        tela, tocados = _abrir_os_ver_mais(d, d.dump_hierarchy(), pausa, abertos)
+        abertos += tocados
+        atuais = comentarios_da_tela(tela)
         if atuais == anterior:
             break
         comentarios, anterior = juntar_os_textos(comentarios, atuais), atuais
