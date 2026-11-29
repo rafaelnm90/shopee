@@ -5600,13 +5600,15 @@ def apagar_a_parte(nome, ultima):
 
 # --- A noite da gravação (P289 1 a P295 1) ---
 # A unidade do systemd que o painel liga de madrugada (cursos_robo.py noite) grava as aulas da vez, uma a uma, com o
-# celular (a trava do robô) só para abrir e gravar a aula; a fala e as folhas de quadros saem num ajudante à parte,
-# com o celular livre, enquanto a aula seguinte grava. Para quando a madrugada acaba (3h45), o disco passa de 70%, o
-# robô pede o celular ou a gravação sai preta ou muda (P288 3); a aula que fica pela metade é apagada e volta depois,
-# inteira, do início (P295 1). Nada vai ao privado do Rafael de madrugada: o celular dele faria barulho.
+# celular (a trava do robô) só para abrir e gravar a aula; a fala e as folhas de quadros saem num ajudante à parte, na
+# unidade própria dele (UNIDADE_DO_AJUDANTE), com o celular livre, enquanto a aula seguinte grava. Para quando a
+# madrugada acaba (3h45), o disco passa de 70%, o robô pede o celular ou a gravação sai preta ou muda (P288 3); a aula
+# que fica pela metade é apagada e volta depois, inteira, do início (P295 1). Nada vai ao privado do Rafael de
+# madrugada: o celular dele faria barulho.
 REGISTRO_DO_CURSO = "curso"
 PROCESSO_DA_AULA = "aula do curso"
 PROCESSO_DA_NOITE = "noite do curso"
+PROCESSO_DO_AJUDANTE = "ajudante do curso"
 PASTA_DAS_GRAVACOES = os.path.expanduser("~/shopee_video/aulas_brutas")
 # Quantas aulas que não abrem, seguidas, fazem a noite parar (o site fora, o login que caiu): a seguinte tenta de novo.
 FALHAS_SEGUIDAS = 2
@@ -5648,64 +5650,139 @@ def pode_comecar_a_noite(agora=None):
             and disco_usado() < LIMITE_DO_DISCO and proxima_aula() is not None)
 
 
-class Ajudante:
-    """A fala e as folhas de quadros de cada aula gravada, uma de cada vez, à parte, com o celular livre."""
+# O ajudante lê as gravações na unidade própria dele, uma por vez, da mais velha à mais nova: a vez da gravação não
+# espera a leitura acabar, e o celular fica livre para a vez seguinte. Na aula longa (a de 3 h 11 min de 29/11/2026), a
+# leitura passou de 2 h depois do fim da gravação, e a vez seguinte esperava por ela com o celular parado. A fila é a
+# pasta das gravações: o .json ao lado do vídeo, escrito no fim da gravação, diz que ele está pronto para ler. A
+# unidade vive até TEMPO_DO_AJUDANTE e não começa outra leitura depois de LEITURAS_ATE (a aula lida pela metade
+# voltaria do início); a seguinte continua de onde ela parou. Com o mesmo peso de antes: uma leitura por vez, com a
+# prioridade baixa da gravação (Nice 10), e a gravação para com o disco acima de LIMITE_DO_DISCO.
+UNIDADE_DO_AJUDANTE = "curso-ajudante"
+TEMPO_DO_AJUDANTE = 24 * 3600
+LEITURAS_ATE = 12 * 3600
 
-    def __init__(self, guardar=None):
-        import queue
-        import threading
-        self.fila, self.problema, self.guardadas = queue.Queue(), "", 0
-        self._guardar = guardar or guardar_a_aula
-        self._linha = threading.Thread(target=self._trabalhar, daemon=True)
-        self._linha.start()
 
-    def _trabalhar(self):
-        while True:
-            item = self.fila.get()
-            if item is None:
-                return
-            arquivo, posicao, numero, fim = item
-            try:
-                _pasta, info = self._guardar(arquivo, posicao, numero, fim)
-            except Exception as e:
-                info = {"problema": f"a aula não foi lida ({type(e).__name__})"}
-            apagar_a_gravacao(arquivo)
-            if info.get("problema"):
-                # Preta ou muda: o player não deixa gravar (P288 3); a aula volta a ficar por gravar, e a noite para.
-                self.problema = self.problema or info["problema"]
-                desmarcar_a_aula(posicao, numero)
-                registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "não serviu",
-                                             f"{qual_aula(posicao, numero)}: {info['problema']}", ok=False)
-            else:
-                self.guardadas += 1
-                registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "guardada",
-                                             qual_aula(posicao, numero), ok=True)
-
-    def mandar(self, arquivo, posicao, numero, fim):
-        """A aula gravada vai para a fila; o .json ao lado do vídeo deixa a noite seguinte ler a que ficou na fila."""
-        with open(arquivo + ".json", "w", encoding="utf-8") as saida:
-            json.dump({"posicao": posicao, "numero": numero, "fim": fim}, saida)
-        self.fila.put((arquivo, posicao, numero, fim))
-
-    def mandar_as_que_ficaram(self):
-        """As gravações de uma noite que acabou antes de lê-las (a unidade parada no meio) voltam para a fila."""
-        if not os.path.isdir(PASTA_DAS_GRAVACOES):
-            return 0
-        voltaram = 0
-        for nome in sorted(os.listdir(PASTA_DAS_GRAVACOES)):
-            caminho = os.path.join(PASTA_DAS_GRAVACOES, nome)
-            if not nome.endswith(".mkv") or not os.path.exists(caminho + ".json"):
-                continue
+def gravacoes_esperando():
+    """As gravações prontas para ler, da mais velha à mais nova: [(o caminho do vídeo, o que o .json diz)]."""
+    if not os.path.isdir(PASTA_DAS_GRAVACOES):
+        return []
+    prontas = []
+    for nome in sorted(os.listdir(PASTA_DAS_GRAVACOES)):
+        caminho = os.path.join(PASTA_DAS_GRAVACOES, nome)
+        if not nome.endswith(".mkv") or not os.path.exists(caminho + ".json"):
+            continue
+        try:
             with open(caminho + ".json", encoding="utf-8") as entrada:
                 dados = json.load(entrada)
-            self.fila.put((caminho, dados["posicao"], dados["numero"], dados["fim"]))
-            voltaram += 1
-        return voltaram
+        except (OSError, ValueError):
+            continue
+        prontas.append((caminho, dados))
+    return prontas
+
+
+def ler_a_gravacao(arquivo, posicao, numero, fim, guardar=None):
+    """A fala e as folhas de quadros de uma aula gravada (guardar_a_aula), e a gravação apagada. Devolve o problema."""
+    try:
+        _pasta, info = (guardar or guardar_a_aula)(arquivo, posicao, numero, fim)
+    except Exception as e:
+        info = {"problema": f"a aula não foi lida ({type(e).__name__})"}
+    apagar_a_gravacao(arquivo)
+    if info.get("problema"):
+        # Preta ou muda: o player não deixa gravar (P288 3); a aula volta a ficar por gravar, e a vez que grava para
+        # (FilaDoAjudante.problema).
+        desmarcar_a_aula(posicao, numero)
+        _anotar(problema_da_leitura=info["problema"], problema_da_leitura_em=_texto(_agora()))
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "não serviu",
+                                     f"{qual_aula(posicao, numero)}: {info['problema']}", ok=False)
+        return info["problema"]
+    registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "guardada", qual_aula(posicao, numero),
+                                 ok=True)
+    return ""
+
+
+def ler_as_gravacoes(guardar=None, relogio=None):
+    """
+    O ajudante (cursos_robo.py ajudante, na UNIDADE_DO_AJUDANTE): lê as gravações que esperam, da mais velha à mais
+    nova, até não sobrar nenhuma, também as que chegam enquanto ele lê. Devolve quantas leu.
+    """
+    relogio = relogio or time.monotonic
+    comeco, lidas = relogio(), set()
+    while relogio() - comeco < LEITURAS_ATE:
+        # A gravação que não saiu da pasta (o apagar que falhou) não é lida de novo: a seguinte segue.
+        esperando = [(caminho, dados) for caminho, dados in gravacoes_esperando() if caminho not in lidas]
+        if not esperando:
+            break
+        caminho, dados = esperando[0]
+        lidas.add(caminho)
+        ler_a_gravacao(caminho, dados["posicao"], dados["numero"], dados["fim"], guardar)
+    return len(lidas)
+
+
+def _rodar(argumentos):
+    try:
+        return subprocess.run(argumentos, capture_output=True, timeout=60).returncode
+    except (OSError, subprocess.SubprocessError):
+        return 1
+
+
+def ligar_o_ajudante(rodar=None):
+    """
+    Liga a unidade do ajudante quando há gravação esperando e ela não roda (o nome da unidade não deixa duas juntas).
+    A vez que grava chama a cada aula; o painel, com a gravação parada (as que sobraram de uma vez que acabou antes
+    de ler as dela). Devolve True quando ligou.
+    """
+    if not gravacoes_esperando():
+        return False
+    rodar = rodar or _rodar
+    if rodar(["systemctl", "is-active", "--quiet", UNIDADE_DO_AJUDANTE]) == 0:
+        return False
+    pasta = os.path.dirname(os.path.abspath(__file__))
+    ligou = rodar([
+        "sudo", "-n", "systemd-run", f"--unit={UNIDADE_DO_AJUDANTE}", "--collect", "--quiet", f"--uid={os.getuid()}",
+        f"--working-directory={pasta}", f"--property=RuntimeMaxSec={TEMPO_DO_AJUDANTE}", "--property=Nice=10",
+        "--property=SyslogIdentifier=curso_ajudante", "--setenv=PYTHONUNBUFFERED=1", sys.executable,
+        os.path.join(pasta, "cursos_robo.py"), "ajudante"]) == 0
+    registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DO_AJUDANTE, "ligado" if ligou else "não ligou",
+                                 ok=ligou)
+    return ligou
+
+
+class FilaDoAjudante:
+    """
+    O lado da vez que grava: cada aula gravada fica na pasta, com o .json ao lado, e o ajudante a lê na unidade dele
+    (ligar_o_ajudante); a vez nunca espera a leitura.
+    """
+
+    def __init__(self, ligar=None):
+        self._ligar = ligar or ligar_o_ajudante
+        self._comeco = _texto(_agora())
+
+    def ligar(self):
+        """As gravações que esperam (também as de uma vez de antes) ganham o ajudante, se ele não roda."""
+        self._ligar()
+
+    def mandar(self, arquivo, posicao, numero, fim):
+        with open(arquivo + ".json", "w", encoding="utf-8") as saida:
+            json.dump({"posicao": posicao, "numero": numero, "fim": fim}, saida)
+        self._ligar()
+
+    @property
+    def problema(self):
+        """A gravação preta ou muda que o ajudante leu desde o começo desta vez ("" sem nenhuma)."""
+        estado = estado_da_noite()
+        if (estado.get("problema_da_leitura_em") or "") >= self._comeco:
+            return estado.get("problema_da_leitura") or ""
+        return ""
+
+    @property
+    def guardadas(self):
+        """As aulas que o ajudante guardou desde o começo desta vez (as desta vez e as que sobraram de antes)."""
+        return len(registro_processos.sequencia(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, self._comeco,
+                                                resultado="guardada"))
 
     def acabar(self):
-        """Espera as aulas da fila serem lidas."""
-        self.fila.put(None)
-        self._linha.join()
+        """A vez acaba sem esperar a leitura: o ajudante segue na unidade dele."""
+        self._ligar()
 
 
 # No fim do vídeo, o site pode passar sozinho para a aula seguinte (o teste de dia de 23/11/2026, às 23:06; na noite de
@@ -5804,8 +5881,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
     if not CURSO_EM_ANDAMENTO:
         return "sem curso por gravar"
     os.makedirs(PASTA_DAS_GRAVACOES, exist_ok=True)
-    ajudante = ajudante or Ajudante()
-    ajudante.mandar_as_que_ficaram()
+    ajudante = ajudante or FilaDoAjudante()
     gravadas = metade = falhas = sem_video = 0
     motivo = "nenhuma aula por gravar"
     aberta, pular, com_caso, voltas = None, set(), False, 0
@@ -5816,6 +5892,9 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                 # Nenhuma noite grava tantas aulas: o site fez a noite girar sem sair do lugar.
                 motivo = f"a noite passou de {VOLTAS_DA_NOITE} voltas"
                 break
+            # A cada aula, as gravações que esperam (também as de uma vez de antes) ganham o ajudante, se ele não roda:
+            # o que acabou de ler e saiu na mesma hora em que chegou outra não a deixa esperando.
+            ajudante.ligar()
             if ajudante.problema:
                 motivo = ajudante.problema
                 break
@@ -6093,7 +6172,10 @@ def main(argumentos):
     if argumentos == ["noite"]:
         print(noite())
         return 0
-    print("uso: cursos_robo.py instalar | estado | aulas ... | noite")
+    if argumentos == ["ajudante"]:
+        print(f"{ler_as_gravacoes()} gravação(ões) lida(s)")
+        return 0
+    print("uso: cursos_robo.py instalar | estado | aulas ... | noite | ajudante")
     return 2
 
 

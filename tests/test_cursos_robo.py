@@ -2132,8 +2132,8 @@ class AjudanteNaHora:
         # Os nomes dos vídeos recebidos: o de verdade os apaga depois de ler; este os deixa na pasta.
         self.arquivos = []
 
-    def mandar_as_que_ficaram(self):
-        return 0
+    def ligar(self):
+        pass
 
     def mandar(self, arquivo, posicao, numero, fim):
         self.lidas.append((posicao, numero, fim))
@@ -5523,35 +5523,128 @@ def test_o_robo_que_pede_o_celular_no_teste_de_dia_tem_o_celular_na_hora(teste_d
     assert teste_de_dia.lidas == [] and teste_de_dia.casos == [(cursos_robo.NAO_TOCOU, "teste da gravação")]
 
 
-def test_o_ajudante_le_as_aulas_a_parte_e_as_que_ficaram_da_noite_anterior(bm, monkeypatch, tmp_path):
+def _gravacao_esperando(pasta, nome, numero):
+    """Uma gravação pronta para o ajudante: o vídeo e o .json que o fim da gravação escreve ao lado."""
+    video = pasta / nome
+    video.write_bytes(b"aula")
+    (pasta / (nome + ".json")).write_text(json.dumps({"posicao": 4, "numero": numero, "fim": "o vídeo parou"}))
+    return str(video)
+
+
+def test_o_ajudante_le_as_gravacoes_que_esperam_na_unidade_dele(bm, monkeypatch, tmp_path):
     brutas = tmp_path / "brutas"
     brutas.mkdir()
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(brutas))
     _lista_no_mapa(4)
-    for numero in (1, 2):
+    for numero in (1, 2, 3):
         cursos_robo.anotar_a_aula_gravada(4, numero)
     lidas = []
 
     def guardar(arquivo, posicao, numero, fim):
         lidas.append((posicao, numero))
+        if numero == 2:
+            # A que chega enquanto o ajudante lê (a vez seguinte gravando) também é lida, na mesma unidade.
+            _gravacao_esperando(brutas, "20261124-013000.mkv", 3)
         return None, {"problema": "o som saiu mudo" if numero == 2 else ""}
 
-    # A gravação que ficou na fila de uma noite parada no meio (o .json ao lado) é lida na seguinte.
-    sobra = brutas / "20261124-010000.mkv"
-    sobra.write_bytes(b"aula")
-    (brutas / "20261124-010000.mkv.json").write_text('{"posicao": 4, "numero": 1, "fim": "o vídeo parou"}')
-    ajudante = cursos_robo.Ajudante(guardar=guardar)
-    assert ajudante.mandar_as_que_ficaram() == 1
-    nova = brutas / "20261124-012000.mkv"
-    nova.write_bytes(b"aula")
-    ajudante.mandar(str(nova), 4, 2, "o vídeo parou")
-    ajudante.acabar()
-    assert lidas == [(4, 1), (4, 2)] and ajudante.guardadas == 1 and ajudante.problema == "o som saiu mudo"
-    assert os.listdir(brutas) == []
-    # A muda volta a ficar por gravar; a outra continua gravada.
+    # A que sobrou de uma vez de antes e a desta; o vídeo ainda sem o .json está gravando e fica.
+    _gravacao_esperando(brutas, "20261124-010000.mkv", 1)
+    _gravacao_esperando(brutas, "20261124-012000.mkv", 2)
+    (brutas / "20261124-014000.mkv").write_bytes(b"gravando")
+    assert [dados["numero"] for _caminho, dados in cursos_robo.gravacoes_esperando()] == [1, 2]
+    assert cursos_robo.ler_as_gravacoes(guardar=guardar) == 3
+    assert lidas == [(4, 1), (4, 2), (4, 3)] and os.listdir(brutas) == ["20261124-014000.mkv"]
+    # A muda volta a ficar por gravar, e o problema fica no banco para a vez que grava parar.
     assert cursos_robo.proxima_aula() == (4, 2)
+    assert cursos_robo.estado_da_noite()["problema_da_leitura"] == "o som saiu mudo"
     assert _registro_das_aulas() == [("guardada", "curso 4, aula 1"),
-                                     ("não serviu", "curso 4, aula 2: o som saiu mudo")]
+                                     ("não serviu", "curso 4, aula 2: o som saiu mudo"),
+                                     ("guardada", "curso 4, aula 3")]
+
+
+def test_o_ajudante_nao_le_duas_vezes_a_gravacao_que_nao_saiu_da_pasta(bm, monkeypatch, tmp_path):
+    # O apagar que falha (o arquivo preso) deixaria a mesma gravação na fila para sempre: cada uma é lida uma vez por
+    # unidade, e o ajudante acaba.
+    brutas = tmp_path / "brutas"
+    brutas.mkdir()
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(brutas))
+    monkeypatch.setattr(cursos_robo, "apagar_a_gravacao", lambda arquivo: None)
+    _lista_no_mapa(4)
+    _gravacao_esperando(brutas, "20261124-010000.mkv", 1)
+    lidas = []
+    assert cursos_robo.ler_as_gravacoes(guardar=lambda *a: lidas.append(a[2]) or (None, {})) == 1
+    assert lidas == [1]
+    # Passado o tempo das leituras, a unidade não começa outra: a seguinte continua de onde ela parou.
+    relogio = iter([0, cursos_robo.LEITURAS_ATE + 1])
+    assert cursos_robo.ler_as_gravacoes(guardar=lambda *a: (None, {}), relogio=lambda: next(relogio)) == 0
+
+
+def test_o_ajudante_liga_numa_unidade_propria_so_com_gravacao_esperando(bm, monkeypatch, tmp_path):
+    brutas = tmp_path / "brutas"
+    brutas.mkdir()
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(brutas))
+    pedidos, ativa = [], [False]
+
+    def rodar(argumentos):
+        pedidos.append(argumentos)
+        if "is-active" in argumentos:
+            return 0 if ativa[0] else 3
+        return 0
+
+    # Sem gravação esperando, nem pergunta ao systemd.
+    assert not cursos_robo.ligar_o_ajudante(rodar) and pedidos == []
+    _gravacao_esperando(brutas, "20261124-010000.mkv", 1)
+    assert cursos_robo.ligar_o_ajudante(rodar)
+    criar = pedidos[-1]
+    assert criar[:3] == ["sudo", "-n", "systemd-run"] and "--unit=curso-ajudante" in criar
+    assert "--property=Nice=10" in criar and criar[-1] == "ajudante" and criar[-2].endswith("cursos_robo.py")
+    assert f"--property=RuntimeMaxSec={cursos_robo.TEMPO_DO_AJUDANTE}" in criar
+    # Já rodando, não liga outra (o nome da unidade é um só).
+    pedidos.clear()
+    ativa[0] = True
+    assert not cursos_robo.ligar_o_ajudante(rodar) and len(pedidos) == 1
+    from conftest import consultar
+    assert consultar("SELECT resultado, ok FROM registro_processos WHERE processo = 'ajudante do curso'") == (
+        "ligado", 1)
+
+
+def test_a_vez_nao_espera_a_leitura_das_gravacoes(noite_do_curso, monkeypatch):
+    # 29/11/2026: a aula de 3 h 11 min terminou de gravar às 13:40, e às 15:50 o servidor ainda lia a fala e as fotos
+    # dela; a vez seguinte esperava a leitura, e o celular ficou parado. A vez só grava: cada aula fica na pasta com
+    # o .json ao lado, o ajudante é ligado na unidade dele, e a vez acaba sem esperar nada.
+    _lista_no_mapa(4)
+    ligadas = []
+    from datetime import datetime, timedelta
+    from fuso import fuso_horario
+    # Um minuto a cada olhada no relógio: cada gravação ganha o nome dela (na vida real, cada uma leva minutos).
+    minutos = iter(range(10_000))
+    comeco = datetime(2026, 11, 29, 10, 0, tzinfo=fuso_horario)
+    monkeypatch.setattr(cursos_robo, "_agora", lambda agora=None: agora or comeco + timedelta(minutes=next(minutos)))
+    monkeypatch.setattr(cursos_robo, "ligar_o_ajudante", lambda rodar=None: ligadas.append(True) or False)
+    monkeypatch.setattr(cursos_robo, "guardar_a_aula",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("a vez não lê a gravação")))
+    resumo = noite_do_curso(_curso_da_noite(), None)
+    assert resumo.startswith("3 aula(s) gravada(s), 0 guardada(s), 0 pela metade, 1 sem vídeo guardada(s)")
+    assert [dados["numero"] for _caminho, dados in cursos_robo.gravacoes_esperando()] == [1, 2, 4]
+    assert len(ligadas) >= 3
+
+
+def test_a_gravacao_preta_lida_pelo_ajudante_para_a_vez_que_grava(noite_do_curso, monkeypatch):
+    # P288 3: o ajudante, na unidade dele, anota no banco a gravação preta ou muda; a vez que começou antes dela para
+    # na aula seguinte. O problema de uma vez de antes não para a de agora.
+    _lista_no_mapa(4)
+    cursos_robo._anotar(problema_da_leitura="a imagem saiu preta", problema_da_leitura_em="2000-01-01 00:00:00")
+    fila = cursos_robo.FilaDoAjudante(ligar=lambda: False)
+    assert fila.problema == ""
+
+    def ligar():
+        if cursos_robo.gravacoes_esperando():
+            cursos_robo._anotar(problema_da_leitura="a imagem saiu preta",
+                                problema_da_leitura_em=cursos_robo._texto(cursos_robo._agora()))
+        return False
+
+    resumo = noite_do_curso(_curso_da_noite(), cursos_robo.FilaDoAjudante(ligar=ligar))
+    assert resumo.endswith("parou: a imagem saiu preta") and noite_do_curso.gravadas == ["Aula um"]
 
 
 def test_o_modulo_que_a_rolagem_passou_por_cima_da_caixa_volta_e_e_aberto():
