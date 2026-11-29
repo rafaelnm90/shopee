@@ -3724,7 +3724,11 @@ VER_MAIS_DOS_COMENTARIOS = 300
 def comentarios_da_tela(xml):
     """
     Os comentários da aba Comentários, na ordem da página, também os fora da tela: ["texto", "↳ resposta"], sem o nome
-    de quem escreveu, as iniciais, a hora, a ordem (Recentes) e os botões. [] sem a aba aberta.
+    de quem escreveu, as iniciais, a hora, a ordem (Recentes) e os botões. [] sem a aba aberta. Na lista que rola por
+    dentro de uma caixa, cada comentário (e cada resposta) é um bloco só dele, e o texto é o que vem depois da hora no
+    bloco: o comentário cortado no alto da tela, sem a hora, fica para a leitura em que ele aparece inteiro, e as
+    iniciais e o nome do comentário seguinte nunca entram no de cima (na aula 10 do curso 4, em 29/11/2026, as iniciais
+    do seguinte, em letra minúscula e maiúscula, entraram no fim de uma resposta).
     """
     try:
         raiz = ET.fromstring(xml or "")
@@ -3737,12 +3741,28 @@ def comentarios_da_tela(xml):
     for no in painel.iter("node"):
         if (no.get("class") or "").rsplit(".", 1)[-1] in CLASSES_SEM_TEXTO_DO_COMENTARIO:
             em_botao.update(id(filho) for filho in no.iter("node"))
-    pecas = []
-    for no in painel.iter("node"):
-        dados = _no(no) if id(no) not in em_botao else None
-        texto = "\n".join(linha.strip() for linha in (no.get("text") or "").strip().splitlines())
-        if dados and texto and dados["classe"] in ("TextView", "View") and (not pecas or pecas[-1][1] != texto):
-            pecas.append((dados["caixa"][0], texto))
+
+    def pecas_de(elemento):
+        pecas = []
+        for no in elemento.iter("node"):
+            dados = _no(no) if id(no) not in em_botao else None
+            texto = "\n".join(linha.strip() for linha in (no.get("text") or "").strip().splitlines())
+            if dados and texto and dados["classe"] in ("TextView", "View") and (not pecas or pecas[-1][1] != texto):
+                pecas.append((dados["caixa"][0], texto))
+        return pecas
+
+    caixa = next((no for no in painel.iter("node") if no is not painel and no.get("scrollable") == "true"), None)
+    if caixa is not None:
+        comentarios = []
+        for bloco in caixa.findall("node"):
+            pecas = pecas_de(bloco)
+            hora = next((numero for numero, (_x, texto) in enumerate(pecas) if HORA_DO_COMENTARIO.fullmatch(texto)),
+                        None)
+            corpo = pecas[hora + 1:] if hora is not None else []
+            if corpo:
+                comentarios.append((corpo[0][0], "\n".join(texto for _x, texto in corpo)))
+        return _com_a_marca_da_resposta(comentarios)
+    pecas = pecas_de(painel)
     horas = [numero for numero, (_x, texto) in enumerate(pecas) if HORA_DO_COMENTARIO.fullmatch(texto)]
     comentarios = []
     for vez, numero in enumerate(horas):
@@ -3755,10 +3775,28 @@ def comentarios_da_tela(xml):
         corpo = pecas[numero + 1:fim]
         if corpo:
             comentarios.append((corpo[0][0], "\n".join(texto for _x, texto in corpo)))
+    return _com_a_marca_da_resposta(comentarios)
+
+
+def _com_a_marca_da_resposta(comentarios):
+    """[(x do texto, texto)] → ["texto", "↳ resposta"]: a resposta vem mais à direita que o comentário."""
     if not comentarios:
         return []
     esquerda = min(x for x, _texto in comentarios)
     return [(MARCA_DA_RESPOSTA if x > esquerda + RECUO_DA_RESPOSTA else "") + texto for x, texto in comentarios]
+
+
+def juntar_os_comentarios(lidos, novos):
+    """
+    Os comentários da tela seguinte depois dos já lidos, sem repetir os que as duas mostram. O comentário que passava
+    do pé da tela vem sem o pedaço de fora (o Chrome só dá o que está na tela) e, na tela seguinte, inteiro: os dois são
+    o mesmo, e fica o mais longo. A parte em comum é a maior possível, com todos os comentários dela batendo.
+    """
+    for tamanho in range(min(len(lidos), len(novos)), 0, -1):
+        pares = list(zip(lidos[len(lidos) - tamanho:], novos[:tamanho]))
+        if all(lido.startswith(novo) or novo.startswith(lido) for lido, novo in pares):
+            return lidos[:len(lidos) - tamanho] + [max(par, key=len) for par in pares] + novos[tamanho:]
+    return lidos + novos
 
 
 def _lista_dos_comentarios(xml):
@@ -3831,11 +3869,21 @@ def ver_mais_dos_comentarios(xml):
     return sorted(pontos, key=lambda ponto: ponto[1])
 
 
+def _marcar_o_ver_mais(estados, texto, rotulo):
+    """
+    Guarda em estados o "Ver mais" ou o "Ver menos" do comentário pelo texto dele; o aberto fica aberto. O comentário
+    cortado no pé da tela (o começo do texto) e o mesmo inteiro, na tela seguinte, são um só, guardado pelo inteiro.
+    """
+    chave = next((outra for outra in estados if outra.startswith(texto) or texto.startswith(outra)), texto)
+    antes = estados.pop(chave, None)
+    estados[max(chave, texto, key=len)] = ROTULO_DO_VER_MENOS if ROTULO_DO_VER_MENOS in (antes, rotulo) else rotulo
+
+
 def _anotar_os_ver_mais(tela, estados):
-    """Guarda em estados, pelo texto de cada comentário, o "Ver mais" ou o "Ver menos" dele; o aberto fica aberto."""
+    """Guarda em estados, pelo texto de cada comentário, o "Ver mais" ou o "Ver menos" dele (_marcar_o_ver_mais)."""
     for rotulo, _caixa, texto in botoes_ver_dos_comentarios(tela):
-        if texto and estados.get(texto) != ROTULO_DO_VER_MENOS:
-            estados[texto] = rotulo
+        if texto:
+            _marcar_o_ver_mais(estados, texto, rotulo)
 
 
 def _abrir_os_ver_mais(d, tela, pausa, ja_abertos, estados=None):
@@ -3860,9 +3908,10 @@ def _abrir_os_ver_mais(d, tela, pausa, ja_abertos, estados=None):
         pausa(1)
         tela = d.dump_hierarchy()
         _anotar_os_ver_mais(tela, estados)
-        if texto and not any(rotulo == ROTULO_DO_VER_MAIS and outro == texto
+        if texto and not any(rotulo == ROTULO_DO_VER_MAIS and outro and (outro.startswith(texto) or
+                                                                         texto.startswith(outro))
                              for rotulo, _caixa, outro in botoes_ver_dos_comentarios(tela)):
-            estados[texto] = ROTULO_DO_VER_MENOS
+            _marcar_o_ver_mais(estados, texto, ROTULO_DO_VER_MENOS)
     return tela, tocados
 
 
@@ -3927,7 +3976,7 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar):
             return 0, porque, sem_ver_mais
         tela, tocados = _abrir_os_ver_mais(d, tela, pausa, abertos, estados)
         abertos += tocados
-        comentarios = juntar_os_textos(comentarios, comentarios_da_tela(tela))
+        comentarios = juntar_os_comentarios(comentarios, comentarios_da_tela(tela))
         if paradas >= PARADAS_DA_LISTA:
             break
         antes = _retrato_dos_comentarios(tela)
