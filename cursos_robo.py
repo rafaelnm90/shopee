@@ -2509,6 +2509,8 @@ SEM_O_BOTAO_DA_TELA_CHEIA = "sem o botão da tela cheia à vista"
 BOTAO_FORA_DO_LUGAR = "o botão da tela cheia fora do lugar livre"
 # O que deitar devolve sem ter tocado em nada: a gravação de antes segue, sem começar de novo.
 SEM_MEXER_NA_TELA = (SEM_O_BOTAO_DA_TELA_CHEIA, BOTAO_FORA_DO_LUGAR)
+# A aula da vez é uma videoaula: na subida até o player, o alto dela é o player inteiro na tela (alto_da_aula).
+AULA_COM_VIDEO = {"nome": "", "segundos": 1}
 
 
 def botao_da_tela_cheia(xml, sair=False):
@@ -2532,6 +2534,12 @@ def entrar_na_tela_cheia(d, pausa=None):
     """
     pausa = pausa or time.sleep
     xml = d.dump_hierarchy()
+    if not player_inteiro_na_tela(xml):
+        # A página pode descer sozinha depois do play: na noite de 28/11/2026, a da aula 5 do curso 4 desceu até os
+        # comentários um segundo depois dele, e o player ficou fora da tela a aula toda. Com o vídeo pausado, ela sobe
+        # até o player inteiro antes do botão.
+        subir_ate_o_alto(d, AULA_COM_VIDEO, pausa)
+        xml = d.dump_hierarchy()
     ponto = botao_da_tela_cheia(xml)
     if not ponto:
         return SEM_O_BOTAO_DA_TELA_CHEIA
