@@ -2793,17 +2793,23 @@ def _no_da_tela(classe, texto="", caixa=(0, 0, 10, 10), rid="", clicavel=False, 
             f'clickable="{"true" if clicavel else "false"}" bounds="[{x1},{y1}][{x2},{y2}]">{filhos}</node>')
 
 
-def _comentario(iniciais, nome, hora, corpo, x, y):
-    """Um comentário da aba Comentários como o Chrome o mostra (28/11/2026): iniciais, nome, hora e o texto inteiro."""
+def _comentario(iniciais, nome, hora, corpo, x, y, ver="Ver mais"):
+    """
+    Um comentário da aba Comentários como o Chrome o mostra (28/11/2026): iniciais, nome, hora, o texto inteiro e o "Ver
+    mais" (aberto, "Ver menos").
+    """
     return (_no_da_tela("widget.TextView", iniciais, (x - 87, y, x - 63, y + 45))
             + _no_da_tela("widget.TextView", nome, (x, y - 23, x + 300, y + 30))
             + _no_da_tela("widget.TextView", hora, (x + 336, y - 18, x + 500, y + 21))
             + _no_da_tela("widget.TextView", corpo, (x, y + 24, 1013, y + 230))
-            + _no_da_tela("widget.Button", "Ver mais", (x, y + 230, x + 147, y + 300), clicavel=True))
+            + _no_da_tela("widget.Button", ver, (x, y + 230, x + 147, y + 300), clicavel=True))
 
 
-def _pagina_com_comentarios(comentarios, aberta=True):
-    """A página da aula no Chrome com as abas e, com a de Comentários aberta, a lista: [(resposta, corpo)]."""
+def _pagina_com_comentarios(comentarios, aberta=True, abertos=()):
+    """
+    A página da aula no Chrome com as abas e, com a de Comentários aberta, a lista: [(resposta, corpo)]; abertos: os
+    números dos comentários com o "Ver mais" já tocado.
+    """
     abas = (_no_da_tela("view.View", "Módulos", (60, 765, 336, 957), "radix-_r_m_-trigger-modules", True)
             + _no_da_tela("view.View", "Comentários", (393, 765, 685, 957), "radix-_r_m_-trigger-coments", True)
             + _no_da_tela("view.View", "Anotações", (742, 765, 1021, 957), "radix-_r_m_-trigger-notes", True))
@@ -2817,7 +2823,8 @@ def _pagina_com_comentarios(comentarios, aberta=True):
         for numero, (resposta, corpo) in enumerate(comentarios):
             x = 280 if resposta else 160
             itens += _no_da_tela("widget.Button", "", (958, y - 20, 1013, y + 35), f"radix-menu-{numero}", True)
-            itens += _comentario("AB", f"Pessoa {numero}", "há 2 meses", corpo, x, y)
+            itens += _comentario("AB", f"Pessoa {numero}", "há 2 meses", corpo, x, y,
+                                 "Ver menos" if numero in abertos else "Ver mais")
             if not resposta:
                 itens += _no_da_tela("widget.Spinner", "", (160, y + 300, 375, y + 360), clicavel=True,
                                      filhos=_no_da_tela("widget.TextView", "Recentes", (160, y + 300, 333, y + 360)))
@@ -2854,18 +2861,22 @@ class AulaComComentarios:
 
     def __init__(self, comentarios, com_a_aba=True):
         self.comentarios, self.com_a_aba = comentarios, com_a_aba
-        self.aberta, self.toques, self.rolagens = False, [], 0
+        self.aberta, self.toques, self.rolagens, self.abertos = False, [], 0, set()
 
     def dump_hierarchy(self):
         if not self.com_a_aba:
             return "<hierarchy/>"
         vistos = self.comentarios[:2] if self.rolagens < 1 else self.comentarios
-        return _pagina_com_comentarios(vistos, aberta=self.aberta).replace("\n", "&#10;")
+        return _pagina_com_comentarios(vistos, aberta=self.aberta, abertos=self.abertos).replace("\n", "&#10;")
 
     def click(self, x, y):
         self.toques.append((x, y))
         if 393 <= x <= 685 and 765 <= y <= 957:
             self.aberta = True
+        for numero, (resposta, _corpo) in enumerate(self.comentarios):
+            esquerda, alto = (280 if resposta else 160), 1350 + 420 * numero + 230
+            if esquerda <= x <= esquerda + 147 and alto <= y <= alto + 70:
+                self.abertos.add(numero)
 
     def swipe(self, *args):
         self.rolagens += 1
@@ -2878,7 +2889,8 @@ def test_os_comentarios_da_aula_so_lendo_no_comentarios_txt(tmp_path):
     aula = AulaComComentarios(comentarios)
     feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda segundos: None, lambda: "")
     assert feito == (3, "")
-    assert aula.toques == [(539, 861)] and aula.rolagens == 2
+    # O "Ver mais" do comentário à vista também (pedido do Rafael, 28/11/2026, 22:1x); o que está atrás do Próximo, não.
+    assert aula.toques == [(539, 861), (233, 1615)] and aula.rolagens == 2 and aula.abertos == {0}
     texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
     assert texto.endswith("Quantas aulas tem o curso todo?\n\n↳ Bom dia! No módulo 1 são 3 aulas e no 2, mais "
                           "16.\n\nAtenciosamente,\nEquipe do curso\n\nA planilha da aula 3 está no material?\n")
@@ -2890,6 +2902,28 @@ def test_os_comentarios_da_aula_so_lendo_no_comentarios_txt(tmp_path):
     parada = AulaComComentarios(comentarios)
     assert cursos_robo._ler_os_comentarios(parada, str(tmp_path), lambda s: None, lambda: "o robô pediu o celular") == (
         0, "o robô pediu o celular")
+
+
+def test_so_o_ver_mais_dos_comentarios_a_vista_e_tocado():
+    # Pedido do Rafael (28/11/2026, 22:1x, com a foto do celular): o comentário cortado na tela abre pelo "Ver mais".
+    # Só ele, exato, dentro da aba Comentários: nunca a caixa de escrever, a ordem (Recentes), o menu de cada um, o
+    # "Ver menos" do já aberto ou o "Ver mais" atrás do Próximo.
+    tela = _pagina_com_comentarios(COMENTARIOS_DA_AULA).replace("\n", "&#10;")
+    assert cursos_robo.ver_mais_dos_comentarios(tela) == [(233, 1615)]
+    aberto = _pagina_com_comentarios(COMENTARIOS_DA_AULA, abertos={0}).replace("\n", "&#10;")
+    assert cursos_robo.ver_mais_dos_comentarios(aberto) == []
+    assert cursos_robo.ver_mais_dos_comentarios(_pagina_com_comentarios(COMENTARIOS_DA_AULA, aberta=False)) == []
+    assert cursos_robo.ver_mais_dos_comentarios("") == []
+    # O texto do comentário não muda com ele aberto (o Chrome já dava o texto inteiro).
+    assert cursos_robo.comentarios_da_tela(aberto) == cursos_robo.comentarios_da_tela(tela)
+    # No máximo VER_MAIS_DOS_COMENTARIOS na aula, e cada lugar uma vez só por tela.
+    aula = AulaComComentarios(COMENTARIOS_DA_AULA)
+    aula.aberta = True
+    tela, tocados = cursos_robo._abrir_os_ver_mais(aula, aula.dump_hierarchy(), lambda s: None,
+                                                   cursos_robo.VER_MAIS_DOS_COMENTARIOS)
+    assert tocados == 0 and aula.toques == []
+    tela, tocados = cursos_robo._abrir_os_ver_mais(aula, aula.dump_hierarchy(), lambda s: None, 0)
+    assert tocados == 1 and aula.toques == [(233, 1615)] and cursos_robo.ver_mais_dos_comentarios(tela) == []
 
 
 def test_a_aula_guardada_leva_os_comentarios(monkeypatch, tmp_path):
