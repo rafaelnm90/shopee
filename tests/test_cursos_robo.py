@@ -1355,7 +1355,8 @@ BARRA_DE_STATUS = ('<node package="com.android.systemui" class="android.widget.F
 
 
 # Os avisos que tampam a página de um link (P305 1): a propaganda do app do site, com o Baixar e o Fechar, o aviso de
-# cookies, com o Rejeitar e o Aceitar, e, nos termos, um Aceitar sem a palavra cookie na página.
+# cookies, com o Rejeitar e o Aceitar, nos termos, um Aceitar sem a palavra cookie na página, e, no documento do Google,
+# a propaganda do app dele, com o "Agora não" e o "Usar o app".
 NOS_DOS_AVISOS = {
     "propaganda": [("TextView", "É melhor com o aplicativo.", "[100,600][980,680]"),
                    ("Button", "Baixar", "[300,1500][780,1580]"), ("Button", "Fechar", "[940,320][1020,400]")],
@@ -1364,10 +1365,14 @@ NOS_DOS_AVISOS = {
                 ("Button", "Aceitar todos", "[560,2150][1020,2250]")],
     "termos": [("TextView", "Leia os termos de uso.", "[60,2000][1020,2080]"),
                ("Button", "Aceitar todos", "[560,2150][1020,2250]")],
+    "documentos": [("TextView", "Editar com o app Documentos", "[60,1640][1020,1720]"),
+                   ("TextView", "Faça ajustes e deixe comentários.", "[60,1740][1020,1820]"),
+                   ("Button", "AGORA NÃO", "[100,1990][480,2080]"), ("Button", "USAR O APP", "[600,1990][980,2080]")],
 }
 FECHAR_OS_AVISOS = {"propaganda": ("Fechar", (940, 320, 1020, 400)),
                     "cookies": ("Aceitar todos", (560, 2150, 1020, 2250)),
-                    "termos": ("Aceitar todos", (560, 2150, 1020, 2250))}
+                    "termos": ("Aceitar todos", (560, 2150, 1020, 2250)),
+                    "documentos": ("AGORA NÃO", (100, 1990, 480, 2080))}
 AVISOS_DO_LINK = {"cookies": ("propaganda", "cookies"), "termos": ("termos",)}
 
 
@@ -1406,7 +1411,9 @@ class SiteDoCurso(CelularDoVolume):
     toque na Vista do mapa já mostra os tópicos em texto, sem menu; "sem número": sem a lista e sem o número do
     zoom na tela. Os toques
     no menos do zoom ficam em zooms (o zoom depois de cada um) e os arrastos do mapa em arrastos_do_mapa. link_sem_nos:
-    a página do link não dá nenhum nó à leitura da tela (o WebView vazio), e só a foto mostra o texto dela.
+    a página do link não dá nenhum nó à leitura da tela (o WebView vazio), e só a foto mostra o texto dela. O documento
+    do Google (docs.google.com/document/) abre tampado pela propaganda do app dele e desenha o texto, sem nenhum nó à
+    leitura da tela, em telas_do_documento telas (os arrastos nele em rolagens_do_documento).
     """
 
     def __init__(self, aulas, aberta=0, no_alto=False, play_toca=True, na_frente=CHROME, abre_o_chrome=True,
@@ -1416,8 +1423,9 @@ class SiteDoCurso(CelularDoVolume):
                  texto_na_videoaula=False, slides=4, carrossel_volta=False, em_branco=0, branco_ate_voltar=False,
                  edicao_lenta=0, abre_a_edicao=True, edicao_aberta=None, escrita_lenta=0, enderecos=None,
                  sem_a_copia=False, app_do_telegram=False, carregando=0, avisos_no_link=None, mapa_no_link=None,
-                 link_sem_nos=False, **opcoes):
+                 link_sem_nos=False, telas_do_documento=3, **opcoes):
         super().__init__(**opcoes)
+        self.telas_do_documento, self.no_documento, self.rolagens_do_documento = telas_do_documento, False, []
         self.enderecos = dict(ENDERECOS_DOS_LINKS if enderecos is None else enderecos)
         self.sem_a_copia, self.app_do_telegram = sem_a_copia, app_do_telegram
         self.carregando, self.leituras_carregando, self.link_sem_nos = carregando, 0, link_sem_nos
@@ -1587,7 +1595,7 @@ class SiteDoCurso(CelularDoVolume):
         elif self.mapa_no_link:
             # O título do site com a palavra lista, que nunca é a opção do menu (só o que o menu traz conta).
             partes = ["Lista de presentes do site"]
-        if self.link_sem_nos:
+        if self.link_sem_nos or self.no_documento:
             partes = []
         nos = "".join(f'<node class="android.widget.TextView" resource-id="" text="{texto}" content-desc="" '
                       f'bounds="[42,{400 + 100 * n}][1021,{480 + 100 * n}]" />' for n, texto in enumerate(partes))
@@ -1739,6 +1747,11 @@ class SiteDoCurso(CelularDoVolume):
         if self.pagina_do_link and self.mapa_no_link and not self.vista_em_lista:
             self.arrastos_do_mapa.append((x1, y1, x2, y2))
             return
+        if self.pagina_do_link and self.no_documento:
+            self.rolagens_do_documento.append((x1, y1, x2, y2))
+            if y1 > y2:
+                self.tela_do_link = min(self.tela_do_link + 1, self.telas_do_documento - 1)
+            return
         if self.pagina_do_link:
             self.tela_do_link = 1 if y1 > y2 else self.tela_do_link
             return
@@ -1843,6 +1856,9 @@ class SiteDoCurso(CelularDoVolume):
                 self.na_frente, self.pagina_do_link, self.tela_do_link = CHROME, endereco, 0
                 self.leituras_carregando = self.carregando
                 self.avisos_abertos = set(AVISOS_DO_LINK.get(self.avisos_no_link, ()))
+                self.no_documento = "docs.google.com/document/" in endereco
+                if self.no_documento:
+                    self.avisos_abertos = {"documentos"}
                 self.menu_do_mapa, self.vista_em_lista, self.zoom = False, False, 100
             return types.SimpleNamespace(output="", exit_code=0)
         if partes[:2] == ["input", "text"] and not self.barra_em_foco:
@@ -2532,6 +2548,63 @@ def test_so_os_botoes_dos_avisos_de_dentro_da_pagina_e_o_aceitar_so_com_cookie()
     so_o_fechar = tela(("Fechar", "[940,320][1020,400]"), cookie=False)
     assert cursos_robo.avisos_que_tampam(so_o_fechar) == [("Fechar", (980, 360))]
     assert cursos_robo.avisos_que_tampam("") == []
+
+
+def test_a_propaganda_do_app_sai_pelo_agora_nao_e_o_usar_o_app_nunca_e_tocado():
+    # A propaganda do app por cima do documento do Google (29/11/2026) não tem o Fechar: ela sai pelo "Agora não", o
+    # fechar dela (P305 1), em qualquer caixa de letra e só com a palavra app (ou aplicativo) na página; o "Usar o app"
+    # nunca é tocado.
+    def tela(*nos):
+        botoes = "".join(f'<node class="android.widget.{classe}" clickable="{str(classe == "Button").lower()}" '
+                         f'text="{texto}" content-desc="" bounds="{caixa}" />' for classe, texto, caixa in nos)
+        return ('<hierarchy><node class="android.webkit.WebView" text="" content-desc="" '
+                f'bounds="[0,267][1080,2394]">{botoes}</node></hierarchy>')
+    assert cursos_robo.avisos_que_tampam(tela(*NOS_DOS_AVISOS["documentos"])) == [("AGORA NÃO", (290, 2035))]
+    aplicativo = tela(("TextView", "Baixe o aplicativo.", "[60,1640][1020,1720]"),
+                      ("Button", "Agora não", "[100,1990][480,2080]"))
+    assert cursos_robo.avisos_que_tampam(aplicativo) == [("Agora não", (290, 2035))]
+    # O "Agora não" sem a palavra na página (uma pergunta do site) não é o de uma propaganda do app: fica sem toque.
+    pergunta = tela(("TextView", "Quer receber as novidades?", "[60,1640][1020,1720]"),
+                    ("Button", "Agora não", "[100,1990][480,2080]"))
+    assert cursos_robo.avisos_que_tampam(pergunta) == []
+
+
+def test_so_o_documento_do_google_e_lido_todo_na_foto():
+    for endereco in ("https://docs.google.com/document/d/teste/edit", "https://docs.google.com/spreadsheets/d/x",
+                     "http://docs.google.com/presentation/d/y/edit"):
+        assert cursos_robo.DOCUMENTO_DESENHADO.match(endereco), endereco
+    for endereco in ("https://docs.google.com/forms/d/z/viewform", "https://docs.exemplo.pro/document/d/teste",
+                     "https://exemplo.pro/?u=https://docs.google.com/document/d/teste"):
+        assert not cursos_robo.DOCUMENTO_DESENHADO.match(endereco), endereco
+
+
+def test_o_documento_do_google_do_link_e_lido_na_foto_ate_o_fim(bm, monkeypatch, tmp_path):
+    # Na aula 6 do curso 5 (pacote de 29/11/2026), o link de dentro do documento da aula abriu um documento do Google,
+    # e só a propaganda do app dele foi lida: ela tampava a página, com o "Agora não" no lugar do Fechar, e o documento
+    # desenha o texto, sem nenhum nó à leitura da tela. A propaganda sai pelo "Agora não" (P305 1), o "Usar o app"
+    # nunca é tocado, e cada tela do documento é lida na foto até o fim, rolando sem o embalo.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, telas_do_documento=3)
+    site.conteudo_do_pdf = _pdf_com_links(b"https://docs.google.com/document/d/teste/edit")
+    monkeypatch.setattr(cursos_robo, "texto_da_tela",
+                        lambda caminho: f"Parte {site.tela_do_link + 1} do documento" if site.no_documento else "")
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    assert ok and site.avisos_fechados == ["AGORA NÃO"] and site.toques_fora == [] and site.na_frente == CHROME
+    assert site.links_abertos == ["https://t.me/+grupoDeTeste", "https://docs.google.com/document/d/teste/edit"]
+    (pasta,) = os.listdir(tmp_path / "aulas")
+    pasta = os.path.join(tmp_path / "aulas", pasta)
+    with open(os.path.join(pasta, "link_02.txt"), encoding="utf-8") as arquivo:
+        pagina = arquivo.read().split("\n\n", 1)[1]
+    assert pagina == "".join(f"{cursos_robo.MARCA_DA_FOTO} Parte {n} do documento\n" for n in (1, 2, 3))
+    with open(os.path.join(pasta, "links.json"), encoding="utf-8") as arquivo:
+        documento = json.load(arquivo)[1]
+    assert (documento["telas"], documento["pela_foto"], documento["avisos"]) == (3, 3, 1)
+    assert documento["fechados"] == ["AGORA NÃO"]
+    # O dedo para antes de sair da tela (arrastar_sem_embalo): o embalo passaria direto por um pedaço do documento.
+    assert len(site.rolagens_do_documento) == 3
+    assert all(rolagem[3] == 900 - cursos_robo.PASSO_DEVAGAR for rolagem in site.rolagens_do_documento)
+    assert {f"link_02_tela_0{n}.jpg" for n in (1, 2, 3)} <= set(os.listdir(pasta))
+    assert "link_02_tela_04.jpg" not in os.listdir(pasta)
 
 
 def _guardar_a_aula_com_o_mapa(monkeypatch, tmp_path, **opcoes):
