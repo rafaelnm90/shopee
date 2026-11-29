@@ -3150,6 +3150,12 @@ DEDO_SEGURADO = 2.0
 TOQUES_LONGOS_POR_AULA = 40
 LINKS_POR_AULA = 20
 TELAS_DO_LINK = 6
+# O documento do Google desenha o texto na página, e a leitura da tela não traz nenhum nó com ele (no pacote do curso
+# de 29/11/2026, o link de dentro do documento da aula 6 do curso 5 ficou só com a propaganda do app por cima): cada
+# tela dele é lida na foto (_texto_pela_foto), rolando sem o embalo, até TELAS_DO_DOCUMENTO telas, porque ele costuma
+# ter muitas.
+DOCUMENTO_DESENHADO = re.compile(r"^https?://docs\.google\.com/(?:document|presentation|spreadsheets)/", re.I)
+TELAS_DO_DOCUMENTO = 40
 ESPERA_DO_LINK = 20
 ESPERA_MINIMA_DO_LINK = 6
 VOLTAS_DO_LINK = 3
@@ -3245,13 +3251,19 @@ def textos_da_tela(xml):
 ROTULOS_DO_FECHAR = ("Fechar", "Close", "×", "✕", "✖")
 ROTULOS_DO_ACEITAR = ("Aceitar todos", "Aceitar tudo", "Aceitar cookies", "Aceitar todos os cookies", "Accept all",
                       "Accept all cookies", "Allow all", "Permitir todos")
+# A propaganda do app sem o Fechar (a do documento do Google, por cima dele, em 29/11/2026) sai pelo "Agora não" dela,
+# o fechar que ela tem (P305 1), em qualquer caixa de letra e só com a palavra app (ou aplicativo) na página; o botão
+# de usar o app nunca é tocado.
+ROTULOS_DO_AGORA_NAO = ("agora não", "not now")
+PALAVRA_APP = re.compile(r"\b(?:apps?|aplicativos?)\b", re.I)
 AVISOS_POR_LINK = 3
 
 
 def avisos_que_tampam(xml):
     """
     Os avisos que tampam a página do link, com o ponto de fechar cada um (P305 1): [(rótulo, ponto)], só os botões de
-    dentro da página do Chrome; o Aceitar só com a palavra cookie na página. [] sem a página na tela.
+    dentro da página do Chrome; o Aceitar só com a palavra cookie na página, e o "Agora não" só com a palavra app (ou
+    aplicativo). [] sem a página na tela.
     """
     try:
         raiz = ET.fromstring(xml or "")
@@ -3262,12 +3274,14 @@ def avisos_que_tampam(xml):
         return []
     nos = [dados for dados in map(_no, pagina.iter("node")) if dados]
     com_cookie = any("cookie" in f"{no['texto']} {no['descricao']}".lower() for no in nos)
+    com_app = any(PALAVRA_APP.search(f"{no['texto']} {no['descricao']}") for no in nos)
     avisos = []
     for no in nos:
         rotulo = " ".join((no["texto"] or no["descricao"]).split())
         if not (no["clicavel"] or no["classe"] == "Button"):
             continue
-        if rotulo in ROTULOS_DO_FECHAR or (com_cookie and rotulo in ROTULOS_DO_ACEITAR):
+        if (rotulo in ROTULOS_DO_FECHAR or (com_cookie and rotulo in ROTULOS_DO_ACEITAR)
+                or (com_app and rotulo.lower() in ROTULOS_DO_AGORA_NAO)):
             avisos.append((rotulo, _centro(no["caixa"])))
     return avisos
 
@@ -3477,15 +3491,16 @@ def _texto_pela_foto(imagem, tela):
     return [f"{MARCA_DA_FOTO} {texto}"] if texto else []
 
 
-def _ler_a_tela_do_link(d, tela, app, foto, mapa):
+def _ler_a_tela_do_link(d, tela, app, foto, mapa, desenhado=False):
     """
     Os textos de uma tela da página do link e se a foto dela já foi guardada: no Chrome, a página sem nenhum texto à
-    leitura da tela tem a foto guardada aqui, e o texto vem dela (_texto_pela_foto). (os textos, True com a foto)
+    leitura da tela, e a desenhada (o documento do Google, DOCUMENTO_DESENHADO), têm a foto guardada aqui, e o texto
+    vem dela (_texto_pela_foto). (os textos, True com a foto)
     """
     atuais = _textos_do_link(tela, app)
     if mapa:
         atuais = sem_os_botoes_do_mapa(atuais)
-    if atuais or app != PACOTE_DO_CHROME:
+    if app != PACOTE_DO_CHROME or (atuais and not desenhado):
         return atuais, False
     return _texto_pela_foto(guardar_a_tela(d, foto), tela), True
 
@@ -3531,11 +3546,13 @@ def _voltar_da_pagina_do_link(d, pausa):
 def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
     """
     A página do link aberta numa guia nova do Chrome, pelo Android (o endereço nunca é escrito na barra da aula), e
-    guardada para o Claude: as telas (link_NN_tela_MM.jpg) e os textos (link_NN.txt), rolando até TELAS_DO_LINK telas.
-    Na página, só o Fechar e o Aceitar dos avisos que a tampam são tocados (P305 1) e, no mapa mental, os botões do
-    próprio mapa (_ler_o_mapa_mental, P306 1); nada é escrito (pedido do Rafael de 26/11/2026: nunca dados de cartão
-    ou pessoais, nunca a compra). O link que abre outro app (o Telegram, o YouTube) fica com uma tela dele, sem rolar e
-    sem toque. O que tocar é pausado, e o arquivo que o link baixar vem ao servidor, como o documento da aula.
+    guardada para o Claude: as telas (link_NN_tela_MM.jpg) e os textos (link_NN.txt), rolando até TELAS_DO_LINK telas;
+    o documento do Google, lido na foto de cada tela, até TELAS_DO_DOCUMENTO (DOCUMENTO_DESENHADO). Na página, só o
+    Fechar (ou o "Agora não" da propaganda do app) e o Aceitar dos avisos que a tampam são tocados (P305 1) e, no mapa
+    mental, os botões do próprio mapa (_ler_o_mapa_mental, P306 1); nada é escrito (pedido do Rafael de 26/11/2026:
+    nunca dados de cartão ou pessoais, nunca a compra). O link que abre outro app (o Telegram, o YouTube) fica com uma
+    tela dele, sem rolar e sem toque. O que tocar é pausado, e o arquivo que o link baixar vem ao servidor, como o
+    documento da aula.
     {"telas", "linhas", "pela_foto", "app", "avisos", "fechados", "mapa", "documento", "voltou", "problema"}:
     pela_foto, as telas sem texto à leitura da tela, lidas na foto (MARCA_DA_FOTO); fechados, os rótulos tocados nos
     avisos; mapa, o que o mapa mental deu (None sem ele).
@@ -3546,7 +3563,8 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
     _saida(d, ["am", "start", "-a", "android.intent.action.VIEW", "-d", endereco, "-p", PACOTE_DO_CHROME])
     tela, app = _pagina_do_link_pronta(d, pausa)
     info["app"] = "chrome" if app == PACOTE_DO_CHROME else "outro app"
-    telas = TELAS_DO_LINK if app == PACOTE_DO_CHROME else 1
+    desenhado = app == PACOTE_DO_CHROME and bool(DOCUMENTO_DESENHADO.match(endereco))
+    telas = TELAS_DO_DOCUMENTO if desenhado else TELAS_DO_LINK if app == PACOTE_DO_CHROME else 1
     if app == PACOTE_DO_CHROME:
         tela, info["fechados"] = _fechar_os_avisos(d, tela, pausa)
         info["avisos"] = len(info["fechados"])
@@ -3561,12 +3579,12 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
             info["problema"] = porque
             break
         foto = os.path.join(pasta, f"link_{numero:02d}_tela_{tela_numero:02d}.jpg")
-        atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"])
+        atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"], desenhado)
         if atuais == anterior:
             # A rolagem não mudou nada: o fim da página ou o site ainda carregando; uma leitura a mais decide.
             pausa(PASSO_DA_ESPERA)
             tela = d.dump_hierarchy()
-            atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"])
+            atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"], desenhado)
             if atuais == anterior:
                 if pela_foto:
                     os.remove(foto)
@@ -3579,7 +3597,8 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
         anterior = atuais
         if app != PACOTE_DO_CHROME or tela_numero == telas:
             break
-        rolar_a_pagina(d)
+        # No documento, o dedo para antes de sair da tela: o embalo passaria direto por um pedaço do texto.
+        rolar_a_pagina(d, sem_embalo=desenhado)
         pausa(ESPERA_DA_ROLAGEM)
         tela = d.dump_hierarchy()
     pausar_o_que_toca(d, pausa)
