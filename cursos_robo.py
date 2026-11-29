@@ -2064,18 +2064,35 @@ def lugar_do_player_na_tela(tela):
 PLAYER_DA_GRAVACAO = ".player.json"
 
 
-def anotar_o_player(d, destino):
-    """Ao lado da gravação, a caixa do vídeo da aula e a largura da tela; None (sem anotar) sem o player na tela."""
+def anotar_o_player(d, destino, deitada=False):
+    """
+    Ao lado da gravação, a caixa do vídeo da aula e a largura da tela; None (sem anotar) sem o player na tela. Com a
+    tela deitada em tela cheia (P336 1), o vídeo no meio da tela cheia e a largura da tela deitada, pelo Android.
+    """
     try:
         tela = d.dump_hierarchy()
     except Exception:
         return None
-    caixa, nos = caixa_do_player(tela), _nos(tela)
+    nos = _nos(tela)
+    caixa = caixa_do_video_deitado(tela) if deitada else caixa_do_player(tela)
     if not caixa:
         return None
+    largura = nos[0]["caixa"][2] or caixa[2]
+    if deitada:
+        tamanho = tamanho_da_tela(d)
+        largura = max(tamanho) if tamanho else largura
     with open(destino + PLAYER_DA_GRAVACAO, "w", encoding="utf-8") as saida:
-        json.dump({"caixa": caixa, "largura": nos[0]["caixa"][2] or caixa[2]}, saida)
+        json.dump({"caixa": caixa, "largura": largura, "deitada": bool(deitada)}, saida)
     return caixa
+
+
+def video_deitado(arquivo):
+    """A gravação foi feita com o vídeo deitado em tela cheia (P336 1), pelo lugar anotado ao lado dela?"""
+    try:
+        with open(arquivo + PLAYER_DA_GRAVACAO, encoding="utf-8") as entrada:
+            return bool(json.load(entrada).get("deitada"))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def recorte_do_player(arquivo):
@@ -2274,7 +2291,7 @@ def _gravar_no_explorar(d, posicao, numero, pausa):
         lambda celular: tocar_pelo_play(celular, pausa), pausa=pausa, madrugada=lambda: True,
         maximo=GRAVACAO_DO_TESTE, duracao=lista[numero - 1].get("segundos"),
         na_aula_certa=lambda celular: na_aula(celular, posicao, numero, pausa),
-        reiniciar=lambda celular: voltar_ao_comeco(celular, pausa))
+        reiniciar=lambda celular: voltar_ao_comeco(celular, pausa), **tela_cheia(pausa))
     calar_o_celular(d)
     tocou = aberta and fim not in PARADAS_DA_AULA + (SEM_VIDEO, NAO_TOCOU, OUTRA_PAGINA)
     if not tocou or not os.path.exists(destino) or not os.path.getsize(destino):
@@ -2292,6 +2309,7 @@ def _gravar_no_explorar(d, posicao, numero, pausa):
         f"{info.get('segundos')} s, som {info.get('som')} LUFS, {info.get('palavras')} palavra(s), "
         f"{info.get('fotos')} foto(s) da tela em {info.get('folhas')} folha(s), "
         f"{'recortadas no vídeo da aula' if info.get('recortada') else 'na tela inteira'}, "
+        f"{'o vídeo deitado em tela cheia' if info.get('deitada') else 'o vídeo em pé'}, "
         f"{info.get('problema') or 'sem problema'}; "
         f"para ler: cursos_robo.yml exportar")
 
@@ -2465,6 +2483,128 @@ def voltar_ao_comeco(d, pausa=None):
     pausa(PASSO_DA_ESPERA)
     midia = midia_do_chrome(d)
     return bool(midia) and midia["estado"] != "tocando" and midia["posicao"] <= COMECO_DO_REINICIAR
+
+
+# --- O vídeo da aula deitado, em tela cheia (P336 1, 28/11/2026) ---
+# Em pé, o vídeo da aula ocupa só a largura da tela (cerca de 820 x 460 na gravação), e a letra pequena do que ele
+# mostra (os slides, a tela do computador da aula) sai difícil de ler nas fotos. Só enquanto o vídeo toca, ele fica em
+# tela cheia, pelo botão do player (mapeado em 28/11/2026: "Colocar em tela cheia" e, nela, "Sair da tela cheia"), e a
+# tela deitada pelo comando do Android, porque o Chrome não deita sozinho (na tela cheia em pé, o vídeo continua da
+# largura da tela): o vídeo ocupa a altura toda da gravação (cerca de 1460 x 820). A lista das aulas, a página, os
+# links e a Shopee seguem em pé (P301 2), e a tela volta em pé antes de tudo, no fim do vídeo. A tela gira com o vídeo
+# pausado e o celular mudo, e a gravação começa de novo, do começo do vídeo, já deitada: cada gravação tem um tamanho
+# só. Sem a tela cheia deitada, a aula grava em pé, como antes, e o registro diz por quê. Na tela cheia, a tecla voltar
+# do Android só sai dela; fora dela, sairia da página da aula: ela vai só com o botão de sair da tela cheia à vista.
+VIDEO_DEITADO = True
+ROTULO_DA_TELA_CHEIA = "Colocar em tela cheia"
+ROTULO_DE_SAIR_DA_TELA_CHEIA = "Sair da tela cheia"
+DEITAR_A_TELA = ["cmd", "window", "user-rotation", "lock", "1"]
+ESPERA_DA_TELA_CHEIA = 2
+VEZES_DA_TELA_CHEIA = 5
+VIDEO_DA_AULA_EM_16_9 = 16 / 9
+DEITADA = "vídeo deitado em tela cheia"
+EM_PE_SEM_A_TELA_CHEIA = "vídeo em pé, sem a tela cheia"
+TELA_CHEIA_SEM_SAIR = "a tela cheia não saiu"
+SEM_O_BOTAO_DA_TELA_CHEIA = "sem o botão da tela cheia à vista"
+BOTAO_FORA_DO_LUGAR = "o botão da tela cheia fora do lugar livre"
+# O que deitar devolve sem ter tocado em nada: a gravação de antes segue, sem começar de novo.
+SEM_MEXER_NA_TELA = (SEM_O_BOTAO_DA_TELA_CHEIA, BOTAO_FORA_DO_LUGAR)
+
+
+def botao_da_tela_cheia(xml, sair=False):
+    """O centro do botão do player que põe o vídeo em tela cheia (com sair, o que sai dela); None sem ele à vista."""
+    rotulo = ROTULO_DE_SAIR_DA_TELA_CHEIA if sair else ROTULO_DA_TELA_CHEIA
+    botoes = [no for no in _nos(xml) if no["clicavel"] and rotulo in (no["texto"], no["descricao"])]
+    return _centro(botoes[0]["caixa"]) if botoes else None
+
+
+def em_tela_cheia(xml):
+    """O player em tela cheia: o botão de sair dela à vista (a barra do player aparece com o vídeo pausado)."""
+    return botao_da_tela_cheia(xml, sair=True) is not None
+
+
+def entrar_na_tela_cheia(d, pausa=None):
+    """
+    Com o vídeo da aula pausado na página em pé: o botão de tela cheia do player tocado e a tela deitada pelo comando
+    do Android. "" com os dois conferidos (a tela deitada e o botão de sair da tela cheia à vista), ou o motivo fixo de
+    não ter dado: SEM_MEXER_NA_TELA quando nada foi tocado; com os outros, quem chama põe a tela de volta em pé
+    (sair_da_tela_cheia).
+    """
+    pausa = pausa or time.sleep
+    xml = d.dump_hierarchy()
+    ponto = botao_da_tela_cheia(xml)
+    if not ponto:
+        return SEM_O_BOTAO_DA_TELA_CHEIA
+    if not _livre_para_tocar(xml, ponto):
+        return BOTAO_FORA_DO_LUGAR
+    d.click(*ponto)
+    pausa(ESPERA_DA_TELA_CHEIA)
+    _saida(d, DEITAR_A_TELA)
+    for _ in range(VEZES_DA_TELA_CHEIA):
+        pausa(ESPERA_DA_TELA_CHEIA)
+        if rotacao_da_tela(d) in TELA_DEITADA and em_tela_cheia(d.dump_hierarchy()):
+            return ""
+    return "a tela não deitou" if rotacao_da_tela(d) not in TELA_DEITADA else "o player não ficou em tela cheia"
+
+
+def sair_da_tela_cheia(d, pausa=None):
+    """
+    O vídeo pausado, fora da tela cheia, e a tela de volta em pé (P301 2): o botão de sair da tela cheia tocado e, se
+    ele continuar à vista, a tecla voltar uma vez (na tela cheia, ela só sai dela); depois, a rotação travada em pé e as
+    configurações de sempre (celular_robo.deixar_a_tela_em_pe). True com a tela em pé e sem o botão de sair à vista; o
+    que não voltou vai ao registro.
+    """
+    import celular_robo   # aqui dentro: o celular_robo traz o adb, que o explorar já carrega
+    pausa = pausa or time.sleep
+    pausar_o_que_toca(d, pausa)
+    ponto = botao_da_tela_cheia(d.dump_hierarchy(), sair=True)
+    if ponto:
+        d.click(*ponto)
+        pausa(ESPERA_DA_TELA_CHEIA)
+        if em_tela_cheia(d.dump_hierarchy()):
+            d.press("back")
+            pausa(ESPERA_DA_TELA_CHEIA)
+    _saida(d, TRAVAR_EM_PE)
+    celular_robo.deixar_a_tela_em_pe(d)
+    pausa(ESPERA_DA_TELA_EM_PE)
+    deitada, cheia = rotacao_da_tela(d) in TELA_DEITADA, em_tela_cheia(d.dump_hierarchy())
+    if deitada or cheia:
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, TELA_CHEIA_SEM_SAIR,
+                                     "a tela continuou deitada" if deitada else "o player continuou em tela cheia",
+                                     ok=False)
+    return not (deitada or cheia)
+
+
+def tela_cheia(pausa):
+    """O deitar e o endireitar da gravação da aula (P336 1), como a noite e o teste de dia gravam; {} sem a chave."""
+    if not VIDEO_DEITADO:
+        return {}
+    return {"deitar": lambda celular: entrar_na_tela_cheia(celular, pausa),
+            "endireitar": lambda celular: sair_da_tela_cheia(celular, pausa)}
+
+
+def tamanho_da_tela(d):
+    """(largura, altura) da tela em pé, pelo Android (a mudada na tela do celular, quando há); None sem a leitura."""
+    texto = _saida(d, ["wm", "size"])
+    achados = re.findall(r"(Physical|Override) size: (\d+)x(\d+)", texto)
+    if not achados:
+        return None
+    por_tipo = {tipo: (int(largura), int(altura)) for tipo, largura, altura in achados}
+    return por_tipo.get("Override") or por_tipo["Physical"]
+
+
+def caixa_do_video_deitado(tela):
+    """
+    Na tela cheia deitada, a caixa [x1, y1, x2, y2] do vídeo da aula: o vídeo em 16:9 no meio da página da tela cheia
+    (o player o deixa inteiro e no meio, com faixas pretas dos lados). None sem a página na tela.
+    """
+    conteudo = next((no["caixa"] for no in _nos(tela) if no["id"] == "content"), None)
+    if not conteudo:
+        return None
+    x1, y1, x2, y2 = conteudo
+    largura = min(x2 - x1, round((y2 - y1) * VIDEO_DA_AULA_EM_16_9))
+    esquerda = x1 + (x2 - x1 - largura) // 2
+    return [esquerda, y1, esquerda + largura, y2]
 
 
 # --- O que a aula tem além do vídeo (pedidos do Rafael de 23/11/2026, às 08:44 e às 09:12) ---
@@ -4055,8 +4195,50 @@ def _gravar_de_novo(d, gravacao, alvo, destino, maximo, abrir, pausa):
     return gravacao, ""
 
 
+def _anotar_a_tela_cheia(deitada, porque):
+    registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, DEITADA if deitada else EM_PE_SEM_A_TELA_CHEIA,
+                                 porque or "o vídeo da aula em tela cheia, com a tela deitada (P336 1)", ok=deitada)
+
+
+def _endireitar_no_fim(d, endireitar):
+    """A tela de volta em pé no fim do vídeo deitado; o erro do adb no meio vai ao registro, sem esconder o de antes."""
+    try:
+        endireitar(d)
+    except Exception as erro:
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, TELA_CHEIA_SEM_SAIR,
+                                     f"erro: {type(erro).__name__}", ok=False)
+
+
+def _deitar_o_video(d, gravacao, alvo, destino, maximo, abrir, pausa, deitar, endireitar, reiniciar):
+    """
+    O vídeo da aula, já conferido na página em pé, deitado em tela cheia (P336 1): pausado e com o celular mudo, ele vai
+    à tela cheia com a tela deitada (deitar) e volta ao começo pelo Reiniciar (reiniciar), e a gravação começa de novo,
+    já deitada (_gravar_de_novo). Sem a tela cheia deitada, a tela volta em pé (endireitar), e o vídeo volta ao começo e
+    a gravação começa de novo em pé; sem nada tocado na tela (SEM_MEXER_NA_TELA) ou sem o vídeo pausado, a gravação de
+    antes segue, com o volume da aula de volta. (gravação, deitada, recomecou, "" ou o motivo fixo de parar a aula).
+    """
+    if not pausar_o_que_toca(d, pausa):
+        _anotar_a_tela_cheia(False, "a aula não pausou para deitar")
+        return gravacao, False, False, ""
+    calar_o_celular(d)
+    porque = deitar(d)
+    if porque in SEM_MEXER_NA_TELA:
+        _anotar_a_tela_cheia(False, porque)
+        return gravacao, False, False, "" if subir_o_volume(d) else "sem o volume de mídia"
+    if not porque and not reiniciar(d):
+        porque = "o vídeo não voltou ao começo na tela cheia"
+    deitada = not porque
+    if not deitada:
+        endireitar(d)
+        reiniciar(d)
+    _anotar_a_tela_cheia(deitada, porque)
+    gravacao, motivo = _gravar_de_novo(d, gravacao, alvo, destino, maximo, abrir, pausa)
+    return gravacao, deitada, True, motivo
+
+
 def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=None, abrir=subprocess.Popen,
-                  madrugada=None, maximo=AULA_MAIS_LONGA, duracao=None, na_aula_certa=None, reiniciar=None):
+                  madrugada=None, maximo=AULA_MAIS_LONGA, duracao=None, na_aula_certa=None, reiniciar=None,
+                  deitar=None, endireitar=None):
     """
     A aula aberta no Chrome do celular e gravada em destino, do começo ao fim. A ordem protege o quarto do Rafael
     (pedido dele, 22/11/2026): o gravador liga antes e, gravando o som, deixa o alto-falante mudo; o volume sobe só
@@ -4070,13 +4252,16 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
     volta ao começo por reiniciar(d) (voltar_ao_comeco), uma vez, com a gravação começada de novo (_gravar_de_novo);
     sem reiniciar, ou se ele não voltou, a gravação para logo e a aula fica pela metade. na_aula_certa(d): com o vídeo
     tocando, a página ainda é a da aula da vez? Sem ela, a gravação para: o vídeo que toca é o de outra aula (pedido do
-    Rafael de 24/11/2026: nunca achar que viu a aula sem tê-la visto).
+    Rafael de 24/11/2026: nunca achar que viu a aula sem tê-la visto). deitar(d) e endireitar(d), com reiniciar: o
+    vídeo conferido vai à tela cheia com a tela deitada e a gravação começa de novo do começo dele (P336 1,
+    _deitar_o_video), e a tela volta em pé no fim, depois de o gravador parar (sair_da_tela_cheia).
     """
     pausa = pausa or time.sleep
     relogio = relogio or time.monotonic
     madrugada = madrugada or _madrugada_agora
     inicio = _texto(_agora())
     anotar_o_sinal()
+    deitada = False
     gravacao = GravacaoEmFundo(alvo, destino, maximo, abrir=abrir)
     try:
         pausa(ESPERA_DO_GRAVADOR)
@@ -4094,7 +4279,17 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
             return True, False, NAO_TOCOU
         if na_aula_certa and not na_aula_certa(d):
             return True, False, OUTRA_PAGINA
-        anotar_o_player(d, destino)
+        if deitar and endireitar and reiniciar:
+            gravacao, deitada, recomecou, porque = _deitar_o_video(d, gravacao, alvo, destino, maximo, abrir, pausa,
+                                                                   deitar, endireitar, reiniciar)
+            if porque:
+                return True, False, porque
+            if recomecou:
+                # Do começo do vídeo, com a gravação começada de novo: o tempo do início conta daqui.
+                aberta_em = relogio()
+            if not tocar(d):
+                return True, False, NAO_TOCOU
+        anotar_o_player(d, destino, deitada)
         olho, comeco, comeco_conferido, reiniciada = OlhoNaAula(), relogio(), False, False
         while True:
             pausa(OLHADA_DA_AULA)
@@ -4134,7 +4329,12 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
             pausar_o_que_toca(d, pausa)
             devolver_o_volume(d, pausa)
         finally:
-            gravacao.parar()
+            try:
+                gravacao.parar()
+            finally:
+                if deitada:
+                    # A tela volta em pé antes de tudo o que vem depois do vídeo (a página, os links, a Shopee).
+                    _endireitar_no_fim(d, endireitar)
 
 
 # As aulas gravadas ficam no servidor só como a fala e as fotos da tela, em folhas, com o texto de cada uma (o vídeo sai
@@ -4195,8 +4395,8 @@ def guardar_a_aula(arquivo, curso, aula, fim, agora=None):
     info = {"curso": int(curso), "aula": int(aula), "gravada_em": _texto(momento), "fim": fim,
             "segundos": medidos.get("segundos"), "som": medidos.get("som"), "brilho": medidos.get("brilho"),
             "folhas": folhas, "fotos": fotos, "fotos_candidatas": contagem.get("candidatas"),
-            "fotos_repetidas": contagem.get("repetidas"), "recortada": bool(recorte), "palavras": palavras,
-            "problema": problema(medidos, palavras)}
+            "fotos_repetidas": contagem.get("repetidas"), "recortada": bool(recorte),
+            "deitada": video_deitado(arquivo), "palavras": palavras, "problema": problema(medidos, palavras)}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     apagar_a_gravacao(arquivo)
@@ -4618,6 +4818,10 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                                                  "rotação automática desligada", ok=True)
                     pausa(ESPERA_DA_TELA_EM_PE)
                 menu_do_curso(d, pausa)
+                if VIDEO_DEITADO and pausar_o_que_toca(d, pausa) and em_tela_cheia(d.dump_hierarchy()):
+                    # O vídeo de antes ficou em tela cheia (a noite que parou no meio dele): sem a barra do Chrome e a
+                    # lista das aulas, a aula da vez não abriria (P336 1). Pausado, o player mostra o botão de sair.
+                    sair_da_tela_cheia(d, pausa)
                 chrome = chrome_em_pe(d, pausa)
                 if chrome == CHROME_DEITADO:
                     motivo = CHROME_DEITADO
@@ -4650,7 +4854,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                         lambda celular: tocar_pelo_play(celular, pausa), pausa=pausa,
                         duracao=lista_do_curso(posicao)[numero - 1].get("segundos"),
                         na_aula_certa=lambda celular: na_aula(celular, posicao, numero, pausa),
-                        reiniciar=lambda celular: voltar_ao_comeco(celular, pausa))
+                        reiniciar=lambda celular: voltar_ao_comeco(celular, pausa), **tela_cheia(pausa))
                     aberta = (posicao, numero) if aberta_na_gravacao else None
                     if inteira and calar_o_celular(d):
                         # A página da videoaula (o texto, os links e o documento), com o vídeo já pausado e mudo.

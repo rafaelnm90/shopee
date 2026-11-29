@@ -782,7 +782,7 @@ class AulaNoCelular(CelularDoVolume):
         self.comeco, self.pausada, self.eventos = None, False, []
 
     def tocar(self, d):
-        self.comeco = self.relogio()
+        self.comeco, self.pausada = self.relogio(), False
         self.eventos.append("play")
         return True
 
@@ -1064,6 +1064,232 @@ def test_o_reiniciar_do_player_volta_o_video_ao_comeco_sem_tocar_no_mudo(bm):
     celular = PlayerPausado(volta=False)
     assert not cursos_robo.voltar_ao_comeco(celular, **sem_espera) and celular.toques == [(54, 932)]
     assert cursos_robo.botao_do_reiniciar(BARRA_DO_PLAYER) == (54, 932)
+
+
+# A barra do player com o botão de tela cheia no fim (mapeada em 28/11/2026) e a tela cheia: em pé, como o Chrome a
+# deixa sozinho (o vídeo da largura da tela, a barra embaixo), e deitada, com o vão da câmera à esquerda.
+BARRA_COM_A_TELA_CHEIA = BARRA_DO_PLAYER.replace(
+    '  <node class="android.widget.Button" resource-id="" clickable="true" text="Próximo:',
+    '  <node class="android.widget.ToggleButton" resource-id="" clickable="true" text="Colocar em tela cheia" '
+    'content-desc=""\n        bounds="[979,889][1068,975]" />\n'
+    '  <node class="android.widget.Button" resource-id="" clickable="true" text="Próximo:')
+TELA_CHEIA_EM_PE = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node class="android.widget.FrameLayout" resource-id="android:id/content" clickable="false" text="" content-desc=""
+        bounds="[0,120][1080,2520]" />
+  <node class="android.widget.ToggleButton" resource-id="" clickable="true" text="Mutar" content-desc=""
+        bounds="[506,2422][593,2511]" />
+  <node class="android.widget.ToggleButton" resource-id="" clickable="true" text="Sair da tela cheia" content-desc=""
+        bounds="[979,2422][1068,2511]" />
+</hierarchy>"""
+TELA_CHEIA_DEITADA = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="1">
+  <node class="android.widget.FrameLayout" resource-id="android:id/content" clickable="false" text="" content-desc=""
+        bounds="[120,0][2520,1080]" />
+  <node class="android.widget.ToggleButton" resource-id="" clickable="true" text="Reiniciar" content-desc=""
+        bounds="[130,960][219,1050]" />
+  <node class="android.widget.ToggleButton" resource-id="" clickable="true" text="Mutar" content-desc=""
+        bounds="[620,960][709,1050]" />
+  <node class="android.widget.ToggleButton" resource-id="" clickable="true" text="Sair da tela cheia" content-desc=""
+        bounds="[2410,960][2499,1050]" />
+</hierarchy>"""
+
+
+class TelaCheiaNoCelular(CelularDoVolume):
+    """
+    O Chrome de mentira com a aula pausada e o botão de tela cheia do player: o toque nele põe o player em tela cheia
+    em pé, como no Motorola, e a tela deita só pelo comando do Android (deita=False: não deita). O botão de sair (com
+    sai=False, não sai) e a tecla voltar tiram da tela cheia; presa=True: nada tira.
+    """
+
+    def __init__(self, deita=True, sai=True, presa=False, barra=BARRA_COM_A_TELA_CHEIA, **opcoes):
+        super().__init__(midia=_sessao_do_chrome(2, 0), rotacao={"accelerometer_rotation": "0", "user_rotation": "0"},
+                         **opcoes)
+        self.deita, self.sai, self.presa, self.barra = deita, sai, presa, barra
+        self.cheia, self.giro, self.toques, self.teclas = False, 0, [], []
+        self.wm = "Physical size: 1080x2520\n"
+
+    @property
+    def info(self):
+        return {"displayRotation": self.giro}
+
+    def dump_hierarchy(self):
+        if not self.cheia:
+            return self.barra
+        return TELA_CHEIA_DEITADA if self.giro in (1, 3) else TELA_CHEIA_EM_PE
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        if not self.cheia and (x, y) == (1023, 932):
+            self.cheia = True
+        elif self.cheia and self.sai and not self.presa and (x, y) in ((2454, 1005), (1023, 2466)):
+            self.cheia = False
+
+    def press(self, tecla):
+        self.teclas.append(tecla)
+        if tecla == "back" and not self.presa:
+            self.cheia = False
+
+    def shell(self, partes):
+        import types
+        if partes == ["wm", "size"]:
+            return types.SimpleNamespace(output=self.wm, exit_code=0)
+        if partes[:4] == ["cmd", "window", "user-rotation", "lock"] and (self.deita or partes[4] == "0"):
+            if not (self.presa and partes[4] == "0"):
+                self.giro = int(partes[4])
+            self.rotacao.update(accelerometer_rotation="0", user_rotation=partes[4])
+        return super().shell(partes)
+
+
+def test_o_video_da_aula_vai_a_tela_cheia_deitada_e_volta_em_pe(bm):
+    # P336 1 (28/11/2026): só o vídeo da aula fica deitado, em tela cheia, pelo botão do player e o comando do Android
+    # (o Chrome não deita sozinho); no fim, a tela volta em pé (P301 2). Só os botões de tela cheia: o Mutar, na mesma
+    # barra, nunca (pedido do Rafael, 23/11/2026).
+    sem_espera = {"pausa": lambda s: None}
+    celular = TelaCheiaNoCelular()
+    assert cursos_robo.entrar_na_tela_cheia(celular, **sem_espera) == ""
+    assert celular.toques == [(1023, 932)] and celular.cheia and celular.giro == 1
+    assert cursos_robo.DEITAR_A_TELA in celular.comandos
+    assert cursos_robo.sair_da_tela_cheia(celular, **sem_espera)
+    assert celular.toques == [(1023, 932), (2454, 1005)] and celular.teclas == []
+    assert not celular.cheia and celular.giro == 0 and cursos_robo.TRAVAR_EM_PE in celular.comandos
+    assert celular.rotacao == {"accelerometer_rotation": "0", "user_rotation": "0"}
+    # Sem o botão de tela cheia à vista, nada é tocado, e a tela fica como está.
+    celular = TelaCheiaNoCelular(barra=BARRA_DO_PLAYER)
+    assert cursos_robo.entrar_na_tela_cheia(celular, **sem_espera) == cursos_robo.SEM_O_BOTAO_DA_TELA_CHEIA
+    assert celular.toques == [] and cursos_robo.DEITAR_A_TELA not in celular.comandos
+    assert cursos_robo.SEM_O_BOTAO_DA_TELA_CHEIA in cursos_robo.SEM_MEXER_NA_TELA
+    # A tela que não deita: o player fica em tela cheia em pé, e quem chama o tira dela pelo botão, embaixo.
+    celular = TelaCheiaNoCelular(deita=False)
+    assert cursos_robo.entrar_na_tela_cheia(celular, **sem_espera) == "a tela não deitou"
+    assert cursos_robo.sair_da_tela_cheia(celular, **sem_espera) and celular.toques[-1] == (1023, 2466)
+    assert not celular.cheia
+
+
+def test_a_tecla_voltar_so_sai_da_tela_cheia_com_o_botao_de_sair_a_vista(bm):
+    # Na tela cheia, a tecla voltar do Android só sai dela; fora, sairia da página da aula: ela vai só quando o botão de
+    # sair continua à vista depois do toque nele.
+    sem_espera = {"pausa": lambda s: None}
+    celular = TelaCheiaNoCelular(sai=False)
+    cursos_robo.entrar_na_tela_cheia(celular, **sem_espera)
+    assert cursos_robo.sair_da_tela_cheia(celular, **sem_espera)
+    assert celular.teclas == ["back"] and not celular.cheia and celular.giro == 0
+    # Fora da tela cheia, nada é tocado e a tecla voltar não vai: a tela só fica em pé.
+    celular = TelaCheiaNoCelular()
+    assert cursos_robo.sair_da_tela_cheia(celular, **sem_espera)
+    assert celular.teclas == [] and celular.toques == [] and cursos_robo.TRAVAR_EM_PE in celular.comandos
+    # A que não sai de jeito nenhum vai ao registro (a noite seguinte tenta de novo antes da aula).
+    celular = TelaCheiaNoCelular(presa=True)
+    cursos_robo.entrar_na_tela_cheia(celular, **sem_espera)
+    assert not cursos_robo.sair_da_tela_cheia(celular, **sem_espera) and celular.teclas == ["back"]
+    assert _registro_da_tela() == (cursos_robo.TELA_CHEIA_SEM_SAIR, "a tela continuou deitada", 0)
+
+
+def test_o_video_deitado_e_recortado_no_meio_da_tela_cheia(bm, tmp_path, monkeypatch):
+    # Na tela cheia deitada, o vídeo em 16:9 fica no meio da página, com faixas pretas dos lados: as fotos saem só dele.
+    assert cursos_robo.caixa_do_video_deitado(TELA_CHEIA_DEITADA) == [360, 0, 2280, 1080]
+    com_o_vao_do_outro_lado = TELA_CHEIA_DEITADA.replace("[120,0][2520,1080]", "[0,0][2400,1080]")
+    assert cursos_robo.caixa_do_video_deitado(com_o_vao_do_outro_lado) == [240, 0, 2160, 1080]
+    assert cursos_robo.caixa_do_video_deitado(BARRA_DO_PLAYER) is None
+    celular = TelaCheiaNoCelular()
+    assert cursos_robo.tamanho_da_tela(celular) == (1080, 2520)
+    celular.wm = "Physical size: 1080x2520\nOverride size: 720x1680\n"
+    assert cursos_robo.tamanho_da_tela(celular) == (720, 1680)
+    celular.wm = ""
+    assert cursos_robo.tamanho_da_tela(celular) is None
+    # A largura da tela deitada vem do Android (a tela inteira, com o vão da câmera); o recorte, na escala da gravação.
+    celular = TelaCheiaNoCelular()
+    celular.cheia, celular.giro = True, 1
+    destino = str(tmp_path / "aula.mkv")
+    assert cursos_robo.anotar_o_player(celular, destino, deitada=True) == [360, 0, 2280, 1080]
+    assert json.loads(open(destino + ".player.json").read()) == {"caixa": [360, 0, 2280, 1080], "largura": 2520,
+                                                                 "deitada": True}
+    monkeypatch.setattr(cursos_robo.videos, "tamanho_do_quadro", lambda arquivo, timeout=30: (1920, 823))
+    assert cursos_robo.recorte_do_player(destino) == (274, 0, 1463, 823)
+    assert cursos_robo.video_deitado(destino) and not cursos_robo.video_deitado(str(tmp_path / "outra.mkv"))
+
+
+def _tela_cheia_de_mentira(celular, porque=""):
+    def deitar(d):
+        celular.eventos.append("deitar")
+        return porque
+
+    def endireitar(d):
+        celular.eventos.append("endireitar")
+        return True
+    return {"deitar": deitar, "endireitar": endireitar}
+
+
+def test_a_aula_grava_deitada_do_comeco_e_a_tela_volta_em_pe_depois_do_gravador(bm, tmp_path):
+    # P336 1: com o vídeo conferido na página em pé, ele pausa, o celular fica mudo, o vídeo vai à tela cheia deitada e
+    # volta ao começo, e a gravação começa de novo, já deitada (um tamanho só por gravação). No fim, a tela volta em pé
+    # depois de o gravador parar, antes de tudo o que vem depois do vídeo.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=60, volume=2)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=60, reiniciar=celular.reiniciar,
+                                          **_tela_cheia_de_mentira(celular))
+    assert feito == (True, True, "o vídeo parou") and len(gravadores) == 2
+    assert celular.eventos == ["volume 8", "abriu gravando", "play", "pausa", "volume 0", "deitar", "reiniciar",
+                               "gravador parou", "volume 8", "play", "volume 2", "gravador parou", "endireitar"]
+    assert _registro_da_tela()[:2:2] == (cursos_robo.DEITADA,) and _registro_da_tela()[2] == 1
+    # O robô que pede o celular no meio: a tela também volta em pé, depois do gravador.
+    tempo = [0.0]
+    cursos_robo._anotar(volume_antes=None)
+    celular = AulaNoCelular(lambda: tempo[0], dura=600, volume=2)
+
+    def quando(agora, gravadores):
+        if agora >= 60 and "pedido_em" not in cursos_robo.estado_da_noite():
+            cursos_robo.pedir_o_celular("robô")
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, quando, reiniciar=celular.reiniciar,
+                                 **_tela_cheia_de_mentira(celular))
+    assert feito == (True, False, "o robô pediu o celular")
+    assert celular.eventos[-3:] == ["volume 2", "gravador parou", "endireitar"]
+
+
+def test_a_aula_sem_a_tela_cheia_deitada_grava_em_pe_como_antes(bm, tmp_path):
+    # Sem o botão de tela cheia (nada tocado), a gravação de antes segue, com o volume da aula de volta; com a tela que
+    # não deitou, ela volta em pé na hora, e o vídeo volta ao começo, com a gravação começada de novo em pé.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=60, volume=2)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=60, reiniciar=celular.reiniciar,
+                                          **_tela_cheia_de_mentira(celular, cursos_robo.SEM_O_BOTAO_DA_TELA_CHEIA))
+    assert feito == (True, True, "o vídeo parou") and len(gravadores) == 1
+    assert celular.eventos == ["volume 8", "abriu gravando", "play", "pausa", "volume 0", "deitar", "volume 8",
+                               "play", "volume 2", "gravador parou"]
+    assert _registro_da_tela() == (cursos_robo.EM_PE_SEM_A_TELA_CHEIA, cursos_robo.SEM_O_BOTAO_DA_TELA_CHEIA, 0)
+    tempo = [0.0]
+    cursos_robo._anotar(volume_antes=None)
+    celular = AulaNoCelular(lambda: tempo[0], dura=60, volume=2)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=60, reiniciar=celular.reiniciar,
+                                          **_tela_cheia_de_mentira(celular, "a tela não deitou"))
+    assert feito == (True, True, "o vídeo parou") and len(gravadores) == 2
+    assert celular.eventos == ["volume 8", "abriu gravando", "play", "pausa", "volume 0", "deitar", "endireitar",
+                               "reiniciar", "gravador parou", "volume 8", "play", "volume 2", "gravador parou"]
+    # Sem o deitar (a chave desligada ou quem não grava assim), nada disso acontece.
+    tempo = [0.0]
+    cursos_robo._anotar(volume_antes=None)
+    celular = AulaNoCelular(lambda: tempo[0], dura=60, volume=2)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=60, reiniciar=celular.reiniciar)
+    assert celular.eventos == ["volume 8", "abriu gravando", "play", "volume 2", "gravador parou"]
+
+
+def test_o_erro_ao_por_a_tela_em_pe_no_fim_vai_ao_registro_sem_parar_a_gravacao(bm, tmp_path):
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=60, volume=2)
+
+    def endireitar(d):
+        raise RuntimeError("adb caiu")
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=60, reiniciar=celular.reiniciar,
+                                 deitar=lambda d: "", endireitar=endireitar)
+    assert feito == (True, True, "o vídeo parou")
+    assert _registro_da_tela() == (cursos_robo.TELA_CHEIA_SEM_SAIR, "erro: RuntimeError", 0)
+
+
+def test_tela_cheia_so_com_a_chave_ligada(monkeypatch):
+    feito = cursos_robo.tela_cheia(lambda s: None)
+    assert set(feito) == {"deitar", "endireitar"}
+    monkeypatch.setattr(cursos_robo, "VIDEO_DEITADO", False)
+    assert cursos_robo.tela_cheia(lambda s: None) == {}
 
 
 CHROME = "com.android.chrome"
@@ -2323,7 +2549,7 @@ def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_p
     assert not video.exists() and not player.exists() and pedidos == [(0, 320, 864, 486)]
     assert info == {"curso": 1, "aula": 7, "gravada_em": "2026-11-23 23:30:00", "fim": "o vídeo parou",
                     "segundos": 1800, "som": -20.0, "brilho": 90, "folhas": 18, "fotos": 52, "fotos_candidatas": 52,
-                    "fotos_repetidas": 7, "recortada": True, "palavras": 4100, "problema": ""}
+                    "fotos_repetidas": 7, "recortada": True, "deitada": False, "palavras": 4100, "problema": ""}
     assert json.loads((tmp_path / "aulas" / os.path.basename(pasta) / "aula.json").read_text()) == info
     assert cursos_robo.aulas_guardadas() == ["20261123-233000-c01-a007"]
     # Sem o lugar anotado, a tela inteira.
@@ -2353,7 +2579,8 @@ def test_o_lugar_do_video_da_aula_vira_o_recorte_das_fotos(monkeypatch, tmp_path
     (tmp_path / "gravacoes").mkdir()
     destino = str(tmp_path / "gravacoes" / "aula.mkv")
     assert cursos_robo.anotar_o_player(Celular(TELA_COM_O_PLAYER), destino) == [0, 400, 1080, 1008]
-    assert json.loads(open(destino + ".player.json").read()) == {"caixa": [0, 400, 1080, 1008], "largura": 1080}
+    assert json.loads(open(destino + ".player.json").read()) == {"caixa": [0, 400, 1080, 1008], "largura": 1080,
+                                                                 "deitada": False}
     monkeypatch.setattr(cursos_robo.videos, "tamanho_do_quadro", lambda arquivo: (864, 1920))
     assert cursos_robo.recorte_do_player(destino) == (0, 320, 864, 486)
     # O player pela metade, acima do alto da página, não é anotado; sem a anotação, não há recorte.
@@ -4396,7 +4623,8 @@ def test_o_teste_de_dia_grava_uma_aula_da_lista_como_a_noite(teste_de_dia):
     site = _curso_da_noite(volume=6)
     assert teste_de_dia(site) == (
         True, "aula 1 do curso 4 gravada inteira (o vídeo parou): 95 s, som -21.4 LUFS, 230 palavra(s), 5 foto(s) da "
-              "tela em 2 folha(s), recortadas no vídeo da aula, sem problema; para ler: cursos_robo.yml exportar")
+              "tela em 2 folha(s), recortadas no vídeo da aula, o vídeo em pé, sem problema; para ler: "
+              "cursos_robo.yml exportar")
     assert teste_de_dia.gravacoes == [(cursos_robo.GRAVACAO_DO_TESTE, True, 300)]
     assert teste_de_dia.lidas == [(True, 0, 0, "o vídeo parou")] and not os.listdir(teste_de_dia.brutas)
     assert site.aberturas == [(0, False), (8, True)] and site.aberta == 0 and site.tocadas == [0]
