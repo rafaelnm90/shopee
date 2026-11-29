@@ -2694,8 +2694,10 @@ def comecar_producao(dia, escolhido, tentativas_de_gerar, do_botao=False):
                      **({"nivel": escolhido["nivel"], "filtros": escolhido.get("filtros")}
                         if escolhido.get("nivel") else {}),
                      **({"epoca": escolhido["epoca"]} if escolhido.get("epoca") else {}),
-                     # E se ele está na lista dos mais vendidos da semana (P324 1), para os mesmos avisos.
+                     # E se ele está na lista dos mais vendidos da semana (P324 1) ou custa o mínimo do cupom do
+                     # vídeo com valor e mínimo (P338 1), para os mesmos avisos.
                      **({"mais_vendido": True} if escolhido.get("mais_vendido") else {}),
+                     **({"cupom": True} if escolhido.get("cupom") else {}),
                      **({"longa": True, "continuacao": escolhido["continuacao"], "fala": escolhido.get("fala", "")}
                         if longa else {}),
                      **({"curta": True, "fala": escolhido.get("fala", "")} if curta else {}),

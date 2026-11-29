@@ -1017,6 +1017,29 @@ vídeo, sem prometer mais do que ele diz (sem dizer que o frete é grátis para 
 valor, desconto, prazo ou estoque); só neste ponto o frete pode aparecer."""
 
 
+# Enquanto o cupom do vídeo com valor e mínimo vale para o preço do produto (P338 1), o comentário diz o preço com o
+# cupom, exatamente como vem (o robô confere: o comentário com outro valor em reais não vale, e o que sai sem o preço
+# volta uma vez à IA; sem ele de novo, vai o comentário sem o preço). É a outra exceção à regra do preço acima.
+# Escolha do Rafael (29/11/2026, P338 1): DECISOES.md, Shopee Vídeo.
+PRECO_NO_PROPRIO = """
+- hoje quem compra pelo vídeo pode usar {cupom_com_o_preco}: diga no comentário que, com o cupom, o produto sai a \
+partir de {preco}, escrito exatamente assim, chamando para comprar pelo vídeo; só neste ponto um valor em reais pode \
+aparecer, e nenhum outro valor em reais nem outra promessa de preço, desconto, prazo ou estoque."""
+# Um valor em reais escrito no texto ("R$ 129,00", "R$129", "r$ 1.299,90").
+VALOR_EM_REAIS = re.compile(r"r\$\s*(\d[\d.]*(?:,\d{1,2})?)", re.IGNORECASE)
+
+
+def _valores_em_reais(texto):
+    return [float(numero.replace(".", "").replace(",", ".")) for numero in VALOR_EM_REAIS.findall(texto or "")]
+
+
+def com_o_preco_certo(texto, preco):
+    """O texto diz o preço com o cupom (preco, "R$ 129,00") e nenhum outro valor em reais?"""
+    valores = _valores_em_reais(texto)
+    certo = _valores_em_reais(preco)
+    return bool(certo) and bool(valores) and all(abs(valor - certo[0]) < 0.005 for valor in valores)
+
+
 def texto_simples(texto, limite):
     """
     O texto da IA pronto para o campo: sem aspas, sem quebra de linha e sem emoji de fora
@@ -1081,19 +1104,33 @@ async def gerar_mensagem_da_live(imagem, anteriores=()):
     return await _pedir(prompt, TAMANHO_DO_COMENTARIO, imagens=[(imagem, "image/jpeg")])
 
 
-async def gerar_proprio(produto="", titulo="", anteriores=(), cupom=""):
+async def gerar_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_com_o_preco="", preco=""):
     """
     O comentário do Rafael no próprio vídeo (P148 2): curto, sem hashtag, chamando para comprar,
     diferente dos que já estão no vídeo e dos últimos que o robô escreveu. Volta para a IA
     uma vez quando o texto sai igual a um deles; None se ela não escreveu um novo. Com o cupom (o
-    cupom do vídeo que vale agora, P313 1), o comentário fala dele (CUPOM_NO_PROPRIO).
+    cupom do vídeo que vale agora, P313 1), o comentário fala dele (CUPOM_NO_PROPRIO). Com o cupom com valor e mínimo
+    que vale para o preço do produto (cupom_com_o_preco, o texto dele para a IA, e preco, o preço com ele: P338 1), o
+    comentário diz esse preço (PRECO_NO_PROPRIO); o que sai sem ele volta à IA uma vez e, sem ele de novo, vai o
+    comentário sem o preço (nunca com outro valor em reais).
     """
     prompt = PROMPT_PROPRIO.format(produto=produto or "—", titulo=titulo or "—",
                                    anteriores="; ".join(anteriores) or "nenhum", limite=TAMANHO_DO_PROPRIO)
     if cupom:
         prompt += CUPOM_NO_PROPRIO.format(cupom=cupom)
+    if cupom_com_o_preco and preco:
+        texto = await _gerar_proprio(prompt + PRECO_NO_PROPRIO.format(cupom_com_o_preco=cupom_com_o_preco,
+                                                                      preco=preco),
+                                     anteriores, lambda texto: com_o_preco_certo(texto, preco))
+        if texto:
+            return texto
+    return await _gerar_proprio(prompt, anteriores, lambda texto: True)
+
+
+async def _gerar_proprio(prompt, anteriores, serve):
+    """O comentário da IA para o próprio vídeo, até 2 pedidos: novo (diferente dos anteriores) e que serve."""
     for _ in range(2):
         texto = await _pedir(prompt, TAMANHO_DO_PROPRIO)
-        if texto and not any(parecidos(texto, anterior) for anterior in anteriores):
+        if texto and serve(texto) and not any(parecidos(texto, anterior) for anterior in anteriores):
             return texto
     return None

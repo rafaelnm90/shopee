@@ -1252,6 +1252,37 @@ def test_comentario_para_colar_no_padrao_do_comentario_do_robo_depois_do_post(mo
                      "WHERE processo = 'cupom do vídeo: comentário do grupo dos amigos'") == ("com o cupom",)
 
 
+def test_comentario_para_colar_diz_o_preco_com_o_cupom_de_valor_e_minimo(monkeypatch):
+    # Escolha do Rafael (29/11/2026, P338 1): enquanto vale o cupom exclusivo para vídeo com valor e mínimo, o
+    # comentário para colar do assistente e o do grupo dos amigos dizem o preço com ele, e o registro diz se a IA disse.
+    import db
+    import interacoes_shopee_video as interacoes
+    import robo_shopee_video as robo
+    _preparar_do_amigo(monkeypatch)
+    pedidos = []
+
+    async def gerar_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_com_o_preco="", preco=""):
+        pedidos.append(preco)
+        return f"Com o cupom do vídeo sai a partir de {preco}!" if len(pedidos) == 1 else "Corre que vale a pena!"
+
+    monkeypatch.setattr(interacoes, "gerar_proprio", gerar_proprio)
+    db.salvar_config(robo.CHAVE_DO_CUPOM_DO_VIDEO, {"com_minimo": [
+        {"de": "2026-10-05 00:00:00", "ate": "2026-10-05 23:59:59", "desconto": 5.0, "minimo": 15.0}]})
+    bot = BotDoGrupo()
+    # A garrafa de R$ 19,90 sai a partir de R$ 14,90 com o cupom de R$ 5 em compras acima de R$ 15.
+    assert rodar(asv.preparar_e_enviar(bot, 42, _as("14:00"))) == asv.MANDADO_NO_PRIVADO
+    assert "<code>Com o cupom do vídeo sai a partir de R$ 14,90!</code>" in bot.envios[-1]["conteudo"]
+    assert consultar("SELECT resultado, detalhe FROM registro_processos "
+                     "WHERE processo = 'cupom do vídeo: preço no comentário do assistente'") == ("com o preço", "")
+    assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:05"))) == asv.MANDADO_AO_AMIGO
+    assert consultar("SELECT resultado, detalhe FROM registro_processos "
+                     "WHERE processo = 'cupom do vídeo: preço no comentário do grupo dos amigos'") == (
+        "sem o preço", "a IA não disse o preço com o cupom")
+    assert pedidos == ["R$ 14,90", "R$ 14,90"]
+    # Sem o cupom valendo, o pedido vai sem o preço.
+    assert asv.cupom_para_o_preco(19.9, _as("14:05", dia=6)) is None
+
+
 def test_comentario_para_colar_sem_a_resposta_da_ia_vai_o_do_gem(monkeypatch):
     # Sem o comentário curto (a IA não respondeu), vai o comentário do Gem, como antes, e o registro diz.
     import interacoes_shopee_video as interacoes

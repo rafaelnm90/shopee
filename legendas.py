@@ -224,18 +224,20 @@ def titulo_do_item(resposta_ia, numero, produto=""):
     return f"Vídeo {numero}\n📦 Item: {item}"
 
 
-def legenda_do_canal(titulo, shopee=None, tiktok=None, apoio=APOIO_LONGO, rodape=False, destaque="", provas=None):
+def legenda_do_canal(titulo, shopee=None, tiktok=None, apoio=APOIO_LONGO, rodape=False, destaque="", provas=None,
+                     cupom=""):
     """
     A legenda de um post do Canal Afiliados. shopee e tiktok: (link do vídeo, [links dos
     produtos]) de cada plataforma, ou None. O título vai numa linha só (as quebras viram
     " | ") e escapado; com rodape=True, o texto de apoio vai uma vez só, no fim. destaque: a
     prova do produto principal, embaixo do título; provas: a de cada link dos produtos da
-    Shopee, na ordem deles, ao lado do link (P326 2; a vazia não aparece).
+    Shopee, na ordem deles, ao lado do link (P326 2; a vazia não aparece). cupom: a linha do
+    preço com o cupom do vídeo, logo embaixo do link do vídeo da Shopee (P338 1).
     """
     titulo_limpo = html.escape((titulo or "").replace("\n", " | "), quote=False)
     legenda = f"<b>{titulo_limpo}</b>\n" + (f"{destaque}\n" if destaque else "") + f"\n{LINHA_DO_CANAL}\n\n"
     if shopee:
-        legenda += _bloco_do_canal("🔶 <b>SHOPEE VÍDEO</b> 🔶", shopee, apoio, rodape, provas)
+        legenda += _bloco_do_canal("🔶 <b>SHOPEE VÍDEO</b> 🔶", shopee, apoio, rodape, provas, cupom)
         legenda += f"\n{LINHA_DO_CANAL}\n\n" if tiktok else "\n"
     if tiktok:
         legenda += _bloco_do_canal("⬛ <b>TIKTOK</b> ⬛", tiktok, apoio, rodape) + "\n"
@@ -244,11 +246,13 @@ def legenda_do_canal(titulo, shopee=None, tiktok=None, apoio=APOIO_LONGO, rodape
     return legenda
 
 
-def _bloco_do_canal(cabecalho, plataforma, apoio, rodape, provas=None):
+def _bloco_do_canal(cabecalho, plataforma, apoio, rodape, provas=None, cupom=""):
     # Os links também escapados: o link copiado de um post pode trazer "&" nos parâmetros.
     link_do_video, links = plataforma
     provas = list(provas or [])
     bloco = f"{cabecalho}\n\n🎬 Link do Vídeo:\n{html.escape(link_do_video or '', quote=False)}\n"
+    if cupom:
+        bloco += f"{html.escape(cupom, quote=False)}\n"
     if not rodape:
         bloco += apoio
     if links:
@@ -259,22 +263,25 @@ def _bloco_do_canal(cabecalho, plataforma, apoio, rodape, provas=None):
     return bloco
 
 
-def legenda_do_canal_que_cabe(titulo, shopee=None, tiktok=None, provas=None):
+def legenda_do_canal_que_cabe(titulo, shopee=None, tiktok=None, provas=None, cupom=""):
     """
     A legenda do canal que cabe nos LIMITE_DA_LEGENDA caracteres do Telegram, nos níveis do
     canal: o texto de apoio longo, o curto e só um rodapé. Com as provas dos produtos (P326 2;
     a do 1º vai embaixo do título), depois do rodapé vêm a legenda sem as dos links e a sem
-    nenhuma. Devolve (legenda, coube); sem caber nem assim, vem a última (com as duas
+    nenhuma. Com a linha do cupom (P338 1), ela vai em todos esses níveis, e só o último a deixa
+    de fora. Devolve (legenda, coube); sem caber nem assim, vem a última (com as duas
     plataformas, o Criar Postagem divide em dois posts).
     """
     provas = list(provas or [])
     destaque = provas[0] if provas else ""
-    niveis = [(APOIO_LONGO, False, destaque, provas), (APOIO_CURTO, False, destaque, provas),
-              (APOIO_RODAPE, True, destaque, provas)]
+    niveis = [(APOIO_LONGO, False, destaque, provas, cupom), (APOIO_CURTO, False, destaque, provas, cupom),
+              (APOIO_RODAPE, True, destaque, provas, cupom)]
     if any(provas):
-        niveis += [(APOIO_RODAPE, True, destaque, None), (APOIO_RODAPE, True, "", None)]
-    for apoio, rodape, com_destaque, com_provas in niveis:
-        legenda = legenda_do_canal(titulo, shopee, tiktok, apoio, rodape, com_destaque, com_provas)
+        niveis += [(APOIO_RODAPE, True, destaque, None, cupom), (APOIO_RODAPE, True, "", None, cupom)]
+    if cupom:
+        niveis.append((APOIO_RODAPE, True, "", None, ""))
+    for apoio, rodape, com_destaque, com_provas, com_cupom in niveis:
+        legenda = legenda_do_canal(titulo, shopee, tiktok, apoio, rodape, com_destaque, com_provas, com_cupom)
         if len(legenda) <= LIMITE_DA_LEGENDA:
             return legenda, True
     return legenda, False

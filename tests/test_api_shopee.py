@@ -864,6 +864,21 @@ def test_nota_e_vendidos_do_anuncio_pelo_endereco_do_produto(monkeypatch):
     assert rodar(api_shopee.nota_e_vendidos("https://shopee.com.br/product/1/2")) is None
 
 
+def test_preco_do_anuncio_pelo_endereco_do_produto(monkeypatch):
+    # P338 1: o "a partir de" do anúncio, para o preço com o cupom do vídeo no post do Canal Afiliados.
+    pedidos, respostas = [], [(True, {"priceMin": "149.9"}), (True, {"priceMin": "0"}), (True, None), (False, None)]
+
+    async def consultar_produto(loja, item, campos):
+        pedidos.append((loja, item, campos))
+        return respostas.pop(0)
+    monkeypatch.setattr(api_shopee, "_consultar_um_produto", consultar_produto)
+    assert rodar(api_shopee.preco_do_anuncio(PRODUTO + "?sp_atk=1")) == 149.9
+    assert pedidos == [("123456", "7890123", "priceMin")]
+    # Sem o preço, sem o produto ou sem a resposta da API, None; o link que não leva a um produto nem pergunta.
+    assert [rodar(api_shopee.preco_do_anuncio(PRODUTO)) for _ in range(3)] == [None, None, None]
+    assert rodar(api_shopee.preco_do_anuncio(CATEGORIA)) is None and len(pedidos) == 4
+
+
 def test_produto_a_venda_e_a_nota_saem_da_mesma_consulta_do_anuncio(monkeypatch):
     # A faxina do Viral continua: True quando a API acha o produto, False quando não acha e None sem a resposta.
     respostas = [(True, {"itemId": 41}), (True, None), (False, None)]

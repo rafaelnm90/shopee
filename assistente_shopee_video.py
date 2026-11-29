@@ -172,6 +172,9 @@ CUPOM_NO_COMENTARIO = (
     "valor, desconto, prazo ou estoque). Só o comentário fala do cupom; o título segue como acima.\n\n")
 PROCESSO_DO_CUPOM_NO_COMENTARIO = "cupom do vídeo: comentário do assistente"
 PROCESSO_DO_CUPOM_NO_GRUPO = "cupom do vídeo: comentário do grupo dos amigos"
+# E o preço com o cupom do vídeo com valor e mínimo nesses comentários (P338 1).
+PROCESSO_DO_PRECO_NO_COMENTARIO = "cupom do vídeo: preço no comentário do assistente"
+PROCESSO_DO_PRECO_NO_GRUPO = "cupom do vídeo: preço no comentário do grupo dos amigos"
 # O comentário para colar (o passo 4 da mensagem, no privado do Rafael e no grupo dos amigos) sai no padrão do
 # comentário que o robô faz no vídeo depois do post (interacoes.gerar_proprio, P148 2): curto, sem hashtag, chamando
 # para comprar, com o cupom do vídeo enquanto ele vale (P314 1) e diferente dos últimos comentários dos vídeos do Rafael
@@ -760,6 +763,26 @@ def cupom_do_video(agora=None):
     return robo_shopee_video.cupom_do_video(agora)
 
 
+def cupom_para_o_preco(preco, agora=None):
+    """O cupom do vídeo com valor e mínimo que vale agora para o produto desse preço (robo.cupom_para_o_preco, P338
+    1); None sem ele."""
+    import robo_shopee_video
+    return robo_shopee_video.cupom_para_o_preco(preco, agora)
+
+
+def anotar_o_preco_no_comentario(texto, com_minimo, amigo=False):
+    """O registro diz se o comentário pedido com o preço com o cupom disse esse preço (só a frase fixa) (P338 1)."""
+    import interacoes_shopee_video as interacoes
+    import robo_shopee_video as robo
+    disse = interacoes.com_o_preco_certo(texto, robo.preco_com_o_cupom(com_minimo))
+    resultado, detalhe = ("com o preço", "") if disse else ("sem o preço", "a IA não disse o preço com o cupom")
+    # Um registrar por processo, com o nome fixo: o checkup confere cada processo pelo nome no código.
+    if amigo:
+        registro_processos.registrar("shopee_video", PROCESSO_DO_PRECO_NO_GRUPO, resultado, detalhe, ok=None)
+    else:
+        registro_processos.registrar("shopee_video", PROCESSO_DO_PRECO_NO_COMENTARIO, resultado, detalhe, ok=None)
+
+
 def anotar_o_cupom_no_comentario(textos, amigo=False):
     """O registro diz se o comentário pedido com o cupom do vídeo falou dele (só a frase fixa, nunca o texto)."""
     import postador_shopee_video as ps
@@ -772,17 +795,18 @@ def anotar_o_cupom_no_comentario(textos, amigo=False):
         registro_processos.registrar("shopee_video", PROCESSO_DO_CUPOM_NO_COMENTARIO, resultado, detalhe, ok=None)
 
 
-async def comentario_curto(produto, titulo, cupom=""):
+async def comentario_curto(produto, titulo, cupom="", com_minimo=None):
     """
     O comentário para colar no padrão do comentário do robô depois do post (interacoes.gerar_proprio), diferente dos
     últimos dos vídeos do Rafael (a lista proprio_textos do robô), que passa a contar este também, para o seguinte não
-    sair igual. Com o cupom (o cupom do vídeo que vale agora), fala dele. None sem a resposta da IA.
+    sair igual. Com o cupom (o cupom do vídeo que vale agora), fala dele; com o cupom com valor e mínimo que vale para
+    o preço do produto (com_minimo, robo.cupom_para_o_preco), diz o preço com ele (P338 1). None sem a resposta da IA.
     """
     # O robô importa este módulo: os imports ficam aqui dentro.
     import interacoes_shopee_video as interacoes
     import robo_shopee_video as robo
     recentes = robo.ler_estado().get("proprio_textos") or []
-    texto = await interacoes.gerar_proprio(produto, titulo, recentes, **({"cupom": cupom} if cupom else {}))
+    texto = await interacoes.gerar_proprio(produto, titulo, recentes, **robo.cupons_para_a_ia(cupom, com_minimo))
     if texto:
         def juntar(dados):
             textos = (dados.get("proprio_textos") or []) + [texto]
@@ -1354,12 +1378,17 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
     # O comentário para colar no padrão do comentário do robô depois do post; sem a resposta da IA, o do Gem (pedido do
     # Rafael, 26/11).
     nome_do_produto = (produtos[0].get("nome") if produtos else "") or video.get("nome") or ""
-    curto = await comentario_curto(nome_do_produto, textos["titulo"], cupom)
+    # Com o cupom do vídeo com valor e mínimo valendo para o preço do produto, o comentário diz o preço com ele (P338
+    # 1); o cupom é o do momento em que o vídeo é preparado, como o de frete grátis (P314 1).
+    com_minimo = cupom_para_o_preco(produtos[0].get("preco") if produtos else 0, agora)
+    curto = await comentario_curto(nome_do_produto, textos["titulo"], cupom, com_minimo)
     if curto:
         textos = dict(textos, comentario=curto)
     anotar_o_comentario(curto, amigo=bool(amigo))
     if cupom:
         anotar_o_cupom_no_comentario(textos, amigo=bool(amigo))
+    if curto and com_minimo:
+        anotar_o_preco_no_comentario(curto, com_minimo, amigo=bool(amigo))
     if amigo:
         do_grupo = await link_para_o_grupo(link)
         mais_do_grupo = await com_os_links(mais, api_shopee.ETIQUETA_GRUPO_DOS_AMIGOS)

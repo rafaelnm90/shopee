@@ -3159,6 +3159,19 @@ def test_janela_do_cupom_pela_validade_do_cartao():
         assert ps.janela_do_cupom(estranha, lido) is None
 
 
+def test_desconto_e_minimo_so_do_cupom_de_reais_com_compra_minima():
+    # Escolha do Rafael (29/11, P338 1): o cupom de desconto em reais com compra mínima, pelo título e pela regra.
+    assert ps.desconto_e_minimo({"titulo": "r$20 de desconto", "regra": "compras acima de r$129"}) == (20.0, 129.0)
+    assert ps.desconto_e_minimo({"titulo": "R$ 1.000 de desconto", "regra": "Compras acima de R$ 4.999,90"}) == (
+        1000.0, 4999.9)
+    # O desconto sem valor mínimo, o frete grátis, o de porcentagem e o mínimo menor que o desconto não são este.
+    for titulo, regra in (("r$5 de desconto", "sem valor mínimo"), ("cupom de frete grátis", "compras acima de r$19"),
+                          ("10% de desconto", "compras acima de r$50"), ("r$20 de desconto", "compras acima de r$10"),
+                          ("", ""), ("r$0 de desconto", "compras acima de r$10")):
+        assert ps.desconto_e_minimo({"titulo": titulo, "regra": regra}) is None
+    assert ps.desconto_e_minimo({}) is None
+
+
 # --- A página dos mais vendidos da área de afiliado (P324 1 e P325 1) ---
 
 def _no_dos_mais_vendidos(texto="", caixa=(0, 0, 10, 10), ident="", clicavel=False):
