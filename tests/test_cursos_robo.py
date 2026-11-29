@@ -3092,26 +3092,31 @@ class ListaQueRolaPorDentro:
     ordem no alto do painel e, embaixo, a lista numa caixa que rola por dentro até o pé da tela, atrás da barra do
     Próximo. A leitura da tela só traz o que está na tela, e o comentário que rolou para cima da caixa vem com o lugar
     que teria, por cima da ordem e da caixa de escrever. O arrasto que começa dentro da parte da lista que se vê anda a
-    lista o tanto do arrasto (o dedo parado no fim, swipe_points) ou 2,5 vezes isso (o swipe, com o embalo). longos: os
-    comentários cortados, com o "Ver mais"; teimosos: os que não abrem com o toque. fora: os toques num "Ver mais" que
-    não estava na parte que se vê (o dedo cairia em outra coisa); proibidos: os toques na caixa de escrever, na ordem,
-    no Próximo ou em outra aba.
+    lista o tanto do arrasto (o dedo parado no fim, swipe_points) ou 2,5 vezes isso (o swipe, com o embalo); com a lista
+    no fim, o arrasto anda a página, como no Chrome, até sobra_da_pagina (a página sobe com a caixa, e o pé da caixa
+    sai de trás da barra do Próximo). longos: os comentários cortados, com o "Ver mais"; teimosos: os que não abrem com
+    o toque. fora: os toques num "Ver mais" que não estava na parte que se vê (o dedo cairia em outra coisa);
+    proibidos: os toques na caixa de escrever, na ordem, no Próximo ou em outra aba.
     """
     CAIXA, PROXIMO, ALTURA, BAIXO = (42, 1156, 1039, 2394), 2175, 420, 2394
 
-    def __init__(self, quantos, longos, teimosos=()):
+    def __init__(self, quantos, longos, teimosos=(), sobra_da_pagina=0):
         self.quantos, self.longos, self.teimosos = quantos, set(longos), set(teimosos)
         self.deslocamento, self.abertos, self.toques = 0, set(), []
         self.fora, self.proibidos, self.arrastos = [], [], []
+        self.pagina, self.sobra_da_pagina = 0, sobra_da_pagina
 
     def _alto(self, numero):
-        return self.CAIXA[1] + 58 + numero * self.ALTURA - self.deslocamento
+        return self.CAIXA[1] - self.pagina + 58 + numero * self.ALTURA - self.deslocamento
 
     def maximo(self):
         return max(0, 58 + self.quantos * self.ALTURA - (self.CAIXA[3] - self.CAIXA[1]))
 
+    def _limites_da_caixa(self):
+        return self.CAIXA[1] - self.pagina, self.CAIXA[3] - self.pagina
+
     def dump_hierarchy(self):
-        itens = ""
+        itens, sobe = "", self.pagina
         for numero in range(self.quantos):
             y = self._alto(numero)
             if y + 300 <= 0 or y - 23 >= self.BAIXO:
@@ -3121,24 +3126,33 @@ class ListaQueRolaPorDentro:
             corpo = f"Comentário {numero} com o texto inteiro."
             itens += _comentario("AB", f"Pessoa {numero}", "há 2 meses",
                                  corpo if y + 300 <= self.BAIXO else corpo[:15], 160, y, ver)
+        alto, baixo = self._limites_da_caixa()
         caixa = ('<node class="android.view.View" resource-id="" text="" content-desc="" clickable="false" '
-                 f'scrollable="true" bounds="[42,1156][1039,2394]">{itens}</node>')
-        abas = (_no_da_tela("view.View", "Módulos", (60, 590, 336, 800), "radix-_r_m_-trigger-modules", True)
-                + _no_da_tela("view.View", "Comentários", (398, 590, 680, 800), "radix-_r_m_-trigger-coments", True)
-                + _no_da_tela("view.View", "Anotações", (742, 590, 1021, 800), "radix-_r_m_-trigger-notes", True))
-        painel = _no_da_tela("view.View", "", (42, 847, 1039, 2394), "radix-_r_m_-content-coments", filhos=(
-            _no_da_tela("widget.EditText", "Escreva um comentário...", (196, 870, 942, 978), clicavel=True)
-            + _no_da_tela("widget.Spinner", "", (861, 1041, 1039, 1091), clicavel=True,
-                          filhos=_no_da_tela("widget.TextView", "Recentes", (861, 1041, 997, 1091)))
+                 f'scrollable="true" bounds="[42,{alto}][1039,{baixo}]">{itens}</node>')
+        abas = (_no_da_tela("view.View", "Módulos", (60, 590 - sobe, 336, 800 - sobe), "radix-_r_m_-trigger-modules",
+                            True)
+                + _no_da_tela("view.View", "Comentários", (398, 590 - sobe, 680, 800 - sobe),
+                              "radix-_r_m_-trigger-coments", True)
+                + _no_da_tela("view.View", "Anotações", (742, 590 - sobe, 1021, 800 - sobe),
+                              "radix-_r_m_-trigger-notes", True))
+        painel = _no_da_tela("view.View", "", (42, 847 - sobe, 1039, baixo), "radix-_r_m_-content-coments", filhos=(
+            _no_da_tela("widget.EditText", "Escreva um comentário...", (196, 870 - sobe, 942, 978 - sobe),
+                        clicavel=True)
+            + _no_da_tela("widget.Spinner", "", (861, 1041 - sobe, 1039, 1091 - sobe), clicavel=True,
+                          filhos=_no_da_tela("widget.TextView", "Recentes", (861, 1041 - sobe, 997, 1091 - sobe)))
             + caixa))
         proximo = _no_da_tela("widget.Button", "Próximo: Aula dois Próxima aula:", (0, 2175, 1080, 2394), clicavel=True)
         pagina = _no_da_tela("webkit.WebView", "", (0, 120, 1080, 2394), filhos=abas + painel + proximo)
         tela = _no_da_tela("widget.FrameLayout", "", (0, 0, 1080, 2520), filhos=pagina)
         return f"<hierarchy>{tela}</hierarchy>".replace("\n", "&#10;")
 
+    def _na_parte_que_se_ve(self, y):
+        alto, baixo = self._limites_da_caixa()
+        return alto <= y < min(self.PROXIMO, baixo)
+
     def click(self, x, y):
         self.toques.append((x, y))
-        dentro = self.CAIXA[1] <= y < self.PROXIMO
+        dentro, sobe = self._na_parte_que_se_ve(y), self.pagina
         for numero in self.longos:
             alto = self._alto(numero) + 230
             if 160 <= x <= 307 and alto <= y <= alto + 70:
@@ -3147,20 +3161,44 @@ class ListaQueRolaPorDentro:
                 elif numero not in self.teimosos:
                     self.abertos.add(numero)
                 return
-        if (196 <= x <= 942 and 870 <= y <= 978) or (861 <= x <= 1039 and 1041 <= y <= 1091) or y >= self.PROXIMO \
-                or (590 <= y <= 800 and not 398 <= x <= 680):
+        na_caixa_de_escrever = 196 <= x <= 942 and 870 - sobe <= y <= 978 - sobe
+        na_ordem = 861 <= x <= 1039 and 1041 - sobe <= y <= 1091 - sobe
+        if na_caixa_de_escrever or na_ordem or y >= self.PROXIMO or (590 - sobe <= y <= 800 - sobe
+                                                                       and not 398 <= x <= 680):
             self.proibidos.append((x, y))
 
     def _arrastar(self, de, ate, embalo):
         self.arrastos.append((de, ate, embalo))
-        if self.CAIXA[1] <= de < self.PROXIMO:
-            self.deslocamento = min(self.maximo(), max(0, self.deslocamento + int((de - ate) * embalo)))
+        if not self._na_parte_que_se_ve(de):
+            return
+        anda = int((de - ate) * embalo)
+        # Como no Chrome: o arrasto fica com a lista enquanto ela pode andar para aquele lado; no fim dela, anda a
+        # página.
+        if (anda > 0 and self.deslocamento < self.maximo()) or (anda < 0 and self.deslocamento > 0):
+            self.deslocamento = min(self.maximo(), max(0, self.deslocamento + anda))
+        else:
+            self.pagina = min(self.sobra_da_pagina, max(0, self.pagina + anda))
 
     def swipe(self, x1, y1, x2, y2, duracao=None):
         self._arrastar(y1, y2, 2.5)
 
     def swipe_points(self, pontos, duracao=None):
         self._arrastar(pontos[0][1], pontos[-1][1], 1)
+
+
+class ListaQueCresce(ListaQueRolaPorDentro):
+    """
+    A mesma lista, com o comentário aberto pelo "Ver mais" crescendo (o texto inteiro em mais linhas) e empurrando para
+    baixo os de baixo, como no Chrome: depois de cada toque, o "Ver mais" seguinte muda de lugar na mesma tela, às vezes
+    para fora da parte da lista que se vê.
+    """
+    CRESCE = 0
+
+    def _alto(self, numero):
+        return super()._alto(numero) + self.CRESCE * len([aberto for aberto in self.abertos if aberto < numero])
+
+    def maximo(self):
+        return super().maximo() + self.CRESCE * len(self.abertos)
 
 
 def test_so_o_ver_mais_de_dentro_da_lista_que_rola_por_dentro_e_tocado():
@@ -3233,6 +3271,35 @@ def test_o_ver_mais_que_nao_abre_fica_contado_como_fechado(tmp_path):
     feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
     assert feito == (4, "", {"ver_mais_abertos": 1, "ver_mais_fechados": 1})
     assert aula.abertos == {0} and aula.fora == [] and aula.proibidos == []
+
+
+@pytest.mark.parametrize("cresce", [140, 260])
+def test_cada_ver_mais_abre_com_o_comentario_aberto_empurrando_os_de_baixo(tmp_path, cresce):
+    # Lembrete do Rafael (29/11/2026, 01:1x): "nos comentários pode ter mais de um comentário com a opção de clicar em
+    # ver mais". Com todos os comentários cortados, cada tela tem mais de um "Ver mais", e o comentário aberto cresce
+    # e empurra o seguinte para baixo: com 140, o seguinte continua na parte que se vê, num lugar novo; com 260, sai
+    # dela e só volta na tela seguinte. A tela é lida de novo depois de cada toque, e todos abrem, sem toque fora da
+    # lista. O do último, atrás da barra do Próximo com a lista no fim, sai de trás dela quando o arrasto anda a página.
+    aula = ListaQueCresce(7, longos=range(7), sobra_da_pagina=400)
+    aula.CRESCE = cresce
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
+    assert feito == (7, "", {"ver_mais_abertos": 7, "ver_mais_fechados": 0})
+    assert aula.abertos == set(range(7)) and aula.fora == [] and aula.proibidos == []
+    # O toque na aba e um em cada "Ver mais", nenhum repetido.
+    assert len(aula.toques) == 1 + 7 and aula.deslocamento == aula.maximo() and aula.pagina > 0
+    texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
+    assert texto.strip().split("\n\n")[1:] == [f"Comentário {numero} com o texto inteiro." for numero in range(7)]
+
+
+def test_o_ultimo_ver_mais_atras_da_barra_do_proximo_sem_a_pagina_andar_fica_contado_como_fechado(tmp_path):
+    # Com a lista no fim e a página sem como andar, o "Ver mais" do último comentário fica atrás da barra do Próximo: o
+    # toque cairia no Próximo, então ele fica como está e conta como fechado, para o Claude ver na conferência (o texto
+    # inteiro do comentário vem do mesmo jeito).
+    aula = ListaQueRolaPorDentro(4, longos={3})
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
+    assert feito == (4, "", {"ver_mais_abertos": 0, "ver_mais_fechados": 1})
+    assert aula.abertos == set() and aula.fora == [] and aula.proibidos == [] and aula.deslocamento == aula.maximo()
+    assert "Comentário 3 com o texto inteiro." in (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
 
 
 def test_a_lista_quase_fora_da_tela_rola_pela_pagina():
