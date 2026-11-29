@@ -4181,6 +4181,42 @@ def botoes_sem_toque_dos_comentarios(xml):
 
 
 TAMANHO_DO_ROTULO = 60
+# Onde ficou cada "Ver mais" fechado na última tela da leitura (onde_ficaram_os_fechados): a aula 18 do curso 4,
+# gravada em 29/11/2026, veio com 2 fechados e sem como saber se o Próximo os tampava no fim da lista.
+FECHADO_ATRAS_DO_PROXIMO, FECHADO_ACIMA_DA_LISTA = "atrás do Próximo", "acima da lista"
+FECHADO_DENTRO_DA_LISTA, FECHADO_FORA_DA_TELA = "dentro da lista", "fora da tela"
+MARCA_DO_FECHADO = " [Ver mais fechado]"
+
+
+def _mesmo_comentario(um, outro):
+    return bool(um and outro) and (um.startswith(outro) or outro.startswith(um))
+
+
+def onde_ficaram_os_fechados(xml, estados):
+    """
+    Onde estão, na última tela da leitura, os "Ver mais" que ficaram fechados (estados, pelo texto do comentário):
+    {lugar: quantos}, com os lugares FECHADO_*: atrás do Próximo, acima da parte da lista que se vê, dentro dela (o
+    toque não abriu) ou fora da tela. Só para o Claude achar a causa na conferência.
+    """
+    janela = janela_dos_comentarios(xml)
+    proximo = _topo_do_proximo(xml)
+    na_tela = [(caixa, texto) for rotulo, caixa, texto in botoes_ver_dos_comentarios(xml)
+               if rotulo == ROTULO_DO_VER_MAIS]
+    lugares = {}
+    for texto, rotulo in estados.items():
+        if rotulo != ROTULO_DO_VER_MAIS:
+            continue
+        caixa = next((caixa for caixa, outro in na_tela if _mesmo_comentario(texto, outro)), None)
+        if caixa is None:
+            lugar = FECHADO_FORA_DA_TELA
+        elif caixa[3] > proximo:
+            lugar = FECHADO_ATRAS_DO_PROXIMO
+        elif janela and caixa[1] < janela[1]:
+            lugar = FECHADO_ACIMA_DA_LISTA
+        else:
+            lugar = FECHADO_DENTRO_DA_LISTA
+        lugares[lugar] = lugares.get(lugar, 0) + 1
+    return lugares
 
 
 def _retrato_dos_comentarios(xml):
@@ -4293,15 +4329,23 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
     numeros = {"ver_mais_abertos": sum(1 for rotulo in estados.values() if rotulo == ROTULO_DO_VER_MENOS),
                "ver_mais_fechados": sum(1 for rotulo in estados.values() if rotulo == ROTULO_DO_VER_MAIS),
                "comentarios_sem_o_fim": sem_o_fim, "botoes_sem_toque": len(botoes)}
+    if numeros["ver_mais_fechados"]:
+        numeros["ver_mais_fechados_onde"] = onde_ficaram_os_fechados(tela, estados)
     if comentarios:
         fim = (f" A lista ainda andava depois de {ROLAGENS_DOS_COMENTARIOS} rolagens: faltou o fim dela."
                if sem_o_fim else "")
+        onde = "".join(f" {quantos} {lugar}," for lugar, quantos in numeros.get("ver_mais_fechados_onde", {}).items())
+        onde = f" Os fechados, no fim da leitura:{onde[:-1]} (marcados no texto)." if onde else ""
         outros = ("Botões da aba sem o toque: " + ", ".join(f'"{rotulo}"' for rotulo in sorted(botoes)) + "."
                   if botoes else "Nenhum outro botão na aba.")
+        fechados = [texto for texto, rotulo in estados.items() if rotulo == ROTULO_DO_VER_MAIS]
+        marcados = [comentario + MARCA_DO_FECHADO
+                    if any(texto and texto in comentario for texto in fechados) else comentario
+                    for comentario in comentarios]
         with open(os.path.join(pasta, "comentarios.txt"), "w", encoding="utf-8") as saida:
             saida.write(f"Os comentários da aula, na ordem da página ({MARCA_DA_RESPOSTA.strip()} é a resposta ao de "
                         f"cima), sem o nome de quem escreveu. \"Ver mais\" abertos: {numeros['ver_mais_abertos']}; "
-                        f"fechados: {numeros['ver_mais_fechados']}.{fim} {outros}\n\n" + "\n\n".join(comentarios)
+                        f"fechados: {numeros['ver_mais_fechados']}.{onde}{fim} {outros}\n\n" + "\n\n".join(marcados)
                         + "\n")
     return len(comentarios), "", numeros
 
