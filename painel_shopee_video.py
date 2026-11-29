@@ -210,6 +210,18 @@ async def ligar_a_noite_do_curso():
     return criada == 0
 
 
+async def ligar_o_ajudante_do_curso():
+    """
+    Com a gravação parada, as gravações que sobraram (a vez que acabou antes de o ajudante lê-las) ganham o ajudante
+    na unidade dele (cursos_robo.ligar_o_ajudante). Durante a vez, a própria gravação o liga a cada aula.
+    """
+    if not cursos_robo.gravacoes_esperando():
+        return False
+    if await _comando("systemctl", "is-active", "--quiet", UNIDADE_DO_CURSO) == 0:
+        return False
+    return await asyncio.to_thread(cursos_robo.ligar_o_ajudante)
+
+
 async def rodar_robo(*argumentos):
     """
     Uma rodada do robô automático num processo à parte: ele passa minutos tocando no
@@ -284,6 +296,10 @@ async def verificar_robo():
             await bot_instance.send_message(ADMIN_ID, aviso, parse_mode="HTML")
         except Exception as e:
             logger.warning(f"⚠️ [Robô Shopee Vídeo] Aviso da pausa pelo curso não saiu: {type(e).__name__}")
+    try:
+        await ligar_o_ajudante_do_curso()
+    except Exception as e:
+        logger.warning(f"⚠️ [Curso] O ajudante das gravações não ligou: {type(e).__name__}")
     try:
         await ligar_a_noite_do_curso()
     except Exception as e:

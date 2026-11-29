@@ -1831,14 +1831,38 @@ def test_a_rodada_dos_15_min_liga_a_gravacao_do_curso(bm, monkeypatch):
     sv = _painel(bm)
     ligadas = []
 
-    async def ligar():
-        ligadas.append(True)
-        return True
+    def ligar(quem):
+        async def ligou():
+            ligadas.append(quem)
+            return True
+        return ligou
 
-    monkeypatch.setattr(sv, "ligar_a_noite_do_curso", ligar)
+    monkeypatch.setattr(sv, "ligar_o_ajudante_do_curso", ligar("ajudante"))
+    monkeypatch.setattr(sv, "ligar_a_noite_do_curso", ligar("noite"))
     monkeypatch.setattr(sv.robo, "no_horario", lambda config, agora=None: False)
     rodar(sv.verificar_robo())
-    assert ligadas == [True]
+    assert ligadas == ["ajudante", "noite"]
+
+
+def test_as_gravacoes_que_sobraram_ganham_o_ajudante_so_com_a_gravacao_parada(bm, monkeypatch, tmp_path):
+    # A vez que grava liga o ajudante a cada aula; o painel liga para as que sobraram de uma vez que acabou antes de
+    # o ajudante lê-las. Com a vez gravando, não: a de antes da unidade própria do ajudante ainda lê as dela.
+    sv = _painel(bm)
+    brutas = tmp_path / "brutas"
+    brutas.mkdir()
+    monkeypatch.setattr(sv.cursos_robo, "PASTA_DAS_GRAVACOES", str(brutas))
+    ligados = []
+    monkeypatch.setattr(sv.cursos_robo, "ligar_o_ajudante", lambda rodar=None: ligados.append(True) or True)
+    pedidos = _comandos(sv, monkeypatch, voltas_ativa=0)
+    # Sem gravação esperando, nem pergunta ao systemd.
+    assert not rodar(sv.ligar_o_ajudante_do_curso()) and pedidos == [] and ligados == []
+    (brutas / "20261129-134000.mkv").write_bytes(b"aula")
+    (brutas / "20261129-134000.mkv.json").write_text('{"posicao": 1, "numero": 8, "fim": "o vídeo parou"}')
+    _comandos(sv, monkeypatch, voltas_ativa=1)
+    assert not rodar(sv.ligar_o_ajudante_do_curso()) and ligados == []
+    pedidos = _comandos(sv, monkeypatch, voltas_ativa=0)
+    assert rodar(sv.ligar_o_ajudante_do_curso()) and ligados == [True]
+    assert pedidos == [("systemctl", "is-active", "--quiet", "curso-noite")]
 
 
 def test_sem_o_systemd_run_a_rodada_vai_como_processo_do_bot(bm, monkeypatch):
