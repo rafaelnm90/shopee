@@ -3117,8 +3117,10 @@ class ListaQueRolaPorDentro:
             if y + 300 <= 0 or y - 23 >= self.BAIXO:
                 continue
             ver = ("Ver menos" if numero in self.abertos else "Ver mais") if numero in self.longos else ""
-            itens += _comentario("AB", f"Pessoa {numero}", "há 2 meses", f"Comentário {numero} com o texto inteiro.",
-                                 160, y, ver)
+            # O comentário que passa do pé da tela vem sem o pedaço de fora (o Chrome só dá o que está na tela).
+            corpo = f"Comentário {numero} com o texto inteiro."
+            itens += _comentario("AB", f"Pessoa {numero}", "há 2 meses",
+                                 corpo if y + 300 <= self.BAIXO else corpo[:15], 160, y, ver)
         caixa = ('<node class="android.view.View" resource-id="" text="" content-desc="" clickable="false" '
                  f'scrollable="true" bounds="[42,1156][1039,2394]">{itens}</node>')
         abas = (_no_da_tela("view.View", "Módulos", (60, 590, 336, 800), "radix-_r_m_-trigger-modules", True)
@@ -3177,6 +3179,34 @@ def test_so_o_ver_mais_de_dentro_da_lista_que_rola_por_dentro_e_tocado():
     # Sem a aba aberta, nada.
     assert cursos_robo.janela_dos_comentarios("<hierarchy/>") is None
     assert cursos_robo.botoes_ver_dos_comentarios("") == []
+
+
+def test_os_comentarios_da_lista_que_rola_por_dentro_sao_lidos_pelo_bloco_de_cada_um():
+    # Na aula 10 do curso 4 (29/11/2026), as iniciais do comentário seguinte, em letra minúscula e maiúscula, entraram
+    # no fim de uma resposta: na lista que rola por dentro, cada comentário é lido pelo bloco dele, do que vem depois da
+    # hora; o bloco cortado no alto, sem a hora, fica para a leitura em que ele aparece inteiro.
+    aula = ListaQueRolaPorDentro(3, longos=())
+    tela = aula.dump_hierarchy()
+    cortado = _no_da_tela("view.View", "", (42, 2300, 1013, 2394), filhos=(
+        _no_da_tela("widget.TextView", "cN", (60, 2330, 110, 2375))
+        + _no_da_tela("widget.TextView", "Pessoa 9", (160, 2310, 399, 2360))))
+    sem_hora = _no_da_tela("view.View", "", (160, 1000, 1013, 1150), filhos=_no_da_tela(
+        "widget.TextView", "o fim de uma resposta de cima", (280, 1000, 1013, 1150)))
+    alto_da_lista, fim_da_lista = ('bounds="[42,1156][1039,2394]">',
+                                   '</node></node><node class="android.widget.Button" resource-id="" text="Próximo')
+    assert tela.count(alto_da_lista) == 1 and tela.count(fim_da_lista) == 1
+    tela = tela.replace(alto_da_lista, alto_da_lista + sem_hora).replace(fim_da_lista, cortado + fim_da_lista)
+    assert cursos_robo.comentarios_da_tela(tela) == [f"Comentário {numero} com o texto inteiro." for numero in range(3)]
+
+
+def test_juntar_os_comentarios_fica_com_o_inteiro_do_que_passava_do_pe_da_tela():
+    # O comentário cortado no pé de uma tela é o começo do mesmo na seguinte: fica o inteiro, sem repetir.
+    assert cursos_robo.juntar_os_comentarios(["A", "B", "C, cor"], ["B", "C, cortado no pé", "D"]) == [
+        "A", "B", "C, cortado no pé", "D"]
+    # Dois comentários iguais seguidos (a mesma pergunta duas vezes) continuam dois.
+    assert cursos_robo.juntar_os_comentarios(["X", "A"], ["A", "A", "B"]) == ["X", "A", "A", "B"]
+    assert cursos_robo.juntar_os_comentarios(["A"], ["B"]) == ["A", "B"]
+    assert cursos_robo.juntar_os_comentarios([], ["A"]) == ["A"]
 
 
 def test_a_lista_dos_comentarios_rola_por_dentro_ate_o_fim_e_todo_ver_mais_abre(tmp_path):
