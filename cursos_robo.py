@@ -1940,6 +1940,7 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
     """A linha da aula `numero` achada na aba Módulos, rolando a página para baixo, e tocada. (ok, porque)."""
     alvo = lista[numero - 1]
     dentro, tocado, antes, sem_a_lista, aba_tocada, subidas = False, False, None, 0, False, 0
+    subiu_em = None
     for _ in range(VOLTAS_DA_LISTA):
         parar = vigiar()
         if parar:
@@ -1971,6 +1972,18 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
             pausa(ESPERA_DA_ROLAGEM)
             antes = None
             continue
+        marca = [(item["tipo"], item["nome"], item["caixa"]) for item in itens]
+        if fechado and not tocado and fechado["caixa"][1] < janela[1] and marca != subiu_em:
+            # O botão do módulo da aula, fechado, cortado no alto da caixa da lista ou por cima dela (29/11/2026, curso
+            # 1: a página da aula em que o site parou veio com todos os módulos fechados e a caixa rolada até o módulo
+            # dela, sem nenhuma aula à vista para dizer o lado): a caixa volta, por dentro, até o botão ficar inteiro,
+            # e só enquanto ela anda.
+            if subidas >= SUBIDAS_DA_LISTA:
+                return False, SEM_A_AULA_NA_LISTA
+            subidas, subiu_em, antes = subidas + 1, marca, None
+            _subir_na_lista(d, janela)
+            pausa(ESPERA_DA_ROLAGEM)
+            continue
         if fechado and not tocado:
             espaco = fechado["caixa"][3] + ESPACO_DA_AULA < _topo_do_proximo(tela)
             if espaco and _tocavel(tela, fechado["caixa"]) and _na_janela(janela, fechado["caixa"]):
@@ -1978,7 +1991,6 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
                 tocado = True
                 pausa(ESPERA_DO_MODULO)
                 continue
-        marca = [(item["tipo"], item["nome"], item["caixa"]) for item in itens]
         if (marca == antes and fechado and not tocado and _tocavel(tela, fechado["caixa"])
                 and _na_janela(janela, fechado["caixa"])):
             # O módulo da aula no fim da página, sem lugar embaixo para as aulas: fechado, é tocado uma vez.
