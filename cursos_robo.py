@@ -2881,6 +2881,12 @@ MARGEM_DA_CAIXA = 40
 RAZAO_DA_CAIXA = 3.0
 RAZAO_MAXIMA_DA_CAIXA = 6.0
 ARRASTO_MINIMO = 60
+# A caixa que vai até o pé da tela (a lista dos comentários) parece sempre no fim: o Chrome só dá o texto que está na
+# tela, e o de baixo dela não aparece. A medida dela vale quando a seguinte dá quase o mesmo tanto (esta parte, para
+# mais ou para menos), e vale a maior das duas, que rola menos (RolagemPorDentro.medir). Nas aulas 15 e 16 do curso 4,
+# gravadas em 29/11/2026, a medida dos comentários ficou nos 3 da 1ª vez, a lista andou um terço do pedido por arrasto
+# (69 arrastos para 30 comentários), e o limite de rolagens (ROLAGENS_DOS_COMENTARIOS) cortaria a lista longa.
+MEDIDAS_PARECIDAS = 0.25
 TENTATIVAS_POR_LINK = 6
 ROLOU_A_CAIXA, ROLOU_A_PAGINA = "caixa", "página"
 # O dedo que rola a página da aula sobe este tanto (rolar_a_pagina, rolar_a_pagina_da_aula).
@@ -2966,7 +2972,7 @@ class RolagemPorDentro:
     """
 
     def __init__(self):
-        self.razao, self.medidas, self._antes = RAZAO_DA_CAIXA, [], None
+        self.razao, self.medidas, self._antes, self._a_confirmar = RAZAO_DA_CAIXA, [], None, None
 
     def rolar(self, d, xml, limites, livre, quanto):
         """
@@ -2994,23 +3000,33 @@ class RolagemPorDentro:
         """
         Na leitura da tela depois de rolar(): quanto o texto da caixa andou, anotado com o arrasto (None sem a medida).
         A medida nova vale só com o texto andando para o lado do arrasto e sem chegar ao fim da caixa (no fim, ele anda
-        menos que o arrasto pediria).
+        menos que o arrasto pediria). O texto que parece no fim pode ser só o pé da tela cortando a caixa (a regra no
+        alto de MEDIDAS_PARECIDAS): essa medida vale com a seguinte quase igual a ela, que mostra que a caixa ainda
+        andava; a do fim de verdade, menor, nunca acha a parecida.
         """
         if self._antes is None:
             return None
         limites, antes, arrasto = self._antes
         self._antes = None
+        a_confirmar, self._a_confirmar = self._a_confirmar, None
         depois = _alturas_na_caixa(xml, limites)
         andou = _quanto_andou(antes, depois)
         if andou is None:
             return None
         self.medidas.append([arrasto, andou])
+        if abs(arrasto) < ARRASTO_MINIMO or andou * arrasto <= 0:
+            return andou
+        razao = andou / arrasto
         if arrasto > 0:
             no_fim = max(y2 for _y1, y2 in depois.values()) <= limites[3] + 2
         else:
             no_fim = min(y1 for y1, _y2 in depois.values()) >= limites[1] - 2
-        if abs(arrasto) >= ARRASTO_MINIMO and andou * arrasto > 0 and not no_fim:
-            self.razao = min(RAZAO_MAXIMA_DA_CAIXA, max(1.0, andou / arrasto))
+        if not no_fim:
+            self.razao = min(RAZAO_MAXIMA_DA_CAIXA, max(1.0, razao))
+            return andou
+        if a_confirmar is not None and abs(razao - a_confirmar) <= MEDIDAS_PARECIDAS * max(razao, a_confirmar):
+            self.razao = min(RAZAO_MAXIMA_DA_CAIXA, max(1.0, razao, a_confirmar))
+        self._a_confirmar = razao
         return andou
 
 
@@ -3911,10 +3927,12 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None):
 # máximo ROLAGENS_DOS_COMENTARIOS vezes. O "Ver mais" que ainda assim passar por cima da parte que se vê sem o toque
 # volta, com a lista arrastada para baixo por dentro dela, só o texto que ela tem por cima (ver_mais_que_passou), até
 # VOLTAS_POR_VER_MAIS vezes por comentário. O aula.json e o registro dizem quantos "Ver mais" foram abertos e quantos
-# ficaram fechados.
+# ficaram fechados, se a lista chegou ao fim (comentarios_sem_o_fim) e quantos botões da aba ficaram sem o toque: um
+# "carregar mais" no fim da lista ou um "ver respostas" num comentário escondem comentários, e o rótulo de cada um vai
+# ao comentarios.txt, para o Claude ver (botoes_sem_toque_dos_comentarios; nenhum deles é tocado).
 ID_DA_ABA_DOS_COMENTARIOS = "trigger-coments"
 ID_DOS_COMENTARIOS = "content-coments"
-ROLAGENS_DOS_COMENTARIOS = 150
+ROLAGENS_DOS_COMENTARIOS = 400
 PARADAS_DA_LISTA = 2
 ROTULO_DO_VER_MENOS = "Ver menos"
 ROLAGENS_ATE_A_ABA = 2
@@ -4132,6 +4150,39 @@ def _abrir_os_ver_mais(d, tela, pausa, ja_abertos, estados=None):
     return tela, tocados
 
 
+def botoes_sem_toque_dos_comentarios(xml):
+    """
+    Os rótulos dos botões da aba Comentários que o robô não toca, para o Claude ver se algum comentário fica atrás de um
+    deles (um "carregar mais" no fim da lista, um "ver respostas" num comentário): fora a caixa de escrever, a ordem, o
+    "Ver mais" e o "Ver menos", o botão sem rótulo (o menu de cada comentário) e o nome e as iniciais de quem escreveu
+    (o que vem antes da hora no bloco do comentário). set() sem a aba aberta.
+    """
+    painel, caixa = _lista_dos_comentarios(xml)
+    if painel is None:
+        return set()
+    de_fora, nomes = set(), set()
+    for no in painel.iter("node"):
+        if (no.get("class") or "").rsplit(".", 1)[-1] in ("EditText", "Spinner"):
+            de_fora.update(id(filho) for filho in no.iter("node"))
+    for bloco in (caixa.findall("node") if caixa is not painel else ()):
+        textos = [" ".join(texto.split()) for no in bloco.iter("node")
+                  for texto in (no.get("text") or "", no.get("content-desc") or "") if texto.strip()]
+        hora = next((vez for vez, texto in enumerate(textos) if HORA_DO_COMENTARIO.fullmatch(texto)), 0)
+        nomes.update(textos[:hora])
+    rotulos = set()
+    for no in painel.iter("node"):
+        dados = _no(no) if id(no) not in de_fora else None
+        if not dados or not dados["clicavel"]:
+            continue
+        rotulo = " ".join((dados["texto"] or dados["descricao"]).split())
+        if rotulo and rotulo not in (ROTULO_DO_VER_MAIS, ROTULO_DO_VER_MENOS) and rotulo not in nomes:
+            rotulos.add(rotulo[:TAMANHO_DO_ROTULO])
+    return rotulos
+
+
+TAMANHO_DO_ROTULO = 60
+
+
 def _retrato_dos_comentarios(xml):
     """
     Onde a lista dos comentários está: a altura da caixa dela na tela e cada texto dela com a altura dentro da caixa.
@@ -4200,11 +4251,13 @@ def _aba_dos_comentarios(tela):
 def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
     """
     Os comentários da aula aberta, só lendo (a regra no alto de ID_DA_ABA_DOS_COMENTARIOS), no comentarios.txt da
-    pasta: (quantos, o porquê de parar no meio ou "", {"ver_mais_abertos", "ver_mais_fechados"}). Sem a aba à vista ou
-    sem comentário, 0 e nada escrito. rolagem: a RolagemPorDentro da leitura da aula, com a medida dela.
+    pasta: (quantos, o porquê de parar no meio ou "", {"ver_mais_abertos", "ver_mais_fechados", "comentarios_sem_o_fim",
+    "botoes_sem_toque"}). Sem a aba à vista ou sem comentário, 0 e nada escrito. rolagem: a RolagemPorDentro da leitura
+    da aula, com a medida dela. A lista que ainda anda depois de ROLAGENS_DOS_COMENTARIOS rolagens fica com
+    comentarios_sem_o_fim 1, também no comentarios.txt.
     """
     rolagem = rolagem or RolagemPorDentro()
-    sem_ver_mais = {"ver_mais_abertos": 0, "ver_mais_fechados": 0}
+    sem_ver_mais = {"ver_mais_abertos": 0, "ver_mais_fechados": 0, "comentarios_sem_o_fim": 0, "botoes_sem_toque": 0}
     tela = d.dump_hierarchy()
     ponto = _aba_dos_comentarios(tela)
     for _ in range(ROLAGENS_ATE_A_ABA):
@@ -4218,7 +4271,7 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
         return 0, "", sem_ver_mais
     d.click(*ponto)
     pausa(ESPERA_DOS_COMENTARIOS)
-    comentarios, abertos, estados, paradas, voltas = [], 0, {}, 0, {}
+    comentarios, abertos, estados, paradas, voltas, botoes, sem_o_fim = [], 0, {}, 0, {}, set(), 1
     tela = d.dump_hierarchy()
     for _ in range(ROLAGENS_DOS_COMENTARIOS + 1):
         porque = vigiar()
@@ -4227,7 +4280,9 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
         tela, tocados = _abrir_os_ver_mais(d, tela, pausa, abertos, estados)
         abertos += tocados
         comentarios = juntar_os_comentarios(comentarios, comentarios_da_tela(tela))
+        botoes |= botoes_sem_toque_dos_comentarios(tela)
         if paradas >= PARADAS_DA_LISTA:
+            sem_o_fim = 0
             break
         antes = _retrato_dos_comentarios(tela)
         rolar_os_comentarios(d, tela, rolagem, ver_mais_que_passou(tela, voltas) or None)
@@ -4235,14 +4290,20 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
         tela = d.dump_hierarchy()
         rolagem.medir(tela)
         paradas = paradas + 1 if _retrato_dos_comentarios(tela) == antes else 0
-    ver_mais = {"ver_mais_abertos": sum(1 for rotulo in estados.values() if rotulo == ROTULO_DO_VER_MENOS),
-                "ver_mais_fechados": sum(1 for rotulo in estados.values() if rotulo == ROTULO_DO_VER_MAIS)}
+    numeros = {"ver_mais_abertos": sum(1 for rotulo in estados.values() if rotulo == ROTULO_DO_VER_MENOS),
+               "ver_mais_fechados": sum(1 for rotulo in estados.values() if rotulo == ROTULO_DO_VER_MAIS),
+               "comentarios_sem_o_fim": sem_o_fim, "botoes_sem_toque": len(botoes)}
     if comentarios:
+        fim = (f" A lista ainda andava depois de {ROLAGENS_DOS_COMENTARIOS} rolagens: faltou o fim dela."
+               if sem_o_fim else "")
+        outros = ("Botões da aba sem o toque: " + ", ".join(f'"{rotulo}"' for rotulo in sorted(botoes)) + "."
+                  if botoes else "Nenhum outro botão na aba.")
         with open(os.path.join(pasta, "comentarios.txt"), "w", encoding="utf-8") as saida:
             saida.write(f"Os comentários da aula, na ordem da página ({MARCA_DA_RESPOSTA.strip()} é a resposta ao de "
-                        f"cima), sem o nome de quem escreveu. \"Ver mais\" abertos: {ver_mais['ver_mais_abertos']}; "
-                        f"fechados: {ver_mais['ver_mais_fechados']}.\n\n" + "\n\n".join(comentarios) + "\n")
-    return len(comentarios), "", ver_mais
+                        f"cima), sem o nome de quem escreveu. \"Ver mais\" abertos: {numeros['ver_mais_abertos']}; "
+                        f"fechados: {numeros['ver_mais_fechados']}.{fim} {outros}\n\n" + "\n\n".join(comentarios)
+                        + "\n")
+    return len(comentarios), "", numeros
 
 
 PAGINA_DA_VIDEOAULA = "página da videoaula"
@@ -4265,8 +4326,8 @@ def guardar_a_aula_sem_video(d, curso, numero, pausa=None, vigiar=None, agora=No
     try:
         info, problema = _ler_a_aula(d, pasta, pausa, vigiar, rolagem)
         if not problema:
-            info["comentarios"], problema, ver_mais = _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem)
-            info.update(ver_mais)
+            info["comentarios"], problema, numeros = _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem)
+            info.update(numeros)
             # O tanto que a caixa que rola por dentro andou por arrasto, para o Claude conferir (só números).
             info.update(rolagens_da_caixa=rolagem.medidas, razao_da_caixa=round(rolagem.razao, 2))
     except Exception:
@@ -4302,6 +4363,10 @@ def descrever_a_aula_guardada(info):
     if info.get("ver_mais_abertos") or info.get("ver_mais_fechados"):
         comentarios += (f" ({info.get('ver_mais_abertos', 0)} Ver mais aberto(s), "
                         f"{info.get('ver_mais_fechados', 0)} fechado(s))")
+    if info.get("comentarios_sem_o_fim"):
+        comentarios += ", a lista dos comentários sem o fim"
+    if info.get("botoes_sem_toque"):
+        comentarios += f", {info['botoes_sem_toque']} botão(ões) da aba sem o toque"
     medidas = info.get("rolagens_da_caixa") or []
     razoes = sorted(andou / arrasto for arrasto, andou in medidas if arrasto)
     caixa = ""
