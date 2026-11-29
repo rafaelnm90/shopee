@@ -2605,6 +2605,25 @@ def test_o_documento_do_google_do_link_e_lido_na_foto_ate_o_fim(bm, monkeypatch,
     assert all(rolagem[3] == 900 - cursos_robo.PASSO_DEVAGAR for rolagem in site.rolagens_do_documento)
     assert {f"link_02_tela_0{n}.jpg" for n in (1, 2, 3)} <= set(os.listdir(pasta))
     assert "link_02_tela_04.jpg" not in os.listdir(pasta)
+    # Lido até o fim (a tela que não muda mais), o resumo não fala de limite.
+    assert not documento.get("no_limite") and "limite" not in cursos_robo.resumo_do_link(documento)
+
+
+def test_o_documento_do_google_maior_que_o_limite_de_telas_fica_marcado(bm, monkeypatch, tmp_path):
+    # O documento de uma aula passou de 40 telas, e a leitura parava no limite sem dizer que o fim faltou. A
+    # leitura que para no limite, com o documento ainda andando, fica marcada no resumo do link.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    monkeypatch.setattr(cursos_robo, "TELAS_DO_DOCUMENTO", 2)
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, telas_do_documento=3)
+    site.conteudo_do_pdf = _pdf_com_links(b"https://docs.google.com/document/d/teste/edit")
+    monkeypatch.setattr(cursos_robo, "texto_da_tela",
+                        lambda caminho: f"Parte {site.tela_do_link + 1} do documento" if site.no_documento else "")
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    (pasta,) = os.listdir(tmp_path / "aulas")
+    with open(os.path.join(tmp_path / "aulas", pasta, "links.json"), encoding="utf-8") as arquivo:
+        documento = json.load(arquivo)[1]
+    assert ok and documento["telas"] == 2 and documento["no_limite"] is True
+    assert "parou no limite de 2 telas, sem chegar ao fim" in cursos_robo.resumo_do_link(documento)
 
 
 def _guardar_a_aula_com_o_mapa(monkeypatch, tmp_path, **opcoes):
