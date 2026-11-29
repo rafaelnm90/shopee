@@ -3691,14 +3691,25 @@ def _ler_a_aula(d, pasta, pausa, vigiar):
 # "Ver mais" dele (pedido do Rafael, 28/11/2026, às 22:1x, vendo no celular a resposta que ficou cortada na tela), e
 # nada mais (nunca a caixa de escrever, o anexo, o curtir, o responder, a ordem ou o menu de cada comentário). O Chrome
 # já dava o texto inteiro de cada comentário, também a parte do "Ver mais" e os que estão fora da tela (mapeado em
-# 28/11/2026); com o toque, o comentário fica aberto também na tela, e o texto não depende disso. A página rola até a
-# lista parar de crescer, no máximo ROLAGENS_DOS_COMENTARIOS vezes. Ficam no comentarios.txt só os textos, na ordem,
-# com a resposta embaixo da pergunta; o nome de quem escreveu, as iniciais e a hora saem. O menu ⋮ embaixo do nome da
-# aula (Favoritar, Avaliar e Concluído) e a aba Anotações (as notas do próprio aluno) não têm material do curso: nunca
-# são tocados.
+# 28/11/2026); com o toque, o comentário fica aberto também na tela, e o texto não depende disso. Ficam no
+# comentarios.txt só os textos, na ordem, com a resposta embaixo da pergunta; o nome de quem escreveu, as iniciais e a
+# hora saem. O menu ⋮ embaixo do nome da aula (Favoritar, Avaliar e Concluído) e a aba Anotações (as notas do próprio
+# aluno) não têm material do curso: nunca são tocados.
+# A lista dos comentários rola por dentro de uma caixa só dela, embaixo da caixa de escrever e da ordem (Recentes), como
+# a lista da aba Módulos (a tela guardada pelo explorar em 29/11/2026, às 00:39, depois de o Rafael ver no celular, às
+# 00:3x, vários "Ver mais" sem o toque). Na leitura da tela, o comentário que rolou para cima da caixa continua lá, com
+# o lugar que teria, por cima da ordem, da caixa de escrever e das abas: o "Ver mais" dele cairia numa delas. E a
+# página rolada pelo meio, com o embalo, rolava a lista mais que a parte dela que se vê, e o "Ver mais" passava direto;
+# a leitura parava quando o texto lido não mudava, logo na 2ª tela (o Chrome já dá o texto inteiro). Agora só o "Ver
+# mais" inteiro dentro da parte da lista que se vê é tocado, e a lista anda por dentro dela, com o dedo parado antes de
+# sair da tela (sem o embalo), uns 3/5 dessa parte de cada vez (rolar_a_caixa), até parar de andar (PARADAS_DA_LISTA
+# vezes seguidas), no máximo ROLAGENS_DOS_COMENTARIOS vezes. O aula.json e o registro dizem quantos "Ver mais" foram
+# abertos e quantos ficaram fechados.
 ID_DA_ABA_DOS_COMENTARIOS = "trigger-coments"
 ID_DOS_COMENTARIOS = "content-coments"
-ROLAGENS_DOS_COMENTARIOS = 10
+ROLAGENS_DOS_COMENTARIOS = 150
+PARADAS_DA_LISTA = 2
+ROTULO_DO_VER_MENOS = "Ver menos"
 ROLAGENS_ATE_A_ABA = 2
 ESPERA_DOS_COMENTARIOS = 2
 HORA_DO_COMENTARIO = re.compile(r"há (?:um|uma|\d+) \w+|agora(?: mesmo)?|ontem|\d{1,2}/\d{1,2}(?:/\d{2,4})?",
@@ -3707,7 +3718,7 @@ INICIAIS_DE_QUEM_ESCREVEU = re.compile(r"[A-ZÀ-Ý]{1,3}")
 RECUO_DA_RESPOSTA = 40
 MARCA_DA_RESPOSTA = "↳ "
 CLASSES_SEM_TEXTO_DO_COMENTARIO = ("Button", "Spinner", "EditText", "ToggleButton")
-VER_MAIS_DOS_COMENTARIOS = 40
+VER_MAIS_DOS_COMENTARIOS = 300
 
 
 def comentarios_da_tela(xml):
@@ -3750,44 +3761,136 @@ def comentarios_da_tela(xml):
     return [(MARCA_DA_RESPOSTA if x > esquerda + RECUO_DA_RESPOSTA else "") + texto for x, texto in comentarios]
 
 
-def ver_mais_dos_comentarios(xml):
+def _lista_dos_comentarios(xml):
     """
-    Os centros dos "Ver mais" dos comentários cortados à vista na aba Comentários (só os livres para o toque, longe do
-    Próximo e da bolha do chat), de cima para baixo; [] sem a aba aberta.
+    A aba Comentários aberta: (o painel dela, a caixa que rola por dentro dele com a lista, ou o próprio painel sem
+    ela); (None, None) sem a aba aberta.
     """
     try:
         raiz = ET.fromstring(xml or "")
     except ET.ParseError:
-        return []
+        return None, None
     painel = next((no for no in raiz.iter("node") if (no.get("resource-id") or "").endswith(ID_DOS_COMENTARIOS)), None)
     if painel is None:
+        return None, None
+    caixa = next((no for no in painel.iter("node") if no is not painel and no.get("scrollable") == "true"), painel)
+    return painel, caixa
+
+
+def janela_dos_comentarios(xml):
+    """
+    A parte da lista dos comentários que se vê na tela (x1, y1, x2, y2): a caixa que rola por dentro da aba, cortada
+    pela barra do Chrome e pelo Próximo; None sem a aba aberta ou sem nada da lista à vista.
+    """
+    _painel, caixa = _lista_dos_comentarios(xml)
+    limites = _caixa_do_elemento(caixa) if caixa is not None else None
+    if not limites:
+        return None
+    alto = max(limites[1], 300 if texto_da_barra(xml) is not None else 0)
+    baixo = min(limites[3], _topo_do_proximo(xml))
+    return (limites[0], alto, limites[2], baixo) if baixo > alto else None
+
+
+def botoes_ver_dos_comentarios(xml):
+    """
+    Os botões "Ver mais" e "Ver menos" da aba Comentários, também os fora da parte da lista que se vê: [(rótulo, caixa,
+    o texto do comentário dele)]; o texto, que o Chrome dá inteiro, reconhece o comentário de uma leitura para a outra.
+    """
+    painel, _caixa = _lista_dos_comentarios(xml)
+    if painel is None:
         return []
-    pontos = []
+    pais = {filho: pai for pai in painel.iter("node") for filho in pai}
+    botoes = []
     for no in painel.iter("node"):
         dados = _no(no)
-        if dados and dados["clicavel"] and ROTULO_DO_VER_MAIS in (dados["texto"].strip(), dados["descricao"].strip()):
-            ponto = _centro(dados["caixa"])
-            if ponto not in pontos and _livre_para_tocar(xml, ponto):
-                pontos.append(ponto)
+        rotulos = (dados["texto"].strip(), dados["descricao"].strip()) if dados and dados["clicavel"] else ()
+        rotulo = next((rotulo for rotulo in (ROTULO_DO_VER_MAIS, ROTULO_DO_VER_MENOS) if rotulo in rotulos), None)
+        if not rotulo:
+            continue
+        pai = pais.get(no)
+        textos = [(filho.get("text") or "").strip() for filho in (pai.iter("node") if pai is not None else ())
+                  if filho is not no]
+        botoes.append((rotulo, dados["caixa"], max(textos, key=len, default="")))
+    return botoes
+
+
+def ver_mais_dos_comentarios(xml):
+    """
+    Os centros dos "Ver mais" dos comentários cortados, só os inteiros dentro da parte da lista que se vê
+    (janela_dos_comentarios) e longe da bolha do chat, de cima para baixo; [] sem a aba aberta.
+    """
+    janela = janela_dos_comentarios(xml)
+    if not janela:
+        return []
+    pontos = []
+    for rotulo, caixa, _texto in botoes_ver_dos_comentarios(xml):
+        ponto = _centro(caixa)
+        if (rotulo == ROTULO_DO_VER_MAIS and _na_janela(janela, caixa) and janela[0] <= caixa[0]
+                and caixa[2] <= janela[2] and ponto not in pontos and _livre_para_tocar(xml, ponto)):
+            pontos.append(ponto)
     return sorted(pontos, key=lambda ponto: ponto[1])
 
 
-def _abrir_os_ver_mais(d, tela, pausa, ja_abertos):
+def _anotar_os_ver_mais(tela, estados):
+    """Guarda em estados, pelo texto de cada comentário, o "Ver mais" ou o "Ver menos" dele; o aberto fica aberto."""
+    for rotulo, _caixa, texto in botoes_ver_dos_comentarios(tela):
+        if texto and estados.get(texto) != ROTULO_DO_VER_MENOS:
+            estados[texto] = rotulo
+
+
+def _abrir_os_ver_mais(d, tela, pausa, ja_abertos, estados=None):
     """
-    Toca, um a um, os "Ver mais" dos comentários à vista (cada lugar uma vez, até VER_MAIS_DOS_COMENTARIOS na aula; o
-    texto abre e o resto da lista desce). (a tela depois dos toques, quantos foram tocados).
+    Toca, um a um, os "Ver mais" dos comentários dentro da parte da lista que se vê (cada lugar uma vez, até
+    VER_MAIS_DOS_COMENTARIOS na aula; o texto abre e o resto da lista desce), e anota em estados (pelo texto do
+    comentário) o que ficou aberto: o "Ver mais" que sai depois do toque conta como aberto. (a tela depois dos toques,
+    quantos foram tocados).
     """
+    estados = {} if estados is None else estados
+    _anotar_os_ver_mais(tela, estados)
     tocados, vistos = 0, set()
     while ja_abertos + tocados < VER_MAIS_DOS_COMENTARIOS:
         ponto = next((ponto for ponto in ver_mais_dos_comentarios(tela) if ponto not in vistos), None)
         if not ponto:
             break
+        texto = next((texto for rotulo, caixa, texto in botoes_ver_dos_comentarios(tela)
+                      if rotulo == ROTULO_DO_VER_MAIS and _centro(caixa) == ponto), "")
         vistos.add(ponto)
         d.click(*ponto)
         tocados += 1
         pausa(1)
         tela = d.dump_hierarchy()
+        _anotar_os_ver_mais(tela, estados)
+        if texto and not any(rotulo == ROTULO_DO_VER_MAIS and outro == texto
+                             for rotulo, _caixa, outro in botoes_ver_dos_comentarios(tela)):
+            estados[texto] = ROTULO_DO_VER_MENOS
     return tela, tocados
+
+
+def _retrato_dos_comentarios(xml):
+    """
+    Onde a lista dos comentários está: a altura da caixa dela na tela e cada texto dela com a altura dentro da caixa.
+    Muda quando a página anda (a caixa sobe) ou quando a lista anda por dentro dela; None sem a aba aberta.
+    """
+    _painel, caixa = _lista_dos_comentarios(xml)
+    limites = _caixa_do_elemento(caixa) if caixa is not None else None
+    if not limites:
+        return None
+    textos = []
+    for no in caixa.iter("node"):
+        dados = _no(no)
+        if dados and dados["texto"].strip():
+            textos.append((dados["texto"].strip()[:40], dados["caixa"][1] - limites[1]))
+    return limites[1], tuple(textos)
+
+
+def rolar_os_comentarios(d, tela):
+    """
+    A lista dos comentários um pouco para cima: por dentro da caixa dela, uns 3/5 da parte que se vê, sem o embalo
+    (rolar_a_caixa); com pouco dela à vista, a página, também sem o embalo, até a caixa aparecer.
+    """
+    janela = janela_dos_comentarios(tela)
+    if not janela or janela[3] - janela[1] < ALTURA_MINIMA_DA_CAIXA or not rolar_a_caixa(d, tela, janela):
+        rolar_a_pagina(d, sem_embalo=True)
 
 
 def _aba_dos_comentarios(tela):
@@ -3799,8 +3902,10 @@ def _aba_dos_comentarios(tela):
 def _ler_os_comentarios(d, pasta, pausa, vigiar):
     """
     Os comentários da aula aberta, só lendo (a regra no alto de ID_DA_ABA_DOS_COMENTARIOS), no comentarios.txt da
-    pasta: (quantos, o porquê de parar no meio ou ""). Sem a aba à vista ou sem comentário, 0 e nada escrito.
+    pasta: (quantos, o porquê de parar no meio ou "", {"ver_mais_abertos", "ver_mais_fechados"}). Sem a aba à vista ou
+    sem comentário, 0 e nada escrito.
     """
+    sem_ver_mais = {"ver_mais_abertos": 0, "ver_mais_fechados": 0}
     tela = d.dump_hierarchy()
     ponto = _aba_dos_comentarios(tela)
     for _ in range(ROLAGENS_ATE_A_ABA):
@@ -3811,27 +3916,33 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar):
         tela = d.dump_hierarchy()
         ponto = _aba_dos_comentarios(tela)
     if not ponto:
-        return 0, ""
+        return 0, "", sem_ver_mais
     d.click(*ponto)
     pausa(ESPERA_DOS_COMENTARIOS)
-    comentarios, anterior, abertos = [], None, 0
+    comentarios, abertos, estados, paradas = [], 0, {}, 0
+    tela = d.dump_hierarchy()
     for _ in range(ROLAGENS_DOS_COMENTARIOS + 1):
         porque = vigiar()
         if porque:
-            return 0, porque
-        tela, tocados = _abrir_os_ver_mais(d, d.dump_hierarchy(), pausa, abertos)
+            return 0, porque, sem_ver_mais
+        tela, tocados = _abrir_os_ver_mais(d, tela, pausa, abertos, estados)
         abertos += tocados
-        atuais = comentarios_da_tela(tela)
-        if atuais == anterior:
+        comentarios = juntar_os_textos(comentarios, comentarios_da_tela(tela))
+        if paradas >= PARADAS_DA_LISTA:
             break
-        comentarios, anterior = juntar_os_textos(comentarios, atuais), atuais
-        rolar_a_pagina(d, sem_embalo=True)
+        antes = _retrato_dos_comentarios(tela)
+        rolar_os_comentarios(d, tela)
         pausa(ESPERA_DA_ROLAGEM)
+        tela = d.dump_hierarchy()
+        paradas = paradas + 1 if _retrato_dos_comentarios(tela) == antes else 0
+    ver_mais = {"ver_mais_abertos": sum(1 for rotulo in estados.values() if rotulo == ROTULO_DO_VER_MENOS),
+                "ver_mais_fechados": sum(1 for rotulo in estados.values() if rotulo == ROTULO_DO_VER_MAIS)}
     if comentarios:
         with open(os.path.join(pasta, "comentarios.txt"), "w", encoding="utf-8") as saida:
             saida.write(f"Os comentários da aula, na ordem da página ({MARCA_DA_RESPOSTA.strip()} é a resposta ao de "
-                        "cima), sem o nome de quem escreveu.\n\n" + "\n\n".join(comentarios) + "\n")
-    return len(comentarios), ""
+                        f"cima), sem o nome de quem escreveu. \"Ver mais\" abertos: {ver_mais['ver_mais_abertos']}; "
+                        f"fechados: {ver_mais['ver_mais_fechados']}.\n\n" + "\n\n".join(comentarios) + "\n")
+    return len(comentarios), "", ver_mais
 
 
 PAGINA_DA_VIDEOAULA = "página da videoaula"
@@ -3853,7 +3964,8 @@ def guardar_a_aula_sem_video(d, curso, numero, pausa=None, vigiar=None, agora=No
     try:
         info, problema = _ler_a_aula(d, pasta, pausa, vigiar)
         if not problema:
-            info["comentarios"], problema = _ler_os_comentarios(d, pasta, pausa, vigiar)
+            info["comentarios"], problema, ver_mais = _ler_os_comentarios(d, pasta, pausa, vigiar)
+            info.update(ver_mais)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
         raise
@@ -3883,6 +3995,9 @@ def descrever_a_aula_guardada(info):
     if info.get("links_fora_da_tela"):
         abertos = abertos[:-1] + f", {info['links_fora_da_tela']} fora da tela)"
     comentarios = f", {info['comentarios']} comentário(s)" if info.get("comentarios") else ""
+    if info.get("ver_mais_abertos") or info.get("ver_mais_fechados"):
+        comentarios += (f" ({info.get('ver_mais_abertos', 0)} Ver mais aberto(s), "
+                        f"{info.get('ver_mais_fechados', 0)} fechado(s))")
     return (f"{info.get('telas', 0)} tela(s), {slides}{info.get('linhas', 0)} linha(s), {info.get('links', 0)} "
             f"link(s){abertos}, {doc}{comentarios}")
 

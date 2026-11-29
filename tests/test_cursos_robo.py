@@ -2944,16 +2944,18 @@ def _no_da_tela(classe, texto="", caixa=(0, 0, 10, 10), rid="", clicavel=False, 
             f'clickable="{"true" if clicavel else "false"}" bounds="[{x1},{y1}][{x2},{y2}]">{filhos}</node>')
 
 
-def _comentario(iniciais, nome, hora, corpo, x, y, ver="Ver mais"):
+def _comentario(iniciais, nome, hora, corpo, x, y, ver="Ver mais", menu=""):
     """
-    Um comentário da aba Comentários como o Chrome o mostra (28/11/2026): iniciais, nome, hora, o texto inteiro e o "Ver
-    mais" (aberto, "Ver menos").
+    Um comentário da aba Comentários como o Chrome o mostra (28/11/2026), num bloco só dele: o menu, iniciais, nome,
+    hora, o texto inteiro e o "Ver mais" (aberto, "Ver menos").
     """
-    return (_no_da_tela("widget.TextView", iniciais, (x - 87, y, x - 63, y + 45))
-            + _no_da_tela("widget.TextView", nome, (x, y - 23, x + 300, y + 30))
-            + _no_da_tela("widget.TextView", hora, (x + 336, y - 18, x + 500, y + 21))
-            + _no_da_tela("widget.TextView", corpo, (x, y + 24, 1013, y + 230))
-            + _no_da_tela("widget.Button", ver, (x, y + 230, x + 147, y + 300), clicavel=True))
+    return _no_da_tela("view.View", "", (x - 118, y - 23, 1013, y + 300), filhos=(
+        menu
+        + _no_da_tela("widget.TextView", iniciais, (x - 87, y, x - 63, y + 45))
+        + _no_da_tela("widget.TextView", nome, (x, y - 23, x + 300, y + 30))
+        + _no_da_tela("widget.TextView", hora, (x + 336, y - 18, x + 500, y + 21))
+        + _no_da_tela("widget.TextView", corpo, (x, y + 24, 1013, y + 230))
+        + _no_da_tela("widget.Button", ver, (x, y + 230, x + 147, y + 300), clicavel=True)))
 
 
 def _pagina_com_comentarios(comentarios, aberta=True, abertos=()):
@@ -2973,9 +2975,9 @@ def _pagina_com_comentarios(comentarios, aberta=True, abertos=()):
         y = 1350
         for numero, (resposta, corpo) in enumerate(comentarios):
             x = 280 if resposta else 160
-            itens += _no_da_tela("widget.Button", "", (958, y - 20, 1013, y + 35), f"radix-menu-{numero}", True)
+            menu = _no_da_tela("widget.Button", "", (958, y - 20, 1013, y + 35), f"radix-menu-{numero}", True)
             itens += _comentario("AB", f"Pessoa {numero}", "há 2 meses", corpo, x, y,
-                                 "Ver menos" if numero in abertos else "Ver mais")
+                                 "Ver menos" if numero in abertos else "Ver mais", menu)
             if not resposta:
                 itens += _no_da_tela("widget.Spinner", "", (160, y + 300, 375, y + 360), clicavel=True,
                                      filhos=_no_da_tela("widget.TextView", "Recentes", (160, y + 300, 333, y + 360)))
@@ -3044,20 +3046,22 @@ def test_os_comentarios_da_aula_so_lendo_no_comentarios_txt(tmp_path):
     comentarios = COMENTARIOS_DA_AULA + [(False, "A planilha da aula 3 está no material?")]
     aula = AulaComComentarios(comentarios)
     feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda segundos: None, lambda: "")
-    assert feito == (3, "")
-    # O "Ver mais" do comentário à vista também (pedido do Rafael, 28/11/2026, 22:1x); o que está atrás do Próximo, não.
-    assert aula.toques == [(539, 861), (233, 1615)] and aula.rolagens == 2 and aula.abertos == {0}
+    # O "Ver mais" do comentário à vista também (pedido do Rafael, 28/11/2026, 22:1x); o que está fora do painel e atrás
+    # do Próximo, não, e fica contado como fechado. A página que não anda mais (2 vezes) encerra a leitura.
+    assert feito == (3, "", {"ver_mais_abertos": 1, "ver_mais_fechados": 2})
+    assert aula.toques == [(539, 861), (233, 1615)] and aula.rolagens == 3 and aula.abertos == {0}
     texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
     assert texto.endswith("Quantas aulas tem o curso todo?\n\n↳ Bom dia! No módulo 1 são 3 aulas e no 2, mais "
                           "16.\n\nAtenciosamente,\nEquipe do curso\n\nA planilha da aula 3 está no material?\n")
-    assert "Pessoa" not in texto
+    assert '"Ver mais" abertos: 1; fechados: 2.' in texto and "Pessoa" not in texto
     # Sem a aba na tela, nada é tocado nem escrito; o robô que pede o celular para a leitura no meio.
     sem_aba = AulaComComentarios(comentarios, com_a_aba=False)
-    assert cursos_robo._ler_os_comentarios(sem_aba, str(tmp_path / "x"), lambda s: None, lambda: "") == (0, "")
+    assert cursos_robo._ler_os_comentarios(sem_aba, str(tmp_path / "x"), lambda s: None, lambda: "") == (
+        0, "", {"ver_mais_abertos": 0, "ver_mais_fechados": 0})
     assert sem_aba.toques == [] and sem_aba.rolagens == 0
     parada = AulaComComentarios(comentarios)
     assert cursos_robo._ler_os_comentarios(parada, str(tmp_path), lambda s: None, lambda: "o robô pediu o celular") == (
-        0, "o robô pediu o celular")
+        0, "o robô pediu o celular", {"ver_mais_abertos": 0, "ver_mais_fechados": 0})
 
 
 def test_so_o_ver_mais_dos_comentarios_a_vista_e_tocado():
@@ -3082,6 +3086,144 @@ def test_so_o_ver_mais_dos_comentarios_a_vista_e_tocado():
     assert tocados == 1 and aula.toques == [(233, 1615)] and cursos_robo.ver_mais_dos_comentarios(tela) == []
 
 
+class ListaQueRolaPorDentro:
+    """
+    O Chrome de mentira com a aba Comentários como na tela guardada em 29/11/2026, às 00:39: a caixa de escrever e a
+    ordem no alto do painel e, embaixo, a lista numa caixa que rola por dentro até o pé da tela, atrás da barra do
+    Próximo. A leitura da tela só traz o que está na tela, e o comentário que rolou para cima da caixa vem com o lugar
+    que teria, por cima da ordem e da caixa de escrever. O arrasto que começa dentro da parte da lista que se vê anda a
+    lista o tanto do arrasto (o dedo parado no fim, swipe_points) ou 2,5 vezes isso (o swipe, com o embalo). longos: os
+    comentários cortados, com o "Ver mais"; teimosos: os que não abrem com o toque. fora: os toques num "Ver mais" que
+    não estava na parte que se vê (o dedo cairia em outra coisa); proibidos: os toques na caixa de escrever, na ordem,
+    no Próximo ou em outra aba.
+    """
+    CAIXA, PROXIMO, ALTURA, BAIXO = (42, 1156, 1039, 2394), 2175, 420, 2394
+
+    def __init__(self, quantos, longos, teimosos=()):
+        self.quantos, self.longos, self.teimosos = quantos, set(longos), set(teimosos)
+        self.deslocamento, self.abertos, self.toques = 0, set(), []
+        self.fora, self.proibidos, self.arrastos = [], [], []
+
+    def _alto(self, numero):
+        return self.CAIXA[1] + 58 + numero * self.ALTURA - self.deslocamento
+
+    def maximo(self):
+        return max(0, 58 + self.quantos * self.ALTURA - (self.CAIXA[3] - self.CAIXA[1]))
+
+    def dump_hierarchy(self):
+        itens = ""
+        for numero in range(self.quantos):
+            y = self._alto(numero)
+            if y + 300 <= 0 or y - 23 >= self.BAIXO:
+                continue
+            ver = ("Ver menos" if numero in self.abertos else "Ver mais") if numero in self.longos else ""
+            itens += _comentario("AB", f"Pessoa {numero}", "há 2 meses", f"Comentário {numero} com o texto inteiro.",
+                                 160, y, ver)
+        caixa = ('<node class="android.view.View" resource-id="" text="" content-desc="" clickable="false" '
+                 f'scrollable="true" bounds="[42,1156][1039,2394]">{itens}</node>')
+        abas = (_no_da_tela("view.View", "Módulos", (60, 590, 336, 800), "radix-_r_m_-trigger-modules", True)
+                + _no_da_tela("view.View", "Comentários", (398, 590, 680, 800), "radix-_r_m_-trigger-coments", True)
+                + _no_da_tela("view.View", "Anotações", (742, 590, 1021, 800), "radix-_r_m_-trigger-notes", True))
+        painel = _no_da_tela("view.View", "", (42, 847, 1039, 2394), "radix-_r_m_-content-coments", filhos=(
+            _no_da_tela("widget.EditText", "Escreva um comentário...", (196, 870, 942, 978), clicavel=True)
+            + _no_da_tela("widget.Spinner", "", (861, 1041, 1039, 1091), clicavel=True,
+                          filhos=_no_da_tela("widget.TextView", "Recentes", (861, 1041, 997, 1091)))
+            + caixa))
+        proximo = _no_da_tela("widget.Button", "Próximo: Aula dois Próxima aula:", (0, 2175, 1080, 2394), clicavel=True)
+        pagina = _no_da_tela("webkit.WebView", "", (0, 120, 1080, 2394), filhos=abas + painel + proximo)
+        tela = _no_da_tela("widget.FrameLayout", "", (0, 0, 1080, 2520), filhos=pagina)
+        return f"<hierarchy>{tela}</hierarchy>".replace("\n", "&#10;")
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        dentro = self.CAIXA[1] <= y < self.PROXIMO
+        for numero in self.longos:
+            alto = self._alto(numero) + 230
+            if 160 <= x <= 307 and alto <= y <= alto + 70:
+                if not dentro:
+                    self.fora.append((x, y))
+                elif numero not in self.teimosos:
+                    self.abertos.add(numero)
+                return
+        if (196 <= x <= 942 and 870 <= y <= 978) or (861 <= x <= 1039 and 1041 <= y <= 1091) or y >= self.PROXIMO \
+                or (590 <= y <= 800 and not 398 <= x <= 680):
+            self.proibidos.append((x, y))
+
+    def _arrastar(self, de, ate, embalo):
+        self.arrastos.append((de, ate, embalo))
+        if self.CAIXA[1] <= de < self.PROXIMO:
+            self.deslocamento = min(self.maximo(), max(0, self.deslocamento + int((de - ate) * embalo)))
+
+    def swipe(self, x1, y1, x2, y2, duracao=None):
+        self._arrastar(y1, y2, 2.5)
+
+    def swipe_points(self, pontos, duracao=None):
+        self._arrastar(pontos[0][1], pontos[-1][1], 1)
+
+
+def test_so_o_ver_mais_de_dentro_da_lista_que_rola_por_dentro_e_tocado():
+    # A tela guardada pelo explorar em 29/11/2026, às 00:39: o "Ver mais" de um comentário que rolou para cima da caixa
+    # da lista vem na leitura da tela por cima da ordem e da caixa de escrever, e o dedo cairia nelas. Só o de dentro da
+    # parte da lista que se vê (da ordem para baixo, até o Próximo) é tocado.
+    aula = ListaQueRolaPorDentro(6, longos={1, 3})
+    aula.deslocamento = 864
+    tela = aula.dump_hierarchy()
+    assert cursos_robo.janela_dos_comentarios(tela) == (42, 1156, 1039, 2175)
+    assert [rotulo for rotulo, _caixa, _texto in cursos_robo.botoes_ver_dos_comentarios(tela)] == ["Ver mais"] * 2
+    assert cursos_robo.ver_mais_dos_comentarios(tela) == [(233, 1875)]
+    # O texto de cada comentário reconhece o "Ver mais" dele.
+    assert [texto for _r, _c, texto in cursos_robo.botoes_ver_dos_comentarios(tela)] == [
+        "Comentário 1 com o texto inteiro.", "Comentário 3 com o texto inteiro."]
+    # Sem a aba aberta, nada.
+    assert cursos_robo.janela_dos_comentarios("<hierarchy/>") is None
+    assert cursos_robo.botoes_ver_dos_comentarios("") == []
+
+
+def test_a_lista_dos_comentarios_rola_por_dentro_ate_o_fim_e_todo_ver_mais_abre(tmp_path):
+    # Mensagem do Rafael (29/11/2026, 00:3x), vendo o celular: "vc viu os comentários mas não clicou nos ver mais dos
+    # comentários, tinha vários comentários com isso". A lista anda por dentro da caixa dela, sem o embalo, uns 3/5 da
+    # parte que se vê de cada vez, até parar de andar, e todo "Ver mais" passa por essa parte e é tocado lá.
+    aula = ListaQueRolaPorDentro(9, longos={0, 2, 3, 5, 7})
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
+    assert feito == (9, "", {"ver_mais_abertos": 5, "ver_mais_fechados": 0})
+    assert aula.abertos == {0, 2, 3, 5, 7} and aula.fora == [] and aula.proibidos == []
+    assert aula.deslocamento == aula.maximo()
+    # O dedo sempre dentro da parte da lista que se vê e parado antes de sair da tela.
+    assert aula.arrastos and all(embalo == 1 and 1156 < de < 2175 and 1156 < ate < 2175
+                                 for de, ate, embalo in aula.arrastos)
+    texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
+    assert texto.strip().split("\n\n")[1:] == [f"Comentário {numero} com o texto inteiro." for numero in range(9)]
+    assert '"Ver mais" abertos: 5; fechados: 0.' in texto
+
+
+def test_o_ver_mais_que_nao_abre_fica_contado_como_fechado(tmp_path):
+    # O "Ver mais" que continua depois do toque (ou que nunca passou pela parte da lista que se vê) conta como fechado,
+    # para o Claude ver na conferência e mandar a aula de novo.
+    aula = ListaQueRolaPorDentro(4, longos={0, 1}, teimosos={1})
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
+    assert feito == (4, "", {"ver_mais_abertos": 1, "ver_mais_fechados": 1})
+    assert aula.abertos == {0} and aula.fora == [] and aula.proibidos == []
+
+
+def test_a_lista_quase_fora_da_tela_rola_pela_pagina():
+    # Com pouco da lista à vista (a aba aberta no pé da tela), a página rola, sem o embalo; com a lista à vista, ela
+    # anda por dentro, com o dedo dentro dela.
+    class Dedo:
+        def __init__(self):
+            self.arrastos = []
+
+        def swipe_points(self, pontos, duracao=None):
+            self.arrastos.append((pontos[0], pontos[-1]))
+
+    aula, dedo = ListaQueRolaPorDentro(6, longos=()), Dedo()
+    cursos_robo.rolar_os_comentarios(dedo, aula.dump_hierarchy())
+    assert dedo.arrastos == [((540, 2135), (540, 1571))]
+    baixa = aula.dump_hierarchy().replace("[42,1156][1039,2394]", "[42,2000][1039,2394]")
+    dedo.arrastos = []
+    cursos_robo.rolar_os_comentarios(dedo, baixa)
+    assert dedo.arrastos == [((540, 1800), (540, 900))]
+
+
 def test_a_aula_guardada_leva_os_comentarios(monkeypatch, tmp_path):
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
     monkeypatch.setattr(cursos_robo, "_ler_a_aula", lambda d, pasta, pausa, vigiar: (
@@ -3089,8 +3231,9 @@ def test_a_aula_guardada_leva_os_comentarios(monkeypatch, tmp_path):
          "documento": None}, ""))
     pasta, info = cursos_robo.guardar_a_aula_sem_video(AulaComComentarios(COMENTARIOS_DA_AULA), 4, 1, **SEM_ESPERA)
     assert info["comentarios"] == 2 and os.path.isfile(os.path.join(pasta, "comentarios.txt"))
+    assert info["ver_mais_abertos"] == 1 and info["ver_mais_fechados"] == 1
     assert cursos_robo.descrever_a_aula_guardada(info) == "1 tela(s), 2 linha(s), 0 link(s), sem documento, " \
-        "2 comentário(s)"
+        "2 comentário(s) (1 Ver mais aberto(s), 1 fechado(s))"
 
 
 def test_aula_ainda_sendo_escrita_fica_fora_do_pacote_e_do_apagar(monkeypatch, tmp_path):
