@@ -2587,6 +2587,14 @@ def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_p
         return 18, 4100, 52
 
     monkeypatch.setattr(cursos_robo, "aula_para_o_claude", aula_para_o_claude)
+    # P337 1: todos os segundos vão ao vídeo leve antes de a gravação sair, no mesmo recorte das fotos.
+    segundos = []
+
+    def guardar_os_segundos(arquivo, curso, aula, recorte, agora=None):
+        segundos.append((os.path.exists(arquivo), curso, aula, recorte))
+        return 12.5
+
+    monkeypatch.setattr(cursos_robo, "guardar_os_segundos", guardar_os_segundos)
     video = tmp_path / "aula.mkv"
     video.write_bytes(b"video")
     player = tmp_path / "aula.mkv.player.json"
@@ -2594,9 +2602,11 @@ def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_p
     pasta, info = cursos_robo.guardar_a_aula(str(video), 1, 7, "o vídeo parou", _br("2026-11-23 23:30"))
     assert os.path.basename(pasta) == "20261123-233000-c01-a007"
     assert not video.exists() and not player.exists() and pedidos == [(0, 320, 864, 486)]
+    assert segundos == [(True, 1, 7, (0, 320, 864, 486))]
     assert info == {"curso": 1, "aula": 7, "gravada_em": "2026-11-23 23:30:00", "fim": "o vídeo parou",
                     "segundos": 1800, "som": -20.0, "brilho": 90, "folhas": 18, "fotos": 52, "fotos_candidatas": 52,
-                    "fotos_repetidas": 7, "recortada": True, "deitada": False, "palavras": 4100, "problema": ""}
+                    "fotos_repetidas": 7, "recortada": True, "deitada": False, "palavras": 4100, "problema": "",
+                    "todos_os_segundos": 12.5}
     assert json.loads((tmp_path / "aulas" / os.path.basename(pasta) / "aula.json").read_text()) == info
     assert cursos_robo.aulas_guardadas() == ["20261123-233000-c01-a007"]
     # Sem o lugar anotado, a tela inteira.
@@ -2684,6 +2694,100 @@ def test_telas_da_aula_com_o_minuto_a_fala_e_o_texto_de_cada_foto(monkeypatch, t
     texto = (pasta / "telas.txt").read_text()
     assert "[00:00] telas_001.jpg, foto 1\n  fala: bom dia\n  tela: Aula 1 escolha dos produtos\n" in texto
     assert "[01:15] telas_001.jpg, foto 2\n  fala: agora a planilha\n" in texto and texto.count("tela:") == 1
+
+
+def test_telas_da_aula_com_os_segundos_das_fotos_que_passaram_da_trava(monkeypatch, tmp_path):
+    # P337 1: a foto que passou da trava de fotos por minuto sai, mas o telas.txt diz o minuto dela, para o Claude puxar
+    # do vídeo de todos os segundos.
+    from PIL import Image
+
+    def fotos_da_tela(arquivo, pasta, recorte, numeros=None):
+        Image.new("RGB", (160, 90), "white").save(os.path.join(pasta, "tela_000000.jpg"))
+        numeros.update(candidatas=3, repetidas=0, cortadas=[61, 3725])
+        return [(0, "tela_000000.jpg")]
+
+    monkeypatch.setattr(cursos_robo.videos, "fotos_da_tela", fotos_da_tela)
+    pasta = tmp_path / "aula"
+    pasta.mkdir()
+    cursos_robo.telas_para_o_claude("aula.mkv", str(pasta), None, [], ler=lambda foto: "", numeros={})
+    assert (pasta / "telas.txt").read_text().endswith(
+        "\nFotos que passaram da trava de fotos por minuto (puxar do vídeo de todos os segundos): 01:01, 1:02:05\n")
+
+
+def _video_de_teste(caminho, segundos=12):
+    """Um vídeo de mentira de testes (o desenho que muda a cada quadro), pelo ffmpeg; False sem o ffmpeg."""
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        return False
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc=duration={segundos}:size=320x240:rate=10",
+                    str(caminho)], check=True)
+    return True
+
+
+def test_todos_os_segundos_da_aula_ficam_ate_o_check_e_nunca_com_o_disco_cheio(bm, monkeypatch, tmp_path):
+    # P337 1 (29/11/2026): todos os segundos da aula no vídeo leve, até o check ou o refazer; com o disco acima do
+    # limite, não guarda (o servidor não pode lotar), e o que passou de DIAS_DOS_SEGUNDOS dias sai.
+    video = tmp_path / "aula.mkv"
+    if not _video_de_teste(video):
+        return
+    monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 30.0)
+    megas = cursos_robo.guardar_os_segundos(str(video), 4, 10, (10, 20, 200, 120), _br("2026-11-29 00:30"))
+    leve = cursos_robo.arquivo_dos_segundos(4, 10)
+    assert megas is not None and os.path.basename(leve) == "c04-a010.mp4" and os.path.isfile(leve)
+    assert cursos_robo.videos.tamanho_do_quadro(leve) == (200, 120)
+    assert round(cursos_robo.videos.duracao(leve)) == 12
+    # O check tira o vídeo da aula; o das outras fica.
+    assert cursos_robo.guardar_os_segundos(str(video), 4, 11, None, _br("2026-11-29 00:40")) is not None
+    _lista_no_mapa(4)
+    cursos_robo.conferir_as_aulas(4, {10})
+    assert not os.path.exists(leve) and os.path.isfile(cursos_robo.arquivo_dos_segundos(4, 11))
+    cursos_robo.conferir_as_aulas(4, {11}, vistas=False)
+    assert not os.path.exists(cursos_robo.arquivo_dos_segundos(4, 11))
+    # O disco no limite: nada é guardado.
+    monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: float(cursos_robo.LIMITE_DO_DISCO))
+    assert cursos_robo.guardar_os_segundos(str(video), 4, 12, None, _br("2026-11-29 00:50")) is None
+    assert not os.path.exists(cursos_robo.arquivo_dos_segundos(4, 12))
+    # O esquecido sai com DIAS_DOS_SEGUNDOS dias.
+    velho = cursos_robo.arquivo_dos_segundos(5, 1)
+    open(velho, "wb").close()
+    antigo = _br("2026-11-21 00:00").timestamp()
+    os.utime(velho, (antigo, antigo))
+    assert cursos_robo.limpar_os_segundos(_br("2026-11-29 01:00")) == 1 and not os.path.exists(velho)
+
+
+def test_os_segundos_pedidos_pelo_claude_so_em_numeros():
+    assert cursos_robo.segundos_pedidos("4:10:750-752,790;4:11:60") == {(4, 10): [750, 751, 752, 790], (4, 11): [60]}
+    assert cursos_robo.segundos_pedidos("4:10:5;4:10:3-4") == {(4, 10): [3, 4, 5]}
+    for errado in ("4:10", "4:10:9-3", "4:10:abc", f"4:10:0-{cursos_robo.MAXIMO_DE_SEGUNDOS}"):
+        with pytest.raises(ValueError):
+            cursos_robo.segundos_pedidos(errado)
+
+
+def test_o_claude_puxa_os_segundos_que_quiser_do_video_de_todos_os_segundos(monkeypatch, tmp_path, capsys):
+    # P337 1: os segundos pedidos vão à pasta das aulas como uma aula (tipo SEGUNDOS_PEDIDOS), com as folhas, o minuto
+    # e o texto da tela de cada um, e seguem no pacote seguinte; sem o vídeo (a aula já teve o check), nada.
+    import json
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    video = tmp_path / "aula.mkv"
+    if not _video_de_teste(video):
+        return
+    monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 30.0)
+    assert cursos_robo.guardar_os_segundos(str(video), 4, 10) is not None
+    feitos = cursos_robo.puxar_os_segundos("4:10:3-5,9,40;4:12:1", _br("2026-11-29 01:30"),
+                                           ler=lambda foto: "Comissão de 12% no produto")
+    assert feitos == [(4, 10, 4, ""), (4, 12, 0, cursos_robo.SEM_OS_SEGUNDOS)]
+    pasta = tmp_path / "aulas" / "20261129-013000-c04-a010"
+    assert cursos_robo.aulas_guardadas() == ["20261129-013000-c04-a010"]
+    assert sorted(os.listdir(pasta)) == ["aula.json", "telas.txt", "telas_001.jpg"]
+    info = json.loads((pasta / "aula.json").read_text())
+    assert info["tipo"] == cursos_robo.SEGUNDOS_PEDIDOS and info["quadros"] == 4 and info["pedidos"] == 5
+    texto = (pasta / "telas.txt").read_text()
+    assert texto.count("tela: Comissão de 12% no produto") == 4
+    assert "[00:03]" in texto and "[00:09]" in texto and "[00:40]" not in texto
+    # Pela linha de comando do cursos_robo.yml: só números no log.
+    assert cursos_robo.main(["aulas", "segundos", "4:10:1"]) == 0
+    assert "curso 4, aula 10: 1 segundo(s) na pasta das aulas" in capsys.readouterr().out
+    assert cursos_robo.main(["aulas", "segundos", "4:10:9-3"]) == 2
 
 
 def test_a_aula_para_o_claude_com_a_fala_e_as_telas(monkeypatch, tmp_path):

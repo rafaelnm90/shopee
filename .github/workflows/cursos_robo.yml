@@ -12,7 +12,10 @@ name: Aulas do curso (gravadas pelo celular do robô, cifradas)
 #             de uma parte, só as folhas dela (a aula fica até a última parte);
 #   conferir  o check do Claude: as aulas de "aulas" (os números da lista de cada curso,
 #             ex.: 4:15,16;5:2-35) vistas inteiras, conferidas e com algo aprendido;
-#   refazer   as aulas de "aulas" voltam para a noite gravar de novo, inteiras.
+#   refazer   as aulas de "aulas" voltam para a noite gravar de novo, inteiras;
+#   segundos  os segundos de "aulas" (CURSO:AULA:SEGUNDOS, ex.: 4:10:750-765,790) saem do
+#             vídeo de todos os segundos da aula (P337 1) para a pasta das aulas e vão no
+#             pacote seguinte (exportar).
 # Pedido do Rafael: o servidor não pode lotar, e nada do curso fica acumulado; o check de
 # cada aula só depois de o Claude conferir que viu a aula certa inteira (24/11/2026).
 #
@@ -24,10 +27,10 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [exportar, apagar, conferir, refazer]
+        options: [exportar, apagar, conferir, refazer, segundos]
         default: exportar
       aulas:
-        description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35), só números"
+        description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); só números"
         type: string
         default: ""
 
@@ -61,14 +64,14 @@ jobs:
               -o LogLevel=ERROR "$USUARIO@$HOST" "cd ~/shopee && venv/bin/python3 cursos_robo.py aulas $1"
           }
 
-          if [ "$ACAO" = "conferir" ] || [ "$ACAO" = "refazer" ]; then
+          if [ "$ACAO" = "conferir" ] || [ "$ACAO" = "refazer" ] || [ "$ACAO" = "segundos" ]; then
             # Só números e os separadores vão ao servidor (e ao log).
             NUMEROS=$(printf '%s' "$AULAS" | tr -dc '0-9:;,-')
             if [ -z "$NUMEROS" ]; then
-              echo "❌ Faltam as aulas (ex.: 4:15,16;5:2-35)."
+              echo "❌ Faltam as aulas (ex.: 4:15,16;5:2-35) ou os segundos (ex.: 4:10:750-765,790)."
               exit 1
             fi
-            if [ "$ACAO" = "conferir" ]; then PEDIDO=vistas; else PEDIDO=refazer; fi
+            if [ "$ACAO" = "conferir" ]; then PEDIDO=vistas; else PEDIDO=$ACAO; fi
             servidor "$PEDIDO '$NUMEROS'"
             exit 0
           fi
