@@ -3174,10 +3174,7 @@ class ListaQueRolaPorDentro:
             if y + 300 <= 0 or y - 23 >= self.BAIXO:
                 continue
             ver = ("Ver menos" if numero in self.abertos else "Ver mais") if numero in self.longos else ""
-            # O comentário que passa do pé da tela vem sem o pedaço de fora (o Chrome só dá o que está na tela).
-            corpo = f"Comentário {numero} com o texto inteiro."
-            itens += _comentario("AB", f"Pessoa {numero}", "há 2 meses",
-                                 corpo if y + 300 <= self.BAIXO else corpo[:15], 160, y, ver)
+            itens += self._comentario_na_tela(numero, y, ver)
         alto, baixo = self._limites_da_caixa()
         caixa = ('<node class="android.view.View" resource-id="" text="" content-desc="" clickable="false" '
                  f'scrollable="true" bounds="[42,{alto}][1039,{baixo}]">{itens}</node>')
@@ -3197,6 +3194,12 @@ class ListaQueRolaPorDentro:
         pagina = _no_da_tela("webkit.WebView", "", (0, 120, 1080, 2394), filhos=abas + painel + proximo)
         tela = _no_da_tela("widget.FrameLayout", "", (0, 0, 1080, 2520), filhos=pagina)
         return f"<hierarchy>{tela}</hierarchy>".replace("\n", "&#10;")
+
+    def _comentario_na_tela(self, numero, y, ver):
+        # O comentário que passa do pé da tela vem sem o pedaço de fora (o Chrome só dá o que está na tela).
+        corpo = f"Comentário {numero} com o texto inteiro."
+        return _comentario("AB", f"Pessoa {numero}", "há 2 meses", corpo if y + 300 <= self.BAIXO else corpo[:15],
+                           160, y, ver)
 
     def _na_parte_que_se_ve(self, y):
         alto, baixo = self._limites_da_caixa()
@@ -3251,6 +3254,120 @@ class ListaQueCresce(ListaQueRolaPorDentro):
 
     def maximo(self):
         return super().maximo() + self.CRESCE * len(self.abertos)
+
+
+class ListaComParagrafos(ListaQueRolaPorDentro):
+    """
+    A mesma lista, com o texto de cada comentário em parágrafos, um nó para cada (paragrafos: {número: [parágrafos]}, o
+    mais longo embaixo): o comentário que passa do pé da tela vem só com o 1º parágrafo e com o "Ver mais" junto, como
+    na base. Com rotulo_como_texto, o "Ver mais" é um nó de texto que aceita toque, não um botão, e o rótulo dele vem na
+    leitura da tela como os textos do comentário (o "Ver menos" que entrou no comentarios.txt da aula 6 do curso 5, em
+    29/11/2026).
+    """
+
+    def __init__(self, quantos, longos, paragrafos, rotulo_como_texto=False, **outros):
+        super().__init__(quantos, longos, **outros)
+        self.paragrafos, self.rotulo_como_texto = paragrafos, rotulo_como_texto
+
+    def _comentario_na_tela(self, numero, y, ver):
+        partes = self.paragrafos.get(numero)
+        if not partes:
+            return super()._comentario_na_tela(numero, y, ver)
+        if y + 300 > self.BAIXO:
+            partes = partes[:1]
+        x = 160
+        textos = "".join(_no_da_tela("widget.TextView", parte, (x, y + 24 + 66 * vez, 1013, y + 84 + 66 * vez))
+                         for vez, parte in enumerate(partes))
+        classe = "view.View" if self.rotulo_como_texto else "widget.Button"
+        return _no_da_tela("view.View", "", (x - 118, y - 23, 1013, y + 300), filhos=(
+            _no_da_tela("widget.TextView", "AB", (x - 87, y, x - 63, y + 45))
+            + _no_da_tela("widget.TextView", f"Pessoa {numero}", (x, y - 23, x + 300, y + 30))
+            + _no_da_tela("widget.TextView", "há 2 meses", (x + 336, y - 18, x + 500, y + 21))
+            + textos + _no_da_tela(classe, ver, (x, y + 230, x + 147, y + 300), clicavel=bool(ver))))
+
+
+def _em_paragrafos(numero, comeco="Pergunta"):
+    """Os parágrafos de um comentário de três, o mais longo embaixo e sem começar como o de cima."""
+    return [f"{comeco} {numero}.", "Segue o passo a passo.",
+            f"O material completo do módulo {numero} fica na aba de arquivos, logo abaixo do vídeo da aula."]
+
+
+def test_o_comentario_cortado_no_pe_da_tela_e_o_mesmo_inteiro_com_o_paragrafo_mais_longo_embaixo(tmp_path):
+    # Pacote das 10:13 de 29/11/2026 (aulas 2 e 6 do curso 5): "Ver mais" já abertos vieram contados como fechados,
+    # "fora da tela". O comentário era reconhecido pelo texto mais longo junto do botão: no pé da tela, cortado, só o
+    # parágrafo de cima; inteiro, o de baixo, mais longo. Os dois viravam dois comentários, e o do pedaço, que nunca
+    # abria, ficava fechado. Agora é o texto inteiro do bloco do comentário: o pedaço é o começo do inteiro.
+    aula = ListaComParagrafos(6, longos=range(6), paragrafos={numero: _em_paragrafos(numero) for numero in range(6)},
+                              sobra_da_pagina=400)
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
+    assert feito == (6, "", _numeros(6, 0))
+    assert aula.abertos == set(range(6)) and aula.fora == [] and aula.proibidos == []
+    texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
+    assert texto.strip().split("\n\n")[1:] == ["\n".join(_em_paragrafos(numero)) for numero in range(6)]
+    assert cursos_robo.MARCA_DO_FECHADO not in texto
+
+
+def test_as_respostas_do_mesmo_modelo_sao_comentarios_diferentes_e_so_o_que_nao_abriu_fica_fechado(tmp_path):
+    # As respostas da equipe do curso seguem um modelo, com os mesmos parágrafos: pelo parágrafo mais longo, duas
+    # viravam uma, o aberto de uma escondia o fechado da outra, e a marca de um fechado caía nas duas (aula 6 do curso
+    # 5, em 29/11/2026: 1 fechado contado e 2 marcados). Cada comentário é o texto inteiro do bloco dele.
+    paragrafos = {0: _em_paragrafos(9, "Sim, pode usar"), 1: _em_paragrafos(9, "Não, só no módulo 2")}
+    aula = ListaComParagrafos(4, longos={0, 1}, teimosos={1}, paragrafos=paragrafos)
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
+    assert feito == (4, "", _numeros(1, 1, onde={cursos_robo.FECHADO_DENTRO_DA_LISTA: 1}))
+    assert aula.abertos == {0} and aula.fora == [] and aula.proibidos == []
+    comentarios = (tmp_path / "comentarios.txt").read_text(encoding="utf-8").strip().split("\n\n")[1:]
+    assert [comentario.endswith(cursos_robo.MARCA_DO_FECHADO) for comentario in comentarios] == [
+        False, True, False, False]
+
+
+def test_o_rotulo_do_ver_mais_que_vem_como_texto_nao_entra_no_comentario(tmp_path):
+    # Na aula 6 do curso 5 (29/11/2026), um "Ver menos" entrou no comentarios.txt como a última linha de uma resposta:
+    # o rótulo do botão às vezes vem na leitura da tela como os textos do comentário. Ele nunca é parte do texto, e o
+    # comentário aberto continua o mesmo do fechado.
+    paragrafos = {numero: _em_paragrafos(numero) for numero in range(4)}
+    aula = ListaComParagrafos(4, longos=range(4), paragrafos=paragrafos, rotulo_como_texto=True, sobra_da_pagina=400)
+    assert cursos_robo.comentarios_da_tela(aula.dump_hierarchy())[0] == "\n".join(_em_paragrafos(0))
+    assert [texto for _rotulo, _caixa, texto in cursos_robo.botoes_ver_dos_comentarios(aula.dump_hierarchy())][:1] == [
+        "\n".join(_em_paragrafos(0))]
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
+    assert feito == (4, "", _numeros(4, 0))
+    texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
+    assert texto.strip().split("\n\n")[1:] == ["\n".join(_em_paragrafos(numero)) for numero in range(4)]
+    assert "\nVer m" not in texto
+
+
+def test_o_rastro_de_cada_ver_mais_fechado_vai_ao_cabecalho_do_comentarios_txt(tmp_path):
+    # Os fechados das aulas 2 e 6 do curso 5 (29/11/2026) vieram "fora da tela", sem como saber se o toque chegou a
+    # eles: o cabeçalho diz, de cada fechado, em quantas leituras da tela o botão dele apareceu, em que lugar e quantos
+    # toques levou (só números e palavras fixas).
+    teimoso = ListaQueRolaPorDentro(4, longos={0, 1}, teimosos={1})
+    cursos_robo._ler_os_comentarios(teimoso, str(tmp_path), lambda s: None, lambda: "")
+    texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8").split("\n\n")[0]
+    assert re.search(r"Cada fechado, na ordem do texto: o 1º, visto em \d+ leituras da tela \(\d+ dentro da lista\), "
+                     r"[1-9]\d* toques?\.", texto)
+    atras = ListaQueRolaPorDentro(4, longos={3})
+    cursos_robo._ler_os_comentarios(atras, str(tmp_path), lambda s: None, lambda: "")
+    texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8").split("\n\n")[0]
+    assert re.search(r"o 1º, visto em \d+ leituras da tela \(\d+ atrás do Próximo\), 0 toques\.", texto)
+    assert cursos_robo.rastro_em_palavras({}) == "visto em 0 leituras da tela, 0 toques"
+    assert cursos_robo.rastro_em_palavras({"leituras": 1, "toques": 1, "dentro da lista": 1}) == (
+        "visto em 1 leitura da tela (1 dentro da lista), 1 toque")
+
+
+def test_o_mesmo_comentario_pelo_comeco_ou_pelo_trecho_unico():
+    # O pedaço do pé da tela é o começo do inteiro; um texto dentro do outro só com pelo menos 40 letras e num só.
+    modelo = "Qualquer dúvida, estamos à disposição por aqui mesmo!"
+    assert cursos_robo._o_mesmo_comentario("Pergunta 1.", ["Outro.", "Pergunta 1.\nSegue."]) == 1
+    assert cursos_robo._o_mesmo_comentario("Pergunta 1.\nSegue.", ["Pergunta 1."]) == 0
+    assert cursos_robo._o_mesmo_comentario(modelo, [f"Sim.\n{modelo}"]) == 0
+    assert cursos_robo._o_mesmo_comentario(modelo, [f"Sim.\n{modelo}", f"Não.\n{modelo}"]) is None
+    assert cursos_robo._o_mesmo_comentario("à disposição", ["Sim, à disposição."]) is None
+    assert cursos_robo._o_mesmo_comentario("", ["A"]) is None
+    estados = {}
+    assert cursos_robo._marcar_o_ver_mais(estados, "Pergunta 1.", "Ver mais") == "Pergunta 1."
+    assert cursos_robo._marcar_o_ver_mais(estados, "Pergunta 1.\nSegue.", "Ver menos") == "Pergunta 1.\nSegue."
+    assert estados == {"Pergunta 1.\nSegue.": "Ver menos"}
 
 
 def test_so_o_ver_mais_de_dentro_da_lista_que_rola_por_dentro_e_tocado():
@@ -3493,7 +3610,9 @@ def test_os_botoes_da_aba_sem_o_toque_vao_ao_comentarios_txt_sem_os_nomes(tmp_pa
     assert celular.toques[0] == (539, 695) and set(celular.toques[1:]) == {(233, 1465)}
     texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
     assert 'Botões da aba sem o toque: "Carregar mais", "Ver respostas (2)".' in texto and "Pessoa" not in texto
-    assert texto.endswith("\n\nGostei da aula.\n")
+    # O fechado vem marcado: o comentário é reconhecido pelo texto do bloco dele, não pelo rótulo mais longo junto do
+    # botão (o "Ver respostas (2)" era mais longo que o comentário, e a marca não caía em nenhum).
+    assert texto.endswith("\n\nGostei da aula. [Ver mais fechado]\n")
 
 
 def test_o_ver_mais_que_passou_por_cima_da_lista_volta_so_o_texto_que_ela_tem_por_cima():

@@ -3988,16 +3988,61 @@ MARCA_DA_RESPOSTA = "↳ "
 CLASSES_SEM_TEXTO_DO_COMENTARIO = ("Button", "Spinner", "EditText", "ToggleButton")
 VER_MAIS_DOS_COMENTARIOS = 300
 VOLTAS_POR_VER_MAIS = 2
+# O rótulo do "Ver mais" de um comentário às vezes vem na leitura da tela como texto, numa linha só dele, no fim do
+# comentário (na aula 6 do curso 5, em 29/11/2026, um "Ver menos" entrou no comentarios.txt): nunca é parte do texto.
+ROTULOS_DO_VER = (ROTULO_DO_VER_MAIS, ROTULO_DO_VER_MENOS)
+# Um texto dentro do outro é o mesmo comentário só com pelo menos estas letras (_mesmo_comentario): as respostas da
+# equipe do curso seguem um modelo, com as mesmas frases curtas em várias.
+TRECHO_DO_MESMO_COMENTARIO = 40
+
+
+def _nos_em_botao(painel):
+    """Os nós (pelo id do objeto) de dentro de um botão, da ordem ou da caixa de escrever: o texto deles não é de um
+    comentário."""
+    em_botao = set()
+    for no in painel.iter("node"):
+        if (no.get("class") or "").rsplit(".", 1)[-1] in CLASSES_SEM_TEXTO_DO_COMENTARIO:
+            em_botao.update(id(filho) for filho in no.iter("node"))
+    return em_botao
+
+
+def _pecas_do_comentario(elemento, em_botao):
+    """Os textos de um elemento da aba Comentários, na ordem da página: [(x, texto)], sem os de dentro de um botão
+    (em_botao) e sem repetir o de antes."""
+    pecas = []
+    for no in elemento.iter("node"):
+        dados = _no(no) if id(no) not in em_botao else None
+        texto = "\n".join(linha.strip() for linha in (no.get("text") or "").strip().splitlines())
+        if dados and texto and dados["classe"] in ("TextView", "View") and (not pecas or pecas[-1][1] != texto):
+            pecas.append((dados["caixa"][0], texto))
+    return pecas
+
+
+def _texto_do_comentario(corpo):
+    """(x do texto, o texto) das peças do texto de um comentário, sem as linhas do rótulo do "Ver mais"
+    (ROTULOS_DO_VER); None sem texto."""
+    corpo = [(x, parte) for x, parte in corpo if parte not in ROTULOS_DO_VER]
+    texto = "\n".join(linha for _x, parte in corpo for linha in parte.split("\n") if linha not in ROTULOS_DO_VER)
+    texto = texto.strip("\n")
+    return (corpo[0][0], texto) if corpo and texto else None
+
+
+def _texto_do_bloco(bloco, em_botao):
+    """(x do texto, o texto) do comentário de um bloco da lista que rola por dentro: o que vem depois da hora; None sem
+    a hora (o bloco cortado no alto da tela) ou sem texto."""
+    pecas = _pecas_do_comentario(bloco, em_botao)
+    hora = next((numero for numero, (_x, texto) in enumerate(pecas) if HORA_DO_COMENTARIO.fullmatch(texto)), None)
+    return _texto_do_comentario(pecas[hora + 1:]) if hora is not None else None
 
 
 def comentarios_da_tela(xml):
     """
     Os comentários da aba Comentários, na ordem da página, também os fora da tela: ["texto", "↳ resposta"], sem o nome
-    de quem escreveu, as iniciais, a hora, a ordem (Recentes) e os botões. [] sem a aba aberta. Na lista que rola por
-    dentro de uma caixa, cada comentário (e cada resposta) é um bloco só dele, e o texto é o que vem depois da hora no
-    bloco: o comentário cortado no alto da tela, sem a hora, fica para a leitura em que ele aparece inteiro, e as
-    iniciais e o nome do comentário seguinte nunca entram no de cima (na aula 10 do curso 4, em 29/11/2026, as iniciais
-    do seguinte, em letra minúscula e maiúscula, entraram no fim de uma resposta).
+    de quem escreveu, as iniciais, a hora, a ordem (Recentes), os botões e o rótulo do "Ver mais". [] sem a aba aberta.
+    Na lista que rola por dentro de uma caixa, cada comentário (e cada resposta) é um bloco só dele, e o texto é o que
+    vem depois da hora no bloco (_texto_do_bloco): o comentário cortado no alto da tela, sem a hora, fica para a leitura
+    em que ele aparece inteiro, e as iniciais e o nome do comentário seguinte nunca entram no de cima (na aula 10 do
+    curso 4, em 29/11/2026, as iniciais do seguinte, em letra minúscula e maiúscula, entraram no fim de uma resposta).
     """
     try:
         raiz = ET.fromstring(xml or "")
@@ -4006,32 +4051,12 @@ def comentarios_da_tela(xml):
     painel = next((no for no in raiz.iter("node") if (no.get("resource-id") or "").endswith(ID_DOS_COMENTARIOS)), None)
     if painel is None:
         return []
-    em_botao = set()
-    for no in painel.iter("node"):
-        if (no.get("class") or "").rsplit(".", 1)[-1] in CLASSES_SEM_TEXTO_DO_COMENTARIO:
-            em_botao.update(id(filho) for filho in no.iter("node"))
-
-    def pecas_de(elemento):
-        pecas = []
-        for no in elemento.iter("node"):
-            dados = _no(no) if id(no) not in em_botao else None
-            texto = "\n".join(linha.strip() for linha in (no.get("text") or "").strip().splitlines())
-            if dados and texto and dados["classe"] in ("TextView", "View") and (not pecas or pecas[-1][1] != texto):
-                pecas.append((dados["caixa"][0], texto))
-        return pecas
-
+    em_botao = _nos_em_botao(painel)
     caixa = next((no for no in painel.iter("node") if no is not painel and no.get("scrollable") == "true"), None)
     if caixa is not None:
-        comentarios = []
-        for bloco in caixa.findall("node"):
-            pecas = pecas_de(bloco)
-            hora = next((numero for numero, (_x, texto) in enumerate(pecas) if HORA_DO_COMENTARIO.fullmatch(texto)),
-                        None)
-            corpo = pecas[hora + 1:] if hora is not None else []
-            if corpo:
-                comentarios.append((corpo[0][0], "\n".join(texto for _x, texto in corpo)))
-        return _com_a_marca_da_resposta(comentarios)
-    pecas = pecas_de(painel)
+        return _com_a_marca_da_resposta([achado for achado in (_texto_do_bloco(bloco, em_botao)
+                                                                for bloco in caixa.findall("node")) if achado])
+    pecas = _pecas_do_comentario(painel, em_botao)
     horas = [numero for numero, (_x, texto) in enumerate(pecas) if HORA_DO_COMENTARIO.fullmatch(texto)]
     comentarios = []
     for vez, numero in enumerate(horas):
@@ -4041,9 +4066,9 @@ def comentarios_da_tela(xml):
             fim = horas[vez + 1] - 1
             if fim - 1 > numero and INICIAIS_DE_QUEM_ESCREVEU.fullmatch(pecas[fim - 1][1]):
                 fim -= 1
-        corpo = pecas[numero + 1:fim]
-        if corpo:
-            comentarios.append((corpo[0][0], "\n".join(texto for _x, texto in corpo)))
+        achado = _texto_do_comentario(pecas[numero + 1:fim])
+        if achado:
+            comentarios.append(achado)
     return _com_a_marca_da_resposta(comentarios)
 
 
@@ -4110,23 +4135,37 @@ def janela_dos_comentarios(xml):
 def botoes_ver_dos_comentarios(xml):
     """
     Os botões "Ver mais" e "Ver menos" da aba Comentários, também os fora da parte da lista que se vê: [(rótulo, caixa,
-    o texto do comentário dele)]; o texto, que o Chrome dá inteiro, reconhece o comentário de uma leitura para a outra.
+    o texto do comentário dele)]. O texto reconhece o comentário de uma leitura para a outra: na lista que rola por
+    dentro de uma caixa, é o texto inteiro do bloco do comentário, o mesmo de comentarios_da_tela ("" no bloco cortado
+    no alto da tela, sem a hora, que fica para a leitura em que ele aparece inteiro); sem a caixa, o texto mais longo
+    junto do botão. O texto mais longo junto do botão mudava de uma leitura para a outra (o comentário cortado no pé da
+    tela vem só com o pedaço de dentro dela) e se repetia nas respostas da equipe, que seguem um modelo: nas aulas 2 e 6
+    do curso 5, em 29/11/2026, "Ver mais" já abertos ficaram contados como fechados, e a marca de um caiu em dois.
     """
-    painel, _caixa = _lista_dos_comentarios(xml)
+    painel, caixa = _lista_dos_comentarios(xml)
     if painel is None:
         return []
     pais = {filho: pai for pai in painel.iter("node") for filho in pai}
+    em_botao = _nos_em_botao(painel)
     botoes = []
     for no in painel.iter("node"):
         dados = _no(no)
         rotulos = (dados["texto"].strip(), dados["descricao"].strip()) if dados and dados["clicavel"] else ()
-        rotulo = next((rotulo for rotulo in (ROTULO_DO_VER_MAIS, ROTULO_DO_VER_MENOS) if rotulo in rotulos), None)
+        rotulo = next((rotulo for rotulo in ROTULOS_DO_VER if rotulo in rotulos), None)
         if not rotulo:
             continue
-        pai = pais.get(no)
-        textos = [(filho.get("text") or "").strip() for filho in (pai.iter("node") if pai is not None else ())
-                  if filho is not no]
-        botoes.append((rotulo, dados["caixa"], max(textos, key=len, default="")))
+        bloco = no
+        while bloco is not None and pais.get(bloco) is not caixa:
+            bloco = pais.get(bloco)
+        if caixa is not painel and bloco is not None:
+            achado = _texto_do_bloco(bloco, em_botao)
+            texto = achado[1] if achado else ""
+        else:
+            pai = pais.get(no)
+            textos = [(filho.get("text") or "").strip() for filho in (pai.iter("node") if pai is not None else ())
+                      if filho is not no]
+            texto = max(textos, key=len, default="")
+        botoes.append((rotulo, dados["caixa"], texto))
     return botoes
 
 
@@ -4147,32 +4186,95 @@ def ver_mais_dos_comentarios(xml):
     return sorted(pontos, key=lambda ponto: ponto[1])
 
 
-def _marcar_o_ver_mais(estados, texto, rotulo):
+def _mesmo_comentario(um, outro):
+    """
+    Os dois textos são do mesmo comentário? Um começa o outro (o comentário cortado no pé da tela e o mesmo inteiro, na
+    tela seguinte) ou, com pelo menos TRECHO_DO_MESMO_COMENTARIO letras, um está dentro do outro.
+    """
+    if not um or not outro:
+        return False
+    if um.startswith(outro) or outro.startswith(um):
+        return True
+    curto, longo = sorted((um, outro), key=len)
+    return len(curto) >= TRECHO_DO_MESMO_COMENTARIO and curto in longo
+
+
+def _o_mesmo_comentario(texto, outros):
+    """
+    Entre outros (textos de comentários, na ordem), o número do que é do mesmo comentário que o texto: o igual, senão o
+    1º que começa o outro (_mesmo_comentario) e, sem ele, o único em que um está dentro do outro; None sem nenhum (dois
+    com o mesmo trecho, como as respostas que seguem um modelo, não são o mesmo).
+    """
+    outros = list(outros)
+    if not texto:
+        return None
+    if texto in outros:
+        return outros.index(texto)
+    vez = next((vez for vez, outro in enumerate(outros) if outro and (outro.startswith(texto)
+                                                                     or texto.startswith(outro))), None)
+    if vez is not None:
+        return vez
+    dentro = [vez for vez, outro in enumerate(outros) if _mesmo_comentario(texto, outro)]
+    return dentro[0] if len(dentro) == 1 else None
+
+
+def _somar_ao_rastro(rastro, chave, parte):
+    """Soma as contagens de parte ({nome: quantos}) às do rastro da chave."""
+    soma = rastro.setdefault(chave, {})
+    for nome, quantos in parte.items():
+        soma[nome] = soma.get(nome, 0) + quantos
+
+
+def _marcar_o_ver_mais(estados, texto, rotulo, rastro=None):
     """
     Guarda em estados o "Ver mais" ou o "Ver menos" do comentário pelo texto dele; o aberto fica aberto. O comentário
-    cortado no pé da tela (o começo do texto) e o mesmo inteiro, na tela seguinte, são um só, guardado pelo inteiro.
+    cortado no pé da tela (o começo do texto) e o mesmo inteiro, na tela seguinte, são um só, guardado pelo inteiro
+    (_o_mesmo_comentario); o rastro dele (rastro, pelo mesmo texto) vai junto. O texto com que ficou guardado.
     """
-    chave = next((outra for outra in estados if outra.startswith(texto) or texto.startswith(outra)), texto)
+    chaves = list(estados)
+    vez = _o_mesmo_comentario(texto, chaves)
+    chave = chaves[vez] if vez is not None else texto
     antes = estados.pop(chave, None)
-    estados[max(chave, texto, key=len)] = ROTULO_DO_VER_MENOS if ROTULO_DO_VER_MENOS in (antes, rotulo) else rotulo
+    nova = max(chave, texto, key=len)
+    estados[nova] = ROTULO_DO_VER_MENOS if ROTULO_DO_VER_MENOS in (antes, rotulo) else rotulo
+    if rastro is not None and chave != nova and chave in rastro:
+        _somar_ao_rastro(rastro, nova, rastro.pop(chave))
+    return nova
 
 
-def _anotar_os_ver_mais(tela, estados):
-    """Guarda em estados, pelo texto de cada comentário, o "Ver mais" ou o "Ver menos" dele (_marcar_o_ver_mais)."""
-    for rotulo, _caixa, texto in botoes_ver_dos_comentarios(tela):
-        if texto:
-            _marcar_o_ver_mais(estados, texto, rotulo)
+def _lugar_do_ver_mais(caixa, janela, proximo):
+    """Onde está o botão na tela (FECHADO_*): atrás do Próximo, acima da parte da lista que se vê ou dentro dela."""
+    if caixa[3] > proximo:
+        return FECHADO_ATRAS_DO_PROXIMO
+    if janela and caixa[1] < janela[1]:
+        return FECHADO_ACIMA_DA_LISTA
+    return FECHADO_DENTRO_DA_LISTA
 
 
-def _abrir_os_ver_mais(d, tela, pausa, ja_abertos, estados=None):
+def _anotar_os_ver_mais(tela, estados, rastro=None):
+    """
+    Guarda em estados, pelo texto de cada comentário, o "Ver mais" ou o "Ver menos" dele (_marcar_o_ver_mais) e, em
+    rastro, em quantas leituras da tela o botão dele apareceu e em que lugar (FECHADO_*), para o Claude ver por que um
+    ficou fechado.
+    """
+    janela, proximo = janela_dos_comentarios(tela), _topo_do_proximo(tela)
+    for rotulo, caixa, texto in botoes_ver_dos_comentarios(tela):
+        if not texto:
+            continue
+        chave = _marcar_o_ver_mais(estados, texto, rotulo, rastro)
+        if rastro is not None:
+            _somar_ao_rastro(rastro, chave, {RASTRO_DAS_LEITURAS: 1, _lugar_do_ver_mais(caixa, janela, proximo): 1})
+
+
+def _abrir_os_ver_mais(d, tela, pausa, ja_abertos, estados=None, rastro=None):
     """
     Toca, um a um, os "Ver mais" dos comentários dentro da parte da lista que se vê (cada lugar uma vez, até
     VER_MAIS_DOS_COMENTARIOS na aula; o texto abre e o resto da lista desce), e anota em estados (pelo texto do
-    comentário) o que ficou aberto: o "Ver mais" que sai depois do toque conta como aberto. (a tela depois dos toques,
-    quantos foram tocados).
+    comentário) o que ficou aberto: o "Ver mais" que sai depois do toque conta como aberto. Em rastro, também os toques
+    de cada um. (a tela depois dos toques, quantos foram tocados).
     """
     estados = {} if estados is None else estados
-    _anotar_os_ver_mais(tela, estados)
+    _anotar_os_ver_mais(tela, estados, rastro)
     tocados, vistos = 0, set()
     while ja_abertos + tocados < VER_MAIS_DOS_COMENTARIOS:
         ponto = next((ponto for ponto in ver_mais_dos_comentarios(tela) if ponto not in vistos), None)
@@ -4183,13 +4285,16 @@ def _abrir_os_ver_mais(d, tela, pausa, ja_abertos, estados=None):
         vistos.add(ponto)
         d.click(*ponto)
         tocados += 1
+        if texto and rastro is not None:
+            chaves = list(estados)
+            vez = _o_mesmo_comentario(texto, chaves)
+            _somar_ao_rastro(rastro, chaves[vez] if vez is not None else texto, {RASTRO_DOS_TOQUES: 1})
         pausa(1)
         tela = d.dump_hierarchy()
-        _anotar_os_ver_mais(tela, estados)
-        if texto and not any(rotulo == ROTULO_DO_VER_MAIS and outro and (outro.startswith(texto) or
-                                                                         texto.startswith(outro))
+        _anotar_os_ver_mais(tela, estados, rastro)
+        if texto and not any(rotulo == ROTULO_DO_VER_MAIS and _mesmo_comentario(outro, texto)
                              for rotulo, _caixa, outro in botoes_ver_dos_comentarios(tela)):
-            _marcar_o_ver_mais(estados, texto, ROTULO_DO_VER_MENOS)
+            _marcar_o_ver_mais(estados, texto, ROTULO_DO_VER_MENOS, rastro)
     return tela, tocados
 
 
@@ -4229,37 +4334,58 @@ TAMANHO_DO_ROTULO = 60
 FECHADO_ATRAS_DO_PROXIMO, FECHADO_ACIMA_DA_LISTA = "atrás do Próximo", "acima da lista"
 FECHADO_DENTRO_DA_LISTA, FECHADO_FORA_DA_TELA = "dentro da lista", "fora da tela"
 MARCA_DO_FECHADO = " [Ver mais fechado]"
+# O rastro de cada "Ver mais" fechado no cabeçalho do comentarios.txt (só números): em quantas leituras da tela ele
+# apareceu, em cada lugar (FECHADO_*), e quantos toques levou. Os fechados das aulas 2 e 6 do curso 5, em 29/11/2026,
+# vieram "fora da tela" sem como saber se o toque chegou a eles.
+RASTRO_DAS_LEITURAS, RASTRO_DOS_TOQUES = "leituras", "toques"
 
 
-def _mesmo_comentario(um, outro):
-    return bool(um and outro) and (um.startswith(outro) or outro.startswith(um))
-
-
-def onde_ficaram_os_fechados(xml, estados):
+def onde_ficaram_os_fechados(xml, fechados):
     """
-    Onde estão, na última tela da leitura, os "Ver mais" que ficaram fechados (estados, pelo texto do comentário):
+    Onde estão, na última tela da leitura, os "Ver mais" que ficaram fechados (fechados: o texto de cada comentário):
     {lugar: quantos}, com os lugares FECHADO_*: atrás do Próximo, acima da parte da lista que se vê, dentro dela (o
     toque não abriu) ou fora da tela. Só para o Claude achar a causa na conferência.
     """
-    janela = janela_dos_comentarios(xml)
-    proximo = _topo_do_proximo(xml)
+    janela, proximo = janela_dos_comentarios(xml), _topo_do_proximo(xml)
     na_tela = [(caixa, texto) for rotulo, caixa, texto in botoes_ver_dos_comentarios(xml)
                if rotulo == ROTULO_DO_VER_MAIS]
+    textos = [texto for _caixa, texto in na_tela]
     lugares = {}
-    for texto, rotulo in estados.items():
-        if rotulo != ROTULO_DO_VER_MAIS:
-            continue
-        caixa = next((caixa for caixa, outro in na_tela if _mesmo_comentario(texto, outro)), None)
-        if caixa is None:
-            lugar = FECHADO_FORA_DA_TELA
-        elif caixa[3] > proximo:
-            lugar = FECHADO_ATRAS_DO_PROXIMO
-        elif janela and caixa[1] < janela[1]:
-            lugar = FECHADO_ACIMA_DA_LISTA
-        else:
-            lugar = FECHADO_DENTRO_DA_LISTA
+    for texto in fechados:
+        vez = _o_mesmo_comentario(texto, textos)
+        lugar = FECHADO_FORA_DA_TELA if vez is None else _lugar_do_ver_mais(na_tela[vez][0], janela, proximo)
         lugares[lugar] = lugares.get(lugar, 0) + 1
     return lugares
+
+
+def ver_mais_por_comentario(estados, rastro, comentarios):
+    """
+    O "Ver mais" de cada comentário lido (comentarios, como no comentarios.txt), pelos textos com que ele foi guardado
+    (estados e rastro, de _abrir_os_ver_mais): [{"numero": o do comentário, ou None sem ele na lista, "texto", "rotulo":
+    aberto se algum dos textos dele abriu, "rastro": somado}], na ordem dos comentários e, depois, os sem comentário. O
+    mesmo comentário guardado por dois textos (o pedaço do pé da tela e o inteiro) conta uma vez.
+    """
+    textos = [comentario.removeprefix(MARCA_DA_RESPOSTA) for comentario in comentarios]
+    donos = {}
+    for chave, rotulo in estados.items():
+        vez = _o_mesmo_comentario(chave, textos)
+        item = donos.setdefault(vez if vez is not None else chave, {
+            "numero": vez, "texto": textos[vez] if vez is not None else chave, "rotulo": rotulo, "rastro": {}})
+        if ROTULO_DO_VER_MENOS in (item["rotulo"], rotulo):
+            item["rotulo"] = ROTULO_DO_VER_MENOS
+        _somar_ao_rastro(item, "rastro", (rastro or {}).get(chave, {}))
+    return sorted(donos.values(), key=lambda item: (item["numero"] is None, item["numero"] or 0))
+
+
+def rastro_em_palavras(rastro):
+    """O rastro de um "Ver mais" fechado em palavras fixas e números: "visto em 5 leituras da tela (2 dentro da lista,
+    3 atrás do Próximo), 1 toque"."""
+    lugares = [(lugar, rastro.get(lugar, 0)) for lugar in (FECHADO_DENTRO_DA_LISTA, FECHADO_ATRAS_DO_PROXIMO,
+                                                            FECHADO_ACIMA_DA_LISTA)]
+    onde = ", ".join(f"{quantos} {lugar}" for lugar, quantos in lugares if quantos)
+    leituras, toques = rastro.get(RASTRO_DAS_LEITURAS, 0), rastro.get(RASTRO_DOS_TOQUES, 0)
+    return (f"visto em {leituras} leitura{'s' if leituras != 1 else ''} da tela" + (f" ({onde})" if onde else "")
+            + f", {toques} toque{'s' if toques != 1 else ''}")
 
 
 def _retrato_dos_comentarios(xml):
@@ -4351,12 +4477,13 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
     d.click(*ponto)
     pausa(ESPERA_DOS_COMENTARIOS)
     comentarios, abertos, estados, paradas, voltas, botoes, sem_o_fim = [], 0, {}, 0, {}, set(), 1
+    rastro = {}
     tela = d.dump_hierarchy()
     for _ in range(ROLAGENS_DOS_COMENTARIOS + 1):
         porque = vigiar()
         if porque:
             return 0, porque, sem_ver_mais
-        tela, tocados = _abrir_os_ver_mais(d, tela, pausa, abertos, estados)
+        tela, tocados = _abrir_os_ver_mais(d, tela, pausa, abertos, estados, rastro)
         abertos += tocados
         comentarios = juntar_os_comentarios(comentarios, comentarios_da_tela(tela))
         botoes |= botoes_sem_toque_dos_comentarios(tela)
@@ -4369,27 +4496,32 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
         tela = d.dump_hierarchy()
         rolagem.medir(tela)
         paradas = paradas + 1 if _retrato_dos_comentarios(tela) == antes else 0
-    numeros = {"ver_mais_abertos": sum(1 for rotulo in estados.values() if rotulo == ROTULO_DO_VER_MENOS),
-               "ver_mais_fechados": sum(1 for rotulo in estados.values() if rotulo == ROTULO_DO_VER_MAIS),
-               "comentarios_sem_o_fim": sem_o_fim, "botoes_sem_toque": len(botoes)}
-    if numeros["ver_mais_fechados"]:
-        numeros["ver_mais_fechados_onde"] = onde_ficaram_os_fechados(tela, estados)
+    # Cada comentário conta uma vez, aberto se algum dos textos com que foi guardado abriu (ver_mais_por_comentario).
+    por_comentario = ver_mais_por_comentario(estados, rastro, comentarios)
+    fechados = [item for item in por_comentario if item["rotulo"] == ROTULO_DO_VER_MAIS]
+    numeros = {"ver_mais_abertos": sum(1 for item in por_comentario if item["rotulo"] == ROTULO_DO_VER_MENOS),
+               "ver_mais_fechados": len(fechados), "comentarios_sem_o_fim": sem_o_fim, "botoes_sem_toque": len(botoes)}
+    if fechados:
+        numeros["ver_mais_fechados_onde"] = onde_ficaram_os_fechados(tela, [item["texto"] for item in fechados])
     if comentarios:
         fim = (f" A lista ainda andava depois de {ROLAGENS_DOS_COMENTARIOS} rolagens: faltou o fim dela."
                if sem_o_fim else "")
         onde = "".join(f" {quantos} {lugar}," for lugar, quantos in numeros.get("ver_mais_fechados_onde", {}).items())
         onde = f" Os fechados, no fim da leitura:{onde[:-1]} (marcados no texto)." if onde else ""
+        sem_dono = sum(1 for item in fechados if item["numero"] is None)
+        rastros = "; ".join(f"o {vez}º, {rastro_em_palavras(item['rastro'])}" for vez, item in enumerate(fechados, 1))
+        rastros = (f" Cada fechado, na ordem do texto: {rastros}." if rastros else "") + (
+            f" {sem_dono} deles sem o comentário na lista." if sem_dono else "")
         outros = ("Botões da aba sem o toque: " + ", ".join(f'"{rotulo}"' for rotulo in sorted(botoes)) + "."
                   if botoes else "Nenhum outro botão na aba.")
-        fechados = [texto for texto, rotulo in estados.items() if rotulo == ROTULO_DO_VER_MAIS]
-        marcados = [comentario + MARCA_DO_FECHADO
-                    if any(texto and texto in comentario for texto in fechados) else comentario
-                    for comentario in comentarios]
+        com_a_marca = {item["numero"] for item in fechados if item["numero"] is not None}
+        marcados = [comentario + MARCA_DO_FECHADO if vez in com_a_marca else comentario
+                    for vez, comentario in enumerate(comentarios)]
         with open(os.path.join(pasta, "comentarios.txt"), "w", encoding="utf-8") as saida:
             saida.write(f"Os comentários da aula, na ordem da página ({MARCA_DA_RESPOSTA.strip()} é a resposta ao de "
                         f"cima), sem o nome de quem escreveu. \"Ver mais\" abertos: {numeros['ver_mais_abertos']}; "
-                        f"fechados: {numeros['ver_mais_fechados']}.{onde}{fim} {outros}\n\n" + "\n\n".join(marcados)
-                        + "\n")
+                        f"fechados: {numeros['ver_mais_fechados']}.{onde}{rastros}{fim} {outros}\n\n"
+                        + "\n\n".join(marcados) + "\n")
     return len(comentarios), "", numeros
 
 
