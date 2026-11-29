@@ -12298,3 +12298,160 @@ def test_produto_da_lista_dos_mais_vendidos_tambem_na_escolha_do_video_de_ia(mon
     frase = "Está na lista dos mais vendidos da semana pela Shopee Vídeo: conta como se pagasse 50% a mais (P324 1)."
     assert atual["mais_vendido"] is True and frase in robo.de_onde_veio_o_produto_do_video_de_ia(atual)
     assert frase in robo.de_onde_veio_o_video({"video_ia": atual, "valor": 3.0}, "autorais")
+
+
+# --- O cupom do vídeo com valor e mínimo (P338 1) ---
+
+def test_cupom_com_valor_e_minimo_lido_em_meus_cupons_e_guardado_com_a_janela(monkeypatch):
+    # Escolha do Rafael (29/11, P338 1): na mesma leitura do dia de Meus Cupons, o robô guarda também o cupom exclusivo
+    # para vídeo de desconto em reais com compra mínima, com a janela, o desconto e o mínimo de cada lote.
+    monkeypatch.setattr(robo, "cupom_do_dia_pendente", CUPOM_DO_DIA)
+    monkeypatch.setattr(robo, "ir_ao_inicio", lambda d: None)
+    monkeypatch.setattr(robo, "seguir", lambda d, caminho: None)
+    monkeypatch.setattr(robo, "voltar", lambda d, ate, vezes=15: None)
+    lista = _meus_cupons(
+        _cartao_de_cupom("111", 580, "EXCLUSIVO PARA VÍDEO", "R$20 de desconto", "Compras acima de R$129",
+                         "Termina em: 8 horas"),
+        _cartao_de_cupom("222", 980, "TODAS AS LOJAS", "R$20 de desconto", "Compras acima de R$129",
+                         "Termina em: 8 horas"),
+        _cartao_de_cupom("333", 1380, "EXCLUSIVO PARA VÍDEO", "R$40 de desconto", "Compras acima de R$299",
+                         "Válido em: 8 horas"),
+        _cartao_de_cupom("444", 1780, "EXCLUSIVO PARA VÍDEO", "R$5 de desconto", "Sem valor mínimo",
+                         "Termina em: 3 horas"))
+    agora = momento("2026-11-26 15:16")
+    app = CelularDosCupons([lista, lista])
+    assert robo.ler_o_cupom_do_dia(app, agora) == []
+    assert app.toques == []
+    assert robo.db.ler_config(robo.CHAVE_DO_CUPOM_DO_VIDEO)["com_minimo"] == [
+        {"de": "2026-11-26 15:16:00", "ate": "2026-11-26 23:16:00", "desconto": 20.0, "minimo": 129.0},
+        {"de": "2026-11-27 00:16:00", "ate": "2026-11-27 12:16:00", "desconto": 40.0, "minimo": 299.0}]
+    assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?",
+                     robo.PROCESSO_DA_LEITURA_DOS_CUPONS) == (
+        "sem o cupom do vídeo valendo", "4 cupom(ns) na lista; 3 exclusivo(s) para vídeo; 0 lote(s) do frete grátis "
+        "sem valor mínimo; 2 lote(s) do desconto com valor mínimo, 1 valendo", 1)
+    # O produto de R$ 149 sai a R$ 129 com o de R$ 20; o de R$ 100 não chega ao mínimo.
+    assert robo.cupom_para_o_preco(149, momento("2026-11-26 16:00"))["com_cupom"] == 129.0
+    assert robo.cupom_para_o_preco(100, momento("2026-11-26 16:00")) is None
+    assert robo.cupom_para_o_preco(149, momento("2026-11-27 08:00")) is None
+    assert robo.cupom_para_o_preco(349.9, momento("2026-11-27 08:00"))["com_cupom"] == 309.9
+    assert robo.cupom_para_o_preco(149, momento("2026-11-27 13:00")) is None
+
+
+def test_cupom_com_minimo_de_maior_desconto_entre_os_que_valem_para_o_preco():
+    robo.db.salvar_config(robo.CHAVE_DO_CUPOM_DO_VIDEO, {"com_minimo": [
+        {"de": "2026-11-29 00:00:00", "ate": "2026-11-29 23:59:59", "desconto": 20.0, "minimo": 129.0},
+        {"de": "2026-11-29 00:00:00", "ate": "2026-11-29 23:59:59", "desconto": 40.0, "minimo": 299.0}]})
+    agora = momento("2026-11-29 10:00")
+    assert robo.cupom_para_o_preco(349.9, agora) == {"de": "2026-11-29 00:00:00", "ate": "2026-11-29 23:59:59",
+                                                     "desconto": 40.0, "minimo": 299.0, "com_cupom": 309.9}
+    assert robo.cupom_para_o_preco(129, agora)["desconto"] == 20.0
+    for sem in (128.99, 0, None, "", "abc"):
+        assert robo.cupom_para_o_preco(sem, agora) is None
+    assert robo.preco_com_o_cupom(robo.cupom_para_o_preco(1520, agora)) == "R$ 1.480,00"
+    assert robo.preco_com_o_cupom(None) == ""
+    # O bônus do cupom não soma com o da época nem com o da lista dos mais vendidos.
+    assert robo.bonus_da_escolha("Natal", True, True) == robo.bonus_da_escolha("", False, True) == robo.BONUS_DO_CUPOM
+    assert robo.frase_do_bonus("", False, "P310 1", True) == (
+        " Custa o mínimo do cupom do vídeo com valor e mínimo: conta como se pagasse 50% a mais (P338 1).")
+    assert robo.frase_do_bonus("", True, "P310 1", True).endswith(
+        " Custa também o mínimo do cupom do vídeo com valor e mínimo, sem somar (P338 1).")
+    assert robo.frase_do_bonus("", False, "P310 1") == ""
+
+
+def test_produto_acima_do_minimo_do_cupom_conta_50_por_cento_a_mais_na_escolha_da_fonte(monkeypatch, avisos):
+    # P338 1, o exemplo da pergunta: com o cupom de R$ 20 em compras acima de R$ 129, a fritadeira de R$ 200 que paga
+    # R$ 4 por venda conta como R$ 6 e passa o copo de R$ 45 que paga R$ 4,50; sem o cupom, vai o copo.
+    _fonte(monkeypatch)
+    _videos_dos_mais_vendidos(monkeypatch, [("Copo Térmico Inox 500 ml", 45.0, 10.0),
+                                            ("Fritadeira Elétrica Sem Óleo 4 Litros", 200.0, 2.0)])
+    robo.db.salvar_config(robo.CHAVE_DO_CUPOM_DO_VIDEO, {"com_minimo": [
+        {"de": "2026-11-28 05:00:00", "ate": "2026-11-28 23:59:59", "desconto": 20.0, "minimo": 129.0}]})
+    config = {**robo.PADRAO, "fonte": "autorais"}
+    dia = momento("2026-11-28 12:00")
+    video, _ = robo.escolher_o_video(config, robo.evitar_hoje(config, dia), dia)
+    assert (video["id"], video["valor"], video["cupom"], video["mais_vendido"]) == ("v1", 4.0, True, False)
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ? ORDER BY id DESC",
+                     robo.PROCESSO_DA_ESCOLHA) == ("o de maior valor pelos vendidos, com o mínimo do cupom",
+                                                   "o 2º de 3; 1 abaixo do mínimo; vale 1x; mínimo do cupom: 1 de 2")
+    assert (" Custa o mínimo do cupom do vídeo com valor e mínimo: conta como se pagasse 50% a mais "
+            "(P338 1).") in robo.de_onde_veio_o_video(video, "autorais")
+    # Acabado o cupom, a escolha fica como antes.
+    depois = momento("2026-11-29 12:00")
+    video, _ = robo.escolher_o_video(config, robo.evitar_hoje(config, depois), depois)
+    assert (video["id"], video["cupom"]) == ("v0", False)
+
+
+def test_produto_acima_do_minimo_do_cupom_tambem_na_escolha_do_video_de_ia(monkeypatch, tmp_path):
+    # P338 1: na lista em alta da API, o produto 61 (R$ 150, que paga R$ 3,00) custa o mínimo do cupom e conta como
+    # R$ 4,50, na frente do 60 (R$ 50, que paga R$ 4,00).
+    ofertas = [_oferta_da_lista("60", preco=50.0, comissao=0.095, vendas=50),
+               _oferta_da_lista("61", preco=150.0, comissao=0.035, vendas=50)]
+    foram = _lista_da_api(monkeypatch, ofertas)
+    robo.db.salvar_config(robo.CHAVE_DO_CUPOM_DO_VIDEO, {"com_minimo": [
+        {"de": "2026-11-28 05:00:00", "ate": "2026-11-28 23:59:59", "desconto": 20.0, "minimo": 129.0}]})
+    escolhido, _origem, _restam = robo.escolher_para_o_video_de_ia(momento("2026-11-28 08:05"))
+    assert foram == ["61"] and (escolhido["item"], escolhido["cupom"]) == ("61", True)
+    assert _registro_do_video_de_ia()[-1] == (
+        "produto escolhido", f"{EM_ALTA}: 2 da lista; 2 com a nota; 2 pagam o mínimo; 2 novos; 0 no 2º nível; mínimo "
+        "do cupom: 1 de 2; o 1º; do 1º nível; com o mínimo do cupom; estilo fala")
+    # O aviso do vídeo pronto e o do começo do rascunho dizem o cupom.
+    monkeypatch.setattr(robo.flow, "PASTA", str(tmp_path))
+    atual = robo.flow.comecar_producao("2026-11-28", escolhido, 1)
+    frase = " Custa o mínimo do cupom do vídeo com valor e mínimo: conta como se pagasse 50% a mais (P338 1)."
+    assert atual["cupom"] is True and frase in robo.de_onde_veio_o_produto_do_video_de_ia(atual)
+    assert frase in robo.de_onde_veio_o_video({"video_ia": atual, "valor": 3.0}, "autorais")
+    # Sem o cupom valendo, vai o que paga mais.
+    foram.clear()
+    escolhido, _origem, _restam = robo.escolher_para_o_video_de_ia(momento("2026-11-29 08:05"))
+    assert foram == ["60"] and (escolhido["item"], escolhido["cupom"]) == ("60", False)
+
+
+def test_linha_do_preco_com_o_cupom_no_canal_so_com_o_cupom_ate_o_fim_do_dia_do_post(monkeypatch):
+    # P338 1: o post do Canal Afiliados diz o preço com o cupom só quando ele ainda vale no fim do dia em que o post sai
+    # (a fila do canal posta ao longo do dia), com a data em que ele acaba.
+    robo.db.salvar_config(robo.CHAVE_DO_CUPOM_DO_VIDEO, {"com_minimo": [
+        {"de": "2026-11-29 00:00:00", "ate": "2026-11-30 23:59:59", "desconto": 20.0, "minimo": 129.0}]})
+    agora = momento("2026-11-29 10:00")
+    assert robo.linha_do_cupom_no_canal(149.0, "2026-11-29", agora) == (
+        "🎟️ Comprando pelo vídeo, com o cupom de R$ 20,00 em compras acima de R$ 129,00 (até 30/11): a partir de "
+        "R$ 129,00")
+    assert robo.linha_do_cupom_no_canal(149.0, "2026-11-30", agora).endswith("R$ 129,00")
+    # O post do dia seguinte ao fim do cupom, o produto abaixo do mínimo e o sem o preço ficam sem a linha.
+    assert robo.linha_do_cupom_no_canal(149.0, "2026-12-01", agora) == ""
+    assert robo.linha_do_cupom_no_canal(100.0, "2026-11-29", agora) == ""
+    assert robo.linha_do_cupom_no_canal(None, "2026-11-29", agora) == ""
+    # O preço do anúncio só é perguntado à API com o cupom valendo.
+    perguntados = []
+
+    async def preco_do_anuncio(link):
+        perguntados.append(link)
+        return 149.0
+
+    monkeypatch.setattr(robo.api_shopee, "preco_do_anuncio", preco_do_anuncio)
+    assert robo.preco_para_o_canal("https://shopee.com.br/product/1/2", agora) == 149.0
+    assert robo.preco_para_o_canal("https://shopee.com.br/product/1/2", momento("2026-12-01 10:00")) is None
+    assert robo.preco_para_o_canal("", agora) is None
+    assert perguntados == ["https://shopee.com.br/product/1/2"]
+
+
+def test_comentario_para_colar_a_mao_diz_o_preco_com_o_cupom(monkeypatch, avisos):
+    # P338 1 com a P315 1: o comentário para colar à mão também diz o preço com o cupom do vídeo com valor e mínimo.
+    pedidos = []
+
+    async def proprio(produto="", titulo="", anteriores=(), cupom="", cupom_com_o_preco="", preco=""):
+        pedidos.append(preco)
+        return "Corre que vale a pena!"
+
+    async def produtos_do_link(link):
+        return [{"nome": VESTIDO, "preco": 149.0, "comissao": 3.0}], link
+
+    monkeypatch.setattr(robo.interacoes, "gerar_proprio", proprio)
+    monkeypatch.setattr(robo.assistente, "produtos_do_link", produtos_do_link)
+    robo.db.salvar_config(robo.CHAVE_DO_CUPOM_DO_VIDEO, {"com_minimo": [
+        {"de": "2000-01-01 00:00:00", "ate": "2999-12-31 23:59:59", "desconto": 20.0, "minimo": 129.0}]})
+    ident = _rascunho("postado")
+    robo._comentar_a_mao(robo.pegar(ident), robo.MOTIVO_DO_POST_EM_ANALISE, momento("2026-10-22 13:00"))
+    assert pedidos == ["R$ 129,00"] and avisos[-1] == "Corre que vale a pena!"
+    # Sem o preço no texto, o registro diz, só com a frase fixa.
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?",
+                     robo.PROCESSO_DO_PRECO_A_MAO) == ("sem o preço", "a IA não disse o preço com o cupom")

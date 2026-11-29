@@ -1468,6 +1468,30 @@ def cartoes_de_cupom(lista):
     return cartoes
 
 
+# O cupom exclusivo para vídeo com valor e mínimo (P338 1): o título diz o desconto ("R$20 de desconto") e a regra, a
+# compra mínima ("Compras acima de R$129"). O de porcentagem e o de desconto sem valor mínimo não são este.
+DESCONTO_EM_REAIS = re.compile(r"r\$\s*(\d[\d.]*(?:,\d{1,2})?)\s*de desconto")
+COMPRA_MINIMA = re.compile(r"compras acima de\s*r\$\s*(\d[\d.]*(?:,\d{1,2})?)")
+
+
+def _reais_do_texto(numero):
+    """O número em reais escrito no jeito brasileiro ("1.299,90") como float."""
+    return float(numero.replace(".", "").replace(",", "."))
+
+
+def desconto_e_minimo(cartao):
+    """
+    (desconto, compra mínima), em reais, do cartão do cupom com valor e mínimo (cartoes_de_cupom); None no de outro
+    tipo (o frete grátis, o de porcentagem, o desconto sem valor mínimo).
+    """
+    desconto = DESCONTO_EM_REAIS.fullmatch(_normal(cartao.get("titulo") or ""))
+    minimo = COMPRA_MINIMA.fullmatch(_normal(cartao.get("regra") or ""))
+    if not desconto or not minimo:
+        return None
+    valores = _reais_do_texto(desconto.group(1)), _reais_do_texto(minimo.group(1))
+    return valores if valores[0] > 0 and valores[1] > valores[0] else None
+
+
 def janela_do_cupom(validade, lido_em):
     """
     (de, até), em datetime, em que o cupom vale, pela validade do cartão (cartoes_de_cupom) lida em lido_em: "válido

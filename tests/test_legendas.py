@@ -168,6 +168,26 @@ def test_canal_sem_espaco_tira_antes_as_provas_dos_links_e_depois_a_do_titulo():
     assert legendas.provas_na_legenda(tudo, ["", prova]) == (False, 1, 1)
 
 
+def test_preco_com_o_cupom_embaixo_do_link_do_video_e_o_ultimo_a_sair_do_canal():
+    # P338 1: a linha do preço com o cupom do vídeo vai logo embaixo do link do vídeo da Shopee, em todos os níveis do
+    # canal; sem caber nem só com o rodapé, ela sai por último.
+    video = "https://sv.shopee.com.br/share-video/abc"
+    cupom = ("🎟️ Comprando pelo vídeo, com o cupom de R$ 20,00 em compras acima de R$ 129,00 (até 30/11): a partir "
+             "de R$ 129,00")
+
+    def com(n, tamanho):
+        links = ["https://s.shopee.com.br/" + "x" * tamanho] * n
+        return legendas.legenda_do_canal_que_cabe("Vídeo 1\n📦 Item: Copo", shopee=(video, links), cupom=cupom)
+    tudo, coube = com(1, 100)
+    assert coube and legendas.APOIO_LONGO in tudo and f"🎬 Link do Vídeo:\n{video}\n{cupom}\n" in tudo
+    no_rodape, coube = com(4, 140)
+    assert coube and no_rodape.endswith(legendas.APOIO_RODAPE) and cupom in no_rodape
+    sem_o_cupom, coube = com(4, 144)
+    assert coube and cupom not in sem_o_cupom and len(sem_o_cupom) <= legendas.LIMITE_DA_LEGENDA
+    # O "&" do texto vai escapado, como o título.
+    assert "R$ 1 &amp; 2\n" in legendas.legenda_do_canal("Vídeo 1", shopee=(video, []), cupom="R$ 1 & 2")
+
+
 def test_titulo_do_item_pela_ia_e_sem_ela_pelo_nome_do_produto():
     assert legendas.titulo_do_item("Vídeo 99\n📦 Item: Copo Térmico", 7) == "Vídeo 7\n📦 Item: Copo Térmico"
     comprido = "Copo Térmico Inox Com Tampa E Canudo 500ml Para Café Chá Água Gelada Quente"

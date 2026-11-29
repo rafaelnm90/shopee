@@ -530,10 +530,10 @@ def canal(bm, monkeypatch, tmp_path):
     monkeypatch.setattr(bm, "converter_link_shopee", converter)
     bm.salvar_contador(7)
 
-    def pedir(links=LINKS, produto="Copo Térmico Inox Com Tampa 500ml Para Café", ident=5, numeros=None):
+    def pedir(links=LINKS, produto="Copo Térmico Inox Com Tampa 500ml Para Café", ident=5, numeros=None, preco=None):
         video = tmp_path / f"rascunho_{ident}.mp4"
         video.write_bytes(f"video aprovado {ident}".encode())
-        return pedidos_do_canal.pedir(ident, str(video), LINK_DO_POST, links, produto, numeros=numeros)
+        return pedidos_do_canal.pedir(ident, str(video), LINK_DO_POST, links, produto, numeros=numeros, preco=preco)
 
     estado.pedir, estado.pedidos = pedir, pedidos_do_canal
     return estado
@@ -572,6 +572,32 @@ def test_video_do_robo_vai_ao_canal_com_a_nota_e_os_vendidos_de_cada_produto(bm,
     # O registro do post diz o que coube dos números na legenda, só em números (conferência de 28/11/2026).
     assert consultar("SELECT detalhe FROM registro_processos WHERE processo = ?", bm.PROCESSO_ROBO_NO_CANAL) == (
         f"{bm.LINK_DO_POST_CONVERTIDO}; nota e vendidos: no título sim, nos links 1 de 1",)
+
+
+def test_video_do_robo_vai_ao_canal_com_o_preco_com_o_cupom_do_video(bm, canal):
+    # P338 1: com o cupom exclusivo para vídeo de R$ 20 em compras acima de R$ 129 valendo até o fim do dia do post, o
+    # post da fritadeira de R$ 149 diz, embaixo do link do vídeo, que comprando pelo vídeo ela sai a partir de R$ 129.
+    import legendas
+    import robo_shopee_video as robo
+    bm.db.salvar_config(robo.CHAVE_DO_CUPOM_DO_VIDEO, {"com_minimo": [
+        {"de": "2000-01-01 00:00:00", "ate": "2999-12-31 23:59:59", "desconto": 20.0, "minimo": 129.0}]})
+    canal.pedir(preco=149.0)
+    canal.pedir(ident=6, preco=100.0)
+    rodar(bm.levar_videos_do_robo_ao_canal())
+    rodar(bm.levar_videos_do_robo_ao_canal())
+    with bm.db.conexao() as con:
+        caro, barato = [linha[0] for linha in con.execute("SELECT legenda FROM fila_postagens ORDER BY rowid")]
+        detalhes = [linha[0] for linha in con.execute("SELECT detalhe FROM registro_processos WHERE processo = ? "
+                                                      "ORDER BY id", (bm.PROCESSO_ROBO_NO_CANAL,))]
+    linha = ("🎟️ Comprando pelo vídeo, com o cupom de R$ 20,00 em compras acima de R$ 129,00 (até 31/12): a partir "
+             "de R$ 129,00")
+    assert caro == legendas.legenda_do_canal("Vídeo 7\n📦 Item: Copo Térmico", shopee=(POST_CONVERTIDO, LINKS),
+                                             cupom=linha)
+    assert f"{POST_CONVERTIDO}\n{linha}\n" in caro
+    # O produto abaixo do mínimo vai como sempre.
+    assert barato == legendas.legenda_do_canal("Vídeo 8\n📦 Item: Copo Térmico", shopee=(POST_CONVERTIDO, LINKS))
+    # O registro do post diz se a linha coube na legenda, só sim ou não.
+    assert detalhes == [f"{bm.LINK_DO_POST_CONVERTIDO}; preço com o cupom: sim", bm.LINK_DO_POST_CONVERTIDO]
 
 
 def test_link_do_post_que_a_api_nao_converte_vai_como_o_app_copiou(bm, canal):

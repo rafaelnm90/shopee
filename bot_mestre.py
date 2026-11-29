@@ -1141,15 +1141,21 @@ async def _levar_video_do_robo_ao_canal(pedido):
     link_do_video, convertido = await link_do_post_no_canal(pedido["link_post"])
     # A nota e os vendidos de cada produto, que o robô leu na API ao deixar o pedido (P326 2).
     provas = [legendas.prova_do_produto(numeros) for numeros in pedido.get("numeros") or []]
-    legenda, _ = legendas.legenda_do_canal_que_cabe(titulo, shopee=(link_do_video, pedido.get("links") or []),
-                                                    provas=provas)
     agora = datetime.now(fuso_horario)
     data_alvo = data_na_fila_do_canal(agora)
+    # O preço com o cupom do vídeo com valor e mínimo, só quando o cupom ainda vale no fim do dia do post (P338 1).
+    dia_do_post = agora.strftime("%Y-%m-%d") if data_alvo == "2000-01-01" else data_alvo
+    cupom = robo_shopee_video.linha_do_cupom_no_canal(pedido.get("preco"), dia_do_post, agora)
+    legenda, _ = legendas.legenda_do_canal_que_cabe(titulo, shopee=(link_do_video, pedido.get("links") or []),
+                                                    provas=provas, cupom=cupom)
     if not adicionar_na_fila_do_canal(arquivo, None, legenda, data_alvo):
         raise RuntimeError("a fila do canal não gravou")
     pedidos_do_canal.concluir(pedido["id"])
     detalhe = LINK_DO_POST_CONVERTIDO if convertido else LINK_DO_POST_SEM_CONVERSAO
     no_titulo, nos_links, com_numeros = legendas.provas_na_legenda(legenda, provas)
+    if cupom:
+        # Se a linha do preço com o cupom coube na legenda (P338 1), para o checkup: só sim ou não.
+        detalhe += f"; preço com o cupom: {'sim' if html_escape(cupom, quote=False) in legenda else 'não'}"
     if com_numeros:
         # O que coube da nota e dos vendidos na legenda (P326 2), para o checkup: só números.
         detalhe += (f"; nota e vendidos: no título {'sim' if no_titulo else 'não'}, nos links {nos_links} de "

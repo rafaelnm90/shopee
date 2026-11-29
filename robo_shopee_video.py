@@ -3430,14 +3430,15 @@ def de_onde_veio_o_video(video, fonte):
     if video.get("video_ia"):
         # A lista de onde o produto veio (P234 1), quando o andamento do vídeo a diz, e a época (P311 1).
         origem = video["video_ia"].get("origem")
-        epoca = frase_do_bonus(video["video_ia"].get("epoca"), video["video_ia"].get("mais_vendido"), "P311 1")
+        epoca = frase_do_bonus(video["video_ia"].get("epoca"), video["video_ia"].get("mais_vendido"), "P311 1",
+                               video["video_ia"].get("cupom"))
         return (f"Vídeo: o vídeo de IA do dia, feito no Google Flow com o produto que paga mais por venda "
                 f"({assistente._reais(video.get('valor') or 0)}){f' entre {origem}' if origem else ''}, "
                 f"{SEM_POST_NEM_VIDEO_DE_IA} (P232 1, P234 1 e P312 1).{epoca}\n"
                 f"{flow.legenda_da_producao(video['video_ia'])}")
     if video.get("valor") is not None:
         vendas, nota = video.get("vendas") or 0, video.get("nota") or 0
-        epoca = frase_do_bonus(video.get("epoca"), video.get("mais_vendido"), "P310 1")
+        epoca = frase_do_bonus(video.get("epoca"), video.get("mais_vendido"), "P310 1", video.get("cupom"))
         return (f"Vídeo: o de maior valor pelas vendas entre os próximos {VIDEOS_NA_ESCOLHA} de {nome_da_fonte} ainda "
                 f"não usados: {assistente._reais(video['valor'])} por venda, {_milhar(vendas)} vendidos (vale "
                 f"{peso_dos_vendidos(vendas)}x) e {_a_nota(nota)} (P194 1 e P308 1).{epoca}")
@@ -3501,10 +3502,11 @@ def frase_da_epoca(nome, pergunta):
             f"({pergunta}).")
 
 
-def frase_do_bonus(epoca, mais_vendido, pergunta):
+def frase_do_bonus(epoca, mais_vendido, pergunta, cupom=False):
     """
     As frases do aviso que dizem por que o produto contou a mais na escolha: a época (frase_da_epoca, com a pergunta
-    dela) e a lista dos mais vendidos da semana (P324 1), que não soma com a época. "" sem nenhum dos dois.
+    dela), a lista dos mais vendidos da semana (P324 1) e o mínimo do cupom do vídeo com valor e mínimo (P338 1),
+    sem somar nenhum deles. "" sem nenhum.
     """
     frase = frase_da_epoca(epoca, pergunta) if epoca else ""
     if mais_vendido:
@@ -3512,6 +3514,11 @@ def frase_do_bonus(epoca, mais_vendido, pergunta):
                   if epoca else
                   " Está na lista dos mais vendidos da semana pela Shopee Vídeo: conta como se pagasse "
                   f"{round((BONUS_DOS_MAIS_VENDIDOS - 1) * 100)}% a mais (P324 1).")
+    if cupom:
+        frase += (" Custa também o mínimo do cupom do vídeo com valor e mínimo, sem somar (P338 1)."
+                  if epoca or mais_vendido else
+                  " Custa o mínimo do cupom do vídeo com valor e mínimo: conta como se pagasse "
+                  f"{round((BONUS_DO_CUPOM - 1) * 100)}% a mais (P338 1).")
     return frase
 
 
@@ -3665,9 +3672,18 @@ def na_lista_dos_mais_vendidos(nome, preco, lista):
     return False
 
 
-def bonus_da_escolha(epoca, mais_vendido):
-    """Quantas vezes o produto conta na escolha: o bônus da época (P310 1) ou o da lista (P324 1), sem somar os dois."""
-    return max(BONUS_DA_EPOCA if epoca else 1, BONUS_DOS_MAIS_VENDIDOS if mais_vendido else 1)
+def bonus_da_escolha(epoca, mais_vendido, cupom=False):
+    """
+    Quantas vezes o produto conta na escolha: o bônus da época (P310 1), o da lista (P324 1) ou o do cupom do vídeo
+    com valor e mínimo que vale para o preço dele (P338 1), sem somar nenhum deles.
+    """
+    return max(BONUS_DA_EPOCA if epoca else 1, BONUS_DOS_MAIS_VENDIDOS if mais_vendido else 1,
+               BONUS_DO_CUPOM if cupom else 1)
+
+
+def marcar_o_cupom(produtos, agora=None):
+    """Os produtos ([{preco, ...}]) com "cupom" (o cupom com valor e mínimo vale para o preço dele agora) (P338 1)."""
+    return [dict(produto, cupom=bool(cupom_para_o_preco(produto.get("preco"), agora))) for produto in produtos]
 
 
 def marcar_os_mais_vendidos(produtos, agora=None):
@@ -3730,34 +3746,38 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
         registro_processos.registrar(REGISTRO, PROCESSO_DA_ESCOLHA, "todos abaixo do mínimo",
                                      f"{len(abaixo)} de {len(candidatos)}", ok=None)
         return None, f"os próximos {len(candidatos)} vídeos da fonte pagam menos que o mínimo por venda"
-    # O que combina com a próxima data do comércio (P310 1) e o da lista dos mais vendidos da semana (P324 1) valem
-    # mais (bonus_da_escolha, sem somar os dois); com um só, nada muda.
+    # O que combina com a próxima data do comércio (P310 1), o da lista dos mais vendidos da semana (P324 1) e o que
+    # custa o mínimo do cupom do vídeo com valor e mínimo (P338 1) valem mais (bonus_da_escolha, sem somar nenhum
+    # deles); com um só, nada muda.
     epoca = None
-    melhores = marcar_os_mais_vendidos(melhores, agora)
+    melhores = marcar_o_cupom(marcar_os_mais_vendidos(melhores, agora), agora)
     if len(melhores) > 1:
         combinam, epoca = combinam_com_a_epoca([m for m in melhores if m["item"] and m["nome"]], agora)
         for melhor in melhores:
             if combinam.get(melhor["item"]):
                 melhor["epoca"] = epoca[1]
-            melhor["pontos"] *= bonus_da_escolha(melhor["epoca"], melhor["mais_vendido"])
+            melhor["pontos"] *= bonus_da_escolha(melhor["epoca"], melhor["mais_vendido"], melhor["cupom"])
     # A nota abaixo de NOTA_DA_ESCOLHA só entra sem outro de nota boa (P308 1); no empate, o mais novo da fonte.
     de_nota_boa = [melhor for melhor in melhores if melhor["nota"] >= NOTA_DA_ESCOLHA]
     escolhido = max(de_nota_boa or melhores, key=lambda melhor: (melhor["pontos"], -melhor["posicao"]))
     da_epoca = sum(1 for melhor in melhores if melhor["epoca"])
     da_lista = sum(1 for melhor in melhores if melhor["mais_vendido"])
+    do_cupom = sum(1 for melhor in melhores if melhor["cupom"])
     registro_processos.registrar(REGISTRO, PROCESSO_DA_ESCOLHA,
                                  "o de maior valor pelos vendidos" + ("" if de_nota_boa else ", sem nota boa")
                                  + (", da época" if escolhido["epoca"] else "")
-                                 + (", dos mais vendidos" if escolhido["mais_vendido"] else ""),
+                                 + (", dos mais vendidos" if escolhido["mais_vendido"] else "")
+                                 + (", com o mínimo do cupom" if escolhido["cupom"] else ""),
                                  f"o {escolhido['posicao']}º de {len(candidatos)}; {len(abaixo)} abaixo do mínimo; "
                                  f"vale {peso_dos_vendidos(escolhido['vendas'])}x"
                                  + (f"; época: {da_epoca} de {len(melhores)}" if epoca else "")
                                  + (f"; mais vendidos: {da_lista} de {len(melhores)}" if da_lista else "")
+                                 + (f"; mínimo do cupom: {do_cupom} de {len(melhores)}" if do_cupom else "")
                                  + ("; campeão de volta" if escolhido["item"] in de_volta else ""),
                                  ok=True)
     return dict(escolhido["video"], **{campo: escolhido[campo]
                                        for campo in ("valor", "vendas", "nota", "posicao", "epoca",
-                                                     "mais_vendido")}), ""
+                                                     "mais_vendido", "cupom")}), ""
 
 
 # O Preparar 1 Agora ⚡ que cai num vídeo com problema próprio (em análise na Shopee, a foto do
@@ -4149,9 +4169,11 @@ def pela_epoca(bons, agora=None):
     "mais_vendido". Sem a data no prazo, sem a resposta da IA e sem a lista, a ordem fica a mesma.
     """
     combinam, epoca = combinam_com_a_epoca(bons, agora) if len(bons) > 1 else ({}, None)
+    # O que custa o mínimo do cupom do vídeo com valor e mínimo também vale mais, sem somar (P338 1).
     marcados = [dict(bom, epoca=epoca[1] if epoca and combinam.get(bom["item"]) else "")
-                for bom in marcar_os_mais_vendidos(bons, agora)]
-    return sorted(marcados, key=lambda bom: (-bom["valor"] * bonus_da_escolha(bom["epoca"], bom["mais_vendido"]),
+                for bom in marcar_o_cupom(marcar_os_mais_vendidos(bons, agora), agora)]
+    return sorted(marcados, key=lambda bom: (-bom["valor"] * bonus_da_escolha(bom["epoca"], bom["mais_vendido"],
+                                                                              bom["cupom"]),
                                              -bom["vendas"])), epoca
 
 
@@ -4247,6 +4269,8 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
                + (f"; época: {sum(1 for bom in bons if bom['epoca'])} de {len(bons)}" if epoca else "")
                + (f"; mais vendidos: {sum(1 for bom in bons if bom['mais_vendido'])} de {len(bons)}"
                   if any(bom["mais_vendido"] for bom in bons) else "")
+               + (f"; mínimo do cupom: {sum(1 for bom in bons if bom['cupom'])} de {len(bons)}"
+                  if any(bom["cupom"] for bom in bons) else "")
                + (f"; {sum(1 for bom in bons if bom['item'] in de_volta)} de volta depois de 7 dias"
                   if any(bom["item"] in de_volta for bom in bons) else ""))
     evitar = flow.evitar_os_recentes(flow.estilos_recentes())
@@ -4282,13 +4306,15 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
             _anotar_a_escolha(amostra, "produto escolhido", f"{peneira}; o {posicao}º; do {bom['nivel']}º nível; "
                               + ("da época; " if bom["epoca"] else "")
                               + ("dos mais vendidos; " if bom["mais_vendido"] else "")
+                              + ("com o mínimo do cupom; " if bom["cupom"] else "")
                               + ("de volta; " if bom["item"] in de_volta else "") + f"estilo {pedido['estilo']}"
                               + (f"; formato {formato}" if formato and formato != pedido["estilo"] else "")
                               + (f"; {pedido['duracao_pedida']} s" if pedido.get("duracao_pedida") else "")
                               + (f"; {mudam} pulado(s) pelo que a IA de vídeo muda" if mudam else ""), agora)
             return (dict(pedido, id=f"ia:{agora_br(agora).strftime('%Y-%m-%d')}", item=bom["item"],
                          valor=bom["valor"], posicao=posicao, origem=origem, nivel=bom["nivel"],
-                         filtros=filtros, epoca=bom["epoca"], mais_vendido=bom["mais_vendido"]), origem, True)
+                         filtros=filtros, epoca=bom["epoca"], mais_vendido=bom["mais_vendido"],
+                         cupom=bom["cupom"]), origem, True)
         if serve is False:
             recusadas += 1
             flow.lembrar_foto_recusada(bom["item"])
@@ -4489,7 +4515,7 @@ def de_onde_veio_o_produto_do_video_de_ia(atual):
     if not atual.get("origem"):
         return ""
     valor = assistente._reais(atual.get("valor") or 0)
-    epoca = frase_do_bonus(atual.get("epoca"), atual.get("mais_vendido"), "P311 1")
+    epoca = frase_do_bonus(atual.get("epoca"), atual.get("mais_vendido"), "P311 1", atual.get("cupom"))
     if atual.get("nivel") == 2 and atual.get("filtros"):
         return (f"Escolha: o que paga mais por venda ({valor}) entre {atual['origem']} que "
                 f"{texto_dos_filtros(atual['filtros'])}, {SEM_POST_NEM_VIDEO_DE_IA}.{epoca}\n")
@@ -8979,6 +9005,118 @@ def lotes_do_cupom_do_video(cartoes, lido_em):
     return sorted(lotes, key=lambda lote: lote["de"])
 
 
+# --- O cupom do vídeo com valor e mínimo (P338 1) ---
+# Nos dias em que a Shopee põe na carteira um cupom EXCLUSIVO PARA VÍDEO de desconto em reais com compra mínima (ex.:
+# R$ 20 de desconto em compras acima de R$ 129), a leitura do dia de Meus Cupons guarda também cada lote dele, com a
+# janela em que vale, o desconto e o mínimo (a chave "com_minimo" de CHAVE_DO_CUPOM_DO_VIDEO). Enquanto um vale, o
+# produto que custa o mínimo ou mais conta na escolha como se pagasse BONUS_DO_CUPOM vezes mais por venda, sem somar
+# com a época e os Mais Vendidos (bonus_da_escolha), e o comentário de depois do post, o comentário para colar do
+# modo assistente e do grupo dos amigos e o post do Canal Afiliados dizem o preço com o cupom, comprando pelo vídeo.
+# O preço é o "a partir de" da API de afiliado, menos o desconto do cupom de maior desconto entre os que valem para
+# ele. Escolha do Rafael (29/11/2026, P338 1): DECISOES.md, Shopee Vídeo.
+BONUS_DO_CUPOM = 1.5
+
+
+def lotes_do_cupom_com_minimo(cartoes, lido_em):
+    """
+    Os lotes do cupom do vídeo com valor e mínimo entre os cartões lidos ([{"de", "ate", "desconto", "minimo"}], do
+    que começa antes ao que começa depois): os exclusivos para vídeo de desconto em reais com compra mínima, com a
+    validade que o robô conhece.
+    """
+    lotes = []
+    for cartao in cartoes.values():
+        valores = ps.desconto_e_minimo(cartao) if cartao.get("selo") == ps.SELO_DO_VIDEO else None
+        janela = ps.janela_do_cupom(cartao.get("validade", ""), lido_em) if valores else None
+        if janela:
+            lotes.append({"de": _momento(janela[0]), "ate": _momento(janela[1]), "desconto": valores[0],
+                          "minimo": valores[1]})
+    return sorted(lotes, key=lambda lote: (lote["de"], -lote["desconto"]))
+
+
+def cupons_com_minimo(agora=None):
+    """Os lotes do cupom do vídeo com valor e mínimo que valem agora, pela última leitura de Meus Cupons."""
+    momento = _momento(agora)
+    lotes = (db.ler_config(CHAVE_DO_CUPOM_DO_VIDEO, {}) or {}).get("com_minimo") or []
+    return [lote for lote in lotes if (lote.get("de") or "") <= momento <= (lote.get("ate") or "")]
+
+
+def cupom_para_o_preco(preco, agora=None):
+    """
+    O cupom com valor e mínimo que vale agora para o produto desse preço (o "a partir de" da API), com "com_cupom" (o
+    preço depois do desconto): o de maior desconto entre os que têm o mínimo até o preço. None sem nenhum.
+    """
+    try:
+        preco = float(preco or 0)
+    except (TypeError, ValueError):
+        return None
+    servem = [lote for lote in cupons_com_minimo(agora) if preco > 0 and preco >= float(lote.get("minimo") or 0)]
+    if not servem:
+        return None
+    melhor = max(servem, key=lambda lote: float(lote.get("desconto") or 0))
+    return dict(melhor, com_cupom=round(preco - float(melhor["desconto"]), 2))
+
+
+def preco_com_o_cupom(cupom):
+    """O preço com o cupom no jeito brasileiro ("R$ 129,00"), como vai nos textos; "" sem o cupom."""
+    return ps.em_reais(cupom["com_cupom"]) if cupom else ""
+
+
+def cupom_com_o_preco_para_a_ia(cupom):
+    """O cupom com valor e mínimo como a IA o recebe para o comentário: o desconto, o mínimo e o preço com ele."""
+    return (f"o cupom de {ps.em_reais(cupom['desconto'])} de desconto da Shopee exclusivo para a compra feita pelo "
+            f"vídeo, em compras acima de {ps.em_reais(cupom['minimo'])}: com ele, o produto sai a partir de "
+            f"{preco_com_o_cupom(cupom)}")
+
+
+def cupons_para_a_ia(cupom="", com_minimo=None):
+    """
+    O que o pedido do comentário curto (interacoes.gerar_proprio) recebe dos cupons do vídeo: o de frete grátis
+    (P313 1) e o com valor e mínimo que vale para o preço do produto (P338 1), com o preço com ele.
+    """
+    pedido = {"cupom": cupom} if cupom else {}
+    if com_minimo:
+        pedido.update(cupom_com_o_preco=cupom_com_o_preco_para_a_ia(com_minimo), preco=preco_com_o_cupom(com_minimo))
+    return pedido
+
+
+def preco_do_produto_do_post(rascunho, agora=None):
+    """
+    O "a partir de" do 1º produto do rascunho pela API de afiliado, para o preço com o cupom (P338 1); 0 sem ele. Só
+    pergunta à API com um cupom com valor e mínimo valendo agora.
+    """
+    links = [link for link in (rascunho.get("links_dos_produtos") or []) if link] or [rascunho.get("link") or ""]
+    if not cupons_com_minimo(agora) or not links[0]:
+        return 0.0
+    try:
+        produtos, _ = asyncio.run(assistente.produtos_do_link(links[0]))
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Sem o preço do produto do post para o cupom: {type(e).__name__}")
+        return 0.0
+    return assistente._numero(produtos[0].get("preco")) if produtos else 0.0
+
+
+# O registro diz, só com frases fixas, se o comentário pedido com o preço com o cupom disse esse preço (P338 1).
+PROCESSO_DO_PRECO_NO_COMENTARIO = "cupom do vídeo: preço no comentário do post"
+PROCESSO_DO_PRECO_A_MAO = "cupom do vídeo: preço no comentário para colar à mão"
+
+
+def anotar_o_preco_com_o_cupom(texto, com_minimo, agora=None, a_mao=False):
+    """
+    Com o cupom com valor e mínimo valendo para o produto, o registro diz se o comentário (o de depois do post ou, com
+    a_mao, o para colar à mão) disse o preço com ele.
+    """
+    if not com_minimo:
+        return
+    disse = interacoes.com_o_preco_certo(texto, preco_com_o_cupom(com_minimo))
+    resultado, detalhe = ("com o preço", "") if disse else ("sem o preço", "a IA não disse o preço com o cupom")
+    # Um registrar por processo, com o nome fixo: o checkup confere cada processo pelo nome no código.
+    if a_mao:
+        registro_processos.registrar(REGISTRO, PROCESSO_DO_PRECO_A_MAO, resultado, detalhe, ok=None, agora=agora)
+    else:
+        registro_processos.registrar(REGISTRO, PROCESSO_DO_PRECO_NO_COMENTARIO, resultado, detalhe, ok=None,
+                                     agora=agora)
+
+
 def ler_o_cupom_do_dia(d, agora=None):
     """
     A leitura do dia de Meus Cupons (P313 1): guarda os lotes do cupom do vídeo (CHAVE_DO_CUPOM_DO_VIDEO), anota no
@@ -8990,13 +9128,19 @@ def ler_o_cupom_do_dia(d, agora=None):
     db.atualizar_config(CHAVE_DO_CUPOM_DO_VIDEO, lambda dados: dados.update(tentado_em=_momento(momento)))
     cartoes = ler_meus_cupons(d)
     lotes = lotes_do_cupom_do_video(cartoes, momento)
-    db.atualizar_config(CHAVE_DO_CUPOM_DO_VIDEO, lambda dados: dados.update(lido_em=_momento(momento), lotes=lotes))
+    # O desconto com valor e mínimo (P338 1) fica guardado na mesma leitura.
+    com_minimo = lotes_do_cupom_com_minimo(cartoes, momento)
+    db.atualizar_config(CHAVE_DO_CUPOM_DO_VIDEO, lambda dados: dados.update(lido_em=_momento(momento), lotes=lotes,
+                                                                            com_minimo=com_minimo))
     do_video = sum(cartao.get("selo") == ps.SELO_DO_VIDEO for cartao in cartoes.values())
     valendo = bool(cupom_do_video(momento))
     registro_processos.registrar(REGISTRO, PROCESSO_DA_LEITURA_DOS_CUPONS,
                                  "com o cupom do vídeo valendo" if valendo else "sem o cupom do vídeo valendo",
                                  f"{len(cartoes)} cupom(ns) na lista; {do_video} exclusivo(s) para vídeo; "
-                                 f"{len(lotes)} lote(s) do frete grátis sem valor mínimo", ok=True, agora=momento)
+                                 f"{len(lotes)} lote(s) do frete grátis sem valor mínimo"
+                                 + (f"; {len(com_minimo)} lote(s) do desconto com valor mínimo, "
+                                    f"{len(cupons_com_minimo(momento))} valendo" if com_minimo else ""),
+                                 ok=True, agora=momento)
     voltar(d, "Eu")
     return lotes
 
@@ -9224,8 +9368,10 @@ def levar_ao_canal(rascunho, link_post):
             return
         produtos = produtos_para_o_canal(rascunho)
         numeros = numeros_dos_produtos([endereco for _, endereco in produtos])
+        # O preço do produto do vídeo, para o preço com o cupom do vídeo com valor e mínimo no post (P338 1).
+        preco = preco_para_o_canal(produtos[0][1] if produtos else "")
         pedidos_do_canal.pedir(rascunho["id"], rascunho["arquivo"], link_post, [link for link, _ in produtos],
-                               (rascunho["produtos"] or [""])[0], numeros=numeros)
+                               (rascunho["produtos"] or [""])[0], numeros=numeros, preco=preco)
         # Quantos produtos vão com a nota e os vendidos no post do canal (P326 2): só a contagem.
         com_prova = sum(1 for numero in numeros if prova_do_produto(numero))
         registro_processos.registrar(REGISTRO, PROCESSO_DO_CANAL, "pedido",
@@ -9234,6 +9380,34 @@ def levar_ao_canal(rascunho, link_post):
         logger.warning(f"⚠️ [Robô Shopee Vídeo] O vídeo não foi para o Canal Afiliados: {type(e).__name__}")
         registro_processos.registrar(REGISTRO, PROCESSO_DO_CANAL, f"erro ({type(e).__name__})", ok=False)
         avisar("📺 Canal Afiliados: o vídeo que postei não foi para a fila do canal (o pedido não foi guardado).")
+
+
+def preco_para_o_canal(endereco, agora=None):
+    """
+    O "a partir de" do produto do vídeo pela API de afiliado, para o preço com o cupom no post do Canal Afiliados
+    (P338 1); None sem ele. Só pergunta à API com um cupom do vídeo com valor e mínimo valendo agora.
+    """
+    if not endereco or not cupons_com_minimo(agora):
+        return None
+    try:
+        return asyncio.run(api_shopee.preco_do_anuncio(endereco))
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] O preço do produto para o cupom não veio: {type(e).__name__}")
+        return None
+
+
+def linha_do_cupom_no_canal(preco, dia_do_post, agora=None):
+    """
+    A linha do preço com o cupom do vídeo com valor e mínimo no post do Canal Afiliados (P338 1): quando o cupom vale
+    agora para o produto e ainda vale no fim do dia em que o post sai (dia_do_post, "AAAA-MM-DD"; a fila do canal
+    posta ao longo do dia), com a data em que ele acaba, chamando para comprar pelo vídeo. "" sem ele.
+    """
+    cupom = cupom_para_o_preco(preco, agora)
+    if not cupom or (cupom.get("ate") or "") < f"{dia_do_post} 23:59:59":
+        return ""
+    ate = datetime.strptime(cupom["ate"][:10], "%Y-%m-%d").strftime("%d/%m")
+    return (f"🎟️ Comprando pelo vídeo, com o cupom de {ps.em_reais(cupom['desconto'])} em compras acima de "
+            f"{ps.em_reais(cupom['minimo'])} (até {ate}): a partir de {preco_com_o_cupom(cupom)}")
 
 
 def links_para_o_canal(rascunho):
@@ -11988,12 +12162,15 @@ def comentar_no_post(d, rascunho, antigo=False, agora=None):
     video = _abrir_o_video_do_post(d, rascunho["link_post"])
     feitos = rascunho.get("comentarios_proprios") or []
     produto = (rascunho.get("produtos") or [""])[0]
+    onde = _onde_do_comentario(antigo)
     return _comentar_no_aberto(
-        d, video, _onde_do_comentario(antigo), produto, rascunho.get("titulo") or "", feitos, agora, rascunho["id"],
-        ao_enviar=lambda texto: atualizar(rascunho["id"], comentarios_proprios=feitos + [texto]))
+        d, video, onde, produto, rascunho.get("titulo") or "", feitos, agora, rascunho["id"],
+        ao_enviar=lambda texto: atualizar(rascunho["id"], comentarios_proprios=feitos + [texto]),
+        preco=preco_do_produto_do_post(rascunho, agora) if onde == ONDE_DO_PROPRIO else 0)
 
 
-def _comentar_no_aberto(d, video, onde, produto, titulo, feitos=(), agora=None, ident=None, ao_enviar=None):
+def _comentar_no_aberto(d, video, onde, produto, titulo, feitos=(), agora=None, ident=None, ao_enviar=None,
+                        preco=0):
     """
     O comentário do Rafael no vídeo dele que está no player (video, de interacoes.video_do_feed): curte
     o vídeo (se ainda não está curtido), abre os comentários, pede à IA um texto curto chamando para
@@ -12002,7 +12179,8 @@ def _comentar_no_aberto(d, video, onde, produto, titulo, feitos=(), agora=None, 
     registro (ONDE_DO_*); ao_enviar(texto), logo depois do envio. Devolve (resultado, texto, curtidas):
     "comentado" ou "não confirmado" (enviado sem aparecer na lista: pode ter saído, e não é repetido),
     o texto e o que saiu das duas curtidas (o vídeo e o comentário). O que não dá certo antes de
-    enviar para (Parada), sem nada escrito.
+    enviar para (Parada), sem nada escrito. preco: o "a partir de" do produto do post, para o preço com o cupom do
+    vídeo com valor e mínimo (P338 1).
     """
     curtiu_o_video = _curtir_o_video_do_post(d, video, onde, agora)
     xml = _abrir_os_comentarios_do_post(d, video)
@@ -12012,7 +12190,9 @@ def _comentar_no_aberto(d, video, onde, produto, titulo, feitos=(), agora=None, 
     # Enquanto o cupom do vídeo vale, o comentário de depois do post fala dele (P313 1); o do post antigo e o do
     # fixado, não.
     cupom = cupom_do_video(agora) if onde == ONDE_DO_PROPRIO else ""
-    texto = asyncio.run(interacoes.gerar_proprio(produto, titulo, anteriores, **({"cupom": cupom} if cupom else {})))
+    # E o preço com o cupom do vídeo com valor e mínimo, quando o produto custa o mínimo (P338 1).
+    com_minimo = cupom_para_o_preco(preco, agora) if onde == ONDE_DO_PROPRIO else None
+    texto = asyncio.run(interacoes.gerar_proprio(produto, titulo, anteriores, **cupons_para_a_ia(cupom, com_minimo)))
     if not texto:
         raise Parada("a IA não escreveu o comentário do post")
     if cupom:
@@ -12020,6 +12200,7 @@ def _comentar_no_aberto(d, video, onde, produto, titulo, feitos=(), agora=None, 
                                      "com o cupom" if ps.fala_do_cupom(texto) else "sem o cupom",
                                      "" if ps.fala_do_cupom(texto) else "a IA não falou do cupom", ok=None,
                                      agora=agora)
+    anotar_o_preco_com_o_cupom(texto, com_minimo, agora)
     _abrir_o_campo_do_post(d, xml)
     _escrever_e_enviar(d, texto)
     apareceu = _apareceu_no_painel(d, texto)
@@ -12049,10 +12230,12 @@ def _comentario_curto_para_colar(rascunho, agora=None):
         anteriores = list(dict.fromkeys(list(rascunho.get("comentarios_proprios") or []) + recentes))
         produto = (rascunho.get("produtos") or [""])[0]
         cupom = cupom_do_video(agora)
+        com_minimo = cupom_para_o_preco(preco_do_produto_do_post(rascunho, agora), agora)
         texto = asyncio.run(interacoes.gerar_proprio(produto, rascunho.get("titulo") or "", anteriores,
-                                                     **({"cupom": cupom} if cupom else {})))
+                                                     **cupons_para_a_ia(cupom, com_minimo)))
         if texto:
             gravar_estado(proprio_textos=(recentes + [texto])[-TEXTOS_GUARDADOS_DO_PROPRIO:])
+            anotar_o_preco_com_o_cupom(texto, com_minimo, agora, a_mao=True)
         return texto, cupom
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] O comentário curto para colar não saiu: {type(e).__name__}")

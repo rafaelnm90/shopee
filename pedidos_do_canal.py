@@ -45,11 +45,12 @@ HORAS_PROTEGIDAS = 24
 CAMPOS_SEM_USO = ("publico", "publico_ultimo_envio")
 
 
-def pedir(ident, arquivo, link_post, links, produto="", agora=None, numeros=None):
+def pedir(ident, arquivo, link_post, links, produto="", agora=None, numeros=None, preco=None):
     """
     Guarda o pedido do rascunho ident, com uma cópia do vídeo. O mesmo rascunho pedido de
     novo troca o pedido, não dobra. numeros: a (nota, vendidos) de cada link dos produtos, na
-    ordem deles, ou None no que a API não deu (P326 2). Devolve o caminho da cópia.
+    ordem deles, ou None no que a API não deu (P326 2). preco: o "a partir de" do produto do
+    vídeo, nos dias do cupom do vídeo com valor e mínimo (P338 1). Devolve o caminho da cópia.
     """
     os.makedirs(PASTA, exist_ok=True)
     copia = os.path.join(PASTA, f"{ident}.mp4")
@@ -57,7 +58,7 @@ def pedir(ident, arquivo, link_post, links, produto="", agora=None, numeros=None
     marca = videos.calcular_hash_video(copia)
     pedido = {"id": ident, "arquivo": copia, "link_post": link_post, "links": list(links or []),
               "numeros": [list(n) if n else None for n in numeros or []],
-              "produto": produto or "", "tentativas": 0,
+              "produto": produto or "", "tentativas": 0, "preco": preco,
               "pedido_em": (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")}
 
     def trocar(dados):

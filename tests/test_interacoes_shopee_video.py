@@ -1369,6 +1369,81 @@ def test_comentario_de_depois_do_post_fala_do_cupom_do_video_enquanto_ele_vale(m
     assert "cupom" not in textos[1]
 
 
+def test_comentario_de_depois_do_post_diz_o_preco_com_o_cupom_de_valor_e_minimo(monkeypatch, avisos, pelo_link):
+    # Escolha do Rafael (29/11/2026, P338 1), o exemplo da pergunta: enquanto vale o cupom exclusivo para vídeo de
+    # R$ 20 em compras acima de R$ 129, o comentário de depois do post da fritadeira de R$ 149 diz que, com ele, ela
+    # sai a partir de R$ 129,00. O do produto abaixo do mínimo, o do post antigo e o do vídeo fixado vão sem o preço.
+    pedidos = []
+
+    async def proprio(produto="", titulo="", anteriores=(), cupom="", cupom_com_o_preco="", preco=""):
+        pedidos.append((cupom_com_o_preco, preco))
+        return f"Com o cupom do vídeo sai a partir de {preco}! {len(pedidos)}" if preco else f"Vale! {len(pedidos)}"
+
+    precos = {"https://s.shopee.com.br/caro": 149.0, "https://s.shopee.com.br/barato": 100.0}
+    perguntados = []
+
+    async def produtos_do_link(link):
+        perguntados.append(link)
+        return [{"nome": "Fritadeira", "preco": precos.get(link, 0.0), "comissao": 3.0}], link
+
+    monkeypatch.setattr(it, "gerar_proprio", proprio)
+    monkeypatch.setattr(robo.assistente, "produtos_do_link", produtos_do_link)
+    monkeypatch.setattr(robo.registro_processos, "DIAS_DO_REGISTRO", 3650)
+    robo.db.salvar_config(robo.CHAVE_DO_CUPOM_DO_VIDEO, {"com_minimo": [
+        {"de": "2026-11-01 00:00:00", "ate": "2026-11-03 23:59:59", "desconto": 20.0, "minimo": 129.0}]})
+
+    def postado(link):
+        ident = _postado()
+        robo.atualizar(ident, link=link)
+        return ident
+
+    caro = postado("https://s.shopee.com.br/caro")
+    assert robo.comentar_depois_do_post(CelularDoPost(comentarios=[TITULO_DO_POST]), caro,
+                                        momento("2026-11-01 10:01")) == "comentado"
+    robo.comentar_no_post(CelularDoPost(comentarios=[TITULO_DO_POST]), robo.pegar(caro), antigo=True,
+                          agora=momento("2026-11-01 12:00"))
+    robo._anotar_o_comentario_do_fixado("0f0f0f0f0f0f0f0f", LINK_DO_POST, "falhou", momento("2026-11-01 13:00"))
+    robo._comentar_de_novo_no_fixado(CelularDoPost(comentarios=[TITULO_DO_POST]), momento("2026-11-01 13:30"))
+    robo.comentar_depois_do_post(CelularDoPost(comentarios=[TITULO_DO_POST]), postado("https://s.shopee.com.br/barato"),
+                                 momento("2026-11-01 14:00"))
+    # Depois do fim do lote, o de depois do post também vai sem o preço, e a API nem é perguntada.
+    robo.comentar_depois_do_post(CelularDoPost(comentarios=[TITULO_DO_POST]), postado("https://s.shopee.com.br/caro"),
+                                 momento("2026-11-04 10:01"))
+    com_o_preco = ("o cupom de R$ 20,00 de desconto da Shopee exclusivo para a compra feita pelo vídeo, em compras "
+                   "acima de R$ 129,00: com ele, o produto sai a partir de R$ 129,00")
+    assert pedidos == [(com_o_preco, "R$ 129,00"), ("", ""), ("", ""), ("", ""), ("", "")]
+    assert perguntados == ["https://s.shopee.com.br/caro", "https://s.shopee.com.br/barato"]
+    assert [(resultado, detalhe) for _m, _p, resultado, detalhe, _o in robo.registro_processos.sequencia(
+        "shopee_video", robo.PROCESSO_DO_PRECO_NO_COMENTARIO, "2000-01-01 00:00:00")] == [("com o preço", "")]
+
+
+def test_comentario_com_o_preco_do_cupom_so_vale_com_o_preco_certo(monkeypatch):
+    # P338 1: o comentário pedido com o preço com o cupom só vale com esse preço e nenhum outro valor em reais; o que
+    # sai sem ele volta uma vez à IA e, sem ele de novo, vai o comentário sem o preço, pelo pedido de sempre.
+    import api_gemini
+    pedidos, respostas = [], ["Com o cupom do vídeo sai a partir de R$ 129,00!"]
+
+    async def gerar(prompt):
+        pedidos.append(prompt)
+        return respostas.pop(0)
+
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gerar)
+    cupom = "o cupom de R$ 20,00 de desconto, em compras acima de R$ 129,00"
+    assert asyncio.run(it.gerar_proprio("Fritadeira", TITULO_DO_POST, [], cupom_com_o_preco=cupom,
+                                        preco="R$ 129,00")) == "Com o cupom do vídeo sai a partir de R$ 129,00!"
+    assert cupom in pedidos[0] and "a partir de R$ 129,00" in pedidos[0] and "nenhum outro valor" in pedidos[0]
+    # Com o preço de antes do cupom junto, ou sem o preço, pede de novo; sem o preço certo nas duas, o de sempre.
+    pedidos.clear()
+    respostas[:] = ["De R$ 149,00 por R$ 129,00 com o cupom!", "Corre que vale a pena!", "Esse vale muito a pena!"]
+    assert asyncio.run(it.gerar_proprio("Fritadeira", TITULO_DO_POST, [], cupom_com_o_preco=cupom,
+                                        preco="R$ 129,00")) == "Esse vale muito a pena!"
+    assert [cupom in pedido for pedido in pedidos] == [True, True, False]
+    assert it.com_o_preco_certo("Sai a partir de R$129 com o cupom", "R$ 129,00")
+    assert not it.com_o_preco_certo("Sai bem baratinho com o cupom", "R$ 129,00")
+    assert not it.com_o_preco_certo("A partir de R$ 1.299,90", "R$ 129,00")
+    assert not it.com_o_preco_certo("A partir de R$ 129,00", "")
+
+
 class CelularQueNaoCurteOComentario(CelularDoPost):
     """O coração do comentário não pega: o toque cai, e o comentário continua sem a curtida."""
 

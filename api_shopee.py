@@ -607,6 +607,24 @@ async def nota_e_vendidos(link):
         return None
 
 
+async def preco_do_anuncio(link):
+    """
+    O preço "a partir de" (priceMin) do anúncio a que o link leva, pela API de afiliado: o preço com o cupom do vídeo
+    com valor e mínimo no post do Canal Afiliados (P338 1). None quando o link não leva a um produto ou a API não o
+    acha ou não responde.
+    """
+    produto = produto_do_link(link)
+    if not produto:
+        return None
+    loja, item = produto.rsplit("/", 2)[-2:]
+    _, no = await _consultar_um_produto(loja, item, "priceMin")
+    try:
+        preco = float((no or {}).get("priceMin") or 0)
+    except (TypeError, ValueError):
+        return None
+    return preco if preco > 0 else None
+
+
 async def testar_chaves_afiliado(link_teste, app_id, app_secret):
     """
     Testa um par App ID + Secret convertendo `link_teste` e devolve (ok, motivo).
