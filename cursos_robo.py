@@ -5661,7 +5661,8 @@ PASTA_DAS_GRAVACOES = os.path.expanduser("~/shopee_video/aulas_brutas")
 FALHAS_SEGUIDAS = 2
 VOLTAS_DA_NOITE = 200
 # O que para a aula sem ser falha: ela volta depois, inteira (P295 1), e a noite acaba aqui.
-PARADAS_DA_AULA = ("o robô pediu o celular", "a madrugada acabou")
+PEDIRAM_O_CELULAR = "o robô pediu o celular"
+PARADAS_DA_AULA = (PEDIRAM_O_CELULAR, "a madrugada acabou")
 SEM_O_MUDO = "o celular não ficou mudo antes de abrir a aula"
 # A tela sempre em pé (P301 2, 26/11/2026; DECISOES.md, Trabalho com o Claude): deitada, a página da aula não mostra a
 # lista de aulas. Posta em pé, o Chrome leva um instante para desenhar a página de novo.
@@ -6089,8 +6090,12 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
     finally:
         soltar_o_sinal()
         ajudante.acabar()
+    parada = ajudante.problema or motivo
+    if parada == PEDIRAM_O_CELULAR:
+        # Quem pediu (o robô, o explorar ou o Flow), para o checkup mostrar de onde vêm as vezes cortadas.
+        parada = f"{parada} (quem pediu: {estado_da_noite().get('pedido_por') or '?'})"
     resumo = (f"{gravadas} aula(s) gravada(s), {ajudante.guardadas} guardada(s), {metade} pela metade, "
-              f"{sem_video} sem vídeo guardada(s); parou: {ajudante.problema or motivo}")
+              f"{sem_video} sem vídeo guardada(s); parou: {parada}")
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_NOITE, "concluída", resumo, ok=not ajudante.problema)
     # A vez que não gravou nem guardou nada (a aula da vez não coube nem no começo dela) espera a volta de sempre:
     # ligada a cada minuto, ela pararia a cada minuto do mesmo jeito.

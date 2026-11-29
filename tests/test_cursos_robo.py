@@ -5255,11 +5255,14 @@ def test_o_robo_que_pede_o_celular_deixa_a_aula_para_a_noite_seguinte(noite_do_c
     # inteira, do início (P295 1).
     _lista_no_mapa(4)
     ajudante = AjudanteNaHora()
+    # O resumo da vez diz quem pediu o celular (o robô, o explorar ou o Flow): o checkup mostra de onde vêm as vezes
+    # cortadas, em que o celular fica parado até a vez seguinte.
+    cursos_robo._anotar(pedido_por="robô")
     resumo = noite_do_curso(_curso_da_noite(), ajudante,
                             fim_da=lambda nome: (True, "o vídeo parou") if nome == "Aula um"
                             else (False, "o robô pediu o celular"))
     assert resumo == ("1 aula(s) gravada(s), 1 guardada(s), 1 pela metade, 0 sem vídeo guardada(s); parou: o robô "
-                      "pediu o celular")
+                      "pediu o celular (quem pediu: robô)")
     # O vídeo da aula pela metade sai; na pasta, só pode ficar o da aula inteira, que foi ao ajudante (o nome de cada
     # um é o segundo em que a gravação começou, e as duas daqui podem cair no mesmo segundo ou não).
     assert cursos_robo.proxima_aula() == (4, 2) and len(ajudante.arquivos) == 1
@@ -5275,9 +5278,10 @@ def test_o_robo_que_pede_o_celular_no_caminho_pela_lista_tem_o_celular_logo(noit
     sinais = []
     monkeypatch.setattr(cursos_robo, "anotar_o_sinal", lambda agora=None: sinais.append(1))
     monkeypatch.setattr(cursos_robo, "pediram_o_celular", lambda inicio: len(sinais) > 2)
+    cursos_robo._anotar(pedido_por="explorar")
     site = _curso_da_noite()
     resumo = noite_do_curso(site, AjudanteNaHora())
-    assert resumo.endswith("parou: o robô pediu o celular") and noite_do_curso.gravadas == []
+    assert resumo.endswith("parou: o robô pediu o celular (quem pediu: explorar)") and noite_do_curso.gravadas == []
     assert site.tocadas == [] and cursos_robo.proxima_aula() == (4, 1)
 
 
@@ -5315,8 +5319,9 @@ def test_o_robo_que_pede_o_celular_na_pagina_da_videoaula_para_a_noite_com_a_aul
         gravou.append(nome)
         return True, "o vídeo parou"
     resumo = noite_do_curso(_curso_da_noite(texto_na_videoaula=True), ajudante, fim_da=fim_da)
+    # Sem o nome de quem pediu guardado, o resumo diz "?".
     assert resumo == ("1 aula(s) gravada(s), 1 guardada(s), 0 pela metade, 0 sem vídeo guardada(s); parou: o robô "
-                      "pediu o celular")
+                      "pediu o celular (quem pediu: ?)")
     assert ajudante.lidas == [(4, 1, "o vídeo parou")] and cursos_robo.proxima_aula() == (4, 2)
     assert os.listdir(cursos_robo.PASTA_DAS_AULAS) == []
 
