@@ -4887,6 +4887,22 @@ def gravando(agora=None):
     return bool(sinal) and sinal >= _texto(_agora(agora) - timedelta(seconds=SINAL_VALE))
 
 
+# No curso o dia todo, a vez que acaba só porque a aula seguinte não cabe no resto dela (NAO_CABE) deixa a seguinte
+# começar logo: o painel confere a cada minuto (vez_seguinte_logo) e liga a nova vez sem esperar a volta do agendador
+# do robô, com que o celular ficava até 15 min parado na página do curso (pedido do Rafael, 29/11/2026: DECISOES.md,
+# Trabalho com o Claude). A vez que para por uma falha espera a volta de sempre, para a falha não se repetir a cada
+# minuto. O aviso vale VEZ_SEGUINTE_VALE s depois do fim da vez.
+VEZ_SEGUINTE_VALE = 30 * 60
+
+
+def vez_seguinte_logo(agora=None):
+    """A vez de antes acabou só porque a aula seguinte não cabia no resto dela, há menos de VEZ_SEGUINTE_VALE s?"""
+    estado = estado_da_noite()
+    fim = estado.get("fim_da_vez") or ""
+    return (curso_o_dia_todo() and bool(estado.get("seguinte_logo")) and bool(fim)
+            and fim >= _texto(_agora(agora) - timedelta(seconds=VEZ_SEGUINTE_VALE)))
+
+
 def pedir_o_celular(quem, agora=None):
     """O robô (ou o explorar) precisa do celular: a gravação para a aula e solta o celular na hora."""
     _anotar(pedido_em=_texto(_agora(agora)), pedido_por=quem)
@@ -5911,6 +5927,8 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
     conectado = conectado or celular_robo.conectado
     if not CURSO_EM_ANDAMENTO:
         return "sem curso por gravar"
+    # Começada esta vez, o painel para de ligar outra (vez_seguinte_logo).
+    _anotar(seguinte_logo=False)
     os.makedirs(PASTA_DAS_GRAVACOES, exist_ok=True)
     ajudante = ajudante or FilaDoAjudante()
     gravadas = metade = falhas = sem_video = 0
@@ -6074,6 +6092,8 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
     resumo = (f"{gravadas} aula(s) gravada(s), {ajudante.guardadas} guardada(s), {metade} pela metade, "
               f"{sem_video} sem vídeo guardada(s); parou: {ajudante.problema or motivo}")
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_NOITE, "concluída", resumo, ok=not ajudante.problema)
+    _anotar(fim_da_vez=_texto(_agora()),
+            seguinte_logo=bool(curso_o_dia_todo() and motivo == NAO_CABE and not ajudante.problema))
     return resumo
 
 

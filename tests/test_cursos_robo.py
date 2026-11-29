@@ -4946,6 +4946,35 @@ def test_a_aula_que_nao_cabe_no_resto_da_madrugada_fica_para_a_noite_seguinte(no
     assert noite_do_curso.gravadas == ["Aula um"] and cursos_robo.proxima_aula() == (4, 2)
 
 
+def test_a_vez_que_acaba_porque_a_aula_nao_cabe_deixa_a_seguinte_comecar_logo(noite_do_curso, monkeypatch):
+    # No curso o dia todo (P332 1), a vez que acaba só porque a aula seguinte não cabe no resto dela avisa o painel,
+    # que liga a seguinte em até 1 min (pedido do Rafael, 29/11/2026: o celular ficava até 15 min parado na página do
+    # curso, esperando a volta do agendador). O aviso vale VEZ_SEGUINTE_VALE s.
+    from datetime import timedelta
+    _lista_no_mapa(4)
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", True)
+    monkeypatch.setattr(cursos_robo, "resto_da_madrugada", lambda config, agora=None: 700)
+    resumo = noite_do_curso(_curso_da_noite(), AjudanteNaHora())
+    assert resumo.endswith(cursos_robo.NAO_CABE) and cursos_robo.vez_seguinte_logo()
+    depois = cursos_robo._agora() + timedelta(seconds=cursos_robo.VEZ_SEGUINTE_VALE + 60)
+    assert not cursos_robo.vez_seguinte_logo(depois)
+    # Fora do curso o dia todo (a madrugada de antes da P332 1), a mesma parada espera a volta de sempre, e a vez que
+    # começa apaga o aviso da de antes.
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", False)
+    resumo = noite_do_curso(_curso_da_noite(), AjudanteNaHora())
+    assert resumo.endswith(cursos_robo.NAO_CABE) and not cursos_robo.vez_seguinte_logo()
+    assert cursos_robo.estado_da_noite()["seguinte_logo"] is False
+
+
+def test_a_vez_que_para_por_outro_motivo_espera_a_volta_de_sempre(noite_do_curso, monkeypatch):
+    # O curso 5, o da vez, sem a lista das aulas: a vez para, e a seguinte só vem na volta do agendador (uma parada que
+    # se repetiria a cada minuto).
+    _lista_no_mapa(4)
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", True)
+    resumo = noite_do_curso(_curso_da_noite(), AjudanteNaHora())
+    assert resumo.endswith("o curso 5 sem a lista das aulas") and not cursos_robo.vez_seguinte_logo()
+
+
 def test_a_noite_que_comeca_com_a_shopee_na_frente_e_a_sessao_vencida(noite_do_curso, monkeypatch):
     # A rodada do robô deixa a Shopee no Eu: o Chrome vem antes da 1ª aula. Com a sessão do site vencida, o login fica
     # fora da gravação (o curso abre antes, mudo e sem o gravador).

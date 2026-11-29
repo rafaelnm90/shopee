@@ -86,6 +86,8 @@ def configurar_dependencias(bot: Bot, scheduler, admin_id):
     scheduler.add_job(verificar_robo, "interval", minutes=15, id="shopee_video_robo",
                       replace_existing=True, max_instances=1, coalesce=True,
                       next_run_time=datetime.now(fuso_horario) + PRIMEIRA_VOLTA_DO_ROBO)
+    scheduler.add_job(religar_a_vez_do_curso, "interval", minutes=1, id="curso_vez_seguinte",
+                      replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(mandar_resumo_do_robo, "cron", hour=HORA_DO_RESUMO, minute=0, id="shopee_video_resumo",
                       replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(lembrar_apelacoes, "interval", minutes=5, id="shopee_video_apelacoes",
@@ -208,6 +210,21 @@ async def ligar_a_noite_do_curso():
         "--setenv=PYTHONUNBUFFERED=1", sys.executable, CURSOS, "noite")
     registro_processos.registrar("curso", "noite do curso", "ligada" if criada == 0 else "não ligou", ok=criada == 0)
     return criada == 0
+
+
+async def religar_a_vez_do_curso():
+    """
+    A cada minuto: a vez do curso que acabou só porque a aula seguinte não cabia no resto dela ganha a seguinte logo
+    (cursos_robo.vez_seguinte_logo), sem esperar a volta do agendador do robô, com que o celular ficava até 15 min
+    parado na página do curso (pedido do Rafael, 29/11/2026). Com qualquer outro fim, a vez espera a volta de sempre.
+    """
+    if not cursos_robo.vez_seguinte_logo():
+        return False
+    try:
+        return await ligar_a_noite_do_curso()
+    except Exception as e:
+        logger.warning(f"⚠️ [Curso] A vez seguinte da gravação não ligou: {type(e).__name__}")
+        return False
 
 
 async def ligar_o_ajudante_do_curso():
