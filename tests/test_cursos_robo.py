@@ -3092,7 +3092,8 @@ class ListaQueRolaPorDentro:
     ordem no alto do painel e, embaixo, a lista numa caixa que rola por dentro até o pé da tela, atrás da barra do
     Próximo. A leitura da tela só traz o que está na tela, e o comentário que rolou para cima da caixa vem com o lugar
     que teria, por cima da ordem e da caixa de escrever. O arrasto que começa dentro da parte da lista que se vê anda a
-    lista o tanto do arrasto (o dedo parado no fim, swipe_points) ou 2,5 vezes isso (o swipe, com o embalo); com a lista
+    lista o tanto do arrasto (o dedo parado no fim, swipe_points; embalo_parado, o tanto que ela anda assim mesmo, como
+    a caixa da descrição em 29/11/2026, que andou 2,7 vezes) ou 2,5 vezes isso (o swipe, com o embalo); com a lista
     no fim, o arrasto anda a página, como no Chrome, até sobra_da_pagina (a página sobe com a caixa, e o pé da caixa
     sai de trás da barra do Próximo). longos: os comentários cortados, com o "Ver mais"; teimosos: os que não abrem com
     o toque. fora: os toques num "Ver mais" que não estava na parte que se vê (o dedo cairia em outra coisa);
@@ -3100,8 +3101,9 @@ class ListaQueRolaPorDentro:
     """
     CAIXA, PROXIMO, ALTURA, BAIXO = (42, 1156, 1039, 2394), 2175, 420, 2394
 
-    def __init__(self, quantos, longos, teimosos=(), sobra_da_pagina=0):
+    def __init__(self, quantos, longos, teimosos=(), sobra_da_pagina=0, embalo_parado=1):
         self.quantos, self.longos, self.teimosos = quantos, set(longos), set(teimosos)
+        self.embalo_parado = embalo_parado
         self.deslocamento, self.abertos, self.toques = 0, set(), []
         self.fora, self.proibidos, self.arrastos = [], [], []
         self.pagina, self.sobra_da_pagina = 0, sobra_da_pagina
@@ -3183,7 +3185,7 @@ class ListaQueRolaPorDentro:
         self._arrastar(y1, y2, 2.5)
 
     def swipe_points(self, pontos, duracao=None):
-        self._arrastar(pontos[0][1], pontos[-1][1], 1)
+        self._arrastar(pontos[0][1], pontos[-1][1], self.embalo_parado)
 
 
 class ListaQueCresce(ListaQueRolaPorDentro):
@@ -3245,6 +3247,10 @@ def test_juntar_os_comentarios_fica_com_o_inteiro_do_que_passava_do_pe_da_tela()
     assert cursos_robo.juntar_os_comentarios(["X", "A"], ["A", "A", "B"]) == ["X", "A", "A", "B"]
     assert cursos_robo.juntar_os_comentarios(["A"], ["B"]) == ["A", "B"]
     assert cursos_robo.juntar_os_comentarios([], ["A"]) == ["A"]
+    # A lista que voltou (ver_mais_que_passou) mostra de novo os do meio: nada se repete, e fica o inteiro.
+    assert cursos_robo.juntar_os_comentarios(list("ABCDEF"), ["B", "C", "D"]) == list("ABCDEF")
+    assert cursos_robo.juntar_os_comentarios(["A", "B", "C, cor", "D"], ["B", "C, cortado"]) == [
+        "A", "B", "C, cortado", "D"]
 
 
 def test_a_lista_dos_comentarios_rola_por_dentro_ate_o_fim_e_todo_ver_mais_abre(tmp_path):
@@ -3302,9 +3308,42 @@ def test_o_ultimo_ver_mais_atras_da_barra_do_proximo_sem_a_pagina_andar_fica_con
     assert "Comentário 3 com o texto inteiro." in (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("embalo", [2.7, 5.0, 8.0])
+def test_a_lista_dos_comentarios_que_anda_mais_que_o_arrasto_abre_todo_ver_mais(tmp_path, embalo):
+    # A lista dos comentários rola por dentro como a caixa da descrição, que andou 2,7 vezes o arrasto em 29/11/2026,
+    # também com o dedo parado no fim: com os 3/5 de sempre, cada arrasto andava a lista mais que a parte que se vê, e
+    # os "Ver mais" do meio passavam direto. Com o tanto medido, cada rolagem anda os 3/5; a 1ª, que supõe 3 vezes, anda
+    # mais com 5 e com 8, e o "Ver mais" que passa direto por ela volta (a lista arrastada para baixo por dentro dela),
+    # sem repetir no comentarios.txt os comentários que a volta mostra de novo.
+    aula = ListaQueRolaPorDentro(12, longos=range(12), sobra_da_pagina=400, embalo_parado=embalo)
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
+    assert feito == (12, "", {"ver_mais_abertos": 12, "ver_mais_fechados": 0})
+    assert aula.abertos == set(range(12)) and aula.fora == [] and aula.proibidos == []
+    # O dedo sempre dentro da parte da lista que se vê; para baixo, só com texto da lista por cima dela.
+    assert all(1156 < de < 2175 and 1156 < ate < 2175 for de, ate, _embalo in aula.arrastos)
+    texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
+    assert texto.strip().split("\n\n")[1:] == [f"Comentário {numero} com o texto inteiro." for numero in range(12)]
+
+
+def test_o_ver_mais_que_passou_por_cima_da_lista_volta_so_o_texto_que_ela_tem_por_cima():
+    # Na tela guardada às 00:39 de 29/11/2026, o comentário que rolou para cima da caixa continua na leitura da tela,
+    # com o "Ver mais" por cima da ordem: a lista volta até ele ficar no meio da parte que se vê, no máximo
+    # VOLTAS_POR_VER_MAIS vezes por comentário; com a lista no alto, nada volta.
+    aula = ListaQueRolaPorDentro(6, longos={1, 3})
+    aula.deslocamento = 864
+    tela, voltas = aula.dump_hierarchy(), {}
+    # O "Ver mais" do comentário 1 está em 1000 a 1070, e o meio da parte que se vê, em 1665.
+    assert cursos_robo.ver_mais_que_passou(tela, voltas) == 1035 - 1665
+    assert cursos_robo.ver_mais_que_passou(tela, voltas) == 1035 - 1665
+    assert cursos_robo.ver_mais_que_passou(tela, voltas) == 0
+    assert cursos_robo.ver_mais_que_passou(ListaQueRolaPorDentro(6, longos={1, 3}).dump_hierarchy(), {}) == 0
+    assert cursos_robo.ver_mais_que_passou("<hierarchy/>", {}) == 0
+
+
 def test_a_lista_quase_fora_da_tela_rola_pela_pagina():
     # Com pouco da lista à vista (a aba aberta no pé da tela), a página rola, sem o embalo; com a lista à vista, ela
-    # anda por dentro, com o dedo dentro dela.
+    # anda por dentro, com o dedo dentro dela. Sem medida ainda, o arrasto supõe que a lista anda RAZAO_DA_CAIXA vezes
+    # ele (os 3/5 da parte que se vê, 563 px, divididos por 3), e o dedo termina com o passo devagar de 2 px.
     class Dedo:
         def __init__(self):
             self.arrastos = []
@@ -3314,16 +3353,16 @@ def test_a_lista_quase_fora_da_tela_rola_pela_pagina():
 
     aula, dedo = ListaQueRolaPorDentro(6, longos=()), Dedo()
     cursos_robo.rolar_os_comentarios(dedo, aula.dump_hierarchy())
-    assert dedo.arrastos == [((540, 2135), (540, 1571))]
+    assert dedo.arrastos == [((540, 2135), (540, 1946))]
     baixa = aula.dump_hierarchy().replace("[42,1156][1039,2394]", "[42,2000][1039,2394]")
     dedo.arrastos = []
     cursos_robo.rolar_os_comentarios(dedo, baixa)
-    assert dedo.arrastos == [((540, 1800), (540, 900))]
+    assert dedo.arrastos == [((540, 1800), (540, 898))]
 
 
 def test_a_aula_guardada_leva_os_comentarios(monkeypatch, tmp_path):
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
-    monkeypatch.setattr(cursos_robo, "_ler_a_aula", lambda d, pasta, pausa, vigiar: (
+    monkeypatch.setattr(cursos_robo, "_ler_a_aula", lambda d, pasta, pausa, vigiar, rolagem=None: (
         {"telas": 1, "slides": 0, "linhas": 2, "links": 0, "links_abertos": 0, "links_sem_endereco": 0,
          "documento": None}, ""))
     pasta, info = cursos_robo.guardar_a_aula_sem_video(AulaComComentarios(COMENTARIOS_DA_AULA), 4, 1, **SEM_ESPERA)
@@ -5313,11 +5352,16 @@ def test_o_link_escondido_embaixo_da_caixa_que_rola_nao_e_segurado_onde_o_chrome
     escondido = _tela_com_a_caixa()
     assert cursos_robo.links_na_tela(escondido) == []
     assert cursos_robo.links_da_aula(escondido) == ["[Link de teste]"]
-    assert cursos_robo.caixa_com_link_embaixo(escondido) == (65, 408, 1039, 1411)
-    # Rolada a caixa, o link aparece dentro dela e é o único ponto para o dedo; nada mais embaixo.
+    (caixa,) = cursos_robo.caixas_da_aula(escondido)
+    assert caixa["limites"] == caixa["livre"] == (65, 408, 1039, 1411) and not caixa["no_fim"]
+    assert caixa["links"] == [{"chave": (0, "[Link de teste]", 0), "texto": "[Link de teste]", "centro": (427, 1503)}]
+    assert cursos_robo.link_a_trazer(escondido, [caixa], set()) == (caixa, caixa["links"][0])
+    # Rolada a caixa, o link aparece dentro dela e é o único ponto para o dedo; nada mais a trazer.
     a_vista = _tela_com_a_caixa(deslocamento=600)
     assert cursos_robo.links_na_tela(a_vista) == [("[Link de teste]", (427, 903))]
-    assert cursos_robo.caixa_com_link_embaixo(a_vista) is None
+    assert cursos_robo.link_a_trazer(a_vista, cursos_robo.caixas_da_aula(a_vista), set()) == (None, None)
+    # A chave do link é a mesma nas duas leituras: o segurado não volta a ser trazido.
+    assert cursos_robo.link_a_trazer(escondido, [caixa], {(0, "[Link de teste]", 0)}) == (None, None)
 
 
 class PaginaComACaixa:
@@ -5392,9 +5436,9 @@ def _tela_com_tres_links(deslocamento=0):
 
 class CaixaComEmbalo:
     """
-    O Chrome de mentira da caixa que rola por dentro com o embalo de verdade: o dedo que sai da tela ainda andando (o
-    swipe de sempre, em velocidade constante) deixa a caixa seguir sozinha, 2,5 vezes o arrasto; parado no fim antes de
-    sair (o último trecho do swipe_points sem sair do lugar), ela anda só o arrasto.
+    O Chrome de mentira da caixa que rola por dentro com o embalo de verdade: a caixa anda 2,5 vezes o arrasto, com o
+    dedo saindo da tela ainda andando (o swipe) e também com ele parado no fim (o swipe_points): na regravação da aula
+    1 do curso 4, em 29/11/2026, a caixa andou 2,7 vezes o arrasto com o dedo parado.
     """
 
     def __init__(self):
@@ -5419,13 +5463,13 @@ class CaixaComEmbalo:
     def swipe_points(self, pontos, duracao=None):
         (x1, y1), y2 = pontos[0], pontos[-1][1]
         if 65 <= x1 <= 1039 and 408 <= y1 <= 1411:
-            self._rolar(y1, y2, embalo=len(pontos) < 2 or pontos[-1] != pontos[-2])
+            self._rolar(y1, y2, embalo=True)
 
 
 def test_a_caixa_rolada_sem_embalo_nao_passa_direto_por_nenhum_link(monkeypatch, tmp_path):
-    # Curso 4, aula 1 (noite de 28/11/2026): o dedo saía da tela ainda andando, a caixa da descrição seguia sozinha
-    # mais que o dobro do arrasto e passava direto por um link do meio do texto, que nunca ficou à vista para o dedo.
-    # Parado no fim antes de sair, cada arrasto anda só o que andou, e todos os links passam pela parte à vista.
+    # Curso 4, aula 1 (noites de 28 e 29/11/2026): a caixa da descrição andava mais que o dobro do arrasto, também com
+    # o dedo parado no fim, e passava direto por um link do meio do texto, que nunca ficou à vista para o dedo. Com o
+    # tanto que ela anda por arrasto medido, cada link é trazido para a parte livre dela e segurado, um a um.
     segurados = []
     monkeypatch.setattr(cursos_robo, "endereco_do_link",
                         lambda d, ponto, pausa, ao_falhar=None: f"https://exemplo.com/{len(segurados)}")
@@ -5433,8 +5477,8 @@ def test_a_caixa_rolada_sem_embalo_nao_passa_direto_por_nenhum_link(monkeypatch,
         segurados.extend(texto for texto, _endereco in achados) or [], ""))
     celular = CaixaComEmbalo()
     info, porque = cursos_robo._ler_a_aula(celular, str(tmp_path), SEM_ESPERA["pausa"], lambda: "")
-    assert porque == "" and set(segurados) == {"[Link A]", "[Link B]", "[Link C]"}
-    assert info["links"] == 3 and info["links_fora_da_tela"] == 0 and celular.com_embalo == 0
+    assert porque == "" and segurados == ["[Link A]", "[Link B]", "[Link C]"]
+    assert info["links"] == 3 and info["links_fora_da_tela"] == 0
 
 
 class CaixaQueNaoAnda(PaginaComACaixa):
@@ -5454,6 +5498,170 @@ def test_o_link_que_nunca_fica_a_vista_e_contado_e_marcado_no_texto(monkeypatch,
     with open(tmp_path / "texto.txt", encoding="utf-8") as arquivo:
         assert f"- [Link de teste]{cursos_robo.LINK_FORA_DA_TELA}\n" in arquivo.read()
     assert "1 link(s) (0 aberto(s), 1 fora da tela)" in cursos_robo.descrever_a_aula_guardada(info)
+
+
+def _tela_atras_do_proximo(pagina=0, caixa=0, link_na_pagina=False):
+    """
+    A página da aula 1 do curso 4 como na tela regravada às 04:25 de 29/11/2026: a caixa da descrição, que rola por
+    dentro, vai de logo abaixo do título até atrás da barra do Próximo, e os dois links dela começam escondidos embaixo
+    da parte que se vê; as abas vêm depois da caixa, fora da tela. pagina e caixa: quanto a página e a caixa rolaram.
+    link_na_pagina: mais um link, na página, entre o título e a caixa.
+    """
+    def no(classe, limites, texto="", descricao="", clicavel=False, rolavel=False, ident="", filhos=""):
+        x1, y1, x2, y2 = limites
+        return (f'<node class="{classe}" text="{texto}" content-desc="{descricao}" resource-id="{ident}" '
+                f'clickable="{str(clicavel).lower()}" scrollable="{str(rolavel).lower()}" '
+                f'bounds="[{x1},{y1}][{x2},{y2}]">{filhos}</node>')
+
+    def dentro(alto, nome="", texto=""):
+        y = alto - pagina - caixa
+        if nome:
+            return no("android.view.View", (40, y, 700, y + 48), descricao=nome, clicavel=True,
+                      filhos=no("android.widget.TextView", (40, y, 700, y + 48), texto=nome))
+        return no("android.widget.TextView", (40, y, 1000, y + 48), texto=texto)
+    conteudo = (dentro(1400, texto="Seja bem-vinda") + dentro(1800, texto="Leia as orientações")
+                + dentro(2262, nome="[Ficha]") + dentro(2700, texto="Um abraço")
+                + dentro(3100, nome="[Entrar]") + dentro(3212, texto="Até logo"))
+    descricao = no("android.view.View", (0, 1378 - pagina, 1080, 2250 - pagina), rolavel=True, filhos=conteudo)
+    titulo = no("android.widget.TextView", (40, 1200 - pagina, 600, 1260 - pagina), texto="Boas Vindas")
+    if link_na_pagina:
+        titulo += no("android.view.View", (100, 1280 - pagina, 500, 1328 - pagina), descricao="[Material]",
+                     clicavel=True)
+    abas = no("android.view.View", (42, 2300 - pagina, 1038, 2400 - pagina), ident="trigger-modules",
+              filhos=no("android.widget.TextView", (100, 2320 - pagina, 300, 2380 - pagina), texto="Módulos"))
+    proximo = no("android.widget.Button", (0, 2033, 1080, 2240), texto="Próximo: Aula seguinte", clicavel=True)
+    tela = no("android.webkit.WebView", (0, 280, 1080, 2250), rolavel=True, filhos=titulo + descricao + abas + proximo)
+    return f"<hierarchy>{tela}</hierarchy>"
+
+
+class CaixaAtrasDoProximo:
+    """
+    O Chrome de mentira da tela de _tela_atras_do_proximo: o arrasto que começa dentro da parte da caixa que se vê anda
+    a caixa 2,7 vezes ele, também com o dedo parado no fim, até o fim dela; com a caixa no fim (ou começado fora dela),
+    anda a página, só o arrasto. proibidos: o arrasto começado no Próximo e o da página para baixo.
+    """
+    CAIXA_MAXIMA, PAGINA_MAXIMA, EMBALO = 1010, 900, 2.7
+
+    def __init__(self, link_na_pagina=False):
+        self.pagina, self.caixa, self.proibidos, self.arrastos = 0, 0, [], []
+        self.link_na_pagina = link_na_pagina
+
+    def dump_hierarchy(self):
+        return _tela_atras_do_proximo(self.pagina, self.caixa, self.link_na_pagina)
+
+    def screenshot(self):
+        from PIL import Image
+        return Image.new("RGB", (1080, 2400), (20, 20, 20))
+
+    def swipe_points(self, pontos, duracao=None):
+        de, ate = pontos[0][1], pontos[-1][1]
+        self.arrastos.append((de, ate))
+        if de >= 2033:
+            self.proibidos.append((de, ate))
+            return
+        anda = de - ate
+        na_caixa = 1378 - self.pagina <= de <= 2250 - self.pagina
+        if na_caixa and ((anda > 0 and self.caixa < self.CAIXA_MAXIMA) or (anda < 0 and self.caixa > 0)):
+            self.caixa = min(self.CAIXA_MAXIMA, max(0, self.caixa + int(anda * self.EMBALO)))
+        elif anda < 0:
+            self.proibidos.append((de, ate))
+        else:
+            self.pagina = min(self.PAGINA_MAXIMA, self.pagina + anda)
+
+
+def test_os_links_da_caixa_que_anda_mais_que_o_arrasto_e_vai_atras_do_proximo_sao_segurados(monkeypatch, tmp_path):
+    # Curso 4, aula 1, regravada às 04:25 de 29/11/2026 (links_fora_da_tela: 2): a caixa da descrição vai até atrás da
+    # barra do Próximo e andou 2,7 vezes o arrasto, também com o dedo parado no fim. O 1º link passou direto pela parte
+    # à vista; o 2º ficou atrás do Próximo, que contava como à vista, e a rolagem da página, começada dentro da caixa,
+    # a andou até o fim sem o dedo nele. Agora a caixa anda pelo tanto medido até cada link ficar no meio da parte
+    # livre dela; o último, atrás do Próximo com a caixa no fim, sobe com a página, rolada com o dedo fora da caixa.
+    segurados = []
+    monkeypatch.setattr(cursos_robo, "endereco_do_link",
+                        lambda d, ponto, pausa, ao_falhar=None: segurados.append(ponto) or "https://exemplo.com/x")
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar: ([], ""))
+    celular, rolagem = CaixaAtrasDoProximo(), cursos_robo.RolagemPorDentro()
+    info, porque = cursos_robo._ler_a_aula(celular, str(tmp_path), SEM_ESPERA["pausa"], lambda: "", rolagem)
+    assert porque == "" and (info["links"], info["links_fora_da_tela"]) == (2, 0) and len(segurados) == 2
+    assert all(y < 2033 for _x, y in segurados) and celular.proibidos == [] and celular.pagina > 0
+    # A 1ª rolagem supõe 3 vezes o arrasto (andou menos que o pedido); a 2ª já usa os 2,7 medidos.
+    (arrasto, andou), (arrasto_2, andou_2) = rolagem.medidas[:2]
+    assert int(arrasto * 2.7) == andou and rolagem.razao == pytest.approx(2.7, abs=0.05)
+    assert arrasto == int(393 / 3.0) + 2 and arrasto_2 == int(393 / (andou / arrasto)) + 2
+    assert andou_2 == int(arrasto_2 * 2.7)
+    assert "\n- [Entrar]\n" in (tmp_path / "texto.txt").read_text(encoding="utf-8")
+
+
+def test_o_link_da_pagina_e_segurado_de_novo_so_quando_a_pagina_anda(monkeypatch, tmp_path):
+    # O link da página, fora da caixa, não muda de lugar quando só a caixa anda: o dedo o segura de novo só depois de
+    # a página andar (o mesmo endereço sai depois); os da caixa, uma vez cada.
+    segurados = []
+    monkeypatch.setattr(cursos_robo, "endereco_do_link",
+                        lambda d, ponto, pausa, ao_falhar=None: segurados.append(ponto) or "https://exemplo.com/x")
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar: ([], ""))
+    celular = CaixaAtrasDoProximo(link_na_pagina=True)
+    info, porque = cursos_robo._ler_a_aula(celular, str(tmp_path), SEM_ESPERA["pausa"], lambda: "")
+    assert porque == "" and (info["links"], info["links_fora_da_tela"]) == (3, 0) and celular.pagina == 900
+    assert [ponto for ponto in segurados if ponto[0] == 300] == [(300, 1304), (300, 404)] and len(segurados) == 4
+
+
+def test_a_rolagem_da_caixa_mede_quanto_ela_anda_e_nao_conta_a_do_fim_dela():
+    # A 1ª rolagem supõe RAZAO_DA_CAIXA; a medida da leitura seguinte vale para a próxima, menos a que chegou ao fim da
+    # caixa (ali o texto anda menos que o arrasto pediria).
+    class Dedo:
+        def __init__(self):
+            self.caixa, self.arrastos = 0, []
+
+        def swipe_points(self, pontos, duracao=None):
+            self.arrastos.append((pontos[0][1], pontos[-1][1]))
+            self.caixa = min(1010, self.caixa + int((pontos[0][1] - pontos[-1][1]) * 2.7))
+
+    dedo, rolagem = Dedo(), cursos_robo.RolagemPorDentro()
+    limites, livre = (0, 1378, 1080, 2250), (0, 1378, 1080, 2033)
+    # 300 px pedidos: o arrasto de 100 (mais o passo devagar de 2) anda o texto 275.
+    assert rolagem.rolar(dedo, _tela_atras_do_proximo(), limites, livre, 300)
+    assert rolagem.medir(_tela_atras_do_proximo(caixa=dedo.caixa)) == dedo.caixa == 275
+    assert rolagem.razao == pytest.approx(2.7, abs=0.01) and rolagem.medidas == [[102, 275]]
+    assert rolagem.medir(_tela_atras_do_proximo(caixa=dedo.caixa)) is None
+    # Com a medida, o arrasto dos 540 pedidos é de 200, e o texto anda os 540.
+    assert rolagem.rolar(dedo, _tela_atras_do_proximo(caixa=dedo.caixa), limites, livre, 540)
+    assert dedo.arrastos[-1][0] - dedo.arrastos[-1][1] == 202
+    assert rolagem.medir(_tela_atras_do_proximo(caixa=dedo.caixa)) == 545 and dedo.caixa == 820
+    # A caixa chega ao fim (andou 190): a medida fica anotada, e a razão continua a de antes.
+    razao = rolagem.razao
+    assert rolagem.rolar(dedo, _tela_atras_do_proximo(caixa=dedo.caixa), limites, livre, 540)
+    assert rolagem.medir(_tela_atras_do_proximo(caixa=dedo.caixa)) == 190 and dedo.caixa == 1010
+    assert rolagem.razao == razao and rolagem.medidas[-1] == [202, 190]
+    # Sem lugar para o dedo (a parte livre pequena demais) ou sem nada a andar, nada é arrastado.
+    assert not rolagem.rolar(dedo, _tela_atras_do_proximo(), limites, (0, 1900, 1080, 2033), 300)
+    assert not rolagem.rolar(dedo, _tela_atras_do_proximo(), limites, livre, 0)
+
+
+def test_a_pagina_da_aula_rola_com_o_dedo_fora_da_caixa_que_rola_por_dentro():
+    # O dedo que começa dentro da caixa da descrição rola a caixa, não a página: com a caixa no lugar de sempre do
+    # dedo, ele sai de logo acima dela; sem caixa, do lugar de sempre.
+    class Dedo:
+        def __init__(self):
+            self.arrastos = []
+
+        def swipe_points(self, pontos, duracao=None):
+            self.arrastos.append((pontos[0], pontos[-1]))
+
+    dedo = Dedo()
+    cursos_robo.rolar_a_pagina_da_aula(dedo, _tela_atras_do_proximo())
+    assert dedo.arrastos == [((540, 1338), (540, 436))]
+    caixa_rolavel = 'scrollable="true" bounds="[0,1378]'
+    sem_caixa = _tela_atras_do_proximo().replace(caixa_rolavel, caixa_rolavel.replace("true", "false"))
+    dedo.arrastos = []
+    cursos_robo.rolar_a_pagina_da_aula(dedo, sem_caixa)
+    assert dedo.arrastos == [((540, 1800), (540, 898))]
+
+
+def test_a_aula_guardada_diz_quanto_a_caixa_andou_por_arrasto():
+    info = {"telas": 3, "linhas": 21, "links": 2, "links_abertos": 2, "documento": None,
+            "rolagens_da_caixa": [[131, 353], [145, 391], [146, 266]], "razao_da_caixa": 2.7}
+    assert cursos_robo.descrever_a_aula_guardada(info) == ("3 tela(s), 21 linha(s), 2 link(s) (2 aberto(s)), sem "
+                                                           "documento, caixa rolada 3 vez(es) (o texto andou 2,7 "
+                                                           "vez(es) o arrasto)")
 
 
 def test_o_curso_o_dia_todo_grava_a_qualquer_hora_em_vezes(monkeypatch):
