@@ -4890,8 +4890,8 @@ def gravando(agora=None):
 # No curso o dia todo, a vez que acaba só porque a aula seguinte não cabe no resto dela (NAO_CABE) deixa a seguinte
 # começar logo: o painel confere a cada minuto (vez_seguinte_logo) e liga a nova vez sem esperar a volta do agendador
 # do robô, com que o celular ficava até 15 min parado na página do curso (pedido do Rafael, 29/11/2026: DECISOES.md,
-# Trabalho com o Claude). A vez que para por uma falha espera a volta de sempre, para a falha não se repetir a cada
-# minuto. O aviso vale VEZ_SEGUINTE_VALE s depois do fim da vez.
+# Trabalho com o Claude). A vez que para por uma falha, ou que não gravou nada, espera a volta de sempre, para a
+# parada não se repetir a cada minuto. O aviso vale VEZ_SEGUINTE_VALE s depois do fim da vez.
 VEZ_SEGUINTE_VALE = 30 * 60
 
 
@@ -6092,8 +6092,11 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
     resumo = (f"{gravadas} aula(s) gravada(s), {ajudante.guardadas} guardada(s), {metade} pela metade, "
               f"{sem_video} sem vídeo guardada(s); parou: {ajudante.problema or motivo}")
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_NOITE, "concluída", resumo, ok=not ajudante.problema)
+    # A vez que não gravou nem guardou nada (a aula da vez não coube nem no começo dela) espera a volta de sempre:
+    # ligada a cada minuto, ela pararia a cada minuto do mesmo jeito.
     _anotar(fim_da_vez=_texto(_agora()),
-            seguinte_logo=bool(curso_o_dia_todo() and motivo == NAO_CABE and not ajudante.problema))
+            seguinte_logo=bool(curso_o_dia_todo() and motivo == NAO_CABE and (gravadas or sem_video)
+                               and not ajudante.problema))
     return resumo
 
 

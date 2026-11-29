@@ -4958,6 +4958,11 @@ def test_a_vez_que_acaba_porque_a_aula_nao_cabe_deixa_a_seguinte_comecar_logo(no
     assert resumo.endswith(cursos_robo.NAO_CABE) and cursos_robo.vez_seguinte_logo()
     depois = cursos_robo._agora() + timedelta(seconds=cursos_robo.VEZ_SEGUINTE_VALE + 60)
     assert not cursos_robo.vez_seguinte_logo(depois)
+    # A vez que não grava nada (a 2ª aula não cabe nem no começo dela) espera a volta de sempre: ligada a cada
+    # minuto, ela pararia a cada minuto do mesmo jeito.
+    resumo = noite_do_curso(_curso_da_noite(), AjudanteNaHora())
+    assert resumo.startswith("0 aula(s) gravada(s)") and resumo.endswith(cursos_robo.NAO_CABE)
+    assert not cursos_robo.vez_seguinte_logo()
     # Fora do curso o dia todo (a madrugada de antes da P332 1), a mesma parada espera a volta de sempre, e a vez que
     # começa apaga o aviso da de antes.
     monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", False)
