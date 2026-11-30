@@ -1999,8 +1999,8 @@ class EventoSimulado:
 
 
 # Erro da varredura que vai para o erros_logs (e o /status): o mesmo erro repetido
-# a cada volta só é gravado de novo depois de uma hora, para não empurrar os outros
-# erros para fora da tabela, que guarda só os 50 mais recentes.
+# a cada volta só é gravado de novo depois de uma hora, para não encher a tabela, que
+# tem um teto de linhas (utils.MAX_ERRORS), e empurrar os outros erros para fora.
 _ultimo_erro_varredura = {"chave": None, "quando": 0.0}
 
 

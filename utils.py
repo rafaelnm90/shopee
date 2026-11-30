@@ -6,7 +6,7 @@ escreveu (mencao_do_usuario). O acesso ao banco fica no db.py.
 import html
 import os
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 from zoneinfo import ZoneInfo
 import traceback
@@ -16,7 +16,11 @@ import links_grupos
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-MAX_ERRORS = 50
+# Os erros ficam DIAS_DOS_ERROS dias: o checkup diz se um erro é novo pelos 7 dias antes das últimas
+# 24 h (checkup.DIAS_PARA_NOVO), e um dia de folga. MAX_ERRORS é o teto contra uma enxurrada de
+# erros (o mais antigo sai primeiro), para o banco não crescer sem fim.
+DIAS_DOS_ERROS = 9
+MAX_ERRORS = 2000
 
 
 def mencao_do_usuario(usuario):
@@ -29,7 +33,8 @@ def mencao_do_usuario(usuario):
 def registrar_erro_json(mensagem_erro, origem="Geral", contexto_extra=None):
     """
     Grava um erro (com o traceback atual, se houver) na tabela erros_logs, que o
-    painel de erros do bot_mestre mostra. Guarda só os MAX_ERRORS mais recentes.
+    painel de erros do bot_mestre mostra. Guarda os dos últimos DIAS_DOS_ERROS dias, até
+    MAX_ERRORS linhas (o mais antigo sai primeiro).
 
     O nome diz "json" porque antes gravava num arquivo JSON; ficou para não
     quebrar quem importa.
@@ -47,7 +52,9 @@ def registrar_erro_json(mensagem_erro, origem="Geral", contexto_extra=None):
             rastro = "Sem rastro de código associado (Possível erro lógico ou manual)."
 
         # Fuso explícito: a hora precisa sair certa mesmo num processo que não importou fuso.py.
-        timestamp = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m-%d %H:%M:%S")
+        agora = datetime.now(ZoneInfo("America/Sao_Paulo"))
+        timestamp = agora.strftime("%Y-%m-%d %H:%M:%S")
+        corte = (agora - timedelta(days=DIAS_DOS_ERROS)).strftime("%Y-%m-%d %H:%M:%S")
         contexto_str = json.dumps(contexto_extra) if contexto_extra else "{}"
 
         with db.conexao() as conexao:
@@ -69,8 +76,9 @@ def registrar_erro_json(mensagem_erro, origem="Geral", contexto_extra=None):
                 VALUES (?, ?, ?, ?, ?)
             ''', (timestamp, origem, str(mensagem_erro), rastro.strip(), contexto_str))
         
+            cursor.execute("DELETE FROM erros_logs WHERE timestamp < ?", (corte,))
             cursor.execute(f'''
-                DELETE FROM erros_logs 
+                DELETE FROM erros_logs
                 WHERE id NOT IN (
                     SELECT id FROM erros_logs ORDER BY id DESC LIMIT {MAX_ERRORS}
                 )

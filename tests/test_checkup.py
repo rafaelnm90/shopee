@@ -21,9 +21,10 @@ def _momento(horas_atras):
 
 
 def _erro(horas_atras, erro, origem="bot_mestre.py", rastro=""):
-    from utils import registrar_erro_json
-    registrar_erro_json("cria a tabela", origem="teste")
-    inserir("DELETE FROM erros_logs WHERE origem = 'teste'")
+    # A tabela como o utils.registrar_erro_json a cria, sem chamá-lo: ele apaga os erros com mais dias que
+    # utils.DIAS_DOS_ERROS pelo relógio de agora, e o AGORA destes testes fica no passado.
+    inserir("CREATE TABLE IF NOT EXISTS erros_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT, "
+            "origem TEXT, erro TEXT, rastro_codigo TEXT, contexto TEXT)")
     inserir("INSERT INTO erros_logs (timestamp, origem, erro, rastro_codigo, contexto) VALUES (?, ?, ?, ?, '{}')",
             _momento(horas_atras), origem, erro, rastro)
 
