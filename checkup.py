@@ -87,6 +87,8 @@ LUGARES_POR_ROBO = 5
 CHAVE_CONFIG_SV, CHAVE_DIA_SV = "shopee_video", "shopee_video_robo_dia"
 # O estado do robô (a última leitura da Saúde do Vídeo, entre outras coisas).
 CHAVE_ESTADO_SV = "shopee_video_robo"
+# A pausa do robô sem o celular (a mesma do robo_shopee_video.MOTIVO_DA_DESCONEXAO).
+MOTIVO_DA_DESCONEXAO_SV = "celular desconectado"
 # A folga depois do fim da suspensão (a mesma do robo_shopee_video.FOLGA_DA_SUSPENSAO).
 FOLGA_DA_SUSPENSAO_SV = timedelta(minutes=15)
 # Os Rascunhos por Dia do robô e os Vídeos por Dia do assistente que valem enquanto o Rafael não
@@ -1105,11 +1107,13 @@ def linha_das_faixas(robo_sv):
 
 def saude_no_curso_da_shopee_video(config, agora=None):
     """
-    Com o robô pausado pelo curso o dia todo, a Saúde do Vídeo do dia, que ele lê de manhã entre uma aula e outra
-    (P348 2): {"lida": "HH:MM" ou "", "tentada": "HH:MM" ou ""} de hoje; None fora da pausa do curso.
+    Com o robô parado durante o curso o dia todo (como o robo_shopee_video.pausado_pelo_curso), a Saúde do Vídeo do
+    dia, que ele lê de manhã entre uma aula e outra (P348 2): {"lida": "HH:MM" ou "", "tentada": "HH:MM" ou ""} de
+    hoje; None fora da pausa do curso.
     """
-    if not (cursos_robo.curso_o_dia_todo() and config.get("robo_pausado", True)
-            and config.get("robo_pausa_motivo") == cursos_robo.MOTIVO_DA_PAUSA):
+    motivo = config.get("robo_pausa_motivo") or ""
+    if not (cursos_robo.curso_o_dia_todo() and config.get("robo_pausado", True) and motivo != MOTIVO_DA_DESCONEXAO_SV
+            and (motivo == cursos_robo.MOTIVO_DA_PAUSA or config.get("pausado_pelo_curso_em"))):
         return None
     estado = db.ler_config(CHAVE_ESTADO_SV, {}) or {}
     hoje = _agora(agora).strftime("%Y-%m-%d")

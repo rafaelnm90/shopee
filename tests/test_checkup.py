@@ -34,6 +34,7 @@ def test_chaves_do_robo_sao_as_mesmas():
     assert checkup.CHAVE_CONFIG_SV == robo.CHAVE_CONFIG
     assert checkup.CHAVE_DIA_SV == robo.CHAVE_DIA
     assert checkup.CHAVE_ESTADO_SV == robo.CHAVE_ESTADO
+    assert checkup.MOTIVO_DA_DESCONEXAO_SV == robo.MOTIVO_DA_DESCONEXAO
     assert checkup.FOLGA_DA_SUSPENSAO_SV == robo.FOLGA_DA_SUSPENSAO
     assert robo.PADRAO["robo_pausado"] is True
     assert checkup.VIDEOS_NO_FEED_POR_DIA == robo.interacoes.VIDEOS_NO_FEED_POR_DIA

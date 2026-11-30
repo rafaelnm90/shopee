@@ -3205,9 +3205,13 @@ ESPERA_DA_SAUDE_NO_CURSO = timedelta(hours=1)
 
 
 def pausado_pelo_curso(config):
-    """O robô está pausado pelo curso o dia todo (P332 1)?"""
-    return (cursos_robo.curso_o_dia_todo() and bool(config.get("robo_pausado"))
-            and config.get("robo_pausa_motivo") == cursos_robo.MOTIVO_DA_PAUSA)
+    """
+    O robô está parado durante o curso o dia todo (P332 1): pausado pelo curso ou já pausado quando ele começou
+    (pausado_pelo_curso_em, painel_shopee_video.pausa_do_curso)? A pausa sem o celular fica de fora: nela, nada se lê.
+    """
+    motivo = config.get("robo_pausa_motivo") or ""
+    return (cursos_robo.curso_o_dia_todo() and bool(config.get("robo_pausado")) and motivo != MOTIVO_DA_DESCONEXAO
+            and (motivo == cursos_robo.MOTIVO_DA_PAUSA or bool(config.get("pausado_pelo_curso_em"))))
 
 
 def saude_no_curso_pendente(config, agora=None):
