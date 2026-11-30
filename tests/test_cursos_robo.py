@@ -3835,6 +3835,55 @@ def test_juntar_os_comentarios_fica_com_o_inteiro_do_que_passava_do_pe_da_tela()
     assert cursos_robo.juntar_os_comentarios(list("ABCDEF"), ["B", "C", "D"]) == list("ABCDEF")
     assert cursos_robo.juntar_os_comentarios(["A", "B", "C, cor", "D"], ["B", "C, cortado"]) == [
         "A", "B", "C, cortado", "D"]
+    # A resposta que veio sem a marca numa tela e com ela na outra é a mesma: fica uma, com a marca (um comentário
+    # nunca vem com ela), também na lista que voltou.
+    assert cursos_robo.juntar_os_comentarios(["A", "↳ B", "↳ C, cor"], ["B", "↳ C, cortado", "↳ D"]) == [
+        "A", "↳ B", "↳ C, cortado", "↳ D"]
+    assert cursos_robo.juntar_os_comentarios(["A", "↳ B", "↳ C", "D"], ["B", "↳ C"]) == ["A", "↳ B", "↳ C", "D"]
+
+
+class ListaComRespostasDeRespostas(ListaQueRolaPorDentro):
+    """
+    A mesma lista, com as respostas e as respostas a uma resposta mais à direita (niveis: {número: 1 ou 2}, o recuo do
+    texto, como na aula 7 do curso 5 em 30/11/2026), sem as setas de abrir as respostas.
+    """
+
+    def __init__(self, quantos, niveis):
+        super().__init__(quantos, longos=())
+        self.niveis = niveis
+
+    def _comentario_na_tela(self, numero, y, ver):
+        corpo = f"Comentário {numero} com o texto inteiro."
+        return _comentario("AB", f"Pessoa {numero}", "há 2 meses", corpo if y + 300 <= self.BAIXO else corpo[:15],
+                           160 + 120 * self.niveis.get(numero, 0), y, ver)
+
+
+def test_a_tela_so_de_respostas_no_meio_da_lista_nao_repete_os_comentarios(tmp_path):
+    # Na aula 7 do curso 5 (30/11/2026), um bloco de 4 respostas entrou três vezes no comentarios.txt: a tela do meio
+    # da lista com uma resposta e as respostas a ela, sem nenhum comentário, media a esquerda pela resposta, que
+    # perdia a marca; o bloco não batia com o já lido e entrava de novo. A esquerda vem das telas de antes.
+    niveis = {1: 1, **{numero: 2 for numero in range(2, 10)}}
+    aula = ListaComRespostasDeRespostas(12, niveis)
+    so_respostas = []
+    for deslocamento in range(0, aula.maximo() + 1, 50):
+        aula.deslocamento = deslocamento
+        textos = [texto for _x, texto in cursos_robo._comentarios_e_o_x(aula.dump_hierarchy())]
+        if textos and not any(texto.startswith(("Comentário 0 ", "Comentário 10 ")) for texto in textos):
+            so_respostas.append(deslocamento)
+    assert so_respostas, "o teste precisa de uma tela só de respostas"
+    aula.deslocamento = so_respostas[0]
+    tela = aula.dump_hierarchy()
+    assert cursos_robo.comentarios_da_tela(tela)[0] == "Comentário 1 com o texto inteiro."
+    esquerda = cursos_robo.esquerda_dos_comentarios(_pagina_com_comentarios(COMENTARIOS_DA_AULA))
+    assert esquerda == 160 and cursos_robo.esquerda_dos_comentarios(tela, esquerda) == 160
+    assert cursos_robo.comentarios_da_tela(tela, esquerda)[0] == "↳ Comentário 1 com o texto inteiro."
+    assert cursos_robo.esquerda_dos_comentarios("<hierarchy/>") is None
+    aula.deslocamento = 0
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
+    assert feito == (12, "", _numeros(0, 0))
+    comentarios = (tmp_path / "comentarios.txt").read_text(encoding="utf-8").strip().split("\n\n")[1:]
+    assert comentarios == [("↳ " if numero in niveis else "") + f"Comentário {numero} com o texto inteiro."
+                           for numero in range(12)]
 
 
 def test_a_lista_dos_comentarios_rola_por_dentro_ate_o_fim_e_todo_ver_mais_abre(tmp_path):
