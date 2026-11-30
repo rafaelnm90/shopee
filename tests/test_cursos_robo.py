@@ -2118,6 +2118,10 @@ def test_a_aula_abre_pela_caixa_da_nova_guia_e_com_a_barra_escondida():
     site = SiteDoCurso(AULAS_DO_SITE, nova_guia=True)
     assert cursos_robo.ir_para_o_endereco(site, AULAS_DO_SITE[1][2], **SEM_ESPERA) == ("com vídeo", "")
     assert site.toques == [(470, 583)] and site.aberta == 1
+    # A página de Nova guia na frente vai ao registro (item 112 do lembrete: uma guia a mais por vez que ela aparece).
+    assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE robo = 'curso' "
+                     "AND processo = 'tela do celular'") == ("a página de Nova guia na frente", "? guia(s) abertas",
+                                                              None)
     # Com a página rolada para baixo, a barra some: rolar para cima a traz de volta.
     rolada = SiteDoCurso(AULAS_DO_SITE, barra_escondida=True)
     assert cursos_robo.ir_para_o_endereco(rolada, AULAS_DO_SITE[2][2], **SEM_ESPERA) == ("com vídeo", "")
@@ -2127,6 +2131,51 @@ def test_a_aula_abre_pela_caixa_da_nova_guia_e_com_a_barra_escondida():
     assert cursos_robo.ir_para_o_endereco(presa, AULAS_DO_SITE[2][2], **SEM_ESPERA) == (
         None, "sem a barra de endereço do Chrome")
     assert presa.toques == []
+
+
+def _tela_com_guias(descricao):
+    """A barra de baixo do Chrome com o botão das guias, como no Motorola (30/11/2026), com a descrição dada."""
+    return ('<hierarchy rotation="0"><node class="android.widget.ImageButton" '
+            'resource-id="com.android.chrome:id/tab_switcher_button" clickable="true" text="" '
+            f'content-desc="{descricao}" bounds="[540,2250][810,2390]" /></hierarchy>')
+
+
+def test_o_numero_de_guias_sai_do_botao_das_guias_do_chrome():
+    # Item 112 do lembrete (30/11/2026): o número de guias abertas no Chrome, lido no botão das guias da barra dele.
+    assert cursos_robo.guias_abertas(_tela_com_guias("5 guias abertas, toque para alternar")) == 5
+    assert cursos_robo.guias_abertas(_tela_com_guias("Alternar ou fechar guias")) is None
+    assert cursos_robo.guias_abertas('<hierarchy rotation="0"></hierarchy>') is None
+
+
+class ChromeComGuias:
+    """O celular só com a barra do Chrome: cada leitura da tela dá o número seguinte de guias (None, sem o botão)."""
+
+    def __init__(self, *numeros):
+        self.numeros = list(numeros)
+
+    def dump_hierarchy(self):
+        numero = self.numeros.pop(0)
+        return _tela_com_guias(f"{numero} guias abertas") if numero else '<hierarchy rotation="0"></hierarchy>'
+
+
+def test_a_guia_a_mais_no_chrome_vai_ao_registro_com_o_passo_em_que_apareceu(bm):
+    # Item 112 do lembrete (30/11/2026): as guias subiram de 2 para 5 no dia, sempre na volta à aula 7 do curso 5 pela
+    # lista, e as telas das aulas não mostram o passo. Cada subida vai ao registro com o passo e a aula; a tela sem o
+    # botão das guias não conta, e o último número fica para a vez seguinte comparar.
+    import registro_processos
+    contas = cursos_robo.ContaDasGuias()
+    celular = ChromeComGuias(4, 5, None, 5, 6)
+    assert contas.contar(celular, cursos_robo.ENTRE_AS_AULAS_NO_CHROME, 5, 7) == 4
+    assert contas.contar(celular, cursos_robo.NA_AULA_DE_ANTES, 5, 7) == 5
+    assert contas.contar(celular, cursos_robo.NA_AULA_DA_VEZ, 5, 7) is None
+    assert contas.contar(celular, cursos_robo.ENTRE_AS_AULAS_NO_CHROME, 5, 8) == 5
+    assert cursos_robo.estado_da_noite()["guias"] == 5
+    seguinte = cursos_robo.ContaDasGuias()
+    assert seguinte.contar(celular, cursos_robo.ENTRE_AS_AULAS_NO_CHROME, 5, 8) == 6
+    linhas = [(resultado, detalhe) for _momento, _processo, resultado, detalhe, _origem in
+              registro_processos.sequencia("curso", "tela do celular", "2000-01-01 00:00:00")]
+    assert linhas == [("guia a mais no Chrome", "4 para 5, ao abrir a aula de antes (curso 5, aula 7)"),
+                      ("guia a mais no Chrome", "5 para 6, entre as aulas (curso 5, aula 8)")]
 
 
 def test_a_guia_em_branco_espera_mais_e_o_chrome_sai_da_frente_e_volta():

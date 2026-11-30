@@ -917,6 +917,56 @@ def barra_na_tela(xml):
                 None)
 
 
+# As guias abertas no Chrome do celular, pelo número do botão das guias na barra dele (item 112 do lembrete de
+# 30/11/2026): nas telas das aulas, o número subiu de 2 para 5 no dia, sempre quando a noite voltou à aula 7 do curso 5
+# pela lista, e o passo que deixa a guia aberta não aparece nas telas. Cada subida vai ao registro com o passo em que
+# aconteceu (ContaDasGuias), e a página de Nova guia na frente na hora de escrever o endereço também (a guia nova que
+# o Chrome abre depois de horas parado ou um toque no botão de guia nova), só com números e palavras fixas.
+ID_DO_BOTAO_DAS_GUIAS = "tab_switcher"
+GUIA_A_MAIS = "guia a mais no Chrome"
+NOVA_GUIA_NA_FRENTE = "a página de Nova guia na frente"
+ENTRE_AS_AULAS_NO_CHROME = "entre as aulas"
+NA_AULA_DE_ANTES = "ao abrir a aula de antes"
+NA_AULA_DA_VEZ = "na aula da vez"
+
+
+def guias_abertas(xml):
+    """O número de guias abertas no Chrome, lido no botão das guias da barra dele; None sem o botão ou sem o número."""
+    for no in _nos(xml):
+        if ID_DO_BOTAO_DAS_GUIAS in no["id"]:
+            numero = re.search(r"\d+", no["descricao"] or no["texto"])
+            if numero:
+                return int(numero.group())
+    return None
+
+
+class ContaDasGuias:
+    """
+    As guias do Chrome contadas entre os passos de cada aula (guias_abertas). O último número fica no estado da noite,
+    para a vez seguinte comparar com ele; a subida vai ao registro com o passo e a aula, e a tela sem o botão das guias
+    (a barra escondida pela página rolada, o vídeo em tela cheia) não conta.
+    """
+
+    def __init__(self):
+        self.ultima = estado_da_noite().get("guias")
+
+    def contar(self, d, passo, posicao, numero):
+        try:
+            agora = guias_abertas(d.dump_hierarchy())
+        except Exception:
+            return None
+        if agora is None:
+            return None
+        if isinstance(self.ultima, int) and agora > self.ultima:
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, GUIA_A_MAIS,
+                                         f"{self.ultima} para {agora}, {passo} (curso {posicao}, aula {numero})",
+                                         ok=None)
+        if agora != self.ultima:
+            _anotar(guias=agora)
+        self.ultima = agora
+        return agora
+
+
 def _sem_o_https(texto):
     return (texto or "").strip().removeprefix("https://").rstrip("/")
 
@@ -1172,6 +1222,9 @@ def _abrir_pela_barra(d, endereco, pausa):
         return None, CHROME_DEITADO, ""
     tela = _fechar_a_folha_do_chrome(d, pausa)
     barra = barra_na_tela(tela)
+    if barra and barra["id"] == CAIXA_DA_NOVA_GUIA:
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, NOVA_GUIA_NA_FRENTE,
+                                     f"{guias_abertas(tela) or '?'} guia(s) abertas", ok=None)
     if not barra and app_da_frente(d) == PACOTE_DO_CHROME:
         # A barra some quando a página rola para baixo: rolando para cima, ela volta.
         d.swipe(540, 700, 540, 1500, 0.3)
@@ -6570,6 +6623,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
     _anotar(seguinte_logo=False)
     os.makedirs(PASTA_DAS_GRAVACOES, exist_ok=True)
     ajudante = ajudante or FilaDoAjudante()
+    guias = ContaDasGuias()
     gravadas = metade = falhas = sem_video = 0
     motivo = "nenhuma aula por gravar"
     aberta, pular, com_caso, voltas = None, set(), False, 0
@@ -6660,7 +6714,9 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                     if pediram_o_celular(inicio):
                         return "o robô pediu o celular"
                     return "" if _madrugada_agora() else "a madrugada acabou"
+                guias.contar(d, ENTRE_AS_AULAS_NO_CHROME, posicao, numero)
                 aberta, porque = _aula_de_antes_na_tela(d, posicao, numero, aberta, pausa, vigiar)
+                guias.contar(d, NA_AULA_DE_ANTES, posicao, numero)
                 if not aberta:
                     fim = porque if porque in PARADAS_DA_AULA else f"a aula não abriu ({porque})"
                 else:
@@ -6685,6 +6741,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                             # A página pode ter saído da tela (o Baixar que abriu o documento): a próxima vez, a noite
                             # volta pela lista.
                             aberta = None
+                    guias.contar(d, NA_AULA_DA_VEZ, posicao, numero)
                 if not inteira and not guardada and fim not in PARADAS_DA_AULA and not com_caso:
                     guardar_o_caso(d, fim, "não guardada" if aberta_na_gravacao else "não abriu")
                     com_caso = True
