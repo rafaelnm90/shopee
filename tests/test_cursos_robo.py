@@ -434,12 +434,14 @@ class CelularDoVolume:
     """O celular de mentira que responde pelo adb ao volume de mídia e à sessão de mídia do Chrome."""
 
     def __init__(self, volume=2, maximo=15, midia=SEM_SESSOES, muda=True, responde=True, pausa_funciona=True,
-                 rotacao=None, gira=True):
+                 rotacao=None, gira=True, globais=None):
         self.volume, self.maximo, self.midia, self.muda, self.responde = volume, maximo, midia, muda, responde
         self.pausa_funciona, self.comandos = pausa_funciona, []
         # A rotação da tela (P301 2): {configuração: valor}; None, o celular não responde a ela. gira=False: o
         # Android não muda a rotação pedida.
         self.rotacao, self.gira = (dict(rotacao) if rotacao is not None else None), gira
+        # As configurações globais, como a das notificações por cima da tela (P344); None, sem resposta a elas.
+        self.globais = dict(globais) if globais is not None else None
 
     def swipe_points(self, pontos, duracao=None):
         # O arrasto sem embalo (cursos_robo.arrastar_sem_embalo): do 1º ao último ponto, como o swipe.
@@ -454,6 +456,10 @@ class CelularDoVolume:
             saida = self.rotacao.get(partes[3], "null") + "\n"
         elif partes[:3] == ["settings", "put", "system"] and self.rotacao is not None and self.gira:
             self.rotacao[partes[3]] = partes[4]
+        elif partes[:3] == ["settings", "get", "global"] and self.globais is not None:
+            saida = self.globais.get(partes[3], "null") + "\n"
+        elif partes[:3] == ["settings", "put", "global"] and self.globais is not None:
+            self.globais[partes[3]] = partes[4]
         elif partes[:3] == ["cmd", "media_session", "volume"] and self.responde:
             if "--set" in partes:
                 if self.muda:
@@ -5326,6 +5332,22 @@ def test_a_noite_poe_a_tela_em_pe_antes_de_abrir_a_aula(noite_do_curso):
                                                        if c[:3] == ["cmd", "media_session", "volume"])
     assert [(linha[2], linha[3]) for linha in registro_processos.sequencia(
         "curso", "tela do celular", "2000-01-01 00:00:00")] == [("posta em pé", "rotação automática desligada")]
+
+
+def test_a_noite_esconde_as_notificacoes_antes_de_abrir_a_aula(noite_do_curso):
+    # P344 (30/11/2026): nas gravações das aulas 16 e 19 do curso 1, a notificação que desceu no alto tampou o vídeo
+    # da aula por uns segundos. Antes de cada aula, a noite deixa as notificações sem descer por cima da tela (também
+    # depois do curso, pela rodada do robô), e o registro diz quando as escondeu; a aula segue.
+    import registro_processos
+    _lista_no_mapa(4)
+    celular = _curso_da_noite(globais={"heads_up_notifications_enabled": "1"})
+    resumo = noite_do_curso(celular, AjudanteNaHora())
+    assert resumo.startswith("3 aula(s) gravada(s)")
+    assert celular.globais == {"heads_up_notifications_enabled": "0"}
+    assert [c for c in celular.comandos if c[:3] == ["settings", "put", "global"]] == [
+        ["settings", "put", "global", "heads_up_notifications_enabled", "0"]]
+    assert [(linha[2], linha[3]) for linha in registro_processos.sequencia(
+        "curso", "tela do celular", "2000-01-01 00:00:00")] == [("notificações escondidas", "por cima da tela")]
 
 
 def test_a_tela_que_nao_fica_em_pe_para_a_noite_sem_tocar_em_nada(noite_do_curso):

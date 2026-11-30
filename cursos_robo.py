@@ -6228,6 +6228,12 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "posta em pé",
                                                  "rotação automática desligada", ok=True)
                     pausa(ESPERA_DA_TELA_EM_PE)
+                # Nenhuma notificação desce por cima do vídeo da aula (P344); a que não fica escondida só vai ao
+                # registro, e a aula segue.
+                escondidas = celular_robo.esconder_as_notificacoes(d)
+                if escondidas in (celular_robo.ESCONDIDAS, celular_robo.NAO_FICARAM_ESCONDIDAS):
+                    registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, escondidas, "por cima da tela",
+                                                 ok=escondidas == celular_robo.ESCONDIDAS)
                 menu_do_curso(d, pausa)
                 if VIDEO_DEITADO and pausar_o_que_toca(d, pausa) and em_tela_cheia(d.dump_hierarchy()):
                     # O vídeo de antes ficou em tela cheia (a noite que parou no meio dele): sem a barra do Chrome e a

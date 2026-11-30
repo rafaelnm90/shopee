@@ -1609,6 +1609,45 @@ def test_a_tela_fica_sempre_em_pe_com_a_rotacao_automatica_desligada(cr):
     assert cr.deixar_a_tela_em_pe(calado) is None and calado.mudancas() == []
 
 
+class CelularDasNotificacoes:
+    """O celular de mentira que responde às configurações globais pelo d.shell do uiautomator2."""
+
+    def __init__(self, globais, muda=True, responde=True):
+        self.globais, self.muda, self.responde, self.comandos = dict(globais), muda, responde, []
+
+    def shell(self, partes):
+        import types
+        self.comandos.append(partes)
+        saida = ""
+        if partes[:3] == ["settings", "get", "global"] and self.responde:
+            saida = self.globais.get(partes[3], "null") + "\n"
+        elif partes[:3] == ["settings", "put", "global"] and self.muda:
+            self.globais[partes[3]] = partes[4]
+        return types.SimpleNamespace(output=saida, exit_code=0)
+
+    def mudancas(self):
+        return [c for c in self.comandos if c[:2] == ["settings", "put"]]
+
+
+def test_as_notificacoes_nunca_descem_por_cima_da_tela(cr):
+    # P344 (30/11/2026): nas gravações das aulas 16 e 19 do curso 1, a notificação que desceu no alto tampou o vídeo
+    # da aula; o Rafael não usa as notificações neste celular, nem depois do curso. Ela fica só na barra do alto.
+    nunca_mudou = CelularDasNotificacoes({})
+    assert cr.esconder_as_notificacoes(nunca_mudou) == cr.ESCONDIDAS
+    assert nunca_mudou.globais == {"heads_up_notifications_enabled": "0"}
+    ligadas = CelularDasNotificacoes({"heads_up_notifications_enabled": "1"})
+    assert cr.esconder_as_notificacoes(ligadas) == cr.ESCONDIDAS
+    assert ligadas.mudancas() == [["settings", "put", "global", "heads_up_notifications_enabled", "0"]]
+    # Já escondidas: só lê, nada muda.
+    escondidas = CelularDasNotificacoes({"heads_up_notifications_enabled": "0"})
+    assert cr.esconder_as_notificacoes(escondidas) == cr.JA_ESCONDIDAS and escondidas.mudancas() == []
+    # O Android que não muda: não ficaram escondidas. O celular que não responde: sem a leitura, e nada é mudado.
+    teimoso = CelularDasNotificacoes({"heads_up_notifications_enabled": "1"}, muda=False)
+    assert cr.esconder_as_notificacoes(teimoso) == cr.NAO_FICARAM_ESCONDIDAS
+    calado = CelularDasNotificacoes({}, responde=False)
+    assert cr.esconder_as_notificacoes(calado) is None and calado.mudancas() == []
+
+
 def test_a_rodada_do_robo_poe_a_tela_em_pe_pelo_adb_do_servidor(cr, monkeypatch):
     # Sem o d do uiautomator2 (a rodada do robô), pelo adb do servidor, com o endereço do celular guardado.
     cr._gravar(ip=IP, porta=37000, pareado_em="2026-10-17 10:00:00")

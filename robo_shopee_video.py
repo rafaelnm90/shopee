@@ -2707,6 +2707,11 @@ def _tela_em_pe(agora=None):
     elif feito == celular_robo.NAO_FICOU_EM_PE:
         registro_processos.registrar(REGISTRO, PROCESSO_DA_TELA, "não ficou em pé", "a rotação não mudou", ok=False,
                                      agora=agora)
+    # As notificações nunca descem por cima da tela (P344), conferidas como a tela em pé.
+    escondidas = _ler(celular_robo.esconder_as_notificacoes)
+    if escondidas in (celular_robo.ESCONDIDAS, celular_robo.NAO_FICARAM_ESCONDIDAS):
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_TELA, escondidas, "por cima da tela",
+                                     ok=escondidas == celular_robo.ESCONDIDAS, agora=agora)
     # O Menu de acessibilidade que o curso ligou (P333 1) sai antes de a rodada usar a Shopee.
     if _ler(celular_robo.desligar_o_menu) == celular_robo.MENU_DESLIGADO:
         registro_processos.registrar(REGISTRO, PROCESSO_DA_TELA, celular_robo.MENU_DESLIGADO,
