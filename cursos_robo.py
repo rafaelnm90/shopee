@@ -5132,6 +5132,39 @@ def _madrugada_agora():
     return na_madrugada(db.ler_config("shopee_video", {}) or {})
 
 
+# O gravador que não fica gravando ESPERA_DO_GRAVADOR s depois de ligar é ligado de novo uma vez, PAUSA_DO_GRAVADOR s
+# depois. Checkup de 29/11/2026: 4 aulas ficaram pela metade num dia assim, todas ao ligar o gravador de novo logo
+# depois de parar o de antes (a gravação começada de novo). O motivo fixo da saída dele vai junto da parada.
+PAUSA_DO_GRAVADOR = 3
+GRAVADOR_NAO_GRAVOU = "o gravador não ficou gravando"
+GRAVADOR_NA_2A_VEZ = "gravador ligado na 2ª vez"
+
+
+def _ligar_o_gravador(alvo, destino, maximo, abrir, pausa):
+    """
+    Liga o gravador e confere que ele ficou gravando; o que não ficou é ligado de novo uma vez, e o registro anota a 2ª
+    vez que deu certo, com o motivo da 1ª. O celular continua como estava (mudo) até a volta. (gravação, "" ou
+    GRAVADOR_NAO_GRAVOU com o motivo fixo da saída do gravador).
+    """
+    motivo = ""
+    for vez in (1, 2):
+        if vez == 2:
+            pausa(PAUSA_DO_GRAVADOR)
+        gravacao = GravacaoEmFundo(alvo, destino, maximo, abrir=abrir)
+        pausa(ESPERA_DO_GRAVADOR)
+        if gravacao.rodando():
+            if vez == 2:
+                registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, GRAVADOR_NA_2A_VEZ,
+                                             f"a 1ª: {motivo}", ok=None)
+            return gravacao, ""
+        gravou, motivo = gravacao.parar()
+        if gravou:
+            motivo = "o gravador parou sozinho"
+        if os.path.exists(destino):
+            os.remove(destino)
+    return gravacao, f"{GRAVADOR_NAO_GRAVOU} ({motivo})"
+
+
 def _gravar_de_novo(d, gravacao, alvo, destino, maximo, abrir, pausa):
     """
     A gravação começada de novo, com o vídeo da aula pausado no começo (voltar_ao_comeco): o celular fica mudo enquanto
@@ -5143,10 +5176,9 @@ def _gravar_de_novo(d, gravacao, alvo, destino, maximo, abrir, pausa):
     if os.path.exists(destino):
         # Só o vídeo: o lugar do player anotado ao lado vale para a gravação de novo, da mesma página.
         os.remove(destino)
-    gravacao = GravacaoEmFundo(alvo, destino, maximo, abrir=abrir)
-    pausa(ESPERA_DO_GRAVADOR)
-    if not gravacao.rodando():
-        return gravacao, "o gravador não ficou gravando"
+    gravacao, porque = _ligar_o_gravador(alvo, destino, maximo, abrir, pausa)
+    if porque:
+        return gravacao, porque
     if not subir_o_volume(d):
         return gravacao, "sem o volume de mídia"
     return gravacao, ""
@@ -5219,11 +5251,10 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
     inicio = _texto(_agora())
     anotar_o_sinal()
     deitada = False
-    gravacao = GravacaoEmFundo(alvo, destino, maximo, abrir=abrir)
+    gravacao, porque = _ligar_o_gravador(alvo, destino, maximo, abrir, pausa)
     try:
-        pausa(ESPERA_DO_GRAVADOR)
-        if not gravacao.rodando():
-            return False, False, "o gravador não ficou gravando"
+        if porque:
+            return False, False, porque
         if not subir_o_volume(d):
             return False, False, "sem o volume de mídia"
         aberta_em = relogio()
