@@ -129,6 +129,14 @@ def test_isca_so_ganha_horario_com_o_link_guardado(bm, relogio):
     assert any(i.startswith("job_rotina_isca_cupons_viral_") for i in ids)
     assert any(i.startswith("job_rotina_isca_cupons_publico_") for i in ids)
 
+    # Cada robô com o link dele: só o Viral guardou o seu, e só a isca do Viral ganha horário.
+    bm.db.salvar_config(rotinas.CHAVE_DA_ISCA, {rotinas.POR_LUGAR: {"isca_cupons_viral": {"link": PAGINA}}})
+
+    async def so_o_viral():
+        return iscas_na_grade()
+    ids = rodar(so_o_viral())
+    assert ids and all(i.startswith("job_rotina_isca_cupons_viral_") for i in ids)
+
 
 def test_o_link_guardado_no_painel_vem_convertido_para_conferir(bm, Msg, Est, monkeypatch):
     pedidos = _conversao(monkeypatch)
@@ -138,12 +146,15 @@ def test_o_link_guardado_no_painel_vem_convertido_para_conferir(bm, Msg, Est, mo
     estado = Est({"menu_origem": "espiao"}, bm.ConfigRotina.aguardando_link_da_isca)
     msg = Msg(f"olha o link: {PAGINA}")
     rodar(bm.salvar_link_da_isca(msg, estado))
-    assert bm.link_da_isca() == PAGINA
-    assert pedidos == [(PAGINA, ["isca", "canalafiliados"])]
-    assert any(CONVERTIDO in s for s in msg.saidas)
-    # As outras rotinas de hoje ficam no horário já marcado; só a isca ganha o dela.
-    assert agendados == [("principal", True), ("viral", True), ("publico", True)]
+    # O botão do painel do Viral guarda o link só do Viral (pedido do Rafael, 30/11/2026).
+    assert bm.link_da_isca("isca_cupons_viral") == PAGINA
+    assert bm.link_da_isca("isca_cupons") == "" and bm.link_da_isca("isca_cupons_publico") == ""
+    assert pedidos == [(PAGINA, ["isca", "viral"])]
+    assert any(CONVERTIDO in s and "Canal Viral" in s for s in msg.saidas)
+    # As outras rotinas de hoje ficam no horário já marcado; só a isca do Viral ganha o dela.
+    assert agendados == [("viral", True)]
     assert estado.estado == bm.ConfigRotina.menu_principal
+    assert bm.db.ler_config(rotinas.CHAVE_DA_ISCA)[rotinas.POR_LUGAR]["isca_cupons_viral"]["por"] == "painel"
 
 
 def test_o_link_que_nao_converte_nao_e_guardado(bm, Msg, Est, monkeypatch):
@@ -151,11 +162,11 @@ def test_o_link_que_nao_converte_nao_e_guardado(bm, Msg, Est, monkeypatch):
     estado = Est({"menu_origem": "principal"}, bm.ConfigRotina.aguardando_link_da_isca)
     msg = Msg(PAGINA)
     rodar(bm.salvar_link_da_isca(msg, estado))
-    assert bm.link_da_isca() == ""
+    assert bm.link_da_isca("isca_cupons") == ""
     assert estado.estado == bm.ConfigRotina.aguardando_link_da_isca
     msg = Msg("sem link nenhum")
     rodar(bm.salvar_link_da_isca(msg, estado))
-    assert bm.link_da_isca() == "" and "Não achei um link" in msg.saidas[-1]
+    assert bm.link_da_isca("isca_cupons") == "" and "Não achei um link" in msg.saidas[-1]
 
 
 def test_cada_isca_vem_a_parte_no_relatorio_de_vendas():
@@ -181,3 +192,89 @@ def test_checkup_nao_cobra_a_isca_sem_o_link(bm, relogio):
     assert a_menos() == []
     bm.db.salvar_config(rotinas.CHAVE_DA_ISCA, {"link": PAGINA})
     assert a_menos() == sorted(rotinas.LUGAR_DA_ISCA)
+    # Com o link de cada robô, só cobra a isca do robô que guardou o dele.
+    bm.db.salvar_config(rotinas.CHAVE_DA_ISCA, {rotinas.POR_LUGAR: {"isca_cupons_publico": {"link": PAGINA}}})
+    assert a_menos() == ["isca_cupons_publico"]
+
+
+def test_o_link_de_antes_vale_para_os_3_ate_cada_robo_guardar_o_dele():
+    antes = {"link": PAGINA, "guardado_em": "2026-11-28 20:00"}
+    assert all(rotinas.link_da_isca(antes, tipo) == PAGINA for tipo in rotinas.LUGAR_DA_ISCA)
+    novo = "https://s.shopee.com.br/outra-pagina"
+    dados = rotinas.com_o_link_da_isca(antes, "isca_cupons_publico", novo, "2026-11-30 15:00", "painel")
+    assert rotinas.link_da_isca(dados, "isca_cupons_publico") == novo
+    assert rotinas.link_da_isca(dados, "isca_cupons") == PAGINA == rotinas.link_da_isca(dados, "isca_cupons_viral")
+    assert "link" not in dados
+    assert rotinas.link_da_isca({}, "isca_cupons") == "" == rotinas.link_da_isca(None, "isca_cupons_viral")
+
+
+def _pedido_guardado(bm, monkeypatch, resposta=CONVERTIDO):
+    pedidos = _conversao(monkeypatch, resposta=resposta)
+    agendados, enviados = [], []
+    monkeypatch.setattr(bm, "agendar_tarefas_diarias", lambda escopo="todos", manter_horarios=False:
+                        agendados.append((escopo, manter_horarios)))
+
+    async def send_message(chat, texto, **k):
+        enviados.append((chat, texto))
+        return SimpleNamespace(message_id=len(enviados))
+    monkeypatch.setattr(bm.bot, "send_message", send_message)
+    return pedidos, agendados, enviados
+
+
+def test_o_pedido_do_claude_guarda_o_link_nos_3_como_o_botao_e_avisa(bm, monkeypatch):
+    pedidos, agendados, enviados = _pedido_guardado(bm, monkeypatch)
+    bm.db.salvar_config(rotinas.CHAVE_DO_PEDIDO_DA_ISCA, {"link": PAGINA, "lugares": list(rotinas.LUGAR_DA_ISCA)})
+    rodar(bm.guardar_o_link_pedido_pelo_claude())
+    assert all(bm.link_da_isca(tipo) == PAGINA for tipo in rotinas.LUGAR_DA_ISCA)
+    por_lugar = bm.db.ler_config(rotinas.CHAVE_DA_ISCA)[rotinas.POR_LUGAR]
+    assert {item["por"] for item in por_lugar.values()} == {"claude"}
+    # Cada robô com a etiqueta dele, como pelo botão, e a grade de hoje de cada um.
+    assert sorted(lugar for _link, (_marca, lugar) in pedidos) == sorted(rotinas.LUGAR_DA_ISCA.values())
+    assert sorted(agendados) == [("principal", True), ("publico", True), ("viral", True)]
+    assert len(enviados) == 1 and enviados[0][0] == bm.ADMIN_ID
+    assert enviados[0][1].count(CONVERTIDO) == 3 and PAGINA not in enviados[0][1]
+    assert any(l[1] == "link da isca pedido pelo Claude" and l[2] == "guardado" and l[4] == 1 for l in _linhas(bm))
+    # O pedido sai do banco: a volta seguinte não guarda de novo nem avisa outra vez.
+    rodar(bm.guardar_o_link_pedido_pelo_claude())
+    assert len(enviados) == 1 and len(pedidos) == 3
+
+
+def test_o_pedido_do_claude_que_nao_converte_nao_guarda_e_diz(bm, monkeypatch):
+    _pedidos, agendados, enviados = _pedido_guardado(bm, monkeypatch, resposta=None)
+    bm.db.salvar_config(rotinas.CHAVE_DO_PEDIDO_DA_ISCA, {"link": PAGINA, "lugares": ["isca_cupons"]})
+    rodar(bm.guardar_o_link_pedido_pelo_claude())
+    assert bm.link_da_isca("isca_cupons") == "" and agendados == []
+    assert len(enviados) == 1 and "não converteu" in enviados[0][1]
+    assert any(l[1] == "link da isca pedido pelo Claude" and l[2] == "falhou" and l[4] == 0 for l in _linhas(bm))
+
+
+def test_sem_pedido_do_claude_nada_acontece(bm, monkeypatch):
+    pedidos, agendados, enviados = _pedido_guardado(bm, monkeypatch)
+    rodar(bm.guardar_o_link_pedido_pelo_claude())
+    assert pedidos == agendados == enviados == []
+
+
+def test_o_pedido_cifrado_abre_so_com_um_link_da_shopee_e_lugares_de_isca(bm, monkeypatch, capsys):
+    from cryptography.fernet import Fernet
+    import json
+    import registro_privado
+    chave = Fernet.generate_key()
+
+    def cifrar(dados):
+        return Fernet(chave).encrypt(json.dumps(dados).encode()).decode()
+    pedido = rotinas.abrir_o_pedido(cifrar({"link": f"o link: {PAGINA}"}), chave)
+    assert pedido == {"link": PAGINA, "lugares": list(rotinas.LUGAR_DA_ISCA)}
+    with pytest.raises(rotinas.PedidoRecusado):
+        rotinas.abrir_o_pedido(cifrar({"link": "https://exemplo.com.br/cupons"}), chave)
+    with pytest.raises(rotinas.PedidoRecusado):
+        rotinas.abrir_o_pedido(cifrar({"link": PAGINA, "lugares": ["bom_dia"]}), chave)
+    # No servidor, o pedido fica no banco para o bot_mestre, e o log não mostra o link.
+    monkeypatch.setattr(registro_privado, "chave", lambda caminho=None: chave)
+    assert rotinas.main(["pedir", cifrar({"link": PAGINA, "lugares": ["isca_cupons_viral"]})]) == 0
+    import db
+    guardado = db.ler_config(rotinas.CHAVE_DO_PEDIDO_DA_ISCA)
+    assert guardado["link"] == PAGINA and guardado["lugares"] == ["isca_cupons_viral"]
+    saida = capsys.readouterr().out
+    assert PAGINA not in saida and "1 lugar" in saida
+    assert rotinas.main(["pedir", "nada-cifrado"]) == 1
+    assert PAGINA not in capsys.readouterr().out

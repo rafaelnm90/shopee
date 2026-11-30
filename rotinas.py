@@ -3,7 +3,17 @@ Em que canal sai cada rotina de texto (mensagens geradas pela IA: bom dia,
 convites, divulgação dos outros canais) e quais rotinas o código conhece. Usado
 pelo bot_mestre, que agenda e dispara as rotinas, e pelo checkup do dia, que
 confere o espaçamento e a ordem dos assuntos em cada canal (pelas mesmas regras: sem_espera).
+
+Na linha de comando, o pedido do Claude para guardar o link da página dos cupons nos
+robôs, como o Rafael guardaria pelo botão (avisar.yml, acao=link-cupons):
+  rotinas.py cifrar ARQUIVO.json   (no ambiente do Claude: {"link": ..., "lugares": [...]})
+  rotinas.py pedir TEXTO_CIFRADO   (no servidor: deixa o pedido para o bot_mestre)
 """
+import json
+import os
+import sys
+from datetime import datetime
+
 # Cada uma tem o seu texto no bot_mestre.disparar_mensagem (o tests/test_rotinas.py confere).
 ROTINAS_PRINCIPAIS = ("bom_dia", "boa_noite", "incentivo", "link_grupo", "divulgar_gem", "promo_viral",
                       "promo_achadinhos", "promo_publico", "isca_cupons")
@@ -18,8 +28,19 @@ ROTINAS_PUBLICO = ("link_grupo_publico", "promo_principal_publico", "promo_viral
 # Canal principal.
 LUGAR_DA_ISCA = {"isca_cupons": "canalafiliados", "isca_cupons_viral": "viral",
                  "isca_cupons_publico": "grupopublico"}
+NOME_DO_LUGAR_DA_ISCA = {"isca_cupons": "Canal Afiliados", "isca_cupons_viral": "Canal Viral",
+                         "isca_cupons_publico": "Grupo Público"}
 CHAVE_DA_ISCA = "isca_cupons"
 TEXTO_DA_ISCA = "Cupons do dia na Shopee 🎟️ Pegue os seus antes de comprar"
+# Cada robô tem o seu link, guardado no Editar Rotinas ✏️ dele (pedido do Rafael, 30/11/2026: o
+# botão no painel de um robô parecia valer só para ele): em CHAVE_DA_ISCA, "por_lugar" guarda o
+# de cada isca. O "link" de antes, um só para os 3, vale onde o robô ainda não tem o dele.
+POR_LUGAR = "por_lugar"
+# O pedido do Claude para guardar o link nos robôs, como o Rafael guardaria pelo botão (pedido
+# dele, 30/11/2026: "como se eu tivesse feito de forma manual"): o avisar.yml (acao=link-cupons)
+# deixa o pedido nesta chave, e o bot_mestre o guarda pelo mesmo caminho do botão (a conversão
+# conferida, a grade de hoje e o aviso no privado).
+CHAVE_DO_PEDIDO_DA_ISCA = "isca_cupons_pedido"
 CANAIS = ("canal principal", "Viral", "Grupo Público")
 # O resultado que o bot anota quando a rotina sai logo depois de outra do mesmo assunto porque
 # não havia outro assunto marcado no dia no canal (a regra deixa); o checkup não a cobra.
@@ -52,6 +73,95 @@ def conhecida(tipo):
 def eh_isca(tipo):
     """A rotina é a isca de cupons de um dos canais?"""
     return tipo in LUGAR_DA_ISCA
+
+
+def link_da_isca(dados, tipo):
+    """
+    O link da página dos cupons guardado para a isca do tipo, pelos dados da chave CHAVE_DA_ISCA; "" sem ele. O do
+    robô (POR_LUGAR) e, sem ele, o de antes, um só para os 3.
+    """
+    dados = dados if isinstance(dados, dict) else {}
+    do_lugar = (dados.get(POR_LUGAR) or {}).get(tipo)
+    if isinstance(do_lugar, dict) and do_lugar.get("link"):
+        return str(do_lugar["link"])
+    return str(dados.get("link") or "")
+
+
+def com_o_link_da_isca(dados, tipo, link, guardado_em, por):
+    """
+    Os dados da chave CHAVE_DA_ISCA com o link guardado só para a isca do tipo (por: "painel" ou "claude"). Os outros
+    robôs ficam como estavam: o link de antes, um só para os 3, passa para cada um que ainda não tinha o dele.
+    """
+    dados = dados if isinstance(dados, dict) else {}
+    por_lugar = dict(dados.get(POR_LUGAR) or {})
+    if dados.get("link"):
+        for outro in LUGAR_DA_ISCA:
+            por_lugar.setdefault(outro, {"link": dados["link"], "guardado_em": dados.get("guardado_em", "")})
+    por_lugar[tipo] = {"link": link, "guardado_em": guardado_em, "por": por}
+    return {POR_LUGAR: por_lugar}
+
+
+class PedidoRecusado(Exception):
+    """O que veio cifrado não é um pedido de link que o painel guarda (a mensagem é fixa, sem o dado)."""
+
+
+def abrir_o_pedido(texto_cifrado, valor_chave):
+    """
+    O pedido do Claude aberto e conferido: {"link": o link da Shopee, "lugares": [as iscas]}. Sem "lugares", vale para
+    as 3. PedidoRecusado sem um link da Shopee ou com um lugar que não é isca.
+    """
+    from cryptography.fernet import Fernet
+    import links_shopee
+    dados = json.loads(Fernet(valor_chave).decrypt(texto_cifrado.strip().encode()).decode())
+    if not isinstance(dados, dict):
+        raise PedidoRecusado("nada para guardar")
+    link = links_shopee.primeiro_link(str(dados.get("link") or ""), links_shopee.PADRAO_LINK_QUALQUER)
+    if not link:
+        raise PedidoRecusado("sem um link da Shopee")
+    lugares = dados.get("lugares") or list(LUGAR_DA_ISCA)
+    if not isinstance(lugares, list) or not all(eh_isca(tipo) for tipo in lugares):
+        raise PedidoRecusado("lugar desconhecido")
+    return {"link": link, "lugares": list(dict.fromkeys(lugares))}
+
+
+def main(argumentos):
+    if len(argumentos) != 2 or argumentos[0] not in ("cifrar", "pedir"):
+        print("uso: rotinas.py cifrar ARQUIVO.json | pedir TEXTO_CIFRADO")
+        return 2
+    acao, valor = argumentos
+    import registro_privado
+    try:
+        if acao == "cifrar":
+            from cryptography.fernet import Fernet
+            chave = os.getenv(registro_privado.VARIAVEL_CHAVE, "").strip()
+            if not chave:
+                print(f"❌ {registro_privado.VARIAVEL_CHAVE} ausente no ambiente")
+                return 1
+            with open(valor, encoding="utf-8") as arquivo:
+                dados = json.load(arquivo)
+            print(Fernet(chave).encrypt(json.dumps(dados, ensure_ascii=False).encode()).decode())
+            return 0
+        import db
+        from fuso import fuso_horario
+        pedido = abrir_o_pedido(valor, registro_privado.chave())
+        pedido["pedido_em"] = datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M")
+        if not db.salvar_config(CHAVE_DO_PEDIDO_DA_ISCA, pedido):
+            print("❌ Falhou: o pedido não foi gravado no banco")
+            return 1
+        print(f"✅ Pedido do link dos cupons guardado para {len(pedido['lugares'])} lugar(es); o bot_mestre o guarda "
+              "em até 1 min, como pelo botão.")
+        return 0
+    except PedidoRecusado as e:
+        print(f"❌ Recusado: {e}")
+        return 1
+    except Exception as e:
+        # Só o tipo: a mensagem de erro pode trazer o dado.
+        print(f"❌ Falhou: {type(e).__name__}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
 
 
 def sem_espera(tipo):

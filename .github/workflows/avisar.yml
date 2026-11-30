@@ -22,6 +22,11 @@ name: Avisar o Rafael
 #   acesso      um dado do Acessos do Servidor 🔐 que o Rafael passou ao Claude (ex.: onde está a
 #               senha da cópia do backup), cifrado em "dados" (painel_acessos.py cifrar): o servidor
 #               guarda e avisa o Rafael; o log mostra só o nome do serviço.
+#   link-cupons o link da página dos cupons que o Rafael passou ao Claude para guardar no Link dos
+#               Cupons 🔗 dos robôs (pedido dele, 30/11/2026), cifrado em "dados" (rotinas.py
+#               cifrar, o JSON com "link" e, opcional, "lugares"): o servidor deixa o pedido, e o
+#               bot_mestre o guarda em até 1 min como o botão guardaria e avisa o Rafael com o link
+#               convertido de cada robô; o log mostra só quantos lugares.
 # Só roda à mão (run_workflow).
 #
 # O repositório é público, e os logs e as entradas do Actions também: o assunto vai
@@ -31,10 +36,10 @@ on:
   workflow_dispatch:
     inputs:
       acao:
-        description: "aviso (lembrete diário ou pedido de ajuda), pergunta (nova, cifrada), respondida, informacao (cifrada), vista, informacoes (as abertas de novo, juntas), print (do rascunho mais novo) ou acesso (cifrado)"
+        description: "aviso (lembrete diário ou pedido de ajuda), pergunta (nova, cifrada), respondida, informacao (cifrada), vista, informacoes (as abertas de novo, juntas), print (do rascunho mais novo), acesso (cifrado) ou link-cupons (cifrado)"
         required: false
         type: choice
-        options: [aviso, pergunta, respondida, informacao, vista, informacoes, print, acesso]
+        options: [aviso, pergunta, respondida, informacao, vista, informacoes, print, acesso, link-cupons]
         default: aviso
       assunto:
         description: "Só no aviso: assunto em poucas palavras e sem dado privado"
@@ -45,7 +50,7 @@ on:
         required: false
         type: string
       dados:
-        description: "pergunta, informacao e acesso: o texto cifrado; respondida e vista: o código (ex.: P3, I3); print: desde quando (AAAA-MM-DDTHH:MM)"
+        description: "pergunta, informacao, acesso e link-cupons: o texto cifrado; respondida e vista: o código (ex.: P3, I3); print: desde quando (AAAA-MM-DDTHH:MM)"
         required: false
         type: string
 
@@ -80,5 +85,6 @@ jobs:
               informacoes) venv/bin/python3 perguntas_rafael.py reenviar ;;
               print) venv/bin/python3 robo_shopee_video.py --print-do-rascunho "$DADOS" ;;
               acesso) venv/bin/python3 painel_acessos.py guardar "$DADOS" ;;
+              link-cupons) venv/bin/python3 rotinas.py pedir "$DADOS" ;;
               *) venv/bin/python3 avisar_rafael.py "$ASSUNTO" "$LINK" ;;
             esac
