@@ -149,7 +149,8 @@ def erros_registrados():
     O erros_logs por origem e tipo de exceção (a última linha do rastro). O texto
     do erro não sai: pode ter dados. Os detalhes ficam no /status do bot.
     """
-    secao("Erros registrados (tabela erros_logs, os 50 mais recentes)")
+    from utils import DIAS_DOS_ERROS
+    secao(f"Erros registrados (tabela erros_logs, os dos últimos {DIAS_DOS_ERROS} dias)")
     with db.conexao() as conexao:
         linhas = conexao.execute("SELECT timestamp, origem, erro, rastro_codigo FROM erros_logs").fetchall()
     if not linhas:
