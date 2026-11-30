@@ -3019,9 +3019,9 @@ def salvar_config_rotina(dados):
     db.salvar_config("config_rotina", dados)
 
 
-def link_da_isca():
-    """O link da página dos cupons do dia que o Rafael guardou no painel; "" sem ele."""
-    return str((db.ler_config(rotinas.CHAVE_DA_ISCA, {}) or {}).get("link") or "")
+def link_da_isca(tipo):
+    """O link da página dos cupons do dia que o Rafael guardou no painel do robô da isca do tipo; "" sem ele."""
+    return rotinas.link_da_isca(db.ler_config(rotinas.CHAVE_DA_ISCA, {}), tipo)
 
 
 async def texto_da_isca_de_cupons(tipo):
@@ -3032,7 +3032,7 @@ async def texto_da_isca_de_cupons(tipo):
     isca não vai com o link sem a marcação. Decisão do Rafael (P327 2 e P334 1): DECISOES.md,
     Canal principal.
     """
-    link = link_da_isca()
+    link = link_da_isca(tipo)
     if not link:
         return None, "sem o link da página dos cupons"
     convertido = await api_shopee.converter_link_shopee(link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo]])
@@ -3050,15 +3050,19 @@ def vezes_de_hoje(tipo):
     return len(marcas) if isinstance(marcas, list) else int(marcas or 0)
 
 
-# O botão do link da página dos cupons, o mesmo no Editar Rotinas ✏️ dos 3 canais (o link é um só).
+# O botão do link da página dos cupons no Editar Rotinas ✏️ de cada canal: guarda o link só daquele canal (pedido
+# do Rafael, 30/11/2026: com um link só para os 3, o botão no painel de um parecia valer só para ele).
 BOTAO_LINK_DA_ISCA = "Link dos Cupons 🔗"
+# A isca de cupons de cada painel de rotinas (o menu_origem) e o escopo da grade de cada isca.
+ISCA_DO_PAINEL = {"espiao": "isca_cupons_viral", "publico": "isca_cupons_publico", "principal": "isca_cupons"}
+ESCOPO_DA_ISCA = {"isca_cupons": "principal", "isca_cupons_viral": "viral", "isca_cupons_publico": "publico"}
 
 
-def linha_do_link_da_isca():
-    """A linha dos painéis das rotinas que diz se o link da página dos cupons (a isca) está guardado."""
-    if link_da_isca():
-        return "🎟️ <b>Link dos cupons:</b> guardado (a isca sai na janela dela em cada canal)\n\n"
-    return ("🎟️ <b>Link dos cupons:</b> ainda não guardado; sem ele, a isca de cupons não sai "
+def linha_do_link_da_isca(tipo):
+    """A linha do painel das rotinas de um canal que diz se o link da página dos cupons (a isca dele) está guardado."""
+    if link_da_isca(tipo):
+        return "🎟️ <b>Link dos cupons deste canal:</b> guardado (a isca sai na janela dela)\n\n"
+    return ("🎟️ <b>Link dos cupons deste canal:</b> ainda não guardado; sem ele, a isca de cupons deste canal não sai "
             f"(Editar Rotinas ✏️ → {BOTAO_LINK_DA_ISCA})\n\n")
 
 # Rotinas de cada robô; o que não está nestas listas é do canal principal.
@@ -3259,10 +3263,9 @@ def agendar_tarefas_diarias(escopo="todos", manter_horarios=False):
         return None
 
     # Só as rotinas que o código conhece: uma chave antiga no banco não ganha horário. A isca de
-    # cupons, só com o link da página guardado no painel (P327 2).
-    com_link_da_isca = bool(link_da_isca())
+    # cupons de cada canal, só com o link da página guardado no painel dele (P327 2).
     tipos_restantes = [t for t in dados_rotina.keys() if t not in ["bom_dia", "boa_noite", "pausado", "pausado_viral", "pausado_publico", "ultimo_bom_dia", "ultimo_boa_noite", "historico_diario"]
-                       and rotinas.conhecida(t) and (com_link_da_isca or not rotinas.eh_isca(t))]
+                       and rotinas.conhecida(t) and (not rotinas.eh_isca(t) or link_da_isca(t))]
     rotinas_virais = [t for t in tipos_restantes if t in rotinas_virais_lista]
     rotinas_publico = [t for t in tipos_restantes if t in rotinas_publico_lista]
     rotinas_principais = [t for t in tipos_restantes if t not in rotinas_virais_lista and t not in rotinas_publico_lista]
@@ -10084,8 +10087,8 @@ async def manual_isca_de_cupons(message: types.Message):
     if not viral and fora_do_expediente:
         return await message.answer("⚠️ <b>Ação Bloqueada:</b> Dispare esta mensagem apenas durante o expediente.",
                                     parse_mode="HTML")
-    if not link_da_isca():
-        return await message.answer("⚠️ Sem o link da página dos cupons, a isca não sai. Guarde o link em "
+    if not link_da_isca(tipo):
+        return await message.answer("⚠️ Sem o link da página dos cupons deste canal, a isca não sai. Guarde o link em "
                                     f"Editar Rotinas ✏️ → {BOTAO_LINK_DA_ISCA}.")
     antes = vezes_de_hoje(tipo)
     await message.answer("Enviando a isca de cupons... ⏳")
@@ -10117,8 +10120,8 @@ async def pedir_confirmacao_disparo_publico(message: types.Message, state: FSMCo
         return await message.answer("⚠️ <b>Ação Bloqueada:</b> As rotinas do Grupo Público estão <b>PAUSADAS</b>.", parse_mode="HTML")
 
     tipo, nome_amigavel, descricao = MAPA_DISPAROS_PUBLICO[message.text]
-    if rotinas.eh_isca(tipo) and not link_da_isca():
-        return await message.answer("⚠️ Sem o link da página dos cupons, a isca não sai. Guarde o link em "
+    if rotinas.eh_isca(tipo) and not link_da_isca(tipo):
+        return await message.answer("⚠️ Sem o link da página dos cupons deste canal, a isca não sai. Guarde o link em "
                                     f"Editar Rotinas ✏️ → {BOTAO_LINK_DA_ISCA}.")
     await state.update_data(tipo_disparo_publico=tipo, nome_disparo_publico=nome_amigavel, menu_origem="publico")
 
@@ -13031,7 +13034,7 @@ async def gerenciar_rotina_espiao(message: types.Message, state: FSMContext):
         texto += f"   Janela de Sorteio: {cfg['inicio']}h às {cfg['fim']}h\n"
         texto += f"   Disparos por Dia: {cfg['frequencia']}x\n\n"
     
-    texto += linha_do_link_da_isca()
+    texto += linha_do_link_da_isca("isca_cupons_viral")
     texto += "Selecione o que deseja editar abaixo:"
     
     texto_botao_pausa = "Retomar Rotinas ▶️" if dados.get("pausado_viral") else "Pausar Rotinas ⏸️"
@@ -14485,7 +14488,7 @@ async def gerenciar_rotina(message: types.Message, state: FSMContext):
             texto += f"   Janela de Sorteio: {config['inicio']}h às {config['fim']}h\n"
             texto += f"   Disparos por Dia: {config['frequencia']}x\n\n"
         
-    texto += linha_do_link_da_isca()
+    texto += linha_do_link_da_isca("isca_cupons")
     texto_botao_pausa = "Retomar Rotinas ▶️" if dados.get("pausado") else "Pausar Rotinas ⏸️"
     teclado_dinamico_rotina = montar_teclado([
         [KeyboardButton(text="Editar Rotinas ✏️"), KeyboardButton(text="Disparos Manuais 🚀")],
@@ -14624,26 +14627,51 @@ async def salvar_horario_rotina(message: types.Message, state: FSMContext):
 
 @dp.message(ConfigRotina.menu_principal, F.text == BOTAO_LINK_DA_ISCA)
 async def pedir_link_da_isca(message: types.Message, state: FSMContext):
-    """Pede o link da página dos cupons do dia, copiado do app da Shopee (P327 2 e P334 1)."""
+    """Pede o link da página dos cupons do dia do canal deste painel, copiado do app da Shopee (P327 2 e P334 1)."""
     if message.from_user.id != ADMIN_ID: return
-    atual = link_da_isca()
-    texto = ("🎟️ <b>Link da página dos cupons do dia</b>\n\n"
+    tipo = ISCA_DO_PAINEL.get((await state.get_data()).get("menu_origem") or "principal", "isca_cupons")
+    nome = rotinas.NOME_DO_LUGAR_DA_ISCA[tipo]
+    outros = [rotinas.NOME_DO_LUGAR_DA_ISCA[outro] for outro in rotinas.LUGAR_DA_ISCA if outro != tipo]
+    atual = link_da_isca(tipo)
+    texto = (f"🎟️ <b>Link da página dos cupons do dia ({nome})</b>\n\n"
              "No app da Shopee: <b>Início → Cupons</b> → o botão de compartilhar no alto da página → copie o "
              "link e cole aqui.\n\n"
-             "O robô converte o link em link de afiliado, com a marca da isca de cada canal, e posta "
-             f"\"{html_escape(rotinas.TEXTO_DA_ISCA)}\" com ele no Canal Afiliados, no Viral e no Grupo "
-             "Público, na janela de cada um (Editar Isca de Cupons).\n\n"
-             + (f"Link de agora: {html_escape(atual)}" if atual else "Ainda não há link guardado."))
+             f"O robô converte o link em link de afiliado, com a marca da isca do {nome}, e posta "
+             f"\"{html_escape(rotinas.TEXTO_DA_ISCA)}\" com ele no {nome}, na janela da Isca de Cupons dele. "
+             f"Este link vale só para o {nome}: o {outros[0]} e o {outros[1]} têm o deles, no Editar Rotinas ✏️ "
+             "de cada um.\n\n"
+             + (f"Link de agora: {html_escape(atual)}" if atual else "Ainda não há link guardado para ele."))
     await message.answer(texto, reply_markup=teclado_cancelar, parse_mode="HTML", disable_web_page_preview=True)
     await state.set_state(ConfigRotina.aguardando_link_da_isca)
+
+
+async def guardar_o_link_da_isca(link, tipo, por):
+    """
+    Guarda o link da página dos cupons só para a isca do tipo (por: "painel" ou "claude") e a põe na grade de hoje do
+    canal dela (os horários já marcados das outras rotinas continuam). O link convertido, para o Rafael conferir; None
+    quando ele não converte em link de afiliado, e aí nada é guardado.
+    """
+    convertido = await api_shopee.converter_link_shopee(link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo]])
+    if not convertido or convertido == link:
+        return None
+    agora = datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M")
+
+    def guardar(dados):
+        novos = rotinas.com_o_link_da_isca(dados, tipo, link, agora, por)
+        dados.clear()
+        dados.update(novos)
+
+    db.atualizar_config(rotinas.CHAVE_DA_ISCA, guardar)
+    logger.info(f"🎟️ Link da isca de cupons do {rotinas.NOME_DO_LUGAR_DA_ISCA[tipo]} guardado ({por}).")
+    agendar_tarefas_diarias(escopo=ESCOPO_DA_ISCA[tipo], manter_horarios=True)
+    return convertido
 
 
 @dp.message(ConfigRotina.aguardando_link_da_isca)
 async def salvar_link_da_isca(message: types.Message, state: FSMContext):
     """
-    Guarda o link da página dos cupons, mostra o link convertido para ele conferir e põe as iscas na
-    grade de hoje (os horários já marcados das outras rotinas continuam). O link que não converte
-    não é guardado.
+    Guarda o link da página dos cupons do canal deste painel e mostra o link convertido para ele conferir. O link que
+    não converte não é guardado.
     """
     if message.from_user.id != ADMIN_ID: return
     link = links_shopee.primeiro_link(message.text or "", links_shopee.PADRAO_LINK_QUALQUER)
@@ -14651,24 +14679,65 @@ async def salvar_link_da_isca(message: types.Message, state: FSMContext):
         await message.answer("Não achei um link da Shopee na mensagem. Cole só o link copiado do app.",
                              reply_markup=teclado_cancelar)
         return
-    convertido = await api_shopee.converter_link_shopee(
-        link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA["isca_cupons"]])
-    if not convertido or convertido == link:
+    data = await state.get_data()
+    origem = data.get("menu_origem") or "principal"
+    tipo = ISCA_DO_PAINEL.get(origem, "isca_cupons")
+    convertido = await guardar_o_link_da_isca(link, tipo, "painel")
+    if not convertido:
         await message.answer("⚠️ O link não converteu em link de afiliado agora, e não foi guardado. Confira se é "
                              "o link da página dos cupons e mande de novo.", reply_markup=teclado_cancelar)
         return
-    db.salvar_config(rotinas.CHAVE_DA_ISCA,
-                     {"link": link, "guardado_em": datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M")})
-    logger.info("🎟️ Link da isca de cupons guardado pelo painel.")
-    for escopo in ("principal", "viral", "publico"):
-        agendar_tarefas_diarias(escopo=escopo, manter_horarios=True)
-    await message.answer("✅ Link guardado! Este é o link que vai no post do Canal Afiliados (toque nele para "
+    nome = rotinas.NOME_DO_LUGAR_DA_ISCA[tipo]
+    await message.answer(f"✅ Link guardado no {nome}! Este é o link que vai no post do {nome} (toque nele para "
                          f"conferir que abre a página dos cupons):\n{convertido}\n\n"
-                         "A isca já entrou na grade de hoje dos 3 canais.", disable_web_page_preview=True)
-    data = await state.get_data()
-    await state.update_data(menu_origem=data.get("menu_origem") or "principal")
+                         f"A isca já entrou na grade de hoje do {nome}.", disable_web_page_preview=True)
+    await state.update_data(menu_origem=origem)
     await state.set_state(ConfigRotina.menu_principal)
     await submenu_editar_rotinas(message, state)
+
+
+async def guardar_o_link_pedido_pelo_claude():
+    """
+    O link da página dos cupons que o Claude mandou guardar (avisar.yml, acao=link-cupons; pedido do Rafael, 30/11/2026:
+    "como se eu tivesse feito de forma manual"): guardado em cada canal do pedido pelo mesmo caminho do botão Link dos
+    Cupons 🔗 (guardar_o_link_da_isca), com o aviso no privado do Rafael, com o link convertido de cada um para ele
+    conferir. O pedido sai do banco antes, e um pedido nunca é guardado duas vezes.
+    """
+    if not db.ler_config(rotinas.CHAVE_DO_PEDIDO_DA_ISCA, None):
+        return
+
+    def tirar(dados):
+        pedido = dict(dados)
+        dados.clear()
+        return pedido
+
+    pedido = db.atualizar_config(rotinas.CHAVE_DO_PEDIDO_DA_ISCA, tirar) or {}
+    if not pedido.get("link"):
+        return
+    linhas, guardados = [], 0
+    lugares = [tipo for tipo in pedido.get("lugares") or list(rotinas.LUGAR_DA_ISCA) if rotinas.eh_isca(tipo)]
+    for tipo in lugares:
+        nome = rotinas.NOME_DO_LUGAR_DA_ISCA[tipo]
+        try:
+            convertido = await guardar_o_link_da_isca(str(pedido["link"]), tipo, "claude")
+        except Exception as e:
+            logger.error(f"❌ Link da isca de cupons do {nome} pedido pelo Claude: {type(e).__name__}")
+            convertido = None
+        if convertido:
+            guardados += 1
+            linhas.append(f"🔸 {nome}: {convertido}")
+        else:
+            linhas.append(f"⚠️ {nome}: o link não converteu em link de afiliado agora, e não foi guardado aqui.")
+    registro_processos.registrar("bot_mestre", "link da isca pedido pelo Claude", "guardado" if guardados else "falhou",
+                                 f"{guardados} de {len(lugares)} canais", ok=guardados == len(lugares))
+    texto = ("✅ <b>Link dos Cupons guardado pelo Claude</b>, como pelo botão Link dos Cupons 🔗 do Editar Rotinas ✏️ "
+             "de cada canal. Toque em cada link para conferir que abre a página dos cupons:\n\n"
+             + "\n".join(html_escape(linha) for linha in linhas)
+             + ("\n\nA isca já entrou na grade de hoje de cada um." if guardados else ""))
+    try:
+        await bot.send_message(ADMIN_ID, texto, parse_mode="HTML", disable_web_page_preview=True)
+    except Exception as e:
+        logger.warning(f"⚠️ Aviso do link dos cupons guardado pelo Claude não saiu: {type(e).__name__}")
 
 # --- Gerenciar Fila de Postagens (canal principal) ---
 class GerenciarFilaFluxo(StatesGroup):
@@ -16212,8 +16281,8 @@ async def gerenciar_rotina_publico(message: types.Message, state: FSMContext):
     texto += f"🔹 <b>Promo Central de Achadinhos 🏪</b>\n   Janela: {config_ach['inicio']}h às {config_ach['fim']}h | {config_ach['frequencia']}x/dia\n\n"
     texto += (f"🔹 <b>Isca de Cupons 🏷️</b>\n   Janela: {config_isca['inicio']}h às {config_isca['fim']}h | "
               f"{config_isca['frequencia']}x/dia\n\n")
-    texto += linha_do_link_da_isca()
-    
+    texto += linha_do_link_da_isca("isca_cupons_publico")
+
     texto_botao_pausa = "Retomar Rotinas ▶️" if dados.get("pausado_publico") else "Pausar Rotinas ⏸️"
     teclado = montar_teclado([
         [KeyboardButton(text="Editar Rotinas ✏️"), KeyboardButton(text="Disparos Manuais 🚀")],
@@ -18526,6 +18595,9 @@ async def main():
     # Perguntas do Claude sem resposta: confere a cada 5 min e lembra de hora em hora,
     # contando do último aviso (um restart não adianta nem atrasa o lembrete).
     scheduler.add_job(lembrar_perguntas_do_claude, 'interval', minutes=5, id='perguntas_do_claude_loop',
+                      replace_existing=True)
+    # O link dos cupons que o Claude manda guardar pelo avisar.yml (acao=link-cupons) entra em até 1 min.
+    scheduler.add_job(guardar_o_link_pedido_pelo_claude, 'interval', minutes=1, id='link_da_isca_pedido_loop',
                       replace_existing=True)
 
     # Painel de submissão do Grupo Público: renovado com 24 h, antes do limite de 48 h

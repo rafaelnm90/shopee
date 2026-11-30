@@ -429,6 +429,7 @@ SEM_META = {
     ("baixador", "mensagem sem link"), ("baixador", "pedido "),
     ("bot_mestre", "canal afiliados: "), ("bot_mestre", "garimpo de ofertas"),
     ("bot_mestre", "lembrete de pergunta do Claude"), ("bot_mestre", "lembrete de informação do Claude"),
+    ("bot_mestre", "link da isca pedido pelo Claude"),
     ("bot_mestre", "pausa automática"),
     ("curso", "aula do curso"), ("curso", "noite do curso"), ("curso", "tela do celular"),
     ("curso", "ajudante do curso"),
@@ -592,8 +593,8 @@ def rotinas_do_dia(agora=None, inicios=()):
             saidas[rotinas.canal_da_rotina(tipo)].append((_minutos(hora), tipo))
     pausado = {"canal principal": config.get("pausado"), "Viral": config.get("pausado_viral"),
                "Grupo Público": config.get("pausado_publico")}
-    # A isca de cupons sem o link guardado no painel não é agendada (P327 2): a que não saiu não conta.
-    com_link_da_isca = bool((db.ler_config(rotinas.CHAVE_DA_ISCA, {}) or {}).get("link"))
+    # A isca de cupons de um canal sem o link guardado no painel dele não é agendada (P327 2): a que não saiu não conta.
+    dados_da_isca = db.ler_config(rotinas.CHAVE_DA_ISCA, {})
     resultado = {}
     for canal, lista in saidas.items():
         lista.sort()
@@ -622,7 +623,8 @@ def rotinas_do_dia(agora=None, inicios=()):
         fora, adiadas, linhas = [], [], {}
         for tipo, regra in config.items():
             if (not isinstance(regra, dict) or "frequencia" not in regra or not rotinas.conhecida(tipo)
-                    or rotinas.canal_da_rotina(tipo) != canal or (rotinas.eh_isca(tipo) and not com_link_da_isca)):
+                    or rotinas.canal_da_rotina(tipo) != canal
+                    or (rotinas.eh_isca(tipo) and not rotinas.link_da_isca(dados_da_isca, tipo))):
                 continue
             esperado, feitas = int(regra.get("frequencia") or 0), por_assunto.get(tipo, 0)
             if feitas > esperado:
