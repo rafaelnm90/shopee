@@ -1619,20 +1619,26 @@ MAXIMO_DA_VANTAGEM = 36
 MAXIMO_DA_CHAMADA = 32
 # A frase do começo (P343 2) cabe nas mesmas 2 linhas da vantagem, que ela substitui na tela.
 MAXIMO_DO_GANCHO = MAXIMO_DA_VANTAGEM
-# A frase da capa com chamada: o que é o produto e a vantagem em poucas palavras, que cabe em
-# letra grande numa linha da capa (a frase longa encolhia a letra até ficar difícil de ler na
-# grade do perfil, P106; só a vantagem não dizia o que é o produto, P122). Sem ela, vai o nome
-# do produto (P131). Escolhas do Rafael (30/10 e 02/11): DECISOES.md, Shopee Vídeo.
-MAXIMO_DA_CAPA = 20
+# A frase da capa com chamada: o nome do produto como o comprador procura na Shopee, que diz o
+# tipo e para que serve, em letra grande em até 2 linhas da capa (a frase longa encolhia a letra
+# até ficar difícil de ler na grade do perfil, P106; só a vantagem não dizia o que é o produto,
+# P122). A vantagem que o vídeo mostra só entra depois do nome, se ainda couber: espremida no
+# tamanho, ela toma o lugar do que diz o tipo ("Aquecedor rápido", num aquecedor de mamadeira,
+# parece um aquecedor de ambiente na grade do Perfil). Com até 24 letras, a letra fica em 56 ou
+# mais; com o nome e a vantagem juntos (uns 30), cairia para uns 44. Nunca o nome de uma marca.
+# Sem a frase, vai o nome do produto (P131). Escolhas do Rafael (30/10, 02/11 e 30/11, P345 1):
+# DECISOES.md, Shopee Vídeo.
+MAXIMO_DA_CAPA = 24
 PROCESSO_DA_FRASE_DA_CAPA = "edição do vídeo: frase da capa"
-# A frase segue a P122 com de 2 a 4 palavras, até MAXIMO_DA_CAPA caracteres (com os espaços,
-# como a IA conta) e começando pelo que é o produto: a 1ª palavra dela, sem artigo nem número na
-# frente, tem o mesmo começo de uma das palavras do nome genérico que a IA deu ("Travessas" e
-# "Travessa", "Sapatinho" e "Sapato"); sem o nome, não há com o que conferir. A que não segue
-# volta à IA uma vez, só a frase, com o que estava errado; ainda errada, vai o nome do produto (P131).
-# No print da grade de 02/11 (16:06), a capa "Remove bolinhas de tecido" era a vantagem: a
-# frase da IA passou do tamanho. Pedido do Rafael: DECISOES.md, Shopee Vídeo.
-PALAVRAS_DA_CAPA = (2, 4)
+# A frase tem de 2 a 5 palavras (o tipo e para que serve: "Aquecedor de mamadeira", "Caixa de
+# som com luzes"), até MAXIMO_DA_CAPA caracteres (com os espaços, como a IA conta), e começa pelo
+# que é o produto: a 1ª palavra dela, sem artigo nem número na frente, tem o mesmo começo de uma
+# das palavras do nome genérico que a IA deu ("Travessas" e "Travessa", "Sapatinho" e "Sapato");
+# sem o nome, não há com o que conferir. A que não segue volta à IA uma vez, só a frase, com o
+# que estava errado; ainda errada, vai o nome do produto (P131). No print da grade de 02/11
+# (16:06), a capa "Remove bolinhas de tecido" era a vantagem: a frase da IA passou do tamanho.
+# Pedido do Rafael: DECISOES.md, Shopee Vídeo.
+PALAVRAS_DA_CAPA = (2, 5)
 COMECO_IGUAL = 3                    # letras do começo, pelo menos, iguais às de uma palavra do nome
 SEM_FRASE = "sem frase"
 LONGA_DEMAIS = f"mais de {MAXIMO_DA_CAPA} letras"
@@ -1640,14 +1646,16 @@ FORA_DAS_PALAVRAS = f"fora de {PALAVRAS_DA_CAPA[0]} a {PALAVRAS_DA_CAPA[1]} pala
 SEM_O_PRODUTO = "sem dizer o que é o produto"
 LETRA_FORA = "letra fora do português"
 PROMPT_DA_FRASE_DA_CAPA = (
-    "Escreva a frase da capa de um vídeo de produto da Shopee: uma frase curta que começa pelo que é o "
-    "produto e traz a vantagem que o vídeo mostra, para quem vê só a capa saber o que é e querer ver, de "
-    "{minimo} a {maximo_de_palavras} palavras e até {maximo} caracteres contando os espaços (ex.: \"Calça que "
-    "modela\", \"Travessas 3 tamanhos\", \"Copo sempre gelado\").\n"
+    "Escreva a frase da capa de um vídeo de produto da Shopee: o nome do produto como o comprador procura na "
+    "Shopee, que diz o tipo e para que serve, para quem vê só a capa saber o que é, de {minimo} a "
+    "{maximo_de_palavras} palavras e até {maximo} caracteres contando os espaços (ex.: \"Aquecedor de "
+    "mamadeira\", \"Serra mármore\", \"Caixa de som com luzes\"); a vantagem que o vídeo mostra só entra "
+    "depois do nome, se ainda couber (ex.: \"Mop giratório que seca\").\n"
     "O produto: {nome}\nA vantagem que o vídeo mostra: {vantagem}\n"
     "A frase de antes não serviu: {porque}.\n"
-    "Nada de nome, logo ou slogan de marca; sem preço, desconto, promoção, emoji ou hashtag. Escreva com a "
-    "ortografia e a acentuação certas do português do Brasil. Responda só com a frase, sem aspas.")
+    "Nunca o nome de uma marca: nada de nome, modelo, logo ou slogan de marca, só o nome genérico; sem preço, "
+    "desconto, promoção, emoji ou hashtag. Escreva com a ortografia e a acentuação certas do português do "
+    "Brasil. Responda só com a frase, sem aspas.")
 
 # A IA escreve os textos da tela vendo o vídeo, com as regras da Shopee Vídeo
 # que mais pegam texto na tela (regras 7, 13 e 14 das diretrizes): sem marca, sem prometer o
@@ -1658,10 +1666,12 @@ PROMPT_DA_FRASE_DA_CAPA = (
 # Shopee Vídeo.
 _NOME_NO_PROMPT = ("- \"nome\": o nome genérico do produto, como o comprador procura (ex.: \"Copo Térmico\"), "
                    f"até {MAXIMO_DO_NOME} caracteres;\n")
-_CAPA_NO_PROMPT = ("- \"capa\": para a capa do vídeo, uma frase curta que começa pelo que é o produto e traz a "
-                   "vantagem que o vídeo mostra, para quem vê só a capa saber o que é e querer ver, de 2 a 4 "
-                   f"palavras e até {MAXIMO_DA_CAPA} caracteres (ex.: \"Calça que modela\", \"Travessas 3 "
-                   "tamanhos\", \"Copo sempre gelado\");\n")
+_CAPA_NO_PROMPT = ("- \"capa\": para a capa do vídeo, o nome do produto como o comprador procura na Shopee, que "
+                   "diz o tipo e para que serve, para quem vê só a capa saber o que é, de "
+                   f"{PALAVRAS_DA_CAPA[0]} a {PALAVRAS_DA_CAPA[1]} palavras e até {MAXIMO_DA_CAPA} caracteres "
+                   "(ex.: \"Aquecedor de mamadeira\", \"Serra mármore\", \"Caixa de som com luzes\"); a vantagem "
+                   "que o vídeo mostra só entra depois do nome, se ainda couber (ex.: \"Mop giratório que "
+                   "seca\"); nunca o nome de uma marca, só o nome genérico;\n")
 # A frase do começo do vídeo, no lugar do nome e da vantagem na tela: a que mais prende quem rola o feed é a de
 # curiosidade ou de emoção, nos primeiros segundos (curso 4, aulas 12 e 13: "Todo mundo pergunta onde comprei"), com
 # a chamada para comprar no fim, como antes. A IA a escreve vendo o vídeo, com as regras de sempre (sem marca, sem
@@ -2852,7 +2862,7 @@ def comeca_pelo_produto(frase, nome):
 
 
 def por_que_a_frase_nao_serve(frase, nome):
-    """O porquê fixo da frase da capa (já limpa) não seguir a P122; "" quando ela segue."""
+    """O porquê fixo da frase da capa (já limpa) não seguir a regra (P122 e P345 1); "" quando ela segue."""
     if not frase:
         return SEM_FRASE
     if len(frase) > MAXIMO_DA_CAPA:
@@ -2866,7 +2876,7 @@ def por_que_a_frase_nao_serve(frase, nome):
 
 def _frase_que_serve(bruto, nome):
     """
-    (frase, porquê) da frase da capa que veio da IA: a frase limpa e "" quando ela segue a P122;
+    (frase, porquê) da frase da capa que veio da IA: a frase limpa e "" quando ela segue a regra;
     senão, o porquê fixo. Com letra que não existe no português, a IA corrige uma vez
     (_texto_certo); a frase maior que o limite não é cortada (cortada, perderia o sentido).
     """
@@ -2953,9 +2963,10 @@ def registro_da_frase(textos, frase):
 
 def frase_da_capa(textos):
     """
-    A frase da capa com chamada: a curta da IA (P122); sem ela nem na 2ª vez, o nome genérico do
-    produto, que diz o que ele é (o que não cabe numa linha vai em duas); sem o nome, a vantagem.
-    Escolha do Rafael (02/11, P131): DECISOES.md, Shopee Vídeo.
+    A frase da capa com chamada: a da IA, o nome do produto como o comprador procura, com a vantagem
+    só se couber (P122 e P345 1); sem ela nem na 2ª vez, o nome genérico do produto, que diz o que ele
+    é (o que não cabe numa linha vai em duas); sem o nome, a vantagem.
+    Escolhas do Rafael (02/11, P131; 30/11, P345 1): DECISOES.md, Shopee Vídeo.
     """
     return textos.get("capa") or textos.get("nome") or textos.get("vantagem", "")
 

@@ -1371,15 +1371,16 @@ def texto_capa(config, medicao):
     """
     A tela da Capa com Chamada. Escolhas do Rafael (29/10, P76; 02/11, P122 e P125; 06/11, P168; 07/11,
     P169 1, P171, o print das 02:49 e P175 1; 08/11, P181 2; 10/11, P188 2, P189 B e P196 1; 11/11, P206 1 e
-    P207 1): DECISOES.md, Shopee Vídeo. O texto todo, com a medição, cabe numa mensagem do Telegram
+    P207 1; 30/11, P345 1): DECISOES.md, Shopee Vídeo. O texto todo, com a medição, cabe numa mensagem do Telegram
     (TAMANHO_DA_MENSAGEM).
     """
     return (
         "🏷️ <b>Capa com Chamada</b>\n"
         "A capa é o que aparece na grade do seu perfil. Com ela, o robô escreve no alto da capa, numa faixa na cor "
         "principal do produto (no de várias cores, a que mais aparece; no vermelho, o laranja da Shopee), em letras "
-        "grandes, brancas ou pretas (as que aparecem mais), o que é o produto em poucas palavras (a frase que a IA "
-        "escreve vendo o vídeo), sem marca, preço ou desconto (as diretrizes punem promessa falsa, e o preço muda). "
+        "grandes, brancas ou pretas (as que aparecem mais), o nome do produto como o comprador procura, o tipo e "
+        "para que serve, em até 24 letras, com a vantagem só se couber (a frase que a IA escreve vendo o vídeo; "
+        "escolha sua, P345), sem marca, preço ou desconto (as diretrizes punem promessa falsa, e o preço muda). "
         "A frase fica no meio da faixa, antes da sacolinha da Shopee (escolha sua, P198), num tamanho harmônico, em "
         "duas linhas. Logo abaixo vem a foto do anúncio, que aumenta até tampar a largura toda da capa (a foto "
         "quadrada, a maioria, perde só uns 1% de cada lado; a de outro formato estica até 15%, e o que ainda faltar "
