@@ -5421,8 +5421,8 @@ VEZ_SEGUINTE_VALE = 30 * 60
 
 def vez_seguinte_logo(agora=None):
     """
-    A vez de antes acabou só porque a aula seguinte não cabia no resto dela, ou porque o código dela mudou no disco
-    (CODIGO_NOVO), há menos de VEZ_SEGUINTE_VALE s?
+    A vez de antes acabou só porque a aula seguinte não cabia no resto dela, porque o código dela mudou no disco
+    (CODIGO_NOVO) ou porque o robô pediu o celular entre as aulas (ENTRE_AS_AULAS), há menos de VEZ_SEGUINTE_VALE s?
     """
     estado = estado_da_noite()
     fim = estado.get("fim_da_vez") or ""
@@ -5515,6 +5515,29 @@ def liberar_para_o_robo(quem="robô", espera=ESPERA_PELO_CELULAR, pausa=time.sle
             return True
         pausa(PASSO_DA_ESPERA_DO_ROBO)
     return not ocupado()
+
+
+# A Saúde do Vídeo do dia com o robô pausado pelo curso (P348 2, 30/11/2026: DECISOES.md, Shopee Vídeo): o painel pede o
+# celular entre uma aula e outra (pedir_entre_as_aulas), e a vez para antes de abrir a aula seguinte (ENTRE_AS_AULAS):
+# nenhuma aula é cortada. Com o pedido aberto, nenhuma vez começa (pode_comecar_a_noite); o painel o solta depois da
+# leitura e liga a vez seguinte.
+ENTRE_AS_AULAS = "o robô pediu o celular entre as aulas (a Saúde do Vídeo do dia)"
+
+
+def pedir_entre_as_aulas(agora=None):
+    """O painel quer o celular para o robô entre uma aula e outra: a vez que grava para antes da aula seguinte."""
+    if not pedido_entre_as_aulas():
+        _anotar(entre_as_aulas_em=_texto(_agora(agora)))
+
+
+def pedido_entre_as_aulas():
+    """O celular foi pedido entre as aulas e ainda não voltou ao curso?"""
+    return bool(estado_da_noite().get("entre_as_aulas_em"))
+
+
+def soltar_o_pedido_entre_as_aulas():
+    """Lida a Saúde (ou sem a leitura pendente), o celular volta ao curso."""
+    _anotar(entre_as_aulas_em="")
 
 
 def subir_o_volume(d):
@@ -6300,9 +6323,11 @@ def qual_aula(posicao, numero):
 def pode_comecar_a_noite(agora=None):
     """
     O painel liga a unidade da noite? Só com o curso em andamento, na madrugada, com o disco abaixo do limite e alguma
-    aula por gravar (a unidade confere tudo de novo).
+    aula por gravar (a unidade confere tudo de novo), e nunca com o celular pedido entre as aulas (P348 2): a vez
+    seguinte espera a leitura do robô.
     """
-    return (CURSO_EM_ANDAMENTO and na_madrugada(db.ler_config("shopee_video", {}) or {}, agora)
+    return (CURSO_EM_ANDAMENTO and not pedido_entre_as_aulas()
+            and na_madrugada(db.ler_config("shopee_video", {}) or {}, agora)
             and disco_usado() < LIMITE_DO_DISCO and proxima_aula() is not None)
 
 
@@ -6561,6 +6586,10 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
             if olho_no_codigo.mudou():
                 motivo = CODIGO_NOVO
                 break
+            if pedido_entre_as_aulas():
+                # A Saúde do Vídeo do dia, entre uma aula e outra (P348 2): a aula seguinte espera a leitura do robô.
+                motivo = ENTRE_AS_AULAS
+                break
             if not _madrugada_agora():
                 motivo = "a madrugada acabou"
                 break
@@ -6718,10 +6747,11 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_NOITE, "concluída", resumo, ok=not ajudante.problema)
     # A vez que não gravou nem guardou nada (a aula da vez não coube nem no começo dela) espera a volta de sempre:
     # ligada a cada minuto, ela pararia a cada minuto do mesmo jeito. A que parou pelo código novo, não: a seguinte já
-    # começa com ele.
+    # começa com ele. A que parou para a Saúde do dia também não: a seguinte começa logo depois da leitura (P348 2).
     _anotar(fim_da_vez=_texto(_agora()),
             seguinte_logo=bool(curso_o_dia_todo() and not ajudante.problema
-                               and (motivo == CODIGO_NOVO or (motivo == NAO_CABE and (gravadas or sem_video)))))
+                               and (motivo in (CODIGO_NOVO, ENTRE_AS_AULAS)
+                                    or (motivo == NAO_CABE and (gravadas or sem_video)))))
     return resumo
 
 

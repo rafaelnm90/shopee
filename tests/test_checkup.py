@@ -33,6 +33,7 @@ def test_chaves_do_robo_sao_as_mesmas():
     import robo_shopee_video as robo
     assert checkup.CHAVE_CONFIG_SV == robo.CHAVE_CONFIG
     assert checkup.CHAVE_DIA_SV == robo.CHAVE_DIA
+    assert checkup.CHAVE_ESTADO_SV == robo.CHAVE_ESTADO
     assert checkup.FOLGA_DA_SUSPENSAO_SV == robo.FOLGA_DA_SUSPENSAO
     assert robo.PADRAO["robo_pausado"] is True
     assert checkup.VIDEOS_NO_FEED_POR_DIA == robo.interacoes.VIDEOS_NO_FEED_POR_DIA
@@ -1668,3 +1669,38 @@ def test_a_vez_parada_pelo_codigo_novo_mostra_quando_a_seguinte_ligou():
     registro_processos.registrar(*noite, "ligada", ok=True, agora=em("11:11"))
     registro_processos.registrar(*noite, "concluída", parou + cursos_robo.CODIGO_NOVO, agora=em("21:40"))
     assert checkup.vezes_paradas_pelo_codigo_novo(AGORA) == [("11:09", 2), ("21:40", None)]
+
+
+def test_a_saude_do_dia_no_curso_no_checkup(monkeypatch):
+    # P348 2 (30/11/2026): pausado pelo curso, o robô lê a Saúde do Vídeo do dia de manhã, entre uma aula e outra; o
+    # checkup diz quando, cobra a que não foi lida até a noite e mostra em quantos minutos a vez seguinte ligou.
+    import cursos_robo
+    import registro_processos
+    monkeypatch.setattr(cursos_robo, "CURSO_EM_ANDAMENTO", True)
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", True)
+    db.salvar_config(checkup.CHAVE_CONFIG_SV, {"robo_pausado": True, "robo_pausa_motivo": cursos_robo.MOTIVO_DA_PAUSA})
+    r = checkup.robo_da_shopee_video(AGORA)
+    assert r["saude_no_curso"] == {"lida": "", "tentada": ""}
+    assert checkup._linha_da_saude_no_curso(r["saude_no_curso"]).endswith("ainda não lida hoje")
+    pontos = checkup.pontos_de_atencao([], {}, {}, r, {}, ("x", 1.0, 1), AGORA)
+    assert "Robô da Shopee Vídeo: a Saúde do Vídeo do dia não foi lida no curso (P348 2)" in pontos
+    dia = AGORA.strftime("%Y-%m-%d")
+    db.salvar_config(checkup.CHAVE_ESTADO_SV, {"saude_tentada_em": f"{dia} 08:04:00",
+                                              "saude_lida_em": f"{dia} 08:07:00"})
+    r = checkup.robo_da_shopee_video(AGORA)
+    assert checkup._linha_da_saude_no_curso(r["saude_no_curso"]).endswith("lida às 08:07")
+    assert not any("Saúde do Vídeo do dia" in p for p in checkup.pontos_de_atencao([], {}, {}, r, {}, ("x", 1.0, 1),
+                                                                                   AGORA))
+    # Fora da pausa do curso, nada muda.
+    db.salvar_config(checkup.CHAVE_CONFIG_SV, {"robo_pausado": False})
+    assert checkup.robo_da_shopee_video(AGORA)["saude_no_curso"] is None
+    # A vez parada entre as aulas para a leitura, com os minutos até a seguinte ligar.
+    noite = (cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_NOITE)
+    parou = "1 aula(s) gravada(s), 1 guardada(s), 0 pela metade, 0 sem vídeo guardada(s); parou: "
+
+    def em(hora):
+        return datetime.strptime(f"{dia} {hora}", "%Y-%m-%d %H:%M").replace(tzinfo=fuso_horario)
+    registro_processos.registrar(*noite, "concluída", parou + cursos_robo.ENTRE_AS_AULAS, agora=em("08:02"))
+    registro_processos.registrar(*noite, "ligada", ok=True, agora=em("08:07"))
+    assert checkup.vezes_paradas_por(cursos_robo.ENTRE_AS_AULAS, AGORA) == [("08:02", 5)]
+    assert checkup.vezes_paradas_pelo_codigo_novo(AGORA) == []

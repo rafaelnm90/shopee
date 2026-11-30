@@ -5570,6 +5570,28 @@ def test_a_vez_para_antes_da_aula_seguinte_quando_o_deploy_troca_o_codigo(noite_
     assert cursos_robo.vez_seguinte_logo()
 
 
+def test_a_vez_para_entre_as_aulas_para_a_saude_do_dia(noite_do_curso, monkeypatch):
+    # P348 2 (30/11/2026): com o robô pausado pelo curso, a Saúde do Vídeo do dia sai de manhã, entre uma aula e outra.
+    # Pedido o celular enquanto a 1ª aula grava, ela acaba inteira, e a vez para antes da seguinte; com o pedido
+    # aberto, nenhuma vez começa, e, solto o pedido (lida a Saúde), a seguinte começa logo.
+    _lista_no_mapa(4)
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", True)
+    marcar = cursos_robo.anotar_a_aula_gravada
+
+    def marcar_e_pedir(*args, **kwargs):
+        marcar(*args, **kwargs)
+        cursos_robo.pedir_entre_as_aulas()
+    monkeypatch.setattr(cursos_robo, "anotar_a_aula_gravada", marcar_e_pedir)
+    resumo = noite_do_curso(_curso_da_noite(), AjudanteNaHora())
+    assert resumo == ("1 aula(s) gravada(s), 1 guardada(s), 0 pela metade, 0 sem vídeo guardada(s); parou: "
+                      + cursos_robo.ENTRE_AS_AULAS)
+    assert noite_do_curso.gravadas == ["Aula um"] and cursos_robo.proxima_aula() == (4, 2)
+    assert cursos_robo.vez_seguinte_logo() and cursos_robo.pedido_entre_as_aulas()
+    assert not cursos_robo.pode_comecar_a_noite()
+    cursos_robo.soltar_o_pedido_entre_as_aulas()
+    assert cursos_robo.pode_comecar_a_noite()
+
+
 def test_a_noite_que_comeca_com_a_shopee_na_frente_e_a_sessao_vencida(noite_do_curso, monkeypatch):
     # A rodada do robô deixa a Shopee no Eu: o Chrome vem antes da 1ª aula. Com a sessão do site vencida, o login fica
     # fora da gravação (o curso abre antes, mudo e sem o gravador).

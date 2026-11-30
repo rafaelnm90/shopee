@@ -18,6 +18,7 @@ minutos tocando no celular, e a IA dele não pode dividir a conexão com a do bo
     python3 robo_shopee_video.py --preparar    # um rascunho na hora (botão Preparar 1 Agora ⚡)
     python3 robo_shopee_video.py --preparar --de aleatorio|fonte|ia   # com a origem escolhida (P243)
     python3 robo_shopee_video.py --saude       # a Saúde do Vídeo na hora (botão Gerar Apelação ⚖️)
+    python3 robo_shopee_video.py --saude-no-curso   # a Saúde do dia, com o robô pausado pelo curso (P348 2)
     python3 robo_shopee_video.py --postar ID   # o aprovado na hora (botão Postar Agora 🚀, P138)
     python3 robo_shopee_video.py --fazer       # o pedido do Fazer Agora ⏩ que espera (P162 1)
     python3 robo_shopee_video.py --print-do-rascunho [AAAA-MM-DDTHH:MM]   # o print do rascunho mais novo no privado
@@ -3192,6 +3193,38 @@ def ler_saude(d, agora=None):
 def saude_do_dia_pendente(agora=None):
     """O robô ainda não tentou ler a Saúde do Vídeo hoje? (uma vez por dia)"""
     return not (ler_estado().get("saude_tentada_em") or "").startswith(agora_br(agora).strftime("%Y-%m-%d"))
+
+
+# A Saúde do Vídeo com o robô pausado pelo curso o dia todo (P348 2, 30/11/2026: DECISOES.md, Shopee Vídeo): 1 vez por
+# dia, de manhã, a partir da HORA_DA_SAUDE_NO_CURSO, entre uma aula e outra (nenhuma aula é cortada). Só a Saúde, em uns
+# 3 a 5 min, e o celular volta ao curso: a punição nova chega no privado com o texto do recurso, como antes do curso
+# (lembrar_apelacoes). A leitura que não chega à Saúde (o celular fora, a tela apagada) é pedida de novo depois de
+# ESPERA_DA_SAUDE_NO_CURSO; a tentada no dia, também pelo Gerar Apelação ⚖️, vale pelo dia.
+HORA_DA_SAUDE_NO_CURSO = 8
+ESPERA_DA_SAUDE_NO_CURSO = timedelta(hours=1)
+
+
+def pausado_pelo_curso(config):
+    """O robô está pausado pelo curso o dia todo (P332 1)?"""
+    return (cursos_robo.curso_o_dia_todo() and bool(config.get("robo_pausado"))
+            and config.get("robo_pausa_motivo") == cursos_robo.MOTIVO_DA_PAUSA)
+
+
+def saude_no_curso_pendente(config, agora=None):
+    """
+    Com o robô pausado pelo curso, a Saúde do Vídeo do dia espera o celular (P348 2)? Já é de manhã (a partir da
+    HORA_DA_SAUDE_NO_CURSO), ela não foi tentada hoje e a última vez pedida para ela tem ESPERA_DA_SAUDE_NO_CURSO
+    ou mais.
+    """
+    momento = agora_br(agora)
+    if not pausado_pelo_curso(config) or momento.hour < HORA_DA_SAUDE_NO_CURSO or not saude_do_dia_pendente(momento):
+        return False
+    return (ler_estado().get("saude_no_curso_em") or "") <= _momento(momento - ESPERA_DA_SAUDE_NO_CURSO)
+
+
+def anotar_a_saude_no_curso(agora=None):
+    """A leitura do curso saiu para o celular agora: sem chegar à Saúde, a próxima só depois da espera."""
+    gravar_estado(saude_no_curso_em=_momento(agora))
 
 
 def saude_pedida_pelo_recurso(agora=None):
@@ -12778,7 +12811,8 @@ def lembrar_celular_desconectado(agora=None):
     return "alertado de novo"
 
 
-def rodada(treino=False, preparar=False, d=None, agora=None, saude=False, postar=None, fazer=False, de=None):
+def rodada(treino=False, preparar=False, d=None, agora=None, saude=False, postar=None, fazer=False, de=None,
+           saude_no_curso=False):
     """
     Uma rodada. treino=True é o botão Testar Caminho 🧭, preparar=True o Preparar 1
     Agora ⚡, saude=True o Gerar Apelação ⚖️ (Relatório Geral 📊 → Saúde da Shopee
@@ -12787,11 +12821,14 @@ def rodada(treino=False, preparar=False, d=None, agora=None, saude=False, postar
     horário (o Rafael pediu agora), e o rascunho do Preparar 1 Agora é a mais do plano do dia. Com a conta suspensa, a única coisa que o robô faz no
     celular é ler a Saúde do Vídeo (uma vez por dia, ou pelo botão). Devolve o que
     aconteceu, numa frase. de: de onde vem o vídeo do Preparar 1 Agora ⚡ (P243, preparar_o_pedido).
+    saude_no_curso=True: a Saúde do Vídeo do dia com o robô pausado pelo curso, entre uma aula e outra (P348 2): só a
+    Saúde, sem o resumo no privado e sem as leituras de passagem, e nunca com uma aula gravando.
     Decisão do Rafael: DECISOES.md, Shopee Vídeo.
     """
     # O painel interrompe a rodada em MAXIMO_DA_RODADA contados daqui (o Preparar 1 Agora mede o
     # tempo que sobra para outro vídeo a partir deste começo).
     comeco = time.monotonic()
+    saude = saude or saude_no_curso
     religar_a_pausa_sem_hora()
     config = ler_config()
     pedido_de_post = postar is not None
@@ -12858,6 +12895,9 @@ def rodada(treino=False, preparar=False, d=None, agora=None, saude=False, postar
     # A gravação do curso de madrugada solta o celular para o robô na hora: o robô da Shopee Vídeo nunca para
     # por causa do curso (pedido do Rafael, 22/11/2026: DECISOES.md, Trabalho com o Claude).
     if cursos_robo.gravando():
+        if saude_no_curso:
+            # A Saúde do dia no curso só vem entre uma aula e outra: a aula que grava nunca é cortada por ela (P348 2).
+            return "a Saúde do dia espera o fim da aula do curso"
         cursos_robo.liberar_para_o_robo("robô")
     with celular_robo.trava() as livre:
         if not livre:
@@ -12878,7 +12918,9 @@ def rodada(treino=False, preparar=False, d=None, agora=None, saude=False, postar
         try:
             conferir_a_tela(agora)
         except TelaSemUso as e:
-            return _rodada_sem_a_tela(e, na_hora, preparar, pedido_de_post, treino, saude, pedidos, agora)
+            # A Saúde do dia no curso não pede nada ao Rafael: a tela tem os alertas dela (P205 1).
+            return _rodada_sem_a_tela(e, na_hora, preparar, pedido_de_post, treino, saude and not saude_no_curso,
+                                      pedidos, agora)
         pedida = None
         if treino:
             acao, ident = "treino", None
@@ -12919,8 +12961,10 @@ def rodada(treino=False, preparar=False, d=None, agora=None, saude=False, postar
         except Exception as e:
             logger.warning(f"⚠️ [Robô Shopee Vídeo] Volume do celular não devolvido: {type(e).__name__}")
         try:
-            resultado = _agir(d, acao, ident, preparar, config, agora,
-                              pedido=(saude or pedido_de_post or pedida == "saude") and na_hora, comeco=comeco, de=de)
+            # A Saúde do dia no curso não manda o resumo: só a punição nova vai ao privado (P348 2).
+            pedido = ((saude and not saude_no_curso) or pedido_de_post or pedida == "saude") and na_hora
+            resultado = _agir(d, acao, ident, preparar, config, agora, pedido=pedido, comeco=comeco, de=de,
+                              so_a_saude=saude_no_curso)
             if pedida and pedida != "saude":
                 # A Saúde pedida já manda o resumo dela; as outras dizem aqui como foi.
                 avisar(f"⏩ Robô da Shopee Vídeo: {ATIVIDADES_DO_FAZER_AGORA[pedida][0]}, do Fazer Agora: "
@@ -12963,11 +13007,12 @@ def deixar_sem_video(d, agora=None):
                                      ok=False, agora=agora)
 
 
-def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de=None):
+def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de=None, so_a_saude=False):
     """
     A ação da rodada no celular, já dentro da trava, com o que fazer quando ela para.
     pedido=True: o Rafael pediu a Saúde do Vídeo pelo botão Gerar Apelação ⚖️ e espera a resposta.
     comeco: o time.monotonic() do começo da rodada (preparar_o_pedido). de: a origem do Preparar 1 Agora ⚡ (P243).
+    so_a_saude=True: a Saúde do dia no curso, sem as leituras de passagem (P348 2: o celular volta logo ao curso).
     """
     # O rascunho entra no histórico pelo preparar_rascunho, que sabe qual vídeo tentou.
     produto = ", ".join((pegar(ident) or {}).get("produtos") or []) if ident else ""
@@ -12988,10 +13033,12 @@ def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de
                                                              else ".")
                        + "\n\nTudo em Relatório Geral 📊 → Saúde da Shopee Vídeo 🩺.")
             # De passagem, as visualizações dos vídeos na grade do Perfil (P76) e, uma vez por dia, o cupom do
-            # vídeo em Meus Cupons (P313 1) e a lista dos mais vendidos da semana (P324 1).
-            _anotar_visualizacoes_junto(d, agora)
-            _ler_o_cupom_do_dia_junto(d, agora)
-            _ler_os_mais_vendidos_junto(d, agora)
+            # vídeo em Meus Cupons (P313 1) e a lista dos mais vendidos da semana (P324 1). Na Saúde do dia no curso,
+            # não: só a Saúde, e o celular volta ao curso (P348 2).
+            if not so_a_saude:
+                _anotar_visualizacoes_junto(d, agora)
+                _ler_o_cupom_do_dia_junto(d, agora)
+                _ler_os_mais_vendidos_junto(d, agora)
             return resultado
         if acao == "descurtir":
             # A lista só fica limpa se este descurtir chegar ao fim (P27).
@@ -13331,7 +13378,7 @@ def main(argumentos):
         print(print_do_rascunho(resto[0].replace("T", " ") if resto and resto[0].strip() else None))
         return 0
     treino, preparar, saude = "--treino" in argumentos, "--preparar" in argumentos, "--saude" in argumentos
-    fazer = "--fazer" in argumentos
+    fazer, saude_no_curso = "--fazer" in argumentos, "--saude-no-curso" in argumentos
     # De onde vem o vídeo do Preparar 1 Agora ⚡ (P243): --de aleatorio, fonte ou ia.
     de = None
     if "--de" in argumentos:
@@ -13347,10 +13394,12 @@ def main(argumentos):
             print(__doc__)
             return 2
         postar = int(resto[0])
-    if not treino and not preparar and not saude and not fazer and postar is None and "--rodada" not in argumentos:
+    if (not treino and not preparar and not saude and not saude_no_curso and not fazer and postar is None
+            and "--rodada" not in argumentos):
         print(__doc__)
         return 2
-    resultado = rodada(treino=treino, preparar=preparar, saude=saude, postar=postar, fazer=fazer, de=de)
+    resultado = rodada(treino=treino, preparar=preparar, saude=saude, postar=postar, fazer=fazer, de=de,
+                       saude_no_curso=saude_no_curso)
     logger.info(f"🤖 [Robô Shopee Vídeo] {resultado}.")
     # O resultado fica no banco com o texto mascarado (sem nome de produto), para o
     # diagnóstico do servidor, que é público, mostrar como foi a última rodada.

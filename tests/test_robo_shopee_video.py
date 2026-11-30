@@ -5794,6 +5794,58 @@ def test_punicao_sem_apelar_aqui_nao_e_lembrada(monkeypatch, avisos, ia_da_apela
     assert irrelevante["situacao"] == "encerrada" and "prazo" in irrelevante["observacao"]
 
 
+def test_a_saude_do_dia_no_curso_le_so_a_saude_sem_o_resumo(monkeypatch, avisos, ia_da_apelacao):
+    # P348 2 (30/11/2026): com o robô pausado pelo curso, a Saúde do Vídeo do dia sai de manhã, entre uma aula e outra:
+    # só a Saúde, sem as leituras de passagem (o celular volta logo ao curso) e sem o resumo no privado; a punição nova
+    # vai pelo aviso dela (lembrar_apelacoes), como antes do curso.
+    _postado_pelo_robo()
+    de_passagem = []
+    for nome in ("_anotar_visualizacoes_junto", "_ler_o_cupom_do_dia_junto", "_ler_os_mais_vendidos_junto"):
+        monkeypatch.setattr(robo, nome, lambda d, agora=None, nome=nome: de_passagem.append(nome))
+    resultado = robo.rodada(saude_no_curso=True, d=AppDaSaude(), agora=momento("2026-10-24 10:00"))
+    assert resultado == "saúde lida: 3 punição(ões) em 30 dias, 2 nova(s)"
+    assert de_passagem == [] and not any("Pontos de penalidade" in a for a in avisos)
+    assert robo.ler_estado()["saude_lida_em"] == "2026-10-24 10:00:00"
+    assert len([p for p in robo.apelacoes.todas() if p["situacao"] == "pendente"]) == 2
+    # O Gerar Apelação ⚖️ continua como era: o resumo no privado e as leituras de passagem.
+    robo.rodada(saude=True, d=AppDaSaude(), agora=momento("2026-10-24 11:00"))
+    assert len(de_passagem) == 3 and "Pontos de penalidade" in avisos[-1]
+
+
+def test_a_saude_do_dia_no_curso_nunca_corta_a_aula(monkeypatch, avisos):
+    # P348 2: a leitura só vem entre uma aula e outra; com a aula gravando, ela espera, sem pedir o celular à gravação.
+    pedidos = []
+    monkeypatch.setattr(robo.cursos_robo, "liberar_para_o_robo",
+                        lambda quem="robô", **_: pedidos.append(quem) or True)
+    robo.cursos_robo.anotar_o_sinal()
+    assert robo.rodada(saude_no_curso=True, d=Intocavel(), agora=momento("2026-11-30 08:00")) == (
+        "a Saúde do dia espera o fim da aula do curso")
+    assert pedidos == [] and avisos == []
+
+
+def test_a_saude_do_dia_no_curso_sai_de_manha_uma_vez(monkeypatch):
+    # P348 2: pausado pelo curso, a Saúde do Vídeo do dia fica pendente a partir das 8h, até ser tentada no dia (também
+    # pelo Gerar Apelação ⚖️); a vez que não chegou à Saúde é pedida de novo só depois de 1 h.
+    monkeypatch.setattr(robo, "saude_do_dia_pendente", SAUDE_DO_DIA)
+    monkeypatch.setattr(robo.cursos_robo, "CURSO_EM_ANDAMENTO", True)
+    monkeypatch.setattr(robo.cursos_robo, "CURSO_O_DIA_TODO", True)
+    config = {"robo_pausado": True, "robo_pausa_motivo": robo.cursos_robo.MOTIVO_DA_PAUSA}
+    assert not robo.saude_no_curso_pendente(config, momento("2026-11-30 07:59"))
+    assert robo.saude_no_curso_pendente(config, momento("2026-11-30 08:00"))
+    # Pausado pelo Rafael, ou sem a pausa, a Saúde segue o caminho de sempre.
+    assert not robo.saude_no_curso_pendente({**config, "robo_pausa_motivo": ""}, momento("2026-11-30 09:00"))
+    assert not robo.saude_no_curso_pendente({**config, "robo_pausado": False}, momento("2026-11-30 09:00"))
+    robo.anotar_a_saude_no_curso(momento("2026-11-30 08:00"))
+    assert not robo.saude_no_curso_pendente(config, momento("2026-11-30 08:59"))
+    assert robo.saude_no_curso_pendente(config, momento("2026-11-30 09:00"))
+    robo.gravar_estado(saude_tentada_em="2026-11-30 09:01:00")
+    assert not robo.saude_no_curso_pendente(config, momento("2026-11-30 15:00"))
+    assert robo.saude_no_curso_pendente(config, momento("2026-12-01 08:00"))
+    # Terminado o curso, o robô volta e a lê como sempre (uma vez por dia, na rodada).
+    monkeypatch.setattr(robo.cursos_robo, "CURSO_O_DIA_TODO", False)
+    assert not robo.saude_no_curso_pendente(config, momento("2026-12-01 08:00"))
+
+
 def test_saude_uma_vez_por_dia_e_tambem_com_a_conta_suspensa(monkeypatch, avisos, ia_da_apelacao):
     monkeypatch.setattr(robo, "saude_do_dia_pendente", SAUDE_DO_DIA)
     ativar(robo_inicio=0, robo_fim=24, robo_suspenso_ate="2026-10-26 19:04:26")
