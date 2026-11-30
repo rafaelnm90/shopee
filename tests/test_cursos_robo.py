@@ -7042,8 +7042,9 @@ class ListaComRespostas(ListaQueRolaPorDentro):
     é um nó de texto que aceita toque. ocultados: os toques no "Ocultar respostas" (nunca deve haver).
     """
 
-    def __init__(self, quantos, respostas, teimosas=(), rotulo_como_texto=False, **k):
+    def __init__(self, quantos, respostas, teimosas=(), rotulo_como_texto=False, reticencias="", **k):
         self.comentarios, self.respostas, self.com_respostas = quantos, dict(respostas), set()
+        self.reticencias = reticencias
         super().__init__(quantos, longos=(), **k)
         self.teimosas, self.rotulo_como_texto = set(teimosas), rotulo_como_texto
         self.ocultados, self.toques_nas_respostas = [], []
@@ -7073,6 +7074,7 @@ class ListaComRespostas(ListaQueRolaPorDentro):
         botao = ""
         if numero in self.respostas:
             rotulo = "Ocultar respostas" if numero in self.com_respostas else "Visualizar respostas"
+            rotulo += self.reticencias
             classe = "widget.TextView" if self.rotulo_como_texto else "widget.Button"
             botao = _no_da_tela(classe, rotulo, (160, y + 240, 460, y + 300), clicavel=True)
         return _no_da_tela("view.View", "", (42, y - 23, 1013, y + 300), filhos=(
@@ -7100,14 +7102,18 @@ class ListaComRespostas(ListaQueRolaPorDentro):
         super().click(x, y)
 
 
-@pytest.mark.parametrize("rotulo_como_texto", [False, True])
+@pytest.mark.parametrize("rotulo_como_texto, reticencias", [(False, ""), (True, ""), (False, "..."), (True, "…")])
 def test_o_visualizar_respostas_e_tocado_so_para_ler_e_as_respostas_vem_embaixo_do_comentario(tmp_path,
-                                                                                             rotulo_como_texto):
+                                                                                             rotulo_como_texto,
+                                                                                             reticencias):
     # P347 1 (30/11/2026): na aula 7 do curso 5, 3 comentários tinham as respostas escondidas atrás do "Visualizar
     # respostas", e elas não chegavam ao Claude. O robô toca nele, só para ler, como no "Ver mais": as respostas vêm
     # embaixo do comentário, com a marca da resposta, e o "Ocultar respostas" que fica no lugar nunca é tocado. O
-    # rótulo do botão nunca entra no texto do comentário, também quando ele vem como texto.
-    aula = ListaComRespostas(5, {1: 2, 3: 1}, rotulo_como_texto=rotulo_como_texto, sobra_da_pagina=400)
+    # rótulo do botão nunca entra no texto do comentário, também quando ele vem como texto. Na aula 7 do curso 5,
+    # gravada de novo às 15:57 de 30/11/2026, o rótulo vinha com reticências ("Visualizar respostas..."), e nenhum foi
+    # tocado.
+    aula = ListaComRespostas(5, {1: 2, 3: 1}, rotulo_como_texto=rotulo_como_texto, reticencias=reticencias,
+                             sobra_da_pagina=400)
     feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
     assert feito == (8, "", _numeros(0, 0, respostas=(2, 0)))
     assert aula.toques_nas_respostas == [1, 3] and aula.ocultados == []
@@ -7118,6 +7124,7 @@ def test_o_visualizar_respostas_e_tocado_so_para_ler_e_as_respostas_vem_embaixo_
         "↳ Resposta 1 ao comentário 1.", "Comentário 2 com o texto inteiro.", "Comentário 3 com o texto inteiro.",
         "↳ Resposta 0 ao comentário 3.", "Comentário 4 com o texto inteiro."]
     assert '"Visualizar respostas" abertos: 2; fechados: 0.' in texto and "Ocultar" not in texto
+    assert "Botões da aba sem o toque" not in texto
 
 
 def test_o_visualizar_respostas_que_nao_abre_e_tocado_no_maximo_2_vezes_e_conta_como_fechado(tmp_path):

@@ -4416,11 +4416,14 @@ ROTULOS_DO_VER = (ROTULO_DO_VER_MAIS, ROTULO_DO_VER_MENOS)
 # ficam escondidas até o toque (na aula 7 do curso 5, gravada de novo em 30/11/2026, 3 botões assim ficaram sem o
 # toque). O robô toca nele só para ler, como no "Ver mais": só o botão inteiro dentro da parte da lista que se vê e
 # longe da bolha do chat, até TOQUES_POR_RESPOSTAS vezes por comentário e RESPOSTAS_DOS_COMENTARIOS na aula. O botão
-# que fica no lugar dele depois do toque (o "Ocultar respostas") nunca é tocado, e o rótulo dos dois nunca é texto.
-ROTULO_DAS_RESPOSTAS = re.compile(r"(?:visualizar|ver)(?:\s+(?:as|mais))?(?:\s+\d+)?\s+respostas?(?:\s*\(\d+\))?",
-                                  re.IGNORECASE)
-ROTULO_DO_OCULTAR = re.compile(r"(?:ocultar|esconder)(?:\s+as)?(?:\s+\d+)?\s+respostas?(?:\s*\(\d+\))?",
-                               re.IGNORECASE)
+# que fica no lugar dele depois do toque (o "Ocultar respostas") nunca é tocado, e o rótulo dos dois nunca é texto. O
+# rótulo pode vir com reticências no fim: na aula 7 do curso 5, gravada de novo às 15:57 de 30/11/2026, o botão era
+# "Visualizar respostas...", e, sem elas no rótulo, nenhum dos 3 foi tocado (RETICENCIAS_DO_ROTULO).
+RETICENCIAS_DO_ROTULO = r"(?:\s*(?:\.{2,3}|…))?"
+ROTULO_DAS_RESPOSTAS = re.compile(r"(?:visualizar|ver)(?:\s+(?:as|mais))?(?:\s+\d+)?\s+respostas?(?:\s*\(\d+\))?"
+                                  + RETICENCIAS_DO_ROTULO, re.IGNORECASE)
+ROTULO_DO_OCULTAR = re.compile(r"(?:ocultar|esconder)(?:\s+as)?(?:\s+\d+)?\s+respostas?(?:\s*\(\d+\))?"
+                               + RETICENCIAS_DO_ROTULO, re.IGNORECASE)
 RESPOSTAS_DOS_COMENTARIOS = 300
 TOQUES_POR_RESPOSTAS = 2
 ESPERA_DAS_RESPOSTAS = 2
