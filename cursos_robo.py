@@ -571,11 +571,16 @@ def campo_em_foco(xml):
 # As janelas que o próprio Chrome abre embaixo da página: a do gerenciador de senhas ("touch to fill"), que oferece a
 # senha salva quando um campo do login é tocado, e a de salvar a senha depois do login. Elas cobrem a página (a leitura
 # da tela não mostra os campos com ela aberta, no Motorola, em 23/11/2026) e saem pela tecla voltar, sem escolher nada.
-FOLHAS_DO_CHROME = ("com.android.chrome:id/touch_to_fill", "com.android.chrome:id/bottom_sheet")
+# Também a janela que o Chrome abre no meio da guia (o modal): desde 30/11/2026, às 07:49, a "Abrir PDF?" depois de
+# cada documento baixado pelo Baixar da aula, com o "Sempre abrir PDFs baixados", o Cancelar e o Continuar. Com ela, a
+# leitura da tela não mostra nada da página, e a aula ficava pela metade; ela sai pela tecla voltar, como o Cancelar,
+# sem abrir o PDF nem marcar nada (o documento já veio ao servidor antes dela).
+FOLHAS_DO_CHROME = ("com.android.chrome:id/touch_to_fill", "com.android.chrome:id/bottom_sheet",
+                    "com.android.chrome:id/modal_dialog_view")
 
 
 def folha_do_chrome_na_tela(xml):
-    """Uma janela do próprio Chrome (FOLHAS_DO_CHROME) está aberta embaixo da página?"""
+    """Uma janela do próprio Chrome (FOLHAS_DO_CHROME) está aberta por cima da página?"""
     try:
         raiz = ET.fromstring(xml or "")
     except ET.ParseError:
