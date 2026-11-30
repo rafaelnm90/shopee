@@ -573,8 +573,10 @@ def campo_em_foco(xml):
 # da tela não mostra os campos com ela aberta, no Motorola, em 23/11/2026) e saem pela tecla voltar, sem escolher nada.
 # Também a janela que o Chrome abre no meio da guia (o modal): desde 30/11/2026, às 07:49, a "Abrir PDF?" depois de
 # cada documento baixado pelo Baixar da aula, com o "Sempre abrir PDFs baixados", o Cancelar e o Continuar. Com ela, a
-# leitura da tela não mostra nada da página, e a aula ficava pela metade; ela sai pela tecla voltar, como o Cancelar,
-# sem abrir o PDF nem marcar nada (o documento já veio ao servidor antes dela).
+# leitura da tela não mostra nada da página, e a aula ficava pela metade. Ela é respondida como o Rafael escolheu
+# (P346 2, 30/11/2026): o "Sempre abrir PDFs baixados" marcado e o Continuar, nunca o Cancelar; o Chrome abre o
+# documento numa guia nova, por cima da aula, e o robô fecha essa guia (_fechar_o_documento_aberto). As outras janelas
+# saem pela tecla voltar, sem escolher nada.
 FOLHAS_DO_CHROME = ("com.android.chrome:id/touch_to_fill", "com.android.chrome:id/bottom_sheet",
                     "com.android.chrome:id/modal_dialog_view")
 
@@ -589,13 +591,131 @@ def folha_do_chrome_na_tela(xml):
 
 
 def _fechar_a_folha_do_chrome(d, pausa):
-    """Fecha a janela do Chrome pela tecla voltar, só com ela na tela (sem ela, voltar mudaria a página). A tela."""
+    """
+    Fecha a janela do Chrome, só com ela na tela (sem ela, voltar mudaria a página): a "Abrir PDF?" respondida como o
+    Rafael escolheu, com a guia do documento que ela abre fechada (P346 2); as outras, pela tecla voltar. A tela.
+    """
     tela = d.dump_hierarchy()
+    if janela_do_abrir_pdf(tela):
+        return _fechar_o_documento_aberto(d, pausa)[0]
     if folha_do_chrome_na_tela(tela):
         d.press("back")
         pausa(1)
         tela = d.dump_hierarchy()
     return tela
+
+
+# A janela "Abrir PDF?" (P346 2): reconhecida pelo título, com a caixa de marcar e o Continuar pelo id e pelo texto; o
+# Cancelar nunca é tocado. Depois da 1ª resposta com a caixa marcada, o Chrome não pergunta mais e abre sozinho cada PDF
+# baixado, numa guia nova, que o robô também fecha. O arquivo baixado só sai do celular depois de a guia fechar
+# (trazer_o_baixado, antes_de_apagar): o Chrome abre o documento de verdade.
+TITULO_DO_ABRIR_PDF = "Abrir PDF?"
+ROTULO_DO_SEMPRE_ABRIR = "Sempre abrir PDFs baixados"
+ROTULO_DO_CONTINUAR = "Continuar"
+ID_DO_SEMPRE_ABRIR = "modal_dialog_checkbox"
+ID_DO_CONTINUAR = "positive_button"
+TOQUES_NO_SEMPRE_ABRIR = 2
+# A guia do documento: a barra com o endereço de um arquivo (o content:// do Android, o file://, a página de PDF do
+# próprio Chrome) ou com o nome de um PDF. A tecla voltar só vai com ela, ou com outro app que o Chrome chamou para o
+# arquivo, na frente: na guia da aula, voltar voltaria a página.
+ENDERECOS_DE_ARQUIVO = ("content://", "file://", "chrome-native://pdf")
+ESPERA_DO_PDF = 8
+VOLTAS_DO_PDF = 2
+# O que houve com o documento depois do Baixar, em palavras fixas (o registro da aula e o aula.json).
+PDF_FECHADO = "aberto pelo Chrome e fechado"
+PDF_NAO_ABRIU = "o Chrome não abriu o documento"
+PDF_NAO_FECHOU = "a guia do documento não fechou"
+
+
+def janela_do_abrir_pdf(xml):
+    """
+    A janela "Abrir PDF?" na tela: {"sempre": o centro da caixa do "Sempre abrir PDFs baixados" ou None, "marcada": se
+    ela está marcada, "continuar": o centro do Continuar ou None}; None sem a janela.
+    """
+    try:
+        raiz = ET.fromstring(xml or "")
+    except ET.ParseError:
+        return None
+    nos = list(raiz.iter("node"))
+    if not any(no.get("text") == TITULO_DO_ABRIR_PDF for no in nos):
+        return None
+    janela = {"sempre": None, "marcada": False, "continuar": None}
+    for no in nos:
+        dados = _no(no)
+        if not dados:
+            continue
+        if dados["id"] == ID_DO_SEMPRE_ABRIR or dados["texto"] == ROTULO_DO_SEMPRE_ABRIR:
+            janela["sempre"], janela["marcada"] = _centro(dados["caixa"]), no.get("checked") == "true"
+        elif dados["id"] == ID_DO_CONTINUAR and dados["texto"] == ROTULO_DO_CONTINUAR:
+            janela["continuar"] = _centro(dados["caixa"])
+    return janela
+
+
+def _responder_o_abrir_pdf(d, tela, pausa):
+    """
+    A janela "Abrir PDF?" respondida como o Rafael escolheu (P346 2): o "Sempre abrir PDFs baixados" marcado, conferido
+    na tela (até TOQUES_NO_SEMPRE_ABRIR toques, só com a caixa desmarcada), e o Continuar. Sem o Continuar, a janela sai
+    pela tecla voltar, sem escolher nada; o Cancelar, nunca. True com o Continuar tocado.
+    """
+    janela = janela_do_abrir_pdf(tela)
+    for _ in range(TOQUES_NO_SEMPRE_ABRIR):
+        if not janela or not janela["sempre"] or janela["marcada"]:
+            break
+        d.click(*janela["sempre"])
+        pausa(1)
+        janela = janela_do_abrir_pdf(d.dump_hierarchy())
+    if not janela:
+        return False
+    if not janela["continuar"]:
+        d.press("back")
+        pausa(1)
+        return False
+    d.click(*janela["continuar"])
+    pausa(ESPERA_DO_CHROME)
+    return True
+
+
+def documento_aberto_na_frente(xml):
+    """A guia do documento que o Chrome abriu (P346 2) na frente: a barra com o endereço de um arquivo ou de um PDF?"""
+    barra = (texto_da_barra(xml) or "").strip().lower()
+    return bool(barra) and (barra.startswith(ENDERECOS_DE_ARQUIVO) or ".pdf" in barra)
+
+
+def aula_na_frente(xml):
+    """A guia da aula na frente: a página dela (as abas, o Baixar) ou o endereço de uma aula na barra?"""
+    return bool(pagina_da_aula_pronta(xml) or botao_de_baixar(xml)
+                or CAMINHO_DA_AULA.fullmatch(_sem_o_https(texto_da_barra(xml))))
+
+
+def _fechar_o_documento_aberto(d, pausa, espera=ESPERA_DO_PDF):
+    """
+    Depois do documento baixado (P346 2): a janela "Abrir PDF?" respondida (_responder_o_abrir_pdf) e a guia do
+    documento, que o Chrome abre por cima da aula, fechada pela tecla voltar, até VOLTAS_DO_PDF vezes e só com ela (ou
+    o app que o Chrome chamou para o arquivo) na frente. Espera a janela ou a guia até espera s. (a tela, o que houve:
+    PDF_FECHADO, PDF_NAO_ABRIU ou PDF_NAO_FECHOU).
+    """
+    tela = ""
+    for _ in range(max(1, espera // PASSO_DA_ESPERA)):
+        tela, frente = d.dump_hierarchy(), app_da_frente(d)
+        if frente == PACOTE_DO_CHROME and janela_do_abrir_pdf(tela):
+            _responder_o_abrir_pdf(d, tela, pausa)
+            continue
+        if (frente and frente != PACOTE_DO_CHROME) or documento_aberto_na_frente(tela):
+            break
+        pausa(PASSO_DA_ESPERA)
+    else:
+        return tela, PDF_NAO_ABRIU
+    for _ in range(VOLTAS_DO_PDF):
+        d.press("back")
+        pausa(ESPERA_DO_CHROME)
+        if app_da_frente(d) != PACOTE_DO_CHROME:
+            trazer_o_chrome(d, pausa)
+        tela = d.dump_hierarchy()
+        if aula_na_frente(tela):
+            return tela, PDF_FECHADO
+        if not documento_aberto_na_frente(tela):
+            break
+    return tela, PDF_NAO_FECHOU
 
 
 def _saiu_do_login(d, pausa):
@@ -2712,10 +2832,12 @@ def nome_do_documento(caminho, numero):
     return f"documento_{numero}{extensao}"
 
 
-def trazer_o_baixado(d, pasta, numero=1, pausa=None, espera=ESPERA_DO_DOCUMENTO):
+def trazer_o_baixado(d, pasta, numero=1, pausa=None, espera=ESPERA_DO_DOCUMENTO, antes_de_apagar=None):
     """
     O documento que o Chrome baixou depois da marca, trazido à pasta da aula quando para de crescer (duas leituras
     iguais seguidas) e tirado do celular. (nome na pasta, bytes, "") ou (None, bytes, o porquê em palavras fixas).
+    antes_de_apagar: o que fazer com o arquivo ainda no celular, depois de trazido (a guia do documento que o Chrome
+    abre, fechada antes de o arquivo sair: P346 2).
     """
     pausa = pausa or time.sleep
     anterior = None
@@ -2742,8 +2864,13 @@ def trazer_o_baixado(d, pasta, numero=1, pausa=None, espera=ESPERA_DO_DOCUMENTO)
             return None, tamanho, "o documento não veio do celular"
         return nome, tamanho, ""
     finally:
-        _saida(d, ["rm", "-f", remoto, MARCA_DO_CURSO])
-        _saida(d, ["am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + remoto])
+        try:
+            if antes_de_apagar:
+                antes_de_apagar()
+        finally:
+            _saida(d, ["rm", "-f", remoto, MARCA_DO_CURSO])
+            _saida(d, ["am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d",
+                       "file://" + remoto])
 
 
 # A aula sem vídeo guardada como as gravadas, na pasta das aulas (o Claude no papel de aluno: pedidos do Rafael de
@@ -3586,6 +3713,10 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
     marcar_antes_de_baixar(d)
     _saida(d, ["am", "start", "-a", "android.intent.action.VIEW", "-d", endereco, "-p", PACOTE_DO_CHROME])
     tela, app = _pagina_do_link_pronta(d, pausa)
+    if app == PACOTE_DO_CHROME and janela_do_abrir_pdf(tela) and _responder_o_abrir_pdf(d, tela, pausa):
+        # O link que baixa um PDF: a janela respondida como o Rafael escolheu (P346 2), e o documento que o Chrome abre
+        # é a página lida; a volta à aula fecha a guia dele com a do link.
+        tela, app = _pagina_do_link_pronta(d, pausa)
     info["app"] = "chrome" if app == PACOTE_DO_CHROME else "outro app"
     desenhado = app == PACOTE_DO_CHROME and bool(DOCUMENTO_DESENHADO.match(endereco))
     if desenhado:
@@ -3994,14 +4125,24 @@ def rolar_a_pagina(d, sem_embalo=False):
 
 
 def _baixar_o_documento(d, ponto, pasta, pausa):
-    """O documento pelo Baixar do site, trazido ao servidor: ({"nome", "bytes"} ou None, o porquê de não vir)."""
+    """
+    O documento pelo Baixar do site, trazido ao servidor: ({"nome", "bytes", "aberto"} ou None, o porquê de não vir).
+    aberto: o que houve com o documento que o Chrome abre depois de baixado (P346 2), em palavras fixas; a guia dele
+    fecha antes de o arquivo sair do celular, e a que não fecha fica nos casos, para o Claude ver a tela.
+    """
     marcar_antes_de_baixar(d)
     d.click(*ponto)
-    nome, tamanho, porque = trazer_o_baixado(d, pasta, 1, pausa)
+    abertos = []
+    nome, tamanho, porque = trazer_o_baixado(
+        d, pasta, 1, pausa, antes_de_apagar=lambda: abertos.append(_fechar_o_documento_aberto(d, pausa)))
+    tela, aberto = abertos[0] if abertos else ("", "")
+    # A guia que não fechou, ou uma tela que não é a da aula sem a guia reconhecida: a tela vai aos casos.
+    if aberto == PDF_NAO_FECHOU or (aberto == PDF_NAO_ABRIU and not aula_na_frente(tela)):
+        guardar_o_caso(d, aberto, "documento aberto", "fechar a guia do documento")
     if nome:
-        return {"nome": nome, "bytes": tamanho}, ""
+        return {"nome": nome, "bytes": tamanho, "aberto": aberto}, ""
     if porque == GRANDE_DEMAIS:
-        return {"nome": "", "bytes": tamanho, "grande_demais": True}, ""
+        return {"nome": "", "bytes": tamanho, "grande_demais": True, "aberto": aberto}, ""
     return None, porque
 
 
@@ -4892,6 +5033,9 @@ def descrever_a_aula_guardada(info):
         doc = f"documento de {documento['bytes'] // 1024} KB, grande demais, só anotado"
     else:
         doc = f"documento de {documento['bytes'] // 1024} KB"
+    # A guia que o Chrome abre com o documento (P346 2): o registro diz se ela abriu e fechou.
+    if documento and documento.get("aberto") in (PDF_FECHADO, PDF_NAO_FECHOU):
+        doc += f" ({documento['aberto']})"
     slides = f"{info['slides']} slide(s), " if info.get("slides") else ""
     do_documento = f" e {info['links_do_documento']} do documento" if info.get("links_do_documento") else ""
     quebrados = (f", {info['links_quebrados_do_documento']} quebrado(s) no documento"
