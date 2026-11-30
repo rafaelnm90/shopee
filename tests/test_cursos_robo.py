@@ -1472,8 +1472,11 @@ class SiteDoCurso(CelularDoVolume):
                  texto_na_videoaula=False, slides=4, carrossel_volta=False, em_branco=0, branco_ate_voltar=False,
                  edicao_lenta=0, abre_a_edicao=True, edicao_aberta=None, escrita_lenta=0, enderecos=None,
                  sem_a_copia=False, app_do_telegram=False, carregando=0, avisos_no_link=None, mapa_no_link=None,
-                 link_sem_nos=False, telas_do_documento=3, **opcoes):
+                 link_sem_nos=False, telas_do_documento=3, pergunta_do_pdf=False, **opcoes):
         super().__init__(**opcoes)
+        # A janela "Abrir PDF?" do Chrome (30/11/2026) depois do Baixar do documento, por cima da página até a tecla
+        # voltar; o toque com ela aberta fica em toques_no_pdf (nem o Cancelar nem o Continuar são tocados).
+        self.pergunta_do_pdf, self.abrir_pdf, self.toques_no_pdf = pergunta_do_pdf, False, []
         self.telas_do_documento, self.no_documento, self.rolagens_do_documento = telas_do_documento, False, []
         self.enderecos = dict(ENDERECOS_DOS_LINKS if enderecos is None else enderecos)
         self.sem_a_copia, self.app_do_telegram = sem_a_copia, app_do_telegram
@@ -1731,6 +1734,22 @@ class SiteDoCurso(CelularDoVolume):
             return ('<hierarchy rotation="0"><node class="android.widget.EditText" '
                     'resource-id="com.android.chrome:id/search_box_text" clickable="true" text="" content-desc="" '
                     'bounds="[100,540][840,626]" /></hierarchy>')
+        if self.abrir_pdf:
+            # O modal da guia, como no Motorola em 30/11/2026: só a janela, sem nada da página na leitura da tela.
+            return ('<hierarchy rotation="0"><node class="android.widget.FrameLayout" '
+                    'resource-id="com.android.chrome:id/tab_modal_dialog_container" clickable="false" text="" '
+                    'content-desc="" bounds="[0,267][1080,2247]"><node class="android.widget.LinearLayout" '
+                    'resource-id="com.android.chrome:id/modal_dialog_view" clickable="false" text="" '
+                    'content-desc="" bounds="[27,1023][1053,1491]"><node class="android.widget.TextView" '
+                    'resource-id="com.android.chrome:id/title" clickable="false" text="Abrir PDF?" content-desc="" '
+                    'bounds="[90,1070][990,1155]" /><node class="android.widget.CheckBox" '
+                    'resource-id="com.android.chrome:id/modal_dialog_checkbox" clickable="true" '
+                    'text="Sempre abrir PDFs baixados" content-desc="" bounds="[90,1197][990,1281]" /><node '
+                    'class="android.widget.Button" resource-id="com.android.chrome:id/negative_button" '
+                    'clickable="true" text="Cancelar" content-desc="" bounds="[528,1323][759,1449]" /><node '
+                    'class="android.widget.Button" resource-id="com.android.chrome:id/positive_button" '
+                    'clickable="true" text="Continuar" content-desc="" bounds="[780,1323][1011,1449]" /></node>'
+                    '</node></hierarchy>')
         if self.pagina and not self.barra_em_foco:
             endereco, resto = PAGINAS_FORA_DAS_AULAS[self.pagina]
             return ('<hierarchy rotation="0"><node class="android.widget.EditText" '
@@ -1828,6 +1847,9 @@ class SiteDoCurso(CelularDoVolume):
 
     def click(self, x, y):
         self.toques.append((x, y))
+        if self.abrir_pdf:
+            self.toques_no_pdf.append((x, y))
+            return
         if self.menu_do_link:
             if (x, y) == (540, 940) and not self.sem_a_copia:
                 self.copiado = self.enderecos.get(self.menu_do_link, "")
@@ -1855,6 +1877,7 @@ class SiteDoCurso(CelularDoVolume):
         elif (x, y) == (632, 1472) and self._tipo(self.aberta) == "documento" and self.baixa:
             self.baixados.append(("/sdcard/Download/Lista do dia.pdf", 2048))
             self.aviso = self.aviso_do_download
+            self.abrir_pdf = self.pergunta_do_pdf
             if self.baixar_sai:
                 self.pagina = "documento"
         elif (x, y) == (115, 2011) and self._tipo(self.aberta) == "documento":
@@ -1870,6 +1893,9 @@ class SiteDoCurso(CelularDoVolume):
 
     def press(self, tecla):
         self.teclas.append(tecla)
+        if tecla == "back" and self.abrir_pdf:
+            self.abrir_pdf = False
+            return
         if tecla == "back" and self.menu_do_link:
             self.menu_do_link = None
             return
@@ -2368,6 +2394,29 @@ def test_o_explorar_guarda_a_aula_sem_video_aberta(bm, monkeypatch, tmp_path):
     assert pasta.endswith("-c00-a000") and site.baixados == []
     # O guardar abre os links da página, que podem tocar: também de dia, com o celular mudo.
     assert cursos_robo.toca_aula("curso", "guardar")
+
+
+def test_a_janela_abrir_pdf_do_chrome_sai_pela_tecla_voltar_sem_escolher_nada(bm, monkeypatch, tmp_path):
+    # 30/11/2026, das 07:49 às 08:58: depois do Baixar do documento, o Chrome abriu a janela "Abrir PDF?" (o modal da
+    # guia, com o "Sempre abrir PDFs baixados", o Cancelar e o Continuar) por cima da página, e as aulas de documento
+    # ficavam pela metade ("a página da aula saiu da tela depois do Baixar"). Ela sai pela tecla voltar, sem nenhum
+    # toque nela e sem voltar a página, e a aula é guardada com o documento.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    # A mesma aula sem a janela, para comparar (a aula 0 do curso 0, a do teste de dia, abre o link dela nas duas).
+    sem_a_janela = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True)
+    assert cursos_robo.guardar_a_aula_sem_video(sem_a_janela, 0, 0, **SEM_ESPERA)[1]["problema"] == ""
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, pergunta_do_pdf=True)
+    pasta, info = cursos_robo.guardar_a_aula_sem_video(site, 0, 0, **SEM_ESPERA)
+    assert pasta and info["problema"] == "" and info["documento"]["bytes"] > 0
+    assert not site.abrir_pdf and site.toques_no_pdf == [] and site.voltas_da_pagina == 0
+    # Uma tecla voltar a mais que sem a janela, e os mesmos toques.
+    assert site.teclas.count("back") == sem_a_janela.teclas.count("back") + 1
+    assert site.toques == sem_a_janela.toques and site.links_abertos == sem_a_janela.links_abertos
+    # A janela é reconhecida pela leitura da tela; a página da aula sozinha, não.
+    site.abrir_pdf = True
+    assert cursos_robo.folha_do_chrome_na_tela(site.dump_hierarchy())
+    site.abrir_pdf = False
+    assert not cursos_robo.folha_do_chrome_na_tela(site.dump_hierarchy())
 
 
 def _pdf_com_links(*enderecos, comprimido=()):
