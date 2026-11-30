@@ -1648,3 +1648,23 @@ def test_comentarios_pela_faixa_do_painel_no_checkup():
     assert checkup.classificado("shopee_video", "live: comentar")
     assert checkup.classificado("shopee_video", "comentários por dia")
     assert checkup._tipo_da_atividade("live: olhada") == "feed" and checkup._tipo_da_atividade(acao="live") == "feed"
+
+
+def test_a_vez_parada_pelo_codigo_novo_mostra_quando_a_seguinte_ligou():
+    # Item 474 (30/11/2026): a vez do curso que para pelo código trocado no disco (o deploy) deixa a seguinte começar
+    # logo, pelo painel; o checkup mostra em quantos minutos ela ligou, e a que ainda não ligou.
+    import cursos_robo
+    import registro_processos
+    dia = AGORA.strftime("%Y-%m-%d")
+
+    def em(hora):
+        return datetime.strptime(f"{dia} {hora}", "%Y-%m-%d %H:%M").replace(tzinfo=fuso_horario)
+
+    parou = "1 aula(s) gravada(s), 1 guardada(s), 0 pela metade, 0 sem vídeo guardada(s); parou: "
+    noite = (cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_NOITE)
+    registro_processos.registrar(*noite, "concluída", parou + "a madrugada acabou", agora=em("08:00"))
+    registro_processos.registrar(*noite, "ligada", ok=True, agora=em("09:00"))
+    registro_processos.registrar(*noite, "concluída", parou + cursos_robo.CODIGO_NOVO, agora=em("11:09"))
+    registro_processos.registrar(*noite, "ligada", ok=True, agora=em("11:11"))
+    registro_processos.registrar(*noite, "concluída", parou + cursos_robo.CODIGO_NOVO, agora=em("21:40"))
+    assert checkup.vezes_paradas_pelo_codigo_novo(AGORA) == [("11:09", 2), ("21:40", None)]
