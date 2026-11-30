@@ -5061,6 +5061,68 @@ def test_a_vez_que_para_por_outro_motivo_espera_a_volta_de_sempre(noite_do_curso
     assert resumo.endswith("o curso 5 sem a lista das aulas") and not cursos_robo.vez_seguinte_logo()
 
 
+def test_o_olho_no_codigo_ve_o_arquivo_que_o_deploy_trocou(tmp_path):
+    # Pacote do curso de 29/11/2026: a aula 6 do curso 5 foi guardada às 21:54 por uma vez começada antes do deploy das
+    # 20:19, com o limite antigo de 40 telas do documento do link. Entre uma aula e outra, a vez confere se o código que
+    # ela carregou mudou no disco.
+    a, b, c, d = (tmp_path / f"{nome}.py" for nome in "abcd")
+    antes = time.time() - 3600
+    for arquivo in (a, b, c, d):
+        arquivo.write_text("x = 1\n")
+        os.utime(arquivo, (antes, antes))
+    carregados = {str(a), str(b)}
+    olho = cursos_robo.OlhoNoCodigo(arquivos=lambda: set(carregados), comeco=time.time() - 60)
+    assert not olho.mudou()
+    # O módulo que a vez só carrega depois de começar, sem mudar desde antes dela: a cópia na memória é a do disco.
+    carregados.add(str(c))
+    assert not olho.mudou()
+    # O deploy reescreve um arquivo carregado: a vez vê, e vê de novo na conferência seguinte.
+    agora = time.time()
+    os.utime(a, (agora, agora))
+    assert olho.mudou() and olho.mudou()
+    # O módulo carregado depois do começo, com o arquivo trocado depois dele, também conta (a cópia pode ser antiga).
+    tardio = cursos_robo.OlhoNoCodigo(arquivos=lambda: set(carregados) - {str(a)}, comeco=time.time() - 60)
+    assert not tardio.mudou()
+    os.utime(d, (agora, agora))
+    carregados.add(str(d))
+    assert tardio.mudou()
+    # O arquivo que sumiu também.
+    sumiu = cursos_robo.OlhoNoCodigo(arquivos=lambda: {str(b)}, comeco=time.time() - 60)
+    os.remove(b)
+    assert sumiu.mudou()
+
+
+def test_a_vez_para_antes_da_aula_seguinte_quando_o_deploy_troca_o_codigo(noite_do_curso, monkeypatch):
+    # A vez segue com o código que carregou ao começar: a aula 6 do curso 5, guardada por uma vez começada antes do
+    # deploy das 20:19 de 29/11/2026, leu o documento do link só até o limite antigo. Trocado o código no disco, a vez
+    # para antes de abrir a aula seguinte (a que grava não é cortada), e a seguinte começa logo, já com o código novo,
+    # também quando a vez ainda não gravou nada.
+    _lista_no_mapa(4)
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", True)
+    conferencias = []
+
+    class Olho:
+        mudar_na = 2
+
+        def __init__(self, *args, **kwargs):
+            conferencias.clear()
+
+        def mudou(self):
+            conferencias.append(1)
+            return len(conferencias) == Olho.mudar_na
+
+    monkeypatch.setattr(cursos_robo, "OlhoNoCodigo", Olho)
+    resumo = noite_do_curso(_curso_da_noite(), AjudanteNaHora())
+    assert resumo == ("1 aula(s) gravada(s), 1 guardada(s), 0 pela metade, 0 sem vídeo guardada(s); parou: "
+                      + cursos_robo.CODIGO_NOVO)
+    assert noite_do_curso.gravadas == ["Aula um"] and cursos_robo.proxima_aula() == (4, 2)
+    assert cursos_robo.vez_seguinte_logo()
+    Olho.mudar_na = 1
+    resumo = noite_do_curso(_curso_da_noite(), AjudanteNaHora())
+    assert resumo.startswith("0 aula(s) gravada(s)") and resumo.endswith(cursos_robo.CODIGO_NOVO)
+    assert cursos_robo.vez_seguinte_logo()
+
+
 def test_a_noite_que_comeca_com_a_shopee_na_frente_e_a_sessao_vencida(noite_do_curso, monkeypatch):
     # A rodada do robô deixa a Shopee no Eu: o Chrome vem antes da 1ª aula. Com a sessão do site vencida, o login fica
     # fora da gravação (o curso abre antes, mudo e sem o gravador).

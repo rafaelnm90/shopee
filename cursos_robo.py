@@ -4910,11 +4910,64 @@ VEZ_SEGUINTE_VALE = 30 * 60
 
 
 def vez_seguinte_logo(agora=None):
-    """A vez de antes acabou só porque a aula seguinte não cabia no resto dela, há menos de VEZ_SEGUINTE_VALE s?"""
+    """
+    A vez de antes acabou só porque a aula seguinte não cabia no resto dela, ou porque o código dela mudou no disco
+    (CODIGO_NOVO), há menos de VEZ_SEGUINTE_VALE s?
+    """
     estado = estado_da_noite()
     fim = estado.get("fim_da_vez") or ""
     return (curso_o_dia_todo() and bool(estado.get("seguinte_logo")) and bool(fim)
             and fim >= _texto(_agora(agora) - timedelta(seconds=VEZ_SEGUINTE_VALE)))
+
+
+# A vez é um processo só, de até TEMPO_DA_VEZ, e segue com o código que carregou ao começar: o deploy troca os arquivos
+# no disco, não a vez que roda. No pacote do curso de 29/11/2026, a aula 6 do curso 5 foi guardada às 21:54 por uma vez
+# começada antes do deploy das 20:19, com o limite antigo de 40 telas do documento do link (o novo é 200). Antes de
+# abrir cada aula, a vez confere se o código que ela carregou mudou no disco e, mudado, para (CODIGO_NOVO); a seguinte
+# começa logo (vez_seguinte_logo), já com o código novo. Nenhuma aula é cortada no meio.
+CODIGO_NOVO = "o código da gravação mudou no disco (deploy)"
+
+
+def _codigo_carregado():
+    """Os arquivos .py do projeto que este processo carregou (os módulos da pasta do cursos_robo)."""
+    pasta = os.path.dirname(os.path.abspath(__file__))
+    arquivos = set()
+    for modulo in list(sys.modules.values()):
+        arquivo = getattr(modulo, "__file__", None) or ""
+        if arquivo.endswith(".py") and os.path.dirname(os.path.abspath(arquivo)) == pasta:
+            arquivos.add(os.path.abspath(arquivo))
+    return arquivos
+
+
+class OlhoNoCodigo:
+    """
+    O código que a vez carregou, para ela saber, entre uma aula e outra, se o deploy o trocou no disco (mudou). O módulo
+    que ela só carrega depois de começar (o postador, na 1ª aula) conta como trocado se o arquivo dele mudou depois do
+    começo da vez: a cópia na memória pode ser a de antes.
+    """
+
+    def __init__(self, arquivos=None, comeco=None):
+        self._arquivos = arquivos or _codigo_carregado
+        self._comeco_ns = int((time.time() if comeco is None else comeco) * 1e9)
+        self._marcas = {arquivo: self._marca(arquivo) for arquivo in self._arquivos()}
+
+    @staticmethod
+    def _marca(arquivo):
+        try:
+            return os.stat(arquivo).st_mtime_ns
+        except OSError:
+            return None
+
+    def mudou(self):
+        for arquivo in sorted(self._arquivos()):
+            marca = self._marca(arquivo)
+            if arquivo not in self._marcas:
+                self._marcas[arquivo] = marca
+                if marca is None or marca > self._comeco_ns:
+                    return True
+            elif marca != self._marcas[arquivo]:
+                return True
+        return False
 
 
 def pedir_o_celular(quem, agora=None):
@@ -5960,11 +6013,13 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
     (guardar_a_aula_sem_video); da videoaula gravada inteira, a página também é guardada, com o celular mudo
     (_guardar_a_pagina_da_videoaula). A que não fica guardada volta na noite seguinte, e a noite segue para a próxima:
     nenhuma aula é pulada. No curso o dia todo (P332 1), a madrugada é o dia inteiro, em vezes de até TEMPO_DA_VEZ.
-    Devolve o que aconteceu numa frase só com números (vai ao log).
+    O código trocado no disco pelo deploy faz a vez parar antes da aula seguinte (CODIGO_NOVO), e a seguinte começa
+    logo, com ele. Devolve o que aconteceu numa frase só com números (vai ao log).
     """
     import celular_robo
     global _comeco_da_vez
     _comeco_da_vez = _agora()
+    olho_no_codigo = OlhoNoCodigo()
     pausa = pausa or time.sleep
     if conectar is None:
         import postador_shopee_video as ps
@@ -5992,6 +6047,9 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
             ajudante.ligar()
             if ajudante.problema:
                 motivo = ajudante.problema
+                break
+            if olho_no_codigo.mudou():
+                motivo = CODIGO_NOVO
                 break
             if not _madrugada_agora():
                 motivo = "a madrugada acabou"
@@ -6143,10 +6201,11 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
               f"{sem_video} sem vídeo guardada(s); parou: {parada}")
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_NOITE, "concluída", resumo, ok=not ajudante.problema)
     # A vez que não gravou nem guardou nada (a aula da vez não coube nem no começo dela) espera a volta de sempre:
-    # ligada a cada minuto, ela pararia a cada minuto do mesmo jeito.
+    # ligada a cada minuto, ela pararia a cada minuto do mesmo jeito. A que parou pelo código novo, não: a seguinte já
+    # começa com ele.
     _anotar(fim_da_vez=_texto(_agora()),
-            seguinte_logo=bool(curso_o_dia_todo() and motivo == NAO_CABE and (gravadas or sem_video)
-                               and not ajudante.problema))
+            seguinte_logo=bool(curso_o_dia_todo() and not ajudante.problema
+                               and (motivo == CODIGO_NOVO or (motivo == NAO_CABE and (gravadas or sem_video)))))
     return resumo
 
 
