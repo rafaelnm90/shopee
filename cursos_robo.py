@@ -3821,14 +3821,21 @@ JA_LIDO = "já lido inteiro na aula {curso}:{aula}, em {quando} ({telas} tela(s)
 def marca_do_link(endereco):
     """
     A marca (SHA-1) do endereço do link, sem o que não muda a página: os espaços em volta, a caixa do esquema e do
-    site, o "usp" do compartilhar do Google e o /edit, /view ou /preview do documento do Google.
+    site, o "usp" do compartilhar do Google, o /edit, /view ou /preview do documento do Google e, no documento de
+    texto do Google, a aba ("tab"): no Chrome do celular, o documento abre inteiro com qualquer aba (as aulas "Dia N"
+    do curso 5 levam ao mesmo documento, cada uma com a sua aba, e as leituras de 30/11/2026 deram o mesmo texto, com
+    as mesmas 121 telas).
     """
     partes = urllib.parse.urlsplit((endereco or "").strip())
     site, caminho = partes.netloc.lower(), partes.path
+    fora = {"usp"}
     if site == "docs.google.com":
         caminho = re.sub(r"(/d/[^/]+)/(?:edit|view|preview)/?$", r"\1", caminho)
+        if caminho.startswith("/document/"):
+            fora.add("tab")
     consulta = urllib.parse.urlencode([(chave, valor) for chave, valor in
-                                       urllib.parse.parse_qsl(partes.query, keep_blank_values=True) if chave != "usp"])
+                                       urllib.parse.parse_qsl(partes.query, keep_blank_values=True)
+                                       if chave not in fora])
     normal = urllib.parse.urlunsplit((partes.scheme.lower(), site, caminho, consulta, partes.fragment))
     return hashlib.sha1(normal.encode("utf-8")).hexdigest()
 

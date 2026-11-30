@@ -2724,9 +2724,12 @@ def test_a_marca_do_link_ignora_so_o_que_nao_muda_a_pagina():
     base = "https://docs.google.com/document/d/ABC123?tab=t.0"
     assert marca(base) == marca(" https://DOCS.google.com/document/d/ABC123/edit?tab=t.0&usp=sharing ")
     assert marca("https://docs.google.com/document/d/ABC123/view") == marca("https://docs.google.com/document/d/ABC123")
-    # Outra aba, outro trecho ou outro documento é outra página.
-    assert marca(base) != marca("https://docs.google.com/document/d/ABC123?tab=t.1")
+    # Outra aba do mesmo documento de texto do Google é a mesma leitura: no Chrome do celular, ele abre inteiro com
+    # qualquer aba (30/11/2026). Outro trecho, outro documento ou a aba de outro site é outra página.
+    assert marca(base) == marca("https://docs.google.com/document/d/ABC123?tab=t.1")
+    assert marca(base) == marca("https://docs.google.com/document/d/ABC123/edit")
     assert marca(base) != marca(base + "#heading=h.dia2")
+    assert marca("https://exemplo.com/pagina?tab=1") != marca("https://exemplo.com/pagina?tab=2")
     assert marca(base) != marca("https://docs.google.com/document/d/XYZ789?tab=t.0")
     assert marca("https://videos.exemplo.com/assistir?v=1") != marca("https://videos.exemplo.com/assistir?v=2")
     assert len(marca(base)) == 40
