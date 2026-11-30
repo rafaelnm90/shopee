@@ -217,7 +217,12 @@ async def religar_a_vez_do_curso():
     A cada minuto: a vez do curso que acabou só porque a aula seguinte não cabia no resto dela ganha a seguinte logo
     (cursos_robo.vez_seguinte_logo), sem esperar a volta do agendador do robô, com que o celular ficava até 15 min
     parado na página do curso (pedido do Rafael, 29/11/2026). Com qualquer outro fim, a vez espera a volta de sempre.
+    Antes, a Saúde do Vídeo do dia com o robô pausado pelo curso (saude_do_dia_no_curso, P348 2).
     """
+    try:
+        await saude_do_dia_no_curso()
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] A Saúde do dia no curso não saiu: {type(e).__name__}")
     if not cursos_robo.vez_seguinte_logo():
         return False
     try:
@@ -225,6 +230,60 @@ async def religar_a_vez_do_curso():
     except Exception as e:
         logger.warning(f"⚠️ [Curso] A vez seguinte da gravação não ligou: {type(e).__name__}")
         return False
+
+
+# A Saúde do Vídeo do dia com o robô pausado pelo curso (P348 2, 30/11/2026: DECISOES.md, Shopee Vídeo): de manhã, o
+# vigia de 1 min pede o celular à vez do curso entre uma aula e outra; parada a vez (nenhuma aula é cortada), o robô lê
+# só a Saúde numa rodada própria, e a vez seguinte liga logo depois. A tarefa da leitura fica guardada aqui: o vigia não
+# espera por ela.
+_saude_no_curso = None
+PROCESSO_DA_SAUDE_NO_CURSO = "saúde do dia no curso"
+
+
+async def saude_do_dia_no_curso(agora=None):
+    """
+    Com a Saúde do dia pendente no curso (robo.saude_no_curso_pendente), pede o celular à vez que grava, que para antes
+    da aula seguinte; com a vez parada, a leitura sai numa rodada do robô, e a vez seguinte liga depois dela. Sem a
+    leitura pendente, o pedido que sobrou sai. True quando a leitura saiu agora.
+    """
+    global _saude_no_curso
+    if _saude_no_curso is not None and not _saude_no_curso.done():
+        return False
+    if not robo.saude_no_curso_pendente(ler_config(), agora):
+        if cursos_robo.pedido_entre_as_aulas():
+            cursos_robo.soltar_o_pedido_entre_as_aulas()
+        return False
+    novo = not cursos_robo.pedido_entre_as_aulas()
+    cursos_robo.pedir_entre_as_aulas(agora)
+    if await _comando("systemctl", "is-active", "--quiet", UNIDADE_DO_CURSO) == 0:
+        # A vez grava: a aula da vez acaba inteira, e a vez para antes da seguinte.
+        if novo:
+            registro_processos.registrar("shopee_video", PROCESSO_DA_SAUDE_NO_CURSO, "pedida entre as aulas",
+                                         ok=None, agora=agora)
+        return False
+    if robo_ocupado():
+        return False
+    robo.anotar_a_saude_no_curso(agora)
+    _saude_no_curso = asyncio.create_task(_ler_a_saude_e_voltar_ao_curso())
+    return True
+
+
+async def _ler_a_saude_e_voltar_ao_curso():
+    """A rodada que lê só a Saúde (--saude-no-curso); depois, o celular volta ao curso, e a vez seguinte liga."""
+    antes = robo.ler_estado().get("saude_lida_em") or ""
+    try:
+        await rodar_robo("--saude-no-curso")
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] A rodada da Saúde do dia no curso falhou: {type(e).__name__}")
+    finally:
+        cursos_robo.soltar_o_pedido_entre_as_aulas()
+    lida = (robo.ler_estado().get("saude_lida_em") or "") > antes
+    registro_processos.registrar("shopee_video", PROCESSO_DA_SAUDE_NO_CURSO, "lida" if lida else "não lida",
+                                 ok=lida)
+    try:
+        await ligar_a_noite_do_curso()
+    except Exception as e:
+        logger.warning(f"⚠️ [Curso] A vez seguinte da gravação não ligou: {type(e).__name__}")
 
 
 async def ligar_o_ajudante_do_curso():

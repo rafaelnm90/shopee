@@ -1848,6 +1848,49 @@ def test_a_vez_do_curso_que_acabou_porque_a_aula_nao_cabia_liga_a_seguinte_no_mi
     assert rodar(sv.religar_a_vez_do_curso()) and ligadas == [True]
 
 
+def test_a_saude_do_dia_no_curso_espera_o_fim_da_aula_e_a_vez_seguinte_liga_depois(bm, monkeypatch):
+    # P348 2 (30/11/2026): pausado pelo curso, o robô lê a Saúde do Vídeo do dia de manhã, entre uma aula e outra. Com
+    # a vez gravando, o vigia de 1 min só pede o celular (nenhuma aula é cortada) e nenhuma vez nova começa; com a vez
+    # parada, a leitura sai numa rodada própria, e a vez seguinte liga logo depois dela.
+    from conftest import consultar
+    sv = _painel(bm)
+    monkeypatch.setattr(sv, "_saude_no_curso", None)
+    monkeypatch.setattr(sv.robo, "saude_no_curso_pendente", lambda config, agora=None: True)
+    rodadas, ligadas = [], []
+
+    async def rodar_robo(*argumentos):
+        rodadas.append(argumentos)
+        sv.robo.gravar_estado(saude_lida_em="2026-11-30 08:05:00")
+
+    async def ligar():
+        ligadas.append(sv.cursos_robo.pedido_entre_as_aulas())
+        return True
+
+    monkeypatch.setattr(sv, "rodar_robo", rodar_robo)
+    monkeypatch.setattr(sv, "ligar_a_noite_do_curso", ligar)
+
+    async def vigiar():
+        saiu = await sv.saude_do_dia_no_curso()
+        if sv._saude_no_curso is not None:
+            await sv._saude_no_curso
+        return saiu
+
+    def ultimo_registro():
+        return consultar("SELECT resultado FROM registro_processos WHERE processo = ? ORDER BY id DESC LIMIT 1",
+                         sv.PROCESSO_DA_SAUDE_NO_CURSO)
+
+    _comandos(sv, monkeypatch, voltas_ativa=1)
+    assert not rodar(vigiar()) and rodadas == [] and sv.cursos_robo.pedido_entre_as_aulas()
+    assert not sv.cursos_robo.pode_comecar_a_noite() and ultimo_registro() == ("pedida entre as aulas",)
+    # Parada a vez (a unidade do curso não está mais ativa), a leitura sai; depois dela, o pedido sai e a vez liga.
+    assert rodar(vigiar()) and rodadas == [("--saude-no-curso",)]
+    assert ligadas == [False] and not sv.cursos_robo.pedido_entre_as_aulas() and ultimo_registro() == ("lida",)
+    # Sem a leitura pendente (lida, ou fora da manhã), o pedido que sobrou sai e nada roda.
+    monkeypatch.setattr(sv.robo, "saude_no_curso_pendente", lambda config, agora=None: False)
+    sv.cursos_robo.pedir_entre_as_aulas()
+    assert not rodar(vigiar()) and not sv.cursos_robo.pedido_entre_as_aulas() and len(rodadas) == 1
+
+
 def test_a_rodada_dos_15_min_liga_a_gravacao_do_curso(bm, monkeypatch):
     sv = _painel(bm)
     ligadas = []

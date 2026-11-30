@@ -85,6 +85,8 @@ LUGARES_POR_ROBO = 5
 # As chaves do robo_shopee_video (sem importá-lo, que traz a IA e o celular junto; o
 # tests/test_checkup.py confere que são as mesmas). O robô começa pausado.
 CHAVE_CONFIG_SV, CHAVE_DIA_SV = "shopee_video", "shopee_video_robo_dia"
+# O estado do robô (a última leitura da Saúde do Vídeo, entre outras coisas).
+CHAVE_ESTADO_SV = "shopee_video_robo"
 # A folga depois do fim da suspensão (a mesma do robo_shopee_video.FOLGA_DA_SUSPENSAO).
 FOLGA_DA_SUSPENSAO_SV = timedelta(minutes=15)
 # Os Rascunhos por Dia do robô e os Vídeos por Dia do assistente que valem enquanto o Rafael não
@@ -374,9 +376,18 @@ def vezes_paradas_pelo_codigo_novo(agora=None):
     com os minutos até a vez seguinte ligar: a seguinte devia começar logo, pelo painel, a cada minuto, e a aula
     seguinte à parada de 30/11/2026 só foi guardada 29 min depois. [(HH:MM da parada, minutos ou None sem a seguinte)].
     """
+    return vezes_paradas_por(cursos_robo.CODIGO_NOVO, agora)
+
+
+def vezes_paradas_por(motivo, agora=None):
+    """
+    As vezes do curso que pararam por esse motivo nas últimas 24 h, com os minutos até a vez seguinte ligar: também as
+    paradas entre as aulas para a Saúde do Vídeo do dia (cursos_robo.ENTRE_AS_AULAS, P348 2), em que a seguinte liga
+    depois da leitura. [(HH:MM da parada, minutos ou None sem a seguinte)].
+    """
     desde = _momento(_agora(agora) - timedelta(hours=24))
     linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_NOITE, desde)
-    parada = "parou: " + cursos_robo.CODIGO_NOVO
+    parada = "parou: " + motivo
     vezes = []
     for indice, (momento, _processo, resultado, detalhe, _origem) in enumerate(linhas):
         if resultado != "concluída" or parada not in (detalhe or ""):
@@ -432,7 +443,7 @@ SEM_META = {
     ("bot_mestre", "link da isca pedido pelo Claude"),
     ("bot_mestre", "pausa automática"),
     ("curso", "aula do curso"), ("curso", "noite do curso"), ("curso", "tela do celular"),
-    ("curso", "ajudante do curso"),
+    ("curso", "ajudante do curso"), ("shopee_video", "saúde do dia no curso"),
     ("bot_mestre", "relatório semanal de vendas"),
     ("bot_mestre", "postagem "), ("bot_mestre", "rotina "),
     ("divulgacao", "envio ("), ("divulgacao", "verificação semanal do Grupo Público"),
@@ -1092,6 +1103,34 @@ def linha_das_faixas(robo_sv):
     return " | ".join(partes)
 
 
+def saude_no_curso_da_shopee_video(config, agora=None):
+    """
+    Com o robô pausado pelo curso o dia todo, a Saúde do Vídeo do dia, que ele lê de manhã entre uma aula e outra
+    (P348 2): {"lida": "HH:MM" ou "", "tentada": "HH:MM" ou ""} de hoje; None fora da pausa do curso.
+    """
+    if not (cursos_robo.curso_o_dia_todo() and config.get("robo_pausado", True)
+            and config.get("robo_pausa_motivo") == cursos_robo.MOTIVO_DA_PAUSA):
+        return None
+    estado = db.ler_config(CHAVE_ESTADO_SV, {}) or {}
+    hoje = _agora(agora).strftime("%Y-%m-%d")
+
+    def de_hoje(campo):
+        momento = estado.get(campo) or ""
+        return momento[11:16] if momento.startswith(hoje) else ""
+    return {"lida": de_hoje("saude_lida_em"), "tentada": de_hoje("saude_tentada_em")}
+
+
+def _linha_da_saude_no_curso(saude):
+    """A linha da Saúde do Vídeo do dia no curso (P348 2); vazia fora da pausa do curso."""
+    if saude is None:
+        return ""
+    if saude["lida"]:
+        return f"Saúde do Vídeo do dia no curso (P348 2): lida às {saude['lida']}"
+    if saude["tentada"]:
+        return f"Saúde do Vídeo do dia no curso (P348 2): tentada às {saude['tentada']}, sem ler"
+    return "Saúde do Vídeo do dia no curso (P348 2): ainda não lida hoje"
+
+
 def robo_da_shopee_video(agora=None):
     """Plano de hoje, rascunhos salvos hoje e as tentativas ruins das últimas 24 h (ação, resultado, passo)."""
     agora = _agora(agora)
@@ -1145,7 +1184,8 @@ def robo_da_shopee_video(agora=None):
             "pontos": pontos, "faixa": faixa, "faixa_do_assistente": faixa_do_assistente,
             "feito_com": plano.get("feito_com") if plano.get("data") == hoje else None,
             "postados": postados, "canal_parados": pedidos_do_canal.parados(ESPERA_DO_CANAL, agora),
-            "do_canal_no_viral": do_canal, "celular_fora": celular_fora(agora)}
+            "do_canal_no_viral": do_canal, "celular_fora": celular_fora(agora),
+            "saude_no_curso": saude_no_curso_da_shopee_video(config, agora)}
 
 
 # A medição dos produtos a mais da Shopee Vídeo (P73) conta desde o dia em que eles entraram
@@ -2237,6 +2277,11 @@ def pontos_de_atencao(erros, logs, filas, robo_sv, baixados, backup, agora=None,
     if robo_sv["ativo"] and not robo_sv.get("suspenso") and robo_sv.get("atrasados"):
         pontos.append(f"Robô da Shopee Vídeo: {robo_sv['atrasados']} aprovado(s) passaram da hora de ir ao ar "
                       f"(o mais atrasado há {robo_sv['minutos_de_atraso']} min)")
+    # Pausado pelo curso, a Saúde do Vídeo do dia sai de manhã, entre uma aula e outra (P348 2).
+    saude = robo_sv.get("saude_no_curso")
+    if saude is not None and not saude["lida"] and agora.hour >= HORA_PARA_COBRAR:
+        pontos.append("Robô da Shopee Vídeo: a Saúde do Vídeo do dia não foi lida no curso (P348 2)"
+                      + (f"; tentada às {saude['tentada']}" if saude["tentada"] else ""))
     if robo_sv.get("celular_fora"):
         horas, motivo, quando = robo_sv["celular_fora"]
         pontos.append(f"Celular do robô da Shopee Vídeo: sem conexão há {horas} h (a última reconexão, às {quando}, "
@@ -2426,6 +2471,9 @@ def main():
     for hora, minutos in vezes_paradas_pelo_codigo_novo(agora):
         print(f"curso: vez parada pelo código novo às {hora}; "
               + (f"a seguinte ligou {minutos} min depois" if minutos is not None else "a seguinte ainda não ligou"))
+    for hora, minutos in vezes_paradas_por(cursos_robo.ENTRE_AS_AULAS, agora):
+        print(f"curso: vez parada entre as aulas para a Saúde do Vídeo do dia às {hora}; "
+              + (f"a seguinte ligou {minutos} min depois" if minutos is not None else "a seguinte ainda não ligou"))
 
     print("\n== Metas do dia (esperado × feito em 24 h)")
     for robo, processo, esperado, feito, minimo in metas_do_dia(processos):
@@ -2532,6 +2580,8 @@ def main():
     # O caso completo de cada falha fica cifrado para o Claude (casos_robo.yml exportar) e
     # sai depois de analisado (casos_robo.yml apagar).
     print(f"Casos guardados para o checkup do Claude: {len(casos_robo.casos())}")
+    if _linha_da_saude_no_curso(robo_sv.get("saude_no_curso")):
+        print(_linha_da_saude_no_curso(robo_sv.get("saude_no_curso")))
     fora = robo_sv.get("celular_fora")
     print("Celular do robô: " + (f"sem conexão há {fora[0]} h (a última reconexão, às {fora[2]}, falhou: {fora[1]})"
                                  if fora else f"nenhuma queda de mais de "
