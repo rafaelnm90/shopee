@@ -2745,21 +2745,22 @@ def test_exemplo_da_capa_usa_o_proximo_video_e_a_vantagem_da_ia(monkeypatch):
 
 
 def test_frase_curta_da_capa_vem_da_ia_e_a_longa_fica_de_fora_sem_ser_cortada(monkeypatch):
-    # Escolhas do Rafael (30/10, P106, e 02/11, P122): a IA escreve só para a capa uma frase de 2
-    # a 4 palavras, até 20 letras, que sai em letra grande; a maior que isso não é cortada
+    # Escolhas do Rafael (30/10, P106; 02/11, P122; 30/11, P345 1): a IA escreve só para a capa uma
+    # frase de 2 a 5 palavras, até 24 letras, que sai em letra grande; a maior que isso não é cortada
     # (perderia o sentido) e, sem a certa nem na 2ª vez (aqui a IA não responde), a capa vai com
-    # a vantagem.
+    # o nome do produto.
     import api_gemini
     respostas = iter([
         '{"nome": "Cubo", "vantagem": "Estimula o desenvolvimento do bebê", "capa": "Cubo que estimula"}',
-        '{"nome": "Cubo", "vantagem": "Estimula o desenvolvimento do bebê", "capa": "Cubo que estimula o bebê"}'])
+        '{"nome": "Cubo", "vantagem": "Estimula o desenvolvimento do bebê", '
+        '"capa": "Cubo que estimula o bebê todo dia"}'])
 
     async def analisar(video, prompt, imagens=None):
         return next(respostas)
 
     monkeypatch.setattr(api_gemini, "analisar_video_gemini", analisar)
     monkeypatch.setattr(edicao_video, "_revisar_ortografia", lambda textos: textos)
-    assert '"capa"' in edicao_video.PROMPT_DOS_TEXTOS and "até 20 caracteres" in edicao_video.PROMPT_DOS_TEXTOS
+    assert '"capa"' in edicao_video.PROMPT_DOS_TEXTOS and "até 24 caracteres" in edicao_video.PROMPT_DOS_TEXTOS
     curta = edicao_video.textos_da_tela("v.mp4", "Cubo")
     assert curta["capa"] == "Cubo que estimula" and edicao_video.frase_da_capa(curta) == "Cubo que estimula"
     assert "capa_de_novo" not in curta
@@ -2767,7 +2768,7 @@ def test_frase_curta_da_capa_vem_da_ia_e_a_longa_fica_de_fora_sem_ser_cortada(mo
     # Sem a curta nem na 2ª vez, o nome do produto (P131).
     assert "capa" not in longa and edicao_video.frase_da_capa(longa) == "Cubo"
     assert (longa["capa_de_novo"], longa["sem_a_capa"]) == (edicao_video.LONGA_DEMAIS, edicao_video.SEM_FRASE)
-    assert edicao_video.MAXIMOS_DOS_TEXTOS["capa"] == edicao_video.MAXIMO_DA_CAPA == 20
+    assert edicao_video.MAXIMOS_DOS_TEXTOS["capa"] == edicao_video.MAXIMO_DA_CAPA == 24
 
 
 def _ia_dos_textos(monkeypatch, resposta_do_video, frases_de_novo):
@@ -2795,22 +2796,22 @@ def _ia_dos_textos(monkeypatch, resposta_do_video, frases_de_novo):
 
 def test_frase_da_capa_longa_demais_volta_a_ia_uma_vez_com_o_tamanho(monkeypatch):
     # No print da grade de 02/11 (16:06), a capa "Remove bolinhas de tecido" não dizia o que era o
-    # produto (P122): a frase da IA passou de 20 letras e a capa foi com a vantagem. Agora a frase
+    # produto (P122): a frase da IA passou do limite e a capa foi com a vantagem. Agora a frase
     # que não segue a regra volta à IA uma vez, só ela, dizendo o que estava errado.
     import json
     pedidos = _ia_dos_textos(monkeypatch, json.dumps({
         "nome": "Removedor de Bolinhas", "vantagem": "Remove bolinhas de tecido",
-        "capa": "Removedor de bolinhas"}), ['"Removedor sem fio."'])
+        "capa": "Removedor de bolinhas de roupa"}), ['"Removedor sem fio."'])
     textos = edicao_video.textos_da_tela("v.mp4", "Removedor")
     assert textos["capa"] == "Removedor sem fio" and edicao_video.frase_da_capa(textos) == "Removedor sem fio"
     assert textos["capa_de_novo"] == edicao_video.LONGA_DEMAIS and "sem_a_capa" not in textos
     assert len(pedidos) == 1
     # O pedido diz o produto, a vantagem e o tamanho da de antes.
-    for pedaco in ("Removedor de Bolinhas", "Remove bolinhas de tecido", "tem 21 caracteres, mais que 20",
-                   "começa pelo que é o produto", "até 20 caracteres"):
+    for pedaco in ("Removedor de Bolinhas", "Remove bolinhas de tecido", "tem 30 caracteres, mais que 24",
+                   "o nome do produto como o comprador procura", "até 24 caracteres", "Nunca o nome de uma marca"):
         assert pedaco in pedidos[0], pedaco
     assert edicao_video.registro_da_frase(textos, textos["capa"]) == (
-        "curta na 2ª vez", "a 1ª: mais de 20 letras; 17 letras", True)
+        "curta na 2ª vez", "a 1ª: mais de 24 letras; 17 letras", True)
 
 
 def test_frase_da_capa_sem_dizer_o_que_e_o_produto_volta_a_ia(monkeypatch):
@@ -2828,14 +2829,14 @@ def test_frase_da_capa_sem_dizer_o_que_e_o_produto_volta_a_ia(monkeypatch):
 def test_sem_a_frase_certa_nem_na_2a_vez_a_capa_vai_com_o_nome_e_o_registro_diz_por_que(monkeypatch):
     import json
     _ia_dos_textos(monkeypatch, json.dumps({
-        "nome": "Removedor de Bolinhas", "vantagem": "Remove bolinhas de tecido", "capa": "Removedor de bolinhas"}),
-        ["Removedor de bolinhas elétrico"])
+        "nome": "Removedor de Bolinhas", "vantagem": "Remove bolinhas de tecido",
+        "capa": "Removedor de bolinhas de roupa"}), ["Removedor de bolinhas elétrico"])
     textos = edicao_video.textos_da_tela("v.mp4", "Removedor")
     # Escolha do Rafael (02/11, P131 1): sem a frase certa nem na 2ª vez, o nome do produto, que diz o
     # que ele é; sem o nome, a vantagem.
     assert "capa" not in textos and edicao_video.frase_da_capa(textos) == "Removedor de Bolinhas"
     assert edicao_video.registro_da_frase(textos, edicao_video.frase_da_capa(textos)) == (
-        "o nome (sem a curta)", "a 1ª: mais de 20 letras; a 2ª: mais de 20 letras; 21 letras", None)
+        "o nome (sem a curta)", "a 1ª: mais de 24 letras; a 2ª: mais de 24 letras; 21 letras", None)
     sem_nome = {"vantagem": "Remove bolinhas de tecido", "capa_de_novo": edicao_video.SEM_FRASE,
                 "sem_a_capa": edicao_video.SEM_FRASE}
     assert edicao_video.frase_da_capa(sem_nome) == "Remove bolinhas de tecido"
@@ -2867,27 +2868,44 @@ def test_frase_da_capa_comeca_pelo_que_e_o_produto():
     for frase, nome in (("Melhor visibilidade", "Viseira para Carro"), ("Conforto e estilo", "Tênis Infantil"),
                         ("Bolsa de praia", "Bolinhas de Gel"), ("Caimento impecável", "Calça Jeans")):
         assert not edicao_video.comeca_pelo_produto(frase, nome), (frase, nome)
-    # De 2 a 4 palavras, até 20 letras.
+    # De 2 a 5 palavras, até 24 letras (P345 1).
     assert edicao_video.por_que_a_frase_nao_serve("Removedor", "Removedor") == edicao_video.FORA_DAS_PALAVRAS
+    serve = edicao_video.por_que_a_frase_nao_serve
+    assert serve("Kit de 3 a 5 potes", "Kit de Potes") == edicao_video.FORA_DAS_PALAVRAS
+    assert serve("Kit 3 travessas de vidro", "Kit Travessas de Vidro") == ""
+    assert serve("Kit 3 travessas de vidros", "Kit Travessas") == edicao_video.LONGA_DEMAIS
     assert edicao_video.por_que_a_frase_nao_serve("Calça que modela bem demais", "Calça") == edicao_video.LONGA_DEMAIS
     assert edicao_video.por_que_a_frase_nao_serve("", "Calça") == edicao_video.SEM_FRASE
     assert edicao_video.por_que_a_frase_nao_serve("Calça que modela", "Calça Jeans") == ""
 
 
-def test_frase_da_capa_diz_o_que_e_o_produto_e_a_vantagem():
-    # Escolha do Rafael (02/11, P122 1): no print da grade, a capa da calça só com a vantagem
-    # ("Caimento impecável") não dizia o que era o produto. A frase da capa começa pelo que é o
-    # produto e traz a vantagem, em letra grande, até 20 letras como antes.
+def test_frase_da_capa_e_o_nome_como_o_comprador_procura_e_a_vantagem_so_se_couber():
+    # Escolha do Rafael (30/11, P345 1, do vídeo dele das 07:58 com a grade do Perfil): com o produto e a
+    # vantagem em até 20 letras (P122), a IA cortava o que diz o tipo ("Aquecedor rápido" num aquecedor de
+    # mamadeira parecia de ambiente). A capa diz o nome do produto como o comprador procura, o tipo e para
+    # que serve, até 24 letras; a vantagem só entra se couber; nunca o nome de uma marca.
     for prompt in (edicao_video.prompt_dos_textos("Calça"), edicao_video._CAPA_NO_PROMPT):
-        assert "começa pelo que é o produto e traz a vantagem que o vídeo mostra" in prompt
-        assert "a mesma vantagem em poucas palavras" not in prompt and "até 20 caracteres" in prompt
-    # Os exemplos que a IA recebe cabem no limite e no retângulo da frase, em letra grande (com a frase
-    # no meio, P198 1, a de quase 20 letras um pouco menor).
+        for pedaco in ("o nome do produto como o comprador procura na Shopee", "diz o tipo e para que serve",
+                       "só entra depois do nome, se ainda couber", "nunca o nome de uma marca",
+                       "de 2 a 5 palavras e até 24 caracteres"):
+            assert pedaco in prompt, pedaco
+        assert "começa pelo que é o produto e traz a vantagem" not in prompt
+    assert "Nunca o nome de uma marca" in edicao_video.PROMPT_DA_FRASE_DA_CAPA
+    # Os exemplos que a IA recebe seguem a regra e cabem no retângulo da frase em letra grande; o nome com
+    # a vantagem a mais, sem caber nas 24 letras, encolheria a letra quase pela metade.
     esquerda, cima, direita, baixo = edicao_video.lugar_das_letras_na_grade()
-    for exemplo in ("Calça que modela", "Travessas 3 tamanhos", "Copo sempre gelado"):
-        assert f'"{exemplo}"' in edicao_video._CAPA_NO_PROMPT and len(exemplo) <= edicao_video.MAXIMO_DA_CAPA
-        fonte, _linhas = edicao_video._quebra_da_grade(exemplo, _fonte_da_capa(), direita - esquerda, baixo - cima)
-        assert fonte.size >= 70, exemplo
+    largura, altura = direita - esquerda, baixo - cima
+    for exemplo, nome in (("Aquecedor de mamadeira", "Aquecedor de Mamadeira"), ("Serra mármore", "Serra Mármore"),
+                          ("Caixa de som com luzes", "Caixa de Som"), ("Mop giratório que seca", "Mop Giratório")):
+        assert f'"{exemplo}"' in edicao_video._CAPA_NO_PROMPT, exemplo
+        assert f'"{exemplo}"' in edicao_video.PROMPT_DA_FRASE_DA_CAPA, exemplo
+        assert edicao_video.por_que_a_frase_nao_serve(exemplo, nome) == "", exemplo
+        fonte, linhas = edicao_video._quebra_da_grade(exemplo, _fonte_da_capa(), largura, altura)
+        assert len(linhas) <= 2 and fonte.size >= 60, exemplo
+    fonte, _linhas = edicao_video._quebra_da_grade("Kit 3 travessas de vidro", _fonte_da_capa(), largura, altura)
+    assert fonte.size >= 56
+    fonte, _linhas = edicao_video._quebra_da_grade("Aquecedor de mamadeira rápido", _fonte_da_capa(), largura, altura)
+    assert fonte.size < 50
 
 
 def test_capa_vai_com_a_frase_curta_e_sem_ela_com_o_nome(monkeypatch, tmp_path):
