@@ -123,6 +123,23 @@ def test_prompt_leva_as_regras_do_gem_e_as_diretrizes():
     assert "**Integridade.**" in prompt and "Só entram os produtos que o criador vinculou" in prompt
 
 
+def test_o_titulo_pede_as_palavras_da_busca_no_nome_e_nas_hashtags_sem_marca():
+    # Escolha do Rafael (29/11/2026, P341): a IA escolhe as palavras que o comprador busca, sem copiar o nome do post,
+    # e as hashtags seguem as regras de marca de sempre. O resto do título fica como antes.
+    for prompt in (asv.montar_prompt("Potes de vidro"), asv.montar_prompt(leves=True),
+                   asv.montar_prompt("Potes de vidro", cupom="o frete grátis do vídeo")):
+        assert asv.BUSCA_NO_TITULO in prompt
+        titulo, pedido = prompt.index('"titulo": o Título'), prompt.index("Escolha as palavras")
+        assert titulo < pedido < prompt.index('"comentario": uma')
+        assert "entre 130 e 150 caracteres" in prompt and "Stanley" in prompt
+    busca = asv.BUSCA_NO_TITULO
+    assert "as palavras certas que o comprador digita para achar este produto" in busca
+    assert "pelo que o vídeo mostra" in busca and "só ajuda a identificar o produto" in busca
+    for regra in ("marca", "logo", "personagem", "nome de loja", "termo genérico"):
+        assert regra in busca
+    assert "{" not in busca and "}" not in busca
+
+
 def test_le_o_json_da_ia_mesmo_com_texto_em_volta():
     texto = ('```json\n{"violacao": false, "motivo": "", "titulo": "Garrafa Térmica 🧊 #garrafa", '
              '"comentario": "Mantém gelado o dia todo #casa"}\n```')

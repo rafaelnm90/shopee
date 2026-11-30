@@ -7,7 +7,8 @@ Para cada vídeo:
   ainda tem o arquivo e não foi mandado;
 - a IA (Gemini) assiste ao vídeo com o prompt do Gem "Shopee Vídeo" do Rafael,
   adaptado, e com o resumo das diretrizes (diretrizes_shopee_video.md): devolve o
-  título (130 a 150 caracteres, sem marca; curto, é pedido mais uma vez), o texto do
+  título (130 a 150 caracteres, sem marca, com as palavras que o comprador busca no nome
+  e nas hashtags; curto, é pedido mais uma vez), o texto do
   comentário e se viu violação. Vídeo com violação não é mandado; o Rafael recebe o motivo;
 - os produtos saem do link do post: link de produto vira nome, preço e comissão pela
   API de afiliado; link de vídeo da Shopee Vídeo não diz os produtos, e o Rafael os
@@ -130,7 +131,7 @@ volume de busca, escolhidas para a visibilidade e a venda deste produto (ex.: Va
 Dobrável #varal #varaldechao #organizacao #roupas). O total (título + emojis + hashtags) deve \
 ter obrigatoriamente entre {titulo_min} e {titulo_max} caracteres, preenchendo o espaço ao \
 máximo sem passar do limite.
-
+{busca_no_titulo}
 "comentario": uma Descrição Estratégica para o comentário, para persuadir o cliente e \
 impulsionar o vídeo (SEO e copy de vendas), com obrigatoriamente entre 400 e 450 caracteres \
 no total (texto + hashtags), terminando com um rodapé de 5 a 10 hashtags complementares \
@@ -160,6 +161,18 @@ diretrizes (menor de idade bebendo, incentivo ao consumo excessivo, glorificar a
 
 {produto}Diretrizes da Shopee Vídeo:
 {diretrizes}"""
+
+# As palavras do nome do produto e das hashtags do título são as que o comprador digita na busca da Shopee para achar o
+# produto, escolhidas pela IA pelo que o vídeo mostra (o nome do post só ajuda a identificar o produto), e as hashtags
+# seguem as regras do título: sem marca nem nada do tipo, com o termo genérico. Vale no robô, no modo assistente e no
+# grupo dos amigos. Escolha do Rafael (29/11/2026, P341): DECISOES.md, Shopee Vídeo.
+BUSCA_NO_TITULO = (
+    "\nEscolha as palavras do nome do produto e das hashtags pensando na busca da Shopee, como um especialista em "
+    "busca: as palavras certas que o comprador digita para achar este produto (o nome pelo qual ele é mais procurado, "
+    "os sinônimos e as buscas mais longas dele), pelo que o vídeo mostra do produto. O nome do post, quando vem, só "
+    "ajuda a identificar o produto; as palavras do título são as da busca. No nome e nas hashtags, as regras de "
+    "sempre: nada de marca, logo, slogan, personagem, time, filme, desenho, artista ou nome de loja (use o termo "
+    "genérico, como abaixo).\n")
 
 # Enquanto o cupom do vídeo vale (o frete grátis exclusivo para a compra feita pelo vídeo, sem valor mínimo, que o robô
 # lê uma vez por dia em Meus Cupons), o comentário para colar fala dele, sem prometer mais do que ele diz, como o
@@ -744,11 +757,12 @@ def ler_diretrizes(leves=False):
 
 def montar_prompt(nome_produto="", leves=False, cupom=""):
     """
-    O pedido do título e do comentário. Com o cupom (o cupom do vídeo que vale agora, cupom_do_video), o comentário
-    fala dele (CUPOM_NO_COMENTARIO, P314 1).
+    O pedido do título e do comentário, com o nome e as hashtags do título nas palavras da busca (BUSCA_NO_TITULO,
+    P341). Com o cupom (o cupom do vídeo que vale agora, cupom_do_video), o comentário fala dele (CUPOM_NO_COMENTARIO,
+    P314 1).
     """
     produto = f"Nome do produto, segundo o post (pode ajudar a identificar): {nome_produto}\n\n" if nome_produto else ""
-    return PROMPT.format(titulo_min=TITULO_MIN, titulo_max=TITULO_MAX, produto=produto,
+    return PROMPT.format(titulo_min=TITULO_MIN, titulo_max=TITULO_MAX, produto=produto, busca_no_titulo=BUSCA_NO_TITULO,
                          cupom_no_comentario=CUPOM_NO_COMENTARIO.format(cupom=cupom) if cupom else "",
                          diretrizes=ler_diretrizes(leves))
 
