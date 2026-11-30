@@ -11,8 +11,9 @@ privado e ligar no painel (Shopee Vídeo 🎬 → Robô Automático 🤖 → Edi
 chave edicao_ligada de shopee_video). Escolhas do Rafael (25/10/2026, P37 e depois da
 P38): DECISOES.md, Shopee Vídeo.
 
-O Editor 2 (editar_2, "com legendas") é esta edição com os textos da tela (nome, vantagem e
-uma chamada para o produto) no vídeo original, sem cortar nada nem mudar a velocidade. É o que
+O Editor 2 (editar_2, "com legendas") é esta edição com os textos da tela (no começo, uma frase
+de curiosidade ou emoção, e, no fim, uma chamada para o produto: P343 2) no vídeo original, sem
+cortar nada nem mudar a velocidade. É o que
 vai ao ar (editar_para_postar): o Rafael escolheu o Editor 2 nos rascunhos do robô e no modo
 assistente, e o vídeo em que ele não sai vai com o Editor 1 (28/10/2026, P50 e P51). O
 exemplo de cada editor (exemplo_editor_1 e exemplo_editor_2) entrega primeiro esse vídeo
@@ -1526,7 +1527,7 @@ def fotos_que_cabem(duracao, quantas):
 
 # --- Editor 2 ---
 # O Editor 1 (sem legendas) é a edição de cima. O Editor 2 (com legendas) é o Editor 1 com os
-# textos da tela (nome, vantagem e uma chamada para o produto) por cima do vídeo original, sem
+# textos da tela (a frase do começo e uma chamada para o produto no fim, P343 2) por cima do vídeo original, sem
 # cortar nada nem mudar a velocidade, e é o que vai ao ar (editar_para_postar; escolhas do
 # Rafael de 28/10/2026: DECISOES.md, Shopee Vídeo). A remontagem daqui (as partes paradas saem, os trechos calmos
 # ficam mais rápidos, o de mais ação ganha uma câmera lenta curta) vale só nas versões
@@ -1594,7 +1595,7 @@ TOPO_DOS_TEXTOS = LUGARES_DOS_TEXTOS["meio"][1]
 LARGURA_DOS_TEXTOS = LUGARES_DOS_TEXTOS["meio"][2]
 LETRA_DOS_TEXTOS = (36, 28)         # a maior e a menor
 SEGUNDOS_DE_CADA_TEXTO = 3.0
-# As caixas do alto (o nome, a vantagem e a chamada) entram com um pulinho: nascem transparentes, com
+# As caixas do alto (a frase do começo e a chamada) entram com um pulinho: nascem transparentes, com
 # TAMANHO_AO_NASCER do tamanho, crescem até PASSA_DO_TAMANHO e assentam no tamanho delas, em ENTRADA_DAS_CAIXAS;
 # e saem sumindo em SAIDA_DAS_CAIXAS, encolhendo até TAMANHO_AO_SAIR. O movimento puxa o olho para o texto, como
 # nos vídeos editados no CapCut. A legenda da fala, embaixo, fica sem ele: ela troca a cada frase, e um pulinho
@@ -1616,6 +1617,8 @@ LETRA_MENOR_DA_CHAMADA = 24
 MAXIMO_DO_NOME = 28
 MAXIMO_DA_VANTAGEM = 36
 MAXIMO_DA_CHAMADA = 32
+# A frase do começo (P343 2) cabe nas mesmas 2 linhas da vantagem, que ela substitui na tela.
+MAXIMO_DO_GANCHO = MAXIMO_DA_VANTAGEM
 # A frase da capa com chamada: o que é o produto e a vantagem em poucas palavras, que cabe em
 # letra grande numa linha da capa (a frase longa encolhia a letra até ficar difícil de ler na
 # grade do perfil, P106; só a vantagem não dizia o que é o produto, P122). Sem ela, vai o nome
@@ -1646,7 +1649,7 @@ PROMPT_DA_FRASE_DA_CAPA = (
     "Nada de nome, logo ou slogan de marca; sem preço, desconto, promoção, emoji ou hashtag. Escreva com a "
     "ortografia e a acentuação certas do português do Brasil. Responda só com a frase, sem aspas.")
 
-# A IA escreve o nome, a vantagem e a chamada vendo o vídeo, com as regras da Shopee Vídeo
+# A IA escreve os textos da tela vendo o vídeo, com as regras da Shopee Vídeo
 # que mais pegam texto na tela (regras 7, 13 e 14 das diretrizes): sem marca, sem prometer o
 # que o vídeo não mostra, sem preço ou promoção. O preço e o desconto ficam só no cartão do
 # produto, que o app mostra sempre atualizado (com o desconto do Pix): no vídeo eles ficariam
@@ -1659,6 +1662,15 @@ _CAPA_NO_PROMPT = ("- \"capa\": para a capa do vídeo, uma frase curta que come�
                    "vantagem que o vídeo mostra, para quem vê só a capa saber o que é e querer ver, de 2 a 4 "
                    f"palavras e até {MAXIMO_DA_CAPA} caracteres (ex.: \"Calça que modela\", \"Travessas 3 "
                    "tamanhos\", \"Copo sempre gelado\");\n")
+# A frase do começo do vídeo, no lugar do nome e da vantagem na tela: a que mais prende quem rola o feed é a de
+# curiosidade ou de emoção, nos primeiros segundos (curso 4, aulas 12 e 13: "Todo mundo pergunta onde comprei"), com
+# a chamada para comprar no fim, como antes. A IA a escreve vendo o vídeo, com as regras de sempre (sem marca, sem
+# prometer o que o vídeo não mostra). O nome e a vantagem continuam no pedido: a capa e a frase dela os usam.
+# Escolha do Rafael (30/11/2026, P343 2): DECISOES.md, Shopee Vídeo.
+_GANCHO_NO_PROMPT = ("- \"gancho\": a frase do começo do vídeo, para prender quem está rolando o feed: 1 frase curta "
+                     "de curiosidade ou de emoção sobre o que o vídeo mostra, com palavras suas (ex.: \"Todo mundo "
+                     f"pergunta onde comprei\", \"Um detalhe simples muda a manhã\"), até {MAXIMO_DO_GANCHO} "
+                     "caracteres;\n")
 _CHAMADA_NO_PROMPT = ("- \"chamada\": uma frase curta para o fim do vídeo, com palavras suas, chamando para o "
                       f"produto anexado aqui embaixo, até {MAXIMO_DA_CHAMADA} caracteres, sem mandar para fora da "
                       "Shopee;\n")
@@ -1729,7 +1741,7 @@ _LUGAR_NO_PROMPT = (
 # alto, não está livre no momento dele não aparece (_letreiros). Escolha do Rafael (13/11, P220 1):
 # DECISOES.md, Shopee Vídeo.
 _LUGARES_NOS_MOMENTOS_NO_PROMPT = (
-    "Os textos da tela (o nome, a vantagem e a chamada) entram um de cada vez, nestes momentos do vídeo: "
+    "Os textos da tela (a frase do começo e a chamada) entram um de cada vez, nestes momentos do vídeo: "
     "{momentos} (em segundos desde o começo do vídeo). Como o produto e as pessoas se mexem, diga também, para "
     "cada um desses momentos, na mesma ordem, os lugares da lista acima que ficam livres do produto e do rosto de "
     "alguém durante todo aquele momento, do melhor para o pior: \"lugares_nos_momentos\", uma lista com a lista "
@@ -1804,17 +1816,19 @@ _FALAS_E_LUGAR_NO_PROMPT = (_FALAS_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA + _L
 # Os textos do vídeo que vai ao ar: o original, sem cortes (as falas só importam nas versões).
 PROMPT_DOS_TEXTOS = (
     "Você vai ver um vídeo curto de um produto vendido na Shopee: {nome}.\n"
-    "Escreva quatro textos curtos para a tela e a capa do vídeo, em português do Brasil:\n"
+    "Escreva cinco textos curtos para a tela e a capa do vídeo, em português do Brasil:\n"
     + _NOME_NO_PROMPT
     + "- \"vantagem\": uma vantagem do produto que o próprio vídeo mostra (ex.: \"Mantém gelado o dia todo\"), "
     f"até {MAXIMO_DA_VANTAGEM} caracteres;\n"
     + _CAPA_NO_PROMPT
+    + _GANCHO_NO_PROMPT
     + _CHAMADA_NO_PROMPT
     + "{cupom_na_chamada}"
     + _REGRAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA + _LUGAR_NO_PROMPT
     + "{lugares_nos_momentos}" + _TEXTO_NO_VIDEO_NO_PROMPT + _POR_CIMA_NO_PROMPT + _CANTO_NO_PROMPT
     + _LEGENDAS_NO_PROMPT
-    + "Responda só com o JSON: {{\"nome\": \"...\", \"vantagem\": \"...\", \"capa\": \"...\", \"chamada\": \"...\", "
+    + "Responda só com o JSON: {{\"nome\": \"...\", \"vantagem\": \"...\", \"capa\": \"...\", \"gancho\": \"...\", "
+    "\"chamada\": \"...\", "
     "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", \"lugares\": [\"alto_esquerda\", \"meio\"], "
     "{chave_dos_momentos}"
     "\"textos_do_video\": [], "
@@ -2076,7 +2090,7 @@ PROMPT_DA_REVISAO = (
 # não vale: fica o texto como a IA o deu.
 PARECIDO_NA_REVISAO = 0.8
 MAXIMOS_DOS_TEXTOS = {"nome": MAXIMO_DO_NOME, "vantagem": MAXIMO_DA_VANTAGEM, "chamada": MAXIMO_DA_CHAMADA,
-                      "capa": MAXIMO_DA_CAPA}
+                      "capa": MAXIMO_DA_CAPA, "gancho": MAXIMO_DO_GANCHO}
 
 
 def _so_ortografia(antes, depois, maximo):
@@ -2092,7 +2106,7 @@ def _so_ortografia(antes, depois, maximo):
 
 def _revisar_ortografia(textos):
     """
-    Revisa pela IA, numa chamada só, os textos da tela (o nome, a vantagem e a chamada, também os
+    Revisa pela IA, numa chamada só, os textos da tela (a frase do começo, o nome, a vantagem e a chamada, também os
     das versões) e troca cada um pelo revisado quando a revisão mexeu só na ortografia. Sem
     resposta, os textos ficam como vieram. Muda textos e o devolve.
     """
@@ -2228,19 +2242,42 @@ def _lugares_da_ia(bruto):
     return lugares if lugares or not bruto else None
 
 
-# Os nossos textos, no máximo 3, um de cada vez (horarios_dos_textos).
-TEXTOS_DA_TELA = ("nome", "vantagem", "chamada")
+# Os nossos textos na tela, um de cada vez, cada um na sua parte do vídeo (horarios_dos_textos): no começo, a frase
+# de curiosidade ou emoção, no lugar do nome e da vantagem; a parte do meio vazia (None); no fim, a chamada para o
+# produto, como antes. Escolha do Rafael (30/11/2026, P343 2): DECISOES.md, Shopee Vídeo.
+PARTES_DOS_TEXTOS = ("gancho", None, "chamada")
+# Como os pedidos à IA chamam cada um, nos momentos deles (_momentos_no_prompt).
+NOMES_DAS_PARTES = {"gancho": "a frase do começo", "chamada": "a chamada"}
 
 
-def momentos_dos_textos(duracao):
+def momentos_dos_textos(duracao, textos=None):
     """
-    [(início, fim)], em segundos, em que os nossos 3 textos entram num vídeo de duracao segundos (os mesmos do
-    horarios_dos_textos), para a IA dizer os lugares livres do produto e do rosto em cada um (P220 1); [] sem a
-    duração.
+    [(início, fim)], em segundos, em que os nossos textos entram num vídeo de duracao segundos (os mesmos do
+    horarios_dos_textos, pelas PARTES_DOS_TEXTOS: o da frase do começo e o da chamada), para a IA dizer os lugares
+    livres do produto e do rosto em cada um (P220 1); [] sem a duração. Com os textos, pelas partes deles
+    (partes_na_tela): os rascunhos de antes da P343 2 têm os 3 momentos do nome, da vantagem e da chamada.
     """
     if not duracao:
         return []
-    return [(inicio, fim) for _texto, inicio, fim in horarios_dos_textos(list(TEXTOS_DA_TELA), duracao)]
+    partes = PARTES_DOS_TEXTOS if textos is None else partes_na_tela(textos)
+    return [(inicio, fim) for _texto, inicio, fim in horarios_dos_textos(list(partes), duracao)]
+
+
+def partes_na_tela(textos):
+    """
+    (começo, meio, fim): os nossos textos de cada parte do vídeo, na ordem (_letreiros). No começo, a frase de
+    curiosidade ou emoção ("gancho"; a IA respondeu sem ela, o nome), a parte do meio vazia (None) e, no fim, a
+    chamada (P343 2). Os rascunhos de antes dela (sem a chave "gancho"), no Editar ✏️, ficam com o nome, a vantagem e
+    a chamada que guardaram, como saíram.
+    """
+    if "gancho" not in textos:
+        return textos.get("nome", ""), textos.get("vantagem", ""), textos.get("chamada", "")
+    return textos.get("gancho") or textos.get("nome", ""), None, textos.get("chamada", "")
+
+
+def tem_texto_na_tela(textos):
+    """Algum dos nossos textos da tela veio (partes_na_tela)?"""
+    return any(partes_na_tela(textos))
 
 
 def _lugares_da_ia_nos_momentos(bruto, momentos):
@@ -2358,16 +2395,21 @@ def caixa_do_alto(lado=MINIATURA_A_DIREITA):
 def caixas_do_alto(textos, lado=MINIATURA_A_DIREITA):
     """
     [(x1, y1, x2, y2)], em px do vídeo de 720x1280: o retângulo de cada texto da tela no alto, do lado oposto ao da
-    miniatura (lado), na ordem dos momentos (momentos_dos_textos: o nome, a vantagem e a chamada), do tamanho dele
-    (_letreiro_no_lugar, como o _letreiros o põe) e com a folga FOLGA_DA_CAIXA_DO_ALTO, para a 2ª pergunta do alto
-    ver o lugar de cada um. Quando falta ou se repete um dos 3, os tempos dos que ficam mudam (horarios_dos_textos),
-    e cada momento leva o retângulo dos maiores (caixa_do_alto).
+    miniatura (lado), na ordem dos momentos (momentos_dos_textos: os das partes com texto, partes_na_tela, a frase do
+    começo e a chamada, P343 2), do tamanho dele (_letreiro_no_lugar, como o _letreiros o põe) e com a folga
+    FOLGA_DA_CAIXA_DO_ALTO, para a 2ª pergunta do alto ver o lugar de cada um. Quando falta ou se repete um deles, os
+    tempos dos que ficam mudam (horarios_dos_textos), e cada momento leva o retângulo dos maiores (caixa_do_alto).
     """
-    escritos = [str(textos.get(chave) or "") for chave in TEXTOS_DA_TELA]
+    partes = partes_na_tela(textos)
+    escritos, fundos = [], []
+    for n, texto in enumerate(partes):
+        if texto is not None:
+            escritos.append(str(texto or ""))
+            fundos.append(FUNDO_DA_CHAMADA if n == len(partes) - 1 else caixa_dos_textos())
     if not all(escritos) or len(set(escritos)) < len(escritos):
         return [caixa_do_alto(lado)] * len(escritos)
     caixas = []
-    for texto, fundo in zip(escritos, (caixa_dos_textos(), caixa_dos_textos(), FUNDO_DA_CHAMADA)):
+    for texto, fundo in zip(escritos, fundos):
         imagem, x, y = _letreiro_no_lugar(texto, fundo, LUGAR_PADRAO, lado)
         largura, altura = _medidas_do_png(imagem)
         caixas.append((max(0, x - FOLGA_DA_CAIXA_DO_ALTO), max(0, y - FOLGA_DA_CAIXA_DO_ALTO),
@@ -2405,13 +2447,13 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome=""):
     Confere nos quadros (_quadros_do_momento e PROMPT_DO_ALTO) todos os momentos dos nossos textos, cada um com o
     retângulo do texto daquele momento no alto (caixas_do_alto), do lado oposto ao da miniatura (lado). Com a
     resposta, ela decide: o momento em que o retângulo fica livre em todos os quadros ganha o alto entre os livres,
-    e o coberto o perde, também quando a 1ª resposta da IA o deu como livre. Sem os lugares de cada momento, os 3
-    momentos (momentos_dos_textos) partem da lista do vídeo todo e, sem ela, do lugar único ou do alto livre (o de
-    quando a IA não disse). Muda textos["lugares_nos_momentos"] só com a resposta e devolve (conferidos, livres,
-    discordou): quantos momentos foram conferidos, em quantos o alto estava livre nos quadros (None sem a
-    resposta) e em quantos a 1ª resposta discordou dos quadros ({"livre": dados como livres e cobertos nos quadros,
-    "ocupado": dados como ocupados e livres nos quadros}; sem a resposta, {"motivo": ALTO_SEM_OS_QUADROS,
-    ALTO_SEM_A_IA ou ALTO_FORA_DO_FORMATO}); (0, 0, {}) sem nada a conferir.
+    e o coberto o perde, também quando a 1ª resposta da IA o deu como livre. Sem os lugares de cada momento, os
+    momentos dos textos (momentos_dos_textos) partem da lista do vídeo todo e, sem ela, do lugar único ou do alto
+    livre (o de quando a IA não disse). Muda textos["lugares_nos_momentos"] só com a resposta e devolve
+    (conferidos, livres, discordou): quantos momentos foram conferidos, em quantos o alto estava livre nos quadros
+    (None sem a resposta) e em quantos a 1ª resposta discordou dos quadros ({"livre": dados como livres e cobertos
+    nos quadros, "ocupado": dados como ocupados e livres nos quadros}; sem a resposta, {"motivo":
+    ALTO_SEM_OS_QUADROS, ALTO_SEM_A_IA ou ALTO_FORA_DO_FORMATO}); (0, 0, {}) sem nada a conferir.
     """
     alto = "alto_direita" if lado == MINIATURA_A_ESQUERDA else "alto_esquerda"
     momentos = []
@@ -2427,7 +2469,8 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome=""):
         else:
             livres = lugares_dos_textos(textos, lado)
             inicial = [alto] if livres is None or LUGAR_PADRAO in livres else []
-        momentos = [[inicio, fim, list(inicial)] for inicio, fim in momentos_dos_textos(videos.duracao(video))]
+        momentos = [[inicio, fim, list(inicial)]
+                    for inicio, fim in momentos_dos_textos(videos.duracao(video), textos)]
     conferidos = list(zip(momentos, caixas_do_alto(textos, lado)))
     if not conferidos:
         return 0, 0, {}
@@ -2476,7 +2519,7 @@ def resultado_do_alto(conferidos, livres, discordou=None):
 
 def _momentos_conferidos(video, textos, lado=MINIATURA_A_DIREITA, nome=""):
     """Os lugares de cada momento (lugares_nos_momentos) depois da 2ª pergunta do alto (conferir_o_alto)."""
-    if lugar_dos_textos(textos) != SEM_LUGAR and any(textos.get(chave) for chave in TEXTOS_DA_TELA):
+    if lugar_dos_textos(textos) != SEM_LUGAR and tem_texto_na_tela(textos):
         conferir_o_alto(video, textos, lado, nome)
     return lugares_nos_momentos(textos, lado)
 
@@ -2765,6 +2808,23 @@ def _vantagem_e_chamada(dados, textos):
     return textos
 
 
+# Quantos vídeos abrem com a frase do começo (P343 2) e quantos com o nome no lugar dela, porque a IA não a deu.
+PROCESSO_DO_GANCHO = "edição do vídeo: frase do começo"
+COM_O_GANCHO, COM_O_NOME_NO_COMECO = "com a frase do começo", "com o nome no começo"
+SEM_O_GANCHO_DA_IA = "a IA não deu a frase do começo"
+
+
+def _com_o_gancho(dados, textos):
+    """
+    Põe em textos a frase do começo da resposta da IA ("gancho", P343 2), limpa e com as letras do português; ""
+    quando ela respondeu sem a frase certa, e a parte do começo fica com o nome (partes_na_tela). Sem a resposta,
+    nada: o vídeo vai sem os textos, como antes.
+    """
+    if dados:
+        textos["gancho"] = _texto_certo(str(dados.get("gancho") or ""), MAXIMO_DO_GANCHO)
+    return textos
+
+
 def _sem_acento(texto):
     """As palavras do texto em minúsculas e sem acento, só as letras e os números."""
     import re
@@ -2926,8 +2986,9 @@ def _momentos_no_prompt(momentos):
 
     if not momentos:
         return {"lugares_nos_momentos": "", "chave_dos_momentos": ""}
+    nomes = [NOMES_DAS_PARTES[parte] for parte in PARTES_DOS_TEXTOS if parte]
     ditos = [f"o {n}º ({texto}) de {_em_segundos(inicio)} s a {_em_segundos(fim)} s"
-             for n, ((inicio, fim), texto) in enumerate(zip(momentos, ("o nome", "a vantagem", "a chamada")), 1)]
+             for n, ((inicio, fim), texto) in enumerate(zip(momentos, nomes), 1)]
     lista = ", ".join(ditos[:-1]) + " e " + ditos[-1] if len(ditos) > 1 else ditos[0]
     exemplo = json.dumps(EXEMPLO_DOS_MOMENTOS[:len(momentos)], ensure_ascii=False)
     return {"lugares_nos_momentos": _LUGARES_NOS_MOMENTOS_NO_PROMPT.format(momentos=lista, exemplo=exemplo),
@@ -2972,7 +3033,8 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom=""):
         registro_processos.registrar("shopee_video", PROCESSO_DO_CUPOM_NA_CHAMADA,
                                      "com o cupom" if usou else "sem o cupom",
                                      "" if usou else "a IA não falou do cupom na chamada", ok=None)
-    textos = _vantagem_e_chamada(dados, _nome_lugar_e_falas(dados, _duracao_dos_trechos(duracao, dados), momentos))
+    textos = _com_o_gancho(dados, _vantagem_e_chamada(
+        dados, _nome_lugar_e_falas(dados, _duracao_dos_trechos(duracao, dados), momentos)))
     # Só este pedido traz a frase da capa; sem resposta da IA, não há o que pedir de novo.
     if dados:
         if olhado != MINIATURA_A_DIREITA:
@@ -3410,14 +3472,17 @@ def _medidas_do_png(imagem):
 
 
 def horarios_dos_textos(textos, duracao):
-    """[(texto, início, fim)]: um de cada vez, cada um na sua parte do vídeo remontado; o que não cabe sai."""
+    """
+    [(texto, início, fim)]: um de cada vez, cada um na sua parte do vídeo remontado; o que não cabe sai. A parte
+    None fica vazia, e os outros ficam no tempo da parte deles (a chamada no fim, P343 2).
+    """
     while textos and duracao / len(textos) < 1.5:
         textos = textos[:-1]
     if not textos:
         return []
     parte = duracao / len(textos)
     return [(texto, round(parte * i + 0.3, 2), round(min(parte * (i + 1) - 0.2, parte * i + 0.3 + SEGUNDOS_DE_CADA_TEXTO), 2))
-            for i, texto in enumerate(textos)]
+            for i, texto in enumerate(textos) if texto is not None]
 
 
 def _remontagem(video, original, falas):
@@ -3648,7 +3713,8 @@ def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, p
                nos_momentos=None):
     """
     ([(imagem, início, fim, x, y)], textos que entraram): os textos ([(texto, fundo)], na ordem; vazios e
-    repetidos saem) um de cada vez no vídeo remontado, todos no mesmo lugar (lugar: o de LUGARES_DOS_TEXTOS que
+    repetidos saem; o texto None deixa a parte dele vazia, e os outros ficam no tempo da parte deles: a parte do
+    meio, P343 2) um de cada vez no vídeo remontado, todos no mesmo lugar (lugar: o de LUGARES_DOS_TEXTOS que
     lugar_dos_textos dá, sempre o alto, ao lado da miniatura; com ela à esquerda, lado, P192 1, o "alto" passa
     para a direita), sem nunca mudar de lugar. O texto que, no tempo dele, cobriria uma das coisas que o criador
     pôs por cima do vídeo (por_cima, as que têm o tempo: _por_cima_do_video) ou cairia em cima do produto ou de
@@ -3657,17 +3723,20 @@ def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, p
     (escolha do Rafael, 13/11, P220 1: DECISOES.md, Shopee Vídeo). anotar (dict) recebe quantos não entraram
     "pelo_criador" e "pelo_produto" (o produto ou um rosto), quando algum.
     """
-    fundos = {}
+    fundos, ordem = {}, []
     for texto, fundo in textos:
-        if texto and texto not in fundos:
+        if texto is None:
+            ordem.append(None)
+        elif texto and texto not in fundos:
             fundos[texto] = fundo
+            ordem.append(texto)
     if lugar == SEM_LUGAR:
         return [], []
     # Só as coisas do criador com o tempo: as dos rascunhos de antes da P212 1 vieram sem ele, e a IA já tinha
     # escolhido o lugar fora delas.
     do_criador = [coisa for coisa in por_cima or () if len(coisa) >= 6]
     letreiros, postos, pelo_criador, pelo_produto = [], [], 0, 0
-    for texto, inicio, fim in horarios_dos_textos(list(fundos), duracao):
+    for texto, inicio, fim in horarios_dos_textos(ordem, duracao):
         imagem, x, y = _letreiro_no_lugar(texto, fundos[texto], lugar, lado)
         largura, altura = _medidas_do_png(imagem)
         if _cobre_o_criador((x, y, x + largura, y + altura), inicio, fim, do_criador):
@@ -3690,11 +3759,13 @@ def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None,
     textos da tela por cima, e depois o Editor 1 (com avisos=True, a capa dos avisos da bebida
     alcoólica no lugar da foto; sem eles, a capa, quando vem). Nada é cortado nem acelerado:
     isso fica para as versões modificadas do exemplo (pedido do Rafael de 28/10/2026:
-    DECISOES.md, Shopee Vídeo). lugar: onde vão os textos (um de LUGARES_DOS_TEXTOS, lugar_dos_textos;
-    SEM_LUGAR = sem os textos; sem ele, LUGAR_PADRAO). Com a musica (caminho), ela é o som do
+    DECISOES.md, Shopee Vídeo). nome, vantagem e chamada: os textos das 3 partes do vídeo, na ordem
+    (partes_na_tela: a frase do começo, a parte do meio vazia, None, e a chamada, P343 2; no Editar ✏️ dos rascunhos
+    de antes dela, o nome, a vantagem e a chamada). lugar: onde vão os textos (um de LUGARES_DOS_TEXTOS,
+    lugar_dos_textos; SEM_LUGAR = sem os textos; sem ele, LUGAR_PADRAO). Com a musica (caminho), ela é o som do
     vídeo inteiro. As legendas da fala ([(início, fim, texto)], P118) vão embaixo, à direita da seta.
     Com rotulo_de_ia=True, a legenda da fala, as setinhas e a moldura sobem com o cartão do app.
-    Com a cor do produto (RGB, P159 2), a caixa do nome e da vantagem e a moldura da miniatura vão nela.
+    Com a cor do produto (RGB, P159 2), a caixa dos textos (menos a da chamada) e a moldura da miniatura vão nela.
     As escolhas do painel (escolhas_certas; None, as de sempre, P192 1) vão à edição (editar).
     Os textos da tela ficam sempre no mesmo lugar, e o que, na hora dele, cobriria o que o criador pôs por cima
     (por_cima, com o tempo) ou o produto ou um rosto (fora dos lugares livres do momento dele, nos_momentos:
@@ -3714,7 +3785,8 @@ def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamad
                           musica=None, capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False,
                           cor=None, escolhas=None, lugares=None, por_cima=(), nos_momentos=None, segundos=None):
     """
-    O Editor 2 em destino, com a duração do vídeo já medida (editar_2_e_versoes usa no 1º vídeo).
+    O Editor 2 em destino, com a duração do vídeo já medida (editar_2_e_versoes usa no 1º vídeo). nome, vantagem
+    e chamada são os textos das 3 partes do vídeo, como no editar_2 (P343 2: a frase do começo, None e a chamada).
     Com as legendas da fala ([(início, fim, texto)], P118), elas vão embaixo, à direita da seta. O texto da
     tela que, na hora dele, cobriria o que o criador pôs por cima, o produto ou um rosto não aparece (lugares,
     por_cima e nos_momentos, P220 1), e resumo["nao_entraram"] diz quantos e por quê; as setinhas e a moldura
@@ -3773,7 +3845,7 @@ SEM_A_MOLDURA_DO_CARTAO = ", sem a moldura do cartão"
 LEGENDAS_DESLIGADAS = "a legenda da fala desligada no painel"
 # O porquê, no detalhe do registro, quando o Editor 2 saiu sem algum texto.
 TEXTO_JA_NO_VIDEO = "o vídeo já tem texto próprio na tela"
-SEM_OS_TEXTOS_DA_IA = "a IA não deu o nome, a vantagem e a chamada"
+SEM_OS_TEXTOS_DA_IA = "a IA não deu os textos da tela"
 SEM_O_LUGAR_FIXO = "na hora de cada texto, o lugar fixo dele cobria o produto, um rosto ou o que o criador pôs"
 # Os textos da tela que não entraram por cobrir, na hora deles, o que o criador pôs por cima ou o produto ou
 # um rosto (P220 1): quantos de cada um, em cada vídeo em que algum ficou de fora.
@@ -3839,9 +3911,10 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom=""):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
-    vídeo original, sem cortes, com o Editor 2: o nome, a vantagem e a chamada para o produto
-    que a IA escreve vendo o vídeo (produto: o nome do produto para ela; sem ele, o vídeo vai
-    sem os textos), sem o preço (P80). As versões modificadas ficam só no exemplo. Se o Editor
+    vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
+    o nome), e, no fim, a chamada para o produto (P343 2), que a IA escreve vendo o vídeo (produto: o nome
+    do produto para ela; sem ele, o vídeo vai sem os textos), sem o preço (P80); o registro conta quantos
+    abrem com a frase (PROCESSO_DO_GANCHO). As versões modificadas ficam só no exemplo. Se o Editor
     2 não sai, o vídeo vai com o Editor 1 (foto, miniatura e seta, sem legendas). Escolhas do
     Rafael (28/10/2026, P50 e P51): DECISOES.md, Shopee Vídeo. Com avisos=True (bebida
     alcoólica), a capa dos avisos abre o vídeo nos dois.
@@ -3857,7 +3930,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     A capa com a frase abre o vídeo, no rascunho do robô e no modo assistente (P125). Com
     rotulo_de_ia=True (o vídeo vai com o Rótulo de IA ligado), a moldura do cartão, as setinhas e a legenda da fala sobem com o
     cartão do app (SUBIDA_COM_O_ROTULO_DE_IA). Com a cor principal do produto, que a IA diz com os
-    textos (P159 2), o fio e a faixa da capa, a caixa do nome e da vantagem e a moldura da
+    textos (P159 2), o fio e a faixa da capa, a caixa da frase do começo e a moldura da
     miniatura vão nela (o fio e a faixa, só quando ela não some no fundo da foto; senão, na 2ª cor
     do produto ou num tom da cor: cor_da_faixa, P173 e P174 3); anotar (dict) recebe em "cor" a cor
     da faixa (nome_da_cor: o nome, o #rrggbb do tom ou "" com o laranja), que o robô guarda no
@@ -3976,7 +4049,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # O alto dos textos em cada momento é conferido nos quadros, com o retângulo do texto daquele momento desenhado
     # (conferir_o_alto), também onde a 1ª resposta da IA o deu como livre; o registro conta o que a 2ª pergunta viu
     # e em quantos momentos ela discordou da 1ª. O Editar ✏️ guarda os lugares já conferidos.
-    if lugar_dos_textos(textos) != SEM_LUGAR and any(textos.get(chave) for chave in TEXTOS_DA_TELA):
+    if lugar_dos_textos(textos) != SEM_LUGAR and tem_texto_na_tela(textos):
         conferidos, livres, discordou = conferir_o_alto(video, textos, canto, produto)
         if conferidos:
             resultado, detalhe = resultado_do_alto(conferidos, livres, discordou)
@@ -3998,10 +4071,15 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                              "musica": musica_da_vez[0] if musica_da_vez else "", "avisos": bool(avisos),
                              "rotulo_de_ia": bool(rotulo_de_ia), "escolhas": escolhas,
                              "segundos_da_foto": SEGUNDOS_DA_FOTO}
+    if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR:
+        # Quantos vídeos abrem com a frase do começo e quantos com o nome no lugar dela (P343 2).
+        registro_processos.registrar("shopee_video", PROCESSO_DO_GANCHO,
+                                     COM_O_GANCHO if textos["gancho"] else COM_O_NOME_NO_COMECO,
+                                     "" if textos["gancho"] else SEM_O_GANCHO_DA_IA, ok=None)
+    comeco, meio, fim = partes_na_tela(textos)
     try:
-        motivo_2, resumo = editar_2(video, foto, destino, textos.get("nome", ""), textos.get("vantagem", ""),
-                                    textos.get("chamada", ""), lugar_dos_textos(textos), avisos, musica,
-                                    abertura, miniatura, outras_fotos, legendas, rotulo_de_ia, cor=cor,
+        motivo_2, resumo = editar_2(video, foto, destino, comeco, meio, fim, lugar_dos_textos(textos), avisos,
+                                    musica, abertura, miniatura, outras_fotos, legendas, rotulo_de_ia, cor=cor,
                                     escolhas=escolhas, lugares=lugares_dos_textos(textos, canto),
                                     por_cima=textos.get("por_cima", ()),
                                     nos_momentos=lugares_nos_momentos(textos, canto))
@@ -4035,7 +4113,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
             # Com a parte do tempo em que o texto do criador fica na tela (P52: mais da metade).
             detalhe = TEXTO_JA_NO_VIDEO + (f" ({textos['parte_com_texto']:.0%} do tempo)"
                                            if "parte_com_texto" in textos else "")
-        elif not (textos.get("nome") or textos.get("vantagem") or textos.get("chamada")):
+        elif not tem_texto_na_tela(textos):
             detalhe = SEM_OS_TEXTOS_DA_IA
         elif fora and not resumo.get("textos"):
             detalhe = SEM_O_LUGAR_FIXO
@@ -4055,7 +4133,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
 # capa, que vai à parte.
 TEXTOS_GUARDADOS = ("nome", "vantagem", "chamada", "lugar", "texto_no_video", "canto_ocupado", "por_cima",
                     "lado_olhado", "legendas", "legenda_no_video", "cor", "cor_2", "lugares", "outro_canto_ocupado",
-                    "lugares_nos_momentos")
+                    "lugares_nos_momentos", "gancho")
 
 
 def textos_para_guardar(textos):
@@ -4114,9 +4192,9 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     legendas = []
     if escolhas["legenda"]:
         legendas = legendas_no_tempo(video, legendas_da_fala(textos)[0])[0]
-    motivo, resumo = editar_2(video, foto, destino, textos.get("nome", ""), textos.get("vantagem", ""),
-                              textos.get("chamada", ""), lugar_dos_textos(textos), avisos, musica, abertura,
-                              miniatura, outras_fotos if miniatura else (), legendas,
+    comeco, meio, fim = partes_na_tela(textos)
+    motivo, resumo = editar_2(video, foto, destino, comeco, meio, fim, lugar_dos_textos(textos), avisos,
+                              musica, abertura, miniatura, outras_fotos if miniatura else (), legendas,
                               bool((guardado or {}).get("rotulo_de_ia")), cor=cor, escolhas=escolhas,
                               lugares=lugares_dos_textos(textos, canto), por_cima=textos.get("por_cima", ()),
                               nos_momentos=lugares_nos_momentos(textos, canto),
@@ -4244,6 +4322,7 @@ PROMPT_DAS_VERSOES = (
     + _NOME_NO_PROMPT
     + "- \"vantagem\": uma vantagem do produto que o próprio vídeo mostra, para o vídeo completo, diferente das "
     f"vantagens das versões, até {MAXIMO_DA_VANTAGEM} caracteres;\n"
+    + _GANCHO_NO_PROMPT.replace("começo do vídeo,", "começo do vídeo completo,")
     + _CHAMADA_NO_PROMPT.replace("o fim do vídeo,", "o fim do vídeo completo, diferente das chamadas das versões,")
     + "- \"versoes\": até 3, cada uma com \"vantagem\" (uma vantagem do produto que o vídeo mostra naquele "
     f"momento, até {MAXIMO_DA_VANTAGEM} caracteres), \"inicio\" e \"fim\" (os segundos do vídeo em que ela "
@@ -4254,8 +4333,8 @@ PROMPT_DAS_VERSOES = (
     "versão, sem mandar para fora da Shopee). Só ponha uma versão com um momento e uma vantagem que as outras "
     "não têm: se o vídeo mostra uma coisa só, uma versão só.\n"
     + _REGRAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _FALAS_E_LUGAR_NO_PROMPT
-    + "Responda só com o JSON: {{\"nome\": \"...\", \"vantagem\": \"...\", \"chamada\": \"...\", \"cor\": \"...\", "
-    "\"cor_2\": \"...\", \"musica\": \"...\", "
+    + "Responda só com o JSON: {{\"nome\": \"...\", \"vantagem\": \"...\", \"gancho\": \"...\", \"chamada\": \"...\", "
+    "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", "
     "\"versoes\": [{{\"vantagem\": \"...\", "
     "\"inicio\": 0.0, \"fim\": 0.0, \"chamada\": \"...\"}}], \"falas\": [[0.0, 0.0]], "
     "\"lugares\": [\"alto_esquerda\", \"meio\"], {chave_dos_momentos}\"textos_do_video\": [], "
@@ -4274,7 +4353,8 @@ def textos_das_versoes(video, nome, lado=MINIATURA_A_DIREITA):
     duracao = videos.duracao(video)
     momentos = momentos_dos_textos(duracao)
     dados = _resposta_da_ia(video, prompt_das_versoes(nome, olhado, momentos))
-    textos = _vantagem_e_chamada(dados, _nome_lugar_e_falas(dados, _duracao_dos_trechos(duracao, dados), momentos))
+    textos = _com_o_gancho(dados, _vantagem_e_chamada(
+        dados, _nome_lugar_e_falas(dados, _duracao_dos_trechos(duracao, dados), momentos)))
     if dados and olhado != MINIATURA_A_DIREITA:
         textos["lado_olhado"] = olhado
     if dados:
@@ -4446,10 +4526,11 @@ def editar_1_e_versoes(video, foto, destino, versoes_da_ia=(), falas=None, minia
 
 def editar_2_e_versoes(video, foto, destino, nome="", vantagem="", versoes_da_ia=(), chamada="", falas=None,
                        lugar=None, miniatura=True, legendas=(), cor=None, escolhas=None, lugares=None, por_cima=(),
-                       nos_momentos=None, musica_da_ia=""):
+                       nos_momentos=None, musica_da_ia="", partes=None):
     """
     O Editor 2 e as versões em arquivo_da_versao(destino, n): o 1º é o vídeo original, sem
-    cortes, com o Editor 2 (o nome, a vantagem e a chamada), como vai ao ar; os seguintes são as
+    cortes, com o Editor 2 (os textos das 3 partes, partes: os de partes_na_tela, a frase do começo e a
+    chamada, P343 2; sem elas, o nome, a vantagem e a chamada), como vai ao ar; os seguintes são as
     versões modificadas (planejar_versoes), cada uma remontada (sem as partes paradas, com o
     ritmo), com os seus textos (a vantagem do gancho, o nome e a chamada da versão, nessa ordem)
     e com o Editor 1 por cima. versoes_da_ia = [{"vantagem", "chamada", "inicio", "fim"}]. Com a cor
@@ -4470,7 +4551,8 @@ def editar_2_e_versoes(video, foto, destino, nome="", vantagem="", versoes_da_ia
     planos = planejar_versoes(trechos, [(v["inicio"], v["fim"]) for v in versoes_da_ia], com_fala, original)
     musicas = musicas_de_fundo(video, 1 + len(planos), ouviu_fala=bool(falas or legendas), escolhida=musica_da_ia)
     completo = arquivo_da_versao(destino, 1)
-    motivo, do_completo = _editor_2_no_original(video, foto, completo, original, nome, vantagem, chamada, lugar,
+    comeco, meio, fim = partes or (nome, vantagem, chamada)
+    motivo, do_completo = _editor_2_no_original(video, foto, completo, original, comeco, meio, fim, lugar,
                                                 musica=_caminho(musicas[0]), miniatura=miniatura, legendas=legendas,
                                                 cor=cor, escolhas=escolhas, lugares=lugares, por_cima=por_cima,
                                                 nos_momentos=nos_momentos)
@@ -4529,8 +4611,9 @@ def exemplo_editor_1(destino):
 
 def exemplo_editor_2(destino):
     """
-    O exemplo do Editor 2 (com legendas), como o do Editor 1, com os textos na tela (o nome, a
-    vantagem e a chamada) e, no vídeo completo, as legendas da fala, como vai ao ar (P118).
+    O exemplo do Editor 2 (com legendas), como o do Editor 1, com os textos na tela e, no vídeo
+    completo, as legendas da fala, como vai ao ar (P118): no completo, a frase do começo e a chamada
+    (partes_na_tela, P343 2); nas versões, a vantagem do momento, o nome e a chamada da versão.
     """
     return _exemplo_das_versoes(destino, "ids_2", lambda arquivo, foto, textos, produto, escolhas: editar_2_e_versoes(
         arquivo, foto, destino, textos.get("nome", ""), textos.get("vantagem", ""), textos.get("versoes", []),
@@ -4540,7 +4623,7 @@ def exemplo_editor_2(destino):
         cor=cor_do_produto(textos.get("cor")), escolhas=escolhas,
         lugares=lugares_dos_textos(textos, escolhas["miniatura"]), por_cima=textos.get("por_cima", ()),
         nos_momentos=_momentos_conferidos(arquivo, textos, escolhas["miniatura"], produto),
-        musica_da_ia=textos.get("musica", "")),
+        musica_da_ia=textos.get("musica", ""), partes=partes_na_tela(textos)),
         escolhas_do_painel())
 
 
