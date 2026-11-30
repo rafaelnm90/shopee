@@ -1369,6 +1369,9 @@ def conferir_as_aulas(posicao, numeros, vistas=True, agora=None):
     # P337 1: com o check ou o refazer, o vídeo de todos os segundos da aula sai (o refazer grava outro).
     for numero in numeros:
         tirar_os_segundos(posicao, numero)
+    if not vistas:
+        # A aula refeita lê os links dela de novo (a memória dos links lidos).
+        esquecer_os_links_lidos(posicao, numeros)
     return mudadas
 
 
@@ -3642,6 +3645,8 @@ def resumo_do_link(item):
     """O que o link deu, em palavras fixas e números (o texto da aula e o registro)."""
     if item.get("problema") in (SEM_O_MENU, NAO_E_PAGINA):
         return item["problema"]
+    if item.get("ja_lido"):
+        return ja_lido_em_palavras(item["ja_lido"])
     partes = [f"{item.get('telas', 0)} tela(s)", f"{item.get('linhas', 0)} linha(s)"]
     if item.get("pela_foto"):
         partes.append(f"texto lido na foto em {item['pela_foto']} tela(s)")
@@ -3664,14 +3669,118 @@ def resumo_do_link(item):
     return ", ".join(partes)
 
 
-def _abrir_os_links(d, pasta, achados, pausa, vigiar):
+# O link já lido inteiro noutra aula não é lido de novo (30/11/2026): cada aula "Dia N" de um curso leva ao mesmo
+# documento da semana, lido na foto em mais de uma hora, e a mesma leitura se repetia a cada dia. O banco guarda só a
+# marca (SHA-1) do endereço, a aula que o leu, quando e quantas telas, nunca o endereço; o link_NN.txt da aula seguinte
+# diz em que aula o texto está, e o Claude o acha no pacote dela. Só vale a leitura que chegou ao fim (_lido_inteiro),
+# guardada depois da aula guardada inteira (a pasta pela metade sai, e a leitura dela junto), por até
+# DIAS_DO_LINK_LIDO dias. A aula mandada refazer lê os links dela de novo (conferir_as_aulas), e a aula 0 do curso 0
+# (os testes de dia) lê todos, sem a memória.
+CHAVE_DOS_LINKS_LIDOS = "curso_links_lidos"
+DIAS_DO_LINK_LIDO = 7
+LINKS_LIDOS_GUARDADOS = 500
+JA_LIDO = "já lido inteiro na aula {curso}:{aula}, em {quando} ({telas} tela(s)), não lido de novo"
+
+
+def marca_do_link(endereco):
+    """
+    A marca (SHA-1) do endereço do link, sem o que não muda a página: os espaços em volta, a caixa do esquema e do
+    site, o "usp" do compartilhar do Google e o /edit, /view ou /preview do documento do Google.
+    """
+    partes = urllib.parse.urlsplit((endereco or "").strip())
+    site, caminho = partes.netloc.lower(), partes.path
+    if site == "docs.google.com":
+        caminho = re.sub(r"(/d/[^/]+)/(?:edit|view|preview)/?$", r"\1", caminho)
+    consulta = urllib.parse.urlencode([(chave, valor) for chave, valor in
+                                       urllib.parse.parse_qsl(partes.query, keep_blank_values=True) if chave != "usp"])
+    normal = urllib.parse.urlunsplit((partes.scheme.lower(), site, caminho, consulta, partes.fragment))
+    return hashlib.sha1(normal.encode("utf-8")).hexdigest()
+
+
+def links_lidos(agora=None):
+    """As leituras inteiras de link que ainda valem: {marca: {"curso", "aula", "em", "telas", "linhas"}}."""
+    limite = _texto(_agora(agora) - timedelta(days=DIAS_DO_LINK_LIDO))
+    return {marca: lido for marca, lido in (db.ler_config(CHAVE_DOS_LINKS_LIDOS, {}) or {}).items()
+            if isinstance(lido, dict) and str(lido.get("em", "")) >= limite}
+
+
+def ja_lido_em_palavras(lido):
+    """Onde está o texto do link já lido, em palavras fixas e números (o link_NN.txt, o texto da aula e o registro)."""
+    try:
+        quando = datetime.strptime(str(lido.get("em", "")), "%Y-%m-%d %H:%M:%S").strftime("%d/%m às %H:%M")
+    except ValueError:
+        quando = "?"
+    return JA_LIDO.format(curso=lido.get("curso", "?"), aula=lido.get("aula", "?"), quando=quando,
+                          telas=lido.get("telas", 0))
+
+
+def _lido_inteiro(item):
+    """A leitura do link chegou ao fim: abriu, voltou à aula, sem problema e sem parar no limite das telas."""
+    return bool(item.get("endereco") and item.get("telas") and item.get("voltou") and not item.get("problema")
+                and not item.get("no_limite") and not item.get("ja_lido"))
+
+
+def guardar_os_links_lidos(pasta, curso, numero, agora=None):
+    """
+    Os links que a aula guardada inteira leu até o fim (o links.json da pasta dela) entram na memória dos links lidos,
+    com a hora da pasta, para as aulas seguintes não os lerem de novo. Saem os que passaram de DIAS_DO_LINK_LIDO dias
+    e, acima de LINKS_LIDOS_GUARDADOS, os mais velhos. Devolve quantos entraram.
+    """
+    try:
+        with open(os.path.join(pasta, "links.json"), encoding="utf-8") as entrada:
+            itens = json.load(entrada)
+    except (OSError, ValueError):
+        return 0
+    momento = _agora(agora)
+    novos = {marca_do_link(item["endereco"]): {"curso": int(curso), "aula": int(numero), "em": _texto(momento),
+                                                "telas": int(item.get("telas") or 0),
+                                                "linhas": int(item.get("linhas") or 0)}
+             for item in itens if isinstance(item, dict) and _lido_inteiro(item)}
+    if not novos:
+        return 0
+    limite = _texto(momento - timedelta(days=DIAS_DO_LINK_LIDO))
+
+    def mudar(dados):
+        for marca in [marca for marca, lido in dados.items()
+                      if not isinstance(lido, dict) or str(lido.get("em", "")) < limite]:
+            dados.pop(marca)
+        dados.update(novos)
+        for marca in sorted(dados, key=lambda marca: str(dados[marca].get("em", "")))[:-LINKS_LIDOS_GUARDADOS]:
+            dados.pop(marca)
+    db.atualizar_config(CHAVE_DOS_LINKS_LIDOS, mudar)
+    return len(novos)
+
+
+def esquecer_os_links_lidos(posicao, numeros):
+    """As leituras das aulas mandadas refazer saem da memória: elas leem os links de novo. Devolve quantas saíram."""
+    numeros = {int(numero) for numero in numeros}
+
+    def mudar(dados):
+        saem = [marca for marca, lido in dados.items() if isinstance(lido, dict)
+                and lido.get("curso") == int(posicao) and lido.get("aula") in numeros]
+        for marca in saem:
+            dados.pop(marca)
+        return len(saem)
+    return db.atualizar_config(CHAVE_DOS_LINKS_LIDOS, mudar) or 0
+
+
+def _anotar_o_link_ja_lido(pasta, numero, endereco, lido):
+    """O link_NN.txt do link já lido inteiro noutra aula: o endereço e em que aula o texto dele está."""
+    with open(os.path.join(pasta, f"link_{numero:02d}.txt"), "w", encoding="utf-8") as saida:
+        saida.write(f"{endereco}\n\nO mesmo link: {ja_lido_em_palavras(lido)}; o texto dele está no pacote daquela "
+                    "aula.\n")
+
+
+def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False):
     """
     Cada endereço achado na aula aberto uma vez (abrir_o_link), na ordem da página, até LINKS_POR_AULA; o que não é
     uma página da internet (um e-mail, um telefone) só fica anotado. A aula que não volta depois de um link não para os
-    outros (cada um abre pelo endereço; a noite abre a aula de novo pela lista). Para quando vigiar() diz o porquê. (os
+    outros (cada um abre pelo endereço; a noite abre a aula de novo pela lista). Para quando vigiar() diz o porquê. Com
+    memoria=True, o link já lido inteiro noutra aula (links_lidos) não abre: o link_NN.txt diz onde o texto está. (os
     links com o que cada um deu, o porquê de parar ou "").
     """
     vistos, resultado = set(), []
+    lidos = links_lidos() if memoria else {}
     for texto, endereco in achados:
         if endereco in vistos or len(resultado) >= LINKS_POR_AULA:
             continue
@@ -3684,6 +3793,9 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar):
             item["problema"] = SEM_O_MENU
         elif not endereco.lower().startswith(ESQUEMAS_ABERTOS):
             item["problema"] = NAO_E_PAGINA
+        elif lidos.get(marca_do_link(endereco)):
+            item["ja_lido"] = lidos[marca_do_link(endereco)]
+            _anotar_o_link_ja_lido(pasta, len(resultado) + 1, endereco, item["ja_lido"])
         else:
             item.update(abrir_o_link(d, endereco, pasta, len(resultado) + 1, pausa, vigiar))
         resultado.append(item)
@@ -3962,11 +4074,11 @@ def _passar_os_slides(d, pasta, pausa, vigiar, caixa):
     return slides, ""
 
 
-def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None):
+def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None, memoria=False):
     """
     As telas, os slides do carrossel, o texto e o documento da aula aberta, na pasta. (info só de números, o porquê de
     parar ou ""). rolagem: a da caixa que rola por dentro (RolagemPorDentro), que segue com a medida na leitura dos
-    comentários.
+    comentários. memoria: o link já lido inteiro noutra aula não abre de novo (_abrir_os_links).
     """
     rolagem = rolagem or RolagemPorDentro()
     textos, links, telas, ver_mais, documento, anterior, slides = [], [], 0, 0, None, None, None
@@ -4060,7 +4172,7 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None):
                         enumerate(links_do_documento(os.path.join(pasta, documento["nome"])), 1)]
     quebrados = [item for item in do_documento if not endereco_de_site(item[1])]
     abertos, porque = _abrir_os_links(d, pasta, achados + [item for item in do_documento if item not in quebrados],
-                                      pausa, vigiar)
+                                      pausa, vigiar, memoria=memoria)
     if porque:
         return {}, porque
     # O link da aula que nunca ficou à vista para o dedo (o Chrome o dá no texto, mas o endereço só vem do dedo
@@ -4085,6 +4197,7 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None):
             json.dump(abertos, saida, ensure_ascii=False, indent=1)
     return {"telas": telas, "slides": slides or 0, "linhas": len(textos), "links": len(links),
             "links_abertos": sum(1 for item in abertos if item.get("telas")),
+            "links_ja_lidos": sum(1 for item in abertos if item.get("ja_lido")),
             "links_sem_endereco": sum(1 for item in abertos if item.get("problema") == SEM_O_MENU),
             "links_fora_da_tela": len(fora_da_tela), "links_do_documento": len(do_documento) - len(quebrados),
             "links_quebrados_do_documento": len(quebrados), "documento": documento}, ""
@@ -4704,8 +4817,10 @@ def guardar_a_aula_sem_video(d, curso, numero, pausa=None, vigiar=None, agora=No
     pasta = os.path.join(PASTA_DAS_AULAS, f"{momento:%Y%m%d-%H%M%S}-c{int(curso):02d}-a{int(numero):03d}")
     os.makedirs(pasta, exist_ok=True)
     rolagem = RolagemPorDentro()
+    # A memória dos links lidos vale nas aulas da lista; a aula 0 do curso 0 (os testes de dia) lê todos os links.
+    memoria = int(curso) > 0
     try:
-        info, problema = _ler_a_aula(d, pasta, pausa, vigiar, rolagem)
+        info, problema = _ler_a_aula(d, pasta, pausa, vigiar, rolagem, memoria=memoria)
         if not problema:
             info["comentarios"], problema, numeros = _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem)
             info.update(numeros)
@@ -4720,6 +4835,8 @@ def guardar_a_aula_sem_video(d, curso, numero, pausa=None, vigiar=None, agora=No
     info.update(curso=int(curso), aula=int(numero), gravada_em=_texto(momento), tipo=tipo, problema="")
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
+    if memoria:
+        guardar_os_links_lidos(pasta, curso, numero, momento)
     return pasta, info
 
 
@@ -4741,6 +4858,8 @@ def descrever_a_aula_guardada(info):
     quebrados = (f", {info['links_quebrados_do_documento']} quebrado(s) no documento"
                  if info.get("links_quebrados_do_documento") else "")
     abertos = f" ({info['links_abertos']} aberto(s))" if info.get("links") or do_documento else ""
+    if info.get("links_ja_lidos") and abertos:
+        abertos = abertos[:-1] + f", {info['links_ja_lidos']} já lido(s) noutra aula)"
     if info.get("links_fora_da_tela"):
         abertos = abertos[:-1] + f", {info['links_fora_da_tela']} fora da tela)"
     comentarios = f", {info['comentarios']} comentário(s)" if info.get("comentarios") else ""
