@@ -4304,7 +4304,7 @@ def _texto_do_bloco(bloco, em_botao):
     return _texto_do_comentario(pecas[hora + 1:]) if hora is not None else None
 
 
-def comentarios_da_tela(xml):
+def comentarios_da_tela(xml, esquerda=None):
     """
     Os comentários da aba Comentários, na ordem da página, também os fora da tela: ["texto", "↳ resposta"], sem o nome
     de quem escreveu, as iniciais, a hora, a ordem (Recentes), os botões e o rótulo do "Ver mais". [] sem a aba aberta.
@@ -4312,7 +4312,24 @@ def comentarios_da_tela(xml):
     vem depois da hora no bloco (_texto_do_bloco): o comentário cortado no alto da tela, sem a hora, fica para a leitura
     em que ele aparece inteiro, e as iniciais e o nome do comentário seguinte nunca entram no de cima (na aula 10 do
     curso 4, em 29/11/2026, as iniciais do seguinte, em letra minúscula e maiúscula, entraram no fim de uma resposta).
+    esquerda: o x do texto dos comentários (não das respostas) nas telas já lidas (esquerda_dos_comentarios).
     """
+    return _com_a_marca_da_resposta(_comentarios_e_o_x(xml), esquerda)
+
+
+def esquerda_dos_comentarios(xml, antes=None):
+    """
+    O x do texto dos comentários (não das respostas): o mais à esquerda entre os da tela e o das telas já lidas (antes);
+    None sem nenhum. A tela do meio da lista que só mostra respostas não tem, sozinha, como saber que são respostas: na
+    aula 7 do curso 5, em 30/11/2026, a resposta mais à esquerda dela ficou sem a marca, e as respostas a ela, com a
+    marca; o mesmo bloco não bateu com o já lido e entrou de novo no comentarios.txt, duas vezes.
+    """
+    xs = [x for x, _texto in _comentarios_e_o_x(xml)] + ([antes] if antes is not None else [])
+    return min(xs) if xs else None
+
+
+def _comentarios_e_o_x(xml):
+    """Os comentários da aba Comentários (comentarios_da_tela) sem a marca da resposta: [(x do texto, texto)]."""
     try:
         raiz = ET.fromstring(xml or "")
     except ET.ParseError:
@@ -4323,8 +4340,7 @@ def comentarios_da_tela(xml):
     em_botao = _nos_em_botao(painel)
     caixa = next((no for no in painel.iter("node") if no is not painel and no.get("scrollable") == "true"), None)
     if caixa is not None:
-        return _com_a_marca_da_resposta([achado for achado in (_texto_do_bloco(bloco, em_botao)
-                                                                for bloco in caixa.findall("node")) if achado])
+        return [achado for achado in (_texto_do_bloco(bloco, em_botao) for bloco in caixa.findall("node")) if achado]
     pecas = _pecas_do_comentario(painel, em_botao)
     horas = [numero for numero, (_x, texto) in enumerate(pecas) if HORA_DO_COMENTARIO.fullmatch(texto)]
     comentarios = []
@@ -4338,36 +4354,53 @@ def comentarios_da_tela(xml):
         achado = _texto_do_comentario(pecas[numero + 1:fim])
         if achado:
             comentarios.append(achado)
-    return _com_a_marca_da_resposta(comentarios)
+    return comentarios
 
 
-def _com_a_marca_da_resposta(comentarios):
-    """[(x do texto, texto)] → ["texto", "↳ resposta"]: a resposta vem mais à direita que o comentário."""
+def _com_a_marca_da_resposta(comentarios, esquerda=None):
+    """
+    [(x do texto, texto)] → ["texto", "↳ resposta"]: a resposta vem mais à direita que o comentário. esquerda: o x do
+    texto dos comentários nas telas já lidas (esquerda_dos_comentarios), quando está mais à esquerda que os desta.
+    """
     if not comentarios:
         return []
-    esquerda = min(x for x, _texto in comentarios)
+    esquerda = min([x for x, _texto in comentarios] + ([esquerda] if esquerda is not None else []))
     return [(MARCA_DA_RESPOSTA if x > esquerda + RECUO_DA_RESPOSTA else "") + texto for x, texto in comentarios]
+
+
+def _o_mesmo_mais_longo(lido, novo):
+    """
+    Dos dois textos do mesmo comentário (juntar_os_comentarios), o mais longo, com a marca da resposta se um deles a
+    tem: sem a esquerda dos comentários à vista, a resposta pode vir sem a marca, mas um comentário nunca vem com ela.
+    """
+    texto = max(lido.removeprefix(MARCA_DA_RESPOSTA), novo.removeprefix(MARCA_DA_RESPOSTA), key=len)
+    resposta = lido.startswith(MARCA_DA_RESPOSTA) or novo.startswith(MARCA_DA_RESPOSTA)
+    return (MARCA_DA_RESPOSTA if resposta else "") + texto
 
 
 def juntar_os_comentarios(lidos, novos):
     """
     Os comentários da tela seguinte depois dos já lidos, sem repetir os que as duas mostram. O comentário que passava
     do pé da tela vem sem o pedaço de fora (o Chrome só dá o que está na tela) e, na tela seguinte, inteiro: os dois são
-    o mesmo, e fica o mais longo. A parte em comum é a maior possível, com todos os comentários dela batendo; a tela
-    que só mostra comentários já lidos (a lista voltou) não acrescenta nada.
+    o mesmo, e fica o mais longo. A parte em comum é a maior possível, com todos os comentários dela batendo, com ou
+    sem a marca da resposta (_o_mesmo_mais_longo); a tela que só mostra comentários já lidos (a lista voltou) não
+    acrescenta nada.
     """
     def iguais(lido, novo):
+        lido, novo = lido.removeprefix(MARCA_DA_RESPOSTA), novo.removeprefix(MARCA_DA_RESPOSTA)
         return lido.startswith(novo) or novo.startswith(lido)
     for tamanho in range(min(len(lidos), len(novos)), 0, -1):
         pares = list(zip(lidos[len(lidos) - tamanho:], novos[:tamanho]))
         if all(iguais(lido, novo) for lido, novo in pares):
-            return lidos[:len(lidos) - tamanho] + [max(par, key=len) for par in pares] + novos[tamanho:]
+            juntos = [_o_mesmo_mais_longo(lido, novo) for lido, novo in pares]
+            return lidos[:len(lidos) - tamanho] + juntos + novos[tamanho:]
     # A lista que voltou para um "Ver mais" que passou direto (ver_mais_que_passou) mostra de novo comentários já lidos,
     # do meio da lista: eles ficam onde estão, com o texto mais longo.
     for inicio in range(len(lidos) - len(novos) + 1):
         if novos and all(iguais(lidos[inicio + vez], novo) for vez, novo in enumerate(novos)):
             pares = zip(lidos[inicio:inicio + len(novos)], novos)
-            return lidos[:inicio] + [max(par, key=len) for par in pares] + lidos[inicio + len(novos):]
+            juntos = [_o_mesmo_mais_longo(lido, novo) for lido, novo in pares]
+            return lidos[:inicio] + juntos + lidos[inicio + len(novos):]
     return lidos + novos
 
 
@@ -4754,7 +4787,7 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
     d.click(*ponto)
     pausa(ESPERA_DOS_COMENTARIOS)
     comentarios, abertos, estados, paradas, voltas, botoes, sem_o_fim = [], 0, {}, 0, {}, set(), 1
-    rastro, desativados = {}, False
+    rastro, desativados, esquerda = {}, False, None
     tela = d.dump_hierarchy()
     for _ in range(ROLAGENS_DOS_COMENTARIOS + 1):
         porque = vigiar()
@@ -4763,7 +4796,8 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
         desativados = desativados or comentarios_desativados(tela)
         tela, tocados = _abrir_os_ver_mais(d, tela, pausa, abertos, estados, rastro)
         abertos += tocados
-        comentarios = juntar_os_comentarios(comentarios, comentarios_da_tela(tela))
+        esquerda = esquerda_dos_comentarios(tela, esquerda)
+        comentarios = juntar_os_comentarios(comentarios, comentarios_da_tela(tela, esquerda))
         botoes |= botoes_sem_toque_dos_comentarios(tela)
         if paradas >= PARADAS_DA_LISTA:
             sem_o_fim = 0
