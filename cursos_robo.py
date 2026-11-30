@@ -629,37 +629,40 @@ PDF_NAO_FECHOU = "a guia do documento não fechou"
 
 def janela_do_abrir_pdf(xml):
     """
-    A janela "Abrir PDF?" na tela: {"sempre": o centro da caixa do "Sempre abrir PDFs baixados" ou None, "marcada": se
-    ela está marcada, "continuar": o centro do Continuar ou None}; None sem a janela.
+    A janela "Abrir PDF?" na tela: {"sempre": o centro da caixa do "Sempre abrir PDFs baixados" ou None, "marcada": True
+    ou False, como a leitura da tela diz, ou None quando ela não diz, "continuar": o centro do Continuar ou None}; None
+    sem a janela. A caixa é a do id dela; sem ele, o nó com o rótulo.
     """
     try:
         raiz = ET.fromstring(xml or "")
     except ET.ParseError:
         return None
-    nos = list(raiz.iter("node"))
-    if not any(no.get("text") == TITULO_DO_ABRIR_PDF for no in nos):
+    nos = [(no, _no(no)) for no in raiz.iter("node")]
+    if not any(no.get("text") == TITULO_DO_ABRIR_PDF for no, _dados in nos):
         return None
-    janela = {"sempre": None, "marcada": False, "continuar": None}
-    for no in nos:
-        dados = _no(no)
-        if not dados:
-            continue
-        if dados["id"] == ID_DO_SEMPRE_ABRIR or dados["texto"] == ROTULO_DO_SEMPRE_ABRIR:
-            janela["sempre"], janela["marcada"] = _centro(dados["caixa"]), no.get("checked") == "true"
-        elif dados["id"] == ID_DO_CONTINUAR and dados["texto"] == ROTULO_DO_CONTINUAR:
-            janela["continuar"] = _centro(dados["caixa"])
+    janela = {"sempre": None, "marcada": None, "continuar": None}
+    caixas = ([(no, dados) for no, dados in nos if dados and dados["id"] == ID_DO_SEMPRE_ABRIR]
+              or [(no, dados) for no, dados in nos if dados and dados["texto"] == ROTULO_DO_SEMPRE_ABRIR])
+    if caixas:
+        no, dados = caixas[0]
+        estado = no.get("checked")
+        janela["sempre"] = _centro(dados["caixa"])
+        janela["marcada"] = None if estado is None else estado == "true"
+    janela["continuar"] = next((_centro(dados["caixa"]) for _elemento, dados in nos if dados
+                                and dados["id"] == ID_DO_CONTINUAR and dados["texto"] == ROTULO_DO_CONTINUAR), None)
     return janela
 
 
 def _responder_o_abrir_pdf(d, tela, pausa):
     """
     A janela "Abrir PDF?" respondida como o Rafael escolheu (P346 2): o "Sempre abrir PDFs baixados" marcado, conferido
-    na tela (até TOQUES_NO_SEMPRE_ABRIR toques, só com a caixa desmarcada), e o Continuar. Sem o Continuar, a janela sai
-    pela tecla voltar, sem escolher nada; o Cancelar, nunca. True com o Continuar tocado.
+    na tela (até TOQUES_NO_SEMPRE_ABRIR toques, só com a caixa desmarcada; quando a leitura da tela não diz se ela está
+    marcada, um toque só, para nunca a desmarcar), e o Continuar. Sem o Continuar, a janela sai pela tecla voltar, sem
+    escolher nada; o Cancelar, nunca. True com o Continuar tocado.
     """
     janela = janela_do_abrir_pdf(tela)
-    for _ in range(TOQUES_NO_SEMPRE_ABRIR):
-        if not janela or not janela["sempre"] or janela["marcada"]:
+    for toque in range(TOQUES_NO_SEMPRE_ABRIR):
+        if not janela or not janela["sempre"] or janela["marcada"] or (toque and janela["marcada"] is None):
             break
         d.click(*janela["sempre"])
         pausa(1)
