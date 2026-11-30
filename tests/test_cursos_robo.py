@@ -2425,6 +2425,94 @@ def test_o_link_de_dentro_do_documento_da_aula_e_aberto_como_o_da_pagina(bm, mon
     assert (info["links_do_documento"], info["links_quebrados_do_documento"]) == (2, 1)
 
 
+def _aula_de_documento_com_links():
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True)
+    site.conteudo_do_pdf = _pdf_com_links(b"https://docs.exemplo.pro/d/dia01")
+    return site
+
+
+def test_o_link_ja_lido_inteiro_noutra_aula_nao_e_lido_de_novo(bm, monkeypatch, tmp_path):
+    # Cada aula "Dia N" leva ao mesmo documento da semana, lido na foto em mais de uma hora (30/11/2026): o link lido
+    # até o fim numa aula não abre de novo na seguinte, e o link_NN.txt diz em que aula o texto está. O banco guarda só
+    # a marca do endereço, nunca o endereço.
+    import db
+    raiz = str(tmp_path / "aulas")
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", raiz)
+    primeira = _aula_de_documento_com_links()
+    pasta, info = cursos_robo.guardar_a_aula_sem_video(primeira, 5, 7, **SEM_ESPERA)
+    assert primeira.links_abertos == ["https://t.me/+grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
+    assert (info["links_abertos"], info["links_ja_lidos"]) == (2, 0)
+    memoria = db.ler_config(cursos_robo.CHAVE_DOS_LINKS_LIDOS, {})
+    assert len(memoria) == 2 and {(lido["curso"], lido["aula"]) for lido in memoria.values()} == {(5, 7)}
+    assert "exemplo" not in json.dumps(memoria) and "t.me" not in json.dumps(memoria)
+    seguinte = _aula_de_documento_com_links()
+    pasta, info = cursos_robo.guardar_a_aula_sem_video(seguinte, 5, 8, **SEM_ESPERA)
+    assert seguinte.links_abertos == [] and info["links_ja_lidos"] == 2 and info["links_abertos"] == 0
+    assert "1 link(s) e 1 do documento (0 aberto(s), 2 já lido(s) noutra aula)" in (
+        cursos_robo.descrever_a_aula_guardada(info))
+    with open(os.path.join(pasta, "link_02.txt"), encoding="utf-8") as arquivo:
+        anotado = arquivo.read()
+    assert anotado.startswith("https://docs.exemplo.pro/d/dia01\n\nO mesmo link: já lido inteiro na aula 5:7, em ")
+    with open(os.path.join(pasta, "texto.txt"), encoding="utf-8") as arquivo:
+        assert "já lido inteiro na aula 5:7" in arquivo.read()
+    # A aula que só apontou para a leitura de outra não entra na memória no lugar dela.
+    memoria = db.ler_config(cursos_robo.CHAVE_DOS_LINKS_LIDOS, {})
+    assert {(lido["curso"], lido["aula"]) for lido in memoria.values()} == {(5, 7)}
+    # O teste de dia (a aula 0 do curso 0) lê todos os links, sem a memória.
+    teste = _aula_de_documento_com_links()
+    assert cursos_robo.curso_no_explorar(teste, "guardar", **SEM_ESPERA)[0]
+    assert teste.links_abertos == ["https://t.me/+grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
+    # A aula que leu o link mandada refazer lê de novo, e a que só apontou para ela também.
+    cursos_robo.conferir_as_aulas(5, [7], vistas=False)
+    assert db.ler_config(cursos_robo.CHAVE_DOS_LINKS_LIDOS, {}) == {}
+    refeita = _aula_de_documento_com_links()
+    cursos_robo.guardar_a_aula_sem_video(refeita, 5, 9, **SEM_ESPERA)
+    assert refeita.links_abertos == ["https://t.me/+grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
+
+
+def test_a_memoria_dos_links_guarda_so_a_leitura_que_chegou_ao_fim_e_vale_7_dias(bm, tmp_path):
+    # Só a leitura que chegou ao fim vale (a parada no limite das telas, a que não voltou à aula e a sem tela, não), e
+    # por 7 dias; uma leitura nova tira as vencidas.
+    from datetime import datetime, timedelta
+    import db
+    from fuso import fuso_horario
+    agora = datetime(2026, 11, 30, 7, 0, tzinfo=fuso_horario)
+    inteiro = {"endereco": "https://docs.exemplo.pro/d/semana1", "telas": 121, "linhas": 900, "voltou": True}
+    itens = [inteiro,
+             {**inteiro, "endereco": "https://docs.exemplo.pro/d/limite", "no_limite": True},
+             {**inteiro, "endereco": "https://docs.exemplo.pro/d/sem-volta", "voltou": False,
+              "problema": cursos_robo.NAO_VOLTOU},
+             {**inteiro, "endereco": "https://docs.exemplo.pro/d/vazio", "telas": 0},
+             {"texto": "e-mail", "endereco": "mailto:time@exemplo.pro", "problema": cursos_robo.NAO_E_PAGINA}]
+    with open(tmp_path / "links.json", "w", encoding="utf-8") as saida:
+        json.dump(itens, saida)
+    assert cursos_robo.guardar_os_links_lidos(str(tmp_path), 5, 6, agora) == 1
+    assert list(cursos_robo.links_lidos(agora)) == [cursos_robo.marca_do_link(inteiro["endereco"])]
+    assert cursos_robo.links_lidos(agora + timedelta(days=6, hours=23))
+    assert cursos_robo.links_lidos(agora + timedelta(days=7, minutes=1)) == {}
+    # A pasta sem o links.json (a aula sem link) não muda nada.
+    assert cursos_robo.guardar_os_links_lidos(str(tmp_path / "outra"), 5, 7, agora) == 0
+    # Uma leitura nova tira as que passaram dos 7 dias.
+    with open(tmp_path / "links.json", "w", encoding="utf-8") as saida:
+        json.dump([{**inteiro, "endereco": "https://docs.exemplo.pro/d/semana2"}], saida)
+    assert cursos_robo.guardar_os_links_lidos(str(tmp_path), 5, 13, agora + timedelta(days=8)) == 1
+    memoria = db.ler_config(cursos_robo.CHAVE_DOS_LINKS_LIDOS, {})
+    assert [(lido["aula"], lido["telas"]) for lido in memoria.values()] == [(13, 121)]
+
+
+def test_a_marca_do_link_ignora_so_o_que_nao_muda_a_pagina():
+    marca = cursos_robo.marca_do_link
+    base = "https://docs.google.com/document/d/ABC123?tab=t.0"
+    assert marca(base) == marca(" https://DOCS.google.com/document/d/ABC123/edit?tab=t.0&usp=sharing ")
+    assert marca("https://docs.google.com/document/d/ABC123/view") == marca("https://docs.google.com/document/d/ABC123")
+    # Outra aba, outro trecho ou outro documento é outra página.
+    assert marca(base) != marca("https://docs.google.com/document/d/ABC123?tab=t.1")
+    assert marca(base) != marca(base + "#heading=h.dia2")
+    assert marca(base) != marca("https://docs.google.com/document/d/XYZ789?tab=t.0")
+    assert marca("https://videos.exemplo.com/assistir?v=1") != marca("https://videos.exemplo.com/assistir?v=2")
+    assert len(marca(base)) == 40
+
+
 def test_so_o_endereco_de_um_site_e_aberto():
     # O endereço de um site: http ou https e o nome com ponto. O quebrado, o de outro tipo e o malformado, não.
     assert cursos_robo.endereco_de_site("https://docs.exemplo.pro/d/dia01")
@@ -3926,7 +4014,8 @@ def test_a_lista_quase_fora_da_tela_rola_pela_pagina():
 
 def test_a_aula_guardada_leva_os_comentarios(monkeypatch, tmp_path):
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
-    monkeypatch.setattr(cursos_robo, "_ler_a_aula", lambda d, pasta, pausa, vigiar, rolagem=None: (
+    monkeypatch.setattr(cursos_robo, "_ler_a_aula", lambda d, pasta, pausa, vigiar, rolagem=None,
+                    memoria=False: (
         {"telas": 1, "slides": 0, "linhas": 2, "links": 0, "links_abertos": 0, "links_sem_endereco": 0,
          "documento": None}, ""))
     pasta, info = cursos_robo.guardar_a_aula_sem_video(AulaComComentarios(COMENTARIOS_DA_AULA), 4, 1, **SEM_ESPERA)
@@ -6199,7 +6288,8 @@ def test_a_aula_rola_a_caixa_ate_o_link_aparecer_e_so_entao_o_dedo_o_segura(monk
     segurados = []
     monkeypatch.setattr(cursos_robo, "endereco_do_link",
                         lambda d, ponto, pausa, ao_falhar=None: segurados.append(ponto) or "https://exemplo.com/ficha")
-    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar: (
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar,
+                    memoria=False: (
         [{"texto": texto, "endereco": endereco, "telas": 1, "linhas": 2, "app": "chrome"}
          for texto, endereco in achados], ""))
     celular = PaginaComACaixa()
@@ -6277,7 +6367,8 @@ def test_a_caixa_rolada_sem_embalo_nao_passa_direto_por_nenhum_link(monkeypatch,
     segurados = []
     monkeypatch.setattr(cursos_robo, "endereco_do_link",
                         lambda d, ponto, pausa, ao_falhar=None: f"https://exemplo.com/{len(segurados)}")
-    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar: (
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar,
+                    memoria=False: (
         segurados.extend(texto for texto, _endereco in achados) or [], ""))
     celular = CaixaComEmbalo()
     info, porque = cursos_robo._ler_a_aula(celular, str(tmp_path), SEM_ESPERA["pausa"], lambda: "")
@@ -6296,7 +6387,8 @@ def test_o_link_que_nunca_fica_a_vista_e_contado_e_marcado_no_texto(monkeypatch,
     # Sem o dedo no link, o endereço não vem e o link não é aberto: o texto da aula o marca, e o aula.json e o
     # registro contam, para o Claude ver na conferência e mandar a aula de novo.
     monkeypatch.setattr(cursos_robo, "endereco_do_link", lambda d, ponto, pausa, ao_falhar=None: pytest.fail(ponto))
-    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar: ([], ""))
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar,
+                    memoria=False: ([], ""))
     info, porque = cursos_robo._ler_a_aula(CaixaQueNaoAnda(), str(tmp_path), SEM_ESPERA["pausa"], lambda: "")
     assert porque == "" and (info["links"], info["links_abertos"], info["links_fora_da_tela"]) == (1, 0, 1)
     with open(tmp_path / "texto.txt", encoding="utf-8") as arquivo:
@@ -6382,7 +6474,8 @@ def test_os_links_da_caixa_que_anda_mais_que_o_arrasto_e_vai_atras_do_proximo_sa
     segurados = []
     monkeypatch.setattr(cursos_robo, "endereco_do_link",
                         lambda d, ponto, pausa, ao_falhar=None: segurados.append(ponto) or "https://exemplo.com/x")
-    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar: ([], ""))
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar,
+                    memoria=False: ([], ""))
     celular, rolagem = CaixaAtrasDoProximo(), cursos_robo.RolagemPorDentro()
     info, porque = cursos_robo._ler_a_aula(celular, str(tmp_path), SEM_ESPERA["pausa"], lambda: "", rolagem)
     assert porque == "" and (info["links"], info["links_fora_da_tela"]) == (2, 0) and len(segurados) == 2
@@ -6401,7 +6494,8 @@ def test_o_link_da_pagina_e_segurado_de_novo_so_quando_a_pagina_anda(monkeypatch
     segurados = []
     monkeypatch.setattr(cursos_robo, "endereco_do_link",
                         lambda d, ponto, pausa, ao_falhar=None: segurados.append(ponto) or "https://exemplo.com/x")
-    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar: ([], ""))
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar,
+                    memoria=False: ([], ""))
     celular = CaixaAtrasDoProximo(link_na_pagina=True)
     info, porque = cursos_robo._ler_a_aula(celular, str(tmp_path), SEM_ESPERA["pausa"], lambda: "")
     assert porque == "" and (info["links"], info["links_fora_da_tela"]) == (3, 0) and celular.pagina == 900
