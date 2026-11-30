@@ -236,6 +236,30 @@ def test_relatorio_privado_separa_as_vendas_pela_origem_que_a_shopee_informa():
     assert texto.index("| Shopee Video |") < texto.index("| Social Media |") < texto.index(f"| {vendas.SEM_ORIGEM} |")
 
 
+def test_relatorio_privado_diz_o_produto_novo_e_o_que_parou_na_semana():
+    # P195 (análise de segunda, 30/11/2026): a comissão da semana caiu com mais pedidos, e o total por produto não
+    # dizia qual começou a vender e qual parou. Cada produto da semana de ontem e da anterior vem com os pedidos e a
+    # comissão de cada uma e a situação; o cancelado e o pedido de hoje não contam.
+    def pedido(data, nome, comissao, tipo="Shopee Video", status="COMPLETED"):
+        return {"data": data, "status": status, "comissao_total": comissao, "etiqueta": "",
+                "itens": [{"id": nome, "nome": nome, "qtd": 1, "comissao": comissao, "tipo": tipo}]}
+    pedidos = {"1": pedido("2026-10-20", "Capacete", 40.0), "2": pedido("2026-10-21", "Chinelo", 3.0),
+               "3": pedido("2026-10-28", "Chinelo", 3.0), "4": pedido("2026-10-27", "Placa", 1.0),
+               "5": pedido("2026-10-10", "Copo", 2.0, tipo=None), "6": pedido("2026-10-30", "Copo", 2.0, tipo=None),
+               "7": pedido("2026-10-05", "Antigo", 5.0),
+               "8": pedido("2026-10-29", "Capacete", 40.0, status="CANCELLED"),
+               "9": pedido("2026-11-02", "Capacete", 40.0)}
+    texto = vendas.relatorio_privado(pedidos, AGORA)
+    assert "## Produtos da semana de 26/10 (até 01/11) e da anterior (4 de 4)" in texto
+    assert "Na última: 3 produto(s) com venda, 1 novo(s) (R$ 1,00). Da anterior, 1 pararam (R$ 40,00 nela)." in texto
+    linhas = ["| Chinelo | Shopee Video | 1 pedido(s), R$ 3,00 | 1 pedido(s), R$ 3,00 | continua |",
+              f"| Copo | {vendas.SEM_ORIGEM} | - | 1 pedido(s), R$ 2,00 | voltou |",
+              "| Placa | Shopee Video | - | 1 pedido(s), R$ 1,00 | novo |",
+              "| Capacete | Shopee Video | 1 pedido(s), R$ 40,00 | - | parou |"]
+    assert [texto.index(linha) for linha in linhas] == sorted(texto.index(linha) for linha in linhas)
+    assert "| Antigo |" not in texto.split("## Produtos da semana")[1].split("## Por dia")[0]
+
+
 def test_pedido_guarda_a_hora_da_compra(bm):
     # P13: a conta por hora precisa da hora da compra, que a API manda (purchaseTime). O pedido
     # novo a guarda, e o que já estava no banco sem ela ganha a hora quando a Shopee o manda de novo.
