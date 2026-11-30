@@ -3314,6 +3314,10 @@ def tela_em_pe(d, pausa=None):
         (pausa or time.sleep)(2)
     elif feito == celular_robo.NAO_FICOU_EM_PE:
         print("tela: não ficou em pé (a rotação do celular não mudou)")
+    # As notificações nunca descem por cima da tela (P344): só o estado vai ao log.
+    escondidas = celular_robo.esconder_as_notificacoes(d)
+    if escondidas in (celular_robo.ESCONDIDAS, celular_robo.NAO_FICARAM_ESCONDIDAS):
+        print(f"tela: {escondidas} (por cima da tela, P344)")
     return feito
 
 

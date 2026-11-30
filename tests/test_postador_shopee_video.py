@@ -1199,6 +1199,20 @@ def test_o_explorar_no_celular_poe_a_tela_em_pe_antes_dos_passos(relogio, monkey
     assert "tela: não ficou em pé" in capsys.readouterr().out
 
 
+def test_o_explorar_no_celular_esconde_as_notificacoes_e_diz_so_o_estado(monkeypatch, capsys):
+    # P344 (30/11/2026): o explorar no celular também deixa as notificações sem descer por cima da tela, como a rodada
+    # do robô e a noite do curso; o log diz só o estado, e nada quando elas já estavam escondidas.
+    aparelho = Aparelho()
+    monkeypatch.setattr(ps.celular_robo, "deixar_a_tela_em_pe", lambda d=None: ps.celular_robo.JA_EM_PE)
+    monkeypatch.setattr(ps.celular_robo, "esconder_as_notificacoes",
+                        lambda d=None: ps.celular_robo.ESCONDIDAS if d is aparelho else None)
+    assert ps.tela_em_pe(aparelho) == ps.celular_robo.JA_EM_PE
+    assert "tela: notificações escondidas (por cima da tela, P344)" in capsys.readouterr().out
+    monkeypatch.setattr(ps.celular_robo, "esconder_as_notificacoes", lambda d=None: ps.celular_robo.JA_ESCONDIDAS)
+    ps.tela_em_pe(aparelho)
+    assert "notificações" not in capsys.readouterr().out
+
+
 class AparelhoDoChrome(Aparelho):
     """O Motorola de madrugada: o abrir:chrome traz o Chrome para a frente, e o volume de mídia responde."""
 
@@ -1218,6 +1232,9 @@ class AparelhoDoChrome(Aparelho):
     def shell(self, partes):
         if partes[:3] == ["settings", "get", "system"]:
             # A tela em pé, com a rotação automática desligada (P301 2): o explorar só lê, nada muda.
+            return Resposta("0")
+        if partes[:3] == ["settings", "get", "global"]:
+            # As notificações já sem descer por cima da tela (P344): o explorar só lê, nada muda.
             return Resposta("0")
         if partes[:3] == ["cmd", "media_session", "volume"]:
             if "--set" in partes:

@@ -1005,10 +1005,11 @@ def test_aprovacao_desligada_aprova_sozinho_o_rascunho_novo(monkeypatch, avisos)
                      robo.PROCESSO_DA_APROVACAO) == ("aprovado sozinho", "aprovação desligada", 1)
 
 
-def _tela(monkeypatch, acesa, energia=None, bloqueio=False, acende=None, em_pe=None):
+def _tela(monkeypatch, acesa, energia=None, bloqueio=False, acende=None, em_pe=None, notificacoes=None):
     """
     A tela do celular lida pelo adb (celular_robo), sem o celular de verdade: acesa ou apagada, a carga,
-    a tela de bloqueio, o que a tecla de acender faz e o que a rotação da tela deu (em_pe; None, sem a leitura).
+    a tela de bloqueio, o que a tecla de acender faz, o que a rotação da tela deu (em_pe; None, sem a leitura) e o
+    que as notificações por cima da tela deram (notificacoes, P344; None, sem a leitura).
     Devolve as vezes em que o robô acendeu a tela.
     """
     acendeu = []
@@ -1017,6 +1018,7 @@ def _tela(monkeypatch, acesa, energia=None, bloqueio=False, acende=None, em_pe=N
     monkeypatch.setattr(robo.celular_robo, "tela_de_bloqueio", lambda: bloqueio)
     monkeypatch.setattr(robo.celular_robo, "acender_tela", lambda: acendeu.append(1) or acende)
     monkeypatch.setattr(robo.celular_robo, "deixar_a_tela_em_pe", lambda d=None: em_pe)
+    monkeypatch.setattr(robo.celular_robo, "esconder_as_notificacoes", lambda d=None: notificacoes)
     return acendeu
 
 
@@ -1127,6 +1129,26 @@ def test_a_rodada_poe_a_tela_em_pe_e_anota_quando_mudou_ou_nao_ficou(monkeypatch
     # Já em pé ou sem a leitura: nada a anotar.
     for em_pe in (robo.celular_robo.JA_EM_PE, None):
         _tela(monkeypatch, True, NO_CARREGADOR, em_pe=em_pe)
+        robo.conferir_a_tela(momento("2026-10-22 23:59"))
+    assert len(registros) == 2
+
+
+def test_a_rodada_esconde_as_notificacoes_e_anota_quando_mudou_ou_nao_ficou(monkeypatch, avisos):
+    # P344 (30/11/2026): as notificações nunca descem por cima da tela do celular do robô, também depois do curso. A
+    # cada rodada, junto da tela em pé, o robô confere; o registro anota quando as escondeu e quando não ficaram
+    # escondidas, e a rodada segue nos dois casos.
+    ativar(robo_limite_min=1, robo_limite_max=2, robo_inicio=0, robo_fim=24)
+    cr = robo.celular_robo
+    _tela(monkeypatch, True, NO_CARREGADOR, em_pe=cr.JA_EM_PE, notificacoes=cr.ESCONDIDAS)
+    registros = _registros_da_tela(monkeypatch)
+    robo.conferir_a_tela(momento("2026-10-22 23:59"))
+    assert registros == [(cr.ESCONDIDAS, "por cima da tela", True)] and _avisos_da_tela(avisos) == []
+    _tela(monkeypatch, True, NO_CARREGADOR, em_pe=cr.JA_EM_PE, notificacoes=cr.NAO_FICARAM_ESCONDIDAS)
+    robo.conferir_a_tela(momento("2026-10-22 23:59"))
+    assert registros[-1] == (cr.NAO_FICARAM_ESCONDIDAS, "por cima da tela", False)
+    # Já escondidas ou sem a leitura: nada a anotar.
+    for notificacoes in (cr.JA_ESCONDIDAS, None):
+        _tela(monkeypatch, True, NO_CARREGADOR, em_pe=cr.JA_EM_PE, notificacoes=notificacoes)
         robo.conferir_a_tela(momento("2026-10-22 23:59"))
     assert len(registros) == 2
 

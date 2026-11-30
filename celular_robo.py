@@ -1071,6 +1071,16 @@ JA_EM_PE = "já em pé"
 POSTA_EM_PE = "posta em pé"
 NAO_FICOU_EM_PE = "não ficou em pé"
 
+# As notificações do celular do robô nunca descem por cima da tela, também depois do curso (P344, 30/11/2026;
+# DECISOES.md, Trabalho com o Claude): nas gravações das aulas 16 e 19 do curso 1, a notificação que desceu no alto
+# tampou o vídeo da aula por uns segundos, e o Rafael não usa as notificações neste celular. No Android, a configuração
+# global heads_up_notifications_enabled 0 deixa a notificação só na barra do alto, sem descer por cima do que está na
+# tela; o som e a vibração não mudam por ela (o celular já fica mudo no quarto dele).
+SEM_NOTIFICACAO_POR_CIMA = ("heads_up_notifications_enabled", "0")
+JA_ESCONDIDAS = "notificações já escondidas"
+ESCONDIDAS = "notificações escondidas"
+NAO_FICARAM_ESCONDIDAS = "notificações não ficaram escondidas"
+
 
 # O Chrome 158 (atualizado no celular do robô em 28/11/2026, à tarde) deixou de montar o conteúdo da página para a
 # leitura da tela da automação do Android (o UiAutomation do uiautomator2) quando nenhum serviço de acessibilidade
@@ -1254,6 +1264,24 @@ def deixar_a_tela_em_pe(d=None):
     depois = _rotacao(d)
     ficou = bool(depois) and all(depois.get(nome) == valor for nome, valor in TELA_EM_PE)
     return POSTA_EM_PE if ficou else NAO_FICOU_EM_PE
+
+
+def esconder_as_notificacoes(d=None):
+    """
+    As notificações sem descer por cima da tela (P344, a regra no alto de SEM_NOTIFICACAO_POR_CIMA): muda só quando
+    está diferente e confere pela leitura de novo. JA_ESCONDIDAS quando nada precisou mudar, ESCONDIDAS quando mudou e
+    ficou, NAO_FICARAM_ESCONDIDAS quando mudou e a leitura não confirmou, None sem a leitura. d: como em
+    deixar_a_tela_em_pe (o uiautomator2 da noite e do explorar; sem ele, o adb do servidor).
+    """
+    nome, valor = SEM_NOTIFICACAO_POR_CIMA
+    antes = _no_celular(d, ["settings", "get", "global", nome])
+    if antes is None or not antes.strip():
+        return None
+    if antes.strip() == valor:
+        return JA_ESCONDIDAS
+    _no_celular(d, ["settings", "put", "global", nome, valor])
+    depois = _no_celular(d, ["settings", "get", "global", nome])
+    return ESCONDIDAS if (depois or "").strip() == valor else NAO_FICARAM_ESCONDIDAS
 
 
 def descrever_energia(energia):
