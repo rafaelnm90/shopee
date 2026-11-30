@@ -4116,6 +4116,16 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None):
 # ao comentarios.txt, para o Claude ver (botoes_sem_toque_dos_comentarios; nenhum deles é tocado).
 ID_DA_ABA_DOS_COMENTARIOS = "trigger-coments"
 ID_DOS_COMENTARIOS = "content-coments"
+# A aula lida sem nenhum comentário diz por quê, no aula.json e no registro (sem_comentarios): sem ele, a aula com os
+# comentários desativados pelo site e a aula em que a aba não foi tocada ficavam iguais (0 comentários e nenhum
+# comentarios.txt), e o Claude não tinha como saber, pelas telas guardadas, se a aba foi aberta (aula 17 do curso 1,
+# 30/11/2026). A aba que não apareceu, a que ficou fora do toque (atrás do Próximo, da bolha do chat ou da barra do
+# Chrome), o aviso do site de comentários desativados ou a lista aberta e vazia.
+SEM_COMENTARIO_SEM_A_ABA = "a aba não apareceu"
+SEM_COMENTARIO_FORA_DO_TOQUE = "a aba fora do toque"
+SEM_COMENTARIO_DESATIVADOS = "comentários desativados"
+SEM_COMENTARIO_LISTA_VAZIA = "a lista vazia"
+AVISO_DOS_DESATIVADOS = re.compile(r"coment[aá]rios\s+desativados", re.IGNORECASE)
 ROLAGENS_DOS_COMENTARIOS = 400
 PARADAS_DA_LISTA = 2
 ROTULO_DO_VER_MENOS = "Ver menos"
@@ -4594,12 +4604,18 @@ def _aba_dos_comentarios(tela):
     return _centro(aba["caixa"]) if aba and _livre_para_tocar(tela, _centro(aba["caixa"])) else None
 
 
+def comentarios_desativados(tela):
+    """A tela tem o aviso do site de que os comentários da aula estão desativados (no lugar da lista)?"""
+    return any(AVISO_DOS_DESATIVADOS.search(f"{no['texto']} {no['descricao']}") for no in _nos(tela))
+
+
 def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
     """
     Os comentários da aula aberta, só lendo (a regra no alto de ID_DA_ABA_DOS_COMENTARIOS), no comentarios.txt da
     pasta: (quantos, o porquê de parar no meio ou "", {"ver_mais_abertos", "ver_mais_fechados", "comentarios_sem_o_fim",
-    "botoes_sem_toque"}). Sem a aba à vista ou sem comentário, 0 e nada escrito. rolagem: a RolagemPorDentro da leitura
-    da aula, com a medida dela. A lista que ainda anda depois de ROLAGENS_DOS_COMENTARIOS rolagens fica com
+    "botoes_sem_toque"}). Sem a aba à vista ou sem comentário, 0 e nada escrito, e os números levam o porquê em
+    sem_comentarios (SEM_COMENTARIO_SEM_A_ABA e os outros). rolagem: a RolagemPorDentro da leitura da aula, com a medida
+    dela. A lista que ainda anda depois de ROLAGENS_DOS_COMENTARIOS rolagens fica com
     comentarios_sem_o_fim 1, também no comentarios.txt.
     """
     rolagem = rolagem or RolagemPorDentro()
@@ -4614,16 +4630,19 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
         tela = d.dump_hierarchy()
         ponto = _aba_dos_comentarios(tela)
     if not ponto:
-        return 0, "", sem_ver_mais
+        com_a_aba = any(no["id"].endswith(ID_DA_ABA_DOS_COMENTARIOS) for no in _nos(tela))
+        return 0, "", {**sem_ver_mais,
+                       "sem_comentarios": SEM_COMENTARIO_FORA_DO_TOQUE if com_a_aba else SEM_COMENTARIO_SEM_A_ABA}
     d.click(*ponto)
     pausa(ESPERA_DOS_COMENTARIOS)
     comentarios, abertos, estados, paradas, voltas, botoes, sem_o_fim = [], 0, {}, 0, {}, set(), 1
-    rastro = {}
+    rastro, desativados = {}, False
     tela = d.dump_hierarchy()
     for _ in range(ROLAGENS_DOS_COMENTARIOS + 1):
         porque = vigiar()
         if porque:
             return 0, porque, sem_ver_mais
+        desativados = desativados or comentarios_desativados(tela)
         tela, tocados = _abrir_os_ver_mais(d, tela, pausa, abertos, estados, rastro)
         abertos += tocados
         comentarios = juntar_os_comentarios(comentarios, comentarios_da_tela(tela))
@@ -4644,6 +4663,8 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
                "ver_mais_fechados": len(fechados), "comentarios_sem_o_fim": sem_o_fim, "botoes_sem_toque": len(botoes)}
     if fechados:
         numeros["ver_mais_fechados_onde"] = onde_ficaram_os_fechados(tela, [item["texto"] for item in fechados])
+    if not comentarios:
+        numeros["sem_comentarios"] = SEM_COMENTARIO_DESATIVADOS if desativados else SEM_COMENTARIO_LISTA_VAZIA
     if comentarios:
         fim = (f" A lista ainda andava depois de {ROLAGENS_DOS_COMENTARIOS} rolagens: faltou o fim dela."
                if sem_o_fim else "")
@@ -4723,6 +4744,8 @@ def descrever_a_aula_guardada(info):
     if info.get("links_fora_da_tela"):
         abertos = abertos[:-1] + f", {info['links_fora_da_tela']} fora da tela)"
     comentarios = f", {info['comentarios']} comentário(s)" if info.get("comentarios") else ""
+    if info.get("sem_comentarios"):
+        comentarios = f", sem comentário ({info['sem_comentarios']})"
     if info.get("ver_mais_abertos") or info.get("ver_mais_fechados"):
         comentarios += (f" ({info.get('ver_mais_abertos', 0)} Ver mais aberto(s), "
                         f"{info.get('ver_mais_fechados', 0)} fechado(s))")

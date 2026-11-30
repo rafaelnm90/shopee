@@ -2245,7 +2245,9 @@ def test_o_texto_longo_da_aula_rola_ate_as_abas_sem_repetir(bm, monkeypatch, tmp
     with open(os.path.join(pasta, "texto.txt"), encoding="utf-8") as arquivo:
         assert arquivo.read() == "Parte um da aula\nParte dois da aula\nParte três da aula\n"
     assert sorted(os.listdir(pasta)) == ["aula.json", "tela_01.jpg", "tela_02.jpg", "texto.txt"]
-    assert cursos_robo.descrever_a_aula_guardada(info) == "2 tela(s), 3 linha(s), 0 link(s), sem documento"
+    # O site de mentira não tem a aba dos comentários: a aula diz por que veio sem comentário.
+    assert cursos_robo.descrever_a_aula_guardada(info) == ("2 tela(s), 3 linha(s), 0 link(s), sem documento, sem "
+                                                         "comentário (a aba não apareceu)")
 
 
 def test_a_tela_seguinte_que_comeca_com_o_titulo_preso_no_alto_nao_repete_o_texto():
@@ -2295,7 +2297,8 @@ def test_a_aula_de_slides_guarda_cada_imagem_do_carrossel(bm, monkeypatch, tmp_p
             assert slide.size == (796, 451)
             imagens.append(slide.copy())
     assert not any(cursos_robo.mesma_imagem(imagens[n], imagens[n + 1]) for n in range(3))
-    assert cursos_robo.descrever_a_aula_guardada(info) == "1 tela(s), 4 slide(s), 1 linha(s), 0 link(s), sem documento"
+    assert cursos_robo.descrever_a_aula_guardada(info) == ("1 tela(s), 4 slide(s), 1 linha(s), 0 link(s), sem "
+                                                         "documento, sem comentário (a aba não apareceu)")
 
 
 def test_um_slide_com_uma_palavra_a_mais_nao_e_o_mesmo():
@@ -2353,7 +2356,8 @@ def test_o_explorar_guarda_a_aula_sem_video_aberta(bm, monkeypatch, tmp_path):
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
     site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True)
     assert cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA) == (
-        True, "aula sem vídeo guardada: 1 tela(s), 5 linha(s), 1 link(s) (1 aberto(s)), documento de 2 KB")
+        True, "aula sem vídeo guardada: 1 tela(s), 5 linha(s), 1 link(s) (1 aberto(s)), documento de 2 KB, sem "
+              "comentário (a aba não apareceu)")
     (pasta,) = os.listdir(tmp_path / "aulas")
     assert pasta.endswith("-c00-a000") and site.baixados == []
     # O guardar abre os links da página, que podem tocar: também de dia, com o celular mudo.
@@ -2404,7 +2408,7 @@ def test_o_link_de_dentro_do_documento_da_aula_e_aberto_como_o_da_pagina(bm, mon
                                           b"https://t.me/+grupoDeTeste")
     assert cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA) == (
         True, "aula sem vídeo guardada: 1 tela(s), 5 linha(s), 1 link(s) e 2 do documento (2 aberto(s)), "
-              "1 quebrado(s) no documento, documento de 2 KB")
+              "1 quebrado(s) no documento, documento de 2 KB, sem comentário (a aba não apareceu)")
     assert site.links_abertos == ["https://t.me/+grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
     assert site.toques_fora == [] and site.na_frente == CHROME
     (pasta,) = os.listdir(tmp_path / "aulas")
@@ -2822,7 +2826,8 @@ def test_o_explorar_guarda_a_pagina_da_videoaula_sem_tocar_no_play(bm, monkeypat
         False, "a página da videoaula não foi guardada (a página da aula não mostrou texto nem documento)")
     com_texto = SiteDoCurso(AULAS_DO_SITE, no_alto=True, texto_na_videoaula=True)
     assert cursos_robo.curso_no_explorar(com_texto, "guardar", **SEM_ESPERA) == (
-        True, "página da videoaula guardada: 1 tela(s), 2 linha(s), 1 link(s) (1 aberto(s)), sem documento")
+        True, "página da videoaula guardada: 1 tela(s), 2 linha(s), 1 link(s) (1 aberto(s)), sem documento, sem "
+              "comentário (a aba não apareceu)")
     (pasta,) = os.listdir(tmp_path / "aulas")
     # O único toque é o "Copiar endereço do link" do menu do Chrome (o dedo segurado no link): nada no player.
     assert pasta.endswith("-c00-a000") and com_texto.toques == [(540, 940)] and not com_texto._tocando()
@@ -3333,12 +3338,54 @@ def test_os_comentarios_da_aula_so_lendo_no_comentarios_txt(tmp_path):
         'texto).' in texto and "Pessoa" not in texto
     # Sem a aba na tela, nada é tocado nem escrito; o robô que pede o celular para a leitura no meio.
     sem_aba = AulaComComentarios(comentarios, com_a_aba=False)
+    # O porquê vai nos números: sem ele, a aula de comentários desativados e a da aba que não foi tocada ficavam
+    # iguais (aula 17 do curso 1, 30/11/2026).
     assert cursos_robo._ler_os_comentarios(sem_aba, str(tmp_path / "x"), lambda s: None, lambda: "") == (
-        0, "", _numeros(0, 0))
+        0, "", {**_numeros(0, 0), "sem_comentarios": cursos_robo.SEM_COMENTARIO_SEM_A_ABA})
     assert sem_aba.toques == [] and sem_aba.rolagens == 0
     parada = AulaComComentarios(comentarios)
     assert cursos_robo._ler_os_comentarios(parada, str(tmp_path), lambda s: None, lambda: "o robô pediu o celular") == (
         0, "o robô pediu o celular", _numeros(0, 0))
+
+
+class AulaSemComentarios(AulaComComentarios):
+    """
+    A aula com a aba Comentários e nenhum comentário; desativados: o aviso do site no lugar da lista, com a aba aberta.
+    """
+
+    def __init__(self, desativados):
+        super().__init__([])
+        self.desativados = desativados
+
+    def dump_hierarchy(self):
+        tela = super().dump_hierarchy()
+        if self.aberta and self.desativados:
+            aviso = _no_da_tela("widget.TextView", "Comentários desativados", (60, 1010, 640, 1060))
+            tela = tela.replace("</hierarchy>", aviso + "</hierarchy>")
+        return tela
+
+
+def test_a_aula_sem_comentario_diz_por_que(tmp_path, monkeypatch):
+    # Na aula 17 do curso 1 (30/11/2026), 0 comentários e nenhum comentarios.txt: as telas guardadas não mostravam se a
+    # aba foi tocada, e a aula de comentários desativados ficava igual à da aba que não abriu. Agora os números dizem.
+    desativados = AulaSemComentarios(desativados=True)
+    assert cursos_robo._ler_os_comentarios(desativados, str(tmp_path), lambda s: None, lambda: "") == (
+        0, "", {**_numeros(0, 0), "sem_comentarios": cursos_robo.SEM_COMENTARIO_DESATIVADOS})
+    assert desativados.toques == [(539, 861)] and not (tmp_path / "comentarios.txt").exists()
+    vazia = AulaSemComentarios(desativados=False)
+    assert cursos_robo._ler_os_comentarios(vazia, str(tmp_path), lambda s: None, lambda: "") == (
+        0, "", {**_numeros(0, 0), "sem_comentarios": cursos_robo.SEM_COMENTARIO_LISTA_VAZIA})
+    # A aba que existe mas não fica livre para o toque (atrás do Próximo, mesmo depois de a página rolar) não é tocada.
+    monkeypatch.setattr(cursos_robo, "_livre_para_tocar", lambda xml, ponto: False)
+    atras = AulaComComentarios(COMENTARIOS_DA_AULA)
+    assert cursos_robo._ler_os_comentarios(atras, str(tmp_path), lambda s: None, lambda: "") == (
+        0, "", {**_numeros(0, 0), "sem_comentarios": cursos_robo.SEM_COMENTARIO_FORA_DO_TOQUE})
+    assert atras.toques == [] and atras.rolagens == cursos_robo.ROLAGENS_ATE_A_ABA
+    # O registro da aula guardada diz o porquê, só com o texto fixo do código.
+    info = {"telas": 1, "linhas": 1, "links": 0, "documento": None, "comentarios": 0,
+            "sem_comentarios": cursos_robo.SEM_COMENTARIO_DESATIVADOS}
+    assert cursos_robo.descrever_a_aula_guardada(info) == (
+        "1 tela(s), 1 linha(s), 0 link(s), sem documento, sem comentário (comentários desativados)")
 
 
 def test_so_o_ver_mais_dos_comentarios_a_vista_e_tocado():
@@ -5009,7 +5056,7 @@ def test_a_noite_grava_as_aulas_na_ordem_da_lista_e_nao_pula_nenhuma(noite_do_cu
     assert not any(aula.get("vista_em") for aula in lista)
     assert _registro_das_aulas() == [("guardada sem vídeo",
                                       "curso 4, aula 3: 1 tela(s), 5 linha(s), 1 link(s) (1 aberto(s)), "
-                                      "documento de 2 KB")]
+                                      "documento de 2 KB, sem comentário (a aba não apareceu)")]
     (pasta,) = os.listdir(cursos_robo.PASTA_DAS_AULAS)
     assert pasta.endswith("-c04-a003") and not cursos_robo.gravando()
     # O documento saiu do celular, e nenhum link foi tocado.
@@ -5447,7 +5494,8 @@ def test_a_noite_guarda_tambem_a_pagina_de_cada_videoaula(noite_do_curso):
     # Cada página com um print dela e dois da página do link (a 2ª depois de rolar), todos com o celular mudo.
     assert site.volumes_das_telas == [0] * 9
     assert _registro_das_aulas() == [
-        ("página guardada", f"curso 4, aula {numero}: 1 tela(s), 2 linha(s), 1 link(s) (1 aberto(s)), sem documento")
+        ("página guardada", f"curso 4, aula {numero}: 1 tela(s), 2 linha(s), 1 link(s) (1 aberto(s)), sem documento"
+                            ", sem comentário (a aba não apareceu)")
         for numero in (1, 2, 3)]
     assert site.links_abertos == ["https://docs.exemplo.com/planilha-de-apoio"] * 3 and site.toques_fora == []
 
