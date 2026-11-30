@@ -5832,9 +5832,14 @@ def test_a_saude_do_dia_no_curso_sai_de_manha_uma_vez(monkeypatch):
     config = {"robo_pausado": True, "robo_pausa_motivo": robo.cursos_robo.MOTIVO_DA_PAUSA}
     assert not robo.saude_no_curso_pendente(config, momento("2026-11-30 07:59"))
     assert robo.saude_no_curso_pendente(config, momento("2026-11-30 08:00"))
-    # Pausado pelo Rafael, ou sem a pausa, a Saúde segue o caminho de sempre.
+    # Sem a pausa do curso (pausado pelo Rafael fora do curso, ou ativo), a Saúde segue o caminho de sempre.
     assert not robo.saude_no_curso_pendente({**config, "robo_pausa_motivo": ""}, momento("2026-11-30 09:00"))
     assert not robo.saude_no_curso_pendente({**config, "robo_pausado": False}, momento("2026-11-30 09:00"))
+    # Já pausado quando o curso começou (a pausa do curso só anotou o começo), também; sem o celular, não.
+    ja_pausado = {"robo_pausado": True, "robo_pausa_motivo": "", "pausado_pelo_curso_em": "2026-11-28 15:50:00"}
+    assert robo.saude_no_curso_pendente(ja_pausado, momento("2026-11-30 09:00"))
+    assert not robo.saude_no_curso_pendente({**ja_pausado, "robo_pausa_motivo": robo.MOTIVO_DA_DESCONEXAO},
+                                            momento("2026-11-30 09:00"))
     robo.anotar_a_saude_no_curso(momento("2026-11-30 08:00"))
     assert not robo.saude_no_curso_pendente(config, momento("2026-11-30 08:59"))
     assert robo.saude_no_curso_pendente(config, momento("2026-11-30 09:00"))
