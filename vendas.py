@@ -231,6 +231,8 @@ PRODUTOS_NO_RELATORIO_PRIVADO = 25
 # os links das redes, a live): diz se o que vende vem dos vídeos e de quais produtos (P223). Os pedidos
 # guardados antes de o bot ler o campo ficam como não informada.
 PRODUTOS_POR_ORIGEM = 5
+# Os produtos da semana de ontem e da anterior no relatório privado (o novo vendendo e o que parou, P195).
+PRODUTOS_DAS_DUAS_SEMANAS = 30
 SEM_ORIGEM = "(não informada)"
 DIAS_DA_SEMANA = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
 
@@ -262,8 +264,9 @@ def relatorio_privado(pedidos, agora):
     As vendas para o Claude propor o que cada robô prioriza (P13), em Markdown: dos pedidos com
     etiqueta até ontem, sem os cancelados (contados à parte), a comissão por canal, por etiqueta,
     por semana, por dia da semana, por hora da compra (só os pedidos com a hora guardada) e por
-    dia, e os produtos que mais renderam, com os canais de cada um. Tem nomes e valores: só sai
-    cifrado (cifrado()).
+    dia, os produtos que mais renderam, com os canais de cada um, e os da semana de ontem e da
+    anterior, com o que começou a vender e o que parou. Tem nomes e valores: só sai cifrado
+    (cifrado()).
     """
     ate = (agora - timedelta(days=1)).strftime("%Y-%m-%d")
     com_etiqueta = {sn: p for sn, p in pedidos.items() if "etiqueta" in p and (p.get("data") or "") <= ate}
@@ -362,11 +365,65 @@ def relatorio_privado(pedidos, agora):
                ""] + _tabela(("produto", "pedidos", "unidades", "comissão", "canais"),
                              [(nome, c["pedidos"], c["qtd"], _reais(c["comissao"]), ", ".join(sorted(c["canais"])))
                               for nome, c in mais[:PRODUTOS_NO_RELATORIO_PRIVADO]])
+    linhas += _linhas_das_duas_semanas(validos, ate)
     linhas += ["", "## Por dia", ""] + _tabela(
         ("dia", "pedidos", "comissão", "cancelados"),
         [(f"{dia[8:10]}/{dia[5:7]}", c["pedidos"], _reais(c["comissao"]), c["cancelados"])
          for dia, c in sorted(por_dia.items())])
     return "\n".join(linhas) + "\n"
+
+
+def _linhas_das_duas_semanas(validos, ate):
+    """
+    Os produtos da semana de ontem (de segunda) e da anterior, para a análise de segunda dizer o
+    que começou a vender e o que parou, que o total por produto não separa (P195): cada produto com
+    os pedidos e a comissão de cada semana e a situação (novo: a 1ª venda dele é da última semana;
+    voltou: vendeu antes, mas não na anterior; continua; parou: vendeu na anterior e não na última).
+    """
+    dia = datetime.strptime(ate, "%Y-%m-%d")
+    ultima = (dia - timedelta(days=dia.weekday())).strftime("%Y-%m-%d")
+    anterior = (dia - timedelta(days=dia.weekday() + 7)).strftime("%Y-%m-%d")
+    produtos = {}
+    for p in validos.values():
+        data = p.get("data") or ""
+        semana = "ultima" if data >= ultima else "anterior" if data >= anterior else "antes"
+        for item in p.get("itens") or []:
+            nome = (item.get("nome") or item.get("id") or "?")[:80]
+            conta = produtos.setdefault(nome, {"antes": False, "origem": set()})
+            conta["origem"].add(item.get("tipo") or SEM_ORIGEM)
+            if semana == "antes":
+                conta["antes"] = True
+                continue
+            soma = conta.setdefault(semana, {"pedidos": 0, "comissao": 0.0})
+            soma["pedidos"] += 1
+            soma["comissao"] += float(item.get("comissao") or 0)
+
+    def situacao(conta):
+        if "ultima" not in conta:
+            return "parou"
+        if "anterior" in conta:
+            return "continua"
+        return "voltou" if conta["antes"] else "novo"
+
+    def celula(soma):
+        return f"{soma['pedidos']} pedido(s), {_reais(soma['comissao'])}" if soma else "-"
+
+    nas_duas = {nome: c for nome, c in produtos.items() if "ultima" in c or "anterior" in c}
+    ordem = sorted(nas_duas.items(), key=lambda x: (-x[1].get("ultima", {}).get("comissao", 0.0),
+                                                    -x[1].get("anterior", {}).get("comissao", 0.0), x[0]))
+    na_ultima = [c for c in nas_duas.values() if "ultima" in c]
+    novos = [c for c in na_ultima if situacao(c) == "novo"]
+    pararam = [c for c in nas_duas.values() if situacao(c) == "parou"]
+    fim = f"{ate[8:10]}/{ate[5:7]}"
+    return ["", f"## Produtos da semana de {ultima[8:10]}/{ultima[5:7]} (até {fim}) e da anterior "
+                f"({min(len(ordem), PRODUTOS_DAS_DUAS_SEMANAS)} de {len(ordem)})", "",
+            f"Na última: {len(na_ultima)} produto(s) com venda, {len(novos)} novo(s) "
+            f"({_reais(sum(c['ultima']['comissao'] for c in novos))}). Da anterior, {len(pararam)} pararam "
+            f"({_reais(sum(c['anterior']['comissao'] for c in pararam))} nela).", ""] + _tabela(
+        ("produto", "origem", f"semana de {anterior[8:10]}/{anterior[5:7]}", f"semana de {ultima[8:10]}/{ultima[5:7]}",
+         "situação"),
+        [(nome, ", ".join(sorted(c["origem"])), celula(c.get("anterior")), celula(c.get("ultima")), situacao(c))
+         for nome, c in ordem[:PRODUTOS_DAS_DUAS_SEMANAS]])
 
 
 def cifrado():
