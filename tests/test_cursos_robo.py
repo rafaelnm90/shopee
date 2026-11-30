@@ -3602,13 +3602,13 @@ def _pagina_com_comentarios(comentarios, aberta=True, abertos=()):
     return f"<hierarchy>{_no_da_tela('widget.FrameLayout', '', (0, 0, 1080, 2520), filhos=pagina)}</hierarchy>"
 
 
-def _numeros(abertos, fechados, sem_o_fim=0, botoes=0, onde=None):
+def _numeros(abertos, fechados, sem_o_fim=0, botoes=0, onde=None, respostas=(0, 0)):
     """
     Os números da leitura dos comentários (_ler_os_comentarios), como no aula.json; onde: com "Ver mais" fechado,
-    {lugar: quantos} (cursos_robo.onde_ficaram_os_fechados).
+    {lugar: quantos} (cursos_robo.onde_ficaram_os_fechados); respostas: os "Visualizar respostas" (abertos, fechados).
     """
     numeros = {"ver_mais_abertos": abertos, "ver_mais_fechados": fechados, "comentarios_sem_o_fim": sem_o_fim,
-               "botoes_sem_toque": botoes}
+               "botoes_sem_toque": botoes, "respostas_abertas": respostas[0], "respostas_fechadas": respostas[1]}
     if onde:
         numeros["ver_mais_fechados_onde"] = onde
     return numeros
@@ -4252,11 +4252,12 @@ def _aba_com_botoes():
 
 
 def test_os_botoes_da_aba_sem_o_toque_vao_ao_comentarios_txt_sem_os_nomes(tmp_path):
-    # Um "carregar mais" no fim da lista ou um "ver respostas" num comentário escondem comentários: o rótulo de cada
-    # botão da aba que o robô não toca vai ao comentarios.txt, para o Claude ver, e nenhum deles é tocado. O nome de
-    # quem escreveu nunca vai, nem quando aceita toque; o menu sem rótulo, a ordem e a caixa de escrever também não.
+    # Um "carregar mais" no fim da lista esconde comentários: o rótulo de cada botão da aba que o robô não toca vai ao
+    # comentarios.txt, para o Claude ver, e nenhum deles é tocado. O nome de quem escreveu nunca vai, nem quando aceita
+    # toque; o menu sem rótulo, a ordem e a caixa de escrever também não. O "Ver respostas" de um comentário é tocado,
+    # só para ler (P347 1, 30/11/2026), e conta à parte.
     tela = _aba_com_botoes()
-    assert cursos_robo.botoes_sem_toque_dos_comentarios(tela) == {"Carregar mais", "Ver respostas (2)"}
+    assert cursos_robo.botoes_sem_toque_dos_comentarios(tela) == {"Carregar mais"}
     assert cursos_robo.botoes_sem_toque_dos_comentarios("<hierarchy/>") == set()
 
     class Parada:
@@ -4275,11 +4276,13 @@ def test_os_botoes_da_aba_sem_o_toque_vao_ao_comentarios_txt_sem_os_nomes(tmp_pa
     celular = Parada()
     quantos, porque, numeros = cursos_robo._ler_os_comentarios(celular, str(tmp_path), lambda s: None, lambda: "")
     assert (quantos, porque) == (1, "") and numeros == _numeros(
-        0, 1, botoes=2, onde={cursos_robo.FECHADO_DENTRO_DA_LISTA: 1})
-    # Só a aba e o "Ver mais" (que nesta tela parada não abre e fica contado como fechado).
-    assert celular.toques[0] == (539, 695) and set(celular.toques[1:]) == {(233, 1465)}
+        0, 1, botoes=1, onde={cursos_robo.FECHADO_DENTRO_DA_LISTA: 1}, respostas=(0, 1))
+    # Só a aba, o "Ver mais" e o "Ver respostas" (que nesta tela parada não abrem e ficam contados como fechados).
+    assert celular.toques[0] == (539, 695) and set(celular.toques[1:]) == {(233, 1465), (310, 1530)}
+    assert celular.toques.count((310, 1530)) <= cursos_robo.TOQUES_POR_RESPOSTAS
     texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
-    assert 'Botões da aba sem o toque: "Carregar mais", "Ver respostas (2)".' in texto and "Pessoa" not in texto
+    assert 'Botões da aba sem o toque: "Carregar mais".' in texto and "Pessoa" not in texto
+    assert '"Visualizar respostas" abertos: 0; fechados: 1.' in texto
     # O fechado vem marcado: o comentário é reconhecido pelo texto do bloco dele, não pelo rótulo mais longo junto do
     # botão (o "Ver respostas (2)" era mais longo que o comentário, e a marca não caía em nenhum).
     assert texto.endswith("\n\nGostei da aula. [Ver mais fechado]\n")
@@ -7006,3 +7009,137 @@ def test_a_noite_liga_o_menu_de_acessibilidade_antes_de_abrir_a_aula(noite_do_cu
         (celular_robo.MENU_LIGADO, "o Chrome 158 só mostra a página com ele (P333 1)"),
         (cursos_robo.LEITURA_SEM_DESLIGAR_O_MENU, "a opção do uiautomator2 que deixa o menu rodando (P333 1)"),
         (cursos_robo.SERVICOS_RODANDO, "1")]
+
+
+class ListaComRespostas(ListaQueRolaPorDentro):
+    """
+    A lista dos comentários com respostas escondidas atrás do "Visualizar respostas" (P347 1; na aula 7 do curso 5, em
+    30/11/2026, 3 botões assim): o botão fica no bloco do comentário, embaixo do texto, e o toque nele mostra as
+    respostas embaixo do comentário, mais para a direita, e troca o botão pelo "Ocultar respostas". respostas: {número
+    do comentário: quantas}; teimosas: os comentários cujas respostas não abrem com o toque; rotulo_como_texto: o botão
+    é um nó de texto que aceita toque. ocultados: os toques no "Ocultar respostas" (nunca deve haver).
+    """
+
+    def __init__(self, quantos, respostas, teimosas=(), rotulo_como_texto=False, **k):
+        self.comentarios, self.respostas, self.com_respostas = quantos, dict(respostas), set()
+        super().__init__(quantos, longos=(), **k)
+        self.teimosas, self.rotulo_como_texto = set(teimosas), rotulo_como_texto
+        self.ocultados, self.toques_nas_respostas = [], []
+
+    def _linhas(self):
+        linhas = []
+        for numero in range(self.comentarios):
+            linhas.append((numero, None))
+            if numero in self.com_respostas:
+                linhas += [(numero, vez) for vez in range(self.respostas[numero])]
+        return linhas
+
+    @property
+    def quantos(self):
+        return len(self._linhas())
+
+    @quantos.setter
+    def quantos(self, _valor):
+        pass
+
+    def _comentario_na_tela(self, vez, y, ver):
+        numero, resposta = self._linhas()[vez]
+        if resposta is not None:
+            corpo = f"Resposta {resposta} ao comentário {numero}."
+            return _comentario("EQ", "Equipe", "há 1 mês", corpo if y + 300 <= self.BAIXO else corpo[:12], 280, y, "")
+        corpo = f"Comentário {numero} com o texto inteiro."
+        botao = ""
+        if numero in self.respostas:
+            rotulo = "Ocultar respostas" if numero in self.com_respostas else "Visualizar respostas"
+            classe = "widget.TextView" if self.rotulo_como_texto else "widget.Button"
+            botao = _no_da_tela(classe, rotulo, (160, y + 240, 460, y + 300), clicavel=True)
+        return _no_da_tela("view.View", "", (42, y - 23, 1013, y + 300), filhos=(
+            _no_da_tela("widget.TextView", "AB", (73, y, 97, y + 45))
+            + _no_da_tela("widget.TextView", f"Pessoa {numero}", (160, y - 23, 460, y + 30))
+            + _no_da_tela("widget.TextView", "há 2 meses", (496, y - 18, 660, y + 21))
+            + _no_da_tela("widget.TextView", corpo if y + 300 <= self.BAIXO else corpo[:15],
+                          (160, y + 24, 1013, y + 230))
+            + botao))
+
+    def click(self, x, y):
+        for vez, (numero, resposta) in enumerate(self._linhas()):
+            alto = self._alto(vez)
+            if resposta is None and numero in self.respostas and 160 <= x <= 460 and alto + 240 <= y <= alto + 300:
+                self.toques.append((x, y))
+                if not self._na_parte_que_se_ve(y):
+                    self.fora.append((x, y))
+                elif numero in self.com_respostas:
+                    self.ocultados.append(numero)
+                else:
+                    self.toques_nas_respostas.append(numero)
+                    if numero not in self.teimosas:
+                        self.com_respostas.add(numero)
+                return
+        super().click(x, y)
+
+
+@pytest.mark.parametrize("rotulo_como_texto", [False, True])
+def test_o_visualizar_respostas_e_tocado_so_para_ler_e_as_respostas_vem_embaixo_do_comentario(tmp_path,
+                                                                                             rotulo_como_texto):
+    # P347 1 (30/11/2026): na aula 7 do curso 5, 3 comentários tinham as respostas escondidas atrás do "Visualizar
+    # respostas", e elas não chegavam ao Claude. O robô toca nele, só para ler, como no "Ver mais": as respostas vêm
+    # embaixo do comentário, com a marca da resposta, e o "Ocultar respostas" que fica no lugar nunca é tocado. O
+    # rótulo do botão nunca entra no texto do comentário, também quando ele vem como texto.
+    aula = ListaComRespostas(5, {1: 2, 3: 1}, rotulo_como_texto=rotulo_como_texto, sobra_da_pagina=400)
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
+    assert feito == (8, "", _numeros(0, 0, respostas=(2, 0)))
+    assert aula.toques_nas_respostas == [1, 3] and aula.ocultados == []
+    assert aula.fora == [] and aula.proibidos == []
+    texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
+    assert texto.strip().split("\n\n")[1:] == [
+        "Comentário 0 com o texto inteiro.", "Comentário 1 com o texto inteiro.", "↳ Resposta 0 ao comentário 1.",
+        "↳ Resposta 1 ao comentário 1.", "Comentário 2 com o texto inteiro.", "Comentário 3 com o texto inteiro.",
+        "↳ Resposta 0 ao comentário 3.", "Comentário 4 com o texto inteiro."]
+    assert '"Visualizar respostas" abertos: 2; fechados: 0.' in texto and "Ocultar" not in texto
+
+
+def test_o_visualizar_respostas_que_nao_abre_e_tocado_no_maximo_2_vezes_e_conta_como_fechado(tmp_path):
+    aula = ListaComRespostas(4, {1: 2}, teimosas={1}, sobra_da_pagina=400)
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
+    assert feito == (4, "", _numeros(0, 0, respostas=(0, 1)))
+    assert 1 <= len(aula.toques_nas_respostas) <= cursos_robo.TOQUES_POR_RESPOSTAS
+    assert aula.fora == [] and aula.proibidos == [] and aula.ocultados == []
+    texto = (tmp_path / "comentarios.txt").read_text(encoding="utf-8")
+    assert '"Visualizar respostas" abertos: 0; fechados: 1.' in texto
+
+
+def test_o_visualizar_respostas_atras_da_barra_do_proximo_nao_e_tocado(tmp_path):
+    # Com a lista no fim e a página sem como andar, o botão do último comentário fica atrás da barra do Próximo: o toque
+    # cairia no Próximo, então ele fica como está e conta como fechado, para o Claude ver na conferência.
+    aula = ListaComRespostas(4, {3: 1})
+    feito = cursos_robo._ler_os_comentarios(aula, str(tmp_path), lambda s: None, lambda: "")
+    assert feito == (4, "", _numeros(0, 0, respostas=(0, 1)))
+    assert aula.toques_nas_respostas == [] and aula.fora == [] and aula.proibidos == []
+
+
+def test_o_visualizar_respostas_nao_conta_como_botao_sem_o_toque_e_acha_o_comentario_dele():
+    aula = ListaComRespostas(3, {0: 1})
+    tela = aula.dump_hierarchy()
+    assert cursos_robo.botoes_sem_toque_dos_comentarios(tela) == set()
+    assert [(tipo, dono) for tipo, _caixa, dono in cursos_robo.botoes_das_respostas(tela)] == [
+        (cursos_robo.ABRIR_AS_RESPOSTAS, "Comentário 0 com o texto inteiro.")]
+    assert cursos_robo.comentarios_da_tela(tela)[0] == "Comentário 0 com o texto inteiro."
+    assert cursos_robo._rotulo_das_respostas("Visualizar 3 respostas") == cursos_robo.ABRIR_AS_RESPOSTAS
+    assert cursos_robo._rotulo_das_respostas("Ocultar respostas") == cursos_robo.OCULTAR_AS_RESPOSTAS
+    assert cursos_robo._rotulo_das_respostas("Ver mais") is None
+    assert cursos_robo._rotulo_das_respostas("Responder") is None
+
+
+def test_as_respostas_abertas_entre_comentarios_ja_lidos_entram_no_lugar_delas():
+    # P347 1: o toque no "Visualizar respostas" põe as respostas entre comentários já lidos; a tela seguinte mostra os
+    # já lidos com elas no meio, e o comentário cortado no pé da tela vem inteiro: nada se repete.
+    lidos = ["Comentário 2.", "Comentário 3.", "Comentário 4 co"]
+    novos = ["Comentário 2.", "Comentário 3.", "↳ Resposta ao 3.", "Comentário 4 com o texto inteiro."]
+    assert cursos_robo.juntar_os_comentarios(lidos, novos) == [
+        "Comentário 2.", "Comentário 3.", "↳ Resposta ao 3.", "Comentário 4 com o texto inteiro."]
+    # A resposta empurrou o comentário de baixo para fora da tela: ele continua depois dela.
+    assert cursos_robo.juntar_os_comentarios(lidos, novos[:3]) == [
+        "Comentário 2.", "Comentário 3.", "↳ Resposta ao 3.", "Comentário 4 co"]
+    # Um comentário (não resposta) fora do lugar não entra no meio: fica no fim, como antes.
+    assert cursos_robo.juntar_os_comentarios(lidos, ["Comentário 3.", "Outro.", "Comentário 4 co"]) == (
+        lidos + ["Comentário 3.", "Outro.", "Comentário 4 co"])

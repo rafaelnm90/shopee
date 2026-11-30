@@ -4364,7 +4364,8 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None, memoria=False):
 # "Ver mais" dele (pedido do Rafael, 28/11/2026, às 22:1x, vendo no celular a resposta que ficou cortada na tela), e
 # nada mais (nunca a caixa de escrever, o anexo, o curtir, o responder, a ordem ou o menu de cada comentário). O Chrome
 # já dava o texto inteiro de cada comentário, também a parte do "Ver mais" e os que estão fora da tela (mapeado em
-# 28/11/2026); com o toque, o comentário fica aberto também na tela, e o texto não depende disso. Ficam no
+# 28/11/2026); com o toque, o comentário fica aberto também na tela, e o texto não depende disso. O "Visualizar
+# respostas" de cada comentário também é tocado, só para ler (P347 1, 30/11/2026: ROTULO_DAS_RESPOSTAS). Ficam no
 # comentarios.txt só os textos, na ordem, com a resposta embaixo da pergunta; o nome de quem escreveu, as iniciais e a
 # hora saem. O menu ⋮ embaixo do nome da aula (Favoritar, Avaliar e Concluído) e a aba Anotações (as notas do próprio
 # aluno) não têm material do curso: nunca são tocados.
@@ -4411,6 +4412,19 @@ VOLTAS_POR_VER_MAIS = 2
 # O rótulo do "Ver mais" de um comentário às vezes vem na leitura da tela como texto, numa linha só dele, no fim do
 # comentário (na aula 6 do curso 5, em 29/11/2026, um "Ver menos" entrou no comentarios.txt): nunca é parte do texto.
 ROTULOS_DO_VER = (ROTULO_DO_VER_MAIS, ROTULO_DO_VER_MENOS)
+# O "Visualizar respostas" de um comentário (P347 1, 30/11/2026): as respostas de outros alunos e da equipe do curso
+# ficam escondidas até o toque (na aula 7 do curso 5, gravada de novo em 30/11/2026, 3 botões assim ficaram sem o
+# toque). O robô toca nele só para ler, como no "Ver mais": só o botão inteiro dentro da parte da lista que se vê e
+# longe da bolha do chat, até TOQUES_POR_RESPOSTAS vezes por comentário e RESPOSTAS_DOS_COMENTARIOS na aula. O botão
+# que fica no lugar dele depois do toque (o "Ocultar respostas") nunca é tocado, e o rótulo dos dois nunca é texto.
+ROTULO_DAS_RESPOSTAS = re.compile(r"(?:visualizar|ver)(?:\s+(?:as|mais))?(?:\s+\d+)?\s+respostas?(?:\s*\(\d+\))?",
+                                  re.IGNORECASE)
+ROTULO_DO_OCULTAR = re.compile(r"(?:ocultar|esconder)(?:\s+as)?(?:\s+\d+)?\s+respostas?(?:\s*\(\d+\))?",
+                               re.IGNORECASE)
+RESPOSTAS_DOS_COMENTARIOS = 300
+TOQUES_POR_RESPOSTAS = 2
+ESPERA_DAS_RESPOSTAS = 2
+ABRIR_AS_RESPOSTAS, OCULTAR_AS_RESPOSTAS = "abrir", "ocultar"
 # Um texto dentro do outro é o mesmo comentário só com pelo menos estas letras (_mesmo_comentario): as respostas da
 # equipe do curso seguem um modelo, com as mesmas frases curtas em várias.
 TRECHO_DO_MESMO_COMENTARIO = 40
@@ -4438,11 +4452,26 @@ def _pecas_do_comentario(elemento, em_botao):
     return pecas
 
 
+def _rotulo_das_respostas(texto):
+    """ABRIR_AS_RESPOSTAS no "Visualizar respostas", OCULTAR_AS_RESPOSTAS no "Ocultar respostas" e None no resto."""
+    texto = " ".join(str(texto or "").split())
+    if ROTULO_DAS_RESPOSTAS.fullmatch(texto):
+        return ABRIR_AS_RESPOSTAS
+    if ROTULO_DO_OCULTAR.fullmatch(texto):
+        return OCULTAR_AS_RESPOSTAS
+    return None
+
+
+def _rotulo_de_botao(parte):
+    """O texto é só o rótulo de um botão da aba (o "Ver mais", o "Ver menos" ou o das respostas)?"""
+    return parte in ROTULOS_DO_VER or _rotulo_das_respostas(parte) is not None
+
+
 def _texto_do_comentario(corpo):
     """(x do texto, o texto) das peças do texto de um comentário, sem as linhas do rótulo do "Ver mais"
-    (ROTULOS_DO_VER); None sem texto."""
-    corpo = [(x, parte) for x, parte in corpo if parte not in ROTULOS_DO_VER]
-    texto = "\n".join(linha for _x, parte in corpo for linha in parte.split("\n") if linha not in ROTULOS_DO_VER)
+    (ROTULOS_DO_VER) e do "Visualizar respostas"; None sem texto."""
+    corpo = [(x, parte) for x, parte in corpo if not _rotulo_de_botao(parte)]
+    texto = "\n".join(linha for _x, parte in corpo for linha in parte.split("\n") if not _rotulo_de_botao(linha))
     texto = texto.strip("\n")
     return (corpo[0][0], texto) if corpo and texto else None
 
@@ -4529,17 +4558,42 @@ def _o_mesmo_mais_longo(lido, novo):
     return (MARCA_DA_RESPOSTA if resposta else "") + texto
 
 
+def _iguais_com_ou_sem_a_marca(lido, novo):
+    """Os dois textos são do mesmo comentário (um começa o outro), com ou sem a marca da resposta?"""
+    lido, novo = lido.removeprefix(MARCA_DA_RESPOSTA), novo.removeprefix(MARCA_DA_RESPOSTA)
+    return lido.startswith(novo) or novo.startswith(lido)
+
+
+def _com_as_respostas_no_meio(lidos, novos):
+    """
+    Os já lidos (do 1º que a tela nova mostra em diante) com os da tela nova, quando ela tem respostas novas entre eles
+    (o "Visualizar respostas" tocado, P347 1): os lidos ficam na ordem, com o texto mais longo, e cada resposta nova
+    entra no lugar dela. None quando um comentário que não é resposta aparece fora do lugar.
+    """
+    if not novos or not lidos or not _iguais_com_ou_sem_a_marca(lidos[0], novos[0]):
+        return None
+    juntos, vez = [], 0
+    for novo in novos:
+        if vez < len(lidos) and _iguais_com_ou_sem_a_marca(lidos[vez], novo):
+            juntos.append(_o_mesmo_mais_longo(lidos[vez], novo))
+            vez += 1
+        elif vez >= len(lidos) or novo.startswith(MARCA_DA_RESPOSTA):
+            juntos.append(novo)
+        else:
+            return None
+    return juntos + lidos[vez:]
+
+
 def juntar_os_comentarios(lidos, novos):
     """
     Os comentários da tela seguinte depois dos já lidos, sem repetir os que as duas mostram. O comentário que passava
     do pé da tela vem sem o pedaço de fora (o Chrome só dá o que está na tela) e, na tela seguinte, inteiro: os dois são
     o mesmo, e fica o mais longo. A parte em comum é a maior possível, com todos os comentários dela batendo, com ou
     sem a marca da resposta (_o_mesmo_mais_longo); a tela que só mostra comentários já lidos (a lista voltou) não
-    acrescenta nada.
+    acrescenta nada, e as respostas que o "Visualizar respostas" abriu entre comentários já lidos entram no lugar delas
+    (_com_as_respostas_no_meio).
     """
-    def iguais(lido, novo):
-        lido, novo = lido.removeprefix(MARCA_DA_RESPOSTA), novo.removeprefix(MARCA_DA_RESPOSTA)
-        return lido.startswith(novo) or novo.startswith(lido)
+    iguais = _iguais_com_ou_sem_a_marca
     for tamanho in range(min(len(lidos), len(novos)), 0, -1):
         pares = list(zip(lidos[len(lidos) - tamanho:], novos[:tamanho]))
         if all(iguais(lido, novo) for lido, novo in pares):
@@ -4552,6 +4606,10 @@ def juntar_os_comentarios(lidos, novos):
             pares = zip(lidos[inicio:inicio + len(novos)], novos)
             juntos = [_o_mesmo_mais_longo(lido, novo) for lido, novo in pares]
             return lidos[:inicio] + juntos + lidos[inicio + len(novos):]
+    for inicio in range(len(lidos)):
+        juntos = _com_as_respostas_no_meio(lidos[inicio:], novos)
+        if juntos is not None:
+            return lidos[:inicio] + juntos
     return lidos + novos
 
 
@@ -4754,9 +4812,10 @@ def _abrir_os_ver_mais(d, tela, pausa, ja_abertos, estados=None, rastro=None):
 def botoes_sem_toque_dos_comentarios(xml):
     """
     Os rótulos dos botões da aba Comentários que o robô não toca, para o Claude ver se algum comentário fica atrás de um
-    deles (um "carregar mais" no fim da lista, um "ver respostas" num comentário): fora a caixa de escrever, a ordem, o
-    "Ver mais" e o "Ver menos", o botão sem rótulo (o menu de cada comentário) e o nome e as iniciais de quem escreveu
-    (o que vem antes da hora no bloco do comentário). set() sem a aba aberta.
+    deles (um "carregar mais" no fim da lista): fora a caixa de escrever, a ordem, o "Ver mais" e o "Ver menos", o
+    "Visualizar respostas" e o "Ocultar respostas" (contados à parte, respostas_por_comentario), o botão sem rótulo (o
+    menu de cada comentário) e o nome e as iniciais de quem escreveu (o que vem antes da hora no bloco do comentário).
+    set() sem a aba aberta.
     """
     painel, caixa = _lista_dos_comentarios(xml)
     if painel is None:
@@ -4776,9 +4835,107 @@ def botoes_sem_toque_dos_comentarios(xml):
         if not dados or not dados["clicavel"]:
             continue
         rotulo = " ".join((dados["texto"] or dados["descricao"]).split())
-        if rotulo and rotulo not in (ROTULO_DO_VER_MAIS, ROTULO_DO_VER_MENOS) and rotulo not in nomes:
+        if rotulo and not _rotulo_de_botao(rotulo) and rotulo not in nomes:
             rotulos.add(rotulo[:TAMANHO_DO_ROTULO])
     return rotulos
+
+
+def botoes_das_respostas(xml):
+    """
+    Os botões "Visualizar respostas" e "Ocultar respostas" da aba Comentários, também os fora da parte da lista que se
+    vê: [(ABRIR_AS_RESPOSTAS ou OCULTAR_AS_RESPOSTAS, caixa, o texto do comentário dele)]. O comentário é o do bloco
+    do botão (o mesmo texto de comentarios_da_tela) e, com o botão num bloco só dele, o do bloco de cima mais perto;
+    "" sem nenhum. [] sem a aba aberta.
+    """
+    painel, caixa = _lista_dos_comentarios(xml)
+    if painel is None:
+        return []
+    pais = {filho: pai for pai in painel.iter("node") for filho in pai}
+    em_botao = _nos_em_botao(painel)
+    blocos = []
+    for bloco in (caixa.findall("node") if caixa is not painel else ()):
+        achado, limites = _texto_do_bloco(bloco, em_botao), _caixa_do_elemento(bloco)
+        if achado and limites:
+            blocos.append((limites[1], achado[1]))
+    botoes = []
+    for no in painel.iter("node"):
+        dados = _no(no)
+        tipo = _rotulo_das_respostas(dados["texto"] or dados["descricao"]) if dados and dados["clicavel"] else None
+        if not tipo:
+            continue
+        bloco = no
+        while bloco is not None and pais.get(bloco) is not caixa:
+            bloco = pais.get(bloco)
+        achado = _texto_do_bloco(bloco, em_botao) if caixa is not painel and bloco is not None else None
+        acima = [texto for alto, texto in blocos if alto <= dados["caixa"][1]]
+        botoes.append((tipo, dados["caixa"], achado[1] if achado else (acima[-1] if acima else "")))
+    return botoes
+
+
+def respostas_dos_comentarios(xml):
+    """
+    Os centros dos "Visualizar respostas" (só esse, nunca o "Ocultar respostas"), só os inteiros dentro da parte da
+    lista que se vê (janela_dos_comentarios) e longe da bolha do chat, de cima para baixo; [] sem a aba aberta.
+    """
+    janela = janela_dos_comentarios(xml)
+    if not janela:
+        return []
+    pontos = []
+    for tipo, caixa, _texto in botoes_das_respostas(xml):
+        ponto = _centro(caixa)
+        if (tipo == ABRIR_AS_RESPOSTAS and _na_janela(janela, caixa) and janela[0] <= caixa[0]
+                and caixa[2] <= janela[2] and ponto not in pontos and _livre_para_tocar(xml, ponto)):
+            pontos.append(ponto)
+    return sorted(pontos, key=lambda ponto: ponto[1])
+
+
+def _anotar_as_respostas(tela, estados):
+    """
+    Guarda em estados, pelo texto de cada comentário, se as respostas dele estão abertas (OCULTAR_AS_RESPOSTAS, o
+    botão que fica depois do toque) ou fechadas (ABRIR_AS_RESPOSTAS); a aberta fica aberta. O comentário cortado no pé
+    da tela e o mesmo inteiro são um só, guardado pelo inteiro (_o_mesmo_comentario).
+    """
+    for tipo, _caixa, texto in botoes_das_respostas(tela):
+        if not texto:
+            continue
+        chaves = list(estados)
+        vez = _o_mesmo_comentario(texto, chaves)
+        chave = chaves[vez] if vez is not None else texto
+        antes = estados.pop(chave, None)
+        estados[max(chave, texto, key=len)] = (OCULTAR_AS_RESPOSTAS if OCULTAR_AS_RESPOSTAS in (antes, tipo)
+                                               else ABRIR_AS_RESPOSTAS)
+
+
+def _abrir_as_respostas(d, tela, pausa, ja_tocados, estados, toques):
+    """
+    Toca, um a um, os "Visualizar respostas" dentro da parte da lista que se vê (P347 1: só para ler), cada lugar uma
+    vez por tela, até TOQUES_POR_RESPOSTAS toques por comentário (toques: {texto: quantos}) e RESPOSTAS_DOS_COMENTARIOS
+    na aula, e anota em estados o que ficou aberto: o "Visualizar respostas" que sai depois do toque conta como aberto.
+    (a tela depois dos toques, quantos foram tocados).
+    """
+    _anotar_as_respostas(tela, estados)
+    tocados, vistos = 0, set()
+    while ja_tocados + tocados < RESPOSTAS_DOS_COMENTARIOS:
+        donos = {_centro(caixa): texto for tipo, caixa, texto in botoes_das_respostas(tela)
+                 if tipo == ABRIR_AS_RESPOSTAS}
+        ponto = next((ponto for ponto in respostas_dos_comentarios(tela) if ponto not in vistos
+                      and toques.get(donos.get(ponto) or ponto, 0) < TOQUES_POR_RESPOSTAS), None)
+        if not ponto:
+            break
+        dono = donos.get(ponto) or ""
+        vistos.add(ponto)
+        d.click(*ponto)
+        tocados += 1
+        toques[dono or ponto] = toques.get(dono or ponto, 0) + 1
+        pausa(ESPERA_DAS_RESPOSTAS)
+        tela = d.dump_hierarchy()
+        _anotar_as_respostas(tela, estados)
+        if dono and not any(tipo == ABRIR_AS_RESPOSTAS and _mesmo_comentario(outro, dono)
+                            for tipo, _caixa, outro in botoes_das_respostas(tela)):
+            chaves = list(estados)
+            vez = _o_mesmo_comentario(dono, chaves)
+            estados[chaves[vez] if vez is not None else dono] = OCULTAR_AS_RESPOSTAS
+    return tela, tocados
 
 
 TAMANHO_DO_ROTULO = 60
@@ -4915,13 +5072,16 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
     """
     Os comentários da aula aberta, só lendo (a regra no alto de ID_DA_ABA_DOS_COMENTARIOS), no comentarios.txt da
     pasta: (quantos, o porquê de parar no meio ou "", {"ver_mais_abertos", "ver_mais_fechados", "comentarios_sem_o_fim",
-    "botoes_sem_toque"}). Sem a aba à vista ou sem comentário, 0 e nada escrito, e os números levam o porquê em
+    "botoes_sem_toque", "respostas_abertas", "respostas_fechadas"}). As respostas escondidas atrás do "Visualizar
+    respostas" são abertas e lidas como as outras (P347 1). Sem a aba à vista ou sem comentário, 0 e nada escrito, e os
+    números levam o porquê em
     sem_comentarios (SEM_COMENTARIO_SEM_A_ABA e os outros). rolagem: a RolagemPorDentro da leitura da aula, com a medida
     dela. A lista que ainda anda depois de ROLAGENS_DOS_COMENTARIOS rolagens fica com
     comentarios_sem_o_fim 1, também no comentarios.txt.
     """
     rolagem = rolagem or RolagemPorDentro()
-    sem_ver_mais = {"ver_mais_abertos": 0, "ver_mais_fechados": 0, "comentarios_sem_o_fim": 0, "botoes_sem_toque": 0}
+    sem_ver_mais = {"ver_mais_abertos": 0, "ver_mais_fechados": 0, "comentarios_sem_o_fim": 0, "botoes_sem_toque": 0,
+                    "respostas_abertas": 0, "respostas_fechadas": 0}
     tela = d.dump_hierarchy()
     ponto = _aba_dos_comentarios(tela)
     for _ in range(ROLAGENS_ATE_A_ABA):
@@ -4939,6 +5099,7 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
     pausa(ESPERA_DOS_COMENTARIOS)
     comentarios, abertos, estados, paradas, voltas, botoes, sem_o_fim = [], 0, {}, 0, {}, set(), 1
     rastro, desativados, esquerda = {}, False, None
+    respostas, toques_das_respostas, respostas_tocadas = {}, {}, 0
     tela = d.dump_hierarchy()
     for _ in range(ROLAGENS_DOS_COMENTARIOS + 1):
         porque = vigiar()
@@ -4947,6 +5108,12 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
         desativados = desativados or comentarios_desativados(tela)
         tela, tocados = _abrir_os_ver_mais(d, tela, pausa, abertos, estados, rastro)
         abertos += tocados
+        tela, tocadas = _abrir_as_respostas(d, tela, pausa, respostas_tocadas, respostas, toques_das_respostas)
+        respostas_tocadas += tocadas
+        if tocadas:
+            # As respostas que apareceram podem ter o "Ver mais" delas na mesma parte da lista.
+            tela, tocados = _abrir_os_ver_mais(d, tela, pausa, abertos, estados, rastro)
+            abertos += tocados
         esquerda = esquerda_dos_comentarios(tela, esquerda)
         comentarios = juntar_os_comentarios(comentarios, comentarios_da_tela(tela, esquerda))
         botoes |= botoes_sem_toque_dos_comentarios(tela)
@@ -4963,7 +5130,9 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
     por_comentario = ver_mais_por_comentario(estados, rastro, comentarios)
     fechados = [item for item in por_comentario if item["rotulo"] == ROTULO_DO_VER_MAIS]
     numeros = {"ver_mais_abertos": sum(1 for item in por_comentario if item["rotulo"] == ROTULO_DO_VER_MENOS),
-               "ver_mais_fechados": len(fechados), "comentarios_sem_o_fim": sem_o_fim, "botoes_sem_toque": len(botoes)}
+               "ver_mais_fechados": len(fechados), "comentarios_sem_o_fim": sem_o_fim, "botoes_sem_toque": len(botoes),
+               "respostas_abertas": sum(1 for estado in respostas.values() if estado == OCULTAR_AS_RESPOSTAS),
+               "respostas_fechadas": sum(1 for estado in respostas.values() if estado == ABRIR_AS_RESPOSTAS)}
     if fechados:
         numeros["ver_mais_fechados_onde"] = onde_ficaram_os_fechados(tela, [item["texto"] for item in fechados])
     if not comentarios:
@@ -4979,6 +5148,9 @@ def _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem=None):
             f" {sem_dono} deles sem o comentário na lista." if sem_dono else "")
         outros = ("Botões da aba sem o toque: " + ", ".join(f'"{rotulo}"' for rotulo in sorted(botoes)) + "."
                   if botoes else "Nenhum outro botão na aba.")
+        if numeros["respostas_abertas"] or numeros["respostas_fechadas"]:
+            outros = (f"\"Visualizar respostas\" abertos: {numeros['respostas_abertas']}; fechados: "
+                      f"{numeros['respostas_fechadas']}. " + outros)
         com_a_marca = {item["numero"] for item in fechados if item["numero"] is not None}
         marcados = [comentario + MARCA_DO_FECHADO if vez in com_a_marca else comentario
                     for vez, comentario in enumerate(comentarios)]
@@ -5061,6 +5233,9 @@ def descrever_a_aula_guardada(info):
     if info.get("ver_mais_abertos") or info.get("ver_mais_fechados"):
         comentarios += (f" ({info.get('ver_mais_abertos', 0)} Ver mais aberto(s), "
                         f"{info.get('ver_mais_fechados', 0)} fechado(s))")
+    if info.get("respostas_abertas") or info.get("respostas_fechadas"):
+        comentarios += (f" ({info.get('respostas_abertas', 0)} Visualizar respostas aberto(s), "
+                        f"{info.get('respostas_fechadas', 0)} fechado(s))")
     if info.get("comentarios_sem_o_fim"):
         comentarios += ", a lista dos comentários sem o fim"
     if info.get("botoes_sem_toque"):
