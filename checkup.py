@@ -368,6 +368,28 @@ def _a_ultima_falha(p, antes=" (", depois=")"):
     return f"{antes}a última às {p['ultima_falha']}{depois}" if p.get("ultima_falha") else ""
 
 
+def vezes_paradas_pelo_codigo_novo(agora=None):
+    """
+    As vezes do curso que pararam pelo código trocado no disco (o deploy, cursos_robo.CODIGO_NOVO) nas últimas 24 h,
+    com os minutos até a vez seguinte ligar: a seguinte devia começar logo, pelo painel, a cada minuto, e a aula
+    seguinte à parada de 30/11/2026 só foi guardada 29 min depois. [(HH:MM da parada, minutos ou None sem a seguinte)].
+    """
+    desde = _momento(_agora(agora) - timedelta(hours=24))
+    linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_NOITE, desde)
+    parada = "parou: " + cursos_robo.CODIGO_NOVO
+    vezes = []
+    for indice, (momento, _processo, resultado, detalhe, _origem) in enumerate(linhas):
+        if resultado != "concluída" or parada not in (detalhe or ""):
+            continue
+        seguinte = next((linha[0] for linha in linhas[indice + 1:] if linha[2] == "ligada"), None)
+        minutos = None
+        if seguinte:
+            antes, depois = (datetime.strptime(m, "%Y-%m-%d %H:%M:%S") for m in (momento, seguinte))
+            minutos = round((depois - antes).total_seconds() / 60)
+        vezes.append((momento[11:16], minutos))
+    return vezes
+
+
 # --- Metas: o que cada job devia fazer em 24 h ---
 # Pedido do Rafael (P12, DECISOES.md, Monitor, deploy e servidor): cada atividade diz o
 # que devia fazer no dia, e o checkup compara com o que o registro de processos anotou.
@@ -2399,6 +2421,9 @@ def main():
             print(f"   {qtd:5}x {resultado}{f' - {detalhe}' if detalhe else ''}")
     if not processos:
         print("nenhum processo registrado")
+    for hora, minutos in vezes_paradas_pelo_codigo_novo(agora):
+        print(f"curso: vez parada pelo código novo às {hora}; "
+              + (f"a seguinte ligou {minutos} min depois" if minutos is not None else "a seguinte ainda não ligou"))
 
     print("\n== Metas do dia (esperado × feito em 24 h)")
     for robo, processo, esperado, feito, minimo in metas_do_dia(processos):
