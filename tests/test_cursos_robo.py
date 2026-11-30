@@ -2496,6 +2496,43 @@ def test_a_janela_abrir_pdf_reconhecida_pela_leitura_da_tela():
     assert not cursos_robo.documento_aberto_na_frente(barra.format("escola.exemplo.pro/m/lessons/doc444"))
 
 
+def test_a_caixa_do_sempre_abrir_sem_o_estado_na_tela_leva_um_toque_so():
+    # A leitura da tela que não diz se a caixa está marcada (sem o "checked"): um toque só nela, para um 2º toque nunca
+    # a desmarcar, e o Continuar. A janela sem a caixa vai direto ao Continuar; a sem o Continuar sai pela tecla voltar.
+    janela = ('<hierarchy><node class="android.widget.TextView" resource-id="com.android.chrome:id/title" '
+              'text="Abrir PDF?" bounds="[90,1070][990,1155]" />{caixa}{continuar}</hierarchy>')
+    caixa = ('<node class="android.widget.CheckBox" resource-id="com.android.chrome:id/modal_dialog_checkbox" '
+             'clickable="true" text="Sempre abrir PDFs baixados" bounds="[90,1197][990,1281]" />')
+    continuar = ('<node class="android.widget.Button" resource-id="com.android.chrome:id/positive_button" '
+                 'clickable="true" text="Continuar" bounds="[780,1323][1011,1449]" />')
+
+    class Celular:
+        def __init__(self, tela):
+            self.tela, self.toques, self.teclas = tela, [], []
+
+        def dump_hierarchy(self):
+            return self.tela
+
+        def click(self, x, y):
+            self.toques.append((x, y))
+
+        def press(self, tecla):
+            self.teclas.append(tecla)
+
+    tela = janela.format(caixa=caixa, continuar=continuar)
+    assert cursos_robo.janela_do_abrir_pdf(tela)["marcada"] is None
+    celular = Celular(tela)
+    assert cursos_robo._responder_o_abrir_pdf(celular, tela, SEM_ESPERA["pausa"])
+    assert celular.toques == [(540, 1239), (895, 1386)] and celular.teclas == []
+    sem_caixa = Celular(janela.format(caixa="", continuar=continuar))
+    assert cursos_robo._responder_o_abrir_pdf(sem_caixa, sem_caixa.tela, SEM_ESPERA["pausa"])
+    assert sem_caixa.toques == [(895, 1386)]
+    sem_continuar = Celular(janela.format(caixa=caixa.replace('clickable="true"', 'checked="true" clickable="true"'),
+                                          continuar=""))
+    assert not cursos_robo._responder_o_abrir_pdf(sem_continuar, sem_continuar.tela, SEM_ESPERA["pausa"])
+    assert sem_continuar.toques == [] and sem_continuar.teclas == ["back"]
+
+
 def test_a_janela_abrir_pdf_que_aparece_depois_tambem_e_respondida_e_a_guia_fecha():
     # A janela que só aparece depois (na leitura seguinte da página) passa pela mesma resposta: a caixa marcada, o
     # Continuar e a guia do documento fechada, com a página da aula de volta.
