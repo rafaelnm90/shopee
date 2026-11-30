@@ -823,13 +823,15 @@ class AulaNoCelular(CelularDoVolume):
 def _gravar_a_aula(celular, tmp_path, tempo, quando=None, madrugada=lambda: True, gravador_vivo=True, **opcoes):
     """
     Grava a aula de mentira com o relógio de mentira; quando(t) roda a cada pausa (o robô pede, o gravador cai). As
-    opcoes vão à gravação (o maximo do teste de dia).
+    opcoes vão à gravação (o maximo do teste de dia). gravador_vivo: True ou False para todos os gravadores, ou a lista
+    de como nasce cada um, na ordem (os que passam da lista nascem vivos).
     """
     gravadores = []
+    vivos = list(gravador_vivo) if isinstance(gravador_vivo, (list, tuple)) else None
 
     def abrir(comando, **opcoes):
         processo = ProcessoDoGravador(comando, **opcoes)
-        processo.vivo = gravador_vivo
+        processo.vivo = gravador_vivo if vivos is None else (vivos.pop(0) if vivos else True)
         original = processo.send_signal
 
         def parar(sinal):
@@ -847,7 +849,7 @@ def _gravar_a_aula(celular, tmp_path, tempo, quando=None, madrugada=lambda: True
 
     def ir_para_a_aula(d):
         # A página abre com o gravador já gravando: o vídeo pode começar sozinho com ela.
-        celular.eventos.append("abriu gravando" if gravadores and gravadores[0].vivo else "abriu sem gravar")
+        celular.eventos.append("abriu gravando" if gravadores and gravadores[-1].vivo else "abriu sem gravar")
         return celular.abre
 
     destino = str(tmp_path / "aula.mkv")
@@ -914,12 +916,53 @@ def test_o_teste_de_dia_grava_no_maximo_dez_minutos(bm, tmp_path):
 
 
 def test_gravador_que_nao_grava_o_som_nao_deixa_a_aula_tocar(bm, tmp_path):
-    # Sem o som da gravação, o --require-audio para o gravador, e o alto-falante não ficaria mudo.
+    # Sem o som da gravação, o --require-audio para o gravador, e o alto-falante não ficaria mudo. Ligado de novo uma
+    # vez, ele também não grava: a parada traz o motivo fixo da saída dele.
     tempo = [0.0]
     celular = AulaNoCelular(lambda: tempo[0], volume=2)
-    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, gravador_vivo=False)
-    assert feito == (False, False, "o gravador não ficou gravando")
-    assert celular.eventos == [] and celular.volume == 2
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, gravador_vivo=False)
+    assert feito == (False, False, "o gravador não ficou gravando (a gravação não saiu)")
+    assert celular.eventos == [] and celular.volume == 2 and len(gravadores) == 2
+    assert _registro_da_aula() is None
+
+
+def _registro_da_aula():
+    """(resultado, detalhe, ok) da última linha da aula do curso no registro; None sem ela."""
+    import registro_processos
+    if not registro_processos.sequencia("curso", "aula do curso", "2000-01-01 00:00:00"):
+        return None
+    return consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE robo = 'curso' "
+                     "AND processo = 'aula do curso' ORDER BY id DESC")
+
+
+def test_o_gravador_que_nao_liga_e_ligado_de_novo_uma_vez(bm, tmp_path):
+    # Checkup de 29/11/2026: 4 aulas ficaram pela metade com o gravador que não ficou gravando, todas ao ligá-lo de novo
+    # logo depois de parar o de antes. O que não liga é ligado de novo uma vez, PAUSA_DO_GRAVADOR s depois, com o
+    # celular ainda mudo, e o registro anota a 2ª vez, com o motivo da 1ª.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=60, volume=2)
+    feito, destino, gravadores = _gravar_a_aula(celular, tmp_path, tempo, gravador_vivo=[False])
+    assert feito == (True, True, "o vídeo parou") and len(gravadores) == 2
+    assert celular.eventos == ["volume 8", "abriu gravando", "play", "volume 2", "gravador parou"]
+    assert os.path.exists(destino) and not os.path.exists(destino + ".saida")
+    assert _registro_da_aula() == (cursos_robo.GRAVADOR_NA_2A_VEZ, "a 1ª: a gravação não saiu", None)
+    # Na gravação começada de novo, já deitada (P336 1): o 2º gravador não liga, o 3º liga, e a aula segue inteira.
+    tempo = [0.0]
+    cursos_robo._anotar(volume_antes=None)
+    celular = AulaNoCelular(lambda: tempo[0], dura=60, volume=2)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, gravador_vivo=[True, False], duracao=60,
+                                          reiniciar=celular.reiniciar, **_tela_cheia_de_mentira(celular))
+    assert feito == (True, True, "o vídeo parou") and len(gravadores) == 3
+    assert celular.eventos == ["volume 8", "abriu gravando", "play", "pausa", "volume 0", "deitar", "reiniciar",
+                               "gravador parou", "volume 8", "play", "volume 2", "gravador parou", "endireitar"]
+    # Ligado de novo e sem gravar outra vez, a aula fica pela metade, com o motivo, e o celular continua mudo.
+    tempo = [0.0]
+    cursos_robo._anotar(volume_antes=None)
+    celular = AulaNoCelular(lambda: tempo[0], dura=60, volume=2)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, gravador_vivo=[True, False, False], duracao=60,
+                                          reiniciar=celular.reiniciar, **_tela_cheia_de_mentira(celular))
+    assert feito == (True, False, "o gravador não ficou gravando (a gravação não saiu)") and len(gravadores) == 3
+    assert "volume 0" in celular.eventos and celular.eventos.count("volume 8") == 1
 
 
 def test_madrugada_que_acaba_e_video_que_nao_carrega_param_a_aula(bm, tmp_path):
