@@ -228,6 +228,7 @@ python3 -m pytest tests -q --ordem aleatoria --relogio 23:59:30   # como o CI
   - ler a página oficial das Diretrizes da Comunidade Shopee Vídeo pela API da Central de Ajuda (`curl -G https://help.shopee.com.br/api/inhouse/hc/mobile/v1/article --data-urlencode id=163017`, no scratchpad) e comparar com o `diretrizes_shopee_video.md`;
   - bebida alcoólica (seção 3.1.3) com a regra nova (os avisos, a liberação): avisar o Rafael e voltar `BEBIDA_EM_ESPERA` a False, com o diário e este arquivo, do PR ao deploy;
   - outra cor nos produtos (P142 1, 03/11): se a página das diretrizes ou a da Política de Relevância de Produto passar a aceitar o mesmo modelo em outra cor sem punição, avisar o Rafael e perguntar se volta `OUTRA_COR_NOS_PRODUTOS` a True;
+  - publicidade (P352 3, 01/12): os posts seguem sem a marca #publi do guia do CONAR; se a Shopee punir ou pedir ajuste num post por isso, ou a página das diretrizes passar a exigir a marca, avisar o Rafael e perguntar de novo;
   - outra mudança que mexa no que o robô faz vai ao Rafael como pergunta antes; semana sem mudança: uma linha só.
 - Análise de vendas e tendência (rotina "Análise de vendas e tendência (toda segunda)", 18:37, nesta conversa; P195):
   - `vendas.yml` com `exportar`, abrir o relatório no scratchpad e ler como um analista: o que mudou desde a semana anterior (a comissão por canal e por produto, o produto novo vendendo, o que parou, a tendência separando o que vende, o valor por venda dos posts do robô, P194 1);
