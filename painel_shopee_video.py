@@ -511,11 +511,11 @@ async def decisao_da_apelacao(callback: types.CallbackQuery):
                 if recorri
                 else "🚫 Anotado: você não vai recorrer. Parei de lembrar desta punição.")
     await callback.answer(resposta if mudou else "Esta punição já estava resolvida.")
-    # O vídeo marcado como Produto Irrelevante pode ser apagado já (P185 1): o do robô, ele mesmo apaga na
-    # leitura seguinte da Saúde; o outro, o Rafael (DECISOES.md, Shopee Vídeo). Só na mensagem: o aviso do
-    # toque cabe 200 caracteres.
+    # O vídeo marcado como Produto Irrelevante pode ser apagado já (P185 1): o robô o apaga na leitura seguinte da
+    # Saúde, conferindo o título, também o que ele não postou (P351 1); sem o título na punição, o Rafael
+    # (DECISOES.md, Shopee Vídeo). Só na mensagem: o aviso do toque cabe 200 caracteres.
     punicao = apelacoes.pegar(int(ident)) if mudou and not recorri else None
-    apagar = apelacoes.pedido_para_apagar(punicao["tipo"], do_robo=bool(punicao["rascunho"])) if punicao else ""
+    apagar = apelacoes.pedido_para_apagar(punicao) if punicao else ""
     try:
         await callback.message.edit_reply_markup(reply_markup=None)
     except Exception:
