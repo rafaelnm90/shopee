@@ -715,9 +715,10 @@ def test_na_hora_do_descurtir_a_rodada_que_nao_chega_a_limpeza_fica_no_registro(
 
 # --- O caminho no app, com um app de mentira ---
 
-def _no(texto="", ident="", caixa=(0, 0, 10, 10), clicavel=True, filhos="", desc=""):
+def _no(texto="", ident="", caixa=(0, 0, 10, 10), clicavel=True, filhos="", desc="", classe="android.view.View"):
     x1, y1, x2, y2 = caixa
-    atributos = f'text="{escape(texto, {chr(34): "&quot;"})}" class="android.view.View" clickable="{"true" if clicavel else "false"}"'
+    clicavel = "true" if clicavel else "false"
+    atributos = f'text="{escape(texto, {chr(34): "&quot;"})}" class="{classe}" clickable="{clicavel}"'
     if ident:
         atributos += f' resource-id="com.shopee.br:id/{ident}"'
     if desc:
@@ -5695,19 +5696,43 @@ TELAS_DA_SAUDE = {
               + _punicao_na_lista("Contrafeito", "06/10/2026 22:44:53", "Bem-sucedido", 2110)
               + _punicao_na_lista("Violação de Propriedade Intelectual", "18/10/2026 20:20:56", "Não Recorrido", 2260)),
     "removido_1": _removido(robo.ps.como_o_android_le(TITULO), "18:46:10 2026-10-23"),
+    "removido_2": _removido("Caneca Térmica 500 ml", "09:00:00 2026-10-05", apelar=False),
     "removido_3": _removido("Organizador de Gaveta #casa", "20:20:00 2026-10-18"),
+    "apelo": [_no("Apelo em Progresso", caixa=(330, 400, 750, 450), clicavel=False),
+              _no("Seu apelo foi recebido, e nós o notificaremos do resultado.", caixa=(80, 480, 1000, 560),
+                  clicavel=False)],
 }
+# O Recurso como o Rafael mostrou (vídeo de 30/11/2026): no alto, o link das Diretrizes (nunca tocado); embaixo, a
+# Razão para apelar, o contador "N/200", o campo e o Enviar.
+CAMPO_DO_RECURSO = (60, 520, 1020, 760)
+LINK_DAS_DIRETRIZES = "Diretrizes da Comunidade da Shopee Vídeo"
 
 
 class AppDaSaude(AppDeMentira):
-    """O app de mentira com o Centro do criador, a Saúde do Vídeo e a tela Removido de cada punição."""
+    """O app de mentira com o Centro do criador, a Saúde do Vídeo, a tela Removido e o Recurso de cada punição."""
 
     CAMINHO = {("perfil", "Centro do criador"): "centro", ("centro", "Melhoria Necessária"): "saude",
                ("saude", "Produto Irrelevante"): "removido_1",
                ("saude", "Violação de Propriedade Intelectual"): "removido_3",
-               ("saude", "Contrafeito"): "removido_2"}
+               ("saude", "Contrafeito"): "removido_2",
+               ("removido_1", "Apelar aqui."): "recurso", ("removido_3", "Apelar aqui."): "recurso",
+               ("recurso", "Enviar"): "apelo"}
+
+    def __init__(self, recurso_abre=True, conta=True):
+        super().__init__()
+        # recurso_abre=False: o Apelar aqui não abre o Recurso. conta=False: a página não conta a escrita pela
+        # acessibilidade (o contador fica em 0), só a colada.
+        self.recurso_abre, self.conta = recurso_abre, conta
+        self.texto_do_recurso, self.contado, self.campo_em_foco, self.recursos = "", "", False, []
 
     def _nos(self):
+        if self.atual == "recurso":
+            return [_no("Recurso", caixa=(140, 120, 400, 180), clicavel=False),
+                    _no(LINK_DAS_DIRETRIZES, caixa=(40, 220, 1040, 300)),
+                    _no("Razão para apelar *", caixa=(40, 440, 500, 490), clicavel=False),
+                    _no(f"{len(self.contado)}/200", caixa=(900, 440, 1040, 490), clicavel=False),
+                    _no(self.texto_do_recurso, caixa=CAMPO_DO_RECURSO, classe="android.widget.EditText"),
+                    _no("Enviar", caixa=(40, 2200, 1040, 2300))]
         if self.atual in TELAS_DA_SAUDE:
             return TELAS_DA_SAUDE[self.atual]
         nos = super()._nos()
@@ -5722,16 +5747,48 @@ class AppDaSaude(AppDeMentira):
 
     def click(self, x, y):
         import postador_shopee_video as ps
+        if self.atual == "recurso" and ps._dentro((x, y), CAMPO_DO_RECURSO):
+            self.toques.append("campo do recurso")
+            self.campo_em_foco = True
+            return
         tocados = [el for el in ps.elementos(self.dump_hierarchy()) if ps._dentro((x, y), el["caixa"]) and el["texto"]]
         for el in sorted(tocados, key=lambda el: (el["caixa"][2] - el["caixa"][0]) * (el["caixa"][3] - el["caixa"][1])):
             if (self.atual, el["texto"]) in self.CAMINHO:
                 self.toques.append(el["texto"])
+                if el["texto"] == "Apelar aqui." and not self.recurso_abre:
+                    return
+                if el["texto"] == "Enviar":
+                    self.recursos.append(self.texto_do_recurso)
                 self.atual = self.CAMINHO[(self.atual, el["texto"])]
                 return
         super().click(x, y)
 
+    def __call__(self, **seletor):
+        """O campo da Razão para apelar em foco, como o uiautomator2 o devolve (set_text e get_text)."""
+        app = self
+
+        class Campo:
+            exists = app.atual == "recurso" and app.campo_em_foco
+
+            def set_text(self, texto):
+                app.texto_do_recurso = texto
+                if app.conta:
+                    app.contado = texto
+
+            def get_text(self):
+                return app.texto_do_recurso
+        return Campo()
+
+    def set_clipboard(self, texto, label=None):
+        self.clipboard = texto
+
     def press(self, tecla, meta=None):
-        if tecla == "back" and self.atual.startswith("removido"):
+        if meta:
+            if self.atual == "recurso" and tecla == robo.ps.TECLA_V:
+                # Colar pela área de transferência: a página conta o texto colado.
+                self.texto_do_recurso = self.contado = self.clipboard
+            return
+        if tecla == "back" and (self.atual.startswith("removido") or self.atual in ("recurso", "apelo")):
             self.teclas.append(tecla)
             self.atual = "saude"
             return
@@ -5757,15 +5814,20 @@ def _postado_pelo_robo():
     return ident
 
 
-def test_gerar_apelacao_le_a_saude_acha_o_video_e_escreve_so_o_que_e_verdade(monkeypatch, avisos, ia_da_apelacao):
-    # Pedido do Rafael (23/10, P5): o texto do recurso pronto para copiar, de cada punição sem recurso.
+def test_gerar_apelacao_le_a_saude_acha_o_video_e_recorre_sozinho_so_com_o_que_e_verdade(monkeypatch, avisos,
+                                                                                      ia_da_apelacao):
+    # Pedido do Rafael (23/10, P5): o texto do recurso de cada punição sem recurso, só com o que é verdade. Desde
+    # 30/11/2026 (o vídeo dele das 20:57), o robô mesmo o escreve na Razão para apelar e envia.
     ident = _postado_pelo_robo()
+    registrados, registrar = [], robo.registro_processos.registrar
+    monkeypatch.setattr(robo.registro_processos, "registrar",
+                        lambda *a, **k: registrados.append(a[1:4]) or registrar(*a, **k))
     app = AppDaSaude()
     resultado = robo.rodada(saude=True, d=app, agora=momento("2026-10-24 10:00"))
     assert resultado == "saúde lida: 3 punição(ões) em 30 dias, 2 nova(s)"
     punicoes = {p["tipo"]: p for p in robo.apelacoes.todas()}
     irrelevante = punicoes["Produto Irrelevante"]
-    assert irrelevante["situacao"] == "pendente" and irrelevante["rascunho"] == ident and irrelevante["fonte"] == "viral"
+    assert irrelevante["rascunho"] == ident and irrelevante["fonte"] == "viral"
     assert irrelevante["texto"].startswith("O vídeo mostra o mesmo produto") and len(irrelevante["texto"]) <= 200
     assert irrelevante["postado_em"] == "18:46:10 2026-10-23"
     # Só um pedido à IA: a de propriedade intelectual, de vídeo que não é dos Autorais, ganha o texto
@@ -5773,9 +5835,24 @@ def test_gerar_apelacao_le_a_saude_acha_o_video_e_escreve_so_o_que_e_verdade(mon
     assert len(ia_da_apelacao) == 1 and VESTIDO in ia_da_apelacao[0] and "vestido do vídeo" in ia_da_apelacao[0]
     intelectual = punicoes["Violação de Propriedade Intelectual"]
     assert intelectual["texto"].startswith("Sou afiliado da Shopee.") and "outro canal" in intelectual["observacao"]
-    assert punicoes["Contrafeito"]["situacao"] == "aceita"
-    # Nunca abre o Recurso: só lê a tela Removido e volta.
-    assert "Apelar aqui." not in app.toques and "Enviar" not in app.toques
+    # O recurso das duas foi enviado pelo robô, com o texto guardado, e o Apelo em Progresso confirmou: as duas ficam
+    # recorridas pelo robô, sem os lembretes de hora em hora, e cada uma vai ao privado uma vez, com o texto.
+    assert app.recursos == [irrelevante["texto"], intelectual["texto"]]
+    for p in (irrelevante, intelectual):
+        assert p["situacao"] == "recorrida" and p["recorrida_por"] == "robô" and p["recorrida_em"]
+    assert robo.apelacoes.vencidas(momento("2026-10-24 12:00")) == []
+    recorridos = [a for a in avisos if "recorri sozinho" in a]
+    assert len(recorridos) == 2 and irrelevante["texto"] in recorridos[0] and "apago sozinho" in recorridos[0]
+    # Os únicos toques no Recurso: o Apelar aqui, o campo e o Enviar; nunca o link das Diretrizes.
+    assert app.toques.count("Apelar aqui.") == 2 and app.toques.count("campo do recurso") == 2
+    assert LINK_DAS_DIRETRIZES not in app.toques
+    # A punição já recorrida no app (o recurso aceito) também é aberta, para saber de que vídeo é, sem recurso.
+    contrafeito = punicoes["Contrafeito"]
+    assert contrafeito["situacao"] == "aceita" and contrafeito["titulo"] == "Caneca Térmica 500 ml"
+    assert not contrafeito["texto"]
+    assert [r for r in registrados if r[0] == robo.PROCESSO_DO_RECURSO] == [
+        (robo.PROCESSO_DO_RECURSO, "enviado", f"{len(irrelevante['texto'])} de 200 caracteres"),
+        (robo.PROCESSO_DO_RECURSO, "enviado", f"{len(intelectual['texto'])} de 200 caracteres")]
     # A Saúde também mostra a suspensão: guardada e avisada uma vez.
     assert robo.ler_config()["robo_suspenso_ate"] == "2026-10-26 19:04:26"
     assert any("suspendeu a sua conta" in a for a in avisos)
@@ -5785,6 +5862,214 @@ def test_gerar_apelacao_le_a_saude_acha_o_video_e_escreve_so_o_que_e_verdade(mon
     # De novo: nada novo, a IA não é chamada de novo.
     robo.rodada(saude=True, d=AppDaSaude(), agora=momento("2026-10-24 11:00"))
     assert len(ia_da_apelacao) == 1 and len(robo.apelacoes.todas()) == 3
+
+
+def test_recurso_que_nao_sai_fica_pendente_com_o_texto_para_colar(monkeypatch, avisos, ia_da_apelacao):
+    # O Apelar aqui que não abre o Recurso: nada é enviado, a punição fica pendente com o porquê, e o aviso de
+    # sempre (o texto para colar e os lembretes) vai ao privado; o caso fica guardado e a leitura segue.
+    _postado_pelo_robo()
+    registrados, registrar = [], robo.registro_processos.registrar
+    monkeypatch.setattr(robo.registro_processos, "registrar",
+                        lambda *a, **k: registrados.append(a[1:3]) or registrar(*a, **k))
+    app = AppDaSaude(recurso_abre=False)
+    robo.rodada(saude=True, d=app, agora=momento("2026-10-24 10:00"))
+    assert app.recursos == [] and "Enviar" not in app.toques
+    punicoes = {p["tipo"]: p for p in robo.apelacoes.todas()}
+    for tipo in ("Produto Irrelevante", "Violação de Propriedade Intelectual"):
+        assert punicoes[tipo]["situacao"] == "pendente" and not punicoes[tipo]["recorrida_por"]
+        assert "tentou recorrer sozinho e não conseguiu (o Recurso não abriu" in punicoes[tipo]["observacao"]
+    pendentes = robo.apelacoes.vencidas(momento("2026-10-24 10:30"))
+    assert len(pendentes) == 2 and "tentou recorrer sozinho" in robo.apelacoes.montar_aviso(pendentes[0])
+    assert not any("recorri sozinho" in a for a in avisos)
+    assert any(caso.endswith("-recurso") for caso in robo.casos_robo.casos())
+    assert registrados.count((robo.PROCESSO_DO_RECURSO, "não enviado")) == 2
+
+
+def test_recurso_com_o_contador_parado_cola_o_texto_e_so_envia_contado(monkeypatch, avisos, ia_da_apelacao):
+    # A página que não conta a escrita pela acessibilidade (o contador em 0/200 com o texto no campo): o robô cola
+    # pela área de transferência, como o Rafael fez, e só toca no Enviar com o texto contado.
+    _postado_pelo_robo()
+    app = AppDaSaude(conta=False)
+    robo.rodada(saude=True, d=app, agora=momento("2026-10-24 10:00"))
+    irrelevante = next(p for p in robo.apelacoes.todas() if p["tipo"] == "Produto Irrelevante")
+    assert app.recursos[0] == irrelevante["texto"] and irrelevante["situacao"] == "recorrida"
+    assert robo.contador_do_recurso(_xml(_no("153/200"))) == 153
+    assert robo.contador_do_recurso(_xml(_no("Razão para apelar *"))) is None
+
+
+# --- O vídeo de Produto Irrelevante que o robô apaga (P183 2; o caminho do vídeo do Rafael de 30/11/2026) ---
+
+LEGENDA_DO_VESTIDO = "Vestido Infantil Estampado Gatinho .. #vestidoinf... Veja mais"
+LEGENDA_DE_OUTRO = "Organizador de Gaveta #casa ... Veja mais"
+
+
+class AppDoPerfilComRemovidos(AppDeMentira):
+    """
+    O Perfil em Shopee Vídeo com a grade: o vídeo removido pela Shopee tem a marca "Removido por violar as diretrizes
+    da comunidade" no lugar da capa; aberto, mostra a legenda cortada e o Excluir, que abre o "Excluir vídeo?".
+    """
+
+    def __init__(self, legendas):
+        super().__init__()
+        # A legenda de cada quadro da grade, na ordem; None: um vídeo que não foi removido.
+        self.legendas, self.aberto, self.excluidos, self.dialogo = list(legendas), None, [], False
+
+    @staticmethod
+    def _quadro(i):
+        coluna, linha = i % 3, i // 3
+        return coluna * 360, 600 + linha * 480, coluna * 360 + 359, 600 + linha * 480 + 479
+
+    def _nos(self):
+        if self.atual == "perfil":
+            nos = [_no("Postar vídeo", caixa=(700, 300, 1040, 380)), _no("Vídeos", caixa=(40, 480, 200, 540))]
+            for i, legenda in enumerate(self.legendas):
+                x1, y1, x2, y2 = self._quadro(i)
+                filhos = (_no("Removido por violar as diretrizes da comunidade",
+                              caixa=(x1 + 20, y1 + 200, x2 - 20, y1 + 300), clicavel=False) if legenda else
+                          _no("12", caixa=(x1 + 20, y2 - 60, x1 + 120, y2 - 20), clicavel=False))
+                nos.append(_no(caixa=(x1, y1, x2, y2), filhos=filhos))
+            return nos
+        if self.atual == "removido_aberto":
+            nos = [_no("Removido por violar as diretrizes da comunidade", caixa=(40, 150, 1040, 230)),
+                   _no("Este vídeo foi removido por violar as Diretrizes da Comunidade.", caixa=(200, 900, 880, 980),
+                       clicavel=False),
+                   _no(desc="video caption user", caixa=(40, 1700, 700, 1750),
+                       filhos=_no("@perfil", caixa=(40, 1700, 400, 1750), clicavel=False)),
+                   _no(desc="video caption", caixa=(40, 1760, 900, 1810),
+                       filhos=_no(self.legendas[self.aberto], caixa=(40, 1760, 900, 1810), clicavel=False)),
+                   _no("Excluir", caixa=(960, 1500, 1060, 1540))]
+            if self.dialogo:
+                nos += [_no("Excluir vídeo?", caixa=(150, 1000, 900, 1060), clicavel=False),
+                        _no("Cancelar", caixa=(150, 1100, 520, 1180)), _no("Confirmar", caixa=(560, 1100, 930, 1180))]
+            return nos
+        return super()._nos()
+
+    def click(self, x, y):
+        import postador_shopee_video as ps
+        if self.atual == "perfil":
+            for i, legenda in enumerate(self.legendas):
+                if ps._dentro((x, y), self._quadro(i)):
+                    self.toques.append(f"quadro {i}")
+                    if legenda:
+                        self.atual, self.aberto = "removido_aberto", i
+                    return
+        if self.atual == "removido_aberto":
+            tocados = [el["texto"] for el in ps.elementos(self.dump_hierarchy())
+                       if ps._dentro((x, y), el["caixa"]) and el["texto"]]
+            nome = "Confirmar" if "Confirmar" in tocados else "Cancelar" if "Cancelar" in tocados else (
+                tocados[0] if tocados else (x, y))
+            self.toques.append(nome)
+            if self.dialogo and nome == "Confirmar":
+                self.excluidos.append(self.legendas.pop(self.aberto))
+                self.atual, self.aberto, self.dialogo = "perfil", None, False
+            elif self.dialogo and nome == "Cancelar":
+                self.dialogo = False
+            elif nome == "Excluir":
+                self.dialogo = True
+            return
+        super().click(x, y)
+
+    def press(self, tecla, meta=None):
+        if tecla == "back" and self.atual == "removido_aberto":
+            self.teclas.append(tecla)
+            self.atual, self.aberto, self.dialogo = "perfil", None, False
+            return
+        super().press(tecla, meta)
+
+
+def _punicao_recusada_do_robo(ident, data="03/11/2026 06:38:49", situacao="Malsucedido"):
+    return robo.apelacoes.guardar("Produto Irrelevante", data, situacao, robo.ps.como_o_android_le(TITULO),
+                                  "18:46:10 2026-10-23", ident, "viral", "Texto.", agora=momento("2026-11-03 07:00"))
+
+
+def test_robo_apaga_so_o_video_dele_da_punicao_recusada_conferido_pela_legenda(monkeypatch, avisos):
+    # P183 2 (09/11) com o caminho do vídeo do Rafael de 30/11/2026: depois do recurso recusado, o robô acha na grade o
+    # vídeo removido da punição, confere a legenda e só então toca em Excluir e Confirmar. O outro vídeo removido (de
+    # outra punição) é aberto, conferido e deixado como está.
+    ident = _postado_pelo_robo()
+    robo.atualizar(_rascunho("postado", postado_em="2026-10-20 10:00:00"), titulo="Organizador de Gaveta #casa")
+    punicao = _punicao_recusada_do_robo(ident)
+    assert [p["id"] for p in robo.apelacoes.para_apagar()] == [punicao]
+    app = AppDoPerfilComRemovidos([None, LEGENDA_DE_OUTRO, None, LEGENDA_DO_VESTIDO])
+    assert robo.apagar_os_recusados(app, momento("2026-11-04 08:10")) == 1
+    assert app.excluidos == [LEGENDA_DO_VESTIDO] and app.legendas == [None, LEGENDA_DE_OUTRO, None]
+    assert app.toques.count("Excluir") == 1 and app.toques.count("Confirmar") == 1
+    # O vídeo removido de outra punição foi aberto e deixado, sem o Excluir.
+    assert app.toques.index("quadro 1") < app.toques.index("quadro 3") < app.toques.index("Excluir")
+    assert robo.apelacoes.pegar(punicao)["apagado_em"] == "2026-11-04 08:10:00"
+    assert robo.apelacoes.para_apagar() == []
+    assert any("apaguei o vídeo marcado como Produto Irrelevante" in a for a in avisos)
+
+
+def test_legenda_curta_que_so_e_o_comeco_do_titulo_nunca_basta_para_apagar(monkeypatch, avisos):
+    # Outro vídeo removido do mesmo produto, com um título curto ("Vestido Infantil", sem o corte do app), é o começo
+    # do título do post do robô: basta para achar um post, mas não para apagar. O robô o deixa e apaga o da punição.
+    assert robo.legenda_que_identifica(LEGENDA_DO_VESTIDO, TITULO)
+    assert robo.legenda_que_identifica(TITULO, TITULO) and robo.legenda_que_identifica(" ".join(TITULO.split()), TITULO)
+    curta = "Vestido Infantil"
+    assert robo.legenda_do_post(curta, TITULO) and not robo.legenda_que_identifica(curta, TITULO)
+    assert not robo.legenda_que_identifica("Vestido Infantil Estampado... Veja mais", TITULO)
+    assert not robo.legenda_que_identifica("", TITULO) and not robo.legenda_que_identifica(LEGENDA_DO_VESTIDO, "")
+    ident = _postado_pelo_robo()
+    punicao = _punicao_recusada_do_robo(ident)
+    app = AppDoPerfilComRemovidos(["Vestido Infantil", None, LEGENDA_DO_VESTIDO])
+    assert robo.apagar_os_recusados(app, momento("2026-11-04 08:10")) == 1
+    assert app.excluidos == [LEGENDA_DO_VESTIDO] and app.legendas == ["Vestido Infantil", None]
+    assert app.toques.index("quadro 0") < app.toques.index("quadro 2") < app.toques.index("Excluir")
+    assert robo.apelacoes.pegar(punicao)["apagado_em"] == "2026-11-04 08:10:00"
+
+
+def test_robo_nunca_apaga_com_a_legenda_de_dois_posts_nem_o_video_de_outro(monkeypatch, avisos):
+    # Dois posts do robô com o mesmo começo de legenda: não dá para ter certeza de qual é, e nada é apagado; o robô
+    # para de tentar e pede ao Rafael. O vídeo removido que não é o da punição nunca recebe o Excluir.
+    ident = _postado_pelo_robo()
+    robo.atualizar(_rascunho("postado", postado_em="2026-10-25 10:00:00"), titulo=TITULO + " #outro")
+    punicao = _punicao_recusada_do_robo(ident)
+    app = AppDoPerfilComRemovidos([LEGENDA_DO_VESTIDO])
+    assert robo.apagar_os_recusados(app, momento("2026-11-04 08:10")) == 0
+    assert app.excluidos == [] and "Excluir" not in app.toques and "Confirmar" not in app.toques
+    assert robo.apelacoes.pegar(punicao)["apagar_tentativas"] == robo.apelacoes.TENTATIVAS_DE_APAGAR
+    assert robo.apelacoes.para_apagar() == []
+    assert any("não consegui apagar" in a and "Excluir → Confirmar" in a for a in avisos)
+
+
+def test_video_que_nao_esta_na_grade_conta_tentativa_e_pede_ao_rafael_na_ultima(monkeypatch, avisos):
+    ident = _postado_pelo_robo()
+    punicao = _punicao_recusada_do_robo(ident)
+    for vez in range(robo.apelacoes.TENTATIVAS_DE_APAGAR):
+        app = AppDoPerfilComRemovidos([None, LEGENDA_DE_OUTRO])
+        assert robo.apagar_os_recusados(app, momento("2026-11-04 08:10")) == 0
+        assert app.excluidos == [] and "Excluir" not in app.toques
+        assert robo.apelacoes.pegar(punicao)["apagar_tentativas"] == vez + 1
+    assert sum("não consegui apagar" in a for a in avisos) == 1 and robo.apelacoes.para_apagar() == []
+
+
+def test_quadro_removido_ja_aberto_so_e_pulado_na_altura_que_a_rolagem_deixa():
+    # A mesma linha (os mesmos vizinhos) pode se repetir mais abaixo na grade: só é o mesmo quadro na altura esperada.
+    assinatura = (0, (("removido por violar as diretrizes da comunidade",), ("12",), ("8",)))
+    abertos = [(assinatura, (180, 1500), 0)]
+    subida = 600
+    assert robo._ja_aberto(abertos, assinatura, (180, 900), 1, subida)        # subiu uma rolada: é ele
+    assert not robo._ja_aberto(abertos, assinatura, (180, 1700), 1, subida)   # outra linha igual, mais abaixo
+    assert not robo._ja_aberto(abertos, (1, assinatura[1]), (540, 900), 1, subida)
+    # Sem a assinatura (o quadro cortado na beira da tela), só o mesmo ponto na mesma tela.
+    assert robo._ja_aberto([(None, (180, 2300), 2)], None, (182, 2305), 2, subida)
+    assert not robo._ja_aberto([(None, (180, 2300), 2)], None, (180, 1700), 3, subida)
+
+
+def test_leitura_da_saude_apaga_depois_de_guardar_a_leitura(monkeypatch, avisos, ia_da_apelacao):
+    # A leitura da Saúde guarda os pontos antes de apagar: o erro no apagar não desfaz a leitura.
+    ident = _postado_pelo_robo()
+    _punicao_recusada_do_robo(ident, data="23/10/2026 19:04:25", situacao="Malsucedido")
+    chamadas = []
+
+    def apagar(d, agora=None):
+        chamadas.append(robo.ler_estado().get("saude_lida_em"))
+        raise RuntimeError("quebrou")
+
+    monkeypatch.setattr(robo, "apagar_os_recusados", apagar)
+    robo.rodada(saude=True, d=AppDaSaude(), agora=momento("2026-10-24 10:00"))
+    assert chamadas == ["2026-10-24 10:00:00"] and robo.ler_estado()["saude_pontos"] == 6
 
 
 def test_punicao_sem_apelar_aqui_nao_e_lembrada(monkeypatch, avisos, ia_da_apelacao):
@@ -5797,7 +6082,7 @@ def test_punicao_sem_apelar_aqui_nao_e_lembrada(monkeypatch, avisos, ia_da_apela
 def test_a_saude_do_dia_no_curso_le_so_a_saude_sem_o_resumo(monkeypatch, avisos, ia_da_apelacao):
     # P348 2 (30/11/2026): com o robô pausado pelo curso, a Saúde do Vídeo do dia sai de manhã, entre uma aula e outra:
     # só a Saúde, sem as leituras de passagem (o celular volta logo ao curso) e sem o resumo no privado; a punição nova
-    # vai pelo aviso dela (lembrar_apelacoes), como antes do curso.
+    # é recorrida pelo robô, como antes do curso (pedido do Rafael de 30/11/2026), com o aviso de cada recurso.
     _postado_pelo_robo()
     de_passagem = []
     for nome in ("_anotar_visualizacoes_junto", "_ler_o_cupom_do_dia_junto", "_ler_os_mais_vendidos_junto"):
@@ -5806,7 +6091,8 @@ def test_a_saude_do_dia_no_curso_le_so_a_saude_sem_o_resumo(monkeypatch, avisos,
     assert resultado == "saúde lida: 3 punição(ões) em 30 dias, 2 nova(s)"
     assert de_passagem == [] and not any("Pontos de penalidade" in a for a in avisos)
     assert robo.ler_estado()["saude_lida_em"] == "2026-10-24 10:00:00"
-    assert len([p for p in robo.apelacoes.todas() if p["situacao"] == "pendente"]) == 2
+    assert len([p for p in robo.apelacoes.todas() if p["recorrida_por"] == "robô"]) == 2
+    assert sum("recorri sozinho" in a for a in avisos) == 2
     # O Gerar Apelação ⚖️ continua como era: o resumo no privado e as leituras de passagem.
     robo.rodada(saude=True, d=AppDaSaude(), agora=momento("2026-10-24 11:00"))
     assert len(de_passagem) == 3 and "Pontos de penalidade" in avisos[-1]
@@ -6573,8 +6859,9 @@ def test_saude_espera_o_numero_e_pela_metade_nao_tira_conclusao(avisos, ia_da_ap
     robo.rodada(saude=True, d=SaudeCarregando(4), agora=agora)
     estado = robo.ler_estado()
     assert estado["saude_pontos"] == 6 and estado["saude_lida_em"] == "2026-10-24 10:00:00"
-    pendentes = [p for p in robo.apelacoes.todas() if p["situacao"] == "pendente"]
-    assert len(pendentes) == 2
+    # As duas punições novas foram recorridas pelo robô (pedido do Rafael de 30/11/2026).
+    recorridas = [p for p in robo.apelacoes.todas() if p["situacao"] == "recorrida"]
+    assert len(recorridas) == 2
     # Sem o número até o fim da espera, nada da página vale: os pontos da última leitura ficam
     # (nunca 0), a punição que não apareceu não vira recurso aceito, e a suspensão não acaba.
     avisos.clear()
@@ -6584,7 +6871,7 @@ def test_saude_espera_o_numero_e_pela_metade_nao_tira_conclusao(avisos, ia_da_ap
     estado = robo.ler_estado()
     assert estado["saude_pontos"] == 6 and estado["saude_lida_em"] == "2026-10-24 10:00:00"
     assert robo.apelacoes.pontos_de_agora(agora=depois) == 6
-    assert [p["situacao"] for p in robo.apelacoes.todas() if p["situacao"] == "pendente"] == ["pendente"] * 2
+    assert [p["situacao"] for p in robo.apelacoes.todas() if p["situacao"] == "recorrida"] == ["recorrida"] * 2
     assert not any("deu certo" in a for a in avisos)
     assert robo.ler_config()["robo_suspenso_ate"] == "2026-10-26 19:04:26"
     assert robo.passo_do_motivo(robo.MOTIVO_SEM_OS_PONTOS) == "ler os pontos de penalidade"
@@ -6657,15 +6944,20 @@ def test_depois_do_ja_recorri_a_saude_e_lida_de_hora_em_hora_ate_o_resultado(mon
                         + _punicao_na_lista("Produto Irrelevante", "23/10/2026 19:04:25", "Malsucedido", 1950)
                         + original[9:])
     robo.rodada(saude=True, d=AppDaSaude(), agora=momento("2026-10-24 11:40"))
-    assert ap.pegar(ident)["situacao"] == "recusada" and not ap.esperando_resultado(momento("2026-10-24 12:00"))
+    assert ap.pegar(ident)["situacao"] == "recusada"
+    # Desta, para de olhar; a outra punição, nova nesta leitura, o robô recorreu sozinho e espera o resultado dela.
+    esperando = ap.esperando_resultado(momento("2026-10-24 12:00"))
+    assert [p["tipo"] for p in esperando] == ["Violação de Propriedade Intelectual"]
+    assert esperando[0]["recorrida_por"] == "robô"
     recusado = next(a for a in avisos if "não aceitou o recurso" in a)
-    # O vídeo do produto irrelevante pode ser apagado já, com o pedido da gravação (pedido do
-    # Rafael, 09/11: até o robô aprender a apagar, P183 2).
-    assert "pode apagar agora" in recusado and ap.PEDIDO_DA_GRAVACAO in recusado
+    # O vídeo do produto irrelevante que o robô não postou pode ser apagado já, à mão (P183 2: o robô só apaga os
+    # dele), pelo caminho do vídeo do Rafael de 30/11/2026.
+    assert "pode apagar agora" in recusado and ap.CAMINHO_PARA_APAGAR in recusado
     # Já recorri de mais de 7 dias sem resultado: para de olhar.
     outra = ap.guardar("Contrafeito", "20/10/2026 10:00:00", "Não Recorrido", agora=momento("2026-10-20 11:00"))
     ap.marcar(outra, ap.RECORRIDA, momento("2026-10-20 12:00"))
-    assert ap.esperando_resultado(momento("2026-10-26 12:00")) and not ap.esperando_resultado(momento("2026-10-28 12:00"))
+    assert outra in [p["id"] for p in ap.esperando_resultado(momento("2026-10-26 12:00"))]
+    assert outra not in [p["id"] for p in ap.esperando_resultado(momento("2026-10-28 12:00"))]
 
 
 def test_preparo_interrompido_pelo_reinicio_volta_para_a_fila_na_rodada_seguinte():

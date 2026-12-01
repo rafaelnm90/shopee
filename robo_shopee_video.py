@@ -274,9 +274,10 @@ PENALIDADE = "pontos de penalidade"
 # abre uma página web com o aviso de suspensão, os pontos de penalidade e os Vídeos de
 # Violação dos últimos 30 dias (tipo, "Data de Punição: ..." e "Status da Apelação: ...",
 # cada um num texto). Cada punição abre a tela Removido: o título, "Postado em: HH:MM:SS
-# AAAA-MM-DD.", a explicação da Shopee e o Apelar aqui (que abre o Recurso, com a Razão
-# para apelar de até 200 caracteres e o Enviar: o robô nunca abre nem escreve ali; quem
-# cola o texto e envia é o Rafael).
+# AAAA-MM-DD.", a explicação da Shopee e o Apelar aqui, que abre o Recurso, com a Razão
+# para apelar de até 200 caracteres e o Enviar. Desde 30/11/2026, o robô recorre sozinho
+# por ali (_recorrer, pedido do Rafael). A punição com o recurso recusado abre a "Apelação
+# inválida", com o título e o "Postado em: AAAA-MM-DD HH:MM:SS" (a data na outra ordem).
 CAMINHO_CENTRO_DO_CRIADOR = [("Centro do criador", 8, "Saúde do Vídeo")]
 SAUDE_DO_VIDEO = "Saúde do Vídeo"
 VIDEOS_DE_VIOLACAO = "Vídeos de Violação"
@@ -2925,17 +2926,31 @@ def pontos_de_penalidade(xml):
     return None
 
 
+def _postado_como_no_removido(texto):
+    """
+    A data do post como a tela Removido escreve ("HH:MM:SS AAAA-MM-DD"): a "Apelação inválida" a escreve na outra
+    ordem, e as duas punições do mesmo vídeo precisam da mesma data (apelacoes.mesmo_video).
+    """
+    for formato in ("%H:%M:%S %Y-%m-%d", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(texto, formato).strftime("%H:%M:%S %Y-%m-%d")
+        except ValueError:
+            continue
+    return texto
+
+
 def ler_removido(xml):
     """
-    A tela Removido de uma punição: o título do vídeo (o texto logo antes do "Postado
-    em"), a data do post, a explicação da Shopee e se ainda há o Apelar aqui.
+    A tela Removido de uma punição (ou a de depois do recurso, a Apelo em Progresso ou a
+    Apelação inválida): o título do vídeo (o texto logo antes do "Postado em"), a data do
+    post, a explicação da Shopee e se ainda há o Apelar aqui.
     """
     elementos = [el for el in ps.elementos(xml) if el["texto"].strip()]
     titulo = postado = explicacao = ""
     for i, el in enumerate(elementos):
         texto = " ".join(el["texto"].split())
         if texto.startswith(POSTADO_EM):
-            postado = texto[len(POSTADO_EM):].strip().rstrip(".")
+            postado = _postado_como_no_removido(texto[len(POSTADO_EM):].strip().rstrip("."))
             titulo = " ".join(elementos[i - 1]["texto"].split()) if i else ""
             explicacao = next((" ".join(e["texto"].split()) for e in elementos[i + 1:]
                                if not e["texto"].strip().startswith(APELAR_AQUI)), "")
@@ -2982,6 +2997,402 @@ def _texto_da_apelacao(tipo, detalhe, rascunho):
             conferencia = ""
     return asyncio.run(apelacoes.gerar_texto(tipo, detalhe["explicacao"], detalhe["titulo"], produtos, conferencia,
                                              fonte))
+
+
+# --- O recurso automático (pedido do Rafael, 30/11/2026, no vídeo dele das 20:57) ---
+# O robô recorre sozinho de cada punição nova que ainda tem o Apelar aqui, como o Rafael mostrou: na tela Removido, o
+# Apelar aqui abre o Recurso (no alto, o link das Diretrizes da Comunidade; embaixo, a Razão para apelar, com o
+# contador "N/200", e o Enviar). O robô toca no campo, escreve o texto da IA (o mesmo que o aviso mandava colar),
+# confere o contador e toca no Enviar; o "Apelo em Progresso" confirma, e o voltar leva de novo à lista. Os únicos
+# toques são o Apelar aqui, o campo e o Enviar: nunca o link das Diretrizes nem o "Ver todos" da explicação. O que
+# não confirma (o Recurso que não abre, o texto que não fica, o contador diferente) não passa do Enviar: a punição
+# fica pendente, com o aviso de sempre no privado (o texto para colar e os lembretes), e o caso fica guardado.
+# Pedido do Rafael: DECISOES.md, Shopee Vídeo.
+RAZAO_PARA_APELAR = "Razão para apelar"
+ENVIAR_O_RECURSO = "Enviar"
+APELO_EM_PROGRESSO = "Apelo em Progresso"
+ESPERA_DO_RECURSO = 12
+CONTADOR_DO_RECURSO = re.compile(r"(\d{1,3})\s*/\s*" + str(apelacoes.TAMANHO_DO_TEXTO))
+VOLTAS_ATE_A_LISTA = 5
+PROCESSO_DO_RECURSO = "punição: recurso automático"
+SEM_O_CONTADOR = "o contador do Recurso não mostrou o texto"
+
+
+def contador_do_recurso(xml):
+    """O número do contador da Razão para apelar ("153/200" → 153), ou None sem ele na tela."""
+    for el in ps.elementos(xml) if xml else []:
+        achado = CONTADOR_DO_RECURSO.fullmatch(" ".join(el["texto"].split()))
+        if achado:
+            return int(achado.group(1))
+    return None
+
+
+def _letras_no_contador(texto):
+    """As contas que o contador pode fazer do texto: as letras e as unidades de UTF-16 (o emoji conta 2 na página)."""
+    return {len(texto), len(texto.encode("utf-16-le")) // 2}
+
+
+def _so_o_texto(xml, alvo):
+    """O centro do elemento cujo texto (ou descrição) é exatamente o alvo, ou None: nunca o que só começa assim."""
+    procurado = ps._normal(alvo)
+    el = next((el for el in (ps.elementos(xml) if xml else [])
+               if procurado in (ps._normal(el["texto"]), ps._normal(el["descricao"]))), None)
+    return ps._centro(el) if el else None
+
+
+def _escrever_o_recurso(d, campo, texto):
+    """
+    Toca no campo da Razão para apelar, escreve o texto e confere o campo e o contador. Com o texto no campo e o
+    contador sem ele (a página não contou a escrita), cola pela área de transferência, como o Rafael faz, e confere de
+    novo. Devolve "" com o texto contado; senão, o motivo.
+    """
+    d.click(*ps._centro(campo))
+    pausa(1)
+    _esperar_o_teclado(d)
+    ficou, letras, na_1a = _escrever_e_conferir(d, texto)
+    if not ficou:
+        return f"o texto não ficou no campo do Recurso ({letras} de {len(texto)} letras)"
+    if na_1a:
+        registro_processos.registrar(REGISTRO, PROCESSO_DO_RECURSO, ESCRITO_NA_2A_VEZ, na_1a, ok=None)
+    contador = contador_do_recurso(tela(d))
+    if contador is None or contador in _letras_no_contador(texto):
+        return ""
+    ps.colar(d, texto)
+    pausa(2)
+    contador = contador_do_recurso(tela(d))
+    if contador is None or contador in _letras_no_contador(texto):
+        return ""
+    return f"{SEM_O_CONTADOR} ({contador} de {len(texto)} letras)"
+
+
+def _recorrer(d, texto):
+    """
+    Na tela Removido de uma punição: Apelar aqui → Recurso → o texto na Razão para apelar → Enviar, e espera o "Apelo
+    em Progresso". Devolve "" quando ele apareceu; senão, o motivo (texto fixo, com números). Sem o texto contado no
+    campo, nunca toca no Enviar.
+    """
+    xml = tela(d)
+    ponto = ps.achar(xml, APELAR_AQUI)
+    if not ponto:
+        return "a tela da punição sem o Apelar aqui"
+    if ps.proibido_no_ponto(xml, *ponto):
+        return ps.RECUSA
+    d.click(*ponto)
+    pausa(4)
+    xml = esperar_na_tela(d, RAZAO_PARA_APELAR, ESPERA_DO_RECURSO)
+    if not xml:
+        return "o Recurso não abriu depois do Apelar aqui"
+    campo = next((el for el in ps.elementos(xml) if el["classe"] == "EditText"), None)
+    if not campo:
+        return "o Recurso sem o campo da Razão para apelar"
+    motivo = _escrever_o_recurso(d, campo, texto)
+    if motivo:
+        return motivo
+    xml = tela(d)
+    enviar = _so_o_texto(xml, ENVIAR_O_RECURSO)
+    if not enviar:
+        return "o Recurso sem o Enviar"
+    if ps.proibido_no_ponto(xml, *enviar):
+        return ps.RECUSA
+    d.click(*enviar)
+    pausa(3)
+    if not esperar_na_tela(d, APELO_EM_PROGRESSO, ESPERA_DO_RECURSO):
+        return "o Apelo em Progresso não apareceu depois do Enviar"
+    return ""
+
+
+def _voltar_a_lista_da_saude(d):
+    """Aperta voltar até a lista da Saúde do Vídeo (as punições com a Data de Punição) aparecer de novo."""
+    for _ in range(VOLTAS_ATE_A_LISTA):
+        if punicoes_na_tela(tela(d)):
+            return
+        d.press("back")
+        pausa(3)
+    if not punicoes_na_tela(tela(d)):
+        raise Parada("não voltei à lista da Saúde do Vídeo depois do recurso")
+
+
+def tentar_o_recurso(d, texto, agora=None):
+    """
+    O recurso automático de uma punição, da tela Removido (_recorrer), e a volta à lista. Devolve "" quando o recurso
+    foi enviado; senão, o motivo, com o caso guardado. O registro diz só o resultado, o motivo fixo e o tamanho.
+    """
+    try:
+        motivo = _recorrer(d, texto)
+    except Parada as e:
+        motivo = e.motivo
+    if motivo:
+        _guardar_caso(d, "recurso", "não enviado", motivo, agora=agora)
+    registro_processos.registrar(REGISTRO, PROCESSO_DO_RECURSO, "não enviado" if motivo else "enviado",
+                                 motivo or f"{len(texto)} de {apelacoes.TAMANHO_DO_TEXTO} caracteres",
+                                 ok=not motivo, agora=agora)
+    _voltar_a_lista_da_saude(d)
+    return motivo
+
+
+# --- O vídeo de Produto Irrelevante que o robô apaga (P183 2 e P185 1; o caminho do vídeo do Rafael de 30/11/2026) ---
+# O vídeo removido pela Shopee fica na grade do Perfil em Shopee Vídeo com a marca "Removido por violar as diretrizes
+# da comunidade" no lugar da capa. Aberto, mostra a mesma faixa no alto, "Este vídeo foi removido por violar as
+# Diretrizes da Comunidade.", a legenda embaixo (cortada, com "... Veja mais") e, na coluna da direita, o Excluir (a
+# lixeira), que abre o "Excluir vídeo?" com o Cancelar e o Confirmar. O robô procura na grade, de cima para baixo, os
+# vídeos com a marca, abre um por um e só toca no Excluir quando a legenda é a do vídeo da punição (inteira, igual ao
+# título; cortada, com LETRAS_PARA_APAGAR letras ou mais do começo dele) e de nenhum outro post do robô
+# (_e_o_video_da_punicao); nunca num vídeo sem a marca de removido. A capa não aparece no vídeo removido: a
+# conferência é pela legenda. Depois do Confirmar, confere que o vídeo saiu da tela. O que não dá certo conta uma
+# tentativa (apelacoes.TENTATIVAS_DE_APAGAR), com o caso guardado; na última, o Rafael recebe o pedido para apagar à
+# mão. Quais punições: apelacoes.para_apagar. Pedido do Rafael: DECISOES.md, Shopee Vídeo.
+MARCA_DE_REMOVIDO = "removido por violar"
+REMOVIDO_NO_VIDEO = "este vídeo foi removido por violar"
+EXCLUIR = "Excluir"
+EXCLUIR_VIDEO = "Excluir vídeo?"
+CONFIRMAR = "Confirmar"
+# A grade rola devagar, um quarto da tela por vez (ps.rolar_a_lista_devagar, sem embalo): nenhuma linha passa sem ser
+# vista. O vídeo removido já aberto (o quadro dele na mesma linha, com os mesmos vizinhos, na altura em que a rolagem o
+# deixa) não é aberto de novo; a grade é lida de novo depois de cada volta, porque ela pode voltar noutra altura.
+ROLADAS_PARA_APAGAR = 80
+# Quanto a grade sobe a cada rolada devagar (a fração da altura da tela) e a folga ao reconhecer o mesmo quadro.
+SUBIDA_DA_GRADE = (ps.ARRASTO_DA_LISTA[0] - ps.ARRASTO_DA_LISTA[1]) / 100
+FOLGA_DA_SUBIDA = 0.4
+ABERTOS_PARA_APAGAR = 15
+ESPERA_DO_VIDEO_REMOVIDO = 9
+APAGAR_POR_LEITURA = 1
+PROCESSO_DE_APAGAR = "punição: apagar o vídeo"
+LEGENDA_DE_OUTRO = "a legenda do vídeo removido não é a do vídeo da punição"
+LEGENDA_DE_DOIS = "a legenda do vídeo removido serve a mais de um post do robô"
+# Para apagar, a legenda do vídeo removido tem de identificar o post: inteira, igual ao título dele, ou, cortada pelo
+# app, com pelo menos estas letras do começo dele (sem os espaços). A legenda curta que só é o começo do título (outro
+# vídeo do mesmo produto, com um título mais curto) nunca basta.
+LETRAS_PARA_APAGAR = 30
+
+
+def removidos_na_grade(xml):
+    """Onde tocar em cada vídeo da grade do Perfil com a marca de removido pela Shopee, de cima para baixo."""
+    elementos = ps.elementos(xml) if xml else []
+    if _video_removido_aberto(xml):
+        return []
+    quadros = quadros_da_lista(xml)
+    pontos = []
+    for marca in (el for el in elementos if ps._normal(el["texto"] or el["descricao"]).startswith(MARCA_DE_REMOVIDO)):
+        centro = ps._centro(marca)
+        quadro = next((q for q in quadros if ps._dentro(centro, q["caixa"])), None)
+        pontos.append(ps._centro(quadro) if quadro else centro)
+    return sorted(set(pontos), key=lambda p: (p[1], p[0]))
+
+
+def _assinatura_na_grade(xml, ponto):
+    """
+    O quadro da grade nesse ponto pela linha dele: a posição na linha e os textos dos quadros da linha (o número de
+    visualizações de cada vizinho, a marca de removido). O mesmo quadro, depois de rolar, tem a mesma assinatura.
+    """
+    quadros = quadros_da_lista(xml)
+    quadro = next((q for q in quadros if ps._dentro(ponto, q["caixa"])), None)
+    if not quadro:
+        return None
+    textos = [el for el in ps.elementos(xml) if el["texto"].strip()]
+    linha = sorted((q for q in quadros if abs(q["caixa"][1] - quadro["caixa"][1]) <= 20), key=lambda q: q["caixa"][0])
+    return linha.index(quadro), tuple(tuple(ps._normal(el["texto"]) for el in textos
+                                            if ps._dentro(ps._centro(el), q["caixa"])) for q in linha)
+
+
+def _grade_na_tela(xml):
+    """A grade como a tela mostra (cada quadro inteiro e os textos dele): igual depois de rolar, a lista acabou."""
+    textos = [el for el in ps.elementos(xml) if el["texto"].strip()] if xml else []
+    return tuple((tuple(q["caixa"]), tuple(ps._normal(el["texto"]) for el in textos
+                                            if ps._dentro(ps._centro(el), q["caixa"]))) for q in quadros_da_lista(xml))
+
+
+def _ja_aberto(abertos, assinatura, ponto, rolada, subida):
+    """
+    O quadro removido nesse ponto já foi aberto? Pela assinatura dele (_assinatura_na_grade) na altura em que as roladas
+    desde a abertura o deixam (subida: quanto a grade sobe por rolada, em pixels); sem a assinatura, só na mesma tela.
+    """
+    for assinatura_aberta, ponto_aberto, rolada_aberta in abertos:
+        if assinatura is None or assinatura_aberta is None:
+            perto = abs(ponto[1] - ponto_aberto[1]) <= 30 and abs(ponto[0] - ponto_aberto[0]) <= 30
+            if rolada == rolada_aberta and perto:
+                return True
+            continue
+        esperado = ponto_aberto[1] - (rolada - rolada_aberta) * subida
+        if assinatura == assinatura_aberta and abs(ponto[1] - esperado) <= subida * FOLGA_DA_SUBIDA:
+            return True
+    return False
+
+
+def _video_removido_aberto(xml):
+    """A tela é a de um vídeo removido pela Shopee, aberto ("Este vídeo foi removido por violar...")?"""
+    return any(ps._normal(el["texto"]).startswith(REMOVIDO_NO_VIDEO) for el in (ps.elementos(xml) if xml else []))
+
+
+def legenda_do_removido(xml):
+    """
+    A legenda do vídeo removido aberto: a da caixa "video caption" (como no feed), ou o texto que termina no "Veja mais"
+    do corte. "" sem ela.
+    """
+    elementos = ps.elementos(xml) if xml else []
+    for caixa in (el for el in elementos if ps._normal(el["descricao"]).startswith("video caption")
+                  and ps._normal(el["descricao"]) != "video caption user"):
+        texto = next((el["texto"] for el in elementos if el["texto"].strip()
+                      and ps._dentro(ps._centro(el), caixa["caixa"])), "")
+        if texto:
+            return texto
+    return next((el["texto"] for el in elementos if "veja mais" in ps._normal(el["texto"])), "")
+
+
+def legenda_que_identifica(legenda, titulo):
+    """
+    A legenda do vídeo removido aberto identifica o post com esse título? Inteira (sem o corte do app), só igual ao
+    título; cortada ("..." ou "Veja mais"), pelo começo, com pelo menos LETRAS_PARA_APAGAR letras. Mais exigente que
+    legenda_do_post, que basta para achar o post, mas não para apagar.
+    """
+    partes = re.split(r"\.\.\.|…|Veja mais", legenda or "")
+    lida, cortada = ps._o_que_conta(partes[0]), len(partes) > 1
+    for texto in (titulo, ps.como_o_android_le(titulo)):
+        inteiro = ps._o_que_conta(texto)
+        if lida and inteiro and (lida == inteiro or (cortada and len(lida) >= LETRAS_PARA_APAGAR
+                                                     and inteiro.startswith(lida))):
+            return True
+    return False
+
+
+def _e_o_video_da_punicao(legenda, punicao, rascunho, postados):
+    """
+    A legenda do vídeo removido aberto é a do vídeo da punição (o título lido na punição ou o do rascunho,
+    legenda_que_identifica) e de nenhum outro post do robô (pelo começo, legenda_do_post, que pega mais)? Devolve ""
+    quando é; senão, o motivo.
+    """
+    if not (legenda_que_identifica(legenda, punicao["titulo"] or "")
+            or legenda_que_identifica(legenda, rascunho["titulo"] or "")):
+        return LEGENDA_DE_OUTRO
+    if any(r["id"] != rascunho["id"] and r["titulo"] and legenda_do_post(legenda, r["titulo"]) for r in postados):
+        return LEGENDA_DE_DOIS
+    return ""
+
+
+def _excluir_o_aberto(d, legenda):
+    """
+    No vídeo removido aberto: Excluir → "Excluir vídeo?" → Confirmar, e confere que o vídeo saiu da tela. Devolve ""
+    quando saiu; senão, o motivo. Sem o "Excluir vídeo?" na tela, nunca toca no Confirmar.
+    """
+    xml = tela(d)
+    ponto = _so_o_texto(xml, EXCLUIR)
+    if not ponto:
+        return "o vídeo removido aberto sem o Excluir"
+    if ps.proibido_no_ponto(xml, *ponto):
+        return ps.RECUSA
+    d.click(*ponto)
+    pausa(2)
+    xml = esperar_na_tela(d, EXCLUIR_VIDEO, ESPERA_DO_VIDEO_REMOVIDO)
+    confirmar = _so_o_texto(xml, CONFIRMAR) if xml and _so_o_texto(xml, EXCLUIR_VIDEO) else None
+    if not confirmar:
+        return "o Excluir vídeo? não abriu com o Confirmar"
+    d.click(*confirmar)
+    pausa(5)
+    xml = tela(d)
+    if _so_o_texto(xml, EXCLUIR_VIDEO):
+        return "o Excluir vídeo? continuou na tela depois do Confirmar"
+    if _video_removido_aberto(xml) and _so_o_texto(xml, EXCLUIR) and legenda_do_removido(xml) == legenda:
+        return "o vídeo removido continuou na tela depois do Confirmar"
+    return ""
+
+
+def _de_volta_a_grade(d, roladas):
+    """Volta do vídeo removido aberto à grade do Perfil; fora da mesma altura, abre o Perfil e rola de novo."""
+    d.press("back")
+    pausa(4)
+    xml = tela(d)
+    if not _video_removido_aberto(xml) and removidos_na_grade(xml):
+        return xml
+    ir_ao_perfil(d)
+    for _ in range(roladas):
+        ps.rolar_a_lista_devagar(d)
+        pausa(3)
+    return tela(d)
+
+
+def apagar_um(d, punicao, agora=None):
+    """
+    Apaga no Perfil o vídeo da punição (apelacoes.para_apagar): rola a grade, abre cada vídeo com a marca de removido
+    e exclui o que é o da punição (_e_o_video_da_punicao). Devolve "" quando apagou; senão, o motivo. A legenda que
+    serve a mais de um post do robô para tudo: nada é apagado.
+    """
+    rascunho = pegar(punicao["rascunho"]) if punicao["rascunho"] else None
+    if not rascunho:
+        return "o post do robô da punição não está mais no banco"
+    postados = listar("postado")
+    subida = d.window_size()[1] * SUBIDA_DA_GRADE
+    ir_ao_perfil(d)
+    abertos, vistas, anterior, telas = [], set(), None, 0
+    for rolada in range(ROLADAS_PARA_APAGAR + 1):
+        if rolada:
+            ps.rolar_a_lista_devagar(d)
+            pausa(3)
+        xml = tela(d)
+        telas += 1
+        grade = _grade_na_tela(xml)
+        if rolada and grade == anterior:
+            break
+        anterior = grade
+        while True:
+            ponto = next((p for p in removidos_na_grade(xml)
+                          if not _ja_aberto(abertos, _assinatura_na_grade(xml, p), p, rolada, subida)), None)
+            if not ponto:
+                break
+            if len(abertos) >= ABERTOS_PARA_APAGAR:
+                return f"não achei o vídeo entre os {len(abertos)} removidos abertos na grade"
+            abertos.append((_assinatura_na_grade(xml, ponto), ponto, rolada))
+            d.click(*ponto)
+            pausa(4)
+            aberto = None
+            for _ in range(max(1, ESPERA_DO_VIDEO_REMOVIDO // 3)):
+                aberto = tela(d)
+                if _video_removido_aberto(aberto):
+                    break
+                pausa(3)
+            if not _video_removido_aberto(aberto):
+                return "o vídeo com a marca de removido não abriu como removido"
+            legenda = legenda_do_removido(aberto)
+            if legenda not in vistas:
+                vistas.add(legenda)
+                motivo = _e_o_video_da_punicao(legenda, punicao, rascunho, postados)
+                if not motivo:
+                    return _excluir_o_aberto(d, legenda)
+                if motivo != LEGENDA_DE_OUTRO:
+                    return motivo
+            xml = _de_volta_a_grade(d, rolada)
+    return f"não achei o vídeo na grade ({len(abertos)} removido(s) aberto(s) em {telas} tela(s))"
+
+
+def apagar_os_recusados(d, agora=None):
+    """
+    Apaga o vídeo do robô de cada punição de apelacoes.para_apagar, até APAGAR_POR_LEITURA por leitura da Saúde, e
+    avisa no privado. A que não sai conta uma tentativa; a legenda que serve a mais de um post do robô e a última
+    tentativa param de vez, com o pedido ao Rafael para apagar à mão. Devolve quantos apagou.
+    """
+    apagados = 0
+    for punicao in apelacoes.para_apagar()[:APAGAR_POR_LEITURA]:
+        try:
+            motivo = apagar_um(d, punicao, agora)
+        except Parada as e:
+            motivo = e.motivo
+        titulo = punicao["titulo"][:150]
+        if not motivo:
+            apelacoes.marcar_apagado(punicao, agora)
+            apagados += 1
+            registro_processos.registrar(REGISTRO, PROCESSO_DE_APAGAR, "apagado", ok=True, agora=agora)
+            avisar(f"🗑️ Robô da Shopee Vídeo: apaguei o vídeo marcado como Produto Irrelevante "
+                   f"(punição de {punicao['data_punicao']}), depois do recurso recusado:\n🎬 {titulo}\n\n"
+                   "Antes do Excluir, conferi no Perfil que o vídeo removido era esse, pela legenda.")
+            continue
+        vezes = apelacoes.contar_tentativa_de_apagar(punicao, de_vez=motivo == LEGENDA_DE_DOIS)
+        registro_processos.registrar(REGISTRO, PROCESSO_DE_APAGAR, "não apagado",
+                                     f"{motivo}; tentativa {vezes} de {apelacoes.TENTATIVAS_DE_APAGAR}", ok=False,
+                                     agora=agora)
+        _guardar_caso(d, "apagar", "não apagado", motivo, agora=agora)
+        if vezes >= apelacoes.TENTATIVAS_DE_APAGAR:
+            avisar(f"🗑️ Robô da Shopee Vídeo: não consegui apagar o vídeo marcado como Produto Irrelevante (punição "
+                   f"de {punicao['data_punicao']}, recurso recusado), e parei de tentar ({motivo}):\n🎬 {titulo}\n\n"
+                   f"Apague à mão: {apelacoes.CAMINHO_PARA_APAGAR}. Se você já apagou, pode ignorar.")
+    return apagados
 
 
 # Os seguidores do perfil em Shopee Vídeo, um número por dia (os últimos DIAS_DOS_SEGUIDORES),
@@ -3109,12 +3520,14 @@ def abrir_saude(d, agora=None):
 
 def ler_saude(d, agora=None):
     """
-    Lê a Saúde do Vídeo: a suspensão, os pontos de penalidade e cada punição. Punição nova
-    sem recurso: abre a tela dela, lê o vídeo e pede à IA o texto do recurso; ela entra em
-    apelacoes_shopee_video, e o bot_mestre a manda no privado e lembra de hora em hora.
-    Punição já conhecida só atualiza o status (recorrida no app = o lembrete para). Não
-    abre o Recurso nem escreve nada no app. Devolve (novas, total, pontos).
-    Pedido do Rafael: DECISOES.md, Shopee Vídeo.
+    Lê a Saúde do Vídeo: a suspensão, os pontos de penalidade e cada punição. Punição nova:
+    abre a tela dela e lê o vídeo (também a já recorrida no app, para saber de que vídeo é);
+    sem recurso, pede à IA o texto e recorre sozinho (tentar_o_recurso), com um aviso no
+    privado; o recurso que não sai fica pendente em apelacoes_shopee_video, e o bot_mestre a
+    manda no privado com o texto para colar e lembra de hora em hora. Punição já conhecida
+    só atualiza o status (recorrida no app = o lembrete para). No fim, apaga o vídeo do robô
+    marcado como Produto Irrelevante com o recurso recusado (apagar_os_recusados). Devolve
+    (novas, total, pontos). Pedidos do Rafael: DECISOES.md, Shopee Vídeo.
     """
     # A tentativa conta para a leitura do dia mesmo se der errado: a Saúde que não abre não
     # pode tomar todas as rodadas do dia no lugar dos rascunhos.
@@ -3144,7 +3557,8 @@ def ler_saude(d, agora=None):
             vistas.add(apelacoes.chave(punicao["tipo"], punicao["data"]))
             andou = True
             antes = apelacoes.situacao_de(punicao["tipo"], punicao["data"])
-            if apelacoes.recorrida_no_app(punicao["status"]) or antes:
+            ja_recorrida = apelacoes.recorrida_no_app(punicao["status"])
+            if antes:
                 ident = apelacoes.guardar(punicao["tipo"], punicao["data"], punicao["status"], agora=agora)
                 if antes in (apelacoes.PENDENTE, apelacoes.RECORRIDA) and apelacoes.aceita_no_app(punicao["status"]):
                     aceitas.append(apelacoes.pegar(ident))
@@ -3156,18 +3570,38 @@ def ler_saude(d, agora=None):
             pausa(7)
             xml = tela(d)
             if not tem(xml, POSTADO_EM):
-                # A tela da punição não abriu: o voltar sairia da lista. Fica para a próxima leitura.
+                # A tela da punição não abriu: o voltar sairia da lista. A nova sem recurso fica para a próxima
+                # leitura; a já recorrida no app entra sem o vídeo, para o status ser acompanhado.
                 logger.warning("⚠️ [Robô Shopee Vídeo] A tela de uma punição não abriu na Saúde do Vídeo.")
+                if ja_recorrida:
+                    apelacoes.guardar(punicao["tipo"], punicao["data"], punicao["status"], agora=agora)
                 continue
             detalhe = ler_removido(xml)
-            d.press("back")
-            pausa(4)
             rascunho = rascunho_do_post(detalhe["titulo"], detalhe["postado_em"])
-            texto, observacao = _texto_da_apelacao(punicao["tipo"], detalhe, rascunho)
-            apelacoes.guardar(punicao["tipo"], punicao["data"], punicao["status"], detalhe["titulo"],
-                              detalhe["postado_em"], rascunho["id"] if rascunho else None,
-                              (rascunho or {}).get("fonte") or "", texto, observacao,
-                              pode_apelar=detalhe["pode_apelar"], agora=agora)
+            texto, observacao, motivo = "", "", None
+            if not ja_recorrida:
+                texto, observacao = _texto_da_apelacao(punicao["tipo"], detalhe, rascunho)
+                texto = apelacoes.texto_para_copiar({"texto": texto, "tipo": punicao["tipo"],
+                                                     "titulo": detalhe["titulo"],
+                                                     "fonte": (rascunho or {}).get("fonte") or ""})
+            if texto and detalhe["pode_apelar"]:
+                # Pedido do Rafael (30/11/2026): o robô recorre sozinho. Volta à lista com ou sem o recurso enviado.
+                motivo = tentar_o_recurso(d, texto, agora)
+                if motivo:
+                    observacao = " ".join(filter(None, [observacao, "O robô tentou recorrer sozinho e não conseguiu "
+                                                        f"({motivo}): recorra pelo app com o texto abaixo."]))
+            else:
+                d.press("back")
+                pausa(4)
+            ident = apelacoes.guardar(punicao["tipo"], punicao["data"], punicao["status"], detalhe["titulo"],
+                                      detalhe["postado_em"], rascunho["id"] if rascunho else None,
+                                      (rascunho or {}).get("fonte") or "", texto, observacao,
+                                      pode_apelar=detalhe["pode_apelar"], agora=agora,
+                                      recorrida_pelo_robo=motivo == "")
+            if motivo == "":
+                avisar(apelacoes.aviso_do_recurso(apelacoes.pegar(ident)))
+            if ja_recorrida:
+                continue
             novas += 1
             if apelacoes.de_produto(punicao["tipo"]):
                 parar_os_produtos_a_mais(punicao, rascunho)
@@ -3182,12 +3616,26 @@ def ler_saude(d, agora=None):
         avisar(f"🎉 Robô da Shopee Vídeo: o recurso da punição {p['tipo']} ({p['data_punicao']}) deu certo: a Shopee "
                "a tirou ou marcou como aceita na Saúde do Vídeo. Parei de lembrar dela.")
     for p in recusadas:
-        apagar = apelacoes.pedido_para_apagar(p["tipo"])
+        apagar = apelacoes.pedido_para_apagar(p["tipo"], do_robo=bool(p["rascunho"]))
         avisar(f"❌ Robô da Shopee Vídeo: a Shopee não aceitou o recurso da punição {p['tipo']} ({p['data_punicao']}). "
                "Os pontos dela continuam na Saúde do Vídeo." + (f"\n\n{apagar}" if apagar else ""))
     gravar_estado(saude_lida_em=_momento(agora), saude_pontos=pontos, saude_punicoes=len(vistas))
+    _apagar_junto(d, agora)
     _sair_sem_salvar(d)
     return novas, len(vistas), pontos
+
+
+def _apagar_junto(d, agora=None):
+    """Os vídeos para apagar, depois da leitura da Saúde: erro aqui não desfaz a leitura (já guardada)."""
+    if not apelacoes.para_apagar():
+        return
+    try:
+        apagar_os_recusados(d, agora)
+    except Verificacao:
+        raise
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Erro ao apagar o vídeo da punição: {type(e).__name__}")
+        registro_processos.registrar(REGISTRO, PROCESSO_DE_APAGAR, f"erro ({type(e).__name__})", ok=False, agora=agora)
 
 
 def saude_do_dia_pendente(agora=None):
@@ -3197,9 +3645,10 @@ def saude_do_dia_pendente(agora=None):
 
 # A Saúde do Vídeo com o robô pausado pelo curso o dia todo (P348 2, 30/11/2026: DECISOES.md, Shopee Vídeo): 1 vez por
 # dia, de manhã, a partir da HORA_DA_SAUDE_NO_CURSO, entre uma aula e outra (nenhuma aula é cortada). Só a Saúde, em uns
-# 3 a 5 min, e o celular volta ao curso: a punição nova chega no privado com o texto do recurso, como antes do curso
-# (lembrar_apelacoes). A leitura que não chega à Saúde (o celular fora, a tela apagada) é pedida de novo depois de
-# ESPERA_DA_SAUDE_NO_CURSO; a tentada no dia, também pelo Gerar Apelação ⚖️, vale pelo dia.
+# 3 a 5 min, e o celular volta ao curso: a punição nova é recorrida pelo robô, como antes do curso (o recurso que não
+# sai chega no privado com o texto, lembrar_apelacoes), e o vídeo do robô com o recurso recusado é apagado (alguns
+# minutos a mais, só quando há um). A leitura que não chega à Saúde (o celular fora, a tela apagada) é pedida de novo
+# depois de ESPERA_DA_SAUDE_NO_CURSO; a tentada no dia, também pelo Gerar Apelação ⚖️, vale pelo dia.
 HORA_DA_SAUDE_NO_CURSO = 8
 ESPERA_DA_SAUDE_NO_CURSO = timedelta(hours=1)
 
@@ -13033,8 +13482,8 @@ def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de
             if pedido:
                 avisar(f"🩺 Robô da Shopee Vídeo: li a Saúde do Vídeo. Pontos de penalidade: "
                        f"{'?' if pontos is None else pontos}. Punições nos últimos 30 dias: {total}; "
-                       f"{novas} nova(s) para recorrer" + (" (o texto de cada uma chega aqui em seguida)." if novas
-                                                             else ".")
+                       f"{novas} nova(s)" + (" (cada uma com o aviso aqui: recorrida por mim ou, se não deu, com "
+                                             "o texto para você colar)." if novas else ".")
                        + "\n\nTudo em Relatório Geral 📊 → Saúde da Shopee Vídeo 🩺.")
             # De passagem, as visualizações dos vídeos na grade do Perfil (P76) e, uma vez por dia, o cupom do
             # vídeo em Meus Cupons (P313 1) e a lista dos mais vendidos da semana (P324 1). Na Saúde do dia no curso,

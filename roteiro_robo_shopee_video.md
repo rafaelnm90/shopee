@@ -47,8 +47,23 @@ sabe do app, o que falta mapear e como o robô trabalha. As decisões ficam no
   DD/MM/AAAA HH:MM:SS" e "Status da Apelação: Não Recorrido" (ou "Bem-sucedido"...). Tocar no
   tipo abre a tela **Removido** (`ReactActivity_`): o título (com ".." no lugar dos emojis),
   "Postado em: HH:MM:SS AAAA-MM-DD.", a explicação da Shopee e **Apelar aqui.** (abre o
-  **Recurso**: "Razão para apelar *", contador 0/200, o campo e **Enviar**; o robô nunca
-  abre). O voltar da Removido volta para a lista no mesmo ponto da rolagem. Falta ver:
+  **Recurso**: no alto, o link "Diretrizes da Comunidade da Shopee Vídeo" (nunca tocado);
+  "Razão para apelar *", o contador 0/200, o campo ("Deixe-nos saber seu motivo...") e
+  **Enviar**, que sobe acima do teclado; depois do Enviar, a tela **Apelo em Progresso**, e
+  um voltar leva à lista, com o status "Em andamento". Vídeo do Rafael de 30/11/2026: desde
+  então o robô recorre sozinho por ali, `tentar_o_recurso`). A punição com o recurso
+  recusado abre a **Apelação inválida** (o título, "Postado em: AAAA-MM-DD HH:MM:SS", o "Link
+  do vídeo original >>", que abre a página Status do Vídeo, sem o Excluir, e os produtos com
+  "Status da Apelação: Inválido"). O voltar da Removido volta para a lista no mesmo ponto da rolagem.
+- **Apagar o vídeo removido (vídeo do Rafael de 30/11/2026, P183 2):** Perfil em Shopee
+  Vídeo → aba Vídeos: o vídeo removido pela Shopee fica na grade com "Removido por violar as
+  diretrizes da comunidade" no lugar da capa (o antigo fica lá embaixo: rolar com calma).
+  Aberto, mostra a faixa "Removido por violar as diretrizes da comunidade" no alto, "Este
+  vídeo foi removido por violar as Diretrizes da Comunidade.", a legenda cortada embaixo
+  ("... Veja mais") e, na coluna da direita, **Excluir** (a lixeira), que abre "Excluir
+  vídeo?" com Cancelar e **Confirmar**. O robô só toca em Excluir e Confirmar, conferido
+  pela legenda (`apagar_os_recusados`). Falta ver: o que a tela mostra logo depois do
+  Confirmar (no vídeo, o Rafael tocou em Cancelar). Falta ver:
   se a punição antiga (05/10) ainda tem o Apelar aqui (o celular desconectou no meio).
   Recurso aceito (Rafael, 24/10/2026): a punição some da lista (ou fica "Bem-sucedido"),
   os pontos baixam e, abaixo de 6, o bloqueio some da Saúde antes do prazo; o aviso
