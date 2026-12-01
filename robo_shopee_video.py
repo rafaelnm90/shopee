@@ -3130,17 +3130,18 @@ def tentar_o_recurso(d, texto, agora=None):
     return motivo
 
 
-# --- O vídeo de Produto Irrelevante que o robô apaga (P183 2 e P185 1; o caminho do vídeo do Rafael de 30/11/2026) ---
+# --- O vídeo de Produto Irrelevante que o robô apaga (P183 2, P185 1 e P351 1; o caminho do vídeo de 30/11/2026) ---
 # O vídeo removido pela Shopee fica na grade do Perfil em Shopee Vídeo com a marca "Removido por violar as diretrizes
 # da comunidade" no lugar da capa. Aberto, mostra a mesma faixa no alto, "Este vídeo foi removido por violar as
 # Diretrizes da Comunidade.", a legenda embaixo (cortada, com "... Veja mais") e, na coluna da direita, o Excluir (a
 # lixeira), que abre o "Excluir vídeo?" com o Cancelar e o Confirmar. O robô procura na grade, de cima para baixo, os
 # vídeos com a marca, abre um por um e só toca no Excluir quando a legenda é a do vídeo da punição (inteira, igual ao
-# título; cortada, com LETRAS_PARA_APAGAR letras ou mais do começo dele) e de nenhum outro post do robô
-# (_e_o_video_da_punicao); nunca num vídeo sem a marca de removido. A capa não aparece no vídeo removido: a
-# conferência é pela legenda. Depois do Confirmar, confere que o vídeo saiu da tela. O que não dá certo conta uma
-# tentativa (apelacoes.TENTATIVAS_DE_APAGAR), com o caso guardado; na última, o Rafael recebe o pedido para apagar à
-# mão. Quais punições: apelacoes.para_apagar. Pedido do Rafael: DECISOES.md, Shopee Vídeo.
+# título; cortada, com LETRAS_PARA_APAGAR letras ou mais do começo dele) e de nenhum outro post do robô nem do vídeo de
+# outra punição (_e_o_video_da_punicao); nunca num vídeo sem a marca de removido. O vídeo que o robô não postou (o do
+# modo assistente ou o postado à mão, P351 1) é conferido do mesmo jeito, pelo título lido na punição. A capa não
+# aparece no vídeo removido: a conferência é pela legenda. Depois do Confirmar, confere que o vídeo saiu da tela. O que
+# não dá certo conta uma tentativa (apelacoes.TENTATIVAS_DE_APAGAR), com o caso guardado; na última, o Rafael recebe o
+# pedido para apagar à mão. Quais punições: apelacoes.para_apagar. Pedido do Rafael: DECISOES.md, Shopee Vídeo.
 MARCA_DE_REMOVIDO = "removido por violar"
 REMOVIDO_NO_VIDEO = "este vídeo foi removido por violar"
 EXCLUIR = "Excluir"
@@ -3158,7 +3159,7 @@ ESPERA_DO_VIDEO_REMOVIDO = 9
 APAGAR_POR_LEITURA = 1
 PROCESSO_DE_APAGAR = "punição: apagar o vídeo"
 LEGENDA_DE_OUTRO = "a legenda do vídeo removido não é a do vídeo da punição"
-LEGENDA_DE_DOIS = "a legenda do vídeo removido serve a mais de um post do robô"
+LEGENDA_DE_DOIS = "a legenda do vídeo removido serve a mais de um vídeo"
 # Para apagar, a legenda do vídeo removido tem de identificar o post: inteira, igual ao título dele, ou, cortada pelo
 # app, com pelo menos estas letras do começo dele (sem os espaços). A legenda curta que só é o começo do título (outro
 # vídeo do mesmo produto, com um título mais curto) nunca basta.
@@ -3254,16 +3255,19 @@ def legenda_que_identifica(legenda, titulo):
     return False
 
 
-def _e_o_video_da_punicao(legenda, punicao, rascunho, postados):
+def _e_o_video_da_punicao(legenda, punicao, rascunho, postados, punicoes=()):
     """
-    A legenda do vídeo removido aberto é a do vídeo da punição (o título lido na punição ou o do rascunho,
-    legenda_que_identifica) e de nenhum outro post do robô (pelo começo, legenda_do_post, que pega mais)? Devolve ""
-    quando é; senão, o motivo.
+    A legenda do vídeo removido aberto é a do vídeo da punição (o título lido na punição ou o do rascunho do robô,
+    legenda_que_identifica; o vídeo que o robô não postou, sem o rascunho, só pelo da punição, P351 1) e de nenhum
+    outro post do robô nem do vídeo de outra punição (pelo começo, legenda_do_post, que pega mais)? Devolve "" quando
+    é; senão, o motivo.
     """
-    if not (legenda_que_identifica(legenda, punicao["titulo"] or "")
-            or legenda_que_identifica(legenda, rascunho["titulo"] or "")):
+    titulos = [punicao["titulo"] or ""] + ([rascunho["titulo"] or ""] if rascunho else [])
+    if not any(legenda_que_identifica(legenda, titulo) for titulo in titulos):
         return LEGENDA_DE_OUTRO
-    if any(r["id"] != rascunho["id"] and r["titulo"] and legenda_do_post(legenda, r["titulo"]) for r in postados):
+    outros = [r["titulo"] for r in postados if not rascunho or r["id"] != rascunho["id"]]
+    outros += [q["titulo"] for q in punicoes if q["id"] != punicao["id"] and not apelacoes.mesmo_video(punicao, q)]
+    if any(titulo and legenda_do_post(legenda, titulo) for titulo in outros):
         return LEGENDA_DE_DOIS
     return ""
 
@@ -3313,12 +3317,11 @@ def apagar_um(d, punicao, agora=None):
     """
     Apaga no Perfil o vídeo da punição (apelacoes.para_apagar): rola a grade, abre cada vídeo com a marca de removido
     e exclui o que é o da punição (_e_o_video_da_punicao). Devolve "" quando apagou; senão, o motivo. A legenda que
-    serve a mais de um post do robô para tudo: nada é apagado.
+    serve a mais de um vídeo (outro post do robô ou o vídeo de outra punição) para tudo: nada é apagado. Sem o post do
+    robô (o vídeo que ele não postou, P351 1, ou o post que já saiu do banco), só pelo título da punição.
     """
     rascunho = pegar(punicao["rascunho"]) if punicao["rascunho"] else None
-    if not rascunho:
-        return "o post do robô da punição não está mais no banco"
-    postados = listar("postado")
+    postados, punicoes = listar("postado"), apelacoes.todas()
     subida = d.window_size()[1] * SUBIDA_DA_GRADE
     ir_ao_perfil(d)
     abertos, vistas, anterior, telas = [], set(), None, 0
@@ -3353,7 +3356,7 @@ def apagar_um(d, punicao, agora=None):
             legenda = legenda_do_removido(aberto)
             if legenda not in vistas:
                 vistas.add(legenda)
-                motivo = _e_o_video_da_punicao(legenda, punicao, rascunho, postados)
+                motivo = _e_o_video_da_punicao(legenda, punicao, rascunho, postados, punicoes)
                 if not motivo:
                     return _excluir_o_aberto(d, legenda)
                 if motivo != LEGENDA_DE_OUTRO:
@@ -3364,9 +3367,10 @@ def apagar_um(d, punicao, agora=None):
 
 def apagar_os_recusados(d, agora=None):
     """
-    Apaga o vídeo do robô de cada punição de apelacoes.para_apagar, até APAGAR_POR_LEITURA por leitura da Saúde, e
-    avisa no privado. A que não sai conta uma tentativa; a legenda que serve a mais de um post do robô e a última
-    tentativa param de vez, com o pedido ao Rafael para apagar à mão. Devolve quantos apagou.
+    Apaga o vídeo de cada punição de apelacoes.para_apagar (o do robô e, P351 1, o que ele não postou), até
+    APAGAR_POR_LEITURA por leitura da Saúde, e avisa no privado. A que não sai conta uma tentativa; a legenda que
+    serve a mais de um vídeo e a última tentativa param de vez, com o pedido ao Rafael para apagar à mão. Devolve
+    quantos apagou.
     """
     apagados = 0
     for punicao in apelacoes.para_apagar()[:APAGAR_POR_LEITURA]:
@@ -3616,7 +3620,7 @@ def ler_saude(d, agora=None):
         avisar(f"🎉 Robô da Shopee Vídeo: o recurso da punição {p['tipo']} ({p['data_punicao']}) deu certo: a Shopee "
                "a tirou ou marcou como aceita na Saúde do Vídeo. Parei de lembrar dela.")
     for p in recusadas:
-        apagar = apelacoes.pedido_para_apagar(p["tipo"], do_robo=bool(p["rascunho"]))
+        apagar = apelacoes.pedido_para_apagar(p)
         avisar(f"❌ Robô da Shopee Vídeo: a Shopee não aceitou o recurso da punição {p['tipo']} ({p['data_punicao']}). "
                "Os pontos dela continuam na Saúde do Vídeo." + (f"\n\n{apagar}" if apagar else ""))
     gravar_estado(saude_lida_em=_momento(agora), saude_pontos=pontos, saude_punicoes=len(vistas))

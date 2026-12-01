@@ -15,8 +15,9 @@ O caminho:
   manda no privado o aviso com o texto para colar e o repete de hora em hora, a qualquer
   hora, como as perguntas do Claude, até o Rafael tocar em Já recorri ou Não vou recorrer;
   se a Saúde do Vídeo mostrar que ela já foi recorrida, para também;
-- o vídeo de Produto Irrelevante postado pelo robô, com o recurso recusado (ou o Não vou
-  recorrer), é apagado por ele no Perfil, conferido pelo título (para_apagar, P183 2);
+- o vídeo de Produto Irrelevante com o recurso recusado (ou o Não vou recorrer), o postado
+  pelo robô e também o que ele não postou, é apagado por ele no Perfil, conferido pelo título
+  da punição (para_apagar, P183 2 e P351 1);
 - Relatório Geral 📊 → Saúde da Shopee Vídeo 🩺 mostra as punições (texto_saude).
 
 O texto só diz o que é verdade: punição por propriedade intelectual de vídeo que veio de
@@ -95,11 +96,12 @@ CALLBACK_RECORRI, CALLBACK_NAO_VAI = "apel_ok:", "apel_nao:"
 # apagado; senão, a conta pode ser banida.
 PUNICAO_DE_PRODUTO = "irrelevante"
 # O vídeo marcado como Produto Irrelevante sai depois do recurso recusado ou do Não vou recorrer
-# (P183 2 e P185 1), e só o que o robô postou: ele o apaga no Perfil, conferido pelo título
-# (robo_shopee_video.apagar_os_recusados, pelo caminho do vídeo do Rafael de 30/11/2026). Nunca
-# enquanto outra punição do mesmo vídeo espera o recurso ou teve o recurso aceito: o vídeo pode
-# voltar. Depois de TENTATIVAS_DE_APAGAR tentativas sem apagar, o robô para e pede ao Rafael.
-# Pedido do Rafael: DECISOES.md, Shopee Vídeo.
+# (P183 2 e P185 1): o robô o apaga no Perfil, conferido pelo título (robo_shopee_video.
+# apagar_os_recusados, pelo caminho do vídeo do Rafael de 30/11/2026), o que ele postou e também o
+# que ele não postou (o do modo assistente ou o postado à mão, P351 1), pelo título lido na
+# punição. A punição sem o título fica com o Rafael. Nunca enquanto outra punição do mesmo vídeo
+# espera o recurso ou teve o recurso aceito: o vídeo pode voltar. Depois de TENTATIVAS_DE_APAGAR
+# tentativas sem apagar, o robô para e pede ao Rafael. Pedido do Rafael: DECISOES.md, Shopee Vídeo.
 SITUACOES_PARA_APAGAR = (RECUSADA, NAO_VAI)
 SITUACOES_QUE_GUARDAM_O_VIDEO = (PENDENTE, RECORRIDA, ACEITA, RETIRADA)
 TENTATIVAS_DE_APAGAR = 3
@@ -362,7 +364,7 @@ def esperando_resultado(agora=None):
     return [p for p in todas() if p["situacao"] == RECORRIDA and (p["recorrida_em"] or "") >= corte]
 
 
-# --- O vídeo de Produto Irrelevante que o robô apaga (P183 2 e P185 1) ---
+# --- O vídeo de Produto Irrelevante que o robô apaga (P183 2, P185 1 e P351 1) ---
 
 def _titulo_que_conta(titulo):
     """O título sem espaços repetidos e sem a diferença de maiúsculas: o mesmo vídeo em duas punições."""
@@ -382,18 +384,18 @@ def mesmo_video(p, q):
 def para_apagar():
     """
     As punições cujo vídeo o robô apaga agora, da mais velha para a mais nova, uma por vídeo: Produto
-    Irrelevante, com o recurso recusado ou o Não vou recorrer (SITUACOES_PARA_APAGAR), vídeo postado pelo robô (o
-    rascunho ligado, P183 2) e com o título, que ele confere no vídeo antes de apagar; ainda não apagado e com menos de
-    TENTATIVAS_DE_APAGAR tentativas. Nunca enquanto outra punição do mesmo vídeo espera o recurso ou teve o recurso
-    aceito (SITUACOES_QUE_GUARDAM_O_VIDEO), nem enquanto uma punição sem título (de que não se sabe o vídeo) espera.
+    Irrelevante, com o recurso recusado ou o Não vou recorrer (SITUACOES_PARA_APAGAR) e com o título, que ele confere
+    no vídeo antes de apagar (robo_apaga: o vídeo postado por ele e também o que ele não postou, P351 1); ainda não
+    apagado e com menos de TENTATIVAS_DE_APAGAR tentativas. Nunca enquanto outra punição do mesmo vídeo espera o
+    recurso ou teve o recurso aceito (SITUACOES_QUE_GUARDAM_O_VIDEO), nem enquanto uma punição sem título (de que não
+    se sabe o vídeo) espera.
     """
     lista = todas()
     if any(q["situacao"] in (PENDENTE, RECORRIDA) and not (q["titulo"] or "").strip() for q in lista):
         return []
     escolhidas = []
     for p in lista[::-1]:
-        if (not de_produto(p["tipo"]) or p["situacao"] not in SITUACOES_PARA_APAGAR or not p["rascunho"]
-                or not (p["titulo"] or "").strip() or p["apagado_em"]
+        if (not robo_apaga(p) or p["situacao"] not in SITUACOES_PARA_APAGAR or p["apagado_em"]
                 or (p["apagar_tentativas"] or 0) >= TENTATIVAS_DE_APAGAR):
             continue
         if any(q["id"] != p["id"] and mesmo_video(p, q) and (q["situacao"] in SITUACOES_QUE_GUARDAM_O_VIDEO
@@ -513,19 +515,29 @@ def de_produto(tipo):
     return PUNICAO_DE_PRODUTO in (tipo or "").casefold()
 
 
-def pedido_para_apagar(tipo, do_robo=False):
+def robo_apaga(p):
     """
-    Texto simples para a hora em que o vídeo pode ser apagado (Não vou recorrer ou o recurso
-    recusado): só na punição de produto irrelevante; nas outras, nada. O vídeo do robô (do_robo,
-    o rascunho ligado) ele apaga sozinho (P183 2); o outro, o Rafael apaga à mão.
+    O robô apaga sozinho o vídeo desta punição, se ela não sair pelo recurso? A de produto irrelevante com o título,
+    que ele confere na legenda do vídeo antes do Excluir: o vídeo que ele postou (P183 2) e também o que ele não
+    postou, o do modo assistente ou o postado à mão (P351 1). Sem o título, não há como conferir: o Rafael apaga.
     """
-    if not de_produto(tipo):
+    return de_produto(p.get("tipo")) and bool((p.get("titulo") or "").strip())
+
+
+def pedido_para_apagar(p):
+    """
+    Texto simples para a hora em que o vídeo da punição p pode ser apagado (Não vou recorrer ou
+    o recurso recusado): só na punição de produto irrelevante; nas outras, nada. Com o título, o
+    robô o apaga sozinho (robo_apaga); sem ele, o Rafael apaga à mão.
+    """
+    if not de_produto(p.get("tipo")):
         return ""
-    if do_robo:
-        return ("🗑️ O vídeo marcado como Produto Irrelevante foi postado pelo robô: ele o apaga sozinho na próxima "
-                "leitura da Saúde do Vídeo, depois de conferir o título no vídeo, e te avisa aqui.")
-    return ("🗑️ A Shopee pede que o vídeo marcado como Produto Irrelevante seja apagado: pode apagar agora. O robô só "
-            f"apaga os vídeos que ele mesmo postou; este, apague à mão: {CAMINHO_PARA_APAGAR}.")
+    if robo_apaga(p):
+        return ("🗑️ O vídeo marcado como Produto Irrelevante sai na próxima leitura da Saúde do Vídeo: o robô o apaga "
+                "sozinho no Perfil, depois de conferir que a legenda do vídeo é o título da punição, e te avisa aqui.")
+    return ("🗑️ A Shopee pede que o vídeo marcado como Produto Irrelevante seja apagado: pode apagar agora. A punição "
+            "veio sem o título do vídeo, e o robô só apaga conferindo o título; este, apague à mão: "
+            f"{CAMINHO_PARA_APAGAR}.")
 
 
 def aviso_do_recurso(p):
@@ -540,8 +552,8 @@ def aviso_do_recurso(p):
                "", "A Shopee confirmou com o Apelo em Progresso. Eu leio o resultado na Saúde do Vídeo e te conto."]
     if de_produto(p["tipo"]):
         linhas += ["", "🗑️ O vídeo fica no Perfil enquanto o recurso está em análise. "
-                   + ("Se a Shopee recusar, eu o apago sozinho, conferindo o título." if p.get("rascunho") else
-                      "Ele não foi postado pelo robô: se a Shopee recusar, eu te aviso para apagar à mão.")]
+                   + ("Se a Shopee recusar, eu o apago sozinho, conferindo o título." if robo_apaga(p) else
+                      "A punição veio sem o título do vídeo: se a Shopee recusar, eu te aviso para apagar à mão.")]
     return "\n".join(linhas)
 
 
@@ -567,7 +579,7 @@ def montar_aviso(p):
     if de_produto(p["tipo"]):
         linhas += ["", "🗑️ A Shopee pede que o vídeo marcado como Produto Irrelevante seja apagado: se não for "
                        "recorrer, pode apagar logo; se recorrer, só se a Shopee recusar o recurso (eu aviso aqui)."
-                   + (" Este foi postado pelo robô: ele mesmo o apaga na hora certa." if p.get("rascunho") else "")]
+                   + (" O robô o apaga sozinho na hora certa, conferindo o título." if robo_apaga(p) else "")]
     linhas += ["", "Lembro de hora em hora até você tocar num dos botões abaixo."]
     return "\n".join(linhas)
 

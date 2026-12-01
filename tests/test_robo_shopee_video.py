@@ -6044,6 +6044,60 @@ def test_video_que_nao_esta_na_grade_conta_tentativa_e_pede_ao_rafael_na_ultima(
     assert sum("não consegui apagar" in a for a in avisos) == 1 and robo.apelacoes.para_apagar() == []
 
 
+TITULO_DO_SHAMPOO = "Kit Shampoo e Condicionador Anticaspa Profissional 500ml #cabelo #anticaspa"
+LEGENDA_DO_SHAMPOO = "Kit Shampoo e Condicionador Anticaspa Profis... Veja mais"
+
+
+def _punicao_recusada_de_fora(titulo=TITULO_DO_SHAMPOO, data="30/11/2026 13:15:08", situacao="Malsucedido",
+                              postado_em="10:00:00 2026-03-15"):
+    """A punição de um vídeo que o robô não postou (o do modo assistente ou o postado à mão): sem o rascunho."""
+    return robo.apelacoes.guardar("Produto Irrelevante", data, situacao, titulo, postado_em, None, "", "Texto.",
+                                  agora=momento("2026-11-30 14:00"))
+
+
+def test_robo_apaga_o_video_que_nao_postou_conferido_pelo_titulo_da_punicao(monkeypatch, avisos):
+    # P351 1 (30/11/2026): depois do recurso recusado, o robô apaga também o vídeo que ele não postou, como o de março
+    # do kit de shampoo: acha na grade o vídeo removido, confere a legenda com o título da punição e só então toca em
+    # Excluir e Confirmar. O post do robô (de outro produto) e o vídeo removido de outra punição ficam como estão.
+    _postado_pelo_robo()
+    punicao = _punicao_recusada_de_fora()
+    assert [p["id"] for p in robo.apelacoes.para_apagar()] == [punicao]
+    app = AppDoPerfilComRemovidos([LEGENDA_DE_OUTRO, None, LEGENDA_DO_SHAMPOO])
+    assert robo.apagar_os_recusados(app, momento("2026-12-01 08:10")) == 1
+    assert app.excluidos == [LEGENDA_DO_SHAMPOO] and app.legendas == [LEGENDA_DE_OUTRO, None]
+    assert app.toques.count("Excluir") == 1 and app.toques.count("Confirmar") == 1
+    assert app.toques.index("quadro 0") < app.toques.index("quadro 2") < app.toques.index("Excluir")
+    assert robo.apelacoes.pegar(punicao)["apagado_em"] == "2026-12-01 08:10:00"
+    assert robo.apelacoes.para_apagar() == []
+    assert any("apaguei o vídeo marcado como Produto Irrelevante" in a for a in avisos)
+
+
+def test_video_que_nao_postou_com_a_legenda_de_um_post_do_robo_nao_e_apagado(monkeypatch, avisos):
+    # O vídeo de fora com o mesmo começo de legenda de um post do robô: não dá para ter certeza de qual é o vídeo
+    # removido aberto, e nada é apagado; o robô para de tentar e pede ao Rafael.
+    ident = _postado_pelo_robo()
+    robo.atualizar(ident, titulo=TITULO_DO_SHAMPOO + " #promocao")
+    punicao = _punicao_recusada_de_fora()
+    app = AppDoPerfilComRemovidos([LEGENDA_DO_SHAMPOO])
+    assert robo.apagar_os_recusados(app, momento("2026-12-01 08:10")) == 0
+    assert app.excluidos == [] and "Excluir" not in app.toques and "Confirmar" not in app.toques
+    assert robo.apelacoes.pegar(punicao)["apagar_tentativas"] == robo.apelacoes.TENTATIVAS_DE_APAGAR
+    assert any("não consegui apagar" in a for a in avisos)
+
+
+def test_robo_nunca_apaga_com_a_legenda_que_serve_ao_video_de_outra_punicao(monkeypatch, avisos):
+    # P351 1: outra punição, de outro vídeo (que o robô não postou, com o recurso em andamento), com o mesmo começo de
+    # legenda do post do robô: o vídeo removido aberto pode ser o dela, que ainda pode voltar, e nada é apagado.
+    ident = _postado_pelo_robo()
+    punicao = _punicao_recusada_do_robo(ident)
+    _punicao_recusada_de_fora(robo.ps.como_o_android_le(TITULO + " #promocao"), situacao="Em andamento")
+    assert [p["id"] for p in robo.apelacoes.para_apagar()] == [punicao]
+    app = AppDoPerfilComRemovidos([LEGENDA_DO_VESTIDO])
+    assert robo.apagar_os_recusados(app, momento("2026-12-01 08:10")) == 0
+    assert app.excluidos == [] and "Excluir" not in app.toques and "Confirmar" not in app.toques
+    assert robo.apelacoes.pegar(punicao)["apagar_tentativas"] == robo.apelacoes.TENTATIVAS_DE_APAGAR
+
+
 def test_quadro_removido_ja_aberto_so_e_pulado_na_altura_que_a_rolagem_deixa():
     # A mesma linha (os mesmos vizinhos) pode se repetir mais abaixo na grade: só é o mesmo quadro na altura esperada.
     assinatura = (0, (("removido por violar as diretrizes da comunidade",), ("12",), ("8",)))
@@ -6950,9 +7004,9 @@ def test_depois_do_ja_recorri_a_saude_e_lida_de_hora_em_hora_ate_o_resultado(mon
     assert [p["tipo"] for p in esperando] == ["Violação de Propriedade Intelectual"]
     assert esperando[0]["recorrida_por"] == "robô"
     recusado = next(a for a in avisos if "não aceitou o recurso" in a)
-    # O vídeo do produto irrelevante que o robô não postou pode ser apagado já, à mão (P183 2: o robô só apaga os
-    # dele), pelo caminho do vídeo do Rafael de 30/11/2026.
-    assert "pode apagar agora" in recusado and ap.CAMINHO_PARA_APAGAR in recusado
+    # O vídeo do produto irrelevante que o robô não postou, com o título na punição, ele também apaga sozinho, depois
+    # de conferir a legenda (P351 1, 30/11/2026).
+    assert "o robô o apaga sozinho" in recusado and "pode apagar agora" not in recusado
     # Já recorri de mais de 7 dias sem resultado: para de olhar.
     outra = ap.guardar("Contrafeito", "20/10/2026 10:00:00", "Não Recorrido", agora=momento("2026-10-20 11:00"))
     ap.marcar(outra, ap.RECORRIDA, momento("2026-10-20 12:00"))

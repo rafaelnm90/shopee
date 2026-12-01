@@ -1710,8 +1710,9 @@ def test_saude_em_relatorio_geral_lembra_as_punicoes_e_os_botoes_param(bm, Msg, 
 
 
 def test_nao_vou_recorrer_no_produto_irrelevante_pede_para_apagar(bm, Msg, monkeypatch):
-    # P185 1: sem recurso, o vídeo marcado como Produto Irrelevante pode ser apagado já; até o
-    # robô aprender (P183 2), o Rafael apaga gravando a tela (pedido dele, 09/11).
+    # P185 1: sem recurso, o vídeo marcado como Produto Irrelevante pode ser apagado já. O robô o apaga sozinho na
+    # leitura seguinte da Saúde, conferindo o título: o que ele postou (P183 2) e também o que ele não postou (P351 1,
+    # 30/11/2026); sem o título na punição, o Rafael apaga à mão.
     from types import SimpleNamespace
     sv = _painel(bm)
 
@@ -1743,11 +1744,15 @@ def test_nao_vou_recorrer_no_produto_irrelevante_pede_para_apagar(bm, Msg, monke
         return mensagens[0]
     irrelevante = sv.apelacoes.guardar("Produto Irrelevante", "23/10/2026 19:04:25", "Não Recorrido", titulo="Garrafa")
     texto = tocar(irrelevante)
-    assert "pode apagar agora" in texto and sv.apelacoes.CAMINHO_PARA_APAGAR in texto
-    # O vídeo postado pelo robô ele mesmo apaga, na leitura seguinte da Saúde (P185 1 e P183 2).
+    assert "apaga sozinho" in texto and "pode apagar agora" not in texto
+    # O vídeo postado pelo robô também.
     do_robo = sv.apelacoes.guardar("Produto Irrelevante", "24/10/2026 09:00:00", "Não Recorrido", titulo="Vaso",
                                    rascunho=3)
     assert "apaga sozinho" in tocar(do_robo)
+    # Sem o título na punição, não há como conferir o vídeo: o Rafael apaga à mão, pelo caminho.
+    sem_titulo = sv.apelacoes.guardar("Produto Irrelevante", "25/10/2026 09:00:00", "Não Recorrido")
+    texto = tocar(sem_titulo)
+    assert "pode apagar agora" in texto and sv.apelacoes.CAMINHO_PARA_APAGAR in texto
     outra = sv.apelacoes.guardar("Contrafeito", "22/10/2026 10:00:00", "Não Recorrido", titulo="Caneca")
     assert "apagar" not in tocar(outra)
 
