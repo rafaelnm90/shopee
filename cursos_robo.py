@@ -2938,8 +2938,9 @@ def trazer_o_baixado(d, pasta, numero=1, pausa=None, espera=ESPERA_DO_DOCUMENTO,
 ROTULO_DO_BAIXAR = "Baixar"
 ROTULO_DO_VER_MAIS = "Ver mais"
 TELAS_DA_AULA = 12
-# As voltas da leitura da aula: cada tela nova, cada rolagem da caixa até um link e cada rolagem da página.
-VOLTAS_DA_LEITURA = 40
+# As voltas da leitura da aula: cada tela nova, cada rolagem da caixa até um link ou pelo texto dela (caixa_por_ler)
+# e cada rolagem da página.
+VOLTAS_DA_LEITURA = 60
 VEZES_DO_VER_MAIS = 3
 LADO_DA_TELA = 1280
 QUALIDADE_DA_TELA = 80
@@ -3093,6 +3094,12 @@ ARRASTO_MINIMO = 60
 # (69 arrastos para 30 comentários), e o limite de rolagens (ROLAGENS_DOS_COMENTARIOS) cortaria a lista longa.
 MEDIDAS_PARECIDAS = 0.25
 TENTATIVAS_POR_LINK = 6
+# O texto da caixa que rola por dentro vem do Chrome só até um tanto abaixo da tela: na aula 57 do curso 2, gravada em
+# 01/12/2026, a descrição veio até o meio, a barra de rolagem da caixa mostrava mais umas duas caixas de texto, e a
+# caixa, sem link, nunca rolou. A caixa com texto embaixo do pé dela rola por dentro, uns 3/5 da parte dela que se vê
+# de cada vez, lendo a cada rolagem, até o texto dela acabar dentro dela ou ela parar de andar, no máximo este tanto
+# de vezes por caixa (caixa_por_ler).
+ROLAGENS_DO_TEXTO_DA_CAIXA = 20
 ROLOU_A_CAIXA, ROLOU_A_PAGINA = "caixa", "página"
 # O dedo que rola a página da aula sobe este tanto (rolar_a_pagina, rolar_a_pagina_da_aula).
 PASSO_DA_PAGINA = 900
@@ -3127,7 +3134,7 @@ def _alturas(nos):
 def _alturas_na_caixa(xml, limites):
     """
     Os textos da caixa que rola por dentro (a de `limites`, a caixa inteira), com o alto e o pé de cada um (_alturas):
-    o Chrome dá todos, à vista ou não. {} sem ela na tela.
+    o Chrome dá os de até um tanto abaixo da tela (a regra no alto de ROLAGENS_DO_TEXTO_DA_CAIXA). {} sem ela na tela.
     """
     try:
         raiz = ET.fromstring(xml or "")
@@ -3251,7 +3258,8 @@ def caixas_da_aula(xml):
     [{"limites": a caixa inteira, "visivel": a parte dela na tela, "livre": a parte à vista e livre para o dedo, entre a
     barra do Chrome e o Próximo (None sem ela), "links": [{"chave", "texto", "centro"}] na ordem, a chave (a caixa, o
     texto e a vez dele nela) igual de uma leitura para a outra, "acima": quanto texto dela está por cima do alto dela,
-    "no_fim": o pé do texto dela já está dentro dela}]. O Chrome dá todos os textos e links dela, à vista ou não.
+    "no_fim": o pé do texto dela já está dentro dela}]. O Chrome dá os textos e links dela à vista e os de até um tanto
+    abaixo da tela, não todos (a regra no alto de ROLAGENS_DO_TEXTO_DA_CAIXA).
     """
     topo = 300 if texto_da_barra(xml) is not None else 0
     proximo = _topo_do_proximo(xml)
@@ -3291,6 +3299,20 @@ def link_a_trazer(xml, caixas, segurados):
                                                and _livre_para_tocar(xml, link["centro"])):
                 continue
             return caixa, link
+    return None, None
+
+
+def caixa_por_ler(caixas, lidas):
+    """
+    A 1ª caixa que rola por dentro (caixas_da_aula) com texto embaixo do pé dela, com a parte livre para o dedo e fora
+    de lidas (as que já chegaram ao fim ou pararam de andar): (a vez dela na página, a caixa) ou (None, None). Ela
+    rola por dentro, lendo a cada rolagem (a regra no alto de ROLAGENS_DO_TEXTO_DA_CAIXA).
+    """
+    for vez, caixa in enumerate(caixas):
+        livre = caixa["livre"]
+        if vez in lidas or caixa["no_fim"] or not livre or livre[3] - livre[1] < ALTURA_MINIMA_DA_CAIXA // 2:
+            continue
+        return vez, caixa
     return None, None
 
 
@@ -4163,6 +4185,21 @@ def juntar_os_textos(textos, novos):
     return textos + novos
 
 
+def juntar_depois_do_alto(textos, novos):
+    """
+    juntar_os_textos depois do começo que as duas leituras têm igual: o alto da página (o nome do curso, o andamento, o
+    título da aula) continua na leitura enquanto a caixa da descrição rola por dentro, e o começo da caixa pode sair
+    dela (o Chrome dá o texto só até um tanto longe da tela). Só o que vem depois desse começo é juntado: a leitura da
+    caixa rolada não repete o alto nem o pedaço que as duas mostram.
+    """
+    comum = 0
+    while comum < min(len(textos), len(novos)) and textos[comum] == novos[comum]:
+        comum += 1
+    if comum == len(novos):
+        return textos
+    return textos[:comum] + juntar_os_textos(textos[comum:], novos[comum:])
+
+
 def guardar_a_tela(d, caminho):
     """
     A tela do celular em JPEG, com o lado maior em LADO_DA_TELA (o pacote ao Claude tem até 40 MB). Devolve a imagem
@@ -4292,12 +4329,17 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None, memoria=False):
     rolagem = rolagem or RolagemPorDentro()
     textos, links, telas, ver_mais, documento, anterior, slides = [], [], 0, 0, None, None, None
     achados, toques, com_caso = [], 0, []
-    # A caixa da descrição que rola por dentro (a regra no alto de ALTURA_MINIMA_DA_CAIXA): o Chrome dá todos os textos
-    # e links dela, à vista ou não, e só a altura de cada um muda quando ela anda (_alturas_da_aula). Cada link dela é
-    # trazido para a parte livre dela (trazer_o_link) e segurado uma vez, pela chave (segurados, com os deixados de
-    # fora e os da página com o lugar deles). A leitura segue enquanto a página ou a caixa andam e para quando a página
-    # não anda mais ou as abas aparecem.
+    # A caixa da descrição que rola por dentro (a regra no alto de ALTURA_MINIMA_DA_CAIXA): o Chrome dá os textos e
+    # links dela à vista e os de até um tanto abaixo da tela, e a altura de cada um muda quando ela anda
+    # (_alturas_da_aula). Cada link dela é trazido para a parte livre dela (trazer_o_link) e segurado uma vez, pela
+    # chave (segurados, com os deixados de fora e os da página com o lugar deles); depois, a caixa com texto embaixo do
+    # pé dela rola por dentro até ele acabar dentro dela (caixa_por_ler), e o texto de cada rolagem é juntado depois do
+    # alto que as leituras repetem (juntar_depois_do_alto). A leitura segue enquanto a página ou a caixa andam e para
+    # quando a página não anda mais ou as abas aparecem.
     alturas_anteriores, rolou, segurados, tentativas = None, "", set(), {}
+    # A caixa rolada pelo texto (a vez dela na página), as que acabaram (lidas), quantas rolagens cada uma levou e as
+    # que ficaram com texto embaixo do pé, sem como rolar mais (sem_o_fim, contadas no aula.json e no registro).
+    caixa_rolada, lidas, rolagens_do_texto, sem_o_fim = None, set(), {}, set()
 
     def guardar_o_caso_do_menu():
         # Uma vez por aula: a tela com o que o dedo segurado abriu, para o Claude ver por que a cópia não veio.
@@ -4311,7 +4353,7 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None, memoria=False):
         tela = _fechar_a_folha_do_chrome(d, pausa)
         if not _nos_da_aula(tela):
             return {}, "a página da aula saiu da tela"
-        rolagem.medir(tela)
+        andou = rolagem.medir(tela)
         caixa, _botao = carrossel_na_tela(tela) if slides is None else (None, None)
         if caixa:
             slides, porque = _passar_os_slides(d, pasta, pausa, vigiar, caixa)
@@ -4337,7 +4379,7 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None, memoria=False):
         if rolou == ROLOU_A_PAGINA and not mexeu:
             break
         if mexeu or atuais != anterior:
-            textos = juntar_os_textos(textos, atuais)
+            textos = juntar_depois_do_alto(textos, atuais)
             links += [link for link in links_da_aula(tela) if link not in links]
             if telas < TELAS_DA_AULA:
                 telas += 1
@@ -4347,6 +4389,14 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None, memoria=False):
         # que rola por dentro, uma vez (pela chave); o da página, de novo só quando muda de lugar, com a página
         # andando (o mesmo link visto em duas telas seguidas sai depois, pelo endereço).
         caixas = caixas_da_aula(tela)
+        if caixa_rolada is not None:
+            # A caixa rolada pelo texto que não andou (nada mexeu na página, ou o texto dela parado) acabou: no fim
+            # dela, ou com o texto embaixo do pé sem rolar (sem_o_fim).
+            if not mexeu or (andou is not None and abs(andou) < 3):
+                lidas.add(caixa_rolada)
+                if caixa_rolada < len(caixas) and not caixas[caixa_rolada]["no_fim"]:
+                    sem_o_fim.add(caixa_rolada)
+            caixa_rolada = None
         chaves = {(link["texto"], link["centro"]): link["chave"] for caixa in caixas for link in caixa["links"]}
         for texto, ponto in links_na_tela(tela):
             chave = chaves.get((texto, ponto)) or (texto, ponto)
@@ -4367,6 +4417,18 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None, memoria=False):
                 # Sem como trazê-lo: fica de fora (marcado no texto e contado), e a leitura segue.
                 segurados.add(link["chave"])
             continue
+        vez, caixa_do_texto = caixa_por_ler(caixas, lidas)
+        if caixa_do_texto:
+            rolagens_do_texto[vez] = rolagens_do_texto.get(vez, 0) + 1
+            livre = caixa_do_texto["livre"]
+            passo = int((livre[3] - livre[1]) * PARTE_DA_ROLAGEM_DA_CAIXA)
+            if (rolagens_do_texto[vez] <= ROLAGENS_DO_TEXTO_DA_CAIXA
+                    and rolagem.rolar(d, tela, caixa_do_texto["limites"], livre, passo)):
+                caixa_rolada, rolou = vez, ROLOU_A_CAIXA
+                pausa(ESPERA_DA_ROLAGEM)
+                continue
+            lidas.add(vez)
+            sem_o_fim.add(vez)
         if abas_na_tela(tela):
             break
         rolar_a_pagina_da_aula(d, tela)
@@ -4409,7 +4471,9 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None, memoria=False):
             "links_ja_lidos": sum(1 for item in abertos if item.get("ja_lido")),
             "links_sem_endereco": sum(1 for item in abertos if item.get("problema") == SEM_O_MENU),
             "links_fora_da_tela": len(fora_da_tela), "links_do_documento": len(do_documento) - len(quebrados),
-            "links_quebrados_do_documento": len(quebrados), "documento": documento}, ""
+            "links_quebrados_do_documento": len(quebrados), "documento": documento,
+            "rolagens_do_texto": sum(min(vezes, ROLAGENS_DO_TEXTO_DA_CAIXA) for vezes in rolagens_do_texto.values()),
+            "caixas_sem_o_fim": len(sem_o_fim)}, ""
 
 
 # Os comentários da aula (pedido do Rafael, 28/11/2026: ver tudo o que a aula tem, também o que os alunos perguntam e a
@@ -5262,7 +5326,8 @@ def descrever_a_aula_guardada(info):
     """
     A aula sem vídeo guardada em números, para o registro e o explorar: telas, slides (só na aula que tem), linhas,
     links, o documento, os comentários e, com a caixa que rola por dentro rolada, quantas vezes e quanto o texto dela
-    andou por arrasto (a mediana das medidas da RolagemPorDentro).
+    andou por arrasto (a mediana das medidas da RolagemPorDentro), quantas rolagens foram pelo texto dela
+    (caixa_por_ler) e quantas caixas ficaram sem o fim do texto.
     """
     documento = info.get("documento")
     if not documento:
@@ -5302,6 +5367,10 @@ def descrever_a_aula_guardada(info):
     if razoes:
         caixa = (f", caixa rolada {len(medidas)} vez(es) (o texto andou "
                  f"{razoes[len(razoes) // 2]:.1f}".replace(".", ",") + " vez(es) o arrasto)")
+    if info.get("rolagens_do_texto"):
+        caixa += f", {info['rolagens_do_texto']} rolagem(ns) pelo texto da caixa"
+    if info.get("caixas_sem_o_fim"):
+        caixa += f", {info['caixas_sem_o_fim']} caixa(s) sem o fim do texto"
     return (f"{info.get('telas', 0)} tela(s), {slides}{info.get('linhas', 0)} linha(s), {info.get('links', 0)} "
             f"link(s){do_documento}{abertos}{quebrados}, {doc}{comentarios}{caixa}")
 

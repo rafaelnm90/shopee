@@ -6960,6 +6960,115 @@ def test_a_aula_guardada_diz_quanto_a_caixa_andou_por_arrasto():
                                                            "vez(es) o arrasto)")
 
 
+# --- O texto da caixa da descrição que o Chrome dá só até um tanto abaixo da tela (curso 2, aula 57, 01/12/2026) ---
+
+ALTO_DA_PAGINA = ["Curso de teste", "Andamento 10%", "Módulo de teste", "Aula 57 - Título da aula", "Descrição"]
+
+
+def _tela_com_o_texto_longo(deslocamento=0):
+    """
+    A página da aula com a descrição numa caixa que rola por dentro, sem link, como a da aula 57 do curso 2: 30 linhas,
+    mais do que cabe nela, com o alto da página (5 linhas) em cima e as abas já à vista. O Chrome dá só as linhas da
+    caixa de um tanto acima a um tanto abaixo da parte que se vê (de 200 a 1800 px na tela). deslocamento: quanto a
+    caixa já rolou.
+    """
+    def no(classe, limites, texto="", clicavel=False, rolavel=False, ident="", filhos=""):
+        x1, y1, x2, y2 = limites
+        return (f'<node class="{classe}" text="{texto}" content-desc="" resource-id="{ident}" '
+                f'clickable="{str(clicavel).lower()}" scrollable="{str(rolavel).lower()}" '
+                f'bounds="[{x1},{y1}][{x2},{y2}]">{filhos}</node>')
+
+    alto = "".join(no("android.widget.TextView", (40, 200 + 60 * vez, 1000, 248 + 60 * vez), texto=texto)
+                   for vez, texto in enumerate(ALTO_DA_PAGINA))
+    linhas = "".join(no("android.widget.TextView", (60, y, 1000, y + 48), texto=f"Linha {vez + 1:02d} do texto")
+                     for vez, y in ((vez, 520 + 60 * vez - deslocamento) for vez in range(30)) if 200 <= y <= 1800)
+    caixa = no("android.view.View", (40, 500, 1040, 1500), rolavel=True, filhos=linhas)
+    abas = no("android.view.View", (42, 1560, 1038, 1700), ident="trigger-modules",
+              filhos=no("android.widget.TextView", (100, 1600, 300, 1650), texto="Módulos"))
+    proximo = no("android.widget.Button", (0, 2175, 1080, 2394), texto="Próximo: Aula seguinte", clicavel=True)
+    pagina = no("android.webkit.WebView", (0, 120, 1080, 2394), rolavel=True, filhos=alto + caixa + abas + proximo)
+    return f"<hierarchy>{pagina}</hierarchy>"
+
+
+class CaixaDeTextoLongo:
+    """
+    O Chrome de mentira da tela de _tela_com_o_texto_longo: o arrasto que começa dentro da caixa a anda o mesmo tanto,
+    até o fim do texto (FIM); com anda=False, a caixa não rola; com passo, ela anda só esse tanto por arrasto.
+    """
+    FIM = 840
+
+    def __init__(self, anda=True, passo=None):
+        self.deslocamento, self.anda, self.passo, self.arrastos = 0, anda, passo, []
+
+    def dump_hierarchy(self):
+        return _tela_com_o_texto_longo(self.deslocamento)
+
+    def screenshot(self):
+        from PIL import Image
+        return Image.new("RGB", (1080, 2400), (20, 20, 20))
+
+    def swipe_points(self, pontos, duracao=None):
+        (x, de), ate = pontos[0], pontos[-1][1]
+        self.arrastos.append((de, ate))
+        if self.anda and 40 <= x <= 1040 and 500 <= de <= 1500:
+            self.deslocamento = max(0, min(self.FIM, self.deslocamento + (self.passo or de - ate)))
+
+
+def test_o_texto_da_caixa_sem_link_rola_por_dentro_ate_o_fim(monkeypatch, tmp_path):
+    # Curso 2, aula 57 (01/12/2026): a descrição, numa caixa que rola por dentro e sem link, veio até o meio: o Chrome
+    # dá o texto dela só até um tanto abaixo da tela, e a caixa sem link nunca rolava (as abas já estavam à vista).
+    # Agora a caixa com texto embaixo do pé dela rola por dentro até ele acabar dentro dela, e o texto sai inteiro, na
+    # ordem, sem repetir o alto da página nem o pedaço que duas leituras mostram.
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar,
+                        memoria=False: ([], ""))
+    celular = CaixaDeTextoLongo()
+    info, porque = cursos_robo._ler_a_aula(celular, str(tmp_path), SEM_ESPERA["pausa"], lambda: "")
+    assert porque == "" and celular.deslocamento == CaixaDeTextoLongo.FIM
+    linhas = (tmp_path / "texto.txt").read_text(encoding="utf-8").splitlines()
+    assert linhas == ALTO_DA_PAGINA + [f"Linha {vez:02d} do texto" for vez in range(1, 31)]
+    assert all(de > ate for de, ate in celular.arrastos)
+    assert (info["rolagens_do_texto"], info["caixas_sem_o_fim"]) == (len(celular.arrastos), 0) == (3, 0)
+    assert "3 rolagem(ns) pelo texto da caixa" in cursos_robo.descrever_a_aula_guardada(info)
+
+
+def test_a_caixa_de_texto_que_nao_rola_fica_contada_sem_o_fim(monkeypatch, tmp_path):
+    # A caixa com texto embaixo do pé que não anda com o dedo: a leitura segue com o que o Chrome deu, e o aula.json e
+    # o registro contam a caixa sem o fim do texto, para o Claude ver na conferência e mandar a aula de novo.
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar,
+                        memoria=False: ([], ""))
+    celular = CaixaDeTextoLongo(anda=False)
+    info, porque = cursos_robo._ler_a_aula(celular, str(tmp_path), SEM_ESPERA["pausa"], lambda: "")
+    assert porque == "" and len(celular.arrastos) == 1
+    assert (info["rolagens_do_texto"], info["caixas_sem_o_fim"]) == (1, 1)
+    assert "1 caixa(s) sem o fim do texto" in cursos_robo.descrever_a_aula_guardada(info)
+
+
+def test_a_caixa_de_texto_rola_no_maximo_o_limite_de_vezes(monkeypatch, tmp_path):
+    # A caixa que anda só um pouco a cada arrasto (o texto não acaba dentro dela) para no limite de rolagens pelo
+    # texto e fica contada sem o fim.
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, achados, pausa, vigiar,
+                        memoria=False: ([], ""))
+    monkeypatch.setattr(cursos_robo, "ROLAGENS_DO_TEXTO_DA_CAIXA", 2)
+    celular = CaixaDeTextoLongo(passo=10)
+    info, porque = cursos_robo._ler_a_aula(celular, str(tmp_path), SEM_ESPERA["pausa"], lambda: "")
+    assert porque == "" and len(celular.arrastos) == 2 and celular.deslocamento == 20
+    assert (info["rolagens_do_texto"], info["caixas_sem_o_fim"]) == (2, 1)
+
+
+def test_juntar_depois_do_alto_nao_repete_o_alto_nem_o_pedaco_das_duas_leituras():
+    alto = ["Curso", "Aula 57"]
+    primeira = alto + ["a", "b", "c", "d"]
+    # A caixa rolada: o começo dela saiu da leitura, e o alto da página continua.
+    assert cursos_robo.juntar_depois_do_alto(primeira, alto + ["c", "d", "e", "f"]) == alto + list("abcdef")
+    # A mesma leitura, ou só o começo dela, não muda nada.
+    assert cursos_robo.juntar_depois_do_alto(primeira, primeira) == primeira
+    assert cursos_robo.juntar_depois_do_alto(primeira, alto + ["a"]) == primeira
+    # A caixa com o começo dela ainda na leitura e mais texto embaixo.
+    assert cursos_robo.juntar_depois_do_alto(primeira, primeira + ["e"]) == primeira + ["e"]
+    # Sem o alto em comum (a página rolou), é a junção de sempre.
+    assert cursos_robo.juntar_depois_do_alto(primeira, ["c", "d", "e"]) == primeira + ["e"]
+
+
 def test_o_curso_o_dia_todo_grava_a_qualquer_hora_em_vezes(monkeypatch):
     # P332 1: com o celular só no curso, a madrugada é o dia inteiro, em vezes de até TEMPO_DA_VEZ; a aula que não cabe
     # no resto da vez espera a seguinte. Terminado o curso, volta a madrugada de sempre.
