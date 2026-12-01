@@ -1709,7 +1709,7 @@ def test_saude_em_relatorio_geral_lembra_as_punicoes_e_os_botoes_param(bm, Msg, 
     assert len(enviados) == 3
 
 
-def test_nao_vou_recorrer_no_produto_irrelevante_pede_para_apagar_e_gravar(bm, Msg, monkeypatch):
+def test_nao_vou_recorrer_no_produto_irrelevante_pede_para_apagar(bm, Msg, monkeypatch):
     # P185 1: sem recurso, o vídeo marcado como Produto Irrelevante pode ser apagado já; até o
     # robô aprender (P183 2), o Rafael apaga gravando a tela (pedido dele, 09/11).
     from types import SimpleNamespace
@@ -1743,7 +1743,11 @@ def test_nao_vou_recorrer_no_produto_irrelevante_pede_para_apagar_e_gravar(bm, M
         return mensagens[0]
     irrelevante = sv.apelacoes.guardar("Produto Irrelevante", "23/10/2026 19:04:25", "Não Recorrido", titulo="Garrafa")
     texto = tocar(irrelevante)
-    assert "pode apagar agora" in texto and sv.apelacoes.PEDIDO_DA_GRAVACAO in texto
+    assert "pode apagar agora" in texto and sv.apelacoes.CAMINHO_PARA_APAGAR in texto
+    # O vídeo postado pelo robô ele mesmo apaga, na leitura seguinte da Saúde (P185 1 e P183 2).
+    do_robo = sv.apelacoes.guardar("Produto Irrelevante", "24/10/2026 09:00:00", "Não Recorrido", titulo="Vaso",
+                                   rascunho=3)
+    assert "apaga sozinho" in tocar(do_robo)
     outra = sv.apelacoes.guardar("Contrafeito", "22/10/2026 10:00:00", "Não Recorrido", titulo="Caneca")
     assert "apagar" not in tocar(outra)
 

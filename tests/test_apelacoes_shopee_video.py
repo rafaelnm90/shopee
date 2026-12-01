@@ -1,5 +1,4 @@
 """apelacoes_shopee_video.py: cada punição da Shopee Vídeo ganha o texto do recurso e é lembrada de hora em hora até o Rafael decidir."""
-import html
 from datetime import datetime, timedelta
 
 import apelacoes_shopee_video as ap
@@ -37,18 +36,26 @@ def test_punicao_e_lembrada_de_hora_em_hora_ate_um_dos_botoes():
     assert rodar(ap.lembrar(enviar, AGORA + timedelta(hours=5))) == 0
 
 
-def test_aviso_do_produto_irrelevante_pede_para_apagar_e_gravar_a_tela():
-    # A Central de Ajuda pede que o vídeo marcado como Produto Irrelevante seja apagado (P183), e o
-    # Rafael pediu (09/11) para lembrar de gravar a tela apagando, até o robô aprender (P183 2).
+def test_aviso_do_produto_irrelevante_pede_para_apagar():
+    # A Central de Ajuda pede que o vídeo marcado como Produto Irrelevante seja apagado (P183). O robô apaga sozinho os
+    # que ele postou (P183 2, pelo caminho do vídeo do Rafael de 30/11/2026); os outros, o Rafael apaga à mão. A
+    # gravação da tela que o aviso pedia já veio (30/11): o pedido saiu.
     aviso = ap.montar_aviso(ap.pegar(_punicao()))
-    assert "seja apagado" in aviso and "só se a Shopee recusar o recurso" in aviso
-    assert html.escape(ap.PEDIDO_DA_GRAVACAO) in aviso and len(aviso) < 4096
+    assert "seja apagado" in aviso and "só se a Shopee recusar o recurso" in aviso and len(aviso) < 4096
+    assert "grave a tela" not in aviso and "robô" not in aviso
     assert "pode apagar agora" in ap.pedido_para_apagar("Produto Irrelevante")
+    assert ap.CAMINHO_PARA_APAGAR in ap.pedido_para_apagar("Produto Irrelevante")
+    do_robo = ap.pedido_para_apagar("Produto Irrelevante", do_robo=True)
+    assert "apaga sozinho" in do_robo and "pode apagar agora" not in do_robo
+    com_rascunho = ap.pegar(ap.guardar("Produto Irrelevante", "23/10/2026 10:00:00", "Não Recorrido", titulo="Vaso",
+                                       rascunho=7, agora=AGORA))
+    assert "ele mesmo o apaga na hora certa" in ap.montar_aviso(com_rascunho)
     # As outras punições não pedem para apagar.
     outra = ap.montar_aviso(ap.pegar(ap.guardar("Violação de Propriedade Intelectual", "22/10/2026 10:00:00",
                                                 "Não Recorrido", titulo="Garrafa", agora=AGORA)))
-    assert "seja apagado" not in outra and ap.PEDIDO_DA_GRAVACAO not in outra
+    assert "seja apagado" not in outra
     assert ap.pedido_para_apagar("Violação de Propriedade Intelectual") == ""
+    assert ap.pedido_para_apagar("Violação de Propriedade Intelectual", do_robo=True) == ""
 
 
 def test_recorrida_no_app_para_o_lembrete_e_a_mesma_punicao_nao_duplica():
@@ -318,3 +325,53 @@ def test_saude_mostra_quais_posts_levaram_punicao():
 def test_sem_posts_do_robo_a_medicao_nao_aparece():
     medicao = ap.punicoes_por_tipo_de_post()
     assert medicao["posts"] == 0 and ap.linhas_das_punicoes_por_post(medicao) == []
+
+
+def test_recurso_enviado_pelo_robo_entra_recorrido_sem_lembrete_e_com_o_aviso_do_texto():
+    # Pedido do Rafael (30/11/2026): o robô recorre sozinho; a punição já entra recorrida, sem os lembretes.
+    ident = _punicao(rascunho=7, recorrida_pelo_robo=True)
+    p = ap.pegar(ident)
+    assert p["situacao"] == ap.RECORRIDA and p["recorrida_por"] == ap.PELO_ROBO and p["recorrida_em"]
+    assert ap.vencidas(AGORA + timedelta(hours=5)) == [] and ap.esperando_resultado(AGORA + timedelta(hours=1))
+    aviso = ap.aviso_do_recurso(p)
+    assert "recorri sozinho" in aviso and TEXTO in aviso and f"{len(TEXTO)} de 200" in aviso
+    assert "apago sozinho" in aviso
+    assert "recorrida pelo robô" in ap.texto_saude({}, agora=AGORA)
+    # O de vídeo que o robô não postou diz que o Rafael apaga, se o recurso for recusado.
+    outra = ap.pegar(ap.guardar("Produto Irrelevante", "24/10/2026 10:00:00", "Não Recorrido", titulo="Vaso",
+                                texto=TEXTO, agora=AGORA, recorrida_pelo_robo=True))
+    assert "apagar à mão" in ap.aviso_do_recurso(outra)
+
+
+def test_so_o_video_do_robo_com_o_recurso_recusado_e_sem_outro_em_andamento_e_apagado():
+    # P183 2: só o vídeo do robô, só depois do recurso recusado (ou do Não vou recorrer, P185 1), e nunca enquanto
+    # outra punição do mesmo vídeo espera o recurso ou teve o recurso aceito: o vídeo pode voltar.
+    recusada = _punicao("Malsucedido", rascunho=7)
+    assert [p["id"] for p in ap.para_apagar()] == [recusada]
+    # O mesmo vídeo punido de novo, com o recurso em andamento: espera.
+    nova = ap.guardar("Produto Irrelevante", "30/11/2026 13:15:08", "Em andamento",
+                      titulo="Botijão Térmico com Torneira", postado_em="18:46:10 2026-10-23", agora=AGORA)
+    assert ap.para_apagar() == []
+    with ap.db.conexao() as con:
+        con.execute("UPDATE shopee_video_punicoes SET situacao = ? WHERE id = ?", (ap.RECUSADA, nova))
+    # As duas recusadas do mesmo vídeo: um vídeo só para apagar.
+    assert [p["id"] for p in ap.para_apagar()] == [recusada]
+    # O vídeo que o robô não postou nunca entra (o Rafael apaga à mão), nem outra punição que não a de produto.
+    ap.guardar("Produto Irrelevante", "01/11/2026 10:00:00", "Malsucedido", titulo="Vaso", agora=AGORA)
+    ap.guardar("Contrafeito", "02/11/2026 10:00:00", "Malsucedido", titulo="Tênis", rascunho=9, agora=AGORA)
+    assert [p["id"] for p in ap.para_apagar()] == [recusada]
+    # Uma punição sem título esperando o recurso (de que vídeo é?) segura todas.
+    sem_titulo = ap.guardar("Produto Irrelevante", "03/11/2026 10:00:00", "Em andamento", agora=AGORA)
+    assert ap.para_apagar() == []
+    with ap.db.conexao() as con:
+        con.execute("DELETE FROM shopee_video_punicoes WHERE id = ?", (sem_titulo,))
+    # Apagado, o vídeo sai, com as duas punições dele.
+    ap.marcar_apagado(ap.pegar(recusada), AGORA)
+    assert ap.pegar(nova)["apagado_em"] and ap.para_apagar() == []
+
+
+def test_tentativas_de_apagar_param_no_limite_e_de_vez():
+    ident = _punicao("Malsucedido", rascunho=7)
+    p = ap.pegar(ident)
+    assert ap.contar_tentativa_de_apagar(p) == 1 and ap.para_apagar()
+    assert ap.contar_tentativa_de_apagar(p, de_vez=True) == ap.TENTATIVAS_DE_APAGAR and ap.para_apagar() == []

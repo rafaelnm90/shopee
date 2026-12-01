@@ -1,16 +1,22 @@
 """
-As punições da Shopee Vídeo e o texto da apelação de cada uma, para o Rafael copiar e
-colar no app (Apelar aqui). Pedido do Rafael: DECISOES.md, Shopee Vídeo.
+As punições da Shopee Vídeo e o texto da apelação de cada uma, que o robô envia sozinho
+no app (Apelar aqui) ou, quando não consegue, o Rafael copia e cola. Pedidos do Rafael:
+DECISOES.md, Shopee Vídeo.
 
 O caminho:
 - o robô (robo_shopee_video.py) lê no Motorola a tela Saúde do Vídeo, uma vez por dia,
   quando acha uma punição nova nas Notificações, quando acha a suspensão da conta e
   pelo botão Gerar Apelação ⚖️; cada punição entra na tabela shopee_video_punicoes, com
   o vídeo (título e data do post) e o texto que a IA escreveu (gerar_texto);
-- o bot_mestre (painel_shopee_video, lembrar) manda no privado o aviso de cada punição
-  ainda não recorrida e o repete de hora em hora, a qualquer hora, como as perguntas do
-  Claude, até o Rafael tocar em Já recorri ou Não vou recorrer; se a Saúde do Vídeo
-  mostrar que ela já foi recorrida, para também;
+- desde 30/11/2026 (pedido do Rafael), o robô recorre sozinho de cada punição nova com o
+  Apelar aqui: escreve o texto na Razão para apelar e envia (guardar com
+  recorrida_pelo_robo), e avisa uma vez no privado (aviso_do_recurso);
+- o que ele não consegue enviar fica pendente: o bot_mestre (painel_shopee_video, lembrar)
+  manda no privado o aviso com o texto para colar e o repete de hora em hora, a qualquer
+  hora, como as perguntas do Claude, até o Rafael tocar em Já recorri ou Não vou recorrer;
+  se a Saúde do Vídeo mostrar que ela já foi recorrida, para também;
+- o vídeo de Produto Irrelevante postado pelo robô, com o recurso recusado (ou o Não vou
+  recorrer), é apagado por ele no Perfil, conferido pelo título (para_apagar, P183 2);
 - Relatório Geral 📊 → Saúde da Shopee Vídeo 🩺 mostra as punições (texto_saude).
 
 O texto só diz o que é verdade: punição por propriedade intelectual de vídeo que veio de
@@ -88,11 +94,17 @@ CALLBACK_RECORRI, CALLBACK_NAO_VAI = "apel_ok:", "apel_nao:"
 # das diretrizes, conteúdo irrelevante). A Central de Ajuda pede que o vídeo marcado assim seja
 # apagado; senão, a conta pode ser banida.
 PUNICAO_DE_PRODUTO = "irrelevante"
-# Enquanto o robô não sabe apagar o vídeo marcado (P183 2: ele aprende o caminho pelo vídeo do
-# Rafael apagando um), o aviso da punição, o Não vou recorrer e o recurso recusado lembram de
-# gravar a tela na hora de apagar. Pedido do Rafael (09/11): DECISOES.md, Shopee Vídeo.
-PEDIDO_DA_GRAVACAO = ("📹 Pedido do Claude (P183): na hora de apagar este vídeo, grave a tela do celular apagando "
-                      "ele e mande na conversa com o Claude. Assim o robô aprende a apagar sozinho.")
+# O vídeo marcado como Produto Irrelevante sai depois do recurso recusado ou do Não vou recorrer
+# (P183 2 e P185 1), e só o que o robô postou: ele o apaga no Perfil, conferido pelo título
+# (robo_shopee_video.apagar_os_recusados, pelo caminho do vídeo do Rafael de 30/11/2026). Nunca
+# enquanto outra punição do mesmo vídeo espera o recurso ou teve o recurso aceito: o vídeo pode
+# voltar. Depois de TENTATIVAS_DE_APAGAR tentativas sem apagar, o robô para e pede ao Rafael.
+# Pedido do Rafael: DECISOES.md, Shopee Vídeo.
+SITUACOES_PARA_APAGAR = (RECUSADA, NAO_VAI)
+SITUACOES_QUE_GUARDAM_O_VIDEO = (PENDENTE, RECORRIDA, ACEITA, RETIRADA)
+TENTATIVAS_DE_APAGAR = 3
+CAMINHO_PARA_APAGAR = ("Perfil em Shopee Vídeo → Vídeos → o vídeo com \"Removido por violar as diretrizes da "
+                       "comunidade\" → Excluir → Confirmar")
 
 
 def _momento(agora=None):
@@ -218,17 +230,21 @@ def _criar_tabela(con):
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE, tipo TEXT, data_punicao TEXT, "
                 "status_app TEXT, titulo TEXT, postado_em TEXT, rascunho INTEGER, fonte TEXT, texto TEXT, "
                 "observacao TEXT, situacao TEXT, criada TEXT, lida_em TEXT, ultimo_aviso TEXT, "
-                "avisos INTEGER DEFAULT 0, recorrida_em TEXT, mensagens TEXT)")
+                "avisos INTEGER DEFAULT 0, recorrida_em TEXT, mensagens TEXT, recorrida_por TEXT, apagado_em TEXT, "
+                "apagar_tentativas INTEGER DEFAULT 0)")
     # As colunas que vieram depois entram na tabela que já existe no servidor.
     existentes = {linha[1] for linha in con.execute("PRAGMA table_info(shopee_video_punicoes)")}
-    for coluna in ("recorrida_em", "mensagens"):
+    for coluna, tipo in (("recorrida_em", "TEXT"), ("mensagens", "TEXT"), ("recorrida_por", "TEXT"),
+                         ("apagado_em", "TEXT"), ("apagar_tentativas", "INTEGER DEFAULT 0")):
         if coluna not in existentes:
-            con.execute(f"ALTER TABLE shopee_video_punicoes ADD COLUMN {coluna} TEXT")
+            con.execute(f"ALTER TABLE shopee_video_punicoes ADD COLUMN {coluna} {tipo}")
 
 
 COLUNAS = ("id", "chave", "tipo", "data_punicao", "status_app", "titulo", "postado_em", "rascunho", "fonte",
            "texto", "observacao", "situacao", "criada", "lida_em", "ultimo_aviso", "avisos", "recorrida_em",
-           "mensagens")
+           "mensagens", "recorrida_por", "apagado_em", "apagar_tentativas")
+# Quem enviou o recurso que o robô mandou sozinho (recorrida_por); o Já recorri do Rafael deixa vazio.
+PELO_ROBO = "robô"
 
 
 def _ler(linhas):
@@ -273,12 +289,14 @@ def conhecida(tipo, data_punicao):
 
 
 def guardar(tipo, data_punicao, status_app, titulo="", postado_em="", rascunho=None, fonte="", texto="",
-            observacao="", pode_apelar=True, agora=None):
+            observacao="", pode_apelar=True, agora=None, recorrida_pelo_robo=False):
     """
     Guarda uma punição nova, ou atualiza o status do app de uma conhecida. A que já foi
     recorrida no app nunca é lembrada; a pendente que o app mostra recorrida para de
     ser lembrada; a que não tem mais o Apelar aqui (prazo acabou) também não é lembrada.
-    Devolve o id.
+    A nova que o robô acabou de recorrer (recorrida_pelo_robo) entra já recorrida, com a
+    hora, e nunca é lembrada: o robô a guarda depois do Enviar, e o bot_mestre não chega
+    a ver a punição pendente. Devolve o id.
     """
     k = chave(tipo, data_punicao)
     with db.conexao() as con:
@@ -296,12 +314,15 @@ def guardar(tipo, data_punicao, status_app, titulo="", postado_em="", rascunho=N
                         (status_app, situacao, _momento(agora), ident))
             return ident
         situacao = (ACEITA if aceita_no_app(status_app) else RECUSADA if recusada_no_app(status_app)
-                    else RECORRIDA if recorrida_no_app(status_app) else PENDENTE if pode_apelar else ENCERRADA)
+                    else RECORRIDA if recorrida_no_app(status_app) or recorrida_pelo_robo
+                    else PENDENTE if pode_apelar else ENCERRADA)
         cursor = con.execute(
             "INSERT INTO shopee_video_punicoes (chave, tipo, data_punicao, status_app, titulo, postado_em, rascunho, "
-            "fonte, texto, observacao, situacao, criada, lida_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "fonte, texto, observacao, situacao, criada, lida_em, recorrida_em, recorrida_por) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (k, tipo, data_punicao, status_app, titulo, postado_em, rascunho, fonte, texto, observacao, situacao,
-             _momento(agora), _momento(agora)))
+             _momento(agora), _momento(agora), _momento(agora) if recorrida_pelo_robo else None,
+             PELO_ROBO if recorrida_pelo_robo else None))
         return cursor.lastrowid
 
 
@@ -339,6 +360,76 @@ def esperando_resultado(agora=None):
     """
     corte = _momento((agora or datetime.now(fuso_horario)) - timedelta(days=DIAS_ESPERANDO_O_RESULTADO))
     return [p for p in todas() if p["situacao"] == RECORRIDA and (p["recorrida_em"] or "") >= corte]
+
+
+# --- O vídeo de Produto Irrelevante que o robô apaga (P183 2 e P185 1) ---
+
+def _titulo_que_conta(titulo):
+    """O título sem espaços repetidos e sem a diferença de maiúsculas: o mesmo vídeo em duas punições."""
+    return " ".join(str(titulo or "").split()).casefold()
+
+
+def mesmo_video(p, q):
+    """As duas punições são do mesmo vídeo? Pelo rascunho do robô, pelo título ou pela hora do post."""
+    if p.get("rascunho") and p.get("rascunho") == q.get("rascunho"):
+        return True
+    titulo = _titulo_que_conta(p.get("titulo"))
+    if titulo and titulo == _titulo_que_conta(q.get("titulo")):
+        return True
+    return bool(p.get("postado_em")) and p.get("postado_em") == q.get("postado_em")
+
+
+def para_apagar():
+    """
+    As punições cujo vídeo o robô apaga agora, da mais velha para a mais nova, uma por vídeo: Produto
+    Irrelevante, com o recurso recusado ou o Não vou recorrer (SITUACOES_PARA_APAGAR), vídeo postado pelo robô (o
+    rascunho ligado, P183 2) e com o título, que ele confere no vídeo antes de apagar; ainda não apagado e com menos de
+    TENTATIVAS_DE_APAGAR tentativas. Nunca enquanto outra punição do mesmo vídeo espera o recurso ou teve o recurso
+    aceito (SITUACOES_QUE_GUARDAM_O_VIDEO), nem enquanto uma punição sem título (de que não se sabe o vídeo) espera.
+    """
+    lista = todas()
+    if any(q["situacao"] in (PENDENTE, RECORRIDA) and not (q["titulo"] or "").strip() for q in lista):
+        return []
+    escolhidas = []
+    for p in lista[::-1]:
+        if (not de_produto(p["tipo"]) or p["situacao"] not in SITUACOES_PARA_APAGAR or not p["rascunho"]
+                or not (p["titulo"] or "").strip() or p["apagado_em"]
+                or (p["apagar_tentativas"] or 0) >= TENTATIVAS_DE_APAGAR):
+            continue
+        if any(q["id"] != p["id"] and mesmo_video(p, q) and (q["situacao"] in SITUACOES_QUE_GUARDAM_O_VIDEO
+                                                            or q["apagado_em"]) for q in lista):
+            continue
+        if any(mesmo_video(p, e) for e in escolhidas):
+            continue
+        escolhidas.append(p)
+    return escolhidas
+
+
+def marcar_apagado(p, agora=None):
+    """O robô apagou o vídeo: todas as punições do mesmo vídeo ficam com a hora, e ele não tenta de novo."""
+    momento = _momento(agora)
+    with db.conexao() as con:
+        _criar_tabela(con)
+        for q in todas():
+            if q["id"] == p["id"] or mesmo_video(p, q):
+                con.execute("UPDATE shopee_video_punicoes SET apagado_em = ? WHERE id = ?", (momento, q["id"]))
+
+
+def contar_tentativa_de_apagar(p, de_vez=False):
+    """
+    Mais uma tentativa de apagar que não deu certo; de_vez: a que não adianta repetir (o robô para já, como na
+    última). Devolve quantas já foram.
+    """
+    with db.conexao() as con:
+        _criar_tabela(con)
+        if de_vez:
+            con.execute("UPDATE shopee_video_punicoes SET apagar_tentativas = MAX(COALESCE(apagar_tentativas, 0), ?) "
+                        "WHERE id = ?", (TENTATIVAS_DE_APAGAR, p["id"]))
+        else:
+            con.execute("UPDATE shopee_video_punicoes SET apagar_tentativas = COALESCE(apagar_tentativas, 0) + 1 "
+                        "WHERE id = ?", (p["id"],))
+        return con.execute("SELECT apagar_tentativas FROM shopee_video_punicoes WHERE id = ?",
+                           (p["id"],)).fetchone()[0]
 
 
 def _data(data_punicao):
@@ -422,15 +513,36 @@ def de_produto(tipo):
     return PUNICAO_DE_PRODUTO in (tipo or "").casefold()
 
 
-def pedido_para_apagar(tipo):
+def pedido_para_apagar(tipo, do_robo=False):
     """
     Texto simples para a hora em que o vídeo pode ser apagado (Não vou recorrer ou o recurso
-    recusado): só na punição de produto irrelevante, com o pedido da gravação; nas outras, nada.
+    recusado): só na punição de produto irrelevante; nas outras, nada. O vídeo do robô (do_robo,
+    o rascunho ligado) ele apaga sozinho (P183 2); o outro, o Rafael apaga à mão.
     """
     if not de_produto(tipo):
         return ""
-    return ("🗑️ A Shopee pede que o vídeo marcado como Produto Irrelevante seja apagado: pode apagar agora.\n\n"
-            + PEDIDO_DA_GRAVACAO)
+    if do_robo:
+        return ("🗑️ O vídeo marcado como Produto Irrelevante foi postado pelo robô: ele o apaga sozinho na próxima "
+                "leitura da Saúde do Vídeo, depois de conferir o título no vídeo, e te avisa aqui.")
+    return ("🗑️ A Shopee pede que o vídeo marcado como Produto Irrelevante seja apagado: pode apagar agora. O robô só "
+            f"apaga os vídeos que ele mesmo postou; este, apague à mão: {CAMINHO_PARA_APAGAR}.")
+
+
+def aviso_do_recurso(p):
+    """O aviso, uma vez só, do recurso que o robô enviou sozinho: a punição, o vídeo e o texto enviado."""
+    linhas = [f"⚖️ Robô da Shopee Vídeo: recorri sozinho da punição {p['tipo']} ({p['data_punicao']})."]
+    if p.get("titulo"):
+        linhas.append(f"🎬 Vídeo: {p['titulo'][:150]}")
+    if p.get("postado_em"):
+        linhas.append(f"📅 Postado em: {p['postado_em']}")
+    texto = texto_para_copiar(p)
+    linhas += ["", f"✍️ O que escrevi em Razão para apelar ({len(texto)} de {TAMANHO_DO_TEXTO} caracteres):", texto,
+               "", "A Shopee confirmou com o Apelo em Progresso. Eu leio o resultado na Saúde do Vídeo e te conto."]
+    if de_produto(p["tipo"]):
+        linhas += ["", "🗑️ O vídeo fica no Perfil enquanto o recurso está em análise. "
+                   + ("Se a Shopee recusar, eu o apago sozinho, conferindo o título." if p.get("rascunho") else
+                      "Ele não foi postado pelo robô: se a Shopee recusar, eu te aviso para apagar à mão.")]
+    return "\n".join(linhas)
 
 
 def montar_aviso(p):
@@ -454,8 +566,8 @@ def montar_aviso(p):
                    "recurso estiver em análise."]
     if de_produto(p["tipo"]):
         linhas += ["", "🗑️ A Shopee pede que o vídeo marcado como Produto Irrelevante seja apagado: se não for "
-                       "recorrer, pode apagar logo; se recorrer, só se a Shopee recusar o recurso (eu aviso aqui).",
-                   "", html.escape(PEDIDO_DA_GRAVACAO)]
+                       "recorrer, pode apagar logo; se recorrer, só se a Shopee recusar o recurso (eu aviso aqui)."
+                   + (" Este foi postado pelo robô: ele mesmo o apaga na hora certa." if p.get("rascunho") else "")]
     linhas += ["", "Lembro de hora em hora até você tocar num dos botões abaixo."]
     return "\n".join(linhas)
 
@@ -772,8 +884,10 @@ def texto_saude(config, estado_robo=None, agora=None):
     linhas += ["", f"<b>Punições dos últimos {DIAS_DA_SAUDE} dias: {len(recentes)}</b>"]
     for p in recentes[:15]:
         titulo = f"\n   🎬 {html.escape(p['titulo'][:80])}" if p["titulo"] else ""
+        pelo_robo = " pelo robô" if p["situacao"] == RECORRIDA and p["recorrida_por"] == PELO_ROBO else ""
+        apagado = f"\n   🗑️ vídeo apagado pelo robô em {_dia(p['apagado_em'])}" if p["apagado_em"] else ""
         linhas.append(f"• {html.escape(p['tipo'])} ({html.escape(p['data_punicao'])}): "
-                      f"{ROTULOS.get(p['situacao'], p['situacao'])}{titulo}")
+                      f"{ROTULOS.get(p['situacao'], p['situacao'])}{pelo_robo}{titulo}{apagado}")
     # O texto de cada punição ainda sem recurso, também aqui, para copiar a qualquer hora (pedido
     # do Rafael, 25/10: "onde que eu posso ver?").
     pendentes = [p for p in recentes if p["situacao"] == PENDENTE][:PENDENTES_NA_TELA]
@@ -789,10 +903,19 @@ def texto_saude(config, estado_robo=None, agora=None):
                       "<b>✅ Já recorri</b> no aviso do privado, para os lembretes pararem.")
     linhas += linhas_das_punicoes_por_post(punicoes_por_tipo_de_post())
     linhas += ["", "<b>O que o botão faz</b>",
-               "⚖️ <b>Gerar Apelação</b>: o robô olha agora a Saúde do Vídeo no Motorola e manda aqui o texto "
-               "pronto de cada punição ainda não recorrida, com os botões Já recorri e Não vou recorrer. Ele "
-               "também olha sozinho uma vez por dia."]
+               "⚖️ <b>Gerar Apelação</b>: o robô olha agora a Saúde do Vídeo no Motorola e recorre sozinho de cada "
+               "punição nova (o texto da IA na Razão para apelar e o Enviar); a que ele não consegue enviar chega "
+               "aqui com o texto pronto e os botões Já recorri e Não vou recorrer. Ele também olha sozinho uma vez "
+               "por dia, e apaga o vídeo dele marcado como Produto Irrelevante quando o recurso é recusado."]
     return "\n".join(linhas)
+
+
+def _dia(momento):
+    """ "AAAA-MM-DD HH:MM:SS" → "DD/MM" (o que não for data fica como veio)."""
+    try:
+        return datetime.strptime(momento, "%Y-%m-%d %H:%M:%S").strftime("%d/%m")
+    except (TypeError, ValueError):
+        return str(momento or "")
 
 
 def ler_explicacao(texto):
