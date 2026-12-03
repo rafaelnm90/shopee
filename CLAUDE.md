@@ -259,6 +259,7 @@ python3 -m pytest tests -q --ordem aleatoria --relogio 23:59:30   # como o CI
 - Anotações do Claude enxutas (P146 4, 03/11):
   - cada pendência do Claude no lembrete diário diz quando acaba (data ou condição); "acompanhar no checkup" não entra, porque o checkup diário já cobra;
   - este arquivo é o mapa curto: uma ou duas frases por módulo e os nomes que ajudam a achar o código. O detalhe de cada regra vai para o DECISOES.md e para a docstring do módulo.
+- Anotações do curso (P354 1, 03/12): nunca só no scratchpad, que se perde na troca da máquina da sessão. Cada lote vai também, cifrado (zlib + Fernet com a `REGISTRO_ADMINS_CHAVE`), às tarefas agendadas "Notas do curso do Claude, parte N", que nunca disparam (`list_triggers`; a tarefa diz como abrir).
 - Comentários em português explicam o porquê e a regra de negócio.
   - Sem histórico ("antes era…", "corrigido em…"): isso fica no git.
   - Sem emoji nos comentários. Nos textos que o bot mostra, pode.
