@@ -1159,6 +1159,64 @@ def test_pedido_do_rafael_no_grupo_vai_ao_privado_com_o_postei_e_ao_grupo(monkey
     assert {envio["chat"] for envio in bot.envios} == {42}
 
 
+def test_o_video_sem_fala_do_rafael_vai_narrado_e_os_passos_lembram_do_rotulo_de_ia(monkeypatch):
+    # Escolha do Rafael (03/12, P355 1): metade dos vídeos sem fala vai com a narração na voz de mulher, também no modo
+    # assistente; a voz é sintética, e os passos lembram de ligar o Rótulo de conteúdo gerado por IA (P8). O vídeo do
+    # grupo dos amigos vai como antes, sem a narração.
+    import db
+    import edicao_video
+    import postador_shopee_video as ps
+    db.salvar_config("shopee_video", {"edicao_ligada": True})
+    narrados, editados = [], []
+
+    def narrar_para_postar(video, nome, destino):
+        narrados.append((video, nome))
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"narrado")
+        return asv.narracao.COM_A_VOZ
+
+    def editar_para_postar(video, foto, destino, produto="", avisos=False):
+        conteudo = None
+        if os.path.exists(video):
+            with open(video, "rb") as arquivo:
+                conteudo = arquivo.read()
+        editados.append((video, conteudo))
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"editado")
+        return "", edicao_video.COM_LEGENDAS, ""
+
+    async def produtos(link):
+        item = "11" if link.endswith("abc") else "22"
+        return [{"nome": "Garrafa", "preco": 19.9, "comissao": 8.0, "imagem": "https://cf.shopee.com.br/g",
+                 "item": item}], link
+
+    async def converter(link, etiqueta):
+        return f"https://s.shopee.com.br/rafa-{etiqueta}/{link.rsplit('/', 1)[-1]}"
+
+    async def gerar(arquivo, nome="", leves=False):
+        return TEXTOS
+
+    monkeypatch.setattr(asv, "gerar_textos", gerar)
+    monkeypatch.setattr(asv, "produtos_do_link", produtos)
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar_para_postar)
+    monkeypatch.setattr(asv.narracao, "narrar_para_postar", narrar_para_postar)
+    monkeypatch.setattr(asv.api_shopee, "converter_link_shopee", converter)
+    _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"),
+          ("velho", LEGENDA_2, "archive/velho.mp4", "2026-10-01 10:00"))
+    bot = BotDoGrupo()
+    assert rodar(asv.preparar_e_enviar(bot, 42, _as("14:00"))) == asv.MANDADO_NO_PRIVADO
+    assert narrados == [("archive/novo.mp4", "Garrafa")]
+    # A edição recebe o vídeo narrado, que sai do disco depois dela.
+    assert editados[0][1] == b"narrado" and editados[0][0].endswith("_narrado.mp4")
+    assert not os.path.exists(editados[0][0])
+    assert "ligue o Rótulo de conteúdo gerado por IA" in bot.envios[-1]["conteudo"]
+    # O do grupo dos amigos vai sem a narração.
+    assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:05"))) == asv.MANDADO_AO_AMIGO
+    assert len(narrados) == 1 and editados[-1][0] == "archive/velho.mp4"
+    assert "Rótulo de conteúdo gerado por IA" not in bot.envios[-1]["conteudo"]
+    assert "Rótulo de conteúdo gerado por IA" not in asv.montar_mensagem(TEXTOS, [], "https://s.shopee.com.br/abc")
+
 def test_comentario_para_colar_fala_do_cupom_do_video_so_com_ele():
     # Escolha do Rafael (26/11, P314 1): com o cupom do vídeo valendo, o pedido do comentário diz o cupom e o que não
     # prometer; sem ele, o pedido fica como antes.

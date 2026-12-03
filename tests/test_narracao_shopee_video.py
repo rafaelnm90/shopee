@@ -1,8 +1,21 @@
-"""narracao_shopee_video: as amostras da narração por voz de IA nos vídeos sem fala (P353 1)."""
+"""
+narracao_shopee_video: a narração por voz de IA nos vídeos sem fala (as amostras da P353 1 e os vídeos que vão
+ao ar, P355 1).
+"""
 import os
 import wave
 
+import pytest
+
 import narracao_shopee_video as narracao
+import registro_processos
+from conftest import inserir
+
+
+@pytest.fixture(autouse=True)
+def tabela_de_configuracoes():
+    # No servidor, quem cria é o bot_mestre ao subir; a vez da narração fica numa chave dela.
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
 
 
 def test_a_fala_da_ia_fica_so_com_o_que_o_locutor_le():
@@ -113,9 +126,9 @@ def test_a_fala_longa_demais_volta_para_a_ia_mais_curta(monkeypatch, tmp_path):
 
     monkeypatch.setattr(narracao, "roteiro", roteiro)
     monkeypatch.setattr(narracao, "falar", falar)
-    fala, gravadas = narracao._falas_que_cabem(None, [("mulher", "pf_dora"), ("homem", "pm_alex")], "v.mp4", "Nome",
-                                               10.0, str(tmp_path))
-    assert len(pedidos) == 2 and pedidos[1] < pedidos[0]
+    fala, gravadas, porque = narracao._falas_que_cabem(None, [("mulher", "pf_dora"), ("homem", "pm_alex")], "v.mp4",
+                                                       "Nome", 10.0, str(tmp_path))
+    assert len(pedidos) == 2 and pedidos[1] < pedidos[0] and porque == ""
     assert len(fala.split()) == 12
     assert [(rotulo, round(segundos, 1)) for rotulo, _wav, segundos, _v in gravadas] == [("mulher", 6.0),
                                                                                             ("homem", 6.0)]
@@ -124,3 +137,184 @@ def test_a_fala_longa_demais_volta_para_a_ia_mais_curta(monkeypatch, tmp_path):
 
 def test_sem_acao_conhecida_mostra_o_uso():
     assert narracao.main([]) == 2
+
+
+# --- Nos vídeos que vão ao ar (P355 1) ---
+
+def _registros():
+    """[(resultado, detalhe, ok)] da narração no registro de processos."""
+    return [(resultado, detalhe, ok) for robo, processo, resultado, detalhe, ok, _n
+            in registro_processos.contagem("2000-01-01 00:00:00")
+            if (robo, processo) == ("shopee_video", narracao.PROCESSO_DA_NARRACAO)]
+
+
+def _video_sem_fala(monkeypatch, tmp_path, duracao=12.0, mudo=True, fala=False):
+    """Um vídeo de mentira de `duracao` s, mudo ou com som, com ou sem fala (para o reconhecimento de voz)."""
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"v")
+    monkeypatch.setattr(narracao.videos, "duracao", lambda caminho: duracao)
+    monkeypatch.setattr(narracao.videos, "mudo", lambda caminho: mudo)
+    monkeypatch.setattr(narracao, "sem_fala", lambda caminho: not fala)
+    return str(video)
+
+
+def test_a_vez_alterna_entre_a_voz_e_a_musica_comecando_pela_voz():
+    assert [narracao.tirar_a_vez() for _ in range(3)] == [narracao.COM_A_VOZ, narracao.SO_A_MUSICA,
+                                                         narracao.COM_A_VOZ]
+    # A voz que falhou devolve a vez: o próximo vídeo sem fala vai com ela.
+    narracao.devolver_a_vez()
+    assert narracao.tirar_a_vez() == narracao.COM_A_VOZ
+
+
+def test_na_vez_da_voz_o_video_narrado_fica_no_destino_e_o_seguinte_vai_so_com_a_musica(monkeypatch, tmp_path):
+    video = _video_sem_fala(monkeypatch, tmp_path)
+    destino = str(tmp_path / "narrado.mp4")
+    pedidos = []
+
+    def narrar(video, nome, duracao, mudo, destino, pasta):
+        pedidos.append((nome, duracao, mudo, os.path.isdir(pasta)))
+        open(destino, "wb").write(b"n")
+        return "", "20 palavra(s) em 9 s de fala"
+
+    monkeypatch.setattr(narracao, "_narrar", narrar)
+    assert narracao.narrar_para_postar(video, "Organizador de gaveta", destino) == narracao.COM_A_VOZ
+    assert os.path.exists(destino) and pedidos == [("Organizador de gaveta", 12.0, True, True)]
+    # A pasta das partes da voz não fica no disco.
+    assert not os.path.exists(str(tmp_path / "narrado_voz"))
+    assert narracao.narrar_para_postar(video, "Organizador de gaveta", str(tmp_path / "outro.mp4")) == (
+        narracao.SO_A_MUSICA)
+    assert len(pedidos) == 1 and not os.path.exists(str(tmp_path / "outro.mp4"))
+    assert sorted(_registros()) == [(narracao.NARRADO, "20 palavra(s) em 9 s de fala", 1),
+                                    (narracao.NA_VEZ_DA_MUSICA, "", None)]
+
+
+def test_a_voz_que_falha_devolve_a_vez_e_o_video_vai_como_antes(monkeypatch, tmp_path):
+    video = _video_sem_fala(monkeypatch, tmp_path, mudo=False)
+    destino = str(tmp_path / "narrado.mp4")
+
+    def narrar(video, nome, duracao, mudo, destino, pasta):
+        open(destino, "wb").write(b"pela metade")
+        return narracao.MISTURA_QUE_FALHOU, ""
+
+    monkeypatch.setattr(narracao, "_narrar", narrar)
+    assert narracao.narrar_para_postar(video, "Copo térmico", destino) == ""
+    assert not os.path.exists(destino)
+    assert _registros() == [(narracao.SEM_A_NARRACAO, narracao.MISTURA_QUE_FALHOU, 0)]
+    assert narracao.tirar_a_vez() == narracao.COM_A_VOZ
+
+
+def test_o_erro_no_meio_da_voz_tambem_devolve_a_vez(monkeypatch, tmp_path):
+    video = _video_sem_fala(monkeypatch, tmp_path)
+
+    def narrar(*_args):
+        raise RuntimeError("quebrou")
+
+    monkeypatch.setattr(narracao, "_narrar", narrar)
+    assert narracao.narrar_para_postar(video, "Copo", str(tmp_path / "n.mp4")) == ""
+    assert _registros() == [(narracao.SEM_A_NARRACAO, "erro (RuntimeError)", 0)]
+    assert narracao.tirar_a_vez() == narracao.COM_A_VOZ
+
+
+def test_o_video_com_fala_fora_da_duracao_ou_sem_o_nome_fica_fora_da_medicao(monkeypatch, tmp_path):
+    chamadas = []
+    monkeypatch.setattr(narracao, "_narrar", lambda *args: chamadas.append(args) or ("", ""))
+    destino = str(tmp_path / "n.mp4")
+    com_fala = _video_sem_fala(monkeypatch, tmp_path, mudo=False, fala=True)
+    assert narracao.narrar_para_postar(com_fala, "Copo", destino) == ""
+    curto = _video_sem_fala(monkeypatch, tmp_path, duracao=narracao.DURACAO_MINIMA - 1)
+    assert narracao.narrar_para_postar(curto, "Copo", destino) == ""
+    longo = _video_sem_fala(monkeypatch, tmp_path, duracao=narracao.DURACAO_MAXIMA + 1)
+    assert narracao.narrar_para_postar(longo, "Copo", destino) == ""
+    sem_fala = _video_sem_fala(monkeypatch, tmp_path)
+    assert narracao.narrar_para_postar(sem_fala, "", destino) == ""
+    assert narracao.narrar_para_postar(str(tmp_path / "nao_existe.mp4"), "Copo", destino) == ""
+    monkeypatch.setattr(narracao, "NARRACAO_NOS_POSTS", False)
+    assert narracao.narrar_para_postar(sem_fala, "Copo", destino) == ""
+    # Nada gasta a vez nem vai ao registro.
+    assert chamadas == [] and _registros() == []
+    assert narracao.tirar_a_vez() == narracao.COM_A_VOZ
+
+
+def test_sem_o_kokoro_no_servidor_a_voz_nao_esta_instalada(monkeypatch, tmp_path):
+    def sem_o_pacote():
+        raise ImportError("kokoro_onnx")
+
+    monkeypatch.setattr(narracao, "_kokoro", sem_o_pacote)
+    assert narracao._narrar("v.mp4", "Copo", 12.0, True, str(tmp_path / "n.mp4"), str(tmp_path)) == (
+        narracao.SEM_A_VOZ_NO_SERVIDOR, "")
+
+
+class _Kokoro:
+    def __init__(self, vozes):
+        self.vozes = vozes
+
+    def get_voices(self):
+        return self.vozes
+
+
+def test_so_a_voz_de_mulher_narra_o_video_que_vai_ao_ar(monkeypatch, tmp_path):
+    vozes_pedidas = []
+
+    def falas(kokoro, vozes, video, nome, duracao, pasta):
+        vozes_pedidas.append(vozes)
+        return "uma fala " * 6, [("mulher", "f.wav", 8.4, 1.05)], ""
+
+    monkeypatch.setattr(narracao, "_falas_que_cabem", falas)
+    monkeypatch.setattr(narracao, "misturar_para_postar", lambda *args: True)
+    monkeypatch.setattr(narracao, "_kokoro", lambda: _Kokoro(["pf_dora", "pm_alex"]))
+    porque, detalhe = narracao._narrar("v.mp4", "Copo", 12.0, True, str(tmp_path / "n.mp4"), str(tmp_path))
+    assert vozes_pedidas == [[("mulher", "pf_dora")]]
+    assert porque == "" and detalhe == "12 palavra(s) em 8 s de fala, num vídeo de 12 s, velocidade 1.05"
+    # Sem uma voz de mulher do Brasil no modelo, a voz não está instalada.
+    monkeypatch.setattr(narracao, "_kokoro", lambda: _Kokoro(["pm_alex"]))
+    assert narracao._narrar("v.mp4", "Copo", 12.0, True, "n.mp4", str(tmp_path))[0] == narracao.SEM_A_VOZ_NO_SERVIDOR
+    # A fala que não veio ou não coube e a mistura que falhou dão o porquê fixo.
+    monkeypatch.setattr(narracao, "_kokoro", lambda: _Kokoro(["pf_dora"]))
+    monkeypatch.setattr(narracao, "_falas_que_cabem", lambda *args: (None, [], narracao.FALA_QUE_NAO_CABE))
+    assert narracao._narrar("v.mp4", "Copo", 12.0, True, "n.mp4", str(tmp_path)) == (narracao.FALA_QUE_NAO_CABE, "")
+    monkeypatch.setattr(narracao, "_falas_que_cabem", falas)
+    monkeypatch.setattr(narracao, "misturar_para_postar", lambda *args: False)
+    assert narracao._narrar("v.mp4", "Copo", 12.0, True, "n.mp4", str(tmp_path)) == (narracao.MISTURA_QUE_FALHOU, "")
+
+
+class _Feito:
+    returncode = 0
+
+
+def _mistura(monkeypatch, tmp_path, medidos):
+    """Roda misturar_para_postar com o som medido de cada arquivo (medidos) e devolve (resultado, comando, músicas)."""
+    import edicao_video
+    comandos, musicas = [], []
+    destino = str(tmp_path / "n.mp4")
+
+    def rodar(comando, **_kwargs):
+        comandos.append(comando)
+        open(destino, "wb").write(b"n")
+        return _Feito()
+
+    def musicas_de_fundo(video, **kwargs):
+        musicas.append(kwargs)
+        return [("calma", "calma.m4a")]
+
+    monkeypatch.setattr(narracao.subprocess, "run", rodar)
+    monkeypatch.setattr(narracao.videos, "volume_do_som", lambda caminho: medidos.get(caminho))
+    monkeypatch.setattr(edicao_video, "musicas_de_fundo", musicas_de_fundo)
+    return comandos, musicas, destino
+
+
+def test_a_voz_vai_por_cima_do_fundo_de_como_o_video_iria_sem_ela(monkeypatch, tmp_path):
+    # O vídeo com o som dele, sem fala: a voz por cima do som dele, baixinho.
+    comandos, musicas, destino = _mistura(monkeypatch, tmp_path, {"v.mp4": -20.0, "f.wav": -22.0})
+    assert narracao.misturar_para_postar("v.mp4", "f.wav", destino, 12.0, mudo=False)
+    filtros = comandos[0][comandos[0].index("-filter_complex") + 1]
+    assert "[0:a]volume=-10.0dB[fundo]" in filtros and "volume=6.0dB[voz]" in filtros and musicas == []
+    # O mudo e o de som baixo demais vão com a música de fundo da vez, como iriam sem a voz (P55 e P237 1).
+    for medidos, mudo in (({"calma.m4a": -16.0}, True), ({"v.mp4": -45.0, "calma.m4a": -16.0}, False)):
+        comandos, musicas, destino = _mistura(monkeypatch, tmp_path, medidos)
+        assert narracao.misturar_para_postar("v.mp4", "f.wav", destino, 12.0, mudo=mudo)
+        assert "calma.m4a" in comandos[0] and musicas == [{"forcar": True}]
+        assert "[2:a]volume=-14.0dB[fundo]" in comandos[0][comandos[0].index("-filter_complex") + 1]
+    # O som que não dá para medir iria no volume cheio, por cima da voz: a mistura não sai.
+    comandos, musicas, destino = _mistura(monkeypatch, tmp_path, {})
+    assert not narracao.misturar_para_postar("v.mp4", "f.wav", destino, 12.0, mudo=False)
+    assert comandos == []

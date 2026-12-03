@@ -111,3 +111,23 @@ def test_comparar_a_foto_separa_os_de_1_5_s_dos_de_2_s_de_antes():
     assert medicao["segundos"] == ["1,5"] and vsv.diferenca_em_porcento(medicao, 1) == 20
     vazio = vsv.comparar_a_foto([])
     assert vazio["segundos"] == [] and vsv.diferenca_em_porcento(vazio, 1) is None
+
+
+def test_comparar_a_narracao_so_entre_os_videos_sem_fala():
+    # Escolha do Rafael (03/12, P355 1): os vídeos sem fala com a narração por voz de IA contra os que foram sem ela,
+    # na vez da música; o com fala e o de fora da medição (vazio) não entram.
+    videos = [
+        {"postado_em": "2026-12-10 10:00:00", "narracao": "voz", "marca": "a",
+         "vistas": [["2026-12-11 10:00:00", 240]]},
+        {"postado_em": "2026-12-10 12:00:00", "narracao": "musica", "marca": "b",
+         "vistas": [["2026-12-11 12:00:00", 200]]},
+        {"postado_em": "2026-12-10 14:00:00", "narracao": "", "marca": "c",
+         "vistas": [["2026-12-11 14:00:00", 9999]]},
+        {"postado_em": "2026-12-10 16:00:00", "narracao": None, "marca": "d",
+         "vistas": [["2026-12-11 16:00:00", 9999]]},
+    ]
+    medicao = vsv.comparar_a_narracao(videos)
+    assert medicao["com"] == {"videos": 1, "lidos": 1, "idades": {1: (1, 240), 3: (0, None)}}
+    assert medicao["sem"] == {"videos": 1, "lidos": 1, "idades": {1: (1, 200), 3: (0, None)}}
+    assert vsv.diferenca_em_porcento(medicao, 1) == 20
+    assert vsv.diferenca_em_porcento(vsv.comparar_a_narracao([]), 1) is None

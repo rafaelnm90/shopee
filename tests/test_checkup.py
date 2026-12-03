@@ -1417,6 +1417,26 @@ def test_medicao_da_foto_do_comeco_so_com_contagens_e_porcento():
     assert "1234" not in linha and "1851" not in linha and "9999" not in linha
 
 
+def test_medicao_da_narracao_so_com_contagens_e_porcento():
+    # Escolha do Rafael (03/12, P355 1): o checkup compara as visualizações dos vídeos sem fala que foram com a
+    # narração por voz de IA com as dos que foram sem ela, na vez da música; os com fala ficam de fora. O log é
+    # público: só contagens e %.
+    import robo_shopee_video as robo
+    vazio = checkup.narracao_da_shopee_video(AGORA)
+    assert checkup._linha_da_narracao(vazio).startswith(
+        "Narração por voz de IA (P355 1), nos vídeos sem fala: com a voz 0, na vez da música 0")
+    for postado, narracao, vistas in (
+            ("2026-10-26 09:00:00", "musica", [["2026-10-27 09:30:00", 1200]]),
+            ("2026-10-26 10:00:00", "voz", [["2026-10-27 10:00:00", 1800]]),
+            ("2026-10-26 11:00:00", "", [["2026-10-27 11:00:00", 9999]])):
+        robo.atualizar(robo.criar("v", AGORA - timedelta(days=3)), estado="postado", postado_em=postado,
+                       marca="a", vistas=vistas, narracao=narracao)
+    linha = checkup._linha_da_narracao(checkup.narracao_da_shopee_video(AGORA))
+    assert linha == ("Narração por voz de IA (P355 1), nos vídeos sem fala: com a voz 1, na vez da música 1 "
+                     "(postados com a marca da capa; lidos 1 e 1) | com 1 dia(s): a voz +50% (1 com a voz, "
+                     "1 na vez da música) | com 3 dia(s): sem comparação ainda (0 com a voz, 0 na vez da música)")
+    assert "1200" not in linha and "1800" not in linha and "9999" not in linha
+
 def test_medicao_dos_formatos_do_video_de_ia_so_com_os_formatos_contagens_e_porcento():
     # Escolha do Rafael (21/11, P269 1): o checkup compara as visualizações de cada formato do vídeo de IA, como a
     # propaganda de TV, com as dos outros vídeos de IA. O log é público: só os formatos (as chaves fixas do código),

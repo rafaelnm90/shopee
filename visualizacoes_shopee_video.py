@@ -12,7 +12,8 @@ checkup compara a foto do começo de 1,5 s com a de 2 s de antes (escolha do Raf
 A mesma marca, tirada da capa pequena de cada linha de curtida das Notificações (marca_da_miniatura), junta as
 curtidas do mesmo vídeo: o vídeo que começa a viralizar vai para os fixados do Perfil (P263 1).
 O checkup compara também as visualizações de cada formato do vídeo de IA com as dos outros vídeos de IA, como a
-propaganda de TV (escolha do Rafael de 21/11/2026, P269 1: comparar_os_formatos).
+propaganda de TV (escolha do Rafael de 21/11/2026, P269 1: comparar_os_formatos), e as dos vídeos sem fala com a
+narração por voz de IA com as dos sem ela (escolha do Rafael de 03/12/2026, P355 1: comparar_a_narracao).
 """
 import statistics
 from collections import Counter
@@ -188,6 +189,17 @@ def comparar_os_formatos(videos):
     formatos = [FORMATO_DA_PROPAGANDA] + sorted(presentes, key=lambda f: (-contagem[f], f))
     return [(formato, comparar(videos, grupo=lambda video, f=formato: (video.get("formato") or "") == f))
             for formato in formatos]
+
+
+def comparar_a_narracao(videos):
+    """
+    A medição da narração por voz de IA (P355 1), como a da capa com chamada (comparar): só os vídeos sem fala da
+    medição, com a narração ("narracao" "voz") no grupo "com" e os que foram sem ela, na vez da música ("musica"), no
+    "sem"; os vídeos com fala e os de fora da medição (vazio) ficam de fora. videos: [{"postado_em", "narracao",
+    "marca", "vistas"}]. Devolve o mesmo que comparar.
+    """
+    sem_fala = [v for v in videos if v.get("narracao") in ("voz", "musica")]
+    return comparar(sem_fala, grupo=lambda video: video.get("narracao") == "voz")
 
 
 def _numero(texto):

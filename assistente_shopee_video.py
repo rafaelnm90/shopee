@@ -52,6 +52,7 @@ import api_shopee
 import apelacoes_shopee_video as apelacoes
 import db
 import legendas
+import narracao_shopee_video as narracao
 import pedidos_do_canal
 import registro_processos
 import videos
@@ -1113,7 +1114,7 @@ def _passo_do_nome(produtos, nomes):
             f"(toque para copiar) e depois em Feito.\n{lista}\n")
 
 
-def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=None, amigo="", mais=()):
+def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=None, amigo="", mais=(), narrado=False):
     """
     A mensagem do privado, em passos na ordem de fazer, com título e comentário para
     copiar com um toque: salvar o vídeo, favoritar o produto, postar, comentar e tocar em
@@ -1125,7 +1126,8 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
     Favoritar vem antes de postar: abrir o link do produto no meio da postagem tira o
     Rafael da tela de postar, e ele perde o que já fez. Com mudo=True (o vídeo que vai não
     tem som: o editado já leva a música de fundo, P55), o passo de postar lembra de pôr uma
-    música da Shopee (P48).
+    música da Shopee (P48). Com narrado=True (o vídeo vai com a narração por voz de IA, P355 1), o passo de postar
+    lembra de ligar o Rótulo de conteúdo gerado por IA na tela final: a voz é sintética (P8).
     Decisão do Rafael: DECISOES.md, Shopee Vídeo.
     """
     mais = list(mais or ())
@@ -1159,6 +1161,8 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
               if textos.get("bebida_alcoolica") else "")
     musica = ("🔇 <b>Vídeo sem som:</b> na tela de edição, a que vem depois do Próximo, toque em Adicionar "
               "Música, escolha uma música da Shopee e toque em Próximo.\n" if mudo else "")
+    rotulo = ("🎙️ <b>Narração por voz de IA:</b> na última tela, antes de Postar, ligue o Rótulo de conteúdo gerado "
+              "por IA (a voz do vídeo é de IA).\n" if narrado else "")
     postei = ("" if amigo else f"\n\n5️⃣ <b>Postou?</b> Toque em <b>{BOTAO_POSTEI}</b> aqui embaixo."
               + (" O robô está sem o celular, e este vídeo conta no plano de hoje dele: na volta, ele prepara só o "
                  "que falta para fechar o dia." if cobrindo else ""))
@@ -1171,6 +1175,7 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
         "3️⃣ <b>Poste:</b> Shopee → Eu → Criadores e Afiliados → Perfil em Shopee Vídeo → "
         "Postar vídeo → escolha o vídeo → Próximo.\n"
         f"{musica}"
+        f"{rotulo}"
         f"{alcool}"
         f"📝 <b>Título</b> ({tamanho} caracteres{curto}; toque para copiar):\n"
         f"<code>{html.escape(textos['titulo'])}</code>\n"
@@ -1285,11 +1290,13 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
     return NENHUM_PARA_O_AMIGO
 
 
-def _editar(video, produtos, destino, avisos=False, cupom=""):
+def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anotar=None):
     """
     O vídeo editado em destino, com o Editor 2 (ou o Editor 1, se ele não sai) e a foto do
     anúncio do produto do link; com avisos=True, a capa dos avisos da bebida alcoólica no
     lugar da foto; com o cupom (o cupom do vídeo que vale agora), a chamada fala dele (P314 1).
+    Com narrar=True (o vídeo do Rafael; no grupo dos amigos, não), o vídeo sem fala, na vez da voz, vai com a narração
+    por voz de IA (P355 1: narracao_shopee_video.narrar_para_postar), e anotar (dict) recebe em "narracao" a vez dele.
     Anota no registro como saiu e devolve "" quando deu certo, ou o motivo
     fixo. O edicao_video importa este módulo: o import fica aqui dentro.
     """
@@ -1301,8 +1308,25 @@ def _editar(video, produtos, destino, avisos=False, cupom=""):
         logger.warning(f"⚠️ [Shopee Vídeo] A foto do anúncio não veio: {type(e).__name__}")
         foto = None
     produto = produtos[0] if produtos else {}
-    motivo, como, detalhe = edicao_video.editar_para_postar(video["arquivo"], foto, destino, produto.get("nome", ""),
-                                                            avisos=avisos, **({"cupom": cupom} if cupom else {}))
+    # Metade dos vídeos sem fala vai com a narração na voz de mulher, e a outra metade como antes, um e outro (P355 1).
+    narrado = None
+    if narrar and not avisos:
+        caminho = os.path.splitext(destino)[0] + "_narrado.mp4"
+        vez = narracao.narrar_para_postar(video["arquivo"], produto.get("nome", ""), caminho)
+        if anotar is not None:
+            anotar["narracao"] = vez
+        if vez == narracao.COM_A_VOZ:
+            narrado = caminho
+    try:
+        motivo, como, detalhe = edicao_video.editar_para_postar(narrado or video["arquivo"], foto, destino,
+                                                                produto.get("nome", ""), avisos=avisos,
+                                                                **({"cupom": cupom} if cupom else {}))
+    finally:
+        if narrado:
+            try:
+                os.remove(narrado)
+            except OSError:
+                pass
     # Com o Editor 1 o vídeo vai, mas conta como falha: o checkup mostra por que o Editor 2 não saiu.
     so_com_o_editor_1 = como.startswith(edicao_video.SO_COM_O_EDITOR_1)
     registro_processos.registrar("shopee_video", "edição do vídeo: assistente", "vídeo de lado" if motivo else como,
@@ -1346,12 +1370,15 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
         registrar(video["id"], "mesmo_video", MESMO_VIDEO, agora, amigo=dono)
         return MESMO_VIDEO
     arquivo = video["arquivo"]
+    # O vídeo do Rafael sem fala, na vez da voz, vai com a narração por voz de IA (P355 1); o do amigo, não.
+    vez_da_narracao = {}
     if pasta and _edicao_ligada(fonte):
         if not produtos:
             registrar(video["id"], "sem_edicao", SEM_PRODUTO_NO_LINK, agora, amigo=dono)
             return SEM_PRODUTO_NO_LINK
         arquivo = os.path.join(pasta, os.path.basename(video["arquivo"]))
-        motivo = await asyncio.to_thread(_editar, video, produtos, arquivo, False, cupom)
+        motivo = await asyncio.to_thread(_editar, video, produtos, arquivo, False, cupom, not amigo,
+                                       vez_da_narracao)
         if motivo:
             registrar(video["id"], "sem_edicao", motivo, agora, amigo=dono)
             return SEM_EDICAO
@@ -1378,10 +1405,13 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
     if textos.get("bebida_alcoolica"):
         motivo = SEM_AVISOS
         if pasta and _edicao_ligada(fonte):
+            # Refeito com os avisos, o vídeo vai sem a narração.
+            vez_da_narracao.clear()
             motivo = await asyncio.to_thread(_editar, video, produtos, arquivo, True, cupom)
         if motivo:
             registrar(video["id"], "sem_edicao", motivo, agora, amigo=dono)
             return SEM_AVISOS
+    narrado = vez_da_narracao.get("narracao") == narracao.COM_A_VOZ
     # O vídeo que vai sem som ganha uma música da Shopee na hora de postar (escolha do Rafael,
     # P48). O editado já leva a música de fundo (P55); só o que vai sem a edição chega mudo.
     mudo = await asyncio.to_thread(videos.mudo, arquivo)
@@ -1416,7 +1446,7 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
     await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True,
                          caption="🎬 Vídeo para a Shopee Vídeo: siga os passos da mensagem abaixo.")
     passos = montar_mensagem(textos, produtos, link, mudo, cobrindo, nomes,
-                             mais=await com_os_links(mais, api_shopee.ETIQUETA_SHOPEE_VIDEO))
+                             mais=await com_os_links(mais, api_shopee.ETIQUETA_SHOPEE_VIDEO), narrado=narrado)
     await bot.send_message(admin_id, passos, parse_mode="HTML", disable_web_page_preview=True,
                            reply_markup=botao_postei(video["id"]))
     registrar(video["id"], "enviado", "", agora, cobrindo=cobrindo, item=item, assinatura=assinatura)
@@ -1426,7 +1456,8 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
         try:
             passos = montar_mensagem(textos, produtos, await link_para_o_grupo(link), mudo, nomes=nomes,
                                      amigo=no_grupo["mencao"],
-                                     mais=await com_os_links(mais, api_shopee.ETIQUETA_GRUPO_DOS_AMIGOS))
+                                     mais=await com_os_links(mais, api_shopee.ETIQUETA_GRUPO_DOS_AMIGOS),
+                                     narrado=narrado)
             await _mandar_ao_amigo(bot, no_grupo, arquivo, passos)
         except Exception as e:
             logger.warning(f"⚠️ [Grupo dos Amigos] O vídeo do Rafael não saiu no grupo: {type(e).__name__}")
