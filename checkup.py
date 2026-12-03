@@ -1380,6 +1380,44 @@ def _linha_da_foto_do_comeco(medicao):
     return " | ".join(partes)
 
 
+def narracao_da_shopee_video(agora=None):
+    """
+    A medição da narração por voz de IA da Shopee Vídeo (P355 1): os vídeos sem fala postados nestes últimos dias com
+    a narração na voz de mulher e os que foram sem ela, na vez da música, e a comparação das visualizações em cada
+    idade (visualizacoes_shopee_video.comparar_a_narracao). O checkup só mostra contagens e %.
+    """
+    limite = (_agora(agora) - timedelta(days=DIAS_DA_COMPARACAO_DA_CAPA)).strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        with db.conexao() as conexao:
+            linhas = conexao.execute(
+                "SELECT postado_em, narracao, marca, vistas FROM shopee_video_rascunhos "
+                "WHERE estado = 'postado' AND postado_em >= ?", (limite,)).fetchall()
+    except sqlite3.OperationalError:
+        # A tabela sem a coluna (o robô a cria na rodada seguinte ao deploy): ainda não há o que comparar.
+        linhas = []
+    videos = []
+    for postado_em, narracao, marca, vistas in linhas:
+        try:
+            vistas = json.loads(vistas or "[]")
+        except ValueError:
+            vistas = []
+        videos.append({"postado_em": postado_em, "narracao": narracao or "", "marca": marca, "vistas": vistas})
+    return visualizacoes_shopee_video.comparar_a_narracao(videos)
+
+
+def _linha_da_narracao(medicao):
+    """A linha da medição da narração por voz de IA (P355 1) no checkup: só contagens e a diferença em %."""
+    com, sem = medicao["com"], medicao["sem"]
+    partes = [f"Narração por voz de IA (P355 1), nos vídeos sem fala: com a voz {com['videos']}, na vez da música "
+              f"{sem['videos']} (postados com a marca da capa; lidos {com['lidos']} e {sem['lidos']})"]
+    for dias in visualizacoes_shopee_video.IDADES_DA_COMPARACAO:
+        diferenca = visualizacoes_shopee_video.diferenca_em_porcento(medicao, dias)
+        comparado = f"a voz {diferenca:+d}%" if diferenca is not None else "sem comparação ainda"
+        partes.append(f"com {dias} dia(s): {comparado} ({com['idades'][dias][0]} com a voz, "
+                      f"{sem['idades'][dias][0]} na vez da música)")
+    return " | ".join(partes)
+
+
 # Os formatos do vídeo de IA que o checkup mostra pelo nome (as chaves fixas de flow_shopee_video.ESTILOS, conferidas
 # no teste): o que não for um deles vai como OUTRO_FORMATO_SV, e nada além deles vai ao log (P269 1).
 FORMATOS_DO_VIDEO_DE_IA_SV = ("vendedor", "maos_e_voz", "unboxing", "comedia_16s", "propaganda_tv", "demonstracao",
@@ -2608,6 +2646,7 @@ def main():
     print(linha_das_punicoes_por_post(apelacoes_shopee_video.punicoes_por_tipo_de_post()))
     print(_linha_da_capa_com_chamada(capa_com_chamada_da_shopee_video(agora)))
     print(_linha_da_foto_do_comeco(foto_do_comeco_da_shopee_video(agora)))
+    print(_linha_da_narracao(narracao_da_shopee_video(agora)))
     for linha in _linhas_dos_formatos(formatos_do_video_de_ia_da_shopee_video(agora)):
         print(linha)
     for linha in _linhas_dos_lugares_da_ia(lugares_da_ia_nos_rascunhos(agora)):

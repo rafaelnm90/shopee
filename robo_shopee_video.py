@@ -101,6 +101,7 @@ import db
 import edicao_video
 import flow_shopee_video as flow
 import interacoes_shopee_video as interacoes
+import narracao_shopee_video as narracao
 import pedidos_do_canal
 import postador_shopee_video as ps
 import registro_processos
@@ -1071,7 +1072,7 @@ COLUNAS = ("id", "id_video", "criado_em", "estado", "arquivo", "print", "link", 
            "falhas_ao_postar", "outras_capas", "recusadas", "outra_cor", "tirar", "trocado", "comentarios_proprios",
            "achado", "cor", "itens_do_video", "busca_do_link", "postar_agora_em", "letras", "valor", "edicao",
            "nova_versao", "versao_de", "no_app_em", "segundos_da_foto", "video_ia", "aprovado_por", "anuncios",
-           "assinatura")
+           "assinatura", "narracao")
 # Colunas que vieram depois da tabela: entram nas tabelas antigas sem perder nada.
 # rotulo_ia: vazio = o rótulo de IA desligado; com texto = ligado, e o texto é o que a IA viu.
 # mais_produtos: os produtos anexados além do do link (P59), [{nome, link, endereco}], na ordem do post.
@@ -1133,11 +1134,14 @@ COLUNAS = ("id", "id_video", "criado_em", "estado", "arquivo", "print", "link", 
 # que os dois são o mesmo (anuncios_do). O robô procura os produtos por ele (o refazer, o treino, os links).
 # assinatura: a assinatura da imagem do vídeo da fonte (videos.assinatura_do_video): o mesmo vídeo não volta, nem noutro
 # arquivo (P307). Vazia no vídeo de IA e nos de antes.
+# narracao: no vídeo sem fala, a vez dele na medição da narração por voz de IA (P355 1): "voz" (foi com a narração) ou
+# "musica" (foi sem ela, como antes); vazia no vídeo com fala, nos que ficaram fora da medição e nos de antes. O checkup
+# compara as visualizações pelos dois (visualizacoes_shopee_video.comparar_a_narracao).
 COLUNAS_NOVAS = ("fonte", "conferencia", "rotulo_ia", "mais_produtos", "itens", "capas", "chamada", "marca", "vistas",
                  "links_dos_produtos", "falhas_ao_postar", "outras_capas", "recusadas", "outra_cor", "tirar",
                  "trocado", "comentarios_proprios", "achado", "cor", "itens_do_video", "busca_do_link",
                  "postar_agora_em", "letras", "valor", "edicao", "nova_versao", "versao_de", "no_app_em",
-                 "segundos_da_foto", "video_ia", "aprovado_por", "anuncios", "assinatura")
+                 "segundos_da_foto", "video_ia", "aprovado_por", "anuncios", "assinatura", "narracao")
 
 
 def _criar_tabela(con):
@@ -4423,6 +4427,8 @@ PROCESSO_DO_VIDEO_DE_IA = "vídeo de IA do dia"
 # Quantos dos produtos que pagam mais vão à IA em cada tentativa, um por um, até ela achar a foto boa para o vídeo.
 FOTOS_PARA_A_IA = 5
 ROTULO_DO_VIDEO_DE_IA = "o vídeo foi feito por IA no Google Flow (o vídeo de IA do dia, P232 1)"
+# O vídeo com a narração por voz de IA (P355 1) tem uma voz sintética: vai com o Rótulo de IA ligado (P8).
+ROTULO_DA_NARRACAO = "a narração do vídeo é uma voz de IA (P355 1)"
 # O produto do vídeo de IA não depende dos vídeos da fonte (em 15/11, 9 dos próximos 10 do Viral eram de link de
 # vídeo, sem produto para escolher, e o dia ficou sem vídeo de IA). O robô pede à API de afiliado os produtos em
 # alta (ofertas_para_o_video_de_ia: os 100 primeiros); fica com os de nota NOTA_MINIMA_DO_VIDEO_DE_IA ou mais, que
@@ -8179,7 +8185,11 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
     miniatura, edicao = {}, {}
     como = copiar_para_o_rascunho(video, fonte, copia, nomes, alcool=textos.get("bebida_alcoolica", False),
                                   outras=outras, miniatura=miniatura, rotulo_de_ia=bool(rotulo_ia),
-                                  link_do_1o=links_conhecidos.get(nomes[0]) if nomes else None, edicao=edicao)
+                                  link_do_1o=links_conhecidos.get(nomes[0]) if nomes else None, edicao=edicao,
+                                  narrar=True)
+    if edicao.get("narracao") == narracao.COM_A_VOZ:
+        # A narração é uma voz sintética: o vídeo vai com o Rótulo de IA ligado (P8 e P355 1).
+        rotulo_ia = rotulo_ia or ROTULO_DA_NARRACAO
     # O de outra cor só vai com a foto dele na miniatura que troca: sem ela (sem a nossa
     # miniatura, ou sem tempo para a foto dele), sai antes de anexar. Ele já foi curtido e fica no
     # alto de Minhas Curtidas até o descurtir do fim: o anexar procura os outros abaixo dele.
@@ -8212,7 +8222,7 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
               mais_produtos=_mais_produtos(produtos[1:] if produtos else []),
               chamada="1" if edicao_video.COM_A_CHAMADA in (como or "") else "", cor=edicao.get("cor", ""),
               letras=edicao.get("letras", ""), edicao=edicao.get("guardado") or {},
-              segundos_da_foto=segundos_da_foto(edicao))
+              segundos_da_foto=segundos_da_foto(edicao), narracao=edicao.get("narracao", ""))
     ir_ao_perfil(d)
 
     # O vídeo na galeria com um nome só dele: o mais novo da galeria é o que vai no rascunho.
@@ -8324,7 +8334,7 @@ MOTIVO_SEM_AVISOS = "bebida alcoólica só vai com os avisos na capa, e a ediç�
 
 
 def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(), miniatura=None, rotulo_de_ia=False,
-                           link_do_1o=None, edicao=None):
+                           link_do_1o=None, edicao=None, narrar=False):
     """
     A cópia do vídeo que vai ao rascunho. Com a edição ligada, ela vai com o Editor 2: o vídeo
     original, sem cortes, com a foto do produto no começo, a miniatura e a seta (todos os vídeos
@@ -8347,7 +8357,10 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
     no Ver Produtos, o link curto do 1º produto trocado pelo da loja que paga mais (P57): a foto vem
     do anúncio dele, como no link de produto. edicao (dict) recebe em "cor" a cor em que a faixa da
     capa saiu (a do produto, P159 2, ou a 2ª cor ou o tom no lugar da que some na foto, P173 e P174 3;
-    "" com o laranja).
+    "" com o laranja). Com narrar=True (o rascunho de um vídeo da fonte), o vídeo sem fala, na vez da voz, vai com a
+    narração por voz de IA (P355 1: narracao.narrar_para_postar): o vídeo narrado entra na edição e no que o Editar ✏️
+    guarda no lugar do original, com o Rótulo de IA (a voz é sintética, P8), e edicao recebe em "narracao" a vez do
+    vídeo (narracao.COM_A_VOZ, narracao.SO_A_MUSICA ou "").
     Escolhas do Rafael (25/10, P37, depois da P38, P39 e "só vídeos editados"; 26/10, P43;
     28/10, Editor 2, P51): DECISOES.md, Shopee Vídeo.
     """
@@ -8370,24 +8383,42 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
     unboxing = (video.get("video_ia") or {}).get("estilo") == flow.ESTILO_DO_UNBOXING
     # Enquanto o cupom do vídeo vale, a chamada fala dele (P313 1).
     cupom = cupom_do_video()
-    motivo, como, detalhe = edicao_video.editar_para_postar(video["arquivo"], anuncio.get("foto"), copia,
-                                                            anuncio.get("nome", ""), avisos=alcool,
-                                                            outras_fotos=trocam, rotulo_de_ia=rotulo_de_ia,
-                                                            anotar=edicao,
-                                                            **({"musica_no_lugar": True} if unboxing else {}),
-                                                            **({"cupom": cupom} if cupom else {}))
-    # Com o Editor 1 o vídeo vai, mas conta como falha: o checkup mostra por que o Editor 2 não saiu.
-    so_com_o_editor_1 = como.startswith(edicao_video.SO_COM_O_EDITOR_1)
-    registro_processos.registrar(REGISTRO, PROCESSO_DA_EDICAO, "vídeo de lado" if motivo else como,
-                                 motivo or detalhe, ok=not motivo and not so_com_o_editor_1)
-    if motivo:
-        raise Parada(f"{MOTIVO_SEM_EDICAO} ({motivo})", do_video=motivo.startswith("a foto do anúncio"))
-    if miniatura is not None and anuncio.get("foto") and edicao_video.SEM_A_MINIATURA not in como:
-        miniatura["fotos"] = [anuncio["foto"]] + list(trocam)
-    if edicao is not None:
-        # O que o Editar ✏️ do rascunho precisa (P192 1; também no de Ver Produtos, P202 1).
-        edicao["guardado"] = guardar_para_o_editar(copia, video["arquivo"], anuncio.get("foto"), trocam,
-                                                   edicao.get("refazer"))
+    # Metade dos vídeos sem fala vai com a narração na voz de mulher, e a outra metade como antes, um e outro (P355 1).
+    narrado = None
+    if narrar and not alcool and not video.get("video_ia"):
+        caminho = os.path.splitext(copia)[0] + "_narrado.mp4"
+        vez = narracao.narrar_para_postar(video["arquivo"], anuncio.get("nome", ""), caminho)
+        if edicao is not None:
+            edicao["narracao"] = vez
+        if vez == narracao.COM_A_VOZ:
+            narrado, rotulo_de_ia = caminho, True
+    try:
+        motivo, como, detalhe = edicao_video.editar_para_postar(narrado or video["arquivo"], anuncio.get("foto"),
+                                                                copia, anuncio.get("nome", ""), avisos=alcool,
+                                                                outras_fotos=trocam, rotulo_de_ia=rotulo_de_ia,
+                                                                anotar=edicao,
+                                                                **({"musica_no_lugar": True} if unboxing else {}),
+                                                                **({"cupom": cupom} if cupom else {}))
+        # Com o Editor 1 o vídeo vai, mas conta como falha: o checkup mostra por que o Editor 2 não saiu.
+        so_com_o_editor_1 = como.startswith(edicao_video.SO_COM_O_EDITOR_1)
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_EDICAO, "vídeo de lado" if motivo else como,
+                                     motivo or detalhe, ok=not motivo and not so_com_o_editor_1)
+        if motivo:
+            raise Parada(f"{MOTIVO_SEM_EDICAO} ({motivo})", do_video=motivo.startswith("a foto do anúncio"))
+        if miniatura is not None and anuncio.get("foto") and edicao_video.SEM_A_MINIATURA not in como:
+            miniatura["fotos"] = [anuncio["foto"]] + list(trocam)
+        if edicao is not None:
+            # O que o Editar ✏️ do rascunho precisa (P192 1; também no de Ver Produtos, P202 1): o vídeo narrado,
+            # quando foi com a voz, que a edição refeita mantém.
+            edicao["guardado"] = guardar_para_o_editar(copia, narrado or video["arquivo"], anuncio.get("foto"), trocam,
+                                                       edicao.get("refazer"))
+    finally:
+        if narrado:
+            # O Editar ✏️ fica com a ligação dele no disco ({id}_original.mp4).
+            try:
+                os.remove(narrado)
+            except OSError:
+                pass
     return como
 
 

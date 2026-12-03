@@ -3,6 +3,7 @@ import io
 import json
 import os
 import random
+import shutil
 import time
 import unicodedata
 from datetime import datetime
@@ -2366,6 +2367,71 @@ def test_sem_o_editor_2_o_rascunho_vai_com_o_editor_1_e_o_registro_anota(monkeyp
                                                   "o Editor 2 não saiu: o ffmpeg falhou", 0)
 
 
+
+def test_o_video_sem_fala_na_vez_da_voz_vai_narrado_com_o_rotulo_de_ia(monkeypatch, tmp_path):
+    # Escolha do Rafael (03/12, P355 1): metade dos vídeos sem fala vai com a narração na voz de mulher. A voz é
+    # sintética: a edição sabe que o vídeo vai com o Rótulo de IA (P8), e o Editar ✏️ refaz a partir do narrado.
+    original, copia = str(tmp_path / "original.mp4"), str(tmp_path / "copia.mp4")
+    with open(original, "wb") as arquivo:
+        arquivo.write(b"original")
+    chamadas, rotulos, narrados, vezes = [], [], [], [robo.narracao.COM_A_VOZ, robo.narracao.SO_A_MUSICA]
+
+    def narrar_para_postar(video, nome, destino):
+        narrados.append((video, nome, destino))
+        vez = vezes.pop(0)
+        if vez == robo.narracao.COM_A_VOZ:
+            with open(destino, "wb") as arquivo:
+                arquivo.write(b"narrado")
+        return vez
+
+    monkeypatch.setattr(robo.narracao, "narrar_para_postar", narrar_para_postar)
+    monkeypatch.setattr(robo.ps, "anuncio_do_produto",
+                        lambda video: {"foto": b"\xff\xd8\xfffoto", "nome": VESTIDO, "preco": 59.9})
+    monkeypatch.setattr(robo.edicao_video, "editar_para_postar",
+                        _editar_para_postar(chamadas, rotulos=rotulos, refazer={"textos": {}}))
+    ativar(edicao_ligada=True)
+    video, edicao = {"arquivo": original, "link": LINK}, {}
+    robo.copiar_para_o_rascunho(video, "viral", copia, edicao=edicao, narrar=True)
+    narrado = str(tmp_path / "copia_narrado.mp4")
+    assert narrados == [(original, VESTIDO, narrado)]
+    assert [c[0] for c in chamadas] == [narrado] and rotulos == [True]
+    assert edicao["narracao"] == robo.narracao.COM_A_VOZ
+    # O Editar ✏️ guarda o vídeo narrado no lugar do original, e o narrado de passagem sai do disco.
+    with open(edicao["guardado"]["original"], "rb") as arquivo:
+        assert arquivo.read() == b"narrado"
+    assert not os.path.exists(narrado)
+    # Na vez da música, o vídeo vai como antes: o original, sem o rótulo.
+    edicao = {}
+    robo.copiar_para_o_rascunho(video, "viral", copia, edicao=edicao, narrar=True)
+    assert chamadas[-1][0] == original and rotulos[-1] is False
+    assert edicao["narracao"] == robo.narracao.SO_A_MUSICA
+    with open(edicao["guardado"]["original"], "rb") as arquivo:
+        assert arquivo.read() == b"original"
+    # Sem o pedido (o rascunho de antes), com a bebida alcoólica e no vídeo de IA do dia, a narração não entra.
+    robo.copiar_para_o_rascunho(video, "viral", copia)
+    robo.copiar_para_o_rascunho(video, "viral", copia, alcool=True, narrar=True)
+    robo.copiar_para_o_rascunho(dict(video, video_ia={"estilo": "propaganda_tv"}), "viral", copia, narrar=True)
+    assert len(narrados) == 2
+
+
+def test_o_video_narrado_vai_com_o_rotulo_ligado_e_o_rascunho_guarda_a_vez(monkeypatch, avisos, caminho_do_rascunho):
+    # Escolha do Rafael (03/12, P355 1): o rascunho do vídeo da fonte pede a narração; o narrado vai com o Rótulo
+    # de IA ligado no app (P8), e o rascunho guarda a vez dele para a medição das visualizações.
+    _fonte(monkeypatch)
+    ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
+    pedidos = []
+
+    def copiar_para_o_rascunho(video, fonte, copia, *args, **opcoes):
+        pedidos.append(opcoes.get("narrar"))
+        shutil.copyfile(video["arquivo"], copia)
+        opcoes["edicao"]["narracao"] = robo.narracao.COM_A_VOZ
+        return robo.edicao_video.COM_LEGENDAS
+    monkeypatch.setattr(robo, "copiar_para_o_rascunho", copiar_para_o_rascunho)
+    app = ComRotuloDeIA()
+    assert robo.rodada(d=app, agora=momento("2026-10-22 23:59")) == "rascunho salvo"
+    assert pedidos == [True] and app.rotulo
+    rascunho = robo.esperando_aprovacao()[0]
+    assert rascunho["rotulo_ia"] == robo.ROTULO_DA_NARRACAO and rascunho["narracao"] == robo.narracao.COM_A_VOZ
 
 def test_bebida_alcoolica_vai_com_a_capa_dos_avisos_e_sem_edicao_fica_de_lado(monkeypatch, tmp_path):
     # Escolha do Rafael (26/10, P43): o robô põe os avisos da Shopee na capa do vídeo. É o

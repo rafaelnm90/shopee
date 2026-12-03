@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 """
-A narração por voz de IA nos vídeos sem fala da Shopee Vídeo. Por enquanto, só as amostras da P353 1 (resposta do
-Rafael em 01/12/2026): 3 vídeos sem fala da Fonte dos Vídeos do robô, cada um com uma fala curta que a IA escreve
-vendo o vídeo (gancho, problema, solução e chamada, só com o que o vídeo e o nome do produto mostram, sem marca nem
-preço), narrada por uma voz grátis feita no próprio servidor (o Kokoro, de código aberto) em 2 vozes, de mulher e de
-homem, com a música ou o som do vídeo baixinho por baixo, e editada como os vídeos de sempre (o Editor 2, com a
-legenda da fala). Vão só ao privado do Rafael; nada muda no robô nem no modo assistente, e o celular não é usado.
+A narração por voz de IA nos vídeos sem fala da Shopee Vídeo: uma fala curta que a IA escreve vendo o vídeo (gancho,
+problema, solução e chamada, só com o que o vídeo e o nome do produto mostram, sem marca nem preço), narrada por uma
+voz grátis feita no próprio servidor (o Kokoro, de código aberto), com a música ou o som do vídeo baixinho por baixo,
+e editada como os vídeos de sempre (o Editor 2, com a legenda da fala).
+
+As amostras da P353 1 (resposta do Rafael em 01/12/2026): 3 vídeos sem fala da Fonte dos Vídeos do robô, cada um na
+voz de mulher e na de homem, só no privado do Rafael (fazer_as_amostras).
+
+Nos vídeos que vão ao ar, a P355 1 (03/12/2026): metade dos vídeos sem fala vai com a narração na voz de mulher, e a
+outra metade como antes, só com a música, um e outro, para o checkup comparar as visualizações (narrar_para_postar,
+que o rascunho do robô, robo_shopee_video.copiar_para_o_rascunho, e o modo assistente, assistente_shopee_video._editar,
+chamam antes da edição; no grupo dos amigos, não). A voz é sintética: no robô, o vídeo narrado vai com o Rótulo de IA
+ligado (P8), e no modo assistente a mensagem lembra o Rafael de ligá-lo.
 
 Usado pelo workflow video_ia.yml (só à mão):
     python3 narracao_shopee_video.py instalar   # o Kokoro no servidor (o pacote e o modelo), só o que falta
     python3 narracao_shopee_video.py amostras   # as 3 amostras no privado do Rafael
 
 O log do Actions é público: saem só estados e números; a fala, o produto e o vídeo vão só no privado.
-Decisão do Rafael (P353 1): DECISOES.md, Shopee Vídeo.
+Decisões do Rafael (P353 1 e P355 1): DECISOES.md, Shopee Vídeo.
 """
 import asyncio
 import importlib.util
@@ -26,12 +33,14 @@ import urllib.request
 import wave
 
 import db
+import registro_processos
 import videos
 
 PASTA = os.path.join(os.path.expanduser("~"), "shopee_video", "narracao")
 PASTA_DA_VOZ = os.path.join(os.path.expanduser("~"), "shopee_video", "voz")
 # O Kokoro (licença Apache 2.0): o modelo e as vozes nos arquivos oficiais do pacote kokoro-onnx. O pacote fica fora
-# do requirements.txt enquanto só as amostras o usam: o `instalar` o põe no venv do servidor.
+# do requirements.txt (o onnxruntime pesaria no CI e em cada deploy): o `instalar` o põe no venv do servidor, e sem ele
+# o vídeo da vez da voz vai sem ela, com o porquê no registro (SEM_A_VOZ_NO_SERVIDOR), que o checkup mostra.
 ENDERECO_DO_MODELO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 ARQUIVOS_DO_MODELO = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
 PACOTE = "kokoro-onnx>=0.4,<1"
@@ -63,6 +72,25 @@ VOLUME_DA_VOZ = -16.0
 VOLUME_DO_FUNDO = -30.0
 SUBIDA_MAXIMA = 20.0
 LIMITE_DA_LEGENDA = 1000
+
+# --- A narração nos vídeos que vão ao ar (P355 1) ---
+# Metade dos vídeos sem fala vai com a narração na voz de mulher (a maioria de quem compra é mulher) e a outra metade
+# como antes, só com a música (o vídeo com o som dele, sem fala, fica com o som), um e outro, pela vez na chave
+# CHAVE_DA_VEZ, que o robô e o modo assistente dividem. O rascunho do robô guarda a vez de cada vídeo (a coluna
+# narracao), e o checkup compara as visualizações dos dois grupos (visualizacoes_shopee_video.comparar_a_narracao):
+# com os números, o Rafael decide se a voz fica em todos. A vez da voz que falha volta para o vídeo sem fala seguinte.
+# Escolha do Rafael (03/12/2026, P355 1): DECISOES.md, Shopee Vídeo.
+NARRACAO_NOS_POSTS = True
+VOZ_DOS_POSTS = "mulher"
+CHAVE_DA_VEZ = "shopee_video_narracao"
+COM_A_VOZ, SO_A_MUSICA = "voz", "musica"
+# O registro de cada vídeo sem fala que vai ao ar (textos fixos: o checkup conta por eles).
+PROCESSO_DA_NARRACAO = "edição do vídeo: narração por voz de IA"
+NARRADO, NA_VEZ_DA_MUSICA, SEM_A_NARRACAO = "com a voz", "na vez da música", "a voz falhou"
+SEM_A_VOZ_NO_SERVIDOR = "a voz não está instalada no servidor"
+SEM_A_FALA_DA_IA = "a IA não escreveu a fala"
+FALA_QUE_NAO_CABE = "a fala não coube no vídeo"
+MISTURA_QUE_FALHOU = "a mistura da voz com o som falhou"
 
 PROMPT_DO_ROTEIRO = """Você é o locutor de vídeos curtos de achadinhos da Shopee, em português do Brasil.
 Veja o vídeo (ninguém fala nele) e escreva a fala de um locutor que vai narrar por cima dele.
@@ -325,14 +353,15 @@ def escolher_videos():
 
 def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta):
     """
-    (fala, [(rótulo, wav, segundos, velocidade)]) das vozes que cabem no vídeo: a fala da IA; se nem na
-    VELOCIDADE_MAXIMA ela cabe, uma mais curta (1 vez). (None, []) sem a fala.
+    (fala, [(rótulo, wav, segundos, velocidade)], "") das vozes que cabem no vídeo: a fala da IA; se nem na
+    VELOCIDADE_MAXIMA ela cabe, uma mais curta (1 vez). (None, [], porquê) sem a fala: SEM_A_FALA_DA_IA ou
+    FALA_QUE_NAO_CABE.
     """
     palavras = palavras_que_cabem(duracao)
     for _tentativa in range(2):
         fala = roteiro(video, nome, duracao, palavras)
         if contar_palavras(fala) < MINIMO_DE_PALAVRAS:
-            return None, []
+            return None, [], SEM_A_FALA_DA_IA
         gravadas, mais_longa = [], 0.0
         for rotulo, voz in vozes:
             wav = os.path.join(pasta, f"{rotulo}.wav")
@@ -345,11 +374,11 @@ def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta):
                 segundos = falar(kokoro, fala, voz, wav, velocidade)
             gravadas.append((rotulo, wav, segundos, velocidade))
         else:
-            return fala, gravadas
+            return fala, gravadas, ""
         # A fala não coube nem lida mais rápido: a IA escreve uma mais curta, na medida do que coube.
         cabe = tempo_para_a_voz(duracao) * VELOCIDADE_MAXIMA
         palavras = max(MINIMO_DE_PALAVRAS, int(contar_palavras(fala) * cabe / max(mais_longa, 0.1) * 0.9))
-    return None, []
+    return None, [], FALA_QUE_NAO_CABE
 
 
 def misturar(video, wav, destino, duracao, numero):
@@ -361,6 +390,110 @@ def misturar(video, wav, destino, duracao, numero):
                                  ganho(fundo, VOLUME_DO_FUNDO), musica=musica, com_som=com_som)
     feito = subprocess.run(comando, capture_output=True, timeout=300)
     return feito.returncode == 0 and os.path.exists(destino)
+
+
+# --- Nos vídeos que vão ao ar (P355 1) ---
+
+def tirar_a_vez():
+    """
+    A vez do vídeo sem fala que vai ao ar: COM_A_VOZ ou SO_A_MUSICA, um e outro, começando pela voz; a vez anda uma
+    casa. Sem o banco, a voz.
+    """
+    def andar(dados):
+        vez = dados.get("vez") if dados.get("vez") in (COM_A_VOZ, SO_A_MUSICA) else COM_A_VOZ
+        dados["vez"] = SO_A_MUSICA if vez == COM_A_VOZ else COM_A_VOZ
+        return vez
+    return db.atualizar_config(CHAVE_DA_VEZ, andar) or COM_A_VOZ
+
+
+def devolver_a_vez():
+    """A vez da voz que falhou volta: o próximo vídeo sem fala vai com ela."""
+    def voltar(dados):
+        dados["vez"] = COM_A_VOZ
+    db.atualizar_config(CHAVE_DA_VEZ, voltar)
+
+
+def misturar_para_postar(video, wav, destino, duracao, mudo):
+    """
+    O vídeo com a voz por cima do fundo baixinho, o fundo de como ele iria sem a voz: no mudo e no de som baixo demais
+    (edicao_video.baixinho_demais, P237 1), a música de fundo da vez (P55); senão, o som dele. False quando a mistura
+    falha ou o som dele não dá para medir (sem a medida, o fundo iria no volume cheio, por cima da voz).
+    """
+    import edicao_video
+    medido = None if mudo else videos.volume_do_som(video)
+    com_som = not mudo and not edicao_video.baixinho_demais(medido)
+    if com_som and medido is None:
+        return False
+    musica = None
+    if not com_som:
+        escolhida = edicao_video.musicas_de_fundo(video, forcar=True)[0]
+        musica = escolhida[1] if escolhida else None
+    fundo = medido if com_som else videos.volume_do_som(musica) if musica else None
+    comando = comando_da_mistura(video, wav, destino, duracao, ganho(videos.volume_do_som(wav), VOLUME_DA_VOZ),
+                                 ganho(fundo, VOLUME_DO_FUNDO), musica=musica, com_som=com_som)
+    try:
+        feito = subprocess.run(comando, capture_output=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return feito.returncode == 0 and os.path.exists(destino)
+
+
+def _narrar(video, nome, duracao, mudo, destino, pasta):
+    """(porquê, detalhe): "" e os números da fala com o vídeo narrado em destino; senão, o porquê fixo e ""."""
+    try:
+        kokoro = _kokoro()
+        vozes = [(rotulo, voz) for rotulo, voz in vozes_do_brasil(kokoro.get_voices()) if rotulo == VOZ_DOS_POSTS]
+    except Exception:
+        return SEM_A_VOZ_NO_SERVIDOR, ""
+    if not vozes:
+        return SEM_A_VOZ_NO_SERVIDOR, ""
+    fala, gravadas, porque = _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta)
+    if not fala:
+        return porque, ""
+    _rotulo, wav, segundos, velocidade = gravadas[0]
+    if not misturar_para_postar(video, wav, destino, duracao, mudo):
+        return MISTURA_QUE_FALHOU, ""
+    return "", (f"{contar_palavras(fala)} palavra(s) em {segundos:.0f} s de fala, num vídeo de {duracao:.0f} s, "
+                f"velocidade {velocidade:.2f}")
+
+
+def narrar_para_postar(video, nome, destino):
+    """
+    A narração no vídeo que vai ao ar (P355 1). No vídeo sem fala (o mudo, ou o que o reconhecimento de voz não ouve
+    ninguém falando: sem_fala), de DURACAO_MINIMA a DURACAO_MAXIMA s e com o nome do produto (nome), a vez
+    (tirar_a_vez) diz se ele vai com a voz: na vez dela, a IA escreve a fala vendo o vídeo, a voz de mulher a narra, e
+    o vídeo com a voz por cima do fundo baixinho fica em destino, para a edição de sempre (misturar_para_postar).
+    Devolve COM_A_VOZ (o vídeo narrado em destino), SO_A_MUSICA (o vídeo sem fala na vez da música, que vai como
+    antes) ou "" (fora da medição: com fala, sem saber se tem fala, fora da duração, sem o nome ou a voz que falhou,
+    que devolve a vez). O registro anota cada vídeo sem fala, com o porquê fixo da voz que falhou.
+    """
+    if not NARRACAO_NOS_POSTS or not nome or not video or not os.path.exists(video):
+        return ""
+    duracao = videos.duracao(video)
+    if not DURACAO_MINIMA <= duracao <= DURACAO_MAXIMA:
+        return ""
+    mudo = videos.mudo(video)
+    if not mudo and not sem_fala(video):
+        return ""
+    if tirar_a_vez() != COM_A_VOZ:
+        registro_processos.registrar("shopee_video", PROCESSO_DA_NARRACAO, NA_VEZ_DA_MUSICA, "", ok=None)
+        return SO_A_MUSICA
+    pasta = os.path.splitext(destino)[0] + "_voz"
+    try:
+        os.makedirs(pasta, exist_ok=True)
+        porque, detalhe = _narrar(video, nome, duracao, mudo, destino, pasta)
+    except Exception as e:
+        porque, detalhe = f"erro ({type(e).__name__})", ""
+    finally:
+        shutil.rmtree(pasta, ignore_errors=True)
+    if porque:
+        devolver_a_vez()
+        if os.path.exists(destino):
+            os.remove(destino)
+        registro_processos.registrar("shopee_video", PROCESSO_DA_NARRACAO, SEM_A_NARRACAO, porque, ok=False)
+        return ""
+    registro_processos.registrar("shopee_video", PROCESSO_DA_NARRACAO, NARRADO, detalhe, ok=True)
+    return COM_A_VOZ
 
 
 def fazer_as_amostras():
@@ -390,7 +523,7 @@ def fazer_as_amostras():
         pasta = os.path.join(PASTA, f"amostra_{numero}")
         os.makedirs(pasta, exist_ok=True)
         try:
-            fala, gravadas = _falas_que_cabem(kokoro, vozes, arquivo, nome, duracao, pasta)
+            fala, gravadas, _porque = _falas_que_cabem(kokoro, vozes, arquivo, nome, duracao, pasta)
             if not fala:
                 print(f"Amostra {numero}: vídeo de {duracao:.0f} s, sem uma fala que caiba")
                 continue
