@@ -7330,3 +7330,65 @@ def test_as_respostas_abertas_entre_comentarios_ja_lidos_entram_no_lugar_delas()
     # Um comentário (não resposta) fora do lugar não entra no meio: fica no fim, como antes.
     assert cursos_robo.juntar_os_comentarios(lidos, ["Comentário 3.", "Outro.", "Comentário 4 co"]) == (
         lidos + ["Comentário 3.", "Outro.", "Comentário 4 co"])
+
+
+def _tela_de_uma_aula(titulo, proximo):
+    """A página de uma aula no Chrome: o título embaixo do player e a barra do Próximo."""
+    return ('<hierarchy rotation="0"><node class="android.webkit.WebView" resource-id="" text="" content-desc="" '
+            'bounds="[0,267][1080,2394]">'
+            f'<node class="android.widget.TextView" resource-id="" clickable="false" text="{titulo}" '
+            'content-desc="" bounds="[42,1196][1021,1246]" />'
+            '<node class="android.widget.Button" resource-id="" clickable="true" content-desc="" '
+            f'text="Próximo: {proximo} Próxima aula:" bounds="[0,2175][1080,2394]" /></node></hierarchy>')
+
+
+class _CelularNaAula:
+    def __init__(self, xml):
+        self.xml = xml
+        self.toques = []
+
+    def dump_hierarchy(self):
+        return self.xml
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+
+
+# Duas aulas de mesmo nome no fim de cada módulo, como no site.
+AULAS_COM_NOME_REPETIDO = [{"nome": nome, "aula": str(500 + indice), "modulo": "Módulo"} for indice, nome in
+                           enumerate(["Abertura", "Tarefa", "Fim do módulo", "Abertura de novo", "Outra tarefa",
+                                      "Fim do módulo"])]
+
+
+def test_a_vez_que_comeca_com_a_de_antes_na_tela_segue_dela_sem_a_lista(monkeypatch):
+    # De 01/12 a 02/12/2026, cada vez nova ia à lista buscar a de antes, já na tela, e a lista, rolada abaixo do módulo
+    # dela, não voltava: 84 vezes seguidas na mesma aula.
+    monkeypatch.setattr(cursos_robo, "lista_do_curso", lambda posicao, mapa=None: AULAS_COM_NOME_REPETIDO)
+    monkeypatch.setattr(cursos_robo, "abrir_pela_lista", lambda *a, **k: pytest.fail("foi buscar a aula na lista"))
+    pausados = []
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa: pausados.append(True))
+    d = _CelularNaAula(_tela_de_uma_aula("Outra tarefa", "Fim do módulo"))
+    assert cursos_robo._aula_de_antes_na_tela(d, 2, 6, None, lambda segundos: None) == ((2, 5), "")
+    assert d.toques == [] and pausados == [True]
+
+
+def test_a_aula_de_mesmo_nome_de_outro_modulo_nao_passa_pela_de_antes(monkeypatch):
+    monkeypatch.setattr(cursos_robo, "lista_do_curso", lambda posicao, mapa=None: AULAS_COM_NOME_REPETIDO)
+    pedidas = []
+    monkeypatch.setattr(cursos_robo, "abrir_pela_lista",
+                        lambda d, posicao, numero, pausa, **k: (pedidas.append(numero), (True, ""))[1])
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa: None)
+    # Na tela, a 2ª, cujo Próximo é a 3ª, de mesmo nome que a 6ª, a da vez: o título não é o da 5ª, e ela vem pela lista.
+    d = _CelularNaAula(_tela_de_uma_aula("Tarefa", "Fim do módulo"))
+    assert not cursos_robo.a_de_antes_na_tela(d, 2, 6, lambda segundos: None)
+    assert cursos_robo.a_de_antes_na_tela(d, 2, 3, lambda segundos: None)
+    assert cursos_robo._aula_de_antes_na_tela(d, 2, 6, None, lambda segundos: None) == ((2, 5), "")
+    assert pedidas == [5]
+
+
+def test_sem_o_proximo_ou_na_1a_aula_a_de_antes_nao_esta_na_tela(monkeypatch):
+    monkeypatch.setattr(cursos_robo, "lista_do_curso", lambda posicao, mapa=None: AULAS_COM_NOME_REPETIDO)
+    sem_o_proximo = _CelularNaAula(_tela_de_uma_aula("Outra tarefa", "Fim do módulo").replace("Próximo: ", "Ver "))
+    assert not cursos_robo.a_de_antes_na_tela(sem_o_proximo, 2, 6, lambda segundos: None)
+    assert not cursos_robo.a_de_antes_na_tela(_CelularNaAula(_tela_de_uma_aula("Abertura", "Tarefa")), 2, 1,
+                                              lambda segundos: None)

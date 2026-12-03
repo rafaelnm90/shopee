@@ -2226,6 +2226,24 @@ def na_aula(d, posicao, numero, pausa):
     return _mostra_a_seguinte(tela, _seguinte_na_lista(lista, int(numero)))
 
 
+def _com_o_titulo(xml, nome):
+    """A página mostra o nome da aula como texto solto (o título embaixo do player, fora do Próximo)?"""
+    return bool(nome) and any(no["texto"] == nome and not no["clicavel"] for no in _nos(xml))
+
+
+def a_de_antes_na_tela(d, posicao, numero, pausa):
+    """
+    A página na tela já é a da aula numero - 1, a de antes da da vez? Pelo título dela e pelo Próximo com a da vez: os
+    dois nomes, para não passar por ela a aula de mesmo nome de outro módulo (a do fim de cada módulo, que se repete).
+    """
+    lista = lista_do_curso(posicao)
+    if not 2 <= int(numero) <= len(lista):
+        return False
+    tela, _ponto = proximo_na_tela(d, pausa)
+    return (_mostra_a_seguinte(tela, _seguinte_na_lista(lista, int(numero) - 1))
+            and _com_o_titulo(tela, lista[int(numero) - 2]["nome"]))
+
+
 # A aula aberta pela lista fica com a página rolada lá embaixo, na lista, e o player sai da tela e da leitura dela. Ela
 # sobe meia tela por vez, com o dedo para baixo, e para assim que o alto da aula aparece: na videoaula (a da lista com a
 # duração), o player inteiro, pelo play do meio dele (o vídeo pausado antes), a meia altura do player abaixo do alto da
@@ -6645,7 +6663,10 @@ def _aula_de_antes_na_tela(d, posicao, numero, aberta, pausa, vigiar=None):
     Antes da gravação, com o celular mudo e sem o gravador: a da vez (da 2ª em diante) abre pelo Próximo da de antes,
     que vem pela lista quando a página não é ela; a 1ª do curso, pela lista de uma aula do curso, que vem pelo endereço
     guardado (o login que a sessão vencida pede fica fora da gravação). aberta: a aula na tela, (posição, número), ou
-    (posição, None) numa aula do curso de número que a noite não sabe. Devolve (a aula na tela ou None, o porquê).
+    (posição, None) numa aula do curso de número que a noite não sabe. A vez que começa (aberta None) com a página da de
+    antes já na tela, a que a vez anterior deixou, segue dela sem a lista (a_de_antes_na_tela): o site pode deixar a
+    caixa da lista rolada abaixo do módulo da aula, de onde ela não volta (de 01/12 a 02/12/2026, 84 vezes seguidas na
+    mesma aula, até o site mudar a página). Devolve (a aula na tela ou None, o porquê).
     """
     if numero == 1:
         if aberta and aberta[0] == posicao:
@@ -6655,6 +6676,9 @@ def _aula_de_antes_na_tela(d, posicao, numero, aberta, pausa, vigiar=None):
         return ((posicao, None), "") if tipo else (None, porque)
     if aberta == (posicao, numero - 1) and na_aula(d, posicao, numero - 1, pausa):
         return aberta, ""
+    if aberta != (posicao, numero - 1) and a_de_antes_na_tela(d, posicao, numero, pausa):
+        pausar_o_que_toca(d, pausa)
+        return (posicao, numero - 1), ""
     ok, porque = abrir_pela_lista(d, posicao, numero - 1, pausa, no_curso=bool(aberta) and aberta[0] == posicao,
                                   vigiar=vigiar)
     pausar_o_que_toca(d, pausa)
