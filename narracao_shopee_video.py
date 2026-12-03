@@ -1,0 +1,435 @@
+#!/usr/bin/env python3
+"""
+A narração por voz de IA nos vídeos sem fala da Shopee Vídeo. Por enquanto, só as amostras da P353 1 (resposta do
+Rafael em 01/12/2026): 3 vídeos sem fala da Fonte dos Vídeos do robô, cada um com uma fala curta que a IA escreve
+vendo o vídeo (gancho, problema, solução e chamada, só com o que o vídeo e o nome do produto mostram, sem marca nem
+preço), narrada por uma voz grátis feita no próprio servidor (o Kokoro, de código aberto) em 2 vozes, de mulher e de
+homem, com a música ou o som do vídeo baixinho por baixo, e editada como os vídeos de sempre (o Editor 2, com a
+legenda da fala). Vão só ao privado do Rafael; nada muda no robô nem no modo assistente, e o celular não é usado.
+
+Usado pelo workflow video_ia.yml (só à mão):
+    python3 narracao_shopee_video.py instalar   # o Kokoro no servidor (o pacote e o modelo), só o que falta
+    python3 narracao_shopee_video.py amostras   # as 3 amostras no privado do Rafael
+
+O log do Actions é público: saem só estados e números; a fala, o produto e o vídeo vão só no privado.
+Decisão do Rafael (P353 1): DECISOES.md, Shopee Vídeo.
+"""
+import asyncio
+import importlib.util
+import logging
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.request
+import wave
+
+import db
+import videos
+
+PASTA = os.path.join(os.path.expanduser("~"), "shopee_video", "narracao")
+PASTA_DA_VOZ = os.path.join(os.path.expanduser("~"), "shopee_video", "voz")
+# O Kokoro (licença Apache 2.0): o modelo e as vozes nos arquivos oficiais do pacote kokoro-onnx. O pacote fica fora
+# do requirements.txt enquanto só as amostras o usam: o `instalar` o põe no venv do servidor.
+ENDERECO_DO_MODELO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+ARQUIVOS_DO_MODELO = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
+PACOTE = "kokoro-onnx>=0.4,<1"
+# Abaixo disto livre no disco, o modelo não é baixado: o servidor não pode lotar (pedido do Rafael).
+LIVRE_PARA_BAIXAR = 3 * 1024 ** 3
+IDIOMA = "pt-br"
+# As vozes do português do Brasil do Kokoro (pf_ de mulher, pm_ de homem); sem a da lista, a 1ª do mesmo tipo.
+VOZES = (("mulher", "pf_dora"), ("homem", "pm_alex"))
+FRASE_DO_TESTE = "Teste da voz para os vídeos da Shopee."
+
+AMOSTRAS = 3
+# Quantos vídeos da fonte o robô olha até achar as 3 amostras (cada um passa pelo reconhecimento de voz).
+VIDEOS_OLHADOS = 20
+DURACAO_MINIMA, DURACAO_MAXIMA = 6.0, 45.0
+# O reconhecimento de voz que ouve até isto num vídeo sem fala ouviu ruído, não alguém falando.
+PALAVRAS_DE_RUIDO = 2
+
+# O tamanho da fala: o locutor lê umas 2,3 palavras por segundo; a voz começa um pouco depois do começo e acaba
+# antes do fim do vídeo.
+PALAVRAS_POR_SEGUNDO = 2.3
+COMECO_DA_VOZ = 0.4
+SOBRA_NO_FIM = 0.6
+MINIMO_DE_PALAVRAS, MAXIMO_DE_PALAVRAS = 8, 60
+# A fala que passa um pouco do vídeo é lida mais rápido, até isto; passando, a IA escreve uma mais curta (1 vez).
+VELOCIDADE_MAXIMA = 1.2
+# A voz no volume das nossas músicas (edicao_video.VOLUME_DAS_MUSICAS) e o fundo (a música ou o som do vídeo) bem
+# mais baixo, para a fala ficar clara.
+VOLUME_DA_VOZ = -16.0
+VOLUME_DO_FUNDO = -30.0
+SUBIDA_MAXIMA = 20.0
+LIMITE_DA_LEGENDA = 1000
+
+PROMPT_DO_ROTEIRO = """Você é o locutor de vídeos curtos de achadinhos da Shopee, em português do Brasil.
+Veja o vídeo (ninguém fala nele) e escreva a fala de um locutor que vai narrar por cima dele.
+
+O produto: {nome}
+O vídeo tem {segundos} segundos, e a fala tem de caber nele: no máximo {palavras} palavras.
+
+A fala segue esta ordem, como um texto corrido, sem títulos nem números:
+1. gancho: uma frase curta que prende quem está rolando o feed (uma pergunta ou uma situação do dia a dia);
+2. problema: o incômodo do dia a dia que o produto resolve;
+3. solução: o produto e o que o vídeo mostra dele;
+4. chamada: termine com "Toque no produto aqui embaixo."
+
+Regras:
+- Só o que o vídeo e o nome do produto mostram: nada de medida, material, duração, resultado ou garantia que não
+apareça.
+- Sem preço, desconto, frete, cupom ou promoção.
+- Sem marca, nome de loja, personagem, time ou pessoa famosa: use o nome genérico do produto.
+- Sem exagero nem promessa (nada de "o melhor do mundo", "garantido" ou "milagroso").
+- Fala natural, de pessoa para pessoa, com frases curtas, e os números por extenso.
+- Sem emoji, hashtag, aspas, travessão ou lista: só o texto que o locutor vai ler.
+- Siga as diretrizes da Shopee Vídeo abaixo.
+
+Diretrizes da Shopee Vídeo:
+{diretrizes}
+
+Responda só com a fala."""
+
+_MARCAS_DAS_PARTES = re.compile(r"^\s*(?:(?:\d+\s*[.)-]|[-*•])\s*)?(?:(?:gancho|problema|solu[çc][ãa]o|chamada)\s*:\s*)?",
+                                re.I)
+_EMOJIS = re.compile("[☀-➿\U0001f000-\U0001faff️‍]")
+
+
+def limpar_a_fala(texto):
+    """A fala da IA só com o que o locutor lê: numa linha, sem as marcas das partes, aspas, emojis e hashtags."""
+    if not texto:
+        return ""
+    linhas = (_MARCAS_DAS_PARTES.sub("", linha).strip() for linha in str(texto).splitlines())
+    texto = " ".join(linha for linha in linhas if linha)
+    texto = re.sub(r"#\w+", "", texto)
+    texto = _EMOJIS.sub("", texto)
+    texto = re.sub(r"[\"“”*_~`]", "", texto)
+    texto = re.sub(r"\s*[—–]\s*", ", ", texto)
+    return re.sub(r"\s+", " ", texto).strip(" ,")
+
+
+def contar_palavras(texto):
+    return len((texto or "").split())
+
+
+def palavras_que_cabem(duracao):
+    """Quantas palavras a fala tem, no máximo, para caber no vídeo de `duracao` segundos."""
+    livre = max(0.0, duracao - COMECO_DA_VOZ - SOBRA_NO_FIM)
+    return max(MINIMO_DE_PALAVRAS, min(MAXIMO_DE_PALAVRAS, int(livre * PALAVRAS_POR_SEGUNDO)))
+
+
+def tempo_para_a_voz(duracao):
+    """Os segundos em que a voz cabe no vídeo de `duracao` segundos."""
+    return max(0.0, duracao - COMECO_DA_VOZ - SOBRA_NO_FIM)
+
+
+def velocidade_que_cabe(segundos_da_fala, duracao):
+    """
+    A velocidade para a fala de `segundos_da_fala` caber no vídeo: 1.0 quando já cabe; até VELOCIDADE_MAXIMA quando
+    passa um pouco; None quando nem assim cabe (a IA escreve uma fala mais curta).
+    """
+    cabe = tempo_para_a_voz(duracao)
+    if segundos_da_fala <= cabe:
+        return 1.0
+    if cabe <= 0:
+        return None
+    velocidade = round(segundos_da_fala / cabe + 0.01, 2)
+    return velocidade if velocidade <= VELOCIDADE_MAXIMA else None
+
+
+def vozes_do_brasil(disponiveis):
+    """(rótulo, voz) das vozes de VOZES que o modelo tem; sem uma, a 1ª do Brasil do mesmo tipo (pf_ ou pm_)."""
+    disponiveis = sorted(disponiveis or ())
+    escolhidas = []
+    for rotulo, voz in VOZES:
+        if voz in disponiveis:
+            escolhidas.append((rotulo, voz))
+            continue
+        outra = next((nome for nome in disponiveis if nome.startswith(voz[:3])), None)
+        if outra:
+            escolhidas.append((rotulo, outra))
+    return escolhidas
+
+
+def ganho(medido, alvo):
+    """Quantos dB o som medido (LUFS) sobe ou desce até o alvo, subindo no máximo SUBIDA_MAXIMA; 0 sem a medida."""
+    if medido is None:
+        return 0.0
+    return round(min(alvo - medido, SUBIDA_MAXIMA), 1)
+
+
+def comando_da_mistura(video, fala, destino, duracao, ganho_da_voz, ganho_do_fundo=0.0, musica=None, com_som=False):
+    """
+    O ffmpeg que põe a voz (começando em COMECO_DA_VOZ) por cima do fundo baixinho: o próprio som do vídeo (com_som)
+    ou, no vídeo mudo, a música (em volta, do começo ao fim); a imagem vai copiada, e tudo é cortado na duração do
+    vídeo.
+    """
+    atraso = int(COMECO_DA_VOZ * 1000)
+    entradas = ["-i", video, "-i", fala]
+    filtros = [f"[1:a]adelay={atraso}|{atraso},volume={ganho_da_voz:.1f}dB[voz]"]
+    if com_som:
+        filtros.append(f"[0:a]volume={ganho_do_fundo:.1f}dB[fundo]")
+    elif musica:
+        entradas += ["-stream_loop", "-1", "-i", musica]
+        filtros.append(f"[2:a]volume={ganho_do_fundo:.1f}dB[fundo]")
+    if com_som or musica:
+        filtros.append("[voz][fundo]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,"
+                       "alimiter=limit=0.95[som]")
+    else:
+        filtros.append("[voz]apad,alimiter=limit=0.95[som]")
+    return (["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *entradas, "-filter_complex", ";".join(filtros),
+             "-map", "0:v:0", "-map", "[som]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+             "-t", f"{duracao:.2f}", "-movflags", "+faststart", destino])
+
+
+def legenda_da_amostra(numero, total, rotulo, fala, nome, link):
+    """A legenda do vídeo no privado do Rafael: qual amostra e voz, o que a voz fala, o produto e o link."""
+    cabecalho = f"🎙️ Amostra {numero} de {total} da narração por voz de IA (P353), voz de {rotulo}."
+    rodape = "\n\n".join(parte for parte in (f"Produto: {nome}" if nome else "", link or "") if parte)
+    sobra = LIMITE_DA_LEGENDA - len(cabecalho) - len(rodape) - 40
+    corpo = fala if len(fala) <= sobra else fala[:max(0, sobra - 1)].rstrip() + "…"
+    return f"{cabecalho}\n\nO que a voz fala: {corpo}" + (f"\n\n{rodape}" if rodape else "")
+
+
+def musica_da_amostra(numero):
+    """A música de fundo da amostra no vídeo mudo: uma das nossas, uma diferente em cada amostra, sem mexer na vez
+    das músicas do robô."""
+    import edicao_video
+    _nome, arquivo = edicao_video.MUSICAS[(numero - 1) % len(edicao_video.MUSICAS)]
+    return os.path.join(edicao_video.PASTA_DA_MIDIA, arquivo)
+
+
+# --- O que roda no servidor ---
+
+def _kokoro():
+    from kokoro_onnx import Kokoro
+    modelo, vozes = (os.path.join(PASTA_DA_VOZ, nome) for nome in ARQUIVOS_DO_MODELO)
+    return Kokoro(modelo, vozes)
+
+
+def gravar_wav(amostras, taxa, destino):
+    """O som (números de -1 a 1) num .wav de 16 bits; devolve a duração em segundos."""
+    import numpy
+    pcm = (numpy.clip(numpy.asarray(amostras, dtype="float32"), -1.0, 1.0) * 32767).astype("<i2").tobytes()
+    with wave.open(destino, "wb") as arquivo:
+        arquivo.setnchannels(1)
+        arquivo.setsampwidth(2)
+        arquivo.setframerate(int(taxa))
+        arquivo.writeframes(pcm)
+    return len(pcm) / 2 / float(taxa)
+
+
+def falar(kokoro, texto, voz, destino, velocidade=1.0):
+    amostras, taxa = kokoro.create(texto, voice=voz, speed=velocidade, lang=IDIOMA)
+    return gravar_wav(amostras, taxa, destino)
+
+
+def instalar():
+    """O pacote kokoro-onnx no venv e o modelo em PASTA_DA_VOZ, só o que falta; no fim, cada voz fala uma frase."""
+    if importlib.util.find_spec("kokoro_onnx"):
+        print("Pacote da voz: já instalado")
+    else:
+        feito = subprocess.run([sys.executable, "-m", "pip", "install", "-q", PACOTE], capture_output=True,
+                               timeout=1200)
+        print(f"Pacote da voz: {'instalado' if feito.returncode == 0 else f'falhou (código {feito.returncode})'}")
+        if feito.returncode != 0:
+            return 1
+    os.makedirs(PASTA_DA_VOZ, exist_ok=True)
+    for nome in ARQUIVOS_DO_MODELO:
+        caminho = os.path.join(PASTA_DA_VOZ, nome)
+        if os.path.exists(caminho) and os.path.getsize(caminho) > 1_000_000:
+            print(f"{nome}: já baixado ({os.path.getsize(caminho) // 1_000_000} MB)")
+            continue
+        if shutil.disk_usage(PASTA_DA_VOZ).free < LIVRE_PARA_BAIXAR:
+            print(f"{nome}: não baixado (menos de {LIVRE_PARA_BAIXAR // 1024 ** 3} GB livres no disco)")
+            return 1
+        parcial = caminho + ".baixando"
+        try:
+            urllib.request.urlretrieve(ENDERECO_DO_MODELO + nome, parcial)
+        except Exception as e:
+            print(f"{nome}: não baixado ({type(e).__name__})")
+            return 1
+        os.replace(parcial, caminho)
+        print(f"{nome}: baixado ({os.path.getsize(caminho) // 1_000_000} MB)")
+    kokoro = _kokoro()
+    vozes = vozes_do_brasil(kokoro.get_voices())
+    os.makedirs(PASTA, exist_ok=True)
+    for rotulo, voz in vozes:
+        destino = os.path.join(PASTA, f"teste_{rotulo}.wav")
+        segundos = falar(kokoro, FRASE_DO_TESTE, voz, destino)
+        os.remove(destino)
+        print(f"Voz de {rotulo}: a frase do teste em {segundos:.1f} s")
+    print(f"Vozes do Brasil no modelo: {len(vozes)} de {len(VOZES)}")
+    return 0 if len(vozes) == len(VOZES) else 1
+
+
+def sem_fala(arquivo):
+    """O vídeo em que ninguém fala (pelo reconhecimento de voz); False quando não deu para ouvir."""
+    palavras = videos.palavras_faladas(arquivo)
+    return palavras is not None and len(palavras) <= PALAVRAS_DE_RUIDO
+
+
+def roteiro(video, nome, duracao, palavras):
+    """A fala que a IA escreve vendo o vídeo, com no máximo `palavras` palavras; "" sem a resposta."""
+    import api_gemini
+    import assistente_shopee_video as assistente
+    pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)),
+                                      palavras=palavras, diretrizes=assistente.ler_diretrizes())
+    try:
+        resposta = asyncio.run(api_gemini.analisar_video_gemini(video, pedido))
+    except Exception:
+        resposta = None
+    return limpar_a_fala(resposta or "")
+
+
+def _candidatos():
+    """Os vídeos da Fonte dos Vídeos do robô que ainda não foram usados, do mais novo para o mais velho."""
+    import assistente_shopee_video as assistente
+    fonte = (db.ler_config("shopee_video", {}) or {}).get("fonte") or assistente.FONTE_PADRAO
+    return assistente.candidatos_nao_usados(fonte)
+
+
+def _produto(link):
+    """(nome, foto em bytes, link do anúncio) do produto do link do vídeo; None sem o produto ou sem a foto."""
+    import assistente_shopee_video as assistente
+    import postador_shopee_video as ps
+    try:
+        produtos, destino = asyncio.run(assistente.produtos_do_link(link))
+        foto = ps.baixar_foto(produtos[0].get("imagem")) if produtos else None
+    except Exception:
+        return None
+    if not produtos or not foto:
+        return None
+    return produtos[0].get("nome") or "", foto, destino
+
+
+def escolher_videos():
+    """Até AMOSTRAS vídeos sem fala da fonte, com o produto e a foto: [(arquivo, duração, (nome, foto, link))]."""
+    escolhidos, olhados = [], 0
+    for _id, arquivo, link, _legenda in _candidatos():
+        if len(escolhidos) >= AMOSTRAS or olhados >= VIDEOS_OLHADOS:
+            break
+        if not arquivo or not link or not os.path.exists(arquivo) or not arquivo.lower().endswith(".mp4"):
+            continue
+        duracao = videos.duracao(arquivo)
+        if not DURACAO_MINIMA <= duracao <= DURACAO_MAXIMA:
+            continue
+        olhados += 1
+        produto = _produto(link)
+        if produto and sem_fala(arquivo):
+            escolhidos.append((arquivo, duracao, produto))
+    print(f"Vídeos olhados: {olhados}; sem fala e com o produto: {len(escolhidos)}")
+    return escolhidos
+
+
+def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta):
+    """
+    (fala, [(rótulo, wav, segundos, velocidade)]) das vozes que cabem no vídeo: a fala da IA; se nem na
+    VELOCIDADE_MAXIMA ela cabe, uma mais curta (1 vez). (None, []) sem a fala.
+    """
+    palavras = palavras_que_cabem(duracao)
+    for _tentativa in range(2):
+        fala = roteiro(video, nome, duracao, palavras)
+        if contar_palavras(fala) < MINIMO_DE_PALAVRAS:
+            return None, []
+        gravadas, mais_longa = [], 0.0
+        for rotulo, voz in vozes:
+            wav = os.path.join(pasta, f"{rotulo}.wav")
+            segundos = falar(kokoro, fala, voz, wav)
+            velocidade = velocidade_que_cabe(segundos, duracao)
+            mais_longa = max(mais_longa, segundos)
+            if velocidade is None:
+                break
+            if velocidade != 1.0:
+                segundos = falar(kokoro, fala, voz, wav, velocidade)
+            gravadas.append((rotulo, wav, segundos, velocidade))
+        else:
+            return fala, gravadas
+        # A fala não coube nem lida mais rápido: a IA escreve uma mais curta, na medida do que coube.
+        cabe = tempo_para_a_voz(duracao) * VELOCIDADE_MAXIMA
+        palavras = max(MINIMO_DE_PALAVRAS, int(contar_palavras(fala) * cabe / max(mais_longa, 0.1) * 0.9))
+    return None, []
+
+
+def misturar(video, wav, destino, duracao, numero):
+    """O vídeo com a voz por cima e o fundo baixinho (o som do vídeo ou, no mudo, a música da amostra)."""
+    com_som = not videos.mudo(video)
+    musica = None if com_som else musica_da_amostra(numero)
+    fundo = videos.volume_do_som(video if com_som else musica)
+    comando = comando_da_mistura(video, wav, destino, duracao, ganho(videos.volume_do_som(wav), VOLUME_DA_VOZ),
+                                 ganho(fundo, VOLUME_DO_FUNDO), musica=musica, com_som=com_som)
+    feito = subprocess.run(comando, capture_output=True, timeout=300)
+    return feito.returncode == 0 and os.path.exists(destino)
+
+
+def fazer_as_amostras():
+    """As AMOSTRAS amostras, cada uma nas 2 vozes, no privado do Rafael; o log só com números."""
+    import avisar_rafael
+    import edicao_video
+    try:
+        kokoro = _kokoro()
+    except Exception as e:
+        print(f"A voz não abriu ({type(e).__name__}): rode antes a ação narracao-instalar")
+        return 1
+    vozes = vozes_do_brasil(kokoro.get_voices())
+    if len(vozes) < len(VOZES):
+        print(f"Vozes do Brasil no modelo: {len(vozes)} de {len(VOZES)}")
+        return 1
+    escolhidos = escolher_videos()
+    if not escolhidos:
+        print("Nenhum vídeo sem fala com o produto na fonte agora")
+        return 1
+    avisar_rafael.mandar_texto(
+        f"🎙️ As amostras da narração por voz de IA (P353): {len(escolhidos)} vídeo(s) sem fala da Fonte dos Vídeos, "
+        "cada um com a voz de mulher e a de homem, feitas aqui no servidor, de graça (o Kokoro, de código aberto). "
+        "A fala é da IA, vendo o vídeo, e a música ou o som do vídeo ficam baixinho por baixo. Nada mudou no robô: "
+        "depois me diga, na conversa, se a narração entra nos vídeos sem fala e com qual voz.")
+    mandados = 0
+    for numero, (arquivo, duracao, (nome, foto, link)) in enumerate(escolhidos, start=1):
+        pasta = os.path.join(PASTA, f"amostra_{numero}")
+        os.makedirs(pasta, exist_ok=True)
+        try:
+            fala, gravadas = _falas_que_cabem(kokoro, vozes, arquivo, nome, duracao, pasta)
+            if not fala:
+                print(f"Amostra {numero}: vídeo de {duracao:.0f} s, sem uma fala que caiba")
+                continue
+            partes = []
+            for rotulo, wav, segundos, velocidade in gravadas:
+                narrado = os.path.join(pasta, f"{rotulo}_narrado.mp4")
+                editado = os.path.join(pasta, f"{rotulo}_editado.mp4")
+                if not misturar(arquivo, wav, narrado, duracao, numero):
+                    partes.append(f"{rotulo}: a mistura falhou")
+                    continue
+                motivo, _como, _detalhe = edicao_video.editar_para_postar(narrado, foto, editado, nome)
+                final = editado if not motivo and os.path.exists(editado) else narrado
+                legenda = legenda_da_amostra(numero, len(escolhidos), rotulo, fala, nome, link)
+                foi = avisar_rafael.mandar_video(final, legenda)
+                mandados += bool(foi)
+                partes.append(f"{rotulo}: {segundos:.1f} s, velocidade {velocidade:.2f}, "
+                              f"{'editado' if final == editado else 'sem a edição'}, "
+                              f"{'mandado' if foi else 'não mandado'}")
+            print(f"Amostra {numero}: vídeo de {duracao:.0f} s, fala de {contar_palavras(fala)} palavras; "
+                  + "; ".join(partes))
+        finally:
+            shutil.rmtree(pasta, ignore_errors=True)
+    print(f"Vídeos mandados ao privado: {mandados}")
+    return 0 if mandados else 1
+
+
+def main(argumentos):
+    if argumentos == ["instalar"]:
+        return instalar()
+    if argumentos == ["amostras"]:
+        # Os módulos logam nomes e links; aqui o log é público, e o resultado sai pelos prints.
+        logging.disable(logging.CRITICAL)
+        try:
+            return fazer_as_amostras()
+        finally:
+            logging.disable(logging.NOTSET)
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

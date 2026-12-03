@@ -44,7 +44,7 @@ on:
         type: choice
         options: [modelos, testar, flow, flow-sem-gerar, produtos, amostra, amostra-16s, amostra-16s-mesmo,
                   amostra-16s-fala-inteira, amostra-16s-maos-e-voz, amostra-tv, amostra-tv-personagem, personagens,
-                  aprovar-personagens, imagem-teste]
+                  aprovar-personagens, imagem-teste, narracao-instalar, narracao-amostras]
         default: modelos
       quais:
         description: "Só no personagens (refazer) e no aprovar-personagens: as chaves, separadas por vírgula (ex.: bonitao,vovo); vazio = as que faltam (no aprovar, as 10)"
@@ -87,5 +87,7 @@ jobs:
               personagens) venv/bin/python3 flow_shopee_video.py personagens "$QUAIS" ;;
               aprovar-personagens) venv/bin/python3 flow_shopee_video.py aprovar-personagens "$QUAIS" ;;
               imagem-teste) venv/bin/python3 flow_shopee_video.py imagem-teste ;;
+              narracao-instalar) venv/bin/python3 narracao_shopee_video.py instalar ;;
+              narracao-amostras) venv/bin/python3 narracao_shopee_video.py amostras ;;
               *) venv/bin/python3 video_ia.py ${{ inputs.acao }} ;;
             esac
