@@ -1423,6 +1423,9 @@ FECHAR_OS_AVISOS = {"propaganda": ("Fechar", (940, 320, 1020, 400)),
                     "termos": ("Aceitar todos", (560, 2150, 1020, 2250)),
                     "documentos": ("AGORA NÃO", (100, 1990, 480, 2080))}
 AVISOS_DO_LINK = {"cookies": ("propaganda", "cookies"), "termos": ("termos",)}
+# O andamento do curso no alto da página da aula ("33% concluído · 120/362 aulas" no site).
+ANDAMENTO_NO_ALTO = ('<node class="android.widget.TextView" resource-id="" clickable="false" '
+                     'text="0% concluído · 0/{total} aulas" content-desc="" bounds="[200,300][840,350]" />')
 
 
 class SiteDoCurso(CelularDoVolume):
@@ -1792,7 +1795,10 @@ class SiteDoCurso(CelularDoVolume):
         abas = "[60,1466][336,1658]"
         if not self._com_video(self.aberta):
             nos, abas = self._sem_video()
-        elif self.texto_na_videoaula:
+        if self.no_alto and not self.rolada:
+            # O andamento do curso, a primeira coisa da página, só com ela no alto (como no site, 03/12/2026).
+            nos.insert(0, ANDAMENTO_NO_ALTO.format(total=len(self.aulas)))
+        if self._com_video(self.aberta) and self.texto_na_videoaula:
             nos += ['<node class="android.widget.TextView" resource-id="" text="Tarefa da aula" content-desc="" '
                     'bounds="[42,1200][1021,1260]" />',
                     '<node class="android.view.View" resource-id="" clickable="true" text="" '
@@ -4378,6 +4384,8 @@ def test_a_aula_guardada_leva_os_comentarios(monkeypatch, tmp_path):
                     memoria=False: (
         {"telas": 1, "slides": 0, "linhas": 2, "links": 0, "links_abertos": 0, "links_sem_endereco": 0,
          "documento": None}, ""))
+    # A página de mentira dos comentários não tem o alto da página (a subida tem os testes dela).
+    monkeypatch.setattr(cursos_robo, "subir_ao_andamento", lambda d, pausa: (True, ""))
     pasta, info = cursos_robo.guardar_a_aula_sem_video(AulaComComentarios(COMENTARIOS_DA_AULA), 4, 1, **SEM_ESPERA)
     assert info["comentarios"] == 2 and os.path.isfile(os.path.join(pasta, "comentarios.txt"))
     assert info["ver_mais_abertos"] == 1 and info["ver_mais_fechados"] == 1
@@ -6259,6 +6267,72 @@ def test_a_videoaula_que_comeca_sozinha_com_a_pagina_descida_e_gravada_com_o_pla
     resumo = noite_do_curso(site, AjudanteNaHora())
     assert resumo.startswith("3 aula(s) gravada(s), 3 guardada(s), 0 pela metade, 1 sem vídeo guardada(s)")
     assert vistas == [("Aula um", True), ("Aula dois", True), ("Aula quatro", True)] and site.recarregadas == 0
+
+
+def _aula_guardada(numero):
+    """O aula.json da aula `numero` do curso 4 guardada na pasta das aulas."""
+    for nome in sorted(os.listdir(cursos_robo.PASTA_DAS_AULAS)):
+        if nome.endswith(f"-c04-a{numero:03d}"):
+            with open(os.path.join(cursos_robo.PASTA_DAS_AULAS, nome, "aula.json"), encoding="utf-8") as arquivo:
+                return json.load(arquivo)
+    return None
+
+
+def test_a_aula_sem_video_aberta_com_a_pagina_descida_e_lida_do_alto(noite_do_curso, monkeypatch):
+    # Aula 118 do curso 2, gravada em 02/12/2026: a aula sem vídeo aberta pelo Próximo veio com a página descida (o
+    # site guarda a rolagem da aula de antes), e o link do alto dela ficou de fora da leitura. A leitura sobe antes até
+    # o andamento do curso, a primeira coisa da página, sem recarregar.
+    _lista_no_mapa(4)
+    site = _curso_da_noite(abre_descida={2})
+    resumo = noite_do_curso(site, AjudanteNaHora())
+    assert resumo.startswith("3 aula(s) gravada(s), 3 guardada(s), 0 pela metade, 1 sem vídeo guardada(s)")
+    assert site.recarregadas == 0 and (540, 900, 540, 1400) in site.rolagens
+    assert _aula_guardada(3)["alto_da_pagina"] is True
+    # A página da videoaula não sobe pelo andamento (ela já vem do player).
+    assert "alto_da_pagina" not in (_aula_guardada(1) or {})
+
+
+def test_a_aula_sem_video_ja_no_alto_nao_e_arrastada():
+    # Com o andamento à vista, a página já está no alto: o arrasto para baixo seria o "puxar para atualizar".
+    no_alto = TelasEmSequencia([_pagina(ANDAMENTO_NO_ALTO.format(total=4), ABA_MODULOS)])
+    assert cursos_robo.subir_ao_andamento(no_alto, lambda s: None) == (True, "") and no_alto.rolagens == []
+    # Com a página vindo, a subida espera, sem arrastar.
+    vindo = TelasEmSequencia([_pagina(andamento=True), _pagina(ANDAMENTO_NO_ALTO.format(total=4), ABA_MODULOS)])
+    assert cursos_robo.subir_ao_andamento(vindo, lambda s: None) == (True, "") and vindo.rolagens == []
+
+
+def test_a_subida_comeca_fora_da_caixa_que_rola_por_dentro():
+    # A aula 118 do curso 2: a caixa da descrição, no alto da tela, rola por dentro; o dedo que começasse nela rolaria
+    # a caixa, não a página. A subida começa logo abaixo dela, longe do Próximo.
+    proximo = ('<node class="android.widget.Button" resource-id="" clickable="true" content-desc="" '
+               'text="Próximo: Rotina do grupo Próxima aula:" bounds="[0,2030][1080,2394]" />')
+    caixa = ('<node class="android.view.View" resource-id="" scrollable="true" clickable="false" text="" '
+             'content-desc="" bounds="[42,267][1039,985]"><node class="android.widget.TextView" resource-id="" '
+             'text="Aqui acima está a ferramenta" content-desc="" bounds="[70,267][1000,330]" /></node>')
+    barra = ('<node class="android.widget.EditText" resource-id="com.android.chrome:id/url_bar" clickable="true" '
+             'text="escola.exemplo.pro/m/lessons/x" content-desc="" bounds="[211,120][691,267]" />')
+    descida = _pagina(caixa, ABA_MODULOS, proximo).replace('<hierarchy rotation="0">', '<hierarchy rotation="0">'
+                                                            + barra)
+    site = TelasEmSequencia([descida, _pagina(ANDAMENTO_NO_ALTO.format(total=4), caixa, ABA_MODULOS, proximo)])
+    assert cursos_robo.subir_ao_andamento(site, lambda s: None) == (True, "")
+    assert site.rolagens == [(540, 985 + cursos_robo.MARGEM_DA_CAIXA, 540,
+                              985 + cursos_robo.MARGEM_DA_CAIXA + cursos_robo.SUBIDA_DA_AULA_SEM_VIDEO)]
+
+
+def test_a_aula_sem_video_que_recarrega_na_subida_nao_e_guardada(monkeypatch, tmp_path):
+    # Sem o andamento reconhecido no alto, o arrasto recarregaria o endereço da barra, que volta à aula em que o site
+    # parou: com o Próximo mostrando outra aula, a página já não é a da aula, e ela não é guardada (volta depois).
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+
+    class SemAndamento(CursoComLista):
+        def dump_hierarchy(self):
+            return re.sub(r'<node [^>]*concluído[^>]*/>', "", super().dump_hierarchy())
+
+    site = SemAndamento(AULAS_DA_LISTA, MODULOS_DA_LISTA, aberta=1)
+    assert cursos_robo.passar_para_a_seguinte(site, **SEM_ESPERA)[0] == cursos_robo.SEM_VIDEO
+    assert cursos_robo.guardar_a_aula_sem_video(site, 4, 3, **SEM_ESPERA) == (
+        None, {"problema": cursos_robo.OUTRA_PAGINA})
+    assert site.recarregadas == 1 and os.listdir(cursos_robo.PASTA_DAS_AULAS) == []
 
 
 @pytest.fixture
