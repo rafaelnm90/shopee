@@ -4794,6 +4794,11 @@ class ListaDoSite:
     def press(self, tecla):
         self.teclas.append(tecla)
 
+    def swipe_points(self, pontos, tempo=None):
+        """O arrasto sem o embalo (arrastar_sem_embalo): do 1º ao último ponto, como um arrasto só."""
+        (x1, y1), (x2, y2) = pontos[0], pontos[-1]
+        self.swipe(x1, y1, x2, y2, tempo)
+
 
 MODULOS_DO_CURSO = [
     ("Comece por aqui", [("Boas vindas", "7:28")]),
@@ -5118,6 +5123,95 @@ def test_o_modulo_fechado_e_cortado_no_alto_da_caixa_volta_inteiro_e_abre(bm, mo
     site.dentro = 440
     assert cursos_robo.abrir_pela_lista(site, 4, 8, pausa=lambda segundos: None) == (True, "")
     assert site.toques == ["módulo 2", "aula Aula 3.2"] and site.subidas and site.puxados == []
+
+
+@pytest.mark.parametrize("um_aberto, impulso, numeros", [
+    (False, 1.0, False), (True, 1.0, False), (False, 2.7, False), (False, 1.0, True), (True, 2.7, True)])
+def test_o_modulo_de_cima_com_a_caixa_baixa_na_tela_sobe_por_dentro_dela_e_abre(bm, monkeypatch, um_aberto, impulso,
+                                                                                 numeros):
+    # 03/12/2026, às 16:52 (curso:tocar:2:90 no explorar): a página no fim, com a caixa da lista baixa na tela e o pé
+    # dela embaixo da barra do Próximo. A caixa volta até o botão do módulo da aula (fechado), que chega na parte de
+    # baixo dela, sem lugar embaixo para as aulas; a rolagem da página, começada dentro da caixa, a levava de volta, e
+    # a volta e a rolagem se repetiam até "a aula não apareceu na lista". O botão sobe por dentro da caixa, num
+    # arrasto curto sem o embalo, até o alto dela, e é tocado; a aula abre pelo nome. impulso: a caixa que anda mais
+    # que o arrasto (2,7 vezes, como a da descrição em 29/11/2026); numeros: as linhas com o número da aula no site.
+    lista = [{"modulo": modulo, "nome": aula, "segundos": 300} for modulo, aulas in MODULOS_FECHADOS
+             for aula, _tempo in aulas]
+    if numeros:
+        lista = [dict(aula, aula=str(4000 + indice)) for indice, aula in enumerate(lista)]
+    cursos_robo.guardar_a_primeira_aula(4, AULAS_DO_SITE[0][2])
+    cursos_robo.guardar_a_lista(4, lista)
+    monkeypatch.setattr(cursos_robo, "ir_para_o_endereco", lambda d, endereco, pausa=None: (cursos_robo.COM_VIDEO, ""))
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    # A aula aberta no 6º módulo, o único aberto; a caixa de 700 px no fim da página (de 1694 a 2394 na tela, o pé
+    # embaixo do Próximo, a partir de 2175) e rolada até o fim dela.
+    site = ListaDoSite(MODULOS_FECHADOS, abertos={5}, aberta=15, comeco=2000, altura_da_lista=700, margem=0,
+                       rolagem=573, um_aberto=um_aberto, impulso=impulso, numeros=numeros)
+    site.dentro = 1286
+    assert cursos_robo.abrir_pela_lista(site, 4, 8, pausa=lambda segundos: None) == (True, "")
+    assert site.todas[site.aberta] == "Aula 3.2"
+    assert site.toques == ["módulo 2", "aula Aula 3.2"] and site.puxados == []
+
+
+def test_o_modulo_de_cima_a_vista_com_o_aberto_embaixo_e_tocado(bm, monkeypatch):
+    # A aula da vez no módulo de cima (fechado, com o botão inteiro na caixa) e o módulo da aula aberta logo embaixo,
+    # com as aulas dele à vista: elas vêm depois da aula da vez na lista, mas o botão do módulo dela está ali; ele é
+    # tocado, em vez de a caixa voltar sem fim (a noite de 03/12/2026 parou assim, com a 283 aberta e a 282 no módulo de
+    # cima).
+    lista = [{"modulo": modulo, "nome": aula, "segundos": 300} for modulo, aulas in MODULOS_FECHADOS
+             for aula, _tempo in aulas]
+    cursos_robo.guardar_a_primeira_aula(4, AULAS_DO_SITE[0][2])
+    cursos_robo.guardar_a_lista(4, lista)
+    monkeypatch.setattr(cursos_robo, "ir_para_o_endereco", lambda d, endereco, pausa=None: (cursos_robo.COM_VIDEO, ""))
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    # Como no site, cada linha com o número da aula (o id do bloco dela), também na lista guardada.
+    cursos_robo.guardar_a_lista(4, [dict(aula, aula=str(4000 + indice)) for indice, aula in enumerate(lista)])
+    site = ListaDoSite(MODULOS_FECHADOS, abertos={3}, aberta=9, comeco=848, altura_da_lista=963, numeros=True)
+    assert cursos_robo.abrir_pela_lista(site, 4, 5, pausa=lambda segundos: None) == (True, "")
+    assert site.toques == ["módulo 1", "aula Aula 2.2"] and site.puxados == []
+
+
+def test_a_aula_embaixo_do_proximo_sobe_por_dentro_da_caixa(bm, monkeypatch):
+    # A linha da aula à vista na caixa baixa na tela, mas embaixo da barra do Próximo: sobe por dentro da caixa, sem
+    # a página, e é tocada (nunca o Próximo).
+    lista = [{"modulo": modulo, "nome": aula, "segundos": 300} for modulo, aulas in MODULOS_FECHADOS
+             for aula, _tempo in aulas]
+    cursos_robo.guardar_a_primeira_aula(4, AULAS_DO_SITE[0][2])
+    cursos_robo.guardar_a_lista(4, lista)
+    monkeypatch.setattr(cursos_robo, "ir_para_o_endereco", lambda d, endereco, pausa=None: (cursos_robo.COM_VIDEO, ""))
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    site = ListaDoSite(MODULOS_FECHADOS, abertos={5}, aberta=15, comeco=2000, altura_da_lista=700, margem=0,
+                       rolagem=573)
+    # A linha da Aula 6.3 de 2146 a 2232 na tela: dentro da caixa, com o pé embaixo do Próximo (2175).
+    site.dentro = 1000
+    assert cursos_robo.abrir_pela_lista(site, 4, 18, pausa=lambda segundos: None) == (True, "")
+    assert site.toques == ["aula Aula 6.3"] and site.puxados == []
+
+
+def test_a_caixa_baixa_que_nao_anda_nao_prende_a_noite(bm, monkeypatch):
+    # A caixa baixa na tela que não anda com o dedo: a aula fica para a vez seguinte, sem um toque fora da caixa nem no
+    # Próximo, e com poucas tentativas.
+    lista = [{"modulo": modulo, "nome": aula, "segundos": 300} for modulo, aulas in MODULOS_FECHADOS
+             for aula, _tempo in aulas]
+    cursos_robo.guardar_a_primeira_aula(4, AULAS_DO_SITE[0][2])
+    cursos_robo.guardar_a_lista(4, lista)
+    monkeypatch.setattr(cursos_robo, "ir_para_o_endereco", lambda d, endereco, pausa=None: (cursos_robo.COM_VIDEO, ""))
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+
+    class CaixaPresa(ListaDoSite):
+        arrastos = 0
+
+        def swipe(self, x1, y1, x2, y2, duracao=None):
+            self.arrastos += 1
+
+    # O botão do 3º módulo (fechado) na parte de baixo da caixa, sem lugar embaixo para as aulas.
+    site = CaixaPresa(MODULOS_FECHADOS, abertos={5}, aberta=15, comeco=2000, altura_da_lista=700, margem=0,
+                      rolagem=573)
+    site.dentro = 161
+    assert cursos_robo.abrir_pela_lista(site, 4, 8, pausa=lambda segundos: None) == (
+        False, cursos_robo.SEM_A_AULA_NA_LISTA)
+    # O botão, sem subir, é tocado assim mesmo; a linha da aula fica embaixo do Próximo e não é tocada.
+    assert site.toques == ["módulo 2"] and site.arrastos <= 5
 
 
 def test_a_caixa_que_nao_volta_nao_prende_a_noite(bm, monkeypatch):
