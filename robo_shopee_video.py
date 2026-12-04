@@ -72,6 +72,7 @@ estados e números: nada de nome de produto, título ou link.
 Decisão do Rafael: DECISOES.md, Shopee Vídeo.
 """
 import asyncio
+import hashlib
 import html
 import io
 import itertools
@@ -9863,6 +9864,290 @@ def _ler_os_mais_vendidos_junto(d, agora=None):
                                      agora=agora)
 
 
+
+# --- As campanhas de afiliados (P356 1 e P359 1) ---
+# Uma vez por dia, de passagem depois da lista dos mais vendidos, o robô lê a lista das campanhas de afiliados (Eu →
+# Criadores & Afiliados → Oferta → Campanhas, aba Todos), só lendo. Cada campanha nova abre pelos detalhes (o toque
+# no título): o print vai ao privado do Rafael com o resumo da IA (o prazo, a comissão ou o prêmio, como participar).
+# Com o botão de inscrição no app (ps.BOTOES_DE_INSCRICAO, o texto exato), o robô se inscreve e confere na aba
+# Registrado; a inscrição que pede algo para escrever ou fala em pagamento fica com o Rafael, sem nada escrito. Nada
+# mais é tocado: o Quero dos cupons, os links das imagens (o formulário de fora) e os produtos da página da campanha,
+# nunca. O título, as datas e a situação de cada campanha ficam só no banco (CHAVE_DAS_CAMPANHAS); o registro diz só
+# quantas. Escolha do Rafael (04/12/2026, P356 1 e P359 1): DECISOES.md, Shopee Vídeo.
+CHAVE_DAS_CAMPANHAS = "shopee_video_campanhas"
+PROCESSO_DAS_CAMPANHAS = "campanhas: leitura da lista"
+PASTA_DAS_CAMPANHAS = os.path.join(av.PASTA_TRABALHO, "campanhas")
+ROLADAS_NAS_CAMPANHAS = 10
+SEM_NOVAS_NAS_CAMPANHAS = 2
+ESPERA_DAS_CAMPANHAS = 12
+# Na primeira leitura, as campanhas que a P359 já contou ao Rafael (as que começaram antes dela) não são novas.
+CAMPANHAS_NOVAS_DESDE = datetime(2026, 12, 4, 8, 30)
+# Por dia, no máximo estas campanhas novas abertas e avisadas; as outras ficam para o dia seguinte.
+NOVAS_POR_DIA = 5
+# A campanha que acabou há mais destes dias sai da memória.
+DIAS_DAS_CAMPANHAS_NA_MEMORIA = 30
+# Depois do toque na inscrição, só estes botões de confirmar (o texto exato) são tocados; o "concordo" com termos
+# ou outro passo desconhecido fica para o Rafael ver no print.
+CONFIRMACOES_DA_INSCRICAO = frozenset({"confirmar", "registrar", "ok"})
+PALAVRAS_DE_PAGAMENTO = ("pagamento", "pagar", "cartão de crédito", "pix")
+MOTIVO_SEM_AS_CAMPANHAS = "a página das campanhas não apareceu na tela"
+MOTIVO_SEM_OS_DETALHES = "os detalhes da campanha não abriram"
+PROMPT_DA_CAMPANHA = (
+    "Esta é a tela de uma campanha do Programa de Afiliados da Shopee, aberta no app. Resuma para o afiliado, em "
+    "português, em até 3 linhas curtas e sem inventar nada que não esteja na tela: o prazo, a comissão ou o prêmio e "
+    "como participar (se pede inscrição, formulário ou só divulgar os produtos). O que a tela não mostra, diga que "
+    "ela não mostra.")
+TEXTO_DA_INSCRICAO = {
+    "inscrita": "✅ Me inscrevi pelo botão do app e conferi na aba Registrado.",
+    "sem botão": "Não há botão de inscrição no app: ou é só divulgar, ou a inscrição é por fora (aí fica com você).",
+    "pede dados": "O botão de inscrição pede dados para escrever: não escrevi nada, a inscrição fica com você.",
+    "pede pagamento": "A inscrição fala em pagamento: não fiz, fica com você.",
+    "não confirmou": "Toquei na inscrição, mas a campanha não apareceu na aba Registrado: confira no app.",
+}
+
+
+def campanhas_pendente(agora=None):
+    """O robô ainda não tentou ler as campanhas hoje (uma vez por dia)? A leitura de hoje pelo explorar também conta."""
+    dados = db.ler_config(CHAVE_DAS_CAMPANHAS, {}) or {}
+    hoje = agora_br(agora).strftime("%Y-%m-%d")
+    return not any((dados.get(campo) or "").startswith(hoje) for campo in ("tentado_em", "lido_em"))
+
+
+def marca_da_campanha(campanha):
+    """A identidade da campanha na memória: o título e o começo (a mesma campanha volta todo dia na lista)."""
+    return hashlib.sha1(f"{campanha['titulo']}|{campanha['inicio']}".encode("utf-8")).hexdigest()[:16]
+
+
+def _data_da_campanha(texto):
+    """A data como na tela ("31/12/2026 23:59" ou "31/12/2026") em datetime; None sem ela."""
+    for formato in ("%d/%m/%Y %H:%M", "%d/%m/%Y"):
+        try:
+            return datetime.strptime((texto or "").strip(), formato)
+        except ValueError:
+            continue
+    return None
+
+
+def campanhas_da_memoria(conhecidas, agora=None):
+    """A memória sem as campanhas que acabaram há mais de DIAS_DAS_CAMPANHAS_NA_MEMORIA dias."""
+    limite = agora_br(agora).replace(tzinfo=None) - timedelta(days=DIAS_DAS_CAMPANHAS_NA_MEMORIA)
+    return {marca: campanha for marca, campanha in conhecidas.items()
+            if (_data_da_campanha(campanha.get("fim")) or datetime.max) >= limite}
+
+
+def abrir_as_campanhas(d):
+    """
+    A lista das campanhas aberta pela área de afiliado: o Eu, Criadores & Afiliados, a aba Oferta e o Campanhas dela,
+    que pode estar mais acima se a página ficou rolada, e a aba Todos. Parada sem ela.
+    """
+    ir_ao_inicio(d)
+    seguir(d, CAMINHO_DA_AREA_DE_AFILIADO)
+    tocar(d, "Oferta", 4)
+    for _ in range(3):
+        if tem(tela(d), "Campanhas"):
+            break
+        ps.rolar(d, para_cima=True)
+        pausa(2)
+    tocar(d, "Campanhas", 6)
+    for _ in range(ESPERA_DAS_CAMPANHAS // 3 + 1):
+        if ps.na_pagina_das_campanhas(ps.elementos(tela(d))):
+            _tocar_na_aba(d, "Todos")
+            return
+        pausa(3)
+    raise Parada(MOTIVO_SEM_AS_CAMPANHAS)
+
+
+def _tocar_na_aba(d, nome):
+    """A aba (Todos ou Registrado) da lista das campanhas."""
+    xml = tela(d)
+    ponto = ps.aba_das_campanhas(ps.elementos(xml), nome)
+    if not ponto:
+        raise Parada(MOTIVO_SEM_AS_CAMPANHAS)
+    _tocar_no_ponto(d, xml, ponto, 3)
+
+
+def _voltar_a_lista(d):
+    """De volta à lista das campanhas pela tecla voltar, até 4 vezes; Parada sem ela."""
+    for _ in range(4):
+        if ps.na_pagina_das_campanhas(ps.elementos(tela(d))):
+            return
+        d.press("back")
+        pausa(3)
+    if not ps.na_pagina_das_campanhas(ps.elementos(tela(d))):
+        raise Parada(MOTIVO_SEM_AS_CAMPANHAS)
+
+
+def _inscrever(d, xml, ponto):
+    """
+    O toque no botão de inscrição e, depois, só nas confirmações conhecidas (CONFIRMACOES_DA_INSCRICAO) que aparecem
+    com ele. A tela nova com um campo para escrever ("pede dados") ou que fala em pagamento ("pede pagamento") para
+    tudo, sem escrever nada. Devolve "tocada" (a conferência é na aba Registrado) ou o porquê de não seguir.
+    """
+    antes = {ps._normal(el["texto"]) for el in ps.elementos(xml) if el["texto"]}
+    _tocar_no_ponto(d, xml, ponto, 5)
+    for _ in range(2):
+        xml = tela(d)
+        lista = ps.elementos(xml)
+        if ps.pede_dados(lista):
+            return "pede dados"
+        novos = [el for el in lista if el["texto"] and ps._normal(el["texto"]) not in antes]
+        if any(palavra in ps._normal(el["texto"]) for el in novos for palavra in PALAVRAS_DE_PAGAMENTO):
+            return "pede pagamento"
+        confirmar = next((el for el in novos if ps._normal(el["texto"]) in CONFIRMACOES_DA_INSCRICAO), None)
+        if not confirmar:
+            return "tocada"
+        antes |= {ps._normal(el["texto"]) for el in novos}
+        _tocar_no_ponto(d, xml, ps._centro(confirmar), 5)
+    return "tocada"
+
+
+def _na_aba_registrado(d, marca):
+    """A campanha aparece na aba Registrado (a conferência da inscrição)? Volta à aba Todos depois."""
+    _tocar_na_aba(d, "Registrado")
+    achou = any(marca_da_campanha(c) == marca for c in ps.campanhas_na_tela(ps.elementos(tela(d))))
+    _tocar_na_aba(d, "Todos")
+    return achou
+
+
+def _resumo_da_campanha(caminho):
+    """O resumo da IA pelo print dos detalhes (PROMPT_DA_CAMPANHA); "" sem a resposta."""
+    try:
+        with open(caminho, "rb") as arquivo:
+            imagem = arquivo.read()
+        resposta = asyncio.run(ps.api_gemini.gerar_texto_gemini(PROMPT_DA_CAMPANHA, imagens=[(imagem, "image/png")]))
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Sem o resumo da campanha: {type(e).__name__}")
+        return ""
+    return " ".join((resposta or "").split())[:500]
+
+
+def aviso_da_campanha(campanha, resumo, inscricao):
+    """A legenda do print da campanha nova no privado do Rafael (até o limite da legenda do Telegram)."""
+    linhas = [f"📣 Campanha de Afiliados nova na Shopee: {campanha['titulo']}",
+              f"De {campanha['inicio'] or '?'} até {campanha['fim'] or '?'}"
+              + (f" ({campanha['situacao']})." if campanha.get("situacao") else ".")]
+    if resumo:
+        linhas.append(resumo)
+    linhas.append(TEXTO_DA_INSCRICAO.get(inscricao, TEXTO_DA_INSCRICAO["sem botão"]))
+    linhas.append("No app: Eu → Criadores & Afiliados → Oferta → Campanhas (P359 1).")
+    return "\n".join(linhas)[:1000]
+
+
+def _ver_a_campanha(d, campanha, marca):
+    """
+    Os detalhes da campanha nova (o toque no título): o print, o resumo da IA e, com o botão de inscrição nos detalhes
+    ou no cartão da lista, a inscrição, conferida na aba Registrado. Avisa o Rafael e devolve o que houve com a
+    inscrição (as chaves de TEXTO_DA_INSCRICAO). O print sai do servidor depois do aviso.
+    """
+    _tocar_no_ponto(d, tela(d), campanha["ponto"], 6)
+    for _ in range(3):
+        xml = tela(d)
+        if not ps.na_pagina_das_campanhas(ps.elementos(xml)):
+            break
+        pausa(3)
+    else:
+        raise Parada(MOTIVO_SEM_OS_DETALHES)
+    os.makedirs(PASTA_DAS_CAMPANHAS, exist_ok=True)
+    caminho = os.path.join(PASTA_DAS_CAMPANHAS, f"{marca}.png")
+    d.screenshot(caminho)
+    resumo = _resumo_da_campanha(caminho)
+    botao = ps.botao_de_inscricao(ps.elementos(xml))
+    inscricao = _inscrever(d, xml, botao) if botao else "sem botão"
+    _voltar_a_lista(d)
+    if inscricao == "sem botão":
+        xml = tela(d)
+        no_cartao = next((c for c in ps.campanhas_na_tela(ps.elementos(xml))
+                          if marca_da_campanha(c) == marca and c.get("inscricao")), None)
+        if no_cartao:
+            inscricao = _inscrever(d, xml, no_cartao["inscricao"])
+            _voltar_a_lista(d)
+    if inscricao == "tocada":
+        inscricao = "inscrita" if _na_aba_registrado(d, marca) else "não confirmou"
+    legenda = aviso_da_campanha(campanha, resumo, inscricao)
+    if not avisar_foto(caminho, legenda):
+        avisar(legenda)
+    try:
+        os.remove(caminho)
+    except OSError:
+        pass
+    return inscricao
+
+
+def ler_as_campanhas(d, agora=None, tentativa_do_dia=True):
+    """
+    A leitura do dia das campanhas de afiliados (P359 1): abre a lista, lê os cartões rolando até o fim, e cada
+    campanha nova (fora da memória, CHAVE_DAS_CAMPANHAS) abre pelos detalhes, com o aviso e, se der, a inscrição
+    (_ver_a_campanha), até NOVAS_POR_DIA. Na primeira leitura, as que começaram antes da P359 só entram na memória.
+    A tentativa conta como a do dia mesmo quando para; a do passo do explorar (tentativa_do_dia=False) só conta
+    quando lê a lista. Devolve (quantas leu, quantas novas avisou, quantas inscreveu).
+    """
+    momento = agora_br(agora)
+    if tentativa_do_dia:
+        db.atualizar_config(CHAVE_DAS_CAMPANHAS, lambda dados: dados.update(tentado_em=_momento(momento)))
+    abrir_as_campanhas(d)
+    conhecidas = campanhas_da_memoria(dict((db.ler_config(CHAVE_DAS_CAMPANHAS, {}) or {}).get("vistas") or {}),
+                                      momento)
+    primeira = not conhecidas
+    lidas, avisadas, inscritas, sem_novas, roladas = {}, 0, 0, 0, 0
+    while roladas <= ROLADAS_NAS_CAMPANHAS:
+        lista = ps.elementos(tela(d))
+        if not ps.na_pagina_das_campanhas(lista):
+            raise Parada(MOTIVO_SEM_AS_CAMPANHAS)
+        na_tela = [c for c in ps.campanhas_na_tela(lista) if marca_da_campanha(c) not in lidas]
+        aberta = False
+        for campanha in na_tela:
+            marca = marca_da_campanha(campanha)
+            lidas[marca] = campanha
+            if marca in conhecidas or avisadas >= NOVAS_POR_DIA:
+                continue
+            memoria = {campo: campanha.get(campo, "") for campo in ("titulo", "inicio", "fim", "situacao")}
+            if primeira and (_data_da_campanha(campanha["inicio"]) or datetime.max) < CAMPANHAS_NOVAS_DESDE:
+                conhecidas[marca] = dict(memoria, inscricao="contada na P359", vista_em=_momento(momento))
+                continue
+            inscricao = _ver_a_campanha(d, campanha, marca)
+            conhecidas[marca] = dict(memoria, inscricao=inscricao, vista_em=_momento(momento))
+            # Guardada logo: a leitura que para depois não avisa a mesma campanha de novo.
+            db.atualizar_config(CHAVE_DAS_CAMPANHAS, lambda dados: dados.update(vistas=dict(conhecidas)))
+            avisadas += 1
+            inscritas += inscricao == "inscrita"
+            aberta = True
+            break
+        if aberta:
+            # De volta dos detalhes, a lista é lida de novo antes de rolar.
+            continue
+        sem_novas = 0 if na_tela else sem_novas + 1
+        if sem_novas >= SEM_NOVAS_NAS_CAMPANHAS:
+            break
+        ps.rolar(d)
+        pausa(2)
+        roladas += 1
+    if lidas:
+        db.atualizar_config(CHAVE_DAS_CAMPANHAS, lambda dados: dados.update(lido_em=_momento(momento),
+                                                                            vistas=dict(conhecidas)))
+    registro_processos.registrar(REGISTRO, PROCESSO_DAS_CAMPANHAS, "lida" if lidas else "sem campanha na lista",
+                                 f"{len(lidas)} campanha(s); {avisadas} nova(s) avisada(s); {inscritas} inscrita(s)",
+                                 ok=bool(lidas), agora=momento)
+    voltar(d, "Eu")
+    return len(lidas), avisadas, inscritas
+
+
+def _ler_as_campanhas_junto(d, agora=None):
+    """A leitura do dia das campanhas de afiliados, depois dos mais vendidos; o erro não derruba a rodada."""
+    if not campanhas_pendente(agora):
+        return
+    try:
+        ler_as_campanhas(d, agora)
+    except (Parada, Verificacao) as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Não li as campanhas: {ps.mascarar(getattr(e, 'motivo', ''))}")
+        registro_processos.registrar(REGISTRO, PROCESSO_DAS_CAMPANHAS, "parou",
+                                     getattr(e, "motivo", "") or "a Verificação na tela", ok=False, agora=agora)
+        if isinstance(e, Verificacao):
+            raise
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Erro ao ler as campanhas: {type(e).__name__}")
+        registro_processos.registrar(REGISTRO, PROCESSO_DAS_CAMPANHAS, f"erro ({type(e).__name__})", ok=False,
+                                     agora=agora)
+
 def medicao_da_capa(agora=None):
     """
     A comparação da capa com chamada (P76) com os vídeos postados nos últimos
@@ -13521,12 +13806,14 @@ def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de
                                              "o texto para você colar)." if novas else ".")
                        + "\n\nTudo em Relatório Geral 📊 → Saúde da Shopee Vídeo 🩺.")
             # De passagem, as visualizações dos vídeos na grade do Perfil (P76) e, uma vez por dia, o cupom do
-            # vídeo em Meus Cupons (P313 1) e a lista dos mais vendidos da semana (P324 1). Na Saúde do dia no curso,
+            # vídeo em Meus Cupons (P313 1), a lista dos mais vendidos da semana (P324 1) e as campanhas de
+            # afiliados (P359 1). Na Saúde do dia no curso,
             # não: só a Saúde, e o celular volta ao curso (P348 2).
             if not so_a_saude:
                 _anotar_visualizacoes_junto(d, agora)
                 _ler_o_cupom_do_dia_junto(d, agora)
                 _ler_os_mais_vendidos_junto(d, agora)
+                _ler_as_campanhas_junto(d, agora)
             return resultado
         if acao == "descurtir":
             # A lista só fica limpa se este descurtir chegar ao fim (P27).

@@ -3282,3 +3282,43 @@ def test_o_menu_do_explorar_so_depois_do_celular_mudo(de_madrugada, monkeypatch)
     monkeypatch.setattr(ps.cursos_robo, "volume_de_midia", lambda d: None)
     assert ps.explorar("abrir:chrome; xy:100,200", celular=True) is False
     assert momentos == []
+
+
+def test_cartoes_das_campanhas_lidos_como_no_motorola():
+    # A lista Campanhas de Afiliados como no Motorola (04/12/2026, P356 1): a situação, o título, o começo, o fim, o
+    # Ver detalhes e o selo Novo no canto de cima do cartão (do de baixo dele, não do de cima).
+    nos = [_no_dos_mais_vendidos("Campanhas de Afiliados", (126, 105, 699, 168)),
+           _no_dos_mais_vendidos("Todos", (0, 211, 540, 327)), _no_dos_mais_vendidos("Registrado", (540, 211, 1080, 327))]
+    for topo, titulo, inicio, fim in ((643, "Sua chance de ganhar mais!", "06/02/2026 11:30", "31/12/2026 23:59"),
+                                      (1603, "Campanha de Natal", "26/11/2026 15:23", "10/12/2026 23:59"),
+                                      (2083, "Campanha da Loja", "01/12/2026 08:31", "31/12/2026 23:59")):
+        nos += [_no_dos_mais_vendidos("Ativa", (53, topo + 1, 132, topo + 46)),
+                _no_dos_mais_vendidos(titulo, (143, topo, 1029, topo + 47)),
+                _no_dos_mais_vendidos(inicio, (53, topo + 85, 281, topo + 126)),
+                _no_dos_mais_vendidos(f" ~ {fim}", (281, topo + 85, 537, topo + 126)),
+                _no_dos_mais_vendidos("Ver detalhes", (804, topo + 68, 994, topo + 142))]
+    nos += [_no_dos_mais_vendidos("Novo", (25, 1802, 98, 1874)),
+            # O botão de inscrição no cartão (ainda não visto no app): o texto exato.
+            _no_dos_mais_vendidos("Registre-se", (560, 1671, 780, 1745)),
+            _no_dos_mais_vendidos("Nenhuma campanha encontrada", (285, 2256, 795, 2394))]
+    xml = ("<hierarchy><node class=\"android.widget.FrameLayout\" bounds=\"[0,0][1080,2400]\">" + "".join(nos)
+           + "</node></hierarchy>")
+    lista = ps.elementos(xml)
+    assert ps.na_pagina_das_campanhas(lista) and not ps.na_pagina_das_campanhas(ps.elementos(TELA_EU))
+    assert ps.campanhas_na_tela(lista) == [
+        {"titulo": "Sua chance de ganhar mais!", "situacao": "Ativa", "inicio": "06/02/2026 11:30",
+         "fim": "31/12/2026 23:59", "novo": False, "ponto": (586, 666), "inscricao": None},
+        {"titulo": "Campanha de Natal", "situacao": "Ativa", "inicio": "26/11/2026 15:23", "fim": "10/12/2026 23:59",
+         "novo": False, "ponto": (586, 1626), "inscricao": (670, 1708)},
+        {"titulo": "Campanha da Loja", "situacao": "Ativa", "inicio": "01/12/2026 08:31", "fim": "31/12/2026 23:59",
+         "novo": True, "ponto": (586, 2106), "inscricao": None}]
+    assert ps.aba_das_campanhas(lista, "Registrado") == (810, 269)
+    # Só o texto exato conta como inscrição: o "clique aqui para participar" de uma imagem (um formulário) não.
+    assert ps.botao_de_inscricao(ps.elementos(_pagina_dos_mais_vendidos(
+        _no_dos_mais_vendidos("Clique aqui para participar", (100, 900, 900, 1000))))) is None
+
+
+def test_passo_das_campanhas_no_explorar_so_no_horario_do_robo(de_madrugada):
+    assert ps.separar_passos("abrir; campanhas") == [("abrir", ""), ("campanhas", "")]
+    assert ps.recusa_da_madrugada([("abrir", "curso"), ("campanhas", "")]) == (
+        "de madrugada, só os passos do Chrome do curso (o passo campanhas não)")

@@ -30,6 +30,7 @@ SAUDE_DO_DIA = robo.saude_do_dia_pendente
 CUPOM_DO_DIA = robo.cupom_do_dia_pendente
 # E a lista dos mais vendidos da semana, lida também de passagem depois da Saúde (P324 1).
 MAIS_VENDIDOS_DO_DIA = robo.mais_vendidos_pendente
+CAMPANHAS_DO_DIA = robo.campanhas_pendente
 # A busca do mesmo produto com mais comissão (P33) também: ela vai à API de afiliado.
 TROCAR = robo.trocar_pela_maior_comissao
 ACHAR = robo.achar_o_produto_do_video
@@ -50,6 +51,8 @@ def sem_espera(monkeypatch):
     monkeypatch.setattr(robo, "cupom_do_dia_pendente", lambda agora=None: False)
     # A lista dos mais vendidos da semana (P324 1) também tem testes próprios.
     monkeypatch.setattr(robo, "mais_vendidos_pendente", lambda agora=None: False)
+    # As campanhas de afiliados (P359 1) também.
+    monkeypatch.setattr(robo, "campanhas_pendente", lambda agora=None: False)
     monkeypatch.setattr(robo, "limpeza_fora_da_hora_pendente", lambda agora=None: False)
     monkeypatch.setattr(robo, "trocar_pela_maior_comissao", lambda video: None)
     # A busca do produto do vídeo quando o do link é outro (P158 2) tem testes próprios.
@@ -12946,3 +12949,169 @@ def test_comentario_para_colar_a_mao_diz_o_preco_com_o_cupom(monkeypatch, avisos
     # Sem o preço no texto, o registro diz, só com a frase fixa.
     assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?",
                      robo.PROCESSO_DO_PRECO_A_MAO) == ("sem o preço", "a IA não disse o preço com o cupom")
+
+
+# --- As campanhas de afiliados (P356 1 e P359 1) ---
+
+def _no_da_campanha(texto, caixa, classe="android.view.View", ident=""):
+    x1, y1, x2, y2 = caixa
+    rid = f' resource-id="com.shopee.br:id/{ident}" clickable="true"' if ident else ' clickable="false"'
+    return f'<node text="{texto}" class="{classe}"{rid} bounds="[{x1},{y1}][{x2},{y2}]" />'
+
+
+def _cartao_da_campanha(topo, titulo, inicio, fim):
+    """Um cartão como no Motorola (04/12/2026), com o topo do título: a situação, as datas e o Ver detalhes."""
+    return [_no_da_campanha("Ativa", (53, topo + 1, 132, topo + 46)),
+            _no_da_campanha(titulo, (143, topo, 1029, topo + 47)),
+            _no_da_campanha(inicio, (53, topo + 85, 281, topo + 126)),
+            _no_da_campanha(f" ~ {fim}", (281, topo + 85, 537, topo + 126)),
+            _no_da_campanha("Ver detalhes", (804, topo + 68, 994, topo + 142))]
+
+
+def _tela_das_campanhas(nos):
+    return ('<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">' + "".join(nos)
+            + "</node></hierarchy>")
+
+
+class CelularDasCampanhas:
+    """
+    A lista das campanhas que responde aos toques: o título abre os detalhes; o Registre-se dos detalhes (só na
+    campanha `inscricao`) abre a confirmação ou um formulário (depois); o Confirmar inscreve; a tecla voltar volta à
+    lista; e as abas trocam a lista (a Registrado só com as inscritas).
+    """
+
+    def __init__(self, campanhas, inscricao=None, depois="confirmar"):
+        self.campanhas, self.inscricao, self.depois = campanhas, inscricao, depois
+        self.tela, self.aba, self.aberta = "lista", "Todos", None
+        self.registradas, self.toques, self.prints, self.voltas = [], [], [], 0
+
+    def _na_aba(self):
+        return [c for c in self.campanhas if self.aba == "Todos" or c[0] in self.registradas]
+
+    def dump_hierarchy(self):
+        if self.tela == "lista":
+            nos = [_no_da_campanha("Campanhas de Afiliados", (126, 105, 699, 168)),
+                   _no_da_campanha("Todos", (0, 211, 540, 327)), _no_da_campanha("Registrado", (540, 211, 1080, 327))]
+            for n, (titulo, inicio, fim) in enumerate(self._na_aba()):
+                nos += _cartao_da_campanha(643 + 480 * n, titulo, inicio, fim)
+            return _tela_das_campanhas(nos)
+        nos = [_no_da_campanha("Campaign Detail", (126, 105, 492, 168)),
+               _no_da_campanha("Regras da campanha: o pagamento da comissão sai no mês seguinte", (40, 600, 1040, 700))]
+        if self.tela == "detalhes" and self.aberta == self.inscricao:
+            nos.append(_no_da_campanha("Registre-se", (300, 2200, 780, 2300)))
+        if self.tela == "confirmar":
+            nos += [_no_da_campanha("Participar desta campanha?", (100, 1000, 980, 1100)),
+                    _no_da_campanha("Confirmar", (600, 1300, 900, 1400))]
+        if self.tela == "formulario":
+            nos.append(_no_da_campanha("", (100, 1000, 980, 1100), "android.widget.EditText", "campo_nome"))
+        return _tela_das_campanhas(nos)
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        if self.tela == "lista":
+            if 211 <= y <= 327:
+                self.aba = "Todos" if x < 540 else "Registrado"
+            for n, (titulo, _, _) in enumerate(self._na_aba()):
+                if 643 + 480 * n <= y <= 690 + 480 * n and 143 <= x <= 1029:
+                    self.tela, self.aberta = "detalhes", titulo
+        elif self.tela == "detalhes" and 2200 <= y <= 2300 and self.aberta == self.inscricao:
+            self.tela = self.depois
+        elif self.tela == "confirmar" and 1300 <= y <= 1400:
+            self.registradas.append(self.aberta)
+            self.tela = "detalhes"
+
+    def press(self, tecla):
+        self.voltas += 1
+        self.tela = "lista"
+
+    def swipe(self, *pontos):
+        pass
+
+    def screenshot(self, caminho):
+        self.prints.append(caminho)
+        with open(caminho, "wb") as arquivo:
+            arquivo.write(b"png")
+
+    def window_size(self):
+        return 1080, 2400
+
+
+ANTIGA = ("Campanha Antiga", "06/02/2026 11:30", "31/12/2026 23:59")
+DE_NATAL = ("Campanha de Natal", "26/11/2026 15:23", "10/12/2026 23:59")
+NOVA = ("Campanha Nova", "05/12/2026 09:00", "31/12/2026 23:59")
+
+
+@pytest.fixture
+def campanhas(monkeypatch, tmp_path):
+    """A leitura do dia das campanhas, sem o caminho até a lista, o voltar ao Eu e a IA (o resumo é fixo)."""
+    monkeypatch.setattr(robo, "campanhas_pendente", CAMPANHAS_DO_DIA)
+    caminhos = []
+    monkeypatch.setattr(robo, "abrir_as_campanhas", lambda d: caminhos.append("aberta"))
+    monkeypatch.setattr(robo, "voltar", lambda d, ate, vezes=15: caminhos.append(f"voltar até {ate}"))
+    monkeypatch.setattr(robo, "_resumo_da_campanha", lambda caminho: "Até 12% nas vendas diretas; é só divulgar.")
+    monkeypatch.setattr(robo, "PASTA_DAS_CAMPANHAS", str(tmp_path))
+    return caminhos
+
+
+def test_campanha_nova_vai_ao_privado_com_o_print_e_as_da_p359_so_ficam_na_memoria(campanhas, avisos):
+    # Escolha do Rafael (04/12/2026, P356 1 e P359 1): uma vez por dia, de passagem, o robô lê as campanhas de
+    # afiliados, só lendo; a nova vai ao privado com o print dos detalhes e o resumo; na 1ª leitura, as que a P359 já
+    # contou (começadas antes dela) só entram na memória.
+    app = CelularDasCampanhas([ANTIGA, DE_NATAL, NOVA])
+    agora = momento("2026-12-05 15:00")
+    assert robo.campanhas_pendente(agora)
+    assert robo.ler_as_campanhas(app, agora) == (3, 1, 0)
+    assert campanhas == ["aberta", "voltar até Eu"]
+    # O único toque é no título da nova (os detalhes); o print sai do servidor depois do aviso.
+    assert app.toques == [(586, 643 + 960 + 23)] and app.voltas == 1
+    assert app.prints and not os.path.exists(app.prints[0])
+    assert len(avisos) == 1 and avisos[0][0] == "foto"
+    legenda = avisos[0][1]
+    assert legenda.startswith("📣 Campanha de Afiliados nova na Shopee: Campanha Nova\nDe 05/12/2026 09:00 até "
+                              "31/12/2026 23:59 (Ativa).\nAté 12% nas vendas diretas; é só divulgar.")
+    assert robo.TEXTO_DA_INSCRICAO["sem botão"] in legenda
+    vistas = robo.db.ler_config(robo.CHAVE_DAS_CAMPANHAS)["vistas"]
+    assert sorted(v["inscricao"] for v in vistas.values()) == ["contada na P359", "contada na P359", "sem botão"]
+    assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?",
+                     robo.PROCESSO_DAS_CAMPANHAS) == ("lida", "3 campanha(s); 1 nova(s) avisada(s); 0 inscrita(s)", 1)
+    assert not robo.campanhas_pendente(momento("2026-12-05 22:00"))
+    # No dia seguinte, nada de novo: nenhum toque e nenhum aviso.
+    app = CelularDasCampanhas([ANTIGA, DE_NATAL, NOVA])
+    assert robo.campanhas_pendente(momento("2026-12-06 10:00"))
+    assert robo.ler_as_campanhas(app, momento("2026-12-06 10:00")) == (3, 0, 0)
+    assert app.toques == [] and len(avisos) == 1
+
+
+def test_campanha_com_o_botao_de_inscricao_no_app_e_inscrita_e_conferida_no_registrado(campanhas, avisos):
+    # P359 1: com o botão de inscrição no app, sem formulário, pagamento ou dado pessoal, o robô se inscreve e avisa.
+    # A palavra "pagamento" que já estava nos detalhes antes do toque não conta como pedido de pagamento.
+    app = CelularDasCampanhas([ANTIGA, NOVA], inscricao="Campanha Nova")
+    assert robo.ler_as_campanhas(app, momento("2026-12-05 15:00")) == (2, 1, 1)
+    assert app.registradas == ["Campanha Nova"]
+    # Os toques: o título, o Registre-se, o Confirmar, a aba Registrado (a conferência) e a Todos de volta.
+    assert app.toques == [(586, 643 + 480 + 23), (540, 2250), (750, 1350), (810, 269), (270, 269)]
+    assert robo.TEXTO_DA_INSCRICAO["inscrita"] in avisos[0][1]
+    vistas = robo.db.ler_config(robo.CHAVE_DAS_CAMPANHAS)["vistas"]
+    assert sorted(v["inscricao"] for v in vistas.values()) == ["contada na P359", "inscrita"]
+
+
+def test_inscricao_que_pede_dados_fica_com_o_rafael_sem_nada_escrito(campanhas, avisos):
+    # P359 1: a inscrição com formulário ou dado pessoal não é do robô: ele volta sem escrever nada e avisa.
+    app = CelularDasCampanhas([NOVA], inscricao="Campanha Nova", depois="formulario")
+    assert robo.ler_as_campanhas(app, momento("2026-12-05 15:00")) == (1, 1, 0)
+    assert app.registradas == [] and app.toques == [(586, 666), (540, 2250)]
+    assert robo.TEXTO_DA_INSCRICAO["pede dados"] in avisos[0][1]
+
+
+def test_campanhas_lidas_uma_vez_por_dia_de_passagem_depois_da_saude(monkeypatch):
+    # A leitura que para não derruba a rodada e conta como a do dia; a memória esquece a campanha acabada há 30 dias.
+    monkeypatch.setattr(robo, "campanhas_pendente", CAMPANHAS_DO_DIA)
+    monkeypatch.setattr(robo, "abrir_as_campanhas", lambda d: (_ for _ in ()).throw(
+        robo.Parada(robo.MOTIVO_SEM_AS_CAMPANHAS)))
+    agora = momento("2026-12-05 15:00")
+    robo._ler_as_campanhas_junto(object(), agora)
+    assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?",
+                     robo.PROCESSO_DAS_CAMPANHAS) == ("parou", robo.MOTIVO_SEM_AS_CAMPANHAS, 0)
+    assert not robo.campanhas_pendente(momento("2026-12-05 20:00"))
+    memoria = {"a": {"fim": "31/10/2026 23:59"}, "b": {"fim": "10/12/2026 23:59"}, "c": {"fim": ""}}
+    assert set(robo.campanhas_da_memoria(memoria, agora)) == {"b", "c"}
