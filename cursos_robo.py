@@ -2244,6 +2244,20 @@ def a_de_antes_na_tela(d, posicao, numero, pausa):
             and _com_o_titulo(tela, lista[int(numero) - 2]["nome"]))
 
 
+def a_da_vez_na_tela(d, posicao, numero, pausa):
+    """
+    A página na tela já é a da própria aula da vez (o site passou sozinho para ela no fim da de antes, ou a vez parada
+    pelo código novo a deixou aberta)? Pelo título dela e pelo Próximo com a seguinte, como em a_de_antes_na_tela; a
+    última do curso, sem a seguinte para conferir, não.
+    """
+    lista = lista_do_curso(posicao)
+    if not 1 <= int(numero) < len(lista):
+        return False
+    tela, _ponto = proximo_na_tela(d, pausa)
+    return (_mostra_a_seguinte(tela, _seguinte_na_lista(lista, int(numero)))
+            and _com_o_titulo(tela, lista[int(numero) - 1]["nome"]))
+
+
 # A aula aberta pela lista fica com a página rolada lá embaixo, na lista, e o player sai da tela e da leitura dela. Ela
 # sobe meia tela por vez, com o dedo para baixo, e para assim que o alto da aula aparece: na videoaula (a da lista com a
 # duração), o player inteiro, pelo play do meio dele (o vídeo pausado antes), a meia altura do player abaixo do alto da
@@ -2470,16 +2484,25 @@ def _tipo_no_alto(d, pausa, com_video=False):
     return SEM_VIDEO, ""
 
 
-def abrir_a_aula_da_vez(d, posicao, numero, pausa, vigiar=None):
+def abrir_a_aula_da_vez(d, posicao, numero, pausa, vigiar=None, ja_aberta=False):
     """
     A aula da vez aberta já com o gravador gravando (o vídeo pode começar a tocar sozinho): da 2ª em diante, pelo
     Próximo da de antes, que tem de estar na tela, conferida pelo nome na lista; a 1ª do curso, sem aula antes dela,
     pelo toque no nome dela na lista, e a página sobe até o alto. A videoaula (a da lista com a duração) que o Próximo
-    abre sem o player inteiro na tela também sobe até ele, e nunca é tomada por uma aula sem vídeo. (tipo, porque),
-    como em _tipo_da_pagina; vigiar, como em abrir_pela_lista.
+    abre sem o player inteiro na tela também sobe até ele, e nunca é tomada por uma aula sem vídeo. ja_aberta: a da
+    vez já estava na tela (_aula_de_antes_na_tela), e só a página sobe até o alto. (tipo, porque), como em
+    _tipo_da_pagina; vigiar, como em abrir_pela_lista.
     """
     lista = lista_do_curso(posicao)
     aula = lista[int(numero) - 1]
+    if ja_aberta:
+        pausar_o_que_toca(d, pausa)
+        if not subir_ate_o_alto(d, aula, pausa):
+            return None, SEM_O_ALTO
+        tipo, porque = _tipo_no_alto(d, pausa, com_video=bool(aula.get("segundos")))
+        if tipo and not na_aula(d, posicao, numero, pausa):
+            return None, OUTRA_PAGINA
+        return tipo, porque
     if int(numero) == 1:
         # A página de antes é uma aula do curso (_aula_de_antes_na_tela): a lista dela, sem o endereço.
         ok, porque = abrir_pela_lista(d, posicao, 1, pausa, no_curso=True, vigiar=vigiar)
@@ -2573,8 +2596,10 @@ def _gravar_no_explorar(d, posicao, numero, pausa):
         return False, f"a aula de antes da {numero} do curso {posicao} não abriu ({porque})"
     os.makedirs(PASTA_DAS_GRAVACOES, exist_ok=True)
     destino = os.path.join(PASTA_DAS_GRAVACOES, f"{_agora():%Y%m%d-%H%M%S}.mkv")
+    ja_aberta = aberta == (posicao, numero)
     aberta, inteira, fim = gravar_a_aula(
-        d, getattr(d, "serial", ""), destino, lambda celular: abrir_a_aula_da_vez(celular, posicao, numero, pausa),
+        d, getattr(d, "serial", ""), destino,
+        lambda celular: abrir_a_aula_da_vez(celular, posicao, numero, pausa, ja_aberta=ja_aberta),
         lambda celular: tocar_pelo_play(celular, pausa), pausa=pausa, madrugada=lambda: True,
         maximo=GRAVACAO_DO_TESTE, duracao=lista[numero - 1].get("segundos"),
         na_aula_certa=lambda celular: na_aula(celular, posicao, numero, pausa),
@@ -6739,7 +6764,10 @@ def _aula_de_antes_na_tela(d, posicao, numero, aberta, pausa, vigiar=None):
     (posição, None) numa aula do curso de número que a noite não sabe. A vez que começa (aberta None) com a página da de
     antes já na tela, a que a vez anterior deixou, segue dela sem a lista (a_de_antes_na_tela): o site pode deixar a
     caixa da lista rolada abaixo do módulo da aula, de onde ela não volta (de 01/12 a 02/12/2026, 84 vezes seguidas na
-    mesma aula, até o site mudar a página). Devolve (a aula na tela ou None, o porquê).
+    mesma aula, até o site mudar a página). A que começa com a própria da vez já na tela, também (a_da_vez_na_tela,
+    e então a aula na tela é a da vez): na noite de 03/12/2026, a vez parada pelo código novo deixou a 283 do curso 2
+    aberta, e cada vez seguinte foi à lista buscar a 282, de um módulo de cima, sem achá-la. Devolve (a aula na tela ou
+    None, o porquê).
     """
     if numero == 1:
         if aberta and aberta[0] == posicao:
@@ -6752,6 +6780,9 @@ def _aula_de_antes_na_tela(d, posicao, numero, aberta, pausa, vigiar=None):
     if aberta != (posicao, numero - 1) and a_de_antes_na_tela(d, posicao, numero, pausa):
         pausar_o_que_toca(d, pausa)
         return (posicao, numero - 1), ""
+    if aberta is None and a_da_vez_na_tela(d, posicao, numero, pausa):
+        pausar_o_que_toca(d, pausa)
+        return (posicao, numero), ""
     ok, porque = abrir_pela_lista(d, posicao, numero - 1, pausa, no_curso=bool(aberta) and aberta[0] == posicao,
                                   vigiar=vigiar)
     pausar_o_que_toca(d, pausa)
@@ -6887,9 +6918,11 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                     fim = porque if porque in PARADAS_DA_AULA else f"a aula não abriu ({porque})"
                 else:
                     destino = os.path.join(PASTA_DAS_GRAVACOES, f"{_agora():%Y%m%d-%H%M%S}.mkv")
+                    ja_aberta = aberta == (posicao, numero)
                     aberta_na_gravacao, inteira, fim = gravar_a_aula(
                         d, getattr(d, "serial", ""), destino,
-                        lambda celular: abrir_a_aula_da_vez(celular, posicao, numero, pausa, vigiar),
+                        lambda celular: abrir_a_aula_da_vez(celular, posicao, numero, pausa, vigiar,
+                                                            ja_aberta=ja_aberta),
                         lambda celular: tocar_pelo_play(celular, pausa), pausa=pausa,
                         duracao=lista_do_curso(posicao)[numero - 1].get("segundos"),
                         na_aula_certa=lambda celular: na_aula(celular, posicao, numero, pausa),

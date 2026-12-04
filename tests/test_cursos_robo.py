@@ -7459,6 +7459,38 @@ def test_a_vez_que_comeca_com_a_de_antes_na_tela_segue_dela_sem_a_lista(monkeypa
     assert d.toques == [] and pausados == [True]
 
 
+def test_a_vez_que_comeca_com_a_da_vez_na_tela_segue_dela_sem_a_lista(monkeypatch):
+    # Noite de 03/12/2026: a vez parada pelo código novo deixou a da vez aberta, e cada vez seguinte foi à lista buscar
+    # a de antes, de um módulo de cima, sem achá-la. A da vez na tela (pelo título e pelo Próximo com a seguinte) segue
+    # dela: a página só sobe até o alto, sem o Próximo nem a lista.
+    monkeypatch.setattr(cursos_robo, "lista_do_curso", lambda posicao, mapa=None: AULAS_COM_NOME_REPETIDO)
+    monkeypatch.setattr(cursos_robo, "abrir_pela_lista", lambda *a, **k: pytest.fail("foi buscar a aula na lista"))
+    monkeypatch.setattr(cursos_robo, "passar_para_a_seguinte", lambda *a, **k: pytest.fail("tocou no Próximo"))
+    pausados, subidas = [], []
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa: pausados.append(True))
+    monkeypatch.setattr(cursos_robo, "subir_ate_o_alto", lambda d, aula, pausa: subidas.append(aula["nome"]) or True)
+    monkeypatch.setattr(cursos_robo, "_tipo_no_alto", lambda d, pausa, com_video=False: (cursos_robo.SEM_VIDEO, ""))
+    d = _CelularNaAula(_tela_de_uma_aula("Abertura de novo", "Outra tarefa"))
+    # A 4ª é a da vez: a de antes (a 3ª) não está na tela, a da vez está.
+    assert not cursos_robo.a_de_antes_na_tela(d, 2, 4, lambda segundos: None)
+    assert cursos_robo.a_da_vez_na_tela(d, 2, 4, lambda segundos: None)
+    assert cursos_robo._aula_de_antes_na_tela(d, 2, 4, None, lambda segundos: None) == ((2, 4), "")
+    tipo = cursos_robo.abrir_a_aula_da_vez(d, 2, 4, lambda segundos: None, ja_aberta=True)
+    assert tipo == (cursos_robo.SEM_VIDEO, "")
+    assert d.toques == [] and pausados == [True, True] and subidas == ["Abertura de novo"]
+    # O título de outra aula de mesmo Próximo, ou a última do curso (sem a seguinte para conferir), não passam por ela.
+    assert not cursos_robo.a_da_vez_na_tela(_CelularNaAula(_tela_de_uma_aula("Tarefa", "Outra tarefa")), 2, 4,
+                                            lambda segundos: None)
+    assert not cursos_robo.a_da_vez_na_tela(_CelularNaAula(_tela_de_uma_aula("Fim do módulo", "")), 2, 6,
+                                            lambda segundos: None)
+    # No meio da noite (a aula de antes conhecida), nada muda: a de antes vem pela lista, como antes.
+    pedidas = []
+    monkeypatch.setattr(cursos_robo, "abrir_pela_lista",
+                        lambda d, posicao, numero, pausa, **k: (pedidas.append(numero), (True, ""))[1])
+    assert cursos_robo._aula_de_antes_na_tela(d, 2, 4, (2, 1), lambda segundos: None) == ((2, 3), "")
+    assert pedidas == [3]
+
+
 def test_a_aula_de_mesmo_nome_de_outro_modulo_nao_passa_pela_de_antes(monkeypatch):
     monkeypatch.setattr(cursos_robo, "lista_do_curso", lambda posicao, mapa=None: AULAS_COM_NOME_REPETIDO)
     pedidas = []
