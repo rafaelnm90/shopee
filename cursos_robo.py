@@ -2389,6 +2389,68 @@ def subir_ate_o_alto(d, aula, pausa):
     return alto_da_aula(d.dump_hierarchy(), aula["nome"], com_video)
 
 
+# A aula sem vídeo aberta pelo Próximo vem com a página descida: o site guarda a rolagem da aula de antes (a página da
+# videoaula lida até as abas), e a leitura (_ler_a_aula) só desce. Na aula 118 do curso 2, gravada em 02/12/2026, o
+# link do alto da página ficou de fora. O alto da aula sem vídeo é o andamento do curso (TOTAL_DO_CURSO), a primeira
+# coisa da página: o nome da aula, que alto_da_aula aceita, fica embaixo da caixa do conteúdo. A página sobe com o dedo
+# fora das caixas que rolam por dentro (o dedo que começa dentro de uma rola a caixa, não a página), e o arrasto nunca
+# começa com o andamento à vista: no alto, o Chrome recarregaria o endereço da barra.
+SUBIDA_DA_AULA_SEM_VIDEO = SUBIDA_DA_PAGINA[3] - SUBIDA_DA_PAGINA[1]
+SEM_O_ALTO_DA_PAGINA = "sem o alto da página"
+
+
+def andamento_na_tela(tela):
+    """O andamento do curso, a primeira coisa da página da aula, à vista (inteiro ou cortado no alto da página)?"""
+    return total_de_aulas(tela) is not None
+
+
+def _subir_a_pagina_da_aula(d, xml):
+    """
+    A página da aula uma subida para baixo (o dedo para baixo), com o dedo começando fora das caixas que rolam por
+    dentro dela, longe da barra do Chrome e do Próximo, como rolar_a_pagina_da_aula; sem lugar fora delas, do lugar da
+    subida de sempre.
+    """
+    topo = (300 if texto_da_barra(xml) is not None else 0) + MARGEM_DA_CAIXA
+    baixo = _topo_do_proximo(xml) - MARGEM_DA_CAIXA
+    partes = [caixa["visivel"] for caixa in caixas_da_aula(xml) if caixa["visivel"]]
+    lugares = [SUBIDA_DA_PAGINA[1]] + [parte[3] + MARGEM_DA_CAIXA for parte in partes]
+    lugares += [parte[1] - MARGEM_DA_CAIXA for parte in partes]
+    for de in lugares:
+        ate = de + SUBIDA_DA_AULA_SEM_VIDEO
+        if topo <= de and ate <= baixo and not any(parte[1] <= de <= parte[3] for parte in partes):
+            d.swipe(SUBIDA_DA_PAGINA[0], de, SUBIDA_DA_PAGINA[2], ate, 0.3)
+            return
+    d.swipe(*SUBIDA_DA_PAGINA, 0.3)
+
+
+def subir_ao_andamento(d, pausa):
+    """
+    A página da aula sem vídeo de volta ao alto, com o andamento do curso à vista, antes da leitura (a regra no alto
+    de SUBIDA_DA_AULA_SEM_VIDEO): (True, "") com ele à vista, (False, "") sem ele. Com a página vindo (pagina_vindo),
+    a subida espera, sem arrasto. O Próximo que passa a mostrar outra aula (o Chrome recarregou o endereço da barra, que
+    volta à aula em que o site parou) é (False, OUTRA_PAGINA): a página na tela já não é a da aula.
+    """
+    proximo = None
+    for _ in range(VEZES_DA_SUBIDA):
+        tela = _fechar_a_folha_do_chrome(d, pausa)
+        nome = nome_no_proximo(tela)
+        if proximo is None and nome:
+            proximo = nome
+        elif proximo and nome and nome != proximo:
+            return False, OUTRA_PAGINA
+        if andamento_na_tela(tela):
+            return True, ""
+        if pagina_vindo(tela):
+            pausa(PASSO_DA_ESPERA)
+            continue
+        _subir_a_pagina_da_aula(d, tela)
+        pausa(ESPERA_DA_ROLAGEM)
+    tela = d.dump_hierarchy()
+    if proximo and nome_no_proximo(tela) not in ("", proximo):
+        return False, OUTRA_PAGINA
+    return andamento_na_tela(tela), ""
+
+
 def _tipo_no_alto(d, pausa, com_video=False):
     """
     O tipo da aula aberta pela lista, com a página no alto: (COM_VIDEO, "") com o play à vista ou o vídeo tocando; sem
@@ -2997,7 +3059,8 @@ def textos_da_aula(xml):
             continue
         for valor in (no["texto"], no["descricao"]):
             valor = " ".join(valor.split())
-            if valor and (not textos or textos[-1] != valor):
+            # O andamento do curso ("33% concluído · 120/362 aulas") é do site, não da aula.
+            if valor and not TOTAL_DO_CURSO.search(valor) and (not textos or textos[-1] != valor):
                 textos.append(valor)
     return textos
 
@@ -5320,7 +5383,12 @@ def guardar_a_aula_sem_video(d, curso, numero, pausa=None, vigiar=None, agora=No
     # A memória dos links lidos vale nas aulas da lista; a aula 0 do curso 0 (os testes de dia) lê todos os links.
     memoria = int(curso) > 0
     try:
-        info, problema = _ler_a_aula(d, pasta, pausa, vigiar, rolagem, memoria=memoria)
+        # A aula sem vídeo pode vir com a página descida (a regra no alto de SUBIDA_DA_AULA_SEM_VIDEO): a leitura
+        # começa no alto dela. A página da videoaula já vem do player.
+        alto, problema = subir_ao_andamento(d, pausa) if tipo == SEM_VIDEO else (None, "")
+        info = {}
+        if not problema:
+            info, problema = _ler_a_aula(d, pasta, pausa, vigiar, rolagem, memoria=memoria)
         if not problema:
             info["comentarios"], problema, numeros = _ler_os_comentarios(d, pasta, pausa, vigiar, rolagem)
             info.update(numeros)
@@ -5333,6 +5401,8 @@ def guardar_a_aula_sem_video(d, curso, numero, pausa=None, vigiar=None, agora=No
         shutil.rmtree(pasta, ignore_errors=True)
         return None, {"problema": problema}
     info.update(curso=int(curso), aula=int(numero), gravada_em=_texto(momento), tipo=tipo, problema="")
+    if alto is not None:
+        info["alto_da_pagina"] = alto
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     if memoria:
@@ -5389,6 +5459,9 @@ def descrever_a_aula_guardada(info):
         caixa += f", {info['rolagens_do_texto']} rolagem(ns) pelo texto da caixa"
     if info.get("caixas_sem_o_fim"):
         caixa += f", {info['caixas_sem_o_fim']} caixa(s) sem o fim do texto"
+    # A aula sem vídeo lida sem o andamento do curso à vista (subir_ao_andamento): o alto dela pode ter ficado de fora.
+    if info.get("alto_da_pagina") is False:
+        caixa += f", {SEM_O_ALTO_DA_PAGINA}"
     return (f"{info.get('telas', 0)} tela(s), {slides}{info.get('linhas', 0)} linha(s), {info.get('links', 0)} "
             f"link(s){do_documento}{abertos}{quebrados}, {doc}{comentarios}{caixa}")
 
