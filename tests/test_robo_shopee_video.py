@@ -12925,7 +12925,7 @@ def _sem_ir_a_meus_cupons(monkeypatch):
 def test_condicoes_do_cupom_do_video_lidas_so_lendo_e_o_restrito_fica_sem_o_preco_nos_textos(monkeypatch):
     # Escolha do Rafael (04/12, P360 1): na leitura do dia de Meus Cupons, o robô abre as Condições de cada cupom do
     # vídeo com valor e mínimo, só lendo; com restrição de produtos, os textos falam do cupom sem o preço com ele; sem
-    # ela (e só com o aviso geral da Shopee, até a resposta da P361), como antes.
+    # ela (e só com o aviso geral da Shopee, o de todo cupom, P361 1), como antes.
     _sem_ir_a_meus_cupons(monkeypatch)
     lista = _meus_cupons(
         _cartao_de_cupom("111", 580, "EXCLUSIVO PARA VÍDEO", "R$20 de desconto", "Compras acima de R$129",

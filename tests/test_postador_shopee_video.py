@@ -3203,7 +3203,7 @@ def test_condicoes_do_cupom_lidas_na_pagina_dos_detalhes_e_o_usar_cupom_nunca_se
     itens, acabou = ps.condicoes_do_cupom(textos)
     assert acabou and itens == [CONDICAO_DO_CREDITO.casefold(), CONDICAO_DOS_USUARIOS.casefold(),
                                 AVISO_GERAL_DO_CUPOM.casefold()]
-    # O aviso geral da Shopee fica à parte e, até a resposta do Rafael (P361), não tira o preço.
+    # O aviso geral da Shopee fica à parte e não tira o preço: é o aviso de todo cupom (P361 1).
     assert ps.restricao_do_cupom(itens) == "aviso geral" and not ps.cupom_restrito("aviso geral")
     assert ps.cupom_restrito("restrito") and not ps.cupom_restrito("") and not ps.cupom_restrito(None)
     assert ps.eh_alvo_proibido("Usar Cupom") and ps.proibido_no_ponto(xml, 540, 2315)

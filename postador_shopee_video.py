@@ -1529,8 +1529,8 @@ def janela_do_cupom(validade, lido_em):
 # que a Shopee põe nos cupons ("Somente para produtos selecionados, alguns produtos são proibidos de promoções devido
 # a regulamentações em seu país ou por serem produtos exclusivos para membros"; pela Central de Ajuda, todo cupom
 # vale para o app todo, podendo haver restrições para determinados itens) fica à parte (AVISO_GERAL_DO_CUPOM) e não
-# tira o preço (AVISO_GERAL_RESTRINGE), como antes da P360, até a resposta do Rafael (P361). Escolha do Rafael
-# (04/12/2026, P360 1): DECISOES.md, Shopee Vídeo.
+# tira o preço (AVISO_GERAL_RESTRINGE: é o aviso de todo cupom). Escolhas do Rafael (04/12/2026, P360 1 e P361 1):
+# DECISOES.md, Shopee Vídeo.
 TITULO_DOS_DETALHES_DO_CUPOM = "detalhes do cupom"
 ROTULO_DAS_CONDICOES = "condições"
 SECOES_DOS_DETALHES_DO_CUPOM = ("período de validade", "recompensa", "condições", "pagamento", "logística",
