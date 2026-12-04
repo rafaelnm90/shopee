@@ -1736,6 +1736,38 @@ def _subir_na_lista(d, janela):
     d.swipe(540, inicio, 540, fim, 0.4)
 
 
+# A caixa da lista baixa na tela, no fim da página, com o pé embaixo da barra do Próximo (03/12/2026, às 16:52, a aula
+# 90 do curso 2 pelo explorar): a volta da caixa traz o botão do módulo da aula (ou a linha dela) para a parte de baixo
+# da caixa, sem lugar embaixo para as aulas ou embaixo do Próximo, e a rolagem da página, que começa dentro da caixa,
+# rolava a caixa e o levava para fora de novo, sem fim. A linha à vista sobe por dentro da caixa, num arrasto curto sem
+# o embalo (o dedo para cima, de dentro dela e acima do Próximo), até perto do alto da caixa. O arrasto é um terço do
+# que falta (e nunca menos que o mínimo): a caixa pode andar mais que o arrasto (a da descrição andou 2,7 vezes em
+# 29/11/2026), e a linha não pode passar por cima da caixa; a que já está perto do alto não sobe mais.
+ALTO_DA_LISTA = 80
+ARRASTO_MINIMO_NA_LISTA = 60
+
+
+def _caixa_rola(itens, janela):
+    """A lista rola por dentro da caixa (alguma linha à vista fora dela, por cima ou por baixo)?"""
+    return any(not _na_janela(janela, item["caixa"]) for item in itens)
+
+
+def _levar_ao_alto_da_lista(d, tela, janela, caixa):
+    """
+    A linha (o botão do módulo ou a aula) à vista na caixa da lista levada para perto do alto dela, por dentro, sem
+    mexer na página. True se arrastou; False com a linha já perto do alto ou sem lugar para o dedo.
+    """
+    falta = caixa[1] - (janela[1] + ALTO_DA_LISTA)
+    if falta < ARRASTO_MINIMO_NA_LISTA:
+        return False
+    de = min(_topo_do_proximo(tela), janela[3]) - 30
+    ate = max(janela[1] + 10, de - max(ARRASTO_MINIMO_NA_LISTA, falta // 3))
+    if de - ate < ARRASTO_MINIMO_NA_LISTA:
+        return False
+    arrastar_sem_embalo(d, 540, de, ate, 0.4)
+    return True
+
+
 def _chave_da_aula(aula):
     """A identidade da linha lida, (nome, segundos[, número]): o número da aula no site, ou o nome sem ele."""
     return aula[2] if len(aula) > 2 and aula[2] else aula[0]
@@ -2124,7 +2156,7 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
     """A linha da aula `numero` achada na aba Módulos, rolando a página para baixo, e tocada. (ok, porque)."""
     alvo = lista[numero - 1]
     dentro, tocado, antes, sem_a_lista, aba_tocada, subidas = False, False, None, 0, False, 0
-    subiu_em = None
+    subiu_em, levou_em = None, None
     for _ in range(VOLTAS_DA_LISTA):
         parar = vigiar()
         if parar:
@@ -2146,9 +2178,19 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
         if linha and _tocavel(tela, linha["caixa"]) and _na_janela(janela, linha["caixa"]):
             d.click(*_centro(linha["caixa"]))
             return _conferir_a_aula_tocada(d, lista, numero, pausa)
-        if _onde_esta_a_aula(itens, lista, numero, linha, janela) == "acima":
+        marca = [(item["tipo"], item["nome"], item["caixa"]) for item in itens]
+        rola = _caixa_rola(itens, janela)
+        if (linha and rola and _na_janela(janela, linha["caixa"]) and marca != levou_em
+                and subidas < SUBIDAS_DA_LISTA and _levar_ao_alto_da_lista(d, tela, janela, linha["caixa"])):
+            # A linha da aula na caixa da lista, mas embaixo do Próximo: sobe por dentro da caixa, sem a página.
+            subidas, levou_em, antes = subidas + 1, marca, None
+            pausa(ESPERA_DA_ROLAGEM)
+            continue
+        if not fechado and _onde_esta_a_aula(itens, lista, numero, linha, janela) == "acima":
             # A aula rolou por cima da caixa da lista (o site rola a caixa sozinho até a aula aberta na página): a
-            # caixa volta, por dentro, só enquanto há linha escondida por cima dela.
+            # caixa volta, por dentro, só enquanto há linha escondida por cima dela. Com o botão do módulo dela, fechado,
+            # na tela, é ele que diz o caminho (as aulas à vista do módulo aberto embaixo vêm depois dela na lista, e a
+            # caixa voltava sem tocar nele até desistir: a noite de 03/12/2026, com a 283 aberta e a 282 no de cima).
             if subidas >= SUBIDAS_DA_LISTA or not _escondida_por_cima(itens, janela):
                 return False, SEM_A_AULA_NA_LISTA
             subidas += 1
@@ -2156,7 +2198,6 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
             pausa(ESPERA_DA_ROLAGEM)
             antes = None
             continue
-        marca = [(item["tipo"], item["nome"], item["caixa"]) for item in itens]
         if fechado and not tocado and fechado["caixa"][1] < janela[1] and marca != subiu_em:
             # O botão do módulo da aula, fechado, cortado no alto da caixa da lista ou por cima dela (29/11/2026, curso
             # 1: a página da aula em que o site parou veio com todos os módulos fechados e a caixa rolada até o módulo
@@ -2175,6 +2216,19 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
                 tocado = True
                 pausa(ESPERA_DO_MODULO)
                 continue
+            if rola and _na_janela(janela, fechado["caixa"]):
+                # O botão na parte de baixo da caixa, sem lugar embaixo (a caixa baixa na tela): sobe por dentro dela;
+                # perto do alto e ainda sem lugar, é tocado assim mesmo, e a linha da aula sobe depois, por dentro.
+                if (marca != levou_em and subidas < SUBIDAS_DA_LISTA
+                        and _levar_ao_alto_da_lista(d, tela, janela, fechado["caixa"])):
+                    subidas, levou_em, antes = subidas + 1, marca, None
+                    pausa(ESPERA_DA_ROLAGEM)
+                    continue
+                if _tocavel(tela, fechado["caixa"]):
+                    d.click(*_centro(fechado["caixa"]))
+                    tocado, antes = True, None
+                    pausa(ESPERA_DO_MODULO)
+                    continue
         if (marca == antes and fechado and not tocado and _tocavel(tela, fechado["caixa"])
                 and _na_janela(janela, fechado["caixa"])):
             # O módulo da aula no fim da página, sem lugar embaixo para as aulas: fechado, é tocado uma vez.
