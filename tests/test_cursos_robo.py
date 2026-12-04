@@ -5204,11 +5204,15 @@ class CursoComLista(SiteDoCurso):
     player, só com o lugar dele, as abas e o Próximo; o "puxar para atualizar" a recarrega do mesmo jeito.
     abre_descida: as aulas (pelo número na lista, do 0) que o Próximo e o fim do vídeo abrem com a página descida até a
     descrição delas (a que tem um link) e as abas, sem o player na tela (a noite de 26/11/2026); o arrasto com o dedo
-    para baixo a sobe até o player inteiro, sem recarregar.
+    para baixo a sobe até o player inteiro, sem recarregar. player_preto: {aula (do 0): leituras} as aulas que o
+    Próximo abre no alto com o player ainda preto, só o lugar dele, as abas e o Próximo, por tantas leituras da tela
+    (as aulas 246 e 247 do curso 2, em 03/12/2026).
     """
     COMECO, TOPO, ALTURA = 2300, 267, 2127
 
-    def __init__(self, aulas, modulos=None, passa_no_fim=False, recarga_no_toque=0, abre_descida=(), **opcoes):
+    def __init__(self, aulas, modulos=None, passa_no_fim=False, recarga_no_toque=0, abre_descida=(), player_preto=None,
+                 **opcoes):
+        self.player_preto = dict(player_preto or {})
         super().__init__(aulas, **opcoes)
         self.modulos = modulos or [("Módulo único", len(aulas))]
         self.rolagem, self.recarregadas, self.tocadas, self.passa_no_fim = 0, 0, [], passa_no_fim
@@ -5230,6 +5234,8 @@ class CursoComLista(SiteDoCurso):
             self.rolagem = 0
         self.descida = do_alto and numero in getattr(self, "abre_descida", ())
         self.no_alto = not self.rolagem and not self.descida
+        if self.player_preto:
+            self.carregando = self.player_preto.get(numero, 0)
         self.modulos_abertos = getattr(self, "modulos_abertos", set()) | {self._modulo_de(numero)}
 
     def fim_do_video(self):
@@ -6285,6 +6291,39 @@ def test_a_videoaula_que_comeca_sozinha_com_a_pagina_descida_e_gravada_com_o_pla
     resumo = noite_do_curso(site, AjudanteNaHora())
     assert resumo.startswith("3 aula(s) gravada(s), 3 guardada(s), 0 pela metade, 1 sem vídeo guardada(s)")
     assert vistas == [("Aula um", True), ("Aula dois", True), ("Aula quatro", True)] and site.recarregadas == 0
+
+
+def test_a_videoaula_com_o_player_preto_nunca_vira_aula_sem_video(noite_do_curso):
+    # As aulas 246 e 247 do curso 2, gravadas em 03/12/2026: o Próximo abriu a videoaula no alto com o player ainda
+    # preto (só o lugar dele, sem o player nem o play), e a noite a guardou como aula sem vídeo. A videoaula (a da lista
+    # com a duração) espera o play, e é gravada quando ele chega.
+    _lista_no_mapa(4)
+    site = _curso_da_noite(player_preto={1: 6})
+    resumo = noite_do_curso(site, AjudanteNaHora())
+    assert resumo.startswith("3 aula(s) gravada(s), 3 guardada(s), 0 pela metade, 1 sem vídeo guardada(s)")
+    assert noite_do_curso.gravadas == ["Aula um", "Aula dois", "Aula quatro"]
+    assert not cursos_robo.lista_do_curso(4)[1].get("sem_video")
+
+
+def test_a_videoaula_sem_o_player_fica_para_a_noite_seguinte_e_a_noite_segue(noite_do_curso):
+    # Com o player que nunca chega, ela não vira aula sem vídeo nem para a vez: fica para a noite seguinte, sem marca
+    # no mapa, e a noite segue pelo Próximo dela.
+    _lista_no_mapa(4)
+    site = _curso_da_noite(player_preto={1: 10 ** 6})
+    resumo = noite_do_curso(site, AjudanteNaHora())
+    assert resumo.startswith("2 aula(s) gravada(s), 2 guardada(s), 0 pela metade, 1 sem vídeo guardada(s)")
+    assert noite_do_curso.gravadas == ["Aula um", "Aula quatro"]
+    assert not {"gravada_em", "sem_video"} & set(cursos_robo.lista_do_curso(4)[1])
+    assert any(resultado == "não abriu" and cursos_robo.SEM_O_PLAYER in detalhe
+               for resultado, detalhe in _registro_das_aulas())
+
+
+def test_uma_serie_de_videoaulas_sem_o_player_para_a_vez():
+    # O site sem os vídeos: a página abre e o player nunca chega, aula após aula. A vez para depois de algumas.
+    assert cursos_robo.sem_o_player(False, f"a aula não abriu ({cursos_robo.SEM_O_PLAYER}; sem vídeo no Chrome)")
+    assert not cursos_robo.sem_o_player(True, cursos_robo.SEM_O_PLAYER)
+    assert not cursos_robo.sem_o_player(False, "a aula não abriu (o Próximo não abriu a aula seguinte)")
+    assert cursos_robo.SEM_O_PLAYER_SEGUIDAS > cursos_robo.FALHAS_SEGUIDAS
 
 
 def _aula_guardada(numero):
