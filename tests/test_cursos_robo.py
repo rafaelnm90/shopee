@@ -4563,6 +4563,24 @@ def test_o_documento_que_nao_aparece_ou_grande_demais_fica_so_anotado(tmp_path, 
     assert grande.puxados == [] and ["rm", "-f", caminho, cursos_robo.MARCA_DO_CURSO] in grande.comandos
 
 
+def test_o_e_book_de_31_mb_vem_ao_claude_e_o_maior_cifrado_cabe_no_github(tmp_path):
+    # 04/12/2026: o e-book de uma aula do curso 2, de 31,8 MB, passou do limite de 30 MB e ficou só anotado, sem o
+    # Claude o ler. A pasta sem folhas que passa do pacote vai sozinha nele, e o cifrado cresce um terço: o maior
+    # documento permitido, com a folga do resto da pasta, fica abaixo dos 100 MB que o GitHub aceita num arquivo.
+    caminho = "/sdcard/Download/E-book.pdf"
+    celular = CelularDosBaixados([[(1700000100, 32580313, caminho)]])
+    nome, tamanho, porque = cursos_robo.trazer_o_baixado(celular, str(tmp_path / "aula"), 1, **SEM_ESPERA)
+    assert (nome, tamanho, porque) == ("documento_1.pdf", 32580313, "") and celular.puxados == [caminho]
+    assert cursos_robo.MAIOR_DOCUMENTO * 4 // 3 + 5 * 1024 * 1024 < 100 * 1024 * 1024
+    # O que passa do limite fica marcado no resumo do link da aula, para o Claude saber que faltou.
+    assert cursos_robo.resumo_do_link({"telas": 1, "linhas": 6, "documento": {"nome": "", "bytes": 70 * 1024 * 1024,
+                                                                              "grande_demais": True}}) == (
+        "1 tela(s), 6 linha(s), arquivo de 71680 KB, grande demais, só anotado")
+    assert cursos_robo.resumo_do_link({"telas": 1, "linhas": 6, "documento": {"nome": "documento_link_01.pdf",
+                                                                              "bytes": 49941}}) == (
+        "1 tela(s), 6 linha(s), arquivo de 48 KB")
+
+
 PAGINA_DE_TEXTO = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <hierarchy rotation="0">
 <node class="android.widget.FrameLayout" text="" content-desc="" bounds="[0,0][1080,2400]">

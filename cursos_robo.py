@@ -2932,12 +2932,14 @@ def caixa_do_video_deitado(tela):
 # botão do próprio site (nunca por fora do player, P288 3). O Chrome guarda o baixado na pasta Download do celular; a
 # marca, um arquivo vazio criado antes do toque, diz qual é o novo, e ele vem ao servidor quando para de crescer e sai
 # do celular (a memória dele não enche). Tudo vai só à pasta da aula, cifrado ao Claude pelo cursos_robo.yml, nunca ao
-# log nem ao repositório: o log diz só quantos. O documento maior que MAIOR_DOCUMENTO fica só anotado (o pacote ao
-# Claude tem até 40 MB, e o servidor não pode lotar: P290 1).
+# log nem ao repositório: o log diz só quantos. O documento maior que MAIOR_DOCUMENTO fica só anotado (o servidor não
+# pode lotar: P290 1). A pasta sem folhas que passa do pacote vai sozinha nele (partes_do_pacote), e o arquivo cifrado
+# cresce um terço: com 60 MB, ele fica abaixo dos 100 MB que o GitHub aceita (o e-book de 31 MB da aula 186 do curso 2
+# ficou de fora com o limite de antes, 04/12/2026).
 PASTA_DOS_BAIXADOS = "/sdcard/Download"
 MARCA_DO_CURSO = PASTA_DOS_BAIXADOS + "/.curso_antes_do_baixar"
 ESPERA_DO_DOCUMENTO = 90
-MAIOR_DOCUMENTO = 30 * 1024 * 1024
+MAIOR_DOCUMENTO = 60 * 1024 * 1024
 GRANDE_DEMAIS = "o documento é grande demais para o pacote"
 
 
@@ -3953,8 +3955,10 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
         saida.write(endereco + "\n\n" + "\n".join(textos) + "\n")
     info["linhas"] = len(textos)
     if baixados_depois_da_marca(d):
-        nome, tamanho, _porque = trazer_o_baixado(d, pasta, f"link_{numero:02d}", pausa)
+        nome, tamanho, porque = trazer_o_baixado(d, pasta, f"link_{numero:02d}", pausa)
         info["documento"] = {"nome": nome or "", "bytes": tamanho}
+        if porque == GRANDE_DEMAIS:
+            info["documento"]["grande_demais"] = True
     info["voltou"] = _voltar_da_pagina_do_link(d, pausa)
     if not info["voltou"] and not info["problema"]:
         info["problema"] = NAO_VOLTOU
@@ -3983,7 +3987,8 @@ def resumo_do_link(item):
         partes.append(f"mapa mental em {mapa.get('partes', 0)} parte(s)"
                       + (f", zoom {mapa['zoom']}" if mapa.get("zoom") else ""))
     if item.get("documento"):
-        partes.append(f"arquivo de {item['documento'].get('bytes', 0) // 1024} KB")
+        partes.append(f"arquivo de {item['documento'].get('bytes', 0) // 1024} KB"
+                      + (", grande demais, só anotado" if item["documento"].get("grande_demais") else ""))
     if item.get("problema"):
         partes.append(item["problema"])
     return ", ".join(partes)
