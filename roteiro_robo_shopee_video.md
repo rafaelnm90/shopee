@@ -665,6 +665,15 @@ canal Shopee Vídeo e o período Semanal e lê a lista rolando, até os 100 prim
 dela (`robo_shopee_video.ler_os_mais_vendidos`, `ps.itens_dos_mais_vendidos`); o produto
 dela conta 50% a mais na escolha. O passo `mais-vendidos` do explorar faz a mesma leitura.
 
+Campanhas de Afiliados (mapeado em 04/12/2026, P356 1; lida uma vez por dia desde a P359 1): Eu → Criadores &
+Afiliados → Oferta → Campanhas abre a página "Campanhas de Afiliados", com as abas Todos e Registrado e um cartão por
+campanha (a situação, como Ativa, à esquerda do título; embaixo, o começo e o fim, "06/02/2026 11:30" e
+" ~ 31/12/2026 23:59"; o Ver detalhes à direita; o selo Novo no canto de cima do cartão), e no fim "Nenhuma campanha
+encontrada". O toque no título abre os detalhes, que variam: uma lista de produtos (com Filtro, Popular, Mais Recente),
+uma página de promoção com o Quero dos cupons ou uma página "Campaign Detail" com as imagens de links (o formulário de
+fora fica numa delas). Nenhuma das 4 de 04/12 tinha botão de inscrição no app; o robô só toca no texto exato
+(`ps.BOTOES_DE_INSCRICAO`) e só nas confirmações conhecidas. O passo `campanhas` do explorar faz a mesma leitura.
+
 ## Para voltar
 
 1. **Conta:** testar com um **perfil reserva**, nunca com a conta principal, até

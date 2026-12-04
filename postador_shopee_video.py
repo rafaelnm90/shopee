@@ -1630,6 +1630,90 @@ def itens_dos_mais_vendidos(lista):
     return itens
 
 
+
+# --- As campanhas de afiliados (P359 1) ---
+# A página Campanhas de Afiliados (Eu → Criadores & Afiliados → Oferta → Campanhas) tem as abas Todos e Registrado e um
+# cartão por campanha: a situação (Ativa) à esquerda do título, embaixo o começo e o fim ("06/02/2026 11:30" e
+# " ~ 31/12/2026 23:59") e o Ver detalhes à direita, com o selo Novo no canto de cima do cartão. Mapeado em 04/12/2026.
+TITULO_DAS_CAMPANHAS = "campanhas de afiliados"
+ABAS_DAS_CAMPANHAS = ("todos", "registrado")
+DATA_DA_CAMPANHA = re.compile(r"(\d{2}/\d{2}/\d{4})(?:\s+(\d{2}:\d{2}))?")
+# O título fica logo acima da linha das datas e do Ver detalhes; o selo Novo, acima do título.
+TITULO_ACIMA_DAS_DATAS = 150
+NOVO_ACIMA_DO_TITULO = 320
+COLUNA_DA_SITUACAO = 140
+# O botão de inscrição dentro do app: a Central do Afiliado (artigo 140834) diz "registre-se", mas nenhum apareceu
+# ainda na tela. Só um destes textos exatos conta; o que leva a um formulário de fora (o link de uma imagem, o
+# "clique aqui para participar") nunca é tocado.
+BOTOES_DE_INSCRICAO = frozenset({"registre-se", "registrar", "registrar-se", "inscrever-se", "inscreva-se",
+                                 "inscrever"})
+
+
+def na_pagina_das_campanhas(lista):
+    """A tela é a lista das campanhas de afiliados (o título e as abas Todos e Registrado)?"""
+    textos = {_normal(el["texto"]) for el in lista}
+    return TITULO_DAS_CAMPANHAS in textos and all(aba in textos for aba in ABAS_DAS_CAMPANHAS)
+
+
+def aba_das_campanhas(lista, nome):
+    """O centro da aba (Todos ou Registrado) da página das campanhas; None sem ela."""
+    aba = next((el for el in lista if _normal(el["texto"]) == _normal(nome)), None)
+    return _centro(aba) if aba else None
+
+
+def botao_de_inscricao(lista, caixa=None):
+    """O centro do botão de inscrição (BOTOES_DE_INSCRICAO, o texto exato) na tela ou dentro da caixa; None sem ele."""
+    for el in lista:
+        if _normal(el["texto"] or el["descricao"]) not in BOTOES_DE_INSCRICAO:
+            continue
+        ponto = _centro(el)
+        if caixa is None or _dentro(ponto, caixa):
+            return ponto
+    return None
+
+
+def campanhas_na_tela(lista):
+    """
+    As campanhas inteiras na tela, de cima para baixo: [{"titulo", "situacao", "inicio", "fim", "novo", "ponto",
+    "inscricao"}], com o começo e o fim como na tela ("06/02/2026 11:30"), o ponto no meio do título (o toque que
+    abre os detalhes, mapeado em 04/12) e o do botão de inscrição no cartão (None sem ele). O cartão cortado na
+    borda (sem o título ou sem o Ver detalhes) fica para depois de rolar.
+    """
+    textos = [el for el in lista if el["texto"].strip()]
+    detalhes = sorted((el for el in textos if _normal(el["texto"]) == "ver detalhes"), key=lambda el: el["caixa"][1])
+    campanhas, de_cima = [], 0
+    for ver in detalhes:
+        vx1, vy1, vx2, vy2 = ver["caixa"]
+        meio = (vy1 + vy2) // 2
+        datas = sorted((el for el in textos if el["caixa"][1] <= meio <= el["caixa"][3] and el["caixa"][2] <= vx1
+                        and DATA_DA_CAMPANHA.search(el["texto"])), key=lambda el: el["caixa"][0])
+        acima = [el for el in textos if de_cima <= el["caixa"][1] and el["caixa"][3] <= vy1 + 5
+                 and vy1 - el["caixa"][3] < TITULO_ACIMA_DAS_DATAS and el["caixa"][0] >= COLUNA_DA_SITUACAO
+                 and not DATA_DA_CAMPANHA.search(el["texto"])]
+        if not acima or not datas:
+            de_cima = vy2
+            continue
+        titulo = max(acima, key=lambda el: el["caixa"][3])
+        tx1, ty1, tx2, ty2 = titulo["caixa"]
+        situacao = next((el["texto"].strip() for el in textos if el["caixa"][2] <= COLUNA_DA_SITUACAO + 5
+                         and el["caixa"][1] <= (ty1 + ty2) // 2 <= el["caixa"][3]), "")
+        novo = any(_normal(el["texto"]) == "novo" and ty1 - NOVO_ACIMA_DO_TITULO <= el["caixa"][1] < ty1
+                   and el["caixa"][1] >= de_cima for el in textos)
+        achadas = [DATA_DA_CAMPANHA.search(el["texto"]) for el in datas]
+        inicio = " ".join(p for p in achadas[0].groups() if p)
+        fim = " ".join(p for p in achadas[-1].groups() if p) if len(achadas) > 1 else ""
+        cartao = (0, ty1 - 30, 10_000, vy2 + 30)
+        campanhas.append({"titulo": titulo["texto"].strip(), "situacao": situacao, "inicio": inicio, "fim": fim,
+                          "novo": novo, "ponto": _centro(titulo), "inscricao": botao_de_inscricao(lista, cartao)})
+        de_cima = vy2
+    return campanhas
+
+
+def pede_dados(lista):
+    """Depois do toque na inscrição, a tela pede algo para escrever (um campo de texto): o robô nunca escreve."""
+    return any(el["classe"] == "EditText" for el in lista)
+
+
 def conferir_janela(d, nome, ponto):
     """
     A janela "Editar nome do produto" mostra o produto do vídeo? Depois do Adicionar
@@ -2928,7 +3012,7 @@ def separar_passos(texto):
                   "escrever", "pagina-inicial",
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
-                  "midia", "curso", "mais-vendidos"}
+                  "midia", "curso", "mais-vendidos", "campanhas"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -2997,6 +3081,25 @@ def mais_vendidos_no_explorar(d):
                   f"{sum(1 for item in itens if item.get('vendidos'))}; com a nota: "
                   f"{sum(1 for item in itens if item.get('nota'))} ({robo.CANAL_DA_LISTA}, {robo.PERIODO_DA_LISTA})")
 
+
+
+def campanhas_no_explorar(d):
+    """
+    O passo campanhas do explorar (P359 1): a lista das campanhas de afiliados lida como a rodada do robô lê uma vez
+    por dia (robo_shopee_video.ler_as_campanhas), para conferir de dia sem esperar por ela. A campanha nova vai ao
+    privado do Rafael como na rodada; a leitura que não sai não gasta a tentativa do dia do robô. No log, só os
+    números e os motivos fixos do código.
+    """
+    import robo_shopee_video as robo   # o robô importa este módulo: só aqui, na hora do passo
+    try:
+        lidas, avisadas, inscritas = robo.ler_as_campanhas(d, tentativa_do_dia=False)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
+    except robo.Parada as e:
+        return False, str(e)
+    if not lidas:
+        return False, "a página abriu, mas nenhuma campanha foi lida"
+    return True, f"lista lida: {lidas} campanha(s); {avisadas} nova(s) avisada(s); {inscritas} inscrita(s)"
 
 def fazer_passo(d, nome, argumento):
     """Faz um passo. Devolve (deu certo, o que dizer no log)."""
@@ -3083,6 +3186,8 @@ def fazer_passo(d, nome, argumento):
         return cursos_robo.curso_no_explorar(d, argumento)
     if nome == "mais-vendidos":
         return mais_vendidos_no_explorar(d)
+    if nome == "campanhas":
+        return campanhas_no_explorar(d)
     if nome == "caso":
         pasta = casos_robo.guardar(d, "explorar", "tela", argumento or "tela do explorar", passo="explorar")
         return (True, "tela guardada para o Claude (casos_robo.yml exportar)") if pasta else (
