@@ -6319,6 +6319,19 @@ def test_a_subida_comeca_fora_da_caixa_que_rola_por_dentro():
                               985 + cursos_robo.MARGEM_DA_CAIXA + cursos_robo.SUBIDA_DA_AULA_SEM_VIDEO)]
 
 
+def test_a_aula_lida_sem_o_andamento_fica_anotada_e_a_subida_tem_fim():
+    # Sem o andamento em nenhuma subida (e a mesma aula no Próximo), a página sobe só VEZES_DA_SUBIDA vezes, e a aula,
+    # lida dali, fica anotada no registro como lida sem o alto da página.
+    proximo = ('<node class="android.widget.Button" resource-id="" clickable="true" content-desc="" '
+               'text="Próximo: Aula seguinte Próxima aula:" bounds="[0,2175][1080,2394]" />')
+    parada = TelasEmSequencia([_pagina(ABA_MODULOS, proximo)])
+    assert cursos_robo.subir_ao_andamento(parada, lambda s: None) == (False, "")
+    assert len(parada.rolagens) == cursos_robo.VEZES_DA_SUBIDA
+    info = {"telas": 1, "linhas": 2, "links": 0, "alto_da_pagina": False}
+    assert cursos_robo.descrever_a_aula_guardada(info).endswith(", sem o alto da página")
+    assert "alto" not in cursos_robo.descrever_a_aula_guardada({**info, "alto_da_pagina": True})
+
+
 def test_a_aula_sem_video_que_recarrega_na_subida_nao_e_guardada(monkeypatch, tmp_path):
     # Sem o andamento reconhecido no alto, o arrasto recarregaria o endereço da barra, que volta à aula em que o site
     # parou: com o Próximo mostrando outra aula, a página já não é a da aula, e ela não é guardada (volta depois).
