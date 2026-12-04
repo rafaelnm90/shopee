@@ -284,6 +284,76 @@ async def gravar_ultimas_mensagens_loop():
             logger.warning(f"⚠️ [Origens] Não gravei a última mensagem dos grupos: {type(e).__name__}")
 
 
+# O que as conversas da conta (client.get_dialogs()) mostram de cada grupo vigiado do Espião e de cada origem do
+# Espelhador: a hora da última mensagem do grupo (qualquer uma, de qualquer tópico), ou que ele não está nas conversas.
+# Do grupo de que nada chegou ao robô, o checkup separa o que ficou quieto (a última nas conversas é tão velha quanto a
+# anotada), o que postou sem a mensagem chegar ao robô (a das conversas é mais nova) e o que saiu das conversas da conta
+# (a conta deixou o grupo ou perdeu o acesso). Lido ao ligar e de CONFERIR_AS_CONVERSAS_A_CADA em
+# CONFERIR_AS_CONVERSAS_A_CADA segundos. Checkup de 03/12/2026: dois grupos vigiados sem mensagem havia 27 h, e os
+# números não diziam qual dos três era.
+PELAS_CONVERSAS = "pelas_conversas"
+CONFERIR_AS_CONVERSAS_A_CADA = 6 * 3600
+
+
+def _formas_do_grupo(entidade):
+    """As formas com que um grupo pode estar na lista do painel: as que o interceptar_mensagem compara."""
+    formas = [str(entidade.id), f"-100{entidade.id}"]
+    if getattr(entidade, "username", None):
+        formas.append(f"@{entidade.username.lower()}")
+    return formas
+
+
+def origens_do_espelhador():
+    """As origens das rotas do Espelhador, como estão no painel, na ordem das rotas."""
+    origens = []
+    for rota in rotas_espelhador.ler().get("rotas", []):
+        origens += [str(origem) for origem in rota.get("origens", [])]
+        if "origem" in rota:
+            origens.append(str(rota["origem"]))
+    return origens
+
+
+def anotar_pelas_conversas(dialogos, agora=None):
+    """
+    Grava, na chave das últimas mensagens (em PELAS_CONVERSAS), o que as conversas da conta mostram de cada grupo
+    vigiado: {"em": quando, "espiao": {apelido: hora da última mensagem do grupo, ou None fora das conversas},
+    "espelhador": {...}}. Devolve o que gravou.
+    """
+    ultimas = {}
+    for dialogo in dialogos or []:
+        entidade, data = getattr(dialogo, "entity", None), getattr(dialogo, "date", None)
+        if entidade is None or data is None or getattr(entidade, "id", None) is None:
+            continue
+        momento = data.astimezone(fuso_horario).strftime("%Y-%m-%d %H:%M:%S")
+        for forma in _formas_do_grupo(entidade):
+            ultimas[forma] = momento
+    agora = agora or datetime.now(fuso_horario)
+    conferidas = {"em": agora.strftime("%Y-%m-%d %H:%M:%S"), "espiao": {}, "espelhador": {}}
+    for sistema, origens in (("espiao", carregar_alvos()), ("espelhador", origens_do_espelhador())):
+        for origem in origens:
+            origem = str(origem).lower()
+            apelido = registro_processos.apelido(origem)
+            if apelido:
+                conferidas[sistema][apelido] = ultimas.get(origem.split(":")[0])
+
+    def juntar(dados):
+        dados[PELAS_CONVERSAS] = conferidas
+        return True
+
+    db.atualizar_config(CHAVE_DAS_ULTIMAS_MENSAGENS, juntar)
+    return conferidas
+
+
+async def conferir_as_conversas_loop():
+    """De tempos em tempos, lê as conversas da conta e anota a última mensagem de cada grupo vigiado."""
+    while True:
+        await asyncio.sleep(CONFERIR_AS_CONVERSAS_A_CADA)
+        try:
+            anotar_pelas_conversas(await client.get_dialogs())
+        except Exception as e:
+            logger.warning(f"⚠️ [Origens] Não li as conversas da conta: {type(e).__name__}")
+
+
 @client.on(events.NewMessage)
 async def interceptar_mensagem(event):
     """
@@ -1454,8 +1524,12 @@ async def main():
     logger.info("🔄 Sincronizando banco de dados de grupos e access_hashes...")
     try:
         # Também guarda o @ e a última mensagem de cada grupo: atalhos dos painéis.
-        await links_grupos.atualizar_pela_conta(client, "Motor")
+        dialogos = await links_grupos.atualizar_pela_conta(client, "Motor")
         logger.info("✅ Sincronização concluída! IDs numéricos agora serão reconhecidos pelo Auditor.")
+        try:
+            anotar_pelas_conversas(dialogos)
+        except Exception as e:
+            logger.warning(f"⚠️ [Origens] Não anotei as conversas da conta: {type(e).__name__}")
     except Exception as e:
         logger.warning(f"⚠️ Aviso na sincronização: {e}")
         
@@ -1473,6 +1547,7 @@ async def main():
     asyncio.create_task(atualizar_links_todo_dia())
     asyncio.create_task(monitorar_topicos_submissao())
     asyncio.create_task(gravar_ultimas_mensagens_loop())
+    asyncio.create_task(conferir_as_conversas_loop())
     
     await client.run_until_disconnected()
 

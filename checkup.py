@@ -764,7 +764,7 @@ def _por_origem(robo, prefixo, agora):
     return dias
 
 
-def _resumo_das_origens(origens, contagens, ultimas=None, desde=None, sem_link=None):
+def _resumo_das_origens(origens, contagens, ultimas=None, desde=None, sem_link=None, conversas=None, conversas_em=None):
     """
     Pela posição na lista do painel (1, 2, 3...): quantas origens, quantas mandaram vídeo nas
     24 h, as que não mandaram, as que pararam (mandaram nas 48 h antes), as que mandavam nos dois
@@ -775,7 +775,9 @@ def _resumo_das_origens(origens, contagens, ultimas=None, desde=None, sem_link=N
     última mensagem (qualquer uma) de cada grupo que parou: "ultima_dos_que_pararam", {posição:
     momento ou None}, None sem a anotação, e "anotacao_desde". Com sem_link (os vídeos sem link
     das últimas 24 h, {apelido: quantos}), "sem_link_dos_que_pararam", {posição: quantos}: o grupo
-    que parou ainda manda vídeo, sem o link que o robô reconhece?
+    que parou ainda manda vídeo, sem o link que o robô reconhece? Com conversas (o que as conversas
+    da conta mostram, {apelido: momento da última mensagem do grupo, ou None fora delas}, lidas em
+    conversas_em), "conversas_dos_que_pararam", {posição: momento, None ou NAO_LIDO}, e "conversas_em".
     """
     recente, ontem, anteontem = contagens
     apelidos = [registro_processos.apelido(str(o).lower()) for o in origens]
@@ -792,6 +794,9 @@ def _resumo_das_origens(origens, contagens, ultimas=None, desde=None, sem_link=N
         "anotacao_desde": desde if ultimas is not None else None,
         "sem_link_dos_que_pararam": ({n: sem_link[apelidos[n - 1]] for n in pararam}
                                      if sem_link is not None else None),
+        "conversas_dos_que_pararam": ({n: conversas.get(apelidos[n - 1], NAO_LIDO) for n in pararam}
+                                      if conversas is not None else None),
+        "conversas_em": conversas_em if conversas is not None else None,
     }
 
 
@@ -799,16 +804,35 @@ def _resumo_das_origens(origens, contagens, ultimas=None, desde=None, sem_link=N
 # grupo que parou de mandar vídeo, diz se ele continua mandando mensagem (a conta tem acesso e o
 # grupo só não postou vídeo com link) ou se nada chegou dele (quieto, ou a conta perdeu o acesso).
 CHAVE_DAS_ULTIMAS_MENSAGENS = "origens_ultima_mensagem"
+# E o que as conversas da conta mostram de cada grupo vigiado, que o motor_userbot lê ao ligar e de 6 em 6 h
+# (motor_userbot.anotar_pelas_conversas, checkup de 03/12/2026): do grupo de que nada chegou, separa o que ficou quieto
+# (a última nas conversas é tão velha quanto a anotada), o que postou sem a mensagem chegar ao robô (a das conversas é
+# mais nova) e o que saiu das conversas da conta (a conta deixou o grupo ou perdeu o acesso).
+PELAS_CONVERSAS = "pelas_conversas"
+NAO_LIDO = "não lido"
+
+
+def _horas_desde(momento, agora):
+    return (agora.replace(tzinfo=None) - datetime.strptime(momento, "%Y-%m-%d %H:%M:%S")).total_seconds() / 3600
 
 
 def _ultima_do_grupo(momento, desde, agora):
     """A última mensagem de um grupo que parou, para o checkup: "há N h", ou nenhuma desde o começo da anotação."""
     if momento:
-        horas = (agora.replace(tzinfo=None) - datetime.strptime(momento, "%Y-%m-%d %H:%M:%S")).total_seconds() / 3600
-        return f"há {horas:.0f} h"
+        return f"há {_horas_desde(momento, agora):.0f} h"
     if desde:
         return f"nenhuma desde {datetime.strptime(desde, '%Y-%m-%d %H:%M:%S'):%d/%m %H:%M}"
     return "nenhuma anotada"
+
+
+def _pelas_conversas(valor, em, agora):
+    """O que as conversas da conta mostram de um grupo que parou: a última mensagem dele, ou que não está nelas."""
+    if valor == NAO_LIDO or not em:
+        return " (não lido nas conversas da conta)"
+    lidas = f"lidas há {_horas_desde(em, agora):.0f} h"
+    if valor is None:
+        return f" (fora das conversas da conta, {lidas})"
+    return f" (nas conversas da conta: última há {_horas_desde(valor, agora):.0f} h, {lidas})"
 
 
 def _ultimas_dos_que_pararam(c, agora):
@@ -817,11 +841,17 @@ def _ultimas_dos_que_pararam(c, agora):
     if not ultimas:
         return ""
     sem_link = c.get("sem_link_dos_que_pararam")
+    conversas = c.get("conversas_dos_que_pararam")
 
     def videos_sem_link(n):
         return f" ({sem_link.get(n, 0)} vídeo(s) sem link em 24 h)" if sem_link is not None else ""
+
+    def nas_conversas(n):
+        if conversas is None:
+            return ""
+        return _pelas_conversas(conversas.get(n, NAO_LIDO), c.get("conversas_em"), agora)
     return " | ".join(f"nº {n} {_ultima_do_grupo(ultimas.get(n), c.get('anotacao_desde'), agora)}{videos_sem_link(n)}"
-                      for n in sorted(ultimas))
+                      f"{nas_conversas(n)}" for n in sorted(ultimas))
 
 
 def captura_por_origem(agora=None):
@@ -833,6 +863,9 @@ def captura_por_origem(agora=None):
     alvos = (db.ler_config("alvos_espiao", {}) or {}).get("alvos", [])
     anotadas = db.ler_config(CHAVE_DAS_ULTIMAS_MENSAGENS, {}) or {}
     ultimas = {sistema: anotadas.get(sistema, {}) if anotadas else None for sistema in ("espiao", "espelhador")}
+    pelas_conversas = anotadas.get(PELAS_CONVERSAS) or {}
+    conversas = {sistema: pelas_conversas.get(sistema) if pelas_conversas else None
+                 for sistema in ("espiao", "espelhador")}
     origens_das_rotas = []
     for rota in rotas_espelhador.ler().get("rotas", []):
         origens_das_rotas += [str(o) for o in rota.get("origens", [])]
@@ -847,11 +880,13 @@ def captura_por_origem(agora=None):
     return {
         "Espião": _resumo_das_origens(alvos, _por_origem("espiao", "vídeo com link no grupo vigiado", agora),
                                       ultimas["espiao"], anotadas.get("desde"),
-                                      _por_origem("espiao", "vídeo sem link no grupo vigiado", agora)[0]),
+                                      _por_origem("espiao", "vídeo sem link no grupo vigiado", agora)[0],
+                                      conversas["espiao"], pelas_conversas.get("em")),
         "Espelhador": _resumo_das_origens(origens_das_rotas,
                                           _por_origem("espelhador", "vídeo com link na origem da rota", agora),
                                           ultimas["espelhador"], anotadas.get("desde"),
-                                          _por_origem("espelhador", "vídeo sem link na origem da rota", agora)[0]),
+                                          _por_origem("espelhador", "vídeo sem link na origem da rota", agora)[0],
+                                          conversas["espelhador"], pelas_conversas.get("em")),
         "Parceiros": _resumo_das_origens(parceiros, _por_origem("autorais", "captura de parceiro", agora)),
     }
 
@@ -2567,7 +2602,9 @@ def main():
         ultimas = _ultimas_dos_que_pararam(c, _agora(agora))
         if ultimas:
             # A última mensagem (qualquer uma) de cada grupo que parou: recente, o grupo só não
-            # postou vídeo com link; nenhuma, ficou quieto ou a conta perdeu o acesso.
+            # postou vídeo com link; nenhuma, ficou quieto ou a conta perdeu o acesso, e as conversas
+            # da conta dizem qual: a mesma hora, quieto; mais nova, a mensagem não chegou ao robô;
+            # fora delas, a conta saiu do grupo.
             print(f"   última mensagem de cada grupo que parou: {ultimas}")
         linha = linha_das_rotas_que_nao_postam(agora) if sistema == "Espelhador" else ""
         if linha:

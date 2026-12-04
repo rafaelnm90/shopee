@@ -58,6 +58,41 @@ def test_ultima_mensagem_de_cada_grupo_vigiado_vai_ao_banco(monkeypatch):
     mu._ultimas_mensagens["espiao"].clear()
 
 
+def test_conversas_da_conta_dizem_a_ultima_mensagem_de_cada_grupo_vigiado():
+    # Checkup de 03/12/2026: dois grupos vigiados sem mensagem havia 27 h, e os números não diziam se ficaram quietos,
+    # se a conta perdeu o acesso ou se as mensagens não chegavam ao robô. O motor lê as conversas da conta e anota a
+    # hora da última mensagem de cada grupo vigiado (pelo id, com o -100, ou pelo @), ou None, fora das conversas.
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    import db
+    import registro_processos as rp
+    import rotas_espelhador
+    from conftest import inserir
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    db.salvar_config("alvos_espiao", {"alvos": ["@GrupoA", "-1007:3", "@Sumiu"]})
+    rotas_espelhador.salvar({"rotas": [{"nome": "r1", "origens": ["7"], "origem": "@grupoa"}]})
+    mu._ultimas_mensagens["espiao"]["x"] = "2026-12-03 10:00:00"
+    mu.gravar_ultimas_mensagens()
+
+    def dialogo(id_, usuario, hora_utc):
+        return SimpleNamespace(entity=SimpleNamespace(id=id_, username=usuario, title="t"),
+                               date=datetime(2026, 12, 3, hora_utc, 0, tzinfo=timezone.utc))
+    agora = datetime(2026, 12, 3, 22, 0, tzinfo=mu.fuso_horario)
+    conferidas = mu.anotar_pelas_conversas([dialogo(5, "GrupoA", 20), dialogo(7, None, 12),
+                                            SimpleNamespace(entity=SimpleNamespace(id=9, username=None), date=None)],
+                                           agora=agora)
+    assert conferidas == {"em": "2026-12-03 22:00:00",
+                          "espiao": {rp.apelido("@grupoa"): "2026-12-03 17:00:00",
+                                     rp.apelido("-1007:3"): "2026-12-03 09:00:00",
+                                     rp.apelido("@sumiu"): None},
+                          "espelhador": {rp.apelido("7"): "2026-12-03 09:00:00",
+                                         rp.apelido("@grupoa"): "2026-12-03 17:00:00"}}
+    dados = db.ler_config(mu.CHAVE_DAS_ULTIMAS_MENSAGENS, {})
+    # Junto do que já estava (as anotadas pelo robô), sem apagá-las.
+    assert dados[mu.PELAS_CONVERSAS] == conferidas and dados["espiao"] == {"x": "2026-12-03 10:00:00"}
+    assert mu.PELAS_CONVERSAS == __import__("checkup").PELAS_CONVERSAS
+
+
 def test_cada_clone_baixa_num_arquivo_com_o_proprio_id(monkeypatch):
     # 07/11 (15:57 e 16:11): com o prefixo "temp/temp_clone_", o Telethon dava o primeiro nome livre
     # ("temp_clone_ (N)"), que volta a ficar livre quando o vídeo de um clone já postado no Viral sai
