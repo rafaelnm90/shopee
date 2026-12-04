@@ -6279,8 +6279,11 @@ def test_saude_anota_os_seguidores_do_perfil(monkeypatch, avisos, ia_da_apelacao
     assert robo.db.ler_config(robo.CHAVE_SEGUIDORES)["dias"] == {"2026-10-24": 1200}
 
 
-def _cartao_de_cupom(numero, topo, selo, titulo, regra, validade):
-    """Um cartão de Meus Cupons como no Motorola (26/11/2026), com os pedaços soltos ao lado dele."""
+def _cartao_de_cupom(numero, topo, selo, titulo, regra, validade, condicoes=False):
+    """
+    Um cartão de Meus Cupons como no Motorola (26/11/2026), com os pedaços soltos ao lado dele; com condicoes, também o
+    texto Condições ao lado da validade (04/12/2026), cujo centro fica em (372, topo + 316).
+    """
     return "".join([_no(ident=f"sectionVoucherCard_{numero}", caixa=(21, topo, 1059, topo + 390), clicavel=False),
                     _no(selo, caixa=(234, topo + 69, 1035, topo + 101), clicavel=False),
                     _no(titulo, f"labelVoucherDiscountMainHeader_{numero}", (234, topo + 112, 1035, topo + 154),
@@ -6288,6 +6291,7 @@ def _cartao_de_cupom(numero, topo, selo, titulo, regra, validade):
                     _no(regra, f"labelVoucherDiscountSubHeader_{numero}", (234, topo + 165, 501, topo + 196),
                         clicavel=False),
                     _no(validade, caixa=(45, topo + 300, 287, topo + 332), clicavel=False),
+                    _no("Condições", caixa=(313, topo + 300, 431, topo + 332), clicavel=False) if condicoes else "",
                     _no("Usar", caixa=(901, topo + 297, 962, topo + 334), clicavel=False)])
 
 
@@ -12850,6 +12854,144 @@ def test_cupom_com_minimo_de_maior_desconto_entre_os_que_valem_para_o_preco():
     assert robo.frase_do_bonus("", True, "P310 1", True).endswith(
         " Custa também o mínimo do cupom do vídeo com valor e mínimo, sem somar (P338 1).")
     assert robo.frase_do_bonus("", False, "P310 1") == ""
+
+
+# --- As Condições do cupom do vídeo com valor e mínimo (P360 1) ---
+CONDICAO_DO_CREDITO = "Este cupom oferece desconto no produto e não altera as condições de crédito."
+AVISO_GERAL_DO_CUPOM = ("Somente para produtos selecionados, alguns produtos são proibidos de promoções devido a "
+                        "regulamentações em seu país ou por serem produtos exclusivos para membros. Saiba mais")
+CONDICAO_RESTRITA = "Válido apenas para os produtos da campanha de fim de ano."
+
+
+def _detalhes_do_cupom(*itens, com_o_fim=True):
+    """A página Detalhes do Cupom como no Motorola (04/12/2026): as seções, os itens das Condições e o Usar Cupom."""
+    nos = [_no("Detalhes do Cupom", caixa=(126, 105, 602, 168), clicavel=False),
+           _no("Período de validade", caixa=(53, 732, 1028, 774), clicavel=False),
+           _no("Condições", caixa=(53, 1121, 1028, 1163), clicavel=False)]
+    y = 1184
+    for item in itens:
+        nos += [_no("•", caixa=(53, y, 105, y + 84), clicavel=False),
+                _no(item, caixa=(116, y, 1028, y + 84), clicavel=False)]
+        y += 84
+    if com_o_fim:
+        nos.append(_no("Logística", caixa=(53, y + 47, 1028, y + 89), clicavel=False))
+    nos.append(_no("Usar Cupom", caixa=(432, 2289, 649, 2342), clicavel=False))
+    return _xml(*nos)
+
+
+class CelularDasCondicoes(CelularDosCupons):
+    """
+    Meus Cupons com as Condições: o toque no texto Condições de um cartão abre os detalhes dele (as telas, uma por
+    rolada), e a tecla voltar devolve a lista na mesma altura (ou, com volta_ao_alto, no alto dela).
+    """
+
+    def __init__(self, telas, detalhes, volta_ao_alto=False):
+        super().__init__(telas)
+        self.detalhes, self.volta_ao_alto = detalhes, volta_ao_alto
+        self.aberto, self.vez_do_detalhe, self.voltas = None, 0, 0
+
+    def dump_hierarchy(self):
+        if self.aberto:
+            telas = self.detalhes[self.aberto]
+            return telas[min(self.vez_do_detalhe, len(telas) - 1)]
+        return super().dump_hierarchy()
+
+    def click(self, x, y):
+        super().click(x, y)
+        if (x, y) in self.detalhes:
+            self.aberto, self.vez_do_detalhe = (x, y), 0
+
+    def swipe(self, *pontos):
+        if self.aberto:
+            self.vez_do_detalhe += 1
+        else:
+            super().swipe(*pontos)
+
+    def press(self, tecla):
+        assert tecla == "back"
+        self.voltas += 1
+        self.aberto = None
+        if self.volta_ao_alto:
+            self.vez = 0
+
+
+def _sem_ir_a_meus_cupons(monkeypatch):
+    monkeypatch.setattr(robo, "cupom_do_dia_pendente", CUPOM_DO_DIA)
+    monkeypatch.setattr(robo, "ir_ao_inicio", lambda d: None)
+    monkeypatch.setattr(robo, "seguir", lambda d, caminho: None)
+    monkeypatch.setattr(robo, "voltar", lambda d, ate, vezes=15: None)
+
+
+def test_condicoes_do_cupom_do_video_lidas_so_lendo_e_o_restrito_fica_sem_o_preco_nos_textos(monkeypatch):
+    # Escolha do Rafael (04/12, P360 1): na leitura do dia de Meus Cupons, o robô abre as Condições de cada cupom do
+    # vídeo com valor e mínimo, só lendo; com restrição de produtos, os textos falam do cupom sem o preço com ele; sem
+    # ela (e só com o aviso geral da Shopee, até a resposta da P361), como antes.
+    _sem_ir_a_meus_cupons(monkeypatch)
+    lista = _meus_cupons(
+        _cartao_de_cupom("111", 580, "EXCLUSIVO PARA VÍDEO", "R$20 de desconto", "Compras acima de R$129",
+                         "Válido até 29/11/2026", condicoes=True),
+        _cartao_de_cupom("222", 980, "TODAS AS LOJAS", "R$20 de desconto", "Compras acima de R$129",
+                         "Termina em: 8 horas", condicoes=True),
+        _cartao_de_cupom("333", 1380, "EXCLUSIVO PARA VÍDEO", "R$40 de desconto", "Compras acima de R$299",
+                         "Válido em: 8 horas", condicoes=True))
+    # As Condições do 1º continuam embaixo da tela: o robô rola a página dos detalhes até a seção seguinte.
+    app = CelularDasCondicoes([lista, lista], {
+        (372, 896): [_detalhes_do_cupom(CONDICAO_DO_CREDITO, com_o_fim=False),
+                     _detalhes_do_cupom(CONDICAO_DO_CREDITO, CONDICAO_RESTRITA)],
+        (372, 1696): [_detalhes_do_cupom(AVISO_GERAL_DO_CUPOM)]})
+    robo.ler_o_cupom_do_dia(app, momento("2026-11-26 15:16"))
+    # Só o texto Condições dos dois do vídeo é tocado (nunca o Usar nem o Usar Cupom), e a tecla voltar devolve a lista.
+    assert app.toques == [(372, 896), (372, 1696)] and app.voltas == 2
+    assert robo.db.ler_config(robo.CHAVE_DO_CUPOM_DO_VIDEO)["com_minimo"] == [
+        {"de": "2026-11-26 15:16:00", "ate": "2026-11-29 23:59:59", "desconto": 20.0, "minimo": 129.0,
+         "restrito": True},
+        {"de": "2026-11-27 00:16:00", "ate": "2026-11-27 12:16:00", "desconto": 40.0, "minimo": 299.0,
+         "aviso_geral": True}]
+    assert consultar("SELECT detalhe FROM registro_processos WHERE processo = ?",
+                     robo.PROCESSO_DA_LEITURA_DOS_CUPONS)[0].endswith(
+        "; Condições de 2 cupom(ns): 1 com restrição de produtos, 1 só com o aviso geral, 0 sem ler")
+    # O restrito: o comentário fala do cupom sem o preço, e o post do canal, sem o "a partir de".
+    agora = momento("2026-11-26 16:00")
+    cupom = robo.cupom_para_o_preco(149, agora)
+    assert cupom["restrito"] and robo.preco_com_o_cupom(cupom) == ""
+    assert robo.cupons_para_a_ia("o frete", cupom) == {"cupom": "o frete", "cupom_restrito": robo.CUPOM_RESTRITO}
+    assert robo.linha_do_cupom_no_canal(149, "2026-11-27", agora) == (
+        "🎟️ Comprando pelo vídeo, o cupom de R$ 20,00 em compras acima de R$ 129,00 (até 29/11) vale em produtos "
+        "selecionados: confira no carrinho")
+    assert robo.resultado_do_preco("Confere no carrinho se o cupom vale!", cupom) == ("cupom restrito, sem o preço", "")
+    assert robo.resultado_do_preco("Sai por R$ 129,00!", cupom)[0] == "cupom restrito, com valor"
+    # Com outro lote sem restrição valendo para o preço, vai o preço com ele, como antes; o de R$ 149 só tem o restrito.
+    depois = momento("2026-11-27 08:00")
+    cupom = robo.cupom_para_o_preco(349.9, depois)
+    assert cupom["desconto"] == 40.0 and not cupom.get("restrito") and robo.preco_com_o_cupom(cupom) == "R$ 309,90"
+    assert robo.cupons_para_a_ia("", cupom)["preco"] == "R$ 309,90"
+    assert robo.cupom_para_o_preco(149, depois)["restrito"]
+
+
+def test_condicoes_do_cupom_com_a_lista_de_volta_no_alto_e_a_pagina_que_nao_abre(monkeypatch):
+    # P360 1: se a volta das Condições trouxer a lista do alto, o robô rola até o cartão e segue dele; a página que
+    # não abre fica sem ler, sem a tecla voltar e sem tirar o preço.
+    _sem_ir_a_meus_cupons(monkeypatch)
+    alto = _meus_cupons(_cartao_de_cupom("111", 580, "TODAS AS LOJAS", "Cupom de Frete Grátis", "Sem valor mínimo",
+                                         "Termina em: 8 horas"))
+    embaixo = _meus_cupons(
+        _cartao_de_cupom("222", 580, "EXCLUSIVO PARA VÍDEO", "R$20 de desconto", "Compras acima de R$129",
+                         "Termina em: 8 horas", condicoes=True),
+        _cartao_de_cupom("333", 980, "EXCLUSIVO PARA VÍDEO", "R$40 de desconto", "Compras acima de R$299",
+                         "Termina em: 8 horas", condicoes=True))
+    fim = _meus_cupons(_cartao_de_cupom("444", 1380, "EXCLUSIVO PARA VÍDEO", "R$10 de desconto",
+                                        "Compras acima de R$99", "Termina em: 8 horas", condicoes=True))
+    app = CelularDasCondicoes([alto, embaixo, fim, fim], {(372, 896): [_detalhes_do_cupom(CONDICAO_RESTRITA)]},
+                              volta_ao_alto=True)
+    robo.ler_o_cupom_do_dia(app, momento("2026-11-26 15:16"))
+    # O 333 não abre (fica na lista): sem a tecla voltar; o 444 também não, e a leitura chega ao fim da lista.
+    assert app.toques == [(372, 896), (372, 1296), (372, 1696)] and app.voltas == 1
+    lotes = robo.db.ler_config(robo.CHAVE_DO_CUPOM_DO_VIDEO)["com_minimo"]
+    assert [(lote["desconto"], lote.get("restrito", False)) for lote in lotes] == [
+        (40.0, False), (20.0, True), (10.0, False)]
+    assert consultar("SELECT detalhe FROM registro_processos WHERE processo = ?",
+                     robo.PROCESSO_DA_LEITURA_DOS_CUPONS)[0].endswith(
+        "; Condições de 3 cupom(ns): 1 com restrição de produtos, 0 só com o aviso geral, 2 sem ler")
 
 
 def test_produto_acima_do_minimo_do_cupom_conta_50_por_cento_a_mais_na_escolha_da_fonte(monkeypatch, avisos):

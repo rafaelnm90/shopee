@@ -1025,6 +1025,14 @@ PRECO_NO_PROPRIO = """
 - hoje quem compra pelo vídeo pode usar {cupom_com_o_preco}: diga no comentário que, com o cupom, o produto sai a \
 partir de {preco}, escrito exatamente assim, chamando para comprar pelo vídeo; só neste ponto um valor em reais pode \
 aparecer, e nenhum outro valor em reais nem outra promessa de preço, desconto, prazo ou estoque."""
+# Com o cupom do vídeo com valor e mínimo restrito pelas Condições a produtos, lojas ou categorias (P360 1), o
+# comentário fala dele sem o preço com ele e sem valor nenhum em reais (o robô confere; o que sai com um valor volta
+# uma vez à IA, e, com um valor de novo, vai o comentário sem o cupom). Escolha do Rafael (04/12/2026, P360 1):
+# DECISOES.md, Shopee Vídeo.
+CUPOM_RESTRITO_NO_PROPRIO = """
+- hoje quem compra pelo vídeo pode usar {cupom_restrito}: fale desse cupom no comentário, chamando para comprar pelo \
+vídeo e conferir no carrinho se ele vale para o produto, sem dizer que ele vale para este produto, sem o preço com ele \
+e sem valor em reais, porcentagem, prazo ou estoque."""
 # Um valor em reais escrito no texto ("R$ 129,00", "R$129", "r$ 1.299,90").
 VALOR_EM_REAIS = re.compile(r"r\$\s*(\d[\d.]*(?:,\d{1,2})?)", re.IGNORECASE)
 
@@ -1038,6 +1046,11 @@ def com_o_preco_certo(texto, preco):
     valores = _valores_em_reais(texto)
     certo = _valores_em_reais(preco)
     return bool(certo) and bool(valores) and all(abs(valor - certo[0]) < 0.005 for valor in valores)
+
+
+def sem_valor_em_reais(texto):
+    """O texto não tem nenhum valor em reais (o comentário com o cupom restrito, P360 1)?"""
+    return not _valores_em_reais(texto)
 
 
 def texto_simples(texto, limite):
@@ -1104,7 +1117,8 @@ async def gerar_mensagem_da_live(imagem, anteriores=()):
     return await _pedir(prompt, TAMANHO_DO_COMENTARIO, imagens=[(imagem, "image/jpeg")])
 
 
-async def gerar_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_com_o_preco="", preco=""):
+async def gerar_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_com_o_preco="", preco="",
+                        cupom_restrito=""):
     """
     O comentário do Rafael no próprio vídeo (P148 2): curto, sem hashtag, chamando para comprar,
     diferente dos que já estão no vídeo e dos últimos que o robô escreveu. Volta para a IA
@@ -1112,7 +1126,8 @@ async def gerar_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_co
     cupom do vídeo que vale agora, P313 1), o comentário fala dele (CUPOM_NO_PROPRIO). Com o cupom com valor e mínimo
     que vale para o preço do produto (cupom_com_o_preco, o texto dele para a IA, e preco, o preço com ele: P338 1), o
     comentário diz esse preço (PRECO_NO_PROPRIO); o que sai sem ele volta à IA uma vez e, sem ele de novo, vai o
-    comentário sem o preço (nunca com outro valor em reais).
+    comentário sem o preço (nunca com outro valor em reais). Com o cupom restrito pelas Condições (cupom_restrito, o
+    texto dele para a IA: P360 1), o comentário fala dele sem valor nenhum em reais (CUPOM_RESTRITO_NO_PROPRIO).
     """
     prompt = PROMPT_PROPRIO.format(produto=produto or "—", titulo=titulo or "—",
                                    anteriores="; ".join(anteriores) or "nenhum", limite=TAMANHO_DO_PROPRIO)
@@ -1122,6 +1137,11 @@ async def gerar_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_co
         texto = await _gerar_proprio(prompt + PRECO_NO_PROPRIO.format(cupom_com_o_preco=cupom_com_o_preco,
                                                                       preco=preco),
                                      anteriores, lambda texto: com_o_preco_certo(texto, preco))
+        if texto:
+            return texto
+    if cupom_restrito:
+        texto = await _gerar_proprio(prompt + CUPOM_RESTRITO_NO_PROPRIO.format(cupom_restrito=cupom_restrito),
+                                     anteriores, sem_valor_em_reais)
         if texto:
             return texto
     return await _gerar_proprio(prompt, anteriores, lambda texto: True)

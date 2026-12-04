@@ -786,11 +786,12 @@ def cupom_para_o_preco(preco, agora=None):
 
 
 def anotar_o_preco_no_comentario(texto, com_minimo, amigo=False):
-    """O registro diz se o comentário pedido com o preço com o cupom disse esse preço (só a frase fixa) (P338 1)."""
-    import interacoes_shopee_video as interacoes
+    """
+    O registro diz se o comentário pedido com o preço com o cupom disse esse preço (P338 1) ou, com o cupom restrito
+    pelas Condições, se ficou sem valor em reais (P360 1): só a frase fixa (robo.resultado_do_preco).
+    """
     import robo_shopee_video as robo
-    disse = interacoes.com_o_preco_certo(texto, robo.preco_com_o_cupom(com_minimo))
-    resultado, detalhe = ("com o preço", "") if disse else ("sem o preço", "a IA não disse o preço com o cupom")
+    resultado, detalhe = robo.resultado_do_preco(texto, com_minimo)
     # Um registrar por processo, com o nome fixo: o checkup confere cada processo pelo nome no código.
     if amigo:
         registro_processos.registrar("shopee_video", PROCESSO_DO_PRECO_NO_GRUPO, resultado, detalhe, ok=None)
@@ -815,7 +816,8 @@ async def comentario_curto(produto, titulo, cupom="", com_minimo=None):
     O comentário para colar no padrão do comentário do robô depois do post (interacoes.gerar_proprio), diferente dos
     últimos dos vídeos do Rafael (a lista proprio_textos do robô), que passa a contar este também, para o seguinte não
     sair igual. Com o cupom (o cupom do vídeo que vale agora), fala dele; com o cupom com valor e mínimo que vale para
-    o preço do produto (com_minimo, robo.cupom_para_o_preco), diz o preço com ele (P338 1). None sem a resposta da IA.
+    o preço do produto (com_minimo, robo.cupom_para_o_preco), diz o preço com ele (P338 1), ou, restrito pelas
+    Condições a produtos selecionados, fala dele sem o preço (P360 1). None sem a resposta da IA.
     """
     # O robô importa este módulo: os imports ficam aqui dentro.
     import interacoes_shopee_video as interacoes

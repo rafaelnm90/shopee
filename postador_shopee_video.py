@@ -582,12 +582,12 @@ AVISO_VERIFICACAO = "\n== verificação na tela: parado; o Rafael resolve com a 
 # Rafael de 28/10/2026), no lugar do Compre Agora: no compartilhar, o robô só toca no Copiar link (o do
 # post e o dos vídeos que ele comenta) e no Fixar e no Desfixar do próprio vídeo (P263 1). E o Promover,
 # ao lado deles na folha do compartilhar do próprio vídeo, que pode cobrar (visto no Motorola em 20/11/2026).
-# E os botões de Meus Cupons (Usar, Usar depois, Inserir código e Ganhe mais cupons): a lista do cupom do dia só é lida
-# (P313 1). Postar: DECISOES.md, Shopee Vídeo.
+# E os botões de Meus Cupons (Usar, Usar depois, Inserir código e Ganhe mais cupons) e o Usar Cupom dos detalhes de
+# um cupom: a lista do cupom do dia e as Condições só são lidas (P313 1 e P360 1). Postar: DECISOES.md, Shopee Vídeo.
 # O Adicionar Cupom da tela dos cupons cria um cupom (P265 1): o robô só escolhe um cupom que já está na lista.
 TEXTOS_PROIBIDOS = frozenset({"postar", "compre agora", "comprar agora", "adicionar ao carrinho",
                               "compartilhe para ganhar", "promover", "adicionar cupom",
-                              "usar", "usar depois", "inserir código", "ganhe mais cupons"})
+                              "usar", "usar depois", "inserir código", "ganhe mais cupons", "usar cupom"})
 COMECOS_PROIBIDOS = ("comprar", "compre")
 # Na lista dos mais vendidos da área de afiliado (P324 1), o coração e o compartilhar de cada produto também.
 IDS_PROIBIDOS = frozenset({"btn_post", "buttonProductBuyNow", "buttonProductAddCart", "buttonProductChatNow",
@@ -1515,6 +1515,113 @@ def janela_do_cupom(validade, lido_em):
     except ValueError:
         return None
     return (lido_em, fim) if fim >= lido_em else None
+
+
+# --- As Condições do cupom do vídeo com valor e mínimo (P360 1) ---
+# Ao lado da validade, cada cartão de Meus Cupons tem o texto "Condições", que a leitura da tela dá como não clicável,
+# mas cujo toque abre a página Detalhes do Cupom (mapeada no Motorola em 04/12/2026, só lendo): o cartão no alto e,
+# numa rolagem, as seções Período de validade, Recompensa, Condições (os itens, numerados ou com marcador),
+# Pagamento, Logística, Dispositivo e Termos de uso do cupom, com o botão Usar Cupom embaixo, que nunca se toca
+# (TEXTOS_PROIBIDOS), nem o "Saiba mais" dos itens. A tecla voltar devolve a Meus Cupons na mesma altura da lista.
+# Um item das Condições que limita os produtos, as lojas ou as categorias (RESTRICOES_DO_CUPOM: "produtos
+# selecionados", "exceto a categoria...", "apenas para os produtos da campanha...") deixa o cupom restrito, e os
+# textos falam dele sem o preço; "apenas usuários selecionados" fala de quem pode usar, não dos produtos. O aviso geral
+# que a Shopee põe nos cupons ("Somente para produtos selecionados, alguns produtos são proibidos de promoções devido
+# a regulamentações em seu país ou por serem produtos exclusivos para membros"; pela Central de Ajuda, todo cupom
+# vale para o app todo, podendo haver restrições para determinados itens) fica à parte (AVISO_GERAL_DO_CUPOM) e não
+# tira o preço (AVISO_GERAL_RESTRINGE), como antes da P360, até a resposta do Rafael (P361). Escolha do Rafael
+# (04/12/2026, P360 1): DECISOES.md, Shopee Vídeo.
+TITULO_DOS_DETALHES_DO_CUPOM = "detalhes do cupom"
+ROTULO_DAS_CONDICOES = "condições"
+SECOES_DOS_DETALHES_DO_CUPOM = ("período de validade", "recompensa", "condições", "pagamento", "logística",
+                                "dispositivo", "termos de uso do cupom")
+# O texto Condições do cartão inteiro na tela (32 px no Motorola): o cortado na borda da lista não se toca.
+ALTURA_DAS_CONDICOES = 28
+MARCADOR_DO_ITEM = re.compile(r"(?:\d{1,2}[.)]|[•·\-–])")
+_NOMES_DA_RESTRICAO = r"(?:produtos?|itens|item|lojas?|categorias?|marcas?|vendedor(?:es)?)"
+RESTRICOES_DO_CUPOM = tuple(re.compile(padrao) for padrao in (
+    # "produtos selecionados", "lojas participantes", "categorias específicas", "itens elegíveis"
+    rf"\b{_NOMES_DA_RESTRICAO}\s+(?:selecionad|participant|específic|determinad|elegív)",
+    # "exceto a categoria...", "não é válido para os produtos...", "excluídos", com um produto, uma loja ou uma
+    # categoria na mesma frase, antes ou depois
+    rf"(?:\bexceto\b|\bexceç|excluíd|\bexclusão\b|não\s+(?:se\s+aplica|é\s+válid|são\s+válid|valem?\b|válid))"
+    rf".*\b{_NOMES_DA_RESTRICAO}\b",
+    rf"\b{_NOMES_DA_RESTRICAO}\b.*(?:\bexceto\b|excluíd"
+    rf"|não\s+(?:se\s+aplica|é\s+válid|são\s+válid|valem?\b|participa))",
+    # "apenas para os produtos da campanha", "somente na loja X"
+    rf"\b(?:apenas|somente|só|exclusivamente)\s+(?:(?:para|em|n[oa]s?)\s+)?(?:(?:os|as|o|a)\s+)?{_NOMES_DA_RESTRICAO}"
+    rf"\s+(?:d[aeo]s?\b|selecionad|participant|específic|indicad|listad)",
+    # "válido para a categoria Casa", "válido na loja X"
+    r"\bválid[oa]s?\s+(?:apenas\s+|somente\s+|só\s+)?(?:para|em|n[oa]s?)\s+(?:(?:os|as|o|a)\s+)?"
+    r"(?:categorias?|lojas?|marcas?)\b",
+))
+AVISO_GERAL_DO_CUPOM = re.compile(r"(?:somente|apenas)\s+para\s+produtos\s+selecionados,?\s*alguns\s+produtos\s+são\s+"
+                                  r"proibidos\s+de\s+promoç[^.]*\.?(?:\s*saiba\s+mais)?")
+AVISO_GERAL_RESTRINGE = False
+
+
+def ponto_das_condicoes(lista, numero):
+    """
+    O centro do texto Condições do cartão N de Meus Cupons (dentro da caixa do cartão e inteiro na tela); None sem ele.
+    """
+    caixa = next((el["caixa"] for el in lista if el["id"] == CARTAO_DO_CUPOM + numero), None)
+    if not caixa:
+        return None
+    return next((_centro(el) for el in lista
+                 if _normal(el["texto"]) == ROTULO_DAS_CONDICOES and _dentro(_centro(el), caixa)
+                 and el["caixa"][3] - el["caixa"][1] >= ALTURA_DAS_CONDICOES), None)
+
+
+def na_tela_dos_detalhes_do_cupom(lista):
+    """A tela é a Detalhes do Cupom (o título dela no alto), a que o toque nas Condições de um cartão abre."""
+    return any(_normal(el["texto"]) == TITULO_DOS_DETALHES_DO_CUPOM for el in lista)
+
+
+def textos_dos_detalhes_do_cupom(lista):
+    """
+    Os textos da tela dos detalhes do cupom na ordem de leitura (de cima para baixo e da esquerda para a direita), em
+    minúsculas, sem os vazios e sem os botões proibidos (o Usar Cupom, fora da rolagem).
+    """
+    textos = sorted((el["caixa"][1], el["caixa"][0], _normal(el["texto"])) for el in lista
+                    if _normal(el["texto"]) and not texto_proibido(el["texto"]))
+    return [texto for _, _, texto in textos]
+
+
+def condicoes_do_cupom(textos):
+    """
+    Os itens da seção Condições, pelos textos dos detalhes do cupom (textos_dos_detalhes_do_cupom, os de cada tela
+    juntados ao rolar), sem os números e os marcadores, e se a seção acabou (a seção seguinte aparece). ([], False) sem
+    a seção.
+    """
+    itens, dentro = [], False
+    for texto in textos:
+        if texto in SECOES_DOS_DETALHES_DO_CUPOM:
+            if dentro:
+                return itens, True
+            dentro = texto == ROTULO_DAS_CONDICOES
+        elif dentro and not MARCADOR_DO_ITEM.fullmatch(texto):
+            itens.append(texto)
+    return itens, False
+
+
+def restricao_do_cupom(itens):
+    """
+    O que as Condições (condicoes_do_cupom) dizem dos produtos: "restrito" com um item que limita os produtos, as
+    lojas ou as categorias (RESTRICOES_DO_CUPOM); "aviso geral" só com o aviso geral da Shopee (AVISO_GERAL_DO_CUPOM);
+    "" sem restrição.
+    """
+    aviso = False
+    for item in itens:
+        sem_o_aviso = AVISO_GERAL_DO_CUPOM.sub(" ", _normal(item))
+        aviso = aviso or sem_o_aviso != _normal(item)
+        if any(padrao.search(sem_o_aviso) for padrao in RESTRICOES_DO_CUPOM):
+            return "restrito"
+    return "aviso geral" if aviso else ""
+
+
+def cupom_restrito(restricao):
+    """O cupom com essa restrição (restricao_do_cupom) tira o preço com ele dos textos (P360 1)?"""
+    return restricao == "restrito" or (restricao == "aviso geral" and AVISO_GERAL_RESTRINGE)
 
 
 # A IA falou do cupom do vídeo no texto que escreveu (a chamada do vídeo e os comentários, do robô e do modo
