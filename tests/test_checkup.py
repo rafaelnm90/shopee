@@ -951,7 +951,8 @@ def test_captura_por_grupo_de_origem_mostra_quem_parou_pela_posicao():
     c = checkup.captura_por_origem(AGORA)
     assert c["Espião"] == {"origens": 3, "com_video": 1, "sem_video": [2, 3], "pararam": [2], "pararam_todo_dia": [],
                            "por_dia": (1, 1, 0), "ultima_dos_que_pararam": None, "anotacao_desde": None,
-                           "sem_link_dos_que_pararam": {2: 0}}
+                           "sem_link_dos_que_pararam": {2: 0}, "conversas_dos_que_pararam": None,
+                           "conversas_em": None}
     assert c["Espelhador"]["sem_video"] == [1] and c["Espelhador"]["pararam"] == []
 
     def pontos():
@@ -1015,6 +1016,40 @@ def test_grupo_que_parou_mostra_a_ultima_mensagem_que_chegou_dele():
     db.salvar_config(checkup.CHAVE_DAS_ULTIMAS_MENSAGENS, {})
     c = checkup.captura_por_origem(AGORA)["Espião"]
     assert c["ultima_dos_que_pararam"] is None and checkup._ultimas_dos_que_pararam(c, AGORA) == ""
+
+
+def test_grupo_que_parou_mostra_o_que_as_conversas_da_conta_dizem_dele():
+    # Checkup de 03/12/2026: dois grupos vigiados sem nenhuma mensagem havia 27 h, e não dava para saber se ficaram
+    # quietos, se a conta perdeu o acesso ou se as mensagens deles não chegavam ao robô. O motor_userbot lê as conversas
+    # da conta (a última mensagem de cada grupo, ou que ele não está nelas), e o checkup mostra ao lado da anotada.
+    import registro_processos as rp
+
+    def hora(horas):
+        return (AGORA - timedelta(hours=horas)).strftime("%Y-%m-%d %H:%M:%S")
+    db.salvar_config("alvos_espiao", {"alvos": ["@Quieto", "@Calado", "@Saiu", "@Novo"]})
+    for origem in ("@quieto", "@calado", "@saiu", "@novo"):
+        rp.registrar("espiao", "vídeo com link no grupo vigiado", "visto", origem=origem,
+                     agora=AGORA - timedelta(hours=30))
+    db.salvar_config(checkup.CHAVE_DAS_ULTIMAS_MENSAGENS, {
+        "desde": hora(100),
+        "espiao": {rp.apelido(o): hora(27) for o in ("@quieto", "@calado", "@saiu", "@novo")},
+        checkup.PELAS_CONVERSAS: {"em": hora(4), "espiao": {
+            rp.apelido("@quieto"): hora(27),     # quieto: a das conversas é a mesma
+            rp.apelido("@calado"): hora(5),      # postou, e a mensagem não chegou ao robô
+            rp.apelido("@saiu"): None}}})        # fora das conversas: a conta saiu do grupo
+    c = checkup.captura_por_origem(AGORA)["Espião"]
+    assert c["pararam"] == [1, 2, 3, 4] and c["conversas_em"] == hora(4)
+    assert checkup._ultimas_dos_que_pararam(c, AGORA) == (
+        "nº 1 há 27 h (0 vídeo(s) sem link em 24 h) (nas conversas da conta: última há 27 h, lidas há 4 h) | "
+        "nº 2 há 27 h (0 vídeo(s) sem link em 24 h) (nas conversas da conta: última há 5 h, lidas há 4 h) | "
+        "nº 3 há 27 h (0 vídeo(s) sem link em 24 h) (fora das conversas da conta, lidas há 4 h) | "
+        "nº 4 há 27 h (0 vídeo(s) sem link em 24 h) (não lido nas conversas da conta)")
+    # Sem a leitura das conversas (o motor_userbot de antes), a linha fica como era.
+    db.salvar_config(checkup.CHAVE_DAS_ULTIMAS_MENSAGENS,
+                     {"desde": hora(100), "espiao": {rp.apelido("@quieto"): hora(27)}})
+    c = checkup.captura_por_origem(AGORA)["Espião"]
+    assert c["conversas_dos_que_pararam"] is None
+    assert checkup._ultimas_dos_que_pararam(c, AGORA).startswith("nº 1 há 27 h (0 vídeo(s) sem link em 24 h) | ")
 
 
 def test_parceiros_produto_repetido_entre_parceiros_e_com_a_conta_principal():
