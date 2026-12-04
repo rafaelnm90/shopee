@@ -238,6 +238,9 @@ ETIQUETA_GRUPO_DOS_AMIGOS = "grupoamigos"
 # A isca de cupons de cada canal (P327 2 e P334 1): a 1ª etiqueta é esta marca, e a 2ª, o lugar
 # (rotinas.LUGAR_DA_ISCA), para cada isca vir à parte no relatório de vendas.
 ETIQUETA_ISCA = "isca"
+# A segunda chance (P357 2 e P358 1): o link do produto do pedido não pago de ontem, no post da isca do
+# canal, leva esta marca e o lugar, para o relatório de vendas mostrar à parte o que ela trouxe.
+ETIQUETA_CHANCE = "chance"
 
 
 def etiquetas(sub_ids):
@@ -557,8 +560,10 @@ async def _consultar_um_produto(loja, item, campos):
     """
     if not (SHOPEE_APP_ID and SHOPEE_APP_SECRET):
         return False, None
-    # Números direto na consulta: declarar a variável como Int64 dá "wrong type".
-    payload = {"query": f"query {{ productOfferV2(shopId: {int(loja)}, itemId: {int(item)}, limit: 1) "
+    # Números direto na consulta: declarar a variável como Int64 dá "wrong type". Sem a loja (o relatório de
+    # vendas só dá o id do produto), a consulta vai só pelo id.
+    filtro = f"shopId: {int(loja)}, itemId: {int(item)}" if loja is not None else f"itemId: {int(item)}"
+    payload = {"query": f"query {{ productOfferV2({filtro}, limit: 1) "
                         f"{{ nodes {{ {campos} }} }} }}"}
     headers, corpo = gerar_headers_e_payload(payload)
     try:
@@ -586,6 +591,20 @@ async def produto_a_venda(loja, item):
     """
     consultou, no = await _consultar_um_produto(loja, item, "itemId")
     return bool(no) if consultou else None
+
+
+async def link_do_item(item):
+    """
+    O link do anúncio (o productLink da API de afiliado) do produto de id item, sem a loja: o relatório de vendas
+    só dá o id. None quando a API não acha o produto, não responde ou devolve outro (o id é conferido). Usado pela
+    segunda chance (P357 2 e P358 1).
+    """
+    if not str(item or "").isdigit():
+        return None
+    _, no = await _consultar_um_produto(None, item, "itemId productLink")
+    if not no or str(no.get("itemId") or "") != str(item):
+        return None
+    return no.get("productLink") or None
 
 
 async def nota_e_vendidos(link):

@@ -45,12 +45,22 @@ NOMES_DOS_CANAIS = {
     "isca-canalafiliados": "Isca de cupons do Canal Afiliados",
     "isca-viral": "Isca de cupons do Viral",
     "isca-grupopublico": "Isca de cupons do Grupo Público",
+    "chance-canalafiliados": "Segunda chance no Canal Afiliados (o produto do pedido não pago, no post da isca)",
+    "chance-viral": "Segunda chance no Viral (o produto do pedido não pago, no post da isca)",
+    "chance-grupopublico": "Segunda chance no Grupo Público (o produto do pedido não pago, no post da isca)",
     "geral": "Links de antes das etiquetas",
     "": "Sem etiqueta (Shopee Vídeo e compras fora dos links dos robôs)",
 }
 # A marca da isca de cupons, a 1ª etiqueta dos links dela (a mesma de api_shopee.ETIQUETA_ISCA; o
 # tests/test_vendas.py confere): o canal da isca leva também o lugar, para cada isca vir à parte (P334 1).
 MARCA_DA_ISCA = "isca"
+# A marca da segunda chance (a mesma de api_shopee.ETIQUETA_CHANCE): o produto do pedido de ontem que ficou sem
+# pagar volta no post da isca de cupons do canal de onde veio o clique, com o link marcado com ela e o lugar
+# (P357 2 e P358 1). A API não diz por que o pedido foi cancelado: o Pix ou o boleto vencido vira cancelado, e
+# conta também. Decisão do Rafael: DECISOES.md, Canal principal.
+MARCA_DA_CHANCE = "chance"
+SEM_PAGAR = ("UNPAID", "CANCEL")
+PAGOS = ("PENDING", "COMPLETED")
 # Pedido cancelado não conta na comissão.
 CANCELADOS = ("CANCEL", "INVALID", "UNPAID")
 PRODUTOS_NO_RELATORIO = 5
@@ -70,9 +80,48 @@ def canal(etiqueta):
     cupons, com o lugar dela ("isca-viral"): cada isca vem à parte no relatório (P334 1).
     """
     partes = (etiqueta or "").split("-")
-    if partes[0] == MARCA_DA_ISCA and len(partes) > 1:
+    if partes[0] in (MARCA_DA_ISCA, MARCA_DA_CHANCE) and len(partes) > 1:
         return "-".join(partes[:2])
     return partes[0]
+
+
+def lugar_do_pedido(etiqueta):
+    """
+    O canal de onde veio o clique do pedido: o do link do canal ("viral"), o da isca dele ("isca-viral") ou o da
+    própria segunda chance ("chance-viral") dão todos "viral".
+    """
+    nome = canal(etiqueta)
+    for marca in (MARCA_DA_ISCA, MARCA_DA_CHANCE):
+        if nome.startswith(marca + "-"):
+            return nome[len(marca) + 1:]
+    return nome
+
+
+def produto_de_segunda_chance(pedidos, ontem, lugar):
+    """
+    {"id", "nome"} do produto de um pedido de ontem (a data "AAAA-MM-DD") que ficou sem pagar (sem pagar ainda ou
+    cancelado) e veio do lugar ("canalafiliados", "viral" ou "grupopublico"): o de maior comissão e, no empate, o
+    da compra mais tarde. Fica de fora o produto que a pessoa comprou e pagou depois, ontem ou hoje, por qualquer
+    link. None sem nenhum. A segunda chance (P357 2 e P358 1).
+    """
+    pagos = {str(item.get("id")) for p in pedidos.values()
+             if (p.get("data") or "") >= ontem and str(p.get("status") or "").upper() in PAGOS
+             for item in p.get("itens") or []}
+    escolhido, melhor = None, None
+    for p in pedidos.values():
+        status = str(p.get("status") or "").upper()
+        if p.get("data") != ontem or not any(s in status for s in SEM_PAGAR):
+            continue
+        if "etiqueta" not in p or lugar_do_pedido(p["etiqueta"]) != lugar:
+            continue
+        for item in p.get("itens") or []:
+            ident, nome = str(item.get("id") or ""), str(item.get("nome") or "").strip()
+            if not ident.isdigit() or not nome or ident in pagos:
+                continue
+            chave = (float(item.get("comissao") or 0), p.get("hora") or "")
+            if melhor is None or chave > melhor:
+                escolhido, melhor = {"id": ident, "nome": nome}, chave
+    return escolhido
 
 
 def itens_do_pedido(pedido):

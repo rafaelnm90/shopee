@@ -1,5 +1,5 @@
 """A isca de cupons (P327 2 e P334 1): 1 post por dia em cada canal com o link da página dos cupons convertido."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -278,3 +278,114 @@ def test_o_pedido_cifrado_abre_so_com_um_link_da_shopee_e_lugares_de_isca(bm, mo
     assert PAGINA not in saida and "1 lugar" in saida
     assert rotinas.main(["pedir", "nada-cifrado"]) == 1
     assert PAGINA not in capsys.readouterr().out
+
+
+# A segunda chance (P357 2 e P358 1): o produto do pedido de ontem que ficou sem pagar volta no post da isca
+# de cupons do canal de onde veio o clique, com o link marcado com a segunda chance e o lugar.
+ONTEM, ANTEONTEM, HOJE = "2026-12-03", "2026-12-02", "2026-12-04"
+
+
+def _pedido(data, status, etiqueta, ident, nome, comissao, hora="10:00"):
+    return {"data": data, "status": status, "etiqueta": etiqueta, "hora": hora,
+            "itens": [{"id": ident, "nome": nome, "qtd": 1, "comissao": comissao, "tipo": ""}]}
+
+
+def _pedidos_de_teste():
+    return {
+        "a": _pedido(ONTEM, "UNPAID", "viral", "111", "Organizador de gavetas", 1.0),
+        "b": _pedido(ONTEM, "CANCELLED", "isca-viral", "222", "Garrafa térmica", 2.0, hora="11:00"),
+        "c": _pedido(ONTEM, "UNPAID", "canalafiliados", "333", "Do outro canal", 9.0),
+        "d": _pedido(ANTEONTEM, "UNPAID", "viral", "444", "De anteontem", 9.0),
+        "e": _pedido(ONTEM, "COMPLETED", "viral", "555", "Pago", 9.0),
+        "f": _pedido(ONTEM, "UNPAID", "viral", "666", "Pago depois", 5.0),
+        "g": _pedido(HOJE, "PENDING", "", "666", "Pago depois", 5.0),
+        "h": _pedido(ONTEM, "INVALID", "viral", "777", "Inválido", 9.0),
+    }
+
+
+def test_a_segunda_chance_escolhe_o_nao_pago_de_ontem_do_canal_que_paga_mais():
+    pedidos = _pedidos_de_teste()
+    # O cancelado da isca do Viral conta como do Viral e paga mais; o pago depois, o de anteontem, o pago e o
+    # inválido ficam de fora.
+    assert vendas.produto_de_segunda_chance(pedidos, ONTEM, "viral") == {"id": "222", "nome": "Garrafa térmica"}
+    assert vendas.produto_de_segunda_chance(pedidos, ONTEM, "canalafiliados") == {"id": "333", "nome": "Do outro canal"}
+    assert vendas.produto_de_segunda_chance(pedidos, ONTEM, "grupopublico") is None
+    # No empate da comissão, o da compra mais tarde.
+    empate = {"x": _pedido(ONTEM, "UNPAID", "viral", "1", "Cedo", 1.0, hora="08:00"),
+              "y": _pedido(ONTEM, "UNPAID", "viral", "2", "Tarde", 1.0, hora="21:00")}
+    assert vendas.produto_de_segunda_chance(empate, ONTEM, "viral")["id"] == "2"
+
+
+def test_a_segunda_chance_vem_a_parte_no_relatorio_e_o_lugar_junta_canal_isca_e_chance():
+    assert vendas.MARCA_DA_CHANCE == api_shopee.ETIQUETA_CHANCE
+    assert vendas.canal("chance-viral") == "chance-viral"
+    for lugar in rotinas.LUGAR_DA_ISCA.values():
+        assert f"chance-{lugar}" in vendas.NOMES_DOS_CANAIS
+        for etiqueta in (lugar, f"isca-{lugar}", f"chance-{lugar}", f"{lugar}-algo"):
+            assert vendas.lugar_do_pedido(etiqueta) == lugar
+    assert vendas.lugar_do_pedido("") == ""
+
+
+def test_o_nome_na_segunda_chance_e_encurtado_numa_palavra_inteira():
+    curto = "Organizador de gavetas"
+    assert rotinas.nome_na_segunda_chance(curto) == curto
+    longo = "Organizador de Gavetas Multiuso Kit com 6 Peças Plástico Resistente Para Cozinha e Banheiro"
+    cortado = rotinas.nome_na_segunda_chance(longo)
+    assert len(cortado) <= rotinas.MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE and longo.startswith(cortado)
+    assert longo[len(cortado)] == " "
+
+
+def test_o_link_do_item_confere_o_id_que_a_api_devolve(monkeypatch):
+    respostas = {"222": (True, {"itemId": 222, "productLink": "https://shopee.com.br/product/9/222"}),
+                 "333": (True, {"itemId": 999, "productLink": "https://shopee.com.br/product/9/999"}),
+                 "444": (True, None), "555": (False, None)}
+    pedidos = []
+
+    async def consultar(loja, item, campos):
+        pedidos.append(loja)
+        return respostas[str(item)]
+    monkeypatch.setattr(api_shopee, "_consultar_um_produto", consultar)
+    assert rodar(api_shopee.link_do_item("222")) == "https://shopee.com.br/product/9/222"
+    assert rodar(api_shopee.link_do_item("333")) is None
+    assert rodar(api_shopee.link_do_item("444")) is None
+    assert rodar(api_shopee.link_do_item("555")) is None
+    assert rodar(api_shopee.link_do_item("abc")) is None
+    assert pedidos == [None, None, None, None]
+
+
+def _isca_do_viral(bm, relogio, monkeypatch, link_do_item):
+    relogio("15:00")
+    hoje = datetime.now(bm.fuso_horario)
+    ontem = (hoje - timedelta(days=1)).strftime("%Y-%m-%d")
+    _canal_aberto(bm, hoje.strftime("%Y-%m-%d"))
+    bm.db.salvar_config(rotinas.CHAVE_DA_ISCA, {"link": PAGINA})
+    bm.salvar_banco_pedidos({"a": _pedido(ontem, "UNPAID", "viral", "222", "Garrafa térmica", 2.0)})
+
+    async def link(item):
+        return link_do_item
+    monkeypatch.setattr(api_shopee, "link_do_item", link)
+    return _conversao(monkeypatch)
+
+
+def test_a_isca_leva_o_produto_nao_pago_de_ontem_com_o_link_da_segunda_chance(bm, relogio, envio, monkeypatch):
+    anuncio = "https://shopee.com.br/product/9/222"
+    pedidos = _isca_do_viral(bm, relogio, monkeypatch, anuncio)
+    rodar(bm.disparar_mensagem("isca_cupons_viral"))
+    assert pedidos == [(PAGINA, ["isca", "viral"]), (anuncio, ["chance", "viral"])]
+    assert len(envio) == 1
+    assert envio[0][1] == (f"{rotinas.TEXTO_DA_ISCA}\n{CONVERTIDO}\n"
+                           f"Ontem quase levaram: Garrafa térmica 🛒\n{CONVERTIDO}")
+
+
+def test_sem_o_link_do_produto_a_isca_sai_sem_a_segunda_chance(bm, relogio, envio, monkeypatch):
+    pedidos = _isca_do_viral(bm, relogio, monkeypatch, None)
+    rodar(bm.disparar_mensagem("isca_cupons_viral"))
+    assert pedidos == [(PAGINA, ["isca", "viral"])]
+    assert envio[0][1] == f"{rotinas.TEXTO_DA_ISCA}\n{CONVERTIDO}"
+
+
+def test_a_isca_de_outro_canal_nao_leva_o_nao_pago_do_viral(bm, relogio, envio, monkeypatch):
+    pedidos = _isca_do_viral(bm, relogio, monkeypatch, "https://shopee.com.br/product/9/222")
+    rodar(bm.disparar_mensagem("isca_cupons"))
+    assert pedidos == [(PAGINA, ["isca", "canalafiliados"])]
+    assert envio[0][1] == f"{rotinas.TEXTO_DA_ISCA}\n{CONVERTIDO}"
