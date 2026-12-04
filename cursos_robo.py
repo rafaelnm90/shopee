@@ -2518,11 +2518,13 @@ def abrir_a_aula_da_vez(d, posicao, numero, pausa, vigiar=None, ja_aberta=False)
     if nome_no_proximo(tela) != aula["nome"]:
         return None, OUTRA_PAGINA
     tipo, porque, _nome = passar_para_a_seguinte(d, pausa)
-    if tipo and aula.get("segundos") and not player_inteiro_na_tela(d.dump_hierarchy()):
+    if tipo and aula.get("segundos") and (tipo == SEM_VIDEO or not player_inteiro_na_tela(d.dump_hierarchy())):
         # A página nova pode vir rolada para baixo, com a descrição da aula aberta (a que tem um link) e as abas à
         # vista: na noite de 26/11/2026, as aulas 13 e 14 do curso 4 viraram aulas sem vídeo, e a 17 foi gravada com
         # o player fora da tela. Como na 1ª aula do curso, o vídeo que começou sozinho pausa, e a página sobe até o
-        # player inteiro.
+        # player inteiro. Ou vir no alto com o player ainda preto: o lugar dele na tela, sem o player nem o play (as
+        # aulas 246 e 247 do curso 2, em 03/12/2026, guardadas como aulas sem vídeo); o play é esperado, e ela nunca
+        # vira aula sem vídeo.
         pausar_o_que_toca(d, pausa)
         if not subir_ate_o_alto(d, aula, pausa):
             return None, SEM_O_ALTO
@@ -2932,12 +2934,14 @@ def caixa_do_video_deitado(tela):
 # botão do próprio site (nunca por fora do player, P288 3). O Chrome guarda o baixado na pasta Download do celular; a
 # marca, um arquivo vazio criado antes do toque, diz qual é o novo, e ele vem ao servidor quando para de crescer e sai
 # do celular (a memória dele não enche). Tudo vai só à pasta da aula, cifrado ao Claude pelo cursos_robo.yml, nunca ao
-# log nem ao repositório: o log diz só quantos. O documento maior que MAIOR_DOCUMENTO fica só anotado (o pacote ao
-# Claude tem até 40 MB, e o servidor não pode lotar: P290 1).
+# log nem ao repositório: o log diz só quantos. O documento maior que MAIOR_DOCUMENTO fica só anotado (o servidor não
+# pode lotar: P290 1). A pasta sem folhas que passa do pacote vai sozinha nele (partes_do_pacote), e o arquivo cifrado
+# cresce um terço: com 60 MB, ele fica abaixo dos 100 MB que o GitHub aceita (o e-book de 31 MB da aula 186 do curso 2
+# ficou de fora com o limite de antes, 04/12/2026).
 PASTA_DOS_BAIXADOS = "/sdcard/Download"
 MARCA_DO_CURSO = PASTA_DOS_BAIXADOS + "/.curso_antes_do_baixar"
 ESPERA_DO_DOCUMENTO = 90
-MAIOR_DOCUMENTO = 30 * 1024 * 1024
+MAIOR_DOCUMENTO = 60 * 1024 * 1024
 GRANDE_DEMAIS = "o documento é grande demais para o pacote"
 
 
@@ -3953,8 +3957,10 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
         saida.write(endereco + "\n\n" + "\n".join(textos) + "\n")
     info["linhas"] = len(textos)
     if baixados_depois_da_marca(d):
-        nome, tamanho, _porque = trazer_o_baixado(d, pasta, f"link_{numero:02d}", pausa)
+        nome, tamanho, porque = trazer_o_baixado(d, pasta, f"link_{numero:02d}", pausa)
         info["documento"] = {"nome": nome or "", "bytes": tamanho}
+        if porque == GRANDE_DEMAIS:
+            info["documento"]["grande_demais"] = True
     info["voltou"] = _voltar_da_pagina_do_link(d, pausa)
     if not info["voltou"] and not info["problema"]:
         info["problema"] = NAO_VOLTOU
@@ -3983,7 +3989,8 @@ def resumo_do_link(item):
         partes.append(f"mapa mental em {mapa.get('partes', 0)} parte(s)"
                       + (f", zoom {mapa['zoom']}" if mapa.get("zoom") else ""))
     if item.get("documento"):
-        partes.append(f"arquivo de {item['documento'].get('bytes', 0) // 1024} KB")
+        partes.append(f"arquivo de {item['documento'].get('bytes', 0) // 1024} KB"
+                      + (", grande demais, só anotado" if item["documento"].get("grande_demais") else ""))
     if item.get("problema"):
         partes.append(item["problema"])
     return ", ".join(partes)
@@ -6531,6 +6538,14 @@ PROCESSO_DO_AJUDANTE = "ajudante do curso"
 PASTA_DAS_GRAVACOES = os.path.expanduser("~/shopee_video/aulas_brutas")
 # Quantas aulas que não abrem, seguidas, fazem a noite parar (o site fora, o login que caiu): a seguinte tenta de novo.
 FALHAS_SEGUIDAS = 2
+# A videoaula que abre e cujo player não chega (o player preto de 03/12/2026) fica para a noite seguinte, e a noite
+# segue pelo Próximo dela; só SEM_O_PLAYER_SEGUIDAS delas, seguidas, fazem a vez parar (o site sem os vídeos).
+SEM_O_PLAYER_SEGUIDAS = 3
+
+
+def sem_o_player(aberta, fim):
+    """A aula da vez não abriu só porque o player dela não chegou (a página veio, sem o play)?"""
+    return not aberta and SEM_O_PLAYER in (fim or "")
 VOLTAS_DA_NOITE = 200
 # O que para a aula sem ser falha: ela volta depois, inteira (P295 1), e a noite acaba aqui.
 PEDIRAM_O_CELULAR = "o robô pediu o celular"
@@ -6821,7 +6836,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
     os.makedirs(PASTA_DAS_GRAVACOES, exist_ok=True)
     ajudante = ajudante or FilaDoAjudante()
     guias = ContaDasGuias()
-    gravadas = metade = falhas = sem_video = 0
+    gravadas = metade = falhas = sem_video = sem_player = 0
     motivo = "nenhuma aula por gravar"
     aberta, pular, com_caso, voltas = None, set(), False, 0
     try:
@@ -6948,7 +6963,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                 # Marcada já: a seguinte vem pelo Próximo dela, enquanto o ajudante lê esta.
                 anotar_a_aula_gravada(posicao, numero)
                 gravadas += 1
-                falhas = 0
+                falhas = sem_player = 0
                 ajudante.mandar(destino, posicao, numero, fim)
                 if parar_depois:
                     motivo = parar_depois
@@ -6961,7 +6976,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                 # DECISOES.md, Trabalho com o Claude).
                 anotar_a_aula_gravada(posicao, numero, sem_video=True)
                 sem_video += 1
-                falhas = 0
+                falhas = sem_player = 0
                 registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "guardada sem vídeo",
                                              f"{qual_aula(posicao, numero)}: {descrever_a_aula_guardada(info)}",
                                              ok=True)
@@ -6974,9 +6989,9 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                 pular.add((posicao, numero))
             else:
                 resultado = "pela metade" if aberta_na_gravacao else "não abriu"
-                if fim == OUTRA_PAGINA or no_video_pela_metade(fim):
+                if fim == OUTRA_PAGINA or no_video_pela_metade(fim) or sem_o_player(aberta_na_gravacao, fim):
                     # O vídeo que não toca do início ao fim (ou que não é o da aula) fica para a noite seguinte, e a
-                    # noite segue.
+                    # noite segue; a videoaula cujo player não chegou, também.
                     pular.add((posicao, numero))
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, resultado,
                                          f"{qual_aula(posicao, numero)}: {fim}",
@@ -6989,6 +7004,14 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
             if fim.startswith(NAO_DO_INICIO):
                 # O site guarda onde a aula parou, e o Reiniciar do player não a voltou ao começo: não é falha do
                 # caminho, e a noite segue (o registro diz em que segundo o vídeo começou).
+                continue
+            if sem_o_player(aberta_na_gravacao, fim):
+                # A página abriu, e só o player não chegou: a noite segue para a aula seguinte, pelo Próximo dela.
+                # Uma série delas (o site sem os vídeos) para a vez.
+                sem_player += 1
+                if sem_player >= SEM_O_PLAYER_SEGUIDAS:
+                    motivo = fim
+                    break
                 continue
             falhas += 1
             if falhas >= FALHAS_SEGUIDAS:
