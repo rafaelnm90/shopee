@@ -32,6 +32,11 @@ NOME_DO_LUGAR_DA_ISCA = {"isca_cupons": "Canal Afiliados", "isca_cupons_viral": 
                          "isca_cupons_publico": "Grupo Público"}
 CHAVE_DA_ISCA = "isca_cupons"
 TEXTO_DA_ISCA = "Cupons do dia na Shopee 🎟️ Pegue os seus antes de comprar"
+# A segunda chance (P357 2 e P358 1): o post da isca de cupons do canal ganha a linha do produto do pedido de
+# ontem que ficou sem pagar e veio desse canal (vendas.produto_de_segunda_chance), com o link dele; sem pedido
+# assim, a isca sai como sempre. O nome do produto vai encurtado numa palavra inteira.
+TEXTO_DA_SEGUNDA_CHANCE = "Ontem quase levaram: {nome} 🛒"
+MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE = 60
 # Cada robô tem o seu link, guardado no Editar Rotinas ✏️ dele (pedido do Rafael, 30/11/2026: o
 # botão no painel de um robô parecia valer só para ele): em CHAVE_DA_ISCA, "por_lugar" guarda o
 # de cada isca. O "link" de antes, um só para os 3, vale onde o robô ainda não tem o dele.
@@ -50,6 +55,15 @@ EM_SEGUIDA_SEM_OUTRO = "em seguida (sem outro assunto marcado)"
 # não passa do fim (P93 e P94), e ela sai na hora, anotada assim; o checkup não a cobra.
 EM_SEGUIDA_FIM_DA_JANELA = "em seguida (o outro assunto só depois do fim da janela)"
 EM_SEGUIDA_QUE_A_REGRA_DEIXA = (EM_SEGUIDA_SEM_OUTRO, EM_SEGUIDA_FIM_DA_JANELA)
+
+
+def nome_na_segunda_chance(nome):
+    """O nome do produto na linha da segunda chance: até MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE letras, numa palavra inteira."""
+    nome = " ".join(str(nome or "").split())
+    if len(nome) <= MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE:
+        return nome
+    corte = nome[:MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE + 1].rsplit(" ", 1)[0].rstrip(" ,.-|/")
+    return corte or nome[:MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE]
 
 
 def canal_da_rotina(tipo):

@@ -3038,7 +3038,34 @@ async def texto_da_isca_de_cupons(tipo):
     convertido = await api_shopee.converter_link_shopee(link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo]])
     if not convertido or convertido == link:
         return None, "o link da página dos cupons não converteu"
-    return f"{rotinas.TEXTO_DA_ISCA}\n{convertido}", ""
+    texto = f"{rotinas.TEXTO_DA_ISCA}\n{convertido}"
+    segunda_chance = await linha_da_segunda_chance(tipo)
+    return (f"{texto}\n{segunda_chance}" if segunda_chance else texto), ""
+
+
+async def linha_da_segunda_chance(tipo):
+    """
+    A linha da segunda chance no post da isca de cupons do canal do tipo (P357 2 e P358 1): o produto de um pedido
+    de ontem que ficou sem pagar e veio desse canal (vendas.produto_de_segunda_chance), com o link do anúncio
+    convertido com a marca da segunda chance e o lugar. "" sem pedido assim ou quando o link não sai: a isca vai
+    como sempre. Decisão do Rafael: DECISOES.md, Canal principal.
+    """
+    lugar = rotinas.LUGAR_DA_ISCA[tipo]
+    ontem = (datetime.now(fuso_horario) - timedelta(days=1)).strftime("%Y-%m-%d")
+    produto = vendas.produto_de_segunda_chance(ler_banco_pedidos(), ontem, lugar)
+    if not produto:
+        return ""
+    anuncio = await api_shopee.link_do_item(produto["id"])
+    if not anuncio:
+        logger.warning(f"⚠️ Segunda chance ({tipo}): a API não deu o link do produto; a isca vai sem ela.")
+        return ""
+    convertido = await api_shopee.converter_link_shopee(anuncio, [api_shopee.ETIQUETA_CHANCE, lugar])
+    if not convertido or convertido == anuncio:
+        logger.warning(f"⚠️ Segunda chance ({tipo}): o link do produto não converteu; a isca vai sem ela.")
+        return ""
+    logger.info(f"🎟️ Segunda chance ({tipo}): o produto de um pedido não pago de ontem vai no post da isca.")
+    nome = rotinas.nome_na_segunda_chance(produto["nome"])
+    return f"{rotinas.TEXTO_DA_SEGUNDA_CHANCE.format(nome=nome)}\n{convertido}"
 
 
 def vezes_de_hoje(tipo):
