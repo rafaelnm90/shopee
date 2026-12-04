@@ -9495,7 +9495,8 @@ def ler_meus_cupons(d):
     """
     Lê a lista de Meus Cupons, só lendo: abre pelo CAMINHO_DE_MEUS_CUPONS e rola até o fim (até ROLADAS_EM_MEUS_CUPONS
     vezes, parando quando a tela não traz cartão nem pedaço novo). Devolve os cartões lidos ({N: pedaços},
-    ps.cartoes_de_cupom). Sem a lista na tela, para (Parada).
+    ps.cartoes_de_cupom); o do cupom do vídeo com valor e mínimo leva também "restricao", pelas Condições dele
+    (P360 1: _condicoes_na_tela). Sem a lista na tela, para (Parada).
     """
     ir_ao_inicio(d)
     seguir(d, CAMINHO_DE_MEUS_CUPONS)
@@ -9509,12 +9510,103 @@ def ler_meus_cupons(d):
         for numero, pedacos in ps.cartoes_de_cupom(lista).items():
             for campo, texto in pedacos.items():
                 cartoes.setdefault(numero, {}).setdefault(campo, texto)
-        if vez and json.dumps(cartoes, sort_keys=True) == antes:
+        sem_novidade = vez and json.dumps(cartoes, sort_keys=True) == antes
+        # As Condições também na última tela: o cartão que só apareceu inteiro nela.
+        _condicoes_na_tela(d, xml, cartoes)
+        if sem_novidade:
             break
         ps.rolar(d)
         pausa(2)
         xml = tela(d)
     return cartoes
+
+
+# --- As Condições do cupom do vídeo com valor e mínimo (P360 1) ---
+# Na mesma leitura do dia de Meus Cupons, o robô abre as Condições de cada cupom do vídeo com valor e mínimo, só lendo
+# (ps.ponto_das_condicoes: o toque no texto Condições do cartão; a página Detalhes do Cupom é lida rolando até a seção
+# seguinte aparecer, e a tecla voltar devolve a lista na mesma altura; o Usar Cupom e o Saiba mais nunca se tocam).
+# Com restrição de produtos, lojas ou categorias (ps.restricao_do_cupom), o lote fica "restrito": os textos falam do
+# cupom sem o preço com ele (cupons_para_a_ia, linha_do_cupom_no_canal); sem restrição, como antes. Escolha do Rafael
+# (04/12/2026, P360 1): DECISOES.md, Shopee Vídeo.
+CONDICOES_POR_LEITURA = 4
+ESPERA_DAS_CONDICOES = 10
+ROLADAS_NAS_CONDICOES = 3
+
+
+def _voltar_a_meus_cupons(d):
+    """De volta à lista de Meus Cupons pela tecla voltar, até 3 vezes; Parada sem ela."""
+    for _ in range(3):
+        if ps.na_tela_de_meus_cupons(ps.elementos(tela(d))):
+            return
+        d.press("back")
+        pausa(2)
+    if not ps.na_tela_de_meus_cupons(ps.elementos(tela(d))):
+        raise Parada(MOTIVO_SEM_MEUS_CUPONS)
+
+
+def _ler_as_condicoes(d, xml, ponto):
+    """
+    As Condições de um cartão de Meus Cupons, só lendo: o toque no texto Condições, a seção lida rolando a página dos
+    detalhes até a seção seguinte aparecer (até ROLADAS_NAS_CONDICOES vezes) e a volta à lista. Devolve o que elas
+    dizem dos produtos (ps.restricao_do_cupom) ou None sem a seção (a página que não abriu ou não carregou).
+    """
+    _tocar_no_ponto(d, xml, ponto, 3)
+    textos, itens, acabou = [], [], False
+    for _ in range(ESPERA_DAS_CONDICOES // 2):
+        lista = ps.elementos(tela(d))
+        if ps.na_tela_dos_detalhes_do_cupom(lista) and any(
+                texto in ps.SECOES_DOS_DETALHES_DO_CUPOM for texto in ps.textos_dos_detalhes_do_cupom(lista)):
+            break
+        pausa(2)
+    else:
+        _voltar_a_meus_cupons(d)
+        return None
+    for vez in range(ROLADAS_NAS_CONDICOES + 1):
+        if not ps.na_tela_dos_detalhes_do_cupom(lista):
+            break
+        novos = [texto for texto in ps.textos_dos_detalhes_do_cupom(lista) if texto not in textos]
+        textos += novos
+        itens, acabou = ps.condicoes_do_cupom(textos)
+        if acabou or (vez and not novos) or vez == ROLADAS_NAS_CONDICOES:
+            break
+        ps.rolar(d)
+        pausa(2)
+        lista = ps.elementos(tela(d))
+    _voltar_a_meus_cupons(d)
+    return ps.restricao_do_cupom(itens) if itens or acabou else None
+
+
+def _condicoes_na_tela(d, xml, cartoes):
+    """
+    As Condições dos cartões do cupom do vídeo com valor e mínimo que estão na tela e ainda não foram lidas (até
+    CONDICOES_POR_LEITURA na leitura do dia): cada uma fica no cartão ("restricao"; None quando não deu para ler).
+    """
+    lista = ps.elementos(xml)
+    for numero, cartao in cartoes.items():
+        lidas = sum("restricao" in c for c in cartoes.values())
+        if ("restricao" in cartao or lidas >= CONDICOES_POR_LEITURA or cartao.get("selo") != ps.SELO_DO_VIDEO
+                or not ps.desconto_e_minimo(cartao)):
+            continue
+        ponto = ps.ponto_das_condicoes(lista, numero)
+        if ponto:
+            cartao["restricao"] = _ler_as_condicoes(d, xml, ponto)
+            xml = _voltar_ao_cartao(d, numero)
+            lista = ps.elementos(xml)
+
+
+def _voltar_ao_cartao(d, numero):
+    """
+    A lista de Meus Cupons na altura do cartão N depois das Condições dele: a volta deixa a lista onde estava, e, se ela
+    voltar ao alto, o robô rola até o cartão, para a leitura seguir dele. Devolve a tela; Parada sem o cartão.
+    """
+    for vez in range(ROLADAS_EM_MEUS_CUPONS + 1):
+        xml = tela(d)
+        if any(el["id"] == ps.CARTAO_DO_CUPOM + numero for el in ps.elementos(xml)):
+            return xml
+        if vez < ROLADAS_EM_MEUS_CUPONS:
+            ps.rolar(d)
+            pausa(2)
+    raise Parada(MOTIVO_SEM_MEUS_CUPONS)
 
 
 def lotes_do_cupom_do_video(cartoes, lido_em):
@@ -9548,15 +9640,21 @@ def lotes_do_cupom_com_minimo(cartoes, lido_em):
     """
     Os lotes do cupom do vídeo com valor e mínimo entre os cartões lidos ([{"de", "ate", "desconto", "minimo"}], do
     que começa antes ao que começa depois): os exclusivos para vídeo de desconto em reais com compra mínima, com a
-    validade que o robô conhece.
+    validade que o robô conhece. O de Condições com restrição de produtos leva "restrito" (P360 1), e o que só tem o
+    aviso geral da Shopee, "aviso_geral".
     """
     lotes = []
     for cartao in cartoes.values():
         valores = ps.desconto_e_minimo(cartao) if cartao.get("selo") == ps.SELO_DO_VIDEO else None
         janela = ps.janela_do_cupom(cartao.get("validade", ""), lido_em) if valores else None
         if janela:
-            lotes.append({"de": _momento(janela[0]), "ate": _momento(janela[1]), "desconto": valores[0],
-                          "minimo": valores[1]})
+            lote = {"de": _momento(janela[0]), "ate": _momento(janela[1]), "desconto": valores[0],
+                    "minimo": valores[1]}
+            if ps.cupom_restrito(cartao.get("restricao")):
+                lote["restrito"] = True
+            if cartao.get("restricao") == "aviso geral":
+                lote["aviso_geral"] = True
+            lotes.append(lote)
     return sorted(lotes, key=lambda lote: (lote["de"], -lote["desconto"]))
 
 
@@ -9570,7 +9668,8 @@ def cupons_com_minimo(agora=None):
 def cupom_para_o_preco(preco, agora=None):
     """
     O cupom com valor e mínimo que vale agora para o produto desse preço (o "a partir de" da API), com "com_cupom" (o
-    preço depois do desconto): o de maior desconto entre os que têm o mínimo até o preço. None sem nenhum.
+    preço depois do desconto): o de maior desconto entre os que têm o mínimo até o preço, primeiro entre os sem
+    restrição de produtos nas Condições (P360 1); o restrito vem só sem nenhum outro, com "restrito". None sem nenhum.
     """
     try:
         preco = float(preco or 0)
@@ -9579,13 +9678,17 @@ def cupom_para_o_preco(preco, agora=None):
     servem = [lote for lote in cupons_com_minimo(agora) if preco > 0 and preco >= float(lote.get("minimo") or 0)]
     if not servem:
         return None
-    melhor = max(servem, key=lambda lote: float(lote.get("desconto") or 0))
+    livres = [lote for lote in servem if not lote.get("restrito")]
+    melhor = max(livres or servem, key=lambda lote: float(lote.get("desconto") or 0))
     return dict(melhor, com_cupom=round(preco - float(melhor["desconto"]), 2))
 
 
 def preco_com_o_cupom(cupom):
-    """O preço com o cupom no jeito brasileiro ("R$ 129,00"), como vai nos textos; "" sem o cupom."""
-    return ps.em_reais(cupom["com_cupom"]) if cupom else ""
+    """
+    O preço com o cupom no jeito brasileiro ("R$ 129,00"), como vai nos textos; "" sem o cupom e com o cupom restrito,
+    que os textos não dizem (P360 1).
+    """
+    return ps.em_reais(cupom["com_cupom"]) if cupom and not cupom.get("restrito") else ""
 
 
 def cupom_com_o_preco_para_a_ia(cupom):
@@ -9595,13 +9698,22 @@ def cupom_com_o_preco_para_a_ia(cupom):
             f"{preco_com_o_cupom(cupom)}")
 
 
+# O cupom restrito como a IA o recebe para o comentário (P360 1): sem valor nenhum, e o comentário fala dele sem o
+# preço com ele (interacoes.CUPOM_RESTRITO_NO_PROPRIO).
+CUPOM_RESTRITO = ("o cupom de desconto da Shopee exclusivo para a compra feita pelo vídeo, que vale só em produtos "
+                  "selecionados")
+
+
 def cupons_para_a_ia(cupom="", com_minimo=None):
     """
     O que o pedido do comentário curto (interacoes.gerar_proprio) recebe dos cupons do vídeo: o de frete grátis
-    (P313 1) e o com valor e mínimo que vale para o preço do produto (P338 1), com o preço com ele.
+    (P313 1) e o com valor e mínimo que vale para o preço do produto (P338 1), com o preço com ele; o restrito pelas
+    Condições, sem o preço (P360 1).
     """
     pedido = {"cupom": cupom} if cupom else {}
-    if com_minimo:
+    if com_minimo and com_minimo.get("restrito"):
+        pedido.update(cupom_restrito=CUPOM_RESTRITO)
+    elif com_minimo:
         pedido.update(cupom_com_o_preco=cupom_com_o_preco_para_a_ia(com_minimo), preco=preco_com_o_cupom(com_minimo))
     return pedido
 
@@ -9627,15 +9739,28 @@ PROCESSO_DO_PRECO_NO_COMENTARIO = "cupom do vídeo: preço no comentário do pos
 PROCESSO_DO_PRECO_A_MAO = "cupom do vídeo: preço no comentário para colar à mão"
 
 
+def resultado_do_preco(texto, com_minimo):
+    """
+    (resultado, detalhe) do registro do preço com o cupom no comentário, em frases fixas: se ele disse o preço com o
+    cupom (P338 1) ou, com o cupom restrito pelas Condições, se ficou sem valor em reais (P360 1).
+    """
+    if com_minimo.get("restrito"):
+        if interacoes.sem_valor_em_reais(texto):
+            return "cupom restrito, sem o preço", ""
+        return "cupom restrito, com valor", "a IA escreveu um valor em reais com o cupom restrito"
+    if interacoes.com_o_preco_certo(texto, preco_com_o_cupom(com_minimo)):
+        return "com o preço", ""
+    return "sem o preço", "a IA não disse o preço com o cupom"
+
+
 def anotar_o_preco_com_o_cupom(texto, com_minimo, agora=None, a_mao=False):
     """
     Com o cupom com valor e mínimo valendo para o produto, o registro diz se o comentário (o de depois do post ou, com
-    a_mao, o para colar à mão) disse o preço com ele.
+    a_mao, o para colar à mão) disse o preço com ele (resultado_do_preco).
     """
     if not com_minimo:
         return
-    disse = interacoes.com_o_preco_certo(texto, preco_com_o_cupom(com_minimo))
-    resultado, detalhe = ("com o preço", "") if disse else ("sem o preço", "a IA não disse o preço com o cupom")
+    resultado, detalhe = resultado_do_preco(texto, com_minimo)
     # Um registrar por processo, com o nome fixo: o checkup confere cada processo pelo nome no código.
     if a_mao:
         registro_processos.registrar(REGISTRO, PROCESSO_DO_PRECO_A_MAO, resultado, detalhe, ok=None, agora=agora)
@@ -9666,10 +9791,20 @@ def ler_o_cupom_do_dia(d, agora=None):
                                  f"{len(cartoes)} cupom(ns) na lista; {do_video} exclusivo(s) para vídeo; "
                                  f"{len(lotes)} lote(s) do frete grátis sem valor mínimo"
                                  + (f"; {len(com_minimo)} lote(s) do desconto com valor mínimo, "
-                                    f"{len(cupons_com_minimo(momento))} valendo" if com_minimo else ""),
+                                    f"{len(cupons_com_minimo(momento))} valendo" if com_minimo else "")
+                                 + _condicoes_no_registro(cartoes),
                                  ok=True, agora=momento)
     voltar(d, "Eu")
     return lotes
+
+
+def _condicoes_no_registro(cartoes):
+    """O que as Condições lidas disseram, só em números, para o registro da leitura do dia (P360 1); "" sem nenhuma."""
+    restricoes = [cartao["restricao"] for cartao in cartoes.values() if "restricao" in cartao]
+    if not restricoes:
+        return ""
+    return (f"; Condições de {len(restricoes)} cupom(ns): {restricoes.count('restrito')} com restrição de produtos, "
+            f"{restricoes.count('aviso geral')} só com o aviso geral, {restricoes.count(None)} sem ler")
 
 
 def _ler_o_cupom_do_dia_junto(d, agora=None):
@@ -10217,6 +10352,10 @@ def linha_do_cupom_no_canal(preco, dia_do_post, agora=None):
     if not cupom or (cupom.get("ate") or "") < f"{dia_do_post} 23:59:59":
         return ""
     ate = datetime.strptime(cupom["ate"][:10], "%Y-%m-%d").strftime("%d/%m")
+    if cupom.get("restrito"):
+        # Com restrição de produtos nas Condições, o cupom sem o preço com ele (P360 1).
+        return (f"🎟️ Comprando pelo vídeo, o cupom de {ps.em_reais(cupom['desconto'])} em compras acima de "
+                f"{ps.em_reais(cupom['minimo'])} (até {ate}) vale em produtos selecionados: confira no carrinho")
     return (f"🎟️ Comprando pelo vídeo, com o cupom de {ps.em_reais(cupom['desconto'])} em compras acima de "
             f"{ps.em_reais(cupom['minimo'])} (até {ate}): a partir de {preco_com_o_cupom(cupom)}")
 

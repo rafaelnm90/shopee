@@ -642,6 +642,21 @@ do Vídeo, lê a lista até o fim e guarda a janela de cada lote do frete gráti
 vídeo e sem valor mínimo; enquanto um vale, a chamada do vídeo e o comentário de depois do
 post falam dele (`robo_shopee_video.cupom_do_video`).
 
+As **Condições** de cada cupom (mapeadas em 04/12/2026, só lendo): ao lado da validade, cada
+cartão tem o texto **Condições** (a leitura da tela o dá como não clicável, mas o toque nele
+funciona), que abre a página **Detalhes do Cupom**: o cartão no alto e, numa rolagem, as seções
+**Período de validade**, **Recompensa**, **Condições** (os itens, numerados ou com marcador),
+**Pagamento**, **Logística**, **Dispositivo** e **Termos de uso do cupom**, com o botão **Usar
+Cupom** embaixo, fora da rolagem, que **nunca se toca** (nos `TEXTOS_PROIBIDOS`), nem o "Saiba
+mais" dos itens. A tecla voltar devolve a Meus Cupons na mesma altura da lista. Num cupom de
+todas as lojas de 04/12, as Condições tinham 3 itens: um sobre o crédito, "Este cupom é limitado
+e apenas usuários selecionados poderão utilizá-lo" e o aviso geral "Somente para produtos
+selecionados, alguns produtos são proibidos de promoções devido a regulamentações em seu país ou
+por serem produtos exclusivos para membros". O que o robô faz (P360 1): na leitura do dia, abre
+as Condições de cada cupom do vídeo com valor e mínimo e, com restrição de produtos, lojas ou
+categorias, os textos falam do cupom sem o preço com ele (`robo_shopee_video._condicoes_na_tela`,
+`ps.restricao_do_cupom`).
+
 Nas lives, a própria live mostra o cupom dela ("R$ N OFF ... para Lives"), com o botão de
 pegar (`btn_claim_state`), que também nunca se toca.
 

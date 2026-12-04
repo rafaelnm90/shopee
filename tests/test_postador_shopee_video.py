@@ -3153,6 +3153,90 @@ def test_meus_cupons_le_cada_cartao_pelos_pedacos_soltos_e_os_botoes_nunca_se_to
     assert not ps.na_tela_de_meus_cupons(ps.elementos(_no_do_cupom("Cupons", (0, 0, 10, 10))))
 
 
+CONDICAO_DO_CREDITO = ("Este cupom oferece desconto no produto e não altera as condições de crédito. Sua utilização "
+                       "está sujeita à aprovação de crédito.")
+CONDICAO_DOS_USUARIOS = "Este cupom é limitado e apenas usuários selecionados poderão utilizá-lo."
+AVISO_GERAL_DO_CUPOM = ("Somente para produtos selecionados, alguns produtos são proibidos de promoções devido a "
+                        "regulamentações em seu país ou por serem produtos exclusivos para membros. Saiba mais")
+
+
+def _detalhes_do_cupom(*itens, topo=1121, com_o_fim=True):
+    """A página Detalhes do Cupom como no Motorola (04/12/2026): o cartão no alto, as seções e o Usar Cupom embaixo."""
+    raiz = '<node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">'
+    nos = [_no_do_cupom("Detalhes do Cupom", (126, 105, 602, 168)),
+           _no_do_cupom("TODAS AS LOJAS", (245, 358, 1026, 390)),
+           _no_do_cupom("R$80 de desconto", (245, 401, 1026, 443), "labelVoucherDiscountMainHeader"),
+           _no_do_cupom("Válido até 17/12/2026", (56, 615, 295, 647)),
+           _no_do_cupom("Período de validade", (53, 732, 1028, 774)),
+           _no_do_cupom("Recompensa", (53, 885, 1028, 927)),
+           _no_do_cupom("Este cupom possui um número limitado de usos.", (53, 948, 1028, 1074)),
+           _no_do_cupom("Condições", (53, topo, 1028, topo + 42))]
+    y = topo + 63
+    for numero, item in enumerate(itens, 1):
+        nos += [_no_do_cupom(f"{numero}.", (53, y, 105, y + 84)), _no_do_cupom(item, (116, y, 1028, y + 84))]
+        y += 84
+    if com_o_fim:
+        nos += [_no_do_cupom("Logística", (53, y + 47, 1028, y + 89)),
+                _no_do_cupom("Todas as opções de envio", (53, y + 110, 1028, y + 152))]
+    nos.append(_no_do_cupom("Usar Cupom", (432, 2289, 649, 2342)))
+    return f'<hierarchy>{raiz}{"".join(nos)}</node></hierarchy>'
+
+
+def test_condicoes_do_cupom_lidas_na_pagina_dos_detalhes_e_o_usar_cupom_nunca_se_toca():
+    # Escolha do Rafael (04/12, P360 1): na leitura do dia de Meus Cupons, o robô abre as Condições do cupom do vídeo,
+    # só lendo (o toque no texto Condições do cartão), e nunca toca no Usar Cupom dos detalhes.
+    cartao = _meus_cupons(_cartao_do_cupom("777", 980, "EXCLUSIVO PARA VÍDEO", "R$20 de desconto",
+                                           "Compras acima de R$129", "Termina em: 8 horas"))
+    assert ps.ponto_das_condicoes(ps.elementos(cartao), "777") == (374, 1296)
+    assert not ps.proibido_no_ponto(cartao, 374, 1296)
+    assert ps.ponto_das_condicoes(ps.elementos(cartao), "888") is None
+    # O texto Condições cortado na borda da lista não se toca.
+    cortado = _meus_cupons(_no_do_cupom("", (21, 2010, 1059, 2394), "sectionVoucherCard_999"),
+                           _no_do_cupom("Condições", (316, 2380, 433, 2394)))
+    assert ps.ponto_das_condicoes(ps.elementos(cortado), "999") is None
+    xml = _detalhes_do_cupom(CONDICAO_DO_CREDITO, CONDICAO_DOS_USUARIOS, AVISO_GERAL_DO_CUPOM)
+    lista = ps.elementos(xml)
+    assert ps.na_tela_dos_detalhes_do_cupom(lista) and not ps.na_tela_de_meus_cupons(lista)
+    assert not ps.na_tela_dos_detalhes_do_cupom(ps.elementos(cartao))
+    textos = ps.textos_dos_detalhes_do_cupom(lista)
+    assert textos[0] == "detalhes do cupom" and "usar cupom" not in textos
+    itens, acabou = ps.condicoes_do_cupom(textos)
+    assert acabou and itens == [CONDICAO_DO_CREDITO.casefold(), CONDICAO_DOS_USUARIOS.casefold(),
+                                AVISO_GERAL_DO_CUPOM.casefold()]
+    # O aviso geral da Shopee fica à parte e, até a resposta do Rafael (P361), não tira o preço.
+    assert ps.restricao_do_cupom(itens) == "aviso geral" and not ps.cupom_restrito("aviso geral")
+    assert ps.cupom_restrito("restrito") and not ps.cupom_restrito("") and not ps.cupom_restrito(None)
+    assert ps.eh_alvo_proibido("Usar Cupom") and ps.proibido_no_ponto(xml, 540, 2315)
+    # A seção que continua embaixo da tela ainda não acabou; sem a seção, nada.
+    sem_o_fim = ps.textos_dos_detalhes_do_cupom(ps.elementos(_detalhes_do_cupom(CONDICAO_DO_CREDITO,
+                                                                                 com_o_fim=False)))
+    assert ps.condicoes_do_cupom(sem_o_fim) == ([CONDICAO_DO_CREDITO.casefold()], False)
+    assert ps.condicoes_do_cupom(["detalhes do cupom", "pagamento", "pix"]) == ([], False)
+    assert ps.condicoes_do_cupom(["condições", "logística"]) == ([], True)
+
+
+@pytest.mark.parametrize("item, restricao", [
+    ("Somente para produtos selecionados.", "restrito"),
+    ("Válido apenas para os produtos da campanha de fim de ano.", "restrito"),
+    ("Não é válido para a categoria Celulares e Dispositivos.", "restrito"),
+    ("Válido em todas as categorias, exceto Eletrônicos.", "restrito"),
+    ("Válido na loja oficial da campanha.", "restrito"),
+    ("Os itens de supermercado não participam desta promoção.", "restrito"),
+    ("Somente para produtos selecionados da categoria Moda, alguns produtos são proibidos de promoções.", "restrito"),
+    (AVISO_GERAL_DO_CUPOM, "aviso geral"),
+    (CONDICAO_DOS_USUARIOS, ""),
+    (CONDICAO_DO_CREDITO, ""),
+    ("Válido somente para compras feitas pelo vídeo.", ""),
+    ("Cupom exclusivo para compras de produtos pelo vídeo.", ""),
+    ("Válido para todas as lojas e todos os produtos.", ""),
+])
+def test_restricao_de_produtos_nas_condicoes_do_cupom(item, restricao):
+    # P360 1: só a restrição de produtos, lojas ou categorias tira o preço com o cupom dos textos; a de quem pode usar
+    # (usuários selecionados) e a da compra pelo vídeo, não.
+    assert ps.restricao_do_cupom([item.casefold()]) == restricao
+    assert ps.restricao_do_cupom([CONDICAO_DO_CREDITO.casefold(), item.casefold()]) == restricao
+
+
 def test_a_ia_falou_do_cupom_do_video_pelo_cupom_ou_pelo_frete():
     # P313 1 e P314 1: o registro conta se a chamada e os comentários (do robô e do assistente) falaram do cupom.
     assert ps.fala_do_cupom("Frete grátis pelo vídeo") and ps.fala_do_cupom("Use o CUPOM de hoje")

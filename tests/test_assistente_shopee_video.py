@@ -1358,6 +1358,32 @@ def test_comentario_para_colar_diz_o_preco_com_o_cupom_de_valor_e_minimo(monkeyp
     assert asv.cupom_para_o_preco(19.9, _as("14:05", dia=6)) is None
 
 
+def test_comentario_para_colar_com_o_cupom_restrito_fala_dele_sem_o_preco(monkeypatch):
+    # Escolha do Rafael (04/12/2026, P360 1): com o cupom do vídeo restrito pelas Condições a produtos selecionados, o
+    # comentário para colar fala dele sem o preço com ele, e o registro diz se ficou sem valor em reais.
+    import interacoes_shopee_video as interacoes
+    import robo_shopee_video as robo
+    pedidos = []
+
+    async def gerar_proprio(produto="", titulo="", anteriores=(), **cupons):
+        pedidos.append(cupons)
+        return "Confere no carrinho se o cupom do vídeo vale para ele!"
+
+    monkeypatch.setattr(interacoes, "gerar_proprio", gerar_proprio)
+    restrito = {"de": "2026-10-05 00:00:00", "ate": "2026-10-05 23:59:59", "desconto": 5.0, "minimo": 15.0,
+                "restrito": True, "com_cupom": 14.9}
+    assert rodar(asv.comentario_curto("Garrafa", "Garrafa térmica", "", restrito)) == (
+        "Confere no carrinho se o cupom do vídeo vale para ele!")
+    assert pedidos == [{"cupom_restrito": robo.CUPOM_RESTRITO}]
+    asv.anotar_o_preco_no_comentario("Confere no carrinho se o cupom vale!", restrito, amigo=True)
+    asv.anotar_o_preco_no_comentario("Sai por R$ 14,90 com o cupom!", restrito)
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?",
+                     asv.PROCESSO_DO_PRECO_NO_GRUPO) == ("cupom restrito, sem o preço", "")
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?",
+                     asv.PROCESSO_DO_PRECO_NO_COMENTARIO) == (
+        "cupom restrito, com valor", "a IA escreveu um valor em reais com o cupom restrito")
+
+
 def test_comentario_para_colar_sem_a_resposta_da_ia_vai_o_do_gem(monkeypatch):
     # Sem o comentário curto (a IA não respondeu), vai o comentário do Gem, como antes, e o registro diz.
     import interacoes_shopee_video as interacoes

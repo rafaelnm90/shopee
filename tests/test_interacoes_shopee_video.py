@@ -1444,6 +1444,31 @@ def test_comentario_com_o_preco_do_cupom_so_vale_com_o_preco_certo(monkeypatch):
     assert not it.com_o_preco_certo("A partir de R$ 129,00", "")
 
 
+def test_comentario_com_o_cupom_restrito_fala_dele_sem_valor_em_reais(monkeypatch):
+    # Escolha do Rafael (04/12/2026, P360 1): com o cupom do vídeo restrito pelas Condições a produtos selecionados, o
+    # comentário fala dele sem o preço e sem valor nenhum em reais; o que sai com um valor volta uma vez à IA e, com um
+    # valor de novo, vai o comentário de sempre, sem o cupom.
+    import api_gemini
+    pedidos = []
+    respostas = ["Com o cupom do vídeo sai por R$ 129,00!", "Confere no carrinho se o cupom vale para ele!"]
+
+    async def gerar(prompt):
+        pedidos.append(prompt)
+        return respostas.pop(0)
+
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gerar)
+    restrito = "o cupom de desconto exclusivo para a compra feita pelo vídeo, que vale só em produtos selecionados"
+    assert asyncio.run(it.gerar_proprio("Fritadeira", TITULO_DO_POST, [], cupom_restrito=restrito)) == (
+        "Confere no carrinho se o cupom vale para ele!")
+    assert all(restrito in pedido and "sem o preço com ele" in pedido for pedido in pedidos) and len(pedidos) == 2
+    pedidos.clear()
+    respostas[:] = ["Sai por R$ 129,00!", "Tem R$ 20 de desconto!", "Esse vale muito a pena!"]
+    assert asyncio.run(it.gerar_proprio("Fritadeira", TITULO_DO_POST, [], cupom_restrito=restrito)) == (
+        "Esse vale muito a pena!")
+    assert [restrito in pedido for pedido in pedidos] == [True, True, False]
+    assert it.sem_valor_em_reais("Confere no carrinho!") and not it.sem_valor_em_reais("Tem R$20 de desconto")
+
+
 class CelularQueNaoCurteOComentario(CelularDoPost):
     """O coração do comentário não pega: o toque cai, e o comentário continua sem a curtida."""
 
