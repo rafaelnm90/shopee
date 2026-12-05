@@ -85,6 +85,7 @@ import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgaca
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
 import tendencia_shopee_video  # a medição da P135: os sinais de tendência dos vídeos da fonte do robô
+import reposicao_shopee_video  # os posts do robô da Shopee Vídeo que perderam o anúncio (P364 1)
 from utils import (registrar_erro_json, ler_cache_nomes_grupos, salvar_nome_grupo, validar_e_formatar_alvo,
                    mencao_do_usuario)
 
@@ -16076,6 +16077,34 @@ async def anotar_tendencia_da_fonte():
     await tendencia_shopee_video.anotar()
 
 
+async def conferir_os_anuncios_dos_posts():
+    """
+    Uma vez por dia, os produtos do vídeo dos posts do robô da Shopee Vídeo pela API de afiliado: o post que perdeu o
+    anúncio vai ao privado do Rafael, com o mesmo produto em outra loja, e fica guardado para o robô pôr o produto num
+    vídeo novo. Escolha do Rafael (P364 1): DECISOES.md, Shopee Vídeo.
+    """
+    try:
+        await asyncio.to_thread(reposicao_shopee_video.conferir)
+    except Exception as e:
+        logger.warning(f"⚠️ [Reposição] A conferência dos anúncios dos posts deu erro: {type(e).__name__}")
+        reposicao_shopee_video.anotar_o_erro(e)
+
+
+def agendar_conferencia_atrasada():
+    """Na subida depois da hora da conferência dos anúncios, o dia ainda sem ela = uma conferência daqui a 15 min."""
+    if datetime.now(fuso_horario).time() < reposicao_shopee_video.HORA_DA_CONFERENCIA:
+        return
+    try:
+        if reposicao_shopee_video.ja_conferiu_hoje():
+            return
+    except Exception as e:
+        logger.warning(f"⚠️ [Reposição] Não deu para ler a conferência do dia: {type(e).__name__}")
+        return
+    scheduler.add_job(conferir_os_anuncios_dos_posts, 'date',
+                      run_date=datetime.now(fuso_horario) + timedelta(minutes=15), id='reposicao_atrasada',
+                      replace_existing=True)
+
+
 def agendar_tendencia_atrasada():
     """
     Na subida: o dia ainda sem a anotação da tendência = uma anotação daqui a 10 min. Antes da hora
@@ -18690,6 +18719,12 @@ async def main():
                       minute=tendencia_shopee_video.HORA_DA_ANOTACAO.minute, timezone=FUSO_STR,
                       id='tendencia_da_fonte', replace_existing=True)
     agendar_tendencia_atrasada()
+    # Todo dia: os anúncios dos posts do robô da Shopee Vídeo, e o aviso do post que perdeu o dele (P364 1; e uma já,
+    # se o dia ainda não tem).
+    scheduler.add_job(conferir_os_anuncios_dos_posts, 'cron', hour=reposicao_shopee_video.HORA_DA_CONFERENCIA.hour,
+                      minute=reposicao_shopee_video.HORA_DA_CONFERENCIA.minute, timezone=FUSO_STR,
+                      id='reposicao_dos_posts', replace_existing=True)
+    agendar_conferencia_atrasada()
 
     # Relatório diário de saúde dos canais (11:00)
     scheduler.add_job(checkup_diario_grupos, 'cron', hour=11, minute=0, timezone=FUSO_STR)

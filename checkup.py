@@ -428,6 +428,7 @@ METAS = {
     ("shopee_video", "descurtir tudo (4h)"): (1, 1),
     ("shopee_video", "descurtir em Meus Favoritos (comprador)"): (1, 1),
     ("bot_mestre", "tendência dos vídeos da fonte"): (1, 1),
+    ("shopee_video", "reposição: conferência dos anúncios dos posts"): (1, 1),
 }
 # Os processos que acontecem quando há o que fazer (um pedido, uma postagem, um envio):
 # não têm uma quantidade certa por dia e entram na seção dos processos e nas seções de
