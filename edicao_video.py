@@ -2,7 +2,7 @@
 """
 A edição dos vídeos da Shopee Vídeo como o Rafael faz à mão no LumaFusion: a foto do
 anúncio do produto nos primeiros segundos e, no vídeo inteiro, uma miniatura dela no canto
-de cima à direita e a mãozinha amarela tocando a borda de cima do cartão do produto, embaixo à
+de cima à direita e a seta vermelha pulsando para baixo acima do cartão do produto, embaixo à
 esquerda (a montagem fica no videos.com_foto_e_miniatura, com o resto do tratamento de vídeo).
 
 Vale para os vídeos de todas as fontes do robô (FONTES_COM_EDICAO): o Rafael confirmou que
@@ -71,39 +71,38 @@ LARGURA_DA_MINIATURA = 180
 CANTO_DA_MINIATURA = (657, 150)
 CENTRO_DA_MINIATURA = (CANTO_DA_MINIATURA[0] - LARGURA_DA_MINIATURA // 2,
                        CANTO_DA_MINIATURA[1] + LARGURA_DA_MINIATURA // 2)
-# O sinal que aponta o cartão do produto: a mãozinha tocando (escolha do Rafael, 15/11, P231 1, no
-# lugar das setinhas em cascata da P130). A mãozinha amarela de emoji, com um contorno branco e uma
-# sombra leve (P127), desce, toca a borda de cima do cartão do produto que o app mostra, aperta e
-# volta, com uma onda no toque (o anel inteiro, deitado em volta da ponta do dedo, P238 1), uma volta
-# por segundo, perto do canto de baixo à esquerda. Ela é sempre amarela: a cor do painel vale só para
-# a moldura do cartão. Entra junto com o cartão (ENTRADA_DA_MAOZINHA) e vai até o fim do vídeo: o
-# arquivo guarda uma volta, que se repete (PULSO_DA_SETA). O mao_tocando.apng sai do
-# .claude/scripts/gerar_mao.py, com MARGEM_DA_SETA px transparentes de cada lado para o contorno e a
-# sombra, no tamanho das setinhas (a legenda da fala continua ao lado). No código e nas escolhas do
-# painel (a chave "setinhas"), ela ficou com o nome das setinhas que substituiu.
-# DECISOES.md, Shopee Vídeo.
-SETA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia", "mao_tocando.apng")
+# O sinal que aponta o cartão do produto: a seta vermelha (escolha do Rafael, 05/12/2026, P365 1, no lugar da
+# mãozinha amarela da P231 1). O cartão é desenhado pelo app por cima do vídeo, no tamanho e no lugar de cada
+# celular: a mãozinha que tocava a borda de cima dele ficava atrás do cartão em outros celulares (no do Rafael,
+# só uma mancha amarela). A seta não encosta no cartão: fica num lugar seguro, acima de onde ele aparece em
+# qualquer tela, e pulsa para baixo, apontando para ele, uma volta por segundo, com "TOQUE NO PRODUTO" numa
+# caixa vermelha em cima; num vermelho bem chamativo (o pedido do Rafael), com o contorno branco e a sombra
+# leve (P127). Ela é sempre vermelha: a cor do painel vale só para a moldura do cartão (que segue desligada,
+# P230 1). Entra junto com o cartão (ENTRADA_DA_MAOZINHA) e vai até o fim do vídeo: o arquivo guarda uma
+# volta, que se repete (PULSO_DA_SETA). O seta_vermelha.apng sai do .claude/scripts/gerar_seta.py, com
+# MARGEM_DA_SETA px transparentes de cada lado para o contorno e a sombra. No código e nas escolhas do painel
+# (a chave "setinhas"), ela ficou com o nome das setinhas da P130. DECISOES.md, Shopee Vídeo.
+SETA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia", "seta_vermelha.apng")
 MARGEM_DA_SETA = 10
-# A ponta do dedo, no toque, encosta na borda de cima do cartão do produto (CARTAO_DO_PRODUTO, medido no
-# celular do Rafael): a mão imita um dedo tocando no anúncio, e tocando no ar, acima dele, ela não parece
-# tocar nada. A frente da onda fica embaixo do cartão, que o app desenha por cima do vídeo.
-# Escolha do Rafael (16/11, P239 1): DECISOES.md, Shopee Vídeo.
-CENTRO_DA_SETA = (142, 856)
-# A mãozinha entra junto com o cartão do produto, que o app mostra de 2,3 a 2,6 s depois que o vídeo abre
+# O pé da seta (com a sombra, no ponto mais baixo da volta) fica uns 80 px do vídeo acima da borda de cima do
+# cartão do produto (CARTAO_DO_PRODUTO), e a caixa do texto, à esquerda, dentro do que o app mostra
+# (VISIVEL_NO_APP): o cartão maior ou mais alto de outro celular não a cobre. P365 1: DECISOES.md, Shopee Vídeo.
+CENTRO_DA_SETA = (150, 761)
+# A seta entra junto com o cartão do produto, que o app mostra de 2,3 a 2,6 s depois que o vídeo abre
 # (medido nas gravações do Rafael de 16/11): entrando antes, ela apontaria para o nada. Ela aparece aos
 # poucos, de transparente a inteira, em SURGIR_DA_MAOZINHA, e a volta dela começa ali, de cima. Escolha do
-# Rafael (16/11, P239 1): DECISOES.md, Shopee Vídeo.
+# Rafael (16/11, P239 1, para a mãozinha; vale para a seta da P365 1): DECISOES.md, Shopee Vídeo.
 ENTRADA_DA_MAOZINHA = 2.5           # segundos desde o começo do vídeo (com a foto da abertura)
 SURGIR_DA_MAOZINHA = 0.15
-# O que se vê da mãozinha no vídeo de 720x1280 (x1, y1, x2, y2: com o contorno, a sombra e a onda, em todos
+# O que se vê da seta no vídeo de 720x1280 (x1, y1, x2, y2: com a caixa, o contorno e a sombra, em todos
 # os quadros do arquivo, sem a margem transparente; o tests/test_edicao_video.py confere no arquivo), sem a
 # subida do Rótulo de IA: o lugar dela que o que o criador pôs por cima não pode cruzar (P218 1).
-CAIXA_DAS_SETINHAS = (85, 777, 195, 928)
+CAIXA_DAS_SETINHAS = (69, 691, 234, 829)
 # O que o app da Shopee mostra do vídeo de 720x1280 num celular de tela 20:9, medido no
 # celular do Rafael (vídeo de 28/10, P71): ele enche a tela e corta uns 47 px de cada lado
 # (fica visível de x 47 a 673), a barra de busca do alto vai até y 140 e o cartão do produto
 # embaixo começa em y 870. Os textos e a legenda da fala ficam dentro disso (o tests/test_edicao_video.py
-# confere); a mãozinha encosta no cartão (P239 1).
+# confere); a seta fica acima do cartão, sem encostar nele (P365 1).
 VISIVEL_NO_APP = (47, 673)
 FIM_DA_BARRA_DE_BUSCA = 140
 COMECO_DO_CARTAO_DO_PRODUTO = 870
@@ -118,11 +117,11 @@ CANTO_DA_ESQUERDA = (VISIVEL_NO_APP[0] + VISIVEL_NO_APP[1] - CANTO_DA_MINIATURA[
 # vazia ficava solta antes dele (vídeos do Rafael das 00:32 e 00:36 de 03/11, P140 2). O cartão só
 # aparece uns segundos depois do começo, pode ser fechado no X e muda de tamanho e de lugar com o
 # celular e o nome do produto (02/11, P128): o Rafael liga e desliga a moldura no painel, com a
-# mãozinha, e escolhe a cor da moldura (ESCOLHAS_PADRAO, P192 1). DECISOES.md, Shopee Vídeo.
+# seta, e escolhe a cor da moldura (ESCOLHAS_PADRAO, P192 1). DECISOES.md, Shopee Vídeo.
 ESPERA_DA_MOLDURA = 1.5                         # depois da abertura, com o cartão do app já na tela
 # Com o Rótulo de IA ligado, o app põe embaixo a linha "Identificado como conteúdo gerado por IA",
 # e o cartão do produto sobe a altura dela (medido no print do Rafael de 03/11, 07:08: o cartão 40
-# px mais alto no vídeo de 720x1280). A moldura, a mãozinha e a legenda da fala sobem junto, para
+# px mais alto no vídeo de 720x1280). A moldura, a seta e a legenda da fala sobem junto, para
 # ficarem no mesmo lugar em relação ao cartão. Pedido do Rafael (vídeo das 07:10 de 03/11):
 # DECISOES.md, Shopee Vídeo.
 SUBIDA_COM_O_ROTULO_DE_IA = 40
@@ -130,11 +129,11 @@ CARTAO_DO_PRODUTO = (68, 911, 550, 1096)        # x1, y1, x2, y2 no vídeo de 72
 FOLGA_DO_CARTAO = 8                             # entre o cartão e a moldura
 GROSSURA_DA_MOLDURA_DO_CARTAO = 7               # a da moldura da miniatura
 RAIO_DO_CARTAO = 17                             # o arredondado dos cantos do cartão
-PULSO_DA_SETA = (0, 25)                         # a volta inteira da mãozinha, em laço
+PULSO_DA_SETA = (0, 25)                         # a volta inteira da seta, em laço
 # As legendas da fala: o que as pessoas falam no vídeo, escrito pela IA vendo o vídeo e posto por
 # nós na edição (não o Captions do app: assim o Rafael vê a legenda no rascunho antes de aprovar).
 # O pé da legenda fica logo acima do cartão do produto que o app mostra (PE_DA_LEGENDA: ela fica nessa
-# altura com a mãozinha encostando no cartão, P239 1); ela vai à direita da seta, sem cobri-la, até
+# altura desde a P239 1); ela vai à direita da seta, sem cobri-la, até
 # antes da coluna dos ícones do app à direita
 # (o perfil, o coração e os comentários, que começam em COLUNA_DOS_ICONES, medido no celular do
 # Rafael no vídeo de 02/11, 12:36: pedido dele, a legenda passava por cima dos ícones), sempre na
@@ -146,7 +145,7 @@ PULSO_DA_SETA = (0, 25)                         # a volta inteira da mãozinha, 
 TAMANHO_DA_SETA = (202, 160)        # o arquivo da seta, com a margem (o tests/test_edicao_video.py confere)
 # O lado da seta é o do pedaço com ela, sem a margem do contorno e da sombra.
 PE_DA_LEGENDA = 866
-ESQUERDA_DA_LEGENDA = CENTRO_DA_SETA[0] + TAMANHO_DA_SETA[0] // 2 - MARGEM_DA_SETA + 12
+ESQUERDA_DA_LEGENDA = CAIXA_DAS_SETINHAS[2] + 11   # à direita da seta, onde sempre esteve
 COLUNA_DOS_ICONES = 586
 DIREITA_DA_LEGENDA = COLUNA_DOS_ICONES - 12
 LETRA_DA_LEGENDA = (34, 28)         # a maior e a menor
@@ -418,7 +417,7 @@ FIXADO_DA_GRADE = (36, 200, 252, 305)
 FOTO_DA_CAPA = (0, 280, 720, 1000)              # entre a sacolinha e o número: a foto quadrada, 720x720
 LARANJA_DA_SHOPEE = (238, 77, 45)
 # O vermelho do destaque: a caixa da última mensagem (a chamada para o produto), a moldura do cartão
-# do produto e o anel da onda da mãozinha, para chamar mais a atenção que o laranja, que se mistura nos vídeos
+# do produto, para chamar mais a atenção que o laranja, que se mistura nos vídeos
 # de tons quentes. A miniatura e a capa ficam na cor do produto (CORES_DO_PRODUTO), ou no laranja da
 # Shopee. Escolha do Rafael (03/11, P140 2): DECISOES.md, Shopee Vídeo.
 VERMELHO_DO_DESTAQUE = (214, 24, 38)
@@ -426,7 +425,7 @@ VERMELHO_DO_DESTAQUE = (214, 24, 38)
 # lugar do laranja do fio e da faixa da capa e da moldura da miniatura, e do preto da caixa do nome
 # e da vantagem, com a letra branca ou preta, a de mais contraste (CONTRASTE_DA_LETRA_BRANCA: com o
 # laranja da Shopee, a branca de sempre). A moldura do cartão e a chamada final continuam no
-# vermelho do destaque, e a mãozinha, amarela. No produto de várias cores, a principal é a que mais aparece
+# vermelho do destaque, e a seta, no vermelho dela. No produto de várias cores, a principal é a que mais aparece
 # nele (P179 1). O produto vermelho (para a chamada final continuar se destacando) e o vídeo sem a
 # cor da IA ficam com as cores de sempre, como o "colorido", que a IA não deve mais dizer. Cada
 # nome tem um tom fixo, para o vídeo não sair com um tom estranho; o preto é um cinza bem escuro, para a
@@ -505,8 +504,8 @@ def caixa_dos_textos(cor=None):
 # As escolhas do painel para os vídeos que vão ao ar (Edição dos Vídeos ✂️ → Itens do Vídeo 🧩, na chave
 # CHAVE_DAS_ESCOLHAS de shopee_video): a miniatura em cima à direita (a de sempre), em cima à esquerda (os
 # textos do alto passam para a direita, e a IA olha o canto da esquerda) ou sem ela; a legenda da fala, a
-# mãozinha (a chave "setinhas", P231 1) e a moldura do cartão, cada uma com ou sem; e a cor da moldura (a
-# mãozinha é sempre amarela, e a caixa da chamada continua no vermelho do destaque; "produto" é a cor do
+# seta vermelha (a chave "setinhas", P365 1) e a moldura do cartão, cada uma com ou sem; e a cor da moldura (a
+# seta é sempre vermelha, e a caixa da chamada continua no vermelho do destaque; "produto" é a cor do
 # produto, e sem ela, o vermelho). Tudo
 # começa como era (ESCOLHAS_PADRAO) e vale para os próximos rascunhos do robô e vídeos do modo assistente,
 # e nos exemplos dos editores. Escolhas do Rafael (10/11, P191 1 e P192 1): DECISOES.md, Shopee Vídeo.
@@ -544,7 +543,7 @@ def escolhas_do_painel():
 def cor_do_destaque(escolhas=None, cor=None):
     """
     A cor (RGB) da moldura do cartão pelas escolhas: a do painel ou, com "produto", a do produto (cor; sem
-    ela, nas cores de sempre, o vermelho do destaque). A mãozinha é sempre amarela (P231 1).
+    ela, nas cores de sempre, o vermelho do destaque). A seta é sempre vermelha (P365 1).
     """
     escolhida = CORES_DO_DESTAQUE.get(escolhas_certas(escolhas)["cor"])
     if escolhida is None:
@@ -1442,17 +1441,17 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
     menor (miniatura_no_video), ela vai desse tamanho, no mesmo canto (P97). Com as outras_fotos
     (bytes de outras fotos do mesmo produto, na ordem, as que cabem: fotos_que_cabem), a
     miniatura troca entre a foto e cada uma delas, uma volta só, o mesmo tempo para cada (P103).
-    Com rotulo_de_ia=True (o vídeo vai com o Rótulo de IA ligado), a mãozinha (SETA, P231 1) e a
+    Com rotulo_de_ia=True (o vídeo vai com o Rótulo de IA ligado), a seta (SETA, P365 1) e a
     moldura do cartão sobem SUBIDA_COM_O_ROTULO_DE_IA, como o cartão do app. Com a cor do produto (RGB,
     P159 2), a moldura da miniatura vai nela. As escolhas do painel (escolhas_certas; None, as de sempre,
-    P192 1): a miniatura à direita, à esquerda ou sem ela, a mãozinha (a chave "setinhas") e a moldura do
-    cartão com ou sem, e a cor da moldura (cor_do_destaque; a mãozinha é sempre amarela). A mãozinha e a
+    P192 1): a miniatura à direita, à esquerda ou sem ela, a seta vermelha (a chave "setinhas") e a
+    moldura do cartão com ou sem, e a cor da moldura (cor_do_destaque; a seta é sempre vermelha). A seta e a
     moldura somem enquanto uma coisa que o criador pôs por cima (por_cima, P212 1) passa pelo lugar delas
     (tempos_sob_o_criador, P218 1);
     anotar (dict), quando vem, recebe esses trechos em "sob_o_criador". Sem a música, o som do vídeo vai ao
     volume das nossas músicas, sem estourar (ganho_do_som, P222 1), e anotar recebe em "volume" o som
     medido (LUFS) e o ganho (dB). A foto (ou a capa) abre o vídeo por segundos (sem eles, SEGUNDOS_DA_FOTO;
-    o Editar ✏️ de um rascunho usa o tempo com que ele foi feito, P221 1). A mãozinha entra aos
+    o Editar ✏️ de um rascunho usa o tempo com que ele foi feito, P221 1). A seta entra aos
     ENTRADA_DA_MAOZINHA s do vídeo, com o cartão do app, aparecendo em SURGIR_DA_MAOZINHA (P239 1).
     """
     escolhas = escolhas_certas(escolhas)
@@ -1486,7 +1485,7 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
         ganho = ganho_do_som(medido)
         if anotar is not None and medido is not None:
             anotar["volume"] = {"medido": round(medido, 1), "ganho": ganho}
-    # A mãozinha é sempre amarela (P231 1): a cor do painel vale só para a moldura do cartão.
+    # A seta é sempre vermelha (P365 1): a cor do painel vale só para a moldura do cartão.
     seta = SETA if escolhas["setinhas"] else None
     return videos.com_foto_e_miniatura(video, foto, destino, segundos, largura,
                                        centro_da_miniatura(largura, lado), seta,
@@ -3851,7 +3850,7 @@ SEM_A_MINIATURA_PELO_PAINEL = SEM_A_MINIATURA + " (desligada no painel)"
 COM_A_MINIATURA_A_ESQUERDA = ", com a miniatura à esquerda"
 # A miniatura no outro canto de cima, porque o do painel tinha coisa do criador (P213 1).
 COM_A_MINIATURA_NO_OUTRO_CANTO = ", com a miniatura no outro canto"
-SEM_AS_SETINHAS = ", sem a mãozinha"
+SEM_AS_SETINHAS = ", sem a seta"
 SEM_A_MOLDURA_DO_CARTAO = ", sem a moldura do cartão"
 LEGENDAS_DESLIGADAS = "a legenda da fala desligada no painel"
 # O porquê, no detalhe do registro, quando o Editor 2 saiu sem algum texto.
@@ -3949,7 +3948,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     tiver (P181 2); com a capa, anotar recebe em "letras" "1" ou "0" (se ela tem letras, pela IA:
     letras_da_foto; "" sem a resposta), para a medição de quais posts levam punição. As escolhas do
     painel (escolhas; None, as que estão lá: escolhas_do_painel, P192 1) dizem o lado da miniatura (ou
-    sem ela), se vão a legenda da fala, a mãozinha e a moldura do cartão, e a cor da moldura; o jeito
+    sem ela), se vão a legenda da fala, a seta e a moldura do cartão, e a cor da moldura; o jeito
     leva as que mudam o vídeo. Com coisa do criador no canto do painel, a miniatura vai inteira ao outro
     canto de cima, se ele estiver livre (P213 1: canto_da_miniatura; o jeito leva
     COM_A_MINIATURA_NO_OUTRO_CANTO, e o Editar ✏️ guarda o canto em que ela saiu), e os textos da tela ficam
