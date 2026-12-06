@@ -107,9 +107,10 @@ def _mao_no_filtro():
             f"fade=t=in:st={espera:.3f}:d={edicao_video.SURGIR_DA_MAOZINHA:.3f}:alpha=1[seta]")
 
 
-def test_maozinha_amarela_desce_toca_e_volta_com_a_onda():
-    # Escolha do Rafael (15/11, P231 1): no lugar das setinhas em cascata, a mãozinha amarela desce, toca o
-    # cartão do produto (P239 1), aperta e volta, uma volta por segundo, com uma onda no toque; com o contorno
+def test_seta_vermelha_pulsa_para_baixo_acima_do_cartao():
+    # Escolha do Rafael (05/12/2026, P365 1): no lugar da mãozinha amarela, a seta vermelha bem chamativa, com
+    # "TOQUE NO PRODUTO" numa caixa vermelha em cima, pulsando para baixo uma vez por segundo, acima do cartão do
+    # produto, sem encostar nele (o cartão é do app e muda de tamanho e de lugar em cada celular), com o contorno
     # branco e a sombra leve (P127), num fundo transparente.
     from PIL import Image
     with Image.open(edicao_video.SETA) as arquivo:
@@ -123,35 +124,30 @@ def test_maozinha_amarela_desce_toca_e_volta_com_a_onda():
             vistos.append(arquivo.convert("RGBA").copy())
     largura, altura = vistos[0].size
 
-    def amarelo(p):
-        return p[3] > 200 and p[0] > 200 and p[1] > 150 and p[2] < 120
+    def vermelho(p):
+        return p[3] > 200 and p[0] > 200 and p[1] < 60 and p[2] < 60
 
-    def pe_da_mao(quadro):
-        """A linha mais baixa com amarelo (a ponta do dedo)."""
-        return max(y for x in range(largura) for y in range(altura) if amarelo(quadro.getpixel((x, y))))
+    def branco(p):
+        return p[3] > 200 and min(p[:3]) > 230
 
-    # A mão amarela em todos os quadros; ela desce até tocar (no meio da volta) e volta para cima.
-    pes = [pe_da_mao(quadro) for quadro in vistos]
-    assert pes[0] < pes[10] and pes[24] < pes[10] and max(pes) - min(pes) >= 15
-    # A onda (branca, com o anel vermelho) só depois do toque: o anel inteiro, deitado em volta da ponta do dedo, com a
-    # frente dele abaixo da ponta (P238 1, 16/11: só a metade de cima, com a mão tampando o meio, parecia um círculo
-    # quebrado), cabendo inteiro no quadro.
-    vermelho = edicao_video.VERMELHO_DO_DESTAQUE
-
-    def anel(quadro):
-        return [(x, y) for x in range(largura) for y in range(altura)
-                if quadro.getpixel((x, y))[3] > 60 and sum(abs(c - d) for c, d in zip(quadro.getpixel((x, y))[:3],
-                                                                                      vermelho)) < 60]
-    assert not anel(vistos[5]) and anel(vistos[15])
-    assert max(y for _x, y in anel(vistos[19])) > max(pes) + 2
-    assert all(quadro.getpixel((x, altura - 1))[3] == 0 for quadro in vistos for x in range(largura))
-    # O contorno branco em volta e o fundo transparente; nada escuro e opaco.
+    # Vermelha em todos os quadros; o pé desce até o meio da volta e sobe de novo.
+    pes = [max(y for x in range(largura) for y in range(altura) if vermelho(q.getpixel((x, y)))) for q in vistos]
+    assert pes[0] < pes[12] and pes[24] < pes[12] and max(pes) - min(pes) >= 10
+    # A caixa do texto em cima, vermelha com as letras brancas, parada em todos os quadros.
+    topo = [[q.getpixel((x, y)) for x in range(30, 172) for y in range(14, 68)] for q in vistos]
+    assert all(len([p for p in caixa if vermelho(p)]) > 3000 and len([p for p in caixa if branco(p)]) > 600
+               for caixa in topo)
+    assert all(caixa == topo[0] for caixa in topo)
+    # O contorno branco, o fundo transparente, nada escuro e opaco e a margem sem nada.
     pixels = [vistos[0].getpixel((x, y)) for x in range(largura) for y in range(altura)]
-    assert [p for p in pixels if p[3] == 255 and min(p[:3]) > 240]
-    assert len([p for p in pixels if p[3] == 0]) > len(pixels) * 0.5
+    assert len([p for p in pixels if p[3] == 0]) > len(pixels) * 0.4
     assert not [p for p in pixels if p[3] > 200 and max(p[:3]) < 120]
-    for canto in ((0, 0), (largura - 10, 0), (0, altura - 10), (largura - 10, altura - 10)):
-        assert all(vistos[0].getpixel((canto[0] + x, canto[1] + y))[3] == 0 for x in range(10) for y in range(10))
+    margem = edicao_video.MARGEM_DA_SETA
+    assert all(q.getpixel((x, y))[3] == 0 for q in vistos for x in range(largura) for y in range(altura)
+               if x < margem or y < margem or x >= largura - margem or y >= altura - margem)
+    # No vídeo, o pé da seta fica bem acima do cartão do produto, e a caixa, dentro do que o app mostra.
+    assert edicao_video.CAIXA_DAS_SETINHAS[3] <= edicao_video.CARTAO_DO_PRODUTO[1] - 60
+    assert edicao_video.CAIXA_DAS_SETINHAS[0] >= edicao_video.VISIVEL_NO_APP[0]
     assert os.path.getsize(edicao_video.SETA) < 1024 * 1024
 
 
@@ -273,10 +269,12 @@ def test_edicao_de_verdade_tem_a_seta_sem_fundo_ate_o_fim(tmp_path):
         assert tela.size == (720, 1280)
         cx, cy = edicao_video.CENTRO_DA_SETA
         recorte = [tela.getpixel((x, y)) for x in range(cx - 90, cx + 90, 2) for y in range(cy - 68, cy + 68, 2)]
-        # A mãozinha amarela (P231 1).
-        amarelos = [p for p in recorte if p[0] > 200 and p[1] > 150 and p[2] < 120]
-        escuros = [p for p in recorte if max(p) < 90]
-        return len(amarelos) / len(recorte), escuros
+        # A seta vermelha (P365 1).
+        vermelhos = [p for p in recorte if p[0] > 200 and p[1] < 60 and p[2] < 60]
+        # O quadrado preto (a transparência perdida) seria quase preto; a borda do vermelho no vídeo fica escura,
+        # mas não preta.
+        escuros = [p for p in recorte if max(p) < 40]
+        return len(vermelhos) / len(recorte), escuros
 
     # Na foto (os primeiros SEGUNDOS_DA_FOTO), nada de seta; ela começa a se desenhar com o vídeo.
     foto_s = edicao_video.SEGUNDOS_DA_FOTO
@@ -296,14 +294,14 @@ def test_edicao_de_verdade_tem_a_seta_sem_fundo_ate_o_fim(tmp_path):
     for segundo in (1.0, foto_s + 1.0):
         assert not [p for p in na_moldura(segundo) if sum(abs(a - b) for a, b in zip(p, cor)) < 70], segundo
     assert all(sum(abs(a - b) for a, b in zip(p, cor)) < 70 for p in na_moldura(foto_s + 2.0))
-    # A mãozinha entra aos 2,5 s do vídeo, junto com o cartão do app (P239 1): antes, nada dela; logo depois, ela.
+    # A seta entra aos 2,5 s do vídeo, junto com o cartão do app (P239 1): antes, nada dela; logo depois, ela.
     entrada = edicao_video.ENTRADA_DA_MAOZINHA
     assert onde_fica_a_seta(entrada - 0.15) == (0, [])
-    amarelo, escuros = onde_fica_a_seta(entrada + 0.3)
-    assert amarelo > 0 and not escuros
-    # 5,5 s de vídeo: depois do fim do arquivo, já na volta repetida da mãozinha.
-    amarelo, escuros = onde_fica_a_seta(foto_s + 5.5)
-    assert amarelo > 0.02 and not escuros
+    vermelho, escuros = onde_fica_a_seta(entrada + 0.3)
+    assert vermelho > 0 and not escuros
+    # 5,5 s de vídeo: depois do fim do arquivo, já na volta repetida da seta.
+    vermelho, escuros = onde_fica_a_seta(foto_s + 5.5)
+    assert vermelho > 0.02 and not escuros
 
 
 def test_foto_do_comeco_e_capa_dos_avisos_no_fundo_preto(tmp_path):
@@ -966,9 +964,8 @@ def test_texto_da_tela_menor_cabe_ao_lado_da_miniatura():
 def test_seta_e_textos_dentro_do_que_o_app_mostra():
     # Escolha do Rafael (P71, vídeo de 28/10 às 23:20): no celular dele o app corta as bordas do
     # vídeo e a barra de busca cobria o alto da caixa do texto: os textos ficam dentro do que o app
-    # mostra, abaixo da busca. A ponta do dedo da mãozinha, no toque, encosta na borda de cima do
-    # cartão do produto, logo atrás dela (P239 1, 16/11: tocando no ar, uns 60 px acima, a mão não
-    # parecia tocar nada).
+    # mostra, abaixo da busca. A seta vermelha fica acima do cartão do produto, sem encostar nele: o cartão é do
+    # app e muda de tamanho e de lugar em cada celular (P365 1, 05/12/2026).
     import io
 
     from PIL import Image, ImageSequence
@@ -978,13 +975,13 @@ def test_seta_e_textos_dentro_do_que_o_app_mostra():
                   for q in ImageSequence.Iterator(seta)]
         largura, altura = seta.size
         quadros = [q.convert("RGBA").tobytes() for q in ImageSequence.Iterator(seta)]
-    # A ponta do dedo é o pé do amarelo da mão (o contorno branco fica em volta).
-    amarelos = [max((n // 4 // largura for n in range(0, len(q), 4)
-                     if q[n + 3] > 200 and q[n] > 200 and q[n + 1] > 150 and q[n + 2] < 120), default=0)
-                for q in quadros]
+    # O pé da seta é o pé do vermelho dela (o contorno branco fica em volta), no ponto mais baixo da volta.
+    vermelhos = [max((n // 4 // largura for n in range(0, len(q), 4)
+                      if q[n + 3] > 200 and q[n] > 200 and q[n + 1] < 60 and q[n + 2] < 60), default=0)
+                 for q in quadros]
     cx, cy = edicao_video.CENTRO_DA_SETA
-    ponta_do_dedo = cy - altura // 2 + max(amarelos)
-    assert 0 <= ponta_do_dedo - edicao_video.CARTAO_DO_PRODUTO[1] <= 10
+    pe_da_seta = cy - altura // 2 + max(vermelhos)
+    assert 60 <= edicao_video.CARTAO_DO_PRODUTO[1] - pe_da_seta <= 130
     assert cx - largura // 2 + min(c[0] for c in caixas if c) >= esquerda
     for texto in ("Óculos de Sol Hexagonal", "Mantém a bebida gelada por 24 horas", "Design elegante e moderno",
                   "Toque no produto aqui embaixo"):
@@ -4867,7 +4864,7 @@ def test_setinhas_somem_de_verdade_so_no_trecho_do_criador(tmp_path):
             tela = imagem.convert("RGB")
         x1, y1, x2, y2 = edicao_video.CAIXA_DAS_SETINHAS
         return sum(1 for x in range(x1, x2, 3) for y in range(y1, y2, 3)
-                   if (lambda r, g, b: r > 200 and g > 150 and b < 120)(*tela.getpixel((x, y))))
+                   if (lambda r, g, b: r > 200 and g < 60 and b < 60)(*tela.getpixel((x, y))))
     assert amarelos(0.5) == 0 and amarelos(1.5) > 30 and amarelos(2.5) == 0 and amarelos(4.5) > 30
 
 
