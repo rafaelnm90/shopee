@@ -27,7 +27,9 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import time
+from collections import OrderedDict
 
 logger = logging.getLogger("Videos")
 
@@ -604,16 +606,37 @@ def mudo(caminho, timeout=120):
 # do Rafael das 19:29 de 02/11, o tempo da IA adiantou as legendas até 2 s da fala). O modelo vem do
 # huggingface.co na primeira vez e fica no cache do servidor.
 MODELO_DA_FALA = "small"
+# A fala ouvida de cada arquivo fica guardada enquanto ele não muda (o caminho, o tamanho, a hora da última mudança e
+# o inode): a narração, a separação da voz e a edição perguntam pelo mesmo vídeo, e cada vez do reconhecimento de voz
+# leva segundos de CPU. Só as últimas FALAS_GUARDADAS, e só o que foi ouvido (o None tenta de novo na vez seguinte).
+FALAS_GUARDADAS = 8
+_falas_ouvidas = OrderedDict()
+_trava_das_falas = threading.Lock()
+
+
+def _marca_do_arquivo(caminho):
+    """O que muda quando o arquivo muda: (caminho real, tamanho, hora da última mudança, inode); None sem ele."""
+    try:
+        estado = os.stat(caminho)
+    except OSError:
+        return None
+    return os.path.realpath(caminho), estado.st_size, estado.st_mtime_ns, estado.st_ino
 
 
 def palavras_faladas(caminho):
     """
     [(início, fim, palavra)] da fala em português do vídeo, em segundos desde o começo dele, na ordem;
     [] sem fala. None quando não dá para ouvir (sem o reconhecimento de voz instalado, sem o modelo,
-    vídeo que não abre): quem chama fica com o tempo que tinha.
+    vídeo que não abre): quem chama fica com o tempo que tinha. O mesmo arquivo, sem mudar, é ouvido uma
+    vez só (_falas_ouvidas).
     """
     if not os.path.exists(caminho):
         return None
+    marca = _marca_do_arquivo(caminho)
+    with _trava_das_falas:
+        if marca is not None and marca in _falas_ouvidas:
+            _falas_ouvidas.move_to_end(marca)
+            return list(_falas_ouvidas[marca])
     try:
         from faster_whisper import WhisperModel
     except ImportError:
@@ -621,11 +644,18 @@ def palavras_faladas(caminho):
     try:
         modelo = WhisperModel(MODELO_DA_FALA, device="cpu", compute_type="int8")
         trechos, _info = modelo.transcribe(caminho, language="pt", vad_filter=True, word_timestamps=True)
-        return [(float(palavra.start), float(palavra.end), palavra.word.strip())
-                for trecho in trechos for palavra in (trecho.words or []) if palavra.word.strip()]
+        palavras = [(float(palavra.start), float(palavra.end), palavra.word.strip())
+                    for trecho in trechos for palavra in (trecho.words or []) if palavra.word.strip()]
     except Exception as e:
         logger.warning(f"⚠️ [Vídeos] O reconhecimento de voz não ouviu o vídeo: {type(e).__name__}")
         return None
+    if marca is not None:
+        with _trava_das_falas:
+            _falas_ouvidas[marca] = tuple(palavras)
+            _falas_ouvidas.move_to_end(marca)
+            while len(_falas_ouvidas) > FALAS_GUARDADAS:
+                _falas_ouvidas.popitem(last=False)
+    return palavras
 
 
 def fala_em_trechos(caminho):

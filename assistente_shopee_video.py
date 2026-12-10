@@ -55,6 +55,7 @@ import legendas
 import narracao_shopee_video as narracao
 import pedidos_do_canal
 import registro_processos
+import separacao_shopee_video as separacao
 import videos
 from fuso import fuso_horario
 
@@ -1298,7 +1299,9 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     anúncio do produto do link; com avisos=True, a capa dos avisos da bebida alcoólica no
     lugar da foto; com o cupom (o cupom do vídeo que vale agora), a chamada fala dele (P314 1).
     Com narrar=True (o vídeo do Rafael; no grupo dos amigos, não), o vídeo sem fala, na vez da voz, vai com a narração
-    por voz de IA (P355 1: narracao_shopee_video.narrar_para_postar), e anotar (dict) recebe em "narracao" a vez dele.
+    por voz de IA (P355 1: narracao_shopee_video.narrar_para_postar), e anotar (dict) recebe em "narracao" a vez dele;
+    e o vídeo em que alguém fala por cima de uma música que abafa a fala, sem ninguém cantando, vai com a fala separada
+    e a música bem baixa (P371 1: separacao_shopee_video.separar_para_postar).
     Anota no registro como saiu e devolve "" quando deu certo, ou o motivo
     fixo. O edicao_video importa este módulo: o import fica aqui dentro.
     """
@@ -1311,22 +1314,28 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
         foto = None
     produto = produtos[0] if produtos else {}
     # Metade dos vídeos sem fala vai com a narração na voz de mulher, e a outra metade como antes, um e outro (P355 1).
-    narrado = None
+    # O vídeo em que alguém fala por cima de uma música que abafa a fala vai com a fala separada; com alguém cantando,
+    # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original.
+    som_refeito = None
     if narrar and not avisos:
         caminho = os.path.splitext(destino)[0] + "_narrado.mp4"
         vez = narracao.narrar_para_postar(video["arquivo"], produto.get("nome", ""), caminho)
         if anotar is not None:
             anotar["narracao"] = vez
         if vez == narracao.COM_A_VOZ:
-            narrado = caminho
+            som_refeito = caminho
+        elif not vez:
+            caminho = os.path.splitext(destino)[0] + "_separado.mp4"
+            if separacao.separar_para_postar(video["arquivo"], caminho) == separacao.SEPARADO:
+                som_refeito = caminho
     try:
-        motivo, como, detalhe = edicao_video.editar_para_postar(narrado or video["arquivo"], foto, destino,
+        motivo, como, detalhe = edicao_video.editar_para_postar(som_refeito or video["arquivo"], foto, destino,
                                                                 produto.get("nome", ""), avisos=avisos,
                                                                 **({"cupom": cupom} if cupom else {}))
     finally:
-        if narrado:
+        if som_refeito:
             try:
-                os.remove(narrado)
+                os.remove(som_refeito)
             except OSError:
                 pass
     # Com o Editor 1 o vídeo vai, mas conta como falha: o checkup mostra por que o Editor 2 não saiu.
