@@ -1,12 +1,22 @@
 """
-A separação da voz e da música (P367 1): a transformada de ida e volta, a separação em pedaços com bordas, a música
-que abafa a fala, a mistura nova, a escolha dos vídeos das amostras e a legenda, sem o modelo de verdade.
+A separação da voz e da música (P367 1 e P371 1): a transformada de ida e volta, a separação em pedaços com bordas, a
+música que abafa a fala, a mistura nova, a fala ou o canto pela IA, a separação nos vídeos que vão ao ar, a escolha dos
+vídeos das amostras e a legenda, sem o modelo de verdade.
 """
 import os
 
 import numpy as np
 
+import db
 import separacao_shopee_video as sep
+
+
+def _registros():
+    with db.conexao() as conexao:
+        if not conexao.execute("SELECT 1 FROM sqlite_master WHERE name = 'registro_processos'").fetchone():
+            return []
+        return conexao.execute("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ? ORDER BY id",
+                               (sep.PROCESSO_DA_SEPARACAO,)).fetchall()
 
 
 def test_a_transformada_vai_e_volta_sem_mudar_o_som():
@@ -63,8 +73,9 @@ def test_a_mistura_nova_poe_a_fala_no_volume_das_musicas_e_a_musica_bem_baixa(mo
     assert feitos[0][feitos[0].index("-c:v") + 1] == "copy"
 
 
-def test_as_amostras_escolhem_videos_com_fala_e_a_musica_abafando(monkeypatch, tmp_path):
-    arquivos = {nome: str(tmp_path / f"{nome}.mp4") for nome in ("curto", "mudo", "sem_fala", "baixa", "certo")}
+def test_as_amostras_escolhem_videos_com_fala_e_a_musica_abafando(monkeypatch, tmp_path, capsys):
+    nomes = ("curto", "mudo", "sem_fala", "baixa", "cantado", "certo")
+    arquivos = {nome: str(tmp_path / f"{nome}.mp4") for nome in nomes}
     for caminho in arquivos.values():
         open(caminho, "wb").close()
     monkeypatch.setattr(sep.narracao, "_candidatos",
@@ -73,15 +84,153 @@ def test_as_amostras_escolhem_videos_com_fala_e_a_musica_abafando(monkeypatch, t
     monkeypatch.setattr(sep.videos, "mudo", lambda arquivo: arquivo == arquivos["mudo"])
     monkeypatch.setattr(sep.videos, "palavras_faladas",
                         lambda arquivo: [] if arquivo == arquivos["sem_fala"] else ["palavra"] * 10)
-    volumes = {arquivos["baixa"]: (-16.0, -30.0), arquivos["certo"]: (-18.5, -19.9)}
+    volumes = {arquivos["baixa"]: (-16.0, -30.0), arquivos["cantado"]: (-15.0, -16.0),
+               arquivos["certo"]: (-18.5, -19.9)}
     monkeypatch.setattr(sep, "separar_o_video", lambda arquivo, pasta, prever: ("v.wav", "m.wav", *volumes[arquivo]))
+    # O cantor da música cantando não entra nas amostras (pedido do Rafael, 10/12).
+    perguntados = []
+
+    def porque_nao_separar(arquivo):
+        perguntados.append(arquivo)
+        return sep.COM_CANTO if arquivo == arquivos["cantado"] else ""
+
+    monkeypatch.setattr(sep, "porque_nao_separar", porque_nao_separar)
     monkeypatch.setattr(sep.narracao, "_produto", lambda link: ("Gabinete", b"foto", "https://s.example/anuncio"))
     escolhidos = sep.escolher_videos(lambda entrada: entrada, str(tmp_path / "amostras"))
     assert [(arquivo, nome) for arquivo, _duracao, _separado, (nome, _link) in escolhidos] == [
         (arquivos["certo"], "Gabinete")]
-    # A pasta do vídeo com a música baixa (o 2º olhado) sai; a do escolhido fica para a mistura.
+    # A IA só ouve os vídeos com a música abafando a fala, e o log público diz só os números e os porquês fixos.
+    assert perguntados == [arquivos["cantado"], arquivos["certo"]]
+    assert ("Vídeos olhados: 4; com a música abafando a fala: 2; 1 com o porquê \"alguém canta\"; com alguém falando, "
+            "sem canto, e com o produto: 1") in capsys.readouterr().out
+    # As pastas do vídeo com a música baixa (o 2º olhado) e do cantado saem; a do escolhido fica para a mistura.
     assert not os.path.exists(str(tmp_path / "amostras" / "video_2"))
-    assert os.path.exists(str(tmp_path / "amostras" / "video_3"))
+    assert not os.path.exists(str(tmp_path / "amostras" / "video_3"))
+    assert os.path.exists(str(tmp_path / "amostras" / "video_4"))
+
+
+def test_a_ia_diz_se_e_fala_ou_canto(monkeypatch):
+    # Pedido do Rafael (10/12, depois da P371 1): a separação só com alguém falando; com o cantor da música cantando,
+    # mesmo junto com alguém falando, o vídeo fica como veio. Sem a resposta da IA, também.
+    respostas = []
+    monkeypatch.setattr(sep, "_resposta_da_ia", lambda video, pedido: respostas.pop(0))
+    respostas[:] = [{"fala": True, "canto": False}, {"fala": True, "canto": True}, {"fala": False, "canto": True},
+                    {"fala": False, "canto": False}, {}, {"fala": "sim", "canto": False}]
+    assert [sep.porque_nao_separar("v.mp4") for _ in range(6)] == [
+        "", sep.COM_CANTO, sep.COM_CANTO, sep.SEM_FALA, sep.SEM_A_IA, sep.SEM_A_IA]
+    # O pedido fala do canto junto com a fala e do rap.
+    assert "mesmo junto com alguém falando" in sep.PROMPT_DA_FALA_OU_CANTO and "rap" in sep.PROMPT_DA_FALA_OU_CANTO
+
+
+def test_a_resposta_da_ia_vem_do_json_dela(monkeypatch):
+    import api_gemini
+    respostas = ['```json\n{"fala": true, "canto": false}\n```', "sem json", None]
+
+    async def analisar_video_gemini(video, pedido):
+        return respostas.pop(0)
+
+    monkeypatch.setattr(api_gemini, "analisar_video_gemini", analisar_video_gemini)
+    assert sep._resposta_da_ia("v.mp4", "pedido") == {"fala": True, "canto": False}
+    assert sep._resposta_da_ia("v.mp4", "pedido") == {}
+    assert sep._resposta_da_ia("v.mp4", "pedido") == {}
+
+
+def _video_para_postar(monkeypatch, tmp_path, volumes=(-18.5, -19.9), resposta=None, modelo=True, mistura=True):
+    """O vídeo com fala de 20 s, com o modelo, a separação, a IA e a mistura de mentira; devolve (video, destino, feitos)."""
+    video, destino = str(tmp_path / "v.mp4"), str(tmp_path / "rascunho_separado.mp4")
+    with open(video, "wb") as arquivo:
+        arquivo.write(b"original")
+    feitos = {"ia": 0, "mistura": 0}
+    monkeypatch.setattr(sep.videos, "duracao", lambda arquivo: 20.0)
+    monkeypatch.setattr(sep.videos, "mudo", lambda arquivo: False)
+    monkeypatch.setattr(sep.videos, "palavras_faladas", lambda arquivo: [(0.5, 0.9, "olha")] * 10)
+
+    def _modelo():
+        if not modelo:
+            raise OSError("sem o modelo")
+        return lambda entrada: entrada
+
+    def separar_o_video(arquivo, pasta, prever):
+        assert os.path.isdir(pasta)
+        return os.path.join(pasta, "voz.wav"), os.path.join(pasta, "musica.wav"), *volumes
+
+    def resposta_da_ia(arquivo, pedido):
+        feitos["ia"] += 1
+        return {"fala": True, "canto": False} if resposta is None else resposta
+
+    def remisturar(arquivo, separado, saida):
+        feitos["mistura"] += 1
+        with open(saida, "wb") as arquivo_saida:
+            arquivo_saida.write(b"separado")
+        return mistura
+
+    monkeypatch.setattr(sep, "_modelo", _modelo)
+    monkeypatch.setattr(sep, "separar_o_video", separar_o_video)
+    monkeypatch.setattr(sep, "_resposta_da_ia", resposta_da_ia)
+    monkeypatch.setattr(sep, "remisturar", remisturar)
+    return video, destino, feitos
+
+
+def test_o_video_com_alguem_falando_e_a_musica_abafando_vai_separado(monkeypatch, tmp_path):
+    # Escolha do Rafael (10/12, P371 1): nos vídeos que vão ao ar, a fala separada e a música bem baixa, só quando a
+    # música abafa a fala e alguém fala, sem ninguém cantando.
+    video, destino, feitos = _video_para_postar(monkeypatch, tmp_path)
+    assert sep.separar_para_postar(video, destino) == sep.SEPARADO
+    with open(destino, "rb") as arquivo:
+        assert arquivo.read() == b"separado"
+    assert feitos == {"ia": 1, "mistura": 1}
+    assert not os.path.exists(str(tmp_path / "rascunho_separado_separacao"))
+    assert _registros() == [(sep.FALA_SEPARADA, "a fala em -18.5 LUFS e a música em -19.9 LUFS", 1)]
+
+
+def test_com_alguem_cantando_ou_sem_a_ia_o_video_fica_como_veio(monkeypatch, tmp_path):
+    # Pedido do Rafael (10/12): com o cantor da música cantando, a separação deixaria a experiência pior.
+    for resposta, porque in (({"fala": True, "canto": True}, sep.COM_CANTO), ({"fala": False, "canto": False},
+                                                                             sep.SEM_FALA), ({}, sep.SEM_A_IA)):
+        video, destino, feitos = _video_para_postar(monkeypatch, tmp_path, resposta=resposta)
+        assert sep.separar_para_postar(video, destino) == ""
+        assert feitos == {"ia": 1, "mistura": 0} and not os.path.exists(destino)
+        assert _registros()[-1] == (sep.FICA_COMO_VEIO, f"{porque}; a fala em -18.5 LUFS e a música em -19.9 LUFS",
+                                    None)
+
+
+def test_a_musica_que_nao_abafa_nem_pergunta_a_ia(monkeypatch, tmp_path):
+    video, destino, feitos = _video_para_postar(monkeypatch, tmp_path, volumes=(-16.0, -30.0))
+    assert sep.separar_para_postar(video, destino) == ""
+    assert feitos == {"ia": 0, "mistura": 0}
+    assert _registros() == [(sep.SEM_ABAFAR, "a fala em -16.0 LUFS e a música em -30.0 LUFS", None)]
+
+
+def test_a_separacao_que_falha_deixa_o_video_como_veio_e_fica_no_registro(monkeypatch, tmp_path):
+    video, destino, _feitos = _video_para_postar(monkeypatch, tmp_path, modelo=False)
+    assert sep.separar_para_postar(video, destino) == ""
+    video, destino, _feitos = _video_para_postar(monkeypatch, tmp_path, mistura=False)
+    assert sep.separar_para_postar(video, destino) == ""
+    assert not os.path.exists(destino)
+    monkeypatch.setattr(sep, "separar_o_video", lambda arquivo, pasta, prever: None)
+    assert sep.separar_para_postar(video, destino) == ""
+    assert _registros() == [(sep.SEM_A_SEPARACAO, sep.SEM_O_MODELO, 0), (sep.SEM_A_SEPARACAO, sep.MISTURA_QUE_FALHOU, 0),
+                            (sep.SEM_A_SEPARACAO, sep.SEM_O_SOM, 0)]
+
+
+def test_sem_fala_mudo_fora_da_duracao_ou_desligada_nem_separa(monkeypatch, tmp_path):
+    video, destino, feitos = _video_para_postar(monkeypatch, tmp_path)
+    monkeypatch.setattr(sep.videos, "palavras_faladas", lambda arquivo: [(0.5, 0.9, "olha")] * 5)
+    assert sep.separar_para_postar(video, destino) == ""
+    monkeypatch.setattr(sep.videos, "palavras_faladas", lambda arquivo: None)
+    assert sep.separar_para_postar(video, destino) == ""
+    monkeypatch.setattr(sep.videos, "palavras_faladas", lambda arquivo: [(0.5, 0.9, "olha")] * 10)
+    monkeypatch.setattr(sep.videos, "mudo", lambda arquivo: True)
+    assert sep.separar_para_postar(video, destino) == ""
+    monkeypatch.setattr(sep.videos, "mudo", lambda arquivo: False)
+    for duracao in (5.0, 181.0):
+        monkeypatch.setattr(sep.videos, "duracao", lambda arquivo, duracao=duracao: duracao)
+        assert sep.separar_para_postar(video, destino) == ""
+    monkeypatch.setattr(sep.videos, "duracao", lambda arquivo: 20.0)
+    assert sep.separar_para_postar(str(tmp_path / "nao_existe.mp4"), destino) == ""
+    monkeypatch.setattr(sep, "SEPARACAO_NOS_POSTS", False)
+    assert sep.separar_para_postar(video, destino) == ""
+    assert feitos == {"ia": 0, "mistura": 0} and _registros() == []
 
 
 def test_a_legenda_da_amostra_diz_o_antes_e_o_depois():

@@ -2458,6 +2458,55 @@ def test_o_video_sem_fala_na_vez_da_voz_vai_narrado_com_o_rotulo_de_ia(monkeypat
     assert len(narrados) == 2
 
 
+def test_o_video_com_alguem_falando_e_a_musica_abafando_vai_separado_sem_o_rotulo(monkeypatch, tmp_path):
+    # Escolha do Rafael (10/12, P371 1): o vídeo em que alguém fala por cima de uma música que abafa a fala vai com a
+    # fala separada e a música bem baixa; a voz é a do vídeo, sem o Rótulo de IA, e o Editar ✏️ refaz a partir do
+    # separado. O vídeo sem fala (o da narração) não passa pela separação.
+    original, copia = str(tmp_path / "original.mp4"), str(tmp_path / "copia.mp4")
+    with open(original, "wb") as arquivo:
+        arquivo.write(b"original")
+    chamadas, rotulos, separados, vezes = [], [], [], ["", robo.narracao.SO_A_MUSICA, robo.narracao.COM_A_VOZ]
+
+    def narrar_para_postar(video, nome, destino):
+        vez = vezes.pop(0)
+        if vez == robo.narracao.COM_A_VOZ:
+            with open(destino, "wb") as arquivo:
+                arquivo.write(b"narrado")
+        return vez
+
+    def separar_para_postar(video, destino):
+        separados.append((video, destino))
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"separado")
+        return robo.separacao.SEPARADO
+
+    monkeypatch.setattr(robo.narracao, "narrar_para_postar", narrar_para_postar)
+    monkeypatch.setattr(robo.separacao, "separar_para_postar", separar_para_postar)
+    monkeypatch.setattr(robo.ps, "anuncio_do_produto",
+                        lambda video: {"foto": b"\xff\xd8\xfffoto", "nome": VESTIDO, "preco": 59.9})
+    monkeypatch.setattr(robo.edicao_video, "editar_para_postar",
+                        _editar_para_postar(chamadas, rotulos=rotulos, refazer={"textos": {}}))
+    ativar(edicao_ligada=True)
+    video, edicao = {"arquivo": original, "link": LINK}, {}
+    robo.copiar_para_o_rascunho(video, "viral", copia, edicao=edicao, narrar=True)
+    separado = str(tmp_path / "copia_separado.mp4")
+    assert separados == [(original, separado)]
+    assert [c[0] for c in chamadas] == [separado] and rotulos == [False]
+    assert edicao["narracao"] == ""
+    with open(edicao["guardado"]["original"], "rb") as arquivo:
+        assert arquivo.read() == b"separado"
+    assert not os.path.exists(separado)
+    # Na vez da música e com a voz (vídeos sem fala), a separação nem entra.
+    robo.copiar_para_o_rascunho(video, "viral", copia, edicao={}, narrar=True)
+    robo.copiar_para_o_rascunho(video, "viral", copia, edicao={}, narrar=True)
+    assert len(separados) == 1 and chamadas[-1][0].endswith("_narrado.mp4")
+    # Sem o pedido (o rascunho de antes), com a bebida alcoólica e no vídeo de IA do dia, também não.
+    robo.copiar_para_o_rascunho(video, "viral", copia)
+    robo.copiar_para_o_rascunho(video, "viral", copia, alcool=True, narrar=True)
+    robo.copiar_para_o_rascunho(dict(video, video_ia={"estilo": "propaganda_tv"}), "viral", copia, narrar=True)
+    assert len(separados) == 1
+
+
 def test_o_video_narrado_vai_com_o_rotulo_ligado_e_o_rascunho_guarda_a_vez(monkeypatch, avisos, caminho_do_rascunho):
     # Escolha do Rafael (03/12, P355 1): o rascunho do vídeo da fonte pede a narração; o narrado vai com o Rótulo
     # de IA ligado no app (P8), e o rascunho guarda a vez dele para a medição das visualizações.

@@ -106,6 +106,7 @@ import narracao_shopee_video as narracao
 import pedidos_do_canal
 import postador_shopee_video as ps
 import registro_processos
+import separacao_shopee_video as separacao
 import tendencia_shopee_video as tendencia
 import vendas
 import videos
@@ -8361,7 +8362,9 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
     "" com o laranja). Com narrar=True (o rascunho de um vídeo da fonte), o vídeo sem fala, na vez da voz, vai com a
     narração por voz de IA (P355 1: narracao.narrar_para_postar): o vídeo narrado entra na edição e no que o Editar ✏️
     guarda no lugar do original, com o Rótulo de IA (a voz é sintética, P8), e edicao recebe em "narracao" a vez do
-    vídeo (narracao.COM_A_VOZ, narracao.SO_A_MUSICA ou "").
+    vídeo (narracao.COM_A_VOZ, narracao.SO_A_MUSICA ou ""). E o vídeo em que alguém fala por cima de uma música que
+    abafa a fala, sem ninguém cantando, vai com a fala separada da música e a música bem baixa (P371 1:
+    separacao.separar_para_postar), no lugar do original do mesmo jeito, sem o Rótulo de IA (a voz é a do vídeo).
     Escolhas do Rafael (25/10, P37, depois da P38, P39 e "só vídeos editados"; 26/10, P43;
     28/10, Editor 2, P51): DECISOES.md, Shopee Vídeo.
     """
@@ -8385,16 +8388,22 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
     # Enquanto o cupom do vídeo vale, a chamada fala dele (P313 1).
     cupom = cupom_do_video()
     # Metade dos vídeos sem fala vai com a narração na voz de mulher, e a outra metade como antes, um e outro (P355 1).
-    narrado = None
+    # O vídeo em que alguém fala por cima de uma música que abafa a fala vai com a fala separada; com alguém cantando,
+    # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original.
+    som_refeito = None
     if narrar and not alcool and not video.get("video_ia"):
         caminho = os.path.splitext(copia)[0] + "_narrado.mp4"
         vez = narracao.narrar_para_postar(video["arquivo"], anuncio.get("nome", ""), caminho)
         if edicao is not None:
             edicao["narracao"] = vez
         if vez == narracao.COM_A_VOZ:
-            narrado, rotulo_de_ia = caminho, True
+            som_refeito, rotulo_de_ia = caminho, True
+        elif not vez:
+            caminho = os.path.splitext(copia)[0] + "_separado.mp4"
+            if separacao.separar_para_postar(video["arquivo"], caminho) == separacao.SEPARADO:
+                som_refeito = caminho
     try:
-        motivo, como, detalhe = edicao_video.editar_para_postar(narrado or video["arquivo"], anuncio.get("foto"),
+        motivo, como, detalhe = edicao_video.editar_para_postar(som_refeito or video["arquivo"], anuncio.get("foto"),
                                                                 copia, anuncio.get("nome", ""), avisos=alcool,
                                                                 outras_fotos=trocam, rotulo_de_ia=rotulo_de_ia,
                                                                 anotar=edicao,
@@ -8410,14 +8419,14 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
             miniatura["fotos"] = [anuncio["foto"]] + list(trocam)
         if edicao is not None:
             # O que o Editar ✏️ do rascunho precisa (P192 1; também no de Ver Produtos, P202 1): o vídeo narrado,
-            # quando foi com a voz, que a edição refeita mantém.
-            edicao["guardado"] = guardar_para_o_editar(copia, narrado or video["arquivo"], anuncio.get("foto"), trocam,
-                                                       edicao.get("refazer"))
+            # quando foi com a voz, ou o separado, que a edição refeita mantém.
+            edicao["guardado"] = guardar_para_o_editar(copia, som_refeito or video["arquivo"], anuncio.get("foto"),
+                                                       trocam, edicao.get("refazer"))
     finally:
-        if narrado:
+        if som_refeito:
             # O Editar ✏️ fica com a ligação dele no disco ({id}_original.mp4).
             try:
-                os.remove(narrado)
+                os.remove(som_refeito)
             except OSError:
                 pass
     return como

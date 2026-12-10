@@ -1,13 +1,15 @@
 """
-A separação da voz e da música dos vídeos da Shopee Vídeo (P367 1, 10/12/2026). No vídeo da fonte em que a música do
-original abafa a fala (o do gabinete de 06/12: a música só 1,4 dB abaixo da voz), uma IA grátis, no próprio servidor,
-separa a fala da música: o modelo de separação de vocais Kim_Vocal_2 (MDX-Net, em ONNX), rodado pelo onnxruntime que a
-voz da narração já usa, sem custo e sem mandar o som a ninguém. A mistura nova põe a fala no volume das nossas músicas
-e a música bem abaixo, como na narração (narracao_shopee_video.VOLUME_DA_VOZ e VOLUME_DO_FUNDO).
+A separação da voz e da música dos vídeos da Shopee Vídeo (P367 1 e P371 1, 10/12/2026). No vídeo em que alguém fala
+por cima de uma música que abafa a fala, uma IA grátis, no próprio servidor, separa a fala da música: o modelo de
+separação de vocais Kim_Vocal_2 (MDX-Net, em ONNX), rodado pelo onnxruntime que a voz da narração já usa, sem custo e
+sem mandar o som a ninguém. A mistura nova põe a fala no volume das nossas músicas e a música bem abaixo, como na
+narração (narracao_shopee_video.VOLUME_DA_VOZ e VOLUME_DO_FUNDO).
 
-Por enquanto, só as amostras: AMOSTRAS vídeos assim, com o antes e o depois, só no privado do Rafael, pelo
-video_ia.yml (separacao-instalar baixa o modelo, só o que falta; separacao-amostras faz e manda as amostras). Nada muda
-nos vídeos que vão ao ar até a resposta dele. O log é público: só números e textos fixos.
+Nos vídeos que vão ao ar (P371 1, separar_para_postar): nos rascunhos do robô e no modo assistente, só quando a
+música abafa a fala e a IA, ouvindo o vídeo, diz que alguém fala e ninguém canta; com alguém cantando (o cantor da
+música), o vídeo vai como veio. As amostras (P367 1), com o antes e o depois, só no privado do Rafael, pelo
+video_ia.yml (separacao-instalar baixa o modelo, só o que falta; separacao-amostras faz e manda as amostras). O log é
+público: só números e textos fixos.
 """
 import logging
 import os
@@ -20,6 +22,7 @@ import wave
 import numpy as np
 
 import narracao_shopee_video as narracao
+import registro_processos
 import videos
 
 PASTA_DO_MODELO = os.path.join(os.path.expanduser("~"), "shopee_video", "separacao")
@@ -178,6 +181,124 @@ def remisturar(video, separado, destino):
     return feito.returncode == 0 and os.path.exists(destino)
 
 
+# --- Fala ou canto ---
+# O modelo separa toda voz da música, também a do cantor: no vídeo em que alguém canta, a separação deixa o cantor alto
+# e a música baixinha, e a experiência fica pior (as 3 amostras da P367 1 eram de canto). Quem diz se é fala ou canto é
+# a IA, ouvindo o vídeo, e só nos vídeos em que a música abafa a fala: com canto, mesmo junto com alguém falando, o
+# vídeo fica como veio. Pedido do Rafael (10/12/2026, depois da P371 1): DECISOES.md, Shopee Vídeo.
+PROMPT_DA_FALA_OU_CANTO = (
+    "Ouça o vídeo inteiro: ele tem música, e o reconhecimento de voz ouviu palavras nele.\n"
+    "\"fala\": true quando alguém fala no vídeo (conversando, explicando, mostrando o produto ou narrando), com a voz "
+    "de quem aparece ou de quem narra sem aparecer; false quando ninguém fala.\n"
+    "\"canto\": true quando alguém canta no vídeo: a letra de uma música cantada (o rap também), mesmo baixinha e "
+    "mesmo junto com alguém falando; false quando a música não tem ninguém cantando.\n"
+    "Responda só com um JSON, como {\"fala\": true, \"canto\": false}."
+)
+# Os porquês fixos de o vídeo com a música abafando a fala ficar como veio (o checkup conta por eles).
+COM_CANTO, SEM_FALA, SEM_A_IA = "alguém canta", "a IA não ouviu fala", "sem a resposta da IA"
+
+
+def _resposta_da_ia(video, pedido):
+    """O JSON que a IA respondeu ouvindo o vídeo (dict); {} quando ela não respondeu."""
+    import asyncio
+    import json
+    import re
+
+    import api_gemini
+    try:
+        resposta = asyncio.run(api_gemini.analisar_video_gemini(video, pedido))
+    except Exception:
+        return {}
+    achado = re.search(r"\{.*\}", resposta or "", re.S)
+    try:
+        dados = json.loads(achado.group(0)) if achado else {}
+    except ValueError:
+        return {}
+    return dados if isinstance(dados, dict) else {}
+
+
+def porque_nao_separar(video):
+    """
+    "" quando a IA, ouvindo o vídeo, diz que alguém fala nele e ninguém canta; senão, o porquê fixo: COM_CANTO (com ou
+    sem alguém falando), SEM_FALA ou SEM_A_IA (sem a resposta dela, o vídeo também fica como veio).
+    """
+    dados = _resposta_da_ia(video, PROMPT_DA_FALA_OU_CANTO)
+    fala, canto = dados.get("fala"), dados.get("canto")
+    if not isinstance(fala, bool) or not isinstance(canto, bool):
+        return SEM_A_IA
+    if canto:
+        return COM_CANTO
+    return "" if fala else SEM_FALA
+
+
+# --- Nos vídeos que vão ao ar (P371 1) ---
+# Nos rascunhos do robô e no modo assistente (o vídeo do Rafael; no grupo dos amigos, não, como a narração), o vídeo em
+# que alguém fala por cima de uma música que abafa a fala vai com a fala separada, no volume das nossas músicas, e a
+# música bem baixa; o resto vai como veio. A voz é a do próprio vídeo: sem o Rótulo de IA.
+# Escolha do Rafael (10/12/2026, P371 1): DECISOES.md, Shopee Vídeo.
+SEPARACAO_NOS_POSTS = True
+DURACAO_MAXIMA_NOS_POSTS = 180.0
+SEPARADO = "separado"
+# O registro de cada vídeo com fala que vai ao ar (textos fixos: o checkup conta por eles).
+PROCESSO_DA_SEPARACAO = "edição do vídeo: separação da voz e da música"
+FALA_SEPARADA, SEM_ABAFAR, FICA_COMO_VEIO = "fala separada", "a música não abafa a fala", "fica como veio"
+SEM_A_SEPARACAO = "a separação falhou"
+SEM_O_MODELO, SEM_O_SOM, MISTURA_QUE_FALHOU = "o modelo não abriu", "o som do vídeo não abriu", "a mistura falhou"
+
+
+def _numeros(separado):
+    return f"a fala em {_volume(separado[2])} e a música em {_volume(separado[3])}"
+
+
+def _separar(video, destino, pasta):
+    """(resultado, detalhe, ok) para o registro, com o vídeo separado em destino quando o resultado é FALA_SEPARADA."""
+    try:
+        prever = _modelo()
+    except Exception:
+        return SEM_A_SEPARACAO, SEM_O_MODELO, False
+    separado = separar_o_video(video, pasta, prever)
+    if not separado:
+        return SEM_A_SEPARACAO, SEM_O_SOM, False
+    if not musica_abafa(separado[2], separado[3]):
+        return SEM_ABAFAR, _numeros(separado), None
+    porque = porque_nao_separar(video)
+    if porque:
+        return FICA_COMO_VEIO, f"{porque}; {_numeros(separado)}", None
+    if not remisturar(video, separado, destino):
+        return SEM_A_SEPARACAO, MISTURA_QUE_FALHOU, False
+    return FALA_SEPARADA, _numeros(separado), True
+
+
+def separar_para_postar(video, destino):
+    """
+    A separação da voz e da música no vídeo que vai ao ar (P371 1). No vídeo com som e com fala (o reconhecimento de
+    voz ouve pelo menos PALAVRAS_DA_FALA palavras), de DURACAO_MINIMA a DURACAO_MAXIMA_NOS_POSTS s, o modelo separa a
+    fala da música; quando a música abafa a fala (musica_abafa) e a IA diz que alguém fala e ninguém canta
+    (porque_nao_separar), o vídeo com a fala no volume das nossas músicas e a música bem baixa fica em destino, para a
+    edição de sempre. Devolve SEPARADO (o vídeo em destino) ou "" (o vídeo vai como veio). O registro anota cada
+    vídeo com fala, com o porquê fixo.
+    """
+    if not SEPARACAO_NOS_POSTS or not video or not os.path.exists(video):
+        return ""
+    if not DURACAO_MINIMA <= videos.duracao(video) <= DURACAO_MAXIMA_NOS_POSTS or videos.mudo(video):
+        return ""
+    palavras = videos.palavras_faladas(video)
+    if not palavras or len(palavras) < PALAVRAS_DA_FALA:
+        return ""
+    pasta = os.path.splitext(destino)[0] + "_separacao"
+    try:
+        os.makedirs(pasta, exist_ok=True)
+        resultado, detalhe, ok = _separar(video, destino, pasta)
+    except Exception as e:
+        resultado, detalhe, ok = SEM_A_SEPARACAO, f"erro ({type(e).__name__})", False
+    finally:
+        shutil.rmtree(pasta, ignore_errors=True)
+    if resultado != FALA_SEPARADA and os.path.exists(destino):
+        os.remove(destino)
+    registro_processos.registrar("shopee_video", PROCESSO_DA_SEPARACAO, resultado, detalhe, ok=ok)
+    return SEPARADO if resultado == FALA_SEPARADA else ""
+
+
 # --- A instalação e as amostras (video_ia.yml) ---
 
 def instalar():
@@ -215,10 +336,10 @@ def _volume(valor):
 
 def escolher_videos(prever, pasta_base):
     """
-    Até AMOSTRAS vídeos da fonte com fala e com a música abafando a fala, com o produto:
-    [(arquivo, duração, separado, (nome, link))], cada um já separado numa pasta dentro de pasta_base.
+    Até AMOSTRAS vídeos da fonte com fala e com a música abafando a fala, sem ninguém cantando (porque_nao_separar),
+    com o produto: [(arquivo, duração, separado, (nome, link))], cada um já separado numa pasta dentro de pasta_base.
     """
-    escolhidos, olhados = [], 0
+    escolhidos, olhados, abafados, fora = [], 0, 0, {}
     for _id, arquivo, link, _legenda in narracao._candidatos():
         if len(escolhidos) >= AMOSTRAS or olhados >= VIDEOS_OLHADOS:
             break
@@ -237,12 +358,20 @@ def escolher_videos(prever, pasta_base):
         if not separado or not musica_abafa(separado[2], separado[3]):
             shutil.rmtree(pasta, ignore_errors=True)
             continue
+        abafados += 1
+        porque = porque_nao_separar(arquivo)
+        if porque:
+            fora[porque] = fora.get(porque, 0) + 1
+            shutil.rmtree(pasta, ignore_errors=True)
+            continue
         produto = narracao._produto(link)
         if not produto:
             shutil.rmtree(pasta, ignore_errors=True)
             continue
         escolhidos.append((arquivo, duracao, separado, (produto[0], produto[2])))
-    print(f"Vídeos olhados: {olhados}; com fala e a música abafando, com o produto: {len(escolhidos)}")
+    porques = "".join(f"; {quantos} com o porquê \"{porque}\"" for porque, quantos in sorted(fora.items()))
+    print(f"Vídeos olhados: {olhados}; com a música abafando a fala: {abafados}{porques}; com alguém falando, sem "
+          f"canto, e com o produto: {len(escolhidos)}")
     return escolhidos
 
 
@@ -271,13 +400,13 @@ def fazer_as_amostras():
     try:
         escolhidos = escolher_videos(prever, PASTA)
         if not escolhidos:
-            print("Nenhum vídeo com fala e a música abafando, com o produto, na fonte agora")
+            print("Nenhum vídeo com fala sem canto e a música abafando, com o produto, na fonte agora")
             return 1
         avisar_rafael.mandar_texto(
-            f"🎚️ As amostras da separação da voz e da música (P367): {len(escolhidos)} vídeo(s) da Fonte dos Vídeos em "
-            "que a música abafa a fala, cada um com o ANTES (o som como veio) e o DEPOIS (a fala separada por uma IA "
-            "grátis, aqui no servidor, e a música bem baixa). Nada mudou no robô: depois me diga, na conversa, se a "
-            "separação entra nos vídeos assim.")
+            f"🎚️ As amostras da separação da voz e da música: {len(escolhidos)} vídeo(s) da Fonte dos Vídeos em que "
+            "alguém fala por cima de uma música que abafa a fala, sem ninguém cantando, cada um com o ANTES (o som "
+            "como veio) e o DEPOIS (a fala separada por uma IA grátis, aqui no servidor, e a música bem baixa), como o "
+            "robô faz nos vídeos que vão ao ar (P371).")
         mandados = 0
         for numero, (arquivo, duracao, separado, (nome, link)) in enumerate(escolhidos, start=1):
             depois = os.path.join(os.path.dirname(separado[0]), "depois.mp4")
