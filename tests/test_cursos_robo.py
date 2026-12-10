@@ -5564,6 +5564,84 @@ def test_a_conferencia_pelo_workflow_marca_as_vistas_e_manda_refazer(bm, capsys)
     assert "tr -dc '0-9:;,-'" in workflow and "servidor \"$PEDIDO '$NUMEROS'\"" in workflow
 
 
+def test_a_conferencia_das_gravacoes_aponta_o_que_refazer_e_o_que_olhar(bm, monkeypatch, tmp_path, capsys):
+    # Pedido do Rafael (10/12/2026): na volta do Claude depois de o crédito acabar, as aulas gravadas nesse meio são
+    # conferidas pelos números, e a que não serve volta para a noite gravar de novo (o refazer).
+    import json
+    import registro_processos
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    _lista_no_mapa(4)
+    _lista_no_mapa(5)
+
+    def pasta(nome, **info):
+        caminho = tmp_path / "aulas" / nome
+        caminho.mkdir(parents=True)
+        (caminho / "aula.json").write_text(json.dumps(info), encoding="utf-8")
+
+    # A aula 1 (300 s na lista), inteira, com fala e fotos, e a página dela: ok. A gravação mais velha que a data e os
+    # segundos pedidos pelo Claude ficam de fora.
+    cursos_robo.anotar_a_aula_gravada(4, 1, _br("2026-12-06 10:00"))
+    pasta("20261206-100000-c04-a001", curso=4, aula=1, gravada_em="2026-12-06 10:00:00", segundos=298,
+          palavras=600, folhas=12, problema="")
+    pasta("20261206-100500-c04-a001", curso=4, aula=1, gravada_em="2026-12-06 10:05:00",
+          tipo=cursos_robo.PAGINA_DA_VIDEOAULA, telas=3, problema="")
+    pasta("20261201-090000-c04-a001", curso=4, aula=1, gravada_em="2026-12-01 09:00:00", segundos=10,
+          problema="a imagem saiu preta")
+    pasta("20261206-150000-c04-a001", curso=4, aula=1, gravada_em="2026-12-06 15:00:00",
+          tipo=cursos_robo.SEGUNDOS_PEDIDOS)
+    # A aula 2 (600 s), com metade gravada: refazer. A 4 (120 s), inteira e quase sem fala: olhar. A 3 (o documento)
+    # ficou sem gravar, antes da última gravada: a noite passou dela.
+    cursos_robo.anotar_a_aula_gravada(4, 2, _br("2026-12-06 11:00"))
+    pasta("20261206-110000-c04-a002", curso=4, aula=2, gravada_em="2026-12-06 11:00:00", segundos=300,
+          palavras=900, folhas=10, problema="")
+    cursos_robo.anotar_a_aula_gravada(4, 4, _br("2026-12-06 12:00"))
+    pasta("20261206-120000-c04-a004", curso=4, aula=4, gravada_em="2026-12-06 12:00:00", segundos=121,
+          palavras=2, folhas=3, problema="")
+    registro_processos.registrar("curso", cursos_robo.PROCESSO_DA_AULA, "não abriu", "curso 4, aula 3: sem o Chrome",
+                                 ok=False)
+    # A aula 1 do curso 5, gravada no mapa, sem a pasta no servidor: refazer.
+    cursos_robo.anotar_a_aula_gravada(5, 1, _br("2026-12-06 13:00"))
+
+    feito = cursos_robo.checar_as_gravacoes("2026-12-05")
+    assert feito["cursos"] == {4: {"guardadas": 4, "ok": 2, "refazer": 1, "olhar": 1}}
+    assert feito["buracos"] == [(4, 3, "não abriu: sem o Chrome")]
+    assert feito["sem_pasta"] == [(5, 1, "2026-12-06 13:00:00")]
+    assert cursos_robo.main(["aulas", "checar", "2026-12-05"]) == 0
+    saida = capsys.readouterr().out
+    assert saida.startswith("Gravações conferidas desde 2026-12-05: 4 aula(s) guardada(s) no servidor\n"
+                            "curso 4: 4 guardada(s): 2 ok, 1 para refazer, 1 para olhar\n")
+    assert ("Para refazer: curso 4, aula 2 (vídeo, gravada 06/12 11:00): mais curta que a lista (50%); 300 s de "
+            "600 s da lista") in saida
+    assert "Para olhar: curso 4, aula 4 (vídeo, gravada 06/12 12:00): quase sem fala (2 palavra(s) em 2 min)" in saida
+    assert "A noite passou sem gravar: curso 4, aula 3 (a última tentativa: não abriu: sem o Chrome)" in saida
+    assert "Gravada sem a pasta no servidor: curso 5, aula 1 (gravada 06/12 13:00)" in saida
+    assert saida.rstrip().endswith("Para refazer pelo cursos_robo.yml: 4:2;5:1")
+    # Sem a data, todas as guardadas (a preta de 01/12 também); a data fora do formato não confere nada.
+    assert cursos_robo.checar_as_gravacoes()["cursos"][4] == {"guardadas": 5, "ok": 2, "refazer": 2, "olhar": 1}
+    assert cursos_robo.main(["aulas", "checar", "6/12"]) == 2
+    # O workflow manda ao servidor só a data (números e hífens).
+    with open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "cursos_robo.yml"),
+              encoding="utf-8") as arquivo:
+        workflow = arquivo.read()
+    assert "DESDE=$(printf '%s' \"$AULAS\" | tr -dc '0-9-')" in workflow and 'servidor "checar $DESDE"' in workflow
+
+
+def test_as_suspeitas_de_cada_gravacao_pelos_numeros():
+    lista = 600
+    assert cursos_robo.suspeitas_da_gravacao({"segundos": 590, "palavras": 900, "folhas": 9}, lista) == []
+    assert cursos_robo.suspeitas_da_gravacao({"segundos": 700, "palavras": 900, "folhas": 9}, lista) == [
+        ("refazer", "mais longa que a lista (117%)")]
+    assert cursos_robo.suspeitas_da_gravacao({"segundos": 590, "palavras": 900, "folhas": 0}, lista) == [
+        ("olhar", "sem as fotos da tela")]
+    assert cursos_robo.suspeitas_da_gravacao({"segundos": 590, "palavras": 0, "folhas": 9,
+                                              "problema": "o som saiu mudo"}, None) == [
+        ("refazer", "o som saiu mudo"), ("olhar", "quase sem fala (0 palavra(s) em 10 min)")]
+    # A aula sem vídeo e a página da videoaula: só as telas contam.
+    assert cursos_robo.suspeitas_da_gravacao({"tipo": cursos_robo.SEM_VIDEO, "telas": 0}) == [
+        ("refazer", "sem as telas da página")]
+    assert cursos_robo.suspeitas_da_gravacao({"tipo": cursos_robo.PAGINA_DA_VIDEOAULA, "telas": 4}) == []
+
+
 def test_o_claude_guarda_o_endereco_de_cada_curso_pelo_explorar(bm):
     # O passo curso:primeira:N lê o endereço na barra do Chrome e o guarda no banco; o log diz só números.
     site = SiteDoCurso(AULAS_DO_SITE, aberta=1)
@@ -6464,6 +6542,26 @@ def test_a_videoaula_sem_o_player_fica_para_a_noite_seguinte_e_a_noite_segue(noi
     assert not {"gravada_em", "sem_video"} & set(cursos_robo.lista_do_curso(4)[1])
     assert any(resultado == "não abriu" and cursos_robo.SEM_O_PLAYER in detalhe
                for resultado, detalhe in _registro_das_aulas())
+
+
+def test_a_aula_que_a_lista_nao_mostra_fica_para_depois_e_a_noite_segue(noite_do_curso, monkeypatch):
+    # A aula 21 do curso 7 (10/12/2026): a lista não mostrava a aula de antes dela, e cada vez parava ali, sem gravar
+    # as seguintes. Ela fica para a vez seguinte, sem marca no mapa, e a noite segue para as outras.
+    _lista_no_mapa(4)
+    de_antes = cursos_robo._aula_de_antes_na_tela
+
+    def sem_a_2_na_lista(d, posicao, numero, *args, **opcoes):
+        if numero == 2:
+            return None, cursos_robo.SEM_A_AULA_NA_LISTA
+        return de_antes(d, posicao, numero, *args, **opcoes)
+
+    monkeypatch.setattr(cursos_robo, "_aula_de_antes_na_tela", sem_a_2_na_lista)
+    resumo = noite_do_curso(_curso_da_noite(), AjudanteNaHora())
+    assert resumo.startswith("2 aula(s) gravada(s), 2 guardada(s), 0 pela metade, 1 sem vídeo guardada(s)")
+    assert noite_do_curso.gravadas == ["Aula um", "Aula quatro"]
+    assert not {"gravada_em", "sem_video"} & set(cursos_robo.lista_do_curso(4)[1])
+    assert ("não abriu", f"curso 4, aula 2: a aula não abriu ({cursos_robo.SEM_A_AULA_NA_LISTA})") in (
+        _registro_das_aulas())
 
 
 def test_uma_serie_de_videoaulas_sem_o_player_para_a_vez():
