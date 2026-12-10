@@ -6,7 +6,9 @@ botão Quero um vídeo 🎬. Cada toque é um pedido, numa fila, atendido um de 
 resposta à mensagem do pedido. Só pede quem o Rafael liberou: quem toca sem estar liberado recebe o aviso no grupo, e
 o Rafael recebe o nome no privado, com o Liberar ✅. O Rafael sempre pode pedir: o vídeo dele é preparado como o
 Enviar 1 Agora 📤 e vai ao privado, com o Postei ✅, e ao grupo (P281 1). A mensagem do pedido diz em quanto tempo o
-vídeo fica pronto (minutos_estimados). Nenhum vídeo vai a duas pessoas, e o produto que o amigo já
+vídeo fica pronto (minutos_estimados, com os pedidos do Rafael e os dos amigos estimados à parte), e ela muda quando
+o pedido passa do previsto e quando o robô reinicia no meio dele; o erro sempre avisa no grupo (P368 1,
+avisar_os_atrasados). Nenhum vídeo vai a duas pessoas, e o produto que o amigo já
 recebeu não volta para ele (assistente_shopee_video.preparar_para_o_amigo). O link dos passos no grupo é o do
 Rafael, com a etiqueta do grupo (assistente_shopee_video.link_para_o_grupo, pedido de 22/11). O robô e o
 assistente do Rafael não mudam.
@@ -68,6 +70,22 @@ ESPERA_DO_AVISO = 6 * 3600
 # PREPAROS_GUARDADOS pedidos feitos, nunca menos que PREPARO_PADRAO segundos, vezes a posição na fila.
 PREPARO_PADRAO = 180
 PREPAROS_GUARDADOS = 10
+# A mensagem de espera de cada pedido acompanha o preparo, para ninguém achar que o robô travou (P368 1, pedido do Rafael
+# de 10/12/2026: "Sim é importante avisar até para o usuario nao achar que crashou, e se crashar ele deve avisar tbm"):
+# passado o tempo prometido, ela diz que está demorando mais que o previsto e onde o pedido está, de novo a cada
+# ATUALIZACAO_DO_ATRASO; o pedido que o reinício do robô cortou no meio avisa que voltou a ser preparado; e, pronto
+# depois de um desses avisos, ela diz que o vídeo chegou. Os pedidos do Rafael (com a narração e os links a mais, mais
+# demorados) e os dos amigos têm os preparos guardados à parte (preparos_do_rafael e preparos).
+ATUALIZACAO_DO_ATRASO = 300
+ESPERA = ("⏳ {mencao}, estou preparando o seu vídeo ({posicao}º da fila). Fica pronto em cerca de {minutos} min. Ele "
+          "chega aqui, em resposta a esta mensagem.")
+ATRASADO = ("⏳ {mencao}, o seu vídeo está demorando mais que o previsto (era cerca de {minutos} min, e o pedido foi "
+            "feito há {passados} min). {onde}, e chega aqui, em resposta a esta mensagem.")
+EM_PREPARO = "Ele está sendo preparado agora"
+NA_FILA = "Ele está na fila ({posicao}º)"
+REINICIADO = ("⚠️ {mencao}, o robô reiniciou no meio do seu pedido. Ele já voltou a ser preparado e chega aqui, em "
+              "resposta a esta mensagem.")
+PRONTO = "✅ {mencao}, o seu vídeo ficou pronto: ele está aqui embaixo, em resposta a esta mensagem."
 
 TEXTO_DO_BOTAO = (
     "🎬 <b>Vídeos para a Shopee Vídeo</b>\n"
@@ -75,7 +93,7 @@ TEXTO_DO_BOTAO = (
     "título, o produto e o comentário. Ele chega aqui no grupo, em resposta ao seu pedido, com os passos. Cada toque é "
     "um vídeo, e os pedidos são feitos um de cada vez, na ordem.")
 SEM_VIDEO = "😕 {mencao}, agora não tenho vídeo novo para você. Toque de novo mais tarde."
-NAO_SAIU = "😕 {mencao}, não consegui preparar o seu vídeo agora. Toque de novo mais tarde."
+NAO_SAIU = "😕 {mencao}, deu um erro e não consegui preparar o seu vídeo agora. Toque de novo mais tarde."
 
 
 class AmigosFluxo(StatesGroup):
@@ -116,12 +134,14 @@ def via_verde(texto, clique, do_admin):
 # liberados: {id do Telegram: {"nome"}} de quem pode pedir; fila: os pedidos, o mais velho primeiro; avisados:
 # {id: {"quando", "nome"}} do último aviso no privado do Rafael de quem tocou sem estar liberado (o Liberar ✅ pega o
 # nome dali; quem está ali espera no Liberar Amigos ✅ do painel até ser liberado); preparos: os segundos de preparo
-# dos últimos pedidos feitos, para a estimativa (minutos_estimados). Em avisados, mensagens: os ⛔ no grupo, que saem
+# dos últimos pedidos feitos dos amigos, para a estimativa (minutos_estimados), e preparos_do_rafael, os dos pedidos dele;
+# em cada pedido da fila, prometido (os minutos da mensagem de espera), atraso_avisado e comecou_em (o tempo do aviso
+# do atraso e do começo do preparo, P368 1). Em avisados, mensagens: os ⛔ no grupo, que saem
 # quando a pessoa é liberada (P282 1).
 
 def _padrao():
     return {"grupo": None, "titulo": "", "ligado": False, "botao": None, "liberados": {}, "fila": [], "avisados": {},
-            "preparos": []}
+            "preparos": [], "preparos_do_rafael": []}
 
 
 def ler():
@@ -205,7 +225,8 @@ def tirar(ident):
 def entrar_na_fila(usuario, mensagem=None):
     """O pedido novo no fim da fila; devolve (chave do pedido, posição na fila, contando o que está sendo feito)."""
     pedido = {"chave": uuid.uuid4().hex[:12], "id": usuario.id, "mencao": mencao_do_usuario(usuario),
-              "mensagem": mensagem, "pedido_em": datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M:%S")}
+              "mensagem": mensagem, "pedido_em": datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M:%S"),
+              "pedido_ts": time.time()}
 
     def alterar(dados):
         dados["fila"].append(pedido)
@@ -213,12 +234,17 @@ def entrar_na_fila(usuario, mensagem=None):
     return pedido["chave"], _alterar(alterar) or 1
 
 
-def anotar_mensagem_do_pedido(chave, mensagem):
-    """A mensagem "estou preparando" do pedido, a que o vídeo responde."""
+def anotar_mensagem_do_pedido(chave, mensagem, minutos=None):
+    """A mensagem "estou preparando" do pedido, a que o vídeo responde, e os minutos que ela prometeu."""
+    anotar_no_pedido(chave, mensagem=mensagem, **({"prometido": minutos} if minutos else {}))
+
+
+def anotar_no_pedido(chave, **campos):
+    """Campos no pedido da fila (o aviso do atraso, o começo do preparo); o pedido que já saiu fica como está."""
     def alterar(dados):
         for pedido in dados["fila"]:
             if pedido["chave"] == chave:
-                pedido["mensagem"] = mensagem
+                pedido.update(campos)
     _alterar(alterar)
 
 
@@ -248,22 +274,40 @@ def do_rafael(ident):
     return ADMIN_ID is not None and str(ident) == str(ADMIN_ID)
 
 
-def anotar_preparo(segundos):
-    """Os segundos de preparo de um pedido feito, para a estimativa dos próximos (os últimos PREPAROS_GUARDADOS)."""
+def anotar_preparo(segundos, do_rafael_=False):
+    """
+    Os segundos de preparo de um pedido feito, para a estimativa dos próximos (os últimos PREPAROS_GUARDADOS): os dos
+    pedidos do Rafael em preparos_do_rafael, os dos amigos em preparos (P368 1).
+    """
+    chave = "preparos_do_rafael" if do_rafael_ else "preparos"
+
     def alterar(dados):
-        dados["preparos"] = (list(dados.get("preparos") or []) + [round(segundos)])[-PREPAROS_GUARDADOS:]
+        dados[chave] = (list(dados.get(chave) or []) + [round(segundos)])[-PREPAROS_GUARDADOS:]
     _alterar(alterar)
+
+
+def preparo_estimado(config, do_rafael_=False):
+    """
+    Os segundos de um pedido: o preparo mais demorado dos últimos do mesmo tipo (os do Rafael ou os dos amigos, P368 1),
+    nunca menos que PREPARO_PADRAO; sem nenhum do Rafael ainda, os de antes da separação (preparos).
+    """
+    lista = [float(p) for p in (config.get("preparos_do_rafael") if do_rafael_ else config.get("preparos")) or []]
+    if do_rafael_ and not lista:
+        lista = [float(p) for p in config.get("preparos") or []]
+    return max([PREPARO_PADRAO] + lista)
 
 
 def minutos_estimados(config, posicao):
     """
-    Em quantos minutos fica pronto o pedido nesta posição da fila (1: o primeiro): o preparo mais demorado dos últimos
-    pedidos feitos, nunca menos que PREPARO_PADRAO, vezes a posição, arredondado para cima. A mediana prometia pouco:
-    em 24/11/2026, o pedido de um amigo ouviu "cerca de 1 min", e o vídeo chegou 13 min depois
-    (DECISOES.md, Shopee Vídeo).
+    Em quantos minutos fica pronto o pedido nesta posição da fila (1: o primeiro): a soma do preparo estimado de cada
+    pedido até ele (preparo_estimado, pelo tipo de cada um: o do Rafael ou o de um amigo, P368 1), arredondada para
+    cima. A mediana prometia pouco: em 24/11/2026, o pedido de um amigo ouviu "cerca de 1 min", e o vídeo chegou 13 min
+    depois (DECISOES.md, Shopee Vídeo).
     """
-    segundos = max([PREPARO_PADRAO] + [float(preparo) for preparo in config.get("preparos") or []])
-    return max(1, math.ceil(segundos * max(1, posicao) / 60))
+    pedidos = list(config.get("fila") or [])[:max(1, posicao)]
+    tipos = [do_rafael(pedido.get("id")) for pedido in pedidos]
+    tipos += [False] * (max(1, posicao) - len(tipos))
+    return max(1, math.ceil(sum(preparo_estimado(config, tipo) for tipo in tipos) / 60))
 
 
 # --- O botão no grupo ---
@@ -392,10 +436,9 @@ async def quero_um_video(callback: types.CallbackQuery):
     registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO, "na fila", ok=True)
     try:
         minutos = minutos_estimados(ler(), posicao)
-        enviada = await bot_instance.send_message(grupo, f"⏳ {mencao}, estou preparando o seu vídeo ({posicao}º da "
-                                                         f"fila). Fica pronto em cerca de {minutos} min. Ele chega "
-                                                         "aqui, em resposta a esta mensagem.", parse_mode="HTML")
-        anotar_mensagem_do_pedido(chave, enviada.message_id)
+        enviada = await bot_instance.send_message(grupo, ESPERA.format(mencao=mencao, posicao=posicao,
+                                                                       minutos=minutos), parse_mode="HTML")
+        anotar_mensagem_do_pedido(chave, enviada.message_id, minutos)
     except Exception as e:
         logger.warning(f"⚠️ [Grupo dos Amigos] O aviso do pedido não saiu: {type(e).__name__}")
     _atender_logo()
@@ -445,6 +488,10 @@ async def atender_a_fila():
     fila depois de feito (o que um reinício corta no meio é feito de novo na volta). Com o grupo desligado, a fila
     espera.
     """
+    try:
+        await avisar_os_atrasados()
+    except Exception as e:
+        logger.warning(f"⚠️ [Grupo dos Amigos] O aviso dos pedidos atrasados falhou: {type(e).__name__}")
     if _atendendo.locked():
         return
     async with _atendendo:
@@ -457,7 +504,9 @@ async def atender_a_fila():
                 if str(pedido["id"]) in config["liberados"] or do_rafael(pedido["id"]):
                     await _atender(config, pedido)
             except Exception as e:
+                # O erro que escapa do preparo também avisa no grupo (P368 1: "se crashar ele deve avisar tbm").
                 logger.error(f"❌ [Grupo dos Amigos] Erro ao atender o pedido: {type(e).__name__}")
+                await _responder(config, pedido, NAO_SAIU)
             sair_da_fila(pedido["chave"])
 
 
@@ -469,6 +518,12 @@ async def _atender(config, pedido):
     """
     amigo = {"id": pedido["id"], "mencao": pedido["mencao"], "grupo": config["grupo"],
              "responder_a": pedido.get("mensagem")}
+    reiniciado = bool(pedido.get("comecou_em"))
+    if reiniciado:
+        # O reinício do robô (um deploy, uma queda) cortou este pedido no meio: ele avisa que voltou a ser preparado.
+        await _editar_a_espera(config, pedido, REINICIADO.format(mencao=pedido["mencao"]))
+        registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO, "retomado depois do reinício", ok=None)
+    anotar_no_pedido(pedido["chave"], comecou_em=time.time())
     comeco = time.monotonic()
     async with painel._envio:
         try:
@@ -484,16 +539,83 @@ async def _atender(config, pedido):
             logger.error(f"❌ [Grupo dos Amigos] Erro ao preparar o vídeo: {type(e).__name__}")
             resultado = ""
     if resultado in (assistente.MANDADO_AO_AMIGO, assistente.MANDADO_NO_PRIVADO):
-        anotar_preparo(time.monotonic() - comeco)
+        try:
+            anotar_preparo(time.monotonic() - comeco, do_rafael(pedido["id"]))
+            atual = next((p for p in ler()["fila"] if p["chave"] == pedido["chave"]), pedido)
+            if reiniciado or atual.get("atraso_avisado"):
+                # A mensagem de espera que avisou do atraso ou do reinício diz que o vídeo chegou.
+                await _editar_a_espera(config, pedido, PRONTO.format(mencao=pedido["mencao"]))
+        except Exception as e:
+            logger.warning(f"⚠️ [Grupo dos Amigos] O fim do pedido não foi anotado: {type(e).__name__}")
         logger.info("👥 [Grupo dos Amigos] Vídeo mandado no grupo.")
         return
     sem_video = resultado == assistente.SEM_VIDEO_PARA_O_AMIGO or resultado.startswith(assistente.SEM_VIDEO_NO_ENVIO)
-    texto = SEM_VIDEO if sem_video else NAO_SAIU
+    await _responder(config, pedido, SEM_VIDEO if sem_video else NAO_SAIU)
+
+
+async def _responder(config, pedido, texto):
+    """A resposta ao pedido no grupo (o sem vídeo ou o erro), em resposta à mensagem de espera."""
     try:
         await bot_instance.send_message(config["grupo"], texto.format(mencao=pedido["mencao"]), parse_mode="HTML",
                                         reply_parameters=assistente._em_resposta_a(pedido.get("mensagem")))
     except Exception as e:
         logger.warning(f"⚠️ [Grupo dos Amigos] A resposta do pedido não saiu: {type(e).__name__}")
+
+
+async def _editar_a_espera(config, pedido, texto):
+    """A mensagem de espera do pedido com outro texto; sem ela (o aviso do pedido não saiu), nada."""
+    if not pedido.get("mensagem"):
+        return False
+    try:
+        await bot_instance.edit_message_text(texto, chat_id=config["grupo"], message_id=pedido["mensagem"],
+                                             parse_mode="HTML")
+        return True
+    except Exception as e:
+        logger.warning(f"⚠️ [Grupo dos Amigos] A mensagem de espera não mudou: {type(e).__name__}")
+        return False
+
+
+def _segundos_do_pedido(pedido, agora):
+    """Há quantos segundos o pedido foi feito (pela hora guardada); None sem ela."""
+    if pedido.get("pedido_ts"):
+        return agora - float(pedido["pedido_ts"])
+    try:
+        feito = datetime.strptime(pedido.get("pedido_em") or "", "%Y-%m-%d %H:%M:%S").replace(tzinfo=fuso_horario)
+    except ValueError:
+        return None
+    return agora - feito.timestamp()
+
+
+async def avisar_os_atrasados(agora=None):
+    """
+    A volta de cada minuto da fila: o pedido que passou do tempo prometido na mensagem de espera ganha nela o aviso do
+    atraso, com há quanto tempo foi feito e onde está (sendo preparado ou o lugar na fila), e o aviso se renova a cada
+    ATUALIZACAO_DO_ATRASO (P368 1). Devolve quantos avisou.
+    """
+    momento = time.time() if agora is None else agora
+    config = ler()
+    if not config["grupo"]:
+        return 0
+    avisados = 0
+    for posicao, pedido in enumerate(config["fila"], 1):
+        passados = _segundos_do_pedido(pedido, momento)
+        if not pedido.get("mensagem") or not pedido.get("prometido") or passados is None:
+            continue
+        if passados < float(pedido["prometido"]) * 60:
+            continue
+        ultimo = float(pedido.get("atraso_avisado") or 0)
+        if ultimo and momento - ultimo < ATUALIZACAO_DO_ATRASO:
+            continue
+        onde = EM_PREPARO if posicao == 1 else NA_FILA.format(posicao=posicao)
+        texto = ATRASADO.format(mencao=pedido["mencao"], minutos=pedido["prometido"], passados=int(passados // 60),
+                                onde=onde)
+        mudou = await _editar_a_espera(config, pedido, texto)
+        anotar_no_pedido(pedido["chave"], atraso_avisado=momento)
+        if not ultimo:
+            registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO, "atrasado: aviso na mensagem de espera",
+                                         "" if mudou else "a mensagem não mudou", ok=None)
+        avisados += 1
+    return avisados
 
 
 # --- O painel (Shopee Vídeo 🎬 → Grupo dos Amigos 👥) ---
