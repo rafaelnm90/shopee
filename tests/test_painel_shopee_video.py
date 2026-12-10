@@ -310,6 +310,57 @@ def test_agendador_confere_o_celular_desconectado_so_com_a_pausa_sem_o_celular(b
     rodar(sv.verificar_robo())
 
 
+def test_agendador_confere_o_celular_no_curso_com_a_postagem_pausada(bm, monkeypatch):
+    # Pedido do Rafael (07/12/2026): pausado pelo curso (ou por ele no meio do curso), o celular fora avisa de hora em
+    # hora (robo.lembrar_celular_no_curso); sem o curso, a pausa dele não confere nada.
+    sv = _painel(bm)
+    conferidos = []
+    monkeypatch.setattr(sv.robo, "lembrar_celular_no_curso", lambda agora=None: conferidos.append(1))
+    monkeypatch.setattr(sv.robo, "pedidos_de_agora", lambda agora=None: [])
+    monkeypatch.setattr(sv, "pausa_do_curso", lambda agora=None: "")
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", False)
+    sv.alterar_config(robo_pausado=True, robo_pausa_motivo="", robo_inicio=0, robo_fim=24)
+    rodar(sv.verificar_robo())
+    assert conferidos == []
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", True)
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_O_DIA_TODO", True)
+    sv.alterar_config(robo_pausa_motivo=sv.cursos_robo.MOTIVO_DA_PAUSA)
+    rodar(sv.verificar_robo())
+    assert conferidos == [1]
+    # Um erro na conferência não derruba o agendador.
+    monkeypatch.setattr(sv.robo, "lembrar_celular_no_curso", lambda agora=None: 1 / 0)
+    rodar(sv.verificar_robo())
+
+
+def test_a_pausa_no_meio_do_curso_volta_sozinha_no_fim(bm, Msg, Est, monkeypatch):
+    # Pedido do Rafael (07/12/2026): retomado no meio do curso e pausado de novo por ele, o robô volta a postar sozinho
+    # quando o curso termina (a pausa dele de antes do curso continua valendo no fim).
+    sv = _painel(bm)
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", True)
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_O_DIA_TODO", True)
+    # A pausa de 07/12, feita antes desta mudança: o motivo vazio vira o do curso na conferência seguinte.
+    sv.alterar_config(robo_pausado=True, robo_pausa_motivo="", pausado_pelo_curso_em="2026-12-04 10:00:00",
+                      robo_retomado_em="2026-12-07 00:43:00")
+    assert sv.pausa_do_curso() == ""
+    assert sv.ler_config()["robo_pausa_motivo"] == sv.cursos_robo.MOTIVO_DA_PAUSA
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", False)
+    assert sv.pausa_do_curso() == sv.AVISO_DA_VOLTA_DO_CURSO and not sv.ler_config()["robo_pausado"]
+    # Pelo botão, no meio do curso: a pausa já sai como a do curso, e a mensagem diz que ele volta sozinho.
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", True)
+    sv.alterar_config(robo_pausado=False, robo_pausa_motivo="", pausado_pelo_curso_em="2026-12-08 10:00:00",
+                      robo_retomado_em="2026-12-08 11:00:00")
+    msg = Msg("Confirmar Pausa ✅")
+    rodar(sv.salvar_pausa_robo(msg, Est()))
+    assert "volta a postar sozinho" in msg.saidas[0]
+    assert sv.ler_config()["robo_pausa_motivo"] == sv.cursos_robo.MOTIVO_DA_PAUSA
+    # Fora do curso, a pausa do botão é a de sempre.
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", False)
+    sv.alterar_config(robo_pausado=False, robo_pausa_motivo="", pausado_pelo_curso_em="")
+    msg = Msg("Confirmar Pausa ✅")
+    rodar(sv.salvar_pausa_robo(msg, Est()))
+    assert "volta a postar sozinho" not in msg.saidas[0] and sv.ler_config()["robo_pausa_motivo"] == ""
+
+
 def test_reconectar_acha_a_porta_sozinho_antes_de_pedir(bm, Msg, Est, monkeypatch):
     sv = _painel(bm)
     monkeypatch.setattr(sv.celular_robo, "ler", lambda: {"pareado_em": "2026-10-17 10:00:00", "ip": "100.1.2.3"})

@@ -1284,6 +1284,47 @@ def test_celular_desconectado_alerta_de_hora_em_hora_ate_voltar(monkeypatch, avi
                         ("celular desconectado: 1º alerta", "", True), ("celular de volta: o Retomar Postagem", "", True)]
 
 
+def test_celular_fora_no_curso_alerta_de_hora_em_hora_de_dia_e_avisa_a_volta(monkeypatch, avisos, apagados):
+    # Pedido do Rafael (07/12/2026): com a Postagem pausada pelo curso, o celular ficou fora mais de 17 h sem aviso.
+    # Fora há 30 min, com a reconexão falhando, o CELULAR DESCONECTADO, de hora em hora, só das 8h às 22h; de volta,
+    # o CELULAR DE VOLTA, e os alertas param.
+    ativar(robo_pausado=True, robo_pausa_motivo=robo.cursos_robo.MOTIVO_DA_PAUSA)
+    anotados = _alertas_anotados(monkeypatch)
+    dados = {"pareado_em": "2026-12-01 10:00:00", "visto_em": "2026-12-09 18:59:00",
+             "falha_em": "2026-12-09 19:10:00", "falha": "a Depuração por Wi-Fi está desligada no celular"}
+    monkeypatch.setattr(robo.celular_robo, "ler", lambda: dict(dados))
+    assert robo.lembrar_celular_no_curso(momento("2026-12-09 19:15")) is None and avisos == []
+    # De noite, nada (o curso grava de noite, e o celular do Rafael faria barulho).
+    assert robo.lembrar_celular_no_curso(momento("2026-12-09 23:30")) is None
+    assert robo.lembrar_celular_no_curso(momento("2026-12-10 07:45")) is None and avisos == []
+    assert robo.lembrar_celular_no_curso(momento("2026-12-10 08:00")) == "alertado"
+    assert avisos[0].startswith(robo.CELULAR_DESCONECTADO) and "desde as 18:59 de 09/12" in avisos[0]
+    assert "a gravação do curso parou" in avisos[0] and "Depuração por Wi-Fi" in avisos[0]
+    assert "não precisa tocar em nada no bot" in avisos[0] and "Retomar Postagem" not in avisos[0]
+    assert robo.lembrar_celular_no_curso(momento("2026-12-10 08:45")) is None and len(avisos) == 1
+    assert robo.lembrar_celular_no_curso(momento("2026-12-10 09:00")) == "alertado" and apagados == [1]
+    # O pareamento vencido: só parear de novo resolve.
+    dados["falha"] = robo.celular_robo.MOTIVO_DO_PAREAMENTO
+    assert robo.lembrar_celular_no_curso(momento("2026-12-10 10:00")) == "alertado"
+    assert robo.celular_robo.COMO_PAREAR in avisos[-1]
+    # O servidor vê o celular de novo (a gravação reconectou): o ✅, uma vez.
+    dados["visto_em"] = "2026-12-10 10:20:00"
+    assert robo.lembrar_celular_no_curso(momento("2026-12-10 10:30")) == "de volta"
+    assert avisos[-1].startswith(robo.CELULAR_DE_VOLTA) and "continua" in avisos[-1]
+    assert robo.lembrar_celular_no_curso(momento("2026-12-10 11:30")) is None and len(avisos) == 4
+    assert [resultado for resultado, _detalhe, _ok in anotados] == [
+        "celular desconectado no curso: 1º alerta", "celular desconectado no curso: de novo",
+        "celular desconectado no curso: de novo", "celular de volta: no curso"]
+
+
+def test_celular_fora_no_curso_na_suspensao_nao_alerta(monkeypatch, avisos):
+    ativar(robo_pausado=True, robo_pausa_motivo=robo.cursos_robo.MOTIVO_DA_PAUSA,
+           robo_suspenso_ate="2026-12-20 10:00:00")
+    monkeypatch.setattr(robo.celular_robo, "ler", lambda: {"visto_em": "2026-12-09 18:59:00",
+                                                         "falha_em": "2026-12-10 07:00:00", "falha": "fora"})
+    assert robo.lembrar_celular_no_curso(momento("2026-12-10 10:00")) is None and avisos == []
+
+
 def test_alerta_do_celular_anota_quando_o_de_antes_fica_no_privado(monkeypatch, avisos):
     # P205 1: o registro de cada alerta diz se o de antes saiu do privado, e o checkup aponta o que ficou:
     # o Telegram recusa apagar (só deixa até 48 h), ou o de antes foi sem o id.
