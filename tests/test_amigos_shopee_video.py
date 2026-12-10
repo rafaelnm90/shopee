@@ -22,7 +22,10 @@ class BotFalso:
 
     def __init__(self, fixar_falha=False, menu_falha=False):
         self.envios, self.fixadas, self.apagadas, self.proximo, self.fixar_falha = [], [], [], 100, fixar_falha
-        self.menus, self.menu_falha = [], menu_falha
+        self.menus, self.menu_falha, self.editadas = [], menu_falha, []
+
+    async def edit_message_text(self, text, chat_id=None, message_id=None, **kw):
+        self.editadas.append((chat_id, message_id, text))
 
     async def send_message(self, chat_id, text, **kw):
         self.proximo += 1
@@ -229,7 +232,8 @@ def test_o_rafael_pede_sem_se_liberar_e_o_pedido_vai_como_o_enviar_1_agora(am, b
     assert admin_id == bm.ADMIN_ID and fonte == am.painel.ler_config()["fonte"] and cobrindo is False
     assert (no_grupo["grupo"], no_grupo["responder_a"], no_grupo["mencao"]) == (GRUPO, bot.envios[0]["id"],
                                                                                "@rafa_teste")
-    assert am.ler()["fila"] == [] and len(am.ler()["preparos"]) == 1
+    # O preparo do pedido do Rafael fica à parte, na estimativa dos pedidos dele (P368 1).
+    assert am.ler()["fila"] == [] and len(am.ler()["preparos_do_rafael"]) == 1 and am.ler()["preparos"] == []
     # Sem vídeo na fonte, o grupo responde que agora não tem vídeo novo, e o tempo não entra na estimativa.
     rodar(am.quero_um_video(Toque(am.CALLBACK_QUERO, rafael)))
 
@@ -240,7 +244,7 @@ def test_o_rafael_pede_sem_se_liberar_e_o_pedido_vai_como_o_enviar_1_agora(am, b
     rodar(am.atender_a_fila())
     resposta = bot.envios[-1]
     assert "não tenho vídeo novo" in resposta["texto"] and resposta["responde_a"] == bot.envios[-2]["id"]
-    assert len(am.ler()["preparos"]) == 1
+    assert len(am.ler()["preparos_do_rafael"]) == 1
 
 
 def test_a_mensagem_do_pedido_diz_em_quanto_tempo_o_video_fica_pronto(am, monkeypatch):
@@ -508,3 +512,72 @@ def test_liberar_amigos_no_painel_mostra_quem_espera_e_o_liberado_sai(am, bm, mo
     tocar("Liberar Amigos ✅ (1)")
     texto, botoes = tocar(am.BOTAO_VOLTAR_AMIGOS)[-1]
     assert texto.startswith("👥 <b>Grupo dos Amigos 👥</b>") and am.ler()["liberados"] == {}
+
+
+def test_a_estimativa_separa_os_pedidos_do_rafael_e_os_dos_amigos(am, bm, monkeypatch):
+    # P368 1 (10/12/2026): os pedidos do Rafael (com a narração e os links a mais) demoram mais que os dos amigos; em
+    # 06/12, os dois dele prometeram 6 e 11 min e chegaram em 17 e 26. Cada pedido da fila conta o preparo do tipo dele.
+    _grupo(am, liberados={"7": {"nome": "Ana"}})
+    _sem_atender_na_hora(am, monkeypatch)
+    bot = am.bot_instance
+    for segundos in (200, 240):
+        am.anotar_preparo(segundos)
+    am.anotar_preparo(1020, True)
+    rodar(am.quero_um_video(Toque(am.CALLBACK_QUERO, _pessoa(bm.ADMIN_ID, "Rafael"))))
+    assert "(1º da fila). Fica pronto em cerca de 17 min." in bot.envios[-1]["texto"]
+    rodar(am.quero_um_video(Toque(am.CALLBACK_QUERO, _pessoa(7, "Ana"))))
+    # 17 min do Rafael na frente e 4 min dela: cerca de 21 min.
+    assert "(2º da fila). Fica pronto em cerca de 21 min." in bot.envios[-1]["texto"]
+    assert [p["prometido"] for p in am.ler()["fila"]] == [17, 21]
+    # Sem nenhum pedido do Rafael feito ainda, vale o que havia antes da separação.
+    assert am.preparo_estimado({"preparos": [500]}, True) == 500
+
+
+def test_o_pedido_atrasado_muda_a_mensagem_de_espera_de_5_em_5_min(am, monkeypatch):
+    # P368 1: "é importante avisar até para o usuario nao achar que crashou". Passado o prometido, a mensagem de espera
+    # diz que está demorando e onde o pedido está; o aviso se renova a cada ATUALIZACAO_DO_ATRASO.
+    agora = time.time()
+    _grupo(am, liberados={"7": {"nome": "Ana"}, "8": {"nome": "Bia"}},
+           fila=[{"chave": "a", "id": 7, "mencao": "@ana", "mensagem": 5, "prometido": 6, "pedido_ts": agora - 400},
+                 {"chave": "b", "id": 8, "mencao": "@bia", "mensagem": 6, "prometido": 11,
+                  "pedido_ts": agora - 400}])
+    bot = am.bot_instance
+    assert rodar(am.avisar_os_atrasados(agora)) == 1
+    (grupo, mensagem, texto), = bot.editadas
+    assert (grupo, mensagem) == (GRUPO, 5) and "demorando mais que o previsto" in texto
+    assert "era cerca de 6 min" in texto and "há 6 min" in texto and am.EM_PREPARO in texto
+    assert rodar(am.avisar_os_atrasados(agora + 120)) == 0 and len(bot.editadas) == 1
+    # Passados 5 min, o aviso se renova; e o 2º da fila, que passou do prometido dele, diz o lugar na fila.
+    assert rodar(am.avisar_os_atrasados(agora + 320)) == 2
+    assert "há 12 min" in bot.editadas[1][2] and "na fila (2º)" in bot.editadas[2][2]
+
+
+def test_o_pedido_cortado_pelo_reinicio_avisa_e_o_pronto_fecha_a_espera(am, monkeypatch):
+    # P368 1: "se crashar ele deve avisar tbm". O pedido que o reinício do robô cortou no meio avisa que voltou a ser
+    # preparado; pronto, a mensagem de espera diz que o vídeo chegou.
+    _grupo(am, liberados={"7": {"nome": "Ana"}},
+           fila=[{"chave": "a", "id": 7, "mencao": "@ana", "mensagem": 5, "prometido": 6,
+                  "pedido_ts": time.time() - 60, "comecou_em": time.time() - 30}])
+
+    async def preparar(*a, **k):
+        return am.assistente.MANDADO_AO_AMIGO
+
+    monkeypatch.setattr(am.assistente, "preparar_para_o_amigo", preparar)
+    rodar(am.atender_a_fila())
+    textos = [texto for _grupo_, _mensagem, texto in am.bot_instance.editadas]
+    assert "reiniciou no meio do seu pedido" in textos[0] and textos[-1].startswith("✅ @ana")
+    assert am.ler()["fila"] == []
+
+
+def test_o_erro_que_escapa_do_preparo_avisa_no_grupo(am, monkeypatch):
+    # P368 1: o erro fora do preparo (no próprio atendimento) também responde ao pedido.
+    _grupo(am, liberados={"7": {"nome": "Ana"}}, fila=[{"chave": "a", "id": 7, "mencao": "@ana", "mensagem": 5}])
+
+    async def quebrado(config, pedido):
+        raise RuntimeError("quebrou")
+
+    monkeypatch.setattr(am, "_atender", quebrado)
+    rodar(am.atender_a_fila())
+    (envio,) = am.bot_instance.envios
+    assert "deu um erro" in envio["texto"] and envio["responde_a"] == 5 and am.ler()["fila"] == []
+
