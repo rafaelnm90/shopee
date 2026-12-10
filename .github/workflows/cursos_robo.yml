@@ -15,7 +15,12 @@ name: Aulas do curso (gravadas pelo celular do robô, cifradas)
 #   refazer   as aulas de "aulas" voltam para a noite gravar de novo, inteiras;
 #   segundos  os segundos de "aulas" (CURSO:AULA:SEGUNDOS, ex.: 4:10:750-765,790) saem do
 #             vídeo de todos os segundos da aula (P337 1) para a pasta das aulas e vão no
-#             pacote seguinte (exportar).
+#             pacote seguinte (exportar);
+#   checar    só lê: confere pelos números as aulas gravadas desde a data de "aulas"
+#             (AAAA-MM-DD; vazio, todas as guardadas), como na volta do Claude depois de o
+#             crédito acabar: a duração contra a da lista, o problema, a fala, as fotos, as
+#             aulas que a noite passou sem gravar, e as que pedem o refazer (pedido do Rafael,
+#             10/12/2026).
 # Pedido do Rafael: o servidor não pode lotar, e nada do curso fica acumulado; o check de
 # cada aula só depois de o Claude conferir que viu a aula certa inteira (24/11/2026).
 #
@@ -27,10 +32,10 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [exportar, apagar, conferir, refazer, segundos]
+        options: [exportar, apagar, conferir, refazer, segundos, checar]
         default: exportar
       aulas:
-        description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); só números"
+        description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); checar: AAAA-MM-DD ou vazio; só números"
         type: string
         default: ""
 
@@ -63,6 +68,13 @@ jobs:
             ssh -i ~/.ssh/servidor -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null \
               -o LogLevel=ERROR "$USUARIO@$HOST" "cd ~/shopee && venv/bin/python3 cursos_robo.py aulas $1"
           }
+
+          if [ "$ACAO" = "checar" ]; then
+            # Só a data (números e hífens) vai ao servidor; o log diz só números e porquês fixos.
+            DESDE=$(printf '%s' "$AULAS" | tr -dc '0-9-')
+            servidor "checar $DESDE"
+            exit 0
+          fi
 
           if [ "$ACAO" = "conferir" ] || [ "$ACAO" = "refazer" ] || [ "$ACAO" = "segundos" ]; then
             # Só números e os separadores vão ao servidor (e ao log).
