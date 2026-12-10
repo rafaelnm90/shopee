@@ -31,6 +31,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+from collections import Counter
 from datetime import datetime, timedelta
 
 from PIL import Image, ImageStat
@@ -1738,10 +1739,10 @@ def _fora_da_caixa(itens, janela):
             for item in itens if item["tipo"] == "aula" and not _na_janela(janela, item["caixa"])}
 
 
-def _subir_na_lista(d, janela):
+def _subir_na_lista(d, janela, xml=""):
     """A lista um pedaço para cima: o dedo para baixo por dentro da caixa dela, longe do Próximo e da bolha do chat."""
     inicio = janela[1] + 60
-    fim = max(inicio + 100, min(inicio + SUBIDA_NA_LISTA, janela[3] - 20, BOLHA_DO_CHAT[1] - 20))
+    fim = max(inicio + 100, min(inicio + SUBIDA_NA_LISTA, janela[3] - 20, _bolha_do_chat(xml)[1] - 20))
     d.swipe(540, inicio, 540, fim, 0.4)
 
 
@@ -1888,7 +1889,7 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
             # O começo da lista, ou o botão do módulo que acabou de abrir, rolou por cima da caixa dela: o site rola a
             # caixa sozinho até a aula aberta na página. As linhas à vista não entram antes de o botão voltar.
             subidas += 1
-            _subir_na_lista(d, caixa)
+            _subir_na_lista(d, caixa, tela)
             pausa(ESPERA_DA_ROLAGEM)
             antes = None
             continue
@@ -1925,7 +1926,7 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
                 sem_avanco = 0 if faltavam is None or faltavam - por_cima else sem_avanco + 1
                 if sem_avanco < VOLTAS_SEM_AVANCO:
                     faltavam, releituras, antes = por_cima, 0, None
-                    _subir_na_lista(d, caixa)
+                    _subir_na_lista(d, caixa, tela)
                     pausa(ESPERA_DA_ROLAGEM)
                     continue
                 desistidas |= por_cima
@@ -1937,7 +1938,7 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
             # dedo, e o que estava meio escondido embaixo da caixa pula por cima dela (o curso 7, em 24/11/2026). A
             # caixa volta um pedaço, por dentro, até ele aparecer inteiro nela.
             subidas += 1
-            _subir_na_lista(d, caixa)
+            _subir_na_lista(d, caixa, tela)
             pausa(ESPERA_DA_ROLAGEM)
             antes = None
             continue
@@ -2111,7 +2112,8 @@ def _pelo_numero(item, alvo):
 def _onde_esta_a_aula(itens, lista, numero, linha, janela):
     """
     Para que lado da caixa da lista está a aula `numero`: "acima", "abaixo" ou "" (à vista, ou sem como saber). A linha
-    lida fora da caixa diz o lado; sem ela, as aulas à vista dizem, pela ordem da lista (pelo número da aula no site).
+    lida fora da caixa diz o lado; sem ela, as aulas à vista dizem, pela ordem da lista (pelo número da aula no site);
+    sem aula à vista (todos os módulos fechados), os módulos dentro da caixa dizem, pela ordem deles na lista.
     """
     if linha:
         return "acima" if linha["caixa"][1] < janela[1] else "abaixo" if linha["caixa"][3] > janela[3] else ""
@@ -2121,6 +2123,23 @@ def _onde_esta_a_aula(itens, lista, numero, linha, janela):
         return "acima"
     if vistas and max(vistas) < numero:
         return "abaixo"
+    if not vistas:
+        # A página da aula em que o site parou com todos os módulos fechados e a caixa rolada até o fim, e o módulo da
+        # aula da vez tão acima que nem vem na leitura da tela (o curso 7, em 10/12/2026): a noite rolava a página e
+        # desistia. Cada módulo fica no lugar da 1ª aula dele na lista; o nome que se repete na lista não diz o lado.
+        trechos = []
+        for indice, aula in enumerate(lista, 1):
+            if not trechos or trechos[-1][0] != aula.get("modulo"):
+                trechos.append((aula.get("modulo"), indice))
+        vezes = Counter(nome for nome, _indice in trechos)
+        lugar = {nome: indice for nome, indice in trechos if vezes[nome] == 1}
+        da_aula = max(indice for _nome, indice in trechos if indice <= numero)
+        modulos = [lugar[item["nome"]] for item in itens
+                   if item["tipo"] == "módulo" and item["nome"] in lugar and _na_janela(janela, item["caixa"])]
+        if modulos and min(modulos) > da_aula:
+            return "acima"
+        if modulos and max(modulos) < da_aula:
+            return "abaixo"
     return ""
 
 
@@ -2203,7 +2222,7 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
             if subidas >= SUBIDAS_DA_LISTA or not _escondida_por_cima(itens, janela):
                 return False, SEM_A_AULA_NA_LISTA
             subidas += 1
-            _subir_na_lista(d, janela)
+            _subir_na_lista(d, janela, tela)
             pausa(ESPERA_DA_ROLAGEM)
             antes = None
             continue
@@ -2215,7 +2234,7 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
             if subidas >= SUBIDAS_DA_LISTA:
                 return False, SEM_A_AULA_NA_LISTA
             subidas, subiu_em, antes = subidas + 1, marca, None
-            _subir_na_lista(d, janela)
+            _subir_na_lista(d, janela, tela)
             pausa(ESPERA_DA_ROLAGEM)
             continue
         if fechado and not tocado:
@@ -3119,6 +3138,10 @@ QUALIDADE_DA_TELA = 80
 ESPERA_DA_ROLAGEM = 1.5
 BAIXO_DA_TELA = 2394
 BOLHA_DO_CHAT = (884, 1999, 1039, 2157)
+# A barra de baixo do Chrome (o início, a nova guia, as guias e o menu), nova no Chrome 158 e desligada pelo explorar
+# em 10/12/2026, em Configurações → Aparência → Barra de ferramentas: à vista, a página termina acima dela, e a bolha do
+# chat e o Próximo do site sobem junto. Se ela voltar (uma atualização do Chrome), nenhum toque nem arrasto cai nela.
+ID_DA_BARRA_DE_BAIXO = "bottom_app_bar_container"
 AVISOS_DO_CHROME = ("message", "snackbar", "infobar")
 ESPERA_DO_AVISO = 15
 
@@ -3371,7 +3394,7 @@ class RolagemPorDentro:
             return False
         arrasto = min(baixo - alto, max(ARRASTO_MINIMO, int(abs(quanto) / self.razao)))
         x = (x1 + x2) // 2
-        bx1, by1, bx2, by2 = BOLHA_DO_CHAT
+        bx1, by1, bx2, by2 = _bolha_do_chat(xml)
         if bx1 <= x <= bx2 and by1 <= baixo and alto <= by2:
             x = x1 + (bx1 - x1) // 2
         de, ate = (baixo, baixo - arrasto) if quanto > 0 else (alto, alto + arrasto)
@@ -4300,16 +4323,30 @@ def botao_do_ver_mais(xml):
     return _botao_da_aula(xml, ROTULO_DO_VER_MAIS)
 
 
+def _fim_da_pagina(xml):
+    """O pé da página na tela: o alto da barra de baixo do Chrome, quando ela está à vista; sem ela, o pé da tela."""
+    return min((no["caixa"][1] for no in _nos(xml) if no["id"] == ID_DA_BARRA_DE_BAIXO), default=BAIXO_DA_TELA)
+
+
+def _bolha_do_chat(xml):
+    """
+    O lugar da bolha do chat do site na tela. Com a barra de baixo do Chrome à vista, a bolha sobe com o pé da página, e
+    o lugar cresce para cima pela altura da barra (a bolha fica em algum ponto dele).
+    """
+    x1, y1, x2, y2 = BOLHA_DO_CHAT
+    return x1, y1 - (BAIXO_DA_TELA - _fim_da_pagina(xml)), x2, y2
+
+
 def _topo_do_proximo(xml):
     return next((no["caixa"][1] for no in _nos(xml) if no["clicavel"] and no["texto"].startswith(ROTULO_DO_PROXIMO)),
-                BAIXO_DA_TELA)
+                _fim_da_pagina(xml))
 
 
 def _livre_para_tocar(xml, ponto):
-    """O ponto está na página, longe do Próximo, da bolha do chat e da barra do Chrome?"""
+    """O ponto está na página, longe do Próximo, da bolha do chat e das barras do Chrome?"""
     x, y = ponto
     topo = 300 if texto_da_barra(xml) is not None else 0
-    x1, y1, x2, y2 = BOLHA_DO_CHAT
+    x1, y1, x2, y2 = _bolha_do_chat(xml)
     return topo < y < _topo_do_proximo(xml) and not (x1 <= x <= x2 and y1 <= y <= y2)
 
 
