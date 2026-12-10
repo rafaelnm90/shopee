@@ -2703,7 +2703,8 @@ async def _disparar_mensagem(tipo, forcar=False):
             if agora_tz < limite:
                 novo_horario = min(agora_tz + timedelta(minutes=random.randint(20, 45)), limite)
                 job_id = f"job_rotina_{tipo}_intercalado_{int(agora_tz.timestamp())}"
-                scheduler.add_job(disparar_mensagem, 'date', run_date=novo_horario, args=[tipo], id=job_id, replace_existing=True)
+                scheduler.add_job(disparar_mensagem, 'date', run_date=novo_horario, args=[tipo], id=job_id, replace_existing=True,
+                                  misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
                 logger.info(f"🚦 [Intercalação] '{tipo}' adiado para {novo_horario.strftime('%H:%M')}: o último post foi texto e há {estoque_videos} vídeo(s) na fila.")
                 registro_processos.registrar("bot_mestre", processo_rotina, "adiada (intercalação)", tipo)
                 return
@@ -2732,7 +2733,8 @@ async def _disparar_mensagem(tipo, forcar=False):
                 if fim_da_janela:
                     novo_horario = min(novo_horario, fim_da_janela)
                 job_id = f"job_rotina_{tipo}_seguido_{int(agora_tz.timestamp())}"
-                scheduler.add_job(disparar_mensagem, 'date', run_date=novo_horario, args=[tipo], id=job_id, replace_existing=True)
+                scheduler.add_job(disparar_mensagem, 'date', run_date=novo_horario, args=[tipo], id=job_id, replace_existing=True,
+                                  misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
                 logger.info(f"🔀 [Assunto seguido] '{tipo}' adiado para {novo_horario.strftime('%H:%M')}: a última "
                             f"rotina do {canal_rotina} foi do mesmo assunto.")
                 registro_processos.registrar("bot_mestre", processo_rotina, "adiada (mesmo assunto em seguida)", tipo)
@@ -2744,7 +2746,8 @@ async def _disparar_mensagem(tipo, forcar=False):
         if minutos is not None and 0 <= minutos < MINUTOS_ENTRE_ROTINAS:
             novo_horario = agora_tz + timedelta(minutes=MINUTOS_ENTRE_ROTINAS - minutos + random.randint(1, 10))
             job_id = f"job_rotina_{tipo}_reagendado_{int(agora_tz.timestamp())}"
-            scheduler.add_job(disparar_mensagem, 'date', run_date=novo_horario, args=[tipo], id=job_id, replace_existing=True)
+            scheduler.add_job(disparar_mensagem, 'date', run_date=novo_horario, args=[tipo], id=job_id, replace_existing=True,
+                                  misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
             logger.info(f"⏱️ [Espaçamento] '{tipo}' adiado para {novo_horario.strftime('%H:%M')}: a última rotina do "
                         f"{canal_rotina} saiu há {minutos} min.")
             registro_processos.registrar("bot_mestre", processo_rotina, "adiada (espaçamento)", tipo)
@@ -2777,7 +2780,8 @@ async def _disparar_mensagem(tipo, forcar=False):
                     if minutos_passados < 10:
                         novo_horario = momento_bd + timedelta(minutes=random.randint(12, 25))
                         job_id = f"job_rotina_{tipo}_reagendado_{int(agora_tz.timestamp())}"
-                        scheduler.add_job(disparar_mensagem, 'date', run_date=novo_horario, args=[tipo], id=job_id, replace_existing=True)
+                        scheduler.add_job(disparar_mensagem, 'date', run_date=novo_horario, args=[tipo], id=job_id, replace_existing=True,
+                                  misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
                         registro_processos.registrar("bot_mestre", processo_rotina, "adiada (logo depois do Bom Dia)", tipo)
                         return
                         
@@ -3169,6 +3173,25 @@ def horario_da_rotina(job_id, horario, manter):
     return db.atualizar_config(CHAVE_HORARIOS_ROTINAS, alterar, {}) or horario
 
 
+# A rotina adiada (intercalação, mesmo assunto em seguida, espaçamento, logo depois do Bom Dia) é um job de data só
+# dela; a grade nova do dia (00:01, o bot ligando, a edição do painel) apaga os jobs antigos, e o adiado de hoje que
+# ainda não saiu some junto. Em 05/12/2026, a promo_principal do Viral foi adiada às 19:28 e às 19:48 e não saiu mais,
+# sem nada no registro: o checkup passa a ver quando isso acontece (ADIADA_APAGADA).
+ADIADA_APAGADA = "adiada apagada pela grade nova"
+_ID_ADIADO = re.compile(r"^job_rotina_(.+?)_(?:intercalado|reagendado|seguido)_\d+$")
+
+
+def anotar_adiamento_apagado(job, agora):
+    """O registro da rotina adiada de hoje, que ainda ia sair, apagada pela grade nova (ADIADA_APAGADA)."""
+    achado = _ID_ADIADO.match(job.id or "")
+    quando = getattr(job, "next_run_time", None)
+    if not achado or not quando or quando <= agora or quando.date() != agora.date():
+        return False
+    tipo = achado.group(1)
+    registro_processos.registrar("bot_mestre", f"rotina {rotinas.canal_da_rotina(tipo)}", ADIADA_APAGADA, tipo, ok=False)
+    return True
+
+
 def agendar_tarefas_diarias(escopo="todos", manter_horarios=False):
     """
     Sorteia os horários de rotina do dia e refaz os jobs do escopo pedido ("todos",
@@ -3214,6 +3237,7 @@ def agendar_tarefas_diarias(escopo="todos", manter_horarios=False):
             if escopo != "todos" and escopo_job != escopo:
                 continue  # de outro robô: não mexe
 
+            anotar_adiamento_apagado(job, agora_faxina)
             job.remove()
             logger.info(f"🧹 Agendamento antigo apagado da memória [{escopo_job}]: {job.id}")
 
@@ -3241,7 +3265,8 @@ def agendar_tarefas_diarias(escopo="todos", manter_horarios=False):
                 horario_candidato = agora + timedelta(minutes=5)
                 hora_sorteada, min_sorteado = horario_candidato.hour, horario_candidato.minute
                 
-            scheduler.add_job(disparar_mensagem, 'cron', hour=hora_sorteada, minute=min_sorteado, timezone=FUSO_STR, args=[tipo], id=f"job_rotina_{tipo}_0", replace_existing=True)
+            scheduler.add_job(disparar_mensagem, 'cron', hour=hora_sorteada, minute=min_sorteado, timezone=FUSO_STR, args=[tipo], id=f"job_rotina_{tipo}_0", replace_existing=True,
+                              misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
 
         # 2. Vídeos do canal principal
         agendar_fila_postagens()
@@ -3337,7 +3362,8 @@ def agendar_tarefas_diarias(escopo="todos", manter_horarios=False):
             if horario_ideal:
                 job_id = f"job_rotina_{tipo}_{indice}"
                 scheduler.add_job(disparar_mensagem, 'date', run_date=horario_da_rotina(job_id, horario_ideal, manter_horarios),
-                                  args=[tipo], id=job_id, replace_existing=True)
+                                  args=[tipo], id=job_id, replace_existing=True,
+                                  misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
                 ultimo_tipo_agendado = tipo
             else:
                 # Sem lacuna livre na janela: um horário dela que ainda vem, entre o Bom Dia e o
@@ -3355,7 +3381,8 @@ def agendar_tarefas_diarias(escopo="todos", manter_horarios=False):
                     if horario_fallback <= agora: horario_fallback = agora + timedelta(minutes=2)
                 job_id = f"job_rotina_{tipo}_{indice}"
                 scheduler.add_job(disparar_mensagem, 'date', run_date=horario_da_rotina(job_id, horario_fallback, manter_horarios),
-                                  args=[tipo], id=job_id, replace_existing=True)
+                                  args=[tipo], id=job_id, replace_existing=True,
+                                  misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
                 ultimo_tipo_agendado = tipo
 
         # 5. Datas duplas (dia == mês, ex. 9.9) dos próximos 4 dias: um aviso por turno
@@ -3372,7 +3399,8 @@ def agendar_tarefas_diarias(escopo="todos", manter_horarios=False):
                     if not horario_campanha:
                         logger.info(f"⏰ [Data Dupla] Turno '{p}' de {tipo_alerta} já passou. Ignorado hoje.")
                         continue
-                    scheduler.add_job(disparar_mensagem, 'date', run_date=horario_campanha, args=[tipo_alerta], id=f'job_campanha_{p}', replace_existing=True)
+                    scheduler.add_job(disparar_mensagem, 'date', run_date=horario_campanha, args=[tipo_alerta], id=f'job_campanha_{p}', replace_existing=True,
+                                      misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
                     logger.info(f"🗓️ [Data Dupla] Turno '{p}' marcado para "
                                 f"{horario_campanha.strftime('%d/%m às %H:%M')}.")
                 break
@@ -3470,7 +3498,8 @@ def agendar_tarefas_diarias(escopo="todos", manter_horarios=False):
                 
             job_id = f"job_rotina_{tipo}_{indice}"
             scheduler.add_job(disparar_mensagem, 'date', run_date=horario_da_rotina(job_id, horario_candidato, manter_horarios),
-                              args=[tipo], id=job_id, replace_existing=True)
+                              args=[tipo], id=job_id, replace_existing=True,
+                              misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
             ultimo_tipo_viral = tipo
 
     if escopo in ["todos", "publico"]:
@@ -3568,7 +3597,8 @@ def agendar_tarefas_diarias(escopo="todos", manter_horarios=False):
 
             job_id = f"job_rotina_{tipo}_{indice}"
             scheduler.add_job(disparar_mensagem, 'date', run_date=horario_da_rotina(job_id, horario_candidato, manter_horarios),
-                              args=[tipo], id=job_id, replace_existing=True)
+                              args=[tipo], id=job_id, replace_existing=True,
+                              misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
             ultimo_tipo_publico = tipo
 
         # 8. Datas duplas do Grupo Público: 3 turnos no dia do evento, com o prefixo
@@ -3602,7 +3632,7 @@ def agendar_tarefas_diarias(escopo="todos", manter_horarios=False):
 
                     scheduler.add_job(disparar_mensagem, 'date', run_date=horario_campanha,
                                       args=[tipo_alerta_pub], id=f'job_campanha_pub_{p}',
-                                      replace_existing=True)
+                                      replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
                     logger.info(f"🗓️ [Data Dupla Público] Turno '{p}' marcado para "
                                 f"{horario_campanha.strftime('%d/%m às %H:%M')}.")
                 break

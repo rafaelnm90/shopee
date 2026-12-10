@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 
 import rotinas
-from conftest import rodar
+from conftest import consultar, rodar
 
 ANTIGA = "rotina_antiga_publico"
 
@@ -497,3 +497,32 @@ def test_mesmo_assunto_nao_espera_outro_assunto_marcado_depois_do_fim_da_janela(
     adiado = next(quando for ident, quando in jobs.items()
                   if ident.startswith("job_rotina_promo_achadinhos_viral_seguido_"))
     assert adiado.strftime("%H:%M:%S") == "20:00:00"
+
+
+def test_rotina_adiada_apagada_pela_grade_nova_fica_no_registro_e_os_jobs_tem_folga(bm, monkeypatch, relogio):
+    # 05/12/2026: a promo_principal do Viral foi adiada às 19:28 e às 19:48 e não saiu mais, sem nada no registro. O
+    # adiamento ganha a folga dos jobs de hora (o loop ocupado na hora não o descarta), e a grade nova do dia que o
+    # apaga antes de sair fica no registro (ADIADA_APAGADA), para o checkup mostrar.
+    relogio("19:48")
+    agora = datetime.now(bm.fuso_horario)
+    hoje = agora.strftime("%Y-%m-%d")
+    _viral_ate_a_ia(bm, monkeypatch)
+    _historico(bm, hoje, {"promo_principal": ["10:00", "12:00", "15:00", "18:00"]})
+    monkeypatch.setattr(bm, "contar_videos_pendentes", lambda chat: 2)
+    monkeypatch.setattr(bm, "obter_ultimo_post", lambda chat: "texto")
+
+    async def cenario():
+        bm.scheduler.start()
+        try:
+            await bm.disparar_mensagem("promo_principal")
+            adiado = next(j for j in bm.scheduler.get_jobs() if j.id.startswith("job_rotina_promo_principal_intercalado_"))
+            folga = (adiado.misfire_grace_time, adiado.coalesce)
+            bm.agendar_tarefas_diarias("viral")
+            return folga, bm.scheduler.get_job(adiado.id)
+        finally:
+            bm.scheduler.shutdown(wait=False)
+    folga, depois = rodar(cenario())
+    assert folga == (bm.FOLGA_DOS_JOBS_DE_HORA, True) and depois is None
+    assert consultar("SELECT COUNT(*) FROM registro_processos WHERE resultado = ? AND detalhe = ?",
+                     bm.ADIADA_APAGADA, "promo_principal")[0] == 1
+
