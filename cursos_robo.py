@@ -577,8 +577,15 @@ def campo_em_foco(xml):
 # (P346 2, 30/11/2026): o "Sempre abrir PDFs baixados" marcado e o Continuar, nunca o Cancelar; o Chrome abre o
 # documento numa guia nova, por cima da aula, e o robô fecha essa guia (_fechar_o_documento_aberto). As outras janelas
 # saem pela tecla voltar, sem escolher nada.
+# E o menu que o Chrome abre quando o dedo fica parado num link ou numa imagem da página (o toque longo: Abrir em nova
+# guia, Copiar endereço do link, Baixar link...): ele cobre a página inteira, e a leitura da tela não mostra a barra de
+# endereço com ele aberto. Em 09/12/2026, das 09:21 às 16:21, ele ficou aberto por cima de uma aula com um carrossel de
+# imagens, e cada vez da gravação parou sem a barra (29 vezes). Também sai pela tecla voltar, sem escolher nada, e o
+# registro conta cada vez que ele foi achado (MENU_DO_LINK_FECHADO).
+MENU_DO_LINK = "com.android.chrome:id/context_menu_layout"
+MENU_DO_LINK_FECHADO = "menu do link fechado"
 FOLHAS_DO_CHROME = ("com.android.chrome:id/touch_to_fill", "com.android.chrome:id/bottom_sheet",
-                    "com.android.chrome:id/modal_dialog_view")
+                    "com.android.chrome:id/modal_dialog_view", MENU_DO_LINK)
 
 
 def folha_do_chrome_na_tela(xml):
@@ -599,6 +606,8 @@ def _fechar_a_folha_do_chrome(d, pausa):
     if janela_do_abrir_pdf(tela):
         return _fechar_o_documento_aberto(d, pausa)[0]
     if folha_do_chrome_na_tela(tela):
+        if MENU_DO_LINK in tela:
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, MENU_DO_LINK_FECHADO, "", ok=None)
         d.press("back")
         pausa(1)
         tela = d.dump_hierarchy()

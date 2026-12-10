@@ -2588,6 +2588,38 @@ def test_a_caixa_do_sempre_abrir_sem_o_estado_na_tela_leva_um_toque_so():
     assert sem_continuar.toques == [] and sem_continuar.teclas == ["back"]
 
 
+def test_o_menu_do_link_por_cima_da_aula_sai_pela_tecla_voltar(bm):
+    # 09/12/2026, das 09:21 às 16:21: o menu do toque longo num link (Abrir em nova guia, Copiar endereço do link,
+    # Baixar link...) ficou aberto por cima de uma aula, e cada vez da gravação parou sem achar a barra de endereço.
+    # Ele sai pela tecla voltar, sem tocar em nada dele, e o registro conta.
+    menu = ('<hierarchy><node resource-id="com.android.chrome:id/context_menu_layout" class="android.widget.FrameLayout" '
+            'package="com.android.chrome" text="" bounds="[0,120][1080,2394]">'
+            '<node resource-id="com.android.chrome:id/menu_item_text" class="android.widget.TextView" '
+            'package="com.android.chrome" text="Abrir em nova guia" bounds="[293,784][787,838]" />'
+            '<node resource-id="com.android.chrome:id/menu_item_text" class="android.widget.TextView" '
+            'package="com.android.chrome" text="Baixar link" bounds="[293,1666][787,1720]" /></node></hierarchy>')
+
+    class Celular:
+        def __init__(self):
+            self.teclas, self.toques = [], []
+
+        def dump_hierarchy(self):
+            return "<hierarchy/>" if self.teclas else menu
+
+        def press(self, tecla):
+            self.teclas.append(tecla)
+
+        def click(self, x, y):
+            self.toques.append((x, y))
+
+    assert cursos_robo.folha_do_chrome_na_tela(menu)
+    celular = Celular()
+    assert cursos_robo._fechar_a_folha_do_chrome(celular, SEM_ESPERA["pausa"]) == "<hierarchy/>"
+    assert celular.teclas == ["back"] and celular.toques == []
+    assert consultar("SELECT COUNT(*) FROM registro_processos WHERE robo = 'curso' AND resultado = ?",
+                     cursos_robo.MENU_DO_LINK_FECHADO)[0] == 1
+
+
 def test_a_janela_abrir_pdf_que_aparece_depois_tambem_e_respondida_e_a_guia_fecha():
     # A janela que só aparece depois (na leitura seguinte da página) passa pela mesma resposta: a caixa marcada, o
     # Continuar e a guia do documento fechada, com a página da aula de volta.
