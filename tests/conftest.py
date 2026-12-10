@@ -166,6 +166,11 @@ def sem_reconhecimento_de_voz(monkeypatch):
             raise RuntimeError("os testes não baixam o modelo de voz")
 
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=SemModelo))
+    # A fala que um teste ouviu não passa ao seguinte (videos.palavras_faladas guarda a de cada arquivo).
+    from collections import OrderedDict
+
+    import videos
+    monkeypatch.setattr(videos, "_falas_ouvidas", OrderedDict())
 
 
 @pytest.fixture(autouse=True)

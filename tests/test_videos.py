@@ -180,8 +180,10 @@ def test_palavras_faladas_pelo_reconhecimento_de_voz(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Modelo))
     assert videos.palavras_faladas(str(video)) == [(1.0, 1.3, "Olha"), (1.3, 1.5, "só"), (2.0, 2.6, "vestido.")]
     assert pedidos == [(videos.MODELO_DA_FALA, "cpu", "int8"), ("pt", True, True)]
-    # O vídeo que não existe, o reconhecimento que não abre e a biblioteca que falta: None.
+    # O vídeo que não existe, o reconhecimento que não abre e a biblioteca que falta: None (num arquivo ainda não
+    # ouvido: o que já foi ouvido fica guardado, test_a_fala_ouvida_fica_guardada_enquanto_o_arquivo_nao_muda).
     assert videos.palavras_faladas(str(tmp_path / "outro.mp4")) is None
+    video.write_bytes(b"outro video")
 
     class SemModelo:
         def __init__(self, *args, **kwargs):
@@ -191,6 +193,43 @@ def test_palavras_faladas_pelo_reconhecimento_de_voz(monkeypatch, tmp_path):
     assert videos.palavras_faladas(str(video)) is None
     monkeypatch.setitem(sys.modules, "faster_whisper", None)
     assert videos.palavras_faladas(str(video)) is None
+
+
+def test_a_fala_ouvida_fica_guardada_enquanto_o_arquivo_nao_muda(monkeypatch, tmp_path):
+    # A narração, a separação da voz e a edição perguntam pelo mesmo vídeo: ele é ouvido uma vez só, até mudar.
+    import sys
+    import types
+    ouvidos = []
+
+    class Modelo:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def transcribe(self, caminho, **kwargs):
+            ouvidos.append(caminho)
+            palavra = types.SimpleNamespace(start=0.5, end=0.9, word=f" palavra{len(ouvidos)}")
+            return iter([types.SimpleNamespace(words=[palavra])]), None
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Modelo))
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"video")
+    primeira = videos.palavras_faladas(str(video))
+    assert primeira == [(0.5, 0.9, "palavra1")]
+    primeira.append("mexida por quem chamou")
+    assert videos.palavras_faladas(str(video)) == [(0.5, 0.9, "palavra1")]
+    assert len(ouvidos) == 1
+    # O arquivo que muda é ouvido de novo.
+    video.write_bytes(b"video mudado")
+    assert videos.palavras_faladas(str(video)) == [(0.5, 0.9, "palavra2")]
+    # Só as últimas FALAS_GUARDADAS ficam.
+    monkeypatch.setattr(videos, "FALAS_GUARDADAS", 2)
+    for numero in range(3):
+        (tmp_path / f"{numero}.mp4").write_bytes(b"x" * (numero + 1))
+        videos.palavras_faladas(str(tmp_path / f"{numero}.mp4"))
+    assert len(videos._falas_ouvidas) == 2
+    ouvidos.clear()
+    videos.palavras_faladas(str(tmp_path / "0.mp4"))
+    assert len(ouvidos) == 1
 
 
 def test_fala_em_trechos_para_o_claude_ler_a_aula(monkeypatch, tmp_path):
