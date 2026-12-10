@@ -7071,9 +7071,11 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 pular.add((posicao, numero))
             else:
                 resultado = "pela metade" if aberta_na_gravacao else "não abriu"
-                if fim == OUTRA_PAGINA or no_video_pela_metade(fim) or sem_o_player(aberta_na_gravacao, fim):
+                if (fim == OUTRA_PAGINA or no_video_pela_metade(fim) or sem_o_player(aberta_na_gravacao, fim)
+                        or SEM_A_AULA_NA_LISTA in fim):
                     # O vídeo que não toca do início ao fim (ou que não é o da aula) fica para a noite seguinte, e a
-                    # noite segue; a videoaula cujo player não chegou, também.
+                    # noite segue; a videoaula cujo player não chegou, também, e a aula que a lista não mostra: sem
+                    # isso, a vez pararia sempre nela, e nenhuma aula depois dela seria gravada.
                     pular.add((posicao, numero))
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, resultado,
                                          f"{qual_aula(posicao, numero)}: {fim}",

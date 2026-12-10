@@ -6544,6 +6544,26 @@ def test_a_videoaula_sem_o_player_fica_para_a_noite_seguinte_e_a_noite_segue(noi
                for resultado, detalhe in _registro_das_aulas())
 
 
+def test_a_aula_que_a_lista_nao_mostra_fica_para_depois_e_a_noite_segue(noite_do_curso, monkeypatch):
+    # A aula 21 do curso 7 (10/12/2026): a lista não mostrava a aula de antes dela, e cada vez parava ali, sem gravar
+    # as seguintes. Ela fica para a vez seguinte, sem marca no mapa, e a noite segue para as outras.
+    _lista_no_mapa(4)
+    de_antes = cursos_robo._aula_de_antes_na_tela
+
+    def sem_a_2_na_lista(d, posicao, numero, *args, **opcoes):
+        if numero == 2:
+            return None, cursos_robo.SEM_A_AULA_NA_LISTA
+        return de_antes(d, posicao, numero, *args, **opcoes)
+
+    monkeypatch.setattr(cursos_robo, "_aula_de_antes_na_tela", sem_a_2_na_lista)
+    resumo = noite_do_curso(_curso_da_noite(), AjudanteNaHora())
+    assert resumo.startswith("2 aula(s) gravada(s), 2 guardada(s), 0 pela metade, 1 sem vídeo guardada(s)")
+    assert noite_do_curso.gravadas == ["Aula um", "Aula quatro"]
+    assert not {"gravada_em", "sem_video"} & set(cursos_robo.lista_do_curso(4)[1])
+    assert ("não abriu", f"curso 4, aula 2: a aula não abriu ({cursos_robo.SEM_A_AULA_NA_LISTA})") in (
+        _registro_das_aulas())
+
+
 def test_uma_serie_de_videoaulas_sem_o_player_para_a_vez():
     # O site sem os vídeos: a página abre e o player nunca chega, aula após aula. A vez para depois de algumas.
     assert cursos_robo.sem_o_player(False, f"a aula não abriu ({cursos_robo.SEM_O_PLAYER}; sem vídeo no Chrome)")
