@@ -13723,6 +13723,82 @@ def lembrar_celular_desconectado(agora=None):
     return "alertado de novo"
 
 
+# --- O celular sem conexão durante o curso ---
+
+# O curso usa o celular com a Postagem pausada (P332 1): sem ele, a gravação para, e o CELULAR DESCONECTADO avisa de
+# hora em hora como na P205 1 (em 06/12 e em 09/12/2026 o celular ficou fora mais de 17 h sem aviso). A queda curta,
+# que a gravação reconecta sozinha (cursos_robo.noite), não avisa; e o aviso fica entre as horas do dia de
+# HORAS_DO_ALERTA_NO_CURSO, porque o curso grava também de noite e nada do curso vai ao privado de madrugada. Pedido do
+# Rafael (07/12/2026): DECISOES.md, Shopee Vídeo.
+FORA_NO_CURSO = timedelta(minutes=30)
+HORAS_DO_ALERTA_NO_CURSO = (8, 22)
+COMO_VOLTAR_NO_CURSO = ("no Motorola, em Opções do desenvolvedor, ligue a Depuração por Wi-Fi (se ela já estiver ligada, "
+                        "desligue e ligue de novo). Eu acho o celular sozinho, e o curso continua de onde parou: não "
+                        "precisa tocar em nada no bot. Se ainda não der, pareie de novo em Robô Automático 🤖 → "
+                        "Celular do Robô 📱 → Parear Celular 🔗.")
+
+
+def celular_fora_no_curso(agora=None):
+    """
+    (desde, motivo) do celular que o servidor não vê há FORA_NO_CURSO, com a última reconexão falhando depois da última
+    vez em que o viu (celular_robo: visto_em e falha_em); None com ele no ar ou fora há pouco.
+    """
+    dados = celular_robo.ler()
+    visto, falha_em = dados.get("visto_em") or "", dados.get("falha_em") or ""
+    if not visto or not falha_em or falha_em <= visto:
+        return None
+    try:
+        fora = agora_br(agora).replace(tzinfo=None) - datetime.strptime(visto, "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    return (visto, dados.get("falha") or "sem o motivo") if fora >= FORA_NO_CURSO else None
+
+
+def _alerta_no_curso(desde, motivo):
+    """O texto do CELULAR DESCONECTADO durante o curso, com a hora da queda, o motivo e o caminho de volta."""
+    como = (f"{celular_robo.COMO_PAREAR}. Depois disso, o curso continua sozinho de onde parou."
+            if celular_robo.pede_pareamento(motivo) else COMO_VOLTAR_NO_CURSO)
+    return (f"{CELULAR_DESCONECTADO}\n\n📱 O celular do robô está sem conexão desde as {desde[11:16]} de "
+            f"{desde[8:10]}/{desde[5:7]} ({motivo}), e a gravação do curso parou.\n\nPara voltar: {como}\n\n"
+            f"{DE_HORA_EM_HORA}")
+
+
+def lembrar_celular_no_curso(agora=None):
+    """
+    O painel chama a cada 15 min com a Postagem pausada durante o curso (pela pausa do curso ou do Rafael). Com o celular
+    fora há FORA_NO_CURSO (celular_fora_no_curso), o CELULAR DESCONECTADO, e de novo de hora em hora, apagando o de
+    antes, só entre as HORAS_DO_ALERTA_NO_CURSO; com ele de volta depois do alerta, o CELULAR DE VOLTA, e os alertas
+    param. Na suspensão da conta, nada (o alertas.py avisa a falha do servidor, P155 1). Devolve o que fez, numa
+    palavra, ou None.
+    """
+    alerta = ler_estado().get("alerta_no_curso") or {}
+    if suspensa(ler_config(), agora):
+        return None
+    fora = celular_fora_no_curso(agora)
+    if not fora:
+        if not alerta:
+            return None
+        gravar_estado(alerta_no_curso={})
+        if not alerta.get("id"):
+            return None
+        avisar(f"{CELULAR_DE_VOLTA}\n\nO servidor achou o celular do robô de novo: a gravação do curso continua "
+               "sozinha.")
+        _anotar_alerta("celular de volta: no curso", agora=agora)
+        return "de volta"
+    inicio, fim = HORAS_DO_ALERTA_NO_CURSO
+    if not inicio <= agora_br(agora).hour < fim or not _hora_de_alertar(alerta.get("em"), agora):
+        return None
+    desde, motivo = fora
+    ident, o_de_antes = _alertar(_alerta_no_curso(desde, motivo), alerta.get("id"))
+    if not ident:
+        _anotar_alerta("celular desconectado no curso: não chegou", ok=False, agora=agora)
+        return "alerta não chegou"
+    gravar_estado(alerta_no_curso={"em": _momento(agora), "id": ident})
+    _anotar_alerta("celular desconectado no curso: " + ("de novo" if alerta.get("id") else "1º alerta"), agora=agora,
+                   detalhe=o_de_antes)
+    return "alertado"
+
+
 def rodada(treino=False, preparar=False, d=None, agora=None, saude=False, postar=None, fazer=False, de=None,
            saude_no_curso=False):
     """

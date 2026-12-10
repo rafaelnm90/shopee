@@ -5572,7 +5572,7 @@ def noite_do_curso(bm, monkeypatch, tmp_path):
                         lambda d, motivo, resultado="não abriu", passo="": casos.append((motivo, resultado)),
                         raising=False)
 
-    def rodar(site, ajudante, fim_da=lambda nome: (True, "o vídeo parou")):
+    def rodar(site, ajudante, fim_da=lambda nome: (True, "o vídeo parou"), conectado=lambda: True, reconectar=None):
         def gravar(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, duracao=None, na_aula_certa=None, **_):
             d.gravando = True
             try:
@@ -5605,7 +5605,7 @@ def noite_do_curso(bm, monkeypatch, tmp_path):
         def trava():
             yield True
         return cursos_robo.noite(conectar=lambda: site, pausa=lambda s: None, ajudante=ajudante, trava=trava,
-                                 conectado=lambda: True)
+                                 conectado=conectado, reconectar=reconectar or (lambda: (False, "fora")))
     rodar.gravadas, rodar.duracoes, rodar.casos = gravadas, duracoes, casos
     return rodar
 
@@ -5636,6 +5636,28 @@ def test_a_noite_grava_as_aulas_na_ordem_da_lista_e_nao_pula_nenhuma(noite_do_cu
     assert pasta.endswith("-c04-a003") and not cursos_robo.gravando()
     # O documento saiu do celular, e nenhum link foi tocado.
     assert site.baixados == [] and (464, 1942) not in site.toques
+
+
+def test_a_vez_reconecta_o_celular_fora_antes_de_parar(noite_do_curso):
+    # 06/12/2026: com a Postagem pausada pelo curso, ninguém reconectava o celular, e a gravação ficou parada até o
+    # Retomar Postagem, mesmo com a Depuração por Wi-Fi ligada de novo. A vez tenta pela rede antes de parar.
+    _lista_no_mapa(4)
+    site, ajudante = _curso_da_noite(), AjudanteNaHora()
+    no_ar, tentativas = iter([False] + [True] * 50), []
+    noite_do_curso(site, ajudante, conectado=lambda: next(no_ar),
+                   reconectar=lambda: tentativas.append(1) or (True, ""))
+    assert tentativas == [1] and noite_do_curso.gravadas == ["Aula um", "Aula dois", "Aula quatro"]
+    assert consultar("SELECT COUNT(*) FROM registro_processos WHERE robo = 'curso' AND processo = ? AND resultado = ?",
+                     cursos_robo.PROCESSO_DO_CELULAR_NO_CURSO, "reconectado")[0] == 1
+
+
+def test_a_vez_para_quando_o_celular_nao_volta_pela_rede(noite_do_curso):
+    _lista_no_mapa(4)
+    tentativas = []
+    resumo = noite_do_curso(_curso_da_noite(), AjudanteNaHora(), conectado=lambda: False,
+                            reconectar=lambda: tentativas.append(1) or (False, "a Depuração por Wi-Fi está desligada"))
+    assert resumo.endswith("parou: o celular desconectado") and tentativas == [1]
+    assert noite_do_curso.gravadas == []
 
 
 def test_a_aula_que_nao_cabe_no_resto_da_madrugada_fica_para_a_noite_seguinte(noite_do_curso, monkeypatch):

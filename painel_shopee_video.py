@@ -325,15 +325,30 @@ AVISO_DA_PAUSA_DO_CURSO = ("⏸️ <b>Robô da Shopee Vídeo pausado pelo curso.
 AVISO_DA_VOLTA_DO_CURSO = "▶️ <b>Curso terminado.</b> O robô da Shopee Vídeo voltou ao normal, como antes do curso."
 
 
+def pausa_no_meio_do_curso(config):
+    """
+    A pausa do Rafael (sem motivo) feita no meio do curso o dia todo: ele retomou o robô depois de o curso começar
+    (robo_retomado_em depois de pausado_pelo_curso_em) e pausou de novo. Ela vale como a do curso: o robô volta
+    sozinho quando o curso termina. Pedido do Rafael (07/12/2026): DECISOES.md, Shopee Vídeo.
+    """
+    comeco = config.get("pausado_pelo_curso_em") or ""
+    return (cursos_robo.curso_o_dia_todo() and bool(config["robo_pausado"]) and not config.get("robo_pausa_motivo")
+            and bool(comeco) and (config.get("robo_retomado_em") or "") > comeco)
+
+
 def pausa_do_curso(agora=None):
     """
     O robô pausado pelo curso o dia todo (cursos_robo.MOTIVO_DA_PAUSA) uma vez, quando ele começa, e de volta, sozinho,
     quando ele termina. A pausa fica anotada (pausado_pelo_curso_em): retomado pelo Rafael no meio do curso, o robô não é
-    pausado de novo; e a pausa dele, ou a de sem o celular, não é desfeita no fim. Devolve o aviso ao Rafael ("" sem
-    mudança).
+    pausado de novo; e a pausa dele de antes do curso, ou a de sem o celular, não é desfeita no fim. A pausa que o
+    Rafael faz no meio do curso, depois de retomar o robô nele, vale como a do curso e volta sozinha no fim
+    (pausa_no_meio_do_curso; pedido dele, 07/12/2026). Devolve o aviso ao Rafael ("" sem mudança).
     """
     config = ler_config()
     momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
+    if pausa_no_meio_do_curso(config):
+        alterar_config(robo_pausa_motivo=cursos_robo.MOTIVO_DA_PAUSA)
+        config = ler_config()
     if cursos_robo.curso_o_dia_todo() and not config.get("pausado_pelo_curso_em"):
         if config["robo_pausado"]:
             alterar_config(pausado_pelo_curso_em=momento)
@@ -399,6 +414,13 @@ async def verificar_robo():
         sem_celular = config.get("robo_pausa_motivo") == robo.MOTIVO_DA_DESCONEXAO
         if not sem_celular:
             robo.consumir_horarios(config, pular=True)
+            if cursos_robo.curso_o_dia_todo():
+                # O curso usa o celular com a Postagem pausada: sem ele, o CELULAR DESCONECTADO de hora em hora, e o
+                # CELULAR DE VOLTA (pedido do Rafael, 07/12/2026: DECISOES.md, Shopee Vídeo).
+                try:
+                    await asyncio.to_thread(robo.lembrar_celular_no_curso)
+                except Exception as e:
+                    logger.warning(f"⚠️ [Robô Shopee Vídeo] Alerta do celular no curso não saiu: {type(e).__name__}")
         else:
             # Sem o celular: o CELULAR DESCONECTADO de hora em hora, ou o CELULAR DE VOLTA quando o
             # servidor acha o celular de novo (P205 1: DECISOES.md, Shopee Vídeo).
@@ -4068,6 +4090,14 @@ async def salvar_pausa_robo(message: types.Message, state: FSMContext):
         alterar_config(robo_pausado=True, robo_pausa_motivo="")
         logger.info("✅ Robô automático da Shopee Vídeo pausado.")
         config = ler_config()
+        if pausa_no_meio_do_curso(config):
+            # No meio do curso, a pausa vale como a do curso e volta sozinha no fim (pedido do Rafael, 07/12/2026).
+            alterar_config(robo_pausa_motivo=cursos_robo.MOTIVO_DA_PAUSA)
+            await message.answer("⏸️ Robô automático <b>pausado</b>, e o celular fica só no curso. Quando o curso "
+                                 "terminar, o robô volta a postar sozinho. Enquanto isso, o modo assistente manda as "
+                                 "postagens aqui no privado.", parse_mode="HTML")
+            await mostrar_robo(message, state)
+            return
         if robo.suspensa(config):
             await message.answer(
                 "⏸️ Robô automático <b>pausado</b>. A conta de Shopee Vídeo está suspensa pela Shopee até "

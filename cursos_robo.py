@@ -6589,6 +6589,8 @@ REGISTRO_DO_CURSO = "curso"
 PROCESSO_DA_AULA = "aula do curso"
 PROCESSO_DA_NOITE = "noite do curso"
 PROCESSO_DO_AJUDANTE = "ajudante do curso"
+# O celular que a vez acha fora e volta pela rede (_reconectado).
+PROCESSO_DO_CELULAR_NO_CURSO = "celular no curso"
 PASTA_DAS_GRAVACOES = os.path.expanduser("~/shopee_video/aulas_brutas")
 # Quantas aulas que não abrem, seguidas, fazem a noite parar (o site fora, o login que caiu): a seguinte tenta de novo.
 FALHAS_SEGUIDAS = 2
@@ -6858,7 +6860,23 @@ def _aula_de_antes_na_tela(d, posicao, numero, aberta, pausa, vigiar=None):
     return ((posicao, numero - 1), "") if ok else (None, porque)
 
 
-def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
+def _reconectado(reconectar):
+    """
+    O celular que a vez acha fora tenta voltar pela rede antes de a vez parar (celular_robo.reconectar_sozinho, como a
+    rodada do robô faz): com a Postagem pausada pelo curso, ninguém mais o reconecta, e a gravação ficava parada até o
+    Retomar Postagem ▶️, mesmo com a Depuração por Wi-Fi ligada de novo (06/12/2026). O registro conta as voltas.
+    """
+    try:
+        ok, _motivo = reconectar()
+    except Exception as e:
+        print(f"celular no curso: a reconexão falhou ({type(e).__name__})")
+        return False
+    if ok:
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DO_CELULAR_NO_CURSO, "reconectado", "", ok=True)
+    return bool(ok)
+
+
+def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, reconectar=None):
     """
     A gravação de uma madrugada (P289 1 a P295 1): as aulas da vez, uma a uma, na ordem da lista de cada curso, da 1ª à
     última, curso por curso (pedido do Rafael de 24/11/2026), até a madrugada acabar, o disco encher, o robô pedir o
@@ -6883,6 +6901,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
         conectar = (lambda: ps.conectar(celular=True))
     trava = trava or celular_robo.trava
     conectado = conectado or celular_robo.conectado
+    reconectar = reconectar or celular_robo.reconectar_sozinho
     if not CURSO_EM_ANDAMENTO:
         return "sem curso por gravar"
     # Começada esta vez, o painel para de ligar outra (vez_seguinte_logo).
@@ -6924,7 +6943,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None):
                 sem_lista = curso_sem_a_lista()
                 motivo = f"o curso {sem_lista} sem a lista das aulas" if sem_lista else "nenhuma aula por gravar"
                 break
-            if not conectado():
+            if not conectado() and not _reconectado(reconectar):
                 motivo = "o celular desconectado"
                 break
             posicao, numero = da_vez
