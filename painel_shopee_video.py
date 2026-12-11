@@ -3577,6 +3577,9 @@ PASSO_A_PASSO = (
     "Para quando você resetar o celular guardado (ou trocar de celular). Faça na ordem.\n\n"
     "🔁 <b>Só reiniciou ou desligou a depuração?</b> Não precisa de tudo: ligue a "
     f"<b>Depuração por Wi-Fi</b> (passo 6) e toque em <b>{BOTAO_RECONECTAR}</b>.\n"
+    "🔒 <b>Porta fixa:</b> depois de conectado, o servidor deixa o adb do celular numa porta fixa e liga a "
+    "<b>Depuração USB</b>: a troca de Wi-Fi ainda desliga a Depuração por Wi-Fi, mas não derruba mais o robô. "
+    "Só depois de reiniciar o Motorola é preciso ligá-la de novo.\n"
     "🔑 <b>O bot disse que o celular não reconhece mais o servidor?</b> O pareamento venceu: confira o "
     "passo 6 e refaça só a Parte 2.\n\n"
     "<b>Parte 1: no celular guardado</b>\n"
@@ -3634,6 +3637,15 @@ async def texto_celular():
         conexao = f"⚠️ desconectado: toque em {BOTAO_RECONECTAR}"
     else:
         conexao = "⏳ ainda não"
+    # A porta fixa do adb (P382 1): a troca de ponto de Wi-Fi não derruba mais o celular.
+    if dados.get("porta") == celular_robo.PORTA_FIXA:
+        linha_fixa = ("✅ ligada: a troca de Wi-Fi não derruba mais o celular; só depois de reiniciar o Motorola "
+                      "ligue de novo a Depuração por Wi-Fi")
+    elif dados.get("porta_fixa_falhou_em"):
+        linha_fixa = (f"⚠️ não abriu em {_data_curta(dados['porta_fixa_falhou_em'])}; o servidor tenta de novo "
+                      "numa reconexão depois de 24 h")
+    else:
+        linha_fixa = "⏳ o servidor liga sozinho na próxima conexão"
     if prazo == 0:
         linha_prazo = f"✅ sem prazo ({html_escape(celular_robo.OPCAO_DO_PRAZO)} ligada)"
     elif prazo:
@@ -3657,6 +3669,7 @@ async def texto_celular():
             f"🌐 Na rede privada: {linha_rede}\n"
             f"🔗 Pareado: {pareado}\n"
             f"📶 Conexão: {conexao}\n"
+            f"🔒 Porta fixa: {linha_fixa}\n"
             f"⏳ Prazo do pareamento: {linha_prazo}\n\n"
             "<b>O que cada botão faz</b>\n"
             f"🔄 <b>{BOTAO_RECONECTAR}</b>: use quando aparecer \"desconectado\". O servidor acha o "

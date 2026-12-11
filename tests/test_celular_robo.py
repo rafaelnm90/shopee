@@ -22,14 +22,18 @@ def cr(monkeypatch):
 @pytest.fixture(autouse=True)
 def de_verdade(monkeypatch):
     """
-    Nos testes, a sonda do adb do celular e o teste do certificado, sem rede; os testes deles
-    recebem os de verdade (com um servidor local).
+    Nos testes, a sonda do adb do celular e o teste do certificado, sem rede, e a conexão sem
+    a porta fixa (P382 1); os testes deles recebem os de verdade (com um servidor local).
     """
     import celular_robo
     reais = {"sonda": celular_robo.adb_do_celular_responde,
-             "certificado": celular_robo.certificado_do_celular_chega}
-    monkeypatch.setattr(celular_robo, "adb_do_celular_responde", lambda ip, porta, prazo=0: True)
+             "certificado": celular_robo.certificado_do_celular_chega,
+             "fixar": celular_robo.fixar_a_porta}
+    # A porta fixa fica fechada, como num celular que ainda não a abriu (os testes dela a abrem).
+    monkeypatch.setattr(celular_robo, "adb_do_celular_responde",
+                        lambda ip, porta, prazo=0: None if porta == celular_robo.PORTA_FIXA else True)
     monkeypatch.setattr(celular_robo, "certificado_do_celular_chega", lambda ip, porta, prazo=0: None)
+    monkeypatch.setattr(celular_robo, "fixar_a_porta", lambda ip, porta, nome="celular", **_k: (True, nome))
     monkeypatch.setattr(celular_robo, "PAUSA_ENTRE_RECONEXOES", 0)
     return reais
 
@@ -1821,3 +1825,167 @@ def test_a_rodada_do_robo_desliga_o_menu_do_curso_antes_da_shopee(monkeypatch):
     robo._tela_em_pe()
     assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?",
                      robo.PROCESSO_DA_TELA) == (celular_robo.MENU_DESLIGADO, "antes da rodada do robô")
+
+
+class AdbDaPortaFixa:
+    """
+    O adb do celular para a porta fixa (P382 1): a porta da depuração (DEPURACAO) conecta; o tcpip
+    abre a porta fixa (se `abre`) e reinicia o adb do celular, e a porta da depuração muda; a
+    Depuração USB começa como `usb`.
+    """
+    DEPURACAO = 41235
+
+    def __init__(self, abre=True, usb="0"):
+        self.abre, self.usb, self.pedidos, self.reiniciou = abre, usb, [], False
+
+    def __call__(self, *partes, timeout=0):
+        self.pedidos.append(partes)
+        if partes[1] == "connect":
+            porta = int(partes[2].rsplit(":", 1)[1])
+            if (porta == 5555 and not (self.reiniciou and self.abre)) or (porta == self.DEPURACAO and self.reiniciou):
+                return 1, "failed to connect to 'x', Connection refused"
+            return 0, "connected to x"
+        if partes[1] == "disconnect":
+            return 0, ""
+        if "tcpip" in partes:
+            self.reiniciou = True
+            return 0, "restarting in TCP mode port: 5555"
+        if "get-state" in partes:
+            if self.reiniciou and partes[2].endswith(f":{self.DEPURACAO}"):
+                return 1, "error: device not found"
+            return 0, "device"
+        if "settings" in partes:
+            if "put" in partes:
+                self.usb = partes[-1]
+                return 0, ""
+            return 0, self.usb
+        return 0, {"ro.product.manufacturer": "motorola", "ro.product.model": "moto g84 5G",
+                   "ro.build.version.release": "14"}.get(partes[-1], "")
+
+
+SQL_DA_PORTA_FIXA = "SELECT resultado, detalhe FROM registro_processos WHERE processo = ? ORDER BY rowid DESC"
+
+
+def _porta_fixa_de_verdade(cr, monkeypatch, de_verdade, adb):
+    monkeypatch.setattr(cr, "fixar_a_porta", de_verdade["fixar"])
+    monkeypatch.setattr(cr, "PAUSA_DA_PORTA_FIXA", 0)
+    monkeypatch.setattr(cr.av, "_rodar", adb)
+
+
+def test_conectado_pela_depuracao_passa_a_porta_fixa_e_liga_a_depuracao_usb(cr, monkeypatch, de_verdade):
+    # P382 1: a troca de ponto de Wi-Fi desliga a Depuração por Wi-Fi, e a porta dela muda; a porta
+    # fixa fica aberta até o celular reiniciar. Sem a Depuração USB, o Android pararia o adb inteiro.
+    adb = AdbDaPortaFixa()
+    _porta_fixa_de_verdade(cr, monkeypatch, de_verdade, adb)
+    monkeypatch.setattr(cr, "adb_do_celular_responde", lambda ip, porta, prazo=0: True if adb.reiniciou else None)
+    assert cr.conectar(IP, 41235) == (True, "motorola moto g84 5G, Android 14")
+    assert cr.endereco() == f"{IP}:{cr.PORTA_FIXA}" and cr.PORTA_FIXA == 5555
+    assert ("adb", "-s", f"{IP}:41235", "tcpip", "5555") in adb.pedidos
+    assert ("adb", "disconnect", f"{IP}:41235") in adb.pedidos
+    assert ("adb", "-s", f"{IP}:5555", "shell", "settings", "put", "global", "adb_enabled", "1") in adb.pedidos
+    assert consultar(SQL_DA_PORTA_FIXA, cr.PROCESSO_DA_PORTA_FIXA) == (
+        "ligada", "aberta agora; depuração USB: ligada agora")
+    assert cr.ler()["porta_fixa_em"] and not cr.ler()["porta_fixa_falhou_em"]
+
+
+def test_porta_fixa_ja_aberta_so_conecta_sem_reiniciar_o_adb_do_celular(cr, monkeypatch, de_verdade):
+    # Com a porta fixa aberta, quem estiver usando o celular segue: nada reinicia nem muda.
+    adb = AdbDaPortaFixa(usb="1")
+    adb.reiniciou = True
+    adb.DEPURACAO = 41236
+    _porta_fixa_de_verdade(cr, monkeypatch, de_verdade, adb)
+    monkeypatch.setattr(cr, "adb_do_celular_responde", lambda ip, porta, prazo=0: True)
+    assert cr.conectar(IP, 41235)[0] and cr.endereco() == f"{IP}:5555"
+    assert not [p for p in adb.pedidos if "tcpip" in p or "put" in p]
+    assert consultar(SQL_DA_PORTA_FIXA, cr.PROCESSO_DA_PORTA_FIXA) == (
+        "ligada", "já estava aberta; depuração USB: já ligada")
+
+
+def test_porta_fixa_que_nao_abre_volta_a_porta_nova_da_depuracao_e_espera_24h(cr, monkeypatch, de_verdade):
+    # O pedido da porta fixa reinicia o adb do celular e muda a porta da depuração: sem a porta fixa, a
+    # conexão vai à porta nova, e o pedido só se repete 24 h depois.
+    from datetime import datetime, timedelta
+    adb = AdbDaPortaFixa(abre=False)
+    _porta_fixa_de_verdade(cr, monkeypatch, de_verdade, adb)
+    monkeypatch.setattr(cr, "ESPERA_DA_PORTA_FIXA", 0)
+    monkeypatch.setattr(cr, "adb_do_celular_responde", lambda ip, porta, prazo=0: None)
+    monkeypatch.setattr(cr, "portas_abertas", lambda ip: [43000])
+    assert cr.conectar(IP, 41235) == (True, "motorola moto g84 5G, Android 14")
+    assert cr.endereco() == f"{IP}:43000"
+    resultado, detalhe = consultar(SQL_DA_PORTA_FIXA, cr.PROCESSO_DA_PORTA_FIXA)
+    assert resultado == "não abriu" and detalhe.startswith("a porta fixa não conectou (") and IP not in detalhe
+    assert not cr.pode_pedir_a_porta_fixa()
+    assert cr.conectar(IP, 43000)[0] and cr.endereco() == f"{IP}:43000"
+    assert len([p for p in adb.pedidos if "tcpip" in p]) == 1
+    from fuso import fuso_horario
+    assert cr.pode_pedir_a_porta_fixa(datetime.now(fuso_horario) + timedelta(hours=25))
+
+
+def test_porta_fixa_sem_a_chave_aceita_nao_insiste(cr, monkeypatch):
+    # Cada tentativa sem a chave aceita mostraria de novo, no celular, o pedido de permissão.
+    monkeypatch.setattr(cr, "ESPERA_DA_PORTA_FIXA", 60)
+    tentativas = []
+    monkeypatch.setattr(cr, "_conectar", lambda ip, porta: tentativas.append(porta) or (
+        False, cr._motivo((1, "failed to authenticate to x"))))
+    monkeypatch.setattr(cr.av, "_rodar", lambda *partes, timeout=0: (0, ""))
+    ok, motivo = cr._esperar_a_porta_fixa(IP, pausa=lambda s: pytest.fail("não devia esperar"), relogio=lambda: 0)
+    assert not ok and cr.pede_pareamento(motivo) and tentativas == [cr.PORTA_FIXA]
+
+
+def test_reconexao_tenta_a_porta_fixa_antes_de_procurar_a_da_depuracao(cr, monkeypatch):
+    cr._gravar(ip=IP, porta=37000, pareado_em="2026-10-17 10:00:00")
+    monkeypatch.setattr(cr, "conectado", lambda: False)
+    monkeypatch.setattr(cr, "celulares_na_rede", lambda: [{"nome": "moto", "ip": IP, "online": True}])
+    monkeypatch.setattr(cr, "adb_do_celular_responde", lambda ip, porta, prazo=0: True)
+    monkeypatch.setattr(cr, "portas_abertas", lambda ip: pytest.fail("não devia procurar a porta da depuração"))
+    tentadas = []
+    monkeypatch.setattr(cr, "conectar", lambda ip, porta: tentadas.append(porta) or (
+        (True, "moto g(100)") if porta == cr.PORTA_FIXA else (False, "o celular recusou")))
+    monkeypatch.setattr(cr.av, "_rodar", lambda *partes, timeout=0: (0, ""))
+    assert cr.reconectar_sozinho() == (True, "moto g(100)")
+    assert tentadas == [37000, cr.PORTA_FIXA]
+
+
+def test_ligacao_presa_na_porta_fixa_diz_que_a_porta_fixa_ficou_aberta(cr, monkeypatch):
+    cr._gravar(ip=IP, porta=cr.PORTA_FIXA, pareado_em="2026-12-11 19:00:00", visto_em="2026-12-11 19:10:00")
+    monkeypatch.setattr(cr, "conectado", lambda: False)
+    monkeypatch.setattr(cr, "celulares_na_rede", lambda: [{"nome": "moto", "ip": IP, "online": True}])
+    monkeypatch.setattr(cr.av, "_rodar", lambda *partes, timeout=0: (0, ""))
+    monkeypatch.setattr(cr, "conectar", lambda ip, porta: (True, "moto g(100)") if porta == cr.PORTA_FIXA
+                        else pytest.fail("não devia tentar outra porta"))
+    assert cr.reconectar_sozinho() == (True, "moto g(100)")
+    assert cr.ler()["ultima_queda"]["motivo"] == cr.LIGACAO_PRESA_NA_PORTA_FIXA
+    assert cr.motivo_da_queda("2026-12-11 19:10:00", mesma_porta=True)[0] == cr.LIGACAO_PRESA
+
+
+def test_estado_mostra_a_porta_fixa_e_a_depuracao_usb_sem_o_numero(cr, monkeypatch):
+    # O log do android.yml é público: a porta fixa aparece como "a fixa", nunca o número.
+    cr._gravar(ip=IP, porta=cr.PORTA_FIXA, pareado_em="2026-12-11 19:00:00")
+    monkeypatch.setattr(cr, "celulares_na_rede", lambda: [{"nome": "moto", "ip": IP, "online": True}])
+    monkeypatch.setattr(cr, "portas_abertas", lambda ip: [])
+    monkeypatch.setattr(cr, "porta_responde", lambda ip, porta: porta == cr.PORTA_FIXA)
+    monkeypatch.setattr(cr.av, "_rodar", lambda *partes, timeout=0: (
+        (0, "1") if "adb_enabled" in partes else (0, "0") if "settings" in partes else (0, "device")))
+    linha = cr.descrever_estado()
+    assert "porta guardada: a fixa, aberta | adb: device" in linha and "depuração USB: ligada" in linha
+    assert "5555" not in linha and IP not in linha
+    cr._gravar(porta_fixa_falhou_em="2026-12-11 19:20:00")
+    assert "porta fixa: não abriu em 11/12 19:20" in cr.descrever_estado()
+
+
+def test_painel_do_celular_mostra_a_porta_fixa(bm, cr, monkeypatch, Msg, Est):
+    sv = _painel(bm, cr, monkeypatch, _rede(("moto-g84", "android", True, IP)))
+    cr._gravar(ip=IP, porta=37000, pareado_em="2026-12-11 19:00:00", modelo="moto g84")
+    monkeypatch.setattr(cr, "conectado", lambda: True)
+    monkeypatch.setattr(cr, "ler_prazo_da_autorizacao", lambda: 0)
+    tela = Msg("Celular do Robô 📱")
+    rodar(sv.celular_handler(tela, Est()))
+    assert "Porta fixa: ⏳ o servidor liga sozinho na próxima conexão" in tela.saidas[0]
+    cr._gravar(porta=cr.PORTA_FIXA)
+    tela = Msg("Celular do Robô 📱")
+    rodar(sv.celular_handler(tela, Est()))
+    assert "Porta fixa: ✅ ligada: a troca de Wi-Fi não derruba mais o celular" in tela.saidas[0]
+    assert "5555" not in tela.saidas[0]
+    passo = Msg("Passo a Passo 📖")
+    rodar(sv.passo_a_passo_handler(passo, Est()))
+    assert "Porta fixa:" in passo.saidas[0] and "Depuração USB" in passo.saidas[0]

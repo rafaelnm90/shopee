@@ -15,6 +15,9 @@ A porta da Depuração por Wi-Fi muda cada vez que ela é ligada (o celular rein
 trocou de Wi-Fi). Com ela ligada, reconectar_sozinho() acha a porta nova pela rede
 privada, sem o Rafael mandar nada; só a depuração desligada pede a mão dele, e o adb
 do celular travado (a porta abre e nada responde), que só volta reiniciando o celular.
+Conectado por ela, o servidor deixa o adb do celular também numa porta fixa, que a troca
+de ponto de Wi-Fi não fecha (fixar_a_porta, P382 1): a depuração desligada só pede a mão
+dele depois de o celular reiniciar.
 
 O Android corta o pareamento 7 dias depois de feito, a não ser que a opção OPCAO_DO_PRAZO
 (Opções do desenvolvedor) esteja ligada: aí o celular abre a ligação, mas não reconhece
@@ -64,6 +67,27 @@ COMO_PAREAR = ("pareie de novo em Celular do Robô 📱 → Parear Celular 🔗 
 PORTAS_DA_DEPURACAO = range(32768, 61000)
 # Segundos para a porta guardada responder quando conferida sozinha (a varredura usa 0,5 s).
 PRAZO_DA_PORTA_GUARDADA = 3
+# A porta fixa do adb (P382 1). O Android desliga a Depuração por Wi-Fi sozinho a cada troca de
+# ponto de Wi-Fi (na casa do Rafael, 3 pontos com o mesmo nome), e a porta dela muda cada vez que
+# ela liga. Conectado por ela, o servidor põe o adb do celular também na porta de sempre do adb
+# pela rede (o "adb tcpip"), e essa fica aberta com a Depuração por Wi-Fi desligada pela troca de
+# ponto, até o celular reiniciar: o servidor volta por ela sozinho. Vale para qualquer celular,
+# também o novo ou o resetado, depois do 1º pareamento; depois de reiniciar, o Rafael liga a
+# Depuração por Wi-Fi uma vez, e o servidor fixa a porta de novo. A Depuração USB fica ligada
+# (DEPURACAO_USB): com ela desligada, o Android para o adb inteiro quando a Depuração por Wi-Fi
+# desliga, e a porta fixa fecharia junto. O adb do celular só reinicia (o tcpip) com a porta fixa
+# fechada, numa reconexão, quando ninguém está usando o celular; com ela aberta, só conecta.
+# Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
+PORTA_FIXA = 5555
+DEPURACAO_USB = "adb_enabled"
+# Segundos esperando o adb do celular aceitar a conexão na porta fixa (ele reinicia no tcpip e pode
+# reiniciar quando a Depuração USB liga), com a pausa entre as tentativas.
+ESPERA_DA_PORTA_FIXA = 30
+PAUSA_DA_PORTA_FIXA = 3
+# A porta fixa que não abre só é pedida de novo depois disto: cada pedido reinicia o adb do celular
+# e muda a porta da Depuração por Wi-Fi.
+NOVO_PEDIDO_DA_PORTA_FIXA = timedelta(hours=24)
+PROCESSO_DA_PORTA_FIXA = "celular: porta fixa"
 # A porta pode aceitar a ligação e o adb do celular não responder nada: travou, e nem o adb do
 # servidor reiniciado nem parear de novo resolvem, só reiniciar o celular (04/11/2026: a porta
 # abria, também a nova depois de desligar e ligar a depuração, e a conexão não se completava).
@@ -118,6 +142,7 @@ MOTIVOS_DA_QUEDA = (
 )
 REINICIOU = "o celular reiniciou"
 LIGACAO_PRESA = "a ligação do adb travou (a Depuração por Wi-Fi ficou ligada)"
+LIGACAO_PRESA_NA_PORTA_FIXA = "a ligação do adb travou (a porta fixa ficou aberta)"
 SEM_O_MOTIVO = "o Android não guardou o motivo (desligada à mão, ou o registro dele já foi renovado)"
 # O registro do Android se renova em poucas horas, e numa queda longa o motivo some. Para ainda dar
 # uma pista, a volta e o estado contam quantos pontos de Wi-Fi o celular enxerga com o mesmo nome
@@ -341,7 +366,18 @@ def parear_pelo_qr(ip, senha, ja_abertas=(), espera=ESPERA_DO_QR, relogio=time.m
 
 
 def conectar(ip, porta):
-    """Conecta o adb ao celular já pareado. (True, modelo) ou (False, motivo)."""
+    """
+    Conecta o adb ao celular já pareado. (True, modelo) ou (False, motivo). Conectado pela porta
+    da Depuração por Wi-Fi, passa à porta fixa (fixar_a_porta, P382 1).
+    """
+    ok, resultado = _conectar(ip, porta)
+    if not ok or porta == PORTA_FIXA:
+        return ok, resultado
+    return fixar_a_porta(ip, porta, resultado)
+
+
+def _conectar(ip, porta):
+    """O conectar numa porta só, sem a porta fixa. (True, modelo) ou (False, motivo)."""
     if shutil.which("adb") is None:
         return False, "o adb não está instalado no servidor"
     endereco = f"{ip}:{porta}"
@@ -359,6 +395,122 @@ def conectar(ip, porta):
         nome += f", Android {versao[1].strip()}"
     _gravar(ip=ip, porta=porta, modelo=nome, conectado_em=_agora())
     return True, nome
+
+
+def pode_pedir_a_porta_fixa(agora=None):
+    """A porta fixa pode ser pedida (o tcpip)? Não até NOVO_PEDIDO_DA_PORTA_FIXA depois da que não abriu."""
+    try:
+        falhou = datetime.strptime(ler().get("porta_fixa_falhou_em") or "", "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return True
+    return (agora or datetime.now(fuso_horario)).replace(tzinfo=None) - falhou >= NOVO_PEDIDO_DA_PORTA_FIXA
+
+
+def fixar_a_porta(ip, porta, nome="celular", pausa=time.sleep, relogio=time.monotonic):
+    """
+    O adb conectado pela porta da Depuração por Wi-Fi (`porta`) passa à PORTA_FIXA (P382 1). Com a
+    porta fixa já aberta (o adb do celular responde nela), só conecta: nada reinicia. Fechada, pede
+    ao adb do celular que abra a porta fixa (o tcpip, que o reinicia e muda a porta da depuração) e
+    conecta nela, se a última que não abriu já passou de NOVO_PEDIDO_DA_PORTA_FIXA. Na porta fixa, a
+    Depuração USB fica ligada (ligar_a_depuracao_usb). Sem a porta fixa, volta à porta da depuração
+    (a nova, se ela mudou: _de_volta_a_depuracao). (True, nome do celular) ou (False, motivo); o
+    registro anota cada vez, só com palavras fixas.
+    """
+    sonda = adb_do_celular_responde(ip, PORTA_FIXA)
+    if sonda is False:
+        # Algo aceita a ligação na porta fixa e não responde como o adb: nada é pedido ao celular.
+        registro_processos.registrar("shopee_video", PROCESSO_DA_PORTA_FIXA, "não usada",
+                                     "a porta fixa aceita a ligação e não responde como o adb", ok=False)
+        return True, nome
+    if sonda is None:
+        if not pode_pedir_a_porta_fixa():
+            return True, nome
+        r = av._rodar("adb", "-s", f"{ip}:{porta}", "tcpip", str(PORTA_FIXA), timeout=20)
+        if not av._ok(r):
+            return _sem_a_porta_fixa(ip, porta, nome, "o celular não aceitou o pedido da porta fixa", pausa)
+        av._rodar("adb", "disconnect", f"{ip}:{porta}", timeout=10)
+    ok, resultado = _esperar_a_porta_fixa(ip, pausa, relogio)
+    if not ok:
+        motivo = f"a porta fixa não conectou ({resultado})"
+        if sonda:
+            # Nada reiniciou: a conexão pela porta da depuração continua, e a porta fixa fica para a
+            # próxima reconexão, sem esperar o prazo de um novo pedido.
+            registro_processos.registrar("shopee_video", PROCESSO_DA_PORTA_FIXA, "não conectou", motivo, ok=False)
+            return _de_volta_a_depuracao(ip, porta, nome)
+        return _sem_a_porta_fixa(ip, porta, nome, motivo, pausa)
+    usb = ligar_a_depuracao_usb(ip, pausa, relogio)
+    _gravar(porta_fixa_em=_agora(), porta_fixa_falhou_em="")
+    registro_processos.registrar("shopee_video", PROCESSO_DA_PORTA_FIXA, "ligada",
+                                 f"{'já estava aberta' if sonda else 'aberta agora'}; depuração USB: {usb}", ok=True)
+    return True, resultado
+
+
+def _esperar_a_porta_fixa(ip, pausa=time.sleep, relogio=time.monotonic):
+    """
+    Conecta na porta fixa, tentando de novo até ESPERA_DA_PORTA_FIXA enquanto o adb do celular
+    reinicia. Para na hora quando o celular não aceita o servidor: cada nova tentativa sem a chave
+    aceita mostraria de novo, no celular, o pedido de permissão. (ok, nome ou motivo).
+    """
+    fim = relogio() + ESPERA_DA_PORTA_FIXA
+    while True:
+        ok, resultado = _conectar(ip, PORTA_FIXA)
+        if ok or relogio() >= fim or pede_pareamento(resultado) or "não autorizou" in resultado:
+            return ok, resultado
+        av._rodar("adb", "disconnect", f"{ip}:{PORTA_FIXA}", timeout=10)
+        pausa(PAUSA_DA_PORTA_FIXA)
+
+
+def ligar_a_depuracao_usb(ip, pausa=time.sleep, relogio=time.monotonic):
+    """
+    A Depuração USB ligada no celular, pela porta fixa (P382 1): com ela desligada, o Android para o
+    adb inteiro quando a Depuração por Wi-Fi desliga, e a porta fixa fecha junto. Ligá-la pode
+    reiniciar o adb do celular, que volta na porta fixa. Devolve "já ligada", "ligada agora",
+    "não ligou" ou "não lida".
+    """
+    alvo = f"{ip}:{PORTA_FIXA}"
+    r = av._rodar("adb", "-s", alvo, "shell", "settings", "get", "global", DEPURACAO_USB, timeout=15)
+    if not av._ok(r):
+        return "não lida"
+    if r[1].strip() == "1":
+        return "já ligada"
+    av._rodar("adb", "-s", alvo, "shell", "settings", "put", "global", DEPURACAO_USB, "1", timeout=15)
+    pausa(PAUSA_DA_PORTA_FIXA)
+    ok, _resultado = _esperar_a_porta_fixa(ip, pausa, relogio)
+    confere = av._rodar("adb", "-s", alvo, "shell", "settings", "get", "global", DEPURACAO_USB, timeout=15) \
+        if ok else None
+    return "ligada agora" if av._ok(confere) and confere[1].strip() == "1" else "não ligou"
+
+
+def _sem_a_porta_fixa(ip, porta, nome, motivo, pausa=time.sleep):
+    """
+    A porta fixa pedida não abriu: o pedido espera NOVO_PEDIDO_DA_PORTA_FIXA, o registro anota o
+    motivo, e a conexão volta à porta da depuração (_de_volta_a_depuracao).
+    """
+    _gravar(porta_fixa_falhou_em=_agora())
+    registro_processos.registrar("shopee_video", PROCESSO_DA_PORTA_FIXA, "não abriu", motivo, ok=False)
+    return _de_volta_a_depuracao(ip, porta, nome)
+
+
+def _de_volta_a_depuracao(ip, porta, nome):
+    """
+    A conexão pela porta da Depuração por Wi-Fi depois da porta fixa que não deu: a mesma porta, ou,
+    com o adb do celular reiniciado pelo pedido da porta fixa, a nova que a depuração abriu.
+    (True, nome do celular) ou (False, motivo).
+    """
+    estado = av._rodar("adb", "-s", f"{ip}:{porta}", "get-state", timeout=10)
+    if av._ok(estado) and estado[1].strip() == "device":
+        _gravar(ip=ip, porta=porta, conectado_em=_agora())
+        return True, nome
+    ok, resultado = _conectar(ip, porta)
+    if ok:
+        return True, resultado
+    for nova in portas_abertas(ip):
+        if nova == porta:
+            continue
+        ok, resultado = _conectar(ip, nova)
+        if ok:
+            return True, resultado
+    return False, resultado
 
 
 def endereco():
@@ -601,7 +753,7 @@ def reconectar_sozinho():
         return False, PAREANDO_PELO_QR
     inicio = _agora()
     derrubou, travado = destravar_servidor_do_adb()
-    visto_em = ler().get("visto_em")
+    visto_em, porta_antes = ler().get("visto_em"), ler().get("porta")
     ok, resultado, mesma_porta = _reconectar()
     # Com o adb do servidor derrubado à força (aqui ou dentro da reconexão), a reconexão insiste
     # na mesma rodada, sem esperar a próxima.
@@ -613,7 +765,7 @@ def reconectar_sozinho():
     if derrubou:
         anotar_adb_travado(travado, ok)
     if ok:
-        anotar_motivo_da_queda(visto_em, mesma_porta)
+        anotar_motivo_da_queda(visto_em, mesma_porta, na_porta_fixa=porta_antes == PORTA_FIXA)
         _gravar(falha="", falha_em="")
     else:
         # O porquê da última reconexão que falhou (o motivo em palavras simples, sem o endereço)
@@ -647,6 +799,13 @@ def _reconectar():
         ok, resultado = conectar(dados["ip"], dados["porta"])
         if ok:
             return True, resultado, True
+        motivos.append(resultado)
+    if dados.get("porta") != PORTA_FIXA and adb_do_celular_responde(dados["ip"], PORTA_FIXA):
+        # A porta fixa fica aberta com a Depuração por Wi-Fi desligada pela troca de ponto (P382 1):
+        # mesmo com outra porta guardada, ela vem antes da procura, quando o adb do celular responde nela.
+        ok, resultado = conectar(dados["ip"], PORTA_FIXA)
+        if ok:
+            return True, resultado, False
         motivos.append(resultado)
     abertas = portas_abertas(dados["ip"])
     if dados.get("porta") and dados["porta"] not in abertas and porta_responde(dados["ip"], dados["porta"]):
@@ -834,11 +993,12 @@ def _duracao(segundos):
     return f"{round(segundos / 60)} min" if segundos < 7200 else f"{round(segundos / 3600)} h"
 
 
-def motivo_da_queda(visto_em, mesma_porta=False, agora=None):
+def motivo_da_queda(visto_em, mesma_porta=False, agora=None, na_porta_fixa=False):
     """
     Por que o celular tinha saído, lido nele logo depois de voltar, em palavras fixas: a ligação
-    do adb travou (voltou na mesma porta), o celular reiniciou, o motivo do Android para desligar
-    a Depuração por Wi-Fi (MOTIVOS_DA_QUEDA) ou SEM_O_MOTIVO. (motivo, detalhe só com números:
+    do adb travou (voltou na mesma porta: a da depuração ou, na_porta_fixa, a fixa), o celular
+    reiniciou, o motivo do Android para desligar a Depuração por Wi-Fi (MOTIVOS_DA_QUEDA) ou
+    SEM_O_MOTIVO. (motivo, detalhe só com números:
     quanto tempo ficou fora, há quanto tempo está ligado e, quando não reiniciou, a faixa e o
     sinal do Wi-Fi na última leitura antes da queda (anotar_wifi, de hora em hora) e na volta,
     com os pontos de Wi-Fi com o mesmo nome da rede dele)
@@ -851,7 +1011,7 @@ def motivo_da_queda(visto_em, mesma_porta=False, agora=None):
         pass
     detalhe = f"fora há {round(fora / 60)} min" if fora is not None else "sem a última vez em que foi visto"
     if mesma_porta:
-        return LIGACAO_PRESA, detalhe
+        return (LIGACAO_PRESA_NA_PORTA_FIXA if na_porta_fixa else LIGACAO_PRESA), detalhe
     ligado = ligado_ha()
     if ligado is not None:
         detalhe += f"; ligado há {round(ligado / 60)} min"
@@ -871,14 +1031,14 @@ def motivo_da_queda(visto_em, mesma_porta=False, agora=None):
     return SEM_O_MOTIVO, detalhe
 
 
-def anotar_motivo_da_queda(visto_em, mesma_porta=False, agora=None):
+def anotar_motivo_da_queda(visto_em, mesma_porta=False, agora=None, na_porta_fixa=False):
     """
     O motivo_da_queda no registro dos processos (o checkup mostra) e no banco (ultima_queda, que
     o estado e o painel mostram). Nada aqui segura a volta do celular. Devolve o motivo, ou None.
     """
     agora = agora or datetime.now(fuso_horario)
     try:
-        motivo, detalhe = motivo_da_queda(visto_em, mesma_porta, agora)
+        motivo, detalhe = motivo_da_queda(visto_em, mesma_porta, agora, na_porta_fixa)
     except Exception as e:
         motivo, detalhe = f"não lido (erro {type(e).__name__})", ""
     registro_processos.registrar("shopee_video", PROCESSO_DA_QUEDA, motivo, detalhe, ok=None, agora=agora)
@@ -1598,12 +1758,13 @@ def descrever_estado():
     """
     A ligação com o celular guardado em uma linha, para o android.yml (estado), só com
     estados e números (o log do Actions é público: nunca o endereço, a porta nem o nome):
-    se está na rede privada, se a porta guardada está aberta, o estado do adb nela,
-    quantas portas abertas o celular tem, o prazo do pareamento, há quanto tempo ele está
-    ligado e os pontos de Wi-Fi com o mesmo nome da rede dele (esses três com o celular
-    conectado), em quantas portas abertas o adb do celular responde e o caminho da rede até
-    ele (esses dois com ele desconectado: rede_ate_o_celular) e o motivo da última queda, com
-    o detalhe (ultima_queda). Só lê: não conecta nem desconecta nada.
+    se está na rede privada, se a porta guardada (a fixa ou a da depuração) está aberta, o
+    estado do adb nela, quantas portas abertas o celular tem, o prazo do pareamento, há quanto
+    tempo ele está ligado, os pontos de Wi-Fi com o mesmo nome da rede dele e a Depuração USB
+    (esses quatro com o celular conectado), em quantas portas abertas o adb do celular responde
+    e o caminho da rede até ele (esses dois com ele desconectado: rede_ate_o_celular), quando
+    a porta fixa não abriu e o motivo da última queda, com o detalhe (ultima_queda). Só lê:
+    não conecta nem desconecta nada.
     """
     dados = ler()
     if not dados.get("pareado_em") or not dados.get("ip"):
@@ -1632,15 +1793,29 @@ def descrever_estado():
     if estado == "device":
         ligado = ligado_ha()
         conectado_agora = (f" | ligado há {_duracao(ligado)}" if ligado is not None else "") + f" | {_wifi_agora()}"
+        conectado_agora += f" | depuração USB: {_depuracao_usb_agora(alvo)}"
     queda = dados.get("ultima_queda") or {}
     detalhe = f"; {queda['detalhe']}" if queda.get("detalhe") else ""
-    return (f"na rede privada: sim | porta guardada: {'aberta' if dados.get('porta') in abertas else 'fechada'} | "
+    # A porta fixa (P382 1) fica fora da procura das portas da depuração: é conferida sozinha.
+    fixa = dados.get("porta") == PORTA_FIXA
+    aberta = porta_responde(dados["ip"], PORTA_FIXA) if fixa else dados.get("porta") in abertas
+    falhou = dados.get("porta_fixa_falhou_em") or ""
+    falhou = f" | porta fixa: não abriu em {falhou[8:10]}/{falhou[5:7]} {falhou[11:16]}" if falhou else ""
+    return (f"na rede privada: sim | porta guardada: {'a fixa, ' if fixa else ''}{'aberta' if aberta else 'fechada'} | "
             f"adb: {estado} | portas abertas no celular: {len(abertas)}{sonda} | "
-            f"prazo do pareamento: {descrever_prazo(prazo)}{conectado_agora}"
+            f"prazo do pareamento: {descrever_prazo(prazo)}{conectado_agora}{falhou}"
             + (f" | última queda: {queda['motivo']}{detalhe} (voltou em {queda['voltou_em'][8:10]}/"
                f"{queda['voltou_em'][5:7]} {queda['voltou_em'][11:16]})"
                if queda.get("motivo") and queda.get("voltou_em") else "")
             + falha)
+
+
+def _depuracao_usb_agora(alvo):
+    """A Depuração USB no celular conectado, em uma palavra: "ligada", "desligada" ou "não lida". Só lê."""
+    r = av._rodar("adb", "-s", alvo, "shell", "settings", "get", "global", DEPURACAO_USB, timeout=15)
+    if not av._ok(r):
+        return "não lida"
+    return {"1": "ligada", "0": "desligada"}.get(r[1].strip(), "não lida")
 
 
 def ocupado():
