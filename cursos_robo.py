@@ -3150,9 +3150,10 @@ QUALIDADE_DA_TELA = 80
 ESPERA_DA_ROLAGEM = 1.5
 BAIXO_DA_TELA = 2394
 BOLHA_DO_CHAT = (884, 1999, 1039, 2157)
-# A barra de baixo do Chrome (o início, a nova guia, as guias e o menu), nova no Chrome 158 e desligada pelo explorar
-# em 10/12/2026, em Configurações → Aparência → Barra de ferramentas: à vista, a página termina acima dela, e a bolha do
-# chat e o Próximo do site sobem junto. Se ela voltar (uma atualização do Chrome), nenhum toque nem arrasto cai nela.
+# A barra de baixo do Chrome 158 (o início, a nova guia, as guias e o menu), que já aparecia nas gravações de 04/12/2026
+# e foi desligada pelo explorar em 10/12/2026, em Configurações → Aparência → Barra de ferramentas: à vista, a página
+# termina acima dela, e a bolha do chat e o Próximo do site sobem junto. Se ela voltar (uma atualização do Chrome),
+# nenhum toque nem arrasto cai nela.
 ID_DA_BARRA_DE_BAIXO = "bottom_app_bar_container"
 AVISOS_DO_CHROME = ("message", "snackbar", "infobar")
 ESPERA_DO_AVISO = 15
@@ -6670,8 +6671,9 @@ SEM_O_MUDO = "o celular não ficou mudo antes de abrir a aula"
 PROCESSO_DA_TELA = "tela do celular"
 SEM_A_TELA_EM_PE = "a tela do celular não ficou em pé"
 ESPERA_DA_TELA_EM_PE = 2
-# A versão do Chrome do celular vai ao registro quando muda, só os números (10/12/2026: a atualização para o Chrome 158
-# trouxe a barra de baixo e mudou a página da aula, e a gravação parou sem nada que dissesse que o Chrome tinha mudado).
+# A versão do Chrome do celular vai ao registro quando muda, só os números: em 10/12/2026, com a gravação parada, a dúvida
+# era se o Chrome tinha se atualizado e mudado a tela (não tinha: a versão era a mesma desde novembro), e nada no
+# registro dizia. A próxima mudança de tela fica ligada logo a uma atualização, ou descartada como causa.
 PROCESSO_DO_CHROME = "Chrome do celular"
 VERSAO_DO_CHROME = re.compile(r"\d+(?:\.\d+){1,4}")
 
