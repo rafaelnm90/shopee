@@ -5884,6 +5884,73 @@ def test_o_mapa_das_aulas_pela_lista_na_ordem_e_o_check_do_claude(bm):
     assert "curso 1: sem a lista das aulas" in cursos_robo.resumo_do_mapa()
 
 
+def test_sem_aula_nova_as_regravacoes_da_p379_voltam_a_fila_uma_vez_so(bm, monkeypatch):
+    # P379 1 (11/12/2026): depois da última aula nova guardada, as aulas das regravações voltam à fila como no refazer,
+    # na ordem dos cursos, e a vez segue nelas; uma vez só.
+    import registro_processos
+    monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 5))
+    monkeypatch.setattr(cursos_robo, "REGRAVAR_DEPOIS_DO_CURSO", {4: "1-2", 5: "2"})
+    _lista_no_mapa(4)
+    _lista_no_mapa(5)
+    cursos_robo.conferir_as_aulas(4, range(1, 5))
+    cursos_robo.conferir_as_aulas(5, range(1, 4))
+    # Com aula nova por gravar, ela vem antes, e nada volta à fila.
+    assert cursos_robo.aula_por_gravar() == (5, 4)
+    assert cursos_robo.regravacoes_na_fila() == 0 and not bm.db.ler_config(cursos_robo.CHAVE_DAS_REGRAVACOES, {})
+    # A última aula nova guardada, ainda sem o check: as regravações voltam à fila.
+    cursos_robo.anotar_a_aula_gravada(5, 4)
+    assert cursos_robo.aula_por_gravar() == (4, 1)
+    lista4, lista5 = cursos_robo.lista_do_curso(4), cursos_robo.lista_do_curso(5)
+    assert [bool(aula.get("vista_em")) for aula in lista4] == [False, False, True, True]
+    assert not lista5[1].get("vista_em") and lista5[0].get("vista_em") and lista5[3].get("gravada_em")
+    assert bm.db.ler_config(cursos_robo.CHAVE_DAS_REGRAVACOES, {})["aulas"] == 3
+    assert [(linha[2], linha[3]) for linha in registro_processos.sequencia(
+        "curso", cursos_robo.PROCESSO_DAS_REGRAVACOES, "2000-01-01 00:00:00")] == [("na fila", "3 aula(s)")]
+    # Gravadas as regravações, nada volta de novo.
+    for posicao, numero in ((4, 1), (4, 2), (5, 2)):
+        cursos_robo.anotar_a_aula_gravada(posicao, numero)
+    assert cursos_robo.aula_por_gravar() is None and cursos_robo.regravacoes_na_fila() == 0
+    assert cursos_robo.lista_do_curso(4)[0].get("gravada_em")
+
+
+def test_as_regravacoes_esperam_a_lista_de_todo_curso_e_o_curso_em_andamento(bm, monkeypatch):
+    monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 5))
+    monkeypatch.setattr(cursos_robo, "REGRAVAR_DEPOIS_DO_CURSO", {4: "1-2"})
+    _lista_no_mapa(4)
+    cursos_robo.conferir_as_aulas(4, range(1, 5))
+    # O curso 5 sem a lista: a noite para nele, e nada volta à fila.
+    assert cursos_robo.curso_sem_a_lista() == 5
+    assert cursos_robo.aula_por_gravar() is None and cursos_robo.regravacoes_na_fila() == 0
+    _lista_no_mapa(5)
+    cursos_robo.conferir_as_aulas(5, range(1, 5))
+    # Com o curso terminado (o robô de volta), nada volta à fila.
+    monkeypatch.setattr(cursos_robo, "CURSO_EM_ANDAMENTO", False)
+    assert cursos_robo.regravacoes_na_fila() == 0 and cursos_robo.lista_do_curso(4)[0].get("vista_em")
+    monkeypatch.setattr(cursos_robo, "CURSO_EM_ANDAMENTO", True)
+    assert cursos_robo.regravacoes_na_fila() == 2
+
+
+def test_a_noite_comeca_nas_regravacoes_quando_acabam_as_aulas_novas(bm, monkeypatch):
+    monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4,))
+    monkeypatch.setattr(cursos_robo, "REGRAVAR_DEPOIS_DO_CURSO", {4: "3"})
+    monkeypatch.setattr(cursos_robo, "na_madrugada", lambda config, agora=None: True)
+    monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 20)
+    _lista_no_mapa(4)
+    cursos_robo.conferir_as_aulas(4, range(1, 5))
+    assert cursos_robo.pode_comecar_a_noite() and cursos_robo.proxima_aula() == (4, 3)
+
+
+def test_as_regravacoes_sao_as_156_das_notas_perdidas_e_as_163_de_outras_plataformas_do_curso_7():
+    numeros = cursos_robo.numeros_das_aulas(
+        ";".join(f"{curso}:{faixas}" for curso, faixas in cursos_robo.REGRAVAR_DEPOIS_DO_CURSO.items()))
+    # P379 1: as 156 da P354 1; P378 2 e P380 1: as 115 e as 48 do curso 7 (fora as 2 do fim da semana 4).
+    assert sum(len(numeros[curso]) for curso in (4, 5, 1, 2)) == 156 and len(numeros[7]) == 163
+    assert not {90, 91, 132, 133, 165, 166, 217, 218} & numeros[7] and {80, 134, 164, 219, 225, 250} <= numeros[7]
+    # Na ordem dos cursos, as 156 das notas perdidas vêm antes das de outras plataformas.
+    ordem = cursos_robo.ORDEM_DOS_CURSOS
+    assert max(ordem.index(curso) for curso in (4, 5, 1, 2)) < ordem.index(7)
+
+
 def test_os_numeros_da_conferencia_so_em_numeros():
     assert cursos_robo.numeros_das_aulas("4:15,16;5:2-4") == {4: {15, 16}, 5: {2, 3, 4}}
     assert cursos_robo.numeros_das_aulas(" 1: 3 - 5 , 9 ; ") == {1: {3, 4, 5, 9}}

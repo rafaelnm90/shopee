@@ -461,6 +461,7 @@ SEM_META = {
     ("bot_mestre", "pausa automática"),
     ("curso", "aula do curso"), ("curso", "noite do curso"), ("curso", "tela do celular"),
     ("curso", "ajudante do curso"), ("curso", "celular no curso"), ("curso", "Chrome do celular"),
+    ("curso", "regravações depois do curso"),
     ("shopee_video", "saúde do dia no curso"),
     ("bot_mestre", "relatório semanal de vendas"),
     ("bot_mestre", "postagem "), ("bot_mestre", "rotina "),
