@@ -6658,6 +6658,28 @@ SEM_O_MUDO = "o celular não ficou mudo antes de abrir a aula"
 PROCESSO_DA_TELA = "tela do celular"
 SEM_A_TELA_EM_PE = "a tela do celular não ficou em pé"
 ESPERA_DA_TELA_EM_PE = 2
+# A versão do Chrome do celular vai ao registro quando muda, só os números (10/12/2026: a atualização para o Chrome 158
+# trouxe a barra de baixo e mudou a página da aula, e a gravação parou sem nada que dissesse que o Chrome tinha mudado).
+PROCESSO_DO_CHROME = "Chrome do celular"
+VERSAO_DO_CHROME = re.compile(r"\d+(?:\.\d+){1,4}")
+
+
+def anotar_a_versao_do_chrome(d, versao=None):
+    """
+    A versão do Chrome lida no celular, anotada na noite (chave da noite) e no registro só quando é nova: a 1ª lida e
+    cada atualização, com a de antes. Devolve a versão lida, ou None sem a leitura.
+    """
+    if versao is None:
+        import casos_robo
+        versao = casos_robo.versao_do_app(d, PACOTE_DO_CHROME)
+    if not versao or not VERSAO_DO_CHROME.fullmatch(versao):
+        return None
+    antes = estado_da_noite().get("versao_do_chrome")
+    if versao != antes:
+        _anotar(versao_do_chrome=versao)
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DO_CHROME, "atualizado" if antes else "versão lida",
+                                     f"{antes} para {versao}" if antes else versao, ok=True)
+    return versao
 
 
 def guardar_o_caso(d, motivo, resultado="não abriu", passo="abrir a aula"):
@@ -7020,6 +7042,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, escondidas, "por cima da tela",
                                                  ok=escondidas == celular_robo.ESCONDIDAS)
                 menu_do_curso(d, pausa)
+                anotar_a_versao_do_chrome(d)
                 if VIDEO_DEITADO and pausar_o_que_toca(d, pausa) and em_tela_cheia(d.dump_hierarchy()):
                     # O vídeo de antes ficou em tela cheia (a noite que parou no meio dele): sem a barra do Chrome e a
                     # lista das aulas, a aula da vez não abriria (P336 1). Pausado, o player mostra o botão de sair.

@@ -5200,6 +5200,25 @@ def test_com_a_barra_de_baixo_do_chrome_a_pagina_termina_acima_dela():
     assert not cursos_robo._livre_para_tocar(com_a_barra, (950, 1900))
 
 
+def test_a_versao_do_chrome_vai_ao_registro_so_quando_muda(bm):
+    # 10/12/2026: a atualização para o Chrome 158 mudou a página da aula, e nada no registro dizia que o Chrome tinha
+    # mudado. A 1ª versão lida e cada atualização vão ao registro, só com os números.
+    import registro_processos
+
+    def anotados():
+        return [(resultado, detalhe) for _momento, _processo, resultado, detalhe, _origem
+                in registro_processos.sequencia("curso", cursos_robo.PROCESSO_DO_CHROME, "2000-01-01")]
+
+    assert cursos_robo.anotar_a_versao_do_chrome(None, "157.0.7900.12") == "157.0.7900.12"
+    assert cursos_robo.anotar_a_versao_do_chrome(None, "157.0.7900.12") == "157.0.7900.12"
+    assert cursos_robo.anotar_a_versao_do_chrome(None, "158.0.8127.107") == "158.0.8127.107"
+    assert anotados() == [("versão lida", "157.0.7900.12"), ("atualizado", "157.0.7900.12 para 158.0.8127.107")]
+    # Sem a leitura, ou com algo que não é só número, nada muda.
+    assert cursos_robo.anotar_a_versao_do_chrome(None, "") is None
+    assert cursos_robo.anotar_a_versao_do_chrome(None, "158 beta") is None
+    assert cursos_robo.estado_da_noite()["versao_do_chrome"] == "158.0.8127.107" and len(anotados()) == 2
+
+
 def test_o_lado_pela_ordem_dos_modulos_na_caixa():
     lista = [{"modulo": modulo, "nome": aula} for modulo, aulas in MODULOS_FECHADOS for aula, _tempo in aulas]
     janela = (0, 1000, 1080, 2000)
