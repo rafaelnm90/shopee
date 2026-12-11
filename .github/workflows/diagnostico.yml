@@ -157,6 +157,25 @@ jobs:
             done
             R=$(sqlite3 -readonly -separator ' | ' banco_dados.db "SELECT 'sinal: ' || COALESCE(NULLIF(json_extract(valor, '\$.sinal_em'), ''), '-'), 'fim da vez: ' || COALESCE(json_extract(valor, '\$.fim_da_vez'), '-'), 'seguinte logo: ' || COALESCE(json_extract(valor, '\$.seguinte_logo'), '-'), 'entre as aulas: ' || COALESCE(NULLIF(json_extract(valor, '\$.entre_as_aulas_em'), ''), '-'), 'pedido: ' || COALESCE(json_extract(valor, '\$.pedido_em'), '-') || ' por ' || COALESCE(json_extract(valor, '\$.pedido_por'), '-'), 'problema da leitura em: ' || COALESCE(json_extract(valor, '\$.problema_da_leitura_em'), '-') FROM configuracoes WHERE chave = 'curso_gravacao'" 2>/dev/null)
             echo "estado da noite: ${R:-?}"
+            # O ciclo de cada unidade nas últimas 24 h, pelas linhas do próprio systemd, só com a hora e
+            # a palavra fixa dele (nunca o caminho nem o nome de um processo): a vez que some sem o
+            # registro do fim (11/12/2026, de 05:12 a 06:13) mostra aqui se saiu sozinha, se foi parada
+            # ou se morreu por um sinal.
+            for U in curso-noite curso-ajudante; do
+              C=$(sudo -n journalctl -u "$U.service" --since "24 hours ago" -o short-iso -q 2>/dev/null \
+                | grep " systemd\[1\]: " \
+                | sed -nE 's/^[0-9-]+T([0-9]{2}:[0-9]{2}):[0-9]{2}[^ ]* [^ ]+ systemd\[1\]: (.*)$/\1 \2/p' \
+                | sed -nE \
+                    -e 's/^([0-9:]+) Started .*/\1 ligada/p' \
+                    -e 's/^([0-9:]+) Stopping .*/\1 parada pedida/p' \
+                    -e 's/^([0-9:]+) [a-z-]+\.service: Main process exited, code=([a-z]+), status=[0-9]+\/([A-Z]+).*/\1 saiu (\2, \3)/p' \
+                    -e 's/^([0-9:]+) [a-z-]+\.service: Deactivated successfully.*/\1 desativada/p' \
+                    -e "s/^([0-9:]+) [a-z-]+\.service: Failed with result '([a-z-]+)'.*/\1 falhou (\2)/p" \
+                    -e 's/^([0-9:]+) [a-z-]+\.service: Service reached runtime time limit.*/\1 passou do tempo máximo/p' \
+                    -e 's/^([0-9:]+) [a-z-]+\.service: Killing process [0-9]+ .* with signal SIG([A-Z]+).*/\1 processo morto (\2)/p' \
+                | tail -40 | paste -sd ';' | sed 's/;/; /g')
+              echo "ciclo da unidade $U (24 h): ${C:-nada}"
+            done
             echo "últimas linhas do registro do curso:"
             sqlite3 -readonly -separator ' | ' banco_dados.db "SELECT momento, processo, resultado, substr(COALESCE(detalhe, ''), 1, 110) FROM registro_processos WHERE robo = 'curso' ORDER BY momento DESC LIMIT 12" 2>/dev/null | sed 's/^/   /'
 

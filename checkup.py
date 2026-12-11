@@ -228,18 +228,25 @@ def ler_journal(servico):
 REINICIO_AUTOMATICO = "reinício automático"
 MORTO_AO_PARAR = "não parou no tempo e foi morto"
 TERMINOU_COM_FALHA = "terminou com falha"
+SAIU = "o processo saiu"
 EVENTOS_DO_SYSTEMD = (
     (re.compile(r"Scheduled restart job"), REINICIO_AUTOMATICO),
     (re.compile(r"State 'stop-sigterm' timed out"), MORTO_AO_PARAR),
-    (re.compile(r"Main process exited, code=(\w+), status=(\w+)/(\w+)"), "o processo saiu ({0}, {2})"),
+    (re.compile(r"Main process exited, code=(\w+), status=(\w+)/(\w+)"), SAIU + " ({0}, {2})"),
     (re.compile(r"Failed with result '([\w-]+)'"), TERMINOU_COM_FALHA + " ({0})"),
 )
 # A saída normal de uma parada pedida (deploy, painel) não conta.
 SAIDAS_NORMAIS = {"SUCCESS", "TERM"}
+# A vez do curso só acaba sozinha: nenhum código a para por um sinal (o deploy, não; ela para entre as aulas pelo
+# código novo). A que sai pelo TERM foi parada de fora, no meio de uma aula.
+SAIDAS_NORMAIS_DO_CURSO = {"SUCCESS"}
 
 
-def eventos_do_systemd(linhas):
-    """[(HH:MM, evento)] das linhas do journal em short-iso que o systemd escreveu sobre o robô."""
+def eventos_do_systemd(linhas, normais=SAIDAS_NORMAIS):
+    """
+    [(HH:MM, evento)] das linhas do journal em short-iso que o systemd escreveu sobre o robô. normais: as saídas do
+    processo que não contam (SAIDAS_NORMAIS; nas vezes do curso, SAIDAS_NORMAIS_DO_CURSO).
+    """
     eventos = []
     for linha in linhas:
         if " systemd[1]: " not in linha:
@@ -249,19 +256,19 @@ def eventos_do_systemd(linhas):
             achado = padrao.search(mensagem)
             if not achado:
                 continue
-            if texto.startswith("o processo saiu") and achado.group(3) in SAIDAS_NORMAIS:
+            if texto.startswith(SAIU) and achado.group(3) in normais:
                 break
             eventos.append((linha[11:16], texto.format(*achado.groups())))
             break
     return eventos
 
 
-def ler_eventos_do_systemd(servico):
+def ler_eventos_do_systemd(servico, normais=SAIDAS_NORMAIS):
     """Os eventos do systemd do serviço nas últimas 24 h, na hora de Brasília."""
     r = subprocess.run(["sudo", "-n", "journalctl", "-u", f"{servico}.service", "--since", "24 hours ago",
                         "-o", "short-iso", "-q"], capture_output=True, text=True, timeout=180,
                        env={**os.environ, "TZ": "America/Sao_Paulo"})
-    return eventos_do_systemd(r.stdout.splitlines())
+    return eventos_do_systemd(r.stdout.splitlines(), normais)
 
 
 def inicios_de_hoje(linhas):
@@ -2330,11 +2337,12 @@ def pontos_de_atencao(erros, logs, filas, robo_sv, baixados, backup, agora=None,
         if mortos:
             pontos.append(f"{servico}: não parou no tempo ao ser parado e o systemd o matou {mortos} vez(es)")
         if servico in UNIDADES_DOS_LOGS:
-            # A vez do curso que caiu: o serviço que cai volta pelo systemd (as quedas), e a vez, não.
-            falhas = [hora for hora, evento in r.get("eventos", ()) if evento.startswith(TERMINOU_COM_FALHA)]
-            if falhas:
-                pontos.append(f"{servico}: a unidade terminou com falha {len(falhas)} vez(es) em 24 h "
-                              f"(a última às {falhas[-1]})")
+            # A vez do curso que caiu ou foi parada de fora: o serviço que cai volta pelo systemd (as quedas), e a
+            # vez, não. Cada saída fora do normal tem a linha do processo que saiu (SAIDAS_NORMAIS_DO_CURSO).
+            saidas = [hora for hora, evento in r.get("eventos", ()) if evento.startswith(SAIU)]
+            if saidas:
+                pontos.append(f"{servico}: a unidade saiu no meio {len(saidas)} vez(es) em 24 h "
+                              f"(a última às {saidas[-1]})")
         # Rastro só de antes do último início (o deploy trouxe o código novo) não cobra:
         # a seção do log mostra quantos vieram depois.
         depois = r.get("rastros_depois", r["rastros"])
@@ -2536,9 +2544,14 @@ def main():
         if servico == "downloader_bot":
             linhas_baixador = linhas
         r = logs[servico] = resumo_do_log(linhas, modelos)
-        if servico not in LOGS_POR_NOME or servico in UNIDADES_DOS_LOGS:
+        if servico in UNIDADES_DOS_LOGS:
             try:
-                r["eventos"] = ler_eventos_do_systemd(UNIDADES_DOS_LOGS.get(servico, servico))
+                r["eventos"] = ler_eventos_do_systemd(UNIDADES_DOS_LOGS[servico], SAIDAS_NORMAIS_DO_CURSO)
+            except Exception as e:
+                print(f"   systemd: sem os eventos ({type(e).__name__})")
+        elif servico not in LOGS_POR_NOME:
+            try:
+                r["eventos"] = ler_eventos_do_systemd(servico)
             except Exception as e:
                 print(f"   systemd: sem os eventos ({type(e).__name__})")
         print(f"{servico}: {len(linhas)} linha(s) | inícios {r['inicios']} | quedas {r['quedas']} | "

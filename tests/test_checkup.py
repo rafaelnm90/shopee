@@ -123,6 +123,9 @@ def test_queda_e_so_o_reinicio_automatico_e_o_systemd_diz_o_que_foi():
                        ("22:11", "terminou com falha (timeout)"), ("03:15", "o processo saiu (exited, FAILURE)"),
                        ("03:15", "terminou com falha (exit-code)"), ("03:15", checkup.REINICIO_AUTOMATICO)]
     assert "secreto" not in str(eventos)
+    # Na vez do curso, que só acaba sozinha, a saída pelo TERM (parada de fora, no meio de uma aula) conta.
+    do_curso = checkup.eventos_do_systemd(linhas, checkup.SAIDAS_NORMAIS_DO_CURSO)
+    assert ("23:00", "o processo saiu (killed, TERM)") in do_curso and len(do_curso) == len(eventos) + 1
     logs = {"bot_mestre_bot": {"quedas": 0, "rastros": 0, "erros": 0, "avisos": 0, "problemas": [],
                                "eventos": eventos[:3]}}
     pontos = checkup.pontos_de_atencao([], logs, {}, {"ativo": False, "vencidos": 0, "salvos": 0, "ruins": []},
@@ -712,7 +715,7 @@ def test_saida_completa_sem_dado_privado(monkeypatch, capsys):
     _erro(1, "buscador_produtos (produto secreto): falhou")
     monkeypatch.setattr(checkup, "ler_journal", lambda servico: [
         "2026-10-23 10:00:00.123 -0300 - ❌ [Métricas] Falha na coleta diária: conteúdo secreto"])
-    monkeypatch.setattr(checkup, "ler_eventos_do_systemd", lambda servico: [
+    monkeypatch.setattr(checkup, "ler_eventos_do_systemd", lambda servico, normais=None: [
         ("22:09", checkup.MORTO_AO_PARAR)] if servico == "bot_mestre_bot" else [])
     monkeypatch.setattr(checkup.backup_dados, "ultimo_backup", lambda: None)
     # A informação que espera o Vi ✅ aparece só pelo código (o Claude tira da lista dele a que já foi vista).
@@ -743,21 +746,26 @@ def test_o_log_das_vezes_do_curso_e_lido_e_a_vez_que_terminou_com_falha_vira_pon
     monkeypatch.setattr(checkup, "ler_journal", lambda servico: rastro if servico == "curso_noite" else [])
     unidades = []
 
-    def eventos(servico):
-        unidades.append(servico)
+    def eventos(servico, normais=checkup.SAIDAS_NORMAIS):
+        unidades.append((servico, normais))
         if servico != "curso-noite":
             return []
-        return [("06:05", "o processo saiu (exited, FAILURE)"), ("06:05", "terminou com falha (exit-code)")]
+        return [("06:05", "o processo saiu (killed, TERM)")]
 
     monkeypatch.setattr(checkup, "ler_eventos_do_systemd", eventos)
     monkeypatch.setattr(checkup.backup_dados, "ultimo_backup", lambda: None)
     checkup.main()
     saida = capsys.readouterr().out
-    assert "curso-noite" in unidades and "curso-ajudante" in unidades and "robo_shopee_video" not in unidades
+    # As vezes do curso, pela unidade, com o TERM fora do normal; os serviços, como sempre; a rodada do robô, sem.
+    assert ("curso-noite", checkup.SAIDAS_NORMAIS_DO_CURSO) in unidades
+    assert ("curso-ajudante", checkup.SAIDAS_NORMAIS_DO_CURSO) in unidades
+    assert ("bot_mestre_bot", checkup.SAIDAS_NORMAIS) in unidades
+    assert not any(servico == "robo_shopee_video" for servico, _normais in unidades)
     assert "curso_noite: 4 linha(s) | inícios 0 | quedas 0 | rastros 1" in saida
     assert "KeyError em cursos_robo.py:7300 (noite)" in saida
-    assert "curso_noite: a unidade terminou com falha 1 vez(es) em 24 h (a última às 06:05)" in saida
-    assert "curso_ajudante: a unidade terminou com falha" not in saida
+    assert "   systemd: 06:05 o processo saiu (killed, TERM)" in saida
+    assert "curso_noite: a unidade saiu no meio 1 vez(es) em 24 h (a última às 06:05)" in saida
+    assert "curso_ajudante: a unidade saiu no meio" not in saida
     assert "secreto" not in saida
 
 
