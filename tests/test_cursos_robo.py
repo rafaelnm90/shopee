@@ -151,7 +151,7 @@ def test_problema_da_gravacao_preta_ou_muda():
     baixo = dict(boa, som=-61.5)
     assert cursos_robo.problema(baixo, palavras=180) == ""
     assert cursos_robo.problema(baixo) == cursos_robo.problema(baixo, palavras=0) == "o som saiu mudo"
-    # P373 1 (11/12/2026): a escura com a fala ouvida serve (a aula 21 do curso 7: um encontro com a tela compartilhada
+    # P373 1 (10/12/2026): a escura com a fala ouvida serve (a aula 21 do curso 7: um encontro com a tela compartilhada
     # pequena no meio do preto, brilho 6, 2.951 palavras em 20 min); o preto puro (0) e a escura sem fala, não.
     escura = {"segundos": 1215, "tem_som": True, "som": -47.3, "brilho": 6}
     assert cursos_robo.problema(escura, palavras=2951) == ""
@@ -5769,7 +5769,7 @@ def test_a_conferencia_das_gravacoes_aponta_o_que_refazer_e_o_que_olhar(bm, monk
 
 
 def test_as_escuras_com_fala_recusadas_antes_ficam_como_gravadas(bm, monkeypatch, tmp_path):
-    # P373 1 (11/12/2026): a aula 21 do curso 7 foi recusada como preta 80 vezes (brilho 6, com a fala inteira). No
+    # P373 1 (10/12/2026): a aula 21 do curso 7 foi recusada como preta 80 vezes (brilho 6, com a fala inteira). No
     # começo da vez, a gravação mais nova da aula que a regra de agora aceita fica como a da aula, as outras recusadas
     # como pretas saem do servidor, e a aula fica como gravada; a aula já gravada não muda.
     import json

@@ -74,7 +74,7 @@ MAXIMO_NO_EXPLORAR = 180
 QUADROS_PARA_O_CLAUDE = 40
 # Abaixo disto, na média de 0 a 255 de alguns quadros pequenos, a imagem saiu escura.
 BRILHO_DO_PRETO = 8
-# A escura não é a preta (P373 1, 11/12/2026): o encontro gravado com a tela compartilhada pequena no meio de um quadro
+# A escura não é a preta (P373 1, 10/12/2026): o encontro gravado com a tela compartilhada pequena no meio de um quadro
 # preto (a aula 21 do curso 7) dá brilho 6 em toda gravação, com a fala inteira. A escura, de brilho 1 para cima, com a
 # fala ouvida (pelo menos PALAVRAS_DA_ESCURA por minuto) serve; só o preto puro (0), do player que não deixa gravar a
 # imagem, e a escura sem fala continuam sendo a imagem preta, que para a vez.
