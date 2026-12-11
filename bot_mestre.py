@@ -17013,6 +17013,32 @@ def _faixa_preco(oferta):
     return f"{formatar_brl(minimo)} a {formatar_brl(maximo)}"
 
 
+def detalhes_da_oferta(oferta):
+    """A linha embaixo do nome no Buscador: a faixa de preço, a nota, os vendidos e o desconto (de 5% para cima)."""
+    try:
+        taxa = int(oferta.get("priceDiscountRate") or 0)
+    except (TypeError, ValueError):
+        taxa = 0
+    try:
+        nota = float(oferta.get("ratingStar") or 0)
+    except (TypeError, ValueError):
+        nota = 0
+    try:
+        vendas = int(float(oferta.get("sales") or 0))
+    except (TypeError, ValueError):
+        vendas = 0
+
+    faixa = _faixa_preco(oferta)
+    detalhes = [faixa] if faixa else []
+    if nota:
+        detalhes.append(f"⭐ {nota:.1f}")
+    if vendas:
+        detalhes.append(f"{vendas:,} vendidos".replace(",", "."))
+    if taxa and taxa >= 5:
+        detalhes.append(f"-{taxa}%")
+    return "  ·  ".join(detalhes)
+
+
 def escolher_destaques(ofertas):
     """Devolve (lista de (rótulo, oferta), menor_preco, maior_preco).
 
@@ -17074,30 +17100,11 @@ async def montar_resposta_busca(termo, ofertas, total_bruto):
 
     for rotulo, oferta in escolhas:
         nome = oferta.get("productName", "Produto")
-        try:
-            taxa = int(oferta.get("priceDiscountRate") or 0)
-        except (TypeError, ValueError):
-            taxa = 0
-        try:
-            nota = float(oferta.get("ratingStar") or 0)
-        except (TypeError, ValueError):
-            nota = 0
-        vendas = int(oferta.get("sales") or 0)
-
         link = await converter_link_shopee(oferta.get("productLink"), api_shopee.ETIQUETA_BUSCA)
-
-        faixa = _faixa_preco(oferta)
-        detalhes = [faixa] if faixa else []
-        if nota:
-            detalhes.append(f"⭐ {nota:.1f}")
-        if vendas:
-            detalhes.append(f"{vendas:,} vendidos".replace(",", "."))
-        if taxa and taxa >= 5:
-            detalhes.append(f"-{taxa}%")
 
         linhas.append(rotulo)
         linhas.append(f"<a href='{link}'>{limpar_nome_produto(nome)}</a>")
-        linhas.append("  ·  ".join(detalhes))
+        linhas.append(detalhes_da_oferta(oferta))
         linhas.append("")
 
     if menor and maior and maior > menor:
@@ -17106,6 +17113,63 @@ async def montar_resposta_busca(termo, ofertas, total_bruto):
         linhas.append(f"<i>Entre as opções que separei, os preços vão de {formatar_brl(menor)} a {formatar_brl(maior)}.</i>")
 
     return "\n".join(linhas)
+
+
+def texto_do_link_colado(link, dados):
+    """
+    A resposta ao link da Shopee colado no tópico: o mesmo produto, com o link de afiliado no nome e a linha
+    de preço, nota e vendidos, como cada opção da busca. Sem os dados do produto (página que não é produto,
+    como loja, categoria ou cupons, ou a API sem resposta), só o link da mesma página.
+    """
+    if dados and dados.get("productName"):
+        linhas = ["🔗 <b>Produto que você mandou</b>\n",
+                  f"<a href='{link}'>{limpar_nome_produto(dados.get('productName'))}</a>"]
+        detalhes = detalhes_da_oferta(dados)
+        if detalhes:
+            linhas.append(detalhes)
+        return "\n".join(linhas)
+    return f"🔗 <b>Link que você mandou</b>\n\n<a href='{link}'>Abrir na Shopee</a>"
+
+
+async def responder_link_colado(message, link_colado):
+    """
+    O link da Shopee que o membro cola no tópico do Buscador volta como o mesmo produto (ou a mesma página),
+    com o link de afiliado e a etiqueta da busca, em vez de virar palavras de busca (P375 1). O link curto
+    é aberto antes, para o link novo levar ao produto. Sem a conversão, a resposta é a falha que some com a
+    pergunta, nunca o link que o membro colou (que pode ser de outro afiliado). True se o link foi entregue.
+    """
+    # Decisão do Rafael (P375 1): DECISOES.md, Buscador de produtos.
+    procurando = await message.reply("🔗 Gerando o seu link...")
+    try:
+        destino = await api_shopee.link_para_converter(link_colado)
+        convertido = await converter_link_shopee(destino, api_shopee.ETIQUETA_BUSCA)
+        if not convertido or convertido in (destino, link_colado):
+            await procurando.edit_text(
+                "😕 Não consegui gerar o link desse produto agora.\n\n"
+                f"<i>Tente de novo daqui a pouco. Esta tentativa some em {BUSCA_MINUTOS_APAGAR_FALHA} minutos.</i>",
+                parse_mode="HTML"
+            )
+            criar_task(_apagar_busca_falha(message.chat.id, [procurando.message_id, message.message_id]))
+            logger.warning(f"⚠️ [Busca] Link colado sem conversão ({api_shopee.tipo_de_link(destino)}).")
+            return False
+        dados = await api_shopee.dados_do_produto(destino)
+        await procurando.edit_text(texto_do_link_colado(convertido, dados), parse_mode="HTML",
+                                   disable_web_page_preview=True)
+        logger.info(f"✅ [Busca] Link colado entregue ({api_shopee.tipo_de_link(destino)}).")
+        return True
+    except Exception as e:
+        logger.error(f"❌ [Busca] Falha no link colado: {type(e).__name__}")
+        registrar_erro_json(f"buscador_produtos (link colado): {e}", origem="bot_mestre.py")
+        try:
+            await procurando.edit_text(
+                f"⚠️ Deu problema ao gerar o link. Tente de novo em alguns instantes.\n\n"
+                f"<i>Esta tentativa some em {BUSCA_MINUTOS_APAGAR_FALHA} minutos.</i>",
+                parse_mode="HTML"
+            )
+            criar_task(_apagar_busca_falha(message.chat.id, [procurando.message_id, message.message_id]))
+        except Exception:
+            pass
+        return False
 
 
 TEXTO_PAINEL_BUSCA = (
@@ -17252,6 +17316,17 @@ async def buscador_produtos(message: types.Message):
             try: await aviso.delete()
             except Exception: pass
             return
+
+    # O link da Shopee colado volta como o mesmo produto, com o link de afiliado (P375 1). O log não
+    # guarda o link, só que veio um.
+    link_colado = links_shopee.primeiro_link(termo, links_shopee.PADRAO_LINK_QUALQUER)
+    if link_colado:
+        logger.info(f"🔗 [Busca] {user_id} colou um link da Shopee.")
+        if await responder_link_colado(message, link_colado):
+            if user_id != ADMIN_ID:
+                registrar_busca(user_id)
+            agendar_painel_busca()
+        return
 
     logger.info(f"🔎 [Busca] {user_id} procurando: '{termo}'")
     procurando = await message.reply("🔎 Procurando na Shopee...")

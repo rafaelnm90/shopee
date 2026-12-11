@@ -247,6 +247,7 @@ As regras de PR, CI, merge e avisos estão no `CLAUDE.md`, em "Como trabalhamos"
 ## Buscador de produtos
 
 - **03/10/2026:** o `/painelbusca` publica o mesmo painel automático: um painel só, rastreado, e o antigo é apagado ao recriar. O texto diz "a faixa de preço das opções que separei".
+- **11/12/2026:** ideia do curso (uma aluna converteu para uma cliente o link do produto que ela já tinha escolhido, e a venda rendeu boa comissão). Perguntado (P375) se o link da Shopee colado no tópico do Buscador, que virava palavras de busca e não voltava o mesmo produto, passa a voltar o mesmo produto em link de afiliado (as opções eram converter o link colado, a recomendada; converter e mostrar mais 3 parecidas; ou deixar como estava), respondeu **"P375 1"**. **Regra:** a mensagem do tópico com um link da Shopee (o curto, o do site ou o de um vídeo) volta com o mesmo produto, o link de afiliado do Rafael com a etiqueta `busca` no nome dele e a linha de preço, nota e vendidos, como cada opção da busca (`responder_link_colado`, `texto_do_link_colado`, `api_shopee.dados_do_produto`); o link curto é aberto antes, para o link novo levar ao produto, e a página que não é produto (loja, categoria, cupons) volta com o link de afiliado da mesma página. Sem a conversão, a resposta é a falha que some em 3 minutos com a pergunta, nunca o link que o membro colou (que pode ser de outro afiliado). O link entregue conta no limite diário de buscas do membro, como a busca que dá resultado; o log diz só que veio um link e o tipo da página.
 
 ## Parceiros
 
