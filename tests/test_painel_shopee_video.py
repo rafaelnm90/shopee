@@ -1878,6 +1878,8 @@ def test_a_gravacao_do_curso_liga_numa_unidade_propria_so_na_hora_dela(bm, monke
     assert rodar(sv.ligar_a_noite_do_curso())
     criar = next(partes for partes in pedidos if "systemd-run" in partes)
     assert "--unit=curso-noite" in criar and "--property=Nice=10" in criar and criar[-2:] == (sv.CURSOS, "noite")
+    # O nome no journal, pelo qual o checkup lê o log de cada vez (checkup.LOGS_POR_NOME).
+    assert "--property=SyslogIdentifier=curso_noite" in criar
     # Já rodando, não liga outra; fora da hora dela, nem pergunta ao systemd.
     pedidos.clear()
     _comandos(sv, monkeypatch, voltas_ativa=1)

@@ -730,6 +730,37 @@ def test_saida_completa_sem_dado_privado(monkeypatch, capsys):
     assert "Backup: nenhum" in saida
 
 
+def test_o_log_das_vezes_do_curso_e_lido_e_a_vez_que_terminou_com_falha_vira_ponto(monkeypatch, capsys):
+    # 11/12/2026: a vez do curso de 05:12 parou no meio de uma aula sem o registro do fim, e o checkup não lia o log
+    # dela. O log de cada vez é lido pelo nome no journal, e os eventos do systemd pela unidade de nome fixo.
+    assert {"curso_noite", "curso_ajudante"} <= set(checkup.LOGS_POR_NOME)
+    assert checkup.UNIDADES_DOS_LOGS == {"curso_noite": "curso-noite", "curso_ajudante": "curso-ajudante"}
+    _filas_de_teste()
+    rastro = ["Traceback (most recent call last):",
+              '  File "/home/ubuntu/shopee/cursos_robo.py", line 7300, in noite',
+              "    x = dados['chave']",
+              "KeyError: 'conteúdo secreto'"]
+    monkeypatch.setattr(checkup, "ler_journal", lambda servico: rastro if servico == "curso_noite" else [])
+    unidades = []
+
+    def eventos(servico):
+        unidades.append(servico)
+        if servico != "curso-noite":
+            return []
+        return [("06:05", "o processo saiu (exited, FAILURE)"), ("06:05", "terminou com falha (exit-code)")]
+
+    monkeypatch.setattr(checkup, "ler_eventos_do_systemd", eventos)
+    monkeypatch.setattr(checkup.backup_dados, "ultimo_backup", lambda: None)
+    checkup.main()
+    saida = capsys.readouterr().out
+    assert "curso-noite" in unidades and "curso-ajudante" in unidades and "robo_shopee_video" not in unidades
+    assert "curso_noite: 4 linha(s) | inícios 0 | quedas 0 | rastros 1" in saida
+    assert "KeyError em cursos_robo.py:7300 (noite)" in saida
+    assert "curso_noite: a unidade terminou com falha 1 vez(es) em 24 h (a última às 06:05)" in saida
+    assert "curso_ajudante: a unidade terminou com falha" not in saida
+    assert "secreto" not in saida
+
+
 def test_rotinas_espacamento_assunto_seguido_e_o_configurado():
     db.salvar_config("config_rotina", {
         "incentivo": {"inicio": 10, "fim": 20, "frequencia": 2},

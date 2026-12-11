@@ -191,8 +191,9 @@ async def _rodar_fora_do_bot(argumentos):
 
 # A gravação do curso de madrugada (P289 1 a P295 1) roda numa unidade própria do systemd, ligada pelo agendador do
 # robô: o nome fixo nunca deixa duas ao mesmo tempo, a prioridade baixa (Nice) não pesa no servidor, e ela acaba
-# sozinha às 3h45 (o tempo máximo da unidade é a madrugada mais longa e a leitura da última aula). Log: curso_noite.
-UNIDADE_DO_CURSO = "curso-noite"
+# sozinha às 3h45 (o tempo máximo da unidade é a madrugada mais longa e a leitura da última aula). O nome dela e o do
+# log ficam no cursos_robo, de onde o checkup lê o log de cada vez.
+UNIDADE_DO_CURSO = cursos_robo.UNIDADE_DA_NOITE
 CURSOS = os.path.join(os.path.dirname(ROBO), "cursos_robo.py")
 MAXIMO_DA_NOITE = 7 * 60 * 60
 
@@ -206,7 +207,8 @@ async def ligar_a_noite_do_curso():
     criada = await _comando(
         "sudo", "-n", "systemd-run", f"--unit={UNIDADE_DO_CURSO}", "--collect", "--quiet",
         f"--uid={os.getuid()}", f"--working-directory={os.path.dirname(ROBO)}",
-        f"--property=RuntimeMaxSec={MAXIMO_DA_NOITE}", "--property=Nice=10", "--property=SyslogIdentifier=curso_noite",
+        f"--property=RuntimeMaxSec={MAXIMO_DA_NOITE}", "--property=Nice=10",
+        f"--property=SyslogIdentifier={cursos_robo.NOME_DA_NOITE_NO_LOG}",
         "--setenv=PYTHONUNBUFFERED=1", sys.executable, CURSOS, "noite")
     registro_processos.registrar("curso", "noite do curso", "ligada" if criada == 0 else "não ligou", ok=criada == 0)
     return criada == 0
