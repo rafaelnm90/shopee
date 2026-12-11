@@ -644,6 +644,21 @@ async def preco_do_anuncio(link):
     return preco if preco > 0 else None
 
 
+async def dados_do_produto(link):
+    """
+    O nome, o preço (a faixa, de priceMin a priceMax), a nota, os vendidos e o desconto do anúncio a que o link
+    leva, pela API de afiliado, no formato das ofertas da busca: o Buscador do Grupo Público mostra o produto do
+    link que o membro colou (P375 1). O link curto vem já aberto (link_para_converter). None quando o link não
+    leva a um produto ou a API não o acha ou não responde.
+    """
+    produto = produto_do_link(link)
+    if not produto:
+        return None
+    loja, item = produto.rsplit("/", 2)[-2:]
+    _, no = await _consultar_um_produto(loja, item, "productName priceMin priceMax ratingStar sales priceDiscountRate")
+    return no or None
+
+
 async def testar_chaves_afiliado(link_teste, app_id, app_secret):
     """
     Testa um par App ID + Secret convertendo `link_teste` e devolve (ok, motivo).
