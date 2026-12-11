@@ -5687,7 +5687,7 @@ def test_a_conferencia_das_gravacoes_aponta_o_que_refazer_e_o_que_olhar(bm, monk
     # linha só, com quantas foram; a noite não a marcou como gravada, e ela fica fora do refazer (já volta sozinha).
     for minuto in ("14:00", "16:00"):
         pasta(f"20261206-{minuto.replace(':', '')}00-c05-a002", curso=5, aula=2, gravada_em=f"2026-12-06 {minuto}:00",
-              segundos=622, palavras=1500, som=-19.5, folhas=0, problema="a imagem saiu preta")
+              segundos=622, palavras=1500, som=-19.5, brilho=0, folhas=0, problema="a imagem saiu preta")
 
     feito = cursos_robo.checar_as_gravacoes("2026-12-05")
     assert feito["cursos"] == {4: {"aulas": 3, "pastas": 4, "ok": 1, "refazer": 1, "olhar": 1},
@@ -5703,7 +5703,7 @@ def test_a_conferencia_das_gravacoes_aponta_o_que_refazer_e_o_que_olhar(bm, monk
             "600 s da lista; fala: 900 palavra(s)") in saida
     assert "Para olhar: curso 4, aula 4 (vídeo, gravada 06/12 12:00): quase sem fala (2 palavra(s) em 2 min)" in saida
     assert ("Para refazer: curso 5, aula 2 (vídeo, 2 gravações, a última 06/12 16:00): a imagem saiu preta; sem as "
-            "fotos da tela; 622 s de 600 s da lista; fala: 1500 palavra(s); som: -19.5 LUFS\n") in saida
+            "fotos da tela; 622 s de 600 s da lista; fala: 1500 palavra(s); som: -19.5 LUFS; brilho: 0 de 255\n") in saida
     assert "A noite passou sem gravar: curso 4, aula 3 (a última tentativa: não abriu: sem o Chrome)" in saida
     assert "Gravada sem a pasta no servidor: curso 5, aula 1 (gravada 06/12 13:00)" in saida
     assert saida.rstrip().endswith("Para refazer pelo cursos_robo.yml: 4:2;5:1")

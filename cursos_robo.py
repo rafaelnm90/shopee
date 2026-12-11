@@ -7292,7 +7292,8 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
     """
     A conferência das gravações guardadas no servidor desde o momento (AAAA-MM-DD, ou tudo), só em números, por aula:
     {"cursos": {curso: {"aulas", "pastas", "ok", REFAZER, OLHAR}}, "suspeitas": [{"curso", "aula", "tipo",
-    "gravada_em", "segundos", "da_lista", "suspeitas": [(o que fazer, porquê)], "vezes", "palavras", "som"}],
+    "gravada_em", "segundos", "da_lista", "suspeitas": [(o que fazer, porquê)], "vezes", "palavras", "som",
+    "brilho"}],
     "buracos": [(curso, aula, a última tentativa)], "sem_pasta": [(curso, aula, gravada_em)]}. As pastas da mesma aula
     contam pelo tipo (o vídeo e a página dele): a gravação que serve vale pelas tentativas de antes que não serviram, e,
     sem nenhuma que sirva, vale a mais nova, com quantas foram (vezes). Os buracos: as aulas antes da última gravada de
@@ -7333,7 +7334,8 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
                 resultado["suspeitas"].append({
                     "curso": posicao, "aula": numero, "tipo": tipo, "gravada_em": gravada_em,
                     "segundos": info.get("segundos"), "da_lista": da_lista, "suspeitas": suspeitas,
-                    "vezes": 1 if servem else len(avaliadas), "palavras": info.get("palavras"), "som": info.get("som")})
+                    "vezes": 1 if servem else len(avaliadas), "palavras": info.get("palavras"), "som": info.get("som"),
+                    "brilho": info.get("brilho")})
         contas[REFAZER if REFAZER in fazeres else OLHAR if OLHAR in fazeres else "ok"] += 1
     linhas = registro_processos.sequencia(REGISTRO_DO_CURSO, PROCESSO_DA_AULA,
                                           _texto(_agora(agora) - timedelta(days=3)))
@@ -7396,6 +7398,9 @@ def _checar(desde):
             numeros_da_aula.append(f"fala: {achado['palavras']} palavra(s)")
         if achado["som"] is not None:
             numeros_da_aula.append(f"som: {achado['som']} LUFS")
+        if achado["brilho"] is not None:
+            # O preto puro (0) é o do player que não deixa gravar a imagem; 1 a BRILHO_DO_PRETO, o vídeo escuro.
+            numeros_da_aula.append(f"brilho: {achado['brilho']} de 255")
         vezes = f"{achado['vezes']} gravações, a última " if achado["vezes"] > 1 else "gravada "
         print(f"Para {fazer}: curso {posicao}, aula {numero} ({achado['tipo']}, {vezes}"
               f"{_quando(achado['gravada_em'])}): {'; '.join(porque for _f, porque in suspeitas)}"
