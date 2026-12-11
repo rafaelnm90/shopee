@@ -25,10 +25,11 @@ from datetime import datetime, timedelta, timezone
 
 BRASILIA = timezone(timedelta(hours=-3))
 PASTA_DO_HISTORICO = os.path.expanduser("~/.claude/projects/-home-user-shopee")
-# O que entra na conversa sem ser do Rafael: avisos do sistema, tarefas, subagentes e o resumo.
+# O que entra na conversa sem ser do Rafael: avisos do sistema, tarefas, subagentes e o resumo. O aviso
+# do ambiente sobre o GitHub entra na fila com o texto cru e chega embrulhado, por isso vai pelo começo.
 NAO_SAO_DELE = ("<task-notification>", "<system-reminder>", "<agent-message", "[SYSTEM NOTIFICATION",
                 "This session is being continued", "<local-command", "<command-name>", "Caveat:", "<wake",
-                "[Request interrupted")
+                "[Request interrupted", "The built-in GitHub MCP server has been retired")
 # A mensagem da fila chega ao histórico alguns milissegundos antes ou depois do registro dela.
 FOLGA_DA_ENTREGA = timedelta(seconds=5)
 LETRAS_POR_MENSAGEM = 600
