@@ -146,6 +146,20 @@ jobs:
             N=$(sqlite3 -readonly banco_dados.db "SELECT COUNT(*) FROM admins_mudancas WHERE avisado = 0" 2>/dev/null || echo "?")
             echo "Mudanças de admins esperando aviso: $N"
 
+            # A gravação do curso (cursos_robo.py): as unidades da vez e do ajudante, o estado da noite
+            # e as últimas linhas do registro do curso. Só estados, horários e os textos fixos do código
+            # (o curso e a aula em números): a vez que fica de pé sem gravar nem anotar nada aparece aqui.
+            echo ""
+            echo "== Curso agora"
+            for U in curso-noite curso-ajudante; do
+              R=$(systemctl show "$U" -p ActiveState -p SubState -p ActiveEnterTimestamp -p ExecMainStartTimestamp 2>/dev/null | tr '\n' ' ')
+              echo "unidade $U: ${R:-?}"
+            done
+            R=$(sqlite3 -readonly -separator ' | ' banco_dados.db "SELECT 'sinal: ' || COALESCE(NULLIF(json_extract(valor, '\$.sinal_em'), ''), '-'), 'fim da vez: ' || COALESCE(json_extract(valor, '\$.fim_da_vez'), '-'), 'seguinte logo: ' || COALESCE(json_extract(valor, '\$.seguinte_logo'), '-'), 'entre as aulas: ' || COALESCE(NULLIF(json_extract(valor, '\$.entre_as_aulas_em'), ''), '-'), 'pedido: ' || COALESCE(json_extract(valor, '\$.pedido_em'), '-') || ' por ' || COALESCE(json_extract(valor, '\$.pedido_por'), '-'), 'problema da leitura em: ' || COALESCE(json_extract(valor, '\$.problema_da_leitura_em'), '-') FROM configuracoes WHERE chave = 'curso_gravacao'" 2>/dev/null)
+            echo "estado da noite: ${R:-?}"
+            echo "últimas linhas do registro do curso:"
+            sqlite3 -readonly -separator ' | ' banco_dados.db "SELECT momento, processo, resultado, substr(COALESCE(detalhe, ''), 1, 110) FROM registro_processos WHERE robo = 'curso' ORDER BY momento DESC LIMIT 12" 2>/dev/null | sed 's/^/   /'
+
             # Os erros graves (alertas.py): cada um vai na hora para o privado do Rafael, uma
             # vez (e de novo depois de 6 h, se continuar). Aqui só os rótulos fixos; o Claude
             # lê esta seção nas retomadas e corrige (pedido do Rafael, P12).
