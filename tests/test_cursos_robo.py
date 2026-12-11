@@ -5200,6 +5200,25 @@ def test_com_a_barra_de_baixo_do_chrome_a_pagina_termina_acima_dela():
     assert not cursos_robo._livre_para_tocar(com_a_barra, (950, 1900))
 
 
+def test_a_versao_do_chrome_vai_ao_registro_so_quando_muda(bm):
+    # 10/12/2026: a atualização para o Chrome 158 mudou a página da aula, e nada no registro dizia que o Chrome tinha
+    # mudado. A 1ª versão lida e cada atualização vão ao registro, só com os números.
+    import registro_processos
+
+    def anotados():
+        return [(resultado, detalhe) for _momento, _processo, resultado, detalhe, _origem
+                in registro_processos.sequencia("curso", cursos_robo.PROCESSO_DO_CHROME, "2000-01-01")]
+
+    assert cursos_robo.anotar_a_versao_do_chrome(None, "157.0.7900.12") == "157.0.7900.12"
+    assert cursos_robo.anotar_a_versao_do_chrome(None, "157.0.7900.12") == "157.0.7900.12"
+    assert cursos_robo.anotar_a_versao_do_chrome(None, "158.0.8127.107") == "158.0.8127.107"
+    assert anotados() == [("versão lida", "157.0.7900.12"), ("atualizado", "157.0.7900.12 para 158.0.8127.107")]
+    # Sem a leitura, ou com algo que não é só número, nada muda.
+    assert cursos_robo.anotar_a_versao_do_chrome(None, "") is None
+    assert cursos_robo.anotar_a_versao_do_chrome(None, "158 beta") is None
+    assert cursos_robo.estado_da_noite()["versao_do_chrome"] == "158.0.8127.107" and len(anotados()) == 2
+
+
 def test_o_lado_pela_ordem_dos_modulos_na_caixa():
     lista = [{"modulo": modulo, "nome": aula} for modulo, aulas in MODULOS_FECHADOS for aula, _tempo in aulas]
     janela = (0, 1000, 1080, 2000)
@@ -5664,23 +5683,34 @@ def test_a_conferencia_das_gravacoes_aponta_o_que_refazer_e_o_que_olhar(bm, monk
                                  ok=False)
     # A aula 1 do curso 5, gravada no mapa, sem a pasta no servidor: refazer.
     cursos_robo.anotar_a_aula_gravada(5, 1, _br("2026-12-06 13:00"))
+    # A aula 2 do curso 5, preta nas duas vezes, com a fala e o som (a aula 21 do curso 7, em 10/12/2026, 80 vezes): uma
+    # linha só, com quantas foram; a noite não a marcou como gravada, e ela fica fora do refazer (já volta sozinha).
+    for minuto in ("14:00", "16:00"):
+        pasta(f"20261206-{minuto.replace(':', '')}00-c05-a002", curso=5, aula=2, gravada_em=f"2026-12-06 {minuto}:00",
+              segundos=622, palavras=1500, som=-19.5, brilho=0, folhas=0, problema="a imagem saiu preta")
 
     feito = cursos_robo.checar_as_gravacoes("2026-12-05")
-    assert feito["cursos"] == {4: {"guardadas": 4, "ok": 2, "refazer": 1, "olhar": 1}}
+    assert feito["cursos"] == {4: {"aulas": 3, "pastas": 4, "ok": 1, "refazer": 1, "olhar": 1},
+                               5: {"aulas": 1, "pastas": 2, "ok": 0, "refazer": 1, "olhar": 0}}
     assert feito["buracos"] == [(4, 3, "não abriu: sem o Chrome")]
     assert feito["sem_pasta"] == [(5, 1, "2026-12-06 13:00:00")]
     assert cursos_robo.main(["aulas", "checar", "2026-12-05"]) == 0
     saida = capsys.readouterr().out
-    assert saida.startswith("Gravações conferidas desde 2026-12-05: 4 aula(s) guardada(s) no servidor\n"
-                            "curso 4: 4 guardada(s): 2 ok, 1 para refazer, 1 para olhar\n")
+    assert saida.startswith("Gravações conferidas desde 2026-12-05: 4 aula(s) em 6 pasta(s) no servidor\n"
+                            "curso 4: 3 aula(s) em 4 pasta(s): 1 ok, 1 para refazer, 1 para olhar\n"
+                            "curso 5: 1 aula(s) em 2 pasta(s): 0 ok, 1 para refazer, 0 para olhar\n")
     assert ("Para refazer: curso 4, aula 2 (vídeo, gravada 06/12 11:00): mais curta que a lista (50%); 300 s de "
-            "600 s da lista") in saida
+            "600 s da lista; fala: 900 palavra(s)") in saida
     assert "Para olhar: curso 4, aula 4 (vídeo, gravada 06/12 12:00): quase sem fala (2 palavra(s) em 2 min)" in saida
+    assert ("Para refazer: curso 5, aula 2 (vídeo, 2 gravações, a última 06/12 16:00): a imagem saiu preta; sem as "
+            "fotos da tela; 622 s de 600 s da lista; fala: 1500 palavra(s); som: -19.5 LUFS; brilho: 0 de 255\n") in saida
     assert "A noite passou sem gravar: curso 4, aula 3 (a última tentativa: não abriu: sem o Chrome)" in saida
     assert "Gravada sem a pasta no servidor: curso 5, aula 1 (gravada 06/12 13:00)" in saida
     assert saida.rstrip().endswith("Para refazer pelo cursos_robo.yml: 4:2;5:1")
-    # Sem a data, todas as guardadas (a preta de 01/12 também); a data fora do formato não confere nada.
-    assert cursos_robo.checar_as_gravacoes()["cursos"][4] == {"guardadas": 5, "ok": 2, "refazer": 2, "olhar": 1}
+    # Sem a data, todas as guardadas: a preta de 01/12 da aula 1 não conta, porque a de 06/12 serve; a data fora do
+    # formato não confere nada.
+    assert cursos_robo.checar_as_gravacoes()["cursos"][4] == {"aulas": 3, "pastas": 5, "ok": 1, "refazer": 1,
+                                                              "olhar": 1}
     assert cursos_robo.main(["aulas", "checar", "6/12"]) == 2
     # O workflow manda ao servidor só a data (números e hífens).
     with open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "cursos_robo.yml"),
@@ -5693,7 +5723,10 @@ def test_as_suspeitas_de_cada_gravacao_pelos_numeros():
     lista = 600
     assert cursos_robo.suspeitas_da_gravacao({"segundos": 590, "palavras": 900, "folhas": 9}, lista) == []
     assert cursos_robo.suspeitas_da_gravacao({"segundos": 700, "palavras": 900, "folhas": 9}, lista) == [
-        ("refazer", "mais longa que a lista (117%)")]
+        ("olhar", "mais longa que a lista (117%)")]
+    # O gravador liga antes do vídeo e para depois dele (uns 25 s a mais em toda aula): na aula curta, não conta.
+    assert cursos_robo.suspeitas_da_gravacao({"segundos": 157, "palavras": 300, "folhas": 4}, 133) == []
+    assert cursos_robo.suspeitas_da_gravacao({"segundos": 65, "palavras": 100, "folhas": 2}, 42) == []
     assert cursos_robo.suspeitas_da_gravacao({"segundos": 590, "palavras": 900, "folhas": 0}, lista) == [
         ("olhar", "sem as fotos da tela")]
     assert cursos_robo.suspeitas_da_gravacao({"segundos": 590, "palavras": 0, "folhas": 9,
