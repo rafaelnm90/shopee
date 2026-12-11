@@ -57,6 +57,66 @@ def test_painel_do_buscador_fica_um_so(bm, Msg, monkeypatch):
     assert len(publicados) - len(apagados) == 1
 
 
+def test_o_painel_do_buscador_diz_que_da_para_colar_o_link(bm):
+    assert "Já achou um produto?" in bm.TEXTO_PAINEL_BUSCA
+    assert "Cole o link da Shopee aqui e eu mostro a nota, as vendas e o preço." in bm.TEXTO_PAINEL_BUSCA
+
+
+def _painel_busca_editavel(bm, monkeypatch, erro_ao_editar=None):
+    editados, publicados = [], []
+
+    async def edit_message_text(chat_id=None, message_id=None, text=None, **k):
+        if erro_ao_editar:
+            raise RuntimeError(erro_ao_editar)
+        editados.append((message_id, text))
+
+    async def send_message(*a, **k):
+        publicados.append(len(publicados) + 200)
+        return SimpleNamespace(message_id=publicados[-1])
+
+    async def nada(*a, **k):
+        pass
+    monkeypatch.setattr(bm.bot, "edit_message_text", edit_message_text)
+    monkeypatch.setattr(bm.bot, "send_message", send_message)
+    monkeypatch.setattr(bm.bot, "delete_message", nada)
+    monkeypatch.setattr(bm.bot, "pin_chat_message", nada)
+    return editados, publicados
+
+
+def test_o_painel_com_o_texto_de_antes_e_editado_no_lugar_ao_ligar(bm, monkeypatch):
+    editados, publicados = _painel_busca_editavel(bm, monkeypatch)
+    bm.db.salvar_config("painel_busca_msg", {"id": 55})
+    rodar(bm.atualizar_texto_do_painel_busca())
+    assert editados == [(55, bm.TEXTO_PAINEL_BUSCA)] and publicados == []
+    assert bm.db.ler_config("painel_busca_msg", {}) == {"id": 55, "versao": bm.versao_do_painel_busca()}
+    # Com o texto já em dia, ligar de novo não mexe no painel.
+    rodar(bm.atualizar_texto_do_painel_busca())
+    assert len(editados) == 1
+
+
+def test_o_painel_que_nao_da_para_editar_e_recriado(bm, monkeypatch):
+    editados, publicados = _painel_busca_editavel(bm, monkeypatch, erro_ao_editar="message to edit not found")
+    bm.db.salvar_config("painel_busca_msg", {"id": 55, "versao": "antiga"})
+    rodar(bm.atualizar_texto_do_painel_busca())
+    assert publicados == [200]
+    assert bm.db.ler_config("painel_busca_msg", {}) == {"id": 200, "versao": bm.versao_do_painel_busca()}
+
+
+def test_o_painel_com_o_mesmo_texto_so_ganha_a_marca(bm, monkeypatch):
+    editados, publicados = _painel_busca_editavel(bm, monkeypatch,
+                                                  erro_ao_editar="Bad Request: message is not modified")
+    bm.db.salvar_config("painel_busca_msg", {"id": 55})
+    rodar(bm.atualizar_texto_do_painel_busca())
+    assert publicados == []
+    assert bm.db.ler_config("painel_busca_msg", {})["versao"] == bm.versao_do_painel_busca()
+
+
+def test_sem_painel_publicado_ligar_nao_publica_nada(bm, monkeypatch):
+    editados, publicados = _painel_busca_editavel(bm, monkeypatch)
+    rodar(bm.atualizar_texto_do_painel_busca())
+    assert editados == [] and publicados == []
+
+
 def _painel_ofertas(bm, monkeypatch, recusa_apagar=False):
     publicados, apagados = [], []
 
