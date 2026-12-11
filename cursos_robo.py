@@ -1862,7 +1862,7 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
     tela (o explorar guarda essa tela para o Claude).
     """
     pausa = pausa or time.sleep
-    modulos, tocados, antes, sem_a_lista, aba_tocada = [], set(), None, 0, False
+    modulos, tocados, antes, sem_a_lista, abas_tocadas = [], set(), None, 0, 0
     # esperado: o módulo tocado por último, até o botão dele voltar à leitura da tela.
     esperado, subidas = None, 0
     # relidas: as aulas lidas sem a duração dentro da caixa, que já tiveram as releituras da tela (a aula sem vídeo não
@@ -1874,8 +1874,8 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
         tela = _fechar_a_folha_do_chrome(d, pausa)
         achado = itens_da_lista(tela)
         if not achado or not achado[1]:
-            if not achado and not aba_tocada and _tocar_na_aba_modulos(d, tela, pausa):
-                aba_tocada = True
+            if not achado and abas_tocadas < VEZES_DA_ABA and _tocar_na_aba_modulos(d, tela, pausa, abas_tocadas):
+                abas_tocadas += 1
                 continue
             sem_a_lista += 1
             if sem_a_lista > TELAS_DA_AULA:
@@ -1986,14 +1986,26 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
     return None, LISTA_PELA_METADE
 
 
-def _tocar_na_aba_modulos(d, tela, pausa):
+# A aba Módulos tocada logo que a página chega pode não pegar: o site desenha as abas antes de elas aceitarem o toque.
+# Em 10/12/2026, curso 7, a página da aula em que o site parou veio com a aba Comentários (a última escolhida, na
+# leitura dos comentários de uma aula), o toque único em Módulos não pegou, e a noite rolava a página, curta, sem a
+# lista, até desistir ("a aba Módulos não apareceu na tela"). Sem a lista depois do toque, a aba é tocada de novo, até
+# VEZES_DA_ABA, cada vez depois de ESPERA_DA_ABA a mais (o site acabando de chegar).
+VEZES_DA_ABA = 3
+ESPERA_DA_ABA = 3
+
+
+def _tocar_na_aba_modulos(d, tela, pausa, vez=0):
     """
     A aba Módulos à vista, com lugar embaixo dela, e a lista nada: outra aba está aberta (o site lembra a última
-    escolhida; na noite de 24/11/2026, a de Comentários). A aba Módulos é tocada. True se tocou.
+    escolhida; na noite de 24/11/2026, a de Comentários). A aba Módulos é tocada; a partir da 2ª vez (o toque de antes
+    não pegou), depois de ESPERA_DA_ABA. True se tocou.
     """
     aba = next((no for no in _nos(tela) if no["id"].endswith(ID_DAS_ABAS) and no["clicavel"]), None)
     if not aba or not _tocavel(tela, aba["caixa"]) or aba["caixa"][3] + ESPACO_DA_AULA >= _topo_do_proximo(tela):
         return False
+    if vez:
+        pausa(ESPERA_DA_ABA)
     d.click(*_centro(aba["caixa"]))
     pausa(ESPERA_DO_MODULO)
     return True
@@ -2183,7 +2195,7 @@ def abrir_pela_lista(d, posicao, numero, pausa=None, no_curso=False, vigiar=None
 def _tocar_na_lista(d, lista, numero, pausa, vigiar):
     """A linha da aula `numero` achada na aba Módulos, rolando a página para baixo, e tocada. (ok, porque)."""
     alvo = lista[numero - 1]
-    dentro, tocado, antes, sem_a_lista, aba_tocada, subidas = False, False, None, 0, False, 0
+    dentro, tocado, antes, sem_a_lista, abas_tocadas, subidas = False, False, None, 0, 0, 0
     subiu_em, levou_em = None, None
     for _ in range(VOLTAS_DA_LISTA):
         parar = vigiar()
@@ -2192,8 +2204,8 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
         tela = _fechar_a_folha_do_chrome(d, pausa)
         achado = itens_da_lista(tela)
         if not achado or not achado[1]:
-            if not achado and not aba_tocada and _tocar_na_aba_modulos(d, tela, pausa):
-                aba_tocada = True
+            if not achado and abas_tocadas < VEZES_DA_ABA and _tocar_na_aba_modulos(d, tela, pausa, abas_tocadas):
+                abas_tocadas += 1
                 continue
             sem_a_lista += 1
             if sem_a_lista > TELAS_DA_AULA:
