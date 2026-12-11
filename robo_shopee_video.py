@@ -1074,7 +1074,7 @@ COLUNAS = ("id", "id_video", "criado_em", "estado", "arquivo", "print", "link", 
            "falhas_ao_postar", "outras_capas", "recusadas", "outra_cor", "tirar", "trocado", "comentarios_proprios",
            "achado", "cor", "itens_do_video", "busca_do_link", "postar_agora_em", "letras", "valor", "edicao",
            "nova_versao", "versao_de", "no_app_em", "segundos_da_foto", "video_ia", "aprovado_por", "anuncios",
-           "assinatura", "narracao")
+           "assinatura", "narracao", "em_uso")
 # Colunas que vieram depois da tabela: entram nas tabelas antigas sem perder nada.
 # rotulo_ia: vazio = o rótulo de IA desligado; com texto = ligado, e o texto é o que a IA viu.
 # mais_produtos: os produtos anexados além do do link (P59), [{nome, link, endereco}], na ordem do post.
@@ -1139,11 +1139,14 @@ COLUNAS = ("id", "id_video", "criado_em", "estado", "arquivo", "print", "link", 
 # narracao: no vídeo sem fala, a vez dele na medição da narração por voz de IA (P355 1): "voz" (foi com a narração) ou
 # "musica" (foi sem ela, como antes); vazia no vídeo com fala, nos que ficaram fora da medição e nos de antes. O checkup
 # compara as visualizações pelos dois (visualizacoes_shopee_video.comparar_a_narracao).
+# em_uso: se o vídeo mostra o produto em uso ("1") ou parado ("0"), pela IA, no mesmo pedido do título
+# (assistente.marca_do_em_uso); vazio sem a resposta dela e nos de antes. A análise de segunda compara as vendas dos
+# dois tipos (posts_pelo_em_uso, P374 1).
 COLUNAS_NOVAS = ("fonte", "conferencia", "rotulo_ia", "mais_produtos", "itens", "capas", "chamada", "marca", "vistas",
                  "links_dos_produtos", "falhas_ao_postar", "outras_capas", "recusadas", "outra_cor", "tirar",
                  "trocado", "comentarios_proprios", "achado", "cor", "itens_do_video", "busca_do_link",
                  "postar_agora_em", "letras", "valor", "edicao", "nova_versao", "versao_de", "no_app_em",
-                 "segundos_da_foto", "video_ia", "aprovado_por", "anuncios", "assinatura", "narracao")
+                 "segundos_da_foto", "video_ia", "aprovado_por", "anuncios", "assinatura", "narracao", "em_uso")
 
 
 def _criar_tabela(con):
@@ -8224,7 +8227,8 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
               mais_produtos=_mais_produtos(produtos[1:] if produtos else []),
               chamada="1" if edicao_video.COM_A_CHAMADA in (como or "") else "", cor=edicao.get("cor", ""),
               letras=edicao.get("letras", ""), edicao=edicao.get("guardado") or {},
-              segundos_da_foto=segundos_da_foto(edicao), narracao=edicao.get("narracao", ""))
+              segundos_da_foto=segundos_da_foto(edicao), narracao=edicao.get("narracao", ""),
+              em_uso=assistente.marca_do_em_uso(textos))
     ir_ao_perfil(d)
 
     # O vídeo na galeria com um nome só dele: o mais novo da galeria é o que vai no rascunho.
@@ -11214,6 +11218,20 @@ def _itens_que_o_post_vende(rascunho):
     """Os produtos (itemId) da sacolinha do post do robô: o do vídeo, o do post e os a mais (P317 1)."""
     return ({str(item) for item in rascunho["itens_do_video"] if item}
             | {str(item.get("item")) for item in rascunho["itens"] if item.get("item")})
+
+
+def posts_pelo_em_uso():
+    """
+    [(dia do post AAAA-MM-DD, assistente.EM_USO ou PARADO, [itemId])] dos posts do robô que a IA anotou, com os
+    produtos da sacolinha (_itens_que_o_post_vende): a comparação das vendas dos dois tipos (vendas.texto_do_em_uso,
+    P374 1). Sem o vídeo de IA do dia, que não vem dos grupos, e sem o post de que não se sabe o produto.
+    """
+    posts = []
+    for r in listar("postado"):
+        itens = sorted(_itens_que_o_post_vende(r))
+        if r["postado_em"] and itens and r["em_uso"] in (assistente.EM_USO, assistente.PARADO) and not r["video_ia"]:
+            posts.append((r["postado_em"][:10], r["em_uso"], itens))
+    return posts
 
 
 def vendidos_dos_posts(agora=None):

@@ -125,7 +125,7 @@ detalhadamente o vídeo (produto, estilo e público-alvo) e gere o texto para po
 
 Responda SOMENTE com um JSON, sem nada antes ou depois, neste formato:
 {{"violacao": false, "motivo": "", "feito_por_ia": false, "sinal_ia": "", "bebida_alcoolica": false, \
-"titulo": "...", "comentario": "..."}}
+"em_uso": false, "titulo": "...", "comentario": "..."}}
 
 "titulo": o Título do Vídeo, com apenas o nome do produto (sem frase de gancho nem texto \
 criativo), seguido de emojis e do máximo possível de hashtags de alta performance e grande \
@@ -160,6 +160,12 @@ destilado, licor, drink pronto com álcool); copo, taça, balde de gelo, abridor
 acessórios são false. Bebida alcoólica sozinha não é violação: os avisos obrigatórios da capa e \
 da legenda são postos depois, fora do seu texto; é violação só o que continua proibido nas \
 diretrizes (menor de idade bebendo, incentivo ao consumo excessivo, glorificar a bebida).
+
+"em_uso": true se o vídeo mostra o produto sendo usado: alguém usando ou demonstrando para que ele \
+serve, ou o produto funcionando (ligado, enchendo, cortando, limpando, vestido no corpo). false se \
+ele só aparece parado: na mesa ou na prateleira, girando, na embalagem, só sendo mostrado ou em fotos \
+do anúncio. Julgue só o que o vídeo mostra; na dúvida, false. Este campo só anota o tipo do vídeo: \
+não muda o título nem o comentário.
 
 {produto}Diretrizes da Shopee Vídeo:
 {diretrizes}"""
@@ -273,8 +279,9 @@ def decidir_envio(config, agora=None):
 # vídeo mandado: o robô não repete nos 7 dias o produto que o Rafael postou (P307). amigo: o id do Telegram do amigo
 # que recebeu o vídeo no grupo dos amigos (P271 2): o produto não volta para ele (amigos_shopee_video). assinatura: a
 # assinatura da imagem do vídeo mandado (videos.assinatura_do_video): o mesmo vídeo não volta, nem noutro arquivo
-# (P307).
-COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura")
+# (P307). em_uso: se o vídeo mostra o produto em uso ("1") ou parado ("0"), pela IA, no vídeo mandado ao Rafael; vazio
+# sem a resposta dela, nos do grupo dos amigos e nos de antes (marca_do_em_uso, P374 1).
+COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso")
 
 
 def _criar_tabela(con):
@@ -381,14 +388,14 @@ def proximo_video(fonte=FONTE_PADRAO, pular=()):
     return None
 
 
-def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura=""):
+def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura="", em_uso=""):
     momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
     with db.conexao() as con:
         _criar_tabela(con)
         con.execute("INSERT OR REPLACE INTO shopee_video_enviados (id_unico, enviado_em, status, motivo, cobrindo, "
-                    "item, amigo, assinatura) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "item, amigo, assinatura, em_uso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (id_unico, momento, status, motivo, "1" if cobrindo else "", item, str(amigo or ""),
-                     assinatura or ""))
+                     assinatura or "", em_uso or ""))
 
 
 def fora_da_fonte_do_robo(con):
@@ -452,6 +459,20 @@ def postei_com_a_hora(desde=""):
         return [(linha[0], linha[1]) for linha in con.execute(
             "SELECT item, postado_em FROM shopee_video_enviados WHERE status = 'enviado' "
             "AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' AND postado_em >= ?", (desde or "",))]
+
+
+def postados_pelo_em_uso():
+    """
+    [(dia do Postei ✅ AAAA-MM-DD, EM_USO ou PARADO, [itemId])] dos vídeos mandados ao Rafael que ele marcou com
+    Postei ✅ e que a IA anotou: a comparação das vendas dos dois tipos (vendas.texto_do_em_uso, P374 1). Só o produto
+    do vídeo: os links a mais não ficam guardados.
+    """
+    with db.conexao() as con:
+        _criar_tabela(con)
+        return [(linha[0][:10], linha[1], [linha[2]]) for linha in con.execute(
+            "SELECT postado_em, em_uso, item FROM shopee_video_enviados WHERE status = 'enviado' "
+            "AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' AND em_uso IN (?, ?) "
+            "AND COALESCE(amigo, '') = '' ORDER BY postado_em", (EM_USO, PARADO))]
 
 
 def assinaturas_mandadas():
@@ -888,8 +909,9 @@ def recusado_pelo_conteudo():
 def ler_resposta(texto):
     """
     O JSON da IA como dict ({violacao, motivo, feito_por_ia, sinal_ia, bebida_alcoolica,
-    titulo, comentario}); None se não veio um JSON. feito_por_ia e bebida_alcoolica só valem
-    com true de verdade. Na bebida alcoólica, o título já leva os avisos no fim.
+    em_uso, titulo, comentario}); None se não veio um JSON. feito_por_ia e bebida_alcoolica só valem
+    com true de verdade. Na bebida alcoólica, o título já leva os avisos no fim. em_uso fica None
+    quando a IA não diz true ou false (marca_do_em_uso, P374 1).
     """
     achado = re.search(r"\{.*\}", texto or "", re.S)
     if not achado:
@@ -901,12 +923,26 @@ def ler_resposta(texto):
     if not isinstance(dados, dict):
         return None
     alcool = dados.get("bebida_alcoolica") is True
+    em_uso = dados.get("em_uso")
     titulo = str(dados.get("titulo") or "")
     return {"violacao": bool(dados.get("violacao")), "motivo": str(dados.get("motivo") or "").strip(),
             "feito_por_ia": dados.get("feito_por_ia") is True, "sinal_ia": str(dados.get("sinal_ia") or "").strip(),
-            "bebida_alcoolica": alcool,
+            "bebida_alcoolica": alcool, "em_uso": em_uso if isinstance(em_uso, bool) else None,
             "titulo": titulo_com_avisos(titulo) if alcool and titulo.strip() else encaixar_titulo(titulo),
             "comentario": str(dados.get("comentario") or "").strip()}
+
+
+# Se o vídeo mostra o produto em uso ou parado, que a IA anota no mesmo pedido do título (o "em_uso" do PROMPT), no
+# rascunho do robô e no vídeo que o modo assistente manda ao Rafael: "1" em uso, "0" parado, "" sem a resposta dela. A
+# escolha do vídeo não muda; a análise de segunda compara as vendas dos dois tipos (vendas.texto_do_em_uso). Escolha do
+# Rafael (11/12/2026, P374 1): DECISOES.md, Shopee Vídeo.
+EM_USO, PARADO = "1", "0"
+
+
+def marca_do_em_uso(textos):
+    """A marca do tipo do vídeo pelos textos da IA (ler_resposta): EM_USO, PARADO ou "" sem a resposta (P374 1)."""
+    em_uso = (textos or {}).get("em_uso")
+    return EM_USO if em_uso is True else PARADO if em_uso is False else ""
 
 
 def tamanho_no_app(texto):
@@ -1460,7 +1496,8 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
                              mais=await com_os_links(mais, api_shopee.ETIQUETA_SHOPEE_VIDEO), narrado=narrado)
     await bot.send_message(admin_id, passos, parse_mode="HTML", disable_web_page_preview=True,
                            reply_markup=botao_postei(video["id"]))
-    registrar(video["id"], "enviado", "", agora, cobrindo=cobrindo, item=item, assinatura=assinatura)
+    registrar(video["id"], "enviado", "", agora, cobrindo=cobrindo, item=item, assinatura=assinatura,
+              em_uso=marca_do_em_uso(textos))
     if no_grupo:
         # O pedido do Rafael no grupo dos amigos: o mesmo vídeo vai ao grupo, em resposta ao pedido, com os passos sem
         # o Postei ✅, que fica no privado (P281 1).

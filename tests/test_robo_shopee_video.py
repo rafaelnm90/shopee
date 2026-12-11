@@ -2526,6 +2526,33 @@ def test_o_video_narrado_vai_com_o_rotulo_ligado_e_o_rascunho_guarda_a_vez(monke
     rascunho = robo.esperando_aprovacao()[0]
     assert rascunho["rotulo_ia"] == robo.ROTULO_DA_NARRACAO and rascunho["narracao"] == robo.narracao.COM_A_VOZ
 
+def test_o_rascunho_guarda_se_a_ia_viu_o_produto_em_uso_e_o_post_entra_na_comparacao(monkeypatch, avisos):
+    # P374 1 (11/12/2026): no mesmo pedido do título, a IA diz se o vídeo mostra o produto em uso ou parado; o rascunho
+    # guarda a marca, a escolha do vídeo não muda, e o post entra na comparação das vendas da análise de segunda, sem o
+    # vídeo de IA do dia, sem o post sem a marca e sem o post de que não se sabe o produto.
+    _fonte(monkeypatch)
+    ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
+
+    async def textos(arquivo, nome):
+        return {"violacao": False, "motivo": "", "titulo": TITULO, "comentario": "Amei! #achadinhos", "em_uso": False}
+
+    monkeypatch.setattr(robo.assistente, "textos_do_video", textos)
+    assert robo.rodada(d=AppDeMentira(), agora=momento("2026-10-22 23:59")) == "rascunho salvo"
+    rascunho = robo.esperando_aprovacao()[0]
+    assert rascunho["em_uso"] == robo.assistente.PARADO
+    assert robo.posts_pelo_em_uso() == []
+    robo.atualizar(rascunho["id"], estado="postado", postado_em="2026-10-23 10:00:00",
+                   itens=[{"item": "7", "a_mais": False}, {"item": "8", "a_mais": True}], itens_do_video=["7"])
+    de_ia = robo.criar("ia:1", momento("2026-10-23 08:00"))
+    robo.atualizar(de_ia, estado="postado", postado_em="2026-10-23 11:00:00", em_uso=robo.assistente.EM_USO,
+                   video_ia={"estilo": "propaganda_tv"}, itens=[{"item": "5", "a_mais": False}])
+    for ident, em_uso, itens in (("video:2", "", [{"item": "6", "a_mais": False}]),
+                                 ("video:3", robo.assistente.EM_USO, [])):
+        outro = robo.criar(ident, momento("2026-10-23 08:00"))
+        robo.atualizar(outro, estado="postado", postado_em="2026-10-23 12:00:00", em_uso=em_uso, itens=itens)
+    assert robo.posts_pelo_em_uso() == [("2026-10-23", robo.assistente.PARADO, ["7", "8"])]
+
+
 def test_bebida_alcoolica_vai_com_a_capa_dos_avisos_e_sem_edicao_fica_de_lado(monkeypatch, tmp_path):
     # Escolha do Rafael (26/10, P43): o robô põe os avisos da Shopee na capa do vídeo. É o
     # caminho que volta quando a página oficial trouxer a regra nova (P111, em espera).

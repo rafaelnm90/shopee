@@ -144,7 +144,8 @@ def test_le_o_json_da_ia_mesmo_com_texto_em_volta():
     texto = ('```json\n{"violacao": false, "motivo": "", "titulo": "Garrafa Térmica 🧊 #garrafa", '
              '"comentario": "Mantém gelado o dia todo #casa"}\n```')
     assert asv.ler_resposta(texto) == {"violacao": False, "motivo": "", "feito_por_ia": False, "sinal_ia": "",
-                                       "bebida_alcoolica": False, "titulo": "Garrafa Térmica 🧊 #garrafa",
+                                       "bebida_alcoolica": False, "em_uso": None,
+                                       "titulo": "Garrafa Térmica 🧊 #garrafa",
                                        "comentario": "Mantém gelado o dia todo #casa"}
     assert asv.ler_resposta("não sei") is None
     assert asv.ler_resposta("{quebrado") is None
@@ -625,6 +626,44 @@ def test_produto_campeao_volta_antes_no_assistente(monkeypatch):
     assert set(ias) == {"archive/repetido.mp4"} and len(conteudos) == 1
     assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?",
                      robo.PROCESSO_DO_CAMPEAO) == ("de volta", "assistente; 1 vendido(s) e 1 vídeo(s) em 7 dias")
+
+
+def test_ia_anota_se_o_produto_aparece_em_uso_ou_parado_e_o_postado_entra_na_comparacao(monkeypatch):
+    # P374 1 (11/12/2026): no mesmo pedido do título, a IA diz se o vídeo mostra o produto em uso ou parado; o vídeo
+    # mandado ao Rafael guarda a marca, sem mudar a escolha, e o marcado com Postei ✅ entra na comparação das vendas
+    # da análise de segunda. O do grupo dos amigos e o sem a resposta da IA ficam fora dela.
+    assert asv.ler_resposta('{"em_uso": true, "titulo": "x"}')["em_uso"] is True
+    assert asv.ler_resposta('{"em_uso": false, "titulo": "x"}')["em_uso"] is False
+    assert asv.ler_resposta('{"em_uso": "talvez", "titulo": "x"}')["em_uso"] is None
+    assert asv.ler_resposta('{"titulo": "x"}')["em_uso"] is None
+    assert [asv.marca_do_em_uso({"em_uso": v}) for v in (True, False, None)] == [asv.EM_USO, asv.PARADO, ""]
+    assert asv.marca_do_em_uso(None) == ""
+    assert '"em_uso": false' in asv.montar_prompt() and "não muda o título nem o comentário" in asv.montar_prompt()
+    conteudos, ias = [], []
+    bot = _com_edicao(monkeypatch, conteudos, ias)
+
+    async def gerar(arquivo, nome="", leves=False):
+        ias.append(arquivo)
+        return dict(TEXTOS, em_uso=True)
+
+    async def produtos(link):
+        return [{"nome": "Garrafa", "preco": 19.9, "comissao": 8.0, "imagem": "https://cf.shopee.com.br/g",
+                 "item": "22"}], link
+
+    monkeypatch.setattr(asv, "gerar_textos", gerar)
+    monkeypatch.setattr(asv, "produtos_do_link", produtos)
+    _fila(("garrafa", LEGENDA, "archive/garrafa.mp4", "2026-10-02 11:00"))
+    agora = datetime(2026, 11, 8, 10, 1, tzinfo=asv.fuso_horario)
+    assert rodar(asv.preparar_e_enviar(bot, 42, agora)) == "postagem mandada no seu privado"
+    assert consultar("SELECT em_uso FROM shopee_video_enviados WHERE id_unico = 'garrafa'") == (asv.EM_USO,)
+    assert asv.postados_pelo_em_uso() == []
+    asv.marcar_postado(asv.chave_do_envio("garrafa"), agora)
+    assert asv.postados_pelo_em_uso() == [("2026-11-08", asv.EM_USO, ["22"])]
+    asv.registrar("do_amigo", "enviado", "", agora, item="23", amigo="7", em_uso=asv.PARADO)
+    asv.registrar("sem_ia", "enviado", "", agora, item="24")
+    for ident in ("do_amigo", "sem_ia"):
+        asv.marcar_postado(asv.chave_do_envio(ident), agora)
+    assert asv.postados_pelo_em_uso() == [("2026-11-08", asv.EM_USO, ["22"])]
 
 
 def test_o_mesmo_video_nunca_vai_de_novo_nem_noutro_arquivo(monkeypatch):

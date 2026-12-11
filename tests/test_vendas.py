@@ -293,6 +293,66 @@ def test_relatorio_cifrado_so_abre_com_a_chave_do_registro_privado(monkeypatch, 
     aberto = registro_privado.abrir(texto, registro_privado.chave().decode("ascii"))
     assert "# Vendas por canal (P13)" in aberto and "Copo Térmico" in aberto
     assert "# Tendência dos vídeos da fonte (P135)" in aberto
+    # A comparação dos vídeos em uso e parados (P374 1) vem no fim, também sem nenhum post anotado.
+    partes = aberto.split(vendas.TITULO_DO_EM_USO)
+    assert len(partes) == 2 and "Nenhum post anotado ainda." in partes[1] and "# " not in partes[1]
+
+
+def test_vendas_dos_videos_em_uso_e_parados_contam_os_7_dias_de_cada_post():
+    # Escolha do Rafael (11/12/2026, P374 1): a análise de segunda compara as vendas pelos vídeos dos posts com o produto
+    # em uso e dos com ele parado: cada post conta os produtos dele vendidos pela Shopee Vídeo do dia do post até 6 dias
+    # depois, até ontem, sem os cancelados, as vendas das redes e o post sem a marca da IA.
+    video = vendas.ORIGEM_DO_VIDEO
+    pedidos = {
+        "a": {"data": "2026-12-02", "status": "COMPLETED", "itens": [{"id": "1", "qtd": 2, "comissao": 3.0,
+                                                                     "tipo": video}]},
+        "b": {"data": "2026-12-08", "status": "COMPLETED", "itens": [{"id": "1", "qtd": 1, "comissao": 1.5,
+                                                                     "tipo": video}]},
+        "c": {"data": "2026-12-03", "status": "COMPLETED", "itens": [{"id": "2", "qtd": 1, "comissao": 2.0,
+                                                                     "tipo": "Social Medias"}]},
+        "d": {"data": "2026-12-03", "status": "CANCELLED", "itens": [{"id": "1", "qtd": 5, "comissao": 9.0,
+                                                                     "tipo": video}]},
+        "e": {"data": "2026-12-10", "status": "PENDING", "itens": [{"id": "3", "qtd": 1, "comissao": 4.0,
+                                                                   "tipo": video}]},
+        "f": {"data": "2026-12-11", "status": "PENDING", "itens": [{"id": "3", "qtd": 7, "comissao": 9.0,
+                                                                   "tipo": video}]},
+    }
+    posts = [("2026-12-01", "1", ["1"], "robo"), ("2026-12-01", "0", ["2"], "assistente"),
+             ("2026-12-09", "0", ["3"], "robo"), ("2026-12-09", "1", ["9"], "assistente"),
+             ("2026-12-09", "", ["3"], "robo")]
+    contas = vendas.vendas_pelo_em_uso(pedidos, posts, "2026-12-10")
+    assert contas["1"] == {"posts": 2, "robo": 1, "assistente": 1, "com_venda": 1, "unidades": 2, "comissao": 3.0,
+                           "abertos": 1}
+    assert contas["0"] == {"posts": 2, "robo": 1, "assistente": 1, "com_venda": 1, "unidades": 1, "comissao": 4.0,
+                           "abertos": 1}
+    agora = datetime(2026, 12, 11, 9, 0, tzinfo=fuso_horario)
+    texto = vendas.texto_do_em_uso(pedidos, posts, agora)
+    assert texto.startswith(vendas.TITULO_DO_EM_USO) and "até ontem (10/12)" in texto
+    assert "| em uso | 2 (1 + 1) | 1 | 2 | R$ 3,00 | R$ 1,50 | 1 |" in texto
+    assert "| parado | 2 (1 + 1) | 1 | 1 | R$ 4,00 | R$ 2,00 | 1 |" in texto
+    assert "Nenhum post anotado ainda." in vendas.texto_do_em_uso(pedidos, posts[-1:], agora)
+
+
+def test_a_comparacao_do_em_uso_nunca_escreve_na_saida_nem_derruba_o_relatorio(monkeypatch, capsys):
+    # A saída padrão do "vendas.py cifrado" leva só o texto cifrado (vendas.yml): o que os módulos escrevem ao montar
+    # a comparação da P374 1 vai para a de erros, e a falha vira uma linha com o tipo do erro.
+    import robo_shopee_video
+    agora = datetime(2026, 12, 11, 9, 0, tzinfo=fuso_horario)
+
+    def escreve():
+        print("conversa do módulo")
+        return [("2026-12-09", "1", ["1"])]
+
+    monkeypatch.setattr(robo_shopee_video, "posts_pelo_em_uso", escreve)
+    assert "| em uso | 1 (1 + 0) |" in vendas._parte_do_em_uso({}, agora)
+    saida = capsys.readouterr()
+    assert saida.out == "" and "conversa do módulo" in saida.err
+
+    def falha():
+        raise RuntimeError("sem o banco")
+
+    monkeypatch.setattr(robo_shopee_video, "posts_pelo_em_uso", falha)
+    assert vendas._parte_do_em_uso({}, agora) == f"{vendas.TITULO_DO_EM_USO}\n\nNão entrou: RuntimeError.\n"
 
 
 def test_vendidos_pelos_videos_contam_so_a_shopee_video_sem_os_cancelados():
