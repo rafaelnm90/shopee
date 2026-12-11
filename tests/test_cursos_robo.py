@@ -1522,8 +1522,18 @@ class SiteDoCurso(CelularDoVolume):
                  edicao_lenta=0, abre_a_edicao=True, edicao_aberta=None, escrita_lenta=0, enderecos=None,
                  sem_a_copia=False, app_do_telegram=False, carregando=0, avisos_no_link=None, mapa_no_link=None,
                  link_sem_nos=False, telas_do_documento=3, pergunta_do_pdf=False, sempre_abrir=False,
-                 abre_o_pdf=True, caixa_teimosa=False, **opcoes):
+                 abre_o_pdf=True, caixa_teimosa=False, link_baixa=False, folha_no_link=False, baixar_de_novo=False,
+                 **opcoes):
         super().__init__(**opcoes)
+        # O link que só baixa um arquivo (link_baixa, 09/12/2026): o Chrome baixa e mostra a lista de Transferências
+        # (transferencias), uma tela dele, sem a página (o WebView); a tecla voltar devolve a aula. A janela do login com
+        # o Google por cima da página do link (folha_no_link, 08/12/2026), que só sai pela tecla voltar e segura a
+        # rolagem enquanto está aberta. A "Baixar o arquivo novamente?" (baixar_de_novo, 08/12/2026) por cima da aula,
+        # no lugar da guia do link: o Baixar baixa, o Cancelar e a tecla voltar fecham sem baixar (botoes_de_novo: os
+        # botões tocados).
+        self.link_baixa, self.transferencias = link_baixa, False
+        self.folha_no_link, self.folha_aberta = folha_no_link, False
+        self.baixar_de_novo, self.pergunta_de_novo, self.botoes_de_novo = baixar_de_novo, False, []
         # A janela "Abrir PDF?" do Chrome (30/11/2026) depois do Baixar do documento, por cima da página, com a caixa do
         # "Sempre abrir PDFs baixados" (caixa_marcada; caixa_teimosa: o toque nela não marca), o Cancelar e o Continuar
         # (P346 2). Os toques com ela aberta ficam em toques_no_pdf, e o nome de cada botão tocado em botoes_do_pdf. O
@@ -1714,10 +1724,16 @@ class SiteDoCurso(CelularDoVolume):
                 toque = "true" if classe == "Button" else "false"
                 nos += (f'<node class="android.widget.{classe}" resource-id="" clickable="{toque}" text="{texto}" '
                         f'content-desc="" bounds="{caixa}" />')
+        folha = ('<node class="android.widget.FrameLayout" resource-id="com.android.chrome:id/bottom_sheet" '
+                 'clickable="false" text="" content-desc="" bounds="[0,1500][1080,2394]"><node '
+                 'class="android.widget.TextView" resource-id="" clickable="false" '
+                 'text="Fazer login no site com o Google" content-desc="" bounds="[60,1560][1020,1640]" /><node '
+                 'class="android.widget.Button" resource-id="" clickable="true" text="Continuar como Pessoa Teste" '
+                 'content-desc="" bounds="[60,2100][1020,2220]" /></node>') if self.folha_aberta else ""
         return ('<hierarchy rotation="0">' + BARRA_DE_STATUS + '<node class="android.widget.EditText" '
                 f'resource-id="com.android.chrome:id/url_bar" clickable="true" text="{barra}" content-desc="" '
                 'bounds="[211,120][691,267]" /><node class="android.webkit.WebView" resource-id="" text="" '
-                f'content-desc="" bounds="[0,267][1080,2394]">{nos}</node></hierarchy>')
+                f'content-desc="" bounds="[0,267][1080,2394]">{nos}</node>{folha}</hierarchy>')
 
     # Os botões do mapa mental (P306 1): a Vista do mapa, o menos do zoom, o zoom e o mais, no pé da página; com o
     # menu aberto, as opções dele, depois dos botões.
@@ -1777,6 +1793,27 @@ class SiteDoCurso(CelularDoVolume):
                     'text="Grupo de teste" content-desc="" bounds="[100,500][980,580]" /><node '
                     'class="android.widget.TextView" resource-id="" clickable="true" text="ENTRAR NO GRUPO" '
                     'content-desc="" bounds="[100,2200][980,2300]" /></hierarchy>')
+        if self.na_frente == CHROME and self.pergunta_de_novo:
+            # Como a "Abrir PDF?": só a janela, sem nada da página na leitura da tela.
+            return ('<hierarchy rotation="0"><node class="android.widget.FrameLayout" '
+                    'resource-id="com.android.chrome:id/tab_modal_dialog_container" clickable="false" text="" '
+                    'content-desc="" bounds="[0,267][1080,2247]"><node class="android.widget.LinearLayout" '
+                    'resource-id="com.android.chrome:id/modal_dialog_view" clickable="false" text="" '
+                    'content-desc="" bounds="[27,1023][1053,1491]"><node class="android.widget.TextView" '
+                    'resource-id="com.android.chrome:id/title" clickable="false" '
+                    'text="Baixar o arquivo novamente?" content-desc="" bounds="[90,1070][990,1155]" /><node '
+                    'class="android.widget.Button" resource-id="com.android.chrome:id/negative_button" '
+                    'clickable="true" text="Cancelar" content-desc="" bounds="[528,1323][759,1449]" /><node '
+                    'class="android.widget.Button" resource-id="com.android.chrome:id/positive_button" '
+                    'clickable="true" text="Baixar" content-desc="" bounds="[780,1323][1011,1449]" /></node>'
+                    '</node></hierarchy>')
+        if self.na_frente == CHROME and self.transferencias:
+            # A lista de Transferências do Chrome: uma tela dele, sem a página (o WebView) e sem a barra.
+            return ('<hierarchy rotation="0">' + BARRA_DE_STATUS + '<node class="android.widget.TextView" '
+                    'resource-id="com.android.chrome:id/title" clickable="false" text="Transferências" '
+                    'content-desc="" bounds="[160,140][700,230]" /><node class="android.widget.TextView" '
+                    'resource-id="com.android.chrome:id/title" clickable="true" text="Checklist do dia.png" '
+                    'content-desc="" bounds="[200,400][900,460]" /></hierarchy>')
         if self.na_frente == CHROME and self.pagina_do_link:
             return self._tela_da_pagina_do_link()
         if self.na_frente != CHROME:
@@ -1888,6 +1925,8 @@ class SiteDoCurso(CelularDoVolume):
             if y1 > y2:
                 self.tela_do_link = min(self.tela_do_link + 1, self.telas_do_documento - 1)
             return
+        if self.pagina_do_link and self.folha_aberta:
+            return
         if self.pagina_do_link:
             self.tela_do_link = 1 if y1 > y2 else self.tela_do_link
             return
@@ -1920,6 +1959,16 @@ class SiteDoCurso(CelularDoVolume):
 
     def click(self, x, y):
         self.toques.append((x, y))
+        if self.pergunta_de_novo:
+            if 780 <= x <= 1011 and 1323 <= y <= 1449:
+                self.botoes_de_novo.append("baixar")
+                self.baixados.append(("/sdcard/Download/Checklist do dia.png", 4096))
+            elif 528 <= x <= 759 and 1323 <= y <= 1449:
+                self.botoes_de_novo.append("cancelar")
+            else:
+                return
+            self.pergunta_de_novo = False
+            return
         if self.abrir_pdf:
             self.toques_no_pdf.append((x, y))
             if 90 <= x <= 990 and 1197 <= y <= 1281:
@@ -1983,6 +2032,15 @@ class SiteDoCurso(CelularDoVolume):
 
     def press(self, tecla):
         self.teclas.append(tecla)
+        if tecla == "back" and self.pergunta_de_novo:
+            self.pergunta_de_novo = False
+            return
+        if tecla == "back" and self.transferencias and self.na_frente == CHROME:
+            self.transferencias = False
+            return
+        if tecla == "back" and self.folha_aberta and self.pagina_do_link and self.na_frente == CHROME:
+            self.folha_aberta = False
+            return
         if tecla == "back" and self.abrir_pdf:
             self.abrir_pdf = False
             return
@@ -2021,9 +2079,15 @@ class SiteDoCurso(CelularDoVolume):
         if partes[:2] == ["am", "start"] and "android.intent.action.VIEW" in partes:
             endereco = partes[partes.index("-d") + 1]
             self.links_abertos.append(endereco)
-            if self.app_do_telegram and "t.me/" in endereco:
+            if self.baixar_de_novo:
+                self.na_frente, self.pergunta_de_novo = CHROME, True
+            elif self.link_baixa:
+                self.na_frente, self.transferencias = CHROME, True
+                self.baixados.append(("/sdcard/Download/Checklist do dia.png", 4096))
+            elif self.app_do_telegram and "t.me/" in endereco:
                 self.na_frente = TELEGRAM
             else:
+                self.folha_aberta = self.folha_no_link
                 self.na_frente, self.pagina_do_link, self.tela_do_link = CHROME, endereco, 0
                 self.leituras_carregando = self.carregando
                 self.avisos_abertos = set(AVISOS_DO_LINK.get(self.avisos_no_link, ()))
@@ -3036,6 +3100,80 @@ def test_a_pagina_do_link_sem_texto_na_leitura_da_tela_e_lida_na_foto(bm, monkey
     assert (link["telas"], link["pela_foto"], link["linhas"]) == (2, 2, 2)
     with open(os.path.join(pasta, "texto.txt"), encoding="utf-8") as arquivo:
         assert "2 tela(s), 2 linha(s), texto lido na foto em 2 tela(s)" in arquivo.read()
+
+
+def _o_link_da_aula(tmp_path):
+    (pasta,) = os.listdir(tmp_path / "aulas")
+    pasta = os.path.join(tmp_path / "aulas", pasta)
+    with open(os.path.join(pasta, "links.json"), encoding="utf-8") as arquivo:
+        (link,) = json.load(arquivo)
+    with open(os.path.join(pasta, "link_01.txt"), encoding="utf-8") as arquivo:
+        texto = arquivo.read()
+    return pasta, link, texto
+
+
+def test_o_link_que_so_baixa_um_arquivo_traz_o_arquivo_sem_ler_a_lista_de_transferencias(bm, monkeypatch, tmp_path):
+    # Em 09/12/2026, o link da imagem do checklist do dia e os prints de um fluxo só baixavam o arquivo, e o Chrome
+    # mostrava a lista de Transferências dele: a leitura pela foto guardava a lista dos baixados (com os nomes de
+    # outros arquivos) no lugar de uma página. O arquivo vem ao servidor e sai do celular, nada da lista é lido, e a
+    # tecla voltar devolve a aula.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    lidas = []
+    monkeypatch.setattr(cursos_robo, "texto_da_tela", lambda caminho: lidas.append(caminho) or "Transferências")
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, link_baixa=True)
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    pasta, link, texto = _o_link_da_aula(tmp_path)
+    assert ok and lidas == [] and site.toques_fora == [] and site.na_frente == CHROME and not site.transferencias
+    assert (link["baixou"], link["telas"], link["voltou"], link["problema"]) == (True, 0, True, "")
+    assert link["documento"] == {"nome": "documento_link_01.png", "bytes": 4096} and site.baixados == []
+    assert texto.split("\n\n", 1)[1] == f"[{cursos_robo.SO_BAIXOU}]\n"
+    assert "documento_link_01.png" in os.listdir(pasta)
+    assert not [nome for nome in os.listdir(pasta) if nome.startswith("link_01_tela")]
+    with open(os.path.join(pasta, "texto.txt"), encoding="utf-8") as arquivo:
+        assert cursos_robo.SO_BAIXOU in arquivo.read()
+    # O arquivo que veio conta como o link lido inteiro: a aula seguinte com o mesmo link não o baixa de novo.
+    assert cursos_robo._lido_inteiro({**link, "endereco": "https://t.me/+grupoDeTeste"})
+
+
+def test_a_janela_do_login_com_o_google_por_cima_do_link_sai_pela_tecla_voltar(bm, monkeypatch, tmp_path):
+    # Em 08/12/2026, a janela do login com o Google (o "Continuar como") tampava a página de um link, e a rolagem
+    # parou na 2ª tela. Ela sai pela tecla voltar, sem escolher nada (nunca o Continuar), e a página é lida inteira;
+    # a tecla voltar nunca chega à página da aula.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, folha_no_link=True)
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    _pasta, link, texto = _o_link_da_aula(tmp_path)
+    assert ok and site.toques_fora == [] and site.na_frente == CHROME and site.voltas_da_pagina == 0
+    assert not site.folha_aberta and "Texto do começo da página" in texto and "Rodapé da página" in texto
+    assert (link["folhas"], link["telas"], link["voltou"], link["problema"]) == (1, 2, True, "")
+
+
+def test_a_janela_baixar_de_novo_e_respondida_pelo_baixar_sem_voltar_a_pagina_da_aula(bm, monkeypatch, tmp_path):
+    # Em 08/12/2026, o link da imagem do checklist do dia 7, já baixada antes numa aula refeita, abriu a janela
+    # "Baixar o arquivo novamente?" do Chrome por cima da aula, e o arquivo não veio. O robô toca só no Baixar (como
+    # no Continuar da "Abrir PDF?", P346 2), nunca no Cancelar; o arquivo vem, e a aula, que ficou na frente, não leva
+    # a tecla voltar (voltaria a página dela).
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    lidas = []
+    monkeypatch.setattr(cursos_robo, "texto_da_tela", lambda caminho: lidas.append(caminho) or "")
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, baixar_de_novo=True)
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    _pasta, link, _texto = _o_link_da_aula(tmp_path)
+    assert ok and site.botoes_de_novo == ["baixar"] and site.voltas_da_pagina == 0 and lidas == []
+    assert (link["de_novo"], link["baixou"], link["telas"], link["voltou"]) == (True, True, 0, True)
+    assert link["documento"] == {"nome": "documento_link_01.png", "bytes": 4096} and site.baixados == []
+
+
+def test_a_janela_baixar_de_novo_e_reconhecida_so_pelo_titulo_e_pelo_botao_positivo():
+    janela = ('<hierarchy rotation="0"><node class="android.widget.TextView" resource-id="com.android.chrome:id/title" '
+              'text="Baixar o arquivo novamente?" bounds="[90,1070][990,1155]" /><node class="android.widget.Button" '
+              'resource-id="com.android.chrome:id/negative_button" text="Cancelar" bounds="[528,1323][759,1449]" />'
+              '<node class="android.widget.Button" resource-id="com.android.chrome:id/positive_button" text="Baixar" '
+              'bounds="[780,1323][1011,1449]" /></hierarchy>')
+    assert cursos_robo.janela_do_baixar_de_novo(janela) == {"baixar": (895, 1386)}
+    # Sem o botão positivo com o rótulo do Baixar, a janela fica sem toque (sai pela tecla voltar).
+    assert cursos_robo.janela_do_baixar_de_novo(janela.replace('text="Baixar"', 'text="Abrir"')) == {"baixar": None}
+    assert cursos_robo.janela_do_baixar_de_novo(janela.replace("novamente?", "agora?")) is None
 
 
 def test_os_avisos_que_tampam_a_pagina_do_link_sao_fechados_e_nada_mais(bm, monkeypatch, tmp_path):
