@@ -903,6 +903,47 @@ def test_robo_que_pede_o_celular_para_a_aula_que_fica_pela_metade(bm, tmp_path):
     assert tempo[0] < 40 and celular.volume == 2
 
 
+def test_o_sinal_de_fora_para_a_aula_como_o_pedido_do_robo(bm, tmp_path, monkeypatch):
+    # 11/12/2026, 06:13: a unidade da vez foi reiniciada de fora (o TERM do systemd), e o Python morria na hora, sem
+    # pausar a aula nem calar o celular, que fica no quarto do Rafael. O sinal só pede a parada: na olhada seguinte, a
+    # aula pausa e o volume volta antes de o gravador parar, e ela fica pela metade (volta depois, inteira).
+    import signal
+    monkeypatch.setattr(cursos_robo, "_sinal_de_parada", "")
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=600, volume=2)
+
+    def quando(agora, gravadores):
+        if agora >= 30 and not cursos_robo.parada_pedida():
+            cursos_robo._pedir_a_parada(signal.SIGTERM)
+
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, quando)
+    assert feito == (True, False, cursos_robo.PARADA_POR_SINAL)
+    assert celular.eventos == ["volume 8", "abriu gravando", "play", "pausa", "volume 2", "gravador parou"]
+    assert tempo[0] < 40 and celular.volume == 2
+    assert cursos_robo.PARADA_POR_SINAL in cursos_robo.PARADAS_DA_AULA
+
+
+def test_a_vez_cuida_do_term_e_do_hup(bm, monkeypatch):
+    import signal
+    instalados = {}
+    monkeypatch.setattr(cursos_robo.signal, "signal", lambda sinal, acao: instalados.__setitem__(sinal, acao))
+    monkeypatch.setattr(cursos_robo, "noite", lambda: "x")
+    assert cursos_robo.main(["noite"]) == 0
+    assert instalados == {signal.SIGTERM: cursos_robo._pedir_a_parada, signal.SIGHUP: cursos_robo._pedir_a_parada}
+
+
+def test_a_vez_parada_por_um_sinal_acaba_pelo_caminho_de_sempre_e_diz_a_parada(noite_do_curso, monkeypatch):
+    # Pedida a parada, a vez acaba pelo caminho de sempre, e o registro diz o porquê e o sinal.
+    import signal
+    _lista_no_mapa(4)
+    monkeypatch.setattr(cursos_robo, "_sinal_de_parada", "")
+    cursos_robo._pedir_a_parada(signal.SIGTERM)
+    resumo = noite_do_curso(_curso_da_noite(), None)
+    assert resumo.endswith(f"parou: {cursos_robo.PARADA_POR_SINAL} (SIGTERM)")
+    assert consultar("SELECT detalhe FROM registro_processos WHERE resultado = 'concluída'")[0].endswith(
+        f"parou: {cursos_robo.PARADA_POR_SINAL} (SIGTERM)")
+
+
 def test_gravador_que_cai_no_meio_pausa_a_aula_e_devolve_o_volume(bm, tmp_path):
     # Parado o gravador, o alto-falante volta a tocar: a aula pausa e o volume volta na hora.
     tempo = [0.0]

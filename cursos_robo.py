@@ -6379,6 +6379,8 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
             anotar_o_sinal()
             if not gravacao.rodando():
                 return True, False, "o gravador parou no meio"
+            if parada_pedida():
+                return True, False, PARADA_POR_SINAL
             if pediram_o_celular(inicio):
                 return True, False, "o robô pediu o celular"
             if not madrugada():
@@ -6832,7 +6834,26 @@ def sem_o_player(aberta, fim):
 VOLTAS_DA_NOITE = 200
 # O que para a aula sem ser falha: ela volta depois, inteira (P295 1), e a noite acaba aqui.
 PEDIRAM_O_CELULAR = "o robô pediu o celular"
-PARADAS_DA_AULA = (PEDIRAM_O_CELULAR, "a madrugada acabou")
+# A vez parada de fora por um sinal (o TERM do systemd: em 11/12/2026, às 06:13, a unidade foi reiniciada de fora, e o
+# processo novo começou sem o "ligada" do painel): sem cuidar dele, o Python morria na hora, sem os finally, e a aula
+# seguia tocando no celular, já sem o gravador que deixa o alto-falante mudo, no quarto do Rafael (pedido dele,
+# 22/11/2026). O sinal só anota o pedido (_pedir_a_parada), e a vez para na olhada seguinte, pelo caminho de sempre: a
+# aula pausa e o celular fica mudo antes de o gravador parar, e o registro diz a parada e o sinal.
+PARADA_POR_SINAL = "a vez foi parada por um sinal de fora"
+PARADAS_DA_AULA = (PEDIRAM_O_CELULAR, "a madrugada acabou", PARADA_POR_SINAL)
+SINAIS_DA_PARADA = (signal.SIGTERM, signal.SIGHUP)
+_sinal_de_parada = ""
+
+
+def _pedir_a_parada(numero, _quadro=None):
+    """O sinal de fora (TERM ou HUP) para a vez na olhada seguinte (PARADA_POR_SINAL)."""
+    global _sinal_de_parada
+    _sinal_de_parada = signal.Signals(numero).name
+
+
+def parada_pedida():
+    """O nome do sinal que pediu a parada da vez; vazio sem nenhum."""
+    return _sinal_de_parada
 SEM_O_MUDO = "o celular não ficou mudo antes de abrir a aula"
 # A tela sempre em pé (P301 2, 26/11/2026; DECISOES.md, Trabalho com o Claude): deitada, a página da aula não mostra a
 # lista de aulas. Posta em pé, o Chrome leva um instante para desenhar a página de novo.
@@ -7214,6 +7235,9 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 # Nenhuma noite grava tantas aulas: o site fez a noite girar sem sair do lugar.
                 motivo = f"a noite passou de {VOLTAS_DA_NOITE} voltas"
                 break
+            if parada_pedida():
+                motivo = PARADA_POR_SINAL
+                break
             # A cada aula, as gravações que esperam (também as de uma vez de antes) ganham o ajudante, se ele não roda:
             # o que acabou de ler e saiu na mesma hora em que chegou outra não a deixa esperando.
             ajudante.ligar()
@@ -7292,6 +7316,8 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
 
                 def vigiar():
                     anotar_o_sinal()
+                    if parada_pedida():
+                        return PARADA_POR_SINAL
                     if pediram_o_celular(inicio):
                         return "o robô pediu o celular"
                     return "" if _madrugada_agora() else "a madrugada acabou"
@@ -7392,6 +7418,8 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
         soltar_o_sinal()
         ajudante.acabar()
     parada = ajudante.problema or motivo
+    if parada == PARADA_POR_SINAL:
+        parada = f"{parada} ({parada_pedida()})"
     if parada == PEDIRAM_O_CELULAR:
         # Quem pediu (o robô, o explorar ou o Flow), para o checkup mostrar de onde vêm as vezes cortadas.
         parada = f"{parada} (quem pediu: {estado_da_noite().get('pedido_por') or '?'})"
@@ -7813,6 +7841,8 @@ def main(argumentos):
     if argumentos[:1] == ["aulas"]:
         return _aulas(argumentos[1:])
     if argumentos == ["noite"]:
+        for sinal in SINAIS_DA_PARADA:
+            signal.signal(sinal, _pedir_a_parada)
         try:
             print(noite())
         except Exception as e:
