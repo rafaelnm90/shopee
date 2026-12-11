@@ -455,7 +455,7 @@ SEM_META = {
     ("autorais", "captura para o canal"), ("autorais", "repostagem ao grupo"), ("autorais", "checagem da conta"),
     ("baixador", "Shopee pela Apify"), ("baixador", "conferência semanal da Shopee Vídeo"),
     ("baixador", "mensagem sem link"), ("baixador", "pedido "),
-    ("bot_mestre", "canal afiliados: "), ("bot_mestre", "garimpo de ofertas"),
+    ("bot_mestre", "canal afiliados: "), ("bot_mestre", "garimpo de ofertas"), ("bot_mestre", "data dupla: "),
     ("bot_mestre", "lembrete de pergunta do Claude"), ("bot_mestre", "lembrete de informação do Claude"),
     ("bot_mestre", "link da isca pedido pelo Claude"),
     ("bot_mestre", "pausa automática"),

@@ -3073,6 +3073,120 @@ async def linha_da_segunda_chance(tipo):
     return f"{rotinas.TEXTO_DA_SEGUNDA_CHANCE.format(nome=nome)}\n{convertido}"
 
 
+# Os avisos das datas duplas (P377 1): o que já saiu, por dia e lugar, para cada aviso sair uma vez.
+CHAVE_DOS_AVISOS_DA_DATA_DUPLA = "avisos_da_data_dupla"
+PROCESSO_DA_DATA_DUPLA = "data dupla: aviso dos cupons"
+
+
+def aviso_da_data_dupla_devido(agora):
+    """
+    (qual, data, texto, sem_som) do aviso da data dupla que cabe agora, ou None (P377 1): na véspera, da hora do aviso
+    até a janela do atrasado, o aviso da noite dos cupons; no dia, da 0h até a janela, o post sem notificação.
+    """
+    janela = rotinas.JANELA_DO_AVISO_ATRASADO_H
+    amanha = rotinas.data_dupla(agora.date() + timedelta(days=1))
+    if amanha and rotinas.HORA_DO_AVISO_DA_VESPERA <= agora.hour < rotinas.HORA_DO_AVISO_DA_VESPERA + janela:
+        return "vespera", amanha, rotinas.TEXTO_DA_VESPERA.format(data=amanha), False
+    hoje = rotinas.data_dupla(agora.date())
+    if hoje and agora.hour < janela:
+        return "dia", hoje, rotinas.TEXTO_DO_DIA_DUPLO.format(data=hoje), True
+    return None
+
+
+def destinos_da_isca(tipo):
+    """(chat, [tópicos]) da isca do tipo, como as rotinas dela: o Público vai a cada tópico das rotinas. chat None no
+    Grupo Público ainda não configurado."""
+    canal = rotinas.canal_da_rotina(tipo)
+    if canal == "Viral":
+        return GRUPO_VIRAL_ID, [None]
+    if canal != "Grupo Público":
+        return GRUPO_ID, [None]
+    config_sub = ler_submissao_config()
+    chat = config_sub.get("grupo_id")
+    if not chat or chat == "Não definido":
+        return None, []
+    topicos = []
+    for t in config_sub.get("topicos_rotina", []) or []:
+        try:
+            topicos.append(int(t))
+        except (TypeError, ValueError):
+            pass
+    return chat, [None if t == 1 else t for t in topicos] or [None]
+
+
+def isca_pausada(tipo, dados_rotina):
+    """As rotinas do canal da isca estão pausadas (a mesma pausa que segura a isca do dia)?"""
+    canal = rotinas.canal_da_rotina(tipo)
+    if canal == "Viral":
+        return bool(dados_rotina.get("pausado_viral"))
+    if canal == "Grupo Público":
+        return bool(dados_rotina.get("pausado_publico"))
+    return bool(dados_rotina.get("pausado"))
+
+
+async def avisos_da_data_dupla(agora=None):
+    """
+    Os avisos das datas duplas (P377 1; decisão do Rafael: DECISOES.md, Canal principal): na véspera de cada data
+    dupla (1.1 a 12.12), às 19h, a isca de cupons de cada lugar (o Canal Afiliados, o Viral e o Grupo Público) sai
+    com o aviso da noite dos cupons; à 0h da data, um post sem notificação, com o mesmo link. O link é o da isca do
+    lugar (Link dos Cupons 🔗), convertido com as etiquetas dela e a da data dupla; sem o link, sem a conversão ou
+    com as rotinas do lugar pausadas, ali não sai. Cada aviso sai uma vez por lugar; o que o bot desligado perdeu
+    ainda sai até a janela do atrasado.
+    """
+    agora = agora or datetime.now(fuso_horario)
+    devido = aviso_da_data_dupla_devido(agora)
+    if not devido:
+        return
+    qual, data, texto, sem_som = devido
+    chave_do_dia = f"{agora.strftime('%Y-%m-%d')} {qual}"
+    feitos = db.ler_config(CHAVE_DOS_AVISOS_DA_DATA_DUPLA, {})
+    dados_rotina = ler_config_rotina()
+    for tipo in rotinas.LUGAR_DA_ISCA:
+        if tipo in feitos.get(chave_do_dia, []):
+            continue
+        if isca_pausada(tipo, dados_rotina):
+            registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA, f"não saiu ({qual}: rotinas pausadas)", tipo)
+            continue
+        chat, topicos = destinos_da_isca(tipo)
+        link = link_da_isca(tipo)
+        if not chat or not link:
+            # Como a isca do dia: sem o grupo ou sem o link do lugar, ali não sai, e não é falha.
+            motivo = "sem o grupo" if not chat else "sem o link da página dos cupons"
+            registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA, f"não saiu ({qual}: {motivo})", tipo)
+            continue
+        convertido = await api_shopee.converter_link_shopee(
+            link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo], rotinas.ETIQUETA_DA_DATA_DUPLA])
+        if not convertido or convertido == link:
+            registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA,
+                                         f"não saiu ({qual}: o link da página dos cupons não converteu)", tipo, ok=False)
+            continue
+        enviados = 0
+        for topico in topicos:
+            try:
+                msg = await com_espera_do_telegram(lambda: bot.send_message(
+                    chat, f"{texto}\n{convertido}", message_thread_id=topico, disable_notification=sem_som))
+                registrar_lixeira(msg.message_id, chat)
+                enviados += 1
+            except Exception as e:
+                logger.error(f"❌ [Data dupla] O aviso ({qual}) não saiu em {tipo}: {type(e).__name__}")
+        if not enviados:
+            registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA, f"não saiu ({qual}: o Telegram recusou)",
+                                         tipo, ok=False)
+            continue
+        registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA, f"enviado ({qual})", tipo, ok=True)
+        logger.info(f"🎟️ [Data dupla] Aviso ({qual}) do {data} enviado em {tipo}.")
+        limite = (agora - timedelta(days=3)).strftime("%Y-%m-%d")
+
+        def marcar(dados, tipo=tipo):
+            # Fica só o que saiu nos últimos 3 dias.
+            for chave in [k for k in dados if k[:10] < limite]:
+                del dados[chave]
+            dados[chave_do_dia] = sorted(set(dados.get(chave_do_dia, [])) | {tipo})
+            return dict(dados)
+        feitos = db.atualizar_config(CHAVE_DOS_AVISOS_DA_DATA_DUPLA, marcar) or db.ler_config(
+            CHAVE_DOS_AVISOS_DA_DATA_DUPLA, {})
+
+
 def vezes_de_hoje(tipo):
     """Quantas vezes a rotina saiu hoje (o histórico do dia em config_rotina)."""
     historico = ler_config_rotina().get("historico_diario", {})
@@ -18836,6 +18950,20 @@ async def main():
                       timezone=FUSO_STR, id='coleta_metricas_diarias', replace_existing=True)
     scheduler.add_job(tirar_a_foto_que_faltou, 'date', run_date=datetime.now(fuso_horario) + timedelta(minutes=1),
                       id='metricas_que_faltaram', replace_existing=True, misfire_grace_time=None)
+
+    # Os avisos das datas duplas (P377 1): a véspera às 19h e o post sem som à 0h da data. Na janela do atrasado, a
+    # cada 30 min, sai o que ainda não saiu (a conversão ou o Telegram que falhou); ao ligar, o que o bot desligado
+    # perdeu. Cada aviso sai uma vez por lugar.
+    ultima_hora = rotinas.JANELA_DO_AVISO_ATRASADO_H - 1
+    scheduler.add_job(avisos_da_data_dupla, 'cron', minute='0,30', timezone=FUSO_STR,
+                      hour=f"{rotinas.HORA_DO_AVISO_DA_VESPERA}-{rotinas.HORA_DO_AVISO_DA_VESPERA + ultima_hora}",
+                      id='data_dupla_vespera', replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA,
+                      coalesce=True)
+    scheduler.add_job(avisos_da_data_dupla, 'cron', hour=f"0-{ultima_hora}", minute='0,30', timezone=FUSO_STR,
+                      id='data_dupla_dia', replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA,
+                      coalesce=True)
+    scheduler.add_job(avisos_da_data_dupla, 'date', run_date=datetime.now(fuso_horario) + timedelta(minutes=1),
+                      id='data_dupla_atrasada', replace_existing=True, misfire_grace_time=None)
     
     # Aviso diário da Pausa Programada (09:00)
     scheduler.add_job(verificar_pausa_diaria, 'cron', hour=9, minute=0, timezone=FUSO_STR)
