@@ -1524,6 +1524,46 @@ def curso_sem_a_lista(mapa=None):
     return None
 
 
+# As regravações depois do curso (P379 1, 11/12/2026): quando não sobra aula nova por gravar (todas guardadas pela noite
+# ou com o check, e todo curso com a lista), as aulas daqui voltam à fila uma vez só, como no refazer do Claude, e a vez
+# segue nelas, no dia todo, antes de o robô voltar. Na ordem dos cursos, primeiro vêm as 156 das notas perdidas (P354 1:
+# os cursos 4, 5 e 1 inteiros e as aulas 1 a 70 e 75 a 78 do curso 2), depois as de outras plataformas já vistas do curso
+# 7 (P378 2). O robô volta quando o Claude as vir (CURSO_EM_ANDAMENTO = False).
+# Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
+REGRAVAR_DEPOIS_DO_CURSO = {4: "1-19", 5: "1-35", 1: "1-28", 2: "1-70,75-78", 7: "92-131,167-216,226-250"}
+CHAVE_DAS_REGRAVACOES = "curso_regravacoes"
+PROCESSO_DAS_REGRAVACOES = "regravações depois do curso"
+
+
+def regravacoes_na_fila(agora=None):
+    """
+    As regravações da P379 1, uma vez só: sem aula nova por gravar (proxima_aula sem nada e curso_sem_a_lista também),
+    as aulas de REGRAVAR_DEPOIS_DO_CURSO voltam à fila como no refazer (conferir_as_aulas com vistas=False), e a chave
+    CHAVE_DAS_REGRAVACOES guarda quando. Devolve quantas voltaram: 0 com aula nova ainda por gravar, com elas já postas
+    na fila ou com o curso terminado.
+    """
+    if not CURSO_EM_ANDAMENTO or (db.ler_config(CHAVE_DAS_REGRAVACOES, {}) or {}).get("na_fila_em"):
+        return 0
+    mapa = mapa_das_aulas()
+    if proxima_aula(mapa) is not None or curso_sem_a_lista(mapa) is not None:
+        return 0
+    voltaram = 0
+    for posicao, faixas in REGRAVAR_DEPOIS_DO_CURSO.items():
+        voltaram += conferir_as_aulas(posicao, numeros_das_aulas(f"{posicao}:{faixas}")[posicao], vistas=False,
+                                      agora=agora)
+    db.salvar_config(CHAVE_DAS_REGRAVACOES, {"na_fila_em": _texto(_agora(agora)), "aulas": voltaram})
+    registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DAS_REGRAVACOES, "na fila", f"{voltaram} aula(s)", ok=True)
+    return voltaram
+
+
+def aula_por_gravar(pular=()):
+    """A aula da vez (proxima_aula) e, sem nenhuma aula nova, as regravações da P379 1 postas na fila, uma vez só."""
+    da_vez = proxima_aula(pular=pular)
+    if da_vez is None and regravacoes_na_fila():
+        da_vez = proxima_aula(pular=pular)
+    return da_vez
+
+
 def _a_aula(curso, numero, mudar):
     """Muda a aula `numero` da lista do curso (a lista[numero - 1]), se ela está na lista."""
     lista = curso.get("lista") or []
@@ -6906,12 +6946,12 @@ def qual_aula(posicao, numero):
 def pode_comecar_a_noite(agora=None):
     """
     O painel liga a unidade da noite? Só com o curso em andamento, na madrugada, com o disco abaixo do limite e alguma
-    aula por gravar (a unidade confere tudo de novo), e nunca com o celular pedido entre as aulas (P348 2): a vez
-    seguinte espera a leitura do robô.
+    aula por gravar, com as regravações da P379 1 postas na fila quando não sobra aula nova (a unidade confere tudo de
+    novo), e nunca com o celular pedido entre as aulas (P348 2): a vez seguinte espera a leitura do robô.
     """
     return (CURSO_EM_ANDAMENTO and not pedido_entre_as_aulas()
             and na_madrugada(db.ler_config("shopee_video", {}) or {}, agora)
-            and disco_usado() < LIMITE_DO_DISCO and proxima_aula() is not None)
+            and disco_usado() < LIMITE_DO_DISCO and aula_por_gravar() is not None)
 
 
 # O ajudante lê as gravações na unidade própria dele, uma por vez, da mais velha à mais nova: a vez da gravação não
@@ -7257,7 +7297,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
             if disco_usado() >= LIMITE_DO_DISCO:
                 motivo = f"o disco passou de {LIMITE_DO_DISCO}%"
                 break
-            da_vez = proxima_aula(pular=pular)
+            da_vez = aula_por_gravar(pular=pular)
             if not da_vez:
                 sem_lista = curso_sem_a_lista()
                 motivo = f"o curso {sem_lista} sem a lista das aulas" if sem_lista else "nenhuma aula por gravar"
