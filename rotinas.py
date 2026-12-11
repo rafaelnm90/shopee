@@ -37,6 +37,23 @@ TEXTO_DA_ISCA = "Cupons do dia na Shopee 🎟️ Pegue os seus antes de comprar"
 # assim, a isca sai como sempre. O nome do produto vai encurtado numa palavra inteira.
 TEXTO_DA_SEGUNDA_CHANCE = "Ontem quase levaram: {nome} 🛒"
 MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE = 60
+# Os avisos das datas duplas (P377 1): na véspera de cada data dupla (dia igual ao mês, 1.1 a 12.12), às 19h, a
+# isca de cada lugar sai com o aviso da noite dos cupons (a Shopee solta cupons à noite para usar a partir da 0h);
+# à 0h da data, um post sem notificação, com o mesmo link. O aviso que o bot desligado perdeu, ou que falhou, ainda
+# sai até JANELA_DO_AVISO_ATRASADO_H horas depois. Os dois vão à faxina das 3h, como os outros textos das rotinas
+# (no dia, a isca do dia sai no horário de sempre). O link leva também a etiqueta da data dupla, para as vendas
+# desses avisos poderem ser vistas à parte (no relatório, elas seguem na isca do lugar).
+# Decisão do Rafael: DECISOES.md, Canal principal.
+HORA_DO_AVISO_DA_VESPERA = 19
+JANELA_DO_AVISO_ATRASADO_H = 2
+TEXTO_DA_VESPERA = "Amanhã é {data} na Shopee 🎟️ Os cupons saem hoje à noite: pegue os seus aqui"
+TEXTO_DO_DIA_DUPLO = "Começou o {data} na Shopee 🎟️ Pegue os seus cupons aqui"
+ETIQUETA_DA_DATA_DUPLA = "datadupla"
+
+
+def data_dupla(dia):
+    """O nome da data dupla ("12.12") quando o dia (um date) é uma delas, dia igual ao mês; senão None."""
+    return f"{dia.day}.{dia.month}" if dia.day == dia.month else None
 # Cada robô tem o seu link, guardado no Editar Rotinas ✏️ dele (pedido do Rafael, 30/11/2026: o
 # botão no painel de um robô parecia valer só para ele): em CHAVE_DA_ISCA, "por_lugar" guarda o
 # de cada isca. O "link" de antes, um só para os 3, vale onde o robô ainda não tem o dele.
