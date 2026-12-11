@@ -5157,6 +5157,69 @@ def test_o_modulo_fechado_e_cortado_no_alto_da_caixa_volta_inteiro_e_abre(bm, mo
     assert site.toques == ["módulo 2", "aula Aula 3.2"] and site.subidas and site.puxados == []
 
 
+def test_sem_aula_a_vista_os_modulos_da_caixa_dizem_que_a_aula_esta_acima(bm, monkeypatch):
+    # 10/12/2026, curso 7: a página da aula em que o site parou veio com todos os módulos fechados e a caixa da lista
+    # rolada até o fim, sem nenhuma aula à vista e com o módulo da aula da vez tão acima que nem vinha na leitura da
+    # tela; a noite rolava a página e desistia ("a aula não apareceu na lista"), e a gravação ficou parada na aula 21.
+    # Os módulos dentro da caixa, todos depois do da aula na lista, dizem que ela está acima: a caixa volta, por dentro,
+    # até o botão do módulo dela, e a aula abre pelo nome.
+    modulos = [(f"Módulo {numero}", [(f"Aula {numero}.{aula}", "5:00") for aula in range(1, 4)])
+               for numero in range(1, 31)]
+    lista = [{"modulo": modulo, "nome": aula, "segundos": 300} for modulo, aulas in modulos for aula, _tempo in aulas]
+    cursos_robo.guardar_a_primeira_aula(4, AULAS_DO_SITE[0][2])
+    cursos_robo.guardar_a_lista(4, lista)
+    monkeypatch.setattr(cursos_robo, "ir_para_o_endereco", lambda d, endereco, pausa=None: (cursos_robo.COM_VIDEO, ""))
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    site = ListaDoSite(modulos, comeco=848, rolagem=84, altura_da_lista=963, aberta=85)
+    site.dentro = 10 ** 6
+    janela, itens = cursos_robo.itens_da_lista(site.dump_hierarchy())
+    assert {item["tipo"] for item in itens} == {"módulo"} and "Módulo 2" not in [item["nome"] for item in itens]
+    assert any(not cursos_robo._na_janela(janela, item["caixa"]) for item in itens)
+    assert cursos_robo.abrir_pela_lista(site, 4, 5, pausa=lambda segundos: None) == (True, "")
+    assert site.todas[site.aberta] == "Aula 2.2" and site.subidas and site.toques[-1] == "aula Aula 2.2"
+    assert "módulo 1" in site.toques and not site.puxados
+
+
+def test_com_a_barra_de_baixo_do_chrome_a_pagina_termina_acima_dela():
+    # O Chrome 158 (10/12/2026) ganhou uma barra embaixo, com o início, a nova guia, as guias e o menu; à vista, a página
+    # encolhe por cima dela, e a bolha do chat e o Próximo do site sobem junto. Nenhum toque cai na barra nem na bolha.
+    sem_a_barra = ('<hierarchy rotation="0"><node class="android.webkit.WebView" resource-id="" text="" '
+                   'content-desc="" bounds="[0,120][1080,2394]" /></hierarchy>')
+    com_a_barra = ('<hierarchy rotation="0"><node class="android.webkit.WebView" resource-id="" text="" '
+                   'content-desc="" bounds="[0,120][1080,2247]" /><node class="android.widget.FrameLayout" '
+                   'resource-id="com.android.chrome:id/bottom_app_bar_container" text="" content-desc="" '
+                   'bounds="[0,2226][1080,2394]" /></hierarchy>')
+    assert cursos_robo._fim_da_pagina(sem_a_barra) == cursos_robo.BAIXO_DA_TELA
+    assert cursos_robo._topo_do_proximo(com_a_barra) == 2226
+    assert cursos_robo._bolha_do_chat(sem_a_barra) == cursos_robo.BOLHA_DO_CHAT
+    x1, y1, x2, y2 = cursos_robo._bolha_do_chat(com_a_barra)
+    assert (x1, x2, y2) == (884, 1039, 2157) and y1 == 1999 - (2394 - 2226)
+    assert cursos_robo._livre_para_tocar(sem_a_barra, (540, 2300))
+    assert not cursos_robo._livre_para_tocar(com_a_barra, (540, 2300))
+    assert cursos_robo._livre_para_tocar(sem_a_barra, (950, 1900))
+    assert not cursos_robo._livre_para_tocar(com_a_barra, (950, 1900))
+
+
+def test_o_lado_pela_ordem_dos_modulos_na_caixa():
+    lista = [{"modulo": modulo, "nome": aula} for modulo, aulas in MODULOS_FECHADOS for aula, _tempo in aulas]
+    janela = (0, 1000, 1080, 2000)
+
+    def modulo(nome, y):
+        return {"tipo": "módulo", "nome": nome, "caixa": (42, y, 1010, y + 124)}
+
+    # Só os módulos dentro da caixa contam; o de cima, fora dela, não.
+    abaixo_da_2 = [modulo("Módulo 1", 600), modulo("Módulo 4", 1100), modulo("Módulo 5", 1300)]
+    assert cursos_robo._onde_esta_a_aula(abaixo_da_2, lista, 5, None, janela) == "acima"
+    acima_da_20 = [modulo("Módulo 2", 1100), modulo("Módulo 3", 1300)]
+    assert cursos_robo._onde_esta_a_aula(acima_da_20, lista, 20, None, janela) == "abaixo"
+    em_volta = [modulo("Módulo 1", 1100), modulo("Módulo 4", 1300)]
+    assert cursos_robo._onde_esta_a_aula(em_volta, lista, 5, None, janela) == ""
+    # O nome de módulo que se repete na lista (dois trechos com o mesmo nome) não diz o lado.
+    repetido = [dict(aula, modulo="Módulo 1") if aula["modulo"] == "Módulo 6" else aula for aula in lista]
+    so_o_repetido = [modulo("Módulo 1", 1100)]
+    assert cursos_robo._onde_esta_a_aula(so_o_repetido, repetido, 5, None, janela) == ""
+
+
 @pytest.mark.parametrize("um_aberto, impulso, numeros", [
     (False, 1.0, False), (True, 1.0, False), (False, 2.7, False), (False, 1.0, True), (True, 2.7, True)])
 def test_o_modulo_de_cima_com_a_caixa_baixa_na_tela_sobe_por_dentro_dela_e_abre(bm, monkeypatch, um_aberto, impulso,
