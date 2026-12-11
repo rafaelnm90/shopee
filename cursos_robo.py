@@ -3079,22 +3079,31 @@ def marcar_antes_de_baixar(d):
     _saida(d, ["touch", MARCA_DO_CURSO])
 
 
-def baixados_depois_da_marca(d):
-    """
-    Os arquivos que o Chrome baixou depois da marca, já inteiros: [(caminho no celular, bytes)], o mais novo primeiro.
-    O que começa com ponto (o ".pending-…" do Android) e o ".crdownload" ainda estão sendo gravados.
-    """
+def _arquivos_depois_da_marca(d):
+    """Os arquivos da pasta Download mais novos que a marca, inteiros ou ainda sendo gravados: [(hora, bytes, caminho)]."""
     comando = ["find", PASTA_DOS_BAIXADOS, "-maxdepth", "1", "-type", "f", "-newer", MARCA_DO_CURSO,
                "-exec", "stat", "-c", "%Y %s %n", "{}", "+"]
     achados = []
     for linha in _saida(d, comando).splitlines():
         partes = linha.strip().split(" ", 2)
-        if len(partes) != 3 or not partes[0].isdigit() or not partes[1].isdigit():
-            continue
-        nome = os.path.basename(partes[2])
-        if not nome.startswith(".") and not nome.endswith(".crdownload"):
+        if len(partes) == 3 and partes[0].isdigit() and partes[1].isdigit():
             achados.append((int(partes[0]), int(partes[1]), partes[2]))
+    return achados
+
+
+def baixados_depois_da_marca(d):
+    """
+    Os arquivos que o Chrome baixou depois da marca, já inteiros: [(caminho no celular, bytes)], o mais novo primeiro.
+    O que começa com ponto (o ".pending-…" do Android) e o ".crdownload" ainda estão sendo gravados.
+    """
+    achados = [(hora, tamanho, caminho) for hora, tamanho, caminho in _arquivos_depois_da_marca(d)
+               if not os.path.basename(caminho).startswith(".") and not caminho.endswith(".crdownload")]
     return [(caminho, tamanho) for _, tamanho, caminho in sorted(achados, reverse=True)]
+
+
+def baixando_depois_da_marca(d):
+    """Algum arquivo chegou, ou está chegando, à pasta Download depois da marca: um download começou?"""
+    return bool(_arquivos_depois_da_marca(d))
 
 
 def nome_do_documento(caminho, numero):
@@ -3615,6 +3624,22 @@ ESQUEMAS_ABERTOS = ("http://", "https://")
 SEM_O_MENU = "o menu do link não abriu"
 NAO_E_PAGINA = "não é uma página da internet"
 NAO_VOLTOU = "a aula não voltou depois do link"
+# O link que só baixa um arquivo (a imagem do checklist do dia, os prints de um fluxo, em 09/12/2026): o Chrome baixa e
+# mostra a lista de Transferências dele, ou fica na aula, e não há página para ler; a leitura pela foto guardava só a
+# lista dos baixados. O arquivo vem ao servidor, como o documento da aula, e o link_NN.txt diz que o link só baixou.
+SO_BAIXOU = "o link só baixou um arquivo, sem página para ler"
+# As janelas do próprio Chrome por cima da página do link (a do login com o Google, com o "Continuar como", tampava a
+# página de um link e a rolagem parou na 2ª tela, em 08/12/2026): saem pela tecla voltar, sem escolher nada, só com
+# elas na tela (FOLHAS_DO_CHROME), até FOLHAS_POR_LINK vezes.
+FOLHAS_POR_LINK = 3
+# A janela "Baixar o arquivo novamente?" do Chrome, no link de um arquivo que ele já baixou antes (a imagem do
+# checklist do dia 7, numa aula refeita, em 08/12/2026): sem resposta, o arquivo não vinha. O robô toca só no Baixar
+# dela (o botão positivo, pelo id e pelo rótulo), como no Continuar da "Abrir PDF?" (P346 2: o documento vem ao
+# servidor); o Cancelar, nunca. Sem o Baixar, ela sai pela tecla voltar.
+TITULO_DO_BAIXAR_DE_NOVO = re.compile(r"(?:baixar |fazer o download d)o arquivo novamente\?|download file again\?",
+                                      re.I)
+ROTULOS_DO_BAIXAR_DE_NOVO = ("Baixar", "Fazer download", "Download")
+PEDIU_DE_NOVO = "o Chrome pediu para baixar de novo"
 # A página do link que não dá nenhum texto à leitura da tela (a página de compra fora do ar de uma aula ficou 20 s sem
 # nada dentro do WebView, e só a foto mostrava a frase): o texto vem da foto da tela, pelo leitor do texto das telas
 # (o tesseract), só da parte da página, com esta marca na frente; a barra do próprio Chrome nunca é o texto dela.
@@ -3957,18 +3982,80 @@ def _ler_a_tela_do_link(d, tela, app, foto, mapa, desenhado=False):
     return _texto_pela_foto(guardar_a_tela(d, foto), tela), True
 
 
+def _sem_a_pagina_web(xml):
+    """A tela sem a página da internet (o WebView): uma tela do próprio Chrome, como a lista de Transferências."""
+    return not any(no["classe"] == "WebView" for no in _nos(xml))
+
+
+def janela_do_baixar_de_novo(xml):
+    """
+    A janela "Baixar o arquivo novamente?" do Chrome na tela: {"baixar": o centro do Baixar dela ou None}; None sem
+    ela. O Baixar é o botão positivo (ID_DO_CONTINUAR) com um dos ROTULOS_DO_BAIXAR_DE_NOVO.
+    """
+    nos = _nos(xml)
+    if not any(TITULO_DO_BAIXAR_DE_NOVO.fullmatch(" ".join(no["texto"].split())) for no in nos):
+        return None
+    return {"baixar": next((_centro(no["caixa"]) for no in nos
+                            if no["id"] == ID_DO_CONTINUAR and no["texto"].strip() in ROTULOS_DO_BAIXAR_DE_NOVO), None)}
+
+
+def _responder_o_baixar_de_novo(d, tela, pausa):
+    """
+    A janela "Baixar o arquivo novamente?", só com ela na tela, respondida pelo Baixar (sem ele, pela tecla voltar, sem
+    escolher nada). (a tela, True com a janela achada).
+    """
+    janela = janela_do_baixar_de_novo(tela)
+    if not janela:
+        return tela, False
+    if janela["baixar"]:
+        d.click(*janela["baixar"])
+    else:
+        d.press("back")
+    pausa(ESPERA_DO_CHROME)
+    return d.dump_hierarchy(), True
+
+
+def _link_virou_download(d, tela):
+    """
+    O link só baixou um arquivo (SO_BAIXOU)? Um download começou depois da marca, e na frente não há página do link:
+    só uma tela do próprio Chrome (a lista de Transferências) ou a aula. O documento que o Chrome abre numa guia
+    (P346 2) é a página lida do link, e não conta.
+    """
+    if documento_aberto_na_frente(tela) or not (_sem_a_pagina_web(tela) or aula_na_frente(tela)):
+        return False
+    return baixando_depois_da_marca(d)
+
+
+def _tirar_as_folhas_do_link(d, tela, pausa, info):
+    """
+    As janelas do próprio Chrome por cima da página do link saem pela tecla voltar, sem escolher nada, só com elas na
+    tela, até FOLHAS_POR_LINK por link (info["folhas"] conta); a "Abrir PDF?" e a "Baixar o arquivo novamente?" têm as
+    respostas delas. A tela.
+    """
+    while (info["folhas"] < FOLHAS_POR_LINK and folha_do_chrome_na_tela(tela) and not janela_do_abrir_pdf(tela)
+           and not janela_do_baixar_de_novo(tela)):
+        d.press("back")
+        pausa(1)
+        info["folhas"] += 1
+        tela = d.dump_hierarchy()
+    return tela
+
+
 def _pagina_do_link_pronta(d, pausa):
     """
     Espera a página do link: outro app na frente, ou o Chrome com uma página que não é a da aula (sem as abas do curso)
     e que parou de mudar, o mesmo texto em duas leituras seguidas, depois de ESPERA_MINIMA_DO_LINK s. O site que abre
     com uma tela de carregamento troca de texto alguns segundos depois de aparecer; a página sem texto nenhum (um
-    desenho) espera até ESPERA_DO_LINK s. (a tela, o app).
+    desenho) espera até ESPERA_DO_LINK s. Uma janela do Chrome por cima (respondida depois) e o link que só baixou um
+    arquivo (_link_virou_download) não esperam. (a tela, o app).
     """
     tela, app, antes = "", PACOTE_DO_CHROME, None
     for passo in range(1, max(1, ESPERA_DO_LINK // PASSO_DA_ESPERA) + 1):
         pausa(PASSO_DA_ESPERA)
         tela, app = d.dump_hierarchy(), app_da_frente(d)
         if app and app != PACOTE_DO_CHROME:
+            break
+        if folha_do_chrome_na_tela(tela) or _link_virou_download(d, tela):
             break
         if pagina_da_aula_pronta(tela) or pagina_em_branco(tela):
             antes = None
@@ -4010,23 +4097,36 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
     avisos; mapa, o que o mapa mental deu (None sem ele).
     """
     info = {"telas": 0, "linhas": 0, "pela_foto": 0, "app": "", "avisos": 0, "fechados": [], "mapa": None,
-            "documento": None, "voltou": False, "problema": ""}
+            "documento": None, "voltou": False, "problema": "", "folhas": 0, "baixou": False, "de_novo": False}
     marcar_antes_de_baixar(d)
     _saida(d, ["am", "start", "-a", "android.intent.action.VIEW", "-d", endereco, "-p", PACOTE_DO_CHROME])
     tela, app = _pagina_do_link_pronta(d, pausa)
+    if app == PACOTE_DO_CHROME:
+        tela, info["de_novo"] = _responder_o_baixar_de_novo(d, tela, pausa)
+        if info["de_novo"]:
+            tela, app = _pagina_do_link_pronta(d, pausa)
     if app == PACOTE_DO_CHROME and janela_do_abrir_pdf(tela) and _responder_o_abrir_pdf(d, tela, pausa):
         # O link que baixa um PDF: a janela respondida como o Rafael escolheu (P346 2), e o documento que o Chrome abre
         # é a página lida; a volta à aula fecha a guia dele com a do link.
         tela, app = _pagina_do_link_pronta(d, pausa)
+    if app == PACOTE_DO_CHROME:
+        tela = _tirar_as_folhas_do_link(d, tela, pausa, info)
+        if info["folhas"]:
+            # Sem a janela por cima, a página do link ainda pode estar carregando.
+            tela, app = _pagina_do_link_pronta(d, pausa)
+    if app == PACOTE_DO_CHROME:
+        info["baixou"] = _link_virou_download(d, tela)
     info["app"] = "chrome" if app == PACOTE_DO_CHROME else "outro app"
     desenhado = app == PACOTE_DO_CHROME and bool(DOCUMENTO_DESENHADO.match(endereco))
-    if desenhado:
+    if info["baixou"]:
+        telas = 0
+    elif desenhado:
         telas = TELAS_DO_DOCUMENTO
     elif app == PACOTE_DO_CHROME and not CURTO_DO_YOUTUBE.match(endereco):
         telas = TELAS_DO_LINK
     else:
         telas = 1
-    if app == PACOTE_DO_CHROME:
+    if app == PACOTE_DO_CHROME and not info["baixou"]:
         tela, info["fechados"] = _fechar_os_avisos(d, tela, pausa)
         info["avisos"] = len(info["fechados"])
         if mapa_mental_na_tela(tela) and not vigiar():
@@ -4039,6 +4139,8 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
         if porque:
             info["problema"] = porque
             break
+        if app == PACOTE_DO_CHROME:
+            tela = _tirar_as_folhas_do_link(d, tela, pausa, info)
         foto = os.path.join(pasta, f"link_{numero:02d}_tela_{tela_numero:02d}.jpg")
         atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"], desenhado)
         if atuais == anterior:
@@ -4067,14 +4169,19 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
         info["no_limite"] = True
     pausar_o_que_toca(d, pausa)
     with open(os.path.join(pasta, f"link_{numero:02d}.txt"), "w", encoding="utf-8") as saida:
-        saida.write(endereco + "\n\n" + "\n".join(textos) + "\n")
+        saida.write(endereco + "\n\n" + "\n".join([f"[{SO_BAIXOU}]"] if info["baixou"] else textos) + "\n")
     info["linhas"] = len(textos)
-    if baixados_depois_da_marca(d):
+    if info["baixou"] or baixados_depois_da_marca(d):
+        # O link que só baixou espera o arquivo terminar de chegar (trazer_o_baixado), para nada ficar no celular.
         nome, tamanho, porque = trazer_o_baixado(d, pasta, f"link_{numero:02d}", pausa)
         info["documento"] = {"nome": nome or "", "bytes": tamanho}
         if porque == GRANDE_DEMAIS:
             info["documento"]["grande_demais"] = True
-    info["voltou"] = _voltar_da_pagina_do_link(d, pausa)
+    if info["baixou"] and app_da_frente(d) == PACOTE_DO_CHROME and aula_na_frente(d.dump_hierarchy()):
+        # O link que só baixou e deixou a aula na frente: a tecla voltar voltaria a página da aula.
+        info["voltou"] = True
+    else:
+        info["voltou"] = _voltar_da_pagina_do_link(d, pausa)
     if not info["voltou"] and not info["problema"]:
         info["problema"] = NAO_VOLTOU
     return info
@@ -4093,6 +4200,12 @@ def resumo_do_link(item):
         partes.append(f"parou no limite de {item.get('telas', 0)} telas, sem chegar ao fim")
     if item.get("app") == "outro app":
         partes.append("abriu outro app")
+    if item.get("de_novo"):
+        partes.append(PEDIU_DE_NOVO)
+    if item.get("baixou"):
+        partes.append(SO_BAIXOU)
+    if item.get("folhas"):
+        partes.append(f"{item['folhas']} janela(s) do Chrome fechada(s) pela tecla voltar")
     if item.get("avisos"):
         partes.append(f"{item['avisos']} aviso(s) fechado(s)")
     mapa = item.get("mapa") or {}
@@ -4162,9 +4275,13 @@ def ja_lido_em_palavras(lido):
 
 
 def _lido_inteiro(item):
-    """A leitura do link chegou ao fim: abriu, voltou à aula, sem problema e sem parar no limite das telas."""
-    return bool(item.get("endereco") and item.get("telas") and item.get("voltou") and not item.get("problema")
-                and not item.get("no_limite") and not item.get("ja_lido"))
+    """
+    A leitura do link chegou ao fim: abriu (ou só baixou um arquivo, que veio ao servidor), voltou à aula, sem problema
+    e sem parar no limite das telas.
+    """
+    baixado = bool(item.get("baixou") and (item.get("documento") or {}).get("nome"))
+    return bool(item.get("endereco") and (item.get("telas") or baixado) and item.get("voltou")
+                and not item.get("problema") and not item.get("no_limite") and not item.get("ja_lido"))
 
 
 def guardar_os_links_lidos(pasta, curso, numero, agora=None):
