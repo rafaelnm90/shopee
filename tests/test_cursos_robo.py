@@ -1057,6 +1057,45 @@ def test_o_video_conferido_pela_duracao_da_lista_do_inicio_ao_fim(bm, tmp_path):
     assert feito == (True, True, "o vídeo parou")
 
 
+class AulaQueNaoMostraOFim(AulaNoCelular):
+    """
+    A sessão de mídia que segue "tocando" depois do fim do vídeo, parada no último segundo (ou num segundo do meio, com
+    trava_em), como a da aula 21 do curso 7 em 10/12/2026.
+    """
+
+    def __init__(self, relogio, trava_em=None, **opcoes):
+        super().__init__(relogio, **opcoes)
+        self.trava_em = trava_em
+
+    def _midia(self):
+        if self.comeco is None:
+            return SEM_SESSOES
+        posicao = min(self.comeca_em + self.relogio() - self.comeco, self.trava_em or self.dura)
+        return _sessao_do_chrome(2 if self.pausada else 3, posicao)
+
+
+def test_a_gravacao_para_quando_passa_da_duracao_da_aula_sem_o_fim_visto(bm, tmp_path):
+    # 10/12/2026: a aula 21 do curso 7 (uns 20 min) ficou 1 h 26 min gravando, com o fim do vídeo nunca visto pela sessão
+    # de mídia, até o explorar pedir o celular. Passada a duração da lista e a FOLGA_DA_DURACAO, a gravação para:
+    # inteira com o vídeo lido até o fim; pela metade sem ele, com o estado do vídeo e os segundos no motivo.
+    tempo = [0.0]
+    celular = AulaQueNaoMostraOFim(lambda: tempo[0], dura=600, volume=2)
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600)
+    assert feito[:2] == (True, True) and feito[2].startswith(cursos_robo.PASSOU_DA_DURACAO)
+    assert "o vídeo tocando, em 600 s; o maior lido 600 s de 600 s" in feito[2]
+    assert 600 + cursos_robo.FOLGA_DA_DURACAO <= tempo[0] < 600 + cursos_robo.FOLGA_DA_DURACAO + 60
+    assert celular.eventos[-3:] == ["pausa", "volume 2", "gravador parou"]
+    # Parado no meio, ainda "tocando": pela metade, e a noite segue para a aula seguinte (no_video_pela_metade).
+    tempo = [0.0]
+    cursos_robo._anotar(volume_antes=None)
+    celular = AulaQueNaoMostraOFim(lambda: tempo[0], dura=600, trava_em=250, volume=2)
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600)
+    assert feito[:2] == (True, False) and "o maior lido 250 s de 600 s" in feito[2]
+    assert cursos_robo.no_video_pela_metade(feito[2])
+    assert cursos_robo.passou_da_duracao(None, 0, 600) == (
+        f"{cursos_robo.PASSOU_DA_DURACAO} (o vídeo sem a sessão de mídia; o maior lido 0 s de 600 s)")
+
+
 def test_o_video_adiantado_volta_ao_comeco_e_a_gravacao_comeca_de_novo(bm, tmp_path):
     # O site guarda onde o vídeo de cada aula parou (a das 3h45, a que o robô interrompeu): com o Reiniciar do player,
     # o vídeo adiantado volta ao começo uma vez, e a gravação começa de novo, sem o pedaço adiantado. O celular fica

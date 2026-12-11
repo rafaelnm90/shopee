@@ -8,8 +8,9 @@ itens_do_pedido); toda segunda o relatório semanal (texto_semanal) chega no pri
 Rafael. Nomes de produto e valores ficam só no banco e no privado, nunca no log.
 
 Para o Claude (P13 e P135), o relatório privado (relatorio_privado, com a comparação da
-tendência dos vídeos da fonte) sai só cifrado com a chave do registro_privado: "python3
-vendas.py cifrado" no servidor, que o workflow vendas.yml grava no ramo vendas-cifradas.
+tendência dos vídeos da fonte e a dos vídeos com o produto em uso e parado, da P374 1) sai só
+cifrado com a chave do registro_privado: "python3 vendas.py cifrado" no servidor, que o workflow
+vendas.yml grava no ramo vendas-cifradas.
 """
 import sys
 from datetime import datetime, timedelta
@@ -475,10 +476,104 @@ def _linhas_das_duas_semanas(validos, ate):
          for nome, c in ordem[:PRODUTOS_DAS_DUAS_SEMANAS]])
 
 
+# A comparação da P374 1: as vendas pelos vídeos dos posts com o produto em uso e dos com ele parado, que a IA anota no
+# pedido do título (assistente_shopee_video.marca_do_em_uso). Cada post conta as unidades e a comissão dos produtos dele
+# vendidos pelos vídeos da Shopee Vídeo (ORIGEM_DO_VIDEO) do dia do post até DIAS_DO_EM_USO - 1 dias depois; o produto
+# que está em dois posts conta nos dois, como nos fixados (P317 1): a venda não diz de qual vídeo veio. A escolha do
+# vídeo não muda. Escolha do Rafael (11/12/2026, P374 1): DECISOES.md, Shopee Vídeo.
+DIAS_DO_EM_USO = 7
+TIPOS_DO_EM_USO = (("1", "em uso"), ("0", "parado"))
+QUEM_POSTA = ("robo", "assistente")
+TITULO_DO_EM_USO = "# Vídeos com o produto em uso × parado (P374 1)"
+
+
+def vendas_pelo_em_uso(pedidos, posts, ate):
+    """
+    {"1": conta, "0": conta} dos posts [(dia AAAA-MM-DD, "1" ou "0", [itemId], "robo" ou "assistente")], com conta =
+    {"posts", "robo", "assistente", "com_venda", "unidades", "comissao", "abertos"}: os posts de cada tipo (e de quem),
+    os que venderam pelos vídeos nos DIAS_DO_EM_USO dias, as unidades e a comissão nesses dias, até ate (ontem), e os
+    que ainda estão dentro deles. Sem os cancelados e os sem pagamento.
+    """
+    vendidos = {}
+    for p in pedidos.values():
+        data = p.get("data") or ""
+        if not data or data > ate or not _vale(p):
+            continue
+        for item in p.get("itens") or []:
+            numero = str(item.get("id") or "")
+            if numero and item.get("tipo") == ORIGEM_DO_VIDEO:
+                vendidos.setdefault(numero, []).append(
+                    (data, int(item.get("qtd") or 1), float(item.get("comissao") or 0)))
+    contas = {tipo: {"posts": 0, "robo": 0, "assistente": 0, "com_venda": 0, "unidades": 0, "comissao": 0.0,
+                     "abertos": 0} for tipo, _nome in TIPOS_DO_EM_USO}
+    for dia, tipo, itens, quem in posts:
+        if tipo not in contas or quem not in QUEM_POSTA or not dia:
+            continue
+        fim = (datetime.strptime(dia, "%Y-%m-%d") + timedelta(days=DIAS_DO_EM_USO - 1)).strftime("%Y-%m-%d")
+        unidades, comissao = 0, 0.0
+        for numero in {str(i) for i in itens or [] if i}:
+            for data, qtd, valor in vendidos.get(numero, []):
+                if dia <= data <= fim:
+                    unidades += qtd
+                    comissao += valor
+        conta = contas[tipo]
+        conta["posts"] += 1
+        conta[quem] += 1
+        conta["abertos"] += fim > ate
+        conta["com_venda"] += unidades > 0
+        conta["unidades"] += unidades
+        conta["comissao"] += comissao
+    return contas
+
+
+def texto_do_em_uso(pedidos, posts, agora):
+    """
+    A comparação da P374 1 em Markdown, para a análise de segunda (sai no relatório cifrado, cifrado): os posts com o
+    produto em uso e os com ele parado, do robô e do modo assistente, com as vendas pelos vídeos nos DIAS_DO_EM_USO dias
+    depois de cada um (vendas_pelo_em_uso).
+    """
+    ate = (agora - timedelta(days=1)).strftime("%Y-%m-%d")
+    contas = vendas_pelo_em_uso(pedidos, posts, ate)
+    linhas = [TITULO_DO_EM_USO, "",
+              "Os posts que a IA anotou (os do robô e os do modo assistente marcados com Postei ✅), com as vendas pelos "
+              f"vídeos da Shopee Vídeo do dia do post até {DIAS_DO_EM_USO - 1} dias depois, até ontem "
+              f"({ate[8:10]}/{ate[5:7]}). O produto que está em dois posts conta nos dois.", ""]
+    if not any(c["posts"] for c in contas.values()):
+        return "\n".join(linhas + ["Nenhum post anotado ainda."]) + "\n"
+    linhas += _tabela(
+        ("tipo", "posts (robô + assistente)", f"com venda em {DIAS_DO_EM_USO} dias", "unidades", "comissão",
+         "comissão por post", f"ainda dentro dos {DIAS_DO_EM_USO} dias"),
+        [(nome, f"{c['posts']} ({c['robo']} + {c['assistente']})", c["com_venda"], c["unidades"], _reais(c["comissao"]),
+          _reais(c["comissao"] / c["posts"]) if c["posts"] else "-", c["abertos"])
+         for tipo, nome in TIPOS_DO_EM_USO for c in [contas[tipo]]])
+    return "\n".join(linhas) + "\n"
+
+
+def _parte_do_em_uso(pedidos, agora):
+    """
+    A comparação da P374 1 com os posts anotados do robô (robo_shopee_video.posts_pelo_em_uso) e do modo assistente
+    (assistente_shopee_video.postados_pelo_em_uso). O que der errado vira uma linha com o tipo do erro, e o relatório
+    sai mesmo assim.
+    """
+    import contextlib
+    try:
+        # A saída padrão leva só o texto cifrado (vendas.yml): o que os módulos escreverem vai para a de erros.
+        with contextlib.redirect_stdout(sys.stderr):
+            import assistente_shopee_video
+            import robo_shopee_video
+            posts = ([(dia, tipo, itens, "robo") for dia, tipo, itens in robo_shopee_video.posts_pelo_em_uso()]
+                     + [(dia, tipo, itens, "assistente")
+                        for dia, tipo, itens in assistente_shopee_video.postados_pelo_em_uso()])
+    except Exception as e:
+        return f"{TITULO_DO_EM_USO}\n\nNão entrou: {type(e).__name__}.\n"
+    return texto_do_em_uso(pedidos, posts, agora)
+
+
 def cifrado():
     """
-    O relatório privado (as vendas e a comparação da tendência da P135), cifrado com a chave do
-    registro_privado, a que o Claude tem no ambiente. Só o texto cifrado sai do servidor.
+    O relatório privado (as vendas, a comparação da tendência da P135 e a dos vídeos com o produto em uso e parado, da
+    P374 1), cifrado com a chave do registro_privado, a que o Claude tem no ambiente. Só o texto cifrado sai do
+    servidor.
     """
     from cryptography.fernet import Fernet
 
@@ -488,7 +583,8 @@ def cifrado():
     from fuso import fuso_horario
     pedidos = db.ler_config("banco_pedidos", {}) or {}
     agora = datetime.now(fuso_horario)
-    texto = relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos)
+    texto = (relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos) + "\n"
+             + _parte_do_em_uso(pedidos, agora))
     return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
 
 
