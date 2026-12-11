@@ -4890,6 +4890,48 @@ def test_a_aula_abre_pela_lista_tambem_com_a_aba_de_comentarios_aberta(bm, monke
     assert site.toques == ["a aba Módulos", "módulo 1", "aula Sobre o suporte"] and site.puxados == []
 
 
+class AbaQueDemora(ListaDoSite):
+    """
+    A aba Módulos que não pega nos primeiros toques (perdidos): o site desenha as abas antes de elas aceitarem o toque
+    (10/12/2026, curso 7, com a aba Comentários aberta).
+    """
+
+    def __init__(self, *args, perdidos=1, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.perdidos = perdidos
+
+    def click(self, x, y):
+        aba = self._na_tela(self.comeco - 250, self.comeco - 60)
+        if not self.aba_aberta and self.perdidos and 60 <= x <= 336 and aba[0] <= y <= aba[1]:
+            self.perdidos -= 1
+            self.toques.append("a aba Módulos, sem pegar")
+            return
+        super().click(x, y)
+
+
+def test_a_aba_modulos_que_nao_pegou_e_tocada_de_novo(bm, monkeypatch):
+    # 10/12/2026, curso 7: a página veio com a aba Comentários aberta, e o toque único em Módulos, logo que a página
+    # chegou, não pegou; a noite rolava a página, curta, até desistir. Sem a lista depois do toque, a aba é tocada de
+    # novo, até VEZES_DA_ABA, na leitura da lista e na aula aberta pela lista.
+    site = AbaQueDemora(MODULOS_DO_CURSO[:2], comeco=1500, aba_aberta=False)
+    lista, porque = cursos_robo.ler_a_lista(site, pausa=lambda segundos: None)
+    assert (lista, porque) == (LISTA_DO_CURSO[:4], "")
+    assert site.toques[:2] == ["a aba Módulos, sem pegar", "a aba Módulos"]
+    cursos_robo.guardar_a_primeira_aula(4, AULAS_DO_SITE[0][2])
+    cursos_robo.guardar_a_lista(4, LISTA_DO_CURSO)
+    monkeypatch.setattr(cursos_robo, "ir_para_o_endereco", lambda d, endereco, pausa=None: (cursos_robo.COM_VIDEO, ""))
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    site, esperas = AbaQueDemora(MODULOS_DO_CURSO, comeco=1500, aba_aberta=False, aberta=4, perdidos=2), []
+    assert cursos_robo.abrir_pela_lista(site, 4, 2, pausa=esperas.append) == (True, "")
+    assert site.toques == ["a aba Módulos, sem pegar"] * 2 + ["a aba Módulos", "módulo 1", "aula Sobre o suporte"]
+    # Antes do 2º e do 3º toque, a espera a mais (o site acabando de chegar).
+    assert esperas.count(cursos_robo.ESPERA_DA_ABA) >= 2
+    # A aba que nunca pega para em VEZES_DA_ABA toques, e a aula fica sem a lista, como antes.
+    site = AbaQueDemora(MODULOS_DO_CURSO, comeco=1500, aba_aberta=False, aberta=4, perdidos=9)
+    assert cursos_robo.abrir_pela_lista(site, 4, 2, pausa=lambda segundos: None) == (False, cursos_robo.SEM_A_LISTA)
+    assert site.toques.count("a aba Módulos, sem pegar") == cursos_robo.VEZES_DA_ABA
+
+
 def test_a_lista_que_comeca_cortada_no_alto_nao_vale():
     # A página já rolada para o meio da lista: o começo dela ficou para trás, e a página não sobe (nada é guardado).
     site = ListaDoSite(MODULOS_DO_CURSO, abertos={0, 1, 3}, rolagem=2000)
