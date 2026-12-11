@@ -7181,6 +7181,7 @@ def test_o_ajudante_liga_numa_unidade_propria_so_com_gravacao_esperando(bm, monk
     assert criar[:3] == ["sudo", "-n", "systemd-run"] and "--unit=curso-ajudante" in criar
     assert "--property=Nice=10" in criar and criar[-1] == "ajudante" and criar[-2].endswith("cursos_robo.py")
     assert f"--property=RuntimeMaxSec={cursos_robo.TEMPO_DO_AJUDANTE}" in criar
+    assert "--property=SyslogIdentifier=curso_ajudante" in criar
     # Já rodando, não liga outra (o nome da unidade é um só).
     pedidos.clear()
     ativa[0] = True
@@ -7188,6 +7189,74 @@ def test_o_ajudante_liga_numa_unidade_propria_so_com_gravacao_esperando(bm, monk
     from conftest import consultar
     assert consultar("SELECT resultado, ok FROM registro_processos WHERE processo = 'ajudante do curso'") == (
         "ligado", 1)
+
+
+def test_as_sobras_da_gravacao_saem_e_a_que_grava_ou_espera_o_ajudante_fica(bm, monkeypatch, tmp_path):
+    # 11/12/2026: a pasta das gravações tinha 24 arquivos e 872 MB, o mais antigo de 12 dias: a vez que cai no meio
+    # da aula deixa o vídeo sem o .json, que nenhuma leitura pega (o servidor não pode lotar, pedido do Rafael).
+    brutas = tmp_path / "brutas"
+    brutas.mkdir()
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(brutas))
+    agora = 1_800_000_000
+    antigo = agora - cursos_robo.SOBRA_DA_GRAVACAO - 60
+
+    def arquivo(nome, mexido=antigo, conteudo=b"aula"):
+        caminho = brutas / nome
+        caminho.write_bytes(conteudo)
+        os.utime(caminho, (mexido, mexido))
+
+    arquivo("20261211-051811.mkv", conteudo=b"x" * 3000)          # a vez caiu no meio dela
+    arquivo("20261211-051811.mkv" + cursos_robo.PLAYER_DA_GRAVACAO)
+    arquivo("20261211-040000.mkv")                                  # pronta, espera o ajudante
+    arquivo("20261211-040000.mkv.json", conteudo=json.dumps({"posicao": 7, "numero": 222}).encode())
+    arquivo("20261211-061400.mkv", mexido=agora - 5)                # a vez de agora grava nela
+    arquivo("20261211-061400.mkv" + cursos_robo.PLAYER_DA_GRAVACAO)
+    arquivo("20261210-230000.mkv.json")                             # o .json sem o vídeo
+    arquivo("anotacao.txt")                                         # o que não é da gravação fica
+    assert cursos_robo.apagar_as_sobras_da_gravacao(agora) == (3, 3000 + 4 + 4)
+    assert sorted(os.listdir(brutas)) == [
+        "20261211-040000.mkv", "20261211-040000.mkv.json", "20261211-061400.mkv",
+        "20261211-061400.mkv" + cursos_robo.PLAYER_DA_GRAVACAO, "anotacao.txt"]
+    assert [dados["numero"] for _caminho, dados in cursos_robo.gravacoes_esperando()] == [222]
+    assert cursos_robo.apagar_as_sobras_da_gravacao(agora) == (0, 0)
+
+
+def test_a_vez_que_comeca_apaga_as_sobras_de_uma_vez_que_caiu(noite_do_curso, monkeypatch):
+    _lista_no_mapa(4)
+    brutas = cursos_robo.PASTA_DAS_GRAVACOES
+    os.makedirs(brutas, exist_ok=True)
+    sobra = os.path.join(brutas, "20261211-051811.mkv")
+    with open(sobra, "wb") as saida:
+        saida.write(b"aula")
+    antigo = time.time() - cursos_robo.SOBRA_DA_GRAVACAO - 60
+    os.utime(sobra, (antigo, antigo))
+    monkeypatch.setattr(cursos_robo, "ligar_o_ajudante", lambda rodar=None: False)
+    noite_do_curso(_curso_da_noite(), None)
+    assert not os.path.exists(sobra)
+    assert consultar("SELECT detalhe, ok FROM registro_processos WHERE resultado = ?",
+                     cursos_robo.SOBRAS_APAGADAS) == ("1 arquivo(s), 0 MB", None)
+
+
+def test_a_vez_que_cai_fica_no_registro_com_o_tipo_e_o_lugar_do_erro(bm, monkeypatch):
+    # 11/12/2026: a vez de 05:12 parou no meio de uma aula sem o registro do fim. A que cai anota o tipo do erro e o
+    # lugar do código, nunca a mensagem; o rastro inteiro segue para o journal (o erro sobe).
+    def cai():
+        raise KeyError("conteúdo secreto")
+
+    monkeypatch.setattr(cursos_robo, "noite", cai)
+    with pytest.raises(KeyError):
+        cursos_robo.main(["noite"])
+    monkeypatch.setattr(cursos_robo, "ler_as_gravacoes", cai)
+    with pytest.raises(KeyError):
+        cursos_robo.main(["ajudante"])
+    import db
+    with db.conexao() as conexao:
+        linhas = conexao.execute("SELECT processo, resultado, detalhe, ok FROM registro_processos ORDER BY id").fetchall()
+    assert [linha[:2] for linha in linhas] == [(cursos_robo.PROCESSO_DA_NOITE, cursos_robo.CAIU),
+                                                (cursos_robo.PROCESSO_DO_AJUDANTE, cursos_robo.CAIU)]
+    for _processo, _resultado, detalhe, ok in linhas:
+        assert re.fullmatch(r"KeyError em test_cursos_robo\.py:\d+", detalhe) and ok == 0
+        assert "secreto" not in detalhe
 
 
 def test_a_vez_nao_espera_a_leitura_das_gravacoes(noite_do_curso, monkeypatch):

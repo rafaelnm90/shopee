@@ -6800,9 +6800,25 @@ REGISTRO_DO_CURSO = "curso"
 PROCESSO_DA_AULA = "aula do curso"
 PROCESSO_DA_NOITE = "noite do curso"
 PROCESSO_DO_AJUDANTE = "ajudante do curso"
+# A unidade do systemd de cada vez da gravação (o painel a liga: painel_shopee_video.ligar_a_noite_do_curso) e o nome
+# dela e o do ajudante no journal, pelos quais o checkup lê o log de cada um.
+UNIDADE_DA_NOITE = "curso-noite"
+NOME_DA_NOITE_NO_LOG = "curso_noite"
+NOME_DO_AJUDANTE_NO_LOG = "curso_ajudante"
+# A vez (ou o ajudante) que cai com um erro que o código não esperava saía sem o registro do fim: a vez de 05:12 de
+# 11/12/2026 parou no meio de uma aula, e nada no registro dizia por quê. Agora o registro anota o tipo do erro e o
+# lugar do código (o arquivo e a linha, nunca a mensagem, que pode ter dados), e o rastro inteiro fica no journal.
+CAIU = "caiu"
 # O celular que a vez acha fora e volta pela rede (_reconectado).
 PROCESSO_DO_CELULAR_NO_CURSO = "celular no curso"
 PASTA_DAS_GRAVACOES = os.path.expanduser("~/shopee_video/aulas_brutas")
+# A gravação que a vez deixou pela metade ao cair (sem o .json ao lado, que diz que ela está pronta para ler) ficava na
+# pasta para sempre: em 11/12/2026, 24 arquivos e 872 MB, o mais antigo de 12 dias (o servidor não pode lotar, pedido
+# do Rafael). A vez que começa apaga as que pararam de crescer há SOBRA_DA_GRAVACAO: a que grava agora (o explorar
+# também grava ali, curso:gravar) cresce a cada segundo.
+SOBRA_DA_GRAVACAO = 30 * 60
+# As sobras apagadas, no registro da noite (só quantas e quantos MB).
+SOBRAS_APAGADAS = "sobras da gravação apagadas"
 # Quantas aulas que não abrem, seguidas, fazem a noite parar (o site fora, o login que caiu): a seguinte tenta de novo.
 FALHAS_SEGUIDAS = 2
 # A videoaula que abre e cujo player não chega (o player preto de 03/12/2026) fica para a noite seguinte, e a noite
@@ -6907,6 +6923,36 @@ def gravacoes_esperando():
     return prontas
 
 
+def apagar_as_sobras_da_gravacao(agora=None):
+    """
+    Apaga da pasta das gravações o que nenhuma leitura vai pegar, parado há SOBRA_DA_GRAVACAO: o vídeo sem o .json ao
+    lado (a vez que caiu no meio dele) e o que fica ao lado de um vídeo que já não está lá (o .json, o lugar do
+    player). O vídeo com o .json espera o ajudante e fica. Devolve (quantos arquivos, quantos bytes).
+    """
+    if not os.path.isdir(PASTA_DAS_GRAVACOES):
+        return 0, 0
+    limite = (time.time() if agora is None else agora) - SOBRA_DA_GRAVACAO
+    apagados = tamanho = 0
+    # Na ordem do nome, o vídeo vem antes do que fica ao lado dele: apagado o vídeo, o lado dele sai na mesma volta.
+    for nome in sorted(os.listdir(PASTA_DAS_GRAVACOES)):
+        caminho = os.path.join(PASTA_DAS_GRAVACOES, nome)
+        if nome.endswith(".mkv"):
+            sobra = not os.path.exists(caminho + ".json")
+        elif ".mkv." in nome:
+            sobra = not os.path.exists(caminho[:caminho.rindex(".mkv.") + len(".mkv")])
+        else:
+            continue
+        try:
+            if not sobra or os.path.getmtime(caminho) > limite:
+                continue
+            bytes_dele = os.path.getsize(caminho)
+            os.remove(caminho)
+        except OSError:
+            continue
+        apagados, tamanho = apagados + 1, tamanho + bytes_dele
+    return apagados, tamanho
+
+
 def ler_a_gravacao(arquivo, posicao, numero, fim, guardar=None):
     """A fala e as folhas de quadros de uma aula gravada (guardar_a_aula), e a gravação apagada. Devolve o problema."""
     try:
@@ -6967,7 +7013,7 @@ def ligar_o_ajudante(rodar=None):
     ligou = rodar([
         "sudo", "-n", "systemd-run", f"--unit={UNIDADE_DO_AJUDANTE}", "--collect", "--quiet", f"--uid={os.getuid()}",
         f"--working-directory={pasta}", f"--property=RuntimeMaxSec={TEMPO_DO_AJUDANTE}", "--property=Nice=10",
-        "--property=SyslogIdentifier=curso_ajudante", "--setenv=PYTHONUNBUFFERED=1", sys.executable,
+        f"--property=SyslogIdentifier={NOME_DO_AJUDANTE_NO_LOG}", "--setenv=PYTHONUNBUFFERED=1", sys.executable,
         os.path.join(pasta, "cursos_robo.py"), "ajudante"]) == 0
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DO_AJUDANTE, "ligado" if ligou else "não ligou",
                                  ok=ligou)
@@ -7141,6 +7187,15 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
     # Começada esta vez, o painel para de ligar outra (vez_seguinte_logo).
     _anotar(seguinte_logo=False)
     os.makedirs(PASTA_DAS_GRAVACOES, exist_ok=True)
+    # Só uma vez grava por vez: o vídeo sem o .json, parado, é de uma vez que caiu no meio da aula (a aula voltou a
+    # ficar por gravar e sai inteira depois). A falha aqui não para a vez.
+    try:
+        sobras, tamanho = apagar_as_sobras_da_gravacao()
+        if sobras:
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_NOITE, SOBRAS_APAGADAS,
+                                         f"{sobras} arquivo(s), {tamanho // (1024 * 1024)} MB", ok=None)
+    except Exception as e:
+        print(f"sobras da gravação: não foram apagadas ({type(e).__name__})")
     # As recusadas como pretas que a regra da P373 1 aceita (escuras, com a fala) ficam como gravadas antes da aula da
     # vez; a que falha nisso não para a vez (a vez seguinte tenta de novo).
     try:
@@ -7724,6 +7779,30 @@ def _conferir(texto, vistas):
     return 0
 
 
+def lugar_do_erro(e):
+    """
+    O último lugar do código do projeto por onde o erro passou (arquivo:linha); sem nenhum, o último da biblioteca. A
+    mensagem do erro, que pode ter dados, nunca sai.
+    """
+    import traceback
+    quadros = traceback.extract_tb(e.__traceback__)
+    do_projeto = [q for q in quadros if "site-packages" not in q.filename and not q.filename.startswith("/usr/")]
+    quadro = (do_projeto or quadros or [None])[-1]
+    return f"{os.path.basename(quadro.filename)}:{quadro.lineno}" if quadro else "?"
+
+
+def anotar_a_queda(e, ajudante=False):
+    """A vez (ou o ajudante) que caiu, no registro do curso, com o tipo e o lugar do erro (CAIU)."""
+    detalhe = f"{type(e).__name__} em {lugar_do_erro(e)}"
+    try:
+        if ajudante:
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DO_AJUDANTE, CAIU, detalhe, ok=False)
+        else:
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_NOITE, CAIU, detalhe, ok=False)
+    except Exception as erro:
+        print(f"a queda não foi anotada ({type(erro).__name__})")
+
+
 def main(argumentos):
     if argumentos == ["instalar"]:
         return 0 if instalar() else 1
@@ -7734,10 +7813,19 @@ def main(argumentos):
     if argumentos[:1] == ["aulas"]:
         return _aulas(argumentos[1:])
     if argumentos == ["noite"]:
-        print(noite())
+        try:
+            print(noite())
+        except Exception as e:
+            # O rastro inteiro vai ao journal (o raise), e o registro diz que a vez caiu.
+            anotar_a_queda(e)
+            raise
         return 0
     if argumentos == ["ajudante"]:
-        print(f"{ler_as_gravacoes()} gravação(ões) lida(s)")
+        try:
+            print(f"{ler_as_gravacoes()} gravação(ões) lida(s)")
+        except Exception as e:
+            anotar_a_queda(e, ajudante=True)
+            raise
         return 0
     print("uso: cursos_robo.py instalar | estado | aulas ... | noite | ajudante")
     return 2

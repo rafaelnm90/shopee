@@ -201,9 +201,15 @@ def erros_registrados(agora=None):
 
 # --- Log de cada robô ---
 
-# A rodada do robô da Shopee Vídeo roda cada vez numa unidade própria do systemd
-# (painel_shopee_video): o log dela é lido pelo nome no journal, não pelo serviço.
-LOGS_POR_NOME = ("robo_shopee_video",)
+# A rodada do robô da Shopee Vídeo e as vezes do curso (a gravação e o ajudante que lê as
+# gravações) rodam cada vez numa unidade própria do systemd (painel_shopee_video, cursos_robo):
+# o log delas é lido pelo nome no journal, não pelo serviço.
+LOGS_POR_NOME = ("robo_shopee_video", cursos_robo.NOME_DA_NOITE_NO_LOG, cursos_robo.NOME_DO_AJUDANTE_NO_LOG)
+# As unidades de nome fixo, as do curso: os eventos do systemd delas mostram a vez que saiu com
+# falha sem o registro do fim (a de 05:12 de 11/12/2026 parou no meio de uma aula, e nada no
+# checkup dizia por quê).
+UNIDADES_DOS_LOGS = {cursos_robo.NOME_DA_NOITE_NO_LOG: cursos_robo.UNIDADE_DA_NOITE,
+                     cursos_robo.NOME_DO_AJUDANTE_NO_LOG: cursos_robo.UNIDADE_DO_AJUDANTE}
 
 
 def ler_journal(servico):
@@ -221,11 +227,12 @@ def ler_journal(servico):
 # morto. Só as palavras fixas do systemd, nunca o texto do robô.
 REINICIO_AUTOMATICO = "reinício automático"
 MORTO_AO_PARAR = "não parou no tempo e foi morto"
+TERMINOU_COM_FALHA = "terminou com falha"
 EVENTOS_DO_SYSTEMD = (
     (re.compile(r"Scheduled restart job"), REINICIO_AUTOMATICO),
     (re.compile(r"State 'stop-sigterm' timed out"), MORTO_AO_PARAR),
     (re.compile(r"Main process exited, code=(\w+), status=(\w+)/(\w+)"), "o processo saiu ({0}, {2})"),
-    (re.compile(r"Failed with result '([\w-]+)'"), "terminou com falha ({0})"),
+    (re.compile(r"Failed with result '([\w-]+)'"), TERMINOU_COM_FALHA + " ({0})"),
 )
 # A saída normal de uma parada pedida (deploy, painel) não conta.
 SAIDAS_NORMAIS = {"SUCCESS", "TERM"}
@@ -2322,6 +2329,12 @@ def pontos_de_atencao(erros, logs, filas, robo_sv, baixados, backup, agora=None,
         mortos = sum(1 for _hora, evento in r.get("eventos", ()) if evento == MORTO_AO_PARAR)
         if mortos:
             pontos.append(f"{servico}: não parou no tempo ao ser parado e o systemd o matou {mortos} vez(es)")
+        if servico in UNIDADES_DOS_LOGS:
+            # A vez do curso que caiu: o serviço que cai volta pelo systemd (as quedas), e a vez, não.
+            falhas = [hora for hora, evento in r.get("eventos", ()) if evento.startswith(TERMINOU_COM_FALHA)]
+            if falhas:
+                pontos.append(f"{servico}: a unidade terminou com falha {len(falhas)} vez(es) em 24 h "
+                              f"(a última às {falhas[-1]})")
         # Rastro só de antes do último início (o deploy trouxe o código novo) não cobra:
         # a seção do log mostra quantos vieram depois.
         depois = r.get("rastros_depois", r["rastros"])
@@ -2523,9 +2536,9 @@ def main():
         if servico == "downloader_bot":
             linhas_baixador = linhas
         r = logs[servico] = resumo_do_log(linhas, modelos)
-        if servico not in LOGS_POR_NOME:
+        if servico not in LOGS_POR_NOME or servico in UNIDADES_DOS_LOGS:
             try:
-                r["eventos"] = ler_eventos_do_systemd(servico)
+                r["eventos"] = ler_eventos_do_systemd(UNIDADES_DOS_LOGS.get(servico, servico))
             except Exception as e:
                 print(f"   systemd: sem os eventos ({type(e).__name__})")
         print(f"{servico}: {len(linhas)} linha(s) | inícios {r['inicios']} | quedas {r['quedas']} | "
