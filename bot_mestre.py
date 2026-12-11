@@ -17172,9 +17172,12 @@ async def responder_link_colado(message, link_colado):
         return False
 
 
+# A linha do link colado (P376 1): o membro que já achou o produto no app sabe que pode colar o link
+# (responder_link_colado, P375 1). Decisão do Rafael: DECISOES.md, Buscador de produtos.
 TEXTO_PAINEL_BUSCA = (
     "🔎 <b>Escreva aqui o que você procura</b>\n\n"
     "Mande o nome do produto neste tópico e eu vasculho a Shopee para você.\n\n"
+    "🔗 <b>Já achou um produto?</b> Cole o link da Shopee aqui e eu mostro a nota, as vendas e o preço.\n\n"
     "<b>Quanto mais específico, melhor</b>\n"
     "• <code>fone bluetooth</code> → genérico demais\n"
     "• <code>fone bluetooth com cancelamento de ruido</code> → bem melhor\n\n"
@@ -17220,7 +17223,7 @@ async def reenviar_painel_busca():
             try: await bot.delete_message(chat_id=BUSCA_GRUPO_ID, message_id=int(antiga))
             except Exception: pass
 
-        db.salvar_config("painel_busca_msg", {"id": msg.message_id})
+        db.salvar_config("painel_busca_msg", {"id": msg.message_id, "versao": versao_do_painel_busca()})
 
         try:
             await bot.pin_chat_message(chat_id=BUSCA_GRUPO_ID, message_id=msg.message_id,
@@ -17230,6 +17233,40 @@ async def reenviar_painel_busca():
 
         logger.info(f"📌 [Painel Busca] Painel recriado no fim do tópico (ID {msg.message_id}).")
         return True
+
+
+def versao_do_painel_busca():
+    """A marca do texto do painel (12 letras do SHA-1): muda quando o texto muda no código."""
+    return hashlib.sha1(TEXTO_PAINEL_BUSCA.encode("utf-8")).hexdigest()[:12]
+
+
+async def atualizar_texto_do_painel_busca():
+    """
+    Ao ligar: o painel do tópico com o texto de antes (o texto mudou no código, como a linha do link
+    colado, P376 1) é editado no lugar, sem mensagem nova nem notificação, em vez de esperar a próxima
+    busca recriá-lo. Sem a mensagem para editar, o painel é recriado no fim do tópico.
+    """
+    if not BUSCA_TOPICO_ID:
+        return
+    async with _lock_painel_busca:
+        registro = db.ler_config("painel_busca_msg", {})
+        if not registro.get("id") or registro.get("versao") == versao_do_painel_busca():
+            return
+        try:
+            await bot.edit_message_text(chat_id=BUSCA_GRUPO_ID, message_id=int(registro["id"]),
+                                        text=TEXTO_PAINEL_BUSCA, parse_mode="HTML",
+                                        disable_web_page_preview=True)
+            editado = True
+        except Exception as e:
+            # O texto que já está lá igual ao novo não é falha: só falta a marca.
+            editado = "message is not modified" in str(e).lower()
+            if not editado:
+                logger.warning(f"⚠️ [Painel Busca] Não consegui editar o texto do painel: {type(e).__name__}")
+        if editado:
+            db.salvar_config("painel_busca_msg", {**registro, "versao": versao_do_painel_busca()})
+            logger.info("📌 [Painel Busca] Texto do painel atualizado no lugar.")
+            return
+    await reenviar_painel_busca()
 
 
 async def _esperar_e_reenviar_busca(segundos):
@@ -18862,6 +18899,7 @@ async def main():
     # Painéis de submissão que o restart deixou órfãos
     await limpar_paineis_orfaos()
     await reenviar_botao_ofertas()
+    await atualizar_texto_do_painel_busca()
 
     await dp.start_polling(bot)
     # O polling só acaba quando o systemd para o bot: sai sem esperar as threads (sair_sem_esperar_as_threads).
