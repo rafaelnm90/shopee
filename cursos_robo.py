@@ -7198,6 +7198,10 @@ def _ler_aulas(caminho, destino):
 # do cursos_robo.yml), e o check de cada aula continua só depois de o Claude ver a aula inteira.
 # Pedido do Rafael (10/12/2026): DECISOES.md, Trabalho com o Claude.
 COBERTURA_MINIMA, COBERTURA_MAXIMA = 0.9, 1.15
+# O gravador liga antes do vídeo e para depois dele: toda aula sai uns 25 s mais longa que a lista (as 24 "mais longas"
+# da 1ª conferência, em 10/12/2026, de 22 a 26 s a mais, nas aulas curtas). Mais longa não perde nada da aula: só a
+# que passa da lista em mais de 15% e de SOBRA_DO_GRAVADOR segundos é olhada (o vídeo parado no meio ou recomeçado).
+SOBRA_DO_GRAVADOR = 60
 PALAVRAS_POR_MINUTO_MINIMAS = 5
 REFAZER, OLHAR = "refazer", "olhar"
 PASTA_DE_AULA = re.compile(r"(\d{8}-\d{6})-c(\d{2})-a(\d{3})")
@@ -7206,8 +7210,9 @@ PASTA_DE_AULA = re.compile(r"(\d{8}-\d{6})-c(\d{2})-a(\d{3})")
 def suspeitas_da_gravacao(info, segundos_da_lista=None):
     """
     [(o que fazer, porquê fixo)] da aula guardada, pelos números do aula.json dela (info); [] quando ela serve.
-    REFAZER: o problema da gravação, a duração fora da da lista (segundos_da_lista) ou a página sem as telas. OLHAR: a
-    fala quase nenhuma (a aula pode ser só música ou tela) e o vídeo sem as fotos da tela.
+    REFAZER: o problema da gravação, a mais curta que a lista (segundos_da_lista) ou a página sem as telas. OLHAR: a
+    mais longa que a lista além da sobra do gravador, a fala quase nenhuma (a aula pode ser só música ou tela) e o
+    vídeo sem as fotos da tela.
     """
     suspeitas = [(REFAZER, info["problema"])] if info.get("problema") else []
     tipo = info.get("tipo")
@@ -7223,8 +7228,8 @@ def suspeitas_da_gravacao(info, segundos_da_lista=None):
         cobertura = gravados / segundos_da_lista
         if cobertura < COBERTURA_MINIMA:
             suspeitas.append((REFAZER, f"mais curta que a lista ({cobertura:.0%})"))
-        elif cobertura > COBERTURA_MAXIMA:
-            suspeitas.append((REFAZER, f"mais longa que a lista ({cobertura:.0%})"))
+        elif cobertura > COBERTURA_MAXIMA and gravados - segundos_da_lista > SOBRA_DO_GRAVADOR:
+            suspeitas.append((OLHAR, f"mais longa que a lista ({cobertura:.0%})"))
     minutos = gravados / 60
     if minutos >= 1 and (info.get("palavras") or 0) < PALAVRAS_POR_MINUTO_MINIMAS * minutos:
         suspeitas.append((OLHAR, f"quase sem fala ({info.get('palavras') or 0} palavra(s) em {minutos:.0f} min)"))
@@ -7254,12 +7259,21 @@ def _ultima_tentativa(posicao, numero, linhas):
     return ""
 
 
+def _o_que_fazer(suspeitas):
+    """REFAZER, OLHAR ou "" (serve), pelas suspeitas de uma gravação."""
+    fazeres = {fazer for fazer, _porque in suspeitas}
+    return REFAZER if REFAZER in fazeres else OLHAR if fazeres else ""
+
+
 def checar_as_gravacoes(desde="", mapa=None, agora=None):
     """
-    A conferência das gravações guardadas no servidor desde o momento (AAAA-MM-DD, ou tudo), só em números:
-    {"cursos": {curso: {"guardadas", "ok", REFAZER, OLHAR}}, "suspeitas": [(curso, aula, tipo, gravada_em, gravados,
-    segundos da lista, [(o que fazer, porquê)])], "buracos": [(curso, aula, a última tentativa)], "sem_pasta": [(curso,
-    aula, gravada_em)]}. Os buracos: as aulas antes da última gravada de cada curso que não foram gravadas nem vistas.
+    A conferência das gravações guardadas no servidor desde o momento (AAAA-MM-DD, ou tudo), só em números, por aula:
+    {"cursos": {curso: {"aulas", "pastas", "ok", REFAZER, OLHAR}}, "suspeitas": [{"curso", "aula", "tipo",
+    "gravada_em", "segundos", "da_lista", "suspeitas": [(o que fazer, porquê)], "vezes", "palavras", "som"}],
+    "buracos": [(curso, aula, a última tentativa)], "sem_pasta": [(curso, aula, gravada_em)]}. As pastas da mesma aula
+    contam pelo tipo (o vídeo e a página dele): a gravação que serve vale pelas tentativas de antes que não serviram, e,
+    sem nenhuma que sirva, vale a mais nova, com quantas foram (vezes). Os buracos: as aulas antes da última gravada de
+    cada curso que não foram gravadas nem vistas.
     """
     mapa = mapa or mapa_das_aulas()
     resultado = {"cursos": {}, "suspeitas": [], "buracos": [], "sem_pasta": []}
@@ -7269,6 +7283,7 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
             continue
         lista = lista_do_curso(posicao, mapa)
         da_lista = lista[numero - 1].get("segundos") if 1 <= numero <= len(lista) else None
+        por_tipo = {}
         for nome in nomes:
             try:
                 with open(os.path.join(PASTA_DAS_AULAS, nome, "aula.json"), encoding="utf-8") as arquivo:
@@ -7278,15 +7293,25 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
             gravada_em = info.get("gravada_em") or ""
             if desde and gravada_em < desde or info.get("tipo") == SEGUNDOS_PEDIDOS:
                 continue
-            contas = resultado["cursos"].setdefault(posicao, {"guardadas": 0, "ok": 0, REFAZER: 0, OLHAR: 0})
-            contas["guardadas"] += 1
-            suspeitas = suspeitas_da_gravacao(info, da_lista)
-            if not suspeitas:
-                contas["ok"] += 1
-                continue
-            contas[REFAZER if any(fazer == REFAZER for fazer, _porque in suspeitas) else OLHAR] += 1
-            resultado["suspeitas"].append((posicao, numero, info.get("tipo") or "vídeo", gravada_em,
-                                           info.get("segundos"), da_lista, suspeitas))
+            por_tipo.setdefault(info.get("tipo") or "vídeo", []).append((gravada_em, info))
+        if not por_tipo:
+            continue
+        contas = resultado["cursos"].setdefault(posicao, {"aulas": 0, "pastas": 0, "ok": 0, REFAZER: 0, OLHAR: 0})
+        contas["aulas"] += 1
+        fazeres = set()
+        for tipo, gravacoes in sorted(por_tipo.items()):
+            contas["pastas"] += len(gravacoes)
+            avaliadas = sorted(((gravada_em, info, suspeitas_da_gravacao(info, da_lista))
+                                for gravada_em, info in gravacoes), key=lambda gravacao: gravacao[0])
+            servem = [gravacao for gravacao in avaliadas if _o_que_fazer(gravacao[2]) != REFAZER]
+            gravada_em, info, suspeitas = (servem or avaliadas)[-1]
+            fazeres.add(_o_que_fazer(suspeitas))
+            if suspeitas:
+                resultado["suspeitas"].append({
+                    "curso": posicao, "aula": numero, "tipo": tipo, "gravada_em": gravada_em,
+                    "segundos": info.get("segundos"), "da_lista": da_lista, "suspeitas": suspeitas,
+                    "vezes": 1 if servem else len(avaliadas), "palavras": info.get("palavras"), "som": info.get("som")})
+        contas[REFAZER if REFAZER in fazeres else OLHAR if OLHAR in fazeres else "ok"] += 1
     linhas = registro_processos.sequencia(REGISTRO_DO_CURSO, PROCESSO_DA_AULA,
                                           _texto(_agora(agora) - timedelta(days=3)))
     for posicao in ORDEM_DOS_CURSOS:
@@ -7323,21 +7348,35 @@ def _checar(desde):
         print("A data vai como AAAA-MM-DD (ex.: 2026-12-05), ou nada para todas as aulas guardadas.")
         return 2
     feito = checar_as_gravacoes(desde)
-    total = sum(contas["guardadas"] for contas in feito["cursos"].values())
-    print(f"Gravações conferidas{' desde ' + desde if desde else ''}: {total} aula(s) guardada(s) no servidor")
+    aulas = sum(contas["aulas"] for contas in feito["cursos"].values())
+    pastas = sum(contas["pastas"] for contas in feito["cursos"].values())
+    print(f"Gravações conferidas{' desde ' + desde if desde else ''}: {aulas} aula(s) em {pastas} pasta(s) no "
+          "servidor")
     for posicao in ORDEM_DOS_CURSOS:
         contas = feito["cursos"].get(posicao)
         if contas:
-            print(f"curso {posicao}: {contas['guardadas']} guardada(s): {contas['ok']} ok, {contas[REFAZER]} para "
-                  f"refazer, {contas[OLHAR]} para olhar")
+            print(f"curso {posicao}: {contas['aulas']} aula(s) em {contas['pastas']} pasta(s): {contas['ok']} ok, "
+                  f"{contas[REFAZER]} para refazer, {contas[OLHAR]} para olhar")
     refazer = []
-    for posicao, numero, tipo, gravada_em, gravados, da_lista, suspeitas in feito["suspeitas"]:
-        fazer = REFAZER if any(f == REFAZER for f, _p in suspeitas) else OLHAR
-        if fazer == REFAZER:
+    mapa = mapa_das_aulas()
+    for achado in feito["suspeitas"]:
+        posicao, numero, suspeitas = achado["curso"], achado["aula"], achado["suspeitas"]
+        fazer = _o_que_fazer(suspeitas)
+        lista = lista_do_curso(posicao, mapa)
+        gravada = 1 <= numero <= len(lista) and lista[numero - 1].get("gravada_em")
+        if fazer == REFAZER and gravada and not lista[numero - 1].get("vista_em"):
+            # A que a noite não marcou como gravada já volta sozinha (os buracos, abaixo); a vista, não.
             refazer.append((posicao, numero))
-        duracao = f"; {gravados} s de {da_lista} s da lista" if gravados and da_lista else ""
-        print(f"Para {fazer}: curso {posicao}, aula {numero} ({tipo}, gravada {_quando(gravada_em)}): "
-              f"{'; '.join(porque for _f, porque in suspeitas)}{duracao}")
+        gravados, da_lista = achado["segundos"], achado["da_lista"]
+        numeros_da_aula = [f"{gravados} s de {da_lista} s da lista"] if gravados and da_lista else []
+        if achado["palavras"] is not None:
+            numeros_da_aula.append(f"fala: {achado['palavras']} palavra(s)")
+        if achado["som"] is not None:
+            numeros_da_aula.append(f"som: {achado['som']} LUFS")
+        vezes = f"{achado['vezes']} gravações, a última " if achado["vezes"] > 1 else "gravada "
+        print(f"Para {fazer}: curso {posicao}, aula {numero} ({achado['tipo']}, {vezes}"
+              f"{_quando(achado['gravada_em'])}): {'; '.join(porque for _f, porque in suspeitas)}"
+              + "".join(f"; {numero_da_aula}" for numero_da_aula in numeros_da_aula))
     for posicao, numero, tentativa in feito["buracos"]:
         print(f"A noite passou sem gravar: curso {posicao}, aula {numero}"
               + (f" (a última tentativa: {tentativa})" if tentativa else " (sem tentativa nos últimos 3 dias)"))
