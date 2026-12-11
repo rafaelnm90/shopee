@@ -1512,10 +1512,18 @@ def test_gravar_no_explorar_guarda_quadros_e_fala_para_o_claude_e_o_log_so_tem_n
               "4 folha(s) de quadros, 37 palavra(s) na fala)")
     assert gravados == [("celular:5555", 20)]
     assert guardados == [("explorar", "gravacao", "gravação do explorar", "explorar")]
+    # P373 1: a escura com a fala ouvida serve; o preto puro (0) e a escura sem fala, não.
     medidos["brilho"] = 2
-    ok, texto = ps.fazer_passo(celular, "gravar", "")
-    assert not ok and texto.startswith("a imagem saiu preta (")
+    assert ps.fazer_passo(celular, "gravar", "")[0] is True
     assert gravados[-1] == ("celular:5555", ps.cursos_robo.PADRAO_NO_EXPLORAR)
+    medidos["brilho"] = 0
+    ok, texto = ps.fazer_passo(celular, "gravar", "20")
+    assert not ok and texto.startswith("a imagem saiu preta (")
+    medidos["brilho"] = 2
+    monkeypatch.setattr(ps.cursos_robo, "para_o_claude", lambda arquivo, pasta: (4, None))
+    ok, texto = ps.fazer_passo(celular, "gravar", "20")
+    assert not ok and texto.startswith("a imagem saiu preta (")
+    monkeypatch.setattr(ps.cursos_robo, "para_o_claude", lambda arquivo, pasta: (4, 37))
     # O som baixo com a fala reconhecida serve (o volume do celular é que está baixo); sem fala, é mudo.
     medidos.update(brilho=90, som=-61.5)
     assert ps.fazer_passo(celular, "gravar", "20")[0] is True
@@ -1527,7 +1535,7 @@ def test_gravar_no_explorar_guarda_quadros_e_fala_para_o_claude_e_o_log_so_tem_n
     for aparelho, argumento in ((celular, "0"), (celular, "999"), (celular, "vinte"),
                                 (types.SimpleNamespace(), "20")):
         assert ps.fazer_passo(aparelho, "gravar", argumento)[0] is False
-    assert len(gravados) == 4
+    assert len(gravados) == 6
     # A gravação que não sai para no motivo fixo do gravador.
     monkeypatch.setattr(ps.cursos_robo, "gravar", lambda alvo, segundos, destino: (False, "a gravação não saiu"))
     assert ps.fazer_passo(celular, "gravar", "20") == (False, "a gravação não saiu")
