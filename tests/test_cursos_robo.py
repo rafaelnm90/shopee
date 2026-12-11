@@ -151,6 +151,13 @@ def test_problema_da_gravacao_preta_ou_muda():
     baixo = dict(boa, som=-61.5)
     assert cursos_robo.problema(baixo, palavras=180) == ""
     assert cursos_robo.problema(baixo) == cursos_robo.problema(baixo, palavras=0) == "o som saiu mudo"
+    # P373 1 (10/12/2026): a escura com a fala ouvida serve (a aula 21 do curso 7: um encontro com a tela compartilhada
+    # pequena no meio do preto, brilho 6, 2.951 palavras em 20 min); o preto puro (0) e a escura sem fala, não.
+    escura = {"segundos": 1215, "tem_som": True, "som": -47.3, "brilho": 6}
+    assert cursos_robo.problema(escura, palavras=2951) == ""
+    assert cursos_robo.problema(dict(escura, brilho=0), palavras=2951) == "a imagem saiu preta"
+    assert cursos_robo.problema(dict(escura, brilho=None), palavras=2951) == "a imagem saiu preta"
+    assert cursos_robo.problema(escura, palavras=40) == cursos_robo.problema(escura) == "a imagem saiu preta"
     assert cursos_robo.linha_dos_numeros(boa, 2, 30) == (
         "20 s, brilho 80, som -20.0 LUFS, 2 folha(s) de quadros, 30 palavra(s) na fala")
     assert cursos_robo.linha_dos_numeros(dict(boa, som=None, brilho=None)) == "20 s, sem quadros, som mudo"
@@ -5759,6 +5766,41 @@ def test_a_conferencia_das_gravacoes_aponta_o_que_refazer_e_o_que_olhar(bm, monk
               encoding="utf-8") as arquivo:
         workflow = arquivo.read()
     assert "DESDE=$(printf '%s' \"$AULAS\" | tr -dc '0-9-')" in workflow and 'servidor "checar $DESDE"' in workflow
+
+
+def test_as_escuras_com_fala_recusadas_antes_ficam_como_gravadas(bm, monkeypatch, tmp_path):
+    # P373 1 (10/12/2026): a aula 21 do curso 7 foi recusada como preta 80 vezes (brilho 6, com a fala inteira). No
+    # começo da vez, a gravação mais nova da aula que a regra de agora aceita fica como a da aula, as outras recusadas
+    # como pretas saem do servidor, e a aula fica como gravada; a aula já gravada não muda.
+    import json
+    import registro_processos
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    _lista_no_mapa(5)
+
+    def pasta(nome, **info):
+        caminho = tmp_path / "aulas" / nome
+        caminho.mkdir(parents=True)
+        (caminho / "aula.json").write_text(json.dumps(info), encoding="utf-8")
+        return caminho
+
+    escura = dict(curso=5, aula=2, segundos=622, palavras=1500, som=-40.0, brilho=6, problema="a imagem saiu preta")
+    pasta("20261205-170000-c05-a002", gravada_em="2026-12-05 17:00:00", **escura)
+    nova = pasta("20261206-090000-c05-a002", gravada_em="2026-12-06 09:00:00", **escura)
+    pasta("20261206-120000-c05-a002", gravada_em="2026-12-06 12:00:00", **dict(escura, brilho=0))
+    # A aula 4, já gravada, com uma recusada antiga: não muda.
+    cursos_robo.anotar_a_aula_gravada(5, 4, _br("2026-12-06 13:00"))
+    antiga = pasta("20261205-180000-c05-a004", gravada_em="2026-12-05 18:00:00", **dict(escura, aula=4))
+    assert cursos_robo.aceitar_as_escuras() == [(5, 2, 2)]
+    assert sorted(os.listdir(tmp_path / "aulas")) == ["20261205-180000-c05-a004", "20261206-090000-c05-a002"]
+    guardada = json.loads((nova / "aula.json").read_text(encoding="utf-8"))
+    assert guardada["problema"] == "" and guardada["escura"] is True
+    assert cursos_robo.lista_do_curso(5)[1]["gravada_em"] == "2026-12-06 09:00:00"
+    assert json.loads((antiga / "aula.json").read_text(encoding="utf-8"))["problema"] == "a imagem saiu preta"
+    assert [(resultado, detalhe) for _m, _p, resultado, detalhe, _o in registro_processos.sequencia(
+        "curso", cursos_robo.PROCESSO_DA_AULA, "2000-01-01") if resultado == "aceita escura"] == [
+        ("aceita escura", "curso 5, aula 2: escura com a fala ouvida (P373 1); 2 gravação(ões) recusada(s) apagada(s)")]
+    # Na vez seguinte, nada mais a aceitar.
+    assert cursos_robo.aceitar_as_escuras() == []
 
 
 def test_as_suspeitas_de_cada_gravacao_pelos_numeros():

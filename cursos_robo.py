@@ -72,8 +72,14 @@ MAXIMO_NO_EXPLORAR = 180
 
 # Para o Claude: até 40 quadros espalhados, em folhas de 5, como os vídeos do Rafael.
 QUADROS_PARA_O_CLAUDE = 40
-# Abaixo disto, na média de 0 a 255 de alguns quadros pequenos, a imagem saiu preta.
+# Abaixo disto, na média de 0 a 255 de alguns quadros pequenos, a imagem saiu escura.
 BRILHO_DO_PRETO = 8
+# A escura não é a preta (P373 1, 10/12/2026): o encontro gravado com a tela compartilhada pequena no meio de um quadro
+# preto (a aula 21 do curso 7) dá brilho 6 em toda gravação, com a fala inteira. A escura, de brilho 1 para cima, com a
+# fala ouvida (pelo menos PALAVRAS_DA_ESCURA por minuto) serve; só o preto puro (0), do player que não deixa gravar a
+# imagem, e a escura sem fala continuam sendo a imagem preta, que para a vez.
+PALAVRAS_DA_ESCURA = 5
+IMAGEM_PRETA = "a imagem saiu preta"
 QUADROS_DO_BRILHO = 6
 LARGURA_DO_BRILHO = 160
 # A medida do volume (o loudnorm do videos.volume_do_som) lê o som inteiro: numa aula de 3h11 (27/11), ela passou
@@ -271,16 +277,23 @@ def numeros(arquivo):
             "som": None if volume is None else round(volume, 1), "brilho": brilho(arquivo)}
 
 
+def escura_com_fala(medidos, palavras):
+    """A imagem escura, mas não o preto puro, com a fala ouvida na gravação inteira (P373 1)?"""
+    minutos = (medidos.get("segundos") or 0) / 60
+    return bool(medidos.get("brilho")) and bool(palavras) and palavras >= PALAVRAS_DA_ESCURA * minutos
+
+
 def problema(medidos, palavras=None):
     """
-    O que impede usar a gravação; "" quando ela serve. Preta ou muda: o player não deixa gravar (P288 3).
-    O som baixo em que a fala foi reconhecida (palavras) serve: o player deixou gravar, e o que está baixo é o
-    volume do celular (Motorola, 22/11/2026: uma aula a -61,5 LUFS, com 180 palavras reconhecidas em 60 s).
+    O que impede usar a gravação; "" quando ela serve. Preta ou muda: o player não deixa gravar (P288 3); a escura com
+    a fala ouvida serve (P373 1). O som baixo em que a fala foi reconhecida (palavras) serve: o player deixou gravar, e
+    o que está baixo é o volume do celular (Motorola, 22/11/2026: uma aula a -61,5 LUFS, com 180 palavras reconhecidas
+    em 60 s).
     """
     if not medidos.get("segundos"):
         return "a gravação saiu vazia"
-    if medidos.get("brilho") is None or medidos["brilho"] < BRILHO_DO_PRETO:
-        return "a imagem saiu preta"
+    if (medidos.get("brilho") is None or medidos["brilho"] < BRILHO_DO_PRETO) and not escura_com_fala(medidos, palavras):
+        return IMAGEM_PRETA
     if not medidos.get("tem_som"):
         return "a gravação saiu sem o som"
     if (medidos.get("som") is None or medidos["som"] <= videos.VOLUME_DO_MUDO) and not palavras:
@@ -6989,6 +7002,12 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
     # Começada esta vez, o painel para de ligar outra (vez_seguinte_logo).
     _anotar(seguinte_logo=False)
     os.makedirs(PASTA_DAS_GRAVACOES, exist_ok=True)
+    # As recusadas como pretas que a regra da P373 1 aceita (escuras, com a fala) ficam como gravadas antes da aula da vez;
+    # a que falha nisso não para a vez (a vez seguinte tenta de novo).
+    try:
+        aceitar_as_escuras()
+    except Exception as e:
+        print(f"aulas escuras com a fala: não foram aceitas ({type(e).__name__})")
     ajudante = ajudante or FilaDoAjudante()
     guias = ContaDasGuias()
     gravadas = metade = falhas = sem_video = sem_player = 0
@@ -7285,6 +7304,55 @@ def _pastas_das_aulas():
         if achado and os.path.isdir(os.path.join(PASTA_DAS_AULAS, nome)):
             pastas.setdefault((int(achado.group(2)), int(achado.group(3))), []).append(nome)
     return pastas
+
+
+def aceitar_as_escuras(agora=None, mapa=None):
+    """
+    As aulas recusadas como pretas que passam pela regra da P373 1 (escuras, com a fala ouvida) e não estão gravadas nem
+    vistas: a gravação mais nova de cada uma fica como a da aula (o problema sai do aula.json, com a marca "escura"), as
+    outras pastas recusadas como pretas da mesma aula saem do servidor, e a aula fica como gravada, na hora dessa
+    gravação. Roda no começo de cada vez da gravação. Devolve [(curso, aula, quantas pastas saíram)].
+    """
+    mapa = mapa or mapa_das_aulas()
+    aceitas = []
+    for (posicao, numero), nomes in sorted(_pastas_das_aulas().items()):
+        lista = lista_do_curso(posicao, mapa) if posicao else []
+        if not 1 <= numero <= len(lista) or lista[numero - 1].get("gravada_em") or lista[numero - 1].get("vista_em"):
+            continue
+        recusadas = []
+        for nome in nomes:
+            caminho = os.path.join(PASTA_DAS_AULAS, nome, "aula.json")
+            try:
+                with open(caminho, encoding="utf-8") as arquivo:
+                    info = json.load(arquivo)
+            except (OSError, ValueError):
+                continue
+            if info.get("tipo") or info.get("problema") != IMAGEM_PRETA:
+                continue
+            medidos = {"segundos": info.get("segundos"), "brilho": info.get("brilho"), "som": info.get("som"),
+                       "tem_som": info.get("som") is not None}
+            recusadas.append((info.get("gravada_em") or "", nome, info, problema(medidos, info.get("palavras"))))
+        servem = sorted((gravada_em, nome) for gravada_em, nome, _info, porque in recusadas if not porque)
+        if not servem:
+            continue
+        gravada_em, guardada = servem[-1]
+        info = next(info for _quando, nome, info, _porque in recusadas if nome == guardada)
+        info.update(problema="", escura=True)
+        with open(os.path.join(PASTA_DAS_AULAS, guardada, "aula.json"), "w", encoding="utf-8") as saida:
+            json.dump(info, saida, ensure_ascii=False, indent=1)
+        saidas = [nome for _quando, nome, _info, _porque in recusadas if nome != guardada]
+        for nome in saidas:
+            shutil.rmtree(os.path.join(PASTA_DAS_AULAS, nome), ignore_errors=True)
+        try:
+            quando = datetime.strptime(gravada_em, "%Y-%m-%d %H:%M:%S").replace(tzinfo=fuso_horario)
+        except ValueError:
+            quando = _agora(agora)
+        anotar_a_aula_gravada(posicao, numero, quando)
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "aceita escura",
+                                     f"{qual_aula(posicao, numero)}: escura com a fala ouvida (P373 1); "
+                                     f"{len(saidas)} gravação(ões) recusada(s) apagada(s)", ok=True)
+        aceitas.append((posicao, numero, len(saidas)))
+    return aceitas
 
 
 def _ultima_tentativa(posicao, numero, linhas):
