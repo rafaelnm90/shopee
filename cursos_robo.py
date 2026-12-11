@@ -292,7 +292,8 @@ def problema(medidos, palavras=None):
     """
     if not medidos.get("segundos"):
         return "a gravação saiu vazia"
-    if (medidos.get("brilho") is None or medidos["brilho"] < BRILHO_DO_PRETO) and not escura_com_fala(medidos, palavras):
+    escura = medidos.get("brilho") is None or medidos["brilho"] < BRILHO_DO_PRETO
+    if escura and not escura_com_fala(medidos, palavras):
         return IMAGEM_PRETA
     if not medidos.get("tem_som"):
         return "a gravação saiu sem o som"
@@ -6081,11 +6082,27 @@ COMECO_TOLERADO = 10
 FOLGA_DO_FIM = 20
 NAO_DO_INICIO = "o vídeo não começou do início"
 ANTES_DO_FIM = "o vídeo parou antes do fim"
+# O fim que a sessão de mídia do Chrome não mostra (o vídeo segue "tocando" depois do fim, ou parado num segundo): a
+# gravação para quando passa da duração da lista mais FOLGA_DA_DURACAO, inteira se o vídeo foi lido até o fim, e o
+# motivo leva o estado do vídeo e os segundos, para achar a causa. Em 10/12/2026, a aula 21 do curso 7 (uns 20 min)
+# ficou 1 h 26 min gravando, sem o fim visto, até o explorar pedir o celular; sem a duração, o limite seria o do
+# gravador (AULA_MAIS_LONGA, 4 h), com a gravação parada nesse tempo todo.
+FOLGA_DA_DURACAO = 10 * 60
+PASSOU_DA_DURACAO = "a gravação passou da duração da aula"
 
 
 def no_video_pela_metade(fim):
-    """O vídeo da aula não tocou do início ao fim (NAO_DO_INICIO ou ANTES_DO_FIM, com os segundos)?"""
-    return fim.startswith((NAO_DO_INICIO, ANTES_DO_FIM))
+    """
+    O vídeo da aula não tocou do início ao fim (NAO_DO_INICIO, ANTES_DO_FIM ou PASSOU_DA_DURACAO, com os segundos)? A
+    noite segue para a aula seguinte, e esta volta numa noite seguinte.
+    """
+    return fim.startswith((NAO_DO_INICIO, ANTES_DO_FIM, PASSOU_DA_DURACAO))
+
+
+def passou_da_duracao(midia, maior, duracao):
+    """O motivo da gravação que passou da duração da aula, com o estado do vídeo e os segundos (só números)."""
+    estado = f"{midia['estado']}, em {midia['posicao']} s" if midia else "sem a sessão de mídia"
+    return f"{PASSOU_DA_DURACAO} (o vídeo {estado}; o maior lido {maior} s de {duracao} s)"
 
 
 def _madrugada_agora():
@@ -6199,11 +6216,12 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
     gravação, em segundos (o teste de dia grava menos que a noite). duracao: a da lista das aulas, em segundos; com ela,
     o vídeo que parou antes do fim fica pela metade, e o que não começou do início (o site lembra onde a aula parou)
     volta ao começo por reiniciar(d) (voltar_ao_comeco), uma vez, com a gravação começada de novo (_gravar_de_novo);
-    sem reiniciar, ou se ele não voltou, a gravação para logo e a aula fica pela metade. na_aula_certa(d): com o vídeo
-    tocando, a página ainda é a da aula da vez? Sem ela, a gravação para: o vídeo que toca é o de outra aula (pedido do
-    Rafael de 24/11/2026: nunca achar que viu a aula sem tê-la visto). deitar(d) e endireitar(d), com reiniciar: o
-    vídeo conferido vai à tela cheia com a tela deitada e a gravação começa de novo do começo dele (P336 1,
-    _deitar_o_video), e a tela volta em pé no fim, depois de o gravador parar (sair_da_tela_cheia).
+    sem reiniciar, ou se ele não voltou, a gravação para logo e a aula fica pela metade; e a gravação que passa dela
+    mais FOLGA_DA_DURACAO sem o fim visto para (PASSOU_DA_DURACAO), inteira se o vídeo foi lido até o fim.
+    na_aula_certa(d): com o vídeo tocando, a página ainda é a da aula da vez? Sem ela, a gravação para: o vídeo que
+    toca é o de outra aula (pedido do Rafael de 24/11/2026: nunca achar que viu a aula sem tê-la visto). deitar(d) e
+    endireitar(d), com reiniciar: o vídeo conferido vai à tela cheia com a tela deitada e a gravação começa de novo do
+    começo dele (P336 1, _deitar_o_video), e a tela volta em pé no fim, depois de o gravador parar (sair_da_tela_cheia).
     """
     pausa = pausa or time.sleep
     relogio = relogio or time.monotonic
@@ -6248,7 +6266,8 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                 return True, False, "o robô pediu o celular"
             if not madrugada():
                 return True, False, "a madrugada acabou"
-            fim = olho.olhar(midia_do_chrome(d), relogio() - comeco)
+            midia = midia_do_chrome(d)
+            fim = olho.olhar(midia, relogio() - comeco)
             if duracao and olho.primeira is not None and not comeco_conferido:
                 # Do início, o vídeo não pode ter tocado mais que o tempo desde que a página da aula começou a abrir.
                 comeco_conferido = True
@@ -6266,6 +6285,9 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                         return True, False, NAO_TOCOU
                     olho, comeco, comeco_conferido = OlhoNaAula(), relogio(), False
                     continue
+            if not fim and duracao and relogio() - comeco > duracao + FOLGA_DA_DURACAO:
+                # O fim que a sessão de mídia não mostrou: inteira com o vídeo lido até o fim, pela metade sem ele.
+                return True, olho.maior + FOLGA_DO_FIM >= duracao, passou_da_duracao(midia, olho.maior, duracao)
             if fim and fim != "carregando demais" and duracao and olho.maior + FOLGA_DO_FIM < duracao:
                 return True, False, f"{ANTES_DO_FIM} (em {olho.maior} s de {duracao} s)"
             if fim:
@@ -7002,8 +7024,8 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
     # Começada esta vez, o painel para de ligar outra (vez_seguinte_logo).
     _anotar(seguinte_logo=False)
     os.makedirs(PASTA_DAS_GRAVACOES, exist_ok=True)
-    # As recusadas como pretas que a regra da P373 1 aceita (escuras, com a fala) ficam como gravadas antes da aula da vez;
-    # a que falha nisso não para a vez (a vez seguinte tenta de novo).
+    # As recusadas como pretas que a regra da P373 1 aceita (escuras, com a fala) ficam como gravadas antes da aula da
+    # vez; a que falha nisso não para a vez (a vez seguinte tenta de novo).
     try:
         aceitar_as_escuras()
     except Exception as e:
