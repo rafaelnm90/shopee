@@ -5940,10 +5940,12 @@ def test_a_noite_comeca_nas_regravacoes_quando_acabam_as_aulas_novas(bm, monkeyp
     assert cursos_robo.pode_comecar_a_noite() and cursos_robo.proxima_aula() == (4, 3)
 
 
-def test_as_regravacoes_da_p379_sao_as_156_das_notas_perdidas_e_as_115_de_outras_plataformas():
+def test_as_regravacoes_sao_as_156_das_notas_perdidas_e_as_163_de_outras_plataformas_do_curso_7():
     numeros = cursos_robo.numeros_das_aulas(
         ";".join(f"{curso}:{faixas}" for curso, faixas in cursos_robo.REGRAVAR_DEPOIS_DO_CURSO.items()))
-    assert sum(len(numeros[curso]) for curso in (4, 5, 1, 2)) == 156 and len(numeros[7]) == 115
+    # P379 1: as 156 da P354 1; P378 2 e P380 1: as 115 e as 48 do curso 7 (fora as 2 do fim da semana 4).
+    assert sum(len(numeros[curso]) for curso in (4, 5, 1, 2)) == 156 and len(numeros[7]) == 163
+    assert not {90, 91, 132, 133, 165, 166, 217, 218} & numeros[7] and {80, 134, 164, 219, 225, 250} <= numeros[7]
     # Na ordem dos cursos, as 156 das notas perdidas vêm antes das de outras plataformas.
     ordem = cursos_robo.ORDEM_DOS_CURSOS
     assert max(ordem.index(curso) for curso in (4, 5, 1, 2)) < ordem.index(7)

@@ -1527,10 +1527,13 @@ def curso_sem_a_lista(mapa=None):
 # As regravações depois do curso (P379 1, 11/12/2026): quando não sobra aula nova por gravar (todas guardadas pela noite
 # ou com o check, e todo curso com a lista), as aulas daqui voltam à fila uma vez só, como no refazer do Claude, e a vez
 # segue nelas, no dia todo, antes de o robô voltar. Na ordem dos cursos, primeiro vêm as 156 das notas perdidas (P354 1:
-# os cursos 4, 5 e 1 inteiros e as aulas 1 a 70 e 75 a 78 do curso 2), depois as de outras plataformas já vistas do curso
-# 7 (P378 2). O robô volta quando o Claude as vir (CURSO_EM_ANDAMENTO = False).
+# os cursos 4, 5 e 1 inteiros e as aulas 1 a 70 e 75 a 78 do curso 2), depois as 163 de outras plataformas já vistas do
+# curso 7 (P378 2 e P380 1: o perfil, a rede social de fotos, os grupos de ofertas, o conteúdo, as automações e as
+# outras lojas; as do curso 2 não, porque o curso 7 ensina o mesmo, em versão mais nova). O robô volta quando o Claude
+# as vir (CURSO_EM_ANDAMENTO = False).
 # Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
-REGRAVAR_DEPOIS_DO_CURSO = {4: "1-19", 5: "1-35", 1: "1-28", 2: "1-70,75-78", 7: "92-131,167-216,226-250"}
+REGRAVAR_DEPOIS_DO_CURSO = {4: "1-19", 5: "1-35", 1: "1-28", 2: "1-70,75-78",
+                            7: "80-89,92-131,134-164,167-216,219-250"}
 CHAVE_DAS_REGRAVACOES = "curso_regravacoes"
 PROCESSO_DAS_REGRAVACOES = "regravações depois do curso"
 
