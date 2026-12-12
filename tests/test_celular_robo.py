@@ -826,8 +826,9 @@ def test_passo_a_passo_manda_deixar_a_opcao_do_prazo_sempre_ligada(bm, cr, monke
 class CelularQueVoltou:
     """O adb do celular que acabou de voltar: há quanto tempo está ligado, o registro do Android e o Wi-Fi."""
 
-    def __init__(self, ligado_ha=None, logcat="", wifi="", lista=""):
-        self.ligado_ha, self.logcat, self.wifi, self.lista, self.pedidos = ligado_ha, logcat, wifi, lista, []
+    def __init__(self, ligado_ha=None, logcat="", wifi="", lista="", adb=""):
+        self.ligado_ha, self.logcat, self.wifi, self.lista, self.adb = ligado_ha, logcat, wifi, lista, adb
+        self.pedidos = []
 
     def __call__(self, *partes, timeout=0):
         self.pedidos.append(partes)
@@ -835,6 +836,8 @@ class CelularQueVoltou:
             return (0, f"{self.ligado_ha} 99999.0") if self.ligado_ha is not None else (1, "")
         if "logcat" in partes:
             return 0, self.logcat
+        if partes[-2:] == ("dumpsys", "adb"):
+            return 0, self.adb
         if "dumpsys" in partes:
             return 0, self.wifi
         if "list-scan-results" in partes:
@@ -984,7 +987,52 @@ def test_wifi_do_motorola_vem_da_lista_do_cmd_wifi(cr, monkeypatch):
     assert cr.descrever_wifi(cr.ler_wifi()) == (
         "Wi-Fi em 5 GHz, sinal -50 dBm, 2 ponto(s) com o mesmo nome (2,4 GHz: 1, 5 GHz: 1)")
     comandos = [" ".join(p[p.index("shell") + 1:]) for p in adb.pedidos if "shell" in p]
-    assert comandos == ["dumpsys wifi", "cmd wifi list-scan-results"]
+    assert comandos == ["dumpsys wifi", "cmd wifi list-scan-results", "dumpsys adb"]
+
+
+# O "dumpsys adb": a impressão digital da última chave (com dois-pontos, antes do keystore) e o keystore em texto, com
+# 2 pontos de Wi-Fi que permitem a depuração (1 da rede de teste, 1 de outra rede).
+DUMPSYS_ADB = "\n".join([
+    "ADB MANAGER STATE (dumpsys adb):",
+    "  debugging_manager={",
+    "    connected_to_adb=true",
+    "    last_key_received=AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99",
+    "    user_keys=QUJDREVGR0g= servidor@teste",
+    "    keystore=<?xml version='1.0' encoding='utf-8' standalone='yes' ?>",
+    '<keyStore version="1">',
+    '<adbKey key="QUJDREVGR0g= servidor@teste" lastConnection="1765500000000" />',
+    '<wifiAP bssid="02:00:00:00:00:01" />',
+    '<wifiAP bssid="02:00:00:00:00:09" />',
+    "</keyStore>",
+    "  }",
+])
+
+
+def test_wifi_conta_os_pontos_da_rede_que_permitem_a_depuracao(cr, monkeypatch):
+    # P383 1 (pergunta do Rafael, 12/12 01:15): o ajudante liga a depuração em qualquer Wi-Fi, mas num ponto sem o
+    # "Sempre permitir nesta rede" o Android pede a permissão no celular. O estado conta os pontos da rede que já
+    # permitem, sem o endereço nem o nome.
+    permitidos = cr.interpretar_pontos_permitidos(DUMPSYS_ADB)
+    assert permitidos == {"02:00:00:00:00:01", "02:00:00:00:00:09"}
+    wifi = cr.interpretar_wifi(WIFI, "", permitidos)
+    assert (wifi["permitidos"], wifi["agora_permitido"]) == (1, True)
+    texto = cr.descrever_wifi(wifi)
+    assert texto == ("Wi-Fi em 5 GHz, sinal -50 dBm, 2 ponto(s) com o mesmo nome (2,4 GHz: 1, 5 GHz: 1), 1 com a "
+                     "depuração permitida (o de agora: sim)")
+    assert "02:00" not in texto and "RedeDeTeste" not in texto
+    agora_nao = cr.interpretar_wifi(WIFI.replace("BSSID: 02:00:00:00:00:01", "BSSID: 02:00:00:00:00:02"), "",
+                                    {"02:00:00:00:00:01"})
+    assert cr.descrever_wifi(agora_nao).endswith("1 com a depuração permitida (o de agora: não)")
+    # O XML binário dos Androids novos: o endereço aparece sozinho entre os bytes.
+    binario = "    keystore=\x00\x03ABX\x00\x10keyStore\x00\x06wifiAP\x00\x05bssid\x00\x1102:00:00:00:00:02\x01"
+    assert cr.interpretar_pontos_permitidos(binario) == {"02:00:00:00:00:02"}
+    # Sem o keystore no dumpsys, a contagem não aparece (nunca um 0 que não foi lido).
+    assert cr.interpretar_pontos_permitidos(DUMPSYS_ADB.split("    keystore=")[0]) is None
+    assert "permitida" not in cr.descrever_wifi(cr.interpretar_wifi(WIFI))
+    # Pelo adb do celular, só lendo.
+    cr._gravar(ip=IP, porta=41000, pareado_em="2026-10-17 10:00:00")
+    monkeypatch.setattr(cr.av, "_rodar", CelularQueVoltou(7200, "", wifi=WIFI, adb=DUMPSYS_ADB))
+    assert cr.descrever_wifi(cr.ler_wifi()).endswith("1 com a depuração permitida (o de agora: sim)")
 
 
 def test_sinal_do_wifi_de_hora_em_hora_aparece_na_volta_da_queda(cr, monkeypatch):
