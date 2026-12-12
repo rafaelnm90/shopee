@@ -3550,3 +3550,128 @@ def test_linhas_da_duracao_e_do_silencio():
                                   "para você decidir na aprovação"),
             (flow.CORTE_FALHOU, "✂️ Silêncio não cortado (o corte não saiu): o vídeo fica inteiro")):
         assert flow.linha_do_silencio({"silencio": {"decisao": "mantido", "motivo": motivo}}) == linha, motivo
+
+
+# --- O pedido em JSON, com as cenas por segundo (P385 1) ---
+
+JSON_DA_P385 = json.dumps({
+    "format": "vertical 9:16, 8 seconds, premium TV commercial look",
+    "product": "the exact lamp from the photo",
+    "reference_image": "start from the first frame",
+    "shots": {"0-2s": "the lamp lights up in a dark room", "2-5s": "the grandma turns the lamp on, without speaking",
+              "5-8s": "hero shot of the lamp in the center"},
+    "camera": "slow push-in", "light_and_color": "warm studio light",
+    "narrator": {"voice": "warm Brazilian male voice, off-screen", "line": "uma fala que a IA trocou"},
+    "music": "soft commercial track", "rules": ["no text on screen", "no other product"]})
+
+
+def test_pedido_em_json_guarda_a_fala_e_as_regras_e_cabe_no_limite(monkeypatch):
+    # Escolha do Rafael (12/12, P385 1): o pedido da propaganda reescrito pela IA em JSON, com as cenas por segundo
+    # (aula 287 do curso 7), sem mudar o conteúdo: a fala do locutor fica a do pedido, as frases fixas da propaganda
+    # entram nas regras, e o JSON cabe na caixa do Flow, cortando a descrição mais comprida quando passa.
+    pedidos, respostas = [], [JSON_DA_P385]
+
+    async def gerar(texto, imagens=None):
+        pedidos.append(texto)
+        return respostas.pop(0) if respostas else None
+
+    monkeypatch.setattr(flow.api_gemini, "gerar_texto_gemini", gerar)
+    texto = flow.pedido_em_json("Premium TV commercial of the exact lamp.", FALA_DO_LOCUTOR, com_pessoa=True)
+    objeto = json.loads(texto)
+    assert len(texto) <= flow.LETRAS_DO_PROMPT and "\n" not in texto
+    assert objeto["narrator"]["line"] == FALA_DO_LOCUTOR and list(objeto["shots"]) == ["0-2s", "2-5s", "5-8s"]
+    for fixa in (flow.PLANOS_DO_PRODUTO, flow.BOCA_FECHADA, flow.DICCAO_CLARA):
+        assert fixa in objeto["rules"], fixa
+    for trecho in ("Premium TV commercial of the exact lamp.", FALA_DO_LOCUTOR, f"no máximo {flow.LETRAS_DO_JSON}",
+                   "\"shots\"", "palavra por palavra", "sem mudar nada do que ele pede"):
+        assert trecho in pedidos[0], trecho
+    # Sem ninguém em cena, a regra da boca fechada fica de fora.
+    respostas.append(JSON_DA_P385)
+    assert flow.BOCA_FECHADA not in json.loads(flow.pedido_em_json("p", FALA_DO_LOCUTOR))["rules"]
+    # O JSON comprido perde palavras das descrições, nunca a fala nem as frases fixas.
+    longo = json.loads(JSON_DA_P385)
+    longo["shots"]["2-5s"] = " ".join(["the grandma smiles warmly"] * 60)
+    texto = flow._json_que_cabe(longo)
+    assert len(texto) <= flow.LETRAS_DO_PROMPT and json.loads(texto)["narrator"]["line"] == "uma fala que a IA trocou"
+    assert flow._json_que_cabe({"narrator": {"line": "x " * 600}}) is None
+    # Sem a resposta da IA, sem um JSON ou sem as cenas, nada.
+    for resposta in (None, "não sei", '{"format": "vertical"}', '{"shots": {}}'):
+        respostas.append(resposta)
+        assert flow.pedido_em_json("p", FALA_DO_LOCUTOR) is None, resposta
+
+
+def test_amostras_da_p385_a_de_hoje_e_a_em_json_com_o_mesmo_produto_e_a_mesma_imagem(celular, monkeypatch, tmp_path,
+                                                                                    capsys):
+    # Escolha do Rafael (12/12, P385 1): duas amostras do mesmo produto, só no privado dele: a propaganda como o robô
+    # faz hoje (a IA escolhe pelo produto se ela mostra um personagem, P278 1) e, depois dela, a mesma imagem com o
+    # pedido em JSON. A segunda não escolhe outro produto, não faz outra imagem e não entra de novo nas feitas.
+    _aprovadas(tmp_path, "vovo")
+    escolhas = _escolha_da_propaganda(monkeypatch)
+    pedidos = _ia_da_imagem(monkeypatch, [ESCOLHA_DA_VOVO, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO,
+                                          JSON_DA_P385])
+    galeria = _galeria(monkeypatch)
+    _duracoes(monkeypatch, celular, estendida=8)
+    monkeypatch.setattr(flow.videos, "palavras_faladas", lambda caminho: FALA_DO_LOCUTOR_OUVIDA)
+    assert flow.main(["amostra", "--tv", "--como-hoje"]) == 0
+    # Como na propaganda do robô, a escolha do personagem pode dizer que fica melhor só com o produto.
+    assert flow.TRECHO_DO_SO_O_PRODUTO in pedidos[0][0]
+    assert celular.fotos_das_imagens == [True] and celular.geracoes == 1
+    (_caminho, legenda), = celular.mandados
+    for trecho in ("Amostra nº 1: a propaganda de TV de 8 s como o robô faz hoje, com o pedido em texto corrido (P385 1)",
+                   "👤 Personagem: Vovó", "a próxima amostra é o mesmo produto com o pedido em JSON"):
+        assert trecho in legenda, trecho
+    hoje = flow.amostra_guardada()
+    assert hoje["como_hoje"] is True and hoje["estado"] == "enviado" and hoje["imagem"]["estado"] == "feita"
+    # O celular de mentira da vez anterior ficou com o pedido na tela: esta vez começa num limpo.
+    novo = Flow()
+    monkeypatch.setattr(flow.ps, "conectar", lambda celular=False: novo)
+    assert flow.main(["amostra", "--tv", "--json"]) == 0
+    assert len(escolhas) == 1 and novo.fotos_das_imagens == [] and novo.geracoes == 1
+    assert galeria[-1] == hoje["foto_do_video"] and galeria[-1].endswith("amostra_imagem.jpg")
+    objeto = json.loads(novo.texto)
+    assert objeto["narrator"]["line"] == hoje["fala"] and flow.BOCA_FECHADA in objeto["rules"]
+    assert hoje["prompt"] in pedidos[-1][0]
+    (_caminho, legenda) = celular.mandados[-1]
+    for trecho in ("Amostra nº 2: o mesmo produto da nº 1, com o pedido em JSON, com as cenas por segundo (P385 1)",
+                   "👤 Personagem: Vovó", "compare com a nº 1, a de hoje", f"🎙️ Locutor: {hoje['fala']}"):
+        assert trecho in legenda, trecho
+    em_json = flow.amostra_guardada()
+    assert (em_json["numero"], em_json["mesmo_de"], em_json["em_json"], em_json["item"]) == (2, 1, True, hoje["item"])
+    assert flow.amostras_feitas() == [hoje["item"]] and flow.producao() == {}
+    saida = capsys.readouterr().out
+    assert "pedido em JSON com" in saida and "(P385 1)" in saida
+    for privado in ("Luminária", "lamp", "grandma", "Vovó"):
+        assert privado not in saida, privado
+    # A em JSON é uma só: sem outra de hoje antes, a seguinte não toca no celular.
+    assert flow.main(["amostra", "--tv", "--json"]) == 1 and novo.geracoes == 1
+
+
+def test_amostra_de_hoje_so_com_o_produto_sai_pela_foto_e_a_em_json_tambem(celular, monkeypatch, tmp_path):
+    # Quando a IA quer a propaganda só com o produto (P278 1), a amostra de hoje sai pela foto do anúncio, sem imagem
+    # do personagem, e a em JSON também, sem a regra da boca fechada.
+    _aprovadas(tmp_path, "vovo")
+    _escolha_da_propaganda(monkeypatch)
+    _ia_da_imagem(monkeypatch, [SO_O_PRODUTO_NA_PROPAGANDA, JSON_DA_P385])
+    galeria = _galeria(monkeypatch)
+    _duracoes(monkeypatch, celular, estendida=8)
+    monkeypatch.setattr(flow.videos, "palavras_faladas", lambda caminho: FALA_DO_LOCUTOR_OUVIDA)
+    assert flow.main(["amostra", "--tv", "--como-hoje"]) == 0
+    assert celular.fotos_das_imagens == [] and galeria[-1].endswith("amostra.jpg")
+    assert "👤 Sem personagem: a IA escolheu mostrar só o produto" in celular.mandados[-1][1]
+    novo = Flow()
+    monkeypatch.setattr(flow.ps, "conectar", lambda celular=False: novo)
+    assert flow.main(["amostra", "--tv", "--json"]) == 0
+    assert novo.geracoes == 1 and galeria[-1].endswith("amostra.jpg") and len(celular.mandados) == 2
+    assert flow.BOCA_FECHADA not in json.loads(novo.texto)["rules"]
+
+
+def test_amostra_em_json_sem_a_anterior_ou_com_as_opcoes_erradas_nao_toca_no_celular(celular, monkeypatch, capsys):
+    # A em JSON precisa da amostra anterior da propaganda já mandada; e as variantes da propaganda são uma de cada vez,
+    # só com o --tv.
+    _escolha_da_propaganda(monkeypatch)
+    assert flow.main(["amostra", "--tv", "--json"]) == 1
+    assert "sem a amostra anterior da propaganda mandada" in capsys.readouterr().out
+    for opcoes in (["--json"], ["--como-hoje"], ["--tv", "--json", "--como-hoje"], ["--tv", "--json", "--personagem"],
+                   ["--tv", "--como-hoje", "--personagem"], ["--tv", "--json", "--longa"]):
+        assert flow.main(["amostra"] + opcoes) == 2, opcoes
+    assert celular.geracoes == 0 and celular.mandados == []
