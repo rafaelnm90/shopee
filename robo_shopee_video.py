@@ -4186,8 +4186,14 @@ def bonus_da_escolha(epoca, mais_vendido, cupom=False):
 
 
 def marcar_o_cupom(produtos, agora=None):
-    """Os produtos ([{preco, ...}]) com "cupom" (o cupom com valor e mínimo vale para o preço dele agora) (P338 1)."""
-    return [dict(produto, cupom=bool(cupom_para_o_preco(produto.get("preco"), agora))) for produto in produtos]
+    """
+    Os produtos ([{preco, ...}]) com "cupom" (o cupom com valor e mínimo vale para o preço dele agora, P338 1, com a
+    folga acima do mínimo, P388 1).
+    """
+    def vale(produto):
+        cupom = cupom_para_o_preco(produto.get("preco"), agora)
+        return bool(cupom) and not cupom.get("sem_folga")
+    return [dict(produto, cupom=vale(produto)) for produto in produtos]
 
 
 def marcar_os_mais_vendidos(produtos, agora=None):
@@ -9649,6 +9655,12 @@ def lotes_do_cupom_do_video(cartoes, lido_em):
 # O preço é o "a partir de" da API de afiliado, menos o desconto do cupom de maior desconto entre os que valem para
 # ele. Escolha do Rafael (29/11/2026, P338 1): DECISOES.md, Shopee Vídeo.
 BONUS_DO_CUPOM = 1.5
+# A folga acima do mínimo (P388 1, 12/12/2026, pela aula 73 do curso 7): o desconto automático da loja no carrinho
+# pode deixar a compra abaixo do mínimo do cupom, e aí ele não entra. O bônus na escolha e o preço com o cupom nos
+# textos só valem para o produto que custa pelo menos o mínimo mais FOLGA_DO_MINIMO (com o mínimo de R$ 129, a partir
+# de R$ 141,90); entre o mínimo e a folga, o cupom fica "sem_folga", e os textos falam dele sem o preço com ele. Escolha
+# do Rafael (P388 1): DECISOES.md, Shopee Vídeo.
+FOLGA_DO_MINIMO = 0.10
 
 
 def lotes_do_cupom_com_minimo(cartoes, lido_em):
@@ -9684,7 +9696,9 @@ def cupom_para_o_preco(preco, agora=None):
     """
     O cupom com valor e mínimo que vale agora para o produto desse preço (o "a partir de" da API), com "com_cupom" (o
     preço depois do desconto): o de maior desconto entre os que têm o mínimo até o preço, primeiro entre os sem
-    restrição de produtos nas Condições (P360 1); o restrito vem só sem nenhum outro, com "restrito". None sem nenhum.
+    restrição de produtos nas Condições (P360 1) e, entre esses, os com a folga acima do mínimo (P388 1); o restrito
+    vem só sem nenhum outro, com "restrito", e o do preço abaixo do mínimo mais a folga, com "sem_folga". None sem
+    nenhum.
     """
     try:
         preco = float(preco or 0)
@@ -9693,17 +9707,25 @@ def cupom_para_o_preco(preco, agora=None):
     servem = [lote for lote in cupons_com_minimo(agora) if preco > 0 and preco >= float(lote.get("minimo") or 0)]
     if not servem:
         return None
-    livres = [lote for lote in servem if not lote.get("restrito")]
-    melhor = max(livres or servem, key=lambda lote: float(lote.get("desconto") or 0))
-    return dict(melhor, com_cupom=round(preco - float(melhor["desconto"]), 2))
+    melhor = max(servem, key=lambda lote: (not lote.get("restrito"), com_a_folga(preco, lote),
+                                          float(lote.get("desconto") or 0)))
+    cupom = dict(melhor, com_cupom=round(preco - float(melhor["desconto"]), 2))
+    if not com_a_folga(preco, melhor):
+        cupom["sem_folga"] = True
+    return cupom
+
+
+def com_a_folga(preco, lote):
+    """O preço passa do mínimo do cupom com a folga (FOLGA_DO_MINIMO, P388 1)? A conta em centavos, sem arredondar."""
+    return round(float(preco) * 100) >= round(float(lote.get("minimo") or 0) * (1 + FOLGA_DO_MINIMO) * 100)
 
 
 def preco_com_o_cupom(cupom):
     """
-    O preço com o cupom no jeito brasileiro ("R$ 129,00"), como vai nos textos; "" sem o cupom e com o cupom restrito,
-    que os textos não dizem (P360 1).
+    O preço com o cupom no jeito brasileiro ("R$ 129,00"), como vai nos textos; "" sem o cupom, com o cupom restrito
+    (P360 1) e com o produto abaixo do mínimo mais a folga (P388 1), que os textos não dizem.
     """
-    return ps.em_reais(cupom["com_cupom"]) if cupom and not cupom.get("restrito") else ""
+    return ps.em_reais(cupom["com_cupom"]) if cupom and not (cupom.get("restrito") or cupom.get("sem_folga")) else ""
 
 
 def cupom_com_o_preco_para_a_ia(cupom):
@@ -9711,6 +9733,20 @@ def cupom_com_o_preco_para_a_ia(cupom):
     return (f"o cupom de {ps.em_reais(cupom['desconto'])} de desconto da Shopee exclusivo para a compra feita pelo "
             f"vídeo, em compras acima de {ps.em_reais(cupom['minimo'])}: com ele, o produto sai a partir de "
             f"{preco_com_o_cupom(cupom)}")
+
+
+def cupom_sem_o_preco_para_a_ia(cupom):
+    """
+    O cupom com valor e mínimo do produto abaixo do mínimo mais a folga (P388 1) como a IA o recebe para o comentário:
+    o desconto e o mínimo, sem o preço com ele (interacoes.CUPOM_SEM_O_PRECO_NO_PROPRIO).
+    """
+    return (f"o cupom de {ps.em_reais(cupom['desconto'])} de desconto da Shopee exclusivo para a compra feita pelo "
+            f"vídeo, em compras acima de {ps.em_reais(cupom['minimo'])}")
+
+
+def valores_do_cupom(cupom):
+    """Os valores em reais do cupom ("R$ 20,00" e "R$ 129,00"), os únicos que o comentário sem o preço pode dizer."""
+    return (ps.em_reais(cupom["desconto"]), ps.em_reais(cupom["minimo"]))
 
 
 # O cupom restrito como a IA o recebe para o comentário (P360 1): sem valor nenhum, e o comentário fala dele sem o
@@ -9723,11 +9759,15 @@ def cupons_para_a_ia(cupom="", com_minimo=None):
     """
     O que o pedido do comentário curto (interacoes.gerar_proprio) recebe dos cupons do vídeo: o de frete grátis
     (P313 1) e o com valor e mínimo que vale para o preço do produto (P338 1), com o preço com ele; o restrito pelas
-    Condições, sem o preço (P360 1).
+    Condições, sem o preço (P360 1); o do produto abaixo do mínimo mais a folga, com o desconto e o mínimo e sem o preço
+    (P388 1).
     """
     pedido = {"cupom": cupom} if cupom else {}
     if com_minimo and com_minimo.get("restrito"):
         pedido.update(cupom_restrito=CUPOM_RESTRITO)
+    elif com_minimo and com_minimo.get("sem_folga"):
+        pedido.update(cupom_sem_o_preco=cupom_sem_o_preco_para_a_ia(com_minimo),
+                      valores_do_cupom=valores_do_cupom(com_minimo))
     elif com_minimo:
         pedido.update(cupom_com_o_preco=cupom_com_o_preco_para_a_ia(com_minimo), preco=preco_com_o_cupom(com_minimo))
     return pedido
@@ -9763,6 +9803,11 @@ def resultado_do_preco(texto, com_minimo):
         if interacoes.sem_valor_em_reais(texto):
             return "cupom restrito, sem o preço", ""
         return "cupom restrito, com valor", "a IA escreveu um valor em reais com o cupom restrito"
+    if com_minimo.get("sem_folga"):
+        # O produto abaixo do mínimo mais a folga (P388 1): só os valores do próprio cupom.
+        if interacoes.so_os_valores(texto, valores_do_cupom(com_minimo)):
+            return "cupom sem a folga, sem o preço", ""
+        return "cupom sem a folga, com outro valor", "a IA escreveu um valor em reais que não é o do cupom"
     if interacoes.com_o_preco_certo(texto, preco_com_o_cupom(com_minimo)):
         return "com o preço", ""
     return "sem o preço", "a IA não disse o preço com o cupom"
@@ -10371,6 +10416,11 @@ def linha_do_cupom_no_canal(preco, dia_do_post, agora=None):
         # Com restrição de produtos nas Condições, o cupom sem o preço com ele (P360 1).
         return (f"🎟️ Comprando pelo vídeo, o cupom de {ps.em_reais(cupom['desconto'])} em compras acima de "
                 f"{ps.em_reais(cupom['minimo'])} (até {ate}) vale em produtos selecionados: confira no carrinho")
+    if cupom.get("sem_folga"):
+        # O produto abaixo do mínimo mais a folga, que o desconto da loja no carrinho pode tirar do mínimo: o cupom sem
+        # o preço com ele (P388 1).
+        return (f"🎟️ Comprando pelo vídeo, vale o cupom de {ps.em_reais(cupom['desconto'])} em compras acima de "
+                f"{ps.em_reais(cupom['minimo'])} (até {ate}): confira no carrinho se a compra passa do mínimo")
     return (f"🎟️ Comprando pelo vídeo, com o cupom de {ps.em_reais(cupom['desconto'])} em compras acima de "
             f"{ps.em_reais(cupom['minimo'])} (até {ate}): a partir de {preco_com_o_cupom(cupom)}")
 

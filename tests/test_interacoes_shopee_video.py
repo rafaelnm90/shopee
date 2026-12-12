@@ -1469,6 +1469,35 @@ def test_comentario_com_o_cupom_restrito_fala_dele_sem_valor_em_reais(monkeypatc
     assert it.sem_valor_em_reais("Confere no carrinho!") and not it.sem_valor_em_reais("Tem R$20 de desconto")
 
 
+def test_comentario_com_o_cupom_sem_a_folga_fala_dele_sem_o_preco(monkeypatch):
+    # Escolha do Rafael (12/12/2026, P388 1): com o produto abaixo do mínimo do cupom mais a folga de 10%, o
+    # comentário fala do cupom, com o desconto e o mínimo dele, sem o preço com ele; o que sai com outro valor volta
+    # uma vez à IA e, com outro de novo, vai o comentário de sempre, sem o cupom.
+    import api_gemini
+    pedidos = []
+    respostas = ["Com o cupom sai por R$ 112,00!", "Tem cupom de R$ 20 acima de R$ 129,00, confere no carrinho!"]
+
+    async def gerar(prompt):
+        pedidos.append(prompt)
+        return respostas.pop(0)
+
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gerar)
+    cupom = "o cupom de R$ 20,00 de desconto exclusivo para a compra feita pelo vídeo, em compras acima de R$ 129,00"
+    valores = ("R$ 20,00", "R$ 129,00")
+    assert asyncio.run(it.gerar_proprio("Fritadeira", TITULO_DO_POST, [], cupom_sem_o_preco=cupom,
+                                        valores_do_cupom=valores)) == (
+        "Tem cupom de R$ 20 acima de R$ 129,00, confere no carrinho!")
+    assert len(pedidos) == 2 and all(cupom in pedido and "sem dizer o preço do produto com o cupom" in pedido
+                                     and "R$ 20,00 e R$ 129,00" in pedido for pedido in pedidos)
+    pedidos.clear()
+    respostas[:] = ["Sai por R$ 112,00!", "Só R$ 112!", "Esse vale muito a pena!"]
+    assert asyncio.run(it.gerar_proprio("Fritadeira", TITULO_DO_POST, [], cupom_sem_o_preco=cupom,
+                                        valores_do_cupom=valores)) == "Esse vale muito a pena!"
+    assert [cupom in pedido for pedido in pedidos] == [True, True, False]
+    assert it.so_os_valores("Confere no carrinho!", valores) and it.so_os_valores("Cupom de R$20!", valores)
+    assert not it.so_os_valores("Cupom de R$ 20 e sai por R$ 112", valores)
+
+
 class CelularQueNaoCurteOComentario(CelularDoPost):
     """O coração do comentário não pega: o toque cai, e o comentário continua sem a curtida."""
 
