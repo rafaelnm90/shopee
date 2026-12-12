@@ -187,6 +187,13 @@ CONEXAO_DO_WIFI = re.compile(r'mWifiInfo SSID: "(?P<nome>[^"\n]*)"[^\n]*?Frequen
 # A força do sinal da conexão de agora (dBm: perto de -50 é forte; abaixo de uns -75, fraco).
 SINAL_DO_WIFI = re.compile(r'mWifiInfo SSID: "[^"\n]*"[^\n]*?RSSI: (?P<rssi>-?\d+)')
 PONTO = re.compile(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}")
+# O ponto de Wi-Fi da conexão de agora (o endereço dele, só comparado aqui dentro).
+PONTO_DA_CONEXAO = re.compile(r'mWifiInfo SSID: "[^"\n]*", BSSID: ((?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})')
+# Os pontos de Wi-Fi com o "Sempre permitir nesta rede" da Depuração por Wi-Fi (P383 1): o Android os guarda no keystore
+# do adb, pelo endereço de cada ponto, e o "dumpsys adb" mostra o keystore por último, em texto ou no XML binário dos
+# Androids novos. Só o endereço sozinho conta (a impressão digital da chave, antes dele, também tem dois-pontos).
+MARCA_DO_KEYSTORE = "keystore="
+PONTO_SOZINHO = re.compile(r"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")
 FREQUENCIA = re.compile(r"(?<![\d.:])(2[4-9]\d\d|[3-6]\d{3}|7[01]\d\d)(?![\d.])")
 # A forma de uma linha da busca de redes quando nenhum ponto é achado (o formato do Android pode
 # mudar): só o tipo de cada pedaço, nunca o nome da rede, o endereço ou os números.
@@ -1098,14 +1105,26 @@ def _forma(linha):
     return " ".join(partes)
 
 
-def interpretar_wifi(saida, lista=""):
+def interpretar_pontos_permitidos(saida):
+    """
+    Os endereços dos pontos de Wi-Fi em que a Depuração por Wi-Fi é permitida, do texto do "dumpsys adb" (o keystore,
+    MARCA_DO_KEYSTORE); None sem o keystore. Os endereços só são comparados aqui dentro.
+    """
+    if not saida or MARCA_DO_KEYSTORE not in saida:
+        return None
+    return {ponto.lower() for ponto in PONTO_SOZINHO.findall(saida.split(MARCA_DO_KEYSTORE, 1)[1])}
+
+
+def interpretar_wifi(saida, lista="", permitidos=None):
     """
     A rede do celular no texto do "dumpsys wifi": {"faixa", "pontos", "por_faixa"}, com a faixa
     da conexão de agora e os pontos (endereços diferentes) da última busca de redes que têm o
     mesmo nome da rede dele; None sem a conexão. A busca vem do próprio dumpsys ("Latest scan
     results") e de lista, a saída do "cmd wifi list-scan-results" (o Motorola não põe a busca
     no dumpsys). O nome da rede só é comparado aqui dentro. Sem nenhum ponto, "forma" diz como
-    eram as linhas da busca, sem os valores.
+    eram as linhas da busca, sem os valores. Com permitidos (interpretar_pontos_permitidos),
+    "permitidos" conta os pontos da rede que já permitem a Depuração por Wi-Fi, e "agora_permitido"
+    diz se o da conexão de agora permite (P383 1).
     """
     conexao = CONEXAO_DO_WIFI.search(saida or "")
     if not conexao or not conexao.group("nome"):
@@ -1132,6 +1151,11 @@ def interpretar_wifi(saida, lista=""):
     sinal = SINAL_DO_WIFI.search(saida or "")
     if sinal and -120 < int(sinal.group("rssi")) < 0:
         wifi["sinal"] = int(sinal.group("rssi"))
+    if permitidos is not None:
+        wifi["permitidos"] = len(set(pontos) & permitidos)
+        agora = PONTO_DA_CONEXAO.search(saida or "")
+        if agora:
+            wifi["agora_permitido"] = agora.group(1).lower() in permitidos
     if not pontos:
         com_ponto = [linha for linha in linhas if PONTO.search(linha)]
         erro = " (a lista deu erro)" if ERRO_DA_LISTA.search(lista or "") else ""
@@ -1143,14 +1167,17 @@ def interpretar_wifi(saida, lista=""):
 def ler_wifi():
     """
     interpretar_wifi do "dumpsys wifi" e da lista da última busca de redes do celular (só lê,
-    nunca pede uma busca nova); None sem resposta.
+    nunca pede uma busca nova), com os pontos que permitem a depuração pelo "dumpsys adb"; None
+    sem resposta.
     """
     alvo = endereco()
     r = av._rodar("adb", "-s", alvo, "shell", "dumpsys", "wifi", timeout=30) if alvo else None
     if not av._ok(r):
         return None
     lista = av._rodar("adb", "-s", alvo, "shell", "cmd", "wifi", "list-scan-results", timeout=30)
-    return interpretar_wifi(r[1], lista[1] if lista else "")
+    adb = av._rodar("adb", "-s", alvo, "shell", "dumpsys", "adb", timeout=30)
+    permitidos = interpretar_pontos_permitidos(adb[1]) if av._ok(adb) else None
+    return interpretar_wifi(r[1], lista[1] if lista else "", permitidos)
 
 
 def descrever_wifi(wifi):
@@ -1163,6 +1190,10 @@ def descrever_wifi(wifi):
         texto += " (" + ", ".join(f"{faixa}: {n}" for faixa, n in wifi["por_faixa"].items()) + ")"
     elif wifi.get("forma"):
         texto += f" ({wifi['forma']})"
+    if "permitidos" in wifi:
+        texto += f", {wifi['permitidos']} com a depuração permitida"
+        if "agora_permitido" in wifi:
+            texto += " (o de agora: " + ("sim" if wifi["agora_permitido"] else "não") + ")"
     return texto
 
 
