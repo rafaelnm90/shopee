@@ -202,6 +202,16 @@ def comparar_a_narracao(videos):
     return comparar(sem_fala, grupo=lambda video: video.get("narracao") == "voz")
 
 
+def comparar_o_pedido(videos):
+    """
+    A medição do pedido em JSON (P387 1), como a da capa com chamada (comparar): só os vídeos de IA da medição, com o
+    pedido em JSON ("pedido" "json") no grupo "com" e os do jeito de hoje ("hoje") no "sem"; os vídeos de IA de antes
+    dela (vazio) ficam de fora. videos: [{"postado_em", "pedido", "marca", "vistas"}]. Devolve o mesmo que comparar.
+    """
+    medidos = [v for v in videos if v.get("pedido") in ("json", "hoje")]
+    return comparar(medidos, grupo=lambda video: video.get("pedido") == "json")
+
+
 def _numero(texto):
     try:
         return float(texto)

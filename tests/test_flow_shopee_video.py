@@ -3398,6 +3398,8 @@ def test_producao_da_propaganda_com_personagem_sai_da_imagem_dele_com_a_fala_cur
     pedidos = _ia_da_imagem(monkeypatch, [ESCOLHA_DA_VOVO, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
     galeria = _galeria(monkeypatch)
     monkeypatch.setattr(flow.videos, "duracao", lambda caminho, timeout=30: 8.0)
+    # A vez do pedido de hoje (P387 1): o pedido escrito pela imagem vai como está.
+    flow.guardar(vez_do_pedido=flow.PEDIDO_DE_HOJE)
     atual = flow.comecar_producao("2026-11-22", _escolhido_da_propaganda(), 1)
     assert flow.pede_a_imagem(atual)
     assert flow.producao_no_celular(celular, atual) is True
@@ -3675,3 +3677,90 @@ def test_amostra_em_json_sem_a_anterior_ou_com_as_opcoes_erradas_nao_toca_no_cel
                    ["--tv", "--como-hoje", "--personagem"], ["--tv", "--json", "--longa"]):
         assert flow.main(["amostra"] + opcoes) == 2, opcoes
     assert celular.geracoes == 0 and celular.mandados == []
+
+
+# --- Metade dos vídeos de IA do robô com o pedido em JSON (P387 1) ---
+
+def test_vez_do_pedido_anda_um_e_outro_comecando_pelo_json(bm):
+    # Escolha do Rafael (12/12, P387 1): um vídeo de IA sai com o pedido de hoje e o seguinte em JSON, um e outro,
+    # começando pelo JSON; a vez do JSON que a IA não reescreveu volta.
+    assert [flow.tirar_a_vez_do_pedido() for _ in range(4)] == [flow.PEDIDO_JSON, flow.PEDIDO_DE_HOJE,
+                                                                 flow.PEDIDO_JSON, flow.PEDIDO_DE_HOJE]
+    flow.tirar_a_vez_do_pedido()
+    flow.devolver_a_vez_do_pedido()
+    assert flow.tirar_a_vez_do_pedido() == flow.PEDIDO_JSON
+    # A vez estranha no banco recomeça pelo JSON.
+    flow.guardar(vez_do_pedido="outra")
+    assert flow.tirar_a_vez_do_pedido() == flow.PEDIDO_JSON
+
+
+def test_producao_na_vez_do_json_manda_o_pedido_em_json_e_a_seguinte_o_de_hoje(celular, monkeypatch, tmp_path,
+                                                                               capsys):
+    # P387 1: na vez do JSON, o pedido de agora (depois da imagem do personagem, que pode reescrevê-lo) vai ao Flow
+    # reescrito em JSON pela IA, com a fala do locutor igual e as frases fixas da propaganda nas regras; o andamento
+    # guarda o jeito e o pedido de hoje, e o rascunho, o jeito, para o checkup comparar. O vídeo seguinte vai do
+    # jeito de hoje.
+    import robo_shopee_video as robo
+    _aprovadas(tmp_path, "vovo")
+    pedidos = _ia_da_imagem(monkeypatch, [SO_O_PRODUTO_NA_PROPAGANDA, JSON_DA_P385])
+    monkeypatch.setattr(flow.videos, "duracao", lambda caminho, timeout=30: 8.0)
+    atual = flow.comecar_producao("2026-12-14", _escolhido_da_propaganda(), 1)
+    assert "pedido" not in atual
+    assert flow.producao_no_celular(celular, atual) is True
+    assert celular.geracoes == 1 and celular.toques_proibidos == []
+    _escolha, reescrita = pedidos
+    assert "Premium TV commercial of the exact tumbler." in reescrita[0] and FALA_DO_LOCUTOR in reescrita[0]
+    enviado = json.loads(celular.texto)
+    assert enviado["narrator"]["line"] == FALA_DO_LOCUTOR and list(enviado["shots"]) == ["0-2s", "2-5s", "5-8s"]
+    # Só com o produto em cena, sem a regra da boca fechada.
+    assert flow.PLANOS_DO_PRODUTO in enviado["rules"] and flow.BOCA_FECHADA not in enviado["rules"]
+    atual = flow.producao()
+    assert atual["pedido"] == flow.PEDIDO_JSON and atual["prompt"] == celular.texto
+    assert atual["prompt_de_hoje"] == "Premium TV commercial of the exact tumbler." and "json_falhou" not in atual
+    # A rodada seguinte do mesmo vídeo não tira outra vez nem reescreve de novo.
+    assert flow.pedido_da_vez(atual) == atual and len(pedidos) == 2
+    monkeypatch.setattr(flow.videos, "palavras_faladas", lambda caminho: FALA_DO_LOCUTOR_OUVIDA)
+    assert flow.conferir_a_producao() == "pronto"
+    pronto = flow.video_pronto()
+    assert robo.resumo_do_video_de_ia(pronto)["pedido"] == flow.PEDIDO_JSON
+    assert ("🧾 Pedido ao Flow: em JSON, com as cenas por segundo (a medição da P387 1: um vídeo em JSON e o outro "
+            "não)") in flow.legenda_da_producao(pronto)
+    saida = capsys.readouterr().out
+    assert "Vídeo de IA: o pedido vai em JSON, com as cenas por segundo (P387 1)" in saida
+    for privado in ("tumbler", "Copo", FALA_DO_LOCUTOR):
+        assert privado not in saida, privado
+    # O vídeo seguinte vai do jeito de hoje, sem chamar a IA para reescrever.
+    flow.recomecar_producao("2026-12-15", estado="escolhido")
+    respostas_antes = len(pedidos)
+    atual = flow.pedido_da_vez(flow.comecar_producao("2026-12-15", _escolhido_da_propaganda(), 1))
+    assert atual["pedido"] == flow.PEDIDO_DE_HOJE and atual["prompt"] == "Premium TV commercial of the exact tumbler."
+    assert len(pedidos) == respostas_antes and "json_falhou" not in atual
+    assert "🧾 Pedido ao Flow: do jeito de hoje" in flow.legenda_da_producao(atual)
+
+
+def test_producao_na_vez_do_json_sem_a_ia_vai_do_jeito_de_hoje_e_a_vez_volta(bm, monkeypatch):
+    # P387 1: o pedido que a IA não reescreve em JSON vai do jeito de hoje (o vídeo do dia não fica sem sair), e a
+    # vez do JSON volta para o vídeo seguinte.
+    _ia_da_imagem(monkeypatch, [None])
+    atual = flow.pedido_da_vez(flow.comecar_producao("2026-12-14", _escolhido_da_propaganda(), 1))
+    assert atual["pedido"] == flow.PEDIDO_DE_HOJE and atual["json_falhou"] is True
+    assert atual["prompt"] == "Premium TV commercial of the exact tumbler." and "prompt_de_hoje" not in atual
+    assert "era a vez do JSON, mas a IA não o reescreveu, e o próximo tenta de novo" in flow.legenda_da_producao(atual)
+    assert flow.tirar_a_vez_do_pedido() == flow.PEDIDO_JSON
+
+
+def test_vez_do_pedido_so_na_propaganda_de_8_s_antes_do_gerar_e_com_a_chave_ligada(bm, monkeypatch):
+    # P387 1: a medição é da propaganda de TV de 8 s do robô (SO_A_PROPAGANDA_NA_PRODUCAO); o vídeo de outro formato,
+    # o já gerado e o com a chave desligada ficam como estão, e a vez não anda.
+    pedidos = _ia_da_imagem(monkeypatch, [JSON_DA_P385] * 4)
+    outros = (dict(_escolhido_da_propaganda(), formato=flow.ESTILO_DO_VENDEDOR, estilo=flow.ESTILO_DO_VENDEDOR),)
+    for escolhido in outros:
+        atual = flow.comecar_producao("2026-12-14", escolhido, 1)
+        assert flow.pedido_da_vez(atual) == atual
+    atual = flow.comecar_producao("2026-12-14", _escolhido_da_propaganda(), 1)
+    gerado = dict(atual, estado="gerando")
+    assert flow.pedido_da_vez(gerado) == gerado
+    monkeypatch.setattr(flow, "METADE_EM_JSON_NA_PRODUCAO", False)
+    assert flow.pedido_da_vez(atual) == atual
+    assert pedidos == [] and flow.tirar_a_vez_do_pedido() == flow.PEDIDO_JSON
+    assert flow.linha_do_pedido(atual) == ""

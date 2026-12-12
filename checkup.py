@@ -1567,6 +1567,63 @@ def _linhas_dos_formatos(medicao):
     return linhas
 
 
+# A medição do pedido em JSON do vídeo de IA (P387 1): um vídeo de IA com o pedido de hoje e o seguinte em JSON, e,
+# com VIDEOS_DO_PEDIDO_EM_JSON de cada jeito com as visualizações da maior idade da comparação, a linha diz que ela
+# está pronta para o Claude levar os números ao Rafael, que decide. A janela é maior que a das outras medições porque
+# o robô pausado pelo curso espalha os vídeos de IA por mais dias.
+VIDEOS_DO_PEDIDO_EM_JSON = 10
+DIAS_DO_PEDIDO_EM_JSON = 60
+
+
+def pedido_do_video_de_ia_da_shopee_video(agora=None):
+    """
+    A medição do pedido em JSON do vídeo de IA da Shopee Vídeo (P387 1): os vídeos de IA postados nestes últimos dias
+    com o pedido em JSON e os do jeito de hoje (o "pedido" da coluna video_ia), e a comparação das visualizações em
+    cada idade (visualizacoes_shopee_video.comparar_o_pedido). O checkup só mostra contagens e %.
+    """
+    limite = (_agora(agora) - timedelta(days=DIAS_DO_PEDIDO_EM_JSON)).strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        with db.conexao() as conexao:
+            linhas = conexao.execute(
+                "SELECT postado_em, video_ia, marca, vistas FROM shopee_video_rascunhos "
+                "WHERE estado = 'postado' AND postado_em >= ?", (limite,)).fetchall()
+    except sqlite3.OperationalError:
+        # A tabela sem a coluna (o robô a cria na rodada seguinte ao deploy): ainda não há o que comparar.
+        linhas = []
+    videos = []
+    for postado_em, video_ia, marca, vistas in linhas:
+        try:
+            dados = json.loads(video_ia or "{}")
+            vistas = json.loads(vistas or "[]")
+        except ValueError:
+            continue
+        if not isinstance(dados, dict) or dados.get("pedido") not in ("json", "hoje"):
+            # Os vídeos da fonte e os de IA de antes da medição ficam de fora.
+            continue
+        videos.append({"postado_em": postado_em, "pedido": dados["pedido"], "marca": marca, "vistas": vistas})
+    return visualizacoes_shopee_video.comparar_o_pedido(videos)
+
+
+def _linha_do_pedido_em_json(medicao):
+    """
+    A linha da medição do pedido em JSON (P387 1) no checkup: só contagens, a diferença em % e, com
+    VIDEOS_DO_PEDIDO_EM_JSON de cada jeito na maior idade, que ela está pronta para o Rafael.
+    """
+    com, sem = medicao["com"], medicao["sem"]
+    partes = [f"Pedido do vídeo de IA em JSON (P387 1): em JSON {com['videos']}, do jeito de hoje {sem['videos']} "
+              f"(postados com a marca da capa; lidos {com['lidos']} e {sem['lidos']})"]
+    for dias in visualizacoes_shopee_video.IDADES_DA_COMPARACAO:
+        diferenca = visualizacoes_shopee_video.diferenca_em_porcento(medicao, dias)
+        comparado = f"o JSON {diferenca:+d}%" if diferenca is not None else "sem comparação ainda"
+        partes.append(f"com {dias} dia(s): {comparado} ({com['idades'][dias][0]} em JSON, "
+                      f"{sem['idades'][dias][0]} do jeito de hoje)")
+    maior = max(visualizacoes_shopee_video.IDADES_DA_COMPARACAO)
+    if min(com["idades"][maior][0], sem["idades"][maior][0]) >= VIDEOS_DO_PEDIDO_EM_JSON:
+        partes.append(f"pronta para levar ao Rafael ({VIDEOS_DO_PEDIDO_EM_JSON} ou mais de cada jeito com {maior} "
+                      "dia(s))")
+    return " | ".join(partes)
+
+
 # Os lugares livres do produto e do rosto que a IA deu em cada rascunho (P212 1 e P220 1), para achar por que um
 # texto nosso ficou de fora: os nomes da lista dela (os mesmos de edicao_video.LUGARES_DA_IA, conferidos no
 # teste), e nada além deles vai ao log.
@@ -2756,6 +2813,7 @@ def main():
     print(_linha_da_narracao(narracao_da_shopee_video(agora)))
     for linha in _linhas_dos_formatos(formatos_do_video_de_ia_da_shopee_video(agora)):
         print(linha)
+    print(_linha_do_pedido_em_json(pedido_do_video_de_ia_da_shopee_video(agora)))
     for linha in _linhas_dos_lugares_da_ia(lugares_da_ia_nos_rascunhos(agora)):
         print(linha)
 

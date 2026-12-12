@@ -62,7 +62,9 @@ com o personagem usando o produto sem falar e o locutor em off (PEDIDO_DA_PROPAG
 (22/11/2026), com o OK do Rafael à amostra nº 11, a propaganda do robô também pode ter um personagem: a IA
 escolhe pelo produto se o comercial mostra um dos personagens usando o produto, pela imagem dele, ou só o produto,
 pela foto do anúncio (pede_a_imagem e NENHUM_PERSONAGEM), e o locutor fala até PALAVRAS_DO_LOCUTOR_CURTO palavras,
-com calma, até por volta dos 6 s, com ou sem o personagem.
+com calma, até por volta dos 6 s, com ou sem o personagem. Desde a P387 1 (12/12/2026), um vídeo de IA da produção sai
+com o pedido de hoje e o seguinte com ele reescrito em JSON, com as cenas por segundo (pedido_da_vez), um e outro,
+e o checkup compara as visualizações dos dois jeitos.
 
 Usado pelo workflow video_ia.yml (acao flow, flow-sem-gerar, amostra, amostra-16s, amostra-16s-mesmo,
 amostra-16s-fala-inteira, amostra-16s-maos-e-voz, amostra-tv, amostra-tv-personagem, amostra-tv-hoje ou
@@ -450,6 +452,16 @@ PEDIDO_EM_JSON = (
 )
 # O JSON pedido à IA fica abaixo das LETRAS_DO_PROMPT, para as frases fixas da propaganda caberem nas regras.
 LETRAS_DO_JSON = 850
+# Metade dos vídeos de IA do robô com o pedido em JSON (P387 1, 12/12/2026): depois das amostras nº 12 e nº 13 da
+# P385 1, o Rafael escolheu medir antes de mudar. Um vídeo de IA da produção (o do dia e os do De IA ✨) sai com o
+# pedido de hoje e o seguinte com o mesmo pedido reescrito em JSON (pedido_em_json), um e outro, começando pelo JSON;
+# o rascunho guarda o jeito ("pedido" na coluna video_ia), e o checkup compara as visualizações dos dois e diz quando
+# há uns 10 de cada, para o Claude levar os números a ele, que decide. O pedido que a IA não reescreve vai do jeito de
+# hoje, e a vez do JSON volta para o vídeo seguinte. Com False, todos saem com o pedido de hoje. Escolha do Rafael
+# (P387 1): DECISOES.md, Shopee Vídeo.
+METADE_EM_JSON_NA_PRODUCAO = True
+PEDIDO_JSON = "json"
+PEDIDO_DE_HOJE = "hoje"
 BOCA_FECHADA = ("The person keeps a closed-mouth smile and never moves their lips; the only voice is the "
                 "off-screen narrator.")
 # A cena e as regras da fala, iguais no pedido de 16 s e no de 8 s (P262).
@@ -898,6 +910,69 @@ def _json_que_cabe(objeto, limite=LETRAS_DO_PROMPT):
         pai[caminho[-1]] = " ".join(pai[caminho[-1]].split()[:-1])
         texto = json.dumps(objeto, ensure_ascii=False, separators=(",", ":"))
     return texto
+
+
+def tirar_a_vez_do_pedido():
+    """
+    O jeito do pedido do próximo vídeo de IA da produção (P387 1): PEDIDO_JSON ou PEDIDO_DE_HOJE, um e outro,
+    começando pelo JSON; a vez anda uma casa. Sem o banco, o JSON.
+    """
+    def andar(dados):
+        vez = dados.get("vez_do_pedido")
+        vez = vez if vez in (PEDIDO_JSON, PEDIDO_DE_HOJE) else PEDIDO_JSON
+        dados["vez_do_pedido"] = PEDIDO_DE_HOJE if vez == PEDIDO_JSON else PEDIDO_JSON
+        return vez
+    return db.atualizar_config(CHAVE, andar) or PEDIDO_JSON
+
+
+def devolver_a_vez_do_pedido():
+    """A vez do JSON que a IA não reescreveu volta: o próximo vídeo de IA tenta o pedido em JSON (P387 1)."""
+    def voltar(dados):
+        dados["vez_do_pedido"] = PEDIDO_JSON
+    db.atualizar_config(CHAVE, voltar)
+
+
+def pedido_da_vez(atual):
+    """
+    O pedido do vídeo de IA da produção no jeito da vez (P387 1), antes do Gerar e depois da imagem do personagem,
+    que pode reescrever o pedido (pedido_pela_imagem): na vez do JSON, o prompt de agora reescrito em JSON pela IA
+    (pedido_em_json, com a fala do locutor e as frases fixas da propaganda); na outra, o de hoje. Só a propaganda de
+    TV de 8 s (SO_A_PROPAGANDA_NA_PRODUCAO), uma vez por vídeo: o andamento que já tem o "pedido" (a rodada seguinte,
+    o vídeo já gerado) fica como está. Sem o JSON da IA, o vídeo vai com o de hoje, e a vez do JSON volta. Devolve o
+    andamento.
+    """
+    if not (METADE_EM_JSON_NA_PRODUCAO and atual.get("curta") and atual.get("formato") == ESTILO_DA_PROPAGANDA
+            and atual.get("estado") == "escolhido" and not atual.get("pedido") and atual.get("prompt")):
+        return atual
+    vez = tirar_a_vez_do_pedido()
+    if vez == PEDIDO_JSON:
+        com_pessoa = (atual.get("imagem") or {}).get("estado") == "feita"
+        prompt = pedido_em_json(atual["prompt"], atual.get("fala", ""), com_pessoa=com_pessoa)
+        if prompt:
+            guardar_producao(pedido=PEDIDO_JSON, prompt=prompt, prompt_de_hoje=atual["prompt"])
+            print("Vídeo de IA: o pedido vai em JSON, com as cenas por segundo (P387 1)")
+            return producao()
+        devolver_a_vez_do_pedido()
+        guardar_producao(pedido=PEDIDO_DE_HOJE, json_falhou=True)
+        print("Vídeo de IA: a IA não reescreveu o pedido em JSON; ele vai do jeito de hoje (P387 1)")
+        return producao()
+    guardar_producao(pedido=PEDIDO_DE_HOJE)
+    print("Vídeo de IA: o pedido vai do jeito de hoje (P387 1)")
+    return producao()
+
+
+def linha_do_pedido(atual):
+    """
+    A linha do jeito do pedido no aviso e no rascunho do vídeo de IA (P387 1): em JSON ou do jeito de hoje, na
+    medição dos dois; "" no vídeo de fora dela.
+    """
+    if atual.get("pedido") == PEDIDO_JSON:
+        return "🧾 Pedido ao Flow: em JSON, com as cenas por segundo (a medição da P387 1: um vídeo em JSON e o outro não)"
+    if atual.get("pedido") == PEDIDO_DE_HOJE:
+        falhou = ("; era a vez do JSON, mas a IA não o reescreveu, e o próximo tenta de novo"
+                  if atual.get("json_falhou") else "")
+        return f"🧾 Pedido ao Flow: do jeito de hoje (a medição da P387 1: um vídeo em JSON e o outro não{falhou})"
+    return ""
 
 
 def ler_resposta(texto, longo=False, unboxing=False, maos_e_voz=False, curto=False, propaganda=False):
@@ -2811,6 +2886,8 @@ def producao_no_celular(d, atual):
     try:
         if pede_a_imagem(atual):
             atual = imagem_da_producao(d, atual)
+        # O pedido de hoje ou em JSON, um e outro, depois da imagem, que pode reescrever o pedido (P387 1).
+        atual = pedido_da_vez(atual)
         # Sem as telas da espera nos casos: todo dia, elas tirariam do servidor os casos das falhas.
         if atual.get("longa"):
             return no_flow_longo(d, atual, atual["modelo"], atual["custo"], local, _marcar_a_producao,
@@ -2978,6 +3055,9 @@ def legenda_da_producao(atual, com_a_conferencia=True):
         linhas.append(linha_da_duracao(atual))
     if linha_do_personagem(atual):
         linhas.append(linha_do_personagem(atual))
+    # O pedido em JSON ou do jeito de hoje, na medição dos dois (P387 1).
+    if linha_do_pedido(atual):
+        linhas.append(linha_do_pedido(atual))
     if atual.get("fala"):
         # Na propaganda de TV (P269 3), a fala é a do locutor, em off.
         rotulo = "🎙️ Locutor" if atual.get("formato") == ESTILO_DA_PROPAGANDA else "🗣️ Fala"
