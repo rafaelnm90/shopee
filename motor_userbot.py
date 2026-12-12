@@ -57,6 +57,7 @@ import legendas
 from videos import verificar_e_otimizar_video, calcular_hash_video
 import fila_espelhador
 import rotas_espelhador
+import rotas_sem_permissao  # a rota sem permissão no destino pausa depois de 7 dias (P384 1)
 import links_grupos  # atalhos dos grupos nos painéis
 import registro_processos  # cada processo, 3 dias, para o checkup do dia
 
@@ -597,6 +598,39 @@ def podar_historico(fila, hoje):
             if not (i.get("processado") and i.get("data_postagem") and str(i["data_postagem"]) < corte)]
 
 
+PROCESSO_DA_ROTA_SEM_PERMISSAO = "rota sem permissão no destino"
+
+
+def descartar_pela_pausa(item, agora):
+    """O vídeo da rota pausada sem permissão sai da fila sem ir ao ar (fica no histórico, como o perdido)."""
+    item["processado"] = True
+    item["descartado_sem_permissao"] = True
+    item["data_postagem"] = agora.strftime("%Y-%m-%d")
+    item["horario_postagem"] = agora.strftime("%H:%M")
+    # Neutro: é a regra funcionando (P384 1), e a falta de permissão já aparece na marca do destino.
+    registro_processos.registrar("espelhador", "envio da rota", "descartado: rota pausada sem permissão")
+
+
+def anotar_recusa_no_destino(destino, erro, pausadas, rotas):
+    """
+    A recusa por falta de permissão no destino: a 1ª marca o destino, e a que chega com 7 dias de recusas
+    sem nenhum envio bom pausa as rotas dele (pausadas ganha os nomes delas). Decisão do Rafael (P384 1):
+    DECISOES.md, Espelhador de canais.
+    """
+    tipo = type(erro).__name__
+    situacao = rotas_sem_permissao.recusou(destino, tipo)
+    if situacao == rotas_sem_permissao.MARCADA:
+        logger.warning(f"🔒 [Espelhador] Sem permissão de postar em {destino} ({tipo}): as rotas dele continuam "
+                       f"tentando por {rotas_sem_permissao.DIAS_ATE_PAUSAR} dias.")
+        registro_processos.registrar("espelhador", PROCESSO_DA_ROTA_SEM_PERMISSAO, "1ª recusa, conta os 7 dias", tipo)
+    elif situacao == rotas_sem_permissao.PAUSOU:
+        logger.warning(f"⏸️ [Espelhador] Rotas de {destino} pausadas: {rotas_sem_permissao.DIAS_ATE_PAUSAR} dias sem "
+                       f"permissão de postar. Voltam sozinhas quando a permissão voltar.")
+        registro_processos.registrar("espelhador", PROCESSO_DA_ROTA_SEM_PERMISSAO, "pausada depois de 7 dias", tipo)
+    if situacao in (rotas_sem_permissao.PAUSOU, rotas_sem_permissao.JA_PAUSADA):
+        pausadas.update(rotas_sem_permissao.pausadas(rotas))
+
+
 async def processar_fila_espelhador_loop():
     """
     Laço do Espelhador, a cada 60 s:
@@ -623,7 +657,9 @@ async def processar_fila_espelhador_loop():
 
             config = ler_espelhos_config()
             rotas = {r.get("nome"): r for r in config.get("rotas", [])}
-            
+            # Decisão do Rafael (P384 1): DECISOES.md, Espelhador de canais.
+            pausadas = rotas_sem_permissao.pausadas(config.get("rotas", []))
+
             itens_restantes = []
             agora = datetime.now(fuso_horario)
             hoje_str = agora.strftime("%Y-%m-%d")
@@ -635,9 +671,9 @@ async def processar_fila_espelhador_loop():
             for item in fila:
                 nome_rota = item.get("nome_rota")
                 rota_config = rotas.get(nome_rota)
-                
-                if not rota_config: continue
-                
+
+                if not rota_config or nome_rota in pausadas: continue
+
                 # "Esvaziar agora" no painel: desfaz o horário para o motor reagendar tudo já.
                 esvaziar_agora = rota_config.get("esvaziar_agora", False)
                 if esvaziar_agora and not item.get("processado"):
@@ -702,6 +738,13 @@ async def processar_fila_espelhador_loop():
                 
                 if not rota_config:
                     itens_restantes.append(item)
+                    continue
+
+                # A rota pausada sem permissão no destino não envia: o vídeo que esperava sai sem ir ao ar.
+                if nome_rota in pausadas and not item.get("processado"):
+                    descartar_pela_pausa(item, agora)
+                    itens_restantes.append(item)
+                    houve_disparo = True
                     continue
 
                 # Excedente do teto diário: sai da fila sem ser postado.
@@ -803,7 +846,9 @@ async def processar_fila_espelhador_loop():
                                 item["msg_postada_id"] = msg_enviada.id  # o painel monta o link do post publicado
                                 logger.info(f"✅ [Espelhador] Disparo concluído na rota '{nome_rota}' para {destino}.")
                                 registro_processos.registrar("espelhador", "envio da rota", "enviado", ok=True)
-                                
+                                # Postou: a permissão está aí, e a contagem dos 7 dias sem ela recomeça do zero.
+                                rotas_sem_permissao.postou(destino)
+
                                 await asyncio.sleep(15)  # intervalo mínimo entre envios (anti-ban)
                         else:
                             logger.warning(f"⚠️ [Espelhador] Mensagem original {msg_id} apagada antes do disparo na rota '{nome_rota}'.")
@@ -817,6 +862,14 @@ async def processar_fila_espelhador_loop():
                     # depois da espera pedida pelo Telegram. Vídeo apagado ou sem vídeo na
                     # origem não é erro e segue direto para o histórico.
                     if erro_disparo is not None and msg_enviada is None:
+                        if rotas_sem_permissao.sem_permissao(erro_disparo, etapa):
+                            anotar_recusa_no_destino(item.get("destino"), erro_disparo, pausadas, config.get("rotas", []))
+                        if nome_rota in pausadas:
+                            # Esta recusa pausou a rota: o vídeo não é tentado de novo.
+                            descartar_pela_pausa(item, agora)
+                            itens_restantes.append(item)
+                            houve_disparo = True
+                            continue
                         tentativas = int(item.get("tentativas_disparo", 0)) + 1
                         if tentativas < 3:
                             item["tentativas_disparo"] = tentativas
@@ -908,7 +961,9 @@ async def motor_espelhador_userbot(event):
 
     dados = ler_espelhos_config()
     rotas_ativas, origens_casadas = [], []
-    
+    # A rota pausada sem permissão no destino não captura. Decisão do Rafael: DECISOES.md, Espelhador de canais.
+    pausadas = rotas_sem_permissao.pausadas(dados.get("rotas", []))
+
     for r in dados.get("rotas", []):
         origens_rota = [str(o).lower() for o in r.get("origens", [])]
         if "origem" in r:
@@ -933,13 +988,15 @@ async def motor_espelhador_userbot(event):
                     break
                     
         if para_esta_rota:
-            rotas_ativas.append(r)
             origens_casadas.append(origem_casada)
-    
-    if not rotas_ativas:
-        return
+            if str(r.get("nome")) not in pausadas:
+                rotas_ativas.append(r)
+
+    # A última mensagem de cada origem vale também para a rota pausada: a origem continua viva.
     for origem_casada in origens_casadas:
         anotar_mensagem_da_origem("espelhador", origem_casada)
+    if not rotas_ativas:
+        return
 
     # Só vídeo; foto é ignorada.
     if getattr(event, 'video', None) is None:
@@ -1423,6 +1480,51 @@ async def monitorar_status_espelhos():
             
         await asyncio.sleep(60)
 
+async def pode_postar_no_destino(destino):
+    """
+    Só lendo, sem postar nada: True se a conta consegue postar no destino da rota, False se não, None
+    se o Telegram pediu para esperar (a conferência fica para a volta seguinte).
+    """
+    try:
+        try:
+            entidade = await client.get_entity(destino)
+        except ValueError:
+            entidade = await client.get_entity(int(destino) if str(destino).lstrip('-').isdigit() else destino)
+        permissoes = await client.get_permissions(entidade, "me")
+    except FloodWaitError:
+        return None
+    except Exception:
+        return False   # fora do grupo, grupo privado para a conta ou não encontrado
+    return rotas_sem_permissao.permissoes_deixam_postar(entidade, permissoes)
+
+
+async def conferir_rotas_pausadas_loop():
+    """
+    De 30 em 30 min: o destino em que as rotas pausaram sem permissão é conferido uma vez por dia, só
+    lendo as permissões da conta; com a permissão de volta, as rotas voltam sozinhas. Tira também a marca
+    do destino que nenhuma rota usa mais. Decisão do Rafael (P384 1): DECISOES.md, Espelhador de canais.
+    """
+    await asyncio.sleep(120)
+    while True:
+        try:
+            rotas_sem_permissao.esquecer_fora_da_lista(rotas_espelhador.ler().get("rotas", []))
+            hoje = datetime.now(fuso_horario).strftime("%Y-%m-%d")
+            for destino in rotas_sem_permissao.para_conferir(hoje):
+                pode = await pode_postar_no_destino(destino)
+                if pode is None:
+                    continue
+                if rotas_sem_permissao.conferida(destino, pode, hoje):
+                    logger.info(f"▶️ [Espelhador] Rotas de {destino} de volta: a conta voltou a poder postar.")
+                    registro_processos.registrar("espelhador", PROCESSO_DA_ROTA_SEM_PERMISSAO,
+                                                 "permissão de volta, rota voltou", ok=True)
+                else:
+                    registro_processos.registrar("espelhador", PROCESSO_DA_ROTA_SEM_PERMISSAO,
+                                                 "conferida, ainda sem permissão")
+        except Exception as e:
+            logger.error(f"⚠️ [Espelhador] Erro na conferência das rotas pausadas: {type(e).__name__}")
+        await asyncio.sleep(1800)
+
+
 async def atualizar_links_todo_dia():
     """
     Uma vez por dia, relê as conversas da conta para guardar o @ e a última mensagem dos
@@ -1544,6 +1646,7 @@ async def main():
     asyncio.create_task(analisar_fila_espiao_loop())
     asyncio.create_task(monitorar_status_alvos())
     asyncio.create_task(monitorar_status_espelhos())
+    asyncio.create_task(conferir_rotas_pausadas_loop())
     asyncio.create_task(atualizar_links_todo_dia())
     asyncio.create_task(monitorar_topicos_submissao())
     asyncio.create_task(gravar_ultimas_mensagens_loop())

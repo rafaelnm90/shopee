@@ -51,6 +51,7 @@ import pedidos_do_canal
 import perguntas_rafael
 import registro_processos
 import rotas_espelhador
+import rotas_sem_permissao
 import rotinas
 import vendas
 import visualizacoes_shopee_video
@@ -468,6 +469,7 @@ SEM_META = {
     ("bot_mestre", "postagem "), ("bot_mestre", "rotina "),
     ("divulgacao", "envio ("), ("divulgacao", "verificação semanal do Grupo Público"),
     ("espelhador", "captura da rota"), ("espelhador", "envio da rota"),
+    ("espelhador", "rota sem permissão no destino"),
     ("espelhador", "vídeo com link na origem da rota"),
     ("espiao", "captura de vídeo"), ("espiao", "vídeo com link no grupo vigiado"), ("espiao", "IA: nome do produto"),
     ("espiao", "vídeo sem link no grupo vigiado"), ("espelhador", "vídeo sem link na origem da rota"),
@@ -946,6 +948,31 @@ def linha_das_rotas_que_nao_postam(agora=None):
         return ""
     return ("   rotas que desistiram de postar em 24 h (pela posição na lista de rotas do painel): "
             + " | ".join(f"{f'nº {n}' if isinstance(n, int) else n} {vezes}x ({etapa})" for n, vezes, etapa in rotas))
+
+
+def rotas_sem_permissao_no_destino():
+    """
+    [(nº, desde, pausada_em)] das rotas do Espelhador cujo destino está marcado sem permissão de postar (P384 1),
+    pela posição na lista de rotas do painel: as datas (AAAA-MM-DD) da 1ª recusa e da pausa ("" se ainda não pausou).
+    """
+    marcas = rotas_sem_permissao.ler()
+    saida = []
+    for n, rota in enumerate(rotas_espelhador.ler().get("rotas", []), 1):
+        info = marcas.get(str(rota.get("destino")))
+        if info:
+            saida.append((n, str(info.get("desde", ""))[:10], str(info.get("pausada_em") or "")[:10]))
+    return saida
+
+
+def linha_das_rotas_sem_permissao():
+    """A linha do checkup com as rotas sem permissão no destino (contando os 7 dias ou pausadas); "" sem nenhuma."""
+    rotas = rotas_sem_permissao_no_destino()
+    if not rotas:
+        return ""
+    partes = [f"nº {n} pausada desde {pausada} (sem permissão desde {desde})" if pausada
+              else f"nº {n} sem permissão desde {desde} (pausa com {rotas_sem_permissao.DIAS_ATE_PAUSAR} dias)"
+              for n, desde, pausada in rotas]
+    return "   rotas sem permissão no destino (P384 1, pela posição na lista de rotas do painel): " + " | ".join(partes)
 
 
 def _chave_resolvida(chave, conexao):
@@ -2259,8 +2286,10 @@ def senha_da_copia():
 SEM_CONTA_DE_REPOSTAGEM = "sem conta de repostagem"
 O_QUE_ESPERA_O_RAFAEL = {
     "chips": "chips novos dos Autorais (Outros Canais → Vídeos Autorais 🎥 → Contas 👥 → Cadastrar Conta ➕)",
-    "rota": ("a rota do Espelhador sem permissão de postar no destino (Outros Canais 🗂️ → Espelhador de Canais 🔄 → "
-             "Remover Espelho 🗑️, ou Editar Espelho ✏️ → a rota → 🎯 Editar Destino)"),
+    "rota": ("a rota do Espelhador sem permissão de postar no destino: com 7 dias sem permissão, ela pausa sozinha e "
+             "volta sozinha quando a permissão voltar (P384 1); antes disso, dá para tirar ou trocar a rota (Outros "
+             "Canais 🗂️ → Espelhador de Canais 🔄 → Remover Espelho 🗑️, ou Editar Espelho ✏️ → a rota → 🎯 Editar "
+             "Destino)"),
     "depuracao": ("ligar uma vez a Depuração por Wi-Fi no Motorola (Configurações → Sistema → Opções do "
                   "desenvolvedor); depois, o servidor volta sozinho e fixa a porta (P382 1)"),
 }
@@ -2645,6 +2674,9 @@ def main():
             # fora delas, a conta saiu do grupo.
             print(f"   última mensagem de cada grupo que parou: {ultimas}")
         linha = linha_das_rotas_que_nao_postam(agora) if sistema == "Espelhador" else ""
+        if linha:
+            print(linha)
+        linha = linha_das_rotas_sem_permissao() if sistema == "Espelhador" else ""
         if linha:
             print(linha)
     repetidos = parceiros_repetidos(agora)

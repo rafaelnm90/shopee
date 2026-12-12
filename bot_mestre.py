@@ -74,6 +74,8 @@ import pool_contas  # contas dos userbots (quem espelha, quem reposta)
 import blacklist_captura  # de quem os userbots nunca capturam
 import repetidos_publico  # vídeo que já foi ao Grupo Público não vai de novo
 import alvos_sem_acesso  # alvos da divulgação a que a conta perdeu o acesso
+import rotas_espelhador  # as rotas do Espelhador, no banco
+import rotas_sem_permissao  # a rota do Espelhador sem permissão no destino pausa depois de 7 dias (P384 1)
 import backup_dados  # backup diário do banco, sessões e .env em ~/backups
 import armazem_fsm  # o passo dos fluxos do privado do Rafael também no banco
 import alertas  # os graves avisados na hora (robô fora do ar), conferidos também aqui
@@ -13679,6 +13681,45 @@ async def avisar_alvos_sem_acesso():
     except Exception as e:
         logger.error(f"❌ [Divulgação] Falha ao avisar os alvos sem acesso: {e}")
 
+def _data_da_marca(momento):
+    """'AAAA-MM-DD HH:MM:SS' da marca como 'DD/MM'; o texto como veio se não for data."""
+    try:
+        return datetime.strptime(str(momento), rotas_sem_permissao.FORMATO).strftime("%d/%m")
+    except ValueError:
+        return str(momento or "?")
+
+async def avisar_rotas_sem_permissao():
+    """
+    De 2 em 2 min: avisa uma vez no privado o destino do Espelhador em que o motor_userbot pausou as rotas, depois
+    de 7 dias sem permissão de postar. Decisão do Rafael (P384 1): DECISOES.md, Espelhador de canais.
+    """
+    try:
+        rotas = rotas_espelhador.ler().get("rotas", [])
+        rotas_sem_permissao.esquecer_fora_da_lista(rotas)
+        pendentes = rotas_sem_permissao.pendentes_de_aviso()
+        if not pendentes:
+            return
+        import html
+        cache_nomes = ler_cache_nomes_grupos()
+        linhas = []
+        for destino, info in pendentes.items():
+            nomes = [f"{n}. {html.escape(str(r.get('nome', '')))}" for n, r in enumerate(rotas, 1)
+                     if str(r.get("destino")) == destino]
+            linhas.append(f"• <b>{' | '.join(nomes) or 'Rota'}</b> → "
+                          f"{nome_clicavel(formatar_nome_alvo(destino, cache_nomes), destino)} "
+                          f"(sem permissão desde {_data_da_marca(info.get('desde'))})")
+        texto = ("⏸️ <b>Espelhador: rota pausada sem permissão no destino</b>\n\n" + "\n".join(linhas) +
+                 f"\n\nA conta do Espelhador ficou {rotas_sem_permissao.DIAS_ATE_PAUSAR} dias sem conseguir postar "
+                 "nesse destino. Pausei a rota: ela não captura nem envia, e os vídeos que esperavam na fila dela "
+                 "saíram sem ir ao ar. Uma vez por dia, confiro, só lendo, se a permissão voltou; voltando, a rota "
+                 "volta sozinha.\n\nSe preferir trocar o destino ou tirar a rota: Outros Canais 🗂️ → Espelhador de "
+                 "Canais 🔄 → Editar Espelho ✏️ ou Remover Espelho 🗑️.")
+        await bot.send_message(ADMIN_ID, texto, parse_mode="HTML", disable_web_page_preview=True)
+        rotas_sem_permissao.marcar_avisados(list(pendentes))
+        logger.warning(f"⏸️ [Espelhador] Aviso de {len(pendentes)} destino(s) com a rota pausada enviado ao admin.")
+    except Exception as e:
+        logger.error(f"❌ [Espelhador] Falha ao avisar as rotas pausadas sem permissão: {type(e).__name__}")
+
 @dp.callback_query(F.data.startswith("reat_alvo:"), StateFilter("*"))
 async def reativar_alvo_divulgacao(callback: types.CallbackQuery):
     """Botão 🔓: o alvo volta a receber a partir da próxima hora cheia."""
@@ -18933,6 +18974,7 @@ async def main():
 
     # Divulgação: avisa no privado o alvo que o userbot pausou por falta de acesso
     scheduler.add_job(avisar_alvos_sem_acesso, 'interval', minutes=2, id='alvos_sem_acesso_loop', replace_existing=True)
+    scheduler.add_job(avisar_rotas_sem_permissao, 'interval', minutes=2, id='rotas_sem_permissao_loop', replace_existing=True)
     # O registro dos administradores é montado pelo divulgacao_canal; o aviso sai daqui.
     scheduler.add_job(painel_admins.avisar_mudancas, 'interval', minutes=15, id='admins_mudancas_loop', replace_existing=True)
     scheduler.add_job(painel_admins.avisar_registro_privado, 'interval', minutes=15, id='registro_privado_aviso', replace_existing=True)
