@@ -63,7 +63,10 @@ jobs:
         if: inputs.acao == 'instalar-ajudante'
         run: |
           bash ajudante_celular/construir.sh "$RUNNER_TEMP/ajudante.apk"
-          echo "APK_B64=$(base64 -w0 "$RUNNER_TEMP/ajudante.apk")" >> "$GITHUB_ENV"
+          APK_B64="$(base64 -w0 "$RUNNER_TEMP/ajudante.apk")"
+          # O arquivo não é segredo (o código é o deste repositório), mas não enche o log do passo seguinte.
+          echo "::add-mask::$APK_B64"
+          echo "APK_B64=$APK_B64" >> "$GITHUB_ENV"
 
       - name: Android virtual no servidor
         uses: appleboy/ssh-action@master

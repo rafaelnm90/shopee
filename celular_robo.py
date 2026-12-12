@@ -107,9 +107,12 @@ BOTOES_DO_PLAY_PROTECT = ("Instalar mesmo assim", "Instalar assim mesmo", "Insta
                           "More details")
 TOQUES_NO_PLAY_PROTECT = 4
 ESPERA_DA_INSTALACAO = 120
-# Segundos para o ajudante ligar a depuração no teste, e quanto o servidor espera o resultado do teste.
+# Segundos para o ajudante ligar a depuração no teste, e quanto o servidor espera o resultado do teste. Antes de
+# desligá-la, o teste espera a conferência do próprio ajudante, 5 s depois de cada aviso do Wi-Fi (NoWifi.ESPERA_MS),
+# acabar: armado logo antes, na instalação, ele a ligaria de volta no meio do teste (12/12, 04:07).
 ESPERA_DO_AJUDANTE = 20
-ESPERA_DO_TESTE = ESPERA_DO_AJUDANTE + 40
+ESPERA_ANTES_DO_TESTE = 10
+ESPERA_DO_TESTE = ESPERA_ANTES_DO_TESTE + ESPERA_DO_AJUDANTE + 40
 # O teste roda no próprio celular, solto da ligação do adb: se ela cair quando a Depuração por Wi-Fi desliga, o celular
 # a liga de volta sozinho (o ajudante ou, sem ele no prazo, o próprio teste), e nunca fica sem ela. O resultado fica
 # neste arquivo, na pasta do adb no celular, que o servidor lê e apaga.
@@ -667,14 +670,16 @@ def instalar_o_ajudante(vigia=None, apk=None, relogio=time.monotonic, pausa=time
 
 def script_do_teste(arquivo=ARQUIVO_DO_TESTE_NO_CELULAR):
     """
-    O teste do ajudante, para o shell do celular (P383 1): desliga a Depuração por Wi-Fi, manda o ARMAR, espera o
-    ajudante ligá-la de novo e, sem ele no prazo, a liga de volta; o resultado (uma das RESULTADOS_DO_TESTE) vai ao
-    arquivo. Sem aspas simples: vai dentro delas.
+    O teste do ajudante, para o shell do celular (P383 1): espera a conferência de antes do ajudante acabar
+    (ESPERA_ANTES_DO_TESTE), desliga a Depuração por Wi-Fi, manda o ARMAR, espera o ajudante ligá-la de novo e, sem
+    ele no prazo, a liga de volta; o resultado (uma das RESULTADOS_DO_TESTE) vai ao arquivo. Sem aspas simples: vai
+    dentro delas.
     """
     ler = f"settings get global {DEPURACAO_POR_WIFI}"
     voltas = ESPERA_DO_AJUDANTE // 2
     return (
-        f"rm -f {arquivo}; settings put global {DEPURACAO_POR_WIFI} 0; sleep {PAUSA_DA_PORTA_FIXA}; "
+        f"sleep {ESPERA_ANTES_DO_TESTE}; rm -f {arquivo}; settings put global {DEPURACAO_POR_WIFI} 0; "
+        f"sleep {PAUSA_DA_PORTA_FIXA}; "
         f'if [ "$({ler})" != 0 ]; then echo nao_desligou > {arquivo}; exit 0; fi; '
         f"am broadcast -f 32 -a {ACAO_DE_ARMAR} -n {RECEPTOR_DO_AJUDANTE} > /dev/null 2>&1; "
         f'i=0; while [ $i -lt {voltas} ] && [ "$({ler})" != 1 ]; do sleep 2; i=$((i+1)); done; '

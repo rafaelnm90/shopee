@@ -2274,6 +2274,11 @@ def test_teste_do_ajudante_roda_no_celular_e_confere_que_ele_liga_a_depuracao(cr
                                                    cr.RECEPTOR_DO_AJUDANTE]
     assert (pasta / cr.DEPURACAO_POR_WIFI).read_text() == "1" and not (pasta / "resultado").exists()
     assert cr.ler()["ajudante_teste"]["resultado"] == "teste ok"
+    # 12/12, 04:07: armado na instalação, logo antes, o ajudante confere de novo 5 s depois e a ligava de volta no
+    # meio do teste. O teste espera essa conferência acabar antes de desligar a depuração.
+    script = cr.script_do_teste()
+    assert script.startswith(f"sleep {cr.ESPERA_ANTES_DO_TESTE};") and cr.ESPERA_ANTES_DO_TESTE > 5
+    assert script.index(f"sleep {cr.ESPERA_ANTES_DO_TESTE};") < script.index(f"{cr.DEPURACAO_POR_WIFI} 0")
 
 
 def test_teste_do_ajudante_que_nao_liga_deixa_a_depuracao_ligada_pelo_proprio_celular(cr, monkeypatch, tmp_path):
