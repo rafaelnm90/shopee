@@ -1685,6 +1685,11 @@ ESPACO_DA_AULA = 160
 # curso de mentira do mesmo tamanho).
 VOLTAS_DA_LISTA = 1000
 ESPERA_DO_MODULO = 1.5
+# O botão do módulo só é tocado parado: no mesmo lugar em duas leituras seguidas da tela, com ESPERA_DO_TOQUE_PARADO
+# entre elas. Em 12/12/2026, às 15:00, a leitura da lista do curso 7 pelo explorar terminou numa aula do módulo de
+# mentorias, aberta sem querer, e desistiu com a página trocando de aula três vezes (PAGINA_TROCADA): o site rola a
+# caixa da lista sozinho depois de abrir um módulo, e o toque feito no lugar da leitura de antes caía em outra linha.
+ESPERA_DO_TOQUE_PARADO = 1
 # A duração da linha da aula só aparece com a linha dentro da caixa da lista: o site a põe quando a linha passa pela
 # parte da caixa que se vê (às vezes um instante depois), e ela fica com o módulo aberto. A linha fora da caixa, por
 # cima ou por baixo, vem sem a duração que tem (em 24/11/2026, aberto um módulo do curso 4, o site rolou a caixa até a
@@ -1915,6 +1920,11 @@ def _aula_da_lista(modulo, aula, conferida=True):
     return entrada
 
 
+def _parado(botao, parado):
+    """O botão do módulo está no mesmo lugar da leitura de antes (parado: o nome e o lugar dele)? (ESPERA_DO_TOQUE_PARADO)"""
+    return parado == (botao["nome"], tuple(botao["caixa"]))
+
+
 def ler_a_lista(d, pausa=None, ao_comecar=None):
     """
     A lista das aulas do curso aberto no Chrome, pela aba Módulos: ([{"modulo", "nome", "segundos"}], "") com os
@@ -1938,6 +1948,8 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
     relidas, releituras, desistidas = set(), 0, set()
     # faltavam: as aulas por cima da caixa na última volta dela; sem_avanco: as voltas seguidas sem trazer nenhuma.
     faltavam, sem_avanco = None, 0
+    # parado: o botão do módulo (o nome e o lugar) que esperava a leitura seguinte para o toque (ESPERA_DO_TOQUE_PARADO).
+    parado = None
     for _ in range(VOLTAS_DA_LISTA):
         tela = _fechar_a_folha_do_chrome(d, pausa)
         seguinte = nome_no_proximo(tela)
@@ -1953,7 +1965,7 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
             modulos, tocados, antes, sem_a_lista, abas_tocadas = [], set(), None, 0, 0
             esperado, subidas = None, 0
             relidas, releituras, desistidas = set(), 0, set()
-            faltavam, sem_avanco = None, 0
+            faltavam, sem_avanco, parado = None, 0, None
             pausa(ESPERA_DA_PAGINA_NOVA)
             continue
         pagina = pagina or seguinte
@@ -2038,9 +2050,14 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
                 modulos.append({"nome": novo["nome"], "aulas": []})
                 continue
             if espaco and _tocavel(tela, novo["caixa"]) and _na_janela(caixa, novo["caixa"]):
+                if not _parado(novo, parado):
+                    # A tela é lida de novo antes do toque: o site pode estar rolando a caixa da lista.
+                    parado = (novo["nome"], tuple(novo["caixa"]))
+                    pausa(ESPERA_DO_TOQUE_PARADO)
+                    continue
                 d.click(*_centro(novo["caixa"]))
                 tocados.add(novo["nome"])
-                esperado, subidas = novo["nome"], 0
+                esperado, subidas, parado = novo["nome"], 0, None
                 pausa(ESPERA_DO_MODULO)
                 continue
         marca = [(item["tipo"], item["nome"], item["caixa"]) for item in itens]
@@ -2053,10 +2070,15 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
                 continue
             if novo and _tocavel(tela, novo["caixa"]) and _na_janela(caixa, novo["caixa"]):
                 # O último módulo, no fim da página, sem lugar embaixo para as aulas (o curso 6, em 24/11/2026): sem
-                # aula à vista, ele está fechado (aberto, as aulas dele alongariam a página) e é tocado uma vez.
+                # aula à vista, ele está fechado (aberto, as aulas dele alongariam a página) e é tocado uma vez,
+                # parado (ESPERA_DO_TOQUE_PARADO).
+                if not _parado(novo, parado):
+                    parado = (novo["nome"], tuple(novo["caixa"]))
+                    pausa(ESPERA_DO_TOQUE_PARADO)
+                    continue
                 d.click(*_centro(novo["caixa"]))
                 tocados.add(novo["nome"])
-                esperado, subidas = novo["nome"], 0
+                esperado, subidas, parado = novo["nome"], 0, None
                 pausa(ESPERA_DO_MODULO)
                 antes = None
                 continue
@@ -2810,8 +2832,12 @@ def _gravar_no_explorar(d, posicao, numero, pausa):
 def _lista_no_explorar(d, posicao, pausa):
     """
     O passo curso:lista:N: o curso N aberto pelo endereço guardado (a aula em que o site parou), o que tocar pausado, e
-    a lista das aulas lida da aba Módulos e guardada no mapa, só com ela inteira. O log diz só números.
+    a lista das aulas lida da aba Módulos e guardada no mapa, só com ela inteira. O log diz só números. O caso da lista
+    que não foi lida leva as últimas ações no celular, com a tela de antes de cada uma (casos_robo.com_historico): o
+    toque que abriu uma aula sem querer (12/12/2026) aparece nele.
     """
+    import casos_robo
+    d = casos_robo.com_historico(d)
     aulas = (mapa_das_aulas()["cursos"].get(str(posicao)) or {}).get("aulas") or []
     if not aulas:
         return False, f"o curso {posicao} ainda não tem a 1ª aula no mapa"

@@ -5132,6 +5132,37 @@ def test_a_lista_desiste_da_pagina_que_troca_de_aula_sem_parar():
     assert cursos_robo.ler_a_lista(site, pausa=lambda segundos: None) == (None, cursos_robo.PAGINA_TROCADA)
 
 
+def test_o_botao_do_modulo_so_e_tocado_parado_quando_o_site_rola_a_caixa_depois_de_abrir_um():
+    # 12/12/2026, às 15:00, curso 7: a leitura da lista terminou numa aula aberta sem querer e desistiu com a página
+    # trocando de aula (PAGINA_TROCADA). O site rola a caixa da lista sozinho logo depois de abrir um módulo, entre a
+    # leitura da tela e o toque seguinte, e o toque feito no lugar da leitura de antes caía em outra linha. O botão só
+    # é tocado no mesmo lugar em duas leituras seguidas: um toque em cada módulo fechado, nunca noutra linha.
+    class RolaDepoisDeAbrir(ListaDoSite):
+        rolar = 0
+
+        def click(self, x, y):
+            abertos = set(self.abertos)
+            super().click(x, y)
+            if self.abertos - abertos:
+                # A caixa rola um pouco depois do toque: a leitura seguinte ainda mostra o lugar de antes.
+                self.rolar = 2
+
+        def dump_hierarchy(self):
+            xml = super().dump_hierarchy()
+            if self.rolar:
+                self.rolar -= 1
+                if not self.rolar:
+                    self.dentro += 200
+            return xml
+
+    pausas = []
+    site = RolaDepoisDeAbrir(MODULOS_DO_CURSO, abertos={0}, altura_da_lista=1100)
+    lista, porque = cursos_robo.ler_a_lista(site, pausa=pausas.append)
+    assert (lista, porque) == (LISTA_DO_CURSO, "")
+    assert site.toques == ["módulo 1", "módulo 2", "módulo 3", "módulo 4"] and site.puxados == []
+    assert cursos_robo.ESPERA_DO_TOQUE_PARADO in pausas
+
+
 def test_a_aula_abre_pela_lista_tambem_com_a_aba_de_comentarios_aberta(bm, monkeypatch):
     # Nas gravações da noite de 24/11/2026, a aba aberta embaixo da aula era a de Comentários (o site lembra a última
     # escolhida): sem a lista na tela, a aba Módulos é tocada uma vez, e a aula abre pela lista como sempre.
