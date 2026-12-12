@@ -4885,14 +4885,17 @@ class ListaDoSite:
     linha escondida por cima, volta a caixa (subidas), e o resto fica em puxados. vai_a_aberta: aberto o módulo da aula
     aberta, o site rola a caixa sozinho até ela. impulso: a rolagem por dentro da caixa anda essa vez o arrasto do dedo
     (o embalo da página). carrega_na_caixa: a duração de cada linha só aparece depois de uma leitura da tela com ela
-    dentro da caixa (o site a põe quando a linha passa por ali, em 24/11/2026), e fica.
+    dentro da caixa (o site a põe quando a linha passa por ali, em 24/11/2026), e fica. vai_ao_endereco: (leitura,
+    aula): na leitura da tela de número `leitura`, o site leva à aula `aula` (a do endereço pedido, depois de mostrar a
+    aula em que parou, em 12/12/2026): a página troca de aula, volta ao alto e passa uma leitura sem a lista.
     """
     TOPO, FIM, PROXIMO = 267, 2394, 2175
 
     def __init__(self, modulos, abertos=(), um_aberto=False, comeco=1500, rolagem=0, aba_aberta=True, aberta=0,
                  total=None, sem_andamento=(), numeros=False, atrasadas=(), margem=400, altura_da_lista=None,
-                 vai_a_aberta=False, impulso=1.0, atraso=2, carrega_na_caixa=False):
+                 vai_a_aberta=False, impulso=1.0, atraso=2, carrega_na_caixa=False, vai_ao_endereco=None):
         self.carrega_na_caixa, self.carregadas = carrega_na_caixa, set()
+        self.vai_ao_endereco, self.leituras, self.vindo = vai_ao_endereco, 0, False
         # total: o andamento no alto da página ("0% concluído · 0/T aulas"), que o site mostra com o total do curso.
         self.total, self.sem_andamento = total, set(sem_andamento)
         self.numeros, self.atrasadas, self.vezes, self.margem = numeros, set(atrasadas), {}, margem
@@ -4940,6 +4943,10 @@ class ListaDoSite:
         return max(y1, self.TOPO), min(y2, self.FIM)
 
     def dump_hierarchy(self):
+        self.leituras += 1
+        self.vindo = bool(self.vai_ao_endereco) and self.leituras == self.vai_ao_endereco[0]
+        if self.vindo:
+            self.aberta, self.rolagem, self.dentro = self.vai_ao_endereco[1], 0, 0
         itens, fim = self._itens()
         nos = []
         andamento = self._na_tela(80, 130)
@@ -4952,7 +4959,7 @@ class ListaDoSite:
             nos.append('<node class="android.view.View" resource-id="radix-_r_m_-trigger-modules" clickable="true" '
                        f'text="Módulos" content-desc="" bounds="[60,{aba[0]}][336,{aba[1]}]" />')
         lista = self._janela()
-        if self.aba_aberta and lista[1] > lista[0]:
+        if self.aba_aberta and lista[1] > lista[0] and not self.vindo:
             dentro, na_caixa = [], set()
             for tipo, chave, texto, x1, x2, y1, y2 in itens:
                 topo, baixo = self._na_tela(y1, y2)
@@ -5101,6 +5108,28 @@ def test_a_lista_com_a_pagina_no_alto_e_a_aba_de_comentarios_aberta():
     lista, porque = cursos_robo.ler_a_lista(site, pausa=lambda segundos: None)
     assert (lista, porque) == (LISTA_DO_CURSO[:4], "")
     assert site.toques == ["a aba Módulos", "módulo 0", "módulo 1"] and site.puxados == []
+
+
+def test_a_lista_recomeca_quando_a_pagina_troca_de_aula_no_meio_da_leitura():
+    # 12/12/2026, curso 7: o endereço guardado abriu a aula em que o site parou e, uns segundos depois, a do endereço;
+    # a leitura, que já tinha tocado o 2º módulo, se perdia ("o módulo aberto saiu da lista e não voltou"). Com o
+    # Próximo trocado, a leitura recomeça do começo da lista, na página nova, e a lista sai inteira.
+    site = ListaDoSite(MODULOS_DO_CURSO, abertos={0}, aberta=5, vai_ao_endereco=(3, 0))
+    lista, porque = cursos_robo.ler_a_lista(site, pausa=lambda segundos: None)
+    assert (lista, porque) == (LISTA_DO_CURSO, "")
+    assert site.puxados == [] and "o Próximo" not in site.toques
+
+
+def test_a_lista_desiste_da_pagina_que_troca_de_aula_sem_parar():
+    # A página que troca de aula a cada leitura (nada da lista avança entre um recomeço e outro): a leitura desiste,
+    # com o porquê, em vez de recomeçar até o fim das voltas.
+    class SemParar(ListaDoSite):
+        def dump_hierarchy(self):
+            self.aberta = (self.aberta + 1) % 3
+            return super().dump_hierarchy()
+
+    site = SemParar(MODULOS_DO_CURSO, abertos={0})
+    assert cursos_robo.ler_a_lista(site, pausa=lambda segundos: None) == (None, cursos_robo.PAGINA_TROCADA)
 
 
 def test_a_aula_abre_pela_lista_tambem_com_a_aba_de_comentarios_aberta(bm, monkeypatch):

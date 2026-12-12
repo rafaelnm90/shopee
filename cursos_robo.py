@@ -1711,6 +1711,13 @@ MODULO_SEM_TOQUE = "o botão de um módulo ficou fora do alcance"
 SUBIDA_NA_LISTA = 400
 SUBIDAS_DA_LISTA = 200
 MODULO_FORA_DA_TELA = "o módulo aberto saiu da lista e não voltou"
+# A página que troca de aula no meio da leitura (o Próximo com outro nome): em 12/12/2026, curso 7, o endereço guardado
+# abriu a aula em que o site parou e, uns 10 s depois, a do endereço; a página redesenhada perdia a leitura (o módulo
+# tocado sumia da tela). A leitura recomeça do começo da lista, na página nova, depois de ESPERA_DA_PAGINA_NOVA; a que
+# troca de aula de novo sem a lista avançar desiste depois de RECOMECOS_SEM_AVANCO recomeços.
+ESPERA_DA_PAGINA_NOVA = 4
+RECOMECOS_SEM_AVANCO = 2
+PAGINA_TROCADA = "a página trocou de aula no meio da leitura, sem a lista avançar"
 
 
 # O alto da página da aula diz o andamento do curso ("12% concluído · 3/28 aulas"): o total confere a lista lida.
@@ -1916,9 +1923,13 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
     da lista volta para cima, por dentro, quando o site a rola sozinho (SUBIDA_NA_LISTA) e atrás da aula por cima dela
     sem a duração (RELEITURAS_DA_DURACAO): a falta da duração só vale lida com a linha dentro da caixa, e a aula sem ela
     cuja linha não passou por dentro vem marcada (sem_conferir). ao_comecar é chamado uma vez, com o começo da lista na
-    tela (o explorar guarda essa tela para o Claude).
+    tela (o explorar guarda essa tela para o Claude). A página que troca de aula no meio (o Próximo com outro nome)
+    faz a leitura recomeçar do começo (PAGINA_TROCADA, quando troca sem a lista avançar).
     """
     pausa = pausa or time.sleep
+    # pagina: o nome no Próximo da página lida; recomecos: os recomeços sem a lista avançar; lidos: o máximo de módulos
+    # lidos antes de um recomeço.
+    pagina, recomecos, lidos = None, 0, -1
     modulos, tocados, antes, sem_a_lista, abas_tocadas = [], set(), None, 0, 0
     # esperado: o módulo tocado por último, até o botão dele voltar à leitura da tela.
     esperado, subidas = None, 0
@@ -1929,6 +1940,23 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
     faltavam, sem_avanco = None, 0
     for _ in range(VOLTAS_DA_LISTA):
         tela = _fechar_a_folha_do_chrome(d, pausa)
+        seguinte = nome_no_proximo(tela)
+        if seguinte and pagina and seguinte != pagina:
+            # A página trocou de aula: o que foi lido e tocado era da página de antes, e a lista foi redesenhada.
+            if len(modulos) > lidos:
+                lidos, recomecos = len(modulos), 0
+            else:
+                recomecos += 1
+            if recomecos > RECOMECOS_SEM_AVANCO:
+                return None, PAGINA_TROCADA
+            pagina = seguinte
+            modulos, tocados, antes, sem_a_lista, abas_tocadas = [], set(), None, 0, 0
+            esperado, subidas = None, 0
+            relidas, releituras, desistidas = set(), 0, set()
+            faltavam, sem_avanco = None, 0
+            pausa(ESPERA_DA_PAGINA_NOVA)
+            continue
+        pagina = pagina or seguinte
         achado = itens_da_lista(tela)
         if not achado or not achado[1]:
             if not achado and abas_tocadas < VEZES_DA_ABA and _tocar_na_aba_modulos(d, tela, pausa, abas_tocadas):
