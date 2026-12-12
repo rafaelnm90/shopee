@@ -42,6 +42,7 @@ from datetime import datetime, timedelta
 import apelacoes_shopee_video
 import backup_dados
 import casos_robo
+import celular_robo
 import cursos_robo
 import db
 import inventario
@@ -2259,7 +2260,12 @@ O_QUE_ESPERA_O_RAFAEL = {
     "chips": "chips novos dos Autorais (Outros Canais → Vídeos Autorais 🎥 → Contas 👥 → Cadastrar Conta ➕)",
     "rota": ("a rota do Espelhador sem permissão de postar no destino (Outros Canais 🗂️ → Espelhador de Canais 🔄 → "
              "Remover Espelho 🗑️, ou Editar Espelho ✏️ → a rota → 🎯 Editar Destino)"),
+    "depuracao": ("ligar uma vez a Depuração por Wi-Fi no Motorola (Configurações → Sistema → Opções do "
+                  "desenvolvedor); depois, o servidor volta sozinho e fixa a porta (P382 1)"),
 }
+# O ponto do celular do robô fora da rede do adb (pontos_de_atencao). Com a porta fixa (P382 1), a falha com a
+# Depuração por Wi-Fi desligada e nenhuma porta aberta só o Rafael resolve: vai para "Esperando o Rafael".
+CELULAR_SEM_CONEXAO = "Celular do robô da Shopee Vídeo: sem conexão"
 # O erro do Telethon no detalhe do envio do Espelhador quando o dono do grupo de destino fechou o envio para os
 # membros: só ele abre de novo, ou o Rafael tira ou troca a rota (o item 5i do lembrete dele, 26/11).
 SEM_PERMISSAO_NO_DESTINO = "ChatWriteForbiddenError"
@@ -2316,6 +2322,8 @@ def separar_o_que_espera_o_rafael(pontos, processos):
             esperando.append((ponto, O_QUE_ESPERA_O_RAFAEL["chips"]))
         elif rota and _da_rota_sem_permissao(ponto, rota):
             esperando.append((ponto, O_QUE_ESPERA_O_RAFAEL["rota"]))
+        elif ponto.startswith(CELULAR_SEM_CONEXAO) and celular_robo.DEPURACAO_DESLIGADA in ponto:
+            esperando.append((ponto, O_QUE_ESPERA_O_RAFAEL["depuracao"]))
         else:
             ficam.append(ponto)
     return ficam, esperando
@@ -2386,7 +2394,7 @@ def pontos_de_atencao(erros, logs, filas, robo_sv, baixados, backup, agora=None,
                       + (f"; tentada às {saude['tentada']}" if saude["tentada"] else ""))
     if robo_sv.get("celular_fora"):
         horas, motivo, quando = robo_sv["celular_fora"]
-        pontos.append(f"Celular do robô da Shopee Vídeo: sem conexão há {horas} h (a última reconexão, às {quando}, "
+        pontos.append(f"{CELULAR_SEM_CONEXAO} há {horas} h (a última reconexão, às {quando}, "
                       f"falhou: {motivo})")
     if robo_sv.get("canal_parados"):
         pontos.append(f"Canal Afiliados: {robo_sv['canal_parados']} vídeo(s) postado(s) pelo robô da Shopee Vídeo "
