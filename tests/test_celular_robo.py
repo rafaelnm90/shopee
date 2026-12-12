@@ -1018,21 +1018,47 @@ def test_wifi_conta_os_pontos_da_rede_que_permitem_a_depuracao(cr, monkeypatch):
     assert (wifi["permitidos"], wifi["agora_permitido"]) == (1, True)
     texto = cr.descrever_wifi(wifi)
     assert texto == ("Wi-Fi em 5 GHz, sinal -50 dBm, 2 ponto(s) com o mesmo nome (2,4 GHz: 1, 5 GHz: 1), 1 com a "
-                     "depuração permitida (o de agora: sim)")
+                     "depuração permitida (o de agora: sim; o celular permite em 2 ponto(s) de qualquer rede)")
     assert "02:00" not in texto and "RedeDeTeste" not in texto
     agora_nao = cr.interpretar_wifi(WIFI.replace("BSSID: 02:00:00:00:00:01", "BSSID: 02:00:00:00:00:02"), "",
                                     {"02:00:00:00:00:01"})
-    assert cr.descrever_wifi(agora_nao).endswith("1 com a depuração permitida (o de agora: não)")
-    # O XML binário dos Androids novos: o endereço aparece sozinho entre os bytes.
-    binario = "    keystore=\x00\x03ABX\x00\x10keyStore\x00\x06wifiAP\x00\x05bssid\x00\x1102:00:00:00:00:02\x01"
-    assert cr.interpretar_pontos_permitidos(binario) == {"02:00:00:00:00:02"}
+    assert cr.descrever_wifi(agora_nao).endswith(
+        "1 com a depuração permitida (o de agora: não; o celular permite em 1 ponto(s) de qualquer rede)")
+    # O XML binário dos Androids novos (12/12: o estado contou 0): o endereço vem depois do tamanho dele (\x00\x11), e
+    # logo depois vem o byte do fim da etiqueta, que é o "3" (0x33). Uma sequência maior com dois-pontos não conta.
+    binario = ("    keystore=\x00\x03ABX\x00\x12\x00\x08keyStore\x2f\x00\x03\x00\x11"
+               "02:00:00:00:00:02\x33\x00\x02\x32\x00\x04\x2f\x00\x05\x00\x1102:00:00:00:00:0A\x33\x00\x04"
+               "AA:BB:CC:DD:EE:FF:00:11\x00")
+    assert cr.interpretar_pontos_permitidos(binario) == {"02:00:00:00:00:02", "02:00:00:00:00:0a"}
     # Sem o keystore no dumpsys, a contagem não aparece (nunca um 0 que não foi lido).
     assert cr.interpretar_pontos_permitidos(DUMPSYS_ADB.split("    keystore=")[0]) is None
     assert "permitida" not in cr.descrever_wifi(cr.interpretar_wifi(WIFI))
     # Pelo adb do celular, só lendo.
     cr._gravar(ip=IP, porta=41000, pareado_em="2026-10-17 10:00:00")
     monkeypatch.setattr(cr.av, "_rodar", CelularQueVoltou(7200, "", wifi=WIFI, adb=DUMPSYS_ADB))
-    assert cr.descrever_wifi(cr.ler_wifi()).endswith("1 com a depuração permitida (o de agora: sim)")
+    assert cr.descrever_wifi(cr.ler_wifi()).endswith(
+        "1 com a depuração permitida (o de agora: sim; o celular permite em 2 ponto(s) de qualquer rede)")
+
+
+def test_estado_mostra_a_depuracao_por_wifi_e_a_porta_ao_reiniciar(cr, monkeypatch):
+    # 12/12: o estado mostrou nenhuma porta da depuração aberta, com o celular ligado pela porta fixa; a Depuração por
+    # Wi-Fi e a porta que o adb abre sozinho ao ligar (e quem pode mudá-la) aparecem, só com palavras do Android.
+    alvo = f"{IP}:5555"
+
+    def rodar(*partes, timeout=0):
+        if partes[-1] == cr.DEPURACAO_POR_WIFI:
+            return 0, "0"
+        if partes[-1] == cr.DEPURACAO_USB:
+            return 0, "1"
+        if "getprop" in partes:
+            return (0, "u:object_r:adbd_config_prop:s0") if "-Z" in partes else (0, "")
+        return 0, ""
+    monkeypatch.setattr(cr.av, "_rodar", rodar)
+    assert cr._depuracao_agora(alvo, cr.DEPURACAO_POR_WIFI) == "desligada"
+    assert cr._depuracao_agora(alvo) == "ligada"
+    assert cr._porta_ao_reiniciar(alvo) == "nenhuma (adbd_config_prop)"
+    monkeypatch.setattr(cr.av, "_rodar", lambda *partes, timeout=0: (0, "5555") if "-Z" not in partes else (1, ""))
+    assert cr._porta_ao_reiniciar(alvo) == "5555 (contexto não lido)"
 
 
 def test_sinal_do_wifi_de_hora_em_hora_aparece_na_volta_da_queda(cr, monkeypatch):
