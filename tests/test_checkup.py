@@ -1511,14 +1511,16 @@ def test_medicao_da_narracao_so_com_contagens_e_porcento():
                      "1 na vez da música) | com 3 dia(s): sem comparação ainda (0 com a voz, 0 na vez da música)")
     assert "1200" not in linha and "1800" not in linha and "9999" not in linha
 
-def test_medicao_do_pedido_em_json_so_com_contagens_e_porcento_e_pronta_com_10_de_cada():
+def test_medicao_do_pedido_em_json_so_com_contagens_e_porcento_e_o_acompanhamento_de_quem_esta_na_frente():
     # Escolha do Rafael (12/12, P387 1): um vídeo de IA com o pedido de hoje e o seguinte em JSON, e o checkup compara
-    # as visualizações dos dois; com 10 de cada com as de 3 dias, a linha diz que a medição está pronta para levar a
-    # ele. Os vídeos de IA de antes da medição e os da fonte ficam de fora. O log é público: só contagens e %.
+    # as visualizações dos dois. Desde a P391 1 (12/12), os dois jeitos ficam para sempre, e a linha faz o
+    # acompanhamento de quem está na frente com as de 3 dias, com o alarme quando o de trás fica 30% ou mais abaixo
+    # com 10 de cada. Os vídeos de IA de antes da medição e os da fonte ficam de fora. O log é público: só contagens
+    # e %.
     import robo_shopee_video as robo
     vazio = checkup._linha_do_pedido_em_json(checkup.pedido_do_video_de_ia_da_shopee_video(AGORA))
     assert vazio.startswith("Pedido do vídeo de IA em JSON (P387 1): em JSON 0, do jeito de hoje 0")
-    assert "pronta" not in vazio
+    assert "na frente" not in vazio and "alarme" not in vazio
     for postado, video_ia, vistas in (
             ("2026-10-26 09:00:00", {"formato": "propaganda_tv", "pedido": "hoje"}, [["2026-10-27 09:30:00", 1200]]),
             ("2026-10-26 10:00:00", {"formato": "propaganda_tv", "pedido": "json"}, [["2026-10-27 10:00:00", 1800]]),
@@ -1532,7 +1534,7 @@ def test_medicao_do_pedido_em_json_so_com_contagens_e_porcento_e_pronta_com_10_d
                      "com 3 dia(s): sem comparação ainda (0 em JSON, 0 do jeito de hoje)")
     for privado in ("1200", "1800", "9999", "8888"):
         assert privado not in linha, privado
-    # Com 10 de cada com as visualizações de 3 dias, a medição está pronta para o Rafael.
+    # Com 10 de cada com as visualizações de 3 dias e o jeito de hoje 33% abaixo do JSON: o alarme.
     for n in range(10):
         for pedido, vistas, hora in (("json", 3000, 9), ("hoje", 2000, 15)):
             postado = datetime(2026, 10, 10 + n, hora)
@@ -1542,18 +1544,22 @@ def test_medicao_do_pedido_em_json_so_com_contagens_e_porcento_e_pronta_com_10_d
                            video_ia={"formato": "propaganda_tv", "pedido": pedido})
     linha = checkup._linha_do_pedido_em_json(checkup.pedido_do_video_de_ia_da_shopee_video(AGORA))
     assert "com 3 dia(s): o JSON +50% (10 em JSON, 10 do jeito de hoje)" in linha
-    assert linha.endswith("| pronta para levar ao Rafael (10 ou mais de cada jeito com 3 dia(s))")
+    assert linha.endswith("| na frente com 3 dia(s): o JSON (o jeito de hoje 33% abaixo), com 10 ou mais de cada | "
+                          "alarme: 30% ou mais abaixo (ponto de atenção)")
+    assert checkup.alarmes_das_metades(AGORA) == [
+        "Meio a meio da Shopee Vídeo: pedido do vídeo de IA (P387 1): na frente, o JSON; o jeito de hoje fica 33% "
+        "abaixo com 3 dia(s) (10 ou mais vídeos de cada); levar os números ao Rafael, sem mudar nada (P391 1)"]
 
 
-def test_medicao_da_frase_do_comeco_na_formula_so_com_contagens_e_porcento_e_pronta_com_10_de_cada():
+def test_medicao_da_frase_do_comeco_na_formula_so_com_contagens_e_porcento_e_o_acompanhamento():
     # Escolha do Rafael (12/12, P390 1): um vídeo da fonte abre com "Achei na Shopee" ou "POV: você" e o seguinte com a
-    # frase de hoje, e o checkup compara as visualizações dos dois; com 10 de cada com as de 3 dias, a linha diz que a
-    # medição está pronta para levar a ele. Os de fora da medição (vazio) ficam de fora. O log é público: só contagens
-    # e %.
+    # frase de hoje, e o checkup compara as visualizações dos dois; desde a P391 1, com o acompanhamento de quem está
+    # na frente e o alarme de 30% com 10 de cada. Os de fora da medição (vazio) ficam de fora. O log é público: só
+    # contagens e %.
     import robo_shopee_video as robo
     vazio = checkup._linha_da_abertura(checkup.abertura_da_shopee_video(AGORA))
     assert vazio.startswith('Frase do começo na fórmula (P390 1): "Achei na Shopee" ou "POV" 0, a de hoje 0')
-    assert "pronta" not in vazio
+    assert "na frente" not in vazio and "alarme" not in vazio
     for postado, abertura, vistas in (("2026-10-26 09:00:00", "hoje", [["2026-10-27 09:30:00", 1200]]),
                                       ("2026-10-26 10:00:00", "formula", [["2026-10-27 10:00:00", 1800]]),
                                       ("2026-10-26 11:00:00", "", [["2026-10-27 11:00:00", 9999]])):
@@ -1565,7 +1571,7 @@ def test_medicao_da_frase_do_comeco_na_formula_so_com_contagens_e_porcento_e_pro
                      "com 3 dia(s): sem comparação ainda (0 na fórmula, 0 com a de hoje)")
     for privado in ("1200", "1800", "9999"):
         assert privado not in linha, privado
-    # Com 10 de cada com as visualizações de 3 dias, a medição está pronta para o Rafael.
+    # Com 10 de cada com as visualizações de 3 dias e a de hoje 33% abaixo da fórmula: o alarme.
     for n in range(10):
         for abertura, vistas, hora in (("formula", 3000, 9), ("hoje", 2000, 15)):
             postado = datetime(2026, 10, 10 + n, hora)
@@ -1575,7 +1581,48 @@ def test_medicao_da_frase_do_comeco_na_formula_so_com_contagens_e_porcento_e_pro
                            abertura=abertura)
     linha = checkup._linha_da_abertura(checkup.abertura_da_shopee_video(AGORA))
     assert "com 3 dia(s): a fórmula +50% (10 na fórmula, 10 com a de hoje)" in linha
-    assert linha.endswith("| pronta para levar ao Rafael (10 ou mais de cada jeito com 3 dia(s))")
+    assert linha.endswith("| na frente com 3 dia(s): a fórmula (a de hoje 33% abaixo), com 10 ou mais de cada | "
+                          "alarme: 30% ou mais abaixo (ponto de atenção)")
+
+
+def test_as_tres_meio_a_meio_mostram_quem_esta_na_frente_e_so_dao_o_alarme_com_30_por_cento_e_10_de_cada():
+    # Escolha do Rafael (12/12, P391 1, "mas pode ir fazendo o acompanhamento para qm está performando melhor"): a
+    # frase do começo, a narração e o pedido em JSON ficam meio a meio para sempre; o checkup mostra quem está na
+    # frente e só vira ponto de atenção com 10 ou mais de cada e o de trás 30% ou mais abaixo (o exemplo da pergunta:
+    # 800 contra 1.000 não avisa; 500 contra 1.000, sim). Nada muda sozinho.
+    import robo_shopee_video as robo
+
+    def medicao(n_com, m_com, n_sem, m_sem):
+        return {"com": {"videos": n_com, "lidos": n_com, "idades": {1: (0, None), 3: (n_com, m_com)}},
+                "sem": {"videos": n_sem, "lidos": n_sem, "idades": {1: (0, None), 3: (n_sem, m_sem)}}}
+
+    assert checkup.frente_da_metade(medicao(0, None, 3, 900)) is None
+    assert checkup.frente_da_metade(medicao(12, 800, 11, 1000)) == ("sem", 20, 11)
+    assert not checkup.alarme_da_metade(checkup.frente_da_metade(medicao(12, 800, 11, 1000)))
+    assert checkup.frente_da_metade(medicao(12, 1000, 11, 500)) == ("com", 50, 11)
+    assert checkup.alarme_da_metade(checkup.frente_da_metade(medicao(12, 1000, 11, 500)))
+    # Com menos de 10 de um jeito, mesmo com 50% abaixo, só o acompanhamento.
+    assert not checkup.alarme_da_metade(checkup.frente_da_metade(medicao(12, 1000, 9, 500)))
+    assert checkup.frente_da_metade(medicao(10, 700, 10, 700)) == (None, 0, 10)
+    assert not checkup.alarme_da_metade(checkup.frente_da_metade(medicao(10, 700, 10, 700)))
+    assert checkup._acompanhamento(medicao(10, 700, 10, 700), "narracao") == [
+        "na frente com 3 dia(s): empate, com 10 ou mais de cada"]
+
+    # A narração com 10 de cada, a voz 20% abaixo da música: só o acompanhamento, sem o ponto de atenção.
+    assert checkup.alarmes_das_metades(AGORA) == []
+    for n in range(10):
+        for narracao, vistas, hora in (("voz", 800, 9), ("musica", 1000, 15)):
+            postado = datetime(2026, 10, 1 + n, hora)
+            robo.atualizar(robo.criar("v", AGORA - timedelta(days=30)), estado="postado",
+                           postado_em=postado.strftime("%Y-%m-%d %H:%M:%S"), marca="c",
+                           vistas=[[(postado + timedelta(days=3)).strftime("%Y-%m-%d %H:%M:%S"), vistas]],
+                           narracao=narracao)
+    linha = checkup._linha_da_narracao(checkup.narracao_da_shopee_video(AGORA))
+    assert linha.endswith("| na frente com 3 dia(s): a música (a voz 20% abaixo), com 10 ou mais de cada")
+    assert "alarme" not in linha
+    assert checkup.alarmes_das_metades(AGORA) == []
+    for privado in ("800", "1000"):
+        assert privado not in linha.replace("10 ou mais", ""), privado
 
 
 def test_medicao_dos_formatos_do_video_de_ia_so_com_os_formatos_contagens_e_porcento():
