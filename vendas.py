@@ -126,17 +126,67 @@ def produto_de_segunda_chance(pedidos, ontem, lugar):
 
 
 def itens_do_pedido(pedido):
-    """Os produtos de um pedido do relatório: nome, id, quantidade e comissão de cada um."""
+    """
+    Os produtos de um pedido do relatório: nome, id, quantidade e comissão de cada um, e o preço de uma unidade
+    ("preco"), quando a API o manda, para as vendas por faixa de preço (a compra por impulso, curso 7).
+    """
     itens = []
     for item in pedido.get("items") or []:
         try:
             comissao = float(item.get("itemTotalCommission") or 0)
         except (TypeError, ValueError):
             comissao = 0.0
-        itens.append({"id": str(item.get("itemId") or ""), "nome": str(item.get("itemName") or "")[:120],
-                      "qtd": int(item.get("qty") or 1), "comissao": round(comissao, 2),
-                      "tipo": str(item.get("channelType") or "")})
+        novo = {"id": str(item.get("itemId") or ""), "nome": str(item.get("itemName") or "")[:120],
+                "qtd": int(item.get("qty") or 1), "comissao": round(comissao, 2),
+                "tipo": str(item.get("channelType") or "")}
+        try:
+            preco = float(item.get("itemPrice") or 0)
+        except (TypeError, ValueError):
+            preco = 0.0
+        if preco > 0:
+            novo["preco"] = round(preco, 2)
+        itens.append(novo)
     return itens
+
+
+# As faixas do preço de uma unidade, para ver se o produto barato, o da compra por impulso, vende mais (a 7 da I89 e
+# o curso 7): o limite de cima de cada faixa, em reais; a última não tem limite.
+FAIXAS_DE_PRECO = (20, 50, 100, 200)
+SEM_O_PRECO = "sem o preço"
+
+
+def faixa_de_preco(preco):
+    """A faixa do preço de uma unidade (FAIXAS_DE_PRECO), em palavras; SEM_O_PRECO sem ele."""
+    if not preco:
+        return SEM_O_PRECO
+    anterior = 0
+    for limite in FAIXAS_DE_PRECO:
+        if preco <= limite:
+            return f"até R$ {limite}" if not anterior else f"de R$ {anterior} a {limite}"
+        anterior = limite
+    return f"acima de R$ {FAIXAS_DE_PRECO[-1]}"
+
+
+def _linhas_por_faixa_de_preco(validos):
+    """
+    As vendas por faixa do preço de uma unidade (FAIXAS_DE_PRECO): as unidades, a comissão, a parte da comissão e a
+    comissão por unidade de cada faixa, na ordem das faixas, e os produtos de antes do preço guardado à parte.
+    """
+    faixas = {}
+    for p in validos.values():
+        for item in p.get("itens") or []:
+            conta = faixas.setdefault(faixa_de_preco(item.get("preco")), {"qtd": 0, "comissao": 0.0})
+            conta["qtd"] += int(item.get("qtd") or 1)
+            conta["comissao"] += float(item.get("comissao") or 0)
+    total = sum(c["comissao"] for c in faixas.values())
+    ordem = [faixa_de_preco(limite) for limite in FAIXAS_DE_PRECO] + [faixa_de_preco(FAIXAS_DE_PRECO[-1] + 1),
+                                                                       SEM_O_PRECO]
+    return ["", "## Por faixa do preço de uma unidade (a compra por impulso)", ""] + _tabela(
+        ("faixa", "unidades", "comissão", "parte da comissão", "comissão por unidade"),
+        [(faixa, faixas[faixa]["qtd"], _reais(faixas[faixa]["comissao"]),
+          f"{faixas[faixa]['comissao'] * 100 / total:.0f}%" if total else "-",
+          _reais(faixas[faixa]["comissao"] / faixas[faixa]["qtd"]) if faixas[faixa]["qtd"] else "-")
+         for faixa in ordem if faixa in faixas])
 
 
 def _vale(pedido):
@@ -383,6 +433,7 @@ def relatorio_privado(pedidos, agora):
           "; ".join(f"{nome} {_reais(valor)}" for nome, valor in
                     sorted(c["produtos"].items(), key=lambda x: (-x[1], x[0]))[:PRODUTOS_POR_ORIGEM]))
          for tipo, c in sorted(origens.items(), key=lambda x: (-x[1]["comissao"], x[0]))])
+    linhas += _linhas_por_faixa_de_preco(validos)
     linhas += ["", "## Por etiqueta completa", ""] + _tabela(
         ("etiqueta", "pedidos", "comissão"), [(nome, c["pedidos"], _reais(c["comissao"]))
                                                for nome, c in _ordenados(etiquetas)])

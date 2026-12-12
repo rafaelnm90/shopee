@@ -69,6 +69,37 @@ def test_etiqueta_e_produtos_do_relatorio():
     assert "utmContent" not in antiga and antiga.count("{") == antiga.count("}")
 
 
+def test_preco_de_cada_produto_e_as_vendas_por_faixa_de_preco_no_relatorio_privado():
+    # Para a pergunta da compra por impulso (a 7 da I89, curso 7), o relatório cifrado mostra as vendas por faixa do
+    # preço de uma unidade: o preço vem da API em cada produto do pedido e fica guardado; o produto de antes, sem ele,
+    # fica à parte.
+    itens = vendas.itens_do_pedido({"items": [
+        {"itemId": 9, "itemName": "Copo", "qty": 2, "itemTotalCommission": "3.5", "channelType": "x",
+         "itemPrice": "19.90"},
+        {"itemId": 8, "itemName": "Mop", "qty": 1, "itemTotalCommission": "1", "itemPrice": "abc"}]})
+    assert itens[0] == {"id": "9", "nome": "Copo", "qtd": 2, "comissao": 3.5, "tipo": "x", "preco": 19.9}
+    assert "preco" not in itens[1]
+    assert [vendas.faixa_de_preco(p) for p in (None, 0, 5, 20, 20.01, 50, 99.9, 100, 150, 200, 200.5)] == [
+        vendas.SEM_O_PRECO, vendas.SEM_O_PRECO, "até R$ 20", "até R$ 20", "de R$ 20 a 50", "de R$ 20 a 50",
+        "de R$ 50 a 100", "de R$ 50 a 100", "de R$ 100 a 200", "de R$ 100 a 200", "acima de R$ 200"]
+    pedidos = {
+        "1": {"data": "2026-10-27", "status": "COMPLETED", "comissao_total": 4.0, "etiqueta": "viral",
+              "itens": [{"nome": "Copo", "comissao": 3.0, "qtd": 3, "preco": 15.0},
+                        {"nome": "Panela", "comissao": 1.0, "qtd": 1, "preco": 250.0}]},
+        "2": {"data": "2026-10-28", "status": "PENDING", "comissao_total": 6.0, "etiqueta": "achadinhos-casa",
+              "itens": [{"nome": "Mop", "comissao": 6.0, "qtd": 1}]},
+        "3": {"data": "2026-10-29", "status": "CANCELLED", "comissao_total": 9.0, "etiqueta": "viral",
+              "itens": [{"nome": "Cancelado", "comissao": 9.0, "qtd": 1, "preco": 10.0}]},
+    }
+    texto = vendas.relatorio_privado(pedidos, datetime(2026, 11, 2, 9, 0))
+    secao = texto.split("## Por faixa do preço de uma unidade (a compra por impulso)")[1].split("## ")[0]
+    linhas = [linha for linha in secao.splitlines() if linha.startswith("| ") and "faixa" not in linha]
+    assert [linha.split("|")[1].strip() for linha in linhas if not set(linha) <= set("|- ")] == [
+        "até R$ 20", "acima de R$ 200", vendas.SEM_O_PRECO]
+    assert "| até R$ 20 | 3 | R$ 3,00 | 30% | R$ 1,00 |" in secao
+    assert "Cancelado" not in texto
+
+
 def test_relatorio_semanal_por_canal_e_produto_sem_os_cancelados():
     pedidos = {
         "1": {"data": "2026-10-27", "status": "COMPLETED", "comissao_total": 4.0, "etiqueta": "viral",
