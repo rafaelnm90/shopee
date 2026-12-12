@@ -1722,6 +1722,12 @@ MODULO_FORA_DA_TELA = "o módulo aberto saiu da lista e não voltou"
 # troca de aula de novo sem a lista avançar desiste depois de RECOMECOS_SEM_AVANCO recomeços.
 ESPERA_DA_PAGINA_NOVA = 4
 RECOMECOS_SEM_AVANCO = 2
+# A página que troca de aula logo depois do toque no botão de um módulo (até LEITURAS_DEPOIS_DO_TOQUE leituras da tela
+# depois dele) é o site levando à 1ª aula do módulo (desde 12/12/2026, PASSOS_PELO_PROXIMO): a leitura segue de onde
+# estava, sem recomeçar, e o módulo é tocado de novo, já com a página nele (aí só abre). Cada módulo passa por isso no
+# máximo VEZES_QUE_O_MODULO_LEVA vezes; depois, a troca conta como as outras (PAGINA_TROCADA).
+LEITURAS_DEPOIS_DO_TOQUE = 3
+VEZES_QUE_O_MODULO_LEVA = 2
 PAGINA_TROCADA = "a página trocou de aula no meio da leitura, sem a lista avançar"
 
 
@@ -1950,9 +1956,25 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
     faltavam, sem_avanco = None, 0
     # parado: o botão do módulo (o nome e o lugar) que esperava a leitura seguinte para o toque (ESPERA_DO_TOQUE_PARADO).
     parado = None
+    # ultimo_toque: o módulo tocado por último e as leituras da tela desde o toque; levou: quantas vezes cada módulo
+    # levou a página à 1ª aula dele (LEITURAS_DEPOIS_DO_TOQUE).
+    ultimo_toque, desde_o_toque, levou = None, 0, {}
     for _ in range(VOLTAS_DA_LISTA):
         tela = _fechar_a_folha_do_chrome(d, pausa)
         seguinte = nome_no_proximo(tela)
+        desde_o_toque += 1
+        if (pagina and seguinte != pagina and ultimo_toque and desde_o_toque <= LEITURAS_DEPOIS_DO_TOQUE
+                and levou.get(ultimo_toque, 0) < VEZES_QUE_O_MODULO_LEVA):
+            # O toque no módulo levou a página à 1ª aula dele (ou à última do curso, sem o Próximo): o que foi lido
+            # continua valendo, e o módulo é tocado de novo, com a página já nele, e a aba Módulos também, se a lista
+            # sumiu.
+            levou[ultimo_toque] = levou.get(ultimo_toque, 0) + 1
+            tocados.discard(ultimo_toque)
+            pagina, ultimo_toque = seguinte, None
+            antes, sem_a_lista, abas_tocadas, esperado, subidas, parado = None, 0, 0, None, 0, None
+            faltavam, sem_avanco, releituras = None, 0, 0
+            pausa(ESPERA_DA_PAGINA_NOVA)
+            continue
         if seguinte and pagina and seguinte != pagina:
             # A página trocou de aula: o que foi lido e tocado era da página de antes, e a lista foi redesenhada.
             if len(modulos) > lidos:
@@ -1965,7 +1987,7 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
             modulos, tocados, antes, sem_a_lista, abas_tocadas = [], set(), None, 0, 0
             esperado, subidas = None, 0
             relidas, releituras, desistidas = set(), 0, set()
-            faltavam, sem_avanco, parado = None, 0, None
+            faltavam, sem_avanco, parado, ultimo_toque = None, 0, None, None
             pausa(ESPERA_DA_PAGINA_NOVA)
             continue
         pagina = pagina or seguinte
@@ -2058,6 +2080,7 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
                 d.click(*_centro(novo["caixa"]))
                 tocados.add(novo["nome"])
                 esperado, subidas, parado = novo["nome"], 0, None
+                ultimo_toque, desde_o_toque = novo["nome"], 0
                 pausa(ESPERA_DO_MODULO)
                 continue
         marca = [(item["tipo"], item["nome"], item["caixa"]) for item in itens]
@@ -2079,6 +2102,7 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
                 d.click(*_centro(novo["caixa"]))
                 tocados.add(novo["nome"])
                 esperado, subidas, parado = novo["nome"], 0, None
+                ultimo_toque, desde_o_toque = novo["nome"], 0
                 pausa(ESPERA_DO_MODULO)
                 antes = None
                 continue
@@ -2300,15 +2324,30 @@ def abrir_pela_lista(d, posicao, numero, pausa=None, no_curso=False, vigiar=None
 
 
 def _tocar_na_lista(d, lista, numero, pausa, vigiar):
-    """A linha da aula `numero` achada na aba Módulos, rolando a página para baixo, e tocada. (ok, porque)."""
+    """
+    A linha da aula `numero` achada na aba Módulos, rolando a página para baixo, e tocada. (ok, porque). O toque no
+    botão do módulo dela que leva a página até a 1ª aula do módulo (o site, desde 12/12/2026) faz a aula ser aberta
+    daí pelo Próximo (_pela_primeira_do_modulo).
+    """
     alvo = lista[numero - 1]
     dentro, tocado, antes, sem_a_lista, abas_tocadas, subidas = False, False, None, 0, 0, 0
     subiu_em, levou_em = None, None
+    # pagina: o nome no Próximo da página antes do toque no botão do módulo.
+    pagina = None
     for _ in range(VOLTAS_DA_LISTA):
         parar = vigiar()
         if parar:
             return False, parar
         tela = _fechar_a_folha_do_chrome(d, pausa)
+        seguinte = nome_no_proximo(tela)
+        if tocado and seguinte and pagina and seguinte != pagina:
+            # A página trocou de aula depois do toque no módulo: o site a levou à 1ª aula dele.
+            pelo_proximo = _pela_primeira_do_modulo(d, lista, numero, pausa)
+            if pelo_proximo is not None:
+                return pelo_proximo
+            pagina = seguinte
+        elif not tocado:
+            pagina = seguinte or pagina
         achado = itens_da_lista(tela)
         if not achado or not achado[1]:
             if not achado and abas_tocadas < VEZES_DA_ABA and _tocar_na_aba_modulos(d, tela, pausa, abas_tocadas):
@@ -2389,6 +2428,44 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
         rolar_a_pagina(d)
         pausa(ESPERA_DA_ROLAGEM)
     return False, SEM_A_AULA_NA_LISTA
+
+
+# Desde 12/12/2026, o toque no botão de um módulo fechado do curso 7 leva a página também à 1ª aula dele: o Próximo
+# passa a mostrar a 2ª aula do módulo, a aba Módulos some e a lista volta ao alto, redesenhada. Nesse dia, a noite
+# parou duas vezes com "a aula não apareceu na lista" (as aulas 327 e 339) e a leitura da lista recomeçava sem fim
+# (PAGINA_TROCADA). Com a página na 1ª aula do módulo da aula pedida, ela é aberta daí pelo Próximo, aula por aula,
+# cada uma conferida pelo nome na lista guardada: no máximo PASSOS_PELO_PROXIMO (o maior módulo do curso 7 tem 54).
+PASSOS_PELO_PROXIMO = 60
+
+
+def _primeira_do_modulo(lista, numero):
+    """O número, na lista do curso, da 1ª aula do módulo da aula `numero`."""
+    modulo = lista[numero - 1].get("modulo")
+    inicio = numero
+    while inicio > 1 and lista[inicio - 2].get("modulo") == modulo:
+        inicio -= 1
+    return inicio
+
+
+def _pela_primeira_do_modulo(d, lista, numero, pausa):
+    """
+    A aula `numero` aberta pelo Próximo a partir da 1ª aula do módulo dela, quando a página está nessa 1ª aula (o
+    toque no botão do módulo a levou até lá): (ok, porque); None quando a página não está nela.
+    """
+    primeira = _primeira_do_modulo(lista, numero)
+    if numero - primeira > PASSOS_PELO_PROXIMO:
+        return None
+    tela, _ponto = proximo_na_tela(d, pausa)
+    if not _mostra_a_seguinte(tela, _seguinte_na_lista(lista, primeira)):
+        return None
+    for atual in range(primeira, numero):
+        tipo, porque, _nome = passar_para_a_seguinte(d, pausa)
+        if not tipo:
+            return False, porque or OUTRA_AULA
+        tela, _ponto = proximo_na_tela(d, pausa)
+        if not _mostra_a_seguinte(tela, _seguinte_na_lista(lista, atual + 1)):
+            return False, OUTRA_AULA
+    return True, ""
 
 
 def _seguinte_na_lista(lista, numero):
