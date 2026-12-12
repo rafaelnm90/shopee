@@ -18761,9 +18761,15 @@ async def conferir_o_celular_do_robo():
     De 15 em 15 min, entre as conferências de hora em hora, só o grave do celular do robô sem
     ligação por falha do servidor na suspensão (alertas.CELULAR_DO_SERVIDOR): o robô tenta
     reconectar a cada 15 min, e o aviso sai logo depois dos 30 min sem a ligação.
-    Escolha do Rafael (05/11, P155 1): DECISOES.md, Shopee Vídeo.
+    Escolha do Rafael (05/11, P155 1): DECISOES.md, Shopee Vídeo. Também o ajudante do celular que
+    o preparo de uma conexão viu faltando (P386 1): o bot o instala pelo explorar, no Horário do
+    Robô, sem esperar a instalação.
     """
     await asyncio.to_thread(alertas.verificar, [], None, None, (alertas.CELULAR_DO_SERVIDOR,))
+    try:
+        await painel_shopee_video.instalar_o_ajudante_que_falta()
+    except Exception as e:
+        logger.warning(f"⚠️ [Celular do robô] O ajudante que falta não foi instalado agora: {type(e).__name__}")
 
 
 def contar_links_sem_conversao(horas=24):

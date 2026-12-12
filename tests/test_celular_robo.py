@@ -1,6 +1,7 @@
 """Celular do robô (Shopee Vídeo 🎬 → Celular do Robô 📱): achar na rede privada, parear pelo bot e conectar."""
 import json
 import os
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -24,12 +25,15 @@ def cr(monkeypatch):
 def de_verdade(monkeypatch):
     """
     Nos testes, a sonda do adb do celular e o teste do certificado, sem rede, e a conexão sem
-    a porta fixa (P382 1); os testes deles recebem os de verdade (com um servidor local).
+    a porta fixa (P382 1) e sem o preparo do celular (P386 1); os testes deles recebem os de
+    verdade (com um servidor local, ou o adb de mentira de cada um).
     """
     import celular_robo
     reais = {"sonda": celular_robo.adb_do_celular_responde,
              "certificado": celular_robo.certificado_do_celular_chega,
-             "fixar": celular_robo.fixar_a_porta}
+             "fixar": celular_robo.fixar_a_porta,
+             "preparar": celular_robo.preparar_o_celular}
+    monkeypatch.setattr(celular_robo, "preparar_o_celular", lambda alvo=None: None)
     # A porta fixa fica fechada, como num celular que ainda não a abriu (os testes dela a abrem).
     monkeypatch.setattr(celular_robo, "adb_do_celular_responde",
                         lambda ip, porta, prazo=0: None if porta == celular_robo.PORTA_FIXA else True)
@@ -588,7 +592,7 @@ def test_parear_por_qr_manda_o_qr_pareia_conecta_e_apaga_o_qr(bm, cr, monkeypatc
     pedidos = []
     monkeypatch.setattr(cr, "parear_pelo_qr", lambda ip, senha, antes, avisar=None: pedidos.append((ip, senha, antes))
                         or (True, ""))
-    monkeypatch.setattr(cr, "reconectar_sozinho", lambda: (True, "moto g(100)"))
+    monkeypatch.setattr(cr, "reconectar_sozinho", lambda **_k: (True, "moto g(100)"))
 
     def com_foto(msg):
         enviadas = []
@@ -771,7 +775,7 @@ def test_estado_mostra_o_prazo_do_pareamento(cr, monkeypatch):
 def test_reconectar_com_o_pareamento_vencido_manda_parear_sem_pedir_a_porta(bm, cr, monkeypatch, Msg, Est):
     sv = _painel(bm, cr, monkeypatch, _rede(("moto-g100", "android", True, IP)))
     cr._gravar(ip=IP, porta=37000, pareado_em="2026-10-24 16:05:00")
-    monkeypatch.setattr(cr, "reconectar_sozinho", lambda: (False, f"a Depuração por Wi-Fi responde, mas {_vencido(cr)}"))
+    monkeypatch.setattr(cr, "reconectar_sozinho", lambda **_k: (False, f"a Depuração por Wi-Fi responde, mas {_vencido(cr)}"))
     monkeypatch.setattr(sv, "_escolher_celular", lambda *a: pytest.fail("não devia pedir a porta"))
     msg, est = Msg("Reconectar Celular 🔄"), Est()
     rodar(sv.pedir_reconexao(msg, est))
@@ -791,7 +795,7 @@ def test_porta_certa_com_o_pareamento_vencido_manda_parear(bm, cr, monkeypatch, 
 def test_retomar_com_o_pareamento_vencido_diz_para_parear(bm, cr, monkeypatch, Msg, Est):
     sv = bm.painel_shopee_video
     sv.alterar_config(robo_pausado=True, robo_pausa_motivo=sv.robo.MOTIVO_DA_DESCONEXAO)
-    monkeypatch.setattr(cr, "reconectar_sozinho", lambda: (False, f"a Depuração por Wi-Fi responde, mas {_vencido(cr)}"))
+    monkeypatch.setattr(cr, "reconectar_sozinho", lambda **_k: (False, f"a Depuração por Wi-Fi responde, mas {_vencido(cr)}"))
     msg = Msg("Confirmar Retomada ✅")
     rodar(sv.salvar_pausa_robo(msg, Est(estado=sv.ShopeeVideoFluxo.aguardando_confirmacao_pausa_robo)))
     resposta = next(t for t in msg.saidas if "Não retomei" in t)
@@ -2063,7 +2067,8 @@ def test_painel_do_celular_mostra_a_porta_fixa(bm, cr, monkeypatch, Msg, Est):
     assert "5555" not in tela.saidas[0]
     passo = Msg("Passo a Passo 📖")
     rodar(sv.passo_a_passo_handler(passo, Est()))
-    assert "Porta fixa:" in passo.saidas[0] and "Depuração USB" in passo.saidas[0]
+    # Desde a P386 1, o servidor liga a porta fixa com a Depuração USB sozinho, e o guia só conta isso.
+    assert "a porta fixa com a Depuração USB" in passo.saidas[0] and "eu faço o resto sozinho" in passo.saidas[0]
 
 
 class InstalacaoFalsa:
@@ -2360,3 +2365,268 @@ def test_nomes_do_ajudante_iguais_aos_do_manifesto(cr):
     with open(os.path.join(raiz, "ajudante_celular", "src", "robo", "depuracao", "Depuracao.java"),
               encoding="utf-8") as fonte:
         assert f'CHAVE = "{cr.DEPURACAO_POR_WIFI}"' in fonte.read()
+
+
+# --- O celular novo ou restaurado de fábrica (P386 1): o preparo a cada conexão ---
+
+class CelularPorPreparar:
+    """O adb do celular conectado, para o preparo (P386 1): as configurações, os apps, a bateria e o ajudante."""
+
+    def __init__(self, configuracoes=None, instalados=("com.shopee.br", "com.tailscale.ipn"), excecao=(),
+                 bloqueados=(), ajudante="com a permissão"):
+        self.configuracoes = {"stay_on_while_plugged_in": "7", "adb_allowed_connection_time": "0", "adb_enabled": "1",
+                              **(configuracoes or {})}
+        self.instalados, self.excecao, self.bloqueados = set(instalados), set(excecao), set(bloqueados)
+        self.ajudante, self.pedidos = ajudante, []
+
+    def __call__(self, *partes, timeout=0):
+        self.pedidos.append(partes)
+        comando = partes[partes.index("shell") + 1:] if "shell" in partes else partes[1:]
+        if comando[:3] == ("settings", "get", "global"):
+            return 0, self.configuracoes.get(comando[3], "null")
+        if comando[:3] == ("settings", "put", "global"):
+            self.configuracoes[comando[3]] = comando[4]
+            return 0, ""
+        if comando[:2] == ("pm", "path"):
+            return (0, f"package:/data/app/{comando[2]}/base.apk") if comando[2] in self.instalados else (1, "")
+        if comando[:3] == ("dumpsys", "deviceidle", "whitelist"):
+            return 0, "\n".join(["system-excidle,com.android.providers.downloads,10045",
+                                 "system,com.google.android.gms,10146"]
+                                + [f"user,{pacote},10300" for pacote in sorted(self.excecao)])
+        if comando[:3] == ("cmd", "deviceidle", "whitelist"):
+            self.excecao.add(comando[3].lstrip("+"))
+            return 0, f"Added: {comando[3].lstrip('+')}"
+        if comando[:3] == ("cmd", "appops", "get"):
+            return 0, "RUN_ANY_IN_BACKGROUND: " + ("ignore" if comando[3] in self.bloqueados else "allow")
+        if comando[:3] == ("cmd", "appops", "set"):
+            self.bloqueados.discard(comando[3])
+            return 0, ""
+        if comando[:3] == ("dumpsys", "package", "robo.depuracao"):
+            if self.ajudante == "não instalado":
+                return 0, "Unable to find package: robo.depuracao"
+            permissao = "true" if self.ajudante == "com a permissão" else "false"
+            return 0, f"Package [robo.depuracao]\n  android.permission.WRITE_SECURE_SETTINGS: granted={permissao}"
+        if comando[:2] == ("pm", "grant"):
+            self.ajudante = "com a permissão"
+            return 0, ""
+        if comando[:2] == ("am", "broadcast"):
+            return 0, "Broadcast completed: result=0"
+        return 0, ""
+
+
+def _preparar(cr, monkeypatch, de_verdade, celular, porta=None):
+    cr._gravar(ip=IP, porta=porta or cr.PORTA_FIXA, pareado_em="2026-12-12 10:00:00")
+    monkeypatch.setattr(cr, "conectado", lambda: True)
+    monkeypatch.setattr(cr.av, "_rodar", celular)
+    return de_verdade["preparar"]()
+
+
+def _estados(relatorio):
+    return {item["item"]: item["estado"] for item in relatorio["itens"]}
+
+
+def test_preparo_liga_o_que_falta_e_diz_o_que_ja_estava(cr, monkeypatch, de_verdade):
+    celular = CelularPorPreparar(configuracoes={"stay_on_while_plugged_in": "0"}, excecao={"com.tailscale.ipn"},
+                                 bloqueados={"com.shopee.br"})
+    relatorio = _preparar(cr, monkeypatch, de_verdade, celular)
+    assert _estados(relatorio) == {
+        "Manter ativado": "agora", cr.OPCAO_DO_PRAZO: "ok", "Bateria sem restrição da Shopee": "agora",
+        "Bateria sem restrição do Tailscale": "ok", "Porta fixa": "ok", "Depuração USB": "ok",
+        "Ajudante da depuração": "ok"}
+    assert not relatorio["ajudante_falta"]
+    # Só pelo adb, sem tocar na tela: o Manter ativado com os 3 carregadores e a bateria da Shopee "Sem restrições".
+    pedidos = [p[p.index("shell") + 1:] for p in celular.pedidos if "shell" in p]
+    assert ("settings", "put", "global", "stay_on_while_plugged_in", "7") in pedidos
+    assert ("cmd", "deviceidle", "whitelist", "+com.shopee.br") in pedidos
+    assert ("cmd", "appops", "set", "com.shopee.br", "RUN_ANY_IN_BACKGROUND", "allow") in pedidos
+    assert not any(p[0] == "input" for p in pedidos)
+    assert cr.ler()["preparo"] == relatorio
+    registro = consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?", cr.PROCESSO_DO_PREPARO)
+    assert registro == ("tudo pronto", "2 ligado(s) agora; faltando: nada")
+    texto = cr.texto_do_preparo(relatorio)
+    assert "✅ Manter ativado (liguei agora)" in texto and "✅ Bateria sem restrição do Tailscale\n" in texto
+    assert "Tudo pronto" in texto and "⚠️" not in texto
+
+
+def test_preparo_diz_o_que_fica_com_o_rafael(cr, monkeypatch, de_verdade, tmp_path):
+    apk = tmp_path / "ajudante.apk"
+    apk.write_bytes(b"apk")
+    monkeypatch.setattr(cr, "ARQUIVO_DO_AJUDANTE", str(apk))
+    celular = CelularPorPreparar(instalados=("com.shopee.br",), excecao={"com.shopee.br"}, ajudante="não instalado")
+    relatorio = _preparar(cr, monkeypatch, de_verdade, celular)
+    estados = _estados(relatorio)
+    assert estados["Bateria sem restrição do Tailscale"] == "falta"
+    assert estados["Ajudante da depuração"] == "falta" and relatorio["ajudante_falta"]
+    # O Tailscale que falta não ganha a bateria: nada é pedido para ele.
+    assert not any("com.tailscale.ipn" in p and "cmd" in p for p in celular.pedidos)
+    texto = cr.texto_do_preparo(relatorio)
+    assert "⚠️ Bateria sem restrição do Tailscale: o app Tailscale não está instalado" in texto
+    assert "⚠️ Ajudante da depuração: não instalado; o servidor o instala pelo explorar" in texto
+    assert "<b>Fica com você:</b>\n• instalar o Tailscale e entrar nele" in texto
+    # O bot instala o ajudante que falta uma vez por dia (ajudante_por_instalar).
+    agora = datetime(2026, 12, 12, 15, 0, tzinfo=cr.fuso_horario)
+    assert cr.ajudante_por_instalar(agora)
+    cr.anotar_a_tentativa_do_ajudante(agora)
+    assert not cr.ajudante_por_instalar(agora + timedelta(hours=23))
+    assert cr.ajudante_por_instalar(agora + timedelta(hours=24))
+
+
+def test_preparo_da_a_permissao_ao_ajudante_instalado_sem_ela(cr, monkeypatch, de_verdade):
+    celular = CelularPorPreparar(excecao={"com.shopee.br", "com.tailscale.ipn"}, ajudante="sem a permissão")
+    relatorio = _preparar(cr, monkeypatch, de_verdade, celular)
+    assert _estados(relatorio)["Ajudante da depuração"] == "agora"
+    pedidos = [p[p.index("shell") + 1:] for p in celular.pedidos if "shell" in p]
+    assert ("pm", "grant", cr.PACOTE_DO_AJUDANTE, cr.PERMISSAO_DO_AJUDANTE) in pedidos
+    assert any(p[:2] == ("am", "broadcast") for p in pedidos)
+
+
+def test_preparo_sem_a_porta_fixa_espera_a_proxima_conexao(cr, monkeypatch, de_verdade):
+    celular = CelularPorPreparar(excecao={"com.shopee.br", "com.tailscale.ipn"})
+    relatorio = _preparar(cr, monkeypatch, de_verdade, celular, porta=41235)
+    porta = next(item for item in relatorio["itens"] if item["item"] == "Porta fixa")
+    assert porta == {"item": "Porta fixa", "estado": "falta", "detalhe": "o servidor a abre na próxima conexão"}
+    assert "Depuração USB" not in _estados(relatorio)
+    # A porta fixa o servidor resolve sozinho: nada dela fica com o Rafael.
+    assert "O que falta o servidor resolve sozinho" in cr.texto_do_preparo(relatorio)
+
+
+def test_preparo_sem_o_celular_nao_faz_nada(cr, monkeypatch, de_verdade):
+    monkeypatch.setattr(cr, "conectado", lambda: False)
+    pedidos = []
+    monkeypatch.setattr(cr.av, "_rodar", lambda *partes, timeout=0: pedidos.append(partes) or (0, ""))
+    assert de_verdade["preparar"]() is None and pedidos == []
+
+
+def test_aviso_do_preparo_so_quando_muda_de_dia_e_sem_repetir(cr):
+    tudo_ok = {"itens": [{"item": "Manter ativado", "estado": "ok", "detalhe": ""}]}
+    ligado = {"itens": [{"item": "Manter ativado", "estado": "agora", "detalhe": ""}]}
+    falta = {"itens": [{"item": "Porta fixa", "estado": "falta", "detalhe": "o servidor a abre na próxima conexão"}]}
+    mandados = []
+
+    def mandar(texto):
+        mandados.append(texto)
+        return True
+
+    dia = datetime(2026, 12, 12, 10, 0, tzinfo=cr.fuso_horario)
+    assert not cr.avisar_o_preparo(tudo_ok, dia, mandar)                        # nada mudou: nada vai ao privado
+    assert cr.avisar_o_preparo(ligado, dia, mandar) and "liguei agora" in mandados[-1]
+    assert not cr.avisar_o_preparo(ligado, dia + timedelta(hours=1), mandar)    # o mesmo aviso, não de novo
+    assert not cr.avisar_o_preparo(falta, dia.replace(hour=23), mandar)        # de noite, nada vai ao privado
+    assert cr.avisar_o_preparo(falta, dia + timedelta(hours=2), mandar)        # outro aviso, de dia
+    assert cr.avisar_o_preparo(ligado, dia + timedelta(hours=25), mandar)      # o mesmo, depois de 24 h
+    assert len(mandados) == 3
+
+
+def test_reconectar_sozinho_prepara_o_celular_na_volta(cr, monkeypatch):
+    cr._gravar(ip=IP, porta=37000, pareado_em="2026-10-17 10:00:00")
+    monkeypatch.setattr(cr, "conectado", lambda: False)
+    monkeypatch.setattr(cr, "celulares_na_rede", lambda: [{"nome": "moto", "ip": IP, "online": True}])
+    monkeypatch.setattr(cr, "portas_abertas", lambda ip: [37000])
+    monkeypatch.setattr(cr, "conectar", lambda ip, porta: (True, "moto g(100)"))
+    monkeypatch.setattr(cr.av, "_rodar", lambda *partes, timeout=0: (0, ""))
+    preparos = []
+    monkeypatch.setattr(cr, "preparar_depois_da_conexao", lambda avisar=True: preparos.append(avisar))
+    assert cr.reconectar_sozinho() == (True, "moto g(100)")
+    assert cr.reconectar_sozinho(avisar=False) == (True, "moto g(100)")
+    assert cr.reconectar_sozinho(preparar=False) == (True, "moto g(100)")
+    assert preparos == [True, False]
+
+
+def test_preparo_que_falha_nao_derruba_a_conexao(cr, monkeypatch):
+    def quebra(alvo=None):
+        raise RuntimeError("adb sumiu")
+
+    monkeypatch.setattr(cr, "preparar_o_celular", quebra)
+    assert cr.preparar_depois_da_conexao() is None
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?",
+                     cr.PROCESSO_DO_PREPARO) == ("não rodou", "RuntimeError")
+
+
+def test_ajudante_instalado_pelo_explorar_marca_o_teste(cr):
+    relatorio = {"itens": [{"item": cr.ITEM_DO_AJUDANTE, "estado": "ok", "detalhe": ""}]}
+    cr._gravar(ajudante_teste={"resultado": "teste ok"})
+    assert cr.marcar_o_ajudante_instalado(relatorio)["itens"][0]["estado"] == "agora"
+    relatorio = {"itens": [{"item": cr.ITEM_DO_AJUDANTE, "estado": "ok", "detalhe": ""}]}
+    cr._gravar(ajudante_teste={"resultado": "teste falhou"})
+    item = cr.marcar_o_ajudante_instalado(relatorio)["itens"][0]
+    assert item["estado"] == "falta" and "teste falhou" in item["detalhe"]
+
+
+def test_painel_manda_o_preparo_na_conversa_e_instala_o_ajudante(bm, cr, monkeypatch, Msg):
+    import asyncio
+    sv = bm.painel_shopee_video
+    falta = {"em": "2026-12-12 14:00:00", "ajudante_falta": True,
+             "itens": [{"item": "Manter ativado", "estado": "agora", "detalhe": ""},
+                       {"item": cr.ITEM_DO_AJUDANTE, "estado": "falta",
+                        "detalhe": "não instalado; o servidor o instala pelo explorar"}]}
+    pronto = {"em": "2026-12-12 14:03:00", "ajudante_falta": False,
+              "itens": [{"item": "Manter ativado", "estado": "ok", "detalhe": ""},
+                        {"item": cr.ITEM_DO_AJUDANTE, "estado": "ok", "detalhe": ""}]}
+    preparos = iter([falta, pronto])
+    monkeypatch.setattr(cr, "preparar_o_celular", lambda alvo=None: next(preparos))
+    explorados = []
+
+    async def explorar():
+        explorados.append(True)
+        cr._gravar(ajudante_teste={"resultado": "teste ok"})
+        return True
+
+    monkeypatch.setattr(sv, "_ajudante_pelo_explorar", explorar)
+    msg = Msg("Reconectar Celular 🔄")
+
+    async def tudo():
+        await sv.preparo_no_painel(msg, "2026-12-12 13:59:00")
+        await asyncio.gather(*list(sv._tarefas_do_preparo))
+
+    rodar(tudo())
+    assert explorados == [True]
+    assert "✅ Manter ativado (liguei agora)" in msg.saidas[0] and "Instalando o ajudante agora" in msg.saidas[0]
+    assert "✅ Ajudante da depuração: instalado e testado agora" in msg.saidas[1]
+    assert cr.ler().get("ajudante_tentado_em")
+
+
+def test_painel_usa_o_preparo_feito_na_reconexao(bm, cr, monkeypatch, Msg):
+    sv = bm.painel_shopee_video
+    feito = {"em": "2026-12-12 14:00:05", "ajudante_falta": False,
+             "itens": [{"item": "Manter ativado", "estado": "ok", "detalhe": ""}]}
+    cr._gravar(preparo=feito)
+    chamado = []
+    monkeypatch.setattr(cr, "preparar_o_celular", lambda alvo=None: chamado.append(True))
+    msg = Msg("Reconectar Celular 🔄")
+    rodar(sv.preparo_no_painel(msg, "2026-12-12 14:00:00"))
+    assert chamado == [] and "Tudo pronto" in msg.saidas[0]
+
+
+def test_bot_instala_o_ajudante_que_falta_so_no_horario_e_com_o_celular(bm, cr, monkeypatch):
+    import asyncio
+    sv = bm.painel_shopee_video
+    cr._gravar(preparo={"ajudante_falta": True, "itens": []})
+    monkeypatch.setattr(cr, "conectado", lambda: True)
+    instalados = []
+
+    async def instalar():
+        instalados.append(True)
+        return None
+
+    monkeypatch.setattr(sv, "_instalar_o_ajudante_e_conferir", instalar)
+    monkeypatch.setattr(sv.robo.ps, "no_horario_das_rodadas", lambda agora=None: False)
+    assert not rodar(sv.instalar_o_ajudante_que_falta())
+    monkeypatch.setattr(sv.robo.ps, "no_horario_das_rodadas", lambda agora=None: True)
+
+    async def tudo():
+        comecou = await sv.instalar_o_ajudante_que_falta()
+        await asyncio.gather(*list(sv._tarefas_do_preparo))
+        return comecou
+
+    assert rodar(tudo()) and instalados == [True]
+
+
+def test_passo_a_passo_so_com_as_3_partes(bm, cr, monkeypatch, Msg, Est):
+    # P386 1: o Rafael faz só as 3 partes; o resto o servidor liga sozinho depois do pareamento.
+    sv = _painel(bm, cr, monkeypatch, _rede(("moto-g100", "android", True, IP)))
+    msg = Msg("Passo a Passo 📖")
+    rodar(sv.passo_a_passo_handler(msg, Est()))
+    texto = msg.saidas[0]
+    assert "São 3 partes" in texto and "1️⃣" in texto and "3️⃣" in texto and "4️⃣" not in texto
+    assert "eu faço o resto sozinho" in texto and "Parear por QR 📷" in texto
+    assert "Configurações → Apps → Shopee → Bateria" not in texto              # a bateria o servidor liga

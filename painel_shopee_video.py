@@ -3571,44 +3571,32 @@ def teclado_celular():
 
 
 # Para o Rafael refazer tudo sozinho depois de resetar o celular, talvez meses depois:
-# frases curtas, na ordem, com os nomes das telas como aparecem no Motorola.
+# frases curtas, na ordem, com os nomes das telas como aparecem no Motorola. Desde a P386 1 (12/12/2026), só as 3
+# partes que o Android e as contas exigem; o resto o servidor liga sozinho depois do pareamento (preparo_no_painel).
 PASSO_A_PASSO = (
     "📖 <b>Passo a passo do celular do robô</b>\n"
-    "Para quando você resetar o celular guardado (ou trocar de celular). Faça na ordem.\n\n"
-    "🔁 <b>Só reiniciou ou desligou a depuração?</b> Não precisa de tudo: ligue a "
-    f"<b>Depuração por Wi-Fi</b> (passo 6) e toque em <b>{BOTAO_RECONECTAR}</b>.\n"
-    "🔒 <b>Porta fixa:</b> depois de conectado, o servidor deixa o adb do celular numa porta fixa e liga a "
-    "<b>Depuração USB</b>: a troca de Wi-Fi ainda desliga a Depuração por Wi-Fi, mas não derruba mais o robô. "
-    "Só depois de reiniciar o Motorola é preciso ligá-la de novo.\n"
-    "🔑 <b>O bot disse que o celular não reconhece mais o servidor?</b> O pareamento venceu: confira o "
-    "passo 6 e refaça só a Parte 2.\n\n"
-    "<b>Parte 1: no celular guardado</b>\n"
-    "1️⃣ <b>Ligar:</b> configure o celular, entre na sua conta Google e conecte no <b>Wi-Fi de casa</b>. "
-    "Deixe no carregador.\n"
-    "2️⃣ <b>Apps:</b> na Play Store, instale a <b>Shopee</b> e o <b>Tailscale</b>.\n"
-    "3️⃣ <b>Shopee:</b> entre na sua conta pessoal (a de sempre). Se pedir verificação, resolva com a mão. "
-    "Depois: Configurações → Apps → Shopee → Bateria → <b>Sem restrições</b>.\n"
-    "4️⃣ <b>Tailscale:</b> entre com a mesma conta de antes e ligue (aceite o pedido de VPN). "
-    "Depois: Configurações → Rede e Internet → VPN → ⚙️ do Tailscale → ligue <b>VPN sempre ativa</b>.\n"
-    "5️⃣ <b>Modo desenvolvedor:</b> Configurações → Sobre o telefone → toque <b>7 vezes</b> em "
-    "\"Número da versão\" (ele pede o PIN).\n"
-    "6️⃣ <b>Opções do desenvolvedor:</b> ligue estas 3, que ficam <b>sempre ligadas</b>:\n"
-    "• <b>Manter ativado</b> (no alto da lista, \"Nunca deixar a tela em modo ocioso enquanto o "
-    "telefone estiver carregando\"): no carregador, a tela não apaga, e o robô só toca no app com "
-    "ela acesa.\n"
-    "• <b>Depuração por Wi-Fi</b> (toque em Permitir): é por ela que o servidor usa o celular.\n"
-    f"• <b>{celular_robo.OPCAO_DO_PRAZO}</b> (logo abaixo da Depuração por Wi-Fi): sem ela, o "
-    "Android corta o pareamento em 7 dias e o robô perde o celular.\n"
+    "Para quando você resetar o celular guardado (ou trocar de celular). São 3 partes; o resto eu faço sozinho.\n\n"
+    "🔁 <b>Só reiniciou?</b> Não precisa de nada: o ajudante liga a Depuração por Wi-Fi sozinho, e eu volto. Se não "
+    f"voltar em 15 min, ligue a <b>Depuração por Wi-Fi</b> (parte 3) e toque em <b>{BOTAO_RECONECTAR}</b>.\n"
+    "🔑 <b>O bot disse que o celular não reconhece mais o servidor?</b> O pareamento venceu: refaça só o "
+    "pareamento (o fim da parte 3).\n\n"
+    "1️⃣ <b>O celular:</b> configure, entre na sua conta Google e conecte no <b>Wi-Fi de casa</b>. Deixe no "
+    "carregador.\n"
+    "2️⃣ <b>Os apps:</b> na Play Store, instale a <b>Shopee</b> e o <b>Tailscale</b>. Na Shopee, entre na sua conta "
+    "pessoal (a de sempre; se pedir verificação, resolva com a mão). No Tailscale, entre com a mesma conta de antes e "
+    "ligue (aceite o pedido de VPN); depois: Configurações → Rede e Internet → VPN → ⚙️ do Tailscale → ligue <b>VPN "
+    "sempre ativa</b>.\n"
+    "3️⃣ <b>A depuração e o pareamento:</b> Configurações → Sobre o telefone → toque <b>7 vezes</b> em \"Número da "
+    "versão\" (ele pede o PIN). Em Opções do desenvolvedor, ligue a <b>Depuração por Wi-Fi</b> (toque em Permitir e "
+    f"marque <b>Sempre permitir nesta rede</b>). Aqui no bot, toque em <b>{BOTAO_PAREAR_QR}</b> e leia o QR com a câmera "
+    f"do Motorola (ou <b>{BOTAO_PAREAR}</b>, com o código de 6 dígitos).\n\n"
+    "✅ <b>Depois do pareamento, eu faço o resto sozinho</b> e mando aqui um ✅ em cada item, em uns 3 min: o "
+    "<b>Manter ativado</b> (\"Nunca deixar a tela em modo ocioso enquanto o telefone estiver carregando\": no "
+    f"carregador, a tela não apaga), o <b>{celular_robo.OPCAO_DO_PRAZO}</b> (sem ela, o Android corta o pareamento em "
+    "7 dias), que ficam sempre ligadas, a bateria sem restrição da Shopee e do Tailscale, a porta fixa com a "
+    "Depuração USB e o ajudante que liga a depuração depois de reiniciar. Se algo não ligar, a mensagem diz onde "
+    "ligar com a mão.\n"
     "💡 Não achou uma opção? Use a lupa 🔍 no alto das Configurações e digite o nome dela.\n\n"
-    "<b>Parte 2: aqui no bot</b>\n"
-    f"7️⃣ Toque em <b>{BOTAO_PAREAR}</b>.\n"
-    "8️⃣ No celular: Depuração por Wi-Fi → <b>Parear o dispositivo com um código de pareamento</b>. "
-    "Deixe a janela aberta.\n"
-    "9️⃣ Mande aqui os números da janela: o <b>código de 6 dígitos</b>, um espaço e a <b>porta</b> "
-    "(o número depois dos dois-pontos). Ex.: <code>123456 37123</code>. Eu apago a sua mensagem.\n"
-    "🔟 Depois eu peço a <b>porta da conexão</b>: na tela da Depuração por Wi-Fi, em \"Endereço IP e "
-    "porta\", é o número depois dos dois-pontos (outro número). Mande só ele.\n"
-    "✅ Pronto quando aparecer <b>Celular conectado</b>. Avise o Claude.\n\n"
     "<b>Uma vez só, no navegador</b> (para o celular não sair da rede depois de uns meses): "
     "login.tailscale.com → Machines → o celular → ⋯ → <b>Disable key expiry</b>. Se o celular antigo "
     "ainda aparecer na lista, pode tirar (⋯ → Remove)."
@@ -3639,8 +3627,8 @@ async def texto_celular():
         conexao = "⏳ ainda não"
     # A porta fixa do adb (P382 1): a troca de ponto de Wi-Fi não derruba mais o celular.
     if dados.get("porta") == celular_robo.PORTA_FIXA:
-        linha_fixa = ("✅ ligada: a troca de Wi-Fi não derruba mais o celular; só depois de reiniciar o Motorola "
-                      "ligue de novo a Depuração por Wi-Fi")
+        linha_fixa = ("✅ ligada: a troca de Wi-Fi não derruba mais o celular, e, depois de reiniciar, o ajudante "
+                      "liga a Depuração por Wi-Fi sozinho")
     elif dados.get("porta_fixa_falhou_em"):
         linha_fixa = (f"⚠️ não abriu em {_data_curta(dados['porta_fixa_falhou_em'])}; o servidor tenta de novo "
                       "numa reconexão depois de 24 h")
@@ -3653,6 +3641,7 @@ async def texto_celular():
                        f"<b>{html_escape(celular_robo.OPCAO_DO_PRAZO)}</b>")
     else:
         linha_prazo = "⏳ lido só com o celular conectado"
+    linha_preparo = _linha_do_preparo(dados.get("preparo"))
     if conectado and prazo:
         situacao = ("⚠️ <b>Conectado, mas o pareamento vence</b>: ligue no Motorola a opção do "
                     "\"Prazo do pareamento\", abaixo.")
@@ -3670,7 +3659,8 @@ async def texto_celular():
             f"🔗 Pareado: {pareado}\n"
             f"📶 Conexão: {conexao}\n"
             f"🔒 Porta fixa: {linha_fixa}\n"
-            f"⏳ Prazo do pareamento: {linha_prazo}\n\n"
+            f"⏳ Prazo do pareamento: {linha_prazo}\n"
+            f"🧰 Preparo: {linha_preparo}\n\n"
             "<b>O que cada botão faz</b>\n"
             f"🔄 <b>{BOTAO_RECONECTAR}</b>: use quando aparecer \"desconectado\". O servidor acha o "
             "celular sozinho; se não achar, ligue a Depuração por Wi-Fi no Motorola e toque de novo.\n"
@@ -3681,6 +3671,117 @@ async def texto_celular():
             f"📷 <b>{BOTAO_PAREAR_QR}</b>: o mesmo pareamento, lendo com a câmera do Motorola um QR que eu mando "
             f"aqui (se não der, o {BOTAO_PAREAR} com o código de 6 dígitos).\n"
             f"📖 <b>{BOTAO_PASSO_A_PASSO}</b>: o guia completo para deixar o celular pronto de novo.")
+
+
+def _linha_do_preparo(preparo):
+    """O último preparo do celular (P386 1) numa linha: tudo pronto, ou o que falta, com a hora."""
+    if not preparo or not preparo.get("itens"):
+        return "⏳ na próxima conexão, eu confiro e ligo sozinho o que faltar"
+    faltando = [item["item"] for item in preparo["itens"] if item["estado"] == "falta"]
+    quando = _data_curta(preparo.get("em"))
+    if not faltando:
+        return f"✅ tudo pronto (conferido em {quando})"
+    return f"⚠️ falta {html_escape(', '.join(faltando))} (conferido em {quando})"
+
+
+# O preparo do celular depois da conexão pelo painel (P386 1): o aviso com o ✅ de cada item sai aqui na conversa, e o
+# ajudante que falta é instalado pelo explorar numa unidade própria do systemd (o vigia do aviso do Play Protect só
+# existe nele), uma de cada vez; o bot também o instala sozinho quando o preparo de outra conexão o viu faltando
+# (instalar_o_ajudante_que_falta). Decisão do Rafael: DECISOES.md, Shopee Vídeo.
+UNIDADE_DO_AJUDANTE_DO_CELULAR = "celular-ajudante"
+POSTADOR = os.path.join(os.path.dirname(ROBO), "postador_shopee_video.py")
+MAXIMO_DO_AJUDANTE = 30 * 60
+_ajudante_do_celular = asyncio.Lock()
+_tarefas_do_preparo = set()
+
+
+async def _ajudante_pelo_explorar():
+    """
+    O explorar com os passos do ajudante (instalar e testar, celular_robo.AJUDANTE_PELO_EXPLORAR) numa unidade própria
+    do systemd, e espera ela acabar. False quando o servidor não deixa criar a unidade (ou já há uma rodando).
+    """
+    criada = await _comando(
+        "sudo", "-n", "systemd-run", f"--unit={UNIDADE_DO_AJUDANTE_DO_CELULAR}", "--collect", "--quiet",
+        f"--uid={os.getuid()}", f"--working-directory={os.path.dirname(ROBO)}",
+        f"--property=RuntimeMaxSec={MAXIMO_DO_AJUDANTE}", "--property=SyslogIdentifier=celular_ajudante",
+        "--setenv=PYTHONUNBUFFERED=1", sys.executable, POSTADOR, "--explorar", "--celular",
+        celular_robo.AJUDANTE_PELO_EXPLORAR)
+    if criada != 0:
+        registro_processos.registrar("shopee_video", "celular: preparo", "ajudante não começou",
+                                     "a unidade do explorar não foi criada", ok=False)
+        return False
+    for _ in range((MAXIMO_DO_AJUDANTE + 60) // 10):
+        await asyncio.sleep(10)
+        if await _comando("systemctl", "is-active", "--quiet", UNIDADE_DO_AJUDANTE_DO_CELULAR) != 0:
+            break
+    return True
+
+
+async def _instalar_o_ajudante_e_conferir():
+    """
+    O ajudante que faltava instalado e testado pelo explorar, e o preparo feito de novo depois: o relatório com o item
+    do ajudante (celular_robo.marcar_o_ajudante_instalado), ou None sem o celular. Um de cada vez.
+    """
+    async with _ajudante_do_celular:
+        celular_robo.anotar_a_tentativa_do_ajudante()
+        if not await _ajudante_pelo_explorar():
+            return None
+        relatorio = await asyncio.to_thread(celular_robo.preparar_o_celular)
+        return celular_robo.marcar_o_ajudante_instalado(relatorio) if relatorio else None
+
+
+async def preparo_no_painel(message, inicio):
+    """
+    Depois da conexão pelo painel (o pareamento, o Reconectar e a porta mandada; P386 1): o preparo desta conexão (o do
+    reconectar_sozinho, feito depois de `inicio`) ou um agora, e o aviso com o ✅ de cada item aqui na conversa. Com o
+    ajudante faltando, o aviso diz que ele está sendo instalado, e o resultado vem numa 2ª mensagem, sem prender o
+    painel.
+    """
+    relatorio = celular_robo.ler().get("preparo")
+    if not relatorio or (relatorio.get("em") or "") < inicio:
+        relatorio = await asyncio.to_thread(celular_robo.preparar_o_celular)
+    if not relatorio:
+        return
+    if not relatorio.get("ajudante_falta") or _ajudante_do_celular.locked():
+        await message.answer(celular_robo.texto_do_preparo(relatorio), parse_mode="HTML")
+        return
+    await message.answer(celular_robo.texto_do_preparo(relatorio) + "\n\n⏳ Instalando o ajudante agora (uns 3 min); "
+                         "aviso aqui quando terminar.", parse_mode="HTML")
+
+    async def depois():
+        final = await _instalar_o_ajudante_e_conferir()
+        if final:
+            await message.answer(celular_robo.texto_do_preparo(
+                final, "🧰 <b>Celular do robô: o ajudante</b> (P386 1)"), parse_mode="HTML")
+        else:
+            await message.answer("⚠️ O ajudante não foi instalado agora (o explorar não começou ou o celular saiu). "
+                                 "Eu tento de novo sozinho no Horário do Robô.")
+
+    tarefa = asyncio.ensure_future(depois())
+    _tarefas_do_preparo.add(tarefa)
+    tarefa.add_done_callback(_tarefas_do_preparo.discard)
+
+
+async def instalar_o_ajudante_que_falta(agora=None):
+    """
+    O ajudante que o preparo de uma conexão fora do painel viu faltando (P386 1), instalado pelo bot no Horário do
+    Robô, com o celular conectado, uma tentativa a cada celular_robo.TENTATIVA_DO_AJUDANTE_REPETE; o resultado vai ao
+    privado. Não espera a instalação: devolve True se a começou.
+    """
+    if _ajudante_do_celular.locked() or not celular_robo.ajudante_por_instalar(agora) \
+            or not robo.ps.no_horario_das_rodadas(agora) or not await asyncio.to_thread(celular_robo.conectado):
+        return False
+
+    async def instalar():
+        final = await _instalar_o_ajudante_e_conferir()
+        if final:
+            await asyncio.to_thread(celular_robo.mandar_html, celular_robo.texto_do_preparo(
+                final, "🧰 <b>Celular do robô: o ajudante</b> (P386 1)"))
+
+    tarefa = asyncio.ensure_future(instalar())
+    _tarefas_do_preparo.add(tarefa)
+    tarefa.add_done_callback(_tarefas_do_preparo.discard)
+    return True
 
 
 async def mostrar_celular(message: types.Message, state: FSMContext):
@@ -3865,9 +3966,11 @@ async def _parear_pelo_qr(message, state, celular):
         return
     logger.info("✅ Celular do robô: pareado pelo QR.")
     await message.answer("✅ <b>Pareado pelo QR!</b> ⏳ Conectando ao celular…", parse_mode="HTML")
-    ok, resultado = await asyncio.to_thread(celular_robo.reconectar_sozinho)
+    inicio = celular_robo._agora()
+    ok, resultado = await asyncio.to_thread(celular_robo.reconectar_sozinho, avisar=False)
     if ok:
         await message.answer(f"✅ <b>Celular conectado:</b> {html_escape(resultado)}.", parse_mode="HTML")
+        await preparo_no_painel(message, inicio)
     else:
         await message.answer(f"⚠️ Pareou, mas não conectou: {html_escape(resultado)}. Toque em {BOTAO_RECONECTAR}.")
     await mostrar_celular(message, state)
@@ -3882,10 +3985,12 @@ async def pedir_reconexao(message: types.Message, state: FSMContext):
                              reply_markup=teclado_celular())
         return
     await message.answer("⏳ Procurando o celular guardado (pode levar até 3 min)...")
-    ok, resultado = await asyncio.to_thread(celular_robo.reconectar_sozinho)
+    inicio = celular_robo._agora()
+    ok, resultado = await asyncio.to_thread(celular_robo.reconectar_sozinho, avisar=False)
     if ok:
         logger.info("✅ Celular do robô: reconectado sozinho.")
         await message.answer(f"✅ <b>Celular conectado:</b> {html_escape(resultado)}.", parse_mode="HTML")
+        await preparo_no_painel(message, inicio)
         await mostrar_celular(message, state)
         return
     if celular_robo.pede_pareamento(resultado):
@@ -4336,6 +4441,7 @@ async def receber_porta(message: types.Message, state: FSMContext):
         return
     dados = await state.get_data()
     await message.answer("⏳ Conectando ao celular…")
+    inicio = celular_robo._agora()
     ok, resultado = await asyncio.to_thread(celular_robo.conectar, dados["celular_ip"], porta)
     if not ok:
         logger.warning(f"⚠️ Celular do robô: conexão falhou ({resultado}).")
@@ -4349,4 +4455,5 @@ async def receber_porta(message: types.Message, state: FSMContext):
         return
     logger.info("✅ Celular do robô: conectado.")
     await message.answer(f"✅ <b>Celular conectado:</b> {html_escape(resultado)}.", parse_mode="HTML")
+    await preparo_no_painel(message, inicio)
     await mostrar_celular(message, state)
