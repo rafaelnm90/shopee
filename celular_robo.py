@@ -617,11 +617,25 @@ def _instalar_vigiando(alvo, apk, vigia=None, relogio=time.monotonic, pausa=time
     return processo.returncode == 0 and "Success" in saida, saida, toques
 
 
+def ponto_de_agora_permitido(alvo):
+    """
+    O ponto de Wi-Fi da conexão de agora já permite a Depuração por Wi-Fi (o "Sempre permitir nesta rede", pelo
+    keystore do dumpsys adb)? None sem a leitura. Só lê, e os endereços só são comparados aqui dentro.
+    """
+    wifi = av._rodar("adb", "-s", alvo, "shell", "dumpsys", "wifi", timeout=30)
+    adb = av._rodar("adb", "-s", alvo, "shell", "dumpsys", "adb", timeout=30)
+    agora = PONTO_DA_CONEXAO.search(wifi[1]) if av._ok(wifi) else None
+    permitidos = interpretar_pontos_permitidos(adb[1]) if av._ok(adb) else None
+    if not agora or permitidos is None:
+        return None
+    return agora.group(1).lower() in permitidos
+
+
 def instalar_o_ajudante(vigia=None, apk=None, relogio=time.monotonic, pausa=time.sleep):
     """
     Instala o ajudante (P383 1) no celular conectado, dá a ele a permissão de mudar a configuração e o arma; só com a
-    Depuração por Wi-Fi ligada (a rede de agora a permite). A versão assinada com outra chave (cada construção tem a
-    sua) sai antes. (ok, frase só com palavras fixas)
+    Depuração por Wi-Fi ligada ou o ponto de Wi-Fi de agora com ela permitida (ponto_de_agora_permitido). A versão
+    assinada com outra chave (cada construção tem a sua) sai antes. (ok, frase só com palavras fixas)
     """
     apk = apk or ARQUIVO_DO_AJUDANTE
     alvo = endereco()
@@ -629,10 +643,12 @@ def instalar_o_ajudante(vigia=None, apk=None, relogio=time.monotonic, pausa=time
         return _anotar_o_ajudante(False, "não instalado", "o celular não está conectado")
     if not os.path.exists(apk):
         return _anotar_o_ajudante(False, "não instalado", "o arquivo do ajudante não está no servidor")
-    if _configuracao(alvo, DEPURACAO_POR_WIFI) != "1":
-        # Armado com ela desligada, o ajudante a ligaria na hora, e numa rede que não permite a depuração o Android
-        # mostraria o pedido de permissão no celular, por cima do que estiver na tela.
-        return _anotar_o_ajudante(False, "não instalado", "a instalação espera a Depuração por Wi-Fi ligada")
+    if _configuracao(alvo, DEPURACAO_POR_WIFI) != "1" and not ponto_de_agora_permitido(alvo):
+        # Armado com ela desligada, o ajudante a ligaria na hora: num ponto de Wi-Fi que não a permite, o Android
+        # mostraria o pedido de permissão no celular, por cima do que estiver na tela; num ponto que já a permite (o
+        # "Sempre permitir nesta rede"), ela liga sem pedido.
+        return _anotar_o_ajudante(False, "não instalado", "a instalação espera a Depuração por Wi-Fi ligada ou o "
+                                  "ponto de Wi-Fi de agora com ela permitida")
     ok, saida, toques = _instalar_vigiando(alvo, apk, vigia, relogio, pausa)
     if not ok and "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in saida:
         av._rodar("adb", "-s", alvo, "uninstall", PACOTE_DO_AJUDANTE, timeout=60)

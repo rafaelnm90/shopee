@@ -2184,9 +2184,29 @@ def test_ajudante_nao_instala_com_a_depuracao_por_wifi_desligada(cr, monkeypatch
     pedidos = _adb_do_ajudante(cr, monkeypatch, configuracoes={cr.DEPURACAO_USB: "1", cr.DEPURACAO_POR_WIFI: "0"})
     instalacao = InstalacaoFalsa(["Success\n"])
     monkeypatch.setattr("subprocess.Popen", instalacao)
+    monkeypatch.setattr(cr, "ponto_de_agora_permitido", lambda alvo: False)
     assert cr.instalar_o_ajudante(apk=str(apk), pausa=lambda s: None) == (
-        False, "não instalado: a instalação espera a Depuração por Wi-Fi ligada")
+        False, "não instalado: a instalação espera a Depuração por Wi-Fi ligada ou o ponto de Wi-Fi de agora com ela "
+               "permitida")
     assert not instalacao.feitas and not [p for p in pedidos if "broadcast" in p or "grant" in p]
+    # Num ponto que já permite a depuração (o "Sempre permitir nesta rede"), ela liga sem pedido: instala.
+    monkeypatch.setattr(cr, "ponto_de_agora_permitido", lambda alvo: True)
+    assert cr.instalar_o_ajudante(apk=str(apk), pausa=lambda s: None)[0]
+
+
+def test_ponto_de_agora_permitido_pelo_keystore(cr, monkeypatch):
+    def celular(wifi, adb):
+        return lambda *partes, timeout=0: (0, adb) if partes[-1] == "adb" else (0, wifi)
+    monkeypatch.setattr(cr.av, "_rodar", celular(WIFI, DUMPSYS_ADB))
+    assert cr.ponto_de_agora_permitido(f"{IP}:5555") is True
+    monkeypatch.setattr(cr.av, "_rodar", celular(WIFI.replace("BSSID: 02:00:00:00:00:01", "BSSID: 02:00:00:00:00:02"),
+                                                 DUMPSYS_ADB))
+    assert cr.ponto_de_agora_permitido(f"{IP}:5555") is False
+    # Sem o keystore ou sem a conexão de agora, não se sabe: a instalação espera.
+    monkeypatch.setattr(cr.av, "_rodar", celular(WIFI, "ADB MANAGER STATE (dumpsys adb):"))
+    assert cr.ponto_de_agora_permitido(f"{IP}:5555") is None
+    monkeypatch.setattr(cr.av, "_rodar", celular("sem conexão", DUMPSYS_ADB))
+    assert cr.ponto_de_agora_permitido(f"{IP}:5555") is None
 
 
 def _celular_que_roda_o_teste(cr, monkeypatch, tmp_path, ajudante_liga=True, desliga=True):
