@@ -24,6 +24,11 @@ O Android corta o pareamento 7 dias depois de feito, a não ser que a opção OP
 mais o servidor, e só parear de novo resolve. A opção fica sempre ligada (pedido do
 Rafael); o robô a lê de hora em hora (anotar_prazo) e o alertas.py avisa se ela desligar.
 
+No celular novo ou restaurado de fábrica, o Rafael faz só as 3 partes que o Android e as
+contas exigem; a cada conexão, o servidor confere e liga sozinho o resto, pelo adb e sem
+tocar na tela (preparar_o_celular, P386 1): o Manter ativado, a opção do prazo, a bateria
+sem restrição da Shopee e do Tailscale, a porta fixa e o ajudante.
+
 O código de pareamento vale só enquanto a janela dele está aberta no celular e passa
 só pelo bot: nunca vai para o log nem para o banco. No banco (chave CHAVE) ficam o
 nome do celular na rede, o endereço e a porta da conexão, o modelo e as datas.
@@ -736,6 +741,288 @@ def ajudante_agora(alvo):
     return "com a permissão" if f"{PERMISSAO_DO_AJUDANTE}: granted=true" in r[1] else "sem a permissão"
 
 
+# O celular novo ou restaurado de fábrica (P386 1, 12/12/2026): o Rafael faz só as 3 partes que o Android e as contas
+# exigem (configurar o celular e o Wi-Fi; instalar e entrar na Shopee e no Tailscale; ligar o modo desenvolvedor e a
+# Depuração por Wi-Fi e parear pelo QR do bot). O resto o servidor confere e liga sozinho a cada conexão, pelo adb e sem
+# tocar na tela (preparar_o_celular): o Manter ativado, a opção do prazo do pareamento, a bateria sem restrição da
+# Shopee e do Tailscale, a porta fixa com a Depuração USB (que o conectar já liga: fixar_a_porta) e o ajudante (o que
+# falta instalar sai pelo explorar, que tem o vigia do aviso do Play Protect: AJUDANTE_PELO_EXPLORAR). O que ele fez e o
+# que ficou com o Rafael vão ao privado (texto_do_preparo; fora do painel, avisar_o_preparo).
+# Decisão do Rafael: DECISOES.md, Shopee Vídeo.
+OPCAO_DO_MANTER_ATIVADO = "Manter ativado"
+MANTER_ATIVADO = "7"
+APPS_SEM_RESTRICAO = ((av.PACOTE_SHOPEE, "Shopee", "da Shopee"), ("com.tailscale.ipn", "Tailscale", "do Tailscale"))
+LISTA_DE_EXCECAO = re.compile(r"^(?:user|system),(?P<pacote>[\w.]+),\d+\s*$", re.MULTILINE)
+PROCESSO_DO_PREPARO = "celular: preparo"
+AJUDANTE_PELO_EXPLORAR = "ajudante:instalar; ajudante:testar"
+ITEM_DO_AJUDANTE = "Ajudante da depuração"
+# Onde o Rafael liga à mão o que o servidor não conseguiu (o caminho no Motorola).
+CAMINHOS_DO_PREPARO = {
+    OPCAO_DO_MANTER_ATIVADO: "Opções do desenvolvedor → Manter ativado",
+    OPCAO_DO_PRAZO: f"Opções do desenvolvedor → {OPCAO_DO_PRAZO}",
+    "Depuração USB": "Opções do desenvolvedor → Depuração USB",
+}
+# Fora do painel (onde o Rafael está), o aviso do preparo sai só quando algo foi ligado agora ou falta, das 8h às 22h, e
+# o mesmo aviso (os mesmos itens) só de novo depois de AVISO_DO_PREPARO_REPETE. O ajudante que falta é instalado pelo
+# bot no Horário do Robô, uma tentativa a cada TENTATIVA_DO_AJUDANTE_REPETE (ajudante_por_instalar).
+AVISO_DO_PREPARO_REPETE = timedelta(hours=24)
+HORAS_DO_AVISO_DO_PREPARO = (8, 22)
+TENTATIVA_DO_AJUDANTE_REPETE = timedelta(hours=24)
+
+
+def _item(nome, estado, detalhe=""):
+    """Um item do preparo: o nome, o estado ("ok" já estava, "agora" o servidor ligou agora, "falta") e o porquê."""
+    return {"item": nome, "estado": estado, "detalhe": detalhe}
+
+
+def _conferir_e_ligar(alvo, chave, valor, ligada):
+    """
+    Uma configuração global do Android conferida e, fora do jeito certo, ligada pelo adb e conferida de novo: "ok",
+    "agora" ou "falta" (não ligou, ou não deu para ler). ligada(texto lido) diz se ela está como deve.
+    """
+    antes = _configuracao(alvo, chave)
+    if antes is not None and ligada(antes):
+        return "ok"
+    av._rodar("adb", "-s", alvo, "shell", "settings", "put", "global", chave, valor, timeout=15)
+    depois = _configuracao(alvo, chave)
+    return "agora" if depois is not None and ligada(depois) else "falta"
+
+
+def _manter_ativado_ligado(valor):
+    """O Manter ativado está ligado? 0 ou vazio é desligado; os outros números, os carregadores em que a tela fica."""
+    return valor.isdigit() and int(valor) > 0
+
+
+def _sem_prazo(valor):
+    """A opção do prazo do pareamento está ligada (o prazo 0 ou menos, sem corte)? Vazio é o prazo de 7 dias."""
+    return bool(re.fullmatch(r"-?\d+", valor)) and int(valor) <= 0
+
+
+def _app_instalado(alvo, pacote):
+    """O app está instalado no celular? None sem a resposta do adb. Só lê."""
+    r = av._rodar("adb", "-s", alvo, "shell", "pm", "path", pacote, timeout=20)
+    if r is None:
+        return None
+    if "package:" in (r[1] or ""):
+        return True
+    return False if r[0] in (0, 1) and not (r[1] or "").strip() else None
+
+
+def bateria_sem_restricao(alvo, pacote):
+    """
+    O app com a bateria "Sem restrições" (Configurações → Apps → o app → Bateria): na lista de exceção da economia de
+    bateria do Android (o deviceidle) e sem o bloqueio do uso em segundo plano (o RUN_ANY_IN_BACKGROUND do appops). None
+    sem a leitura. Só lê.
+    """
+    lista = av._rodar("adb", "-s", alvo, "shell", "dumpsys", "deviceidle", "whitelist", timeout=20)
+    uso = av._rodar("adb", "-s", alvo, "shell", "cmd", "appops", "get", pacote, "RUN_ANY_IN_BACKGROUND", timeout=20)
+    if not av._ok(lista) or not av._ok(uso):
+        return None
+    na_lista = pacote in {achado.group("pacote") for achado in LISTA_DE_EXCECAO.finditer(lista[1])}
+    bloqueado = any(palavra in uso[1].lower() for palavra in ("ignore", "deny"))
+    return na_lista and not bloqueado
+
+
+def _ligar_a_bateria(alvo, pacote):
+    """A bateria sem restrição do app, ligada pelo adb e conferida: "ok", "agora" ou "falta"."""
+    if bateria_sem_restricao(alvo, pacote):
+        return "ok"
+    av._rodar("adb", "-s", alvo, "shell", "cmd", "deviceidle", "whitelist", f"+{pacote}", timeout=20)
+    av._rodar("adb", "-s", alvo, "shell", "cmd", "appops", "set", pacote, "RUN_ANY_IN_BACKGROUND", "allow",
+              timeout=20)
+    return "agora" if bateria_sem_restricao(alvo, pacote) else "falta"
+
+
+def _itens_da_porta_fixa(dados, alvo):
+    """A porta fixa e a Depuração USB (P382 1): o conectar já as liga; aqui a USB desligada é ligada de novo."""
+    if dados.get("porta") != PORTA_FIXA:
+        detalhe = ("não abriu; o servidor tenta de novo numa reconexão depois de 24 h"
+                   if dados.get("porta_fixa_falhou_em") else "o servidor a abre na próxima conexão")
+        return [_item("Porta fixa", "falta", detalhe)]
+    if _configuracao(alvo, DEPURACAO_USB) == "1":
+        usb = "ok"
+    else:
+        usb = {"ligada agora": "agora", "já ligada": "ok"}.get(ligar_a_depuracao_usb(dados.get("ip")), "falta")
+    return [_item("Porta fixa", "ok"), _item("Depuração USB", usb)]
+
+
+def _item_do_ajudante(alvo):
+    """O ajudante (P383 1): o instalado sem a permissão ganha a permissão e é armado aqui; o que falta, o explorar instala."""
+    estado = ajudante_agora(alvo)
+    if estado == "sem a permissão":
+        av._rodar("adb", "-s", alvo, "shell", "pm", "grant", PACOTE_DO_AJUDANTE, PERMISSAO_DO_AJUDANTE, timeout=30)
+        if ajudante_com_a_permissao(alvo):
+            armar_o_ajudante(alvo)
+            return _item(ITEM_DO_AJUDANTE, "agora", "a permissão dada agora")
+        return _item(ITEM_DO_AJUDANTE, "falta", "o Android não deu a permissão de mudar a configuração")
+    if estado == "com a permissão":
+        return _item(ITEM_DO_AJUDANTE, "ok")
+    if estado == "não instalado":
+        if os.path.exists(ARQUIVO_DO_AJUDANTE):
+            return _item(ITEM_DO_AJUDANTE, "falta", "não instalado; o servidor o instala pelo explorar")
+        return _item(ITEM_DO_AJUDANTE, "falta", "não instalado, e o arquivo dele não está no servidor")
+    return _item(ITEM_DO_AJUDANTE, "falta", "não lido")
+
+
+def preparar_o_celular(alvo=None):
+    """
+    O preparo do celular a cada conexão (P386 1): confere e liga pelo adb, sem tocar na tela, o Manter ativado, a opção
+    do prazo do pareamento, a bateria sem restrição da Shopee e do Tailscale, a Depuração USB e a permissão do ajudante
+    instalado, e diz como estão a porta fixa e o ajudante. O ajudante que falta instalar não é instalado aqui: a
+    instalação precisa do vigia do aviso do Play Protect, que só o explorar tem (AJUDANTE_PELO_EXPLORAR). Guarda o
+    resultado no banco (preparo, com ajudante_falta) e anota no registro, só com palavras fixas. None sem o celular.
+    """
+    alvo = alvo or endereco()
+    if not alvo or shutil.which("adb") is None or not conectado():
+        return None
+    itens = [_item(OPCAO_DO_MANTER_ATIVADO, _conferir_e_ligar(alvo, CONFIG_DA_TELA_ACESA, MANTER_ATIVADO,
+                                                              _manter_ativado_ligado)),
+             _item(OPCAO_DO_PRAZO, _conferir_e_ligar(alvo, CONFIG_DO_PRAZO, "0", _sem_prazo))]
+    for pacote, nome, de in APPS_SEM_RESTRICAO:
+        rotulo = f"Bateria sem restrição {de}"
+        if _app_instalado(alvo, pacote) is False:
+            itens.append(_item(rotulo, "falta", f"o app {de.split()[-1]} não está instalado"))
+        else:
+            itens.append(_item(rotulo, _ligar_a_bateria(alvo, pacote)))
+    itens += _itens_da_porta_fixa(ler(), alvo)
+    ajudante = _item_do_ajudante(alvo)
+    itens.append(ajudante)
+    relatorio = {"em": _agora(), "itens": itens,
+                 "ajudante_falta": ajudante["detalhe"].endswith("o servidor o instala pelo explorar")}
+    _gravar(preparo=relatorio)
+    agora_ligados = [i["item"] for i in itens if i["estado"] == "agora"]
+    faltando = [i["item"] for i in itens if i["estado"] == "falta"]
+    detalhe = f"{len(agora_ligados)} ligado(s) agora; faltando: {', '.join(faltando) or 'nada'}"
+    registro_processos.registrar("shopee_video", PROCESSO_DO_PREPARO, "falta algo" if faltando else "tudo pronto",
+                                 detalhe, ok=not faltando)
+    return relatorio
+
+
+def _o_que_fica_com_ele(item):
+    """O que o Rafael faz no item que ficou faltando, em palavras simples; "" quando o servidor resolve sozinho."""
+    nome, detalhe = item["item"], item["detalhe"]
+    if nome.startswith("Bateria sem restrição"):
+        app = nome.split()[-1]
+        if "não está instalado" in detalhe:
+            return f"instalar o {app} e entrar nele"
+        return f"ligar à mão: Configurações → Apps → {app} → Bateria → Sem restrições"
+    if nome in CAMINHOS_DO_PREPARO:
+        return f"ligar à mão: {CAMINHOS_DO_PREPARO[nome]}"
+    if nome == ITEM_DO_AJUDANTE and "arquivo" in detalhe:
+        return "nada: o Claude refaz o arquivo do ajudante pelo android.yml"
+    return ""
+
+
+def texto_do_preparo(relatorio, cabecalho="🧰 <b>Celular do robô: o preparo da conexão</b> (P386 1)"):
+    """
+    O aviso do preparo (P386 1), em HTML: um ✅ em cada item pronto (o que o servidor ligou agora diz isso), um ⚠️ no
+    que falta, com o porquê, e, no fim, o que fica com o Rafael (ou que está tudo pronto).
+    """
+    from html import escape
+    linhas = [cabecalho, ""]
+    for item in relatorio.get("itens") or []:
+        marca = "⚠️" if item["estado"] == "falta" else "✅"
+        agora = " (liguei agora)" if item["estado"] == "agora" and not item["detalhe"] else ""
+        detalhe = f": {escape(item['detalhe'])}" if item["detalhe"] else ""
+        linhas.append(f"{marca} {escape(item['item'])}{agora}{detalhe}")
+    com_ele = [f"• {escape(acao)}" for acao in (_o_que_fica_com_ele(i) for i in relatorio.get("itens") or []
+                                                 if i["estado"] == "falta") if acao]
+    if com_ele:
+        linhas += ["", "<b>Fica com você:</b>", *com_ele]
+    elif any(i["estado"] == "falta" for i in relatorio.get("itens") or []):
+        linhas += ["", "O que falta o servidor resolve sozinho; nada fica com você."]
+    else:
+        linhas += ["", "Tudo pronto: o robô consegue usar o celular."]
+    return "\n".join(linhas)
+
+
+def _hora_do_banco(texto):
+    try:
+        return datetime.strptime(texto or "", "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+
+
+def avisar_o_preparo(relatorio, agora=None, mandar=None):
+    """
+    O aviso do preparo numa conexão fora do painel (P386 1): só quando algo foi ligado agora ou falta, das 8h às 22h, e
+    o mesmo aviso (os mesmos itens) só de novo depois de AVISO_DO_PREPARO_REPETE. mandar(texto) manda ao privado (o
+    avisar_rafael). Devolve True se mandou.
+    """
+    mudou = sorted((i["item"], i["estado"]) for i in (relatorio or {}).get("itens") or [] if i["estado"] != "ok")
+    agora = agora or datetime.now(fuso_horario)
+    if not mudou or not HORAS_DO_AVISO_DO_PREPARO[0] <= agora.hour < HORAS_DO_AVISO_DO_PREPARO[1]:
+        return False
+    assinatura = json.dumps(mudou, ensure_ascii=False)
+    ultimo = ler().get("preparo_avisado") or {}
+    quando = _hora_do_banco(ultimo.get("em"))
+    if ultimo.get("assinatura") == assinatura and quando and \
+            agora.replace(tzinfo=None) - quando < AVISO_DO_PREPARO_REPETE:
+        return False
+    ok = (mandar or mandar_html)(texto_do_preparo(relatorio))
+    if ok:
+        _gravar(preparo_avisado={"assinatura": assinatura, "em": agora.strftime("%Y-%m-%d %H:%M:%S")})
+    return ok
+
+
+def mandar_html(texto):
+    """Manda o texto em HTML ao privado do Rafael (o avisar_rafael). True se o Telegram aceitou; nunca levanta."""
+    try:
+        import avisar_rafael
+        return bool(avisar_rafael.mandar_texto(texto, html=True))
+    except Exception:
+        return False
+
+
+def marcar_o_ajudante_instalado(relatorio):
+    """
+    O relatório do preparo feito logo depois de o explorar instalar e testar o ajudante: o item dele diz "instalado
+    agora", com o resultado do teste (P383 1); com o teste que falhou, fica como falta. Devolve o relatório.
+    """
+    teste = ler().get("ajudante_teste") or {}
+    for item in relatorio.get("itens") or []:
+        if item["item"] != ITEM_DO_AJUDANTE or item["estado"] == "falta":
+            continue
+        if teste.get("resultado") == "teste ok":
+            item.update(estado="agora", detalhe="instalado e testado agora: ele liga a Depuração por Wi-Fi sozinho")
+        else:
+            resultado = teste.get("resultado") or "sem o resultado"
+            item.update(estado="falta", detalhe=f"instalado, mas o teste não passou ({resultado}); o Claude vê o porquê")
+    return relatorio
+
+
+def preparar_depois_da_conexao(avisar=True):
+    """
+    O preparo (P386 1) depois de uma conexão que o reconectar_sozinho refez: um erro aqui nunca derruba a conexão. Com
+    avisar, o aviso de fora do painel (avisar_o_preparo). Devolve o relatório, ou None.
+    """
+    try:
+        relatorio = preparar_o_celular()
+        if avisar and relatorio:
+            avisar_o_preparo(relatorio)
+        return relatorio
+    except Exception as e:
+        registro_processos.registrar("shopee_video", PROCESSO_DO_PREPARO, "não rodou", type(e).__name__, ok=False)
+        return None
+
+
+def ajudante_por_instalar(agora=None):
+    """
+    O ajudante falta (o último preparo o viu faltando, com o arquivo no servidor) e a última tentativa de instalá-lo
+    pelo explorar passou de TENTATIVA_DO_AJUDANTE_REPETE? Só lê o banco.
+    """
+    dados = ler()
+    if not (dados.get("preparo") or {}).get("ajudante_falta"):
+        return False
+    tentou = _hora_do_banco(dados.get("ajudante_tentado_em"))
+    agora = (agora or datetime.now(fuso_horario)).replace(tzinfo=None)
+    return tentou is None or agora - tentou >= TENTATIVA_DO_AJUDANTE_REPETE
+
+
+def anotar_a_tentativa_do_ajudante(agora=None):
+    """Guarda a hora da tentativa de instalar o ajudante pelo explorar (ajudante_por_instalar)."""
+    _gravar(ajudante_tentado_em=(agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S"))
+
 def endereco():
     """O "ip:porta" do adb do celular, se já conectou uma vez; None se não."""
     dados = ler()
@@ -958,7 +1245,7 @@ def pareando_agora():
     return (ler().get("pareando_ate") or "") > _agora()
 
 
-def reconectar_sozinho():
+def reconectar_sozinho(preparar=True, avisar=True):
     """
     Reconecta sem o Rafael mandar a porta: primeiro a porta guardada, refazendo a conexão
     do adb (ela pode ficar presa com o celular e a depuração ligados); se não der, procura
@@ -967,7 +1254,9 @@ def reconectar_sozinho():
     celular travado (adb_do_celular_responde: aí só reiniciar o celular resolve) impedem.
     (True, modelo) ou (False, motivo em palavras simples, que diz se a porta da depuração
     respondia e se é preciso parear de novo: pede_pareamento). Na volta, anota por que o
-    celular tinha saído (anotar_motivo_da_queda).
+    celular tinha saído (anotar_motivo_da_queda) e, com preparar, confere e liga o que faltar
+    no celular (preparar_depois_da_conexao, P386 1; avisar: o aviso de fora do painel).
+    O painel prepara do jeito dele (preparar=False), com o aviso na conversa.
     Decisão do Rafael: DECISOES.md, Shopee Vídeo.
     """
     if conectado():
@@ -990,6 +1279,8 @@ def reconectar_sozinho():
     if ok:
         anotar_motivo_da_queda(visto_em, mesma_porta, na_porta_fixa=porta_antes == PORTA_FIXA)
         _gravar(falha="", falha_em="")
+        if preparar:
+            preparar_depois_da_conexao(avisar)
     else:
         # O porquê da última reconexão que falhou (o motivo em palavras simples, sem o endereço)
         # fica para o estado do android.yml e para o alertas.py: na suspensão o robô não pausa sem

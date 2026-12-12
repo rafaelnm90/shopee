@@ -124,7 +124,7 @@ def test_botao_antigo_do_teclado_ainda_pausa_o_assistente(bm, Msg, Est):
 
 def test_pausa_do_robo_automatico_e_separada_e_o_botao_troca(bm, Msg, Est, monkeypatch):
     sv, est = _painel(bm), Est()
-    monkeypatch.setattr(sv.celular_robo, "reconectar_sozinho", lambda: (True, "moto g(100)"))
+    monkeypatch.setattr(sv.celular_robo, "reconectar_sozinho", lambda **_k: (True, "moto g(100)"))
     config = sv.ler_config()
     assert "Retomar Postagem ▶️" in _textos(sv.teclado_robo(config))           # os dois começam pausados
     assert "Retomar Assistente ▶️" in _textos(sv.teclado_assistente(config))
@@ -263,7 +263,7 @@ def test_retomar_diz_o_que_ficou_para_tras_e_como_volta(bm, Msg, Est, monkeypatc
     from datetime import datetime
     from fuso import fuso_horario
     sv = _painel(bm)
-    monkeypatch.setattr(sv.celular_robo, "reconectar_sozinho", lambda: (True, "moto g(100)"))
+    monkeypatch.setattr(sv.celular_robo, "reconectar_sozinho", lambda **_k: (True, "moto g(100)"))
     sv.alterar_config(robo_pausado=True, robo_pausa_motivo="celular desconectado", robo_inicio=0, robo_fim=24)
     hoje = datetime.now(fuso_horario).strftime("%Y-%m-%d")
     sv.robo.db.salvar_config(sv.robo.CHAVE_DIA, {"data": hoje, "horarios": ["00:00"] * 3, "feitos": 0})
@@ -278,7 +278,7 @@ def test_retomar_diz_o_que_ficou_para_tras_e_como_volta(bm, Msg, Est, monkeypatc
 def test_retomar_depois_do_celular_desconectado_diz_celular_de_volta(bm, Msg, Est, monkeypatch):
     # P205 1: os alertas do 🚨 CELULAR DESCONECTADO param no Retomar Postagem ▶️, com o ✅ CELULAR DE VOLTA.
     sv = _painel(bm)
-    monkeypatch.setattr(sv.celular_robo, "reconectar_sozinho", lambda: (True, "moto g(100)"))
+    monkeypatch.setattr(sv.celular_robo, "reconectar_sozinho", lambda **_k: (True, "moto g(100)"))
     sv.alterar_config(robo_pausado=True, robo_pausa_motivo="celular desconectado", robo_inicio=0, robo_fim=24)
     sv.robo.gravar_estado(alerta_desconectado={"motivo": "x", "em": "2026-10-22 09:00:00", "id": 7})
     msg = Msg("Confirmar Retomada ✅")
@@ -364,7 +364,7 @@ def test_a_pausa_no_meio_do_curso_volta_sozinha_no_fim(bm, Msg, Est, monkeypatch
 def test_reconectar_acha_a_porta_sozinho_antes_de_pedir(bm, Msg, Est, monkeypatch):
     sv = _painel(bm)
     monkeypatch.setattr(sv.celular_robo, "ler", lambda: {"pareado_em": "2026-10-17 10:00:00", "ip": "100.1.2.3"})
-    monkeypatch.setattr(sv.celular_robo, "reconectar_sozinho", lambda: (True, "motorola moto g(100), Android 12"))
+    monkeypatch.setattr(sv.celular_robo, "reconectar_sozinho", lambda **_k: (True, "motorola moto g(100), Android 12"))
 
     async def texto_celular():
         return "📱 Celular do Robô"
@@ -2364,7 +2364,7 @@ def test_retomar_diz_os_horarios_fechados_pelo_assistente_e_os_sem_postei(bm, Ms
     from datetime import datetime
     from fuso import fuso_horario
     sv = _painel(bm)
-    monkeypatch.setattr(sv.celular_robo, "reconectar_sozinho", lambda: (True, "moto g(100)"))
+    monkeypatch.setattr(sv.celular_robo, "reconectar_sozinho", lambda **_k: (True, "moto g(100)"))
     sv.alterar_config(robo_pausado=True, robo_pausa_motivo="celular desconectado", robo_inicio=0, robo_fim=24)
     agora = datetime.now(fuso_horario)
     sv.robo.db.salvar_config(sv.robo.CHAVE_DIA, {"data": agora.strftime("%Y-%m-%d"), "horarios": ["00:00"] * 3,
