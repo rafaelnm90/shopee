@@ -1074,7 +1074,7 @@ COLUNAS = ("id", "id_video", "criado_em", "estado", "arquivo", "print", "link", 
            "falhas_ao_postar", "outras_capas", "recusadas", "outra_cor", "tirar", "trocado", "comentarios_proprios",
            "achado", "cor", "itens_do_video", "busca_do_link", "postar_agora_em", "letras", "valor", "edicao",
            "nova_versao", "versao_de", "no_app_em", "segundos_da_foto", "video_ia", "aprovado_por", "anuncios",
-           "assinatura", "narracao", "em_uso")
+           "assinatura", "narracao", "em_uso", "abertura")
 # Colunas que vieram depois da tabela: entram nas tabelas antigas sem perder nada.
 # rotulo_ia: vazio = o rótulo de IA desligado; com texto = ligado, e o texto é o que a IA viu.
 # mais_produtos: os produtos anexados além do do link (P59), [{nome, link, endereco}], na ordem do post.
@@ -1142,11 +1142,16 @@ COLUNAS = ("id", "id_video", "criado_em", "estado", "arquivo", "print", "link", 
 # em_uso: se o vídeo mostra o produto em uso ("1") ou parado ("0"), pela IA, no mesmo pedido do título
 # (assistente.marca_do_em_uso); vazio sem a resposta dela e nos de antes. A análise de segunda compara as vendas dos
 # dois tipos (posts_pelo_em_uso, P374 1).
+# abertura: a vez do vídeo na medição da frase do começo (P390 1): "formula" (abriu com "Achei na Shopee" ou "POV:
+# você") ou "hoje" (com a frase de curiosidade ou emoção de hoje); vazia no vídeo que ficou fora da medição (o de IA, a
+# frase fora da fórmula ou que não apareceu) e nos de antes. O checkup compara as visualizações pelos dois
+# (visualizacoes_shopee_video.comparar_a_abertura).
 COLUNAS_NOVAS = ("fonte", "conferencia", "rotulo_ia", "mais_produtos", "itens", "capas", "chamada", "marca", "vistas",
                  "links_dos_produtos", "falhas_ao_postar", "outras_capas", "recusadas", "outra_cor", "tirar",
                  "trocado", "comentarios_proprios", "achado", "cor", "itens_do_video", "busca_do_link",
                  "postar_agora_em", "letras", "valor", "edicao", "nova_versao", "versao_de", "no_app_em",
-                 "segundos_da_foto", "video_ia", "aprovado_por", "anuncios", "assinatura", "narracao", "em_uso")
+                 "segundos_da_foto", "video_ia", "aprovado_por", "anuncios", "assinatura", "narracao", "em_uso",
+                 "abertura")
 
 
 def _criar_tabela(con):
@@ -8236,7 +8241,7 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
               chamada="1" if edicao_video.COM_A_CHAMADA in (como or "") else "", cor=edicao.get("cor", ""),
               letras=edicao.get("letras", ""), edicao=edicao.get("guardado") or {},
               segundos_da_foto=segundos_da_foto(edicao), narracao=edicao.get("narracao", ""),
-              em_uso=assistente.marca_do_em_uso(textos))
+              em_uso=assistente.marca_do_em_uso(textos), abertura=edicao.get("abertura", ""))
     ir_ao_perfil(d)
 
     # O vídeo na galeria com um nome só dele: o mais novo da galeria é o que vai no rascunho.
@@ -8403,6 +8408,9 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
     # O vídeo em que alguém fala por cima de uma música que abafa a fala vai com a fala separada; com alguém cantando,
     # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original.
     som_refeito = None
+    # Metade dos vídeos da fonte abre com a frase na fórmula ("Achei na Shopee" ou "POV: você"), e a outra metade com a
+    # de hoje, um e outro, medindo (P390 1); o vídeo de IA fica de fora, com as medições dele.
+    medir = narrar and not alcool and not video.get("video_ia")
     if narrar and not alcool and not video.get("video_ia"):
         caminho = os.path.splitext(copia)[0] + "_narrado.mp4"
         vez = narracao.narrar_para_postar(video["arquivo"], anuncio.get("nome", ""), caminho)
@@ -8420,7 +8428,8 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
                                                                 outras_fotos=trocam, rotulo_de_ia=rotulo_de_ia,
                                                                 anotar=edicao,
                                                                 **({"musica_no_lugar": True} if unboxing else {}),
-                                                                **({"cupom": cupom} if cupom else {}))
+                                                                **({"cupom": cupom} if cupom else {}),
+                                                                **({"medir_a_abertura": True} if medir else {}))
         # Com o Editor 1 o vídeo vai, mas conta como falha: o checkup mostra por que o Editor 2 não saiu.
         so_com_o_editor_1 = como.startswith(edicao_video.SO_COM_O_EDITOR_1)
         registro_processos.registrar(REGISTRO, PROCESSO_DA_EDICAO, "vídeo de lado" if motivo else como,

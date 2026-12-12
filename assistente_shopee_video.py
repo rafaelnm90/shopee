@@ -1337,7 +1337,9 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     Com narrar=True (o vídeo do Rafael; no grupo dos amigos, não), o vídeo sem fala, na vez da voz, vai com a narração
     por voz de IA (P355 1: narracao_shopee_video.narrar_para_postar), e anotar (dict) recebe em "narracao" a vez dele;
     e o vídeo em que alguém fala por cima de uma música que abafa a fala, sem ninguém cantando, vai com a fala separada
-    e a música bem baixa (P371 1: separacao_shopee_video.separar_para_postar).
+    e a música bem baixa (P371 1: separacao_shopee_video.separar_para_postar); e a frase do começo vai na fórmula
+    ("Achei na Shopee" ou "POV: você") num vídeo e na de hoje no seguinte (P390 1: edicao_video.editar_para_postar com
+    medir_a_abertura).
     Anota no registro como saiu e devolve "" quando deu certo, ou o motivo
     fixo. O edicao_video importa este módulo: o import fica aqui dentro.
     """
@@ -1365,9 +1367,13 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
             if separacao.separar_para_postar(video["arquivo"], caminho) == separacao.SEPARADO:
                 som_refeito = caminho
     try:
+        # Metade dos vídeos do Rafael abre com a frase na fórmula ("Achei na Shopee" ou "POV: você"), e a outra metade
+        # com a de hoje, um e outro (P390 1); os do grupo dos amigos ficam de fora.
         motivo, como, detalhe = edicao_video.editar_para_postar(som_refeito or video["arquivo"], foto, destino,
                                                                 produto.get("nome", ""), avisos=avisos,
-                                                                **({"cupom": cupom} if cupom else {}))
+                                                                **({"cupom": cupom} if cupom else {}),
+                                                                **({"medir_a_abertura": True}
+                                                                   if narrar and not avisos else {}))
     finally:
         if som_refeito:
             try:

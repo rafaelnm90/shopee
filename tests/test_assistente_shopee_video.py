@@ -456,7 +456,7 @@ def _com_edicao(monkeypatch, conteudos, ias, editados=None):
 
     editados = [] if editados is None else editados
 
-    def editar_para_postar(video, foto, destino, produto="", avisos=False):
+    def editar_para_postar(video, foto, destino, produto="", avisos=False, **_opcoes):
         editados.append((foto, produto, avisos))
         if not foto:
             return "a foto do anúncio não veio", edicao_video.SO_COM_O_EDITOR_1, ""
@@ -512,7 +512,7 @@ def test_sem_o_editor_2_o_assistente_manda_com_o_editor_1_e_o_registro_anota(mon
     conteudos, ias = [], []
     bot = _com_edicao(monkeypatch, conteudos, ias)
 
-    def editar_para_postar(video, foto, destino, produto="", avisos=False):
+    def editar_para_postar(video, foto, destino, produto="", avisos=False, **_opcoes):
         with open(destino, "wb") as arquivo:
             arquivo.write(b"editor 1")
         return "", edicao_video.SO_COM_O_EDITOR_1, "o Editor 2 não saiu: o ffmpeg falhou"
@@ -1206,7 +1206,7 @@ def test_o_video_sem_fala_do_rafael_vai_narrado_e_os_passos_lembram_do_rotulo_de
     import edicao_video
     import postador_shopee_video as ps
     db.salvar_config("shopee_video", {"edicao_ligada": True})
-    narrados, editados = [], []
+    narrados, editados, medidos = [], [], []
 
     def narrar_para_postar(video, nome, destino):
         narrados.append((video, nome))
@@ -1214,7 +1214,8 @@ def test_o_video_sem_fala_do_rafael_vai_narrado_e_os_passos_lembram_do_rotulo_de
             arquivo.write(b"narrado")
         return asv.narracao.COM_A_VOZ
 
-    def editar_para_postar(video, foto, destino, produto="", avisos=False):
+    def editar_para_postar(video, foto, destino, produto="", avisos=False, medir_a_abertura=False, **_opcoes):
+        medidos.append(medir_a_abertura)
         conteudo = None
         if os.path.exists(video):
             with open(video, "rb") as arquivo:
@@ -1255,6 +1256,8 @@ def test_o_video_sem_fala_do_rafael_vai_narrado_e_os_passos_lembram_do_rotulo_de
     assert len(narrados) == 1 and editados[-1][0] == "archive/velho.mp4"
     assert "Rótulo de conteúdo gerado por IA" not in bot.envios[-1]["conteudo"]
     assert "Rótulo de conteúdo gerado por IA" not in asv.montar_mensagem(TEXTOS, [], "https://s.shopee.com.br/abc")
+    # A frase do começo na fórmula (P390 1): o vídeo do Rafael entra na medição, e o do grupo dos amigos, não.
+    assert medidos == [True, False]
 
 
 def test_o_video_do_rafael_com_alguem_falando_e_a_musica_abafando_vai_separado(monkeypatch):
@@ -1273,7 +1276,7 @@ def test_o_video_do_rafael_com_alguem_falando_e_a_musica_abafando_vai_separado(m
             arquivo.write(b"separado")
         return asv.separacao.SEPARADO
 
-    def editar_para_postar(video, foto, destino, produto="", avisos=False):
+    def editar_para_postar(video, foto, destino, produto="", avisos=False, **_opcoes):
         conteudo = None
         if os.path.exists(video):
             with open(video, "rb") as arquivo:
@@ -1345,7 +1348,7 @@ def test_assistente_e_grupo_dos_amigos_com_o_cupom_do_video_na_chamada_e_no_come
         return [{"nome": "Garrafa", "preco": 19.9, "comissao": 8.0, "imagem": "https://cf.shopee.com.br/g",
                  "item": item}], link
 
-    def editar_para_postar(video, foto, destino, produto="", avisos=False, cupom=""):
+    def editar_para_postar(video, foto, destino, produto="", avisos=False, cupom="", **_opcoes):
         edicoes.append(cupom)
         with open(destino, "wb") as arquivo:
             arquivo.write(b"editado")
