@@ -1685,6 +1685,11 @@ ESPACO_DA_AULA = 160
 # curso de mentira do mesmo tamanho).
 VOLTAS_DA_LISTA = 1000
 ESPERA_DO_MODULO = 1.5
+# O botão do módulo só é tocado parado: no mesmo lugar em duas leituras seguidas da tela, com ESPERA_DO_TOQUE_PARADO
+# entre elas. Em 12/12/2026, às 15:00, a leitura da lista do curso 7 pelo explorar terminou numa aula do módulo de
+# mentorias, aberta sem querer, e desistiu com a página trocando de aula três vezes (PAGINA_TROCADA): o site rola a
+# caixa da lista sozinho depois de abrir um módulo, e o toque feito no lugar da leitura de antes caía em outra linha.
+ESPERA_DO_TOQUE_PARADO = 1
 # A duração da linha da aula só aparece com a linha dentro da caixa da lista: o site a põe quando a linha passa pela
 # parte da caixa que se vê (às vezes um instante depois), e ela fica com o módulo aberto. A linha fora da caixa, por
 # cima ou por baixo, vem sem a duração que tem (em 24/11/2026, aberto um módulo do curso 4, o site rolou a caixa até a
@@ -1915,6 +1920,11 @@ def _aula_da_lista(modulo, aula, conferida=True):
     return entrada
 
 
+def _parado(botao, parado):
+    """O botão do módulo está no mesmo lugar da leitura de antes (parado: o nome e o lugar dele)? (ESPERA_DO_TOQUE_PARADO)"""
+    return parado == (botao["nome"], tuple(botao["caixa"]))
+
+
 def ler_a_lista(d, pausa=None, ao_comecar=None):
     """
     A lista das aulas do curso aberto no Chrome, pela aba Módulos: ([{"modulo", "nome", "segundos"}], "") com os
@@ -1938,6 +1948,8 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
     relidas, releituras, desistidas = set(), 0, set()
     # faltavam: as aulas por cima da caixa na última volta dela; sem_avanco: as voltas seguidas sem trazer nenhuma.
     faltavam, sem_avanco = None, 0
+    # parado: o botão do módulo (o nome e o lugar) que esperava a leitura seguinte para o toque (ESPERA_DO_TOQUE_PARADO).
+    parado = None
     for _ in range(VOLTAS_DA_LISTA):
         tela = _fechar_a_folha_do_chrome(d, pausa)
         seguinte = nome_no_proximo(tela)
@@ -1953,7 +1965,7 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
             modulos, tocados, antes, sem_a_lista, abas_tocadas = [], set(), None, 0, 0
             esperado, subidas = None, 0
             relidas, releituras, desistidas = set(), 0, set()
-            faltavam, sem_avanco = None, 0
+            faltavam, sem_avanco, parado = None, 0, None
             pausa(ESPERA_DA_PAGINA_NOVA)
             continue
         pagina = pagina or seguinte
@@ -2038,9 +2050,14 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
                 modulos.append({"nome": novo["nome"], "aulas": []})
                 continue
             if espaco and _tocavel(tela, novo["caixa"]) and _na_janela(caixa, novo["caixa"]):
+                if not _parado(novo, parado):
+                    # A tela é lida de novo antes do toque: o site pode estar rolando a caixa da lista.
+                    parado = (novo["nome"], tuple(novo["caixa"]))
+                    pausa(ESPERA_DO_TOQUE_PARADO)
+                    continue
                 d.click(*_centro(novo["caixa"]))
                 tocados.add(novo["nome"])
-                esperado, subidas = novo["nome"], 0
+                esperado, subidas, parado = novo["nome"], 0, None
                 pausa(ESPERA_DO_MODULO)
                 continue
         marca = [(item["tipo"], item["nome"], item["caixa"]) for item in itens]
@@ -2053,10 +2070,15 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
                 continue
             if novo and _tocavel(tela, novo["caixa"]) and _na_janela(caixa, novo["caixa"]):
                 # O último módulo, no fim da página, sem lugar embaixo para as aulas (o curso 6, em 24/11/2026): sem
-                # aula à vista, ele está fechado (aberto, as aulas dele alongariam a página) e é tocado uma vez.
+                # aula à vista, ele está fechado (aberto, as aulas dele alongariam a página) e é tocado uma vez,
+                # parado (ESPERA_DO_TOQUE_PARADO).
+                if not _parado(novo, parado):
+                    parado = (novo["nome"], tuple(novo["caixa"]))
+                    pausa(ESPERA_DO_TOQUE_PARADO)
+                    continue
                 d.click(*_centro(novo["caixa"]))
                 tocados.add(novo["nome"])
-                esperado, subidas = novo["nome"], 0
+                esperado, subidas, parado = novo["nome"], 0, None
                 pausa(ESPERA_DO_MODULO)
                 antes = None
                 continue
@@ -2810,8 +2832,12 @@ def _gravar_no_explorar(d, posicao, numero, pausa):
 def _lista_no_explorar(d, posicao, pausa):
     """
     O passo curso:lista:N: o curso N aberto pelo endereço guardado (a aula em que o site parou), o que tocar pausado, e
-    a lista das aulas lida da aba Módulos e guardada no mapa, só com ela inteira. O log diz só números.
+    a lista das aulas lida da aba Módulos e guardada no mapa, só com ela inteira. O log diz só números. O caso da lista
+    que não foi lida leva as últimas ações no celular, com a tela de antes de cada uma (casos_robo.com_historico): o
+    toque que abriu uma aula sem querer (12/12/2026) aparece nele.
     """
+    import casos_robo
+    d = casos_robo.com_historico(d)
     aulas = (mapa_das_aulas()["cursos"].get(str(posicao)) or {}).get("aulas") or []
     if not aulas:
         return False, f"o curso {posicao} ainda não tem a 1ª aula no mapa"
@@ -3805,6 +3831,17 @@ ROTULOS_DO_ACEITAR = ("Aceitar todos", "Aceitar tudo", "Aceitar cookies", "Aceit
 ROTULOS_DO_AGORA_NAO = ("agora não", "not now")
 PALAVRA_APP = re.compile(r"\b(?:apps?|aplicativos?)\b", re.I)
 AVISOS_POR_LINK = 3
+# A propaganda do app que a leitura da tela não vê, só a foto (a do site de mapas mentais da aula 325 do curso 7, em
+# 12/12/2026: "É melhor com o aplicativo", com o Baixar e o Continuar, por cima do mapa que acabava de carregar): na
+# foto da tela, a palavra app (ou aplicativo) e uma linha só com o botão de baixar ou abrir o app (BOTOES_DO_APP). Ela
+# sai pela linha só com o Continuar dela, a volta ao site (ROTULOS_DO_CONTINUAR), tocada no meio da linha lida na
+# foto: o fechar que ela tem (P305 1). O botão do app nunca é tocado, e, sem o Continuar, nada é tocado.
+BOTOES_DO_APP = ("baixar", "baixar o app", "baixar o aplicativo", "instalar", "instalar o app", "download", "install",
+                 "get the app", "abrir o app", "abrir no app", "usar o app", "open app", "open in app")
+ROTULOS_DO_CONTINUAR = ("continuar", "continuar no navegador", "continuar no site", "continue", "continue in browser",
+                        "agora não", "not now")
+CONTINUAR_PELA_FOTO = "Continuar (lido na foto)"
+PROPAGANDA_POR_CIMA = "a propaganda do app por cima do mapa mental, só na foto e sem o Continuar: nada tocado"
 
 
 def avisos_que_tampam(xml):
@@ -3849,6 +3886,82 @@ def _fechar_os_avisos(d, tela, pausa):
         pausa(PASSO_DA_ESPERA)
         tela = d.dump_hierarchy()
     return tela, fechados
+
+
+def linhas_do_tsv(tsv):
+    """
+    As linhas da saída em tsv do leitor (as palavras de cada linha juntas), com o meio de cada uma de volta no tamanho
+    da foto (o leitor lê a foto AUMENTO_PARA_LER vezes maior): [(texto, (x, y))].
+    """
+    linhas = {}
+    for registro in (tsv or "").splitlines()[1:]:
+        campos = registro.split("\t")
+        if len(campos) < 12 or campos[0] != "5" or not campos[11].strip():
+            continue
+        try:
+            chave = tuple(int(campo) for campo in campos[1:5])
+            x, y, largura, altura = (int(campo) for campo in campos[6:10])
+        except ValueError:
+            continue
+        palavras, caixa = linhas.get(chave, ([], None))
+        palavras.append(campos[11].strip())
+        x2, y2 = x + largura, y + altura
+        caixa = ((x, y, x2, y2) if caixa is None
+                 else (min(caixa[0], x), min(caixa[1], y), max(caixa[2], x2), max(caixa[3], y2)))
+        linhas[chave] = (palavras, caixa)
+    return [(" ".join(palavras), ((caixa[0] + caixa[2]) // (2 * AUMENTO_PARA_LER),
+                                  (caixa[1] + caixa[3]) // (2 * AUMENTO_PARA_LER)))
+            for palavras, caixa in linhas.values()]
+
+
+def linhas_da_foto(imagem, rodar=subprocess.run):
+    """
+    As linhas de texto de uma foto da tela, pelo leitor, com o meio de cada uma no tamanho da foto: [(texto, (x, y))];
+    [] sem o leitor instalado, sem texto ou com o leitor calado.
+    """
+    if not shutil.which("tesseract"):
+        return []
+    with tempfile.TemporaryDirectory() as pasta:
+        maior = os.path.join(pasta, "maior.png")
+        try:
+            imagem.convert("L").resize((imagem.width * AUMENTO_PARA_LER, imagem.height * AUMENTO_PARA_LER),
+                                       Image.Resampling.LANCZOS).save(maior)
+            feito = rodar(["tesseract", maior, "stdout", "-l", LINGUA_DO_TEXTO, "tsv"], capture_output=True,
+                          text=True, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            return []
+    return linhas_do_tsv(feito.stdout) if feito.returncode == 0 else []
+
+
+def continuar_da_propaganda(linhas):
+    """
+    A propaganda do app na foto da tela (as linhas_da_foto): (True, o meio da linha só com o Continuar dela, ou None
+    sem ele) com a palavra app (ou aplicativo) e uma linha só com um dos BOTOES_DO_APP; (False, None) sem ela.
+    """
+    limpas = [(" ".join(texto.lower().split()).strip(" .,:;!>›»"), ponto) for texto, ponto in linhas]
+    if not (any(PALAVRA_APP.search(texto) for texto, _ in limpas)
+            and any(texto in BOTOES_DO_APP for texto, _ in limpas)):
+        return False, None
+    return True, next((ponto for texto, ponto in limpas if texto in ROTULOS_DO_CONTINUAR), None)
+
+
+def _tirar_a_propaganda_pela_foto(d, tela, pausa, info):
+    """
+    A propaganda do app que só a foto mostra (continuar_da_propaganda), antes do 1º toque no mapa mental: tirada pelo
+    Continuar dela e conferida em outra foto. Sem o Continuar, ou com ela ainda na foto depois do toque, o link fica
+    com propaganda_por_cima, e nada mais é tocado. (a tela)
+    """
+    por_cima, ponto = continuar_da_propaganda(linhas_da_foto(d.screenshot()))
+    if por_cima and ponto:
+        d.click(*ponto)
+        info["fechados"].append(CONTINUAR_PELA_FOTO)
+        info["avisos"] += 1
+        pausa(PASSO_DA_ESPERA)
+        tela = d.dump_hierarchy()
+        por_cima, _ponto = continuar_da_propaganda(linhas_da_foto(d.screenshot()))
+    if por_cima:
+        info["propaganda_por_cima"] = True
+    return tela
 
 
 # P306 1 (26/11/2026): o mapa mental de um link é maior que a tela do celular (no da aula 4 do curso 4, só o título e
@@ -4015,6 +4128,28 @@ def _ler_o_mapa_mental(d, tela, pasta, numero, pausa, vigiar):
     return d.dump_hierarchy(), mapa
 
 
+def _mapa_por_ler(tela, info):
+    """O mapa mental na tela ainda por ler (P306 1), sem a propaganda do app por cima já vista na foto."""
+    return info["mapa"] is None and not info.get("propaganda_por_cima") and mapa_mental_na_tela(tela)
+
+
+def _ler_o_mapa_que_chegou(d, tela, pasta, numero, pausa, vigiar, info):
+    """
+    O mapa mental da página do link (P306 1), conferido a cada tela até ser lido: o site dele pode terminar de carregar
+    depois da 1ª leitura (a aula 325 do curso 7, em 12/12/2026, com a tela de espera do site parada mais que a espera
+    da página). Antes do 1º toque nele, a propaganda do app que só a foto mostra sai pelo Continuar dela
+    (_tirar_a_propaganda_pela_foto); com ela ainda por cima, nada é tocado. (a tela, as telas a ler a partir desta: a
+    lista rolando, TELAS_DO_MAPA, ou só esta, com os prints das partes; None sem o mapa lido agora)
+    """
+    if not _mapa_por_ler(tela, info):
+        return tela, None
+    tela = _tirar_a_propaganda_pela_foto(d, tela, pausa, info)
+    if info.get("propaganda_por_cima"):
+        return tela, None
+    tela, info["mapa"] = _ler_o_mapa_mental(d, tela, pasta, numero, pausa, vigiar)
+    return tela, TELAS_DO_MAPA if info["mapa"]["vista"] == "lista" else 1
+
+
 def _textos_do_link(tela, app):
     """
     No Chrome, só o que é da página, nunca a barra do próprio Chrome ([] com a página sem texto à leitura da tela); em
@@ -4159,13 +4294,15 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
     guardada para o Claude: as telas (link_NN_tela_MM.jpg) e os textos (link_NN.txt), rolando até TELAS_DO_LINK telas;
     o documento do Google, lido na foto de cada tela, até TELAS_DO_DOCUMENTO (DOCUMENTO_DESENHADO). Na página, só o
     Fechar (ou o "Agora não" da propaganda do app) e o Aceitar dos avisos que a tampam são tocados (P305 1) e, no mapa
-    mental, os botões do próprio mapa (_ler_o_mapa_mental, P306 1); nada é escrito (pedido do Rafael de 26/11/2026:
+    mental, conferido a cada tela, o Continuar da propaganda do app que só a foto mostra e os botões do próprio mapa
+    (_ler_o_mapa_que_chegou, P306 1); nada é escrito (pedido do Rafael de 26/11/2026:
     nunca dados de cartão ou pessoais, nunca a compra). O link que abre outro app (o Telegram, o YouTube) fica com uma
     tela dele, sem rolar e sem toque. O que tocar é pausado, e o arquivo que o link baixar vem ao servidor, como o
     documento da aula.
     {"telas", "linhas", "pela_foto", "app", "avisos", "fechados", "mapa", "documento", "voltou", "problema"}:
     pela_foto, as telas sem texto à leitura da tela, lidas na foto (MARCA_DA_FOTO); fechados, os rótulos tocados nos
-    avisos; mapa, o que o mapa mental deu (None sem ele).
+    avisos; mapa, o que o mapa mental deu (None sem ele); propaganda_por_cima, só com a propaganda do app por cima do
+    mapa, sem o Continuar (PROPAGANDA_POR_CIMA).
     """
     info = {"telas": 0, "linhas": 0, "pela_foto": 0, "app": "", "avisos": 0, "fechados": [], "mapa": None,
             "documento": None, "voltou": False, "problema": "", "folhas": 0, "baixou": False, "de_novo": False}
@@ -4200,24 +4337,34 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
     if app == PACOTE_DO_CHROME and not info["baixou"]:
         tela, info["fechados"] = _fechar_os_avisos(d, tela, pausa)
         info["avisos"] = len(info["fechados"])
-        if mapa_mental_na_tela(tela) and not vigiar():
-            tela, info["mapa"] = _ler_o_mapa_mental(d, tela, pasta, numero, pausa, vigiar)
-            # Na lista, o texto dos tópicos é lido rolando; com o zoom, os prints das partes já são o mapa.
-            telas = TELAS_DO_MAPA if info["mapa"]["vista"] == "lista" else 1
-    textos, anterior, chegou_ao_fim = [], None, False
-    for tela_numero in range(1, telas + 1):
+    textos, anterior, chegou_ao_fim, tela_numero, mapa_esperado = [], None, False, 0, False
+    while tela_numero < telas:
+        tela_numero += 1
         porque = vigiar()
         if porque:
             info["problema"] = porque
             break
         if app == PACOTE_DO_CHROME:
             tela = _tirar_as_folhas_do_link(d, tela, pausa, info)
+            # O mapa mental, conferido a cada tela (P306 1). Na lista, o texto dos tópicos é lido rolando, a partir
+            # desta tela; com o zoom, os prints das partes já são o mapa, e esta é a última tela.
+            tela, faltam = _ler_o_mapa_que_chegou(d, tela, pasta, numero, pausa, vigiar, info)
+            if faltam:
+                telas = tela_numero - 1 + faltam
         foto = os.path.join(pasta, f"link_{numero:02d}_tela_{tela_numero:02d}.jpg")
         atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"], desenhado)
         if atuais == anterior:
             # A rolagem não mudou nada: o fim da página ou o site ainda carregando; uma leitura a mais decide.
             pausa(PASSO_DA_ESPERA)
             tela = d.dump_hierarchy()
+            if app == PACOTE_DO_CHROME and not mapa_esperado and _mapa_por_ler(tela, info):
+                # O mapa mental que acabou de carregar (a aula 325 do curso 7, 12/12/2026): esta tela de novo, com
+                # ele, uma vez só.
+                mapa_esperado = True
+                if pela_foto:
+                    os.remove(foto)
+                tela_numero -= 1
+                continue
             atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"], desenhado)
             if atuais == anterior:
                 if pela_foto:
@@ -4285,6 +4432,8 @@ def resumo_do_link(item):
     elif mapa.get("vista") == "zoom":
         partes.append(f"mapa mental em {mapa.get('partes', 0)} parte(s)"
                       + (f", zoom {mapa['zoom']}" if mapa.get("zoom") else ""))
+    if item.get("propaganda_por_cima"):
+        partes.append(PROPAGANDA_POR_CIMA)
     if item.get("documento"):
         partes.append(f"arquivo de {item['documento'].get('bytes', 0) // 1024} KB"
                       + (", grande demais, só anotado" if item["documento"].get("grande_demais") else ""))
@@ -4347,12 +4496,13 @@ def ja_lido_em_palavras(lido):
 
 def _lido_inteiro(item):
     """
-    A leitura do link chegou ao fim: abriu (ou só baixou um arquivo, que veio ao servidor), voltou à aula, sem problema
-    e sem parar no limite das telas.
+    A leitura do link chegou ao fim: abriu (ou só baixou um arquivo, que veio ao servidor), voltou à aula, sem problema,
+    sem parar no limite das telas e sem a propaganda do app por cima do mapa mental (PROPAGANDA_POR_CIMA).
     """
     baixado = bool(item.get("baixou") and (item.get("documento") or {}).get("nome"))
     return bool(item.get("endereco") and (item.get("telas") or baixado) and item.get("voltou")
-                and not item.get("problema") and not item.get("no_limite") and not item.get("ja_lido"))
+                and not item.get("problema") and not item.get("no_limite") and not item.get("ja_lido")
+                and not item.get("propaganda_por_cima"))
 
 
 def guardar_os_links_lidos(pasta, curso, numero, agora=None):

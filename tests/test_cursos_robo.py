@@ -1515,6 +1515,16 @@ ANDAMENTO_NO_ALTO = ('<node class="android.widget.TextView" resource-id="" click
                      'text="0% concluído · 0/{total} aulas" content-desc="" bounds="[200,300][840,350]" />')
 
 
+# A propaganda do app que só a foto mostra (12/12/2026): as linhas que o leitor acha na foto dela, com o meio de cada
+# uma, e o ponto do Continuar dela.
+CONTINUAR_DA_PROPAGANDA = (540, 2170)
+PROPAGANDA_NA_FOTO = {
+    "continuar": [("É melhor com o aplicativo.", (540, 1190)), ("Baixar", (540, 2050)),
+                  ("Continuar", CONTINUAR_DA_PROPAGANDA)],
+    "sem continuar": [("É melhor com o aplicativo.", (540, 1190)), ("Baixar", (540, 2050))],
+}
+
+
 class SiteDoCurso(CelularDoVolume):
     """
     O Chrome de mentira com o site do curso: as aulas em ordem [(nome, segundos, endereço[, tipo])], a barra de
@@ -1564,8 +1574,13 @@ class SiteDoCurso(CelularDoVolume):
                  sem_a_copia=False, app_do_telegram=False, carregando=0, avisos_no_link=None, mapa_no_link=None,
                  link_sem_nos=False, telas_do_documento=3, pergunta_do_pdf=False, sempre_abrir=False,
                  abre_o_pdf=True, caixa_teimosa=False, link_baixa=False, folha_no_link=False, baixar_de_novo=False,
-                 **opcoes):
+                 propaganda_na_foto=None, **opcoes):
         super().__init__(**opcoes)
+        # A propaganda do app que só a foto mostra (propaganda_na_foto, 12/12/2026: a do site de mapas mentais da aula
+        # 325 do curso 7), por cima da página do link: nenhum nó dela na leitura da tela; "continuar": o toque no
+        # Continuar dela (CONTINUAR_DA_PROPAGANDA) a fecha; "sem continuar": só o Baixar do app. Com ela aberta,
+        # qualquer outro toque cai nela e fica em toques_fora.
+        self.propaganda_na_foto, self.propaganda_aberta = propaganda_na_foto, False
         # O link que só baixa um arquivo (link_baixa, 09/12/2026): o Chrome baixa e mostra a lista de Transferências
         # (transferencias), uma tela dele, sem a página (o WebView); a tecla voltar devolve a aula. A janela do login com
         # o Google por cima da página do link (folha_no_link, 08/12/2026), que só sai pela tecla voltar e segura a
@@ -2032,6 +2047,12 @@ class SiteDoCurso(CelularDoVolume):
                 self.copiado = self.enderecos.get(self.menu_do_link, "")
             self.menu_do_link = None
             return
+        if self.pagina_do_link and self.propaganda_aberta:
+            if (x, y) == CONTINUAR_DA_PROPAGANDA and self.propaganda_na_foto == "continuar":
+                self.propaganda_aberta = False
+            else:
+                self.toques_fora.append((x, y))
+            return
         if self.pagina_do_link and self.avisos_abertos:
             for aviso, (rotulo, (x1, y1, x2, y2)) in FECHAR_OS_AVISOS.items():
                 if aviso in self.avisos_abertos and x1 <= x <= x2 and y1 <= y <= y2:
@@ -2131,6 +2152,7 @@ class SiteDoCurso(CelularDoVolume):
                 self.folha_aberta = self.folha_no_link
                 self.na_frente, self.pagina_do_link, self.tela_do_link = CHROME, endereco, 0
                 self.leituras_carregando = self.carregando
+                self.propaganda_aberta = bool(self.propaganda_na_foto)
                 self.avisos_abertos = set(AVISOS_DO_LINK.get(self.avisos_no_link, ()))
                 self.no_documento = "docs.google.com/document/" in endereco
                 if self.no_documento:
@@ -3417,6 +3439,89 @@ def test_sem_o_numero_do_zoom_o_menos_e_tocado_so_duas_vezes(bm, monkeypatch, tm
     ok, site, _pasta, link = _guardar_a_aula_com_o_mapa(monkeypatch, tmp_path, mapa_no_link="sem número")
     assert ok and site.toques_fora == [] and len(site.zooms) == 2
     assert link["mapa"] == {"vista": "zoom", "opcoes": ["Organograma"], "zoom": "", "partes": 5}
+
+
+def _guardar_a_aula_com_o_mapa_na_foto(monkeypatch, tmp_path, **opcoes):
+    """
+    A aula de documento guardada com o link num mapa mental e o leitor da foto falso (a propaganda do app que só a
+    foto mostra, PROPAGANDA_NA_FOTO): (ok, site, pasta, o 1º link).
+    """
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, **opcoes)
+    monkeypatch.setattr(cursos_robo, "linhas_da_foto",
+                        lambda imagem: PROPAGANDA_NA_FOTO[site.propaganda_na_foto] if site.propaganda_aberta else [])
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    (pasta,) = os.listdir(tmp_path / "aulas")
+    pasta = os.path.join(tmp_path / "aulas", pasta)
+    with open(os.path.join(pasta, "links.json"), encoding="utf-8") as arquivo:
+        return ok, site, pasta, json.load(arquivo)[0]
+
+
+def test_o_mapa_mental_que_carrega_depois_da_1a_leitura_e_lido_na_tela_seguinte(bm, monkeypatch, tmp_path):
+    # Aula 325 do curso 7 (12/12/2026): a tela de espera do site de mapas mentais ficou parada mais que a espera da
+    # página, e o mapa só terminou de carregar depois da 1ª leitura; conferido só uma vez, antes dela, ele nunca era
+    # lido. Conferido a cada tela, ele é lido na vista em lista quando chega, sem nenhum toque fora dos botões dele.
+    ok, site, pasta, link = _guardar_a_aula_com_o_mapa_na_foto(monkeypatch, tmp_path, mapa_no_link="lista",
+                                                              carregando=5)
+    with open(os.path.join(pasta, "link_01.txt"), encoding="utf-8") as arquivo:
+        texto = arquivo.read()
+    assert ok and site.toques_fora == [] and site.zooms == []
+    assert link["mapa"]["vista"] == "lista" and "Carregando o mapa…" in texto
+    assert "1. Tópico um do mapa" in texto and "Fim do mapa" in texto
+    assert cursos_robo._lido_inteiro(link)
+
+
+def test_a_propaganda_do_app_que_so_a_foto_mostra_sai_pelo_continuar_antes_do_mapa(bm, monkeypatch, tmp_path):
+    # Por cima do mapa da aula 325, a propaganda do app do site ("É melhor com o aplicativo", com o Baixar e o
+    # Continuar) não aparecia à leitura da tela, e o toque na Vista do mapa cairia nela. Lida na foto, ela sai pelo
+    # Continuar (a volta ao site; P305 1), e só depois o mapa é tocado. O Baixar do app nunca é tocado.
+    ok, site, pasta, link = _guardar_a_aula_com_o_mapa_na_foto(monkeypatch, tmp_path, mapa_no_link="lista",
+                                                              propaganda_na_foto="continuar")
+    with open(os.path.join(pasta, "link_01.txt"), encoding="utf-8") as arquivo:
+        texto = arquivo.read()
+    assert ok and site.toques_fora == [] and not site.propaganda_aberta and (540, 2050) not in site.toques
+    assert link["fechados"] == [cursos_robo.CONTINUAR_PELA_FOTO] and link["avisos"] == 1
+    assert link["mapa"]["vista"] == "lista" and "Fim do mapa" in texto and not link.get("propaganda_por_cima")
+
+
+def test_sem_o_continuar_na_foto_nada_e_tocado_e_o_link_nao_conta_como_lido(bm, monkeypatch, tmp_path):
+    # A propaganda só com o botão do app: nenhum toque (nem nela, nem no mapa por baixo); o link fica marcado, o resumo
+    # diz o porquê, e ele não entra na memória dos links lidos, para ser lido de novo noutra aula.
+    ok, site, _pasta, link = _guardar_a_aula_com_o_mapa_na_foto(monkeypatch, tmp_path, mapa_no_link="lista",
+                                                               propaganda_na_foto="sem continuar")
+    assert ok and site.toques_fora == [] and site.zooms == [] and not site.menu_do_mapa and site.propaganda_aberta
+    assert link["propaganda_por_cima"] is True and link["mapa"] is None and link["fechados"] == []
+    assert cursos_robo.PROPAGANDA_POR_CIMA in cursos_robo.resumo_do_link(link)
+    assert not cursos_robo._lido_inteiro(link)
+
+
+def test_a_propaganda_na_foto_pelo_app_e_pelo_botao_do_app_e_o_continuar_so_na_linha_inteira():
+    linha = lambda texto, y=100: (texto, (540, y))  # noqa: E731
+    assert cursos_robo.continuar_da_propaganda([]) == (False, None)
+    # Sem a palavra app, ou sem o botão de baixar ou abrir o app numa linha só dele, não é a propaganda.
+    assert cursos_robo.continuar_da_propaganda([linha("Baixar"), linha("Continuar")]) == (False, None)
+    assert cursos_robo.continuar_da_propaganda([linha("Baixe o aplicativo e continue")]) == (False, None)
+    assert cursos_robo.continuar_da_propaganda(
+        [linha("É melhor com o aplicativo."), linha("Baixar", 2050), linha("Continuar", 2170)]) == (True, (540, 2170))
+    # O Continuar só na linha inteira: o "Continuar no app" é o botão do app, e nunca é tocado.
+    assert cursos_robo.continuar_da_propaganda(
+        [linha("Use o app"), linha("Abrir o app", 2050), linha("Continuar no app", 2170)]) == (True, None)
+    assert cursos_robo.continuar_da_propaganda(
+        [linha("Get the app"), linha("Install"), linha("Continue in browser", 2170)]) == (True, (540, 2170))
+
+
+def test_as_linhas_do_leitor_juntam_as_palavras_e_voltam_ao_tamanho_da_foto():
+    cabecalho = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
+    registros = [
+        "1\t1\t0\t0\t0\t0\t0\t0\t2160\t4800\t-1\t",
+        "5\t1\t2\t1\t1\t1\t400\t2360\t200\t60\t95\tÉ",
+        "5\t1\t2\t1\t1\t2\t620\t2360\t300\t60\t93\tmelhor",
+        "5\t1\t3\t1\t1\t1\t960\t4300\t200\t80\t96\tContinuar",
+        "5\t1\t3\t1\t1\t2\t1000\t4300\t10\t10\t0\t ",
+    ]
+    linhas = cursos_robo.linhas_do_tsv("\n".join([cabecalho] + registros))
+    assert linhas == [("É melhor", (330, 1195)), ("Continuar", (530, 2170))]
+    assert cursos_robo.linhas_do_tsv("") == [] and cursos_robo.linhas_do_tsv("cabeçalho\nlixo") == []
 
 
 def test_o_mapa_mental_so_pela_vista_e_o_zoom_de_dentro_da_pagina_e_a_lista_so_do_menu():
@@ -5130,6 +5235,37 @@ def test_a_lista_desiste_da_pagina_que_troca_de_aula_sem_parar():
 
     site = SemParar(MODULOS_DO_CURSO, abertos={0})
     assert cursos_robo.ler_a_lista(site, pausa=lambda segundos: None) == (None, cursos_robo.PAGINA_TROCADA)
+
+
+def test_o_botao_do_modulo_so_e_tocado_parado_quando_o_site_rola_a_caixa_depois_de_abrir_um():
+    # 12/12/2026, às 15:00, curso 7: a leitura da lista terminou numa aula aberta sem querer e desistiu com a página
+    # trocando de aula (PAGINA_TROCADA). O site rola a caixa da lista sozinho logo depois de abrir um módulo, entre a
+    # leitura da tela e o toque seguinte, e o toque feito no lugar da leitura de antes caía em outra linha. O botão só
+    # é tocado no mesmo lugar em duas leituras seguidas: um toque em cada módulo fechado, nunca noutra linha.
+    class RolaDepoisDeAbrir(ListaDoSite):
+        rolar = 0
+
+        def click(self, x, y):
+            abertos = set(self.abertos)
+            super().click(x, y)
+            if self.abertos - abertos:
+                # A caixa rola um pouco depois do toque: a leitura seguinte ainda mostra o lugar de antes.
+                self.rolar = 2
+
+        def dump_hierarchy(self):
+            xml = super().dump_hierarchy()
+            if self.rolar:
+                self.rolar -= 1
+                if not self.rolar:
+                    self.dentro += 200
+            return xml
+
+    pausas = []
+    site = RolaDepoisDeAbrir(MODULOS_DO_CURSO, abertos={0}, altura_da_lista=1100)
+    lista, porque = cursos_robo.ler_a_lista(site, pausa=pausas.append)
+    assert (lista, porque) == (LISTA_DO_CURSO, "")
+    assert site.toques == ["módulo 1", "módulo 2", "módulo 3", "módulo 4"] and site.puxados == []
+    assert cursos_robo.ESPERA_DO_TOQUE_PARADO in pausas
 
 
 def test_a_aula_abre_pela_lista_tambem_com_a_aba_de_comentarios_aberta(bm, monkeypatch):
