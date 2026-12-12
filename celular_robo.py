@@ -191,9 +191,15 @@ PONTO = re.compile(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}")
 PONTO_DA_CONEXAO = re.compile(r'mWifiInfo SSID: "[^"\n]*", BSSID: ((?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})')
 # Os pontos de Wi-Fi com o "Sempre permitir nesta rede" da Depuração por Wi-Fi (P383 1): o Android os guarda no keystore
 # do adb, pelo endereço de cada ponto, e o "dumpsys adb" mostra o keystore por último, em texto ou no XML binário dos
-# Androids novos. Só o endereço sozinho conta (a impressão digital da chave, antes dele, também tem dois-pontos).
+# Androids novos. Só o endereço sozinho conta (a impressão digital da chave, antes dele, também tem dois-pontos): nem
+# depois nem antes de outro par com dois-pontos. No XML binário, o byte logo depois do endereço pode ser um "3".
 MARCA_DO_KEYSTORE = "keystore="
-PONTO_SOZINHO = re.compile(r"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")
+PONTO_SOZINHO = re.compile(r"(?<![0-9A-Fa-f])(?<![0-9A-Fa-f]{2}:)(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?!:[0-9A-Fa-f]{2})")
+# A porta fixa que o adb do celular abre sozinho ao ligar (a propriedade do Android que o adbd lê no começo), e o
+# contexto dela no SELinux, que diz quem pode mudá-la: só lidos, para saber se a porta fixa poderia voltar depois de
+# reiniciar sem o ajudante.
+PROPRIEDADE_DA_PORTA = "persist.adb.tcp.port"
+CONTEXTO_DA_PROPRIEDADE = re.compile(r"u:object_r:([a-z0-9_]+):s0")
 FREQUENCIA = re.compile(r"(?<![\d.:])(2[4-9]\d\d|[3-6]\d{3}|7[01]\d\d)(?![\d.])")
 # A forma de uma linha da busca de redes quando nenhum ponto é achado (o formato do Android pode
 # mudar): só o tipo de cada pedaço, nunca o nome da rede, o endereço ou os números.
@@ -1152,7 +1158,7 @@ def interpretar_wifi(saida, lista="", permitidos=None):
     if sinal and -120 < int(sinal.group("rssi")) < 0:
         wifi["sinal"] = int(sinal.group("rssi"))
     if permitidos is not None:
-        wifi["permitidos"] = len(set(pontos) & permitidos)
+        wifi["permitidos"], wifi["no_celular"] = len(set(pontos) & permitidos), len(permitidos)
         agora = PONTO_DA_CONEXAO.search(saida or "")
         if agora:
             wifi["agora_permitido"] = agora.group(1).lower() in permitidos
@@ -1191,9 +1197,10 @@ def descrever_wifi(wifi):
     elif wifi.get("forma"):
         texto += f" ({wifi['forma']})"
     if "permitidos" in wifi:
-        texto += f", {wifi['permitidos']} com a depuração permitida"
+        texto += f", {wifi['permitidos']} com a depuração permitida ("
         if "agora_permitido" in wifi:
-            texto += " (o de agora: " + ("sim" if wifi["agora_permitido"] else "não") + ")"
+            texto += "o de agora: " + ("sim" if wifi["agora_permitido"] else "não") + "; "
+        texto += f"o celular permite em {wifi.get('no_celular', 0)} ponto(s) de qualquer rede)"
     return texto
 
 
@@ -2016,7 +2023,9 @@ def descrever_estado():
     if estado == "device":
         ligado = ligado_ha()
         conectado_agora = (f" | ligado há {_duracao(ligado)}" if ligado is not None else "") + f" | {_wifi_agora()}"
-        conectado_agora += f" | depuração USB: {_depuracao_usb_agora(alvo)} | ajudante: {ajudante_agora(alvo)}"
+        conectado_agora += (f" | depuração USB: {_depuracao_agora(alvo, DEPURACAO_USB)}"
+                            f" | depuração por Wi-Fi: {_depuracao_agora(alvo, DEPURACAO_POR_WIFI)}"
+                            f" | porta ao reiniciar: {_porta_ao_reiniciar(alvo)} | ajudante: {ajudante_agora(alvo)}")
     queda = dados.get("ultima_queda") or {}
     detalhe = f"; {queda['detalhe']}" if queda.get("detalhe") else ""
     # A porta fixa (P382 1) fica fora da procura das portas da depuração: é conferida sozinha.
@@ -2037,12 +2046,29 @@ def descrever_estado():
             + falha)
 
 
-def _depuracao_usb_agora(alvo):
-    """A Depuração USB no celular conectado, em uma palavra: "ligada", "desligada" ou "não lida". Só lê."""
-    r = av._rodar("adb", "-s", alvo, "shell", "settings", "get", "global", DEPURACAO_USB, timeout=15)
+def _depuracao_agora(alvo, chave=DEPURACAO_USB):
+    """
+    A Depuração USB (ou a por Wi-Fi, com a chave DEPURACAO_POR_WIFI) no celular conectado, em uma palavra: "ligada",
+    "desligada" ou "não lida". Só lê.
+    """
+    r = av._rodar("adb", "-s", alvo, "shell", "settings", "get", "global", chave, timeout=15)
     if not av._ok(r):
         return "não lida"
     return {"1": "ligada", "0": "desligada"}.get(r[1].strip(), "não lida")
+
+
+def _porta_ao_reiniciar(alvo):
+    """
+    A porta que o adb do celular abre sozinho ao ligar (PROPRIEDADE_DA_PORTA; "nenhuma" sem ela) e o contexto dela no
+    SELinux, só com a palavra do Android ("nenhuma (adbd_prop)"). Só lê.
+    """
+    valor = av._rodar("adb", "-s", alvo, "shell", "getprop", PROPRIEDADE_DA_PORTA, timeout=15)
+    contexto = av._rodar("adb", "-s", alvo, "shell", "getprop", "-Z", PROPRIEDADE_DA_PORTA, timeout=15)
+    if not av._ok(valor):
+        return "não lida"
+    porta = valor[1].strip()
+    achado = CONTEXTO_DA_PROPRIEDADE.search(contexto[1]) if av._ok(contexto) else None
+    return (porta if porta.isdigit() else "nenhuma") + f" ({achado.group(1) if achado else 'contexto não lido'})"
 
 
 def ocupado():
