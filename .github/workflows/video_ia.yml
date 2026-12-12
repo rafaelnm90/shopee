@@ -24,6 +24,9 @@ name: Vídeo de IA (Shopee Vídeo)
 # locutor em off, sem ninguém falando para a câmera (24 créditos), só no privado do Rafael (o robô só muda com o OK dele).
 # "amostra-tv-personagem" é a da P270 1 (21/11): a mesma propaganda começando pela imagem de um dos personagens com o
 # produto (modo Imagem, sem crédito), ele usando o produto sem falar e o locutor em off; só no privado do Rafael.
+# "amostra-tv-hoje" e "amostra-tv-json" são as da P385 1 (12/12): a propaganda como o robô faz hoje (a IA escolhe pelo
+# produto se ela mostra um personagem ou só o produto) e, depois dela, o mesmo produto e a mesma imagem com o pedido
+# reescrito em JSON, com as cenas por segundo (aula 287 do curso 7); 24 créditos cada, só no privado do Rafael.
 # "personagens" faz as fotos dos 10 personagens fixos (P250 1 e P258 1) no modo Imagem do Flow, que não gasta
 # crédito, e manda cada uma ao privado do Rafael para aprovar; sem "quais", as que faltam; com "quais" (as chaves
 # separadas por vírgula, ex.: bonitao,vovo), essas de novo.
@@ -43,7 +46,8 @@ on:
         description: "O que fazer"
         type: choice
         options: [modelos, testar, flow, flow-sem-gerar, produtos, amostra, amostra-16s, amostra-16s-mesmo,
-                  amostra-16s-fala-inteira, amostra-16s-maos-e-voz, amostra-tv, amostra-tv-personagem, personagens,
+                  amostra-16s-fala-inteira, amostra-16s-maos-e-voz, amostra-tv, amostra-tv-personagem,
+                  amostra-tv-hoje, amostra-tv-json, personagens,
                   aprovar-personagens, imagem-teste, narracao-instalar, narracao-amostras, separacao-instalar,
                   separacao-amostras]
         default: modelos
@@ -85,6 +89,8 @@ jobs:
               amostra-16s-maos-e-voz) venv/bin/python3 flow_shopee_video.py amostra --longa --maos-e-voz ;;
               amostra-tv) venv/bin/python3 flow_shopee_video.py amostra --tv ;;
               amostra-tv-personagem) venv/bin/python3 flow_shopee_video.py amostra --tv --personagem ;;
+              amostra-tv-hoje) venv/bin/python3 flow_shopee_video.py amostra --tv --como-hoje ;;
+              amostra-tv-json) venv/bin/python3 flow_shopee_video.py amostra --tv --json ;;
               personagens) venv/bin/python3 flow_shopee_video.py personagens "$QUAIS" ;;
               aprovar-personagens) venv/bin/python3 flow_shopee_video.py aprovar-personagens "$QUAIS" ;;
               imagem-teste) venv/bin/python3 flow_shopee_video.py imagem-teste ;;

@@ -65,7 +65,8 @@ pela foto do anúncio (pede_a_imagem e NENHUM_PERSONAGEM), e o locutor fala até
 com calma, até por volta dos 6 s, com ou sem o personagem.
 
 Usado pelo workflow video_ia.yml (acao flow, flow-sem-gerar, amostra, amostra-16s, amostra-16s-mesmo,
-amostra-16s-fala-inteira, amostra-16s-maos-e-voz ou amostra-tv). O
+amostra-16s-fala-inteira, amostra-16s-maos-e-voz, amostra-tv, amostra-tv-personagem, amostra-tv-hoje ou
+amostra-tv-json). O
 log do Actions é público: saem só estados, modelos e números; o produto e o pedido ficam no banco, e o
 vídeo, no privado.
 
@@ -78,6 +79,8 @@ vídeo, no privado.
     python3 flow_shopee_video.py amostra --longa --maos-e-voz  # a de 16 s só com as mãos e a voz contando (P261 1)
     python3 flow_shopee_video.py amostra --tv       # a de 8 s com cara de propaganda de TV, com o locutor (P268 1)
     python3 flow_shopee_video.py amostra --tv --personagem  # a propaganda com um dos personagens (P270 1)
+    python3 flow_shopee_video.py amostra --tv --como-hoje  # a propaganda como o robô faz hoje (P385 1)
+    python3 flow_shopee_video.py amostra --tv --json  # o mesmo produto da anterior, com o pedido em JSON (P385 1)
     python3 flow_shopee_video.py personagens          # as fotos dos personagens que faltam (P250 1 e P258 1)
     python3 flow_shopee_video.py personagens vovo     # a foto da Vovó de novo (outra)
     python3 flow_shopee_video.py aprovar-personagens  # o OK do Rafael às fotos mandadas (P259 1); com chaves, só essas
@@ -429,6 +432,24 @@ LETRAS_DO_PROMPT = 1000
 # vão fixas no fim do prompt, em inglês, pelo servidor, mesmo que a IA que escreve o pedido as esqueça
 # (prompt_da_propaganda); a da boca, só com alguém em cena (o personagem, P278 1).
 PLANOS_DO_PRODUTO = "Every shot features the product from the photo, and the final hero shot is that same product."
+# O pedido em JSON (P385 1, 12/12/2026): a aula 287 do curso 7 ensina a mandar o pedido do vídeo à IA em JSON, a
+# "linguagem de máquina", com as cenas separadas por segundo, e diz que o vídeo sai melhor. Para o Rafael comparar, a
+# amostra da propaganda como o robô faz hoje (amostra --tv --como-hoje) e, logo depois, a do mesmo produto e da mesma
+# imagem com o pedido dela reescrito em JSON pela IA, sem mudar o conteúdo (amostra --tv --json), só no privado dele;
+# o robô só muda com a resposta dele. Escolha do Rafael (P385 1): DECISOES.md, Shopee Vídeo.
+PEDIDO_EM_JSON = (
+    "Reescreva o pedido de vídeo abaixo, que vai ao Google Flow, como um objeto JSON, sem mudar nada do que ele pede: "
+    "a mesma cena, os mesmos planos, a mesma câmera, a mesma luz, o mesmo produto e as mesmas regras, só separados "
+    "pelo tempo do vídeo de 8 segundos. Em inglês, como o pedido, com exatamente estes campos: \"format\" (vertical "
+    "9:16, 8 seconds, the look of the video), \"product\", \"reference_image\" (como usar a imagem do começo), "
+    "\"shots\" (um objeto com os trechos de tempo como chaves, como \"0-2s\", \"2-5s\" e \"5-8s\", cada um com o que "
+    "aparece nele), \"camera\", \"light_and_color\", \"narrator\" (um objeto com \"voice\" e \"line\"; a fala do "
+    "locutor fica igual, palavra por palavra, em português), \"music\" e \"rules\" (a lista do que é obrigatório e do "
+    "que é proibido). Responda só com o JSON, sem nada antes ou depois, com no máximo {letras} caracteres.\n\n"
+    "O pedido:\n{prompt}\n\nA fala do locutor: {fala}"
+)
+# O JSON pedido à IA fica abaixo das LETRAS_DO_PROMPT, para as frases fixas da propaganda caberem nas regras.
+LETRAS_DO_JSON = 850
 BOCA_FECHADA = ("The person keeps a closed-mouth smile and never moves their lips; the only voice is the "
                 "off-screen narrator.")
 # A cena e as regras da fala, iguais no pedido de 16 s e no de 8 s (P262).
@@ -813,6 +834,70 @@ def prompt_da_propaganda(texto, com_pessoa=False):
     if fixas:
         texto = f"{texto[:LETRAS_DO_PROMPT - len(fixas) - len(DICCAO_CLARA) - 2].rstrip()} {fixas}"
     return com_a_diccao(texto)
+
+
+def pedido_em_json(prompt, fala, com_pessoa=False):
+    """
+    O pedido do vídeo reescrito pela IA em JSON, com as cenas por segundo (P385 1), dentro das LETRAS_DO_PROMPT: a
+    fala do locutor igual à do pedido e, nas regras, as frases fixas da propaganda (PLANOS_DO_PRODUTO, BOCA_FECHADA
+    com alguém em cena e a DICCAO_CLARA). None sem a resposta da IA ou sem um JSON com as cenas que caiba.
+    """
+    try:
+        texto = asyncio.run(api_gemini.gerar_texto_gemini(
+            PEDIDO_EM_JSON.format(letras=LETRAS_DO_JSON, prompt=prompt, fala=fala)))
+    except Exception:
+        texto = None
+    achado = re.search(r"\{.*\}", texto or "", re.S)
+    try:
+        objeto = json.loads(achado.group(0)) if achado else None
+    except ValueError:
+        objeto = None
+    if not isinstance(objeto, dict) or not isinstance(objeto.get("shots"), dict) or not objeto["shots"]:
+        return None
+    narrador = objeto.get("narrator") if isinstance(objeto.get("narrator"), dict) else {}
+    if fala:
+        narrador["line"] = " ".join(str(fala).split())
+    objeto["narrator"] = narrador
+    regras = [" ".join(str(r).split()) for r in objeto.get("rules") or []] if isinstance(objeto.get("rules"), list) \
+        else []
+    regras = [r for r in regras if r]
+    for fixa in (PLANOS_DO_PRODUTO, BOCA_FECHADA if com_pessoa else "", DICCAO_CLARA):
+        if fixa and fixa not in regras:
+            regras.append(fixa)
+    objeto["rules"] = regras
+    return _json_que_cabe(objeto)
+
+
+def _json_que_cabe(objeto, limite=LETRAS_DO_PROMPT):
+    """
+    O JSON do pedido numa linha só, dentro do limite de letras: quando passa, a descrição mais comprida perde a última
+    palavra, uma de cada vez, sem tocar na fala do locutor nem nas frases fixas. None se nem assim couber.
+    """
+    fixas = {PLANOS_DO_PRODUTO, BOCA_FECHADA, DICCAO_CLARA}
+
+    def folhas(no, caminho=()):
+        if isinstance(no, dict):
+            for chave, valor in no.items():
+                yield from folhas(valor, caminho + (chave,))
+        elif isinstance(no, list):
+            for i, valor in enumerate(no):
+                yield from folhas(valor, caminho + (i,))
+        elif isinstance(no, str):
+            yield caminho, no
+
+    texto = json.dumps(objeto, ensure_ascii=False, separators=(",", ":"))
+    while len(texto) > limite:
+        cortaveis = [(len(valor), caminho) for caminho, valor in folhas(objeto)
+                     if valor not in fixas and caminho != ("narrator", "line") and len(valor.split()) > 3]
+        if not cortaveis:
+            return None
+        _tamanho, caminho = max(cortaveis, key=lambda par: par[0])
+        pai = objeto
+        for passo in caminho[:-1]:
+            pai = pai[passo]
+        pai[caminho[-1]] = " ".join(pai[caminho[-1]].split()[:-1])
+        texto = json.dumps(objeto, ensure_ascii=False, separators=(",", ":"))
+    return texto
 
 
 def ler_resposta(texto, longo=False, unboxing=False, maos_e_voz=False, curto=False, propaganda=False):
@@ -3986,8 +4071,16 @@ def legenda_da_amostra(atual, conferencia, fala_ouvida=None, corte=None, com_fal
     propaganda = atual.get("formato") == ESTILO_DA_PROPAGANDA
     if propaganda:
         com_personagem = atual.get("com_personagem")
-        linhas = [f"🎬 Amostra nº {atual.get('numero', 1)} do vídeo de IA de 8 s com cara de propaganda de TV "
-                  + ("com um dos seus personagens (P270 1)" if com_personagem else "(P268 1)"),
+        if atual.get("em_json"):
+            titulo = (f"🎬 Amostra nº {atual.get('numero', 1)}: o mesmo produto da nº {atual.get('mesmo_de')}, com o "
+                      "pedido em JSON, com as cenas por segundo (P385 1)")
+        elif atual.get("como_hoje"):
+            titulo = (f"🎬 Amostra nº {atual.get('numero', 1)}: a propaganda de TV de 8 s como o robô faz hoje, com o "
+                      "pedido em texto corrido (P385 1)")
+        else:
+            titulo = (f"🎬 Amostra nº {atual.get('numero', 1)} do vídeo de IA de 8 s com cara de propaganda de TV "
+                      + ("com um dos seus personagens (P270 1)" if com_personagem else "(P268 1)"))
+        linhas = [titulo,
                   f"🤖 Modelo: {atual.get('modelo', '')} ({custo} créditos de IA)",
                   f"📦 Produto: {atual.get('nome', '')}", paga]
         if linha_do_personagem(atual):
@@ -4039,7 +4132,13 @@ def legenda_da_amostra(atual, conferencia, fala_ouvida=None, corte=None, com_fal
     if propaganda:
         # A amostra da propaganda de TV (P268 1) é só para ver; desde a P269 3, a propaganda é o formato de todo
         # vídeo de IA do robô, e desde a P278 1, com um dos personagens ou só com o produto.
-        if com_personagem:
+        if atual.get("em_json"):
+            linhas.append(f"Nada foi postado: compare com a nº {atual.get('mesmo_de')}, a de hoje, que veio antes. O "
+                          "robô só muda com a sua resposta.")
+        elif atual.get("como_hoje"):
+            linhas.append("Nada foi postado: a próxima amostra é o mesmo produto com o pedido em JSON, para você "
+                          "comparar (P385 1).")
+        elif com_personagem:
             linhas.append("Nada foi postado: é só para você ver a propaganda com um dos seus personagens. No robô, "
                           "desde a P278 1, a IA decide pelo produto se a propaganda mostra um personagem usando o "
                           "produto ou só o produto.")
@@ -4164,8 +4263,28 @@ def _pedido_do_mesmo_produto(anterior, longa, fala_inteira=False, maos_e_voz=Fal
     return dict(escolhido, item=anterior["item"], valor=anterior.get("valor"), origem=anterior.get("origem"))
 
 
+def _amostra_em_json_da_anterior(anterior):
+    """
+    A amostra do pedido em JSON (P385 1): o produto, a foto do anúncio, a imagem do personagem (quando a anterior teve)
+    e a fala da amostra anterior, a da propaganda já mandada ao Rafael, com o pedido dela reescrito em JSON pela IA.
+    None sem a anterior assim, sem a imagem dela no servidor ou sem o JSON.
+    """
+    if not (anterior.get("estado") == "enviado" and anterior.get("formato") == ESTILO_DA_PROPAGANDA
+            and anterior.get("prompt") and anterior.get("item") and not anterior.get("em_json")):
+        return None
+    if anterior.get("foto_do_video") and not os.path.exists(anterior["foto_do_video"]):
+        return None
+    com_pessoa = (anterior.get("imagem") or {}).get("estado") == "feita"
+    prompt = pedido_em_json(anterior["prompt"], anterior.get("fala", ""), com_pessoa=com_pessoa)
+    if not prompt:
+        return None
+    copiados = ("link", "nome", "item", "valor", "origem", "estilo", "cena", "foto", "fala", "formato",
+                "foto_do_video", "personagem", "imagem")
+    return dict({chave: anterior[chave] for chave in copiados if anterior.get(chave) is not None}, prompt=prompt)
+
+
 def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_e_voz=False, tv=False,
-            personagem=False):
+            personagem=False, como_hoje=False, em_json=False):
     """
     A próxima amostra do vídeo de IA (P236 1): escolhe o produto como a produção, gera no MODELO_DA_PRODUCAO, baixa
     e manda no privado do Rafael. A que já foi gerada só é baixada e mandada (nunca dois Gerar para a mesma amostra).
@@ -4175,13 +4294,17 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
     cada parte e o corte do parado (P255 1). maos_e_voz (só com longa, sem fala_inteira): a de 16 s no formato mãos e
     voz (P261 1). tv (sem longa e sem mesmo): a de 8 s com cara de propaganda de TV, com o locutor em off (P268 1).
     personagem (só com tv): a propaganda começa pela imagem de um dos personagens com o produto, e ele é o ator do
-    comercial, sem falar (P270 1); sem a imagem, nada é gerado. 0 deu certo, 1 parou. Só rótulos fixos e números no
-    log.
+    comercial, sem falar (P270 1); sem a imagem, nada é gerado. como_hoje (só com tv): a propaganda como o robô a faz
+    hoje (P278 1), com a IA escolhendo pelo produto se ela mostra um personagem ou só o produto (P385 1). em_json (só
+    com tv): o mesmo produto e a mesma imagem da amostra anterior da propaganda, com o pedido dela reescrito em JSON,
+    com as cenas por segundo (P385 1). 0 deu certo, 1 parou. Só rótulos fixos e números no log.
     """
     fala_inteira = fala_inteira and longa
     maos_e_voz = maos_e_voz and longa and not fala_inteira
     tv = tv and not (longa or mesmo)
     personagem = personagem and tv
+    como_hoje = como_hoje and tv and not personagem
+    em_json = em_json and tv and not (personagem or como_hoje)
     atual = amostra_guardada()
     if atual.get("estado") == "baixado" and os.path.exists(atual.get("arquivo") or ""):
         print(f"Amostra nº {atual.get('numero', 1)}: já baixada; falta mandar")
@@ -4192,6 +4315,20 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
     elif so_baixar:
         print(f"Amostra nº {atual.get('numero', 1)}: já gerada; falta "
               + ("estender, baixar e mandar" if atual.get("longa") else "baixar e mandar"))
+    elif em_json:
+        numero_anterior = int(atual.get("numero") or 0)
+        base = _amostra_em_json_da_anterior(atual)
+        if not base:
+            print("Amostra: sem a amostra anterior da propaganda mandada ou sem o pedido em JSON da IA; "
+                  "nada foi tocado")
+            return 1
+        modelo, custo = MODELO_DA_PRODUCAO
+        # O mesmo produto não entra de novo nas feitas: o número segue a conta da anterior.
+        atual = dict(base, modelo=modelo, custo=custo, estado="escolhido", criado_em=agora(), em_json=True,
+                     mesmo_de=numero_anterior, numero=max(len(amostras_feitas()), numero_anterior) + 1)
+        guardar(amostra=atual)
+        print(f"Amostra nº {atual['numero']}: o mesmo produto e a mesma imagem da amostra nº {numero_anterior}; "
+              f"pedido em JSON com {len(atual['prompt'])} letras (P385 1)")
     else:
         numero_anterior = int(atual.get("numero") or 0)
         if mesmo:
@@ -4238,7 +4375,8 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
             # A propaganda de TV (P268 1) tem um jeito só, como a de 16 s, e fica fora da variação dos estilos; com o
             # personagem (P270 1), o pedido de agora fica para quando a imagem dele não vale.
             atual.update(formato=ESTILO_DA_PROPAGANDA, fala=escolhido.get("fala", ""),
-                         **({"com_personagem": True} if personagem else {}))
+                         **({"com_personagem": True} if personagem else {}),
+                         **({"como_hoje": True} if como_hoje else {}))
             guardar(amostra=atual)
         else:
             guardar(amostra=atual, estilos=(estilos_recentes() + [escolhido["estilo"]])[-ESTILOS_LEMBRADOS:])
@@ -4250,7 +4388,8 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
               + ("; com a fala do começo ao fim (P255 1)" if fala_inteira else "")
               + ("; no formato mãos e voz (P261 1)" if maos_e_voz else "")
               + ("; com cara de propaganda de TV (P268 1)" if tv else "")
-              + ("; com um personagem (P270 1)" if personagem else ""))
+              + ("; com um personagem (P270 1)" if personagem else "")
+              + ("; como o robô faz hoje, com ou sem personagem (P385 1)" if como_hoje else ""))
     if not celular_robo.conectado():
         print("celular: desconectado; conecte pelo bot (Shopee Vídeo 🎬 → Celular do Robô 📱)")
         return 1
@@ -4293,6 +4432,10 @@ def _amostra_no_celular(atual, sem_gerar, so_baixar):
                 # próxima amostra escolhe outro produto.
                 print("Amostra: sem a imagem do personagem; nada foi gerado")
                 return 1
+        if atual.get("como_hoje") and not (sem_gerar or so_baixar or atual.get("imagem")):
+            # Como na propaganda do robô (P278 1): a IA escolhe pelo produto se ela mostra um personagem; sem a imagem
+            # dele, o vídeo sai pela foto do anúncio (P385 1).
+            atual = _imagem_do_personagem(d, atual, marcar_amostra, amostra_guardada, "amostra", "Amostra")
         if atual.get("longa"):
             feito = no_flow_longo(d, atual, atual["modelo"], atual["custo"], os.path.join(PASTA, "amostra.mp4"),
                                   marcar_amostra, sem_gerar=sem_gerar)
@@ -4402,13 +4545,17 @@ def main(argumentos):
     opcoes = set(argumentos[1:])
     # O formato mãos e voz (P261 1) é só da amostra de 16 s e tem a voz dele: nem sem o --longa, nem com a fala inteira.
     # A propaganda de TV (P268 1) é a de 8 s, com o locutor dela: sozinha, só com o --sem-gerar.
+    # As duas da P385 1 também são só da propaganda, uma de cada vez e sem o personagem forçado.
+    variantes_da_tv = {"--personagem", "--como-hoje", "--json"}
     sem_jeito = (("--maos-e-voz" in opcoes and ("--longa" not in opcoes or "--fala-inteira" in opcoes))
-                 or ("--tv" in opcoes and not opcoes <= {"--tv", "--sem-gerar", "--personagem"})
-                 or ("--personagem" in opcoes and "--tv" not in opcoes))
+                 or ("--tv" in opcoes and not opcoes <= {"--tv", "--sem-gerar"} | variantes_da_tv)
+                 or (opcoes & variantes_da_tv and "--tv" not in opcoes)
+                 or len(opcoes & variantes_da_tv) > 1)
     if argumentos and not sem_jeito and ((argumentos[0] == "teste" and opcoes <= {"--sem-gerar"})
                                          or (argumentos[0] == "amostra"
                                              and opcoes <= {"--sem-gerar", "--longa", "--mesmo", "--fala-inteira",
-                                                            "--maos-e-voz", "--tv", "--personagem"})):
+                                                            "--maos-e-voz", "--tv", "--personagem", "--como-hoje",
+                                                            "--json"})):
         # Os módulos logam nomes e links; aqui o log é público, e o resultado sai pelos prints.
         logging.disable(logging.CRITICAL)
         try:
@@ -4416,7 +4563,8 @@ def main(argumentos):
                 return teste(sem_gerar="--sem-gerar" in opcoes)
             return amostra(sem_gerar="--sem-gerar" in opcoes, longa="--longa" in opcoes, mesmo="--mesmo" in opcoes,
                            fala_inteira="--fala-inteira" in opcoes, maos_e_voz="--maos-e-voz" in opcoes,
-                           tv="--tv" in opcoes, personagem="--personagem" in opcoes)
+                           tv="--tv" in opcoes, personagem="--personagem" in opcoes,
+                           como_hoje="--como-hoje" in opcoes, em_json="--json" in opcoes)
         except Exception as e:
             # Só o tipo: a mensagem de um erro inesperado pode trazer o nome do arquivo do vídeo.
             print(f"Flow: erro inesperado ({type(e).__name__})")
