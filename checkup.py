@@ -1465,9 +1465,10 @@ def narracao_da_shopee_video(agora=None):
     """
     A medição da narração por voz de IA da Shopee Vídeo (P355 1): os vídeos sem fala postados nestes últimos dias com
     a narração na voz de mulher e os que foram sem ela, na vez da música, e a comparação das visualizações em cada
-    idade (visualizacoes_shopee_video.comparar_a_narracao). O checkup só mostra contagens e %.
+    idade (visualizacoes_shopee_video.comparar_a_narracao), na janela das três meio a meio (DIAS_DAS_METADES, P391 1).
+    O checkup só mostra contagens e %.
     """
-    limite = (_agora(agora) - timedelta(days=DIAS_DA_COMPARACAO_DA_CAPA)).strftime("%Y-%m-%d %H:%M:%S")
+    limite = (_agora(agora) - timedelta(days=DIAS_DAS_METADES)).strftime("%Y-%m-%d %H:%M:%S")
     try:
         with db.conexao() as conexao:
             linhas = conexao.execute(
@@ -1487,7 +1488,10 @@ def narracao_da_shopee_video(agora=None):
 
 
 def _linha_da_narracao(medicao):
-    """A linha da medição da narração por voz de IA (P355 1) no checkup: só contagens e a diferença em %."""
+    """
+    A linha da medição da narração por voz de IA (P355 1) no checkup: só contagens, a diferença em % e o
+    acompanhamento de quem está na frente (P391 1).
+    """
     com, sem = medicao["com"], medicao["sem"]
     partes = [f"Narração por voz de IA (P355 1), nos vídeos sem fala: com a voz {com['videos']}, na vez da música "
               f"{sem['videos']} (postados com a marca da capa; lidos {com['lidos']} e {sem['lidos']})"]
@@ -1496,6 +1500,7 @@ def _linha_da_narracao(medicao):
         comparado = f"a voz {diferenca:+d}%" if diferenca is not None else "sem comparação ainda"
         partes.append(f"com {dias} dia(s): {comparado} ({com['idades'][dias][0]} com a voz, "
                       f"{sem['idades'][dias][0]} na vez da música)")
+    partes += _acompanhamento(medicao, "narracao")
     return " | ".join(partes)
 
 
@@ -1567,12 +1572,86 @@ def _linhas_dos_formatos(medicao):
     return linhas
 
 
-# A medição do pedido em JSON do vídeo de IA (P387 1): um vídeo de IA com o pedido de hoje e o seguinte em JSON, e,
-# com VIDEOS_DO_PEDIDO_EM_JSON de cada jeito com as visualizações da maior idade da comparação, a linha diz que ela
-# está pronta para o Claude levar os números ao Rafael, que decide. A janela é maior que a das outras medições porque
-# o robô pausado pelo curso espalha os vídeos de IA por mais dias.
-VIDEOS_DO_PEDIDO_EM_JSON = 10
-DIAS_DO_PEDIDO_EM_JSON = 60
+# --- As três meio a meio da Shopee Vídeo (P391 1) ---
+# A frase do começo (P390 1), a narração por voz de IA (P355 1) e o pedido do vídeo de IA em JSON (P387 1) ficam meio
+# a meio para sempre, sem vencedor: são jeitos diferentes que podem chegar ao mesmo resultado (o Rafael, 12/12). O
+# checkup faz o acompanhamento de quem está na frente, pelas visualizações da maior idade da comparação, e, com
+# VIDEOS_DO_ALARME de cada jeito e um deles ALARME_DA_METADE % ou mais abaixo do outro, o alarme vira um ponto de
+# atenção, para o Claude levar os números ao Rafael, que decide (nada muda sozinho). A janela é maior que a das outras
+# medições porque o robô pausado pelo curso espalha os posts por mais dias.
+VIDEOS_DO_ALARME = 10
+ALARME_DA_METADE = 30
+DIAS_DAS_METADES = 60
+# Cada meio a meio: (o nome no ponto de atenção, o jeito do grupo "com", o jeito do grupo "sem"), como a linha diz.
+NOMES_DAS_METADES = {
+    "abertura": ("frase do começo (P390 1)", "a fórmula", "a de hoje"),
+    "narracao": ("narração por voz de IA (P355 1)", "a voz", "a música"),
+    "pedido": ("pedido do vídeo de IA (P387 1)", "o JSON", "o jeito de hoje"),
+}
+
+
+def frente_da_metade(medicao):
+    """
+    O acompanhamento de uma das três meio a meio (P391 1), pelas medianas da maior idade da comparação:
+    ("com" ou "sem", o jeito na frente; quantos % o outro fica abaixo dele; quantos vídeos tem o jeito que tem
+    menos), ou None sem as duas medianas. No empate, o jeito é None.
+    """
+    maior = max(visualizacoes_shopee_video.IDADES_DA_COMPARACAO)
+    n_com, m_com = medicao["com"]["idades"][maior]
+    n_sem, m_sem = medicao["sem"]["idades"][maior]
+    if not m_com or not m_sem:
+        return None
+    if m_com == m_sem:
+        return None, 0, min(n_com, n_sem)
+    lado, melhor, pior = ("com", m_com, m_sem) if m_com > m_sem else ("sem", m_sem, m_com)
+    return lado, round((melhor - pior) * 100 / melhor), min(n_com, n_sem)
+
+
+def alarme_da_metade(frente):
+    """O alarme (P391 1): VIDEOS_DO_ALARME ou mais de cada jeito e o de trás ALARME_DA_METADE % ou mais abaixo."""
+    return bool(frente) and frente[0] is not None and frente[2] >= VIDEOS_DO_ALARME and frente[1] >= ALARME_DA_METADE
+
+
+def _acompanhamento(medicao, chave):
+    """
+    As partes da linha com o acompanhamento de quem está na frente (P391 1), com os nomes da meio a meio `chave` de
+    NOMES_DAS_METADES; sem as duas medianas, nenhuma.
+    """
+    _nome, nome_com, nome_sem = NOMES_DAS_METADES[chave]
+    frente = frente_da_metade(medicao)
+    if frente is None:
+        return []
+    maior = max(visualizacoes_shopee_video.IDADES_DA_COMPARACAO)
+    lado, abaixo, menos = frente
+    if lado is None:
+        texto = f"na frente com {maior} dia(s): empate"
+    else:
+        melhor, pior = (nome_com, nome_sem) if lado == "com" else (nome_sem, nome_com)
+        texto = f"na frente com {maior} dia(s): {melhor} ({pior} {abaixo}% abaixo)"
+    if menos >= VIDEOS_DO_ALARME:
+        texto += f", com {VIDEOS_DO_ALARME} ou mais de cada"
+    partes = [texto]
+    if alarme_da_metade(frente):
+        partes.append(f"alarme: {ALARME_DA_METADE}% ou mais abaixo (ponto de atenção)")
+    return partes
+
+
+def alarmes_das_metades(agora=None):
+    """Os pontos de atenção das três meio a meio (P391 1): só os nomes fixos, contagens e %."""
+    medicoes = {"abertura": abertura_da_shopee_video(agora), "narracao": narracao_da_shopee_video(agora),
+                "pedido": pedido_do_video_de_ia_da_shopee_video(agora)}
+    maior = max(visualizacoes_shopee_video.IDADES_DA_COMPARACAO)
+    pontos = []
+    for chave, (nome, nome_com, nome_sem) in NOMES_DAS_METADES.items():
+        frente = frente_da_metade(medicoes[chave])
+        if not alarme_da_metade(frente):
+            continue
+        lado, abaixo, menos = frente
+        melhor, pior = (nome_com, nome_sem) if lado == "com" else (nome_sem, nome_com)
+        pontos.append(f"Meio a meio da Shopee Vídeo: {nome}: na frente, {melhor}; {pior} fica {abaixo}% abaixo com "
+                      f"{maior} dia(s) ({menos} ou mais vídeos de cada); levar os números ao Rafael, sem mudar nada "
+                      "(P391 1)")
+    return pontos
 
 
 def pedido_do_video_de_ia_da_shopee_video(agora=None):
@@ -1581,7 +1660,7 @@ def pedido_do_video_de_ia_da_shopee_video(agora=None):
     com o pedido em JSON e os do jeito de hoje (o "pedido" da coluna video_ia), e a comparação das visualizações em
     cada idade (visualizacoes_shopee_video.comparar_o_pedido). O checkup só mostra contagens e %.
     """
-    limite = (_agora(agora) - timedelta(days=DIAS_DO_PEDIDO_EM_JSON)).strftime("%Y-%m-%d %H:%M:%S")
+    limite = (_agora(agora) - timedelta(days=DIAS_DAS_METADES)).strftime("%Y-%m-%d %H:%M:%S")
     try:
         with db.conexao() as conexao:
             linhas = conexao.execute(
@@ -1606,8 +1685,8 @@ def pedido_do_video_de_ia_da_shopee_video(agora=None):
 
 def _linha_do_pedido_em_json(medicao):
     """
-    A linha da medição do pedido em JSON (P387 1) no checkup: só contagens, a diferença em % e, com
-    VIDEOS_DO_PEDIDO_EM_JSON de cada jeito na maior idade, que ela está pronta para o Rafael.
+    A linha da medição do pedido em JSON (P387 1) no checkup: só contagens, a diferença em % e o acompanhamento de
+    quem está na frente (P391 1).
     """
     com, sem = medicao["com"], medicao["sem"]
     partes = [f"Pedido do vídeo de IA em JSON (P387 1): em JSON {com['videos']}, do jeito de hoje {sem['videos']} "
@@ -1617,19 +1696,13 @@ def _linha_do_pedido_em_json(medicao):
         comparado = f"o JSON {diferenca:+d}%" if diferenca is not None else "sem comparação ainda"
         partes.append(f"com {dias} dia(s): {comparado} ({com['idades'][dias][0]} em JSON, "
                       f"{sem['idades'][dias][0]} do jeito de hoje)")
-    maior = max(visualizacoes_shopee_video.IDADES_DA_COMPARACAO)
-    if min(com["idades"][maior][0], sem["idades"][maior][0]) >= VIDEOS_DO_PEDIDO_EM_JSON:
-        partes.append(f"pronta para levar ao Rafael ({VIDEOS_DO_PEDIDO_EM_JSON} ou mais de cada jeito com {maior} "
-                      "dia(s))")
+    partes += _acompanhamento(medicao, "pedido")
     return " | ".join(partes)
 
 
 # A medição da frase do começo nas fórmulas da aula 268 do curso 7 (P390 1): um vídeo da fonte abre com "Achei na
-# Shopee" ou "POV: você" e o seguinte com a frase de hoje, e, com VIDEOS_DA_ABERTURA de cada jeito com as
-# visualizações da maior idade da comparação, a linha diz que ela está pronta para o Claude levar os números ao
-# Rafael, que decide. A janela é a da medição do pedido em JSON: o robô pausado pelo curso espalha os posts.
-VIDEOS_DA_ABERTURA = 10
-DIAS_DA_ABERTURA = DIAS_DO_PEDIDO_EM_JSON
+# Shopee" ou "POV: você" e o seguinte com a frase de hoje; o acompanhamento e o alarme são os das três meio a meio
+# (P391 1).
 
 
 def abertura_da_shopee_video(agora=None):
@@ -1638,7 +1711,7 @@ def abertura_da_shopee_video(agora=None):
     fórmula e com a de hoje (a coluna abertura do rascunho), e a comparação das visualizações em cada idade
     (visualizacoes_shopee_video.comparar_a_abertura). O checkup só mostra contagens e %.
     """
-    limite = (_agora(agora) - timedelta(days=DIAS_DA_ABERTURA)).strftime("%Y-%m-%d %H:%M:%S")
+    limite = (_agora(agora) - timedelta(days=DIAS_DAS_METADES)).strftime("%Y-%m-%d %H:%M:%S")
     try:
         with db.conexao() as conexao:
             linhas = conexao.execute(
@@ -1659,8 +1732,8 @@ def abertura_da_shopee_video(agora=None):
 
 def _linha_da_abertura(medicao):
     """
-    A linha da medição da frase do começo (P390 1) no checkup: só contagens, a diferença em % e, com
-    VIDEOS_DA_ABERTURA de cada jeito na maior idade, que ela está pronta para o Rafael.
+    A linha da medição da frase do começo (P390 1) no checkup: só contagens, a diferença em % e o acompanhamento de
+    quem está na frente (P391 1).
     """
     com, sem = medicao["com"], medicao["sem"]
     partes = [f"Frase do começo na fórmula (P390 1): \"Achei na Shopee\" ou \"POV\" {com['videos']}, a de hoje "
@@ -1670,9 +1743,7 @@ def _linha_da_abertura(medicao):
         comparado = f"a fórmula {diferenca:+d}%" if diferenca is not None else "sem comparação ainda"
         partes.append(f"com {dias} dia(s): {comparado} ({com['idades'][dias][0]} na fórmula, "
                       f"{sem['idades'][dias][0]} com a de hoje)")
-    maior = max(visualizacoes_shopee_video.IDADES_DA_COMPARACAO)
-    if min(com["idades"][maior][0], sem["idades"][maior][0]) >= VIDEOS_DA_ABERTURA:
-        partes.append(f"pronta para levar ao Rafael ({VIDEOS_DA_ABERTURA} ou mais de cada jeito com {maior} dia(s))")
+    partes += _acompanhamento(medicao, "abertura")
     return " | ".join(partes)
 
 
@@ -2941,6 +3012,7 @@ def main():
     pontos = sem_journal + pontos_de_atencao(erros, logs, filas, robo_sv, baixados, backup, agora, processos,
                                              rotinas_hoje, divulgacao, captura, repetidos, publico, interacoes,
                                              metas_do_dia(processos), sobre)
+    pontos += alarmes_das_metades(agora)
     pontos, esperando = separar_o_que_espera_o_rafael(pontos, processos)
     marcas, resolvidos = lembrar_pontos(pontos, agora)
     # O que passou a esperar o Rafael não saiu "resolvido": só mudou de lista.
