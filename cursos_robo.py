@@ -1795,6 +1795,27 @@ def _tocavel(tela, caixa):
             and _livre_para_tocar(tela, _centro(caixa)))
 
 
+# O último módulo da lista meio escondido pela barra do Próximo (12/12/2026, às 18:39, o curso 7 pelo explorar): a
+# caixa da lista desce por trás da barra no fim da página, e, com a caixa rolada até o fim, o botão do último módulo
+# fica com só uns 30 px à vista acima dela; nem a página nem a caixa andam mais, e a lista parava ("o botão de um
+# módulo ficou fora do alcance"). Com pelo menos BOTAO_A_VISTA à vista, o toque vai ao meio da parte à vista.
+BOTAO_A_VISTA = 24
+
+
+def _ponto_do_toque(tela, caixa):
+    """
+    O ponto do toque no botão de um módulo: o centro dele, inteiro na tela (_tocavel), ou, com o pé escondido pela
+    barra do Próximo, o meio da parte à vista, com BOTAO_A_VISTA ou mais e longe da bolha do chat; None sem lugar.
+    """
+    if _tocavel(tela, caixa):
+        return _centro(caixa)
+    fim = min(caixa[3], _topo_do_proximo(tela))
+    if fim - caixa[1] < BOTAO_A_VISTA:
+        return None
+    ponto = ((caixa[0] + caixa[2]) // 2, (caixa[1] + fim) // 2)
+    return ponto if _livre_para_tocar(tela, ponto) else None
+
+
 def _na_janela(janela, caixa):
     """A linha está inteira na parte da lista que se vê (janela: a caixa da lista na tela)?"""
     return janela[1] <= caixa[1] and caixa[3] <= janela[3]
@@ -2091,15 +2112,17 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
                 modulos.append({"nome": novo["nome"], "aulas": []})
                 antes = None
                 continue
-            if novo and _tocavel(tela, novo["caixa"]) and _na_janela(caixa, novo["caixa"]):
+            ponto = _ponto_do_toque(tela, novo["caixa"]) if novo and _na_janela(caixa, novo["caixa"]) else None
+            if ponto:
                 # O último módulo, no fim da página, sem lugar embaixo para as aulas (o curso 6, em 24/11/2026): sem
                 # aula à vista, ele está fechado (aberto, as aulas dele alongariam a página) e é tocado uma vez,
-                # parado (ESPERA_DO_TOQUE_PARADO).
+                # parado (ESPERA_DO_TOQUE_PARADO); com o pé escondido pela barra do Próximo, na parte à vista
+                # (BOTAO_A_VISTA).
                 if not _parado(novo, parado):
                     parado = (novo["nome"], tuple(novo["caixa"]))
                     pausa(ESPERA_DO_TOQUE_PARADO)
                     continue
-                d.click(*_centro(novo["caixa"]))
+                d.click(*ponto)
                 tocados.add(novo["nome"])
                 esperado, subidas, parado = novo["nome"], 0, None
                 ultimo_toque, desde_o_toque = novo["nome"], 0
@@ -2410,15 +2433,20 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
                     subidas, levou_em, antes = subidas + 1, marca, None
                     pausa(ESPERA_DA_ROLAGEM)
                     continue
-                if _tocavel(tela, fechado["caixa"]):
-                    d.click(*_centro(fechado["caixa"]))
+                # A caixa que não sobe mais (rolada até o fim, com o pé dela embaixo do Próximo): o toque vai à parte
+                # à vista do botão (BOTAO_A_VISTA).
+                ponto = _ponto_do_toque(tela, fechado["caixa"])
+                if ponto:
+                    d.click(*ponto)
                     tocado, antes = True, None
                     pausa(ESPERA_DO_MODULO)
                     continue
-        if (marca == antes and fechado and not tocado and _tocavel(tela, fechado["caixa"])
-                and _na_janela(janela, fechado["caixa"])):
-            # O módulo da aula no fim da página, sem lugar embaixo para as aulas: fechado, é tocado uma vez.
-            d.click(*_centro(fechado["caixa"]))
+        ponto = (_ponto_do_toque(tela, fechado["caixa"])
+                 if marca == antes and fechado and not tocado and _na_janela(janela, fechado["caixa"]) else None)
+        if ponto:
+            # O módulo da aula no fim da página, sem lugar embaixo para as aulas: fechado, é tocado uma vez (com o pé
+            # escondido pela barra do Próximo, na parte à vista).
+            d.click(*ponto)
             tocado, antes = True, None
             pausa(ESPERA_DO_MODULO)
             continue

@@ -5326,6 +5326,37 @@ def test_a_aula_abre_pelo_proximo_quando_o_toque_no_modulo_leva_a_pagina_a_1a_au
     assert cursos_robo.abrir_pela_lista(site, 4, 4, pausa=lambda segundos: None) == (False, cursos_robo.OUTRA_AULA)
 
 
+def test_o_ultimo_modulo_meio_escondido_pelo_proximo_e_tocado_na_parte_a_vista():
+    # 12/12/2026, às 18:39, curso 7 pelo explorar: a caixa da lista desce por trás da barra do Próximo no fim da
+    # página e, com a caixa rolada até o fim, o botão do último módulo ficou com só 32 px à vista (de 2143 a 2175); nem
+    # a página nem a caixa andavam mais, e a lista parava ("o botão de um módulo ficou fora do alcance"). O toque vai
+    # ao meio da parte à vista, nunca ao Próximo.
+    site = ListaDoSite(MODULOS_DO_CURSO, altura_da_lista=963, margem=59)
+    lista, porque = cursos_robo.ler_a_lista(site, pausa=lambda segundos: None)
+    assert (lista, porque) == (LISTA_DO_CURSO, "")
+    assert site.toques == ["módulo 0", "módulo 1", "módulo 2", "módulo 3", "módulo 4"] and site.puxados == []
+    # O ponto do toque: o meio da parte à vista do botão (2143 a 2175); com menos de BOTAO_A_VISTA à vista, nenhum.
+    tela = site.dump_hierarchy()
+    assert cursos_robo._ponto_do_toque(tela, (42, 2143, 1010, 2267)) == (526, 2159)
+    assert cursos_robo._ponto_do_toque(tela, (42, 2160, 1010, 2284)) is None
+
+
+def test_a_noite_abre_a_aula_do_ultimo_modulo_meio_escondido_pelo_proximo(bm, monkeypatch):
+    # O mesmo último módulo na noite: a caixa não sobe mais, e o botão é tocado na parte à vista; o site leva a página
+    # à 1ª aula dele (desde 12/12/2026), e a aula pedida abre daí pelo Próximo.
+    modulos = MODULOS_DO_CURSO[:-1] + [("Encontros ao vivo", [("Encontro 1", "1:02:03"), ("Encontro 2", "58:10"),
+                                                              ("Encontro 3", "1:10:00")])]
+    lista = [{"modulo": modulo, "nome": aula, "segundos": cursos_robo.segundos_do_tempo(tempo) if tempo else None}
+             for modulo, aulas in modulos for aula, tempo in aulas]
+    cursos_robo.guardar_a_primeira_aula(4, AULAS_DO_SITE[0][2])
+    cursos_robo.guardar_a_lista(4, lista)
+    monkeypatch.setattr(cursos_robo, "ir_para_o_endereco", lambda d, endereco, pausa=None: (cursos_robo.COM_VIDEO, ""))
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    site = ListaDoSite(modulos, abertos={0}, aberta=0, altura_da_lista=963, margem=59, modulo_leva_a_primeira=True)
+    assert cursos_robo.abrir_pela_lista(site, 4, len(lista) - 1, pausa=lambda segundos: None) == (True, "")
+    assert site.toques == ["módulo 4", "o Próximo"] and site.todas[site.aberta] == "Encontro 2"
+
+
 def test_a_aula_abre_pela_lista_tambem_com_a_aba_de_comentarios_aberta(bm, monkeypatch):
     # Nas gravações da noite de 24/11/2026, a aba aberta embaixo da aula era a de Comentários (o site lembra a última
     # escolhida): sem a lista na tela, a aba Módulos é tocada uma vez, e a aula abre pela lista como sempre.
