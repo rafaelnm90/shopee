@@ -10,6 +10,9 @@ def test_so_documentacao_testes_e_workflows_nao_reinicia_ninguem():
     # O kit de mudança de servidor (P147 1) roda no GitHub ou no servidor novo, nunca nos robôs.
     assert sa.servicos_afetados(["mudar_servidor.py", "servicos_linux/instalar_servidor.sh",
                                  "MUDAR_DE_SERVIDOR.md", ".github/workflows/mudar_servidor.yml"]) == []
+    # O ajudante do celular (P383 1) é construído e instalado pelo android.yml, nunca pelos robôs.
+    assert sa.servicos_afetados(["ajudante_celular/AndroidManifest.xml", "ajudante_celular/construir.sh",
+                                 "ajudante_celular/src/robo/depuracao/AoLigar.java"]) == []
 
 
 def test_midia_lida_a_cada_uso_nao_reinicia_ninguem():

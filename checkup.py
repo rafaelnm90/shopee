@@ -501,6 +501,7 @@ SEM_META = {
     ("shopee_video", "outra cor: "), ("shopee_video", "tirar produto no post"),
     ("shopee_video", "preparar 1 agora"), ("shopee_video", "celular: motivo da queda"),
     ("shopee_video", "celular: adb do servidor derrubado à força"), ("shopee_video", "celular: porta fixa"),
+    ("shopee_video", "celular: ajudante da depuração"),
     ("shopee_video", "postar agora"),
     ("shopee_video", "horários perdidos na volta"), ("shopee_video", "celular no fim da rodada"),
     ("shopee_video", "horários cobertos pelo assistente"), ("shopee_video", "assistente: postei"),

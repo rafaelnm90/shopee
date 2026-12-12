@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  O ajudante do celular do robô (P383 1): liga a Depuração por Wi-Fi sozinho quando o Wi-Fi conecta, também depois de
+  o celular reiniciar, para o servidor voltar sem o Rafael (a porta fixa da P382 1 cobre a troca de ponto de Wi-Fi, e
+  este app, o reinício). Sem tela e sem internet. O servidor o instala pelo adb e dá a permissão de mudar a
+  configuração (WRITE_SECURE_SETTINGS), que nenhum outro app recebe (celular_robo.instalar_o_ajudante). O nome do
+  pacote e o da ação de armar são os do celular_robo (PACOTE_DO_AJUDANTE, ACAO_DE_ARMAR).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="robo.depuracao">
+
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+
+    <application
+        android:label="Depuração do robô"
+        android:allowBackup="false">
+
+        <!-- O celular ligou (antes e depois do 1º desbloqueio), o app foi atualizado ou o servidor pediu (ARMAR): o
+             app pede ao Android o aviso de cada Wi-Fi que conecta e liga a depuração. Só quem pode mudar a
+             configuração (o sistema e o adb do servidor) manda o aviso. -->
+        <receiver
+            android:name=".AoLigar"
+            android:exported="true"
+            android:directBootAware="true"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="robo.depuracao.ARMAR" />
+            </intent-filter>
+        </receiver>
+
+        <!-- O aviso do Android de que um Wi-Fi conectou (pedido pelo AoLigar): liga a depuração. -->
+        <receiver
+            android:name=".NoWifi"
+            android:exported="false"
+            android:directBootAware="true" />
+    </application>
+</manifest>

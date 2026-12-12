@@ -31,8 +31,8 @@ SERVICOS = {
     "downloader_bot": "downloader_bot.py",
 }
 
-# Não rodam dentro de robô nenhum.
-PASTAS_SEM_EFEITO = ("tests/", ".github/", ".claude/")
+# Não rodam dentro de robô nenhum (o ajudante do celular é construído e instalado pelo android.yml, P383 1).
+PASTAS_SEM_EFEITO = ("tests/", ".github/", ".claude/", "ajudante_celular/")
 # Lidos a cada uso (a seta da edição dos vídeos): o robô pega o arquivo novo sem reiniciar.
 PASTAS_LIDAS_NA_HORA = ("midia/",)
 # Os scripts que só rodam à mão ou na mudança de servidor (mudar_servidor.py).

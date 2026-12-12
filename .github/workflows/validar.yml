@@ -31,6 +31,9 @@ jobs:
       - name: Pyflakes (import e variável sem uso, nome indefinido)
         run: python3 -m pyflakes *.py tests/
 
+      - name: Construir o ajudante do celular (P383 1)
+        run: bash ajudante_celular/construir.sh "$RUNNER_TEMP/ajudante.apk"
+
       - name: Autotestes do pool de contas e da lista negra
         run: |
           python3 pool_contas.py autoteste

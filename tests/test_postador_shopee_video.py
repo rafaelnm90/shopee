@@ -3414,3 +3414,70 @@ def test_passo_das_campanhas_no_explorar_so_no_horario_do_robo(de_madrugada):
     assert ps.separar_passos("abrir; campanhas") == [("abrir", ""), ("campanhas", "")]
     assert ps.recusa_da_madrugada([("abrir", "curso"), ("campanhas", "")]) == (
         "de madrugada, só os passos do Chrome do curso (o passo campanhas não)")
+
+
+class CelularDoPlayProtect:
+    """O celular com uma janela na tela: guarda onde o explorar tocou."""
+
+    def __init__(self, botoes):
+        self.botoes, self.toques = botoes, []
+
+    def dump_hierarchy(self):
+        nos = "".join(f'<node text="{texto}" class="android.widget.Button" clickable="true" '
+                      f'bounds="[100,{200 + 100 * i}][500,{260 + 100 * i}]" />' for i, texto in enumerate(self.botoes))
+        return f'<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][720,1280]">{nos}</node></hierarchy>'
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+
+
+@pytest.mark.parametrize("botoes, toque", [
+    (["Cancelar", "Mais detalhes"], (300, 330)),
+    (["Mais detalhes", "Instalar mesmo assim"], (300, 330)),
+    (["OK", "Cancelar"], None),
+    (["Enviar", "Não enviar"], None),
+])
+def test_aviso_do_play_protect_so_nos_botoes_combinados(botoes, toque):
+    # P383 1: na instalação do ajudante do celular, o "Instalar mesmo assim" (antes do "Mais detalhes") e nada mais.
+    d = CelularDoPlayProtect(botoes)
+    assert ps.tocar_no_play_protect(d) == (1 if toque else 0)
+    assert d.toques == ([toque] if toque else [])
+
+
+def test_passo_do_ajudante_chama_o_celular_robo(monkeypatch):
+    import celular_robo
+    monkeypatch.setattr(celular_robo, "testar_o_ajudante", lambda: (True, "teste ok"))
+    monkeypatch.setattr(celular_robo, "instalar_o_ajudante", lambda vigia=None: (True, "instalado"))
+    assert ps.separar_passos("ajudante:instalar; ajudante:testar") == [("ajudante", "instalar"), ("ajudante", "testar")]
+    assert ps.fazer_passo(None, "ajudante", "testar") == (True, "teste ok")
+    assert ps.fazer_passo(None, "ajudante", "instalar") == (True, "instalado")
+    assert ps.fazer_passo(None, "ajudante", "outra")[0] is False
+    # De madrugada, o explorar não instala nada no celular (só os passos do Chrome do curso, P294 1).
+    assert "ajudante" not in ps.PASSOS_DA_MADRUGADA
+    assert ps.recusa_da_madrugada([("ajudante", "instalar")])
+
+
+class CelularComJanela:
+    def __init__(self):
+        self.teclas = []
+
+    def press(self, tecla):
+        self.teclas.append(tecla)
+
+
+@pytest.mark.parametrize("app, voltar", [("com.android.vending", True), ("com.android.chrome", False)])
+def test_ajudante_que_nao_instala_guarda_a_tela_e_tira_so_a_janela_da_instalacao(monkeypatch, app, voltar):
+    # A janela que a instalação deixou na frente tamparia a aula do curso: sai pela tecla voltar, sem escolher nada.
+    import casos_robo
+    import celular_robo
+    import cursos_robo
+    casos = []
+    monkeypatch.setattr(celular_robo, "instalar_o_ajudante",
+                        lambda vigia=None: (False, "não instalado: a instalação não terminou no prazo"))
+    monkeypatch.setattr(casos_robo, "guardar", lambda d, *a, **k: casos.append(a))
+    monkeypatch.setattr(cursos_robo, "app_da_frente", lambda d: app)
+    d = CelularComJanela()
+    ok, frase = ps.fazer_passo(d, "ajudante", "instalar")
+    assert not ok and len(casos) == 1
+    assert d.teclas == (["back"] if voltar else [])
+    assert frase.endswith("pela tecla voltar") is voltar
