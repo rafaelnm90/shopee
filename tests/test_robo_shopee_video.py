@@ -12973,6 +12973,43 @@ def test_cupom_com_minimo_de_maior_desconto_entre_os_que_valem_para_o_preco():
     assert robo.frase_do_bonus("", False, "P310 1") == ""
 
 
+def test_cupom_sem_a_folga_de_10_por_cento_acima_do_minimo_fica_sem_o_bonus_e_sem_o_preco():
+    # Escolha do Rafael (12/12/2026, P388 1, pela aula 73 do curso 7): o desconto automático da loja no carrinho pode
+    # deixar a compra abaixo do mínimo do cupom. O bônus na escolha e o preço com o cupom só valem a partir do mínimo
+    # mais 10%; entre o mínimo e a folga, os textos falam do cupom sem o preço com ele.
+    robo.db.salvar_config(robo.CHAVE_DO_CUPOM_DO_VIDEO, {"com_minimo": [
+        {"de": "2026-11-29 00:00:00", "ate": "2026-11-30 23:59:59", "desconto": 20.0, "minimo": 129.0}]})
+    agora = momento("2026-11-29 10:00")
+    sem_folga = robo.cupom_para_o_preco(132, agora)
+    assert sem_folga["sem_folga"] is True and sem_folga["desconto"] == 20.0
+    assert robo.preco_com_o_cupom(sem_folga) == ""
+    # A folga é de 10% sobre o mínimo: com R$ 129, a partir de R$ 141,90, contado em centavos.
+    assert "sem_folga" not in robo.cupom_para_o_preco(141.9, agora)
+    assert robo.cupom_para_o_preco(141.89, agora)["sem_folga"] is True
+    assert robo.preco_com_o_cupom(robo.cupom_para_o_preco(150, agora)) == "R$ 130,00"
+    assert [p["cupom"] for p in robo.marcar_o_cupom([{"preco": 132}, {"preco": 141.9}, {"preco": 100}], agora)] == [
+        False, True, False]
+    # O post do Canal Afiliados fala do cupom sem o preço com ele.
+    assert robo.linha_do_cupom_no_canal(132, "2026-11-29", agora) == (
+        "🎟️ Comprando pelo vídeo, vale o cupom de R$ 20,00 em compras acima de R$ 129,00 (até 30/11): confira no "
+        "carrinho se a compra passa do mínimo")
+    # O comentário recebe o cupom com o desconto e o mínimo, sem o preço, e só pode dizer esses valores.
+    pedido = robo.cupons_para_a_ia("", sem_folga)
+    assert pedido == {"cupom_sem_o_preco": "o cupom de R$ 20,00 de desconto da Shopee exclusivo para a compra feita "
+                                           "pelo vídeo, em compras acima de R$ 129,00",
+                      "valores_do_cupom": ("R$ 20,00", "R$ 129,00")}
+    assert robo.resultado_do_preco("Usa o cupom de R$ 20 acima de R$ 129,00 no carrinho!", sem_folga) == (
+        "cupom sem a folga, sem o preço", "")
+    assert robo.resultado_do_preco("Com o cupom sai por R$ 112,00!", sem_folga) == (
+        "cupom sem a folga, com outro valor", "a IA escreveu um valor em reais que não é o do cupom")
+    # Com outro cupom que tem a folga para o mesmo preço, vale esse, com o preço.
+    robo.db.salvar_config(robo.CHAVE_DO_CUPOM_DO_VIDEO, {"com_minimo": [
+        {"de": "2026-11-29 00:00:00", "ate": "2026-11-30 23:59:59", "desconto": 20.0, "minimo": 129.0},
+        {"de": "2026-11-29 00:00:00", "ate": "2026-11-30 23:59:59", "desconto": 10.0, "minimo": 79.0}]})
+    melhor = robo.cupom_para_o_preco(132, agora)
+    assert (melhor["minimo"], melhor["com_cupom"], "sem_folga" in melhor) == (79.0, 122.0, False)
+
+
 # --- As Condições do cupom do vídeo com valor e mínimo (P360 1) ---
 CONDICAO_DO_CREDITO = "Este cupom oferece desconto no produto e não altera as condições de crédito."
 AVISO_GERAL_DO_CUPOM = ("Somente para produtos selecionados, alguns produtos são proibidos de promoções devido a "

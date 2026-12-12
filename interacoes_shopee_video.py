@@ -1033,6 +1033,16 @@ CUPOM_RESTRITO_NO_PROPRIO = """
 - hoje quem compra pelo vídeo pode usar {cupom_restrito}: fale desse cupom no comentário, chamando para comprar pelo \
 vídeo e conferir no carrinho se ele vale para o produto, sem dizer que ele vale para este produto, sem o preço com ele \
 e sem valor em reais, porcentagem, prazo ou estoque."""
+# Com o produto abaixo do mínimo do cupom com valor e mínimo mais a folga (P388 1, pela aula 73 do curso 7: o desconto
+# automático da loja no carrinho pode deixar a compra abaixo do mínimo), o comentário fala do cupom, com o desconto e o
+# mínimo dele, sem o preço do produto com ele (o robô confere: só os valores do cupom podem aparecer; o que sai com
+# outro valor volta uma vez à IA e, com outro de novo, vai o comentário sem o cupom). Escolha do Rafael (12/12/2026,
+# P388 1): DECISOES.md, Shopee Vídeo.
+CUPOM_SEM_O_PRECO_NO_PROPRIO = """
+- hoje quem compra pelo vídeo pode usar {cupom_sem_o_preco}: fale desse cupom no comentário, chamando para comprar \
+pelo vídeo e conferir no carrinho se a compra passa do mínimo, sem dizer o preço do produto com o cupom; os únicos \
+valores em reais que podem aparecer são os do cupom ({valores}), e nenhuma outra promessa de preço, desconto, prazo ou \
+estoque."""
 # Um valor em reais escrito no texto ("R$ 129,00", "R$129", "r$ 1.299,90").
 VALOR_EM_REAIS = re.compile(r"r\$\s*(\d[\d.]*(?:,\d{1,2})?)", re.IGNORECASE)
 
@@ -1051,6 +1061,15 @@ def com_o_preco_certo(texto, preco):
 def sem_valor_em_reais(texto):
     """O texto não tem nenhum valor em reais (o comentário com o cupom restrito, P360 1)?"""
     return not _valores_em_reais(texto)
+
+
+def so_os_valores(texto, permitidos):
+    """
+    Os valores em reais do texto são só os permitidos (os do cupom sem o preço com ele, "R$ 20,00" e "R$ 129,00": P388
+    1)? O texto sem valor nenhum também serve.
+    """
+    certos = [valor for permitido in permitidos for valor in _valores_em_reais(permitido)]
+    return all(any(abs(valor - certo) < 0.005 for certo in certos) for valor in _valores_em_reais(texto))
 
 
 def texto_simples(texto, limite):
@@ -1118,7 +1137,7 @@ async def gerar_mensagem_da_live(imagem, anteriores=()):
 
 
 async def gerar_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_com_o_preco="", preco="",
-                        cupom_restrito=""):
+                        cupom_restrito="", cupom_sem_o_preco="", valores_do_cupom=()):
     """
     O comentário do Rafael no próprio vídeo (P148 2): curto, sem hashtag, chamando para comprar,
     diferente dos que já estão no vídeo e dos últimos que o robô escreveu. Volta para a IA
@@ -1127,7 +1146,9 @@ async def gerar_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_co
     que vale para o preço do produto (cupom_com_o_preco, o texto dele para a IA, e preco, o preço com ele: P338 1), o
     comentário diz esse preço (PRECO_NO_PROPRIO); o que sai sem ele volta à IA uma vez e, sem ele de novo, vai o
     comentário sem o preço (nunca com outro valor em reais). Com o cupom restrito pelas Condições (cupom_restrito, o
-    texto dele para a IA: P360 1), o comentário fala dele sem valor nenhum em reais (CUPOM_RESTRITO_NO_PROPRIO).
+    texto dele para a IA: P360 1), o comentário fala dele sem valor nenhum em reais (CUPOM_RESTRITO_NO_PROPRIO). Com o
+    produto abaixo do mínimo mais a folga (cupom_sem_o_preco e valores_do_cupom, os valores dele: P388 1), o comentário
+    fala do cupom sem o preço com ele, só com os valores do cupom (CUPOM_SEM_O_PRECO_NO_PROPRIO).
     """
     prompt = PROMPT_PROPRIO.format(produto=produto or "—", titulo=titulo or "—",
                                    anteriores="; ".join(anteriores) or "nenhum", limite=TAMANHO_DO_PROPRIO)
@@ -1142,6 +1163,12 @@ async def gerar_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_co
     if cupom_restrito:
         texto = await _gerar_proprio(prompt + CUPOM_RESTRITO_NO_PROPRIO.format(cupom_restrito=cupom_restrito),
                                      anteriores, sem_valor_em_reais)
+        if texto:
+            return texto
+    if cupom_sem_o_preco:
+        texto = await _gerar_proprio(prompt + CUPOM_SEM_O_PRECO_NO_PROPRIO.format(
+            cupom_sem_o_preco=cupom_sem_o_preco, valores=" e ".join(valores_do_cupom)),
+            anteriores, lambda texto: so_os_valores(texto, valores_do_cupom))
         if texto:
             return texto
     return await _gerar_proprio(prompt, anteriores, lambda texto: True)
