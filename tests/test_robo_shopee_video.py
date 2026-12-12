@@ -2180,18 +2180,24 @@ def test_assinatura_que_nao_sai_deixa_o_video_seguir(monkeypatch):
     assert robo.assinatura_do({"arquivo": "x.mp4"}) == ""
 
 
-def _editar_para_postar(chamadas, respostas=None, capa=None, rotulos=None, cor="", letras=None, refazer=None):
+def _editar_para_postar(chamadas, respostas=None, capa=None, rotulos=None, cor="", letras=None, refazer=None,
+                        aberturas=None):
     """
     O editar_para_postar de mentira: guarda (vídeo, foto, produto, avisos) e grava o editado. Com a
     capa (bytes), o vídeo abre com a capa com a frase, como na capa com chamada ligada (P125). Com
     rotulos (lista), guarda se o vídeo vai com o Rótulo de IA. Com a cor (o nome), a edição diz que
     usou a cor do produto (P159 2). Com letras ("1" ou "0"), a edição diz se a foto do anúncio da
     capa tem letras (P181 2). Com refazer (dict), a edição guarda o que o Editar ✏️ precisa (P192 1),
-    como o tempo da foto do começo (P221 1).
+    como o tempo da foto do começo (P221 1). Com aberturas (lista), guarda se o vídeo entra na medição da frase do
+    começo (P390 1), e a edição diz que ele abriu na fórmula.
     """
     def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
-                           anotar=None):
+                           anotar=None, medir_a_abertura=False):
         chamadas.append((video, foto, produto, avisos))
+        if aberturas is not None:
+            aberturas.append(medir_a_abertura)
+        if medir_a_abertura and anotar is not None:
+            anotar["abertura"] = robo.edicao_video.COM_A_FORMULA
         if anotar is not None:
             anotar["cor"] = cor
             if letras is not None:
@@ -2431,12 +2437,15 @@ def test_o_video_sem_fala_na_vez_da_voz_vai_narrado_com_o_rotulo_de_ia(monkeypat
     monkeypatch.setattr(robo.narracao, "narrar_para_postar", narrar_para_postar)
     monkeypatch.setattr(robo.ps, "anuncio_do_produto",
                         lambda video: {"foto": b"\xff\xd8\xfffoto", "nome": VESTIDO, "preco": 59.9})
+    aberturas = []
     monkeypatch.setattr(robo.edicao_video, "editar_para_postar",
-                        _editar_para_postar(chamadas, rotulos=rotulos, refazer={"textos": {}}))
+                        _editar_para_postar(chamadas, rotulos=rotulos, refazer={"textos": {}}, aberturas=aberturas))
     ativar(edicao_ligada=True)
     video, edicao = {"arquivo": original, "link": LINK}, {}
     robo.copiar_para_o_rascunho(video, "viral", copia, edicao=edicao, narrar=True)
     narrado = str(tmp_path / "copia_narrado.mp4")
+    # O vídeo da fonte entra também na medição da frase do começo (P390 1), e a edição guarda a vez dele.
+    assert aberturas == [True] and edicao["abertura"] == robo.edicao_video.COM_A_FORMULA
     assert narrados == [(original, VESTIDO, narrado)]
     assert [c[0] for c in chamadas] == [narrado] and rotulos == [True]
     assert edicao["narracao"] == robo.narracao.COM_A_VOZ
@@ -2456,6 +2465,8 @@ def test_o_video_sem_fala_na_vez_da_voz_vai_narrado_com_o_rotulo_de_ia(monkeypat
     robo.copiar_para_o_rascunho(video, "viral", copia, alcool=True, narrar=True)
     robo.copiar_para_o_rascunho(dict(video, video_ia={"estilo": "propaganda_tv"}), "viral", copia, narrar=True)
     assert len(narrados) == 2
+    # Nesses três, a frase do começo também fica de fora da medição (o de IA tem as medições dele, P387 1).
+    assert aberturas == [True, True, False, False, False]
 
 
 def test_o_video_com_alguem_falando_e_a_musica_abafando_vai_separado_sem_o_rotulo(monkeypatch, tmp_path):
@@ -2703,7 +2714,7 @@ def test_ver_produtos_vai_editado_com_a_foto_do_1o_produto_anexado(monkeypatch, 
     fotos, buscas = [], []
 
     def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
-                           anotar=None):
+                           anotar=None, **_opcoes):
         fotos.append((foto, produto))
         if not foto:
             return "a foto do anúncio não veio", robo.edicao_video.SO_COM_O_EDITOR_1, ""
@@ -9645,7 +9656,7 @@ def test_miniatura_troca_entre_as_fotos_diferentes_dos_produtos_do_post(monkeypa
     chamadas, duracoes = [], [30.0, 7.0, 4.0, 0.0, RuntimeError("sem ffprobe")]
 
     def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
-                           anotar=None):
+                           anotar=None, **_opcoes):
         chamadas.append(list(outras_fotos))
         with open(destino, "wb") as arquivo:
             arquivo.write(b"editado")
@@ -10714,7 +10725,7 @@ def test_rascunho_de_ver_produtos_guarda_como_curtir_de_novo_e_deixa_editar(monk
     monkeypatch.setattr(robo, "anuncio_do_ver_produtos", lambda nome: {"foto": b"\xff\xd8\xfffoto", "nome": nome})
 
     def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
-                           anotar=None):
+                           anotar=None, **_opcoes):
         with open(destino, "wb") as f:
             f.write(b"editado")
         anotar["refazer"] = {"textos": {"nome": produto}, "frase": "", "musica": "", "avisos": False,

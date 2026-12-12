@@ -1681,6 +1681,62 @@ _GANCHO_NO_PROMPT = ("- \"gancho\": a frase do começo do vídeo, para prender q
                      "de curiosidade ou de emoção sobre o que o vídeo mostra, com palavras suas (ex.: \"Todo mundo "
                      f"pergunta onde comprei\", \"Um detalhe simples muda a manhã\"), até {MAXIMO_DO_GANCHO} "
                      "caracteres;\n")
+# A frase do começo nas fórmulas da aula 268 do curso 7 (P390 1, 12/12/2026): metade dos vídeos do robô (os da fonte)
+# e do modo assistente (os do Rafael; os do grupo dos amigos, não) abre com "Achei na Shopee ..." (o achado) ou "POV:
+# você ..." (a pessoa com o problema resolvido), e a outra metade com a frase de hoje (_GANCHO_NO_PROMPT), um e outro,
+# pela vez na chave CHAVE_DA_FORMULA (tirar_a_vez_da_formula). A frase que a IA escreve fora da fórmula fica de fora
+# da medição, e a vez da fórmula volta. O rascunho do robô guarda a vez (coluna abertura), e o checkup compara as
+# visualizações (visualizacoes_shopee_video.comparar_a_abertura). Sem preço nem promoção, como sempre: o "baratinho"
+# e o "precinho" da aula ficam de fora. Escolha do Rafael: DECISOES.md, Shopee Vídeo.
+METADE_COM_A_FORMULA = True
+CHAVE_DA_FORMULA = "shopee_video_abertura"
+COM_A_FORMULA, FRASE_DE_HOJE = "formula", "hoje"
+_GANCHO_NA_FORMULA = (
+    "- \"gancho\": a frase do começo do vídeo, para prender quem está rolando o feed, numa destas duas fórmulas, a "
+    "que combina com o produto e o vídeo: \"Achei na Shopee\" e o que o vídeo mostra, como um achado (ex.: \"Achei "
+    "na Shopee o mop que torce\"), ou \"POV: você\" e a pessoa com o problema resolvido pelo produto (ex.: \"POV: você "
+    "não torce mais pano\"). Comece exatamente por \"Achei na Shopee\" ou por \"POV: você\", com o resto em palavras "
+    f"suas, até {MAXIMO_DO_GANCHO} caracteres no total, sem preço, desconto, promoção, \"baratinho\" nem "
+    "\"precinho\";\n")
+
+
+def na_formula(gancho):
+    """A frase do começo numa das fórmulas da P390 1: começa por "Achei na Shopee" ou por "POV: você"."""
+    palavras = _sem_acento(gancho or "")
+    return palavras[:3] == ["achei", "na", "shopee"] or palavras[:2] == ["pov", "voce"]
+
+
+def tirar_a_vez_da_formula():
+    """
+    A vez da frase do começo do vídeo que vai ao ar (P390 1): COM_A_FORMULA ou FRASE_DE_HOJE, um e outro, começando
+    pela fórmula; a vez anda uma casa. Sem o banco, a fórmula.
+    """
+    def andar(dados):
+        vez = dados.get("vez") if dados.get("vez") in (COM_A_FORMULA, FRASE_DE_HOJE) else COM_A_FORMULA
+        dados["vez"] = FRASE_DE_HOJE if vez == COM_A_FORMULA else COM_A_FORMULA
+        return vez
+    return db.atualizar_config(CHAVE_DA_FORMULA, andar) or COM_A_FORMULA
+
+
+def devolver_a_vez_da_formula():
+    """A vez da fórmula que não saiu (a IA escreveu fora dela, ou não respondeu) volta: o próximo vídeo vai com ela."""
+    def voltar(dados):
+        dados["vez"] = COM_A_FORMULA
+    db.atualizar_config(CHAVE_DA_FORMULA, voltar)
+
+
+def abertura_dos_textos(textos, formula):
+    """
+    A vez da frase do começo, pelos textos da IA (P390 1): na vez da fórmula (formula=True), COM_A_FORMULA só com a
+    frase numa das fórmulas (na_formula); na de hoje, FRASE_DE_HOJE com a frase; "" sem ela (o nome abre o vídeo) ou
+    com a frase fora da fórmula na vez dela: esses ficam de fora da medição.
+    """
+    gancho = (textos or {}).get("gancho") or ""
+    if not gancho:
+        return ""
+    if formula:
+        return COM_A_FORMULA if na_formula(gancho) else ""
+    return FRASE_DE_HOJE
 _CHAMADA_NO_PROMPT = ("- \"chamada\": uma frase curta para o fim do vídeo, com palavras suas, chamando para o "
                       f"produto anexado aqui embaixo, até {MAXIMO_DA_CHAMADA} caracteres, sem mandar para fora da "
                       "Shopee;\n")
@@ -3006,14 +3062,16 @@ def _momentos_no_prompt(momentos):
             "chave_dos_momentos": f"\"lugares_nos_momentos\": {exemplo}, "}
 
 
-def prompt_dos_textos(nome, lado=MINIATURA_A_DIREITA, momentos=(), cupom=""):
+def prompt_dos_textos(nome, lado=MINIATURA_A_DIREITA, momentos=(), cupom="", formula=False):
     """
     O pedido dos textos do vídeo que vai ao ar, com o canto do lado da miniatura (P192 1) e os momentos dos nossos
     textos (momentos_dos_textos; sem eles, só os lugares do vídeo todo). Com o cupom (o cupom do vídeo que vale agora,
-    P313 1), a chamada fala dele (_CUPOM_NA_CHAMADA).
+    P313 1), a chamada fala dele (_CUPOM_NA_CHAMADA). Com formula=True (a vez da fórmula, P390 1), a frase do começo
+    é pedida numa das fórmulas (_GANCHO_NA_FORMULA), no lugar da de hoje.
     """
-    return PROMPT_DOS_TEXTOS.format(nome=nome, cupom_na_chamada=_CUPOM_NA_CHAMADA.format(cupom=cupom) if cupom else "",
-                                    **_lado_no_prompt(lado_olhado(lado)), **_momentos_no_prompt(momentos))
+    pedido = PROMPT_DOS_TEXTOS.format(nome=nome, cupom_na_chamada=_CUPOM_NA_CHAMADA.format(cupom=cupom) if cupom else "",
+                                      **_lado_no_prompt(lado_olhado(lado)), **_momentos_no_prompt(momentos))
+    return pedido.replace(_GANCHO_NO_PROMPT, _GANCHO_NA_FORMULA) if formula else pedido
 
 
 def prompt_das_versoes(nome, lado=MINIATURA_A_DIREITA, momentos=()):
@@ -3026,19 +3084,21 @@ def lado_olhado(lado):
     return MINIATURA_A_ESQUERDA if lado == MINIATURA_A_ESQUERDA else MINIATURA_A_DIREITA
 
 
-def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom=""):
+def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None):
     """
     {"nome", "vantagem", "capa", "chamada", "lugares", "lugares_nos_momentos", "texto_no_video", "parte_com_texto",
     "canto_ocupado", "outro_canto_ocupado", "por_cima"} que a IA escreveu vendo o vídeo, só o que veio certo; {} sem
     resposta. Com a frase da capa pedida de novo, "capa_de_novo" (e, sem ela, "sem_a_capa") diz
     por quê (_com_a_frase_da_capa). A IA olha o canto do lado da miniatura (lado, escolha do painel,
     P192 1), e "lado_olhado" guarda o da esquerda (sem ele, foi o da direita, o de sempre). Com o cupom (o cupom do
-    vídeo que vale agora), a chamada fala dele, e o registro conta se ela falou (P313 1).
+    vídeo que vale agora), a chamada fala dele, e o registro conta se ela falou (P313 1). Com formula (o vídeo na
+    medição da frase do começo, P390 1: True na vez da fórmula, False na de hoje), "abertura" diz como a frase saiu
+    (abertura_dos_textos); sem ela (None), o vídeo fica de fora da medição, sem a chave.
     """
     olhado = lado_olhado(lado)
     duracao = videos.duracao(video)
     momentos = momentos_dos_textos(duracao)
-    dados = _resposta_da_ia(video, prompt_dos_textos(nome, olhado, momentos, cupom))
+    dados = _resposta_da_ia(video, prompt_dos_textos(nome, olhado, momentos, cupom, formula=bool(formula)))
     if cupom and dados:
         usou = ps.fala_do_cupom(dados.get("chamada"))
         registro_processos.registrar("shopee_video", PROCESSO_DO_CUPOM_NA_CHAMADA,
@@ -3055,7 +3115,10 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom=""):
         if lado != SEM_MINIATURA:
             textos = _conferir_o_canto(video, textos, olhado)
         textos = _conferir_a_fala(video, textos)
-    return _revisar_ortografia(textos)
+    textos = _revisar_ortografia(textos)
+    if formula is not None and textos:
+        textos["abertura"] = abertura_dos_textos(textos, formula)
+    return textos
 
 
 def _falas(bruto):
@@ -3919,7 +3982,7 @@ def _avisado(avisos, com_capa, musica, miniatura, outras_fotos, escolhas, cor, p
 
 
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
-                       anotar=None, escolhas=None, musica_no_lugar=False, cupom=""):
+                       anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -3957,8 +4020,11 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     produto ou um rosto não aparece (P220 1). O som do vídeo vai ao volume das nossas músicas, sem estourar, e o
     registro anota quanto ele subiu ou desceu (P222 1). Com musica_no_lugar (o vídeo de IA de unboxing, sem fala,
     P256 2), a música de fundo vai no lugar do som, mesmo com o som do vídeo, e sem a legenda da fala. Com o cupom (o
-    cupom do vídeo que vale agora, no rascunho do robô), a chamada fala dele (P313 1). Escolhas do Rafael: DECISOES.md,
-    Shopee Vídeo.
+    cupom do vídeo que vale agora, no rascunho do robô), a chamada fala dele (P313 1). Com medir_a_abertura (o vídeo
+    da fonte do rascunho do robô e o do Rafael no modo assistente, P390 1), a frase do começo vai na fórmula ("Achei
+    na Shopee" ou "POV: você") num vídeo e na de hoje no seguinte, pela vez (tirar_a_vez_da_formula), e anotar
+    recebe em "abertura" como ela saiu, só quando apareceu no vídeo (COM_A_FORMULA, FRASE_DE_HOJE ou "", fora da
+    medição); a vez da fórmula que não sai volta. Escolhas do Rafael: DECISOES.md, Shopee Vídeo.
     """
     escolhas = escolhas_certas(escolhas_do_painel() if escolhas is None else escolhas)
     if musica_no_lugar:
@@ -3968,7 +4034,14 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         # Sem a foto do anúncio nenhum dos dois sai: o motivo é o do Editor 1, sem gastar a IA.
         return (editar(video, foto, destino, avisos, escolhas=escolhas),
                 SO_COM_O_EDITOR_1 + (COM_OS_AVISOS if avisos else ""), "")
-    textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {})) if produto else {}
+    # A frase do começo na fórmula num vídeo e na de hoje no seguinte (P390 1): a vez só anda no vídeo que pede os
+    # textos à IA.
+    formula = None
+    if medir_a_abertura and METADE_COM_A_FORMULA and produto:
+        formula = tirar_a_vez_da_formula() == COM_A_FORMULA
+    textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
+                            **({"formula": formula} if formula is not None else {})) if produto else {}
+    vez_da_frase = textos.get("abertura", "")
     # A música de fundo no vídeo sem som (P55) e no de som baixo demais em que ninguém fala (P237 1): a fala que a IA
     # ouviu evita perguntar ao reconhecimento de voz.
     som = {}
@@ -4128,6 +4201,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
             detalhe = SEM_OS_TEXTOS_DA_IA
         elif fora and not resumo.get("textos"):
             detalhe = SEM_O_LUGAR_FIXO
+        # A frase do começo que não apareceu (cobriria o produto, um rosto ou o que o criador pôs por cima) fica de
+        # fora da medição da P390 1.
+        _anotar_a_abertura(anotar, formula, vez_da_frase if comeco in (resumo.get("textos") or ()) else "")
         return "", (COM_LEGENDAS if resumo.get("textos") else SEM_LEGENDAS_NA_TELA) + avisado, detalhe
     sob = {}
     motivo_1 = editar(video, foto, destino, avisos, musica, abertura, miniatura, outras_fotos, rotulo_de_ia,
@@ -4137,7 +4213,32 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         _registrar_o_volume(sob.get("volume"))
         _registrar_o_baixinho(som.get("baixinho"))
         _registrar_a_musica(som.get("musica"))
+    # O Editor 1 vai sem os textos da tela: a frase do começo não aparece, e o vídeo fica de fora da medição.
+    _anotar_a_abertura(anotar, formula, "")
     return motivo_1, SO_COM_O_EDITOR_1 + avisado, f"o Editor 2 não saiu: {motivo_2}"
+
+
+# Quantos vídeos da medição da P390 1 abrem com a frase na fórmula, quantos com a de hoje e quantos ficam de fora (a
+# IA escreveu fora da fórmula, não deu a frase ou ela não apareceu no vídeo).
+PROCESSO_DA_ABERTURA = "edição do vídeo: frase do começo na fórmula"
+
+
+def _anotar_a_abertura(anotar, formula, abertura):
+    """
+    A vez da frase do começo do vídeo editado (P390 1): em anotar["abertura"], o registro conta, e a vez da fórmula
+    que não saiu volta (devolver_a_vez_da_formula). Nada com o vídeo fora da medição (formula None).
+    """
+    if formula is None:
+        return
+    if anotar is not None:
+        anotar["abertura"] = abertura
+    registro_processos.registrar("shopee_video", PROCESSO_DA_ABERTURA,
+                                 {COM_A_FORMULA: "na fórmula", FRASE_DE_HOJE: "a frase de hoje"}.get(abertura,
+                                                                                                    "fora da medição"),
+                                 "" if abertura else ("na vez da fórmula" if formula else "na vez da frase de hoje"),
+                                 ok=None)
+    if formula and abertura != COM_A_FORMULA:
+        devolver_a_vez_da_formula()
 
 
 # O que o Editar ✏️ guarda dos textos da IA de cada rascunho (P192 1): o que a edição usa, sem a frase da

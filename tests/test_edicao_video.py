@@ -4599,6 +4599,71 @@ def test_a_ia_recebe_os_momentos_e_os_textos_ficam_sempre_no_alto(monkeypatch):
     assert [(round(inicio, 1), round(fim, 1)) for _imagem, inicio, fim, _x, _y in letreiros] == [(8.3, 11.3)]
 
 
+def test_a_frase_do_comeco_na_formula_so_na_vez_dela_e_a_de_hoje_fica_como_esta():
+    # Escolha do Rafael (12/12, P390 1), pela aula 268 do curso 7: na vez da fórmula, a frase do começo é pedida com
+    # "Achei na Shopee" ou "POV: você", sem preço nem promoção; na de hoje, o pedido fica como estava (P343 2).
+    hoje = edicao_video.prompt_dos_textos("Mop giratório")
+    formula = edicao_video.prompt_dos_textos("Mop giratório", formula=True)
+    assert hoje == edicao_video.prompt_dos_textos("Mop giratório", formula=False)
+    assert "curiosidade ou de emoção" in hoje and "Achei na Shopee" not in hoje
+    assert "curiosidade ou de emoção" not in formula and "POV: você" in formula and "Achei na Shopee" in formula
+    assert "baratinho" in formula and "sem preço, desconto, promoção" in formula
+    assert formula.replace(edicao_video._GANCHO_NA_FORMULA, edicao_video._GANCHO_NO_PROMPT) == hoje
+    # Os exemplos cabem no tamanho da frase.
+    for exemplo in ("Achei na Shopee o mop que torce", "POV: você não torce mais pano"):
+        assert exemplo in formula and len(exemplo) <= edicao_video.MAXIMO_DO_GANCHO
+    # A fórmula pelo começo da frase, sem caixa nem acento; o resto fica fora dela.
+    assert edicao_video.na_formula("Achei na Shopee o mop que torce")
+    assert edicao_video.na_formula("achei na shopee: mop que torce") and edicao_video.na_formula("POV: Você não torce")
+    assert edicao_video.na_formula("pov voce acorda descansada")
+    assert not edicao_video.na_formula("Um detalhe simples muda a faxina")
+    assert not edicao_video.na_formula("Achei o mop na Shopee") and not edicao_video.na_formula("POV: o mop torce")
+    assert not edicao_video.na_formula("")
+    # Como a frase saiu: na fórmula só na vez dela; a de hoje com a frase; sem a frase, ou fora da fórmula na vez
+    # dela, fora da medição.
+    assert edicao_video.abertura_dos_textos({"gancho": "POV: você não torce mais pano"}, True) == "formula"
+    assert edicao_video.abertura_dos_textos({"gancho": "Limpa tudo num instante"}, True) == ""
+    assert edicao_video.abertura_dos_textos({"gancho": "Limpa tudo num instante"}, False) == "hoje"
+    assert edicao_video.abertura_dos_textos({"gancho": ""}, True) == ""
+    assert edicao_video.abertura_dos_textos({}, False) == ""
+
+
+def test_a_vez_da_formula_anda_e_o_rascunho_anota_so_a_frase_que_apareceu(bm, monkeypatch, tmp_path):
+    # P390 1: um vídeo da medição na fórmula, o seguinte na de hoje; a vez só anda no vídeo que pede os textos, a da
+    # fórmula que a IA não segue volta, e o vídeo fora da medição (o grupo dos amigos, o de IA, os exemplos) não mexe na
+    # vez nem anota nada. A frase que não aparece no vídeo também fica de fora da medição.
+    _versoes_de_mentira(monkeypatch)
+    pedidos, respostas = [], []
+
+    def textos_da_tela(video, nome, *_, formula=None, **__):
+        pedidos.append(formula)
+        dados = {"nome": "Mop giratório", "vantagem": "Torce sem molhar", "gancho": respostas.pop(0),
+                 "chamada": "Toque no produto aqui embaixo", "falas": [], "lugar": "alto"}
+        if formula is not None:
+            dados["abertura"] = edicao_video.abertura_dos_textos(dados, formula)
+        return dados
+    monkeypatch.setattr(edicao_video, "textos_da_tela", textos_da_tela)
+    destino = str(tmp_path / "rascunho.mp4")
+
+    def editar(gancho, **opcoes):
+        respostas.append(gancho)
+        anotar = {}
+        edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Mop", anotar=anotar, **opcoes)
+        return pedidos[-1], anotar.get("abertura")
+    assert editar("Achei na Shopee o mop que torce", medir_a_abertura=True) == (True, "formula")
+    assert editar("Um detalhe simples muda a faxina", medir_a_abertura=True) == (False, "hoje")
+    # Na vez da fórmula, a IA escreveu fora dela: fora da medição, e a vez da fórmula volta.
+    assert editar("Limpa tudo num instante", medir_a_abertura=True) == (True, "")
+    assert editar("POV: você não torce mais pano", medir_a_abertura=True) == (True, "formula")
+    # Fora da medição: sem a vez e sem a anotação; a vez seguinte continua a de hoje.
+    assert editar("Achei na Shopee o mop que torce") == (None, None)
+    assert edicao_video.tirar_a_vez_da_formula() == edicao_video.FRASE_DE_HOJE
+    # A frase que não aparece no vídeo (cobriria o produto, um rosto ou o que o criador pôs por cima) fica de fora.
+    monkeypatch.setattr(edicao_video, "_letreiros", lambda *a, **k: ([], []))
+    assert editar("Achei na Shopee o mop que torce", medir_a_abertura=True) == (True, "")
+    assert edicao_video.tirar_a_vez_da_formula() == edicao_video.COM_A_FORMULA
+
+
 def test_a_frase_do_comeco_entra_no_lugar_do_nome_e_da_vantagem():
     # Escolha do Rafael (30/11, P343 2), do curso: o vídeo abre com 1 frase de curiosidade ou emoção escrita pela
     # IA, no lugar do nome e da vantagem; a parte do meio fica sem texto, e a chamada continua no fim, como antes.

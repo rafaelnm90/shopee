@@ -212,6 +212,17 @@ def comparar_o_pedido(videos):
     return comparar(medidos, grupo=lambda video: video.get("pedido") == "json")
 
 
+def comparar_a_abertura(videos):
+    """
+    A medição da frase do começo nas fórmulas (P390 1), como a da capa com chamada (comparar): só os vídeos da medição,
+    com a frase na fórmula ("abertura" "formula") no grupo "com" e os com a frase de hoje ("hoje") no "sem"; os de
+    fora dela (vazio: o de IA, a frase fora da fórmula ou que não apareceu, e os de antes) ficam de fora. videos:
+    [{"postado_em", "abertura", "marca", "vistas"}]. Devolve o mesmo que comparar.
+    """
+    medidos = [v for v in videos if v.get("abertura") in ("formula", "hoje")]
+    return comparar(medidos, grupo=lambda video: video.get("abertura") == "formula")
+
+
 def _numero(texto):
     try:
         return float(texto)

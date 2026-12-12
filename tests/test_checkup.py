@@ -1545,6 +1545,39 @@ def test_medicao_do_pedido_em_json_so_com_contagens_e_porcento_e_pronta_com_10_d
     assert linha.endswith("| pronta para levar ao Rafael (10 ou mais de cada jeito com 3 dia(s))")
 
 
+def test_medicao_da_frase_do_comeco_na_formula_so_com_contagens_e_porcento_e_pronta_com_10_de_cada():
+    # Escolha do Rafael (12/12, P390 1): um vídeo da fonte abre com "Achei na Shopee" ou "POV: você" e o seguinte com a
+    # frase de hoje, e o checkup compara as visualizações dos dois; com 10 de cada com as de 3 dias, a linha diz que a
+    # medição está pronta para levar a ele. Os de fora da medição (vazio) ficam de fora. O log é público: só contagens
+    # e %.
+    import robo_shopee_video as robo
+    vazio = checkup._linha_da_abertura(checkup.abertura_da_shopee_video(AGORA))
+    assert vazio.startswith('Frase do começo na fórmula (P390 1): "Achei na Shopee" ou "POV" 0, a de hoje 0')
+    assert "pronta" not in vazio
+    for postado, abertura, vistas in (("2026-10-26 09:00:00", "hoje", [["2026-10-27 09:30:00", 1200]]),
+                                      ("2026-10-26 10:00:00", "formula", [["2026-10-27 10:00:00", 1800]]),
+                                      ("2026-10-26 11:00:00", "", [["2026-10-27 11:00:00", 9999]])):
+        robo.atualizar(robo.criar("v", AGORA - timedelta(days=3)), estado="postado", postado_em=postado,
+                       marca="a", vistas=vistas, abertura=abertura)
+    linha = checkup._linha_da_abertura(checkup.abertura_da_shopee_video(AGORA))
+    assert linha == ('Frase do começo na fórmula (P390 1): "Achei na Shopee" ou "POV" 1, a de hoje 1 (postados com a '
+                     "marca da capa; lidos 1 e 1) | com 1 dia(s): a fórmula +50% (1 na fórmula, 1 com a de hoje) | "
+                     "com 3 dia(s): sem comparação ainda (0 na fórmula, 0 com a de hoje)")
+    for privado in ("1200", "1800", "9999"):
+        assert privado not in linha, privado
+    # Com 10 de cada com as visualizações de 3 dias, a medição está pronta para o Rafael.
+    for n in range(10):
+        for abertura, vistas, hora in (("formula", 3000, 9), ("hoje", 2000, 15)):
+            postado = datetime(2026, 10, 10 + n, hora)
+            robo.atualizar(robo.criar("v", AGORA - timedelta(days=20)), estado="postado",
+                           postado_em=postado.strftime("%Y-%m-%d %H:%M:%S"), marca="b",
+                           vistas=[[(postado + timedelta(days=3)).strftime("%Y-%m-%d %H:%M:%S"), vistas]],
+                           abertura=abertura)
+    linha = checkup._linha_da_abertura(checkup.abertura_da_shopee_video(AGORA))
+    assert "com 3 dia(s): a fórmula +50% (10 na fórmula, 10 com a de hoje)" in linha
+    assert linha.endswith("| pronta para levar ao Rafael (10 ou mais de cada jeito com 3 dia(s))")
+
+
 def test_medicao_dos_formatos_do_video_de_ia_so_com_os_formatos_contagens_e_porcento():
     # Escolha do Rafael (21/11, P269 1): o checkup compara as visualizações de cada formato do vídeo de IA, como a
     # propaganda de TV, com as dos outros vídeos de IA. O log é público: só os formatos (as chaves fixas do código),
