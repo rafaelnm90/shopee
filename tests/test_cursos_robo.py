@@ -4993,12 +4993,17 @@ class ListaDoSite:
     dentro da caixa (o site a põe quando a linha passa por ali, em 24/11/2026), e fica. vai_ao_endereco: (leitura,
     aula): na leitura da tela de número `leitura`, o site leva à aula `aula` (a do endereço pedido, depois de mostrar a
     aula em que parou, em 12/12/2026): a página troca de aula, volta ao alto e passa uma leitura sem a lista.
+    modulo_leva_a_primeira: o toque que abre um módulo leva a página também à 1ª aula dele (o curso 7, desde
+    12/12/2026), quando ela não está aberta: a página volta ao alto, sem a lista até o toque na aba Módulos, e o módulo
+    fica fechado; o Próximo abre a aula seguinte, do alto da página.
     """
     TOPO, FIM, PROXIMO = 267, 2394, 2175
 
     def __init__(self, modulos, abertos=(), um_aberto=False, comeco=1500, rolagem=0, aba_aberta=True, aberta=0,
                  total=None, sem_andamento=(), numeros=False, atrasadas=(), margem=400, altura_da_lista=None,
-                 vai_a_aberta=False, impulso=1.0, atraso=2, carrega_na_caixa=False, vai_ao_endereco=None):
+                 vai_a_aberta=False, impulso=1.0, atraso=2, carrega_na_caixa=False, vai_ao_endereco=None,
+                 modulo_leva_a_primeira=False):
+        self.modulo_leva_a_primeira = modulo_leva_a_primeira
         self.carrega_na_caixa, self.carregadas = carrega_na_caixa, set()
         self.vai_ao_endereco, self.leituras, self.vindo = vai_ao_endereco, 0, False
         # total: o andamento no alto da página ("0% concluído · 0/T aulas"), que o site mostra com o total do curso.
@@ -5104,6 +5109,8 @@ class ListaDoSite:
     def click(self, x, y):
         if y >= self.PROXIMO and self.aberta + 1 < len(self.todas):
             self.toques.append("o Próximo")
+            if self.modulo_leva_a_primeira:
+                self.aberta, self.rolagem, self.dentro = self.aberta + 1, 0, 0
             return
         if 884 <= x <= 1039 and 1999 <= y <= 2157:
             self.toques.append("a bolha do chat")
@@ -5125,6 +5132,7 @@ class ListaDoSite:
                     else:
                         self.abertos = ({chave} if self.um_aberto else self.abertos | {chave})
                         self._ir_a_aberta(chave)
+                        self._levar_a_primeira(chave)
                 return
         aba = self._na_tela(self.comeco - 250, self.comeco - 60)
         if 60 <= x <= 336 and aba[0] <= y <= aba[1]:
@@ -5132,6 +5140,15 @@ class ListaDoSite:
             self.aba_aberta = True
             return
         self.toques.append("nada")
+
+    def _levar_a_primeira(self, modulo):
+        """Aberto um módulo, o site leva a página à 1ª aula dele, se não está nela (modulo_leva_a_primeira)."""
+        aulas = [aula for aula, _tempo in self.modulos[modulo][1]]
+        if not self.modulo_leva_a_primeira or not aulas or self.todas[self.aberta] == aulas[0]:
+            return
+        self.aberta, self.rolagem, self.dentro = self.todas.index(aulas[0]), 0, 0
+        self.aba_aberta = False
+        self.abertos.discard(modulo)
 
     def _ir_a_aberta(self, modulo):
         """Aberto o módulo da aula aberta, o site rola a caixa da lista até ela (vai_a_aberta)."""
@@ -5266,6 +5283,47 @@ def test_o_botao_do_modulo_so_e_tocado_parado_quando_o_site_rola_a_caixa_depois_
     assert (lista, porque) == (LISTA_DO_CURSO, "")
     assert site.toques == ["módulo 1", "módulo 2", "módulo 3", "módulo 4"] and site.puxados == []
     assert cursos_robo.ESPERA_DO_TOQUE_PARADO in pausas
+
+
+def test_a_lista_e_lida_quando_o_toque_no_modulo_leva_a_pagina_a_1a_aula_dele():
+    # 12/12/2026, curso 7: o toque no botão de um módulo fechado levava a página à 1ª aula dele (o Próximo mudava, a
+    # aba Módulos sumia e o módulo voltava fechado), e a leitura recomeçava do começo até desistir (PAGINA_TROCADA).
+    # A troca logo depois do toque no módulo é o site: a leitura segue de onde estava, toca a aba Módulos e o módulo
+    # de novo, já com a página nele, e a lista sai inteira.
+    site = ListaDoSite(MODULOS_DO_CURSO, abertos={0}, modulo_leva_a_primeira=True)
+    lista, porque = cursos_robo.ler_a_lista(site, pausa=lambda segundos: None)
+    assert (lista, porque) == (LISTA_DO_CURSO, "")
+    # Cada módulo com aula leva a página uma vez (o toque, a aba e o toque de novo); o vazio só abre.
+    assert site.toques == ["módulo 1", "a aba Módulos", "módulo 1", "módulo 2", "módulo 3", "a aba Módulos",
+                           "módulo 3", "módulo 4", "a aba Módulos", "módulo 4"]
+    assert site.puxados == []
+    # Sem o toque no módulo, a página que troca de aula continua recomeçando a leitura (a que troca sem parar desiste).
+    assert cursos_robo.VEZES_QUE_O_MODULO_LEVA >= 1
+
+
+def test_a_aula_abre_pelo_proximo_quando_o_toque_no_modulo_leva_a_pagina_a_1a_aula_dele(bm, monkeypatch):
+    # 12/12/2026, às 16:42 e 16:54, curso 7: a noite parou com "a aula não apareceu na lista" (as aulas 327 e 339): o
+    # toque no módulo da aula levava a página à 1ª aula dele. Com a página nessa 1ª aula, a aula pedida é aberta pelo
+    # Próximo, uma por uma, cada aula conferida pelo nome da seguinte na lista guardada.
+    cursos_robo.guardar_a_primeira_aula(4, AULAS_DO_SITE[0][2])
+    cursos_robo.guardar_a_lista(4, LISTA_DO_CURSO)
+    monkeypatch.setattr(cursos_robo, "ir_para_o_endereco", lambda d, endereco, pausa=None: (cursos_robo.COM_VIDEO, ""))
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    # A 4ª da lista (Regras), a 3ª do módulo "Primeiros passos", fechado: o toque nele leva à 1ª, e o Próximo duas vezes.
+    site = ListaDoSite(MODULOS_DO_CURSO, abertos={0}, aberta=0, modulo_leva_a_primeira=True)
+    assert cursos_robo.abrir_pela_lista(site, 4, 4, pausa=lambda segundos: None) == (True, "")
+    assert site.toques == ["módulo 1", "o Próximo", "o Próximo"]
+    assert site.todas[site.aberta] == "Regras"
+    # A 1ª do módulo (Sobre o suporte): o toque no módulo já a abre.
+    site = ListaDoSite(MODULOS_DO_CURSO, abertos={0}, aberta=0, modulo_leva_a_primeira=True)
+    assert cursos_robo.abrir_pela_lista(site, 4, 2, pausa=lambda segundos: None) == (True, "")
+    assert site.toques == ["módulo 1"] and site.todas[site.aberta] == "Sobre o suporte"
+    # O Próximo que abre outra aula (a lista guardada diferente da do site) para, com o porquê.
+    trocada = [dict(aula) for aula in LISTA_DO_CURSO]
+    trocada[4]["nome"] = "Aula que mudou de nome"
+    cursos_robo.guardar_a_lista(4, trocada)
+    site = ListaDoSite(MODULOS_DO_CURSO, abertos={0}, aberta=0, modulo_leva_a_primeira=True)
+    assert cursos_robo.abrir_pela_lista(site, 4, 4, pausa=lambda segundos: None) == (False, cursos_robo.OUTRA_AULA)
 
 
 def test_a_aula_abre_pela_lista_tambem_com_a_aba_de_comentarios_aberta(bm, monkeypatch):
