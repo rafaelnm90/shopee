@@ -1799,3 +1799,25 @@ def test_a_saude_do_dia_no_curso_no_checkup(monkeypatch):
     registro_processos.registrar(*noite, "ligada", ok=True, agora=em("08:07"))
     assert checkup.vezes_paradas_por(cursos_robo.ENTRE_AS_AULAS, AGORA) == [("08:02", 5)]
     assert checkup.vezes_paradas_pelo_codigo_novo(AGORA) == []
+
+
+def test_celular_sem_a_depuracao_por_wifi_espera_o_rafael():
+    # Checkup de 11/12: o celular do robô sem conexão desde as 16:44, com a Depuração por Wi-Fi desligada e nenhuma
+    # porta aberta. Com a porta fixa (P382 1), só o Rafael resolve, ligando a depuração: vai para "Esperando o
+    # Rafael". Outra falha da reconexão (fora da rede privada, o adb travado) continua nos pontos de atenção.
+    import celular_robo
+    desligada = (f"{checkup.CELULAR_SEM_CONEXAO} há 6 h (a última reconexão, às 22:33, falhou: "
+                 f"{celular_robo.DEPURACAO_DESLIGADA})")
+    fora_da_rede = (f"{checkup.CELULAR_SEM_CONEXAO} há 6 h (a última reconexão, às 22:33, falhou: o celular não está "
+                    "na rede privada (Tailscale desligado ou celular sem internet))")
+    ficam, esperando = checkup.separar_o_que_espera_o_rafael([desligada, fora_da_rede], checkup.processos_do_dia(AGORA))
+    assert ficam == [fora_da_rede]
+    assert esperando == [(desligada, checkup.O_QUE_ESPERA_O_RAFAEL["depuracao"])]
+    assert "Depuração por Wi-Fi" in esperando[0][1]
+
+
+def test_ponto_do_celular_sem_conexao_comeca_pelo_texto_que_o_separa():
+    # O texto do ponto e o reconhecimento em separar_o_que_espera_o_rafael vêm da mesma constante.
+    robo_sv = {"ativo": False, "vencidos": 0, "salvos": 0, "ruins": [], "celular_fora": (6, "x", "22:33")}
+    pontos = checkup.pontos_de_atencao([], {}, {}, robo_sv, {}, ("x", 1.0, 1), AGORA)
+    assert any(p.startswith(checkup.CELULAR_SEM_CONEXAO) for p in pontos)

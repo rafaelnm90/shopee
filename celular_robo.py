@@ -779,6 +779,9 @@ def reconectar_sozinho():
 # dele respondendo: a falha é do servidor (ou do pareamento), não do celular. Na suspensão, ela é a
 # única queda que vira aviso ao Rafael (alertas.py, que guarda o mesmo texto; P155 1).
 DEPURACAO_RESPONDE = "a Depuração por Wi-Fi responde"
+# O motivo da reconexão que falhou sem nenhuma porta do adb aberta no celular: nem a da depuração nem a fixa
+# (P382 1). Só o Rafael resolve, ligando a Depuração por Wi-Fi (o checkup o põe em "Esperando o Rafael").
+DEPURACAO_DESLIGADA = "a Depuração por Wi-Fi está desligada no celular (nenhuma porta dela aberta)"
 
 
 def _reconectar():
@@ -861,7 +864,7 @@ def _reconectar():
     if abertas:
         return False, (f"o celular tem {len(abertas)} porta(s) aberta(s), mas nenhuma é a da Depuração por Wi-Fi; "
                        "se ela estiver ligada, parear de novo pelo Celular do Robô"), False
-    return False, "a Depuração por Wi-Fi está desligada no celular (nenhuma porta dela aberta)", False
+    return False, DEPURACAO_DESLIGADA, False
 
 
 def ligado_ha():
