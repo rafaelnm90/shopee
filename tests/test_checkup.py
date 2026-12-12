@@ -1511,6 +1511,40 @@ def test_medicao_da_narracao_so_com_contagens_e_porcento():
                      "1 na vez da música) | com 3 dia(s): sem comparação ainda (0 com a voz, 0 na vez da música)")
     assert "1200" not in linha and "1800" not in linha and "9999" not in linha
 
+def test_medicao_do_pedido_em_json_so_com_contagens_e_porcento_e_pronta_com_10_de_cada():
+    # Escolha do Rafael (12/12, P387 1): um vídeo de IA com o pedido de hoje e o seguinte em JSON, e o checkup compara
+    # as visualizações dos dois; com 10 de cada com as de 3 dias, a linha diz que a medição está pronta para levar a
+    # ele. Os vídeos de IA de antes da medição e os da fonte ficam de fora. O log é público: só contagens e %.
+    import robo_shopee_video as robo
+    vazio = checkup._linha_do_pedido_em_json(checkup.pedido_do_video_de_ia_da_shopee_video(AGORA))
+    assert vazio.startswith("Pedido do vídeo de IA em JSON (P387 1): em JSON 0, do jeito de hoje 0")
+    assert "pronta" not in vazio
+    for postado, video_ia, vistas in (
+            ("2026-10-26 09:00:00", {"formato": "propaganda_tv", "pedido": "hoje"}, [["2026-10-27 09:30:00", 1200]]),
+            ("2026-10-26 10:00:00", {"formato": "propaganda_tv", "pedido": "json"}, [["2026-10-27 10:00:00", 1800]]),
+            ("2026-10-26 11:00:00", {"formato": "propaganda_tv"}, [["2026-10-27 11:00:00", 9999]]),
+            ("2026-10-26 12:00:00", {}, [["2026-10-27 12:00:00", 8888]])):
+        robo.atualizar(robo.criar("v", AGORA - timedelta(days=3)), estado="postado", postado_em=postado,
+                       marca="a", vistas=vistas, video_ia=video_ia)
+    linha = checkup._linha_do_pedido_em_json(checkup.pedido_do_video_de_ia_da_shopee_video(AGORA))
+    assert linha == ("Pedido do vídeo de IA em JSON (P387 1): em JSON 1, do jeito de hoje 1 (postados com a marca da "
+                     "capa; lidos 1 e 1) | com 1 dia(s): o JSON +50% (1 em JSON, 1 do jeito de hoje) | "
+                     "com 3 dia(s): sem comparação ainda (0 em JSON, 0 do jeito de hoje)")
+    for privado in ("1200", "1800", "9999", "8888"):
+        assert privado not in linha, privado
+    # Com 10 de cada com as visualizações de 3 dias, a medição está pronta para o Rafael.
+    for n in range(10):
+        for pedido, vistas, hora in (("json", 3000, 9), ("hoje", 2000, 15)):
+            postado = datetime(2026, 10, 10 + n, hora)
+            robo.atualizar(robo.criar("v", AGORA - timedelta(days=20)), estado="postado",
+                           postado_em=postado.strftime("%Y-%m-%d %H:%M:%S"), marca="b",
+                           vistas=[[(postado + timedelta(days=3)).strftime("%Y-%m-%d %H:%M:%S"), vistas]],
+                           video_ia={"formato": "propaganda_tv", "pedido": pedido})
+    linha = checkup._linha_do_pedido_em_json(checkup.pedido_do_video_de_ia_da_shopee_video(AGORA))
+    assert "com 3 dia(s): o JSON +50% (10 em JSON, 10 do jeito de hoje)" in linha
+    assert linha.endswith("| pronta para levar ao Rafael (10 ou mais de cada jeito com 3 dia(s))")
+
+
 def test_medicao_dos_formatos_do_video_de_ia_so_com_os_formatos_contagens_e_porcento():
     # Escolha do Rafael (21/11, P269 1): o checkup compara as visualizações de cada formato do vídeo de IA, como a
     # propaganda de TV, com as dos outros vídeos de IA. O log é público: só os formatos (as chaves fixas do código),

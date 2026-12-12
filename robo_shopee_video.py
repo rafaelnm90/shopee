@@ -5168,12 +5168,14 @@ def resumo_do_video_de_ia(atual):
     O que fica no rascunho (coluna video_ia) do vídeo que o Flow fez; no de 16 s (P247 1), também a duração, a fala
     pedida e a que o servidor ouviu, que o Rafael vê em Rascunhos do Robô 📝 antes de aprovar (P248 1), e o formato e o
     personagem, ou por que o vídeo saiu sem ele (P260 1). Desde a P262, a duração que a IA escolheu, com o porquê, e o
-    silêncio cortado ou mantido (o de 8 s, "curta", também).
+    silêncio cortado ou mantido (o de 8 s, "curta", também). Desde a P387 1, o jeito do pedido ("pedido": em JSON ou o
+    de hoje), para o checkup comparar as visualizações dos dois.
     """
     resumo = {chave: atual.get(chave) for chave in ("modelo", "custo", "estilo", "cena", "conferencia", "gerado_em",
                                                     "resolucao")}
     resumo.update({chave: atual[chave] for chave in ("longa", "curta", "duracao", "fala", "fala_conferida", "formato",
-                                                      "personagem", "duracao_pedida", "motivo_da_duracao", "silencio")
+                                                      "personagem", "duracao_pedida", "motivo_da_duracao", "silencio",
+                                                      "pedido", "json_falhou")
                    if atual.get(chave)})
     if atual.get("imagem"):
         resumo["imagem"] = {chave: atual["imagem"][chave] for chave in ("estado", "personagem", "motivo", "tentativas")
