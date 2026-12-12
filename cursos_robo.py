@@ -1816,6 +1816,27 @@ def _ponto_do_toque(tela, caixa):
     return ponto if _livre_para_tocar(tela, ponto) else None
 
 
+# O dedo que começa dentro da caixa da lista, já rolada até o fim, não anda a página (12/12/2026, às 20:04, o curso 7
+# pelo explorar): a página parou uns 200 px antes do fim, com o botão do último módulo inteiro embaixo da barra do
+# Próximo, e a lista parava como se fosse o fim. Sem nada andar, a página é arrastada uma vez com o dedo logo acima da
+# caixa (DEDO_FORA_DA_LISTA), e só a que não anda assim é o fim dela.
+DEDO_FORA_DA_LISTA = 20
+
+
+def _rolar_a_pagina_fora_da_lista(d, tela, janela):
+    """
+    A página para baixo, sem o embalo, com o dedo fora da caixa da lista (logo acima dela ou, sem lugar ali, logo
+    abaixo), longe da barra do Chrome e do Próximo. True se arrastou; False sem lugar fora da caixa.
+    """
+    topo = (300 if texto_da_barra(tela) is not None else 0) + MARGEM_DA_CAIXA
+    baixo = _topo_do_proximo(tela) - MARGEM_DA_CAIXA
+    for de in (janela[1] - DEDO_FORA_DA_LISTA, janela[3] + DEDO_FORA_DA_LISTA):
+        if topo + ALTURA_MINIMA_DA_CAIXA <= de <= baixo:
+            arrastar_sem_embalo(d, 540, de, max(topo, de - PASSO_DA_PAGINA), 0.4)
+            return True
+    return False
+
+
 def _na_janela(janela, caixa):
     """A linha está inteira na parte da lista que se vê (janela: a caixa da lista na tela)?"""
     return janela[1] <= caixa[1] and caixa[3] <= janela[3]
@@ -1980,6 +2001,8 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
     # ultimo_toque: o módulo tocado por último e as leituras da tela desde o toque; levou: quantas vezes cada módulo
     # levou a página à 1ª aula dele (LEITURAS_DEPOIS_DO_TOQUE).
     ultimo_toque, desde_o_toque, levou = None, 0, {}
+    # fora_em: a tela em que a página foi arrastada com o dedo fora da caixa da lista (DEDO_FORA_DA_LISTA).
+    fora_em = None
     for _ in range(VOLTAS_DA_LISTA):
         tela = _fechar_a_folha_do_chrome(d, pausa)
         seguinte = nome_no_proximo(tela)
@@ -2105,6 +2128,12 @@ def ler_a_lista(d, pausa=None, ao_comecar=None):
                 pausa(ESPERA_DO_MODULO)
                 continue
         marca = [(item["tipo"], item["nome"], item["caixa"]) for item in itens]
+        if marca == antes and fora_em != marca and _rolar_a_pagina_fora_da_lista(d, tela, caixa):
+            # Nada andou: a caixa da lista pode ter chegado ao fim dela sem a página (o dedo começou dentro da caixa).
+            # A página é arrastada uma vez com o dedo fora da caixa; a tela igual depois disso é o fim.
+            fora_em = marca
+            pausa(ESPERA_DA_ROLAGEM)
+            continue
         if marca == antes:
             # A página não rolou mais: o fim dela.
             if novo and novo["nome"] in tocados:
@@ -2355,8 +2384,9 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
     alvo = lista[numero - 1]
     dentro, tocado, antes, sem_a_lista, abas_tocadas, subidas = False, False, None, 0, 0, 0
     subiu_em, levou_em = None, None
-    # pagina: o nome no Próximo da página antes do toque no botão do módulo.
-    pagina = None
+    # pagina: o nome no Próximo da página antes do toque no botão do módulo; fora_em: a tela em que a página foi
+    # arrastada com o dedo fora da caixa da lista (DEDO_FORA_DA_LISTA).
+    pagina, fora_em = None, None
     for _ in range(VOLTAS_DA_LISTA):
         parar = vigiar()
         if parar:
@@ -2441,6 +2471,11 @@ def _tocar_na_lista(d, lista, numero, pausa, vigiar):
                     tocado, antes = True, None
                     pausa(ESPERA_DO_MODULO)
                     continue
+        if marca == antes and fora_em != marca and _rolar_a_pagina_fora_da_lista(d, tela, janela):
+            # Nada andou: a caixa da lista pode ter chegado ao fim dela sem a página (DEDO_FORA_DA_LISTA).
+            fora_em = marca
+            pausa(ESPERA_DA_ROLAGEM)
+            continue
         ponto = (_ponto_do_toque(tela, fechado["caixa"])
                  if marca == antes and fechado and not tocado and _na_janela(janela, fechado["caixa"]) else None)
         if ponto:

@@ -4995,15 +4995,16 @@ class ListaDoSite:
     aula em que parou, em 12/12/2026): a página troca de aula, volta ao alto e passa uma leitura sem a lista.
     modulo_leva_a_primeira: o toque que abre um módulo leva a página também à 1ª aula dele (o curso 7, desde
     12/12/2026), quando ela não está aberta: a página volta ao alto, sem a lista até o toque na aba Módulos, e o módulo
-    fica fechado; o Próximo abre a aula seguinte, do alto da página.
+    fica fechado; o Próximo abre a aula seguinte, do alto da página. sem_encadear: o arrasto que começa dentro da caixa
+    rolada até o fim não anda a página (o Chrome do curso 7, em 12/12/2026); só o que começa fora dela.
     """
     TOPO, FIM, PROXIMO = 267, 2394, 2175
 
     def __init__(self, modulos, abertos=(), um_aberto=False, comeco=1500, rolagem=0, aba_aberta=True, aberta=0,
                  total=None, sem_andamento=(), numeros=False, atrasadas=(), margem=400, altura_da_lista=None,
                  vai_a_aberta=False, impulso=1.0, atraso=2, carrega_na_caixa=False, vai_ao_endereco=None,
-                 modulo_leva_a_primeira=False):
-        self.modulo_leva_a_primeira = modulo_leva_a_primeira
+                 modulo_leva_a_primeira=False, sem_encadear=False):
+        self.modulo_leva_a_primeira, self.sem_encadear = modulo_leva_a_primeira, sem_encadear
         self.carrega_na_caixa, self.carregadas = carrega_na_caixa, set()
         self.vai_ao_endereco, self.leituras, self.vindo = vai_ao_endereco, 0, False
         # total: o andamento no alto da página ("0% concluído · 0/T aulas"), que o site mostra com o total do curso.
@@ -5174,6 +5175,8 @@ class ListaDoSite:
         if na_caixa and self.dentro < maximo:
             self.dentro = min(maximo, self.dentro + int((y1 - y2) * self.impulso))
             return
+        if na_caixa and self.sem_encadear:
+            return
         _itens, fim = self._itens()
         self.rolagem = max(0, min(fim - (self.FIM - self.TOPO), self.rolagem + (y1 - y2)))
 
@@ -5326,12 +5329,15 @@ def test_a_aula_abre_pelo_proximo_quando_o_toque_no_modulo_leva_a_pagina_a_1a_au
     assert cursos_robo.abrir_pela_lista(site, 4, 4, pausa=lambda segundos: None) == (False, cursos_robo.OUTRA_AULA)
 
 
-def test_o_ultimo_modulo_meio_escondido_pelo_proximo_e_tocado_na_parte_a_vista():
+@pytest.mark.parametrize("sem_encadear", [False, True])
+def test_o_ultimo_modulo_meio_escondido_pelo_proximo_e_tocado_na_parte_a_vista(sem_encadear):
     # 12/12/2026, às 18:39, curso 7 pelo explorar: a caixa da lista desce por trás da barra do Próximo no fim da
     # página e, com a caixa rolada até o fim, o botão do último módulo ficou com só 32 px à vista (de 2143 a 2175); nem
     # a página nem a caixa andavam mais, e a lista parava ("o botão de um módulo ficou fora do alcance"). O toque vai
-    # ao meio da parte à vista, nunca ao Próximo.
-    site = ListaDoSite(MODULOS_DO_CURSO, altura_da_lista=963, margem=59)
+    # ao meio da parte à vista, nunca ao Próximo. Às 20:04, o arrasto que começa dentro da caixa já no fim não andou a
+    # página (sem_encadear), que parou uns 200 px antes do fim, com o botão inteiro embaixo da barra: a página é
+    # arrastada com o dedo fora da caixa até o fim dela.
+    site = ListaDoSite(MODULOS_DO_CURSO, altura_da_lista=963, margem=59, sem_encadear=sem_encadear)
     lista, porque = cursos_robo.ler_a_lista(site, pausa=lambda segundos: None)
     assert (lista, porque) == (LISTA_DO_CURSO, "")
     assert site.toques == ["módulo 0", "módulo 1", "módulo 2", "módulo 3", "módulo 4"] and site.puxados == []
@@ -5341,9 +5347,11 @@ def test_o_ultimo_modulo_meio_escondido_pelo_proximo_e_tocado_na_parte_a_vista()
     assert cursos_robo._ponto_do_toque(tela, (42, 2160, 1010, 2284)) is None
 
 
-def test_a_noite_abre_a_aula_do_ultimo_modulo_meio_escondido_pelo_proximo(bm, monkeypatch):
-    # O mesmo último módulo na noite: a caixa não sobe mais, e o botão é tocado na parte à vista; o site leva a página
-    # à 1ª aula dele (desde 12/12/2026), e a aula pedida abre daí pelo Próximo.
+@pytest.mark.parametrize("sem_encadear", [False, True])
+def test_a_noite_abre_a_aula_do_ultimo_modulo_meio_escondido_pelo_proximo(bm, monkeypatch, sem_encadear):
+    # O mesmo último módulo na noite: a caixa não sobe mais, e o botão é tocado na parte à vista (sem_encadear: depois
+    # de a página ir ao fim com o dedo fora da caixa); o site leva a página à 1ª aula dele (desde 12/12/2026), e a aula
+    # pedida abre daí pelo Próximo.
     modulos = MODULOS_DO_CURSO[:-1] + [("Encontros ao vivo", [("Encontro 1", "1:02:03"), ("Encontro 2", "58:10"),
                                                               ("Encontro 3", "1:10:00")])]
     lista = [{"modulo": modulo, "nome": aula, "segundos": cursos_robo.segundos_do_tempo(tempo) if tempo else None}
@@ -5352,7 +5360,8 @@ def test_a_noite_abre_a_aula_do_ultimo_modulo_meio_escondido_pelo_proximo(bm, mo
     cursos_robo.guardar_a_lista(4, lista)
     monkeypatch.setattr(cursos_robo, "ir_para_o_endereco", lambda d, endereco, pausa=None: (cursos_robo.COM_VIDEO, ""))
     monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
-    site = ListaDoSite(modulos, abertos={0}, aberta=0, altura_da_lista=963, margem=59, modulo_leva_a_primeira=True)
+    site = ListaDoSite(modulos, abertos={0}, aberta=0, altura_da_lista=963, margem=59, modulo_leva_a_primeira=True,
+                       sem_encadear=sem_encadear)
     assert cursos_robo.abrir_pela_lista(site, 4, len(lista) - 1, pausa=lambda segundos: None) == (True, "")
     assert site.toques == ["módulo 4", "o Próximo"] and site.todas[site.aberta] == "Encontro 2"
 
