@@ -24,6 +24,7 @@ from aiogram.fsm.context import FSMContext
 import exemplos  # os exemplos das perguntas com o que está valendo agora
 import fila_espelhador
 import rotas_espelhador
+import rotas_sem_permissao  # o destino sem permissão de postar pausa as rotas dele (P384 1)
 from links_grupos import nome_clicavel  # nome do grupo como atalho para abri-lo
 from aiogram.fsm.state import StatesGroup, State
 from aiogram.types import KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
@@ -167,6 +168,22 @@ def _renomear_rota_na_fila(nome_antigo, novo_nome):
             logger.info("🔄 Fila de espelhamento sincronizada com o novo nome da rota.")
     except Exception as e:
         logger.error(f"❌ Erro ao sincronizar a fila de espelhamento após mudança de nome: {e}")
+
+def linha_sem_permissao(marca):
+    """
+    A linha da rota cujo destino está sem permissão de postar (rotas_sem_permissao, P384 1): contando os 7 dias
+    ou já pausada; "" sem a marca.
+    """
+    if not marca:
+        return ""
+    try:
+        desde = datetime.strptime(str(marca.get("desde")), rotas_sem_permissao.FORMATO).strftime("%d/%m")
+    except ValueError:
+        desde = "?"
+    if marca.get("pausada_em"):
+        return f"   ⏸️ Sem permissão no destino desde {desde}: pausada (volta sozinha quando a permissão voltar)\n"
+    return (f"   🔒 Sem permissão no destino desde {desde}: segue tentando e pausa com "
+            f"{rotas_sem_permissao.DIAS_ATE_PAUSAR} dias assim\n")
 
 def obter_teclado_importacao_espelhador():
     return montar_teclado([[KeyboardButton(text="Importar Banco Global 🌍")], [KeyboardButton(text="Cancelar Operação ❌")]])
@@ -343,6 +360,7 @@ async def painel_espelhador(message: types.Message, state: FSMContext):
 
     if rotas:
         texto += "📡 <b>Rotas Ativas:</b>\n"
+        marcas_sem_permissao = rotas_sem_permissao.ler()
         for i, rota in enumerate(rotas, 1):
             nome_rota = rota.get('nome', f'Rota {i}')
             destino_rota = rota.get('destino', '')
@@ -382,6 +400,7 @@ async def painel_espelhador(message: types.Message, state: FSMContext):
             texto += f"   🕒 Janela de Postagem: {rota.get('inicio', 10)}h às {rota.get('fim', 22)}h\n"
             texto += f"   🔀 Distribuição: {rota.get('modo', 'ordem').title()}\n"
             texto += f"   📦 Fila de Espera: {qtd_fila} vídeo(s)\n"
+            texto += linha_sem_permissao(marcas_sem_permissao.get(str(destino_rota)))
             texto += "\n"
             
             # Destino primeiro, depois as origens.
