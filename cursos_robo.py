@@ -6898,6 +6898,10 @@ def parada_pedida():
     """O nome do sinal que pediu a parada da vez; vazio sem nenhum."""
     return _sinal_de_parada
 SEM_O_MUDO = "o celular não ficou mudo antes de abrir a aula"
+# A ligação com o servidor da leitura da tela do celular que cai no meio da aula (ligacao_caiu): só a aula para, e a
+# vez segue; a videoaula gravada inteira fica só com a página sem guardar.
+LIGACAO_CAIU = "a ligação com a leitura da tela do celular caiu"
+PAGINA_SEM_GUARDAR = "página sem guardar"
 # A tela sempre em pé (P301 2, 26/11/2026; DECISOES.md, Trabalho com o Claude): deitada, a página da aula não mostra a
 # lista de aulas. Posta em pé, o Chrome leva um instante para desenhar a página de novo.
 PROCESSO_DA_TELA = "tela do celular"
@@ -7319,81 +7323,96 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 if not livre:
                     motivo = "o celular com o robô"
                     break
-                anotar_o_sinal()
-                d = conectar()
-                em_pe = celular_robo.deixar_a_tela_em_pe(d)
-                if em_pe == celular_robo.NAO_FICOU_EM_PE:
-                    motivo = SEM_A_TELA_EM_PE
-                    break
-                if em_pe == celular_robo.POSTA_EM_PE:
-                    registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "posta em pé",
-                                                 "rotação automática desligada", ok=True)
-                    pausa(ESPERA_DA_TELA_EM_PE)
-                # Nenhuma notificação desce por cima do vídeo da aula (P344); a que não fica escondida só vai ao
-                # registro, e a aula segue.
-                escondidas = celular_robo.esconder_as_notificacoes(d)
-                if escondidas in (celular_robo.ESCONDIDAS, celular_robo.NAO_FICARAM_ESCONDIDAS):
-                    registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, escondidas, "por cima da tela",
-                                                 ok=escondidas == celular_robo.ESCONDIDAS)
-                menu_do_curso(d, pausa)
-                anotar_a_versao_do_chrome(d)
-                if VIDEO_DEITADO and pausar_o_que_toca(d, pausa) and em_tela_cheia(d.dump_hierarchy()):
-                    # O vídeo de antes ficou em tela cheia (a noite que parou no meio dele): sem a barra do Chrome e a
-                    # lista das aulas, a aula da vez não abriria (P336 1). Pausado, o player mostra o botão de sair.
-                    sair_da_tela_cheia(d, pausa)
-                chrome = chrome_em_pe(d, pausa)
-                if chrome == CHROME_DEITADO:
-                    motivo = CHROME_DEITADO
-                    break
-                if chrome == CHROME_REABERTO:
-                    # O Chrome aberto de novo recarrega a guia, e o site abre a aula em que parou: a aula na tela é
-                    # conferida de novo, pelo caminho de sempre.
-                    aberta = None
-                # O vídeo da aula pode começar a tocar sozinho quando a página abre: o celular fica mudo até o gravador
-                # ligar, e então o som vai só ao servidor (o celular fica no quarto do Rafael, pedido dele de
-                # 22/11/2026: DECISOES.md, Trabalho com o Claude).
-                if not calar_o_celular(d):
-                    motivo = SEM_O_MUDO
-                    break
-                inicio = _texto(_agora())
-
-                def vigiar():
+                d = None
+                try:
                     anotar_o_sinal()
-                    if parada_pedida():
-                        return PARADA_POR_SINAL
-                    if pediram_o_celular(inicio):
-                        return "o robô pediu o celular"
-                    return "" if _madrugada_agora() else "a madrugada acabou"
-                guias.contar(d, ENTRE_AS_AULAS_NO_CHROME, posicao, numero)
-                aberta, porque = _aula_de_antes_na_tela(d, posicao, numero, aberta, pausa, vigiar)
-                guias.contar(d, NA_AULA_DE_ANTES, posicao, numero)
-                if not aberta:
-                    fim = porque if porque in PARADAS_DA_AULA else f"a aula não abriu ({porque})"
-                else:
-                    destino = os.path.join(PASTA_DAS_GRAVACOES, f"{_agora():%Y%m%d-%H%M%S}.mkv")
-                    ja_aberta = aberta == (posicao, numero)
-                    aberta_na_gravacao, inteira, fim = gravar_a_aula(
-                        d, getattr(d, "serial", ""), destino,
-                        lambda celular: abrir_a_aula_da_vez(celular, posicao, numero, pausa, vigiar,
-                                                            ja_aberta=ja_aberta),
-                        lambda celular: tocar_pelo_play(celular, pausa), pausa=pausa,
-                        duracao=lista_do_curso(posicao)[numero - 1].get("segundos"),
-                        na_aula_certa=lambda celular: na_aula(celular, posicao, numero, pausa),
-                        reiniciar=lambda celular: voltar_ao_comeco(celular, pausa), **tela_cheia(pausa))
-                    aberta = (posicao, numero) if aberta_na_gravacao else None
-                    if inteira and calar_o_celular(d):
-                        # A página da videoaula (o texto, os links e o documento), com o vídeo já pausado e mudo.
-                        parar_depois, aberta = _guardar_a_pagina_da_videoaula(d, posicao, numero, pausa, vigiar)
-                    if fim == SEM_VIDEO and not calar_o_celular(d):
-                        fim = SEM_O_MUDO
-                    elif fim == SEM_VIDEO:
-                        pasta, info = guardar_a_aula_sem_video(d, posicao, numero, pausa, vigiar)
-                        guardada, fim = bool(pasta), (SEM_VIDEO if pasta else info["problema"])
-                        if not pasta:
-                            # A página pode ter saído da tela (o Baixar que abriu o documento): a próxima vez, a noite
-                            # volta pela lista.
-                            aberta = None
-                    guias.contar(d, NA_AULA_DA_VEZ, posicao, numero)
+                    d = conectar()
+                    em_pe = celular_robo.deixar_a_tela_em_pe(d)
+                    if em_pe == celular_robo.NAO_FICOU_EM_PE:
+                        motivo = SEM_A_TELA_EM_PE
+                        break
+                    if em_pe == celular_robo.POSTA_EM_PE:
+                        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "posta em pé",
+                                                     "rotação automática desligada", ok=True)
+                        pausa(ESPERA_DA_TELA_EM_PE)
+                    # Nenhuma notificação desce por cima do vídeo da aula (P344); a que não fica escondida só vai ao
+                    # registro, e a aula segue.
+                    escondidas = celular_robo.esconder_as_notificacoes(d)
+                    if escondidas in (celular_robo.ESCONDIDAS, celular_robo.NAO_FICARAM_ESCONDIDAS):
+                        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, escondidas, "por cima da tela",
+                                                     ok=escondidas == celular_robo.ESCONDIDAS)
+                    menu_do_curso(d, pausa)
+                    anotar_a_versao_do_chrome(d)
+                    if VIDEO_DEITADO and pausar_o_que_toca(d, pausa) and em_tela_cheia(d.dump_hierarchy()):
+                        # O vídeo de antes ficou em tela cheia (a noite que parou no meio dele): sem a barra do Chrome e a
+                        # lista das aulas, a aula da vez não abriria (P336 1). Pausado, o player mostra o botão de sair.
+                        sair_da_tela_cheia(d, pausa)
+                    chrome = chrome_em_pe(d, pausa)
+                    if chrome == CHROME_DEITADO:
+                        motivo = CHROME_DEITADO
+                        break
+                    if chrome == CHROME_REABERTO:
+                        # O Chrome aberto de novo recarrega a guia, e o site abre a aula em que parou: a aula na tela é
+                        # conferida de novo, pelo caminho de sempre.
+                        aberta = None
+                    # O vídeo da aula pode começar a tocar sozinho quando a página abre: o celular fica mudo até o gravador
+                    # ligar, e então o som vai só ao servidor (o celular fica no quarto do Rafael, pedido dele de
+                    # 22/11/2026: DECISOES.md, Trabalho com o Claude).
+                    if not calar_o_celular(d):
+                        motivo = SEM_O_MUDO
+                        break
+                    inicio = _texto(_agora())
+
+                    def vigiar():
+                        anotar_o_sinal()
+                        if parada_pedida():
+                            return PARADA_POR_SINAL
+                        if pediram_o_celular(inicio):
+                            return "o robô pediu o celular"
+                        return "" if _madrugada_agora() else "a madrugada acabou"
+                    guias.contar(d, ENTRE_AS_AULAS_NO_CHROME, posicao, numero)
+                    aberta, porque = _aula_de_antes_na_tela(d, posicao, numero, aberta, pausa, vigiar)
+                    guias.contar(d, NA_AULA_DE_ANTES, posicao, numero)
+                    if not aberta:
+                        fim = porque if porque in PARADAS_DA_AULA else f"a aula não abriu ({porque})"
+                    else:
+                        destino = os.path.join(PASTA_DAS_GRAVACOES, f"{_agora():%Y%m%d-%H%M%S}.mkv")
+                        ja_aberta = aberta == (posicao, numero)
+                        aberta_na_gravacao, inteira, fim = gravar_a_aula(
+                            d, getattr(d, "serial", ""), destino,
+                            lambda celular: abrir_a_aula_da_vez(celular, posicao, numero, pausa, vigiar,
+                                                                ja_aberta=ja_aberta),
+                            lambda celular: tocar_pelo_play(celular, pausa), pausa=pausa,
+                            duracao=lista_do_curso(posicao)[numero - 1].get("segundos"),
+                            na_aula_certa=lambda celular: na_aula(celular, posicao, numero, pausa),
+                            reiniciar=lambda celular: voltar_ao_comeco(celular, pausa), **tela_cheia(pausa))
+                        aberta = (posicao, numero) if aberta_na_gravacao else None
+                        if inteira and calar_o_celular(d):
+                            # A página da videoaula (o texto, os links e o documento), com o vídeo já pausado e mudo.
+                            parar_depois, aberta = _guardar_a_pagina_da_videoaula(d, posicao, numero, pausa, vigiar)
+                        if fim == SEM_VIDEO and not calar_o_celular(d):
+                            fim = SEM_O_MUDO
+                        elif fim == SEM_VIDEO:
+                            pasta, info = guardar_a_aula_sem_video(d, posicao, numero, pausa, vigiar)
+                            guardada, fim = bool(pasta), (SEM_VIDEO if pasta else info["problema"])
+                            if not pasta:
+                                # A página pode ter saído da tela (o Baixar que abriu o documento): a próxima vez, a noite
+                                # volta pela lista.
+                                aberta = None
+                        guias.contar(d, NA_AULA_DA_VEZ, posicao, numero)
+                except Exception as e:
+                    if not ligacao_caiu(e):
+                        raise
+                    # A ligação com o servidor da leitura da tela do celular caiu no meio da aula (12/12/2026, às 02:27:
+                    # RemoteDisconnected num toque, e a vez inteira caiu). A videoaula já gravada inteira vale, e só a
+                    # página dela fica sem guardar; a aula que não ficou é tentada de novo, do começo, pela ligação
+                    # nova (conectar), que religa o servidor, e as quedas seguidas param a vez (FALHAS_SEGUIDAS).
+                    caiu, aberta = f"{LIGACAO_CAIU} ({type(e).__name__} em {lugar_do_erro(e)})", None
+                    if inteira:
+                        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, PAGINA_SEM_GUARDAR,
+                                                     f"{qual_aula(posicao, numero)}: {caiu}", ok=False)
+                    elif not guardada:
+                        fim = caiu
                 if not inteira and not guardada and fim not in PARADAS_DA_AULA and not com_caso:
                     guardar_o_caso(d, fim, "não guardada" if aberta_na_gravacao else "não abriu")
                     com_caso = True
@@ -7848,6 +7867,21 @@ def _conferir(texto, vistas):
         print(f"curso {posicao}: {mudadas} aula(s) {feito}")
     print(resumo_do_mapa())
     return 0
+
+
+def ligacao_caiu(e):
+    """
+    O erro é a ligação com o servidor da leitura da tela do celular (o uiautomator2) caindo, e não um erro do código?
+    A biblioteca só religa o servidor dela no erro de HTTP, e a conexão fechada sem resposta (RemoteDisconnected) passa
+    direto (como no casos_robo, ESPERA_DA_RELEITURA).
+    """
+    import http.client
+    try:
+        from uiautomator2.exceptions import ConnectError, HTTPError
+        da_biblioteca = (ConnectError, HTTPError)
+    except Exception:
+        da_biblioteca = ()
+    return isinstance(e, (ConnectionError, http.client.HTTPException) + da_biblioteca)
 
 
 def lugar_do_erro(e):

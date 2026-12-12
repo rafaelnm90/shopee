@@ -6185,6 +6185,60 @@ def noite_do_curso(bm, monkeypatch, tmp_path):
     return rodar
 
 
+def test_a_ligacao_que_cai_na_pagina_da_videoaula_nao_derruba_a_vez(noite_do_curso, monkeypatch):
+    # 12/12/2026, às 02:27: a ligação com o servidor da leitura da tela caiu num toque (RemoteDisconnected), na página
+    # de uma videoaula, e a vez inteira caiu. A videoaula gravada inteira vale; só a página fica sem guardar, e a noite
+    # segue para as aulas seguintes.
+    import http.client
+    _lista_no_mapa(4)
+    site, ajudante = _curso_da_noite(), AjudanteNaHora()
+    original, quedas = cursos_robo._guardar_a_pagina_da_videoaula, []
+
+    def pagina(d, posicao, numero, pausa, vigiar):
+        if not quedas:
+            quedas.append(numero)
+            raise http.client.RemoteDisconnected("Remote end closed connection without response")
+        return original(d, posicao, numero, pausa, vigiar)
+    monkeypatch.setattr(cursos_robo, "_guardar_a_pagina_da_videoaula", pagina)
+    resumo = noite_do_curso(site, ajudante)
+    assert quedas and resumo.startswith("3 aula(s) gravada(s)")
+    assert noite_do_curso.gravadas == ["Aula um", "Aula dois", "Aula quatro"]
+    sem_pagina = [detalhe for resultado, detalhe in _registro_das_aulas() if resultado == cursos_robo.PAGINA_SEM_GUARDAR]
+    assert len(sem_pagina) == 1 and cursos_robo.LIGACAO_CAIU in sem_pagina[0]
+    assert "RemoteDisconnected em" in sem_pagina[0]
+
+
+def test_a_ligacao_que_cai_ao_abrir_a_aula_tenta_a_aula_de_novo(noite_do_curso, monkeypatch):
+    # A queda antes de a aula ficar gravada: a aula é tentada de novo, do começo, pela ligação nova, e nenhuma é pulada.
+    import http.client
+    _lista_no_mapa(4)
+    site, ajudante = _curso_da_noite(), AjudanteNaHora()
+    original, quedas = cursos_robo.abrir_a_aula_da_vez, []
+
+    def abrir(d, posicao, numero, pausa, vigiar=None, ja_aberta=False):
+        if not quedas:
+            quedas.append(numero)
+            raise ConnectionResetError("a conexão caiu")
+        return original(d, posicao, numero, pausa, vigiar, ja_aberta=ja_aberta)
+    monkeypatch.setattr(cursos_robo, "abrir_a_aula_da_vez", abrir)
+    resumo = noite_do_curso(site, ajudante)
+    assert quedas and resumo.startswith("3 aula(s) gravada(s)")
+    assert noite_do_curso.gravadas == ["Aula um", "Aula dois", "Aula quatro"]
+    caidas = [(resultado, detalhe) for resultado, detalhe in _registro_das_aulas() if cursos_robo.LIGACAO_CAIU in detalhe]
+    assert len(caidas) == 1 and caidas[0][0] == "não abriu"
+    assert cursos_robo.ligacao_caiu(http.client.RemoteDisconnected("caiu"))
+
+
+def test_erro_do_codigo_na_aula_continua_derrubando_a_vez(noite_do_curso, monkeypatch):
+    # Só a ligação que cai é tratada: o erro do código continua aparecendo (o rastro no journal e o "caiu" no registro).
+    _lista_no_mapa(4)
+    site, ajudante = _curso_da_noite(), AjudanteNaHora()
+    monkeypatch.setattr(cursos_robo, "abrir_a_aula_da_vez", lambda *a, **k: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        noite_do_curso(site, ajudante)
+    assert not cursos_robo.ligacao_caiu(ZeroDivisionError()) and cursos_robo.ligacao_caiu(BrokenPipeError())
+
+
 def test_a_noite_grava_as_aulas_na_ordem_da_lista_e_nao_pula_nenhuma(noite_do_curso):
     # Vídeo do Rafael de 24/11/2026, 00:17: o endereço guardado abre a aula em que o site parou, e a noite pulava
     # aulas. A 1ª do curso abre pela lista (o toque no nome dela, com o gravador gravando), e cada uma das outras pelo
