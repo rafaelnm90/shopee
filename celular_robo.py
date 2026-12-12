@@ -88,6 +88,38 @@ PAUSA_DA_PORTA_FIXA = 3
 # e muda a porta da Depuração por Wi-Fi.
 NOVO_PEDIDO_DA_PORTA_FIXA = timedelta(hours=24)
 PROCESSO_DA_PORTA_FIXA = "celular: porta fixa"
+# O ajudante do celular (P383 1): um app pequeno nosso (a pasta ajudante_celular, construído pelo android.yml) que
+# liga a Depuração por Wi-Fi sozinho quando o Wi-Fi conecta, também depois de o celular reiniciar: a porta fixa cobre
+# a troca de ponto de Wi-Fi, e o ajudante, o reinício. O servidor o instala pelo adb (no aviso do Play Protect, se
+# ele vier, o explorar toca só nos BOTOES_DO_PLAY_PROTECT), dá a ele a permissão de mudar a configuração e o arma
+# (ACAO_DE_ARMAR). O teste desliga a depuração pela porta fixa e confere que o ajudante a liga de novo. Sem tela e
+# sem internet; os nomes são os do AndroidManifest.xml do ajudante.
+# Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
+PACOTE_DO_AJUDANTE = "robo.depuracao"
+ACAO_DE_ARMAR = "robo.depuracao.ARMAR"
+RECEPTOR_DO_AJUDANTE = PACOTE_DO_AJUDANTE + "/.AoLigar"
+PERMISSAO_DO_AJUDANTE = "android.permission.WRITE_SECURE_SETTINGS"
+DEPURACAO_POR_WIFI = "adb_wifi_enabled"
+ARQUIVO_DO_AJUDANTE = os.path.join(os.path.expanduser("~"), "shopee_video", "ajudante_celular.apk")
+# Os únicos botões tocados na instalação: o "Mais detalhes" que mostra o "Instalar mesmo assim" do aviso do Play
+# Protect, e esse (P383 1). Outra janela fica sem toque, e a instalação termina no prazo, sem o ajudante.
+BOTOES_DO_PLAY_PROTECT = ("Instalar mesmo assim", "Instalar assim mesmo", "Install anyway", "Mais detalhes",
+                          "More details")
+TOQUES_NO_PLAY_PROTECT = 4
+ESPERA_DA_INSTALACAO = 120
+# Segundos para o ajudante ligar a depuração no teste, e quanto o servidor espera o resultado do teste.
+ESPERA_DO_AJUDANTE = 20
+ESPERA_DO_TESTE = ESPERA_DO_AJUDANTE + 40
+# O teste roda no próprio celular, solto da ligação do adb: se ela cair quando a Depuração por Wi-Fi desliga, o celular
+# a liga de volta sozinho (o ajudante ou, sem ele no prazo, o próprio teste), e nunca fica sem ela. O resultado fica
+# neste arquivo, na pasta do adb no celular, que o servidor lê e apaga.
+ARQUIVO_DO_TESTE_NO_CELULAR = "/data/local/tmp/teste_do_ajudante"
+RESULTADOS_DO_TESTE = {
+    "ajudante": (True, "teste ok", "o ajudante ligou a Depuração por Wi-Fi sozinho"),
+    "celular": (False, "teste falhou", "o ajudante não ligou a depuração no prazo; o celular a ligou de volta"),
+    "nao_desligou": (False, "não testado", "a Depuração por Wi-Fi não desligou para o teste"),
+}
+PROCESSO_DO_AJUDANTE = "celular: ajudante da depuração"
 # A porta pode aceitar a ligação e o adb do celular não responder nada: travou, e nem o adb do
 # servidor reiniciado nem parear de novo resolvem, só reiniciar o celular (04/11/2026: a porta
 # abria, também a nova depois de desligar e ligar a depuração, e a conexão não se completava).
@@ -511,6 +543,163 @@ def _de_volta_a_depuracao(ip, porta, nome):
         if ok:
             return True, resultado
     return False, resultado
+
+
+def _configuracao(alvo, chave):
+    """Uma configuração global do Android lida pelo adb ("1", "0"...), ou None sem resposta. Só lê."""
+    r = av._rodar("adb", "-s", alvo, "shell", "settings", "get", "global", chave, timeout=15)
+    return r[1].strip() if av._ok(r) else None
+
+
+def ajudante_com_a_permissao(alvo):
+    """O ajudante está instalado e com a permissão de mudar a configuração (P383 1)? Só lê."""
+    r = av._rodar("adb", "-s", alvo, "shell", "dumpsys", "package", PACOTE_DO_AJUDANTE, timeout=30)
+    return av._ok(r) and f"{PERMISSAO_DO_AJUDANTE}: granted=true" in r[1]
+
+
+def armar_o_ajudante(alvo):
+    """
+    Manda ao ajudante o ARMAR (o mesmo do celular ligado): ele pede o aviso de cada Wi-Fi e liga a depuração. O aviso
+    vai também ao app ainda parado (o -f 32 do Android): depois dele, o ajudante recebe o aviso do celular ligado.
+    """
+    r = av._rodar("adb", "-s", alvo, "shell", "am", "broadcast", "-f", "32", "-a", ACAO_DE_ARMAR, "-n",
+                  RECEPTOR_DO_AJUDANTE, timeout=30)
+    return av._ok(r) and "Broadcast completed" in r[1]
+
+
+def _anotar_o_ajudante(ok, resultado, detalhe, chave="ajudante"):
+    """Anota no registro e no banco o que aconteceu com o ajudante, só com palavras fixas. Devolve (ok, frase)."""
+    registro_processos.registrar("shopee_video", PROCESSO_DO_AJUDANTE, resultado, detalhe, ok=ok)
+    _gravar(**{chave: {"resultado": resultado, "detalhe": detalhe, "em": _agora()}})
+    return ok, f"{resultado}: {detalhe}" if detalhe else resultado
+
+
+def _motivo_da_instalacao(saida):
+    """Por que o adb não instalou, em palavras fixas e com o código do Android (nunca a saída crua)."""
+    if "INSTALL_FAILED_VERIFICATION_FAILURE" in saida:
+        return "o Play Protect não deixou instalar"
+    if "INSTALL_FAILED_ABORTED" in saida or "INSTALL_FAILED_USER_RESTRICTED" in saida:
+        return "a instalação foi recusada no celular"
+    codigo = re.search(r"INSTALL_[A-Z_]+", saida or "")
+    return f"o adb não instalou ({codigo.group(0)})" if codigo else "o adb não instalou"
+
+
+def _instalar_vigiando(alvo, apk, vigia=None, relogio=time.monotonic, pausa=time.sleep):
+    """
+    O adb install do ajudante, chamando vigia() de tempos em tempos enquanto ele roda (o explorar toca só nos
+    BOTOES_DO_PLAY_PROTECT e devolve quantos toques deu). (instalou?, saída do adb, toques).
+    """
+    import subprocess
+    processo = subprocess.Popen(["adb", "-s", alvo, "install", "-r", apk], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True)
+    fim, toques = relogio() + ESPERA_DA_INSTALACAO, 0
+    while processo.poll() is None and relogio() < fim:
+        if vigia is not None and toques < TOQUES_NO_PLAY_PROTECT:
+            toques += vigia() or 0
+        pausa(2)
+    if processo.poll() is None:
+        processo.kill()
+        return False, "a instalação não terminou no prazo", toques
+    saida = processo.stdout.read() if processo.stdout else ""
+    return processo.returncode == 0 and "Success" in saida, saida, toques
+
+
+def instalar_o_ajudante(vigia=None, apk=None, relogio=time.monotonic, pausa=time.sleep):
+    """
+    Instala o ajudante (P383 1) no celular conectado, dá a ele a permissão de mudar a configuração e o arma; só com a
+    Depuração por Wi-Fi ligada (a rede de agora a permite). A versão assinada com outra chave (cada construção tem a
+    sua) sai antes. (ok, frase só com palavras fixas)
+    """
+    apk = apk or ARQUIVO_DO_AJUDANTE
+    alvo = endereco()
+    if not alvo or shutil.which("adb") is None or not conectado():
+        return _anotar_o_ajudante(False, "não instalado", "o celular não está conectado")
+    if not os.path.exists(apk):
+        return _anotar_o_ajudante(False, "não instalado", "o arquivo do ajudante não está no servidor")
+    if _configuracao(alvo, DEPURACAO_POR_WIFI) != "1":
+        # Armado com ela desligada, o ajudante a ligaria na hora, e numa rede que não permite a depuração o Android
+        # mostraria o pedido de permissão no celular, por cima do que estiver na tela.
+        return _anotar_o_ajudante(False, "não instalado", "a instalação espera a Depuração por Wi-Fi ligada")
+    ok, saida, toques = _instalar_vigiando(alvo, apk, vigia, relogio, pausa)
+    if not ok and "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in saida:
+        av._rodar("adb", "-s", alvo, "uninstall", PACOTE_DO_AJUDANTE, timeout=60)
+        ok, saida, mais = _instalar_vigiando(alvo, apk, vigia, relogio, pausa)
+        toques += mais
+    if not ok:
+        return _anotar_o_ajudante(False, "não instalado", _motivo_da_instalacao(saida))
+    av._rodar("adb", "-s", alvo, "shell", "pm", "grant", PACOTE_DO_AJUDANTE, PERMISSAO_DO_AJUDANTE, timeout=30)
+    if not ajudante_com_a_permissao(alvo):
+        return _anotar_o_ajudante(False, "sem a permissão", "o Android não deu a permissão de mudar a configuração")
+    armado = armar_o_ajudante(alvo)
+    detalhe = ("com a permissão" + ("" if armado else "; o ARMAR não respondeu")
+               + (f"; {toques} toque(s) no aviso do Play Protect" if toques else ""))
+    return _anotar_o_ajudante(True, "instalado", detalhe)
+
+
+def script_do_teste(arquivo=ARQUIVO_DO_TESTE_NO_CELULAR):
+    """
+    O teste do ajudante, para o shell do celular (P383 1): desliga a Depuração por Wi-Fi, manda o ARMAR, espera o
+    ajudante ligá-la de novo e, sem ele no prazo, a liga de volta; o resultado (uma das RESULTADOS_DO_TESTE) vai ao
+    arquivo. Sem aspas simples: vai dentro delas.
+    """
+    ler = f"settings get global {DEPURACAO_POR_WIFI}"
+    voltas = ESPERA_DO_AJUDANTE // 2
+    return (
+        f"rm -f {arquivo}; settings put global {DEPURACAO_POR_WIFI} 0; sleep {PAUSA_DA_PORTA_FIXA}; "
+        f'if [ "$({ler})" != 0 ]; then echo nao_desligou > {arquivo}; exit 0; fi; '
+        f"am broadcast -f 32 -a {ACAO_DE_ARMAR} -n {RECEPTOR_DO_AJUDANTE} > /dev/null 2>&1; "
+        f'i=0; while [ $i -lt {voltas} ] && [ "$({ler})" != 1 ]; do sleep 2; i=$((i+1)); done; '
+        f'if [ "$({ler})" = 1 ]; then echo ajudante > {arquivo}; '
+        f"else settings put global {DEPURACAO_POR_WIFI} 1; echo celular > {arquivo}; fi"
+    )
+
+
+def _resultado_do_teste(alvo):
+    """O que o teste deixou no arquivo do celular ("" sem ele ou sem resposta). Só lê."""
+    r = av._rodar("adb", "-s", alvo, "shell", "cat", ARQUIVO_DO_TESTE_NO_CELULAR, timeout=15)
+    return r[1].strip() if av._ok(r) else ""
+
+
+def testar_o_ajudante(relogio=time.monotonic, pausa=time.sleep):
+    """
+    Confere o ajudante sem reiniciar o celular (P383 1): o script_do_teste desliga a Depuração por Wi-Fi e confere que
+    o ajudante a liga de novo. Só roda com a porta fixa, a Depuração USB e a Depuração por Wi-Fi ligadas: sem a USB,
+    desligar a de Wi-Fi pararia o adb inteiro; e, ligada antes, a rede é uma que já permite a depuração (numa que não
+    permite, o Android mostraria o pedido de permissão no celular). O script roda solto no celular (nohup), e o
+    servidor só lê o resultado, reconectando pela porta fixa se a ligação cair. (ok, frase só com palavras fixas)
+    """
+    def anotar(ok, resultado, detalhe=""):
+        return _anotar_o_ajudante(ok, resultado, detalhe, "ajudante_teste")
+
+    alvo = endereco()
+    if not alvo or ler().get("porta") != PORTA_FIXA or not conectado():
+        return anotar(False, "não testado", "o teste só roda com o celular conectado pela porta fixa")
+    if _configuracao(alvo, DEPURACAO_USB) != "1":
+        return anotar(False, "não testado", "o teste só roda com a Depuração USB ligada")
+    if _configuracao(alvo, DEPURACAO_POR_WIFI) != "1":
+        return anotar(False, "não testado", "o teste só roda com a Depuração por Wi-Fi ligada nesta rede")
+    if not ajudante_com_a_permissao(alvo):
+        return anotar(False, "não testado", "o ajudante não está instalado com a permissão")
+    av._rodar("adb", "-s", alvo, "shell", f"nohup sh -c '{script_do_teste()}' > /dev/null 2>&1 &", timeout=15)
+    fim, resultado = relogio() + ESPERA_DO_TESTE, ""
+    while resultado not in RESULTADOS_DO_TESTE and relogio() < fim:
+        pausa(3)
+        resultado = _resultado_do_teste(alvo) if conectado() else ""
+    if resultado not in RESULTADOS_DO_TESTE:
+        return anotar(False, "não testado", "o celular não deu o resultado do teste no prazo")
+    av._rodar("adb", "-s", alvo, "shell", "rm", "-f", ARQUIVO_DO_TESTE_NO_CELULAR, timeout=15)
+    ok, rotulo, detalhe = RESULTADOS_DO_TESTE[resultado]
+    return anotar(ok, rotulo, detalhe)
+
+
+def ajudante_agora(alvo):
+    """O ajudante no celular conectado, em palavras fixas, para o estado do android.yml. Só lê."""
+    r = av._rodar("adb", "-s", alvo, "shell", "dumpsys", "package", PACOTE_DO_AJUDANTE, timeout=30)
+    if not av._ok(r):
+        return "não lido"
+    if f"Package [{PACOTE_DO_AJUDANTE}]" not in r[1]:
+        return "não instalado"
+    return "com a permissão" if f"{PERMISSAO_DO_AJUDANTE}: granted=true" in r[1] else "sem a permissão"
 
 
 def endereco():
@@ -1796,7 +1985,7 @@ def descrever_estado():
     if estado == "device":
         ligado = ligado_ha()
         conectado_agora = (f" | ligado há {_duracao(ligado)}" if ligado is not None else "") + f" | {_wifi_agora()}"
-        conectado_agora += f" | depuração USB: {_depuracao_usb_agora(alvo)}"
+        conectado_agora += f" | depuração USB: {_depuracao_usb_agora(alvo)} | ajudante: {ajudante_agora(alvo)}"
     queda = dados.get("ultima_queda") or {}
     detalhe = f"; {queda['detalhe']}" if queda.get("detalhe") else ""
     # A porta fixa (P382 1) fica fora da procura das portas da depuração: é conferida sozinha.
@@ -1804,6 +1993,10 @@ def descrever_estado():
     aberta = porta_responde(dados["ip"], PORTA_FIXA) if fixa else dados.get("porta") in abertas
     falhou = dados.get("porta_fixa_falhou_em") or ""
     falhou = f" | porta fixa: não abriu em {falhou[8:10]}/{falhou[5:7]} {falhou[11:16]}" if falhou else ""
+    teste = dados.get("ajudante_teste") or {}
+    if teste.get("resultado") and teste.get("em"):
+        quando = f"{teste['em'][8:10]}/{teste['em'][5:7]} {teste['em'][11:16]}"
+        falhou += f" | teste do ajudante: {teste['resultado']} ({quando})"
     return (f"na rede privada: sim | porta guardada: {'a fixa, ' if fixa else ''}{'aberta' if aberta else 'fechada'} | "
             f"adb: {estado} | portas abertas no celular: {len(abertas)}{sonda} | "
             f"prazo do pareamento: {descrever_prazo(prazo)}{conectado_agora}{falhou}"

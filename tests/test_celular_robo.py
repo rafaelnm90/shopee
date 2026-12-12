@@ -1,5 +1,6 @@
 """Celular do robô (Shopee Vídeo 🎬 → Celular do Robô 📱): achar na rede privada, parear pelo bot e conectar."""
 import json
+import os
 
 import pytest
 
@@ -1989,3 +1990,274 @@ def test_painel_do_celular_mostra_a_porta_fixa(bm, cr, monkeypatch, Msg, Est):
     passo = Msg("Passo a Passo 📖")
     rodar(sv.passo_a_passo_handler(passo, Est()))
     assert "Porta fixa:" in passo.saidas[0] and "Depuração USB" in passo.saidas[0]
+
+
+class InstalacaoFalsa:
+    """O adb install do ajudante: termina depois de `voltas` olhadas, com a saída dada."""
+
+    def __init__(self, saidas, voltas=0):
+        self.saidas, self.voltas, self.feitas = list(saidas), voltas, []
+
+    def __call__(self, comando, **_k):
+        self.feitas.append(comando)
+        saida, voltas = self.saidas.pop(0), self.voltas
+        codigo = 0 if "Success" in saida else 1
+
+        class Processo:
+            returncode = codigo
+            stdout = __import__("io").StringIO(saida)
+
+            def poll(self_inner):
+                nonlocal voltas
+                if voltas > 0:
+                    voltas -= 1
+                    return None
+                return codigo
+
+            def kill(self_inner):
+                pass
+        return Processo()
+
+
+def _adb_do_ajudante(cr, monkeypatch, permissao=True, configuracoes=None):
+    """O adb do celular para o ajudante: dumpsys com ou sem a permissão, as configurações e o ARMAR."""
+    configuracoes = configuracoes if configuracoes is not None else {cr.DEPURACAO_USB: "1", cr.DEPURACAO_POR_WIFI: "1"}
+    pedidos = []
+
+    def rodar(*partes, timeout=0):
+        pedidos.append(partes)
+        if "dumpsys" in partes:
+            linha = f"{cr.PERMISSAO_DO_AJUDANTE}: granted={'true' if permissao else 'false'}"
+            return 0, f"Packages:\n  Package [{cr.PACOTE_DO_AJUDANTE}] (abc):\n    {linha}\n"
+        if "broadcast" in partes:
+            return 0, "Broadcasting: Intent { }\nBroadcast completed: result=0"
+        if "settings" in partes and "get" in partes:
+            return 0, configuracoes.get(partes[-1], "null")
+        if "settings" in partes and "put" in partes:
+            configuracoes[partes[-2]] = partes[-1]
+            return 0, ""
+        return 0, ""
+    monkeypatch.setattr(cr.av, "_rodar", rodar)
+    monkeypatch.setattr(cr, "conectado", lambda: True)
+    return pedidos
+
+
+def test_ajudante_instala_da_a_permissao_e_arma(cr, monkeypatch, tmp_path):
+    # P383 1: o app nosso liga a Depuração por Wi-Fi depois de o celular reiniciar; o servidor o instala, dá a
+    # permissão de mudar a configuração e o arma (o ARMAR também tira o app do "parado" do Android).
+    apk = tmp_path / "ajudante.apk"
+    apk.write_bytes(b"apk")
+    cr._gravar(ip=IP, porta=cr.PORTA_FIXA, pareado_em="2026-12-12 00:00:00")
+    pedidos = _adb_do_ajudante(cr, monkeypatch)
+    instalacao = InstalacaoFalsa(["Performing Streamed Install\nSuccess\n"])
+    monkeypatch.setattr("subprocess.Popen", instalacao)
+    ok, frase = cr.instalar_o_ajudante(apk=str(apk), pausa=lambda s: None)
+    assert (ok, frase) == (True, "instalado: com a permissão")
+    assert instalacao.feitas == [["adb", "-s", f"{IP}:5555", "install", "-r", str(apk)]]
+    assert ("adb", "-s", f"{IP}:5555", "shell", "pm", "grant", cr.PACOTE_DO_AJUDANTE, cr.PERMISSAO_DO_AJUDANTE) \
+        in pedidos
+    assert ("adb", "-s", f"{IP}:5555", "shell", "am", "broadcast", "-f", "32", "-a", cr.ACAO_DE_ARMAR, "-n",
+            cr.RECEPTOR_DO_AJUDANTE) in pedidos
+    assert consultar(SQL_DA_PORTA_FIXA, cr.PROCESSO_DO_AJUDANTE) == ("instalado", "com a permissão")
+
+
+def test_ajudante_de_outra_chave_sai_antes_e_o_play_protect_so_pelo_vigia(cr, monkeypatch, tmp_path):
+    # Cada construção assina com uma chave nova: a de antes sai. No aviso do Play Protect, só o vigia toca.
+    apk = tmp_path / "ajudante.apk"
+    apk.write_bytes(b"apk")
+    cr._gravar(ip=IP, porta=cr.PORTA_FIXA, pareado_em="2026-12-12 00:00:00")
+    pedidos = _adb_do_ajudante(cr, monkeypatch)
+    instalacao = InstalacaoFalsa(["Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: x]", "Success\n"], voltas=2)
+    monkeypatch.setattr("subprocess.Popen", instalacao)
+    toques = iter([1, 0, 0, 0, 0, 0])
+    ok, frase = cr.instalar_o_ajudante(vigia=lambda: next(toques), apk=str(apk), pausa=lambda s: None)
+    assert ok and "1 toque(s) no aviso do Play Protect" in frase
+    assert ("adb", "-s", f"{IP}:5555", "uninstall", cr.PACOTE_DO_AJUDANTE) in pedidos
+    assert len(instalacao.feitas) == 2
+
+
+@pytest.mark.parametrize("saida, motivo", [
+    ("Failure [INSTALL_FAILED_VERIFICATION_FAILURE: /data/app/tmp/x.apk]", "o Play Protect não deixou instalar"),
+    ("Failure [INSTALL_FAILED_ABORTED: User rejected permissions]", "a instalação foi recusada no celular"),
+    ("Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]", "o adb não instalou (INSTALL_FAILED_INSUFFICIENT_STORAGE)"),
+])
+def test_ajudante_que_nao_instala_diz_o_porque_sem_a_saida_crua(cr, monkeypatch, tmp_path, saida, motivo):
+    apk = tmp_path / "ajudante.apk"
+    apk.write_bytes(b"apk")
+    cr._gravar(ip=IP, porta=cr.PORTA_FIXA, pareado_em="2026-12-12 00:00:00")
+    _adb_do_ajudante(cr, monkeypatch)
+    monkeypatch.setattr("subprocess.Popen", InstalacaoFalsa([saida]))
+    ok, frase = cr.instalar_o_ajudante(apk=str(apk), pausa=lambda s: None)
+    assert not ok and frase == f"não instalado: {motivo}" and "/data" not in frase
+
+
+def test_ajudante_sem_a_permissao_nao_conta_como_instalado(cr, monkeypatch, tmp_path):
+    apk = tmp_path / "ajudante.apk"
+    apk.write_bytes(b"apk")
+    cr._gravar(ip=IP, porta=cr.PORTA_FIXA, pareado_em="2026-12-12 00:00:00")
+    _adb_do_ajudante(cr, monkeypatch, permissao=False)
+    monkeypatch.setattr("subprocess.Popen", InstalacaoFalsa(["Success\n"]))
+    ok, frase = cr.instalar_o_ajudante(apk=str(apk), pausa=lambda s: None)
+    assert not ok and frase.startswith("sem a permissão")
+
+
+def test_ajudante_nao_instala_com_a_depuracao_por_wifi_desligada(cr, monkeypatch, tmp_path):
+    # Armado com ela desligada, o ajudante a ligaria na hora, e numa rede que não a permite o Android mostraria o
+    # pedido de permissão no celular.
+    apk = tmp_path / "ajudante.apk"
+    apk.write_bytes(b"apk")
+    cr._gravar(ip=IP, porta=cr.PORTA_FIXA, pareado_em="2026-12-12 00:00:00")
+    pedidos = _adb_do_ajudante(cr, monkeypatch, configuracoes={cr.DEPURACAO_USB: "1", cr.DEPURACAO_POR_WIFI: "0"})
+    instalacao = InstalacaoFalsa(["Success\n"])
+    monkeypatch.setattr("subprocess.Popen", instalacao)
+    assert cr.instalar_o_ajudante(apk=str(apk), pausa=lambda s: None) == (
+        False, "não instalado: a instalação espera a Depuração por Wi-Fi ligada")
+    assert not instalacao.feitas and not [p for p in pedidos if "broadcast" in p or "grant" in p]
+
+
+def _celular_que_roda_o_teste(cr, monkeypatch, tmp_path, ajudante_liga=True, desliga=True):
+    """
+    O adb do celular rodando o script_do_teste num sh de verdade, com o settings, o am e o sleep falsos: o am faz o
+    ajudante ligar a depuração (ou não), e o settings guarda cada configuração num arquivo.
+    """
+    import subprocess
+    pasta, bin_ = tmp_path / "celular", tmp_path / "bin"
+    pasta.mkdir()
+    bin_.mkdir()
+    (pasta / cr.DEPURACAO_USB).write_text("1")
+    (pasta / cr.DEPURACAO_POR_WIFI).write_text("1")
+    regra_do_desligar = "" if desliga else f'[ "$3" = {cr.DEPURACAO_POR_WIFI} ] && [ "$4" = 0 ] && exit 0\n'
+    scripts = {
+        "settings": (f'if [ "$1" = get ]; then cat "{pasta}/$3"; else {regra_do_desligar.strip() or ":"}\n'
+                     f'echo -n "$4" > "{pasta}/$3"; fi\n'),
+        "am": f'echo "$@" >> "{pasta}/am"\n' + (f'echo -n 1 > "{pasta}/{cr.DEPURACAO_POR_WIFI}"\n' if ajudante_liga
+                                                 else ""),
+        "sleep": "exit 0\n",
+    }
+    for nome, corpo in scripts.items():
+        (bin_ / nome).write_text("#!/bin/sh\n" + corpo)
+        (bin_ / nome).chmod(0o755)
+    arquivo = str(pasta / "resultado")
+    pedidos = []
+
+    def rodar(*partes, timeout=0):
+        pedidos.append(partes)
+        comando = partes[-1]
+        if "shell" in partes and comando.startswith("nohup sh -c '"):
+            assert comando.endswith("' > /dev/null 2>&1 &")
+            script = comando[len("nohup sh -c '"):-len("' > /dev/null 2>&1 &")]
+            assert "'" not in script
+            script = script.replace(cr.ARQUIVO_DO_TESTE_NO_CELULAR, arquivo)
+            subprocess.run(["sh", "-c", script], env={"PATH": f"{bin_}:/usr/bin:/bin"}, check=True, timeout=30)
+            return 0, ""
+        if "cat" in partes:
+            try:
+                return 0, open(arquivo).read()
+            except OSError:
+                return 1, "No such file or directory"
+        if "rm" in partes:
+            if os.path.exists(arquivo):
+                os.remove(arquivo)
+            return 0, ""
+        if "dumpsys" in partes:
+            return 0, f"Packages:\n  Package [{cr.PACOTE_DO_AJUDANTE}] (abc):\n    {cr.PERMISSAO_DO_AJUDANTE}: granted=true\n"
+        if "settings" in partes and "get" in partes:
+            return 0, (pasta / partes[-1]).read_text()
+        return 0, ""
+    monkeypatch.setattr(cr.av, "_rodar", rodar)
+    monkeypatch.setattr(cr, "conectado", lambda: True)
+    return pasta, pedidos
+
+
+def test_teste_do_ajudante_roda_no_celular_e_confere_que_ele_liga_a_depuracao(cr, monkeypatch, tmp_path):
+    # Sem reiniciar o celular: o script, solto no celular, desliga a Depuração por Wi-Fi e manda o ARMAR; o ajudante
+    # a liga de novo. O resultado vem do arquivo do celular, que sai depois.
+    cr._gravar(ip=IP, porta=cr.PORTA_FIXA, pareado_em="2026-12-12 00:00:00")
+    pasta, pedidos = _celular_que_roda_o_teste(cr, monkeypatch, tmp_path)
+    assert cr.testar_o_ajudante(pausa=lambda s: None) == (
+        True, "teste ok: o ajudante ligou a Depuração por Wi-Fi sozinho")
+    assert (pasta / "am").read_text().split() == ["broadcast", "-f", "32", "-a", cr.ACAO_DE_ARMAR, "-n",
+                                                   cr.RECEPTOR_DO_AJUDANTE]
+    assert (pasta / cr.DEPURACAO_POR_WIFI).read_text() == "1" and not (pasta / "resultado").exists()
+    assert cr.ler()["ajudante_teste"]["resultado"] == "teste ok"
+
+
+def test_teste_do_ajudante_que_nao_liga_deixa_a_depuracao_ligada_pelo_proprio_celular(cr, monkeypatch, tmp_path):
+    # Sem o ajudante no prazo, o próprio script a liga de volta: o celular nunca fica sem ela, mesmo com a ligação
+    # do adb caída.
+    cr._gravar(ip=IP, porta=cr.PORTA_FIXA, pareado_em="2026-12-12 00:00:00")
+    pasta, _ = _celular_que_roda_o_teste(cr, monkeypatch, tmp_path, ajudante_liga=False)
+    ok, frase = cr.testar_o_ajudante(pausa=lambda s: None)
+    assert not ok and frase.startswith("teste falhou") and "o celular a ligou de volta" in frase
+    assert (pasta / cr.DEPURACAO_POR_WIFI).read_text() == "1"
+
+
+def test_teste_do_ajudante_sem_desligar_nao_conta(cr, monkeypatch, tmp_path):
+    cr._gravar(ip=IP, porta=cr.PORTA_FIXA, pareado_em="2026-12-12 00:00:00")
+    pasta, _ = _celular_que_roda_o_teste(cr, monkeypatch, tmp_path, desliga=False)
+    assert cr.testar_o_ajudante(pausa=lambda s: None) == (
+        False, "não testado: a Depuração por Wi-Fi não desligou para o teste")
+    assert not (pasta / "am").exists()
+
+
+def test_teste_do_ajudante_le_o_resultado_depois_de_a_ligacao_voltar(cr, monkeypatch, tmp_path):
+    # A ligação pela porta fixa pode cair enquanto a depuração desliga: o servidor espera ela voltar para ler.
+    cr._gravar(ip=IP, porta=cr.PORTA_FIXA, pareado_em="2026-12-12 00:00:00")
+    _celular_que_roda_o_teste(cr, monkeypatch, tmp_path)
+    ligacao = iter([True, False, False, True])
+    monkeypatch.setattr(cr, "conectado", lambda: next(ligacao, True))
+    assert cr.testar_o_ajudante(pausa=lambda s: None)[0]
+
+
+def test_teste_do_ajudante_sem_resultado_no_prazo(cr, monkeypatch, tmp_path):
+    cr._gravar(ip=IP, porta=cr.PORTA_FIXA, pareado_em="2026-12-12 00:00:00")
+    _celular_que_roda_o_teste(cr, monkeypatch, tmp_path)
+    ligacao = iter([True])
+    monkeypatch.setattr(cr, "conectado", lambda: next(ligacao, False))
+    relogio = iter(range(0, 1000, 5))
+    assert cr.testar_o_ajudante(relogio=lambda: next(relogio), pausa=lambda s: None) == (
+        False, "não testado: o celular não deu o resultado do teste no prazo")
+
+
+@pytest.mark.parametrize("porta, usb, wifi, motivo", [
+    (37000, "1", "1", "porta fixa"),
+    (5555, "0", "1", "Depuração USB"),
+    (5555, "1", "0", "Depuração por Wi-Fi ligada nesta rede"),
+])
+def test_teste_do_ajudante_so_roda_quando_nao_derruba_o_adb(cr, monkeypatch, porta, usb, wifi, motivo):
+    # Sem a Depuração USB, desligar a de Wi-Fi pararia o adb inteiro; com ela desligada antes, a rede pode não permitir
+    # a depuração (o Android mostraria o pedido no celular).
+    cr._gravar(ip=IP, porta=porta, pareado_em="2026-12-12 00:00:00")
+    configuracoes = {cr.DEPURACAO_USB: usb, cr.DEPURACAO_POR_WIFI: wifi}
+    pedidos = _adb_do_ajudante(cr, monkeypatch, configuracoes=configuracoes)
+    ok, frase = cr.testar_o_ajudante(pausa=lambda s: None)
+    assert not ok and frase.startswith("não testado") and motivo in frase
+    assert not [p for p in pedidos if "put" in p or "nohup" in p[-1]]
+
+
+def test_estado_diz_se_o_ajudante_esta_instalado(cr, monkeypatch):
+    _adb_do_ajudante(cr, monkeypatch)
+    assert cr.ajudante_agora(f"{IP}:5555") == "com a permissão"
+    _adb_do_ajudante(cr, monkeypatch, permissao=False)
+    assert cr.ajudante_agora(f"{IP}:5555") == "sem a permissão"
+    monkeypatch.setattr(cr.av, "_rodar", lambda *partes, timeout=0: (0, "Unable to find package: x"))
+    assert cr.ajudante_agora(f"{IP}:5555") == "não instalado"
+
+
+def test_nomes_do_ajudante_iguais_aos_do_manifesto(cr):
+    # O servidor arma e confere o ajudante pelos nomes do AndroidManifest.xml dele.
+    import xml.etree.ElementTree as ET
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    android = "{http://schemas.android.com/apk/res/android}"
+    manifesto = ET.parse(os.path.join(raiz, "ajudante_celular", "AndroidManifest.xml")).getroot()
+    assert manifesto.get("package") == cr.PACOTE_DO_AJUDANTE
+    permissoes = {p.get(android + "name") for p in manifesto.iter("uses-permission")}
+    assert cr.PERMISSAO_DO_AJUDANTE in permissoes
+    receptor = next(r for r in manifesto.iter("receiver") if r.get(android + "name") == ".AoLigar")
+    assert cr.RECEPTOR_DO_AJUDANTE.endswith(receptor.get(android + "name"))
+    acoes = {a.get(android + "name") for a in receptor.iter("action")}
+    assert {cr.ACAO_DE_ARMAR, "android.intent.action.BOOT_COMPLETED",
+            "android.intent.action.LOCKED_BOOT_COMPLETED"} <= acoes
+    with open(os.path.join(raiz, "ajudante_celular", "src", "robo", "depuracao", "Depuracao.java"),
+              encoding="utf-8") as fonte:
+        assert f'CHAVE = "{cr.DEPURACAO_POR_WIFI}"' in fonte.read()

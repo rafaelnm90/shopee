@@ -3119,7 +3119,7 @@ def separar_passos(texto):
                   "escrever", "pagina-inicial",
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
-                  "midia", "curso", "mais-vendidos", "campanhas"}
+                  "midia", "curso", "mais-vendidos", "campanhas", "ajudante"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -3295,6 +3295,13 @@ def fazer_passo(d, nome, argumento):
         return mais_vendidos_no_explorar(d)
     if nome == "campanhas":
         return campanhas_no_explorar(d)
+    if nome == "ajudante":
+        # O ajudante do celular (P383 1): ajudante:instalar e ajudante:testar (celular_robo).
+        if argumento == "testar":
+            return celular_robo.testar_o_ajudante()
+        if argumento in ("", "instalar"):
+            return instalar_o_ajudante_no_explorar(d)
+        return False, "ajudante pede instalar ou testar"
     if nome == "caso":
         pasta = casos_robo.guardar(d, "explorar", "tela", argumento or "tela do explorar", passo="explorar")
         return (True, "tela guardada para o Claude (casos_robo.yml exportar)") if pasta else (
@@ -3434,6 +3441,45 @@ def recusa_da_madrugada(passos, agora=None):
         if nome not in PASSOS_DA_MADRUGADA or (nome == "abrir" and argumento.lower() not in APPS_DA_MADRUGADA):
             return f"de madrugada, só os passos do Chrome do curso (o passo {nome} não)"
     return None
+
+
+# A janela que a instalação do ajudante do celular pode deixar na frente: o instalador de pacotes ou o Play Protect.
+APPS_DA_INSTALACAO = ("com.android.packageinstaller", "com.google.android.packageinstaller", "com.android.vending",
+                      "com.google.android.gms")
+
+
+def instalar_o_ajudante_no_explorar(d):
+    """
+    O passo ajudante:instalar (P383 1): o servidor instala o ajudante, com o vigia do aviso do Play Protect. Sem
+    instalar, a tela vai aos casos (o Claude vê a janela que apareceu), e a janela da instalação que ficou na frente
+    sai pela tecla voltar, sem escolher nada nela, para não tampar a aula do curso.
+    """
+    ok, frase = celular_robo.instalar_o_ajudante(vigia=lambda: tocar_no_play_protect(d))
+    if not ok and d is not None:
+        casos_robo.guardar(d, "explorar", "tela", f"ajudante do celular: {frase}", passo="explorar")
+        if cursos_robo.app_da_frente(d) in APPS_DA_INSTALACAO:
+            d.press("back")
+            frase += "; a janela da instalação saiu pela tecla voltar"
+    return ok, frase
+
+
+def tocar_no_play_protect(d):
+    """
+    Na instalação do ajudante do celular (P383 1), o aviso do Play Protect: toca no 1º dos BOTOES_DO_PLAY_PROTECT
+    que está na tela, pelo texto exato ("Instalar mesmo assim" antes de "Mais detalhes"), e em nada mais. Devolve
+    quantos toques deu (0 ou 1).
+    """
+    try:
+        lista = elementos(d.dump_hierarchy())
+    except Exception:
+        return 0
+    for botao in celular_robo.BOTOES_DO_PLAY_PROTECT:
+        for el in lista:
+            if (el["texto"] or "").strip() == botao:
+                x1, y1, x2, y2 = el["caixa"]
+                d.click((x1 + x2) // 2, (y1 + y2) // 2)
+                return 1
+    return 0
 
 
 def mexe_na_tela(nome, argumento):
