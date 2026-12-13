@@ -15,19 +15,30 @@ A IA escolhe, entre elas, os PRODUTOS_POR_CARROSSEL que combinam entre si e escr
 e cada rede ganha os links com a etiqueta do carrossel (`links_das_redes`), para o relatório de vendas mostrar o que
 os carrosséis trazem. O plano fica na tabela carrosseis, só com ids, textos e números.
 
-As fotos refeitas por IA no Flow, a montagem dos slides, a postagem pelo Motorola e as respostas do QUERO vêm nas
-partes seguintes, e nada vai ao ar antes do OK do Rafael na amostra (LIGADO_PADRAO).
+A 2ª parte monta os slides no servidor (`montar_slides`), em 4:5, na letra Inter, como os do vídeo: a capa com o
+título e a grade das fotos dos produtos, um slide por produto (a foto, o nome curto, o preço e a frase) e o último
+com o pedido do QUERO. A amostra (`fazer_a_amostra`, pelo carrosseis.yml) monta um carrossel inteiro, com as fotos dos
+anúncios, e o manda só ao privado do Rafael, sem guardar o plano (os produtos e o tema não ficam de fora dos
+próximos); os slides vão também aos casos do casos_robo, para o Claude ver o que o Rafael recebeu. As fotos refeitas por IA no Flow, a postagem pelo Motorola e as respostas do QUERO vêm nas partes
+seguintes, e nada vai ao ar antes do OK do Rafael na amostra (LIGADO_PADRAO).
 Decisões do Rafael: DECISOES.md, Carrosséis no Instagram e no TikTok.
 """
 import asyncio
+import io
 import json
 import logging
+import os
 import re
+import shutil
 import sys
+import tempfile
 from datetime import datetime, timedelta
+
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageStat
 
 import api_gemini
 import api_shopee
+import avisar_rafael
 import db
 import links_shopee
 import registro_processos
@@ -38,6 +49,7 @@ logger = logging.getLogger(__name__)
 CHAVE_CONFIG = "carrosseis"
 REGISTRO = "carrosseis"
 PROCESSO_DO_PLANO = "carrossel: plano"
+PROCESSO_DA_AMOSTRA = "carrossel: amostra"
 # Desligado até o OK do Rafael na amostra (a pergunta P da amostra, com as fotos do Flow, depois do curso).
 LIGADO_PADRAO = False
 NICHO = "casa (decoração, organização e cozinha)"
@@ -314,10 +326,11 @@ async def links_das_redes(produtos, converter=None):
 
 # --- O plano ---
 
-async def planejar(agora=None, buscar=None, converter=None):
+async def planejar(agora=None, buscar=None, converter=None, guardar=True):
     """
     Monta e guarda o plano de um carrossel: {id, tema, buscas, titulo, legenda, produtos, links}. None quando
-    falta alguma parte (o motivo fica no registro, só com números e palavras fixas).
+    falta alguma parte (o motivo fica no registro, só com números e palavras fixas). guardar=False (a amostra):
+    o plano não vai à tabela, e o id fica None.
     """
     tema = await escolher_o_tema(agora=agora)
     if not tema:
@@ -337,11 +350,320 @@ async def planejar(agora=None, buscar=None, converter=None):
                                      ok=False, agora=agora)
         return None
     plano = {"tema": tema["tema"], "buscas": tema["buscas"], **conjunto, "links": links}
-    plano["id"] = guardar_o_plano(plano, agora=agora)
+    plano["id"] = guardar_o_plano(plano, agora=agora) if guardar else None
     registro_processos.registrar(REGISTRO, PROCESSO_DO_PLANO, "planejado",
                                  f"{len(candidatos)} candidato(s), {len(conjunto['produtos'])} no carrossel",
                                  ok=True, agora=agora)
     return plano
+
+
+# --- Os slides ---
+
+PASTA = os.path.dirname(os.path.abspath(__file__))
+# 4:5, o maior formato do carrossel no Instagram, que o TikTok também aceita.
+TAMANHO_DO_SLIDE = (1080, 1350)
+# A Inter, a letra do vídeo do Drive (o pedido das fotos dele: "tipografia sans-serif limpa e editorial, semelhante à
+# Inter"), de licença aberta (SIL OFL 1.1, em midia/Inter-OFL.txt).
+FONTES = {"forte": "Inter-ExtraBold.ttf", "media": "Inter-SemiBold.ttf", "leve": "Inter-Regular.ttf"}
+FUNDO = (244, 239, 233)          # o bege claro da capa e do último slide
+TINTA = (33, 30, 27)             # o texto escuro
+BRANCO = (255, 255, 255)
+DESTAQUE = (190, 84, 50)         # o terracota do QUERO
+MARGEM = 72
+VAO = 24                         # entre as fotos da grade da capa e das miniaturas do último slide
+RAIO = 28                        # os cantos arredondados das fotos que não enchem o slide
+# A foto até 12% fora do formato enche o espaço dela; a mais longe (a quadrada dos anúncios, no slide 4:5) entra
+# inteira, sobre a cor da borda dela (o branco da foto de catálogo some no fundo, e o produto fica solto).
+FORA_DO_FORMATO = 0.12
+BORDA = 0.02                     # a faixa de cada lado da foto (2%) que dá a cor do fundo
+# A parte da foto onde vai o texto com o brilho médio a partir daqui é clara: o texto vai escuro.
+BRILHO_DA_CLARA = 140
+# O véu do alto, da cor contrária à do texto, some para baixo: o texto fica legível em qualquer foto.
+FORCA_DO_VEU = 0.62
+QUALIDADE_DO_JPEG = 92
+CONVITE_DA_CAPA = "Arraste para o lado →"
+CHAMADA_DO_QUERO = ("Comenta", "QUERO", "que eu te mando os links de todos os produtos no direct")
+
+
+def _fonte(peso, tamanho):
+    return ImageFont.truetype(os.path.join(PASTA, "midia", FONTES[peso]), tamanho)
+
+
+def _linhas(texto, fonte, largura):
+    """O texto quebrado entre as palavras para caber na largura (a palavra maior que ela fica sozinha na linha)."""
+    linhas, atual = [], ""
+    for palavra in texto.split():
+        junto = f"{atual} {palavra}".strip()
+        if not atual or fonte.getlength(junto) <= largura:
+            atual = junto
+        else:
+            linhas.append(atual)
+            atual = palavra
+    return linhas + ([atual] if atual else [])
+
+
+def texto_que_cabe(texto, peso, largura, maximo_de_linhas, maior, menor):
+    """
+    (fonte, linhas): o maior tamanho, de maior até menor, em que o texto cabe na largura em até maximo_de_linhas;
+    sem nenhum, o menor, com o fim cortado em "…" (os textos da IA têm limite e cabem; é só a garantia).
+    """
+    for tamanho in range(maior, menor - 1, -2):
+        fonte = _fonte(peso, tamanho)
+        linhas = _linhas(texto, fonte, largura)
+        if len(linhas) <= maximo_de_linhas and all(fonte.getlength(linha) <= largura for linha in linhas):
+            return fonte, linhas
+    fonte = _fonte(peso, menor)
+    linhas = _linhas(texto, fonte, largura)[:maximo_de_linhas]
+    while linhas and fonte.getlength(linhas[-1] + "…") > largura and len(linhas[-1]) > 1:
+        linhas[-1] = linhas[-1][:-1]
+    if linhas:
+        linhas[-1] = linhas[-1].rstrip(" ,.;:") + "…"
+    return fonte, linhas
+
+
+def _altura(fonte, linhas, entrelinha):
+    return len(linhas) * round(fonte.size * entrelinha)
+
+
+def _escrever(desenho, linhas, fonte, x, y, cor, entrelinha, centro=None):
+    """As linhas uma embaixo da outra, a partir de (x, y), ou centradas em centro; devolve o y depois da última."""
+    for linha in linhas:
+        desenho.text((centro - fonte.getlength(linha) / 2 if centro is not None else x, y), linha, font=fonte,
+                     fill=cor)
+        y += round(fonte.size * entrelinha)
+    return y
+
+
+def preco_em_reais(preco):
+    """R$ 1.234,56, como o brasileiro escreve."""
+    return "R$ " + f"{preco:,.2f}".replace(",", " ").replace(".", ",").replace(" ", ".")
+
+
+def abrir_a_foto(dados):
+    """A foto (bytes) aberta em RGB e de pé, como a câmera tirou."""
+    return ImageOps.exif_transpose(Image.open(io.BytesIO(dados))).convert("RGB")
+
+
+def _no_formato(foto, tamanho):
+    alvo = tamanho[0] / tamanho[1]
+    return abs(foto.width / foto.height - alvo) / alvo <= FORA_DO_FORMATO
+
+
+def _cantos(tamanho, raio=RAIO):
+    mascara = Image.new("L", tamanho, 0)
+    ImageDraw.Draw(mascara).rounded_rectangle((0, 0, tamanho[0] - 1, tamanho[1] - 1), radius=raio, fill=255)
+    return mascara
+
+
+def _quadrado(foto, lado):
+    """A foto num quadrado: enche quando é quase quadrada; senão, inteira, no meio de um quadrado branco."""
+    if _no_formato(foto, (lado, lado)):
+        return ImageOps.fit(foto, (lado, lado), Image.LANCZOS)
+    quadro = Image.new("RGB", (lado, lado), BRANCO)
+    inteira = ImageOps.contain(foto, (lado, lado), Image.LANCZOS)
+    quadro.paste(inteira, ((lado - inteira.width) // 2, (lado - inteira.height) // 2))
+    return quadro
+
+
+def cor_da_borda(foto):
+    """A cor média das quatro bordas da foto: o fundo do slide em que ela entra inteira."""
+    largura, altura = foto.size
+    faixa_x, faixa_y = max(1, round(largura * BORDA)), max(1, round(altura * BORDA))
+    partes = [foto.crop((0, 0, largura, faixa_y)), foto.crop((0, altura - faixa_y, largura, altura)),
+              foto.crop((0, 0, faixa_x, altura)), foto.crop((largura - faixa_x, 0, largura, altura))]
+    somas = [ImageStat.Stat(parte).sum for parte in partes]
+    pixels = sum(parte.width * parte.height for parte in partes)
+    return tuple(round(sum(soma[canal] for soma in somas) / pixels) for canal in range(3))
+
+
+def _clara(regiao):
+    return ImageStat.Stat(regiao.convert("L")).mean[0] >= BRILHO_DA_CLARA
+
+
+def _veu(slide, altura, clara):
+    """O véu do alto até a altura, branco no fundo claro e preto no escuro, mais forte em cima."""
+    altura = max(1, min(altura, slide.height))
+    mascara = ImageOps.invert(Image.linear_gradient("L")).resize((slide.width, altura))
+    mascara = mascara.point(lambda valor: round(valor * FORCA_DO_VEU))
+    slide.paste(Image.new("RGB", (slide.width, altura), BRANCO if clara else (0, 0, 0)), (0, 0), mascara)
+
+
+def slide_da_capa(titulo, fotos):
+    """A capa: o título no alto e a grade das fotos dos produtos (3 por linha), com o convite para arrastar."""
+    largura, altura = TAMANHO_DO_SLIDE
+    slide = Image.new("RGB", TAMANHO_DO_SLIDE, FUNDO)
+    desenho = ImageDraw.Draw(slide)
+    fonte, linhas = texto_que_cabe(titulo, "forte", largura - 2 * MARGEM, 3, 104, 64)
+    fim_do_titulo = _escrever(desenho, linhas, fonte, MARGEM, 96, TINTA, 1.1)
+    fonte_do_convite = _fonte("media", 36)
+    topo_do_convite = altura - MARGEM - fonte_do_convite.size
+    lado = (largura - 2 * MARGEM - 2 * VAO) // 3
+    linhas_da_grade = (len(fotos) + 2) // 3
+    grade = linhas_da_grade * lado + (linhas_da_grade - 1) * VAO
+    topo = fim_do_titulo + 48 + max(0, (topo_do_convite - 48 - (fim_do_titulo + 48) - grade) // 2)
+    for numero, foto in enumerate(fotos):
+        x = MARGEM + (numero % 3) * (lado + VAO)
+        y = topo + (numero // 3) * (lado + VAO)
+        slide.paste(_quadrado(foto, lado), (x, y), _cantos((lado, lado)))
+    desenho.text((MARGEM, topo_do_convite), CONVITE_DA_CAPA, font=fonte_do_convite, fill=TINTA)
+    return slide
+
+
+def slide_do_produto(produto, foto):
+    """
+    O slide de um produto, como os do vídeo: a foto e, no alto à esquerda, o nome curto, o preço e a frase. A foto
+    que está no formato do slide enche o slide (a de IA, depois do curso), com o véu do alto; a que não está (a
+    quadrada dos anúncios) entra inteira embaixo do texto, sobre a cor da borda dela.
+    """
+    largura, altura = TAMANHO_DO_SLIDE
+    livre = largura - 2 * MARGEM
+    fonte_do_nome, nome = texto_que_cabe(produto["nome_curto"], "media", livre, 2, 64, 44)
+    fonte_do_preco = _fonte("leve", 50)
+    fonte_da_frase, frase = texto_que_cabe(produto["frase"], "leve", livre, 2, 38, 30)
+    fim_do_texto = (MARGEM + _altura(fonte_do_nome, nome, 1.15) + 6 + _altura(fonte_do_preco, ["R$"], 1.2) + 18
+                    + _altura(fonte_da_frase, frase, 1.25))
+    cheia = _no_formato(foto, TAMANHO_DO_SLIDE)
+    if cheia:
+        slide = ImageOps.fit(foto, TAMANHO_DO_SLIDE, Image.LANCZOS)
+        clara = _clara(slide.crop((0, 0, largura, fim_do_texto)))
+        _veu(slide, fim_do_texto + 160, clara)
+    else:
+        slide = Image.new("RGB", TAMANHO_DO_SLIDE, cor_da_borda(foto))
+        clara = _clara(slide.crop((0, 0, 8, 8)))
+        topo = fim_do_texto + VAO
+        inteira = ImageOps.contain(foto, (livre, altura - topo - MARGEM), Image.LANCZOS)
+        slide.paste(inteira, ((largura - inteira.width) // 2, topo + (altura - topo - MARGEM - inteira.height) // 2),
+                    _cantos(inteira.size))
+    desenho = ImageDraw.Draw(slide)
+    cor = TINTA if clara else BRANCO
+    y = _escrever(desenho, nome, fonte_do_nome, MARGEM, MARGEM, cor, 1.15) + 6
+    y = _escrever(desenho, [preco_em_reais(produto["preco"])], fonte_do_preco, MARGEM, y, cor, 1.2) + 18
+    _escrever(desenho, frase, fonte_da_frase, MARGEM, y, cor, 1.25)
+    return slide
+
+
+def slide_do_quero(fotos):
+    """O último slide: o pedido do QUERO no meio e as miniaturas dos produtos embaixo."""
+    largura, altura = TAMANHO_DO_SLIDE
+    slide = Image.new("RGB", TAMANHO_DO_SLIDE, FUNDO)
+    desenho = ImageDraw.Draw(slide)
+    lado = (largura - 2 * MARGEM - (len(fotos) - 1) * VAO) // max(1, len(fotos))
+    topo_das_miniaturas = altura - MARGEM - lado
+    comenta, quero = _fonte("forte", 96), _fonte("forte", 176)
+    fonte_do_resto, resto = texto_que_cabe(CHAMADA_DO_QUERO[2], "leve", largura - 2 * MARGEM - 80, 3, 52, 40)
+    bloco = round(96 * 1.1) + round(176 * 1.05) + 24 + _altura(fonte_do_resto, resto, 1.25)
+    y = max(MARGEM, (topo_das_miniaturas - 48 - bloco) // 2)
+    centro = largura / 2
+    y = _escrever(desenho, [CHAMADA_DO_QUERO[0]], comenta, 0, y, TINTA, 1.1, centro=centro)
+    y = _escrever(desenho, [CHAMADA_DO_QUERO[1]], quero, 0, y, DESTAQUE, 1.05, centro=centro) + 24
+    _escrever(desenho, resto, fonte_do_resto, 0, y, TINTA, 1.25, centro=centro)
+    for numero, foto in enumerate(fotos):
+        slide.paste(_quadrado(foto, lado), (MARGEM + numero * (lado + VAO), topo_das_miniaturas),
+                    _cantos((lado, lado), raio=RAIO // 2))
+    return slide
+
+
+def montar_slides(plano, fotos, pasta):
+    """
+    Os slides do carrossel em JPEG na pasta (slide_01.jpg...): a capa, um por produto e o do QUERO, na ordem do
+    post. fotos: as imagens dos produtos (PIL, abrir_a_foto), na ordem deles. Devolve os caminhos.
+    """
+    slides = [slide_da_capa(plano["titulo"], fotos)]
+    slides += [slide_do_produto(produto, foto) for produto, foto in zip(plano["produtos"], fotos)]
+    slides.append(slide_do_quero(fotos))
+    caminhos = []
+    for numero, slide in enumerate(slides, 1):
+        caminho = os.path.join(pasta, f"slide_{numero:02d}.jpg")
+        slide.save(caminho, "JPEG", quality=QUALIDADE_DO_JPEG, optimize=True)
+        caminhos.append(caminho)
+    return caminhos
+
+
+# --- A amostra ---
+
+def baixar_as_fotos(produtos, baixar=None):
+    """
+    As fotos dos anúncios (PIL), na ordem dos produtos; None quando alguma não vem (o carrossel não sai pela
+    metade). baixar(endereço) -> bytes; sem ele, o do postador (o mesmo dos vídeos).
+    """
+    if baixar is None:
+        import postador_shopee_video as ps   # aqui dentro: o postador é pesado, e só a amostra baixa as fotos
+        baixar = ps.baixar_foto
+    fotos = []
+    for produto in produtos:
+        try:
+            dados = baixar(produto.get("foto"))
+            fotos.append(abrir_a_foto(dados) if dados else None)
+        except Exception:
+            fotos.append(None)
+    return fotos if fotos and all(foto is not None for foto in fotos) else None
+
+
+def guardar_para_o_claude(caminhos):
+    """
+    Os slides da amostra também num caso do casos_robo (sem o celular), que o casos_robo.yml leva cifrado ao Claude:
+    ele vê o que foi ao privado do Rafael, com os produtos de verdade, sem nada sair do servidor aberto. Nunca
+    derruba a amostra. Devolve a pasta do caso, ou None.
+    """
+    try:
+        import casos_robo   # aqui dentro: só a amostra guarda o caso
+        pasta = casos_robo.guardar(None, "carrossel", "amostra", "a amostra do carrossel que foi ao privado do Rafael")
+        for caminho in caminhos if pasta else []:
+            shutil.copy(caminho, pasta)
+        return pasta
+    except Exception as e:
+        logger.warning(f"⚠️ [Carrosséis] Os slides da amostra não foram aos casos: {type(e).__name__}")
+        return None
+
+
+def texto_da_amostra(plano):
+    """A legenda do álbum no privado do Rafael: o aviso de que nada foi postado, o tema e a legenda do post."""
+    return f"🧪 Amostra do carrossel (nada foi postado)\n\nTema: {plano['tema']}\n\nLegenda:\n{plano['legenda']}"
+
+
+def links_da_amostra(plano):
+    """O que vai depois do álbum: os produtos com o preço e o link do Instagram, e de onde vêm as fotos."""
+    linhas = [f"{numero}. {produto['nome_curto']} ({preco_em_reais(produto['preco'])}): {link}"
+              for numero, (produto, link) in enumerate(zip(plano["produtos"], plano["links"]["instagram"]), 1)]
+    return ("🔗 Os links do carrossel, com a etiqueta do Instagram (no TikTok, os mesmos com a etiqueta dele):\n\n"
+            + "\n".join(linhas)
+            + "\n\n📷 As fotos desta amostra são as dos anúncios: no carrossel de verdade, cada uma é refeita por IA "
+              "no Flow, com o produto em uso numa casa (P395 1).")
+
+
+async def fazer_a_amostra(agora=None, buscar=None, converter=None, baixar=None, mandar_album=None,
+                          mandar_texto=None):
+    """
+    Um carrossel inteiro, só no privado do Rafael, para o OK dele: o plano sem guardar, as fotos dos anúncios, os
+    slides num álbum e os links. Devolve o plano com o número de slides, ou None (o motivo fica no registro).
+    """
+    plano = await planejar(agora=agora, buscar=buscar, converter=converter, guardar=False)
+    if not plano:
+        return None
+    fotos = baixar_as_fotos(plano["produtos"], baixar=baixar)
+    if not fotos:
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_AMOSTRA, "sem foto", "a foto de um anúncio não veio",
+                                     ok=False, agora=agora)
+        return None
+    mandar_album = mandar_album or avisar_rafael.mandar_album
+    mandar_texto = mandar_texto or avisar_rafael.mandar_texto
+    with tempfile.TemporaryDirectory() as pasta:
+        caminhos = montar_slides(plano, fotos, pasta)
+        foi = mandar_album(caminhos, texto_da_amostra(plano))
+        guardar_para_o_claude(caminhos)
+    if foi:
+        mandar_texto(links_da_amostra(plano))
+    registro_processos.registrar(REGISTRO, PROCESSO_DA_AMOSTRA, "mandada" if foi else "não foi",
+                                 f"{len(caminhos)} slide(s)", ok=bool(foi), agora=agora)
+    return dict(plano, slides=len(caminhos)) if foi else None
+
+
+def resumo_da_amostra(amostra):
+    """O que o carrosseis.yml mostra: só números (o log é público)."""
+    if not amostra:
+        return "❌ A amostra não foi (o motivo está no registro dos processos)."
+    return (f"✅ Amostra no privado do Rafael: {amostra['slides']} slide(s), {len(amostra['produtos'])} produto(s), "
+            f"legenda com {len(amostra['legenda'])} letras.")
 
 
 def resumo_do_plano(plano):
@@ -354,12 +676,16 @@ def resumo_do_plano(plano):
 
 
 def main(argumentos):
-    if argumentos != ["plano"]:
-        print("uso: carrosseis.py plano")
-        return 2
-    plano = asyncio.run(planejar())
-    print(resumo_do_plano(plano))
-    return 0 if plano else 1
+    if argumentos == ["amostra"]:
+        amostra = asyncio.run(fazer_a_amostra())
+        print(resumo_da_amostra(amostra))
+        return 0 if amostra else 1
+    if argumentos == ["plano"]:
+        plano = asyncio.run(planejar())
+        print(resumo_do_plano(plano))
+        return 0 if plano else 1
+    print("uso: carrosseis.py amostra|plano")
+    return 2
 
 
 if __name__ == "__main__":
