@@ -36,6 +36,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
@@ -214,9 +215,16 @@ UNIDADES_DOS_LOGS = {cursos_robo.NOME_DA_NOITE_NO_LOG: cursos_robo.UNIDADE_DA_NO
                      cursos_robo.NOME_DO_AJUDANTE_NO_LOG: cursos_robo.UNIDADE_DO_AJUDANTE}
 
 
-def ler_journal(servico):
+def _desde(desde=None):
+    """O começo da leitura do journal: as últimas 24 h ou, com `desde` (epoch), a partir dele, sem passar de 24 h."""
+    if desde is None:
+        return "24 hours ago"
+    return f"@{int(max(desde, time.time() - 24 * 3600))}"
+
+
+def ler_journal(servico, desde=None):
     filtro = ["-t", servico] if servico in LOGS_POR_NOME else ["-u", f"{servico}.service"]
-    r = subprocess.run(["sudo", "-n", "journalctl", *filtro, "--since", "24 hours ago",
+    r = subprocess.run(["sudo", "-n", "journalctl", *filtro, "--since", _desde(desde),
                         "-o", "cat", "-q"], capture_output=True, text=True, timeout=180)
     if r.returncode and not r.stdout:
         # Sem acesso ao journal não é o mesmo que um dia sem log.
@@ -265,12 +273,46 @@ def eventos_do_systemd(linhas, normais=SAIDAS_NORMAIS):
     return eventos
 
 
-def ler_eventos_do_systemd(servico, normais=SAIDAS_NORMAIS):
-    """Os eventos do systemd do serviço nas últimas 24 h, na hora de Brasília."""
-    r = subprocess.run(["sudo", "-n", "journalctl", "-u", f"{servico}.service", "--since", "24 hours ago",
+def ler_eventos_do_systemd(servico, normais=SAIDAS_NORMAIS, desde=None):
+    """Os eventos do systemd do serviço nas últimas 24 h (ou desde `desde`, epoch), na hora de Brasília."""
+    r = subprocess.run(["sudo", "-n", "journalctl", "-u", f"{servico}.service", "--since", _desde(desde),
                         "-o", "short-iso", "-q"], capture_output=True, text=True, timeout=180,
                        env={**os.environ, "TZ": "America/Sao_Paulo"})
     return eventos_do_systemd(r.stdout.splitlines(), normais)
+
+
+# As rodadas do robô e as vezes do curso são um processo novo a cada vez, com o código que está no disco ao começar: o
+# log delas, lido pelo nome, não tem o "Started" do systemd, e o "último início" delas é a chegada do código de agora
+# (o arquivo .py do projeto que o deploy mudou por último). O rastro e a saída no meio de antes dela são de um código
+# que já mudou: a queda da vez do curso das 02:27 de 12/12/2026, corrigida às 08:51 (PR #770), ainda virava ponto de
+# atenção no checkup das 22:45, como se fosse depois do último início.
+COM_O_CODIGO_DE_AGORA = "com o código de agora"
+DEPOIS_DO_ULTIMO_INICIO = "depois do último início"
+
+
+def chegada_do_codigo(pasta=None):
+    """A hora (epoch) em que o código de agora chegou ao disco: o .py do projeto mudado por último."""
+    pasta = pasta or os.path.dirname(os.path.abspath(__file__))
+    return max((os.path.getmtime(os.path.join(pasta, nome)) for nome in os.listdir(pasta) if nome.endswith(".py")),
+               default=0.0)
+
+
+def depois_do_codigo(servico, desde):
+    """
+    O que um log lido pelo nome trouxe desde a chegada do código de agora (no máximo 24 h): {"rastros",
+    "rastros_por_lugar"} e, nas unidades de nome fixo, "eventos" (os do systemd, como em ler_eventos_do_systemd).
+    None sem acesso ao journal.
+    """
+    try:
+        linhas = ler_journal(servico, desde=desde)
+        depois = {"rastros": sum(1 for l in linhas if l.startswith("Traceback (most recent call last)")),
+                  "rastros_por_lugar": rastros_do_log(linhas)}
+        if servico in UNIDADES_DOS_LOGS:
+            depois["eventos"] = ler_eventos_do_systemd(UNIDADES_DOS_LOGS[servico], SAIDAS_NORMAIS_DO_CURSO,
+                                                       desde=desde)
+        return depois
+    except Exception:
+        return None
 
 
 def inicios_de_hoje(linhas):
@@ -2558,18 +2600,20 @@ def pontos_de_atencao(erros, logs, filas, robo_sv, baixados, backup, agora=None,
         if servico in UNIDADES_DOS_LOGS:
             # A vez do curso que caiu ou foi parada de fora: o serviço que cai volta pelo systemd (as quedas), e a
             # vez, não. Cada saída fora do normal tem a linha do processo que saiu (SAIDAS_NORMAIS_DO_CURSO).
-            saidas = [hora for hora, evento in r.get("eventos", ()) if evento.startswith(SAIU)]
+            # Só a saída com o código de agora cobra (depois_do_codigo); sem ela, as das 24 h.
+            com_o_codigo = "eventos_depois" in r
+            saidas = [hora for hora, evento in r.get("eventos_depois", r.get("eventos", ())) if evento.startswith(SAIU)]
             if saidas:
-                pontos.append(f"{servico}: a unidade saiu no meio {len(saidas)} vez(es) em 24 h "
-                              f"(a última às {saidas[-1]})")
+                pontos.append(f"{servico}: a unidade saiu no meio {len(saidas)} vez(es) "
+                              f"{COM_O_CODIGO_DE_AGORA if com_o_codigo else 'em 24 h'} (a última às {saidas[-1]})")
         # Rastro só de antes do último início (o deploy trouxe o código novo) não cobra:
         # a seção do log mostra quantos vieram depois.
         depois = r.get("rastros_depois", r["rastros"])
         if depois:
             lugares = r.get("rastros_depois_por_lugar") or r.get("rastros_por_lugar") or [("?", "?", depois)]
             tipo, lugar, qtd = lugares[0]
-            pontos.append(f"{servico}: {depois} rastro(s) de erro no log depois do último início ({r['rastros']} em "
-                          f"24 h; mais comum: {tipo} em {lugar}, {qtd}x)")
+            pontos.append(f"{servico}: {depois} rastro(s) de erro no log {r.get('marco', DEPOIS_DO_ULTIMO_INICIO)} "
+                          f"({r['rastros']} em 24 h; mais comum: {tipo} em {lugar}, {qtd}x)")
         erros_do_log = [p for p in r["problemas"] if p[2] != "warning"]
         if erros_do_log:
             onde, _t, _n, qtd = erros_do_log[0]
@@ -2753,6 +2797,7 @@ def main():
     print("\n== Log de cada robô")
     modelos = inventario.modelos_de_log()
     logs, linhas_baixador, sem_journal = {}, [], []
+    codigo = chegada_do_codigo()
     for servico in inventario.SERVICOS + LOGS_POR_NOME:
         try:
             linhas = ler_journal(servico)
@@ -2773,8 +2818,16 @@ def main():
                 r["eventos"] = ler_eventos_do_systemd(servico)
             except Exception as e:
                 print(f"   systemd: sem os eventos ({type(e).__name__})")
+        if servico in LOGS_POR_NOME:
+            depois = depois_do_codigo(servico, codigo)
+            if depois is not None:
+                r["marco"] = COM_O_CODIGO_DE_AGORA
+                r["rastros_depois"], r["rastros_depois_por_lugar"] = depois["rastros"], depois["rastros_por_lugar"]
+                if "eventos" in depois:
+                    r["eventos_depois"] = depois["eventos"]
+        marco = r.get("marco", DEPOIS_DO_ULTIMO_INICIO)
         print(f"{servico}: {len(linhas)} linha(s) | inícios {r['inicios']} | quedas {r['quedas']} | "
-              f"rastros {r['rastros']} ({r['rastros_depois']} depois do último início) | avisos {r['avisos']} | "
+              f"rastros {r['rastros']} ({r['rastros_depois']} {marco}) | avisos {r['avisos']} | "
               f"erros {r['erros']}")
         if r.get("eventos"):
             print("   systemd: " + " | ".join(f"{hora} {evento}" for hora, evento in r["eventos"]))
@@ -2782,7 +2835,7 @@ def main():
             print(f"   {qtd:5}x {nivel:8} {onde:34} {texto}")
         depois_por_lugar = {(tipo, lugar): qtd for tipo, lugar, qtd in r["rastros_depois_por_lugar"]}
         for tipo, lugar, qtd in r["rastros_por_lugar"][:LUGARES_POR_ROBO]:
-            print(f"   {qtd:5}x rastro   {tipo} em {lugar} ({depois_por_lugar.get((tipo, lugar), 0)} depois do último início)")
+            print(f"   {qtd:5}x rastro   {tipo} em {lugar} ({depois_por_lugar.get((tipo, lugar), 0)} {marco})")
 
     print("\n== Processos dos robôs (registro, últimas 24 h)")
     processos = processos_do_dia(agora)
