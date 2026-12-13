@@ -566,9 +566,13 @@ def achar(xml, alvo):
 
 
 def eh_verificacao(xml):
-    """A Shopee está pedindo a Verificação (CAPTCHA) nesta tela?"""
+    """
+    A Shopee está pedindo a Verificação (CAPTCHA) nesta tela? A página de um site no Chrome não conta: em 13/12/2026,
+    às 18:35, a página de login de um curso guardado, com o aviso "protegido pelo reCAPTCHA" no rodapé, parou o explorar
+    e mandou ao Rafael o aviso da Verificação da Shopee, sem nada para resolver.
+    """
     return any("captcha" in f"{el['id']} {el['texto']}".casefold() or _normal(el["texto"]) == "verificação"
-               for el in elementos(xml))
+               for el in elementos(xml) if el["pacote"] != cursos_robo.PACOTE_DO_CHROME)
 
 
 AVISO_VERIFICACAO = "\n== verificação na tela: parado; o Rafael resolve com a mão no celular"
