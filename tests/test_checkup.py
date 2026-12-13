@@ -717,6 +717,7 @@ def test_saida_completa_sem_dado_privado(monkeypatch, capsys):
         "2026-10-23 10:00:00.123 -0300 - ❌ [Métricas] Falha na coleta diária: conteúdo secreto"])
     monkeypatch.setattr(checkup, "ler_eventos_do_systemd", lambda servico, normais=None: [
         ("22:09", checkup.MORTO_AO_PARAR)] if servico == "bot_mestre_bot" else [])
+    monkeypatch.setattr(checkup, "depois_do_codigo", lambda servico, desde: None)
     monkeypatch.setattr(checkup.backup_dados, "ultimo_backup", lambda: None)
     # A informação que espera o Vi ✅ aparece só pelo código (o Claude tira da lista dele a que já foi vista).
     checkup.perguntas_rafael.nova_informacao("Resultado com conteúdo secreto.", "https://claude.ai/code/x")
@@ -753,6 +754,10 @@ def test_o_log_das_vezes_do_curso_e_lido_e_a_vez_que_terminou_com_falha_vira_pon
         return [("06:05", "o processo saiu (killed, TERM)")]
 
     monkeypatch.setattr(checkup, "ler_eventos_do_systemd", eventos)
+    # Com o código de agora (depois_do_codigo), a vez saiu no meio às 06:05, e o rastro veio antes dele.
+    monkeypatch.setattr(checkup, "depois_do_codigo", lambda servico, desde: (
+        {"rastros": 0, "rastros_por_lugar": [], "eventos": [("06:05", "o processo saiu (killed, TERM)")]}
+        if servico == "curso_noite" else None))
     monkeypatch.setattr(checkup.backup_dados, "ultimo_backup", lambda: None)
     checkup.main()
     saida = capsys.readouterr().out
@@ -761,12 +766,63 @@ def test_o_log_das_vezes_do_curso_e_lido_e_a_vez_que_terminou_com_falha_vira_pon
     assert ("curso-ajudante", checkup.SAIDAS_NORMAIS_DO_CURSO) in unidades
     assert ("bot_mestre_bot", checkup.SAIDAS_NORMAIS) in unidades
     assert not any(servico == "robo_shopee_video" for servico, _normais in unidades)
-    assert "curso_noite: 4 linha(s) | inícios 0 | quedas 0 | rastros 1" in saida
-    assert "KeyError em cursos_robo.py:7300 (noite)" in saida
+    assert "curso_noite: 4 linha(s) | inícios 0 | quedas 0 | rastros 1 (0 com o código de agora)" in saida
+    assert "KeyError em cursos_robo.py:7300 (noite) (0 com o código de agora)" in saida
     assert "   systemd: 06:05 o processo saiu (killed, TERM)" in saida
-    assert "curso_noite: a unidade saiu no meio 1 vez(es) em 24 h (a última às 06:05)" in saida
+    assert "curso_noite: a unidade saiu no meio 1 vez(es) com o código de agora (a última às 06:05)" in saida
+    assert "curso_noite: 1 rastro(s)" not in saida
     assert "curso_ajudante: a unidade saiu no meio" not in saida
     assert "secreto" not in saida
+
+
+def test_rastro_e_saida_da_vez_de_antes_do_codigo_de_agora_nao_viram_ponto():
+    # 12/12/2026: a vez do curso caiu às 02:27 (RemoteDisconnected), o PR #770 corrigiu às 08:51, e o checkup das
+    # 22:45 ainda dava os dois pontos: o log lido pelo nome não tem o "Started" do systemd, e tudo contava como
+    # depois do último início. Com o código de agora (depois_do_codigo), só o que veio depois da chegada dele cobra.
+    antes = {"quedas": 0, "rastros": 1, "rastros_depois": 0, "rastros_depois_por_lugar": [], "erros": 0,
+             "avisos": 0, "problemas": [], "marco": checkup.COM_O_CODIGO_DE_AGORA,
+             "rastros_por_lugar": [("http.client.RemoteDisconnected", "cursos_robo.py:3721 (endereco_do_link)", 1)],
+             "eventos": [("02:27", "o processo saiu (exited, FAILURE)")], "eventos_depois": []}
+    robo_sv, backup = {"ativo": False, "vencidos": 0, "salvos": 0, "ruins": []}, ("x", 5.0, 1)
+    assert checkup.pontos_de_atencao([], {"curso_noite": antes}, {}, robo_sv, {}, backup, AGORA) == []
+    # Depois do código de agora, cobra, com o marco certo.
+    depois = dict(antes, rastros=2, rastros_depois=1, eventos_depois=[("23:10", "o processo saiu (exited, FAILURE)")],
+                  rastros_depois_por_lugar=[("KeyError", "cursos_robo.py:9 (noite)", 1)])
+    assert checkup.pontos_de_atencao([], {"curso_noite": depois}, {}, robo_sv, {}, backup, AGORA) == [
+        "curso_noite: a unidade saiu no meio 1 vez(es) com o código de agora (a última às 23:10)",
+        "curso_noite: 1 rastro(s) de erro no log com o código de agora (2 em 24 h; mais comum: KeyError em "
+        "cursos_robo.py:9 (noite), 1x)"]
+
+
+def test_depois_do_codigo_le_o_journal_desde_a_chegada_dele(monkeypatch, tmp_path):
+    import os
+    # O código de agora é o .py do projeto mudado por último (o deploy só muda os que mudaram).
+    for nome, quando in (("a.py", 1000), ("b.py", 3000), ("notas.md", 9000)):
+        (tmp_path / nome).write_text("x")
+        os.utime(tmp_path / nome, (quando, quando))
+    assert checkup.chegada_do_codigo(str(tmp_path)) == 3000
+    # O journal desde a chegada dele, sem passar de 24 h.
+    assert checkup._desde() == "24 hours ago"
+    agora = checkup.time.time()
+    assert checkup._desde(agora - 60) == f"@{int(agora - 60)}"
+    assert int(checkup._desde(agora - 3 * 86400)[1:]) >= int(agora - 86400 - 5)
+    pedidos = []
+    rastro = ["Traceback (most recent call last):", '  File "/srv/shopee/cursos_robo.py", line 9, in noite',
+              "KeyError: 'x'"]
+    monkeypatch.setattr(checkup, "ler_journal", lambda servico, desde=None: pedidos.append((servico, desde)) or rastro)
+    monkeypatch.setattr(checkup, "ler_eventos_do_systemd", lambda unidade, normais=None, desde=None: (
+        pedidos.append((unidade, desde)) or [("23:10", "o processo saiu (exited, FAILURE)")]))
+    assert checkup.depois_do_codigo("curso_noite", 3000) == {
+        "rastros": 1, "rastros_por_lugar": [("KeyError", "cursos_robo.py:9 (noite)", 1)],
+        "eventos": [("23:10", "o processo saiu (exited, FAILURE)")]}
+    assert pedidos == [("curso_noite", 3000), ("curso-noite", 3000)]
+    # A rodada do robô não tem a unidade de nome fixo: sem os eventos.
+    assert "eventos" not in checkup.depois_do_codigo("robo_shopee_video", 3000)
+
+    def sem_acesso(servico, desde=None):
+        raise PermissionError("journalctl saiu com 1")
+    monkeypatch.setattr(checkup, "ler_journal", sem_acesso)
+    assert checkup.depois_do_codigo("curso_noite", 3000) is None
 
 
 def test_rotinas_espacamento_assunto_seguido_e_o_configurado():
