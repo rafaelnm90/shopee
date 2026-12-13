@@ -14,9 +14,11 @@ copiar e senha escondida):
 - Curso que o robô grava (P288 3): o link, o login e a senha do curso, que o Rafael
   manda ao Claude na conversa (pedido dele, 22/11) e o Claude guarda por aqui; o robô
   usa para entrar no curso no Chrome do celular quando precisar.
-- Próximo curso (o de Instagram e divulgação, recados dele de 13/12): o link, o login
-  (e-mail ou usuário) e a senha, pelo botão Editar Próximo Curso ✏️ ou pelo Claude, num
-  lugar à parte, porque o de cima ainda serve ao curso de agora até ele acabar.
+- Cursos guardados para depois (pedido dele de 13/12: "Esse botão não deve ser apenas do
+  próximo e sim de todos os cursos q eu qser inserir"): a lista dos cursos que ele quer
+  pôr na gravação, cada um com o nome, o link, o login (e-mail ou usuário) e a senha,
+  pelos botões Adicionar, Editar e Remover Curso ou pelo Claude. O curso de cima continua
+  o que o robô grava agora; quando ele acabar, o próximo da lista passa para o lugar dele.
 Os dados são do Rafael e vêm pelo próprio bot (botões Editar) ou, cifrados com a
 chave do servidor, pelo Claude (avisar.yml, acao=acesso: `guardar`), na chave
 "acessos_servidor" das configurações: o repositório é público, então nada disso
@@ -56,12 +58,19 @@ LIMITE_DO_ONDE = 500
 PARECE_A_SENHA = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}=")
 # O que cada serviço guarda: os campos dos botões Editar, os únicos que o guardar aceita.
 CAMPOS = {"tailscale": ("email",), "oracle": ("conta", "email", "senha"), "backup": ("onde",),
-          "curso": ("link", "email", "senha"), "proximo_curso": ("link", "login", "senha")}
+          "curso": ("link", "email", "senha")}
 NOMES = {"tailscale": "a conta do Tailscale", "oracle": "o acesso da Oracle",
          "backup": "onde está a senha da cópia do backup", "curso": "o acesso do curso que o robô grava",
-         "proximo_curso": "o acesso do próximo curso"}
-EDITAR_PROXIMO = "Editar Próximo Curso ✏️"
+         "cursos": "o acesso de curso guardado para depois"}
+# A lista dos cursos guardados para depois (CHAVE_CONFIG, "cursos"), cada um com estes campos.
+CAMPOS_DO_CURSO = ("nome", "link", "login", "senha")
+ADICIONAR_CURSO = "Adicionar Curso ➕"
+EDITAR_CURSO = "Editar Curso ✏️"
+REMOVER_CURSO = "Remover Curso 🗑️"
+CONFIRMAR_REMOCAO = "Remover ✅"
 LIMITE_DO_LOGIN = 200
+LIMITE_DO_NOME_DO_CURSO = 60
+MAXIMO_DE_CURSOS = 20
 # O curso ainda não tem botão Editar: o Rafael manda o acesso ao Claude, que guarda pelo guardar.
 SEM_O_CURSO = "<i>não cadastrado (mande ao Claude na conversa)</i>"
 # Tratado no bot_mestre, junto do botão Opções do Servidor ⚙️, dono daquele teclado.
@@ -84,9 +93,12 @@ class AcessosFluxo(StatesGroup):
     aguardando_oracle_email = State()
     aguardando_oracle_senha = State()
     aguardando_backup_onde = State()
-    aguardando_proximo_link = State()
-    aguardando_proximo_login = State()
-    aguardando_proximo_senha = State()
+    aguardando_curso_escolha = State()
+    aguardando_curso_remocao = State()
+    aguardando_curso_nome = State()
+    aguardando_curso_link = State()
+    aguardando_curso_login = State()
+    aguardando_curso_senha = State()
 
 
 # --- Dados ---
@@ -101,6 +113,29 @@ def salvar_servico(servico, campos):
     """Grava os campos de um serviço, sem mexer no outro."""
     def alterar(dados):
         dados.setdefault(servico, {}).update(campos)
+    db.atualizar_config(CHAVE_CONFIG, alterar)
+
+
+def ler_cursos():
+    """
+    Os cursos guardados para depois, na ordem em que entraram: [{nome, link, login, senha}]. O lugar único do
+    próximo curso, de antes da lista, entra como o 1º, até a lista ser gravada de novo.
+    """
+    dados = db.ler_config(CHAVE_CONFIG, {}) or {}
+    cursos = [{campo: str(curso.get(campo) or "") for campo in CAMPOS_DO_CURSO}
+              for curso in (dados.get("cursos") or []) if isinstance(curso, dict)]
+    antigo = dados.get("proximo_curso") or {}
+    if isinstance(antigo, dict) and antigo.get("link") and not any(c["link"] == antigo["link"] for c in cursos):
+        cursos.insert(0, {"nome": "Próximo curso", **{campo: str(antigo.get(campo) or "")
+                                                       for campo in CAMPOS_DO_CURSO if campo != "nome"}})
+    return cursos
+
+
+def salvar_cursos(cursos):
+    """Grava a lista inteira dos cursos guardados (e tira o lugar único de antes dela)."""
+    def alterar(dados):
+        dados["cursos"] = [{campo: curso.get(campo, "") for campo in CAMPOS_DO_CURSO} for curso in cursos]
+        dados.pop("proximo_curso", None)
     db.atualizar_config(CHAVE_CONFIG, alterar)
 
 
@@ -137,7 +172,8 @@ def teclado_painel():
     return montar_teclado([
         [KeyboardButton(text="Editar Tailscale ✏️"), KeyboardButton(text="Editar Oracle ✏️")],
         [KeyboardButton(text=EDITAR_BACKUP)],
-        [KeyboardButton(text=EDITAR_PROXIMO)],
+        [KeyboardButton(text=ADICIONAR_CURSO)],
+        [KeyboardButton(text=EDITAR_CURSO), KeyboardButton(text=REMOVER_CURSO)],
         [KeyboardButton(text=VOLTAR)],
     ])
 
@@ -154,7 +190,15 @@ def _copiavel(valor, botao):
     return f"<i>não cadastrado (toque em {botao})</i>"
 
 
-def texto_painel(acessos):
+def _bloco_do_curso(numero, curso):
+    link = texto_do_onde(curso["link"]) if curso.get("link") else "<i>sem link</i>"
+    login = f"<code>{html.escape(curso['login'])}</code>" if curso.get("login") else "<i>sem login</i>"
+    senha = f"<tg-spoiler>{html.escape(curso['senha'])}</tg-spoiler>" if curso.get("senha") else "<i>sem senha</i>"
+    return (f"<b>{numero}. {html.escape(curso.get('nome') or 'Curso')}</b>\n🔗 <b>Link:</b> {link}\n"
+            f"👤 <b>Login:</b> {login}\n🔑 <b>Senha:</b> {senha}")
+
+
+def texto_painel(acessos, cursos=None):
     tailscale, oracle = acessos["tailscale"], acessos["oracle"]
     senha = oracle.get("senha")
     senha_oracle = (f"<tg-spoiler>{html.escape(senha)}</tg-spoiler>" if senha
@@ -166,11 +210,9 @@ def texto_painel(acessos):
     login_do_curso = f"<code>{html.escape(curso['email'])}</code>" if curso.get("email") else SEM_O_CURSO
     senha_do_curso = (f"<tg-spoiler>{html.escape(curso['senha'])}</tg-spoiler>" if curso.get("senha")
                       else SEM_O_CURSO.replace("cadastrado", "cadastrada"))
-    proximo = acessos["proximo_curso"]
-    sem_o_proximo = f"<i>não cadastrado (toque em {EDITAR_PROXIMO})</i>"
-    link_do_proximo = texto_do_onde(proximo["link"]) if proximo.get("link") else sem_o_proximo
-    senha_do_proximo = (f"<tg-spoiler>{html.escape(proximo['senha'])}</tg-spoiler>" if proximo.get("senha")
-                        else sem_o_proximo.replace("cadastrado", "cadastrada"))
+    cursos = ler_cursos() if cursos is None else cursos
+    lista = ("\n\n".join(_bloco_do_curso(numero, curso) for numero, curso in enumerate(cursos, 1)) if cursos
+             else f"<i>nenhum ainda (toque em {ADICIONAR_CURSO})</i>")
     return (
         "🔐 <b>Acessos do Servidor (Privado)</b>\n\n"
         "🌐 <b>Tailscale (rede privada do celular):</b>\n"
@@ -189,10 +231,8 @@ def texto_painel(acessos):
         f"🔗 <b>Link:</b> {link_do_curso}\n"
         f"👤 <b>Login:</b> {login_do_curso}\n"
         f"🔑 <b>Senha:</b> {senha_do_curso}\n\n"
-        "📚 <b>Próximo curso (o de Instagram e divulgação, depois deste):</b>\n"
-        f"🔗 <b>Link:</b> {link_do_proximo}\n"
-        f"👤 <b>Login:</b> {_copiavel(proximo.get('login'), EDITAR_PROXIMO)}\n"
-        f"🔑 <b>Senha:</b> {senha_do_proximo}\n\n"
+        "📚 <b>Cursos guardados para depois (entram na gravação quando o de cima acabar):</b>\n"
+        f"{lista}\n\n"
         "<i>(Toque na senha para revelá-la ou nos logins para copiar)</i>"
     )
 
@@ -252,18 +292,43 @@ async def pedir_backup(message: types.Message, state: FSMContext):
     await state.set_state(AcessosFluxo.aguardando_backup_onde)
 
 
-@router.message(F.text == EDITAR_PROXIMO, StateFilter("*"))
-async def pedir_proximo_link(message: types.Message, state: FSMContext):
+def teclado_dos_cursos(cursos):
+    """Um botão por curso guardado ("1. Nome"), para escolher qual editar ou remover, e o Cancelar."""
+    linhas = [[KeyboardButton(text=f"{numero}. {(curso.get('nome') or 'Curso')[:40]}")]
+              for numero, curso in enumerate(cursos, 1)]
+    return montar_teclado(linhas + [[KeyboardButton(text="Cancelar ❌")]])
+
+
+@router.message(F.text == ADICIONAR_CURSO, StateFilter("*"))
+async def pedir_curso_novo(message: types.Message, state: FSMContext):
     if not _admin(message): return
-    atual = ler_acessos()["proximo_curso"].get("link")
     await state.clear()
+    if len(ler_cursos()) >= MAXIMO_DE_CURSOS:
+        await message.answer(f"⚠️ Já há {MAXIMO_DE_CURSOS} cursos guardados: remova um antes de pôr outro.")
+        await mostrar_painel(message, state)
+        return
+    await state.update_data(acao="adicionar")
     await message.answer(
-        "📚 <b>Próximo curso (1 de 3):</b> qual é o <b>link do site</b> do curso (a página onde você "
-        "entra nele)?\n\n"
-        "<i>Fica guardado à parte, sem mexer no curso de agora, e o robô só usa quando este curso acabar. "
+        "📚 <b>Curso novo (1 de 4):</b> qual é o <b>nome</b> do curso (ou da plataforma)?\n\n"
+        "<i>Fica na lista dos cursos guardados para depois, sem mexer no curso que o robô grava agora. "
         "Nada é gravado antes da última pergunta: Cancelar ❌ não muda nada.</i>",
-        parse_mode="HTML", reply_markup=teclado_pergunta(bool(atual)))
-    await state.set_state(AcessosFluxo.aguardando_proximo_link)
+        parse_mode="HTML", reply_markup=teclado_pergunta(False))
+    await state.set_state(AcessosFluxo.aguardando_curso_nome)
+
+
+@router.message(F.text.in_([EDITAR_CURSO, REMOVER_CURSO]), StateFilter("*"))
+async def escolher_curso(message: types.Message, state: FSMContext):
+    if not _admin(message): return
+    await state.clear()
+    cursos = ler_cursos()
+    if not cursos:
+        await message.answer(f"📚 Nenhum curso guardado ainda. Toque em {ADICIONAR_CURSO} para pôr o primeiro.")
+        await mostrar_painel(message, state)
+        return
+    acao = "editar" if message.text == EDITAR_CURSO else "remover"
+    await state.update_data(acao=acao)
+    await message.answer(f"📚 Qual curso você quer {acao}? Toque nele.", reply_markup=teclado_dos_cursos(cursos))
+    await state.set_state(AcessosFluxo.aguardando_curso_escolha)
 
 
 # --- Respostas dentro de cada edição ---
@@ -367,62 +432,131 @@ async def salvar_backup(message: types.Message, state: FSMContext):
     await mostrar_painel(message, state)
 
 
-@router.message(AcessosFluxo.aguardando_proximo_link)
-async def receber_proximo_link(message: types.Message, state: FSMContext):
+def _curso_escolhido(dados):
+    """O curso guardado que está sendo editado (pelo índice no fluxo), ou {} no curso novo."""
+    cursos, indice = ler_cursos(), dados.get("indice")
+    return dict(cursos[indice]) if isinstance(indice, int) and 0 <= indice < len(cursos) else {}
+
+
+async def _perguntar_campo(message, state, campo, editando):
+    perguntas = {
+        "link": "📚 <b>Curso (2 de 4):</b> qual é o <b>link do site</b> do curso (a página onde você entra nele)?",
+        "login": "📚 <b>Curso (3 de 4):</b> qual é o <b>login</b> (o e-mail ou o usuário com que você entra)?",
+        "senha": ("📚 <b>Curso (4 de 4):</b> qual é a <b>senha</b>?\n\n<i>Assim que eu guardar, apago a sua "
+                  "mensagem com a senha desta conversa. Ela aparece só aqui, escondida, no Acessos do Servidor 🔐.</i>"),
+    }
+    await message.answer(perguntas[campo], parse_mode="HTML", reply_markup=teclado_pergunta(editando))
+    await state.set_state(getattr(AcessosFluxo, f"aguardando_curso_{campo}"))
+
+
+@router.message(AcessosFluxo.aguardando_curso_escolha)
+async def receber_escolha_do_curso(message: types.Message, state: FSMContext):
     if not _admin(message): return
-    if message.text != MANTER:
-        link = link_do_site(message.text)
+    cursos, dados = ler_cursos(), await state.get_data()
+    achado = re.match(r"\s*(\d+)", message.text or "")
+    numero = int(achado.group(1)) if achado else 0
+    if not 1 <= numero <= len(cursos):
+        await message.answer("⚠️ Toque num dos cursos da lista.", reply_markup=teclado_dos_cursos(cursos))
+        return
+    await state.update_data(indice=numero - 1)
+    curso = cursos[numero - 1]
+    if dados.get("acao") == "remover":
+        await message.answer(
+            f"🗑️ Remover o curso <b>{numero}. {html.escape(curso.get('nome') or 'Curso')}</b>? O acesso dele sai "
+            "do servidor.", parse_mode="HTML",
+            reply_markup=montar_teclado([[KeyboardButton(text=CONFIRMAR_REMOCAO)], [KeyboardButton(text="Cancelar ❌")]]))
+        await state.set_state(AcessosFluxo.aguardando_curso_remocao)
+        return
+    await message.answer("📚 <b>Curso (1 de 4):</b> qual é o <b>nome</b> do curso (ou da plataforma)?",
+                         parse_mode="HTML", reply_markup=teclado_pergunta(True))
+    await state.set_state(AcessosFluxo.aguardando_curso_nome)
+
+
+@router.message(AcessosFluxo.aguardando_curso_remocao)
+async def confirmar_remocao_do_curso(message: types.Message, state: FSMContext):
+    if not _admin(message): return
+    indice = (await state.get_data()).get("indice")
+    cursos = ler_cursos()
+    if message.text == CONFIRMAR_REMOCAO and isinstance(indice, int) and 0 <= indice < len(cursos):
+        cursos.pop(indice)
+        salvar_cursos(cursos)
+        logger.info("🗑️ Acessos: um curso guardado foi removido.")
+        await message.answer("🗑️ Curso removido.")
+    else:
+        await message.answer("Nada foi removido.")
+    await mostrar_painel(message, state)
+
+
+@router.message(AcessosFluxo.aguardando_curso_nome)
+async def receber_nome_do_curso(message: types.Message, state: FSMContext):
+    if not _admin(message): return
+    dados = await state.get_data()
+    editando = dados.get("acao") == "editar"
+    texto = (message.text or "").strip()
+    if not (editando and texto == MANTER):
+        if not texto or texto == MANTER or len(texto) > LIMITE_DO_NOME_DO_CURSO or "\n" in texto:
+            await message.answer(f"⚠️ Envie o nome do curso numa linha só (até {LIMITE_DO_NOME_DO_CURSO} caracteres).")
+            return
+        await state.update_data(nome=texto)
+    await _perguntar_campo(message, state, "link", editando)
+
+
+@router.message(AcessosFluxo.aguardando_curso_link)
+async def receber_link_do_curso(message: types.Message, state: FSMContext):
+    if not _admin(message): return
+    editando = (await state.get_data()).get("acao") == "editar"
+    if not (editando and message.text == MANTER):
+        link = link_do_site(message.text) if message.text != MANTER else ""
         if not link:
             await message.answer("⚠️ Envie o link do site do curso (ex.: <code>https://plataforma.com.br</code>).",
                                  parse_mode="HTML")
             return
         await state.update_data(link=link)
-    atual = ler_acessos()["proximo_curso"].get("login")
-    await message.answer("📚 <b>Próximo curso (2 de 3):</b> qual é o <b>login</b> (o e-mail ou o usuário com que "
-                         "você entra)?", parse_mode="HTML", reply_markup=teclado_pergunta(bool(atual)))
-    await state.set_state(AcessosFluxo.aguardando_proximo_login)
+    await _perguntar_campo(message, state, "login", editando)
 
 
-@router.message(AcessosFluxo.aguardando_proximo_login)
-async def receber_proximo_login(message: types.Message, state: FSMContext):
+@router.message(AcessosFluxo.aguardando_curso_login)
+async def receber_login_do_curso(message: types.Message, state: FSMContext):
     if not _admin(message): return
+    editando = (await state.get_data()).get("acao") == "editar"
     texto = (message.text or "").strip()
-    if texto != MANTER:
-        if not texto or len(texto) > LIMITE_DO_LOGIN or "\n" in texto:
+    if not (editando and texto == MANTER):
+        if not texto or texto == MANTER or len(texto) > LIMITE_DO_LOGIN or "\n" in texto:
             await message.answer(f"⚠️ Envie o login numa linha só (até {LIMITE_DO_LOGIN} caracteres).")
             return
         await state.update_data(login=texto)
-    atual = ler_acessos()["proximo_curso"].get("senha")
-    await message.answer(
-        "📚 <b>Próximo curso (3 de 3):</b> qual é a <b>senha</b>?\n\n"
-        "<i>Assim que eu guardar, apago a sua mensagem com a senha desta conversa. "
-        "Ela aparece só aqui, escondida, no Acessos do Servidor 🔐.</i>",
-        parse_mode="HTML", reply_markup=teclado_pergunta(bool(atual)))
-    await state.set_state(AcessosFluxo.aguardando_proximo_senha)
+    await _perguntar_campo(message, state, "senha", editando)
 
 
-@router.message(AcessosFluxo.aguardando_proximo_senha)
-async def salvar_proximo(message: types.Message, state: FSMContext):
+@router.message(AcessosFluxo.aguardando_curso_senha)
+async def salvar_curso(message: types.Message, state: FSMContext):
     if not _admin(message): return
+    dados = await state.get_data()
+    editando = dados.get("acao") == "editar"
     texto = message.text or ""
-    if not texto.strip():
+    if not texto.strip() or (texto == MANTER and not editando):
         await message.answer("⚠️ Envie a senha em texto.")
         return
-    campos = {chave: valor for chave, valor in (await state.get_data()).items() if chave in ("link", "login")}
+    curso = _curso_escolhido(dados) if editando else {}
+    curso.update({campo: dados[campo] for campo in ("nome", "link", "login") if dados.get(campo)})
+    apagada = ""
     if texto != MANTER:
-        campos["senha"] = texto
+        curso["senha"] = texto
         try:
             await message.delete()
             apagada = "Apaguei a sua mensagem com a senha."
         except Exception as e:
             logger.warning(f"⚠️ Acessos: não consegui apagar a mensagem da senha ({type(e).__name__}).")
             apagada = "⚠️ Não consegui apagar a sua mensagem com a senha: apague-a você, por favor."
+    cursos = ler_cursos()
+    indice = dados.get("indice")
+    if editando and isinstance(indice, int) and 0 <= indice < len(cursos):
+        cursos[indice] = curso
     else:
-        apagada = ""
-    if campos:
-        salvar_servico("proximo_curso", campos)
-    logger.info("✅ Acessos: acesso do próximo curso atualizado.")
-    await message.answer(f"✅ Acesso do próximo curso guardado. {apagada}".strip())
+        cursos.append(curso)
+    salvar_cursos(cursos)
+    logger.info("✅ Acessos: um curso guardado foi atualizado.")
+    await message.answer(f"✅ Curso guardado. {apagada}".strip())
     await mostrar_painel(message, state)
 
 
@@ -437,17 +571,41 @@ def cifrar(dados, valor_chave):
     return Fernet(valor_chave).encrypt(json.dumps(dados, ensure_ascii=False).encode()).decode()
 
 
+def _curso_para_guardar(curso):
+    """O curso que veio cifrado, limpo e conferido ({nome, link, login, senha}); Recusado quando algo não vale."""
+    if not isinstance(curso, dict) or set(curso) - set(CAMPOS_DO_CURSO):
+        raise Recusado("campo desconhecido no curso")
+    limpo = {campo: curso.get(campo).strip() if isinstance(curso.get(campo), str) else "" for campo in CAMPOS_DO_CURSO}
+    if not all(limpo.values()):
+        raise Recusado("curso sem todos os campos")
+    if len(limpo["nome"]) > LIMITE_DO_NOME_DO_CURSO or "\n" in limpo["nome"]:
+        raise Recusado("o nome do curso não vale")
+    if len(limpo["login"]) > LIMITE_DO_LOGIN or "\n" in limpo["login"]:
+        raise Recusado("o login do curso não vale")
+    limpo["link"] = link_do_site(limpo["link"])
+    if not limpo["link"]:
+        raise Recusado("o link do curso não vale")
+    return limpo
+
+
 def guardar_cifrado(texto_cifrado, valor_chave):
     """
     No servidor: abre o que o Claude mandou cifrado com a chave do servidor (ex.:
-    {"backup": {"onde": "..."}}, só os CAMPOS dos botões Editar) e guarda como o botão
-    guardaria. Confere tudo antes de gravar e devolve só os nomes dos serviços.
+    {"backup": {"onde": "..."}}, só os CAMPOS dos botões Editar, ou {"cursos": [{nome, link,
+    login, senha}]}, os cursos guardados para depois) e guarda como o botão guardaria. Confere
+    tudo antes de gravar e devolve só os nomes dos serviços.
     """
     from cryptography.fernet import Fernet
     dados = json.loads(Fernet(valor_chave).decrypt(texto_cifrado.strip().encode()).decode())
     if not isinstance(dados, dict) or not dados:
         raise Recusado("nada para guardar")
+    cursos_novos = []
     for servico, campos in dados.items():
+        if servico == "cursos":
+            if not isinstance(campos, list) or not campos:
+                raise Recusado("nenhum curso")
+            cursos_novos = [_curso_para_guardar(curso) for curso in campos]
+            continue
         if servico not in CAMPOS or not isinstance(campos, dict) or not campos:
             raise Recusado("serviço desconhecido")
         for campo, valor in campos.items():
@@ -460,16 +618,22 @@ def guardar_cifrado(texto_cifrado, valor_chave):
             raise Recusado("o link do curso não vale")
         if servico == "curso" and "email" in campos and not parece_email(campos["email"]):
             raise Recusado("o login do curso não vale")
-        if servico == "proximo_curso" and "link" in campos and not link_do_site(campos["link"]):
-            raise Recusado("o link do próximo curso não vale")
-        if servico == "proximo_curso" and "login" in campos and (len(campos["login"].strip()) > LIMITE_DO_LOGIN
-                                                                  or "\n" in campos["login"].strip()):
-            raise Recusado("o login do próximo curso não vale")
+    lista = ler_cursos()
+    if cursos_novos and len(lista) + len([c for c in cursos_novos
+                                          if not any(g["link"] == c["link"] for g in lista)]) > MAXIMO_DE_CURSOS:
+        raise Recusado("cursos demais")
     for servico, campos in dados.items():
-        limpos = {campo: valor.strip() for campo, valor in campos.items()}
-        if servico == "proximo_curso" and "link" in limpos:
-            limpos["link"] = link_do_site(limpos["link"])
-        salvar_servico(servico, limpos)
+        if servico != "cursos":
+            salvar_servico(servico, {campo: valor.strip() for campo, valor in campos.items()})
+    if cursos_novos:
+        for curso in cursos_novos:
+            # O mesmo site já guardado é atualizado, sem entrar duas vezes na lista.
+            mesmo = next((i for i, guardado in enumerate(lista) if guardado["link"] == curso["link"]), None)
+            if mesmo is None:
+                lista.append(curso)
+            else:
+                lista[mesmo] = curso
+        salvar_cursos(lista)
     return list(dados)
 
 
