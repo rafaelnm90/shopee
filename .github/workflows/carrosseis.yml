@@ -1,0 +1,41 @@
+name: Carrosséis (Instagram e TikTok)
+
+# Os carrosséis de casa no Instagram e no TikTok (pedido do Rafael de 13/12, P393 2 a P397 1), só à mão.
+# "amostra" monta um carrossel inteiro no servidor (carrosseis.py amostra): o tema e os 6 produtos pela IA e
+# pela API de afiliado, os textos, os links e os slides, com as fotos dos anúncios, e manda só ao privado do
+# Rafael, para o OK dele, sem guardar o plano (nada é postado, e os produtos e o tema não ficam de fora dos
+# próximos carrosséis). As fotos refeitas por IA no Flow vêm depois do curso (P395 1).
+#
+# O repositório é público, e os logs do Actions também: o carrosseis.py imprime só números; o tema, os nomes,
+# os links e os slides ficam no privado do Rafael.
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: "O que fazer"
+        type: choice
+        options: [amostra]
+        default: amostra
+
+permissions:
+  contents: read
+
+concurrency:
+  group: carrosseis
+
+jobs:
+  carrosseis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Carrossel no servidor
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.ORACLE_HOST }}
+          username: ${{ secrets.ORACLE_USER }}
+          key: ${{ secrets.ORACLE_SSH_KEY }}
+          # A IA (o tema e o conjunto), as buscas da API, os links das duas redes, as 6 fotos e o álbum.
+          command_timeout: 12m
+          script: |
+            cd ~/shopee
+            venv/bin/python3 carrosseis.py "${{ inputs.acao }}"

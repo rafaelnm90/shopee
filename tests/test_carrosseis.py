@@ -176,3 +176,166 @@ def test_linha_de_comando(monkeypatch, capsys):
     monkeypatch.setattr(carrosseis, "planejar", sem_plano)
     assert carrosseis.main(["plano"]) == 1 and "❌" in capsys.readouterr().out
     assert registro_processos  # o módulo anota pelo registro_processos (o checkup conta)
+
+
+# --- A 2ª parte: os slides e a amostra no privado ---
+
+def _foto_png(tamanho=(800, 800), fundo=(255, 255, 255), cor=(200, 120, 40)):
+    from PIL import Image, ImageDraw
+    foto = Image.new("RGB", tamanho, fundo)
+    largura, altura = tamanho
+    ImageDraw.Draw(foto).ellipse((largura * 0.3, altura * 0.3, largura * 0.7, altura * 0.7), fill=cor)
+    return foto
+
+
+def _plano_pronto(**mudancas):
+    produtos = [{"chave": f"prod_7_{n}", "nome_curto": "Luminária de mesa touch" if n == 1 else f"Abajur {n}",
+                 "frase": "O clima da vela, sem risco de fogo perto da cortina", "preco": 1234.5 if n == 1 else 49.9,
+                 "foto": f"https://img.exemplo.com/{n}.jpg"} for n in range(1, 7)]
+    plano = {"tema": "Luminárias para o quarto", "titulo": "6 luzes para um quarto aconchegante",
+             "legenda": "Comenta QUERO #casa #quarto #luz", "produtos": produtos, "buscas": ["abajur"] * 6,
+             "links": {"instagram": [f"https://s.shopee.com.br/ig{n}" for n in range(6)],
+                       "tiktok": [f"https://s.shopee.com.br/tt{n}" for n in range(6)]}}
+    plano.update(mudancas)
+    return plano
+
+
+def test_os_slides_saem_em_4_por_5_na_ordem_do_post(tmp_path):
+    from PIL import Image
+    fotos = [_foto_png(), _foto_png((800, 1000), fundo=(30, 30, 30)), _foto_png((1000, 700)), _foto_png(),
+             _foto_png((900, 1125)), _foto_png()]
+    caminhos = carrosseis.montar_slides(_plano_pronto(), fotos, str(tmp_path))
+    # A capa, os 6 produtos e o do QUERO, nos nomes que o álbum e o celular vão usar na ordem.
+    assert [p.rsplit("/", 1)[-1] for p in caminhos] == [f"slide_{n:02d}.jpg" for n in range(1, 9)]
+    for caminho in caminhos:
+        with Image.open(caminho) as slide:
+            assert slide.size == carrosseis.TAMANHO_DO_SLIDE and slide.format == "JPEG"
+
+
+def test_o_texto_do_slide_fica_escuro_na_foto_clara_e_branco_na_escura():
+    clara = carrosseis.slide_do_produto(_plano_pronto()["produtos"][1], _foto_png((800, 1000)))
+    escura = carrosseis.slide_do_produto(_plano_pronto()["produtos"][1], _foto_png((800, 1000), fundo=(20, 20, 20)))
+    # O pixel mais escuro e o mais claro da faixa do nome dizem a cor das letras sobre o fundo.
+    faixa = (carrosseis.MARGEM, carrosseis.MARGEM, carrosseis.MARGEM + 300, carrosseis.MARGEM + 60)
+    assert clara.crop(faixa).convert("L").getextrema()[0] < 80
+    assert escura.crop(faixa).convert("L").getextrema()[1] > 200
+
+
+def test_a_foto_quadrada_entra_inteira_sobre_a_cor_da_borda_dela():
+    foto = _foto_png(fundo=(250, 240, 230))
+    assert carrosseis.cor_da_borda(foto) == (250, 240, 230)
+    slide = carrosseis.slide_do_produto(_plano_pronto()["produtos"][1], foto)
+    # O fundo do slide é a cor da borda da foto (nada desfocado nem cortado do produto).
+    assert slide.getpixel((5, carrosseis.TAMANHO_DO_SLIDE[1] - 5)) == (250, 240, 230)
+
+
+def test_texto_que_cabe_diminui_a_letra_e_corta_so_o_que_nao_cabe_de_jeito_nenhum():
+    largura = 936
+    fonte, linhas = carrosseis.texto_que_cabe("Luminária de mesa touch", "media", largura, 2, 64, 44)
+    assert fonte.size == 64 and linhas == ["Luminária de mesa touch"]
+    fonte, linhas = carrosseis.texto_que_cabe("palavra " * 40, "media", largura, 2, 64, 44)
+    assert fonte.size == 44 and len(linhas) == 2 and linhas[-1].endswith("…")
+    assert all(fonte.getlength(linha) <= largura for linha in linhas)
+    assert carrosseis.preco_em_reais(1234.5) == "R$ 1.234,50" and carrosseis.preco_em_reais(19.99) == "R$ 19,99"
+
+
+def test_as_fontes_da_inter_e_a_licenca_estao_na_midia():
+    import os
+    for arquivo in list(carrosseis.FONTES.values()) + ["Inter-OFL.txt"]:
+        assert os.path.exists(os.path.join(carrosseis.PASTA, "midia", arquivo)), arquivo
+    with open(os.path.join(carrosseis.PASTA, "midia", "Inter-OFL.txt"), encoding="utf-8") as licenca:
+        assert "SIL Open Font License" in licenca.read()
+
+
+def _png_em_bytes(**kwargs):
+    import io
+    saida = io.BytesIO()
+    _foto_png(**kwargs).save(saida, "PNG")
+    return saida.getvalue()
+
+
+def test_amostra_manda_o_album_e_os_links_ao_privado_sem_guardar_o_plano(monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    _ia(monkeypatch, TEMA, _conjunto())
+    albuns, textos = [], []
+
+    def mandar_album(caminhos, legenda):
+        import os
+        albuns.append(([os.path.exists(c) for c in caminhos], legenda))
+        return True
+
+    amostra = rodar(carrosseis.fazer_a_amostra(agora=AGORA, buscar=_buscar(_por_busca()), converter=_converter(),
+                                                baixar=lambda endereco: _png_em_bytes(),
+                                                mandar_album=mandar_album, mandar_texto=textos.append))
+    assert amostra["slides"] == 8 and amostra["id"] is None
+    (existiam, legenda), = albuns
+    assert existiam == [True] * 8 and legenda.startswith("🧪 Amostra do carrossel (nada foi postado)")
+    assert "QUERO" in legenda and amostra["tema"] in legenda
+    assert textos[0].count("https://s.shopee.com.br/carrossel-instagram-") == 6 and "P395 1" in textos[0]
+    # A amostra não guarda o plano: os produtos e o tema não ficam de fora dos próximos carrosséis.
+    assert consultar("SELECT COUNT(*) FROM carrosseis")[0] == 0 and carrosseis.produtos_recentes(agora=AGORA) == set()
+    linha = consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ? ORDER BY rowid DESC",
+                      carrosseis.PROCESSO_DA_AMOSTRA)
+    assert linha == ("mandada", "8 slide(s)", 1)
+    resumo = carrosseis.resumo_da_amostra(amostra)
+    assert "8 slide(s)" in resumo and "Luminária" not in resumo and "shopee" not in resumo
+    assert "Luminária" not in caplog.text
+
+
+def test_amostra_sem_alguma_foto_nao_manda_nada(monkeypatch):
+    _ia(monkeypatch, TEMA, _conjunto())
+    chamadas = []
+    fotos = iter([_png_em_bytes()] * 5 + [None])
+    amostra = rodar(carrosseis.fazer_a_amostra(agora=AGORA, buscar=_buscar(_por_busca()), converter=_converter(),
+                                                baixar=lambda endereco: next(fotos),
+                                                mandar_album=lambda *a: chamadas.append(a),
+                                                mandar_texto=chamadas.append))
+    assert amostra is None and chamadas == []
+    assert consultar("SELECT resultado, ok FROM registro_processos WHERE processo = ? ORDER BY rowid DESC",
+                     carrosseis.PROCESSO_DA_AMOSTRA) == ("sem foto", 0)
+    assert carrosseis.resumo_da_amostra(amostra).startswith("❌")
+
+
+def test_amostra_pela_linha_de_comando(monkeypatch, capsys):
+    async def amostra_pronta(**_):
+        return dict(_plano_pronto(), slides=8, id=None)
+
+    monkeypatch.setattr(carrosseis, "fazer_a_amostra", amostra_pronta)
+    assert carrosseis.main(["amostra"]) == 0
+    saida = capsys.readouterr().out
+    assert "8 slide(s)" in saida and "Luminária" not in saida
+
+
+def test_album_vai_ao_privado_com_a_legenda_so_na_primeira_foto(bm, monkeypatch, tmp_path):
+    import io
+    import avisar_rafael
+    pedidos = []
+
+    class Resposta(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(pedido, timeout=None):
+        pedidos.append(pedido)
+        return Resposta(json.dumps({"ok": True}).encode())
+
+    monkeypatch.setattr(avisar_rafael.urllib.request, "urlopen", urlopen)
+    caminhos = []
+    for numero in range(3):
+        caminho = tmp_path / f"s{numero}.jpg"
+        caminho.write_bytes(f"JPEG {numero}".encode())
+        caminhos.append(str(caminho))
+    assert avisar_rafael.mandar_album(caminhos, "Amostra") is True
+    pedido = pedidos[0]
+    assert pedido.full_url.endswith("/sendMediaGroup")
+    assert f'name="chat_id"\r\n\r\n{bm.ADMIN_ID}\r\n'.encode() in pedido.data
+    corpo = pedido.data.decode("utf-8", "replace")
+    media = json.loads(corpo.split('name="media"\r\n\r\n', 1)[1].split("\r\n", 1)[0])
+    assert [m["media"] for m in media] == ["attach://foto0", "attach://foto1", "attach://foto2"]
+    assert media[0]["caption"] == "Amostra" and all("caption" not in m for m in media[1:])
+    assert all(f"JPEG {n}" in corpo for n in range(3))
+    with pytest.raises(ValueError):
+        avisar_rafael.mandar_album(caminhos[:1])
