@@ -6,7 +6,8 @@ perguntas_rafael.py, que usa o mandar_texto_com_id, o apagar_mensagem, o editar_
 o tirar_botoes). O tela_android.py
 usa o mandar_texto para levar o link da tela do Android, o
 postador_shopee_video.py usa o mandar_foto para o print do rascunho, e o
-robo_shopee_video.py usa o mandar_video para o vídeo que o Google recusou.
+robo_shopee_video.py usa o mandar_video para o vídeo que o Google recusou, e o
+carrosseis.py, o mandar_album para a amostra dos carrosséis.
 
     python3 avisar_rafael.py "assunto da pendência" [link da sessão do Claude]
 
@@ -122,25 +123,34 @@ def tirar_botoes(ident):
         return False
 
 
-def _mandar_arquivo(metodo, campo, caminho, nome, tipo, legenda):
-    """Um arquivo (com legenda) no privado do Rafael pelo Bot API. Devolve True se o Telegram aceitou."""
+def _enviar_com_arquivos(metodo, campos, arquivos):
+    """
+    Uma chamada ao Bot API no privado do Rafael com arquivos (multipart): campos {nome: texto} e arquivos
+    [(campo, nome do arquivo, tipo, caminho)]. Devolve True se o Telegram aceitou.
+    """
     load_dotenv(os.path.join(PASTA, ".env"))
     token = os.getenv("TELEGRAM_TOKEN")
     if not token:
         raise RuntimeError("TELEGRAM_TOKEN ausente no .env")
     fronteira = uuid.uuid4().hex
     partes = []
-    for chave, valor in (("chat_id", str(admin_id())), ("caption", legenda[:1000])):
+    for chave, valor in {"chat_id": str(admin_id()), **campos}.items():
         partes.append(f'--{fronteira}\r\nContent-Disposition: form-data; name="{chave}"\r\n\r\n{valor}\r\n'.encode())
-    with open(caminho, "rb") as f:
-        conteudo = f.read()
-    partes.append(f'--{fronteira}\r\nContent-Disposition: form-data; name="{campo}"; filename="{nome}"\r\n'
-                  f"Content-Type: {tipo}\r\n\r\n".encode() + conteudo + b"\r\n")
+    for campo, nome, tipo, caminho in arquivos:
+        with open(caminho, "rb") as f:
+            conteudo = f.read()
+        partes.append(f'--{fronteira}\r\nContent-Disposition: form-data; name="{campo}"; filename="{nome}"\r\n'
+                      f"Content-Type: {tipo}\r\n\r\n".encode() + conteudo + b"\r\n")
     partes.append(f"--{fronteira}--\r\n".encode())
     pedido = urllib.request.Request(f"https://api.telegram.org/bot{token}/{metodo}", data=b"".join(partes),
                                     headers={"Content-Type": f"multipart/form-data; boundary={fronteira}"})
     with urllib.request.urlopen(pedido, timeout=120) as r:
         return bool(json.loads(r.read().decode()).get("ok"))
+
+
+def _mandar_arquivo(metodo, campo, caminho, nome, tipo, legenda):
+    """Um arquivo (com legenda) no privado do Rafael pelo Bot API. Devolve True se o Telegram aceitou."""
+    return _enviar_com_arquivos(metodo, {"caption": legenda[:1000]}, [(campo, nome, tipo, caminho)])
 
 
 def mandar_foto(caminho, legenda=""):
@@ -157,6 +167,25 @@ def mandar_video(caminho, legenda=""):
     if os.path.getsize(caminho) > LIMITE_DO_VIDEO:
         return False
     return _mandar_arquivo("sendVideo", "video", caminho, "video.mp4", "video/mp4", legenda)
+
+
+# O Telegram junta de 2 a 10 fotos num álbum.
+FOTOS_NO_ALBUM = (2, 10)
+
+
+def mandar_album(caminhos, legenda=""):
+    """
+    De 2 a 10 imagens JPEG num álbum só no privado do Rafael (sendMediaGroup), com a legenda na 1ª: a amostra
+    dos carrosséis, slide por slide, na ordem em que o post mostra. Devolve True se o Telegram aceitou.
+    """
+    if not FOTOS_NO_ALBUM[0] <= len(caminhos) <= FOTOS_NO_ALBUM[1]:
+        raise ValueError("o álbum leva de 2 a 10 fotos")
+    fotos = [{"type": "photo", "media": f"attach://foto{numero}"} for numero in range(len(caminhos))]
+    if legenda:
+        fotos[0]["caption"] = legenda[:1000]
+    return _enviar_com_arquivos("sendMediaGroup", {"media": json.dumps(fotos, ensure_ascii=False)},
+                                [(f"foto{numero}", f"slide_{numero + 1:02d}.jpg", "image/jpeg", caminho)
+                                 for numero, caminho in enumerate(caminhos)])
 
 
 def enviar(assunto, link=""):
