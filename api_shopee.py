@@ -241,6 +241,9 @@ ETIQUETA_ISCA = "isca"
 # A segunda chance (P357 2 e P358 1): o link do produto do pedido não pago de ontem, no post da isca do
 # canal, leva esta marca e o lugar, para o relatório de vendas mostrar à parte o que ela trouxe.
 ETIQUETA_CHANCE = "chance"
+# Os links dos produtos dos carrosséis de casa no Instagram e no TikTok (carrosseis.py), com a rede como a 2ª
+# etiqueta, para o relatório de vendas mostrar o que os carrosséis trazem (pedido de 13/12, P393 2 a P397 1).
+ETIQUETA_CARROSSEL = "carrossel"
 
 
 def etiquetas(sub_ids):

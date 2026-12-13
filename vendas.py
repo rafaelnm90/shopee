@@ -42,6 +42,7 @@ NOMES_DOS_CANAIS = {
     "shopeevideo": "Shopee Vídeo (link aberto no celular do robô)",
     "canalafiliados": "Canal Afiliados (vídeos do robô da Shopee Vídeo)",
     "grupoamigos": "Grupo dos Amigos (links abertos pelos amigos)",
+    "carrossel": "Carrosséis (Instagram e TikTok)",
     "grupopublico": "Grupo Público (vídeos do robô da Shopee Vídeo)",
     "isca-canalafiliados": "Isca de cupons do Canal Afiliados",
     "isca-viral": "Isca de cupons do Viral",

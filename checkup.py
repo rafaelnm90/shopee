@@ -503,6 +503,7 @@ SEM_META = {
     ("bot_mestre", "lembrete de pergunta do Claude"), ("bot_mestre", "lembrete de informação do Claude"),
     ("bot_mestre", "link da isca pedido pelo Claude"),
     ("bot_mestre", "pausa automática"),
+    ("carrosseis", "carrossel: "),
     ("curso", "aula do curso"), ("curso", "noite do curso"), ("curso", "tela do celular"),
     ("curso", "ajudante do curso"), ("curso", "celular no curso"), ("curso", "Chrome do celular"),
     ("curso", "regravações depois do curso"),
