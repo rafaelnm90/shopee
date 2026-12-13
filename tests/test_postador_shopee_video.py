@@ -517,6 +517,19 @@ def test_tela_comum_nao_e_verificacao():
     assert not ps.eh_verificacao(TELA_EU) and ps.eh_verificacao(TELA_VERIFICACAO)
 
 
+def test_pagina_no_chrome_com_o_aviso_do_recaptcha_nao_e_a_verificacao_da_shopee():
+    # 13/12/2026, 18:35: a página de login de um curso guardado tem no rodapé o aviso do reCAPTCHA, e o explorar parou e
+    # mandou ao Rafael o aviso da Verificação da Shopee. Só a Shopee (fora do Chrome) pede a Verificação.
+    rodape = ('<node text="Este site é protegido pelo reCAPTCHA e se aplicam a Política de Privacidade" '
+              'package="{pacote}" class="android.widget.TextView" bounds="[40,1600][1040,1660]" />')
+    tela = '<hierarchy rotation="0">{}</hierarchy>'
+    assert not ps.eh_verificacao(tela.format(rodape.format(pacote="com.android.chrome")))
+    assert ps.eh_verificacao(tela.format(rodape.format(pacote="com.shopee.br")))
+    titulo = ('<node text="Verificação" package="com.android.chrome" class="android.widget.TextView" '
+              'bounds="[200,100][500,160]" />')
+    assert not ps.eh_verificacao(tela.format(titulo))
+
+
 def test_erro_no_passo_mostra_so_o_tipo(capsys):
     class Quebrado(Aparelho):
         def click(self, x, y):
