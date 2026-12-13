@@ -1532,35 +1532,98 @@ def curso_sem_a_lista(mapa=None):
 # outras lojas; as do curso 2 não, porque o curso 7 ensina o mesmo, em versão mais nova). O robô volta quando o Claude
 # as vir (CURSO_EM_ANDAMENTO = False).
 # Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
+# O site põe aulas novas no meio da lista (os encontros ao vivo, toda semana), e a lista relida muda o número das aulas
+# de depois delas: em 12/12/2026, às 21:25, a do curso 7 passou de 402 a 408 aulas, com as 6 novas nas posições 26 a
+# 31, e as faixas de antes apontariam 6 aulas para trás. As faixas daqui contam na lista do tamanho de
+# LISTAS_DAS_REGRAVACOES e viram, uma vez por curso, a marca MARCA_DA_REGRAVACAO em cada aula (marcar_as_regravacoes),
+# que passa para a lista relida pelo módulo e pelo nome, como o check (guardar_a_lista): é a marca que volta à fila.
 REGRAVAR_DEPOIS_DO_CURSO = {4: "1-19", 5: "1-35", 1: "1-28", 2: "1-70,75-78",
-                            7: "80-89,92-131,134-164,167-216,219-250"}
+                            7: "86-95,98-137,140-170,173-222,225-256"}
+LISTAS_DAS_REGRAVACOES = {4: 19, 5: 35, 1: 28, 2: 362, 7: 408}
+MARCA_DA_REGRAVACAO = "regravar"
 CHAVE_DAS_REGRAVACOES = "curso_regravacoes"
 PROCESSO_DAS_REGRAVACOES = "regravações depois do curso"
+
+
+def marcar_as_regravacoes(agora=None):
+    """
+    As faixas de REGRAVAR_DEPOIS_DO_CURSO viram a marca MARCA_DA_REGRAVACAO nas aulas da lista de cada curso, uma vez
+    por curso, só com a lista do tamanho delas (LISTAS_DAS_REGRAVACOES): a lista de outro tamanho já não tem as aulas
+    nos números das faixas. Os cursos marcados ficam na chave CHAVE_DAS_REGRAVACOES ("marcados"). Devolve os cursos
+    marcados agora.
+    """
+    if not CURSO_EM_ANDAMENTO:
+        return []
+    feitos = set((db.ler_config(CHAVE_DAS_REGRAVACOES, {}) or {}).get("marcados") or [])
+    faltam = [posicao for posicao in REGRAVAR_DEPOIS_DO_CURSO if posicao not in feitos]
+    # Só grava o mapa com algum curso pronto para a marca: a vez e o agendador passam por aqui a cada aula.
+    mapa = mapa_das_aulas()
+    if not any(len(lista_do_curso(posicao, mapa)) == LISTAS_DAS_REGRAVACOES.get(posicao) for posicao in faltam):
+        return []
+    momento = _texto(_agora(agora))
+
+    def marcar(mapa):
+        marcados = []
+        for posicao in faltam:
+            lista = (mapa.get("cursos", {}).get(str(posicao)) or {}).get("lista") or []
+            if len(lista) != LISTAS_DAS_REGRAVACOES.get(posicao):
+                continue
+            for numero in numeros_das_aulas(f"{posicao}:{REGRAVAR_DEPOIS_DO_CURSO[posicao]}")[posicao]:
+                if numero <= len(lista):
+                    lista[numero - 1][MARCA_DA_REGRAVACAO] = momento
+            marcados.append(posicao)
+        return marcados
+    marcados = db.atualizar_config(CHAVE_DO_MAPA, marcar) or []
+    if marcados:
+        def anotar(valor):
+            valor["marcados"] = sorted(set(valor.get("marcados") or []) | set(marcados))
+        db.atualizar_config(CHAVE_DAS_REGRAVACOES, anotar)
+    return marcados
 
 
 def regravacoes_na_fila(agora=None):
     """
     As regravações da P379 1, uma vez só: sem aula nova por gravar (proxima_aula sem nada e curso_sem_a_lista também),
-    as aulas de REGRAVAR_DEPOIS_DO_CURSO voltam à fila como no refazer (conferir_as_aulas com vistas=False), e a chave
-    CHAVE_DAS_REGRAVACOES guarda quando. Devolve quantas voltaram: 0 com aula nova ainda por gravar, com elas já postas
-    na fila ou com o curso terminado.
+    as aulas com a marca MARCA_DA_REGRAVACAO voltam à fila como no refazer (conferir_as_aulas com vistas=False), e a
+    chave CHAVE_DAS_REGRAVACOES guarda quando. Com um curso ainda sem a marca (a lista dele mudou de tamanho antes de
+    ela ser posta), nada volta: as faixas pedem o Claude, e o registro diz qual curso, uma vez por dia. Devolve quantas
+    voltaram: 0 com aula nova ainda por gravar, com elas já postas na fila ou com o curso terminado.
     """
     if not CURSO_EM_ANDAMENTO or (db.ler_config(CHAVE_DAS_REGRAVACOES, {}) or {}).get("na_fila_em"):
         return 0
+    marcar_as_regravacoes(agora)
     mapa = mapa_das_aulas()
     if proxima_aula(mapa) is not None or curso_sem_a_lista(mapa) is not None:
         return 0
+    chave = db.ler_config(CHAVE_DAS_REGRAVACOES, {}) or {}
+    sem_a_marca = [posicao for posicao in REGRAVAR_DEPOIS_DO_CURSO if posicao not in (chave.get("marcados") or [])]
+    if sem_a_marca:
+        hoje = _texto(_agora(agora))[:10]
+        if chave.get("sem_a_marca_em") != hoje:
+            db.atualizar_config(CHAVE_DAS_REGRAVACOES, lambda valor: valor.update(sem_a_marca_em=hoje))
+            for posicao in sem_a_marca:
+                registro_processos.registrar(
+                    REGISTRO_DO_CURSO, PROCESSO_DAS_REGRAVACOES, "sem a marca",
+                    f"curso {posicao}: a lista tem {len(lista_do_curso(posicao, mapa))} aula(s), e as faixas contam "
+                    f"na de {LISTAS_DAS_REGRAVACOES.get(posicao)}", ok=False)
+        return 0
     voltaram = 0
-    for posicao, faixas in REGRAVAR_DEPOIS_DO_CURSO.items():
-        voltaram += conferir_as_aulas(posicao, numeros_das_aulas(f"{posicao}:{faixas}")[posicao], vistas=False,
-                                      agora=agora)
-    db.salvar_config(CHAVE_DAS_REGRAVACOES, {"na_fila_em": _texto(_agora(agora)), "aulas": voltaram})
+    for posicao in REGRAVAR_DEPOIS_DO_CURSO:
+        numeros = [numero for numero, aula in enumerate(lista_do_curso(posicao, mapa), 1)
+                   if aula.get(MARCA_DA_REGRAVACAO)]
+        voltaram += conferir_as_aulas(posicao, numeros, vistas=False, agora=agora)
+    momento = _texto(_agora(agora))
+    db.atualizar_config(CHAVE_DAS_REGRAVACOES, lambda valor: valor.update(na_fila_em=momento, aulas=voltaram))
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DAS_REGRAVACOES, "na fila", f"{voltaram} aula(s)", ok=True)
     return voltaram
 
 
 def aula_por_gravar(pular=()):
-    """A aula da vez (proxima_aula) e, sem nenhuma aula nova, as regravações da P379 1 postas na fila, uma vez só."""
+    """
+    A aula da vez (proxima_aula) e, sem nenhuma aula nova, as regravações da P379 1 postas na fila, uma vez só. Antes,
+    a marca das regravações, posta logo que a lista de cada curso tem o tamanho das faixas (marcar_as_regravacoes).
+    """
+    marcar_as_regravacoes()
     da_vez = proxima_aula(pular=pular)
     if da_vez is None and regravacoes_na_fila():
         da_vez = proxima_aula(pular=pular)
@@ -2194,18 +2257,21 @@ def _tocar_na_aba_modulos(d, tela, pausa, vez=0):
     return True
 
 
-MARCAS_DA_AULA = ("gravada_em", "sem_video", "vista_em")
+MARCAS_DA_AULA = ("gravada_em", "sem_video", "vista_em", MARCA_DA_REGRAVACAO)
 
 
 def guardar_a_lista(posicao, lista, agora=None):
     """
     A lista das aulas do curso dessa posição, lida da aba Módulos, no mapa (só no banco do servidor). As marcas de cada
-    aula (gravada, guardada sem vídeo, conferida pelo Claude) passam para a lista nova pelo módulo e pelo nome: ler a
-    lista de novo não faz a noite gravar outra vez o que já foi gravado. A aula lida sem a duração fica com a da leitura
-    anterior da mesma aula, pelo número dela no site (sem ele, pelo módulo e pelo nome): a duração só aparece na linha
-    da aula com vídeo, e a leitura que não a viu (a linha fora da caixa da lista, ou a duração que demorou a aparecer)
-    não diz que o vídeo saiu. O número de aulas que ficaram com a duração de antes, que o log do explorar mostra.
+    aula (gravada, guardada sem vídeo, conferida pelo Claude, a regravar depois do curso) passam para a lista nova pelo
+    módulo e pelo nome: ler a lista de novo não faz a noite gravar outra vez o que já foi gravado, e a regravação segue
+    a aula, mesmo com outro número. Antes, a marca das regravações vai à lista de agora, se ainda não foi
+    (marcar_as_regravacoes). A aula lida sem a duração fica com a da leitura anterior da mesma aula, pelo número dela no
+    site (sem ele, pelo módulo e pelo nome): a duração só aparece na linha da aula com vídeo, e a leitura que não a viu
+    (a linha fora da caixa da lista, ou a duração que demorou a aparecer) não diz que o vídeo saiu. O número de aulas
+    que ficaram com a duração de antes, que o log do explorar mostra.
     """
+    marcar_as_regravacoes(agora)
     momento = _texto(_agora(agora))
 
     def mudar(curso):
