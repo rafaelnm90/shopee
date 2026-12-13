@@ -6870,13 +6870,47 @@ TAMANHO_DO_PACOTE = 40 * 1024 * 1024
 # A pasta sem o aula.json, que é gravado por último, ainda está sendo escrita pelo ajudante: com o curso o dia todo
 # (P332 1), a exportação roda no meio da gravação, e essa pasta não vai ao pacote nem sai no apagar (sairia pela
 # metade). A que ficou assim por mais de PELA_METADE_ATE, de um processo que parou no meio, vai ao pacote como está
-# (o Claude vê que veio pela metade) e sai no apagar: o disco não guarda pasta esquecida.
+# (o Claude vê que veio pela metade) e sai no apagar: o disco não guarda pasta esquecida. A que já tem uma pasta mais
+# nova da mesma aula, pronta, não espera as horas (_lida_de_novo): o processo que a escrevia parou, e a aula foi lida
+# de novo. Em 13/12/2026, uma pasta assim, de uma leitura que parou no meio e foi feita de novo, segurou o pacote das
+# 32 aulas seguintes por horas.
 PELA_METADE_ATE = 6 * 3600
 
 
+def _lida_de_novo(caminho):
+    """
+    Há uma pasta mais nova da mesma aula, pronta (com o aula.json), fora a dos segundos pedidos: esta, sem ele, sobrou
+    de um processo que parou no meio. O ajudante lê uma gravação por vez, e a que caiu volta a ler a mesma gravação
+    numa pasta nova; a página da aula é guardada antes da gravação dela.
+    """
+    pai, nome = os.path.split(caminho)
+    if not NOME_DA_AULA.fullmatch(nome):
+        return False
+    aula = nome.split("-", 2)[2]
+    for outra in os.listdir(pai):
+        if outra <= nome or not NOME_DA_AULA.fullmatch(outra) or outra.split("-", 2)[2] != aula:
+            continue
+        resumo = os.path.join(pai, outra, "aula.json")
+        if not os.path.isfile(resumo):
+            continue
+        try:
+            with open(resumo, encoding="utf-8") as entrada:
+                tipo = json.load(entrada).get("tipo")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if tipo != SEGUNDOS_PEDIDOS:
+            return True
+    return False
+
+
 def _sendo_escrita(caminho, agora=None):
-    """A pasta da aula ainda está sendo escrita: sem o aula.json e mexida há menos de PELA_METADE_ATE."""
+    """
+    A pasta da aula ainda está sendo escrita: sem o aula.json, mexida há menos de PELA_METADE_ATE e sem uma pasta mais
+    nova da mesma aula já pronta (_lida_de_novo).
+    """
     if os.path.isfile(os.path.join(caminho, "aula.json")):
+        return False
+    if _lida_de_novo(caminho):
         return False
     mexida = max((os.path.getmtime(os.path.join(raiz, nome)) for raiz, _, nomes in os.walk(caminho) for nome in nomes),
                  default=os.path.getmtime(caminho))

@@ -4781,6 +4781,48 @@ def test_aula_ainda_sendo_escrita_fica_fora_do_pacote_e_do_apagar(monkeypatch, t
     assert cursos_robo.aulas_guardadas() == [escrevendo]
 
 
+def test_pasta_pela_metade_com_a_aula_lida_de_novo_nao_segura_o_pacote(monkeypatch, tmp_path):
+    # 13/12/2026: uma leitura parou no meio (a pasta sem o aula.json), a mesma aula foi lida de novo numa pasta mais
+    # nova, e a esquecida segurou o pacote de todas as aulas seguintes por horas (até as 6 h do PELA_METADE_ATE). Com
+    # a leitura nova pronta, a esquecida vai no pacote como está e sai no apagar.
+    pasta = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pasta))
+    esquecida, de_novo, pagina_367, video_367 = ("20261213-062830-c07-a366", "20261213-064700-c07-a366",
+                                                 "20261213-065200-c07-a367", "20261213-070300-c07-a367")
+    for nome in (esquecida, de_novo, pagina_367, video_367):
+        (pasta / nome).mkdir(parents=True)
+        (pasta / nome / "fala.txt").write_text("[0.0s] conteúdo da aula")
+    for nome in (de_novo, pagina_367, video_367):
+        (pasta / nome / "aula.json").write_text("{}")
+    # As horas dos arquivos vão pelo mesmo relógio da conferência (o --relogio dos testes muda o time.time()).
+    agora = time.time()
+    for caminho in (pasta / esquecida / "fala.txt", pasta / esquecida):
+        os.utime(caminho, (agora - 3600, agora - 3600))
+    assert cursos_robo.aulas_do_pacote() == [esquecida, de_novo, pagina_367, video_367]
+    assert cursos_robo.apagar_aulas(video_367) == 4
+    assert os.listdir(pasta) == []
+
+
+def test_pasta_sem_o_resumo_e_sem_leitura_nova_da_aula_continua_esperando(monkeypatch, tmp_path):
+    # A que o ajudante escreve agora segue fora do pacote: a pasta mais nova da mesma aula só conta pronta (com o
+    # aula.json), e nunca a dos segundos pedidos pelo Claude, que não é uma leitura da gravação.
+    pasta = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pasta))
+    pagina, escrevendo, segundos, outra_aula = ("20261213-062753-c07-a366", "20261213-062830-c07-a366",
+                                               "20261213-063000-c07-a366", "20261213-063100-c07-a367")
+    for nome in (pagina, escrevendo, segundos, outra_aula):
+        (pasta / nome).mkdir(parents=True)
+        (pasta / nome / "fala.txt").write_text("[0.0s] conteúdo da aula")
+    (pasta / pagina / "aula.json").write_text(json.dumps({"tipo": cursos_robo.PAGINA_DA_VIDEOAULA}))
+    (pasta / segundos / "aula.json").write_text(json.dumps({"tipo": cursos_robo.SEGUNDOS_PEDIDOS}))
+    (pasta / outra_aula / "aula.json").write_text("{}")
+    agora = time.time()
+    for caminho in (pasta / escrevendo / "fala.txt", pasta / escrevendo):
+        os.utime(caminho, (agora, agora))
+    assert cursos_robo.aulas_do_pacote() == [pagina]
+    assert cursos_robo.aulas_guardadas() == [pagina, segundos, outra_aula]
+
+
 def test_o_pacote_para_antes_da_aula_mais_velha_que_ainda_esta_sendo_escrita(monkeypatch, tmp_path):
     # 29/11/2026, 01:3x: o vídeo da aula 11 ainda estava no ajudante (a pasta com a hora em que ele começou, mais velha
     # que a da página da aula 12, já guardada) quando o pacote foi exportado até a página da 12; ficou pronto antes do
