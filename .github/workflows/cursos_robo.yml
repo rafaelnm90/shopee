@@ -119,13 +119,7 @@ jobs:
           # A mais nova do pacote antes de montá-lo: o pacote vai só até ela, e o apagar
           # tira do servidor só até ela.
           ULTIMA=$(servidor ultima | tr -dc '0-9ac-')
-          servidor "cifrado $ULTIMA" > ../novo
-          if ! grep -q '^gAAAAA' ../novo; then
-            echo "❌ O servidor não devolveu as aulas cifradas."
-            exit 1
-          fi
           git checkout -q --orphan aulas-curso
-          mv ../novo aulas.zip.cifrado
           printf '%s\n' "$ULTIMA" > ultima_aula.txt
           cat > README.md <<'FIM'
           # Aulas do curso gravadas pelo celular do robô (cifradas)
@@ -135,9 +129,31 @@ jobs:
           nova do pacote (`ultima_aula.txt`). Sem a chave do servidor, o arquivo não abre.
           Depois de lido, o workflow apaga o ramo e, no servidor, as aulas até esse nome.
           FIM
-          git add README.md aulas.zip.cifrado ultima_aula.txt
-          git -c user.name="github-actions[bot]" \
-              -c user.email="41898173+github-actions[bot]@users.noreply.github.com" \
-              commit -q -m "Aulas do curso (cifradas)"
-          git push -q -f origin aulas-curso
-          echo "✅ Aulas cifradas no ramo aulas-curso (até ${ULTIMA:-nenhuma aula, só o mapa})."
+          # O texto cifrado é aleatório e, por acaso, pode parecer a chave de algum serviço: a
+          # proteção de envio do GitHub recusa o envio (GH013). A cifra tem um vetor aleatório a
+          # cada vez, então cifrar de novo dá outro texto: até TENTATIVAS vezes.
+          TENTATIVAS=5
+          for TENTATIVA in $(seq 1 "$TENTATIVAS"); do
+            servidor "cifrado $ULTIMA" > ../novo
+            if ! grep -q '^gAAAAA' ../novo; then
+              echo "❌ O servidor não devolveu as aulas cifradas."
+              exit 1
+            fi
+            mv ../novo aulas.zip.cifrado
+            git add README.md aulas.zip.cifrado ultima_aula.txt
+            if [ "$TENTATIVA" = 1 ]; then EMENDA=""; else EMENDA="--amend"; fi
+            git -c user.name="github-actions[bot]" \
+                -c user.email="41898173+github-actions[bot]@users.noreply.github.com" \
+                commit -q $EMENDA -m "Aulas do curso (cifradas)"
+            if git push -q -f origin aulas-curso 2> ../envio.err; then
+              echo "✅ Aulas cifradas no ramo aulas-curso (até ${ULTIMA:-nenhuma aula, só o mapa})."
+              exit 0
+            fi
+            if ! grep -q 'GH013' ../envio.err; then
+              echo "❌ O envio ao ramo aulas-curso falhou (não foi a proteção de envio)."
+              exit 1
+            fi
+            echo "A proteção de envio do GitHub achou um falso segredo no texto cifrado (tentativa ${TENTATIVA} de ${TENTATIVAS}): cifrando de novo."
+          done
+          echo "❌ O texto cifrado pareceu um segredo em ${TENTATIVAS} tentativas seguidas."
+          exit 1
