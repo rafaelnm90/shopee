@@ -772,19 +772,19 @@ def test_comentario_que_nao_sai_em_3_tentativas_vai_ao_rafael_com_o_link(avisos,
     assert len(comentarios["chamadas"]) == 3
 
 
-def test_video_fixado_ja_comentado_nao_ganha_outro_comentario_por_7_dias(comentarios):
+def test_video_fixado_ja_comentado_nao_ganha_outro_comentario_por_7_dias(avisos, comentarios):
     app = CelularDasCurtidas([], fixados=("A", "T1", "T3"))
     app.atual, app.aberto = "player", "A"
     marca = vz.marca_da_miniatura(_desenho("A"), (0, 0, 105, 105))
     robo._anotar_o_comentario_do_fixado(marca, "https://s.shopee.com.br/A", "comentado", AGORA)
     assert robo._comentar_no_fixado(app, marca, "https://s.shopee.com.br/A", AGORA + timedelta(days=2)) == (
         "já tinha comentado nele")
-    assert not comentarios["chamadas"]
+    assert not comentarios["chamadas"] and avisos == []
     assert _registro(robo.PROCESSO_DO_COMENTARIO_FIXADO) == [("já comentado", "há menos de 7 dias")]
     # Passados os 7 dias (como no post antigo), o vídeo fixado de novo ganha outro comentário.
     assert robo._comentar_no_fixado(app, marca, "https://s.shopee.com.br/A", AGORA + timedelta(days=8)) == (
         "comentei nele")
-    assert len(comentarios["chamadas"]) == 1
+    assert len(comentarios["chamadas"]) == 1 and avisos == [_aviso_do_comentario(1, "A")]
 
 
 def test_pedido_de_uma_vez_comenta_no_1o_fixado_do_perfil(avisos, comentarios, monkeypatch):
