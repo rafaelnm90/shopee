@@ -3208,19 +3208,38 @@ def campanhas_no_explorar(d):
         return False, "a página abriu, mas nenhuma campanha foi lida"
     return True, f"lista lida: {lidas} campanha(s); {avisadas} nova(s) avisada(s); {inscritas} inscrita(s)"
 
+def app_do_abrir(argumento):
+    """O app do passo abrir ou entrar: "curso:N" (o curso N da lista dos guardados para depois) conta como o curso."""
+    return argumento.lower().split(":", 1)[0].strip()
+
+
+def _passo_do_curso_guardado(d, nome, argumento):
+    """
+    abrir:curso e entrar:curso (o curso que o robô grava) ou abrir:curso:N e entrar:curso:N, o curso N da lista dos
+    cursos guardados para depois (pedido de 13/12/2026, às 16:16: o Claude conhece os cursos guardados antes de
+    eles entrarem na fila). O log diz só o número, nunca o link, o nome ou o login.
+    """
+    resto = argumento.split(":", 1)[1].strip() if ":" in argumento else ""
+    if resto and not resto.isdigit():
+        return False, f"{nome}:curso:N pede o número do curso na lista dos guardados (1, 2...)"
+    if nome == "abrir":
+        return cursos_robo.abrir_o_curso(d, int(resto)) if resto else cursos_robo.abrir_o_curso(d)
+    if resto:
+        return cursos_robo.entrar_no_curso(d, escrever, achar, numero=int(resto))
+    return cursos_robo.entrar_no_curso(d, escrever, achar)
+
+
 def fazer_passo(d, nome, argumento):
     """Faz um passo. Devolve (deu certo, o que dizer no log)."""
-    if nome == "abrir" and argumento.lower() == "curso":
-        return cursos_robo.abrir_o_curso(d)
+    if nome in ("abrir", "entrar") and app_do_abrir(argumento) == "curso":
+        return _passo_do_curso_guardado(d, nome, argumento)
     if nome == "entrar":
-        if argumento.lower() != "curso":
-            return False, "entrar só entra no curso (entrar:curso)"
-        return cursos_robo.entrar_no_curso(d, escrever, achar)
+        return False, "entrar só entra no curso (entrar:curso ou entrar:curso:N)"
     if nome == "abrir":
         pacote = APPS_DO_EXPLORAR.get(argumento.lower())
         if not pacote:
             return False, ("abrir abre a Shopee (abrir), o Google Flow (abrir:flow), o Chrome (abrir:chrome) "
-                           "ou o curso (abrir:curso)")
+                           "ou o curso (abrir:curso, ou abrir:curso:N, o N da lista dos guardados)")
         d.app_start(pacote, wait=True)
         if pacote != cursos_robo.PACOTE_DO_CHROME:
             return True, "app aberto"
@@ -3435,10 +3454,10 @@ def recusa_da_madrugada(passos, agora=None):
         return "sem curso por gravar"
     if not cursos_robo.na_madrugada(db.ler_config(CHAVE_PAINEL, {}) or {}, agora):
         return "fora da madrugada do curso (até as 3h45)"
-    if not passos or passos[0][0] != "abrir" or passos[0][1].lower() not in APPS_DA_MADRUGADA:
+    if not passos or passos[0][0] != "abrir" or app_do_abrir(passos[0][1]) not in APPS_DA_MADRUGADA:
         return "de madrugada, o 1º passo abre o curso ou o Chrome (abrir:curso ou abrir:chrome)"
     for nome, argumento in passos:
-        if nome not in PASSOS_DA_MADRUGADA or (nome == "abrir" and argumento.lower() not in APPS_DA_MADRUGADA):
+        if nome not in PASSOS_DA_MADRUGADA or (nome == "abrir" and app_do_abrir(argumento) not in APPS_DA_MADRUGADA):
             return f"de madrugada, só os passos do Chrome do curso (o passo {nome} não)"
     return None
 
@@ -3552,7 +3571,7 @@ def menu_do_explorar(d, passos):
     ele, o Chrome 158 não mostra a página à leitura da tela), e desligado nos outros, antes da Shopee. Só o estado vai
     ao log.
     """
-    do_curso = any(nome == "curso" or (nome == "abrir" and argumento.lower() in APPS_DA_MADRUGADA)
+    do_curso = any(nome == "curso" or (nome == "abrir" and app_do_abrir(argumento) in APPS_DA_MADRUGADA)
                    for nome, argumento in passos)
     feito = cursos_robo.menu_do_curso(d) if do_curso else celular_robo.desligar_o_menu(d)
     if feito and feito != celular_robo.MENU_JA_LIGADO:
