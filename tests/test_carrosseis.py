@@ -272,6 +272,13 @@ def test_amostra_manda_o_album_e_os_links_ao_privado_sem_guardar_o_plano(monkeyp
     assert existiam == [True] * 8 and legenda.startswith("🧪 Amostra do carrossel (nada foi postado)")
     assert "QUERO" in legenda and amostra["tema"] in legenda
     assert textos[0].count("https://s.shopee.com.br/carrossel-instagram-") == 6 and "P395 1" in textos[0]
+    # Os slides vão também aos casos (cifrados no casos_robo.yml), para o Claude ver o que o Rafael recebeu.
+    import os
+    import casos_robo
+    caso, = casos_robo.casos()
+    assert caso.endswith("-carrossel")
+    assert sorted(n for n in os.listdir(os.path.join(casos_robo.PASTA, caso)) if n.endswith(".jpg")) == [
+        f"slide_{n:02d}.jpg" for n in range(1, 9)]
     # A amostra não guarda o plano: os produtos e o tema não ficam de fora dos próximos carrosséis.
     assert consultar("SELECT COUNT(*) FROM carrosseis")[0] == 0 and carrosseis.produtos_recentes(agora=AGORA) == set()
     linha = consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ? ORDER BY rowid DESC",

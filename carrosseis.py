@@ -19,7 +19,7 @@ A 2ª parte monta os slides no servidor (`montar_slides`), em 4:5, na letra Inte
 título e a grade das fotos dos produtos, um slide por produto (a foto, o nome curto, o preço e a frase) e o último
 com o pedido do QUERO. A amostra (`fazer_a_amostra`, pelo carrosseis.yml) monta um carrossel inteiro, com as fotos dos
 anúncios, e o manda só ao privado do Rafael, sem guardar o plano (os produtos e o tema não ficam de fora dos
-próximos). As fotos refeitas por IA no Flow, a postagem pelo Motorola e as respostas do QUERO vêm nas partes
+próximos); os slides vão também aos casos do casos_robo, para o Claude ver o que o Rafael recebeu. As fotos refeitas por IA no Flow, a postagem pelo Motorola e as respostas do QUERO vêm nas partes
 seguintes, e nada vai ao ar antes do OK do Rafael na amostra (LIGADO_PADRAO).
 Decisões do Rafael: DECISOES.md, Carrosséis no Instagram e no TikTok.
 """
@@ -29,6 +29,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 import tempfile
 from datetime import datetime, timedelta
@@ -598,6 +599,23 @@ def baixar_as_fotos(produtos, baixar=None):
     return fotos if fotos and all(foto is not None for foto in fotos) else None
 
 
+def guardar_para_o_claude(caminhos):
+    """
+    Os slides da amostra também num caso do casos_robo (sem o celular), que o casos_robo.yml leva cifrado ao Claude:
+    ele vê o que foi ao privado do Rafael, com os produtos de verdade, sem nada sair do servidor aberto. Nunca
+    derruba a amostra. Devolve a pasta do caso, ou None.
+    """
+    try:
+        import casos_robo   # aqui dentro: só a amostra guarda o caso
+        pasta = casos_robo.guardar(None, "carrossel", "amostra", "a amostra do carrossel que foi ao privado do Rafael")
+        for caminho in caminhos if pasta else []:
+            shutil.copy(caminho, pasta)
+        return pasta
+    except Exception as e:
+        logger.warning(f"⚠️ [Carrosséis] Os slides da amostra não foram aos casos: {type(e).__name__}")
+        return None
+
+
 def texto_da_amostra(plano):
     """A legenda do álbum no privado do Rafael: o aviso de que nada foi postado, o tema e a legenda do post."""
     return f"🧪 Amostra do carrossel (nada foi postado)\n\nTema: {plano['tema']}\n\nLegenda:\n{plano['legenda']}"
@@ -632,6 +650,7 @@ async def fazer_a_amostra(agora=None, buscar=None, converter=None, baixar=None, 
     with tempfile.TemporaryDirectory() as pasta:
         caminhos = montar_slides(plano, fotos, pasta)
         foi = mandar_album(caminhos, texto_da_amostra(plano))
+        guardar_para_o_claude(caminhos)
     if foi:
         mandar_texto(links_da_amostra(plano))
     registro_processos.registrar(REGISTRO, PROCESSO_DA_AMOSTRA, "mandada" if foi else "não foi",
