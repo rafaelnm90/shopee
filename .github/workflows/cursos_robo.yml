@@ -20,7 +20,11 @@ name: Aulas do curso (gravadas pelo celular do robô, cifradas)
 #             (AAAA-MM-DD; vazio, todas as guardadas), como na volta do Claude depois de o
 #             crédito acabar: a duração contra a da lista, o problema, a fala, as fotos, as
 #             aulas que a noite passou sem gravar, e as que pedem o refazer (pedido do Rafael,
-#             10/12/2026).
+#             10/12/2026);
+#   guardados só lê, sem o celular: quantos cursos a lista dos guardados para depois tem e
+#             se cada um tem link, login e senha (sim ou não); o número, o nome e o site de
+#             cada um vão cifrados com a chave do servidor, que só o Claude abre, e o login e a
+#             senha nunca saem (pergunta do Rafael, 13/12/2026).
 # Pedido do Rafael: o servidor não pode lotar, e nada do curso fica acumulado; o check de
 # cada aula só depois de o Claude conferir que viu a aula certa inteira (24/11/2026).
 #
@@ -32,7 +36,7 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [exportar, apagar, conferir, refazer, segundos, checar]
+        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados]
         default: exportar
       aulas:
         description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); checar: AAAA-MM-DD ou vazio; só números"
@@ -68,6 +72,12 @@ jobs:
             ssh -i ~/.ssh/servidor -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null \
               -o LogLevel=ERROR "$USUARIO@$HOST" "cd ~/shopee && venv/bin/python3 cursos_robo.py aulas $1"
           }
+
+          if [ "$ACAO" = "guardados" ]; then
+            # Só números e sim ou não no log; o resto vai cifrado com a chave do servidor.
+            servidor "guardados"
+            exit 0
+          fi
 
           if [ "$ACAO" = "checar" ]; then
             # Só a data (números e hífens) vai ao servidor; o log diz só números e porquês fixos.

@@ -551,6 +551,29 @@ def curso_guardado(numero):
     return (cursos[numero - 1] if 1 <= numero <= len(cursos) else {}), len(cursos)
 
 
+def resumo_dos_guardados(valor_chave=None):
+    """
+    A lista dos cursos guardados para depois, pelo cursos_robo.yml (guardados), sem o celular: (as linhas do log, só
+    com números e sim ou não, e o texto cifrado com a chave do servidor, com o número, o nome e o site de cada curso,
+    que só o Claude abre). O login e a senha nunca entram, nem cifrados. Com ele, o Claude responde ao Rafael se um
+    curso está cadastrado e acha o número dele para o abrir:curso:N (pergunta dele de 13/12/2026, às 16:56).
+    """
+    import painel_acessos
+    import registro_privado
+    from cryptography.fernet import Fernet
+    cursos = painel_acessos.ler_cursos()
+    linhas = [f"{len(cursos)} curso(s) na lista dos guardados para depois"]
+    for numero, curso in enumerate(cursos, 1):
+        tem = {campo: "sim" if curso.get(campo) else "não" for campo in ("link", "login", "senha")}
+        linhas.append(f"curso {numero}: link {tem['link']}, login {tem['login']}, senha {tem['senha']}")
+    lista = [{"numero": numero, "nome": curso.get("nome", ""),
+              "site": urllib.parse.urlparse(curso.get("link", "")).netloc}
+             for numero, curso in enumerate(cursos, 1)]
+    cifrado = Fernet(valor_chave or registro_privado.chave()).encrypt(
+        json.dumps(lista, ensure_ascii=False).encode()).decode()
+    return linhas, cifrado
+
+
 def abrir_o_curso(d, numero=None):
     """
     Abre no Chrome do celular o link do curso que o robô grava ou, com o número, o do curso N da lista dos guardados
@@ -8243,6 +8266,11 @@ def _aulas(argumentos):
     if argumentos == ["tem-lista"]:
         print(1 if tem_lista() else 0)
         return 0
+    if argumentos == ["guardados"]:
+        linhas, cifrado = resumo_dos_guardados()
+        print("\n".join(linhas))
+        print(f"números, nomes e sites, cifrados para o Claude: {cifrado}")
+        return 0
     if argumentos[:1] == ["cifrado"] and len(argumentos) <= 2:
         print(cifrado_das_aulas(argumentos[1] if len(argumentos) == 2 else None))
         return 0
@@ -8265,7 +8293,7 @@ def _aulas(argumentos):
         return _puxar(argumentos[1])
     print("uso: cursos_robo.py aulas contar | ultima | tem-lista | cifrado [ATE] | apagar ATE | ler ARQUIVO PASTA | "
           "vistas AULAS | refazer AULAS (AULAS: 4:15,16;5:2-35) | segundos PEDIDO (PEDIDO: 4:10:750-765,790) | "
-          "checar [AAAA-MM-DD]")
+          "checar [AAAA-MM-DD] | guardados")
     return 2
 
 

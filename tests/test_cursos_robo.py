@@ -299,6 +299,34 @@ def test_entrar_num_curso_da_lista_escreve_o_login_e_a_senha_dele(bm):
     assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE}
 
 
+def test_guardados_diz_so_numeros_no_log_e_os_nomes_e_sites_cifrados(bm, capsys, monkeypatch, tmp_path):
+    # Pergunta do Rafael de 13/12/2026, às 16:56: o curso está cadastrado no robô? Sem o celular: o log público diz só
+    # quantos e o sim ou não de cada campo; o nome e o site vão cifrados com a chave do servidor, sem o login e a senha.
+    import json
+    from cryptography.fernet import Fernet
+    chave = Fernet.generate_key()
+    linhas, cifrado = cursos_robo.resumo_dos_guardados(chave)
+    assert linhas == ["0 curso(s) na lista dos guardados para depois"]
+    assert json.loads(Fernet(chave).decrypt(cifrado.encode())) == []
+    _guardar_a_lista({"nome": "Curso Alfa", "link": "https://plataforma.exemplo.com/compras", "login": "aluno@x.com",
+                      "senha": "segredo-do-teste"},
+                     {"nome": "Curso Beta", "link": "https://outro.exemplo.com", "login": "", "senha": ""})
+    linhas, cifrado = cursos_robo.resumo_dos_guardados(chave)
+    assert linhas == ["2 curso(s) na lista dos guardados para depois",
+                      "curso 1: link sim, login sim, senha sim", "curso 2: link sim, login não, senha não"]
+    aberto = json.loads(Fernet(chave).decrypt(cifrado.encode()))
+    assert aberto == [{"numero": 1, "nome": "Curso Alfa", "site": "plataforma.exemplo.com"},
+                      {"numero": 2, "nome": "Curso Beta", "site": "outro.exemplo.com"}]
+    assert "segredo" not in json.dumps(aberto) and "aluno" not in json.dumps(aberto)
+    # Pelo cursos_robo.yml: as linhas e o texto cifrado, nada mais.
+    import registro_privado
+    monkeypatch.setattr(registro_privado, "CHAVE_ARQUIVO", str(tmp_path / "chave_do_teste"))
+    assert cursos_robo.main(["aulas", "guardados"]) == 0
+    saida = capsys.readouterr().out
+    assert "curso 1: link sim, login sim, senha sim" in saida and "números, nomes e sites, cifrados" in saida
+    assert "Alfa" not in saida and "exemplo" not in saida and "segredo" not in saida
+
+
 def test_campos_do_login_so_na_pagina_de_login():
     assert cursos_robo.campos_do_login(TELA_DO_LOGIN) == ((540, 750), (540, 890))
     assert cursos_robo.campos_do_login(TELA_DO_CURSO) is None
