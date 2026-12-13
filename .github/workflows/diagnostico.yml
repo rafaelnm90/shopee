@@ -69,6 +69,10 @@ jobs:
               echo "❌ Disco acima de 90%"
               ALERTA=1
             fi
+            # A atualização automática do Ubuntu reinicia os serviços cujas bibliotecas mudaram: a hora da última, para
+            # separar esse reinício (os robôs com o mesmo "desde" e 0 reinícios sozinho) de uma queda ou de um deploy.
+            ATUALIZACAO=$(sudo -n grep -h "^End-Date:" /var/log/apt/history.log 2>/dev/null | tail -1 | cut -d' ' -f2-)
+            echo "Atualização automática do Ubuntu, a última: ${ATUALIZACAO:-nenhuma no registro}"
 
             echo ""
             echo "== Banco"
