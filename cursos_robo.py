@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -626,6 +627,85 @@ def campo_em_foco(xml):
     return None
 
 
+# O login em etapas, como o do curso guardado 1 (13/12/2026, às 20:09): a 1ª tela pede a escolha de como entrar ("Continuar com
+# e-mail", "Continuar com WhatsApp" ou "Continuar com SMS"), a 2ª só o campo do e-mail e o Continuar, e a senha vem
+# numa tela seguinte. O robô só escolhe a entrada pelo e-mail, nunca o WhatsApp, o SMS, o Google ou outro login de
+# fora, nem o "Crie sua conta"; escreve o e-mail guardado, segue pelo Enter ou pelo botão da etapa (o rótulo inteiro,
+# nunca um "Continuar com ...") e escreve a senha guardada só no campo de senha. A tela que pede um código mandado por
+# e-mail ou SMS para o login para tudo, sem nada escrito: o código só o Rafael tem (DECISOES.md, Trabalho com o Claude).
+ETAPAS_DO_LOGIN = 4
+ESPERA_DA_ETAPA = 4
+ESCOLHAS_DO_EMAIL = ("continuar com e-mail", "continuar com email", "entrar com e-mail", "entrar com email")
+BOTOES_DA_ETAPA = ("continuar", "proximo", "avancar", "entrar", "acessar")
+PISTAS_DO_EMAIL = ("mail", "login", "usuario", "username")
+PALAVRAS_DO_CODIGO = ("codigo", "code", "token")
+PEDIU_O_CODIGO = "o site pediu um código para entrar (fica com o Rafael)"
+ID_DO_CHROME = "com.android.chrome:id/"
+
+
+def _texto_normal(texto):
+    """O texto sem acento, em minúsculas e com os espaços juntos, para comparar os rótulos da página."""
+    sem_acento = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode("ascii")
+    return " ".join(sem_acento.lower().split())
+
+
+def _centro_do_no(no):
+    """O centro do nó da leitura da tela, ou None sem as bordas."""
+    caixa = re.fullmatch(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", no.get("bounds", ""))
+    if not caixa:
+        return None
+    x1, y1, x2, y2 = map(int, caixa.groups())
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def etapa_do_login(xml):
+    """
+    A etapa do login em etapas que a tela mostra: ("escolha", o centro do "Continuar com e-mail"), ("email", o centro
+    do campo, o centro do botão da etapa ou None), ("senha", o centro do campo, o do botão ou None), ("codigo", None)
+    ou None, quando a tela não é uma etapa do login (também com o e-mail e a senha juntos, o caminho de sempre). Os
+    campos do próprio Chrome, como a barra de endereço, não contam.
+    """
+    try:
+        raiz = ET.fromstring(xml or "")
+    except ET.ParseError:
+        return None
+    emails, senhas, outros, palavras = [], [], [], set()
+    escolha = botao = None
+    for no in raiz.iter("node"):
+        centro = _centro_do_no(no)
+        if not centro or no.get("resource-id", "").startswith(ID_DO_CHROME):
+            continue
+        rotulo = _texto_normal(no.get("text") or no.get("content-desc") or "")
+        palavras.update(re.findall(r"[a-z]+", rotulo + " " + _texto_normal(no.get("hint", ""))))
+        if no.get("class", "").endswith("EditText"):
+            pistas = _texto_normal(" ".join(no.get(campo, "") for campo in ("resource-id", "hint", "text",
+                                                                              "content-desc")))
+            if no.get("password") == "true":
+                senhas.append(centro)
+            elif any(pista in pistas for pista in PISTAS_DO_EMAIL):
+                emails.append(centro)
+            else:
+                outros.append(centro)
+            continue
+        if no.get("clickable") != "true":
+            continue
+        if rotulo in ESCOLHAS_DO_EMAIL and escolha is None:
+            escolha = centro
+        elif rotulo in BOTOES_DA_ETAPA and botao is None:
+            botao = centro
+    if senhas and emails:
+        return None
+    if senhas:
+        return "senha", senhas[0], botao
+    if emails:
+        return "email", emails[0], botao
+    if outros and palavras & set(PALAVRAS_DO_CODIGO):
+        return "codigo", None
+    if escolha:
+        return "escolha", escolha
+    return None
+
+
 # As janelas que o próprio Chrome abre embaixo da página: a do gerenciador de senhas ("touch to fill"), que oferece a
 # senha salva quando um campo do login é tocado, e a de salvar a senha depois do login. Elas cobrem a página (a leitura
 # da tela não mostra os campos com ela aberta, no Motorola, em 23/11/2026) e saem pela tecla voltar, sem escolher nada.
@@ -788,16 +868,125 @@ def _fechar_o_documento_aberto(d, pausa, espera=ESPERA_DO_PDF):
     return tela, PDF_NAO_FECHOU
 
 
-def _saiu_do_login(d, pausa):
-    """Espera o site entrar, conferindo a página de 2 em 2 s. (saiu, a última tela lida)."""
+def _saiu_do_login(d, pausa, em_etapas=False):
+    """
+    Espera o site entrar, conferindo a página de 2 em 2 s. (saiu, a última tela lida). No login em etapas, a tela de
+    uma etapa também é login, e a que pede um código encerra a espera na hora.
+    """
     tela = ""
     for _ in range(ESPERA_DO_LOGIN // PASSO_DA_ESPERA):
         pausa(PASSO_DA_ESPERA)
         # A janela de salvar a senha cobre a página e esconde os campos: fechada antes, a leitura é a da página.
         tela = _fechar_a_folha_do_chrome(d, pausa)
-        if not campos_do_login(tela):
+        etapa = etapa_do_login(tela) if em_etapas else None
+        if etapa and etapa[0] == "codigo":
+            return False, tela
+        if not campos_do_login(tela) and not etapa:
             return True, tela
     return False, tela
+
+
+def _escrever_no_campo(d, escrever, pausa, onde, de_senha, valor):
+    """
+    Toca no campo (o lugar lido de novo antes de cada toque, porque o teclado sobe a página) e escreve o valor só com
+    o cursor nele, conferido: a senha nunca num campo que não é o de senha. onde dá o centro do campo pela tela lida.
+    (ok, o porquê).
+    """
+    # O toque no campo pode abrir a janela do gerenciador de senhas do Chrome, que cobre a página: ela é fechada, e o
+    # campo é tocado de novo quando o cursor não ficou nele.
+    for _ in range(2):
+        centro = onde(_fechar_a_folha_do_chrome(d, pausa))
+        if not centro:
+            return False, "a página de login mudou no meio"
+        d.click(*centro)
+        pausa(1)
+        foco = campo_em_foco(_fechar_a_folha_do_chrome(d, pausa))
+        if foco is not None and foco == de_senha:
+            escrever(d, valor)
+            return True, ""
+    return False, "o cursor não ficou no campo certo do login"
+
+
+def _campo_da_etapa(tipo):
+    """O centro do campo da etapa (email ou senha) na tela lida, ou None."""
+    def onde(tela):
+        etapa = etapa_do_login(tela)
+        return etapa[1] if etapa and etapa[0] == tipo else None
+    return onde
+
+
+def _pede_o_codigo(tela):
+    """A tela é a que pede um código para entrar?"""
+    etapa = etapa_do_login(tela)
+    return bool(etapa) and etapa[0] == "codigo"
+
+
+def _entrou(d, pausa, botao):
+    """
+    Depois da senha: o Enter e, se a página continuar no login, o botão da etapa. O código pedido depois da senha
+    também para tudo. (ok, o que dizer no log).
+    """
+    d.press("enter")
+    saiu, tela = _saiu_do_login(d, pausa, em_etapas=True)
+    if not saiu and botao and not _pede_o_codigo(tela):
+        d.click(*botao)
+        saiu, tela = _saiu_do_login(d, pausa, em_etapas=True)
+    if not saiu and _pede_o_codigo(tela):
+        return False, PEDIU_O_CODIGO
+    if not saiu:
+        return False, "o login não passou (a página de login continua)"
+    # A janela de salvar a senha, que o Chrome abre depois do login, sai sem escolher nada.
+    _fechar_a_folha_do_chrome(d, pausa)
+    return True, "login feito em etapas"
+
+
+def _entrar_em_etapas(d, escrever, pausa, acesso, tela):
+    """
+    O login em etapas (ETAPAS_DO_LOGIN): a escolha do e-mail, o e-mail e o Continuar, e a senha. A tela que pede um
+    código para tudo, sem nada escrito nela. (ok, o que dizer no log). A tela em que o login parou fica nos casos,
+    para o Claude ver o porquê (casos_robo, cifrada no exportar).
+    """
+    ok, porque = _as_etapas_do_login(d, escrever, pausa, acesso, tela)
+    if not ok:
+        guardar_o_caso(d, porque, "login não feito", "entrar no curso")
+    return ok, porque
+
+
+def _as_etapas_do_login(d, escrever, pausa, acesso, tela):
+    """Cada etapa do login em etapas, uma tela por vez (_entrar_em_etapas). (ok, o que dizer no log)."""
+    email_escrito = False
+    for _ in range(ETAPAS_DO_LOGIN):
+        juntos = campos_do_login(tela)
+        if email_escrito and juntos:
+            # O e-mail ficou na tela, com a senha embaixo: só a senha.
+            ok, porque = _escrever_no_campo(d, escrever, pausa, lambda t: (campos_do_login(t) or (None, None))[1],
+                                            True, acesso["senha"])
+            return _entrou(d, pausa, None) if ok else (False, porque)
+        etapa = etapa_do_login(tela)
+        if not etapa:
+            return False, "o login em etapas parou numa tela que não é de login"
+        if etapa[0] == "codigo":
+            return False, PEDIU_O_CODIGO
+        if etapa[0] == "senha":
+            ok, porque = _escrever_no_campo(d, escrever, pausa, _campo_da_etapa("senha"), True, acesso["senha"])
+            return _entrou(d, pausa, etapa[2]) if ok else (False, porque)
+        if etapa[0] == "escolha":
+            d.click(*etapa[1])
+        else:
+            if email_escrito:
+                return False, "o site pediu o e-mail de novo"
+            ok, porque = _escrever_no_campo(d, escrever, pausa, _campo_da_etapa("email"), False, acesso["email"])
+            if not ok:
+                return False, porque
+            email_escrito = True
+            d.press("enter")
+            pausa(ESPERA_DA_ETAPA)
+            ainda = etapa_do_login(_fechar_a_folha_do_chrome(d, pausa))
+            if ainda and ainda[0] == "email" and ainda[2]:
+                d.click(*ainda[2])
+        pausa(ESPERA_DA_ETAPA)
+        tela = _fechar_a_folha_do_chrome(d, pausa)
+    return False, f"o login em etapas passou de {ETAPAS_DO_LOGIN} telas"
 
 
 def entrar_no_curso(d, escrever, achar, pausa=time.sleep, numero=None):
@@ -806,7 +995,9 @@ def entrar_no_curso(d, escrever, achar, pausa=time.sleep, numero=None):
     se a página continuar, o botão Entrar). escrever e achar são os do explorar. (ok, o que dizer no log).
     Com o número, o login e a senha são os do curso N da lista dos guardados para depois (abrir_o_curso).
     O teclado aberto sobe a página: o lugar de cada campo é lido de novo antes do toque, e cada texto só
-    vai ao campo dele, conferido pelo cursor (a senha nunca num campo que não é o de senha).
+    vai ao campo dele, conferido pelo cursor (a senha nunca num campo que não é o de senha). O login em
+    etapas, como o do curso guardado 1 (a escolha do e-mail, o e-mail e a senha em telas seguidas), vai pelo
+    _entrar_em_etapas.
     """
     if numero is None:
         acesso = acesso_do_curso()
@@ -817,7 +1008,10 @@ def entrar_no_curso(d, escrever, achar, pausa=time.sleep, numero=None):
         acesso = {"email": curso.get("login"), "senha": curso.get("senha")}
         if not acesso["email"] or not acesso["senha"]:
             return False, f"sem o login do curso {numero} na lista dos guardados ({total} guardado(s))"
-    if not campos_do_login(_fechar_a_folha_do_chrome(d, pausa)):
+    tela = _fechar_a_folha_do_chrome(d, pausa)
+    if not campos_do_login(tela):
+        if etapa_do_login(tela):
+            return _entrar_em_etapas(d, escrever, pausa, acesso, tela)
         return False, "a tela não é a de login do curso"
     for indice, valor in enumerate((acesso["email"], acesso["senha"])):
         # O toque no campo pode abrir a janela do gerenciador de senhas do Chrome, que cobre a página: ela é fechada,

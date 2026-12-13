@@ -446,6 +446,162 @@ def test_entrar_no_curso_nunca_escreve_a_senha_fora_do_campo_de_senha(bm):
     assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": ""} and celular.teclas == []
 
 
+# O login em etapas, na forma das telas do curso guardado 1 no Motorola (13/12/2026, às 20:09), com o endereço inventado.
+BARRA_DO_CHROME = ('<node class="android.widget.EditText" resource-id="com.android.chrome:id/url_bar" '
+                   'text="plataforma.exemplo/signin" password="false" focused="false" clickable="true" '
+                   'bounds="[211,120][691,267]" />')
+CRIE_SUA_CONTA = ('<node class="android.view.View" text="" content-desc="Crie sua conta" clickable="true" '
+                  'bounds="[693,1359][942,1403]" />')
+OPCOES_DO_LOGIN = {"Continuar com e-mail": (131, 849, 950, 957), "Continuar com WhatsApp": (131, 986, 950, 1096),
+                   "Continuar com SMS": (131, 1122, 950, 1230)}
+
+
+def _tela_da_escolha(opcoes=OPCOES_DO_LOGIN):
+    botoes = "".join(f'<node class="android.view.View" text="" content-desc="{rotulo}" clickable="true" '
+                     f'bounds="[{x1},{y1}][{x2},{y2}]" /><node class="android.widget.Button" text="{rotulo}" '
+                     f'clickable="true" bounds="[{x1},{y1}][{x2},{y2}]" />'
+                     for rotulo, (x1, y1, x2, y2) in opcoes.items())
+    return (f'<hierarchy><node class="android.widget.TextView" text="Faça seu login" bounds="[343,666][735,731]" />'
+            f'{botoes}{CRIE_SUA_CONTA}{BARRA_DO_CHROME}</hierarchy>')
+
+
+def _tela_do_campo(campo, foco, botao="Continuar", aviso=""):
+    senha = str(campo == "password").lower()
+    return (f'<hierarchy><node class="android.widget.TextView" text="Faça seu login{aviso}" '
+            f'bounds="[246,744][832,802]" /><node class="android.widget.EditText" resource-id="{campo}" text="" '
+            f'password="{senha}" focused="{str(foco).lower()}" clickable="true" bounds="[131,907][950,1015]" />'
+            f'<node class="android.widget.Button" text="{botao}" clickable="true" bounds="[131,1054][950,1162]" />'
+            f'{CRIE_SUA_CONTA}{BARRA_DO_CHROME}</hierarchy>')
+
+
+class LoginEmEtapas:
+    """
+    O Chrome de mentira no login em etapas (o do curso guardado 1): a escolha de como entrar, o e-mail com o Continuar e a
+    senha.
+    O e-mail certo leva à senha (ou à tela do código, com pede_codigo), pelo Enter ou só pelo Continuar
+    (continuar_pelo_botao); a senha certa entra.
+    """
+
+    def __init__(self, continuar_pelo_botao=False, pede_codigo=False, volta_ao_email=False,
+                 codigo_depois_da_senha=False):
+        self.tela, self.foco, self.toques, self.teclas = "escolha", False, [], []
+        self.campos = {"email": "", "senha": ""}
+        self.continuar_pelo_botao, self.pede_codigo, self.volta_ao_email = (continuar_pelo_botao, pede_codigo,
+                                                                            volta_ao_email)
+        self.codigo_depois_da_senha = codigo_depois_da_senha
+
+    def dump_hierarchy(self):
+        if self.tela == "escolha":
+            return _tela_da_escolha()
+        if self.tela == "email":
+            return _tela_do_campo("email", self.foco)
+        if self.tela == "senha":
+            return _tela_do_campo("password", self.foco, botao="Entrar")
+        if self.tela == "codigo":
+            return _tela_do_campo("otp", self.foco, aviso=". Digite o código que enviamos")
+        return TELA_DO_CURSO
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        if self.tela == "escolha" and 849 <= y <= 957:
+            self.tela, self.foco = "email", False
+        elif self.tela in ("email", "senha", "codigo") and 907 <= y <= 1015:
+            self.foco = True
+        elif self.tela == "email" and 1054 <= y <= 1162:
+            self._seguir_do_email()
+
+    def escrever(self, texto):
+        if self.foco and self.tela in ("email", "senha"):
+            self.campos[self.tela] = texto
+
+    def _seguir_do_email(self):
+        if self.campos["email"] == EMAIL_DO_TESTE:
+            if self.volta_ao_email:
+                self.campos["email"] = ""
+            else:
+                self.tela = "codigo" if self.pede_codigo else "senha"
+            self.foco = False
+
+    def press(self, tecla):
+        self.teclas.append(tecla)
+        if tecla != "enter":
+            return
+        if self.tela == "email" and not self.continuar_pelo_botao:
+            self._seguir_do_email()
+        elif self.tela == "senha" and self.campos["senha"] == SENHA_DO_TESTE:
+            self.tela = "codigo" if self.codigo_depois_da_senha else "dentro"
+
+
+def test_etapa_do_login_reconhece_cada_tela_do_login_em_etapas():
+    assert cursos_robo.etapa_do_login(_tela_da_escolha()) == ("escolha", (540, 903))
+    assert cursos_robo.etapa_do_login(_tela_do_campo("email", False)) == ("email", (540, 961), (540, 1108))
+    assert cursos_robo.etapa_do_login(_tela_do_campo("password", True, botao="Entrar")) == (
+        "senha", (540, 961), (540, 1108))
+    assert cursos_robo.etapa_do_login(_tela_do_campo("otp", False, aviso=". Digite o código que enviamos")) == (
+        "codigo", None)
+    # Só a entrada pelo e-mail: sem ela, nem o WhatsApp, nem o SMS, nem o Google.
+    sem_email = {"Continuar com WhatsApp": (131, 986, 950, 1096), "Continuar com Google": (131, 1122, 950, 1230)}
+    assert cursos_robo.etapa_do_login(_tela_da_escolha(sem_email)) is None
+    # O e-mail e a senha juntos vão pelo caminho de sempre; a página do curso, a barra do Chrome sozinha e a leitura
+    # quebrada não são etapa nenhuma.
+    assert cursos_robo.etapa_do_login(TELA_DO_LOGIN.replace('text=""', 'text="" resource-id="email"', 1)) is None
+    assert cursos_robo.etapa_do_login(TELA_DO_CURSO) is None
+    assert cursos_robo.etapa_do_login(f"<hierarchy>{BARRA_DO_CHROME}</hierarchy>") is None
+    assert cursos_robo.etapa_do_login("<quebrado") is None
+
+
+def test_entrar_no_curso_em_etapas_escolhe_o_email_e_escreve_a_senha_so_no_campo_dela(bm, monkeypatch):
+    # 13/12/2026, às 20:09: o curso guardado 1 abriu na escolha de como entrar, e o login parou ("a tela não
+    # é a de login do curso"), porque só entrava com o e-mail e a senha na mesma tela.
+    _guardar_a_lista({"nome": "Curso", "link": "https://plataforma.exemplo", "login": EMAIL_DO_TESTE,
+                      "senha": SENHA_DO_TESTE})
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda *a: casos.append(a))
+    escrever = lambda d, texto: d.escrever(texto)
+    nada = lambda tela, alvo: None
+    celular = LoginEmEtapas()
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
+        True, "login feito em etapas")
+    # O login que deu certo não guarda caso nenhum.
+    assert casos == []
+    assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE} and celular.tela == "dentro"
+    # Nenhum toque no WhatsApp, no SMS ou no "Crie sua conta".
+    assert all(not (986 <= y <= 1230) and not (1359 <= y <= 1403) for _x, y in celular.toques)
+    # O Enter do e-mail não seguiu: o Continuar da etapa é tocado.
+    celular = LoginEmEtapas(continuar_pelo_botao=True)
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
+        True, "login feito em etapas")
+    assert (540, 1108) in celular.toques
+
+
+def test_entrar_no_curso_em_etapas_para_no_codigo_sem_escrever_a_senha(bm, monkeypatch):
+    _guardar_a_lista({"nome": "Curso", "link": "https://plataforma.exemplo", "login": EMAIL_DO_TESTE,
+                      "senha": SENHA_DO_TESTE})
+    # A tela em que o login parou vai aos casos, para o Claude ver o porquê.
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, motivo, resultado, passo: casos.append(
+        (motivo, resultado, passo)))
+    escrever = lambda d, texto: d.escrever(texto)
+    nada = lambda tela, alvo: None
+    celular = LoginEmEtapas(pede_codigo=True)
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
+        False, cursos_robo.PEDIU_O_CODIGO)
+    assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": ""} and celular.tela == "codigo"
+    assert casos == [(cursos_robo.PEDIU_O_CODIGO, "login não feito", "entrar no curso")]
+    # O site que pede o e-mail de novo também para, sem a senha escrita.
+    celular = LoginEmEtapas(volta_ao_email=True)
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
+        False, "o site pediu o e-mail de novo")
+    assert celular.campos["senha"] == ""
+    # O código pedido depois da senha também para tudo, sem tocar em mais nada na tela dele.
+    celular = LoginEmEtapas(codigo_depois_da_senha=True)
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
+        False, cursos_robo.PEDIU_O_CODIGO)
+    tela_do_codigo = celular.teclas.index("enter", celular.teclas.index("enter") + 1)
+    assert celular.tela == "codigo" and celular.teclas[tela_do_codigo + 1:] == []
+    assert celular.toques[-1] == (540, 961)
+
+
 # A página de uma aula, na forma que o Chrome do Motorola mostra (22/11/2026), com nomes e endereço inventados.
 TELA_DA_AULA = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <hierarchy rotation="0">
