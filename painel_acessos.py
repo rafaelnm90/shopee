@@ -14,6 +14,9 @@ copiar e senha escondida):
 - Curso que o robô grava (P288 3): o link, o login e a senha do curso, que o Rafael
   manda ao Claude na conversa (pedido dele, 22/11) e o Claude guarda por aqui; o robô
   usa para entrar no curso no Chrome do celular quando precisar.
+- Próximo curso (o de Instagram e divulgação, recados dele de 13/12): o link, o login
+  (e-mail ou usuário) e a senha, pelo botão Editar Próximo Curso ✏️ ou pelo Claude, num
+  lugar à parte, porque o de cima ainda serve ao curso de agora até ele acabar.
 Os dados são do Rafael e vêm pelo próprio bot (botões Editar) ou, cifrados com a
 chave do servidor, pelo Claude (avisar.yml, acao=acesso: `guardar`), na chave
 "acessos_servidor" das configurações: o repositório é público, então nada disso
@@ -53,9 +56,12 @@ LIMITE_DO_ONDE = 500
 PARECE_A_SENHA = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}=")
 # O que cada serviço guarda: os campos dos botões Editar, os únicos que o guardar aceita.
 CAMPOS = {"tailscale": ("email",), "oracle": ("conta", "email", "senha"), "backup": ("onde",),
-          "curso": ("link", "email", "senha")}
+          "curso": ("link", "email", "senha"), "proximo_curso": ("link", "login", "senha")}
 NOMES = {"tailscale": "a conta do Tailscale", "oracle": "o acesso da Oracle",
-         "backup": "onde está a senha da cópia do backup", "curso": "o acesso do curso que o robô grava"}
+         "backup": "onde está a senha da cópia do backup", "curso": "o acesso do curso que o robô grava",
+         "proximo_curso": "o acesso do próximo curso"}
+EDITAR_PROXIMO = "Editar Próximo Curso ✏️"
+LIMITE_DO_LOGIN = 200
 # O curso ainda não tem botão Editar: o Rafael manda o acesso ao Claude, que guarda pelo guardar.
 SEM_O_CURSO = "<i>não cadastrado (mande ao Claude na conversa)</i>"
 # Tratado no bot_mestre, junto do botão Opções do Servidor ⚙️, dono daquele teclado.
@@ -78,6 +84,9 @@ class AcessosFluxo(StatesGroup):
     aguardando_oracle_email = State()
     aguardando_oracle_senha = State()
     aguardando_backup_onde = State()
+    aguardando_proximo_link = State()
+    aguardando_proximo_login = State()
+    aguardando_proximo_senha = State()
 
 
 # --- Dados ---
@@ -114,12 +123,21 @@ def parece_email(texto):
     return bool(usuario and arroba and "." in dominio and " " not in texto)
 
 
+def link_do_site(texto):
+    """O endereço do site como o Rafael escreve (com ou sem o https://), ou "" se não parece um."""
+    texto = (texto or "").strip()
+    if texto and not re.match(r"https?://", texto, re.I):
+        texto = "https://" + texto
+    return texto if re.fullmatch(r"https?://[^\s/]+\.[^\s]+", texto) else ""
+
+
 # --- Painel ---
 
 def teclado_painel():
     return montar_teclado([
         [KeyboardButton(text="Editar Tailscale ✏️"), KeyboardButton(text="Editar Oracle ✏️")],
         [KeyboardButton(text=EDITAR_BACKUP)],
+        [KeyboardButton(text=EDITAR_PROXIMO)],
         [KeyboardButton(text=VOLTAR)],
     ])
 
@@ -148,6 +166,11 @@ def texto_painel(acessos):
     login_do_curso = f"<code>{html.escape(curso['email'])}</code>" if curso.get("email") else SEM_O_CURSO
     senha_do_curso = (f"<tg-spoiler>{html.escape(curso['senha'])}</tg-spoiler>" if curso.get("senha")
                       else SEM_O_CURSO.replace("cadastrado", "cadastrada"))
+    proximo = acessos["proximo_curso"]
+    sem_o_proximo = f"<i>não cadastrado (toque em {EDITAR_PROXIMO})</i>"
+    link_do_proximo = texto_do_onde(proximo["link"]) if proximo.get("link") else sem_o_proximo
+    senha_do_proximo = (f"<tg-spoiler>{html.escape(proximo['senha'])}</tg-spoiler>" if proximo.get("senha")
+                        else sem_o_proximo.replace("cadastrado", "cadastrada"))
     return (
         "🔐 <b>Acessos do Servidor (Privado)</b>\n\n"
         "🌐 <b>Tailscale (rede privada do celular):</b>\n"
@@ -166,6 +189,10 @@ def texto_painel(acessos):
         f"🔗 <b>Link:</b> {link_do_curso}\n"
         f"👤 <b>Login:</b> {login_do_curso}\n"
         f"🔑 <b>Senha:</b> {senha_do_curso}\n\n"
+        "📚 <b>Próximo curso (o de Instagram e divulgação, depois deste):</b>\n"
+        f"🔗 <b>Link:</b> {link_do_proximo}\n"
+        f"👤 <b>Login:</b> {_copiavel(proximo.get('login'), EDITAR_PROXIMO)}\n"
+        f"🔑 <b>Senha:</b> {senha_do_proximo}\n\n"
         "<i>(Toque na senha para revelá-la ou nos logins para copiar)</i>"
     )
 
@@ -223,6 +250,20 @@ async def pedir_backup(message: types.Message, state: FSMContext):
         "para você achar a senha mesmo com o servidor fora do ar.</i>",
         parse_mode="HTML", reply_markup=teclado_pergunta(bool(onde_esta_a_senha())))
     await state.set_state(AcessosFluxo.aguardando_backup_onde)
+
+
+@router.message(F.text == EDITAR_PROXIMO, StateFilter("*"))
+async def pedir_proximo_link(message: types.Message, state: FSMContext):
+    if not _admin(message): return
+    atual = ler_acessos()["proximo_curso"].get("link")
+    await state.clear()
+    await message.answer(
+        "📚 <b>Próximo curso (1 de 3):</b> qual é o <b>link do site</b> do curso (a página onde você "
+        "entra nele)?\n\n"
+        "<i>Fica guardado à parte, sem mexer no curso de agora, e o robô só usa quando este curso acabar. "
+        "Nada é gravado antes da última pergunta: Cancelar ❌ não muda nada.</i>",
+        parse_mode="HTML", reply_markup=teclado_pergunta(bool(atual)))
+    await state.set_state(AcessosFluxo.aguardando_proximo_link)
 
 
 # --- Respostas dentro de cada edição ---
@@ -326,6 +367,65 @@ async def salvar_backup(message: types.Message, state: FSMContext):
     await mostrar_painel(message, state)
 
 
+@router.message(AcessosFluxo.aguardando_proximo_link)
+async def receber_proximo_link(message: types.Message, state: FSMContext):
+    if not _admin(message): return
+    if message.text != MANTER:
+        link = link_do_site(message.text)
+        if not link:
+            await message.answer("⚠️ Envie o link do site do curso (ex.: <code>https://plataforma.com.br</code>).",
+                                 parse_mode="HTML")
+            return
+        await state.update_data(link=link)
+    atual = ler_acessos()["proximo_curso"].get("login")
+    await message.answer("📚 <b>Próximo curso (2 de 3):</b> qual é o <b>login</b> (o e-mail ou o usuário com que "
+                         "você entra)?", parse_mode="HTML", reply_markup=teclado_pergunta(bool(atual)))
+    await state.set_state(AcessosFluxo.aguardando_proximo_login)
+
+
+@router.message(AcessosFluxo.aguardando_proximo_login)
+async def receber_proximo_login(message: types.Message, state: FSMContext):
+    if not _admin(message): return
+    texto = (message.text or "").strip()
+    if texto != MANTER:
+        if not texto or len(texto) > LIMITE_DO_LOGIN or "\n" in texto:
+            await message.answer(f"⚠️ Envie o login numa linha só (até {LIMITE_DO_LOGIN} caracteres).")
+            return
+        await state.update_data(login=texto)
+    atual = ler_acessos()["proximo_curso"].get("senha")
+    await message.answer(
+        "📚 <b>Próximo curso (3 de 3):</b> qual é a <b>senha</b>?\n\n"
+        "<i>Assim que eu guardar, apago a sua mensagem com a senha desta conversa. "
+        "Ela aparece só aqui, escondida, no Acessos do Servidor 🔐.</i>",
+        parse_mode="HTML", reply_markup=teclado_pergunta(bool(atual)))
+    await state.set_state(AcessosFluxo.aguardando_proximo_senha)
+
+
+@router.message(AcessosFluxo.aguardando_proximo_senha)
+async def salvar_proximo(message: types.Message, state: FSMContext):
+    if not _admin(message): return
+    texto = message.text or ""
+    if not texto.strip():
+        await message.answer("⚠️ Envie a senha em texto.")
+        return
+    campos = {chave: valor for chave, valor in (await state.get_data()).items() if chave in ("link", "login")}
+    if texto != MANTER:
+        campos["senha"] = texto
+        try:
+            await message.delete()
+            apagada = "Apaguei a sua mensagem com a senha."
+        except Exception as e:
+            logger.warning(f"⚠️ Acessos: não consegui apagar a mensagem da senha ({type(e).__name__}).")
+            apagada = "⚠️ Não consegui apagar a sua mensagem com a senha: apague-a você, por favor."
+    else:
+        apagada = ""
+    if campos:
+        salvar_servico("proximo_curso", campos)
+    logger.info("✅ Acessos: acesso do próximo curso atualizado.")
+    await message.answer(f"✅ Acesso do próximo curso guardado. {apagada}".strip())
+    await mostrar_painel(message, state)
+
+
 # --- Linha de comando (avisar.yml, acao=acesso; o cifrar roda no ambiente do Claude) ---
 
 class Recusado(Exception):
@@ -360,8 +460,16 @@ def guardar_cifrado(texto_cifrado, valor_chave):
             raise Recusado("o link do curso não vale")
         if servico == "curso" and "email" in campos and not parece_email(campos["email"]):
             raise Recusado("o login do curso não vale")
+        if servico == "proximo_curso" and "link" in campos and not link_do_site(campos["link"]):
+            raise Recusado("o link do próximo curso não vale")
+        if servico == "proximo_curso" and "login" in campos and (len(campos["login"].strip()) > LIMITE_DO_LOGIN
+                                                                  or "\n" in campos["login"].strip()):
+            raise Recusado("o login do próximo curso não vale")
     for servico, campos in dados.items():
-        salvar_servico(servico, {campo: valor.strip() for campo, valor in campos.items()})
+        limpos = {campo: valor.strip() for campo, valor in campos.items()}
+        if servico == "proximo_curso" and "link" in limpos:
+            limpos["link"] = link_do_site(limpos["link"])
+        salvar_servico(servico, limpos)
     return list(dados)
 
 

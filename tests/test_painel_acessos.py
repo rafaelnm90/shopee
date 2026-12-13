@@ -45,11 +45,13 @@ def test_painel_vazio_mostra_os_sites_e_o_que_falta_cadastrar(bm, Msg, Est):
     assert "https://login.tailscale.com/" in texto and "Sign in with Google" in texto
     assert "a da sua conta Google" in texto
     assert "https://cloud.oracle.com/" in texto and "Nome da conta na nuvem" in texto
-    assert "Onde está a senha" in texto and texto.count("não cadastrad") == 8
+    assert "Onde está a senha" in texto and texto.count("não cadastrad") == 11
     assert "Curso que o robô grava" in texto and texto.count("mande ao Claude na conversa") == 3
+    assert "Próximo curso" in texto and texto.count(f"toque em {ac.EDITAR_PROXIMO}") == 3
     assert rodar(est.get_state()) == ac.AcessosFluxo.menu.state
     teclado = _textos(ac.teclado_painel())
     assert "Editar Tailscale ✏️" in teclado and "Editar Oracle ✏️" in teclado and ac.EDITAR_BACKUP in teclado
+    assert ac.EDITAR_PROXIMO in teclado
 
 
 def test_tailscale_guarda_so_a_conta_google(bm, Msg, Est):
@@ -157,14 +159,18 @@ def test_mensagem_que_nao_pode_ser_apagada_pede_para_apagar_na_mao(bm, Msg, Est)
 def test_so_o_admin_ve_e_edita(bm, Msg, Est):
     ac = _ac(bm)
     for handler, texto in ((ac.painel_handler, "Acessos do Servidor 🔐"), (ac.pedir_tailscale, "Editar Tailscale ✏️"),
-                           (ac.pedir_oracle_conta, "Editar Oracle ✏️"), (ac.pedir_backup, ac.EDITAR_BACKUP)):
+                           (ac.pedir_oracle_conta, "Editar Oracle ✏️"), (ac.pedir_backup, ac.EDITAR_BACKUP),
+                           (ac.pedir_proximo_link, ac.EDITAR_PROXIMO)):
         msg = Msg(texto, user_id=123)
         rodar(handler(msg, Est()))
         assert msg.saidas == [], texto
     est = Est(dados={"conta": "x", "email": "rafa@exemplo.com"}, estado=ac.AcessosFluxo.aguardando_oracle_senha)
     rodar(ac.salvar_oracle(Msg("senha-de-teste", user_id=123), est))
     rodar(ac.salvar_backup(Msg("https://exemplo.com/outro", user_id=123), Est(estado=ac.AcessosFluxo.aguardando_backup_onde)))
+    est = Est(dados={"link": "https://curso.exemplo.com", "login": "aluno"}, estado=ac.AcessosFluxo.aguardando_proximo_senha)
+    rodar(ac.salvar_proximo(Msg("senha-de-teste", user_id=123), est))
     assert ac.ler_acessos()["oracle"] == {} and ac.ler_acessos()["backup"] == {}
+    assert ac.ler_acessos()["proximo_curso"] == {}
 
 
 def test_botoes_vem_antes_das_respostas_de_texto(bm):
@@ -172,8 +178,9 @@ def test_botoes_vem_antes_das_respostas_de_texto(bm):
     # tem de abrir o botão, e não ser gravado como e-mail ou senha.
     ac = _ac(bm)
     ordem = [h.callback.__name__ for h in ac.router.message.handlers]
-    botoes = ("painel_handler", "pedir_tailscale", "pedir_oracle_conta", "pedir_backup")
-    respostas = ("salvar_tailscale", "receber_oracle_conta", "receber_oracle_email", "salvar_oracle", "salvar_backup")
+    botoes = ("painel_handler", "pedir_tailscale", "pedir_oracle_conta", "pedir_backup", "pedir_proximo_link")
+    respostas = ("salvar_tailscale", "receber_oracle_conta", "receber_oracle_email", "salvar_oracle", "salvar_backup",
+                 "receber_proximo_link", "receber_proximo_login", "salvar_proximo")
     assert max(ordem.index(b) for b in botoes) < min(ordem.index(r) for r in respostas)
 
 
@@ -245,7 +252,7 @@ def test_guardar_cifrado_grava_so_os_campos_dos_botoes(bm):
             pass
         else:
             raise AssertionError(dados)
-    assert ac.ler_acessos() == {"tailscale": {}, "oracle": {}, "backup": {"onde": LINK}, "curso": {}}
+    assert ac.ler_acessos() == {"tailscale": {}, "oracle": {}, "backup": {"onde": LINK}, "curso": {}, "proximo_curso": {}}
 
 
 def test_guardar_cifrado_guarda_o_acesso_do_curso_e_o_painel_esconde_a_senha(bm):
@@ -308,3 +315,83 @@ def test_cifrar_usa_a_chave_do_ambiente_do_claude(bm, monkeypatch, capsys, tmp_p
     cifrado = capsys.readouterr().out.strip()
     assert LINK not in cifrado and json.loads(Fernet(chave).decrypt(cifrado.encode())) == {"backup": {"onde": LINK}}
     assert ac.main(["outra", "x"]) == 2
+
+
+# --- O próximo curso (o de Instagram e divulgação, recados do Rafael de 13/12) ---
+
+def _cadastrar_proximo(ac, Msg, Est, link="plataforma.exemplo.com/entrar", login="aluno.rafa", senha="senha-de-teste"):
+    est = Est()
+    rodar(ac.pedir_proximo_link(Msg(ac.EDITAR_PROXIMO), est))
+    rodar(ac.receber_proximo_link(Msg(link), est))
+    rodar(ac.receber_proximo_login(Msg(login), est))
+    msg = Msg(senha)
+    rodar(ac.salvar_proximo(msg, est))
+    return msg, est
+
+
+def test_proximo_curso_guarda_os_tres_campos_a_parte_e_apaga_a_mensagem_da_senha(bm, Msg, Est, caplog):
+    caplog.set_level(logging.DEBUG)
+    ac, chave = _ac(bm), Fernet.generate_key()
+    curso = {"link": "https://curso.exemplo.com/m/courses", "email": "aluno@exemplo.com", "senha": "senha do curso"}
+    ac.guardar_cifrado(ac.cifrar({"curso": curso}, chave), chave)
+    msg, est = _cadastrar_proximo(ac, Msg, Est, senha="a<b&c")
+    # O link sem o https:// ganha o https://, e o login pode ser um usuário, não só e-mail.
+    assert ac.ler_acessos()["proximo_curso"] == {"link": "https://plataforma.exemplo.com/entrar",
+                                                 "login": "aluno.rafa", "senha": "a<b&c"}
+    assert ac.ler_acessos()["curso"] == curso                         # o curso de agora fica como estava
+    assert msg.apagada and "Apaguei a sua mensagem" in msg.saidas[0]
+    painel = msg.saidas[-1]
+    assert '<a href="https://plataforma.exemplo.com/entrar">' in painel
+    assert "<code>aluno.rafa</code>" in painel and "<tg-spoiler>a&lt;b&amp;c</tg-spoiler>" in painel
+    assert rodar(est.get_data()) == {} and rodar(est.get_state()) == ac.AcessosFluxo.menu.state
+    assert "a<b&c" not in caplog.text and "aluno.rafa" not in caplog.text and "plataforma.exemplo" not in caplog.text
+
+
+def test_proximo_curso_link_que_nao_e_site_pede_de_novo_e_cancelar_nao_grava(bm, Msg, Est):
+    ac, est = _ac(bm), Est()
+    msg = Msg(ac.EDITAR_PROXIMO)
+    rodar(ac.pedir_proximo_link(msg, est))
+    assert "1 de 3" in msg.saidas[0] and "curso de agora" in msg.saidas[0]
+    for texto in ("curso de instagram", "https://semponto"):
+        msg = Msg(texto)
+        rodar(ac.receber_proximo_link(msg, est))
+        assert "⚠️" in msg.saidas[0] and rodar(est.get_state()) == ac.AcessosFluxo.aguardando_proximo_link.state
+    rodar(ac.receber_proximo_link(Msg("https://plataforma.exemplo.com"), est))
+    msg = Msg("login\ncom duas linhas")
+    rodar(ac.receber_proximo_login(msg, est))
+    assert "⚠️" in msg.saidas[0] and rodar(est.get_state()) == ac.AcessosFluxo.aguardando_proximo_login.state
+    rodar(ac.receber_proximo_login(Msg("aluno@exemplo.com"), est))
+    msg = Msg("Cancelar ❌")
+    rodar(bm.cancelar_fluxo_global(msg, est))
+    assert "Nada foi alterado" in msg.saidas[0] and ac.ler_acessos()["proximo_curso"] == {}
+
+
+def test_proximo_curso_manter_troca_so_a_senha(bm, Msg, Est):
+    ac = _ac(bm)
+    _cadastrar_proximo(ac, Msg, Est)
+    est = Est()
+    rodar(ac.pedir_proximo_link(Msg(ac.EDITAR_PROXIMO), est))
+    rodar(ac.receber_proximo_link(Msg(ac.MANTER), est))
+    rodar(ac.receber_proximo_login(Msg(ac.MANTER), est))
+    rodar(ac.salvar_proximo(Msg("outra-senha"), est))
+    assert ac.ler_acessos()["proximo_curso"] == {"link": "https://plataforma.exemplo.com/entrar",
+                                                 "login": "aluno.rafa", "senha": "outra-senha"}
+
+
+def test_guardar_cifrado_guarda_o_proximo_curso_pelo_claude(bm):
+    ac, chave = _ac(bm), Fernet.generate_key()
+    dados = {"proximo_curso": {"link": " plataforma.exemplo.com ", "login": "aluno", "senha": "senha"}}
+    assert ac.guardar_cifrado(ac.cifrar(dados, chave), chave) == ["proximo_curso"]
+    assert ac.ler_acessos()["proximo_curso"] == {"link": "https://plataforma.exemplo.com", "login": "aluno",
+                                                 "senha": "senha"}
+    assert ac.texto_da_confirmacao(["proximo_curso"]).startswith("🔐 Guardei o acesso do próximo curso")
+    for ruim in ({"proximo_curso": {"link": "não é site"}}, {"proximo_curso": {"login": "a\nb"}},
+                 {"proximo_curso": {"email": "aluno@exemplo.com"}}):
+        try:
+            ac.guardar_cifrado(ac.cifrar(ruim, chave), chave)
+        except ac.Recusado:
+            pass
+        else:
+            raise AssertionError(ruim)
+    assert ac.ler_acessos()["proximo_curso"]["link"] == "https://plataforma.exemplo.com"
+
