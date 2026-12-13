@@ -209,6 +209,29 @@ def sem_ia_de_verdade(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def sem_telegram_de_verdade(monkeypatch):
+    """
+    Os testes rodam sem rede: a chamada ao Bot API pelo urllib (o aviso no privado do Rafael, do avisar_rafael) que o
+    teste não pôs no lugar falha na hora, em vez de tentar o Telegram com o token falso, e o teste falha no fim,
+    dizendo qual aviso ficou sem a sua versão de mentira (ex.: a fixture avisos).
+    """
+    import urllib.request
+    original = urllib.request.urlopen
+    tentativas = []
+
+    def urlopen(pedido, *args, **kwargs):
+        endereco = pedido.full_url if isinstance(pedido, urllib.request.Request) else str(pedido)
+        if "api.telegram.org" in endereco:
+            tentativas.append(endereco.rsplit("/", 1)[-1])
+            raise ConnectionRefusedError("os testes não falam com o Telegram de verdade")
+        return original(pedido, *args, **kwargs)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    yield
+    assert not tentativas, f"o teste tentou o Telegram de verdade ({', '.join(tentativas)}): ponha o aviso no lugar"
+
+
+@pytest.fixture(autouse=True)
 def sem_consulta_de_produto_de_verdade(monkeypatch):
     """
     Os testes rodam sem rede: a consulta de um anúncio à API de afiliado (a nota e os vendidos do post do canal,
