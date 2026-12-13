@@ -1453,7 +1453,40 @@ def test_explorar_abre_o_curso_e_entra_pelo_acesso_guardado(monkeypatch):
     assert ps.fazer_passo(object(), "abrir", "curso") == (True, "curso aberto")
     assert ps.fazer_passo(object(), "entrar", "curso") == (True, "login feito")
     assert chamados == ["abrir", (ps.escrever, ps.achar)]
-    assert ps.fazer_passo(object(), "entrar", "shopee") == (False, "entrar só entra no curso (entrar:curso)")
+    assert ps.fazer_passo(object(), "entrar", "shopee") == (
+        False, "entrar só entra no curso (entrar:curso ou entrar:curso:N)")
+
+
+def test_explorar_abre_um_curso_da_lista_dos_guardados_e_entra_com_o_login_dele(monkeypatch):
+    # Pedido de 13/12/2026, às 16:16: abrir:curso:N abre o curso N da lista dos guardados para depois, e
+    # entrar:curso:N entra com o login e a senha dele, para o Claude conhecer os cursos antes da fila.
+    chamados = []
+    monkeypatch.setattr(ps.cursos_robo, "abrir_o_curso",
+                        lambda d, numero=None: chamados.append(("abrir", numero)) or (True, "aberto"))
+    monkeypatch.setattr(ps.cursos_robo, "entrar_no_curso",
+                        lambda d, escrever, achar, numero=None: chamados.append(("entrar", numero)) or (True, "ok"))
+    assert ps.separar_passos("abrir:curso:2; entrar:curso:2") == [("abrir", "curso:2"), ("entrar", "curso:2")]
+    assert ps.fazer_passo(object(), "abrir", "curso:2") == (True, "aberto")
+    assert ps.fazer_passo(object(), "entrar", "Curso: 2") == (True, "ok")
+    assert chamados == [("abrir", 2), ("entrar", 2)]
+    # Sem o número, nada é aberto.
+    assert ps.fazer_passo(object(), "abrir", "curso:dois") == (
+        False, "abrir:curso:N pede o número do curso na lista dos guardados (1, 2...)")
+    assert ps.fazer_passo(object(), "entrar", "curso:x") == (
+        False, "entrar:curso:N pede o número do curso na lista dos guardados (1, 2...)")
+    assert chamados == [("abrir", 2), ("entrar", 2)]
+
+
+def test_curso_da_lista_conta_como_o_curso_na_madrugada_e_no_menu_de_acessibilidade(monkeypatch):
+    # O Chrome 158 só mostra a página à leitura da tela com o Menu de acessibilidade (P333 1): o curso da lista
+    # dos guardados liga o menu como o curso que o robô grava.
+    assert ps.app_do_abrir("curso:3") == "curso" and ps.app_do_abrir("Chrome") == "chrome" and ps.app_do_abrir("") == ""
+    ligados = []
+    monkeypatch.setattr(ps.cursos_robo, "menu_do_curso", lambda d: ligados.append("curso") or "ligado")
+    monkeypatch.setattr(ps.celular_robo, "desligar_o_menu", lambda d: ligados.append("shopee") or "desligado")
+    ps.menu_do_explorar(object(), [("abrir", "curso:1"), ("caso", "tela")])
+    ps.menu_do_explorar(object(), [("abrir", ""), ("caso", "tela")])
+    assert ligados == ["curso", "shopee"]
 
 
 def test_campo_de_senha_nunca_vai_ao_log():

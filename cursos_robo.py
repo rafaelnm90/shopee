@@ -541,14 +541,34 @@ def acesso_do_curso():
     return painel_acessos.ler_acessos()["curso"]
 
 
-def abrir_o_curso(d):
-    """Abre o link do curso no Chrome do celular. (ok, o que dizer no log, sem o link)."""
-    link = acesso_do_curso().get("link")
-    if not link:
-        return False, "sem o link do curso no Acessos do Servidor"
+def curso_guardado(numero):
+    """
+    O curso N (de 1 em diante) da lista dos cursos guardados para depois (Acessos do Servidor 🔐), com o tamanho da
+    lista: ({nome, link, login, senha}, total), com {} quando não há o curso N.
+    """
+    import painel_acessos
+    cursos = painel_acessos.ler_cursos()
+    return (cursos[numero - 1] if 1 <= numero <= len(cursos) else {}), len(cursos)
+
+
+def abrir_o_curso(d, numero=None):
+    """
+    Abre no Chrome do celular o link do curso que o robô grava ou, com o número, o do curso N da lista dos guardados
+    para depois: o Claude conhece os cursos que o Rafael guardou antes de eles entrarem na fila (pedido de 13/12/2026,
+    às 16:16; DECISOES.md, Trabalho com o Claude). (ok, o que dizer no log, sem o link nem o nome).
+    """
+    if numero is None:
+        link = acesso_do_curso().get("link")
+        if not link:
+            return False, "sem o link do curso no Acessos do Servidor"
+    else:
+        curso, total = curso_guardado(numero)
+        link = curso.get("link")
+        if not link:
+            return False, f"não há o curso {numero} na lista dos guardados ({total} guardado(s))"
     d.shell(["am", "start", "-a", "android.intent.action.VIEW", "-d", link, "-p", PACOTE_DO_CHROME,
              "--es", "com.android.browser.application_id", ABA_DO_ROBO])
-    return True, "curso aberto no Chrome"
+    return True, "curso aberto no Chrome" if numero is None else f"curso {numero} de {total} da lista aberto no Chrome"
 
 
 def campos_do_login(xml):
@@ -757,16 +777,23 @@ def _saiu_do_login(d, pausa):
     return False, tela
 
 
-def entrar_no_curso(d, escrever, achar, pausa=time.sleep):
+def entrar_no_curso(d, escrever, achar, pausa=time.sleep, numero=None):
     """
     Na página de login do curso, escreve o e-mail e a senha guardados e entra (o Enter do teclado e,
     se a página continuar, o botão Entrar). escrever e achar são os do explorar. (ok, o que dizer no log).
+    Com o número, o login e a senha são os do curso N da lista dos guardados para depois (abrir_o_curso).
     O teclado aberto sobe a página: o lugar de cada campo é lido de novo antes do toque, e cada texto só
     vai ao campo dele, conferido pelo cursor (a senha nunca num campo que não é o de senha).
     """
-    acesso = acesso_do_curso()
-    if not acesso.get("email") or not acesso.get("senha"):
-        return False, "sem o login do curso no Acessos do Servidor"
+    if numero is None:
+        acesso = acesso_do_curso()
+        if not acesso.get("email") or not acesso.get("senha"):
+            return False, "sem o login do curso no Acessos do Servidor"
+    else:
+        curso, total = curso_guardado(numero)
+        acesso = {"email": curso.get("login"), "senha": curso.get("senha")}
+        if not acesso["email"] or not acesso["senha"]:
+            return False, f"sem o login do curso {numero} na lista dos guardados ({total} guardado(s))"
     if not campos_do_login(_fechar_a_folha_do_chrome(d, pausa)):
         return False, "a tela não é a de login do curso"
     for indice, valor in enumerate((acesso["email"], acesso["senha"])):

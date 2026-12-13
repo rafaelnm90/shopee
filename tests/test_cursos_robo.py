@@ -260,6 +260,45 @@ def test_abrir_o_curso_pelo_link_guardado_sem_o_link_no_log(bm):
                                  "--es", "com.android.browser.application_id", "cursos_robo"]]
 
 
+def _guardar_a_lista(*cursos):
+    import db
+    db.salvar_config("acessos_servidor", {"cursos": list(cursos)})
+
+
+def test_abrir_um_curso_da_lista_dos_guardados_pelo_numero_sem_o_link_no_log(bm):
+    # Pedido de 13/12/2026, às 16:16: o Claude conhece os cursos guardados pelo Adicionar Curso ➕ antes da fila.
+    celular = Chrome(TELA_DO_CURSO)
+    assert cursos_robo.abrir_o_curso(celular, 1) == (False, "não há o curso 1 na lista dos guardados (0 guardado(s))")
+    assert celular.comandos == []
+    _guardar_a_lista({"nome": "Curso A", "link": "https://a.exemplo.com/entrar", "login": "a", "senha": "x"},
+                     {"nome": "Curso B", "link": "https://b.exemplo.com/compras", "login": "b", "senha": "y"})
+    ok, texto = cursos_robo.abrir_o_curso(celular, 2)
+    assert (ok, texto) == (True, "curso 2 de 2 da lista aberto no Chrome")
+    assert "exemplo" not in texto and "Curso B" not in texto
+    assert celular.comandos == [["am", "start", "-a", "android.intent.action.VIEW", "-d",
+                                 "https://b.exemplo.com/compras", "-p", "com.android.chrome",
+                                 "--es", "com.android.browser.application_id", "cursos_robo"]]
+    assert cursos_robo.abrir_o_curso(celular, 3) == (False, "não há o curso 3 na lista dos guardados (2 guardado(s))")
+    assert cursos_robo.abrir_o_curso(celular, 0)[0] is False and len(celular.comandos) == 1
+    # O curso que o robô grava continua no lugar dele, sem a lista.
+    assert cursos_robo.abrir_o_curso(celular) == (False, "sem o link do curso no Acessos do Servidor")
+
+
+def test_entrar_num_curso_da_lista_escreve_o_login_e_a_senha_dele(bm):
+    escrever = lambda d, texto: d.escrever(texto)
+    sem_pausa = lambda segundos: None
+    celular = PaginaDeLogin()
+    assert cursos_robo.entrar_no_curso(celular, escrever, lambda tela, alvo: None, pausa=sem_pausa, numero=1) == (
+        False, "sem o login do curso 1 na lista dos guardados (0 guardado(s))")
+    assert celular.toques == []
+    _guardar_a_lista({"nome": "Outro", "link": "https://a.exemplo.com", "login": "outro@exemplo.com", "senha": "z"},
+                     {"nome": "Este", "link": "https://b.exemplo.com", "login": EMAIL_DO_TESTE,
+                      "senha": SENHA_DO_TESTE})
+    assert cursos_robo.entrar_no_curso(celular, escrever, lambda tela, alvo: None, pausa=sem_pausa, numero=2) == (
+        True, "login feito")
+    assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE}
+
+
 def test_campos_do_login_so_na_pagina_de_login():
     assert cursos_robo.campos_do_login(TELA_DO_LOGIN) == ((540, 750), (540, 890))
     assert cursos_robo.campos_do_login(TELA_DO_CURSO) is None
