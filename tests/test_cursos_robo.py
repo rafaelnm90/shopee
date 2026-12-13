@@ -6153,13 +6153,15 @@ def test_sem_aula_nova_as_regravacoes_da_p379_voltam_a_fila_uma_vez_so(bm, monke
     import registro_processos
     monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 5))
     monkeypatch.setattr(cursos_robo, "REGRAVAR_DEPOIS_DO_CURSO", {4: "1-2", 5: "2"})
+    monkeypatch.setattr(cursos_robo, "LISTAS_DAS_REGRAVACOES", {4: 4, 5: 4})
     _lista_no_mapa(4)
     _lista_no_mapa(5)
     cursos_robo.conferir_as_aulas(4, range(1, 5))
     cursos_robo.conferir_as_aulas(5, range(1, 4))
     # Com aula nova por gravar, ela vem antes, e nada volta à fila.
     assert cursos_robo.aula_por_gravar() == (5, 4)
-    assert cursos_robo.regravacoes_na_fila() == 0 and not bm.db.ler_config(cursos_robo.CHAVE_DAS_REGRAVACOES, {})
+    assert cursos_robo.regravacoes_na_fila() == 0
+    assert not bm.db.ler_config(cursos_robo.CHAVE_DAS_REGRAVACOES, {}).get("na_fila_em")
     # A última aula nova guardada, ainda sem o check: as regravações voltam à fila.
     cursos_robo.anotar_a_aula_gravada(5, 4)
     assert cursos_robo.aula_por_gravar() == (4, 1)
@@ -6179,6 +6181,7 @@ def test_sem_aula_nova_as_regravacoes_da_p379_voltam_a_fila_uma_vez_so(bm, monke
 def test_as_regravacoes_esperam_a_lista_de_todo_curso_e_o_curso_em_andamento(bm, monkeypatch):
     monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 5))
     monkeypatch.setattr(cursos_robo, "REGRAVAR_DEPOIS_DO_CURSO", {4: "1-2"})
+    monkeypatch.setattr(cursos_robo, "LISTAS_DAS_REGRAVACOES", {4: 4})
     _lista_no_mapa(4)
     cursos_robo.conferir_as_aulas(4, range(1, 5))
     # O curso 5 sem a lista: a noite para nele, e nada volta à fila.
@@ -6196,6 +6199,7 @@ def test_as_regravacoes_esperam_a_lista_de_todo_curso_e_o_curso_em_andamento(bm,
 def test_a_noite_comeca_nas_regravacoes_quando_acabam_as_aulas_novas(bm, monkeypatch):
     monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4,))
     monkeypatch.setattr(cursos_robo, "REGRAVAR_DEPOIS_DO_CURSO", {4: "3"})
+    monkeypatch.setattr(cursos_robo, "LISTAS_DAS_REGRAVACOES", {4: 4})
     monkeypatch.setattr(cursos_robo, "na_madrugada", lambda config, agora=None: True)
     monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 20)
     _lista_no_mapa(4)
@@ -6203,12 +6207,64 @@ def test_a_noite_comeca_nas_regravacoes_quando_acabam_as_aulas_novas(bm, monkeyp
     assert cursos_robo.pode_comecar_a_noite() and cursos_robo.proxima_aula() == (4, 3)
 
 
+def test_a_regravacao_segue_a_aula_quando_a_lista_relida_muda_os_numeros(bm, monkeypatch):
+    # 12/12/2026: a lista do curso 7 relida ganhou 6 aulas novas no meio (os encontros ao vivo), e as de depois delas
+    # mudaram de número. A marca da regravação, posta uma vez com a lista do tamanho das faixas, passa para a lista
+    # nova com a aula: volta à fila a mesma aula, pelo número novo, depois das aulas novas.
+    monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4,))
+    monkeypatch.setattr(cursos_robo, "REGRAVAR_DEPOIS_DO_CURSO", {4: "3-4"})
+    monkeypatch.setattr(cursos_robo, "LISTAS_DAS_REGRAVACOES", {4: 4})
+    _lista_no_mapa(4)
+    cursos_robo.conferir_as_aulas(4, range(1, 5))
+    assert cursos_robo.marcar_as_regravacoes() == [4] and cursos_robo.marcar_as_regravacoes() == []
+    assert [bool(aula.get("regravar")) for aula in cursos_robo.lista_do_curso(4)] == [False, False, True, True]
+    nomes = [nome for nome, quantas in MODULOS_DA_LISTA for _ in range(quantas)]
+    antigas = [{"modulo": modulo, "nome": aula[0], "segundos": aula[1] or None}
+               for modulo, aula in zip(nomes, AULAS_DA_LISTA)]
+    novas = [{"modulo": "Prática", "nome": f"Encontro {numero}", "segundos": 3600} for numero in (1, 2)]
+    cursos_robo.guardar_a_lista(4, antigas[:2] + novas + antigas[2:])
+    lista = cursos_robo.lista_do_curso(4)
+    assert [bool(aula.get("regravar")) for aula in lista] == [False, False, False, False, True, True]
+    assert [bool(aula.get("vista_em")) for aula in lista] == [True, True, False, False, True, True]
+    # As novas vêm antes; gravadas, as marcadas voltam à fila pelos números novos.
+    assert cursos_robo.aula_por_gravar() == (4, 3)
+    cursos_robo.anotar_a_aula_gravada(4, 3)
+    cursos_robo.anotar_a_aula_gravada(4, 4)
+    assert cursos_robo.aula_por_gravar() == (4, 5)
+    assert [bool(aula.get("vista_em") or aula.get("gravada_em")) for aula in cursos_robo.lista_do_curso(4)] == [
+        True, True, True, True, False, False]
+
+
+def test_sem_a_lista_do_tamanho_das_faixas_as_regravacoes_esperam_e_o_registro_diz(bm, monkeypatch):
+    # A lista de outro tamanho já não tem as aulas nos números das faixas: nenhuma marca, nada volta à fila (a vez não
+    # regrava a aula errada), e o registro diz o curso, uma vez por dia, para o Claude acertar as faixas.
+    import registro_processos
+    monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4,))
+    monkeypatch.setattr(cursos_robo, "REGRAVAR_DEPOIS_DO_CURSO", {4: "3"})
+    monkeypatch.setattr(cursos_robo, "LISTAS_DAS_REGRAVACOES", {4: 5})
+    _lista_no_mapa(4)
+    cursos_robo.conferir_as_aulas(4, range(1, 5))
+    assert cursos_robo.aula_por_gravar() is None and cursos_robo.aula_por_gravar() is None
+    assert not any(aula.get("regravar") for aula in cursos_robo.lista_do_curso(4))
+    assert [(linha[2], linha[3]) for linha in registro_processos.sequencia(
+        "curso", cursos_robo.PROCESSO_DAS_REGRAVACOES, "2000-01-01 00:00:00")] == [
+        ("sem a marca", "curso 4: a lista tem 4 aula(s), e as faixas contam na de 5")]
+    # As faixas acertadas: a marca entra, e a aula volta à fila.
+    monkeypatch.setattr(cursos_robo, "LISTAS_DAS_REGRAVACOES", {4: 4})
+    assert cursos_robo.aula_por_gravar() == (4, 3)
+
+
 def test_as_regravacoes_sao_as_156_das_notas_perdidas_e_as_163_de_outras_plataformas_do_curso_7():
     numeros = cursos_robo.numeros_das_aulas(
         ";".join(f"{curso}:{faixas}" for curso, faixas in cursos_robo.REGRAVAR_DEPOIS_DO_CURSO.items()))
-    # P379 1: as 156 da P354 1; P378 2 e P380 1: as 115 e as 48 do curso 7 (fora as 2 do fim da semana 4).
+    # P379 1: as 156 da P354 1; P378 2 e P380 1: as 115 e as 48 do curso 7 (fora as 2 do fim da semana 4), na lista
+    # de 408 aulas de 12/12/2026 (as de antes, da 26 em diante, andaram 6 com os encontros ao vivo novos).
     assert sum(len(numeros[curso]) for curso in (4, 5, 1, 2)) == 156 and len(numeros[7]) == 163
-    assert not {90, 91, 132, 133, 165, 166, 217, 218} & numeros[7] and {80, 134, 164, 219, 225, 250} <= numeros[7]
+    assert not {96, 97, 138, 139, 171, 172, 223, 224} & numeros[7] and {86, 140, 170, 225, 231, 256} <= numeros[7]
+    # Cada faixa conta na lista do tamanho dela, e nenhuma passa do fim.
+    assert set(cursos_robo.LISTAS_DAS_REGRAVACOES) == set(cursos_robo.REGRAVAR_DEPOIS_DO_CURSO)
+    assert cursos_robo.LISTAS_DAS_REGRAVACOES[7] == 408
+    assert all(max(numeros[curso]) <= cursos_robo.LISTAS_DAS_REGRAVACOES[curso] for curso in numeros)
     # Na ordem dos cursos, as 156 das notas perdidas vêm antes das de outras plataformas.
     ordem = cursos_robo.ORDEM_DOS_CURSOS
     assert max(ordem.index(curso) for curso in (4, 5, 1, 2)) < ordem.index(7)
