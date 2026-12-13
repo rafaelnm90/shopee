@@ -80,13 +80,7 @@ jobs:
           # O mais novo antes do pacote: o caso que chegar entre os dois vai no pacote e fica
           # no servidor depois do apagar, que só tira até este nome.
           ULTIMO=$(servidor ultimo | tr -dc '0-9a-z_-')
-          servidor cifrado > ../novo
-          if ! grep -q '^gAAAAA' ../novo; then
-            echo "❌ O servidor não devolveu os casos cifrados."
-            exit 1
-          fi
           git checkout -q --orphan casos-robo
-          mv ../novo casos.zip.cifrado
           printf '%s\n' "$ULTIMO" > ultimo_caso.txt
           cat > README.md <<'FIM'
           # Casos das falhas do robô da Shopee Vídeo (cifrados)
@@ -96,9 +90,31 @@ jobs:
           novo da exportação (`ultimo_caso.txt`). Sem a chave do servidor, o arquivo não abre.
           Depois de analisado, o workflow apaga o ramo e, no servidor, os casos até esse nome.
           FIM
-          git add README.md casos.zip.cifrado ultimo_caso.txt
-          git -c user.name="github-actions[bot]" \
-              -c user.email="41898173+github-actions[bot]@users.noreply.github.com" \
-              commit -q -m "Casos das falhas do robô (cifrados)"
-          git push -q -f origin casos-robo
-          echo "✅ ${QUANTOS} caso(s) cifrado(s) no ramo casos-robo."
+          # O texto cifrado é aleatório e, por acaso, pode parecer a chave de algum serviço: a
+          # proteção de envio do GitHub recusa o envio (GH013). A cifra tem um vetor aleatório a
+          # cada vez, então cifrar de novo dá outro texto: até TENTATIVAS vezes.
+          TENTATIVAS=5
+          for TENTATIVA in $(seq 1 "$TENTATIVAS"); do
+            servidor cifrado > ../novo
+            if ! grep -q '^gAAAAA' ../novo; then
+              echo "❌ O servidor não devolveu os casos cifrados."
+              exit 1
+            fi
+            mv ../novo casos.zip.cifrado
+            git add README.md casos.zip.cifrado ultimo_caso.txt
+            if [ "$TENTATIVA" = 1 ]; then EMENDA=""; else EMENDA="--amend"; fi
+            git -c user.name="github-actions[bot]" \
+                -c user.email="41898173+github-actions[bot]@users.noreply.github.com" \
+                commit -q $EMENDA -m "Casos das falhas do robô (cifrados)"
+            if git push -q -f origin casos-robo 2> ../envio.err; then
+              echo "✅ ${QUANTOS} caso(s) cifrado(s) no ramo casos-robo."
+              exit 0
+            fi
+            if ! grep -q 'GH013' ../envio.err; then
+              echo "❌ O envio ao ramo casos-robo falhou (não foi a proteção de envio)."
+              exit 1
+            fi
+            echo "A proteção de envio do GitHub achou um falso segredo no texto cifrado (tentativa ${TENTATIVA} de ${TENTATIVAS}): cifrando de novo."
+          done
+          echo "❌ O texto cifrado pareceu um segredo em ${TENTATIVAS} tentativas seguidas."
+          exit 1
