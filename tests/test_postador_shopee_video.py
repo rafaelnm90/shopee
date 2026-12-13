@@ -182,6 +182,41 @@ def test_explorar_no_celular_pede_o_celular_a_aula_do_curso(monkeypatch, capsys)
     assert "fora do horário das rodadas" in capsys.readouterr().out
 
 
+def test_explorar_pede_o_celular_a_vez_do_curso_que_comeca_enquanto_ele_espera(monkeypatch, capsys):
+    # 13/12/2026, 17:28: o explorar começou no intervalo entre uma vez da gravação e a seguinte (a que o painel liga logo
+    # depois da que parou pelo código novo do deploy), não pediu o celular e esperou os 15 min com a aula gravando. A vez
+    # só atende o pedido feito depois do começo da aula dela: com a gravação no ar, o pedido vai a cada volta.
+    import contextlib
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    voltas = {"ocupado": 3}
+    liberados, feitos, pedidos = [], [], []
+
+    @contextlib.contextmanager
+    def trava():
+        if voltas["ocupado"] > 0:
+            voltas["ocupado"] -= 1
+            yield False
+        else:
+            yield True
+
+    def pausa(segundos):
+        # Na 1ª pausa, a vez seguinte da gravação começa a aula e renova o sinal.
+        ps.cursos_robo.anotar_o_sinal()
+
+    monkeypatch.setattr(ps.celular_robo, "trava", trava)
+    monkeypatch.setattr(ps.time, "sleep", pausa)
+    monkeypatch.setattr(ps, "no_horario_das_rodadas", lambda agora=None: True)
+    monkeypatch.setattr(ps.cursos_robo, "liberar_para_o_robo",
+                        lambda quem="robô", **_: liberados.append(quem) or False)
+    monkeypatch.setattr(ps.cursos_robo, "pedir_o_celular", lambda quem, agora=None: pedidos.append(quem))
+    monkeypatch.setattr(ps, "_explorar", lambda texto, d, celular: feitos.append(texto) or True)
+    assert not ps.cursos_robo.gravando()
+    assert ps.explorar("tela", celular=True) is True and feitos == ["tela"]
+    # Sem o sinal na 1ª volta, nada foi pedido; com ele, o pedido foi na 2ª volta e de novo em cada volta seguinte
+    # com o celular ocupado (a 3ª e a 4ª).
+    assert liberados == ["explorar"] and pedidos == ["explorar", "explorar"]
+
+
 def test_explorar_no_celular_solta_o_celular_quando_o_robo_pede(monkeypatch, capsys):
     # 24/11/2026: os explorar seguidos das 10:20 às 10:46 seguraram um post aprovado por 34 min. No celular, o explorar
     # renova o sinal a cada passo, como a gravação do curso, e para antes do passo seguinte quando o robô pede.

@@ -3541,15 +3541,24 @@ def explorar(texto, d=None, celular=False):
     logging.disable(logging.CRITICAL)
     try:
         if celular and d is None:
-            # A gravação do curso de madrugada solta o celular, como para o robô. O explorar que não vai mexer
-            # no celular (fora do Horário do Robô, sem ser só o Chrome do curso) não para a aula.
-            if cursos_robo.gravando():
-                recusa = None if no_horario_das_rodadas() else recusa_da_madrugada(_passos_ou_nada(texto))
-                if recusa:
-                    return _recusar_fora_do_horario(recusa)
-                cursos_robo.liberar_para_o_robo("explorar")
+            # A gravação do curso solta o celular, como para o robô. O explorar que não vai mexer no celular (fora do
+            # Horário do Robô, sem ser só o Chrome do curso) não para a aula. A vez da gravação só atende o pedido
+            # feito depois do começo da aula dela (pediram_o_celular), e o painel liga a vez seguinte logo depois da
+            # que parou pelo código novo do deploy: com a gravação no ar, o pedido vai de novo a cada volta da espera.
+            # Em 13/12/2026, às 17:28, o explorar começou no intervalo entre as duas vezes, não pediu, e esperou os
+            # 15 min com a aula da vez nova gravando.
+            ja_pediu = False
             tentativas = ESPERA_DO_CELULAR // PAUSA_DA_ESPERA + 1
             for tentativa in range(tentativas):
+                if cursos_robo.gravando():
+                    recusa = None if no_horario_das_rodadas() else recusa_da_madrugada(_passos_ou_nada(texto))
+                    if recusa:
+                        return _recusar_fora_do_horario(recusa)
+                    if ja_pediu:
+                        cursos_robo.pedir_o_celular("explorar")
+                    else:
+                        cursos_robo.liberar_para_o_robo("explorar")
+                        ja_pediu = True
                 with celular_robo.trava() as livre:
                     if livre:
                         return _explorar(texto, d, celular)
