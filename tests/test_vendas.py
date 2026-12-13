@@ -1,7 +1,7 @@
 """vendas.py e a etiqueta de cada robô nos links: a comissão por canal e por produto."""
 import json
 import string
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import api_shopee
 import vendas
@@ -403,3 +403,36 @@ def test_vendidos_pelos_videos_contam_so_a_shopee_video_sem_os_cancelados():
     assert vendas.vendidos_pelos_videos(pedidos, "2026-11-21") == {"10": 3, "13": 1}
     assert vendas.vendidos_pelos_videos(pedidos, "2026-11-19", ate="2026-11-25") == {"10": 9}
     assert vendas.vendidos_pelos_videos({}, "2026-11-21") == {}
+
+
+def test_pedido_sem_o_preco_volta_na_varredura_da_madrugada(bm, monkeypatch):
+    agora = datetime.now(fuso_horario)
+
+    def dia(n):
+        return (agora - timedelta(days=n)).strftime("%Y-%m-%d")
+
+    com_preco = [{"id": "1", "nome": "Copo", "qtd": 1, "comissao": 1.0, "preco": 19.9}]
+    sem_preco = [{"id": "2", "nome": "Copo", "qtd": 1, "comissao": 1.0}]
+    pedidos = {
+        "A": {"data": dia(40), "status": "COMPLETED", "itens": sem_preco},      # volta: sem o preço, há 40 dias
+        "B": {"data": dia(60), "status": "COMPLETED", "itens": com_preco},      # já tem o preço
+        "C": {"data": dia(70), "status": "CANCELLED", "itens": sem_preco},      # cancelado não conta
+        "D": {"data": dia(95), "status": "COMPLETED", "itens": sem_preco},      # fora dos 3 meses da API
+        "E": {"data": dia(80), "status": "COMPLETED"},                          # de antes dos produtos no pedido
+    }
+    assert [sn for sn, p in pedidos.items() if vendas.falta_o_preco(p, agora)] == ["A"]
+
+    pedidas = []
+
+    async def api(dias):
+        pedidas.append(dias)
+        return []
+    monkeypatch.setattr(bm, "buscar_dados_financeiros_shopee", api)
+    bm.salvar_banco_pedidos(pedidos)
+    rodar(bm.varredura_retroativa_pendentes())
+    assert pedidas == [41]
+
+    # Com o preço de todos, sem pendente, a varredura não pede nada à API.
+    bm.salvar_banco_pedidos({"A": dict(pedidos["A"], itens=com_preco), "B": pedidos["B"]})
+    rodar(bm.varredura_retroativa_pendentes())
+    assert pedidas == [41]

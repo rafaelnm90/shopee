@@ -16311,20 +16311,21 @@ def agendar_tendencia_atrasada():
 async def varredura_retroativa_pendentes():
     """
     Madrugada: com pedido ainda pendente no banco, busca de novo desde o mais antigo
-    (até 90 dias) para fechar confirmados e cancelados.
+    (até 90 dias) para fechar confirmados e cancelados. Conta também o pedido guardado
+    sem o preço de cada produto (vendas.falta_o_preco), que volta com ele.
     """
     logger.info("🌙 [Pente Fino] Iniciando varredura de madrugada para caçar pedidos pendentes antigos...")
-    
+
     pedidos_db = ler_banco_pedidos()
     if not pedidos_db:
         return
-        
+
     agora = datetime.now(fuso_horario)
     data_mais_antiga = agora
     tem_pendentes = False
-    
+
     for order_sn, dados in pedidos_db.items():
-        if dados.get("status") == "PENDING":
+        if dados.get("status") == "PENDING" or vendas.falta_o_preco(dados, agora):
             tem_pendentes = True
             try:
                 data_pedido = datetime.strptime(dados["data"], "%Y-%m-%d").replace(tzinfo=fuso_horario)
@@ -16334,7 +16335,7 @@ async def varredura_retroativa_pendentes():
                 pass
                 
     if not tem_pendentes:
-        logger.info("✅ [Pente Fino] Nenhum pedido pendente no banco de dados. Varredura suspensa.")
+        logger.info("✅ [Pente Fino] Nenhum pedido pendente nem sem o preço no banco de dados. Varredura suspensa.")
         return
         
     dias_retroativos = (agora - data_mais_antiga).days + 1

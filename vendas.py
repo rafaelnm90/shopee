@@ -193,6 +193,26 @@ def _vale(pedido):
     return not any(c in str(pedido.get("status") or "").upper() for c in CANCELADOS)
 
 
+# A API de afiliado devolve só os pedidos dos últimos 3 meses: o preço que falta num pedido mais antigo não volta.
+DIAS_DA_API = 90
+
+
+def falta_o_preco(pedido, agora):
+    """
+    O pedido que vale, de menos de DIAS_DA_API dias, com algum produto sem o preço de uma unidade (o pedido guardado
+    antes de o relatório pedir o preço): a varredura da madrugada do bot_mestre o busca de novo, para as faixas da
+    compra por impulso contarem todas as semanas do relatório, e não só as que vieram depois.
+    """
+    itens = pedido.get("itens") or []
+    if not itens or not _vale(pedido):
+        return False
+    try:
+        dias = (agora.date() - datetime.strptime(str(pedido.get("data")), "%Y-%m-%d").date()).days
+    except ValueError:
+        return False
+    return dias < DIAS_DA_API and any(not item.get("preco") for item in itens)
+
+
 def resumo(pedidos, desde, ate=None):
     """
     Os pedidos de desde a ate (datas "AAAA-MM-DD"), sem os cancelados: por canal
