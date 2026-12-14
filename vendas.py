@@ -641,11 +641,61 @@ def _parte_do_em_uso(pedidos, agora):
     return texto_do_em_uso(pedidos, posts, agora)
 
 
+# O tamanho de cada canal com isca de cupons (a conferência de 14/12, da aula 30 do curso 7: os cliques que se perdem
+# no caminho até o app): os membros e os posts pela foto das 23:50 do bot_mestre (historico_metricas) e os pedidos
+# pelo lugar do clique, nos últimos dias, para ver se algum canal vende bem menos do que o tamanho dele.
+CANAIS_DO_TAMANHO = (("principal", "canalafiliados", "Canal Afiliados"), ("viral", "viral", "Viral"),
+                     ("publico", "grupopublico", "Grupo Público"))
+DIAS_DO_TAMANHO = 28
+TITULO_DO_TAMANHO = f"# Tamanho dos canais (membros, posts e pedidos dos últimos {DIAS_DO_TAMANHO} dias)"
+
+
+def texto_do_tamanho(pedidos, metricas, agora):
+    """
+    A parte do tamanho dos canais, com metricas = {(chave, "AAAA-MM-DD"): valor} da historico_metricas: os membros
+    na última foto e na de antes do período, os posts do período e os pedidos que valem com o clique no lugar do
+    canal (lugar_do_pedido: o link do canal, a isca e a segunda chance dele), até ontem.
+    """
+    inicio = (agora - timedelta(days=DIAS_DO_TAMANHO)).strftime("%Y-%m-%d")
+    ate = (agora - timedelta(days=1)).strftime("%Y-%m-%d")
+    linhas = [TITULO_DO_TAMANHO, "",
+              "Os membros e os posts pela foto das 23:50 do bot; os pedidos pela etiqueta do lugar do clique (o link "
+              "do canal, a isca e a segunda chance dele), sem os cancelados. Os posts do Canal Afiliados feitos à mão "
+              "saem sem etiqueta e não entram.", "",
+              f"| canal | membros agora | membros há {DIAS_DO_TAMANHO} dias | posts | pedidos | pedidos por mil "
+              "membros |", "|---|---|---|---|---|---|"]
+    for nome, lugar, rotulo in CANAIS_DO_TAMANHO:
+        membros = sorted((dia, valor) for (chave, dia), valor in metricas.items() if chave == f"membros_{nome}")
+        atual = membros[-1][1] if membros else None
+        antes = [valor for dia, valor in membros if dia <= inicio] or [valor for _, valor in membros[:1]]
+        posts = sum(valor for (chave, dia), valor in metricas.items()
+                    if chave == f"posts_dia_{nome}" and inicio < dia <= ate)
+        feitos = sum(1 for p in pedidos.values() if "etiqueta" in p and _vale(p)
+                     and inicio < (p.get("data") or "") <= ate and lugar_do_pedido(p["etiqueta"]) == lugar)
+        por_mil = f"{feitos * 1000 / atual:.1f}".replace(".", ",") if atual else "-"
+        linhas.append(f"| {rotulo} | {'-' if atual is None else atual} | {antes[-1] if antes else '-'} | {posts} | "
+                      f"{feitos} | {por_mil} |")
+    return "\n".join(linhas) + "\n"
+
+
+def _parte_do_tamanho(pedidos, agora):
+    """A parte do tamanho dos canais pelo banco; o que der errado vira uma linha com o tipo do erro."""
+    try:
+        import db
+        with db.conexao() as conexao:
+            linhas = conexao.execute(
+                "SELECT chave, data, valor FROM historico_metricas "
+                "WHERE chave LIKE 'membros_%' OR chave LIKE 'posts_dia_%'").fetchall()
+    except Exception as e:
+        return f"{TITULO_DO_TAMANHO}\n\nNão entrou: {type(e).__name__}.\n"
+    return texto_do_tamanho(pedidos, {(chave, dia): int(valor or 0) for chave, dia, valor in linhas}, agora)
+
+
 def cifrado():
     """
-    O relatório privado (as vendas, a comparação da tendência da P135 e a dos vídeos com o produto em uso e parado, da
-    P374 1), cifrado com a chave do registro_privado, a que o Claude tem no ambiente. Só o texto cifrado sai do
-    servidor.
+    O relatório privado (as vendas, a comparação da tendência da P135, a dos vídeos com o produto em uso e parado, da
+    P374 1, e o tamanho dos canais), cifrado com a chave do registro_privado, a que o Claude tem no ambiente. Só o
+    texto cifrado sai do servidor.
     """
     from cryptography.fernet import Fernet
 
@@ -656,7 +706,7 @@ def cifrado():
     pedidos = db.ler_config("banco_pedidos", {}) or {}
     agora = datetime.now(fuso_horario)
     texto = (relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos) + "\n"
-             + _parte_do_em_uso(pedidos, agora))
+             + _parte_do_em_uso(pedidos, agora) + "\n" + _parte_do_tamanho(pedidos, agora))
     return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
 
 

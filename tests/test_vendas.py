@@ -314,6 +314,9 @@ def test_relatorio_cifrado_so_abre_com_a_chave_do_registro_privado(monkeypatch, 
     from conftest import inserir
     monkeypatch.setattr(registro_privado, "CHAVE_ARQUIVO", str(tmp_path / "chave"))
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    inserir("CREATE TABLE IF NOT EXISTS historico_metricas (data TEXT, chave TEXT, valor INTEGER, "
+            "PRIMARY KEY (data, chave))")
+    inserir("INSERT INTO historico_metricas (data, chave, valor) VALUES ('2026-10-27', 'membros_viral', 400)")
     db.salvar_config("banco_pedidos", {"1": {"data": "2026-10-27", "status": "COMPLETED", "comissao_total": 4.0,
                                              "etiqueta": "viral", "itens": [{"nome": "Copo Térmico", "comissao": 4.0}]}})
     texto = vendas.cifrado()
@@ -324,9 +327,12 @@ def test_relatorio_cifrado_so_abre_com_a_chave_do_registro_privado(monkeypatch, 
     aberto = registro_privado.abrir(texto, registro_privado.chave().decode("ascii"))
     assert "# Vendas por canal (P13)" in aberto and "Copo Térmico" in aberto
     assert "# Tendência dos vídeos da fonte (P135)" in aberto
-    # A comparação dos vídeos em uso e parados (P374 1) vem no fim, também sem nenhum post anotado.
+    # A comparação dos vídeos em uso e parados (P374 1) vem depois, também sem nenhum post anotado, e o tamanho dos
+    # canais no fim.
     partes = aberto.split(vendas.TITULO_DO_EM_USO)
-    assert len(partes) == 2 and "Nenhum post anotado ainda." in partes[1] and "# " not in partes[1]
+    assert len(partes) == 2 and "Nenhum post anotado ainda." in partes[1]
+    em_uso, tamanho = partes[1].split(vendas.TITULO_DO_TAMANHO)
+    assert "# " not in em_uso and "| Viral | 400 | 400 | 0 | 0 | 0,0 |" in tamanho
 
 
 def test_vendas_dos_videos_em_uso_e_parados_contam_os_7_dias_de_cada_post():
@@ -436,3 +442,32 @@ def test_pedido_sem_o_preco_volta_na_varredura_da_madrugada(bm, monkeypatch):
     bm.salvar_banco_pedidos({"A": dict(pedidos["A"], itens=com_preco), "B": pedidos["B"]})
     rodar(bm.varredura_retroativa_pendentes())
     assert pedidas == [41]
+
+
+def test_o_tamanho_dos_canais_poe_os_pedidos_de_cada_lugar_ao_lado_dos_membros_e_dos_posts():
+    # A conferência de 14/12 (aula 30 do curso 7): os pedidos de cada canal pelo lugar do clique (o link do canal,
+    # a isca e a segunda chance dele), ao lado dos membros e dos posts da foto das 23:50, para ver se um canal vende
+    # bem menos do que o tamanho dele.
+    agora = datetime(2026, 12, 14, 9, 0, tzinfo=fuso_horario)
+    metricas = {("membros_principal", "2026-11-10"): 900, ("membros_principal", "2026-12-13"): 1000,
+                ("membros_viral", "2026-12-13"): 400, ("posts_dia_viral", "2026-12-12"): 12,
+                ("posts_dia_viral", "2026-12-13"): 10, ("posts_dia_viral", "2026-11-01"): 99,
+                ("posts_dia_principal", "2026-12-13"): 5}
+    pedidos = {"a": dict(_pedido("2026-12-10"), etiqueta="viral"),
+               "b": dict(_pedido("2026-12-11"), etiqueta="isca-viral"),
+               "c": dict(_pedido("2026-12-12"), etiqueta="chance-viral"),
+               "d": dict(_pedido("2026-12-12", status="CANCELLED"), etiqueta="viral"),
+               "e": dict(_pedido("2026-12-14"), etiqueta="viral"),              # hoje: fica para amanhã
+               "f": dict(_pedido("2026-11-01"), etiqueta="viral"),              # antes do período
+               "g": dict(_pedido("2026-12-05"), etiqueta="canalafiliados"),
+               "h": _pedido("2026-12-05")}                                       # sem etiqueta: não conta
+    texto = vendas.texto_do_tamanho(pedidos, metricas, agora)
+    assert texto.startswith(vendas.TITULO_DO_TAMANHO)
+    assert "| Canal Afiliados | 1000 | 900 | 5 | 1 | 1,0 |" in texto
+    assert "| Viral | 400 | 400 | 22 | 3 | 7,5 |" in texto
+    assert "| Grupo Público | - | - | 0 | 0 | - |" in texto
+
+
+def test_o_tamanho_dos_canais_sem_a_tabela_das_metricas_nao_derruba_o_relatorio():
+    agora = datetime(2026, 12, 14, 9, 0, tzinfo=fuso_horario)
+    assert "Não entrou: " in vendas._parte_do_tamanho({}, agora)
