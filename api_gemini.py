@@ -34,7 +34,6 @@ client_genai = genai.Client(api_key=GEMINI_API_KEY)
 # (mesmo que ainda responda redirecionado) e entram os modelos novos de texto que a chave
 # enxerga e respondem. Escolha do Rafael (P36): DECISOES.md, Código e manutenção.
 MODELOS_CASCATA_GEMINI = [
-    "gemini-4-argon",
     "gemini-4-hydrogen",
     "gemini-3.1-pro-preview",
     "gemini-pro-latest",
@@ -51,9 +50,11 @@ MODELOS_CASCATA_GEMINI = [
 # Os que o Google descontinuou e saíram da cascata (P36). A chave ainda os enxerga (o Google
 # redireciona ou atende por um tempo), e o modelos_ia.yml os mostra à parte para nenhum
 # voltar à cascata como se fosse novo (o 3.7 Flash vai para o 3.8, o 3.5 Flash para o 3.6,
-# o 3.1 Flash-Lite preview foi desligado pelo Google, e em 01/12/2026 o 2.5 Flash vai para o
-# 3.5 Flash-Lite e o 2.5 Pro para o 3.8 Flash).
+# o 3.1 Flash-Lite preview foi desligado pelo Google, em 01/12/2026 o 2.5 Flash vai para o
+# 3.5 Flash-Lite e o 2.5 Pro para o 3.8 Flash, e o 4 Argon, descontinuado em 01/12/2026, vai para o
+# 4 Carbon, que não tem cota grátis).
 DESCONTINUADOS = (
+    "gemini-4-argon",
     "gemini-3.7-flash",
     "gemini-3.5-flash",
     "gemini-3.1-flash-lite-preview",
