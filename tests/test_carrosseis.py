@@ -38,9 +38,9 @@ TEMA = json.dumps({"tema": "Luminárias para um quarto aconchegante",
                               "cordão de luz", "abajur", "vela de led"]})
 
 
-def _conjunto(numeros=(1, 2, 3, 4, 5, 6), legenda="Qual você levaria? Comenta QUERO que te mando os links no "
-                                                   "direct! #decoração #quarto #achadinhos"):
-    return json.dumps({"titulo": "6 luzes para um quarto aconchegante", "legenda": legenda,
+def _conjunto(numeros=(1, 2, 3, 4, 5, 6), hashtags=("#decoração", "#quarto", "#achadinhos")):
+    return json.dumps({"titulo": "6 luzes para um quarto aconchegante",
+                       "hashtags": list(hashtags) if isinstance(hashtags, tuple) else hashtags,
                        "produtos": [{"numero": n, "nome": f"Luminária {n}", "frase": "Luz quente para relaxar"}
                                     for n in numeros]})
 
@@ -107,13 +107,37 @@ def test_conferir_e_escrever_confere_a_resposta_da_ia(monkeypatch):
     assert [p["chave"] for p in conjunto["produtos"]][:2] == ["prod_7_8", "prod_7_1"]
     assert conjunto["produtos"][0]["nome_curto"] == "Luminária 8" and conjunto["produtos"][0]["frase"]
     ruins = [_conjunto(numeros=(1, 2, 3, 4, 5)), _conjunto(numeros=(1, 1, 2, 3, 4, 5)),
-             _conjunto(numeros=(1, 2, 3, 4, 5, 99)), _conjunto(legenda="Gostou? #casa #quarto #luz"),
-             _conjunto(legenda="Comenta QUERO #a #b #c #d #e #f"), _conjunto(legenda="Comenta QUERO #a")]
+             _conjunto(numeros=(1, 2, 3, 4, 5, 99)), _conjunto(hashtags=("#a",)),
+             _conjunto(hashtags=("#a", "#b", "#c", "#d", "#e", "#f")), _conjunto(hashtags=("#casa", "quarto bonito", "#luz")),
+             _conjunto(hashtags="#casa #quarto #luz"), _conjunto(hashtags=("#casa", "#Casa", "#luz"))]
     for resposta in ruins:
         _ia(monkeypatch, resposta)
         assert rodar(carrosseis.conferir_e_escrever("Luminárias", candidatos)) is None, resposta
     _ia(monkeypatch, _conjunto())
     assert rodar(carrosseis.conferir_e_escrever("Luminárias", candidatos[:5])) is None    # poucos candidatos
+
+
+def test_legenda_comeca_pelo_quero_e_lista_os_produtos_com_a_marca(monkeypatch):
+    # P399 1: o pedido do QUERO entre setas abre a legenda (embaixo do post só aparecem as primeiras palavras), um
+    # produto por linha com o 🔸, na ordem dos slides, e as hashtags no fim; a hashtag sem o # ganha o #.
+    candidatos = [carrosseis.candidato(_oferta(n)) for n in range(1, 9)]
+    _ia(monkeypatch, _conjunto(numeros=(8, 1, 2, 3, 4, 5), hashtags=("#mesaposta", "natal", "#achadinhos")))
+    conjunto = rodar(carrosseis.conferir_e_escrever("Mesa posta de Natal", candidatos))
+    linhas = conjunto["legenda"].split("\n")
+    assert linhas[0] == "⬇️ Comenta QUERO que eu te mando os links no direct ⬇️" and linhas[1] == ""
+    assert linhas[2:8] == ["🔸 Luminária 8", "🔸 Luminária 1", "🔸 Luminária 2", "🔸 Luminária 3",
+                           "🔸 Luminária 4", "🔸 Luminária 5"]
+    assert linhas[8] == "" and linhas[9] == "#mesaposta #natal #achadinhos" and len(linhas) == 10
+    assert len(conjunto["legenda"]) <= carrosseis.LIMITE_DA_LEGENDA
+
+
+def test_legenda_tira_as_ultimas_hashtags_ate_caber_e_desiste_abaixo_do_minimo():
+    produtos = [{"nome_curto": "x" * carrosseis.LIMITE_DO_NOME} for _ in range(6)]
+    longas = [f"#{letra * 40}" for letra in "abcde"]
+    legenda = carrosseis.montar_a_legenda(produtos, longas)
+    assert legenda and len(legenda) <= carrosseis.LIMITE_DA_LEGENDA
+    assert carrosseis._hashtags(legenda) == longas[:3]                  # as 2 últimas saíram para caber
+    assert carrosseis.montar_a_legenda(produtos, [f"#{letra * 60}" for letra in "abc"]) is None
 
 
 def test_planejar_guarda_o_plano_com_os_links_das_duas_redes_e_o_registro_so_tem_numeros(monkeypatch, caplog):
