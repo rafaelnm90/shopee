@@ -141,6 +141,75 @@ def test_a_sonda_das_ofertas_da_shopee_so_mostra_contagens_e_se_a_isca_converte(
     assert "nenhuma oferta de cupom ativa com o endereço da página" in capsys.readouterr().out and not conversoes
 
 
+def test_o_caminho_do_link_de_cada_isca_so_mostra_sim_e_nao_no_log(monkeypatch, capsys, tmp_path):
+    # A conferência de 14/12 (nenhuma venda pela isca de cupons, P327 2 e P334 1): o link guardado de cada canal e o
+    # convertido com as etiquetas da isca são seguidos até parar; o log diz o tipo de cada página e se a marca de
+    # afiliado e as etiquetas chegam, e os endereços vão só cifrados.
+    import json
+    import db
+    import registro_privado
+    import rotinas
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    guardado = "https://s.shopee.com.br/cupons-do-rafael"
+    pagina = "https://shopee.com.br/m/cupons-do-dia"
+    dados = rotinas.com_o_link_da_isca({}, "isca_cupons_viral", guardado, "2026-11-30 14:30", "painel")
+    dados = rotinas.com_o_link_da_isca(dados, "isca_cupons", guardado, "2026-11-30 14:31", "painel")
+    db.salvar_config(rotinas.CHAVE_DA_ISCA, dados)
+    caminhos = {guardado: [guardado, pagina + "?smtt=0.0&utm_source=an_111"],
+                "https://s.shopee.com.br/convertido-viral": [
+                    "https://s.shopee.com.br/convertido-viral",
+                    pagina + "?utm_source=an_222&utm_medium=affiliates&utm_content=isca-viral----"],
+                "https://s.shopee.com.br/convertido-canal": [
+                    "https://s.shopee.com.br/convertido-canal", "https://shopee.com.br/verify/traffic"]}
+    conversoes = []
+
+    async def seguir(link, saltos=10):
+        return caminhos[link]
+
+    async def para_a_api(link):
+        return pagina
+
+    async def converter(link, etiquetas, avisar_falha=True):
+        conversoes.append((link, etiquetas, avisar_falha))
+        return "https://s.shopee.com.br/convertido-" + ("viral" if "viral" in etiquetas else "canal")
+    monkeypatch.setattr(video_ia.api_shopee, "seguir_link", seguir)
+    monkeypatch.setattr(video_ia.api_shopee, "link_para_converter", para_a_api)
+    monkeypatch.setattr(video_ia.api_shopee, "converter_link_shopee", converter)
+    monkeypatch.setattr(registro_privado, "CHAVE_ARQUIVO", str(tmp_path / "chave"))
+    video_ia.caminhos_das_iscas()
+    saida = capsys.readouterr().out
+    assert sorted(conversoes) == [(guardado, ["isca", "canalafiliados"], False), (guardado, ["isca", "viral"], False)]
+    assert ("== Caminho da isca do Canal Viral (P327 2): o guardado é link curto e passa por 1 salto(s) até outra "
+            "página; à API vai outra página (sem os parâmetros); convertido: sim") in saida
+    assert ("   o convertido passa por 1 salto(s) até outra página; termina na mesma página que o guardado: sim; marca "
+            "de afiliado: sim; meio dos afiliados: sim; etiquetas da isca: sim") in saida
+    # O convertido do Canal Afiliados que a Shopee desvia para a verificação perde a página e a marca.
+    assert ("   o convertido passa por 1 salto(s) até login ou verificação; termina na mesma página que o guardado: "
+            "não; marca de afiliado: não; meio dos afiliados: não; etiquetas da isca: não") in saida
+    assert "== Caminho da isca do Grupo Público (P327 2): sem link guardado" in saida
+    for privado in ("cupons-do-rafael", "cupons-do-dia", "an_111", "an_222", "convertido-", "s.shopee"):
+        assert privado not in saida.split("cifrados (registro_privado.py ler): ")[0]
+    cifrado = saida.split("os caminhos, cifrados (registro_privado.py ler): ")[1].split()[0]
+    aberto = json.loads(registro_privado.abrir(cifrado, registro_privado.chave().decode("ascii")))
+    assert [(i["lugar"], i["guardado"], i["convertido"]) for i in aberto["iscas"]] == [
+        ("canalafiliados", guardado, "https://s.shopee.com.br/convertido-canal"),
+        ("viral", guardado, "https://s.shopee.com.br/convertido-viral")]
+    assert aberto["iscas"][1]["caminho_do_convertido"][-1].endswith("utm_content=isca-viral----")
+
+
+def test_o_caminho_da_isca_sem_link_guardado_nao_converte_nada(monkeypatch, capsys):
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    conversoes = []
+
+    async def converter(link, etiquetas, avisar_falha=True):
+        conversoes.append(link)
+        return link
+    monkeypatch.setattr(video_ia.api_shopee, "converter_link_shopee", converter)
+    video_ia.caminhos_das_iscas()
+    saida = capsys.readouterr().out
+    assert saida.count("sem link guardado") == 3 and "cifrados" not in saida and not conversoes
+
+
 def test_a_sonda_dos_produtos_so_mostra_contagens_no_log(monkeypatch, capsys):
     pedidos = []
 

@@ -12,7 +12,9 @@ modelo, estados e números; o nome do produto, a foto e o vídeo vão só no pri
     python3 video_ia.py modelos   # os modelos de vídeo que a chave do Google enxerga
     python3 video_ia.py testar    # 1 vídeo de teste do próximo produto da fonte, no privado
     python3 video_ia.py produtos  # o que a API de afiliado devolve para o produto do vídeo de IA (P234 1) e as
-                                  # ofertas da Shopee para a isca de cupons (P327 2)
+                                  # ofertas da Shopee para a isca de cupons (P327 2), com o caminho do link
+                                  # de cada isca, do guardado ao convertido (só sim e não; os endereços,
+                                  # cifrados)
 """
 import asyncio
 import json
@@ -22,6 +24,7 @@ import re
 import statistics
 import sys
 import time
+import urllib.parse
 
 import aiohttp
 from google.genai import types
@@ -307,6 +310,77 @@ def ofertas_cifradas(ofertas, cupom=None, link=""):
     return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
 
 
+def _marcas_de_afiliado(caminho):
+    """
+    (marca, meio, etiquetas) do caminho de um link convertido: algum endereço leva a marca do afiliado
+    (utm_source "an_..."), o meio dos afiliados (utm_medium "affiliates") e as etiquetas da isca (um parâmetro com
+    "isca"). Vale qualquer salto, porque a Shopee pode tirar os parâmetros no último.
+    """
+    marca = meio = etiquetas = False
+    for endereco in caminho:
+        parametros = urllib.parse.parse_qs(urllib.parse.urlsplit(endereco).query)
+        marca = marca or any(v.lower().startswith("an_") for v in parametros.get("utm_source", []))
+        meio = meio or "affiliates" in [v.lower() for v in parametros.get("utm_medium", [])]
+        etiquetas = etiquetas or any(api_shopee.ETIQUETA_ISCA in v.lower() for valores in parametros.values()
+                                     for v in valores)
+    return marca, meio, etiquetas
+
+
+def _sim(valor):
+    return "sim" if valor else "não"
+
+
+def caminhos_das_iscas():
+    """
+    O caminho do link de cada isca de cupons (P327 2 e P334 1; a conferência de 14/12, sem venda pela isca): o link
+    guardado no Link dos Cupons 🔗 de cada canal, por onde ele passa até parar, o que vai à API de afiliado, e por onde
+    passa o convertido com as etiquetas da isca daquele canal, para ver se a pessoa chega à página dos cupons com a
+    marca de afiliado. O log público leva só o tipo de cada página e sim ou não; os endereços vão cifrados, para o
+    Claude abrir com a chave do registro_privado.
+    """
+    import rotinas
+    from cryptography.fernet import Fernet
+    import registro_privado
+    dados = db.ler_config(rotinas.CHAVE_DA_ISCA, {}) or {}
+    registros = []
+
+    async def conferir(tipo, guardado):
+        caminho = await api_shopee.seguir_link(guardado)
+        para_a_api = await api_shopee.link_para_converter(guardado)
+        convertido = await api_shopee.converter_link_shopee(
+            guardado, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo]], avisar_falha=False)
+        convertido = convertido if convertido and convertido != guardado else ""
+        caminho_convertido = await api_shopee.seguir_link(convertido) if convertido else []
+        return caminho, para_a_api, convertido, caminho_convertido
+
+    for tipo, lugar in rotinas.LUGAR_DA_ISCA.items():
+        nome = rotinas.NOME_DO_LUGAR_DA_ISCA[tipo]
+        guardado = rotinas.link_da_isca(dados, tipo)
+        if not guardado:
+            print(f"== Caminho da isca do {nome} (P327 2): sem link guardado")
+            continue
+        caminho, para_a_api, convertido, caminho_convertido = asyncio.run(conferir(tipo, guardado))
+        sem_os_parametros = "?" in caminho[-1] and "?" not in para_a_api
+        print(f"== Caminho da isca do {nome} (P327 2): o guardado é {api_shopee.tipo_de_link(guardado)} e passa por "
+              f"{len(caminho) - 1} salto(s) até {api_shopee.tipo_de_link(caminho[-1])}; à API vai "
+              f"{api_shopee.tipo_de_link(para_a_api)}{' (sem os parâmetros)' if sem_os_parametros else ''}; "
+              f"convertido: {_sim(convertido)}")
+        if convertido:
+            final = caminho_convertido[-1]
+            marca, meio, etiquetas = _marcas_de_afiliado(caminho_convertido)
+            mesma = (urllib.parse.urlsplit(final).path.rstrip("/").lower()
+                     == urllib.parse.urlsplit(caminho[-1]).path.rstrip("/").lower())
+            print(f"   o convertido passa por {len(caminho_convertido) - 1} salto(s) até "
+                  f"{api_shopee.tipo_de_link(final)}; termina na mesma página que o guardado: {_sim(mesma)}; marca "
+                  f"de afiliado: {_sim(marca)}; meio dos afiliados: {_sim(meio)}; etiquetas da isca: {_sim(etiquetas)}")
+        registros.append({"lugar": lugar, "guardado": guardado, "caminho": caminho, "para_a_api": para_a_api,
+                          "convertido": convertido, "caminho_do_convertido": caminho_convertido})
+    if registros:
+        texto = json.dumps({"iscas": registros}, ensure_ascii=False, indent=1)
+        cifrado = Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
+        print(f"   os caminhos, cifrados (registro_privado.py ler): {cifrado}")
+
+
 def contagens_da_lista(produtos, ja_postados, valor_por_venda, minimo):
     """
     As linhas de uma lista da sonda, só com números e rótulos fixos: quantos têm a nota, quantos pagam o
@@ -412,6 +486,7 @@ def sondar_produtos():
             print(linha)
     print(f"== A escolha do robô agora: {escolha_do_robo(robo, ja_postados)}")
     sondar_ofertas()
+    caminhos_das_iscas()
     return 0
 
 
