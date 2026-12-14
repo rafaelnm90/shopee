@@ -1484,10 +1484,15 @@ def _sair_e_voltar_ao_chrome(d, pausa):
     trazer_o_chrome(d, pausa)
 
 
-def _abrir_pela_barra(d, endereco, pausa):
-    """Uma vez: o endereço escrito na barra da guia da frente e a página nova esperada. (tipo, porque, a tela)."""
+def escrever_o_endereco(d, endereco, pausa):
+    """
+    Uma vez: o endereço escrito na barra da guia da frente do Chrome, tecla por tecla, e o Enter, com o que tocava
+    antes pausado. (True, "", a tela de antes do Enter) com o Enter dado; (False, o porquê, a tela) sem ele, com a
+    página de antes como estava. A espera da página nova fica com quem chama: a aula deste site (_abrir_pela_barra) ou
+    a página de um curso da plataforma nova (cursos_novos).
+    """
     if trazer_o_chrome(d, pausa) == CHROME_DEITADO:
-        return None, CHROME_DEITADO, ""
+        return False, CHROME_DEITADO, ""
     tela = _fechar_a_folha_do_chrome(d, pausa)
     barra = barra_na_tela(tela)
     if barra and barra["id"] == CAIXA_DA_NOVA_GUIA:
@@ -1500,16 +1505,16 @@ def _abrir_pela_barra(d, endereco, pausa):
         tela = d.dump_hierarchy()
         barra = barra_na_tela(tela)
     if not barra:
-        return None, SEM_A_BARRA if app_da_frente(d) == PACOTE_DO_CHROME else SEM_O_CHROME, tela
+        return False, SEM_A_BARRA if app_da_frente(d) == PACOTE_DO_CHROME else SEM_O_CHROME, tela
     pausar_o_que_toca(d, pausa)
     if barra_em_edicao(tela):
         # A edição que ficou aberta (com o que já estava escrito) sai antes: o toque abre uma nova, vazia.
         if not sair_da_edicao(d, pausa):
-            return None, SEM_A_EDICAO, tela
+            return False, SEM_A_EDICAO, tela
         tela = d.dump_hierarchy()
         barra = barra_na_tela(tela)
         if not barra:
-            return None, SEM_A_BARRA, tela
+            return False, SEM_A_BARRA, tela
     d.click(*_centro(barra["caixa"]))
     # Só com a barra em edição o endereço vai pelo adb (ESPERA_DA_EDICAO). Sem a edição, nada é escrito nem voltado.
     for _ in range(ESPERA_DA_EDICAO):
@@ -1517,13 +1522,21 @@ def _abrir_pela_barra(d, endereco, pausa):
         if barra_em_edicao(d.dump_hierarchy()):
             break
     else:
-        return None, SEM_A_EDICAO, tela
+        return False, SEM_A_EDICAO, tela
     escrito, como_ficou = escrever_na_barra(d, endereco, pausa)
     if not escrito:
         # Sem o Enter: a barra sai da edição, e a página de antes fica como estava.
         sair_da_edicao(d, pausa)
-        return None, f"{SEM_A_ESCRITA} ({como_ficou})", tela
+        return False, f"{SEM_A_ESCRITA} ({como_ficou})", tela
     _saida(d, ["input", "keyevent", "KEYCODE_ENTER"])
+    return True, "", tela
+
+
+def _abrir_pela_barra(d, endereco, pausa):
+    """Uma vez: o endereço escrito na barra da guia da frente e a página nova esperada. (tipo, porque, a tela)."""
+    escrito, porque, tela = escrever_o_endereco(d, endereco, pausa)
+    if not escrito:
+        return None, porque, tela
     tela, fora_da_frente = "", 0
     for volta in range(1, ESPERA_DA_PAGINA_EM_BRANCO // PASSO_DA_ESPERA + 1):
         pausa(PASSO_DA_ESPERA)
