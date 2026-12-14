@@ -73,7 +73,7 @@ PESOS_DOS_VENDIDOS = ((1000, 3), (100, 2), (0, 1))
 # Os tamanhos que cabem nos slides de 1080x1350 e na legenda curta do vídeo (o QUERO e poucas hashtags).
 LIMITE_DO_TEMA = 60
 LIMITE_DA_BUSCA = 40
-LIMITE_DO_TITULO = 40
+LIMITE_DO_TITULO = 60
 LIMITE_DO_NOME = 28
 LIMITE_DA_FRASE = 60
 LIMITE_DA_LEGENDA = 400
@@ -83,6 +83,18 @@ HASHTAGS = (3, 5)
 # receber; as hashtags vêm no fim (P399 1, da aula 2 do curso 3: montar_a_legenda).
 QUERO_DA_LEGENDA = "⬇️ Comenta QUERO que eu te mando os links no direct ⬇️"
 MARCA_DA_LISTA = "🔸"
+# O título da capa segue uma das 4 fórmulas que mais param o dedo nos perfis de achadinhos, sem repetir a do
+# carrossel anterior e dizendo para quem quando couber; a 5ª da aula, "padrão [marca]", fica de fora porque usa
+# marca (P401 1, da aula 2 do curso 3). Cada fórmula: (como a IA lê, o que o título precisa ter, já em minúsculas).
+FORMULAS_DO_TITULO = {
+    1: ('"Descobri [o que achou] na Shopee"', r"^descobri\b.*\bna shopee\b"),
+    2: ('"[o ambiente ou a coisa] com produtos da Shopee"', r"\bcom produtos da shopee\b"),
+    3: ('"POV: você [encontrou, montou, deixou...]"', r"^pov\s*:"),
+    4: ('"[algo bom] gastando pouco" ou "[algo bom] por menos de R$ X"',
+        r"\bgastando pouco\b|\bpor menos de r\$\s*(x|\d+([.,]\d+)?)\b"),
+}
+# Na fórmula 4 com preço, a IA escreve "R$ X" e o robô põe o valor de verdade (valor_do_por_menos).
+PRECO_NO_TITULO = re.compile(r"R\$\s*(X|\d+(?:[.,]\d+)?)\b", re.IGNORECASE)
 
 PROMPT_DO_TEMA = """Você planeja um carrossel de achadinhos da Shopee para um perfil de {nicho} no Instagram e no TikTok.
 Hoje é {data}. Proponha UM tema de carrossel: um ambiente da casa ou um uso (ex.: "luminárias para um quarto
@@ -103,11 +115,15 @@ Para cada escolhido, escreva:
 - "nome": o nome do produto como o comprador procura, sem marca, até {limite_nome} letras;
 - "frase": uma frase curta e real sobre o que ele resolve ou como deixa o ambiente, até {limite_frase} letras.
 Escreva também:
-- "titulo": o título da capa, que faz a pessoa parar e arrastar, até {limite_titulo} letras, sem preço;
+- "titulo": o título da capa, que faz a pessoa parar e arrastar, até {limite_titulo} letras, numa destas fórmulas, a que
+  combinar com o tema (diga o número dela em "formula"):
+{formulas}
+  Diga para quem é quando couber (casa pequena, casa alugada, dona de casa, pai de pet). Na fórmula 4 com preço,
+  escreva exatamente "R$ X", sem número: o robô põe o valor. Nas outras, nada de preço;
 - "hashtags": de {min_hashtags} a {max_hashtags} hashtags do tema, como o comprador procura, cada uma com # e sem
   espaço, sem marca.
 Nada de marca nem de promessa que o anúncio não faz.
-Responda só com JSON: {{"titulo": "...", "hashtags": ["#...", "#..."], "produtos": [{{"numero": 1, "nome": "...", "frase": "..."}}]}}"""
+Responda só com JSON: {{"titulo": "...", "formula": 1, "hashtags": ["#...", "#..."], "produtos": [{{"numero": 1, "nome": "...", "frase": "..."}}]}}"""
 
 
 def agora_br(agora=None):
@@ -308,26 +324,71 @@ def montar_a_legenda(produtos, hashtags):
         hashtags.pop()
 
 
-async def conferir_e_escrever(tema, candidatos):
+def _numero_da_formula(valor):
+    """O número da fórmula que a IA deu ("3" também vale), ou None (o true do JSON não é o 1)."""
+    if isinstance(valor, str) and valor.strip().isdigit():
+        valor = int(valor.strip())
+    return valor if isinstance(valor, int) and not isinstance(valor, bool) else None
+
+
+def formulas_da_vez(anterior=None):
+    """Os números das fórmulas do título que valem neste carrossel: todas, menos a do carrossel anterior (P401 1)."""
+    return [numero for numero in FORMULAS_DO_TITULO if numero != anterior]
+
+
+def titulo_na_formula(titulo, formula):
+    """O título segue a fórmula? Só a 4 leva preço, e o preço nela é o "R$ X" que o robô troca pelo valor."""
+    baixo = titulo.lower()
+    if formula not in FORMULAS_DO_TITULO or not re.search(FORMULAS_DO_TITULO[formula][1], baixo):
+        return False
+    return formula == 4 or "r$" not in baixo
+
+
+def valor_do_por_menos(produtos):
     """
-    Os PRODUTOS_POR_CARROSSEL que a IA escolhe entre os candidatos, com os textos: {titulo, legenda, produtos:
-    [candidato + nome_curto + frase]}; None quando a resposta não serve (o número errado, o mesmo produto duas
-    vezes, um texto fora do tamanho ou as hashtags fora da conta). A legenda sai de montar_a_legenda.
+    O X do "por menos de R$ X": o preço do mais caro do carrossel arredondado para cima, sempre acima dele (o de
+    R$ 57,90 dá 58, e o de R$ 58,00 dá 59, para o "por menos de" ser verdade).
+    """
+    return int(max(produto["preco"] for produto in produtos)) + 1
+
+
+def formula_do_ultimo():
+    """A fórmula do título do último carrossel guardado, ou None (nenhum ainda, ou um de antes da P401 1)."""
+    with db.conexao() as con:
+        _criar_tabela(con)
+        linha = con.execute("SELECT plano FROM carrosseis ORDER BY criado_em DESC, id DESC LIMIT 1").fetchone()
+    try:
+        formula = json.loads(linha[0] or "{}").get("formula") if linha else None
+    except ValueError:
+        return None
+    return formula if formula in FORMULAS_DO_TITULO else None
+
+
+async def conferir_e_escrever(tema, candidatos, formula_anterior=None):
+    """
+    Os PRODUTOS_POR_CARROSSEL que a IA escolhe entre os candidatos, com os textos: {titulo, formula, legenda,
+    produtos: [candidato + nome_curto + frase]}; None quando a resposta não serve (o número errado, o mesmo produto
+    duas vezes, um texto fora do tamanho, o título fora das fórmulas da vez ou as hashtags fora da conta). O título
+    segue uma das FORMULAS_DO_TITULO, menos a do carrossel anterior, e o "R$ X" da 4 ganha o valor de
+    valor_do_por_menos (P401 1); a legenda sai de montar_a_legenda.
     """
     candidatos = list(candidatos)[:CANDIDATOS_PARA_A_IA]
     if len(candidatos) < PRODUTOS_POR_CARROSSEL:
         return None
+    da_vez = formulas_da_vez(formula_anterior)
     prompt = PROMPT_DO_CONJUNTO.format(
         nicho=NICHO, tema=tema, quantos=PRODUTOS_POR_CARROSSEL,
         candidatos="\n".join(_linha_do_candidato(n, item) for n, item in enumerate(candidatos, 1)),
         limite_nome=LIMITE_DO_NOME, limite_frase=LIMITE_DA_FRASE, limite_titulo=LIMITE_DO_TITULO,
+        formulas="\n".join(f"  {numero}) {FORMULAS_DO_TITULO[numero][0]}" for numero in da_vez),
         min_hashtags=HASHTAGS[0], max_hashtags=HASHTAGS[1])
     dados = _json_do_texto(await api_gemini.gerar_texto_gemini(prompt))
     if not dados:
         return None
     titulo = _texto(dados.get("titulo"), LIMITE_DO_TITULO)
+    formula = _numero_da_formula(dados.get("formula"))
     hashtags = hashtags_da_ia(dados.get("hashtags"))
-    if not titulo or not hashtags:
+    if not titulo or formula not in da_vez or not titulo_na_formula(titulo, formula) or not hashtags:
         return None
     escolhidos, numeros = [], set()
     for produto in dados.get("produtos") or []:
@@ -341,10 +402,14 @@ async def conferir_e_escrever(tema, candidatos):
         escolhidos.append(dict(candidatos[numero - 1], nome_curto=nome, frase=frase))
     if len(escolhidos) != PRODUTOS_POR_CARROSSEL:
         return None
+    if formula == 4:
+        titulo = PRECO_NO_TITULO.sub(f"R$ {valor_do_por_menos(escolhidos)}", titulo)
+        if len(titulo) > LIMITE_DO_TITULO:
+            return None
     legenda = montar_a_legenda(escolhidos, hashtags)
     if not legenda:
         return None
-    return {"titulo": titulo, "legenda": legenda, "produtos": escolhidos}
+    return {"titulo": titulo, "formula": formula, "legenda": legenda, "produtos": escolhidos}
 
 
 # --- Os links ---
@@ -371,7 +436,7 @@ async def links_das_redes(produtos, converter=None):
 
 async def planejar(agora=None, buscar=None, converter=None, guardar=True):
     """
-    Monta e guarda o plano de um carrossel: {id, tema, buscas, titulo, legenda, produtos, links}. None quando
+    Monta e guarda o plano de um carrossel: {id, tema, buscas, titulo, formula, legenda, produtos, links}. None quando
     falta alguma parte (o motivo fica no registro, só com números e palavras fixas). guardar=False (a amostra):
     o plano não vai à tabela, e o id fica None.
     """
@@ -381,7 +446,7 @@ async def planejar(agora=None, buscar=None, converter=None, guardar=True):
                                      ok=False, agora=agora)
         return None
     candidatos = await ofertas_do_tema(tema["buscas"], fora=produtos_recentes(agora=agora), buscar=buscar)
-    conjunto = await conferir_e_escrever(tema["tema"], candidatos)
+    conjunto = await conferir_e_escrever(tema["tema"], candidatos, formula_anterior=formula_do_ultimo())
     if not conjunto:
         registro_processos.registrar(REGISTRO, PROCESSO_DO_PLANO, "sem conjunto",
                                      f"{len(candidatos)} candidato(s); a IA não fechou {PRODUTOS_POR_CARROSSEL}",

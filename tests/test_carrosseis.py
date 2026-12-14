@@ -38,8 +38,9 @@ TEMA = json.dumps({"tema": "Luminárias para um quarto aconchegante",
                               "cordão de luz", "abajur", "vela de led"]})
 
 
-def _conjunto(numeros=(1, 2, 3, 4, 5, 6), hashtags=("#decoração", "#quarto", "#achadinhos")):
-    return json.dumps({"titulo": "6 luzes para um quarto aconchegante",
+def _conjunto(numeros=(1, 2, 3, 4, 5, 6), hashtags=("#decoração", "#quarto", "#achadinhos"),
+              titulo="Quarto aconchegante com produtos da Shopee", formula=2):
+    return json.dumps({"titulo": titulo, "formula": formula,
                        "hashtags": list(hashtags) if isinstance(hashtags, tuple) else hashtags,
                        "produtos": [{"numero": n, "nome": f"Luminária {n}", "frase": "Luz quente para relaxar"}
                                     for n in numeros]})
@@ -115,6 +116,72 @@ def test_conferir_e_escrever_confere_a_resposta_da_ia(monkeypatch):
         assert rodar(carrosseis.conferir_e_escrever("Luminárias", candidatos)) is None, resposta
     _ia(monkeypatch, _conjunto())
     assert rodar(carrosseis.conferir_e_escrever("Luminárias", candidatos[:5])) is None    # poucos candidatos
+
+
+def test_titulo_segue_uma_das_formulas_sem_repetir_a_do_carrossel_anterior(monkeypatch):
+    # P401 1: o título numa das 4 fórmulas da aula 2 do curso 3, sem a do carrossel anterior (que nem vai à IA).
+    candidatos = [carrosseis.candidato(_oferta(n)) for n in range(1, 9)]
+    pov = _conjunto(titulo="POV: você montou a mesa de Natal com produtos da Shopee", formula=3)
+    pedidos = _ia(monkeypatch, pov)
+    conjunto = rodar(carrosseis.conferir_e_escrever("Mesa posta de Natal", candidatos, formula_anterior=1))
+    assert conjunto["titulo"].startswith("POV:") and conjunto["formula"] == 3
+    assert "Descobri" not in pedidos[0] and "POV:" in pedidos[0] and "R$ X" in pedidos[0]
+    _ia(monkeypatch, pov)
+    assert rodar(carrosseis.conferir_e_escrever("Mesa posta de Natal", candidatos, formula_anterior=3)) is None
+    _ia(monkeypatch, _conjunto(titulo="POV: você montou a mesa de Natal", formula="3"))
+    assert rodar(carrosseis.conferir_e_escrever("Mesa posta de Natal", candidatos))["formula"] == 3
+    ruins = [_conjunto(titulo="Mesa de Natal que encanta", formula=1),             # fora da fórmula dita
+             _conjunto(titulo="Descobri na Shopee a mesa de Natal", formula=None),
+             _conjunto(titulo="Descobri na Shopee a mesa de Natal", formula=True),
+             _conjunto(titulo="Descobri na Shopee a mesa de Natal", formula=5),
+             _conjunto(titulo="Mesa de R$ 50 com produtos da Shopee", formula=2),  # preço fora da fórmula 4
+             _conjunto(titulo="Quarto " * 9 + "com produtos da Shopee", formula=2)]  # passa de 60 letras
+    for resposta in ruins:
+        _ia(monkeypatch, resposta)
+        assert rodar(carrosseis.conferir_e_escrever("Mesa posta de Natal", candidatos)) is None, resposta
+
+
+def test_titulo_por_menos_de_leva_o_preco_do_mais_caro_arredondado_para_cima(monkeypatch):
+    # O "R$ X" da fórmula 4 vira o preço do mais caro dos 6 arredondado para cima, sempre acima dele, e o número
+    # que a IA inventar dá lugar ao de verdade; o "gastando pouco" fica sem preço.
+    caros = [carrosseis.candidato(_oferta(n, preco="57.90" if n == 3 else "20.00")) for n in range(1, 9)]
+    _ia(monkeypatch, _conjunto(titulo="Mesa de Natal de revista por menos de R$ X", formula=4))
+    assert rodar(carrosseis.conferir_e_escrever("Mesa", caros))["titulo"] == "Mesa de Natal de revista por menos de R$ 58"
+    redondos = [carrosseis.candidato(_oferta(n, preco="58.00" if n == 3 else "20.00")) for n in range(1, 9)]
+    _ia(monkeypatch, _conjunto(titulo="Mesa de Natal de revista por menos de R$ 30", formula=4))
+    assert rodar(carrosseis.conferir_e_escrever("Mesa", redondos))["titulo"].endswith("por menos de R$ 59")
+    _ia(monkeypatch, _conjunto(titulo="Mesa de Natal de revista gastando pouco", formula=4))
+    assert rodar(carrosseis.conferir_e_escrever("Mesa", caros))["titulo"] == "Mesa de Natal de revista gastando pouco"
+    assert carrosseis.valor_do_por_menos([{"preco": 9.99}, {"preco": 120.0}]) == 121
+
+
+def test_planejar_guarda_a_formula_e_o_carrossel_seguinte_usa_outra(monkeypatch):
+    por_busca = _por_busca()
+    por_busca["luz noturna"].append(_oferta(10))
+    assert carrosseis.formula_do_ultimo() is None
+    _ia(monkeypatch, TEMA, _conjunto(titulo="POV: você deixou o quarto aconchegante", formula=3))
+    plano = rodar(carrosseis.planejar(agora=AGORA, buscar=_buscar(por_busca), converter=_converter()))
+    assert plano["formula"] == 3 and carrosseis.formula_do_ultimo() == 3
+    # O carrossel seguinte recebe a fórmula do anterior para ela ficar de fora.
+    vistas = []
+
+    async def conferir(tema, candidatos, formula_anterior=None):
+        vistas.append(formula_anterior)
+        return None
+
+    monkeypatch.setattr(carrosseis, "conferir_e_escrever", conferir)
+    _ia(monkeypatch, json.dumps(dict(json.loads(TEMA), tema="Organização da pia da cozinha")))
+    assert rodar(carrosseis.planejar(agora=AGORA, buscar=_buscar(por_busca), converter=_converter())) is None
+    assert vistas == [3]
+
+
+def test_titulo_de_60_letras_cabe_na_capa_em_3_linhas_sem_cortar():
+    largura = carrosseis.TAMANHO_DO_SLIDE[0] - 2 * carrosseis.MARGEM
+    for titulo in ("Quarto aconchegante gastando pouco para quem mora de aluguel",
+                   "POV: você montou a mesa de Natal com produtos da Shopee"):
+        assert len(titulo) <= carrosseis.LIMITE_DO_TITULO
+        fonte, linhas = carrosseis.texto_que_cabe(titulo, "forte", largura, 3, 104, 64)
+        assert len(linhas) <= 3 and not linhas[-1].endswith("…") and fonte.size >= 80
 
 
 def test_legenda_comeca_pelo_quero_e_lista_os_produtos_com_a_marca(monkeypatch):
