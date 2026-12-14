@@ -190,6 +190,50 @@ def _linhas_por_faixa_de_preco(validos):
          for faixa in ordem if faixa in faixas])
 
 
+# O histórico das faixas de preço, semana a semana, a partir da resposta do Rafael à P405 (14/12/2026): a escolha do
+# robô segue como está, e as vendas de cada faixa são acompanhadas daqui para frente, para o peso de uma faixa vir só
+# quando os números mostrarem que ela vende mais. Escolha do Rafael (P405 1): DECISOES.md, Shopee Vídeo.
+INICIO_DAS_FAIXAS_POR_SEMANA = "2026-12-14"
+
+
+def _linhas_das_faixas_por_semana(validos):
+    """
+    As vendas de cada faixa do preço de uma unidade, semana a semana (de segunda), desde INICIO_DAS_FAIXAS_POR_SEMANA:
+    as unidades, a comissão, quantos produtos diferentes e a comissão sem o produto que mais rendeu na faixa naquela
+    semana, para separar a faixa que vende por vários produtos da que vende por um só que viralizou.
+    """
+    semanas = {}
+    for p in validos.values():
+        data = p.get("data") or ""
+        if data < INICIO_DAS_FAIXAS_POR_SEMANA:
+            continue
+        dia = datetime.strptime(data, "%Y-%m-%d")
+        semana = (dia - timedelta(days=dia.weekday())).strftime("%Y-%m-%d")
+        for item in p.get("itens") or []:
+            faixa = faixa_de_preco(item.get("preco"))
+            conta = semanas.setdefault(semana, {}).setdefault(faixa, {"qtd": 0, "comissao": 0.0, "produtos": {}})
+            valor = float(item.get("comissao") or 0)
+            conta["qtd"] += int(item.get("qtd") or 1)
+            conta["comissao"] += valor
+            produto = str(item.get("id") or item.get("nome") or "?")
+            conta["produtos"][produto] = conta["produtos"].get(produto, 0.0) + valor
+    ordem = [faixa_de_preco(limite) for limite in FAIXAS_DE_PRECO] + [faixa_de_preco(FAIXAS_DE_PRECO[-1] + 1),
+                                                                       SEM_O_PRECO]
+    linhas = []
+    for semana in sorted(semanas):
+        for faixa in ordem:
+            conta = semanas[semana].get(faixa)
+            if not conta:
+                continue
+            sem_o_maior = conta["comissao"] - max(conta["produtos"].values(), default=0.0)
+            linhas.append((f"{semana[8:10]}/{semana[5:7]}", faixa, conta["qtd"], _reais(conta["comissao"]),
+                           len(conta["produtos"]), _reais(sem_o_maior)))
+    return (["", f"## Por faixa do preço, semana a semana, desde {INICIO_DAS_FAIXAS_POR_SEMANA[8:10]}/"
+             f"{INICIO_DAS_FAIXAS_POR_SEMANA[5:7]} (P405 1)", ""]
+            + _tabela(("semana", "faixa", "unidades", "comissão", "produtos", "comissão sem o que mais rendeu"),
+                      linhas))
+
+
 def _vale(pedido):
     return not any(c in str(pedido.get("status") or "").upper() for c in CANCELADOS)
 
@@ -455,6 +499,7 @@ def relatorio_privado(pedidos, agora):
                     sorted(c["produtos"].items(), key=lambda x: (-x[1], x[0]))[:PRODUTOS_POR_ORIGEM]))
          for tipo, c in sorted(origens.items(), key=lambda x: (-x[1]["comissao"], x[0]))])
     linhas += _linhas_por_faixa_de_preco(validos)
+    linhas += _linhas_das_faixas_por_semana(validos)
     linhas += ["", "## Por etiqueta completa", ""] + _tabela(
         ("etiqueta", "pedidos", "comissão"), [(nome, c["pedidos"], _reais(c["comissao"]))
                                                for nome, c in _ordenados(etiquetas)])

@@ -100,6 +100,32 @@ def test_preco_de_cada_produto_e_as_vendas_por_faixa_de_preco_no_relatorio_priva
     assert "Cancelado" not in texto
 
 
+def test_faixas_de_preco_semana_a_semana_desde_a_p405():
+    # P405 1: a escolha segue como está, e o relatório cifrado acompanha as faixas de preço semana a semana, desde
+    # 14/12/2026, com a comissão sem o produto que mais rendeu na faixa (a faixa que vende por um só que viralizou).
+    pedidos = {
+        "antes": {"data": "2026-12-12", "status": "COMPLETED", "comissao_total": 5.0, "etiqueta": "viral",
+                  "itens": [{"id": "1", "nome": "Velho", "comissao": 5.0, "qtd": 1, "preco": 10.0}]},
+        "a": {"data": "2026-12-14", "status": "COMPLETED", "comissao_total": 7.0, "etiqueta": "viral",
+              "itens": [{"id": "2", "nome": "Chinelo", "comissao": 6.0, "qtd": 2, "preco": 30.0},
+                        {"id": "3", "nome": "Copo", "comissao": 1.0, "qtd": 1, "preco": 25.0}]},
+        "b": {"data": "2026-12-16", "status": "PENDING", "comissao_total": 3.0, "etiqueta": "achadinhos-casa",
+              "itens": [{"id": "2", "nome": "Chinelo", "comissao": 3.0, "qtd": 1, "preco": 30.0}]},
+        "c": {"data": "2026-12-22", "status": "COMPLETED", "comissao_total": 40.0, "etiqueta": "viral",
+              "itens": [{"id": "4", "nome": "Capacete", "comissao": 40.0, "qtd": 1, "preco": 250.0}]},
+        "x": {"data": "2026-12-23", "status": "CANCELLED", "comissao_total": 9.0, "etiqueta": "viral",
+              "itens": [{"id": "5", "nome": "Cancelado", "comissao": 9.0, "qtd": 1, "preco": 30.0}]},
+    }
+    texto = vendas.relatorio_privado(pedidos, datetime(2026, 12, 29, 9, 0))
+    secao = texto.split("## Por faixa do preço, semana a semana, desde 14/12 (P405 1)")[1].split("## ")[0]
+    linhas = [linha for linha in secao.splitlines() if linha.startswith("| ") and "semana" not in linha]
+    assert linhas == ["| 14/12 | de R$ 20 a 50 | 4 | R$ 10,00 | 2 | R$ 1,00 |",
+                      "| 21/12 | acima de R$ 200 | 1 | R$ 40,00 | 1 | R$ 0,00 |"]
+    # Sem pedido desde 14/12, a seção diz que não há nenhum.
+    vazio = vendas.relatorio_privado({"antes": pedidos["antes"]}, datetime(2026, 12, 15, 9, 0))
+    assert "## Por faixa do preço, semana a semana, desde 14/12 (P405 1)\n\n(nenhum)" in vazio
+
+
 def test_relatorio_semanal_por_canal_e_produto_sem_os_cancelados():
     pedidos = {
         "1": {"data": "2026-10-27", "status": "COMPLETED", "comissao_total": 4.0, "etiqueta": "viral",
