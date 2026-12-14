@@ -181,6 +181,10 @@ def test_descontinuado_nao_fica_na_cascata():
     # 2.5 Pro para o 3.8 Flash em 01/12/2026; o 2.5 Flash-Lite segue sem data.
     assert {"gemini-2.5-flash", "gemini-2.5-pro"} <= set(ia.DESCONTINUADOS)
     assert "gemini-2.5-flash-lite" in ia.MODELOS_CASCATA_GEMINI
+    # Notas de versão do Google, 01/12/2026 (a rotina de 14/12): o 4 Argon foi descontinuado e vai para
+    # o 4 Carbon, e a chave já o dá como "não encontrado".
+    assert "gemini-4-argon" in ia.DESCONTINUADOS
+    assert ia.MODELOS_CASCATA_GEMINI[0] == "gemini-4-hydrogen"
 
 
 def test_gemini_4_hydrogen_na_cascata_e_o_carbon_fora():
