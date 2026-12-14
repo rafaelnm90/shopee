@@ -78,6 +78,12 @@ LIMITE_DO_NOME = 28
 LIMITE_DA_FRASE = 60
 LIMITE_DA_LEGENDA = 400
 HASHTAGS = (3, 5)
+# A frase de cada produto no slide vende mais pelo benefício que a pessoa sente (a memória, a emoção, o momento que
+# ele cria) do que pelo nome técnico ou pelo material (P402 1, da aula 2 do curso 3). O exemplo é o da pergunta.
+FRASE_DO_PRODUTO = ("uma frase curta e real pelo benefício que a pessoa sente com ele (a memória, a emoção, o "
+                    "momento que ele cria), nunca o nome técnico nem o material. Ex.: o jogo americano dourado da "
+                    "mesa posta de Natal fica \"A ceia que todo mundo vai querer fotografar\", e não \"Protege a "
+                    "mesa e deixa tudo mais elegante\"")
 # A legenda começa pelo pedido do QUERO entre setas, porque embaixo do post só aparecem as primeiras palavras e
 # quase ninguém toca no "mais", e lista os produtos, um por linha com o 🔸, porque a pessoa precisa saber quais vai
 # receber; as hashtags vêm no fim (P399 1, da aula 2 do curso 3: montar_a_legenda).
@@ -113,7 +119,7 @@ Escolha exatamente {quantos} que combinem entre si e com o tema, como se aparece
 dois do mesmo tipo de produto, nenhum fora do tema e, entre os parecidos, os de nome mais claro.
 Para cada escolhido, escreva:
 - "nome": o nome do produto como o comprador procura, sem marca, até {limite_nome} letras;
-- "frase": uma frase curta e real sobre o que ele resolve ou como deixa o ambiente, até {limite_frase} letras.
+- "frase": {frase_do_produto}, até {limite_frase} letras.
 Escreva também:
 - "titulo": o título da capa, que faz a pessoa parar e arrastar, até {limite_titulo} letras, numa destas fórmulas, a que
   combinar com o tema (diga o número dela em "formula"):
@@ -379,7 +385,8 @@ async def conferir_e_escrever(tema, candidatos, formula_anterior=None):
     prompt = PROMPT_DO_CONJUNTO.format(
         nicho=NICHO, tema=tema, quantos=PRODUTOS_POR_CARROSSEL,
         candidatos="\n".join(_linha_do_candidato(n, item) for n, item in enumerate(candidatos, 1)),
-        limite_nome=LIMITE_DO_NOME, limite_frase=LIMITE_DA_FRASE, limite_titulo=LIMITE_DO_TITULO,
+        limite_nome=LIMITE_DO_NOME, frase_do_produto=FRASE_DO_PRODUTO, limite_frase=LIMITE_DA_FRASE,
+        limite_titulo=LIMITE_DO_TITULO,
         formulas="\n".join(f"  {numero}) {FORMULAS_DO_TITULO[numero][0]}" for numero in da_vez),
         min_hashtags=HASHTAGS[0], max_hashtags=HASHTAGS[1])
     dados = _json_do_texto(await api_gemini.gerar_texto_gemini(prompt))

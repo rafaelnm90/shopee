@@ -141,6 +141,22 @@ def test_titulo_segue_uma_das_formulas_sem_repetir_a_do_carrossel_anterior(monke
         assert rodar(carrosseis.conferir_e_escrever("Mesa posta de Natal", candidatos)) is None, resposta
 
 
+def test_frase_de_cada_produto_pelo_beneficio_que_a_pessoa_sente(monkeypatch):
+    # P402 1: a IA escreve a frase do slide pela memória, a emoção ou o momento que o produto cria, nunca pelo
+    # nome técnico ou pelo material, com o exemplo da pergunta; a frase que ela der vai ao slide como veio.
+    candidatos = [carrosseis.candidato(_oferta(n)) for n in range(1, 9)]
+    resposta = json.loads(_conjunto())
+    resposta["produtos"][0]["frase"] = "A ceia que todo mundo vai querer fotografar"
+    pedidos = _ia(monkeypatch, json.dumps(resposta))
+    conjunto = rodar(carrosseis.conferir_e_escrever("Mesa posta de Natal", candidatos))
+    assert conjunto["produtos"][0]["frase"] == "A ceia que todo mundo vai querer fotografar"
+    assert carrosseis.FRASE_DO_PRODUTO in pedidos[0]
+    assert "benefício que a pessoa sente" in pedidos[0] and "nunca o nome técnico nem o material" in pedidos[0]
+    assert "A ceia que todo mundo vai querer fotografar" in pedidos[0]
+    assert "o que ele resolve ou como deixa o ambiente" not in pedidos[0]
+    assert f"até {carrosseis.LIMITE_DA_FRASE} letras" in pedidos[0]
+
+
 def test_titulo_por_menos_de_leva_o_preco_do_mais_caro_arredondado_para_cima(monkeypatch):
     # O "R$ X" da fórmula 4 vira o preço do mais caro dos 6 arredondado para cima, sempre acima dele, e o número
     # que a IA inventar dá lugar ao de verdade; o "gastando pouco" fica sem preço.
