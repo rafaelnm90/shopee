@@ -11,7 +11,9 @@ Esta é a 1ª parte, a do servidor, sem o celular: o plano de cada carrossel (`p
 repetir os últimos (`escolher_o_tema`); as ofertas, das buscas do tema na API (`ofertas_do_tema`): só as de nota
 NOTA_MINIMA e VENDIDOS_MINIMOS ou mais, com comissão, sem produto dos carrosséis dos últimos DIAS_SEM_REPETIR dias,
 do maior valor para o menor (a comissão das redes vezes o peso dos vendidos, como na escolha dos vídeos, P308 1).
-A IA escolhe, entre elas, os PRODUTOS_POR_CARROSSEL que combinam entre si e escreve os textos (`conferir_e_escrever`),
+A IA escolhe, entre elas, os PRODUTOS_POR_CARROSSEL que combinam entre si e escreve os textos (`conferir_e_escrever`);
+a legenda começa pelo pedido do QUERO entre setas, com os produtos um por linha com o 🔸 e as hashtags no fim
+(`montar_a_legenda`, P399 1),
 e cada rede ganha os links com a etiqueta do carrossel (`links_das_redes`), para o relatório de vendas mostrar o que
 os carrosséis trazem. O plano fica na tabela carrosseis, só com ids, textos e números.
 
@@ -76,6 +78,11 @@ LIMITE_DO_NOME = 28
 LIMITE_DA_FRASE = 60
 LIMITE_DA_LEGENDA = 400
 HASHTAGS = (3, 5)
+# A legenda começa pelo pedido do QUERO entre setas, porque embaixo do post só aparecem as primeiras palavras e
+# quase ninguém toca no "mais", e lista os produtos, um por linha com o 🔸, porque a pessoa precisa saber quais vai
+# receber; as hashtags vêm no fim (P399 1, da aula 2 do curso 3: montar_a_legenda).
+QUERO_DA_LEGENDA = "⬇️ Comenta QUERO que eu te mando os links no direct ⬇️"
+MARCA_DA_LISTA = "🔸"
 
 PROMPT_DO_TEMA = """Você planeja um carrossel de achadinhos da Shopee para um perfil de {nicho} no Instagram e no TikTok.
 Hoje é {data}. Proponha UM tema de carrossel: um ambiente da casa ou um uso (ex.: "luminárias para um quarto
@@ -97,10 +104,10 @@ Para cada escolhido, escreva:
 - "frase": uma frase curta e real sobre o que ele resolve ou como deixa o ambiente, até {limite_frase} letras.
 Escreva também:
 - "titulo": o título da capa, que faz a pessoa parar e arrastar, até {limite_titulo} letras, sem preço;
-- "legenda": a legenda do post, curta, que termina pedindo para comentar QUERO para receber os links no direct, com
-  de {min_hashtags} a {max_hashtags} hashtags do tema no fim, até {limite_legenda} letras.
-Nada de marca, de promessa que o anúncio não faz nem de preço na legenda.
-Responda só com JSON: {{"titulo": "...", "legenda": "...", "produtos": [{{"numero": 1, "nome": "...", "frase": "..."}}]}}"""
+- "hashtags": de {min_hashtags} a {max_hashtags} hashtags do tema, como o comprador procura, cada uma com # e sem
+  espaço, sem marca.
+Nada de marca nem de promessa que o anúncio não faz.
+Responda só com JSON: {{"titulo": "...", "hashtags": ["#...", "#..."], "produtos": [{{"numero": 1, "nome": "...", "frase": "..."}}]}}"""
 
 
 def agora_br(agora=None):
@@ -266,11 +273,46 @@ def _hashtags(legenda):
     return re.findall(r"#\w+", legenda or "")
 
 
+def hashtags_da_ia(valor):
+    """As hashtags que a IA deu, cada uma com # e sem espaço, sem repetir: a lista, ou None quando não serve."""
+    if not isinstance(valor, list):
+        return None
+    hashtags, vistas = [], set()
+    for item in valor:
+        if not isinstance(item, str):
+            return None
+        tag = item.strip()
+        tag = tag if tag.startswith("#") else f"#{tag}"
+        if not re.fullmatch(r"#\w+", tag):
+            return None
+        if tag.lower() not in vistas:
+            vistas.add(tag.lower())
+            hashtags.append(tag)
+    return hashtags if HASHTAGS[0] <= len(hashtags) <= HASHTAGS[1] else None
+
+
+def montar_a_legenda(produtos, hashtags):
+    """
+    A legenda do post (P399 1): o pedido do QUERO entre setas, um produto por linha com o 🔸 (o nome curto, na ordem
+    dos slides) e as hashtags no fim. Até LIMITE_DA_LEGENDA letras: as últimas hashtags saem até caber, sem ficar
+    com menos de HASHTAGS[0]. None quando nem assim cabe.
+    """
+    lista = "\n".join(f"{MARCA_DA_LISTA} {p['nome_curto']}" for p in produtos)
+    hashtags = list(hashtags)
+    while True:
+        legenda = f"{QUERO_DA_LEGENDA}\n\n{lista}\n\n{' '.join(hashtags)}"
+        if len(legenda) <= LIMITE_DA_LEGENDA:
+            return legenda
+        if len(hashtags) <= HASHTAGS[0]:
+            return None
+        hashtags.pop()
+
+
 async def conferir_e_escrever(tema, candidatos):
     """
     Os PRODUTOS_POR_CARROSSEL que a IA escolhe entre os candidatos, com os textos: {titulo, legenda, produtos:
     [candidato + nome_curto + frase]}; None quando a resposta não serve (o número errado, o mesmo produto duas
-    vezes, um texto fora do tamanho ou a legenda sem o QUERO e as hashtags).
+    vezes, um texto fora do tamanho ou as hashtags fora da conta). A legenda sai de montar_a_legenda.
     """
     candidatos = list(candidatos)[:CANDIDATOS_PARA_A_IA]
     if len(candidatos) < PRODUTOS_POR_CARROSSEL:
@@ -279,15 +321,13 @@ async def conferir_e_escrever(tema, candidatos):
         nicho=NICHO, tema=tema, quantos=PRODUTOS_POR_CARROSSEL,
         candidatos="\n".join(_linha_do_candidato(n, item) for n, item in enumerate(candidatos, 1)),
         limite_nome=LIMITE_DO_NOME, limite_frase=LIMITE_DA_FRASE, limite_titulo=LIMITE_DO_TITULO,
-        min_hashtags=HASHTAGS[0], max_hashtags=HASHTAGS[1], limite_legenda=LIMITE_DA_LEGENDA)
+        min_hashtags=HASHTAGS[0], max_hashtags=HASHTAGS[1])
     dados = _json_do_texto(await api_gemini.gerar_texto_gemini(prompt))
     if not dados:
         return None
     titulo = _texto(dados.get("titulo"), LIMITE_DO_TITULO)
-    legenda = (dados.get("legenda") or "").strip() if isinstance(dados.get("legenda"), str) else ""
-    if not titulo or not legenda or len(legenda) > LIMITE_DA_LEGENDA or "quero" not in legenda.lower():
-        return None
-    if not HASHTAGS[0] <= len(_hashtags(legenda)) <= HASHTAGS[1]:
+    hashtags = hashtags_da_ia(dados.get("hashtags"))
+    if not titulo or not hashtags:
         return None
     escolhidos, numeros = [], set()
     for produto in dados.get("produtos") or []:
@@ -300,6 +340,9 @@ async def conferir_e_escrever(tema, candidatos):
         numeros.add(numero)
         escolhidos.append(dict(candidatos[numero - 1], nome_curto=nome, frase=frase))
     if len(escolhidos) != PRODUTOS_POR_CARROSSEL:
+        return None
+    legenda = montar_a_legenda(escolhidos, hashtags)
+    if not legenda:
         return None
     return {"titulo": titulo, "legenda": legenda, "produtos": escolhidos}
 
