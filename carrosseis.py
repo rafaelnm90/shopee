@@ -12,10 +12,12 @@ repetir os últimos (`escolher_o_tema`); as ofertas, das buscas do tema na API (
 NOTA_MINIMA e VENDIDOS_MINIMOS ou mais, com comissão, sem produto dos carrosséis dos últimos DIAS_SEM_REPETIR dias,
 do maior valor para o menor (a comissão das redes vezes o peso dos vendidos, como na escolha dos vídeos, P308 1).
 A IA escolhe, entre elas, os PRODUTOS_POR_CARROSSEL que combinam entre si e escreve os textos (`conferir_e_escrever`);
-a legenda começa pelo pedido do QUERO entre setas, com os produtos um por linha com o 🔸 e as hashtags no fim
-(`montar_a_legenda`, P399 1),
+a legenda começa pelo pedido do QUERO entre setas, com os produtos um por linha com o 🔸, e termina com uma
+pergunta curta que puxa comentário e as hashtags (`montar_a_legenda`, P399 1; `pergunta_da_ia`, P404 1),
 e cada rede ganha os links com a etiqueta do carrossel (`links_das_redes`), para o relatório de vendas mostrar o que
-os carrosséis trazem. O plano fica na tabela carrosseis, só com ids, textos e números.
+os carrosséis trazem. A capa é a da vez, um e outro: o antes e depois feito pela IA num carrossel e a grade das
+fotos no seguinte, com os QUERO de cada tipo contados (`capa_da_vez`, P404 1). O plano fica na tabela carrosseis,
+só com ids, textos e números.
 
 A 2ª parte monta os slides no servidor (`montar_slides`), em 4:5, na letra Inter, como os do vídeo: a capa com o
 título e a grade das fotos dos produtos, um slide por produto (a foto, o nome curto, o preço e a frase) e o último
@@ -89,6 +91,16 @@ FRASE_DO_PRODUTO = ("uma frase curta e real pelo benefício que a pessoa sente c
 # receber; as hashtags vêm no fim (P399 1, da aula 2 do curso 3: montar_a_legenda).
 QUERO_DA_LEGENDA = "⬇️ Comenta QUERO que eu te mando os links no direct ⬇️"
 MARCA_DA_LISTA = "🔸"
+# Toda legenda termina com uma pergunta curta que puxa comentário, antes das hashtags (P404 1, da aula 4 do curso 3:
+# o carrossel que mais deu certo na aula fechava assim). A IA a escreve pelo tema; sem a dela, vai a padrão.
+LIMITE_DA_PERGUNTA = 60
+PERGUNTA_PADRAO = "E você, qual desses levaria para a sua casa?"
+# A capa, um e outro (P404 1): o antes e depois feito pela IA (o ambiente sem os produtos ao lado dele com os
+# produtos, como a mesa com um prato só e a mesa posta) num carrossel e a grade das fotos no seguinte, com os QUERO
+# de cada tipo contados. A imagem sai no modo Imagem do Flow, depois do curso; o carrossel que era a vez do antes e
+# depois e saiu com a grade (sem a imagem, ou com os produtos mudados pela IA) guarda a grade, e a vez volta.
+CAPA_ANTES_E_DEPOIS = "antes_depois"
+CAPA_DA_GRADE = "grade"
 # O título da capa segue uma das 4 fórmulas que mais param o dedo nos perfis de achadinhos, sem repetir a do
 # carrossel anterior e dizendo para quem quando couber; a 5ª da aula, "padrão [marca]", fica de fora porque usa
 # marca (P401 1, da aula 2 do curso 3). Cada fórmula: (como a IA lê, o que o título precisa ter, já em minúsculas).
@@ -127,9 +139,12 @@ Escreva também:
   Diga para quem é quando couber (casa pequena, casa alugada, dona de casa, pai de pet). Na fórmula 4 com preço,
   escreva exatamente "R$ X", sem número: o robô põe o valor. Nas outras, nada de preço;
 - "hashtags": de {min_hashtags} a {max_hashtags} hashtags do tema, como o comprador procura, cada uma com # e sem
-  espaço, sem marca.
+  espaço, sem marca;
+- "pergunta": a pergunta curta do fim da legenda, que faz a pessoa comentar sobre os produtos do tema, até
+  {limite_pergunta} letras, terminando com "?" (ex.: na mesa posta de Natal, "E você, qual desses levaria para a sua
+  ceia?").
 Nada de marca nem de promessa que o anúncio não faz.
-Responda só com JSON: {{"titulo": "...", "formula": 1, "hashtags": ["#...", "#..."], "produtos": [{{"numero": 1, "nome": "...", "frase": "..."}}]}}"""
+Responda só com JSON: {{"titulo": "...", "formula": 1, "hashtags": ["#...", "#..."], "pergunta": "...?", "produtos": [{{"numero": 1, "nome": "...", "frase": "..."}}]}}"""
 
 
 def agora_br(agora=None):
@@ -313,16 +328,25 @@ def hashtags_da_ia(valor):
     return hashtags if HASHTAGS[0] <= len(hashtags) <= HASHTAGS[1] else None
 
 
-def montar_a_legenda(produtos, hashtags):
+def pergunta_da_ia(valor):
+    """
+    A pergunta do fim da legenda que a IA deu (numa linha, até LIMITE_DA_PERGUNTA letras, terminando com "?" e sem
+    hashtag), ou a PERGUNTA_PADRAO quando a dela não serve: a pergunta vai em toda legenda (P404 1).
+    """
+    pergunta = _texto(valor, LIMITE_DA_PERGUNTA)
+    return pergunta if pergunta.endswith("?") and "#" not in pergunta else PERGUNTA_PADRAO
+
+
+def montar_a_legenda(produtos, hashtags, pergunta=PERGUNTA_PADRAO):
     """
     A legenda do post (P399 1): o pedido do QUERO entre setas, um produto por linha com o 🔸 (o nome curto, na ordem
-    dos slides) e as hashtags no fim. Até LIMITE_DA_LEGENDA letras: as últimas hashtags saem até caber, sem ficar
-    com menos de HASHTAGS[0]. None quando nem assim cabe.
+    dos slides), a pergunta curta que puxa comentário (P404 1) e as hashtags no fim. Até LIMITE_DA_LEGENDA letras:
+    as últimas hashtags saem até caber, sem ficar com menos de HASHTAGS[0]. None quando nem assim cabe.
     """
     lista = "\n".join(f"{MARCA_DA_LISTA} {p['nome_curto']}" for p in produtos)
     hashtags = list(hashtags)
     while True:
-        legenda = f"{QUERO_DA_LEGENDA}\n\n{lista}\n\n{' '.join(hashtags)}"
+        legenda = f"{QUERO_DA_LEGENDA}\n\n{lista}\n\n{pergunta}\n\n{' '.join(hashtags)}"
         if len(legenda) <= LIMITE_DA_LEGENDA:
             return legenda
         if len(hashtags) <= HASHTAGS[0]:
@@ -358,25 +382,41 @@ def valor_do_por_menos(produtos):
     return int(max(produto["preco"] for produto in produtos)) + 1
 
 
-def formula_do_ultimo():
-    """A fórmula do título do último carrossel guardado, ou None (nenhum ainda, ou um de antes da P401 1)."""
+def _ultimo_plano():
+    """O plano (dict) do último carrossel guardado, ou {} sem nenhum (ou com o plano estragado)."""
     with db.conexao() as con:
         _criar_tabela(con)
         linha = con.execute("SELECT plano FROM carrosseis ORDER BY criado_em DESC, id DESC LIMIT 1").fetchone()
     try:
-        formula = json.loads(linha[0] or "{}").get("formula") if linha else None
+        plano = json.loads(linha[0] or "{}") if linha else {}
     except ValueError:
-        return None
+        return {}
+    return plano if isinstance(plano, dict) else {}
+
+
+def formula_do_ultimo():
+    """A fórmula do título do último carrossel guardado, ou None (nenhum ainda, ou um de antes da P401 1)."""
+    formula = _ultimo_plano().get("formula")
     return formula if formula in FORMULAS_DO_TITULO else None
+
+
+def capa_da_vez():
+    """
+    A capa do próximo carrossel, um e outro (P404 1): a grade depois de um com o antes e depois, e o antes e depois
+    depois de um com a grade. Vale a capa que o último teve de verdade: o que era a vez do antes e depois e saiu com
+    a grade devolve a vez ao antes e depois. Sem carrossel ainda (ou um de antes da P404 1), o antes e depois.
+    """
+    return CAPA_DA_GRADE if _ultimo_plano().get("capa") == CAPA_ANTES_E_DEPOIS else CAPA_ANTES_E_DEPOIS
 
 
 async def conferir_e_escrever(tema, candidatos, formula_anterior=None):
     """
-    Os PRODUTOS_POR_CARROSSEL que a IA escolhe entre os candidatos, com os textos: {titulo, formula, legenda,
+    Os PRODUTOS_POR_CARROSSEL que a IA escolhe entre os candidatos, com os textos: {titulo, formula, pergunta, legenda,
     produtos: [candidato + nome_curto + frase]}; None quando a resposta não serve (o número errado, o mesmo produto
     duas vezes, um texto fora do tamanho, o título fora das fórmulas da vez ou as hashtags fora da conta). O título
     segue uma das FORMULAS_DO_TITULO, menos a do carrossel anterior, e o "R$ X" da 4 ganha o valor de
-    valor_do_por_menos (P401 1); a legenda sai de montar_a_legenda.
+    valor_do_por_menos (P401 1); a pergunta do fim da legenda é a da IA ou a padrão (pergunta_da_ia, P404 1); a
+    legenda sai de montar_a_legenda.
     """
     candidatos = list(candidatos)[:CANDIDATOS_PARA_A_IA]
     if len(candidatos) < PRODUTOS_POR_CARROSSEL:
@@ -388,7 +428,7 @@ async def conferir_e_escrever(tema, candidatos, formula_anterior=None):
         limite_nome=LIMITE_DO_NOME, frase_do_produto=FRASE_DO_PRODUTO, limite_frase=LIMITE_DA_FRASE,
         limite_titulo=LIMITE_DO_TITULO,
         formulas="\n".join(f"  {numero}) {FORMULAS_DO_TITULO[numero][0]}" for numero in da_vez),
-        min_hashtags=HASHTAGS[0], max_hashtags=HASHTAGS[1])
+        min_hashtags=HASHTAGS[0], max_hashtags=HASHTAGS[1], limite_pergunta=LIMITE_DA_PERGUNTA)
     dados = _json_do_texto(await api_gemini.gerar_texto_gemini(prompt))
     if not dados:
         return None
@@ -413,10 +453,11 @@ async def conferir_e_escrever(tema, candidatos, formula_anterior=None):
         titulo = PRECO_NO_TITULO.sub(f"R$ {valor_do_por_menos(escolhidos)}", titulo)
         if len(titulo) > LIMITE_DO_TITULO:
             return None
-    legenda = montar_a_legenda(escolhidos, hashtags)
+    pergunta = pergunta_da_ia(dados.get("pergunta"))
+    legenda = montar_a_legenda(escolhidos, hashtags, pergunta)
     if not legenda:
         return None
-    return {"titulo": titulo, "formula": formula, "legenda": legenda, "produtos": escolhidos}
+    return {"titulo": titulo, "formula": formula, "pergunta": pergunta, "legenda": legenda, "produtos": escolhidos}
 
 
 # --- Os links ---
@@ -443,9 +484,10 @@ async def links_das_redes(produtos, converter=None):
 
 async def planejar(agora=None, buscar=None, converter=None, guardar=True):
     """
-    Monta e guarda o plano de um carrossel: {id, tema, buscas, titulo, formula, legenda, produtos, links}. None quando
-    falta alguma parte (o motivo fica no registro, só com números e palavras fixas). guardar=False (a amostra):
-    o plano não vai à tabela, e o id fica None.
+    Monta e guarda o plano de um carrossel: {id, tema, buscas, titulo, formula, pergunta, legenda, produtos, links,
+    capa}. None quando falta alguma parte (o motivo fica no registro, só com números e palavras fixas). guardar=False
+    (a amostra): o plano não vai à tabela, e o id fica None. capa: a da vez (capa_da_vez, P404 1); a parte do Flow,
+    depois do curso, a troca pela grade quando a imagem do antes e depois não sai.
     """
     tema = await escolher_o_tema(agora=agora)
     if not tema:
@@ -464,7 +506,7 @@ async def planejar(agora=None, buscar=None, converter=None, guardar=True):
         registro_processos.registrar(REGISTRO, PROCESSO_DO_PLANO, "sem links", "um link não converteu",
                                      ok=False, agora=agora)
         return None
-    plano = {"tema": tema["tema"], "buscas": tema["buscas"], **conjunto, "links": links}
+    plano = {"tema": tema["tema"], "buscas": tema["buscas"], **conjunto, "links": links, "capa": capa_da_vez()}
     plano["id"] = guardar_o_plano(plano, agora=agora) if guardar else None
     registro_processos.registrar(REGISTRO, PROCESSO_DO_PLANO, "planejado",
                                  f"{len(candidatos)} candidato(s), {len(conjunto['produtos'])} no carrossel",

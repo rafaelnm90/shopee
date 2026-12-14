@@ -39,11 +39,15 @@ TEMA = json.dumps({"tema": "Luminárias para um quarto aconchegante",
 
 
 def _conjunto(numeros=(1, 2, 3, 4, 5, 6), hashtags=("#decoração", "#quarto", "#achadinhos"),
-              titulo="Quarto aconchegante com produtos da Shopee", formula=2):
-    return json.dumps({"titulo": titulo, "formula": formula,
-                       "hashtags": list(hashtags) if isinstance(hashtags, tuple) else hashtags,
-                       "produtos": [{"numero": n, "nome": f"Luminária {n}", "frase": "Luz quente para relaxar"}
-                                    for n in numeros]})
+              titulo="Quarto aconchegante com produtos da Shopee", formula=2,
+              pergunta="E você, qual dessas deixaria no seu quarto?"):
+    dados = {"titulo": titulo, "formula": formula,
+             "hashtags": list(hashtags) if isinstance(hashtags, tuple) else hashtags,
+             "produtos": [{"numero": n, "nome": f"Luminária {n}", "frase": "Luz quente para relaxar"}
+                          for n in numeros]}
+    if pergunta is not None:
+        dados["pergunta"] = pergunta
+    return json.dumps(dados)
 
 
 def _buscar(por_busca):
@@ -202,25 +206,63 @@ def test_titulo_de_60_letras_cabe_na_capa_em_3_linhas_sem_cortar():
 
 def test_legenda_comeca_pelo_quero_e_lista_os_produtos_com_a_marca(monkeypatch):
     # P399 1: o pedido do QUERO entre setas abre a legenda (embaixo do post só aparecem as primeiras palavras), um
-    # produto por linha com o 🔸, na ordem dos slides, e as hashtags no fim; a hashtag sem o # ganha o #.
+    # produto por linha com o 🔸, na ordem dos slides, e as hashtags no fim; a hashtag sem o # ganha o #. P404 1: a
+    # pergunta curta da IA, que puxa comentário, fecha o texto, antes das hashtags.
     candidatos = [carrosseis.candidato(_oferta(n)) for n in range(1, 9)]
-    _ia(monkeypatch, _conjunto(numeros=(8, 1, 2, 3, 4, 5), hashtags=("#mesaposta", "natal", "#achadinhos")))
+    pedidos = _ia(monkeypatch, _conjunto(numeros=(8, 1, 2, 3, 4, 5), hashtags=("#mesaposta", "natal", "#achadinhos"),
+                                         pergunta="E você, qual desses levaria para a sua ceia?"))
     conjunto = rodar(carrosseis.conferir_e_escrever("Mesa posta de Natal", candidatos))
     linhas = conjunto["legenda"].split("\n")
     assert linhas[0] == "⬇️ Comenta QUERO que eu te mando os links no direct ⬇️" and linhas[1] == ""
     assert linhas[2:8] == ["🔸 Luminária 8", "🔸 Luminária 1", "🔸 Luminária 2", "🔸 Luminária 3",
                            "🔸 Luminária 4", "🔸 Luminária 5"]
-    assert linhas[8] == "" and linhas[9] == "#mesaposta #natal #achadinhos" and len(linhas) == 10
-    assert len(conjunto["legenda"]) <= carrosseis.LIMITE_DA_LEGENDA
+    assert linhas[8] == "" and linhas[9] == "E você, qual desses levaria para a sua ceia?" and linhas[10] == ""
+    assert linhas[11] == "#mesaposta #natal #achadinhos" and len(linhas) == 12
+    assert conjunto["pergunta"] == linhas[9] and len(conjunto["legenda"]) <= carrosseis.LIMITE_DA_LEGENDA
+    assert '"pergunta"' in pedidos[0] and "terminando com \"?\"" in pedidos[0]
+
+
+@pytest.mark.parametrize("pergunta", [None, "", "Comenta QUERO", "E você? #achadinhos?", 7,
+                                      "E você, " + "qual desses levaria " * 4 + "?"])
+def test_sem_a_pergunta_da_ia_a_legenda_leva_a_padrao(monkeypatch, pergunta):
+    # P404 1: a pergunta vai em toda legenda; a que falta, não é texto, não termina com "?", tem hashtag ou passa de
+    # LIMITE_DA_PERGUNTA letras dá lugar à padrão, e o carrossel não se perde por ela.
+    candidatos = [carrosseis.candidato(_oferta(n)) for n in range(1, 9)]
+    _ia(monkeypatch, _conjunto(pergunta=pergunta))
+    conjunto = rodar(carrosseis.conferir_e_escrever("Quarto aconchegante", candidatos))
+    assert conjunto["pergunta"] == carrosseis.PERGUNTA_PADRAO
+    assert conjunto["legenda"].split("\n\n")[2] == carrosseis.PERGUNTA_PADRAO
+    assert len(carrosseis.PERGUNTA_PADRAO) <= carrosseis.LIMITE_DA_PERGUNTA
+
+
+def test_a_capa_alterna_o_antes_e_depois_e_a_grade_e_a_vez_volta_sem_a_imagem(monkeypatch):
+    # P404 1: o antes e depois num carrossel e a grade no seguinte, um e outro; o 1º é o antes e depois. Vale a capa
+    # que o último teve de verdade: o que era a vez do antes e depois e saiu com a grade devolve a vez.
+    assert carrosseis.capa_da_vez() == carrosseis.CAPA_ANTES_E_DEPOIS
+    carrosseis.guardar_o_plano({"tema": "Banheiro", "capa": carrosseis.CAPA_ANTES_E_DEPOIS}, agora=AGORA)
+    assert carrosseis.capa_da_vez() == carrosseis.CAPA_DA_GRADE
+    carrosseis.guardar_o_plano({"tema": "Cozinha", "capa": carrosseis.CAPA_DA_GRADE}, agora=AGORA)
+    assert carrosseis.capa_da_vez() == carrosseis.CAPA_ANTES_E_DEPOIS
+    # A grade que entrou no lugar do antes e depois (sem a imagem) deixa a vez com o antes e depois de novo.
+    carrosseis.guardar_o_plano({"tema": "Sala", "capa": carrosseis.CAPA_DA_GRADE}, agora=AGORA)
+    assert carrosseis.capa_da_vez() == carrosseis.CAPA_ANTES_E_DEPOIS
+    # O plano guarda a capa da vez, para os QUERO de cada tipo serem contados.
+    _ia(monkeypatch, TEMA, _conjunto())
+    plano = rodar(carrosseis.planejar(agora=AGORA, buscar=_buscar(_por_busca()), converter=_converter()))
+    assert plano["capa"] == carrosseis.CAPA_ANTES_E_DEPOIS
+    assert json.loads(consultar("SELECT plano FROM carrosseis WHERE id = ?", plano["id"])[0])["capa"] == \
+        carrosseis.CAPA_ANTES_E_DEPOIS
+    assert carrosseis.capa_da_vez() == carrosseis.CAPA_DA_GRADE
 
 
 def test_legenda_tira_as_ultimas_hashtags_ate_caber_e_desiste_abaixo_do_minimo():
     produtos = [{"nome_curto": "x" * carrosseis.LIMITE_DO_NOME} for _ in range(6)]
-    longas = [f"#{letra * 40}" for letra in "abcde"]
-    legenda = carrosseis.montar_a_legenda(produtos, longas)
+    longas = [f"#{letra * 25}" for letra in "abcde"]
+    pergunta = "y" * (carrosseis.LIMITE_DA_PERGUNTA - 1) + "?"
+    legenda = carrosseis.montar_a_legenda(produtos, longas, pergunta)
     assert legenda and len(legenda) <= carrosseis.LIMITE_DA_LEGENDA
     assert carrosseis._hashtags(legenda) == longas[:3]                  # as 2 últimas saíram para caber
-    assert carrosseis.montar_a_legenda(produtos, [f"#{letra * 60}" for letra in "abc"]) is None
+    assert carrosseis.montar_a_legenda(produtos, [f"#{letra * 60}" for letra in "abc"], pergunta) is None
 
 
 def test_planejar_guarda_o_plano_com_os_links_das_duas_redes_e_o_registro_so_tem_numeros(monkeypatch, caplog):
