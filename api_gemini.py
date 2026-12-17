@@ -437,14 +437,31 @@ def modelos_da_chave():
     return sorted(n for n in nomes if n.startswith("gemini") and not any(p in n for p in FORA_DOS_ROBOS))
 
 
+# As pistas do erro de cota sem prazo (nem o do dia, nem o do minuto), em palavras fixas para o log público do
+# modelos_ia.yml: o crédito pago que acabou só volta pelo faturamento da chave, coisa do Rafael; a cota do plano
+# grátis vira sozinha. Em 17/12/2026, às 20:2x, os 13 modelos da chave deram só "cota", sem dizer qual.
+PISTAS_DA_COTA = (("prepay", "sem crédito pré-pago"), ("credit", "sem crédito"), ("billing", "faturamento"),
+                  ("freetier", "plano grátis"), ("perminute", "do minuto"), ("perday", "do dia"),
+                  ("project", "do projeto"))
+
+
+def pistas_da_cota(erro_txt):
+    """As pistas fixas que o texto do erro de cota traz (PISTAS_DA_COTA), entre parênteses; "" sem nenhuma."""
+    texto = (erro_txt or "").lower()
+    pistas = [rotulo for chave, rotulo in PISTAS_DA_COTA if chave in texto]
+    return f" ({', '.join(dict.fromkeys(pistas))})" if pistas else ""
+
+
 def testar_modelo(modelo):
-    """Uma chamada curta ao modelo: "responde", ou o motivo fixo de não responder."""
+    """Uma chamada curta ao modelo: "responde", ou o motivo fixo de não responder (a cota, com as pistas dela)."""
     try:
         resposta = client_genai.models.generate_content(model=modelo, contents="Responda só: ok")
         return "responde" if (resposta and resposta.text) else "resposta vazia"
     except Exception as e:
         fora = tempo_fora(str(e))
-        return fora[1] if fora else f"erro {type(e).__name__}"
+        if not fora:
+            return f"erro {type(e).__name__}"
+        return fora[1] + pistas_da_cota(str(e)) if fora[1] == "cota" else fora[1]
 
 
 def relatorio_dos_modelos(da_chave, testar=None):
