@@ -3123,7 +3123,7 @@ def separar_passos(texto):
                   "escrever", "pagina-inicial",
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
-                  "midia", "curso", "mais-vendidos", "campanhas", "ajudante"}
+                  "midia", "curso", "mais-vendidos", "campanhas", "ajudante", "vitrine"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -3192,6 +3192,30 @@ def mais_vendidos_no_explorar(d):
                   f"{sum(1 for item in itens if item.get('vendidos'))}; com a nota: "
                   f"{sum(1 for item in itens if item.get('nota'))} ({robo.CANAL_DA_LISTA}, {robo.PERIODO_DA_LISTA})")
 
+
+
+def vitrine_no_explorar(d, argumento=""):
+    """
+    O passo vitrine do explorar (P406 1): a vez da vitrine do afiliado como a rodada do robô faz uma vez por dia
+    (robo_shopee_video.atualizar_a_vitrine), com até N produtos (vitrine:N; sem o N, 1), para conferir de dia sem
+    esperar por ela. Não gasta a vez do dia do robô; a tela de cada passo fica nos casos nas primeiras vezes. No log,
+    só os números e os motivos fixos do código.
+    """
+    import robo_shopee_video as robo   # o robô importa este módulo: só aqui, na hora do passo
+    try:
+        limite = int(argumento or 1)
+    except ValueError:
+        limite = 0
+    if not 1 <= limite <= robo.vv.POR_VEZ:
+        return False, f"vitrine:N, com N de 1 a {robo.vv.POR_VEZ}"
+    try:
+        entraram, sairam = robo.atualizar_a_vitrine(d, limite=limite, tentativa_do_dia=False)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
+    except robo.Parada as e:
+        casos_robo.guardar(d, "vitrine", "parou", e.motivo, passo=robo.PROCESSO_DA_VITRINE)
+        return False, f"{e} (a tela ficou nos casos)"
+    return True, f"vitrine: {entraram} produto(s) entrou(aram), {sairam} saiu(íram)"
 
 
 def campanhas_no_explorar(d):
@@ -3318,6 +3342,8 @@ def fazer_passo(d, nome, argumento):
         return mais_vendidos_no_explorar(d)
     if nome == "campanhas":
         return campanhas_no_explorar(d)
+    if nome == "vitrine":
+        return vitrine_no_explorar(d, argumento)
     if nome == "ajudante":
         # O ajudante do celular (P383 1): ajudante:instalar e ajudante:testar (celular_robo).
         if argumento == "testar":

@@ -111,6 +111,7 @@ import tendencia_shopee_video as tendencia
 import vendas
 import videos
 import visualizacoes_shopee_video as visualizacoes
+import vitrine_shopee_video as vv
 from api_shopee import eh_video, link_para_converter
 from fuso import fuso_horario
 from legendas import nome_da_legenda, prova_do_produto
@@ -2480,6 +2481,13 @@ def voltar(d, ate, vezes=15):
         if aviso_de_sair(xml):
             tocar(d, "@buttonDefaultPositive", 3)
             continue
+        if vv.janela_do_grupo_novo(ps.elementos(xml)):
+            # A janela do nome da categoria nova da vitrine não fecha com o voltar (Motorola, 17/12/2026): sai pelo
+            # Cancelar dela, sem criar nada (P406 1).
+            botao = vv.botao_da_janela(ps.elementos(xml), vv.CANCELAR)
+            if botao:
+                _tocar_no_ponto(d, xml, ps._centro(botao), 3)
+                continue
         if sair_da_edicao(xml):
             tocar(d, "@tv_no_save", 4)
             continue
@@ -10352,6 +10360,565 @@ def _ler_as_campanhas_junto(d, agora=None):
         registro_processos.registrar(REGISTRO, PROCESSO_DAS_CAMPANHAS, f"erro ({type(e).__name__})", ok=False,
                                      agora=agora)
 
+
+# --- A vitrine do afiliado (P406 1) ---
+# Uma vez por dia, de passagem depois das leituras da Saúde do Vídeo (na pausa do curso, junto com a Saúde da manhã,
+# P348 2), o robô mantém a Vitrine do Afiliado da conta (Eu → Criadores & Afiliados → Conta → Vitrine do Afiliado →
+# Gerenciamento de Produtos) pelo caminho da Central de Ajuda do Afiliado: Adicionar Produto → Adicionar por Link de
+# Importação, com o link do anúncio, e Adicionar à Vitrine; depois, no lápis do produto, o nome curto do cartão do
+# vídeo (P265 1) e as categorias que a IA escolhe entre as da vitrine (uma nova, larga e no padrão emoji + nome, só
+# quando nenhuma serve: vitrine_shopee_video), e Salvar. Entram os produtos dos posts dos últimos DIAS_DOS_POSTADOS
+# dias (os do robô e os Postei ✅ do assistente) e até vv.MAIS_VENDIDOS_POR_DIA por dia da lista dos mais vendidos;
+# o que sumiu da Shopee (P364 1) sai pela lixeira. Nunca o Compartilhe para Ganhar. O lugar de cada botão sai da
+# leitura da tela (vv.cartoes_na_tela), nunca de um ponto fixo. A tela que o robô não conhece fica nos casos e para a
+# vez; o produto volta na vez seguinte, até vv.TENTATIVAS. Os nomes, os links e as categorias ficam só no banco
+# (vv.CHAVE_DA_VITRINE); o registro diz só quantos. Escolha do Rafael (17/12/2026, P406 1): DECISOES.md, Shopee Vídeo.
+PROCESSO_DA_VITRINE = "vitrine do afiliado"
+CAMINHO_DA_VITRINE = [("Eu", 6, "Criadores & Afiliados"), ("Criadores & Afiliados", 8, "Conta"),
+                      ("Conta", 5, "Vitrine do Afiliado"), ("Vitrine do Afiliado", 8, vv.TITULO_DA_GESTAO)]
+DIAS_DOS_POSTADOS = 7
+# Por vez, no máximo estas buscas na API pelos nomes da lista dos mais vendidos.
+BUSCAS_DOS_MAIS_VENDIDOS = 12
+ROLADAS_NA_VITRINE = 40
+ESPERA_DO_IMPORTAR = 12
+ROLADAS_NO_GRUPO = 6
+# As primeiras vezes guardam a tela de cada passo nos casos, para o Claude conferir o caminho no app (P406 1).
+TELAS_PARA_O_CLAUDE = 12
+MOTIVO_SEM_A_GESTAO = "o Gerenciamento de Produtos da vitrine não abriu na aba pedida"
+MOTIVO_SEM_A_FOLHA = "a folha do Adicionar por Link de Importação não ficou na tela"
+MOTIVO_DO_LINK_NO_CAMPO = "o link do anúncio não ficou no campo da folha de importar"
+MOTIVO_DEPOIS_DE_IMPORTAR = "depois do Adicionar à Vitrine, a tela não foi o formulário nem a lista dos produtos"
+MOTIVO_SEM_O_CARTAO = "o produto importado não apareceu na lista da vitrine"
+MOTIVO_SEM_O_FORMULARIO = "o formulário do produto não abriu (ou fechou no meio)"
+MOTIVO_DO_SALVAR = "depois do Salvar, a lista dos produtos não voltou"
+MOTIVO_DO_GRUPO = "a escolha das categorias (Escolher o Grupo) não ficou como o robô pediu"
+MOTIVO_DA_EXCLUSAO = "a lixeira do produto não abriu a confirmação esperada"
+
+
+def sumidos_da_shopee():
+    """Os itemId dos produtos que sumiram da Shopee, pela conferência dos anúncios dos posts (P364 1)."""
+    import reposicao_shopee_video as reposicao
+    return list(((db.ler_config(reposicao.CHAVE_DAS_REPOSICOES, {}) or {}).get("sumidos") or {}))
+
+
+def _postados_para_a_vitrine(agora=None):
+    """
+    Os produtos dos vídeos postados nos últimos DIAS_DOS_POSTADOS dias (desde vv.INICIO_DA_VITRINE): o do vídeo de cada
+    post do robô (sem os produtos a mais, que são o mesmo item de outras lojas, P59), com o nome da IA do cartão quando
+    o post o levou (P265 1), e o de cada Postei ✅ do modo assistente. O post de Ver Produtos sem os números dos
+    produtos vai pelos links (links_dos_produtos), que _produtos_para_a_vitrine segue até o anúncio.
+    [{"item" ou "link_curto", "nome", "anuncio", "origem", "postado_em"}]
+    """
+    desde = max(vv.INICIO_DA_VITRINE, _momento(agora_br(agora) - timedelta(days=DIAS_DOS_POSTADOS)))
+    postados = []
+    for rascunho in listar("postado"):
+        quando = rascunho["postado_em"] or ""
+        if quando < desde:
+            continue
+        nomes, anuncios = list(rascunho.get("produtos") or []), anuncios_do(rascunho)
+        alinhados = len(nomes) == len(anuncios)
+        itens = list(rascunho.get("itens") or [])
+        if itens:
+            junto = len(itens) == len(nomes) and alinhados
+            for i, item in enumerate(itens):
+                if item.get("a_mais") or not str(item.get("item") or "").isdigit():
+                    continue
+                postados.append({"item": str(item["item"]), "origem": vv.DO_ROBO, "postado_em": quando,
+                                 "nome": nomes[i] if junto and nomes[i] != anuncios[i] else "",
+                                 "anuncio": anuncios[i] if junto else ""})
+            continue
+        links = list(rascunho.get("links_dos_produtos") or [])
+        for i, link in enumerate(links):
+            if link:
+                junto = len(links) == len(nomes) and alinhados
+                postados.append({"link_curto": link, "origem": vv.DO_ROBO, "postado_em": quando,
+                                 "nome": nomes[i] if junto and nomes[i] != anuncios[i] else "",
+                                 "anuncio": anuncios[i] if junto else ""})
+    for item, quando in assistente.postei_com_a_hora(desde):
+        postados.append({"item": str(item), "nome": "", "anuncio": "", "origem": vv.DO_ASSISTENTE,
+                         "postado_em": quando or ""})
+    return postados
+
+
+async def _item_do_link_curto(link):
+    """O itemId do produto a que o link curto leva (seguido até a página do produto); "" sem ele."""
+    for endereco in await api_shopee.seguir_link(link):
+        canonico = api_shopee.produto_do_link(endereco)
+        if canonico:
+            return canonico.rstrip("/").rsplit("/", 1)[-1]
+    return ""
+
+
+async def _mais_vendidos_para_a_vitrine(faltam, fora, agora=None):
+    """
+    As ofertas da API dos primeiros da lista dos mais vendidos da semana (lista_dos_mais_vendidos) que podem entrar
+    hoje (vv.mais_vendidos_que_servem), até faltam: cada nome da lista buscado na API e casado pelo nome e pelo preço
+    (na_lista_dos_mais_vendidos), até BUSCAS_DOS_MAIS_VENDIDOS buscas. fora: os itemId que já vão nesta vez.
+    """
+    achadas, servem, buscas = [], [], 0
+    for item in sorted(lista_dos_mais_vendidos(agora), key=lambda i: i.get("posicao") or 0):
+        if len(servem) >= faltam or buscas >= BUSCAS_DOS_MAIS_VENDIDOS:
+            break
+        if item.get("nota") and item["nota"] < vv.NOTA_MINIMA:
+            continue
+        buscas += 1
+        nome = re.sub(r"(\.\.\.|…)\s*$", "", item.get("nome") or "").strip()
+        try:
+            ofertas = await api_shopee.buscar_ofertas_shopee(nome[:80], limite=10, sort_type=1)
+        except Exception as e:
+            logger.warning(f"⚠️ [Vitrine] A busca na API de um dos mais vendidos falhou: {type(e).__name__}")
+            ofertas = []
+        oferta = next((o for o in ofertas if str(o.get("itemId") or "") not in fora and na_lista_dos_mais_vendidos(
+            o.get("productName") or "", assistente._numero(o.get("priceMin") or o.get("price")), [item])), None)
+        if oferta:
+            achadas.append(oferta)
+            servem = vv.mais_vendidos_que_servem(achadas, agora)[:faltam]
+    return servem, buscas
+
+
+async def _produtos_para_a_vitrine(agora=None, limite=vv.POR_VEZ):
+    """
+    Os produtos que entram na vitrine nesta vez, até limite, na ordem: os postados que ainda não estão nela
+    (vv.para_entrar) e, depois, os da lista dos mais vendidos. Cada um com o link do anúncio (o que leva ao produto),
+    o nome do anúncio e o nome curto (o do cartão do vídeo do robô; sem ele, o da IA, como o do cartão, P265 1).
+    O produto que a API não acha conta como uma vez em que não entrou (vv.anotar_falha).
+    [{"item", "link", "anuncio", "nome", "origem"}], e as contagens para o registro.
+    """
+    postados = []
+    for produto in _postados_para_a_vitrine(agora):
+        if produto.get("link_curto"):
+            item = await _item_do_link_curto(produto.pop("link_curto"))
+            if not item:
+                continue
+            produto["item"] = item
+        postados.append(produto)
+    produtos, sem_anuncio = [], 0
+    for produto in vv.para_entrar(postados, agora):
+        if len(produtos) >= limite:
+            break
+        anuncio = await api_shopee.anuncio_do_item(produto["item"])
+        if not anuncio:
+            sem_anuncio += 1
+            vv.anotar_falha(produto["item"])
+            continue
+        produtos.append(dict(produto, link=anuncio["link"], anuncio=produto.get("anuncio") or anuncio["nome"]))
+    buscas = 0
+    if len(produtos) < limite:
+        faltam = min(limite - len(produtos), vv.MAIS_VENDIDOS_POR_DIA - vv.mais_vendidos_de_hoje(agora))
+        if faltam > 0:
+            mais, buscas = await _mais_vendidos_para_a_vitrine(faltam, {p["item"] for p in produtos}, agora)
+            produtos += mais
+    sem_nome = [p["anuncio"] for p in produtos if not p.get("nome") and p.get("anuncio")]
+    if sem_nome:
+        try:
+            nomes = await assistente.nomes_no_video(sem_nome)
+        except Exception as e:
+            logger.warning(f"⚠️ [Vitrine] Os nomes curtos da IA não vieram: {type(e).__name__}")
+            nomes = {}
+        for produto in produtos:
+            if not produto.get("nome"):
+                produto["nome"] = nomes.get(produto.get("anuncio") or "", "")
+    return produtos, {"postados": len(postados), "sem_anuncio": sem_anuncio, "buscas": buscas}
+
+
+def _guardar_para_o_claude(d, passo):
+    """Nas primeiras vezes da vitrine, a tela de cada passo nos casos, até TELAS_PARA_O_CLAUDE (P406 1)."""
+    guardadas = int(vv.ler().get("telas_para_o_claude") or 0)
+    if guardadas >= TELAS_PARA_O_CLAUDE:
+        return
+    db.atualizar_config(vv.CHAVE_DA_VITRINE, lambda dados: dados.update(telas_para_o_claude=guardadas + 1))
+    casos_robo.guardar(d, "vitrine", "tela", f"vitrine: {passo}", passo=PROCESSO_DA_VITRINE)
+
+
+def _ir_a_aba(d, aba):
+    """O Gerenciamento de Produtos na aba (vv.ABA_DOS_PRODUTOS ou vv.ABA_DAS_CATEGORIAS); Parada sem ela."""
+    for _ in range(2):
+        lista = ps.elementos(tela(d))
+        if vv.na_gestao(lista, aba):
+            return
+        if not vv.na_gestao(lista):
+            break
+        tocar(d, aba, 3)
+    for _ in range(3):
+        if vv.na_gestao(ps.elementos(tela(d)), aba):
+            return
+        pausa(3)
+    raise Parada(MOTIVO_SEM_A_GESTAO)
+
+
+def abrir_a_gestao_da_vitrine(d):
+    """O Gerenciamento de Produtos da vitrine aberto pelo Eu, na aba Produtos. Parada sem ele."""
+    ir_ao_inicio(d)
+    seguir(d, CAMINHO_DA_VITRINE)
+    tocar(d, vv.TITULO_DA_GESTAO, 6)
+    _ir_a_aba(d, vv.ABA_DOS_PRODUTOS)
+
+
+def ler_as_categorias_da_vitrine(d):
+    """Os nomes das categorias da vitrine (a aba Categoria, rolada até o Sem mais), e volta à aba Produtos."""
+    _ir_a_aba(d, vv.ABA_DAS_CATEGORIAS)
+    nomes, antes = [], None
+    for _ in range(ROLADAS_NA_VITRINE + 1):
+        lista = ps.elementos(tela(d))
+        na_tela = vv.categorias_na_tela(lista)
+        nomes += [nome for nome in na_tela if nome not in nomes]
+        if vv.fim_da_lista(lista) or na_tela == antes:
+            break
+        antes = na_tela
+        ps.rolar(d)
+        pausa(2)
+    _ir_a_aba(d, vv.ABA_DOS_PRODUTOS)
+    return nomes
+
+
+def _fechar_o_teclado(d):
+    """Fecha o teclado aberto (a tecla voltar só com ele na tela: sem ele, ela fecharia a folha ou o formulário)."""
+    if interacoes.teclado_aberto(tela(d)):
+        d.press("back")
+        pausa(2)
+
+
+def _subir_ate_o_alto(d):
+    """A lista da aba Produtos no alto: rola para cima até os cartões da tela pararem de mudar."""
+    antes = None
+    for _ in range(ROLADAS_NA_VITRINE):
+        nomes = [c["nome"] for c in vv.cartoes_na_tela(ps.elementos(tela(d)))]
+        if nomes == antes:
+            return
+        antes = nomes
+        ps.rolar(d, para_cima=True)
+        pausa(1)
+
+
+def _achar_o_cartao(d, produto):
+    """O cartão do produto na aba Produtos (vv.cartao_do_produto), do alto até o Sem mais; None sem ele."""
+    _subir_ate_o_alto(d)
+    antes = None
+    for _ in range(ROLADAS_NA_VITRINE + 1):
+        lista = ps.elementos(tela(d))
+        cartoes = vv.cartoes_na_tela(lista)
+        cartao = vv.cartao_do_produto(cartoes, produto)
+        if cartao:
+            return cartao
+        nomes = [c["nome"] for c in cartoes]
+        if vv.fim_da_lista(lista) or nomes == antes:
+            return None
+        antes = nomes
+        ps.rolar(d)
+        pausa(2)
+    return None
+
+
+def _importar(d, produto):
+    """
+    Adicionar Produto → Adicionar por Link de Importação → o link do anúncio no campo → Adicionar à Vitrine. Devolve
+    "formulario" (o formulário do produto abriu) ou "lista" (voltou à lista dos produtos); Parada no resto.
+    """
+    tocar(d, vv.ADICIONAR_PRODUTO, 3)
+    tocar(d, vv.POR_LINK, 3)
+    campo = vv.campo_do_link(ps.elementos(tela(d)))
+    if not campo:
+        raise Parada(MOTIVO_SEM_A_FOLHA)
+    d.click(*ps._centro(campo))
+    pausa(1)
+    _esperar_o_teclado(d)
+    for _ in range(ESCRITAS_NO_CAMPO):
+        ps.escrever(d, produto["link"])
+        pausa(2)
+        campo = vv.campo_do_link(ps.elementos(tela(d)))
+        if campo and "".join(campo["texto"].split()) == produto["link"]:
+            break
+    else:
+        raise Parada(MOTIVO_DO_LINK_NO_CAMPO)
+    _fechar_o_teclado(d)
+    if not vv.folha_de_importar(ps.elementos(tela(d))):
+        raise Parada(MOTIVO_SEM_A_FOLHA)
+    _guardar_para_o_claude(d, "o link no campo, antes do Adicionar à Vitrine")
+    tocar(d, vv.ADICIONAR_A_VITRINE, 4)
+    for _ in range(ESPERA_DO_IMPORTAR // 2):
+        lista = ps.elementos(tela(d))
+        if vv.no_formulario(lista):
+            _guardar_para_o_claude(d, "o formulário depois do Adicionar à Vitrine")
+            return "formulario"
+        if vv.na_gestao(lista, vv.ABA_DOS_PRODUTOS):
+            _guardar_para_o_claude(d, "a lista depois do Adicionar à Vitrine")
+            return "lista"
+        pausa(2)
+    raise Parada(MOTIVO_DEPOIS_DE_IMPORTAR)
+
+
+def _abrir_o_formulario(d, produto):
+    """O lápis do cartão do produto: o formulário Editar Informações do Produto. Parada sem o cartão ou sem ele."""
+    cartao = _achar_o_cartao(d, produto)
+    if not cartao:
+        raise Parada(MOTIVO_SEM_O_CARTAO)
+    _tocar_no_ponto(d, tela(d), cartao["lapis"], 4)
+    for _ in range(3):
+        if vv.no_formulario(ps.elementos(tela(d))):
+            return
+        pausa(2)
+    raise Parada(MOTIVO_SEM_O_FORMULARIO)
+
+
+def _escrever_o_nome(d, nome):
+    """O nome no campo Nome do Produto do formulário (até ESCRITAS_NO_CAMPO vezes). Devolve se ficou."""
+    campo = vv.campo_do_nome(ps.elementos(tela(d)))
+    if not campo or not nome:
+        return False
+    if ps.mesmo_nome(campo["texto"], nome):
+        return True
+    d.click(*ps._centro(campo))
+    pausa(1)
+    _esperar_o_teclado(d)
+    ficou = False
+    for _ in range(ESCRITAS_NO_CAMPO):
+        ps.escrever(d, nome)
+        pausa(2)
+        campo = vv.campo_do_nome(ps.elementos(tela(d)))
+        if campo and ps.mesmo_nome(campo["texto"], nome):
+            ficou = True
+            break
+    _fechar_o_teclado(d)
+    return ficou
+
+
+def _salvar_o_formulario(d):
+    """O Salvar do formulário, conferido pela volta à lista dos produtos (ou à vitrine). Parada sem ela."""
+    if not vv.no_formulario(ps.elementos(tela(d))):
+        raise Parada(MOTIVO_SEM_O_FORMULARIO)
+    _guardar_para_o_claude(d, "o formulário preenchido, antes do Salvar")
+    tocar(d, vv.SALVAR, 4)
+    for _ in range(5):
+        lista = ps.elementos(tela(d))
+        if vv.na_gestao(lista) and not vv.no_formulario(lista):
+            _ir_a_aba(d, vv.ABA_DOS_PRODUTOS)
+            return
+        pausa(2)
+    raise Parada(MOTIVO_DO_SALVAR)
+
+
+def _esperar_a_tela(d, condicao, segundos=9):
+    """A lista da tela quando a condição vale, relida a cada 3 s por até segundos; None sem ela."""
+    for volta in range(max(1, segundos // 3) + 1):
+        lista = ps.elementos(tela(d))
+        if condicao(lista):
+            return lista
+        if volta < max(1, segundos // 3):
+            pausa(3)
+    return None
+
+
+def _linha_no_grupo(d, nome):
+    """
+    A linha da categoria no Escolher o Grupo (vv.linhas_do_grupo): na tela, e senão rolando a lista até o alto e
+    depois até o fim (até a lista parar de mudar). None sem ela.
+    """
+    for para_cima in (None, True, False):
+        antes = None
+        for _ in range(ROLADAS_NO_GRUPO + 1):
+            linhas = vv.linhas_do_grupo(tela(d))
+            linha = vv.linha_da_categoria_no_grupo(linhas, nome)
+            if linha:
+                return linha
+            nomes = [l["nome"] for l in linhas]
+            if para_cima is None or nomes == antes:
+                break
+            antes = nomes
+            ps.rolar(d, para_cima=para_cima)
+            pausa(1)
+    return None
+
+
+def _criar_o_grupo(d, nova):
+    """
+    A categoria nova pelo Adicionar Novo do Escolher o Grupo: o nome na janela Novo Nome do Grupo e o Confirmar dela;
+    o nome que não fica no campo sai pelo Cancelar (a janela não fecha com a tecla voltar). Devolve se a janela
+    confirmou. Parada sem a janela.
+    """
+    tocar(d, vv.ADICIONAR_NOVO, 3)
+    lista = _esperar_a_tela(d, vv.janela_do_grupo_novo, 6)
+    campo = vv.campo_do_grupo_novo(lista or [])
+    if not campo:
+        raise Parada(MOTIVO_DO_GRUPO)
+    d.click(*ps._centro(campo))
+    pausa(1)
+    _esperar_o_teclado(d)
+    ps.escrever(d, nova)
+    pausa(2)
+    campo = vv.campo_do_grupo_novo(ps.elementos(tela(d)))
+    escrito = bool(campo) and vv._simples(campo["texto"]) == vv._simples(nova)
+    # Com o teclado aberto, a tecla voltar só fecha o teclado: a janela fica.
+    _fechar_o_teclado(d)
+    xml = tela(d)
+    botao = vv.botao_da_janela(ps.elementos(xml), vv.CONFIRMAR if escrito else vv.CANCELAR)
+    if not botao:
+        raise Parada(MOTIVO_DO_GRUPO)
+    _tocar_no_ponto(d, xml, ps._centro(botao), 3)
+    xml = tela(d)
+    if vv.janela_do_grupo_novo(ps.elementos(xml)):
+        cancelar = vv.botao_da_janela(ps.elementos(xml), vv.CANCELAR)
+        if not cancelar:
+            raise Parada(MOTIVO_DO_GRUPO)
+        _tocar_no_ponto(d, xml, ps._centro(cancelar), 3)
+        return False
+    return escrito
+
+
+def _escolher_as_categorias(d, escolhidas, nova):
+    """
+    No formulário do produto: a linha Categoria abre o Escolher o Grupo; a nova (quando a IA pediu) é criada pelo
+    Adicionar Novo, e cada categoria pedida fica marcada (o robô nunca desmarca: as que já estavam marcadas ficam). O
+    Confirmar (só vale com uma mudança; sem ela, a tecla voltar) volta ao formulário. Devolve as pedidas que ficaram
+    marcadas. Parada sem o Escolher o Grupo ou sem a volta ao formulário.
+    """
+    rotulo, _ = vv.linha_da_categoria(ps.elementos(tela(d)))
+    if not rotulo:
+        raise Parada(MOTIVO_DO_GRUPO)
+    _tocar_no_ponto(d, tela(d), ps._centro(rotulo), 3)
+    if not _esperar_a_tela(d, vv.na_escolha_do_grupo):
+        raise Parada(MOTIVO_DO_GRUPO)
+    pedidas, mudou, ficaram = list(escolhidas), False, []
+    if nova and _criar_o_grupo(d, nova):
+        # A categoria criada já muda o Escolher o Grupo: o Confirmar vale mesmo que ela venha marcada.
+        pedidas.append(nova)
+        mudou = True
+    for nome in pedidas:
+        linha = _linha_no_grupo(d, nome)
+        if linha and not linha["marcada"]:
+            _tocar_no_ponto(d, tela(d), linha["ponto"], 2)
+            linha = vv.linha_da_categoria_no_grupo(vv.linhas_do_grupo(tela(d)), nome)
+            mudou = True
+        if linha and linha["marcada"]:
+            ficaram.append(nome)
+    _guardar_para_o_claude(d, "o Escolher o Grupo antes do Confirmar")
+    if mudou:
+        tocar(d, vv.CONFIRMAR, 3)
+    else:
+        d.press("back")
+        pausa(2)
+    if not _esperar_a_tela(d, vv.no_formulario):
+        raise Parada(MOTIVO_DO_GRUPO)
+    return ficaram
+
+
+def _por_na_vitrine(d, produto, escolhidas, nova):
+    """
+    Um produto na vitrine: importado pelo link, com o nome e as categorias no formulário, e salvo. Devolve (o nome
+    ficou, as categorias que ficaram). Parada na tela que o robô não conhece (o caso fica guardado).
+    """
+    if _importar(d, produto) == "lista":
+        _abrir_o_formulario(d, produto)
+    nome_ficou = _escrever_o_nome(d, vv.nome_na_vitrine(produto.get("nome"), produto.get("anuncio")))
+    ficaram = _escolher_as_categorias(d, escolhidas, nova) if (escolhidas or nova) else []
+    _salvar_o_formulario(d)
+    return nome_ficou, ficaram
+
+
+def _tirar_da_vitrine(d, produto):
+    """
+    O produto sai da vitrine pela lixeira do cartão e a confirmação (vv.botao_de_excluir). Devolve se saiu; o que já
+    não está na lista conta como fora. Parada sem a confirmação esperada (o caso fica guardado e nada é tocado).
+    """
+    cartao = _achar_o_cartao(d, produto)
+    if not cartao:
+        return True
+    _tocar_no_ponto(d, tela(d), cartao["lixeira"], 3)
+    xml = tela(d)
+    botao = vv.botao_de_excluir(ps.elementos(xml))
+    _guardar_para_o_claude(d, "a confirmação da lixeira")
+    if not botao:
+        casos_robo.guardar(d, "vitrine", "parou", MOTIVO_DA_EXCLUSAO, passo=PROCESSO_DA_VITRINE)
+        d.press("back")
+        pausa(2)
+        raise Parada(MOTIVO_DA_EXCLUSAO)
+    _tocar_no_ponto(d, xml, ps._centro(botao), 4)
+    _ir_a_aba(d, vv.ABA_DOS_PRODUTOS)
+    return vv.cartao_do_produto(vv.cartoes_na_tela(ps.elementos(tela(d))), produto) is None
+
+
+def atualizar_a_vitrine(d, agora=None, limite=vv.POR_VEZ, tentativa_do_dia=True):
+    """
+    A vez do dia da vitrine do afiliado (P406 1): os produtos que entram (_produtos_para_a_vitrine, antes de tocar no
+    celular), as categorias lidas, cada produto posto (_por_na_vitrine, com as categorias da IA) e os sumidos tirados
+    (_tirar_da_vitrine). A tentativa conta como a do dia mesmo quando para; a do passo do explorar
+    (tentativa_do_dia=False) não conta. Devolve (quantos entraram, quantos saíram).
+    """
+    momento = agora_br(agora)
+    if tentativa_do_dia:
+        vv.anotar_a_vez(momento)
+    produtos, contas = asyncio.run(_produtos_para_a_vitrine(momento, limite))
+    sair = vv.para_sair(sumidos_da_shopee())
+    if not produtos and not sair:
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_VITRINE, "nada a fazer",
+                                     f"{contas['postados']} postado(s) na semana, todos na vitrine; "
+                                     f"{contas['buscas']} busca(s) nos mais vendidos", ok=None, agora=momento)
+        return 0, 0
+    abrir_a_gestao_da_vitrine(d)
+    categorias = ler_as_categorias_da_vitrine(d)
+    vv.anotar_categorias(categorias)
+    entraram, sem_nome, sem_categoria, novas = {}, 0, 0, 0
+    for produto in produtos:
+        escolhidas, nova = asyncio.run(vv.categorias_pela_ia(produto.get("anuncio") or produto.get("nome"),
+                                                             categorias))
+        try:
+            nome_ficou, ficaram = _por_na_vitrine(d, produto, escolhidas, nova)
+        except Parada:
+            vv.anotar_falha(produto["item"])
+            raise
+        if nova and nova in ficaram:
+            categorias.append(nova)
+            vv.anotar_categorias(categorias)
+            novas += 1
+        vv.anotar_entrada(dict(produto, nome=vv.nome_na_vitrine(produto.get("nome"), produto.get("anuncio"))
+                               if nome_ficou else ""), ficaram, momento)
+        entraram[produto["origem"]] = entraram.get(produto["origem"], 0) + 1
+        sem_nome += not nome_ficou
+        sem_categoria += not ficaram
+    sairam = 0
+    for produto in sair:
+        if _tirar_da_vitrine(d, produto):
+            vv.anotar_saida(produto["item"])
+            sairam += 1
+    registro_processos.registrar(
+        REGISTRO, PROCESSO_DA_VITRINE, "atualizada",
+        f"{sum(entraram.values())} entrou(aram) ({', '.join(f'{n} de {o}' for o, n in entraram.items()) or 'nenhum'});"
+        f" {sairam} saiu(íram); {sem_nome} sem o nome curto; {sem_categoria} sem categoria; {len(categorias)} "
+        f"categoria(s), {novas} nova(s); {contas['sem_anuncio']} sem o anúncio na API", ok=True, agora=momento)
+    voltar(d, "Eu")
+    return sum(entraram.values()), sairam
+
+
+def vitrine_pendente(agora=None):
+    """A vez do dia da vitrine ainda não saiu (vv.vitrine_pendente)."""
+    return vv.vitrine_pendente(agora)
+
+
+def _atualizar_a_vitrine_junto(d, agora=None, no_curso=False):
+    """
+    A vez do dia da vitrine, depois das leituras da Saúde; o erro não derruba a rodada. Na pausa do curso (no_curso),
+    a lista dos mais vendidos, que a rodada de lá não lê, é lida antes quando já não vale (P406 1).
+    """
+    if not vitrine_pendente(agora):
+        return
+    if no_curso and not lista_dos_mais_vendidos(agora) and vv.mais_vendidos_de_hoje(agora) < vv.MAIS_VENDIDOS_POR_DIA:
+        _ler_os_mais_vendidos_junto(d, agora)
+    try:
+        atualizar_a_vitrine(d, agora)
+    except (Parada, Verificacao) as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] A vitrine parou: {ps.mascarar(getattr(e, 'motivo', ''))}")
+        if isinstance(e, Parada) and not e.caso_guardado:
+            casos_robo.guardar(d, "vitrine", "parou", e.motivo, passo=PROCESSO_DA_VITRINE, agora=agora)
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_VITRINE, "parou",
+                                     getattr(e, "motivo", "") or "a Verificação na tela", ok=False, agora=agora)
+        if isinstance(e, Verificacao):
+            raise
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Erro na vitrine: {type(e).__name__}")
+        casos_robo.guardar(d, "vitrine", "erro", type(e).__name__, passo=PROCESSO_DA_VITRINE, agora=agora)
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_VITRINE, f"erro ({type(e).__name__})", ok=False,
+                                     agora=agora)
+
+
 def medicao_da_capa(agora=None):
     """
     A comparação da capa com chamada (P76) com os vídeos postados nos últimos
@@ -14117,6 +14684,8 @@ def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de
                 _ler_o_cupom_do_dia_junto(d, agora)
                 _ler_os_mais_vendidos_junto(d, agora)
                 _ler_as_campanhas_junto(d, agora)
+            # A vitrine do afiliado, uma vez por dia, também na Saúde do dia no curso (P406 1).
+            _atualizar_a_vitrine_junto(d, agora, no_curso=so_a_saude)
             return resultado
         if acao == "descurtir":
             # A lista só fica limpa se este descurtir chegar ao fim (P27).
