@@ -10387,7 +10387,8 @@ TELAS_PARA_O_CLAUDE = 12
 MOTIVO_SEM_A_GESTAO = "o Gerenciamento de Produtos da vitrine não abriu na aba pedida"
 MOTIVO_SEM_A_FOLHA = "a folha do Adicionar por Link de Importação não ficou na tela"
 MOTIVO_DO_LINK_NO_CAMPO = "o link do anúncio não ficou no campo da folha de importar"
-MOTIVO_DEPOIS_DE_IMPORTAR = "depois do Adicionar à Vitrine, a tela não foi o formulário nem a lista dos produtos"
+MOTIVO_SEM_A_FOLHA_DO_NOME = "depois do Adicionar à Vitrine, a folha Editar Nome do Produto não ficou na tela"
+MOTIVO_DEPOIS_DE_IMPORTAR = "depois do 2º Adicionar à Vitrine, a tela não foi o formulário nem a lista dos produtos"
 MOTIVO_SEM_O_CARTAO = "o produto importado não apareceu na lista da vitrine"
 MOTIVO_SEM_O_FORMULARIO = "o formulário do produto não abriu (ou fechou no meio)"
 MOTIVO_DO_SALVAR = "depois do Salvar, a lista dos produtos não voltou"
@@ -10609,10 +10610,11 @@ def _achar_o_cartao(d, produto):
     return None
 
 
-def _importar(d, produto):
+def _importar(d, produto, nome):
     """
-    Adicionar Produto → Adicionar por Link de Importação → o link do anúncio no campo → Adicionar à Vitrine. Devolve
-    "formulario" (o formulário do produto abriu) ou "lista" (voltou à lista dos produtos); Parada no resto.
+    Adicionar Produto → Adicionar por Link de Importação → o link do anúncio no campo → Adicionar à Vitrine → na folha
+    Editar Nome do Produto, o nome curto no campo e o 2º Adicionar à Vitrine, que põe o produto na vitrine. Devolve
+    (o que abriu depois: "lista" ou "formulario", se o nome ficou na folha). Parada no resto.
     """
     tocar(d, vv.ADICIONAR_PRODUTO, 3)
     tocar(d, vv.POR_LINK, 3)
@@ -10635,14 +10637,21 @@ def _importar(d, produto):
         raise Parada(MOTIVO_SEM_A_FOLHA)
     _guardar_para_o_claude(d, "o link no campo, antes do Adicionar à Vitrine")
     tocar(d, vv.ADICIONAR_A_VITRINE, 4)
+    if not _esperar_a_tela(d, vv.folha_do_nome, ESPERA_DO_IMPORTAR):
+        raise Parada(MOTIVO_SEM_A_FOLHA_DO_NOME)
+    nome_ficou = _escrever_o_nome(d, nome, vv.campo_da_folha_do_nome)
+    if not vv.folha_do_nome(ps.elementos(tela(d))):
+        raise Parada(MOTIVO_SEM_A_FOLHA_DO_NOME)
+    _guardar_para_o_claude(d, "a folha Editar Nome do Produto, antes do 2º Adicionar à Vitrine")
+    tocar(d, vv.ADICIONAR_A_VITRINE, 4)
     for _ in range(ESPERA_DO_IMPORTAR // 2):
         lista = ps.elementos(tela(d))
         if vv.no_formulario(lista):
-            _guardar_para_o_claude(d, "o formulário depois do Adicionar à Vitrine")
-            return "formulario"
+            _guardar_para_o_claude(d, "o formulário depois do 2º Adicionar à Vitrine")
+            return "formulario", nome_ficou
         if vv.na_gestao(lista, vv.ABA_DOS_PRODUTOS):
-            _guardar_para_o_claude(d, "a lista depois do Adicionar à Vitrine")
-            return "lista"
+            _guardar_para_o_claude(d, "a lista depois do 2º Adicionar à Vitrine")
+            return "lista", nome_ficou
         pausa(2)
     raise Parada(MOTIVO_DEPOIS_DE_IMPORTAR)
 
@@ -10660,9 +10669,12 @@ def _abrir_o_formulario(d, produto):
     raise Parada(MOTIVO_SEM_O_FORMULARIO)
 
 
-def _escrever_o_nome(d, nome):
-    """O nome no campo Nome do Produto do formulário (até ESCRITAS_NO_CAMPO vezes). Devolve se ficou."""
-    campo = vv.campo_do_nome(ps.elementos(tela(d)))
+def _escrever_o_nome(d, nome, achar_o_campo=vv.campo_do_nome):
+    """
+    O nome no campo (o Nome do Produto do formulário ou, com achar_o_campo, o da folha Editar Nome do Produto), até
+    ESCRITAS_NO_CAMPO vezes, e o teclado fechado. Devolve se ficou.
+    """
+    campo = achar_o_campo(ps.elementos(tela(d)))
     if not campo or not nome:
         return False
     if ps.mesmo_nome(campo["texto"], nome):
@@ -10674,7 +10686,7 @@ def _escrever_o_nome(d, nome):
     for _ in range(ESCRITAS_NO_CAMPO):
         ps.escrever(d, nome)
         pausa(2)
-        campo = vv.campo_do_nome(ps.elementos(tela(d)))
+        campo = achar_o_campo(ps.elementos(tela(d)))
         if campo and ps.mesmo_nome(campo["texto"], nome):
             ficou = True
             break
@@ -10806,9 +10818,11 @@ def _por_na_vitrine(d, produto, escolhidas, nova):
     Um produto na vitrine: importado pelo link, com o nome e as categorias no formulário, e salvo. Devolve (o nome
     ficou, as categorias que ficaram). Parada na tela que o robô não conhece (o caso fica guardado).
     """
-    if _importar(d, produto) == "lista":
+    nome = vv.nome_na_vitrine(produto.get("nome"), produto.get("anuncio"))
+    depois, na_folha = _importar(d, produto, nome)
+    if depois == "lista":
         _abrir_o_formulario(d, produto)
-    nome_ficou = _escrever_o_nome(d, vv.nome_na_vitrine(produto.get("nome"), produto.get("anuncio")))
+    nome_ficou = _escrever_o_nome(d, nome) or na_folha
     ficaram = _escolher_as_categorias(d, escolhidas, nova) if (escolhidas or nova) else []
     _salvar_o_formulario(d)
     return nome_ficou, ficaram
