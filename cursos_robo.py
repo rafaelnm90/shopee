@@ -8581,15 +8581,26 @@ def ligacao_caiu(e):
     """
     O erro é a ligação com o servidor da leitura da tela do celular (o uiautomator2) caindo, e não um erro do código?
     A biblioteca só religa o servidor dela no erro de HTTP, e a conexão fechada sem resposta (RemoteDisconnected) passa
-    direto (como no casos_robo, ESPERA_DA_RELEITURA).
+    direto (como no casos_robo, ESPERA_DA_RELEITURA). A resposta cortada ou vazia da leitura da tela também é a
+    ligação caindo: em 16/12/2026, às 20:43, o dump_hierarchy de entrar_na_tela_cheia saiu com JSONDecodeError de
+    dentro da biblioteca, e a vez do curso caiu inteira. O JSONDecodeError do código do projeto continua um erro.
     """
     import http.client
+    if isinstance(e, json.JSONDecodeError) and _de_dentro_da_leitura_da_tela(e):
+        return True
     try:
         from uiautomator2.exceptions import ConnectError, HTTPError
         da_biblioteca = (ConnectError, HTTPError)
     except Exception:
         da_biblioteca = ()
     return isinstance(e, (ConnectionError, http.client.HTTPException) + da_biblioteca)
+
+
+def _de_dentro_da_leitura_da_tela(e):
+    """O erro passou por dentro da biblioteca da leitura da tela do celular (o uiautomator2 ou o requests dela)."""
+    import traceback
+    return any("uiautomator2" in quadro.filename or "/requests/" in quadro.filename
+               for quadro in traceback.extract_tb(e.__traceback__))
 
 
 def lugar_do_erro(e):

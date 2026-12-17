@@ -6851,6 +6851,23 @@ def test_erro_do_codigo_na_aula_continua_derrubando_a_vez(noite_do_curso, monkey
     assert not cursos_robo.ligacao_caiu(ZeroDivisionError()) and cursos_robo.ligacao_caiu(BrokenPipeError())
 
 
+def test_a_resposta_cortada_da_leitura_da_tela_e_a_ligacao_caindo():
+    # 16/12/2026, 20:43: o dump_hierarchy de entrar_na_tela_cheia saiu com JSONDecodeError de dentro do uiautomator2, e a
+    # vez do curso caiu inteira. Vindo de dentro da biblioteca, é a ligação que caiu (a aula é tentada de novo); vindo do
+    # código do projeto, continua um erro.
+    import json
+
+    def erro_em(arquivo):
+        lugar = {}
+        exec(compile("def ler():\n    import json\n    return json.loads('')\n", arquivo, "exec"), lugar)
+        try:
+            lugar["ler"]()
+        except json.JSONDecodeError as e:
+            return e
+    assert cursos_robo.ligacao_caiu(erro_em("/srv/venv/lib/python3.12/site-packages/uiautomator2/core.py"))
+    assert not cursos_robo.ligacao_caiu(erro_em("/home/ubuntu/shopee/cursos_robo.py"))
+
+
 def test_a_noite_grava_as_aulas_na_ordem_da_lista_e_nao_pula_nenhuma(noite_do_curso):
     # Vídeo do Rafael de 24/11/2026, 00:17: o endereço guardado abre a aula em que o site parou, e a noite pulava
     # aulas. A 1ª do curso abre pela lista (o toque no nome dela, com o gravador gravando), e cada uma das outras pelo
