@@ -689,6 +689,41 @@ uma página de promoção com o Quero dos cupons ou uma página "Campaign Detail
 fora fica numa delas). Nenhuma das 4 de 04/12 tinha botão de inscrição no app; o robô só toca no texto exato
 (`ps.BOTOES_DE_INSCRICAO`) e só nas confirmações conhecidas. O passo `campanhas` do explorar faz a mesma leitura.
 
+## Vitrine do Afiliado (mapeada em 17/12/2026, P406 1)
+
+O caminho: **Eu** → **Criadores & Afiliados** → a aba **Conta** (embaixo) → **Vitrine do Afiliado**. A página da
+vitrine mostra o perfil, a busca, as abas **Produtos** e **Categoria** (as categorias em grade, "emoji + nome" e "N
+Itens"), a **Prévia** no alto e, embaixo, o botão **Gerenciamento de Produtos**, que abre na última aba usada. Ali:
+
+- aba **Produtos**: o **+ Adicionar Produto** no alto e um cartão por produto (a foto, o nome, que vem com o "0" do selo
+  da loja colado, o preço, a nota, os vendidos e a taxa de comissão) com 4 botões quadrados embaixo, sem texto: a
+  **lixeira**, o **esconder**, o **lápis** e o **subir ao topo**, da esquerda para a direita; no fim, "Sem mais";
+- aba **Categoria**: o **+ Criar Categoria** (Nome do Grupo, até 20 letras, a Lista de Produtos e o Criar) e um cartão
+  por categoria (o nome, as fotos e "N Itens", com os mesmos 4 botões);
+- o **Adicionar Produto** abre uma folha com **Selecionar Produto**, **Adicionar por Link de Importação** e Cancelar.
+  O link abre a folha "URL dos Produtos" (o campo diz "Apenas links de produtos podem ser importados com sucesso",
+  até 1000 letras) e o **Adicionar à Vitrine**, que fica embaixo do teclado até ele fechar (a tecla voltar fecha o
+  teclado; com ele fechado, fecha a folha sem adicionar). O que aparece depois do Adicionar à Vitrine ainda não foi
+  visto: o robô aceita o formulário do produto ou a lista, e guarda a tela nos casos nas primeiras vezes;
+- o **lápis** abre "Editar Informações do Produto": a foto, **Nome do Produto** (até 100 letras), a linha
+  **Categoria** (as categorias do produto, ou o convite para escolher), **URL do Link** (um link curto de afiliado que o
+  app faz sozinho), **Exibir** (ligado) e **Salvar** embaixo; o **Excluir** fica no alto, à direita. A tecla voltar sai
+  sem salvar, sem perguntar;
+- a linha **Categoria** abre **Escolher o Grupo**: uma linha por categoria com a caixa de marcar à esquerda (a marcada
+  tem a imagem do visto dentro da caixa; a vazia, um quadrado que aceita toque; o "checked" do Android não muda), o
+  **Adicionar Novo** no alto, à direita, e o **Confirmar** embaixo, que só vale depois de uma mudança; a tecla voltar
+  volta ao formulário;
+- o **Adicionar Novo** abre a janela **Novo Nome do Grupo** (o campo "Insira o nome do grupo", **Cancelar** e
+  **Confirmar**), que **não fecha com a tecla voltar**: sai pelo Cancelar (o voltar do robô toca nele).
+
+A leitura da tela devolve cada emoji das categorias como ".." (".. Pet Shop"). Numa das aberturas de 17/12, a tela
+inteira do app desceu uns 50 px (a barra de cima mais alta): o lugar de cada botão sai sempre da leitura da tela. O que
+o robô faz (P406 1): uma vez por dia, depois das leituras da Saúde do Vídeo (no curso, com a Saúde da manhã), lê as
+categorias, importa pelo link cada produto que entra, escreve o nome curto e marca as categorias da IA no formulário,
+Salvar, e tira pela lixeira o que sumiu da Shopee (`robo_shopee_video.atualizar_a_vitrine`, `vitrine_shopee_video.py`).
+Nunca o **Compartilhe para Ganhar** (o caminho do vídeo do Rafael), nem o **Selecionar Produto**. O passo `vitrine:N` do
+explorar faz a vez com até N produtos.
+
 ## Para voltar
 
 1. **Conta:** testar com um **perfil reserva**, nunca com a conta principal, até

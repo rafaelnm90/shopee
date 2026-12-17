@@ -53,6 +53,8 @@ def sem_espera(monkeypatch):
     monkeypatch.setattr(robo, "mais_vendidos_pendente", lambda agora=None: False)
     # As campanhas de afiliados (P359 1) também.
     monkeypatch.setattr(robo, "campanhas_pendente", lambda agora=None: False)
+    # E a vitrine do afiliado (P406 1), em test_vitrine_shopee_video.
+    monkeypatch.setattr(robo, "vitrine_pendente", lambda agora=None: False)
     monkeypatch.setattr(robo, "limpeza_fora_da_hora_pendente", lambda agora=None: False)
     monkeypatch.setattr(robo, "trocar_pela_maior_comissao", lambda video: None)
     # A busca do produto do vídeo quando o do link é outro (P158 2) tem testes próprios.
