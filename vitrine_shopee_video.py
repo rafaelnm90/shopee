@@ -140,6 +140,21 @@ def letras_no_app(texto):
     return sum(2 if ord(c) > 0xFFFF else 1 for c in texto or "")
 
 
+def motivo_da_nova(nome):
+    """Por que a categoria nova não serve, em palavras fixas; "" quando serve (categoria_valida)."""
+    nome = re.sub(r"\s+", " ", str(nome or "")).strip()
+    if not nome or " " not in nome:
+        return "falta o emoji e o nome"
+    emoji, resto = nome.split(" ", 1)
+    if any(ch.isalnum() for ch in emoji):
+        return "não começa por um emoji"
+    if not any(ch.isalpha() for ch in resto):
+        return "falta o nome depois do emoji"
+    if letras_no_app(nome) > LETRAS_DA_CATEGORIA:
+        return f"passa de {LETRAS_DA_CATEGORIA} letras no contador do app"
+    return ""
+
+
 def categoria_valida(nome):
     """A categoria nova: começa por um emoji, tem um nome depois dele e cabe nas LETRAS_DA_CATEGORIA do app."""
     nome = re.sub(r"\s+", " ", str(nome or "")).strip()
@@ -163,7 +178,8 @@ em mais de uma. Só quando nenhuma serve, crie UMA categoria nova.
 Regras da categoria nova:
 - larga, para caber muitos produtos parecidos (ex.: "👗 Roupas", "🏠 Casa e Decoração", "🍳 Cozinha", "🐶 Pet Shop");
 - nunca pela cor, pelo tamanho, pelo modelo ou pela marca (nunca "Vestido azul", "Vestido verde");
-- sempre um emoji, um espaço e o nome, com no máximo {letras} letras ao todo.
+- sempre um emoji, um espaço e o nome; o nome, sem o emoji, com no máximo {letras} letras, contando os espaços
+  (ex.: "🍳 Cozinha", "👓 Óculos").
 
 Responda só com um JSON, sem nada antes ou depois:
 {{"categorias": ["nome exato de cada categoria existente que serve"], "nova": "emoji e nome da nova, ou vazio"}}"""
@@ -174,10 +190,28 @@ def sem_os_pontos(nome):
     return re.sub(r"\s+", " ", str(nome or "").replace("..", " ")).strip()
 
 
-def pedido_da_categoria(produto, existentes):
+# O nome da categoria nova, sem o emoji (2 letras no contador do app) e o espaço depois dele.
+LETRAS_DO_NOME_DA_CATEGORIA = LETRAS_DA_CATEGORIA - 3
+
+
+def pedido_da_categoria(produto, existentes, recusada=""):
+    """O pedido à IA; recusada: a categoria nova da resposta anterior, fora da regra, para ela escrever outra."""
     nomes = [sem_os_pontos(nome) for nome in existentes or ()]
-    return PROMPT_DA_CATEGORIA.format(produto=produto, letras=LETRAS_DA_CATEGORIA,
-                                      categorias="\n".join(nomes) if nomes else "(nenhuma ainda)")
+    pedido = PROMPT_DA_CATEGORIA.format(produto=produto, letras=LETRAS_DO_NOME_DA_CATEGORIA,
+                                        categorias="\n".join(nomes) if nomes else "(nenhuma ainda)")
+    if recusada:
+        pedido += (f"\n\nNa resposta anterior, a categoria nova \"{recusada}\" não serve: "
+                   f"{motivo_da_nova(recusada)}. Escreva outra, seguindo as regras.")
+    return pedido
+
+
+def _json_da_resposta(resposta):
+    achado = re.search(r"\{.*\}", str(resposta or ""), re.S)
+    try:
+        dados = json.loads(achado.group(0)) if achado else {}
+    except ValueError:
+        return {}
+    return dados if isinstance(dados, dict) else {}
 
 
 def ler_a_categoria(resposta, existentes):
@@ -185,12 +219,7 @@ def ler_a_categoria(resposta, existentes):
     (as existentes escolhidas, a nova) da resposta da IA: só os nomes que existem de verdade (o emoji e os espaços
     não contam na comparação), e a nova só quando nenhuma existente serve e ela é válida (categoria_valida).
     """
-    texto = str(resposta or "")
-    achado = re.search(r"\{.*\}", texto, re.S)
-    try:
-        dados = json.loads(achado.group(0)) if achado else {}
-    except ValueError:
-        dados = {}
+    dados = _json_da_resposta(resposta)
     pelo_simples = {_simples(nome): nome for nome in existentes or ()}
     escolhidas = []
     for nome in dados.get("categorias") or []:
@@ -204,14 +233,28 @@ def ler_a_categoria(resposta, existentes):
 
 
 async def categorias_pela_ia(produto, existentes):
-    """As categorias do produto pela IA (ler_a_categoria); sem a resposta dela, ([], "")."""
+    """
+    (as existentes escolhidas, a nova, o porquê sem categoria) pela IA (ler_a_categoria). A nova fora da regra
+    (motivo_da_nova) volta à IA uma vez, com o motivo. O porquê, em palavras fixas para o registro: "" com categoria.
+    """
     import api_gemini
-    try:
-        resposta = await api_gemini.gerar_texto_gemini(pedido_da_categoria(produto, existentes))
-    except Exception as e:
-        logger.warning(f"⚠️ [Vitrine] A IA não respondeu a categoria: {type(e).__name__}")
-        return [], ""
-    return ler_a_categoria(resposta, existentes)
+    recusada = ""
+    for _ in range(2):
+        try:
+            resposta = await api_gemini.gerar_texto_gemini(pedido_da_categoria(produto, existentes, recusada))
+        except Exception as e:
+            logger.warning(f"⚠️ [Vitrine] A IA não respondeu a categoria: {type(e).__name__}")
+            return [], "", f"a IA não respondeu ({type(e).__name__})"
+        escolhidas, nova = ler_a_categoria(resposta, existentes)
+        if escolhidas or nova:
+            return escolhidas, nova, ""
+        dados = _json_da_resposta(resposta)
+        recusada = re.sub(r"\s+", " ", str(dados.get("nova") or "")).strip()
+        if not dados:
+            return [], "", "a resposta da IA sem o JSON"
+        if not recusada:
+            return [], "", "a IA não escolheu nenhuma"
+    return [], "", f"a nova da IA {motivo_da_nova(recusada) or 'fora da regra'}"
 
 
 def nome_na_vitrine(nome, anuncio):
@@ -255,6 +298,12 @@ def anotar_falha(item):
 def anotar_categorias(categorias):
     """As categorias que a vitrine tem agora (lidas na tela)."""
     db.atualizar_config(CHAVE_DA_VITRINE, lambda dados: dados.update(categorias=list(categorias)))
+
+
+def anotar_resumo(texto, agora=None):
+    """O resumo da última vez (só números e motivos fixos do código), para o passo do explorar e o Claude."""
+    db.atualizar_config(CHAVE_DA_VITRINE, lambda dados: dados.update(ultima_vez={"em": _momento(agora),
+                                                                                 "resumo": texto}))
 
 
 def anotar_a_vez(agora=None):

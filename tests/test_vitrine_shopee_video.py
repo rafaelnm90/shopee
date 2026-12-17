@@ -130,7 +130,26 @@ def test_sem_a_resposta_da_ia_o_produto_vai_sem_categoria(monkeypatch):
     monkeypatch.setattr(robo.api_shopee, "SHOPEE_APP_ID", "", raising=False)
     import api_gemini
     monkeypatch.setattr(api_gemini, "gerar_texto_gemini", falha)
-    assert asyncio.run(vv.categorias_pela_ia("Coleira", [".. Pet Shop"])) == ([], "")
+    assert asyncio.run(vv.categorias_pela_ia("Coleira", [".. Pet Shop"])) == ([], "", "a IA não respondeu (RuntimeError)")
+
+
+def test_a_categoria_nova_fora_da_regra_volta_a_ia_uma_vez_com_o_motivo(monkeypatch):
+    import api_gemini
+    pedidos = []
+    respostas = iter(['{"categorias": [], "nova": "👓 Óculos e Acessórios Femininos"}',
+                      '{"categorias": [], "nova": "👓 Óculos"}'])
+
+    async def gemini(texto):
+        pedidos.append(texto)
+        return next(respostas)
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gemini)
+    assert asyncio.run(vv.categorias_pela_ia("Óculos de Leitura", [".. Pet Shop"])) == ([], "👓 Óculos", "")
+    assert len(pedidos) == 2 and "passa de 20 letras no contador do app" in pedidos[1]
+    assert "no máximo 17 letras" in pedidos[0]
+    # Fora da regra nas duas vezes: sem categoria, com o motivo.
+    respostas = iter(['{"categorias": [], "nova": "Óculos"}'] * 2)
+    assert asyncio.run(vv.categorias_pela_ia("Óculos de Leitura", [])) == (
+        [], "", "a nova da IA falta o emoji e o nome")
 
 
 # --- As telas (no lugar das do Motorola de 17/12/2026, com a tela do app 53 px abaixo) ---
@@ -264,6 +283,7 @@ class Campo:
 
     def set_text(self, texto):
         self.app.escrito[self.app.foco] = texto
+        self.app.mudou = self.app.mudou or self.app.foco == "nome"
 
 
 class AppDaVitrine:
@@ -280,7 +300,7 @@ class AppDaVitrine:
         self.categorias = list(categorias)
         self.estado, self.depois, self.novo_marcado, self.folha = "vitrine", depois, novo_marcado, folha
         self.teclado, self.foco, self.escrito, self.editando = False, None, {}, None
-        self.marcadas, self.toques, self.voltas = set(), [], 0
+        self.marcadas, self.toques, self.voltas, self.mudou = set(), [], 0, False
 
     # O que o robô vê.
     def dump_hierarchy(self):
@@ -358,6 +378,9 @@ class AppDaVitrine:
             self.teclado = False
         elif self.estado == "grupo":
             self.estado = "formulario"
+        elif self.estado == "formulario":
+            # Sai sem salvar.
+            self.estado, self.foco, self.escrito = "produtos", None, {}
         elif self.estado in ("folha", "link", "nome"):
             self.estado, self.foco = "produtos", None
 
@@ -378,7 +401,7 @@ class AppDaVitrine:
             for i in range(len(self.produtos)):
                 topo = 583 + i * 344 + 175
                 if dentro(801, topo, 903, topo + 73):
-                    self.estado, self.editando, self.escrito = "formulario", i, {}
+                    self.estado, self.editando, self.escrito, self.mudou = "formulario", i, {}, False
                 elif dentro(554, topo, 656, topo + 73):
                     self.estado, self.editando = "excluir", i
         elif estado == "folha" and dentro(249, 2127, 831, 2180):
@@ -395,20 +418,22 @@ class AppDaVitrine:
                                      "categorias": set()})
             self.foco = None
             if self.depois == "formulario":
-                self.estado, self.editando = "formulario", 0
+                self.estado, self.editando, self.mudou = "formulario", 0, False
             else:
                 self.estado = "produtos" if self.depois == "lista" else self.depois
         elif estado == "formulario" and dentro(34, 697, 1046, 789):
             self.teclado, self.foco = True, "nome"
         elif estado == "formulario" and not self.teclado and dentro(0, 851, 1080, 987):
             self.estado, self.marcadas = "grupo", set(self.produtos[self.editando]["categorias"])
-        elif estado == "formulario" and not self.teclado and dentro(0, 2221, 1080, 2394):
+        elif estado == "formulario" and not self.teclado and dentro(0, 2221, 1080, 2394) and self.mudou:
+            # O Salvar fica cinza, sem resposta, até uma mudança no formulário (Motorola, 17/12/2026, 19:20).
             produto = self.produtos[self.editando]
             produto["nome"] = self.escrito.get("nome", produto["nome"])
             self.estado, self.foco = "produtos", None
         elif estado == "grupo" and dentro(813, 151, 1049, 253):
             self.estado, self.escrito["grupo"] = "janela", ""
         elif estado == "grupo" and dentro(0, 2221, 1080, 2394):
+            self.mudou = self.mudou or self.produtos[self.editando]["categorias"] != self.marcadas
             self.produtos[self.editando]["categorias"] = set(self.marcadas)
             self.estado = "formulario"
         elif estado == "grupo":
@@ -441,12 +466,14 @@ def vez(monkeypatch, casos):
     escolhas = {}
 
     async def pela_ia(produto, existentes):
-        return escolhas.get(produto, ([], ""))
+        escolhidas, nova = escolhas.get(produto, ([], ""))
+        return escolhidas, nova, "" if escolhidas or nova else "a IA não escolheu nenhuma"
     monkeypatch.setattr(robo.vv, "categorias_pela_ia", pela_ia)
 
     def com(produtos, categorias=None):
         async def produtos_da_vez(agora=None, limite=vv.POR_VEZ):
-            return [dict(p) for p in produtos][:limite], {"postados": len(produtos), "sem_anuncio": 0, "buscas": 0}
+            return [dict(p) for p in produtos][:limite], {"postados": len(produtos), "sem_anuncio": 0, "buscas": 0,
+                                                          "nomes_pedidos": 0, "nomes_da_ia": 0, "nomes_porque": ""}
         monkeypatch.setattr(robo, "_produtos_para_a_vitrine", produtos_da_vez)
         escolhas.update(categorias or {})
     return com
@@ -515,7 +542,7 @@ def test_a_janela_do_grupo_novo_sai_pelo_cancelar_quando_o_nome_nao_fica(vez, mo
     assert app.categorias == [".. Pet Shop", ".. Livros"] and app.estado == "produtos"
     assert app.produtos[0]["categorias"] == set()
     detalhe = consultar("SELECT detalhe FROM registro_processos WHERE processo = ?", robo.PROCESSO_DA_VITRINE)[0]
-    assert "1 sem o nome curto; 1 sem categoria" in detalhe
+    assert "1 sem o nome curto (" in detalhe and "1 sem categoria (por quê: 1 a categoria da IA não ficou" in detalhe
 
 
 def test_a_tela_que_o_robo_nao_conhece_para_a_vez_e_o_produto_volta_ate_3_vezes(vez, casos):
@@ -642,10 +669,40 @@ def test_os_produtos_da_vez_vem_dos_posts_da_semana_e_dos_mais_vendidos(monkeypa
         ("101", vv.DO_ROBO), ("102", vv.DO_ASSISTENTE), ("104", vv.DOS_MAIS_VENDIDOS)]
     # O produto a mais (o mesmo item de outra loja) e o post de mais de 7 dias ficam de fora; o do Ver Produtos que a
     # API não acha conta uma vez sem entrar.
-    assert vv.ler()["falhas"] == {"103": 1} and contas == {"postados": 3, "sem_anuncio": 1, "buscas": 1}
+    assert vv.ler()["falhas"] == {"103": 1} and contas == {"postados": 3, "sem_anuncio": 1, "buscas": 1,
+                                                            "nomes_pedidos": 2, "nomes_da_ia": 2, "nomes_porque": ""}
     # O nome curto do cartão do vídeo do robô fica; o do Postei ✅ e o dos mais vendidos vêm da IA.
     assert produtos[0]["nome"] == "Luminária de Mesa Recarregável 💡"
     assert produtos[1]["nome"].endswith(" ✨") and produtos[2]["nome"].endswith(" ✨")
     assert produtos[0]["link"] == "https://shopee.com.br/product/9/101"
     # A busca vai sem o "..." do nome cortado na tela, e o de nota baixa nem é buscado.
     assert buscas == ["Pano de Prato Kit 10 Unidades Algodão"]
+
+
+def test_o_produto_que_ja_esta_no_alto_da_lista_nao_e_importado_de_novo(vez):
+    # A vez que parou no meio (17/12/2026, 19:20) deixou o produto na vitrine, no alto da lista: na vez seguinte, ele
+    # vai direto ao lápis, para as categorias.
+    vez([LUMINARIA], {LUMINARIA["anuncio"]: ([".. Livros"], "")})
+    app = AppDaVitrine(produtos=[{"nome": LUMINARIA["anuncio"], "categorias": set()},
+                                 {"nome": "0Regata Pet em Malha com Estampas Divertidas"}])
+    assert robo.atualizar_a_vitrine(app, momento("2026-12-18 09:00")) == (1, 0)
+    assert not any(estado in ("folha", "link", "nome") for estado, x, y in app.toques)
+    assert app.produtos[0] == {"nome": LUMINARIA["nome"], "categorias": {".. Livros"}}
+    assert "1 já estava(m) no alto da lista" in vv.ler()["ultima_vez"]["resumo"]
+
+
+def test_sem_nada_a_mudar_o_formulario_nem_abre_e_sem_mudanca_sai_pelo_voltar(vez):
+    # Sem categoria da IA e com o nome curto já na folha, o produto entra sem o lápis.
+    vez([LUMINARIA])
+    app = AppDaVitrine()
+    assert robo.atualizar_a_vitrine(app, momento("2026-12-18 09:00")) == (1, 0)
+    assert not any(estado == "formulario" for estado, x, y in app.toques)
+    assert app.produtos[0]["nome"] == LUMINARIA["nome"]
+    resumo = vv.ler()["ultima_vez"]["resumo"]
+    assert "1 sem categoria (por quê: 1 a IA não escolheu nenhuma)" in resumo
+    # O formulário que abre direto, sem mudança: a tecla voltar, nunca o Salvar cinza.
+    vv.anotar_a_vez(momento("2026-12-17 09:00"))
+    vez([GARRAFA])
+    app = AppDaVitrine(depois="formulario")
+    assert robo.atualizar_a_vitrine(app, momento("2026-12-18 10:00")) == (1, 0)
+    assert app.voltas >= 1 and app.estado == "produtos"

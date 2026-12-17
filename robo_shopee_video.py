@@ -10382,6 +10382,8 @@ BUSCAS_DOS_MAIS_VENDIDOS = 12
 ROLADAS_NA_VITRINE = 40
 ESPERA_DO_IMPORTAR = 12
 ROLADAS_NO_GRUPO = 6
+# O produto novo entra no alto da lista (Motorola, 17/12/2026): antes de importar, o robô olha estas primeiras telas.
+TELAS_NO_ALTO = 2
 # As primeiras vezes guardam a tela de cada passo nos casos, para o Claude conferir o caminho no app (P406 1).
 TELAS_PARA_O_CLAUDE = 12
 MOTIVO_SEM_A_GESTAO = "o Gerenciamento de Produtos da vitrine não abriu na aba pedida"
@@ -10392,6 +10394,7 @@ MOTIVO_DEPOIS_DE_IMPORTAR = "depois do 2º Adicionar à Vitrine, a tela não foi
 MOTIVO_SEM_O_CARTAO = "o produto importado não apareceu na lista da vitrine"
 MOTIVO_SEM_O_FORMULARIO = "o formulário do produto não abriu (ou fechou no meio)"
 MOTIVO_DO_SALVAR = "depois do Salvar, a lista dos produtos não voltou"
+MOTIVO_DO_VOLTAR_DO_FORMULARIO = "depois da tecla voltar no formulário sem mudança, a lista dos produtos não voltou"
 MOTIVO_DO_GRUPO = "a escolha das categorias (Escolher o Grupo) não ficou como o robô pediu"
 MOTIVO_DA_EXCLUSAO = "a lixeira do produto não abriu a confirmação esperada"
 
@@ -10510,16 +10513,21 @@ async def _produtos_para_a_vitrine(agora=None, limite=vv.POR_VEZ):
             mais, buscas = await _mais_vendidos_para_a_vitrine(faltam, {p["item"] for p in produtos}, agora)
             produtos += mais
     sem_nome = [p["anuncio"] for p in produtos if not p.get("nome") and p.get("anuncio")]
+    contas = {"postados": len(postados), "sem_anuncio": sem_anuncio, "buscas": buscas,
+              "nomes_pedidos": len(sem_nome), "nomes_da_ia": 0, "nomes_porque": ""}
     if sem_nome:
         try:
             nomes = await assistente.nomes_no_video(sem_nome)
         except Exception as e:
             logger.warning(f"⚠️ [Vitrine] Os nomes curtos da IA não vieram: {type(e).__name__}")
-            nomes = {}
+            nomes, contas["nomes_porque"] = {}, f"a IA não respondeu ({type(e).__name__})"
         for produto in produtos:
             if not produto.get("nome"):
                 produto["nome"] = nomes.get(produto.get("anuncio") or "", "")
-    return produtos, {"postados": len(postados), "sem_anuncio": sem_anuncio, "buscas": buscas}
+                contas["nomes_da_ia"] += bool(produto["nome"])
+        if not contas["nomes_porque"] and contas["nomes_da_ia"] < len(sem_nome):
+            contas["nomes_porque"] = "a régua do nome do cartão (assistente.nome_valido) deixou de fora"
+    return produtos, contas
 
 
 def _guardar_para_o_claude(d, passo):
@@ -10639,7 +10647,7 @@ def _importar(d, produto, nome):
     tocar(d, vv.ADICIONAR_A_VITRINE, 4)
     if not _esperar_a_tela(d, vv.folha_do_nome, ESPERA_DO_IMPORTAR):
         raise Parada(MOTIVO_SEM_A_FOLHA_DO_NOME)
-    nome_ficou = _escrever_o_nome(d, nome, vv.campo_da_folha_do_nome)
+    nome_ficou, _ = _escrever_o_nome(d, nome, vv.campo_da_folha_do_nome)
     if not vv.folha_do_nome(ps.elementos(tela(d))):
         raise Parada(MOTIVO_SEM_A_FOLHA_DO_NOME)
     _guardar_para_o_claude(d, "a folha Editar Nome do Produto, antes do 2º Adicionar à Vitrine")
@@ -10672,13 +10680,13 @@ def _abrir_o_formulario(d, produto):
 def _escrever_o_nome(d, nome, achar_o_campo=vv.campo_do_nome):
     """
     O nome no campo (o Nome do Produto do formulário ou, com achar_o_campo, o da folha Editar Nome do Produto), até
-    ESCRITAS_NO_CAMPO vezes, e o teclado fechado. Devolve se ficou.
+    ESCRITAS_NO_CAMPO vezes, e o teclado fechado. Devolve (o nome está no campo, o robô escreveu nele).
     """
     campo = achar_o_campo(ps.elementos(tela(d)))
     if not campo or not nome:
-        return False
+        return False, False
     if ps.mesmo_nome(campo["texto"], nome):
-        return True
+        return True, False
     d.click(*ps._centro(campo))
     pausa(1)
     _esperar_o_teclado(d)
@@ -10691,22 +10699,62 @@ def _escrever_o_nome(d, nome, achar_o_campo=vv.campo_do_nome):
             ficou = True
             break
     _fechar_o_teclado(d)
-    return ficou
+    return ficou, True
 
 
-def _salvar_o_formulario(d):
-    """O Salvar do formulário, conferido pela volta à lista dos produtos (ou à vitrine). Parada sem ela."""
+def _sair_do_formulario(d, salvar):
+    """
+    Sai do formulário do produto: pelo Salvar, quando o robô mudou algo nele, ou pela tecla voltar, sem mudança (o
+    Salvar fica cinza e não responde sem uma mudança, Motorola, 17/12/2026, 19:20). Conferido pela volta à lista dos
+    produtos; Parada sem ela.
+    """
     if not vv.no_formulario(ps.elementos(tela(d))):
         raise Parada(MOTIVO_SEM_O_FORMULARIO)
-    _guardar_para_o_claude(d, "o formulário preenchido, antes do Salvar")
-    tocar(d, vv.SALVAR, 4)
+    if salvar:
+        _guardar_para_o_claude(d, "o formulário preenchido, antes do Salvar")
+        tocar(d, vv.SALVAR, 4)
+    else:
+        d.press("back")
+        pausa(3)
     for _ in range(5):
         lista = ps.elementos(tela(d))
         if vv.na_gestao(lista) and not vv.no_formulario(lista):
             _ir_a_aba(d, vv.ABA_DOS_PRODUTOS)
             return
         pausa(2)
-    raise Parada(MOTIVO_DO_SALVAR)
+    if not salvar or not vv.no_formulario(ps.elementos(tela(d))):
+        raise Parada(MOTIVO_DO_SALVAR if salvar else MOTIVO_DO_VOLTAR_DO_FORMULARIO)
+    # O Salvar que não respondeu: a tela fica nos casos, e o formulário sai pela tecla voltar, sem salvar, para o
+    # celular não ficar nele; o produto volta na vez seguinte (já no alto da lista, pelo lápis).
+    parada = Parada(MOTIVO_DO_SALVAR)
+    parada.caso_guardado = bool(casos_robo.guardar(d, "vitrine", "parou", MOTIVO_DO_SALVAR, passo=PROCESSO_DA_VITRINE))
+    d.press("back")
+    pausa(3)
+    raise parada
+
+
+def _cartao_no_alto(d, produto):
+    """
+    O cartão do produto entre os primeiros da lista (as TELAS_NO_ALTO primeiras telas), onde o produto novo entra: o
+    que entrou numa vez que parou no meio não é importado de novo. None sem ele; a lista volta ao alto, onde fica o
+    Adicionar Produto.
+    """
+    _subir_ate_o_alto(d)
+    antes = None
+    for volta in range(TELAS_NO_ALTO):
+        lista = ps.elementos(tela(d))
+        cartoes = vv.cartoes_na_tela(lista)
+        cartao = vv.cartao_do_produto(cartoes, produto)
+        if cartao:
+            return cartao
+        nomes = [c["nome"] for c in cartoes]
+        if vv.fim_da_lista(lista) or nomes == antes or volta == TELAS_NO_ALTO - 1:
+            break
+        antes = nomes
+        ps.rolar(d)
+        pausa(2)
+    _subir_ate_o_alto(d)
+    return None
 
 
 def _esperar_a_tela(d, condicao, segundos=9):
@@ -10781,7 +10829,7 @@ def _escolher_as_categorias(d, escolhidas, nova):
     No formulário do produto: a linha Categoria abre o Escolher o Grupo; a nova (quando a IA pediu) é criada pelo
     Adicionar Novo, e cada categoria pedida fica marcada (o robô nunca desmarca: as que já estavam marcadas ficam). O
     Confirmar (só vale com uma mudança; sem ela, a tecla voltar) volta ao formulário. Devolve as pedidas que ficaram
-    marcadas. Parada sem o Escolher o Grupo ou sem a volta ao formulário.
+    marcadas e se o robô mudou o Escolher o Grupo. Parada sem ele ou sem a volta ao formulário.
     """
     rotulo, _ = vv.linha_da_categoria(ps.elementos(tela(d)))
     if not rotulo:
@@ -10810,22 +10858,28 @@ def _escolher_as_categorias(d, escolhidas, nova):
         pausa(2)
     if not _esperar_a_tela(d, vv.no_formulario):
         raise Parada(MOTIVO_DO_GRUPO)
-    return ficaram
+    return ficaram, mudou
 
 
 def _por_na_vitrine(d, produto, escolhidas, nova):
     """
-    Um produto na vitrine: importado pelo link, com o nome e as categorias no formulário, e salvo. Devolve (o nome
-    ficou, as categorias que ficaram). Parada na tela que o robô não conhece (o caso fica guardado).
+    Um produto na vitrine: importado pelo link, com o nome curto na folha Editar Nome do Produto, e, no formulário do
+    lápis, o nome (se não ficou na folha) e as categorias. O produto que já está no alto da lista (de uma vez que parou
+    no meio) não é importado de novo. Sem nada a mudar, o formulário nem abre. Devolve (o nome ficou, as categorias
+    que ficaram, já estava na lista). Parada na tela que o robô não conhece (o caso fica guardado).
     """
     nome = vv.nome_na_vitrine(produto.get("nome"), produto.get("anuncio"))
-    depois, na_folha = _importar(d, produto, nome)
+    ja_estava = _cartao_no_alto(d, produto) is not None
+    depois, na_folha = ("lista", False) if ja_estava else _importar(d, produto, nome)
+    if depois == "lista" and not (escolhidas or nova) and (na_folha or not produto.get("nome")):
+        return na_folha, [], ja_estava
     if depois == "lista":
         _abrir_o_formulario(d, produto)
-    nome_ficou = _escrever_o_nome(d, nome) or na_folha
-    ficaram = _escolher_as_categorias(d, escolhidas, nova) if (escolhidas or nova) else []
-    _salvar_o_formulario(d)
-    return nome_ficou, ficaram
+    nome_ficou, escreveu = _escrever_o_nome(d, nome) if produto.get("nome") else (na_folha, False)
+    ficaram, confirmou = _escolher_as_categorias(d, escolhidas, nova) if (escolhidas or nova) else ([], False)
+    # O nome que não ficou não é salvo pela metade: só o que ficou, ou as categorias confirmadas, pedem o Salvar.
+    _sair_do_formulario(d, salvar=(escreveu and nome_ficou) or confirmou)
+    return nome_ficou or na_folha, ficaram, ja_estava
 
 
 def _tirar_da_vitrine(d, produto):
@@ -10850,12 +10904,25 @@ def _tirar_da_vitrine(d, produto):
     return vv.cartao_do_produto(vv.cartoes_na_tela(ps.elementos(tela(d))), produto) is None
 
 
+def _resumo_da_vez(contas, entraram, resumo):
+    """O resumo da vez para o registro e o passo do explorar: só números e motivos fixos do código."""
+    porques = "; ".join(f"{n} {p}" for p, n in sorted(resumo["porques"].items())) or "nenhum"
+    nomes = (f"nome curto da IA: {contas.get('nomes_da_ia', 0)} de {contas.get('nomes_pedidos', 0)}"
+             + (f" ({contas['nomes_porque']})" if contas.get("nomes_porque") else ""))
+    return (f"{sum(entraram.values())} entrou(aram) "
+            f"({', '.join(f'{n} de {o}' for o, n in entraram.items()) or 'nenhum'}); {resumo['sairam']} saiu(íram); "
+            f"{resumo['ja_estavam']} já estava(m) no alto da lista; {resumo['sem_nome']} sem o nome curto ({nomes}); "
+            f"{resumo['sem_categoria']} sem categoria (por quê: {porques}); {resumo['categorias']} categoria(s), "
+            f"{resumo['novas']} nova(s); {contas.get('sem_anuncio', 0)} sem o anúncio na API")
+
+
 def atualizar_a_vitrine(d, agora=None, limite=vv.POR_VEZ, tentativa_do_dia=True):
     """
     A vez do dia da vitrine do afiliado (P406 1): os produtos que entram (_produtos_para_a_vitrine, antes de tocar no
     celular), as categorias lidas, cada produto posto (_por_na_vitrine, com as categorias da IA) e os sumidos tirados
     (_tirar_da_vitrine). A tentativa conta como a do dia mesmo quando para; a do passo do explorar
-    (tentativa_do_dia=False) não conta. Devolve (quantos entraram, quantos saíram).
+    (tentativa_do_dia=False) não conta. O resumo (só números e motivos fixos) fica no registro e na chave, também o da
+    vez que para (vv.anotar_resumo). Devolve (quantos entraram, quantos saíram).
     """
     momento = agora_br(agora)
     if tentativa_do_dia:
@@ -10863,43 +10930,53 @@ def atualizar_a_vitrine(d, agora=None, limite=vv.POR_VEZ, tentativa_do_dia=True)
     produtos, contas = asyncio.run(_produtos_para_a_vitrine(momento, limite))
     sair = vv.para_sair(sumidos_da_shopee())
     if not produtos and not sair:
-        registro_processos.registrar(REGISTRO, PROCESSO_DA_VITRINE, "nada a fazer",
-                                     f"{contas['postados']} postado(s) na semana, todos na vitrine; "
-                                     f"{contas['buscas']} busca(s) nos mais vendidos", ok=None, agora=momento)
+        texto = (f"{contas['postados']} postado(s) na semana, todos na vitrine; "
+                 f"{contas['buscas']} busca(s) nos mais vendidos")
+        vv.anotar_resumo(f"nada a fazer: {texto}", momento)
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_VITRINE, "nada a fazer", texto, ok=None, agora=momento)
         return 0, 0
-    abrir_a_gestao_da_vitrine(d)
-    categorias = ler_as_categorias_da_vitrine(d)
-    vv.anotar_categorias(categorias)
-    entraram, sem_nome, sem_categoria, novas = {}, 0, 0, 0
-    for produto in produtos:
-        escolhidas, nova = asyncio.run(vv.categorias_pela_ia(produto.get("anuncio") or produto.get("nome"),
-                                                             categorias))
-        try:
-            nome_ficou, ficaram = _por_na_vitrine(d, produto, escolhidas, nova)
-        except Parada:
-            vv.anotar_falha(produto["item"])
-            raise
-        if nova and nova in ficaram:
-            categorias.append(nova)
-            vv.anotar_categorias(categorias)
-            novas += 1
-        vv.anotar_entrada(dict(produto, nome=vv.nome_na_vitrine(produto.get("nome"), produto.get("anuncio"))
-                               if nome_ficou else ""), ficaram, momento)
-        entraram[produto["origem"]] = entraram.get(produto["origem"], 0) + 1
-        sem_nome += not nome_ficou
-        sem_categoria += not ficaram
-    sairam = 0
-    for produto in sair:
-        if _tirar_da_vitrine(d, produto):
-            vv.anotar_saida(produto["item"])
-            sairam += 1
-    registro_processos.registrar(
-        REGISTRO, PROCESSO_DA_VITRINE, "atualizada",
-        f"{sum(entraram.values())} entrou(aram) ({', '.join(f'{n} de {o}' for o, n in entraram.items()) or 'nenhum'});"
-        f" {sairam} saiu(íram); {sem_nome} sem o nome curto; {sem_categoria} sem categoria; {len(categorias)} "
-        f"categoria(s), {novas} nova(s); {contas['sem_anuncio']} sem o anúncio na API", ok=True, agora=momento)
+    entraram = {}
+    resumo = {"sairam": 0, "ja_estavam": 0, "sem_nome": 0, "sem_categoria": 0, "novas": 0, "categorias": 0,
+              "porques": {}}
+    try:
+        abrir_a_gestao_da_vitrine(d)
+        categorias = ler_as_categorias_da_vitrine(d)
+        vv.anotar_categorias(categorias)
+        resumo["categorias"] = len(categorias)
+        for produto in produtos:
+            escolhidas, nova, porque = asyncio.run(vv.categorias_pela_ia(
+                produto.get("anuncio") or produto.get("nome"), categorias))
+            try:
+                nome_ficou, ficaram, ja_estava = _por_na_vitrine(d, produto, escolhidas, nova)
+            except Parada:
+                vv.anotar_falha(produto["item"])
+                raise
+            if nova and nova in ficaram:
+                categorias.append(nova)
+                vv.anotar_categorias(categorias)
+                resumo["novas"] += 1
+                resumo["categorias"] = len(categorias)
+            vv.anotar_entrada(dict(produto, nome=vv.nome_na_vitrine(produto.get("nome"), produto.get("anuncio"))
+                                   if nome_ficou else ""), ficaram, momento)
+            entraram[produto["origem"]] = entraram.get(produto["origem"], 0) + 1
+            resumo["ja_estavam"] += ja_estava
+            resumo["sem_nome"] += not nome_ficou
+            if not ficaram:
+                resumo["sem_categoria"] += 1
+                motivo = porque or "a categoria da IA não ficou marcada"
+                resumo["porques"][motivo] = resumo["porques"].get(motivo, 0) + 1
+        for produto in sair:
+            if _tirar_da_vitrine(d, produto):
+                vv.anotar_saida(produto["item"])
+                resumo["sairam"] += 1
+    except Parada as e:
+        vv.anotar_resumo(f"parou ({e.motivo}) depois de: {_resumo_da_vez(contas, entraram, resumo)}", momento)
+        raise
+    texto = _resumo_da_vez(contas, entraram, resumo)
+    vv.anotar_resumo(texto, momento)
+    registro_processos.registrar(REGISTRO, PROCESSO_DA_VITRINE, "atualizada", texto, ok=True, agora=momento)
     voltar(d, "Eu")
-    return sum(entraram.values()), sairam
+    return sum(entraram.values()), resumo["sairam"]
 
 
 def vitrine_pendente(agora=None):

@@ -3209,13 +3209,13 @@ def vitrine_no_explorar(d, argumento=""):
     if not 1 <= limite <= robo.vv.POR_VEZ:
         return False, f"vitrine:N, com N de 1 a {robo.vv.POR_VEZ}"
     try:
-        entraram, sairam = robo.atualizar_a_vitrine(d, limite=limite, tentativa_do_dia=False)
+        robo.atualizar_a_vitrine(d, limite=limite, tentativa_do_dia=False)
     except robo.Verificacao:
         return False, "a Verificação da Shopee na tela"
     except robo.Parada as e:
         casos_robo.guardar(d, "vitrine", "parou", e.motivo, passo=robo.PROCESSO_DA_VITRINE)
-        return False, f"{e} (a tela ficou nos casos)"
-    return True, f"vitrine: {entraram} produto(s) entrou(aram), {sairam} saiu(íram)"
+        return False, f"{(robo.vv.ler().get('ultima_vez') or {}).get('resumo') or e} (a tela ficou nos casos)"
+    return True, f"vitrine: {(robo.vv.ler().get('ultima_vez') or {}).get('resumo') or 'sem resumo'}"
 
 
 def campanhas_no_explorar(d):

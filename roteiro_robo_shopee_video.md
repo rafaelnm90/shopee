@@ -709,8 +709,9 @@ Itens"), a **Prévia** no alto e, embaixo, o botão **Gerenciamento de Produtos*
   (o robô escreve o nome curto nesse campo antes dele);
 - o **lápis** abre "Editar Informações do Produto": a foto, **Nome do Produto** (até 100 letras), a linha
   **Categoria** (as categorias do produto, ou o convite para escolher), **URL do Link** (um link curto de afiliado que o
-  app faz sozinho), **Exibir** (ligado) e **Salvar** embaixo; o **Excluir** fica no alto, à direita. A tecla voltar sai
-  sem salvar, sem perguntar;
+  app faz sozinho), **Exibir** (ligado) e **Salvar** embaixo; o **Excluir** fica no alto, à direita. O **Salvar**
+  fica cinza e não responde até uma mudança no formulário (17/12, às 19:20); a tecla voltar sai sem salvar, sem
+  perguntar. O produto importado entra no **alto** da lista;
 - a linha **Categoria** abre **Escolher o Grupo**: uma linha por categoria com a caixa de marcar à esquerda (a marcada
   tem a imagem do visto dentro da caixa; a vazia, um quadrado que aceita toque; o "checked" do Android não muda), o
   **Adicionar Novo** no alto, à direita, e o **Confirmar** embaixo, que só vale depois de uma mudança; a tecla voltar
