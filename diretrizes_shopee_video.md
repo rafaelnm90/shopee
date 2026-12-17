@@ -44,7 +44,12 @@ atividade ilegal e risco à segurança das pessoas.
    suplemento...), promessa milagrosa, cigarro e tabaco, dados pessoais de
    outras pessoas ou print de conversa sem autorização, golpe e ganho fácil,
    crime, violência, exploração de pessoas, promoção ou cupom falso. Bebida
-   alcoólica e airsoft têm regra própria, na seção abaixo.
+   alcoólica e airsoft têm regra própria, na seção abaixo. Produto de saúde
+   (suplemento, alimento, cosmético): só o que ele comprovadamente faz, como
+   no registro dele; nunca "cura", "trata", "perde X kg" ou "acaba com a
+   ansiedade". Organizador de comprimidos sem mostrar nem citar remédio, e
+   nunca sugerir o uso em gente de produto veterinário (artigo da Central de
+   Ajuda do Afiliado sobre produtos de saúde, lido em 17/12/2026).
 5. **Violência e imagens chocantes.** Maus-tratos a animais, violência
    realista, mortos, feridas, horror. Coisas nojentas (espremer cravo, cera
    de ouvido, pele descamando, close de pele irritada, procedimento estético que
