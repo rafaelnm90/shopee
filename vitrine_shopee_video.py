@@ -365,8 +365,9 @@ def fim_da_lista(lista):
 
 def na_gestao(lista, aba=None):
     """A tela é o Gerenciamento de Produtos (na aba pedida: a de Produtos tem o Adicionar Produto, a de Categoria, o
-    Criar Categoria), sem a folha de importar por cima?"""
-    if _com_texto(lista, TITULO_DA_GESTAO) is None or folha_de_importar(lista) or no_formulario(lista):
+    Criar Categoria), sem uma folha por cima (a de importar ou a Editar Nome do Produto)?"""
+    if (_com_texto(lista, TITULO_DA_GESTAO) is None or folha_de_importar(lista) or folha_do_nome(lista)
+            or no_formulario(lista)):
         return False
     if aba == ABA_DOS_PRODUTOS:
         return _com_texto(lista, ADICIONAR_PRODUTO) is not None
@@ -386,6 +387,26 @@ def campo_do_link(lista):
     if not rotulo:
         return None
     return next((el for el in lista if el["classe"] == "EditText" and 0 <= el["caixa"][1] - rotulo["caixa"][3] <= 150),
+                None)
+
+
+# Depois do Adicionar à Vitrine da folha do link, vem a folha Editar Nome do Produto, por cima da lista: o campo com o
+# nome do anúncio, o preço, a nota, os vendidos e a taxa, o voltar e o X no alto e outro Adicionar à Vitrine embaixo. O
+# produto só entra na vitrine com esse 2º Adicionar à Vitrine (Motorola, 17/12/2026, às 18:35).
+EDITAR_NOME_DO_PRODUTO = "Editar Nome do Produto"
+
+
+def folha_do_nome(lista):
+    """A folha Editar Nome do Produto (a de depois do Adicionar à Vitrine da folha do link) está na tela?"""
+    return _com_texto(lista, EDITAR_NOME_DO_PRODUTO) is not None
+
+
+def campo_da_folha_do_nome(lista):
+    """O campo do nome na folha Editar Nome do Produto: o EditText logo abaixo do título dela, ou None."""
+    titulo = _com_texto(lista, EDITAR_NOME_DO_PRODUTO)
+    if not titulo:
+        return None
+    return next((el for el in lista if el["classe"] == "EditText" and 0 <= el["caixa"][1] - titulo["caixa"][3] <= 150),
                 None)
 
 

@@ -703,8 +703,10 @@ Itens"), a **Prévia** no alto e, embaixo, o botão **Gerenciamento de Produtos*
 - o **Adicionar Produto** abre uma folha com **Selecionar Produto**, **Adicionar por Link de Importação** e Cancelar.
   O link abre a folha "URL dos Produtos" (o campo diz "Apenas links de produtos podem ser importados com sucesso",
   até 1000 letras) e o **Adicionar à Vitrine**, que fica embaixo do teclado até ele fechar (a tecla voltar fecha o
-  teclado; com ele fechado, fecha a folha sem adicionar). O que aparece depois do Adicionar à Vitrine ainda não foi
-  visto: o robô aceita o formulário do produto ou a lista, e guarda a tela nos casos nas primeiras vezes;
+  teclado; com ele fechado, fecha a folha sem adicionar). O Adicionar à Vitrine abre, por cima da lista, a folha
+  **Editar Nome do Produto** (visto em 17/12, às 18:35): o campo com o nome do anúncio, o preço, a nota, os vendidos e
+  a taxa, o voltar e o X no alto e **outro Adicionar à Vitrine** embaixo, e só esse 2º toque põe o produto na vitrine
+  (o robô escreve o nome curto nesse campo antes dele);
 - o **lápis** abre "Editar Informações do Produto": a foto, **Nome do Produto** (até 100 letras), a linha
   **Categoria** (as categorias do produto, ou o convite para escolher), **URL do Link** (um link curto de afiliado que o
   app faz sozinho), **Exibir** (ligado) e **Salvar** embaixo; o **Excluir** fica no alto, à direita. A tecla voltar sai

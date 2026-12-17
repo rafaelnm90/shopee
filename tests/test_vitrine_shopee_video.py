@@ -274,10 +274,11 @@ class AppDaVitrine:
     ("lista" ou "formulario"); novo_marcado: a categoria criada já vem marcada.
     """
 
-    def __init__(self, produtos=(), categorias=(".. Pet Shop", ".. Livros"), depois="lista", novo_marcado=False):
+    def __init__(self, produtos=(), categorias=(".. Pet Shop", ".. Livros"), depois="lista", novo_marcado=False,
+                 folha=True):
         self.produtos = [dict(p, categorias=set(p.get("categorias") or ())) for p in produtos]
         self.categorias = list(categorias)
-        self.estado, self.depois, self.novo_marcado = "vitrine", depois, novo_marcado
+        self.estado, self.depois, self.novo_marcado, self.folha = "vitrine", depois, novo_marcado, folha
         self.teclado, self.foco, self.escrito, self.editando = False, None, {}, None
         self.marcadas, self.toques, self.voltas = set(), [], 0
 
@@ -304,6 +305,14 @@ class AppDaVitrine:
                          _no("URL dos Produtos", (34, 1028, 929, 1075)),
                          _no(self.escrito.get("link") or "Apenas links de produtos podem ser importados com sucesso",
                              (34, 1112, 991, 1637), classe="EditText", clicavel=True), botao, teclado)
+        if estado == "nome":
+            botao = "" if self.teclado else _botao("Adicionar à Vitrine", (21, 2250, 1059, 2380),
+                                                   (381, 2290, 700, 2342))
+            return _tela(_cabecalho_da_gestao(), _no("Adicionar Produto", (427, 450, 710, 492)),
+                         _cartoes(self.produtos), _no("Editar Nome do Produto", (314, 1819, 767, 1889)),
+                         _no(self.escrito.get("folha", ANUNCIOS.get(self.escrito.get("link"), "?")),
+                             (53, 1959, 1028, 2049), classe="EditText", clicavel=True),
+                         _no("R$18,99", (179, 2090, 297, 2133)), botao, teclado)
         if estado == "formulario":
             produto = self.produtos[self.editando]
             nomes = ", ".join(c for c in self.categorias if c in produto["categorias"]) or "Selecionar o(s) Grupo(s)"
@@ -349,7 +358,7 @@ class AppDaVitrine:
             self.teclado = False
         elif self.estado == "grupo":
             self.estado = "formulario"
-        elif self.estado in ("folha", "link"):
+        elif self.estado in ("folha", "link", "nome"):
             self.estado, self.foco = "produtos", None
 
     # Os toques.
@@ -376,8 +385,14 @@ class AppDaVitrine:
             self.estado, self.escrito = "link", {}
         elif estado == "link" and dentro(34, 1112, 991, 1637):
             self.teclado, self.foco = True, "link"
-        elif estado == "link" and not self.teclado and dentro(34, 2239, 1046, 2370):
-            self.produtos.insert(0, {"nome": ANUNCIOS.get(self.escrito.get("link"), "?"), "categorias": set()})
+        elif estado == "link" and not self.teclado and dentro(34, 2239, 1046, 2370) and self.folha:
+            self.estado, self.foco = "nome", None
+        elif estado == "nome" and dentro(53, 1959, 1028, 2049):
+            self.teclado, self.foco = True, "folha"
+        elif (estado == "nome" and not self.teclado and dentro(21, 2250, 1059, 2380)) or (
+                estado == "link" and not self.teclado and dentro(34, 2239, 1046, 2370)):
+            self.produtos.insert(0, {"nome": self.escrito.get("folha", ANUNCIOS.get(self.escrito.get("link"), "?")),
+                                     "categorias": set()})
             self.foco = None
             if self.depois == "formulario":
                 self.estado, self.editando = "formulario", 0
@@ -492,7 +507,7 @@ def test_a_janela_do_grupo_novo_sai_pelo_cancelar_quando_o_nome_nao_fica(vez, mo
     vez([LUMINARIA], {LUMINARIA["anuncio"]: ([], "💡 Iluminação")})
     app = AppDaVitrine()
     escrever = Campo.set_text
-    # O campo do nome e o do grupo novo não aceitam o texto; o do link, sim.
+    # Os campos do nome (o da folha e o do formulário) e o do grupo novo não aceitam o texto; o do link, sim.
     monkeypatch.setattr(Campo, "set_text",
                         lambda self, texto: escrever(self, texto) if self.app.foco == "link" else None)
     robo.atualizar_a_vitrine(app, momento("2026-12-18 09:00"))
@@ -514,6 +529,24 @@ def test_a_tela_que_o_robo_nao_conhece_para_a_vez_e_o_produto_volta_ate_3_vezes(
     for _ in range(vv.TENTATIVAS - 1):
         vv.anotar_falha("101")
     assert vv.para_entrar([{"item": "101", "postado_em": "2026-12-18 08:00:00"}]) == []
+
+
+def test_o_produto_so_entra_com_o_2o_adicionar_a_vitrine_da_folha_do_nome(vez):
+    # Mapeado em 17/12/2026, às 18:35: o 1º Adicionar à Vitrine abre a folha Editar Nome do Produto por cima da lista,
+    # e o produto só entra com o 2º. Sem a folha, a vez para, sem tomar a lista de baixo pela lista de depois.
+    vez([LUMINARIA])
+    app = AppDaVitrine(folha=False, depois="desconhecida")
+    with pytest.raises(robo.Parada) as parada:
+        robo.atualizar_a_vitrine(app, momento("2026-12-18 09:00"))
+    assert parada.value.motivo == robo.MOTIVO_SEM_A_FOLHA_DO_NOME
+    lista = robo.ps.elementos(AppDaVitrine(produtos=[{"nome": "Regata Pet"}]).dump_hierarchy())
+    assert not vv.folha_do_nome(lista)
+    app = AppDaVitrine(produtos=[{"nome": "0Regata Pet em Malha com Estampas Divertidas"}])
+    app.estado, app.escrito = "nome", {"link": LUMINARIA["link"]}
+    lista = robo.ps.elementos(app.dump_hierarchy())
+    # A lista de baixo da folha não é a lista: o campo é o da folha.
+    assert vv.folha_do_nome(lista) and not vv.na_gestao(lista, vv.ABA_DOS_PRODUTOS)
+    assert vv.campo_da_folha_do_nome(lista)["texto"] == LUMINARIA["anuncio"]
 
 
 def test_a_vez_que_para_fica_no_registro_e_nos_casos_sem_derrubar_a_rodada(vez, casos, monkeypatch):
