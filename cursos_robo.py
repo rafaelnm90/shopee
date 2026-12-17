@@ -8210,7 +8210,9 @@ def _ler_aulas(caminho, destino):
 # aulas gravadas nesse meio são conferidas pelos números, antes de o Claude chegar a cada uma (checar_as_gravacoes): a
 # duração gravada contra a da lista, o problema da gravação, a fala reconhecida, as fotos da tela, as aulas que a noite
 # passou sem gravar e a gravada sem a pasta no servidor. A que não serve volta para a noite gravar de novo (o refazer
-# do cursos_robo.yml), e o check de cada aula continua só depois de o Claude ver a aula inteira.
+# do cursos_robo.yml), e o check de cada aula continua só depois de o Claude ver a aula inteira. As regravações da
+# P379 1 que a vez ainda não alcançou (a fila anda na ORDEM_DOS_CURSOS) ficam à parte, só contadas: a noite não
+# passou delas (17/12/2026, 237 aulas dos cursos 2 e 7 davam como puladas com a vez ainda no curso 1).
 # Pedido do Rafael (10/12/2026): DECISOES.md, Trabalho com o Claude.
 COBERTURA_MINIMA, COBERTURA_MAXIMA = 0.9, 1.15
 # O gravador liga antes do vídeo e para depois dele: toda aula sai uns 25 s mais longa que a lista (as 24 "mais longas"
@@ -8335,13 +8337,14 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
     {"cursos": {curso: {"aulas", "pastas", "ok", REFAZER, OLHAR}}, "suspeitas": [{"curso", "aula", "tipo",
     "gravada_em", "segundos", "da_lista", "suspeitas": [(o que fazer, porquê)], "vezes", "palavras", "som",
     "brilho"}],
-    "buracos": [(curso, aula, a última tentativa)], "sem_pasta": [(curso, aula, gravada_em)]}. As pastas da mesma aula
+    "buracos": [(curso, aula, a última tentativa)], "sem_pasta": [(curso, aula, gravada_em)], "na_fila": {curso:
+    quantas}}. As pastas da mesma aula
     contam pelo tipo (o vídeo e a página dele): a gravação que serve vale pelas tentativas de antes que não serviram, e,
     sem nenhuma que sirva, vale a mais nova, com quantas foram (vezes). Os buracos: as aulas antes da última gravada de
-    cada curso que não foram gravadas nem vistas.
+    cada curso que não foram gravadas nem vistas, menos as regravações que a vez ainda não alcançou (na_fila).
     """
     mapa = mapa or mapa_das_aulas()
-    resultado = {"cursos": {}, "suspeitas": [], "buracos": [], "sem_pasta": []}
+    resultado = {"cursos": {}, "suspeitas": [], "buracos": [], "sem_pasta": [], "na_fila": {}}
     pastas = _pastas_das_aulas()
     for (posicao, numero), nomes in sorted(pastas.items()):
         if not posicao:
@@ -8380,18 +8383,39 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
         contas[REFAZER if REFAZER in fazeres else OLHAR if OLHAR in fazeres else "ok"] += 1
     linhas = registro_processos.sequencia(REGISTRO_DO_CURSO, PROCESSO_DA_AULA,
                                           _texto(_agora(agora) - timedelta(days=3)))
-    for posicao in ORDEM_DOS_CURSOS:
+    fronteira = _fronteira_das_regravacoes(mapa)
+    for indice, posicao in enumerate(ORDEM_DOS_CURSOS):
         lista = lista_do_curso(posicao, mapa)
         feitas = [i for i, aula in enumerate(lista, 1) if aula.get("gravada_em") or aula.get("vista_em")]
         for numero in range(1, max(feitas, default=0)):
             aula = lista[numero - 1]
-            if not aula.get("gravada_em") and not aula.get("vista_em"):
+            if aula.get("gravada_em") or aula.get("vista_em"):
+                continue
+            if aula.get(MARCA_DA_REGRAVACAO) and (fronteira is None or (indice, numero) > fronteira):
+                resultado["na_fila"][posicao] = resultado["na_fila"].get(posicao, 0) + 1
+            else:
                 resultado["buracos"].append((posicao, numero, _ultima_tentativa(posicao, numero, linhas)))
         for numero, aula in enumerate(lista, 1):
             gravada_em = aula.get("gravada_em") or ""
             if gravada_em and not aula.get("vista_em") and gravada_em >= desde and (posicao, numero) not in pastas:
                 resultado["sem_pasta"].append((posicao, numero, gravada_em))
     return resultado
+
+
+def _fronteira_das_regravacoes(mapa):
+    """
+    Até onde a vez chegou nas regravações da P379 1: (o lugar do curso em ORDEM_DOS_CURSOS, a aula) da última, na
+    ordem da fila, gravada depois de elas irem à fila (na_fila_em da CHAVE_DAS_REGRAVACOES), ou None antes da 1ª. As
+    marcadas depois dela ainda esperam a vez.
+    """
+    na_fila_em = (db.ler_config(CHAVE_DAS_REGRAVACOES, {}) or {}).get("na_fila_em") or ""
+    fronteira = None
+    if na_fila_em:
+        for indice, posicao in enumerate(ORDEM_DOS_CURSOS):
+            for numero, aula in enumerate(lista_do_curso(posicao, mapa), 1):
+                if aula.get(MARCA_DA_REGRAVACAO) and (aula.get("gravada_em") or "") >= na_fila_em:
+                    fronteira = (indice, numero)
+    return fronteira
 
 
 def _numeros_para_o_refazer(pares):
@@ -8449,6 +8473,10 @@ def _checar(desde):
     for posicao, numero, tentativa in feito["buracos"]:
         print(f"A noite passou sem gravar: curso {posicao}, aula {numero}"
               + (f" (a última tentativa: {tentativa})" if tentativa else " (sem tentativa nos últimos 3 dias)"))
+    if feito["na_fila"]:
+        print("Na fila das regravações, ainda sem a vez: " + "; ".join(
+            f"curso {posicao}: {feito['na_fila'][posicao]} aula(s)" for posicao in ORDEM_DOS_CURSOS
+            if posicao in feito["na_fila"]))
     for posicao, numero, gravada_em in feito["sem_pasta"]:
         refazer.append((posicao, numero))
         print(f"Gravada sem a pasta no servidor: curso {posicao}, aula {numero} (gravada {_quando(gravada_em)})")

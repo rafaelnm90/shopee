@@ -6637,6 +6637,34 @@ def test_a_conferencia_das_gravacoes_aponta_o_que_refazer_e_o_que_olhar(bm, monk
     assert "DESDE=$(printf '%s' \"$AULAS\" | tr -dc '0-9-')" in workflow and 'servidor "checar $DESDE"' in workflow
 
 
+def test_a_conferencia_separa_as_regravacoes_que_ainda_esperam_a_vez(bm, monkeypatch, tmp_path, capsys):
+    # 17/12/2026: com a vez das regravações (P379 1) no curso 1, a conferência dava as 237 aulas dos cursos 2 e 7, que a
+    # fila ainda não alcançou, como aulas que a noite passou sem gravar. A que ficou para trás da vez continua contando.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 5))
+    monkeypatch.setattr(cursos_robo, "REGRAVAR_DEPOIS_DO_CURSO", {4: "1-3", 5: "1-2"})
+    monkeypatch.setattr(cursos_robo, "LISTAS_DAS_REGRAVACOES", {4: 4, 5: 4})
+    _lista_no_mapa(4)
+    _lista_no_mapa(5)
+    cursos_robo.conferir_as_aulas(4, range(1, 5))
+    cursos_robo.conferir_as_aulas(5, range(1, 5))
+    # Antes de a vez gravar alguma, as marcadas esperam: nenhuma passou.
+    assert cursos_robo.aula_por_gravar() == (4, 1)
+    feito = cursos_robo.checar_as_gravacoes()
+    assert feito["buracos"] == [] and feito["na_fila"] == {4: 3, 5: 2}
+    # A vez gravou a 1 e a 3 do curso 4: a 2 ficou para trás, e as do curso 5 ainda esperam.
+    cursos_robo.anotar_a_aula_gravada(4, 1)
+    cursos_robo.anotar_a_aula_gravada(4, 3)
+    feito = cursos_robo.checar_as_gravacoes()
+    assert [(curso, aula) for curso, aula, _tentativa in feito["buracos"]] == [(4, 2)]
+    assert feito["na_fila"] == {5: 2}
+    assert cursos_robo.main(["aulas", "checar", "2000-01-01"]) == 0
+    saida = capsys.readouterr().out
+    assert "A noite passou sem gravar: curso 4, aula 2 (sem tentativa nos últimos 3 dias)" in saida
+    assert "A noite passou sem gravar: curso 5" not in saida
+    assert "Na fila das regravações, ainda sem a vez: curso 5: 2 aula(s)" in saida
+
+
 def test_as_escuras_com_fala_recusadas_antes_ficam_como_gravadas(bm, monkeypatch, tmp_path):
     # P373 1 (10/12/2026): a aula 21 do curso 7 foi recusada como preta 80 vezes (brilho 6, com a fala inteira). No
     # começo da vez, a gravação mais nova da aula que a regra de agora aceita fica como a da aula, as outras recusadas
