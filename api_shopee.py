@@ -610,6 +610,20 @@ async def link_do_item(item):
     return no.get("productLink") or None
 
 
+async def anuncio_do_item(item):
+    """
+    {"link", "nome"} do anúncio do produto de id item (o productLink e o productName da API de afiliado), sem a loja.
+    None quando a API não acha o produto, não responde ou devolve outro (o id é conferido). Usado pela vitrine do
+    afiliado (P406 1), que importa o produto pelo link do anúncio.
+    """
+    if not str(item or "").isdigit():
+        return None
+    _, no = await _consultar_um_produto(None, item, "itemId productLink productName")
+    if not no or str(no.get("itemId") or "") != str(item) or not no.get("productLink"):
+        return None
+    return {"link": no["productLink"], "nome": no.get("productName") or ""}
+
+
 async def nota_e_vendidos(link):
     """
     (a nota, os vendidos) do anúncio a que o link leva, pela API de afiliado: a nota e os vendidos no post do Canal
