@@ -320,3 +320,20 @@ def test_analise_do_video_mede_o_envio_o_processamento_e_a_resposta(video_no_gem
     assert rodar(ia.analisar_video_gemini("v.mp4", "p")) == "ok"
     assert ia.MAIS_LENTO == {"modelo": "a", "segundos": 300.0, "resultado": "erro RuntimeError"}
     assert ia._modelos_da_vez() == ["b", "c"]
+
+
+def test_a_cota_sem_prazo_diz_as_pistas_do_erro(monkeypatch):
+    # Em 17/12/2026, os 13 modelos da chave deram só "cota": o teste passa a dizer se é o crédito pago que acabou
+    # (que só volta pelo faturamento) ou a cota do plano grátis (que vira sozinha), em palavras fixas.
+    erros = {"gemini-a": "429 RESOURCE_EXHAUSTED. Your prepayment credits are depleted. Check billing.",
+             "gemini-b": "429 RESOURCE_EXHAUSTED. Quota exceeded for quota metric FreeTier of the project",
+             "gemini-c": "429 RESOURCE_EXHAUSTED.",
+             "gemini-d": "429 RESOURCE_EXHAUSTED. GenerateRequestsPerDayPerProjectPerModel-FreeTier"}
+
+    def gerar(model, contents):
+        raise RuntimeError(erros[model])
+    monkeypatch.setattr(ia, "client_genai", SimpleNamespace(models=SimpleNamespace(generate_content=gerar)))
+    assert ia.testar_modelo("gemini-a") == "cota (sem crédito pré-pago, sem crédito, faturamento)"
+    assert ia.testar_modelo("gemini-b") == "cota (plano grátis, do projeto)"
+    assert ia.testar_modelo("gemini-c") == "cota"
+    assert ia.testar_modelo("gemini-d") == "cota do dia"
