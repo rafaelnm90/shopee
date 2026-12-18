@@ -14,13 +14,16 @@ Os robôs já avisam na hora os graves que eles mesmos veem (conta suspensa, cel
 desconectado, resposta no lugar errado, comentário sem resposta); aqui ficam os que
 nenhum robô vê sozinho: robô fora do ar, disco cheio, backup atrasado, erros demais na
 última hora, o robô da Shopee Vídeo sem rodar, no Motorola dele a opção que impede o
-Android de cortar o pareamento desligada (o robô a lê de hora em hora: celular_robo) e, na
-suspensão da conta, o celular dele sem ligação por falha do servidor (P155 1).
+Android de cortar o pareamento desligada (o robô a lê de hora em hora: celular_robo), na
+suspensão da conta, o celular dele sem ligação por falha do servidor (P155 1), e a IA dos
+robôs sem resposta (_ia_parada: em 17/12/2026, a chave do Google ficou sem o crédito
+pré-pago, e todos os robôs passaram horas sem a IA sem que ninguém soubesse).
 
 O GitHub pula boa parte das rodadas agendadas do diagnóstico (em 27 e 28/10, 8 de 37), e o
 aviso "na hora" chegava com horas de atraso. Por isso o bot_mestre também confere, de hora
-em hora no próprio servidor, os dois graves que só este módulo vê (robô fora do ar e o robô
-da Shopee Vídeo sem rodar): servicos_fora + verificar(..., so=GRAVES_DO_SERVIDOR). Disco,
+em hora no próprio servidor, os graves que só este módulo vê (robô fora do ar, o robô da
+Shopee Vídeo sem rodar, o prazo do pareamento, o celular e a IA dos robôs sem resposta):
+servicos_fora + verificar(..., so=GRAVES_DO_SERVIDOR). Disco,
 backup e erros o monitor de saúde do bot_mestre já confere sozinho.
 """
 import shutil
@@ -71,9 +74,15 @@ FALHA_DO_CELULAR_VALE = timedelta(minutes=45)
 CELULAR_DO_SERVIDOR = "celular_servidor"
 
 
+# A IA dos robôs (a chave do Google, api_gemini): os modelos mais baratos da cascata, uma chamada curta em
+# cada um, até um responder. Sem resposta de nenhum, é grave; com o erro do crédito pré-pago, o aviso diz o
+# que o Rafael faz (só ele põe crédito na conta dele).
+CHAVE_DA_IA = "ia_sem_resposta"
+MODELOS_DA_CONFERENCIA = 2
+PISTAS_DO_CREDITO = ("sem crédito pré-pago", "faturamento")
 # O que o bot_mestre confere sozinho de hora em hora (o começo da chave de cada grave); o celular
 # do robô, também de 15 em 15 min (CELULAR_DO_SERVIDOR).
-GRAVES_DO_SERVIDOR = ("fora:", "robo_sv", "prazo_adb", CELULAR_DO_SERVIDOR)
+GRAVES_DO_SERVIDOR = ("fora:", "robo_sv", "prazo_adb", CELULAR_DO_SERVIDOR, CHAVE_DA_IA)
 # Como o diagnóstico: um serviço parado é conferido de novo depois disto, porque o systemd
 # o religa sozinho em segundos e o reinício não é grave.
 ESPERA_PARA_CONFIRMAR = 60
@@ -196,6 +205,36 @@ def _celular_do_robo(agora):
     return int(fora.total_seconds() // 60), falha
 
 
+def _ia_parada():
+    """
+    O motivo de a IA não responder nos modelos mais baratos da cascata (MODELOS_DA_CONFERENCIA, uma
+    chamada curta em cada um, parando no primeiro que responde), "" quando um deles responde, e None
+    quando não dá para conferir (sem a chave da IA no servidor).
+    """
+    try:
+        import api_gemini   # aqui dentro: o cliente da IA nasce com a chave do .env
+    except Exception:
+        return None
+    motivos = []
+    for modelo in list(reversed(api_gemini.MODELOS_CASCATA_GEMINI))[:MODELOS_DA_CONFERENCIA]:
+        resposta = api_gemini.testar_modelo(modelo, com_limite=True)
+        if resposta == "responde":
+            return ""
+        motivos.append(resposta)
+    return "; ".join(dict.fromkeys(motivos))
+
+
+def _texto_da_ia(motivo):
+    """O aviso da IA sem resposta: sem o crédito pré-pago, o que o Rafael faz; com outro motivo, só o motivo."""
+    if any(pista in motivo for pista in PISTAS_DO_CREDITO):
+        return ("🚨 A IA dos robôs parou: a chave do Google (Gemini) está sem crédito. Para voltar, entre no Google "
+                "AI Studio (aistudio.google.com) com a conta dona da chave, abra Billing (Faturamento) e ponha "
+                "crédito no Prepay do projeto (dá para ligar a recarga automática). Enquanto isso, os robôs usam "
+                "os textos de reserva onde a IA faltaria.")
+    return (f"🚨 A IA dos robôs não responde (o que o Google disse: {motivo}). Os robôs usam os textos de reserva "
+            "onde a IA faltaria, e o Claude investiga na próxima retomada.")
+
+
 def _duracao(minutos):
     return f"{minutos} min" if minutos < 120 else f"{minutos // 60} h"
 
@@ -245,13 +284,19 @@ def graves(caidos=(), agora=None):
             "rede e a Depuração por Wi-Fi responde: a falha é do servidor, não do celular. O robô tenta de novo a "
             "cada 15 min, e o Claude investiga na próxima retomada. Na suspensão, só esta falha vira aviso: se "
             f"foi você que levou o celular ou desligou a depuração, não vem aviso.\n\nO que o servidor viu: {falha}.")
+    ia = _ia_parada()
+    if ia is None:
+        achados[CHAVE_DA_IA] = None
+    elif ia:
+        achados[CHAVE_DA_IA] = _texto_da_ia(ia)
     return achados
 
 
 ROTULOS = {"disco": "disco cheio", "backup": "backup atrasado", "erros": "erros demais na última hora",
            "robo_sv": "robô da Shopee Vídeo sem rodar",
            "prazo_adb": "prazo do pareamento ligado no celular do robô",
-           CELULAR_DO_SERVIDOR: "celular do robô sem ligação por falha do servidor"}
+           CELULAR_DO_SERVIDOR: "celular do robô sem ligação por falha do servidor",
+           CHAVE_DA_IA: "IA dos robôs sem resposta"}
 
 
 def rotulo(chave):

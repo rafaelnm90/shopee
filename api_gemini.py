@@ -452,10 +452,15 @@ def pistas_da_cota(erro_txt):
     return f" ({', '.join(dict.fromkeys(pistas))})" if pistas else ""
 
 
-def testar_modelo(modelo):
-    """Uma chamada curta ao modelo: "responde", ou o motivo fixo de não responder (a cota, com as pistas dela)."""
+def testar_modelo(modelo, com_limite=False):
+    """
+    Uma chamada curta ao modelo: "responde", ou o motivo fixo de não responder (a cota, com as pistas dela).
+    com_limite: com o limite de tempo dos pedidos (LIMITE_DA_RESPOSTA_S), para quem não pode ficar preso
+    esperando (o aviso dos graves, alertas.py).
+    """
     try:
-        resposta = client_genai.models.generate_content(model=modelo, contents="Responda só: ok")
+        extra = {"config": limite_da_resposta()} if com_limite else {}
+        resposta = client_genai.models.generate_content(model=modelo, contents="Responda só: ok", **extra)
         return "responde" if (resposta and resposta.text) else "resposta vazia"
     except Exception as e:
         fora = tempo_fora(str(e))

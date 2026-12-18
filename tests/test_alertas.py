@@ -9,6 +9,7 @@ from conftest import inserir
 from fuso import fuso_horario
 
 AGORA = datetime(2026, 10, 24, 15, 0, tzinfo=fuso_horario)
+IA_PARADA_DE_VERDADE = alertas._ia_parada    # o fixture base a troca em todos os testes
 
 
 @pytest.fixture(autouse=True)
@@ -16,6 +17,50 @@ def base(monkeypatch):
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
     monkeypatch.setattr(alertas, "_disco_em_uso", lambda: 40)
     monkeypatch.setattr(alertas.backup_dados, "ultimo_backup", lambda: ("x", 10.0, 1))
+    monkeypatch.setattr(alertas, "_ia_parada", lambda: "")     # a IA responde (o teste dela troca isto)
+
+
+def test_ia_sem_credito_avisa_o_que_fazer_e_o_voltou_ao_normal(monkeypatch):
+    # Em 17/12/2026, a chave do Google ficou sem o crédito pré-pago e os robôs passaram horas sem a IA, sem
+    # aviso: agora o bot avisa na hora, com o que o Rafael faz, e o "voltou ao normal" quando a IA volta.
+    mandados = []
+
+    def mandar(texto):
+        mandados.append(texto)
+        return True
+
+    motivo = {"agora": "cota (sem crédito pré-pago, sem crédito, faturamento, do projeto)"}
+    monkeypatch.setattr(alertas, "_ia_parada", lambda: motivo["agora"])
+    assert alertas.verificar([], AGORA, mandar, alertas.GRAVES_DO_SERVIDOR) == [alertas.CHAVE_DA_IA]
+    assert "sem crédito" in mandados[0] and "aistudio.google.com" in mandados[0] and "Billing" in mandados[0]
+    motivo["agora"] = None                                     # não deu para conferir: fica como está
+    alertas.verificar([], AGORA + timedelta(hours=1), mandar, alertas.GRAVES_DO_SERVIDOR)
+    assert len(mandados) == 1 and alertas.CHAVE_DA_IA in db.ler_config(alertas.CHAVE, {})
+    motivo["agora"] = ""                                       # um modelo respondeu
+    alertas.verificar([], AGORA + timedelta(hours=2), mandar, alertas.GRAVES_DO_SERVIDOR)
+    assert mandados[-1] == "✅ Voltou ao normal: IA dos robôs sem resposta."
+    # Outro motivo (o modelo fora do ar no Google): o aviso diz só o motivo, sem o passo a passo do crédito.
+    monkeypatch.setattr(alertas, "_ia_parada", lambda: "erro ServerError")
+    assert "erro ServerError" in alertas.graves([], AGORA)[alertas.CHAVE_DA_IA]
+    assert "aistudio" not in alertas.graves([], AGORA)[alertas.CHAVE_DA_IA]
+
+
+def test_a_ia_e_conferida_nos_modelos_mais_baratos_ate_um_responder(monkeypatch):
+    import api_gemini
+    chamados = []
+
+    def testar(modelo, com_limite=False):
+        chamados.append((modelo, com_limite))
+        return respostas.pop(0)
+
+    monkeypatch.setattr(api_gemini, "testar_modelo", testar)
+    baratos = list(reversed(api_gemini.MODELOS_CASCATA_GEMINI))[:alertas.MODELOS_DA_CONFERENCIA]
+    respostas = ["responde"]
+    assert IA_PARADA_DE_VERDADE() == "" and chamados == [(baratos[0], True)]    # o 1º respondeu: para nele
+    chamados.clear()
+    respostas = ["cota (sem crédito pré-pago)", "cota (sem crédito pré-pago)"]
+    assert IA_PARADA_DE_VERDADE() == "cota (sem crédito pré-pago)"
+    assert [m for m, _ in chamados] == baratos
 
 
 def test_chaves_do_robo_sao_as_mesmas():
@@ -139,7 +184,7 @@ def test_bot_mestre_confere_os_graves_do_servidor_de_hora_em_hora(bm, monkeypatc
     # para o diagnóstico (nada de "voltou ao normal" falso).
     monkeypatch.setattr(bm.alertas, "servicos_fora", lambda: None)
     rodar(bm.conferir_graves_do_servidor())
-    assert chamadas[-1] == ([], ("robo_sv", "prazo_adb", alertas.CELULAR_DO_SERVIDOR))
+    assert chamadas[-1] == ([], ("robo_sv", "prazo_adb", alertas.CELULAR_DO_SERVIDOR, alertas.CHAVE_DA_IA))
     # Entre as conferências de hora em hora, só o celular do robô, de 15 em 15 min (P155 1).
     rodar(bm.conferir_o_celular_do_robo())
     assert chamadas[-1] == ([], (alertas.CELULAR_DO_SERVIDOR,))
