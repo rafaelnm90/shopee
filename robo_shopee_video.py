@@ -10965,9 +10965,10 @@ def atualizar_a_vitrine(d, agora=None, limite=vv.POR_VEZ, tentativa_do_dia=True)
     """
     A vez do dia da vitrine do afiliado (P406 1): os produtos que entram (_produtos_para_a_vitrine, antes de tocar no
     celular), as categorias lidas, cada produto posto (_por_na_vitrine, com as categorias da IA), os que entraram sem
-    categoria numa vez de antes com as da IA agora (_categorias_depois) e os sumidos tirados (_tirar_da_vitrine). A tentativa conta como a do dia mesmo quando para; a do passo do explorar
-    (tentativa_do_dia=False) não conta. O resumo (só números e motivos fixos) fica no registro e na chave, também o da
-    vez que para (vv.anotar_resumo). Devolve (quantos entraram, quantos saíram).
+    categoria numa vez de antes com as da IA agora (_categorias_depois) e os sumidos tirados (_tirar_da_vitrine). A
+    tentativa conta como a do dia mesmo quando para; a do passo do explorar (tentativa_do_dia=False) não conta. O resumo
+    (só números e motivos fixos) fica no registro e na chave, também o da vez que para (vv.anotar_resumo). Devolve
+    (quantos entraram, quantos saíram).
     """
     momento = agora_br(agora)
     if tentativa_do_dia:

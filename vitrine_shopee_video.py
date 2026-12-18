@@ -250,6 +250,10 @@ async def categorias_pela_ia(produto, existentes):
         except Exception as e:
             logger.warning(f"⚠️ [Vitrine] A IA não respondeu a categoria: {type(e).__name__}")
             return [], "", f"a IA não respondeu ({type(e).__name__})"
+        if resposta is None:
+            # Nenhum modelo da cascata respondeu (a chave sem crédito ou sem cota): como a falha acima, para a vez
+            # seguinte não contar a tentativa do produto que ficou sem categoria (robo._categorias_depois).
+            return [], "", "a IA não respondeu (nenhum modelo)"
         escolhidas, nova = ler_a_categoria(resposta, existentes)
         if escolhidas or nova:
             return escolhidas, nova, ""

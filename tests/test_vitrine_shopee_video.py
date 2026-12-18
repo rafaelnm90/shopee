@@ -133,6 +133,18 @@ def test_sem_a_resposta_da_ia_o_produto_vai_sem_categoria(monkeypatch):
     assert asyncio.run(vv.categorias_pela_ia("Coleira", [".. Pet Shop"])) == ([], "", "a IA não respondeu (RuntimeError)")
 
 
+def test_sem_nenhum_modelo_respondendo_a_ia_nao_respondeu(monkeypatch):
+    # Com a chave do Google sem crédito (17/12/2026), a cascata não levanta: devolve None. Não é "sem o JSON", para a
+    # vez seguinte não gastar as tentativas dos produtos sem categoria enquanto a IA está parada.
+    import api_gemini
+
+    async def nenhum(texto):
+        return None
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", nenhum)
+    assert asyncio.run(vv.categorias_pela_ia("Coleira", [".. Pet Shop"])) == (
+        [], "", "a IA não respondeu (nenhum modelo)")
+
+
 def test_a_categoria_nova_fora_da_regra_volta_a_ia_uma_vez_com_o_motivo(monkeypatch):
     import api_gemini
     pedidos = []
