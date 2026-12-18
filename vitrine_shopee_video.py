@@ -39,6 +39,11 @@ LETRAS_DO_NOME = 100
 POR_VEZ = 6
 # O produto que não entrou em tantas vezes fica de fora (o registro diz quantos).
 TENTATIVAS = 3
+# O produto que entrou sem categoria (a IA sem resposta: o crédito da chave do Google acabou em 17/12/2026, e os
+# produtos do dia entraram sem ela) ganha as categorias numa vez seguinte, pelo lápis dele, até SEM_CATEGORIA_POR_VEZ por
+# vez, os mais antigos primeiro (relato do Rafael de 18/12/2026, às 10:43). O que a IA respondeu sem categoria, ou cuja
+# categoria não ficou marcada, em TENTATIVAS vezes, fica como está, para não tomar sempre o lugar dos outros.
+SEM_CATEGORIA_POR_VEZ = 4
 # Origem de cada produto, para o registro e o checkup.
 DO_ROBO, DO_ASSISTENTE, DOS_MAIS_VENDIDOS = "post do robô", "Postei ✅", "mais vendidos"
 
@@ -278,6 +283,31 @@ def anotar_entrada(produto, categorias, agora=None):
             antes = dados.get("mais_vendidos") or {}
             dados["mais_vendidos"] = {"dia": hoje, "quantos": (antes.get("quantos") or 0) + 1
                                       if antes.get("dia") == hoje else 1}
+    db.atualizar_config(CHAVE_DA_VITRINE, guardar)
+
+
+def sem_categoria():
+    """Os produtos da vitrine sem categoria ([{"item", "nome", "anuncio", ...}]), os mais antigos primeiro."""
+    lista = [dict(dados, item=item) for item, dados in na_vitrine().items()
+             if not dados.get("categorias") and int(dados.get("tentativas_da_categoria") or 0) < TENTATIVAS]
+    return sorted(lista, key=lambda produto: produto.get("em") or "")[:SEM_CATEGORIA_POR_VEZ]
+
+
+def anotar_tentativa_da_categoria(item):
+    """Mais uma vez em que o produto sem categoria continuou sem ela, com a resposta da IA (TENTATIVAS)."""
+    def guardar(dados):
+        produto = (dados.get("produtos") or {}).get(str(item))
+        if produto is not None:
+            produto["tentativas_da_categoria"] = int(produto.get("tentativas_da_categoria") or 0) + 1
+    db.atualizar_config(CHAVE_DA_VITRINE, guardar)
+
+
+def anotar_as_categorias_do_produto(item, categorias):
+    """As categorias com que ficou o produto que tinha entrado sem elas."""
+    def guardar(dados):
+        produto = (dados.get("produtos") or {}).get(str(item))
+        if produto is not None:
+            produto["categorias"] = list(categorias)
     db.atualizar_config(CHAVE_DA_VITRINE, guardar)
 
 

@@ -10668,9 +10668,12 @@ def _importar(d, produto, nome):
     raise Parada(MOTIVO_DEPOIS_DE_IMPORTAR)
 
 
-def _abrir_o_formulario(d, produto):
-    """O lápis do cartão do produto: o formulário Editar Informações do Produto. Parada sem o cartão ou sem ele."""
-    cartao = _achar_o_cartao(d, produto)
+def _abrir_o_formulario(d, produto, cartao=None):
+    """
+    O lápis do cartão do produto (o cartão já achado, ou achado aqui): o formulário Editar Informações do Produto.
+    Parada sem o cartão ou sem ele.
+    """
+    cartao = cartao or _achar_o_cartao(d, produto)
     if not cartao:
         raise Parada(MOTIVO_SEM_O_CARTAO)
     _tocar_no_ponto(d, tela(d), cartao["lapis"], 4)
@@ -10908,6 +10911,43 @@ def _tirar_da_vitrine(d, produto):
     return vv.cartao_do_produto(vv.cartoes_na_tela(ps.elementos(tela(d))), produto) is None
 
 
+def _categorias_depois(d, produtos, categorias, resumo, novos):
+    """
+    Os produtos que entraram sem categoria numa vez de antes (vv.sem_categoria) ganham as da IA pelo lápis deles, como
+    no _por_na_vitrine; os que entraram nesta vez (novos, os itemId) já tiveram a vez deles. Sem a resposta da IA,
+    nenhum segue (ficam para a vez seguinte), e o produto que já não está na lista sai da conta da vitrine.
+    """
+    for produto in produtos:
+        if produto["item"] in novos:
+            continue
+        escolhidas, nova, porque = asyncio.run(vv.categorias_pela_ia(produto.get("anuncio") or produto.get("nome"),
+                                                                     categorias))
+        if not (escolhidas or nova):
+            motivo = f"depois: {porque or 'a IA não escolheu nenhuma'}"
+            resumo["porques"][motivo] = resumo["porques"].get(motivo, 0) + 1
+            if porque.startswith("a IA não respondeu"):
+                return
+            vv.anotar_tentativa_da_categoria(produto["item"])
+            continue
+        cartao = _achar_o_cartao(d, produto)
+        if not cartao:
+            vv.anotar_saida(produto["item"])
+            continue
+        _abrir_o_formulario(d, produto, cartao)
+        ficaram, confirmou = _escolher_as_categorias(d, escolhidas, nova)
+        _sair_do_formulario(d, salvar=confirmou)
+        if nova and nova in ficaram:
+            categorias.append(nova)
+            vv.anotar_categorias(categorias)
+            resumo["novas"] += 1
+            resumo["categorias"] = len(categorias)
+        if ficaram:
+            vv.anotar_as_categorias_do_produto(produto["item"], ficaram)
+            resumo["depois"] += 1
+        else:
+            vv.anotar_tentativa_da_categoria(produto["item"])
+
+
 def _resumo_da_vez(contas, entraram, resumo):
     """O resumo da vez para o registro e o passo do explorar: só números e motivos fixos do código."""
     porques = "; ".join(f"{n} {p}" for p, n in sorted(resumo["porques"].items())) or "nenhum"
@@ -10916,15 +10956,16 @@ def _resumo_da_vez(contas, entraram, resumo):
     return (f"{sum(entraram.values())} entrou(aram) "
             f"({', '.join(f'{n} de {o}' for o, n in entraram.items()) or 'nenhum'}); {resumo['sairam']} saiu(íram); "
             f"{resumo['ja_estavam']} já estava(m) no alto da lista; {resumo['sem_nome']} sem o nome curto ({nomes}); "
-            f"{resumo['sem_categoria']} sem categoria (por quê: {porques}); {resumo['categorias']} categoria(s), "
+            f"{resumo['sem_categoria']} sem categoria (por quê: {porques}); "
+            f"{resumo.get('depois', 0)} de antes, sem categoria, com ela agora; {resumo['categorias']} categoria(s), "
             f"{resumo['novas']} nova(s); {contas.get('sem_anuncio', 0)} sem o anúncio na API")
 
 
 def atualizar_a_vitrine(d, agora=None, limite=vv.POR_VEZ, tentativa_do_dia=True):
     """
     A vez do dia da vitrine do afiliado (P406 1): os produtos que entram (_produtos_para_a_vitrine, antes de tocar no
-    celular), as categorias lidas, cada produto posto (_por_na_vitrine, com as categorias da IA) e os sumidos tirados
-    (_tirar_da_vitrine). A tentativa conta como a do dia mesmo quando para; a do passo do explorar
+    celular), as categorias lidas, cada produto posto (_por_na_vitrine, com as categorias da IA), os que entraram sem
+    categoria numa vez de antes com as da IA agora (_categorias_depois) e os sumidos tirados (_tirar_da_vitrine). A tentativa conta como a do dia mesmo quando para; a do passo do explorar
     (tentativa_do_dia=False) não conta. O resumo (só números e motivos fixos) fica no registro e na chave, também o da
     vez que para (vv.anotar_resumo). Devolve (quantos entraram, quantos saíram).
     """
@@ -10933,7 +10974,8 @@ def atualizar_a_vitrine(d, agora=None, limite=vv.POR_VEZ, tentativa_do_dia=True)
         vv.anotar_a_vez(momento)
     produtos, contas = asyncio.run(_produtos_para_a_vitrine(momento, limite))
     sair = vv.para_sair(sumidos_da_shopee())
-    if not produtos and not sair:
+    sem_categoria = vv.sem_categoria()
+    if not produtos and not sair and not sem_categoria:
         texto = (f"{contas['postados']} postado(s) na semana, todos na vitrine; "
                  f"{contas['buscas']} busca(s) nos mais vendidos")
         vv.anotar_resumo(f"nada a fazer: {texto}", momento)
@@ -10941,7 +10983,7 @@ def atualizar_a_vitrine(d, agora=None, limite=vv.POR_VEZ, tentativa_do_dia=True)
         return 0, 0
     entraram = {}
     resumo = {"sairam": 0, "ja_estavam": 0, "sem_nome": 0, "sem_categoria": 0, "novas": 0, "categorias": 0,
-              "porques": {}}
+              "depois": 0, "porques": {}}
     try:
         abrir_a_gestao_da_vitrine(d)
         categorias = ler_as_categorias_da_vitrine(d)
@@ -10969,6 +11011,7 @@ def atualizar_a_vitrine(d, agora=None, limite=vv.POR_VEZ, tentativa_do_dia=True)
                 resumo["sem_categoria"] += 1
                 motivo = porque or "a categoria da IA não ficou marcada"
                 resumo["porques"][motivo] = resumo["porques"].get(motivo, 0) + 1
+        _categorias_depois(d, sem_categoria, categorias, resumo, {produto["item"] for produto in produtos})
         for produto in sair:
             if _tirar_da_vitrine(d, produto):
                 vv.anotar_saida(produto["item"])
