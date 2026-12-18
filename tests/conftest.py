@@ -206,6 +206,11 @@ def sem_ia_de_verdade(monkeypatch):
             raise RuntimeError("os testes não chamam a IA de verdade")
 
     monkeypatch.setattr(api_gemini, "client_genai", SemRede())
+    # A chave grátis (P415 2) que um teste guarda no banco também ganha um cliente sem rede, e a memória dela e
+    # das pausas começa vazia em cada teste (um teste não depende do que o outro deixou).
+    monkeypatch.setattr(api_gemini, "_novo_cliente", lambda chave: SemRede())
+    monkeypatch.setattr(api_gemini, "_gratis", {"lida_em": None, "chave": None, "cliente": None})
+    monkeypatch.setattr(api_gemini, "_fora_ate", {})
 
 
 @pytest.fixture(autouse=True)

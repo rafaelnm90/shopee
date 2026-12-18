@@ -49,7 +49,7 @@ def test_a_ia_e_conferida_nos_modelos_mais_baratos_ate_um_responder(monkeypatch)
     import api_gemini
     chamados = []
 
-    def testar(modelo, com_limite=False):
+    def testar(modelo, com_limite=False, chave="paga"):
         chamados.append((modelo, com_limite))
         return respostas.pop(0)
 
@@ -61,6 +61,33 @@ def test_a_ia_e_conferida_nos_modelos_mais_baratos_ate_um_responder(monkeypatch)
     respostas = ["cota (sem crédito pré-pago)", "cota (sem crédito pré-pago)"]
     assert IA_PARADA_DE_VERDADE() == "cota (sem crédito pré-pago)"
     assert [m for m, _ in chamados] == baratos
+
+
+def test_com_a_chave_gratis_o_limite_do_dia_dela_nao_e_grave(monkeypatch):
+    # P415 2: os robôs usam a grátis primeiro e a paga só com crédito. A grátis só no limite do dia, com a paga sem
+    # crédito, é o combinado ("senão aí não usa"): os robôs esperam o limite voltar, de madrugada, sem aviso grave.
+    import api_gemini
+    api_gemini.guardar_chave_gratis("chave-gratis-de-teste")
+    baratos = list(reversed(api_gemini.MODELOS_CASCATA_GEMINI))[:alertas.MODELOS_DA_CONFERENCIA]
+    respostas = {"gratis": "cota do dia", "paga": "cota (sem crédito pré-pago, faturamento)"}
+    chamados = []
+
+    def testar(modelo, com_limite=False, chave="paga"):
+        chamados.append((chave, modelo))
+        return respostas[chave]
+    monkeypatch.setattr(api_gemini, "testar_modelo", testar)
+    assert IA_PARADA_DE_VERDADE() == ""
+    assert chamados == [("gratis", m) for m in baratos] + [("paga", m) for m in baratos]
+    # A grátis com outro erro (apagada no AI Studio) e a paga sem crédito: é grave, com o motivo de cada uma.
+    respostas["gratis"] = "erro ClientError"
+    motivo = IA_PARADA_DE_VERDADE()
+    assert motivo == "chave grátis: erro ClientError; chave paga: cota (sem crédito pré-pago, faturamento)"
+    texto = alertas._texto_da_ia(motivo)
+    assert "nenhuma das duas chaves" in texto and "IA 🤖" in texto and "Billing" in texto
+    # A grátis respondendo basta: a paga nem é chamada.
+    respostas["gratis"] = "responde"
+    chamados.clear()
+    assert IA_PARADA_DE_VERDADE() == "" and chamados == [("gratis", baratos[0])]
 
 
 def test_chaves_do_robo_sao_as_mesmas():

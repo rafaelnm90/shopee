@@ -5,8 +5,14 @@ As duas funções tentam os modelos de MODELOS_CASCATA_GEMINI em ordem e passam
 para o próximo quando um falha, estoura a cota, responde vazio ou passa do
 limite de tempo de cada pedido (LIMITE_DA_RESPOSTA_S). Modelo sem cota, que não
 existe ou que falha depois de muito tempo fica de fora da cascata por um tempo,
-para todos os robôs (_fora_ate e a chave ia_modelos_fora no banco). A chave
-fica em GEMINI_KEY no .env.
+para todos os robôs (_fora_ate e a chave ia_modelos_fora no banco).
+
+As chaves (P415 2): a grátis, de um projeto sem faturamento, que o Rafael manda
+pelo bot (Opções do Servidor → IA 🤖) e fica no banco (CHAVE_DA_GRATIS), vem
+primeiro; a do .env (GEMINI_KEY), a paga, só entra quando nenhum modelo da
+grátis responde (quase sempre o limite do dia do plano grátis). A chave sem
+crédito fica de fora por um tempo (ESPERA_SEM_CREDITO_S), e aí os robôs usam os
+textos de reserva. Sem a grátis guardada, vale só a do .env, como antes.
 """
 import os
 import re
@@ -26,6 +32,101 @@ load_dotenv()
 GEMINI_API_KEY = os.getenv('GEMINI_KEY')
 
 client_genai = genai.Client(api_key=GEMINI_API_KEY)
+
+# As duas chaves dos robôs, pela escolha do Rafael (P415 2, 18/12/2026): "a paga só quando o limite do dia
+# acabar. Se tiver crédito, ok, aí usa, senão aí não usa". A grátis é a de um projeto sem faturamento, que ele
+# cria no AI Studio e manda pelo bot (painel_ia); a paga é a do .env, a do projeto com o faturamento e o crédito
+# pré-pago dele (com os créditos promocionais do Google, gastos antes do dinheiro dele). Os nomes GRATIS e PAGA
+# vão ao log e ao painel; a chave mesmo, nunca. DECISOES.md, Código e manutenção.
+GRATIS, PAGA = "gratis", "paga"
+CHAVE_DA_GRATIS = "ia_chave_gratis"   # {"chave": "...", "guardada_em": "AAAA-MM-DD HH:MM"}
+RELEITURA_DA_GRATIS_S = 60            # o bot guarda a chave num processo e os robôs a leem nos deles
+# A chave sem crédito (o crédito pré-pago zerado: todas as chaves do projeto param juntas, pela página do
+# Google) fica de fora por este tempo, em vez de gastar uma chamada em cada modelo a cada pedido.
+ESPERA_SEM_CREDITO_S = 15 * 60
+SEM_CREDITO = "sem crédito"
+# Quantos pedidos cada chave respondeu por dia (só números), para o painel e o checkup; ficam os últimos dias.
+CHAVE_DO_USO = "ia_uso_das_chaves"    # {"AAAA-MM-DD": {"gratis": n, "paga": n}}
+DIAS_DO_USO = 7
+_gratis = {"lida_em": None, "chave": None, "cliente": None}
+
+
+def _novo_cliente(chave):
+    """O cliente do Google para a chave (os testes o trocam, para nunca chamar a IA de verdade)."""
+    return genai.Client(api_key=chave)
+
+
+def chave_gratis():
+    """A chave grátis guardada pelo bot, relida do banco a cada RELEITURA_DA_GRATIS_S; None sem ela."""
+    agora = time.time()   # não o monotonic, que mede só o tempo de cada pedido aos modelos
+    if _gratis["lida_em"] is None or agora - _gratis["lida_em"] >= RELEITURA_DA_GRATIS_S:
+        try:
+            dados = db.ler_config(CHAVE_DA_GRATIS, {})
+            chave = (dados.get("chave") or None) if isinstance(dados, dict) else None
+        except Exception:
+            chave = _gratis["chave"]
+        _gratis["lida_em"] = agora
+        if chave != _gratis["chave"]:
+            _gratis.update(chave=chave, cliente=_novo_cliente(chave) if chave else None)
+    return _gratis["chave"]
+
+
+def cliente_da_gratis():
+    """O cliente da chave grátis, ou None sem ela."""
+    return _gratis["cliente"] if chave_gratis() else None
+
+
+def _tabela_das_configuracoes():
+    """A tabela das configurações, caso este robô grave antes de o bot_mestre criá-la."""
+    with db.conexao() as con:
+        con.execute("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+
+
+def guardar_chave_gratis(chave, agora=None):
+    """Guarda a chave grátis que o Rafael mandou pelo bot (painel_ia). True se gravou."""
+    quando = (agora or datetime.now()).strftime("%Y-%m-%d %H:%M")
+    _tabela_das_configuracoes()
+    gravou = db.salvar_config(CHAVE_DA_GRATIS, {"chave": chave, "guardada_em": quando})
+    _gratis["lida_em"] = None
+    return gravou
+
+
+def tirar_chave_gratis():
+    """Tira a chave grátis: os robôs voltam a usar só a do .env."""
+    _tabela_das_configuracoes()
+    gravou = db.salvar_config(CHAVE_DA_GRATIS, {})
+    _gratis["lida_em"] = None
+    return gravou
+
+
+def quando_a_gratis_foi_guardada():
+    """A data e a hora em que a chave grátis foi guardada ("AAAA-MM-DD HH:MM"), ou None sem ela."""
+    dados = db.ler_config(CHAVE_DA_GRATIS, {})
+    return dados.get("guardada_em") if isinstance(dados, dict) and dados.get("chave") else None
+
+
+def _contar_o_uso(chave, agora=None):
+    """Soma 1 ao dia da chave que respondeu (CHAVE_DO_USO) e tira os dias mais velhos que DIAS_DO_USO."""
+    hoje = (agora or datetime.now()).date()
+
+    def alterar(dados):
+        for dia in [d for d in dados if d < (hoje - timedelta(days=DIAS_DO_USO - 1)).isoformat()]:
+            del dados[dia]
+        do_dia = dados.setdefault(hoje.isoformat(), {})
+        do_dia[chave] = int(do_dia.get(chave, 0)) + 1
+
+    try:
+        _tabela_das_configuracoes()
+        db.atualizar_config(CHAVE_DO_USO, alterar)
+    except Exception:
+        pass
+
+
+def uso_do_dia(agora=None):
+    """{"gratis": n, "paga": n}: os pedidos que cada chave respondeu hoje."""
+    dados = db.ler_config(CHAVE_DO_USO, {})
+    do_dia = dados.get((agora or datetime.now()).date().isoformat(), {}) if isinstance(dados, dict) else {}
+    return {GRATIS: int(do_dia.get(GRATIS, 0)), PAGA: int(do_dia.get(PAGA, 0))}
 
 # Ordem de tentativa: o primeiro modelo que responder vence. Cada modelo tem a própria
 # cota diária, por isso a lista é longa: o melhor vem primeiro e os outros seguram o
@@ -127,21 +228,72 @@ def _guardar_pausa(modelo, volta):
         dados[modelo] = max(volta, dados.get(modelo, 0))
 
     try:
-        # A tabela, caso este robô grave antes de o bot_mestre criá-la.
-        with db.conexao() as con:
-            con.execute("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+        _tabela_das_configuracoes()
         db.atualizar_config(CHAVE_DA_PAUSA, alterar)
     except Exception:
         pass
 
 
-def _modelos_da_vez():
-    agora = time.time()
+def _nome_da_pausa(modelo, chave=PAGA):
+    """O nome da pausa no banco: o modelo, na chave paga (a do .env, como sempre foi), e "gratis/modelo" na grátis."""
+    return modelo if chave == PAGA else f"{chave}/{modelo}"
+
+
+def _pausas_de_agora():
+    """As pausas do banco somadas às deste processo: {nome: hora em que volta}."""
     fora = _pausas_do_banco()
-    for modelo, volta in _fora_ate.items():
-        fora[modelo] = max(volta, fora.get(modelo, 0))
-    livres = [m for m in MODELOS_CASCATA_GEMINI if fora.get(m, 0) <= agora]
-    return livres or list(MODELOS_CASCATA_GEMINI)
+    for nome, volta in _fora_ate.items():
+        fora[nome] = max(volta, fora.get(nome, 0))
+    return fora
+
+
+def _modelos_da_vez(chave=PAGA, ultima=True):
+    """
+    Os modelos da cascata sem pausa nesta chave. Com todos de fora, a última chave da vez tenta todos, como se
+    não houvesse a pausa (o comportamento de sempre, com uma chave só); outra chave fica sem nenhum, e a vez passa
+    para a seguinte.
+    """
+    agora = time.time()
+    fora = _pausas_de_agora()
+    livres = [m for m in MODELOS_CASCATA_GEMINI if fora.get(_nome_da_pausa(m, chave), 0) <= agora]
+    if livres or not ultima:
+        return livres
+    return list(MODELOS_CASCATA_GEMINI)
+
+
+def sem_credito(erro_txt):
+    """
+    True quando o erro é o do crédito pré-pago zerado (a chave inteira parada), e não a cota de um modelo: a do
+    dia e a do minuto do plano grátis voltam sozinhas e ficam com a pausa do modelo (tempo_fora).
+    """
+    texto = (erro_txt or "").lower().replace("_", "").replace(" ", "")
+    if any(pista in texto for pista in ("freetier", "perday", "perminute")):
+        return False
+    return "prepay" in texto or "paymentrequired" in texto or ("credit" in texto and "billing" in texto)
+
+
+def _chave_parada(chave):
+    """True enquanto a chave está de fora por falta de crédito."""
+    return _pausas_de_agora().get(f"{SEM_CREDITO}:{chave}", 0) > time.time()
+
+
+def _vez_das_chaves():
+    """
+    [(chave, cliente, modelos)] na ordem da P415 2: a grátis, quando guardada, e a paga (a do .env), cada uma com
+    os modelos dela fora das pausas. A chave sem crédito fica de fora até a pausa dela passar.
+    """
+    chaves = []
+    gratis = cliente_da_gratis()
+    if gratis is not None and not _chave_parada(GRATIS):
+        chaves.append((GRATIS, gratis))
+    if not _chave_parada(PAGA):
+        chaves.append((PAGA, client_genai))
+    vez = []
+    for posicao, (chave, cliente) in enumerate(chaves):
+        modelos = _modelos_da_vez(chave, ultima=posicao == len(chaves) - 1)
+        if modelos:
+            vez.append((chave, cliente, modelos))
+    return vez
 
 
 def tempo_fora_pela_demora(segundos):
@@ -157,19 +309,28 @@ def limite_da_resposta():
     return types.GenerateContentConfig(http_options=types.HttpOptions(timeout=LIMITE_DA_RESPOSTA_S * 1000))
 
 
-def _tirar_da_vez(modelo, erro_txt, segundos=0.0):
+def _tirar_da_vez(modelo, erro_txt, segundos=0.0, chave=PAGA):
     """
-    Tira o modelo da cascata conforme o erro, ou porque falhou depois de `segundos` demais,
-    neste robô e no banco. True se tirou.
+    Tira o modelo da cascata desta chave conforme o erro, ou porque falhou depois de `segundos` demais,
+    neste robô e no banco. True se tirou; SEM_CREDITO quando a chave inteira ficou de fora (o crédito
+    pré-pago zerado vale para todos os modelos dela, e a vez passa para a chave seguinte).
     """
+    if sem_credito(erro_txt):
+        nome = f"{SEM_CREDITO}:{chave}"
+        _fora_ate[nome] = time.time() + ESPERA_SEM_CREDITO_S
+        _guardar_pausa(nome, _fora_ate[nome])
+        volta = datetime.now() + timedelta(seconds=ESPERA_SEM_CREDITO_S)
+        logger.warning(f"⏸️ [IA] Chave {chave} sem crédito: fora até {volta:%d/%m %H:%M}.")
+        return SEM_CREDITO
     fora = tempo_fora(erro_txt) or tempo_fora_pela_demora(segundos)
     if fora is None:
         return False
     segundos, motivo = fora
-    _fora_ate[modelo] = time.time() + segundos
-    _guardar_pausa(modelo, _fora_ate[modelo])
+    nome = _nome_da_pausa(modelo, chave)
+    _fora_ate[nome] = time.time() + segundos
+    _guardar_pausa(nome, _fora_ate[nome])
     volta = datetime.now() + timedelta(seconds=segundos)
-    logger.warning(f"⏸️ [IA] {modelo} fora da cascata até {volta:%d/%m %H:%M} ({motivo}).")
+    logger.warning(f"⏸️ [IA] {modelo} fora da cascata da chave {chave} até {volta:%d/%m %H:%M} ({motivo}).")
     return True
 
 
@@ -281,29 +442,122 @@ async def gerar_texto_gemini(prompt, imagens=None):
     if imagens:
         from google.genai import types
         conteudo = [*(types.Part.from_bytes(data=dados, mime_type=tipo) for dados, tipo in imagens), prompt]
-    for modelo_nome in _modelos_da_vez():
-        comeco = time.monotonic()
-        try:
-            logger.debug(f"⏳ [IA] Consultando motor: {modelo_nome}...")
+    for chave, cliente, modelos in _vez_das_chaves():
+        for modelo_nome in modelos:
+            comeco = time.monotonic()
+            try:
+                logger.debug(f"⏳ [IA] Consultando motor: {modelo_nome} (chave {chave})...")
 
-            response = await asyncio.to_thread(
-                client_genai.models.generate_content,
-                model=modelo_nome,
-                contents=conteudo,
-                config=limite_da_resposta(),
-            )
+                response = await asyncio.to_thread(
+                    cliente.models.generate_content,
+                    model=modelo_nome,
+                    contents=conteudo,
+                    config=limite_da_resposta(),
+                )
 
-            if response and response.text:
-                logger.info(f"✅ [IA] Sucesso com o modelo {modelo_nome}!")
-                return response.text.strip()
+                if response and response.text:
+                    logger.info(f"✅ [IA] Sucesso com o modelo {modelo_nome} (chave {chave})!")
+                    _contar_o_uso(chave)
+                    return response.text.strip()
 
-        except Exception as e:
-            if not _tirar_da_vez(modelo_nome, str(e), time.monotonic() - comeco):
-                logger.warning(f"⚠️ [IA] Erro no modelo {modelo_nome}: {str(e)[:80]}...")
-            continue
+            except Exception as e:
+                tirou = _tirar_da_vez(modelo_nome, str(e), time.monotonic() - comeco, chave)
+                if tirou == SEM_CREDITO:
+                    break
+                if not tirou:
+                    logger.warning(f"⚠️ [IA] Erro no modelo {modelo_nome} (chave {chave}): {str(e)[:80]}...")
+                continue
 
     logger.error("❌ [IA] Falha crítica: Nenhum motor da cascata respondeu.")
     return None
+
+def _analisar_na_chave(chave, cliente, modelos, caminho_video, partes_das_imagens, prompt, falhas, recusa,
+                       ultima=True):
+    """
+    A análise do vídeo numa chave: o envio (o arquivo fica no projeto da chave, então cada chave sobe
+    o seu), o processamento e os modelos dela em ordem. O texto, ou None com o motivo de cada modelo
+    em `falhas` e as recusas pelo conteúdo em `recusa`. O vídeo sai do Google no fim, com sucesso ou
+    não, para não gastar a cota de armazenamento. O envio tem 3 tentativas; a falha delas levanta o
+    erro na última chave da vez e, antes dela, passa a vez à chave seguinte.
+    """
+    logger.info(f"🚀 [IA] Iniciando upload do vídeo para o Google Storage (chave {chave})...")
+    video_gemini = None
+    with _medir("envio"):
+        for tentativa in range(3):
+            try:
+                video_gemini = cliente.files.upload(file=caminho_video)
+                if video_gemini:
+                    break
+            except Exception as erro_rede:
+                logger.warning(f"⚠️ [IA] Tentativa {tentativa+1}/3 falhou por instabilidade: {erro_rede}")
+                if tentativa < 2:
+                    time.sleep(3)
+                elif ultima:
+                    raise erro_rede
+                else:
+                    falhas.append(f"chave {chave}: envio {type(erro_rede).__name__}")
+                    return None
+
+    try:
+        with _medir("processamento"):
+            while video_gemini.state.name == "PROCESSING":
+                logger.info("⏳ [IA] O vídeo está sendo processado nos servidores da Google...")
+                time.sleep(2)
+                video_gemini = cliente.files.get(name=video_gemini.name)
+
+        if video_gemini.state.name == "FAILED":
+            raise Exception("Falha de processamento no servidor do Google.")
+
+        logger.info("✅ [IA] Vídeo pronto! Gerando a copy...")
+        for modelo_nome in modelos:
+            TEMPOS_DA_IA["modelos"] += 1
+            medida = SimpleNamespace(segundos=0.0)
+            try:
+                with _medir("resposta") as medida:
+                    response = cliente.models.generate_content(
+                        model=modelo_nome,
+                        contents=[video_gemini, *partes_das_imagens, prompt],
+                        config=limite_da_resposta(),
+                    )
+
+                texto = None
+                try:
+                    texto = response.text
+                except Exception as erro_texto:
+                    falhas.append(f"{modelo_nome}: .text falhou ({erro_texto})")
+
+                _anotar_o_mais_lento(modelo_nome, medida.segundos, "respondeu" if texto else "vazio")
+                if texto:
+                    logger.info(f"✅ [IA] Sucesso com o modelo {modelo_nome} (chave {chave})!")
+                    return texto.strip()
+
+                # Respondeu, mas vazio: quase sempre é bloqueio de segurança do Google.
+                motivo = _motivo_resposta_vazia(response)
+                falhas.append(f"{modelo_nome}: VAZIO ({motivo})")
+                if BLOQUEIOS_DO_CONTEUDO & codigos_do_google(motivo):
+                    recusa["vezes"] += 1
+                    recusa["codigos"] |= codigos_do_google(motivo)
+                    recusa["categorias"] |= categorias_da_recusa(response)
+                logger.warning(f"⚠️ [IA] {modelo_nome} devolveu resposta vazia → {motivo}")
+
+            except Exception as erro_modelo:
+                erro_txt = str(erro_modelo)
+                _anotar_o_mais_lento(modelo_nome, medida.segundos, f"erro {type(erro_modelo).__name__}")
+                falhas.append(f"{modelo_nome}: {type(erro_modelo).__name__} {erro_txt[:150]}")
+                tirou = _tirar_da_vez(modelo_nome, erro_txt, medida.segundos, chave)
+                if tirou == SEM_CREDITO:
+                    return None
+                if not tirou:
+                    logger.warning(f"⚠️ [IA] Erro em {modelo_nome}: {type(erro_modelo).__name__} → {erro_txt[:200]}")
+        return None
+    finally:
+        if video_gemini:
+            try:
+                cliente.files.delete(name=video_gemini.name)
+                logger.info("🧹 [IA] Vídeo excluído do servidor do Google para liberar cota.")
+            except Exception as e_del:
+                logger.warning(f"⚠️ [IA] Falha ao excluir vídeo do Google: {e_del}")
+
 
 async def analisar_video_gemini(caminho_video, prompt, imagens=None):
     """
@@ -314,100 +568,44 @@ async def analisar_video_gemini(caminho_video, prompt, imagens=None):
     qual anúncio é cada foto.
 
     O vídeo é sempre apagado do Google no final, com sucesso ou não, para não
-    gastar a cota de armazenamento. O upload tem 3 tentativas. Roda numa thread
-    porque a SDK é bloqueante. Devolve o texto ou None; em falha, o motivo
-    fica em ULTIMO_ERRO_IA.
+    gastar a cota de armazenamento. O upload tem 3 tentativas. Com as duas chaves
+    (P415 2), a grátis tenta primeiro, e a paga sobe o vídeo dela só quando nenhum
+    modelo da grátis respondeu (_analisar_na_chave). Roda numa thread porque a SDK
+    é bloqueante. Devolve o texto ou None; em falha, o motivo fica em ULTIMO_ERRO_IA.
     """
     global ULTIMO_ERRO_IA, ULTIMA_RECUSA
     ULTIMA_RECUSA = None
 
     def processar_ia():
-        logger.info("🚀 [IA] Iniciando upload do vídeo para o Google Storage...")
         TEMPOS_DA_IA["analises"] += 1
+        from google.genai import types
+        partes_das_imagens = []
+        for dados, tipo, *rotulo in imagens or []:
+            partes_das_imagens += [*rotulo, types.Part.from_bytes(data=dados, mime_type=tipo)]
 
-        video_gemini = None
-        with _medir("envio"):
-            for tentativa in range(3):
-                try:
-                    video_gemini = client_genai.files.upload(file=caminho_video)
-                    if video_gemini:
-                        break
-                except Exception as erro_rede:
-                    logger.warning(f"⚠️ [IA] Tentativa {tentativa+1}/3 falhou por instabilidade: {erro_rede}")
-                    if tentativa < 2: time.sleep(3)
-                    else: raise erro_rede
+        falhas = []   # motivo de cada modelo, para a mensagem de erro final
+        # Os modelos que responderam vazio pelo conteúdo do pedido e o que o Google disse nessas recusas.
+        recusa = {"vezes": 0, "codigos": set(), "categorias": set()}
+        vez = _vez_das_chaves()
+        if not vez:
+            raise Exception("Nenhuma chave da IA com crédito agora (a chave paga parada por falta de crédito).")
+        for posicao, (chave, cliente, modelos) in enumerate(vez):
+            texto = _analisar_na_chave(chave, cliente, modelos, caminho_video, partes_das_imagens, prompt,
+                                       falhas, recusa, ultima=posicao == len(vez) - 1)
+            if texto:
+                _contar_o_uso(chave)
+                return texto
+            if recusa["vezes"]:
+                # A recusa pelo conteúdo se repete na outra chave: o crédito da paga não vai nela.
+                break
 
-        try:
-            with _medir("processamento"):
-                while video_gemini.state.name == "PROCESSING":
-                    logger.info("⏳ [IA] O vídeo está sendo processado nos servidores da Google...")
-                    time.sleep(2)
-                    video_gemini = client_genai.files.get(name=video_gemini.name)
-
-            if video_gemini.state.name == "FAILED":
-                raise Exception("Falha de processamento no servidor do Google.")
-                
-            logger.info("✅ [IA] Vídeo pronto! Gerando a copy...")
-            from google.genai import types
-            partes_das_imagens = []
-            for dados, tipo, *rotulo in imagens or []:
-                partes_das_imagens += [*rotulo, types.Part.from_bytes(data=dados, mime_type=tipo)]
-
-            falhas = []   # motivo de cada modelo, para a mensagem de erro final
-            recusas = 0   # modelos que responderam vazio pelo conteúdo do pedido
-            codigos, categorias = set(), set()   # o que o Google disse nessas recusas
-            for modelo_nome in _modelos_da_vez():
-                TEMPOS_DA_IA["modelos"] += 1
-                medida = SimpleNamespace(segundos=0.0)
-                try:
-                    with _medir("resposta") as medida:
-                        response = client_genai.models.generate_content(
-                            model=modelo_nome,
-                            contents=[video_gemini, *partes_das_imagens, prompt],
-                            config=limite_da_resposta(),
-                        )
-
-                    texto = None
-                    try:
-                        texto = response.text
-                    except Exception as erro_texto:
-                        falhas.append(f"{modelo_nome}: .text falhou ({erro_texto})")
-
-                    _anotar_o_mais_lento(modelo_nome, medida.segundos, "respondeu" if texto else "vazio")
-                    if texto:
-                        logger.info(f"✅ [IA] Sucesso com o modelo {modelo_nome}!")
-                        return texto.strip()
-
-                    # Respondeu, mas vazio: quase sempre é bloqueio de segurança do Google.
-                    motivo = _motivo_resposta_vazia(response)
-                    falhas.append(f"{modelo_nome}: VAZIO ({motivo})")
-                    if BLOQUEIOS_DO_CONTEUDO & codigos_do_google(motivo):
-                        recusas += 1
-                        codigos |= codigos_do_google(motivo)
-                        categorias |= categorias_da_recusa(response)
-                    logger.warning(f"⚠️ [IA] {modelo_nome} devolveu resposta vazia → {motivo}")
-
-                except Exception as erro_modelo:
-                    erro_txt = str(erro_modelo)
-                    _anotar_o_mais_lento(modelo_nome, medida.segundos, f"erro {type(erro_modelo).__name__}")
-                    falhas.append(f"{modelo_nome}: {type(erro_modelo).__name__} {erro_txt[:150]}")
-                    if not _tirar_da_vez(modelo_nome, erro_txt, medida.segundos):
-                        logger.warning(f"⚠️ [IA] Erro em {modelo_nome}: {type(erro_modelo).__name__} → {erro_txt[:200]}")
-                    continue
-
-            mensagem = "Todos os modelos da cascata falharam → " + " | ".join(falhas)
-            # Com uma recusa pelo conteúdo, quem pediu põe o vídeo de lado (os outros modelos
-            # sem cota ou com erro passageiro não mudam isso).
-            if recusas:
-                raise ConteudoBloqueado(mensagem, {"codigos": sorted(codigos), "categorias": sorted(categorias)})
-            raise Exception(mensagem)
-        finally:
-            if video_gemini:
-                try:
-                    client_genai.files.delete(name=video_gemini.name)
-                    logger.info("🧹 [IA] Vídeo excluído do servidor do Google para liberar cota.")
-                except Exception as e_del:
-                    logger.warning(f"⚠️ [IA] Falha ao excluir vídeo do Google: {e_del}")
+        mensagem = "Todos os modelos da cascata falharam → " + " | ".join(falhas)
+        # Com uma recusa pelo conteúdo, quem pediu põe o vídeo de lado (os outros modelos
+        # sem cota ou com erro passageiro não mudam isso).
+        if recusa["vezes"]:
+            raise ConteudoBloqueado(mensagem, {"codigos": sorted(recusa["codigos"]),
+                                               "categorias": sorted(recusa["categorias"])})
+        raise Exception(mensagem)
 
     try:
         resultado = await asyncio.to_thread(processar_ia)
@@ -452,15 +650,26 @@ def pistas_da_cota(erro_txt):
     return f" ({', '.join(dict.fromkeys(pistas))})" if pistas else ""
 
 
-def testar_modelo(modelo, com_limite=False):
+def clientes_das_chaves():
+    """[(chave, cliente)] na ordem de uso: a grátis, quando guardada, e a paga (a do .env)."""
+    gratis = cliente_da_gratis()
+    return ([(GRATIS, gratis)] if gratis is not None else []) + [(PAGA, client_genai)]
+
+
+def testar_modelo(modelo, com_limite=False, chave=PAGA, cliente=None):
     """
     Uma chamada curta ao modelo: "responde", ou o motivo fixo de não responder (a cota, com as pistas dela).
     com_limite: com o limite de tempo dos pedidos (LIMITE_DA_RESPOSTA_S), para quem não pode ficar preso
-    esperando (o aviso dos graves, alertas.py).
+    esperando (o aviso dos graves, alertas.py). chave: a do .env (PAGA) ou a grátis (GRATIS); cliente: o de uma
+    chave que ainda não foi guardada (a que o Rafael manda pelo bot, conferida antes de guardar).
     """
+    if cliente is None:
+        cliente = client_genai if chave == PAGA else cliente_da_gratis()
+    if cliente is None:
+        return "sem a chave"
     try:
         extra = {"config": limite_da_resposta()} if com_limite else {}
-        resposta = client_genai.models.generate_content(model=modelo, contents="Responda só: ok", **extra)
+        resposta = cliente.models.generate_content(model=modelo, contents="Responda só: ok", **extra)
         return "responde" if (resposta and resposta.text) else "resposta vazia"
     except Exception as e:
         fora = tempo_fora(str(e))
@@ -491,10 +700,25 @@ def relatorio_dos_modelos(da_chave, testar=None):
     return linhas
 
 
+def relatorio_da_gratis(testar=None):
+    """
+    As linhas da chave grátis no modelos_ia.yml (P415 2): se o bot guardou uma e, com testar, cada modelo da
+    cascata nela. Só nomes de modelo, datas e motivos fixos; a chave mesmo, nunca.
+    """
+    guardada = quando_a_gratis_foi_guardada()
+    if not guardada:
+        return ["== Chave grátis (a primeira dos robôs, P415 2)", "nenhuma guardada pelo bot"]
+    linhas = [f"== Chave grátis (a primeira dos robôs, P415 2): guardada em {guardada}"]
+    if testar:
+        linhas += [f"{modelo}: {testar(modelo, chave=GRATIS)}" for modelo in MODELOS_CASCATA_GEMINI]
+    return linhas
+
+
 if __name__ == "__main__":
     import sys
     if not sys.argv[1:] or sys.argv[1] != "modelos":
         print("Uso: python3 api_gemini.py modelos [--testar]")
         sys.exit(2)
     logging.disable(logging.CRITICAL)
-    print("\n".join(relatorio_dos_modelos(modelos_da_chave(), testar_modelo if "--testar" in sys.argv else None)))
+    testar = testar_modelo if "--testar" in sys.argv else None
+    print("\n".join(relatorio_dos_modelos(modelos_da_chave(), testar) + relatorio_da_gratis(testar)))

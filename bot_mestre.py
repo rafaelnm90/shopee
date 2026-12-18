@@ -46,7 +46,8 @@ from aiogram.exceptions import (TelegramEntityTooLarge, TelegramForbiddenError, 
                                 TelegramRetryAfter)
 import subprocess
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from api_gemini import gerar_texto_gemini, analisar_video_gemini, MODELOS_CASCATA_GEMINI, client_genai
+from api_gemini import (gerar_texto_gemini, analisar_video_gemini, MODELOS_CASCATA_GEMINI, clientes_das_chaves, GRATIS,
+                        sem_credito)
 import api_shopee
 import vendas
 from api_shopee import converter_link_shopee, buscar_ofertas_shopee, testar_chaves_afiliado, ORIGEM_SEM_CONVERSAO
@@ -9991,32 +9992,38 @@ async def gerar_relatorio_ia(message: types.Message, state: FSMContext):
     msg_status = await message.answer("🧠 Iniciando teste de diagnóstico dos motores Gemini... Aguarde ⏳")
     logger.info("🧠 Iniciando teste visual e sequencial da Cascata Gemini...")
     
-    texto_modelos = "🧠 <b>STATUS DA CASCATA DE IA (GEMINI)</b>\n\n"
-    
-    for i, modelo in enumerate(MODELOS_CASCATA_GEMINI, 1):
-        try:
-            await msg_status.edit_text(f"🧠 <i>Testando motores IA...</i>\n🔎 Verificando motor ({i}/{len(MODELOS_CASCATA_GEMINI)}): <code>{modelo}</code> ⏳", parse_mode="HTML")
+    texto_modelos = "🧠 <b>STATUS DA CASCATA DE IA (GEMINI)</b>\n"
+
+    # As duas chaves da P415 2: a grátis, quando guardada (Opções do Servidor → IA 🤖), e a paga, do .env.
+    for chave, cliente in clientes_das_chaves():
+        texto_modelos += ("\n🆓 <b>Chave grátis</b> (a primeira)\n" if chave == GRATIS
+                          else "\n💳 <b>Chave paga</b> (só quando a grátis acaba)\n")
+        for i, modelo in enumerate(MODELOS_CASCATA_GEMINI, 1):
+            try:
+                await msg_status.edit_text(f"🧠 <i>Testando motores IA...</i>\n🔎 Verificando motor ({i}/{len(MODELOS_CASCATA_GEMINI)}): <code>{modelo}</code> ⏳", parse_mode="HTML")
             
-            response = await asyncio.to_thread(
-                client_genai.models.generate_content,
-                model=modelo,
-                contents="Responda apenas 'ok'"
-            )
-            if response and response.text:
-                texto_modelos += f"• {i}º <code>{modelo}</code>: 🟢 Online\n"
-            else:
-                texto_modelos += f"• {i}º <code>{modelo}</code>: 🟡 Resposta Vazia\n"
-        except Exception as e:
-            erro_str = str(e).lower()
-            if "429" in erro_str or "quota" in erro_str or "exhausted" in erro_str:
-                texto_modelos += f"• {i}º <code>{modelo}</code>: 🟡 Cota Esgotada (Renova aprox. 04h00)\n"
-            elif "404" in erro_str or "not found" in erro_str:
-                texto_modelos += f"• {i}º <code>{modelo}</code>: 🔴 Descontinuado\n"
-            elif "503" in erro_str or "overloaded" in erro_str:
-                texto_modelos += f"• {i}º <code>{modelo}</code>: 🔴 Servidor Indisponível\n"
-            else:
-                erro_curto = str(e).replace('\n', ' ')[:30]
-                texto_modelos += f"• {i}º <code>{modelo}</code>: 🔴 Erro ({erro_curto}...)\n"
+                response = await asyncio.to_thread(
+                    cliente.models.generate_content,
+                    model=modelo,
+                    contents="Responda apenas 'ok'"
+                )
+                if response and response.text:
+                    texto_modelos += f"• {i}º <code>{modelo}</code>: 🟢 Online\n"
+                else:
+                    texto_modelos += f"• {i}º <code>{modelo}</code>: 🟡 Resposta Vazia\n"
+            except Exception as e:
+                erro_str = str(e).lower()
+                if sem_credito(str(e)):
+                    texto_modelos += f"• {i}º <code>{modelo}</code>: 🔴 Sem crédito (o Prepay da chave)\n"
+                elif "429" in erro_str or "quota" in erro_str or "exhausted" in erro_str:
+                    texto_modelos += f"• {i}º <code>{modelo}</code>: 🟡 Cota Esgotada (Renova aprox. 04h00)\n"
+                elif "404" in erro_str or "not found" in erro_str:
+                    texto_modelos += f"• {i}º <code>{modelo}</code>: 🔴 Descontinuado\n"
+                elif "503" in erro_str or "overloaded" in erro_str:
+                    texto_modelos += f"• {i}º <code>{modelo}</code>: 🔴 Servidor Indisponível\n"
+                else:
+                    erro_curto = str(e).replace('\n', ' ')[:30]
+                    texto_modelos += f"• {i}º <code>{modelo}</code>: 🔴 Erro ({erro_curto}...)\n"
 
     await msg_status.delete()
     await message.answer(texto_modelos, parse_mode="HTML")
@@ -10730,6 +10737,12 @@ async def cancelar_fluxo_global(message: types.Message, state: FSMContext):
     if estado_atual and estado_atual.startswith("AcessosFluxo:"):
         await message.answer("Ação cancelada. Nada foi alterado.")
         await painel_acessos.mostrar_painel(message, state)
+        return
+
+    # IA: a chave grátis cancelada volta ao painel da IA, sem gravar nada (P415 2).
+    if estado_atual and estado_atual.startswith("ChaveFluxo:"):
+        await message.answer("Ação cancelada. Nada foi alterado.")
+        await painel_ia.painel_handler(message, state)
         return
 
     # Achadinhos: o prefixo cobre todos os estados do fluxo (cadastro, edição, remoção).

@@ -337,3 +337,124 @@ def test_a_cota_sem_prazo_diz_as_pistas_do_erro(monkeypatch):
     assert ia.testar_modelo("gemini-b") == "cota (plano grátis, do projeto)"
     assert ia.testar_modelo("gemini-c") == "cota"
     assert ia.testar_modelo("gemini-d") == "cota do dia"
+
+
+# --- As duas chaves (P415 2): a grátis primeiro, a paga só quando a grátis não responde ---
+
+SEM_CREDITO_PRE_PAGO = "429 RESOURCE_EXHAUSTED. Your prepayment credits are depleted. Check billing."
+
+
+def _cliente(respostas, chamadas, nome):
+    """Um cliente do Google de mentira: cada modelo devolve a resposta dada (erro quando começa com o código)."""
+    arquivo = SimpleNamespace(name=f"files/{nome}", state=SimpleNamespace(name="ACTIVE"))
+    enviados, apagados = [], []
+
+    def generate_content(model, contents, config=None):
+        chamadas.append((nome, model))
+        resposta = respostas.get(model, f"texto da {nome}")
+        if resposta.startswith(("429", "404", "500")):
+            raise RuntimeError(resposta)
+        return SimpleNamespace(text=resposta)
+
+    def upload(file):
+        enviados.append(file)
+        return arquivo
+
+    cliente = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content),
+                              files=SimpleNamespace(upload=upload, get=lambda name: arquivo,
+                                                    delete=lambda name: apagados.append(name)))
+    cliente.enviados, cliente.apagados = enviados, apagados
+    return cliente
+
+
+@pytest.fixture
+def duas_chaves(monkeypatch):
+    """A cascata de 3 modelos nas duas chaves: a grátis guardada pelo bot e a paga do .env."""
+    monkeypatch.setattr(ia, "MODELOS_CASCATA_GEMINI", ["a", "b", "c"])
+    estado = SimpleNamespace(gratis={}, paga={}, chamadas=[])
+    estado.cliente_gratis = _cliente(estado.gratis, estado.chamadas, "gratis")
+    estado.cliente_paga = _cliente(estado.paga, estado.chamadas, "paga")
+    monkeypatch.setattr(ia, "_novo_cliente", lambda chave: estado.cliente_gratis)
+    monkeypatch.setattr(ia, "client_genai", estado.cliente_paga)
+    ia.guardar_chave_gratis("chave-gratis-de-teste")
+    return estado
+
+
+def test_a_gratis_vem_primeiro_e_a_paga_so_quando_nenhum_modelo_da_gratis_responde(duas_chaves):
+    assert rodar(ia.gerar_texto_gemini("p")) == "texto da gratis"
+    assert duas_chaves.chamadas == [("gratis", "a")]
+    # A grátis no limite do dia em todos os modelos: a paga responde, e os da grátis ficam de fora até a virada.
+    duas_chaves.gratis.update({m: COTA_DO_DIA for m in "abc"})
+    duas_chaves.chamadas.clear()
+    assert rodar(ia.gerar_texto_gemini("p")) == "texto da paga"
+    assert duas_chaves.chamadas == [("gratis", "a"), ("gratis", "b"), ("gratis", "c"), ("paga", "a")]
+    duas_chaves.chamadas.clear()
+    assert rodar(ia.gerar_texto_gemini("p")) == "texto da paga" and duas_chaves.chamadas == [("paga", "a")]
+    assert ia.uso_do_dia() == {ia.GRATIS: 1, ia.PAGA: 2}
+    # A pausa de um modelo na grátis não vale para a paga (cada chave tem a cota dela).
+    assert sorted(db_pausas()) == ["gratis/a", "gratis/b", "gratis/c"]
+
+
+def db_pausas():
+    import db
+    return db.ler_config(ia.CHAVE_DA_PAUSA, {})
+
+
+def test_a_paga_sem_credito_fica_de_fora_e_os_robos_usam_a_reserva(duas_chaves):
+    # "Se tiver crédito, ok, aí usa, senão aí não usa": sem o crédito pré-pago, a paga não é tentada de novo a cada
+    # pedido (nem um modelo depois do outro), e a IA volta sozinha quando a pausa passa ou a grátis renova.
+    duas_chaves.gratis.update({m: COTA_DO_DIA for m in "abc"})
+    duas_chaves.paga.update({m: SEM_CREDITO_PRE_PAGO for m in "abc"})
+    assert rodar(ia.gerar_texto_gemini("p")) is None
+    assert [c for c in duas_chaves.chamadas if c[0] == "paga"] == [("paga", "a")]
+    assert db_pausas()[f"{ia.SEM_CREDITO}:paga"] > time.time() + ia.ESPERA_SEM_CREDITO_S - 60
+    duas_chaves.chamadas.clear()
+    assert rodar(ia.gerar_texto_gemini("p")) is None
+    assert all(chave == "gratis" for chave, _ in duas_chaves.chamadas)
+
+
+def test_sem_a_gratis_e_sem_credito_nenhuma_chamada_ate_a_pausa_passar(gemini):
+    # Hoje (só a chave do .env, sem crédito), cada pedido gastava uma chamada em cada um dos modelos.
+    gemini.respostas = {m: SEM_CREDITO_PRE_PAGO for m in "abc"}
+    assert rodar(ia.gerar_texto_gemini("p")) is None and gemini.chamadas == ["a"]
+    assert rodar(ia.gerar_texto_gemini("p")) is None and gemini.chamadas == ["a"]
+    ia._fora_ate.clear()
+    import db
+    db.salvar_config(ia.CHAVE_DA_PAUSA, {})
+    gemini.respostas = {}
+    assert rodar(ia.gerar_texto_gemini("p")) == "ok"
+
+
+def test_o_credito_zerado_e_a_cota_do_modelo_sao_coisas_diferentes():
+    assert ia.sem_credito(SEM_CREDITO_PRE_PAGO)
+    assert ia.sem_credito("402 Payment Required")
+    assert not ia.sem_credito(COTA_DO_DIA) and not ia.sem_credito(COTA_DO_MINUTO)
+    assert not ia.sem_credito("429 RESOURCE_EXHAUSTED. Quota exceeded for quota metric FreeTier. Check billing.")
+    assert not ia.sem_credito("429 RESOURCE_EXHAUSTED.") and not ia.sem_credito(NAO_EXISTE)
+
+
+def test_o_video_sobe_em_cada_chave_e_a_paga_so_depois_da_gratis(duas_chaves):
+    duas_chaves.gratis.update({m: COTA_DO_DIA for m in "abc"})
+    assert rodar(ia.analisar_video_gemini("v.mp4", "p")) == "texto da paga"
+    assert duas_chaves.cliente_gratis.enviados == ["v.mp4"] and duas_chaves.cliente_paga.enviados == ["v.mp4"]
+    assert duas_chaves.cliente_gratis.apagados == ["files/gratis"] and duas_chaves.cliente_paga.apagados == ["files/paga"]
+    assert ia.TEMPOS_DA_IA["analises"] >= 1 and ia.uso_do_dia()[ia.PAGA] == 1
+
+
+def test_a_recusa_pelo_conteudo_na_gratis_nao_gasta_a_paga(duas_chaves, monkeypatch):
+    def recusar(model, contents, config=None):
+        duas_chaves.chamadas.append(("gratis", model))
+        return SimpleNamespace(text=None, prompt_feedback=BLOQUEADO, candidates=[])
+    monkeypatch.setattr(duas_chaves.cliente_gratis.models, "generate_content", recusar)
+    monkeypatch.setattr(ia, "ULTIMO_ERRO_IA", None)
+    assert rodar(ia.analisar_video_gemini("v.mp4", "p")) is None
+    assert duas_chaves.cliente_paga.enviados == [] and ia.ULTIMA_RECUSA["codigos"] == ["PROHIBITED_CONTENT"]
+
+
+def test_o_relatorio_da_gratis_diz_so_a_data_e_os_motivos(duas_chaves):
+    linhas = ia.relatorio_da_gratis(lambda modelo, chave: f"{chave}: responde")
+    assert linhas[0].startswith("== Chave grátis") and "guardada em" in linhas[0]
+    assert linhas[1:] == ["a: gratis: responde", "b: gratis: responde", "c: gratis: responde"]
+    assert "chave-gratis-de-teste" not in "".join(linhas)
+    ia.tirar_chave_gratis()
+    assert ia.relatorio_da_gratis()[1] == "nenhuma guardada pelo bot"
