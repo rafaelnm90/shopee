@@ -185,12 +185,15 @@ ORIGEM_SEM_CONVERSAO = "Link sem conversão"
 PAUSAS_ENTRE_TENTATIVAS = (2, 5)
 
 
-def _registrar_sem_conversao(motivo, sub_id, parceiro):
+def _registrar_sem_conversao(motivo, sub_id, parceiro, pagina="?"):
     """
     Grava no erros_logs que um link saiu sem a marcação de afiliado, com o robô, o
     subId e o motivo, sem o link. motivo = (frase, tipo, detalhe): o tipo
     (sem_chaves, recusa, sem_resposta) e o detalhe (código da API ou tipo do erro) vão
-    também no contexto, que o diagnostico.yml conta sem mostrar o texto.
+    também no contexto, que o diagnostico.yml conta sem mostrar o texto. pagina é o tipo
+    do endereço que foi à API, pelo tipo_de_link (só o rótulo fixo, nunca o link): a
+    recusa 11001, de parâmetro, não diz qual endereço a API não aceitou, e o diagnóstico
+    de 18/12 não tinha como saber se era um vídeo, uma busca ou outra página.
     Decisão do Rafael: DECISOES.md, Canal Viral.
     """
     frase, tipo, detalhe = motivo
@@ -202,7 +205,8 @@ def _registrar_sem_conversao(motivo, sub_id, parceiro):
         from utils import registrar_erro_json
         registrar_erro_json(f"link saiu {sem_marca} ({robo}, subId {sub_id}): {frase}",
                             origem=ORIGEM_SEM_CONVERSAO,
-                            contexto_extra={"robo": robo, "tipo": tipo, "detalhe": str(detalhe)[:40]})
+                            contexto_extra={"robo": robo, "tipo": tipo, "detalhe": str(detalhe)[:40],
+                                            "pagina": pagina})
     except Exception as e:
         logger.error(f"❌ [API Shopee] Não registrou o link sem conversão: {type(e).__name__}")
 
@@ -273,9 +277,10 @@ async def converter_link_shopee(link_original, sub_id_nicho="geral", app_id=None
     sub_ids = etiquetas(sub_id_nicho)
     sub_id_limpo = "-".join(sub_ids)
 
-    def falhou(motivo):
+    def falhou(motivo, endereco=link_original):
         if avisar_falha:
-            _registrar_sem_conversao(motivo, sub_id_limpo, parceiro=bool(app_id))
+            _registrar_sem_conversao(motivo, sub_id_limpo, parceiro=bool(app_id),
+                                     pagina=tipo_de_link(endereco))
         return link_original
 
     if not cred_id or not cred_secret:
@@ -313,7 +318,7 @@ async def converter_link_shopee(link_original, sub_id_nicho="geral", app_id=None
         except Exception as e:
             logger.error(f"❌ [API Shopee] Erro de comunicação com o servidor (tentativa {tentativa + 1}): {e}")
             motivo = (f"sem resposta da API ({type(e).__name__})", "sem_resposta", type(e).__name__)
-    return falhou(motivo)
+    return falhou(motivo, link_processar)
 
 # A busca de ofertas que a API nega (o garimpo, o buscador e o robô da Shopee Vídeo a usam): o
 # registro de processos guarda só o código do erro da API e o programa que pediu, para o checkup

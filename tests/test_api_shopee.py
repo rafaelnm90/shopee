@@ -503,6 +503,33 @@ def test_recusa_da_api_registra_o_link_sem_conversao_sem_mostrar_o_link(monkeypa
     assert "10020 invalid signature" in registros[0] and "shopee.com.br" not in registros[0]
 
 
+def _contextos_sem_conversao():
+    import db
+    with db.conexao() as con:
+        return [json.loads(linha[0]) for linha in con.execute(
+            "SELECT contexto FROM erros_logs WHERE origem = ?", (api_shopee.ORIGEM_SEM_CONVERSAO,))]
+
+
+def test_link_sem_conversao_anota_o_tipo_da_pagina_que_foi_a_api_sem_o_link(monkeypatch):
+    # O diagnóstico de 18/12 mostrou 2 links com a recusa 11001 (parâmetro) e nada sobre o
+    # endereço que a API não aceitou: o registro passa a guardar o tipo da página, só o rótulo.
+    recusa = {"errors": [{"message": "error", "extensions": {"code": 11001, "message": "Params Error"}}]}
+    _api_que_responde(monkeypatch, corpo=recusa)
+    video = "https://sv.shopee.com.br/share-video/abcSEGREDO?uls_trackid=x"
+    assert rodar(api_shopee.converter_link_shopee(video, "viral")) == video
+    assert rodar(api_shopee.converter_link_shopee(PRODUTO, "viral")) == PRODUTO
+    contextos = _contextos_sem_conversao()
+    assert [c["pagina"] for c in contextos] == ["vídeo da Shopee Vídeo", "produto"]
+    assert all(c["tipo"] == "recusa" and c["detalhe"] == "11001" for c in contextos)
+    assert not any("SEGREDO" in json.dumps(c) or "Panelas" in json.dumps(c) for c in contextos)
+
+
+def test_link_sem_as_chaves_anota_o_tipo_do_link_original(monkeypatch):
+    monkeypatch.setattr(api_shopee, "SHOPEE_APP_ID", "")
+    assert rodar(api_shopee.converter_link_shopee(CURTO, "viral")) == CURTO
+    assert [c["pagina"] for c in _contextos_sem_conversao()] == ["link curto"]
+
+
 def test_busca_negada_anota_so_o_codigo_da_api_e_quem_pediu(monkeypatch):
     # O checkup só mostrava "a API negou o rastreio", sem a causa: o registro passa a guardar o
     # código do erro da API e o programa que pediu, sem a palavra buscada nem a mensagem.

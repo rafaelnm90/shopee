@@ -95,7 +95,9 @@ jobs:
               JANELAS="$JANELAS últimas $H h: $N |"
             done
             echo "Links sem a marcação de afiliado:${JANELAS%|}"
-            sqlite3 -readonly -separator ' · ' banco_dados.db "SELECT json_extract(contexto, '\$.robo'), json_extract(contexto, '\$.tipo') || ' ' || json_extract(contexto, '\$.detalhe'), COUNT(*) || ' link(s)' FROM erros_logs WHERE origem = '$ORIGEM' AND timestamp >= '$DESDE' GROUP BY 1, 2 ORDER BY COUNT(*) DESC" 2>/dev/null | sed 's/^/   /'
+            # A página é o tipo do endereço que foi à API (api_shopee.tipo_de_link, um rótulo fixo):
+            # a recusa de parâmetro (11001) não diz o que a API não aceitou.
+            sqlite3 -readonly -separator ' · ' banco_dados.db "SELECT json_extract(contexto, '\$.robo'), json_extract(contexto, '\$.tipo') || ' ' || json_extract(contexto, '\$.detalhe'), 'página: ' || COALESCE(json_extract(contexto, '\$.pagina'), '?'), COUNT(*) || ' link(s)' FROM erros_logs WHERE origem = '$ORIGEM' AND timestamp >= '$DESDE' GROUP BY 1, 2, 3 ORDER BY COUNT(*) DESC" 2>/dev/null | sed 's/^/   /'
 
             # Robô automático da Shopee Vídeo: só estados, datas e números (nunca título,
             # produto, link ou o motivo de uma parada, que pode ter o nome do produto).
