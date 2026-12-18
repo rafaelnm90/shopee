@@ -1797,7 +1797,7 @@ class SiteDoCurso(CelularDoVolume):
                  sem_a_copia=False, app_do_telegram=False, carregando=0, avisos_no_link=None, mapa_no_link=None,
                  link_sem_nos=False, telas_do_documento=3, pergunta_do_pdf=False, sempre_abrir=False,
                  abre_o_pdf=True, caixa_teimosa=False, link_baixa=False, folha_no_link=False, baixar_de_novo=False,
-                 propaganda_na_foto=None, **opcoes):
+                 propaganda_na_foto=None, link_baixa_vazio=False, **opcoes):
         super().__init__(**opcoes)
         # A propaganda do app que só a foto mostra (propaganda_na_foto, 12/12/2026: a do site de mapas mentais da aula
         # 325 do curso 7), por cima da página do link: nenhum nó dela na leitura da tela; "continuar": o toque no
@@ -1811,6 +1811,9 @@ class SiteDoCurso(CelularDoVolume):
         # no lugar da guia do link: o Baixar baixa, o Cancelar e a tecla voltar fecham sem baixar (botoes_de_novo: os
         # botões tocados).
         self.link_baixa, self.transferencias = link_baixa, False
+        # O link que o robô tomou por um download sem que nada chegasse (link_baixa_vazio, 16/12/2026): um arquivo
+        # oculto de 0 KB na pasta Download, que nunca termina, e o Chrome sem a página na frente.
+        self.link_baixa_vazio = link_baixa_vazio
         self.folha_no_link, self.folha_aberta = folha_no_link, False
         self.baixar_de_novo, self.pergunta_de_novo, self.botoes_de_novo = baixar_de_novo, False, []
         # A janela "Abrir PDF?" do Chrome (30/11/2026) depois do Baixar do documento, por cima da página, com a caixa do
@@ -2369,6 +2372,9 @@ class SiteDoCurso(CelularDoVolume):
             elif self.link_baixa:
                 self.na_frente, self.transferencias = CHROME, True
                 self.baixados.append(("/sdcard/Download/Checklist do dia.png", 4096))
+            elif self.link_baixa_vazio:
+                self.na_frente, self.transferencias = CHROME, True
+                self.baixados.append(("/sdcard/Download/.pending-1700-pagina.bin", 0))
             elif self.app_do_telegram and "t.me/" in endereco:
                 self.na_frente = TELEGRAM
             else:
@@ -3415,10 +3421,54 @@ def test_o_link_que_so_baixa_um_arquivo_traz_o_arquivo_sem_ler_a_lista_de_transf
     assert texto.split("\n\n", 1)[1] == f"[{cursos_robo.SO_BAIXOU}]\n"
     assert "documento_link_01.png" in os.listdir(pasta)
     assert not [nome for nome in os.listdir(pasta) if nome.startswith("link_01_tela")]
+    # A forma do que estava na pasta fica anotada; a foto da frente (a lista de Transferências), não, porque o arquivo
+    # chegou.
+    assert link["arquivos_vistos"] == [{"bytes": 4096, "oculto": False, "parcial": False, "extensao": ".png"}]
+    assert (link["pagina_web"], link["aula_na_frente"]) == (False, False)
+    assert "link_01_frente.jpg" not in os.listdir(pasta)
     with open(os.path.join(pasta, "texto.txt"), encoding="utf-8") as arquivo:
         assert cursos_robo.SO_BAIXOU in arquivo.read()
     # O arquivo que veio conta como o link lido inteiro: a aula seguinte com o mesmo link não o baixa de novo.
     assert cursos_robo._lido_inteiro({**link, "endereco": "https://t.me/+grupoDeTeste"})
+
+
+def test_o_link_tomado_por_download_sem_nada_chegar_anota_o_que_estava_na_pasta_e_a_frente(bm, monkeypatch, tmp_path):
+    # Em 16/12/2026, quatro links (a aula 14 do curso 3 e as aulas 13, 14 e 19 do curso 4) ficaram como "só baixou um
+    # arquivo, de 0 KB", sem a página lida e sem dizer o que fez o robô achar que era um download. A forma do que estava
+    # na pasta Download (sem o nome), o que estava na frente, o porquê de nada ter chegado e a foto da frente ficam com
+    # a aula, para a causa aparecer na próxima vez.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    monkeypatch.setattr(cursos_robo, "texto_da_tela", lambda caminho: "")
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, link_baixa_vazio=True)
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    pasta, link, _texto = _o_link_da_aula(tmp_path)
+    assert ok and site.toques_fora == [] and site.na_frente == CHROME
+    assert (link["baixou"], link["telas"], link["voltou"]) == (True, 0, True)
+    assert link["documento"] == {"nome": "", "bytes": 0, "porque": "o documento não apareceu no celular"}
+    assert link["arquivos_vistos"] == [{"bytes": 0, "oculto": True, "parcial": False, "extensao": ".bin"}]
+    assert (link["pagina_web"], link["aula_na_frente"]) == (False, False)
+    assert "link_01_frente.jpg" in os.listdir(pasta)
+    with open(os.path.join(pasta, "texto.txt"), encoding="utf-8") as arquivo:
+        resumo = arquivo.read()
+    assert "arquivo de 0 KB (o documento não apareceu no celular)" in resumo
+    assert "na pasta Download, 1 arquivo(s): 1 oculto(s), 0 parcial(is), 1 vazio(s), sem a página na frente" in resumo
+    # Nada do nome do arquivo vai à aula.
+    assert "pagina.bin" not in resumo and "pagina.bin" not in json.dumps(link)
+
+
+def test_as_formas_dos_arquivos_da_pasta_download_sao_so_numeros_e_formas():
+    achados = [(1700000100, 0, "/sdcard/Download/.pending-1700-Nome do site.pdf"),
+               (1700000200, 512, "/sdcard/Download/Planilha.xlsx.crdownload"),
+               (1700000300, 99, "/sdcard/Download/sem extensao"), (1700000400, 7, "/sdcard/Download/x.extensaolonga")]
+    assert cursos_robo.formas_dos_arquivos(achados) == [
+        {"bytes": 0, "oculto": True, "parcial": False, "extensao": ".pdf"},
+        {"bytes": 512, "oculto": False, "parcial": True, "extensao": ".xlsx"},
+        {"bytes": 99, "oculto": False, "parcial": False, "extensao": ""},
+        {"bytes": 7, "oculto": False, "parcial": False, "extensao": ""}]
+    muitos = [(1700000000 + n, n, f"/sdcard/Download/a{n}.png") for n in range(9)]
+    assert len(cursos_robo.formas_dos_arquivos(muitos)) == cursos_robo.ARQUIVOS_ANOTADOS
+    assert cursos_robo.formas_em_palavras(cursos_robo.formas_dos_arquivos(achados)) == (
+        "na pasta Download, 4 arquivo(s): 1 oculto(s), 1 parcial(is), 1 vazio(s)")
 
 
 def test_a_janela_do_login_com_o_google_por_cima_do_link_sai_pela_tecla_voltar(bm, monkeypatch, tmp_path):
