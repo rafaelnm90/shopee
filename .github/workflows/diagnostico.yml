@@ -2,8 +2,8 @@ name: Diagnóstico do servidor
 
 # Olha o servidor sem mexer em nada: robôs de pé, reinícios, máquina, banco e
 # volume de log. Roda de hora em hora e pode ser disparado à mão (aba Actions,
-# "Run workflow"). Fica vermelho se um robô estiver fora do ar ou o disco
-# passar de 90%; aí o GitHub manda e-mail.
+# "Run workflow"). Fica vermelho se um robô estiver fora do ar, o disco
+# passar de 90% ou a conta principal do Rafael for banida; aí o GitHub manda e-mail.
 #
 # O repositório é público, e os logs do Actions também: aqui só saem estados e
 # números, nunca o conteúdo dos logs dos robôs nem dados do banco. Os detalhes
@@ -190,6 +190,13 @@ jobs:
             # lê esta seção nas retomadas e corrige (pedido do Rafael, P12).
             echo ""
             echo "== Graves agora (avisados no privado do Rafael)"
-            venv/bin/python3 alertas.py verificar "$CAIDOS" 2>/dev/null || echo "Graves agora: ? (a conferência falhou)"
+            GRAVES=$(venv/bin/python3 alertas.py verificar "$CAIDOS" 2>/dev/null || echo "Graves agora: ? (a conferência falhou)")
+            echo "$GRAVES"
+            # A conta principal do Rafael banida (P412 e P413): o privado dela fecha, e o aviso que chega a ele é
+            # o e-mail do GitHub deste diagnóstico vermelho.
+            if echo "$GRAVES" | grep -q "conta principal do Rafael banida"; then
+              echo "❌ Conta principal do Rafael banida"
+              ALERTA=1
+            fi
 
             exit $ALERTA

@@ -60,6 +60,7 @@ import rotas_espelhador
 import rotas_sem_permissao  # a rota sem permissão no destino pausa depois de 7 dias (P384 1)
 import links_grupos  # atalhos dos grupos nos painéis
 import registro_processos  # cada processo, 3 dias, para o checkup do dia
+import conta_reserva  # a conta nova do Rafael se a principal for banida (P412 e P413)
 
 LIMITE_REGISTROS_HASH = 1000  # hashes de vídeo guardados por contexto na anti-duplicata
 
@@ -1651,7 +1652,16 @@ async def main():
     asyncio.create_task(monitorar_topicos_submissao())
     asyncio.create_task(gravar_ultimas_mensagens_loop())
     asyncio.create_task(conferir_as_conversas_loop())
-    
+
+    # A conta nova do Rafael se a principal dele for banida (P412 e P413): esta conta se anota (o id e o @, só no
+    # banco) e entra pelos convites do preparo. Decisão do Rafael: DECISOES.md, Monitor, deploy e servidor.
+    try:
+        eu = await client.get_me()
+        conta_reserva.anotar_a_conta_do_espiao(getattr(eu, "id", None), getattr(eu, "username", None))
+    except Exception as e:
+        logger.warning(f"⚠️ [Conta nova] Não anotei a conta do Espião: {type(e).__name__}")
+    asyncio.create_task(conta_reserva.loop_das_entradas(client))
+
     await client.run_until_disconnected()
 
 if __name__ == '__main__':

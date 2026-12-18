@@ -42,7 +42,8 @@ from aiogram import BaseMiddleware
 from typing import Callable, Dict, Any, Awaitable
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.types import KeyboardButton, FSInputFile, InlineKeyboardMarkup, InlineKeyboardButton
-from aiogram.exceptions import TelegramEntityTooLarge, TelegramNetworkError, TelegramRetryAfter
+from aiogram.exceptions import (TelegramEntityTooLarge, TelegramForbiddenError, TelegramNetworkError,
+                                TelegramRetryAfter)
 import subprocess
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from api_gemini import gerar_texto_gemini, analisar_video_gemini, MODELOS_CASCATA_GEMINI, client_genai
@@ -80,6 +81,7 @@ import backup_dados  # backup diário do banco, sessões e .env em ~/backups
 import armazem_fsm  # o passo dos fluxos do privado do Rafael também no banco
 import alertas  # os graves avisados na hora (robô fora do ar), conferidos também aqui
 import registro_processos  # cada processo dos robôs, 3 dias, para o checkup do dia
+import conta_reserva  # a conta nova do Rafael se a principal for banida (P412 e P413)
 import rotinas  # em que canal sai cada rotina de texto
 import conferencia_espiao  # o nome que a IA do Espião deu confere com o produto?
 import perguntas_rafael  # as perguntas do Claude no privado, lembradas de hora em hora
@@ -3969,6 +3971,34 @@ class BloqueioTecladoForaDoPrivadoMiddleware:
         return await make_request(bot, method)
 
 bot.session.middleware(BloqueioTecladoForaDoPrivadoMiddleware())
+
+
+# A conta principal do Rafael banida (P412 e P413): o envio ao privado dele recusado pelo Telegram como conta
+# desativada marca o banimento (conta_reserva), e o envio que passa tira a marca do bot. Decisão do Rafael:
+# DECISOES.md, Monitor, deploy e servidor.
+class ContaPrincipalBanidaMiddleware:
+    def __init__(self):
+        self.marcada = None
+
+    async def __call__(self, make_request, bot, method):
+        if str(getattr(method, "chat_id", None)) != str(ADMIN_ID):
+            return await make_request(bot, method)
+        try:
+            resposta = await make_request(bot, method)
+        except TelegramForbiddenError as erro:
+            if conta_reserva.erro_de_conta_desativada(erro):
+                conta_reserva.marcar_banida("bot")
+                self.marcada = True
+            raise
+        if self.marcada is None:
+            self.marcada = "bot" in conta_reserva.banida()
+        if self.marcada:
+            conta_reserva.desmarcar("bot")
+            self.marcada = False
+        return resposta
+
+
+bot.session.middleware(ContaPrincipalBanidaMiddleware())
 
 
 # Corte de tamanho: o Telegram recusa texto acima de 4096 caracteres (1024 em

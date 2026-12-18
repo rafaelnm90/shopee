@@ -35,6 +35,7 @@ from datetime import datetime, timedelta
 
 import avisar_rafael
 import backup_dados
+import conta_reserva
 import cursos_robo
 import db
 from fuso import fuso_horario
@@ -83,6 +84,9 @@ PISTAS_DO_CREDITO = ("sem crédito pré-pago", "faturamento")
 # O que o bot_mestre confere sozinho de hora em hora (o começo da chave de cada grave); o celular
 # do robô, também de 15 em 15 min (CELULAR_DO_SERVIDOR).
 GRAVES_DO_SERVIDOR = ("fora:", "robo_sv", "prazo_adb", CELULAR_DO_SERVIDOR, CHAVE_DA_IA)
+# A conta principal do Rafael banida pelo Telegram (conta_reserva, P412 e P413): o aviso não chega ao privado
+# dela, que fecha com o banimento; o diagnóstico fica vermelho (o e-mail do GitHub), e o Claude vê na retomada.
+CHAVE_DA_CONTA = "conta_principal"
 # Como o diagnóstico: um serviço parado é conferido de novo depois disto, porque o systemd
 # o religa sozinho em segundos e o reinício não é grave.
 ESPERA_PARA_CONFIRMAR = 60
@@ -289,6 +293,10 @@ def graves(caidos=(), agora=None):
         achados[CHAVE_DA_IA] = None
     elif ia:
         achados[CHAVE_DA_IA] = _texto_da_ia(ia)
+    if conta_reserva.banida():
+        achados[CHAVE_DA_CONTA] = (
+            "🚨 A sua conta principal do Telegram foi recusada como desativada (banida). Os bots seguem postando. "
+            "Abra o bot com a conta nova e fale com o Claude na conversa de sempre.")
     return achados
 
 
@@ -296,7 +304,8 @@ ROTULOS = {"disco": "disco cheio", "backup": "backup atrasado", "erros": "erros 
            "robo_sv": "robô da Shopee Vídeo sem rodar",
            "prazo_adb": "prazo do pareamento ligado no celular do robô",
            CELULAR_DO_SERVIDOR: "celular do robô sem ligação por falha do servidor",
-           CHAVE_DA_IA: "IA dos robôs sem resposta"}
+           CHAVE_DA_IA: "IA dos robôs sem resposta",
+           CHAVE_DA_CONTA: "conta principal do Rafael banida"}
 
 
 def rotulo(chave):
