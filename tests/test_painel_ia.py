@@ -1,4 +1,6 @@
 """IA (Opções do Servidor): o Claude IA manda o link da conversa com o Claude."""
+import pytest
+
 from conftest import rodar
 
 
@@ -13,7 +15,8 @@ def test_botao_ia_fica_nas_opcoes_do_servidor_e_mostra_o_claude_ia(bm, Msg, Est)
     msg, est = Msg(ia.BOTAO), Est(estado="AcessosFluxo:menu")
     rodar(ia.painel_handler(msg, est))
     assert ia.BOTAO_CLAUDE in msg.saidas[0] and rodar(est.get_state()) is None
-    assert _textos(ia.teclado_painel()) == [ia.BOTAO_CLAUDE, ia.VOLTAR]
+    assert _textos(ia.teclado_painel()) == [ia.BOTAO_CLAUDE, ia.BOTAO_CHAVE, ia.VOLTAR]
+    assert "Nenhuma chave grátis guardada" in msg.saidas[0]
     # O Voltar é tratado pelo handler das Opções do Servidor, no bot_mestre.
     assert ia.VOLTAR == bm.painel_acessos.VOLTAR
 
@@ -32,3 +35,91 @@ def test_so_o_rafael_ve_o_link(bm, Msg, Est):
         msg = Msg(texto, user_id=bm.ADMIN_ID + 1)
         rodar(handler(msg, Est()))
         assert msg.saidas == []
+
+
+# --- A chave grátis da IA (P415 2) ---
+
+CHAVE_DE_TESTE = "chave" + "-de-teste-" + "x" * 24
+
+
+def _conferencia(monkeypatch, resposta):
+    """A chamada curta com a chave nova devolve `resposta`; guarda o que foi pedido."""
+    import api_gemini
+    pedidos = []
+
+    def testar(modelo, com_limite=False, chave=None, cliente=None):
+        pedidos.append((modelo, com_limite, cliente))
+        return resposta
+    monkeypatch.setattr(api_gemini, "testar_modelo", testar)
+    return pedidos
+
+
+def test_a_chave_gratis_conferida_e_guardada_e_a_mensagem_sai_da_conversa(bm, Msg, Est, monkeypatch):
+    import api_gemini
+    ia = bm.painel_ia
+    msg, est = Msg(ia.BOTAO_CHAVE), Est()
+    rodar(ia.chave_handler(msg, est))
+    assert "sem faturamento" in msg.saidas[0] and rodar(est.get_state()) == ia.ChaveFluxo.aguardando_chave.state
+    pedidos = _conferencia(monkeypatch, "responde")
+    msg = Msg(CHAVE_DE_TESTE)
+    rodar(ia.receber_chave(msg, est))
+    assert msg.apagada and len(pedidos) == 1 and pedidos[0][0] == api_gemini.MODELOS_CASCATA_GEMINI[-1]
+    assert api_gemini.chave_gratis() == CHAVE_DE_TESTE and "guardada" in msg.saidas[0]
+    assert CHAVE_DE_TESTE not in "".join(msg.saidas) and rodar(est.get_state()) is None
+    # O Tirar devolve os robôs à paga só.
+    msg, est = Msg(ia.TIRAR_A_CHAVE), Est(estado=ia.ChaveFluxo.aguardando_chave.state)
+    rodar(ia.receber_chave(msg, est))
+    assert api_gemini.chave_gratis() is None and "tirada" in msg.saidas[0]
+
+
+def test_a_chave_no_limite_do_dia_tambem_e_guardada(bm, Msg, Est, monkeypatch):
+    import api_gemini
+    _conferencia(monkeypatch, "cota do dia")
+    msg = Msg(CHAVE_DE_TESTE)
+    rodar(bm.painel_ia.receber_chave(msg, Est(estado=bm.painel_ia.ChaveFluxo.aguardando_chave.state)))
+    assert api_gemini.chave_gratis() == CHAVE_DE_TESTE and "volta sozinha" in msg.saidas[0]
+
+
+@pytest.mark.parametrize("resposta, trecho", [
+    ("cota (sem crédito pré-pago, sem crédito, faturamento, do projeto)", "projeto com faturamento"),
+    ("erro ClientError", "recusou essa chave"),
+])
+def test_a_chave_recusada_nao_e_guardada(bm, Msg, Est, monkeypatch, resposta, trecho):
+    import api_gemini
+    _conferencia(monkeypatch, resposta)
+    msg, est = Msg(CHAVE_DE_TESTE), Est(estado=bm.painel_ia.ChaveFluxo.aguardando_chave.state)
+    rodar(bm.painel_ia.receber_chave(msg, est))
+    assert api_gemini.chave_gratis() is None and msg.apagada and trecho in msg.saidas[0]
+    assert rodar(est.get_state()) == bm.painel_ia.ChaveFluxo.aguardando_chave.state   # pode mandar outra
+
+
+def test_texto_que_nao_e_chave_nem_vai_ao_google_e_a_paga_nao_vira_gratis(bm, Msg, Est, monkeypatch):
+    import api_gemini
+    pedidos = _conferencia(monkeypatch, "responde")
+    est = Est(estado=bm.painel_ia.ChaveFluxo.aguardando_chave.state)
+    msg = Msg("minha chave é esta aqui")
+    rodar(bm.painel_ia.receber_chave(msg, est))
+    assert pedidos == [] and not msg.apagada and "não parece uma chave" in msg.saidas[0]
+    monkeypatch.setattr(api_gemini, "GEMINI_API_KEY", CHAVE_DE_TESTE)
+    msg = Msg(CHAVE_DE_TESTE)
+    rodar(bm.painel_ia.receber_chave(msg, est))
+    assert pedidos == [] and msg.apagada and "a paga" in msg.saidas[0] and api_gemini.chave_gratis() is None
+
+
+def test_so_o_rafael_mexe_na_chave(bm, Msg, Est, monkeypatch):
+    import api_gemini
+    pedidos = _conferencia(monkeypatch, "responde")
+    for handler, texto in ((bm.painel_ia.chave_handler, bm.painel_ia.BOTAO_CHAVE),
+                           (bm.painel_ia.receber_chave, CHAVE_DE_TESTE)):
+        msg = Msg(texto, user_id=bm.ADMIN_ID + 1)
+        rodar(handler(msg, Est()))
+        assert msg.saidas == []
+    assert pedidos == [] and api_gemini.chave_gratis() is None
+
+
+def test_o_cancelar_na_chave_volta_ao_painel_da_ia_sem_gravar(bm, Msg, Est, monkeypatch):
+    import api_gemini
+    msg, est = Msg("Cancelar ❌"), Est(estado=bm.painel_ia.ChaveFluxo.aguardando_chave.state)
+    rodar(bm.cancelar_fluxo_global(msg, est))
+    assert "Nada foi alterado" in msg.saidas[0] and bm.painel_ia.BOTAO_CHAVE in msg.saidas[1]
+    assert rodar(est.get_state()) is None and api_gemini.chave_gratis() is None

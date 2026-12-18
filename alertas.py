@@ -75,9 +75,11 @@ FALHA_DO_CELULAR_VALE = timedelta(minutes=45)
 CELULAR_DO_SERVIDOR = "celular_servidor"
 
 
-# A IA dos robôs (a chave do Google, api_gemini): os modelos mais baratos da cascata, uma chamada curta em
-# cada um, até um responder. Sem resposta de nenhum, é grave; com o erro do crédito pré-pago, o aviso diz o
-# que o Rafael faz (só ele põe crédito na conta dele).
+# A IA dos robôs (as chaves do Google, api_gemini): os modelos mais baratos da cascata, uma chamada curta em
+# cada um, até um responder, na chave grátis e depois na paga (P415 2). Sem resposta de nenhum, é grave; com o
+# erro do crédito pré-pago, o aviso diz o que o Rafael faz (só ele põe crédito na conta dele). A grátis só no
+# limite do dia (ou do minuto) não é grave: pela escolha dele ("se tiver crédito usa, senão não usa"), sem
+# crédito na paga os robôs esperam a cota voltar, de madrugada.
 CHAVE_DA_IA = "ia_sem_resposta"
 MODELOS_DA_CONFERENCIA = 2
 PISTAS_DO_CREDITO = ("sem crédito pré-pago", "faturamento")
@@ -209,32 +211,54 @@ def _celular_do_robo(agora):
     return int(fora.total_seconds() // 60), falha
 
 
+# O limite da chave grátis, que volta sozinho (api_gemini.tempo_fora).
+LIMITES_DA_GRATIS = ("cota do dia", "cota do minuto")
+
+
 def _ia_parada():
     """
     O motivo de a IA não responder nos modelos mais baratos da cascata (MODELOS_DA_CONFERENCIA, uma
-    chamada curta em cada um, parando no primeiro que responde), "" quando um deles responde, e None
-    quando não dá para conferir (sem a chave da IA no servidor).
+    chamada curta em cada um, parando no primeiro que responde), na chave grátis, quando guardada, e
+    na paga; "" quando um deles responde ou quando a grátis só está no limite dela, e None quando não
+    dá para conferir (sem a chave da IA no servidor). Com as duas chaves, o motivo diz o de cada uma.
     """
     try:
         import api_gemini   # aqui dentro: o cliente da IA nasce com a chave do .env
     except Exception:
         return None
-    motivos = []
-    for modelo in list(reversed(api_gemini.MODELOS_CASCATA_GEMINI))[:MODELOS_DA_CONFERENCIA]:
-        resposta = api_gemini.testar_modelo(modelo, com_limite=True)
-        if resposta == "responde":
-            return ""
-        motivos.append(resposta)
-    return "; ".join(dict.fromkeys(motivos))
+    baratos = list(reversed(api_gemini.MODELOS_CASCATA_GEMINI))[:MODELOS_DA_CONFERENCIA]
+    chaves = [chave for chave, _ in api_gemini.clientes_das_chaves()]
+    motivos = {}
+    for chave in chaves:
+        motivos[chave] = []
+        for modelo in baratos:
+            resposta = api_gemini.testar_modelo(modelo, com_limite=True, chave=chave)
+            if resposta == "responde":
+                return ""
+            motivos[chave].append(resposta)
+    if len(chaves) == 1:
+        return "; ".join(dict.fromkeys(motivos[chaves[0]]))
+    if all(motivo.startswith(LIMITES_DA_GRATIS) for motivo in motivos[api_gemini.GRATIS]):
+        return ""
+    return "; ".join(f"chave {'grátis' if chave == api_gemini.GRATIS else 'paga'}: "
+                     f"{', '.join(dict.fromkeys(motivos[chave]))}" for chave in chaves)
 
 
 def _texto_da_ia(motivo):
-    """O aviso da IA sem resposta: sem o crédito pré-pago, o que o Rafael faz; com outro motivo, só o motivo."""
+    """
+    O aviso da IA sem resposta: com as duas chaves, o motivo de cada uma e onde conferir; sem o crédito
+    pré-pago, o que o Rafael faz; com outro motivo, só o motivo.
+    """
+    if motivo.startswith("chave grátis:"):
+        return (f"🚨 A IA dos robôs parou: nenhuma das duas chaves do Google (Gemini) responde ({motivo}). Confira a "
+                "chave grátis em Opções do Servidor → IA 🤖 (ela pode ter sido apagada no AI Studio) e o crédito "
+                "da paga no Google AI Studio (aistudio.google.com → Billing). Enquanto isso, os robôs usam os "
+                "textos de reserva onde a IA faltaria.")
     if any(pista in motivo for pista in PISTAS_DO_CREDITO):
-        return ("🚨 A IA dos robôs parou: a chave do Google (Gemini) está sem crédito. Para voltar, entre no Google "
-                "AI Studio (aistudio.google.com) com a conta dona da chave, abra Billing (Faturamento) e ponha "
-                "crédito no Prepay do projeto (dá para ligar a recarga automática). Enquanto isso, os robôs usam "
-                "os textos de reserva onde a IA faltaria.")
+        return ("🚨 A IA dos robôs parou: a chave do Google (Gemini) está sem crédito. Para voltar, mande a chave "
+                "grátis pelo bot (Opções do Servidor → IA 🤖) ou ponha crédito no Prepay: entre no Google AI Studio "
+                "(aistudio.google.com) com a conta dona da chave e abra Billing (Faturamento). Enquanto isso, os "
+                "robôs usam os textos de reserva onde a IA faltaria.")
     return (f"🚨 A IA dos robôs não responde (o que o Google disse: {motivo}). Os robôs usam os textos de reserva "
             "onde a IA faltaria, e o Claude investiga na próxima retomada.")
 
