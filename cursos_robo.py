@@ -3666,6 +3666,38 @@ def baixando_depois_da_marca(d):
     return bool(_arquivos_depois_da_marca(d))
 
 
+# O link que o robô tomou por um download sem que nada chegasse (o arquivo de 0 KB, com a página não lida: a aula 14
+# do curso 3 e as aulas 13, 14 e 19 do curso 4, gravadas em 16/12/2026) guarda a forma do que estava na pasta Download
+# e o que estava na frente, para a causa aparecer na próxima vez: só números e formas, nunca o nome do arquivo, que é
+# do site e fica no celular.
+ARQUIVOS_ANOTADOS = 5
+
+
+def formas_dos_arquivos(achados):
+    """
+    A forma de cada (hora, bytes, caminho) de _arquivos_depois_da_marca, até ARQUIVOS_ANOTADOS:
+    [{"bytes", "oculto", "parcial", "extensao"}]. oculto: o nome começa com ponto (o ".pending-…" do Android); parcial:
+    o ".crdownload" do Chrome; extensao: a do arquivo (sem o ".crdownload"), só com letras e números, até 5, ou "".
+    """
+    formas = []
+    for _hora, tamanho, caminho in achados[:ARQUIVOS_ANOTADOS]:
+        nome = os.path.basename(caminho)
+        parcial = nome.endswith(".crdownload")
+        extensao = os.path.splitext(nome[:-len(".crdownload")] if parcial else nome)[1].lower()
+        formas.append({"bytes": tamanho, "oculto": nome.startswith("."), "parcial": parcial,
+                       "extensao": extensao if re.fullmatch(r"\.[a-z0-9]{1,5}", extensao) else ""})
+    return formas
+
+
+def formas_em_palavras(formas):
+    """As formas de formas_dos_arquivos numa frase, para o texto.txt da aula: quantos, ocultos, parciais e vazios."""
+    vazios = sum(1 for forma in formas if not forma.get("bytes"))
+    ocultos = sum(1 for forma in formas if forma.get("oculto"))
+    parciais = sum(1 for forma in formas if forma.get("parcial"))
+    return (f"na pasta Download, {len(formas)} arquivo(s): {ocultos} oculto(s), {parciais} parcial(is), "
+            f"{vazios} vazio(s)")
+
+
 def nome_do_documento(caminho, numero):
     """O nome do documento na pasta da aula: documento_N com a extensão do baixado (o nome dele fica só no celular)."""
     extensao = os.path.splitext(caminho)[1].lower()
@@ -4785,8 +4817,19 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
         if info["folhas"]:
             # Sem a janela por cima, a página do link ainda pode estar carregando.
             tela, app = _pagina_do_link_pronta(d, pausa)
+    foto_da_frente = os.path.join(pasta, f"link_{numero:02d}_frente.jpg")
     if app == PACOTE_DO_CHROME:
         info["baixou"] = _link_virou_download(d, tela)
+        if info["baixou"]:
+            # O que fez o link parecer um download: a forma do que estava na pasta e o que estava na frente, com a
+            # foto da tela, que só fica se nada chegar (ARQUIVOS_ANOTADOS).
+            info["arquivos_vistos"] = formas_dos_arquivos(_arquivos_depois_da_marca(d))
+            info["pagina_web"], info["aula_na_frente"] = not _sem_a_pagina_web(tela), aula_na_frente(tela)
+            try:
+                guardar_a_tela(d, foto_da_frente)
+            except Exception:
+                # A foto é só para a causa: sem ela, o link segue como antes.
+                pass
     info["app"] = "chrome" if app == PACOTE_DO_CHROME else "outro app"
     desenhado = app == PACOTE_DO_CHROME and bool(DOCUMENTO_DESENHADO.match(endereco))
     if info["baixou"]:
@@ -4858,6 +4901,11 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
         info["documento"] = {"nome": nome or "", "bytes": tamanho}
         if porque == GRANDE_DEMAIS:
             info["documento"]["grande_demais"] = True
+        elif porque:
+            info["documento"]["porque"] = porque
+    if os.path.exists(foto_da_frente) and (info.get("documento") or {}).get("nome"):
+        # O arquivo chegou: a foto da frente (a lista de Transferências do Chrome) não serve à causa.
+        os.remove(foto_da_frente)
     if info["baixou"] and app_da_frente(d) == PACOTE_DO_CHROME and aula_na_frente(d.dump_hierarchy()):
         # O link que só baixou e deixou a aula na frente: a tecla voltar voltaria a página da aula.
         info["voltou"] = True
@@ -4899,7 +4947,12 @@ def resumo_do_link(item):
         partes.append(PROPAGANDA_POR_CIMA)
     if item.get("documento"):
         partes.append(f"arquivo de {item['documento'].get('bytes', 0) // 1024} KB"
-                      + (", grande demais, só anotado" if item["documento"].get("grande_demais") else ""))
+                      + (", grande demais, só anotado" if item["documento"].get("grande_demais") else "")
+                      + (f" ({item['documento']['porque']})" if item["documento"].get("porque") else ""))
+    if item.get("arquivos_vistos") is not None:
+        partes.append(formas_em_palavras(item["arquivos_vistos"])
+                      + ("" if item.get("pagina_web") else ", sem a página na frente")
+                      + (", com a aula na frente" if item.get("aula_na_frente") else ""))
     if item.get("problema"):
         partes.append(item["problema"])
     return ", ".join(partes)
