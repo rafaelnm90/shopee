@@ -706,3 +706,49 @@ def test_sem_nada_a_mudar_o_formulario_nem_abre_e_sem_mudanca_sai_pelo_voltar(ve
     app = AppDaVitrine(depois="formulario")
     assert robo.atualizar_a_vitrine(app, momento("2026-12-18 10:00")) == (1, 0)
     assert app.voltas >= 1 and app.estado == "produtos"
+
+
+def test_o_produto_que_entrou_sem_categoria_ganha_a_da_ia_numa_vez_seguinte(vez):
+    # Em 18/12/2026, com a IA sem resposta (o crédito da chave do Google acabou), os produtos do dia entraram na vitrine
+    # sem categoria (relato do Rafael, às 10:43). Com a IA de volta, a vez seguinte abre o lápis de cada um e marca as
+    # categorias dela, mesmo sem produto novo para entrar.
+    vv.anotar_entrada(dict(LUMINARIA), [], momento("2026-12-18 08:10"))
+    vv.anotar_a_vez(momento("2026-12-18 08:10"))
+    vez([], {LUMINARIA["anuncio"]: ([".. Livros"], "")})
+    app = AppDaVitrine(produtos=[{"nome": LUMINARIA["nome"], "categorias": set()},
+                                 {"nome": "0Regata Pet em Malha com Estampas Divertidas", "categorias": {".. Pet Shop"}}])
+    assert robo.atualizar_a_vitrine(app, momento("2026-12-19 08:10")) == (0, 0)
+    assert app.produtos[0] == {"nome": LUMINARIA["nome"], "categorias": {".. Livros"}}
+    assert vv.na_vitrine()["101"]["categorias"] == [".. Livros"] and vv.sem_categoria() == []
+    assert "1 de antes, sem categoria, com ela agora" in vv.ler()["ultima_vez"]["resumo"]
+
+
+def test_sem_a_resposta_da_ia_os_sem_categoria_ficam_para_a_vez_seguinte(vez, monkeypatch):
+    for item, nome in (("101", LUMINARIA), ("102", GARRAFA)):
+        vv.anotar_entrada(dict(nome), [], momento("2026-12-18 08:10"))
+    vez([])
+    pedidos = []
+
+    async def ia_parada(produto, existentes):
+        pedidos.append(produto)
+        return [], "", "a IA não respondeu (ClientError)"
+    monkeypatch.setattr(robo.vv, "categorias_pela_ia", ia_parada)
+    app = AppDaVitrine(produtos=[{"nome": LUMINARIA["nome"]}, {"nome": GARRAFA["nome"]}])
+    assert robo.atualizar_a_vitrine(app, momento("2026-12-19 08:10")) == (0, 0)
+    # Uma pergunta só: sem a IA, o outro nem pergunta, e nenhum lápis é aberto nem conta como tentativa.
+    assert len(pedidos) == 1 and not any(estado == "formulario" for estado, x, y in app.toques)
+    assert len(vv.sem_categoria()) == 2
+    assert "depois: a IA não respondeu (ClientError)" in vv.ler()["ultima_vez"]["resumo"]
+
+
+def test_o_sem_categoria_que_a_ia_nao_encaixa_para_depois_de_3_vezes_e_o_que_saiu_da_lista_sai_da_conta(vez):
+    vv.anotar_entrada(dict(LUMINARIA), [], momento("2026-12-18 08:10"))
+    vv.anotar_entrada(dict(GARRAFA), [], momento("2026-12-18 08:11"))
+    # A luminária não está mais na vitrine (o Rafael a tirou à mão); a garrafa, a IA não encaixa em nenhuma.
+    vez([], {LUMINARIA["anuncio"]: ([".. Livros"], ""), GARRAFA["anuncio"]: ([], "")})
+    for dia in range(19, 19 + vv.TENTATIVAS):
+        app = AppDaVitrine(produtos=[{"nome": GARRAFA["nome"]}])
+        robo.atualizar_a_vitrine(app, momento(f"2026-12-{dia} 08:10"))
+        assert "101" not in vv.na_vitrine()
+    assert vv.na_vitrine()["102"]["tentativas_da_categoria"] == vv.TENTATIVAS
+    assert vv.sem_categoria() == []
