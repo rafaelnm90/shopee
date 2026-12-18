@@ -1153,6 +1153,13 @@ def _passo_do_nome(produtos, nomes):
             f"(toque para copiar) e depois em Feito.\n{lista}\n")
 
 
+# A chave Permitir a reutilização da última tela, que o app abre ligada (a 1ª das chaves de lá): os passos lembram de
+# desligá-la antes do Postar, no privado e no grupo dos amigos, como o robô faz nos posts dele (P408 1 e P409 1).
+# Decisão do Rafael: DECISOES.md, Shopee Vídeo.
+LEMBRETE_DA_REUTILIZACAO = ("🔒 <b>Na última tela, antes de Postar,</b> desligue <b>Permitir a reutilização</b> "
+                            "(a 1ª chave).\n")
+
+
 def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=None, amigo="", mais=(), narrado=False):
     """
     A mensagem do privado, em passos na ordem de fazer, com título e comentário para
@@ -1166,7 +1173,8 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
     Rafael da tela de postar, e ele perde o que já fez. Com mudo=True (o vídeo que vai não
     tem som: o editado já leva a música de fundo, P55), o passo de postar lembra de pôr uma
     música da Shopee (P48). Com narrado=True (o vídeo vai com a narração por voz de IA, P355 1), o passo de postar
-    lembra de ligar o Rótulo de conteúdo gerado por IA na tela final: a voz é sintética (P8).
+    lembra de ligar o Rótulo de conteúdo gerado por IA na tela final: a voz é sintética (P8). Toda mensagem, também a
+    do grupo dos amigos, lembra de desligar a Permitir a reutilização na tela final (P409 1).
     Decisão do Rafael: DECISOES.md, Shopee Vídeo.
     """
     mais = list(mais or ())
@@ -1215,6 +1223,7 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
         "Postar vídeo → escolha o vídeo → Próximo.\n"
         f"{musica}"
         f"{rotulo}"
+        f"{LEMBRETE_DA_REUTILIZACAO}"
         f"{alcool}"
         f"📝 <b>Título</b> ({tamanho} caracteres{curto}; toque para copiar):\n"
         f"<code>{html.escape(textos['titulo'])}</code>\n"

@@ -246,6 +246,17 @@ def test_mensagem_de_video_manda_ver_os_produtos_do_criador():
     assert "os que o criador vinculou" in texto and "menor preço primeiro" in texto
 
 
+def test_mensagem_lembra_de_desligar_a_reutilizacao_no_privado_e_no_grupo():
+    # P409 1: o app abre a chave Permitir a reutilização ligada, e quem posta à mão a desliga antes do Postar,
+    # como o robô faz nos posts dele (P408 1). O lembrete fica entre o passo de postar e o comentário.
+    for amigo in ("", "<a href='tg://user?id=1'>Ana</a>"):
+        texto = asv.montar_mensagem(TEXTOS, [{"nome": "Copo", "preco": 19.9, "comissao": 8.0}],
+                                    "https://s.shopee.com.br/abc", amigo=amigo)
+        assert asv.LEMBRETE_DA_REUTILIZACAO in texto, amigo
+        assert (texto.index("3️⃣ <b>Poste") < texto.index("Permitir a reutilização")
+                < texto.index("4️⃣ <b>Depois de postar")), amigo
+
+
 def test_mensagem_mostra_o_titulo_curto():
     curto = asv.montar_mensagem(TEXTOS, [], "https://s.shopee.com.br/v")
     # O tamanho como o contador do app (o 🧊 vale 2), para bater com o x/150 da legenda.
