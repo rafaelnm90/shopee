@@ -1059,23 +1059,80 @@ def test_rascunhos_so_e_tocado_com_o_produto_do_video_na_tela_final(monkeypatch,
     assert certa.toques == [(112, 2307)]
 
 
+# A linha da chave Permitir a reutilização da tela final, como no Motorola: o nome e a chave desenhada (View), que
+# só diz se está ligada pela cor no print (P408 1).
+CHAVE_DO_REUSO = (917, 1126, 1038, 1194)
+LINHA_DO_REUSO = """
+    <node text="Permitir a reutilização do conteúdo" resource-id="com.shopee.br:id/tv_allow_reuse"
+          class="android.widget.TextView" bounds="[42,1111][615,1162]" />
+    <node text="" resource-id="com.shopee.br.dfpluginshopee16:id/allow_reuse_toggle" class="android.view.View"
+          bounds="[917,1126][1038,1194]" />"""
+
+
+class ComAReutilizacao(Aparelho):
+    """A tela final com a Permitir a reutilização, que o app abre ligada; o toque nela a desliga (se muda)."""
+
+    def __init__(self, tela, ligada=True, muda=True):
+        super().__init__(tela=tela.replace("  </node>\n</hierarchy>", LINHA_DO_REUSO + "\n  </node>\n</hierarchy>"))
+        self.ligada, self.muda = ligada, muda
+
+    def click(self, x, y):
+        super().click(x, y)
+        x1, y1, x2, y2 = CHAVE_DO_REUSO
+        if x1 <= x <= x2 and y1 <= y <= y2 and self.muda:
+            self.ligada = not self.ligada
+
+    def screenshot(self, caminho=None):
+        if caminho:
+            return super().screenshot(caminho)
+        from PIL import Image, ImageDraw
+        imagem = Image.new("RGB", (1080, 2400), "white")
+        ImageDraw.Draw(imagem).rounded_rectangle(CHAVE_DO_REUSO, radius=34,
+                                                 fill=(20, 200, 60) if self.ligada else (226, 226, 226))
+        return imagem
+
+
 def test_postar_so_toca_em_postar_com_o_produto_do_video_na_tela_final(monkeypatch, capsys):
     _autorais()
     _produto_do_link(monkeypatch, VESTIDO)
     avisos = _avisos(monkeypatch)
-    errada = Aparelho(tela=_tela_final("Fibra Proteína Cabelo Cacheado Luxo"))
+    errada = ComAReutilizacao(_tela_final("Fibra Proteína Cabelo Cacheado Luxo"))
     assert not ps.explorar("postar", errada)
     assert errada.toques == [] and len(avisos) == 1
     # Fora da tela final (sem o btn_post), nem o texto "Postar" de outro botão serve.
     fora = Aparelho()
     assert not ps.explorar("postar", fora)
     assert fora.toques == [] and len(avisos) == 1
-    certa = Aparelho(tela=_tela_final(VESTIDO))
+    # Com o produto certo, o Postar só vem com a Permitir a reutilização desligada e conferida (P408 1).
+    certa = ComAReutilizacao(_tela_final(VESTIDO))
     assert ps.explorar("postar", certa)
-    assert certa.toques == [(630, 2302)]
+    assert certa.toques == [(977, 1160), (630, 2302)] and not certa.ligada
     saida = capsys.readouterr().out
     assert "nada postado" in saida and "Postar tocado" in saida
     assert "Vestido" not in saida and "Fibra" not in saida
+
+
+def test_postar_so_vai_com_a_reutilizacao_desligada_e_conferida(monkeypatch):
+    # Escolha do Rafael (P408 1, 18/12): sem a chave na tela, sem o print ou com ela ligada depois do toque, o Postar
+    # não é tocado.
+    _autorais()
+    _produto_do_link(monkeypatch, VESTIDO)
+    _avisos(monkeypatch)
+    video = {"produtos": [VESTIDO]}
+    ja_desligada = ComAReutilizacao(_tela_final(VESTIDO), ligada=False)
+    assert ps.postar(ja_desligada, video) == (True, "Postar tocado, com a tela final conferida")
+    assert ja_desligada.toques == [(630, 2302)]
+    nao_muda = ComAReutilizacao(_tela_final(VESTIDO), muda=False)
+    ok, motivo = ps.postar(nao_muda, video)
+    assert not ok and "não ficou desligada" in motivo and nao_muda.toques == [(977, 1160)]
+    sem_a_chave = Aparelho(tela=_tela_final(VESTIDO))
+    ok, motivo = ps.postar(sem_a_chave, video)
+    assert not ok and "não está na tela final" in motivo and sem_a_chave.toques == []
+    # As roladas atrás da linha voltam ao alto (3 para baixo e 3 para cima).
+    assert sum(1 for comando in sem_a_chave.comandos if comando[0] == "rolar") == 2 * ps.ROLAGENS_DO_ROTULO
+    sem_print = Aparelho(tela=ComAReutilizacao(_tela_final(VESTIDO)).tela)
+    ok, motivo = ps.postar(sem_print, video)
+    assert not ok and "print" in motivo and sem_print.toques == []
 
 
 def test_print_antes_de_postar_avisa_na_legenda(monkeypatch):

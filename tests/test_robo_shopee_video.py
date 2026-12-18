@@ -744,11 +744,44 @@ PRODUTO_NA_LISTA = _no(caixa=(0, 1060, 1080, 1330), filhos=(
     + _no(caixa=(840, 1225, 1010, 1290), filhos=_no("Adicionar", caixa=(850, 1235, 1000, 1280), clicavel=False))))
 
 
+# As chaves da tela final como no Motorola em 31/10: desenhos (View) sem clicável nem marcado no XML; ligada ou
+# desligada só se vê pela cor no print. A Permitir a reutilização abre ligada, e o robô a desliga em todo post
+# (P408 1).
+CHAVE_DO_REUSO = (917, 1126, 1038, 1194)
+
+
+def _chave_desenhada(ident, caixa):
+    x1, y1, x2, y2 = caixa
+    return (f'<node text="" resource-id="com.shopee.br.dfpluginshopee16:id/{ident}" class="android.view.View" '
+            f'checkable="false" checked="false" clickable="false" bounds="[{x1},{y1}][{x2},{y2}]"/>')
+
+
+def _linha_da_reutilizacao():
+    return [_no("Permitir a reutilização do conteúdo", ident="tv_allow_reuse", caixa=(42, 1111, 615, 1162),
+                clicavel=False),
+            _chave_desenhada("allow_reuse_toggle", CHAVE_DO_REUSO)]
+
+
+def _print_das_chaves(*chaves):
+    """O print da tela com as chaves desenhadas, (caixa, ligada): a trilha verde ligada, tudo cinza desligada."""
+    from PIL import Image, ImageDraw
+    imagem = Image.new("RGB", (1080, 2400), "white")
+    desenho = ImageDraw.Draw(imagem)
+    for caixa, ligada in chaves:
+        x1, y1, x2, y2 = caixa
+        altura = y2 - y1
+        desenho.rounded_rectangle(caixa, radius=altura // 2, fill=(20, 200, 60) if ligada else (226, 226, 226))
+        esquerda = x2 - altura if ligada else x1
+        desenho.ellipse((esquerda + 5, y1 + 5, esquerda + altura - 5, y2 - 5), fill="white")
+    return imagem
+
+
 def _tela_final(legenda="", produto=False):
     return [_no(legenda, "et_caption", (40, 300, 1040, 400)), _no("OK", "tv_right", (960, 150, 1060, 210)),
             _no("Adicionar produto", "ll_add_product_symbol", (600, 700, 860, 780)),
             _no("Rascunhos", "tv_drafts_box", (20, 2260, 220, 2360)), _no("Postar", "btn_post", (300, 2260, 960, 2360))
-            ] + ([_no(VESTIDO, "tv_product_title", (100, 820, 900, 880), clicavel=False)] if produto else [])
+            ] + _linha_da_reutilizacao() + (
+                [_no(VESTIDO, "tv_product_title", (100, 820, 900, 880), clicavel=False)] if produto else [])
 
 
 TELAS = {
@@ -814,6 +847,8 @@ class AppDeMentira:
         self.toques, self.teclas, self.comandos, self.enviados, self.prints = [], [], [], [], []
         self.clipboard, self.em_foco = None, False
         self.galeria = set()
+        # A Permitir a reutilização, que o app abre ligada (P408 1); reuso_muda=False: o toque não muda a chave.
+        self.reuso, self.reuso_muda = True, True
         # A curtida do produto fica na conta: a página completa aberta de novo mostra o coração cheio.
         self.curtido = False
 
@@ -832,6 +867,8 @@ class AppDeMentira:
         nomes = [nome for el in tocados for nome in (el["texto"], "@" + el["id"] if el["id"] else "") if nome]
         self.toques.append(next((n for n in nomes if n.startswith("@")), nomes[0]) if nomes else (x, y))
         self.em_foco = "@et_caption" in nomes
+        if "@allow_reuse_toggle" in nomes and self.atual in ("final", "final_editando") and self.reuso_muda:
+            self.reuso = not self.reuso
         for nome in nomes:
             if (self.atual, nome) in CAMINHO:
                 if nome == "Feito":
@@ -885,7 +922,13 @@ class AppDeMentira:
         self.enviados.append((origem, destino.rsplit("/", 1)[-1]))
         self.galeria.add(destino.rsplit("/", 1)[-1])
 
-    def screenshot(self, caminho):
+    def screenshot(self, caminho=None):
+        if caminho is None:
+            # O print sem arquivo (a imagem) só na tela final, com a cor da chave Permitir a reutilização; nas outras
+            # telas ele não vem.
+            if self.atual not in ("final", "final_editando"):
+                raise OSError("o print não veio")
+            return _print_das_chaves((CHAVE_DO_REUSO, self.reuso))
         self.prints.append(caminho)
         with open(caminho, "wb") as f:
             f.write(b"png")
@@ -4907,7 +4950,7 @@ class AppDoVerProdutos(AppDeMentira):
         return resposta
 
     def screenshot(self, caminho=None):
-        if caminho:
+        if caminho or self.atual in ("final", "final_editando"):
             return super().screenshot(caminho)
         # A página do produto: a foto no alto (de uma cor por produto) e a linha do preço embaixo.
         from PIL import Image
@@ -6856,23 +6899,13 @@ def test_rotulo_de_ia_embaixo_da_tela_e_achado_rolando_e_a_tela_volta_ao_alto():
     assert robo.passo_do_motivo(motivo) == "rótulo de IA"
 
 
-# As chaves da tela final como no Motorola em 31/10: desenhos (View) sem clicável nem marcado no
-# XML; ligada ou desligada só se vê pela cor no print (a de reutilização vem ligada).
-CHAVE_DO_REUSO = (917, 1126, 1038, 1194)
+# As outras chaves desenhadas da tela final (31/10), embaixo da Permitir a reutilização (CHAVE_DO_REUSO).
 CHAVE_DO_DISPOSITIVO = (917, 1288, 1038, 1356)
 CHAVE_DESENHADA = (917, 1495, 1038, 1563)
 
 
-def _chave_desenhada(ident, caixa):
-    x1, y1, x2, y2 = caixa
-    return (f'<node text="" resource-id="com.shopee.br.dfpluginshopee16:id/{ident}" class="android.view.View" '
-            f'checkable="false" checked="false" clickable="false" bounds="[{x1},{y1}][{x2},{y2}]"/>')
-
-
-def _linhas_das_chaves_desenhadas():
-    return [_no("Permitir a reutilização do conteúdo", ident="tv_allow_reuse", caixa=(42, 1111, 615, 1162),
-                clicavel=False),
-            _chave_desenhada("allow_reuse_toggle", CHAVE_DO_REUSO),
+def _linhas_das_chaves_desenhadas(com_a_reutilizacao=True):
+    return (_linha_da_reutilizacao() if com_a_reutilizacao else []) + [
             _no("Salvar no dispositivo", ident="tv_device_toggle", caixa=(42, 1288, 382, 1339), clicavel=False),
             _chave_desenhada("save_device_toggle", CHAVE_DO_DISPOSITIVO),
             _no(robo.ps.ROTULO_DE_IA, ident="tv_ai_generated_title", caixa=(42, 1434, 885, 1485), clicavel=False),
@@ -6887,7 +6920,9 @@ class ComRotuloDesenhado(ComRotuloDeIA):
 
     def _nos(self):
         nos = AppComQuadros._nos(self)
-        return nos + _linhas_das_chaves_desenhadas() if self.atual in ("final", "final_editando") else nos
+        if self.atual in ("final", "final_editando"):
+            return nos + _linhas_das_chaves_desenhadas(com_a_reutilizacao=False)
+        return nos
 
     def click(self, x, y):
         x1, y1, x2, y2 = CHAVE_DESENHADA
@@ -6900,16 +6935,8 @@ class ComRotuloDesenhado(ComRotuloDeIA):
     def screenshot(self, caminho=None):
         if caminho:
             return super().screenshot(caminho)
-        from PIL import Image, ImageDraw
-        imagem = Image.new("RGB", (1080, 2400), "white")
-        desenho = ImageDraw.Draw(imagem)
-        for caixa, ligada in ((CHAVE_DO_REUSO, True), (CHAVE_DO_DISPOSITIVO, False), (CHAVE_DESENHADA, self.rotulo)):
-            x1, y1, x2, y2 = caixa
-            altura = y2 - y1
-            desenho.rounded_rectangle(caixa, radius=altura // 2, fill=(20, 200, 60) if ligada else (226, 226, 226))
-            esquerda = x2 - altura if ligada else x1
-            desenho.ellipse((esquerda + 5, y1 + 5, esquerda + altura - 5, y2 - 5), fill="white")
-        return imagem
+        return _print_das_chaves((CHAVE_DO_REUSO, self.reuso), (CHAVE_DO_DISPOSITIVO, False),
+                                 (CHAVE_DESENHADA, self.rotulo))
 
 
 def test_chave_desenhada_do_rotulo_de_ia_e_lida_pela_cor_do_print():
@@ -6975,6 +7002,141 @@ def test_aprovado_com_rotulo_de_ia_confere_a_chave_antes_de_postar(monkeypatch, 
     app.legenda, app.com_produto = TITULO, True
     assert robo.rodada(d=app, agora=momento("2026-10-23 19:30")) == "rascunho aprovado postado"
     assert app.rotulo and app.toques.index("rotulo_ia") < app.toques.index("@btn_post")
+
+
+class ReusoEmbaixo(AppComQuadros):
+    """Como no Motorola com produtos anexados: a linha da Permitir a reutilização só aparece depois de rolar."""
+
+    def __init__(self):
+        super().__init__()
+        self.descida = 0
+
+    def _nos(self):
+        nos = super()._nos()
+        if self.descida or self.atual not in ("final", "final_editando"):
+            return nos
+        return [n for n in nos if n not in _linha_da_reutilizacao()]
+
+    def swipe(self, x1, y1, x2, y2, duracao):
+        self.toques.append("rolar" if y1 > y2 else "subir")
+        self.descida += 1 if y1 > y2 else -1
+
+
+class PrintsAnotados(AppDeMentira):
+    """Anota como estava a Permitir a reutilização em cada print guardado em arquivo."""
+
+    def __init__(self):
+        super().__init__()
+        self.reuso_nos_prints = {}
+
+    def screenshot(self, caminho=None):
+        if caminho:
+            self.reuso_nos_prints[caminho] = self.reuso
+        return super().screenshot(caminho)
+
+
+def test_rascunho_sai_com_a_reutilizacao_desligada_antes_do_print(monkeypatch, avisos):
+    # Escolha do Rafael (P408 1, 18/12): o app abre a Permitir a reutilização ligada, e com ela outras pessoas podem
+    # reutilizar o vídeo dele. O robô a desliga em todo post e confere pela cor que ficou desligada antes do print e
+    # do Rascunhos: o Rafael vê no print a chave como vai ao ar.
+    _fonte(monkeypatch)
+    ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
+    app = PrintsAnotados()
+    assert robo.rodada(d=app, agora=momento("2026-10-22 23:59")) == "rascunho salvo"
+    assert app.reuso is False and app.toques.count("@allow_reuse_toggle") == 1
+    assert app.toques.index("@allow_reuse_toggle") < app.toques.index("@tv_drafts_box")
+    assert app.reuso_nos_prints[robo.esperando_aprovacao()[0]["print"]] is False
+
+
+def test_aprovado_vai_ao_ar_com_a_reutilizacao_desligada(monkeypatch, avisos, caminho_do_rascunho):
+    # O rascunho reaberto para o post não diz se guardou a chave: o Postar só é tocado com ela desligada e conferida.
+    ident = _aprovado(monkeypatch)
+    app = AppComQuadros()
+    app.legenda, app.com_produto = TITULO, True
+    assert robo.rodada(d=app, agora=momento("2026-10-22 23:59")) == "rascunho aprovado postado"
+    assert app.reuso is False and app.toques.index("@allow_reuse_toggle") < app.toques.index("@btn_post")
+    assert robo.pegar(ident)["estado"] == "postado"
+
+
+def test_reutilizacao_que_nao_desliga_nao_salva_o_rascunho(monkeypatch, avisos):
+    # A chave que não muda com o toque: nada é salvo, e o vídeo não fica de lado (o problema é da tela, não dele).
+    _fonte(monkeypatch)
+    ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
+    app = AppDeMentira()
+    app.reuso_muda = False
+    robo.rodada(d=app, agora=momento("2026-10-22 23:59"))
+    assert "@tv_drafts_box" not in app.toques and app.reuso and robo.esperando_aprovacao() == []
+    assert consultar("SELECT resultado, passo FROM shopee_video_tentativas WHERE acao = 'rascunho'") == (
+        "parou", "chave de reutilização")
+
+
+def test_reutilizacao_que_nao_desliga_nao_deixa_postar(monkeypatch, avisos, caminho_do_rascunho):
+    ident = _aprovado(monkeypatch)
+    app = AppComQuadros()
+    app.legenda, app.com_produto, app.reuso_muda = TITULO, True, False
+    robo.rodada(d=app, agora=momento("2026-10-22 23:59"))
+    assert "@btn_post" not in app.toques and app.reuso
+    rascunho = robo.pegar(ident)
+    assert rascunho["estado"] == "aprovado" and rascunho["falhas_ao_postar"] == "1"
+    assert robo.passo_do_motivo(rascunho["motivo"]) == "chave de reutilização"
+
+
+def test_reutilizacao_achada_rolando_e_sem_ela_ou_sem_o_print_nada_vai():
+    # Com produtos anexados, a linha pode ficar abaixo da tela: o robô rola até achar e volta ao alto.
+    app = ReusoEmbaixo()
+    app.atual = "final"
+    assert robo.ps.desligar_a_reutilizacao(app) == (True, "Permitir a reutilização desligada")
+    assert app.toques == ["rolar", "@allow_reuse_toggle", "subir"] and app.descida == 0 and app.reuso is False
+    # Já desligada, nada é tocado.
+    app = AppComQuadros()
+    app.atual, app.reuso = "final", False
+    assert robo.ps.desligar_a_reutilizacao(app) == (True, "Permitir a reutilização já desligada") and app.toques == []
+
+    class SoONome(ReusoEmbaixo):
+        def _nos(self):
+            return [n for n in AppComQuadros._nos(self) if "allow_reuse_toggle" not in n]
+
+    class SemALinha(ReusoEmbaixo):
+        def _nos(self):
+            return [n for n in AppComQuadros._nos(self) if n not in _linha_da_reutilizacao()]
+
+    # Sem a chave em lugar nenhum: rola o máximo, diz o que viu, volta ao alto e nada vai.
+    for classe, visto in ((SoONome, "a linha do nome está, mas a chave não"), (SemALinha, "nem a linha do nome")):
+        app = classe()
+        app.atual = "final"
+        ok, motivo = robo.ps.desligar_a_reutilizacao(app)
+        assert not ok and visto in motivo and f"{robo.ps.ROLAGENS_DO_ROTULO} rolada(s)" in motivo
+        assert app.toques == ["rolar"] * robo.ps.ROLAGENS_DO_ROTULO + ["subir"] * robo.ps.ROLAGENS_DO_ROTULO
+        assert robo.passo_do_motivo(motivo) == "chave de reutilização"
+
+    class SemPrint(AppComQuadros):
+        def screenshot(self, caminho=None):
+            if caminho:
+                return super().screenshot(caminho)
+            raise OSError("o print não veio")
+
+    # Sem o print não dá para saber se está desligada: nada vai, e nada é tocado.
+    app = SemPrint()
+    app.atual = "final"
+    ok, motivo = robo.ps.desligar_a_reutilizacao(app)
+    assert not ok and "print" in motivo and app.toques == [] and robo.passo_do_motivo(motivo) == "chave de reutilização"
+
+
+def test_chave_da_reutilizacao_pelo_id_ou_pela_linha_do_nome():
+    # Entre as chaves da tela final, a da reutilização é a dela, e a do Rótulo de IA continua a do rótulo.
+    lista = robo.ps.elementos(_xml(*_linhas_das_chaves_desenhadas()))
+    assert robo.ps.chave_da_reutilizacao(lista)["caixa"] == CHAVE_DO_REUSO
+    assert robo.ps.chave_do_rotulo_de_ia(lista)["id"] == "ai_generated_toggle"
+    # Sem o id (outra versão do app), a chave à direita da linha do nome, e não a do Salvar no dispositivo.
+    sem_id = [_no("Permitir a reutilização do conteúdo", caixa=(42, 1111, 615, 1162), clicavel=False),
+              '<node text="" class="android.widget.Switch" clickable="true" checked="true" '
+              'bounds="[917,1126][1038,1194]"/>',
+              _no("Salvar no dispositivo", caixa=(42, 1288, 382, 1339), clicavel=False),
+              '<node text="" class="android.widget.Switch" clickable="true" checked="false" '
+              'bounds="[917,1288][1038,1356]"/>']
+    chave = robo.ps.chave_da_reutilizacao(robo.ps.elementos(_xml(*sem_id)))
+    assert chave["caixa"] == CHAVE_DO_REUSO and chave["marcado"] is True
+    assert robo.ps.chave_da_reutilizacao(robo.ps.elementos(_xml(*_tela_final()[:5]))) is None
 
 
 class SaudeDevagar(AppDaSaude):
@@ -10592,6 +10754,8 @@ def _celular_do_refazer(monkeypatch, passos, anexados=None):
     monkeypatch.setattr(robo, "escrever_a_legenda", lambda d, titulo: passos.append(("título", titulo)))
     monkeypatch.setattr(robo.ps, "conferir_tela_final", lambda d, video: (True, "tela final confere"))
     monkeypatch.setattr(robo.ps, "ajustar_rotulo_de_ia", lambda d, ligado: (True, "rótulo"))
+    monkeypatch.setattr(robo.ps, "desligar_a_reutilizacao",
+                        lambda d: passos.append(("reutilização desligada",)) or (True, "desligada"))
     monkeypatch.setattr(robo, "tocar", lambda d, alvo, espera=0: passos.append(("tocar", alvo)))
     monkeypatch.setattr(robo, "tela", lambda d: "")
 
@@ -10633,10 +10797,12 @@ def test_o_rascunho_editado_e_refeito_no_app_e_so_depois_a_versao_de_antes_sai(m
     assert passos[1] == ("galeria", robo.nome_na_galeria(ident, 2)) == ("galeria", f"robo_shopee_video_{ident}_v2.mp4")
     # Todos os produtos, nenhum como "a mais": o que não anexa para tudo.
     assert passos[2] == ("anexar", [VESTIDO, mais[0]["nome"]], ())
-    assert passos[3] == ("título", TITULO) and passos[4] == ("tocar", "@tv_drafts_box")
+    # A Permitir a reutilização sai desligada antes do Rascunhos, como no rascunho novo (P408 1).
+    assert passos[3] == ("título", TITULO) and passos[4] == ("reutilização desligada",)
+    assert passos[5] == ("tocar", "@tv_drafts_box")
     # A versão de antes ganhou um registro recusado, no lugar dela na lista (o novo agora é o 1º), e saiu.
     antigo = [r for r in robo.listar("apagado") if r["versao_de"] == str(ident)][0]
-    assert passos[5] == ("apagar", antigo["id"], 2) and passos[-1] == ("descurtir", 2)
+    assert passos[6] == ("apagar", antigo["id"], 2) and passos[-1] == ("descurtir", 2)
     assert antigo["titulo"] == TITULO and antigo["produtos"] == [VESTIDO, mais[0]["nome"]]
     assert antigo["criado_em"] == "2026-10-22 09:00:00" and antigo["arquivo"].endswith(f"{ident}.mp4")
     refeito = robo.pegar(ident)

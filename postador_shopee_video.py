@@ -2181,15 +2181,18 @@ def chave_do_rotulo_de_ia(lista):
     e de Compartilhar ficam nas linhas de cima e de baixo). None sem a linha na tela.
     """
     nome = next((el for el in lista if _normal(el["texto"]).startswith(_normal(ROTULO_DE_IA))), None)
-    if not nome:
-        return None
+    return _chave_da_linha(lista, nome) if nome else None
+
+
+def _chave_da_linha(lista, nome):
+    """A chave à direita da linha desse nome (com a explicação que vier embaixo dele); None sem ela."""
     _x0, topo, _x1, base = nome["caixa"]
     direita = 0.7 * max(el["caixa"][2] for el in lista)
     candidatas = [el for el in lista if el is not nome and (el["clicavel"] or _e_chave(el))
                   and _centro(el)[0] >= direita and topo - 40 <= _centro(el)[1] <= base + 120]
     centro = (topo + base) / 2
-    # A chave de verdade é a desenhada do rótulo ou a de classe Switch; sem elas, o que aceita
-    # toque mais perto do nome.
+    # A chave de verdade é a desenhada ou a de classe Switch; sem elas, o que aceita toque mais
+    # perto do nome.
     return min(candidatas, key=lambda el: (not _e_chave(el), abs(_centro(el)[1] - centro)), default=None)
 
 
@@ -2221,7 +2224,7 @@ def chave_ligada(d, chave):
     try:
         return chave_colorida(d.screenshot().crop(chave["caixa"]))
     except Exception as e:
-        logging.getLogger(__name__).warning(f"⚠️ [Shopee Vídeo] O print da chave do Rótulo de IA não veio: {type(e).__name__}")
+        logging.getLogger(__name__).warning(f"⚠️ [Shopee Vídeo] O print da chave da tela final não veio: {type(e).__name__}")
         return None
 
 
@@ -2269,6 +2272,76 @@ def ajustar_rotulo_de_ia(d, ligado):
         if not depois or chave_ligada(d, depois) != ligado:
             return False, f"toquei no Rótulo de IA, mas ele não ficou {estado}"
         return True, f"Rótulo de IA {estado}"
+    finally:
+        for _ in range(rolagens):
+            rolar(d, para_cima=True)
+            time.sleep(SEGUNDOS_DEPOIS_DO_PASSO)
+
+
+# A chave Permitir a reutilização da tela final, que o app abre ligada: ligada, outras pessoas podem
+# reutilizar o vídeo do Rafael. O robô a desliga em todo post e confere pela cor no print que ela
+# ficou desligada antes de salvar o rascunho e antes do Postar; sem essa certeza, nada é salvo nem
+# postado (P408 1). Escolha do Rafael: DECISOES.md, Shopee Vídeo.
+NOME_DA_REUTILIZACAO = "Permitir a reutilização"
+LINHA_DA_REUTILIZACAO = "tv_allow_reuse"
+CHAVE_DA_REUTILIZACAO = "allow_reuse_toggle"
+
+
+def _e_nome_da_reutilizacao(el):
+    return el["id"] == LINHA_DA_REUTILIZACAO or _normal(el["texto"]).startswith(_normal(NOME_DA_REUTILIZACAO))
+
+
+def chave_da_reutilizacao(lista):
+    """
+    A chave Permitir a reutilização da tela final: a desenhada, pelo id dela, ou, sem o id, a chave
+    à direita da linha do nome, como a do Rótulo de IA. None sem ela na tela.
+    """
+    pelo_id = next((el for el in lista if el["id"] == CHAVE_DA_REUTILIZACAO), None)
+    if pelo_id:
+        return pelo_id
+    nome = next((el for el in lista if _e_nome_da_reutilizacao(el)), None)
+    return _chave_da_linha(lista, nome) if nome else None
+
+
+def desligar_a_reutilizacao(d):
+    """
+    Deixa a chave Permitir a reutilização desligada (o app abre com ela ligada): toca nela e confere
+    pela cor no print que ficou desligada. Sem a chave na tela, sem o print ou com ela ligada depois
+    do toque, devolve (False, motivo) e nada é salvo nem postado. A linha fica em cima da do Rótulo
+    de IA, que pode ficar embaixo dos produtos anexados: rola até achar e, no fim, volta ao alto,
+    como estava. Escolha do Rafael (P408 1): DECISOES.md, Shopee Vídeo.
+    """
+    rolagens = 0
+    try:
+        for rolagem in range(ROLAGENS_DO_ROTULO + 1):
+            tela = d.dump_hierarchy()
+            lista = elementos(tela)
+            chave = chave_da_reutilizacao(lista)
+            if chave or rolagem == ROLAGENS_DO_ROTULO:
+                break
+            rolar(d)
+            rolagens += 1
+            time.sleep(SEGUNDOS_DEPOIS_DO_PASSO)
+        if not chave:
+            chaves = sum(1 for el in lista if _e_chave(el))
+            linha = ("a linha do nome está, mas a chave não" if any(_e_nome_da_reutilizacao(el) for el in lista)
+                     else "nem a linha do nome")
+            return False, (f"a chave Permitir a reutilização não está na tela final ({linha}; {chaves} chave(s) "
+                           f"na tela; {rolagens} rolada(s)): nada salvo nem postado")
+        agora = chave_ligada(d, chave)
+        if agora is None:
+            return False, "o print da tela não veio para ver se a Permitir a reutilização está desligada: nada salvo nem postado"
+        if not agora:
+            return True, "Permitir a reutilização já desligada"
+        x, y = _centro(chave)
+        if proibido_no_ponto(tela, x, y):
+            return False, RECUSA
+        d.click(x, y)
+        time.sleep(SEGUNDOS_DEPOIS_DO_PASSO)
+        depois = chave_da_reutilizacao(elementos(d.dump_hierarchy()))
+        if not depois or chave_ligada(d, depois) is not False:
+            return False, "toquei na Permitir a reutilização, mas ela não ficou desligada: nada salvo nem postado"
+        return True, "Permitir a reutilização desligada"
     finally:
         for _ in range(rolagens):
             rolar(d, para_cima=True)
@@ -2740,6 +2813,13 @@ def postar(d, video):
     ok, resultado = conferir_tela_final(d, video)
     if not ok:
         return False, resultado
+    # Todo post vai com a Permitir a reutilização desligada e conferida (P408 1).
+    ok, resultado = desligar_a_reutilizacao(d)
+    if not ok:
+        return False, resultado
+    botoes = [el for el in elementos(d.dump_hierarchy()) if el["id"] == "btn_post"]
+    if len(botoes) != 1:
+        return False, "Postar não está na tela: nada postado"
     d.click(*_centro(botoes[0]))
     return True, "Postar tocado, com a tela final conferida"
 
