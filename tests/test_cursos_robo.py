@@ -1003,6 +1003,29 @@ def test_fim_da_aula_pela_sessao_de_midia():
     assert cursos_robo.OlhoNaAula().olhar(None, 10) is None
 
 
+def test_a_aula_curta_que_o_site_emenda_na_seguinte_acaba_no_fim_dela():
+    # Em 18/12/2026, a aula 54 do curso 2 (24 s na lista) gravou também a 55 inteira e o começo da 56: a volta de 24 s
+    # até o começo da seguinte não passava de VOLTA_DE_OUTRO. Com a duração da lista, o fim da curta é visto.
+    olho = cursos_robo.OlhoNaAula(duracao=24)
+    for segundos, posicao in ((3, 2), (9, 8), (15, 14), (21, 20), (24, 23)):
+        assert olho.olhar({"estado": "tocando", "posicao": posicao}, segundos) is None
+    assert olho.olhar({"estado": "tocando", "posicao": 1}, 27) == "outro vídeo começou"
+    # Sem a duração, como antes: a volta curta não é outro vídeo.
+    sem = cursos_robo.OlhoNaAula()
+    for segundos, posicao in ((3, 2), (24, 23)):
+        sem.olhar({"estado": "tocando", "posicao": posicao}, segundos)
+    assert sem.olhar({"estado": "tocando", "posicao": 1}, 27) is None
+    # Na aula longa, perto do fim, a volta pequena do carregamento não chega ao começo e não conta.
+    longa = cursos_robo.OlhoNaAula(duracao=120)
+    for segundos, posicao in ((3, 100), (9, 112)):
+        assert longa.olhar({"estado": "tocando", "posicao": posicao}, segundos) is None
+    assert longa.olhar({"estado": "tocando", "posicao": 104}, 12) is None
+    # Longe do fim, a volta até o começo só conta acima de VOLTA_DE_OUTRO, como antes.
+    meio = cursos_robo.OlhoNaAula(duracao=600)
+    assert meio.olhar({"estado": "tocando", "posicao": 20}, 20) is None
+    assert meio.olhar({"estado": "tocando", "posicao": 3}, 23) is None
+
+
 def _sessao_do_chrome(estado, posicao_s):
     """O dumpsys media_session com só a aula no Chrome, nesse estado (3 tocando, 2 pausada, 6 carregando)."""
     return ("MEDIA SESSION SERVICE (dumpsys media_session)\nSessions Stack - have 1 sessions:\n"
