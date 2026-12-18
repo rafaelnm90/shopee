@@ -33,6 +33,7 @@ import faxina_viral  # vídeos que já não servem saem do Acervo Viral
 import registro_admins  # quem administra os grupos e canais do Rafael, conferido todo dia
 import registro_processos  # cada processo, 3 dias, para o checkup do dia
 import moderacao_publico  # a verificação semanal das mensagens do Grupo Público
+import conta_reserva  # a conta nova do Rafael se a principal for banida (P412 e P413)
 
 # Importar fuso já trava o processo no horário de Brasília.
 from fuso import configurar_logs
@@ -636,6 +637,12 @@ async def main():
     # Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
     scheduler.add_job(moderacao_publico.conferir_semana, 'cron', day_of_week=moderacao_publico.DIA_DA_SEMANA,
                       hour=moderacao_publico.HORA[0], minute=moderacao_publico.HORA[1], args=[client])
+
+    # A conta nova do Rafael se esta for banida (P412 e P413): o preparo (o bot e a conta do Espião com o poder
+    # de pôr administradores nos canais e grupos dela) e a conferência da sessão, que marca o banimento.
+    # Decisão do Rafael: DECISOES.md, Monitor, deploy e servidor.
+    asyncio.create_task(conta_reserva.loop_do_preparo(client))
+    asyncio.create_task(conta_reserva.loop_da_sessao(client))
     
     scheduler.start()
     logger.info("🤖 Sistema automático rodando. Pressione Ctrl+C para parar.")

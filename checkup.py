@@ -44,6 +44,7 @@ import apelacoes_shopee_video
 import backup_dados
 import casos_robo
 import celular_robo
+import conta_reserva
 import cursos_robo
 import db
 import inventario
@@ -503,6 +504,7 @@ SEM_META = {
     ("bot_mestre", "lembrete de pergunta do Claude"), ("bot_mestre", "lembrete de informação do Claude"),
     ("bot_mestre", "link da isca pedido pelo Claude"),
     ("bot_mestre", "pausa automática"),
+    ("conta_nova", "conta nova: "), ("divulgacao", "conta nova: "), ("espiao", "conta nova: "),
     ("carrosseis", "carrossel: "),
     ("curso", "aula do curso"), ("curso", "noite do curso"), ("curso", "tela do celular"),
     ("curso", "ajudante do curso"), ("curso", "celular no curso"), ("curso", "Chrome do celular"),
@@ -2565,6 +2567,25 @@ def _da_rota_sem_permissao(ponto, rota):
     return bool(do_banco) and int(do_banco.group(1)) == desistencias
 
 
+def pontos_da_conta_nova():
+    """
+    A conta nova se a principal for banida (P412 e P413, conta_reserva): a marca do banimento e o preparo que
+    não ficou certo, só com estados e números. (linhas da seção, pontos de atenção).
+    """
+    linha, problema = conta_reserva.resumo_do_preparo()
+    marcas = conta_reserva.banida()
+    linhas = [f"Preparo: {linha}",
+              "Conta principal: " + ("banida (marcada por " + ", ".join(f"{por} desde {quando}" for por, quando
+                                                                      in sorted(marcas.items())) + ")"
+                                     if marcas else "de pé")]
+    pontos = []
+    if marcas:
+        pontos.append("conta principal do Rafael banida (marcada por " + ", ".join(sorted(marcas)) + ")")
+    if problema:
+        pontos.append(f"conta nova: o preparo não ficou certo ({problema})")
+    return linhas, pontos
+
+
 def separar_o_que_espera_o_rafael(pontos, processos):
     """(pontos de atenção, [(ponto, o que ele precisa fazer)]) — os que esperam o Rafael à parte."""
     esperando, ficam = [], []
@@ -3068,6 +3089,10 @@ def main():
                                              rotinas_hoje, divulgacao, captura, repetidos, publico, interacoes,
                                              metas_do_dia(processos), sobre)
     pontos += alarmes_das_metades(agora)
+    print("\n== Conta nova se a principal cair (P413)")
+    linhas_da_conta, pontos_da_conta = pontos_da_conta_nova()
+    print("\n".join(linhas_da_conta))
+    pontos += pontos_da_conta
     pontos, esperando = separar_o_que_espera_o_rafael(pontos, processos)
     marcas, resolvidos = lembrar_pontos(pontos, agora)
     # O que passou a esperar o Rafael não saiu "resolvido": só mudou de lista.
