@@ -1797,7 +1797,8 @@ class SiteDoCurso(CelularDoVolume):
                  sem_a_copia=False, app_do_telegram=False, carregando=0, avisos_no_link=None, mapa_no_link=None,
                  link_sem_nos=False, telas_do_documento=3, pergunta_do_pdf=False, sempre_abrir=False,
                  abre_o_pdf=True, caixa_teimosa=False, link_baixa=False, folha_no_link=False, baixar_de_novo=False,
-                 propaganda_na_foto=None, link_baixa_vazio=False, **opcoes):
+                 propaganda_na_foto=None, link_baixa_vazio=False, marca_na_busca=False, sem_webview_no_link=0,
+                 **opcoes):
         super().__init__(**opcoes)
         # A propaganda do app que só a foto mostra (propaganda_na_foto, 12/12/2026: a do site de mapas mentais da aula
         # 325 do curso 7), por cima da página do link: nenhum nó dela na leitura da tela; "continuar": o toque no
@@ -1814,6 +1815,10 @@ class SiteDoCurso(CelularDoVolume):
         # O link que o robô tomou por um download sem que nada chegasse (link_baixa_vazio, 16/12/2026): um arquivo
         # oculto de 0 KB na pasta Download, que nunca termina, e o Chrome sem a página na frente.
         self.link_baixa_vazio = link_baixa_vazio
+        # O find da pasta Download que dá a própria marca como mais nova que ela mesma (marca_na_busca, como no celular
+        # em 18/12/2026: o arquivo oculto, vazio e sem extensão), e a página do link que ainda carrega, sem o WebView,
+        # nas primeiras sem_webview_no_link leituras (a página de login da aula 55 do curso 2, só com a barra).
+        self.marca_na_busca, self.sem_webview_no_link, self.leituras_sem_webview = marca_na_busca, sem_webview_no_link, 0
         self.folha_no_link, self.folha_aberta = folha_no_link, False
         self.baixar_de_novo, self.pergunta_de_novo, self.botoes_de_novo = baixar_de_novo, False, []
         # A janela "Abrir PDF?" do Chrome (30/11/2026) depois do Baixar do documento, por cima da página, com a caixa do
@@ -1980,6 +1985,11 @@ class SiteDoCurso(CelularDoVolume):
 
     def _tela_da_pagina_do_link(self):
         barra = self.pagina_do_link.removeprefix("https://")
+        if self.leituras_sem_webview:
+            self.leituras_sem_webview -= 1
+            return ('<hierarchy rotation="0">' + BARRA_DE_STATUS + '<node class="android.widget.EditText" '
+                    f'resource-id="com.android.chrome:id/url_bar" clickable="true" text="{barra}" content-desc="" '
+                    'bounds="[211,120][691,267]" /></hierarchy>')
         partes = (["Página do link", "Texto do começo da página"] if self.tela_do_link == 0
                   else ["Texto do fim da página", "Rodapé da página"])
         if self.leituras_carregando:
@@ -2380,7 +2390,7 @@ class SiteDoCurso(CelularDoVolume):
             else:
                 self.folha_aberta = self.folha_no_link
                 self.na_frente, self.pagina_do_link, self.tela_do_link = CHROME, endereco, 0
-                self.leituras_carregando = self.carregando
+                self.leituras_carregando, self.leituras_sem_webview = self.carregando, self.sem_webview_no_link
                 self.propaganda_aberta = bool(self.propaganda_na_foto)
                 self.avisos_abertos = set(AVISOS_DO_LINK.get(self.avisos_no_link, ()))
                 self.no_documento = "docs.google.com/document/" in endereco
@@ -2413,7 +2423,8 @@ class SiteDoCurso(CelularDoVolume):
         if partes[:1] == ["touch"]:
             self.marcado = True
         if partes[:2] == ["find", cursos_robo.PASTA_DOS_BAIXADOS] and self.marcado:
-            saida = "".join(f"1700000100 {tamanho} {caminho}\n" for caminho, tamanho in self.baixados)
+            marca = [(cursos_robo.MARCA_DO_CURSO, 0)] if self.marca_na_busca else []
+            saida = "".join(f"1700000100 {tamanho} {caminho}\n" for caminho, tamanho in marca + self.baixados)
             self.comandos.append(partes)
             return types.SimpleNamespace(output=saida, exit_code=0)
         if partes[:2] == ["rm", "-f"]:
@@ -3455,6 +3466,28 @@ def test_o_link_tomado_por_download_sem_nada_chegar_anota_o_que_estava_na_pasta_
     # Nada do nome do arquivo vai à aula.
     assert "pagina.bin" not in resumo and "pagina.bin" not in json.dumps(link)
 
+
+
+def test_a_pagina_do_link_que_ainda_carrega_nao_vira_download_pela_propria_marca(bm, monkeypatch, tmp_path):
+    # Em 18/12/2026, o link das configurações da conta de afiliada (aula 55 do curso 2) levou à página de login, que
+    # ainda carregava, sem o WebView, e o find da pasta Download deu a própria marca (oculta, vazia e sem extensão)
+    # como mais nova que ela mesma: o link ficou como "só baixou um arquivo, de 0 KB", sem a página lida. A marca fica
+    # de fora, e a página é lida depois de carregar.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, marca_na_busca=True, sem_webview_no_link=3)
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    pasta, link, texto = _o_link_da_aula(tmp_path)
+    assert ok and site.toques_fora == [] and site.na_frente == CHROME
+    assert (link["baixou"], link["voltou"], link["problema"]) == (False, True, "")
+    assert link["telas"] >= 1 and "Texto do começo da página" in texto
+    assert "arquivos_vistos" not in link and "link_01_frente.jpg" not in os.listdir(pasta)
+    assert cursos_robo.SO_BAIXOU not in texto
+    # O arquivo que chega de verdade continua contando, com a marca na mesma busca.
+    celular = CelularDosBaixados([[(1700000100, 0, cursos_robo.MARCA_DO_CURSO),
+                                   (1700000200, 10, "/sdcard/Download/.pending-1700-Outro.pdf")]])
+    assert cursos_robo.formas_dos_arquivos(cursos_robo._arquivos_depois_da_marca(celular)) == [
+        {"bytes": 10, "oculto": True, "parcial": False, "extensao": ".pdf"}]
+    assert not cursos_robo.baixando_depois_da_marca(CelularDosBaixados([[(1700000100, 0, cursos_robo.MARCA_DO_CURSO)]]))
 
 def test_as_formas_dos_arquivos_da_pasta_download_sao_so_numeros_e_formas():
     achados = [(1700000100, 0, "/sdcard/Download/.pending-1700-Nome do site.pdf"),
