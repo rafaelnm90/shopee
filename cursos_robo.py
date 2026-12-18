@@ -3640,13 +3640,19 @@ def marcar_antes_de_baixar(d):
 
 
 def _arquivos_depois_da_marca(d):
-    """Os arquivos da pasta Download mais novos que a marca, inteiros ou ainda sendo gravados: [(hora, bytes, caminho)]."""
+    """
+    Os arquivos da pasta Download mais novos que a marca, inteiros ou ainda sendo gravados: [(hora, bytes, caminho)].
+    A própria marca fica de fora: no celular, o find a dá como mais nova que ela mesma (o arquivo oculto, vazio e sem
+    extensão das aulas 44, 51 e 55 do curso 2, em 18/12/2026), e a página do link que ainda carregava, sem o WebView,
+    virava um download de 0 KB.
+    """
     comando = ["find", PASTA_DOS_BAIXADOS, "-maxdepth", "1", "-type", "f", "-newer", MARCA_DO_CURSO,
                "-exec", "stat", "-c", "%Y %s %n", "{}", "+"]
     achados = []
     for linha in _saida(d, comando).splitlines():
         partes = linha.strip().split(" ", 2)
-        if len(partes) == 3 and partes[0].isdigit() and partes[1].isdigit():
+        if (len(partes) == 3 and partes[0].isdigit() and partes[1].isdigit()
+                and os.path.basename(partes[2]) != os.path.basename(MARCA_DO_CURSO)):
             achados.append((int(partes[0]), int(partes[1]), partes[2]))
     return achados
 
