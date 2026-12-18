@@ -6891,13 +6891,26 @@ class GravacaoEmFundo:
 PARADO_NO_FIM = 15
 CARREGANDO_DEMAIS = 120
 VOLTA_DE_OUTRO = 30
+# A aula curta (mais curta que VOLTA_DE_OUTRO) que o site emenda na seguinte: com a duração da lista, o vídeo que, perto
+# do fim dela (FOLGA_DO_FIM), volta mais que VOLTA_PERTO_DO_FIM s até o começo (até COMECO_DE_OUTRO s) também é outro.
+# Em 18/12/2026, a aula 54 do curso 2 (24 s) gravou também a 55 inteira e o começo da 56 (457 s). A volta pequena da
+# sessão de mídia no meio do vídeo (o carregamento) não chega ao começo e não conta.
+VOLTA_PERTO_DO_FIM = 5
+COMECO_DE_OUTRO = 10
 
 
 class OlhoNaAula:
     """O que a gravação vê do vídeo da aula, olhada a olhada: quanto já tocou e se ele acabou."""
 
-    def __init__(self):
+    def __init__(self, duracao=None):
         self.tocou, self.maior, self.parado_desde, self.primeira = False, 0, None, None
+        self.duracao = duracao
+
+    def _outro_video(self, posicao):
+        """O vídeo voltou ao começo de outro: mais que VOLTA_DE_OUTRO s, ou, perto do fim da aula, até o começo."""
+        volta = self.maior - posicao
+        perto_do_fim = bool(self.duracao) and self.maior + FOLGA_DO_FIM >= self.duracao
+        return volta > VOLTA_DE_OUTRO or (perto_do_fim and volta > VOLTA_PERTO_DO_FIM and posicao <= COMECO_DE_OUTRO)
 
     def olhar(self, midia, segundos):
         """
@@ -6905,7 +6918,7 @@ class OlhoNaAula:
         motivo fixo do fim ("o vídeo parou", "carregando demais", "outro vídeo começou").
         """
         if midia and midia["estado"] == "tocando":
-            if self.tocou and midia["posicao"] + VOLTA_DE_OUTRO < self.maior:
+            if self.tocou and self._outro_video(midia["posicao"]):
                 return "outro vídeo começou"
             if self.primeira is None:
                 self.primeira = midia["posicao"]
@@ -7116,7 +7129,7 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
             if not tocar(d):
                 return True, False, NAO_TOCOU
         anotar_o_player(d, destino, deitada)
-        olho, comeco, comeco_conferido, reiniciada = OlhoNaAula(), relogio(), False, False
+        olho, comeco, comeco_conferido, reiniciada = OlhoNaAula(duracao), relogio(), False, False
         while True:
             pausa(OLHADA_DA_AULA)
             anotar_o_sinal()
@@ -7145,7 +7158,7 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                     aberta_em = relogio()
                     if not tocar(d):
                         return True, False, NAO_TOCOU
-                    olho, comeco, comeco_conferido = OlhoNaAula(), relogio(), False
+                    olho, comeco, comeco_conferido = OlhoNaAula(duracao), relogio(), False
                     continue
             if not fim and duracao and relogio() - comeco > duracao + FOLGA_DA_DURACAO:
                 # O fim que a sessão de mídia não mostrou: inteira com o vídeo lido até o fim, pela metade sem ele.
