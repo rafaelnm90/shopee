@@ -1494,6 +1494,7 @@ PASSOS = (
     ("comentário não apareceu", "conferir o comentário"),
     ("coração do vídeo do feed", "curtir no feed"),
     ("Centro do criador", "achar a Saúde no Centro do criador"),
+    ("Permitir a reutilização", "chave de reutilização"),
     ("Rótulo de IA", "rótulo de IA"),
     ("Saúde do Vídeo não abriu", "abrir a Saúde do Vídeo"),
     ("sem o número do Ponto", "ler os pontos de penalidade"),
@@ -8319,7 +8320,9 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
                                                                       for i in no_post]),
                   outra_cor=[n for n, i in enumerate(no_post, 1) if nomes[i] in de_outra_cor],
                   recusadas=guardar_recusados(ident, recusados), **a_mais_do_ver)
-    # Antes do print: o Rafael vê no print a chave como vai ao ar.
+    # Antes do print: o Rafael vê no print as chaves como vão ao ar, a Permitir a reutilização
+    # desligada (P408 1) e o Rótulo de IA pela IA (P8).
+    _conferir(ps.desligar_a_reutilizacao(d), do_video=False)
     _conferir(ps.ajustar_rotulo_de_ia(d, bool(rotulo_ia)))
 
     print_tela = os.path.join(PASTA_RASCUNHOS, f"{ident}.png")
@@ -9167,6 +9170,7 @@ def publicar(d, rascunho, agora=None):
         tirar_os_marcados(d, rascunho)
         _conferir(ps.conferir_tela_final(d, video_do_rascunho(no_post)), do_video=False)
     _conferir(ps.ajustar_rotulo_de_ia(d, bool(rascunho.get("rotulo_ia"))), do_video=False)
+    # O ps.postar desliga a Permitir a reutilização e confere antes do toque (P408 1).
     _conferir(ps.postar(d, video_do_rascunho(no_post)), do_video=False)
     pausa(15)
     atualizar(rascunho["id"], estado="postado", postado_em=_momento(agora),
@@ -11251,6 +11255,7 @@ def refazer_no_app(d, rascunho, agora=None):
             raise Parada(f"o rascunho novo ficou com {len(no_post)} de {len(nomes)} produto(s)")
         escrever_a_legenda(d, rascunho["titulo"])
         _conferir(ps.conferir_tela_final(d, dict(video_do_rascunho(rascunho), produtos=anexados)))
+        _conferir(ps.desligar_a_reutilizacao(d), do_video=False)
         _conferir(ps.ajustar_rotulo_de_ia(d, bool(rascunho.get("rotulo_ia"))))
         print_tela = os.path.join(PASTA_RASCUNHOS, f"{rascunho['id']}_nova_{versao}.png")
         d.screenshot(print_tela)

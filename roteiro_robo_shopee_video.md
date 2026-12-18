@@ -446,10 +446,15 @@ sabe do app, o que falta mapear e como o robô trabalha. As decisões ficam no
      `checked` sempre falsos: ligada, a trilha é verde e a bolinha branca fica à direita;
      desligada, tudo cinza. O robô acha a do rótulo pelo id e lê ligada ou desligada pela
      cor no print (`chave_colorida`); a Permitir a reutilização abre ligada, as outras duas
-     desligadas.
-     Com produto anexado, a linha pode ficar abaixo da tela (24/10/2026, de madrugada, o
-     rascunho parou sem achá-la): o robô rola até 3 vezes atrás dela e depois volta ao
-     alto; sem achar, o motivo diz se a linha do nome estava e quantas chaves viu;
+     desligadas. Desde a P408 1 (17/12/2026), o robô desliga a Permitir a reutilização em
+     todo post (`desligar_a_reutilizacao`: pelo id `allow_reuse_toggle` ou, sem ele, pela
+     chave à direita da linha do nome) e confere pela cor que ela ficou desligada, antes do
+     print e do Rascunhos e de novo antes do Postar; sem essa certeza, nada é salvo nem
+     postado.
+     Com produto anexado, as linhas podem ficar abaixo da tela (24/10/2026, de madrugada, o
+     rascunho parou sem achar a do rótulo): o robô rola até 3 vezes atrás de cada uma e
+     depois volta ao alto; sem achar, o motivo diz se a linha do nome estava e quantas
+     chaves viu;
   6. **Rascunhos** salva (barra de progresso "carregando, aguarde") e volta para a aba
      Live e Vídeo, sem pedir confirmação.
 
