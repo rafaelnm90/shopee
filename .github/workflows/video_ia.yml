@@ -36,8 +36,9 @@ name: Vídeo de IA (Shopee Vídeo)
 # amostra, no modo Imagem do Flow, sem crédito, só no privado do Rafael (com o OK dele, P260 1, o vídeo de IA do dia já
 # começa por uma imagem assim).
 # "para-o-claude" põe nos casos os vídeos do Flow mais novos do servidor (a última amostra e os do teste), com a foto do
-# anúncio, sem o celular: o casos_robo.yml os leva cifrados ao Claude, que os edita com a skill de edição do curso
-# (pedido do Rafael de 19/12/2026). O log diz só quantos.
+# anúncio e, na amostra, a edição de hoje do robô (o Editor 2), sem o celular: o casos_robo.yml os leva cifrados ao
+# Claude, que os edita com a skill de edição do curso e manda as duas lado a lado (pedido do Rafael de 19/12/2026 e
+# P419 1). O log diz só quantos.
 #
 # O repositório é público, e os logs do Actions também: o video_ia.py e o flow_shopee_video.py
 # imprimem só nomes de modelo, estados e números; o produto, o pedido e o vídeo ficam no banco
