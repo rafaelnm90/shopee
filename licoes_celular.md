@@ -70,6 +70,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    tela passou a ver só a janela (o Baixar agora!, o "Não mostrar novamente" e o Close). A aula seguinte abriu, e a
    que não abriu volta na vez seguinte. **Regra:** as esperas da plataforma nova fecham essa janela pelo Close, nunca
    pelo Baixar agora!, e só a janela que tem o Baixar agora! (`fechar_da_janela_do_app`).
+17. **O produto sem o Assista.** No mapa de 19/12, os e-books da plataforma nova não têm o Assista: a página do
+   produto diz "Nenhum conteúdo existente" e mostra os módulos em cartões, e o cartão abre a página Conteúdos, com as
+   aulas numeradas. A página de um curso com o Assista também mostra os cartões, mais embaixo. **Regra:** a página é
+   reconhecida pelo conjunto (sem o Assista, com o aviso e os cartões), nunca por um sinal só, e a lista lida sem a
+   contagem do site é conferida pela numeração das linhas, de 1 ao fim.
 
 ## Erro no caminho
 

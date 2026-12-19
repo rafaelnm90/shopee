@@ -234,6 +234,59 @@ def aulas_na_tela(xml):
     return sorted(aulas, key=lambda a: a["centro"][1])
 
 
+# O produto sem o Assista (os e-books, mapa de 19/12/2026): a página dele diz NENHUM_CONTEUDO no lugar do Assista e
+# mostra os módulos em cartões (o nó com o id ID_DO_CARTAO, do tamanho do cartão tocável, que tem o nome do módulo na
+# descrição); o cartão abre a página Conteúdos do módulo, com a lista numerada das aulas (cada linha tocável com a
+# descrição "N título" e, embaixo do título, o rótulo do tipo, como no player: "Páginas" no documento).
+NENHUM_CONTEUDO = "Nenhum conteúdo existente"
+ID_DO_CARTAO = "publication-thumbnail"
+TITULO_DOS_CONTEUDOS = "Conteúdos"
+NUMERO_DA_LINHA = re.compile(r"(?P<numero>\d+)\s+\S")
+
+
+def so_com_os_cartoes(xml):
+    """A página do produto sem o Assista, com o NENHUM_CONTEUDO e os cartões dos módulos (os e-books)?"""
+    nos = cursos_robo._nos(xml)
+    return (not botao_com_texto(xml, ASSISTA) and bool(cartoes_na_tela(xml))
+            and any(no["texto"].strip() == NENHUM_CONTEUDO for no in nos))
+
+
+def cartoes_na_tela(xml):
+    """Os cartões dos módulos da página do produto à vista, na ordem da página: [{"nome", "caixa"}]."""
+    nos = cursos_robo._nos(xml)
+    cartoes = []
+    for marca in nos:
+        if marca["id"] != ID_DO_CARTAO:
+            continue
+        dono = next((no for no in nos if no["clicavel"] and no["caixa"] == marca["caixa"] and no["descricao"].strip()),
+                    None)
+        if dono and dono["descricao"].strip() not in [cartao["nome"] for cartao in cartoes]:
+            cartoes.append({"nome": dono["descricao"].strip(), "caixa": dono["caixa"]})
+    return sorted(cartoes, key=lambda cartao: (cartao["caixa"][1], cartao["caixa"][0]))
+
+
+def pagina_dos_conteudos(xml):
+    """A página Conteúdos de um módulo (o título dela e a escolha do módulo) na tela?"""
+    nos = cursos_robo._nos(xml)
+    return (any(no["classe"] == "TextView" and no["texto"].strip() == TITULO_DOS_CONTEUDOS for no in nos)
+            and any(no["classe"] == "Spinner" for no in nos))
+
+
+def linhas_dos_conteudos(xml):
+    """
+    As aulas da página Conteúdos à vista, cada uma com o número da linha dela (a linha tocável "N título" em volta do
+    título): [{"numero", "nome", "segundos", "tipo", "caixa"}], de cima para baixo; a aula sem o número fica de fora.
+    """
+    linhas = [(int(achado["numero"]), no["caixa"]) for no in cursos_robo._nos(xml)
+              for achado in [NUMERO_DA_LINHA.match(no["descricao"].strip())] if no["clicavel"] and achado]
+    aulas = []
+    for aula in aulas_na_tela(xml):
+        numero = next((numero for numero, caixa in linhas if _dentro(aula["centro"], caixa)), None)
+        if numero is not None:
+            aulas.append(dict(aula, numero=numero))
+    return aulas
+
+
 def _imagem_do_video(xml):
     """O nó da imagem do vídeo do player (caixa_do_video), ou None."""
     nos = cursos_robo._nos(xml)
@@ -448,6 +501,12 @@ def aula_por_gravar(pular=(), mapa=None):
     return None
 
 
+def tem_caminho(numero, indice, mapa=None):
+    """A aula do curso novo tem o caminho da gravação (o vídeo ou a publicação)? O documento ainda não tem."""
+    lista = cursos_robo.lista_do_curso(numero, mapa or cursos_robo.mapa_das_aulas())
+    return 0 < indice <= len(lista) and lista[indice - 1].get("tipo") in (VIDEO, PUBLICACAO)
+
+
 def curso_sem_preparo(mapa=None):
     """O porquê fixo de a vez parar nos cursos novos (o curso sem o produto ou sem a lista); "" sem isso."""
     mapa = mapa or cursos_robo.mapa_das_aulas()
@@ -598,6 +657,7 @@ SEM_A_PLATAFORMA = "a página da plataforma não abriu"
 SEM_AS_COMPRAS = "a lista de compras não abriu"
 SEM_O_PRODUTO = "o produto não apareceu na lista de compras"
 SEM_O_ASSISTA = "a página do produto não mostrou o Assista"
+SO_OS_CARTOES = "o produto sem o Assista, com os módulos em cartões"
 SEM_O_PLAYER = "a página do player não abriu"
 SEM_A_AULA_NA_LISTA = "a aula não apareceu na lista do player"
 OUTRA_AULA = "a página aberta não é a da aula da vez"
@@ -778,6 +838,8 @@ def abrir_o_player(d, numero, pausa):
         return porque
     for _ in range(ROLAGENS_DAS_COMPRAS):
         xml = d.dump_hierarchy()
+        if so_com_os_cartoes(xml):
+            return SO_OS_CARTOES
         ponto = botao_com_texto(xml, ASSISTA)
         alto, pe = _altura_util(xml)
         if ponto and alto <= ponto[1] <= pe and _tocar(d, xml, ponto):
@@ -914,6 +976,89 @@ def ler_a_lista(d, pausa):
                           "tipo": aula["tipo"]})
     if not lista:
         return [], "nenhuma aula na lista"
+    return lista, ""
+
+
+def _cartoes_do_produto(d, pausa):
+    """Os nomes dos cartões dos módulos da página do produto, na ordem, rolando do alto até o fim dela."""
+    if not subir_ao_alto(d, pausa):
+        return []
+    nomes, antes = [], None
+    for _ in range(ROLAGENS_DAS_COMPRAS):
+        xml = d.dump_hierarchy()
+        for cartao in cartoes_na_tela(xml):
+            if cartao["nome"] not in nomes:
+                nomes.append(cartao["nome"])
+        retrato = _retrato(xml)
+        if retrato == antes:
+            break
+        antes = retrato
+        _rolar(d, pausa)
+    return nomes
+
+
+def _abrir_o_cartao(d, pausa, nome):
+    """O cartão do módulo (o nome exato) tocado inteiro à vista, rolando do alto; True com a página Conteúdos dele."""
+    if not subir_ao_alto(d, pausa):
+        return False
+    for _ in range(ROLAGENS_DAS_COMPRAS):
+        xml = d.dump_hierarchy()
+        cartao = next((c for c in cartoes_na_tela(xml) if c["nome"] == nome and _linha_inteira(xml, c["caixa"])), None)
+        if cartao:
+            if not _tocar(d, xml, _centro(cartao["caixa"])):
+                return False
+            achado, _xml = _esperar(d, pausa, pagina_dos_conteudos)
+            return bool(achado)
+        _rolar(d, pausa)
+    return False
+
+
+def _ler_os_conteudos(d, pausa):
+    """
+    A página Conteúdos de um módulo lida do alto ao fim (a rolagem que não muda a tela): as aulas na ordem dos números
+    das linhas, só com a numeração seguida de 1 ao fim. (as aulas ou [], o porquê fixo).
+    """
+    por_numero, antes = {}, None
+    for _ in range(VOLTAS_DA_LISTA):
+        xml = d.dump_hierarchy()
+        for aula in linhas_dos_conteudos(xml):
+            por_numero.setdefault(aula["numero"], aula)
+        retrato = _retrato(xml)
+        if retrato == antes:
+            break
+        antes = retrato
+        _rolar(d, pausa)
+    else:
+        return [], LISTA_PELA_METADE
+    if not por_numero:
+        return [], "nenhuma aula na página Conteúdos"
+    if sorted(por_numero) != list(range(1, len(por_numero) + 1)):
+        return [], f"a numeração das aulas pulou ({len(por_numero)} lida(s) até a {max(por_numero)})"
+    return [por_numero[numero] for numero in sorted(por_numero)], ""
+
+
+def ler_a_lista_dos_cartoes(d, numero, pausa):
+    """
+    A lista do produto sem o Assista (os e-books, so_com_os_cartoes), com a página do produto na tela: os cartões dos
+    módulos, na ordem, cada um aberto (do 2º em diante, pela lista de compras e o produto de novo, como a vez abre) e a
+    página Conteúdos dele lida do alto ao fim. (a lista [{"modulo", "nome", "segundos", "tipo"}] ou [], o porquê fixo).
+    """
+    nomes = _cartoes_do_produto(d, pausa)
+    if not nomes:
+        return [], "o produto sem os cartões dos módulos"
+    lista = []
+    for indice, nome in enumerate(nomes, 1):
+        if indice > 1:
+            porque = abrir_as_compras(d, pausa) or abrir_o_produto(d, produto_do_curso(numero), pausa)
+            if porque:
+                return [], porque
+        if not _abrir_o_cartao(d, pausa, nome):
+            return [], f"o cartão do módulo {indice} não abriu"
+        aulas, porque = _ler_os_conteudos(d, pausa)
+        if not aulas:
+            return [], f"o módulo {indice}: {porque}"
+        lista += [{"modulo": nome, "nome": aula["nome"], "segundos": aula["segundos"], "tipo": aula["tipo"]}
+                  for aula in aulas]
     return lista, ""
 
 
@@ -1215,11 +1360,14 @@ def preparar_a_lista(d, numero, pausa):
     conteúdos dos módulos não é guardada). (True, a lista em números) ou (False, o porquê fixo).
     """
     porque = abrir_o_player(d, numero, pausa)
-    if porque:
+    if porque == SO_OS_CARTOES:
+        lista, porque = ler_a_lista_dos_cartoes(d, numero, pausa)
+    elif porque:
         return False, f"o player do curso {numero} não abriu ({porque})"
-    cursos_robo.pausar_o_que_toca(d, pausa)
-    lista, porque = ler_a_lista(d, pausa)
-    cursos_robo.pausar_o_que_toca(d, pausa)
+    else:
+        cursos_robo.pausar_o_que_toca(d, pausa)
+        lista, porque = ler_a_lista(d, pausa)
+        cursos_robo.pausar_o_que_toca(d, pausa)
     if not lista:
         return False, f"a lista do curso {numero} não foi lida ({porque})"
     fora = guardar_a_lista(numero, lista)
