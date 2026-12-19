@@ -55,6 +55,14 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
    deram −12,4 dB, abaixo do alvo; com o whoosh curto em 0,2 (uns 3 dB a mais), −9,3 dB. A medida depois do render é
    que decide: o mesmo volume soa diferente em cada vídeo.
 
+12. **O tratamento de voz da skill subiu a música do vídeo do Flow.** O som do Flow já vem misturado, o locutor com
+   a música. Passado pelo tratamento de voz da skill, a música das pausas subiu uns 12 dB e a fala só uns 5 dB, e a
+   troca de música que o Flow faz no corte das 5 s ficou alta e estranha (o tênis, 19/12; o Rafael não gostou, no
+   vídeo das 13:10). Corrigido trocando a entrada de voz da skill pelo som original do Flow, em mono, com um ganho
+   fixo até o volume de antes e só um limitador nos picos acima de −1,5 dBFS, e refazendo só o som. **Regra:** no
+   vídeo do Flow, e em qualquer som já misturado, nada de tratamento de voz: o som como veio, só o volume. Passar a
+   mono antes de medir (a mistura dos dois lados baixa uns 3 dB) e conferir a mediana dos efeitos depois (−8 a −10 dB).
+
 ## Conferências
 
 4. **A "borda escura" da conferência veio do original.** A varredura apontou 25 quadros (0,7 a 1,5 s) com a borda
