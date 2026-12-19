@@ -91,3 +91,66 @@ def test_outra_falha_no_envio_para_sem_cifrar_de_novo(arquivo, tmp_path):
     assert saida.returncode == 1
     assert "achou um falso segredo" not in saida.stdout
     assert "não foi a proteção de envio" in saida.stdout
+
+
+def _edicao_do_claude(acao, remoto, pasta):
+    """O workflow edicao_claude.yml do `git init -q ramo` em diante, com o servidor e o remoto falsos."""
+    fluxo = yaml.safe_load((RAIZ / ".github" / "workflows" / "edicao_claude.yml").read_text(encoding="utf-8"))
+    run = next(passo["run"] for trabalho in fluxo["jobs"].values() for passo in trabalho["steps"] if "run" in passo)
+    corpo = run[run.index("git init -q ramo"):]
+    linha_do_remoto = next(linha for linha in corpo.splitlines() if "git remote add origin" in linha)
+    corpo = corpo.replace(linha_do_remoto, 'git remote add origin "$REMOTO"')
+    return (f"set -euo pipefail\nACAO={acao}\nREMOTO='{remoto}'\n"
+            "servidor() {\n  case \"$1\" in\n"
+            "    contar) echo 2;;\n    faxina) echo 0;;\n"
+            "    cifrado*) echo \"gAAAAA$RANDOM$RANDOM$RANDOM\";;\n"
+            f"    'receber -') cat > '{pasta}/recebido'; "
+            "echo 'Editados recebidos: 1; recusados: 0; sem quem espere: 0.';;\n"
+            "  esac\n}\n" + corpo)
+
+
+def _pasta_nova(tmp_path, nome):
+    """Cada rodada do workflow numa máquina nova, como no GitHub."""
+    pasta = tmp_path / nome
+    pasta.mkdir()
+    return pasta
+
+
+def test_a_edicao_do_claude_vai_num_commit_so_e_volta_pela_entrada_do_servidor(tmp_path):
+    # P421 1: os vídeos que esperam a edição do Claude vão cifrados ao ramo videos-para-o-claude, num commit só, com o
+    # falso segredo cifrado de novo; os editados voltam pelo ramo videos-editados, entram no servidor pela entrada
+    # padrão, e o ramo sai.
+    remoto = _remoto(tmp_path, recusas=1)
+    saida = _rodar(tmp_path, _edicao_do_claude("exportar", remoto, tmp_path))
+    assert saida.returncode == 0, saida.stdout + saida.stderr
+    assert saida.stdout.count("achou um falso segredo no texto cifrado") == 1 and "✅" in saida.stdout
+    commits = subprocess.run(["git", "--git-dir", str(remoto), "rev-list", "--count", "videos-para-o-claude"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+    assert commits == "1"
+    arquivos = subprocess.run(["git", "--git-dir", str(remoto), "ls-tree", "--name-only", "videos-para-o-claude"],
+                              capture_output=True, text=True, check=True).stdout.split()
+    assert arquivos == ["README.md", "videos.zip.cifrado"]
+    # A volta: o Claude sobe o pacote ao ramo videos-editados (aqui, um clone local faz o papel dele).
+    clone = tmp_path / "claude"
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    (clone / "editados.zip.cifrado").write_text("gAAAAAeditados")
+    ambiente = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    for comando in (["checkout", "-q", "--orphan", "videos-editados"], ["add", "editados.zip.cifrado"],
+                    ["-c", "user.name=c", "-c", "user.email=c@c", "commit", "-q", "-m", "editados"],
+                    ["push", "-q", str(remoto), "videos-editados"]):
+        subprocess.run(["git", "-C", str(clone)] + comando, check=True, env=ambiente)
+    saida = _rodar(_pasta_nova(tmp_path, "receber"), _edicao_do_claude("receber", remoto, tmp_path))
+    assert saida.returncode == 0, saida.stdout + saida.stderr
+    assert "Editados recebidos: 1; recusados: 0; sem quem espere: 0." in saida.stdout
+    assert (tmp_path / "recebido").read_text().strip() == "gAAAAAeditados"
+    ramos = subprocess.run(["git", "--git-dir", str(remoto), "branch", "--list"], capture_output=True, text=True,
+                           check=True).stdout
+    assert "videos-editados" not in ramos and "videos-para-o-claude" in ramos
+    # Sem o ramo, nada a receber; o apagar tira o ramo de ida.
+    saida = _rodar(_pasta_nova(tmp_path, "receber_de_novo"), _edicao_do_claude("receber", remoto, tmp_path))
+    assert saida.returncode == 0 and "Nada para receber" in saida.stdout
+    saida = _rodar(_pasta_nova(tmp_path, "apagar"), _edicao_do_claude("apagar", remoto, tmp_path))
+    assert saida.returncode == 0 and "apagado" in saida.stdout
+    ramos = subprocess.run(["git", "--git-dir", str(remoto), "branch", "--list"], capture_output=True, text=True,
+                           check=True).stdout
+    assert "videos-para-o-claude" not in ramos

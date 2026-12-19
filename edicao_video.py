@@ -3907,6 +3907,8 @@ SEM_A_MINIATURA = ", sem a nossa miniatura"
 COM_A_MINIATURA_MENOR = ", com a miniatura menor"
 COM_A_MINIATURA_ALTERNADA = ", com a miniatura alternada"
 COM_AS_LEGENDAS_DA_FALA = ", com as legendas da fala"
+# O vídeo de IA com o corpo editado pelo Claude com a skill de edição do curso (P420 1 e P421 1: edicao_claude).
+COM_A_EDICAO_DO_CLAUDE = ", com a edição do Claude"
 # As escolhas do painel que mudam o vídeo (P192 1); SEM_A_MINIATURA continua no começo da desligada, para
 # quem procura por ele (o robô: a miniatura que troca).
 SEM_A_MINIATURA_PELO_PAINEL = SEM_A_MINIATURA + " (desligada no painel)"
@@ -3981,7 +3983,8 @@ def _avisado(avisos, com_capa, musica, miniatura, outras_fotos, escolhas, cor, p
 
 
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
-                       anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False):
+                       anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
+                       corpo_da_skill=None):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -4023,10 +4026,14 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     da fonte do rascunho do robô e o do Rafael no modo assistente, P390 1), a frase do começo vai na fórmula ("Achei
     na Shopee" ou "POV: você") num vídeo e na de hoje no seguinte, pela vez (tirar_a_vez_da_formula), e anotar
     recebe em "abertura" como ela saiu, só quando apareceu no vídeo (COM_A_FORMULA, FRASE_DE_HOJE ou "", fora da
-    medição); a vez da fórmula que não sai volta. Escolhas do Rafael: DECISOES.md, Shopee Vídeo.
+    medição); a vez da fórmula que não sai volta. Com o corpo_da_skill (o vídeo de IA editado pelo Claude com a skill
+    de edição do curso, P420 1 e P421 1: edicao_claude), a IA vê o vídeo como veio (video), e a edição vai no corpo,
+    que já tem a legenda e os textos da skill: por cima dele vão só a capa, a seta, a miniatura e a chamada do fim,
+    sem a legenda da fala, a frase do começo e a música de fundo; o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️
+    refaz do mesmo jeito ("da_skill" no que ele guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo.
     """
     escolhas = escolhas_certas(escolhas_do_painel() if escolhas is None else escolhas)
-    if musica_no_lugar:
+    if musica_no_lugar or corpo_da_skill:
         escolhas = dict(escolhas, legenda=False)
     lado = escolhas["miniatura"]
     if not foto:
@@ -4044,8 +4051,10 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # A música de fundo no vídeo sem som (P55) e no de som baixo demais em que ninguém fala (P237 1): a fala que a IA
     # ouviu evita perguntar ao reconhecimento de voz.
     som = {}
-    musica_da_vez = musicas_de_fundo(video, ouviu_fala=bool(textos.get("legendas") or textos.get("falas")),
-                                     anotar=som, escolhida=textos.get("musica"), forcar=musica_no_lugar)[0]
+    # O corpo da skill vai com o som que o Claude deixou (o do Flow como veio, lição 12 do licoes_edicao.md).
+    musica_da_vez = None if corpo_da_skill else musicas_de_fundo(
+        video, ouviu_fala=bool(textos.get("legendas") or textos.get("falas")), anotar=som,
+        escolhida=textos.get("musica"), forcar=musica_no_lugar)[0]
     musica = _caminho(musica_da_vez)
     # A cor do produto no lugar do laranja e do preto (P159 2); o registro conta cada uma.
     cor = cor_do_produto(textos.get("cor"))
@@ -4129,6 +4138,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                                      por_que_a_miniatura(textos, canto)
                                      + (f"; {textos['outro_canto']}" if textos.get("outro_canto") else ""))
     avisado = _avisado(avisos, bool(capa), musica, miniatura, outras_fotos, escolhas, cor, lado)
+    if corpo_da_skill:
+        avisado += COM_A_EDICAO_DO_CLAUDE
     # O alto dos textos em cada momento é conferido nos quadros, com o retângulo do texto daquele momento desenhado
     # (conferir_o_alto), também onde a 1ª resposta da IA o deu como livre; o registro conta o que a 2ª pergunta viu
     # e em quantos momentos ela discordou da 1ª. O Editar ✏️ guarda os lugares já conferidos.
@@ -4153,15 +4164,19 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         anotar["refazer"] = {"textos": textos_para_guardar(textos), "frase": frase if capa else "",
                              "musica": musica_da_vez[0] if musica_da_vez else "", "avisos": bool(avisos),
                              "rotulo_de_ia": bool(rotulo_de_ia), "escolhas": escolhas,
-                             "segundos_da_foto": SEGUNDOS_DA_FOTO}
-    if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR:
+                             "segundos_da_foto": SEGUNDOS_DA_FOTO, **({"da_skill": True} if corpo_da_skill else {})}
+    if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR and not corpo_da_skill:
         # Quantos vídeos abrem com a frase do começo e quantos com o nome no lugar dela (P343 2).
         registro_processos.registrar("shopee_video", PROCESSO_DO_GANCHO,
                                      COM_O_GANCHO if textos["gancho"] else COM_O_NOME_NO_COMECO,
                                      "" if textos["gancho"] else SEM_O_GANCHO_DA_IA, ok=None)
     comeco, meio, fim = partes_na_tela(textos)
+    if corpo_da_skill:
+        # No corpo da skill, só a chamada do fim: o começo é da skill (e da manchete, se o Rafael aprovar).
+        comeco = meio = None
     try:
-        motivo_2, resumo = editar_2(video, foto, destino, comeco, meio, fim, lugar_dos_textos(textos), avisos,
+        motivo_2, resumo = editar_2(corpo_da_skill or video, foto, destino, comeco, meio, fim,
+                                    lugar_dos_textos(textos), avisos,
                                     musica, abertura, miniatura, outras_fotos, legendas, rotulo_de_ia, cor=cor,
                                     escolhas=escolhas, lugares=lugares_dos_textos(textos, canto),
                                     por_cima=textos.get("por_cima", ()),
@@ -4205,8 +4220,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         _anotar_a_abertura(anotar, formula, vez_da_frase if comeco in (resumo.get("textos") or ()) else "")
         return "", (COM_LEGENDAS if resumo.get("textos") else SEM_LEGENDAS_NA_TELA) + avisado, detalhe
     sob = {}
-    motivo_1 = editar(video, foto, destino, avisos, musica, abertura, miniatura, outras_fotos, rotulo_de_ia,
-                      cor=cor, escolhas=escolhas, por_cima=textos.get("por_cima", ()), anotar=sob)
+    motivo_1 = editar(corpo_da_skill or video, foto, destino, avisos, musica, abertura, miniatura, outras_fotos,
+                      rotulo_de_ia, cor=cor, escolhas=escolhas, por_cima=textos.get("por_cima", ()), anotar=sob)
     if not motivo_1:
         _registrar_o_que_sumiu(sob.get("sob_o_criador"))
         _registrar_o_volume(sob.get("volume"))
@@ -4300,10 +4315,15 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
         abertura = (capa, no_video) if capa and no_video else capa
     canto = escolhas["miniatura"]
     miniatura = miniatura_no_video(textos, canto)
+    # O rascunho do corpo editado pelo Claude (edicao_claude): o vídeo guardado é o corpo, com a legenda e os textos da
+    # skill; por cima, como no rascunho, só a capa, a seta, a miniatura e a chamada do fim.
+    da_skill = bool((guardado or {}).get("da_skill"))
     legendas = []
-    if escolhas["legenda"]:
+    if escolhas["legenda"] and not da_skill:
         legendas = legendas_no_tempo(video, legendas_da_fala(textos)[0])[0]
     comeco, meio, fim = partes_na_tela(textos)
+    if da_skill:
+        comeco = meio = None
     motivo, resumo = editar_2(video, foto, destino, comeco, meio, fim, lugar_dos_textos(textos), avisos,
                               musica, abertura, miniatura, outras_fotos if miniatura else (), legendas,
                               bool((guardado or {}).get("rotulo_de_ia")), cor=cor, escolhas=escolhas,
@@ -4314,7 +4334,8 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
         return motivo, ""
     como = ((COM_LEGENDAS if resumo.get("textos") else SEM_LEGENDAS_NA_TELA)
             + _avisado(avisos, bool(abertura), musica, miniatura, outras_fotos, escolhas, cor)
-            + (COM_AS_LEGENDAS_DA_FALA if resumo.get("legendas") else ""))
+            + (COM_AS_LEGENDAS_DA_FALA if resumo.get("legendas") else "")
+            + (COM_A_EDICAO_DO_CLAUDE if da_skill else ""))
     return "", como
 
 

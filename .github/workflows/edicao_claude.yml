@@ -1,0 +1,123 @@
+name: Edição do Claude (vídeos cifrados)
+
+# O caminho dos vídeos que o Claude edita com a skill de edição do curso (edicao_claude.py; P420 1, P421 1 e
+# P422 1): a skill fica só no ambiente do Claude, e os vídeos vão e voltam cifrados. Só roda à mão. Ações:
+#   exportar  leva os vídeos que esperam a edição, cifrados pelo servidor, ao ramo videos-para-o-claude (um commit
+#             só, trocado a cada exportação: o ramo não acumula histórico);
+#   receber   traz ao servidor os editados que o Claude subiu, cifrados, ao ramo videos-editados, e apaga o ramo;
+#   apagar    depois de o Claude abrir o pacote: apaga o ramo videos-para-o-claude (os vídeos ficam no servidor até
+#             o editado voltar ou o prazo de 24 h passar).
+#
+# O repositório e os logs do Actions são públicos: os pacotes só abrem com a chave do servidor, e aqui não sai nada
+# do conteúdo, só contagens.
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: "O que fazer"
+        type: choice
+        options: [exportar, receber, apagar]
+        default: exportar
+
+permissions:
+  contents: write
+
+concurrency:
+  group: edicao-claude
+
+jobs:
+  edicao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Edição do Claude
+        env:
+          HOST: ${{ secrets.ORACLE_HOST }}
+          USUARIO: ${{ secrets.ORACLE_USER }}
+          CHAVE_SSH: ${{ secrets.ORACLE_SSH_KEY }}
+          TOKEN: ${{ github.token }}
+          REPOSITORIO: ${{ github.repository }}
+          ACAO: ${{ inputs.acao }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$CHAVE_SSH" > ~/.ssh/servidor
+          chmod 600 ~/.ssh/servidor
+          servidor() {
+            ssh -i ~/.ssh/servidor -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null \
+              -o LogLevel=ERROR "$USUARIO@$HOST" "cd ~/shopee && venv/bin/python3 edicao_claude.py $1"
+          }
+
+          git init -q ramo
+          cd ramo
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPOSITORIO}.git"
+
+          if [ "$ACAO" = "apagar" ]; then
+            if git ls-remote --exit-code --heads origin videos-para-o-claude >/dev/null 2>&1; then
+              git push -q origin --delete videos-para-o-claude
+              echo "✅ Ramo videos-para-o-claude apagado."
+            else
+              echo "Ramo videos-para-o-claude: já não existia."
+            fi
+            exit 0
+          fi
+
+          if [ "$ACAO" = "receber" ]; then
+            if ! git ls-remote --exit-code --heads origin videos-editados >/dev/null 2>&1; then
+              echo "Nada para receber (sem o ramo videos-editados)."
+              exit 0
+            fi
+            git fetch -q --depth 1 origin videos-editados
+            if ! git show FETCH_HEAD:editados.zip.cifrado > ../editados 2>/dev/null; then
+              echo "❌ O ramo videos-editados não tem o editados.zip.cifrado."
+              exit 1
+            fi
+            # O pacote vai pela entrada padrão: o servidor decifra, confere cada vídeo e diz só as contagens.
+            servidor "receber -" < ../editados | grep -E '^(Editados recebidos|❌)' || true
+            git push -q origin --delete videos-editados
+            echo "✅ Ramo videos-editados apagado."
+            exit 0
+          fi
+
+          servidor faxina >/dev/null || true
+          QUANTOS=$(servidor contar | tr -dc '0-9')
+          echo "Vídeos esperando a edição do Claude: ${QUANTOS:-?}"
+          if [ "${QUANTOS:-0}" = "0" ]; then
+            echo "Nada para exportar."
+            exit 0
+          fi
+          git checkout -q --orphan videos-para-o-claude
+          cat > README.md <<'FIM'
+          # Vídeos para o Claude editar (cifrados)
+
+          Este ramo guarda o `videos.zip.cifrado`, montado pelo servidor dos robôs (`edicao_claude.py`)
+          e gravado pelo workflow `edicao_claude.yml`. Sem a chave do servidor, o arquivo não abre.
+          Depois de o Claude abrir o pacote, o workflow apaga o ramo.
+          FIM
+          # O texto cifrado é aleatório e, por acaso, pode parecer a chave de algum serviço: a proteção de envio do
+          # GitHub recusa o envio (GH013). A cifra tem um vetor aleatório a cada vez: até TENTATIVAS vezes.
+          TENTATIVAS=5
+          for TENTATIVA in $(seq 1 "$TENTATIVAS"); do
+            servidor cifrado > ../novo
+            if ! grep -q '^gAAAAA' ../novo; then
+              echo "❌ O servidor não devolveu os vídeos cifrados."
+              exit 1
+            fi
+            mv ../novo videos.zip.cifrado
+            git add README.md videos.zip.cifrado
+            if [ "$TENTATIVA" = 1 ]; then EMENDA=""; else EMENDA="--amend"; fi
+            git -c user.name="github-actions[bot]" \
+                -c user.email="41898173+github-actions[bot]@users.noreply.github.com" \
+                commit -q $EMENDA -m "Vídeos para o Claude editar (cifrados)"
+            if git push -q -f origin videos-para-o-claude 2> ../envio.err; then
+              echo "✅ ${QUANTOS} vídeo(s) cifrado(s) no ramo videos-para-o-claude."
+              exit 0
+            fi
+            if ! grep -q 'GH013' ../envio.err; then
+              echo "❌ O envio ao ramo videos-para-o-claude falhou (não foi a proteção de envio)."
+              exit 1
+            fi
+            echo "A proteção de envio do GitHub achou um falso segredo no texto cifrado (tentativa ${TENTATIVA} de ${TENTATIVAS}): cifrando de novo."
+          done
+          echo "❌ O texto cifrado pareceu um segredo em ${TENTATIVAS} tentativas seguidas."
+          exit 1
