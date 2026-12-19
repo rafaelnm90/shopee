@@ -62,6 +62,10 @@ SEM_A_CONTA = "sem a conta"
 MESMA_CONTA = "a mesma conta da principal"
 GRUPO_BASICO = "grupo básico"
 CERTOS = (JA_TINHA, GANHOU, GANHOU_SO_O_DE_POR, VIROU, DONA)
+# A conta do Espião que é a própria conta principal fica sem a reserva dela, como o Rafael decidiu (P416: fica
+# como está). Não há o que esperar dela: o preparo não fica pendente por ela (senão rodava de 30 em 30 min o
+# dia todo) e o checkup não a conta como problema.
+ACEITOS = CERTOS + (MESMA_CONTA,)
 
 # O preparo roda ao subir (ESPERA_AO_SUBIR) e de PREPARO_EM_PREPARO; com convite ou recusa de
 # leitura esperando, de novo em PREPARO_PENDENTE (a conta do Espião entra pelo convite nesse meio).
@@ -317,7 +321,7 @@ async def preparar(client, agora=None):
     espiao = db.ler_config(CHAVE_ESPIAO, {}) or {}
     espiao_eh_a_principal = espiao.get("user_id") == eu.id
     if espiao_eh_a_principal:
-        logger.warning("⚠️ [Conta nova] A conta do Espião é a mesma da conta principal: fica sem a reserva dela.")
+        logger.info("🛡️ [Conta nova] A conta do Espião é a mesma da conta principal: fica sem a reserva dela (P416).")
     conversas = await conversas_da_dona(client)
     usuarios = await _achar_as_contas(client, conversas, contas, espiao.get("usuario"))
     estados = {quem: {} for quem in QUEM}
@@ -336,7 +340,7 @@ async def preparar(client, agora=None):
                 except Exception as erro:
                     estado = f"falhou ({type(erro).__name__})"
             estados[quem][estado] = estados[quem].get(estado, 0) + 1
-    pendente = any(estado not in CERTOS for por_quem in estados.values() for estado in por_quem)
+    pendente = any(estado not in ACEITOS for por_quem in estados.values() for estado in por_quem)
     db.salvar_config(CHAVE_PREPARO, {"momento": _momento(agora), "conversas": len(conversas),
                                      "estados": estados, "pendente": pendente})
     resumo = "; ".join(f"{quem}: " + ", ".join(f"{estado} {n}" for estado, n in sorted(por.items()))
@@ -422,9 +426,12 @@ def resumo_do_preparo():
     partes, faltas = [], []
     for quem, nome in (("bot", "bot"), ("espiao", "conta do Espião")):
         por = (preparo.get("estados") or {}).get(quem, {})
+        if por and set(por) == {MESMA_CONTA}:
+            partes.append(f"{nome}: a mesma da conta principal, sem a reserva dela (P416)")
+            continue
         certas = sum(n for estado, n in por.items() if estado in CERTOS)
         partes.append(f"{nome} com o poder em {certas} de {conversas}")
-        outras = {estado: n for estado, n in por.items() if estado not in CERTOS}
+        outras = {estado: n for estado, n in por.items() if estado not in ACEITOS}
         if outras:
             faltas.append(f"{nome}: " + ", ".join(f"{estado} {n}" for estado, n in sorted(outras.items())))
     linha = f"{'; '.join(partes)} (preparo de {preparo.get('momento', '?')})"

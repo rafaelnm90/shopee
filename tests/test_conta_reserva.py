@@ -177,6 +177,21 @@ def test_o_preparo_sem_a_conta_do_espiao_ou_com_ela_igual_a_principal(monkeypatc
     assert client.edicoes == []
 
 
+def test_a_conta_do_espiao_igual_a_principal_nao_deixa_o_preparo_pendente_nem_vira_problema(monkeypatch):
+    # A conta do Espião é a própria conta principal (P416: fica como está). O preparo não espera nada dela
+    # (sem o pendente, roda de 6 em 6 h, não de 30 em 30 min), e o checkup não a conta como problema.
+    monkeypatch.setenv("TELEGRAM_TOKEN", f"{BOT}:chave-de-mentira")
+    conta_reserva.anotar_a_conta_do_espiao(PRINCIPAL)
+    client = ContaPrincipal([canal(70), canal(80)], {70: {BOT: ChannelParticipantAdmin(add_admins=True)},
+                                                     80: {BOT: ChannelParticipantCreator()}})
+    estados = rodar(conta_reserva.preparar(client))
+    assert estados["espiao"] == {conta_reserva.MESMA_CONTA: 2}
+    assert db.ler_config(conta_reserva.CHAVE_PREPARO)["pendente"] is False
+    linha, problema = conta_reserva.resumo_do_preparo()
+    assert problema == ""
+    assert "bot com o poder em 2 de 2" in linha and "conta do Espião: a mesma da conta principal" in linha
+
+
 def test_a_marca_do_banimento_por_quem_viu_e_a_volta(caplog):
     assert conta_reserva.banida() == {}
     assert conta_reserva.marcar_banida("bot") is True
