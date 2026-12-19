@@ -1899,6 +1899,9 @@ def anotar_a_aula_gravada(posicao, numero, agora=None, sem_video=False):
     A aula da lista do curso guardada inteira (gravada ou, sem vídeo, com a página e o documento): espera a conferência
     do Claude, e a noite segue para a seguinte.
     """
+    if int(posicao) == CURSO_DO_YOUTUBE:
+        anotar_o_video_gravado(numero, agora)
+        return
     momento = _texto(_agora(agora))
 
     def marcar(aula):
@@ -1909,7 +1912,10 @@ def anotar_a_aula_gravada(posicao, numero, agora=None, sem_video=False):
 
 
 def desmarcar_a_aula(posicao, numero):
-    """A aula gravada que não serviu (preta ou muda) volta a ficar por gravar."""
+    """A aula gravada que não serviu (preta ou muda) volta a ficar por gravar (o vídeo do YouTube, também)."""
+    if int(posicao) == CURSO_DO_YOUTUBE:
+        desmarcar_o_video(numero)
+        return
     _mudar_o_curso(posicao, lambda curso: _a_aula(curso, numero, lambda aula: aula.pop("gravada_em", None)))
 
 
@@ -1917,8 +1923,14 @@ def conferir_as_aulas(posicao, numeros, vistas=True, agora=None):
     """
     A conferência do Claude (pedidos do Rafael de 24/11/2026: o check só depois de ver que a aula certa foi vista
     inteira e que algo foi aprendido): vistas=True marca as aulas como vistas (o check); vistas=False manda refazer
-    (a noite grava de novo, inteira, do início). Devolve quantas mudaram.
+    (a noite grava de novo, inteira, do início). Os vídeos do YouTube das aulas vêm com CURSO_DO_YOUTUBE e o número
+    deles na lista (conferir_os_videos). Devolve quantas mudaram.
     """
+    if int(posicao) == CURSO_DO_YOUTUBE:
+        mudados = conferir_os_videos(numeros, vistas, agora)
+        for numero in numeros:
+            tirar_os_segundos(posicao, numero)
+        return mudados
     momento, numeros = _texto(_agora(agora)), {int(numero) for numero in numeros}
 
     def mudar(curso):
@@ -1945,13 +1957,14 @@ def conferir_as_aulas(posicao, numeros, vistas=True, agora=None):
 
 def numeros_das_aulas(texto):
     """
-    As aulas da conferência em números, por curso: "4:15,16;5:2-35" dá {4: {15, 16}, 5: {2, ..., 35}}. ValueError no
-    texto fora desse formato (só números vão ao log público do cursos_robo.yml).
+    As aulas da conferência em números, por curso: "4:15,16;5:2-35" dá {4: {15, 16}, 5: {2, ..., 35}}; os vídeos do
+    YouTube das aulas, com CURSO_DO_YOUTUBE ("99:1-4"). ValueError no texto fora desse formato (só números vão ao log
+    público do cursos_robo.yml).
     """
     cursos = {}
     for parte in filter(None, (pedaco.strip() for pedaco in (texto or "").split(";"))):
         achado = re.fullmatch(r"(\d+):([\d,\-\s]+)", parte)
-        if not achado or int(achado.group(1)) not in ORDEM_DOS_CURSOS:
+        if not achado or int(achado.group(1)) not in (*ORDEM_DOS_CURSOS, CURSO_DO_YOUTUBE):
             raise ValueError(parte)
         numeros = cursos.setdefault(int(achado.group(1)), set())
         for faixa in filter(None, (pedaco.strip() for pedaco in achado.group(2).split(","))):
@@ -2045,6 +2058,97 @@ def guardar_os_videos(texto_cifrado, valor_chave=None, agora=None):
     return len(novos)
 
 
+# A vez grava os vídeos da lista antes da aula seguinte (P349 1: logo depois da aula que o recomenda), um a um, na
+# ordem da lista (gravar_o_video): a gravação vai ao ajudante como uma aula, com CURSO_DO_YOUTUBE no lugar do curso e
+# o número do vídeo na lista no lugar da aula (a pasta ...-c99-aK, com a fala e as telas, no pacote do Claude). O
+# vídeo que não fica gravado inteiro numa vez, ou que o ajudante recusa (preto ou mudo), volta na vez seguinte, até
+# TENTATIVAS_DO_VIDEO vezes; depois fica de lado, e o registro diz qual, até o Claude mandá-lo gravar de novo
+# (cursos_robo.yml, refazer com 99:K). O check do vídeo é o do Claude (conferir com 99:K), depois de vê-lo.
+CURSO_DO_YOUTUBE = 99
+TENTATIVAS_DO_VIDEO = 3
+PROCESSO_DO_VIDEO = "vídeo do YouTube"
+
+
+def video_por_gravar(pular=()):
+    """
+    (o número do vídeo na lista, de 1 em diante, o vídeo) do 1º ainda não gravado, fora dos pulados nesta vez e dos que
+    ficaram de lado (TENTATIVAS_DO_VIDEO); None sem nenhum.
+    """
+    for numero, video in enumerate(videos_recomendados(), 1):
+        if video.get("gravado_em") or numero in pular or (video.get("tentativas") or 0) >= TENTATIVAS_DO_VIDEO:
+            continue
+        return numero, video
+    return None
+
+
+def _mudar_o_video(numero, mudar):
+    """Muda o vídeo `numero` da lista (de 1 em diante), numa transação só; devolve o que mudar(vídeo) devolver."""
+    def mudar_a_lista(valor):
+        videos = valor.get("videos") or []
+        return mudar(videos[int(numero) - 1]) if 1 <= int(numero) <= len(videos) else None
+    return db.atualizar_config(CHAVE_DOS_VIDEOS, mudar_a_lista)
+
+
+def anotar_o_video_gravado(numero, agora=None):
+    """O vídeo gravado inteiro: espera o ajudante e a conferência do Claude, e a vez segue para o seguinte."""
+    momento = _texto(_agora(agora))
+    _mudar_o_video(numero, lambda video: video.update(gravado_em=momento))
+
+
+def anotar_a_tentativa_do_video(numero):
+    """
+    Mais uma vez em que o vídeo não ficou gravado (pela metade, sem abrir ou recusado pelo ajudante). Na vez número
+    TENTATIVAS_DO_VIDEO, ele fica de lado, e o registro diz qual. Devolve as tentativas.
+    """
+    def somar(video):
+        video["tentativas"] = (video.get("tentativas") or 0) + 1
+        return video["tentativas"]
+    tentativas = _mudar_o_video(numero, somar) or 0
+    if tentativas == TENTATIVAS_DO_VIDEO:
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DO_VIDEO, "de lado",
+                                     f"{qual_aula(CURSO_DO_YOUTUBE, numero)}: {tentativas} tentativa(s)", ok=False)
+    return tentativas
+
+
+def desmarcar_o_video(numero):
+    """O vídeo gravado que o ajudante recusou (preto ou mudo) volta a ficar por gravar e conta como uma tentativa."""
+    _mudar_o_video(numero, lambda video: video.pop("gravado_em", None))
+    anotar_a_tentativa_do_video(numero)
+
+
+def conferir_os_videos(numeros, vistas=True, agora=None):
+    """
+    A conferência do Claude nos vídeos (conferir_as_aulas com CURSO_DO_YOUTUBE): vistas=True marca como vistos (o
+    check); vistas=False manda gravar de novo, do zero, também o que ficou de lado. Devolve quantos mudaram.
+    """
+    momento, numeros = _texto(_agora(agora)), {int(numero) for numero in numeros}
+
+    def mudar(valor):
+        mudados = 0
+        for numero, video in enumerate(valor.get("videos") or [], 1):
+            if numero not in numeros:
+                continue
+            if vistas:
+                video["vista_em"] = momento
+            else:
+                for chave in ("gravado_em", "vista_em", "tentativas"):
+                    video.pop(chave, None)
+            mudados += 1
+        return mudados
+    return db.atualizar_config(CHAVE_DOS_VIDEOS, mudar) or 0
+
+
+def resumo_dos_videos():
+    """Os vídeos do YouTube em números: os da lista, os gravados, os vistos (check) e os que ficaram de lado."""
+    videos = videos_recomendados()
+    gravados = sum(1 for video in videos if video.get("gravado_em"))
+    vistos = sum(1 for video in videos if video.get("vista_em"))
+    de_lado = sum(1 for video in videos if not video.get("gravado_em")
+                  and (video.get("tentativas") or 0) >= TENTATIVAS_DO_VIDEO)
+    return (f"vídeos do YouTube: {gravados} de {len(videos)} gravado(s), {vistos} visto(s)"
+            + (f", {de_lado} de lado" if de_lado else ""))
+
+
 def resumo_do_mapa(mapa=None):
     """O mapa só em números, curso a curso na ordem: as aulas da lista, as guardadas pela noite e as vistas (check)."""
     mapa = mapa or mapa_das_aulas()
@@ -2058,6 +2162,8 @@ def resumo_do_mapa(mapa=None):
         guardadas = sum(1 for aula in lista if aula.get("gravada_em") and not aula.get("vista_em"))
         partes.append(f"curso {posicao}: {vistas} de {len(lista)} aula(s) vista(s), "
                       f"{guardadas} esperando a conferência")
+    if videos_recomendados():
+        partes.append(resumo_dos_videos())
     return "; ".join(partes)
 
 
@@ -3047,17 +3153,18 @@ def lugar_do_player_na_tela(tela):
 PLAYER_DA_GRAVACAO = ".player.json"
 
 
-def anotar_o_player(d, destino, deitada=False):
+def anotar_o_player(d, destino, deitada=False, caixa_do_video=None):
     """
     Ao lado da gravação, a caixa do vídeo da aula e a largura da tela; None (sem anotar) sem o player na tela. Com a
     tela deitada em tela cheia (P336 1), o vídeo no meio da tela cheia e a largura da tela deitada, pelo Android.
+    caixa_do_video(tela): onde está o vídeo numa página de fora do curso (o player do YouTube, caixa_do_youtube).
     """
     try:
         tela = d.dump_hierarchy()
     except Exception:
         return None
     nos = _nos(tela)
-    caixa = caixa_do_video_deitado(tela) if deitada else caixa_do_player(tela)
+    caixa = caixa_do_video_deitado(tela) if deitada else (caixa_do_video or caixa_do_player)(tela)
     if not caixa:
         return None
     largura = nos[0]["caixa"][2] or caixa[2]
@@ -7107,6 +7214,9 @@ COMECO_DE_OUTRO = 10
 class OlhoNaAula:
     """O que a gravação vê do vídeo da aula, olhada a olhada: quanto já tocou e se ele acabou."""
 
+    # O começo do vídeo (NAO_DO_INICIO) só é conferido com a duração da lista.
+    confere_o_comeco = False
+
     def __init__(self, duracao=None):
         self.tocou, self.maior, self.parado_desde, self.primeira = False, 0, None, None
         self.duracao = duracao
@@ -7282,7 +7392,7 @@ def _deitar_o_video(d, gravacao, alvo, destino, maximo, abrir, pausa, deitar, en
 
 def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=None, abrir=subprocess.Popen,
                   madrugada=None, maximo=AULA_MAIS_LONGA, duracao=None, na_aula_certa=None, reiniciar=None,
-                  deitar=None, endireitar=None):
+                  deitar=None, endireitar=None, olho_do_video=None, caixa_do_video=None):
     """
     A aula aberta no Chrome do celular e gravada em destino, do começo ao fim. A ordem protege o quarto do Rafael
     (pedido dele, 22/11/2026): o gravador liga antes e, gravando o som, deixa o alto-falante mudo; o volume sobe só
@@ -7300,10 +7410,14 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
     toca é o de outra aula (pedido do Rafael de 24/11/2026: nunca achar que viu a aula sem tê-la visto). deitar(d) e
     endireitar(d), com reiniciar: o vídeo conferido vai à tela cheia com a tela deitada e a gravação começa de novo do
     começo dele (P336 1, _deitar_o_video), e a tela volta em pé no fim, depois de o gravador parar (sair_da_tela_cheia).
+    olho_do_video(duracao): o que vê o fim do vídeo (OlhoNaAula, ou o OlhoNoYoutube dos vídeos que as aulas recomendam,
+    que confere o começo também sem a duração); caixa_do_video(tela): o lugar do vídeo para o recorte das fotos
+    (anotar_o_player).
     """
     pausa = pausa or time.sleep
     relogio = relogio or time.monotonic
     madrugada = madrugada or _madrugada_agora
+    olho_do_video = olho_do_video or OlhoNaAula
     inicio = _texto(_agora())
     anotar_o_sinal()
     deitada = False
@@ -7333,8 +7447,8 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                 aberta_em = relogio()
             if not tocar(d):
                 return True, False, NAO_TOCOU
-        anotar_o_player(d, destino, deitada)
-        olho, comeco, comeco_conferido, reiniciada = OlhoNaAula(duracao), relogio(), False, False
+        anotar_o_player(d, destino, deitada, caixa_do_video)
+        olho, comeco, comeco_conferido, reiniciada = olho_do_video(duracao), relogio(), False, False
         while True:
             pausa(OLHADA_DA_AULA)
             anotar_o_sinal()
@@ -7348,11 +7462,12 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                 return True, False, "a madrugada acabou"
             midia = midia_do_chrome(d)
             fim = olho.olhar(midia, relogio() - comeco)
-            if duracao and olho.primeira is not None and not comeco_conferido:
+            if (duracao or olho.confere_o_comeco) and olho.primeira is not None and not comeco_conferido:
                 # Do início, o vídeo não pode ter tocado mais que o tempo desde que a página da aula começou a abrir.
                 comeco_conferido = True
                 if olho.primeira > relogio() - aberta_em + COMECO_TOLERADO:
-                    adiantada = f"{NAO_DO_INICIO} (em {olho.primeira} s de {duracao} s)"
+                    adiantada = (f"{NAO_DO_INICIO} (em {olho.primeira} s de {duracao} s)" if duracao
+                                 else f"{NAO_DO_INICIO} (em {olho.primeira} s)")
                     if reiniciada or not reiniciar or not reiniciar(d):
                         return True, False, adiantada
                     # O vídeo está pausado no começo: a gravação começa de novo, sem o pedaço adiantado.
@@ -7363,7 +7478,7 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                     aberta_em = relogio()
                     if not tocar(d):
                         return True, False, NAO_TOCOU
-                    olho, comeco, comeco_conferido = OlhoNaAula(duracao), relogio(), False
+                    olho, comeco, comeco_conferido = olho_do_video(duracao), relogio(), False
                     continue
             if not fim and duracao and relogio() - comeco > duracao + FOLGA_DA_DURACAO:
                 # O fim que a sessão de mídia não mostrou: inteira com o vídeo lido até o fim, pela metade sem ele.
@@ -7385,6 +7500,119 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                 if deitada:
                     # A tela volta em pé antes de tudo o que vem depois do vídeo (a página, os links, a Shopee).
                     _endireitar_no_fim(d, endireitar)
+
+
+# --- A gravação dos vídeos do YouTube que as aulas recomendam (P349 1 e P350 1) ---
+# O mapa de 19/12/2026 (curso:youtube:K, os 4 vídeos da lista): no Chrome do celular, o vídeo começa sozinho e mudo, com
+# o aviso de som no alto do player (o botão "TOQUE PARA ATIVAR SOM"), e, mudo, não tem a sessão de mídia do Chrome; a
+# conta não mostra anúncio. O aviso de som é o único toque (P350 1): o som liga, e a sessão de mídia aparece; o vídeo
+# que ficar pausado depois dele volta pela tecla de mídia, sem toque na tela. O vídeo longo que a conta já tocou (o mapa
+# tocou uns 85 s do 1º) abriria no ponto em que parou: o endereço vai com o começo pedido (COMECO_DO_VIDEO), e o 1º
+# segundo fica de fora. Sem a duração, o fim é o vídeo que parou ou que voltou mais que VOLTA_NO_YOUTUBE s até o começo
+# (COMECO_DE_OUTRO): o Short, que recomeça sozinho em laço, e o vídeo seguinte, que a reprodução automática abre no fim
+# do longo.
+AVISO_DE_SOM = re.compile(r"toque para ativar (?:o )?som|tap to unmute", re.I)
+ID_DO_PLAYER_DO_YOUTUBE = "movie_player"
+COMECO_DO_VIDEO = "t=1s"
+ESPERA_DO_PLAYER_DO_YOUTUBE = 30
+ESPERA_DO_SOM = 20
+VOLTA_NO_YOUTUBE = 5
+SEM_O_PLAYER_DO_YOUTUBE = "o player do YouTube não apareceu"
+
+
+def endereco_do_comeco(endereco):
+    """
+    O endereço do vídeo com o começo pedido (COMECO_DO_VIDEO). O Short sempre começa do início, e o endereço que já pede
+    um ponto fica como está.
+    """
+    if "/shorts/" in endereco or re.search(r"[?&]t=", endereco):
+        return endereco
+    return f"{endereco}{'&' if '?' in endereco else '?'}{COMECO_DO_VIDEO}"
+
+
+def caixa_do_youtube(tela):
+    """A caixa [x1, y1, x2, y2] do player do YouTube na tela (o lugar do vídeo, para o recorte das fotos), ou None."""
+    return next((list(no["caixa"]) for no in _nos(tela) if no["id"] == ID_DO_PLAYER_DO_YOUTUBE), None)
+
+
+def aviso_de_som(tela):
+    """O centro do aviso de som do player do YouTube (o botão que liga o som do vídeo que começou mudo), ou None."""
+    player = caixa_do_youtube(tela)
+    if not player:
+        return None
+    for no in _nos(tela):
+        x, y = _centro(no["caixa"])
+        if (no["clicavel"] and AVISO_DE_SOM.search(f"{no['texto']} {no['descricao']}")
+                and player[0] <= x <= player[2] and player[1] <= y <= player[3]):
+            return x, y
+    return None
+
+
+def abrir_o_video(d, endereco, pausa):
+    """
+    O vídeo do YouTube aberto pela barra de endereço da guia da frente (escrever_o_endereco), com o começo pedido
+    (endereco_do_comeco), e o player dele esperado até ESPERA_DO_PLAYER_DO_YOUTUBE s, sem toque na página. (COM_VIDEO,
+    "") com o player na tela; (None, o porquê) sem ele.
+    """
+    escrito, porque, _tela = escrever_o_endereco(d, endereco_do_comeco(endereco), pausa)
+    if not escrito:
+        return None, porque
+    for _ in range(ESPERA_DO_PLAYER_DO_YOUTUBE // PASSO_DA_ESPERA):
+        pausa(PASSO_DA_ESPERA)
+        if caixa_do_youtube(d.dump_hierarchy()):
+            return COM_VIDEO, ""
+    return None, SEM_O_PLAYER_DO_YOUTUBE
+
+
+def ligar_o_som(d, pausa):
+    """
+    O vídeo do YouTube tocando com o som, conferido pela sessão de mídia do Chrome: o que já toca com o som segue sem
+    toque; o que toca mudo leva um toque, uma vez só, no aviso de som (P350 1); o que ficou pausado depois dele, a
+    tecla de mídia de tocar, uma vez. True com o vídeo tocando.
+    """
+    tocado = tecla = False
+    for _ in range(ESPERA_DO_SOM // PASSO_DA_ESPERA):
+        midia = midia_do_chrome(d)
+        if midia and midia["estado"] == "tocando":
+            return True
+        if not tocado:
+            ponto = aviso_de_som(d.dump_hierarchy())
+            if ponto:
+                d.click(*ponto)
+                tocado = True
+        elif midia and midia["estado"] != "carregando" and not tecla:
+            _saida(d, ["input", "keyevent", TECLAS_DA_MIDIA["tocar"]])
+            tecla = True
+        pausa(PASSO_DA_ESPERA)
+    midia = midia_do_chrome(d)
+    return bool(midia) and midia["estado"] == "tocando"
+
+
+class OlhoNoYoutube(OlhoNaAula):
+    """
+    O que a gravação vê do vídeo do YouTube: como o da aula, e o vídeo que voltou mais que VOLTA_NO_YOUTUBE s até o
+    começo (COMECO_DE_OUTRO) já é outro (o Short em laço ou o seguinte, da reprodução automática). O começo é conferido
+    também sem a duração: o vídeo que começou adiantado não fica inteiro.
+    """
+
+    confere_o_comeco = True
+
+    def _outro_video(self, posicao):
+        volta = self.maior - posicao
+        return super()._outro_video(posicao) or (volta > VOLTA_NO_YOUTUBE and posicao <= COMECO_DE_OUTRO)
+
+
+def gravar_o_video(d, alvo, destino, endereco, pausa=None, duracao=None, **outros):
+    """
+    O vídeo do YouTube de uma aula gravado como uma aula (gravar_a_aula): aberto pelo endereço com o começo pedido
+    (abrir_o_video), com o som ligado pelo aviso de som (ligar_o_som), o recorte das fotos no player do YouTube
+    (caixa_do_youtube) e o fim visto pelo OlhoNoYoutube. Sem tela cheia, sem o Reiniciar e sem a conferência da página:
+    o único toque é o aviso de som (P350 1). Devolve (aberto, inteiro, motivo fixo), como gravar_a_aula.
+    """
+    pausa = pausa or time.sleep
+    return gravar_a_aula(d, alvo, destino, lambda celular: abrir_o_video(celular, endereco, pausa),
+                         lambda celular: ligar_o_som(celular, pausa), pausa=pausa, duracao=duracao,
+                         olho_do_video=OlhoNoYoutube, caixa_do_video=caixa_do_youtube, **outros)
 
 
 # As aulas gravadas ficam no servidor só como a fala e as fotos da tela, em folhas, com o texto de cada uma (o vídeo sai
@@ -7897,8 +8125,11 @@ def guardar_o_caso(d, motivo, resultado="não abriu", passo="abrir a aula"):
 def qual_aula(posicao, numero):
     """
     "curso N, aula M", só números, para o registro de cada aula: o relatório da manhã diz qual aula deu certo e qual
-    não deu, e por quê (pedido do Rafael, 23/11/2026). A aula fora do mapa sai só com o curso.
+    não deu, e por quê (pedido do Rafael, 23/11/2026). A aula fora do mapa sai só com o curso, e o vídeo do YouTube de
+    uma aula, com o número dele na lista dos recomendados.
     """
+    if posicao == CURSO_DO_YOUTUBE:
+        return f"vídeo {numero} do YouTube"
     return f"curso {posicao}, aula {numero}" if numero else f"curso {posicao}"
 
 
@@ -7906,11 +8137,13 @@ def pode_comecar_a_noite(agora=None):
     """
     O painel liga a unidade da noite? Só com o curso em andamento, na madrugada, com o disco abaixo do limite e alguma
     aula por gravar, com as regravações da P379 1 postas na fila quando não sobra aula nova (a unidade confere tudo de
-    novo), e nunca com o celular pedido entre as aulas (P348 2): a vez seguinte espera a leitura do robô.
+    novo), ou algum vídeo do YouTube das aulas por gravar (video_por_gravar), e nunca com o celular pedido entre as
+    aulas (P348 2): a vez seguinte espera a leitura do robô.
     """
     return (CURSO_EM_ANDAMENTO and not pedido_entre_as_aulas()
             and na_madrugada(db.ler_config("shopee_video", {}) or {}, agora)
-            and disco_usado() < LIMITE_DO_DISCO and aula_por_gravar() is not None)
+            and disco_usado() < LIMITE_DO_DISCO
+            and (video_por_gravar() is not None or aula_por_gravar() is not None))
 
 
 # O ajudante lê as gravações na unidade própria dele, uma por vez, da mais velha à mais nova: a vez da gravação não
@@ -8224,9 +8457,9 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
         print(f"aulas escuras com a fala: não foram aceitas ({type(e).__name__})")
     ajudante = ajudante or FilaDoAjudante()
     guias = ContaDasGuias()
-    gravadas = metade = falhas = sem_video = sem_player = 0
+    gravadas = metade = falhas = sem_video = sem_player = videos_gravados = 0
     motivo = "nenhuma aula por gravar"
-    aberta, pular, com_caso, voltas = None, set(), False, 0
+    aberta, pular, com_caso, voltas, videos_pulados = None, set(), False, 0, set()
     try:
         while True:
             voltas += 1
@@ -8256,7 +8489,9 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
             if disco_usado() >= LIMITE_DO_DISCO:
                 motivo = f"o disco passou de {LIMITE_DO_DISCO}%"
                 break
-            da_vez = aula_por_gravar(pular=pular)
+            # O vídeo do YouTube que uma aula recomenda vem antes da aula seguinte (P349 1: logo depois da aula).
+            video = video_por_gravar(pular=videos_pulados)
+            da_vez = (CURSO_DO_YOUTUBE, video[0]) if video else aula_por_gravar(pular=pular)
             if not da_vez:
                 sem_lista = curso_sem_a_lista()
                 motivo = f"o curso {sem_lista} sem a lista das aulas" if sem_lista else "nenhuma aula por gravar"
@@ -8265,7 +8500,8 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 motivo = "o celular desconectado"
                 break
             posicao, numero = da_vez
-            fora = aula_fora_da_madrugada(lista_do_curso(posicao)[numero - 1].get("segundos"))
+            segundos = video[1].get("segundos") if video else lista_do_curso(posicao)[numero - 1].get("segundos")
+            fora = aula_fora_da_madrugada(segundos)
             if fora:
                 motivo = fora
                 break
@@ -8322,36 +8558,46 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                         if pediram_o_celular(inicio):
                             return "o robô pediu o celular"
                         return "" if _madrugada_agora() else "a madrugada acabou"
-                    guias.contar(d, ENTRE_AS_AULAS_NO_CHROME, posicao, numero)
-                    aberta, porque = _aula_de_antes_na_tela(d, posicao, numero, aberta, pausa, vigiar)
-                    guias.contar(d, NA_AULA_DE_ANTES, posicao, numero)
-                    if not aberta:
-                        fim = porque if porque in PARADAS_DA_AULA else f"a aula não abriu ({porque})"
-                    else:
+                    if video:
+                        # O vídeo do YouTube, gravado como uma aula; a guia fica nele, e a aula seguinte, quando houver,
+                        # vem pelo caminho de sempre. Depois dele, o celular fica mudo, como depois da aula: a reprodução
+                        # automática do YouTube pode começar outro vídeo sozinha (o quarto do Rafael).
                         destino = os.path.join(PASTA_DAS_GRAVACOES, f"{_agora():%Y%m%d-%H%M%S}.mkv")
-                        ja_aberta = aberta == (posicao, numero)
-                        aberta_na_gravacao, inteira, fim = gravar_a_aula(
-                            d, getattr(d, "serial", ""), destino,
-                            lambda celular: abrir_a_aula_da_vez(celular, posicao, numero, pausa, vigiar,
-                                                                ja_aberta=ja_aberta),
-                            lambda celular: tocar_pelo_play(celular, pausa), pausa=pausa,
-                            duracao=lista_do_curso(posicao)[numero - 1].get("segundos"),
-                            na_aula_certa=lambda celular: na_aula(celular, posicao, numero, pausa),
-                            reiniciar=lambda celular: voltar_ao_comeco(celular, pausa), **tela_cheia(pausa))
-                        aberta = (posicao, numero) if aberta_na_gravacao else None
-                        if inteira and calar_o_celular(d):
-                            # A página da videoaula (o texto, os links e o documento), com o vídeo já pausado e mudo.
-                            parar_depois, aberta = _guardar_a_pagina_da_videoaula(d, posicao, numero, pausa, vigiar)
-                        if fim == SEM_VIDEO and not calar_o_celular(d):
-                            fim = SEM_O_MUDO
-                        elif fim == SEM_VIDEO:
-                            pasta, info = guardar_a_aula_sem_video(d, posicao, numero, pausa, vigiar)
-                            guardada, fim = bool(pasta), (SEM_VIDEO if pasta else info["problema"])
-                            if not pasta:
-                                # A página pode ter saído da tela (o Baixar que abriu o documento): a próxima vez, a noite
-                                # volta pela lista.
-                                aberta = None
-                        guias.contar(d, NA_AULA_DA_VEZ, posicao, numero)
+                        aberta_na_gravacao, inteira, fim = gravar_o_video(
+                            d, getattr(d, "serial", ""), destino, video[1]["endereco"], pausa=pausa, duracao=segundos)
+                        calar_o_celular(d)
+                        aberta = None
+                    else:
+                        guias.contar(d, ENTRE_AS_AULAS_NO_CHROME, posicao, numero)
+                        aberta, porque = _aula_de_antes_na_tela(d, posicao, numero, aberta, pausa, vigiar)
+                        guias.contar(d, NA_AULA_DE_ANTES, posicao, numero)
+                        if not aberta:
+                            fim = porque if porque in PARADAS_DA_AULA else f"a aula não abriu ({porque})"
+                        else:
+                            destino = os.path.join(PASTA_DAS_GRAVACOES, f"{_agora():%Y%m%d-%H%M%S}.mkv")
+                            ja_aberta = aberta == (posicao, numero)
+                            aberta_na_gravacao, inteira, fim = gravar_a_aula(
+                                d, getattr(d, "serial", ""), destino,
+                                lambda celular: abrir_a_aula_da_vez(celular, posicao, numero, pausa, vigiar,
+                                                                    ja_aberta=ja_aberta),
+                                lambda celular: tocar_pelo_play(celular, pausa), pausa=pausa,
+                                duracao=lista_do_curso(posicao)[numero - 1].get("segundos"),
+                                na_aula_certa=lambda celular: na_aula(celular, posicao, numero, pausa),
+                                reiniciar=lambda celular: voltar_ao_comeco(celular, pausa), **tela_cheia(pausa))
+                            aberta = (posicao, numero) if aberta_na_gravacao else None
+                            if inteira and calar_o_celular(d):
+                                # A página da videoaula (o texto, os links e o documento), com o vídeo pausado e mudo.
+                                parar_depois, aberta = _guardar_a_pagina_da_videoaula(d, posicao, numero, pausa, vigiar)
+                            if fim == SEM_VIDEO and not calar_o_celular(d):
+                                fim = SEM_O_MUDO
+                            elif fim == SEM_VIDEO:
+                                pasta, info = guardar_a_aula_sem_video(d, posicao, numero, pausa, vigiar)
+                                guardada, fim = bool(pasta), (SEM_VIDEO if pasta else info["problema"])
+                                if not pasta:
+                                    # A página pode ter saído da tela (o Baixar que abriu o documento): a próxima vez,
+                                    # a noite volta pela lista.
+                                    aberta = None
+                            guias.contar(d, NA_AULA_DA_VEZ, posicao, numero)
                 except Exception as e:
                     if not ligacao_caiu(e):
                         raise
@@ -8371,7 +8617,10 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
             if inteira:
                 # Marcada já: a seguinte vem pelo Próximo dela, enquanto o ajudante lê esta.
                 anotar_a_aula_gravada(posicao, numero)
-                gravadas += 1
+                if video:
+                    videos_gravados += 1
+                else:
+                    gravadas += 1
                 falhas = sem_player = 0
                 ajudante.mandar(destino, posicao, numero, fim)
                 if parar_depois:
@@ -8380,6 +8629,20 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 continue
             if destino:
                 apagar_a_gravacao(destino)
+            if video:
+                # O vídeo que não ficou inteiro volta na vez seguinte, até TENTATIVAS_DO_VIDEO vezes, e esta segue para
+                # o vídeo seguinte; a parada (o robô pediu o celular, a madrugada acabou) não conta como tentativa.
+                parado = fim in PARADAS_DA_AULA
+                registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA,
+                                             "pela metade" if aberta_na_gravacao else "não abriu",
+                                             f"{qual_aula(posicao, numero)}: {fim}", ok=None if parado else False)
+                if parado:
+                    motivo = fim
+                    break
+                metade += 1 if aberta_na_gravacao else 0
+                videos_pulados.add(numero)
+                anotar_a_tentativa_do_video(numero)
+                continue
             if guardada:
                 # Um documento ou um texto, guardado com a página (pedidos do Rafael de 23/11/2026:
                 # DECISOES.md, Trabalho com o Claude).
@@ -8438,7 +8701,9 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
         # Quem pediu (o robô, o explorar ou o Flow), para o checkup mostrar de onde vêm as vezes cortadas.
         parada = f"{parada} (quem pediu: {estado_da_noite().get('pedido_por') or '?'})"
     resumo = (f"{gravadas} aula(s) gravada(s), {ajudante.guardadas} guardada(s), {metade} pela metade, "
-              f"{sem_video} sem vídeo guardada(s); parou: {parada}")
+              f"{sem_video} sem vídeo guardada(s)"
+              + (f", {videos_gravados} vídeo(s) do YouTube gravado(s)" if videos_gravados else "")
+              + f"; parou: {parada}")
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_NOITE, "concluída", resumo, ok=not ajudante.problema)
     # A vez que não gravou nem guardou nada (a aula da vez não coube nem no começo dela) espera a volta de sempre:
     # ligada a cada minuto, ela pararia a cada minuto do mesmo jeito. A que parou pelo código novo, não: a seguinte já
@@ -8626,7 +8891,8 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
     for (posicao, numero), nomes in sorted(pastas.items()):
         if not posicao:
             continue
-        lista = lista_do_curso(posicao, mapa)
+        # O vídeo do YouTube de uma aula tem a duração só quando o Claude a manda com a lista dos vídeos.
+        lista = videos_recomendados() if posicao == CURSO_DO_YOUTUBE else lista_do_curso(posicao, mapa)
         da_lista = lista[numero - 1].get("segundos") if 1 <= numero <= len(lista) else None
         por_tipo = {}
         for nome in nomes:
@@ -8719,18 +8985,20 @@ def _checar(desde):
     pastas = sum(contas["pastas"] for contas in feito["cursos"].values())
     print(f"Gravações conferidas{' desde ' + desde if desde else ''}: {aulas} aula(s) em {pastas} pasta(s) no "
           "servidor")
-    for posicao in ORDEM_DOS_CURSOS:
+    for posicao in (*ORDEM_DOS_CURSOS, CURSO_DO_YOUTUBE):
         contas = feito["cursos"].get(posicao)
         if contas:
-            print(f"curso {posicao}: {contas['aulas']} aula(s) em {contas['pastas']} pasta(s): {contas['ok']} ok, "
+            nome = "vídeos do YouTube" if posicao == CURSO_DO_YOUTUBE else f"curso {posicao}"
+            print(f"{nome}: {contas['aulas']} aula(s) em {contas['pastas']} pasta(s): {contas['ok']} ok, "
                   f"{contas[REFAZER]} para refazer, {contas[OLHAR]} para olhar")
     refazer = []
     mapa = mapa_das_aulas()
     for achado in feito["suspeitas"]:
         posicao, numero, suspeitas = achado["curso"], achado["aula"], achado["suspeitas"]
         fazer = _o_que_fazer(suspeitas)
-        lista = lista_do_curso(posicao, mapa)
-        gravada = 1 <= numero <= len(lista) and lista[numero - 1].get("gravada_em")
+        youtube = posicao == CURSO_DO_YOUTUBE
+        lista = videos_recomendados() if youtube else lista_do_curso(posicao, mapa)
+        gravada = 1 <= numero <= len(lista) and lista[numero - 1].get("gravado_em" if youtube else "gravada_em")
         if fazer == REFAZER and gravada and not lista[numero - 1].get("vista_em"):
             # A que a noite não marcou como gravada já volta sozinha (os buracos, abaixo); a vista, não.
             refazer.append((posicao, numero))
@@ -8744,7 +9012,7 @@ def _checar(desde):
             # O preto puro (0) é o do player que não deixa gravar a imagem; 1 a BRILHO_DO_PRETO, o vídeo escuro.
             numeros_da_aula.append(f"brilho: {achado['brilho']} de 255")
         vezes = f"{achado['vezes']} gravações, a última " if achado["vezes"] > 1 else "gravada "
-        print(f"Para {fazer}: curso {posicao}, aula {numero} ({achado['tipo']}, {vezes}"
+        print(f"Para {fazer}: {qual_aula(posicao, numero)} ({achado['tipo']}, {vezes}"
               f"{_quando(achado['gravada_em'])}): {'; '.join(porque for _f, porque in suspeitas)}"
               + "".join(f"; {numero_da_aula}" for numero_da_aula in numeros_da_aula))
     for posicao, numero, tentativa in feito["buracos"]:
@@ -8857,13 +9125,19 @@ def _conferir(texto, vistas):
         return 2
     mapa = mapa_das_aulas()
     for posicao in sorted(cursos):
-        tamanho = len(lista_do_curso(posicao, mapa))
+        youtube = posicao == CURSO_DO_YOUTUBE
+        tamanho = len(videos_recomendados()) if youtube else len(lista_do_curso(posicao, mapa))
         fora = sorted(numero for numero in cursos[posicao] if numero > tamanho)
         if fora:
-            print(f"O curso {posicao} tem {tamanho} aula(s) na lista: a {fora[0]} não existe. Nada mudou.")
+            print(f"A lista dos vídeos do YouTube tem {tamanho}: o {fora[0]} não existe. Nada mudou." if youtube
+                  else f"O curso {posicao} tem {tamanho} aula(s) na lista: a {fora[0]} não existe. Nada mudou.")
             return 2
     for posicao in sorted(cursos):
         mudadas = conferir_as_aulas(posicao, cursos[posicao], vistas=vistas)
+        if posicao == CURSO_DO_YOUTUBE:
+            feito = "marcado(s) como visto(s)" if vistas else "para a vez gravar de novo"
+            print(f"vídeos do YouTube: {mudadas} vídeo(s) {feito}")
+            continue
         feito = "marcada(s) como vista(s)" if vistas else "para a noite gravar de novo"
         print(f"curso {posicao}: {mudadas} aula(s) {feito}")
     print(resumo_do_mapa())
