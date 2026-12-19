@@ -1440,9 +1440,54 @@ def _gravar_no_explorar(d, numero, indice, pausa):
         f"{info.get('problema') or 'sem problema'}; para ler: cursos_robo.yml exportar")
 
 
+def _tocar_na_linha_dos_conteudos(d, pausa, nome):
+    """Na página Conteúdos, a linha da aula (o nome) tocada inteira à vista, rolando do alto; True se tocou."""
+    if not subir_ao_alto(d, pausa):
+        return False
+    for _ in range(VOLTAS_DA_LISTA):
+        xml = d.dump_hierarchy()
+        linha = next((aula for aula in linhas_dos_conteudos(xml)
+                      if _normal(aula["nome"]) == _normal(nome) and _linha_inteira(xml, aula["caixa"])), None)
+        if linha:
+            return _tocar(d, xml, linha["centro"])
+        _rolar(d, pausa)
+    return False
+
+
+# Depois do toque na linha da aula sem caminho, a tela que ela abriu é guardada passado este tanto, em segundos.
+ESPERA_DEPOIS_DO_TOQUE = 10
+
+
+def _ver_no_explorar(d, numero, indice, pausa):
+    """
+    O passo curso:nova:ver:N:K, para o Claude mapear a aula ainda sem o caminho da gravação (o documento dos e-books):
+    a aula K do curso N tocada na lista dela, na página Conteúdos do cartão do módulo, com o celular mudo, e a tela de
+    depois guardada nos casos. Nada mais é tocado. No produto com o Assista, é o curso:nova:abrir.
+    """
+    lista = cursos_robo.lista_do_curso(numero)
+    if not 0 < indice <= len(lista):
+        return False, f"o curso {numero} não tem a aula {indice} na lista"
+    porque = abrir_o_player(d, numero, pausa)
+    if not porque:
+        return _abrir_no_explorar(d, numero, indice, pausa)
+    if porque != SO_OS_CARTOES:
+        return False, f"o produto do curso {numero} não abriu ({porque})"
+    aula = lista[indice - 1]
+    tocada = _abrir_o_cartao(d, pausa, aula["modulo"]) and _tocar_na_linha_dos_conteudos(d, pausa, aula["nome"])
+    if tocada:
+        pausa(ESPERA_DEPOIS_DO_TOQUE)
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    cursos_robo.guardar_o_caso(d, "aula tocada" if tocada else "a linha da aula não foi tocada", "plataforma nova",
+                               passo="ver a aula")
+    if not tocada:
+        return False, f"a aula {indice} do curso {numero} não foi tocada na página Conteúdos"
+    return True, f"aula {indice} do curso {numero} tocada; a tela de depois nos casos"
+
+
 AJUDA_DOS_PASSOS = ("curso:nova diz os cursos novos em números; curso:nova:produtos lê a lista de compras; "
                     "curso:nova:escolher:N:P põe no curso N o produto P da lista; curso:nova:lista:N lê a lista das "
-                    "aulas do curso N; curso:nova:abrir:N:K abre a aula K; curso:nova:gravar:N:K grava de dia a aula K")
+                    "aulas do curso N; curso:nova:abrir:N:K abre a aula K; curso:nova:gravar:N:K grava de dia a aula K; "
+                    "curso:nova:ver:N:K toca a aula K sem caminho e guarda a tela")
 
 
 def passo_no_explorar(d, partes, pausa):
@@ -1465,6 +1510,8 @@ def passo_no_explorar(d, partes, pausa):
         return _abrir_no_explorar(d, numeros[0], numeros[1], pausa)
     if acao == "gravar" and len(numeros) == 2:
         return _gravar_no_explorar(d, numeros[0], numeros[1], pausa)
+    if acao == "ver" and len(numeros) == 2:
+        return _ver_no_explorar(d, numeros[0], numeros[1], pausa)
     return False, AJUDA_DOS_PASSOS
 
 

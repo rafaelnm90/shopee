@@ -739,6 +739,20 @@ def test_a_lista_dos_cartoes_com_a_numeracao_pulada_nao_e_guardada(bm, monkeypat
     assert not cursos_robo.lista_do_curso(23)
 
 
+def test_o_explorar_toca_o_e_book_e_guarda_a_tela_sem_nomes(bm, monkeypatch):
+    _livros_escolhidos(monkeypatch)
+    site = EbookNaTela()
+    assert nova.preparar_a_lista(site, 23, lambda s: None)[0]
+    site.tela, site.toques = "produto", []
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, motivo, *args, **opcoes: casos.append(motivo))
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    ok, texto = nova.passo_no_explorar(site, ["ver", "23", "2"], lambda s: None)
+    assert ok and texto == "aula 2 do curso 23 tocada; a tela de depois nos casos"
+    # O cartão do módulo e, na página Conteúdos, o título da 2ª linha.
+    assert site.toques == [(301, 2065), (701, 1268)] and casos == ["aula tocada"]
+
+
 def test_o_painel_nao_liga_a_vez_so_para_parar_no_documento(bm, monkeypatch):
     monkeypatch.setattr(cursos_robo, "aula_por_gravar", lambda pular=(): None)
     monkeypatch.setattr(cursos_robo, "curso_sem_a_lista", lambda mapa=None: None)
