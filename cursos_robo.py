@@ -8171,14 +8171,17 @@ def pode_comecar_a_noite(agora=None):
 
 def _aula_da_plataforma_nova():
     """
-    Alguma aula dos cursos da plataforma nova por gravar, depois dos de antes, ou o curso novo da vez sem a lista, que a
-    própria vez lê (cursos_plataforma_nova)?
+    Alguma aula dos cursos da plataforma nova por gravar, com o caminho da gravação, depois dos de antes, ou o curso
+    novo da vez sem a lista, que a própria vez lê (cursos_plataforma_nova)?
     """
     if curso_sem_a_lista():
         return False
     import cursos_plataforma_nova   # aqui dentro: o módulo novo importa este
-    return (cursos_plataforma_nova.aula_por_gravar() is not None
-            or cursos_plataforma_nova.curso_sem_a_lista() is not None)
+    da_vez = cursos_plataforma_nova.aula_por_gravar()
+    if da_vez:
+        # A aula sem o caminho da gravação (o documento) pararia a vez logo no começo: o painel espera o caminho.
+        return cursos_plataforma_nova.tem_caminho(*da_vez)
+    return cursos_plataforma_nova.curso_sem_a_lista() is not None
 
 
 # O ajudante lê as gravações na unidade própria dele, uma por vez, da mais velha à mais nova: a vez da gravação não

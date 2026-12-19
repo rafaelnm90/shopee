@@ -678,6 +678,116 @@ def test_a_lista_do_curso_seguinte_espera_as_aulas_que_faltam_do_curso_da_vez(bm
     assert nova.aula_por_gravar(pular={(21, 2)}) is None and nova.curso_sem_a_lista() is None
 
 
+class EbookNaTela:
+    """O produto sem o Assista, de mentira: a página dele, com um cartão do módulo, e a página Conteúdos do cartão."""
+
+    def __init__(self, linhas=((1, "Livro um"), (2, "Livro dois"))):
+        self.tela, self.toques, self.linhas = "produto", [], linhas
+
+    def dump_hierarchy(self):
+        if self.tela == "produto":
+            return _xml([PAGINA, BARRA, _no("Button", (879, 810, 1039, 918), "R", clicavel=True),
+                         _no("TextView", (204, 1351, 874, 1427), nova.NENHUM_CONTEUDO),
+                         _no("TextView", (42, 1726, 249, 1802), "Módulos"),
+                         _no("View", (42, 1831, 561, 2300), descricao="Livros", clicavel=True),
+                         _no("View", (42, 1831, 561, 2300), rid=nova.ID_DO_CARTAO)])
+        nos = [PAGINA, BARRA, _no("Button", (879, 309, 1039, 414), "R", clicavel=True),
+               _no("TextView", (42, 561, 309, 637), nova.TITULO_DOS_CONTEUDOS),
+               _no("Spinner", (42, 673, 462, 784), "Livros", clicavel=True)]
+        for posicao, (numero, nome) in enumerate(self.linhas):
+            y = 820 + posicao * 330
+            nos += [_no("View", (42, y, 1039, y + 308), descricao=f"{numero} {nome}", clicavel=True),
+                    _no("TextView", (63, y + 121, 118, y + 189), str(numero)),
+                    _no("Image", (157, y + 24, 454, y + 203), descricao=f"{nome}.pdf"),
+                    _no("TextView", (490, y + 21, 913, y + 216), nome),
+                    _no("TextView", (548, y + 237, 679, y + 284), "Páginas")]
+        return _xml(nos)
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        if self.tela == "produto" and 42 <= x <= 561 and 1831 <= y <= 2300:
+            self.tela = "conteudos"
+
+    def swipe_points(self, pontos, tempo=None):
+        pass
+
+
+def _livros_escolhidos(monkeypatch):
+    nova.guardar_os_produtos(["Curso Um", "Curso Dois", "Livro"])
+    nova.escolher_o_produto(23, 3)
+    monkeypatch.setattr(nova, "abrir_as_compras", lambda d, pausa: "")
+    monkeypatch.setattr(nova, "abrir_o_produto", lambda d, nome, pausa: "")
+
+
+def test_o_produto_sem_o_assista_tem_a_lista_pelos_cartoes_dos_modulos(bm, monkeypatch):
+    # Os e-books (mapa de 19/12/2026): sem o Assista, a lista vem do cartão do módulo, na página Conteúdos dele.
+    _livros_escolhidos(monkeypatch)
+    site = EbookNaTela()
+    assert nova.so_com_os_cartoes(site.dump_hierarchy())
+    ok, texto = nova.preparar_a_lista(site, 23, lambda s: None)
+    assert ok and "2 aula(s)" in texto and "Livro" not in texto
+    assert site.toques == [(301, 2065)]
+    lista = cursos_robo.lista_do_curso(23)
+    assert [(aula["modulo"], aula["nome"], aula["tipo"]) for aula in lista] == [
+        ("Livros", "Livro um", nova.DOCUMENTO), ("Livros", "Livro dois", nova.DOCUMENTO)]
+
+
+def test_o_aviso_sem_conteudo_que_some_com_o_assista_nao_e_o_produto_sem_o_assista(bm, monkeypatch):
+    # A página que ainda carrega mostra o aviso e os cartões antes do Assista: só a que segue assim é a dos e-books.
+    _livros_escolhidos(monkeypatch)
+    carregando = EbookNaTela().dump_hierarchy()
+    pronta = _xml([PAGINA, BARRA, _no("Button", (879, 810, 1039, 918), "R", clicavel=True),
+                   _no("Button", (42, 1300, 1039, 1420), "Assista", clicavel=True)])
+
+    class Celular:
+        def __init__(self):
+            self.leituras, self.toques = 0, []
+
+        def dump_hierarchy(self):
+            self.leituras += 1
+            if self.toques:
+                return PLAYER_DEITADO
+            return carregando if self.leituras == 1 else pronta
+
+        def click(self, x, y):
+            self.toques.append((x, y))
+    celular = Celular()
+    assert nova.abrir_o_player(celular, 23, lambda s: None) == ""
+    assert celular.toques == [(540, 1360)]
+
+
+def test_a_lista_dos_cartoes_com_a_numeracao_pulada_nao_e_guardada(bm, monkeypatch):
+    _livros_escolhidos(monkeypatch)
+    ok, texto = nova.preparar_a_lista(EbookNaTela(((1, "Livro um"), (3, "Livro três"))), 23, lambda s: None)
+    assert not ok and "a numeração das aulas pulou" in texto
+    assert not cursos_robo.lista_do_curso(23)
+
+
+def test_o_explorar_toca_o_e_book_e_guarda_a_tela_sem_nomes(bm, monkeypatch):
+    _livros_escolhidos(monkeypatch)
+    site = EbookNaTela()
+    assert nova.preparar_a_lista(site, 23, lambda s: None)[0]
+    site.tela, site.toques = "produto", []
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, motivo, *args, **opcoes: casos.append(motivo))
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    ok, texto = nova.passo_no_explorar(site, ["ver", "23", "2"], lambda s: None)
+    assert ok and texto == "aula 2 do curso 23 tocada; a tela de depois nos casos"
+    # O cartão do módulo e, na página Conteúdos, o título da 2ª linha.
+    assert site.toques == [(301, 2065), (701, 1268)] and casos == ["aula tocada"]
+
+
+def test_o_painel_nao_liga_a_vez_so_para_parar_no_documento(bm, monkeypatch):
+    monkeypatch.setattr(cursos_robo, "aula_por_gravar", lambda pular=(): None)
+    monkeypatch.setattr(cursos_robo, "curso_sem_a_lista", lambda mapa=None: None)
+    monkeypatch.setattr(cursos_robo, "video_por_gravar", lambda pular=(): None)
+    monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 20)
+    monkeypatch.setattr(cursos_robo, "na_madrugada", lambda config, agora=None: True)
+    _mapa_com_a_lista([("Livros", [("Livro um", None, nova.DOCUMENTO), ("Aula dois", 60, nova.VIDEO)])])
+    assert nova.aula_por_gravar() == (21, 1) and not nova.tem_caminho(21, 1) and nova.tem_caminho(21, 2)
+    assert not cursos_robo.pode_comecar_a_noite()
+
+
 def test_o_explorar_diz_os_cursos_novos_so_em_numeros(bm):
     _mapa_com_a_lista()
     ok, texto = cursos_robo._passo_do_curso(None, ["nova"], lambda s: None)
