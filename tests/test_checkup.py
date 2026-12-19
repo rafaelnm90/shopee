@@ -429,7 +429,7 @@ def test_robo_agora_mostra_as_falhas_recentes_e_o_aprovado_que_passou_da_hora():
     na_hora = robo.criar("v2", AGORA - timedelta(hours=3))
     robo.atualizar(na_hora, estado="aprovado", postar_em=(AGORA - timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S"))
     texto = "\n".join(checkup.robo_agora(AGORA))
-    tres, doze = texto.split("últimas 12 h")
+    tres, doze = texto.split("Robô agora, últimas 12 h", 1)
     assert "últimas 3 h: paradas ou erros 2 | pulados 0" in tres and "2x feed → parou em" in tres
     assert "paradas ou erros 2 | pulados 1" in doze and "rascunho → pulado" in doze
     # Só o que passou da hora há mais de 30 min (a rodada é a cada 15 min).
@@ -444,6 +444,29 @@ def test_robo_agora_mostra_as_falhas_recentes_e_o_aprovado_que_passou_da_hora():
     r = checkup.robo_da_shopee_video(AGORA)
     assert not any("aprovado" in p for p in checkup.pontos_de_atencao([], {}, {}, r, {}, None, AGORA))
     assert "Postagem: pausada" in checkup.robo_agora(AGORA)[-1]
+
+
+def test_robo_agora_mostra_as_paradas_das_leituras_que_nao_viram_tentativa():
+    # A vez da vitrine de 19/12/2026 parou às 08:08 e só apareceu nos casos: a retomada das 11h viu 0 paradas, porque
+    # a vitrine, os mais vendidos e as campanhas não gravam tentativa, só o registro.
+    import registro_processos
+    import robo_shopee_video as robo
+    assert checkup.PROCESSOS_FORA_DAS_TENTATIVAS == (robo.PROCESSO_DA_VITRINE, robo.PROCESSO_DOS_MAIS_VENDIDOS,
+                                                     robo.PROCESSO_DAS_CAMPANHAS)
+    registro_processos.registrar("shopee_video", robo.PROCESSO_DA_VITRINE, "parou", "um motivo do código", ok=False,
+                                 agora=AGORA - timedelta(hours=5))
+    registro_processos.registrar("shopee_video", robo.PROCESSO_DA_VITRINE, "atualizada", "", ok=True,
+                                 agora=AGORA - timedelta(hours=4))
+    registro_processos.registrar("shopee_video", robo.PROCESSO_DAS_CAMPANHAS, "erro (TimeoutError)", ok=False,
+                                 agora=AGORA - timedelta(hours=1))
+    texto = "\n".join(checkup.robo_agora(AGORA))
+    tres, doze = texto.split("Robô agora, últimas 12 h", 1)
+    assert "últimas 3 h: paradas nas leituras (vitrine, mais vendidos, campanhas) 1" in tres
+    assert "1x campanhas: leitura da lista → erro (TimeoutError)" in tres and "vitrine" not in tres.split("campanhas) 1")[1]
+    assert "paradas nas leituras (vitrine, mais vendidos, campanhas) 2" in doze
+    assert "1x vitrine do afiliado → parou" in doze
+    # Só os nomes fixos: o detalhe do registro não aparece, e o acerto não conta.
+    assert "um motivo do código" not in texto and "atualizada" not in texto
 
 
 def test_checkup_conta_os_videos_do_canal_afiliados_na_fila_do_viral():
