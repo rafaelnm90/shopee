@@ -499,6 +499,29 @@ def no_formulario(lista):
     return _com_texto(lista, ROTULO_DO_NOME) is not None and _com_texto(lista, SALVAR) is not None
 
 
+# A janela que o app abre por cima do formulário depois do Salvar (Motorola, 19/12/2026, 08:07): "Deseja salvar as
+# alterações? Suas mudanças serão aplicadas globalmente a todos os produtos relacionados.", com o Cancelar e o
+# Salvar dela. O robô a confirma pelo Salvar da mesma linha do Cancelar, nunca pelo da barra de baixo, que fica
+# atrás da janela (licoes_celular.md).
+TITULO_DA_JANELA_DE_SALVAR = "Salvar Informações do Produto"
+CANCELAR = "Cancelar"
+
+
+def salvar_da_janela(lista):
+    """
+    O Salvar da janela de confirmação do formulário (TITULO_DA_JANELA_DE_SALVAR na tela): o da mesma linha do
+    Cancelar dela, à direita dele. None sem a janela, sem o Cancelar ou sem esse Salvar.
+    """
+    if _com_texto(lista, TITULO_DA_JANELA_DE_SALVAR) is None:
+        return None
+    cancelar = _com_texto(lista, CANCELAR)
+    if cancelar is None:
+        return None
+    _x1, y1, x2, y2 = cancelar["caixa"]
+    return next((el for el in lista if _normal(el["texto"]) == _normal(SALVAR)
+                 and el["caixa"][1] < y2 and el["caixa"][3] > y1 and el["caixa"][0] >= x2), None)
+
+
 def campo_do_nome(lista):
     """O campo do nome no formulário do produto: o EditText logo abaixo do rótulo Nome do Produto, ou None."""
     rotulo = _com_texto(lista, ROTULO_DO_NOME)

@@ -10728,6 +10728,12 @@ def _sair_do_formulario(d, salvar):
         if vv.na_gestao(lista) and not vv.no_formulario(lista):
             _ir_a_aba(d, vv.ABA_DOS_PRODUTOS)
             return
+        confirmar = vv.salvar_da_janela(lista) if salvar else None
+        if confirmar:
+            # A janela "Salvar Informações do Produto" por cima do formulário (19/12/2026): o Salvar dela.
+            d.click(*ps._centro(confirmar))
+            pausa(3)
+            continue
         pausa(2)
     if not salvar or not vv.no_formulario(ps.elementos(tela(d))):
         raise Parada(MOTIVO_DO_SALVAR if salvar else MOTIVO_DO_VOLTAR_DO_FORMULARIO)

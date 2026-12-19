@@ -39,6 +39,14 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
 6. **A página ficou em branco depois de horas parada.** O Chrome abriu na página de Nova guia, sem a barra de endereço
    (30/11). **Regra:** conferir onde o app está antes de cada passo (a tela da frente), e não supor que ele ficou
    onde estava.
+9. **A Shopee passou a confirmar o Salvar do produto da vitrine.** Na vez da vitrine de 19/12, às 08:07, o Salvar do
+   formulário Editar Informações do Produto abriu a janela "Salvar Informações do Produto" (as mudanças valem para
+   todos os produtos relacionados), com o Cancelar e o Salvar dela. O robô esperava a lista dos produtos, que não
+   voltou, e a vez parou. Resolvido tocando no Salvar da janela, o da mesma linha do Cancelar
+   (`vitrine_shopee_video.salvar_da_janela`); o Salvar da barra de baixo continua na leitura da tela, atrás da janela,
+   e nunca é o tocado. **Regra:** depois de um botão que salva ou envia, conferir se veio uma janela de confirmação
+   antes de esperar a tela seguinte; com dois botões do mesmo nome na tela, o certo é o de dentro da janela, achado
+   pelo outro botão dela.
 
 ## O que deu certo e vale repetir
 
