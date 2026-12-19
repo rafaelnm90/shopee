@@ -99,6 +99,7 @@ import casos_robo
 import celular_robo
 import cursos_robo
 import db
+import edicao_claude
 import edicao_video
 import flow_shopee_video as flow
 import interacoes_shopee_video as interacoes
@@ -4395,7 +4396,7 @@ def preparar_o_de_ia(d, config, agora=None, comeco=None):
     # rodada já o levou a um rascunho, não gera outro.
     continuacao = bool(ler_estado().get("rascunho_de_ia_pedido"))
     gravar_estado(rascunho_de_ia_pedido=False)
-    if not video_de_ia_para_o_rascunho(evitar_hoje(config, agora)):
+    if not video_de_ia_para_o_rascunho(evitar_hoje(config, agora), agora=agora, esperar=False):
         pendente = flow.producao().get("estado") in flow.ESTADOS_PENDENTES
         if not pendente and continuacao:
             registro_processos.registrar(REGISTRO, PROCESSO_DO_BOTAO, "vídeo de IA",
@@ -4414,7 +4415,7 @@ def preparar_o_de_ia(d, config, agora=None, comeco=None):
             avisar("🎞️ Robô da Shopee Vídeo: gerei no Google Flow o vídeo de IA que você pediu, mas ele ainda não "
                    "ficou pronto. Baixo e faço o rascunho em seguida, numa rodada logo depois desta.")
             return JaAvisado(resultado)
-        if not video_de_ia_para_o_rascunho(evitar_hoje(config, agora)):
+        if not video_de_ia_para_o_rascunho(evitar_hoje(config, agora), agora=agora, esperar=False):
             if not atual.get("gerado_em"):
                 raise SemOVideoDeIa(resultado.removeprefix("vídeo de IA: "))
             # Gerado e conferido com outro produto: o aviso do fazer_o_video_de_ia já disse.
@@ -5164,11 +5165,15 @@ def _avisar_o_video_de_ia_perdido(atual, porque):
            f"Produto: {atual.get('nome', '')}")
 
 
-def video_de_ia_para_o_rascunho(evitar=(), ja_postados=None):
+def video_de_ia_para_o_rascunho(evitar=(), ja_postados=None, agora=None, esperar=True):
     """
     O vídeo de IA do dia pronto (P232 1) no jeito de um vídeo da fonte, para o preparar_rascunho: o arquivo é o do
     Flow, e o link, o do produto escolhido; "video_ia" leva o andamento. None sem ele, com ele de lado hoje (evitar:
-    as tentativas do horário acabaram) ou com o produto postado nos últimos 7 dias (P307: ele sai).
+    as tentativas do horário acabaram) ou com o produto postado nos últimos 7 dias (P307: ele sai). Com a edição do
+    Claude ligada (edicao_claude.LIGADA), o vídeo de IA do robô espera o editado do Claude com a skill de edição do
+    curso até 24 h depois de pronto (P420 1, P421 1 e P422 1): None enquanto espera; com o editado, ele vai em
+    "corpo_da_skill"; passado o prazo, vai com a edição de hoje. "vez_do_claude" leva a vez (edicao_claude.vez). O do
+    De IA ✨ do Preparar 1 Agora ⚡ (o Rafael pediu agora: esperar=False, ou o vídeo feito pelo botão) não espera.
     """
     atual = flow.video_pronto()
     if not atual or atual.get("id_video") in set(evitar):
@@ -5177,10 +5182,40 @@ def video_de_ia_para_o_rascunho(evitar=(), ja_postados=None):
     if atual.get("item") and atual["item"] in ja_postados:
         flow.guardar_producao(estado="descartado", motivo=PRODUTO_JA_POSTADO)
         _soltar_a_fonte_do_video_de_ia(atual)
+        edicao_claude.largar(atual.get("id_video"))
         registro_processos.registrar(REGISTRO, PROCESSO_DO_VIDEO_DE_IA, "descartado", "produto já postado", ok=None)
         return None
+    vez = _vez_do_claude(atual, agora) if esperar and not atual.get("do_botao") else edicao_claude.FORA_DO_CAMINHO
+    if vez == edicao_claude.ESPERANDO:
+        return None
+    if vez != edicao_claude.EDITADO and not esperar and edicao_claude.guardado(atual.get("id_video")):
+        # Pedido agora: o que já voltou do Claude vai editado por ele; o que ainda não voltou, com a edição de hoje.
+        vez = (edicao_claude.EDITADO if edicao_claude.editado(atual.get("id_video"))
+               else edicao_claude.PEDIDO_AGORA)
+    corpo = edicao_claude.editado(atual["id_video"]) if vez == edicao_claude.EDITADO else ""
     return {"id": atual["id_video"], "arquivo": atual["arquivo"], "link": atual["link"], "nome": atual["nome"],
-            "de_video": False, "item_do_link": atual.get("item", ""), "valor": atual.get("valor"), "video_ia": atual}
+            "de_video": False, "item_do_link": atual.get("item", ""), "valor": atual.get("valor"), "video_ia": atual,
+            "vez_do_claude": vez, **({"corpo_da_skill": corpo} if corpo else {})}
+
+
+def _vez_do_claude(atual, agora=None):
+    """
+    A vez do vídeo de IA pronto no caminho do Claude (edicao_claude.vez): na 1ª vez, ele é guardado para o Claude,
+    com o prazo contado de quando ficou pronto (a conferência do Flow, P422 1). Com a edição do Claude ou a dos vídeos
+    (o painel) desligada, ou sem conseguir guardar, fica fora do caminho: vai como hoje.
+    """
+    # Com a edição dos vídeos desligada no painel, o vídeo vai sem edição nenhuma: esperar o Claude não faz sentido.
+    if not edicao_claude.LIGADA or not edicao_video.ligada():
+        return edicao_claude.FORA_DO_CAMINHO
+    ident = atual.get("id_video")
+    vez = edicao_claude.vez(ident, agora)
+    if vez == edicao_claude.FORA_DO_CAMINHO:
+        # Só o que serve à edição: o nome do produto (a manchete, se o Rafael aprovar), o formato e a fala pedida.
+        dados = {chave: atual[chave] for chave in ("nome", "estilo", "formato", "fala", "duracao") if atual.get(chave)}
+        if edicao_claude.guardar(ident, edicao_claude.VIDEO_DE_IA, atual.get("arquivo"), atual.get("foto"), dados,
+                                 pronto_em=atual.get("conferido_em") or None, agora=agora):
+            vez = edicao_claude.vez(ident, agora)
+    return vez
 
 
 def resumo_do_video_de_ia(atual):
@@ -5214,6 +5249,8 @@ def _video_de_ia_nao_saiu(video, do_video, agora=None, motivo="", visto=""):
     vezes = flow.producao().get("tentativas_do_rascunho", 0) + 1
     estado = "descartado" if do_video else "desistiu" if vezes >= flow.TENTATIVAS_DO_RASCUNHO else ""
     flow.guardar_producao(tentativas_do_rascunho=vezes, **({"estado": estado} if estado else {}))
+    if estado:
+        edicao_claude.largar(video.get("id"))
     registro_processos.registrar(REGISTRO, PROCESSO_DO_VIDEO_DE_IA, "rascunho não saiu",
                                  {"descartado": "problema no próprio vídeo", "desistiu": "tentativas acabaram"}.get(
                                      estado, f"tentativa {vezes} de {flow.TENTATIVAS_DO_RASCUNHO}"),
@@ -5280,7 +5317,7 @@ def preparar_rascunho(d, config, agora=None, de=None):
     nao_voltam = ja_postados - de_volta
     # Desligado no painel, o vídeo de IA pronto espera o Rafael ligar de novo; o De IA ✨ do botão o usa mesmo assim.
     usa_o_de_ia = de == "ia" or (de is None and video_de_ia_ligado(config))
-    do_flow = video_de_ia_para_o_rascunho(evitar, ja_postados) if usa_o_de_ia else None
+    do_flow = video_de_ia_para_o_rascunho(evitar, ja_postados, agora, esperar=de != "ia") if usa_o_de_ia else None
     if de == "ia" and not do_flow:
         resultado = "o vídeo de IA não está pronto para o rascunho"
         registrar_tentativa("rascunho", "sem vídeo", resultado, agora=agora)
@@ -5396,6 +5433,9 @@ def preparar_rascunho(d, config, agora=None, de=None):
     if video.get("video_ia"):
         flow.guardar_producao(estado="usado", rascunho=ident, usado_em=_momento(agora))
         registro_processos.registrar(REGISTRO, PROCESSO_DO_VIDEO_DE_IA, "virou rascunho", ok=True, agora=agora)
+        # Com a edição do Claude ou, passado o prazo, com a de hoje (P422 1); a pasta do caminho sai.
+        edicao_claude.anotar_a_vez(video.get("vez_do_claude"), agora)
+        edicao_claude.largar(video["id"])
     registro_processos.registrar(REGISTRO, PROCESSO_DO_TEMPO, faixa_do_tempo(time.monotonic() - comeco),
                                  f"{max(len(produtos), 1)} produto(s)")
     descurtir_no_fim(d, video, curtidos)
@@ -8433,14 +8473,27 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
             caminho = os.path.splitext(copia)[0] + "_separado.mp4"
             if separacao.separar_para_postar(video["arquivo"], caminho) == separacao.SEPARADO:
                 som_refeito = caminho
+    # O vídeo de IA editado pelo Claude com a skill (P420 1 e P421 1): o corpo dele vai com a capa, a seta, a miniatura
+    # e a chamada do fim por cima, como hoje (edicao_claude).
+    corpo = video.get("corpo_da_skill") or ""
+
+    def editar(corpo_da_skill=""):
+        return edicao_video.editar_para_postar(som_refeito or video["arquivo"], anuncio.get("foto"), copia,
+                                               anuncio.get("nome", ""), avisos=alcool, outras_fotos=trocam,
+                                               rotulo_de_ia=rotulo_de_ia, anotar=edicao,
+                                               **({"musica_no_lugar": True} if unboxing else {}),
+                                               **({"cupom": cupom} if cupom else {}),
+                                               **({"medir_a_abertura": True} if medir else {}),
+                                               **({"corpo_da_skill": corpo_da_skill} if corpo_da_skill else {}))
     try:
-        motivo, como, detalhe = edicao_video.editar_para_postar(som_refeito or video["arquivo"], anuncio.get("foto"),
-                                                                copia, anuncio.get("nome", ""), avisos=alcool,
-                                                                outras_fotos=trocam, rotulo_de_ia=rotulo_de_ia,
-                                                                anotar=edicao,
-                                                                **({"musica_no_lugar": True} if unboxing else {}),
-                                                                **({"cupom": cupom} if cupom else {}),
-                                                                **({"medir_a_abertura": True} if medir else {}))
+        motivo, como, detalhe = editar(corpo)
+        if motivo and corpo:
+            # O corpo do Claude que não sai com a capa e a seta por cima: o vídeo vai com a edição de hoje, do bruto.
+            edicao_claude.anotar_o_corpo_sem_a_edicao()
+            video["vez_do_claude"], corpo = edicao_claude.CORPO_SEM_A_EDICAO, ""
+            if edicao is not None:
+                edicao.clear()
+            motivo, como, detalhe = editar()
         # Com o Editor 1 o vídeo vai, mas conta como falha: o checkup mostra por que o Editor 2 não saiu.
         so_com_o_editor_1 = como.startswith(edicao_video.SO_COM_O_EDITOR_1)
         registro_processos.registrar(REGISTRO, PROCESSO_DA_EDICAO, "vídeo de lado" if motivo else como,
@@ -8451,9 +8504,9 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
             miniatura["fotos"] = [anuncio["foto"]] + list(trocam)
         if edicao is not None:
             # O que o Editar ✏️ do rascunho precisa (P192 1; também no de Ver Produtos, P202 1): o vídeo narrado,
-            # quando foi com a voz, ou o separado, que a edição refeita mantém.
-            edicao["guardado"] = guardar_para_o_editar(copia, som_refeito or video["arquivo"], anuncio.get("foto"),
-                                                       trocam, edicao.get("refazer"))
+            # quando foi com a voz, o separado ou o corpo editado pelo Claude, que a edição refeita mantém.
+            edicao["guardado"] = guardar_para_o_editar(copia, corpo or som_refeito or video["arquivo"],
+                                                       anuncio.get("foto"), trocam, edicao.get("refazer"))
     finally:
         if som_refeito:
             # O Editar ✏️ fica com a ligação dele no disco ({id}_original.mp4).

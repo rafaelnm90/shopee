@@ -1,0 +1,472 @@
+#!/usr/bin/env python3
+"""
+A edição dos vídeos com a skill de edição do curso, feita pelo Claude (P420 1, P421 1 e P422 1).
+
+A skill fica só no ambiente do Claude: a licença dela proíbe distribuir, e ela nunca vem ao servidor nem ao
+repositório. Toda edição com ela é do Claude, que vê cada vídeo inteiro antes de devolver (a regra de 19/12/2026,
+11:02). Este módulo é o caminho do servidor até ele e de volta:
+
+1. O robô guarda o vídeo que espera a edição numa pasta própria (guardar): o vídeo como veio (o bruto do Flow), a foto
+   do anúncio e o que o Claude precisa saber dele (dados.json: o tipo, o nome do produto, a fala pedida e quando ficou
+   pronto).
+2. O workflow edicao_claude.yml, com exportar, leva os que esperam, cifrados com a chave do registro_privado, ao ramo
+   videos-para-o-claude (um commit só, trocado a cada exportação: o ramo não acumula histórico).
+3. O Claude abre o pacote no scratchpad (ler), edita cada vídeo com a skill, vê o vídeo inteiro, corrige, escreve a
+   lição no licoes_edicao.md e cifra os editados (cifrar), que sobem ao ramo videos-editados.
+4. O mesmo workflow, com receber, traz o pacote ao servidor (receber: só o vídeo de quem espera, conferido pelo
+   ffprobe) e apaga o ramo.
+5. O robô usa o editado (vez e editado) no lugar do bruto: a capa, a seta, a miniatura e a chamada do fim vão por cima,
+   como hoje (edicao_video.editar_para_postar com corpo_da_skill). Depois do rascunho, larga a pasta (largar).
+
+O que espera sem o editado por ESPERA_MAXIMA (24 h, P422 1, contadas de quando o vídeo ficou pronto) vai com a edição
+de hoje do robô (vez). Nada se acumula: a faxina tira o que passou de DIAS_NO_SERVIDOR dias.
+
+A espera só liga (LIGADA) com a volta funcionando: sem ela, os vídeos esperariam as 24 h à toa.
+
+O repositório e os logs do Actions são públicos: o pacote só abre com a chave do servidor, e o registro e os logs têm só
+contagens e rótulos fixos, nunca o produto.
+
+Quem usa:
+- robo_shopee_video: vez, editado e largar (o vídeo de IA do dia);
+- edicao_claude.yml: contar, cifrado e receber - (o pacote do Claude na entrada padrão);
+- Claude: ler ARQUIVO PASTA e cifrar PASTA ARQUIVO, no scratchpad.
+
+    python3 edicao_claude.py contar | cifrado | receber ARQUIVO|- | faxina | ler ARQUIVO PASTA | cifrar PASTA ARQUIVO
+"""
+import asyncio
+import io
+import json
+import logging
+import os
+import re
+import shutil
+import sys
+import tempfile
+import zipfile
+from datetime import datetime, timedelta
+
+from cryptography.fernet import Fernet, InvalidToken
+
+import registro_processos
+import videos
+from fuso import fuso_horario
+
+logger = logging.getLogger(__name__)
+
+# A espera só liga com a volta dos editados funcionando (o ramo videos-editados, com a licença do Rafael para o
+# Claude subir nele): sem ela, cada vídeo de IA esperaria as 24 h à toa e iria com a edição de hoje.
+LIGADA = False
+
+# Fora do repositório, na pasta de trabalho do robô.
+PASTA = os.path.expanduser("~/shopee_video/para_o_claude")
+PASTA_DOS_EDITADOS = os.path.expanduser("~/shopee_video/editados")
+RAMO_DE_IDA = "videos-para-o-claude"
+RAMO_DE_VOLTA = "videos-editados"
+ARQUIVO_DE_IDA = "videos.zip.cifrado"
+ARQUIVO_DE_VOLTA = "editados.zip.cifrado"
+# O vídeo que espera a edição do Claude por mais que isto vai com a edição de hoje do robô (P422 1).
+ESPERA_MAXIMA = timedelta(hours=24)
+# Nada fica no servidor por mais que isto, nem o que ninguém largou (o robô parado, o vídeo que não virou rascunho).
+DIAS_NO_SERVIDOR = 3
+# O pacote de ida cabe num commit do GitHub sem aviso (os vídeos de IA têm uns 3 a 7 MB): o que não cabe vai na próxima.
+MAXIMO_DO_PACOTE = 40 * 1024 * 1024
+# O editado que volta: um vídeo de verdade, de até este tamanho e desta duração.
+MAXIMO_DO_EDITADO = 60 * 1024 * 1024
+DURACAO_MAXIMA = 180.0
+
+# Os tipos de vídeo que esperam o Claude: o vídeo de IA do dia do robô (P420 1).
+VIDEO_DE_IA = "video_ia"
+TIPOS = (VIDEO_DE_IA,)
+
+# A vez do vídeo (vez): o editado chegou, ainda espera, passou do prazo ou não está no caminho. E, no rascunho, o
+# vídeo que o Rafael pediu agora no De IA ✨ antes de o editado voltar, e o corpo do Claude que não saiu na edição.
+EDITADO = "editado"
+ESPERANDO = "esperando"
+PASSOU_DO_PRAZO = "passou do prazo"
+FORA_DO_CAMINHO = ""
+PEDIDO_AGORA = "o Rafael pediu agora (De IA)"
+CORPO_SEM_A_EDICAO = "o corpo do Claude não saiu na edição"
+
+# O registro de cada passo, só com rótulos fixos e contagens (o checkup conta).
+REGISTRO = "shopee_video"
+PROCESSO_DA_ESPERA = "edição do Claude: espera"
+PROCESSO_DA_VOLTA = "edição do Claude: volta"
+GUARDADO = "guardado para o Claude"
+SEM_GUARDAR = "não guardado"
+VEIO_EDITADO = "editado pelo Claude"
+COM_A_EDICAO_DE_HOJE = "com a edição de hoje"
+SEM_O_CLAUDE_NO_PRAZO = "o Claude não editou em 24 h"
+RECUSADO = "editado recusado"
+SEM_QUEM_ESPERE = "ninguém espera este vídeo"
+
+# O nome da pasta de cada vídeo: só letras, números, hífen e sublinhado (o id do vídeo de IA, "ia:2026-12-19", vira
+# "ia_2026-12-19"); o que volta do Claude passa pela mesma régua.
+_FORA_DO_NOME = re.compile(r"[^0-9A-Za-z_-]+")
+NOME_DO_VIDEO = re.compile(r"[0-9A-Za-z_-]{1,80}")
+
+
+def _agora(agora=None):
+    return agora or datetime.now(fuso_horario)
+
+
+def nome_da_pasta(ident):
+    """O nome da pasta de um vídeo pelo id dele ("" com um id que não serve)."""
+    nome = _FORA_DO_NOME.sub("_", str(ident or "")).strip("_")[:80]
+    return nome if NOME_DO_VIDEO.fullmatch(nome or "") else ""
+
+
+def _pasta(ident):
+    nome = nome_da_pasta(ident)
+    return os.path.join(PASTA, nome) if nome else ""
+
+
+def _editado(ident):
+    nome = nome_da_pasta(ident)
+    return os.path.join(PASTA_DOS_EDITADOS, f"{nome}.mp4") if nome else ""
+
+
+def _ler_dados(pasta):
+    try:
+        with open(os.path.join(pasta, "dados.json"), encoding="utf-8") as arquivo:
+            dados = json.load(arquivo)
+    except (OSError, ValueError):
+        return {}
+    return dados if isinstance(dados, dict) else {}
+
+
+def _momento(texto):
+    """O momento guardado em texto (o isoformat, com o fuso) de volta a datetime; None sem ele."""
+    try:
+        momento = datetime.fromisoformat(str(texto))
+    except (TypeError, ValueError):
+        return None
+    return momento if momento.tzinfo else momento.replace(tzinfo=fuso_horario)
+
+
+def guardar(ident, tipo, bruto, foto=None, dados=None, pronto_em=None, agora=None):
+    """
+    Guarda o vídeo que espera a edição do Claude: o bruto (uma ligação no disco quando dá, para não ocupar o dobro), a
+    foto do anúncio (caminho ou bytes) e os dados que o Claude precisa (dados: só o que serve à edição). pronto_em:
+    quando o vídeo ficou pronto, datetime ou texto ("AAAA-MM-DD HH:MM:SS", no horário de Brasília); o prazo da P422 1
+    conta dele, e, sem ele, de agora. Devolve True quando guardou.
+    """
+    pasta = _pasta(ident)
+    if not pasta or tipo not in TIPOS or not bruto or not os.path.isfile(bruto):
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_ESPERA, SEM_GUARDAR, "sem o vídeo ou o id", ok=False,
+                                     agora=agora)
+        return False
+    try:
+        os.makedirs(pasta, exist_ok=True)
+        destino = os.path.join(pasta, "bruto.mp4")
+        if os.path.exists(destino):
+            os.remove(destino)
+        try:
+            os.link(bruto, destino)
+        except OSError:
+            shutil.copyfile(bruto, destino)
+        if isinstance(foto, (bytes, bytearray)):
+            with open(os.path.join(pasta, "foto.jpg"), "wb") as arquivo:
+                arquivo.write(foto)
+        elif foto and os.path.isfile(foto):
+            shutil.copyfile(foto, os.path.join(pasta, "foto.jpg"))
+        pronto = _momento(pronto_em) if isinstance(pronto_em, str) else pronto_em
+        conteudo = dict(dados or {}, id=str(ident), tipo=tipo,
+                        pronto_em=(pronto or _agora(agora)).isoformat(), guardado_em=_agora(agora).isoformat())
+        with open(os.path.join(pasta, "dados.json"), "w", encoding="utf-8") as arquivo:
+            json.dump(conteudo, arquivo, ensure_ascii=False, indent=1)
+    except OSError as e:
+        logger.warning(f"⚠️ [Edição do Claude] O vídeo não foi guardado: {type(e).__name__}")
+        shutil.rmtree(pasta, ignore_errors=True)
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_ESPERA, SEM_GUARDAR, type(e).__name__, ok=False,
+                                     agora=agora)
+        return False
+    registro_processos.registrar(REGISTRO, PROCESSO_DA_ESPERA, GUARDADO, tipo, ok=True, agora=agora)
+    return True
+
+
+def guardado(ident):
+    """O vídeo está guardado esperando o Claude (ou já com o editado)?"""
+    pasta = _pasta(ident)
+    return bool(pasta) and os.path.isfile(os.path.join(pasta, "bruto.mp4"))
+
+
+def esperando():
+    """Os nomes das pastas dos vídeos guardados que ainda não têm o editado, do mais velho para o mais novo."""
+    if not os.path.isdir(PASTA):
+        return []
+    nomes = []
+    for nome in os.listdir(PASTA):
+        pasta = os.path.join(PASTA, nome)
+        if (NOME_DO_VIDEO.fullmatch(nome) and os.path.isfile(os.path.join(pasta, "bruto.mp4"))
+                and not os.path.isfile(_editado(nome))):
+            nomes.append((str(_ler_dados(pasta).get("pronto_em") or ""), nome))
+    return [nome for _quando, nome in sorted(nomes)]
+
+
+def editado(ident):
+    """O caminho do vídeo editado pelo Claude que já voltou ("" sem ele)."""
+    caminho = _editado(ident)
+    return caminho if caminho and os.path.isfile(caminho) else ""
+
+
+def vez(ident, agora=None):
+    """
+    A vez do vídeo no caminho do Claude: EDITADO (o editado voltou), ESPERANDO (dentro do prazo), PASSOU_DO_PRAZO
+    (ESPERA_MAXIMA depois de pronto, sem o editado: vai com a edição de hoje, P422 1) ou FORA_DO_CAMINHO (não foi
+    guardado para o Claude).
+    """
+    if editado(ident):
+        return EDITADO
+    if not guardado(ident):
+        return FORA_DO_CAMINHO
+    pronto = _momento(_ler_dados(_pasta(ident)).get("pronto_em"))
+    if pronto is None or _agora(agora) - pronto >= ESPERA_MAXIMA:
+        return PASSOU_DO_PRAZO
+    return ESPERANDO
+
+
+def largar(ident):
+    """Tira o vídeo do caminho do Claude (a pasta dele e o editado): depois do rascunho, ou quando ele não vai mais."""
+    pasta, caminho = _pasta(ident), _editado(ident)
+    if pasta:
+        shutil.rmtree(pasta, ignore_errors=True)
+    if caminho and os.path.exists(caminho):
+        try:
+            os.remove(caminho)
+        except OSError:
+            pass
+
+
+def faxina(agora=None):
+    """Tira o que passou de DIAS_NO_SERVIDOR dias (a pasta e o editado) e o editado sem a pasta. Devolve quantos."""
+    limite = _agora(agora) - timedelta(days=DIAS_NO_SERVIDOR)
+    saem = 0
+    if os.path.isdir(PASTA):
+        for nome in os.listdir(PASTA):
+            pasta = os.path.join(PASTA, nome)
+            guardado_em = _momento(_ler_dados(pasta).get("guardado_em"))
+            if guardado_em is None:
+                try:
+                    guardado_em = datetime.fromtimestamp(os.path.getmtime(pasta), fuso_horario)
+                except OSError:
+                    continue
+            if guardado_em < limite:
+                largar(nome)
+                saem += 1
+    if os.path.isdir(PASTA_DOS_EDITADOS):
+        for arquivo in os.listdir(PASTA_DOS_EDITADOS):
+            nome = arquivo[:-4] if arquivo.endswith(".mp4") else ""
+            if not nome or not os.path.isdir(os.path.join(PASTA, nome)):
+                try:
+                    os.remove(os.path.join(PASTA_DOS_EDITADOS, arquivo))
+                    saem += 1
+                except OSError:
+                    pass
+    return saem
+
+
+def pacote():
+    """
+    (os vídeos que esperam o Claude num zip, em bytes; os nomes que foram). Do mais velho para o mais novo, até
+    MAXIMO_DO_PACOTE: o que não cabe vai na próxima exportação. b"" sem nenhum.
+    """
+    memoria, nomes, tamanho = io.BytesIO(), [], 0
+    with zipfile.ZipFile(memoria, "w", zipfile.ZIP_STORED) as arquivo_zip:
+        for nome in esperando():
+            pasta = os.path.join(PASTA, nome)
+            arquivos = [arquivo for arquivo in ("bruto.mp4", "foto.jpg", "dados.json")
+                        if os.path.isfile(os.path.join(pasta, arquivo))]
+            peso = sum(os.path.getsize(os.path.join(pasta, arquivo)) for arquivo in arquivos)
+            if nomes and tamanho + peso > MAXIMO_DO_PACOTE:
+                break
+            for arquivo in arquivos:
+                arquivo_zip.write(os.path.join(pasta, arquivo), f"{nome}/{arquivo}")
+            nomes.append(nome)
+            tamanho += peso
+    return (memoria.getvalue() if nomes else b""), nomes
+
+
+def cifrado():
+    """O pacote dos que esperam, cifrado com a chave do servidor (a do registro_privado); "" sem nenhum."""
+    import registro_privado   # aqui dentro: o robô não precisa dele para guardar
+    dados, _nomes = pacote()
+    return Fernet(registro_privado.chave()).encrypt(dados).decode("ascii") if dados else ""
+
+
+def _conferir_o_video(caminho):
+    """O porquê fixo de o editado não servir ("" quando serve): o tamanho, o ffprobe e a duração."""
+    tamanho = os.path.getsize(caminho)
+    if not tamanho or tamanho > MAXIMO_DO_EDITADO:
+        return "tamanho fora do esperado"
+    # Pelo ffprobe (o dimensoes é assíncrono: o receber roda na linha de comando, sem outro laço aberto).
+    largura, altura = asyncio.run(videos.dimensoes(caminho, timeout=30))
+    if not largura or not altura:
+        return "não abre como vídeo"
+    if altura < largura:
+        return "não está em pé"
+    duracao = videos.duracao(caminho)
+    if not duracao or duracao > DURACAO_MAXIMA:
+        return "duração fora do esperado"
+    return ""
+
+
+def receber(texto_cifrado, agora=None):
+    """
+    O pacote do Claude (cifrado com a chave do servidor): cada <nome>.mp4 de um vídeo que espera, conferido, vai à
+    PASTA_DOS_EDITADOS. O que ninguém espera e o que não serve ficam de fora. Devolve {"recebidos", "recusados",
+    "sem_quem_espere"} (só contagens).
+    """
+    import registro_privado
+    contagem = {"recebidos": 0, "recusados": 0, "sem_quem_espere": 0}
+    dados = Fernet(registro_privado.chave()).decrypt(texto_cifrado.strip().encode("ascii"))
+    os.makedirs(PASTA_DOS_EDITADOS, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=PASTA_DOS_EDITADOS) as temporaria, \
+            zipfile.ZipFile(io.BytesIO(dados)) as arquivo_zip:
+        for item in arquivo_zip.infolist():
+            nome = os.path.basename(item.filename)
+            if item.is_dir() or not nome.endswith(".mp4"):
+                continue
+            ident = nome[:-4]
+            if not NOME_DO_VIDEO.fullmatch(ident) or not guardado(ident):
+                contagem["sem_quem_espere"] += 1
+                registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, RECUSADO, SEM_QUEM_ESPERE, ok=False,
+                                             agora=agora)
+                continue
+            if item.file_size > MAXIMO_DO_EDITADO:
+                contagem["recusados"] += 1
+                registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, RECUSADO, "tamanho fora do esperado",
+                                             ok=False, agora=agora)
+                continue
+            provisorio = os.path.join(temporaria, f"{ident}.mp4")
+            with arquivo_zip.open(item) as origem, open(provisorio, "wb") as destino:
+                shutil.copyfileobj(origem, destino)
+            motivo = _conferir_o_video(provisorio)
+            if motivo:
+                contagem["recusados"] += 1
+                registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, RECUSADO, motivo, ok=False, agora=agora)
+                continue
+            os.replace(provisorio, _editado(ident))
+            contagem["recebidos"] += 1
+            tipo = str(_ler_dados(_pasta(ident)).get("tipo") or "")
+            registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, VEIO_EDITADO, tipo, ok=True, agora=agora)
+    return contagem
+
+
+def anotar_a_vez(resultado, agora=None):
+    """
+    O registro do que o rascunho salvo usou: a edição do Claude ou a de hoje, com o porquê fixo (o prazo de 24 h ou o
+    pedido no De IA ✨). O corpo que não saiu na edição já foi anotado na hora.
+    """
+    if resultado == EDITADO:
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_ESPERA, "rascunho com a edição do Claude", ok=True,
+                                     agora=agora)
+    elif resultado in (PASSOU_DO_PRAZO, PEDIDO_AGORA):
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_ESPERA, COM_A_EDICAO_DE_HOJE,
+                                     SEM_O_CLAUDE_NO_PRAZO if resultado == PASSOU_DO_PRAZO else PEDIDO_AGORA,
+                                     ok=None, agora=agora)
+
+
+def anotar_o_corpo_sem_a_edicao(agora=None):
+    """O registro do corpo do Claude que não saiu com a capa e a seta por cima: o vídeo vai com a edição de hoje."""
+    registro_processos.registrar(REGISTRO, PROCESSO_DA_ESPERA, COM_A_EDICAO_DE_HOJE, CORPO_SEM_A_EDICAO, ok=False,
+                                 agora=agora)
+
+
+# --- O lado do Claude (no scratchpad, nunca no repositório) ---
+
+def abrir(texto_cifrado, valor_chave, destino):
+    """Abre o pacote do ramo videos-para-o-claude numa pasta. Devolve os nomes dos vídeos."""
+    dados = Fernet(valor_chave.strip().encode("ascii")).decrypt(texto_cifrado.strip().encode("ascii"))
+    with zipfile.ZipFile(io.BytesIO(dados)) as arquivo_zip:
+        for item in arquivo_zip.infolist():
+            partes = item.filename.split("/")
+            # Só NOME/arquivo, com o nome de um vídeo: nada sai da pasta de destino.
+            if len(partes) == 2 and NOME_DO_VIDEO.fullmatch(partes[0]) and partes[1] in ("bruto.mp4", "foto.jpg",
+                                                                                          "dados.json"):
+                arquivo_zip.extract(item, destino)
+    return sorted(nome for nome in os.listdir(destino) if os.path.isdir(os.path.join(destino, nome)))
+
+
+def cifrar_editados(pasta, valor_chave):
+    """Os <nome>.mp4 da pasta (os editados pelo Claude) num zip cifrado com a chave. Devolve (texto, nomes)."""
+    nomes = sorted(arquivo[:-4] for arquivo in os.listdir(pasta)
+                   if arquivo.endswith(".mp4") and NOME_DO_VIDEO.fullmatch(arquivo[:-4]))
+    memoria = io.BytesIO()
+    with zipfile.ZipFile(memoria, "w", zipfile.ZIP_STORED) as arquivo_zip:
+        for nome in nomes:
+            arquivo_zip.write(os.path.join(pasta, f"{nome}.mp4"), f"{nome}.mp4")
+    return Fernet(valor_chave.strip().encode("ascii")).encrypt(memoria.getvalue()).decode("ascii"), nomes
+
+
+def _chave_do_ambiente():
+    import registro_privado
+    valor = os.environ.get(registro_privado.VARIAVEL_CHAVE, "")
+    if not valor:
+        print(f"Falta a variável {registro_privado.VARIAVEL_CHAVE} no ambiente do Claude.")
+    return valor
+
+
+def _ler(caminho, destino):
+    valor = _chave_do_ambiente()
+    if not valor:
+        return 1
+    with open(caminho, encoding="ascii") as arquivo:
+        texto_cifrado = arquivo.read()
+    try:
+        nomes = abrir(texto_cifrado, valor, destino)
+    except (InvalidToken, ValueError):
+        print("A chave do ambiente não abre este arquivo: o servidor pode ter gerado outra (o bot manda a nova).")
+        return 1
+    print(f"{len(nomes)} vídeo(s) em {destino}:")
+    for nome in nomes:
+        print(f"   {nome}")
+    return 0
+
+
+def _cifrar(pasta, destino):
+    valor = _chave_do_ambiente()
+    if not valor:
+        return 1
+    texto, nomes = cifrar_editados(pasta, valor)
+    if not nomes:
+        print("Nenhum <nome>.mp4 na pasta.")
+        return 1
+    with open(destino, "w", encoding="ascii") as arquivo:
+        arquivo.write(texto)
+    print(f"{len(nomes)} editado(s) cifrado(s) em {destino}.")
+    return 0
+
+
+def main(argumentos):
+    if argumentos == ["contar"]:
+        print(len(esperando()))
+    elif argumentos == ["cifrado"]:
+        print(cifrado())
+    elif argumentos == ["faxina"]:
+        print(f"{faxina()} vídeo(s) tirado(s) do caminho do Claude.")
+    elif len(argumentos) == 2 and argumentos[0] == "receber":
+        if argumentos[1] == "-":
+            texto = sys.stdin.read()
+        else:
+            with open(argumentos[1], encoding="ascii") as arquivo:
+                texto = arquivo.read()
+        try:
+            contagem = receber(texto)
+        except (InvalidToken, ValueError, zipfile.BadZipFile):
+            print("❌ O pacote não abre com a chave do servidor.")
+            return 1
+        print(f"Editados recebidos: {contagem['recebidos']}; recusados: {contagem['recusados']}; "
+              f"sem quem espere: {contagem['sem_quem_espere']}.")
+        return 0 if not contagem["recusados"] else 1
+    elif len(argumentos) == 3 and argumentos[0] == "ler":
+        return _ler(argumentos[1], argumentos[2])
+    elif len(argumentos) == 3 and argumentos[0] == "cifrar":
+        return _cifrar(argumentos[1], argumentos[2])
+    else:
+        print(__doc__)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

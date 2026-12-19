@@ -5367,3 +5367,41 @@ def test_o_que_vai_ao_ar_tira_o_texto_que_os_quadros_veem_no_rosto(monkeypatch, 
         ("nenhum entrou", "0 pelo que o criador pôs por cima, 3 pelo produto ou um rosto")]
     guardado = json.loads(json.dumps(anotado["refazer"]))
     assert all("alto_esquerda" not in livres for _i, _f, livres in guardado["textos"]["lugares_nos_momentos"])
+
+
+def test_o_corpo_editado_pelo_claude_leva_so_a_capa_a_seta_a_miniatura_e_a_chamada(monkeypatch, tmp_path):
+    # P420 1 e P421 1: o vídeo de IA editado pelo Claude com a skill de edição do curso já tem a legenda e os textos
+    # dela. Por cima vão só a capa, a seta, a miniatura e a chamada do fim, como hoje; a IA vê o vídeo como veio, e o
+    # Editar ✏️ refaz do mesmo jeito, sem a legenda da fala.
+    _versoes_de_mentira(monkeypatch)
+    vistos = []
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda video, nome, *_, **__: vistos.append(video) or {
+        "gancho": "Você precisa ver isso", "chamada": "Toque no produto", "lugar": "alto", "falas": [],
+        "legendas": [(0.5, 2.0, "o frescor que faltava")]})
+    pedidos = []
+
+    def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None, avisos=False, musica=None,
+                 capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False, **opcoes):
+        pedidos.append((video, nome, vantagem, chamada, musica, list(legendas), rotulo_de_ia))
+        return "", {"textos": [chamada], "legendas": 0}
+
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    anotado = {}
+    motivo, como, _detalhe = edicao_video.editar_para_postar("bruto.mp4", b"foto", str(tmp_path / "r.mp4"),
+                                                             "Climatizador", rotulo_de_ia=True, anotar=anotado,
+                                                             corpo_da_skill="corpo.mp4")
+    assert motivo == "" and como.endswith(edicao_video.COM_A_EDICAO_DO_CLAUDE)
+    assert vistos == ["bruto.mp4"]
+    assert pedidos == [("corpo.mp4", None, None, "Toque no produto", None, [], True)]
+    assert anotado["refazer"]["da_skill"] is True and anotado["refazer"]["escolhas"]["legenda"] is False
+    # O Editar ✏️ do rascunho (o corpo guardado como o original): a legenda pedida não entra, e o começo é da skill.
+    pedidos.clear()
+    motivo, como = edicao_video.refazer_para_postar("corpo.mp4", b"foto", str(tmp_path / "r2.mp4"),
+                                                    anotado["refazer"], legenda=True)
+    assert motivo == "" and como.endswith(edicao_video.COM_A_EDICAO_DO_CLAUDE)
+    assert pedidos == [("corpo.mp4", None, None, "Toque no produto", None, [], True)]
+    # Sem o corpo, o de sempre: a frase do começo e a legenda da fala, no bruto.
+    pedidos.clear()
+    edicao_video.editar_para_postar("bruto.mp4", b"foto", str(tmp_path / "r3.mp4"), "Climatizador",
+                                    rotulo_de_ia=True)
+    assert pedidos[0][:4] == ("bruto.mp4", "Você precisa ver isso", None, "Toque no produto")

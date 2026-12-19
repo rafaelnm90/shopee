@@ -13590,3 +13590,79 @@ def test_campanhas_lidas_uma_vez_por_dia_de_passagem_depois_da_saude(monkeypatch
     assert not robo.campanhas_pendente(momento("2026-12-05 20:00"))
     memoria = {"a": {"fim": "31/10/2026 23:59"}, "b": {"fim": "10/12/2026 23:59"}, "c": {"fim": ""}}
     assert set(robo.campanhas_da_memoria(memoria, agora)) == {"b", "c"}
+
+
+def test_video_de_ia_espera_a_edicao_do_claude_ate_24_h_depois_de_pronto(monkeypatch, tmp_path):
+    # P420 1, P421 1 e P422 1: com o caminho do Claude ligado, o vídeo de IA do robô espera o editado da skill até 24 h
+    # depois de pronto; com ele, vai o corpo da skill; sem ele no prazo, a edição de hoje. O De IA ✨ não espera.
+    monkeypatch.setattr(robo.flow, "PASTA", str(tmp_path))
+    monkeypatch.setattr(robo.edicao_claude, "LIGADA", True)
+    monkeypatch.setattr(robo.edicao_video, "ligada", lambda: True)
+    _producao_pronta(tmp_path, conferido_em="2026-10-22 08:00:00")
+    manha = momento("2026-10-22 09:00")
+    assert robo.video_de_ia_para_o_rascunho(agora=manha) is None
+    assert robo.edicao_claude.esperando() == ["ia_2026-10-22"]
+    # O pedido agora (o De IA ✨) não espera: vai com a edição de hoje, e o registro diz por quê.
+    video = robo.video_de_ia_para_o_rascunho(agora=manha, esperar=False)
+    assert "corpo_da_skill" not in video and video["vez_do_claude"] == robo.edicao_claude.PEDIDO_AGORA
+    # Com o editado de volta, o corpo da skill vai no vídeo.
+    os.makedirs(robo.edicao_claude.PASTA_DOS_EDITADOS, exist_ok=True)
+    corpo = os.path.join(robo.edicao_claude.PASTA_DOS_EDITADOS, "ia_2026-10-22.mp4")
+    with open(corpo, "wb") as arquivo:
+        arquivo.write(b"editado pelo Claude")
+    video = robo.video_de_ia_para_o_rascunho(agora=manha)
+    assert video["corpo_da_skill"] == corpo and video["vez_do_claude"] == robo.edicao_claude.EDITADO
+    assert video["arquivo"] == str(tmp_path / "producao_2026-10-22.mp4")
+    # Sem o editado, 24 h depois de pronto (não de guardado), vai com a edição de hoje.
+    os.remove(corpo)
+    assert robo.video_de_ia_para_o_rascunho(agora=momento("2026-10-23 07:59")) is None
+    video = robo.video_de_ia_para_o_rascunho(agora=momento("2026-10-23 08:00"))
+    assert "corpo_da_skill" not in video and video["vez_do_claude"] == robo.edicao_claude.PASSOU_DO_PRAZO
+    # O vídeo feito pelo De IA ✨ também não espera.
+    robo.edicao_claude.largar("ia:2026-10-22")
+    robo.flow.guardar_producao(do_botao=True)
+    assert robo.video_de_ia_para_o_rascunho(agora=manha)["vez_do_claude"] == robo.edicao_claude.FORA_DO_CAMINHO
+    assert robo.edicao_claude.esperando() == []
+    # Com a edição do painel desligada (o vídeo vai sem edição) ou o caminho desligado, como hoje.
+    robo.flow.guardar_producao(do_botao=False)
+    monkeypatch.setattr(robo.edicao_video, "ligada", lambda: False)
+    assert robo.video_de_ia_para_o_rascunho(agora=manha)["vez_do_claude"] == robo.edicao_claude.FORA_DO_CAMINHO
+    monkeypatch.setattr(robo.edicao_video, "ligada", lambda: True)
+    monkeypatch.setattr(robo.edicao_claude, "LIGADA", False)
+    assert robo.video_de_ia_para_o_rascunho(agora=manha)["vez_do_claude"] == robo.edicao_claude.FORA_DO_CAMINHO
+    assert robo.edicao_claude.esperando() == []
+
+
+def test_rascunho_do_video_de_ia_vai_com_o_corpo_do_claude_e_sem_ele_com_a_edicao_de_hoje(monkeypatch, tmp_path):
+    # O corpo editado pelo Claude entra na edição no lugar do bruto (a capa, a seta, a miniatura e a chamada por
+    # cima); o que não sai na edição dá lugar à edição de hoje, do bruto, com o registro.
+    monkeypatch.setattr(robo.edicao_video, "vale_para", lambda fonte: True)
+    monkeypatch.setattr(robo.ps, "anuncio_do_produto", lambda video: {"foto": b"foto", "nome": VESTIDO})
+    monkeypatch.setattr(robo, "cupom_do_video", lambda: "")
+    pedidos, respostas = [], []
+
+    def editar_para_postar(video, foto, destino, produto="", **opcoes):
+        pedidos.append((os.path.basename(video), os.path.basename(opcoes.get("corpo_da_skill") or "")))
+        return respostas.pop(0)
+
+    monkeypatch.setattr(robo.edicao_video, "editar_para_postar", editar_para_postar)
+    bruto, corpo = tmp_path / "bruto.mp4", tmp_path / "corpo.mp4"
+    bruto.write_bytes(b"bruto")
+    corpo.write_bytes(b"corpo")
+    video = {"id": "ia:2026-10-22", "arquivo": str(bruto), "link": LINK, "video_ia": {"estilo": "propaganda"},
+             "corpo_da_skill": str(corpo), "vez_do_claude": robo.edicao_claude.EDITADO}
+    respostas.append(("", robo.edicao_video.COM_LEGENDAS + robo.edicao_video.COM_A_EDICAO_DO_CLAUDE, ""))
+    como = robo.copiar_para_o_rascunho(dict(video), "autorais", str(tmp_path / "r.mp4"), [VESTIDO], rotulo_de_ia=True,
+                                       edicao={})
+    assert como.endswith(robo.edicao_video.COM_A_EDICAO_DO_CLAUDE) and pedidos == [("bruto.mp4", "corpo.mp4")]
+    # O corpo que não sai: o vídeo vai com a edição de hoje, do bruto, e o registro diz por quê.
+    pedidos.clear()
+    respostas.extend([("o vídeo não abre", "", ""), ("", robo.edicao_video.COM_LEGENDAS, "")])
+    de_novo = dict(video)
+    assert robo.copiar_para_o_rascunho(de_novo, "autorais", str(tmp_path / "r.mp4"), [VESTIDO], rotulo_de_ia=True,
+                                       edicao={}) == robo.edicao_video.COM_LEGENDAS
+    assert pedidos == [("bruto.mp4", "corpo.mp4"), ("bruto.mp4", "")]
+    assert de_novo["vez_do_claude"] == robo.edicao_claude.CORPO_SEM_A_EDICAO
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?",
+                     robo.edicao_claude.PROCESSO_DA_ESPERA) == (robo.edicao_claude.COM_A_EDICAO_DE_HOJE,
+                                                                robo.edicao_claude.CORPO_SEM_A_EDICAO)

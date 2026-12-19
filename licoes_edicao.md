@@ -66,8 +66,9 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
 
 ## Manchete do começo
 
-Pedido do Rafael de 19/12 (P420 1): uma manchete no começo do vídeo, dizendo do que ele trata, em letras bonitas. Ela
-só vai ao robô depois do OK dele numa amostra.
+Pedido do Rafael de 19/12 (P420 1): uma manchete no começo do vídeo, dizendo do que ele trata, em letras bonitas. Com
+o OK dele (P423 1), ela vai aos vídeos de IA do robô no vidro escuro: o nome do produto em letra grossa e a vantagem
+em itálico, sem marca.
 
 13. **A manchete encostou na legenda e, depois do corte, no rosto.** Nas 1ªs fotos da amostra do climatizador, o
     painel da manchete tocava a legenda da skill logo abaixo, e, depois do 1º corte de câmera (o close), ficaria em
