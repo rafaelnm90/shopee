@@ -48,6 +48,30 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    antes de esperar a tela seguinte; com dois botões do mesmo nome na tela, o certo é o de dentro da janela, achado
    pelo outro botão dela.
 
+10. **A plataforma nova tem botões sem nome e uma bolha por cima do player.** No mapa de 19/12, o play e a tela cheia
+   do player da plataforma nova não têm nome, e a bolha da conversa com o suporte fica por cima do canto de baixo do
+   vídeo em pé, bem em cima do botão da tela cheia. Resolvido achando o play e a tela cheia pelo lugar dentro da caixa
+   do vídeo e conferindo o ponto contra todo botão proibido da tela, não só contra o alvo
+   (`cursos_plataforma_nova.ponto_livre`). **Regra:** o toque pelo lugar confere que nenhum outro botão (a bolha, a
+   ajuda, um aviso) está naquele ponto; o vídeo em pé já ocupa a tela e não vai à tela cheia.
+11. **Na tela cheia, o Chrome deita a tela sozinho.** O toque na tela cheia do vídeo deitado da plataforma nova girou a
+   tela para deitada, sem a barra do Chrome, e a tecla voltar saiu dela, de volta à página da aula, em pé (19/12).
+   **Regra:** a tela cheia entra antes de o gravador ligar (cada gravação tem um tamanho só), e a tecla voltar só com
+   a tela cheia conferida (sem a barra do Chrome e com o vídeo na página inteira): fora dela, a tecla sairia da aula.
+12. **O mesmo aviso com mais texto.** O botão do aviso do app no alto da página inicial vem como "android logo Baixar
+   agora!", não só "Baixar agora!" (19/12). **Regra:** o que nunca pode ser tocado é reconhecido também por um pedaço
+   do rótulo, quando o pedaço não aparece em nada que o robô precisa tocar.
+
+## Erro no caminho
+
+13. **O produto fora da tela não foi achado.** No mapa de 19/12, o tocar no produto do canal de vídeos não achou nada:
+   ele estava abaixo da parte da lista de compras que se via. **Regra:** rolar até o item ficar inteiro à vista, longe
+   das bordas e dos botões que flutuam por cima (a Ajuda), antes de tocar.
+14. **O rótulo curto achou outra coisa.** Com a página do player rolada, o tocar no botão do perfil pelo texto (uma
+   letra só) caiu em outro ponto da tela e o menu não abriu (19/12). **Regra:** rótulo curto nunca sozinho: o botão do
+   perfil é achado pelo formato e pelo lugar (no cabeçalho, à direita), e a página é aberta de novo pelo endereço
+   quando o cabeçalho não está à vista.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando
