@@ -19,12 +19,33 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
    render final e fixar a altura na faixa livre. Com pouco espaço, a palavra grande encolhe (ficou a 50%): usar uma
    palavra só, sem as pequenas, nesse trecho.
 
+## Vídeo de IA do Flow (bruto)
+
+6. **A âncora certa deixa a ênfase inteira na faixa livre.** No vídeo do Flow sem pessoa de frente, a âncora do
+   queixo em 66% da altura (a da lição 2) deixou só 106 px embaixo dela, e a palavra grande saiu a 50%. Com a âncora
+   em 61% da altura (1175 px em 1920), a ênfase ocupou a faixa de 66% a 77% a 100% do tamanho. **Regra:** sem pessoa
+   de frente, a âncora fica em 61% da altura, para o texto (não a âncora) ficar na faixa livre.
+7. **A legenda caiu em cima do produto no close.** No plano fechado do produto, a legenda a 70% da altura ficou na
+   sola do tênis. Corrigido descendo a âncora só depois da ênfase (para 67%, uma amostra logo depois do fim dela), e
+   a legenda foi para o fundo, abaixo do produto, a 73%-77%. **Regra:** conferir em cada plano onde está o produto e
+   mudar a âncora por trecho; a conferência da skill usa a âncora mais baixa de todo o tempo de uma ênfase, então a
+   troca vem depois do fim dela.
+8. **Letra fina some no fundo claro.** O par de letras com a linha pequena fina (peso 300) quase sumiu no tapete
+   claro. Com o par de linha pequena maior (serifa itálica de 84 px), ficou legível. **Regra:** em fundo claro ou
+   cheio de textura, o par com a linha pequena grossa ou grande.
+9. **Os cortes e os movimentos já vêm no vídeo.** O vídeo do Flow tem os cortes dele (3,0 s e 4,96 s) e um
+   movimento de câmera (de 2,3 s a 2,9 s, descendo até o produto). **Regra:** medir os cortes (a diferença entre os
+   quadros) antes do plano, pôr os reenquadres da skill nos cortes do próprio vídeo, e nunca brigar com o movimento
+   que o vídeo já faz.
+
 ## Som
 
 3. **Os efeitos sonoros saíram altos demais.** Com a voz em −14 LUFS e uma música por baixo, os volumes de partida
    deram a mediana a −5,5 dB da voz, contra o alvo de −8 a −10, e 2 dos 6 fora da faixa. Corrigido baixando uns
    4 dB e refazendo só o som. **Regra:** começar com o whoosh curto em 0,14, o clique suave em 0,5 e o pop em 0,16, e
-   medir depois do render. Deu −11 dB de mediana, os 6 na faixa.
+   medir depois do render. Deu −11 dB de mediana, os 6 na faixa. No vídeo do Flow com o locutor, os mesmos volumes
+   deram −12,4 dB, abaixo do alvo; com o whoosh curto em 0,2 (uns 3 dB a mais), −9,3 dB. A medida depois do render é
+   que decide: o mesmo volume soa diferente em cada vídeo.
 
 ## Conferências
 
