@@ -534,15 +534,30 @@ def test_a_vez_grava_os_cursos_novos_depois_dos_de_antes_e_para_no_curso_sem_pre
     assert all(aula.get("gravada_em") for aula in cursos_robo.lista_do_curso(21))
 
 
-def test_a_vez_para_na_publicacao_sem_caminho_e_nao_pula_a_aula(vez_da_plataforma_nova):
+def test_a_vez_guarda_a_publicacao_como_aula_sem_video_e_segue(vez_da_plataforma_nova, monkeypatch, tmp_path):
     _mapa_com_a_lista()
     cursos_robo.conferir_as_aulas(21, [1, 2, 3])
+    guardadas = []
+
+    def guardar(d, numero, indice, pausa=None, agora=None):
+        guardadas.append((numero, indice))
+        return str(tmp_path), {"telas": 2, "linhas": 5, "links": 1, "links_abertos": 0, "tipo": cursos_robo.SEM_VIDEO}
+    monkeypatch.setattr(nova, "guardar_a_publicacao", guardar)
+    resumo, _ajudante = vez_da_plataforma_nova()
+    assert guardadas == [(21, 4)] and vez_da_plataforma_nova.gravadas == [(21, 5)]
+    assert "1 sem vídeo guardada(s)" in resumo
+    aula = cursos_robo.lista_do_curso(21)[3]
+    assert aula["gravada_em"] and aula["sem_video"]
+
+
+def test_a_vez_para_no_documento_sem_caminho_e_nao_pula_a_aula(vez_da_plataforma_nova):
+    _mapa_com_a_lista([("Livros", [("Livro um", None, nova.DOCUMENTO), ("Aula dois", 60, nova.VIDEO)])])
     resumo, _ajudante = vez_da_plataforma_nova()
     assert vez_da_plataforma_nova.gravadas == []
     assert nova.CONTEUDO_SEM_CAMINHO in resumo
     linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "2000-01-01")
-    assert any("curso 21, aula 4" in (detalhe or "") for _m, _p, _r, detalhe, _o in linhas)
-    assert nova.aula_por_gravar() == (21, 4)
+    assert any("curso 21, aula 1" in (detalhe or "") for _m, _p, _r, detalhe, _o in linhas)
+    assert nova.aula_por_gravar() == (21, 1)
 
 
 def test_o_explorar_diz_os_cursos_novos_so_em_numeros(bm):
@@ -575,3 +590,55 @@ def test_o_painel_liga_a_vez_tambem_para_os_cursos_novos(bm, monkeypatch):
     assert not cursos_robo.pode_comecar_a_noite()
     _mapa_com_a_lista()
     assert cursos_robo.pode_comecar_a_noite()
+
+
+class PublicacaoNaTela:
+    """A página de uma publicação de mentira, que rola: o texto, o convite de um grupo e, no fim, a lista do módulo."""
+
+    def __init__(self):
+        self.rolagem, self.fotos = 0, []
+
+    def dump_hierarchy(self):
+        y = ALTO - self.rolagem
+        nos = [PAGINA, BARRA, _no("TextView", (42, y + 210, 1039, y + 265), "Módulo dois • Conteúdo 1"),
+               _no("TextView", (42, y + 262, 1039, y + 430), "Texto do curso"),
+               _no("Button", (42, y + 567, 333, y + 672), "Concluir", clicavel=True),
+               _no("TextView", (84, y + 1260, 963, y + 1830), "Um parágrafo da publicação."),
+               _no("View", (84, y + 1910, 795, y + 1965), descricao="https://t.me/+convite", clicavel=True),
+               _no("TextView", (84, y + 1910, 795, y + 1965), "https://t.me/+convite"),
+               _no("TextView", (84, y + 2400, 963, y + 2600), "O fim do texto."),
+               _no("Button", (42, y + 2900, 1039, y + 3080), "1 Módulo dois 2 conteúdo(s) 0%", clicavel=True)]
+        return _xml([no for no in nos if no[1][3] > ALTO and no[1][1] < PE])
+
+    def screenshot(self):
+        class Foto:
+            def convert(self, modo):
+                return self
+
+            def copy(self):
+                return self
+
+            def thumbnail(self, tamanho):
+                pass
+
+            def save(self, caminho, *args, **opcoes):
+                open(caminho, "wb").close()
+        self.fotos.append(self.rolagem)
+        return Foto()
+
+    def swipe_points(self, pontos, tempo=None):
+        self.rolagem = min(self.rolagem + pontos[0][1] - pontos[1][1], 1600)
+
+
+def test_a_publicacao_e_guardada_com_as_telas_o_texto_e_o_convite_so_anotado(bm, monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path))
+    _mapa_com_a_lista([("Módulo dois", [("Texto do curso", None, nova.PUBLICACAO), ("Aula", 60, nova.VIDEO)])])
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda d, numero, indice, pausa: (True, ""))
+    site = PublicacaoNaTela()
+    pasta, info = nova.guardar_a_publicacao(site, 21, 1, lambda s: None)
+    assert pasta and info["tipo"] == cursos_robo.SEM_VIDEO and info["telas"] == len(site.fotos) >= 2
+    texto = open(os.path.join(pasta, "texto.txt"), encoding="utf-8").read()
+    assert "Um parágrafo da publicação." in texto and "O fim do texto." in texto and "Concluir" not in texto
+    assert "https://t.me/+convite" + nova.CONVITE_NAO_ABERTO in texto
+    assert json.load(open(os.path.join(pasta, "aula.json"), encoding="utf-8"))["links"] == 1

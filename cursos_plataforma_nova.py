@@ -1046,9 +1046,10 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, **outros):
     A aula `indice` do curso novo gravada do começo ao fim, como as do curso de antes (cursos_robo.gravar_a_aula): aberta
     antes, com o celular mudo e o gravador desligado (o vídeo da plataforma não começa sozinho: mapa de 19/12/2026),
     com o endereço dela e a duração exata do player guardados na lista; o vídeo conferido pela página (aula_na_tela),
-    tocado pelo play e, aberto adiantado, voltado ao começo pela barra do tempo. O conteúdo que não é vídeo (a
-    publicação, o documento) para a vez, até o caminho dele existir (CONTEUDO_SEM_CAMINHO). Devolve (aberta, inteira,
-    motivo fixo), como gravar_a_aula; outros vai a ela (madrugada, maximo).
+    tocado pelo play e, aberto adiantado, voltado ao começo pela barra do tempo. A publicação vai por
+    guardar_a_publicacao (o noite() a manda para lá), e o documento para a vez, até o caminho dele existir
+    (CONTEUDO_SEM_CAMINHO). Devolve (aberta, inteira, motivo fixo), como gravar_a_aula; outros vai a ela (madrugada,
+    maximo).
     """
     import time
     pausa = pausa or time.sleep
@@ -1224,3 +1225,106 @@ def passo_no_explorar(d, partes, pausa):
     if acao == "gravar" and len(numeros) == 2:
         return _gravar_no_explorar(d, numeros[0], numeros[1], pausa)
     return False, AJUDA_DOS_PASSOS
+
+
+# --- A publicação (o conteúdo de texto), guardada como as aulas sem vídeo de antes ---
+# Mapa de 19/12/2026: a publicação do canal de vídeos tem o título, o "Publicado em", o Concluir e os botões da IA da
+# plataforma e, embaixo, o texto, com os links (um deles, o convite de um canal do Telegram). Ela é guardada como as
+# aulas sem vídeo (cursos_robo.guardar_a_aula_sem_video): as telas da página, do alto até a lista dos módulos, o texto
+# na ordem e o aula.json só de números. Os links ficam só anotados no texto: o convite de grupo nunca é aberto (as
+# regras dos sites dos cursos), e a leitura das páginas dos outros links da plataforma nova ainda não foi feita.
+TELAS_DA_PUBLICACAO = 40
+SEM_O_TEXTO = "a página da publicação não mostrou texto"
+LINK = re.compile(r"https?://\S+")
+CONVITE_DE_GRUPO = re.compile(r"^https?://(?:t\.me|telegram\.me|chat\.whatsapp\.com)/", re.I)
+NAO_ABERTO = " (só anotado: a leitura dos links da plataforma nova ainda não foi feita)"
+CONVITE_NAO_ABERTO = " (convite de grupo: nunca aberto)"
+CLASSES_SEM_TEXTO = ("Button", "ToggleButton", "Image", "EditText")
+
+
+def _nos_da_pagina(xml):
+    """Os nós da página (o WebView), sem a barra do Chrome nem a do Android."""
+    pagina = next((no["caixa"] for no in cursos_robo._nos(xml) if no["classe"] == "WebView"), None)
+    if not pagina:
+        return []
+    return [no for no in cursos_robo._nos(xml) if _dentro(_centro(no["caixa"]), pagina)]
+
+
+def textos_da_publicacao(xml):
+    """
+    Os textos da publicação na tela, na ordem da página, até a lista dos módulos: sem os botões (o Concluir, a IA da
+    plataforma, a bolha da conversa) e sem a mesma linha duas vezes seguidas (o texto e a descrição do link).
+    """
+    nos = _nos_da_pagina(xml)
+    fim = min((m["caixa"][1] for m in modulos_na_tela(xml)), default=None)
+    textos = []
+    for no in nos:
+        if no["classe"] in CLASSES_SEM_TEXTO or toque_proibido(no) or (fim is not None and no["caixa"][1] >= fim):
+            continue
+        for valor in (no["texto"], no["descricao"]):
+            valor = " ".join(valor.split())
+            if valor and (not textos or textos[-1] != valor):
+                textos.append(valor)
+    return textos
+
+
+def links_da_publicacao(xml):
+    """Os endereços que a publicação mostra (o texto ou a descrição do link), na ordem."""
+    links = []
+    for no in _nos_da_pagina(xml):
+        for valor in (no["texto"], no["descricao"]):
+            for achado in LINK.findall(valor or ""):
+                if achado not in links:
+                    links.append(achado)
+    return links
+
+
+def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None):
+    """
+    A publicação `indice` do curso novo aberta (ir_para_a_aula) e guardada na pasta das aulas, como as aulas sem vídeo:
+    uma foto de cada tela (tela_NN.jpg), do alto até a lista dos módulos, o texto na ordem com os links anotados
+    (texto.txt) e o aula.json só de números. (pasta, aula.json) ou (None, {"problema": o porquê}): a pasta pela
+    metade sai.
+    """
+    import json
+    import os
+    import shutil
+    import time
+    pausa = pausa or time.sleep
+    aberta, porque = ir_para_a_aula(d, numero, indice, pausa)
+    if not aberta:
+        return None, {"problema": f"a aula não abriu ({porque})"}
+    momento = cursos_robo._agora(agora)
+    pasta = os.path.join(cursos_robo.PASTA_DAS_AULAS, f"{momento:%Y%m%d-%H%M%S}-c{int(numero):02d}-a{int(indice):03d}")
+    os.makedirs(pasta, exist_ok=True)
+    textos, links, telas, antes = [], [], 0, None
+    try:
+        for _ in range(TELAS_DA_PUBLICACAO):
+            xml = d.dump_hierarchy()
+            textos = cursos_robo.juntar_os_textos(textos, textos_da_publicacao(xml))
+            links += [link for link in links_da_publicacao(xml) if link not in links]
+            telas += 1
+            cursos_robo.guardar_a_tela(d, os.path.join(pasta, f"tela_{telas:02d}.jpg"))
+            retrato = _retrato(xml)
+            if modulos_na_tela(xml) or retrato == antes:
+                # A lista dos módulos é o fim do texto da publicação; a página que não andou, o fim da página.
+                break
+            antes = retrato
+            _rolar(d, pausa)
+    except Exception:
+        shutil.rmtree(pasta, ignore_errors=True)
+        raise
+    if not textos:
+        shutil.rmtree(pasta, ignore_errors=True)
+        return None, {"problema": SEM_O_TEXTO}
+    with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8") as saida:
+        saida.write("\n".join(textos) + "\n")
+        if links:
+            saida.write("\nLinks da página:\n" + "".join(
+                f"- {link}{CONVITE_NAO_ABERTO if CONVITE_DE_GRUPO.match(link) else NAO_ABERTO}\n" for link in links))
+    info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
+            "tipo": cursos_robo.SEM_VIDEO, "problema": "", "telas": telas, "linhas": len(textos), "links": len(links),
+            "links_abertos": 0}
+    with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
+        json.dump(info, saida, ensure_ascii=False, indent=1)
+    return pasta, info

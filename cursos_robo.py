@@ -8594,7 +8594,13 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                         if pediram_o_celular(inicio):
                             return "o robô pediu o celular"
                         return "" if _madrugada_agora() else "a madrugada acabou"
-                    if nova:
+                    if nova and lista_do_curso(posicao)[numero - 1].get("tipo") == nova.PUBLICACAO:
+                        # A publicação de texto da plataforma nova, guardada como as aulas sem vídeo.
+                        pasta, info = nova.guardar_a_publicacao(d, posicao, numero, pausa)
+                        aberta_na_gravacao = bool(pasta)
+                        guardada, fim = bool(pasta), (SEM_VIDEO if pasta else info["problema"])
+                        aberta = None
+                    elif nova:
                         # A aula da plataforma nova: aberta antes, muda e sem o gravador (o vídeo de lá não começa
                         # sozinho), e gravada como as outras; depois, o celular fica mudo de novo.
                         destino = os.path.join(PASTA_DAS_GRAVACOES, f"{_agora():%Y%m%d-%H%M%S}.mkv")
