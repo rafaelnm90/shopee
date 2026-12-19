@@ -13,23 +13,21 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
    legenda palavra por palavra da skill diria as mesmas palavras logo abaixo. Ficou de fora. **Regra:** num vídeo que
    já tem a legenda do robô, nada de legenda padrão da skill. Só as palavras grandes (ênfases), a câmera e os sons.
 2. **As palavras grandes caíram em cima da legenda do robô.** Sem rosto de frente, a skill tomou como queixo umas
-   detecções soltas (9% das amostras) e pôs as ênfases a 60% da altura, onde fica a legenda do robô. Corrigido
-   descendo a âncora para que elas ficassem logo abaixo, na faixa livre de 66% a 77% da altura (acima da área do
-   cartão do produto do app). **Regra:** sem pessoa de frente, conferir nos quadros onde cada ênfase caiu antes do
-   render final e fixar a altura na faixa livre. Com pouco espaço, a palavra grande encolhe (ficou a 50%): usar uma
-   palavra só, sem as pequenas, nesse trecho.
+   detecções soltas (9% das amostras) e pôs as ênfases a 60% da altura, onde fica a legenda do robô. **Regra:** sem
+   pessoa de frente, conferir nos quadros onde cada ênfase caiu antes do render final e fixar a altura pela âncora.
+   Com pouco espaço, a palavra grande encolhe (ficou a 50%): usar uma palavra só, sem as pequenas, nesse trecho. O
+   lugar do texto nos vídeos da Shopee está na lição 10.
 
 ## Vídeo de IA do Flow (bruto)
 
-6. **A âncora certa deixa a ênfase inteira na faixa livre.** No vídeo do Flow sem pessoa de frente, a âncora do
-   queixo em 66% da altura (a da lição 2) deixou só 106 px embaixo dela, e a palavra grande saiu a 50%. Com a âncora
-   em 61% da altura (1175 px em 1920), a ênfase ocupou a faixa de 66% a 77% a 100% do tamanho. **Regra:** sem pessoa
-   de frente, a âncora fica em 61% da altura, para o texto (não a âncora) ficar na faixa livre.
-7. **A legenda caiu em cima do produto no close.** No plano fechado do produto, a legenda a 70% da altura ficou na
-   sola do tênis. Corrigido descendo a âncora só depois da ênfase (para 67%, uma amostra logo depois do fim dela), e
-   a legenda foi para o fundo, abaixo do produto, a 73%-77%. **Regra:** conferir em cada plano onde está o produto e
-   mudar a âncora por trecho; a conferência da skill usa a âncora mais baixa de todo o tempo de uma ênfase, então a
-   troca vem depois do fim dela.
+6. **O texto fica 6% abaixo da âncora.** A âncora do queixo é o ponto de cima: a legenda e a ênfase começam uns
+   115 px (6% de 1920) abaixo dela, e a ênfase pede uns 200 px. Com a âncora a 106 px do limite, a palavra grande
+   saiu a 50%. **Regra:** escolher a âncora pelo lugar do texto (o topo dele menos 115 px), não pelo lugar da âncora,
+   e conferir na conferência da skill a altura que sobrou para cada ênfase.
+7. **A âncora muda por trecho.** A legenda e a ênfase pedem âncoras diferentes (a ênfase é mais alta). **Regra:**
+   uma amostra da âncora logo antes e logo depois do fim de cada ênfase; a conferência da skill usa a âncora mais
+   baixa de todo o tempo de uma ênfase, então a troca vem depois do fim dela. Conferir também em cada plano onde
+   está o produto, e o texto o cobre o mínimo possível.
 8. **Letra fina some no fundo claro.** O par de letras com a linha pequena fina (peso 300) quase sumiu no tapete
    claro. Com o par de linha pequena maior (serifa itálica de 84 px), ficou legível. **Regra:** em fundo claro ou
    cheio de textura, o par com a linha pequena grossa ou grande.
@@ -37,6 +35,16 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
    movimento de câmera (de 2,3 s a 2,9 s, descendo até o produto). **Regra:** medir os cortes (a diferença entre os
    quadros) antes do plano, pôr os reenquadres da skill nos cortes do próprio vídeo, e nunca brigar com o movimento
    que o vídeo já faz.
+10. **O cartão do produto do app tampa a faixa de baixo.** Nas amostras de 19/12, o texto da skill ficou de 66% a 77%
+    da altura. No app da Shopee, o cartão do produto (a foto, o preço e o Comprar) cobre essa faixa, de 68% a 86% da
+    altura, e com o Rótulo de IA de 65% a 82%: o texto ficaria tampado (vídeo do Rafael das 12:49). A legenda do
+    robô fica logo acima do cartão, à direita da seta. **Regra:** a skill não muda (a altura dela é a certa para
+    outros vídeos, pedido do Rafael); só nos vídeos da Shopee, o texto dela vai para onde o app deixa livre: acima
+    da seta, de uns 40% a 50% da altura (a âncora do queixo em 690 px na legenda e em 600 px na ênfase, em 1920),
+    longe do cartão, da seta (à esquerda, de 51% a 62% com o rótulo), da coluna dos ícones (à direita, a partir de
+    uns 50%), da miniatura (no alto, à direita) e da barra de busca (até 11%). Os lugares do app estão medidos no
+    `edicao_video.py` (`VISIVEL_NO_APP`, `FIM_DA_BARRA_DE_BUSCA`, `COMECO_DO_CARTAO_DO_PRODUTO`, `CAIXA_DAS_SETINHAS`,
+    `COLUNA_DOS_ICONES`); ler antes de pôr qualquer texto num vídeo da Shopee.
 
 ## Som
 
@@ -52,6 +60,11 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
 4. **A "borda escura" da conferência veio do original.** A varredura apontou 25 quadros (0,7 a 1,5 s) com a borda
    direita escura: era a faixa escura da própria capa do robô, que já estava no vídeo. **Regra:** antes de corrigir
    uma borda, comparar com o mesmo trecho do original.
+11. **A amostra sem a edição de hoje abriu com faixas pretas.** Sem a edição do robô para tirar a capa, a abertura
+   saiu com a foto solta no meio e faixas pretas em cima e embaixo, diferente das outras amostras, e a diferença podia
+   parecer coisa da skill. Corrigido montando a capa pela mesma função do robô (`_capa_da_vez`, a da grade e a do vídeo
+   aberto), com a frase curta do produto, sem marca. **Regra:** toda amostra abre com a capa do robô, tirada da edição
+   de hoje ou montada pela função dele, para a única diferença ser o trabalho da skill.
 
 ## Ambiente do Claude
 
