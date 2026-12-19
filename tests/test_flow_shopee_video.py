@@ -3764,3 +3764,41 @@ def test_vez_do_pedido_so_na_propaganda_de_8_s_antes_do_gerar_e_com_a_chave_liga
     assert flow.pedido_da_vez(atual) == atual
     assert pedidos == [] and flow.tirar_a_vez_do_pedido() == flow.PEDIDO_JSON
     assert flow.linha_do_pedido(atual) == ""
+
+
+def test_videos_para_o_claude_vao_aos_casos_os_mais_novos_com_a_foto_e_o_produto_da_amostra(bm, monkeypatch, tmp_path):
+    import casos_robo
+    pasta = tmp_path / "flow"
+    pasta.mkdir()
+    monkeypatch.setattr(flow, "PASTA", str(pasta))
+    monkeypatch.setattr(casos_robo, "PASTA", str(tmp_path / "casos"))
+    for numero, nome in enumerate(("teste_1.mp4", "teste_2.mp4", "amostra.mp4", "velho.mp4")):
+        (pasta / nome).write_bytes(b"video")
+        os.utime(pasta / nome, (1_000_000 + (10 - numero) * 100,) * 2)
+    os.utime(pasta / "amostra.mp4", (2_000_000,) * 2)
+    (pasta / "amostra.jpg").write_bytes(b"foto")
+    (pasta / "notas.txt").write_text("fora")
+    db.salvar_config(flow.CHAVE, {"amostra": {"arquivo": str(pasta / "amostra.mp4"), "numero": 14,
+                                              "nome": "Mini processador", "fala": "um toque", "item": 9}})
+
+    assert flow.videos_para_o_claude(maximo=3) == 3
+
+    casos = os.listdir(tmp_path / "casos")
+    assert len(casos) == 1
+    guardados = set(os.listdir(tmp_path / "casos" / casos[0]))
+    assert {"amostra.mp4", "teste_1.mp4", "teste_2.mp4", "amostra.jpg", "amostra.json", "caso.json"} <= guardados
+    assert "velho.mp4" not in guardados and "notas.txt" not in guardados
+    info = json.load(open(tmp_path / "casos" / casos[0] / "amostra.json", encoding="utf-8"))
+    assert info == {"numero": 14, "nome": "Mini processador", "fala": "um toque", "formato": None, "modelo": None}
+
+
+def test_videos_para_o_claude_sem_video_nao_guarda_caso(bm, monkeypatch, tmp_path, capsys):
+    import casos_robo
+    monkeypatch.setattr(flow, "PASTA", str(tmp_path / "flow"))
+    monkeypatch.setattr(casos_robo, "PASTA", str(tmp_path / "casos"))
+    assert flow.videos_para_o_claude() == 0
+    (tmp_path / "flow").mkdir()
+    (tmp_path / "flow" / "amostra.jpg").write_bytes(b"foto")
+    assert flow.main(["para-o-claude"]) == 0
+    assert "0 vídeo(s) nos casos" in capsys.readouterr().out
+    assert not (tmp_path / "casos").exists()

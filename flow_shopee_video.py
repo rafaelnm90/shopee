@@ -4598,7 +4598,47 @@ def teste(sem_gerar=False):
     return codigo
 
 
+# Os vídeos do Flow que ficam no servidor (a última amostra e os do teste) vão também ao Claude, num caso do casos_robo
+# (o casos_robo.yml leva cifrado), para ele editar com a skill de edição do curso e mandar ao Rafael ao lado da edição
+# de hoje (pedido do Rafael de 19/12/2026: "o flow faz o vídeo e a skill edita"). Os mais novos, até
+# VIDEOS_PARA_O_CLAUDE, com a foto do anúncio e, do da amostra, o nome do produto e a fala do locutor.
+VIDEOS_PARA_O_CLAUDE = 3
+
+
+def videos_para_o_claude(maximo=VIDEOS_PARA_O_CLAUDE):
+    """Guarda num caso os vídeos do Flow mais novos da PASTA, sem o celular. Devolve quantos vídeos foram."""
+    if not os.path.isdir(PASTA):
+        return 0
+    nomes = sorted((nome for nome in os.listdir(PASTA)
+                    if nome.endswith(".mp4") and os.path.isfile(os.path.join(PASTA, nome))),
+                   key=lambda nome: os.path.getmtime(os.path.join(PASTA, nome)), reverse=True)[:maximo]
+    if not nomes:
+        return 0
+    pasta = casos_robo.guardar(None, "video de IA", "amostra", "os vídeos do Flow para o Claude editar com a skill")
+    if not pasta:
+        return 0
+    import shutil   # aqui dentro: só esta cópia usa
+    for nome in nomes + [nome for nome in ("amostra.jpg",) if os.path.isfile(os.path.join(PASTA, nome))]:
+        shutil.copy(os.path.join(PASTA, nome), pasta)
+    atual = (db.ler_config(CHAVE, {}) or {}).get("amostra") or {}
+    if os.path.basename(str(atual.get("arquivo") or "")) in nomes:
+        with open(os.path.join(pasta, "amostra.json"), "w", encoding="utf-8") as f:
+            json.dump({chave: atual.get(chave) for chave in ("numero", "nome", "fala", "formato", "modelo")},
+                      f, ensure_ascii=False, indent=1)
+    return len(nomes)
+
+
 def main(argumentos):
+    if argumentos == ["para-o-claude"]:
+        logging.disable(logging.CRITICAL)
+        try:
+            print(f"Flow: {videos_para_o_claude()} vídeo(s) nos casos, para o Claude")
+            return 0
+        except Exception as e:
+            print(f"Flow: erro inesperado ({type(e).__name__})")
+            return 1
+        finally:
+            logging.disable(logging.NOTSET)
     if argumentos == ["imagem-teste"]:
         logging.disable(logging.CRITICAL)
         try:
