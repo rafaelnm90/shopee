@@ -221,8 +221,11 @@ def test_rota_pausada_nao_captura(motor, monkeypatch):
 
 
 def test_conferencia_do_dia_volta_a_rota_so_lendo(motor):
-    rsp.recusou(DESTINO, "ChatWriteForbiddenError", INICIO)
-    rsp.recusou(DESTINO, "ChatWriteForbiddenError", INICIO + timedelta(days=7))
+    # A pausa conta de 10 dias antes de hoje, e não do INICIO fixo: no próprio dia da pausa a conferência pula o
+    # destino (a recusa acabou de acontecer), e o teste não pode depender de hoje ser esse dia.
+    inicio = datetime.now() - timedelta(days=10)
+    rsp.recusou(DESTINO, "ChatWriteForbiddenError", inicio)
+    rsp.recusou(DESTINO, "ChatWriteForbiddenError", inicio + timedelta(days=7))
     lidos = []
 
     async def get_permissions(entidade, usuario):
