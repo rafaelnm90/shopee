@@ -9019,15 +9019,18 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
     {"cursos": {curso: {"aulas", "pastas", "ok", REFAZER, OLHAR}}, "suspeitas": [{"curso", "aula", "tipo",
     "gravada_em", "segundos", "da_lista", "suspeitas": [(o que fazer, porquê)], "vezes", "palavras", "som",
     "brilho"}],
-    "buracos": [(curso, aula, a última tentativa)], "sem_pasta": [(curso, aula, gravada_em)], "na_fila": {curso:
-    quantas}}. As pastas da mesma aula
+    "buracos": [(curso, aula, a última tentativa)], "sem_pasta": [(curso, aula, gravada_em)], "no_ajudante": [(curso,
+    aula, gravada_em)], "na_fila": {curso: quantas}}. A gravada sem a pasta que ainda espera a leitura do ajudante (a
+    gravação com o .json na PASTA_DAS_GRAVACOES) vai em "no_ajudante", nunca no refazer: a pasta só nasce da leitura, e
+    a vez grava a aula seguinte enquanto o ajudante lê as de antes, uma por vez. As pastas da mesma aula
     contam pelo tipo (o vídeo e a página dele): a gravação que serve vale pelas tentativas de antes que não serviram, e,
     sem nenhuma que sirva, vale a mais nova, com quantas foram (vezes). Os buracos: as aulas antes da última gravada de
     cada curso que não foram gravadas nem vistas, menos as regravações que a vez ainda não alcançou (na_fila).
     """
     mapa = mapa or mapa_das_aulas()
-    resultado = {"cursos": {}, "suspeitas": [], "buracos": [], "sem_pasta": [], "na_fila": {}}
+    resultado = {"cursos": {}, "suspeitas": [], "buracos": [], "sem_pasta": [], "no_ajudante": [], "na_fila": {}}
     pastas = _pastas_das_aulas()
+    no_ajudante = {(dados.get("posicao"), dados.get("numero")) for _caminho, dados in gravacoes_esperando()}
     for (posicao, numero), nomes in sorted(pastas.items()):
         if not posicao:
             continue
@@ -9082,7 +9085,8 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
         for numero, aula in enumerate(lista, 1):
             gravada_em = aula.get("gravada_em") or ""
             if gravada_em and not aula.get("vista_em") and gravada_em >= desde and (posicao, numero) not in pastas:
-                resultado["sem_pasta"].append((posicao, numero, gravada_em))
+                resultado["no_ajudante" if (posicao, numero) in no_ajudante else "sem_pasta"].append(
+                    (posicao, numero, gravada_em))
     return resultado
 
 
@@ -9166,6 +9170,9 @@ def _checar(desde):
     for posicao, numero, gravada_em in feito["sem_pasta"]:
         refazer.append((posicao, numero))
         print(f"Gravada sem a pasta no servidor: curso {posicao}, aula {numero} (gravada {_quando(gravada_em)})")
+    for posicao, numero, gravada_em in feito["no_ajudante"]:
+        print(f"Esperando a leitura do ajudante no servidor: curso {posicao}, aula {numero} "
+              f"(gravada {_quando(gravada_em)})")
     if refazer:
         print(f"Para refazer pelo cursos_robo.yml: {_numeros_para_o_refazer(refazer)}")
     elif not feito["buracos"]:
