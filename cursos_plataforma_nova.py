@@ -17,6 +17,7 @@ poria a conta num grupo. Os nomes dos cursos, das aulas e os endereços ficam s�
 import hashlib
 import re
 import unicodedata
+from datetime import datetime
 
 import cursos_robo
 import db
@@ -459,6 +460,47 @@ def curso_sem_preparo(mapa=None):
         if any(not aula.get("gravada_em") and not aula.get("vista_em") and not aula.get(FORA) for aula in lista):
             return ""
     return ""
+
+
+# A lista que a vez não conseguiu ler espera ESPERA_DA_LISTA antes de outra tentativa: sem isso, o painel ligaria uma
+# vez a cada 15 min só para a lista que não abre, com um caso guardado em cada uma.
+ESPERA_DA_LISTA = 60 * 60
+
+
+def curso_sem_a_lista(mapa=None, agora=None):
+    """
+    O curso novo da vez com o produto escolhido e ainda sem a lista das aulas (os de antes dele todos gravados): a
+    própria vez a lê (preparar_a_lista). None sem ele ou na espera depois de uma leitura que falhou (ESPERA_DA_LISTA).
+    """
+    mapa = mapa or cursos_robo.mapa_das_aulas()
+    for numero in ORDEM:
+        lista = cursos_robo.lista_do_curso(numero, mapa)
+        if not produto_do_curso(numero, mapa):
+            return None
+        if not lista:
+            return None if _lista_na_espera(numero, agora) else numero
+        if any(not aula.get("gravada_em") and not aula.get("vista_em") and not aula.get(FORA) for aula in lista):
+            return None
+    return None
+
+
+def _lista_na_espera(numero, agora=None):
+    """A lista do curso falhou na vez há menos de ESPERA_DA_LISTA?"""
+    falhou = ((db.ler_config(CHAVE_DOS_PRODUTOS, {}) or {}).get("lista_nao_lida_em") or {}).get(str(numero))
+    if not falhou:
+        return False
+    try:
+        quando = datetime.strptime(falhou, "%Y-%m-%d %H:%M:%S").replace(tzinfo=cursos_robo.fuso_horario)
+    except ValueError:
+        return False
+    return (cursos_robo._agora(agora) - quando).total_seconds() < ESPERA_DA_LISTA
+
+
+def anotar_a_lista_nao_lida(numero, agora=None):
+    """A hora da leitura da lista que falhou na vez, para a espera (ESPERA_DA_LISTA)."""
+    momento = cursos_robo._texto(cursos_robo._agora(agora))
+    db.atualizar_config(CHAVE_DOS_PRODUTOS,
+                        lambda valor: valor.setdefault("lista_nao_lida_em", {}).update({str(numero): momento}))
 
 
 def _marcar_as_de_fora(numero, lista, mapa):
@@ -1133,6 +1175,24 @@ def _produtos_no_explorar(d, pausa):
                   + ", ".join(f"{posicao} {marca(nome)}" for posicao, nome in enumerate(nomes, 1)))
 
 
+def preparar_a_lista(d, numero, pausa):
+    """
+    A lista das aulas do curso novo lida do player e guardada, pela vez (quando ela chega ao curso) ou pelo explorar: o
+    player aberto pela lista de compras e o Assista, o que tocar pausado, e a lista só inteira (a que não bate com os
+    conteúdos dos módulos não é guardada). (True, a lista em números) ou (False, o porquê fixo).
+    """
+    porque = abrir_o_player(d, numero, pausa)
+    if porque:
+        return False, f"o player do curso {numero} não abriu ({porque})"
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    lista, porque = ler_a_lista(d, pausa)
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    if not lista:
+        return False, f"a lista do curso {numero} não foi lida ({porque})"
+    fora = guardar_a_lista(numero, lista)
+    return True, descrever_a_lista(numero, lista, fora)
+
+
 def _lista_no_explorar(d, numero, pausa):
     """
     O passo curso:nova:lista:N: o player do curso N aberto (a lista de compras, o produto e o Assista), o que tocar
@@ -1140,18 +1200,10 @@ def _lista_no_explorar(d, numero, pausa):
     """
     import casos_robo
     d = casos_robo.com_historico(d)
-    porque = abrir_o_player(d, numero, pausa)
-    if porque:
-        cursos_robo.guardar_o_caso(d, porque, "plataforma nova", passo="abrir o player do curso")
-        return False, f"o player do curso {numero} não abriu ({porque})"
-    cursos_robo.pausar_o_que_toca(d, pausa)
-    lista, porque = ler_a_lista(d, pausa)
-    cursos_robo.pausar_o_que_toca(d, pausa)
-    if not lista:
-        cursos_robo.guardar_o_caso(d, porque, "lista não lida", passo="ler a lista da plataforma nova")
-        return False, f"a lista do curso {numero} não foi lida ({porque})"
-    fora = guardar_a_lista(numero, lista)
-    return True, descrever_a_lista(numero, lista, fora)
+    ok, texto = preparar_a_lista(d, numero, pausa)
+    if not ok:
+        cursos_robo.guardar_o_caso(d, texto, "lista não lida", passo="ler a lista da plataforma nova")
+    return ok, texto
 
 
 def _abrir_no_explorar(d, numero, indice, pausa):

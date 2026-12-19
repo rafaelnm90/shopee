@@ -8043,6 +8043,9 @@ def apagar_a_parte(nome, ultima):
 REGISTRO_DO_CURSO = "curso"
 PROCESSO_DA_AULA = "aula do curso"
 PROCESSO_DA_NOITE = "noite do curso"
+# A lista das aulas de um curso da plataforma nova lida pela própria vez (_ler_a_lista_da_plataforma_nova).
+LISTA_LIDA = "lista lida"
+LISTA_NAO_LIDA = "lista não lida"
 PROCESSO_DO_AJUDANTE = "ajudante do curso"
 # A unidade do systemd de cada vez da gravação (o painel a liga: painel_shopee_video.ligar_a_noite_do_curso) e o nome
 # dela e o do ajudante no journal, pelos quais o checkup lê o log de cada um.
@@ -8167,11 +8170,15 @@ def pode_comecar_a_noite(agora=None):
 
 
 def _aula_da_plataforma_nova():
-    """Alguma aula dos cursos da plataforma nova por gravar, depois dos de antes (cursos_plataforma_nova)?"""
+    """
+    Alguma aula dos cursos da plataforma nova por gravar, depois dos de antes, ou o curso novo da vez sem a lista, que a
+    própria vez lê (cursos_plataforma_nova)?
+    """
     if curso_sem_a_lista():
         return False
     import cursos_plataforma_nova   # aqui dentro: o módulo novo importa este
-    return cursos_plataforma_nova.aula_por_gravar() is not None
+    return (cursos_plataforma_nova.aula_por_gravar() is not None
+            or cursos_plataforma_nova.curso_sem_a_lista() is not None)
 
 
 # O ajudante lê as gravações na unidade própria dele, uma por vez, da mais velha à mais nova: a vez da gravação não
@@ -8487,7 +8494,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
     guias = ContaDasGuias()
     gravadas = metade = falhas = sem_video = sem_player = videos_gravados = 0
     motivo = "nenhuma aula por gravar"
-    aberta, pular, com_caso, voltas, videos_pulados = None, set(), False, 0, set()
+    aberta, pular, com_caso, voltas, videos_pulados, listas_lidas = None, set(), False, 0, set(), set()
     try:
         while True:
             voltas += 1
@@ -8525,6 +8532,20 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 # Depois dos cursos de antes, os da plataforma nova, na ordem da P403 1 (cursos_plataforma_nova).
                 import cursos_plataforma_nova as nova
                 da_vez = nova.aula_por_gravar(pular=pular)
+                sem_lista = None if da_vez else nova.curso_sem_a_lista()
+                if sem_lista and sem_lista not in listas_lidas:
+                    # O curso novo da vez ainda sem a lista: a própria vez a lê, uma vez por vez, e segue nele (o
+                    # explorar pediria o celular e cortaria a aula no meio).
+                    if not conectado() and not _reconectado(reconectar):
+                        motivo = "o celular desconectado"
+                        break
+                    listas_lidas.add(sem_lista)
+                    lida, detalhe = _ler_a_lista_da_plataforma_nova(nova, sem_lista, conectar, trava, pausa)
+                    registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA,
+                                                 LISTA_LIDA if lida else LISTA_NAO_LIDA, detalhe, ok=lida)
+                    if not lida:
+                        nova.anotar_a_lista_nao_lida(sem_lista)
+                    continue
                 if not da_vez:
                     motivo = nova.curso_sem_preparo() or "nenhuma aula por gravar"
                     break
@@ -8767,6 +8788,36 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                                and (motivo in (CODIGO_NOVO, ENTRE_AS_AULAS)
                                     or (motivo == NAO_CABE and (gravadas or sem_video)))))
     return resumo
+
+
+def _ler_a_lista_da_plataforma_nova(nova, numero, conectar, trava, pausa):
+    """
+    A lista do curso novo lida pela vez (cursos_plataforma_nova.preparar_a_lista), com o celular preparado como para
+    uma aula (mudo, o Menu de acessibilidade e o Chrome em pé), sem o explorar, que pediria o celular e cortaria a
+    aula seguinte; a tela da lista que não foi lida vai aos casos, e o erro no meio não derruba a vez. (lida, o que
+    dizer no registro, só números e palavras fixas).
+    """
+    import casos_robo
+    with trava() as livre:
+        if not livre:
+            return False, f"a lista do curso {numero} não foi lida (o celular com o robô)"
+        d = None
+        try:
+            anotar_o_sinal()
+            d = casos_robo.com_historico(conectar())
+            calar_o_celular(d)
+            menu_do_curso(d, pausa)
+            if chrome_em_pe(d, pausa) == CHROME_DEITADO:
+                return False, f"a lista do curso {numero} não foi lida ({CHROME_DEITADO})"
+            lida, detalhe = nova.preparar_a_lista(d, numero, pausa)
+        except Exception as e:
+            lida, detalhe = False, f"a lista do curso {numero} não foi lida ({type(e).__name__})"
+        if not lida and d is not None:
+            try:
+                guardar_o_caso(d, detalhe, "lista não lida", passo="ler a lista da plataforma nova")
+            except Exception as e:
+                print(f"caso da lista: não foi guardado ({type(e).__name__})")
+        return lida, detalhe
 
 
 def abrir_aulas(texto_cifrado, valor_chave, destino):

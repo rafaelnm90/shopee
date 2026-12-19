@@ -1,5 +1,6 @@
 """As aulas dos cursos da plataforma nova (cursos_plataforma_nova, P403 1 e P418 2): as telas, o mapa e a vez."""
 import contextlib
+from datetime import timedelta
 import os
 from xml.sax.saxutils import quoteattr
 
@@ -558,6 +559,73 @@ def test_a_vez_para_no_documento_sem_caminho_e_nao_pula_a_aula(vez_da_plataforma
     linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "2000-01-01")
     assert any("curso 21, aula 1" in (detalhe or "") for _m, _p, _r, detalhe, _o in linhas)
     assert nova.aula_por_gravar() == (21, 1)
+
+
+def _curso_22_sem_a_lista():
+    """O curso 21 todo gravado e o curso 22 com o produto escolhido, ainda sem a lista das aulas."""
+    nova.guardar_os_produtos(["Curso Um", "Curso Dois"])
+    nova.escolher_o_produto(21, 1)
+    nova.escolher_o_produto(22, 2)
+    nova.guardar_a_lista(21, [{"modulo": "Começo", "nome": "Aula um", "segundos": 60, "tipo": nova.VIDEO}])
+    cursos_robo.conferir_as_aulas(21, [1])
+
+
+def test_a_vez_le_a_lista_do_curso_seguinte_e_segue_nele(vez_da_plataforma_nova, monkeypatch):
+    # Sem a lista do curso seguinte, a vez parava, e o explorar que a lê pediria o celular no meio de uma aula.
+    _curso_22_sem_a_lista()
+    assert nova.curso_sem_a_lista() == 22 and nova.aula_por_gravar() is None
+    lidas = []
+
+    def preparar(d, numero, pausa):
+        lidas.append(numero)
+        lista = [{"modulo": "Começo", "nome": "Aula um", "segundos": 60, "tipo": nova.VIDEO}]
+        nova.guardar_a_lista(numero, lista)
+        return True, nova.descrever_a_lista(numero, lista, 0)
+    monkeypatch.setattr(nova, "preparar_a_lista", preparar)
+    resumo, _ajudante = vez_da_plataforma_nova()
+    assert lidas == [22] and vez_da_plataforma_nova.gravadas == [(22, 1)]
+    assert resumo.startswith("1 aula(s) gravada(s)")
+    linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "2000-01-01")
+    assert [resultado for _m, _p, resultado, _d, _o in linhas][0] == cursos_robo.LISTA_LIDA
+
+
+def test_a_lista_que_nao_foi_lida_para_a_vez_sem_tentar_de_novo(vez_da_plataforma_nova, monkeypatch):
+    _curso_22_sem_a_lista()
+    lidas = []
+
+    def preparar(d, numero, pausa):
+        lidas.append(numero)
+        raise RuntimeError("a ligação caiu")
+    monkeypatch.setattr(nova, "preparar_a_lista", preparar)
+    resumo, _ajudante = vez_da_plataforma_nova()
+    assert lidas == [22] and vez_da_plataforma_nova.gravadas == []
+    assert "o curso 22 sem a lista das aulas" in resumo
+    linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "2000-01-01")
+    assert [(resultado, detalhe) for _m, _p, resultado, detalhe, _o in linhas] == [
+        (cursos_robo.LISTA_NAO_LIDA, "a lista do curso 22 não foi lida (RuntimeError)")]
+    # Uma hora de espera antes de outra vez tentar: o painel não liga uma vez a cada 15 min só para a lista.
+    assert nova.curso_sem_a_lista() is None and not cursos_robo._aula_da_plataforma_nova()
+    depois = cursos_robo._agora() + timedelta(seconds=nova.ESPERA_DA_LISTA + 60)
+    assert nova.curso_sem_a_lista(agora=depois) == 22
+
+
+def test_o_painel_liga_a_vez_para_ler_a_lista_do_curso_seguinte(bm, monkeypatch):
+    monkeypatch.setattr(cursos_robo, "aula_por_gravar", lambda pular=(): None)
+    monkeypatch.setattr(cursos_robo, "curso_sem_a_lista", lambda mapa=None: None)
+    monkeypatch.setattr(cursos_robo, "video_por_gravar", lambda pular=(): None)
+    monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 20)
+    monkeypatch.setattr(cursos_robo, "na_madrugada", lambda config, agora=None: True)
+    _curso_22_sem_a_lista()
+    assert nova.aula_por_gravar() is None and cursos_robo.pode_comecar_a_noite()
+
+
+def test_a_lista_do_curso_seguinte_espera_as_aulas_que_faltam_do_curso_da_vez(bm):
+    _curso_22_sem_a_lista()
+    nova.guardar_a_lista(21, [{"modulo": "Começo", "nome": "Aula um", "segundos": 60, "tipo": nova.VIDEO},
+                              {"modulo": "Começo", "nome": "Aula dois", "segundos": 60, "tipo": nova.VIDEO}])
+    assert nova.curso_sem_a_lista() is None and nova.aula_por_gravar() == (21, 2)
+    # A aula pulada nesta vez (a que não abriu) não deixa a vez ir ao curso seguinte.
+    assert nova.aula_por_gravar(pular={(21, 2)}) is None and nova.curso_sem_a_lista() is None
 
 
 def test_o_explorar_diz_os_cursos_novos_so_em_numeros(bm):
