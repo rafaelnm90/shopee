@@ -17,6 +17,7 @@ poria a conta num grupo. Os nomes dos cursos, das aulas e os endereços ficam s�
 import hashlib
 import re
 import unicodedata
+from datetime import datetime
 
 import cursos_robo
 import db
@@ -358,6 +359,15 @@ def botao_do_perfil(xml):
     return None
 
 
+def pagina_do_player(xml):
+    """
+    A página do player na tela: o "Conteúdo N" embaixo do vídeo ou a caixa do vídeo com o tempo dele. No vídeo em pé,
+    o Assista leva a página até o player, o Chrome esconde a barra de endereço e o "Conteúdo N" fica abaixo da tela
+    (o caso de 19/12/2026, às 16:22, no canal de vídeos).
+    """
+    return bool(conteudo_na_tela(xml) or (caixa_do_video(xml) and duracao_no_player(xml) is not None))
+
+
 def aula_na_tela(xml, aula):
     """
     A página do player é a da aula? Pelo título embaixo do vídeo (com o módulo, quando a aula o tem), pelo endereço
@@ -450,6 +460,47 @@ def curso_sem_preparo(mapa=None):
         if any(not aula.get("gravada_em") and not aula.get("vista_em") and not aula.get(FORA) for aula in lista):
             return ""
     return ""
+
+
+# A lista que a vez não conseguiu ler espera ESPERA_DA_LISTA antes de outra tentativa: sem isso, o painel ligaria uma
+# vez a cada 15 min só para a lista que não abre, com um caso guardado em cada uma.
+ESPERA_DA_LISTA = 60 * 60
+
+
+def curso_sem_a_lista(mapa=None, agora=None):
+    """
+    O curso novo da vez com o produto escolhido e ainda sem a lista das aulas (os de antes dele todos gravados): a
+    própria vez a lê (preparar_a_lista). None sem ele ou na espera depois de uma leitura que falhou (ESPERA_DA_LISTA).
+    """
+    mapa = mapa or cursos_robo.mapa_das_aulas()
+    for numero in ORDEM:
+        lista = cursos_robo.lista_do_curso(numero, mapa)
+        if not produto_do_curso(numero, mapa):
+            return None
+        if not lista:
+            return None if _lista_na_espera(numero, agora) else numero
+        if any(not aula.get("gravada_em") and not aula.get("vista_em") and not aula.get(FORA) for aula in lista):
+            return None
+    return None
+
+
+def _lista_na_espera(numero, agora=None):
+    """A lista do curso falhou na vez há menos de ESPERA_DA_LISTA?"""
+    falhou = ((db.ler_config(CHAVE_DOS_PRODUTOS, {}) or {}).get("lista_nao_lida_em") or {}).get(str(numero))
+    if not falhou:
+        return False
+    try:
+        quando = datetime.strptime(falhou, "%Y-%m-%d %H:%M:%S").replace(tzinfo=cursos_robo.fuso_horario)
+    except ValueError:
+        return False
+    return (cursos_robo._agora(agora) - quando).total_seconds() < ESPERA_DA_LISTA
+
+
+def anotar_a_lista_nao_lida(numero, agora=None):
+    """A hora da leitura da lista que falhou na vez, para a espera (ESPERA_DA_LISTA)."""
+    momento = cursos_robo._texto(cursos_robo._agora(agora))
+    db.atualizar_config(CHAVE_DOS_PRODUTOS,
+                        lambda valor: valor.setdefault("lista_nao_lida_em", {}).update({str(numero): momento}))
 
 
 def _marcar_as_de_fora(numero, lista, mapa):
@@ -555,12 +606,45 @@ CONTEUDO_SEM_CAMINHO = "o conteúdo da vez não é um vídeo, e o caminho desse 
 SEM_O_PRODUTO_ESCOLHIDO = "o curso sem o produto escolhido"
 
 
+# A janela do app da plataforma por cima da página inicial (vista em 19/12/2026, quando a 1ª aula da vez não abriu por
+# ela): um AlertDialog com o Baixar agora! (nunca tocado), o "Não mostrar novamente" e o Close, que esconde a página da
+# leitura da tela. Ela sai pelo Close, como o Fechar das propagandas de app nas páginas dos links, até
+# FECHADAS_POR_ESPERA vezes em cada espera.
+ROTULOS_DO_CLOSE = ("Close", "Fechar")
+FECHADAS_POR_ESPERA = 2
+JANELA_DO_APP_FECHADA = "janela do app fechada"
+
+
+def fechar_da_janela_do_app(xml):
+    """O ponto do Close da janela do app por cima da página (o AlertDialog com o Baixar agora!); None sem ela."""
+    nos = cursos_robo._nos(xml)
+    for janela in nos:
+        if janela["classe"] != "AlertDialog":
+            continue
+        dentro = [no for no in nos if no is not janela and _dentro(_centro(no["caixa"]), janela["caixa"])]
+        if not any(pedaco in (no["texto"] or no["descricao"]) for no in dentro for pedaco in PROIBIDOS_NO_MEIO):
+            continue
+        for no in dentro:
+            if no["classe"] == "Button" and (no["texto"] or no["descricao"]).strip() in ROTULOS_DO_CLOSE:
+                return _centro(no["caixa"])
+    return None
+
+
 def _esperar(d, pausa, achou, espera=ESPERA_DA_PAGINA):
-    """A tela lida de tempos em tempos até achou(tela) dar algo; (o que deu ou None, a última tela)."""
-    xml = ""
+    """
+    A tela lida de tempos em tempos até achou(tela) dar algo; (o que deu ou None, a última tela). A janela do app que
+    tampa a página sai pelo Close no meio da espera (fechar_da_janela_do_app).
+    """
+    xml, fechadas = "", 0
     for _ in range(max(1, espera // cursos_robo.PASSO_DA_ESPERA)):
         pausa(cursos_robo.PASSO_DA_ESPERA)
         xml = d.dump_hierarchy()
+        fechar = fechar_da_janela_do_app(xml) if fechadas < FECHADAS_POR_ESPERA else None
+        if fechar and _tocar(d, xml, fechar):
+            fechadas += 1
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, JANELA_DO_APP_FECHADA,
+                                         "pelo Close, por cima da página da plataforma nova", ok=True)
+            continue
         achado = achou(xml)
         if achado:
             return achado, xml
@@ -697,8 +781,7 @@ def abrir_o_player(d, numero, pausa):
         ponto = botao_com_texto(xml, ASSISTA)
         alto, pe = _altura_util(xml)
         if ponto and alto <= ponto[1] <= pe and _tocar(d, xml, ponto):
-            achado, _xml = _esperar(d, pausa, lambda tela: conteudo_na_tela(tela) or caixa_do_video(tela)
-                                    and endereco_na_barra(tela))
+            achado, _xml = _esperar(d, pausa, pagina_do_player)
             return "" if achado else SEM_O_PLAYER
         _rolar(d, pausa)
     return SEM_O_ASSISTA
@@ -1046,9 +1129,10 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, **outros):
     A aula `indice` do curso novo gravada do começo ao fim, como as do curso de antes (cursos_robo.gravar_a_aula): aberta
     antes, com o celular mudo e o gravador desligado (o vídeo da plataforma não começa sozinho: mapa de 19/12/2026),
     com o endereço dela e a duração exata do player guardados na lista; o vídeo conferido pela página (aula_na_tela),
-    tocado pelo play e, aberto adiantado, voltado ao começo pela barra do tempo. O conteúdo que não é vídeo (a
-    publicação, o documento) para a vez, até o caminho dele existir (CONTEUDO_SEM_CAMINHO). Devolve (aberta, inteira,
-    motivo fixo), como gravar_a_aula; outros vai a ela (madrugada, maximo).
+    tocado pelo play e, aberto adiantado, voltado ao começo pela barra do tempo. A publicação vai por
+    guardar_a_publicacao (o noite() a manda para lá), e o documento para a vez, até o caminho dele existir
+    (CONTEUDO_SEM_CAMINHO). Devolve (aberta, inteira, motivo fixo), como gravar_a_aula; outros vai a ela (madrugada,
+    maximo).
     """
     import time
     pausa = pausa or time.sleep
@@ -1124,6 +1208,24 @@ def _produtos_no_explorar(d, pausa):
                   + ", ".join(f"{posicao} {marca(nome)}" for posicao, nome in enumerate(nomes, 1)))
 
 
+def preparar_a_lista(d, numero, pausa):
+    """
+    A lista das aulas do curso novo lida do player e guardada, pela vez (quando ela chega ao curso) ou pelo explorar: o
+    player aberto pela lista de compras e o Assista, o que tocar pausado, e a lista só inteira (a que não bate com os
+    conteúdos dos módulos não é guardada). (True, a lista em números) ou (False, o porquê fixo).
+    """
+    porque = abrir_o_player(d, numero, pausa)
+    if porque:
+        return False, f"o player do curso {numero} não abriu ({porque})"
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    lista, porque = ler_a_lista(d, pausa)
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    if not lista:
+        return False, f"a lista do curso {numero} não foi lida ({porque})"
+    fora = guardar_a_lista(numero, lista)
+    return True, descrever_a_lista(numero, lista, fora)
+
+
 def _lista_no_explorar(d, numero, pausa):
     """
     O passo curso:nova:lista:N: o player do curso N aberto (a lista de compras, o produto e o Assista), o que tocar
@@ -1131,18 +1233,10 @@ def _lista_no_explorar(d, numero, pausa):
     """
     import casos_robo
     d = casos_robo.com_historico(d)
-    porque = abrir_o_player(d, numero, pausa)
-    if porque:
-        cursos_robo.guardar_o_caso(d, porque, "plataforma nova", passo="abrir o player do curso")
-        return False, f"o player do curso {numero} não abriu ({porque})"
-    cursos_robo.pausar_o_que_toca(d, pausa)
-    lista, porque = ler_a_lista(d, pausa)
-    cursos_robo.pausar_o_que_toca(d, pausa)
-    if not lista:
-        cursos_robo.guardar_o_caso(d, porque, "lista não lida", passo="ler a lista da plataforma nova")
-        return False, f"a lista do curso {numero} não foi lida ({porque})"
-    fora = guardar_a_lista(numero, lista)
-    return True, descrever_a_lista(numero, lista, fora)
+    ok, texto = preparar_a_lista(d, numero, pausa)
+    if not ok:
+        cursos_robo.guardar_o_caso(d, texto, "lista não lida", passo="ler a lista da plataforma nova")
+    return ok, texto
 
 
 def _abrir_no_explorar(d, numero, indice, pausa):
@@ -1224,3 +1318,106 @@ def passo_no_explorar(d, partes, pausa):
     if acao == "gravar" and len(numeros) == 2:
         return _gravar_no_explorar(d, numeros[0], numeros[1], pausa)
     return False, AJUDA_DOS_PASSOS
+
+
+# --- A publicação (o conteúdo de texto), guardada como as aulas sem vídeo de antes ---
+# Mapa de 19/12/2026: a publicação do canal de vídeos tem o título, o "Publicado em", o Concluir e os botões da IA da
+# plataforma e, embaixo, o texto, com os links (um deles, o convite de um canal do Telegram). Ela é guardada como as
+# aulas sem vídeo (cursos_robo.guardar_a_aula_sem_video): as telas da página, do alto até a lista dos módulos, o texto
+# na ordem e o aula.json só de números. Os links ficam só anotados no texto: o convite de grupo nunca é aberto (as
+# regras dos sites dos cursos), e a leitura das páginas dos outros links da plataforma nova ainda não foi feita.
+TELAS_DA_PUBLICACAO = 40
+SEM_O_TEXTO = "a página da publicação não mostrou texto"
+LINK = re.compile(r"https?://\S+")
+CONVITE_DE_GRUPO = re.compile(r"^https?://(?:t\.me|telegram\.me|chat\.whatsapp\.com)/", re.I)
+NAO_ABERTO = " (só anotado: a leitura dos links da plataforma nova ainda não foi feita)"
+CONVITE_NAO_ABERTO = " (convite de grupo: nunca aberto)"
+CLASSES_SEM_TEXTO = ("Button", "ToggleButton", "Image", "EditText")
+
+
+def _nos_da_pagina(xml):
+    """Os nós da página (o WebView), sem a barra do Chrome nem a do Android."""
+    pagina = next((no["caixa"] for no in cursos_robo._nos(xml) if no["classe"] == "WebView"), None)
+    if not pagina:
+        return []
+    return [no for no in cursos_robo._nos(xml) if _dentro(_centro(no["caixa"]), pagina)]
+
+
+def textos_da_publicacao(xml):
+    """
+    Os textos da publicação na tela, na ordem da página, até a lista dos módulos: sem os botões (o Concluir, a IA da
+    plataforma, a bolha da conversa) e sem a mesma linha duas vezes seguidas (o texto e a descrição do link).
+    """
+    nos = _nos_da_pagina(xml)
+    fim = min((m["caixa"][1] for m in modulos_na_tela(xml)), default=None)
+    textos = []
+    for no in nos:
+        if no["classe"] in CLASSES_SEM_TEXTO or toque_proibido(no) or (fim is not None and no["caixa"][1] >= fim):
+            continue
+        for valor in (no["texto"], no["descricao"]):
+            valor = " ".join(valor.split())
+            if valor and (not textos or textos[-1] != valor):
+                textos.append(valor)
+    return textos
+
+
+def links_da_publicacao(xml):
+    """Os endereços que a publicação mostra (o texto ou a descrição do link), na ordem."""
+    links = []
+    for no in _nos_da_pagina(xml):
+        for valor in (no["texto"], no["descricao"]):
+            for achado in LINK.findall(valor or ""):
+                if achado not in links:
+                    links.append(achado)
+    return links
+
+
+def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None):
+    """
+    A publicação `indice` do curso novo aberta (ir_para_a_aula) e guardada na pasta das aulas, como as aulas sem vídeo:
+    uma foto de cada tela (tela_NN.jpg), do alto até a lista dos módulos, o texto na ordem com os links anotados
+    (texto.txt) e o aula.json só de números. (pasta, aula.json) ou (None, {"problema": o porquê}): a pasta pela
+    metade sai.
+    """
+    import json
+    import os
+    import shutil
+    import time
+    pausa = pausa or time.sleep
+    aberta, porque = ir_para_a_aula(d, numero, indice, pausa)
+    if not aberta:
+        return None, {"problema": f"a aula não abriu ({porque})"}
+    momento = cursos_robo._agora(agora)
+    pasta = os.path.join(cursos_robo.PASTA_DAS_AULAS, f"{momento:%Y%m%d-%H%M%S}-c{int(numero):02d}-a{int(indice):03d}")
+    os.makedirs(pasta, exist_ok=True)
+    textos, links, telas, antes = [], [], 0, None
+    try:
+        for _ in range(TELAS_DA_PUBLICACAO):
+            xml = d.dump_hierarchy()
+            textos = cursos_robo.juntar_os_textos(textos, textos_da_publicacao(xml))
+            links += [link for link in links_da_publicacao(xml) if link not in links]
+            telas += 1
+            cursos_robo.guardar_a_tela(d, os.path.join(pasta, f"tela_{telas:02d}.jpg"))
+            retrato = _retrato(xml)
+            if modulos_na_tela(xml) or retrato == antes:
+                # A lista dos módulos é o fim do texto da publicação; a página que não andou, o fim da página.
+                break
+            antes = retrato
+            _rolar(d, pausa)
+    except Exception:
+        shutil.rmtree(pasta, ignore_errors=True)
+        raise
+    if not textos:
+        shutil.rmtree(pasta, ignore_errors=True)
+        return None, {"problema": SEM_O_TEXTO}
+    with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8") as saida:
+        saida.write("\n".join(textos) + "\n")
+        if links:
+            saida.write("\nLinks da página:\n" + "".join(
+                f"- {link}{CONVITE_NAO_ABERTO if CONVITE_DE_GRUPO.match(link) else NAO_ABERTO}\n" for link in links))
+    info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
+            "tipo": cursos_robo.SEM_VIDEO, "problema": "", "telas": telas, "linhas": len(textos), "links": len(links),
+            "links_abertos": 0}
+    with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
+        json.dump(info, saida, ensure_ascii=False, indent=1)
+    return pasta, info

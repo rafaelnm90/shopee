@@ -1,5 +1,6 @@
 """As aulas dos cursos da plataforma nova (cursos_plataforma_nova, P403 1 e P418 2): as telas, o mapa e a vez."""
 import contextlib
+from datetime import timedelta
 import os
 from xml.sax.saxutils import quoteattr
 
@@ -204,6 +205,56 @@ def test_a_pagina_inicial_tem_o_perfil_abaixo_do_aviso_do_app_e_o_baixar_agora_e
     baixar = next(no for no in cursos_robo._nos(INICIO) if "Baixar" in no["texto"])
     assert nova.toque_proibido(baixar)
     assert nova.conteudo_na_tela(INICIO) is None and nova.botao_do_play(INICIO) is None
+
+
+# A janela do app por cima da página inicial, como no caso da 1ª aula da vez de 19/12/2026: a página some da leitura
+# da tela, e só a janela fica, com o Baixar agora!, o "Não mostrar novamente" e o Close.
+JANELA_DO_APP = _xml([
+    PAGINA, BARRA,
+    _no("View", (0, ALTO, 1080, PE)),
+    _no("AlertDialog", (0, 973, 1080, 1687)),
+    _no("TextView", (63, 1038, 1015, 1209), "Baixe o novo app para alunos!"),
+    _no("Button", (63, 1387, 1015, 1508), "android logo Baixar agora!", clicavel=True),
+    _no("Button", (63, 1527, 1015, 1624), "Não mostrar novamente", clicavel=True),
+    _no("Button", (992, 1017, 1036, 1062), "Close", clicavel=True)])
+
+
+def test_a_janela_do_app_sai_pelo_close_e_a_espera_segue(bm):
+    assert nova.fechar_da_janela_do_app(JANELA_DO_APP) == (1014, 1039)
+    assert nova.fechar_da_janela_do_app(INICIO) is None
+    # Outra janela com um Close, sem o Baixar agora!, fica como está.
+    outra = JANELA_DO_APP.replace("android logo Baixar agora!", "Continuar")
+    assert nova.fechar_da_janela_do_app(outra) is None
+
+    class Celular:
+        def __init__(self):
+            self.toques = []
+
+        def dump_hierarchy(self):
+            return INICIO if self.toques else JANELA_DO_APP
+
+        def click(self, x, y):
+            self.toques.append((x, y))
+    celular = Celular()
+    assert nova._esperar(celular, lambda s: None, nova._na_plataforma) == ("perfil", INICIO)
+    assert celular.toques == [(1014, 1039)]
+    linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_TELA, "2000-01-01")
+    assert [resultado for _m, _p, resultado, _d, _o in linhas] == [nova.JANELA_DO_APP_FECHADA]
+
+
+def test_a_janela_que_nao_sai_pelo_close_nao_e_tocada_sem_fim(bm):
+    class Celular:
+        def __init__(self):
+            self.toques = []
+
+        def dump_hierarchy(self):
+            return JANELA_DO_APP
+
+        def click(self, x, y):
+            self.toques.append((x, y))
+    celular = Celular()
+    assert nova._esperar(celular, lambda s: None, nova._na_plataforma, espera=30) == (None, JANELA_DO_APP)
+    assert len(celular.toques) == nova.FECHADAS_POR_ESPERA
 
 
 def test_a_lista_de_compras_da_os_produtos_e_o_nome_da_conta_nao_e_o_perfil():
@@ -534,15 +585,97 @@ def test_a_vez_grava_os_cursos_novos_depois_dos_de_antes_e_para_no_curso_sem_pre
     assert all(aula.get("gravada_em") for aula in cursos_robo.lista_do_curso(21))
 
 
-def test_a_vez_para_na_publicacao_sem_caminho_e_nao_pula_a_aula(vez_da_plataforma_nova):
+def test_a_vez_guarda_a_publicacao_como_aula_sem_video_e_segue(vez_da_plataforma_nova, monkeypatch, tmp_path):
     _mapa_com_a_lista()
     cursos_robo.conferir_as_aulas(21, [1, 2, 3])
+    guardadas = []
+
+    def guardar(d, numero, indice, pausa=None, agora=None):
+        guardadas.append((numero, indice))
+        return str(tmp_path), {"telas": 2, "linhas": 5, "links": 1, "links_abertos": 0, "tipo": cursos_robo.SEM_VIDEO}
+    monkeypatch.setattr(nova, "guardar_a_publicacao", guardar)
+    resumo, _ajudante = vez_da_plataforma_nova()
+    assert guardadas == [(21, 4)] and vez_da_plataforma_nova.gravadas == [(21, 5)]
+    assert "1 sem vídeo guardada(s)" in resumo
+    aula = cursos_robo.lista_do_curso(21)[3]
+    assert aula["gravada_em"] and aula["sem_video"]
+
+
+def test_a_vez_para_no_documento_sem_caminho_e_nao_pula_a_aula(vez_da_plataforma_nova):
+    _mapa_com_a_lista([("Livros", [("Livro um", None, nova.DOCUMENTO), ("Aula dois", 60, nova.VIDEO)])])
     resumo, _ajudante = vez_da_plataforma_nova()
     assert vez_da_plataforma_nova.gravadas == []
     assert nova.CONTEUDO_SEM_CAMINHO in resumo
     linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "2000-01-01")
-    assert any("curso 21, aula 4" in (detalhe or "") for _m, _p, _r, detalhe, _o in linhas)
-    assert nova.aula_por_gravar() == (21, 4)
+    assert any("curso 21, aula 1" in (detalhe or "") for _m, _p, _r, detalhe, _o in linhas)
+    assert nova.aula_por_gravar() == (21, 1)
+
+
+def _curso_22_sem_a_lista():
+    """O curso 21 todo gravado e o curso 22 com o produto escolhido, ainda sem a lista das aulas."""
+    nova.guardar_os_produtos(["Curso Um", "Curso Dois"])
+    nova.escolher_o_produto(21, 1)
+    nova.escolher_o_produto(22, 2)
+    nova.guardar_a_lista(21, [{"modulo": "Começo", "nome": "Aula um", "segundos": 60, "tipo": nova.VIDEO}])
+    cursos_robo.conferir_as_aulas(21, [1])
+
+
+def test_a_vez_le_a_lista_do_curso_seguinte_e_segue_nele(vez_da_plataforma_nova, monkeypatch):
+    # Sem a lista do curso seguinte, a vez parava, e o explorar que a lê pediria o celular no meio de uma aula.
+    _curso_22_sem_a_lista()
+    assert nova.curso_sem_a_lista() == 22 and nova.aula_por_gravar() is None
+    lidas = []
+
+    def preparar(d, numero, pausa):
+        lidas.append(numero)
+        lista = [{"modulo": "Começo", "nome": "Aula um", "segundos": 60, "tipo": nova.VIDEO}]
+        nova.guardar_a_lista(numero, lista)
+        return True, nova.descrever_a_lista(numero, lista, 0)
+    monkeypatch.setattr(nova, "preparar_a_lista", preparar)
+    resumo, _ajudante = vez_da_plataforma_nova()
+    assert lidas == [22] and vez_da_plataforma_nova.gravadas == [(22, 1)]
+    assert resumo.startswith("1 aula(s) gravada(s)")
+    linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "2000-01-01")
+    assert [resultado for _m, _p, resultado, _d, _o in linhas][0] == cursos_robo.LISTA_LIDA
+
+
+def test_a_lista_que_nao_foi_lida_para_a_vez_sem_tentar_de_novo(vez_da_plataforma_nova, monkeypatch):
+    _curso_22_sem_a_lista()
+    lidas = []
+
+    def preparar(d, numero, pausa):
+        lidas.append(numero)
+        raise RuntimeError("a ligação caiu")
+    monkeypatch.setattr(nova, "preparar_a_lista", preparar)
+    resumo, _ajudante = vez_da_plataforma_nova()
+    assert lidas == [22] and vez_da_plataforma_nova.gravadas == []
+    assert "o curso 22 sem a lista das aulas" in resumo
+    linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "2000-01-01")
+    assert [(resultado, detalhe) for _m, _p, resultado, detalhe, _o in linhas] == [
+        (cursos_robo.LISTA_NAO_LIDA, "a lista do curso 22 não foi lida (RuntimeError)")]
+    # Uma hora de espera antes de outra vez tentar: o painel não liga uma vez a cada 15 min só para a lista.
+    assert nova.curso_sem_a_lista() is None and not cursos_robo._aula_da_plataforma_nova()
+    depois = cursos_robo._agora() + timedelta(seconds=nova.ESPERA_DA_LISTA + 60)
+    assert nova.curso_sem_a_lista(agora=depois) == 22
+
+
+def test_o_painel_liga_a_vez_para_ler_a_lista_do_curso_seguinte(bm, monkeypatch):
+    monkeypatch.setattr(cursos_robo, "aula_por_gravar", lambda pular=(): None)
+    monkeypatch.setattr(cursos_robo, "curso_sem_a_lista", lambda mapa=None: None)
+    monkeypatch.setattr(cursos_robo, "video_por_gravar", lambda pular=(): None)
+    monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 20)
+    monkeypatch.setattr(cursos_robo, "na_madrugada", lambda config, agora=None: True)
+    _curso_22_sem_a_lista()
+    assert nova.aula_por_gravar() is None and cursos_robo.pode_comecar_a_noite()
+
+
+def test_a_lista_do_curso_seguinte_espera_as_aulas_que_faltam_do_curso_da_vez(bm):
+    _curso_22_sem_a_lista()
+    nova.guardar_a_lista(21, [{"modulo": "Começo", "nome": "Aula um", "segundos": 60, "tipo": nova.VIDEO},
+                              {"modulo": "Começo", "nome": "Aula dois", "segundos": 60, "tipo": nova.VIDEO}])
+    assert nova.curso_sem_a_lista() is None and nova.aula_por_gravar() == (21, 2)
+    # A aula pulada nesta vez (a que não abriu) não deixa a vez ir ao curso seguinte.
+    assert nova.aula_por_gravar(pular={(21, 2)}) is None and nova.curso_sem_a_lista() is None
 
 
 def test_o_explorar_diz_os_cursos_novos_so_em_numeros(bm):
@@ -575,3 +708,68 @@ def test_o_painel_liga_a_vez_tambem_para_os_cursos_novos(bm, monkeypatch):
     assert not cursos_robo.pode_comecar_a_noite()
     _mapa_com_a_lista()
     assert cursos_robo.pode_comecar_a_noite()
+
+
+class PublicacaoNaTela:
+    """A página de uma publicação de mentira, que rola: o texto, o convite de um grupo e, no fim, a lista do módulo."""
+
+    def __init__(self):
+        self.rolagem, self.fotos = 0, []
+
+    def dump_hierarchy(self):
+        y = ALTO - self.rolagem
+        nos = [PAGINA, BARRA, _no("TextView", (42, y + 210, 1039, y + 265), "Módulo dois • Conteúdo 1"),
+               _no("TextView", (42, y + 262, 1039, y + 430), "Texto do curso"),
+               _no("Button", (42, y + 567, 333, y + 672), "Concluir", clicavel=True),
+               _no("TextView", (84, y + 1260, 963, y + 1830), "Um parágrafo da publicação."),
+               _no("View", (84, y + 1910, 795, y + 1965), descricao="https://t.me/+convite", clicavel=True),
+               _no("TextView", (84, y + 1910, 795, y + 1965), "https://t.me/+convite"),
+               _no("TextView", (84, y + 2400, 963, y + 2600), "O fim do texto."),
+               _no("Button", (42, y + 2900, 1039, y + 3080), "1 Módulo dois 2 conteúdo(s) 0%", clicavel=True)]
+        return _xml([no for no in nos if no[1][3] > ALTO and no[1][1] < PE])
+
+    def screenshot(self):
+        class Foto:
+            def convert(self, modo):
+                return self
+
+            def copy(self):
+                return self
+
+            def thumbnail(self, tamanho):
+                pass
+
+            def save(self, caminho, *args, **opcoes):
+                open(caminho, "wb").close()
+        self.fotos.append(self.rolagem)
+        return Foto()
+
+    def swipe_points(self, pontos, tempo=None):
+        self.rolagem = min(self.rolagem + pontos[0][1] - pontos[1][1], 1600)
+
+
+def test_a_publicacao_e_guardada_com_as_telas_o_texto_e_o_convite_so_anotado(bm, monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path))
+    _mapa_com_a_lista([("Módulo dois", [("Texto do curso", None, nova.PUBLICACAO), ("Aula", 60, nova.VIDEO)])])
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda d, numero, indice, pausa: (True, ""))
+    site = PublicacaoNaTela()
+    pasta, info = nova.guardar_a_publicacao(site, 21, 1, lambda s: None)
+    assert pasta and info["tipo"] == cursos_robo.SEM_VIDEO and info["telas"] == len(site.fotos) >= 2
+    texto = open(os.path.join(pasta, "texto.txt"), encoding="utf-8").read()
+    assert "Um parágrafo da publicação." in texto and "O fim do texto." in texto and "Concluir" not in texto
+    assert "https://t.me/+convite" + nova.CONVITE_NAO_ABERTO in texto
+    assert json.load(open(os.path.join(pasta, "aula.json"), encoding="utf-8"))["links"] == 1
+
+
+def test_o_player_do_video_em_pe_sem_a_barra_do_chrome_e_reconhecido_pelo_tempo():
+    # 19/12/2026, às 16:22: no canal de vídeos, o Assista levou a página ao player do vídeo em pé, sem a barra do
+    # Chrome e sem o "Conteúdo N" à vista, e a espera do player não o reconhecia.
+    tela = _xml([_no("WebView", (0, 0, 1080, 2394)),
+                 _no("Image", (94, 309, 984, 2269), descricao="Aula em pé"),
+                 _no("TextView", (162, 2117, 244, 2164), "0:00"),
+                 _no("TextView", (283, 2117, 351, 2164), "1:33"),
+                 _no("Button", (879, 2193, 1039, 2353), descricao="Abrir conversa", clicavel=True)])
+    assert nova.pagina_do_player(tela) and nova.duracao_no_player(tela) == 93
+    assert not nova.pagina_do_player(COMPRAS) and not nova.pagina_do_player(INICIO)
+    assert nova.pagina_do_player(PLAYER_DEITADO) and nova.pagina_do_player(LISTA_DO_CANAL)
