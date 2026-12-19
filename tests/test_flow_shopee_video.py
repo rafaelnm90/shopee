@@ -3784,7 +3784,8 @@ def test_videos_para_o_claude_vao_aos_casos_os_mais_novos_com_a_foto_e_o_produto
     chamadas = []
 
     def editar(video, foto, destino, produto="", **opcoes):
-        chamadas.append((os.path.basename(video), os.path.basename(foto), produto, opcoes))
+        # O editor do robô recebe a foto do anúncio em bytes, como no rascunho (com o caminho, dá TypeError).
+        chamadas.append((os.path.basename(video), foto, produto, opcoes))
         open(destino, "wb").write(b"editado")
         return "", "com legendas", ""
 
@@ -3802,7 +3803,7 @@ def test_videos_para_o_claude_vao_aos_casos_os_mais_novos_com_a_foto_e_o_produto
     assert info == {"numero": 14, "nome": "Mini processador", "fala": "um toque", "formato": None, "modelo": None,
                     "edicao_de_hoje": "com legendas"}
     # A edição de hoje é a do vídeo de IA no rascunho: o Editor 2 no vídeo da amostra, com a foto e o Rótulo de IA.
-    assert chamadas == [("amostra.mp4", "amostra.jpg", "Mini processador", {"rotulo_de_ia": True})]
+    assert chamadas == [("amostra.mp4", b"foto", "Mini processador", {"rotulo_de_ia": True})]
 
 
 def test_videos_para_o_claude_com_a_edicao_de_hoje_que_falha_guarda_so_o_erro(bm, monkeypatch, tmp_path):
