@@ -4631,9 +4631,12 @@ def videos_para_o_claude(maximo=VIDEOS_PARA_O_CLAUDE):
             # as amostras da skill vão ao Rafael lado a lado com ela (P419 1).
             import edicao_video   # aqui dentro: só esta amostra edita
             try:
+                # A foto vai em bytes, como o robô a passa (a do anúncio, baixada).
+                with open(foto, "rb") as arquivo:
+                    foto_do_anuncio = arquivo.read()
                 motivo, como, _detalhe = edicao_video.editar_para_postar(
-                    os.path.join(PASTA, nome_do_video), foto, os.path.join(pasta, "amostra_edicao_de_hoje.mp4"),
-                    atual.get("nome") or "", rotulo_de_ia=True)
+                    os.path.join(PASTA, nome_do_video), foto_do_anuncio,
+                    os.path.join(pasta, "amostra_edicao_de_hoje.mp4"), atual.get("nome") or "", rotulo_de_ia=True)
                 info["edicao_de_hoje"] = motivo or como
             except Exception as e:
                 info["edicao_de_hoje"] = f"erro ({type(e).__name__})"
