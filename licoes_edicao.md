@@ -49,11 +49,12 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
 ## Som
 
 3. **Os efeitos sonoros saíram altos demais.** Com a voz em −14 LUFS e uma música por baixo, os volumes de partida
-   deram a mediana a −5,5 dB da voz, contra o alvo de −8 a −10, e 2 dos 6 fora da faixa. Corrigido baixando uns
-   4 dB e refazendo só o som. **Regra:** começar com o whoosh curto em 0,14, o clique suave em 0,5 e o pop em 0,16, e
-   medir depois do render. Deu −11 dB de mediana, os 6 na faixa. No vídeo do Flow com o locutor, os mesmos volumes
-   deram −12,4 dB, abaixo do alvo; com o whoosh curto em 0,2 (uns 3 dB a mais), −9,3 dB. A medida depois do render é
-   que decide: o mesmo volume soa diferente em cada vídeo.
+   deram a mediana a −5,5 dB da voz, contra o alvo de −8 a −10, e 2 dos 6 fora da faixa. Corrigido baixando uns 4 dB e
+   refazendo só o som. **Regra:** começar com o whoosh curto em 0,14, o clique suave em 0,5 e o pop em 0,16, e medir
+   depois do render. Deu −11 dB de mediana, os 6 na faixa. No vídeo do Flow com o locutor, os mesmos volumes deram
+   −12,4 dB, abaixo do alvo; com o whoosh curto em 0,2 (uns 3 dB a mais), −9,3 dB. Com o som do Flow como veio (lição
+   12), o whoosh das passagens em 0,2 deu −7,8 dB de mediana, e em 0,175, −9,0 dB. A medida depois do render é que
+   decide: o mesmo volume soa diferente em cada vídeo.
 
 12. **O tratamento de voz da skill subiu a música do vídeo do Flow.** O som do Flow já vem misturado, o locutor com
    a música. Passado pelo tratamento de voz da skill, a música das pausas subiu uns 12 dB e a fala só uns 5 dB, e a
@@ -62,6 +63,26 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
    fixo até o volume de antes e só um limitador nos picos acima de −1,5 dBFS, e refazendo só o som. **Regra:** no
    vídeo do Flow, e em qualquer som já misturado, nada de tratamento de voz: o som como veio, só o volume. Passar a
    mono antes de medir (a mistura dos dois lados baixa uns 3 dB) e conferir a mediana dos efeitos depois (−8 a −10 dB).
+
+## Manchete do começo
+
+Pedido do Rafael de 19/12 (P420 1): uma manchete no começo do vídeo, dizendo do que ele trata, em letras bonitas. Ela
+só vai ao robô depois do OK dele numa amostra.
+
+13. **A manchete encostou na legenda e, depois do corte, no rosto.** Nas 1ªs fotos da amostra do climatizador, o
+    painel da manchete tocava a legenda da skill logo abaixo, e, depois do 1º corte de câmera (o close), ficaria em
+    cima do rosto. Corrigido com o painel menor, de 31% a 40% da altura, centrado a 69% da largura, e com a saída
+    antes do 1º corte (os cortes medidos em 2,5 s e 5,0 s, e a manchete de 0 a 2,0 s, ou de 1,5 a 3,5 s depois da capa
+    do robô). **Regra:** a manchete fica no lugar livre entre a miniatura (no alto, à direita, até uns 26%) e a
+    legenda (a partir de uns 42%, lição 10), medido em cada vídeo, longe do rosto e do produto em todos os quadros do
+    tempo dela, e sai antes do 1º corte. Ela ocupa o lugar da 1ª ênfase: duas palavras grandes ao mesmo tempo disputam
+    o olhar.
+14. **O vidro claro sumiu na parede clara.** Com o painel de vidro claro, as letras brancas quase sumiram na parede
+    creme do vídeo. Corrigido escurecendo o fundo do vidro (de 62% a 74% de um quase preto). **Regra:** em fundo
+    claro, letra branca só sobre vidro escuro, ou o cartão claro com letra escura. Conferir o contraste nos quadros.
+15. **A letra de mão não se lê pequena.** A linha de baixo numa letra de mão (cursiva) ficou ilegível no tamanho do
+    celular. Corrigido com uma serifa itálica, que guarda o ar elegante. **Regra:** letra de mão só bem grande, ou
+    nada. A linha pequena vai em serifa itálica ou em maiúsculas largas com espaço entre as letras.
 
 ## Conferências
 
