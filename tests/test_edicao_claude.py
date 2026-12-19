@@ -1,6 +1,7 @@
 """edicao_claude: o caminho dos vídeos até o Claude (a skill de edição, P421 1) e de volta, com o prazo da P422 1."""
 import json
 import os
+import shutil
 import subprocess
 from datetime import datetime, timedelta
 
@@ -8,9 +9,12 @@ import pytest
 from cryptography.fernet import Fernet
 
 import edicao_claude
+import videos
 from fuso import fuso_horario
 
 AGORA = datetime(2026, 12, 20, 10, 0, tzinfo=fuso_horario)
+# O ffprobe de verdade, guardado antes do de mentira, para o teste com o ffmpeg da máquina.
+DIMENSOES, DURACAO = videos.dimensoes, videos.duracao
 
 
 def _bruto(tmp_path, nome="bruto.mp4", conteudo=b"video do flow"):
@@ -19,12 +23,24 @@ def _bruto(tmp_path, nome="bruto.mp4", conteudo=b"video do flow"):
     return str(caminho)
 
 
-def _video(caminho, tamanho="360x640", segundos=1):
-    """Um vídeo de verdade, pequeno, pelo ffmpeg (em pé por padrão)."""
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-                    f"color=c=0x3060a0:size={tamanho}:rate=10:duration={segundos}", "-pix_fmt", "yuv420p",
-                    str(caminho)], check=True)
+def _video(caminho, tamanho="360x640"):
+    """O editado de mentira: o ffprobe de mentira lê o tamanho escrito nele (em pé por padrão)."""
+    caminho.write_bytes(tamanho.encode("ascii"))
     return str(caminho)
+
+
+@pytest.fixture(autouse=True)
+def ffprobe_de_mentira(monkeypatch):
+    """O CI roda sem o ffmpeg: o tamanho vem do arquivo de mentira, e a duração é de 8 s."""
+    async def dimensoes(caminho, timeout=None):
+        try:
+            largura, altura = open(caminho, "rb").read().decode("ascii").split("x")
+            return int(largura), int(altura)
+        except (OSError, ValueError, UnicodeDecodeError):
+            return None, None
+
+    monkeypatch.setattr(edicao_claude.videos, "dimensoes", dimensoes)
+    monkeypatch.setattr(edicao_claude.videos, "duracao", lambda caminho, timeout=30: 8.0)
 
 
 @pytest.fixture
@@ -170,3 +186,21 @@ def test_linha_de_comando(tmp_path, chave, capsys, monkeypatch):
     monkeypatch.delenv(registro_privado.VARIAVEL_CHAVE)
     assert edicao_claude.main(["ler", str(ida), str(tmp_path / "outra")]) == 1
     assert edicao_claude.main([]) == 2
+
+
+def test_o_editado_de_verdade_passa_pelo_ffprobe(tmp_path, chave, monkeypatch):
+    # Com o ffmpeg na máquina (o servidor tem; o CI não), a conferência de verdade: o vídeo em pé entra, o deitado não.
+    if not shutil.which("ffmpeg"):
+        return
+    monkeypatch.setattr(videos, "dimensoes", DIMENSOES)
+    monkeypatch.setattr(videos, "duracao", DURACAO)
+    for nome in ("ia:1", "ia:2"):
+        edicao_claude.guardar(nome, edicao_claude.VIDEO_DE_IA, _bruto(tmp_path, f"{nome[-1]}.mp4"), agora=AGORA)
+    editados = tmp_path / "volta"
+    editados.mkdir()
+    for nome, tamanho in (("ia_1", "360x640"), ("ia_2", "640x360")):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        f"color=c=0x3060a0:size={tamanho}:rate=10:duration=1", "-pix_fmt", "yuv420p",
+                        str(editados / f"{nome}.mp4")], check=True)
+    contagem = edicao_claude.receber(edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))[0])
+    assert contagem == {"recebidos": 1, "recusados": 1, "sem_quem_espere": 0}
