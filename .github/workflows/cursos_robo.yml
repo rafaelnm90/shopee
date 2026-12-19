@@ -25,6 +25,9 @@ name: Aulas do curso (gravadas pelo celular do robô, cifradas)
 #             se cada um tem link, login e senha (sim ou não); o número, o nome e o site de
 #             cada um vão cifrados com a chave do servidor, que só o Claude abre, e o login e a
 #             senha nunca saem (pergunta do Rafael, 13/12/2026).
+#   youtube   guarda no servidor a lista dos vídeos do YouTube que as aulas recomendam (P349 1
+#             e P350 1), que o Claude manda em "aulas" cifrada com a chave do servidor: o
+#             endereço de cada vídeo e as aulas que o recomendam; o log diz só quantos.
 # Pedido do Rafael: o servidor não pode lotar, e nada do curso fica acumulado; o check de
 # cada aula só depois de o Claude conferir que viu a aula certa inteira (24/11/2026).
 #
@@ -36,10 +39,10 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados]
+        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados, youtube]
         default: exportar
       aulas:
-        description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); checar: AAAA-MM-DD ou vazio; só números"
+        description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); checar: AAAA-MM-DD ou vazio; youtube: o texto cifrado"
         type: string
         default: ""
 
@@ -76,6 +79,17 @@ jobs:
           if [ "$ACAO" = "guardados" ]; then
             # Só números e sim ou não no log; o resto vai cifrado com a chave do servidor.
             servidor "guardados"
+            exit 0
+          fi
+
+          if [ "$ACAO" = "youtube" ]; then
+            # Só o texto cifrado (as letras do Fernet) vai ao servidor; o log diz só quantos vídeos.
+            CIFRADO=$(printf '%s' "$AULAS" | tr -dc 'A-Za-z0-9_=-')
+            if [ -z "$CIFRADO" ]; then
+              echo "❌ Falta a lista cifrada dos vídeos."
+              exit 1
+            fi
+            servidor "youtube $CIFRADO"
             exit 0
           fi
 

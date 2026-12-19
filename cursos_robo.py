@@ -1965,6 +1965,86 @@ def numeros_das_aulas(texto):
     return cursos
 
 
+# --- Os vídeos do YouTube que as aulas recomendam (P349 1 e P350 1, respondidas em 30/11/2026) ---
+# O vídeo do YouTube que uma aula recomenda é gravado inteiro pelo celular do robô, e o Claude o vê antes do check da
+# aula; no YouTube do Chrome, o único toque é o aviso de som. A lista vem do Claude, cifrada com a chave do servidor
+# (cursos_robo.yml, ação youtube), e fica só no banco: o endereço de cada vídeo e as aulas que o recomendam (o mesmo
+# vídeo pode vir de várias aulas, e é gravado uma vez). Antes de a vez gravar, o Claude vê a página do vídeo pelo
+# explorar (curso:youtube:K, com o celular mudo): o anúncio, o aviso de som e o fim.
+# Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
+CHAVE_DOS_VIDEOS = "curso_videos_recomendados"
+ENDERECO_DO_YOUTUBE = re.compile(r"https://(?:www\.|m\.)?(?:youtube\.com/(?:watch\?v=|shorts/)|youtu\.be/)"
+                                 r"[A-Za-z0-9_-]{11}(?:[?&][A-Za-z0-9_=&.%-]*)?")
+AULA_DO_VIDEO = re.compile(r"(\d+):(\d+)")
+MAXIMO_DE_VIDEOS = 30
+# A página do vídeo aberta pelo explorar espera este tanto antes do print: o anúncio ou o vídeo já começou.
+ESPERA_DO_VIDEO = 10
+
+
+class VideosRecusados(ValueError):
+    """A lista que veio cifrada não vale (a mensagem é fixa, sem o endereço nem a aula)."""
+
+
+def videos_recomendados():
+    """[{"endereco", "aulas": ["C:N", ...]}] do banco, na ordem em que o Claude mandou; [] sem a lista."""
+    return list((db.ler_config(CHAVE_DOS_VIDEOS, {}) or {}).get("videos") or [])
+
+
+def _video_para_guardar(video, mapa):
+    """O vídeo que veio na lista, limpo e conferido ({endereco, aulas}); VideosRecusados quando algo não vale."""
+    if not isinstance(video, dict) or set(video) - {"endereco", "aulas"}:
+        raise VideosRecusados("um vídeo com um campo desconhecido")
+    endereco = video.get("endereco")
+    if not isinstance(endereco, str) or not ENDERECO_DO_YOUTUBE.fullmatch(endereco.strip()):
+        raise VideosRecusados("um endereço que não é o de um vídeo do YouTube")
+    aulas = video.get("aulas")
+    if not isinstance(aulas, list) or not aulas:
+        raise VideosRecusados("um vídeo sem a aula que o recomenda")
+    limpas = []
+    for aula in aulas:
+        achado = AULA_DO_VIDEO.fullmatch(str(aula).strip())
+        if not achado or int(achado.group(1)) not in ORDEM_DOS_CURSOS:
+            raise VideosRecusados("uma aula fora do formato CURSO:AULA")
+        posicao, numero = int(achado.group(1)), int(achado.group(2))
+        if not 1 <= numero <= len(lista_do_curso(posicao, mapa)):
+            raise VideosRecusados("uma aula que não está na lista do curso")
+        limpas.append(f"{posicao}:{numero}")
+    return {"endereco": endereco.strip(), "aulas": limpas}
+
+
+def guardar_os_videos(texto_cifrado, valor_chave=None, agora=None):
+    """
+    A lista dos vídeos do YouTube que o Claude mandou cifrada ({"videos": [{"endereco", "aulas": ["3:23", ...]}]}),
+    aberta com a chave do servidor e conferida antes de gravar: só endereços de vídeo do YouTube, cada um uma vez, e
+    aulas da lista de cada curso. A lista nova substitui a de antes; o mesmo endereço fica com o que a vez já anotou
+    dele. Devolve quantos vídeos ficaram; VideosRecusados quando algo não vale.
+    """
+    from cryptography.fernet import Fernet, InvalidToken
+    import registro_privado
+    try:
+        dados = json.loads(Fernet(valor_chave or registro_privado.chave()).decrypt(
+            (texto_cifrado or "").strip().encode()))
+    except (InvalidToken, ValueError):
+        raise VideosRecusados("o texto não abre com a chave do servidor") from None
+    videos = dados.get("videos") if isinstance(dados, dict) else None
+    if not isinstance(videos, list) or not videos or len(videos) > MAXIMO_DE_VIDEOS:
+        raise VideosRecusados(f"a lista precisa ter de 1 a {MAXIMO_DE_VIDEOS} vídeos")
+    mapa = mapa_das_aulas()
+    novos = [_video_para_guardar(video, mapa) for video in videos]
+    if len({video["endereco"] for video in novos}) != len(novos):
+        raise VideosRecusados("um endereço repetido na lista")
+    momento = _texto(_agora(agora))
+
+    def trocar(valor):
+        antes = {video.get("endereco"): video for video in valor.get("videos") or []}
+        for video in novos:
+            for campo, dado in antes.get(video["endereco"], {}).items():
+                video.setdefault(campo, dado)
+        valor.update(videos=novos, posto_em=momento)
+    db.atualizar_config(CHAVE_DOS_VIDEOS, trocar)
+    return len(novos)
+
+
 def resumo_do_mapa(mapa=None):
     """O mapa só em números, curso a curso na ordem: as aulas da lista, as guardadas pela noite e as vistas (check)."""
     mapa = mapa or mapa_das_aulas()
@@ -3351,6 +3431,27 @@ def _tocar_no_explorar(d, posicao, numero, pausa):
                   f"{descrever_a_midia(midia_do_chrome(d))}")
 
 
+def _youtube_no_explorar(d, numero, pausa):
+    """
+    O passo curso:youtube:K, o mapa do vídeo K da lista dos recomendados (P349 1 e P350 1), com o celular mudo: o
+    endereço escrito na barra do Chrome, como a vez escreve o da aula, ESPERA_DO_VIDEO s de espera e a tela guardada
+    para o Claude pelos casos (o print e a forma dela, cifrados), para ele ver a página do vídeo, o anúncio e o aviso de
+    som antes de a vez gravar. Nenhum toque na página. O log diz só se abriu e o estado do vídeo, em palavras fixas e
+    números (o endereço fica no banco).
+    """
+    videos = videos_recomendados()
+    if not videos:
+        return False, "nenhum vídeo recomendado guardado (cursos_robo.yml, ação youtube)"
+    if not 1 <= numero <= len(videos):
+        return False, f"o vídeo vai de 1 a {len(videos)} (a ordem da lista)"
+    escrito, porque, _tela = escrever_o_endereco(d, videos[numero - 1]["endereco"], pausa)
+    if not escrito:
+        return False, f"o endereço do vídeo {numero} não foi escrito ({porque})"
+    pausa(ESPERA_DO_VIDEO)
+    guardar_o_caso(d, "vídeo do YouTube aberto", "vídeo recomendado", passo="abrir o vídeo do YouTube")
+    return True, f"vídeo {numero} aberto: {descrever_a_midia(midia_do_chrome(d))}"
+
+
 def curso_no_explorar(d, argumento, pausa=time.sleep):
     """
     O passo curso do explorar: curso:primeira:N guarda o endereço da aula aberta no Chrome como o do curso na posição N
@@ -3359,8 +3460,9 @@ def curso_no_explorar(d, argumento, pausa=time.sleep):
     curso:guardar guarda a aula sem vídeo aberta (ou a página da videoaula), como a noite; curso:gravar:N[:K] grava de
     dia a aula K da lista do curso N (sem o K, a 1ª) como a noite grava (o teste); curso:lista:N lê da aba Módulos a
     lista das aulas do curso N, na ordem, e a guarda no mapa (com o celular mudo); curso:tocar:N:K abre a aula K dessa
-    lista pelo toque no nome dela, como a noite abre, e guarda a tela para o Claude (casos); curso sozinho diz o mapa
-    em números. O endereço e os nomes ficam no banco, e o log diz só números e palavras fixas. Antes de cada passo, o
+    lista pelo toque no nome dela, como a noite abre, e guarda a tela para o Claude (casos); curso:youtube:K abre o
+    vídeo K dos recomendados pelas aulas e guarda a tela (casos); curso sozinho diz o mapa em números. O endereço e
+    os nomes ficam no banco, e o log diz só números e palavras fixas. Antes de cada passo, o
     Chrome da frente fica em pé, como na noite (chrome_em_pe), e o que mudou vai no fim do log.
     """
     partes = [parte.strip() for parte in argumento.split(":")] if argumento else []
@@ -3381,6 +3483,8 @@ def _passo_do_curso(d, partes, pausa):
         return _guardar_no_explorar(d, pausa)
     if partes[0] == "tocar" and len(partes) == 3 and partes[1].isdigit() and partes[2].isdigit():
         return _tocar_no_explorar(d, int(partes[1]), int(partes[2]), pausa)
+    if partes[0] == "youtube" and len(partes) == 2 and partes[1].isdigit():
+        return _youtube_no_explorar(d, int(partes[1]), pausa)
     if partes[0] == "gravar" and len(partes) == 3 and partes[1].isdigit() and partes[2].isdigit():
         if int(partes[1]) not in ORDEM_DOS_CURSOS:
             return False, f"o curso vai de 1 a {len(ORDEM_DOS_CURSOS)} (a posição na lista de Turmas)"
@@ -3390,7 +3494,7 @@ def _passo_do_curso(d, partes, pausa):
                        "N; curso:proximo abre a seguinte; curso:guardar guarda a aula sem vídeo aberta (ou a página "
                        "da videoaula); curso:gravar:N[:K] grava a aula K (sem o K, a 1ª) do curso N como a noite; "
                        "curso:lista:N lê a lista das aulas do curso N; curso:tocar:N:K abre a aula K da lista pelo "
-                       "nome; curso diz o mapa")
+                       "nome; curso:youtube:K abre o vídeo K dos recomendados; curso diz o mapa")
     posicao = int(partes[1])
     if posicao not in ORDEM_DOS_CURSOS:
         return False, f"o curso vai de 1 a {len(ORDEM_DOS_CURSOS)} (a posição na lista de Turmas)"
@@ -3419,7 +3523,7 @@ def toca_aula(nome, argumento):
     dele, 22/11/2026).
     """
     acao = (argumento or "").split(":")[0].strip().lower()
-    return ((nome == "curso" and acao in ("abrir", "proximo", "gravar", "lista", "tocar", "guardar"))
+    return ((nome == "curso" and acao in ("abrir", "proximo", "gravar", "lista", "tocar", "guardar", "youtube"))
             or (nome == "midia" and acao == "tocar"))
 
 
@@ -8699,10 +8803,26 @@ def _aulas(argumentos):
         return _conferir(argumentos[1], vistas=argumentos[0] == "vistas")
     if argumentos[:1] == ["segundos"] and len(argumentos) == 2:
         return _puxar(argumentos[1])
+    if argumentos[:1] == ["youtube"] and len(argumentos) == 2:
+        return _guardar_os_videos(argumentos[1])
     print("uso: cursos_robo.py aulas contar | ultima | tem-lista | cifrado [ATE] | apagar ATE | ler ARQUIVO PASTA | "
           "vistas AULAS | refazer AULAS (AULAS: 4:15,16;5:2-35) | segundos PEDIDO (PEDIDO: 4:10:750-765,790) | "
-          "checar [AAAA-MM-DD] | guardados")
+          "checar [AAAA-MM-DD] | guardados | youtube CIFRADO")
     return 2
+
+
+def _guardar_os_videos(cifrado):
+    """
+    A lista dos vídeos do YouTube que as aulas recomendam, cifrada pelo Claude (cursos_robo.yml, ação youtube): o log
+    diz só quantos ficaram, ou o porquê fixo da recusa.
+    """
+    try:
+        quantos = guardar_os_videos(cifrado)
+    except VideosRecusados as e:
+        print(f"A lista dos vídeos não foi guardada: {e}.")
+        return 2
+    print(f"{quantos} vídeo(s) recomendado(s) guardado(s).")
+    return 0
 
 
 def _puxar(texto):
