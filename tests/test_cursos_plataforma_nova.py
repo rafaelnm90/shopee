@@ -642,3 +642,16 @@ def test_a_publicacao_e_guardada_com_as_telas_o_texto_e_o_convite_so_anotado(bm,
     assert "Um parágrafo da publicação." in texto and "O fim do texto." in texto and "Concluir" not in texto
     assert "https://t.me/+convite" + nova.CONVITE_NAO_ABERTO in texto
     assert json.load(open(os.path.join(pasta, "aula.json"), encoding="utf-8"))["links"] == 1
+
+
+def test_o_player_do_video_em_pe_sem_a_barra_do_chrome_e_reconhecido_pelo_tempo():
+    # 19/12/2026, às 16:22: no canal de vídeos, o Assista levou a página ao player do vídeo em pé, sem a barra do
+    # Chrome e sem o "Conteúdo N" à vista, e a espera do player não o reconhecia.
+    tela = _xml([_no("WebView", (0, 0, 1080, 2394)),
+                 _no("Image", (94, 309, 984, 2269), descricao="Aula em pé"),
+                 _no("TextView", (162, 2117, 244, 2164), "0:00"),
+                 _no("TextView", (283, 2117, 351, 2164), "1:33"),
+                 _no("Button", (879, 2193, 1039, 2353), descricao="Abrir conversa", clicavel=True)])
+    assert nova.pagina_do_player(tela) and nova.duracao_no_player(tela) == 93
+    assert not nova.pagina_do_player(COMPRAS) and not nova.pagina_do_player(INICIO)
+    assert nova.pagina_do_player(PLAYER_DEITADO) and nova.pagina_do_player(LISTA_DO_CANAL)

@@ -358,6 +358,15 @@ def botao_do_perfil(xml):
     return None
 
 
+def pagina_do_player(xml):
+    """
+    A página do player na tela: o "Conteúdo N" embaixo do vídeo ou a caixa do vídeo com o tempo dele. No vídeo em pé,
+    o Assista leva a página até o player, o Chrome esconde a barra de endereço e o "Conteúdo N" fica abaixo da tela
+    (o caso de 19/12/2026, às 16:22, no canal de vídeos).
+    """
+    return bool(conteudo_na_tela(xml) or (caixa_do_video(xml) and duracao_no_player(xml) is not None))
+
+
 def aula_na_tela(xml, aula):
     """
     A página do player é a da aula? Pelo título embaixo do vídeo (com o módulo, quando a aula o tem), pelo endereço
@@ -697,8 +706,7 @@ def abrir_o_player(d, numero, pausa):
         ponto = botao_com_texto(xml, ASSISTA)
         alto, pe = _altura_util(xml)
         if ponto and alto <= ponto[1] <= pe and _tocar(d, xml, ponto):
-            achado, _xml = _esperar(d, pausa, lambda tela: conteudo_na_tela(tela) or caixa_do_video(tela)
-                                    and endereco_na_barra(tela))
+            achado, _xml = _esperar(d, pausa, pagina_do_player)
             return "" if achado else SEM_O_PLAYER
         _rolar(d, pausa)
     return SEM_O_ASSISTA
