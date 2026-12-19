@@ -839,7 +839,11 @@ def abrir_o_player(d, numero, pausa):
     for _ in range(ROLAGENS_DAS_COMPRAS):
         xml = d.dump_hierarchy()
         if so_com_os_cartoes(xml):
-            return SO_OS_CARTOES
+            # Só a página que segue assim na leitura seguinte: a que ainda carrega pode mostrar o aviso antes do Assista.
+            pausa(cursos_robo.PASSO_DA_ESPERA)
+            xml = d.dump_hierarchy()
+            if so_com_os_cartoes(xml):
+                return SO_OS_CARTOES
         ponto = botao_com_texto(xml, ASSISTA)
         alto, pe = _altura_util(xml)
         if ponto and alto <= ponto[1] <= pe and _tocar(d, xml, ponto):

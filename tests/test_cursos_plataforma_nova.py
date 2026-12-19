@@ -732,6 +732,30 @@ def test_o_produto_sem_o_assista_tem_a_lista_pelos_cartoes_dos_modulos(bm, monke
         ("Livros", "Livro um", nova.DOCUMENTO), ("Livros", "Livro dois", nova.DOCUMENTO)]
 
 
+def test_o_aviso_sem_conteudo_que_some_com_o_assista_nao_e_o_produto_sem_o_assista(bm, monkeypatch):
+    # A página que ainda carrega mostra o aviso e os cartões antes do Assista: só a que segue assim é a dos e-books.
+    _livros_escolhidos(monkeypatch)
+    carregando = EbookNaTela().dump_hierarchy()
+    pronta = _xml([PAGINA, BARRA, _no("Button", (879, 810, 1039, 918), "R", clicavel=True),
+                   _no("Button", (42, 1300, 1039, 1420), "Assista", clicavel=True)])
+
+    class Celular:
+        def __init__(self):
+            self.leituras, self.toques = 0, []
+
+        def dump_hierarchy(self):
+            self.leituras += 1
+            if self.toques:
+                return PLAYER_DEITADO
+            return carregando if self.leituras == 1 else pronta
+
+        def click(self, x, y):
+            self.toques.append((x, y))
+    celular = Celular()
+    assert nova.abrir_o_player(celular, 23, lambda s: None) == ""
+    assert celular.toques == [(540, 1360)]
+
+
 def test_a_lista_dos_cartoes_com_a_numeracao_pulada_nao_e_guardada(bm, monkeypatch):
     _livros_escolhidos(monkeypatch)
     ok, texto = nova.preparar_a_lista(EbookNaTela(((1, "Livro um"), (3, "Livro três"))), 23, lambda s: None)
