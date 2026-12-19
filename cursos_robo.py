@@ -8156,13 +8156,22 @@ def pode_comecar_a_noite(agora=None):
     """
     O painel liga a unidade da noite? Só com o curso em andamento, na madrugada, com o disco abaixo do limite e alguma
     aula por gravar, com as regravações da P379 1 postas na fila quando não sobra aula nova (a unidade confere tudo de
-    novo), ou algum vídeo do YouTube das aulas por gravar (video_por_gravar), e nunca com o celular pedido entre as
-    aulas (P348 2): a vez seguinte espera a leitura do robô.
+    novo), algum vídeo do YouTube das aulas por gravar (video_por_gravar) ou alguma aula dos cursos da plataforma nova
+    (P403 1), e nunca com o celular pedido entre as aulas (P348 2): a vez seguinte espera a leitura do robô.
     """
     return (CURSO_EM_ANDAMENTO and not pedido_entre_as_aulas()
             and na_madrugada(db.ler_config("shopee_video", {}) or {}, agora)
             and disco_usado() < LIMITE_DO_DISCO
-            and (video_por_gravar() is not None or aula_por_gravar() is not None))
+            and (video_por_gravar() is not None or aula_por_gravar() is not None
+                 or _aula_da_plataforma_nova()))
+
+
+def _aula_da_plataforma_nova():
+    """Alguma aula dos cursos da plataforma nova por gravar, depois dos de antes (cursos_plataforma_nova)?"""
+    if curso_sem_a_lista():
+        return False
+    import cursos_plataforma_nova   # aqui dentro: o módulo novo importa este
+    return cursos_plataforma_nova.aula_por_gravar() is not None
 
 
 # O ajudante lê as gravações na unidade própria dele, uma por vez, da mais velha à mais nova: a vez da gravação não

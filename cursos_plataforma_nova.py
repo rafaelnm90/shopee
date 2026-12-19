@@ -54,8 +54,8 @@ PROIBIDOS_NO_MEIO = ("Baixar agora",)
 CONTEUDO = re.compile(r"(?P<modulo>.+?)\s+•\s+Conteúdo\s+(?P<numero>\d+)")
 # O botão de cada módulo (acordeão) na lista do player: "1 Nome do módulo 4 conteúdo(s) 0%".
 MODULO = re.compile(r"(?P<ordem>\d+)\s+(?P<nome>.+?)\s+(?P<conteudos>\d+)\s+conteúdo\(s\)\s+(?P<feito>\d+)%")
-# A duração de cada aula na lista: "1 hr 22 min", "26 min", "45 s".
-DURACAO_DA_LISTA = re.compile(r"(?:(?P<h>\d+)\s*hr)?\s*(?:(?P<m>\d+)\s*min)?\s*(?:(?P<s>\d+)\s*s)?")
+# A duração de cada aula na lista: "1 hr 22 min", "26 min", "43 seg".
+DURACAO_DA_LISTA = re.compile(r"(?:(?P<h>\d+)\s*hr)?\s*(?:(?P<m>\d+)\s*min)?\s*(?:(?P<s>\d+)\s*(?:s|seg|segundos?))?")
 # O tempo no player: "0:00", "26:04", "1:22:21".
 TEMPO_DO_PLAYER = re.compile(r"(?:(?P<h>\d+):)?(?P<m>\d{1,2}):(?P<s>\d{2})")
 # A imagem de cada aula na lista traz o nome do arquivo: "Título da aula.mp4" (o .pdf seria um documento).
@@ -65,6 +65,8 @@ EXTENSOES_DE_VIDEO = ("mp4", "mov", "m4v", "webm", "mkv")
 # (um texto, como o 1º do canal de vídeos) pelo rótulo no lugar da duração; outro rótulo fica como "outro".
 VIDEO, DOCUMENTO, PUBLICACAO, OUTRO = "vídeo", "documento", "publicação", "outro"
 ROTULO_DA_PUBLICACAO = "Publicação"
+# O e-book: a miniatura "Título.pdf" e o rótulo "Páginas" no lugar da duração (mapa de 19/12/2026).
+ROTULO_DO_DOCUMENTO = "Páginas"
 # A linha de cada conteúdo na lista: o título e, logo abaixo dele, um pouco à direita (depois do ícone), a duração ou o
 # rótulo do tipo; à esquerda, a miniatura. O título fica na coluna da direita da lista (a partir desta parte da tela).
 RECUO_DA_LINHA = (30, 120)
@@ -194,12 +196,14 @@ def _tipo_do_conteudo(nos, titulo, meta, segundos):
     """O tipo do conteúdo da linha: pela extensão do arquivo da miniatura à esquerda do título, ou pelo rótulo."""
     for no in nos:
         arquivo = ARQUIVO_DA_AULA.fullmatch(no["descricao"].strip())
+        # A miniatura à esquerda do título, na altura dele (a do e-book acaba antes da linha do rótulo).
         if (no["classe"] == "Image" and arquivo and no["caixa"][2] <= titulo["caixa"][0] + 5
-                and no["caixa"][1] <= titulo["caixa"][3] and no["caixa"][3] >= meta["caixa"][1]):
+                and no["caixa"][1] <= titulo["caixa"][3] and no["caixa"][3] >= titulo["caixa"][1]):
             return VIDEO if arquivo["extensao"].lower() in EXTENSOES_DE_VIDEO else DOCUMENTO
     if segundos is not None:
         return VIDEO
-    return PUBLICACAO if meta["texto"].strip() == ROTULO_DA_PUBLICACAO else OUTRO
+    rotulo = meta["texto"].strip()
+    return {ROTULO_DA_PUBLICACAO: PUBLICACAO, ROTULO_DO_DOCUMENTO: DOCUMENTO}.get(rotulo, OUTRO)
 
 
 def aulas_na_tela(xml):
@@ -531,8 +535,9 @@ X_DO_ARRASTO = 30
 ARRASTO_PARA_BAIXO = (1900, 1100)
 ARRASTO_PARA_CIMA = (900, 1700)
 TEMPO_DO_ARRASTO = 0.6
-# A leitura da lista do player para depois destas voltas (a mentoria em grupo, com 4 aulas, coube em 3 telas).
-VOLTAS_DA_LISTA = 60
+# A leitura da lista do player para depois destas voltas (a mentoria em grupo, com 4 aulas, coube em 3 telas; a
+# formação antiga tem mais de 14 módulos e 160 conteúdos).
+VOLTAS_DA_LISTA = 150
 SUBIDAS_ATE_O_ALTO = 20
 # A linha só é tocada inteira à vista, com esta folga das bordas da página (a barra do Chrome no alto, a do Android
 # embaixo).

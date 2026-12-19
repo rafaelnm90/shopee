@@ -189,6 +189,16 @@ def test_a_lista_le_a_publicacao_e_o_video_e_os_botoes_da_ia_sao_proibidos():
     assert all(a["nome"] != "Módulo dois • Conteúdo 2" for a in aulas)
 
 
+def test_o_e_book_e_um_documento_pela_miniatura_e_pelo_rotulo():
+    # Mapa de 19/12/2026: a miniatura do e-book ("... .pdf") acaba antes da linha do rótulo "Páginas".
+    tela = _xml([PAGINA,
+                 _no("View", (42, 820, 1039, 1128), descricao="1 Livro de exemplo", clicavel=True),
+                 _no("Image", (157, 844, 454, 1023), descricao="Livro de exemplo.pdf"),
+                 _no("TextView", (490, 841, 913, 1036), "Livro de exemplo"),
+                 _no("TextView", (548, 1057, 679, 1104), "Páginas")])
+    assert [(a["nome"], a["tipo"]) for a in nova.aulas_na_tela(tela)] == [("Livro de exemplo", nova.DOCUMENTO)]
+
+
 def test_a_pagina_inicial_tem_o_perfil_abaixo_do_aviso_do_app_e_o_baixar_agora_e_proibido():
     assert nova.botao_do_perfil(INICIO) == (959, 864)
     baixar = next(no for no in cursos_robo._nos(INICIO) if "Baixar" in no["texto"])
@@ -204,7 +214,8 @@ def test_a_lista_de_compras_da_os_produtos_e_o_nome_da_conta_nao_e_o_perfil():
 
 
 @pytest.mark.parametrize("texto, segundos", [("1 hr 22 min", 4920), ("26 min", 1560), ("01 min", 60),
-                                             ("2 hr", 7200), ("45 s", 45), ("Publicação", None), ("", None)])
+                                             ("2 hr", 7200), ("45 s", 45), ("43 seg", 43), ("Publicação", None),
+                                             ("Páginas", None), ("", None)])
 def test_a_duracao_da_lista(texto, segundos):
     assert nova.segundos_da_lista(texto) == segundos
 
@@ -552,3 +563,15 @@ def test_o_registro_usa_os_mesmos_nomes_do_curso_de_antes():
     # O checkup conta os processos pelo texto: os da plataforma nova são os mesmos do cursos_robo.
     assert nova.REGISTRO_DO_CURSO == cursos_robo.REGISTRO_DO_CURSO
     assert nova.PROCESSO_DA_TELA == cursos_robo.PROCESSO_DA_TELA
+
+
+def test_o_painel_liga_a_vez_tambem_para_os_cursos_novos(bm, monkeypatch):
+    # Com os cursos de antes todos gravados, o painel só ligava a vez com aula da plataforma de antes ou vídeo do
+    # YouTube por gravar: a vez nunca chegaria aos cursos novos.
+    monkeypatch.setattr(cursos_robo, "aula_por_gravar", lambda pular=(): None)
+    monkeypatch.setattr(cursos_robo, "curso_sem_a_lista", lambda mapa=None: None)
+    monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 20)
+    monkeypatch.setattr(cursos_robo, "na_madrugada", lambda config, agora=None: True)
+    assert not cursos_robo.pode_comecar_a_noite()
+    _mapa_com_a_lista()
+    assert cursos_robo.pode_comecar_a_noite()
