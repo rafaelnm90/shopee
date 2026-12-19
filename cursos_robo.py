@@ -1489,7 +1489,7 @@ def escrever_o_endereco(d, endereco, pausa):
     Uma vez: o endereço escrito na barra da guia da frente do Chrome, tecla por tecla, e o Enter, com o que tocava
     antes pausado. (True, "", a tela de antes do Enter) com o Enter dado; (False, o porquê, a tela) sem ele, com a
     página de antes como estava. A espera da página nova fica com quem chama: a aula deste site (_abrir_pela_barra) ou
-    a página de um curso da plataforma nova (cursos_novos).
+    a página de um curso da plataforma nova (cursos_plataforma_nova).
     """
     if trazer_o_chrome(d, pausa) == CHROME_DEITADO:
         return False, CHROME_DEITADO, ""
@@ -1713,6 +1713,12 @@ def passar_para_a_seguinte(d, pausa=None):
 # explorar), por onde a noite chega ao curso, e a lista de todas as aulas, lida da aba Módulos (curso:lista:N), com o
 # que a noite já guardou de cada uma e o check do Claude (pedidos do Rafael de 24/11/2026).
 ORDEM_DOS_CURSOS = (4, 5, 1, 2, 6, 7, 3)
+# Os cursos da plataforma nova (P403 1 e P418 2), depois destes, no mesmo mapa e com os números daqui, na ordem da P403 1:
+# os 4 bônus (a mentoria em grupo, o canal de vídeos e os 2 e-books), a formação antiga (só as aulas que a edição nova,
+# o curso 2, não tem) e o curso guardado 1. A abertura e a gravação de cada aula ficam no cursos_plataforma_nova.
+# Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
+CURSOS_DA_PLATAFORMA_NOVA = (21, 22, 23, 24, 25, 26)
+TODOS_OS_CURSOS = ORDEM_DOS_CURSOS + CURSOS_DA_PLATAFORMA_NOVA
 CHAVE_DO_MAPA = "curso_mapa"
 
 
@@ -1964,7 +1970,7 @@ def numeros_das_aulas(texto):
     cursos = {}
     for parte in filter(None, (pedaco.strip() for pedaco in (texto or "").split(";"))):
         achado = re.fullmatch(r"(\d+):([\d,\-\s]+)", parte)
-        if not achado or int(achado.group(1)) not in (*ORDEM_DOS_CURSOS, CURSO_DO_YOUTUBE):
+        if not achado or int(achado.group(1)) not in (*TODOS_OS_CURSOS, CURSO_DO_YOUTUBE):
             raise ValueError(parte)
         numeros = cursos.setdefault(int(achado.group(1)), set())
         for faixa in filter(None, (pedaco.strip() for pedaco in achado.group(2).split(","))):
@@ -2153,8 +2159,11 @@ def resumo_do_mapa(mapa=None):
     """O mapa só em números, curso a curso na ordem: as aulas da lista, as guardadas pela noite e as vistas (check)."""
     mapa = mapa or mapa_das_aulas()
     partes = []
-    for posicao in ORDEM_DOS_CURSOS:
+    for posicao in TODOS_OS_CURSOS:
         lista = lista_do_curso(posicao, mapa)
+        if not lista and posicao in CURSOS_DA_PLATAFORMA_NOVA:
+            # Os cursos da plataforma nova entram no resumo só com a lista lida (curso:nova diz o preparo deles).
+            continue
         if not lista:
             partes.append(f"curso {posicao}: sem a lista das aulas")
             continue
@@ -3568,7 +3577,8 @@ def curso_no_explorar(d, argumento, pausa=time.sleep):
     dia a aula K da lista do curso N (sem o K, a 1ª) como a noite grava (o teste); curso:lista:N lê da aba Módulos a
     lista das aulas do curso N, na ordem, e a guarda no mapa (com o celular mudo); curso:tocar:N:K abre a aula K dessa
     lista pelo toque no nome dela, como a noite abre, e guarda a tela para o Claude (casos); curso:youtube:K abre o
-    vídeo K dos recomendados pelas aulas e guarda a tela (casos); curso sozinho diz o mapa em números. O endereço e
+    vídeo K dos recomendados pelas aulas e guarda a tela (casos); curso:nova:... faz o preparo e o teste dos cursos da
+    plataforma nova (cursos_plataforma_nova.passo_no_explorar); curso sozinho diz o mapa em números. O endereço e
     os nomes ficam no banco, e o log diz só números e palavras fixas. Antes de cada passo, o
     Chrome da frente fica em pé, como na noite (chrome_em_pe), e o que mudou vai no fim do log.
     """
@@ -3584,6 +3594,10 @@ def curso_no_explorar(d, argumento, pausa=time.sleep):
 
 def _passo_do_curso(d, partes, pausa):
     """O passo curso:... do explorar (curso_no_explorar), já com o Chrome da frente em pé."""
+    if partes[0] == "nova":
+        # Os cursos da plataforma nova (P403 1): o preparo de dia e o teste (cursos_plataforma_nova).
+        import cursos_plataforma_nova
+        return cursos_plataforma_nova.passo_no_explorar(d, partes[1:], pausa)
     if partes == ["proximo"]:
         return _proxima_no_explorar(d, pausa)
     if partes == ["guardar"]:
@@ -3601,7 +3615,8 @@ def _passo_do_curso(d, partes, pausa):
                        "N; curso:proximo abre a seguinte; curso:guardar guarda a aula sem vídeo aberta (ou a página "
                        "da videoaula); curso:gravar:N[:K] grava a aula K (sem o K, a 1ª) do curso N como a noite; "
                        "curso:lista:N lê a lista das aulas do curso N; curso:tocar:N:K abre a aula K da lista pelo "
-                       "nome; curso:youtube:K abre o vídeo K dos recomendados; curso diz o mapa")
+                       "nome; curso:youtube:K abre o vídeo K dos recomendados; curso:nova:... os cursos da plataforma "
+                       "nova; curso diz o mapa")
     posicao = int(partes[1])
     if posicao not in ORDEM_DOS_CURSOS:
         return False, f"o curso vai de 1 a {len(ORDEM_DOS_CURSOS)} (a posição na lista de Turmas)"
@@ -3630,7 +3645,7 @@ def toca_aula(nome, argumento):
     dele, 22/11/2026).
     """
     acao = (argumento or "").split(":")[0].strip().lower()
-    return ((nome == "curso" and acao in ("abrir", "proximo", "gravar", "lista", "tocar", "guardar", "youtube"))
+    return ((nome == "curso" and acao in ("abrir", "proximo", "gravar", "lista", "tocar", "guardar", "youtube", "nova"))
             or (nome == "midia" and acao == "tocar"))
 
 
@@ -7940,12 +7955,16 @@ def mapa_para_o_claude(mapa=None):
     """
     mapa = mapa or mapa_das_aulas()
     cursos = {}
-    for posicao in ORDEM_DOS_CURSOS:
+    for posicao in TODOS_OS_CURSOS:
         curso = mapa["cursos"].get(str(posicao)) or {}
-        cursos[str(posicao)] = {"lista": curso.get("lista") or [], "lista_em": curso.get("lista_em", "")}
+        lista = [{chave: valor for chave, valor in aula.items() if chave != "endereco"} for aula in curso.get("lista") or []]
+        cursos[str(posicao)] = {"lista": lista, "lista_em": curso.get("lista_em", "")}
+        if curso.get("produto"):
+            # O curso da plataforma nova: o produto dele na lista de compras (o pacote vai cifrado ao Claude).
+            cursos[str(posicao)]["produto"] = curso["produto"]
         if curso.get("lista_sem_bater"):
             cursos[str(posicao)]["lista_sem_bater"] = curso["lista_sem_bater"]
-    return {"ordem": list(ORDEM_DOS_CURSOS), "cursos": cursos}
+    return {"ordem": list(TODOS_OS_CURSOS), "cursos": cursos}
 
 
 def tem_lista(mapa=None):
@@ -8137,13 +8156,22 @@ def pode_comecar_a_noite(agora=None):
     """
     O painel liga a unidade da noite? Só com o curso em andamento, na madrugada, com o disco abaixo do limite e alguma
     aula por gravar, com as regravações da P379 1 postas na fila quando não sobra aula nova (a unidade confere tudo de
-    novo), ou algum vídeo do YouTube das aulas por gravar (video_por_gravar), e nunca com o celular pedido entre as
-    aulas (P348 2): a vez seguinte espera a leitura do robô.
+    novo), algum vídeo do YouTube das aulas por gravar (video_por_gravar) ou alguma aula dos cursos da plataforma nova
+    (P403 1), e nunca com o celular pedido entre as aulas (P348 2): a vez seguinte espera a leitura do robô.
     """
     return (CURSO_EM_ANDAMENTO and not pedido_entre_as_aulas()
             and na_madrugada(db.ler_config("shopee_video", {}) or {}, agora)
             and disco_usado() < LIMITE_DO_DISCO
-            and (video_por_gravar() is not None or aula_por_gravar() is not None))
+            and (video_por_gravar() is not None or aula_por_gravar() is not None
+                 or _aula_da_plataforma_nova()))
+
+
+def _aula_da_plataforma_nova():
+    """Alguma aula dos cursos da plataforma nova por gravar, depois dos de antes (cursos_plataforma_nova)?"""
+    if curso_sem_a_lista():
+        return False
+    import cursos_plataforma_nova   # aqui dentro: o módulo novo importa este
+    return cursos_plataforma_nova.aula_por_gravar() is not None
 
 
 # O ajudante lê as gravações na unidade própria dele, uma por vez, da mais velha à mais nova: a vez da gravação não
@@ -8492,6 +8520,14 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
             # O vídeo do YouTube que uma aula recomenda vem antes da aula seguinte (P349 1: logo depois da aula).
             video = video_por_gravar(pular=videos_pulados)
             da_vez = (CURSO_DO_YOUTUBE, video[0]) if video else aula_por_gravar(pular=pular)
+            nova = None
+            if not da_vez and not curso_sem_a_lista():
+                # Depois dos cursos de antes, os da plataforma nova, na ordem da P403 1 (cursos_plataforma_nova).
+                import cursos_plataforma_nova as nova
+                da_vez = nova.aula_por_gravar(pular=pular)
+                if not da_vez:
+                    motivo = nova.curso_sem_preparo() or "nenhuma aula por gravar"
+                    break
             if not da_vez:
                 sem_lista = curso_sem_a_lista()
                 motivo = f"o curso {sem_lista} sem a lista das aulas" if sem_lista else "nenhuma aula por gravar"
@@ -8558,7 +8594,14 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                         if pediram_o_celular(inicio):
                             return "o robô pediu o celular"
                         return "" if _madrugada_agora() else "a madrugada acabou"
-                    if video:
+                    if nova:
+                        # A aula da plataforma nova: aberta antes, muda e sem o gravador (o vídeo de lá não começa
+                        # sozinho), e gravada como as outras; depois, o celular fica mudo de novo.
+                        destino = os.path.join(PASTA_DAS_GRAVACOES, f"{_agora():%Y%m%d-%H%M%S}.mkv")
+                        aberta_na_gravacao, inteira, fim = nova.gravar_a_aula_da_vez(d, posicao, numero, destino, pausa)
+                        calar_o_celular(d)
+                        aberta = None
+                    elif video:
                         # O vídeo do YouTube, gravado como uma aula; a guia fica nele, e a aula seguinte, quando houver,
                         # vem pelo caminho de sempre. Depois dele, o celular fica mudo, como depois da aula: a reprodução
                         # automática do YouTube pode começar outro vídeo sozinha (o quarto do Rafael).
@@ -8653,7 +8696,12 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                                              f"{qual_aula(posicao, numero)}: {descrever_a_aula_guardada(info)}",
                                              ok=True)
                 continue
-            if fim == SEM_O_MUDO:
+            if fim == SEM_O_MUDO or (nova and fim == nova.CONTEUDO_SEM_CAMINHO):
+                # O conteúdo da plataforma nova que ainda não tem caminho (a publicação, o documento) para a vez nele:
+                # nenhuma aula é pulada, e o Claude faz o caminho (o registro diz qual).
+                if fim != SEM_O_MUDO:
+                    registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "não abriu",
+                                                 f"{qual_aula(posicao, numero)}: {fim}", ok=False)
                 motivo = fim
                 break
             if aberta_na_gravacao and info:
@@ -8927,12 +8975,13 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
     linhas = registro_processos.sequencia(REGISTRO_DO_CURSO, PROCESSO_DA_AULA,
                                           _texto(_agora(agora) - timedelta(days=3)))
     fronteira = _fronteira_das_regravacoes(mapa)
-    for indice, posicao in enumerate(ORDEM_DOS_CURSOS):
+    for indice, posicao in enumerate(TODOS_OS_CURSOS):
         lista = lista_do_curso(posicao, mapa)
         feitas = [i for i, aula in enumerate(lista, 1) if aula.get("gravada_em") or aula.get("vista_em")]
         for numero in range(1, max(feitas, default=0)):
             aula = lista[numero - 1]
-            if aula.get("gravada_em") or aula.get("vista_em"):
+            if aula.get("gravada_em") or aula.get("vista_em") or aula.get("fora"):
+                # A de fora: a aula da formação antiga que a edição nova já tem (P403 1), que a vez não grava.
                 continue
             if aula.get(MARCA_DA_REGRAVACAO) and (fronteira is None or (indice, numero) > fronteira):
                 resultado["na_fila"][posicao] = resultado["na_fila"].get(posicao, 0) + 1
@@ -8985,7 +9034,7 @@ def _checar(desde):
     pastas = sum(contas["pastas"] for contas in feito["cursos"].values())
     print(f"Gravações conferidas{' desde ' + desde if desde else ''}: {aulas} aula(s) em {pastas} pasta(s) no "
           "servidor")
-    for posicao in (*ORDEM_DOS_CURSOS, CURSO_DO_YOUTUBE):
+    for posicao in (*TODOS_OS_CURSOS, CURSO_DO_YOUTUBE):
         contas = feito["cursos"].get(posicao)
         if contas:
             nome = "vídeos do YouTube" if posicao == CURSO_DO_YOUTUBE else f"curso {posicao}"
