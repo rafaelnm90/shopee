@@ -9331,3 +9331,262 @@ def test_o_passo_youtube_do_explorar_abre_o_video_sem_tocar_e_guarda_a_tela(bm, 
     monkeypatch.setattr(cursos_robo, "escrever_o_endereco", lambda d, endereco, pausa: (False, "sem a barra", ""))
     assert cursos_robo._passo_do_curso(object(), ["youtube", "1"], pausas.append) == (
         False, "o endereço do vídeo 1 não foi escrito (sem a barra)")
+
+
+def _videos_na_lista(enderecos, aula="3:30"):
+    """A lista dos vídeos do YouTube guardada como o Claude manda, com os cursos que os recomendam no mapa."""
+    from cryptography.fernet import Fernet
+    _listas_para_os_videos()
+    chave = Fernet.generate_key()
+    cursos_robo.guardar_os_videos(_lista_cifrada(chave, [{"endereco": endereco, "aulas": [aula]}
+                                                        for endereco in enderecos]), chave)
+
+
+def test_o_video_da_vez_na_ordem_com_as_tentativas_o_check_e_o_refazer(bm):
+    # P349 1: cada vídeo da lista é gravado uma vez, na ordem; o que não fica gravado volta, até 3 vezes, e o Claude o
+    # manda gravar de novo (refazer com 99:K) ou marca o check (conferir com 99:K) depois de vê-lo.
+    import registro_processos
+    youtube = cursos_robo.CURSO_DO_YOUTUBE
+    assert cursos_robo.video_por_gravar() is None
+    _videos_na_lista(["https://youtu.be/abcdefghijk", "https://youtu.be/CwArKw5KQBg"])
+    assert cursos_robo.video_por_gravar()[0] == 1 and cursos_robo.video_por_gravar(pular={1})[0] == 2
+    cursos_robo.anotar_a_aula_gravada(youtube, 1)
+    assert cursos_robo.video_por_gravar()[0] == 2
+    # O ajudante que recusa a gravação (preta ou muda) a devolve à fila, e conta como uma tentativa.
+    cursos_robo.desmarcar_a_aula(youtube, 1)
+    assert cursos_robo.video_por_gravar()[0] == 1 and cursos_robo.videos_recomendados()[0]["tentativas"] == 1
+    # Na 3ª tentativa, o vídeo fica de lado, e o registro diz qual, só com números.
+    assert [cursos_robo.anotar_a_tentativa_do_video(1) for _ in range(2)] == [2, 3]
+    assert cursos_robo.video_por_gravar()[0] == 2
+    de_lado = registro_processos.sequencia("curso", cursos_robo.PROCESSO_DO_VIDEO, "2000-01-01 00:00:00")
+    assert [(linha[2], linha[3]) for linha in de_lado] == [("de lado", "vídeo 1 do YouTube: 3 tentativa(s)")]
+    # Nenhum curso novo aparece no mapa das aulas.
+    assert str(youtube) not in cursos_robo.mapa_das_aulas()["cursos"]
+    assert cursos_robo.qual_aula(youtube, 2) == "vídeo 2 do YouTube"
+    # O refazer do Claude devolve o vídeo à fila do zero; o conferir marca o check.
+    assert cursos_robo.conferir_as_aulas(youtube, [1], vistas=False) == 1
+    assert cursos_robo.video_por_gravar()[0] == 1 and "tentativas" not in cursos_robo.videos_recomendados()[0]
+    for numero in (1, 2):
+        cursos_robo.anotar_a_aula_gravada(youtube, numero)
+    assert cursos_robo.video_por_gravar() is None
+    assert cursos_robo.conferir_as_aulas(youtube, [1, 2]) == 2
+    assert all(video.get("vista_em") for video in cursos_robo.videos_recomendados())
+    assert cursos_robo.resumo_dos_videos() == "vídeos do YouTube: 2 de 2 gravado(s), 2 visto(s)"
+
+
+def test_conferir_e_refazer_os_videos_pelo_workflow_so_com_numeros(bm, capsys):
+    _videos_na_lista(["https://youtu.be/abcdefghijk", "https://youtu.be/CwArKw5KQBg"])
+    assert cursos_robo.numeros_das_aulas("99:1-2;3:5") == {99: {1, 2}, 3: {5}}
+    assert cursos_robo._conferir("99:3", True) == 2
+    assert capsys.readouterr().out.strip() == "A lista dos vídeos do YouTube tem 2: o 3 não existe. Nada mudou."
+    assert cursos_robo._conferir("99:1-2", True) == 0
+    saida = capsys.readouterr().out
+    assert "vídeos do YouTube: 2 vídeo(s) marcado(s) como visto(s)" in saida and "youtu" not in saida
+    assert saida.strip().endswith("vídeos do YouTube: 0 de 2 gravado(s), 2 visto(s)")
+    assert cursos_robo._conferir("99:2", False) == 0
+    assert "vídeos do YouTube: 1 vídeo(s) para a vez gravar de novo" in capsys.readouterr().out
+
+
+def test_o_endereco_do_video_pede_o_comeco_menos_no_short():
+    # O YouTube, com a conta do celular, abriria o vídeo já tocado no ponto em que ele parou (o mapa de 19/12/2026).
+    comeco = cursos_robo.endereco_do_comeco
+    assert comeco("https://youtu.be/abcdefghijk") == "https://youtu.be/abcdefghijk?t=1s"
+    assert comeco("https://www.youtube.com/watch?v=abcdefghijk") == "https://www.youtube.com/watch?v=abcdefghijk&t=1s"
+    assert comeco("https://youtube.com/shorts/ABCDEFGHIJK") == "https://youtube.com/shorts/ABCDEFGHIJK"
+    assert comeco("https://youtu.be/abcdefghijk?t=30") == "https://youtu.be/abcdefghijk?t=30"
+
+
+TELA_DO_YOUTUBE = (
+    '<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">'
+    '<node class="android.webkit.WebView" bounds="[0,267][1080,2400]">'
+    '<node class="android.view.View" resource-id="movie_player" bounds="[0,393][1080,1002]" clickable="false">'
+    '<node class="android.widget.Button" text="TOQUE PARA ATIVAR SOM" content-desc="" bounds="[0,393][664,584]" '
+    'clickable="true"/></node>'
+    '<node class="android.widget.Button" text="TOQUE PARA ATIVAR SOM" bounds="[0,1500][664,1600]" clickable="true"/>'
+    '</node></node></hierarchy>')
+TELA_DO_YOUTUBE_COM_SOM = TELA_DO_YOUTUBE.replace("TOQUE PARA ATIVAR SOM", "", 1)
+
+
+def test_o_aviso_de_som_so_dentro_do_player_do_youtube():
+    # O mapa de 19/12/2026: o botão no alto do player, o único toque da P350 1.
+    assert cursos_robo.caixa_do_youtube(TELA_DO_YOUTUBE) == [0, 393, 1080, 1002]
+    assert cursos_robo.aviso_de_som(TELA_DO_YOUTUBE) == (332, 488)
+    # O mesmo texto fora do player não é o aviso; sem o player, também não.
+    assert cursos_robo.aviso_de_som(TELA_DO_YOUTUBE_COM_SOM) is None
+    assert cursos_robo.aviso_de_som(TELA_DO_YOUTUBE.replace("movie_player", "outro")) is None
+
+
+class YoutubeNoCelular:
+    """O vídeo do YouTube de mentira no Chrome: começa mudo, sem a sessão de mídia, e o aviso de som liga o som."""
+
+    def __init__(self, com_som=False, pausa_depois=False, tela=TELA_DO_YOUTUBE):
+        self.com_som, self.tocando, self.pausa_depois, self.tela = com_som, com_som, pausa_depois, tela
+        self.toques, self.teclas = [], []
+
+    def dump_hierarchy(self):
+        return TELA_DO_YOUTUBE_COM_SOM if self.com_som else self.tela
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        self.com_som, self.tocando = True, not self.pausa_depois
+
+    def shell(self, partes):
+        saida = ""
+        if partes[:2] == ["dumpsys", "media_session"]:
+            saida = _sessao_do_chrome(3 if self.tocando else 2, 12) if self.com_som else SEM_SESSOES
+        elif partes[:2] == ["input", "keyevent"]:
+            self.teclas.append(partes[2])
+            self.tocando = self.tocando or partes[2] == "KEYCODE_MEDIA_PLAY"
+        return type("Saida", (), {"output": saida})()
+
+
+def test_o_som_do_video_liga_so_pelo_aviso_de_som():
+    # P350 1: no YouTube do Chrome, o único toque é o aviso de som; o que ficou pausado volta pela tecla de mídia.
+    mudo = YoutubeNoCelular()
+    assert cursos_robo.ligar_o_som(mudo, lambda s: None)
+    assert mudo.toques == [(332, 488)] and mudo.teclas == []
+    com_som = YoutubeNoCelular(com_som=True)
+    assert cursos_robo.ligar_o_som(com_som, lambda s: None) and com_som.toques == []
+    pausado = YoutubeNoCelular(pausa_depois=True)
+    assert cursos_robo.ligar_o_som(pausado, lambda s: None)
+    assert pausado.toques == [(332, 488)] and pausado.teclas == ["KEYCODE_MEDIA_PLAY"]
+    # Sem o aviso e sem o som, nada é tocado, e o vídeo não tocou.
+    sem_aviso = YoutubeNoCelular(tela="<hierarchy/>")
+    assert not cursos_robo.ligar_o_som(sem_aviso, lambda s: None) and sem_aviso.toques == []
+
+
+def test_o_video_abre_pelo_endereco_com_o_comeco_e_espera_o_player(monkeypatch):
+    escritos = []
+    monkeypatch.setattr(cursos_robo, "escrever_o_endereco",
+                        lambda d, endereco, pausa: (escritos.append(endereco), (True, "", ""))[1])
+    telas = iter(["<hierarchy/>", TELA_DO_YOUTUBE])
+    celular = type("Celular", (), {"dump_hierarchy": lambda self: next(telas)})()
+    assert cursos_robo.abrir_o_video(celular, "https://youtu.be/abcdefghijk", lambda s: None) == (
+        cursos_robo.COM_VIDEO, "")
+    assert escritos == ["https://youtu.be/abcdefghijk?t=1s"]
+    vazio = type("Celular", (), {"dump_hierarchy": lambda self: "<hierarchy/>"})()
+    assert cursos_robo.abrir_o_video(vazio, "https://youtu.be/abcdefghijk", lambda s: None) == (
+        None, cursos_robo.SEM_O_PLAYER_DO_YOUTUBE)
+    monkeypatch.setattr(cursos_robo, "escrever_o_endereco", lambda d, endereco, pausa: (False, "sem a barra", ""))
+    assert cursos_robo.abrir_o_video(vazio, "https://youtu.be/abcdefghijk", lambda s: None) == (None, "sem a barra")
+
+
+def test_o_olho_do_youtube_ve_o_short_em_laco_e_o_video_seguinte():
+    assert cursos_robo.OlhoNoYoutube.confere_o_comeco and not cursos_robo.OlhoNaAula.confere_o_comeco
+    short = cursos_robo.OlhoNoYoutube()
+    for segundos, posicao in ((3, 1), (9, 7), (15, 13), (21, 19)):
+        assert short.olhar({"estado": "tocando", "posicao": posicao}, segundos) is None
+    # O Short de 20 s recomeça sozinho: a volta até o começo é o fim, mesmo sem a duração.
+    assert short.olhar({"estado": "tocando", "posicao": 2}, 24) == "outro vídeo começou"
+    # No meio do vídeo longo, a volta pequena do carregamento não conta, nem a que não chega ao começo.
+    longo = cursos_robo.OlhoNoYoutube()
+    for segundos, posicao in ((3, 300), (6, 303), (9, 299), (12, 280)):
+        assert longo.olhar({"estado": "tocando", "posicao": posicao}, segundos) is None
+    # O seguinte, da reprodução automática, começa do zero: é o fim.
+    assert longo.olhar({"estado": "tocando", "posicao": 1}, 15) == "outro vídeo começou"
+
+
+class ShortNoCelular(AulaNoCelular):
+    """O Short de mentira: recomeça sozinho do começo, em laço, como no YouTube."""
+
+    def _midia(self):
+        if self.comeco is None:
+            return SEM_SESSOES
+        return _sessao_do_chrome(3, (self.relogio() - self.comeco) % self.dura)
+
+
+def test_o_short_gravado_ate_recomecar_e_o_video_adiantado_pela_metade(bm, tmp_path):
+    # Sem a duração da lista, o Short em laço acaba quando recomeça (com o olho das aulas, a volta de 19 s não
+    # contaria, e a gravação seguiria até o limite do gravador).
+    tempo = [0.0]
+    short = ShortNoCelular(lambda: tempo[0], dura=20, volume=2)
+    feito, _destino, _gravadores = _gravar_a_aula(short, tmp_path, tempo, olho_do_video=cursos_robo.OlhoNoYoutube)
+    assert feito == (True, True, "outro vídeo começou") and tempo[0] < 40
+    # O vídeo que abriu adiantado (o YouTube lembrou onde ele parou) não fica inteiro, também sem a duração.
+    tempo = [0.0]
+    adiantado = AulaNoCelular(lambda: tempo[0], dura=600, comeca_em=85, volume=2)
+    feito, _destino, _gravadores = _gravar_a_aula(adiantado, tmp_path, tempo,
+                                                  olho_do_video=cursos_robo.OlhoNoYoutube)
+    assert feito == (True, False, f"{cursos_robo.NAO_DO_INICIO} (em 88 s)")
+
+
+def test_gravar_o_video_liga_as_pecas_do_youtube(monkeypatch):
+    pedidos = {}
+
+    def gravar(d, alvo, destino, ir_para_a_aula, tocar, **opcoes):
+        pedidos.update(opcoes, aberto=ir_para_a_aula(d), tocou=tocar(d))
+        return True, True, "o vídeo parou"
+    monkeypatch.setattr(cursos_robo, "gravar_a_aula", gravar)
+    monkeypatch.setattr(cursos_robo, "abrir_o_video", lambda d, endereco, pausa: (cursos_robo.COM_VIDEO, endereco))
+    monkeypatch.setattr(cursos_robo, "ligar_o_som", lambda d, pausa: True)
+    assert cursos_robo.gravar_o_video(object(), "celular:5555", "video.mkv", "https://youtu.be/abcdefghijk",
+                                      pausa=lambda s: None) == (True, True, "o vídeo parou")
+    assert pedidos["aberto"] == (cursos_robo.COM_VIDEO, "https://youtu.be/abcdefghijk") and pedidos["tocou"]
+    assert pedidos["olho_do_video"] is cursos_robo.OlhoNoYoutube
+    assert pedidos["caixa_do_video"] is cursos_robo.caixa_do_youtube and pedidos["duracao"] is None
+    # Só o aviso de som: sem a tela cheia, sem o Reiniciar e sem a conferência da página do curso.
+    assert not {"deitar", "endireitar", "reiniciar", "na_aula_certa"} & set(pedidos)
+
+
+def test_a_vez_grava_os_videos_do_youtube_antes_da_aula_seguinte(noite_do_curso, monkeypatch):
+    # P349 1: o vídeo que uma aula recomenda é gravado logo depois dela, antes da aula seguinte, e vai ao ajudante
+    # como o curso 99 (o vídeo K da lista é a aula K). O que não fica inteiro volta na vez seguinte, e a vez segue.
+    from cryptography.fernet import Fernet
+    _lista_no_mapa(4)
+    # O curso o dia todo: a vez pode começar a qualquer hora.
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", True)
+    chave = Fernet.generate_key()
+    cursos_robo.guardar_os_videos(_lista_cifrada(chave, [
+        {"endereco": "https://youtu.be/abcdefghijk", "aulas": ["4:1"]},
+        {"endereco": "https://www.youtube.com/shorts/ABCDEFGHIJK", "aulas": ["4:2"]}]), chave)
+    assert cursos_robo.pode_comecar_a_noite()
+    gravados = []
+
+    def gravar_o_video(d, alvo, destino, endereco, pausa=None, duracao=None):
+        gravados.append(endereco)
+        if len(gravados) == 1:
+            return True, False, f"{cursos_robo.NAO_DO_INICIO} (em 88 s)"
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"video")
+        return True, True, "outro vídeo começou"
+    monkeypatch.setattr(cursos_robo, "gravar_o_video", gravar_o_video)
+    ajudante = AjudanteNaHora()
+    resumo = noite_do_curso(_curso_da_noite(), ajudante)
+    assert gravados == ["https://youtu.be/abcdefghijk", "https://www.youtube.com/shorts/ABCDEFGHIJK"]
+    assert ajudante.lidas[0] == (99, 2, "outro vídeo começou")
+    assert noite_do_curso.gravadas == ["Aula um", "Aula dois", "Aula quatro"]
+    assert resumo.startswith("3 aula(s) gravada(s)") and ", 1 vídeo(s) do YouTube gravado(s); parou:" in resumo
+    assert "youtu" not in resumo
+    videos = cursos_robo.videos_recomendados()
+    assert videos[0]["tentativas"] == 1 and not videos[0].get("gravado_em") and videos[1]["gravado_em"]
+    assert ("pela metade", f"vídeo 1 do YouTube: {cursos_robo.NAO_DO_INICIO} (em 88 s)") in _registro_das_aulas()
+    # Na vez seguinte, só o que ficou por gravar: o vídeo 1, gravado inteiro.
+    resumo = noite_do_curso(_curso_da_noite(), AjudanteNaHora())
+    assert gravados[-1] == "https://youtu.be/abcdefghijk" and len(gravados) == 3
+    assert resumo.startswith("0 aula(s) gravada(s)") and "1 vídeo(s) do YouTube gravado(s)" in resumo
+    assert cursos_robo.video_por_gravar() is None and not cursos_robo.pode_comecar_a_noite()
+
+
+def test_a_conferencia_das_gravacoes_mostra_os_videos_do_youtube(bm, monkeypatch, tmp_path, capsys):
+    # A pasta do vídeo K da lista é a aula K do curso 99: a conferência a mostra à parte, e o refazer sai com 99:K.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    _videos_na_lista(["https://youtu.be/abcdefghijk", "https://youtube.com/shorts/ABCDEFGHIJK"])
+
+    def pasta(nome, **info):
+        caminho = tmp_path / "aulas" / nome
+        caminho.mkdir(parents=True)
+        (caminho / "aula.json").write_text(json.dumps(info), encoding="utf-8")
+    cursos_robo.anotar_a_aula_gravada(99, 1, _br("2026-12-19 12:00"))
+    pasta("20261219-120000-c99-a001", curso=99, aula=1, gravada_em="2026-12-19 12:00:00", segundos=3600,
+          palavras=9000, folhas=40, problema="")
+    cursos_robo.anotar_a_aula_gravada(99, 2, _br("2026-12-19 13:00"))
+    pasta("20261219-130000-c99-a002", curso=99, aula=2, gravada_em="2026-12-19 13:00:00", segundos=30,
+          palavras=0, folhas=2, problema="o som saiu mudo")
+    feito = cursos_robo.checar_as_gravacoes("2026-12-19")
+    assert feito["cursos"] == {99: {"aulas": 2, "pastas": 2, "ok": 1, "refazer": 1, "olhar": 0}}
+    assert feito["buracos"] == [] and feito["sem_pasta"] == []
+    assert cursos_robo.main(["aulas", "checar", "2026-12-19"]) == 0
+    saida = capsys.readouterr().out
+    assert "vídeos do YouTube: 2 aula(s) em 2 pasta(s): 1 ok, 1 para refazer, 0 para olhar\n" in saida
+    assert "Para refazer: vídeo 2 do YouTube (vídeo, gravada 19/12 13:00): o som saiu mudo" in saida
+    assert saida.rstrip().endswith("Para refazer pelo cursos_robo.yml: 99:2") and "youtu." not in saida
