@@ -2052,6 +2052,30 @@ def _linha_da_tentativa(tentativa):
     return f"   {qtd}x {acao} → {resultado} em \"{passo or '?'}\" ({quando})"
 
 
+# As leituras e a vez do robô que não viram tentativa (a vitrine, os mais vendidos e as campanhas): a parada delas fica
+# só no registro, e a retomada não a via (a vitrine de 19/12/2026, às 08:08, só apareceu nos casos). Os nomes são os
+# do robo_shopee_video (o teste confere).
+PROCESSOS_FORA_DAS_TENTATIVAS = ("vitrine do afiliado", "mais vendidos: leitura da lista", "campanhas: leitura da lista")
+
+
+def paradas_fora_das_tentativas(horas, agora=None):
+    """
+    As paradas e os erros das leituras do robô que não viram tentativa (PROCESSOS_FORA_DAS_TENTATIVAS) nas últimas
+    `horas`: [(processo, resultado, quantas, a 1ª HH:MM, a última HH:MM)]. Só os nomes fixos do código, sem o detalhe.
+    """
+    agora = _agora(agora)
+    desde = _momento(agora - timedelta(hours=horas))
+    juntas = {}
+    for processo in PROCESSOS_FORA_DAS_TENTATIVAS:
+        for momento, nome, resultado, _d, _o in registro_processos.sequencia("shopee_video", processo, desde):
+            if nome != processo or not (resultado == "parou" or str(resultado).startswith("erro")):
+                continue
+            quantas, primeira, _ultima = juntas.get((nome, resultado), (0, momento, momento))
+            juntas[(nome, resultado)] = (quantas + 1, primeira, momento)
+    return [(nome, resultado, quantas, primeira[11:16], ultima[11:16])
+            for (nome, resultado), (quantas, primeira, ultima) in juntas.items()]
+
+
 def robo_agora(agora=None):
     """
     As linhas do diagnóstico de hora em hora para a retomada do Claude (a cada 3 h): as
@@ -2069,6 +2093,11 @@ def robo_agora(agora=None):
         pulados = sum(qtd for _a, resultado, _p, qtd, *_h in recentes if resultado == "pulado")
         linhas.append(f"Robô agora, últimas {horas} h: paradas ou erros {ruins} | pulados {pulados}")
         linhas += [_linha_da_tentativa(t) for t in recentes]
+        fora = paradas_fora_das_tentativas(horas, agora)
+        linhas.append(f"Robô agora, últimas {horas} h: paradas nas leituras (vitrine, mais vendidos, campanhas) "
+                      f"{sum(quantas for _p, _r, quantas, *_h in fora)}")
+        linhas += [f"   {quantas}x {processo} → {resultado} (das {primeira} às {ultima})"
+                   for processo, resultado, quantas, primeira, ultima in fora]
     atrasados, minutos = aprovados_atrasados(agora)
     situacao = "pausada" if config.get("robo_pausado", True) else "ativa"
     linhas.append(f"Aprovados que passaram da hora (mais de {int(ATRASO_DO_APROVADO.total_seconds() // 60)} min): "
