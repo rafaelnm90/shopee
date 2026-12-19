@@ -606,12 +606,45 @@ CONTEUDO_SEM_CAMINHO = "o conteúdo da vez não é um vídeo, e o caminho desse 
 SEM_O_PRODUTO_ESCOLHIDO = "o curso sem o produto escolhido"
 
 
+# A janela do app da plataforma por cima da página inicial (vista em 19/12/2026, quando a 1ª aula da vez não abriu por
+# ela): um AlertDialog com o Baixar agora! (nunca tocado), o "Não mostrar novamente" e o Close, que esconde a página da
+# leitura da tela. Ela sai pelo Close, como o Fechar das propagandas de app nas páginas dos links, até
+# FECHADAS_POR_ESPERA vezes em cada espera.
+ROTULOS_DO_CLOSE = ("Close", "Fechar")
+FECHADAS_POR_ESPERA = 2
+JANELA_DO_APP_FECHADA = "janela do app fechada"
+
+
+def fechar_da_janela_do_app(xml):
+    """O ponto do Close da janela do app por cima da página (o AlertDialog com o Baixar agora!); None sem ela."""
+    nos = cursos_robo._nos(xml)
+    for janela in nos:
+        if janela["classe"] != "AlertDialog":
+            continue
+        dentro = [no for no in nos if no is not janela and _dentro(_centro(no["caixa"]), janela["caixa"])]
+        if not any(pedaco in (no["texto"] or no["descricao"]) for no in dentro for pedaco in PROIBIDOS_NO_MEIO):
+            continue
+        for no in dentro:
+            if no["classe"] == "Button" and (no["texto"] or no["descricao"]).strip() in ROTULOS_DO_CLOSE:
+                return _centro(no["caixa"])
+    return None
+
+
 def _esperar(d, pausa, achou, espera=ESPERA_DA_PAGINA):
-    """A tela lida de tempos em tempos até achou(tela) dar algo; (o que deu ou None, a última tela)."""
-    xml = ""
+    """
+    A tela lida de tempos em tempos até achou(tela) dar algo; (o que deu ou None, a última tela). A janela do app que
+    tampa a página sai pelo Close no meio da espera (fechar_da_janela_do_app).
+    """
+    xml, fechadas = "", 0
     for _ in range(max(1, espera // cursos_robo.PASSO_DA_ESPERA)):
         pausa(cursos_robo.PASSO_DA_ESPERA)
         xml = d.dump_hierarchy()
+        fechar = fechar_da_janela_do_app(xml) if fechadas < FECHADAS_POR_ESPERA else None
+        if fechar and _tocar(d, xml, fechar):
+            fechadas += 1
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, JANELA_DO_APP_FECHADA,
+                                         "pelo Close, por cima da página da plataforma nova", ok=True)
+            continue
         achado = achou(xml)
         if achado:
             return achado, xml

@@ -207,6 +207,56 @@ def test_a_pagina_inicial_tem_o_perfil_abaixo_do_aviso_do_app_e_o_baixar_agora_e
     assert nova.conteudo_na_tela(INICIO) is None and nova.botao_do_play(INICIO) is None
 
 
+# A janela do app por cima da página inicial, como no caso da 1ª aula da vez de 19/12/2026: a página some da leitura
+# da tela, e só a janela fica, com o Baixar agora!, o "Não mostrar novamente" e o Close.
+JANELA_DO_APP = _xml([
+    PAGINA, BARRA,
+    _no("View", (0, ALTO, 1080, PE)),
+    _no("AlertDialog", (0, 973, 1080, 1687)),
+    _no("TextView", (63, 1038, 1015, 1209), "Baixe o novo app para alunos!"),
+    _no("Button", (63, 1387, 1015, 1508), "android logo Baixar agora!", clicavel=True),
+    _no("Button", (63, 1527, 1015, 1624), "Não mostrar novamente", clicavel=True),
+    _no("Button", (992, 1017, 1036, 1062), "Close", clicavel=True)])
+
+
+def test_a_janela_do_app_sai_pelo_close_e_a_espera_segue(bm):
+    assert nova.fechar_da_janela_do_app(JANELA_DO_APP) == (1014, 1039)
+    assert nova.fechar_da_janela_do_app(INICIO) is None
+    # Outra janela com um Close, sem o Baixar agora!, fica como está.
+    outra = JANELA_DO_APP.replace("android logo Baixar agora!", "Continuar")
+    assert nova.fechar_da_janela_do_app(outra) is None
+
+    class Celular:
+        def __init__(self):
+            self.toques = []
+
+        def dump_hierarchy(self):
+            return INICIO if self.toques else JANELA_DO_APP
+
+        def click(self, x, y):
+            self.toques.append((x, y))
+    celular = Celular()
+    assert nova._esperar(celular, lambda s: None, nova._na_plataforma) == ("perfil", INICIO)
+    assert celular.toques == [(1014, 1039)]
+    linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_TELA, "2000-01-01")
+    assert [resultado for _m, _p, resultado, _d, _o in linhas] == [nova.JANELA_DO_APP_FECHADA]
+
+
+def test_a_janela_que_nao_sai_pelo_close_nao_e_tocada_sem_fim(bm):
+    class Celular:
+        def __init__(self):
+            self.toques = []
+
+        def dump_hierarchy(self):
+            return JANELA_DO_APP
+
+        def click(self, x, y):
+            self.toques.append((x, y))
+    celular = Celular()
+    assert nova._esperar(celular, lambda s: None, nova._na_plataforma, espera=30) == (None, JANELA_DO_APP)
+    assert len(celular.toques) == nova.FECHADAS_POR_ESPERA
+
+
 def test_a_lista_de_compras_da_os_produtos_e_o_nome_da_conta_nao_e_o_perfil():
     assert [p["nome"] for p in nova.produtos_na_tela(COMPRAS)] == ["Curso Um", "[BÔNUS] Curso Dois"]
     assert nova.botao_do_perfil(COMPRAS) is None

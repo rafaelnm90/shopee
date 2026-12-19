@@ -61,6 +61,15 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
 12. **O mesmo aviso com mais texto.** O botão do aviso do app no alto da página inicial vem como "android logo Baixar
    agora!", não só "Baixar agora!" (19/12). **Regra:** o que nunca pode ser tocado é reconhecido também por um pedaço
    do rótulo, quando o pedaço não aparece em nada que o robô precisa tocar.
+15. **No vídeo em pé, o Chrome esconde a barra de endereço.** Depois do Assista do canal de vídeos, a página do player
+   veio sem a barra do Chrome, e a espera, que pedia o endereço na barra, não viu o player (19/12, a lista do curso 22
+   não foi lida). **Regra:** a página é reconhecida pelo que está nela (o tempo do vídeo dentro da caixa dele), nunca
+   só pela barra do Chrome, que some e volta com a rolagem e com o vídeo.
+16. **Uma janela do app por cima da página inicial.** Às 16:32 de 19/12, a 1ª aula da vez não abriu: alguns segundos
+   depois de a página inicial carregar, a plataforma abriu uma janela pedindo para baixar o app dela, e a leitura da
+   tela passou a ver só a janela (o Baixar agora!, o "Não mostrar novamente" e o Close). A aula seguinte abriu, e a
+   que não abriu volta na vez seguinte. **Regra:** as esperas da plataforma nova fecham essa janela pelo Close, nunca
+   pelo Baixar agora!, e só a janela que tem o Baixar agora! (`fechar_da_janela_do_app`).
 
 ## Erro no caminho
 
