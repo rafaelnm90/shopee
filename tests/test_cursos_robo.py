@@ -5956,7 +5956,8 @@ def test_a_lista_pelo_explorar_fica_no_mapa_e_vai_ao_claude_sem_os_enderecos(bm,
     with zipfile.ZipFile(io.BytesIO(cursos_robo.pacote_das_aulas())) as pacote:
         assert pacote.namelist() == ["mapa.json"]
         mapa = json.loads(pacote.read("mapa.json"))
-    assert mapa["ordem"] == list(cursos_robo.ORDEM_DOS_CURSOS) and mapa["cursos"]["4"]["lista"] == LISTA_DO_CURSO
+    # Os cursos da plataforma nova vão juntos, depois dos de antes (P403 1).
+    assert mapa["ordem"] == list(cursos_robo.TODOS_OS_CURSOS) and mapa["cursos"]["4"]["lista"] == LISTA_DO_CURSO
     assert "lessons" not in json.dumps(mapa)
     # A lista que não chega ao fim não troca a do mapa, e a tela dela vai ao Claude pelos casos.
     casos.clear()

@@ -1,0 +1,554 @@
+"""As aulas dos cursos da plataforma nova (cursos_plataforma_nova, P403 1 e P418 2): as telas, o mapa e a vez."""
+import contextlib
+import os
+from xml.sax.saxutils import quoteattr
+
+import pytest
+
+import cursos_plataforma_nova as nova
+import cursos_robo
+import registro_processos
+
+ALTO, PE = 267, 2394
+
+
+def _xml(nos):
+    """A tela no formato do dump do uiautomator2: [(classe, caixa, texto, descrição, tocável, id)]."""
+    linhas = []
+    for classe, (x1, y1, x2, y2), texto, descricao, clicavel, rid in nos:
+        linhas.append(f'<node class="android.widget.{classe}" bounds="[{x1},{y1}][{x2},{y2}]" text={quoteattr(texto)} '
+                      f'content-desc={quoteattr(descricao)} clickable="{"true" if clicavel else "false"}" '
+                      f'resource-id="{rid}" />')
+    return "<hierarchy>" + "".join(linhas) + "</hierarchy>"
+
+
+def _no(classe, caixa, texto="", descricao="", clicavel=False, rid=""):
+    return (classe, caixa, texto, descricao, clicavel, rid)
+
+
+PAGINA = _no("WebView", (0, ALTO, 1080, PE))
+BARRA = _no("EditText", (211, 120, 691, 267), "site.exemplo/m/curso01/p/aula0001", clicavel=True,
+            rid="com.android.chrome:id/url_bar")
+
+PLAYER_DEITADO = _xml([
+    PAGINA, BARRA,
+    _no("Button", (879, 309, 1039, 414), "A", clicavel=True),
+    _no("Image", (0, 456, 1080, 1065), descricao="Aula de boas-vindas"),
+    _no("ToggleButton", (42, 477, 147, 582), clicavel=True),
+    _no("Button", (858, 498, 924, 561), descricao="Legendas", clicavel=True),
+    _no("Button", (952, 498, 1018, 561), clicavel=True),
+    _no("Button", (286, 710, 383, 807), clicavel=True),
+    _no("Button", (475, 694, 603, 823), clicavel=True),
+    _no("Button", (695, 710, 792, 807), clicavel=True),
+    _no("TextView", (65, 915, 147, 960), "0:00"),
+    _no("TextView", (186, 915, 294, 960), "1:22:21"),
+    _no("ToggleButton", (931, 883, 1039, 991), clicavel=True),
+    _no("SeekBar", (42, 999, 76, 1033), clicavel=True),
+    _no("Image", (42, 655, 1080, 2394), "storyboard"),
+    _no("TextView", (42, 1230, 1039, 1285), "Módulo um • Conteúdo 1"),
+    _no("TextView", (42, 1282, 1039, 1453), "Aula de boas-vindas"),
+    _no("TextView", (42, 1492, 1039, 1548), "Publicado em 21 out. 2026"),
+    _no("Button", (42, 1587, 333, 1695), "Concluir", clicavel=True),
+    _no("View", (42, 1776, 1039, 1884), descricao="Próximo conteúdo", clicavel=True),
+    _no("Button", (42, 1965, 1039, 2146), "1 Módulo um 4 conteúdo(s) 0%", clicavel=True),
+    _no("Image", (73, 2178, 370, 2359), descricao="Aula de boas-vindas.mp4"),
+    _no("TextView", (406, 2185, 1008, 2241), "Aula de boas-vindas"),
+    _no("Image", (406, 2259, 454, 2304)),
+    _no("TextView", (464, 2259, 645, 2304), "1 hr 22 min"),
+])
+
+PLAYER_EM_PE = _xml([
+    PAGINA, BARRA,
+    _no("Button", (879, 309, 1039, 414), "A", clicavel=True),
+    _no("Image", (94, 456, 984, 2394), descricao="Aula em pé"),
+    _no("ToggleButton", (136, 477, 246, 582), clicavel=True),
+    _no("Button", (286, 1387, 383, 1485), clicavel=True),
+    _no("Button", (475, 1369, 603, 1500), clicavel=True),
+    _no("Button", (695, 1387, 792, 1485), clicavel=True),
+    _no("TextView", (162, 2264, 244, 2311), "0:00"),
+    _no("TextView", (283, 2264, 351, 2311), "1:33"),
+    _no("ToggleButton", (834, 2235, 942, 2343), clicavel=True),
+    _no("SeekBar", (136, 2348, 173, 2385), clicavel=True),
+    _no("Button", (879, 2193, 1039, 2353), descricao="Abrir conversa", clicavel=True),
+])
+
+LISTA_DO_CANAL = _xml([
+    PAGINA, BARRA,
+    _no("TextView", (42, 477, 1039, 534), "Módulo dois • Conteúdo 2"),
+    _no("TextView", (42, 529, 1039, 702), "Aula em pé"),
+    _no("Button", (42, 834, 333, 944), "Concluir", clicavel=True),
+    _no("Button", (42, 1023, 456, 1133), "Crie um resumo", clicavel=True),
+    _no("View", (42, 1338, 1039, 1437), descricao="Conteúdo anterior", clicavel=True),
+    _no("Button", (42, 1516, 1039, 1763), "1 Módulo dois 2 conteúdo(s) 0%", clicavel=True),
+    _no("Image", (189, 1849, 252, 1915)),
+    _no("TextView", (406, 1821, 1008, 1876), "Texto do curso"),
+    _no("Image", (406, 1894, 454, 1939)),
+    _no("TextView", (464, 1894, 653, 1939), "Publicação"),
+    _no("Image", (73, 2036, 370, 2214), descricao="Aula em pé.mp4"),
+    _no("TextView", (406, 2044, 1008, 2099), "Aula em pé"),
+    _no("Image", (406, 2117, 454, 2162)),
+    _no("TextView", (464, 2117, 574, 2162), "01 min"),
+])
+
+INICIO = _xml([
+    PAGINA,
+    _no("Button", (952, 309, 1039, 393), descricao="Fechar banner de divulgação", clicavel=True),
+    _no("Button", (42, 629, 1039, 726), "android logo Baixar agora!", clicavel=True),
+    _no("Button", (879, 810, 1039, 918), "A", clicavel=True),
+    _no("Image", (0, 957, 1080, 1592), descricao="capa.jpg"),
+])
+
+COMPRAS = _xml([
+    PAGINA,
+    _no("Button", (879, 309, 1039, 414), "Nome Completo da Conta", clicavel=True),
+    _no("TextView", (42, 904, 1039, 981), "Todos os produtos"),
+    _no("Button", (42, 1296, 509, 1679), descricao="Abrir: Curso Um", clicavel=True),
+    _no("Button", (569, 1296, 1039, 1729), descricao="Abrir: [BÔNUS] Curso Dois", clicavel=True),
+    _no("Button", (790, 2251, 1039, 2353), "Ajuda", clicavel=True),
+])
+
+
+# --- A leitura das telas ---
+
+def test_o_player_deitado_tem_o_play_a_tela_cheia_e_a_duracao_pelo_lugar():
+    assert nova.conteudo_na_tela(PLAYER_DEITADO) == {"modulo": "Módulo um", "numero": 1,
+                                                       "titulo": "Aula de boas-vindas"}
+    assert nova.caixa_do_video(PLAYER_DEITADO) == [0, 456, 1080, 1065]
+    assert nova.video_deitado(nova.caixa_do_video(PLAYER_DEITADO))
+    # O play é o maior botão sem nome do meio do vídeo, nunca o anterior nem o próximo.
+    assert nova.botao_do_play(PLAYER_DEITADO) == (539, 758)
+    assert nova.botao_da_tela_cheia(PLAYER_DEITADO) == (985, 937)
+    assert nova.duracao_no_player(PLAYER_DEITADO) == 4941
+    # O botão da barra do tempo vai até antes do começo dela, ainda dentro da caixa do vídeo.
+    assert nova.barra_do_tempo(PLAYER_DEITADO) == ((59, 1016), 2)
+    assert not nova.em_tela_cheia(PLAYER_DEITADO)
+    assert nova.botao_do_perfil(PLAYER_DEITADO) == (959, 361)
+    assert nova.endereco_na_barra(PLAYER_DEITADO) == "https://site.exemplo/m/curso01/p/aula0001"
+    assert [m["conteudos"] for m in nova.modulos_na_tela(PLAYER_DEITADO)] == [4]
+    aulas = nova.aulas_na_tela(PLAYER_DEITADO)
+    assert [(a["nome"], a["segundos"], a["tipo"]) for a in aulas] == [("Aula de boas-vindas", 4920, nova.VIDEO)]
+
+
+TELA_CHEIA = _xml([
+    _no("FrameLayout", (115, 0, 2520, 1080)),
+    _no("WebView", (115, 0, 2520, 1080)),
+    _no("Image", (115, 0, 2520, 1080), descricao="Aula de boas-vindas"),
+    _no("ToggleButton", (157, 49, 262, 160), clicavel=True),
+    _no("Button", (1062, 490, 1162, 588), clicavel=True),
+    _no("Button", (1251, 475, 1382, 603), clicavel=True),
+    _no("Button", (1474, 490, 1571, 588), clicavel=True),
+    _no("TextView", (180, 931, 262, 976), "0:00"),
+    _no("TextView", (301, 931, 409, 976), "1:22:21"),
+    _no("ToggleButton", (2372, 900, 2480, 1008), clicavel=True),
+    _no("SeekBar", (157, 1015, 191, 1050), clicavel=True),
+])
+
+
+def test_na_tela_cheia_a_tela_deita_sem_a_barra_do_chrome_e_o_play_e_achado_nela():
+    # Mapa de 19/12/2026: o Chrome deita a tela sozinho, e a aula é conferida pela imagem do vídeo.
+    assert nova.em_tela_cheia(TELA_CHEIA)
+    assert nova.botao_do_play(TELA_CHEIA) == (1316, 539)
+    assert nova.duracao_no_player(TELA_CHEIA) == 4941
+    assert nova.barra_do_tempo(TELA_CHEIA) == ((174, 1032), 117)
+    assert nova.aula_na_tela(TELA_CHEIA, {"modulo": "Módulo um", "nome": "Aula de boas-vindas"})
+    # O vídeo em pé, sem a barra, não é a tela cheia.
+    assert not nova.em_tela_cheia(_xml([_no("WebView", (0, 0, 1080, 2400)),
+                                        _no("Image", (94, 0, 984, 2400), descricao="Em pé")]))
+
+
+def test_o_concluir_nunca_e_um_ponto_livre():
+    nos = cursos_robo._nos(PLAYER_DEITADO)
+    concluir = next(no for no in nos if no["texto"] == "Concluir")
+    assert nova.toque_proibido(concluir)
+    assert not nova.ponto_livre(PLAYER_DEITADO, nova._centro(concluir["caixa"]))
+    assert nova.ponto_livre(PLAYER_DEITADO, (539, 758))
+    # Fora da página (a barra do Chrome), também não.
+    assert not nova.ponto_livre(PLAYER_DEITADO, (400, 190))
+
+
+def test_o_video_em_pe_nao_vai_a_tela_cheia_e_a_bolha_da_conversa_nunca_e_tocada():
+    caixa = nova.caixa_do_video(PLAYER_EM_PE)
+    assert caixa == [94, 456, 984, 2394] and not nova.video_deitado(caixa)
+    assert nova.botao_do_play(PLAYER_EM_PE) == (539, 1434)
+    # O botão da tela cheia fica embaixo da bolha da conversa (mapa de 19/12/2026): o lugar não é livre.
+    assert nova.botao_da_tela_cheia(PLAYER_EM_PE) == (888, 2289)
+    assert not nova.ponto_livre(PLAYER_EM_PE, (888, 2289))
+    assert nova.duracao_no_player(PLAYER_EM_PE) == 93
+    # Sem o título embaixo (o vídeo em pé o esconde), a aula é conferida pela imagem do vídeo.
+    assert nova.aula_na_tela(PLAYER_EM_PE, {"modulo": "Módulo dois", "nome": "Aula em pé"})
+    assert not nova.aula_na_tela(PLAYER_EM_PE, {"modulo": "Módulo dois", "nome": "Outra aula"})
+
+
+def test_a_lista_le_a_publicacao_e_o_video_e_os_botoes_da_ia_sao_proibidos():
+    aulas = nova.aulas_na_tela(LISTA_DO_CANAL)
+    assert [(a["nome"], a["segundos"], a["tipo"]) for a in aulas] == [
+        ("Texto do curso", None, nova.PUBLICACAO), ("Aula em pé", 60, nova.VIDEO)]
+    resumo = next(no for no in cursos_robo._nos(LISTA_DO_CANAL) if no["texto"] == "Crie um resumo")
+    assert nova.toque_proibido(resumo)
+    # O título e o "Publicado em" embaixo do vídeo não viram uma aula da lista.
+    assert all(a["nome"] != "Módulo dois • Conteúdo 2" for a in aulas)
+
+
+def test_a_pagina_inicial_tem_o_perfil_abaixo_do_aviso_do_app_e_o_baixar_agora_e_proibido():
+    assert nova.botao_do_perfil(INICIO) == (959, 864)
+    baixar = next(no for no in cursos_robo._nos(INICIO) if "Baixar" in no["texto"])
+    assert nova.toque_proibido(baixar)
+    assert nova.conteudo_na_tela(INICIO) is None and nova.botao_do_play(INICIO) is None
+
+
+def test_a_lista_de_compras_da_os_produtos_e_o_nome_da_conta_nao_e_o_perfil():
+    assert [p["nome"] for p in nova.produtos_na_tela(COMPRAS)] == ["Curso Um", "[BÔNUS] Curso Dois"]
+    assert nova.botao_do_perfil(COMPRAS) is None
+    ajuda = next(no for no in cursos_robo._nos(COMPRAS) if no["texto"] == "Ajuda")
+    assert nova.toque_proibido(ajuda)
+
+
+@pytest.mark.parametrize("texto, segundos", [("1 hr 22 min", 4920), ("26 min", 1560), ("01 min", 60),
+                                             ("2 hr", 7200), ("45 s", 45), ("Publicação", None), ("", None)])
+def test_a_duracao_da_lista(texto, segundos):
+    assert nova.segundos_da_lista(texto) == segundos
+
+
+def test_juntar_as_telas_nao_repete_o_que_a_rolagem_deixou_a_vista():
+    lidos = [("m", 1), ("a", "um"), ("a", "dois"), ("a", "tres")]
+    assert nova.juntar_as_telas(lidos, [("a", "dois"), ("a", "tres"), ("m", 2), ("a", "quatro")]) == [
+        ("m", 1), ("a", "um"), ("a", "dois"), ("a", "tres"), ("m", 2), ("a", "quatro")]
+    assert nova.juntar_as_telas(lidos, [("m", 2)]) == lidos + [("m", 2)]
+    assert nova.juntar_as_telas([], [("m", 1)]) == [("m", 1)]
+
+
+# --- O mapa ---
+
+def _escolher(numero, posicao, produtos=("Curso Um", "Curso Dois", "Curso Três")):
+    nova.guardar_os_produtos(list(produtos))
+    return nova.escolher_o_produto(numero, posicao)
+
+
+def test_o_produto_e_escolhido_pela_posicao_e_o_log_so_tem_a_marca(bm):
+    ok, texto = _escolher(21, 2)
+    assert ok and nova.produto_do_curso(21) == "Curso Dois"
+    assert "Curso" not in texto and nova.marca("Curso Dois") in texto
+    assert _escolher(21, 9) == (False, "a lista de compras tem 3 produto(s)")
+    assert nova.escolher_o_produto(7, 1)[0] is False
+
+
+def test_outro_produto_tira_a_lista_de_antes(bm):
+    _escolher(21, 1)
+    nova.guardar_a_lista(21, [{"modulo": "M", "nome": "A", "segundos": 60, "tipo": nova.VIDEO}])
+    assert cursos_robo.lista_do_curso(21)
+    _escolher(21, 2)
+    assert cursos_robo.lista_do_curso(21) == []
+
+
+def test_a_vez_segue_a_ordem_dos_cursos_novos_e_para_no_que_nao_tem_preparo(bm):
+    assert nova.aula_por_gravar() is None
+    assert "21 sem o produto" in nova.curso_sem_preparo()
+    _escolher(21, 1)
+    assert "21 sem a lista" in nova.curso_sem_preparo()
+    nova.guardar_a_lista(21, [{"modulo": "M", "nome": "A", "segundos": 60, "tipo": nova.VIDEO},
+                              {"modulo": "M", "nome": "B", "segundos": 60, "tipo": nova.VIDEO}])
+    assert nova.aula_por_gravar() == (21, 1)
+    assert nova.aula_por_gravar(pular={(21, 1)}) == (21, 2)
+    cursos_robo.anotar_a_aula_gravada(21, 1)
+    cursos_robo.anotar_a_aula_gravada(21, 2)
+    # O curso 21 todo gravado: a vez para no 22, sem o produto, e nenhum curso é pulado.
+    assert nova.aula_por_gravar() is None
+    assert "22 sem o produto" in nova.curso_sem_preparo()
+
+
+def test_a_lista_relida_mantem_as_marcas_e_a_duracao_exata(bm):
+    _escolher(21, 1)
+    nova.guardar_a_lista(21, [{"modulo": "M", "nome": "A", "segundos": 4920, "tipo": nova.VIDEO}])
+    nova.anotar_a_aula_aberta(21, 1, "https://site.exemplo/m/c/p/a", 4941)
+    cursos_robo.anotar_a_aula_gravada(21, 1)
+    nova.guardar_a_lista(21, [{"modulo": "M", "nome": "A", "segundos": 4920, "tipo": nova.VIDEO},
+                              {"modulo": "M", "nome": "B", "segundos": 60, "tipo": nova.VIDEO}])
+    aula = cursos_robo.lista_do_curso(21)[0]
+    assert aula["segundos"] == 4941 and aula["exata"] and aula["gravada_em"]
+    assert aula["endereco"] == "https://site.exemplo/m/c/p/a"
+    assert nova.aula_por_gravar() == (21, 2)
+
+
+def test_a_formacao_antiga_fica_sem_as_aulas_que_a_edicao_nova_ja_tem(bm):
+    cursos_robo._mudar_o_curso(2, lambda curso: curso.update(lista=[{"modulo": "X", "nome": "Aula Igual"}]))
+    _escolher(nova.CURSO_DA_FORMACAO_ANTIGA, 3)
+    fora = nova.guardar_a_lista(nova.CURSO_DA_FORMACAO_ANTIGA, [
+        {"modulo": "M", "nome": "aula igual", "segundos": 60, "tipo": nova.VIDEO},
+        {"modulo": "M", "nome": "Aula Só Dela", "segundos": 60, "tipo": nova.VIDEO}])
+    assert fora == 1
+    for numero in nova.ORDEM[:nova.ORDEM.index(nova.CURSO_DA_FORMACAO_ANTIGA)]:
+        _escolher(numero, 1)
+        nova.guardar_a_lista(numero, [{"modulo": "M", "nome": "Feita", "segundos": 60, "tipo": nova.VIDEO}])
+        cursos_robo.anotar_a_aula_gravada(numero, 1)
+    assert nova.aula_por_gravar() == (nova.CURSO_DA_FORMACAO_ANTIGA, 2)
+
+
+def test_os_cursos_novos_vao_ao_check_e_ao_mapa_do_claude_sem_o_endereco(bm):
+    assert cursos_robo.numeros_das_aulas("21:1-3;26:2") == {21: {1, 2, 3}, 26: {2}}
+    _escolher(21, 1)
+    nova.guardar_a_lista(21, [{"modulo": "M", "nome": "A", "segundos": 60, "tipo": nova.VIDEO}])
+    nova.anotar_a_aula_aberta(21, 1, "https://site.exemplo/m/c/p/a", 61)
+    mapa = cursos_robo.mapa_para_o_claude()
+    assert 21 in mapa["ordem"] and mapa["cursos"]["21"]["produto"] == "Curso Um"
+    assert "endereco" not in mapa["cursos"]["21"]["lista"][0]
+    assert cursos_robo.conferir_as_aulas(21, [1]) == 1
+    assert cursos_robo.lista_do_curso(21)[0]["vista_em"]
+
+
+def test_o_passo_do_explorar_dos_cursos_novos_cala_o_celular():
+    assert cursos_robo.toca_aula("curso", "nova:lista:21")
+    assert cursos_robo.toca_aula("curso", "nova:gravar:21:1")
+
+
+# --- O celular ---
+
+def _duracao(segundos):
+    if segundos is None:
+        return "Publicação"
+    horas, minutos = divmod(segundos // 60, 60)
+    return f"{horas} hr {minutos} min" if horas else f"{minutos:02d} min"
+
+
+class Plataforma:
+    """
+    A página do player da plataforma de mentira no Chrome: o vídeo, o título com o "Conteúdo N", o Concluir, o Próximo
+    conteúdo e a lista dos módulos (o acordeão, um aberto por vez), que rola pela margem esquerda (o dump só mostra o
+    que está na tela, cortado nas bordas, como o de verdade).
+    """
+
+    def __init__(self, modulos, aberta=(0, 0)):
+        self.modulos, self.aberta, self.aberto = modulos, aberta, aberta[0]
+        self.rolagem, self.toques, self.proibidos = 0, [], []
+
+    def _titulo(self):
+        return self.modulos[self.aberta[0]][1][self.aberta[1]][0]
+
+    def _pagina(self):
+        itens = [("Button", (879, 42, 1039, 147), "A", "", True, ("perfil",))]
+        m, a = self.aberta
+        titulo, segundos, _tipo = self.modulos[m][1][a]
+        y = 189
+        itens.append(("Image", (0, y, 1080, y + 609), "", titulo, False, None))
+        itens.append(("Button", (475, y + 238, 603, y + 367), "", "", True, ("play",)))
+        itens.append(("TextView", (65, y + 459, 147, y + 504), "0:00", "", False, None))
+        itens.append(("TextView", (186, y + 459, 294, y + 504),
+                      f"{(segundos or 0) // 3600}:{(segundos or 0) % 3600 // 60:02d}:{(segundos or 0) % 60:02d}",
+                      "", False, None))
+        y += 774
+        itens.append(("TextView", (42, y, 1039, y + 55), f"{self.modulos[m][0]} • Conteúdo {a + 1}", "", False, None))
+        itens.append(("TextView", (42, y + 52, 1039, y + 223), titulo, "", False, None))
+        y += 357
+        itens.append(("Button", (42, y, 333, y + 108), "Concluir", "", True, ("proibido",)))
+        y += 189
+        if a + 1 < len(self.modulos[m][1]):
+            itens.append(("View", (42, y, 1039, y + 108), "", "Próximo conteúdo", True, ("proximo",)))
+        y += 189
+        for i, (nome, aulas) in enumerate(self.modulos):
+            itens.append(("Button", (42, y, 1039, y + 181), f"{i + 1} {nome} {len(aulas)} conteúdo(s) 0%", "", True,
+                          ("modulo", i)))
+            y += 181
+            if i != self.aberto:
+                continue
+            for j, (nome_da_aula, segundos_da_aula, tipo) in enumerate(aulas):
+                if tipo == nova.VIDEO:
+                    itens.append(("Image", (73, y + 30, 370, y + 210), "", f"{nome_da_aula}.mp4", False, None))
+                itens.append(("TextView", (406, y + 40, 1008, y + 95), nome_da_aula, "", False, ("aula", i, j)))
+                itens.append(("Image", (406, y + 113, 454, y + 158), "", "", False, None))
+                itens.append(("TextView", (464, y + 113, 645, y + 158), _duracao(segundos_da_aula), "", False,
+                              ("aula", i, j)))
+                y += 242
+        self.altura = y + 300
+        return itens
+
+    def _na_tela(self):
+        visiveis = []
+        for classe, (x1, y1, x2, y2), texto, descricao, clicavel, acao in self._pagina():
+            y1, y2 = y1 - self.rolagem + ALTO, y2 - self.rolagem + ALTO
+            if y2 <= ALTO or y1 >= PE:
+                continue
+            visiveis.append((classe, (x1, max(y1, ALTO), x2, min(y2, PE)), texto, descricao, clicavel, acao))
+        return visiveis
+
+    def dump_hierarchy(self):
+        return _xml([PAGINA, BARRA] + [(c, caixa, t, d, k, "") for c, caixa, t, d, k, _a in self._na_tela()])
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        for _classe, (x1, y1, x2, y2), _t, _d, _k, acao in self._na_tela():
+            if not acao or not (x1 <= x <= x2 and y1 <= y <= y2):
+                continue
+            if acao[0] == "proibido":
+                self.proibidos.append((x, y))
+            elif acao[0] == "modulo":
+                self.aberto = None if self.aberto == acao[1] else acao[1]
+            elif acao[0] == "aula":
+                self.aberta, self.aberto, self.rolagem = (acao[1], acao[2]), acao[1], 0
+            elif acao[0] == "proximo":
+                self.aberta, self.rolagem = (self.aberta[0], self.aberta[1] + 1), 0
+            return
+
+    def swipe_points(self, pontos, tempo=None):
+        de, ate = pontos[0][1], pontos[1][1]
+        self._pagina()
+        maximo = max(0, self.altura - (PE - ALTO))
+        self.rolagem = min(max(0, self.rolagem + de - ate), maximo)
+
+
+MODULOS = [("Começo", [("Aula um", 4941, nova.VIDEO), ("Aula dois", 1560, nova.VIDEO),
+                       ("Aula três", 3300, nova.VIDEO)]),
+           ("Depois", [("Leia antes", None, nova.PUBLICACAO), ("Aula cinco", 60, nova.VIDEO)])]
+
+
+def test_a_lista_do_player_e_lida_inteira_abrindo_o_modulo_fechado():
+    site = Plataforma(MODULOS)
+    lista, porque = nova.ler_a_lista(site, lambda s: None)
+    assert porque == ""
+    assert [(a["modulo"], a["nome"], a["tipo"]) for a in lista] == [
+        ("Começo", "Aula um", nova.VIDEO), ("Começo", "Aula dois", nova.VIDEO), ("Começo", "Aula três", nova.VIDEO),
+        ("Depois", "Leia antes", nova.PUBLICACAO), ("Depois", "Aula cinco", nova.VIDEO)]
+    assert [a["segundos"] for a in lista] == [4920, 1560, 3300, None, 60]
+    assert not site.proibidos
+
+
+def _mapa_com_a_lista(modulos=MODULOS):
+    nova.guardar_os_produtos(["Curso Um"])
+    nova.escolher_o_produto(21, 1)
+    nova.guardar_a_lista(21, [{"modulo": modulo, "nome": nome, "segundos": segundos, "tipo": tipo}
+                              for modulo, aulas in modulos for nome, segundos, tipo in aulas])
+
+
+def test_a_aula_de_outro_modulo_abre_pela_lista_e_a_seguinte_pelo_proximo(bm):
+    _mapa_com_a_lista()
+    site = Plataforma(MODULOS)
+    assert nova.ir_para_a_aula(site, 21, 5, lambda s: None) == (True, "")
+    assert site.aberta == (1, 1) and site.rolagem == 0
+    site.aberta, site.aberto = (0, 0), 0
+    assert nova.ir_para_a_aula(site, 21, 2, lambda s: None) == (True, "")
+    assert site.aberta == (0, 1)
+    assert not site.proibidos
+
+
+def test_o_play_e_tocado_uma_vez_e_o_video_que_ja_toca_segue_sem_toque(monkeypatch):
+    site = Plataforma(MODULOS)
+    estados = [None, {"estado": "tocando", "posicao": 0}]
+    monkeypatch.setattr(cursos_robo, "midia_do_chrome", lambda d: estados[0] if len(site.toques) == 0 else estados[1])
+    assert nova.tocar_pelo_play(site, lambda s: None)
+    assert site.toques == [(539, 758)]
+    monkeypatch.setattr(cursos_robo, "midia_do_chrome", lambda d: {"estado": "tocando", "posicao": 3})
+    site.toques.clear()
+    assert nova.tocar_pelo_play(site, lambda s: None) and site.toques == []
+
+
+def test_a_publicacao_para_a_vez_sem_tocar_em_nada(bm):
+    _mapa_com_a_lista()
+    site = Plataforma(MODULOS)
+    assert nova.gravar_a_aula_da_vez(site, 21, 4, "x.mkv", lambda s: None) == (False, False,
+                                                                                nova.CONTEUDO_SEM_CAMINHO)
+    assert site.toques == []
+
+
+# --- A vez da noite ---
+
+class Ajudante:
+    def __init__(self):
+        self.problema, self.guardadas, self.lidas = "", 0, []
+
+    def ligar(self):
+        pass
+
+    def mandar(self, arquivo, posicao, numero, fim):
+        self.lidas.append((posicao, numero))
+        self.guardadas += 1
+
+    def acabar(self):
+        pass
+
+
+@pytest.fixture
+def vez_da_plataforma_nova(bm, monkeypatch, tmp_path):
+    """A vez da noite com os cursos de antes todos gravados e o celular de mentira, só para os cursos novos."""
+    import celular_robo
+    monkeypatch.setattr(celular_robo, "deixar_a_tela_em_pe", lambda d: "")
+    monkeypatch.setattr(celular_robo, "esconder_as_notificacoes", lambda d: "")
+    monkeypatch.setattr(cursos_robo, "menu_do_curso", lambda d, pausa=None: None)
+    monkeypatch.setattr(cursos_robo, "anotar_a_versao_do_chrome", lambda d, versao=None: None)
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    monkeypatch.setattr(cursos_robo, "chrome_em_pe", lambda d, pausa: "")
+    monkeypatch.setattr(cursos_robo, "calar_o_celular", lambda d: (0, 15))
+    monkeypatch.setattr(cursos_robo, "aula_por_gravar", lambda pular=(): None)
+    monkeypatch.setattr(cursos_robo, "curso_sem_a_lista", lambda mapa=None: None)
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(tmp_path / "brutas"))
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 20)
+    monkeypatch.setattr(cursos_robo, "_madrugada_agora", lambda: True)
+    monkeypatch.setattr(cursos_robo, "resto_da_madrugada", lambda config, agora=None: 4 * 60 * 60)
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda *args, **opcoes: None)
+    gravadas = []
+
+    def gravar(d, numero, indice, destino, pausa=None, **outros):
+        lista = cursos_robo.lista_do_curso(numero)
+        if lista[indice - 1]["tipo"] != nova.VIDEO:
+            return False, False, nova.CONTEUDO_SEM_CAMINHO
+        gravadas.append((numero, indice))
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"aula")
+        return True, True, "o vídeo parou"
+    monkeypatch.setattr(nova, "gravar_a_aula_da_vez", gravar)
+
+    class Celular:
+        serial = "celular"
+
+        def dump_hierarchy(self):
+            return "<hierarchy/>"
+
+    @contextlib.contextmanager
+    def trava():
+        yield True
+
+    def rodar():
+        ajudante = Ajudante()
+        resumo = cursos_robo.noite(conectar=Celular, pausa=lambda s: None, ajudante=ajudante, trava=trava,
+                                   conectado=lambda: True, reconectar=lambda: (False, "fora"))
+        return resumo, ajudante
+    rodar.gravadas = gravadas
+    return rodar
+
+
+def test_a_vez_grava_os_cursos_novos_depois_dos_de_antes_e_para_no_curso_sem_preparo(vez_da_plataforma_nova):
+    _mapa_com_a_lista([("Começo", [("Aula um", 60, nova.VIDEO), ("Aula dois", 60, nova.VIDEO)])])
+    resumo, ajudante = vez_da_plataforma_nova()
+    assert vez_da_plataforma_nova.gravadas == [(21, 1), (21, 2)]
+    assert ajudante.lidas == [(21, 1), (21, 2)]
+    assert resumo.startswith("2 aula(s) gravada(s)") and "o curso 22 sem o produto escolhido" in resumo
+    assert all(aula.get("gravada_em") for aula in cursos_robo.lista_do_curso(21))
+
+
+def test_a_vez_para_na_publicacao_sem_caminho_e_nao_pula_a_aula(vez_da_plataforma_nova):
+    _mapa_com_a_lista()
+    cursos_robo.conferir_as_aulas(21, [1, 2, 3])
+    resumo, _ajudante = vez_da_plataforma_nova()
+    assert vez_da_plataforma_nova.gravadas == []
+    assert nova.CONTEUDO_SEM_CAMINHO in resumo
+    linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "2000-01-01")
+    assert any("curso 21, aula 4" in (detalhe or "") for _m, _p, _r, detalhe, _o in linhas)
+    assert nova.aula_por_gravar() == (21, 4)
+
+
+def test_o_explorar_diz_os_cursos_novos_so_em_numeros(bm):
+    _mapa_com_a_lista()
+    ok, texto = cursos_robo._passo_do_curso(None, ["nova"], lambda s: None)
+    assert ok and "curso 21" in texto and "Curso Um" not in texto and "Aula" not in texto
+    assert cursos_robo._passo_do_curso(None, ["nova", "escolher", "9", "1"], lambda s: None)[0] is False
+
+
+def test_nenhum_nome_da_plataforma_no_codigo():
+    # Os nomes da plataforma e do site ficam fora do repositório (DECISOES.md, Trabalho com o Claude).
+    with open(os.path.join(os.path.dirname(nova.__file__), "cursos_plataforma_nova.py"), encoding="utf-8") as arquivo:
+        texto = arquivo.read().casefold()
+    assert not any(nome in texto for nome in ("hub" + "la", "milion" + "ária", "kiw" + "ify"))
+
+
+def test_o_registro_usa_os_mesmos_nomes_do_curso_de_antes():
+    # O checkup conta os processos pelo texto: os da plataforma nova são os mesmos do cursos_robo.
+    assert nova.REGISTRO_DO_CURSO == cursos_robo.REGISTRO_DO_CURSO
+    assert nova.PROCESSO_DA_TELA == cursos_robo.PROCESSO_DA_TELA
