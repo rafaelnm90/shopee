@@ -14759,6 +14759,12 @@ def rodada(treino=False, preparar=False, d=None, agora=None, saude=False, postar
             # Só a rodada que tocou no celular pode ter deixado um vídeo aberto.
             if d.acoes:
                 deixar_sem_video(d, agora)
+                # A versão da Shopee e do Flow, só lendo, no registro quando muda: a falha logo depois de uma
+                # atualização fica ligada a ela (pedido do Rafael de 19/12/2026, DECISOES.md, Trabalho com o Claude).
+                try:
+                    celular_robo.anotar_as_versoes_dos_apps(d, agora)
+                except Exception as e:
+                    logger.warning(f"⚠️ [Robô Shopee Vídeo] Versões dos apps não lidas: {type(e).__name__}")
             faxina_dos_arquivos(d)
 
 
