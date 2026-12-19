@@ -7284,6 +7284,7 @@ NAO_TOCOU = "a aula não começou a tocar"
 COMECO_TOLERADO = 10
 FOLGA_DO_FIM = 20
 NAO_DO_INICIO = "o vídeo não começou do início"
+SEM_O_VOLUME = "sem o volume de mídia"
 ANTES_DO_FIM = "o vídeo parou antes do fim"
 # O fim que a sessão de mídia do Chrome não mostra (o vídeo segue "tocando" depois do fim, ou parado num segundo): a
 # gravação para quando passa da duração da lista mais FOLGA_DA_DURACAO, inteira se o vídeo foi lido até o fim, e o
@@ -7360,7 +7361,7 @@ def _gravar_de_novo(d, gravacao, alvo, destino, maximo, abrir, pausa):
     if porque:
         return gravacao, porque
     if not subir_o_volume(d):
-        return gravacao, "sem o volume de mídia"
+        return gravacao, SEM_O_VOLUME
     return gravacao, ""
 
 
@@ -7393,7 +7394,7 @@ def _deitar_o_video(d, gravacao, alvo, destino, maximo, abrir, pausa, deitar, en
     porque = deitar(d)
     if porque in SEM_MEXER_NA_TELA:
         _anotar_a_tela_cheia(False, porque)
-        return gravacao, False, False, "" if subir_o_volume(d) else "sem o volume de mídia"
+        return gravacao, False, False, "" if subir_o_volume(d) else SEM_O_VOLUME
     if not porque and not reiniciar(d):
         porque = "o vídeo não voltou ao começo na tela cheia"
     deitada = not porque
@@ -7407,7 +7408,7 @@ def _deitar_o_video(d, gravacao, alvo, destino, maximo, abrir, pausa, deitar, en
 
 def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=None, abrir=subprocess.Popen,
                   madrugada=None, maximo=AULA_MAIS_LONGA, duracao=None, na_aula_certa=None, reiniciar=None,
-                  deitar=None, endireitar=None, olho_do_video=None, caixa_do_video=None):
+                  deitar=None, endireitar=None, olho_do_video=None, caixa_do_video=None, antes_do_gravador=None):
     """
     A aula aberta no Chrome do celular e gravada em destino, do começo ao fim. A ordem protege o quarto do Rafael
     (pedido dele, 22/11/2026): o gravador liga antes e, gravando o som, deixa o alto-falante mudo; o volume sobe só
@@ -7427,7 +7428,9 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
     começo dele (P336 1, _deitar_o_video), e a tela volta em pé no fim, depois de o gravador parar (sair_da_tela_cheia).
     olho_do_video(duracao): o que vê o fim do vídeo (OlhoNaAula, ou o OlhoNoYoutube dos vídeos que as aulas recomendam,
     que confere o começo também sem a duração); caixa_do_video(tela): o lugar do vídeo para o recorte das fotos
-    (anotar_o_player).
+    (anotar_o_player). antes_do_gravador(d): o passo que mostraria na tela o que não é da aula (a barra de endereço com
+    as sugestões do Chrome, o app que estava na frente), feito antes de o gravador ligar, com o celular mudo; devolve
+    (feito, o porquê), e o começo do vídeo conta desde ele.
     """
     pausa = pausa or time.sleep
     relogio = relogio or time.monotonic
@@ -7436,13 +7439,19 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
     inicio = _texto(_agora())
     anotar_o_sinal()
     deitada = False
+    aberta_em = relogio()
+    if antes_do_gravador:
+        feito, porque = antes_do_gravador(d)
+        if not feito:
+            return False, False, porque if porque in PARADAS_DA_AULA else f"a aula não abriu ({porque})"
     gravacao, porque = _ligar_o_gravador(alvo, destino, maximo, abrir, pausa)
     try:
         if porque:
             return False, False, porque
         if not subir_o_volume(d):
-            return False, False, "sem o volume de mídia"
-        aberta_em = relogio()
+            return False, False, SEM_O_VOLUME
+        if not antes_do_gravador:
+            aberta_em = relogio()
         tipo, porque = ir_para_a_aula(d)
         if not tipo:
             return False, False, porque if porque in PARADAS_DA_AULA else f"a aula não abriu ({porque})"
@@ -7525,7 +7534,9 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
 # tocou uns 85 s do 1º) abriria no ponto em que parou: o endereço vai com o começo pedido (COMECO_DO_VIDEO), e o 1º
 # segundo fica de fora. Sem a duração, o fim é o vídeo que parou ou que voltou mais que VOLTA_NO_YOUTUBE s até o começo
 # (COMECO_DE_OUTRO): o Short, que recomeça sozinho em laço, e o vídeo seguinte, que a reprodução automática abre no fim
-# do longo.
+# do longo. O endereço é escrito antes de o gravador ligar (escrever_o_video): na barra em edição, o Chrome mostra as
+# sugestões dele (as pesquisas recentes), e, antes dele, a tela é a do app que estava na frente (em 19/12, o Eu da
+# Shopee); gravado, o começo levaria isso ao Claude. O vídeo começa mudo, e o celular fica mudo até o gravador ligar.
 AVISO_DE_SOM = re.compile(r"toque para ativar (?:o )?som|tap to unmute", re.I)
 ID_DO_PLAYER_DO_YOUTUBE = "movie_player"
 COMECO_DO_VIDEO = "t=1s"
@@ -7563,20 +7574,39 @@ def aviso_de_som(tela):
     return None
 
 
-def abrir_o_video(d, endereco, pausa):
+def escrever_o_video(d, endereco, pausa):
     """
-    O vídeo do YouTube aberto pela barra de endereço da guia da frente (escrever_o_endereco), com o começo pedido
-    (endereco_do_comeco), e o player dele esperado até ESPERA_DO_PLAYER_DO_YOUTUBE s, sem toque na página. (COM_VIDEO,
-    "") com o player na tela; (None, o porquê) sem ele.
+    O endereço do vídeo do YouTube, com o começo pedido (endereco_do_comeco), escrito na barra da guia da frente
+    (escrever_o_endereco), com o celular mudo antes (o vídeo começa sozinho). (True, "") com o Enter dado; (False, o
+    porquê) sem ele.
     """
+    if not calar_o_celular(d):
+        return False, SEM_O_VOLUME
     escrito, porque, _tela = escrever_o_endereco(d, endereco_do_comeco(endereco), pausa)
-    if not escrito:
-        return None, porque
+    return escrito, porque
+
+
+def esperar_o_player(d, pausa):
+    """
+    O player do YouTube esperado na tela até ESPERA_DO_PLAYER_DO_YOUTUBE s, sem toque na página. (COM_VIDEO, "") com
+    ele; (None, SEM_O_PLAYER_DO_YOUTUBE) sem ele.
+    """
     for _ in range(ESPERA_DO_PLAYER_DO_YOUTUBE // PASSO_DA_ESPERA):
         pausa(PASSO_DA_ESPERA)
         if caixa_do_youtube(d.dump_hierarchy()):
             return COM_VIDEO, ""
     return None, SEM_O_PLAYER_DO_YOUTUBE
+
+
+def abrir_o_video(d, endereco, pausa):
+    """
+    O vídeo do YouTube aberto pela barra de endereço da guia da frente (escrever_o_video) e o player dele esperado
+    (esperar_o_player). (COM_VIDEO, "") com o player na tela; (None, o porquê) sem ele.
+    """
+    escrito, porque = escrever_o_video(d, endereco, pausa)
+    if not escrito:
+        return None, porque
+    return esperar_o_player(d, pausa)
 
 
 def ligar_o_som(d, pausa):
@@ -7619,14 +7649,16 @@ class OlhoNoYoutube(OlhoNaAula):
 
 def gravar_o_video(d, alvo, destino, endereco, pausa=None, duracao=None, **outros):
     """
-    O vídeo do YouTube de uma aula gravado como uma aula (gravar_a_aula): aberto pelo endereço com o começo pedido
-    (abrir_o_video), com o som ligado pelo aviso de som (ligar_o_som), o recorte das fotos no player do YouTube
-    (caixa_do_youtube) e o fim visto pelo OlhoNoYoutube. Sem tela cheia, sem o Reiniciar e sem a conferência da página:
-    o único toque é o aviso de som (P350 1). Devolve (aberto, inteiro, motivo fixo), como gravar_a_aula.
+    O vídeo do YouTube de uma aula gravado como uma aula (gravar_a_aula): o endereço com o começo pedido escrito antes
+    de o gravador ligar (escrever_o_video), o player esperado já gravando (esperar_o_player), o som ligado pelo aviso de
+    som (ligar_o_som), o recorte das fotos no player do YouTube (caixa_do_youtube) e o fim visto pelo OlhoNoYoutube.
+    Sem tela cheia, sem o Reiniciar e sem a conferência da página: o único toque é o aviso de som (P350 1). Devolve
+    (aberto, inteiro, motivo fixo), como gravar_a_aula.
     """
     pausa = pausa or time.sleep
-    return gravar_a_aula(d, alvo, destino, lambda celular: abrir_o_video(celular, endereco, pausa),
+    return gravar_a_aula(d, alvo, destino, lambda celular: esperar_o_player(celular, pausa),
                          lambda celular: ligar_o_som(celular, pausa), pausa=pausa, duracao=duracao,
+                         antes_do_gravador=lambda celular: escrever_o_video(celular, endereco, pausa),
                          olho_do_video=OlhoNoYoutube, caixa_do_video=caixa_do_youtube, **outros)
 
 
