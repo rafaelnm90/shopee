@@ -2630,3 +2630,43 @@ def test_passo_a_passo_so_com_as_3_partes(bm, cr, monkeypatch, Msg, Est):
     assert "São 3 partes" in texto and "1️⃣" in texto and "3️⃣" in texto and "4️⃣" not in texto
     assert "eu faço o resto sozinho" in texto and "Parear por QR 📷" in texto
     assert "Configurações → Apps → Shopee → Bateria" not in texto              # a bateria o servidor liga
+
+
+class _CelularDasVersoes:
+    """O celular de mentira que responde o dumpsys package de cada app com a versão dele."""
+
+    def __init__(self, versoes):
+        self.versoes = versoes
+
+    def shell(self, comando):
+        versao = self.versoes.get(comando[-1])
+        saida = f"Packages:\n  versionCode=1 minSdk=24\n  versionName={versao}\n" if versao else ""
+        return type("Resposta", (), {"output": saida})()
+
+
+def test_versoes_dos_apps_vao_ao_registro_so_na_primeira_leitura_e_quando_mudam(bm, cr):
+    # Pedido do Rafael de 19/12/2026: aprender com cada passo no celular, também com o app que se atualizou.
+    shopee, flow = cr.APPS_ACOMPANHADOS["Shopee"], cr.APPS_ACOMPANHADOS["Flow"]
+    d = _CelularDasVersoes({shopee: "3.40.15", flow: "1.2.0"})
+    assert cr.anotar_as_versoes_dos_apps(d) == {"Shopee": "3.40.15", "Flow": "1.2.0"}
+    assert cr.anotar_as_versoes_dos_apps(d) == {}
+    d.versoes[shopee] = "3.41.2"
+    assert cr.anotar_as_versoes_dos_apps(d) == {"Shopee": "3.41.2"}
+    with cr.db.conexao() as conexao:
+        linhas = conexao.execute("SELECT resultado, detalhe FROM registro_processos WHERE processo = ? ORDER BY rowid",
+                                 (cr.PROCESSO_DAS_VERSOES,)).fetchall()
+    assert [tuple(linha) for linha in linhas] == [("versão lida", "Shopee: 3.40.15"), ("versão lida", "Flow: 1.2.0"),
+                                                  ("atualizado", "Shopee: 3.40.15 para 3.41.2")]
+    assert cr.db.ler_config(cr.CHAVE)["versoes_dos_apps"] == {"Shopee": "3.41.2", "Flow": "1.2.0"}
+
+
+def test_versoes_dos_apps_sem_a_leitura_nao_gravam_nada(bm, cr):
+    assert cr.anotar_as_versoes_dos_apps(_CelularDasVersoes({})) == {}
+    assert cr.anotar_as_versoes_dos_apps(_CelularDasVersoes({cr.APPS_ACOMPANHADOS["Flow"]: "x; rm -rf"})) == {}
+    assert "versoes_dos_apps" not in (cr.db.ler_config(cr.CHAVE, {}) or {})
+
+
+def test_apps_acompanhados_sao_os_pacotes_da_shopee_e_do_flow(cr):
+    import android_virtual
+    import flow_shopee_video
+    assert cr.APPS_ACOMPANHADOS == {"Shopee": android_virtual.PACOTE_SHOPEE, "Flow": flow_shopee_video.PACOTE}

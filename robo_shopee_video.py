@@ -10728,6 +10728,12 @@ def _sair_do_formulario(d, salvar):
         if vv.na_gestao(lista) and not vv.no_formulario(lista):
             _ir_a_aba(d, vv.ABA_DOS_PRODUTOS)
             return
+        confirmar = vv.salvar_da_janela(lista) if salvar else None
+        if confirmar:
+            # A janela "Salvar Informações do Produto" por cima do formulário (19/12/2026): o Salvar dela.
+            d.click(*ps._centro(confirmar))
+            pausa(3)
+            continue
         pausa(2)
     if not salvar or not vv.no_formulario(ps.elementos(tela(d))):
         raise Parada(MOTIVO_DO_SALVAR if salvar else MOTIVO_DO_VOLTAR_DO_FORMULARIO)
@@ -14759,6 +14765,12 @@ def rodada(treino=False, preparar=False, d=None, agora=None, saude=False, postar
             # Só a rodada que tocou no celular pode ter deixado um vídeo aberto.
             if d.acoes:
                 deixar_sem_video(d, agora)
+                # A versão da Shopee e do Flow, só lendo, no registro quando muda: a falha logo depois de uma
+                # atualização fica ligada a ela (pedido do Rafael de 19/12/2026, DECISOES.md, Trabalho com o Claude).
+                try:
+                    celular_robo.anotar_as_versoes_dos_apps(d, agora)
+                except Exception as e:
+                    logger.warning(f"⚠️ [Robô Shopee Vídeo] Versões dos apps não lidas: {type(e).__name__}")
             faxina_dos_arquivos(d)
 
 

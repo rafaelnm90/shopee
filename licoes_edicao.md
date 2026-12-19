@@ -13,24 +13,66 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
    legenda palavra por palavra da skill diria as mesmas palavras logo abaixo. Ficou de fora. **Regra:** num vídeo que
    já tem a legenda do robô, nada de legenda padrão da skill. Só as palavras grandes (ênfases), a câmera e os sons.
 2. **As palavras grandes caíram em cima da legenda do robô.** Sem rosto de frente, a skill tomou como queixo umas
-   detecções soltas (9% das amostras) e pôs as ênfases a 60% da altura, onde fica a legenda do robô. Corrigido
-   descendo a âncora para que elas ficassem logo abaixo, na faixa livre de 66% a 77% da altura (acima da área do
-   cartão do produto do app). **Regra:** sem pessoa de frente, conferir nos quadros onde cada ênfase caiu antes do
-   render final e fixar a altura na faixa livre. Com pouco espaço, a palavra grande encolhe (ficou a 50%): usar uma
-   palavra só, sem as pequenas, nesse trecho.
+   detecções soltas (9% das amostras) e pôs as ênfases a 60% da altura, onde fica a legenda do robô. **Regra:** sem
+   pessoa de frente, conferir nos quadros onde cada ênfase caiu antes do render final e fixar a altura pela âncora.
+   Com pouco espaço, a palavra grande encolhe (ficou a 50%): usar uma palavra só, sem as pequenas, nesse trecho. O
+   lugar do texto nos vídeos da Shopee está na lição 10.
+
+## Vídeo de IA do Flow (bruto)
+
+6. **O texto fica 6% abaixo da âncora.** A âncora do queixo é o ponto de cima: a legenda e a ênfase começam uns
+   115 px (6% de 1920) abaixo dela, e a ênfase pede uns 200 px. Com a âncora a 106 px do limite, a palavra grande
+   saiu a 50%. **Regra:** escolher a âncora pelo lugar do texto (o topo dele menos 115 px), não pelo lugar da âncora,
+   e conferir na conferência da skill a altura que sobrou para cada ênfase.
+7. **A âncora muda por trecho.** A legenda e a ênfase pedem âncoras diferentes (a ênfase é mais alta). **Regra:**
+   uma amostra da âncora logo antes e logo depois do fim de cada ênfase; a conferência da skill usa a âncora mais
+   baixa de todo o tempo de uma ênfase, então a troca vem depois do fim dela. Conferir também em cada plano onde
+   está o produto, e o texto o cobre o mínimo possível.
+8. **Letra fina some no fundo claro.** O par de letras com a linha pequena fina (peso 300) quase sumiu no tapete
+   claro. Com o par de linha pequena maior (serifa itálica de 84 px), ficou legível. **Regra:** em fundo claro ou
+   cheio de textura, o par com a linha pequena grossa ou grande.
+9. **Os cortes e os movimentos já vêm no vídeo.** O vídeo do Flow tem os cortes dele (3,0 s e 4,96 s) e um
+   movimento de câmera (de 2,3 s a 2,9 s, descendo até o produto). **Regra:** medir os cortes (a diferença entre os
+   quadros) antes do plano, pôr os reenquadres da skill nos cortes do próprio vídeo, e nunca brigar com o movimento
+   que o vídeo já faz.
+10. **O cartão do produto do app tampa a faixa de baixo.** Nas amostras de 19/12, o texto da skill ficou de 66% a 77%
+    da altura. No app da Shopee, o cartão do produto (a foto, o preço e o Comprar) cobre essa faixa, de 68% a 86% da
+    altura, e com o Rótulo de IA de 65% a 82%: o texto ficaria tampado (vídeo do Rafael das 12:49). A legenda do
+    robô fica logo acima do cartão, à direita da seta. **Regra:** a skill não muda (a altura dela é a certa para
+    outros vídeos, pedido do Rafael); só nos vídeos da Shopee, o texto dela vai para onde o app deixa livre: acima
+    da seta, de uns 40% a 50% da altura (a âncora do queixo em 690 px na legenda e em 600 px na ênfase, em 1920),
+    longe do cartão, da seta (à esquerda, de 51% a 62% com o rótulo), da coluna dos ícones (à direita, a partir de
+    uns 50%), da miniatura (no alto, à direita) e da barra de busca (até 11%). Os lugares do app estão medidos no
+    `edicao_video.py` (`VISIVEL_NO_APP`, `FIM_DA_BARRA_DE_BUSCA`, `COMECO_DO_CARTAO_DO_PRODUTO`, `CAIXA_DAS_SETINHAS`,
+    `COLUNA_DOS_ICONES`); ler antes de pôr qualquer texto num vídeo da Shopee.
 
 ## Som
 
 3. **Os efeitos sonoros saíram altos demais.** Com a voz em −14 LUFS e uma música por baixo, os volumes de partida
    deram a mediana a −5,5 dB da voz, contra o alvo de −8 a −10, e 2 dos 6 fora da faixa. Corrigido baixando uns
    4 dB e refazendo só o som. **Regra:** começar com o whoosh curto em 0,14, o clique suave em 0,5 e o pop em 0,16, e
-   medir depois do render. Deu −11 dB de mediana, os 6 na faixa.
+   medir depois do render. Deu −11 dB de mediana, os 6 na faixa. No vídeo do Flow com o locutor, os mesmos volumes
+   deram −12,4 dB, abaixo do alvo; com o whoosh curto em 0,2 (uns 3 dB a mais), −9,3 dB. A medida depois do render é
+   que decide: o mesmo volume soa diferente em cada vídeo.
+
+12. **O tratamento de voz da skill subiu a música do vídeo do Flow.** O som do Flow já vem misturado, o locutor com
+   a música. Passado pelo tratamento de voz da skill, a música das pausas subiu uns 12 dB e a fala só uns 5 dB, e a
+   troca de música que o Flow faz no corte das 5 s ficou alta e estranha (o tênis, 19/12; o Rafael não gostou, no
+   vídeo das 13:10). Corrigido trocando a entrada de voz da skill pelo som original do Flow, em mono, com um ganho
+   fixo até o volume de antes e só um limitador nos picos acima de −1,5 dBFS, e refazendo só o som. **Regra:** no
+   vídeo do Flow, e em qualquer som já misturado, nada de tratamento de voz: o som como veio, só o volume. Passar a
+   mono antes de medir (a mistura dos dois lados baixa uns 3 dB) e conferir a mediana dos efeitos depois (−8 a −10 dB).
 
 ## Conferências
 
 4. **A "borda escura" da conferência veio do original.** A varredura apontou 25 quadros (0,7 a 1,5 s) com a borda
    direita escura: era a faixa escura da própria capa do robô, que já estava no vídeo. **Regra:** antes de corrigir
    uma borda, comparar com o mesmo trecho do original.
+11. **A amostra sem a edição de hoje abriu com faixas pretas.** Sem a edição do robô para tirar a capa, a abertura
+   saiu com a foto solta no meio e faixas pretas em cima e embaixo, diferente das outras amostras, e a diferença podia
+   parecer coisa da skill. Corrigido montando a capa pela mesma função do robô (`_capa_da_vez`, a da grade e a do vídeo
+   aberto), com a frase curta do produto, sem marca. **Regra:** toda amostra abre com a capa do robô, tirada da edição
+   de hoje ou montada pela função dele, para a única diferença ser o trabalho da skill.
 
 ## Ambiente do Claude
 

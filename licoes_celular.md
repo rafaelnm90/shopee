@@ -1,0 +1,58 @@
+# Lições do celular
+
+O que cada passo no celular do robô ensinou (pedido do Rafael de 19/12/2026, DECISOES.md, Trabalho com o Claude): o
+erro, o app que se atualizou, o botão que mudou de lugar ou de nome, a coisa que apareceu ou sumiu da tela e também o
+acerto que vale repetir. Lido antes de mapear uma tela pelo explorar e antes de mexer no código que toca no celular
+(robô da Shopee Vídeo, Flow, gravação do curso). Cada caso analisado (casos_robo.yml) que ensina algo vira uma lição
+aqui, na mesma mudança que o corrige.
+
+Só técnica, rótulos fixos e números: nada da conta, nenhum produto, link, nome ou texto de aula.
+
+Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
+
+## App que se atualizou
+
+1. **O Chrome 158 escondeu a página da leitura da tela.** Depois da atualização, a leitura da tela só via a página com
+   um serviço de acessibilidade ligado (P333 1). Resolvido ligando o Menu de acessibilidade pelo adb durante o curso.
+   **Regra:** a versão de cada app vai ao registro quando muda (o Chrome na vez do curso; a Shopee e o Flow em cada
+   rodada do robô, "celular: versão dos apps"); a falha que começa logo depois de uma atualização é procurada primeiro
+   nela.
+
+## Botão que mudou de lugar ou de nome
+
+2. **O mesmo botão tem nomes diferentes em cada celular.** No Motorola, o "Desfixar" da Shopee aparece como
+   "Desafixar" (P263 1). **Regra:** tocar pelo texto exato, com os nomes conhecidos de cada celular
+   (`interacoes_shopee_video.rotulo_na_tela`), e nunca por um ponto fixo da tela; o nome novo entra na lista dele.
+3. **O cartão do produto sobe com o Rótulo de IA.** Com o rótulo ligado, o app põe a linha "Identificado como conteúdo
+   gerado por IA" embaixo e o cartão sobe 40 px no vídeo de 720x1280 (03/11). **Regra:** medir o que o app põe por
+   cima do vídeo com e sem o rótulo, e a seta, a moldura e a legenda sobem juntas.
+
+## Coisa nova ou tirada da tela
+
+4. **Uma janela nova por cima da página.** O Chrome passou a perguntar "Abrir PDF?" depois do Baixar (P346 2) e
+   "Baixar o arquivo novamente?" no link que já tinha baixado (11/12 e 18/12). **Regra:** a janela nova é reconhecida pelo
+   texto exato e respondida só pelo botão que não muda nada (o Continuar, o Baixar com a janela parada) ou pela tecla
+   voltar; nunca um botão de comprar, pagar ou concluir.
+5. **O site pôs coisas novas no meio da lista.** O site do curso pôs aulas novas no meio da lista, e o número das
+   seguintes mudou (12/12). **Regra:** marcar cada item pelo que ele é (o nome, o módulo), nunca só pela posição, e
+   reler a lista antes de seguir.
+6. **A página ficou em branco depois de horas parada.** O Chrome abriu na página de Nova guia, sem a barra de endereço
+   (30/11). **Regra:** conferir onde o app está antes de cada passo (a tela da frente), e não supor que ele ficou
+   onde estava.
+9. **A Shopee passou a confirmar o Salvar do produto da vitrine.** Na vez da vitrine de 19/12, às 08:07, o Salvar do
+   formulário Editar Informações do Produto abriu a janela "Salvar Informações do Produto" (as mudanças valem para
+   todos os produtos relacionados), com o Cancelar e o Salvar dela. O robô esperava a lista dos produtos, que não
+   voltou, e a vez parou. Resolvido tocando no Salvar da janela, o da mesma linha do Cancelar
+   (`vitrine_shopee_video.salvar_da_janela`); o Salvar da barra de baixo continua na leitura da tela, atrás da janela,
+   e nunca é o tocado. **Regra:** depois de um botão que salva ou envia, conferir se veio uma janela de confirmação
+   antes de esperar a tela seguinte; com dois botões do mesmo nome na tela, o certo é o de dentro da janela, achado
+   pelo outro botão dela.
+
+## O que deu certo e vale repetir
+
+7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando
+   o app mudou o desenho das telas. **Regra:** rótulo exato primeiro; ponto fixo da tela só quando não há texto, e
+   com a tela conferida antes e depois do toque (o caso guarda as duas).
+8. **Só gerar com o custo conferido na tela.** No Flow, o Gerar só é tocado com "0 créditos de IA" ou o modelo e o
+   saldo conferidos na tela. **Regra:** todo botão que gasta (crédito, dinheiro) só com o valor lido na tela logo
+   antes, e o print vai ao caso.

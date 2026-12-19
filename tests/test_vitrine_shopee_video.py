@@ -279,6 +279,19 @@ def test_a_lixeira_so_confirma_com_o_cancelar_junto():
     assert vv.botao_de_excluir(com)["caixa"] == (663, 1459, 841, 1512)
 
 
+def test_o_salvar_da_janela_de_confirmacao_e_o_da_linha_do_cancelar_nunca_o_da_barra():
+    barra = _botao("Salvar", (0, 2221, 1080, 2394), (485, 2280, 595, 2333))
+    sem = robo.ps.elementos(_tela(_no("Nome do Produto", (34, 634, 310, 676)), barra))
+    com = robo.ps.elementos(_tela(_no("Nome do Produto", (34, 634, 310, 676)), barra,
+                                  _no("Salvar Informações do Produto", (148, 1024, 934, 1077)),
+                                  _no("Cancelar", (240, 1334, 395, 1387)), _no("Salvar", (709, 1334, 819, 1387))))
+    assert vv.salvar_da_janela(sem) is None
+    assert vv.salvar_da_janela(com)["caixa"] == (709, 1334, 819, 1387)
+    # Sem o título, não é a janela (o Cancelar e o Salvar de outra tela não contam).
+    outra = robo.ps.elementos(_tela(_no("Cancelar", (240, 1334, 395, 1387)), _no("Salvar", (709, 1334, 819, 1387))))
+    assert vv.salvar_da_janela(outra) is None
+
+
 # --- A vez inteira, num celular de mentira ---
 
 ANUNCIOS = {"https://shopee.com.br/product/9/101": "Luminária de Mesa LED Recarregável Touch 3 Cores",
@@ -303,16 +316,18 @@ class AppDaVitrine:
     A vitrine como o app responde (mapeada no Motorola em 17/12/2026): o Gerenciamento de Produtos com as abas, a folha
     do Adicionar Produto, a do link (o Adicionar à Vitrine embaixo do teclado), o formulário do produto, o Escolher o
     Grupo e a janela Novo Nome do Grupo, que não fecha com a tecla voltar. depois: o que o Adicionar à Vitrine abre
-    ("lista" ou "formulario"); novo_marcado: a categoria criada já vem marcada.
+    ("lista" ou "formulario"); novo_marcado: a categoria criada já vem marcada; confirmar_o_salvar: o Salvar do
+    formulário abre a janela Salvar Informações do Produto (Motorola, 19/12/2026), e só o Salvar dela salva.
     """
 
     def __init__(self, produtos=(), categorias=(".. Pet Shop", ".. Livros"), depois="lista", novo_marcado=False,
-                 folha=True):
+                 folha=True, confirmar_o_salvar=False):
         self.produtos = [dict(p, categorias=set(p.get("categorias") or ())) for p in produtos]
         self.categorias = list(categorias)
         self.estado, self.depois, self.novo_marcado, self.folha = "vitrine", depois, novo_marcado, folha
         self.teclado, self.foco, self.escrito, self.editando = False, None, {}, None
         self.marcadas, self.toques, self.voltas, self.mudou = set(), [], 0, False
+        self.confirmar_o_salvar = confirmar_o_salvar
 
     # O que o robô vê.
     def dump_hierarchy(self):
@@ -345,9 +360,16 @@ class AppDaVitrine:
                          _no(self.escrito.get("folha", ANUNCIOS.get(self.escrito.get("link"), "?")),
                              (53, 1959, 1028, 2049), classe="EditText", clicavel=True),
                          _no("R$18,99", (179, 2090, 297, 2133)), botao, teclado)
-        if estado == "formulario":
+        if estado in ("formulario", "confirmar"):
             produto = self.produtos[self.editando]
             nomes = ", ".join(c for c in self.categorias if c in produto["categorias"]) or "Selecionar o(s) Grupo(s)"
+            # A janela por cima do formulário, como no print de 19/12/2026 (o formulário segue na leitura da tela).
+            janela = (_no(caixa=(0, 0, 1080, 2400), classe="View", clicavel=True)
+                      + _no("Salvar Informações do Produto", (148, 1024, 934, 1077))
+                      + _no("Deseja salvar as alterações? Suas mudanças serão aplicadas globalmente a todos os "
+                            "produtos relacionados.", (148, 1119, 934, 1245))
+                      + _botao("Cancelar", (95, 1296, 540, 1422), (240, 1334, 395, 1387))
+                      + _botao("Salvar", (540, 1296, 985, 1422), (709, 1334, 819, 1387))) if estado == "confirmar" else ""
             return _tela(_no("Editar Informações do Produto", (126, 158, 847, 221)),
                          _no("Nome do Produto", (34, 634, 310, 676)),
                          _no(self.escrito.get("nome", produto["nome"]), (34, 697, 1046, 789), classe="EditText",
@@ -355,7 +377,7 @@ class AppDaVitrine:
                          _no(caixa=(0, 851, 1080, 987), classe="ViewGroup", clicavel=True,
                              filhos=_no("Categoria", (34, 898, 184, 940)) + _no(nomes, (184, 898, 1014, 940))),
                          _no("URL do Link", (34, 1035, 217, 1077)), _no("Exibir", (34, 1171, 121, 1213)),
-                         _botao("Salvar", (0, 2221, 1080, 2394), (485, 2280, 595, 2333)), teclado)
+                         _botao("Salvar", (0, 2221, 1080, 2394), (485, 2280, 595, 2333)), teclado, janela)
         grupo = _tela(_no("Escolher o Grupo", (130, 150, 1017, 245)),
                       _botao("Adicionar Novo", (813, 151, 1049, 253), (813, 155, 1049, 250)),
                       _linhas_do_grupo(self.categorias, self.marcadas),
@@ -388,7 +410,7 @@ class AppDaVitrine:
         self.voltas += 1
         if self.teclado:
             self.teclado = False
-        elif self.estado == "grupo":
+        elif self.estado in ("grupo", "confirmar"):
             self.estado = "formulario"
         elif self.estado == "formulario":
             # Sai sem salvar.
@@ -437,7 +459,13 @@ class AppDaVitrine:
             self.teclado, self.foco = True, "nome"
         elif estado == "formulario" and not self.teclado and dentro(0, 851, 1080, 987):
             self.estado, self.marcadas = "grupo", set(self.produtos[self.editando]["categorias"])
-        elif estado == "formulario" and not self.teclado and dentro(0, 2221, 1080, 2394) and self.mudou:
+        elif estado == "formulario" and not self.teclado and dentro(0, 2221, 1080, 2394) and self.mudou \
+                and self.confirmar_o_salvar:
+            self.estado = "confirmar"
+        elif estado == "confirmar" and dentro(95, 1296, 540, 1422):
+            self.estado = "formulario"
+        elif (estado == "formulario" and not self.teclado and dentro(0, 2221, 1080, 2394) and self.mudou) or (
+                estado == "confirmar" and dentro(540, 1296, 985, 1422)):
             # O Salvar fica cinza, sem resposta, até uma mudança no formulário (Motorola, 17/12/2026, 19:20).
             produto = self.produtos[self.editando]
             produto["nome"] = self.escrito.get("nome", produto["nome"])
@@ -520,6 +548,19 @@ def test_o_produto_postado_entra_pelo_link_com_o_nome_curto_e_a_categoria_da_ia(
     assert detalhe.startswith("2 entrou(aram) (1 de post do robô, 1 de mais vendidos); 0 saiu(íram)")
     # As primeiras vezes guardam as telas para o Claude conferir o caminho.
     assert casos and all(motivo.startswith("vitrine: ") for motivo in casos)
+
+
+def test_a_janela_de_confirmacao_do_salvar_e_confirmada_e_a_vez_segue(vez, casos):
+    # Motorola, 19/12/2026, 08:07: depois do Salvar do formulário, a janela Salvar Informações do Produto; sem o Salvar
+    # dela, a vez parava com "depois do Salvar, a lista dos produtos não voltou".
+    vez([LUMINARIA], {LUMINARIA["anuncio"]: ([".. Pet Shop"], "")})
+    app = AppDaVitrine(depois="formulario", confirmar_o_salvar=True)
+    assert robo.atualizar_a_vitrine(app, momento("2026-12-19 08:00")) == (1, 0)
+    assert app.produtos == [{"nome": LUMINARIA["nome"], "categorias": {".. Pet Shop"}}]
+    assert app.estado == "produtos" and robo.MOTIVO_DO_SALVAR not in casos
+    # O Salvar tocado na janela foi o dela, na linha do Cancelar, nunca o Cancelar.
+    assert any(estado == "confirmar" and 540 <= x <= 985 and 1296 <= y <= 1422 for estado, x, y in app.toques)
+    assert not any(estado == "confirmar" and x < 540 for estado, x, y in app.toques)
 
 
 def test_o_formulario_que_abre_direto_do_adicionar_e_preenchido_sem_o_lapis(vez):

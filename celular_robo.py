@@ -2169,6 +2169,45 @@ def guardar_marcos_do_celular(agora=None):
     return len(juntos)
 
 
+# As versões dos apps que o robô usa no celular, lidas a cada rodada e anotadas no registro só quando mudam, com a de
+# antes (pedido do Rafael de 19/12/2026: aprender com cada passo no celular, também com o app que se atualizou e mudou
+# um botão de lugar): a falha que começa logo depois de uma atualização fica ligada a ela, e o Claude escreve a lição
+# no licoes_celular.md. O Chrome tem a mesma anotação na vez do curso (cursos_robo.anotar_a_versao_do_chrome). O
+# Flow é o pacote do flow_shopee_video (o teste confere). DECISOES.md, Trabalho com o Claude.
+PROCESSO_DAS_VERSOES = "celular: versão dos apps"
+APPS_ACOMPANHADOS = {"Shopee": av.PACOTE_SHOPEE, "Flow": "com.google.android.apps.labs.whisk"}
+VERSAO_DO_APP = re.compile(r"[0-9][0-9A-Za-z._-]{0,39}")
+
+
+def anotar_as_versoes_dos_apps(d, agora=None):
+    """
+    Lê no celular a versão de cada app de APPS_ACOMPANHADOS (o versionName, casos_robo.versao_do_app, só lendo) e a
+    guarda na chave do celular; a 1ª lida e cada mudança vão ao registro, com a de antes. Devolve {app: versão} dos
+    que mudaram ({} sem mudança ou sem a leitura).
+    """
+    import casos_robo   # aqui dentro: só esta leitura usa
+    lidas = {}
+    for nome, pacote in APPS_ACOMPANHADOS.items():
+        versao = casos_robo.versao_do_app(d, pacote)
+        if versao and VERSAO_DO_APP.fullmatch(versao):
+            lidas[nome] = versao
+    if not lidas:
+        return {}
+
+    def guardar(valor):
+        guardadas = valor.setdefault("versoes_dos_apps", {})
+        mudou = {nome: [guardadas.get(nome), versao] for nome, versao in lidas.items()
+                 if guardadas.get(nome) != versao}
+        guardadas.update(lidas)
+        return mudou
+    mudou = db.atualizar_config(CHAVE, guardar) or {}
+    for nome, (antes, versao) in mudou.items():
+        registro_processos.registrar("shopee_video", PROCESSO_DAS_VERSOES, "atualizado" if antes else "versão lida",
+                                     f"{nome}: {antes} para {versao}" if antes else f"{nome}: {versao}", ok=True,
+                                     agora=agora)
+    return {nome: versao for nome, (_antes, versao) in mudou.items()}
+
+
 def interpretar_motivo_da_tela_apagada(energia_do_android):
     """Do "dumpsys power": por que a tela apagou pela última vez, em palavras fixas; None sem o motivo."""
     achado = MOTIVO_DA_TELA_APAGADA.search(energia_do_android or "")
