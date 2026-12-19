@@ -504,7 +504,6 @@ def no_formulario(lista):
 # Salvar dela. O robô a confirma pelo Salvar da mesma linha do Cancelar, nunca pelo da barra de baixo, que fica
 # atrás da janela (licoes_celular.md).
 TITULO_DA_JANELA_DE_SALVAR = "Salvar Informações do Produto"
-CANCELAR = "Cancelar"
 
 
 def salvar_da_janela(lista):
