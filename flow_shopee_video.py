@@ -4600,8 +4600,9 @@ def teste(sem_gerar=False):
 
 # Os vídeos do Flow que ficam no servidor (a última amostra e os do teste) vão também ao Claude, num caso do casos_robo
 # (o casos_robo.yml leva cifrado), para ele editar com a skill de edição do curso e mandar ao Rafael ao lado da edição
-# de hoje (pedido do Rafael de 19/12/2026: "o flow faz o vídeo e a skill edita"). Os mais novos, até
-# VIDEOS_PARA_O_CLAUDE, com a foto do anúncio e, do da amostra, o nome do produto e a fala do locutor.
+# de hoje (pedido do Rafael de 19/12/2026: "o flow faz o vídeo e a skill edita", e P419 1). Os mais novos, até
+# VIDEOS_PARA_O_CLAUDE, com a foto do anúncio e, do da amostra, o nome do produto, a fala do locutor e a edição de
+# hoje do robô no mesmo vídeo.
 VIDEOS_PARA_O_CLAUDE = 3
 
 
@@ -4621,10 +4622,23 @@ def videos_para_o_claude(maximo=VIDEOS_PARA_O_CLAUDE):
     for nome in nomes + [nome for nome in ("amostra.jpg",) if os.path.isfile(os.path.join(PASTA, nome))]:
         shutil.copy(os.path.join(PASTA, nome), pasta)
     atual = (db.ler_config(CHAVE, {}) or {}).get("amostra") or {}
-    if os.path.basename(str(atual.get("arquivo") or "")) in nomes:
+    nome_do_video = os.path.basename(str(atual.get("arquivo") or ""))
+    if nome_do_video in nomes:
+        info = {chave: atual.get(chave) for chave in ("numero", "nome", "fala", "formato", "modelo")}
+        foto = os.path.join(PASTA, "amostra.jpg")
+        if os.path.isfile(foto):
+            # A edição de hoje do robô no mesmo vídeo (o Editor 2, com o Rótulo de IA, como no rascunho do vídeo de IA):
+            # as amostras da skill vão ao Rafael lado a lado com ela (P419 1).
+            import edicao_video   # aqui dentro: só esta amostra edita
+            try:
+                motivo, como, _detalhe = edicao_video.editar_para_postar(
+                    os.path.join(PASTA, nome_do_video), foto, os.path.join(pasta, "amostra_edicao_de_hoje.mp4"),
+                    atual.get("nome") or "", rotulo_de_ia=True)
+                info["edicao_de_hoje"] = motivo or como
+            except Exception as e:
+                info["edicao_de_hoje"] = f"erro ({type(e).__name__})"
         with open(os.path.join(pasta, "amostra.json"), "w", encoding="utf-8") as f:
-            json.dump({chave: atual.get(chave) for chave in ("numero", "nome", "fala", "formato", "modelo")},
-                      f, ensure_ascii=False, indent=1)
+            json.dump(info, f, ensure_ascii=False, indent=1)
     return len(nomes)
 
 

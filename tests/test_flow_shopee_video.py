@@ -3780,16 +3780,50 @@ def test_videos_para_o_claude_vao_aos_casos_os_mais_novos_com_a_foto_e_o_produto
     (pasta / "notas.txt").write_text("fora")
     db.salvar_config(flow.CHAVE, {"amostra": {"arquivo": str(pasta / "amostra.mp4"), "numero": 14,
                                               "nome": "Mini processador", "fala": "um toque", "item": 9}})
+    import edicao_video
+    chamadas = []
+
+    def editar(video, foto, destino, produto="", **opcoes):
+        chamadas.append((os.path.basename(video), os.path.basename(foto), produto, opcoes))
+        open(destino, "wb").write(b"editado")
+        return "", "com legendas", ""
+
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar)
 
     assert flow.videos_para_o_claude(maximo=3) == 3
 
     casos = os.listdir(tmp_path / "casos")
     assert len(casos) == 1
     guardados = set(os.listdir(tmp_path / "casos" / casos[0]))
-    assert {"amostra.mp4", "teste_1.mp4", "teste_2.mp4", "amostra.jpg", "amostra.json", "caso.json"} <= guardados
+    assert {"amostra.mp4", "teste_1.mp4", "teste_2.mp4", "amostra.jpg", "amostra.json", "caso.json",
+            "amostra_edicao_de_hoje.mp4"} <= guardados
     assert "velho.mp4" not in guardados and "notas.txt" not in guardados
     info = json.load(open(tmp_path / "casos" / casos[0] / "amostra.json", encoding="utf-8"))
-    assert info == {"numero": 14, "nome": "Mini processador", "fala": "um toque", "formato": None, "modelo": None}
+    assert info == {"numero": 14, "nome": "Mini processador", "fala": "um toque", "formato": None, "modelo": None,
+                    "edicao_de_hoje": "com legendas"}
+    # A edição de hoje é a do vídeo de IA no rascunho: o Editor 2 no vídeo da amostra, com a foto e o Rótulo de IA.
+    assert chamadas == [("amostra.mp4", "amostra.jpg", "Mini processador", {"rotulo_de_ia": True})]
+
+
+def test_videos_para_o_claude_com_a_edicao_de_hoje_que_falha_guarda_so_o_erro(bm, monkeypatch, tmp_path):
+    import casos_robo
+    import edicao_video
+    pasta = tmp_path / "flow"
+    pasta.mkdir()
+    monkeypatch.setattr(flow, "PASTA", str(pasta))
+    monkeypatch.setattr(casos_robo, "PASTA", str(tmp_path / "casos"))
+    (pasta / "amostra.mp4").write_bytes(b"video")
+    (pasta / "amostra.jpg").write_bytes(b"foto")
+    db.salvar_config(flow.CHAVE, {"amostra": {"arquivo": str(pasta / "amostra.mp4"), "nome": "Copo"}})
+
+    def editar(*_args, **_opcoes):
+        raise RuntimeError("sem a IA")
+
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar)
+    assert flow.videos_para_o_claude() == 1
+    caso = tmp_path / "casos" / os.listdir(tmp_path / "casos")[0]
+    assert json.load(open(caso / "amostra.json", encoding="utf-8"))["edicao_de_hoje"] == "erro (RuntimeError)"
+    assert (caso / "amostra.mp4").exists() and not (caso / "amostra_edicao_de_hoje.mp4").exists()
 
 
 def test_videos_para_o_claude_sem_video_nao_guarda_caso(bm, monkeypatch, tmp_path, capsys):
