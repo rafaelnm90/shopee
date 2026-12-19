@@ -92,6 +92,12 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    desligado e o celular mudo, e esperando o player já gravando (`escrever_o_video`, o `antes_do_gravador` do
    `gravar_a_aula`). **Regra:** o gravador só liga com a aula ou o vídeo na frente; a barra em edição, outro app ou
    uma tela da conta ficam antes dele.
+19. **O título de duas linhas encostou na linha de cima.** Às 19:59 e às 20:01 de 19/12, a última aula da mentoria
+   abriu certinha, mas o robô a deu como outra aula: o título dela, em duas linhas, começa 6 px acima do fim da linha
+   "Módulo • Conteúdo N", e a régua (até 5 px) pulou o título e leu a data de publicação no lugar dele. Resolvido
+   lendo o título a partir do meio da linha de cima (`conteudo_na_tela`). **Regra:** a ordem das linhas de uma página
+   vai pelo meio de cada caixa, nunca pelas bordas com uma folga fixa: o texto que quebra em mais linhas muda as
+   bordas uns pixels.
 
 ## O que deu certo e vale repetir
 

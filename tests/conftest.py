@@ -143,9 +143,14 @@ def celular_na_pasta_do_teste(tmp_path, monkeypatch):
     import celular_robo
     import cursos_robo
     import edicao_claude
+    import flow_shopee_video
     import pedidos_do_canal
     import robo_shopee_video
     monkeypatch.setattr(celular_robo, "ARQUIVO_TRAVA", str(tmp_path / "celular.trava"))
+    # As gravações das aulas que esperam o ajudante e os arquivos do Flow (a foto da produção) também: os testes que
+    # não trocavam essas pastas escreviam na casa de quem roda.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(tmp_path / "aulas_brutas"))
+    monkeypatch.setattr(flow_shopee_video, "PASTA", str(tmp_path / "flow"))
     monkeypatch.setattr(edicao_claude, "PASTA", str(tmp_path / "para_o_claude"))
     monkeypatch.setattr(edicao_claude, "PASTA_DOS_EDITADOS", str(tmp_path / "editados"))
     monkeypatch.setattr(robo_shopee_video, "PASTA_RASCUNHOS", str(tmp_path / "rascunhos"))

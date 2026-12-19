@@ -6781,6 +6781,30 @@ def test_a_conferencia_pelo_workflow_marca_as_vistas_e_manda_refazer(bm, capsys)
     assert "tr -dc '0-9:;,-'" in workflow and "servidor \"$PEDIDO '$NUMEROS'\"" in workflow
 
 
+def test_a_gravada_que_espera_a_leitura_do_ajudante_nao_vai_ao_refazer(bm, monkeypatch, tmp_path, capsys):
+    # Em 19/12/2026, a aula 3 da mentoria, gravada às 19:58 e na fila do ajudante atrás da 2, saía como gravada sem a
+    # pasta e ia ao refazer: a gravação boa seria jogada fora. A que espera o ajudante sai à parte, fora do refazer.
+    import json
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(tmp_path / "brutas"))
+    _lista_no_mapa(5)
+    cursos_robo.anotar_a_aula_gravada(5, 1, _br("2026-12-06 13:00"))
+    brutas = tmp_path / "brutas"
+    brutas.mkdir()
+    (brutas / "20261206-130000-c05-a001.mkv").write_bytes(b"gravado")
+    (brutas / "20261206-130000-c05-a001.mkv.json").write_text(json.dumps({"posicao": 5, "numero": 1, "fim": ""}),
+                                                              encoding="utf-8")
+    feito = cursos_robo.checar_as_gravacoes("2026-12-05")
+    assert feito["sem_pasta"] == [] and feito["no_ajudante"] == [(5, 1, "2026-12-06 13:00:00")]
+    assert cursos_robo.main(["aulas", "checar", "2026-12-05"]) == 0
+    saida = capsys.readouterr().out
+    assert "Esperando a leitura do ajudante no servidor: curso 5, aula 1 (gravada 06/12 13:00)" in saida
+    assert "Para refazer pelo cursos_robo.yml" not in saida
+    # Lida e sumida da fila sem a pasta (a leitura que falhou), aí sim vai ao refazer.
+    os.remove(brutas / "20261206-130000-c05-a001.mkv.json")
+    assert cursos_robo.checar_as_gravacoes("2026-12-05")["sem_pasta"] == [(5, 1, "2026-12-06 13:00:00")]
+
+
 def test_a_conferencia_das_gravacoes_aponta_o_que_refazer_e_o_que_olhar(bm, monkeypatch, tmp_path, capsys):
     # Pedido do Rafael (10/12/2026): na volta do Claude depois de o crédito acabar, as aulas gravadas nesse meio são
     # conferidas pelos números, e a que não serve volta para a noite gravar de novo (o refazer).

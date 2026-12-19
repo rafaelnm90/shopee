@@ -111,6 +111,22 @@ COMPRAS = _xml([
 
 # --- A leitura das telas ---
 
+def test_o_titulo_de_duas_linhas_que_encosta_na_linha_do_conteudo_e_o_da_aula():
+    # Em 19/12/2026, a última aula da mentoria não abriu duas vezes: o título de duas linhas começa 6 px acima do fim da
+    # linha "Módulo • Conteúdo 4", a régua pulava o título e lia a data de publicação como o nome da aula.
+    pagina = _xml([
+        PAGINA, BARRA,
+        _no("Image", (0, 456, 1080, 1023), descricao="Encontro da turma parte dois"),
+        _no("TextView", (42, 1188, 1039, 1246), "Módulo um • Conteúdo 4"),
+        _no("TextView", (42, 1240, 1039, 1414), "Encontro da turma parte dois"),
+        _no("TextView", (42, 1450, 1039, 1506), "Publicado em 21 out. 2026"),
+        _no("View", (42, 1734, 1039, 1834), descricao="Conteúdo anterior", clicavel=True),
+    ])
+    assert nova.conteudo_na_tela(pagina) == {"modulo": "Módulo um", "numero": 4,
+                                             "titulo": "Encontro da turma parte dois"}
+    assert nova.aula_na_tela(pagina, {"nome": "Encontro da turma parte dois", "modulo": "Módulo um"})
+
+
 def test_o_player_deitado_tem_o_play_a_tela_cheia_e_a_duracao_pelo_lugar():
     assert nova.conteudo_na_tela(PLAYER_DEITADO) == {"modulo": "Módulo um", "numero": 1,
                                                        "titulo": "Aula de boas-vindas"}

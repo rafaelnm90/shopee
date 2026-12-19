@@ -168,14 +168,17 @@ def produtos_na_tela(xml):
 def conteudo_na_tela(xml):
     """
     A aula aberta no player: {"modulo", "numero", "titulo"}, pela linha "Módulo • Conteúdo N" e o título logo abaixo
-    dela; None fora da página de uma aula.
+    dela; None fora da página de uma aula. O título começa abaixo do meio da linha do conteúdo: o de duas linhas encosta
+    nela uns pixels (6 px na última aula da mentoria, em 19/12/2026), e a régua pela borda de baixo pulava o título e
+    lia a data de publicação no lugar dele.
     """
     nos = cursos_robo._nos(xml)
     for i, no in enumerate(nos):
         achado = CONTEUDO.fullmatch(" ".join(no["texto"].split()))
         if not achado:
             continue
-        abaixo = [outro for outro in nos[i + 1:] if outro["texto"].strip() and outro["caixa"][1] >= no["caixa"][3] - 5]
+        meio = (no["caixa"][1] + no["caixa"][3]) / 2
+        abaixo = [outro for outro in nos[i + 1:] if outro["texto"].strip() and outro["caixa"][1] >= meio]
         titulo = abaixo[0]["texto"].strip() if abaixo else ""
         return {"modulo": achado["modulo"].strip(), "numero": int(achado["numero"]), "titulo": titulo}
     return None
