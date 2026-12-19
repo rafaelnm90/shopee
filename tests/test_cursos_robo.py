@@ -9457,19 +9457,26 @@ def test_o_som_do_video_liga_so_pelo_aviso_de_som():
 
 
 def test_o_video_abre_pelo_endereco_com_o_comeco_e_espera_o_player(monkeypatch):
-    escritos = []
+    escritos, calados = [], []
+    monkeypatch.setattr(cursos_robo, "calar_o_celular", lambda d: (calados.append(d), (0, 15))[1])
     monkeypatch.setattr(cursos_robo, "escrever_o_endereco",
                         lambda d, endereco, pausa: (escritos.append(endereco), (True, "", ""))[1])
     telas = iter(["<hierarchy/>", TELA_DO_YOUTUBE])
     celular = type("Celular", (), {"dump_hierarchy": lambda self: next(telas)})()
     assert cursos_robo.abrir_o_video(celular, "https://youtu.be/abcdefghijk", lambda s: None) == (
         cursos_robo.COM_VIDEO, "")
-    assert escritos == ["https://youtu.be/abcdefghijk?t=1s"]
+    assert escritos == ["https://youtu.be/abcdefghijk?t=1s"] and calados == [celular]
     vazio = type("Celular", (), {"dump_hierarchy": lambda self: "<hierarchy/>"})()
     assert cursos_robo.abrir_o_video(vazio, "https://youtu.be/abcdefghijk", lambda s: None) == (
         None, cursos_robo.SEM_O_PLAYER_DO_YOUTUBE)
     monkeypatch.setattr(cursos_robo, "escrever_o_endereco", lambda d, endereco, pausa: (False, "sem a barra", ""))
     assert cursos_robo.abrir_o_video(vazio, "https://youtu.be/abcdefghijk", lambda s: None) == (None, "sem a barra")
+    # O vídeo começa sozinho: sem o celular mudo, nada é escrito.
+    escritos.clear()
+    monkeypatch.setattr(cursos_robo, "calar_o_celular", lambda d: None)
+    assert cursos_robo.abrir_o_video(vazio, "https://youtu.be/abcdefghijk", lambda s: None) == (
+        None, cursos_robo.SEM_O_VOLUME)
+    assert escritos == []
 
 
 def test_o_olho_do_youtube_ve_o_short_em_laco_e_o_video_seguinte():
@@ -9515,18 +9522,51 @@ def test_gravar_o_video_liga_as_pecas_do_youtube(monkeypatch):
     pedidos = {}
 
     def gravar(d, alvo, destino, ir_para_a_aula, tocar, **opcoes):
-        pedidos.update(opcoes, aberto=ir_para_a_aula(d), tocou=tocar(d))
+        pedidos.update(opcoes, antes=opcoes["antes_do_gravador"](d), aberto=ir_para_a_aula(d), tocou=tocar(d))
         return True, True, "o vídeo parou"
     monkeypatch.setattr(cursos_robo, "gravar_a_aula", gravar)
-    monkeypatch.setattr(cursos_robo, "abrir_o_video", lambda d, endereco, pausa: (cursos_robo.COM_VIDEO, endereco))
+    monkeypatch.setattr(cursos_robo, "escrever_o_video", lambda d, endereco, pausa: (True, endereco))
+    monkeypatch.setattr(cursos_robo, "esperar_o_player", lambda d, pausa: (cursos_robo.COM_VIDEO, ""))
     monkeypatch.setattr(cursos_robo, "ligar_o_som", lambda d, pausa: True)
     assert cursos_robo.gravar_o_video(object(), "celular:5555", "video.mkv", "https://youtu.be/abcdefghijk",
                                       pausa=lambda s: None) == (True, True, "o vídeo parou")
-    assert pedidos["aberto"] == (cursos_robo.COM_VIDEO, "https://youtu.be/abcdefghijk") and pedidos["tocou"]
+    # O endereço vai antes de o gravador ligar, e o player é esperado já gravando (19/12).
+    assert pedidos["antes"] == (True, "https://youtu.be/abcdefghijk")
+    assert pedidos["aberto"] == (cursos_robo.COM_VIDEO, "") and pedidos["tocou"]
     assert pedidos["olho_do_video"] is cursos_robo.OlhoNoYoutube
     assert pedidos["caixa_do_video"] is cursos_robo.caixa_do_youtube and pedidos["duracao"] is None
     # Só o aviso de som: sem a tela cheia, sem o Reiniciar e sem a conferência da página do curso.
     assert not {"deitar", "endireitar", "reiniciar", "na_aula_certa"} & set(pedidos)
+
+
+def test_o_passo_de_antes_do_gravador_roda_com_ele_desligado(bm, tmp_path, monkeypatch):
+    # 19/12: o gravador ligava antes da barra de endereço, e o começo da gravação do 1º vídeo do YouTube levou ao
+    # Claude a tela do app que estava na frente e as sugestões da barra do Chrome. O passo de antes do gravador (o
+    # endereço escrito) roda com ele desligado, e o player é esperado já gravando.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=60, volume=2)
+    original = cursos_robo.GravacaoEmFundo
+
+    def gravacao(*args, **opcoes):
+        celular.eventos.append("gravador ligou")
+        return original(*args, **opcoes)
+    monkeypatch.setattr(cursos_robo, "GravacaoEmFundo", gravacao)
+
+    def escrever(d):
+        celular.eventos.append("endereço escrito")
+        return True, ""
+    feito, destino, _gravadores = _gravar_a_aula(celular, tmp_path, tempo, antes_do_gravador=escrever)
+    assert feito == (True, True, "o vídeo parou")
+    assert celular.eventos == ["endereço escrito", "gravador ligou", "volume 8", "abriu gravando", "play", "volume 2",
+                               "gravador parou"]
+    assert os.path.exists(destino)
+    # Sem o endereço escrito, o gravador nem liga, e a aula não abriu.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=60, volume=2)
+    feito, destino, gravadores = _gravar_a_aula(celular, tmp_path, tempo,
+                                                antes_do_gravador=lambda d: (False, "sem a barra"))
+    assert feito == (False, False, "a aula não abriu (sem a barra)")
+    assert celular.eventos == [] and gravadores == []
 
 
 def test_a_vez_grava_os_videos_do_youtube_antes_da_aula_seguinte(noite_do_curso, monkeypatch):

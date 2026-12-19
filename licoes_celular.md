@@ -86,6 +86,13 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    perfil é achado pelo formato e pelo lugar (no cabeçalho, à direita), e a página é aberta de novo pelo endereço
    quando o cabeçalho não está à vista.
 
+18. **O gravador ligou antes da barra de endereço.** Na gravação do 1º vídeo do YouTube que as aulas recomendam (19/12,
+   às 10:55), o gravador ligou antes de o endereço ser escrito, e os primeiros 17 s mostraram o app que estava na
+   frente e as sugestões que o Chrome abre com a barra em edição. Resolvido escrevendo o endereço com o gravador
+   desligado e o celular mudo, e esperando o player já gravando (`escrever_o_video`, o `antes_do_gravador` do
+   `gravar_a_aula`). **Regra:** o gravador só liga com a aula ou o vídeo na frente; a barra em edição, outro app ou
+   uma tela da conta ficam antes dele.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando
