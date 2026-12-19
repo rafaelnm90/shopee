@@ -9247,3 +9247,87 @@ def test_sem_o_proximo_ou_na_1a_aula_a_de_antes_nao_esta_na_tela(monkeypatch):
     assert not cursos_robo.a_de_antes_na_tela(sem_o_proximo, 2, 6, lambda segundos: None)
     assert not cursos_robo.a_de_antes_na_tela(_CelularNaAula(_tela_de_uma_aula("Abertura", "Tarefa")), 2, 1,
                                               lambda segundos: None)
+
+
+# --- Os vídeos do YouTube que as aulas recomendam (P349 1 e P350 1) ---
+
+def _listas_para_os_videos():
+    """Os cursos 3 e 1 com a lista das aulas no mapa (30 aulas cada), como os que recomendam os vídeos."""
+    for posicao in (3, 1):
+        cursos_robo.guardar_a_lista(posicao, [{"modulo": "Módulo", "nome": f"Aula {numero}", "segundos": 60}
+                                              for numero in range(1, 31)])
+
+
+def _lista_cifrada(chave, videos):
+    from cryptography.fernet import Fernet
+    return Fernet(chave).encrypt(json.dumps({"videos": videos}).encode()).decode()
+
+
+def test_os_videos_do_youtube_guardados_cifrados_e_conferidos(bm):
+    from cryptography.fernet import Fernet
+    _listas_para_os_videos()
+    chave = Fernet.generate_key()
+    videos = [{"endereco": "https://youtu.be/abcdefghijk", "aulas": ["3:23", "3:25", "1:27"]},
+              {"endereco": "https://www.youtube.com/shorts/ABCDEFGHIJK", "aulas": ["1:13"]}]
+    assert cursos_robo.guardar_os_videos(_lista_cifrada(chave, videos), chave) == 2
+    assert [video["aulas"] for video in cursos_robo.videos_recomendados()] == [["3:23", "3:25", "1:27"], ["1:13"]]
+    # A lista mandada de novo fica com o que a vez já anotou do mesmo vídeo.
+    def gravado(valor):
+        valor["videos"][0]["gravado_em"] = "2026-12-19 10:00:00"
+    db = cursos_robo.db
+    db.atualizar_config(cursos_robo.CHAVE_DOS_VIDEOS, gravado)
+    assert cursos_robo.guardar_os_videos(_lista_cifrada(chave, videos[:1]), chave) == 1
+    assert cursos_robo.videos_recomendados()[0]["gravado_em"] == "2026-12-19 10:00:00"
+    # O que não vale fica de fora, com o porquê fixo, e a lista de antes não muda.
+    for errados, porque in [
+            ([{"endereco": "https://exemplo.com/video", "aulas": ["3:23"]}], "não é o de um vídeo do YouTube"),
+            ([{"endereco": "https://youtu.be/abcdefghijk", "aulas": ["3:20", "9:1"]}], "fora do formato"),
+            ([{"endereco": "https://youtu.be/abcdefghijk", "aulas": ["3:99"]}], "não está na lista do curso"),
+            ([{"endereco": "https://youtu.be/abcdefghijk", "aulas": []}], "sem a aula"),
+            ([videos[0], dict(videos[0])], "repetido"),
+            ([], "de 1 a")]:
+        with pytest.raises(cursos_robo.VideosRecusados, match=porque):
+            cursos_robo.guardar_os_videos(_lista_cifrada(chave, errados), chave)
+    with pytest.raises(cursos_robo.VideosRecusados, match="não abre"):
+        cursos_robo.guardar_os_videos(_lista_cifrada(Fernet.generate_key(), videos), chave)
+    assert len(cursos_robo.videos_recomendados()) == 1
+
+
+def test_comando_youtube_do_workflow_so_com_a_contagem(bm, monkeypatch, capsys):
+    from cryptography.fernet import Fernet
+    import registro_privado
+    _listas_para_os_videos()
+    chave = Fernet.generate_key()
+    monkeypatch.setattr(registro_privado, "chave", lambda: chave)
+    cifrado = _lista_cifrada(chave, [{"endereco": "https://youtu.be/abcdefghijk", "aulas": ["3:30"]}])
+    assert cursos_robo.main(["aulas", "youtube", cifrado]) == 0
+    saida = capsys.readouterr().out
+    assert saida.strip() == "1 vídeo(s) recomendado(s) guardado(s)." and "youtu" not in saida
+    assert cursos_robo.main(["aulas", "youtube", "lixo"]) == 2
+    assert capsys.readouterr().out.strip() == ("A lista dos vídeos não foi guardada: o texto não abre com a chave do "
+                                               "servidor.")
+
+
+def test_o_passo_youtube_do_explorar_abre_o_video_sem_tocar_e_guarda_a_tela(bm, monkeypatch):
+    from cryptography.fernet import Fernet
+    _listas_para_os_videos()
+    chave = Fernet.generate_key()
+    cursos_robo.guardar_os_videos(_lista_cifrada(chave, [
+        {"endereco": "https://youtu.be/abcdefghijk", "aulas": ["3:30"]},
+        {"endereco": "https://youtu.be/CwArKw5KQBg", "aulas": ["1:13"]}]), chave)
+    escritos, casos, pausas = [], [], []
+    monkeypatch.setattr(cursos_robo, "escrever_o_endereco",
+                        lambda d, endereco, pausa: (escritos.append(endereco), (True, "", ""))[1])
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, motivo, resultado, passo: casos.append(passo))
+    monkeypatch.setattr(cursos_robo, "midia_do_chrome", lambda d: {"estado": "tocando", "posicao": 7})
+    ok, texto = cursos_robo._passo_do_curso(object(), ["youtube", "2"], pausas.append)
+    assert ok and texto == "vídeo 2 aberto: vídeo do Chrome: tocando, em 7 s" and "youtu" not in texto
+    assert escritos == ["https://youtu.be/CwArKw5KQBg"] and casos == ["abrir o vídeo do YouTube"]
+    assert pausas == [cursos_robo.ESPERA_DO_VIDEO]
+    # O celular fica mudo no passo, como nas aulas (o quarto do Rafael).
+    assert cursos_robo.toca_aula("curso", "youtube:2")
+    assert cursos_robo._passo_do_curso(object(), ["youtube", "3"], pausas.append) == (
+        False, "o vídeo vai de 1 a 2 (a ordem da lista)")
+    monkeypatch.setattr(cursos_robo, "escrever_o_endereco", lambda d, endereco, pausa: (False, "sem a barra", ""))
+    assert cursos_robo._passo_do_curso(object(), ["youtube", "1"], pausas.append) == (
+        False, "o endereço do vídeo 1 não foi escrito (sem a barra)")
