@@ -35,6 +35,9 @@ name: Vídeo de IA (Shopee Vídeo)
 # "imagem-teste" faz a imagem de teste da P253 1: um personagem (o que a IA escolhe pelo produto) com o produto da última
 # amostra, no modo Imagem do Flow, sem crédito, só no privado do Rafael (com o OK dele, P260 1, o vídeo de IA do dia já
 # começa por uma imagem assim).
+# "para-o-claude" põe nos casos os vídeos do Flow mais novos do servidor (a última amostra e os do teste), com a foto do
+# anúncio, sem o celular: o casos_robo.yml os leva cifrados ao Claude, que os edita com a skill de edição do curso
+# (pedido do Rafael de 19/12/2026). O log diz só quantos.
 #
 # O repositório é público, e os logs do Actions também: o video_ia.py e o flow_shopee_video.py
 # imprimem só nomes de modelo, estados e números; o produto, o pedido e o vídeo ficam no banco
@@ -49,7 +52,7 @@ on:
                   amostra-16s-fala-inteira, amostra-16s-maos-e-voz, amostra-tv, amostra-tv-personagem,
                   amostra-tv-hoje, amostra-tv-json, personagens,
                   aprovar-personagens, imagem-teste, narracao-instalar, narracao-amostras, separacao-instalar,
-                  separacao-amostras]
+                  separacao-amostras, para-o-claude]
         default: modelos
       quais:
         description: "Só no personagens (refazer) e no aprovar-personagens: as chaves, separadas por vírgula (ex.: bonitao,vovo); vazio = as que faltam (no aprovar, as 10)"
@@ -94,6 +97,7 @@ jobs:
               personagens) venv/bin/python3 flow_shopee_video.py personagens "$QUAIS" ;;
               aprovar-personagens) venv/bin/python3 flow_shopee_video.py aprovar-personagens "$QUAIS" ;;
               imagem-teste) venv/bin/python3 flow_shopee_video.py imagem-teste ;;
+              para-o-claude) venv/bin/python3 flow_shopee_video.py para-o-claude ;;
               narracao-instalar) venv/bin/python3 narracao_shopee_video.py instalar ;;
               narracao-amostras) venv/bin/python3 narracao_shopee_video.py amostras ;;
               separacao-instalar) venv/bin/python3 separacao_shopee_video.py instalar ;;
