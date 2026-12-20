@@ -131,3 +131,21 @@ def test_comparar_a_narracao_so_entre_os_videos_sem_fala():
     assert medicao["sem"] == {"videos": 1, "lidos": 1, "idades": {1: (1, 200), 3: (0, None)}}
     assert vsv.diferenca_em_porcento(medicao, 1) == 20
     assert vsv.diferenca_em_porcento(vsv.comparar_a_narracao([]), 1) is None
+
+
+def test_a_hora_do_post_separa_a_manha_a_tarde_e_a_noite_e_conta_os_posts_por_dia():
+    # A aula 1 da mentoria em grupo do curso 21 (20/12/2026): a hora e o número de posts por dia, só medindo.
+    assert [vsv.periodo_do_post(f"2026-11-20 {hora}:30:00") for hora in ("00", "11", "12", "17", "18", "23")] == \
+        ["manhã", "manhã", "tarde", "tarde", "noite", "noite"]
+    assert vsv.periodo_do_post("") == "" and vsv.periodo_do_post(None) == ""
+    videos = [{"postado_em": "2026-11-20 09:00:00", "marca": "a", "vistas": [["2026-11-21 09:00:00", 300]]},
+              {"postado_em": "2026-11-20 15:00:00", "marca": "b", "vistas": [["2026-11-21 15:00:00", 100]]},
+              {"postado_em": "2026-11-21 20:00:00", "marca": "c", "vistas": [["2026-11-22 20:00:00", 200]]}]
+    horarios = dict(vsv.comparar_os_horarios(videos))
+    assert list(horarios) == ["manhã", "tarde", "noite"]
+    # A manhã (300) contra a mediana da tarde e da noite (150): +100%.
+    assert vsv.diferenca_em_porcento(horarios["manhã"], 1) == 100
+    assert horarios["tarde"]["com"]["videos"] == 1 and horarios["tarde"]["sem"]["videos"] == 2
+    por_dia = vsv.posts_por_dia([v["postado_em"] for v in videos], dias=3)
+    assert por_dia == {"dias": 3, "posts": 3, "media": 1.0, "minimo": 0, "maximo": 2, "dias_sem": 1}
+    assert vsv.posts_por_dia([]) is None and vsv.posts_por_dia(["sem data"]) is None

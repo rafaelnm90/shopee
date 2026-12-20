@@ -2069,3 +2069,22 @@ def test_ponto_do_celular_sem_conexao_comeca_pelo_texto_que_o_separa():
     robo_sv = {"ativo": False, "vencidos": 0, "salvos": 0, "ruins": [], "celular_fora": (6, "x", "22:33")}
     pontos = checkup.pontos_de_atencao([], {}, {}, robo_sv, {}, ("x", 1.0, 1), AGORA)
     assert any(p.startswith(checkup.CELULAR_SEM_CONEXAO) for p in pontos)
+
+
+def test_a_hora_dos_posts_so_com_contagens_e_porcento():
+    # A aula 1 da mentoria em grupo do curso 21 (20/12/2026): as visualizações de cada parte do dia contra as outras e
+    # os posts por dia, só medindo, sem mudar o robô. O log é público: só contagens e %.
+    import robo_shopee_video as robo
+    vazio = checkup._linha_dos_horarios(checkup.horarios_da_shopee_video(AGORA))
+    assert vazio.startswith("Hora dos posts (aula 1 do curso 21, só medindo) | manhã 0 post(s)")
+    assert vazio.endswith("| posts por dia: nenhum post")
+    for postado, lido, vistas in (("2026-10-20 09:00:00", "2026-10-21 09:00:00", 3000),
+                                  ("2026-10-20 15:00:00", "2026-10-21 15:00:00", 1000),
+                                  ("2026-10-21 20:00:00", "2026-10-22 20:00:00", 2000)):
+        robo.atualizar(robo.criar("v", AGORA - timedelta(days=4)), estado="postado", postado_em=postado, marca="a",
+                       vistas=[[lido, vistas]])
+    linha = checkup._linha_dos_horarios(checkup.horarios_da_shopee_video(AGORA))
+    assert "manhã 1 post(s), contra as outras: +100% com 1 dia(s), sem comparação com 3 dia(s)" in linha
+    assert "posts por dia nos 30 dias até o último: média 0,1, de 0 a 2, 28 dia(s) sem post" in linha
+    for privado in ("3000", "1000", "2000"):
+        assert privado not in linha, privado

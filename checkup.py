@@ -1821,6 +1821,54 @@ def abertura_da_shopee_video(agora=None):
     return visualizacoes_shopee_video.comparar_a_abertura(videos)
 
 
+def horarios_da_shopee_video(agora=None):
+    """
+    A medição da hora dos posts da Shopee Vídeo (a aula 1 da mentoria em grupo do curso 21, 20/12/2026, só medindo):
+    os posts do robô destes últimos dias, a comparação das visualizações de cada parte do dia contra as outras
+    (visualizacoes_shopee_video.comparar_os_horarios) e quantos posts por dia nos dias até o último post
+    (posts_por_dia). O checkup só mostra contagens e %.
+    """
+    limite = (_agora(agora) - timedelta(days=DIAS_DAS_METADES)).strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        with db.conexao() as conexao:
+            linhas = conexao.execute(
+                "SELECT postado_em, marca, vistas FROM shopee_video_rascunhos "
+                "WHERE estado = 'postado' AND postado_em >= ?", (limite,)).fetchall()
+    except sqlite3.OperationalError:
+        # Sem a tabela (o robô a cria na 1ª rodada): ainda não há post para medir.
+        linhas = []
+    videos = []
+    for postado_em, marca, vistas in linhas:
+        try:
+            vistas = json.loads(vistas or "[]")
+        except ValueError:
+            vistas = []
+        videos.append({"postado_em": postado_em, "marca": marca, "vistas": vistas})
+    return (visualizacoes_shopee_video.comparar_os_horarios(videos),
+            visualizacoes_shopee_video.posts_por_dia([v["postado_em"] for v in videos]))
+
+
+def _linha_dos_horarios(medicao):
+    """A linha da hora dos posts: cada parte do dia contra as outras, em % com cada idade, e os posts por dia."""
+    horarios, por_dia = medicao
+    partes = ["Hora dos posts (aula 1 do curso 21, só medindo)"]
+    for nome, comparacao in horarios:
+        com = comparacao["com"]
+        idades = []
+        for dias in visualizacoes_shopee_video.IDADES_DA_COMPARACAO:
+            diferenca = visualizacoes_shopee_video.diferenca_em_porcento(comparacao, dias)
+            idades.append(f"{diferenca:+d}% com {dias} dia(s)" if diferenca is not None
+                          else f"sem comparação com {dias} dia(s)")
+        partes.append(f"{nome} {com['videos']} post(s), contra as outras: " + ", ".join(idades))
+    if por_dia:
+        media = f"{por_dia['media']:.1f}".replace(".", ",")
+        partes.append(f"posts por dia nos {por_dia['dias']} dias até o último: média {media}, de "
+                      f"{por_dia['minimo']} a {por_dia['maximo']}, {por_dia['dias_sem']} dia(s) sem post")
+    else:
+        partes.append("posts por dia: nenhum post")
+    return " | ".join(partes)
+
+
 def _linha_da_abertura(medicao):
     """
     A linha da medição da frase do começo (P390 1) no checkup: só contagens, a diferença em % e o acompanhamento de
@@ -3101,6 +3149,7 @@ def main():
         print(linha)
     print(_linha_do_pedido_em_json(pedido_do_video_de_ia_da_shopee_video(agora)))
     print(_linha_da_abertura(abertura_da_shopee_video(agora)))
+    print(_linha_dos_horarios(horarios_da_shopee_video(agora)))
     for linha in _linhas_dos_lugares_da_ia(lugares_da_ia_nos_rascunhos(agora)):
         print(linha)
 
