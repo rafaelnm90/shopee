@@ -45,6 +45,25 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
     uns 50%), da miniatura (no alto, à direita) e da barra de busca (até 11%). Os lugares do app estão medidos no
     `edicao_video.py` (`VISIVEL_NO_APP`, `FIM_DA_BARRA_DE_BUSCA`, `COMECO_DO_CARTAO_DO_PRODUTO`, `CAIXA_DAS_SETINHAS`,
     `COLUNA_DOS_ICONES`); ler antes de pôr qualquer texto num vídeo da Shopee.
+25. **O corte da skill encurtou o vídeo de IA.** Na bermuda de 20/12 (19:4x), o corte das pausas tomou a música entre
+    as frases do locutor por pausa e deixou o vídeo de 8 s com 4,7 s. **Regra:** no vídeo de IA, nada é cortado: o
+    corte com `--maxgap 99`, e a transcrição do bruto copiada para a do cortado, que é o mesmo vídeo.
+26. **A fala anotada pelo Flow não era a do vídeo.** O que o Flow anotou do pedido dizia uma frase, e o locutor falou
+    outra. **Regra:** a legenda sai sempre do som do vídeo, pelas duas transcrições, nunca da fala anotada.
+27. **A manchete no lugar da lição 13 cairia no queixo.** Com a pessoa no meio do quadro, o rosto ia de 9% a 28% da
+    altura no 1º 1,5 s, e o painel a 69% da largura tocaria o queixo no começo. Medido o rosto a cada 0,3 s pelo
+    detector, a manchete foi para o meio, logo abaixo do queixo mais baixo (de 30% a 40%), e a legenda desceu para
+    44% só no tempo dela (a âncora em 730 px), com uns 40 px livres de cada lado. **Regra:** medir o rosto em todo o
+    tempo da manchete antes de escolher o lugar, deixar uns 40 px livres do queixo e da legenda, e descer a âncora da
+    legenda só nesse tempo, se faltar lugar.
+28. **A palavra grande em maiúsculas não tem onde encaixar as pequenas.** "PARA O SEU / TREINO": em maiúsculas, a 1ª
+    letra já é alta, e as pequenas de antes ficam sem lugar (a conferência da skill avisa). Com a fala acabando no
+    corte das 6,0 s e o produto ocupando a tela depois, a palavra grande ficaria só 0,3 s. Ficou sem ênfase: a manchete
+    é o texto grande do começo, e o fim leva a legenda e um pulso da câmera na palavra. **Regra:** sem tempo de fala
+    para a palavra grande ser lida antes de um corte para o produto, nada de ênfase ali.
+29. **A última palavra da legenda sumia logo.** A legenda começa a sumir 0,14 s antes do fim dela: com o fim no fim da
+    fala, "treino" ficou inteira só 0,08 s. **Regra:** o fim da última legenda uns 0,35 s depois do começo da última
+    palavra (medido pelo som), até o corte seguinte, e conferir os quadros dessa palavra.
 
 ## Som
 
@@ -115,10 +134,27 @@ alguns dos vídeos sem fala, variando.
     Os sons das etiquetas uns 5 dB abaixo da música no momento deles (o pop em 0,38 + 6 dB).
 20. **A narração com palavra difícil de pronunciar.** "Vem grandona" saiu "vem em grandona" na voz grátis. **Regra:**
     frases curtas e fáceis, conferidas pela transcrição da voz gerada e do vídeo final, antes de mandar.
+24. **A voz do Google vem numa fala só, e o vídeo tem um texto por momento.** As 3 vozes das camisetas vieram cada uma
+    com as 4 frases seguidas, em 9 a 10 s, e o vídeo tem 13,7 s, com cada texto no seu momento. Cortadas nos vales do
+    som entre as frases, pelos tempos das palavras ouvidas (numa delas não havia silêncio entre a 1ª e a 2ª: o corte
+    foi no ponto mais baixo do som entre as duas), e cada frase posta no começo do seu texto, a última adiantada para
+    acabar 0,3 s antes do fim. Com a voz em -14 LUFS e a música em -18 LUFS, abaixada 9 dB só durante as frases, a voz
+    ficou 12 a 15 dB acima da música em cada frase. **Regra:** pedir a voz numa fala só, com a pontuação marcando as
+    pausas; cortar nos vales, pôr cada frase com o seu texto e conferir pela transcrição de cada voz posta e do vídeo
+    final que nenhuma palavra perdeu o começo ou o fim. A transcrição sem a frase de dica ouve "mais" como "mas", como
+    se fala no Brasil: com a dica, as 3 ouviram "mais". O tom mediano de cada voz (medido, já que o Claude não escuta)
+    diz ao Rafael qual é a mais aguda e qual a mais grave.
 
 Estilos já usados (o próximo vídeo usa outro):
 - 20/12, 1º vídeo pelo bot (1ª versão): vidro escuro, letra de impacto e serifa itálica, branco e creme.
 - 20/12, 1º vídeo pelo bot (2ª versão): etiquetas de roupa na cor da estampa e no preto, inclinadas, com carimbo.
+- 20/12, amostra do vídeo de IA do robô (a bermuda): esporte, duas faixas inclinadas no preto e no cinza do produto,
+  com a condensada em itálico grosso (a Barlow Condensed, só no projeto do vídeo).
+
+Vozes do Google já usadas (a de cada vídeo é sorteada entre as 30, sem padrão, tirando só a do vídeo anterior,
+pedido de 20/12):
+- 20/12, camisetas: Callirrhoe (tom mediano 237 Hz), Laomedeia (203 Hz) e Achird (178 Hz), as 3 mandadas para o
+  Rafael escolher.
 
 ## Vídeo sem fala do Rafael (o editor pelo bot)
 
