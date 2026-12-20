@@ -33,7 +33,8 @@ O teste do caminho (P424 1): teste guarda o vídeo do Flow mais novo do servidor
 com o editado de volta, manda ao privado do Rafael o vídeo como o robô o faria e tira o teste do caminho.
 
 O vídeo do Rafael (o editor pelo bot, P428 1, editor_pelo_bot.py): o vídeo que ele manda ao bot entra no mesmo caminho,
-com o tipo VIDEO_DO_RAFAEL e o pedido dele nos dados. Ele sempre espera o Claude (P422 1: sem o prazo de 24 h, só a
+com o tipo VIDEO_DO_RAFAEL e o pedido dele nos dados; o dos amigos no grupo dos amigos (P429 3) também, com o tipo
+VIDEO_DO_RAFAEL (o vídeo mandado ao bot) e quem pediu nos dados (rafael ou amigo, nunca o nome). Ele sempre espera o Claude (P422 1: sem o prazo de 24 h, só a
 faxina de DIAS_DO_RAFAEL dias) e volta pelo bot, que só manda até MAXIMO_DO_EDITADO_DO_RAFAEL, deitado ou em pé.
 
 A chamada na hora (P426 1): cada vídeo guardado dispara o edicao_claude.yml com a ação chamar (chamar_o_claude), pela
@@ -98,7 +99,7 @@ DURACAO_MAXIMA_DO_RAFAEL = 600.0
 DIAS_DO_RAFAEL = 30
 
 # Os tipos de vídeo que esperam o Claude: o vídeo de IA do dia do robô (P420 1), o teste do caminho (P424 1) e o vídeo
-# que o Rafael manda ao bot (P428 1).
+# mandado ao bot, pelo Rafael (P428 1) ou por um amigo no grupo dos amigos (P429 3).
 VIDEO_DE_IA = "video_ia"
 TESTE = "teste"
 VIDEO_DO_RAFAEL = "video_do_rafael"

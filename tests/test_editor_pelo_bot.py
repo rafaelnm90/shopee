@@ -1,4 +1,7 @@
-"""editor_pelo_bot: o vídeo solto no privado do Rafael, editado pelo Claude e devolvido em resposta a ele (P428 1)."""
+"""
+editor_pelo_bot: o vídeo solto no privado do Rafael (P428 1) e no grupo dos amigos (P429 3), editado pelo Claude e
+devolvido em resposta ao vídeo.
+"""
 import json
 import os
 import shutil
@@ -31,11 +34,11 @@ class Bot:
             saida.write(b"video do rafael")
 
     async def send_video(self, chat_id, **kwargs):
-        self.videos.append(kwargs)
+        self.videos.append(dict(kwargs, chat_id=chat_id))
         return SimpleNamespace(message_id=900 + len(self.videos))
 
     async def send_message(self, chat_id, texto, **kwargs):
-        self.mensagens.append((texto, kwargs))
+        self.mensagens.append((texto, dict(kwargs, chat_id=chat_id)))
         return SimpleNamespace(message_id=800 + len(self.mensagens))
 
 
@@ -79,6 +82,8 @@ def bot(monkeypatch):
     # Sem a chamada de verdade ao GitHub e com espaço no disco.
     monkeypatch.setattr(edicao_claude, "chamar_o_claude", lambda *a, **k: True)
     monkeypatch.setattr(ed, "tem_espaco", lambda tamanho: True)
+    # A memória de quando a conta leu as conversas é do processo: cada teste começa sem ela.
+    monkeypatch.setattr(ed, "_CONVERSAS_LIDAS", {})
     return falso
 
 
@@ -325,3 +330,232 @@ def test_a_fonte_de_verdade_no_ffmpeg(tmp_path, monkeypatch):
     assert rodar(ed.preparar_a_fonte(bruto, fonte)) == ""
     assert rodar(videos.dimensoes(fonte, timeout=30)) == (1920, 1080) and 1.5 < videos.duracao(fonte) < 2.5
     assert rodar(ed.preparar_a_fonte(str(tmp_path / "nao_existe.mp4"), fonte)) == ed.NAO_ABRE
+
+
+# --- O grupo dos amigos (P429 3) ---
+
+GRUPO = -1005550001
+
+
+def _guardar_o_grupo(config):
+    """A chave do grupo dos amigos no banco do teste (a tabela nasce com o bot_mestre, que o teste não liga)."""
+    import db
+    with db.conexao() as conexao:
+        conexao.execute("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    assert db.salvar_config("grupo_dos_amigos", config)
+
+
+@pytest.fixture
+def grupo(bot):
+    """O grupo dos amigos ligado, com um amigo liberado (o 7)."""
+    _guardar_o_grupo({"grupo": GRUPO, "ligado": True, "liberados": {"7": {"nome": "Ana"}}})
+    return GRUPO
+
+
+def _no_grupo(mensagem, quem=7, nome="Ana", chat=GRUPO):
+    mensagem.chat = SimpleNamespace(id=chat, type="supergroup")
+    mensagem.from_user = SimpleNamespace(id=quem, first_name=nome, username=None)
+    return mensagem
+
+
+def _clique(dados, quem, chat=GRUPO):
+    clique = Clique(dados)
+    clique.from_user = SimpleNamespace(id=quem)
+    clique.message.chat = SimpleNamespace(id=chat, type="supergroup")
+    return clique
+
+
+def _pedir_no_grupo(quem=7, legenda="corta o começo", **video):
+    mensagem = _no_grupo(Mensagem(video=_video(**video), legenda=legenda), quem=quem)
+    rodar(ed.receber_o_video(mensagem))
+    return mensagem, (ed.ler_pedidos() or [None])[-1]
+
+
+def test_no_grupo_o_video_do_amigo_liberado_ganha_a_pergunta_com_a_mencao(grupo):
+    mensagem, pedido = _pedir_no_grupo()
+    assert pedido["chat"] == GRUPO and pedido["autor"] == 7 and pedido["no_grupo"] is True
+    assert pedido["quem"] == ed.AMIGO and pedido["id"].startswith("amigo_")
+    assert pedido["mencao"] == "<a href='tg://user?id=7'>Ana</a>"
+    texto, kwargs = mensagem.respostas[0]
+    assert texto.startswith("✂️ <a href='tg://user?id=7'>Ana</a>, <b>editar este vídeo com o Claude?</b>")
+    assert "Só quem mandou o vídeo toca nos botões" in texto and kwargs["parse_mode"] == "HTML"
+
+
+def test_no_grupo_so_o_rafael_e_os_liberados_com_o_grupo_ligado(grupo):
+    # Quem não foi liberado: o vídeo fica como está, sem pergunta.
+    mensagem, pedido = _pedir_no_grupo(quem=8)
+    assert pedido is None and mensagem.respostas == []
+    # O Rafael sempre pode.
+    _mensagem, pedido = _pedir_no_grupo(quem=77)
+    assert pedido["quem"] == ed.RAFAEL and pedido["id"].startswith("rafael_") and pedido["no_grupo"] is True
+    # Outro grupo, ou o grupo desligado no painel: nada.
+    outro = _no_grupo(Mensagem(video=_video()), chat=-1009999)
+    rodar(ed.receber_o_video(outro))
+    _guardar_o_grupo({"grupo": GRUPO, "ligado": False, "liberados": {"7": {"nome": "Ana"}}})
+    desligado = _no_grupo(Mensagem(video=_video()))
+    rodar(ed.receber_o_video(desligado))
+    assert len(ed.ler_pedidos()) == 1 and outro.respostas == [] and desligado.respostas == []
+
+
+def test_no_grupo_so_o_dono_do_video_toca_nos_botoes(grupo):
+    _mensagem, pedido = _pedir_no_grupo()
+    de_outro = _clique(f"editor:sim:{pedido['id']}", quem=8)
+    rodar(ed.tocar_no_botao(de_outro))
+    assert de_outro.respondido == ["Só quem mandou o vídeo pode responder."]
+    assert ed.pedido(pedido["id"])["estado"] == ed.PERGUNTADO
+    do_dono = _clique(f"editor:nao:{pedido['id']}", quem=7)
+    rodar(ed.tocar_no_botao(do_dono))
+    assert ed.pedido(pedido["id"])["estado"] == ed.RECUSADO
+    assert do_dono.editado == ["<a href='tg://user?id=7'>Ana</a>\nOk: este vídeo fica sem a edição do Claude."]
+
+
+def test_no_grupo_o_editado_volta_no_grupo_e_so_o_dono_pede_o_ajuste(bot, grupo, fonte_de_mentira):
+    mensagem, pedido = _pedir_no_grupo()
+    rodar(ed.tocar_no_botao(_clique(f"editor:sim:{pedido['id']}", quem=7)))
+    assert rodar(ed.tarefa()) == {ed.ESPERANDO: 1}
+    with open(os.path.join(edicao_claude.PASTA, pedido["id"], "dados.json"), encoding="utf-8") as arquivo:
+        dados = json.load(arquivo)
+    # O Claude sabe que é de um amigo e que volta no grupo, nunca o nome.
+    assert dados["quem"] == ed.AMIGO and dados["no_grupo"] is True and "Ana" not in json.dumps(dados)
+    os.makedirs(edicao_claude.PASTA_DOS_EDITADOS, exist_ok=True)
+    with open(os.path.join(edicao_claude.PASTA_DOS_EDITADOS, f"{pedido['id']}.mp4"), "wb") as saida:
+        saida.write(b"editado pelo claude")
+    assert rodar(ed.tarefa()) == {ed.ENTREGUE: 1}
+    envio = bot.videos[0]
+    assert envio["chat_id"] == GRUPO and envio["reply_parameters"].message_id == mensagem.message_id
+    assert "Editado pelo Claude</b> para <a href='tg://user?id=7'>Ana</a>" in envio["caption"]
+    assert "quem mandou o vídeo responde" in envio["caption"]
+    entregue = ed.pedido(pedido["id"])
+    # O número da mensagem só vale na conversa dela: o mesmo número no privado não é este editado.
+    assert ed.responde_a_um_editado(_no_grupo(Mensagem(texto="x", resposta_a=entregue["editado_msg"]), quem=8))
+    assert not ed.responde_a_um_editado(Mensagem(texto="x", resposta_a=entregue["editado_msg"]))
+    # A resposta de outra pessoa ao editado não é ajuste; a do dono é.
+    de_outro = _no_grupo(Mensagem(texto="mais curto", resposta_a=entregue["editado_msg"], message_id=60), quem=8)
+    rodar(ed.receber_no_grupo(de_outro))
+    assert len(ed.ler_pedidos()) == 1 and de_outro.respostas == []
+    do_dono = _no_grupo(Mensagem(texto="mais curto", resposta_a=entregue["editado_msg"], message_id=61))
+    rodar(ed.receber_no_grupo(do_dono))
+    novo = ed.ler_pedidos()[-1]
+    assert novo["de"] == pedido["id"] and novo["chat"] == GRUPO and novo["autor"] == 7 and novo["no_grupo"] is True
+    assert novo["quem"] == ed.AMIGO and novo["mensagem"] == 61
+    assert do_dono.respostas[0][0].startswith("<a href='tg://user?id=7'>Ana</a>\n✂️ <b>Ajuste anotado:</b>")
+
+
+def test_a_trava_do_bot_deixa_passar_no_grupo_so_o_que_e_do_editor(grupo):
+    entregue = ed._criar({"estado": ed.ENTREGUE, "editado_msg": 555, "chat": GRUPO, "autor": 7, "no_grupo": True})
+    assert entregue
+    assert ed.via_verde(_no_grupo(Mensagem(video=_video())))
+    assert ed.via_verde(_no_grupo(Mensagem(texto="mais curto", resposta_a=555), quem=8))
+    assert not ed.via_verde(_no_grupo(Mensagem(texto="oi")))
+    assert not ed.via_verde(_no_grupo(Mensagem(texto="oi", resposta_a=556)))
+    assert not ed.via_verde(_no_grupo(Mensagem(video=_video()), chat=-1009999))
+    privado = Mensagem(video=_video())
+    privado.chat = SimpleNamespace(id=77, type="private")
+    assert not ed.via_verde(privado)
+    assert ed.via_verde(_clique("editor:sim:x", quem=8), clique=True)
+    assert not ed.via_verde(_clique("amigos:quero", quem=8), clique=True)
+    assert not ed.via_verde(_clique("editor:sim:x", quem=8, chat=-1009999), clique=True)
+    # Sem o grupo dos amigos guardado (antes do 1º /amigos), nada passa.
+    _guardar_o_grupo({})
+    assert not ed.via_verde(_no_grupo(Mensagem(video=_video())))
+
+
+def test_no_bot_mestre_o_video_do_grupo_chega_ao_editor_antes_do_interceptar(bm, monkeypatch):
+    # O interceptar_envio_livre fica com toda mensagem solta nos grupos; o editor do grupo dos amigos vem antes dele,
+    # e a trava (BloqueioAdminMiddleware) deixa o vídeo do amigo passar.
+    from aiogram import types
+    _guardar_o_grupo({"grupo": GRUPO, "ligado": True, "liberados": {"7": {"nome": "Ana"}}})
+    chegaram = []
+
+    async def receber(message):
+        chegaram.append(message.message_id)
+
+    monkeypatch.setattr(ed, "receber_no_grupo", receber)
+    chat = types.Chat(id=GRUPO, type="supergroup", title="Amigos")
+    amiga = types.User(id=7, is_bot=False, first_name="Ana")
+    video = types.Video(file_id="ARQ", file_unique_id="UNI", width=1080, height=1920, duration=40, file_size=1000)
+
+    def atualizacao(n, **conteudo):
+        return types.Update(update_id=n, message=types.Message(message_id=n, date=datetime.now(), chat=chat,
+                                                               from_user=amiga, **conteudo))
+
+    rodar(bm.dp.feed_update(bm.bot, atualizacao(1, video=video, caption="corta o começo")))
+    rodar(bm.dp.feed_update(bm.bot, atualizacao(2, text="oi, gente")))
+    assert chegaram == [1]
+    nomes = [h.callback.__name__ for h in bm.dp.message.handlers]
+    assert nomes.index("editor_no_grupo_dos_amigos") < nomes.index("interceptar_envio_livre")
+
+
+def test_a_conta_baixa_do_grupo_o_video_grande_de_quem_pediu(grupo):
+    tamanho = 30 * 1024 * 1024
+    _mensagem, pedido = _pedir_no_grupo(tamanho=tamanho)
+    rodar(ed.tocar_no_botao(_clique(f"editor:sim:{pedido['id']}", quem=7)))
+    assert ed.pedido(pedido["id"])["estado"] == ed.BAIXAR
+
+    def do_grupo(quem, segundos=2):
+        return SimpleNamespace(out=False, sender_id=quem, file=SimpleNamespace(size=tamanho),
+                               date=DATA_DO_VIDEO + timedelta(seconds=segundos))
+
+    certa = do_grupo(7)
+
+    class ContaSemOGrupoNaMemoria(Conta):
+        """Na 1ª procura, a sessão ainda não conhece o grupo: as conversas da conta são lidas uma vez."""
+        def __init__(self, mensagens):
+            super().__init__(mensagens)
+            self.procuradas, self.leu_as_conversas = [], False
+
+        async def get_input_entity(self, chave):
+            self.procuradas.append(chave)
+            if not self.leu_as_conversas:
+                raise ValueError("Could not find the input entity")
+            return f"grupo {chave}"
+
+        async def get_dialogs(self):
+            self.leu_as_conversas = True
+
+    conta = ContaSemOGrupoNaMemoria([do_grupo(8), certa])
+    assert rodar(ed.baixar_pela_conta(conta)) == 1
+    assert conta.procuradas == [GRUPO, GRUPO] and conta.leu_as_conversas and conta.baixadas == [certa]
+    assert ed.pedido(pedido["id"])["estado"] == ed.BAIXADO
+
+
+def test_no_grupo_o_video_grande_nao_achado_avisa_no_grupo(bot, grupo):
+    _mensagem, pedido = _pedir_no_grupo(tamanho=30 * 1024 * 1024)
+    rodar(ed.tocar_no_botao(_clique(f"editor:sim:{pedido['id']}", quem=7)))
+    depois = datetime.now(fuso_horario) + ed.PRAZO_DA_CONTA + timedelta(minutes=1)
+    assert rodar(ed.tarefa(depois)) == {ed.FALHOU: 1}
+    texto, kwargs = bot.mensagens[0]
+    assert kwargs["chat_id"] == GRUPO and texto.startswith("<a href='tg://user?id=7'>Ana</a>\n❌")
+    assert ed.NAO_ACHOU_NO_GRUPO in texto and ed.NAO_ACHOU_NA_CONTA not in texto
+
+
+def test_sem_achar_o_grupo_a_conta_le_as_conversas_no_maximo_a_cada_10_min(grupo):
+    _mensagem, pedido = _pedir_no_grupo(tamanho=30 * 1024 * 1024)
+    rodar(ed.tocar_no_botao(_clique(f"editor:sim:{pedido['id']}", quem=7)))
+
+    class ContaForaDoGrupo(Conta):
+        def __init__(self):
+            super().__init__([])
+            self.leituras = 0
+
+        async def get_input_entity(self, chave):
+            raise ValueError("Could not find the input entity")
+
+        async def get_dialogs(self):
+            self.leituras += 1
+
+    conta = ContaForaDoGrupo()
+    # A volta de 20 em 20 s não lê todas as conversas da conta de novo: uma vez, e outra só 10 min depois.
+    assert rodar(ed.baixar_pela_conta(conta)) == 0 and rodar(ed.baixar_pela_conta(conta)) == 0
+    assert conta.leituras == 1 and ed.pedido(pedido["id"])["estado"] == ed.BAIXAR
+    ed._CONVERSAS_LIDAS[GRUPO] -= ed.ESPERA_DAS_CONVERSAS
+    rodar(ed.baixar_pela_conta(conta))
+    assert conta.leituras == 2
+
+
+def test_um_erro_na_via_verde_nao_para_os_outros_grupos(grupo, monkeypatch):
+    def quebrado(chat_id):
+        raise RuntimeError("banco fora")
+
+    monkeypatch.setattr(ed, "no_grupo_dos_amigos", quebrado)
+    assert ed.via_verde(_no_grupo(Mensagem(video=_video()))) is False

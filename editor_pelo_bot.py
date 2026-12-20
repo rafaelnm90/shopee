@@ -20,11 +20,17 @@ dele); o servidor só leva o vídeo e traz o editado, pelo caminho cifrado do ed
 6. Para mudar algo, ele responde ao editado com o que quer (receber_o_ajuste): o mesmo vídeo vai de novo ao Claude,
    com o pedido novo e os de antes.
 
-Só o Rafael usa (a trava do bot_mestre só deixa ele no privado). O registro tem só rótulos fixos, nunca o pedido: o
-texto dele fica só no banco e no pacote cifrado ao Claude. Escolha do Rafael: DECISOES.md, Trabalho com o Claude.
+No privado, só o Rafael (a trava do bot_mestre só deixa ele lá). No grupo dos amigos (P429 3), o mesmo vale para o
+vídeo solto do Rafael e dos amigos liberados, com o grupo ligado no painel: a trava deixa passar o vídeo, o toque no
+Editar ✂️ / Não e a resposta a um editado de lá (via_verde); o bot_mestre os trata antes do que fica com as mensagens
+soltas dos grupos (receber_no_grupo); só quem mandou o vídeo toca nos botões e pede o ajuste; o vídeo grande a conta
+do Rafael baixa do grupo, pela pessoa que mandou; e o editado volta no grupo, em resposta ao vídeo, com a menção.
 
-Quem usa: o bot_mestre (roteador, configurar_dependencias e a tarefa de cada minuto) e o divulgacao_canal
-(loop_da_conta).
+O registro tem só rótulos fixos, nunca o pedido nem o nome: o texto e a menção ficam só no banco, e o pedido vai no
+pacote cifrado ao Claude. Escolha do Rafael: DECISOES.md, Trabalho com o Claude.
+
+Quem usa: o bot_mestre (roteador, via_verde, receber_no_grupo, configurar_dependencias e a tarefa de cada minuto) e o
+divulgacao_canal (loop_da_conta).
 """
 import asyncio
 import html
@@ -38,6 +44,7 @@ import edicao_claude
 import registro_processos
 import videos
 from fuso import fuso_horario
+from utils import mencao_do_usuario
 
 logger = logging.getLogger("Editor_pelo_bot")
 
@@ -72,12 +79,18 @@ PRAZO_DA_PERGUNTA = timedelta(hours=24)
 # A conta do Rafael procura o vídeo de 20 em 20 s; sem achar em uma hora, o pedido falha e o bot avisa.
 ESPERA_DA_CONTA = 20
 PRAZO_DA_CONTA = timedelta(hours=1)
+# A conversa que a sessão da conta não conhece (o grupo dos amigos, P429 3): as conversas da conta são lidas para achá-la,
+# no máximo uma vez a cada ESPERA_DAS_CONVERSAS, guardada em _CONVERSAS_LIDAS (na memória do divulgacao_canal).
+ESPERA_DAS_CONVERSAS = timedelta(minutes=10)
+_CONVERSAS_LIDAS = {}
 MENSAGENS_PROCURADAS = 80
 DIFERENCA_DA_HORA = 5
 TENTATIVAS_DA_ENTREGA = 5
 
 PREFIXO = "editor"
 SIM, NAO_QUER = "sim", "nao"
+# Quem pediu, no id do pedido e no pacote do Claude (nunca o nome): o Rafael ou um amigo do grupo (P429 3).
+RAFAEL, AMIGO = "rafael", "amigo"
 
 # Os estados de cada pedido.
 PERGUNTADO = "perguntado"   # o bot perguntou; esperando o toque
@@ -94,8 +107,9 @@ FINAIS = (ENTREGUE, RECUSADO, FALHOU)
 REGISTRO = "shopee_video"
 PROCESSO = "edição do Claude: pelo bot"
 
-# Os porquês fixos da falha, que vão ao Rafael e ao registro.
+# Os porquês fixos da falha, que vão a quem pediu e ao registro.
 NAO_ACHOU_NA_CONTA = "a sua conta não achou o vídeo na conversa com o bot"
+NAO_ACHOU_NO_GRUPO = "o vídeo grande não foi achado no grupo"
 SEM_ESPACO = "o servidor está sem espaço para ele agora"
 NAO_ABRE = "o arquivo não abre como vídeo"
 LONGO_DEMAIS = "o vídeo passa de 10 min"
@@ -115,7 +129,8 @@ def configurar_dependencias(bot, scheduler, admin_id):
 def roteador():
     """
     O roteador do bot_mestre (incluído por último: os fluxos que esperam um vídeo ficam com ele): o vídeo solto no
-    privado, o toque nos botões e a resposta ao editado.
+    privado, o toque nos botões (também no grupo dos amigos) e a resposta ao editado. O vídeo e a resposta no grupo
+    o bot_mestre trata antes, pelo receber_no_grupo.
     """
     from aiogram import F, Router
     from aiogram.filters import StateFilter
@@ -172,8 +187,11 @@ def _mudar(ident, **campos):
 
 
 def _criar(campos, agora=None):
-    """Um pedido novo, com o id pela hora (e um número, se a hora já tem um). Devolve o id."""
-    base = f"rafael_{_agora(agora):%Y%m%d-%H%M%S}"
+    """
+    Um pedido novo, com o id pela hora (e um número, se a hora já tem um), começando por quem pediu (rafael ou amigo,
+    sem o nome). Devolve o id.
+    """
+    base = f"{campos.get('quem') or RAFAEL}_{_agora(agora):%Y%m%d-%H%M%S}"
 
     def funcao(pedidos):
         usados = {item.get("id") for item in pedidos}
@@ -225,47 +243,80 @@ def teclado_da_pergunta(ident):
         InlineKeyboardButton(text="Não", callback_data=f"{PREFIXO}:{NAO_QUER}:{ident}")]])
 
 
-def texto_da_pergunta(pedido_escrito):
+def texto_da_pergunta(pedido_escrito, mencao=""):
     if pedido_escrito:
         como = f"O pedido é a legenda: <i>{html.escape(pedido_escrito[:300])}</i>."
     else:
         como = "Sem legenda, o Claude edita do jeito da skill: corta as pausas e põe as legendas da fala."
+    if mencao:
+        return (f"✂️ {mencao}, <b>editar este vídeo com o Claude?</b>\n{como}\n"
+                "O editado chega aqui, em resposta ao vídeo. Só quem mandou o vídeo toca nos botões e pede os "
+                "ajustes, respondendo ao editado.")
     return (f"✂️ <b>Editar este vídeo com o Claude?</b>\n{como}\n"
             "O editado chega aqui, em resposta ao seu vídeo. Para mudar algo depois, é só responder ao editado.")
 
 
+def _com_mencao(mencao, texto):
+    """No grupo, a mensagem começa pela menção de quem pediu; no privado, fica como está."""
+    return f"{mencao}\n{texto}" if mencao else texto
+
+
+def _chat_da_mensagem(message):
+    chat = getattr(message, "chat", None)
+    return getattr(chat, "id", None) if chat is not None else ADMIN_ID
+
+
+def _no_grupo(message):
+    chat = getattr(message, "chat", None)
+    return chat is not None and getattr(chat, "type", "private") != "private"
+
+
 async def receber_o_video(message):
-    """O vídeo solto no privado do Rafael: o bot pergunta se é para o Claude editar."""
-    if ADMIN_ID is not None and getattr(message.from_user, "id", None) != ADMIN_ID:
+    """
+    O vídeo solto no privado do Rafael, ou no grupo dos amigos (P429 3): o bot pergunta se é para o Claude editar. No
+    grupo, só o vídeo do Rafael e o dos amigos liberados, com o grupo ligado; o de outra pessoa fica como está.
+    """
+    autor = getattr(getattr(message, "from_user", None), "id", None)
+    no_grupo = _no_grupo(message)
+    if no_grupo:
+        if not pode_no_grupo(message.chat.id, autor):
+            return
+    elif ADMIN_ID is not None and autor != ADMIN_ID:
         return
     video = _video_da_mensagem(message)
     if not video:
         return
+    mencao = mencao_do_usuario(message.from_user) if no_grupo else ""
     duracao = int(getattr(video, "duration", 0) or 0)
     tamanho = int(getattr(video, "file_size", 0) or 0)
     if duracao > DURACAO_MAXIMA or tamanho > MAXIMO_DO_VIDEO:
         _registrar("vídeo recusado", LONGO_DEMAIS if duracao > DURACAO_MAXIMA else "o arquivo passa de 2 GB", ok=None)
-        await message.reply("✂️ O Claude edita vídeos de até 10 min (o editado volta pelo bot, que só manda até "
-                            "50 MB). Mande um trecho menor.")
+        await message.reply(_com_mencao(mencao, "✂️ O Claude edita vídeos de até 10 min (o editado volta pelo bot, "
+                                                "que só manda até 50 MB). Mande um trecho menor."), parse_mode="HTML")
         return
     legenda = (getattr(message, "caption", None) or "").strip()
     data = getattr(message, "date", None)
+    do_rafael = not no_grupo or (ADMIN_ID is not None and autor == ADMIN_ID)
     ident = _criar({
         "estado": PERGUNTADO, "mensagem": message.message_id, "arquivo": video.file_id,
         "unico": getattr(video, "file_unique_id", ""), "tamanho": tamanho, "duracao": duracao,
         "largura": int(getattr(video, "width", 0) or 0), "altura": int(getattr(video, "height", 0) or 0),
-        "data": data.isoformat() if data else "", "pedido": legenda, "anteriores": []})
+        "data": data.isoformat() if data else "", "pedido": legenda, "anteriores": [],
+        "chat": _chat_da_mensagem(message), "autor": autor, "no_grupo": no_grupo, "mencao": mencao,
+        "quem": RAFAEL if do_rafael else AMIGO})
     if not ident:
-        await message.reply("❌ O pedido não foi guardado (o banco não respondeu). Mande o vídeo de novo.")
+        await message.reply(_com_mencao(mencao, "❌ O pedido não foi guardado (o banco não respondeu). Mande o vídeo "
+                                                "de novo."), parse_mode="HTML")
         return
-    resposta = await message.reply(texto_da_pergunta(legenda), parse_mode="HTML",
+    resposta = await message.reply(texto_da_pergunta(legenda, mencao), parse_mode="HTML",
                                    reply_markup=teclado_da_pergunta(ident))
     _mudar(ident, pergunta=getattr(resposta, "message_id", None))
-    _registrar("vídeo recebido", "pelo bot" if tamanho and tamanho <= LIMITE_DO_BOT else "grande", ok=None)
+    detalhe = "pelo bot" if tamanho and tamanho <= LIMITE_DO_BOT else "grande"
+    _registrar("vídeo recebido", f"{detalhe}, no grupo" if no_grupo else detalhe, ok=None)
 
 
 async def tocar_no_botao(callback):
-    """O Editar ✂️ (o vídeo vai ao Claude) ou o Não, na pergunta do vídeo solto."""
+    """O Editar ✂️ (o vídeo vai ao Claude) ou o Não, na pergunta do vídeo solto. No grupo, só vale o toque do dono."""
     partes = (getattr(callback, "data", "") or "").split(":")
     if len(partes) != 3 or partes[0] != PREFIXO:
         await callback.answer()
@@ -275,22 +326,27 @@ async def tocar_no_botao(callback):
     if not atual or atual.get("estado") != PERGUNTADO:
         await callback.answer("Este vídeo já foi respondido.")
         return
+    # No privado só o Rafael chega aqui (a trava); no grupo, só vale o toque de quem mandou o vídeo.
+    if atual.get("no_grupo") and getattr(getattr(callback, "from_user", None), "id", None) != atual.get("autor"):
+        await callback.answer("Só quem mandou o vídeo pode responder.", show_alert=True)
+        return
+    mencao = atual.get("mencao") or ""
     if escolha != SIM:
         _mudar(ident, estado=RECUSADO, fim_em=_agora().isoformat())
-        await _editar_a_pergunta(callback, "Ok: este vídeo fica sem a edição do Claude.")
+        await _editar_a_pergunta(callback, _com_mencao(mencao, "Ok: este vídeo fica sem a edição do Claude."))
         await callback.answer()
         return
     if not tem_espaco(atual.get("tamanho")):
         _mudar(ident, estado=FALHOU, motivo=SEM_ESPACO, fim_em=_agora().isoformat())
         _registrar("não guardado", SEM_ESPACO, ok=False)
-        await _editar_a_pergunta(callback, f"❌ Não deu: {SEM_ESPACO}. Tente de novo mais tarde.")
+        await _editar_a_pergunta(callback, _com_mencao(mencao, f"❌ Não deu: {SEM_ESPACO}. Tente de novo mais tarde."))
         await callback.answer()
         return
     # O toque responde logo (o Telegram espera a resposta do botão uns segundos); o vídeo baixa depois.
     await callback.answer("Pedido anotado ✂️")
-    await _editar_a_pergunta(callback, "✂️ <b>Combinado: o Claude vai editar este vídeo.</b>\nO editado chega aqui, "
-                                       "em resposta ao seu vídeo: na hora, se o Claude estiver livre, ou na próxima "
-                                       "volta dele.")
+    await _editar_a_pergunta(callback, _com_mencao(
+        mencao, "✂️ <b>Combinado: o Claude vai editar este vídeo.</b>\nO editado chega aqui, em resposta ao vídeo: na "
+                "hora, se o Claude estiver livre, ou na próxima volta dele."))
     agora = _agora()
     estado = BAIXAR
     tamanho = int(atual.get("tamanho") or 0)
@@ -321,73 +377,177 @@ async def _editar_a_pergunta(callback, texto):
         logger.warning(f"⚠️ [Editor pelo bot] A pergunta não foi editada: {type(erro).__name__}")
 
 
-def _pedido_do_editado(mensagem_id):
-    """O pedido entregue cujo editado é esta mensagem do bot (None para qualquer outra)."""
+def _pedido_do_editado(chat_id, mensagem_id):
+    """
+    O pedido entregue cujo editado é esta mensagem do bot, nesta conversa (None para qualquer outra). O número da
+    mensagem só vale dentro da conversa: o pedido de antes do grupo, sem a conversa anotada, é do privado do Rafael.
+    """
     if not mensagem_id:
         return None
     return next((item for item in ler_pedidos()
-                 if item.get("estado") == ENTREGUE and item.get("editado_msg") == mensagem_id), None)
+                 if item.get("estado") == ENTREGUE and item.get("editado_msg") == mensagem_id
+                 and str(item.get("chat", ADMIN_ID)) == str(chat_id)), None)
 
 
 def responde_a_um_editado(message):
-    """O filtro do ajuste: a resposta do Rafael a um editado entregue (as outras respostas seguem para o bot)."""
+    """O filtro do ajuste: a resposta a um editado entregue nesta conversa (as outras respostas seguem para o bot)."""
     resposta = getattr(message, "reply_to_message", None)
-    return bool(resposta) and _pedido_do_editado(getattr(resposta, "message_id", None)) is not None
+    return bool(resposta) and _pedido_do_editado(_chat_da_mensagem(message),
+                                                 getattr(resposta, "message_id", None)) is not None
 
 
 async def receber_o_ajuste(message):
-    """A resposta ao editado com o que mudar: o mesmo vídeo vai de novo ao Claude, com o pedido novo e os de antes."""
-    if ADMIN_ID is not None and getattr(message.from_user, "id", None) != ADMIN_ID:
+    """
+    A resposta ao editado com o que mudar: o mesmo vídeo vai de novo ao Claude, com o pedido novo e os de antes. No
+    grupo, só a resposta de quem mandou o vídeo.
+    """
+    autor = getattr(getattr(message, "from_user", None), "id", None)
+    if not _no_grupo(message) and ADMIN_ID is not None and autor != ADMIN_ID:
         return
-    pai = _pedido_do_editado(getattr(message.reply_to_message, "message_id", None))
+    pai = _pedido_do_editado(_chat_da_mensagem(message), getattr(message.reply_to_message, "message_id", None))
     texto = (getattr(message, "text", "") or "").strip()
-    if not pai or not texto:
+    if not pai or not texto or (pai.get("no_grupo") and autor != pai.get("autor")):
         return
+    mencao = pai.get("mencao") or ""
     fonte = pai.get("fonte") or ""
     if not os.path.isfile(fonte):
-        await message.reply("❌ O vídeo deste editado já saiu do servidor (fica 7 dias). Mande o vídeo de novo, com o "
-                            "pedido na legenda.")
+        await message.reply(_com_mencao(mencao, "❌ O vídeo deste editado já saiu do servidor (fica 7 dias). Mande o "
+                                                "vídeo de novo, com o pedido na legenda."), parse_mode="HTML")
         _registrar("ajuste sem o vídeo", ok=False)
         return
     anteriores = list(pai.get("anteriores") or []) + ([pai["pedido"]] if pai.get("pedido") else [])
-    campos = {campo: pai.get(campo) for campo in ("tamanho", "duracao", "largura", "altura")}
+    campos = {campo: pai.get(campo) for campo in ("tamanho", "duracao", "largura", "altura", "chat", "autor",
+                                                   "no_grupo", "mencao", "quem")}
     ident = _criar(dict(campos, estado=PREPARADO, mensagem=message.message_id, pedido=texto, anteriores=anteriores,
                         de=pai["id"], fonte=fonte))
     if not ident:
-        await message.reply("❌ O ajuste não foi guardado (o banco não respondeu). Responda ao editado de novo.")
+        await message.reply(_com_mencao(mencao, "❌ O ajuste não foi guardado (o banco não respondeu). Responda ao "
+                                                "editado de novo."), parse_mode="HTML")
         return
-    await message.reply("✂️ <b>Ajuste anotado:</b> o Claude refaz este vídeo com o que você pediu, e o novo chega em "
-                        "resposta a esta mensagem.", parse_mode="HTML")
-    _registrar("ajuste pedido", ok=None)
+    await message.reply(_com_mencao(mencao, "✂️ <b>Ajuste anotado:</b> o Claude refaz este vídeo com o que você "
+                                            "pediu, e o novo chega em resposta a esta mensagem."), parse_mode="HTML")
+    _registrar("ajuste pedido", "no grupo" if pai.get("no_grupo") else "", ok=None)
+
+
+# --- O grupo dos amigos (P429 3) ---
+
+def _config_do_grupo():
+    """A chave do grupo dos amigos: o grupo, se está ligado e quem foi liberado (só no bot_mestre)."""
+    import amigos_shopee_video
+    return amigos_shopee_video.ler()
+
+
+def no_grupo_dos_amigos(chat_id):
+    grupo = _config_do_grupo().get("grupo")
+    return grupo is not None and str(chat_id) == str(grupo)
+
+
+def pode_no_grupo(chat_id, autor):
+    """O vídeo desta pessoa no grupo ganha a pergunta? O grupo dos amigos, ligado, e o Rafael ou um amigo liberado."""
+    config = _config_do_grupo()
+    grupo = config.get("grupo")
+    if grupo is None or str(chat_id) != str(grupo) or not config.get("ligado"):
+        return False
+    return (ADMIN_ID is not None and str(autor) == str(ADMIN_ID)) or str(autor) in (config.get("liberados") or {})
+
+
+def via_verde(evento, clique=False):
+    """
+    O que a trava do bot_mestre deixa passar no grupo dos amigos (P429 3): o vídeo solto, o toque no Editar ✂️ / Não
+    e a resposta escrita a um editado entregue ali. Quem pode (o Rafael, os liberados, o dono do vídeo), o
+    receber_o_video, o tocar_no_botao e o receber_o_ajuste conferem.
+    """
+    # A trava passa por aqui em toda mensagem de grupo: um erro do editor não pode parar os outros grupos.
+    try:
+        base = getattr(evento, "message", None) if clique else evento
+        chat = getattr(base, "chat", None)
+        if chat is None or getattr(chat, "type", "private") == "private" or not no_grupo_dos_amigos(chat.id):
+            return False
+        if clique:
+            return str(getattr(evento, "data", "") or "").startswith(f"{PREFIXO}:")
+        if _video_da_mensagem(evento) is not None:
+            return True
+        return bool(getattr(evento, "text", None)) and responde_a_um_editado(evento)
+    except Exception as erro:
+        logger.warning(f"⚠️ [Editor pelo bot] A via verde do grupo não respondeu: {type(erro).__name__}")
+        return False
+
+
+def mensagem_do_grupo(message):
+    """O filtro do handler do bot_mestre no grupo dos amigos: o vídeo solto e a resposta escrita a um editado."""
+    return via_verde(message, False)
+
+
+async def receber_no_grupo(message):
+    """No grupo dos amigos: o vídeo solto vai à pergunta, e a resposta a um editado é o ajuste."""
+    if _video_da_mensagem(message) is not None:
+        await receber_o_video(message)
+    else:
+        await receber_o_ajuste(message)
 
 
 # --- A conta do Rafael: o vídeo maior que o limite do bot (no divulgacao_canal) ---
 
+async def _conversa_do_pedido(client, atual, conversas):
+    """
+    Onde a conta procura o vídeo: no privado, a conversa com o bot; no grupo dos amigos, o grupo (o número do Bot API
+    serve ao Telethon; sem ele na memória da sessão, as conversas da conta são lidas uma vez). None quando não acha.
+    """
+    if atual.get("no_grupo"):
+        chave = int(atual.get("chat") or 0)
+    else:
+        import conta_reserva   # o número do bot, pelo token do .env
+        chave = conta_reserva.id_do_bot()
+    if not chave:
+        return None
+    if chave not in conversas:
+        try:
+            conversas[chave] = await client.get_input_entity(chave)
+        except ValueError:
+            conversas[chave] = None
+            # Ler todas as conversas da conta pesa: no máximo uma vez a cada ESPERA_DAS_CONVERSAS por conversa.
+            agora = _agora()
+            ultima = _CONVERSAS_LIDAS.get(chave)
+            if ultima is None or agora - ultima >= ESPERA_DAS_CONVERSAS:
+                _CONVERSAS_LIDAS[chave] = agora
+                await client.get_dialogs()
+                try:
+                    conversas[chave] = await client.get_input_entity(chave)
+                except ValueError:
+                    pass
+    return conversas[chave]
+
+
+def _e_a_mensagem(mensagem, atual):
+    """A mensagem é o vídeo do pedido? De quem pediu (no privado, a da conta), o mesmo tamanho e a mesma hora."""
+    data = _momento(atual.get("data"))
+    arquivo = getattr(mensagem, "file", None)
+    if not arquivo or not data or int(getattr(arquivo, "size", 0) or 0) != int(atual.get("tamanho") or 0):
+        return False
+    if atual.get("no_grupo"):
+        de_quem_pediu = str(getattr(mensagem, "sender_id", None)) == str(atual.get("autor"))
+    else:
+        de_quem_pediu = bool(getattr(mensagem, "out", False))
+    return de_quem_pediu and abs((mensagem.date - data).total_seconds()) <= DIFERENCA_DA_HORA
+
+
 async def baixar_pela_conta(client, agora=None):
     """
-    Cada pedido em BAIXAR: a mensagem do Rafael na conversa com o bot (a dele, o mesmo tamanho, a mesma hora, até
-    DIFERENCA_DA_HORA s), baixada pela conta dele. Devolve quantos baixou. O que não acha fica para a volta seguinte, e
-    o bot avisa depois de PRAZO_DA_CONTA.
+    Cada pedido em BAIXAR: a mensagem de quem pediu, com o mesmo tamanho e a mesma hora (até DIFERENCA_DA_HORA s), na
+    conversa com o bot (o Rafael) ou no grupo dos amigos (o Rafael ou o amigo, P429 3), baixada pela conta do Rafael.
+    Devolve quantos baixou. O que não acha fica para a volta seguinte, e o bot avisa depois de PRAZO_DA_CONTA.
     """
     pendentes = [item for item in ler_pedidos() if item.get("estado") == BAIXAR]
     if not pendentes:
         return 0
-    import conta_reserva   # o número do bot, pelo token do .env
-    numero_do_bot = conta_reserva.id_do_bot()
-    if not numero_do_bot:
-        return 0
-    conversa = await client.get_input_entity(numero_do_bot)
-    baixados = 0
+    conversas, baixados = {}, 0
     for atual in pendentes:
-        data = _momento(atual.get("data"))
-        tamanho = int(atual.get("tamanho") or 0)
+        conversa = await _conversa_do_pedido(client, atual, conversas)
+        if conversa is None:
+            continue
         achada = None
         async for mensagem in client.iter_messages(conversa, limit=MENSAGENS_PROCURADAS):
-            arquivo = getattr(mensagem, "file", None)
-            if (not getattr(mensagem, "out", False) or not arquivo or not data
-                    or int(getattr(arquivo, "size", 0) or 0) != tamanho):
-                continue
-            if abs((mensagem.date - data).total_seconds()) <= DIFERENCA_DA_HORA:
+            if _e_a_mensagem(mensagem, atual):
                 achada = mensagem
                 break
         if not achada:
@@ -493,14 +653,20 @@ async def tarefa(agora=None):
     return feitos
 
 
+def _destino(atual):
+    """A conversa do pedido: o grupo dos amigos ou o privado do Rafael."""
+    return atual.get("chat") or ADMIN_ID
+
+
 async def _falhar(atual, motivo, agora=None):
-    """O pedido que não anda: falhou, com o porquê fixo no registro e na mensagem ao Rafael."""
+    """O pedido que não anda: falhou, com o porquê fixo no registro e na mensagem a quem pediu, onde ele pediu."""
     _mudar(atual["id"], estado=FALHOU, motivo=motivo, fim_em=_agora(agora).isoformat())
     _registrar("falhou", motivo, ok=False, agora=agora)
     try:
         from aiogram.types import ReplyParameters
         await bot_instance.send_message(
-            ADMIN_ID, f"❌ <b>Editor pelo bot:</b> não deu para editar este vídeo: {motivo}. Mande de novo.",
+            _destino(atual), _com_mencao(atual.get("mencao") or "", f"❌ <b>Editor pelo bot:</b> não deu para editar "
+                                                                    f"este vídeo: {motivo}. Mande de novo."),
             parse_mode="HTML",
             reply_parameters=ReplyParameters(message_id=atual["mensagem"], allow_sending_without_reply=True)
             if atual.get("mensagem") else None)
@@ -529,9 +695,11 @@ async def _preparar(atual, agora=None):
 async def _guardar(atual, agora=None):
     """A fonte no caminho do Claude (o edicao_claude o chama na hora): ESPERANDO, ou falhou."""
     fonte = atual.get("fonte") or ""
+    # Quem pediu vai como rafael ou amigo, e no_grupo diz onde o editado chega (nunca o nome).
     dados = {"pedido": atual.get("pedido") or "", "pedidos_anteriores": list(atual.get("anteriores") or []),
              "ajuste": bool(atual.get("de")), "duracao": atual.get("duracao"), "largura": atual.get("largura"),
-             "altura": atual.get("altura")}
+             "altura": atual.get("altura"), "quem": atual.get("quem") or RAFAEL,
+             "no_grupo": bool(atual.get("no_grupo"))}
     if not os.path.isfile(fonte) or not await asyncio.to_thread(
             edicao_claude.guardar, atual["id"], edicao_claude.VIDEO_DO_RAFAEL, fonte, None, dados, None, agora):
         return await _falhar(atual, SEM_GUARDAR, agora)
@@ -540,15 +708,19 @@ async def _guardar(atual, agora=None):
 
 
 def legenda_do_editado(atual):
-    linhas = ["✂️ <b>Editado pelo Claude</b>"]
+    mencao = atual.get("mencao") or ""
+    linhas = ["✂️ <b>Editado pelo Claude</b>" + (f" para {mencao}" if mencao else "")]
     if atual.get("pedido"):
         linhas.append(f"Pedido: <i>{html.escape(str(atual['pedido'])[:400])}</i>")
-    linhas.append("Para mudar algo, responda a este vídeo com o que quer.")
+    if atual.get("no_grupo"):
+        linhas.append("Para mudar algo, quem mandou o vídeo responde a este vídeo com o que quer.")
+    else:
+        linhas.append("Para mudar algo, responda a este vídeo com o que quer.")
     return "\n".join(linhas)
 
 
 async def _entregar(atual, agora=None):
-    """O editado que voltou do Claude, em resposta ao vídeo (ou ao ajuste) do Rafael."""
+    """O editado que voltou do Claude, em resposta ao vídeo (ou ao ajuste) de quem pediu, onde ele pediu."""
     caminho = edicao_claude.editado(atual["id"])
     if not caminho:
         return None
@@ -557,7 +729,7 @@ async def _entregar(atual, agora=None):
     duracao = await asyncio.to_thread(videos.duracao, caminho)
     try:
         enviado = await bot_instance.send_video(
-            ADMIN_ID, video=FSInputFile(caminho), caption=legenda_do_editado(atual), parse_mode="HTML",
+            _destino(atual), video=FSInputFile(caminho), caption=legenda_do_editado(atual), parse_mode="HTML",
             supports_streaming=True, width=largura or None, height=altura or None,
             duration=int(duracao) or None, request_timeout=600,
             reply_parameters=ReplyParameters(message_id=atual["mensagem"], allow_sending_without_reply=True)
@@ -573,15 +745,17 @@ async def _entregar(atual, agora=None):
     _mudar(atual["id"], estado=ENTREGUE, editado_msg=getattr(enviado, "message_id", None),
            fim_em=_agora(agora).isoformat())
     edicao_claude.largar(atual["id"])
-    _registrar("entregue", "ajuste" if atual.get("de") else "", ok=True, agora=agora)
+    detalhe = ", ".join(rotulo for rotulo, vale in (("ajuste", atual.get("de")), ("no grupo", atual.get("no_grupo")))
+                        if vale)
+    _registrar("entregue", detalhe, ok=True, agora=agora)
     return ENTREGUE
 
 
 async def _conferir_a_conta(atual, agora=None):
-    """O vídeo grande que a conta não achou em PRAZO_DA_CONTA: falhou, com o aviso ao Rafael."""
+    """O vídeo grande que a conta não achou em PRAZO_DA_CONTA: falhou, com o aviso a quem pediu."""
     desde = _momento(atual.get("respondido_em")) or _momento(atual.get("criado_em"))
     if desde and _agora(agora) - desde >= PRAZO_DA_CONTA:
-        return await _falhar(atual, NAO_ACHOU_NA_CONTA, agora)
+        return await _falhar(atual, NAO_ACHOU_NO_GRUPO if atual.get("no_grupo") else NAO_ACHOU_NA_CONTA, agora)
     return None
 
 
