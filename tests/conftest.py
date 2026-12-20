@@ -143,6 +143,7 @@ def celular_na_pasta_do_teste(tmp_path, monkeypatch):
     import celular_robo
     import cursos_robo
     import edicao_claude
+    import editor_pelo_bot
     import flow_shopee_video
     import pedidos_do_canal
     import robo_shopee_video
@@ -153,6 +154,7 @@ def celular_na_pasta_do_teste(tmp_path, monkeypatch):
     monkeypatch.setattr(flow_shopee_video, "PASTA", str(tmp_path / "flow"))
     monkeypatch.setattr(edicao_claude, "PASTA", str(tmp_path / "para_o_claude"))
     monkeypatch.setattr(edicao_claude, "PASTA_DOS_EDITADOS", str(tmp_path / "editados"))
+    monkeypatch.setattr(editor_pelo_bot, "PASTA", str(tmp_path / "editor_pelo_bot"))
     monkeypatch.setattr(robo_shopee_video, "PASTA_RASCUNHOS", str(tmp_path / "rascunhos"))
     monkeypatch.setattr(casos_robo, "PASTA", str(tmp_path / "casos"))
     monkeypatch.setattr(pedidos_do_canal, "PASTA", str(tmp_path / "canal"))
