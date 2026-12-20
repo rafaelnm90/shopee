@@ -3113,7 +3113,7 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         # Sem a miniatura, o canto dela não precisa da 2ª pergunta.
         if lado != SEM_MINIATURA:
             textos = _conferir_o_canto(video, textos, olhado)
-        textos = _conferir_a_fala(video, textos)
+        textos = _sem_a_letra_cantada(video, _conferir_a_fala(video, textos))
     textos = _revisar_ortografia(textos)
     if formula is not None and textos:
         textos["abertura"] = abertura_dos_textos(textos, formula)
@@ -3164,6 +3164,7 @@ def _legendas(bruto):
 SEM_FALA = "ninguém fala em português no vídeo"
 LEGENDA_JA_NO_VIDEO = "o vídeo já tem a fala escrita na tela"
 SEM_AS_LEGENDAS_DA_IA = "a IA não deu as legendas"
+SO_CANTO = "só canto: a letra da música não ganha legenda"
 
 
 def legendas_da_fala(textos):
@@ -3176,7 +3177,7 @@ def legendas_da_fala(textos):
     if "legendas" not in textos:
         return [], SEM_AS_LEGENDAS_DA_IA
     if not textos["legendas"]:
-        return [], SEM_FALA
+        return [], SO_CANTO if textos.get("so_canto") else SEM_FALA
     return list(textos["legendas"]), ""
 
 
@@ -3233,6 +3234,55 @@ def _conferir_a_fala(video, textos):
         porque = "a IA deu fala, sem as legendas" if dados["fala"] else "música, canto ou outra língua"
         registro_processos.registrar("shopee_video", PROCESSO_DA_FALA_CONFERIDA, FALA_NAO_ACHADA,
                                      f"{porque}; {ouvidas}")
+    return textos
+
+
+# A letra cantada nunca ganha legenda: só a fala (P118 e a entrada de 29/11). No vídeo dos bodies infantis de 20/12,
+# com um funk cantado do começo ao fim e ninguém falando, as legendas saíram com a letra da música, embora os dois
+# pedidos de cima digam que canto não conta: num pedido com muitas tarefas, a IA escreveu o que ouviu. Por isso, todo
+# vídeo que fica com legendas passa por uma pergunta só sobre isso (PROMPT_DA_LETRA_CANTADA): só canto, as legendas
+# saem; canto e fala juntos, ficam só as da fala que essa resposta escreve (sem elas, nenhuma: na dúvida, a letra não
+# entra); sem canto, ficam como estão. Sem a resposta, ficam como estão, e o registro diz por quê.
+# Pedido do Rafael (20/12/2026): DECISOES.md, Shopee Vídeo.
+PROCESSO_DA_LETRA_CANTADA = "edição do vídeo: letra cantada"
+SO_A_LETRA, LETRA_E_FALA, SEM_LETRA, LETRA_SEM_RESPOSTA = "só canto", "canto e fala", "sem canto", "sem resposta"
+PROMPT_DA_LETRA_CANTADA = (
+    "Ouça o som do vídeo inteiro, com atenção às vozes.\n"
+    "\"canto\": true quando alguém canta no vídeo: a letra de uma música cantada (o rap e o funk também), mesmo "
+    "baixinha e mesmo junto com alguém falando; false quando ninguém canta.\n"
+    "\"fala\": true quando alguém fala no vídeo (conversando, explicando, mostrando o produto ou narrando), com a voz "
+    "de quem aparece ou de quem narra sem aparecer; false quando ninguém fala. A letra cantada nunca é fala.\n"
+    "Com canto e fala juntos, escreva as legendas só do que é falado, nunca da letra cantada, com a ortografia e a "
+    "acentuação certas: \"legendas\", a lista dos trechos na ordem, cada um com o começo e o fim em segundos desde o "
+    "começo do vídeo e o texto falado, palavra por palavra. Nos outros casos, \"legendas\": [].\n"
+    "Responda só com um JSON, como {\"canto\": false, \"fala\": true, \"legendas\": []}."
+)
+
+
+def _sem_a_letra_cantada(video, textos):
+    """
+    O vídeo que fica com legendas da fala, conferido pela pergunta da letra cantada (PROMPT_DA_LETRA_CANTADA): só
+    canto, nenhuma legenda (e textos["so_canto"], para o porquê de legendas_da_fala); canto e fala, só as da fala; sem
+    canto ou sem a resposta, como estão. Muda textos e o devolve.
+    """
+    legendas = textos.get("legendas")
+    if not legendas or textos.get("legenda_no_video"):
+        return textos
+    dados = _resposta_da_ia(video, PROMPT_DA_LETRA_CANTADA)
+    canto, fala = dados.get("canto"), dados.get("fala")
+    trechos = f"{len(legendas)} trecho(s) de legenda"
+    if not isinstance(canto, bool) or not isinstance(fala, bool):
+        registro_processos.registrar("shopee_video", PROCESSO_DA_LETRA_CANTADA, LETRA_SEM_RESPOSTA, trechos)
+        return textos
+    if not canto:
+        registro_processos.registrar("shopee_video", PROCESSO_DA_LETRA_CANTADA, SEM_LETRA, trechos, ok=True)
+        return textos
+    so_da_fala = (_legendas(dados.get("legendas")) or []) if fala else []
+    textos["legendas"] = so_da_fala
+    if not so_da_fala:
+        textos["so_canto"] = True
+    registro_processos.registrar("shopee_video", PROCESSO_DA_LETRA_CANTADA, LETRA_E_FALA if fala else SO_A_LETRA,
+                                 f"{trechos}; {len(so_da_fala)} só da fala", ok=True)
     return textos
 
 
@@ -4490,8 +4540,9 @@ def textos_das_versoes(video, nome, lado=MINIATURA_A_DIREITA):
     if dados and olhado != MINIATURA_A_DIREITA:
         textos["lado_olhado"] = olhado
     if dados:
-        # O exemplo mostra as legendas da fala como vai ao ar, também a da narração que a 1ª resposta não ouviu.
-        textos = _conferir_a_fala(video, textos)
+        # O exemplo mostra as legendas da fala como vai ao ar, também a da narração que a 1ª resposta não ouviu, e
+        # sem a letra cantada.
+        textos = _sem_a_letra_cantada(video, _conferir_a_fala(video, textos))
     versoes = []
     for bruta in dados.get("versoes") if isinstance(dados.get("versoes"), list) else []:
         if not isinstance(bruta, dict):
