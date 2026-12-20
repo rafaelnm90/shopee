@@ -163,6 +163,13 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    não bate fica à parte, com os nomes, para o Claude conferir no mapa do pacote. **Regra:** contar pelo lugar de cada
    linha, nunca pelo nome; o nome se repete em cursos grandes (os encontros ao vivo, os materiais).
 
+28. **O caso da lista que não bateu mostrava só o fim da página.** Nas duas descidas de 20/12, o módulo 20 ficou com 9
+   de 10, e o caso guardava a tela do fim da página (o módulo 34) e as últimas ações; os arrastos da lista (o
+   `swipe_points` do arrasto sem embalo) nem entram nas ações do caso, que só anotam o toque, a tecla, o `swipe` e o
+   `anotar_tela`. Resolvido com a página de volta ao módulo que não bateu, só rolando, e cada tela dele anotada no caso
+   (`_mostrar_o_modulo_ao_caso`, até 6 telas, menos que as 8 ações que o caso guarda). **Regra:** o caso de uma falha
+   tem de mostrar o lugar da falha; quando ela é descoberta longe dele, voltar lá antes de guardar, sem tocar em nada.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando
