@@ -91,6 +91,45 @@ em itálico, sem marca.
     pôr a manchete; com ele antes de 2,5 s, a saída rápida e o fim da manchete uns 0,12 s antes do corte. Conferir os
     quadros logo antes e logo depois do corte.
 
+## Estilo, música e narração de cada vídeo
+
+Pedidos do Rafael de 20/12 (DECISOES.md, Trabalho com o Claude): cada vídeo com um estilo próprio, que combina com ele
+e com a paleta de cores dele, nunca o mesmo do vídeo anterior; música de fundo grátis em todos; narração com roteiro em
+alguns dos vídeos sem fala, variando.
+
+17. **O 1º vídeo pelo bot saiu no mesmo estilo dos vídeos de IA.** O vídeo foi no vidro escuro com a letra de
+    impacto e a serifa itálica, o mesmo da manchete dos vídeos de IA, e o Rafael pediu um estilo para cada vídeo. Refeito
+    com etiquetas de roupa: a tarja na cor da estampa (#C8302A, tirada pelo `paleta.py`: o vermelho do produto, não o
+    tom de pele que ele sugere) com a letra branca e borda branca por dentro, e a tarja preta (a cor do produto escuro)
+    com maiúsculas espaçadas, as duas um pouco inclinadas, entrando com um carimbo e saindo para o lado. **Regra:** antes
+    de montar, rodar o `paleta.py` e escolher o estilo pelo produto e pelas cores dele, diferente do último da lista
+    abaixo; a cor de destaque é a do produto, nunca a da pele.
+18. **Sem a nivelação desligada, o limitador sobe o volume.** O `alimiter` do ffmpeg vem com o nivelamento ligado: a
+    mistura saiu 1 dB mais alta e com o pico em 0 dBFS. **Regra:** `alimiter=limit=0.79:level=disabled` e medir o pico
+    depois (ficou em -2 dBFS).
+19. **O abaixamento automático da música engoliu demais.** O `sidechaincompress` baixou a música 18 dB sob a voz. Trocado
+    por uma curva exata, pelos tempos das falas: -9 dB só durante cada fala, com rampas de 0,15 s. **Regra:** com a
+    narração, a música em -18 LUFS e -9 dB sob a voz (a voz ficou 14,7 dB acima dela); sem fala, a música em -16 LUFS.
+    Os sons das etiquetas uns 5 dB abaixo da música no momento deles (o pop em 0,38 + 6 dB).
+20. **A narração com palavra difícil de pronunciar.** "Vem grandona" saiu "vem em grandona" na voz grátis. **Regra:**
+    frases curtas e fáceis, conferidas pela transcrição da voz gerada e do vídeo final, antes de mandar.
+
+Estilos já usados (o próximo vídeo usa outro):
+- 20/12, 1º vídeo pelo bot (1ª versão): vidro escuro, letra de impacto e serifa itálica, branco e creme.
+- 20/12, 1º vídeo pelo bot (2ª versão): etiquetas de roupa na cor da estampa e no preto, inclinadas, com carimbo.
+
+## Vídeo sem fala do Rafael (o editor pelo bot)
+
+21. **O vídeo veio sem som nenhum e pequeno (464x832).** O preparo da skill extrai o som e parou sem ele. **Regra:** sem
+    trilha de som, uma trilha muda antes do preparo (`anullsrc`); vídeo pequeno, ampliado com lanczos e um realce leve
+    (`unsharp=5:5:0.55`) até 1080 de largura antes do preparo. Sem fala, nada de fala limpa nem legenda: a edição é a
+    do vídeo sem pessoa, com a câmera viva (só o empurrão lento e um pulso na entrada de cada texto, o vídeo já se mexe),
+    textos curtos só com o que a imagem mostra, sem marca e sem promessa, um de cada vez no lugar livre de cada momento,
+    fora do cartão do produto do app. Sem voz, o acabamento da skill não normaliza pela voz: a mistura vai com ganho fixo.
+22. **O texto do alto encostou no produto quando a câmera chegou perto.** O painel logo abaixo da barra de busca (11% a
+    21% da altura) tocou a estampa no close. **Regra:** escolher o lugar de cada texto pelos quadros de todo o tempo dele
+    e conferir o 1º e o último quadro.
+
 ## Conferências
 
 4. **A "borda escura" da conferência veio do original.** A varredura apontou 25 quadros (0,7 a 1,5 s) com a borda
@@ -108,3 +147,8 @@ em itálico, sem marca.
    o certificado (a renderização parou por tempo esgotado). Corrigido usando o Chromium já instalado com o proxy do
    ambiente, ajustado só na instalação de teste. **Regra:** num ambiente novo, configurar o navegador e o proxy antes
    do 1º render.
+
+23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
+    caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
+    carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
+    proxy. **Regra:** quadros de prova pela linha de comando ou tirados do render inteiro.

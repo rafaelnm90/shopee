@@ -3674,7 +3674,10 @@ def test_os_dois_pedidos_a_ia_trazem_as_legendas_da_fala(monkeypatch):
     assert edicao_video.textos_das_versoes("v.mp4", "Vestido Marca X")["legendas"] == textos["legendas"]
     # Só a voz de gente falando em português: sem fala, música, canto ou outra língua, nenhuma. A narração de quem
     # não aparece também é fala (vídeo da sapateira, 29/11: o locutor narrava, e a IA disse que ninguém falava).
-    for pedido in pedidos:
+    # Depois de cada um, a pergunta só sobre a letra cantada (vídeo dos bodies, 20/12).
+    principais = [pedido for pedido in pedidos if pedido != edicao_video.PROMPT_DA_LETRA_CANTADA]
+    assert len(principais) == 2 and pedidos.count(edicao_video.PROMPT_DA_LETRA_CANTADA) == 2
+    for pedido in principais:
         assert '"legendas"' in pedido and '"legenda_no_video"' in pedido and "não música nem canto" in pedido
         assert "também a de quem narra sem aparecer" in pedido and "locutor" in pedido
 
@@ -3691,6 +3694,8 @@ def _ia_da_fala(monkeypatch, conferencia, palavras):
         pedidos.append(prompt)
         if "O reconhecimento de voz ouviu" in prompt:
             return conferencia
+        if prompt == edicao_video.PROMPT_DA_LETRA_CANTADA:
+            return '{"canto": false, "fala": true, "legendas": []}'
         return ('{"nome": "Sapateira", "vantagem": "Cinco andares", "lugar": "alto", "legenda_no_video": false, '
                 '"legendas": []}')
 
@@ -3714,8 +3719,10 @@ def test_a_narracao_que_a_ia_nao_ouviu_e_conferida_pelo_reconhecimento_de_voz(mo
     textos = edicao_video.textos_da_tela("v.mp4", "Sapateira")
     assert textos["legendas"] == [(1.1, 4.4, "Uma solução simples para acabar com a bagunça dos sapatos.")]
     assert edicao_video.legendas_da_fala(textos) == (textos["legendas"], "")
-    # A 2ª pergunta leva o que o reconhecimento ouviu; o registro diz o que ela achou, só com números.
-    assert "Uma solução simples para acabar com a bagunça" in pedidos[-1]
+    # A 2ª pergunta leva o que o reconhecimento ouviu; o registro diz o que ela achou, só com números. Depois dela,
+    # a pergunta do canto (sem canto: as legendas ficam).
+    assert "Uma solução simples para acabar com a bagunça" in pedidos[1]
+    assert pedidos[2] == edicao_video.PROMPT_DA_LETRA_CANTADA and len(pedidos) == 3
     registro = rp.sequencia("shopee_video", edicao_video.PROCESSO_DA_FALA_CONFERIDA, "2000-01-01 00:00:00")
     assert [(r[2], r[3]) for r in registro] == [
         (edicao_video.FALA_ACHADA, "1 trecho(s); 8 palavra(s) no reconhecimento de voz")]
@@ -3741,6 +3748,82 @@ def test_a_conferencia_da_fala_nao_poe_legenda_na_musica_nem_pergunta_sem_fala_o
     textos = {"legendas": [], "legenda_no_video": True}
     pedidos = _ia_da_fala(monkeypatch, '{"fala": true, "legendas": []}', cantadas)
     assert edicao_video._conferir_a_fala("v.mp4", textos) == textos and pedidos == []
+
+
+def _ia_da_letra_cantada(monkeypatch, legendas, canto):
+    """
+    A IA de mentira do vídeo com música: a 1ª resposta dá as legendas dadas (o que ela ouviu, também a letra cantada),
+    e a pergunta do canto responde canto (um JSON, ou "" sem resposta). Devolve os pedidos feitos à IA.
+    """
+    import json
+
+    import api_gemini
+    pedidos = []
+    primeira = json.dumps({"nome": "Body infantil", "vantagem": "Tecido macio", "lugar": "alto",
+                           "legenda_no_video": False, "legendas": legendas})
+
+    async def analisar(video, prompt, imagens=None):
+        pedidos.append(prompt)
+        return canto if prompt == edicao_video.PROMPT_DA_LETRA_CANTADA else primeira
+
+    async def sem_revisao(prompt, imagens=None):
+        return None
+
+    monkeypatch.setattr(api_gemini, "analisar_video_gemini", analisar)
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", sem_revisao)
+    monkeypatch.setattr(edicao_video.videos, "palavras_faladas", lambda video: None)
+    return pedidos
+
+
+def test_a_letra_cantada_nao_ganha_legenda(monkeypatch):
+    import registro_processos as rp
+    # Vídeo dos bodies infantis (20/12): uma música cantada do começo ao fim, ninguém falando, e a 1ª resposta da IA
+    # deu a letra como legenda. A pergunta do canto tira as legendas, e o porquê fica o do canto.
+    letra = [{"inicio": 1.6, "fim": 3.4, "texto": "Chegou a festa"}, {"inicio": 13.8, "fim": 15.2, "texto": "Lá lá lá"}]
+    pedidos = _ia_da_letra_cantada(monkeypatch, letra, '{"canto": true, "fala": false, "legendas": []}')
+    textos = edicao_video.textos_da_tela("v.mp4", "Body infantil")
+    assert textos["legendas"] == [] and pedidos[-1] == edicao_video.PROMPT_DA_LETRA_CANTADA
+    assert edicao_video.legendas_da_fala(textos) == ([], edicao_video.SO_CANTO)
+    registro = rp.sequencia("shopee_video", edicao_video.PROCESSO_DA_LETRA_CANTADA, "2000-01-01 00:00:00")
+    assert [(r[2], r[3]) for r in registro] == [(edicao_video.SO_A_LETRA, "2 trecho(s) de legenda; 0 só da fala")]
+    # O exemplo do painel confere do mesmo jeito.
+    assert edicao_video.textos_das_versoes("v.mp4", "Body infantil")["legendas"] == []
+
+
+def test_com_fala_e_canto_juntos_so_a_fala_ganha_legenda(monkeypatch):
+    import registro_processos as rp
+    # Alguém fala por cima de uma música cantada: ficam só as legendas da fala que a pergunta do canto escreve.
+    misturadas = [{"inicio": 0.5, "fim": 2.0, "texto": "Olha esse body"}, {"inicio": 2.0, "fim": 3.5, "texto": "Lá lá lá"}]
+    so_da_fala = '{"canto": true, "fala": true, "legendas": [{"inicio": 0.5, "fim": 2.0, "texto": "Olha esse body"}]}'
+    _ia_da_letra_cantada(monkeypatch, misturadas, so_da_fala)
+    textos = edicao_video.textos_da_tela("v.mp4", "Body infantil")
+    assert textos["legendas"] == [(0.5, 2.0, "Olha esse body")]
+    assert edicao_video.legendas_da_fala(textos) == ([(0.5, 2.0, "Olha esse body")], "")
+    # Sem as legendas só da fala nessa resposta, nenhuma: na dúvida, a letra não entra.
+    _ia_da_letra_cantada(monkeypatch, misturadas, '{"canto": true, "fala": true, "legendas": []}')
+    assert edicao_video.legendas_da_fala(edicao_video.textos_da_tela("v.mp4", "Body infantil")) == (
+        [], edicao_video.SO_CANTO)
+    registro = rp.sequencia("shopee_video", edicao_video.PROCESSO_DA_LETRA_CANTADA, "2000-01-01 00:00:00")
+    assert [(r[2], r[3]) for r in registro] == [
+        (edicao_video.LETRA_E_FALA, "2 trecho(s) de legenda; 1 só da fala"),
+        (edicao_video.LETRA_E_FALA, "2 trecho(s) de legenda; 0 só da fala")]
+
+
+def test_sem_canto_ou_sem_resposta_as_legendas_ficam_e_sem_legenda_nao_pergunta(monkeypatch):
+    import registro_processos as rp
+    fala = [{"inicio": 0.5, "fim": 2.0, "texto": "Olha esse body"}]
+    for resposta, resultado in (('{"canto": false, "fala": true, "legendas": []}', edicao_video.SEM_LETRA),
+                                ("", edicao_video.LETRA_SEM_RESPOSTA)):
+        _ia_da_letra_cantada(monkeypatch, fala, resposta)
+        assert edicao_video.textos_da_tela("v.mp4", "Body infantil")["legendas"] == [(0.5, 2.0, "Olha esse body")]
+        assert rp.sequencia("shopee_video", edicao_video.PROCESSO_DA_LETRA_CANTADA,
+                            "2000-01-01 00:00:00")[-1][2] == resultado
+    # Sem legendas (ninguém fala) ou com a fala já escrita na tela: nenhuma pergunta do canto.
+    pedidos = _ia_da_letra_cantada(monkeypatch, [], '{"canto": true, "fala": false, "legendas": []}')
+    assert edicao_video.textos_da_tela("v.mp4", "Body infantil")["legendas"] == []
+    assert edicao_video.PROMPT_DA_LETRA_CANTADA not in pedidos
+    textos = {"legendas": [(0.5, 2.0, "Olha esse body")], "legenda_no_video": True}
+    assert edicao_video._sem_a_letra_cantada("v.mp4", textos) == textos
 
 
 def test_o_que_vai_ao_ar_leva_as_legendas_da_fala_e_o_registro_conta(monkeypatch, tmp_path):
