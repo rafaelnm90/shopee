@@ -8829,28 +8829,43 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
     return resumo
 
 
+# A lista lida de novo, na hora, com a ligação nova, quando a ligação com a leitura da tela cai no meio dela: em
+# 20/12/2026, às 05:45, a descida da formação antiga caiu com RemoteDisconnected 3 min depois do último dos 34 módulos,
+# e a vez esperaria 1 h para começar tudo de novo. Antes da 2ª, ESPERA_DA_RELIGACAO segundos para o celular voltar.
+TENTATIVAS_DA_LISTA = 2
+ESPERA_DA_RELIGACAO = 30
+
+
 def _ler_a_lista_da_plataforma_nova(nova, numero, conectar, trava, pausa):
     """
     A lista do curso novo lida pela vez (cursos_plataforma_nova.preparar_a_lista), com o celular preparado como para
     uma aula (mudo, o Menu de acessibilidade e o Chrome em pé), sem o explorar, que pediria o celular e cortaria a
-    aula seguinte; a tela da lista que não foi lida vai aos casos, e o erro no meio não derruba a vez. (lida, o que
-    dizer no registro, só números e palavras fixas).
+    aula seguinte; a tela da lista que não foi lida vai aos casos, e o erro no meio não derruba a vez. A ligação com a
+    leitura da tela que cai no meio (ligacao_caiu) é religada, e a lista lida de novo, até TENTATIVAS_DA_LISTA. (lida, o
+    que dizer no registro, só números e palavras fixas).
     """
     import casos_robo
     with trava() as livre:
         if not livre:
             return False, f"a lista do curso {numero} não foi lida (o celular com o robô)"
         d = None
-        try:
-            anotar_o_sinal()
-            d = casos_robo.com_historico(conectar())
-            calar_o_celular(d)
-            menu_do_curso(d, pausa)
-            if chrome_em_pe(d, pausa) == CHROME_DEITADO:
-                return False, f"a lista do curso {numero} não foi lida ({CHROME_DEITADO})"
-            lida, detalhe = nova.preparar_a_lista(d, numero, pausa)
-        except Exception as e:
-            lida, detalhe = False, f"a lista do curso {numero} não foi lida ({type(e).__name__})"
+        for tentativa in range(1, TENTATIVAS_DA_LISTA + 1):
+            try:
+                anotar_o_sinal()
+                d = casos_robo.com_historico(conectar())
+                calar_o_celular(d)
+                menu_do_curso(d, pausa)
+                if chrome_em_pe(d, pausa) == CHROME_DEITADO:
+                    return False, f"a lista do curso {numero} não foi lida ({CHROME_DEITADO})"
+                lida, detalhe = nova.preparar_a_lista(d, numero, pausa)
+            except Exception as e:
+                lida, detalhe = False, f"a lista do curso {numero} não foi lida ({type(e).__name__})"
+                if ligacao_caiu(e) and tentativa < TENTATIVAS_DA_LISTA:
+                    registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, LISTA_NAO_LIDA,
+                                                 f"{detalhe}; de novo, com a ligação nova", ok=False)
+                    pausa(ESPERA_DA_RELIGACAO)
+                    continue
+            break
         if not lida and d is not None:
             try:
                 guardar_o_caso(d, detalhe, "lista não lida", passo="ler a lista da plataforma nova")

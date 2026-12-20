@@ -847,6 +847,29 @@ def test_a_lista_que_nao_foi_lida_para_a_vez_sem_tentar_de_novo(vez_da_plataform
     assert nova.curso_sem_a_lista(agora=depois) == 22
 
 
+def test_a_lista_cuja_ligacao_caiu_e_lida_de_novo_na_hora(vez_da_plataforma_nova, monkeypatch):
+    # 20/12/2026, às 05:45: a ligação com a leitura da tela caiu no fim da descida da formação antiga, e a vez esperava
+    # 1 h para começar tudo de novo. Ela religa e lê a lista de novo na hora.
+    import http.client
+    _curso_22_sem_a_lista()
+    lidas = []
+
+    def preparar(d, numero, pausa):
+        lidas.append(numero)
+        if len(lidas) == 1:
+            raise http.client.RemoteDisconnected("caiu")
+        lista = [{"modulo": "Começo", "nome": "Aula um", "segundos": 60, "tipo": nova.VIDEO}]
+        nova.guardar_a_lista(numero, lista)
+        return True, nova.descrever_a_lista(numero, lista, 0)
+    monkeypatch.setattr(nova, "preparar_a_lista", preparar)
+    resumo, _ajudante = vez_da_plataforma_nova()
+    assert lidas == [22, 22] and vez_da_plataforma_nova.gravadas == [(22, 1)]
+    linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "2000-01-01")
+    assert [resultado for _m, _p, resultado, _d, _o in linhas][:2] == [cursos_robo.LISTA_NAO_LIDA,
+                                                                       cursos_robo.LISTA_LIDA]
+    assert "de novo, com a ligação nova" in linhas[0][3]
+
+
 def test_o_painel_liga_a_vez_para_ler_a_lista_do_curso_seguinte(bm, monkeypatch):
     monkeypatch.setattr(cursos_robo, "aula_por_gravar", lambda pular=(): None)
     monkeypatch.setattr(cursos_robo, "curso_sem_a_lista", lambda mapa=None: None)
