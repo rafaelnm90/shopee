@@ -422,9 +422,14 @@ class Plataforma:
     que está na tela, cortado nas bordas, como o de verdade).
     """
 
-    def __init__(self, modulos, aberta=(0, 0)):
+    def __init__(self, modulos, aberta=(0, 0), varios=False):
         self.modulos, self.aberta, self.aberto = modulos, aberta, aberta[0]
         self.rolagem, self.toques, self.proibidos, self.dedos = 0, [], [], []
+        # O acordeão da plataforma de verdade deixa vários módulos abertos (varios); o outro fecha o de antes.
+        self.varios, self.abertos, self.modulos_tocados = varios, {aberta[0]}, []
+
+    def _aberto(self, i):
+        return i in self.abertos if self.varios else i == self.aberto
 
     def _titulo(self):
         return self.modulos[self.aberta[0]][1][self.aberta[1]][0]
@@ -453,7 +458,7 @@ class Plataforma:
             itens.append(("Button", (42, y, 1039, y + 181), f"{i + 1} {nome} {len(aulas)} conteúdo(s) 0%", "", True,
                           ("modulo", i)))
             y += 181
-            if i != self.aberto:
+            if not self._aberto(i):
                 continue
             for j, (nome_da_aula, segundos_da_aula, tipo) in enumerate(aulas):
                 if tipo == nova.VIDEO:
@@ -486,9 +491,12 @@ class Plataforma:
             if acao[0] == "proibido":
                 self.proibidos.append((x, y))
             elif acao[0] == "modulo":
+                self.modulos_tocados.append(acao[1])
                 self.aberto = None if self.aberto == acao[1] else acao[1]
+                self.abertos ^= {acao[1]}
             elif acao[0] == "aula":
                 self.aberta, self.aberto, self.rolagem = (acao[1], acao[2]), acao[1], 0
+                self.abertos.add(acao[1])
             elif acao[0] == "proximo":
                 self.aberta, self.rolagem = (self.aberta[0], self.aberta[1] + 1), 0
             return
@@ -557,6 +565,56 @@ def test_a_lista_com_o_modulo_fechado_e_lida_mesmo_com_o_video_no_ponto_do_dedo(
         lista, porque = nova.ler_a_lista(site, lambda s: None)
         assert porque == "" and len(lista) == 5, rolagem
         assert not site.proibidos
+
+
+# A formação antiga de mentira: o 1º módulo aberto e os outros fechados, com as aulas que a de verdade tem nos 5
+# primeiros módulos (12, 6, 28, 23 e 14).
+FORMACAO = [(f"Módulo {m}", [(f"Aula {m}.{a}", 60, nova.VIDEO) for a in range(1, n + 1)])
+            for m, n in enumerate((12, 6, 28, 23, 14), start=1)]
+
+
+def _abrir_todos(site):
+    site.abertos = set(range(len(site.modulos)))
+    site._pagina()
+    site.rolagem = max(0, site.altura - (PE - ALTO))
+
+
+def test_a_subida_ao_alto_chega_ao_perfil_na_pagina_longa():
+    # 20/12/2026, às 02:58: com os módulos 1, 2 e 3 abertos, as 20 subidas de antes não chegavam ao perfil, e o módulo
+    # 4 não abriu. A subida vai até o perfil.
+    site = Plataforma(FORMACAO, varios=True)
+    _abrir_todos(site)
+    assert site.rolagem > 20 * 800
+    assert nova.subir_ao_alto(site, lambda s: None)
+    assert nova.botao_do_perfil(site.dump_hierarchy()) and len(site.dedos) > 20
+
+
+def test_a_subida_ao_alto_para_quando_a_pagina_nao_anda():
+    class Parada(Plataforma):
+        def swipe_points(self, pontos, tempo=None):
+            self.dedos.append(pontos[0][1])
+    site = Parada(FORMACAO, varios=True)
+    site.rolagem = 3000
+    assert not nova.subir_ao_alto(site, lambda s: None)
+    assert len(site.dedos) == nova.SUBIDAS_SEM_ANDAR
+
+
+def test_os_modulos_fechados_abrem_numa_descida_so():
+    site = Plataforma(FORMACAO, varios=True)
+    lista, porque = nova.ler_a_lista(site, lambda s: None)
+    assert porque == "" and len(lista) == 12 + 6 + 28 + 23 + 14
+    assert [a["modulo"] for a in lista][:13] == ["Módulo 1"] * 12 + ["Módulo 2"]
+    # Cada módulo fechado tocado uma vez só, na descida, e nenhum aberto fechado.
+    assert site.modulos_tocados == [1, 2, 3, 4] and site.abertos == {0, 1, 2, 3, 4}
+    assert not site.proibidos
+
+
+def test_com_o_acordeao_de_um_por_vez_os_que_fecharam_abrem_um_por_vez():
+    # No acordeão que fecha o de antes, a descida deixa só o último aberto; os outros vão um por vez, como antes.
+    site = Plataforma(FORMACAO[:4])
+    lista, porque = nova.ler_a_lista(site, lambda s: None)
+    assert porque == "" and len(lista) == 12 + 6 + 28 + 23
+    assert site.modulos_tocados == [1, 2, 3, 1, 2]
 
 
 def _mapa_com_a_lista(modulos=MODULOS):

@@ -132,6 +132,14 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    (`_dedo_fora_do_video`). **Regra:** o ponto onde o dedo encosta decide quem recebe o arrasto; antes de rolar,
    conferir na tela de agora que ele não cai num vídeo, num mapa ou numa caixa que rola por dentro.
 
+24. **Os módulos abertos esticaram a página além da subida.** Às 02:58 de 20/12, já com o dedo fora do vídeo, a lista
+   do curso 25 abriu os módulos 2 e 3 e parou no 4: o acordeão da plataforma deixa vários módulos abertos (o 1 seguiu
+   aberto), a página passou de 14 mil px, e as 20 subidas não chegavam ao perfil. Resolvido com a subida que vai até o
+   perfil e só para antes quando a página não anda mais, e com os módulos fechados abertos todos numa descida só
+   (`_abrir_os_modulos`): um por vez, com a subida e a descida a cada módulo, levaria horas nos 14 módulos. **Regra:**
+   um limite fixo de arrastos vale para a página de hoje, não para a de amanhã; a rolagem para pelo alvo ou pela página
+   que não anda, e o que muda o tamanho da página (abrir, carregar mais) entra na conta do tempo.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

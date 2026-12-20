@@ -661,7 +661,11 @@ ARRASTO_MINIMO = 200
 # A leitura da lista do player para depois destas voltas (a mentoria em grupo, com 4 aulas, coube em 3 telas; a
 # formação antiga tem mais de 14 módulos e 160 conteúdos).
 VOLTAS_DA_LISTA = 150
-SUBIDAS_ATE_O_ALTO = 20
+# A subida ao alto vai até o perfil, e para antes só quando a página não anda mais (a tela igual depois de
+# SUBIDAS_SEM_ANDAR arrastos seguidos). Com os módulos abertos, a página da formação antiga passou de 14 mil px, e as
+# 20 subidas de antes não chegavam ao perfil (20/12/2026, às 02:58, o módulo 4 não abriu).
+SUBIDAS_ATE_O_ALTO = 120
+SUBIDAS_SEM_ANDAR = 2
 # A linha só é tocada inteira à vista, com esta folga das bordas da página (a barra do Chrome no alto, a do Android
 # embaixo).
 FOLGA_DA_BORDA = 60
@@ -901,11 +905,20 @@ def abrir_o_player(d, numero, pausa):
 
 
 def subir_ao_alto(d, pausa):
-    """A página do player rolada até o alto (o botão do perfil à vista), sem nunca passar dele. True no alto."""
+    """
+    A página do player rolada até o alto (o botão do perfil à vista), sem nunca passar dele. True no alto; False quando
+    a página para de andar antes dele (a tela igual depois de SUBIDAS_SEM_ANDAR arrastos seguidos).
+    """
+    antes, parada = None, 0
     for _ in range(SUBIDAS_ATE_O_ALTO):
         xml = d.dump_hierarchy()
         if botao_do_perfil(xml):
             return True
+        retrato = _retrato(xml)
+        parada = parada + 1 if retrato == antes else 0
+        if parada >= SUBIDAS_SEM_ANDAR:
+            return False
+        antes = retrato
         _rolar(d, pausa, para_cima=True, xml=xml)
     return bool(botao_do_perfil(d.dump_hierarchy()))
 
@@ -990,14 +1003,49 @@ def _abrir_o_modulo(d, pausa, ordem):
     return False
 
 
+def _abrir_os_modulos(d, pausa, ordens):
+    """
+    Os módulos fechados (as ordens) abertos numa descida só, do alto ao fim da página: cada botão tocado inteiro à
+    vista e no lugar livre, com a tela lida de novo depois de cada toque (o acordeão abre as aulas embaixo e empurra os
+    de baixo). O acordeão da plataforma deixa vários abertos (20/12/2026: o módulo 1 seguiu aberto com o 2 e o 3), e
+    abrir um por vez, com a subida ao alto e a descida a cada módulo, levaria horas na formação antiga. O que não foi
+    tocado aqui vai um por vez, pelo _abrir_o_modulo. Devolve as ordens tocadas.
+    """
+    faltam, tocados = set(ordens), []
+    if not subir_ao_alto(d, pausa):
+        return tocados
+    antes = None
+    for _ in range(VOLTAS_DA_LISTA):
+        xml = d.dump_hierarchy()
+        alto, pe = _altura_util(xml)
+        modulo = next((m for m in modulos_na_tela(xml) if m["ordem"] in faltam
+                       and alto <= m["caixa"][1] and m["caixa"][3] <= pe), None)
+        if modulo:
+            faltam.discard(modulo["ordem"])
+            if _tocar(d, xml, modulo["centro"]):
+                tocados.append(modulo["ordem"])
+                pausa(cursos_robo.PASSO_DA_ESPERA)
+            if not faltam:
+                break
+            antes = None
+            continue
+        retrato = _retrato(xml)
+        if retrato == antes:
+            break
+        antes = retrato
+        _rolar(d, pausa, xml=xml)
+    return tocados
+
+
 def ler_a_lista(d, pausa):
     """
     Na página do player, a lista do curso: os módulos (os botões do acordeão, com quantos conteúdos cada um tem) e os
-    conteúdos de cada um, na ordem, lidos do alto ao fim da página. O módulo fechado (sem as aulas embaixo dele) é
-    aberto pelo botão dele, e a leitura recomeça do alto. A lista só vale quando cada módulo tem lidos todos os
-    conteúdos que diz ter. (a lista [{"modulo", "nome", "segundos", "tipo"}] ou [], o porquê fixo).
+    conteúdos de cada um, na ordem, lidos do alto ao fim da página. Os módulos fechados (sem as aulas embaixo deles) são
+    abertos todos numa descida só (_abrir_os_modulos) e, o que ainda faltar depois, um por vez pelo botão dele, e a
+    leitura recomeça do alto. A lista só vale quando cada módulo tem lidos todos os conteúdos que diz ter. (a lista
+    [{"modulo", "nome", "segundos", "tipo"}] ou [], o porquê fixo).
     """
-    vistos, aulas_lidas, por_modulo, abertos = {}, {}, {}, set()
+    vistos, aulas_lidas, por_modulo, abertos, de_uma_vez = {}, {}, {}, set(), False
     for _ in range(VOLTAS_DA_LISTA):
         if not subir_ao_alto(d, pausa):
             return [], "a página do player não voltou ao alto"
@@ -1010,6 +1058,11 @@ def ler_a_lista(d, pausa):
         faltam = [ordem for ordem in sorted(vistos) if len(por_modulo.get(ordem, [])) < vistos[ordem]["conteudos"]]
         if not faltam:
             break
+        fechados = [ordem for ordem in faltam if not por_modulo.get(ordem) and ordem not in abertos]
+        if not de_uma_vez and len(fechados) > 1:
+            de_uma_vez = True
+            _abrir_os_modulos(d, pausa, fechados)
+            continue
         ordem = faltam[0]
         if ordem in abertos or por_modulo.get(ordem):
             # Aberto e ainda faltando (ou com só parte das aulas): a lista não bate.
