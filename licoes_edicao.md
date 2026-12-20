@@ -69,6 +69,8 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
 Pedido do Rafael de 19/12 (P420 1): uma manchete no começo do vídeo, dizendo do que ele trata, em letras bonitas. Com
 o OK dele (P423 1), ela vai aos vídeos de IA do robô no vidro escuro: o nome do produto em letra grossa e a vantagem
 em itálico, sem marca.
+Desde a P431 1 (20/12), ela segue o estilo de cada vídeo, como o resto da edição: as cores da paleta e as letras
+que combinam com ele, nunca o estilo do vídeo anterior. O lugar e o tempo das lições 13 a 15 continuam valendo.
 
 13. **A manchete encostou na legenda e, depois do corte, no rosto.** Nas 1ªs fotos da amostra do climatizador, o
     painel da manchete tocava a legenda da skill logo abaixo, e, depois do 1º corte de câmera (o close), ficaria em
