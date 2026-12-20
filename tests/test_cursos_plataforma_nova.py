@@ -235,6 +235,34 @@ JANELA_DO_APP = _xml([
     _no("Button", (992, 1017, 1036, 1062), "Close", clicavel=True)])
 
 
+def test_o_menu_que_a_janela_do_app_levou_junto_abre_de_novo_pelo_perfil(bm, monkeypatch):
+    # 20/12/2026, às 00:33: depois do toque no perfil, a janela do app abriu por cima do menu, saiu pelo Close e levou
+    # o menu junto; o Minhas compras não apareceu, e a lista do curso 25 não foi lida. O perfil é tocado de novo.
+    menu = _xml([PAGINA, _no("Button", (600, 600, 1039, 700), "Minhas compras", clicavel=True)])
+
+    class Site:
+        def __init__(self):
+            self.tela, self.toques, self.no_perfil = INICIO, [], 0
+
+        def dump_hierarchy(self):
+            return self.tela
+
+        def click(self, x, y):
+            self.toques.append((x, y))
+            if self.tela == INICIO and (x, y) == nova.botao_do_perfil(INICIO):
+                self.no_perfil += 1
+                self.tela = JANELA_DO_APP if self.no_perfil == 1 else menu
+            elif self.tela == JANELA_DO_APP and (x, y) == nova.fechar_da_janela_do_app(JANELA_DO_APP):
+                self.tela = INICIO
+            elif self.tela == menu:
+                self.tela = COMPRAS
+    monkeypatch.setattr(cursos_robo, "trazer_o_chrome", lambda d, pausa=None: "")
+    monkeypatch.setattr(nova, "abrir_a_plataforma", lambda d, pausa: "")
+    site = Site()
+    assert nova.abrir_as_compras(site, lambda s: None) == ""
+    assert site.no_perfil == 2 and site.tela == COMPRAS
+
+
 def test_a_janela_do_app_sai_pelo_close_e_a_espera_segue(bm):
     assert nova.fechar_da_janela_do_app(JANELA_DO_APP) == (1014, 1039)
     assert nova.fechar_da_janela_do_app(INICIO) is None
