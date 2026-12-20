@@ -428,6 +428,52 @@ def test_sem_a_lista_da_formacao_antiga_nada_e_remarcado(bm):
     assert nova.remarcar_as_de_fora() == (None, None)
 
 
+# P427 1 (20/12/2026): as Tutorias Semanais da formação antiga repetem aulas do curso 3, já vistas. Os nomes mudam na
+# data e no "com" antes de quem dá a aula, e a lista da formação antiga vem em minutos redondos (nomes inventados).
+CURSO_3 = [("Tutoria de Tráfego com Ana Lima - 13/08/2025", 5524), ("Tutoria de Copy com Bia Souza - 30/09/2025", 3290),
+           ("Tutoria de Tráfego - Ana Lima - Formação Expert", 5706),
+           ("Tutoria de Copy - Bia Souza - 31/07/2026", 2987)]
+TUTORIAS_ANTIGAS = [("Tutoria de Tráfego Ana Lima 13082025", 5520), ("Tutoria de Copy Bia Souza 30092025", 3240),
+                    ("Tutoria de Tráfego Ana Lima Formação Expert", 5700),
+                    ("Tutoria de Copy Bia Souza 31072026", 5760), ("Tutoria de Copy Bia Souza 15072025", 5760)]
+
+
+def test_as_aulas_que_repetem_o_curso_3_pelo_nome_e_pela_duracao_ficam_de_fora(bm):
+    cursos_robo._mudar_o_curso(3, lambda curso: curso.update(
+        lista=[{"modulo": "T", "nome": nome, "segundos": segundos} for nome, segundos in CURSO_3]))
+    _escolher(nova.CURSO_DA_FORMACAO_ANTIGA, 3)
+    fora = nova.guardar_a_lista(nova.CURSO_DA_FORMACAO_ANTIGA, [
+        {"modulo": "Tutorias", "nome": nome, "segundos": segundos, "tipo": nova.VIDEO}
+        for nome, segundos in TUTORIAS_ANTIGAS])
+    lista = cursos_robo.lista_do_curso(nova.CURSO_DA_FORMACAO_ANTIGA)
+    # As 3 de mesmo nome e mesma duração (até 1 min) ficam de fora; a de mesmo nome e 1 h 36 contra 50 min e a de outra
+    # data são gravadas.
+    assert fora == 3
+    assert [aula.get(nova.FORA) for aula in lista] == [nova.NO_CURSO_DOS_ENCONTROS] * 3 + [None, None]
+    assert nova._nome_para_o_curso_3("Tutoria de Tráfego com Ana Lima - 08/07/2025") == \
+        nova._nome_para_o_curso_3("Tutoria de Tráfego Ana Lima 08072025") == "tutoria de trafego ana lima 08072025"
+
+
+def test_a_lista_guardada_antes_e_remarcada_tambem_pelo_curso_3(bm):
+    cursos_robo._mudar_o_curso(3, lambda curso: curso.update(
+        lista=[{"modulo": "T", "nome": nome, "segundos": segundos} for nome, segundos in CURSO_3]))
+    cursos_robo._mudar_o_curso(2, lambda curso: curso.update(
+        lista=[{"modulo": "X", "nome": nome} for nome in EDICAO_NOVA]))
+    _escolher(nova.CURSO_DA_FORMACAO_ANTIGA, 3)
+    # A lista guardada antes da P427 1: só as da edição nova de fora.
+    antigas = [{"modulo": "M", "nome": nome, "segundos": 60, "tipo": nova.VIDEO} for nome in FORMACAO_ANTIGA]
+    antigas += [{"modulo": "Tutorias", "nome": nome, "segundos": segundos, "tipo": nova.VIDEO}
+                for nome, segundos in TUTORIAS_ANTIGAS]
+    for aula in antigas[:4]:
+        if aula["nome"] != FORMACAO_ANTIGA[2]:
+            aula[nova.FORA] = nova.NA_EDICAO_NOVA
+    cursos_robo._mudar_o_curso(nova.CURSO_DA_FORMACAO_ANTIGA, lambda curso: curso.update(lista=antigas))
+    assert nova.remarcar_as_de_fora() == (3, 6)
+    lista = cursos_robo.lista_do_curso(nova.CURSO_DA_FORMACAO_ANTIGA)
+    assert [aula.get(nova.FORA) for aula in lista[5:]] == [nova.NO_CURSO_DOS_ENCONTROS] * 3 + [None, None]
+    assert [aula.get(nova.FORA) for aula in lista[:5]] == [nova.NA_EDICAO_NOVA] * 2 + [None, nova.NA_EDICAO_NOVA, None]
+
+
 def test_os_cursos_novos_vao_ao_check_e_ao_mapa_do_claude_sem_o_endereco(bm):
     assert cursos_robo.numeros_das_aulas("21:1-3;26:2") == {21: {1, 2, 3}, 26: {2}}
     _escolher(21, 1)
