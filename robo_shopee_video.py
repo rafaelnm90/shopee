@@ -5185,6 +5185,8 @@ def video_de_ia_para_o_rascunho(evitar=(), ja_postados=None, agora=None, esperar
         edicao_claude.largar(atual.get("id_video"))
         registro_processos.registrar(REGISTRO, PROCESSO_DO_VIDEO_DE_IA, "descartado", "produto já postado", ok=None)
         return None
+    # O De IA ✨ pedido no painel não espera a edição do Claude, só o vídeo de IA do dia. Escolha do Rafael (P425 1):
+    # DECISOES.md, Trabalho com o Claude.
     vez = _vez_do_claude(atual, agora) if esperar and not atual.get("do_botao") else edicao_claude.FORA_DO_CAMINHO
     if vez == edicao_claude.ESPERANDO:
         return None
