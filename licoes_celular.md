@@ -108,6 +108,15 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    lendo o título a partir do meio da linha de cima (`conteudo_na_tela`). **Regra:** a ordem das linhas de uma página
    vai pelo meio de cada caixa, nunca pelas bordas com uma folga fixa: o texto que quebra em mais linhas muda as
    bordas uns pixels.
+21. **O Baixar da janela "Baixar o arquivo novamente?" mudou de nome.** Às 23:47 de 19/12, a 1ª vez com o caminho do
+   e-book não trouxe o PDF: o botão do leitor abre uma guia em branco (about:blank), e, com o PDF do mapa ainda na
+   pasta Download, o Chrome 158 perguntou "Baixar o arquivo novamente?", com o botão "Fazer o download novamente", que
+   o robô não reconhecia (esperava "Baixar" ou "Fazer download"). A janela ficou sem resposta, e o PDF não veio.
+   Resolvido com o rótulo novo na lista (`ROTULOS_DO_BAIXAR_DE_NOVO`), a espera da janela depois do toque
+   (`_baixar_de_novo_se_pedir`) e a guia em branco fechada pela tecla voltar (`_voltar_ao_documento`). **Regra:** o
+   botão de uma janela do Chrome é reconhecido pelo id dele (o positivo) e pela lista de rótulos, e o rótulo novo que
+   aparecer vai para a lista na hora, com o print da janela no caso; uma tela nova depois do toque é guardada antes de
+   a vez seguir (o explorar, com um caso 2 s e outro 8 s depois do toque).
 
 ## O que deu certo e vale repetir
 
