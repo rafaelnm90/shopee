@@ -75,6 +75,16 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    aulas numeradas. A página de um curso com o Assista também mostra os cartões, mais embaixo. **Regra:** a página é
    reconhecida pelo conjunto (sem o Assista, com o aviso e os cartões), nunca por um sinal só, e a lista lida sem a
    contagem do site é conferida pela numeração das linhas, de 1 ao fim.
+20. **O botão sem nome que parecia a tela cheia baixa o PDF inteiro.** No 1º e-book da plataforma nova (19/12, às 23:05),
+   a página do documento mostra o leitor de PDF do site, com o Anterior, o Próximo, a conta "1 / 104 página(s)" e, no
+   fim da linha, um botão com o desenho da tela cheia. Tocado, ele não pôs o leitor em tela cheia: o Chrome baixou o PDF
+   inteiro (6,91 MB) e o Android abriu a janela "Abrir com" (o Files do Google ou o leitor do Drive, com o "Desta vez" e
+   o "Sempre"). A tecla voltar fechou a janela sem escolher nada, e a página ficou no e-book, com o aviso "Download
+   concluído" do Chrome. O leitor da página não serve para ler: a página nele tem uns 370 px de largura. **Regra:** o
+   botão sem nome é conferido pelo log do Android (o pedido de abrir um arquivo, com o tipo dele) e pela tela de depois,
+   nunca pelo desenho; o e-book vai inteiro ao servidor pelo PDF baixado (`guardar_o_documento`), e a janela de escolher
+   o app sai sempre pela tecla voltar, nunca pelo "Sempre", que mudaria o app padrão do celular. O PDF que o mapa deixou
+   na pasta Download sai junto do próximo baixado do mesmo nome (`_apagar_as_copias_de_antes`).
 
 ## Erro no caminho
 

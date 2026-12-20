@@ -617,8 +617,28 @@ def test_a_vez_guarda_a_publicacao_como_aula_sem_video_e_segue(vez_da_plataforma
     assert aula["gravada_em"] and aula["sem_video"]
 
 
-def test_a_vez_para_no_documento_sem_caminho_e_nao_pula_a_aula(vez_da_plataforma_nova):
+def test_a_vez_guarda_o_documento_com_o_pdf_e_segue_para_a_aula_seguinte(vez_da_plataforma_nova, monkeypatch,
+                                                                          tmp_path):
+    # 19/12/2026, às 22:19: a vez parou no 1º e-book (o documento, sem caminho). Com o caminho do PDF inteiro, ele é
+    # guardado como as aulas sem vídeo, e a vez segue.
     _mapa_com_a_lista([("Livros", [("Livro um", None, nova.DOCUMENTO), ("Aula dois", 60, nova.VIDEO)])])
+    guardados = []
+
+    def guardar(d, numero, indice, pausa=None, agora=None):
+        guardados.append((numero, indice))
+        return str(tmp_path), {"telas": 2, "linhas": 4, "links": 0, "links_abertos": 0, "tipo": cursos_robo.SEM_VIDEO,
+                               "documento": {"nome": "documento_1.pdf", "bytes": 7245000, "aberto": ""}}
+    monkeypatch.setattr(nova, "guardar_o_documento", guardar)
+    assert nova.tem_caminho(21, 1)
+    resumo, _ajudante = vez_da_plataforma_nova()
+    assert guardados == [(21, 1)] and vez_da_plataforma_nova.gravadas == [(21, 2)]
+    assert "1 sem vídeo guardada(s)" in resumo
+    aula = cursos_robo.lista_do_curso(21)[0]
+    assert aula["gravada_em"] and aula["sem_video"]
+
+
+def test_a_vez_para_no_conteudo_sem_caminho_e_nao_pula_a_aula(vez_da_plataforma_nova):
+    _mapa_com_a_lista([("Livros", [("Livro um", None, nova.OUTRO), ("Aula dois", 60, nova.VIDEO)])])
     resumo, _ajudante = vez_da_plataforma_nova()
     assert vez_da_plataforma_nova.gravadas == []
     assert nova.CONTEUDO_SEM_CAMINHO in resumo
@@ -793,13 +813,13 @@ def test_o_explorar_toca_o_e_book_e_guarda_a_tela_sem_nomes(bm, monkeypatch):
     assert site.toques == [(301, 2065), (701, 1268)] and casos == ["aula tocada"]
 
 
-def test_o_painel_nao_liga_a_vez_so_para_parar_no_documento(bm, monkeypatch):
+def test_o_painel_nao_liga_a_vez_so_para_parar_no_conteudo_sem_caminho(bm, monkeypatch):
     monkeypatch.setattr(cursos_robo, "aula_por_gravar", lambda pular=(): None)
     monkeypatch.setattr(cursos_robo, "curso_sem_a_lista", lambda mapa=None: None)
     monkeypatch.setattr(cursos_robo, "video_por_gravar", lambda pular=(): None)
     monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 20)
     monkeypatch.setattr(cursos_robo, "na_madrugada", lambda config, agora=None: True)
-    _mapa_com_a_lista([("Livros", [("Livro um", None, nova.DOCUMENTO), ("Aula dois", 60, nova.VIDEO)])])
+    _mapa_com_a_lista([("Livros", [("Livro um", None, nova.OUTRO), ("Aula dois", 60, nova.VIDEO)])])
     assert nova.aula_por_gravar() == (21, 1) and not nova.tem_caminho(21, 1) and nova.tem_caminho(21, 2)
     assert not cursos_robo.pode_comecar_a_noite()
 
@@ -886,6 +906,132 @@ def test_a_publicacao_e_guardada_com_as_telas_o_texto_e_o_convite_so_anotado(bm,
     assert "Um parágrafo da publicação." in texto and "O fim do texto." in texto and "Concluir" not in texto
     assert "https://t.me/+convite" + nova.CONVITE_NAO_ABERTO in texto
     assert json.load(open(os.path.join(pasta, "aula.json"), encoding="utf-8"))["links"] == 1
+
+
+CONTA_DAS_PAGINAS = (273, 957, 934, 1023)
+BOTAO_DO_PDF = (952, 936, 1060, 1044)
+
+
+class DocumentoNaTela:
+    """
+    A página do e-book de mentira, como a do mapa de 19/12/2026: o leitor de PDF do site, com o Anterior, o Próximo, a
+    conta das páginas e o botão que baixa o PDF inteiro; o toque nele baixa o arquivo (o "(1)" do Chrome, com uma cópia
+    de antes na pasta) e abre a janela "Abrir com" do Android, que sai pela tecla voltar.
+    """
+    BAIXADO = "/sdcard/Download/Livro de exemplo (1).pdf"
+    DE_ANTES = "/sdcard/Download/Livro de exemplo.pdf"
+
+    def __init__(self):
+        self.rolagem, self.fotos, self.toques, self.voltas, self.apagados = 0, [], [], 0, []
+        self.baixado = self.abrir_com = False
+
+    def dump_hierarchy(self):
+        if self.abrir_com:
+            return ('<hierarchy><node class="android.widget.TextView" package="android" bounds="[63,1780][1017,1850]" '
+                    'text="Abrir com" content-desc="" clickable="false" resource-id="android:id/title" />'
+                    '<node class="android.widget.Button" package="android" bounds="[600,2240][800,2330]" '
+                    'text="Sempre" content-desc="" clickable="true" resource-id="android:id/button_always" />'
+                    '</hierarchy>')
+        y = ALTO - self.rolagem
+        nos = [PAGINA, BARRA,
+               _no("View", (0, y + 189, 1080, y + 798), rid="pdf-viewer"),
+               _no("Button", (21, y + 669, 126, y + 777), clicavel=True),
+               _no("Button", (147, y + 669, 252, y + 777), clicavel=True),
+               _no("TextView", (273, y + 690, 934, y + 756), "1 / 104 página(s)"),
+               _no("Button", (952, y + 669, 1060, y + 777), clicavel=True),
+               _no("TextView", (42, y + 963, 1039, y + 1071), "Livros • Conteúdo 1"),
+               _no("TextView", (42, y + 1068, 1039, y + 1239), "Livro de exemplo"),
+               _no("Button", (42, y + 1372, 333, y + 1480), "Concluir", clicavel=True),
+               _no("TextView", (84, y + 1611, 963, y + 2127), "A descrição do livro."),
+               _no("TextView", (84, y + 2500, 963, y + 2600), "O fim da página.")]
+        return _xml([no for no in nos if no[1][3] > ALTO and no[1][1] < PE])
+
+    def app_current(self):
+        return {"package": "android" if self.abrir_com else cursos_robo.PACOTE_DO_CHROME}
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        x1, y1, x2, y2 = BOTAO_DO_PDF
+        if x1 <= x <= x2 and y1 - self.rolagem <= y <= y2 - self.rolagem:
+            self.baixado = self.abrir_com = True
+
+    def press(self, tecla):
+        assert tecla == "back"
+        self.voltas += 1
+        self.abrir_com = False
+
+    def shell(self, partes):
+        class Saida:
+            output = ""
+        saida = Saida()
+        if partes[0] == "find" and self.baixado and self.BAIXADO not in self.apagados:
+            saida.output = f"1766200000 7245000 {self.BAIXADO}\n"
+        elif partes[:2] == ["ls", "-1"]:
+            saida.output = "".join(f"{os.path.basename(c)}\n" for c in (self.DE_ANTES, self.BAIXADO)
+                                   if c not in self.apagados) + ".curso_antes_do_baixar\n"
+        elif partes[0] == "rm":
+            self.apagados += [parte for parte in partes[2:] if parte.endswith(".pdf")]
+        return saida
+
+    def pull(self, remoto, local):
+        with open(local, "wb") as arquivo:
+            arquivo.write(b"%PDF-1.7 livro")
+
+    def screenshot(self):
+        return PublicacaoNaTela.screenshot(self)
+
+    def swipe_points(self, pontos, tempo=None):
+        self.rolagem = min(self.rolagem + pontos[0][1] - pontos[1][1], 1200)
+
+
+def test_o_leitor_de_pdf_da_pagina_e_o_botao_que_baixa_o_pdf_inteiro():
+    site = DocumentoNaTela()
+    leitor = nova.leitor_na_tela(site.dump_hierarchy())
+    assert leitor == {"pagina": 1, "total": 104, "abrir": ((952 + 1060) // 2, (936 + 1044) // 2)}
+    # Sem o leitor do site (a publicação), nada.
+    assert nova.leitor_na_tela(PublicacaoNaTela().dump_hierarchy()) is None
+    site.abrir_com = True
+    assert nova.abrir_com_na_tela(site.dump_hierarchy()) and nova.leitor_na_tela(site.dump_hierarchy()) is None
+    assert not nova.abrir_com_na_tela(PublicacaoNaTela().dump_hierarchy())
+
+
+def test_o_documento_e_guardado_com_o_pdf_inteiro_e_a_janela_abrir_com_sai_sem_escolher(bm, monkeypatch, tmp_path):
+    # Mapa de 19/12/2026: o botão sem nome no fim da linha da conta das páginas baixa o PDF inteiro e abre a janela
+    # "Abrir com" do Android. O PDF vai à pasta da aula, sai do celular com a cópia de antes, e a janela sai pela tecla
+    # voltar, sem tocar no "Sempre" nem no "Desta vez".
+    import json
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path))
+    _mapa_com_a_lista([("Livros", [("Livro de exemplo", None, nova.DOCUMENTO)])])
+    monkeypatch.setattr(nova, "abrir_o_documento", lambda d, numero, indice, pausa: (True, ""))
+    monkeypatch.setattr(nova, "subir_ao_alto", lambda d, pausa: True)
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda *a, **k: casos.append(a))
+    site = DocumentoNaTela()
+    pasta, info = nova.guardar_o_documento(site, 21, 1, lambda s: None)
+    assert pasta and not casos
+    assert site.toques == [((952 + 1060) // 2, (936 + 1044) // 2)] and site.voltas == 1
+    assert sorted(site.apagados) == sorted([site.BAIXADO, site.DE_ANTES])
+    assert open(os.path.join(pasta, "documento_1.pdf"), "rb").read().startswith(b"%PDF")
+    texto = open(os.path.join(pasta, "texto.txt"), encoding="utf-8").read()
+    assert "A descrição do livro." in texto and "O fim da página." in texto and "Concluir" not in texto
+    guardado = json.load(open(os.path.join(pasta, "aula.json"), encoding="utf-8"))
+    assert guardado["paginas"] == 104 and guardado["documento"]["bytes"] == 7245000
+    assert guardado["copias_apagadas"] == 1 and guardado["tipo"] == cursos_robo.SEM_VIDEO
+    assert "documento de 7075 KB" in cursos_robo.descrever_a_aula_guardada(guardado)
+
+
+def test_o_documento_sem_o_pdf_no_celular_nao_e_guardado_e_vai_aos_casos(bm, monkeypatch, tmp_path):
+    aulas = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(aulas))
+    _mapa_com_a_lista([("Livros", [("Livro de exemplo", None, nova.DOCUMENTO)])])
+    monkeypatch.setattr(nova, "abrir_o_documento", lambda d, numero, indice, pausa: (True, ""))
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, motivo, *a, **k: casos.append(motivo))
+    site = DocumentoNaTela()
+    site.click = lambda x, y: site.toques.append((x, y))   # o toque que não baixa nada
+    pasta, info = nova.guardar_o_documento(site, 21, 1, lambda s: None)
+    assert pasta is None and info["problema"] == "o documento não apareceu no celular"
+    assert casos == ["o documento não apareceu no celular"] and not os.listdir(aulas)
 
 
 def test_o_player_do_video_em_pe_sem_a_barra_do_chrome_e_reconhecido_pelo_tempo():

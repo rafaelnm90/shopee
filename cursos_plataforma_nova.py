@@ -6,7 +6,8 @@ números de cursos_robo.CURSOS_DA_PLATAFORMA_NOVA, e cada um guarda o nome do pr
 telas da plataforma (a lista de compras, a página do player com o "Conteúdo N", os módulos e as aulas de cada um, com
 a duração), o lugar dos botões do player, que não têm nome (o play e a tela cheia são achados pelo lugar dentro da
 caixa do vídeo, com a tela conferida antes e depois, licoes_celular.md, lição 7), a abertura de cada aula e a vez que
-a grava (gravar_a_aula_da_vez, pela gravação de sempre, cursos_robo.gravar_a_aula). O noite() do cursos_robo chama a
+a grava (gravar_a_aula_da_vez, pela gravação de sempre, cursos_robo.gravar_a_aula), com a publicação de texto e o
+documento (o e-book, com o PDF inteiro) guardados como as aulas sem vídeo. O noite() do cursos_robo chama a
 vez daqui depois das aulas da plataforma de antes e dos vídeos do YouTube; os passos curso:nova:... do explorar fazem
 o preparo de dia (a lista de compras, a escolha dos produtos, a lista das aulas) e o teste.
 
@@ -505,9 +506,9 @@ def aula_por_gravar(pular=(), mapa=None):
 
 
 def tem_caminho(numero, indice, mapa=None):
-    """A aula do curso novo tem o caminho da gravação (o vídeo ou a publicação)? O documento ainda não tem."""
+    """A aula do curso novo tem o caminho da gravação (o vídeo, a publicação ou o documento)? O "outro" ainda não tem."""
     lista = cursos_robo.lista_do_curso(numero, mapa or cursos_robo.mapa_das_aulas())
-    return 0 < indice <= len(lista) and lista[indice - 1].get("tipo") in (VIDEO, PUBLICACAO)
+    return 0 < indice <= len(lista) and lista[indice - 1].get("tipo") in (VIDEO, PUBLICACAO, DOCUMENTO)
 
 
 def curso_sem_preparo(mapa=None):
@@ -1282,9 +1283,9 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, **outros):
     antes, com o celular mudo e o gravador desligado (o vídeo da plataforma não começa sozinho: mapa de 19/12/2026),
     com o endereço dela e a duração exata do player guardados na lista; o vídeo conferido pela página (aula_na_tela),
     tocado pelo play e, aberto adiantado, voltado ao começo pela barra do tempo. A publicação vai por
-    guardar_a_publicacao (o noite() a manda para lá), e o documento para a vez, até o caminho dele existir
-    (CONTEUDO_SEM_CAMINHO). Devolve (aberta, inteira, motivo fixo), como gravar_a_aula; outros vai a ela (madrugada,
-    maximo).
+    guardar_a_publicacao e o documento por guardar_o_documento (o noite() os manda para lá), e o conteúdo de outro tipo
+    para a vez, até o caminho dele existir (CONTEUDO_SEM_CAMINHO). Devolve (aberta, inteira, motivo fixo), como
+    gravar_a_aula; outros vai a ela (madrugada, maximo).
     """
     import time
     pausa = pausa or time.sleep
@@ -1467,7 +1468,7 @@ ESPERA_DEPOIS_DO_TOQUE = 10
 
 def _ver_no_explorar(d, numero, indice, pausa):
     """
-    O passo curso:nova:ver:N:K, para o Claude mapear a aula ainda sem o caminho da gravação (o documento dos e-books):
+    O passo curso:nova:ver:N:K, para o Claude mapear a aula ainda sem o caminho da gravação (assim foi mapeado o e-book):
     a aula K do curso N tocada na lista dela, na página Conteúdos do cartão do módulo, com o celular mudo, e a tela de
     depois guardada nos casos. Nada mais é tocado. No produto com o Assista, é o curso:nova:abrir.
     """
@@ -1590,36 +1591,243 @@ def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None):
     if not aberta:
         return None, {"problema": f"a aula não abriu ({porque})"}
     momento = cursos_robo._agora(agora)
-    pasta = os.path.join(cursos_robo.PASTA_DAS_AULAS, f"{momento:%Y%m%d-%H%M%S}-c{int(numero):02d}-a{int(indice):03d}")
-    os.makedirs(pasta, exist_ok=True)
-    textos, links, telas, antes = [], [], 0, None
+    pasta = _pasta_da_aula(numero, indice, momento)
     try:
-        for _ in range(TELAS_DA_PUBLICACAO):
-            xml = d.dump_hierarchy()
-            textos = cursos_robo.juntar_os_textos(textos, textos_da_publicacao(xml))
-            links += [link for link in links_da_publicacao(xml) if link not in links]
-            telas += 1
-            cursos_robo.guardar_a_tela(d, os.path.join(pasta, f"tela_{telas:02d}.jpg"))
-            retrato = _retrato(xml)
-            if modulos_na_tela(xml) or retrato == antes:
-                # A lista dos módulos é o fim do texto da publicação; a página que não andou, o fim da página.
-                break
-            antes = retrato
-            _rolar(d, pausa)
+        textos, links, telas = _ler_a_pagina(d, pasta, pausa)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
         raise
     if not textos:
         shutil.rmtree(pasta, ignore_errors=True)
         return None, {"problema": SEM_O_TEXTO}
+    _escrever_o_texto(pasta, textos, links)
+    info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
+            "tipo": cursos_robo.SEM_VIDEO, "problema": "", "telas": telas, "linhas": len(textos), "links": len(links),
+            "links_abertos": 0}
+    with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
+        json.dump(info, saida, ensure_ascii=False, indent=1)
+    return pasta, info
+
+
+def _pasta_da_aula(numero, indice, momento):
+    """A pasta da aula guardada, com o momento, o curso e a aula no nome (a mesma das aulas de antes)."""
+    import os
+    pasta = os.path.join(cursos_robo.PASTA_DAS_AULAS, f"{momento:%Y%m%d-%H%M%S}-c{int(numero):02d}-a{int(indice):03d}")
+    os.makedirs(pasta, exist_ok=True)
+    return pasta
+
+
+def _ler_a_pagina(d, pasta, pausa):
+    """
+    A página da aula lida do lugar em que está até a lista dos módulos ou o fim (a rolagem que não muda a tela): uma
+    foto de cada tela (tela_NN.jpg) e o texto na ordem, com os links. (textos, links, telas).
+    """
+    import os
+    textos, links, telas, antes = [], [], 0, None
+    for _ in range(TELAS_DA_PUBLICACAO):
+        xml = d.dump_hierarchy()
+        textos = cursos_robo.juntar_os_textos(textos, textos_da_publicacao(xml))
+        links += [link for link in links_da_publicacao(xml) if link not in links]
+        telas += 1
+        cursos_robo.guardar_a_tela(d, os.path.join(pasta, f"tela_{telas:02d}.jpg"))
+        retrato = _retrato(xml)
+        if modulos_na_tela(xml) or retrato == antes:
+            # A lista dos módulos é o fim do texto da publicação; a página que não andou, o fim da página.
+            break
+        antes = retrato
+        _rolar(d, pausa)
+    return textos, links, telas
+
+
+def _escrever_o_texto(pasta, textos, links):
+    """O texto.txt da aula: as linhas na ordem e os links, só anotados (o convite de grupo nunca é aberto)."""
+    import os
     with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8") as saida:
         saida.write("\n".join(textos) + "\n")
         if links:
             saida.write("\nLinks da página:\n" + "".join(
                 f"- {link}{CONVITE_NAO_ABERTO if CONVITE_DE_GRUPO.match(link) else NAO_ABERTO}\n" for link in links))
+
+
+# --- O documento (o e-book, "Páginas" na lista), guardado com o PDF inteiro ---
+# Mapa de 19/12/2026, no 1º e-book: a página do documento mostra o leitor de PDF do site (o nó ID_DO_LEITOR), com o
+# Anterior, o Próximo, a conta "1 / 104 página(s)" e, no fim da mesma linha, um botão sem nome. Ele não é o da tela
+# cheia: o Chrome baixa o PDF inteiro (6,91 MB, do armazenamento do site) e pede ao Android um app para abri-lo, a janela
+# "Abrir com", que sai pela tecla voltar, sem escolher nada (nunca o "Desta vez" nem o "Sempre"). O PDF vai inteiro à
+# pasta da aula, como o documento das aulas sem vídeo de antes (documento_1.pdf), e sai do celular, com as cópias de
+# antes do mesmo arquivo (o "nome (1).pdf" do Chrome); a página, o título e a descrição, como a publicação. O leitor
+# página a página não serve: a página nele tem uns 370 px de largura, e as letras do e-book não dão para ler.
+ID_DO_LEITOR = "pdf-viewer"
+PAGINAS_DO_LEITOR = re.compile(r"(?P<pagina>\d+)\s*/\s*(?P<total>\d+)\s*página", re.I)
+ROTULO_DO_ABRIR_COM = "Abrir com"
+PACOTE_DO_ANDROID = "android"
+VOLTAS_DO_DOCUMENTO = 4
+SEM_O_LEITOR = "a página do documento sem o leitor de PDF do site"
+BOTAO_DO_LEITOR_NAO_TOCADO = "o botão que baixa o PDF não foi tocado"
+DOCUMENTO_NAO_VOLTOU = "a página do documento não voltou depois do PDF baixado"
+# O "(1)" que o Chrome põe no nome do arquivo que já foi baixado antes.
+COPIA_NO_NOME = re.compile(r"\s*\(\d+\)(?=\.[^.]+$)")
+
+
+def leitor_na_tela(xml):
+    """
+    O leitor de PDF do site na página: {"pagina", "total", "abrir": o centro do botão sem nome no fim da linha da conta
+    das páginas (o que baixa o PDF inteiro), ou None}; None sem o leitor ou sem a conta.
+    """
+    nos = cursos_robo._nos(xml)
+    if not any(no["id"] == ID_DO_LEITOR for no in nos):
+        return None
+    conta = next((no for no in nos if PAGINAS_DO_LEITOR.search(no["texto"] or "")), None)
+    if not conta:
+        return None
+    achado = PAGINAS_DO_LEITOR.search(conta["texto"])
+    _x1, y1, x2, y2 = conta["caixa"]
+    meio = (y1 + y2) // 2
+    botoes = [no for no in nos if no["clicavel"] and no["classe"] == "Button" and not no["texto"] and not no["descricao"]
+              and no["caixa"][1] <= meio <= no["caixa"][3] and no["caixa"][0] >= x2]
+    abrir = max(botoes, key=lambda no: no["caixa"][0], default=None)
+    return {"pagina": int(achado["pagina"]), "total": int(achado["total"]),
+            "abrir": _centro(abrir["caixa"]) if abrir else None}
+
+
+def abrir_com_na_tela(xml):
+    """A janela "Abrir com" do Android (a escolha do app para o PDF que o Chrome baixou) na tela?"""
+    import xml.etree.ElementTree as ET
+    try:
+        raiz = ET.fromstring(xml or "")
+    except ET.ParseError:
+        return False
+    return any(no.get("package") == PACOTE_DO_ANDROID and " ".join((no.get("text") or "").split()) == ROTULO_DO_ABRIR_COM
+               for no in raiz.iter("node"))
+
+
+def _voltar_ao_documento(d, pausa):
+    """
+    Depois do PDF baixado, a página do documento de volta na frente: a janela "Abrir com" do Android sai pela tecla
+    voltar, sem escolher nada; a "Abrir PDF?" do Chrome é respondida como o Rafael escolheu (P346 2) e a guia do PDF que
+    ele abre sai pela tecla voltar, como na aula sem vídeo de antes. Até VOLTAS_DO_DOCUMENTO voltas. True com o leitor na
+    tela.
+    """
+    for _ in range(VOLTAS_DO_DOCUMENTO):
+        pausa(cursos_robo.PASSO_DA_ESPERA)
+        xml, frente = d.dump_hierarchy(), cursos_robo.app_da_frente(d)
+        if frente == cursos_robo.PACOTE_DO_CHROME and leitor_na_tela(xml):
+            return True
+        if frente == cursos_robo.PACOTE_DO_CHROME and cursos_robo.janela_do_abrir_pdf(xml):
+            cursos_robo._responder_o_abrir_pdf(d, xml, pausa)
+        elif abrir_com_na_tela(xml) or cursos_robo.documento_aberto_na_frente(xml) or (
+                frente and frente != cursos_robo.PACOTE_DO_CHROME):
+            d.press("back")
+    return bool(leitor_na_tela(d.dump_hierarchy()))
+
+
+def _apagar_as_copias_de_antes(d):
+    """
+    As cópias de antes do PDF que acabou de chegar (o mesmo nome, com ou sem o "(1)" do Chrome) saem da pasta Download:
+    o que o mapa da tela ou uma vez que caiu deixou no celular. O que acabou de chegar fica para o trazer_o_baixado,
+    que o apaga depois de trazido. Devolve quantas saíram (só o número vai ao aula.json).
+    """
+    import os
+    novos = cursos_robo.baixados_depois_da_marca(d)
+    if not novos:
+        return 0
+    novo = os.path.basename(novos[0][0])
+    base = COPIA_NO_NOME.sub("", novo)
+    apagadas = 0
+    for linha in cursos_robo._saida(d, ["ls", "-1", cursos_robo.PASTA_DOS_BAIXADOS]).splitlines():
+        nome = linha.strip()
+        if nome and nome != novo and not nome.startswith(".") and COPIA_NO_NOME.sub("", nome) == base:
+            caminho = f"{cursos_robo.PASTA_DOS_BAIXADOS}/{nome}"
+            cursos_robo._saida(d, ["rm", "-f", caminho])
+            cursos_robo._saida(d, ["am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d",
+                                   "file://" + caminho])
+            apagadas += 1
+    return apagadas
+
+
+def abrir_o_documento(d, numero, indice, pausa):
+    """
+    O documento `indice` do curso novo aberto na página dele, com o leitor à vista: o que já está na tela; no produto
+    sem o Assista (os e-books), pelo cartão do módulo e a linha na página Conteúdos, como o curso:nova:ver; no produto
+    com ele, pela lista do player, como as outras aulas. (True, "") ou (False, o porquê fixo).
+    """
+    lista = cursos_robo.lista_do_curso(numero)
+    if not 1 <= indice <= len(lista):
+        return False, cursos_robo.FORA_DA_LISTA
+    aula = lista[indice - 1]
+    xml = d.dump_hierarchy()
+    if aula_na_tela(xml, aula) and leitor_na_tela(xml):
+        return True, ""
+    porque = abrir_o_player(d, numero, pausa)
+    if not porque:
+        aberta, porque = ir_para_a_aula(d, numero, indice, pausa)
+        if not aberta:
+            return False, porque
+    elif porque != SO_OS_CARTOES:
+        return False, porque
+    elif not (_abrir_o_cartao(d, pausa, aula["modulo"]) and _tocar_na_linha_dos_conteudos(d, pausa, aula["nome"])):
+        return False, "a linha do documento não foi tocada na página Conteúdos"
+    achado, xml = _esperar(d, pausa, leitor_na_tela)
+    if not achado:
+        return False, SEM_O_LEITOR
+    if not aula_na_tela(xml, aula):
+        return False, OUTRA_AULA
+    return True, ""
+
+
+def guardar_o_documento(d, numero, indice, pausa=None, agora=None):
+    """
+    O documento `indice` do curso novo (o e-book) guardado na pasta das aulas, como as aulas sem vídeo: o PDF inteiro
+    (documento_1.pdf), pelo botão do leitor do site; as telas e o texto da página, como a publicação; e o aula.json só de
+    números, com as páginas do leitor. (pasta, aula.json) ou (None, {"problema": o porquê}): a pasta pela metade sai.
+    """
+    import json
+    import os
+    import shutil
+    import time
+    pausa = pausa or time.sleep
+    aberta, porque = abrir_o_documento(d, numero, indice, pausa)
+    if not aberta:
+        return None, {"problema": f"a aula não abriu ({porque})"}
+    xml = d.dump_hierarchy()
+    leitor = leitor_na_tela(xml)
+    momento = cursos_robo._agora(agora)
+    pasta = _pasta_da_aula(numero, indice, momento)
+    copias = []
+    try:
+        cursos_robo.marcar_antes_de_baixar(d)
+        if not leitor or not _tocar(d, xml, leitor["abrir"]):
+            shutil.rmtree(pasta, ignore_errors=True)
+            cursos_robo.guardar_o_caso(d, BOTAO_DO_LEITOR_NAO_TOCADO, "plataforma nova", passo="guardar o documento")
+            return None, {"problema": BOTAO_DO_LEITOR_NAO_TOCADO}
+        pausa(cursos_robo.ESPERA_DO_CHROME)
+        # O PDF já baixado antes (um mapa da tela, uma vez que caiu) faz o Chrome perguntar se baixa de novo: Baixar.
+        cursos_robo._responder_o_baixar_de_novo(d, d.dump_hierarchy(), pausa)
+        nome, tamanho, porque = cursos_robo.trazer_o_baixado(
+            d, pasta, 1, pausa, antes_de_apagar=lambda: copias.append(_apagar_as_copias_de_antes(d)))
+        voltou = _voltar_ao_documento(d, pausa)
+        if not nome and porque != cursos_robo.GRANDE_DEMAIS:
+            shutil.rmtree(pasta, ignore_errors=True)
+            cursos_robo.guardar_o_caso(d, porque, "plataforma nova", passo="guardar o documento")
+            return None, {"problema": porque}
+        if not voltou:
+            shutil.rmtree(pasta, ignore_errors=True)
+            cursos_robo.guardar_o_caso(d, DOCUMENTO_NAO_VOLTOU, "plataforma nova", passo="guardar o documento")
+            return None, {"problema": DOCUMENTO_NAO_VOLTOU}
+        subir_ao_alto(d, pausa)
+        textos, links, telas = _ler_a_pagina(d, pasta, pausa)
+    except Exception:
+        shutil.rmtree(pasta, ignore_errors=True)
+        raise
+    _escrever_o_texto(pasta, textos or [SEM_O_TEXTO], links)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
             "tipo": cursos_robo.SEM_VIDEO, "problema": "", "telas": telas, "linhas": len(textos), "links": len(links),
-            "links_abertos": 0}
+            "links_abertos": 0,
+            # O PDF grande demais para o pacote fica só anotado, como na aula sem vídeo de antes: a aula não volta à
+            # fila a cada vez, e o Claude vê o tamanho no registro.
+            "documento": ({"nome": nome, "bytes": tamanho, "aberto": ""} if nome
+                          else {"nome": "", "bytes": tamanho, "grande_demais": True, "aberto": ""}),
+            "paginas": leitor["total"], "copias_apagadas": sum(copias)}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     return pasta, info

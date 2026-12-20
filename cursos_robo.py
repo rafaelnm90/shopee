@@ -8650,9 +8650,12 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                         if pediram_o_celular(inicio):
                             return "o robô pediu o celular"
                         return "" if _madrugada_agora() else "a madrugada acabou"
-                    if nova and lista_do_curso(posicao)[numero - 1].get("tipo") == nova.PUBLICACAO:
-                        # A publicação de texto da plataforma nova, guardada como as aulas sem vídeo.
-                        pasta, info = nova.guardar_a_publicacao(d, posicao, numero, pausa)
+                    tipo_novo = lista_do_curso(posicao)[numero - 1].get("tipo") if nova else None
+                    if nova and tipo_novo in (nova.PUBLICACAO, nova.DOCUMENTO):
+                        # A publicação de texto e o documento (o e-book, com o PDF inteiro) da plataforma nova, guardados
+                        # como as aulas sem vídeo.
+                        guardar = nova.guardar_a_publicacao if tipo_novo == nova.PUBLICACAO else nova.guardar_o_documento
+                        pasta, info = guardar(d, posicao, numero, pausa)
                         aberta_na_gravacao = bool(pasta)
                         guardada, fim = bool(pasta), (SEM_VIDEO if pasta else info["problema"])
                         aberta = None
