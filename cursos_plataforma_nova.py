@@ -959,16 +959,32 @@ def _abrir_o_modulo(d, pausa, ordem):
     return False
 
 
-def _descer_lendo(d, pausa, vistos, por_modulo, aulas_lidas):
+def _juntar_as_aulas(lidas, novas):
+    """
+    As aulas de um módulo lidas até aqui com as da tela nova, na ordem: a maior ponta das lidas que começa a tela nova
+    fica uma vez só (a rolagem deixa parte da tela de antes à vista), e o resto vem depois. A comparação é pelo nome
+    normalizado, e duas aulas de mesmo nome uma depois da outra contam duas (20/12/2026: o módulo 20 da formação antiga
+    ficou com 9 de 10 em duas descidas, com cada nome contado uma vez só).
+    """
+    nomes_lidos = [_normal(aula["nome"]) for aula in lidas]
+    nomes_novos = [_normal(aula["nome"]) for aula in novas]
+    for tamanho in range(min(len(lidas), len(novas)), 0, -1):
+        if nomes_lidos[-tamanho:] == nomes_novos[:tamanho]:
+            return lidas + novas[tamanho:]
+    return lidas + novas
+
+
+def _descer_lendo(d, pausa, vistos, por_modulo, completos=frozenset()):
     """
     Uma descida da lista, do alto ao fim da página: cada botão de módulo à vista anotado em vistos ({ordem: nome e
-    conteúdos}) e cada aula no módulo dela, uma vez só (por_modulo, os nomes normalizados na ordem; aulas_lidas, pela
-    ordem do módulo e o nome). A aula é do módulo do botão logo acima dela: as de antes do 1º botão à vista são do
+    conteúdos}) e cada aula no módulo dela, na ordem, juntando as telas pelo _juntar_as_aulas (por_modulo, as aulas
+    lidas de cada módulo). A aula é do módulo do botão logo acima dela: as de antes do 1º botão à vista são do
     módulo de antes dele, e, sem botão à vista, do módulo da última linha da tela de antes (o maior botão já visto não
     serve: os botões dos módulos fechados de baixo descem quando um módulo abre). O módulo fechado (o botão do seguinte
     logo embaixo do dele, ou o fim da página) e ainda com aulas faltando é aberto pelo botão dele, inteiro à vista e no
     lugar livre, uma vez por descida, e a descida segue dali: o acordeão da plataforma deixa vários abertos, e nada de
-    voltar ao alto entre um módulo e outro. True no fim da página (a tela que a rolagem não mudou).
+    voltar ao alto entre um módulo e outro. Os módulos de completos (já certos numa descida de antes) não são lidos de
+    novo. True no fim da página (a tela que a rolagem não mudou).
     """
     passados, tocados, antes, ultimo = set(), set(), None, None
     for _ in range(PASSOS_DA_DESCIDA):
@@ -981,16 +997,17 @@ def _descer_lendo(d, pausa, vistos, por_modulo, aulas_lidas):
             atual = ultimo
         else:
             atual = max((ordem for ordem in passados if ordem < primeiro), default=None)
+        na_tela = {}
         for tipo, item in itens:
             if tipo == "m":
                 atual = item["ordem"]
                 passados.add(atual)
                 vistos[atual] = {"nome": item["nome"], "conteudos": item["conteudos"]}
             elif atual is not None:
-                nome = _normal(item["nome"])
-                if nome not in por_modulo.setdefault(atual, []):
-                    por_modulo[atual].append(nome)
-                    aulas_lidas[(atual, nome)] = item
+                na_tela.setdefault(atual, []).append(item)
+        for ordem, aulas in na_tela.items():
+            if ordem not in completos:
+                por_modulo[ordem] = _juntar_as_aulas(por_modulo.get(ordem, []), aulas)
         ultimo = atual
         alto, pe = _altura_util(xml)
         fechado = None
@@ -1022,14 +1039,18 @@ def ler_a_lista(d, pausa):
     conteúdos de cada um, na ordem, lidos numa descida só do alto ao fim da página, com os módulos fechados abertos no
     caminho (_descer_lendo). O módulo que não bateu (o aberto que fechou, a aula que não carregou a tempo) é lido do
     zero em mais uma descida, até DESCIDAS_DA_LISTA. A lista só vale quando cada módulo tem lidos os conteúdos que diz
-    ter, nem a menos nem a mais.
-    (a lista [{"modulo", "nome", "segundos", "tipo"}] ou [], o porquê fixo).
+    ter, nem a menos nem a mais. (a lista [{"modulo", "nome", "segundos", "tipo"}] e "" ou, sem bater, a lista lida e o
+    porquê fixo, para ficar à parte; [] e o porquê sem ler a lista).
     """
-    vistos, por_modulo, aulas_lidas = {}, {}, {}
+    vistos, por_modulo, completos = {}, {}, set()
+
+    def lida():
+        return [{"modulo": vistos[ordem]["nome"], "nome": aula["nome"], "segundos": aula["segundos"],
+                 "tipo": aula["tipo"]} for ordem in sorted(vistos) for aula in por_modulo.get(ordem, [])]
     for descida in range(DESCIDAS_DA_LISTA):
         if not subir_ao_alto(d, pausa):
             return [], "a página do player não voltou ao alto"
-        if not _descer_lendo(d, pausa, vistos, por_modulo, aulas_lidas):
+        if not _descer_lendo(d, pausa, vistos, por_modulo, completos):
             return [], LISTA_PELA_METADE
         errados = [ordem for ordem in sorted(vistos) if len(por_modulo.get(ordem, [])) != vistos[ordem]["conteudos"]]
         if not errados:
@@ -1037,18 +1058,13 @@ def ler_a_lista(d, pausa):
         if descida + 1 == DESCIDAS_DA_LISTA:
             # Lido de novo e ainda sem bater (aulas a menos, ou a mais, de outro módulo): a lista não vale.
             ordem = errados[0]
-            return [], f"o módulo {ordem} com {len(por_modulo.get(ordem, []))} de {vistos[ordem]['conteudos']} " \
-                       f"conteúdo(s) lido(s)"
-        # O módulo que não bateu é lido do zero na descida seguinte.
+            return lida(), f"o módulo {ordem} com {len(por_modulo.get(ordem, []))} de " \
+                           f"{vistos[ordem]['conteudos']} conteúdo(s) lido(s)"
+        # O módulo que não bateu é lido do zero na descida seguinte, e só ele: o certo não é juntado de novo.
+        completos = {ordem for ordem in vistos if ordem not in errados}
         for ordem in errados:
-            for nome in por_modulo.pop(ordem, []):
-                aulas_lidas.pop((ordem, nome), None)
-    lista = []
-    for ordem in sorted(vistos):
-        for nome in por_modulo.get(ordem, []):
-            aula = aulas_lidas[(ordem, nome)]
-            lista.append({"modulo": vistos[ordem]["nome"], "nome": aula["nome"], "segundos": aula["segundos"],
-                          "tipo": aula["tipo"]})
+            por_modulo.pop(ordem, None)
+    lista = lida()
     if not lista:
         return [], "nenhuma aula na lista"
     return lista, ""
@@ -1443,7 +1459,10 @@ def preparar_a_lista(d, numero, pausa):
         cursos_robo.pausar_o_que_toca(d, pausa)
         lista, porque = ler_a_lista(d, pausa)
         cursos_robo.pausar_o_que_toca(d, pausa)
-    if not lista:
+    if porque or not lista:
+        if lista:
+            # A lista lida que não bateu fica à parte, para o Claude ver os nomes de cada módulo (o mapa.json do pacote).
+            guardar_a_lista_sem_bater(numero, lista)
         return False, f"a lista do curso {numero} não foi lida ({porque})"
     fora = guardar_a_lista(numero, lista)
     return True, descrever_a_lista(numero, lista, fora)
