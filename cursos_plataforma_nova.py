@@ -15,6 +15,7 @@ Nunca tocados, em nenhuma tela (as regras dos sites dos cursos, DECISOES.md, Tra
 marca a aula como vista; o "Baixar agora!", que leva ao app da plataforma; e o Entrar dos grupos do Telegram, que
 poria a conta num grupo. Os nomes dos cursos, das aulas e os endereços ficam só no banco; o log diz só números.
 """
+import difflib
 import hashlib
 import re
 import unicodedata
@@ -566,19 +567,73 @@ def anotar_a_lista_nao_lida(numero, agora=None):
                         lambda valor: valor.setdefault("lista_nao_lida_em", {}).update({str(numero): momento}))
 
 
+# Os nomes das aulas das duas edições são comparados sem a numeração da formação antiga ("AULA 05 - ") e sem a
+# pontuação, e o nome quase igual (o erro de digitação, o plural, o "on-line" e o "online") conta como o mesmo: em
+# 20/12/2026, a 1ª lista da formação antiga (354 aulas) não teve nenhuma de fora, só pela numeração e pela pontuação.
+_NUMERO_DA_AULA_NO_NOME = re.compile(r"^(aula|video|parte)\s*\d+\s*[-–—:.)]*\s*")
+_FORA_DO_NOME_COMPARADO = re.compile(r"[^0-9a-z ]+")
+PARECIDO_NA_EDICAO_NOVA = 0.95
+
+
+def _nome_para_comparar(texto):
+    """O nome da aula para comparar as duas edições: o _normal, sem a numeração da aula na frente e sem a pontuação."""
+    texto = _NUMERO_DA_AULA_NO_NOME.sub("", _normal(texto))
+    return " ".join(_FORA_DO_NOME_COMPARADO.sub(" ", texto).split())
+
+
+def _na_edicao_nova(nome, nomes_da_nova):
+    """O nome (já para comparar) está entre os da edição nova, igual ou quase igual (PARECIDO_NA_EDICAO_NOVA)?"""
+    if not nome:
+        return False
+    if nome in nomes_da_nova:
+        return True
+    return bool(difflib.get_close_matches(nome, nomes_da_nova, n=1, cutoff=PARECIDO_NA_EDICAO_NOVA))
+
+
 def _marcar_as_de_fora(numero, lista, mapa):
     """Na formação antiga (P403 1), a marca FORA nas aulas cujo nome a edição nova tem. Devolve quantas."""
     if numero != CURSO_DA_FORMACAO_ANTIGA:
         return 0
-    da_nova = {_normal(aula.get("nome")) for aula in cursos_robo.lista_do_curso(CURSO_DA_EDICAO_NOVA, mapa)}
+    da_nova = {_nome_para_comparar(aula.get("nome")) for aula in cursos_robo.lista_do_curso(CURSO_DA_EDICAO_NOVA,
+                                                                                         mapa)}
+    da_nova.discard("")
     fora = 0
     for aula in lista:
-        if _normal(aula.get("nome")) in da_nova:
+        if _na_edicao_nova(_nome_para_comparar(aula.get("nome")), da_nova):
             aula[FORA] = NA_EDICAO_NOVA
             fora += 1
         else:
             aula.pop(FORA, None)
     return fora
+
+
+def remarcar_as_de_fora():
+    """
+    A marca FORA da lista da formação antiga já guardada, refeita pela comparação de agora (a vez chama no começo):
+    a lista guardada antes de a comparação mudar fica certa sem ser lida de novo. Só grava quando alguma marca muda.
+    (antes, depois): quantas estavam e quantas ficaram de fora; (None, None) sem a lista.
+    """
+    mapa = cursos_robo.mapa_das_aulas()
+    lista = cursos_robo.lista_do_curso(CURSO_DA_FORMACAO_ANTIGA, mapa)
+    if not lista:
+        return None, None
+    antes = sum(1 for aula in lista if aula.get(FORA))
+    nova = [dict(aula) for aula in lista]
+    depois = _marcar_as_de_fora(CURSO_DA_FORMACAO_ANTIGA, nova, mapa)
+    if [aula.get(FORA) for aula in nova] != [aula.get(FORA) for aula in lista]:
+        marcas = [aula.get(FORA) for aula in nova]
+
+        def mudar(dados):
+            guardada = dados.get("lista") or []
+            if len(guardada) != len(marcas):
+                return
+            for aula, marca_de_fora in zip(guardada, marcas):
+                if marca_de_fora:
+                    aula[FORA] = marca_de_fora
+                else:
+                    aula.pop(FORA, None)
+        cursos_robo._mudar_o_curso(CURSO_DA_FORMACAO_ANTIGA, mudar)
+    return antes, depois
 
 
 def guardar_a_lista(numero, lista, agora=None):

@@ -381,6 +381,53 @@ def test_a_formacao_antiga_fica_sem_as_aulas_que_a_edicao_nova_ja_tem(bm):
     assert nova.aula_por_gravar() == (nova.CURSO_DA_FORMACAO_ANTIGA, 2)
 
 
+# 20/12/2026: a 1ª lista da formação antiga (354 aulas) não teve nenhuma de fora, porque os nomes dela vêm com a
+# numeração ("AULA 05 - ") e com outra pontuação que os da edição nova.
+EDICAO_NOVA = ["Quem é a sua mentora?", "O que é ser uma divulgadora de lojas online", "Divulgando Shopee na prática",
+               "Como pegar seu link de afiliada"]
+FORMACAO_ANTIGA = ["AULA 05 - Quem é a sua mentora", "AULA 06 - O que é ser uma divulgadora de lojas on-line",
+                   "AULA 07 - Divulgando Temu na prática", "AULA 10 - Como pegar seus links de afiliada",
+                   "AULA 11 - Como ter sucesso nessa formação"]
+
+
+def test_os_nomes_das_duas_edicoes_sao_comparados_sem_a_numeracao_e_a_pontuacao(bm):
+    cursos_robo._mudar_o_curso(2, lambda curso: curso.update(
+        lista=[{"modulo": "X", "nome": nome} for nome in EDICAO_NOVA]))
+    _escolher(nova.CURSO_DA_FORMACAO_ANTIGA, 3)
+    fora = nova.guardar_a_lista(nova.CURSO_DA_FORMACAO_ANTIGA, [
+        {"modulo": "M", "nome": nome, "segundos": 60, "tipo": nova.VIDEO} for nome in FORMACAO_ANTIGA])
+    lista = cursos_robo.lista_do_curso(nova.CURSO_DA_FORMACAO_ANTIGA)
+    # A mentora (a numeração e o "?"), o "on-line" e o plural ficam de fora; a da outra loja e a só dela, não.
+    assert fora == 3
+    assert [bool(aula.get(nova.FORA)) for aula in lista] == [True, True, False, True, False]
+    assert nova._nome_para_comparar("AULA 03 - *IMPORANTE* Entre nos grupos") == "imporante entre nos grupos"
+
+
+def test_a_lista_guardada_antes_e_remarcada_sem_ser_lida_de_novo(bm):
+    cursos_robo._mudar_o_curso(2, lambda curso: curso.update(
+        lista=[{"modulo": "X", "nome": nome} for nome in EDICAO_NOVA]))
+    _escolher(nova.CURSO_DA_FORMACAO_ANTIGA, 3)
+    # A lista como a comparação de antes a guardou: nenhuma de fora, e a 1ª já gravada.
+    cursos_robo._mudar_o_curso(nova.CURSO_DA_FORMACAO_ANTIGA, lambda curso: curso.update(
+        lista=[{"modulo": "M", "nome": nome, "segundos": 60, "tipo": nova.VIDEO} for nome in FORMACAO_ANTIGA]))
+    cursos_robo.anotar_a_aula_gravada(nova.CURSO_DA_FORMACAO_ANTIGA, 1)
+    assert nova.remarcar_as_de_fora() == (0, 3)
+    lista = cursos_robo.lista_do_curso(nova.CURSO_DA_FORMACAO_ANTIGA)
+    assert [bool(aula.get(nova.FORA)) for aula in lista] == [True, True, False, True, False]
+    assert lista[0]["gravada_em"] and lista[0]["nome"] == FORMACAO_ANTIGA[0]
+    # De novo, nada muda.
+    assert nova.remarcar_as_de_fora() == (3, 3)
+    for numero in nova.ORDEM[:nova.ORDEM.index(nova.CURSO_DA_FORMACAO_ANTIGA)]:
+        _escolher(numero, 1)
+        nova.guardar_a_lista(numero, [{"modulo": "M", "nome": "Feita", "segundos": 60, "tipo": nova.VIDEO}])
+        cursos_robo.anotar_a_aula_gravada(numero, 1)
+    assert nova.aula_por_gravar() == (nova.CURSO_DA_FORMACAO_ANTIGA, 3)
+
+
+def test_sem_a_lista_da_formacao_antiga_nada_e_remarcado(bm):
+    assert nova.remarcar_as_de_fora() == (None, None)
+
+
 def test_os_cursos_novos_vao_ao_check_e_ao_mapa_do_claude_sem_o_endereco(bm):
     assert cursos_robo.numeros_das_aulas("21:1-3;26:2") == {21: {1, 2, 3}, 26: {2}}
     _escolher(21, 1)
