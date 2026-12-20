@@ -45,6 +45,25 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
     uns 50%), da miniatura (no alto, à direita) e da barra de busca (até 11%). Os lugares do app estão medidos no
     `edicao_video.py` (`VISIVEL_NO_APP`, `FIM_DA_BARRA_DE_BUSCA`, `COMECO_DO_CARTAO_DO_PRODUTO`, `CAIXA_DAS_SETINHAS`,
     `COLUNA_DOS_ICONES`); ler antes de pôr qualquer texto num vídeo da Shopee.
+25. **O corte da skill encurtou o vídeo de IA.** Na bermuda de 20/12 (19:4x), o corte das pausas tomou a música entre
+    as frases do locutor por pausa e deixou o vídeo de 8 s com 4,7 s. **Regra:** no vídeo de IA, nada é cortado: o
+    corte com `--maxgap 99`, e a transcrição do bruto copiada para a do cortado, que é o mesmo vídeo.
+26. **A fala anotada pelo Flow não era a do vídeo.** O que o Flow anotou do pedido dizia uma frase, e o locutor falou
+    outra. **Regra:** a legenda sai sempre do som do vídeo, pelas duas transcrições, nunca da fala anotada.
+27. **A manchete no lugar da lição 13 cairia no queixo.** Com a pessoa no meio do quadro, o rosto ia de 9% a 28% da
+    altura no 1º 1,5 s, e o painel a 69% da largura tocaria o queixo no começo. Medido o rosto a cada 0,3 s pelo
+    detector, a manchete foi para o meio, logo abaixo do queixo mais baixo (de 30% a 40%), e a legenda desceu para
+    44% só no tempo dela (a âncora em 730 px), com uns 40 px livres de cada lado. **Regra:** medir o rosto em todo o
+    tempo da manchete antes de escolher o lugar, deixar uns 40 px livres do queixo e da legenda, e descer a âncora da
+    legenda só nesse tempo, se faltar lugar.
+28. **A palavra grande em maiúsculas não tem onde encaixar as pequenas.** "PARA O SEU / TREINO": em maiúsculas, a 1ª
+    letra já é alta, e as pequenas de antes ficam sem lugar (a conferência da skill avisa). Com a fala acabando no
+    corte das 6,0 s e o produto ocupando a tela depois, a palavra grande ficaria só 0,3 s. Ficou sem ênfase: a manchete
+    é o texto grande do começo, e o fim leva a legenda e um pulso da câmera na palavra. **Regra:** sem tempo de fala
+    para a palavra grande ser lida antes de um corte para o produto, nada de ênfase ali.
+29. **A última palavra da legenda sumia logo.** A legenda começa a sumir 0,14 s antes do fim dela: com o fim no fim da
+    fala, "treino" ficou inteira só 0,08 s. **Regra:** o fim da última legenda uns 0,35 s depois do começo da última
+    palavra (medido pelo som), até o corte seguinte, e conferir os quadros dessa palavra.
 
 ## Som
 
@@ -129,6 +148,8 @@ alguns dos vídeos sem fala, variando.
 Estilos já usados (o próximo vídeo usa outro):
 - 20/12, 1º vídeo pelo bot (1ª versão): vidro escuro, letra de impacto e serifa itálica, branco e creme.
 - 20/12, 1º vídeo pelo bot (2ª versão): etiquetas de roupa na cor da estampa e no preto, inclinadas, com carimbo.
+- 20/12, amostra do vídeo de IA do robô (a bermuda): esporte, duas faixas inclinadas no preto e no cinza do produto,
+  com a condensada em itálico grosso (a Barlow Condensed, só no projeto do vídeo).
 
 Vozes do Google já usadas (a de cada vídeo é sorteada entre as 30, sem padrão, tirando só a do vídeo anterior,
 pedido de 20/12):
