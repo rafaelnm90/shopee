@@ -72,7 +72,7 @@ import painel_acessos  # Acessos do Servidor: Tailscale, Oracle e a senha do bac
 import painel_admins  # Administradores dos grupos e canais (Opções do Servidor)
 import registro_privado  # a receita da chave, também a da senha da cópia do backup
 import painel_ia  # IA: o link da conversa com o Claude (Opções do Servidor)
-import editor_pelo_bot  # o vídeo que o Rafael manda solto no privado, editado pelo Claude (P428 1)
+import editor_pelo_bot  # o vídeo solto no privado e no grupo dos amigos, editado pelo Claude (P428 1 e P429 3)
 import pool_contas  # contas dos userbots (quem espelha, quem reposta)
 import blacklist_captura  # de quem os userbots nunca capturam
 import repetidos_publico  # vídeo que já foi ao Grupo Público não vai de novo
@@ -3947,6 +3947,11 @@ class BloqueioAdminMiddleware(BaseMiddleware):
         # Quero um vídeo 🎬; o grupo certo e quem foi liberado, o amigos_shopee_video confere.
         if chat and chat.type != "private" and amigos_shopee_video.via_verde(
                 texto, is_callback, getattr(usuario, "id", None) == ADMIN_ID):
+            is_submissao = True
+
+        # Via verde do editor pelo bot no grupo dos amigos (P429 3): o vídeo solto, o toque no Editar ✂️ / Não e a
+        # resposta a um editado de lá; quem pode, o editor_pelo_bot confere.
+        if chat and chat.type != "private" and editor_pelo_bot.via_verde(event, is_callback):
             is_submissao = True
 
         # Quem não é o admin só passa pela via verde.
@@ -17644,6 +17649,14 @@ async def publicar_painel_busca(message: types.Message):
 async def comando_grupo_dos_amigos(message: types.Message):
     """O /amigos do Rafael no grupo dos amigos: guarda o grupo e fixa o botão Quero um vídeo 🎬 (P277 1)."""
     await amigos_shopee_video.comando_amigos(message)
+
+
+# O editor pelo bot no grupo dos amigos (P429 3) também fica antes do interceptar_envio_livre: o vídeo solto e a
+# resposta a um editado de lá.
+@dp.message(F.chat.type.in_(["supergroup", "group"]), editor_pelo_bot.mensagem_do_grupo, StateFilter("*"))
+async def editor_no_grupo_dos_amigos(message: types.Message):
+    """O vídeo solto do Rafael ou de um amigo liberado no grupo dos amigos, e o ajuste pela resposta ao editado."""
+    await editor_pelo_bot.receber_no_grupo(message)
 
 
 @dp.message(F.chat.type.in_(["supergroup", "group"]), StateFilter(None))
