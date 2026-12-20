@@ -6,7 +6,10 @@ name: Edição do Claude (vídeos cifrados)
 #             só, trocado a cada exportação: o ramo não acumula histórico);
 #   receber   traz ao servidor os editados que o Claude subiu, cifrados, ao ramo videos-editados, e apaga o ramo;
 #   apagar    depois de o Claude abrir o pacote: apaga o ramo videos-para-o-claude (os vídeos ficam no servidor até
-#             o editado voltar ou o prazo de 24 h passar).
+#             o editado voltar ou o prazo de 24 h passar);
+#   teste     o teste do caminho (P424 1): guarda o vídeo do Flow mais novo do servidor como se esperasse a edição;
+#   amostra   com o editado do teste de volta, manda ao privado do Rafael o vídeo como o robô o faria (a capa, a
+#             seta, a miniatura e a chamada por cima do corpo do Claude) e tira o teste do caminho.
 #
 # O repositório e os logs do Actions são públicos: os pacotes só abrem com a chave do servidor, e aqui não sai nada
 # do conteúdo, só contagens.
@@ -16,7 +19,7 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [exportar, receber, apagar]
+        options: [exportar, receber, apagar, teste, amostra]
         default: exportar
 
 permissions:
@@ -28,7 +31,8 @@ concurrency:
 jobs:
   edicao:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # A amostra edita o vídeo no servidor (a IA dos textos e o ffmpeg): uns minutos a mais que as outras ações.
+    timeout-minutes: 20
     steps:
       - name: Edição do Claude
         env:
@@ -60,6 +64,17 @@ jobs:
               echo "Ramo videos-para-o-claude: já não existia."
             fi
             exit 0
+          fi
+
+          if [ "$ACAO" = "teste" ]; then
+            # O log do Actions é público: só a linha das contagens; o resto da saída do servidor fica de fora.
+            servidor teste 2>/dev/null | grep -E '^(✅|❌)'
+            exit "${PIPESTATUS[0]}"
+          fi
+
+          if [ "$ACAO" = "amostra" ]; then
+            servidor amostra 2>/dev/null | grep -E '^Amostras do teste'
+            exit "${PIPESTATUS[0]}"
           fi
 
           if [ "$ACAO" = "receber" ]; then

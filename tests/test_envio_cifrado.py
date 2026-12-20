@@ -106,6 +106,10 @@ def _edicao_do_claude(acao, remoto, pasta):
             "    cifrado*) echo \"gAAAAA$RANDOM$RANDOM$RANDOM\";;\n"
             f"    'receber -') cat > '{pasta}/recebido'; "
             "echo 'Editados recebidos: 1; recusados: 0; sem quem espere: 0.';;\n"
+            "    teste) echo '✅ Teste guardado: 1 vídeo(s) esperando a edição do Claude.'; "
+            "echo 'linha do servidor com o produto';;\n"
+            "    amostra) echo 'linha do servidor com o produto'; "
+            "echo 'Amostras do teste no privado: 1; ainda esperando o editado: 0; falhas: 0.';;\n"
             "  esac\n}\n" + corpo)
 
 
@@ -154,3 +158,17 @@ def test_a_edicao_do_claude_vai_num_commit_so_e_volta_pela_entrada_do_servidor(t
     ramos = subprocess.run(["git", "--git-dir", str(remoto), "branch", "--list"], capture_output=True, text=True,
                            check=True).stdout
     assert "videos-para-o-claude" not in ramos
+
+
+def test_o_teste_do_caminho_mostra_so_as_contagens_no_log(tmp_path):
+    # P424 1: o teste guarda o vídeo do Flow como se esperasse a edição, e a amostra manda o vídeo ao privado do
+    # Rafael. O log do Actions é público: só a linha das contagens de cada ação, nunca o resto da saída do servidor.
+    remoto = _remoto(tmp_path, recusas=0)
+    for acao, linha in (("teste", "✅ Teste guardado: 1 vídeo(s) esperando a edição do Claude."),
+                        ("amostra", "Amostras do teste no privado: 1; ainda esperando o editado: 0; falhas: 0.")):
+        saida = _rodar(_pasta_nova(tmp_path, acao), _edicao_do_claude(acao, remoto, tmp_path))
+        assert saida.returncode == 0, saida.stdout + saida.stderr
+        assert linha in saida.stdout and "com o produto" not in saida.stdout
+    fluxo = yaml.safe_load((RAIZ / ".github" / "workflows" / "edicao_claude.yml").read_text(encoding="utf-8"))
+    gatilho = fluxo.get("on") or fluxo.get(True)   # o YAML lê o "on:" como True
+    assert {"teste", "amostra"} <= set(gatilho["workflow_dispatch"]["inputs"]["acao"]["options"])
