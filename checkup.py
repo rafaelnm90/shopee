@@ -832,7 +832,33 @@ def _por_origem(robo, prefixo, agora):
     return dias
 
 
-def _resumo_das_origens(origens, contagens, ultimas=None, desde=None, sem_link=None, conversas=None, conversas_em=None):
+# O grupo que mandava todo dia e parou com o porquê à vista (checkup de 19/12/2026: o nº 11 e o nº 15 do Espião e o
+# nº 22 do Espelhador voltavam como ponto de atenção, e a causa era sempre do grupo). "sem vídeo": o robô viu mensagem
+# dele nas últimas 24 h, e outros grupos do mesmo sistema mandaram vídeo (a captura funciona, o grupo só não postou
+# vídeo). "quieto": as conversas da conta não têm nada mais novo do que o robô viu dele. Os dois ficam na linha do
+# sistema, e o ponto de atenção fica para o que o robô pode ter perdido: a mensagem mais nova nas conversas, o grupo
+# fora delas, sem a leitura ou sem a anotação.
+SEM_VIDEO = "sem vídeo"
+QUIETO = "quieto"
+FOLGA_DAS_CONVERSAS = timedelta(minutes=10)
+
+
+def _porque_parou(visto, conversa, outros_com_video, agora):
+    """SEM_VIDEO, QUIETO ou None do grupo que mandava todo dia e parou (visto: a última mensagem anotada pelo robô)."""
+    if not visto:
+        return None
+    momento = datetime.strptime(visto, "%Y-%m-%d %H:%M:%S")
+    if agora.replace(tzinfo=None) - momento <= timedelta(hours=24):
+        # Manda mensagem e não vídeo: só explica com a captura funcionando nos outros grupos.
+        return SEM_VIDEO if outros_com_video else None
+    if conversa and conversa != NAO_LIDO and (datetime.strptime(conversa, "%Y-%m-%d %H:%M:%S")
+                                              <= momento + FOLGA_DAS_CONVERSAS):
+        return QUIETO
+    return None
+
+
+def _resumo_das_origens(origens, contagens, ultimas=None, desde=None, sem_link=None, conversas=None, conversas_em=None,
+                        agora=None):
     """
     Pela posição na lista do painel (1, 2, 3...): quantas origens, quantas mandaram vídeo nas
     24 h, as que não mandaram, as que pararam (mandaram nas 48 h antes), as que mandavam nos dois
@@ -845,17 +871,29 @@ def _resumo_das_origens(origens, contagens, ultimas=None, desde=None, sem_link=N
     das últimas 24 h, {apelido: quantos}), "sem_link_dos_que_pararam", {posição: quantos}: o grupo
     que parou ainda manda vídeo, sem o link que o robô reconhece? Com conversas (o que as conversas
     da conta mostram, {apelido: momento da última mensagem do grupo, ou None fora delas}, lidas em
-    conversas_em), "conversas_dos_que_pararam", {posição: momento, None ou NAO_LIDO}, e "conversas_em".
+    conversas_em), "conversas_dos_que_pararam", {posição: momento, None ou NAO_LIDO}, e "conversas_em". Com as
+    últimas e agora, "porque_parou", {posição: SEM_VIDEO ou QUIETO} dos que mandavam todo dia e pararam com o porquê
+    à vista (_porque_parou).
     """
     recente, ontem, anteontem = contagens
     apelidos = [registro_processos.apelido(str(o).lower()) for o in origens]
     pararam = [i + 1 for i, a in enumerate(apelidos) if not recente[a] and (ontem[a] or anteontem[a])]
+    todo_dia = [i + 1 for i, a in enumerate(apelidos) if not recente[a] and ontem[a] and anteontem[a]]
+    com_video = sum(1 for a in apelidos if recente[a])
+    porque = {}
+    if ultimas is not None and agora is not None:
+        for n in todo_dia:
+            motivo = _porque_parou(ultimas.get(apelidos[n - 1]), (conversas or {}).get(apelidos[n - 1], NAO_LIDO),
+                                   com_video, agora)
+            if motivo:
+                porque[n] = motivo
     return {
         "origens": len(apelidos),
-        "com_video": sum(1 for a in apelidos if recente[a]),
+        "com_video": com_video,
         "sem_video": [i + 1 for i, a in enumerate(apelidos) if not recente[a]],
         "pararam": pararam,
-        "pararam_todo_dia": [i + 1 for i, a in enumerate(apelidos) if not recente[a] and ontem[a] and anteontem[a]],
+        "pararam_todo_dia": todo_dia,
+        "porque_parou": porque,
         "por_dia": tuple(sum(dia[a] for a in apelidos) for dia in contagens),
         "ultima_dos_que_pararam": ({n: ultimas.get(apelidos[n - 1]) for n in pararam}
                                    if ultimas is not None else None),
@@ -901,6 +939,12 @@ def _pelas_conversas(valor, em, agora):
     if valor is None:
         return f" (fora das conversas da conta, {lidas})"
     return f" (nas conversas da conta: última há {_horas_desde(valor, agora):.0f} h, {lidas})"
+
+
+def _os_de_todo_dia(c):
+    """Os que mandavam todo dia e pararam, com o porquê à vista: "nº 11 quieto, nº 15 sem vídeo, nº 22"."""
+    porque = c.get("porque_parou", {})
+    return ", ".join(f"nº {n}" + (f" {porque[n]}" if n in porque else "") for n in c["pararam_todo_dia"])
 
 
 def _ultimas_dos_que_pararam(c, agora):
@@ -949,12 +993,12 @@ def captura_por_origem(agora=None):
         "Espião": _resumo_das_origens(alvos, _por_origem("espiao", "vídeo com link no grupo vigiado", agora),
                                       ultimas["espiao"], anotadas.get("desde"),
                                       _por_origem("espiao", "vídeo sem link no grupo vigiado", agora)[0],
-                                      conversas["espiao"], pelas_conversas.get("em")),
+                                      conversas["espiao"], pelas_conversas.get("em"), agora),
         "Espelhador": _resumo_das_origens(origens_das_rotas,
                                           _por_origem("espelhador", "vídeo com link na origem da rota", agora),
                                           ultimas["espelhador"], anotadas.get("desde"),
                                           _por_origem("espelhador", "vídeo sem link na origem da rota", agora)[0],
-                                          conversas["espelhador"], pelas_conversas.get("em")),
+                                          conversas["espelhador"], pelas_conversas.get("em"), agora),
         "Parceiros": _resumo_das_origens(parceiros, _por_origem("autorais", "captura de parceiro", agora)),
     }
 
@@ -2552,9 +2596,11 @@ O_QUE_ESPERA_O_RAFAEL = {
 # O ponto do celular do robô fora da rede do adb (pontos_de_atencao). Com a porta fixa (P382 1), a falha com a
 # Depuração por Wi-Fi desligada e nenhuma porta aberta só o Rafael resolve: vai para "Esperando o Rafael".
 CELULAR_SEM_CONEXAO = "Celular do robô da Shopee Vídeo: sem conexão"
-# O erro do Telethon no detalhe do envio do Espelhador quando o dono do grupo de destino fechou o envio para os
-# membros: só ele abre de novo, ou o Rafael tira ou troca a rota (o item 5i do lembrete dele, 26/11).
-SEM_PERMISSAO_NO_DESTINO = "ChatWriteForbiddenError"
+# O processo e o resultado que o motor_userbot anota quando a recusa por falta de permissão pausa as rotas do destino
+# (P384 1): o vídeo dessa recusa sai da fila como descartado, sem a falha do envio, e a linha de erro dela fica no log
+# (checkup de 19/12/2026: 67 linhas de erro para 66 falhas). Os textos são os do motor_userbot (o teste confere).
+PROCESSO_DA_ROTA_SEM_PERMISSAO = "rota sem permissão no destino"
+PAUSOU_A_ROTA = "pausada depois de 7 dias"
 
 
 def _sem_conta_de_repostagem(processos):
@@ -2570,29 +2616,40 @@ def linha_das_vendas_dos_posts(v):
             + ("" if v["posts"] else " | sem post com venda, a entrada pelas vendas não anota nada"))
 
 
+def _de_permissao(detalhe):
+    """O detalhe da falha do envio é um dos erros do Telegram de quem não pode postar no destino."""
+    return any(nome in (detalhe or "") for nome in rotas_sem_permissao.ERROS_DE_PERMISSAO)
+
+
 def _rota_sem_permissao(processos):
     """
-    (falhas, desistências) do envio do Espelhador quando, nas últimas 24 h, toda falha dele foi a falta de permissão
-    no destino (SEM_PERMISSAO_NO_DESTINO); com outra falha no meio, None.
+    (falhas, desistências, pausas) do envio do Espelhador quando, nas últimas 24 h, toda falha dele foi a falta de
+    permissão no destino (o dono do grupo fechou o envio para os membros: só ele abre de novo, ou o Rafael tira ou troca
+    a rota); com outra falha no meio, None. As pausas são as recusas que pausaram as rotas (PAUSOU_A_ROTA).
     """
     p = (processos or {}).get(("espelhador", "envio da rota"))
     falhas = [r for r in (p or {}).get("resultados", []) if r[2] == 0]
-    if not falhas or any(SEM_PERMISSAO_NO_DESTINO not in (r[1] or "") for r in falhas):
+    if any(not _de_permissao(r[1]) for r in falhas):
         return None
-    return sum(r[3] for r in falhas), sum(r[3] for r in falhas if r[0].startswith("desistiu"))
+    pausa = (processos or {}).get(("espelhador", PROCESSO_DA_ROTA_SEM_PERMISSAO))
+    pausas = sum(r[3] for r in (pausa or {}).get("resultados", []) if r[0] == PAUSOU_A_ROTA)
+    if not falhas and not pausas:
+        return None
+    return sum(r[3] for r in falhas), sum(r[3] for r in falhas if r[0].startswith("desistiu")), pausas
 
 
 def _da_rota_sem_permissao(ponto, rota):
     """
     O ponto que vem só da rota sem permissão, conferido pelos números: o envio da rota, as linhas de erro do
-    motor_userbot (uma por falha) e o erro gravado no erros_logs (um por desistência).
+    motor_userbot (uma por falha e uma pela recusa que pausou a rota) e o erro gravado no erros_logs (um por
+    desistência).
     """
-    falhas, desistencias = rota
+    falhas, desistencias, pausas = rota
     if ponto.startswith("espelhador: envio da rota:"):
         return True
     do_log = re.match(r"motor_userbot_bot: (\d+) linha\(s\) de erro no log", ponto)
     if do_log:
-        return int(do_log.group(1)) == falhas
+        return int(do_log.group(1)) == falhas + pausas
     do_banco = re.match(r"erro (?:novo|repetido): (\d+)x motor_userbot\.py:\d+ ", ponto)
     return bool(do_banco) and int(do_banco.group(1)) == desistencias
 
@@ -2803,9 +2860,10 @@ def pontos_de_atencao(erros, logs, filas, robo_sv, baixados, backup, agora=None,
     if divulgacao and divulgacao["pico"] >= PICO_PARA_COBRAR:
         pontos.append(f"Divulgação: {divulgacao['pico']} envios em {JANELA_DO_PICO} min (rajada)")
     for sistema, c in (captura or {}).items():
-        if c.get("pararam_todo_dia"):
+        sem_porque = [n for n in c.get("pararam_todo_dia", []) if n not in c.get("porque_parou", {})]
+        if sem_porque:
             pontos.append(f"{sistema}: pararam de mandar vídeo (mandavam todo dia nos 2 dias antes): nº "
-                          + ", nº ".join(map(str, c["pararam_todo_dia"])) + " da lista do painel")
+                          + ", nº ".join(map(str, sem_porque)) + " da lista do painel")
     if repetidos and repetidos["entre_parceiros"]:
         pontos.append(f"Parceiros: {repetidos['entre_parceiros']} produto(s) capturado(s) para mais de um parceiro "
                       "nos últimos 3 dias")
@@ -2950,8 +3008,7 @@ def main():
         print(f"{sistema}: {c['origens']} na lista | com vídeo em 24 h: {c['com_video']} | vídeos: 24 h {hoje}, "
               f"24-48 h {ontem}, 48-72 h {anteontem} | sem vídeo em 24 h: {sem}"
               + (f" | pararam: {', '.join(f'nº {n}' for n in c['pararam'])}" if c["pararam"] else "")
-              + (f" (mandavam todo dia: {', '.join(f'nº {n}' for n in c['pararam_todo_dia'])})"
-                 if c["pararam_todo_dia"] else ""))
+              + (f" (mandavam todo dia: {_os_de_todo_dia(c)})" if c["pararam_todo_dia"] else ""))
         ultimas = _ultimas_dos_que_pararam(c, _agora(agora))
         if ultimas:
             # A última mensagem (qualquer uma) de cada grupo que parou: recente, o grupo só não
