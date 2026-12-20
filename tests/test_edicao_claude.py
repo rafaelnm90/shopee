@@ -305,3 +305,58 @@ def test_a_amostra_do_teste_que_nao_sai_fica_para_outra_vez(tmp_path, monkeypatc
     assert edicao_claude.amostra_do_teste(agora=AGORA) == {"mandadas": 0, "esperando": 0, "falhas": 1}
     assert edicao_claude.guardado("teste:2026-12-20T1000")
     assert edicao_claude.main(["amostra"]) == 1
+
+
+class _Resposta:
+    def __init__(self, status):
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_a_chamada_dispara_o_workflow_com_a_chave_e_sem_ela_so_anota(bm, monkeypatch, tmp_path):
+    # P426 1: o servidor chama o Claude na hora, pela chave do GitHub do .env; sem a chave, só o registro, sem rede.
+    import registro_processos
+    monkeypatch.delenv(edicao_claude.VARIAVEL_DA_CHAMADA, raising=False)
+    monkeypatch.setattr(edicao_claude, "_chave_da_chamada", lambda: "")
+    pedidos = []
+
+    def urlopen(pedido, timeout=None):
+        pedidos.append(pedido)
+        return _Resposta(204)
+    assert edicao_claude.chamar_o_claude(urlopen=urlopen) is False and pedidos == []
+    monkeypatch.setattr(edicao_claude, "_chave_da_chamada", lambda: "chave-de-teste")
+    assert edicao_claude.chamar_o_claude(urlopen=urlopen) is True
+    pedido = pedidos[0]
+    assert pedido.full_url.endswith("/repos/rafaelnm90/shopee/actions/workflows/edicao_claude.yml/dispatches")
+    assert pedido.get_header("Authorization") == "Bearer chave-de-teste"
+    assert json.loads(pedido.data) == {"ref": "main", "inputs": {"acao": "chamar"}}
+
+    import urllib.error
+
+    def recusa(pedido, timeout=None):
+        raise urllib.error.HTTPError(pedido.full_url, 403, "proibido", {}, None)
+    assert edicao_claude.chamar_o_claude(urlopen=recusa) is False
+    resultados = [r for _m, _p, r, _d, _o in registro_processos.sequencia(
+        edicao_claude.REGISTRO, edicao_claude.PROCESSO_DA_CHAMADA, "2000-01-01")]
+    assert resultados == [edicao_claude.SEM_A_CHAVE, edicao_claude.CHAMADO, edicao_claude.CHAMADA_RECUSADA]
+    detalhes = [d for _m, _p, _r, d, _o in registro_processos.sequencia(
+        edicao_claude.REGISTRO, edicao_claude.PROCESSO_DA_CHAMADA, "2000-01-01")]
+    assert detalhes[-1] == "chamar: 403" and all("chave-de-teste" not in (d or "") for d in detalhes)
+
+
+def test_o_video_guardado_chama_o_claude_so_com_a_espera_ligada(bm, monkeypatch, tmp_path):
+    chamadas = []
+    monkeypatch.setattr(edicao_claude, "chamar_o_claude", lambda **k: chamadas.append(k) or True)
+    monkeypatch.setattr(edicao_claude, "PASTA", str(tmp_path / "para_o_claude"))
+    bruto = tmp_path / "bruto.mp4"
+    bruto.write_bytes(b"video")
+    monkeypatch.setattr(edicao_claude, "LIGADA", True)
+    assert edicao_claude.guardar("video_ia:1", edicao_claude.VIDEO_DE_IA, str(bruto))
+    monkeypatch.setattr(edicao_claude, "LIGADA", False)
+    assert edicao_claude.guardar("video_ia:2", edicao_claude.VIDEO_DE_IA, str(bruto))
+    assert len(chamadas) == 1

@@ -1,0 +1,44 @@
+name: Guardar a chave da chamada do Claude no servidor
+
+# A chamada na hora (P426 1, 20/12/2026): quando um vídeo de IA fica esperando a edição do Claude, o servidor dispara
+# o edicao_claude.yml com a ação chamar, e o aviso no PR de avisos acorda a conversa do Claude. Para disparar, o
+# servidor usa uma chave do GitHub que o Rafael cria (só a permissão de disparar as tarefas deste repositório) e guarda
+# no segredo CHAMAR_CLAUDE_TOKEN (Settings → Secrets and variables → Actions). Este workflow a grava no .env do
+# servidor, sem mostrá-la, e testa a chamada (o edicao_claude.py testar-chamada, que deixa um aviso de teste no PR de
+# avisos). Só roda quando disparado à mão; rodar de novo troca a chave. O robô lê a chave nova sem reiniciar.
+#
+# O repositório é público, e os logs do Actions também: nada aqui imprime a chave (o GitHub também a esconde), e o
+# teste mostra só o resultado.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guardar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Gravar a chave no .env e testar a chamada
+        uses: appleboy/ssh-action@master
+        env:
+          CHAVE: ${{ secrets.CHAMAR_CLAUDE_TOKEN }}
+        with:
+          host: ${{ secrets.ORACLE_HOST }}
+          username: ${{ secrets.ORACLE_USER }}
+          key: ${{ secrets.ORACLE_SSH_KEY }}
+          command_timeout: 5m
+          envs: CHAVE
+          script: |
+            cd ~/shopee
+            if [ -z "$CHAVE" ]; then
+              echo "❌ O segredo CHAMAR_CLAUDE_TOKEN não está cadastrado no repositório."
+              exit 1
+            fi
+            touch .env
+            sed -i '/^CHAMAR_CLAUDE_TOKEN=/d' .env
+            printf 'CHAMAR_CLAUDE_TOKEN=%s\n' "$CHAVE" >> .env
+            echo "✅ Chave da chamada gravada no .env do servidor."
+            venv/bin/python3 edicao_claude.py testar-chamada 2>/dev/null | grep -E '^(✅|❌)'
+            exit "${PIPESTATUS[0]}"

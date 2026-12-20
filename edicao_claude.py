@@ -30,13 +30,18 @@ contagens e rótulos fixos, nunca o produto.
 O teste do caminho (P424 1): teste guarda o vídeo do Flow mais novo do servidor como se esperasse a edição, e amostra,
 com o editado de volta, manda ao privado do Rafael o vídeo como o robô o faria e tira o teste do caminho.
 
+A chamada na hora (P426 1): cada vídeo guardado dispara o edicao_claude.yml com a ação chamar (chamar_o_claude), pela
+chave do GitHub do .env; o workflow exporta o vídeo e deixa o aviso no PR de avisos, que acorda a conversa do Claude.
+testar-chamada dispara o teste da chave (o aviso de teste no PR).
+
 Quem usa:
 - robo_shopee_video: vez, editado e largar (o vídeo de IA do dia);
 - edicao_claude.yml: contar, cifrado, receber - (o pacote do Claude na entrada padrão), teste e amostra;
+- chave_chamar_claude.yml: testar-chamada, depois de gravar a chave no .env;
 - Claude: ler ARQUIVO PASTA e cifrar PASTA ARQUIVO, no scratchpad.
 
-    python3 edicao_claude.py contar | cifrado | receber ARQUIVO|- | faxina | teste | amostra | ler ARQUIVO PASTA |
-        cifrar PASTA ARQUIVO
+    python3 edicao_claude.py contar | cifrado | receber ARQUIVO|- | faxina | teste | amostra | testar-chamada |
+        ler ARQUIVO PASTA | cifrar PASTA ARQUIVO
 """
 import asyncio
 import io
@@ -108,6 +113,23 @@ SEM_QUEM_ESPERE = "ninguém espera este vídeo"
 
 # O nome da pasta de cada vídeo: só letras, números, hífen e sublinhado (o id do vídeo de IA, "ia:2026-12-19", vira
 # "ia_2026-12-19"); o que volta do Claude passa pela mesma régua.
+# A chamada na hora (P426 1, 20/12/2026): quando um vídeo novo fica esperando a edição, o servidor dispara o
+# edicao_claude.yml com a ação chamar, pela chave do GitHub que o Rafael criou (só a permissão de disparar as tarefas
+# deste repositório; no .env como VARIAVEL_DA_CHAMADA, nunca no log). O workflow leva o vídeo cifrado ao ramo de ida e
+# deixa um aviso, só com a contagem, no PR de avisos, em que a conversa do Claude está inscrita: o aviso a acorda, e o
+# Claude edita logo, também de noite. Sem a chave, nada é chamado, e o vídeo espera a retomada seguinte (ou as 24 h da
+# P422 1).
+VARIAVEL_DA_CHAMADA = "CHAMAR_CLAUDE_TOKEN"
+REPOSITORIO = "rafaelnm90/shopee"
+WORKFLOW_DA_CHAMADA = "edicao_claude.yml"
+ACAO_DA_CHAMADA = "chamar"
+ACAO_DO_TESTE_DA_CHAMADA = "testar-chamada"
+ESPERA_DA_CHAMADA = 20
+PROCESSO_DA_CHAMADA = "edição do Claude: chamada"
+CHAMADO = "chamado"
+SEM_A_CHAVE = "sem a chave"
+CHAMADA_RECUSADA = "chamada recusada"
+
 _FORA_DO_NOME = re.compile(r"[^0-9A-Za-z_-]+")
 NOME_DO_VIDEO = re.compile(r"[0-9A-Za-z_-]{1,80}")
 
@@ -188,7 +210,57 @@ def guardar(ident, tipo, bruto, foto=None, dados=None, pronto_em=None, agora=Non
                                      agora=agora)
         return False
     registro_processos.registrar(REGISTRO, PROCESSO_DA_ESPERA, GUARDADO, tipo, ok=True, agora=agora)
+    if LIGADA:
+        chamar_o_claude(agora=agora)
     return True
+
+
+def _chave_da_chamada():
+    """A chave do GitHub da chamada: a do ambiente ou, sem ela, a do .env do projeto, lido a cada vez (a chave nova vale
+    sem reiniciar o robô). "" sem ela."""
+    valor = os.environ.get(VARIAVEL_DA_CHAMADA, "")
+    if not valor:
+        try:
+            from dotenv import dotenv_values
+            valor = dotenv_values(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")).get(
+                VARIAVEL_DA_CHAMADA) or ""
+        except Exception:
+            valor = ""
+    return valor.strip()
+
+
+def chamar_o_claude(acao=ACAO_DA_CHAMADA, urlopen=None, agora=None):
+    """
+    Dispara o edicao_claude.yml com a ação (a chamada de um vídeo novo, ou o teste da chave), pela chave do GitHub do
+    .env. True com o pedido aceito (204). Sem a chave, só anota no registro. O log e o registro dizem só o resultado e o
+    código da resposta, nunca a chave.
+    """
+    import urllib.error
+    import urllib.request
+    chave = _chave_da_chamada()
+    if not chave:
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_CHAMADA, SEM_A_CHAVE, acao, agora=agora)
+        return False
+    pedido = urllib.request.Request(
+        f"https://api.github.com/repos/{REPOSITORIO}/actions/workflows/{WORKFLOW_DA_CHAMADA}/dispatches",
+        data=json.dumps({"ref": "main", "inputs": {"acao": acao}}).encode(), method="POST",
+        headers={"Authorization": f"Bearer {chave}", "Accept": "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "robo-shopee-video"})
+    try:
+        with (urlopen or urllib.request.urlopen)(pedido, timeout=ESPERA_DA_CHAMADA) as resposta:
+            codigo = getattr(resposta, "status", 0)
+    except urllib.error.HTTPError as e:
+        codigo = e.code
+    except Exception as e:
+        codigo = type(e).__name__
+    ok = codigo == 204
+    registro_processos.registrar(REGISTRO, PROCESSO_DA_CHAMADA, CHAMADO if ok else CHAMADA_RECUSADA,
+                                 acao if ok else f"{acao}: {codigo}", ok=ok, agora=agora)
+    if ok:
+        logger.info(f"📣 [Edição do Claude] Chamada disparada ({acao}).")
+    else:
+        logger.warning(f"⚠️ [Edição do Claude] A chamada não saiu ({acao}: {codigo}).")
+    return ok
 
 
 def guardado(ident):
@@ -552,6 +624,11 @@ def main(argumentos):
             print("❌ Nenhum vídeo do Flow no servidor para o teste.")
             return 1
         print(f"✅ Teste guardado: {len(esperando())} vídeo(s) esperando a edição do Claude.")
+    elif argumentos == [ACAO_DO_TESTE_DA_CHAMADA]:
+        if not chamar_o_claude(ACAO_DO_TESTE_DA_CHAMADA):
+            print("❌ A chamada não saiu (sem a chave no .env, ou o GitHub recusou: o código está no registro).")
+            return 1
+        print("✅ Chamada de teste disparada: o aviso vai ao PR de avisos.")
     elif argumentos == ["amostra"]:
         contagem = amostra_do_teste()
         print(f"Amostras do teste no privado: {contagem['mandadas']}; ainda esperando o editado: "

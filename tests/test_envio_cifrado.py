@@ -110,7 +110,9 @@ def _edicao_do_claude(acao, remoto, pasta):
             "echo 'linha do servidor com o produto';;\n"
             "    amostra) echo 'linha do servidor com o produto'; "
             "echo 'Amostras do teste no privado: 1; ainda esperando o editado: 0; falhas: 0.';;\n"
-            "  esac\n}\n" + corpo)
+            "  esac\n}\n"
+            # O aviso no PR de avisos (a chamada na hora, P426 1): aqui, só a linha do que iria ao PR.
+            "avisar() { echo \"AVISO NO PR: $1\"; }\n" + corpo)
 
 
 def _pasta_nova(tmp_path, nome):
@@ -172,3 +174,23 @@ def test_o_teste_do_caminho_mostra_so_as_contagens_no_log(tmp_path):
     fluxo = yaml.safe_load((RAIZ / ".github" / "workflows" / "edicao_claude.yml").read_text(encoding="utf-8"))
     gatilho = fluxo.get("on") or fluxo.get(True)   # o YAML lê o "on:" como True
     assert {"teste", "amostra"} <= set(gatilho["workflow_dispatch"]["inputs"]["acao"]["options"])
+
+
+def test_a_chamada_exporta_e_deixa_o_aviso_so_com_a_contagem(tmp_path):
+    # P426 1: o servidor dispara o edicao_claude.yml com a ação chamar quando guarda um vídeo novo; o workflow exporta
+    # como o exportar e, com vídeo exportado, deixa no PR de avisos o aviso que acorda o Claude, só com a contagem. O
+    # exportar à mão não avisa, e o testar-chamada só deixa o aviso de teste.
+    remoto = _remoto(tmp_path, recusas=0)
+    saida = _rodar(_pasta_nova(tmp_path, "chamar"), _edicao_do_claude("chamar", remoto, tmp_path))
+    assert saida.returncode == 0, saida.stdout + saida.stderr
+    avisos = [linha for linha in saida.stdout.splitlines() if linha.startswith("AVISO NO PR:")]
+    assert avisos == ["AVISO NO PR: 🎬 2 vídeo(s) de IA esperando a edição do Claude (aviso automático do servidor, "
+                      "P426 1)."]
+    saida = _rodar(_pasta_nova(tmp_path, "exportar"), _edicao_do_claude("exportar", remoto, tmp_path))
+    assert saida.returncode == 0 and "AVISO NO PR" not in saida.stdout
+    saida = _rodar(_pasta_nova(tmp_path, "testar"), _edicao_do_claude("testar-chamada", remoto, tmp_path))
+    assert saida.returncode == 0 and saida.stdout.count("AVISO NO PR: 🔔 Teste da chamada na hora") == 1
+    fluxo = yaml.safe_load((RAIZ / ".github" / "workflows" / "edicao_claude.yml").read_text(encoding="utf-8"))
+    gatilho = fluxo.get("on") or fluxo.get(True)
+    assert {"chamar", "testar-chamada"} <= set(gatilho["workflow_dispatch"]["inputs"]["acao"]["options"])
+    assert fluxo["permissions"].get("pull-requests") == "write"
