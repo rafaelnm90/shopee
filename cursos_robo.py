@@ -1715,9 +1715,12 @@ def passar_para_a_seguinte(d, pausa=None):
 ORDEM_DOS_CURSOS = (4, 5, 1, 2, 6, 7, 3)
 # Os cursos da plataforma nova (P403 1 e P418 2), depois destes, no mesmo mapa e com os números daqui, na ordem da P403 1:
 # os 4 bônus (a mentoria em grupo, o canal de vídeos e os 2 e-books), a formação antiga (só as aulas que a edição nova,
-# o curso 2, não tem) e o curso guardado 1. A abertura e a gravação de cada aula ficam no cursos_plataforma_nova.
-# Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
-CURSOS_DA_PLATAFORMA_NOVA = (21, 22, 23, 24, 25, 26)
+# o curso 2, não tem) e o curso guardado 1. Depois deles, os 5 produtos da plataforma nova que repetem cursos daqui
+# (P432: todos menos os 2 de criptomoedas), de 27 a 31, só com as aulas que o curso daqui não tem
+# (cursos_plataforma_nova.REPETEM_OS_DE_ANTES). A abertura e a gravação de cada aula ficam no cursos_plataforma_nova.
+# Decisão do Rafael (P403 1 e P418 2): DECISOES.md, Trabalho com o Claude.
+# Decisão do Rafael (P432): DECISOES.md, Monitor, deploy e servidor.
+CURSOS_DA_PLATAFORMA_NOVA = (21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31)
 TODOS_OS_CURSOS = ORDEM_DOS_CURSOS + CURSOS_DA_PLATAFORMA_NOVA
 CHAVE_DO_MAPA = "curso_mapa"
 
@@ -8079,7 +8082,7 @@ PROCESSO_DA_NOITE = "noite do curso"
 # A lista das aulas de um curso da plataforma nova lida pela própria vez (_ler_a_lista_da_plataforma_nova).
 LISTA_LIDA = "lista lida"
 LISTA_NAO_LIDA = "lista não lida"
-# As aulas da formação antiga que a edição nova ou o curso 3 já têm, remarcadas no começo da vez (P403 1 e P427 1).
+# As aulas dos cursos novos já vistas noutro curso, remarcadas no começo da vez (P403 1, P427 1 e P432).
 FORA_REMARCADAS = "aulas de fora remarcadas"
 PROCESSO_DO_AJUDANTE = "ajudante do curso"
 # A unidade do systemd de cada vez da gravação (o painel a liga: painel_shopee_video.ligar_a_noite_do_curso) e o nome
@@ -8528,17 +8531,18 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
         aceitar_as_escuras()
     except Exception as e:
         print(f"aulas escuras com a fala: não foram aceitas ({type(e).__name__})")
-    # As aulas da formação antiga que a edição nova ou o curso 3 já têm (P403 1 e P427 1) remarcadas na lista guardada,
-    # pela comparação dos nomes de agora; a que falha nisso não para a vez.
+    # As aulas dos cursos novos já vistas noutro curso (a formação antiga, P403 1 e P427 1, e os produtos que repetem um
+    # curso de antes, P432) remarcadas na lista guardada, pela comparação de agora; a que falha nisso não para a vez.
     try:
         import cursos_plataforma_nova
-        antes, depois = cursos_plataforma_nova.remarcar_as_de_fora()
-        if depois is not None and depois != antes:
-            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, FORA_REMARCADAS,
-                                         f"curso {cursos_plataforma_nova.CURSO_DA_FORMACAO_ANTIGA}: {antes} → "
-                                         f"{depois} aula(s) de fora (a edição nova ou o curso 3 já têm)", ok=None)
+        for numero in cursos_plataforma_nova.CURSOS_COM_AULAS_DE_FORA:
+            antes, depois = cursos_plataforma_nova.remarcar_as_de_fora(numero)
+            if depois is not None and depois != antes:
+                registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, FORA_REMARCADAS,
+                                             f"curso {numero}: {antes} → {depois} aula(s) de fora (já vistas noutro "
+                                             f"curso)", ok=None)
     except Exception as e:
-        print(f"aulas de fora da formação antiga: não foram remarcadas ({type(e).__name__})")
+        print(f"aulas de fora dos cursos novos: não foram remarcadas ({type(e).__name__})")
     ajudante = ajudante or FilaDoAjudante()
     guias = ContaDasGuias()
     gravadas = metade = falhas = sem_video = sem_player = videos_gravados = 0
@@ -9108,8 +9112,8 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
         for numero in range(1, max(feitas, default=0)):
             aula = lista[numero - 1]
             if aula.get("gravada_em") or aula.get("vista_em") or aula.get("fora"):
-                # A de fora: a aula da formação antiga que a edição nova ou o curso 3 já têm (P403 1 e P427 1), que a
-                # vez não grava.
+                # A de fora: a aula de um curso novo já vista noutro curso (P403 1, P427 1 e P432), que a vez não
+                # grava.
                 continue
             if aula.get(MARCA_DA_REGRAVACAO) and (fronteira is None or (indice, numero) > fronteira):
                 resultado["na_fila"][posicao] = resultado["na_fila"].get(posicao, 0) + 1
