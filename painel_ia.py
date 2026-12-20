@@ -37,8 +37,9 @@ BOTAO_CLAUDE = "Claude IA 🧠"
 BOTAO_CHAVE = "Chave Grátis da IA 🔑"
 TIRAR_A_CHAVE = "Tirar a Chave Grátis 🗑️"
 CANCELAR = "Cancelar ❌"
-# A chave de API do Google: um texto só, de letras, números, "-" e "_", sem espaço.
-PARECE_CHAVE = re.compile(r"[A-Za-z0-9_-]{30,80}")
+# A chave de API do Google: um texto só, sem espaço, de letras, números, "-", "_" e "." (a do formato
+# novo do AI Studio começa com "AQ." e tem um ponto; a do antigo começa com "AIza").
+PARECE_CHAVE = re.compile(r"[A-Za-z0-9_.-]{30,200}")
 # Tratado no bot_mestre, junto do botão Opções do Servidor ⚙️, dono daquele teclado.
 VOLTAR = "Voltar às Opções do Servidor 🔙"
 LINK_CLAUDE = "https://claude.ai/code/session_017ZsGvBU2Gu3wGbbbAJpT8c"

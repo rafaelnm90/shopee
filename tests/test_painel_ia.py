@@ -72,6 +72,18 @@ def test_a_chave_gratis_conferida_e_guardada_e_a_mensagem_sai_da_conversa(bm, Ms
     assert api_gemini.chave_gratis() is None and "tirada" in msg.saidas[0]
 
 
+def test_a_chave_do_formato_novo_com_ponto_e_aceita(bm, Msg, Est, monkeypatch):
+    # A chave do formato novo do AI Studio, "AQ." + texto, com um ponto (vídeo do Rafael de 20/12,
+    # 17:37), vai à conferência, é guardada e sai da conversa.
+    import api_gemini
+    chave = "AQ" + "." + "chave-de-teste-" + "x" * 34
+    pedidos = _conferencia(monkeypatch, "responde")
+    msg = Msg(chave)
+    rodar(bm.painel_ia.receber_chave(msg, Est(estado=bm.painel_ia.ChaveFluxo.aguardando_chave.state)))
+    assert len(pedidos) == 1 and msg.apagada and api_gemini.chave_gratis() == chave
+    assert "guardada" in msg.saidas[0] and chave not in "".join(msg.saidas)
+
+
 def test_a_chave_no_limite_do_dia_tambem_e_guardada(bm, Msg, Est, monkeypatch):
     import api_gemini
     _conferencia(monkeypatch, "cota do dia")
