@@ -40,6 +40,16 @@ CURSO_DA_FORMACAO_ANTIGA = 25
 CURSO_DA_EDICAO_NOVA = 2
 FORA = "fora"
 NA_EDICAO_NOVA = "na edição nova"
+# Os produtos da lista de compras que repetem cursos da plataforma de antes, já vistos inteiros (P432): na fila depois
+# do curso guardado 1, todos menos os 2 de criptomoedas, que ficam de fora, na ordem dos cursos de antes (P293 1: os de
+# Shopee Vídeo primeiro e o dos encontros ao vivo por último). De cada um, a marca do nome do produto, pela qual ele é
+# achado na lista de compras guardada, sem o celular (produto_do_curso), e o curso de antes com as mesmas aulas (o
+# mesmo nome e os mesmos primeiros módulos, conferidos em 14/12/2026). Só as aulas que o curso de antes não tem são
+# gravadas (_ja_vista_no_de_antes). Decisão do Rafael (P432): DECISOES.md, Monitor, deploy e servidor.
+REPETEM_OS_DE_ANTES = {27: ("e3027d", 4), 28: ("bb9ac2", 5), 29: ("996f60", 2), 30: ("9eaefb", 7),
+                       31: ("52f2e2", 3)}
+# Os cursos novos com aulas de fora, remarcadas no começo de cada vez (remarcar_as_de_fora).
+CURSOS_COM_AULAS_DE_FORA = (CURSO_DA_FORMACAO_ANTIGA, *REPETEM_OS_DE_ANTES)
 
 # Os rótulos da plataforma (mapa de 19/12/2026, casos do explorar).
 MINHAS_COMPRAS = "Minhas compras"
@@ -461,8 +471,15 @@ def curso(numero, mapa=None):
 
 
 def produto_do_curso(numero, mapa=None):
-    """O nome do produto do curso novo na lista de compras; "" antes da escolha."""
-    return curso(numero, mapa).get("produto") or ""
+    """
+    O nome do produto do curso novo na lista de compras; "" antes da escolha. O curso que repete um de antes (P432),
+    sem a escolha pelo explorar, fica com o produto da marca dele na lista de compras guardada (REPETEM_OS_DE_ANTES).
+    """
+    nome = curso(numero, mapa).get("produto") or ""
+    if nome or numero not in REPETEM_OS_DE_ANTES:
+        return nome
+    marca_do_produto = REPETEM_OS_DE_ANTES[numero][0]
+    return next((produto for produto in produtos_guardados() if marca(produto) == marca_do_produto), "")
 
 
 def escolher_o_produto(numero, posicao):
@@ -626,11 +643,53 @@ def _repete_o_curso_3(aula, duracoes):
                for outra in duracoes.get(_nome_para_o_curso_3(aula.get("nome")), ()))
 
 
+# Os produtos que repetem um curso de antes (P432): a aula com o nome de uma aula já vista do curso de antes (comparado
+# como o do curso 3, e o quase igual também, como na P403 1) fica de fora quando as duas têm a mesma duração, até
+# MESMA_DURACAO s (P427 1), ou quando uma das duas não tem a duração na lista (só pelo nome, como na P403 1: o curso 5
+# de antes tem 34 das 35 aulas sem a duração na lista). A de mesmo nome e outra duração é gravada, porque pode ter algo
+# a mais. Decisão do Rafael (P432): DECISOES.md, Monitor, deploy e servidor.
+NO_CURSO = "no curso {}"
+
+
+def _aulas_vistas_do_curso(numero, mapa):
+    """{nome para comparar: [segundos de cada aula vista do curso com esse nome, None na que não tem]}."""
+    vistas = {}
+    for aula in cursos_robo.lista_do_curso(numero, mapa):
+        nome = _nome_para_o_curso_3(aula.get("nome"))
+        if nome and aula.get("vista_em"):
+            vistas.setdefault(nome, []).append(aula.get("segundos") or None)
+    return vistas
+
+
+def _ja_vista_no_de_antes(aula, vistas):
+    """A aula do produto repetido já foi vista no curso de antes, pelo nome e pela duração (P432)?"""
+    nome = _nome_para_o_curso_3(aula.get("nome"))
+    if not nome:
+        return False
+    iguais = [nome] if nome in vistas else difflib.get_close_matches(nome, list(vistas), n=3,
+                                                                       cutoff=PARECIDO_NA_EDICAO_NOVA)
+    segundos = aula.get("segundos")
+    return any(not segundos or not outra or abs(segundos - outra) <= MESMA_DURACAO
+               for igual in iguais for outra in vistas[igual])
+
+
 def _marcar_as_de_fora(numero, lista, mapa):
     """
     Na formação antiga, a marca FORA nas aulas cujo nome a edição nova tem (P403 1) e nas que repetem uma aula do curso
-    3, pelo nome e pela duração (P427 1). Devolve quantas.
+    3, pelo nome e pela duração (P427 1); nos produtos que repetem um curso de antes, nas aulas já vistas nele (P432).
+    Devolve quantas.
     """
+    if numero in REPETEM_OS_DE_ANTES:
+        de_antes = REPETEM_OS_DE_ANTES[numero][1]
+        vistas = _aulas_vistas_do_curso(de_antes, mapa)
+        fora = 0
+        for aula in lista:
+            if _ja_vista_no_de_antes(aula, vistas):
+                aula[FORA] = NO_CURSO.format(de_antes)
+                fora += 1
+            else:
+                aula.pop(FORA, None)
+        return fora
     if numero != CURSO_DA_FORMACAO_ANTIGA:
         return 0
     da_nova = {_nome_para_comparar(aula.get("nome")) for aula in cursos_robo.lista_do_curso(CURSO_DA_EDICAO_NOVA,
@@ -650,19 +709,21 @@ def _marcar_as_de_fora(numero, lista, mapa):
     return fora
 
 
-def remarcar_as_de_fora():
+def remarcar_as_de_fora(numero=CURSO_DA_FORMACAO_ANTIGA):
     """
-    A marca FORA da lista da formação antiga já guardada, refeita pela comparação de agora (a vez chama no começo):
-    a lista guardada antes de a comparação mudar fica certa sem ser lida de novo. Só grava quando alguma marca muda.
-    (antes, depois): quantas estavam e quantas ficaram de fora; (None, None) sem a lista.
+    A marca FORA da lista já guardada do curso com aulas de fora (CURSOS_COM_AULAS_DE_FORA: a formação antiga e os
+    produtos que repetem um curso de antes), refeita pela comparação de agora (a vez chama no começo): a lista guardada
+    antes de a comparação mudar, ou de o curso de antes ganhar o check de mais aulas, fica certa sem ser lida de novo.
+    Só grava quando alguma marca muda. (antes, depois): quantas estavam e quantas ficaram de fora; (None, None) sem a
+    lista.
     """
     mapa = cursos_robo.mapa_das_aulas()
-    lista = cursos_robo.lista_do_curso(CURSO_DA_FORMACAO_ANTIGA, mapa)
+    lista = cursos_robo.lista_do_curso(numero, mapa)
     if not lista:
         return None, None
     antes = sum(1 for aula in lista if aula.get(FORA))
     nova = [dict(aula) for aula in lista]
-    depois = _marcar_as_de_fora(CURSO_DA_FORMACAO_ANTIGA, nova, mapa)
+    depois = _marcar_as_de_fora(numero, nova, mapa)
     if [aula.get(FORA) for aula in nova] != [aula.get(FORA) for aula in lista]:
         marcas = [aula.get(FORA) for aula in nova]
 
@@ -675,7 +736,7 @@ def remarcar_as_de_fora():
                     aula[FORA] = marca_de_fora
                 else:
                     aula.pop(FORA, None)
-        cursos_robo._mudar_o_curso(CURSO_DA_FORMACAO_ANTIGA, mudar)
+        cursos_robo._mudar_o_curso(numero, mudar)
     return antes, depois
 
 
@@ -684,13 +745,18 @@ def guardar_a_lista(numero, lista, agora=None):
     A lista das aulas do curso novo, lida do player ([{"modulo", "nome", "segundos", "tipo"}], na ordem), no mapa: as
     marcas de cada aula (gravada, vista, o endereço e a duração exata do player) passam para a lista nova pelo módulo e
     pelo nome. Na formação antiga, as aulas da edição nova e as que repetem o curso 3 ficam com a marca FORA (P403 1 e
-    P427 1). Devolve quantas ficaram de fora.
+    P427 1), e, nos produtos que repetem um curso de antes, as já vistas nele (P432), que ficam também com o produto
+    achado pela marca guardado no curso. Devolve quantas ficaram de fora.
     """
     momento = cursos_robo._texto(cursos_robo._agora(agora))
     lista = [dict(aula) for aula in lista]
-    fora = _marcar_as_de_fora(numero, lista, cursos_robo.mapa_das_aulas())
+    mapa = cursos_robo.mapa_das_aulas()
+    fora = _marcar_as_de_fora(numero, lista, mapa)
+    produto = produto_do_curso(numero, mapa)
 
     def mudar(dados):
+        if produto and not dados.get("produto"):
+            dados["produto"] = produto
         antes = {(_normal(aula.get("modulo")), _normal(aula.get("nome"))): aula for aula in dados.get("lista") or []}
         nova = []
         for aula in lista:
@@ -732,7 +798,7 @@ def descrever_a_lista(numero, lista, fora=0):
     segundos = sum(aula.get("segundos") or 0 for aula in lista)
     return (f"curso {numero}: {modulos} módulo(s), {len(lista)} aula(s) ({videos} vídeo(s), "
             f"{len(lista) - videos} documento(s)), {segundos // 3600} h {segundos % 3600 // 60} min"
-            + (f"; {fora} aula(s) de fora (a edição nova ou o curso 3 já têm)" if fora else ""))
+            + (f"; {fora} aula(s) de fora (já vistas noutro curso)" if fora else ""))
 
 
 # --- Os toques no celular ---

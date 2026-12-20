@@ -474,6 +474,89 @@ def test_a_lista_guardada_antes_e_remarcada_tambem_pelo_curso_3(bm):
     assert [aula.get(nova.FORA) for aula in lista[:5]] == [nova.NA_EDICAO_NOVA] * 2 + [None, nova.NA_EDICAO_NOVA, None]
 
 
+# P432 (20/12/2026): os produtos da lista de compras que repetem cursos de antes entram na fila depois do curso guardado
+# 1, menos os de criptomoedas, cada um pela marca do nome do produto e só com as aulas que o curso de antes não tem.
+def test_os_produtos_que_repetem_os_de_antes_vem_depois_do_curso_guardado_1():
+    assert nova.ORDEM[:6] == (21, 22, 23, 24, 25, 26)
+    assert nova.ORDEM[6:] == tuple(nova.REPETEM_OS_DE_ANTES) == (27, 28, 29, 30, 31)
+    # Os de Shopee Vídeo primeiro e o dos encontros ao vivo por último, como os cursos de antes (P293 1).
+    assert [de_antes for _, de_antes in nova.REPETEM_OS_DE_ANTES.values()] == [4, 5, 2, 7, 3]
+    assert all(len(marca) == 6 for marca, _ in nova.REPETEM_OS_DE_ANTES.values())
+    assert nova.CURSOS_COM_AULAS_DE_FORA == (nova.CURSO_DA_FORMACAO_ANTIGA, 27, 28, 29, 30, 31)
+
+
+def _repetidos(monkeypatch, nomes=("Curso Quatro", "Curso Cinco")):
+    """Os cursos 27 e 28 repetem os cursos 4 e 5 de antes, pelas marcas de nomes inventados."""
+    monkeypatch.setattr(nova, "REPETEM_OS_DE_ANTES", {27: (nova.marca(nomes[0]), 4), 28: (nova.marca(nomes[1]), 5)})
+
+
+def test_o_produto_do_que_repete_e_achado_pela_marca_sem_o_celular(bm, monkeypatch):
+    _repetidos(monkeypatch)
+    assert nova.produto_do_curso(27) == ""
+    nova.guardar_os_produtos(["Curso Um", "Cripto", "Curso Quatro"])
+    # Achado pela marca, em qualquer posição da lista; o que não está na lista fica sem o produto, e a vez para nele.
+    assert nova.produto_do_curso(27) == "Curso Quatro" and nova.produto_do_curso(28) == ""
+    nova.guardar_os_produtos(["Curso Cinco", "Curso Quatro", "Curso Um"])
+    assert nova.produto_do_curso(27) == "Curso Quatro" and nova.produto_do_curso(28) == "Curso Cinco"
+    # A escolha pelo explorar vale mais que a marca.
+    assert nova.escolher_o_produto(27, 3)[0]
+    assert nova.produto_do_curso(27) == "Curso Um"
+    # Os outros cursos novos seguem só com a escolha pelo explorar.
+    assert nova.produto_do_curso(21) == ""
+
+
+def _de_antes(numero, aulas):
+    cursos_robo._mudar_o_curso(numero, lambda curso: curso.update(lista=[
+        {"modulo": "M", "nome": nome, "segundos": segundos, "vista_em": "2026-12-10 10:00:00" if vista else None}
+        for nome, segundos, vista in aulas]))
+
+
+# Nomes inventados: o curso de antes e o mesmo produto na plataforma nova, com a numeração e a duração arredondada.
+CURSO_4_DE_ANTES = [("Boas-vindas ao Faturando", 185, True), ("Como achar os produtos", 1510, True),
+                    ("Aula ao vivo de março", 3600, True), ("Bônus: roteiros prontos", None, True),
+                    ("Aula ainda não vista", 600, False)]
+PRODUTO_REPETIDO = [("Aula 01 - Boas vindas ao Faturando", 180), ("Aula 02 - Como achar os produto", 1500),
+                    ("Aula ao vivo de março", 5400), ("Bônus: roteiros prontos", 900), ("Aula ainda não vista", 600),
+                    ("Aula nova de dezembro", 1200)]
+
+
+def test_as_aulas_ja_vistas_no_curso_de_antes_ficam_de_fora_pelo_nome_e_pela_duracao(bm, monkeypatch):
+    _repetidos(monkeypatch)
+    _de_antes(4, CURSO_4_DE_ANTES)
+    nova.guardar_os_produtos(["Curso Quatro"])
+    fora = nova.guardar_a_lista(27, [{"modulo": "M", "nome": nome, "segundos": segundos, "tipo": nova.VIDEO}
+                                     for nome, segundos in PRODUTO_REPETIDO])
+    lista = cursos_robo.lista_do_curso(27)
+    # De fora: a de boas-vindas (a numeração, o hífen e a duração arredondada), a dos produtos (o plural) e a dos
+    # roteiros (sem a duração no curso de antes, só pelo nome). Gravadas: a ao vivo com outra duração, a que o curso de
+    # antes tinha sem o check e a nova.
+    assert fora == 3
+    assert [aula.get(nova.FORA) for aula in lista] == ["no curso 4"] * 2 + [None, "no curso 4", None, None]
+    # O produto achado pela marca fica guardado no curso com a lista.
+    assert nova.curso(27)["produto"] == "Curso Quatro"
+    # Com os cursos de antes dele gravados, a vez chega à 1ª aula que não é de fora.
+    for numero in nova.ORDEM[:nova.ORDEM.index(27)]:
+        _escolher(numero, 1, produtos=("Curso Um", "Curso Quatro"))
+        nova.guardar_a_lista(numero, [{"modulo": "M", "nome": "Feita", "segundos": 60, "tipo": nova.VIDEO}])
+        cursos_robo.anotar_a_aula_gravada(numero, 1)
+    assert nova.aula_por_gravar() == (27, 3)
+    assert nova.aula_por_gravar(pular={(27, 3)}) == (27, 5)
+
+
+def test_a_lista_do_que_repete_e_remarcada_quando_o_curso_de_antes_ganha_o_check(bm, monkeypatch):
+    _repetidos(monkeypatch)
+    _de_antes(4, CURSO_4_DE_ANTES)
+    nova.guardar_os_produtos(["Curso Quatro"])
+    nova.guardar_a_lista(27, [{"modulo": "M", "nome": nome, "segundos": segundos, "tipo": nova.VIDEO}
+                              for nome, segundos in PRODUTO_REPETIDO])
+    assert nova.remarcar_as_de_fora(27) == (3, 3)
+    _de_antes(4, [(nome, segundos, True) for nome, segundos, _ in CURSO_4_DE_ANTES])
+    assert nova.remarcar_as_de_fora(27) == (3, 4)
+    assert cursos_robo.lista_do_curso(27)[4].get(nova.FORA) == "no curso 4"
+    # O curso sem a lista não muda nada.
+    assert nova.remarcar_as_de_fora(28) == (None, None)
+
+
 def test_os_cursos_novos_vao_ao_check_e_ao_mapa_do_claude_sem_o_endereco(bm):
     assert cursos_robo.numeros_das_aulas("21:1-3;26:2") == {21: {1, 2, 3}, 26: {2}}
     _escolher(21, 1)
