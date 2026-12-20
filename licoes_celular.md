@@ -125,6 +125,13 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    ela interrompeu é refeito do começo, com a tela lida de novo; nunca se conta que o menu ou a folha que estava aberta
    continua lá.
 
+23. **O vídeo do player prendeu o dedo que subia a página.** Às 01:45 de 20/12, a lista do curso 25 parou em "o módulo
+   2 não abriu": para subir a página, o dedo encostava em y 900 da margem esquerda, e o vídeo do player, que ocupa a
+   largura toda, estava ali (y 309 a 918). O toque que começa no vídeo é do player, e a página parou de rolar longe do
+   perfil. Resolvido com o dedo começando logo abaixo do vídeo, ou logo acima, onde o arrasto anda mais
+   (`_dedo_fora_do_video`). **Regra:** o ponto onde o dedo encosta decide quem recebe o arrasto; antes de rolar,
+   conferir na tela de agora que ele não cai num vídeo, num mapa ou numa caixa que rola por dentro.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

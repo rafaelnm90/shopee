@@ -645,12 +645,19 @@ ESPERA_DO_MENU = 10
 VEZES_DO_MENU = 2
 # A lista de compras rola até este tanto de vezes atrás do produto.
 ROLAGENS_DAS_COMPRAS = 8
-# O dedo que rola a página: na margem esquerda dela (fora do vídeo, das linhas da lista e da bolha da conversa), de
-# baixo para cima, sem embalo (cursos_robo.arrastar_sem_embalo).
+# O dedo que rola a página: na margem esquerda dela (fora das linhas da lista e da bolha da conversa), sem embalo
+# (cursos_robo.arrastar_sem_embalo).
 X_DO_ARRASTO = 30
 ARRASTO_PARA_BAIXO = (1900, 1100)
 ARRASTO_PARA_CIMA = (900, 1700)
 TEMPO_DO_ARRASTO = 0.6
+# O vídeo do player ocupa a largura toda da página, margem incluída, e o toque que começa nele é do player: a página
+# não rola. O dedo começa então logo abaixo do vídeo (ou logo acima, onde o arrasto anda mais), com esta folga da
+# borda dele (20/12/2026, às 01:45, no curso 25: a subida ao alto parou com o vídeo no ponto do dedo, longe do perfil,
+# e o módulo 2 não abriu).
+FOLGA_DO_VIDEO = 40
+# O arrasto mais curto que ainda vale a troca do ponto do dedo; sem lugar para ele, fica o de sempre.
+ARRASTO_MINIMO = 200
 # A leitura da lista do player para depois destas voltas (a mentoria em grupo, com 4 aulas, coube em 3 telas; a
 # formação antiga tem mais de 14 módulos e 160 conteúdos).
 VOLTAS_DA_LISTA = 150
@@ -725,9 +732,35 @@ def _tocar(d, xml, ponto):
     return True
 
 
-def _rolar(d, pausa, para_cima=False):
-    """A página rolada um tanto, pela margem esquerda (sem tocar em nada dela)."""
+def _dedo_fora_do_video(xml, de_y, ate_y):
+    """
+    (de_y, ate_y) do arrasto da página com o dedo começando fora do vídeo do player: o de sempre, sem o vídeo no ponto
+    do dedo; com ele, o dedo logo abaixo do vídeo ou logo acima, onde o arrasto anda mais, no mesmo rumo e no máximo o
+    mesmo tanto, dentro da página (o dedo pode passar por cima do vídeo: a rolagem é de quem recebeu o toque).
+    """
+    caixa = caixa_do_video(xml)
+    if not caixa or not caixa[1] <= de_y <= caixa[3]:
+        return de_y, ate_y
+    alto, pe = _altura_util(xml)
+    melhor = None
+    for comeco in (caixa[3] + FOLGA_DO_VIDEO, caixa[1] - FOLGA_DO_VIDEO):
+        if not alto <= comeco <= pe:
+            continue
+        fim = min(max(comeco + ate_y - de_y, alto), pe)
+        if melhor is None or abs(fim - comeco) > abs(melhor[1] - melhor[0]):
+            melhor = (comeco, fim)
+    if melhor is None or abs(melhor[1] - melhor[0]) < ARRASTO_MINIMO:
+        return de_y, ate_y
+    return melhor
+
+
+def _rolar(d, pausa, para_cima=False, xml=None):
+    """
+    A página rolada um tanto, pela margem esquerda (sem tocar em nada dela), com o dedo começando fora do vídeo do
+    player (_dedo_fora_do_video). xml é a tela de agora; sem ela, a tela é lida aqui.
+    """
     de_y, ate_y = ARRASTO_PARA_CIMA if para_cima else ARRASTO_PARA_BAIXO
+    de_y, ate_y = _dedo_fora_do_video(d.dump_hierarchy() if xml is None else xml, de_y, ate_y)
     cursos_robo.arrastar_sem_embalo(d, X_DO_ARRASTO, de_y, ate_y, TEMPO_DO_ARRASTO)
     pausa(1)
 
@@ -812,12 +845,13 @@ def ler_os_produtos(d, pausa):
     """Os nomes da lista de compras, na ordem da tela, rolando até o fim dela ([] sem a lista na tela)."""
     nomes, iguais = [], 0
     for _ in range(ROLAGENS_DAS_COMPRAS * 2):
-        novos = [p["nome"] for p in produtos_na_tela(d.dump_hierarchy()) if p["nome"] not in nomes]
+        xml = d.dump_hierarchy()
+        novos = [p["nome"] for p in produtos_na_tela(xml) if p["nome"] not in nomes]
         nomes.extend(novos)
         iguais = 0 if novos else iguais + 1
         if iguais >= 2:
             break
-        _rolar(d, pausa)
+        _rolar(d, pausa, xml=xml)
     return nomes
 
 
@@ -834,7 +868,7 @@ def abrir_o_produto(d, nome, pausa):
         if alvo and alto <= alvo["caixa"][1] and alvo["caixa"][3] <= pe and _tocar(d, xml, _centro(alvo["caixa"])):
             achado, _xml = _esperar(d, pausa, lambda tela: not produtos_na_tela(tela))
             return "" if achado else SEM_O_PRODUTO
-        _rolar(d, pausa)
+        _rolar(d, pausa, xml=xml)
     return SEM_O_PRODUTO
 
 
@@ -862,16 +896,17 @@ def abrir_o_player(d, numero, pausa):
         if ponto and alto <= ponto[1] <= pe and _tocar(d, xml, ponto):
             achado, _xml = _esperar(d, pausa, pagina_do_player)
             return "" if achado else SEM_O_PLAYER
-        _rolar(d, pausa)
+        _rolar(d, pausa, xml=xml)
     return SEM_O_ASSISTA
 
 
 def subir_ao_alto(d, pausa):
     """A página do player rolada até o alto (o botão do perfil à vista), sem nunca passar dele. True no alto."""
     for _ in range(SUBIDAS_ATE_O_ALTO):
-        if botao_do_perfil(d.dump_hierarchy()):
+        xml = d.dump_hierarchy()
+        if botao_do_perfil(xml):
             return True
-        _rolar(d, pausa, para_cima=True)
+        _rolar(d, pausa, para_cima=True, xml=xml)
     return bool(botao_do_perfil(d.dump_hierarchy()))
 
 
@@ -934,7 +969,7 @@ def _uma_leitura(d, pausa, vistos, aulas_lidas):
             fim = True
             break
         antes = retrato
-        _rolar(d, pausa)
+        _rolar(d, pausa, xml=xml)
     return sequencia, fim
 
 
@@ -951,7 +986,7 @@ def _abrir_o_modulo(d, pausa, ordem):
                 return False
             pausa(cursos_robo.PASSO_DA_ESPERA)
             return True
-        _rolar(d, pausa)
+        _rolar(d, pausa, xml=xml)
     return False
 
 
@@ -1010,7 +1045,7 @@ def _cartoes_do_produto(d, pausa):
         if retrato == antes:
             break
         antes = retrato
-        _rolar(d, pausa)
+        _rolar(d, pausa, xml=xml)
     return nomes
 
 
@@ -1026,7 +1061,7 @@ def _abrir_o_cartao(d, pausa, nome):
                 return False
             achado, _xml = _esperar(d, pausa, pagina_dos_conteudos)
             return bool(achado)
-        _rolar(d, pausa)
+        _rolar(d, pausa, xml=xml)
     return False
 
 
@@ -1044,7 +1079,7 @@ def _ler_os_conteudos(d, pausa):
         if retrato == antes:
             break
         antes = retrato
-        _rolar(d, pausa)
+        _rolar(d, pausa, xml=xml)
     else:
         return [], LISTA_PELA_METADE
     if not por_numero:
@@ -1108,7 +1143,7 @@ def _tocar_na_lista(d, aula, pausa, ordem_do_modulo=None):
             if retrato == antes:
                 break
             antes = retrato
-            _rolar(d, pausa)
+            _rolar(d, pausa, xml=xml)
         if vez or not ordem_do_modulo or not _abrir_o_modulo(d, pausa, ordem_do_modulo):
             break
     return False, SEM_A_AULA_NA_LISTA
@@ -1133,7 +1168,7 @@ def _pelo_proximo(d, aula, pausa):
         if retrato == antes:
             break
         antes = retrato
-        _rolar(d, pausa)
+        _rolar(d, pausa, xml=xml)
     return False, "sem o Próximo conteúdo na página"
 
 
@@ -1467,7 +1502,7 @@ def _tocar_na_linha_dos_conteudos(d, pausa, nome):
                       if _normal(aula["nome"]) == _normal(nome) and _linha_inteira(xml, aula["caixa"])), None)
         if linha:
             return _tocar(d, xml, linha["centro"])
-        _rolar(d, pausa)
+        _rolar(d, pausa, xml=xml)
     return False
 
 
@@ -1644,7 +1679,7 @@ def _ler_a_pagina(d, pasta, pausa):
             # A lista dos módulos é o fim do texto da publicação; a página que não andou, o fim da página.
             break
         antes = retrato
-        _rolar(d, pausa)
+        _rolar(d, pausa, xml=xml)
     return textos, links, telas
 
 
