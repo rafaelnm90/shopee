@@ -26,12 +26,16 @@ A espera só liga (LIGADA) com a volta funcionando: sem ela, os vídeos esperari
 O repositório e os logs do Actions são públicos: o pacote só abre com a chave do servidor, e o registro e os logs têm só
 contagens e rótulos fixos, nunca o produto.
 
+O teste do caminho (P424 1): teste guarda o vídeo do Flow mais novo do servidor como se esperasse a edição, e amostra,
+com o editado de volta, manda ao privado do Rafael o vídeo como o robô o faria e tira o teste do caminho.
+
 Quem usa:
 - robo_shopee_video: vez, editado e largar (o vídeo de IA do dia);
-- edicao_claude.yml: contar, cifrado e receber - (o pacote do Claude na entrada padrão);
+- edicao_claude.yml: contar, cifrado, receber - (o pacote do Claude na entrada padrão), teste e amostra;
 - Claude: ler ARQUIVO PASTA e cifrar PASTA ARQUIVO, no scratchpad.
 
-    python3 edicao_claude.py contar | cifrado | receber ARQUIVO|- | faxina | ler ARQUIVO PASTA | cifrar PASTA ARQUIVO
+    python3 edicao_claude.py contar | cifrado | receber ARQUIVO|- | faxina | teste | amostra | ler ARQUIVO PASTA |
+        cifrar PASTA ARQUIVO
 """
 import asyncio
 import io
@@ -74,9 +78,10 @@ MAXIMO_DO_PACOTE = 40 * 1024 * 1024
 MAXIMO_DO_EDITADO = 60 * 1024 * 1024
 DURACAO_MAXIMA = 180.0
 
-# Os tipos de vídeo que esperam o Claude: o vídeo de IA do dia do robô (P420 1).
+# Os tipos de vídeo que esperam o Claude: o vídeo de IA do dia do robô (P420 1) e o teste do caminho (P424 1).
 VIDEO_DE_IA = "video_ia"
-TIPOS = (VIDEO_DE_IA,)
+TESTE = "teste"
+TIPOS = (VIDEO_DE_IA, TESTE)
 
 # A vez do vídeo (vez): o editado chegou, ainda espera, passou do prazo ou não está no caminho. E, no rascunho, o
 # vídeo que o Rafael pediu agora no De IA ✨ antes de o editado voltar, e o corpo do Claude que não saiu na edição.
@@ -352,6 +357,102 @@ def receber(texto_cifrado, agora=None):
     return contagem
 
 
+# O teste do caminho (P424 1, 20/12/2026): com o robô pausado pelo curso, nenhum vídeo de IA espera o Claude. O teste
+# guarda o vídeo do Flow mais novo do servidor como se esperasse (guardar_o_teste), o Claude o edita pelo caminho de
+# sempre (a ida, a skill, a volta pelo ramo videos-editados) e a amostra (amostra_do_teste) monta o vídeo como o robô o
+# faria, com a capa, a seta, a miniatura e a chamada do fim por cima do corpo do Claude, e o manda só ao privado do
+# Rafael. Depois da amostra, o teste sai do caminho. Nada vai ao ar, e nenhum rascunho usa o teste.
+PREFIXO_DO_TESTE = f"{TESTE}_"
+LEGENDA_DO_TESTE = ("🧪 Teste do caminho da minha edição (P424 1): este vídeo de IA foi editado por mim com a skill, "
+                    "foi ao servidor pelo caminho cifrado e voltou com a capa, a seta, a miniatura e a chamada do robô "
+                    "por cima, como vai sair nos rascunhos. Só no seu privado: nada foi postado.")
+
+
+def _video_do_flow_para_o_teste():
+    """(o vídeo do Flow mais novo do servidor, a foto dele ou None, o que o Flow anotou dele) ou None sem vídeo."""
+    import db
+    import flow_shopee_video   # aqui dentro: só o teste lê a pasta do Flow
+    pasta = flow_shopee_video.PASTA
+    if not os.path.isdir(pasta):
+        return None
+    nomes = sorted((nome for nome in os.listdir(pasta)
+                    if nome.endswith(".mp4") and os.path.isfile(os.path.join(pasta, nome))),
+                   key=lambda nome: os.path.getmtime(os.path.join(pasta, nome)), reverse=True)
+    # O vídeo com a foto do anúncio ao lado (a amostra.jpg da amostra.mp4, a producao_DIA.jpg da producao_DIA.mp4) vem
+    # na frente: a capa e a miniatura do robô saem dela.
+    com_foto = [nome for nome in nomes if os.path.isfile(os.path.join(pasta, nome[:-4] + ".jpg"))]
+    escolhido = (com_foto or nomes or [None])[0]
+    if not escolhido:
+        return None
+    foto = os.path.join(pasta, escolhido[:-4] + ".jpg")
+    dados = {}
+    config = db.ler_config(flow_shopee_video.CHAVE, {}) or {}
+    for chave in ("amostra", "producao"):
+        atual = config.get(chave) or {}
+        if os.path.basename(str(atual.get("arquivo") or "")) == escolhido:
+            dados = {campo: atual.get(campo) for campo in ("nome", "fala", "formato") if atual.get(campo)}
+    return os.path.join(pasta, escolhido), (foto if os.path.isfile(foto) else None), dados
+
+
+def guardar_o_teste(agora=None):
+    """
+    Guarda como teste o vídeo do Flow mais novo do servidor, com a foto do anúncio e o que o Flow anotou dele (o nome,
+    a fala e o formato). Devolve o nome da pasta do teste ("" sem vídeo do Flow ou sem guardar).
+    """
+    achado = _video_do_flow_para_o_teste()
+    if not achado:
+        return ""
+    bruto, foto, dados = achado
+    ident = f"{TESTE}:{_agora(agora):%Y-%m-%dT%H%M}"
+    return nome_da_pasta(ident) if guardar(ident, TESTE, bruto, foto, dados, agora=agora) else ""
+
+
+def amostra_do_teste(agora=None):
+    """
+    Cada teste que já voltou editado: o vídeo como o robô o faria (o corpo do Claude com a capa, a seta, a miniatura
+    e a chamada do fim), só ao privado do Rafael, e o teste sai do caminho. O que ainda espera fica. Devolve
+    {"mandadas", "esperando", "falhas"} (só contagens).
+    """
+    import avisar_rafael
+    import edicao_video   # aqui dentro: a amostra é a única coisa daqui que edita
+    contagem = {"mandadas": 0, "esperando": 0, "falhas": 0}
+    if not os.path.isdir(PASTA):
+        return contagem
+    for nome in sorted(os.listdir(PASTA)):
+        pasta = os.path.join(PASTA, nome)
+        if not nome.startswith(PREFIXO_DO_TESTE) or not guardado(nome):
+            continue
+        corpo = editado(nome)
+        if not corpo:
+            contagem["esperando"] += 1
+            continue
+        dados = _ler_dados(pasta)
+        foto = None
+        if os.path.isfile(os.path.join(pasta, "foto.jpg")):
+            # A foto vai em bytes, como o robô a passa (a do anúncio, baixada).
+            with open(os.path.join(pasta, "foto.jpg"), "rb") as arquivo:
+                foto = arquivo.read()
+        destino = os.path.join(pasta, "amostra.mp4")
+        try:
+            motivo, _como, _detalhe = edicao_video.editar_para_postar(
+                os.path.join(pasta, "bruto.mp4"), foto, destino, str(dados.get("nome") or ""), rotulo_de_ia=True,
+                corpo_da_skill=corpo)
+            if motivo or not os.path.isfile(destino) or not avisar_rafael.mandar_video(destino, LEGENDA_DO_TESTE):
+                contagem["falhas"] += 1
+                registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, "amostra do teste não saiu",
+                                             "sem a edição" if motivo else "sem o envio", ok=False, agora=agora)
+                continue
+        except Exception as e:
+            contagem["falhas"] += 1
+            registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, "amostra do teste não saiu", type(e).__name__,
+                                         ok=False, agora=agora)
+            continue
+        contagem["mandadas"] += 1
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, "amostra do teste no privado", ok=True, agora=agora)
+        largar(nome)
+    return contagem
+
+
 def anotar_a_vez(resultado, agora=None):
     """
     O registro do que o rascunho salvo usou: a edição do Claude ou a de hoje, com o porquê fixo (o prazo de 24 h ou o
@@ -444,6 +545,16 @@ def main(argumentos):
         print(cifrado())
     elif argumentos == ["faxina"]:
         print(f"{faxina()} vídeo(s) tirado(s) do caminho do Claude.")
+    elif argumentos == ["teste"]:
+        if not guardar_o_teste():
+            print("❌ Nenhum vídeo do Flow no servidor para o teste.")
+            return 1
+        print(f"✅ Teste guardado: {len(esperando())} vídeo(s) esperando a edição do Claude.")
+    elif argumentos == ["amostra"]:
+        contagem = amostra_do_teste()
+        print(f"Amostras do teste no privado: {contagem['mandadas']}; ainda esperando o editado: "
+              f"{contagem['esperando']}; falhas: {contagem['falhas']}.")
+        return 1 if contagem["falhas"] else 0
     elif len(argumentos) == 2 and argumentos[0] == "receber":
         if argumentos[1] == "-":
             texto = sys.stdin.read()

@@ -204,3 +204,104 @@ def test_o_editado_de_verdade_passa_pelo_ffprobe(tmp_path, chave, monkeypatch):
                         str(editados / f"{nome}.mp4")], check=True)
     contagem = edicao_claude.receber(edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))[0])
     assert contagem == {"recebidos": 1, "recusados": 1, "sem_quem_espere": 0}
+
+
+def _arquivo(caminho, conteudo, quando):
+    with open(caminho, "wb") as arquivo:
+        arquivo.write(conteudo)
+    os.utime(caminho, (quando, quando))
+    return caminho
+
+
+def test_o_teste_guarda_o_video_do_flow_mais_novo_com_a_foto_e_o_robo_nao_o_usa(bm):
+    # P424 1: com o robô pausado pelo curso, nenhum vídeo de IA espera o Claude. O teste do caminho guarda o vídeo do
+    # Flow mais novo do servidor como se esperasse a edição, com a foto do anúncio e o que o Flow anotou dele; o que
+    # tem a foto ao lado vem na frente, porque a capa e a miniatura do robô saem dela.
+    import db
+    import flow_shopee_video
+    assert edicao_claude.guardar_o_teste(agora=AGORA) == ""
+    assert edicao_claude.main(["teste"]) == 1
+    pasta = flow_shopee_video.PASTA
+    os.makedirs(pasta, exist_ok=True)
+    _arquivo(os.path.join(pasta, "producao_2026-12-14.mp4"), b"video velho", 1)
+    _arquivo(os.path.join(pasta, "producao_2026-12-14.jpg"), b"foto velha", 1)
+    amostra = _arquivo(os.path.join(pasta, "amostra.mp4"), b"video da amostra", 2)
+    _arquivo(os.path.join(pasta, "amostra.jpg"), b"foto da amostra", 2)
+    _arquivo(os.path.join(pasta, "video_3.mp4"), b"sem foto", 3)
+    db.salvar_config(flow_shopee_video.CHAVE, {"amostra": {"arquivo": amostra, "nome": "Climatizador", "fala": "Fala",
+                                                           "formato": "tv", "numero": 9}})
+    nome = edicao_claude.guardar_o_teste(agora=AGORA)
+    assert nome == "teste_2026-12-20T1000"
+    pasta_do_teste = os.path.join(edicao_claude.PASTA, nome)
+    assert open(os.path.join(pasta_do_teste, "bruto.mp4"), "rb").read() == b"video da amostra"
+    assert open(os.path.join(pasta_do_teste, "foto.jpg"), "rb").read() == b"foto da amostra"
+    with open(os.path.join(pasta_do_teste, "dados.json"), encoding="utf-8") as arquivo:
+        dados = json.load(arquivo)
+    assert (dados["tipo"], dados["nome"], dados["fala"], dados["formato"]) == ("teste", "Climatizador", "Fala", "tv")
+    assert "numero" not in dados
+    assert edicao_claude.esperando() == [nome]
+    # O robô nunca usa o teste: o vídeo de IA do dia segue fora do caminho.
+    assert edicao_claude.vez("ia:2026-12-20", agora=AGORA) == edicao_claude.FORA_DO_CAMINHO
+
+
+def test_a_amostra_do_teste_vai_ao_privado_com_o_corpo_do_claude_e_o_teste_sai(tmp_path, monkeypatch):
+    # P424 1: com o editado de volta, a amostra monta o vídeo como o robô faria (o corpo do Claude com a capa, a seta,
+    # a miniatura e a chamada por cima, com o Rótulo de IA), manda só ao privado do Rafael e tira o teste do caminho.
+    # O teste que ainda espera fica, e o vídeo de IA do robô nunca vira amostra.
+    import avisar_rafael
+    import edicao_video
+    bruto = _bruto(tmp_path)
+    foto = tmp_path / "foto.jpg"
+    foto.write_bytes(b"foto do anuncio")
+    assert edicao_claude.guardar("teste:2026-12-20T1000", edicao_claude.TESTE, bruto, str(foto),
+                                 {"nome": "Climatizador"}, agora=AGORA)
+    assert edicao_claude.guardar("teste:2026-12-20T1001", edicao_claude.TESTE, bruto, agora=AGORA)
+    assert edicao_claude.guardar("ia:2026-12-20", edicao_claude.VIDEO_DE_IA, bruto, agora=AGORA)
+    os.makedirs(edicao_claude.PASTA_DOS_EDITADOS, exist_ok=True)
+    corpo = _video(tmp_path / "x.mp4")
+    shutil.move(corpo, os.path.join(edicao_claude.PASTA_DOS_EDITADOS, "teste_2026-12-20T1000.mp4"))
+    corpo = os.path.join(edicao_claude.PASTA_DOS_EDITADOS, "teste_2026-12-20T1000.mp4")
+    _video(tmp_path / "ia.mp4")
+    shutil.move(str(tmp_path / "ia.mp4"), os.path.join(edicao_claude.PASTA_DOS_EDITADOS, "ia_2026-12-20.mp4"))
+    chamadas, mandados = [], []
+
+    def editar(video, foto_do_anuncio, destino, produto="", **opcoes):
+        chamadas.append((video, foto_do_anuncio, produto, opcoes))
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"video final")
+        return "", "Editor 2", ""
+
+    def mandar(caminho, legenda=""):
+        mandados.append((open(caminho, "rb").read(), legenda))
+        return True
+
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar)
+    monkeypatch.setattr(avisar_rafael, "mandar_video", mandar)
+    assert edicao_claude.amostra_do_teste(agora=AGORA) == {"mandadas": 1, "esperando": 1, "falhas": 0}
+    (video, foto_do_anuncio, produto, opcoes), = chamadas
+    assert video.endswith("bruto.mp4") and foto_do_anuncio == b"foto do anuncio" and produto == "Climatizador"
+    assert opcoes["corpo_da_skill"] == corpo and opcoes["rotulo_de_ia"] is True
+    assert mandados == [(b"video final", edicao_claude.LEGENDA_DO_TESTE)]
+    assert not edicao_claude.guardado("teste:2026-12-20T1000") and not os.path.exists(corpo)
+    assert edicao_claude.guardado("teste:2026-12-20T1001") and edicao_claude.vez("ia:2026-12-20") == "editado"
+
+
+def test_a_amostra_do_teste_que_nao_sai_fica_para_outra_vez(tmp_path, monkeypatch):
+    # O envio recusado (ou a edição que não sai) conta como falha, e o teste fica no caminho para a próxima amostra.
+    import avisar_rafael
+    import edicao_video
+    assert edicao_claude.guardar("teste:2026-12-20T1000", edicao_claude.TESTE, _bruto(tmp_path), agora=AGORA)
+    os.makedirs(edicao_claude.PASTA_DOS_EDITADOS, exist_ok=True)
+    _video(tmp_path / "e.mp4")
+    shutil.move(str(tmp_path / "e.mp4"), os.path.join(edicao_claude.PASTA_DOS_EDITADOS, "teste_2026-12-20T1000.mp4"))
+
+    def editar(video, foto_do_anuncio, destino, produto="", **opcoes):
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"video final")
+        return "", "Editor 2", ""
+
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar)
+    monkeypatch.setattr(avisar_rafael, "mandar_video", lambda caminho, legenda="": False)
+    assert edicao_claude.amostra_do_teste(agora=AGORA) == {"mandadas": 0, "esperando": 0, "falhas": 1}
+    assert edicao_claude.guardado("teste:2026-12-20T1000")
+    assert edicao_claude.main(["amostra"]) == 1
