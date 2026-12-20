@@ -10,11 +10,13 @@ repositório. Toda edição com ela é do Claude, que vê cada vídeo inteiro an
    do anúncio e o que o Claude precisa saber dele (dados.json: o tipo, o nome do produto, a fala pedida e quando ficou
    pronto).
 2. O workflow edicao_claude.yml, com exportar, leva os que esperam, cifrados com a chave do registro_privado, ao ramo
-   videos-para-o-claude (um commit só, trocado a cada exportação: o ramo não acumula histórico).
-3. O Claude abre o pacote no scratchpad (ler), edita cada vídeo com a skill, vê o vídeo inteiro, corrige, escreve a
-   lição no licoes_edicao.md e cifra os editados (cifrar), que sobem ao ramo videos-editados.
-4. O mesmo workflow, com receber, traz o pacote ao servidor (receber: só o vídeo de quem espera, conferido pelo
-   ffprobe) e apaga o ramo.
+   videos-para-o-claude (um commit só, trocado a cada exportação: o ramo não acumula histórico), em pedaços de até
+   45 MB (videos.zip.cifrado.00, .01...), porque o GitHub recusa o arquivo grande (o vídeo do Rafael).
+3. O Claude junta os pedaços na ordem e abre o pacote no scratchpad (ler), edita cada vídeo com a skill, vê o vídeo
+   inteiro, corrige, escreve a lição no licoes_edicao.md e cifra os editados (cifrar), que sobem ao ramo
+   videos-editados (o texto maior que 45 MB em pedaços, editados.zip.cifrado.00, .01...).
+4. O mesmo workflow, com receber, junta os pedaços, traz o pacote ao servidor (receber: só o vídeo de quem espera,
+   conferido pelo ffprobe) e apaga o ramo.
 5. O robô usa o editado (vez e editado) no lugar do bruto: a capa, a seta, a miniatura e a chamada do fim vão por cima,
    como hoje (edicao_video.editar_para_postar com corpo_da_skill). Depois do rascunho, larga a pasta (largar).
 
@@ -30,12 +32,17 @@ contagens e rótulos fixos, nunca o produto.
 O teste do caminho (P424 1): teste guarda o vídeo do Flow mais novo do servidor como se esperasse a edição, e amostra,
 com o editado de volta, manda ao privado do Rafael o vídeo como o robô o faria e tira o teste do caminho.
 
+O vídeo do Rafael (o editor pelo bot, P428 1, editor_pelo_bot.py): o vídeo que ele manda ao bot entra no mesmo caminho,
+com o tipo VIDEO_DO_RAFAEL e o pedido dele nos dados. Ele sempre espera o Claude (P422 1: sem o prazo de 24 h, só a
+faxina de DIAS_DO_RAFAEL dias) e volta pelo bot, que só manda até MAXIMO_DO_EDITADO_DO_RAFAEL, deitado ou em pé.
+
 A chamada na hora (P426 1): cada vídeo guardado dispara o edicao_claude.yml com a ação chamar (chamar_o_claude), pela
 chave do GitHub do .env; o workflow exporta o vídeo e deixa o aviso no PR de avisos, que acorda a conversa do Claude.
 testar-chamada dispara o teste da chave (o aviso de teste no PR).
 
 Quem usa:
 - robo_shopee_video: vez, editado e largar (o vídeo de IA do dia);
+- editor_pelo_bot: guardar, editado e largar (o vídeo que o Rafael manda ao bot);
 - edicao_claude.yml: contar, cifrado, receber - (o pacote do Claude na entrada padrão), teste e amostra;
 - chave_chamar_claude.yml: testar-chamada, depois de gravar a chave no .env;
 - Claude: ler ARQUIVO PASTA e cifrar PASTA ARQUIVO, no scratchpad.
@@ -84,11 +91,18 @@ MAXIMO_DO_PACOTE = 40 * 1024 * 1024
 # O editado que volta: um vídeo de verdade, de até este tamanho e desta duração.
 MAXIMO_DO_EDITADO = 60 * 1024 * 1024
 DURACAO_MAXIMA = 180.0
+# O do Rafael volta pelo bot, que só manda até 50 MB, e pode ser deitado e mais longo (P428 1). Ele sempre espera o
+# Claude (P422 1): a faxina só o tira depois de DIAS_DO_RAFAEL dias.
+MAXIMO_DO_EDITADO_DO_RAFAEL = 49 * 1024 * 1024
+DURACAO_MAXIMA_DO_RAFAEL = 600.0
+DIAS_DO_RAFAEL = 30
 
-# Os tipos de vídeo que esperam o Claude: o vídeo de IA do dia do robô (P420 1) e o teste do caminho (P424 1).
+# Os tipos de vídeo que esperam o Claude: o vídeo de IA do dia do robô (P420 1), o teste do caminho (P424 1) e o vídeo
+# que o Rafael manda ao bot (P428 1).
 VIDEO_DE_IA = "video_ia"
 TESTE = "teste"
-TIPOS = (VIDEO_DE_IA, TESTE)
+VIDEO_DO_RAFAEL = "video_do_rafael"
+TIPOS = (VIDEO_DE_IA, TESTE, VIDEO_DO_RAFAEL)
 
 # A vez do vídeo (vez): o editado chegou, ainda espera, passou do prazo ou não está no caminho. E, no rascunho, o
 # vídeo que o Rafael pediu agora no De IA ✨ antes de o editado voltar, e o corpo do Claude que não saiu na edição.
@@ -317,19 +331,24 @@ def largar(ident):
 
 
 def faxina(agora=None):
-    """Tira o que passou de DIAS_NO_SERVIDOR dias (a pasta e o editado) e o editado sem a pasta. Devolve quantos."""
+    """
+    Tira o que passou de DIAS_NO_SERVIDOR dias (a pasta e o editado; o vídeo do Rafael, DIAS_DO_RAFAEL dias) e o editado
+    sem a pasta. Devolve quantos.
+    """
     limite = _agora(agora) - timedelta(days=DIAS_NO_SERVIDOR)
+    limite_do_rafael = _agora(agora) - timedelta(days=DIAS_DO_RAFAEL)
     saem = 0
     if os.path.isdir(PASTA):
         for nome in os.listdir(PASTA):
             pasta = os.path.join(PASTA, nome)
-            guardado_em = _momento(_ler_dados(pasta).get("guardado_em"))
+            dados = _ler_dados(pasta)
+            guardado_em = _momento(dados.get("guardado_em"))
             if guardado_em is None:
                 try:
                     guardado_em = datetime.fromtimestamp(os.path.getmtime(pasta), fuso_horario)
                 except OSError:
                     continue
-            if guardado_em < limite:
+            if guardado_em < (limite_do_rafael if dados.get("tipo") == VIDEO_DO_RAFAEL else limite):
                 largar(nome)
                 saem += 1
     if os.path.isdir(PASTA_DOS_EDITADOS):
@@ -372,19 +391,26 @@ def cifrado():
     return Fernet(registro_privado.chave()).encrypt(dados).decode("ascii") if dados else ""
 
 
-def _conferir_o_video(caminho):
-    """O porquê fixo de o editado não servir ("" quando serve): o tamanho, o ffprobe e a duração."""
+def _maximo_do_editado(tipo):
+    return MAXIMO_DO_EDITADO_DO_RAFAEL if tipo == VIDEO_DO_RAFAEL else MAXIMO_DO_EDITADO
+
+
+def _conferir_o_video(caminho, tipo=""):
+    """
+    O porquê fixo de o editado não servir ("" quando serve): o tamanho, o ffprobe e a duração. O do Rafael pode ser
+    deitado e mais longo, e volta com até o que o bot manda.
+    """
     tamanho = os.path.getsize(caminho)
-    if not tamanho or tamanho > MAXIMO_DO_EDITADO:
+    if not tamanho or tamanho > _maximo_do_editado(tipo):
         return "tamanho fora do esperado"
     # Pelo ffprobe (o dimensoes é assíncrono: o receber roda na linha de comando, sem outro laço aberto).
     largura, altura = asyncio.run(videos.dimensoes(caminho, timeout=30))
     if not largura or not altura:
         return "não abre como vídeo"
-    if altura < largura:
+    if altura < largura and tipo != VIDEO_DO_RAFAEL:
         return "não está em pé"
     duracao = videos.duracao(caminho)
-    if not duracao or duracao > DURACAO_MAXIMA:
+    if not duracao or duracao > (DURACAO_MAXIMA_DO_RAFAEL if tipo == VIDEO_DO_RAFAEL else DURACAO_MAXIMA):
         return "duração fora do esperado"
     return ""
 
@@ -411,7 +437,8 @@ def receber(texto_cifrado, agora=None):
                 registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, RECUSADO, SEM_QUEM_ESPERE, ok=False,
                                              agora=agora)
                 continue
-            if item.file_size > MAXIMO_DO_EDITADO:
+            tipo = str(_ler_dados(_pasta(ident)).get("tipo") or "")
+            if item.file_size > _maximo_do_editado(tipo):
                 contagem["recusados"] += 1
                 registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, RECUSADO, "tamanho fora do esperado",
                                              ok=False, agora=agora)
@@ -419,14 +446,13 @@ def receber(texto_cifrado, agora=None):
             provisorio = os.path.join(temporaria, f"{ident}.mp4")
             with arquivo_zip.open(item) as origem, open(provisorio, "wb") as destino:
                 shutil.copyfileobj(origem, destino)
-            motivo = _conferir_o_video(provisorio)
+            motivo = _conferir_o_video(provisorio, tipo)
             if motivo:
                 contagem["recusados"] += 1
                 registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, RECUSADO, motivo, ok=False, agora=agora)
                 continue
             os.replace(provisorio, _editado(ident))
             contagem["recebidos"] += 1
-            tipo = str(_ler_dados(_pasta(ident)).get("tipo") or "")
             registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, VEIO_EDITADO, tipo, ok=True, agora=agora)
     return contagem
 

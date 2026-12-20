@@ -93,13 +93,17 @@ def test_outra_falha_no_envio_para_sem_cifrar_de_novo(arquivo, tmp_path):
     assert "não foi a proteção de envio" in saida.stdout
 
 
-def _edicao_do_claude(acao, remoto, pasta):
-    """O workflow edicao_claude.yml do `git init -q ramo` em diante, com o servidor e o remoto falsos."""
+def _edicao_do_claude(acao, remoto, pasta, pedaco=""):
+    """O workflow edicao_claude.yml do `git init -q ramo` em diante, com o servidor e o remoto falsos (com `pedaco`,
+    o tamanho de cada pedaço do pacote no lugar dos 45 MB, para o teste ver o pacote em vários pedaços)."""
     fluxo = yaml.safe_load((RAIZ / ".github" / "workflows" / "edicao_claude.yml").read_text(encoding="utf-8"))
     run = next(passo["run"] for trabalho in fluxo["jobs"].values() for passo in trabalho["steps"] if "run" in passo)
     corpo = run[run.index("git init -q ramo"):]
     linha_do_remoto = next(linha for linha in corpo.splitlines() if "git remote add origin" in linha)
     corpo = corpo.replace(linha_do_remoto, 'git remote add origin "$REMOTO"')
+    if pedaco:
+        assert corpo.count("split -b 45m ") == 1
+        corpo = corpo.replace("split -b 45m ", f"split -b {pedaco} ")
     return (f"set -euo pipefail\nACAO={acao}\nREMOTO='{remoto}'\n"
             "servidor() {\n  case \"$1\" in\n"
             "    contar) echo 2;;\n    faxina) echo 0;;\n"
@@ -135,7 +139,7 @@ def test_a_edicao_do_claude_vai_num_commit_so_e_volta_pela_entrada_do_servidor(t
     assert commits == "1"
     arquivos = subprocess.run(["git", "--git-dir", str(remoto), "ls-tree", "--name-only", "videos-para-o-claude"],
                               capture_output=True, text=True, check=True).stdout.split()
-    assert arquivos == ["README.md", "videos.zip.cifrado"]
+    assert arquivos == ["README.md", "videos.zip.cifrado.00"]
     # A volta: o Claude sobe o pacote ao ramo videos-editados (aqui, um clone local faz o papel dele).
     clone = tmp_path / "claude"
     subprocess.run(["git", "init", "-q", str(clone)], check=True)
@@ -162,6 +166,39 @@ def test_a_edicao_do_claude_vai_num_commit_so_e_volta_pela_entrada_do_servidor(t
     assert "videos-para-o-claude" not in ramos
 
 
+def test_o_pacote_grande_vai_e_volta_em_pedacos(tmp_path):
+    # P428 1: o vídeo que o Rafael manda ao bot pode passar do que o GitHub aceita num arquivo. O pacote vai ao ramo
+    # em pedaços (videos.zip.cifrado.00, .01...), que o Claude junta na ordem dos nomes, e os editados podem voltar
+    # do mesmo jeito (editados.zip.cifrado.00, .01...), que o receber junta antes de mandar ao servidor.
+    remoto = _remoto(tmp_path, recusas=0)
+    saida = _rodar(_pasta_nova(tmp_path, "exportar"), _edicao_do_claude("exportar", remoto, tmp_path, pedaco="8"))
+    assert saida.returncode == 0, saida.stdout + saida.stderr
+    arquivos = subprocess.run(["git", "--git-dir", str(remoto), "ls-tree", "--name-only", "videos-para-o-claude"],
+                              capture_output=True, text=True, check=True).stdout.split()
+    pedacos = [nome for nome in arquivos if nome.startswith("videos.zip.cifrado.")]
+    assert len(pedacos) >= 2 and pedacos == sorted(pedacos) and "videos.zip.cifrado" not in arquivos
+    juntado = "".join(subprocess.run(["git", "--git-dir", str(remoto), "show", f"videos-para-o-claude:{nome}"],
+                                     capture_output=True, text=True, check=True).stdout for nome in pedacos)
+    assert juntado.startswith("gAAAAA") and juntado.strip()[6:].isdigit()
+    # A volta em pedaços, fora da ordem em que foram escritos: o receber junta pela ordem dos nomes.
+    clone = tmp_path / "claude"
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    for nome, texto in (("editados.zip.cifrado.01", "-parte2"), ("editados.zip.cifrado.00", "gAAAAAparte1"),
+                        ("editados.zip.cifrado.02", "-parte3")):
+        (clone / nome).write_text(texto)
+    ambiente = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    for comando in (["checkout", "-q", "--orphan", "videos-editados"], ["add", "-A", "."],
+                    ["-c", "user.name=c", "-c", "user.email=c@c", "commit", "-q", "-m", "editados"],
+                    ["push", "-q", str(remoto), "videos-editados"]):
+        subprocess.run(["git", "-C", str(clone)] + comando, check=True, env=ambiente)
+    saida = _rodar(_pasta_nova(tmp_path, "receber"), _edicao_do_claude("receber", remoto, tmp_path))
+    assert saida.returncode == 0, saida.stdout + saida.stderr
+    assert (tmp_path / "recebido").read_text() == "gAAAAAparte1-parte2-parte3"
+    ramos = subprocess.run(["git", "--git-dir", str(remoto), "branch", "--list"], capture_output=True, text=True,
+                           check=True).stdout
+    assert "videos-editados" not in ramos
+
+
 def test_o_teste_do_caminho_mostra_so_as_contagens_no_log(tmp_path):
     # P424 1: o teste guarda o vídeo do Flow como se esperasse a edição, e a amostra manda o vídeo ao privado do
     # Rafael. O log do Actions é público: só a linha das contagens de cada ação, nunca o resto da saída do servidor.
@@ -184,7 +221,7 @@ def test_a_chamada_exporta_e_deixa_o_aviso_so_com_a_contagem(tmp_path):
     saida = _rodar(_pasta_nova(tmp_path, "chamar"), _edicao_do_claude("chamar", remoto, tmp_path))
     assert saida.returncode == 0, saida.stdout + saida.stderr
     avisos = [linha for linha in saida.stdout.splitlines() if linha.startswith("AVISO NO PR:")]
-    assert avisos == ["AVISO NO PR: 🎬 2 vídeo(s) de IA esperando a edição do Claude (aviso automático do servidor, "
+    assert avisos == ["AVISO NO PR: 🎬 2 vídeo(s) esperando a edição do Claude (aviso automático do servidor, "
                       "P426 1)."]
     saida = _rodar(_pasta_nova(tmp_path, "exportar"), _edicao_do_claude("exportar", remoto, tmp_path))
     assert saida.returncode == 0 and "AVISO NO PR" not in saida.stdout

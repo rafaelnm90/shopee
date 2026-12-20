@@ -3,8 +3,10 @@ name: Edição do Claude (vídeos cifrados)
 # O caminho dos vídeos que o Claude edita com a skill de edição do curso (edicao_claude.py; P420 1, P421 1 e
 # P422 1): a skill fica só no ambiente do Claude, e os vídeos vão e voltam cifrados. Só roda à mão. Ações:
 #   exportar  leva os vídeos que esperam a edição, cifrados pelo servidor, ao ramo videos-para-o-claude (um commit
-#             só, trocado a cada exportação: o ramo não acumula histórico);
-#   receber   traz ao servidor os editados que o Claude subiu, cifrados, ao ramo videos-editados, e apaga o ramo;
+#             só, trocado a cada exportação: o ramo não acumula histórico), em pedaços de até 45 MB
+#             (videos.zip.cifrado.00, .01...: o GitHub recusa arquivo grande, e o vídeo do Rafael pode ser);
+#   receber   traz ao servidor os editados que o Claude subiu, cifrados, ao ramo videos-editados (o editados.zip.cifrado
+#             ou os pedaços dele, editados.zip.cifrado.00, .01..., juntados na ordem), e apaga o ramo;
 #   apagar    depois de o Claude abrir o pacote: apaga o ramo videos-para-o-claude (os vídeos ficam no servidor até
 #             o editado voltar ou o prazo de 24 h passar);
 #   teste     o teste do caminho (P424 1): guarda o vídeo do Flow mais novo do servidor como se esperasse a edição;
@@ -109,8 +111,16 @@ jobs:
             fi
             git fetch -q --depth 1 origin videos-editados
             if ! git show FETCH_HEAD:editados.zip.cifrado > ../editados 2>/dev/null; then
-              echo "❌ O ramo videos-editados não tem o editados.zip.cifrado."
-              exit 1
+              # O texto grande vem em pedaços (o vídeo do Rafael): juntados na ordem dos nomes.
+              PEDACOS=$(git ls-tree --name-only FETCH_HEAD | grep -E '^editados\.zip\.cifrado\.[0-9]+$' | sort || true)
+              if [ -z "$PEDACOS" ]; then
+                echo "❌ O ramo videos-editados não tem o editados.zip.cifrado nem os pedaços dele."
+                exit 1
+              fi
+              : > ../editados
+              for PEDACO in $PEDACOS; do
+                git show "FETCH_HEAD:$PEDACO" >> ../editados
+              done
             fi
             # O pacote vai pela entrada padrão: o servidor decifra, confere cada vídeo e diz só as contagens.
             servidor "receber -" < ../editados | grep -E '^(Editados recebidos|❌)' || true
@@ -130,8 +140,9 @@ jobs:
           cat > README.md <<'FIM'
           # Vídeos para o Claude editar (cifrados)
 
-          Este ramo guarda o `videos.zip.cifrado`, montado pelo servidor dos robôs (`edicao_claude.py`)
-          e gravado pelo workflow `edicao_claude.yml`. Sem a chave do servidor, o arquivo não abre.
+          Este ramo guarda o `videos.zip.cifrado` em pedaços (`videos.zip.cifrado.00`, `.01`...), montado
+          pelo servidor dos robôs (`edicao_claude.py`) e gravado pelo workflow `edicao_claude.yml`.
+          Sem a chave do servidor, o arquivo não abre.
           Depois de o Claude abrir o pacote, o workflow apaga o ramo.
           FIM
           # O texto cifrado é aleatório e, por acaso, pode parecer a chave de algum serviço: a proteção de envio do
@@ -143,8 +154,12 @@ jobs:
               echo "❌ O servidor não devolveu os vídeos cifrados."
               exit 1
             fi
-            mv ../novo videos.zip.cifrado
-            git add README.md videos.zip.cifrado
+            # Em pedaços de até 45 MB: o GitHub recusa o arquivo de mais de 100 MB (e avisa a partir de 50), e o vídeo
+            # do Rafael pode passar disso. O Claude junta os pedaços na ordem dos nomes.
+            rm -f videos.zip.cifrado videos.zip.cifrado.*
+            split -b 45m -d -a 2 ../novo videos.zip.cifrado.
+            rm -f ../novo
+            git add -A .
             if [ "$TENTATIVA" = 1 ]; then EMENDA=""; else EMENDA="--amend"; fi
             git -c user.name="github-actions[bot]" \
                 -c user.email="41898173+github-actions[bot]@users.noreply.github.com" \
@@ -152,7 +167,7 @@ jobs:
             if git push -q -f origin videos-para-o-claude 2> ../envio.err; then
               echo "✅ ${QUANTOS} vídeo(s) cifrado(s) no ramo videos-para-o-claude."
               if [ "$ACAO" = "chamar" ]; then
-                avisar "🎬 ${QUANTOS} vídeo(s) de IA esperando a edição do Claude (aviso automático do servidor, P426 1)."
+                avisar "🎬 ${QUANTOS} vídeo(s) esperando a edição do Claude (aviso automático do servidor, P426 1)."
               fi
               exit 0
             fi

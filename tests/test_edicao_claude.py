@@ -152,6 +152,29 @@ def test_largar_e_a_faxina_nao_deixam_nada_acumular(tmp_path, chave):
     assert edicao_claude.vez("ia:novo", AGORA) == edicao_claude.FORA_DO_CAMINHO
 
 
+def test_o_video_do_rafael_volta_deitado_e_espera_30_dias(tmp_path, chave, monkeypatch):
+    # O editor pelo bot (P428 1): o vídeo dele pode voltar deitado e com até 10 min, e nunca passa do prazo de 24 h
+    # (sempre espera o Claude, P422 1); só a faxina o tira, depois de 30 dias. O de IA deitado continua recusado.
+    edicao_claude.guardar("rafael_1", edicao_claude.VIDEO_DO_RAFAEL, _bruto(tmp_path, "r.mp4"),
+                          dados={"pedido": "corta as pausas"}, agora=AGORA - timedelta(days=20))
+    edicao_claude.guardar("ia:1", edicao_claude.VIDEO_DE_IA, _bruto(tmp_path, "i.mp4"), agora=AGORA)
+    assert edicao_claude.faxina(AGORA) == 0 and edicao_claude.esperando() == ["rafael_1", "ia_1"]
+    monkeypatch.setattr(edicao_claude.videos, "duracao", lambda caminho, timeout=30: 300.0)
+    editados = tmp_path / "volta"
+    editados.mkdir()
+    _video(editados / "rafael_1.mp4", tamanho="1920x1080")
+    _video(editados / "ia_1.mp4", tamanho="1920x1080")
+    contagem = edicao_claude.receber(edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))[0],
+                                     agora=AGORA)
+    # O de IA cai na duração de 5 min (até 3) antes de chegar ao "não está em pé"; o do Rafael entra.
+    assert contagem == {"recebidos": 1, "recusados": 1, "sem_quem_espere": 0}
+    assert edicao_claude.editado("rafael_1") and not edicao_claude.editado("ia:1")
+    assert edicao_claude._maximo_do_editado(edicao_claude.VIDEO_DO_RAFAEL) < 50 * 1024 * 1024
+    # Onze dias depois: a pasta dele (31 dias, com o editado junto) e a do vídeo de IA (11 dias, passa dos 3).
+    assert edicao_claude.faxina(AGORA + timedelta(days=11)) == 2
+    assert not edicao_claude.guardado("rafael_1")
+
+
 def test_a_volta_com_outra_chave_nao_entra(tmp_path, chave):
     edicao_claude.guardar("ia:1", edicao_claude.VIDEO_DE_IA, _bruto(tmp_path), agora=AGORA)
     editados = tmp_path / "volta"
