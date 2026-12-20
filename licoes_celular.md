@@ -169,6 +169,13 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    `anotar_tela`. Resolvido com a página de volta ao módulo que não bateu, só rolando, e cada tela dele anotada no caso
    (`_mostrar_o_modulo_ao_caso`, até 6 telas, menos que as 8 ações que o caso guarda). **Regra:** o caso de uma falha
    tem de mostrar o lugar da falha; quando ela é descoberta longe dele, voltar lá antes de guardar, sem tocar em nada.
+29. **A lista da vitrine voltou descida depois do Salvar.** Às 08:19 de 20/12, a categoria do produto foi salva (o
+   Salvar do formulário e o da janela de confirmação funcionaram), e o app voltou ao Gerenciamento de Produtos com a
+   lista descida no cartão editado. O robô reconhece a aba Produtos pelo "Adicionar Produto", que fica no alto da
+   lista, fora da tela; tocou duas vezes na aba já aberta, que não sobe a lista, e a vez parou com "o Gerenciamento de
+   Produtos da vitrine não abriu na aba pedida". Resolvido subindo a lista até o alto antes do toque na aba
+   (`_ir_a_aba`). **Regra:** a marca que diz a tela pode estar fora da vista por uma rolagem: antes de dizer que a
+   tela não abriu, levar a lista ao lugar da marca, só rolando.
 
 ## O que deu certo e vale repetir
 

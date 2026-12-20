@@ -10606,6 +10606,13 @@ def _ir_a_aba(d, aba):
             return
         if not vv.na_gestao(lista):
             break
+        if aba == vv.ABA_DOS_PRODUTOS and vv.cartoes_na_tela(lista):
+            # Já na aba Produtos, com a lista descida: a volta do formulário do produto a deixa no cartão editado
+            # (Motorola, 20/12/2026, 08:19), e o Adicionar Produto, que diz a aba, fica no alto. O toque na aba já
+            # aberta não sobe a lista.
+            _subir_ate_o_alto(d)
+            if vv.na_gestao(ps.elementos(tela(d)), aba):
+                return
         tocar(d, aba, 3)
     for _ in range(3):
         if vv.na_gestao(ps.elementos(tela(d)), aba):
