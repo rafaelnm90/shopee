@@ -29,6 +29,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 import wave
 
@@ -550,7 +551,164 @@ def fazer_as_amostras():
     return 0 if mandados else 1
 
 
+# --- As vozes do Google para as edições do Claude ---
+# Nas edições com a skill (edicao_claude.py), a narração dos vídeos sem fala vai com a voz mais natural que for grátis
+# (pedido do Rafael de 20/12/2026: "deixa a voz de forma mais natural possível. Para cada vídeo pode colocar uma voz
+# nova"): a fala do Gemini, o modelo de voz do Google, só pela chave grátis do servidor (P415 2; a paga, nunca: ele
+# quer só o que é grátis), com uma voz diferente em cada vídeo, entre as VOZES_DO_GOOGLE. O Claude escreve as falas,
+# escolhe a voz e o jeito de falar e as manda cifradas (cifrar_as_falas, pelo video_ia.yml com vozes-para-o-claude); o
+# servidor grava cada fala num caso do casos_robo (vozes_para_o_claude), que o casos_robo.yml leva cifrado de volta. A
+# chave nunca sai do servidor, e o log tem só contagens, o modelo e as vozes.
+VOZES_DO_GOOGLE = ("Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe",
+                   "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi",
+                   "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird",
+                   "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat")
+TAXA_DO_GOOGLE = 24000            # o som que o modelo devolve: PCM de 16 bits, mono
+MAXIMO_DE_FALAS = 6
+MAXIMO_DA_FALA = 600              # letras de cada fala: a narração de um vídeo curto
+MAXIMO_DO_JEITO = 300
+# O plano grátis do modelo de voz aceita poucos pedidos por minuto (3, na tabela do Google): uma pausa entre as
+# falas e, na cota do minuto estourada, mais uma tentativa depois de esperar.
+ESPERA_ENTRE_AS_FALAS = 21
+ESPERA_DA_COTA = 40
+PROCESSO_DAS_VOZES = "edição do Claude: vozes do Google"
+
+
+def modelo_de_voz(cliente):
+    """O modelo de voz (tts) que a chave enxerga, o Flash antes do Pro (o Pro não tem plano grátis); None sem nenhum."""
+    nomes = sorted(m.name.split("/")[-1] for m in cliente.models.list() if "tts" in (m.name or ""))
+    flash = [nome for nome in nomes if "flash" in nome]
+    return (flash or nomes or [None])[0]
+
+
+def falar_pelo_google(cliente, modelo, texto, voz, jeito, destino):
+    """Grava em destino (WAV mono, TAXA_DO_GOOGLE) a fala do texto na voz do Google, no jeito pedido. Devolve os s."""
+    from google.genai import types
+    pedido = f"{jeito.strip()}: {texto.strip()}" if (jeito or "").strip() else texto.strip()
+    config = types.GenerateContentConfig(
+        response_modalities=["AUDIO"],
+        speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(
+            prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voz))))
+    resposta = cliente.models.generate_content(model=modelo, contents=pedido, config=config)
+    dados = resposta.candidates[0].content.parts[0].inline_data.data
+    if not dados:
+        raise ValueError("sem o som na resposta")
+    with wave.open(destino, "wb") as arquivo:
+        arquivo.setnchannels(1)
+        arquivo.setsampwidth(2)
+        arquivo.setframerate(TAXA_DO_GOOGLE)
+        arquivo.writeframes(dados)
+    return len(dados) / 2 / TAXA_DO_GOOGLE
+
+
+def falas_validas(dados):
+    """As falas do pedido do Claude que valem, [(nome, texto, voz, jeito)]: a voz entre as do Google, o texto curto."""
+    falas = []
+    for item in (dados or {}).get("falas") or []:
+        if not isinstance(item, dict):
+            continue
+        nome = re.sub(r"[^a-z0-9_-]", "", str(item.get("nome") or "").lower())[:40]
+        texto = str(item.get("texto") or "").strip()
+        voz = str(item.get("voz") or "")
+        if nome and texto and len(texto) <= MAXIMO_DA_FALA and voz in VOZES_DO_GOOGLE:
+            falas.append((nome, texto, voz, str(item.get("jeito") or "")[:MAXIMO_DO_JEITO]))
+    return falas[:MAXIMO_DE_FALAS]
+
+
+def _cota(erro):
+    texto = str(erro)
+    return "cota" if ("429" in texto or "RESOURCE_EXHAUSTED" in texto) else type(erro).__name__
+
+
+def vozes_para_o_claude(texto_cifrado, valor_chave=None):
+    """
+    No servidor: abre as falas cifradas do Claude, grava cada uma na voz do Google pela chave grátis (nunca a paga) e
+    as guarda num caso do casos_robo, com o vozes.json (o modelo, a voz e os segundos de cada uma). Devolve (gravadas,
+    porquê fixo quando nenhuma).
+    """
+    import json
+
+    from cryptography.fernet import Fernet
+
+    import api_gemini
+    import casos_robo
+    import registro_privado
+    try:
+        valor = valor_chave or registro_privado.chave()
+        dados = json.loads(Fernet(valor).decrypt(texto_cifrado.strip().encode("ascii")).decode("utf-8"))
+    except Exception:
+        return 0, "o pedido não abriu"
+    falas = falas_validas(dados)
+    if not falas:
+        return 0, "nenhuma fala válida"
+    cliente = api_gemini.cliente_da_gratis()
+    if cliente is None:
+        return 0, "sem a chave grátis"
+    try:
+        modelo = modelo_de_voz(cliente)
+    except Exception as e:
+        return 0, f"a lista dos modelos falhou ({_cota(e)})"
+    if not modelo:
+        return 0, "a chave grátis não tem modelo de voz"
+    pasta = casos_robo.guardar(None, "voz do Google", "amostra", "as falas para a edição do Claude")
+    if not pasta:
+        return 0, "o caso não foi guardado"
+    feitas = {}
+    for numero, (nome, texto, voz, jeito) in enumerate(falas):
+        if numero:
+            time.sleep(ESPERA_ENTRE_AS_FALAS)
+        destino = os.path.join(pasta, f"{nome}.wav")
+        try:
+            try:
+                segundos = falar_pelo_google(cliente, modelo, texto, voz, jeito, destino)
+            except Exception as e:
+                if _cota(e) != "cota":
+                    raise
+                time.sleep(ESPERA_DA_COTA)
+                segundos = falar_pelo_google(cliente, modelo, texto, voz, jeito, destino)
+            feitas[nome] = {"voz": voz, "segundos": round(segundos, 2)}
+        except Exception as e:
+            feitas[nome] = {"voz": voz, "erro": _cota(e)}
+    with open(os.path.join(pasta, "vozes.json"), "w", encoding="utf-8") as arquivo:
+        json.dump({"modelo": modelo, "falas": feitas}, arquivo, ensure_ascii=False, indent=1)
+    gravadas = sum(1 for fala in feitas.values() if "segundos" in fala)
+    registro_processos.registrar("shopee_video", PROCESSO_DAS_VOZES, "gravadas" if gravadas else "nenhuma",
+                                 f"{gravadas} de {len(falas)} fala(s)", ok=bool(gravadas))
+    print(f"Vozes: modelo {modelo}; " + "; ".join(
+        f"{fala['voz']} {fala.get('segundos', fala.get('erro'))}" for fala in feitas.values()))
+    return gravadas, "" if gravadas else "nenhuma fala gravada"
+
+
+def cifrar_as_falas(dados, valor_chave):
+    """No ambiente do Claude: o pedido das falas cifrado com a chave do registro_privado (a do servidor)."""
+    import json
+
+    from cryptography.fernet import Fernet
+    return Fernet(valor_chave).encrypt(json.dumps(dados, ensure_ascii=False).encode("utf-8")).decode("ascii")
+
+
 def main(argumentos):
+    if len(argumentos) == 2 and argumentos[0] == "vozes-para-o-claude":
+        logging.disable(logging.CRITICAL)
+        try:
+            gravadas, porque = vozes_para_o_claude(argumentos[1])
+        except Exception as e:
+            gravadas, porque = 0, f"erro inesperado ({type(e).__name__})"
+        finally:
+            logging.disable(logging.NOTSET)
+        print(f"Vozes: {gravadas} fala(s) gravada(s) nos casos" + (f" ({porque})" if porque else ""))
+        return 0 if gravadas else 1
+    if len(argumentos) == 2 and argumentos[0] == "cifrar-falas":
+        import json
+
+        import registro_privado
+        valor = os.environ.get(registro_privado.VARIAVEL_CHAVE, "")
+        if not valor:
+            print(f"Falta a variável {registro_privado.VARIAVEL_CHAVE} no ambiente do Claude.")
+            return 1
+        with open(argumentos[1], encoding="utf-8") as arquivo:
+            print(cifrar_as_falas(json.load(arquivo), valor.strip().encode("ascii")))
+        return 0
     if argumentos == ["instalar"]:
         return instalar()
     if argumentos == ["amostras"]:
