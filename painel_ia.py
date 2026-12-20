@@ -160,6 +160,22 @@ async def _apagar_a_mensagem(message):
         return "⚠️ Não consegui apagar a sua mensagem com a chave: apague-a você, por favor."
 
 
+def conferir_a_chave(texto):
+    """
+    A chamada curta com a chave nova, do modelo mais barato da cascata ao mais caro: o modelo que o projeto
+    não enxerga ("modelo não encontrado") passa a vez ao seguinte, e a 1ª outra resposta vale. O Google tira
+    os modelos antigos de quem chega: o projeto criado agora não enxerga o mais barato da cascata, e a chave
+    boa era recusada por isso (a do Rafael de 20/12, 18:24). A chave errada dá outro erro, e ele vale na hora.
+    """
+    cliente = api_gemini._novo_cliente(texto)
+    resposta = "modelo não encontrado"
+    for modelo in reversed(api_gemini.MODELOS_CASCATA_GEMINI):
+        resposta = api_gemini.testar_modelo(modelo, True, cliente=cliente)
+        if resposta != "modelo não encontrado":
+            break
+    return resposta
+
+
 def resposta_da_conferencia(resposta):
     """
     (guarda, texto) pela resposta do Google à chamada curta com a chave nova: a que responde ou só está no
@@ -202,8 +218,7 @@ async def receber_chave(message: types.Message, state: FSMContext):
         await message.answer(f"⚠️ Essa é a chave que os robôs já usam, a paga. A grátis precisa ser de um projeto "
                              f"novo, sem faturamento. {apagada}")
         return
-    resposta = await asyncio.to_thread(api_gemini.testar_modelo, api_gemini.MODELOS_CASCATA_GEMINI[-1], True,
-                                       cliente=api_gemini._novo_cliente(texto))
+    resposta = await asyncio.to_thread(conferir_a_chave, texto)
     guarda, aviso = resposta_da_conferencia(resposta)
     if guarda and not api_gemini.guardar_chave_gratis(texto):
         guarda, aviso = False, "⚠️ Não consegui guardar a chave no banco. Tente de novo em alguns minutos."
