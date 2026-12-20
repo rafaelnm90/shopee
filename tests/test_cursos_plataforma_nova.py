@@ -424,7 +424,7 @@ class Plataforma:
 
     def __init__(self, modulos, aberta=(0, 0)):
         self.modulos, self.aberta, self.aberto = modulos, aberta, aberta[0]
-        self.rolagem, self.toques, self.proibidos = 0, [], []
+        self.rolagem, self.toques, self.proibidos, self.dedos = 0, [], [], []
 
     def _titulo(self):
         return self.modulos[self.aberta[0]][1][self.aberta[1]][0]
@@ -494,7 +494,12 @@ class Plataforma:
             return
 
     def swipe_points(self, pontos, tempo=None):
-        de, ate = pontos[0][1], pontos[1][1]
+        (x, de), ate = pontos[0], pontos[1][1]
+        self.dedos.append(de)
+        # O toque que começa no vídeo (a largura toda da página) é do player: a página não rola, como no de verdade.
+        if any(classe == "Image" and x1 <= x <= x2 and y1 <= de <= y2 and x2 - x1 >= 1000
+               for classe, (x1, y1, x2, y2), *_resto in self._na_tela()):
+            return
         self._pagina()
         maximo = max(0, self.altura - (PE - ALTO))
         self.rolagem = min(max(0, self.rolagem + de - ate), maximo)
@@ -514,6 +519,44 @@ def test_a_lista_do_player_e_lida_inteira_abrindo_o_modulo_fechado():
         ("Depois", "Leia antes", nova.PUBLICACAO), ("Depois", "Aula cinco", nova.VIDEO)]
     assert [a["segundos"] for a in lista] == [4920, 1560, 3300, None, 60]
     assert not site.proibidos
+
+
+def test_a_subida_ao_alto_comeca_o_dedo_fora_do_video():
+    # 20/12/2026, às 01:45, no curso 25: com o vídeo do player no ponto do dedo (y 309 a 918), o arrasto era do player,
+    # a página parou longe do perfil, e o módulo 2 não abriu. O dedo começa logo abaixo do vídeo.
+    site = Plataforma(MODULOS)
+    site.rolagem = 147
+    caixa = nova.caixa_do_video(site.dump_hierarchy())
+    assert caixa[1] <= nova.ARRASTO_PARA_CIMA[0] <= caixa[3]
+    assert not nova.botao_do_perfil(site.dump_hierarchy())
+    assert nova.subir_ao_alto(site, lambda s: None)
+    assert site.rolagem == 0 and site.dedos == [caixa[3] + nova.FOLGA_DO_VIDEO]
+
+
+def test_o_dedo_fora_do_video_fica_onde_o_arrasto_anda_mais():
+    xml = Plataforma(MODULOS).dump_hierarchy()
+    alto, pe = nova._altura_util(xml)
+    caixa = nova.caixa_do_video(xml)
+    # Fora do vídeo, o de sempre.
+    assert nova._dedo_fora_do_video(xml, *nova.ARRASTO_PARA_BAIXO) == nova.ARRASTO_PARA_BAIXO
+    # No vídeo: abaixo dele, no mesmo rumo e no mesmo tanto.
+    assert nova._dedo_fora_do_video(xml, 900, 1700) == (caixa[3] + 40, caixa[3] + 840)
+    # O vídeo em pé até quase o pé da página: acima dele, com o fim dentro da página.
+    em_pe = _xml([PAGINA, BARRA, _no("Image", (0, 700, 1080, pe - 10), descricao="Aula")])
+    assert nova._dedo_fora_do_video(em_pe, 1900, 1100) == (660, alto)
+    # Sem lugar fora do vídeo que ande o mínimo, o de sempre.
+    tela_toda = _xml([PAGINA, BARRA, _no("Image", (0, alto - 20, 1080, pe - 10), descricao="Aula")])
+    assert nova._dedo_fora_do_video(tela_toda, 900, 1700) == (900, 1700)
+
+
+def test_a_lista_com_o_modulo_fechado_e_lida_mesmo_com_o_video_no_ponto_do_dedo():
+    # A leitura vai ao fim da página, e a volta ao alto, para abrir o módulo 2, passa pelo vídeo no ponto do dedo.
+    for rolagem in range(0, 800, 37):
+        site = Plataforma(MODULOS)
+        site.rolagem = rolagem
+        lista, porque = nova.ler_a_lista(site, lambda s: None)
+        assert porque == "" and len(lista) == 5, rolagem
+        assert not site.proibidos
 
 
 def _mapa_com_a_lista(modulos=MODULOS):
