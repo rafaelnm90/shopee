@@ -130,7 +130,8 @@ Estilos já usados (o próximo vídeo usa outro):
 - 20/12, 1º vídeo pelo bot (1ª versão): vidro escuro, letra de impacto e serifa itálica, branco e creme.
 - 20/12, 1º vídeo pelo bot (2ª versão): etiquetas de roupa na cor da estampa e no preto, inclinadas, com carimbo.
 
-Vozes do Google já usadas (o próximo vídeo usa outra):
+Vozes do Google já usadas (a de cada vídeo é sorteada entre as 30, sem padrão, tirando só a do vídeo anterior,
+pedido de 20/12):
 - 20/12, camisetas: Callirrhoe (tom mediano 237 Hz), Laomedeia (203 Hz) e Achird (178 Hz), as 3 mandadas para o
   Rafael escolher.
 
