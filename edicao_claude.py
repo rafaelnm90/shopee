@@ -21,7 +21,8 @@ repositório. Toda edição com ela é do Claude, que vê cada vídeo inteiro an
 O que espera sem o editado por ESPERA_MAXIMA (24 h, P422 1, contadas de quando o vídeo ficou pronto) vai com a edição
 de hoje do robô (vez). Nada se acumula: a faxina tira o que passou de DIAS_NO_SERVIDOR dias.
 
-A espera só liga (LIGADA) com a volta funcionando: sem ela, os vídeos esperariam as 24 h à toa.
+A espera (LIGADA) está ligada desde o teste de ponta a ponta de 20/12/2026 (P424 1): desligada, os vídeos vão com a
+edição de hoje, sem esperar.
 
 O repositório e os logs do Actions são públicos: o pacote só abre com a chave do servidor, e o registro e os logs têm só
 contagens e rótulos fixos, nunca o produto.
@@ -57,9 +58,10 @@ from fuso import fuso_horario
 
 logger = logging.getLogger(__name__)
 
-# A espera só liga com a volta dos editados funcionando (o ramo videos-editados, com a licença do Rafael para o
-# Claude subir nele): sem ela, cada vídeo de IA esperaria as 24 h à toa e iria com a edição de hoje.
-LIGADA = False
+# A espera do vídeo de IA pelo editado do Claude. Ligada depois do teste de ponta a ponta de 20/12/2026, com a volta
+# pelo ramo videos-editados (P424 1). Desligada, cada vídeo de IA vai com a edição de hoje, sem esperar: é o jeito de
+# parar o caminho sem tirar o código, se a volta deixar de funcionar.
+LIGADA = True
 
 # Fora do repositório, na pasta de trabalho do robô.
 PASTA = os.path.expanduser("~/shopee_video/para_o_claude")
