@@ -658,14 +658,20 @@ TEMPO_DO_ARRASTO = 0.6
 FOLGA_DO_VIDEO = 40
 # O arrasto mais curto que ainda vale a troca do ponto do dedo; sem lugar para ele, fica o de sempre.
 ARRASTO_MINIMO = 200
-# A leitura da lista do player para depois destas voltas (a mentoria em grupo, com 4 aulas, coube em 3 telas; a
-# formação antiga tem mais de 14 módulos e 160 conteúdos).
+# A procura de uma aula ou de um módulo na lista do player para depois destas voltas (a mentoria em grupo, com 4 aulas,
+# coube em 3 telas).
 VOLTAS_DA_LISTA = 150
 # A subida ao alto vai até o perfil, e para antes só quando a página não anda mais (a tela igual depois de
-# SUBIDAS_SEM_ANDAR arrastos seguidos). Com os módulos abertos, a página da formação antiga passou de 14 mil px, e as
-# 20 subidas de antes não chegavam ao perfil (20/12/2026, às 02:58, o módulo 4 não abriu).
-SUBIDAS_ATE_O_ALTO = 120
+# SUBIDAS_SEM_ANDAR arrastos seguidos). A formação antiga tem 34 módulos, e, com eles abertos, a página passa de 90 mil
+# px (20/12/2026: às 02:58, as 20 subidas de antes não chegavam ao perfil com 3 módulos abertos, e, às 04:21, nem 120
+# com os 34).
+SUBIDAS_ATE_O_ALTO = 300
 SUBIDAS_SEM_ANDAR = 2
+# A lista é lida numa descida só, com os módulos fechados abertos no caminho (_descer_lendo): até estes passos, uns 130
+# arrastos e um toque por módulo na formação antiga. O que ficar faltando é lido em mais uma descida, até
+# DESCIDAS_DA_LISTA ao todo.
+PASSOS_DA_DESCIDA = 400
+DESCIDAS_DA_LISTA = 2
 # A linha só é tocada inteira à vista, com esta folga das bordas da página (a barra do Chrome no alto, a do Android
 # embaixo).
 FOLGA_DA_BORDA = 60
@@ -923,67 +929,17 @@ def subir_ao_alto(d, pausa):
     return bool(botao_do_perfil(d.dump_hierarchy()))
 
 
-def _sinais_da_tela(xml):
-    """Os módulos e as aulas à vista, de cima para baixo: [("m", ordem) ou ("a", nome)], para juntar as telas."""
-    itens = [(m["centro"][1], ("m", m["ordem"])) for m in modulos_na_tela(xml)]
-    itens += [(a["centro"][1], ("a", _normal(a["nome"]))) for a in aulas_na_tela(xml)]
-    return [sinal for _y, sinal in sorted(itens)]
-
-
-def juntar_as_telas(lidos, novos):
-    """
-    A sequência lida até aqui com a da tela nova: a maior ponta de lidos que começa a tela nova fica uma vez só (a
-    rolagem deixa parte da tela de antes à vista), e o resto vem depois. Sem nada em comum, tudo vem depois.
-    """
-    for tamanho in range(min(len(lidos), len(novos)), 0, -1):
-        if lidos[-tamanho:] == novos[:tamanho]:
-            return lidos + novos[tamanho:]
-    return lidos + novos
-
-
-def _modulos_da_sequencia(sequencia):
-    """
-    {ordem do módulo: [nomes das aulas, na ordem]} da sequência juntada, cada nome uma vez por módulo (a aula repetida
-    pela rolagem que a junção não pegou não conta duas vezes; a lista com duas aulas do mesmo nome não bate e fica à
-    parte, para o Claude conferir).
-    """
-    por_modulo, atual = {}, None
-    for tipo, valor in sequencia:
-        if tipo == "m":
-            atual = valor
-            por_modulo.setdefault(atual, [])
-        elif atual is not None and valor not in por_modulo[atual]:
-            por_modulo[atual].append(valor)
-    return por_modulo
+def _itens_da_tela(xml):
+    """Os botões dos módulos e as aulas à vista, de cima para baixo: [("m", módulo) ou ("a", aula)]."""
+    itens = [(m["centro"][1], 0, ("m", m)) for m in modulos_na_tela(xml)]
+    itens += [(a["centro"][1], 1, ("a", a)) for a in aulas_na_tela(xml)]
+    return [item for _y, _vez, item in sorted(itens, key=lambda item: (item[0], item[1]))]
 
 
 def _retrato(xml):
     """Os textos da página à vista, com o lugar de cada um: a página que não mudou com a rolagem chegou ao fim."""
     return tuple((no["texto"], no["descricao"], no["caixa"]) for no in cursos_robo._nos(xml)
                  if no["texto"] or no["descricao"])
-
-
-def _uma_leitura(d, pausa, vistos, aulas_lidas):
-    """
-    Uma leitura da lista, do alto ao fim da página: a sequência dos módulos e das aulas, com os dados de cada módulo
-    (vistos) e de cada aula (aulas_lidas, pelo nome normalizado). Devolve a sequência e se chegou ao fim (a página
-    que a rolagem não mudou).
-    """
-    sequencia, antes, fim = [], None, False
-    for _ in range(VOLTAS_DA_LISTA):
-        xml = d.dump_hierarchy()
-        for modulo in modulos_na_tela(xml):
-            vistos[modulo["ordem"]] = {"nome": modulo["nome"], "conteudos": modulo["conteudos"]}
-        for aula in aulas_na_tela(xml):
-            aulas_lidas.setdefault(_normal(aula["nome"]), aula)
-        sequencia = juntar_as_telas(sequencia, _sinais_da_tela(xml))
-        retrato = _retrato(xml)
-        if retrato == antes:
-            fim = True
-            break
-        antes = retrato
-        _rolar(d, pausa, xml=xml)
-    return sequencia, fim
 
 
 def _abrir_o_modulo(d, pausa, ordem):
@@ -1003,80 +959,94 @@ def _abrir_o_modulo(d, pausa, ordem):
     return False
 
 
-def _abrir_os_modulos(d, pausa, ordens):
+def _descer_lendo(d, pausa, vistos, por_modulo, aulas_lidas):
     """
-    Os módulos fechados (as ordens) abertos numa descida só, do alto ao fim da página: cada botão tocado inteiro à
-    vista e no lugar livre, com a tela lida de novo depois de cada toque (o acordeão abre as aulas embaixo e empurra os
-    de baixo). O acordeão da plataforma deixa vários abertos (20/12/2026: o módulo 1 seguiu aberto com o 2 e o 3), e
-    abrir um por vez, com a subida ao alto e a descida a cada módulo, levaria horas na formação antiga. O que não foi
-    tocado aqui vai um por vez, pelo _abrir_o_modulo. Devolve as ordens tocadas.
+    Uma descida da lista, do alto ao fim da página: cada botão de módulo à vista anotado em vistos ({ordem: nome e
+    conteúdos}) e cada aula no módulo dela, uma vez só (por_modulo, os nomes normalizados na ordem; aulas_lidas, pela
+    ordem do módulo e o nome). A aula é do módulo do botão logo acima dela: as de antes do 1º botão à vista são do
+    módulo de antes dele, e, sem botão à vista, do módulo da última linha da tela de antes (o maior botão já visto não
+    serve: os botões dos módulos fechados de baixo descem quando um módulo abre). O módulo fechado (o botão do seguinte
+    logo embaixo do dele, ou o fim da página) e ainda com aulas faltando é aberto pelo botão dele, inteiro à vista e no
+    lugar livre, uma vez por descida, e a descida segue dali: o acordeão da plataforma deixa vários abertos, e nada de
+    voltar ao alto entre um módulo e outro. True no fim da página (a tela que a rolagem não mudou).
     """
-    faltam, tocados = set(ordens), []
-    if not subir_ao_alto(d, pausa):
-        return tocados
-    antes = None
-    for _ in range(VOLTAS_DA_LISTA):
+    passados, tocados, antes, ultimo = set(), set(), None, None
+    for _ in range(PASSOS_DA_DESCIDA):
         xml = d.dump_hierarchy()
-        alto, pe = _altura_util(xml)
-        modulo = next((m for m in modulos_na_tela(xml) if m["ordem"] in faltam
-                       and alto <= m["caixa"][1] and m["caixa"][3] <= pe), None)
-        if modulo:
-            faltam.discard(modulo["ordem"])
-            if _tocar(d, xml, modulo["centro"]):
-                tocados.append(modulo["ordem"])
-                pausa(cursos_robo.PASSO_DA_ESPERA)
-            if not faltam:
-                break
-            antes = None
-            continue
         retrato = _retrato(xml)
-        if retrato == antes:
-            break
+        no_fim = retrato == antes
+        itens = _itens_da_tela(xml)
+        primeiro = next((item["ordem"] for tipo, item in itens if tipo == "m"), None)
+        if primeiro is None:
+            atual = ultimo
+        else:
+            atual = max((ordem for ordem in passados if ordem < primeiro), default=None)
+        for tipo, item in itens:
+            if tipo == "m":
+                atual = item["ordem"]
+                passados.add(atual)
+                vistos[atual] = {"nome": item["nome"], "conteudos": item["conteudos"]}
+            elif atual is not None:
+                nome = _normal(item["nome"])
+                if nome not in por_modulo.setdefault(atual, []):
+                    por_modulo[atual].append(nome)
+                    aulas_lidas[(atual, nome)] = item
+        ultimo = atual
+        alto, pe = _altura_util(xml)
+        fechado = None
+        for i, (tipo, item) in enumerate(itens):
+            if (tipo != "m" or item["ordem"] in tocados
+                    or len(por_modulo.get(item["ordem"], [])) >= item["conteudos"]):
+                continue
+            seguinte = itens[i + 1][0] if i + 1 < len(itens) else None
+            if ((seguinte == "m" or (seguinte is None and no_fim))
+                    and alto <= item["caixa"][1] and item["caixa"][3] <= pe):
+                fechado = item
+                break
+        if fechado:
+            tocados.add(fechado["ordem"])
+            if _tocar(d, xml, fechado["centro"]):
+                pausa(cursos_robo.PASSO_DA_ESPERA)
+                antes = None
+                continue
+        if no_fim:
+            return True
         antes = retrato
         _rolar(d, pausa, xml=xml)
-    return tocados
+    return False
 
 
 def ler_a_lista(d, pausa):
     """
     Na página do player, a lista do curso: os módulos (os botões do acordeão, com quantos conteúdos cada um tem) e os
-    conteúdos de cada um, na ordem, lidos do alto ao fim da página. Os módulos fechados (sem as aulas embaixo deles) são
-    abertos todos numa descida só (_abrir_os_modulos) e, o que ainda faltar depois, um por vez pelo botão dele, e a
-    leitura recomeça do alto. A lista só vale quando cada módulo tem lidos todos os conteúdos que diz ter. (a lista
-    [{"modulo", "nome", "segundos", "tipo"}] ou [], o porquê fixo).
+    conteúdos de cada um, na ordem, lidos numa descida só do alto ao fim da página, com os módulos fechados abertos no
+    caminho (_descer_lendo). O módulo que não bateu (o aberto que fechou, a aula que não carregou a tempo) é lido do
+    zero em mais uma descida, até DESCIDAS_DA_LISTA. A lista só vale quando cada módulo tem lidos os conteúdos que diz
+    ter, nem a menos nem a mais.
+    (a lista [{"modulo", "nome", "segundos", "tipo"}] ou [], o porquê fixo).
     """
-    vistos, aulas_lidas, por_modulo, abertos, de_uma_vez = {}, {}, {}, set(), False
-    for _ in range(VOLTAS_DA_LISTA):
+    vistos, por_modulo, aulas_lidas = {}, {}, {}
+    for descida in range(DESCIDAS_DA_LISTA):
         if not subir_ao_alto(d, pausa):
             return [], "a página do player não voltou ao alto"
-        sequencia, fim = _uma_leitura(d, pausa, vistos, aulas_lidas)
-        if not fim:
+        if not _descer_lendo(d, pausa, vistos, por_modulo, aulas_lidas):
             return [], LISTA_PELA_METADE
-        for ordem, nomes in _modulos_da_sequencia(sequencia).items():
-            if len(nomes) > len(por_modulo.get(ordem, [])):
-                por_modulo[ordem] = nomes
-        faltam = [ordem for ordem in sorted(vistos) if len(por_modulo.get(ordem, [])) < vistos[ordem]["conteudos"]]
-        if not faltam:
+        errados = [ordem for ordem in sorted(vistos) if len(por_modulo.get(ordem, [])) != vistos[ordem]["conteudos"]]
+        if not errados:
             break
-        fechados = [ordem for ordem in faltam if not por_modulo.get(ordem) and ordem not in abertos]
-        if not de_uma_vez and len(fechados) > 1:
-            de_uma_vez = True
-            _abrir_os_modulos(d, pausa, fechados)
-            continue
-        ordem = faltam[0]
-        if ordem in abertos or por_modulo.get(ordem):
-            # Aberto e ainda faltando (ou com só parte das aulas): a lista não bate.
+        if descida + 1 == DESCIDAS_DA_LISTA:
+            # Lido de novo e ainda sem bater (aulas a menos, ou a mais, de outro módulo): a lista não vale.
+            ordem = errados[0]
             return [], f"o módulo {ordem} com {len(por_modulo.get(ordem, []))} de {vistos[ordem]['conteudos']} " \
                        f"conteúdo(s) lido(s)"
-        if not _abrir_o_modulo(d, pausa, ordem):
-            return [], f"o módulo {ordem} não abriu"
-        abertos.add(ordem)
-    else:
-        return [], LISTA_PELA_METADE
+        # O módulo que não bateu é lido do zero na descida seguinte.
+        for ordem in errados:
+            for nome in por_modulo.pop(ordem, []):
+                aulas_lidas.pop((ordem, nome), None)
     lista = []
     for ordem in sorted(vistos):
         for nome in por_modulo.get(ordem, []):
-            aula = aulas_lidas[nome]
+            aula = aulas_lidas[(ordem, nome)]
             lista.append({"modulo": vistos[ordem]["nome"], "nome": aula["nome"], "segundos": aula["segundos"],
                           "tipo": aula["tipo"]})
     if not lista:

@@ -315,14 +315,6 @@ def test_a_duracao_da_lista(texto, segundos):
     assert nova.segundos_da_lista(texto) == segundos
 
 
-def test_juntar_as_telas_nao_repete_o_que_a_rolagem_deixou_a_vista():
-    lidos = [("m", 1), ("a", "um"), ("a", "dois"), ("a", "tres")]
-    assert nova.juntar_as_telas(lidos, [("a", "dois"), ("a", "tres"), ("m", 2), ("a", "quatro")]) == [
-        ("m", 1), ("a", "um"), ("a", "dois"), ("a", "tres"), ("m", 2), ("a", "quatro")]
-    assert nova.juntar_as_telas(lidos, [("m", 2)]) == lidos + [("m", 2)]
-    assert nova.juntar_as_telas([], [("m", 1)]) == [("m", 1)]
-
-
 # --- O mapa ---
 
 def _escolher(numero, posicao, produtos=("Curso Um", "Curso Dois", "Curso Três")):
@@ -431,6 +423,9 @@ class Plataforma:
     def _aberto(self, i):
         return i in self.abertos if self.varios else i == self.aberto
 
+    def _y_do_modulo(self, i):
+        return next(y1 for _c, (_x1, y1, _x2, _y2), _t, _d, _k, acao in self._pagina() if acao == ("modulo", i))
+
     def _titulo(self):
         return self.modulos[self.aberta[0]][1][self.aberta[1]][0]
 
@@ -491,9 +486,12 @@ class Plataforma:
             if acao[0] == "proibido":
                 self.proibidos.append((x, y))
             elif acao[0] == "modulo":
+                # O Chrome segura na tela o botão tocado quando o módulo de cima fecha (a âncora da rolagem).
+                antes = self._y_do_modulo(acao[1])
                 self.modulos_tocados.append(acao[1])
                 self.aberto = None if self.aberto == acao[1] else acao[1]
                 self.abertos ^= {acao[1]}
+                self.rolagem = max(0, self.rolagem + self._y_do_modulo(acao[1]) - antes)
             elif acao[0] == "aula":
                 self.aberta, self.aberto, self.rolagem = (acao[1], acao[2]), acao[1], 0
                 self.abertos.add(acao[1])
@@ -603,18 +601,43 @@ def test_os_modulos_fechados_abrem_numa_descida_so():
     site = Plataforma(FORMACAO, varios=True)
     lista, porque = nova.ler_a_lista(site, lambda s: None)
     assert porque == "" and len(lista) == 12 + 6 + 28 + 23 + 14
-    assert [a["modulo"] for a in lista][:13] == ["Módulo 1"] * 12 + ["Módulo 2"]
+    # Cada aula no módulo dela, também as do meio do módulo de 28, lidas sem nenhum botão à vista.
+    assert [(a["modulo"], a["nome"]) for a in lista] == [(m, nome) for m, aulas in FORMACAO for nome, _s, _t in aulas]
     # Cada módulo fechado tocado uma vez só, na descida, e nenhum aberto fechado.
     assert site.modulos_tocados == [1, 2, 3, 4] and site.abertos == {0, 1, 2, 3, 4}
     assert not site.proibidos
 
 
-def test_com_o_acordeao_de_um_por_vez_os_que_fecharam_abrem_um_por_vez():
-    # No acordeão que fecha o de antes, a descida deixa só o último aberto; os outros vão um por vez, como antes.
+def test_a_formacao_de_34_modulos_e_lida_numa_descida_so():
+    # 20/12/2026, às 04:21: com os 34 módulos abertos, a página passou de 90 mil px, e a volta ao alto não chegou. A
+    # lista é lida numa descida só, sem voltar ao alto entre um módulo e outro.
+    grande = [(f"Módulo {m}", [(f"Aula {m}.{a}", 60, nova.VIDEO) for a in range(1, 13)]) for m in range(1, 35)]
+    site = Plataforma(grande, varios=True)
+    lista, porque = nova.ler_a_lista(site, lambda s: None)
+    assert porque == "" and len(lista) == 34 * 12
+    assert site.altura > 100000 and site.modulos_tocados == list(range(1, 34))
+    # Uma subida curta e uma descida: o dedo da página toda, uma vez.
+    assert len(site.dedos) < site.altura / 800 + 20
+
+
+def test_o_modulo_com_aulas_a_mais_que_o_botao_diz_nao_vale():
+    # A aula a mais num módulo é de outro (a descida pulou um botão): a lista não é guardada, nem depois da 2ª descida.
+    class Contado(Plataforma):
+        def _pagina(self):
+            return [(c, caixa, t.replace("2 Módulo 2 6 conteúdo(s)", "2 Módulo 2 5 conteúdo(s)"), d, k, a)
+                    for c, caixa, t, d, k, a in super()._pagina()]
+    site = Contado(FORMACAO, varios=True)
+    lista, porque = nova.ler_a_lista(site, lambda s: None)
+    assert lista == [] and porque == "o módulo 2 com 6 de 5 conteúdo(s) lido(s)"
+
+
+def test_com_o_acordeao_de_um_por_vez_a_descida_le_cada_modulo_antes_de_abrir_o_seguinte():
+    # No acordeão que fecha o de antes, cada módulo é lido na descida antes de o seguinte abrir.
     site = Plataforma(FORMACAO[:4])
     lista, porque = nova.ler_a_lista(site, lambda s: None)
     assert porque == "" and len(lista) == 12 + 6 + 28 + 23
-    assert site.modulos_tocados == [1, 2, 3, 1, 2]
+    assert [(a["modulo"], a["nome"]) for a in lista] == [(m, nome) for m, aulas in FORMACAO[:4] for nome, _s, _t in aulas]
+    assert site.modulos_tocados == [1, 2, 3]
 
 
 def _mapa_com_a_lista(modulos=MODULOS):
