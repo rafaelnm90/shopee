@@ -17,7 +17,7 @@ narração por voz de IA com as dos sem ela (escolha do Rafael de 03/12/2026, P3
 """
 import statistics
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 
 # A faixa do quadro, em fração da altura, que entra na marca: sem o selo "Fixado" e a
 # sacolinha, em cima, e sem o número de visualizações, embaixo, que muda todo dia.
@@ -221,6 +221,53 @@ def comparar_a_abertura(videos):
     """
     medidos = [v for v in videos if v.get("abertura") in ("formula", "hoje")]
     return comparar(medidos, grupo=lambda video: video.get("abertura") == "formula")
+
+
+# A hora do post (pela aula 1 da mentoria em grupo do curso 21, vista em 20/12/2026: a postagem num horário fixo e no
+# mesmo número por dia), só medindo, sem mudar o robô: as visualizações dos posts de cada parte do dia contra as dos
+# outros, como a capa com chamada, e quantos posts o robô fez por dia nos dias até o último post.
+PERIODOS_DO_DIA = (("manhã", 0, 12), ("tarde", 12, 18), ("noite", 18, 24))
+DIAS_DOS_POSTS_POR_DIA = 30
+
+
+def periodo_do_post(postado_em):
+    """A parte do dia do post ("manhã", "tarde" ou "noite") pela hora de postado_em ("AAAA-MM-DD HH:MM:SS"); "" sem."""
+    try:
+        hora = datetime.strptime(postado_em, FORMATO).hour
+    except (TypeError, ValueError):
+        return ""
+    return next((nome for nome, de, ate in PERIODOS_DO_DIA if de <= hora < ate), "")
+
+
+def comparar_os_horarios(videos):
+    """
+    A medição da hora do post: cada parte do dia (PERIODOS_DO_DIA) contra os posts das outras, como a da capa com
+    chamada (comparar), com a parte no grupo "com" e as outras no "sem". videos: [{"postado_em", "marca", "vistas"}].
+    Devolve [(parte do dia, a comparação)], na ordem do dia.
+    """
+    return [(nome, comparar(videos, grupo=lambda video, p=nome: periodo_do_post(video.get("postado_em")) == p))
+            for nome, _de, _ate in PERIODOS_DO_DIA]
+
+
+def posts_por_dia(postados_em, dias=DIAS_DOS_POSTS_POR_DIA):
+    """
+    Quantos posts por dia nos `dias` dias que acabam no dia do último post (os dias sem post contam zero): {"dias",
+    "posts", "media", "minimo", "maximo", "dias_sem"}, ou None sem post. postados_em: os "AAAA-MM-DD HH:MM:SS".
+    """
+    datas = []
+    for texto in postados_em:
+        try:
+            datas.append(datetime.strptime(texto, FORMATO).date())
+        except (TypeError, ValueError):
+            continue
+    if not datas:
+        return None
+    ultimo = max(datas)
+    janela = [ultimo - timedelta(days=atras) for atras in range(dias)]
+    contagem = Counter(data for data in datas if data in set(janela))
+    por_dia = [contagem.get(dia, 0) for dia in janela]
+    return {"dias": dias, "posts": sum(por_dia), "media": round(sum(por_dia) / dias, 1), "minimo": min(por_dia),
+            "maximo": max(por_dia), "dias_sem": sum(1 for n in por_dia if not n)}
 
 
 def _numero(texto):
