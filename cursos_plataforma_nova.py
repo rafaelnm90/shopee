@@ -590,17 +590,60 @@ def _na_edicao_nova(nome, nomes_da_nova):
     return bool(difflib.get_close_matches(nome, nomes_da_nova, n=1, cutoff=PARECIDO_NA_EDICAO_NOVA))
 
 
+# A aula da formação antiga que repete uma do curso 3 (os encontros ao vivo, já vistos inteiros), com o mesmo nome e
+# a mesma duração, também fica de fora: as Tutorias Semanais dela são as do curso 3. Os nomes das duas listas mudam na
+# data ("08/07/2025" e "08072025") e no "com" antes do nome de quem dá a aula, e a lista da formação antiga vem em
+# minutos redondos: até MESMA_DURACAO s de diferença é a mesma aula. A de mesmo nome e outra duração é gravada, porque
+# pode ter algo a mais. Escolha do Rafael (P427 1): DECISOES.md, Monitor, deploy e servidor.
+CURSO_DOS_ENCONTROS = 3
+NO_CURSO_DOS_ENCONTROS = "no curso 3"
+MESMA_DURACAO = 60
+_DIGITOS_SEPARADOS = re.compile(r"(?<=\d) (?=\d)")
+
+
+def _nome_para_o_curso_3(texto):
+    """O nome para comparar com o curso 3: o _nome_para_comparar sem o "com" solto e com a data junta (08072025)."""
+    palavras = [palavra for palavra in _nome_para_comparar(texto).split() if palavra != "com"]
+    return _DIGITOS_SEPARADOS.sub("", " ".join(palavras))
+
+
+def _duracoes_do_curso_3(mapa):
+    """{nome para comparar: [segundos de cada aula do curso 3 com esse nome]}, só as aulas com a duração."""
+    duracoes = {}
+    for aula in cursos_robo.lista_do_curso(CURSO_DOS_ENCONTROS, mapa):
+        nome = _nome_para_o_curso_3(aula.get("nome"))
+        if nome and aula.get("segundos"):
+            duracoes.setdefault(nome, []).append(aula["segundos"])
+    return duracoes
+
+
+def _repete_o_curso_3(aula, duracoes):
+    """A aula da formação antiga tem o mesmo nome e a mesma duração (até MESMA_DURACAO s) de uma do curso 3?"""
+    segundos = aula.get("segundos")
+    if not segundos:
+        return False
+    return any(abs(segundos - outra) <= MESMA_DURACAO
+               for outra in duracoes.get(_nome_para_o_curso_3(aula.get("nome")), ()))
+
+
 def _marcar_as_de_fora(numero, lista, mapa):
-    """Na formação antiga (P403 1), a marca FORA nas aulas cujo nome a edição nova tem. Devolve quantas."""
+    """
+    Na formação antiga, a marca FORA nas aulas cujo nome a edição nova tem (P403 1) e nas que repetem uma aula do curso
+    3, pelo nome e pela duração (P427 1). Devolve quantas.
+    """
     if numero != CURSO_DA_FORMACAO_ANTIGA:
         return 0
     da_nova = {_nome_para_comparar(aula.get("nome")) for aula in cursos_robo.lista_do_curso(CURSO_DA_EDICAO_NOVA,
                                                                                          mapa)}
     da_nova.discard("")
+    do_curso_3 = _duracoes_do_curso_3(mapa)
     fora = 0
     for aula in lista:
         if _na_edicao_nova(_nome_para_comparar(aula.get("nome")), da_nova):
             aula[FORA] = NA_EDICAO_NOVA
+            fora += 1
+        elif _repete_o_curso_3(aula, do_curso_3):
+            aula[FORA] = NO_CURSO_DOS_ENCONTROS
             fora += 1
         else:
             aula.pop(FORA, None)
@@ -640,7 +683,8 @@ def guardar_a_lista(numero, lista, agora=None):
     """
     A lista das aulas do curso novo, lida do player ([{"modulo", "nome", "segundos", "tipo"}], na ordem), no mapa: as
     marcas de cada aula (gravada, vista, o endereço e a duração exata do player) passam para a lista nova pelo módulo e
-    pelo nome. Na formação antiga, as aulas da edição nova ficam com a marca FORA. Devolve quantas ficaram de fora.
+    pelo nome. Na formação antiga, as aulas da edição nova e as que repetem o curso 3 ficam com a marca FORA (P403 1 e
+    P427 1). Devolve quantas ficaram de fora.
     """
     momento = cursos_robo._texto(cursos_robo._agora(agora))
     lista = [dict(aula) for aula in lista]
@@ -688,7 +732,7 @@ def descrever_a_lista(numero, lista, fora=0):
     segundos = sum(aula.get("segundos") or 0 for aula in lista)
     return (f"curso {numero}: {modulos} módulo(s), {len(lista)} aula(s) ({videos} vídeo(s), "
             f"{len(lista) - videos} documento(s)), {segundos // 3600} h {segundos % 3600 // 60} min"
-            + (f"; {fora} aula(s) de fora (a edição nova já tem)" if fora else ""))
+            + (f"; {fora} aula(s) de fora (a edição nova ou o curso 3 já têm)" if fora else ""))
 
 
 # --- Os toques no celular ---

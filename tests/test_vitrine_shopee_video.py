@@ -317,17 +317,20 @@ class AppDaVitrine:
     do Adicionar Produto, a do link (o Adicionar à Vitrine embaixo do teclado), o formulário do produto, o Escolher o
     Grupo e a janela Novo Nome do Grupo, que não fecha com a tecla voltar. depois: o que o Adicionar à Vitrine abre
     ("lista" ou "formulario"); novo_marcado: a categoria criada já vem marcada; confirmar_o_salvar: o Salvar do
-    formulário abre a janela Salvar Informações do Produto (Motorola, 19/12/2026), e só o Salvar dela salva.
+    formulário abre a janela Salvar Informações do Produto (Motorola, 19/12/2026), e só o Salvar dela salva;
+    descer_depois_do_salvar: a volta do formulário deixa a lista descida no cartão editado, sem o Adicionar Produto do
+    alto (Motorola, 20/12/2026), até um arrasto para cima.
     """
 
     def __init__(self, produtos=(), categorias=(".. Pet Shop", ".. Livros"), depois="lista", novo_marcado=False,
-                 folha=True, confirmar_o_salvar=False):
+                 folha=True, confirmar_o_salvar=False, descer_depois_do_salvar=False):
         self.produtos = [dict(p, categorias=set(p.get("categorias") or ())) for p in produtos]
         self.categorias = list(categorias)
         self.estado, self.depois, self.novo_marcado, self.folha = "vitrine", depois, novo_marcado, folha
         self.teclado, self.foco, self.escrito, self.editando = False, None, {}, None
         self.marcadas, self.toques, self.voltas, self.mudou = set(), [], 0, False
         self.confirmar_o_salvar = confirmar_o_salvar
+        self.descer_depois_do_salvar, self.descida = descer_depois_do_salvar, False
 
     # O que o robô vê.
     def dump_hierarchy(self):
@@ -336,8 +339,8 @@ class AppDaVitrine:
             return _tela(_no("Vitrine do Afiliado", (276, 200, 600, 250)),
                          _no("Gerenciamento de Produtos", (294, 2290, 787, 2342)))
         if estado == "produtos":
-            return _tela(_cabecalho_da_gestao(), _no("Adicionar Produto", (427, 450, 710, 492)),
-                         _cartoes(self.produtos))
+            alto = "" if self.descida else _no("Adicionar Produto", (427, 450, 710, 492))
+            return _tela(_cabecalho_da_gestao(), alto, _cartoes(self.produtos))
         if estado == "categorias":
             return _tela(_cabecalho_da_gestao(), _no("Criar Categoria", (453, 450, 685, 492)),
                          _categorias(self.categorias))
@@ -404,7 +407,9 @@ class AppDaVitrine:
         return 1080, 2400
 
     def swipe(self, *pontos):
-        pass
+        # O arrasto de cima para baixo (o rolar para cima) leva a lista ao alto.
+        if self.descida and len(pontos) >= 4 and pontos[3] > pontos[1]:
+            self.descida = False
 
     def press(self, tecla):
         self.voltas += 1
@@ -470,6 +475,7 @@ class AppDaVitrine:
             produto = self.produtos[self.editando]
             produto["nome"] = self.escrito.get("nome", produto["nome"])
             self.estado, self.foco = "produtos", None
+            self.descida = self.descer_depois_do_salvar
         elif estado == "grupo" and dentro(813, 151, 1049, 253):
             self.estado, self.escrito["grupo"] = "janela", ""
         elif estado == "grupo" and dentro(0, 2221, 1080, 2394):
@@ -558,6 +564,18 @@ def test_a_janela_de_confirmacao_do_salvar_e_confirmada_e_a_vez_segue(vez, casos
     assert robo.atualizar_a_vitrine(app, momento("2026-12-19 08:00")) == (1, 0)
     assert app.produtos == [{"nome": LUMINARIA["nome"], "categorias": {".. Pet Shop"}}]
     assert app.estado == "produtos" and robo.MOTIVO_DO_SALVAR not in casos
+
+
+def test_a_lista_descida_depois_do_salvar_sobe_ate_o_adicionar_produto(vez, casos):
+    # Motorola, 20/12/2026, 08:19: depois do Salvar da janela de confirmação, a lista voltou descida no cartão editado,
+    # sem o Adicionar Produto do alto; o toque na aba Produtos, já aberta, não a subia, e a vez parava com "o
+    # Gerenciamento de Produtos da vitrine não abriu na aba pedida".
+    vez([LUMINARIA], {LUMINARIA["anuncio"]: ([".. Pet Shop"], "")})
+    app = AppDaVitrine(depois="formulario", confirmar_o_salvar=True, descer_depois_do_salvar=True)
+    assert robo.atualizar_a_vitrine(app, momento("2026-12-20 08:00")) == (1, 0)
+    assert app.produtos == [{"nome": LUMINARIA["nome"], "categorias": {".. Pet Shop"}}]
+    assert app.estado == "produtos" and not app.descida
+    assert robo.MOTIVO_SEM_A_GESTAO not in casos
     # O Salvar tocado na janela foi o dela, na linha do Cancelar, nunca o Cancelar.
     assert any(estado == "confirmar" and 540 <= x <= 985 and 1296 <= y <= 1422 for estado, x, y in app.toques)
     assert not any(estado == "confirmar" and x < 540 for estado, x, y in app.toques)
