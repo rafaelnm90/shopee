@@ -20,6 +20,12 @@ dele); o servidor só leva o vídeo e traz o editado, pelo caminho cifrado do ed
 6. Para mudar algo, ele responde ao editado com o que quer (receber_o_ajuste): o mesmo vídeo vai de novo ao Claude,
    com o pedido novo e os de antes.
 
+Enquanto o vídeo espera o Claude, o bot avisa quem mandou (P430 1, acompanhar), sempre em resposta ao vídeo: o Claude
+ainda não pegou o vídeo em ESPERA_DO_AVISO (está na fila: pode estar sem crédito ou editando outro); o Claude começou
+(cada vez que ele abre o pacote, o comecei do edicao_claude); o editado não veio PRAZO_DO_EDITADO depois do começo (ele
+pode ter parado no meio); e o que o Claude não pôde fazer, com o porquê dele, que acaba o pedido sem o editado ou vai
+com o editado, na legenda. Cada aviso sai uma vez.
+
 No privado, só o Rafael (a trava do bot_mestre só deixa ele lá). No grupo dos amigos (P429 3), o mesmo vale para o
 vídeo solto do Rafael e dos amigos liberados, com o grupo ligado no painel: a trava deixa passar o vídeo, o toque no
 Editar ✂️ / Não e a resposta a um editado de lá (via_verde); o bot_mestre os trata antes do que fica com as mensagens
@@ -86,6 +92,20 @@ _CONVERSAS_LIDAS = {}
 MENSAGENS_PROCURADAS = 80
 DIFERENCA_DA_HORA = 5
 TENTATIVAS_DA_ENTREGA = 5
+# Os avisos a quem mandou o vídeo enquanto ele espera o Claude (P430 1): na fila, sem o Claude pegar o vídeo em
+# ESPERA_DO_AVISO; parado, sem o editado PRAZO_DO_EDITADO depois do começo (a edição de um vídeo curto leva de 15 a 40
+# min, e a de um longo pode passar de 1 h). O aviso que o Telegram não manda tenta de novo na volta seguinte, até
+# TENTATIVAS_DO_AVISO vezes.
+ESPERA_DO_AVISO = timedelta(minutes=30)
+PRAZO_DO_EDITADO = timedelta(hours=2)
+TENTATIVAS_DO_AVISO = 3
+AVISO_NA_FILA = ("⏳ <b>Seu vídeo está na fila do Claude.</b> Ele ainda não pegou o vídeo para editar: pode estar sem "
+                 "crédito ou editando outro. Assim que ele começar, eu aviso aqui.")
+AVISO_COMECOU = "✂️ <b>O Claude começou a editar este vídeo.</b> O editado chega aqui, em resposta ao vídeo."
+AVISO_VOLTOU = "✂️ <b>O Claude voltou a editar este vídeo.</b> O editado chega aqui, em resposta ao vídeo."
+AVISO_PAROU = ("⏳ <b>O Claude começou a editar este vídeo, mas o editado ainda não veio.</b> Ele pode ter parado no "
+               "meio, sem crédito. O vídeo continua na fila e chega aqui assim que ele terminar.")
+AVISOU_A_FILA, AVISOU_O_COMECO, AVISOU_PARADO = "aviso na fila", "aviso do começo", "aviso de parado"
 
 PREFIXO = "editor"
 SIM, NAO_QUER = "sim", "nao"
@@ -637,7 +657,7 @@ async def tarefa(agora=None):
             elif estado == PREPARADO:
                 resultado = await _guardar(atual, agora)
             elif estado == ESPERANDO:
-                resultado = await _entregar(atual, agora)
+                resultado = await acompanhar(atual, agora)
             elif estado == BAIXAR:
                 resultado = await _conferir_a_conta(atual, agora)
             elif estado == PERGUNTADO:
@@ -707,11 +727,14 @@ async def _guardar(atual, agora=None):
     return ESPERANDO
 
 
-def legenda_do_editado(atual):
+def legenda_do_editado(atual, aviso=""):
+    """A legenda do editado; com o que o Claude não pôde fazer do pedido, o porquê dele (P430 1)."""
     mencao = atual.get("mencao") or ""
     linhas = ["✂️ <b>Editado pelo Claude</b>" + (f" para {mencao}" if mencao else "")]
     if atual.get("pedido"):
         linhas.append(f"Pedido: <i>{html.escape(str(atual['pedido'])[:400])}</i>")
+    if aviso:
+        linhas.append(f"O que não deu: <i>{html.escape(aviso[:300])}</i>")
     if atual.get("no_grupo"):
         linhas.append("Para mudar algo, quem mandou o vídeo responde a este vídeo com o que quer.")
     else:
@@ -727,9 +750,10 @@ async def _entregar(atual, agora=None):
     from aiogram.types import FSInputFile, ReplyParameters
     largura, altura = await videos.dimensoes(caminho, timeout=30)
     duracao = await asyncio.to_thread(videos.duracao, caminho)
+    aviso = edicao_claude.aviso_do_claude(atual["id"])
     try:
         enviado = await bot_instance.send_video(
-            _destino(atual), video=FSInputFile(caminho), caption=legenda_do_editado(atual), parse_mode="HTML",
+            _destino(atual), video=FSInputFile(caminho), caption=legenda_do_editado(atual, aviso), parse_mode="HTML",
             supports_streaming=True, width=largura or None, height=altura or None,
             duration=int(duracao) or None, request_timeout=600,
             reply_parameters=ReplyParameters(message_id=atual["mensagem"], allow_sending_without_reply=True)
@@ -749,6 +773,77 @@ async def _entregar(atual, agora=None):
                         if vale)
     _registrar("entregue", detalhe, ok=True, agora=agora)
     return ENTREGUE
+
+
+async def _avisar(atual, texto):
+    """Um aviso a quem pediu, em resposta ao vídeo (ou ao ajuste), onde ele pediu. True quando saiu."""
+    try:
+        from aiogram.types import ReplyParameters
+        await bot_instance.send_message(
+            _destino(atual), _com_mencao(atual.get("mencao") or "", texto), parse_mode="HTML",
+            reply_parameters=ReplyParameters(message_id=atual["mensagem"], allow_sending_without_reply=True)
+            if atual.get("mensagem") else None)
+    except Exception as erro:
+        logger.warning(f"⚠️ [Editor pelo bot] O aviso não saiu: {type(erro).__name__}")
+        return False
+    return True
+
+
+async def _avisar_uma_vez(atual, campo, valor, texto, rotulo, agora=None):
+    """
+    O aviso que sai uma vez: anotado no campo do pedido quando sai. O que o Telegram não manda tenta de novo na volta
+    seguinte, até TENTATIVAS_DO_AVISO vezes, e depois fica como avisado (sem repetir para sempre).
+    """
+    if await _avisar(atual, texto):
+        _mudar(atual["id"], **{campo: valor, "falhas_do_aviso": 0})
+        _registrar(rotulo, "no grupo" if atual.get("no_grupo") else "", ok=True, agora=agora)
+        return rotulo
+    falhas = int(atual.get("falhas_do_aviso") or 0) + 1
+    if falhas >= TENTATIVAS_DO_AVISO:
+        _mudar(atual["id"], **{campo: valor, "falhas_do_aviso": 0})
+        _registrar(rotulo, "não saiu", ok=False, agora=agora)
+    else:
+        _mudar(atual["id"], falhas_do_aviso=falhas)
+    return None
+
+
+async def _sem_o_pedido(atual, porque, agora=None):
+    """O que o Claude não pôde fazer (P430 1): o pedido acaba sem o editado, e quem pediu recebe o porquê dele."""
+    await _avisar(atual, f"❌ <b>O Claude não pôde fazer este pedido:</b> {html.escape(porque[:500])}\nPara tentar com "
+                         f"outro pedido, mande o vídeo de novo, com o pedido na legenda.")
+    edicao_claude.largar(atual["id"])
+    _mudar(atual["id"], estado=FALHOU, motivo=edicao_claude.NAO_DEU, fim_em=_agora(agora).isoformat())
+    _registrar("não deu", "no grupo" if atual.get("no_grupo") else "", ok=None, agora=agora)
+    return FALHOU
+
+
+async def acompanhar(atual, agora=None):
+    """
+    O pedido no caminho do Claude: o editado vai a quem pediu, e o que o Claude não pôde fazer acaba o pedido com o
+    porquê. Enquanto espera, os avisos da P430 1, cada um uma vez: na fila (ESPERA_DO_AVISO sem o Claude pegar o vídeo),
+    o começo (cada vez que ele abre o pacote; da 2ª em diante, que ele voltou) e o parado (PRAZO_DO_EDITADO depois do
+    começo, sem o editado).
+    """
+    ident = atual["id"]
+    if edicao_claude.editado(ident):
+        return await _entregar(atual, agora)
+    porque = edicao_claude.nao_deu(ident)
+    if porque:
+        return await _sem_o_pedido(atual, porque, agora)
+    momento = _agora(agora)
+    comecado = edicao_claude.comecado_em(ident)
+    if comecado:
+        marca = comecado.isoformat()
+        if atual.get("avisado_comeco") != marca:
+            texto = AVISO_VOLTOU if atual.get("avisado_comeco") else AVISO_COMECOU
+            return await _avisar_uma_vez(atual, "avisado_comeco", marca, texto, AVISOU_O_COMECO, agora)
+        if momento - comecado >= PRAZO_DO_EDITADO and atual.get("avisado_parou") != marca:
+            return await _avisar_uma_vez(atual, "avisado_parou", marca, AVISO_PAROU, AVISOU_PARADO, agora)
+        return None
+    desde = _momento(atual.get("guardado_em"))
+    if desde and momento - desde >= ESPERA_DO_AVISO and not atual.get("avisado_fila"):
+        return await _avisar_uma_vez(atual, "avisado_fila", momento.isoformat(), AVISO_NA_FILA, AVISOU_A_FILA, agora)
+    return None
 
 
 async def _conferir_a_conta(atual, agora=None):

@@ -15,7 +15,9 @@ name: Edição do Claude (vídeos cifrados)
 #   chamar    a chamada na hora (P426 1): o servidor a dispara, com a chave do GitHub dele, quando guarda um vídeo
 #             novo; exporta como o exportar e, com vídeo exportado, deixa o aviso no PR de avisos (PR_DE_AVISOS), em
 #             que a conversa do Claude está inscrita: o aviso a acorda;
-#   testar-chamada  o teste da chave: só o aviso de teste no PR de avisos.
+#   testar-chamada  o teste da chave: só o aviso de teste no PR de avisos;
+#   comecei   o Claude abriu o pacote (P430 1): em "dados", o número da exportação que o ler mostra (AAAAMMDD-HHMMSS);
+#             o servidor marca os vídeos dela que ainda esperam, e o bot avisa quem mandou que o Claude começou.
 #
 # O repositório e os logs do Actions são públicos: os pacotes só abrem com a chave do servidor, e aqui não sai nada
 # do conteúdo, só contagens.
@@ -25,8 +27,12 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [exportar, receber, apagar, teste, amostra, chamar, testar-chamada]
+        options: [exportar, receber, apagar, teste, amostra, chamar, testar-chamada, comecei]
         default: exportar
+      dados:
+        description: "Só no comecei: o número da exportação que o Claude abriu (AAAAMMDD-HHMMSS, o ler mostra)"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -51,6 +57,7 @@ jobs:
           TOKEN: ${{ github.token }}
           REPOSITORIO: ${{ github.repository }}
           ACAO: ${{ inputs.acao }}
+          DADOS: ${{ inputs.dados }}
           # O PR só de avisos (avisos-claude → avisos-claude-base, nunca vai ao ar): o comentário nele acorda o Claude.
           PR_DE_AVISOS: "849"
         run: |
@@ -86,6 +93,16 @@ jobs:
               echo "Ramo videos-para-o-claude: já não existia."
             fi
             exit 0
+          fi
+
+          if [ "$ACAO" = "comecei" ]; then
+            # Só o número da exportação, conferido antes de ir ao servidor: nada mais passa para a linha de comando.
+            if ! [[ "$DADOS" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
+              echo "❌ O número da exportação não serve (AAAAMMDD-HHMMSS)."
+              exit 1
+            fi
+            servidor "comecei $DADOS" 2>/dev/null | grep -E '^(Começados|❌)'
+            exit "${PIPESTATUS[0]}"
           fi
 
           if [ "$ACAO" = "testar-chamada" ]; then

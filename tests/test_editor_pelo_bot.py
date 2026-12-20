@@ -559,3 +559,122 @@ def test_um_erro_na_via_verde_nao_para_os_outros_grupos(grupo, monkeypatch):
 
     monkeypatch.setattr(ed, "no_grupo_dos_amigos", quebrado)
     assert ed.via_verde(_no_grupo(Mensagem(video=_video()))) is False
+
+
+# --- Os avisos a quem mandou, enquanto o vídeo espera o Claude (P430 1) ---
+
+def _esperando(pedir=None):
+    """Um pedido guardado no caminho do Claude às AGORA (ESPERANDO)."""
+    _mensagem, pedido = (pedir or _pedir)()
+    clique = Clique(f"editor:sim:{pedido['id']}")
+    if pedido.get("no_grupo"):
+        clique = _clique(f"editor:sim:{pedido['id']}", quem=pedido["autor"])
+    rodar(ed.tocar_no_botao(clique))
+    assert rodar(ed.tarefa(agora=AGORA)) == {ed.ESPERANDO: 1}
+    return ed.pedido(pedido["id"])
+
+
+def _o_claude_abre(quando):
+    """O Claude abre o pacote exportado nessa hora (o comecei com o número dela)."""
+    _dados, nomes = edicao_claude.pacote(agora=quando)
+    assert nomes
+    assert edicao_claude.comecar(f"{quando:%Y%m%d-%H%M%S}", agora=quando) == len(nomes)
+
+
+def _a_volta_do_claude(monkeypatch, tmp_path, editados=(), avisos=None):
+    """O pacote de volta do Claude, cifrado e recebido pelo servidor (com o ffprobe de mentira: um vídeo em pé)."""
+    import registro_privado
+    from cryptography.fernet import Fernet
+    chave = Fernet.generate_key()
+    monkeypatch.setattr(registro_privado, "chave", lambda: chave)
+
+    async def dimensoes(caminho, timeout=None):
+        return 1080, 1920
+    monkeypatch.setattr(edicao_claude.videos, "dimensoes", dimensoes)
+    monkeypatch.setattr(edicao_claude.videos, "duracao", lambda caminho, timeout=30: 40.0)
+    pasta = tmp_path / "volta_do_claude"
+    pasta.mkdir()
+    for nome in editados:
+        (pasta / f"{nome}.mp4").write_bytes(b"editado pelo claude")
+    if avisos:
+        (pasta / "avisos.json").write_text(json.dumps(avisos), encoding="utf-8")
+    return edicao_claude.receber(edicao_claude.cifrar_editados(str(pasta), chave.decode("ascii"))[0], agora=AGORA)
+
+
+def test_sem_o_claude_pegar_em_30_min_o_bot_avisa_que_esta_na_fila_uma_vez(bot, fonte_de_mentira):
+    _esperando()
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(minutes=29))) == {} and bot.mensagens == []
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(minutes=30))) == {ed.AVISOU_A_FILA: 1}
+    texto, envio = bot.mensagens[0]
+    assert texto == ed.AVISO_NA_FILA and "sem crédito" in texto
+    assert envio["chat_id"] == 77 and envio["reply_parameters"].message_id == 10
+    # Uma vez só, mesmo com o Claude sem pegar o vídeo por horas.
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(hours=5))) == {} and len(bot.mensagens) == 1
+
+
+def test_o_comeco_o_parado_e_a_volta_do_claude_vao_a_quem_mandou(bot, fonte_de_mentira, monkeypatch, tmp_path):
+    atual = _esperando()
+    _o_claude_abre(AGORA + timedelta(minutes=2))
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(minutes=3))) == {ed.AVISOU_O_COMECO: 1}
+    assert bot.mensagens[-1][0] == ed.AVISO_COMECOU
+    # Começou antes dos 30 min: o aviso da fila não sai, e o de parado só 2 h depois do começo.
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(hours=2, minutes=1))) == {}
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(hours=2, minutes=2))) == {ed.AVISOU_PARADO: 1}
+    assert bot.mensagens[-1][0] == ed.AVISO_PAROU and "parado no meio" in ed.AVISO_PAROU
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(hours=5))) == {}
+    # O Claude abre o pacote de novo (o crédito voltou): ele voltou, e o editado chega a quem mandou.
+    _o_claude_abre(AGORA + timedelta(hours=6))
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(hours=6, minutes=1))) == {ed.AVISOU_O_COMECO: 1}
+    assert bot.mensagens[-1][0] == ed.AVISO_VOLTOU
+    assert [texto for texto, _envio in bot.mensagens] == [ed.AVISO_COMECOU, ed.AVISO_PAROU, ed.AVISO_VOLTOU]
+    assert all(envio["reply_parameters"].message_id == 10 for _texto, envio in bot.mensagens)
+    assert _a_volta_do_claude(monkeypatch, tmp_path, editados=[atual["id"]])["recebidos"] == 1
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(hours=6, minutes=30))) == {ed.ENTREGUE: 1}
+    assert "O que não deu" not in bot.videos[0]["caption"]
+
+
+def test_o_que_o_claude_nao_pode_fazer_acaba_o_pedido_com_o_porque(bot, fonte_de_mentira, monkeypatch, tmp_path):
+    atual = _esperando()
+    porque = "o pedido é para pôr o logo de uma marca, e isso eu não faço"
+    assert _a_volta_do_claude(monkeypatch, tmp_path, avisos={atual["id"]: porque})["nao_deu"] == 1
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(minutes=5))) == {ed.FALHOU: 1}
+    texto, envio = bot.mensagens[-1]
+    assert texto.startswith("❌ <b>O Claude não pôde fazer este pedido:</b> o pedido é para pôr o logo")
+    assert "mande o vídeo de novo" in texto and envio["reply_parameters"].message_id == 10
+    final = ed.pedido(atual["id"])
+    assert final["estado"] == ed.FALHOU and final["motivo"] == edicao_claude.NAO_DEU and bot.videos == []
+    assert not os.path.exists(os.path.join(edicao_claude.PASTA, atual["id"]))
+    # O porquê do Claude vai só a quem pediu: o registro tem só os rótulos fixos.
+    import db
+    with db.conexao() as conexao:
+        linhas = [tuple(linha) for linha in conexao.execute("SELECT detalhe FROM registro_processos").fetchall()]
+    assert all("marca" not in str(linha) for linha in linhas)
+
+
+def test_o_editado_vai_com_o_que_o_claude_nao_pode_fazer_do_pedido(bot, fonte_de_mentira, monkeypatch, tmp_path):
+    atual = _esperando()
+    aviso = "a música pedida tem direitos autorais: usei uma grátis"
+    contagem = _a_volta_do_claude(monkeypatch, tmp_path, editados=[atual["id"]], avisos={atual["id"]: aviso})
+    assert contagem["recebidos"] == 1 and contagem["nao_deu"] == 0
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(minutes=5))) == {ed.ENTREGUE: 1}
+    assert f"O que não deu: <i>{aviso}</i>" in bot.videos[0]["caption"]
+
+
+def test_no_grupo_os_avisos_vao_no_grupo_com_a_mencao(bot, grupo, fonte_de_mentira):
+    _esperando(_pedir_no_grupo)
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(minutes=30))) == {ed.AVISOU_A_FILA: 1}
+    texto, envio = bot.mensagens[0]
+    assert texto == f"<a href='tg://user?id=7'>Ana</a>\n{ed.AVISO_NA_FILA}" and envio["chat_id"] == GRUPO
+
+
+def test_o_aviso_que_nao_sai_tenta_de_novo_e_desiste_em_3_vezes(bot, fonte_de_mentira, monkeypatch):
+    atual = _esperando()
+
+    async def falha(chat_id, texto, **kwargs):
+        raise RuntimeError("sem rede")
+    monkeypatch.setattr(bot, "send_message", falha)
+    for minuto in (30, 31):
+        assert rodar(ed.tarefa(agora=AGORA + timedelta(minutes=minuto))) == {}
+        assert not ed.pedido(atual["id"]).get("avisado_fila")
+    assert rodar(ed.tarefa(agora=AGORA + timedelta(minutes=32))) == {}
+    assert ed.pedido(atual["id"]).get("avisado_fila") and rodar(ed.tarefa(agora=AGORA + timedelta(minutes=33))) == {}
