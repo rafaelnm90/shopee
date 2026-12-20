@@ -318,3 +318,134 @@ def test_a_voz_vai_por_cima_do_fundo_de_como_o_video_iria_sem_ela(monkeypatch, t
     comandos, musicas, destino = _mistura(monkeypatch, tmp_path, {})
     assert not narracao.misturar_para_postar("v.mp4", "f.wav", destino, 12.0, mudo=False)
     assert comandos == []
+
+
+# --- As vozes do Google para as edições do Claude (pedido do Rafael de 20/12/2026) ---
+
+class _Parte:
+    def __init__(self, dados):
+        self.inline_data = type("D", (), {"data": dados})()
+
+
+class _Resposta:
+    def __init__(self, dados):
+        conteudo = type("C", (), {"parts": [_Parte(dados)]})()
+        self.candidates = [type("Cand", (), {"content": conteudo})()]
+
+
+class _ClienteDaVoz:
+    """O cliente de mentira da chave grátis: os modelos dados e 1 s de som (PCM de 16 bits) por fala."""
+
+    def __init__(self, nomes, erro=None, erros=0):
+        self.pedidos = []
+        nomes_dos_modelos = [type("M", (), {"name": f"models/{nome}"})() for nome in nomes]
+        cliente = self
+        cliente.erros = erros
+
+        class _Modelos:
+            def list(self):
+                return nomes_dos_modelos
+
+            def generate_content(self, model, contents, config):
+                cliente.pedidos.append((model, contents, config.speech_config.voice_config.prebuilt_voice_config.voice_name))
+                if erro and (not erros or cliente.erros > 0):
+                    cliente.erros -= 1
+                    raise erro
+                return _Resposta(b"\x00\x01" * narracao.TAXA_DO_GOOGLE)
+        self.models = _Modelos()
+
+
+def _cifrado(dados):
+    from cryptography.fernet import Fernet
+    chave = Fernet.generate_key()
+    return narracao.cifrar_as_falas(dados, chave), chave
+
+
+def test_as_falas_que_valem_tem_a_voz_do_google_e_o_texto_curto():
+    falas = narracao.falas_validas({"falas": [
+        {"nome": "F1 camisa!", "texto": " Olha essa estampa! ", "voz": "Kore", "jeito": "animada"},
+        {"nome": "f2", "texto": "x" * (narracao.MAXIMO_DA_FALA + 1), "voz": "Kore"},
+        {"nome": "f3", "texto": "Na preta", "voz": "Robô"},
+        "não é fala"]})
+    assert falas == [("f1camisa", "Olha essa estampa!", "Kore", "animada")]
+    muitas = {"falas": [{"nome": f"f{i}", "texto": "oi", "voz": "Puck"} for i in range(10)]}
+    assert len(narracao.falas_validas(muitas)) == narracao.MAXIMO_DE_FALAS
+
+
+def test_as_vozes_do_google_gravam_pela_chave_gratis_e_nunca_pela_paga(monkeypatch, tmp_path):
+    import json
+
+    import api_gemini
+    import casos_robo
+    import registro_processos as rp
+
+    class _Paga:
+        def __getattr__(self, nome):
+            raise AssertionError("a chave paga nunca é usada para a voz")
+    monkeypatch.setattr(api_gemini, "client_genai", _Paga())
+    pausas = []
+    monkeypatch.setattr(narracao.time, "sleep", pausas.append)
+    texto, chave = _cifrado({"falas": [{"nome": "f1", "texto": "Olha essa estampa!", "voz": "Kore", "jeito": "Fale animada"},
+                                       {"nome": "f2", "texto": "Qual você leva?", "voz": "Puck"}]})
+    # Sem a chave grátis, nada é gravado.
+    monkeypatch.setattr(api_gemini, "cliente_da_gratis", lambda: None)
+    assert narracao.vozes_para_o_claude(texto, chave) == (0, "sem a chave grátis")
+    # Com ela: o modelo de voz Flash, cada fala na voz pedida, os WAV e o vozes.json no caso.
+    cliente = _ClienteDaVoz(["gemini-2.5-pro-preview-tts", "gemini-2.5-flash-preview-tts", "gemini-2.5-flash"])
+    monkeypatch.setattr(api_gemini, "cliente_da_gratis", lambda: cliente)
+    pasta = tmp_path / "caso"
+    pasta.mkdir()
+    monkeypatch.setattr(casos_robo, "guardar", lambda *a, **k: str(pasta))
+    assert narracao.vozes_para_o_claude(texto, chave) == (2, "")
+    assert cliente.pedidos == [("gemini-2.5-flash-preview-tts", "Fale animada: Olha essa estampa!", "Kore"),
+                               ("gemini-2.5-flash-preview-tts", "Qual você leva?", "Puck")]
+    with wave.open(str(pasta / "f1.wav")) as som:
+        assert som.getframerate() == narracao.TAXA_DO_GOOGLE and som.getnframes() == narracao.TAXA_DO_GOOGLE
+    info = json.loads((pasta / "vozes.json").read_text(encoding="utf-8"))
+    assert info == {"modelo": "gemini-2.5-flash-preview-tts",
+                    "falas": {"f1": {"voz": "Kore", "segundos": 1.0}, "f2": {"voz": "Puck", "segundos": 1.0}}}
+    registro = rp.sequencia("shopee_video", narracao.PROCESSO_DAS_VOZES, "2000-01-01 00:00:00")
+    assert [(r[2], r[3]) for r in registro] == [("gravadas", "2 de 2 fala(s)")]
+    # Entre uma fala e a seguinte, a pausa do limite por minuto do plano grátis.
+    assert pausas == [narracao.ESPERA_ENTRE_AS_FALAS]
+
+
+def test_a_voz_do_google_com_a_cota_do_minuto_estourada_tenta_mais_uma_vez(monkeypatch, tmp_path):
+    import api_gemini
+    import casos_robo
+    pausas = []
+    monkeypatch.setattr(narracao.time, "sleep", pausas.append)
+    texto, chave = _cifrado({"falas": [{"nome": "f1", "texto": "Olha", "voz": "Kore"}]})
+    pasta = tmp_path / "caso"
+    pasta.mkdir()
+    monkeypatch.setattr(casos_robo, "guardar", lambda *a, **k: str(pasta))
+    uma_vez = _ClienteDaVoz(["gemini-2.5-flash-preview-tts"], erro=RuntimeError("429 RESOURCE_EXHAUSTED"), erros=1)
+    monkeypatch.setattr(api_gemini, "cliente_da_gratis", lambda: uma_vez)
+    assert narracao.vozes_para_o_claude(texto, chave) == (1, "")
+    assert len(uma_vez.pedidos) == 2 and pausas == [narracao.ESPERA_DA_COTA]
+    # Outro erro não espera nem tenta de novo.
+    pausas.clear()
+    outro = _ClienteDaVoz(["gemini-2.5-flash-preview-tts"], erro=ValueError("sem o som"), erros=1)
+    monkeypatch.setattr(api_gemini, "cliente_da_gratis", lambda: outro)
+    assert narracao.vozes_para_o_claude(texto, chave) == (0, "nenhuma fala gravada")
+    assert len(outro.pedidos) == 1 and pausas == []
+
+
+def test_as_vozes_do_google_sem_modelo_de_voz_sem_cota_ou_com_a_chave_errada(monkeypatch, tmp_path):
+    import json
+
+    import api_gemini
+    import casos_robo
+    texto, chave = _cifrado({"falas": [{"nome": "f1", "texto": "Olha", "voz": "Kore"}]})
+    from cryptography.fernet import Fernet
+    assert narracao.vozes_para_o_claude(texto, Fernet.generate_key()) == (0, "o pedido não abriu")
+    monkeypatch.setattr(api_gemini, "cliente_da_gratis", lambda: _ClienteDaVoz(["gemini-2.5-flash"]))
+    assert narracao.vozes_para_o_claude(texto, chave) == (0, "a chave grátis não tem modelo de voz")
+    pasta = tmp_path / "caso"
+    pasta.mkdir()
+    monkeypatch.setattr(casos_robo, "guardar", lambda *a, **k: str(pasta))
+    monkeypatch.setattr(narracao.time, "sleep", lambda s: None)
+    sem_cota = _ClienteDaVoz(["gemini-2.5-flash-preview-tts"], erro=RuntimeError("429 RESOURCE_EXHAUSTED"))
+    monkeypatch.setattr(api_gemini, "cliente_da_gratis", lambda: sem_cota)
+    assert narracao.vozes_para_o_claude(texto, chave) == (0, "nenhuma fala gravada")
+    assert json.loads((pasta / "vozes.json").read_text(encoding="utf-8"))["falas"] == {"f1": {"voz": "Kore", "erro": "cota"}}
