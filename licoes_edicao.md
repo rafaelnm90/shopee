@@ -115,10 +115,24 @@ alguns dos vídeos sem fala, variando.
     Os sons das etiquetas uns 5 dB abaixo da música no momento deles (o pop em 0,38 + 6 dB).
 20. **A narração com palavra difícil de pronunciar.** "Vem grandona" saiu "vem em grandona" na voz grátis. **Regra:**
     frases curtas e fáceis, conferidas pela transcrição da voz gerada e do vídeo final, antes de mandar.
+24. **A voz do Google vem numa fala só, e o vídeo tem um texto por momento.** As 3 vozes das camisetas vieram cada uma
+    com as 4 frases seguidas, em 9 a 10 s, e o vídeo tem 13,7 s, com cada texto no seu momento. Cortadas nos vales do
+    som entre as frases, pelos tempos das palavras ouvidas (numa delas não havia silêncio entre a 1ª e a 2ª: o corte
+    foi no ponto mais baixo do som entre as duas), e cada frase posta no começo do seu texto, a última adiantada para
+    acabar 0,3 s antes do fim. Com a voz em -14 LUFS e a música em -18 LUFS, abaixada 9 dB só durante as frases, a voz
+    ficou 12 a 15 dB acima da música em cada frase. **Regra:** pedir a voz numa fala só, com a pontuação marcando as
+    pausas; cortar nos vales, pôr cada frase com o seu texto e conferir pela transcrição de cada voz posta e do vídeo
+    final que nenhuma palavra perdeu o começo ou o fim. A transcrição sem a frase de dica ouve "mais" como "mas", como
+    se fala no Brasil: com a dica, as 3 ouviram "mais". O tom mediano de cada voz (medido, já que o Claude não escuta)
+    diz ao Rafael qual é a mais aguda e qual a mais grave.
 
 Estilos já usados (o próximo vídeo usa outro):
 - 20/12, 1º vídeo pelo bot (1ª versão): vidro escuro, letra de impacto e serifa itálica, branco e creme.
 - 20/12, 1º vídeo pelo bot (2ª versão): etiquetas de roupa na cor da estampa e no preto, inclinadas, com carimbo.
+
+Vozes do Google já usadas (o próximo vídeo usa outra):
+- 20/12, camisetas: Callirrhoe (tom mediano 237 Hz), Laomedeia (203 Hz) e Achird (178 Hz), as 3 mandadas para o
+  Rafael escolher.
 
 ## Vídeo sem fala do Rafael (o editor pelo bot)
 
