@@ -921,11 +921,25 @@ class DocumentoNaTela:
     BAIXADO = "/sdcard/Download/Livro de exemplo (1).pdf"
     DE_ANTES = "/sdcard/Download/Livro de exemplo.pdf"
 
-    def __init__(self):
+    BAIXAR_DE_NOVO = (467, 1432, 1011, 1558)
+
+    def __init__(self, ja_baixado=False):
         self.rolagem, self.fotos, self.toques, self.voltas, self.apagados = 0, [], [], 0, []
-        self.baixado = self.abrir_com = False
+        self.baixado = self.abrir_com = self.janela = self.branca = False
+        self.ja_baixado = ja_baixado
 
     def dump_hierarchy(self):
+        if self.janela or (self.branca and not self.abrir_com):
+            # A guia em branco que o botão abre, com a janela "Baixar o arquivo novamente?" do Chrome (23:54 de 19/12).
+            nos = [_no("EditText", (211, 120, 691, 267), "about:blank", clicavel=True, rid="com.android.chrome:id/url_bar")]
+            if self.janela:
+                nos += [_no("TextView", (90, 1107, 990, 1192), "Baixar o arquivo novamente?",
+                            rid="com.android.chrome:id/title"),
+                        _no("Button", (215, 1432, 446, 1558), "Cancelar", clicavel=True,
+                            rid="com.android.chrome:id/negative_button"),
+                        _no("Button", self.BAIXAR_DE_NOVO, "Fazer o download novamente", clicavel=True,
+                            rid="com.android.chrome:id/positive_button")]
+            return _xml(nos)
         if self.abrir_com:
             return ('<hierarchy><node class="android.widget.TextView" package="android" bounds="[63,1780][1017,1850]" '
                     'text="Abrir com" content-desc="" clickable="false" resource-id="android:id/title" />'
@@ -951,14 +965,25 @@ class DocumentoNaTela:
 
     def click(self, x, y):
         self.toques.append((x, y))
+        if self.janela:
+            x1, y1, x2, y2 = self.BAIXAR_DE_NOVO
+            assert x1 <= x <= x2 and y1 <= y <= y2, "só o Baixar da janela"
+            self.janela, self.baixado, self.abrir_com = False, True, True
+            return
         x1, y1, x2, y2 = BOTAO_DO_PDF
         if x1 <= x <= x2 and y1 - self.rolagem <= y <= y2 - self.rolagem:
-            self.baixado = self.abrir_com = True
+            if self.ja_baixado:
+                self.janela = self.branca = True
+            else:
+                self.baixado = self.abrir_com = True
 
     def press(self, tecla):
         assert tecla == "back"
         self.voltas += 1
-        self.abrir_com = False
+        if self.abrir_com:
+            self.abrir_com = False
+        else:
+            self.janela = self.branca = False
 
     def shell(self, partes):
         class Saida:
@@ -1018,6 +1043,24 @@ def test_o_documento_e_guardado_com_o_pdf_inteiro_e_a_janela_abrir_com_sai_sem_e
     assert guardado["paginas"] == 104 and guardado["documento"]["bytes"] == 7245000
     assert guardado["copias_apagadas"] == 1 and guardado["tipo"] == cursos_robo.SEM_VIDEO
     assert "documento de 7075 KB" in cursos_robo.descrever_a_aula_guardada(guardado)
+
+
+def test_o_documento_ja_baixado_responde_a_janela_e_fecha_a_guia_em_branco(bm, monkeypatch, tmp_path):
+    # 19/12/2026, às 23:47: com o PDF do mapa ainda na pasta Download, o botão abriu uma guia em branco com a janela
+    # "Baixar o arquivo novamente?" ("Fazer o download novamente", no Chrome 158); sem a resposta, o PDF não veio. A
+    # janela é respondida pelo Baixar dela, a "Abrir com" e a guia em branco saem pela tecla voltar.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    _mapa_com_a_lista([("Livros", [("Livro de exemplo", None, nova.DOCUMENTO)])])
+    monkeypatch.setattr(nova, "abrir_o_documento", lambda d, numero, indice, pausa: (True, ""))
+    monkeypatch.setattr(nova, "subir_ao_alto", lambda d, pausa: True)
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda *a, **k: pytest.fail("sem caso"))
+    site = DocumentoNaTela(ja_baixado=True)
+    pasta, info = nova.guardar_o_documento(site, 21, 1, lambda s: None)
+    assert pasta and info["documento"]["bytes"] == 7245000
+    x1, y1, x2, y2 = DocumentoNaTela.BAIXAR_DE_NOVO
+    assert site.toques == [((952 + 1060) // 2, (936 + 1044) // 2), ((x1 + x2) // 2, (y1 + y2) // 2)]
+    assert site.voltas == 2 and not site.branca and not site.abrir_com
+    assert sorted(site.apagados) == sorted([site.BAIXADO, site.DE_ANTES])
 
 
 def test_o_documento_sem_o_pdf_no_celular_nao_e_guardado_e_vai_aos_casos(bm, monkeypatch, tmp_path):

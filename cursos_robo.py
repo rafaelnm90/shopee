@@ -4462,7 +4462,8 @@ FOLHAS_POR_LINK = 3
 # servidor); o Cancelar, nunca. Sem o Baixar, ela sai pela tecla voltar.
 TITULO_DO_BAIXAR_DE_NOVO = re.compile(r"(?:baixar |fazer o download d)o arquivo novamente\?|download file again\?",
                                       re.I)
-ROTULOS_DO_BAIXAR_DE_NOVO = ("Baixar", "Fazer download", "Download")
+# No Chrome 158, o botão dela veio como "Fazer o download novamente" (o e-book da plataforma nova, 19/12/2026).
+ROTULOS_DO_BAIXAR_DE_NOVO = ("Baixar", "Fazer download", "Fazer o download novamente", "Download")
 PEDIU_DE_NOVO = "o Chrome pediu para baixar de novo"
 # Em 18/12/2026, na mesma imagem (numa regravação), o Baixar foi tocado na 1ª leitura em que a janela apareceu, e o
 # arquivo nunca chegou: o Chrome ficou com a lista de Transferências na frente, sem o download novo, e a leitura pela

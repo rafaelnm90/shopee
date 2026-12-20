@@ -1667,6 +1667,13 @@ BOTAO_DO_LEITOR_NAO_TOCADO = "o botão que baixa o PDF não foi tocado"
 DOCUMENTO_NAO_VOLTOU = "a página do documento não voltou depois do PDF baixado"
 # O "(1)" que o Chrome põe no nome do arquivo que já foi baixado antes.
 COPIA_NO_NOME = re.compile(r"\s*\(\d+\)(?=\.[^.]+$)")
+# O botão do leitor abre uma guia em branco (about:blank), e é nela que o Chrome baixa o PDF ou, com o arquivo já na
+# pasta Download, pergunta "Baixar o arquivo novamente?" (19/12/2026, às 23:54: sem a resposta, o PDF não veio e a vez
+# parou). Depois do toque, a janela ou o começo do download são esperados até LEITURAS_DEPOIS_DO_TOQUE leituras; a
+# janela é respondida pelo Baixar dela, como nos links (cursos_robo._responder_o_baixar_de_novo), e a guia em branco
+# que sobra sai pela tecla voltar.
+LEITURAS_DEPOIS_DO_TOQUE = 6
+GUIA_EM_BRANCO = "about:blank"
 
 
 def leitor_na_tela(xml):
@@ -1715,8 +1722,9 @@ def _voltar_ao_documento(d, pausa):
             return True
         if frente == cursos_robo.PACOTE_DO_CHROME and cursos_robo.janela_do_abrir_pdf(xml):
             cursos_robo._responder_o_abrir_pdf(d, xml, pausa)
-        elif abrir_com_na_tela(xml) or cursos_robo.documento_aberto_na_frente(xml) or (
-                frente and frente != cursos_robo.PACOTE_DO_CHROME):
+        elif (abrir_com_na_tela(xml) or cursos_robo.documento_aberto_na_frente(xml)
+              or cursos_robo.texto_da_barra(xml) == GUIA_EM_BRANCO
+              or (frente and frente != cursos_robo.PACOTE_DO_CHROME)):
             d.press("back")
     return bool(leitor_na_tela(d.dump_hierarchy()))
 
@@ -1743,6 +1751,22 @@ def _apagar_as_copias_de_antes(d):
                                    "file://" + caminho])
             apagadas += 1
     return apagadas
+
+
+def _baixar_de_novo_se_pedir(d, pausa):
+    """
+    Depois do toque no botão do leitor: o PDF já baixado antes (um mapa da tela, uma vez que caiu) faz o Chrome
+    perguntar, na guia em branco, se baixa de novo, e a janela é respondida pelo Baixar dela; o download que começa sem
+    a janela encerra a espera. "baixar", "voltar" (a janela que não parou, fechada sem escolher nada) ou "".
+    """
+    for _ in range(LEITURAS_DEPOIS_DO_TOQUE):
+        pausa(cursos_robo.PASSO_DA_ESPERA)
+        tela = d.dump_hierarchy()
+        if cursos_robo.janela_do_baixar_de_novo(tela):
+            return cursos_robo._responder_o_baixar_de_novo(d, tela, pausa)[1]
+        if cursos_robo.baixando_depois_da_marca(d):
+            return ""
+    return ""
 
 
 def abrir_o_documento(d, numero, indice, pausa):
@@ -1800,9 +1824,7 @@ def guardar_o_documento(d, numero, indice, pausa=None, agora=None):
             shutil.rmtree(pasta, ignore_errors=True)
             cursos_robo.guardar_o_caso(d, BOTAO_DO_LEITOR_NAO_TOCADO, "plataforma nova", passo="guardar o documento")
             return None, {"problema": BOTAO_DO_LEITOR_NAO_TOCADO}
-        pausa(cursos_robo.ESPERA_DO_CHROME)
-        # O PDF já baixado antes (um mapa da tela, uma vez que caiu) faz o Chrome perguntar se baixa de novo: Baixar.
-        cursos_robo._responder_o_baixar_de_novo(d, d.dump_hierarchy(), pausa)
+        _baixar_de_novo_se_pedir(d, pausa)
         nome, tamanho, porque = cursos_robo.trazer_o_baixado(
             d, pasta, 1, pausa, antes_de_apagar=lambda: copias.append(_apagar_as_copias_de_antes(d)))
         voltou = _voltar_ao_documento(d, pausa)
