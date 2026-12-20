@@ -641,6 +641,8 @@ def descrever_a_lista(numero, lista, fora=0):
 # todo botão proibido), e o que vem depois é esperado pela tela, nunca pelo tempo só.
 ESPERA_DA_PAGINA = 20
 ESPERA_DO_MENU = 10
+# Os toques no botão do perfil até o menu com o Minhas compras ficar à vista (a janela do app pode levar o menu junto).
+VEZES_DO_MENU = 2
 # A lista de compras rola até este tanto de vezes atrás do produto.
 ROLAGENS_DAS_COMPRAS = 8
 # O dedo que rola a página: na margem esquerda dela (fora do vídeo, das linhas da lista e da bolha da conversa), de
@@ -784,9 +786,16 @@ def abrir_as_compras(d, pausa):
         logado = True
     else:
         return SEM_A_PLATAFORMA
-    if not _tocar(d, xml, botao_do_perfil(xml)):
-        return SEM_AS_COMPRAS
-    ponto, xml = _esperar(d, pausa, lambda tela: botao_com_texto(tela, MINHAS_COMPRAS), espera=ESPERA_DO_MENU)
+    ponto = None
+    for _ in range(VEZES_DO_MENU):
+        if not _tocar(d, xml, botao_do_perfil(xml)):
+            return SEM_AS_COMPRAS
+        ponto, xml = _esperar(d, pausa, lambda tela: botao_com_texto(tela, MINHAS_COMPRAS), espera=ESPERA_DO_MENU)
+        if ponto:
+            break
+        # A janela do app (baixe o app) que abre por cima do menu sai pelo Close no meio da espera e leva o menu junto
+        # (20/12/2026, às 00:33, a lista do curso 25 não abriu): o perfil é tocado de novo, na página de agora.
+        xml = d.dump_hierarchy()
     if not _tocar(d, xml, ponto):
         return SEM_AS_COMPRAS
     achados, _xml = _esperar(d, pausa, produtos_na_tela)

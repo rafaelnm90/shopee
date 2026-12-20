@@ -118,6 +118,13 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    aparecer vai para a lista na hora, com o print da janela no caso; uma tela nova depois do toque é guardada antes de
    a vez seguir (o explorar, com um caso 2 s e outro 8 s depois do toque).
 
+22. **A janela do app levou o menu do perfil junto.** Às 00:33 de 20/12, a lista do curso 25 não foi lida: depois do
+   toque no perfil, a janela "baixe o app" da plataforma abriu por cima do menu, a espera a fechou pelo Close e o menu
+   sumiu com ela, e o Minhas compras nunca apareceu. Resolvido tocando no perfil de novo, na página de agora, até
+   `VEZES_DO_MENU` vezes (`abrir_as_compras`). **Regra:** depois de fechar uma janela que tampava a página, o passo que
+   ela interrompeu é refeito do começo, com a tela lida de novo; nunca se conta que o menu ou a folha que estava aberta
+   continua lá.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando
