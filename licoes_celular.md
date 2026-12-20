@@ -156,6 +156,13 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    **Regra:** o passo longo (a lista inteira, uma aula longa) ganha uma 2ª tentativa na hora quando a ligação cai; a
    espera longa fica só para o erro que se repete.
 
+27. **Duas aulas de mesmo nome viraram uma.** Às 07:36 de 20/12, a 2ª tentativa na hora leu a lista inteira dos 34
+   módulos (das 07:05 às 07:36, sem a ligação cair), e só o módulo 20 não bateu: 9 de 10, nas duas descidas. A leitura
+   contava cada nome uma vez só por módulo. Resolvido juntando as telas pela ordem das linhas, como uma emenda (a ponta
+   já lida que começa a tela nova fica uma vez só), e a 2ª descida lê de novo só o módulo que não bateu; a lista que
+   não bate fica à parte, com os nomes, para o Claude conferir no mapa do pacote. **Regra:** contar pelo lugar de cada
+   linha, nunca pelo nome; o nome se repete em cursos grandes (os encontros ao vivo, os materiais).
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

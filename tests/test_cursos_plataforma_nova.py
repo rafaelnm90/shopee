@@ -628,7 +628,35 @@ def test_o_modulo_com_aulas_a_mais_que_o_botao_diz_nao_vale():
                     for c, caixa, t, d, k, a in super()._pagina()]
     site = Contado(FORMACAO, varios=True)
     lista, porque = nova.ler_a_lista(site, lambda s: None)
-    assert lista == [] and porque == "o módulo 2 com 6 de 5 conteúdo(s) lido(s)"
+    # A lista lida volta junto, para ficar à parte (o Claude confere os nomes).
+    assert porque == "o módulo 2 com 6 de 5 conteúdo(s) lido(s)" and len(lista) == 12 + 6 + 28 + 23 + 14
+
+
+def test_as_aulas_de_mesmo_nome_no_modulo_contam_duas():
+    # 20/12/2026: o módulo 20 da formação antiga ficou com 9 de 10, com cada nome contado uma vez só por módulo.
+    repetida = [("Módulo 1", [("Abertura", 60, nova.VIDEO)] + [(f"Aula {a}", 60, nova.VIDEO) for a in range(1, 5)]),
+                ("Módulo 2", [("Encontro ao vivo", 3600, nova.VIDEO), ("Encontro ao vivo", 5400, nova.VIDEO),
+                              ("Material", None, nova.PUBLICACAO)] + [(f"Aula 2.{a}", 60, nova.VIDEO)
+                                                                     for a in range(1, 8)])]
+    site = Plataforma(repetida, varios=True)
+    lista, porque = nova.ler_a_lista(site, lambda s: None)
+    assert porque == ""
+    assert [(a["modulo"], a["nome"], a["segundos"]) for a in lista][5:7] == [
+        ("Módulo 2", "Encontro ao vivo", 3600), ("Módulo 2", "Encontro ao vivo", 5400)]
+    assert len(lista) == 5 + 10
+
+
+def test_a_lista_que_nao_bateu_fica_a_parte_para_o_claude(bm, monkeypatch):
+    nova.guardar_os_produtos(["Curso Um"])
+    nova.escolher_o_produto(25, 1)
+    lida = [{"modulo": "Começo", "nome": "Aula um", "segundos": 60, "tipo": nova.VIDEO}]
+    monkeypatch.setattr(nova, "abrir_o_player", lambda d, numero, pausa: "")
+    monkeypatch.setattr(nova, "ler_a_lista", lambda d, pausa: (lida, "o módulo 1 com 1 de 2 conteúdo(s) lido(s)"))
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    ok, texto = nova.preparar_a_lista(object(), 25, lambda s: None)
+    assert not ok and texto == "a lista do curso 25 não foi lida (o módulo 1 com 1 de 2 conteúdo(s) lido(s))"
+    assert not cursos_robo.lista_do_curso(25)
+    assert cursos_robo.mapa_das_aulas()["cursos"]["25"]["lista_sem_bater"]["lista"] == lida
 
 
 def test_com_o_acordeao_de_um_por_vez_a_descida_le_cada_modulo_antes_de_abrir_o_seguinte():
