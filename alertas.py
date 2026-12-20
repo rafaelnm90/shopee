@@ -217,8 +217,8 @@ LIMITES_DA_GRATIS = ("cota do dia", "cota do minuto")
 
 def _ia_parada():
     """
-    O motivo de a IA não responder nos modelos mais baratos da cascata (MODELOS_DA_CONFERENCIA, uma
-    chamada curta em cada um, parando no primeiro que responde), na chave grátis, quando guardada, e
+    O motivo de a IA não responder nos modelos mais baratos da cascata que o projeto de cada chave enxerga
+    (MODELOS_DA_CONFERENCIA, uma chamada curta em cada um, parando no primeiro que responde), na chave grátis, quando guardada, e
     na paga; "" quando um deles responde ou quando a grátis só está no limite dela, e None quando não
     dá para conferir (sem a chave da IA no servidor). Com as duas chaves, o motivo diz o de cada uma.
     """
@@ -226,16 +226,22 @@ def _ia_parada():
         import api_gemini   # aqui dentro: o cliente da IA nasce com a chave do .env
     except Exception:
         return None
-    baratos = list(reversed(api_gemini.MODELOS_CASCATA_GEMINI))[:MODELOS_DA_CONFERENCIA]
     chaves = [chave for chave, _ in api_gemini.clientes_das_chaves()]
     motivos = {}
     for chave in chaves:
         motivos[chave] = []
-        for modelo in baratos:
+        for modelo in reversed(api_gemini.MODELOS_CASCATA_GEMINI):
             resposta = api_gemini.testar_modelo(modelo, com_limite=True, chave=chave)
             if resposta == "responde":
                 return ""
-            motivos[chave].append(resposta)
+            # O modelo que o projeto da chave não enxerga não conta: o Google tira os antigos de quem chega, e
+            # o projeto da grátis criado em 20/12 não vê o mais barato da cascata. Sem esse pulo, a grátis no
+            # limite do dia viraria grave ("modelo não encontrado" não é limite).
+            if resposta != "modelo não encontrado":
+                motivos[chave].append(resposta)
+            if len(motivos[chave]) >= MODELOS_DA_CONFERENCIA:
+                break
+        motivos[chave] = motivos[chave] or ["modelo não encontrado"]
     if len(chaves) == 1:
         return "; ".join(dict.fromkeys(motivos[chaves[0]]))
     if all(motivo.startswith(LIMITES_DA_GRATIS) for motivo in motivos[api_gemini.GRATIS]):

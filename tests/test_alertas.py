@@ -90,6 +90,30 @@ def test_com_a_chave_gratis_o_limite_do_dia_dela_nao_e_grave(monkeypatch):
     assert IA_PARADA_DE_VERDADE() == "" and chamados == [("gratis", baratos[0])]
 
 
+def test_o_modelo_que_o_projeto_da_chave_nao_enxerga_nao_conta(monkeypatch):
+    # O projeto da grátis criado em 20/12 não enxerga o mais barato da cascata ("modelo não encontrado"): ele
+    # passa a vez ao seguinte, sem contar, e a grátis no limite do dia continua não sendo grave.
+    import api_gemini
+    api_gemini.guardar_chave_gratis("chave-gratis-de-teste")
+    cascata = list(reversed(api_gemini.MODELOS_CASCATA_GEMINI))
+    chamados = []
+
+    def testar(modelo, com_limite=False, chave="paga"):
+        chamados.append((chave, modelo))
+        if chave == "gratis" and modelo == cascata[0]:
+            return "modelo não encontrado"
+        return "cota do dia"
+    monkeypatch.setattr(api_gemini, "testar_modelo", testar)
+    assert IA_PARADA_DE_VERDADE() == ""
+    assert chamados == [("gratis", m) for m in cascata[:3]] + [("paga", m) for m in cascata[:2]]
+    # Com outro erro depois do pulo, é grave, e o motivo não traz o modelo que o projeto não enxerga.
+    monkeypatch.setattr(api_gemini, "testar_modelo",
+                        lambda modelo, com_limite=False, chave="paga": (
+                            "modelo não encontrado" if (chave, modelo) == ("gratis", cascata[0])
+                            else "erro ClientError" if chave == "gratis" else "cota do dia"))
+    assert IA_PARADA_DE_VERDADE() == "chave grátis: erro ClientError; chave paga: cota do dia"
+
+
 def test_chaves_do_robo_sao_as_mesmas():
     import celular_robo
     import robo_shopee_video as robo

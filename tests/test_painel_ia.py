@@ -98,11 +98,47 @@ def test_a_chave_no_limite_do_dia_tambem_e_guardada(bm, Msg, Est, monkeypatch):
 ])
 def test_a_chave_recusada_nao_e_guardada(bm, Msg, Est, monkeypatch, resposta, trecho):
     import api_gemini
-    _conferencia(monkeypatch, resposta)
+    pedidos = _conferencia(monkeypatch, resposta)
     msg, est = Msg(CHAVE_DE_TESTE), Est(estado=bm.painel_ia.ChaveFluxo.aguardando_chave.state)
     rodar(bm.painel_ia.receber_chave(msg, est))
     assert api_gemini.chave_gratis() is None and msg.apagada and trecho in msg.saidas[0]
     assert rodar(est.get_state()) == bm.painel_ia.ChaveFluxo.aguardando_chave.state   # pode mandar outra
+    assert len(pedidos) == 1   # a chave errada não tenta os outros modelos
+
+
+def _conferencia_por_modelo(monkeypatch, respostas):
+    """A chamada curta devolve, para cada modelo, a resposta de `respostas` (sem ele: "responde")."""
+    import api_gemini
+    pedidos = []
+
+    def testar(modelo, com_limite=False, chave=None, cliente=None):
+        pedidos.append(modelo)
+        return respostas.get(modelo, "responde")
+    monkeypatch.setattr(api_gemini, "testar_modelo", testar)
+    return pedidos
+
+
+def test_o_modelo_que_o_projeto_novo_nao_enxerga_passa_a_vez_ao_seguinte(bm, Msg, Est, monkeypatch):
+    # O projeto criado agora não enxerga o modelo mais barato da cascata (o Google tira os antigos de
+    # quem chega): a chave boa do Rafael era recusada por "modelo não encontrado" (20/12, 18:24). O
+    # seguinte, do mais barato ao mais caro, responde, e a chave é guardada.
+    import api_gemini
+    cascata = api_gemini.MODELOS_CASCATA_GEMINI
+    pedidos = _conferencia_por_modelo(monkeypatch, {cascata[-1]: "modelo não encontrado"})
+    msg = Msg(CHAVE_DE_TESTE)
+    rodar(bm.painel_ia.receber_chave(msg, Est(estado=bm.painel_ia.ChaveFluxo.aguardando_chave.state)))
+    assert pedidos == [cascata[-1], cascata[-2]]
+    assert api_gemini.chave_gratis() == CHAVE_DE_TESTE and "guardada" in msg.saidas[0] and msg.apagada
+
+
+def test_a_chave_sem_nenhum_modelo_da_cascata_nao_e_guardada(bm, Msg, Est, monkeypatch):
+    import api_gemini
+    cascata = api_gemini.MODELOS_CASCATA_GEMINI
+    pedidos = _conferencia_por_modelo(monkeypatch, {m: "modelo não encontrado" for m in cascata})
+    msg = Msg(CHAVE_DE_TESTE)
+    rodar(bm.painel_ia.receber_chave(msg, Est(estado=bm.painel_ia.ChaveFluxo.aguardando_chave.state)))
+    assert pedidos == list(reversed(cascata))
+    assert api_gemini.chave_gratis() is None and "modelo não encontrado" in msg.saidas[0]
 
 
 def test_texto_que_nao_e_chave_nem_vai_ao_google_e_a_paga_nao_vira_gratis(bm, Msg, Est, monkeypatch):
