@@ -84,6 +84,12 @@ em itálico, sem marca.
 15. **A letra de mão não se lê pequena.** A linha de baixo numa letra de mão (cursiva) ficou ilegível no tamanho do
     celular. Corrigido com uma serifa itálica, que guarda o ar elegante. **Regra:** letra de mão só bem grande, ou
     nada. A linha pequena vai em serifa itálica ou em maiúsculas largas com espaço entre as letras.
+16. **O vidro vazio passou do 1º corte.** Na bermuda do teste de 20/12, o 1º corte do vídeo do Flow vem em 1,5 s, e o
+    vidro leva 0,38 s para sair: com a manchete até 1,45 s, o painel vazio ficava depois do corte, em cima da bermuda
+    no close. Corrigido com uma saída rápida de 0,1 s por fora do vidro (`saidaRapida`, no `Cenas.tsx` do próprio
+    vídeo, sem mudar a skill) e a manchete até 1,38 s, legível de 0,3 a 1,3 s. **Regra:** medir o 1º corte antes de
+    pôr a manchete; com ele antes de 2,5 s, a saída rápida e o fim da manchete uns 0,12 s antes do corte. Conferir os
+    quadros logo antes e logo depois do corte.
 
 ## Conferências
 
