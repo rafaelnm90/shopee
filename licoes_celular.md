@@ -149,6 +149,13 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    que cresce enquanto é lida, ler na mesma descida em que se abre; e o tamanho de um curso vem do caso guardado, nunca
    de um palpite num comentário (o "mais de 14 módulos" estava errado).
 
+26. **A ligação caiu no fim da descida mais longa.** Às 05:45 de 20/12, a descida nova passou pelos 34 módulos em 10
+   min (das 05:31 às 05:42) e, 3 min depois, a ligação com a leitura da tela caiu (RemoteDisconnected, com o adb também
+   fora na hora do caso). A vez dava a lista como não lida e esperava 1 h para começar tudo de novo. Resolvido com a
+   lista lida de novo na hora, com a ligação nova, depois de 30 s (`TENTATIVAS_DA_LISTA`), como as aulas já faziam.
+   **Regra:** o passo longo (a lista inteira, uma aula longa) ganha uma 2ª tentativa na hora quando a ligação cai; a
+   espera longa fica só para o erro que se repete.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando
