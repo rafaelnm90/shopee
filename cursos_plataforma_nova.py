@@ -672,6 +672,11 @@ SUBIDAS_SEM_ANDAR = 2
 # DESCIDAS_DA_LISTA ao todo.
 PASSOS_DA_DESCIDA = 400
 DESCIDAS_DA_LISTA = 2
+# A lista que não bateu nas duas descidas: antes de desistir, a página sobe do fim até o botão do módulo que não bateu e
+# desce por ele, só rolando, com cada tela anotada no caso (até estas telas, menos que as ações que o caso guarda), para
+# o Claude ver as linhas dele (20/12/2026: o módulo 20 da formação antiga com 9 de 10 conteúdos em duas descidas, e o
+# caso só tinha a tela do fim da página).
+TELAS_DO_MODULO_NO_CASO = 6
 # A linha só é tocada inteira à vista, com esta folga das bordas da página (a barra do Chrome no alto, a do Android
 # embaixo).
 FOLGA_DA_BORDA = 60
@@ -1033,6 +1038,44 @@ def _descer_lendo(d, pausa, vistos, por_modulo, completos=frozenset()):
     return False
 
 
+def _mostrar_o_modulo_ao_caso(d, pausa, ordem):
+    """
+    O módulo que não bateu à vista para o caso da lista: a página sobe do fim até o botão dele e desce por ele, tela a
+    tela, até o botão do seguinte inteiro à vista (ou o fim da página), com cada tela anotada entre as ações do caso
+    (casos_robo.anotar_tela; os arrastos da lista não entram nelas). Só rola, nada é tocado, e o que falhar aqui não
+    muda a leitura. True quando o botão dele ficou à vista.
+    """
+    import casos_robo
+    try:
+        antes = None
+        for _ in range(VOLTAS_DA_LISTA):
+            xml = d.dump_hierarchy()
+            if any(modulo["ordem"] == ordem for modulo in modulos_na_tela(xml)):
+                break
+            retrato = _retrato(xml)
+            if retrato == antes:
+                return False
+            antes = retrato
+            _rolar(d, pausa, para_cima=True, xml=xml)
+        else:
+            return False
+        antes = None
+        for _ in range(TELAS_DO_MODULO_NO_CASO):
+            casos_robo.anotar_tela(d, f"lista: o módulo {ordem} à vista")
+            _alto, pe = _altura_util(xml)
+            retrato = _retrato(xml)
+            if retrato == antes or any(modulo["ordem"] == ordem + 1 and modulo["caixa"][3] <= pe
+                                       for modulo in modulos_na_tela(xml)):
+                break
+            antes = retrato
+            _rolar(d, pausa, xml=xml)
+            xml = d.dump_hierarchy()
+        return True
+    except Exception as e:
+        print(f"módulo à vista para o caso: não deu ({type(e).__name__})")
+        return False
+
+
 def ler_a_lista(d, pausa):
     """
     Na página do player, a lista do curso: os módulos (os botões do acordeão, com quantos conteúdos cada um tem) e os
@@ -1056,8 +1099,10 @@ def ler_a_lista(d, pausa):
         if not errados:
             break
         if descida + 1 == DESCIDAS_DA_LISTA:
-            # Lido de novo e ainda sem bater (aulas a menos, ou a mais, de outro módulo): a lista não vale.
+            # Lido de novo e ainda sem bater (aulas a menos, ou a mais, de outro módulo): a lista não vale, e o módulo
+            # fica à vista para o caso.
             ordem = errados[0]
+            _mostrar_o_modulo_ao_caso(d, pausa, ordem)
             return lida(), f"o módulo {ordem} com {len(por_modulo.get(ordem, []))} de " \
                            f"{vistos[ordem]['conteudos']} conteúdo(s) lido(s)"
         # O módulo que não bateu é lido do zero na descida seguinte, e só ele: o certo não é juntado de novo.

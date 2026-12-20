@@ -632,6 +632,38 @@ def test_o_modulo_com_aulas_a_mais_que_o_botao_diz_nao_vale():
     assert porque == "o módulo 2 com 6 de 5 conteúdo(s) lido(s)" and len(lista) == 12 + 6 + 28 + 23 + 14
 
 
+def test_a_lista_que_nao_bateu_deixa_o_modulo_a_vista_para_o_caso():
+    # 20/12/2026: o módulo 20 da formação antiga ficou com 9 de 10 em duas descidas, e o caso só tinha a tela do fim da
+    # página. Antes de desistir, a página volta ao módulo que não bateu e desce por ele, só rolando, com as telas no caso.
+    import casos_robo
+
+    class Contado(Plataforma):
+        def _pagina(self):
+            return [(c, caixa, t.replace("2 Módulo 2 6 conteúdo(s)", "2 Módulo 2 5 conteúdo(s)"), d, k, a)
+                    for c, caixa, t, d, k, a in super()._pagina()]
+    site = Contado(FORMACAO, varios=True)
+    d = casos_robo.com_historico(site)
+    _lista, porque = nova.ler_a_lista(d, lambda s: None)
+    assert porque == "o módulo 2 com 6 de 5 conteúdo(s) lido(s)"
+    acoes = list(d.acoes)
+    primeira = next(i for i, acao in enumerate(acoes) if acao["acao"] == "lista: o módulo 2 à vista")
+    # Do botão do módulo até o do seguinte, só telas anotadas no fim do caso: nenhum toque depois da descida.
+    anotadas = acoes[primeira:]
+    assert all(acao["acao"] == "lista: o módulo 2 à vista" and acao["ponto"] is None for acao in anotadas)
+    assert "2 Módulo 2 5 conteúdo(s)" in anotadas[0]["tela"]
+    assert "3 Módulo 3 28 conteúdo(s)" in anotadas[-1]["tela"]
+    assert all(f"Aula 2.{a}" in "".join(acao["tela"] for acao in anotadas) for a in range(1, 7))
+    assert len(anotadas) <= nova.TELAS_DO_MODULO_NO_CASO < casos_robo.ACOES_DO_CASO
+    assert site.modulos_tocados == [1, 2, 3, 4] and not site.proibidos
+
+
+def test_o_modulo_a_vista_para_o_caso_nao_muda_a_leitura_quando_falha():
+    class Caida:
+        def dump_hierarchy(self):
+            raise ConnectionError("a ligação caiu")
+    assert nova._mostrar_o_modulo_ao_caso(Caida(), lambda s: None, 2) is False
+
+
 def test_as_aulas_de_mesmo_nome_no_modulo_contam_duas():
     # 20/12/2026: o módulo 20 da formação antiga ficou com 9 de 10, com cada nome contado uma vez só por módulo.
     repetida = [("Módulo 1", [("Abertura", 60, nova.VIDEO)] + [(f"Aula {a}", 60, nova.VIDEO) for a in range(1, 5)]),
