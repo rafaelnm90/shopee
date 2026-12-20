@@ -88,11 +88,11 @@ def test_ida_e_volta_cifradas_so_com_o_editado_de_quem_espera(tmp_path, chave):
                           pronto_em=AGORA - timedelta(days=1, hours=1), agora=AGORA)
     edicao_claude.guardar("ia:2026-12-20", edicao_claude.VIDEO_DE_IA, _bruto(tmp_path, "b.mp4"), foto=b"foto",
                           dados={"nome": "Climatizador"}, pronto_em=AGORA, agora=AGORA)
-    texto = edicao_claude.cifrado()
+    texto = edicao_claude.cifrado(agora=AGORA)
     assert texto.startswith("gAAAAA") and "Climatizador" not in texto
-    # O Claude abre no scratchpad: do mais velho para o mais novo, só bruto, foto e dados.
-    nomes = edicao_claude.abrir(texto, chave.decode("ascii"), str(tmp_path / "aberto"))
-    assert nomes == ["ia_2026-12-19", "ia_2026-12-20"]
+    # O Claude abre no scratchpad: do mais velho para o mais novo, só bruto, foto e dados, e o número da exportação.
+    nomes, numero = edicao_claude.abrir(texto, chave.decode("ascii"), str(tmp_path / "aberto"))
+    assert nomes == ["ia_2026-12-19", "ia_2026-12-20"] and numero == "20261220-100000"
     assert sorted(os.listdir(tmp_path / "aberto" / "ia_2026-12-20")) == ["bruto.mp4", "dados.json", "foto.jpg"]
 
     editados = tmp_path / "editados_do_claude"
@@ -100,9 +100,9 @@ def test_ida_e_volta_cifradas_so_com_o_editado_de_quem_espera(tmp_path, chave):
     _video(editados / "ia_2026-12-20.mp4")
     _video(editados / "ia_2026-12-19.mp4", tamanho="640x360")   # deitado: não serve
     _video(editados / "ninguem_espera.mp4")
-    volta, _nomes = edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))
+    volta, _nomes, _avisos = edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))
     contagem = edicao_claude.receber(volta, agora=AGORA)
-    assert contagem == {"recebidos": 1, "recusados": 1, "sem_quem_espere": 1}
+    assert contagem == {"recebidos": 1, "recusados": 1, "sem_quem_espere": 1, "nao_deu": 0}
     assert edicao_claude.vez("ia:2026-12-20", AGORA) == edicao_claude.EDITADO
     assert edicao_claude.editado("ia:2026-12-20").endswith("ia_2026-12-20.mp4")
     assert edicao_claude.vez("ia:2026-12-19", AGORA) == edicao_claude.PASSOU_DO_PRAZO
@@ -167,7 +167,7 @@ def test_o_video_do_rafael_volta_deitado_e_espera_30_dias(tmp_path, chave, monke
     contagem = edicao_claude.receber(edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))[0],
                                      agora=AGORA)
     # O de IA cai na duração de 5 min (até 3) antes de chegar ao "não está em pé"; o do Rafael entra.
-    assert contagem == {"recebidos": 1, "recusados": 1, "sem_quem_espere": 0}
+    assert contagem == {"recebidos": 1, "recusados": 1, "sem_quem_espere": 0, "nao_deu": 0}
     assert edicao_claude.editado("rafael_1") and not edicao_claude.editado("ia:1")
     assert edicao_claude._maximo_do_editado(edicao_claude.VIDEO_DO_RAFAEL) < 50 * 1024 * 1024
     # Onze dias depois: a pasta dele (31 dias, com o editado junto) e a do vídeo de IA (11 dias, passa dos 3).
@@ -195,7 +195,11 @@ def test_linha_de_comando(tmp_path, chave, capsys, monkeypatch):
     ida.write_text(capsys.readouterr().out.strip())
     monkeypatch.setenv(registro_privado.VARIAVEL_CHAVE, chave.decode("ascii"))
     assert edicao_claude.main(["ler", str(ida), str(tmp_path / "abertos")]) == 0
-    assert "1 vídeo(s)" in capsys.readouterr().out
+    saida = capsys.readouterr().out
+    assert "1 vídeo(s)" in saida and "Exportação " in saida and "comecei" in saida
+    numero = saida.split("Exportação ")[1].split(":")[0]
+    assert edicao_claude.main(["comecei", numero]) == 0
+    assert capsys.readouterr().out.strip() == "Começados: 1 vídeo(s) da exportação."
     editados = tmp_path / "editados_do_claude"
     editados.mkdir()
     _video(editados / "ia_2026-12-20.mp4")
@@ -203,7 +207,8 @@ def test_linha_de_comando(tmp_path, chave, capsys, monkeypatch):
     assert edicao_claude.main(["cifrar", str(editados), str(volta)]) == 0
     assert "1 editado(s)" in capsys.readouterr().out
     assert edicao_claude.main(["receber", str(volta)]) == 0
-    assert capsys.readouterr().out.strip() == "Editados recebidos: 1; recusados: 0; sem quem espere: 0."
+    assert capsys.readouterr().out.strip() == ("Editados recebidos: 1; recusados: 0; sem quem espere: 0; o Claude não "
+                                               "pôde fazer: 0.")
     assert edicao_claude.main(["contar"]) == 0 and capsys.readouterr().out.strip() == "0"
     # Sem a chave no ambiente do Claude, nem lê nem cifra.
     monkeypatch.delenv(registro_privado.VARIAVEL_CHAVE)
@@ -226,7 +231,7 @@ def test_o_editado_de_verdade_passa_pelo_ffprobe(tmp_path, chave, monkeypatch):
                         f"color=c=0x3060a0:size={tamanho}:rate=10:duration=1", "-pix_fmt", "yuv420p",
                         str(editados / f"{nome}.mp4")], check=True)
     contagem = edicao_claude.receber(edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))[0])
-    assert contagem == {"recebidos": 1, "recusados": 1, "sem_quem_espere": 0}
+    assert contagem == {"recebidos": 1, "recusados": 1, "sem_quem_espere": 0, "nao_deu": 0}
 
 
 def _arquivo(caminho, conteudo, quando):
@@ -383,3 +388,78 @@ def test_o_video_guardado_chama_o_claude_so_com_a_espera_ligada(bm, monkeypatch,
     monkeypatch.setattr(edicao_claude, "LIGADA", False)
     assert edicao_claude.guardar("video_ia:2", edicao_claude.VIDEO_DE_IA, str(bruto))
     assert len(chamadas) == 1
+
+
+# --- O acompanhamento de quem mandou (P430 1) ---
+
+def test_o_comecei_marca_so_os_videos_da_exportacao_que_o_claude_abriu(tmp_path, chave):
+    edicao_claude.guardar("rafael_1", edicao_claude.VIDEO_DO_RAFAEL, _bruto(tmp_path, "a.mp4"), agora=AGORA)
+    texto = edicao_claude.cifrado(agora=AGORA)
+    _nomes, numero = edicao_claude.abrir(texto, chave.decode("ascii"), str(tmp_path / "aberto"))
+    # Um vídeo que chegou depois da exportação não entra no comecei dela.
+    edicao_claude.guardar("rafael_2", edicao_claude.VIDEO_DO_RAFAEL, _bruto(tmp_path, "b.mp4"),
+                          agora=AGORA + timedelta(minutes=1))
+    assert edicao_claude.comecado_em("rafael_1") is None
+    depois = AGORA + timedelta(minutes=5)
+    assert edicao_claude.comecar(numero, agora=depois) == 1
+    assert edicao_claude.comecado_em("rafael_1") == depois and edicao_claude.comecado_em("rafael_2") is None
+    # Aberto de novo (depois de parar no meio), a hora troca; o número que não serve não marca nada.
+    assert edicao_claude.comecar(numero, agora=depois + timedelta(hours=3)) == 1
+    assert edicao_claude.comecado_em("rafael_1") == depois + timedelta(hours=3)
+    assert edicao_claude.comecar("20261220-1000") == 0 and edicao_claude.comecar("../x") == 0
+    assert edicao_claude.comecar("20261220-090000") == 0
+    # O pacote seguinte tem os dois, com o número novo nos dados de cada um.
+    assert edicao_claude.pacote(agora=AGORA + timedelta(minutes=10))[1] == ["rafael_1", "rafael_2"]
+    assert edicao_claude.comecar("20261220-101000", agora=AGORA + timedelta(minutes=11)) == 2
+    assert edicao_claude.main(["comecei", "x"]) == 1
+
+
+def test_o_que_o_claude_nao_pode_fazer_volta_com_o_porque(tmp_path, chave):
+    for nome in ("rafael_1", "rafael_2"):
+        edicao_claude.guardar(nome, edicao_claude.VIDEO_DO_RAFAEL, _bruto(tmp_path, f"{nome}.mp4"), agora=AGORA)
+    editados = tmp_path / "editados_do_claude"
+    editados.mkdir()
+    _video(editados / "rafael_1.mp4")
+    (editados / "avisos.json").write_text(json.dumps({
+        "rafael_1": "a música pedida tem direitos autorais: usei uma grátis",
+        "rafael_2": "o pedido é para pôr o logo de uma marca, e isso eu não faço",
+        "ninguem_espera": "x", "../fora": "y"}), encoding="utf-8")
+    volta, nomes, avisos = edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))
+    assert nomes == ["rafael_1"] and avisos == ["ninguem_espera", "rafael_1", "rafael_2"]
+    contagem = edicao_claude.receber(volta, agora=AGORA)
+    assert contagem == {"recebidos": 1, "recusados": 0, "sem_quem_espere": 0, "nao_deu": 1}
+    # Com o editado, o aviso vai com ele; sem o editado, o pedido acaba com o porquê.
+    assert edicao_claude.editado("rafael_1") and edicao_claude.nao_deu("rafael_1") == ""
+    assert edicao_claude.aviso_do_claude("rafael_1") == "a música pedida tem direitos autorais: usei uma grátis"
+    assert edicao_claude.nao_deu("rafael_2") == "o pedido é para pôr o logo de uma marca, e isso eu não faço"
+    assert not edicao_claude.editado("rafael_2")
+    # O texto nunca vai ao registro: só o rótulo fixo e o tipo.
+    import db
+    with db.conexao() as conexao:
+        linhas = [tuple(linha) for linha in conexao.execute(
+            "SELECT processo, resultado, detalhe FROM registro_processos").fetchall()]
+    assert ("edição do Claude: volta", edicao_claude.NAO_DEU, "video_do_rafael") in linhas
+    assert all("marca" not in str(linha) and "música" not in str(linha) for linha in linhas)
+
+
+def test_o_video_de_ia_do_robo_nao_acaba_pelo_aviso_e_segue_com_o_prazo(tmp_path, chave):
+    edicao_claude.guardar("ia:2026-12-20", edicao_claude.VIDEO_DE_IA, _bruto(tmp_path), pronto_em=AGORA, agora=AGORA)
+    editados = tmp_path / "volta"
+    editados.mkdir()
+    (editados / "avisos.json").write_text(json.dumps({"ia_2026-12-20": "não deu"}), encoding="utf-8")
+    contagem = edicao_claude.receber(edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))[0])
+    assert contagem["nao_deu"] == 0 and edicao_claude.nao_deu("ia:2026-12-20") == ""
+    assert edicao_claude.vez("ia:2026-12-20", AGORA) == edicao_claude.ESPERANDO
+
+
+def test_so_o_aviso_sem_editado_tambem_sobe_cifrado(tmp_path, chave, capsys, monkeypatch):
+    import registro_privado
+    pasta = tmp_path / "so_aviso"
+    pasta.mkdir()
+    (pasta / "avisos.json").write_text(json.dumps({"rafael_1": "não deu"}), encoding="utf-8")
+    monkeypatch.setenv(registro_privado.VARIAVEL_CHAVE, chave.decode("ascii"))
+    assert edicao_claude.main(["cifrar", str(pasta), str(tmp_path / "volta.cifrado")]) == 0
+    assert "0 editado(s) e 1 aviso(s)" in capsys.readouterr().out
+    vazia = tmp_path / "vazia"
+    vazia.mkdir()
+    assert edicao_claude.main(["cifrar", str(vazia), str(tmp_path / "nada.cifrado")]) == 1
