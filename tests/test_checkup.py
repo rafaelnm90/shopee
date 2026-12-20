@@ -1070,7 +1070,7 @@ def test_captura_por_grupo_de_origem_mostra_quem_parou_pela_posicao():
     assert c["Espião"] == {"origens": 3, "com_video": 1, "sem_video": [2, 3], "pararam": [2], "pararam_todo_dia": [],
                            "por_dia": (1, 1, 0), "ultima_dos_que_pararam": None, "anotacao_desde": None,
                            "sem_link_dos_que_pararam": {2: 0}, "conversas_dos_que_pararam": None,
-                           "conversas_em": None}
+                           "conversas_em": None, "porque_parou": {}}
     assert c["Espelhador"]["sem_video"] == [1] and c["Espelhador"]["pararam"] == []
 
     def pontos():
@@ -1168,6 +1168,45 @@ def test_grupo_que_parou_mostra_o_que_as_conversas_da_conta_dizem_dele():
     c = checkup.captura_por_origem(AGORA)["Espião"]
     assert c["conversas_dos_que_pararam"] is None
     assert checkup._ultimas_dos_que_pararam(c, AGORA).startswith("nº 1 há 27 h (0 vídeo(s) sem link em 24 h) | ")
+
+
+def test_grupo_que_parou_com_o_porque_a_vista_nao_vira_ponto_de_atencao():
+    # Checkup de 19/12/2026: o nº 11 e o nº 15 do Espião voltavam como ponto de atenção, e a causa era sempre do grupo:
+    # o nº 15 mandou mensagem há 1 h, sem vídeo, e o nº 11 ficou quieto (as conversas da conta, também há 34 h). Esses
+    # ficam na linha do sistema, com o porquê; o grupo cuja mensagem mais nova não chegou ao robô, o que saiu das
+    # conversas e o que não tem a anotação continuam como ponto de atenção.
+    import registro_processos as rp
+
+    def hora(horas):
+        return (AGORA - timedelta(hours=horas)).strftime("%Y-%m-%d %H:%M:%S")
+    grupos = ["@semvideo", "@quieto", "@perdido", "@saiu", "@semnota", "@manda"]
+    db.salvar_config("alvos_espiao", {"alvos": grupos})
+    for origem in grupos[:5]:
+        for horas in (30, 54):
+            rp.registrar("espiao", "vídeo com link no grupo vigiado", "visto", origem=origem,
+                         agora=AGORA - timedelta(hours=horas))
+    rp.registrar("espiao", "vídeo com link no grupo vigiado", "visto", origem="@manda",
+                 agora=AGORA - timedelta(hours=2))
+    db.salvar_config(checkup.CHAVE_DAS_ULTIMAS_MENSAGENS, {
+        "desde": hora(100),
+        "espiao": {rp.apelido("@semvideo"): hora(1), rp.apelido("@quieto"): hora(34),
+                   rp.apelido("@perdido"): hora(34), rp.apelido("@saiu"): hora(34)},
+        checkup.PELAS_CONVERSAS: {"em": hora(5), "espiao": {
+            rp.apelido("@semvideo"): hora(6), rp.apelido("@quieto"): hora(34),
+            rp.apelido("@perdido"): hora(8), rp.apelido("@saiu"): None}}})
+    c = checkup.captura_por_origem(AGORA)
+    assert c["Espião"]["pararam_todo_dia"] == [1, 2, 3, 4, 5]
+    assert c["Espião"]["porque_parou"] == {1: checkup.SEM_VIDEO, 2: checkup.QUIETO}
+    assert checkup._os_de_todo_dia(c["Espião"]) == "nº 1 sem vídeo, nº 2 quieto, nº 3, nº 4, nº 5"
+    pontos = checkup.pontos_de_atencao([], {}, {}, {"ativo": False, "vencidos": 0, "salvos": 0, "ruins": []},
+                                       {}, ("x", 1.0, 1), AGORA, {}, {}, None, c, None)
+    assert pontos == ["Espião: pararam de mandar vídeo (mandavam todo dia nos 2 dias antes): nº 3, nº 4, nº 5 da "
+                      "lista do painel"]
+
+    # Sem nenhum outro grupo do sistema mandando vídeo, a mensagem recente não explica: a captura pode ter parado.
+    db.salvar_config("alvos_espiao", {"alvos": grupos[:5]})
+    c = checkup.captura_por_origem(AGORA)
+    assert c["Espião"]["com_video"] == 0 and c["Espião"]["porque_parou"] == {2: checkup.QUIETO}
 
 
 def test_parceiros_produto_repetido_entre_parceiros_e_com_a_conta_principal():
@@ -1833,11 +1872,27 @@ def test_rota_do_espelhador_sem_permissao_no_destino_espera_o_rafael():
     # Uma linha de erro do motor_userbot que não é da rota: o ponto do log volta a contar.
     com_outro = ["motor_userbot_bot: 4 linha(s) de erro no log (mais comum: motor_userbot.py:743, 3x)"]
     assert checkup.separar_o_que_espera_o_rafael(com_outro, checkup.processos_do_dia(AGORA))[0] == com_outro
+    # Checkup de 19/12/2026: a recusa que pausou a rota (P384 1) descarta o vídeo sem a falha do envio, e a linha de
+    # erro do log dela fica: 4 linhas para 3 falhas e 1 pausa também são só da rota.
+    registro_processos.registrar("espelhador", checkup.PROCESSO_DA_ROTA_SEM_PERMISSAO, checkup.PAUSOU_A_ROTA,
+                                 "ChatWriteForbiddenError", agora=AGORA)
+    com_a_pausa = ["motor_userbot_bot: 4 linha(s) de erro no log (mais comum: motor_userbot.py:859, 4x)"]
+    ficam, esperando = checkup.separar_o_que_espera_o_rafael(com_a_pausa, checkup.processos_do_dia(AGORA))
+    assert ficam == [] and [p for p, _o in esperando] == com_a_pausa
+    assert checkup.separar_o_que_espera_o_rafael(pontos[1:2], checkup.processos_do_dia(AGORA))[0] == pontos[1:2]
     # Outra falha no envio (não a permissão): nada sai dos pontos de atenção.
     registro_processos.registrar("espelhador", "envio da rota", "falhou, tenta de novo", "FloodWaitError em enviar",
                                  ok=False, agora=AGORA)
     ficam, esperando = checkup.separar_o_que_espera_o_rafael(pontos, checkup.processos_do_dia(AGORA))
     assert ficam == pontos and esperando == []
+
+
+def test_os_textos_da_pausa_da_rota_sao_os_do_motor_userbot():
+    # O checkup reconhece a pausa da rota sem permissão pelos textos que o motor_userbot anota no registro.
+    import inspect
+    import motor_userbot
+    assert motor_userbot.PROCESSO_DA_ROTA_SEM_PERMISSAO == checkup.PROCESSO_DA_ROTA_SEM_PERMISSAO
+    assert f'"{checkup.PAUSOU_A_ROTA}"' in inspect.getsource(motor_userbot.anotar_recusa_no_destino)
 
 
 def test_vendas_dos_posts_do_robo_contam_os_produtos_da_sacolinha_de_cada_post():
