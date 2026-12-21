@@ -108,12 +108,21 @@ MAXIMO_DO_EDITADO_DO_RAFAEL = 49 * 1024 * 1024
 DURACAO_MAXIMA_DO_RAFAEL = 600.0
 DIAS_DO_RAFAEL = 30
 
-# Os tipos de vídeo que esperam o Claude: o vídeo de IA do dia do robô (P420 1), o teste do caminho (P424 1) e o vídeo
-# mandado ao bot, pelo Rafael (P428 1) ou por um amigo no grupo dos amigos (P429 3).
+# Os tipos de vídeo que esperam o Claude: o vídeo de IA do dia do robô (P420 1), o teste do caminho (P424 1), o vídeo
+# mandado ao bot, pelo Rafael (P428 1) ou por um amigo no grupo dos amigos (P429 3), e o vídeo da fonte do modo
+# assistente e do Quero um vídeo 🎬 do grupo dos amigos (P434 1: espera_do_claude).
 VIDEO_DE_IA = "video_ia"
 TESTE = "teste"
 VIDEO_DO_RAFAEL = "video_do_rafael"
-TIPOS = (VIDEO_DE_IA, TESTE, VIDEO_DO_RAFAEL)
+VIDEO_DA_FONTE = "video_da_fonte"
+TIPOS = (VIDEO_DE_IA, TESTE, VIDEO_DO_RAFAEL, VIDEO_DA_FONTE)
+# A skill em todas as edições (P434 1): o vídeo da fonte espera o Claude só enquanto ele pode editar. Sem o Claude
+# abrir o pacote em ESPERA_SEM_COMECAR, ou sem o editado ESPERA_DEPOIS_DO_COMECO depois de aberto (os tempos dos
+# avisos da P430 1), ou com o porquê de não dar (nao_deu), o vídeo vai com a edição normal do robô. Decisão do Rafael:
+# DECISOES.md, Trabalho com o Claude.
+TODAS_AS_EDICOES = True
+ESPERA_SEM_COMECAR = timedelta(minutes=30)
+ESPERA_DEPOIS_DO_COMECO = timedelta(hours=2)
 
 # A vez do vídeo (vez): o editado chegou, ainda espera, passou do prazo ou não está no caminho. E, no rascunho, o
 # vídeo que o Rafael pediu agora no De IA ✨ antes de o editado voltar, e o corpo do Claude que não saiu na edição.
@@ -335,16 +344,41 @@ def vez(ident, agora=None):
     """
     A vez do vídeo no caminho do Claude: EDITADO (o editado voltou), ESPERANDO (dentro do prazo), PASSOU_DO_PRAZO
     (ESPERA_MAXIMA depois de pronto, sem o editado: vai com a edição de hoje, P422 1) ou FORA_DO_CAMINHO (não foi
-    guardado para o Claude).
+    guardado para o Claude). O vídeo da fonte (P434 1) passa do prazo ESPERA_SEM_COMECAR depois de pronto sem o Claude
+    abrir o pacote, ESPERA_DEPOIS_DO_COMECO depois de aberto sem o editado, ou com o porquê de não dar (nao_deu).
     """
     if editado(ident):
         return EDITADO
     if not guardado(ident):
         return FORA_DO_CAMINHO
-    pronto = _momento(_ler_dados(_pasta(ident)).get("pronto_em"))
-    if pronto is None or _agora(agora) - pronto >= ESPERA_MAXIMA:
+    dados = _ler_dados(_pasta(ident))
+    pronto = _momento(dados.get("pronto_em"))
+    if pronto is None:
+        return PASSOU_DO_PRAZO
+    if dados.get("tipo") == VIDEO_DA_FONTE:
+        comecado = _momento(dados.get("comecado_em"))
+        if dados.get("nao_deu"):
+            return PASSOU_DO_PRAZO
+        if comecado is not None:
+            return PASSOU_DO_PRAZO if _agora(agora) - comecado >= ESPERA_DEPOIS_DO_COMECO else ESPERANDO
+        return PASSOU_DO_PRAZO if _agora(agora) - pronto >= ESPERA_SEM_COMECAR else ESPERANDO
+    if _agora(agora) - pronto >= ESPERA_MAXIMA:
         return PASSOU_DO_PRAZO
     return ESPERANDO
+
+
+def bruto(ident):
+    """O vídeo como veio, guardado para o Claude ("" sem ele): a edição de por cima do corpo vê o original."""
+    pasta = _pasta(ident)
+    caminho = os.path.join(pasta, "bruto.mp4") if pasta else ""
+    return caminho if caminho and os.path.isfile(caminho) else ""
+
+
+def foto(ident):
+    """A foto do anúncio guardada com o vídeo ("" sem ela)."""
+    pasta = _pasta(ident)
+    caminho = os.path.join(pasta, "foto.jpg") if pasta else ""
+    return caminho if caminho and os.path.isfile(caminho) else ""
 
 
 def largar(ident):

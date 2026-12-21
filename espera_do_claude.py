@@ -1,0 +1,205 @@
+"""
+A skill em todas as edições (P434 1): o vídeo do modo assistente e o do Quero um vídeo 🎬 do grupo dos amigos esperam a
+edição do Claude com a skill de edição do curso, como o vídeo de IA do robô (edicao_claude), e vão com a edição normal
+do robô quando o Claude não pode editar.
+
+O assistente prepara o vídeo como sempre (a escolha, a edição normal, os textos, os links e o comentário) e, no lugar
+de mandar, deixa o envio aqui (esperar): a edição normal fica de reserva na pasta do envio, o vídeo como veio vai ao
+caminho do Claude (edicao_claude.guardar, o tipo VIDEO_DA_FONTE, com a vez da narração e a frase do começo que a
+edição normal tirou, para as medições da P355 1 e da P390 1 seguirem iguais) e o envio fica no banco (a chave
+CHAVE), com o que vai na mensagem. A tarefa de cada minuto (tarefa) olha a vez de cada envio (edicao_claude.vez): com
+o editado do Claude, põe por cima dele a capa, a seta, a miniatura e a chamada do fim que a edição normal fez
+(edicao_video.refazer_para_postar, sem perguntar de novo à IA) e manda; sem o Claude (30 min sem abrir o pacote, 2 h
+depois de aberto sem o editado, ou o porquê de não dar), manda a edição normal. Mandado, o envio sai do banco e do
+disco, e o vídeo sai do caminho do Claude.
+
+Só espera quem pode ser chamado na hora (a chave da chamada da P426 1): sem ela, o Claude não acorda, e o vídeo vai
+com a edição normal, como antes. A bebida alcoólica, com a capa dos avisos (P43), também vai com a edição normal.
+
+Quem usa: o assistente_shopee_video (esperar, pode_esperar) e o bot_mestre (configurar_dependencias, a tarefa de cada
+minuto). Os nomes, os links e os textos ficam só no banco e no disco do servidor; o registro anota só rótulos.
+"""
+import asyncio
+import logging
+import os
+import shutil
+from datetime import datetime, timedelta
+
+import db
+import edicao_claude
+import registro_processos
+from fuso import fuso_horario
+
+logger = logging.getLogger(__name__)
+
+# Os envios que esperam o Claude, no banco: {ident: {"tipo", "video_id", "criado_em", ...}}.
+CHAVE = "espera_do_claude"
+# A edição normal de reserva de cada envio, fora do repositório.
+PASTA = os.path.expanduser("~/shopee_video/esperando_o_claude")
+RESERVA = "normal.mp4"
+EDITADO = "com_o_claude.mp4"
+# O envio que fica mais que isto (a tarefa parada, o caminho do Claude perdido) vai com a edição normal.
+ESPERA_MAXIMA = timedelta(hours=6)
+
+# Quem pediu: o Rafael (o privado, com o Postei ✅, e o grupo, no pedido dele lá) ou um amigo do grupo.
+DO_RAFAEL = "rafael"
+DO_AMIGO = "amigo"
+
+# O registro, só com rótulos fixos (o checkup conta).
+REGISTRO = "shopee_video"
+PROCESSO = "edição do Claude: envio"
+ESPERANDO = "esperando o Claude"
+COM_O_CLAUDE = "com a edição do Claude"
+COM_A_NORMAL = "com a edição normal"
+NAO_SAIU = "não saiu"
+SEM_ESPERAR = "não esperou"
+
+bot_instance = None
+ADMIN_ID = None
+
+
+def configurar_dependencias(bot, scheduler, admin_id):
+    """O bot e o Rafael para as mensagens, e a tarefa de cada minuto (a entrega de cada envio)."""
+    global bot_instance, ADMIN_ID
+    bot_instance, ADMIN_ID = bot, admin_id
+    scheduler.add_job(tarefa, "interval", minutes=1, id="espera_do_claude", replace_existing=True, max_instances=1,
+                      coalesce=True)
+
+
+def _agora(agora=None):
+    return agora or datetime.now(fuso_horario)
+
+
+def pode_esperar():
+    """O vídeo pode esperar o Claude? Só com a skill em todas as edições ligada e a chamada na hora pronta (P426 1)."""
+    return bool(edicao_claude.LIGADA and edicao_claude.TODAS_AS_EDICOES and edicao_claude._chave_da_chamada())
+
+
+def ler():
+    """Os envios que esperam o Claude ({ident: envio})."""
+    valor = db.ler_config(CHAVE, {}) or {}
+    return valor if isinstance(valor, dict) else {}
+
+
+def _pasta(ident):
+    nome = edicao_claude.nome_da_pasta(ident)
+    return os.path.join(PASTA, nome) if nome else ""
+
+
+def ident_do(video_id):
+    """O nome do envio no caminho do Claude, pelo id do vídeo da fonte (o mesmo vídeo nunca vai duas vezes, P307)."""
+    return edicao_claude.nome_da_pasta(f"fonte_{video_id}")
+
+
+def esperar(envio, bruto, normal, foto=None, dados=None, agora=None):
+    """
+    Deixa o envio esperando o Claude: a edição normal (normal) de reserva na pasta do envio, o vídeo como veio (bruto)
+    e a foto do anúncio no caminho do Claude, com os dados da edição (dados: a vez da narração, a frase do começo, o
+    nome do produto), e o envio no banco (envio: "tipo", "video_id" e o que a mensagem leva). True quando ficou
+    esperando; False quando não deu (o vídeo vai com a edição normal, como antes).
+    """
+    ident = ident_do(envio.get("video_id"))
+    pasta = _pasta(ident)
+    if not ident or not pasta or not normal or not os.path.isfile(normal):
+        return False
+    try:
+        os.makedirs(pasta, exist_ok=True)
+        shutil.copyfile(normal, os.path.join(pasta, RESERVA))
+    except OSError as e:
+        logger.warning(f"⚠️ [Edição do Claude] A edição normal não ficou de reserva: {type(e).__name__}")
+        shutil.rmtree(pasta, ignore_errors=True)
+        return False
+    if not edicao_claude.guardar(ident, edicao_claude.VIDEO_DA_FONTE, bruto, foto,
+                                 dict(dados or {}, quem=envio.get("tipo")), agora=agora):
+        shutil.rmtree(pasta, ignore_errors=True)
+        registro_processos.registrar(REGISTRO, PROCESSO, SEM_ESPERAR, "o vídeo não foi guardado", ok=False,
+                                     agora=agora)
+        return False
+    registro = dict(envio, ident=ident, criado_em=_agora(agora).isoformat())
+    db.atualizar_config(CHAVE, lambda valor: valor.update({ident: registro}))
+    registro_processos.registrar(REGISTRO, PROCESSO, ESPERANDO, envio.get("tipo", ""), ok=True, agora=agora)
+    return True
+
+
+def _tirar(ident):
+    """O envio sai do banco e do disco, e o vídeo sai do caminho do Claude."""
+    db.atualizar_config(CHAVE, lambda valor: valor.pop(ident, None))
+    pasta = _pasta(ident)
+    if pasta:
+        shutil.rmtree(pasta, ignore_errors=True)
+    edicao_claude.largar(ident)
+
+
+def _com_o_claude(ident, envio):
+    """
+    O vídeo com a edição do Claude por baixo e, por cima, a capa, a seta, a miniatura e a chamada do fim da edição
+    normal, sem perguntar de novo à IA (o que ela guardou, "refazer"). "" quando não saiu: vai a edição normal.
+    """
+    import edicao_video
+    corpo, foto = edicao_claude.editado(ident), edicao_claude.foto(ident)
+    guardado = envio.get("refazer")
+    if not corpo or not foto or not guardado:
+        return ""
+    destino = os.path.join(_pasta(ident), EDITADO)
+    # O corpo do Claude já tem o som dele (a fala, a música ou a narração): a música da edição normal não vai.
+    guardado = dict(guardado, da_skill=True, musica="")
+    with open(foto, "rb") as arquivo:
+        imagem = arquivo.read()
+    try:
+        motivo, _como = edicao_video.refazer_para_postar(corpo, imagem, destino, guardado)
+    except Exception as e:
+        motivo = f"erro ({type(e).__name__})"
+    if motivo or not os.path.isfile(destino):
+        logger.warning("⚠️ [Edição do Claude] O editado não saiu com a capa e a seta: vai a edição normal.")
+        edicao_claude.anotar_o_corpo_sem_a_edicao()
+        return ""
+    return destino
+
+
+async def _entregar(ident, envio, vez, agora=None):
+    """Manda o envio, com a edição do Claude ou a normal, e o tira da espera. Devolve o rótulo do que foi."""
+    import assistente_shopee_video as assistente
+    arquivo = await asyncio.to_thread(_com_o_claude, ident, envio) if vez == edicao_claude.EDITADO else ""
+    como = COM_O_CLAUDE if arquivo else COM_A_NORMAL
+    arquivo = arquivo or os.path.join(_pasta(ident), RESERVA)
+    if not os.path.isfile(arquivo):
+        _tirar(ident)
+        registro_processos.registrar(REGISTRO, PROCESSO, NAO_SAIU, "sem a edição normal de reserva", ok=False,
+                                     agora=agora)
+        return NAO_SAIU
+    try:
+        await assistente.entregar_o_envio(bot_instance, ADMIN_ID, envio, arquivo, agora=agora)
+    except Exception as e:
+        logger.warning(f"⚠️ [Edição do Claude] O envio não saiu: {type(e).__name__}")
+        registro_processos.registrar(REGISTRO, PROCESSO, NAO_SAIU, type(e).__name__, ok=False, agora=agora)
+        envio["falhas"] = int(envio.get("falhas") or 0) + 1
+        if envio["falhas"] >= 3:
+            _tirar(ident)
+        else:
+            db.atualizar_config(CHAVE, lambda valor: valor.update({ident: envio}) if ident in valor else None)
+        return NAO_SAIU
+    _tirar(ident)
+    registro_processos.registrar(REGISTRO, PROCESSO, como, envio.get("tipo", ""), ok=True, agora=agora)
+    return como
+
+
+async def tarefa(agora=None):
+    """
+    A volta de cada minuto: cada envio com o editado do Claude, ou sem o Claude a tempo, é mandado; o que ainda está no
+    prazo espera. Devolve {o que foi: quantos}.
+    """
+    feitos = {}
+    for ident, envio in list(ler().items()):
+        try:
+            vez = edicao_claude.vez(ident, agora)
+            criado = datetime.fromisoformat(envio.get("criado_em") or "")
+            if criado.tzinfo is None:
+                criado = criado.replace(tzinfo=fuso_horario)
+            velho = _agora(agora) - criado >= ESPERA_MAXIMA
+        except (TypeError, ValueError):
+            vez, velho = edicao_claude.PASSOU_DO_PRAZO, True
+        if vez == edicao_claude.ESPERANDO and not velho:
+            continue
+        resultado = await _entregar(ident, envio, vez, agora)
+        feitos[resultado] = feitos.get(resultado, 0) + 1
+    return feitos
