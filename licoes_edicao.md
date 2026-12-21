@@ -320,8 +320,9 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     robô achou lugar. Na rasteirinha de 8,4 s, a narração passaria da entrada dela. O vídeo foi a 0,88 da velocidade
     (9,6 s), a chamada passou para 6,7 s e a última legenda acabou em 6,27 s. A última frase ("toca no produto") ficou
     sem legenda: a seta e a chamada do robô já dizem isso. **Regra:** calcular a entrada da chamada (2/3 da duração
-    mais 0,3 s) e acabar a última legenda uns 0,3 s antes. A manchete vai de 1,5 s em diante, porque a capa cobre o
-    começo, e a frase dela é a `frase_do_comeco` do `dados.json`, a da medição da P390 1.
+    mais 0,3 s) e acabar a última legenda uns 0,3 s antes. ~~A manchete vai de 1,5 s em diante, porque a capa cobre o
+    começo~~ (errado: a capa vem antes do vídeo, e a legenda segue com a chamada na tela; lição 47), e a frase dela é
+    a `frase_do_comeco` do `dados.json`, a da medição da P390 1.
 37. **O vídeo tinha a trilha de som, mas muda.** O bruto da rasteirinha trazia uma trilha de som em -70 LUFS:
     silêncio. **Regra:** medir o volume antes de decidir. Trilha abaixo de -60 LUFS é vídeo sem som: a narração (pela
     vez do `dados.json`, a `narracao`) e a música de fundo.
@@ -367,8 +368,22 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     assistente chegou enquanto a suíte de testes rodava 6 min no primeiro plano; com o molde, a edição levou uns 7 min
     (o plano, os quadros de prova, o vídeo em 32 s e o som) e o vídeo voltou ao servidor 13 min depois do aviso.
     **Regra:** nos turnos com vídeos para chegar, a suíte de testes e outros comandos longos rodam em segundo plano,
-    com as notificações lidas no meio; no vídeo do modo assistente, a chamada do robô entra aos 2/3 da duração mais
-    0,3 s, e a legenda acaba antes dela (lição 36), mesmo com a fala até o fim.
+    com as notificações lidas no meio; ~~no vídeo do modo assistente, a chamada do robô entra aos 2/3 da duração mais
+    0,3 s, e a legenda acaba antes dela (lição 36), mesmo com a fala até o fim~~ (corrigido pela lição 47).
+
+47. **A legenda ficou comida pela miniatura e pegou só parte da fala.** No protetor solar de 21/12 (o Dinâmico, que
+    o Rafael mostrou às 15:43), o alto das letras ficou a uns 27% da altura, colado na miniatura do robô (que vai até
+    uns 26%, com a moldura), e o fim da linha parecia comido por ela. E a legenda pegou só o meio da fala: a capa do
+    robô não cobre o começo do vídeo da skill, ela vem antes dele (o vídeo final tem 1,5 s a mais), e o "esse aqui é
+    o melhor protetor solar..." do começo passou sem legenda, com a manchete no lugar dela; a fala depois da entrada
+    da chamada ("como ele é super fluido...") também ficou sem legenda. O cortador de filme do mesmo dia saiu com o
+    mesmo começo. **Regra:** (1) o 0 s do vídeo da skill é o 1,5 s do vídeo final, e toda a fala, do 0 s ao fim,
+    ganha legenda, também com a chamada do robô na tela; (2) a faixa de cima, até uns 26% (a miniatura à direita e a
+    caixa da chamada à esquerda, de 12% a 23%), é do robô: o alto das letras fica abaixo de 555 px no vídeo de 1920
+    (uns 60 px abaixo da miniatura); (3) a manchete e a legenda aparecem juntas, cada uma na sua faixa (a manchete
+    de 29% a 38%, a legenda logo abaixo, até uns 50% no lado da seta e até 66% no outro), nunca uma no lugar da
+    outra; (4) a chamada entra aos 2/3 do vídeo final mais 0,3 s, que no tempo da skill é 2/3 da duração dela menos
+    0,2 s, sempre no alto, onde a legenda não vai.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
