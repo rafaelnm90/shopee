@@ -166,6 +166,9 @@ Estilos já usados (o próximo vídeo usa outro):
 - 21/12, Quero um vídeo do Rafael (a rasteirinha): boutique delicada, nas cores das caixas rosa do vídeo, o cartão
   creme com borda rosa e a letra ameixa (a Inter ExtraBold), e a manchete e a palavra forte na serifa itálica rosa
   (a Playfair Display, OFL).
+- 21/12, a mesma rasteirinha na zoeira (só a amostra na conversa, para o Rafael comparar): o meme de internet, a
+  Anton branca com contorno preto, o zoom em 3 degraus no laço no tan tan taaan, os emojis do Google (os olhos, o
+  apaixonado e a unha) e a caixa registradora no fim, com a música divertida.
 
 Vozes do Google já usadas (a de cada vídeo é sorteada entre as 30, sem padrão, tirando só a do vídeo anterior,
 pedido de 20/12):
