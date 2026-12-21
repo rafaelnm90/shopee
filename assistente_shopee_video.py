@@ -51,6 +51,7 @@ import api_gemini
 import api_shopee
 import apelacoes_shopee_video as apelacoes
 import db
+import escolhas_da_edicao
 import espera_do_claude as espera
 import legendas
 import narracao_shopee_video as narracao
@@ -1526,7 +1527,7 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
         # O vídeo vai na hora, com a edição do robô, e a do Claude fica esperando para ir depois, como a 2ª versão, em
         # resposta ao mesmo pedido (P438 1: espera_do_claude.SEGUNDA_VERSAO).
         envio = {"tipo": espera.DO_AMIGO, "video_id": video["id"], "amigo": dict(amigo), "tom": amigo.get("tom") or "",
-                 espera.SEGUNDA_VERSAO: True}
+                 "escolhas": dict(amigo.get("escolhas") or {}), espera.SEGUNDA_VERSAO: True}
         segunda = await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=False)
         try:
             await _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=segunda)
@@ -1552,7 +1553,7 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
             logger.warning(f"⚠️ [Grupo dos Amigos] Os passos do vídeo do Rafael no grupo não saíram: {type(e).__name__}")
     envio = {"tipo": espera.DO_RAFAEL, "video_id": video["id"], "passos": passos,
              "no_grupo": dict(no_grupo) if no_grupo and passos_do_grupo else None, "passos_do_grupo": passos_do_grupo,
-             "tom": (no_grupo or {}).get("tom") or "",
+             "tom": (no_grupo or {}).get("tom") or "", "escolhas": dict((no_grupo or {}).get("escolhas") or {}),
              "registro": {"cobrindo": bool(cobrindo), "item": item, "assinatura": assinatura,
                           "em_uso": marca_do_em_uso(textos)}}
     if await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=True):
@@ -1624,6 +1625,9 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
     if envio.get("tom"):
         # O tom escolhido no grupo dos amigos (pedido do Rafael de 20/12/2026, 22:3x): o Claude edita nele.
         dados["tom"] = envio["tom"]
+    if envio.get("escolhas"):
+        # As escolhas do painel do grupo dos amigos (P440 1): valem só na edição do Claude.
+        dados["escolhas"] = escolhas_da_edicao.para_o_claude(envio["escolhas"])
     if envio.get(espera.SEGUNDA_VERSAO):
         # O amigo já tem o vídeo com a edição do robô: a do Claude vai como a 2ª versão (P438 1).
         dados[espera.SEGUNDA_VERSAO] = True

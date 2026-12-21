@@ -1,0 +1,123 @@
+"""
+O painel de escolhas da edição no grupo dos amigos (P440 1, pedido do Rafael de 21/12/2026).
+
+Antes do Editar, quem pediu escolhe nos botões como a edição do Claude sai: a legenda da fala, a narração por voz de
+IA, a música de fundo, a fala original (manter ou cortar), o atalho do áudio novo (corta a fala original e liga a
+música e a narração num toque só) e o estilo (os tons do edicao_claude: Normal, Zoeira, Dinâmico, Pack de memes só
+liberado e Aleatório). O painel começa com a legenda, a música e a fala original ligadas, sem a narração e no
+Aleatório. As escolhas vão ao Claude no dados.json do vídeo ("escolhas", por para_o_claude) e valem só na edição
+dele: a edição normal, que vai na hora no Quero um vídeo 🎬, segue como sempre.
+
+Usado pelo amigos_shopee_video (o Quero um vídeo 🎬) e pelo editor_pelo_bot (o vídeo solto no grupo): cada um guarda
+as escolhas do pedido e monta o teclado por aqui, com o callback_data dele.
+"""
+import edicao_claude
+
+# A P440 1, de 21/12/2026. Decisão do Rafael: DECISOES.md, Trabalho com o Claude
+LEGENDA, NARRACAO, MUSICA, FALA = "legenda", "narracao", "musica", "fala"
+TOM = "tom"
+AUDIO_NOVO = "novo"
+EDITAR = "ok"
+# O estilo no botão vem como "tom-<tom>", como nos botões de tom de antes.
+PREFIXO_DO_TOM = "tom-"
+ALTERNAVEIS = (LEGENDA, NARRACAO, MUSICA, FALA)
+PADRAO = {LEGENDA: True, NARRACAO: False, MUSICA: True, FALA: True, TOM: edicao_claude.TOM_ALEATORIO}
+
+# O rótulo de cada escolha ligada e desligada; FALA ligada é manter a fala original.
+ROTULOS = {LEGENDA: ("💬 Legenda: Sim ✅", "💬 Legenda: Não ❌"),
+           NARRACAO: ("🗣️ Narração: Sim ✅", "🗣️ Narração: Não"),
+           MUSICA: ("🎵 Música: Sim ✅", "🎵 Música: Não ❌"),
+           FALA: ("🎙️ Fala original: Manter ✅", "✂️ Fala original: Cortar")}
+BOTAO_AUDIO_NOVO = "🔄 Áudio novo: só música + narração de IA"
+BOTAO_EDITAR = "✂️ Editar assim"
+MARCA = "✅ "
+COMO_MUDAR = "Toque nos botões para mudar. Quando estiver do seu jeito, toque em <b>Editar assim ✂️</b>."
+
+
+def normalizar(escolhas):
+    """As escolhas guardadas num pedido, com o padrão no que falta e o tom que não existe trocado pelo Aleatório."""
+    feitas = dict(PADRAO)
+    for chave in ALTERNAVEIS:
+        if isinstance((escolhas or {}).get(chave), bool):
+            feitas[chave] = escolhas[chave]
+    tom = str((escolhas or {}).get(TOM) or "")
+    feitas[TOM] = tom if tom in edicao_claude.TONS else edicao_claude.TOM_ALEATORIO
+    return feitas
+
+
+def novas():
+    return normalizar({})
+
+
+def audio_novo(escolhas):
+    """O atalho está ligado: sem a fala original, com a música e a narração."""
+    feitas = normalizar(escolhas)
+    return feitas[NARRACAO] and feitas[MUSICA] and not feitas[FALA]
+
+
+def aplicar(escolhas, acao, tons=None):
+    """
+    As escolhas depois do toque em acao: uma escolha liga ou desliga; o atalho do áudio novo corta a fala original e
+    liga a música e a narração, e, ligado, desfaz (a fala original volta e a narração sai; a música fica); o estilo
+    só vale entre os tons que aparecem (tons; sem eles, os de edicao_claude.tons_que_aparecem). A ação que não existe
+    não muda nada.
+    """
+    feitas = normalizar(escolhas)
+    if acao in ALTERNAVEIS:
+        feitas[acao] = not feitas[acao]
+    elif acao == AUDIO_NOVO:
+        if audio_novo(feitas):
+            feitas[FALA], feitas[NARRACAO] = True, False
+        else:
+            feitas[FALA], feitas[NARRACAO], feitas[MUSICA] = False, True, True
+    elif str(acao).startswith(PREFIXO_DO_TOM):
+        tom = acao[len(PREFIXO_DO_TOM):]
+        if tom in (edicao_claude.tons_que_aparecem() if tons is None else tons):
+            feitas[TOM] = tom
+    return feitas
+
+
+def acoes_validas():
+    """As ações que um botão do painel pode mandar (o estilo, de qualquer tom: o que não aparece agora não muda nada)."""
+    return set(ALTERNAVEIS) | {AUDIO_NOVO, EDITAR} | {PREFIXO_DO_TOM + tom for tom in edicao_claude.TONS}
+
+
+def teclado(callback, escolhas, tons=None, nao=None):
+    """
+    Os botões do painel: as quatro escolhas, duas por linha, o atalho do áudio novo, os estilos, três por linha, com o
+    escolhido marcado, e o Editar assim ✂️ (e o Não embaixo, quando nao traz o callback_data dele). callback(acao)
+    devolve o callback_data de cada botão.
+    """
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+    feitas = normalizar(escolhas)
+    tons = edicao_claude.tons_que_aparecem() if tons is None else tons
+
+    def botao(texto, acao):
+        return InlineKeyboardButton(text=texto, callback_data=callback(acao))
+
+    def escolha(chave):
+        return botao(ROTULOS[chave][0 if feitas[chave] else 1], chave)
+
+    linhas = [[escolha(LEGENDA), escolha(NARRACAO)], [escolha(MUSICA), escolha(FALA)],
+              [botao((MARCA if audio_novo(feitas) else "") + BOTAO_AUDIO_NOVO, AUDIO_NOVO)]]
+    estilos = [botao((MARCA if tom == feitas[TOM] else "") + nome, PREFIXO_DO_TOM + tom) for tom, nome in tons.items()]
+    linhas += [estilos[i:i + 3] for i in range(0, len(estilos), 3)]
+    linhas.append([botao(BOTAO_EDITAR, EDITAR)])
+    if nao:
+        linhas.append([InlineKeyboardButton(text="Não", callback_data=nao)])
+    return InlineKeyboardMarkup(inline_keyboard=linhas)
+
+
+def resumo(escolhas):
+    """As escolhas numa linha, para a mensagem de espera e a legenda do editado."""
+    feitas = normalizar(escolhas)
+    return (f"Legenda: {'sim' if feitas[LEGENDA] else 'não'} · Narração: {'sim' if feitas[NARRACAO] else 'não'} · "
+            f"Música: {'sim' if feitas[MUSICA] else 'não'} · "
+            f"Fala original: {'manter' if feitas[FALA] else 'cortar'}")
+
+
+def para_o_claude(escolhas):
+    """O que vai no dados.json (o tom vai à parte, como antes): só o que serve à edição."""
+    feitas = normalizar(escolhas)
+    return {"legenda": feitas[LEGENDA], "narracao": feitas[NARRACAO], "musica": feitas[MUSICA],
+            "fala_original": "manter" if feitas[FALA] else "cortar"}

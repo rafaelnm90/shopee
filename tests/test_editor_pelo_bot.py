@@ -60,11 +60,14 @@ class Clique:
     def __init__(self, dados):
         self.data = dados
         self.respondido, self.editado, self.botoes_editados = [], [], []
-        self.message = SimpleNamespace(edit_text=self._editar)
+        self.message = SimpleNamespace(edit_text=self._editar, edit_reply_markup=self._editar_os_botoes)
 
     async def _editar(self, texto, **kwargs):
         self.editado.append(texto)
         self.botoes_editados.append(kwargs.get("reply_markup"))
+
+    async def _editar_os_botoes(self, reply_markup=None, **kwargs):
+        self.botoes_editados.append(reply_markup)
 
     async def answer(self, texto=None, **kwargs):
         self.respondido.append(texto)
@@ -379,62 +382,86 @@ def test_no_grupo_o_video_do_amigo_liberado_ganha_a_pergunta_com_a_mencao(grupo,
     assert pedido["quem"] == ed.AMIGO and pedido["id"].startswith("amigo_")
     assert pedido["mencao"] == "<a href='tg://user?id=7'>Ana</a>"
     texto, kwargs = mensagem.respostas[0]
-    assert texto.startswith("✂️ <a href='tg://user?id=7'>Ana</a>, <b>editar este vídeo com o Claude? Escolha o tom:</b>")
+    assert texto.startswith("✂️ <a href='tg://user?id=7'>Ana</a>, <b>editar este vídeo com o Claude? Escolha como:</b>")
     assert "Só quem mandou o vídeo toca nos botões" in texto and kwargs["parse_mode"] == "HTML"
-    # Pedido do Rafael (20/12/2026, 22:3x): no grupo, os tons no lugar do Editar ✂️, e o Não embaixo; sem os memes do
+    # P440 1 (21/12/2026): no grupo, o painel de escolhas no lugar do Editar ✂️, e o Não embaixo; sem os memes do
     # pacote liberados, o Pack de memes não aparece (P436 3).
     assert "Normal 🎬: a edição de antes, sem zoeira." in texto and "Pack" not in texto
     linhas = kwargs["reply_markup"].inline_keyboard
-    assert [[b.text for b in linha] for linha in linhas] == [["Normal 🎬", "Zoeira 😂"], ["Dinâmico 🎥", "Aleatório 🎲"],
-                                                             ["Não"]]
-    assert linhas[0][1].callback_data == f"editor:tom-zoeira:{pedido['id']}"
+    assert [[b.text for b in linha] for linha in linhas] == [
+        ["💬 Legenda: Sim ✅", "🗣️ Narração: Não"], ["🎵 Música: Sim ✅", "🎙️ Fala original: Manter ✅"],
+        ["🔄 Áudio novo: só música + narração de IA"], ["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"], ["✅ Aleatório 🎲"],
+        ["✂️ Editar assim"], ["Não"]]
+    assert linhas[3][1].callback_data == f"editor:op-tom-zoeira:{pedido['id']}"
     assert all(len(b.callback_data.encode()) <= 64 for linha in linhas for b in linha)
+    assert pedido["escolhas"] == {"legenda": True, "narracao": False, "musica": True, "fala": True, "tom": "aleatorio"}
 
 
-def test_no_grupo_o_tom_escolhido_vai_ao_claude_e_vale_no_ajuste(bot, grupo, fonte_de_mentira):
-    # O toque num tom é o Editar naquele tom: vai no pacote do Claude, na legenda do editado e no ajuste.
+def test_no_grupo_as_escolhas_do_painel_vao_ao_claude_e_valem_no_ajuste(bot, grupo, fonte_de_mentira):
+    # P440 1: as escolhas mudam só os botões; o Editar assim ✂️ é o Editar com o tom e as escolhas, que vão no pacote
+    # do Claude, na legenda do editado e no ajuste.
     mensagem, pedido = _pedir_no_grupo()
-    clique = _clique(f"editor:tom-zoeira:{pedido['id']}", quem=7)
+    for acao in ("tom-zoeira", "legenda", "novo"):
+        clique = _clique(f"editor:op-{acao}:{pedido['id']}", quem=7)
+        rodar(ed.tocar_no_botao(clique))
+        assert ed.pedido(pedido["id"])["estado"] == ed.PERGUNTADO and clique.editado == []
+    assert [[b.text for b in linha] for linha in clique.botoes_editados[0].inline_keyboard][:4] == [
+        ["💬 Legenda: Não ❌", "🗣️ Narração: Sim ✅"], ["🎵 Música: Sim ✅", "✂️ Fala original: Cortar"],
+        ["✅ 🔄 Áudio novo: só música + narração de IA"], ["Normal 🎬", "✅ Zoeira 😂", "Dinâmico 🎥"]]
+    clique = _clique(f"editor:op-ok:{pedido['id']}", quem=7)
     rodar(ed.tocar_no_botao(clique))
     assert ed.pedido(pedido["id"])["tom"] == "zoeira" and "Tom escolhido: Zoeira 😂." in clique.editado[0]
+    assert "Legenda: não · Narração: sim · Música: sim · Fala original: cortar." in clique.editado[0]
     assert rodar(ed.tarefa()) == {ed.ESPERANDO: 1}
     with open(os.path.join(edicao_claude.PASTA, pedido["id"], "dados.json"), encoding="utf-8") as arquivo:
         dados = json.load(arquivo)
     assert dados["tom"] == "zoeira" and dados["pack_pode"] is False
+    assert dados["escolhas"] == {"legenda": False, "narracao": True, "musica": True, "fala_original": "cortar"}
     os.makedirs(edicao_claude.PASTA_DOS_EDITADOS, exist_ok=True)
     with open(os.path.join(edicao_claude.PASTA_DOS_EDITADOS, f"{pedido['id']}.mp4"), "wb") as saida:
         saida.write(b"editado pelo claude")
     assert rodar(ed.tarefa()) == {ed.ENTREGUE: 1}
-    assert "Tom: Zoeira 😂" in bot.videos[0]["caption"]
+    assert "Tom: Zoeira 😂" in bot.videos[0]["caption"] and "Fala original: cortar" in bot.videos[0]["caption"]
     entregue = ed.pedido(pedido["id"])
     rodar(ed.receber_no_grupo(_no_grupo(Mensagem(texto="mais curto", resposta_a=entregue["editado_msg"],
                                                  message_id=61))))
-    assert ed.ler_pedidos()[-1]["tom"] == "zoeira"
+    ajuste = ed.ler_pedidos()[-1]
+    assert ajuste["tom"] == "zoeira" and ajuste["escolhas"]["fala"] is False
+
+
+def test_no_grupo_os_botoes_de_tom_de_antes_seguem_valendo(bot, grupo, fonte_de_mentira):
+    # A pergunta com os tons, mandada antes do painel (P440 1): o toque num tom segue sendo o Editar naquele tom.
+    mensagem, pedido = _pedir_no_grupo()
+    clique = _clique(f"editor:tom-zoeira:{pedido['id']}", quem=7)
+    rodar(ed.tocar_no_botao(clique))
+    assert ed.pedido(pedido["id"])["tom"] == "zoeira" and "Tom escolhido: Zoeira 😂." in clique.editado[0]
 
 
 def test_no_grupo_o_pack_so_aparece_liberado_e_o_tom_errado_nao_vale(grupo, monkeypatch):
-    # P436 3: com os memes liberados, os 4 tons; o Pack de uma pergunta de quando eles estavam liberados, tocado depois
-    # que pararam, não manda o vídeo ao Claude, e a pergunta volta com os botões de agora.
+    # P436 3: com os memes liberados, o Pack entre os estilos do painel; o Pack de um painel de quando eles estavam
+    # liberados, tocado depois que pararam, não manda o vídeo ao Claude, e o painel volta com os estilos de agora.
     monkeypatch.setattr(edicao_claude, "pack_pode", lambda agora=None: True)
     mensagem, pedido = _pedir_no_grupo()
     linhas = mensagem.respostas[0][1]["reply_markup"].inline_keyboard
-    assert [[b.text for b in linha] for linha in linhas] == [["Normal 🎬", "Zoeira 😂"],
-                                                             ["Dinâmico 🎥", "Pack de memes 🎭"], ["Aleatório 🎲"],
-                                                             ["Não"]]
-    errado = _clique(f"editor:tom-outro:{pedido['id']}", quem=7)
+    assert [[b.text for b in linha] for linha in linhas][3:5] == [["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"],
+                                                                  ["Pack de memes 🎭", "✅ Aleatório 🎲"]]
+    errado = _clique(f"editor:op-tom-outro:{pedido['id']}", quem=7)
     rodar(ed.tocar_no_botao(errado))
     assert ed.pedido(pedido["id"])["estado"] == ed.PERGUNTADO and errado.editado == []
+    rodar(ed.tocar_no_botao(_clique(f"editor:op-tom-pack:{pedido['id']}", quem=7)))
+    assert ed.pedido(pedido["id"])["escolhas"]["tom"] == "pack"
     monkeypatch.setattr(edicao_claude, "pack_pode", lambda agora=None: False)
-    velho = _clique(f"editor:tom-pack:{pedido['id']}", quem=7)
+    velho = _clique(f"editor:op-ok:{pedido['id']}", quem=7)
     rodar(ed.tocar_no_botao(velho))
     atual = ed.pedido(pedido["id"])
-    assert atual["estado"] == ed.PERGUNTADO and "tom" not in atual
+    assert atual["estado"] == ed.PERGUNTADO and "tom" not in atual and atual["escolhas"]["tom"] == "aleatorio"
     assert velho.respondido == ["O pack de memes não está liberado agora. Escolha outro tom."]
     assert "Pack" not in velho.editado[0] and "corta o começo" in velho.editado[0]
-    assert [[b.text for b in linha] for linha in velho.botoes_editados[0].inline_keyboard] == [
-        ["Normal 🎬", "Zoeira 😂"], ["Dinâmico 🎥", "Aleatório 🎲"], ["Não"]]
-    # A mesma pergunta segue valendo: o toque num dos tons de agora é o Editar (o Dinâmico 🎥, P437 1).
-    clique = _clique(f"editor:tom-dinamico:{pedido['id']}", quem=7)
+    assert [[b.text for b in linha] for linha in velho.botoes_editados[0].inline_keyboard][3:5] == [
+        ["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"], ["✅ Aleatório 🎲"]]
+    # O mesmo painel segue valendo: o Dinâmico 🎥 (P437 1) e o Editar assim.
+    rodar(ed.tocar_no_botao(_clique(f"editor:op-tom-dinamico:{pedido['id']}", quem=7)))
+    clique = _clique(f"editor:op-ok:{pedido['id']}", quem=7)
     rodar(ed.tocar_no_botao(clique))
     assert ed.pedido(pedido["id"])["tom"] == "dinamico" and "Tom escolhido: Dinâmico 🎥." in clique.editado[0]
 

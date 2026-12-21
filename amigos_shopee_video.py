@@ -37,6 +37,7 @@ from aiogram.types import (BotCommand, BotCommandScopeChatMember, InlineKeyboard
 import assistente_shopee_video as assistente
 import db
 import edicao_claude
+import escolhas_da_edicao as escolhas
 import links_grupos
 import painel_shopee_video as painel
 import registro_processos
@@ -53,6 +54,8 @@ ADMIN_ID = None
 CHAVE = "grupo_dos_amigos"
 CALLBACK_QUERO = "amigos:quero"
 CALLBACK_TOM = "amigos:tom:"
+# O toque num botão do painel de escolhas da edição (P440 1): "amigos:op:<ação>:<código da pergunta>".
+CALLBACK_OPCAO = "amigos:op:"
 CALLBACK_LIBERAR = "amigos:liberar:"
 BOTAO_QUERO = "Quero um vídeo 🎬"
 BOTAO_LIGAR = "Ligar o Grupo ▶️"
@@ -99,10 +102,15 @@ TEXTO_DO_BOTAO = (
 # escolhe, e a escolha põe o pedido na fila, com o tom, que vai ao Claude.
 # A pergunta sem resposta sai em PRAZO_DA_PERGUNTA_DO_TOM.
 PERGUNTA_DO_TOM = "🎬 {mencao}, <b>qual o tom do seu vídeo?</b>\n{explicacao}"
+# O painel de escolhas da edição (P440 1, 21/12/2026): no lugar da pergunta do tom, o toque no Quero um vídeo 🎬 traz
+# o painel (escolhas_da_edicao), e só o Editar assim ✂️ de quem pediu põe o pedido na fila, com o tom e as escolhas,
+# que vão ao Claude. Os botões de tom das perguntas de antes seguem valendo até o prazo delas (escolher_o_tom).
+PERGUNTA_DO_PAINEL = "🎬 {mencao}, <b>como você quer a edição?</b>\n{como}\n{explicacao}"
 # O botão do Pack de uma pergunta de quando os memes estavam liberados, tocado depois que eles pararam (P436 3).
 PACK_FORA = "O pack de memes não está liberado agora. Escolha outro tom."
 PRAZO_DA_PERGUNTA_DO_TOM = 24 * 3600
 TOM_ESCOLHIDO = "\nTom escolhido: {tom}."
+ESCOLHAS_FEITAS = "\n{resumo}."
 SEM_VIDEO = "😕 {mencao}, agora não tenho vídeo novo para você. Toque de novo mais tarde."
 NAO_SAIU = "😕 {mencao}, deu um erro e não consegui preparar o seu vídeo agora. Toque de novo mais tarde."
 
@@ -133,12 +141,12 @@ COMANDO = "/amigos"
 
 def via_verde(texto, clique, do_admin):
     """
-    O que a trava do bot_mestre deixa passar num grupo: o /amigos do Rafael, o toque no Quero um vídeo 🎬 e o toque
-    num tom da pergunta do tom.
+    O que a trava do bot_mestre deixa passar num grupo: o /amigos do Rafael, o toque no Quero um vídeo 🎬, o toque
+    num tom da pergunta do tom e o toque num botão do painel de escolhas.
     """
     texto = (texto or "").strip()
     if clique:
-        return texto == CALLBACK_QUERO or texto.startswith(CALLBACK_TOM)
+        return texto == CALLBACK_QUERO or texto.startswith(CALLBACK_TOM) or texto.startswith(CALLBACK_OPCAO)
     comando = texto.split(maxsplit=1)[0].split("@", 1)[0].casefold() if texto else ""
     return bool(do_admin) and comando == COMANDO
 
@@ -236,14 +244,16 @@ def tirar(ident):
     return _alterar(alterar) or ""
 
 
-def entrar_na_fila(usuario, mensagem=None, tom=""):
+def entrar_na_fila(usuario, mensagem=None, tom="", escolhas_feitas=None):
     """
-    O pedido novo no fim da fila, com o tom escolhido; devolve (chave do pedido, posição na fila, contando o que está
-    sendo feito).
+    O pedido novo no fim da fila, com o tom e as escolhas do painel (P440 1; sem o painel, nenhuma); devolve (chave do
+    pedido, posição na fila, contando o que está sendo feito).
     """
     pedido = {"chave": uuid.uuid4().hex[:12], "id": usuario.id, "mencao": mencao_do_usuario(usuario),
               "mensagem": mensagem, "pedido_em": datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M:%S"),
               "pedido_ts": time.time(), "tom": tom or ""}
+    if escolhas_feitas:
+        pedido["escolhas"] = escolhas.normalizar(escolhas_feitas)
 
     def alterar(dados):
         dados["fila"].append(pedido)
@@ -448,16 +458,27 @@ async def quero_um_video(callback: types.CallbackQuery):
         except Exception as e:
             logger.warning(f"⚠️ [Grupo dos Amigos] O aviso de quem não foi liberado não saiu: {type(e).__name__}")
         return
-    # O tom do vídeo (pedido do Rafael de 20/12/2026, 22:3x): o pedido só entra na fila com o toque num tom.
+    # O painel de escolhas (P440 1): o pedido só entra na fila com o Editar assim ✂️ de quem pediu.
     token = anotar_a_pergunta_do_tom(usuario)
     await callback.answer()
-    registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO, "tom perguntado", ok=None)
+    registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO, "painel mostrado", ok=None)
     try:
         tons = edicao_claude.tons_que_aparecem()
-        await bot_instance.send_message(grupo, texto_da_pergunta_do_tom(mencao, tons), parse_mode="HTML",
-                                        reply_markup=teclado_do_tom(token, tons))
+        await bot_instance.send_message(grupo, texto_das_escolhas(mencao, tons), parse_mode="HTML",
+                                        reply_markup=teclado_das_escolhas(token, escolhas.novas(), tons))
     except Exception as e:
-        logger.warning(f"⚠️ [Grupo dos Amigos] A pergunta do tom não saiu: {type(e).__name__}")
+        logger.warning(f"⚠️ [Grupo dos Amigos] O painel de escolhas não saiu: {type(e).__name__}")
+
+
+def texto_das_escolhas(mencao, tons):
+    """O painel de escolhas da edição, com a explicação só dos estilos que aparecem nele."""
+    return PERGUNTA_DO_PAINEL.format(mencao=mencao, como=escolhas.COMO_MUDAR,
+                                     explicacao=edicao_claude.explicacao_dos_tons(tons))
+
+
+def teclado_das_escolhas(token, feitas, tons=None):
+    """Os botões do painel de escolhas de um pedido, com as escolhas feitas até agora (escolhas_da_edicao.teclado)."""
+    return escolhas.teclado(lambda acao: f"{CALLBACK_OPCAO}{acao}:{token}", feitas, tons)
 
 
 def texto_da_pergunta_do_tom(mencao, tons):
@@ -484,7 +505,7 @@ def anotar_a_pergunta_do_tom(usuario, agora=None):
     def alterar(dados):
         perguntas = {codigo: pergunta for codigo, pergunta in (dados.get("perguntas_do_tom") or {}).items()
                      if momento - float(pergunta.get("ts") or 0) <= PRAZO_DA_PERGUNTA_DO_TOM}
-        perguntas[token] = {"id": usuario.id, "ts": momento}
+        perguntas[token] = {"id": usuario.id, "ts": momento, "escolhas": escolhas.novas()}
         dados["perguntas_do_tom"] = perguntas
     _alterar(alterar)
     return token
@@ -537,6 +558,83 @@ async def escolher_o_tom(callback: types.CallbackQuery):
         minutos = minutos_estimados(ler(), posicao)
         texto = (ESPERA.format(mencao=mencao_do_usuario(usuario), posicao=posicao, minutos=minutos)
                  + TOM_ESCOLHIDO.format(tom=edicao_claude.nome_do_tom(tom)))
+        await callback.message.edit_text(texto, parse_mode="HTML")
+        anotar_mensagem_do_pedido(chave, callback.message.message_id, minutos)
+    except Exception as e:
+        logger.warning(f"⚠️ [Grupo dos Amigos] O aviso do pedido não saiu: {type(e).__name__}")
+    _atender_logo()
+
+
+def guardar_as_escolhas(token, feitas):
+    """As escolhas do painel ficam na pergunta dele; False quando ela já saiu (respondida ou vencida)."""
+    def alterar(dados):
+        pergunta = (dados.get("perguntas_do_tom") or {}).get(token)
+        if not pergunta:
+            return False
+        pergunta["escolhas"] = escolhas.normalizar(feitas)
+        return True
+    return bool(_alterar(alterar))
+
+
+async def _refazer_o_painel(callback, token, feitas, tons):
+    """Os botões do painel com as escolhas de agora (o texto fica)."""
+    try:
+        await callback.message.edit_reply_markup(reply_markup=teclado_das_escolhas(token, feitas, tons))
+    except Exception as e:
+        logger.warning(f"⚠️ [Grupo dos Amigos] O painel de escolhas não foi refeito: {type(e).__name__}")
+
+
+@router.callback_query(F.data.startswith(CALLBACK_OPCAO))
+async def mudar_a_escolha(callback: types.CallbackQuery):
+    """
+    O toque num botão do painel de escolhas (P440 1): só quem pediu mexe. Cada escolha muda os botões na hora; o
+    Editar assim ✂️ põe o pedido na fila, com o tom e as escolhas, e o painel vira a mensagem de espera.
+    """
+    acao, _, token = (callback.data or "")[len(CALLBACK_OPCAO):].partition(":")
+    config, usuario = ler(), callback.from_user
+    pergunta = (config.get("perguntas_do_tom") or {}).get(token)
+    if acao not in escolhas.acoes_validas() or not pergunta or callback.message is None:
+        await callback.answer(f"Este pedido já foi feito ou passou do prazo. Toque de novo em {BOTAO_QUERO}.",
+                              show_alert=True)
+        return
+    if usuario is None or usuario.id != pergunta.get("id"):
+        await callback.answer("Só quem pediu o vídeo escolhe como fica a edição.", show_alert=True)
+        return
+    if not config["ligado"] or callback.message.chat.id != config["grupo"]:
+        await callback.answer("Os pedidos estão pausados agora. Tente mais tarde.", show_alert=True)
+        return
+    tons = edicao_claude.tons_que_aparecem()
+    feitas = escolhas.normalizar(pergunta.get("escolhas"))
+    estilo = acao[len(escolhas.PREFIXO_DO_TOM):] if acao.startswith(escolhas.PREFIXO_DO_TOM) else ""
+    if (estilo and estilo not in tons) or (acao == escolhas.EDITAR and feitas[escolhas.TOM] not in tons):
+        # O Pack de um painel de quando os memes estavam liberados (P436 3): nada entra na fila, e o painel fica com
+        # os estilos de agora (o Pack escolhido volta ao Aleatório), para quem pediu escolher outro.
+        if feitas[escolhas.TOM] not in tons:
+            feitas[escolhas.TOM] = edicao_claude.TOM_ALEATORIO
+            guardar_as_escolhas(token, feitas)
+        await callback.answer(PACK_FORA, show_alert=True)
+        await _refazer_o_painel(callback, token, feitas, tons)
+        return
+    if acao != escolhas.EDITAR:
+        feitas = escolhas.aplicar(feitas, acao, tons)
+        if not guardar_as_escolhas(token, feitas):
+            await callback.answer("Este pedido já foi feito.")
+            return
+        await callback.answer()
+        await _refazer_o_painel(callback, token, feitas, tons)
+        return
+    if tirar_a_pergunta_do_tom(token) is None:
+        await callback.answer("Este pedido já foi feito.")
+        return
+    tom = feitas[escolhas.TOM]
+    chave, posicao = entrar_na_fila(usuario, mensagem=callback.message.message_id, tom=tom, escolhas_feitas=feitas)
+    await callback.answer(f"Tom: {edicao_claude.nome_do_tom(tom)}")
+    registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO, "na fila", ok=True)
+    try:
+        minutos = minutos_estimados(ler(), posicao)
+        texto = (ESPERA.format(mencao=mencao_do_usuario(usuario), posicao=posicao, minutos=minutos)
+                 + TOM_ESCOLHIDO.format(tom=edicao_claude.nome_do_tom(tom))
+                 + ESCOLHAS_FEITAS.format(resumo=escolhas.resumo(feitas)))
         await callback.message.edit_text(texto, parse_mode="HTML")
         anotar_mensagem_do_pedido(chave, callback.message.message_id, minutos)
     except Exception as e:
@@ -617,7 +715,8 @@ async def _atender(config, pedido):
     dele): o vídeo vai ao privado, com o Postei ✅, e o mesmo vídeo ao grupo, em resposta ao pedido (P281 1).
     """
     amigo = {"id": pedido["id"], "mencao": pedido["mencao"], "grupo": config["grupo"],
-             "responder_a": pedido.get("mensagem"), "tom": pedido.get("tom") or ""}
+             "responder_a": pedido.get("mensagem"), "tom": pedido.get("tom") or "",
+             "escolhas": dict(pedido.get("escolhas") or {})}
     reiniciado = bool(pedido.get("comecou_em"))
     if reiniciado:
         # O reinício do robô (um deploy, uma queda) cortou este pedido no meio: ele avisa que voltou a ser preparado.

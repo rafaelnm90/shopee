@@ -50,6 +50,7 @@ from datetime import datetime, timedelta
 
 import db
 import edicao_claude
+import escolhas_da_edicao as escolhas
 import registro_processos
 import videos
 from fuso import fuso_horario
@@ -116,6 +117,10 @@ SIM, NAO_QUER = "sim", "nao"
 # o Editar no tom escolhido: o botão manda "tom-<tom>" (pedido do Rafael de 20/12/2026, 22:3x). No privado do Rafael, o
 # Editar ✂️ de sempre, e o modo é o sorteado da P435 1.
 TOM = "tom-"
+# O painel de escolhas da edição no grupo (P440 1, 21/12/2026): cada botão manda "op-<ação>" (escolhas_da_edicao), e o
+# Editar assim ✂️ ("op-ok") é o Editar com o tom e as escolhas do painel. Os botões de tom das perguntas de antes seguem
+# valendo.
+OPCAO = "op-"
 # Quem pediu, no id do pedido e no pacote do Claude (nunca o nome): o Rafael ou um amigo do grupo (P429 3).
 RAFAEL, AMIGO = "rafael", "amigo"
 
@@ -263,20 +268,18 @@ def _video_da_mensagem(message):
     return None
 
 
-def teclado_da_pergunta(ident, no_grupo=False, tons=None):
+def teclado_da_pergunta(ident, no_grupo=False, tons=None, feitas=None):
     """
-    Os botões da pergunta: no privado, Editar ✂️ e Não; no grupo dos amigos, os tons que aparecem, dois por linha, que
-    já são o Editar no tom escolhido, e o Não embaixo.
+    Os botões da pergunta: no privado, Editar ✂️ e Não; no grupo dos amigos, o painel de escolhas (P440 1), com as
+    escolhas feitas até agora, o Editar assim ✂️ e o Não embaixo.
     """
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-    nao = InlineKeyboardButton(text="Não", callback_data=f"{PREFIXO}:{NAO_QUER}:{ident}")
+    nao = f"{PREFIXO}:{NAO_QUER}:{ident}"
     if not no_grupo:
         return InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="Editar ✂️", callback_data=f"{PREFIXO}:{SIM}:{ident}"), nao]])
-    tons = edicao_claude.tons_que_aparecem() if tons is None else tons
-    botoes = [InlineKeyboardButton(text=nome, callback_data=f"{PREFIXO}:{TOM}{tom}:{ident}")
-              for tom, nome in tons.items()]
-    return InlineKeyboardMarkup(inline_keyboard=[botoes[i:i + 2] for i in range(0, len(botoes), 2)] + [[nao]])
+            InlineKeyboardButton(text="Editar ✂️", callback_data=f"{PREFIXO}:{SIM}:{ident}"),
+            InlineKeyboardButton(text="Não", callback_data=nao)]])
+    return escolhas.teclado(lambda acao: f"{PREFIXO}:{OPCAO}{acao}:{ident}", feitas, tons, nao=nao)
 
 
 def texto_da_pergunta(pedido_escrito, mencao="", tons=None):
@@ -285,7 +288,9 @@ def texto_da_pergunta(pedido_escrito, mencao="", tons=None):
     else:
         como = "Sem legenda, o Claude edita do jeito da skill: corta as pausas e põe as legendas da fala."
     if mencao:
-        return (f"✂️ {mencao}, <b>editar este vídeo com o Claude? Escolha o tom:</b>\n"
+        if not pedido_escrito:
+            como = "Sem pedido escrito, o Claude edita do jeito escolhido nos botões."
+        return (f"✂️ {mencao}, <b>editar este vídeo com o Claude? Escolha como:</b>\n{escolhas.COMO_MUDAR}\n"
                 f"{edicao_claude.explicacao_dos_tons(edicao_claude.tons_que_aparecem() if tons is None else tons)}\n"
                 f"{como}\n"
                 "O editado chega aqui, em resposta ao vídeo. Só quem mandou o vídeo toca nos botões e pede os "
@@ -341,14 +346,14 @@ async def receber_o_video(message):
         "largura": int(getattr(video, "width", 0) or 0), "altura": int(getattr(video, "height", 0) or 0),
         "data": data.isoformat() if data else "", "pedido": legenda, "anteriores": [],
         "chat": _chat_da_mensagem(message), "autor": autor, "no_grupo": no_grupo, "mencao": mencao,
-        "quem": RAFAEL if do_rafael else AMIGO})
+        "quem": RAFAEL if do_rafael else AMIGO, **({"escolhas": escolhas.novas()} if no_grupo else {})})
     if not ident:
         await message.reply(_com_mencao(mencao, "❌ O pedido não foi guardado (o banco não respondeu). Mande o vídeo "
                                                 "de novo."), parse_mode="HTML")
         return
     tons = edicao_claude.tons_que_aparecem() if no_grupo else None
     resposta = await message.reply(texto_da_pergunta(legenda, mencao, tons), parse_mode="HTML",
-                                   reply_markup=teclado_da_pergunta(ident, no_grupo, tons))
+                                   reply_markup=teclado_da_pergunta(ident, no_grupo, tons, escolhas.novas()))
     _mudar(ident, pergunta=getattr(resposta, "message_id", None))
     detalhe = "pelo bot" if tamanho and tamanho <= LIMITE_DO_BOT else "grande"
     _registrar("vídeo recebido", f"{detalhe}, no grupo" if no_grupo else detalhe, ok=None)
@@ -365,7 +370,9 @@ async def tocar_no_botao(callback):
         return
     _prefixo, escolha, ident = partes
     tom = escolha[len(TOM):] if escolha.startswith(TOM) else ""
-    if escolha.startswith(TOM) and tom not in edicao_claude.TONS:
+    opcao = escolha[len(OPCAO):] if escolha.startswith(OPCAO) else ""
+    if (escolha.startswith(TOM) and tom not in edicao_claude.TONS) or (
+            escolha.startswith(OPCAO) and opcao not in escolhas.acoes_validas()):
         await callback.answer()
         return
     atual = pedido(ident)
@@ -377,16 +384,35 @@ async def tocar_no_botao(callback):
         await callback.answer("Só quem mandou o vídeo pode responder.", show_alert=True)
         return
     mencao = atual.get("mencao") or ""
+    feitas = escolhas.normalizar(atual.get("escolhas")) if opcao else None
+    if opcao:
+        estilo = opcao[len(escolhas.PREFIXO_DO_TOM):] if opcao.startswith(escolhas.PREFIXO_DO_TOM) else ""
+        tom = feitas[escolhas.TOM] if opcao == escolhas.EDITAR else estilo
     tons = edicao_claude.tons_que_aparecem() if tom else None
     if tom and tom not in tons:
         # O Pack de uma pergunta de quando os memes estavam liberados (P436 3): nada é editado, e a pergunta fica com os
-        # botões de agora, para quem mandou escolher outro tom.
+        # botões de agora (o Pack escolhido volta ao Aleatório), para quem mandou escolher outro tom.
         await callback.answer("O pack de memes não está liberado agora. Escolha outro tom.", show_alert=True)
+        feitas = escolhas.normalizar(atual.get("escolhas"))
+        if feitas[escolhas.TOM] not in tons:
+            feitas[escolhas.TOM] = edicao_claude.TOM_ALEATORIO
+        _mudar(ident, escolhas=feitas)
         try:
             await callback.message.edit_text(texto_da_pergunta(atual.get("pedido") or "", mencao, tons),
-                                              parse_mode="HTML", reply_markup=teclado_da_pergunta(ident, True, tons))
+                                              parse_mode="HTML",
+                                              reply_markup=teclado_da_pergunta(ident, True, tons, feitas))
         except Exception as erro:
             logger.warning(f"⚠️ [Editor pelo bot] A pergunta não foi refeita: {type(erro).__name__}")
+        return
+    if opcao and opcao != escolhas.EDITAR:
+        # Uma escolha do painel (P440 1): só os botões mudam; o vídeo espera o Editar assim ✂️.
+        feitas = escolhas.aplicar(feitas, opcao)
+        _mudar(ident, escolhas=feitas)
+        await callback.answer()
+        try:
+            await callback.message.edit_reply_markup(reply_markup=teclado_da_pergunta(ident, True, None, feitas))
+        except Exception as erro:
+            logger.warning(f"⚠️ [Editor pelo bot] O painel de escolhas não foi refeito: {type(erro).__name__}")
         return
     if escolha != SIM and not tom:
         _mudar(ident, estado=RECUSADO, fim_em=_agora().isoformat())
@@ -402,6 +428,8 @@ async def tocar_no_botao(callback):
     # O toque responde logo (o Telegram espera a resposta do botão uns segundos); o vídeo baixa depois.
     await callback.answer("Pedido anotado ✂️")
     linha_do_tom = f"\nTom escolhido: {edicao_claude.nome_do_tom(tom)}." if tom else ""
+    if feitas:
+        linha_do_tom += f"\n{escolhas.resumo(feitas)}."
     await _editar_a_pergunta(callback, _com_mencao(
         mencao, "✂️ <b>Combinado: o Claude vai editar este vídeo.</b>" + linha_do_tom
                 + "\nO editado chega aqui, em resposta ao vídeo: na hora, se o "
@@ -412,6 +440,7 @@ async def tocar_no_botao(callback):
     if tamanho and tamanho <= LIMITE_DO_BOT:
         estado = await _baixar_pelo_bot(atual)
     _mudar(ident, estado=estado, respondido_em=agora.isoformat(), **({"tom": tom} if tom else {}),
+           **({"escolhas": feitas} if feitas else {}),
            **({"bruto": _caminho_do_bruto(ident), "baixado_em": agora.isoformat()} if estado == BAIXADO else {}))
 
 
@@ -476,7 +505,7 @@ async def receber_o_ajuste(message):
         return
     anteriores = list(pai.get("anteriores") or []) + ([pai["pedido"]] if pai.get("pedido") else [])
     campos = {campo: pai.get(campo) for campo in ("tamanho", "duracao", "largura", "altura", "chat", "autor",
-                                                   "no_grupo", "mencao", "quem", "tom")}
+                                                   "no_grupo", "mencao", "quem", "tom", "escolhas")}
     ident = _criar(dict(campos, estado=PREPARADO, mensagem=message.message_id, pedido=texto, anteriores=anteriores,
                         de=pai["id"], fonte=fonte))
     if not ident:
@@ -762,6 +791,9 @@ async def _guardar(atual, agora=None):
     if atual.get("tom"):
         # O tom escolhido nos botões do grupo dos amigos: o Claude edita nele, no lugar do modo sorteado (P435 1).
         dados["tom"] = atual["tom"]
+    if atual.get("escolhas"):
+        # As escolhas do painel do grupo (P440 1): a legenda, a narração, a música e a fala original.
+        dados["escolhas"] = escolhas.para_o_claude(atual["escolhas"])
     if not os.path.isfile(fonte) or not await asyncio.to_thread(
             edicao_claude.guardar, atual["id"], edicao_claude.VIDEO_DO_RAFAEL, fonte, None, dados, None, agora):
         return await _falhar(atual, SEM_GUARDAR, agora)
@@ -777,6 +809,8 @@ def legenda_do_editado(atual, aviso=""):
         linhas.append(f"Pedido: <i>{html.escape(str(atual['pedido'])[:400])}</i>")
     if edicao_claude.nome_do_tom(atual.get("tom")):
         linhas.append(f"Tom: {edicao_claude.nome_do_tom(atual.get('tom'))}")
+    if atual.get("escolhas"):
+        linhas.append(escolhas.resumo(atual["escolhas"]))
     if aviso:
         linhas.append(f"O que não deu: <i>{html.escape(aviso[:300])}</i>")
     if atual.get("no_grupo"):
