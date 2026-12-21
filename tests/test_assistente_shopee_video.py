@@ -2047,6 +2047,23 @@ def test_o_video_do_amigo_espera_o_claude_e_o_grupo_e_avisado_em_resposta_ao_ped
         asv.STATUS_ESPERANDO, "7", "11")
     # Enquanto espera, o produto já conta como do amigo: um 2º pedido dele não leva o mesmo produto.
     assert "11" in asv.itens_do_amigo(7)
+    # Sem o tom (o pedido de antes dos botões), o Claude fica com o modo sorteado da P435 1.
+    assert "tom" not in dados
+
+
+def test_o_tom_escolhido_no_grupo_vai_ao_claude_com_o_video(monkeypatch):
+    # Pedido do Rafael (20/12/2026, 22:3x): o tom que quem pediu escolheu nos botões vai nos dados do Claude.
+    import db
+    import postador_shopee_video as ps
+    _preparar_do_amigo(monkeypatch)
+    db.salvar_config("shopee_video", {"edicao_ligada": True})
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
+    esperados = []
+    _que_espera(monkeypatch, esperados)
+    amigo = dict(AMIGO, tom="zoeira")
+    assert rodar(asv.preparar_para_o_amigo(BotDoGrupo(), 42, amigo, _as("14:00"))) == asv.ESPERANDO_O_CLAUDE
+    envio, _bruto, _normal, _foto, dados = esperados[0]
+    assert envio["tom"] == "zoeira" and dados["tom"] == "zoeira"
 
 
 def test_a_entrega_depois_da_espera_manda_o_video_os_passos_e_o_postei(tmp_path):

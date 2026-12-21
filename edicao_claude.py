@@ -130,6 +130,23 @@ TODAS_AS_EDICOES = True
 ESPERA_SEM_COMECAR = timedelta(minutes=30)
 ESPERA_DEPOIS_DO_COMECO = timedelta(hours=2)
 
+# O tom que quem pede escolhe no grupo dos amigos, no Quero um vídeo 🎬 e no vídeo solto (pedido do Rafael de
+# 20/12/2026, 22:3x): vai no dados.json do vídeo ("tom"), e o Claude edita nele. Sem o tom (o robô, o assistente e o
+# privado do Rafael), o modo de cada edição é o sorteado da P435 1. O Dinâmico (uma cena nova a cada frase, com
+# passagens de cinema) entrou com a P437 1, no sorteio e nos botões.
+# Decisão do Rafael: DECISOES.md, Trabalho com o Claude
+TOM_NORMAL, TOM_ZOEIRA, TOM_DINAMICO, TOM_PACK, TOM_ALEATORIO = "normal", "zoeira", "dinamico", "pack", "aleatorio"
+TONS = {TOM_NORMAL: "Normal 🎬", TOM_ZOEIRA: "Zoeira 😂", TOM_DINAMICO: "Dinâmico 🎥", TOM_PACK: "Pack de memes 🎭",
+        TOM_ALEATORIO: "Aleatório 🎲"}
+# O que cada botão faz, na mensagem da pergunta, só dos tons que aparecem nela.
+EXPLICACOES_DOS_TONS = {TOM_NORMAL: "Normal 🎬: a edição de antes, sem zoeira.", TOM_ZOEIRA: "Zoeira 😂: com humor.",
+                        TOM_DINAMICO: "Dinâmico 🎥: uma cena nova a cada frase, com passagens de cinema.",
+                        TOM_PACK: "Pack de memes 🎭: com os memes do pack.",
+                        TOM_ALEATORIO: "Aleatório 🎲: o Claude escolhe."}
+# Os memes do pacote (P435 1): o Rafael compra o pacote e o põe no Drive, o Claude o lê e liga aqui. Mesmo comprado,
+# ele para enquanto a conta está na faixa da suspensão (6 pontos ou mais na Saúde do Vídeo), até os pontos zerarem.
+PACK_COMPRADO = False
+
 # A vez do vídeo (vez): o editado chegou, ainda espera, passou do prazo ou não está no caminho. E, no rascunho, o
 # vídeo que o Rafael pediu agora no De IA ✨ antes de o editado voltar, e o corpo do Claude que não saiu na edição.
 EDITADO = "editado"
@@ -230,6 +247,42 @@ def _momento(texto):
     return momento if momento.tzinfo else momento.replace(tzinfo=fuso_horario)
 
 
+def pack_pode(agora=None):
+    """
+    Se os memes do pacote podem entrar na edição agora (P435 1): o pacote comprado (PACK_COMPRADO) e a conta fora da
+    faixa da suspensão, pelos pontos da última leitura da Saúde do Vídeo. Vai no dados.json de cada vídeo, para o
+    Claude, e decide o botão Pack de memes 🎭 do grupo dos amigos.
+    """
+    if not PACK_COMPRADO:
+        return False
+    try:
+        import apelacoes_shopee_video
+        return apelacoes_shopee_video.pontos_de_agora(agora=agora) < apelacoes_shopee_video.PONTOS_DA_SUSPENSAO
+    except Exception as e:
+        logger.warning(f"⚠️ [Edição do Claude] Os pontos da Saúde não foram lidos: {type(e).__name__}")
+        return False
+
+
+def nome_do_tom(tom):
+    """O nome do tom como o botão o mostra ("" para o tom que não existe ou nenhum)."""
+    return TONS.get(str(tom or ""), "")
+
+
+def tons_que_aparecem(agora=None):
+    """
+    Os tons dos botões do grupo dos amigos, na ordem: o Pack de memes 🎭 só aparece com os memes do pacote liberados
+    (pack_pode: o pacote no Drive e lido pelo Claude, e a conta fora da faixa da suspensão); até lá, ficam o Normal, a
+    Zoeira e o Aleatório (P436 3). O Aleatório sorteia só entre os que podem entrar.
+    """
+    pode = pack_pode(agora)
+    return {tom: nome for tom, nome in TONS.items() if tom != TOM_PACK or pode}
+
+
+def explicacao_dos_tons(tons):
+    """A linha que explica os botões da pergunta, só dos tons que aparecem nela."""
+    return " ".join(EXPLICACOES_DOS_TONS[tom] for tom in tons if tom in EXPLICACOES_DOS_TONS)
+
+
 def guardar(ident, tipo, bruto, foto=None, dados=None, pronto_em=None, agora=None):
     """
     Guarda o vídeo que espera a edição do Claude: o bruto (uma ligação no disco quando dá, para não ocupar o dobro), a
@@ -258,7 +311,8 @@ def guardar(ident, tipo, bruto, foto=None, dados=None, pronto_em=None, agora=Non
             shutil.copyfile(foto, os.path.join(pasta, "foto.jpg"))
         pronto = _momento(pronto_em) if isinstance(pronto_em, str) else pronto_em
         conteudo = dict(dados or {}, id=str(ident), tipo=tipo,
-                        pronto_em=(pronto or _agora(agora)).isoformat(), guardado_em=_agora(agora).isoformat())
+                        pronto_em=(pronto or _agora(agora)).isoformat(), guardado_em=_agora(agora).isoformat(),
+                        pack_pode=pack_pode(agora))
         with open(os.path.join(pasta, "dados.json"), "w", encoding="utf-8") as arquivo:
             json.dump(conteudo, arquivo, ensure_ascii=False, indent=1)
     except OSError as e:

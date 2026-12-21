@@ -76,6 +76,52 @@ def test_o_video_guardado_espera_o_claude_ate_24_h_depois_de_pronto(tmp_path):
     assert edicao_claude.vez("ia:2026-12-21", AGORA) == edicao_claude.FORA_DO_CAMINHO
 
 
+def test_o_pack_so_entra_comprado_e_fora_da_faixa_da_suspensao(tmp_path, monkeypatch):
+    # P435 1: os memes do pacote só depois da compra, e parados enquanto a conta está na faixa da suspensão (6 pontos
+    # ou mais na Saúde do Vídeo), até os pontos zerarem. Cada vídeo guardado leva o pack_pode ao Claude.
+    import apelacoes_shopee_video
+    monkeypatch.setattr(edicao_claude, "PACK_COMPRADO", False)
+    assert edicao_claude.pack_pode(AGORA) is False
+    monkeypatch.setattr(edicao_claude, "PACK_COMPRADO", True)
+    pontos = {"valor": 0}
+    monkeypatch.setattr(apelacoes_shopee_video, "pontos_de_agora", lambda estado=None, agora=None: pontos["valor"])
+    assert edicao_claude.pack_pode(AGORA) is True
+    pontos["valor"] = apelacoes_shopee_video.PONTOS_DA_SUSPENSAO
+    assert edicao_claude.pack_pode(AGORA) is False
+    pontos["valor"] = apelacoes_shopee_video.PONTOS_DA_SUSPENSAO - 1
+    assert edicao_claude.guardar("ia:2026-12-20", edicao_claude.VIDEO_DE_IA, _bruto(tmp_path), agora=AGORA)
+    with open(os.path.join(edicao_claude.PASTA, "ia_2026-12-20", "dados.json"), encoding="utf-8") as arquivo:
+        assert json.load(arquivo)["pack_pode"] is True
+
+    def quebrado(estado=None, agora=None):
+        raise ValueError("sem leitura")
+
+    # Sem como ler os pontos, o pack fica de fora.
+    monkeypatch.setattr(apelacoes_shopee_video, "pontos_de_agora", quebrado)
+    assert edicao_claude.pack_pode(AGORA) is False
+
+
+def test_o_botao_do_pack_so_aparece_com_os_memes_liberados(monkeypatch):
+    # P436 3: sem os memes liberados (o pacote ainda não chegou, ou a conta na faixa da suspensão), os botões são o
+    # Normal, a Zoeira e o Aleatório; com eles, os 4. A explicação da pergunta fala só dos botões que aparecem.
+    monkeypatch.setattr(edicao_claude, "PACK_COMPRADO", False)
+    tons = edicao_claude.tons_que_aparecem()
+    assert list(tons) == ["normal", "zoeira", "dinamico", "aleatorio"]
+    assert edicao_claude.explicacao_dos_tons(tons) == (
+        "Normal 🎬: a edição de antes, sem zoeira. Zoeira 😂: com humor. Dinâmico 🎥: uma cena nova a cada frase, com "
+        "passagens de cinema. Aleatório 🎲: o Claude escolhe.")
+    monkeypatch.setattr(edicao_claude, "PACK_COMPRADO", True)
+    monkeypatch.setattr(edicao_claude, "pack_pode", lambda agora=None: False)
+    assert list(edicao_claude.tons_que_aparecem()) == ["normal", "zoeira", "dinamico", "aleatorio"]
+    monkeypatch.setattr(edicao_claude, "pack_pode", lambda agora=None: True)
+    tons = edicao_claude.tons_que_aparecem()
+    assert list(tons) == ["normal", "zoeira", "dinamico", "pack", "aleatorio"]
+    assert "Pack de memes 🎭: com os memes do pack." in edicao_claude.explicacao_dos_tons(tons)
+    assert edicao_claude.nome_do_tom("pack") == "Pack de memes 🎭" and edicao_claude.nome_do_tom("outro") == ""
+    # O Dinâmico 🎥 (P437 1): mais um estilo, no sorteio e nos botões.
+    assert edicao_claude.nome_do_tom("dinamico") == "Dinâmico 🎥"
+
+
 def test_sem_o_video_nada_e_guardado(tmp_path):
     assert not edicao_claude.guardar("ia:2026-12-20", edicao_claude.VIDEO_DE_IA, str(tmp_path / "nao_existe.mp4"))
     assert not edicao_claude.guardar("", edicao_claude.VIDEO_DE_IA, _bruto(tmp_path))

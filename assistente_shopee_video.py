@@ -1518,7 +1518,7 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
         passos = montar_mensagem(textos, produtos, do_grupo, mudo, nomes=nomes, amigo=amigo["mencao"],
                                  mais=mais_do_grupo)
         envio = {"tipo": espera.DO_AMIGO, "video_id": video["id"], "amigo": dict(amigo), "passos": passos,
-                 "registro": {"item": item, "amigo": dono, "assinatura": assinatura}}
+                 "tom": amigo.get("tom") or "", "registro": {"item": item, "amigo": dono, "assinatura": assinatura}}
         if await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=False):
             registrar(video["id"], STATUS_ESPERANDO, "", agora, item=item, amigo=dono, assinatura=assinatura)
             await _avisar_a_espera(bot, amigo)
@@ -1541,6 +1541,7 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
             logger.warning(f"⚠️ [Grupo dos Amigos] Os passos do vídeo do Rafael no grupo não saíram: {type(e).__name__}")
     envio = {"tipo": espera.DO_RAFAEL, "video_id": video["id"], "passos": passos,
              "no_grupo": dict(no_grupo) if no_grupo and passos_do_grupo else None, "passos_do_grupo": passos_do_grupo,
+             "tom": (no_grupo or {}).get("tom") or "",
              "registro": {"cobrindo": bool(cobrindo), "item": item, "assinatura": assinatura,
                           "em_uso": marca_do_em_uso(textos)}}
     if await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=True):
@@ -1586,8 +1587,8 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
     O vídeo preparado espera a edição do Claude (P434 1: espera_do_claude.esperar)? Só com a edição ligada (a normal
     feita, arquivo, fica de reserva), fora da bebida alcoólica (a capa dos avisos, P43) e com o que a edição normal
     guardou para a capa, a seta e a chamada irem por cima do editado. Os dados do Claude levam o nome do produto, a vez
-    da narração (P355 1; no grupo dos amigos, nenhuma) e a frase do começo da edição normal (P390 1). True quando
-    ficou esperando.
+    da narração (P355 1; no grupo dos amigos, nenhuma), a frase do começo da edição normal (P390 1) e, no pedido do
+    grupo dos amigos, o tom escolhido nos botões. True quando ficou esperando.
     """
     if (not pasta or not _edicao_ligada(fonte) or textos.get("bebida_alcoolica") or not anotado.get("refazer")
             or not espera.pode_esperar()):
@@ -1595,6 +1596,9 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
     guardados = (anotado["refazer"] or {}).get("textos") or {}
     dados = {"nome": video.get("nome") or "", "narracao": (anotado.get("narracao") or "") if narrar else "nenhuma",
              "frase_do_comeco": guardados.get("gancho") or "", "abertura": anotado.get("abertura") or ""}
+    if envio.get("tom"):
+        # O tom escolhido no grupo dos amigos (pedido do Rafael de 20/12/2026, 22:3x): o Claude edita nele.
+        dados["tom"] = envio["tom"]
     envio = dict(envio, refazer=anotado["refazer"])
     return await asyncio.to_thread(espera.esperar, envio, video["arquivo"], arquivo, anotado.get("foto"), dados)
 

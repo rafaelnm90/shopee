@@ -150,6 +150,9 @@ Estilos já usados (o próximo vídeo usa outro):
 - 20/12, 1º vídeo pelo bot (2ª versão): etiquetas de roupa na cor da estampa e no preto, inclinadas, com carimbo.
 - 20/12, amostra do vídeo de IA do robô (a bermuda): esporte, duas faixas inclinadas no preto e no cinza do produto,
   com a condensada em itálico grosso (a Barlow Condensed, só no projeto do vídeo).
+- 21/12, exemplo do dinâmico (a bermuda): uma cena nova a cada frase do locutor, o chicote com borrão, o zoom que
+  atravessa a cena, o clarão com tremida, a luz quente, a luz de cinema sutil, a legenda grande em 2 cores (a Poppins
+  ExtraBold, branca e no degradê amarelo-laranja, com a sombra suave) e as etiquetas apontando o produto na foto de estúdio.
 - 21/12, exemplo do humor (a bermuda): o programa de humor da TV, a faixa branca do meme, o zoom em degraus, a
   letra de quadrinho amarela com contorno preto (a Bangers) e os cartões de raios coloridos.
 
@@ -158,11 +161,12 @@ pedido de 20/12):
 - 20/12, camisetas: Callirrhoe (tom mediano 237 Hz), Laomedeia (203 Hz) e Achird (178 Hz), as 3 mandadas para o
   Rafael escolher.
 
-## O modo de cada vídeo: humor, sem meme ou o pacote
+## O modo de cada vídeo: humor, sem meme, o dinâmico ou o pacote
 
 Escolha do Rafael de 20/12 (P435 1, DECISOES.md, Trabalho com o Claude): o modo de cada vídeo editado para postar é
-sorteado, sem padrão, entre o humor sem o pacote de memes (o exemplo de 21/12), o estilo de antes, sem meme, e, depois
-que ele comprar o pacote e o puser no Drive, os memes do pacote. Até a compra, o sorteio é entre os dois primeiros.
+sorteado, sem padrão, entre o humor sem o pacote de memes (o exemplo de 21/12), o estilo de antes, sem meme, o dinâmico
+(P437 1, 21/12, o kit mais abaixo) e, depois que ele comprar o pacote e o puser no Drive, os memes do pacote. Até a
+compra, o sorteio é entre os três primeiros.
 
 30. **O congelado sem som ficou mudo quase 1 s.** No exemplo, depois do arranhão de disco e do pop do texto, o quadro
     parado ficou de 6,5 s a 7,5 s sem nenhum som (-45 a -180 dB a cada 0,2 s). Corrigido com o boing quando o círculo
@@ -195,6 +199,44 @@ O kit do humor (todo grátis, nada de terceiros sem licença):
 - Os memes do pacote, depois da compra: a licença lida antes; sem limite de duração; sem marca, famosos, TV ou filme
   (a opção 1 da P435); e, com os pontos da Saúde em 6 ou mais (a faixa da suspensão), nenhum meme do pacote até os
   pontos zerarem. O humor sem o pacote segue.
+
+O tom escolhido no grupo dos amigos (pedido do Rafael de 20/12, 22:3x): quem pede no grupo escolhe o tom nos botões, e
+ele vem no `dados.json` como `tom`. Com o tom, ele manda no lugar do sorteio: `normal` é o estilo de antes, sem meme;
+`zoeira` é o humor sem o pacote (o kit acima); `dinamico` é o estilo dinâmico (o kit abaixo); `pack` são os memes do
+pacote (o botão só aparece com o `pack_pode` verdadeiro, P436 3; no caso raro de os memes pararem entre o toque e a
+edição, o `dados.json` chega com `pack` e o `pack_pode` falso: o tom Zoeira, com o porquê no `avisos.json`, que vai na
+legenda); `aleatorio` é o sorteio de sempre, com o pacote só quando o `pack_pode` do vídeo diz que pode. Sem `tom` (o
+robô, o modo assistente e o privado do Rafael), o sorteio.
+
+## O estilo dinâmico (cinematográfico)
+
+Escolha do Rafael de 21/12 (P437 1, DECISOES.md, Trabalho com o Claude), pelo vídeo de uma propaganda feita por IA que
+ele mandou: uma cena nova a cada frase, com passagens animadas, de jeito cinematográfico. Entra no sorteio e é o botão
+Dinâmico 🎥 do grupo dos amigos.
+
+O kit do dinâmico (todo grátis):
+- Os planos do vídeo medidos antes (a diferença entre os quadros, lição 9). Cada frase da fala (pelos tempos das
+  palavras ouvidas) ganha um plano, e o mesmo plano volta com outro recorte (de perto, só o produto) quando faltam
+  planos. A câmera lenta mistura só quadros do mesmo plano, nunca dois planos.
+- As passagens nas trocas: o chicote para o lado e para cima, com borrão na direção do movimento (3 quadros a 24 por
+  segundo); o zoom que atravessa a cena, com o borrão de zoom e um clarão curto no meio (4 quadros); o clarão com
+  tremida na pausa antes de uma palavra forte; e a luz quente que passa da direita para a esquerda numa troca suave.
+- Em cada plano, o empurrão lento (até 1,10 vez), a luz de cinema sutil (contraste um pouco maior, sombras um pouco frias
+  e altas um pouco quentes) e, num close, uma faixa de luz que passa pelo produto.
+- A legenda grande da fala, palavra por palavra, no tempo de cada palavra: a Poppins ExtraBold (OFL), branca com a palavra
+  forte no degradê amarelo-laranja, a sombra suave, cada palavra entrando maior e desfocada até o tamanho dela em 0,2 s,
+  no lugar livre do app (lição 10), de 100 a 130 px.
+- Na foto de estúdio do produto, uma etiqueta de cada vez (a caixa escura com a barra laranja, no alto à esquerda, longe
+  da miniatura), com a linha até o detalhe que a imagem mostra, seguindo a volta lenta da foto.
+- Os sons: um whoosh curto em cada passagem, o impacto no clarão e na revelação final, o riser baixinho antes dela e o pop
+  de cada etiqueta (a biblioteca grátis da skill), e, depois da fala, a música "energia" do robô (-16 LUFS).
+
+33. **Os efeitos das passagens sumiam sob a voz do Flow.** Com o whoosh curto em 0,175 (o volume da lição 3), as passagens
+    do exemplo deram -15,9 dB da voz (a voz do Flow em -16,8 LUFS, medida em janelas de 0,3 s). Subido para 0,366, -9,5
+    dB; os impactos em 0,10 e 0,07, de -8 a -6 dB; o riser em 0,04, bem abaixo da fala. **Regra:** no dinâmico, cada
+    passagem com o seu som, medido depois da mistura, de -8 a -10 dB da voz; o mesmo volume soa diferente em cada vídeo.
+34. **A foto do anúncio trazia uma promessa.** A foto da bermuda tinha "-7 °C", um frescor que a imagem não prova. Ficou
+    de fora, e as cenas saíram só do vídeo. **Regra:** foto do anúncio com número, promessa ou marca não vira cena.
 
 ## Vídeo sem fala do Rafael (o editor pelo bot)
 

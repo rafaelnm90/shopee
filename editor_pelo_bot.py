@@ -30,7 +30,10 @@ No privado, só o Rafael (a trava do bot_mestre só deixa ele lá). No grupo dos
 vídeo solto do Rafael e dos amigos liberados, com o grupo ligado no painel: a trava deixa passar o vídeo, o toque no
 Editar ✂️ / Não e a resposta a um editado de lá (via_verde); o bot_mestre os trata antes do que fica com as mensagens
 soltas dos grupos (receber_no_grupo); só quem mandou o vídeo toca nos botões e pede o ajuste; o vídeo grande a conta
-do Rafael baixa do grupo, pela pessoa que mandou; e o editado volta no grupo, em resposta ao vídeo, com a menção.
+do Rafael baixa do grupo, pela pessoa que mandou; e o editado volta no grupo, em resposta ao vídeo, com a menção. No
+grupo, a pergunta traz os tons (Normal, Zoeira, Pack de memes e Aleatório, edicao_claude.TONS; o Pack só com os memes
+liberados, P436 3) no lugar do Editar ✂️: o toque num tom é o Editar naquele tom, que vai ao Claude no pacote e vale
+também nos ajustes (pedido do Rafael de 20/12/2026, 22:3x).
 
 O registro tem só rótulos fixos, nunca o pedido nem o nome: o texto e a menção ficam só no banco, e o pedido vai no
 pacote cifrado ao Claude. Escolha do Rafael: DECISOES.md, Trabalho com o Claude.
@@ -109,6 +112,10 @@ AVISOU_A_FILA, AVISOU_O_COMECO, AVISOU_PARADO = "aviso na fila", "aviso do come�
 
 PREFIXO = "editor"
 SIM, NAO_QUER = "sim", "nao"
+# No grupo dos amigos, os tons (edicao_claude.tons_que_aparecem: o Pack de memes só com os memes liberados, P436 3) são
+# o Editar no tom escolhido: o botão manda "tom-<tom>" (pedido do Rafael de 20/12/2026, 22:3x). No privado do Rafael, o
+# Editar ✂️ de sempre, e o modo é o sorteado da P435 1.
+TOM = "tom-"
 # Quem pediu, no id do pedido e no pacote do Claude (nunca o nome): o Rafael ou um amigo do grupo (P429 3).
 RAFAEL, AMIGO = "rafael", "amigo"
 
@@ -256,20 +263,31 @@ def _video_da_mensagem(message):
     return None
 
 
-def teclado_da_pergunta(ident):
+def teclado_da_pergunta(ident, no_grupo=False, tons=None):
+    """
+    Os botões da pergunta: no privado, Editar ✂️ e Não; no grupo dos amigos, os tons que aparecem, dois por linha, que
+    já são o Editar no tom escolhido, e o Não embaixo.
+    """
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Editar ✂️", callback_data=f"{PREFIXO}:{SIM}:{ident}"),
-        InlineKeyboardButton(text="Não", callback_data=f"{PREFIXO}:{NAO_QUER}:{ident}")]])
+    nao = InlineKeyboardButton(text="Não", callback_data=f"{PREFIXO}:{NAO_QUER}:{ident}")
+    if not no_grupo:
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Editar ✂️", callback_data=f"{PREFIXO}:{SIM}:{ident}"), nao]])
+    tons = edicao_claude.tons_que_aparecem() if tons is None else tons
+    botoes = [InlineKeyboardButton(text=nome, callback_data=f"{PREFIXO}:{TOM}{tom}:{ident}")
+              for tom, nome in tons.items()]
+    return InlineKeyboardMarkup(inline_keyboard=[botoes[i:i + 2] for i in range(0, len(botoes), 2)] + [[nao]])
 
 
-def texto_da_pergunta(pedido_escrito, mencao=""):
+def texto_da_pergunta(pedido_escrito, mencao="", tons=None):
     if pedido_escrito:
         como = f"O pedido é a legenda: <i>{html.escape(pedido_escrito[:300])}</i>."
     else:
         como = "Sem legenda, o Claude edita do jeito da skill: corta as pausas e põe as legendas da fala."
     if mencao:
-        return (f"✂️ {mencao}, <b>editar este vídeo com o Claude?</b>\n{como}\n"
+        return (f"✂️ {mencao}, <b>editar este vídeo com o Claude? Escolha o tom:</b>\n"
+                f"{edicao_claude.explicacao_dos_tons(edicao_claude.tons_que_aparecem() if tons is None else tons)}\n"
+                f"{como}\n"
                 "O editado chega aqui, em resposta ao vídeo. Só quem mandou o vídeo toca nos botões e pede os "
                 "ajustes, respondendo ao editado.")
     return (f"✂️ <b>Editar este vídeo com o Claude?</b>\n{como}\n"
@@ -328,20 +346,28 @@ async def receber_o_video(message):
         await message.reply(_com_mencao(mencao, "❌ O pedido não foi guardado (o banco não respondeu). Mande o vídeo "
                                                 "de novo."), parse_mode="HTML")
         return
-    resposta = await message.reply(texto_da_pergunta(legenda, mencao), parse_mode="HTML",
-                                   reply_markup=teclado_da_pergunta(ident))
+    tons = edicao_claude.tons_que_aparecem() if no_grupo else None
+    resposta = await message.reply(texto_da_pergunta(legenda, mencao, tons), parse_mode="HTML",
+                                   reply_markup=teclado_da_pergunta(ident, no_grupo, tons))
     _mudar(ident, pergunta=getattr(resposta, "message_id", None))
     detalhe = "pelo bot" if tamanho and tamanho <= LIMITE_DO_BOT else "grande"
     _registrar("vídeo recebido", f"{detalhe}, no grupo" if no_grupo else detalhe, ok=None)
 
 
 async def tocar_no_botao(callback):
-    """O Editar ✂️ (o vídeo vai ao Claude) ou o Não, na pergunta do vídeo solto. No grupo, só vale o toque do dono."""
+    """
+    O Editar ✂️ ou um tom do grupo dos amigos (o vídeo vai ao Claude, no tom escolhido) ou o Não, na pergunta do vídeo
+    solto. No grupo, só vale o toque do dono.
+    """
     partes = (getattr(callback, "data", "") or "").split(":")
     if len(partes) != 3 or partes[0] != PREFIXO:
         await callback.answer()
         return
     _prefixo, escolha, ident = partes
+    tom = escolha[len(TOM):] if escolha.startswith(TOM) else ""
+    if escolha.startswith(TOM) and tom not in edicao_claude.TONS:
+        await callback.answer()
+        return
     atual = pedido(ident)
     if not atual or atual.get("estado") != PERGUNTADO:
         await callback.answer("Este vídeo já foi respondido.")
@@ -351,7 +377,18 @@ async def tocar_no_botao(callback):
         await callback.answer("Só quem mandou o vídeo pode responder.", show_alert=True)
         return
     mencao = atual.get("mencao") or ""
-    if escolha != SIM:
+    tons = edicao_claude.tons_que_aparecem() if tom else None
+    if tom and tom not in tons:
+        # O Pack de uma pergunta de quando os memes estavam liberados (P436 3): nada é editado, e a pergunta fica com os
+        # botões de agora, para quem mandou escolher outro tom.
+        await callback.answer("O pack de memes não está liberado agora. Escolha outro tom.", show_alert=True)
+        try:
+            await callback.message.edit_text(texto_da_pergunta(atual.get("pedido") or "", mencao, tons),
+                                              parse_mode="HTML", reply_markup=teclado_da_pergunta(ident, True, tons))
+        except Exception as erro:
+            logger.warning(f"⚠️ [Editor pelo bot] A pergunta não foi refeita: {type(erro).__name__}")
+        return
+    if escolha != SIM and not tom:
         _mudar(ident, estado=RECUSADO, fim_em=_agora().isoformat())
         await _editar_a_pergunta(callback, _com_mencao(mencao, "Ok: este vídeo fica sem a edição do Claude."))
         await callback.answer()
@@ -364,15 +401,17 @@ async def tocar_no_botao(callback):
         return
     # O toque responde logo (o Telegram espera a resposta do botão uns segundos); o vídeo baixa depois.
     await callback.answer("Pedido anotado ✂️")
+    linha_do_tom = f"\nTom escolhido: {edicao_claude.nome_do_tom(tom)}." if tom else ""
     await _editar_a_pergunta(callback, _com_mencao(
-        mencao, "✂️ <b>Combinado: o Claude vai editar este vídeo.</b>\nO editado chega aqui, em resposta ao vídeo: na "
-                "hora, se o Claude estiver livre, ou na próxima volta dele."))
+        mencao, "✂️ <b>Combinado: o Claude vai editar este vídeo.</b>" + linha_do_tom
+                + "\nO editado chega aqui, em resposta ao vídeo: na hora, se o "
+                "Claude estiver livre, ou na próxima volta dele."))
     agora = _agora()
     estado = BAIXAR
     tamanho = int(atual.get("tamanho") or 0)
     if tamanho and tamanho <= LIMITE_DO_BOT:
         estado = await _baixar_pelo_bot(atual)
-    _mudar(ident, estado=estado, respondido_em=agora.isoformat(),
+    _mudar(ident, estado=estado, respondido_em=agora.isoformat(), **({"tom": tom} if tom else {}),
            **({"bruto": _caminho_do_bruto(ident), "baixado_em": agora.isoformat()} if estado == BAIXADO else {}))
 
 
@@ -437,7 +476,7 @@ async def receber_o_ajuste(message):
         return
     anteriores = list(pai.get("anteriores") or []) + ([pai["pedido"]] if pai.get("pedido") else [])
     campos = {campo: pai.get(campo) for campo in ("tamanho", "duracao", "largura", "altura", "chat", "autor",
-                                                   "no_grupo", "mencao", "quem")}
+                                                   "no_grupo", "mencao", "quem", "tom")}
     ident = _criar(dict(campos, estado=PREPARADO, mensagem=message.message_id, pedido=texto, anteriores=anteriores,
                         de=pai["id"], fonte=fonte))
     if not ident:
@@ -720,6 +759,9 @@ async def _guardar(atual, agora=None):
              "ajuste": bool(atual.get("de")), "duracao": atual.get("duracao"), "largura": atual.get("largura"),
              "altura": atual.get("altura"), "quem": atual.get("quem") or RAFAEL,
              "no_grupo": bool(atual.get("no_grupo"))}
+    if atual.get("tom"):
+        # O tom escolhido nos botões do grupo dos amigos: o Claude edita nele, no lugar do modo sorteado (P435 1).
+        dados["tom"] = atual["tom"]
     if not os.path.isfile(fonte) or not await asyncio.to_thread(
             edicao_claude.guardar, atual["id"], edicao_claude.VIDEO_DO_RAFAEL, fonte, None, dados, None, agora):
         return await _falhar(atual, SEM_GUARDAR, agora)
@@ -733,6 +775,8 @@ def legenda_do_editado(atual, aviso=""):
     linhas = ["✂️ <b>Editado pelo Claude</b>" + (f" para {mencao}" if mencao else "")]
     if atual.get("pedido"):
         linhas.append(f"Pedido: <i>{html.escape(str(atual['pedido'])[:400])}</i>")
+    if edicao_claude.nome_do_tom(atual.get("tom")):
+        linhas.append(f"Tom: {edicao_claude.nome_do_tom(atual.get('tom'))}")
     if aviso:
         linhas.append(f"O que não deu: <i>{html.escape(aviso[:300])}</i>")
     if atual.get("no_grupo"):
