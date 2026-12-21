@@ -83,6 +83,11 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
    vídeo do Flow, e em qualquer som já misturado, nada de tratamento de voz: o som como veio, só o volume. Passar a
    mono antes de medir (a mistura dos dois lados baixa uns 3 dB) e conferir a mediana dos efeitos depois (−8 a −10 dB).
 
+39. **Sem voz, a régua dos efeitos é a música.** No vídeo da impressora, sem fala, os whooshes no volume de partida
+    (0,3) deram -14 dB da música e sumiriam. Com 0,63, ficaram de -4 a -6 dB da música, e o impacto do "3D", em 0,21,
+    a -1 dB. A música em 1,04 deu -15,5 LUFS no arquivo (o alvo é -16). **Regra:** sem voz, medir cada efeito contra a
+    música no mesmo momento: os das passagens de -4 a -6 dB e o impacto perto de 0 dB.
+
 ## Manchete do começo
 
 Pedido do Rafael de 19/12 (P420 1): uma manchete no começo do vídeo, dizendo do que ele trata, em letras bonitas. Com
@@ -155,11 +160,21 @@ Estilos já usados (o próximo vídeo usa outro):
   ExtraBold, branca e no degradê amarelo-laranja, com a sombra suave) e as etiquetas apontando o produto na foto de estúdio.
 - 21/12, exemplo do humor (a bermuda): o programa de humor da TV, a faixa branca do meme, o zoom em degraus, a
   letra de quadrinho amarela com contorno preto (a Bangers) e os cartões de raios coloridos.
+- 21/12, vídeo do Rafael pelo grupo (a impressora): o dinâmico na Inter ExtraBold, branca e no degradê laranja de
+  filamento quente, cinco cenas tiradas da mesma tomada (o close das carinhas, as fileiras, a diagonal), o chicote, o
+  zoom que atravessa, a luz quente e o clarão no "3D".
+- 21/12, Quero um vídeo do Rafael (a rasteirinha): boutique delicada, nas cores das caixas rosa do vídeo, o cartão
+  creme com borda rosa e a letra ameixa (a Inter ExtraBold), e a manchete e a palavra forte na serifa itálica rosa
+  (a Playfair Display, OFL).
+- 21/12, a mesma rasteirinha na zoeira (só a amostra na conversa, para o Rafael comparar): o meme de internet, a
+  Anton branca com contorno preto, o zoom em 3 degraus no laço no tan tan taaan, os emojis do Google (os olhos, o
+  apaixonado e a unha) e a caixa registradora no fim, com a música divertida.
 
 Vozes do Google já usadas (a de cada vídeo é sorteada entre as 30, sem padrão, tirando só a do vídeo anterior,
 pedido de 20/12):
 - 20/12, camisetas: Callirrhoe (tom mediano 237 Hz), Laomedeia (203 Hz) e Achird (178 Hz), as 3 mandadas para o
   Rafael escolher.
+- 21/12, rasteirinha: Charon (sorteada entre as 27 que sobravam).
 
 ## O modo de cada vídeo: humor, sem meme, o dinâmico ou o pacote
 
@@ -238,6 +253,10 @@ O kit do dinâmico (todo grátis):
 34. **A foto do anúncio trazia uma promessa.** A foto da bermuda tinha "-7 °C", um frescor que a imagem não prova. Ficou
     de fora, e as cenas saíram só do vídeo. **Regra:** foto do anúncio com número, promessa ou marca não vira cena.
 
+38. **A marca da impressora no alto do close.** No close das carinhas, o bico da impressora, com a marca, entrava no
+    alto do quadro. O centro do recorte desceu (de 1120 para 1180 px na saída). **Regra:** em cada recorte de perto do
+    dinâmico, olhar o alto e os lados do quadro e mover o recorte quando aparece uma marca.
+
 ## Vídeo sem fala do Rafael (o editor pelo bot)
 
 21. **O vídeo veio sem som nenhum e pequeno (464x832).** O preparo da skill extrai o som e parou sem ele. **Regra:** sem
@@ -249,6 +268,27 @@ O kit do dinâmico (todo grátis):
 22. **O texto do alto encostou no produto quando a câmera chegou perto.** O painel logo abaixo da barra de busca (11% a
     21% da altura) tocou a estampa no close. **Regra:** escolher o lugar de cada texto pelos quadros de todo o tempo dele
     e conferir o 1º e o último quadro.
+
+## Vídeo da fonte com a capa, a seta e a chamada do robô por cima
+
+O vídeo do modo assistente e o do Quero um vídeo (P434 1) voltam ao servidor, que põe por cima a capa do robô nos
+primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a chamada do fim (`espera_do_claude`).
+
+35. **O lugar da lição 10 cobria o laço.** Na rasteirinha, o detalhe do produto (o laço) ficava de 40% a 60% da altura
+    em quase todos os quadros, bem onde vai o texto da skill nos vídeos da Shopee. A legenda subiu para 28% a 41%, em
+    cima da palmilha, e o laço ficou à vista (de quebra, a marca na palmilha ficou coberta). **Regra:** com o detalhe
+    do produto na faixa de 40% a 50%, o texto vai logo acima dele, ainda abaixo da miniatura (25%), conferido nos
+    quadros de todo o tempo de cada texto.
+36. **A chamada do robô entra aos 2/3 do vídeo.** Por cima do corpo da skill, o servidor põe a chamada do fim de 2/3
+    da duração mais 0,3 s até 0,2 s antes do fim (`horarios_dos_textos`, com as 3 partes), no alto ou no meio, onde o
+    robô achou lugar. Na rasteirinha de 8,4 s, a narração passaria da entrada dela. O vídeo foi a 0,88 da velocidade
+    (9,6 s), a chamada passou para 6,7 s e a última legenda acabou em 6,27 s. A última frase ("toca no produto") ficou
+    sem legenda: a seta e a chamada do robô já dizem isso. **Regra:** calcular a entrada da chamada (2/3 da duração
+    mais 0,3 s) e acabar a última legenda uns 0,3 s antes. A manchete vai de 1,5 s em diante, porque a capa cobre o
+    começo, e a frase dela é a `frase_do_comeco` do `dados.json`, a da medição da P390 1.
+37. **O vídeo tinha a trilha de som, mas muda.** O bruto da rasteirinha trazia uma trilha de som em -70 LUFS:
+    silêncio. **Regra:** medir o volume antes de decidir. Trilha abaixo de -60 LUFS é vídeo sem som: a narração (pela
+    vez do `dados.json`, a `narracao`) e a música de fundo.
 
 ## Conferências
 
@@ -267,6 +307,12 @@ O kit do dinâmico (todo grátis):
    o certificado (a renderização parou por tempo esgotado). Corrigido usando o Chromium já instalado com o proxy do
    ambiente, ajustado só na instalação de teste. **Regra:** num ambiente novo, configurar o navegador e o proxy antes
    do 1º render.
+
+40. **Dois vídeos juntos demoram.** O Rafael perguntou por que demorava (21/12, 00:3x): o pacote tinha 2 vídeos, um
+    deles com a voz por gravar no servidor. Com a voz pedida logo no começo (uns 5 min de ida e volta) e o outro vídeo
+    feito nesse tempo, cada um voltou sozinho, assim que ficou pronto: a impressora 11 min depois de aberto o pacote e
+    a rasteirinha 14 min depois. O desenho quadro a quadro em Python levou uns 40 s para 10 s de vídeo. **Regra:**
+    pedir as vozes primeiro, mandar cada vídeo assim que fica pronto (um `receber` por vídeo) e não esperar o último.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
