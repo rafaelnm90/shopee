@@ -13,13 +13,17 @@ o editado do Claude, põe por cima dele a capa, a seta, a miniatura e a chamada 
 depois de aberto sem o editado, ou o porquê de não dar), manda a edição normal. Mandado, o envio sai do banco e do
 disco, e o vídeo sai do caminho do Claude.
 
+O pedido de um amigo no grupo dos amigos não espera (P438 1): o vídeo vai na hora, com a edição normal, e o envio fica
+aqui como a 2ª versão (SEGUNDA_VERSAO), sem a reserva: com o editado do Claude, ele vai ao grupo, em resposta ao mesmo
+pedido, e o amigo posta o que preferir; sem o Claude a tempo, nada mais vai, porque o amigo já tem o vídeo.
+
 Só espera quem pode ser chamado na hora (a chave da chamada da P426 1): sem ela, o Claude não acorda, e o vídeo vai
 com a edição normal, como antes. A bebida alcoólica, com a capa dos avisos (P43), também vai com a edição normal.
 
 Quem usa: o assistente_shopee_video (esperar, pode_esperar) e o bot_mestre (configurar_dependencias, a tarefa de cada
 minuto). Os nomes, os links e os textos ficam só no banco e no disco do servidor; o registro anota só rótulos.
 
-Escolha do Rafael (P434 1): DECISOES.md, Trabalho com o Claude.
+Escolhas do Rafael (P434 1 e P438 1): DECISOES.md, Trabalho com o Claude.
 """
 import asyncio
 import logging
@@ -46,6 +50,8 @@ ESPERA_MAXIMA = timedelta(hours=6)
 # Quem pediu: o Rafael (o privado, com o Postei ✅, e o grupo, no pedido dele lá) ou um amigo do grupo.
 DO_RAFAEL = "rafael"
 DO_AMIGO = "amigo"
+# O envio que já saiu com a edição normal e espera só a 2ª versão, a do Claude (o pedido do amigo, P438 1).
+SEGUNDA_VERSAO = "segunda_versao"
 
 # O registro, só com rótulos fixos (o checkup conta).
 REGISTRO = "shopee_video"
@@ -55,6 +61,8 @@ COM_O_CLAUDE = "com a edição do Claude"
 COM_A_NORMAL = "com a edição normal"
 NAO_SAIU = "não saiu"
 SEM_ESPERAR = "não esperou"
+COM_A_SEGUNDA_VERSAO = "2ª versão com a edição do Claude"
+SEM_A_SEGUNDA_VERSAO = "sem a 2ª versão"
 
 bot_instance = None
 ADMIN_ID = None
@@ -98,15 +106,18 @@ def esperar(envio, bruto, normal, foto=None, dados=None, agora=None):
     Deixa o envio esperando o Claude: a edição normal (normal) de reserva na pasta do envio, o vídeo como veio (bruto)
     e a foto do anúncio no caminho do Claude, com os dados da edição (dados: a vez da narração, a frase do começo, o
     nome do produto), e o envio no banco (envio: "tipo", "video_id" e o que a mensagem leva). True quando ficou
-    esperando; False quando não deu (o vídeo vai com a edição normal, como antes).
+    esperando; False quando não deu (o vídeo vai com a edição normal, como antes). O envio da 2ª versão (SEGUNDA_VERSAO,
+    P438 1) não guarda a reserva: a edição normal já foi.
     """
     ident = ident_do(envio.get("video_id"))
     pasta = _pasta(ident)
-    if not ident or not pasta or not normal or not os.path.isfile(normal):
+    segunda = bool(envio.get(SEGUNDA_VERSAO))
+    if not ident or not pasta or (not segunda and (not normal or not os.path.isfile(normal))):
         return False
     try:
         os.makedirs(pasta, exist_ok=True)
-        shutil.copyfile(normal, os.path.join(pasta, RESERVA))
+        if not segunda:
+            shutil.copyfile(normal, os.path.join(pasta, RESERVA))
     except OSError as e:
         logger.warning(f"⚠️ [Edição do Claude] A edição normal não ficou de reserva: {type(e).__name__}")
         shutil.rmtree(pasta, ignore_errors=True)
@@ -121,6 +132,13 @@ def esperar(envio, bruto, normal, foto=None, dados=None, agora=None):
     db.atualizar_config(CHAVE, lambda valor: valor.update({ident: registro}))
     registro_processos.registrar(REGISTRO, PROCESSO, ESPERANDO, envio.get("tipo", ""), ok=True, agora=agora)
     return True
+
+
+def desistir(video_id):
+    """O envio do vídeo sai da espera sem ir (o vídeo da 1ª versão do amigo não saiu, P438 1)."""
+    ident = ident_do(video_id)
+    if ident:
+        _tirar(ident)
 
 
 def _tirar(ident):
@@ -158,9 +176,41 @@ def _com_o_claude(ident, envio):
     return destino
 
 
+async def _entregar_a_segunda_versao(ident, envio, vez, agora=None):
+    """
+    A 2ª versão do pedido do amigo (P438 1): com o editado do Claude, ela vai ao grupo, em resposta ao mesmo pedido;
+    sem ele a tempo (ou sem sair com a capa e a seta), nada mais vai, porque o amigo já tem o vídeo com a edição
+    normal. Devolve o rótulo do que foi.
+    """
+    import assistente_shopee_video as assistente
+    arquivo = await asyncio.to_thread(_com_o_claude, ident, envio) if vez == edicao_claude.EDITADO else ""
+    if not arquivo:
+        _tirar(ident)
+        registro_processos.registrar(REGISTRO, PROCESSO, SEM_A_SEGUNDA_VERSAO, envio.get("tipo", ""), ok=None,
+                                     agora=agora)
+        return SEM_A_SEGUNDA_VERSAO
+    try:
+        await assistente.entregar_a_segunda_versao(bot_instance, envio, arquivo)
+    except Exception as e:
+        logger.warning(f"⚠️ [Edição do Claude] A 2ª versão não saiu: {type(e).__name__}")
+        registro_processos.registrar(REGISTRO, PROCESSO, NAO_SAIU, type(e).__name__, ok=False, agora=agora)
+        envio["falhas"] = int(envio.get("falhas") or 0) + 1
+        if envio["falhas"] >= 3:
+            _tirar(ident)
+        else:
+            db.atualizar_config(CHAVE, lambda valor: valor.update({ident: envio}) if ident in valor else None)
+        return NAO_SAIU
+    _tirar(ident)
+    registro_processos.registrar(REGISTRO, PROCESSO, COM_A_SEGUNDA_VERSAO, envio.get("tipo", ""), ok=True,
+                                 agora=agora)
+    return COM_A_SEGUNDA_VERSAO
+
+
 async def _entregar(ident, envio, vez, agora=None):
     """Manda o envio, com a edição do Claude ou a normal, e o tira da espera. Devolve o rótulo do que foi."""
     import assistente_shopee_video as assistente
+    if envio.get(SEGUNDA_VERSAO):
+        return await _entregar_a_segunda_versao(ident, envio, vez, agora)
     arquivo = await asyncio.to_thread(_com_o_claude, ident, envio) if vez == edicao_claude.EDITADO else ""
     como = COM_O_CLAUDE if arquivo else COM_A_NORMAL
     arquivo = arquivo or os.path.join(_pasta(ident), RESERVA)

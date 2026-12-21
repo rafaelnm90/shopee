@@ -2026,9 +2026,10 @@ def test_sem_a_espera_o_video_do_rafael_sai_na_hora_como_antes(monkeypatch):
     assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = 'novo'") == ("enviado",)
 
 
-def test_o_video_do_amigo_espera_o_claude_e_o_grupo_e_avisado_em_resposta_ao_pedido(monkeypatch):
-    # P434 1 com a P429 3: no grupo dos amigos, o vídeo também espera a edição do Claude. Quem pediu é avisado em
-    # resposta ao pedido, o vídeo chega depois, e a narração fica de fora (P355 1).
+def test_o_video_do_amigo_sai_na_hora_e_a_edicao_do_claude_fica_para_a_2a_versao(monkeypatch):
+    # Escolha do Rafael (21/12/2026, P438 1): o pedido do amigo não espera o Claude. O vídeo vai na hora, com a edição
+    # do robô, em resposta ao pedido, com o aviso de que a 2ª versão, a do Claude, pode chegar; a edição do Claude fica
+    # esperando como a 2ª versão, sem a narração (P355 1).
     import db
     import postador_shopee_video as ps
     _preparar_do_amigo(monkeypatch)
@@ -2037,18 +2038,72 @@ def test_o_video_do_amigo_espera_o_claude_e_o_grupo_e_avisado_em_resposta_ao_ped
     esperados = []
     _que_espera(monkeypatch, esperados)
     bot = BotDoGrupo()
-    assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:00"))) == asv.ESPERANDO_O_CLAUDE
-    (aviso,) = bot.envios
-    assert aviso["tipo"] == "mensagem" and aviso["chat"] == -1001 and aviso["responde_a"] == 55
-    assert "@ana_teste" in aviso["conteudo"] and "com o Claude" in aviso["conteudo"]
-    envio, _bruto, _normal, _foto, dados = esperados[0]
-    assert envio["tipo"] == asv.espera.DO_AMIGO and envio["amigo"]["id"] == 7 and dados["narracao"] == "nenhuma"
+    assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:00"))) == asv.MANDADO_AO_AMIGO
+    video, passos = bot.envios
+    assert video["tipo"] == "video" and video["chat"] == -1001 and video["responde_a"] == 55
+    assert "@ana_teste" in video["conteudo"] and "2ª versão" in video["conteudo"]
+    assert passos["responde_a"] == video["id"]
+    envio, _bruto, normal, _foto, dados = esperados[0]
+    assert envio["tipo"] == asv.espera.DO_AMIGO and envio["amigo"]["id"] == 7
+    assert envio[asv.espera.SEGUNDA_VERSAO] is True and dados[asv.espera.SEGUNDA_VERSAO] is True
+    assert dados["narracao"] == "nenhuma" and normal == b"editado com foto"
+    # O vídeo já foi: o registro fica como enviado, e o produto conta como do amigo.
     assert consultar("SELECT status, amigo, item FROM shopee_video_enviados WHERE id_unico = 'novo'") == (
-        asv.STATUS_ESPERANDO, "7", "11")
-    # Enquanto espera, o produto já conta como do amigo: um 2º pedido dele não leva o mesmo produto.
+        "enviado", "7", "11")
     assert "11" in asv.itens_do_amigo(7)
     # Sem o tom (o pedido de antes dos botões), o Claude fica com o modo sorteado da P435 1.
     assert "tom" not in dados
+
+
+def test_sem_a_espera_o_video_do_amigo_vai_sem_o_aviso_da_2a_versao(monkeypatch):
+    # Sem o Claude para a 2ª versão (a chave da chamada ou a espera desligada), o vídeo vai como antes da P434 1.
+    import db
+    import postador_shopee_video as ps
+    _preparar_do_amigo(monkeypatch)
+    db.salvar_config("shopee_video", {"edicao_ligada": True})
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
+    esperados = []
+    _que_espera(monkeypatch, esperados)
+    monkeypatch.setattr(asv.espera, "pode_esperar", lambda: False)
+    bot = BotDoGrupo()
+    assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:00"))) == asv.MANDADO_AO_AMIGO
+    video, _passos = bot.envios
+    assert "2ª versão" not in video["conteudo"] and esperados == []
+
+
+def test_o_video_do_amigo_que_nao_sai_tira_a_2a_versao_da_espera(monkeypatch):
+    # Sem a 1ª versão no grupo (o Telegram recusou o vídeo), a 2ª não vai sozinha depois.
+    import db
+    import postador_shopee_video as ps
+    _preparar_do_amigo(monkeypatch)
+    db.salvar_config("shopee_video", {"edicao_ligada": True})
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
+    esperados, desistidos = [], []
+    _que_espera(monkeypatch, esperados)
+    monkeypatch.setattr(asv.espera, "desistir", desistidos.append)
+
+    class BotQueFalha(BotDoGrupo):
+        async def send_video(self, chat_id, video, **kw):
+            raise RuntimeError("telegram fora")
+
+    with pytest.raises(RuntimeError):
+        rodar(asv.preparar_para_o_amigo(BotQueFalha(), 42, AMIGO, _as("14:00")))
+    assert len(esperados) == 1 and desistidos == [esperados[0][0]["video_id"]]
+
+
+def test_a_2a_versao_vai_ao_grupo_em_resposta_ao_pedido_sem_mudar_o_registro(tmp_path):
+    # A tarefa do espera_do_claude manda a 2ª versão só com o vídeo (os passos são os da 1ª), em resposta ao mesmo
+    # pedido, e o registro do vídeo continua como enviado (P438 1).
+    asv.registrar("novo", "enviado", item="11", amigo="7", assinatura="abc")
+    arquivo = tmp_path / "final.mp4"
+    arquivo.write_bytes(b"editado pelo Claude")
+    bot = BotDoGrupo()
+    envio = {"tipo": asv.espera.DO_AMIGO, "video_id": "novo", "amigo": dict(AMIGO), asv.espera.SEGUNDA_VERSAO: True}
+    assert rodar(asv.entregar_a_segunda_versao(bot, envio, str(arquivo))) == asv.MANDADO_AO_AMIGO
+    (video,) = bot.envios
+    assert video["tipo"] == "video" and video["chat"] == -1001 and video["responde_a"] == 55
+    assert "@ana_teste" in video["conteudo"] and "2ª versão" in video["conteudo"]
+    assert consultar("SELECT status, amigo FROM shopee_video_enviados WHERE id_unico = 'novo'") == ("enviado", "7")
 
 
 def test_o_tom_escolhido_no_grupo_vai_ao_claude_com_o_video(monkeypatch):
@@ -2061,7 +2116,7 @@ def test_o_tom_escolhido_no_grupo_vai_ao_claude_com_o_video(monkeypatch):
     esperados = []
     _que_espera(monkeypatch, esperados)
     amigo = dict(AMIGO, tom="zoeira")
-    assert rodar(asv.preparar_para_o_amigo(BotDoGrupo(), 42, amigo, _as("14:00"))) == asv.ESPERANDO_O_CLAUDE
+    assert rodar(asv.preparar_para_o_amigo(BotDoGrupo(), 42, amigo, _as("14:00"))) == asv.MANDADO_AO_AMIGO
     envio, _bruto, _normal, _foto, dados = esperados[0]
     assert envio["tom"] == "zoeira" and dados["tom"] == "zoeira"
 
