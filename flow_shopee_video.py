@@ -81,6 +81,7 @@ vídeo, no privado.
     python3 flow_shopee_video.py amostra --longa --maos-e-voz  # a de 16 s só com as mãos e a voz contando (P261 1)
     python3 flow_shopee_video.py amostra --tv       # a de 8 s com cara de propaganda de TV, com o locutor (P268 1)
     python3 flow_shopee_video.py amostra --tv --personagem  # a propaganda com um dos personagens (P270 1)
+    python3 flow_shopee_video.py amostra --tv --pessoa  # a propaganda com uma pessoa nova, sorteada (P433 1)
     python3 flow_shopee_video.py amostra --tv --como-hoje  # a propaganda como o robô faz hoje (P385 1)
     python3 flow_shopee_video.py amostra --tv --json  # o mesmo produto da anterior, com o pedido em JSON (P385 1)
     python3 flow_shopee_video.py personagens          # as fotos dos personagens que faltam (P250 1 e P258 1)
@@ -104,6 +105,7 @@ import io
 import json
 import logging
 import os
+import random
 import re
 import sys
 import time
@@ -3152,6 +3154,79 @@ def pedido_do_personagem(p):
     return PEDIDO_DO_PERSONAGEM.format(quem=p["quem"], jeito=p["jeito"], onde=p["onde"])
 
 
+# A pessoa de cada propaganda de TV do robô (P278 1) é nova, sorteada pelo servidor a cada vídeo, de todo tipo de
+# gente: o sexo, a idade, o corpo, a pele, o cabelo (a cor e o tipo), a aparência e o jeito (sortear_a_pessoa). O modo
+# Imagem do Flow faz a foto dela com o produto na hora, sem custo, pela foto do anúncio (a única referência que o modo
+# Imagem aceita) e pela descrição dela, e a IA a confere como a do personagem fixo, refeita uma vez. Sem o OK do
+# Rafael em cada foto: a P259 1 vale só para os personagens fixos, que seguem nas amostras. A IA continua escolhendo
+# pelo produto se o comercial mostra uma pessoa ou só o produto (P278 1). Escolha do Rafael (20/12/2026, P433 1):
+# DECISOES.md, Shopee Vídeo.
+PESSOA_NOVA_NA_PRODUCAO = True
+PESSOA_SORTEADA = "pessoa_sorteada"
+SEXOS_EM_INGLES = {"homem": "man", "mulher": "woman"}
+# A idade: (o texto em português, os anos no pedido da imagem).
+IDADES = (("de uns 20 anos", 20), ("de uns 28 anos", 28), ("de uns 35 anos", 35), ("de uns 45 anos", 45),
+          ("de uns 55 anos", 55), ("de uns 68 anos", 68))
+# Cada traço: (o texto no masculino, no feminino e em inglês, para o pedido da imagem); a pele e o cabelo, só em
+# português e em inglês.
+CORPOS = (("magro", "magra", "a slim body"), ("atlético e sarado", "atlética e sarada", "an athletic, muscular body"),
+          ("de corpo médio", "de corpo médio", "an average body"),
+          ("gordo", "gorda", "a plus-size, overweight body"), ("alto e magro", "alta e magra", "a tall, lanky body"),
+          ("baixo e forte", "baixa e forte", "a short, stocky body"))
+PELES = (("de pele muito clara", "very fair skin"), ("de pele clara com sardas", "fair skin with freckles"),
+         ("de pele morena clara", "light tan skin"), ("de pele morena", "medium brown skin"),
+         ("de pele negra", "dark brown skin"), ("de pele negra retinta", "deep dark brown skin"),
+         ("de traços asiáticos", "East Asian features"), ("de traços indígenas", "Indigenous Brazilian features"))
+CORES_DO_CABELO = (("preto", "black"), ("castanho", "brown"), ("loiro", "blonde"), ("ruivo", "red"))
+GRISALHO = ("grisalho", "gray")
+# O grisalho só a partir desta idade (antes, a cor de cabelo de quem tem a faixa de baixo).
+IDADE_DO_GRISALHO = 45
+TIPOS_DO_CABELO = (("liso", "straight"), ("ondulado", "wavy"), ("cacheado", "curly"), ("crespo", "coily afro-textured"),
+                   ("bem curto", "very short"))
+# A cabeça raspada, sem a cor do cabelo, numa a cada len(TIPOS_DO_CABELO) + 1 pessoas.
+RASPADA = ("de cabeça raspada", "a shaved head")
+APARENCIAS = (("de aparência comum, de gente do dia a dia", "de aparência comum, de gente do dia a dia",
+               "an ordinary everyday look (not a model)"),
+              ("bonito", "bonita", "attractive looks"),
+              ("de traços marcantes", "de traços marcantes", "distinctive, unconventional facial features"))
+# O jeito concorda com "jeito" (masculino), para homem e para mulher.
+JEITOS = (("sério", "a serious expression"), ("alegre", "a cheerful smile"), ("simpático", "a friendly smile"),
+          ("elegante", "an elegant poise"), ("descolado", "a laid-back, trendy vibe"),
+          ("confiante", "a confident look"))
+
+
+def sortear_a_pessoa(aleatorio=None):
+    """
+    A pessoa sorteada da propaganda (P433 1): {"sexo", "idade", "corpo", "pele", "cabelo", "aparencia", "jeito"} em
+    português, a "descricao" (o texto em português, para o aviso, o rascunho e o pedido do vídeo) e o "ingles" (para o
+    pedido da imagem). O cabelo grisalho só a partir de IDADE_DO_GRISALHO; a cabeça raspada vem sem a cor.
+    """
+    sorte = aleatorio or random.SystemRandom()
+    sexo = sorte.choice(("homem", "mulher"))
+    feminino = sexo == "mulher"
+    idade, anos = sorte.choice(IDADES)
+    corpo = sorte.choice(CORPOS)
+    pele = sorte.choice(PELES)
+    cores = CORES_DO_CABELO + ((GRISALHO,) * 2 if anos >= IDADE_DO_GRISALHO else ())
+    cor = sorte.choice(cores)
+    tipo = sorte.choice(TIPOS_DO_CABELO)
+    aparencia = sorte.choice(APARENCIAS)
+    jeito = sorte.choice(JEITOS)
+    lado = 1 if feminino else 0
+    if sorte.randrange(len(TIPOS_DO_CABELO) + 1) == 0:
+        cabelo, cabelo_en = RASPADA
+    else:
+        cabelo = f"de cabelo {cor[0]} {tipo[0]}"
+        cabelo_en = f"{tipo[1]} {cor[1]} hair"
+    pessoa = {"sexo": sexo, "idade": idade, "corpo": corpo[lado], "pele": pele[0], "cabelo": cabelo,
+              "aparencia": aparencia[lado], "jeito": jeito[0]}
+    pessoa["descricao"] = (f"{sexo} {idade}, {corpo[lado]}, {pele[0]}, {cabelo}, {aparencia[lado]}, "
+                           f"de jeito {jeito[0]}")
+    pessoa["ingles"] = (f"a {anos}-year-old Brazilian {SEXOS_EM_INGLES[sexo]} with {pele[1]}, {cabelo_en}, "
+                        f"{corpo[2]}, {aparencia[2]} and {jeito[1]}")
+    return pessoa
+
+
 # O modo Imagem (mapeado no celular do robô em 18/11 e 19/11/2026): Criar → Imagem → o texto → o modelo da imagem
 # (Nano Banana 2.1, 9:16, x1, "A geração vai usar 0 créditos de IA") → Gerar. A imagem fica pronta em menos de 1 min
 # como o 1º quadro do projeto, com o "Gerando…" antes, como o vídeo; aberta, o título traz o nome que o Flow dá, o
@@ -3549,6 +3624,30 @@ PEDIDO_DA_CONFERENCIA_DA_IMAGEM = (
     "nada\"}"
 )
 ROTULOS_DA_PESSOA = {True: "a pessoa é a mesma do personagem", False: "a pessoa mudou", None: "a pessoa sem resposta"}
+# A imagem da pessoa sorteada com o produto (P433 1): a única referência é a foto do anúncio, e a pessoa vem pela
+# descrição dela (sortear_a_pessoa), no quadro de um comercial, como a do personagem fixo.
+PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA = (
+    "The reference image is the product. Create one new photorealistic vertical image, like a frame of a premium TV "
+    "commercial shot on a cinema camera: {pessoa}, {acao}, {cena}, cinematic lighting, rich colors, shallow depth "
+    "of field. The person is invented, looks like a real person and does not resemble anyone famous. The product "
+    "must look exactly like in the reference image: same shape, colors, materials, logos, text and proportions, "
+    "whole and clearly visible. Only this one person and this one product, nobody else. No collage, no split "
+    "screen, no white background, no text, no captions and no watermark."
+)
+# A conferência da imagem da pessoa sorteada: o produto, como a do personagem fixo, e uma pessoa só, que combina com a
+# sorteada (sem a foto dela para comparar).
+PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA = (
+    "A 1ª imagem foi feita por IA para a primeira cena de um vídeo de venda. A 2ª é a foto do anúncio do produto. A "
+    "pessoa pedida: {pessoa}. Compare só o que se vê nas imagens. Responda só com um JSON, sem mais nada: "
+    "{{\"mesmo_produto\": true ou false (o produto da 1ª é o mesmo da 2ª: forma, cores, logotipo e letras), "
+    "\"mesma_pessoa\": true ou false (a 1ª tem uma pessoa só, que combina com a pedida: o sexo, a idade aproximada, a "
+    "pele e o cabelo), "
+    "\"diferencas\": \"em português, curto, o que mudou no produto ou o que não combina na pessoa; vazio se nada\", "
+    "\"defeitos\": \"em português, curto, defeitos visíveis, como mãos, dedos, rosto ou letras estranhas; vazio se "
+    "nada\"}}"
+)
+ROTULOS_DA_PESSOA_SORTEADA = {True: "a pessoa combina com a sorteada", False: "a pessoa não combina com a sorteada",
+                              None: "a pessoa sem resposta"}
 
 
 def foto_do_personagem_com_o_produto(foto_do_personagem, foto_do_produto):
@@ -3617,14 +3716,19 @@ def escolher_o_personagem(nome, foto, personagens, formato=None, so_o_produto=Fa
     return escolha
 
 
-def conferir_a_imagem(imagem, foto, foto_do_personagem):
-    """A conferência da IA da imagem de teste: {"mesmo", "pessoa", "diferencas", "defeitos"} (None: sem resposta)."""
+def conferir_a_imagem(imagem, foto, foto_do_personagem, pessoa=""):
+    """
+    A conferência da IA da imagem de teste: {"mesmo", "pessoa", "diferencas", "defeitos"} (None: sem resposta). Sem a
+    foto do personagem (foto_do_personagem None), a da pessoa sorteada (P433 1): a pessoa confere com a descrição dela.
+    """
+    pedido = (PEDIDO_DA_CONFERENCIA_DA_IMAGEM if foto_do_personagem
+              else PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA.format(pessoa=pessoa))
     try:
         imagens = []
-        for caminho in (imagem, foto, foto_do_personagem):
+        for caminho in (imagem, foto) + ((foto_do_personagem,) if foto_do_personagem else ()):
             with open(caminho, "rb") as arquivo:
                 imagens.append((jpeg_sem_metadados(arquivo.read()), "image/jpeg"))
-        texto = asyncio.run(api_gemini.gerar_texto_gemini(PEDIDO_DA_CONFERENCIA_DA_IMAGEM, imagens=imagens))
+        texto = asyncio.run(api_gemini.gerar_texto_gemini(pedido, imagens=imagens))
     except Exception:
         texto = None
     conferencia = ler_conferencia(texto)
@@ -3929,16 +4033,18 @@ def elenco_do_formato(formato, aprovadas=None):
     return [p for p in PERSONAGENS if p["chave"] in aprovadas and p["chave"] not in SO_NA_COMEDIA]
 
 
-def pedido_pela_imagem(nome, imagem, foto, chave, comedia=False, curto=False, propaganda=False):
+def pedido_pela_imagem(nome, imagem, foto, chave, comedia=False, curto=False, propaganda=False, quem=""):
     """
     O pedido do vídeo de 16 s pela imagem do personagem com o produto (P260 1), com a foto do anúncio junto: {"estilo",
     "prompt", "continuacao", "fala", "cena"}, no vendedor ou na comédia (P251 1); None sem a resposta da IA ou sem uma
     das partes (o prompt, a continuação ou a fala). curto: o de 8 s do vendedor (P262), sem a continuação.
     propaganda: a propaganda de TV de 8 s com o personagem sem falar e o locutor em off (P270 1), sem a continuação.
+    quem: quem está na imagem, quando não é um personagem fixo (a pessoa sorteada da P433 1, pela descrição dela).
     """
     curto = curto or propaganda
     p = personagem(chave) or {"nome": chave, "resumo": ""}
     descricao = GRACA_NA_COMEDIA.get(chave, p["resumo"]) if comedia else p["resumo"]
+    quem = quem or f"o personagem {p['nome']} ({descricao})"
     imagens = []
     for caminho in (imagem, foto):
         try:
@@ -3953,7 +4059,7 @@ def pedido_pela_imagem(nome, imagem, foto, chave, comedia=False, curto=False, pr
               else PEDIDO_DO_VENDEDOR_PELA_IMAGEM_CURTO if curto else PEDIDO_DO_VENDEDOR_PELA_IMAGEM)
     try:
         texto = asyncio.run(api_gemini.gerar_texto_gemini(
-            pedido.format(nome=nome, quem=f"o personagem {p['nome']} ({descricao})"), imagens=imagens))
+            pedido.format(nome=nome, quem=quem), imagens=imagens))
     except Exception:
         texto = None
     achado = re.search(r"\{.*\}", texto or "", re.S)
@@ -3998,26 +4104,32 @@ def imagem_da_producao(d, atual):
     os créditos do vídeo: nem a imagem é feita), a imagem no modo Imagem, sem crédito, e a conferência da IA, refeita
     uma vez; valendo, o pedido do vídeo pela imagem ("foto_do_video", "personagem" e o pedido novo no andamento). Sem
     ela, o porquê fica no andamento e o vídeo sai pela foto do anúncio (a parada no Flow fica nos casos); na
-    propaganda de TV (P278 1), também quando a IA a quer só com o produto (SO_O_PRODUTO). Devolve o andamento.
+    propaganda de TV (P278 1), também quando a IA a quer só com o produto (SO_O_PRODUTO). Na propaganda, a pessoa é
+    nova, sorteada a cada vídeo (P433 1, PESSOA_NOVA_NA_PRODUCAO). Devolve o andamento.
     """
-    return _imagem_do_personagem(d, atual, guardar_producao, producao, f"producao_{atual['data']}", "Vídeo de IA")
+    return _imagem_do_personagem(d, atual, guardar_producao, producao, f"producao_{atual['data']}", "Vídeo de IA",
+                                 sorteada=PESSOA_NOVA_NA_PRODUCAO and atual.get("formato") == ESTILO_DA_PROPAGANDA)
 
 
 def imagem_da_amostra(d, atual):
     """
     A imagem do personagem com o produto da amostra da propaganda de TV com um personagem (P270 1), como a do vídeo
-    do dia (imagem_da_producao), com o andamento na amostra. Devolve a amostra.
+    do dia (imagem_da_producao), com o andamento na amostra; a da amostra com a pessoa sorteada (P433 1), com ela.
+    Devolve a amostra.
     """
-    return _imagem_do_personagem(d, atual, marcar_amostra, amostra_guardada, "amostra", "Amostra", pela_foto=False)
+    return _imagem_do_personagem(d, atual, marcar_amostra, amostra_guardada, "amostra", "Amostra", pela_foto=False,
+                                 sorteada=bool(atual.get("pessoa_sorteada")))
 
 
-def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=True):
+def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=True, sorteada=False):
     """
     O caminho da imagem do personagem com o produto, igual no vídeo do dia e na amostra (imagem_da_producao e
     imagem_da_amostra): guardar_no e ler são o andamento de cada um, prefixo o começo dos arquivos e quem o rótulo do
     log; pela_foto=False quando, sem a imagem, nada é gerado (a amostra). Na propaganda de TV (P270 1), a imagem é o
     quadro de um comercial, e o pedido pela imagem, o da propaganda; na do robô (P278 1), a IA escolhe pelo produto
-    se o comercial mostra um personagem ou só o produto (SO_O_PRODUTO: o vídeo sai pela foto do anúncio).
+    se o comercial mostra um personagem ou só o produto (SO_O_PRODUTO: o vídeo sai pela foto do anúncio). sorteada
+    (P433 1): no lugar de um personagem fixo, uma pessoa nova (sortear_a_pessoa), feita pela descrição e com a foto do
+    anúncio como a única referência, sem as fotos aprovadas.
     """
     formato = atual.get("formato")
     propaganda = formato == ESTILO_DA_PROPAGANDA
@@ -4026,10 +4138,15 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
 
     def sem(motivo, chave="", conferencia=None):
         return _sem_a_imagem(motivo, chave, conferencia, guardar_no, ler, quem, pela_foto)
-    aprovadas = fotos_aprovadas()
-    elenco = elenco_do_formato(formato, aprovadas)
-    if not elenco:
-        return sem(SEM_FOTO_APROVADA)
+    pessoa = sortear_a_pessoa() if sorteada else None
+    if pessoa:
+        aprovadas = {}
+        elenco = [{"chave": PESSOA_SORTEADA, "nome": "a pessoa sorteada", "resumo": pessoa["descricao"]}]
+    else:
+        aprovadas = fotos_aprovadas()
+        elenco = elenco_do_formato(formato, aprovadas)
+        if not elenco:
+            return sem(SEM_FOTO_APROVADA)
     try:
         with open(atual["foto"], "rb") as arquivo:
             foto = jpeg_sem_metadados(arquivo.read())
@@ -4043,8 +4160,12 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
         return sem(SO_O_PRODUTO)
     chave = escolha["personagem"]
     try:
-        with open(aprovadas[chave], "rb") as arquivo:
-            referencia = foto_do_personagem_com_o_produto(arquivo.read(), foto)
+        if pessoa:
+            # A única referência do modo Imagem é a foto do anúncio; a pessoa vem pela descrição (P433 1).
+            referencia = foto
+        else:
+            with open(aprovadas[chave], "rb") as arquivo:
+                referencia = foto_do_personagem_com_o_produto(arquivo.read(), foto)
     except OSError:
         referencia = None
     if not referencia:
@@ -4054,9 +4175,13 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
     with open(caminho, "wb") as arquivo:
         arquivo.write(referencia)
     imagem = os.path.join(PASTA, f"{prefixo}_imagem.jpg")
-    prompt = (PEDIDO_DA_IMAGEM_DA_PROPAGANDA if propaganda else PEDIDO_DA_IMAGEM_COM_O_PRODUTO).format(
-        acao=escolha["acao"], cena=escolha["cena"])
-    print(f"{quem}: personagem {chave}; a imagem com o produto antes do vídeo")
+    if pessoa:
+        prompt = PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA.format(pessoa=pessoa["ingles"], acao=escolha["acao"],
+                                                           cena=escolha["cena"])
+    else:
+        prompt = (PEDIDO_DA_IMAGEM_DA_PROPAGANDA if propaganda else PEDIDO_DA_IMAGEM_COM_O_PRODUTO).format(
+            acao=escolha["acao"], cena=escolha["cena"])
+    print(f"{quem}: {'a pessoa sorteada' if pessoa else f'personagem {chave}'}; a imagem com o produto antes do vídeo")
     nome_na_galeria = foto_na_galeria(d, caminho, "_referencia")
     if not nome_na_galeria:
         return sem("a foto de referência não apareceu na galeria do celular", chave)
@@ -4069,10 +4194,12 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
         while feitas < TENTATIVAS_DA_IMAGEM and not vale:
             feitas += 1
             gerar_a_imagem(d, prompt, imagem, com_foto=True)
-            conferencia = conferir_a_imagem(imagem, atual["foto"], aprovadas[chave])
+            conferencia = conferir_a_imagem(imagem, atual["foto"], None if pessoa else aprovadas[chave],
+                                            pessoa=pessoa["descricao"] if pessoa else "")
             vale = conferencia["mesmo"] is True and conferencia["pessoa"] is True
+            rotulos = ROTULOS_DA_PESSOA_SORTEADA if pessoa else ROTULOS_DA_PESSOA
             print(f"{quem}: imagem {feitas} feita; a IA conferiu: {ROTULOS_DA_CONFERENCIA[conferencia['mesmo']]}"
-                  f"; {ROTULOS_DA_PESSOA[conferencia['pessoa']]}")
+                  f"; {rotulos[conferencia['pessoa']]}")
     except SemCreditos:
         raise
     except Parada as e:
@@ -4083,12 +4210,14 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
     if not vale:
         return sem(f"a IA não confirmou o produto e a pessoa em {feitas} imagens", chave, conferencia)
     pedido = pedido_pela_imagem(atual.get("nome", ""), imagem, atual["foto"], chave, formato == ESTILO_DA_COMEDIA,
-                                curto=bool(atual.get("curta")), propaganda=propaganda)
+                                curto=bool(atual.get("curta")), propaganda=propaganda,
+                                quem=f"a pessoa da imagem ({pessoa['descricao']})" if pessoa else "")
     if not pedido:
         return sem("a IA não escreveu o pedido do vídeo pela imagem", chave, conferencia)
-    guardar_no(foto_do_video=imagem, personagem=chave, **pedido,
+    descrita = {"pessoa": pessoa["descricao"]} if pessoa else {}
+    guardar_no(foto_do_video=imagem, personagem=chave, **pedido, **descrita,
                imagem={"estado": "feita", "personagem": chave, "tentativas": feitas, "conferencia": conferencia,
-                       "em": agora()})
+                       "em": agora(), **descrita})
     print(f"{quem}: a imagem vale ({feitas} imagem(ns)); o vídeo sai dela")
     return ler()
 
@@ -4099,6 +4228,9 @@ def linha_do_personagem(atual):
     personagem; "" sem a imagem tentada.
     """
     imagem = atual.get("imagem") or {}
+    if imagem.get("estado") == "feita" and imagem.get("personagem") == PESSOA_SORTEADA:
+        return (f"👤 Pessoa sorteada: {imagem.get('pessoa') or '?'} (o vídeo saiu da imagem dela com o produto, feita "
+                "no modo Imagem do Flow, sem crédito)")
     if imagem.get("estado") == "feita":
         p = personagem(imagem.get("personagem")) or {"nome": imagem.get("personagem") or "?"}
         return (f"👤 Personagem: {p['nome']} (o vídeo saiu da imagem do personagem com o produto, feita no modo Imagem "
@@ -4159,7 +4291,8 @@ def legenda_da_amostra(atual, conferencia, fala_ouvida=None, corte=None, com_fal
                       "pedido em texto corrido (P385 1)")
         else:
             titulo = (f"🎬 Amostra nº {atual.get('numero', 1)} do vídeo de IA de 8 s com cara de propaganda de TV "
-                      + ("com um dos seus personagens (P270 1)" if com_personagem else "(P268 1)"))
+                      + ("com uma pessoa nova, sorteada (P433 1)" if atual.get("pessoa_sorteada")
+                         else "com um dos seus personagens (P270 1)" if com_personagem else "(P268 1)"))
         linhas = [titulo,
                   f"🤖 Modelo: {atual.get('modelo', '')} ({custo} créditos de IA)",
                   f"📦 Produto: {atual.get('nome', '')}", paga]
@@ -4218,6 +4351,10 @@ def legenda_da_amostra(atual, conferencia, fala_ouvida=None, corte=None, com_fal
         elif atual.get("como_hoje"):
             linhas.append("Nada foi postado: a próxima amostra é o mesmo produto com o pedido em JSON, para você "
                           "comparar (P385 1).")
+        elif atual.get("pessoa_sorteada"):
+            linhas.append("Nada foi postado: é a amostra da pessoa sorteada, como o robô faz desde a P433 1 (cada "
+                          "propaganda com uma pessoa nova). A IA decide pelo produto se a propaganda mostra uma pessoa "
+                          "ou só o produto (P278 1).")
         elif com_personagem:
             linhas.append("Nada foi postado: é só para você ver a propaganda com um dos seus personagens. No robô, "
                           "desde a P278 1, a IA decide pelo produto se a propaganda mostra um personagem usando o "
@@ -4364,7 +4501,7 @@ def _amostra_em_json_da_anterior(anterior):
 
 
 def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_e_voz=False, tv=False,
-            personagem=False, como_hoje=False, em_json=False):
+            personagem=False, como_hoje=False, em_json=False, pessoa=False):
     """
     A próxima amostra do vídeo de IA (P236 1): escolhe o produto como a produção, gera no MODELO_DA_PRODUCAO, baixa
     e manda no privado do Rafael. A que já foi gerada só é baixada e mandada (nunca dois Gerar para a mesma amostra).
@@ -4377,14 +4514,17 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
     comercial, sem falar (P270 1); sem a imagem, nada é gerado. como_hoje (só com tv): a propaganda como o robô a faz
     hoje (P278 1), com a IA escolhendo pelo produto se ela mostra um personagem ou só o produto (P385 1). em_json (só
     com tv): o mesmo produto e a mesma imagem da amostra anterior da propaganda, com o pedido dela reescrito em JSON,
-    com as cenas por segundo (P385 1). 0 deu certo, 1 parou. Só rótulos fixos e números no log.
+    com as cenas por segundo (P385 1). pessoa (só com tv): a propaganda começa pela imagem de uma pessoa nova,
+    sorteada, como o robô faz desde a P433 1; sem a imagem, nada é gerado. 0 deu certo, 1 parou. Só rótulos fixos e
+    números no log.
     """
     fala_inteira = fala_inteira and longa
     maos_e_voz = maos_e_voz and longa and not fala_inteira
     tv = tv and not (longa or mesmo)
     personagem = personagem and tv
-    como_hoje = como_hoje and tv and not personagem
-    em_json = em_json and tv and not (personagem or como_hoje)
+    pessoa = pessoa and tv and not personagem
+    como_hoje = como_hoje and tv and not (personagem or pessoa)
+    em_json = em_json and tv and not (personagem or como_hoje or pessoa)
     atual = amostra_guardada()
     if atual.get("estado") == "baixado" and os.path.exists(atual.get("arquivo") or ""):
         print(f"Amostra nº {atual.get('numero', 1)}: já baixada; falta mandar")
@@ -4455,7 +4595,8 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
             # A propaganda de TV (P268 1) tem um jeito só, como a de 16 s, e fica fora da variação dos estilos; com o
             # personagem (P270 1), o pedido de agora fica para quando a imagem dele não vale.
             atual.update(formato=ESTILO_DA_PROPAGANDA, fala=escolhido.get("fala", ""),
-                         **({"com_personagem": True} if personagem else {}),
+                         **({"com_personagem": True} if personagem or pessoa else {}),
+                         **({"pessoa_sorteada": True} if pessoa else {}),
                          **({"como_hoje": True} if como_hoje else {}))
             guardar(amostra=atual)
         else:
@@ -4683,7 +4824,7 @@ def main(argumentos):
     # O formato mãos e voz (P261 1) é só da amostra de 16 s e tem a voz dele: nem sem o --longa, nem com a fala inteira.
     # A propaganda de TV (P268 1) é a de 8 s, com o locutor dela: sozinha, só com o --sem-gerar.
     # As duas da P385 1 também são só da propaganda, uma de cada vez e sem o personagem forçado.
-    variantes_da_tv = {"--personagem", "--como-hoje", "--json"}
+    variantes_da_tv = {"--personagem", "--como-hoje", "--json", "--pessoa"}
     sem_jeito = (("--maos-e-voz" in opcoes and ("--longa" not in opcoes or "--fala-inteira" in opcoes))
                  or ("--tv" in opcoes and not opcoes <= {"--tv", "--sem-gerar"} | variantes_da_tv)
                  or (opcoes & variantes_da_tv and "--tv" not in opcoes)
@@ -4692,7 +4833,7 @@ def main(argumentos):
                                          or (argumentos[0] == "amostra"
                                              and opcoes <= {"--sem-gerar", "--longa", "--mesmo", "--fala-inteira",
                                                             "--maos-e-voz", "--tv", "--personagem", "--como-hoje",
-                                                            "--json"})):
+                                                            "--json", "--pessoa"})):
         # Os módulos logam nomes e links; aqui o log é público, e o resultado sai pelos prints.
         logging.disable(logging.CRITICAL)
         try:
@@ -4701,7 +4842,8 @@ def main(argumentos):
             return amostra(sem_gerar="--sem-gerar" in opcoes, longa="--longa" in opcoes, mesmo="--mesmo" in opcoes,
                            fala_inteira="--fala-inteira" in opcoes, maos_e_voz="--maos-e-voz" in opcoes,
                            tv="--tv" in opcoes, personagem="--personagem" in opcoes,
-                           como_hoje="--como-hoje" in opcoes, em_json="--json" in opcoes)
+                           como_hoje="--como-hoje" in opcoes, em_json="--json" in opcoes,
+                           pessoa="--pessoa" in opcoes)
         except Exception as e:
             # Só o tipo: a mensagem de um erro inesperado pode trazer o nome do arquivo do vídeo.
             print(f"Flow: erro inesperado ({type(e).__name__})")
