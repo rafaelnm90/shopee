@@ -2115,10 +2115,13 @@ def test_o_tom_escolhido_no_grupo_vai_ao_claude_com_o_video(monkeypatch):
     monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
     esperados = []
     _que_espera(monkeypatch, esperados)
-    amigo = dict(AMIGO, tom="zoeira")
+    amigo = dict(AMIGO, tom="zoeira", escolhas={"legenda": False, "narracao": True, "musica": True, "fala": False,
+                                                 "tom": "zoeira"})
     assert rodar(asv.preparar_para_o_amigo(BotDoGrupo(), 42, amigo, _as("14:00"))) == asv.MANDADO_AO_AMIGO
     envio, _bruto, _normal, _foto, dados = esperados[0]
     assert envio["tom"] == "zoeira" and dados["tom"] == "zoeira"
+    # As escolhas do painel (P440 1) vão ao Claude, só com o que serve à edição.
+    assert dados["escolhas"] == {"legenda": False, "narracao": True, "musica": True, "fala_original": "cortar"}
 
 
 def test_a_entrega_depois_da_espera_manda_o_video_os_passos_e_o_postei(tmp_path):

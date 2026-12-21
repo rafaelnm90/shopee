@@ -240,6 +240,13 @@ edição, o `dados.json` chega com `pack` e o `pack_pode` falso: o tom Zoeira, c
 legenda); `aleatorio` é o sorteio de sempre, com o pacote só quando o `pack_pode` do vídeo diz que pode. Sem `tom` (o
 robô, o modo assistente e o privado do Rafael), o sorteio.
 
+As escolhas do painel do grupo dos amigos (P440 1, 21/12): o `dados.json` traz também `escolhas`, com `legenda`
+(false: nenhuma legenda da fala ou da narração; os textos do estilo, como a manchete e os memes, ficam), `narracao`
+(true: uma narração na voz do Google, pelo `vozes-para-o-claude`, como nos vídeos sem fala), `musica` (false: nenhuma
+música de fundo) e `fala_original` (`cortar`: o som do vídeo sai inteiro, e ficam a música, a narração e os efeitos
+que estiverem ligados). Com tudo desligado e a fala cortada, o vídeo sai só com os efeitos. Sem `escolhas`, o de
+sempre.
+
 ## O estilo dinâmico (cinematográfico)
 
 Escolha do Rafael de 21/12 (P437 1, DECISOES.md, Trabalho com o Claude), pelo vídeo de uma propaganda feita por IA que
