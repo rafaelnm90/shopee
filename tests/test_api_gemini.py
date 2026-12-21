@@ -184,7 +184,19 @@ def test_descontinuado_nao_fica_na_cascata():
     # Notas de versão do Google, 01/12/2026 (a rotina de 14/12): o 4 Argon foi descontinuado e vai para
     # o 4 Carbon, e a chave já o dá como "não encontrado".
     assert "gemini-4-argon" in ia.DESCONTINUADOS
-    assert ia.MODELOS_CASCATA_GEMINI[0] == "gemini-4-hydrogen"
+    # Página de descontinuação do Google, na rotina de 21/12/2026: o 3.1 Flash-Lite foi descontinuado, com o fim
+    # em 07/05/2027, e vai para o 3.5 Flash-Lite, que segue na cascata.
+    assert "gemini-3.1-flash-lite" in ia.DESCONTINUADOS
+    assert "gemini-3.5-flash-lite" in ia.MODELOS_CASCATA_GEMINI
+
+
+def test_gemini_helium_primeiro_na_cascata_e_o_4_helium_fora():
+    # Notas de versão e página de preços do Google, na rotina de 21/12/2026: o Gemini Helium (gemini-helium),
+    # sucessor do 4 Hydrogen desde 18/12, tem cota grátis e o mesmo preço dele e responde na chave. O
+    # gemini-4-helium, que a chave também mostra, não está em nenhuma página do Google (nem modelo, nem preço)
+    # e fica de fora.
+    assert ia.MODELOS_CASCATA_GEMINI[:2] == ["gemini-helium", "gemini-4-hydrogen"]
+    assert "gemini-4-helium" not in ia.MODELOS_CASCATA_GEMINI
 
 
 def test_gemini_4_hydrogen_na_cascata_e_o_carbon_fora():
