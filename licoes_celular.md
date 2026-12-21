@@ -176,6 +176,13 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    Produtos da vitrine não abriu na aba pedida". Resolvido subindo a lista até o alto antes do toque na aba
    (`_ir_a_aba`). **Regra:** a marca que diz a tela pode estar fora da vista por uma rolagem: antes de dizer que a
    tela não abriu, levar a lista ao lugar da marca, só rolando.
+30. **O vídeo acabou, e o Chrome seguiu dizendo que ele tocava.** Às 08:26 de 21/12, a aula 91 do curso 25 (64 s)
+   gravou 678 s: no fim do vídeo, a plataforma nova emendou o conteúdo seguinte ("Próximo em 1 segundo"), ele não
+   carregou ("A conexão ficou instável. Não conseguimos carregar o vídeo"), e a sessão de mídia ficou "tocando", parada
+   em 64 s, até o limite da duração mais 10 min. A aula ficou inteira, mas o celular ficou 10 min à toa (como a aula 21
+   do curso 7, em 10/12). Resolvido contando como fim o vídeo "tocando" que não anda a menos de 2 s do fim da duração
+   da lista por 15 s (`OlhoNaAula._preso_no_fim`, `NO_FIM_DA_SESSAO`). **Regra:** o estado da sessão de mídia sozinho
+   não diz que o vídeo anda; a posição tem de andar, e a parada no fim é o fim.
 
 ## O que deu certo e vale repetir
 

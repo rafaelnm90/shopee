@@ -7228,6 +7228,12 @@ VOLTA_DE_OUTRO = 30
 # sessão de mídia no meio do vídeo (o carregamento) não chega ao começo e não conta.
 VOLTA_PERTO_DO_FIM = 5
 COMECO_DE_OUTRO = 10
+# O fim que a sessão de mídia não mostra como pausa: a plataforma nova emenda o conteúdo seguinte ("Próximo em 1
+# segundo") e, quando ele não carrega ("A conexão ficou instável"), o Chrome segue dizendo que o vídeo toca, parado no
+# último segundo. Com a duração da lista, o vídeo "tocando" que não anda a menos de NO_FIM_DA_SESSAO s do fim dela, por
+# PARADO_NO_FIM s, também parou. Em 21/12/2026, a aula 91 do curso 25 (64 s) gravou 678 s, até o limite da duração
+# mais FOLGA_DA_DURACAO, com o vídeo "tocando" em 64 s.
+NO_FIM_DA_SESSAO = 2
 
 
 class OlhoNaAula:
@@ -7239,6 +7245,16 @@ class OlhoNaAula:
     def __init__(self, duracao=None):
         self.tocou, self.maior, self.parado_desde, self.primeira = False, 0, None, None
         self.duracao = duracao
+        self.preso_desde = None
+
+    def _preso_no_fim(self, posicao, andou, segundos):
+        """O vídeo "tocando" que não anda no fim dele (NO_FIM_DA_SESSAO) por PARADO_NO_FIM s parou; None até lá."""
+        if andou or not self.duracao or posicao < self.duracao - NO_FIM_DA_SESSAO:
+            self.preso_desde = None
+            return None
+        if self.preso_desde is None:
+            self.preso_desde = segundos
+        return "o vídeo parou" if segundos - self.preso_desde >= PARADO_NO_FIM else None
 
     def _outro_video(self, posicao):
         """O vídeo voltou ao começo de outro: mais que VOLTA_DE_OUTRO s, ou, perto do fim da aula, até o começo."""
@@ -7256,9 +7272,11 @@ class OlhoNaAula:
                 return "outro vídeo começou"
             if self.primeira is None:
                 self.primeira = midia["posicao"]
+            andou = not self.tocou or midia["posicao"] > self.maior
             self.tocou, self.parado_desde = True, None
             self.maior = max(self.maior, midia["posicao"])
-            return None
+            return self._preso_no_fim(midia["posicao"], andou, segundos)
+        self.preso_desde = None
         if not self.tocou:
             return None
         if self.parado_desde is None:
@@ -7270,7 +7288,7 @@ class OlhoNaAula:
 
     def de_novo(self):
         """Depois de mandar tocar de novo o vídeo que parou: a espera do parado recomeça."""
-        self.parado_desde = None
+        self.parado_desde = self.preso_desde = None
 
 
 # A aula aberta no Chrome, gravada do começo ao fim. A cada OLHADA_DA_AULA s, a gravação renova o sinal ao robô e
