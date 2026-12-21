@@ -178,6 +178,11 @@ Estilos já usados (o próximo vídeo usa outro):
   ROLINHOS", o zoom em 3 degraus nos relevos no tan tan taaan, o tum-dum-tsss no arremate, a caixa registradora no
   fim, os emojis do Google (o tonto, as mãos juntas, a madeira, os olhos, o aliviado, o pé, os brilhos e as sacolas) e a
   música divertida.
+- 21/12, modo assistente, no Dinâmico (o protetor solar, sorteado entre o Normal e o Dinâmico, depois da Zoeira):
+  sete cenas da mesma tomada (o frasco no rio, o close no número do fator com a tremida e o clarão, a água atrás
+  com a faixa de luz, o braço espalhando o creme em câmera lenta), o chicote, o zoom que atravessa e a luz quente, a
+  letra de verão (a Luckiest Guy, OFL) branca com a palavra forte no degradê dourado do sol e o contorno azul-marinho
+  do frasco, e a música tropical baixinha sob a voz (16 dB abaixo dela).
 
 Vozes do Google já usadas (a de cada vídeo é sorteada entre as 30, sem padrão, tirando só a do vídeo anterior,
 pedido de 20/12):
@@ -358,6 +363,12 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     de vídeo. Os moldes saíram iguais, quadro a quadro e no som, às três edições aprovadas de 21/12. **Regra:** cada
     vídeo sai do molde do tom dele; o estilo novo aprovado ganha o molde dele antes de entrar nos pedidos (pedido de
     21/12), conferido contra a edição aprovada, numa parte nova das tarefas.
+46. **Os testes no primeiro plano seguraram o aviso por 6 min.** Em 21/12, às 14:54, o aviso de um vídeo do modo
+    assistente chegou enquanto a suíte de testes rodava 6 min no primeiro plano; com o molde, a edição levou uns 7 min
+    (o plano, os quadros de prova, o vídeo em 32 s e o som) e o vídeo voltou ao servidor 13 min depois do aviso.
+    **Regra:** nos turnos com vídeos para chegar, a suíte de testes e outros comandos longos rodam em segundo plano,
+    com as notificações lidas no meio; no vídeo do modo assistente, a chamada do robô entra aos 2/3 da duração mais
+    0,3 s, e a legenda acaba antes dela (lição 36), mesmo com a fala até o fim.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
