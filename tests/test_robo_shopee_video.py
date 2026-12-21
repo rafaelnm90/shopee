@@ -13666,3 +13666,234 @@ def test_rascunho_do_video_de_ia_vai_com_o_corpo_do_claude_e_sem_ele_com_a_edica
     assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?",
                      robo.edicao_claude.PROCESSO_DA_ESPERA) == (robo.edicao_claude.COM_A_EDICAO_DE_HOJE,
                                                                 robo.edicao_claude.CORPO_SEM_A_EDICAO)
+
+
+# --- Os rascunhos dos vídeos da fonte esperando a edição do Claude (P434 1 e P443 1) ---
+
+@pytest.fixture
+def fonte_com_o_claude(monkeypatch, tmp_path):
+    """
+    A espera do vídeo da fonte ligada (a chamada na hora pronta e a edição valendo para a fonte), com um vídeo na
+    escolha e o plano de 22/10 com os horários 10:00 e 15:00. Devolve a lista de cada escolha feita (o
+    anotar_sem_video de cada uma).
+    """
+    monkeypatch.setattr(robo.espera_do_claude, "pode_esperar", lambda: True)
+    monkeypatch.setattr(robo.edicao_video, "vale_para", lambda fonte: True)
+    monkeypatch.setattr(robo.edicao_claude, "chamar_o_claude", lambda **k: True)
+    bruto = tmp_path / "fonte.mp4"
+    bruto.write_bytes(b"video da fonte")
+    escolhas = []
+
+    def escolher(config, evitar, agora, nao_voltam, de_volta, anotar_sem_video=True):
+        escolhas.append(anotar_sem_video)
+        numero = len(escolhas)
+        return {"id": f"autorais:{numero}", "arquivo": str(bruto), "link": LINK, "nome": "Ventilador 🌀",
+                "de_video": False, "valor": 3.5, "assinatura": "", "item_do_link": f"12{numero}",
+                "nao_vai": {1, 2}}, ""
+
+    monkeypatch.setattr(robo, "escolher_da_fonte", escolher)
+    robo.db.salvar_config(robo.CHAVE_DIA, {"data": "2026-10-22", "horarios": ["10:00", "15:00"], "feitos": 0})
+    ativar(robo_inicio=8, robo_fim=22)
+    return escolhas
+
+
+def _dados_do_claude(ident):
+    with open(os.path.join(robo.edicao_claude.PASTA, ident, "dados.json"), encoding="utf-8") as arquivo:
+        return json.load(arquivo)
+
+
+def _editado_pelo_claude(ident):
+    os.makedirs(robo.edicao_claude.PASTA_DOS_EDITADOS, exist_ok=True)
+    caminho = os.path.join(robo.edicao_claude.PASTA_DOS_EDITADOS, f"{ident}.mp4")
+    with open(caminho, "wb") as arquivo:
+        arquivo.write(b"editado pelo Claude")
+    return caminho
+
+
+def test_video_da_fonte_vai_ao_claude_uma_hora_antes_do_horario_e_o_horario_espera_a_edicao(fonte_com_o_claude):
+    # P434 1 e P443 1: o vídeo do próximo rascunho vai ao Claude até 1 h antes do horário, reservado, sem a voz de IA;
+    # o horário espera a edição até os prazos da P434 1.
+    config = robo.ler_config()
+    assert not robo.separar_para_o_claude_pendente(config, momento("2026-10-22 08:59"))
+    robo._separar_junto(config, momento("2026-10-22 08:59"))
+    assert robo.separado() == {} and fonte_com_o_claude == []
+    robo._separar_junto(config, momento("2026-10-22 09:00"))
+    atual = robo.separado()
+    assert fonte_com_o_claude == [False] and atual["ident"] == robo.ident_da_fonte("autorais:1")
+    # O que não é um valor simples (o conjunto de teste) não vai ao banco.
+    assert "nao_vai" not in atual["video"] and atual["video"]["item_do_link"] == "121"
+    assert robo.edicao_claude.esperando() == [atual["ident"]]
+    dados = _dados_do_claude(atual["ident"])
+    assert dados["tipo"] == robo.edicao_claude.VIDEO_DA_FONTE and dados["narracao"] == "nenhuma"
+    assert dados["nome"] == "Ventilador 🌀"
+    # Reservado: nem o assistente nem a escolha seguinte o pegam.
+    assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = ?", "autorais:1") == ("robo",)
+    # Com ele separado, nenhum outro.
+    assert not robo.separar_para_o_claude_pendente(config, momento("2026-10-22 09:15"))
+    # 15 min depois, o Claude abriu o pacote: o prazo passa a 2 h depois do começo.
+    dados["comecado_em"] = momento("2026-10-22 09:15").isoformat()
+    robo.edicao_claude._gravar_dados(os.path.join(robo.edicao_claude.PASTA, atual["ident"]), dados)
+    assert robo.esperando_o_claude(momento("2026-10-22 10:00"))
+    assert robo.o_que_fazer(config, momento("2026-10-22 10:00")) is None
+    assert robo.estado_do_dia(config, momento("2026-10-22 10:00"))["feitos"] == 0
+    # Com o editado de volta, o horário sai.
+    _editado_pelo_claude(atual["ident"])
+    assert not robo.esperando_o_claude(momento("2026-10-22 10:20"))
+    assert robo.o_que_fazer(config, momento("2026-10-22 10:20")) == ("rascunho", None)
+
+
+def test_sem_o_claude_no_prazo_o_horario_sai_com_a_edicao_de_hoje(fonte_com_o_claude):
+    # 30 min depois de guardado sem o Claude abrir, o horário não espera mais (P434 1).
+    config = robo.ler_config()
+    robo._separar_junto(config, momento("2026-10-22 09:40"))
+    assert robo.esperando_o_claude(momento("2026-10-22 10:05"))
+    assert robo.o_que_fazer(config, momento("2026-10-22 10:05")) is None
+    assert not robo.esperando_o_claude(momento("2026-10-22 10:10"))
+    assert robo.o_que_fazer(config, momento("2026-10-22 10:10")) == ("rascunho", None)
+    video = robo.do_separado(agora=momento("2026-10-22 10:10"))
+    assert video["vez_do_claude"] == robo.edicao_claude.PASSOU_DO_PRAZO and "corpo_da_skill" not in video
+
+
+def test_sem_a_chamada_na_hora_ou_com_a_edicao_desligada_o_video_nao_espera(fonte_com_o_claude, monkeypatch):
+    config = robo.ler_config()
+    monkeypatch.setattr(robo.espera_do_claude, "pode_esperar", lambda: False)
+    assert not robo.separar_para_o_claude_pendente(config, momento("2026-10-22 09:30"))
+    monkeypatch.setattr(robo.espera_do_claude, "pode_esperar", lambda: True)
+    monkeypatch.setattr(robo.edicao_video, "vale_para", lambda fonte: False)
+    assert not robo.separar_para_o_claude_pendente(config, momento("2026-10-22 09:30"))
+    monkeypatch.setattr(robo, "FONTE_ESPERA_O_CLAUDE", False)
+    monkeypatch.setattr(robo.edicao_video, "vale_para", lambda fonte: True)
+    assert not robo.separar_para_o_claude_pendente(config, momento("2026-10-22 09:30"))
+    # Sem horário por vir no dia, nada vai.
+    monkeypatch.setattr(robo, "FONTE_ESPERA_O_CLAUDE", True)
+    robo.db.salvar_config(robo.CHAVE_DIA, {"data": "2026-10-22", "horarios": ["10:00", "15:00"], "feitos": 2})
+    assert not robo.separar_para_o_claude_pendente(config, momento("2026-10-22 14:30"))
+
+
+def test_separacao_sem_video_espera_meia_hora_para_tentar_de_novo(fonte_com_o_claude, monkeypatch):
+    config = robo.ler_config()
+    monkeypatch.setattr(robo, "escolher_da_fonte", lambda *a, **k: (None, "a fonte não tem vídeo novo"))
+    assert robo.separar_para_o_claude(config, momento("2026-10-22 09:10")).startswith("nenhum vídeo para o Claude")
+    assert not robo.separar_para_o_claude_pendente(config, momento("2026-10-22 09:39"))
+    assert robo.separar_para_o_claude_pendente(config, momento("2026-10-22 09:40"))
+    # O horário não espera nada: sem o separado, o rascunho escolhe como antes.
+    assert not robo.esperando_o_claude(momento("2026-10-22 10:00"))
+
+
+def _preparar_que_anota(monkeypatch, falha=None):
+    vistos = []
+
+    def preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
+        vistos.append(dict(video))
+        if falha:
+            raise falha
+
+    monkeypatch.setattr(robo, "_preparar", preparar)
+    return vistos
+
+
+def test_rascunho_usa_o_separado_com_o_corpo_do_claude_e_o_solta_depois(fonte_com_o_claude, monkeypatch):
+    config = robo.ler_config()
+    robo._separar_junto(config, momento("2026-10-22 09:00"))
+    ident = robo.separado()["ident"]
+    corpo = _editado_pelo_claude(ident)
+    vistos = _preparar_que_anota(monkeypatch)
+    vezes = []
+    monkeypatch.setattr(robo.edicao_claude, "anotar_a_vez", lambda vez, agora=None, tipo=None: vezes.append((vez, tipo)))
+    assert robo.preparar_rascunho(Intocavel(), config, momento("2026-10-22 10:00")) == "rascunho salvo"
+    # Só a escolha da separação: o rascunho usou o separado.
+    assert fonte_com_o_claude == [False]
+    assert vistos[0]["id"] == "autorais:1" and vistos[0]["corpo_da_skill"] == corpo
+    assert vistos[0]["vez_do_claude"] == robo.edicao_claude.EDITADO and vistos[0]["separado"]
+    # O separado saiu da chave e do caminho do Claude; o vídeo fica com a reserva do rascunho.
+    assert robo.separado() == {} and not robo.edicao_claude.guardado(ident) and not os.path.exists(corpo)
+    assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = ?", "autorais:1") == ("robo",)
+    # O registro diz com qual edição ele saiu, com o prazo do vídeo da fonte.
+    assert vezes == [(robo.edicao_claude.EDITADO, robo.edicao_claude.VIDEO_DA_FONTE)]
+
+
+def test_separado_que_ainda_espera_fica_para_o_horario_e_o_botao_vai_com_outro(fonte_com_o_claude, monkeypatch):
+    # O Preparar 1 Agora ⚡ (e o Fazer Agora ⏩) não espera: vai com outro vídeo, e o separado fica para o horário.
+    config = robo.ler_config()
+    robo._separar_junto(config, momento("2026-10-22 09:00"))
+    vistos = _preparar_que_anota(monkeypatch)
+    assert robo.preparar_rascunho(Intocavel(), config, momento("2026-10-22 09:05"), de="fonte") == "rascunho salvo"
+    assert vistos[0]["id"] == "autorais:2" and "corpo_da_skill" not in vistos[0]
+    assert robo.separado()["video"]["id"] == "autorais:1" and robo.esperando_o_claude(momento("2026-10-22 09:06"))
+
+
+def test_separado_que_nao_saiu_pelo_celular_continua_separado_e_reservado(fonte_com_o_claude, monkeypatch):
+    config = robo.ler_config()
+    robo._separar_junto(config, momento("2026-10-22 09:00"))
+    ident = robo.separado()["ident"]
+    _editado_pelo_claude(ident)
+    _preparar_que_anota(monkeypatch, falha=robo.Parada("não achei o botão Rascunhos"))
+    with pytest.raises(robo.Parada):
+        robo.preparar_rascunho(Intocavel(), config, momento("2026-10-22 10:00"))
+    assert robo.separado()["ident"] == ident and robo.edicao_claude.editado(ident)
+    assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = ?", "autorais:1") == ("robo",)
+    # A tentativa seguinte usa o mesmo, com o corpo do Claude.
+    vistos = _preparar_que_anota(monkeypatch)
+    assert robo.preparar_rascunho(Intocavel(), config, momento("2026-10-22 10:15")) == "rascunho salvo"
+    assert vistos[0]["id"] == "autorais:1" and vistos[0]["corpo_da_skill"]
+
+
+def test_separado_com_problema_no_proprio_video_sai_do_caminho_do_claude(fonte_com_o_claude, monkeypatch):
+    config = robo.ler_config()
+    robo._separar_junto(config, momento("2026-10-22 09:00"))
+    ident = robo.separado()["ident"]
+    _editado_pelo_claude(ident)
+    _preparar_que_anota(monkeypatch, falha=robo.Parada("a IA viu violação das diretrizes", do_video=True))
+    with pytest.raises(robo.Parada):
+        robo.preparar_rascunho(Intocavel(), config, momento("2026-10-22 10:00"))
+    assert robo.separado() == {} and not robo.edicao_claude.guardado(ident)
+    assert consultar("SELECT COUNT(*) FROM shopee_video_enviados WHERE id_unico = ?", "autorais:1") == (0,)
+
+
+def test_separado_que_nao_serve_mais_sai_e_a_escolha_segue(fonte_com_o_claude, monkeypatch):
+    # O produto do separado foi postado nesse meio-tempo (P307): ele sai, e o rascunho escolhe outro.
+    config = robo.ler_config()
+    robo._separar_junto(config, momento("2026-10-22 09:00"))
+    ident = robo.separado()["ident"]
+    _editado_pelo_claude(ident)
+    monkeypatch.setattr(robo, "produtos_ja_postados", lambda agora=None: {"121"})
+    vistos = _preparar_que_anota(monkeypatch)
+    assert robo.preparar_rascunho(Intocavel(), config, momento("2026-10-22 10:00")) == "rascunho salvo"
+    assert vistos[0]["id"] == "autorais:2" and robo.separado() == {} and not robo.edicao_claude.guardado(ident)
+
+
+def test_rascunho_da_fonte_com_o_corpo_do_claude_vai_sem_a_narracao_e_fora_das_medicoes(monkeypatch, tmp_path):
+    # P443 1: o vídeo da fonte editado pelo Claude vai sem a voz de IA, e a vez da narração (P355 1) e a da frase do
+    # começo (P390 1) não andam.
+    monkeypatch.setattr(robo.edicao_video, "vale_para", lambda fonte: True)
+    monkeypatch.setattr(robo.ps, "anuncio_do_produto", lambda video: {"foto": b"foto", "nome": VESTIDO})
+    monkeypatch.setattr(robo, "cupom_do_video", lambda: "")
+    monkeypatch.setattr(robo.narracao, "narrar_para_postar", lambda *a, **k: pytest.fail("sem a narração"))
+    monkeypatch.setattr(robo.separacao, "separar_para_postar", lambda *a, **k: pytest.fail("sem a separação"))
+    opcoes_vistas = []
+
+    def editar_para_postar(video, foto, destino, produto="", **opcoes):
+        opcoes_vistas.append((os.path.basename(video), opcoes))
+        return "", robo.edicao_video.COM_LEGENDAS + robo.edicao_video.COM_A_EDICAO_DO_CLAUDE, ""
+
+    monkeypatch.setattr(robo.edicao_video, "editar_para_postar", editar_para_postar)
+    bruto, corpo = tmp_path / "bruto.mp4", tmp_path / "corpo.mp4"
+    bruto.write_bytes(b"bruto")
+    corpo.write_bytes(b"corpo")
+    video = {"id": "autorais:1", "arquivo": str(bruto), "link": LINK, "corpo_da_skill": str(corpo),
+             "vez_do_claude": robo.edicao_claude.EDITADO, "separado": True}
+    edicao = {}
+    robo.copiar_para_o_rascunho(video, "autorais", str(tmp_path / "r.mp4"), [VESTIDO], edicao=edicao, narrar=True)
+    nome, opcoes = opcoes_vistas[0]
+    assert nome == "bruto.mp4" and opcoes["corpo_da_skill"] == str(corpo)
+    assert "medir_a_abertura" not in opcoes and "narracao" not in edicao
+
+
+def test_posts_pela_narracao_so_os_sem_fala_da_medicao_e_sem_o_video_de_ia():
+    # P443 1: a comparação das vendas com a voz e na vez da música usa os posts do robô na medição da P355 1.
+    for ident, vez, video_ia in (("v:1", robo.narracao.COM_A_VOZ, None), ("v:2", robo.narracao.SO_A_MUSICA, None),
+                                 ("v:3", "", None), ("ia:1", robo.narracao.COM_A_VOZ, {"estilo": "propaganda_tv"})):
+        rascunho = robo.criar(ident, momento("2026-10-23 08:00"))
+        robo.atualizar(rascunho, estado="postado", postado_em="2026-10-23 10:00:00", narracao=vez,
+                       itens=[{"item": ident[-1], "a_mais": False}], **({"video_ia": video_ia} if video_ia else {}))
+    assert sorted(robo.posts_pela_narracao()) == [("2026-10-23", "musica", ["2"]), ("2026-10-23", "voz", ["1"])]

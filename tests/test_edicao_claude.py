@@ -509,3 +509,18 @@ def test_so_o_aviso_sem_editado_tambem_sobe_cifrado(tmp_path, chave, capsys, mon
     vazia = tmp_path / "vazia"
     vazia.mkdir()
     assert edicao_claude.main(["cifrar", str(vazia), str(tmp_path / "nada.cifrado")]) == 1
+
+
+def test_o_registro_diz_o_prazo_de_cada_tipo_sem_o_claude(monkeypatch):
+    # O vídeo de IA passa do prazo em 24 h (P422 1); o da fonte do rascunho, nos prazos da P434 1 (P443 1).
+    anotados = []
+    monkeypatch.setattr(edicao_claude.registro_processos, "registrar",
+                        lambda robo, processo, resultado, detalhe="", ok=None, agora=None:
+                        anotados.append((resultado, detalhe)))
+    edicao_claude.anotar_a_vez(edicao_claude.PASSOU_DO_PRAZO, AGORA)
+    edicao_claude.anotar_a_vez(edicao_claude.PASSOU_DO_PRAZO, AGORA, tipo=edicao_claude.VIDEO_DA_FONTE)
+    edicao_claude.anotar_a_vez(edicao_claude.EDITADO, AGORA, tipo=edicao_claude.VIDEO_DA_FONTE)
+    edicao_claude.anotar_a_vez(edicao_claude.FORA_DO_CAMINHO, AGORA, tipo=edicao_claude.VIDEO_DA_FONTE)
+    assert anotados == [(edicao_claude.COM_A_EDICAO_DE_HOJE, edicao_claude.SEM_O_CLAUDE_NO_PRAZO),
+                        (edicao_claude.COM_A_EDICAO_DE_HOJE, edicao_claude.SEM_O_CLAUDE_NO_PRAZO_DA_FONTE),
+                        ("rascunho com a edição do Claude", "")]

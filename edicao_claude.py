@@ -167,6 +167,7 @@ SEM_GUARDAR = "não guardado"
 VEIO_EDITADO = "editado pelo Claude"
 COM_A_EDICAO_DE_HOJE = "com a edição de hoje"
 SEM_O_CLAUDE_NO_PRAZO = "o Claude não editou em 24 h"
+SEM_O_CLAUDE_NO_PRAZO_DA_FONTE = "o Claude não editou no prazo do vídeo da fonte"
 RECUSADO = "editado recusado"
 SEM_QUEM_ESPERE = "ninguém espera este vídeo"
 # O acompanhamento de quem mandou (P430 1): o número de cada exportação, os últimos guardados nos dados de cada vídeo,
@@ -776,18 +777,20 @@ def amostra_do_teste(agora=None):
     return contagem
 
 
-def anotar_a_vez(resultado, agora=None):
+def anotar_a_vez(resultado, agora=None, tipo=VIDEO_DE_IA):
     """
-    O registro do que o rascunho salvo usou: a edição do Claude ou a de hoje, com o porquê fixo (o prazo de 24 h ou o
-    pedido no De IA ✨). O corpo que não saiu na edição já foi anotado na hora.
+    O registro do que o rascunho salvo usou: a edição do Claude ou a de hoje, com o porquê fixo (o prazo de 24 h do
+    vídeo de IA, o da fonte, de 30 min sem abrir ou 2 h depois de aberto, ou o pedido no De IA ✨). O corpo que não
+    saiu na edição já foi anotado na hora.
     """
     if resultado == EDITADO:
         registro_processos.registrar(REGISTRO, PROCESSO_DA_ESPERA, "rascunho com a edição do Claude", ok=True,
                                      agora=agora)
     elif resultado in (PASSOU_DO_PRAZO, PEDIDO_AGORA):
-        registro_processos.registrar(REGISTRO, PROCESSO_DA_ESPERA, COM_A_EDICAO_DE_HOJE,
-                                     SEM_O_CLAUDE_NO_PRAZO if resultado == PASSOU_DO_PRAZO else PEDIDO_AGORA,
-                                     ok=None, agora=agora)
+        porque = (PEDIDO_AGORA if resultado == PEDIDO_AGORA
+                  else SEM_O_CLAUDE_NO_PRAZO_DA_FONTE if tipo == VIDEO_DA_FONTE else SEM_O_CLAUDE_NO_PRAZO)
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_ESPERA, COM_A_EDICAO_DE_HOJE, porque, ok=None,
+                                     agora=agora)
 
 
 def anotar_o_corpo_sem_a_edicao(agora=None):

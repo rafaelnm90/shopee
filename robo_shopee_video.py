@@ -101,6 +101,7 @@ import cursos_robo
 import db
 import edicao_claude
 import edicao_video
+import espera_do_claude
 import flow_shopee_video as flow
 import interacoes_shopee_video as interacoes
 import narracao_shopee_video as narracao
@@ -1949,7 +1950,9 @@ def o_que_fazer(config, agora=None):
     # O vídeo de IA do dia vem antes do rascunho que vai usá-lo (P232 1).
     if postar and video_de_ia_pendente(config, agora):
         return "video_ia", None
-    if postar and (consumir_horarios(config, agora) or repetir_o_que_falhou(config, agora)):
+    # O vídeo do próximo rascunho com o Claude (P434 1 e P443 1): o horário espera a edição dele, até o prazo.
+    if postar and not esperando_o_claude(agora) and (consumir_horarios(config, agora)
+                                                       or repetir_o_que_falhou(config, agora)):
         return "rascunho", None
     # As respostas e o comentário do dia num post antigo (P148 2), durante o dia (P161 1).
     if respostas_pendentes(agora):
@@ -5220,6 +5223,187 @@ def _vez_do_claude(atual, agora=None):
     return vez
 
 
+# Os rascunhos do robô com os vídeos da fonte também esperam a edição do Claude com a skill (P434 1), sem voz de IA
+# (P443 1). Até ANTES_DO_HORARIO antes do próximo horário do plano, de passagem na rodada e sem o celular, o robô
+# separa o vídeo desse rascunho (separar_para_o_claude, com a mesma escolha do preparar_rascunho) e o guarda no
+# caminho do Claude (edicao_claude, o tipo VIDEO_DA_FONTE, que chama o Claude na hora). O vídeo separado fica
+# reservado como o do rascunho (o assistente e a escolha seguinte não o pegam), e o horário espera a edição
+# (esperando_o_claude) até os prazos da P434 1 (edicao_claude.vez: 30 min sem o Claude abrir o vídeo, 2 h depois de
+# aberto). O rascunho sai com o corpo do Claude, sem a narração da P355 1 e fora das medições dela e da frase do
+# começo (P390 1), ou, sem o Claude a tempo, com a edição de hoje. O Preparar 1 Agora ⚡ e o Fazer Agora ⏩ não
+# esperam: o separado que ainda espera fica para o horário, e eles vão com outro vídeo (como o De IA ✨, P425 1).
+# Escolhas do Rafael (P434 1 e P443 1): DECISOES.md, Trabalho com o Claude.
+FONTE_ESPERA_O_CLAUDE = True
+ANTES_DO_HORARIO = timedelta(hours=1)
+CHAVE_DO_SEPARADO = "shopee_video_separado_para_o_claude"
+PROCESSO_DO_SEPARADO = "edição do Claude: vídeo da fonte do rascunho"
+# Sem a voz de IA na edição do Claude (P443 1): o dados.json leva a narração "nenhuma", como no grupo dos amigos.
+SEM_NARRACAO_PARA_O_CLAUDE = "nenhuma"
+# Sem vídeo na fonte, a separação seguinte espera este tanto (a escolha não fica batendo na API a cada rodada).
+ESPERA_SEM_VIDEO_PARA_O_CLAUDE = timedelta(minutes=30)
+# Os campos do vídeo da fonte que o separado guarda no banco: só o que o preparar_rascunho usa.
+CAMPOS_DO_SEPARADO = ("id", "arquivo", "link", "nome", "de_video", "valor", "vendas", "nota", "posicao", "epoca",
+                      "mais_vendido", "cupom", "assinatura", "item_do_link")
+
+
+def ident_da_fonte(id_video):
+    """O nome do vídeo da fonte do rascunho no caminho do Claude (o do modo assistente começa com "fonte_")."""
+    return edicao_claude.nome_da_pasta(f"robo_{id_video}")
+
+
+def separado():
+    """O vídeo da fonte separado para o próximo rascunho ({"video", "ident", "separado_em"}), ou {} sem ele."""
+    valor = db.ler_config(CHAVE_DO_SEPARADO, {}) or {}
+    if not isinstance(valor, dict) or not isinstance(valor.get("video"), dict) or not valor.get("ident"):
+        return {}
+    return valor
+
+
+def fonte_espera_o_claude(config):
+    """
+    Os rascunhos dos vídeos da fonte esperam o Claude? Com a skill em todas as edições e a chamada na hora prontas
+    (espera_do_claude.pode_esperar: sem a chave, o Claude não acorda) e a edição dos vídeos ligada para a fonte do painel.
+    """
+    return bool(FONTE_ESPERA_O_CLAUDE and espera_do_claude.pode_esperar()
+                and edicao_video.vale_para(config.get("fonte", assistente.FONTE_PADRAO)))
+
+
+def proximo_horario(config, agora=None):
+    """O próximo horário de rascunho do plano de hoje que ainda não saiu (datetime de Brasília), ou None."""
+    estado = estado_do_dia(config, agora)
+    horarios = sorted(estado.get("horarios") or [])
+    feitos = estado.get("feitos", 0)
+    if feitos >= len(horarios):
+        return None
+    hora, minuto = (int(parte) for parte in horarios[feitos].split(":"))
+    return agora_br(agora).replace(hour=hora, minute=minuto, second=0, microsecond=0)
+
+
+def separar_para_o_claude_pendente(config, agora=None):
+    """
+    O vídeo do próximo rascunho do plano vai agora ao Claude? Com a espera ligada (fonte_espera_o_claude), sem outro
+    separado, com o próximo horário a ANTES_DO_HORARIO ou menos (ou já passado) e fora da espera depois da separação
+    que não achou vídeo. O separado velho, que o caminho do Claude já apagou (edicao_claude.DIAS_NO_SERVIDOR), sai.
+    """
+    atual = separado()
+    if atual:
+        if (atual.get("separado_em") or _momento(agora)) < _momento(
+                agora_br(agora) - timedelta(days=edicao_claude.DIAS_NO_SERVIDOR)):
+            soltar_o_separado("velho", agora)
+        return False
+    if not fonte_espera_o_claude(config):
+        return False
+    guardado = db.ler_config(CHAVE_DO_SEPARADO, {}) or {}
+    sem_video = guardado.get("sem_video_em") if isinstance(guardado, dict) else ""
+    if sem_video and sem_video > _momento(agora_br(agora) - ESPERA_SEM_VIDEO_PARA_O_CLAUDE):
+        return False
+    proximo = proximo_horario(config, agora)
+    return proximo is not None and proximo - agora_br(agora) <= ANTES_DO_HORARIO
+
+
+def separar_para_o_claude(config, agora=None):
+    """
+    Separa o vídeo do próximo rascunho e o guarda para o Claude (P434 1 e P443 1): a mesma escolha do
+    preparar_rascunho (escolher_da_fonte), sem o celular; o vídeo fica reservado como o do rascunho. Os dados do
+    Claude levam só o nome do produto da legenda e a narração "nenhuma". Devolve o que aconteceu, numa frase (o
+    registro anota só rótulos).
+    """
+    evitar = evitar_hoje(config, agora)
+    ja_postados = produtos_ja_postados(agora)
+    de_volta = campeoes_de_volta(agora, ja_postados)
+    video, sem_video = escolher_da_fonte(config, evitar, agora, ja_postados - de_volta, de_volta,
+                                         anotar_sem_video=False)
+    if not video:
+        db.salvar_config(CHAVE_DO_SEPARADO, {"sem_video_em": _momento(agora)})
+        registro_processos.registrar(REGISTRO, PROCESSO_DO_SEPARADO, "sem vídeo", ok=None, agora=agora)
+        return f"nenhum vídeo para o Claude: {sem_video}"
+    ident = ident_da_fonte(video["id"])
+    dados = {"nome": video.get("nome") or "", "narracao": SEM_NARRACAO_PARA_O_CLAUDE}
+    if not ident or not edicao_claude.guardar(ident, edicao_claude.VIDEO_DA_FONTE, video["arquivo"], dados=dados,
+                                               agora=agora):
+        registro_processos.registrar(REGISTRO, PROCESSO_DO_SEPARADO, "não guardado", ok=False, agora=agora)
+        return "o vídeo não foi guardado para o Claude"
+    assistente.registrar(video["id"], "robo", "separado para o Claude", agora)
+    guardado = {campo: video[campo] for campo in CAMPOS_DO_SEPARADO
+                if isinstance(video.get(campo), (str, int, float, bool))}
+    db.salvar_config(CHAVE_DO_SEPARADO, {"video": guardado, "ident": ident, "separado_em": _momento(agora)})
+    registro_processos.registrar(REGISTRO, PROCESSO_DO_SEPARADO, "guardado",
+                                 "link de vídeo" if video.get("de_video") else "link de produto", ok=True, agora=agora)
+    return "o vídeo do próximo rascunho foi ao Claude"
+
+
+def esperando_o_claude(agora=None):
+    """O vídeo separado para o próximo rascunho ainda espera a edição do Claude, dentro do prazo (edicao_claude.vez)?"""
+    atual = separado()
+    return bool(atual) and edicao_claude.vez(atual["ident"], agora) == edicao_claude.ESPERANDO
+
+
+def soltar_o_separado(motivo, agora=None, tirar_a_reserva=True):
+    """
+    O separado sai: do caminho do Claude (a pasta e o editado), da chave e, com tirar_a_reserva, da reserva (o vídeo
+    volta à fonte). O rascunho salvo com ele fica com a reserva do rascunho (tirar_a_reserva=False).
+    """
+    atual = separado()
+    if not atual:
+        return
+    edicao_claude.largar(atual["ident"])
+    if tirar_a_reserva:
+        with db.conexao() as con:
+            assistente._criar_tabela(con)
+            con.execute("DELETE FROM shopee_video_enviados WHERE id_unico = ? AND status = 'robo'",
+                        (atual["video"].get("id"),))
+    db.salvar_config(CHAVE_DO_SEPARADO, {})
+    registro_processos.registrar(REGISTRO, PROCESSO_DO_SEPARADO, "solto", motivo, ok=None, agora=agora)
+
+
+def manter_o_separado(id_video, agora=None):
+    """
+    O rascunho do separado que não saiu por um problema que não é do vídeo (o celular, o app, a rodada que morreu): o
+    vídeo continua separado, com o editado do Claude, e volta à reserva que o desfazer tirou.
+    """
+    atual = separado()
+    if atual and id_video and atual["video"].get("id") == id_video:
+        assistente.registrar(id_video, "robo", "separado para o Claude", agora)
+
+
+def _separar_junto(config, agora=None):
+    """
+    A separação do vídeo do próximo rascunho para o Claude (separar_para_o_claude), quando pendente, de passagem na
+    rodada: fora da suspensão, e o que der errado fica no log e no registro, sem mudar a rodada.
+    """
+    try:
+        if suspensa(config, agora) or not separar_para_o_claude_pendente(config, agora):
+            return
+        separar_para_o_claude(config, agora)
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] O vídeo do próximo rascunho não foi ao Claude: {type(e).__name__}")
+        registro_processos.registrar(REGISTRO, PROCESSO_DO_SEPARADO, "erro", type(e).__name__, ok=False, agora=agora)
+
+
+def do_separado(evitar=(), nao_voltam=(), agora=None):
+    """
+    O vídeo separado para o Claude no rascunho de agora, com a vez dele (edicao_claude.vez, em "vez_do_claude") e o
+    corpo do Claude quando voltou editado ("corpo_da_skill"); "separado" o marca. None sem ele, enquanto ele ainda
+    espera o Claude (o pedido de agora não espera: ele fica para o horário) ou quando não serve mais (de lado hoje, o
+    mesmo vídeo já usado, o produto postado nesse meio-tempo): esse sai, e a escolha segue como antes.
+    """
+    atual = separado()
+    if not atual:
+        return None
+    video = dict(atual["video"])
+    vez = edicao_claude.vez(atual["ident"], agora)
+    if vez == edicao_claude.ESPERANDO:
+        return None
+    if (video.get("id") in set(evitar) or (video.get("assinatura") and video_ja_usado(video["assinatura"]))
+            or (video.get("item_do_link") and video["item_do_link"] in set(nao_voltam))):
+        soltar_o_separado("não serve mais", agora)
+        return None
+    video.update(separado=True, vez_do_claude=vez)
+    if vez == edicao_claude.EDITADO:
+        video["corpo_da_skill"] = edicao_claude.editado(atual["ident"])
+    return video
+
+
 def resumo_do_video_de_ia(atual):
     """
     O que fica no rascunho (coluna video_ia) do vídeo que o Flow fez; no de 16 s (P247 1), também a duração, a fala
@@ -5301,6 +5485,47 @@ def _o_que_a_ia_viu(ident):
     return str(vistos[-1]).strip() if isinstance(vistos, list) and vistos else ""
 
 
+def escolher_da_fonte(config, evitar, agora, nao_voltam, de_volta, anotar_sem_video=True):
+    """
+    (o vídeo da fonte do rascunho, "") ou (None, o porquê): o de produto que paga mais por venda entre os próximos
+    (escolher_o_video, P194 1), passando ao seguinte, até VIDEOS_SEM_OFERTA_POR_RODADA vezes, o vídeo já usado (P307),
+    o de produto sem oferta e o de produto já postado nos últimos 7 dias (P307 e P323 1), cada um anotado como pulado.
+    anotar_sem_video=False (a separação para o Claude, P443 1): sem a tentativa "sem vídeo" no histórico, que é do
+    rascunho.
+    """
+    for _ in range(VIDEOS_SEM_OFERTA_POR_RODADA):
+        # O de produto que paga mais por venda entre os próximos da fonte (P194 1).
+        video, sem_video = escolher_o_video(config, evitar, agora, nao_voltam, de_volta)
+        if not video:
+            if anotar_sem_video:
+                registrar_tentativa("rascunho", "sem vídeo", sem_video, agora=agora)
+            return None, sem_video
+        # O vídeo que o robô ou o assistente já usou não volta, nem noutro arquivo (P307).
+        video["assinatura"] = assinatura_do(video)
+        if video_ja_usado(video["assinatura"]):
+            motivo = MESMO_VIDEO
+        # No link de vídeo, os produtos vêm do Ver Produtos, no celular.
+        elif video["de_video"]:
+            return video, ""
+        else:
+            motivo = SEM_OFERTA
+            if ps.nome_do_produto(video):
+                # O produto do link que foi ao ar há menos de 7 dias ainda não volta, menos o campeão (P307 e
+                # P323 1).
+                video["item_do_link"] = item_do_video(video)
+                if video["item_do_link"] not in nao_voltam:
+                    return video, ""
+                motivo = PRODUTO_JA_POSTADO
+                anotar_onde_ja_foi(video["item_do_link"], "robô", agora)
+        atualizar(criar(video["id"], agora), estado="pulado", motivo=motivo)
+        registrar_tentativa("rascunho", "pulado", motivo, agora=agora, video=video["id"])
+    resultado = (f"os próximos {VIDEOS_SEM_OFERTA_POR_RODADA} vídeos da fonte são de produtos sem oferta de "
+                 "afiliado ou já postados, ou vídeos já usados")
+    if anotar_sem_video:
+        registrar_tentativa("rascunho", "sem vídeo", resultado, agora=agora)
+    return None, resultado
+
+
 def preparar_rascunho(d, config, agora=None, de=None):
     """
     Um rascunho novo, do vídeo da fonte até Rascunhos, com todas as conferências. O vídeo
@@ -5324,39 +5549,12 @@ def preparar_rascunho(d, config, agora=None, de=None):
         resultado = "o vídeo de IA não está pronto para o rascunho"
         registrar_tentativa("rascunho", "sem vídeo", resultado, agora=agora)
         return resultado
-    video = do_flow
-    for _ in range(0 if do_flow else VIDEOS_SEM_OFERTA_POR_RODADA):
-        # O de produto que paga mais por venda entre os próximos da fonte (P194 1).
-        video, sem_video = escolher_o_video(config, evitar, agora, nao_voltam, de_volta)
+    # O vídeo separado para o Claude vem antes da escolha (P434 1 e P443 1), e o de IA pronto, antes dele.
+    video = do_flow or (do_separado(evitar, nao_voltam, agora) if de != "ia" else None)
+    if not video:
+        video, sem_video = escolher_da_fonte(config, evitar, agora, nao_voltam, de_volta)
         if not video:
-            registrar_tentativa("rascunho", "sem vídeo", sem_video, agora=agora)
             return sem_video
-        # O vídeo que o robô ou o assistente já usou não volta, nem noutro arquivo (P307).
-        video["assinatura"] = assinatura_do(video)
-        if video_ja_usado(video["assinatura"]):
-            motivo = MESMO_VIDEO
-        # No link de vídeo, os produtos vêm do Ver Produtos, no celular.
-        elif video["de_video"]:
-            break
-        else:
-            motivo = SEM_OFERTA
-            if ps.nome_do_produto(video):
-                # O produto do link que foi ao ar há menos de 7 dias ainda não volta, menos o campeão (P307 e
-                # P323 1).
-                video["item_do_link"] = item_do_video(video)
-                if video["item_do_link"] not in nao_voltam:
-                    break
-                motivo = PRODUTO_JA_POSTADO
-                anotar_onde_ja_foi(video["item_do_link"], "robô", agora)
-        atualizar(criar(video["id"], agora), estado="pulado", motivo=motivo)
-        registrar_tentativa("rascunho", "pulado", motivo, agora=agora, video=video["id"])
-    else:
-        # Sem o vídeo de IA, as voltas acabaram sem nenhum vídeo bom da fonte.
-        if not do_flow:
-            resultado = (f"os próximos {VIDEOS_SEM_OFERTA_POR_RODADA} vídeos da fonte são de produtos sem oferta de "
-                         "afiliado ou já postados, ou vídeos já usados")
-            registrar_tentativa("rascunho", "sem vídeo", resultado, agora=agora)
-            return resultado
     ident = criar(video["id"], agora)
     if video.get("assinatura"):
         # A assinatura da imagem do vídeo: o mesmo vídeo não volta, nem noutro arquivo (P307).
@@ -5377,6 +5575,7 @@ def preparar_rascunho(d, config, agora=None, de=None):
     except Suspensa as e:
         _desfazer_reserva(ident, video["id"], "conta suspensa", False)
         _video_de_ia_nao_saiu(video, False, agora)
+        manter_o_separado(video["id"] if video.get("separado") else None, agora)
         registrar_tentativa("rascunho", "suspensa", str(e), _produto_do_video(video), agora, video["id"])
         if curtidos:
             gravar_estado(favoritos_limpos=False)
@@ -5385,6 +5584,7 @@ def preparar_rascunho(d, config, agora=None, de=None):
         _guardar_caso(d, "rascunho", "verificação", "verificação da Shopee na tela", video, ident, agora)
         _desfazer_reserva(ident, video["id"], "verificação", False)
         _video_de_ia_nao_saiu(video, False, agora)
+        manter_o_separado(video["id"] if video.get("separado") else None, agora)
         if curtidos:
             # Na Verificação o robô para sem descurtir: a curtida fica para as 4h.
             gravar_estado(favoritos_limpos=False)
@@ -5406,6 +5606,12 @@ def preparar_rascunho(d, config, agora=None, de=None):
         # (_video_de_ia_nao_saiu).
         _desfazer_reserva(ident, video["id"], e.motivo, e.do_video and not de_lado and not video.get("video_ia"))
         _video_de_ia_nao_saiu(video, e.do_video, agora, e.motivo, visto)
+        if video.get("separado"):
+            # O separado com problema próprio (ou de lado hoje) sai do caminho do Claude; o resto o mantém (P443 1).
+            if e.do_video or de_lado:
+                soltar_o_separado("de lado hoje" if de_lado else "problema no próprio vídeo", agora)
+            else:
+                manter_o_separado(video["id"], agora)
         registrar_tentativa("rascunho", resultado, e.motivo, _produto_do_video(video), agora, video["id"])
         e.id_video = video["id"]
         if celular:
@@ -5424,6 +5630,7 @@ def preparar_rascunho(d, config, agora=None, de=None):
                       ident, agora)
         _desfazer_reserva(ident, video["id"], type(e).__name__, False)
         _video_de_ia_nao_saiu(video, False, agora)
+        manter_o_separado(video["id"] if video.get("separado") else None, agora)
         registrar_tentativa("rascunho", "erro", f"erro inesperado ({type(e).__name__})", _produto_do_video(video), agora,
                             video["id"])
         e.id_video = video["id"]
@@ -5438,6 +5645,11 @@ def preparar_rascunho(d, config, agora=None, de=None):
         # Com a edição do Claude ou, passado o prazo, com a de hoje (P422 1); a pasta do caminho sai.
         edicao_claude.anotar_a_vez(video.get("vez_do_claude"), agora)
         edicao_claude.largar(video["id"])
+    elif video.get("separado"):
+        # Com a edição do Claude ou, sem ele a tempo, com a de hoje (P434 1 e P443 1); o separado sai, e o vídeo fica
+        # com a reserva do rascunho.
+        edicao_claude.anotar_a_vez(video.get("vez_do_claude"), agora, tipo=edicao_claude.VIDEO_DA_FONTE)
+        soltar_o_separado("rascunho salvo", agora, tirar_a_reserva=False)
     registro_processos.registrar(REGISTRO, PROCESSO_DO_TEMPO, faixa_do_tempo(time.monotonic() - comeco),
                                  f"{max(len(produtos), 1)} produto(s)")
     descurtir_no_fim(d, video, curtidos)
@@ -5564,6 +5776,8 @@ def soltar_preparos_interrompidos(agora=None):
         # diz onde ela parou. Sem o celular: quem vai usá-lo agora é a rodada de agora.
         _guardar_caso(None, "rascunho", "parou", MOTIVO_DA_RODADA_INTERROMPIDA, ident=rascunho["id"], agora=agora)
         _desfazer_reserva(rascunho["id"], rascunho["id_video"], "a rodada foi interrompida", False)
+        # O vídeo separado para o Claude continua separado, com o editado dele (P443 1).
+        manter_o_separado(rascunho["id_video"], agora)
         registrar_tentativa("rascunho", "parou", MOTIVO_DA_RODADA_INTERROMPIDA, agora=agora, video=rascunho["id_video"])
         registro_processos.registrar(REGISTRO, "preparo interrompido", "solto", "o vídeo voltou para a fila", ok=False)
     estado = estado_do_dia(ler_config(), agora)
@@ -8461,10 +8675,14 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
     # O vídeo em que alguém fala por cima de uma música que abafa a fala vai com a fala separada; com alguém cantando,
     # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original.
     som_refeito = None
+    # O vídeo editado pelo Claude com a skill (o de IA, P420 1 e P421 1, e o da fonte do rascunho, P434 1): o corpo dele
+    # vai com a capa, a seta, a miniatura e a chamada do fim por cima, como hoje (edicao_claude).
+    corpo = video.get("corpo_da_skill") or ""
     # Metade dos vídeos da fonte abre com a frase na fórmula ("Achei na Shopee" ou "POV: você"), e a outra metade com a
-    # de hoje, um e outro, medindo (P390 1); o vídeo de IA fica de fora, com as medições dele.
-    medir = narrar and not alcool and not video.get("video_ia")
-    if narrar and not alcool and not video.get("video_ia"):
+    # de hoje, um e outro, medindo (P390 1); o vídeo de IA fica de fora, com as medições dele. O da fonte editado pelo
+    # Claude também: ele vai sem a voz de IA (P443 1), com o som e a manchete que o Claude deixou.
+    medir = narrar and not alcool and not video.get("video_ia") and not corpo
+    if medir:
         caminho = os.path.splitext(copia)[0] + "_narrado.mp4"
         vez = narracao.narrar_para_postar(video["arquivo"], anuncio.get("nome", ""), caminho)
         if edicao is not None:
@@ -8475,9 +8693,6 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
             caminho = os.path.splitext(copia)[0] + "_separado.mp4"
             if separacao.separar_para_postar(video["arquivo"], caminho) == separacao.SEPARADO:
                 som_refeito = caminho
-    # O vídeo de IA editado pelo Claude com a skill (P420 1 e P421 1): o corpo dele vai com a capa, a seta, a miniatura
-    # e a chamada do fim por cima, como hoje (edicao_claude).
-    corpo = video.get("corpo_da_skill") or ""
 
     def editar(corpo_da_skill=""):
         return edicao_video.editar_para_postar(som_refeito or video["arquivo"], anuncio.get("foto"), copia,
@@ -12070,6 +12285,21 @@ def posts_pelo_em_uso():
     return posts
 
 
+def posts_pela_narracao():
+    """
+    [(dia do post AAAA-MM-DD, narracao.COM_A_VOZ ou SO_A_MUSICA, [itemId])] dos posts do robô sem fala na medição da
+    voz (P355 1), com os produtos da sacolinha: a comparação das vendas dos dois (vendas.texto_da_narracao, P443 1).
+    Sem o vídeo de IA e sem o post de que não se sabe o produto.
+    """
+    posts = []
+    for r in listar("postado"):
+        itens = sorted(_itens_que_o_post_vende(r))
+        if (r["postado_em"] and itens and r["narracao"] in (narracao.COM_A_VOZ, narracao.SO_A_MUSICA)
+                and not r["video_ia"]):
+            posts.append((r["postado_em"][:10], r["narracao"], itens))
+    return posts
+
+
 def vendidos_dos_posts(agora=None):
     """
     Os posts do robô com as unidades que os produtos deles venderam pelos vídeos (_vendidos_por_item, P317 1):
@@ -14798,6 +15028,9 @@ def rodada(treino=False, preparar=False, d=None, agora=None, saude=False, postar
                 return f"fazer agora: {ident}"
             registro_processos.registrar(REGISTRO, PROCESSO_DO_FAZER_AGORA, "na rodada", nome, ok=None, agora=agora)
         else:
+            # O vídeo do próximo rascunho vai ao Claude antes do horário, de passagem e sem o celular (P434 1 e
+            # P443 1).
+            _separar_junto(config, agora)
             acao, ident = o_que_fazer(config, agora) or (None, None)
         if not acao:
             return "nada a fazer agora"
