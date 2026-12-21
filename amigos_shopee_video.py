@@ -36,6 +36,7 @@ from aiogram.types import (BotCommand, BotCommandScopeChatMember, InlineKeyboard
 
 import assistente_shopee_video as assistente
 import db
+import edicao_claude
 import links_grupos
 import painel_shopee_video as painel
 import registro_processos
@@ -51,6 +52,7 @@ ADMIN_ID = None
 
 CHAVE = "grupo_dos_amigos"
 CALLBACK_QUERO = "amigos:quero"
+CALLBACK_TOM = "amigos:tom:"
 CALLBACK_LIBERAR = "amigos:liberar:"
 BOTAO_QUERO = "Quero um vídeo 🎬"
 BOTAO_LIGAR = "Ligar o Grupo ▶️"
@@ -92,6 +94,12 @@ TEXTO_DO_BOTAO = (
     f"Toque em <b>{BOTAO_QUERO}</b> e eu preparo um vídeo pronto para você postar na sua Shopee Vídeo: o vídeo, o "
     "título, o produto e o comentário. Ele chega aqui no grupo, em resposta ao seu pedido, com os passos. Cada toque é "
     "um vídeo, e os pedidos são feitos um de cada vez, na ordem.")
+# O tom do vídeo (pedido do Rafael de 20/12/2026, 22:3x): o toque no Quero um vídeo 🎬 ganha a pergunta do tom, com os
+# 4 botões (edicao_claude.TONS); só quem pediu escolhe, e a escolha põe o pedido na fila, com o tom, que vai ao Claude.
+# A pergunta sem resposta sai em PRAZO_DA_PERGUNTA_DO_TOM.
+PERGUNTA_DO_TOM = "🎬 {mencao}, <b>qual o tom do seu vídeo?</b>\n" + edicao_claude.EXPLICACAO_DOS_TONS
+PRAZO_DA_PERGUNTA_DO_TOM = 24 * 3600
+TOM_ESCOLHIDO = "\nTom escolhido: {tom}."
 SEM_VIDEO = "😕 {mencao}, agora não tenho vídeo novo para você. Toque de novo mais tarde."
 NAO_SAIU = "😕 {mencao}, deu um erro e não consegui preparar o seu vídeo agora. Toque de novo mais tarde."
 
@@ -121,10 +129,13 @@ COMANDO = "/amigos"
 
 
 def via_verde(texto, clique, do_admin):
-    """O que a trava do bot_mestre deixa passar num grupo: o /amigos do Rafael e o toque no Quero um vídeo 🎬."""
+    """
+    O que a trava do bot_mestre deixa passar num grupo: o /amigos do Rafael, o toque no Quero um vídeo 🎬 e o toque
+    num tom da pergunta do tom.
+    """
     texto = (texto or "").strip()
     if clique:
-        return texto == CALLBACK_QUERO
+        return texto == CALLBACK_QUERO or texto.startswith(CALLBACK_TOM)
     comando = texto.split(maxsplit=1)[0].split("@", 1)[0].casefold() if texto else ""
     return bool(do_admin) and comando == COMANDO
 
@@ -141,7 +152,7 @@ def via_verde(texto, clique, do_admin):
 
 def _padrao():
     return {"grupo": None, "titulo": "", "ligado": False, "botao": None, "liberados": {}, "fila": [], "avisados": {},
-            "preparos": [], "preparos_do_rafael": []}
+            "preparos": [], "preparos_do_rafael": [], "perguntas_do_tom": {}}
 
 
 def ler():
@@ -222,11 +233,14 @@ def tirar(ident):
     return _alterar(alterar) or ""
 
 
-def entrar_na_fila(usuario, mensagem=None):
-    """O pedido novo no fim da fila; devolve (chave do pedido, posição na fila, contando o que está sendo feito)."""
+def entrar_na_fila(usuario, mensagem=None, tom=""):
+    """
+    O pedido novo no fim da fila, com o tom escolhido; devolve (chave do pedido, posição na fila, contando o que está
+    sendo feito).
+    """
     pedido = {"chave": uuid.uuid4().hex[:12], "id": usuario.id, "mencao": mencao_do_usuario(usuario),
               "mensagem": mensagem, "pedido_em": datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M:%S"),
-              "pedido_ts": time.time()}
+              "pedido_ts": time.time(), "tom": tom or ""}
 
     def alterar(dados):
         dados["fila"].append(pedido)
@@ -431,14 +445,77 @@ async def quero_um_video(callback: types.CallbackQuery):
         except Exception as e:
             logger.warning(f"⚠️ [Grupo dos Amigos] O aviso de quem não foi liberado não saiu: {type(e).__name__}")
         return
-    chave, posicao = entrar_na_fila(usuario)
+    # O tom do vídeo (pedido do Rafael de 20/12/2026, 22:3x): o pedido só entra na fila com o toque num tom.
+    token = anotar_a_pergunta_do_tom(usuario)
     await callback.answer()
+    registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO, "tom perguntado", ok=None)
+    try:
+        await bot_instance.send_message(grupo, PERGUNTA_DO_TOM.format(mencao=mencao), parse_mode="HTML",
+                                        reply_markup=teclado_do_tom(token))
+    except Exception as e:
+        logger.warning(f"⚠️ [Grupo dos Amigos] A pergunta do tom não saiu: {type(e).__name__}")
+
+
+def teclado_do_tom(token):
+    """Os 4 tons (edicao_claude.TONS), dois por linha, na pergunta de um pedido."""
+    botoes = [InlineKeyboardButton(text=nome, callback_data=f"{CALLBACK_TOM}{tom}:{token}")
+              for tom, nome in edicao_claude.TONS.items()]
+    return InlineKeyboardMarkup(inline_keyboard=[botoes[:2], botoes[2:]])
+
+
+def anotar_a_pergunta_do_tom(usuario, agora=None):
+    """A pergunta do tom de um toque no Quero um vídeo 🎬 (as que passaram do prazo saem); devolve o código dela."""
+    token = uuid.uuid4().hex[:10]
+    momento = time.time() if agora is None else agora
+
+    def alterar(dados):
+        perguntas = {codigo: pergunta for codigo, pergunta in (dados.get("perguntas_do_tom") or {}).items()
+                     if momento - float(pergunta.get("ts") or 0) <= PRAZO_DA_PERGUNTA_DO_TOM}
+        perguntas[token] = {"id": usuario.id, "ts": momento}
+        dados["perguntas_do_tom"] = perguntas
+    _alterar(alterar)
+    return token
+
+
+def tirar_a_pergunta_do_tom(token):
+    """A pergunta respondida sai; devolve o que ela guardava (None se já saiu)."""
+    def alterar(dados):
+        return (dados.get("perguntas_do_tom") or {}).pop(token, None)
+    return _alterar(alterar)
+
+
+@router.callback_query(F.data.startswith(CALLBACK_TOM))
+async def escolher_o_tom(callback: types.CallbackQuery):
+    """
+    O toque num tom da pergunta: só quem pediu escolhe. O pedido entra na fila com o tom, e a pergunta vira a mensagem
+    de espera, a que o vídeo responde.
+    """
+    tom, _, token = (callback.data or "")[len(CALLBACK_TOM):].partition(":")
+    config, usuario = ler(), callback.from_user
+    pergunta = (config.get("perguntas_do_tom") or {}).get(token)
+    if tom not in edicao_claude.TONS or not pergunta or callback.message is None:
+        await callback.answer(f"Esta pergunta já foi respondida ou passou do prazo. Toque de novo em {BOTAO_QUERO}.",
+                              show_alert=True)
+        return
+    if usuario is None or usuario.id != pergunta.get("id"):
+        await callback.answer("Só quem pediu o vídeo escolhe o tom.", show_alert=True)
+        return
+    if not config["ligado"] or callback.message.chat.id != config["grupo"]:
+        await callback.answer("Os pedidos estão pausados agora. Tente mais tarde.", show_alert=True)
+        return
+    if tirar_a_pergunta_do_tom(token) is None:
+        await callback.answer("O tom deste pedido já foi escolhido.")
+        return
+    tom, porque = edicao_claude.tom_que_vale(tom)
+    chave, posicao = entrar_na_fila(usuario, mensagem=callback.message.message_id, tom=tom)
+    await callback.answer(f"Tom: {edicao_claude.nome_do_tom(tom)}")
     registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO, "na fila", ok=True)
     try:
         minutos = minutos_estimados(ler(), posicao)
-        enviada = await bot_instance.send_message(grupo, ESPERA.format(mencao=mencao, posicao=posicao,
-                                                                       minutos=minutos), parse_mode="HTML")
-        anotar_mensagem_do_pedido(chave, enviada.message_id, minutos)
+        texto = (ESPERA.format(mencao=mencao_do_usuario(usuario), posicao=posicao, minutos=minutos)
+                 + TOM_ESCOLHIDO.format(tom=edicao_claude.nome_do_tom(tom)) + (f"\n{porque}" if porque else ""))
+        await callback.message.edit_text(texto, parse_mode="HTML")
+        anotar_mensagem_do_pedido(chave, callback.message.message_id, minutos)
     except Exception as e:
         logger.warning(f"⚠️ [Grupo dos Amigos] O aviso do pedido não saiu: {type(e).__name__}")
     _atender_logo()
@@ -517,7 +594,7 @@ async def _atender(config, pedido):
     dele): o vídeo vai ao privado, com o Postei ✅, e o mesmo vídeo ao grupo, em resposta ao pedido (P281 1).
     """
     amigo = {"id": pedido["id"], "mencao": pedido["mencao"], "grupo": config["grupo"],
-             "responder_a": pedido.get("mensagem")}
+             "responder_a": pedido.get("mensagem"), "tom": pedido.get("tom") or ""}
     reiniciado = bool(pedido.get("comecou_em"))
     if reiniciado:
         # O reinício do robô (um deploy, uma queda) cortou este pedido no meio: ele avisa que voltou a ser preparado.

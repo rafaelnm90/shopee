@@ -377,8 +377,49 @@ def test_no_grupo_o_video_do_amigo_liberado_ganha_a_pergunta_com_a_mencao(grupo)
     assert pedido["quem"] == ed.AMIGO and pedido["id"].startswith("amigo_")
     assert pedido["mencao"] == "<a href='tg://user?id=7'>Ana</a>"
     texto, kwargs = mensagem.respostas[0]
-    assert texto.startswith("✂️ <a href='tg://user?id=7'>Ana</a>, <b>editar este vídeo com o Claude?</b>")
+    assert texto.startswith("✂️ <a href='tg://user?id=7'>Ana</a>, <b>editar este vídeo com o Claude? Escolha o tom:</b>")
     assert "Só quem mandou o vídeo toca nos botões" in texto and kwargs["parse_mode"] == "HTML"
+    # Pedido do Rafael (20/12/2026, 22:3x): no grupo, os 4 tons no lugar do Editar ✂️, e o Não embaixo.
+    assert edicao_claude.EXPLICACAO_DOS_TONS in texto
+    linhas = kwargs["reply_markup"].inline_keyboard
+    assert [[b.text for b in linha] for linha in linhas] == [["Normal 🎬", "Zoeira 😂"],
+                                                             ["Pack de memes 🎭", "Aleatório 🎲"], ["Não"]]
+    assert linhas[0][1].callback_data == f"editor:tom-zoeira:{pedido['id']}"
+    assert all(len(b.callback_data.encode()) <= 64 for linha in linhas for b in linha)
+
+
+def test_no_grupo_o_tom_escolhido_vai_ao_claude_e_vale_no_ajuste(bot, grupo, fonte_de_mentira):
+    # O toque num tom é o Editar naquele tom: vai no pacote do Claude, na legenda do editado e no ajuste.
+    mensagem, pedido = _pedir_no_grupo()
+    clique = _clique(f"editor:tom-zoeira:{pedido['id']}", quem=7)
+    rodar(ed.tocar_no_botao(clique))
+    assert ed.pedido(pedido["id"])["tom"] == "zoeira" and "Tom escolhido: Zoeira 😂." in clique.editado[0]
+    assert rodar(ed.tarefa()) == {ed.ESPERANDO: 1}
+    with open(os.path.join(edicao_claude.PASTA, pedido["id"], "dados.json"), encoding="utf-8") as arquivo:
+        dados = json.load(arquivo)
+    assert dados["tom"] == "zoeira" and dados["pack_pode"] is False
+    os.makedirs(edicao_claude.PASTA_DOS_EDITADOS, exist_ok=True)
+    with open(os.path.join(edicao_claude.PASTA_DOS_EDITADOS, f"{pedido['id']}.mp4"), "wb") as saida:
+        saida.write(b"editado pelo claude")
+    assert rodar(ed.tarefa()) == {ed.ENTREGUE: 1}
+    assert "Tom: Zoeira 😂" in bot.videos[0]["caption"]
+    entregue = ed.pedido(pedido["id"])
+    rodar(ed.receber_no_grupo(_no_grupo(Mensagem(texto="mais curto", resposta_a=entregue["editado_msg"],
+                                                 message_id=61))))
+    assert ed.ler_pedidos()[-1]["tom"] == "zoeira"
+
+
+def test_no_grupo_o_pack_sem_o_pacote_vai_no_tom_zoeira_e_o_tom_errado_nao_vale(grupo, monkeypatch):
+    # P436: o Pack de memes 🎭 sem os memes liberados vai no tom Zoeira 😂, com o porquê na mensagem.
+    monkeypatch.setattr(edicao_claude, "PACK_COMPRADO", False)
+    _mensagem, pedido = _pedir_no_grupo()
+    errado = _clique(f"editor:tom-outro:{pedido['id']}", quem=7)
+    rodar(ed.tocar_no_botao(errado))
+    assert ed.pedido(pedido["id"])["estado"] == ed.PERGUNTADO and errado.editado == []
+    clique = _clique(f"editor:tom-pack:{pedido['id']}", quem=7)
+    rodar(ed.tocar_no_botao(clique))
+    assert ed.pedido(pedido["id"])["tom"] == "zoeira"
+    assert "O pack de memes ainda não chegou, então o vídeo vai no tom Zoeira 😂." in clique.editado[0]
 
 
 def test_no_grupo_so_o_rafael_e_os_liberados_com_o_grupo_ligado(grupo):

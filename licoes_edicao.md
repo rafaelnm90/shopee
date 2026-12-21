@@ -196,6 +196,12 @@ O kit do humor (todo grátis, nada de terceiros sem licença):
   (a opção 1 da P435); e, com os pontos da Saúde em 6 ou mais (a faixa da suspensão), nenhum meme do pacote até os
   pontos zerarem. O humor sem o pacote segue.
 
+O tom escolhido no grupo dos amigos (pedido do Rafael de 20/12, 22:3x): quem pede no grupo escolhe o tom nos 4 botões,
+e ele vem no `dados.json` como `tom`. Com o tom, ele manda no lugar do sorteio: `normal` é o estilo de antes, sem
+meme; `zoeira` é o humor sem o pacote (o kit acima); `pack` são os memes do pacote (o bot só manda `pack` com o
+`pack_pode` verdadeiro; sem ele, o pedido já chega como `zoeira`); `aleatorio` é o sorteio de sempre, com o pacote só
+quando o `pack_pode` do vídeo diz que pode. Sem `tom` (o robô, o modo assistente e o privado do Rafael), o sorteio.
+
 ## Vídeo sem fala do Rafael (o editor pelo bot)
 
 21. **O vídeo veio sem som nenhum e pequeno (464x832).** O preparo da skill extrai o som e parou sem ele. **Regra:** sem
