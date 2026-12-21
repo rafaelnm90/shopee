@@ -611,6 +611,14 @@ def vendas_pelo_em_uso(pedidos, posts, ate):
     os que venderam pelos vídeos nos DIAS_DO_EM_USO dias, as unidades e a comissão nesses dias, até ate (ontem), e os
     que ainda estão dentro deles. Sem os cancelados e os sem pagamento.
     """
+    return vendas_por_tipo(pedidos, posts, ate, TIPOS_DO_EM_USO)
+
+
+def vendas_por_tipo(pedidos, posts, ate, tipos, dias=DIAS_DO_EM_USO):
+    """
+    As vendas pelos vídeos de cada tipo de post (tipos: ((tipo, nome), ...)), como em vendas_pelo_em_uso: {tipo: conta}
+    dos posts [(dia, tipo, [itemId], quem)], com as vendas do dia do post até dias - 1 dias depois, até ate.
+    """
     vendidos = {}
     for p in pedidos.values():
         data = p.get("data") or ""
@@ -622,11 +630,11 @@ def vendas_pelo_em_uso(pedidos, posts, ate):
                 vendidos.setdefault(numero, []).append(
                     (data, int(item.get("qtd") or 1), float(item.get("comissao") or 0)))
     contas = {tipo: {"posts": 0, "robo": 0, "assistente": 0, "com_venda": 0, "unidades": 0, "comissao": 0.0,
-                     "abertos": 0} for tipo, _nome in TIPOS_DO_EM_USO}
+                     "abertos": 0} for tipo, _nome in tipos}
     for dia, tipo, itens, quem in posts:
         if tipo not in contas or quem not in QUEM_POSTA or not dia:
             continue
-        fim = (datetime.strptime(dia, "%Y-%m-%d") + timedelta(days=DIAS_DO_EM_USO - 1)).strftime("%Y-%m-%d")
+        fim = (datetime.strptime(dia, "%Y-%m-%d") + timedelta(days=dias - 1)).strftime("%Y-%m-%d")
         unidades, comissao = 0, 0.0
         for numero in {str(i) for i in itens or [] if i}:
             for data, qtd, valor in vendidos.get(numero, []):
@@ -657,13 +665,17 @@ def texto_do_em_uso(pedidos, posts, agora):
               f"({ate[8:10]}/{ate[5:7]}). O produto que está em dois posts conta nos dois.", ""]
     if not any(c["posts"] for c in contas.values()):
         return "\n".join(linhas + ["Nenhum post anotado ainda."]) + "\n"
-    linhas += _tabela(
+    return "\n".join(linhas + _tabela_por_tipo(contas, TIPOS_DO_EM_USO)) + "\n"
+
+
+def _tabela_por_tipo(contas, tipos):
+    """A tabela de cada tipo de post com as vendas pelos vídeos nos DIAS_DO_EM_USO dias (vendas_por_tipo)."""
+    return _tabela(
         ("tipo", "posts (robô + assistente)", f"com venda em {DIAS_DO_EM_USO} dias", "unidades", "comissão",
          "comissão por post", f"ainda dentro dos {DIAS_DO_EM_USO} dias"),
         [(nome, f"{c['posts']} ({c['robo']} + {c['assistente']})", c["com_venda"], c["unidades"], _reais(c["comissao"]),
           _reais(c["comissao"] / c["posts"]) if c["posts"] else "-", c["abertos"])
-         for tipo, nome in TIPOS_DO_EM_USO for c in [contas[tipo]]])
-    return "\n".join(linhas) + "\n"
+         for tipo, nome in tipos for c in [contas[tipo]]])
 
 
 def _parte_do_em_uso(pedidos, agora):
@@ -684,6 +696,51 @@ def _parte_do_em_uso(pedidos, agora):
     except Exception as e:
         return f"{TITULO_DO_EM_USO}\n\nNão entrou: {type(e).__name__}.\n"
     return texto_do_em_uso(pedidos, posts, agora)
+
+
+# A comparação da P443 1: as vendas pelos vídeos dos posts sem fala com a voz de IA (P355 1: "voz") e dos que foram
+# na vez da música ("musica"), do robô e do modo assistente, contadas como na P374 1. Quando a voz vender mais, de forma
+# constante, o Claude pergunta de novo ao Rafael, com os dados, se a edição dele nos rascunhos que esperam o Claude
+# passa a narrar (a opção 2 da P443). Escolha do Rafael (21/12/2026, P443 1): DECISOES.md, Trabalho com o Claude.
+TIPOS_DA_NARRACAO = (("voz", "com a voz de IA"), ("musica", "na vez da música"))
+TITULO_DA_NARRACAO = "# Vídeos sem fala com a voz de IA × na vez da música (P355 1 e P443 1)"
+
+
+def texto_da_narracao(pedidos, posts, agora):
+    """
+    A comparação da P443 1 em Markdown, para a análise de segunda (sai no relatório cifrado): os posts sem fala com a
+    voz de IA e os na vez da música, do robô e do modo assistente, com as vendas pelos vídeos nos DIAS_DO_EM_USO dias
+    depois de cada um (vendas_por_tipo).
+    """
+    ate = (agora - timedelta(days=1)).strftime("%Y-%m-%d")
+    contas = vendas_por_tipo(pedidos, posts, ate, TIPOS_DA_NARRACAO)
+    linhas = [TITULO_DA_NARRACAO, "",
+              "Os posts dos vídeos sem fala na medição da voz (os do robô e os do modo assistente marcados com "
+              "Postei ✅), com as vendas pelos vídeos da Shopee Vídeo do dia do post até "
+              f"{DIAS_DO_EM_USO - 1} dias depois, até ontem ({ate[8:10]}/{ate[5:7]}). O produto que está em dois posts "
+              "conta nos dois.", ""]
+    if not any(c["posts"] for c in contas.values()):
+        return "\n".join(linhas + ["Nenhum post na medição ainda."]) + "\n"
+    return "\n".join(linhas + _tabela_por_tipo(contas, TIPOS_DA_NARRACAO)) + "\n"
+
+
+def _parte_da_narracao(pedidos, agora):
+    """
+    A comparação da P443 1 com os posts do robô (robo_shopee_video.posts_pela_narracao) e do modo assistente
+    (assistente_shopee_video.postados_pela_narracao). O que der errado vira uma linha com o tipo do erro, e o relatório
+    sai mesmo assim.
+    """
+    import contextlib
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            import assistente_shopee_video
+            import robo_shopee_video
+            posts = ([(dia, tipo, itens, "robo") for dia, tipo, itens in robo_shopee_video.posts_pela_narracao()]
+                     + [(dia, tipo, itens, "assistente")
+                        for dia, tipo, itens in assistente_shopee_video.postados_pela_narracao()])
+    except Exception as e:
+        return f"{TITULO_DA_NARRACAO}\n\nNão entrou: {type(e).__name__}.\n"
+    return texto_da_narracao(pedidos, posts, agora)
 
 
 # O tamanho de cada canal com isca de cupons (a conferência de 14/12, da aula 30 do curso 7: os cliques que se perdem
@@ -751,7 +808,8 @@ def cifrado():
     pedidos = db.ler_config("banco_pedidos", {}) or {}
     agora = datetime.now(fuso_horario)
     texto = (relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos) + "\n"
-             + _parte_do_em_uso(pedidos, agora) + "\n" + _parte_do_tamanho(pedidos, agora))
+             + _parte_do_em_uso(pedidos, agora) + "\n" + _parte_da_narracao(pedidos, agora) + "\n"
+             + _parte_do_tamanho(pedidos, agora))
     return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
 
 

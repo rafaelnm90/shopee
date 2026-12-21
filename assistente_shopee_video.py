@@ -283,7 +283,7 @@ def decidir_envio(config, agora=None):
 # assinatura da imagem do vídeo mandado (videos.assinatura_do_video): o mesmo vídeo não volta, nem noutro arquivo
 # (P307). em_uso: se o vídeo mostra o produto em uso ("1") ou parado ("0"), pela IA, no vídeo mandado ao Rafael; vazio
 # sem a resposta dela, nos do grupo dos amigos e nos de antes (marca_do_em_uso, P374 1).
-COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso")
+COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao")
 
 
 def _criar_tabela(con):
@@ -390,14 +390,17 @@ def proximo_video(fonte=FONTE_PADRAO, pular=()):
     return None
 
 
-def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura="", em_uso=""):
+def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura="", em_uso="",
+              narracao=""):
+    # narracao: no vídeo sem fala, a vez dele na medição da voz (P355 1): "voz", "musica" ou "", para a comparação das
+    # vendas dos dois (vendas.texto_da_narracao, P443 1).
     momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
     with db.conexao() as con:
         _criar_tabela(con)
         con.execute("INSERT OR REPLACE INTO shopee_video_enviados (id_unico, enviado_em, status, motivo, cobrindo, "
-                    "item, amigo, assinatura, em_uso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "item, amigo, assinatura, em_uso, narracao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (id_unico, momento, status, motivo, "1" if cobrindo else "", item, str(amigo or ""),
-                     assinatura or "", em_uso or ""))
+                     assinatura or "", em_uso or "", narracao or ""))
 
 
 def fora_da_fonte_do_robo(con):
@@ -475,6 +478,20 @@ def postados_pelo_em_uso():
             "SELECT postado_em, em_uso, item FROM shopee_video_enviados WHERE status = 'enviado' "
             "AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' AND em_uso IN (?, ?) "
             "AND COALESCE(amigo, '') = '' ORDER BY postado_em", (EM_USO, PARADO))]
+
+
+def postados_pela_narracao():
+    """
+    [(dia do Postei ✅ AAAA-MM-DD, "voz" ou "musica", [itemId])] dos vídeos sem fala mandados ao Rafael na medição da
+    voz (P355 1) que ele marcou com Postei ✅: a comparação das vendas dos dois (vendas.texto_da_narracao, P443 1). Só
+    o produto do vídeo, como na P374 1.
+    """
+    with db.conexao() as con:
+        _criar_tabela(con)
+        return [(linha[0][:10], linha[1], [linha[2]]) for linha in con.execute(
+            "SELECT postado_em, narracao, item FROM shopee_video_enviados WHERE status = 'enviado' "
+            "AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' AND narracao IN (?, ?) "
+            "AND COALESCE(amigo, '') = '' ORDER BY postado_em", (narracao.COM_A_VOZ, narracao.SO_A_MUSICA))]
 
 
 def assinaturas_mandadas():
@@ -1555,10 +1572,10 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
              "no_grupo": dict(no_grupo) if no_grupo and passos_do_grupo else None, "passos_do_grupo": passos_do_grupo,
              "tom": (no_grupo or {}).get("tom") or "", "escolhas": dict((no_grupo or {}).get("escolhas") or {}),
              "registro": {"cobrindo": bool(cobrindo), "item": item, "assinatura": assinatura,
-                          "em_uso": marca_do_em_uso(textos)}}
+                          "em_uso": marca_do_em_uso(textos), "narracao": vez_da_narracao.get("narracao") or ""}}
     if await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=True):
         registrar(video["id"], STATUS_ESPERANDO, "", agora, cobrindo=cobrindo, item=item, assinatura=assinatura,
-                  em_uso=marca_do_em_uso(textos))
+                  em_uso=marca_do_em_uso(textos), narracao=vez_da_narracao.get("narracao") or "")
         if envio["no_grupo"]:
             await _avisar_a_espera(bot, no_grupo)
         return ESPERANDO_O_CLAUDE
@@ -1585,7 +1602,7 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None):
                            reply_markup=botao_postei(envio["video_id"]))
     registrar(envio["video_id"], "enviado", "", agora, cobrindo=registro.get("cobrindo", False),
               item=registro.get("item", ""), assinatura=registro.get("assinatura", ""),
-              em_uso=registro.get("em_uso", ""))
+              em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""))
     if envio.get("no_grupo") and envio.get("passos_do_grupo"):
         try:
             await _mandar_ao_amigo(bot, envio["no_grupo"], arquivo, envio["passos_do_grupo"])

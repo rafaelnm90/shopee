@@ -47,6 +47,7 @@ import celular_robo
 import conta_reserva
 import cursos_robo
 import db
+import edicao_claude
 import inventario
 import links_shopee
 import pedidos_do_canal
@@ -89,6 +90,9 @@ LUGARES_POR_ROBO = 5
 # As chaves do robo_shopee_video (sem importá-lo, que traz a IA e o celular junto; o
 # tests/test_checkup.py confere que são as mesmas). O robô começa pausado.
 CHAVE_CONFIG_SV, CHAVE_DIA_SV = "shopee_video", "shopee_video_robo_dia"
+# O vídeo da fonte separado para o próximo rascunho, que espera a edição do Claude (P434 1 e P443 1), o mesmo de
+# robo_shopee_video.CHAVE_DO_SEPARADO (o teste confere).
+CHAVE_DO_SEPARADO_SV = "shopee_video_separado_para_o_claude"
 # O estado do robô (a última leitura da Saúde do Vídeo, entre outras coisas).
 CHAVE_ESTADO_SV = "shopee_video_robo"
 # A pausa do robô sem o celular (a mesma do robo_shopee_video.MOTIVO_DA_DESCONEXAO).
@@ -1349,6 +1353,13 @@ def robo_da_shopee_video(agora=None):
     cobertos = len(plano.get("cobertos") or []) if plano.get("data") == hoje else 0
     # Os horários a mais no lugar dos rascunhos recusados de hoje (P235 1).
     no_lugar = len(plano.get("no_lugar_de_recusados") or []) if plano.get("data") == hoje else 0
+    # O horário vencido que espera a edição do Claude do vídeo separado (P434 1 e P443 1) ainda não foi tentado: o
+    # checkup não o cobra enquanto ele espera, dentro dos prazos da P434 1.
+    esperando_o_claude = 0
+    separado = db.ler_config(CHAVE_DO_SEPARADO_SV, {}) or {}
+    if (plano.get("data") == hoje and isinstance(separado, dict) and separado.get("ident")
+            and edicao_claude.vez(separado["ident"], agora) == edicao_claude.ESPERANDO):
+        esperando_o_claude = max(0, vencidos - int(plano.get("feitos") or 0))
     # Pela tabela dos rascunhos, que guarda todos; o histórico das tentativas pode ter
     # começado depois.
     salvos = _contar("SELECT COUNT(*) FROM shopee_video_rascunhos WHERE criado_em >= ? "
@@ -1367,6 +1378,7 @@ def robo_da_shopee_video(agora=None):
     do_canal = sum(1 for item in fila_viral if str(item.get("chat_origem")) == pedidos_do_canal.CANAL)
     return {"ativo": not pausado, "suspenso": suspenso, "horarios": len(horarios), "vencidos": vencidos,
             "sem_tentar": sem_tentar, "cobertos": cobertos, "no_lugar": no_lugar, "salvos": salvos or 0,
+            "esperando_o_claude": esperando_o_claude,
             "pulados": pulados or 0,
             "ruins": ruins, "linhas": linhas,
             "punicoes": punicoes or 0, "atrasados": atrasados, "minutos_de_atraso": minutos,
@@ -2797,7 +2809,7 @@ def pontos_de_atencao(erros, logs, filas, robo_sv, baixados, backup, agora=None,
             pontos.append(f"{nome}: {len(f['depois_da_boa_noite'])} vídeo(s) depois da Boa Noite ({f['boa_noite']})")
         if (f["postados"] == 0 and (f["media"] or 0) >= MEDIA_PARA_COBRAR and agora.hour >= HORA_PARA_COBRAR):
             pontos.append(f"{nome}: nenhum post hoje (média de {f['media']:.1f} por dia)")
-    tentados = robo_sv["vencidos"] - robo_sv.get("sem_tentar", 0)
+    tentados = robo_sv["vencidos"] - robo_sv.get("sem_tentar", 0) - robo_sv.get("esperando_o_claude", 0)
     if robo_sv["ativo"] and not robo_sv.get("suspenso") and robo_sv["salvos"] < tentados:
         pontos.append(f"Robô da Shopee Vídeo: {tentados} horário(s) com tentativa hoje e "
                       f"{robo_sv['salvos']} rascunho(s) salvo(s) ({robo_sv.get('pulados', 0)} vídeo(s) pulado(s))")

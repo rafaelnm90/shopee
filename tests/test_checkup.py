@@ -2122,3 +2122,23 @@ def test_a_hora_dos_posts_so_com_contagens_e_porcento():
     assert "posts por dia nos 30 dias até o último: média 0,1, de 0 a 2, 28 dia(s) sem post" in linha
     for privado in ("3000", "1000", "2000"):
         assert privado not in linha, privado
+
+
+def test_horario_que_espera_a_edicao_do_claude_nao_e_cobrado(monkeypatch):
+    # P434 1 e P443 1: o horário vencido cujo vídeo separado ainda espera a edição do Claude, dentro do prazo, não
+    # é tentativa sem rascunho; passado o prazo, volta a contar.
+    import robo_shopee_video as robo
+    assert checkup.CHAVE_DO_SEPARADO_SV == robo.CHAVE_DO_SEPARADO
+    db.salvar_config(robo.CHAVE_CONFIG, {"robo_pausado": False})
+    db.salvar_config(robo.CHAVE_DIA, {"data": "2026-10-23", "horarios": ["09:43", "12:40"], "feitos": 1})
+    robo.atualizar(robo.criar("v1", AGORA - timedelta(hours=1)), estado="rascunho")
+    db.salvar_config(robo.CHAVE_DO_SEPARADO, {"video": {"id": "v2"}, "ident": "robo_v2", "separado_em": ""})
+    vezes = {"robo_v2": robo.edicao_claude.ESPERANDO}
+    monkeypatch.setattr(checkup.edicao_claude, "vez", lambda ident, agora=None: vezes.get(ident, ""))
+    r = checkup.robo_da_shopee_video(AGORA)
+    assert (r["vencidos"], r["esperando_o_claude"], r["salvos"]) == (2, 1, 1)
+    assert not any("com tentativa hoje" in p for p in checkup.pontos_de_atencao([], {}, {}, r, {}, None, AGORA))
+    vezes["robo_v2"] = robo.edicao_claude.PASSOU_DO_PRAZO
+    r = checkup.robo_da_shopee_video(AGORA)
+    assert r["esperando_o_claude"] == 0
+    assert any("2 horário(s) com tentativa hoje" in p for p in checkup.pontos_de_atencao([], {}, {}, r, {}, None, AGORA))

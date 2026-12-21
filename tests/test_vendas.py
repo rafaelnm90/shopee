@@ -358,7 +358,10 @@ def test_relatorio_cifrado_so_abre_com_a_chave_do_registro_privado(monkeypatch, 
     partes = aberto.split(vendas.TITULO_DO_EM_USO)
     assert len(partes) == 2 and "Nenhum post anotado ainda." in partes[1]
     em_uso, tamanho = partes[1].split(vendas.TITULO_DO_TAMANHO)
-    assert "# " not in em_uso and "| Viral | 400 | 400 | 0 | 0 | 0,0 |" in tamanho
+    assert "| Viral | 400 | 400 | 0 | 0 | 0,0 |" in tamanho
+    # A comparação da voz (P443 1) vem entre a do em uso e o tamanho dos canais, também sem nenhum post.
+    em_uso, narracao = em_uso.split(vendas.TITULO_DA_NARRACAO)
+    assert "# " not in em_uso and "# " not in narracao and "Nenhum post na medição ainda." in narracao
 
 
 def test_vendas_dos_videos_em_uso_e_parados_contam_os_7_dias_de_cada_post():
@@ -497,3 +500,47 @@ def test_o_tamanho_dos_canais_poe_os_pedidos_de_cada_lugar_ao_lado_dos_membros_e
 def test_o_tamanho_dos_canais_sem_a_tabela_das_metricas_nao_derruba_o_relatorio():
     agora = datetime(2026, 12, 14, 9, 0, tzinfo=fuso_horario)
     assert "Não entrou: " in vendas._parte_do_tamanho({}, agora)
+
+
+def test_vendas_dos_videos_com_a_voz_e_na_vez_da_musica_contam_os_7_dias_de_cada_post():
+    # Escolha do Rafael (21/12/2026, P443 1): "se a voz vender mais aí vc pergunta novamente me mostrando os dados". A
+    # análise de segunda compara as vendas pelos vídeos dos posts sem fala com a voz de IA e dos na vez da música,
+    # como a da P374 1; o post fora da medição (com fala, a vez vazia) fica de fora.
+    video = vendas.ORIGEM_DO_VIDEO
+    pedidos = {
+        "a": {"data": "2026-12-02", "status": "COMPLETED", "itens": [{"id": "1", "qtd": 2, "comissao": 3.0,
+                                                                     "tipo": video}]},
+        "b": {"data": "2026-12-03", "status": "COMPLETED", "itens": [{"id": "2", "qtd": 1, "comissao": 1.0,
+                                                                     "tipo": video}]},
+    }
+    posts = [("2026-12-01", "voz", ["1"], "robo"), ("2026-12-01", "musica", ["2"], "assistente"),
+             ("2026-12-01", "", ["1"], "robo")]
+    agora = datetime(2026, 12, 11, 9, 0, tzinfo=fuso_horario)
+    texto = vendas.texto_da_narracao(pedidos, posts, agora)
+    assert texto.startswith(vendas.TITULO_DA_NARRACAO) and "até ontem (10/12)" in texto
+    assert "| com a voz de IA | 1 (1 + 0) | 1 | 2 | R$ 3,00 | R$ 3,00 | 0 |" in texto
+    assert "| na vez da música | 1 (0 + 1) | 1 | 1 | R$ 1,00 | R$ 1,00 | 0 |" in texto
+    assert "Nenhum post na medição ainda." in vendas.texto_da_narracao(pedidos, posts[-1:], agora)
+
+
+def test_a_comparacao_da_voz_entra_no_relatorio_sem_derrubar_nada(monkeypatch, capsys):
+    import assistente_shopee_video
+    import robo_shopee_video
+    agora = datetime(2026, 12, 11, 9, 0, tzinfo=fuso_horario)
+
+    def escreve():
+        print("conversa do módulo")
+        return [("2026-12-09", "voz", ["1"])]
+
+    monkeypatch.setattr(robo_shopee_video, "posts_pela_narracao", escreve)
+    monkeypatch.setattr(assistente_shopee_video, "postados_pela_narracao", lambda: [("2026-12-09", "musica", ["2"])])
+    parte = vendas._parte_da_narracao({}, agora)
+    assert "| com a voz de IA | 1 (1 + 0) |" in parte and "| na vez da música | 1 (0 + 1) |" in parte
+    saida = capsys.readouterr()
+    assert saida.out == "" and "conversa do módulo" in saida.err
+
+    def falha():
+        raise RuntimeError("sem o banco")
+
+    monkeypatch.setattr(robo_shopee_video, "posts_pela_narracao", falha)
+    assert vendas._parte_da_narracao({}, agora) == f"{vendas.TITULO_DA_NARRACAO}\n\nNão entrou: RuntimeError.\n"

@@ -1262,9 +1262,12 @@ def test_o_video_sem_fala_do_rafael_vai_narrado_e_os_passos_lembram_do_rotulo_de
     assert editados[0][1] == b"narrado" and editados[0][0].endswith("_narrado.mp4")
     assert not os.path.exists(editados[0][0])
     assert "ligue o Rótulo de conteúdo gerado por IA" in bot.envios[-1]["conteudo"]
+    # A vez da voz fica no vídeo mandado, para a comparação das vendas (P443 1).
+    assert consultar("SELECT narracao FROM shopee_video_enviados WHERE id_unico = 'novo'") == ("voz",)
     # O do grupo dos amigos vai sem a narração.
     assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:05"))) == asv.MANDADO_AO_AMIGO
     assert len(narrados) == 1 and editados[-1][0] == "archive/velho.mp4"
+    assert consultar("SELECT narracao FROM shopee_video_enviados WHERE id_unico = 'velho'") == ("",)
     assert "Rótulo de conteúdo gerado por IA" not in bot.envios[-1]["conteudo"]
     assert "Rótulo de conteúdo gerado por IA" not in asv.montar_mensagem(TEXTOS, [], "https://s.shopee.com.br/abc")
     # A frase do começo na fórmula (P390 1): o vídeo do Rafael entra na medição, e o do grupo dos amigos, não.
@@ -2142,3 +2145,16 @@ def test_a_entrega_depois_da_espera_manda_o_video_os_passos_e_o_postei(tmp_path)
     assert [e["chat"] for e in grupo] == [-1001, -1001] and grupo[1]["conteudo"] == "Passos do grupo"
     assert consultar("SELECT status, item, assinatura FROM shopee_video_enviados WHERE id_unico = 'novo'") == (
         "enviado", "11", "abc")
+
+
+def test_postados_pela_narracao_so_os_marcados_da_medicao_e_sem_os_dos_amigos():
+    # P443 1: a comparação das vendas com a voz e na vez da música usa os vídeos sem fala da medição da P355 1 que o
+    # Rafael marcou com Postei ✅; o do grupo dos amigos e o fora da medição ficam de fora.
+    agora = datetime(2026, 11, 8, 10, 1, tzinfo=asv.fuso_horario)
+    for ident, vez, amigo in (("com_voz", "voz", ""), ("na_musica", "musica", ""), ("com_fala", "", ""),
+                              ("do_amigo", "voz", "7"), ("sem_postei", "voz", "")):
+        asv.registrar(ident, "enviado", "", agora, item=ident, amigo=amigo, narracao=vez)
+        if ident != "sem_postei":
+            asv.marcar_postado(asv.chave_do_envio(ident), agora)
+    assert sorted(asv.postados_pela_narracao()) == [("2026-11-08", "musica", ["na_musica"]),
+                                                    ("2026-11-08", "voz", ["com_voz"])]
