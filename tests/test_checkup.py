@@ -1887,6 +1887,40 @@ def test_rota_do_espelhador_sem_permissao_no_destino_espera_o_rafael():
     assert ficam == pontos and esperando == []
 
 
+def test_origem_da_rota_pausada_sem_permissao_nao_vira_ponto_de_atencao():
+    # Checkup de 20/12/2026: a rota nº 1 do Espelhador pausou em 19/12 (P384 1: 7 dias sem permissão no destino), e
+    # as origens dela que mandavam vídeo todo dia viraram o ponto "pararam de mandar vídeo". A pausa para a captura de
+    # propósito e volta sozinha com a permissão: a origem dela fica na linha, com o porquê, e só a outra rota cobra.
+    import registro_processos as rp
+    db.salvar_config("espelhador_rotas", {"rotas": [
+        {"nome": "r1", "origens": ["@origem1", "@origem2"], "destino": "-100111"},
+        {"nome": "r2", "origens": ["@origem3"], "destino": "-100222"}]})
+    for origem in ("@origem2", "@origem3"):
+        for horas in (30, 54):
+            rp.registrar("espelhador", "vídeo com link na origem da rota", "visto", origem=origem,
+                         agora=AGORA - timedelta(hours=horas))
+    c = checkup.captura_por_origem(AGORA)["Espelhador"]
+    assert c["pararam_todo_dia"] == [2, 3] and c["porque_parou"] == {}
+
+    def pontos():
+        captura = {"Espelhador": checkup.captura_por_origem(AGORA)["Espelhador"]}
+        return checkup.pontos_de_atencao([], {}, {}, {"ativo": False, "vencidos": 0, "salvos": 0, "ruins": []},
+                                         {}, ("x", 1.0, 1), AGORA, {}, {}, None, captura, None)
+    assert pontos() == ["Espelhador: pararam de mandar vídeo (mandavam todo dia nos 2 dias antes): nº 2, nº 3 "
+                        "da lista do painel"]
+    # Sem permissão, mas ainda contando os 7 dias: a rota capta e tenta postar, e a parada cobra.
+    db.salvar_config("espelhador_sem_permissao", {"-100111": {"desde": "2026-10-15 10:00:00"}})
+    assert checkup.captura_por_origem(AGORA)["Espelhador"]["porque_parou"] == {}
+    # Pausada: a origem dela sai do ponto, com o porquê na linha; a da rota que não pausou continua.
+    db.salvar_config("espelhador_sem_permissao", {"-100111": {"desde": "2026-10-15 10:00:00",
+                                                             "pausada_em": "2026-10-22 10:00:00"}})
+    c = checkup.captura_por_origem(AGORA)["Espelhador"]
+    assert c["porque_parou"] == {2: checkup.DA_ROTA_PAUSADA}
+    assert checkup._os_de_todo_dia(c) == f"nº 2 {checkup.DA_ROTA_PAUSADA}, nº 3"
+    assert pontos() == ["Espelhador: pararam de mandar vídeo (mandavam todo dia nos 2 dias antes): nº 3 "
+                        "da lista do painel"]
+
+
 def test_os_textos_da_pausa_da_rota_sao_os_do_motor_userbot():
     # O checkup reconhece a pausa da rota sem permissão pelos textos que o motor_userbot anota no registro.
     import inspect
