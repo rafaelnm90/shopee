@@ -106,17 +106,20 @@ def test_o_botao_do_pack_so_aparece_com_os_memes_liberados(monkeypatch):
     # Normal, a Zoeira e o Aleatório; com eles, os 4. A explicação da pergunta fala só dos botões que aparecem.
     monkeypatch.setattr(edicao_claude, "PACK_COMPRADO", False)
     tons = edicao_claude.tons_que_aparecem()
-    assert list(tons) == ["normal", "zoeira", "aleatorio"]
-    assert edicao_claude.explicacao_dos_tons(tons) == ("Normal 🎬: a edição de antes, sem zoeira. Zoeira 😂: com "
-                                                       "humor. Aleatório 🎲: o Claude escolhe.")
+    assert list(tons) == ["normal", "zoeira", "dinamico", "aleatorio"]
+    assert edicao_claude.explicacao_dos_tons(tons) == (
+        "Normal 🎬: a edição de antes, sem zoeira. Zoeira 😂: com humor. Dinâmico 🎥: uma cena nova a cada frase, com "
+        "passagens de cinema. Aleatório 🎲: o Claude escolhe.")
     monkeypatch.setattr(edicao_claude, "PACK_COMPRADO", True)
     monkeypatch.setattr(edicao_claude, "pack_pode", lambda agora=None: False)
-    assert list(edicao_claude.tons_que_aparecem()) == ["normal", "zoeira", "aleatorio"]
+    assert list(edicao_claude.tons_que_aparecem()) == ["normal", "zoeira", "dinamico", "aleatorio"]
     monkeypatch.setattr(edicao_claude, "pack_pode", lambda agora=None: True)
     tons = edicao_claude.tons_que_aparecem()
-    assert list(tons) == ["normal", "zoeira", "pack", "aleatorio"]
+    assert list(tons) == ["normal", "zoeira", "dinamico", "pack", "aleatorio"]
     assert "Pack de memes 🎭: com os memes do pack." in edicao_claude.explicacao_dos_tons(tons)
     assert edicao_claude.nome_do_tom("pack") == "Pack de memes 🎭" and edicao_claude.nome_do_tom("outro") == ""
+    # O Dinâmico 🎥 (P437 1): mais um estilo, no sorteio e nos botões.
+    assert edicao_claude.nome_do_tom("dinamico") == "Dinâmico 🎥"
 
 
 def test_sem_o_video_nada_e_guardado(tmp_path):

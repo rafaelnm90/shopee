@@ -132,12 +132,15 @@ ESPERA_DEPOIS_DO_COMECO = timedelta(hours=2)
 
 # O tom que quem pede escolhe no grupo dos amigos, no Quero um vídeo 🎬 e no vídeo solto (pedido do Rafael de
 # 20/12/2026, 22:3x): vai no dados.json do vídeo ("tom"), e o Claude edita nele. Sem o tom (o robô, o assistente e o
-# privado do Rafael), o modo de cada edição é o sorteado da P435 1.
+# privado do Rafael), o modo de cada edição é o sorteado da P435 1. O Dinâmico (uma cena nova a cada frase, com
+# passagens de cinema) entrou com a P437 1, no sorteio e nos botões.
 # Decisão do Rafael: DECISOES.md, Trabalho com o Claude
-TOM_NORMAL, TOM_ZOEIRA, TOM_PACK, TOM_ALEATORIO = "normal", "zoeira", "pack", "aleatorio"
-TONS = {TOM_NORMAL: "Normal 🎬", TOM_ZOEIRA: "Zoeira 😂", TOM_PACK: "Pack de memes 🎭", TOM_ALEATORIO: "Aleatório 🎲"}
+TOM_NORMAL, TOM_ZOEIRA, TOM_DINAMICO, TOM_PACK, TOM_ALEATORIO = "normal", "zoeira", "dinamico", "pack", "aleatorio"
+TONS = {TOM_NORMAL: "Normal 🎬", TOM_ZOEIRA: "Zoeira 😂", TOM_DINAMICO: "Dinâmico 🎥", TOM_PACK: "Pack de memes 🎭",
+        TOM_ALEATORIO: "Aleatório 🎲"}
 # O que cada botão faz, na mensagem da pergunta, só dos tons que aparecem nela.
 EXPLICACOES_DOS_TONS = {TOM_NORMAL: "Normal 🎬: a edição de antes, sem zoeira.", TOM_ZOEIRA: "Zoeira 😂: com humor.",
+                        TOM_DINAMICO: "Dinâmico 🎥: uma cena nova a cada frase, com passagens de cinema.",
                         TOM_PACK: "Pack de memes 🎭: com os memes do pack.",
                         TOM_ALEATORIO: "Aleatório 🎲: o Claude escolhe."}
 # Os memes do pacote (P435 1): o Rafael compra o pacote e o põe no Drive, o Claude o lê e liga aqui. Mesmo comprado,

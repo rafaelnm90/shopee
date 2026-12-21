@@ -610,8 +610,9 @@ def test_o_toque_no_quero_pergunta_o_tom_e_so_o_tom_poe_o_pedido_na_fila(am, bm,
     (pergunta,) = bot.envios
     assert pergunta["chat"] == GRUPO and "qual o tom do seu vídeo" in pergunta["texto"] and "@ana_teste" in pergunta["texto"]
     assert [[b.text for b in linha] for linha in pergunta["botoes"].inline_keyboard] == [
-        ["Normal 🎬", "Zoeira 😂"], ["Aleatório 🎲"]]
+        ["Normal 🎬", "Zoeira 😂"], ["Dinâmico 🎥", "Aleatório 🎲"]]
     assert "Pack" not in pergunta["texto"] and "Aleatório 🎲: o Claude escolhe." in pergunta["texto"]
+    assert "Dinâmico 🎥: uma cena nova a cada frase" in pergunta["texto"]
     botoes = [b for linha in pergunta["botoes"].inline_keyboard for b in linha]
     assert all(len(b.callback_data.encode()) <= 64 for b in botoes)
     # Sem o tom, nada entra na fila.
@@ -653,7 +654,7 @@ def test_o_pack_de_memes_so_aparece_com_os_memes_liberados(am, monkeypatch):
     rodar(am.quero_um_video(Toque(am.CALLBACK_QUERO, ana)))
     pergunta = am.bot_instance.envios[-1]
     assert [[b.text for b in linha] for linha in pergunta["botoes"].inline_keyboard] == [
-        ["Normal 🎬", "Zoeira 😂"], ["Pack de memes 🎭", "Aleatório 🎲"]]
+        ["Normal 🎬", "Zoeira 😂"], ["Dinâmico 🎥", "Pack de memes 🎭"], ["Aleatório 🎲"]]
     assert "Pack de memes 🎭: com os memes do pack." in pergunta["texto"]
     pack = next(b.callback_data for linha in pergunta["botoes"].inline_keyboard for b in linha
                 if ":pack:" in b.callback_data)
@@ -663,7 +664,7 @@ def test_o_pack_de_memes_so_aparece_com_os_memes_liberados(am, monkeypatch):
     assert velho.respostas == [(am.PACK_FORA, True)] and am.ler()["fila"] == []
     assert "Pack" not in velho.editado and "qual o tom do seu vídeo" in velho.editado
     botoes = [b for linha in velho.botoes_editados.inline_keyboard for b in linha]
-    assert [b.text for b in botoes] == ["Normal 🎬", "Zoeira 😂", "Aleatório 🎲"]
+    assert [b.text for b in botoes] == ["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥", "Aleatório 🎲"]
     # A mesma pergunta segue valendo: o toque num dos botões de agora faz o pedido.
     zoeira = next(b.callback_data for b in botoes if ":zoeira:" in b.callback_data)
     toque = Toque(zoeira, ana, mensagem=pergunta["id"])

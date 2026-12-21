@@ -385,7 +385,8 @@ def test_no_grupo_o_video_do_amigo_liberado_ganha_a_pergunta_com_a_mencao(grupo,
     # pacote liberados, o Pack de memes não aparece (P436 3).
     assert "Normal 🎬: a edição de antes, sem zoeira." in texto and "Pack" not in texto
     linhas = kwargs["reply_markup"].inline_keyboard
-    assert [[b.text for b in linha] for linha in linhas] == [["Normal 🎬", "Zoeira 😂"], ["Aleatório 🎲"], ["Não"]]
+    assert [[b.text for b in linha] for linha in linhas] == [["Normal 🎬", "Zoeira 😂"], ["Dinâmico 🎥", "Aleatório 🎲"],
+                                                             ["Não"]]
     assert linhas[0][1].callback_data == f"editor:tom-zoeira:{pedido['id']}"
     assert all(len(b.callback_data.encode()) <= 64 for linha in linhas for b in linha)
 
@@ -418,7 +419,8 @@ def test_no_grupo_o_pack_so_aparece_liberado_e_o_tom_errado_nao_vale(grupo, monk
     mensagem, pedido = _pedir_no_grupo()
     linhas = mensagem.respostas[0][1]["reply_markup"].inline_keyboard
     assert [[b.text for b in linha] for linha in linhas] == [["Normal 🎬", "Zoeira 😂"],
-                                                             ["Pack de memes 🎭", "Aleatório 🎲"], ["Não"]]
+                                                             ["Dinâmico 🎥", "Pack de memes 🎭"], ["Aleatório 🎲"],
+                                                             ["Não"]]
     errado = _clique(f"editor:tom-outro:{pedido['id']}", quem=7)
     rodar(ed.tocar_no_botao(errado))
     assert ed.pedido(pedido["id"])["estado"] == ed.PERGUNTADO and errado.editado == []
@@ -430,11 +432,11 @@ def test_no_grupo_o_pack_so_aparece_liberado_e_o_tom_errado_nao_vale(grupo, monk
     assert velho.respondido == ["O pack de memes não está liberado agora. Escolha outro tom."]
     assert "Pack" not in velho.editado[0] and "corta o começo" in velho.editado[0]
     assert [[b.text for b in linha] for linha in velho.botoes_editados[0].inline_keyboard] == [
-        ["Normal 🎬", "Zoeira 😂"], ["Aleatório 🎲"], ["Não"]]
-    # A mesma pergunta segue valendo: o toque num dos tons de agora é o Editar.
-    clique = _clique(f"editor:tom-zoeira:{pedido['id']}", quem=7)
+        ["Normal 🎬", "Zoeira 😂"], ["Dinâmico 🎥", "Aleatório 🎲"], ["Não"]]
+    # A mesma pergunta segue valendo: o toque num dos tons de agora é o Editar (o Dinâmico 🎥, P437 1).
+    clique = _clique(f"editor:tom-dinamico:{pedido['id']}", quem=7)
     rodar(ed.tocar_no_botao(clique))
-    assert ed.pedido(pedido["id"])["tom"] == "zoeira" and "Tom escolhido: Zoeira 😂." in clique.editado[0]
+    assert ed.pedido(pedido["id"])["tom"] == "dinamico" and "Tom escolhido: Dinâmico 🎥." in clique.editado[0]
 
 
 def test_no_grupo_so_o_rafael_e_os_liberados_com_o_grupo_ligado(grupo):
