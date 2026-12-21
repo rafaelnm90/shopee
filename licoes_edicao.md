@@ -169,6 +169,15 @@ Estilos já usados (o próximo vídeo usa outro):
 - 21/12, a mesma rasteirinha na zoeira (só a amostra na conversa, para o Rafael comparar): o meme de internet, a
   Anton branca com contorno preto, o zoom em 3 degraus no laço no tan tan taaan, os emojis do Google (os olhos, o
   apaixonado e a unha) e a caixa registradora no fim, com a música divertida.
+- 21/12, vídeo de um amigo pelo grupo, no Dinâmico (o livro interativo): seis cenas, uma por página, cada uma em câmera
+  lenta (0,66 a 0,83 vez) para a página caber no tempo da fala, o chicote, o zoom que atravessa, a luz que passa, o
+  clarão com tremida no "Nossa!", a letra redonda (a Fredoka Bold, OFL) branca com a palavra forte no degradê de bala
+  (rosa ao lilás) e o contorno roxo escuro, e a música "fofa" baixinha sob a voz dela.
+- 21/12, vídeo de um amigo pelo grupo, na Zoeira (o massageador de pés de madeira): sem o som do vídeo, o meme da Anton
+  branca com contorno preto, palavra por palavra com um pulinho, o arranhão de disco na abertura, o boing no "10
+  ROLINHOS", o zoom em 3 degraus nos relevos no tan tan taaan, o tum-dum-tsss no arremate, a caixa registradora no
+  fim, os emojis do Google (o tonto, as mãos juntas, a madeira, os olhos, o aliviado, o pé, os brilhos e as sacolas) e a
+  música divertida.
 
 Vozes do Google já usadas (a de cada vídeo é sorteada entre as 30, sem padrão, tirando só a do vídeo anterior,
 pedido de 20/12):
@@ -215,6 +224,14 @@ O kit do humor (todo grátis, nada de terceiros sem licença):
   (a opção 1 da P435); e, com os pontos da Saúde em 6 ou mais (a faixa da suspensão), nenhum meme do pacote até os
   pontos zerarem. O humor sem o pacote segue.
 
+43. **O som do vídeo do amigo era conversa de fundo, e a comparação da piada era uma marca.** No massageador (21/12), a
+    fala do vídeo não tinha nada com o produto e trazia uma frase que podia soar como piada com o corpo de alguém. O som
+    saiu inteiro, e a zoeira ficou na música e nos sons de comédia. A piada dos relevos nasceu como "pisar na pecinha"
+    de uma marca de brinquedo de montar e virou "PARECE PISAR EM BRINQUEDO...". **Regra:** fala sem relação com o
+    produto não vira legenda nem fica no som; na zoeira, nenhuma marca, nem numa comparação. Sem voz, cada som de
+    comédia é medido contra a mediana da música (janelas de 0,3 s): os da piada de -2 a -3,5 dB, o pop em -10 dB, e a
+    mistura em -16 LUFS.
+
 O tom escolhido no grupo dos amigos (pedido do Rafael de 20/12, 22:3x): quem pede no grupo escolhe o tom nos botões, e
 ele vem no `dados.json` como `tom`. Com o tom, ele manda no lugar do sorteio: `normal` é o estilo de antes, sem meme;
 `zoeira` é o humor sem o pacote (o kit acima); `dinamico` é o estilo dinâmico (o kit abaixo); `pack` são os memes do
@@ -256,6 +273,13 @@ O kit do dinâmico (todo grátis):
 38. **A marca da impressora no alto do close.** No close das carinhas, o bico da impressora, com a marca, entrava no
     alto do quadro. O centro do recorte desceu (de 1120 para 1180 px na saída). **Regra:** em cada recorte de perto do
     dinâmico, olhar o alto e os lados do quadro e mover o recorte quando aparece uma marca.
+41. **A voz do vídeo do amigo variava 23 dB.** No livro (21/12), a pessoa falava longe do celular: o "Nossa!" ficou em
+    -8 dB e a frase do produto ("aperta um botão e entende que é aquela página") em -30 dB, a cada 0,3 s. Com os
+    whooshes no volume da lição 33 (0,30), eles ficaram 2 dB acima da voz. Corrigido com um compressor leve na voz
+    (`acompressor`, limiar de -26 dB, 2,5 para 1, ataque de 10 ms, soltura de 200 ms e 7 dB de ganho): a variação da
+    mistura caiu de 11,7 para 5,7 LU, e os whooshes desceram a 0,15, 9 dB abaixo da voz. **Regra:** medir a voz a cada
+    0,3 s antes da mistura; com a parte baixa mais de 12 dB abaixo da alta, o compressor leve vem antes, e os efeitos
+    são medidos contra a voz já comprimida.
 
 ## Vídeo sem fala do Rafael (o editor pelo bot)
 
@@ -313,6 +337,14 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     feito nesse tempo, cada um voltou sozinho, assim que ficou pronto: a impressora 11 min depois de aberto o pacote e
     a rasteirinha 14 min depois. O desenho quadro a quadro em Python levou uns 40 s para 10 s de vídeo. **Regra:**
     pedir as vozes primeiro, mandar cada vídeo assim que fica pronto (um `receber` por vídeo) e não esperar o último.
+42. **O vídeo de 15 s saiu com 47 MB.** No livro (21/12), o render com `-crf 18` deu 25 Mbps, perto do limite de 48 MB e
+    pesado para o amigo baixar no celular. Com `-crf 20 -maxrate 16M -bufsize 32M`, 32 MB, sem perda que se veja nos
+    quadros. **Regra:** os vídeos dos amigos e do Rafael saem com esses três; o de 15 s fica perto de 30 MB.
+44. **O aviso do pedido do amigo ficou 1 h 17 na fila.** Em 21/12, os avisos do #849 das 09:28, 09:29 e 09:36 chegaram
+    durante um turno longo (o conserto do curso) e só foram lidos às 10:45. Os dois vídeos que esperam o Claude foram
+    editados, mas o do pedido de um amigo no Quero um vídeo 🎬 (09:29), que espera só 30 min (P434 1), foi só com a
+    edição normal, sem a 2ª versão (P438 1). **Regra:** num turno longo, chamar o `ReadNotifications` a cada meia
+    hora, e antes de qualquer conserto demorado.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
