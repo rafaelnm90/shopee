@@ -1026,6 +1026,30 @@ def test_a_aula_curta_que_o_site_emenda_na_seguinte_acaba_no_fim_dela():
     assert meio.olhar({"estado": "tocando", "posicao": 3}, 23) is None
 
 
+def test_o_video_tocando_parado_no_ultimo_segundo_acabou():
+    # Em 21/12/2026, a aula 91 do curso 25 (64 s): a plataforma nova tentou abrir o conteúdo seguinte, ele não carregou
+    # ("A conexão ficou instável"), e o Chrome seguiu dizendo que o vídeo tocava, em 64 s. A gravação foi até a duração
+    # mais FOLGA_DA_DURACAO (678 s). Parado no fim por PARADO_NO_FIM s, o vídeo "tocando" acabou.
+    olho = cursos_robo.OlhoNaAula(duracao=64)
+    for segundos, posicao in ((3, 2), (33, 32), (63, 62), (66, 64)):
+        assert olho.olhar({"estado": "tocando", "posicao": posicao}, segundos) is None
+    assert olho.olhar({"estado": "tocando", "posicao": 64}, 69) is None
+    assert olho.olhar({"estado": "tocando", "posicao": 64}, 83) is None
+    assert olho.olhar({"estado": "tocando", "posicao": 64}, 84) == "o vídeo parou"
+    # Parado longe do fim (o carregamento), a espera é a de antes: o limite da duração mais FOLGA_DA_DURACAO.
+    meio = cursos_robo.OlhoNaAula(duracao=64)
+    for segundos in (30, 60, 300):
+        assert meio.olhar({"estado": "tocando", "posicao": 30}, segundos) is None
+    # O vídeo mais longo que a lista segue andando depois da duração dela e não acaba por isso.
+    mais_longo = cursos_robo.OlhoNaAula(duracao=64)
+    for segundos, posicao in ((60, 60), (66, 66), (72, 72), (90, 90)):
+        assert mais_longo.olhar({"estado": "tocando", "posicao": posicao}, segundos) is None
+    # Sem a duração da lista, como antes.
+    sem = cursos_robo.OlhoNaAula()
+    for segundos in (3, 30, 300):
+        assert sem.olhar({"estado": "tocando", "posicao": 64}, segundos) is None
+
+
 def _sessao_do_chrome(estado, posicao_s):
     """O dumpsys media_session com só a aula no Chrome, nesse estado (3 tocando, 2 pausada, 6 carregando)."""
     return ("MEDIA SESSION SERVICE (dumpsys media_session)\nSessions Stack - have 1 sessions:\n"
@@ -1366,11 +1390,20 @@ def test_a_gravacao_para_quando_passa_da_duracao_da_aula_sem_o_fim_visto(bm, tmp
     # de mídia, até o explorar pedir o celular. Passada a duração da lista e a FOLGA_DA_DURACAO, a gravação para:
     # inteira com o vídeo lido até o fim; pela metade sem ele, com o estado do vídeo e os segundos no motivo.
     tempo = [0.0]
-    celular = AulaQueNaoMostraOFim(lambda: tempo[0], dura=600, volume=2)
+    celular = AulaQueNaoMostraOFim(lambda: tempo[0], dura=600, trava_em=590, volume=2)
     feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600)
     assert feito[:2] == (True, True) and feito[2].startswith(cursos_robo.PASSOU_DA_DURACAO)
-    assert "o vídeo tocando, em 600 s; o maior lido 600 s de 600 s" in feito[2]
+    assert "o vídeo tocando, em 590 s; o maior lido 590 s de 600 s" in feito[2]
     assert 600 + cursos_robo.FOLGA_DA_DURACAO <= tempo[0] < 600 + cursos_robo.FOLGA_DA_DURACAO + 60
+    assert celular.eventos[-3:] == ["pausa", "volume 2", "gravador parou"]
+    # Parado no último segundo, ainda "tocando" (21/12/2026, a aula 91 do curso 25): acaba PARADO_NO_FIM s depois do
+    # fim, inteira, sem esperar a FOLGA_DA_DURACAO.
+    tempo = [0.0]
+    cursos_robo._anotar(volume_antes=None)
+    celular = AulaQueNaoMostraOFim(lambda: tempo[0], dura=600, volume=2)
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600)
+    assert feito == (True, True, "o vídeo parou")
+    assert 600 + cursos_robo.PARADO_NO_FIM <= tempo[0] < 600 + cursos_robo.PARADO_NO_FIM + 10
     assert celular.eventos[-3:] == ["pausa", "volume 2", "gravador parou"]
     # Parado no meio, ainda "tocando": pela metade, e a noite segue para a aula seguinte (no_video_pela_metade).
     tempo = [0.0]
