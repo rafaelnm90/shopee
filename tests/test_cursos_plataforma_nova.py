@@ -173,6 +173,179 @@ def test_na_tela_cheia_a_tela_deita_sem_a_barra_do_chrome_e_o_play_e_achado_nela
                                         _no("Image", (94, 0, 984, 2400), descricao="Em pé")]))
 
 
+# A aula retomada de onde parou abre sem a capa (a aula 98 do curso 25, em 21/12/2026, aberta aos 34:28): no lugar da
+# imagem com o título, um elemento sem nome do tamanho do vídeo, com o player e os botões dele por cima.
+PLAYER_RETOMADO = _xml([
+    PAGINA, BARRA,
+    _no("Button", (879, 309, 1039, 414), "A", clicavel=True),
+    _no("View", (0, 456, 1080, 2394)),
+    _no("View", (0, 456, 1080, 907)),
+    _no("TextView", (0, 456, 1080, 907)),
+    _no("View", (0, 456, 1080, 907)),
+    _no("ToggleButton", (42, 477, 147, 582), clicavel=True),
+    _no("Button", (858, 498, 924, 561), descricao="Legendas", clicavel=True),
+    _no("Button", (952, 498, 1018, 561), clicavel=True),
+    _no("Button", (286, 631, 383, 729), clicavel=True),
+    _no("Button", (475, 616, 603, 747), clicavel=True),
+    _no("Button", (695, 631, 792, 729), clicavel=True),
+    _no("TextView", (65, 757, 162, 802), "34:28"),
+    _no("TextView", (170, 752, 194, 805), "/"),
+    _no("TextView", (202, 757, 309, 802), "1:27:13"),
+    _no("ToggleButton", (931, 726, 1039, 834), clicavel=True),
+    _no("SeekBar", (422, 841, 456, 876), clicavel=True),
+    _no("Image", (42, 568, 1080, 2394), "storyboard"),
+    _no("TextView", (238, 778, 317, 823), "0:00"),
+    _no("TextView", (42, 1072, 1039, 1128), "Módulo um • Conteúdo 1"),
+    _no("TextView", (42, 1124, 1039, 1300), "Aula retomada"),
+    _no("Button", (42, 1429, 333, 1537), "Concluir", clicavel=True),
+    _no("View", (42, 2049, 1039, 2157), descricao="Próximo conteúdo", clicavel=True),
+])
+
+TELA_CHEIA_RETOMADA = _xml([
+    _no("FrameLayout", (115, 0, 2520, 1080)),
+    _no("View", (115, 0, 2520, 1080)),
+    _no("WebView", (115, 0, 2520, 1080)),
+    _no("View", (115, 0, 2520, 1080)),
+    _no("TextView", (115, 0, 2520, 1080)),
+    _no("View", (115, 0, 2520, 1080)),
+    _no("ToggleButton", (157, 49, 262, 160), clicavel=True),
+    _no("Button", (2299, 70, 2364, 139), descricao="Legendas", clicavel=True),
+    _no("Button", (2393, 70, 2459, 139), clicavel=True),
+    _no("Button", (1062, 490, 1162, 588), clicavel=True),
+    _no("Button", (1251, 475, 1382, 603), clicavel=True),
+    _no("Button", (1474, 490, 1571, 588), clicavel=True),
+    _no("TextView", (180, 931, 277, 976), "34:28"),
+    _no("TextView", (317, 931, 424, 976), "1:27:13"),
+    _no("ToggleButton", (2372, 900, 2480, 1008), clicavel=True),
+    _no("SeekBar", (1060, 1015, 1094, 1050), clicavel=True),
+    _no("Image", (157, 742, 2520, 1080), "storyboard"),
+])
+
+# O vídeo tocando na tela cheia, com os botões do player escondidos: só o vídeo.
+TELA_CHEIA_SEM_OS_BOTOES = _xml([
+    _no("FrameLayout", (115, 0, 2520, 1080)),
+    _no("WebView", (115, 0, 2520, 1080)),
+    _no("View", (115, 0, 2520, 1080)),
+    _no("TextView", (115, 0, 2520, 1080)),
+])
+
+
+def test_a_aula_retomada_abre_sem_a_capa_e_o_player_e_achado_pela_barra_e_pelo_tempo():
+    # Em 21/12/2026, a aula 98 do curso 25 parou três vezes em "a aula não começou a tocar": sem a capa, o player não
+    # era achado, e a vez não ia à tela cheia nem tocava no play.
+    assert nova.caixa_do_video(PLAYER_RETOMADO) == [0, 456, 1080, 907]
+    assert nova.video_deitado(nova.caixa_do_video(PLAYER_RETOMADO))
+    assert nova.botao_do_play(PLAYER_RETOMADO) == (539, 681)
+    assert nova.botao_da_tela_cheia(PLAYER_RETOMADO) == (985, 780)
+    assert nova.duracao_no_player(PLAYER_RETOMADO) == 5233
+    assert nova.barra_do_tempo(PLAYER_RETOMADO) == ((439, 858), 2)
+    assert nova.pagina_do_player(PLAYER_RETOMADO) and not nova.em_tela_cheia(PLAYER_RETOMADO)
+    # Na tela cheia, o mesmo, com a tela deitada.
+    assert nova.em_tela_cheia(TELA_CHEIA_RETOMADA)
+    assert nova.botao_do_play(TELA_CHEIA_RETOMADA) == (1316, 539)
+    assert nova.duracao_no_player(TELA_CHEIA_RETOMADA) == 5233
+    assert nova.barra_do_tempo(TELA_CHEIA_RETOMADA) == ((1077, 1032), 117)
+    # Sem a barra e o tempo (os botões escondidos pelo vídeo tocando), ou fora do player, nada é tomado pelo vídeo.
+    assert nova.caixa_do_video(TELA_CHEIA_SEM_OS_BOTOES) is None
+    assert nova.caixa_do_video(LISTA_DO_CANAL) is None
+    # Com a capa, a caixa continua a dela.
+    assert nova.caixa_do_video(PLAYER_DEITADO) == [0, 456, 1080, 1065]
+
+
+def test_na_tela_cheia_sem_a_capa_a_aula_e_conferida_pela_duracao_exata():
+    aula = {"modulo": "Módulo um", "nome": "Aula retomada", "segundos": 5233, "exata": True}
+    assert nova.aula_na_tela(PLAYER_RETOMADO, aula)
+    assert nova.aula_na_tela(TELA_CHEIA_RETOMADA, aula)
+    # Outra duração, a da lista em minutos (sem a exata do player) ou nada na tela: não é a aula.
+    assert not nova.aula_na_tela(TELA_CHEIA_RETOMADA, dict(aula, segundos=1560))
+    assert not nova.aula_na_tela(TELA_CHEIA_RETOMADA, dict(aula, segundos=5220, exata=False))
+    assert not nova.aula_na_tela(TELA_CHEIA_SEM_OS_BOTOES, aula)
+    # Nada diz a aula só na tela cheia deitada sem a barra do Chrome, a capa, o "Conteúdo N" e o tempo do player.
+    assert nova.nada_diz_a_aula(TELA_CHEIA_SEM_OS_BOTOES)
+    assert not nova.nada_diz_a_aula(TELA_CHEIA_RETOMADA)
+    assert not nova.nada_diz_a_aula(TELA_CHEIA)
+    assert not nova.nada_diz_a_aula(PLAYER_RETOMADO)
+    assert not nova.nada_diz_a_aula(_xml([_no("WebView", (0, 0, 1080, 2400))]))
+
+
+class CelularDasTelas:
+    """O celular de mentira que mostra as telas na ordem (a última fica)."""
+    serial = "celular"
+
+    def __init__(self, *telas):
+        self.telas = list(telas)
+
+    def dump_hierarchy(self):
+        return self.telas.pop(0) if len(self.telas) > 1 else self.telas[0]
+
+
+def test_a_vez_grava_a_aula_retomada_na_tela_cheia_sem_a_capa(bm, monkeypatch):
+    _mapa_com_a_lista([("Módulo um", [("Aula retomada", 5220, nova.VIDEO)])])
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda d, numero, indice, pausa: (True, ""))
+    monkeypatch.setattr(nova, "entrar_na_tela_cheia", lambda d, pausa: "")
+    monkeypatch.setattr(nova, "sair_da_tela_cheia", lambda d, pausa: True)
+    conferencias = []
+
+    def gravar(d, alvo, destino, ir_para_a_aula, tocar, **opcoes):
+        conferencias.append(ir_para_a_aula(d))
+        conferencias.append(opcoes["na_aula_certa"](d))
+        return True, True, "o vídeo parou"
+    monkeypatch.setattr(cursos_robo, "gravar_a_aula", gravar)
+    # A página em pé dá a duração exata; na tela cheia, ela confere a aula antes do play; depois dele, com os botões
+    # escondidos, vale a conferência de antes.
+    celular = CelularDasTelas(PLAYER_RETOMADO, TELA_CHEIA_RETOMADA, TELA_CHEIA_SEM_OS_BOTOES)
+    assert nova.gravar_a_aula_da_vez(celular, 21, 1, "x.mkv", lambda s: None) == (True, True, "o vídeo parou")
+    assert conferencias == [(cursos_robo.COM_VIDEO, ""), True]
+    aula = cursos_robo.lista_do_curso(21)[0]
+    assert aula["segundos"] == 5233 and aula["exata"]
+    # Sem a conferência antes do play (a tela cheia com outra duração), a tela sem nada não vale.
+    conferencias.clear()
+    outra = TELA_CHEIA_RETOMADA.replace("1:27:13", "26:00")
+    celular = CelularDasTelas(PLAYER_RETOMADO, outra, TELA_CHEIA_SEM_OS_BOTOES)
+    nova.gravar_a_aula_da_vez(celular, 21, 1, "x.mkv", lambda s: None)
+    assert conferencias == [(None, nova.OUTRA_AULA), False]
+
+
+class CelularDaTelaCheia(CelularDasTelas):
+    """O celular de mentira das telas, com as teclas e os arrastos anotados."""
+
+    def __init__(self, *telas):
+        super().__init__(*telas)
+        self.teclas, self.arrastos = [], []
+
+    def press(self, tecla):
+        self.teclas.append(tecla)
+
+    def swipe_points(self, pontos, tempo=None):
+        self.arrastos.append(pontos)
+
+
+def test_a_aula_retomada_volta_ao_comeco_com_a_barra_que_volta_depois_da_pausa(monkeypatch):
+    # Pausado o vídeo que tocava sem a capa, os botões do player (e com eles a caixa do vídeo) podem demorar a voltar.
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    monkeypatch.setattr(cursos_robo, "midia_do_chrome", lambda d: {"estado": "pausado", "posicao": 0})
+    celular = CelularDaTelaCheia(TELA_CHEIA_SEM_OS_BOTOES, TELA_CHEIA_RETOMADA)
+    assert nova.voltar_ao_comeco(celular, lambda s: None)
+    assert celular.arrastos == [[(1077, 1032), (117, 1032), (117, 1032)]]
+    # Sem a barra em nenhuma das leituras, nada é arrastado.
+    celular = CelularDaTelaCheia(TELA_CHEIA_SEM_OS_BOTOES)
+    assert not nova.voltar_ao_comeco(celular, lambda s: None) and celular.arrastos == []
+
+
+def test_a_tela_cheia_sem_a_capa_e_sem_os_botoes_sai_pela_tecla_voltar(monkeypatch):
+    import celular_robo
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    monkeypatch.setattr(cursos_robo, "_saida", lambda d, partes: "")
+    monkeypatch.setattr(cursos_robo, "rotacao_da_tela", lambda d: 0)
+    monkeypatch.setattr(celular_robo, "deixar_a_tela_em_pe", lambda d: "")
+    assert nova.tela_cheia_deitada(TELA_CHEIA_SEM_OS_BOTOES) and not nova.tela_cheia_deitada(PLAYER_RETOMADO)
+    celular = CelularDaTelaCheia(TELA_CHEIA_SEM_OS_BOTOES, PLAYER_RETOMADO)
+    assert nova.sair_da_tela_cheia(celular, lambda s: None) and celular.teclas == ["back"]
+    # Fora da tela cheia, a tecla voltar sairia da página da aula: nada é apertado.
+    celular = CelularDaTelaCheia(PLAYER_RETOMADO)
+    assert nova.sair_da_tela_cheia(celular, lambda s: None) and celular.teclas == []
+
+
 def test_o_concluir_nunca_e_um_ponto_livre():
     nos = cursos_robo._nos(PLAYER_DEITADO)
     concluir = next(no for no in nos if no["texto"] == "Concluir")
