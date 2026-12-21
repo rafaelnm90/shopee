@@ -18,6 +18,8 @@ com a edição normal, como antes. A bebida alcoólica, com a capa dos avisos (P
 
 Quem usa: o assistente_shopee_video (esperar, pode_esperar) e o bot_mestre (configurar_dependencias, a tarefa de cada
 minuto). Os nomes, os links e os textos ficam só no banco e no disco do servidor; o registro anota só rótulos.
+
+Escolha do Rafael (P434 1): DECISOES.md, Trabalho com o Claude.
 """
 import asyncio
 import logging

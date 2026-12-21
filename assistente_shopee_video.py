@@ -419,8 +419,8 @@ def itens_do_amigo(amigo):
     with db.conexao() as con:
         _criar_tabela(con)
         return {linha[0] for linha in con.execute(
-            "SELECT item FROM shopee_video_enviados WHERE status = 'enviado' AND amigo = ? "
-            "AND COALESCE(item, '') != ''", (str(amigo),))}
+            "SELECT item FROM shopee_video_enviados WHERE status IN ('enviado', ?) AND amigo = ? "
+            "AND COALESCE(item, '') != ''", (STATUS_ESPERANDO, str(amigo)))}
 
 
 def produtos_ja_postados(agora=None):
@@ -477,11 +477,12 @@ def postados_pelo_em_uso():
 
 
 def assinaturas_mandadas():
-    """As assinaturas da imagem dos vídeos mandados, ao Rafael e aos amigos (P307)."""
+    """As assinaturas da imagem dos vídeos mandados, ao Rafael e aos amigos, e dos que esperam o Claude (P307)."""
     with db.conexao() as con:
         _criar_tabela(con)
         return [linha[0] for linha in con.execute(
-            "SELECT assinatura FROM shopee_video_enviados WHERE status = 'enviado' AND COALESCE(assinatura, '') != ''")]
+            "SELECT assinatura FROM shopee_video_enviados WHERE status IN ('enviado', ?) "
+            "AND COALESCE(assinatura, '') != ''", (STATUS_ESPERANDO,))]
 
 
 # O botão Postei ✅ de cada vídeo mandado: o Rafael toca depois de postar. O vídeo mandado com o
@@ -1243,6 +1244,9 @@ MANDADO_NO_PRIVADO = "postagem mandada no seu privado"
 # A skill em todas as edições (P434 1): o vídeo preparado espera a edição do Claude e vai, editado por ele ou, sem ele a
 # tempo, com a edição normal, pela tarefa de cada minuto do espera_do_claude.
 ESPERANDO_O_CLAUDE = "vídeo preparado, esperando a edição do Claude"
+# O status do vídeo que espera o Claude no registro dos mandados: ele não volta à fonte e conta como mandado ao amigo e
+# como vídeo já usado enquanto espera; entregue, vira "enviado".
+STATUS_ESPERANDO = "esperando_o_claude"
 ESPERA_NO_GRUPO = ("🎬 {mencao}, o seu vídeo foi preparado e está com o Claude para a edição. Ele chega aqui em até "
                    "uns 40 min (sem o Claude a tempo, com a edição do robô).")
 SEM_VIDEO_NO_ENVIO = "não há vídeo em "
@@ -1516,7 +1520,7 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
         envio = {"tipo": espera.DO_AMIGO, "video_id": video["id"], "amigo": dict(amigo), "passos": passos,
                  "registro": {"item": item, "amigo": dono, "assinatura": assinatura}}
         if await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=False):
-            registrar(video["id"], "esperando_o_claude", "", agora, item=item, amigo=dono, assinatura=assinatura)
+            registrar(video["id"], STATUS_ESPERANDO, "", agora, item=item, amigo=dono, assinatura=assinatura)
             await _avisar_a_espera(bot, amigo)
             return ESPERANDO_O_CLAUDE
         await _mandar_ao_amigo(bot, amigo, arquivo, passos)
@@ -1540,7 +1544,7 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
              "registro": {"cobrindo": bool(cobrindo), "item": item, "assinatura": assinatura,
                           "em_uso": marca_do_em_uso(textos)}}
     if await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=True):
-        registrar(video["id"], "esperando_o_claude", "", agora, cobrindo=cobrindo, item=item, assinatura=assinatura,
+        registrar(video["id"], STATUS_ESPERANDO, "", agora, cobrindo=cobrindo, item=item, assinatura=assinatura,
                   em_uso=marca_do_em_uso(textos))
         if envio["no_grupo"]:
             await _avisar_a_espera(bot, no_grupo)

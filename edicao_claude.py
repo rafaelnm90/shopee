@@ -23,6 +23,12 @@ repositório. Toda edição com ela é do Claude, que vê cada vídeo inteiro an
 O que espera sem o editado por ESPERA_MAXIMA (24 h, P422 1, contadas de quando o vídeo ficou pronto) vai com a edição
 de hoje do robô (vez). Nada se acumula: a faxina tira o que passou de DIAS_NO_SERVIDOR dias.
 
+A skill em todas as edições (P434 1, TODAS_AS_EDICOES): o vídeo da fonte do modo assistente e do grupo dos amigos
+(VIDEO_DA_FONTE) também espera o Claude, por menos tempo: ESPERA_SEM_COMECAR (30 min) sem o Claude abrir o pacote, ou
+ESPERA_DEPOIS_DO_COMECO (2 h) depois de aberto sem o editado, os tempos dos avisos da P430 1; o que o Claude não pode
+fazer (nao_deu) vai na hora. Sem ele a tempo, o vídeo vai com a edição normal, que o espera_do_claude guarda de reserva:
+é ele quem espera e entrega esses vídeos, com a capa, a seta e a chamada da edição normal por cima do editado.
+
 O acompanhamento de quem mandou (P430 1): cada exportação ganha um número (AAAAMMDD-HHMMSS), anotado nos dados de cada
 vídeo dela e no pacote (exportacao.txt). Quando o Claude abre o pacote, o edicao_claude.yml com comecei e esse número
 marca os vídeos dela que ainda esperam (comecar, comecado_em), e o bot avisa quem mandou (editor_pelo_bot). O que o
