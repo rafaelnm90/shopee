@@ -135,6 +135,7 @@ def uso_do_dia(agora=None):
 # (mesmo que ainda responda redirecionado) e entram os modelos novos de texto que a chave
 # enxerga e respondem. Escolha do Rafael (P36): DECISOES.md, Código e manutenção.
 MODELOS_CASCATA_GEMINI = [
+    "gemini-helium",
     "gemini-4-hydrogen",
     "gemini-3.1-pro-preview",
     "gemini-pro-latest",
@@ -143,7 +144,6 @@ MODELOS_CASCATA_GEMINI = [
     "gemini-flash-latest",
     "gemini-3.5-flash-lite",
     "gemini-3-flash-preview",
-    "gemini-3.1-flash-lite",
     "gemini-flash-lite-latest",
     "gemini-2.5-flash-lite",
 ]
@@ -153,12 +153,14 @@ MODELOS_CASCATA_GEMINI = [
 # voltar à cascata como se fosse novo (o 3.7 Flash vai para o 3.8, o 3.5 Flash para o 3.6,
 # o 3.1 Flash-Lite preview foi desligado pelo Google, em 01/12/2026 o 2.5 Flash vai para o
 # 3.5 Flash-Lite e o 2.5 Pro para o 3.8 Flash, e o 4 Argon, descontinuado em 01/12/2026, vai para o
-# 4 Carbon, que não tem cota grátis).
+# 4 Carbon, que não tem cota grátis; o 3.1 Flash-Lite, descontinuado com o fim em 07/05/2027, vai
+# para o 3.5 Flash-Lite).
 DESCONTINUADOS = (
     "gemini-4-argon",
     "gemini-3.7-flash",
     "gemini-3.5-flash",
     "gemini-3.1-flash-lite-preview",
+    "gemini-3.1-flash-lite",
     "gemini-2.5-flash",
     "gemini-2.5-pro",
 )
