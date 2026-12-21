@@ -352,12 +352,18 @@ REGRAS_DA_FOTO = (
     "- muda_na_ia: true quando o produto tem o que a IA de vídeo costuma mudar ao recriá-lo pela foto, e o "
     "vídeo sairia com outro produto: tela (TV, celular, tablet, monitor, relógio ou outro aparelho com visor), "
     "marca, logotipo ou letras no corpo do produto, ou muitos botões e peças pequenas.\n"
+    "- letras_no_produto: tudo o que está escrito no próprio produto da foto (no corpo, na tampa, no visor ou numa "
+    "etiqueta presa nele: a marca, o logotipo com letras, o modelo, os números), como se lê, em até 60 letras; \"\" "
+    "quando nada está escrito nele. Texto de propaganda por cima da foto, no fundo ou numa caixa à parte não conta.\n"
+    "- marca: a marca do produto, pelo nome do anúncio ou pelo que está escrito nele, só ela, em uma ou duas "
+    "palavras; \"\" quando não há marca.\n"
 )
 PEDIDO_DA_IA = (
     "Você é diretor de vídeos curtos de produto para a Shopee Vídeo, no Brasil. A imagem é a foto "
     "oficial do anúncio do produto \"{nome}\". O Google Flow vai gerar um vídeo de 8 segundos, em pé "
     "(9:16) e com som, a partir dessa foto. Responda só com um JSON, sem nada antes ou depois:\n"
-    '{{"serve": true ou false, "muda_na_ia": true ou false, "motivo": "...", "estilo": "...", "prompt": "...", '
+    '{{"serve": true ou false, "muda_na_ia": true ou false, "letras_no_produto": "...", "marca": "...", '
+    '"motivo": "...", "estilo": "...", "prompt": "...", '
     '"cena": "..."}}\n'
     + REGRAS_DA_FOTO +
     "- estilo: o jeito do vídeo que mais combina com este produto e prende quem está rolando o feed, um "
@@ -410,7 +416,8 @@ _COMECO_DO_VENDEDOR = (
     "mesmo fundo e o mesmo enquadramento e a câmera parada, sem corte, sem ir a outro lugar e sem aparecer comida, "
     "objeto ou pessoa nova (se o produto pede um lugar para ser mostrado, como o fogão, a pia ou a cama, o vídeo "
     "já começa lá). Responda só com um JSON, sem nada antes ou depois:\n"
-    '{{"serve": true ou false, "muda_na_ia": true ou false, "motivo": "...", "prompt": "...", "continuacao": '
+    '{{"serve": true ou false, "muda_na_ia": true ou false, "letras_no_produto": "...", "marca": "...", '
+    '"motivo": "...", "prompt": "...", "continuacao": '
     '"...", "fala": "...", "cena": "..."}}\n'
     + REGRAS_DA_FOTO
 )
@@ -536,7 +543,8 @@ _COMECO_DO_VENDEDOR_CURTO = (
     "mudar de estado; os 8 segundos ficam no mesmo lugar, com o mesmo fundo e o mesmo enquadramento e a câmera "
     "parada, sem corte e sem aparecer comida, objeto ou pessoa nova (se o produto pede um lugar para ser mostrado, "
     "como o fogão, a pia ou a cama, o vídeo já começa lá). Responda só com um JSON, sem nada antes ou depois:\n"
-    '{{"serve": true ou false, "muda_na_ia": true ou false, "motivo": "...", "prompt": "...", "fala": "...", '
+    '{{"serve": true ou false, "muda_na_ia": true ou false, "letras_no_produto": "...", "marca": "...", '
+    '"motivo": "...", "prompt": "...", "fala": "...", '
     '"cena": "..."}}\n'
     + REGRAS_DA_FOTO
 )
@@ -610,7 +618,8 @@ PEDIDO_DO_UNBOXING = (
     "sem nada mudar de estado; as mãos só abrem a caixa, afastam o papel, levantam o produto e o viram devagar, sem "
     "montar, vestir, ligar ou desmontar nada; e os 16 segundos ficam no mesmo lugar, sem corte e sem aparecer "
     "pessoa, objeto ou produto novo. Responda só com um JSON, sem nada antes ou depois:\n"
-    '{{"serve": true ou false, "muda_na_ia": true ou false, "motivo": "...", "prompt": "...", "continuacao": '
+    '{{"serve": true ou false, "muda_na_ia": true ou false, "letras_no_produto": "...", "marca": "...", '
+    '"motivo": "...", "prompt": "...", "continuacao": '
     '"...", "cena": "..."}}\n'
     + REGRAS_DA_FOTO +
     "- prompt: em inglês, até 90 palavras, os 8 primeiros segundos, em primeira pessoa, com a câmera na mão: uma "
@@ -646,7 +655,8 @@ PEDIDO_DAS_MAOS_E_VOZ = (
     "resultado aparece logo, de perto (por exemplo, a luz acesa, a fumacinha saindo, a superfície limpa); os 16 "
     "segundos ficam no mesmo lugar, sem aparecer pessoa, objeto ou produto novo, com no máximo um corte por parte, "
     "para um plano mais de perto do mesmo produto. Responda só com um JSON, sem nada antes ou depois:\n"
-    '{{"serve": true ou false, "muda_na_ia": true ou false, "motivo": "...", "prompt": "...", "continuacao": '
+    '{{"serve": true ou false, "muda_na_ia": true ou false, "letras_no_produto": "...", "marca": "...", '
+    '"motivo": "...", "prompt": "...", "continuacao": '
     '"...", "fala": "...", "cena": "..."}}\n'
     + REGRAS_DA_FOTO +
     "- prompt: em inglês, até 90 palavras, os 8 primeiros segundos, em primeira pessoa: as mãos seguram o produto da "
@@ -686,7 +696,8 @@ PEDIDO_DAS_MAOS_E_VOZ_CURTO = (
     "superfície limpa); os 8 segundos ficam no mesmo lugar, sem aparecer pessoa, objeto ou produto novo, com no "
     "máximo um corte, para um plano mais de perto do mesmo produto. Responda só com um JSON, sem nada antes ou "
     "depois:\n"
-    '{{"serve": true ou false, "muda_na_ia": true ou false, "motivo": "...", "prompt": "...", "fala": "...", '
+    '{{"serve": true ou false, "muda_na_ia": true ou false, "letras_no_produto": "...", "marca": "...", '
+    '"motivo": "...", "prompt": "...", "fala": "...", '
     '"cena": "..."}}\n'
     + REGRAS_DA_FOTO +
     "- prompt: em inglês, até 90 palavras, os 8 segundos, em primeira pessoa: as mãos mostram o produto da foto, "
@@ -725,7 +736,8 @@ PEDIDO_DA_PROPAGANDA = (
     "aparece outro produto nem objeto que se confunda com ele. Todo plano mostra o produto da foto, e o plano final é "
     "ele mesmo: nenhum plano só de cenário, de comida, de bebida ou de outro objeto, nem outra coisa da época no lugar "
     "dele. Responda só com um JSON, sem nada antes ou depois:\n"
-    '{{"serve": true ou false, "muda_na_ia": true ou false, "motivo": "...", "prompt": "...", "fala": "...", '
+    '{{"serve": true ou false, "muda_na_ia": true ou false, "letras_no_produto": "...", "marca": "...", '
+    '"motivo": "...", "prompt": "...", "fala": "...", '
     '"cena": "..."}}\n'
     + REGRAS_DA_FOTO +
     "- prompt: em inglês, até 100 palavras, o comercial de 8 segundos, com os planos em ordem e o que se vê em cada "
@@ -768,10 +780,12 @@ PEDIDO_DA_CONFERENCIA = (
     "frase inteira, com uma voz que combina com ele, não conta). Veja também o que denuncia a IA no "
     "vídeo: mãos ou pés estranhos, objetos que se deformam ou mudam de um quadro para outro, letras sem "
     "sentido e, se o vídeo tem fala, a fala que não está em português do Brasil, que sai cortada ou que "
-    "não acompanha a boca de quem fala. Responda só com um JSON, sem nada antes ou depois:\n"
+    "não acompanha a boca de quem fala. Ouça também se a voz fala alguma marca, nome de fabricante ou de "
+    "loja. Responda só com um JSON, sem nada antes ou depois:\n"
     '{"mesmo_produto": true ou false, "diferencas": "o que muda no produto, em até 200 letras; vazio '
     'se nada", "outro_produto": true ou false, "qual_outro": "o outro produto, a comida ou a bebida que '
     'aparece, em até 80 letras; vazio se nada", "boca_nao_combina_com_a_voz": true ou false, '
+    '"marca_falada": "a marca, o fabricante ou a loja que a voz fala, como se ouve; vazio se nenhuma", '
     '"defeitos": "o que parece falso ou estranho no vídeo, em até 200 letras; vazio se nada"}'
 )
 ROTULOS_DA_CONFERENCIA = {True: "mesmo produto", False: "produto diferente", None: "sem resposta"}
@@ -977,10 +991,24 @@ def linha_do_pedido(atual):
     return ""
 
 
+# O que a IA escreve num campo de texto quando não há nada a dizer, no lugar do "" pedido.
+SEM_NADA_ESCRITO = {"nenhum", "nenhuma", "nada", "sem", "sem letras", "sem texto", "sem marca", "nao", "nao ha",
+                    "n a", "na", "none", "null", "vazio", "generico", "sem nada escrito", "nada escrito"}
+
+
+def _texto_de_verdade(valor):
+    """O texto do campo da IA numa linha, ou "" quando ela escreveu que não há nada (SEM_NADA_ESCRITO)."""
+    texto = " ".join(str(valor or "").split())
+    normal = " ".join(re.findall(r"\w+", unicodedata.normalize("NFKD", texto).encode("ascii", "ignore")
+                                 .decode().lower()))
+    return "" if not normal or normal in SEM_NADA_ESCRITO else texto
+
+
 def ler_resposta(texto, longo=False, unboxing=False, maos_e_voz=False, curto=False, propaganda=False):
     """
-    {"serve", "muda_na_ia", "motivo", "estilo", "prompt", "cena"} da resposta da IA; None quando ela não
-    veio num JSON ou disse que serve sem escrever o pedido. longo: a resposta do pedido de 16 s (P246 1), com a
+    {"serve", "muda_na_ia", "letras", "marca", "motivo", "estilo", "prompt", "cena"} da resposta da IA; None quando
+    ela não veio num JSON ou disse que serve sem escrever o pedido. "letras": o que está escrito no produto da foto, que
+    também o deixa "muda_na_ia" (P245 1 e P444 1); "marca": a marca do produto, para a fala do vídeo (P444 1). longo: a resposta do pedido de 16 s (P246 1), com a
     "continuacao" (o pedido do Estender, sem ela também None) e a "fala", no estilo do vendedor; unboxing: a do
     unboxing de 16 s (P256 2), sem fala; maos_e_voz: a do formato mãos e voz (P261 1), com a fala da voz. curto: a
     do pedido de 8 s (P262), do vendedor ou do mãos e voz, com a "fala" (sem ela, None) e sem a continuação;
@@ -1020,7 +1048,12 @@ def ler_resposta(texto, longo=False, unboxing=False, maos_e_voz=False, curto=Fal
                   else ESTILO_DO_VENDEDOR)
     else:
         estilo = nome_do_estilo(dados.get("estilo"))
-    resposta = {"serve": serve, "muda_na_ia": dados.get("muda_na_ia") is True,
+    # As letras escritas no produto o tiram da escolha, mesmo com o muda_na_ia false: a IA de vídeo as lê e as muda,
+    # e o locutor da propaganda chegou a falar a marca escrita num climatizador (19/12/2026). Pedir o que está escrito
+    # faz a IA olhar o produto de verdade, e a resposta "sim ou não" sozinha deixava passar (P245 1 e P444 1).
+    letras = _texto_de_verdade(dados.get("letras_no_produto"))[:60]
+    resposta = {"serve": serve, "muda_na_ia": dados.get("muda_na_ia") is True or bool(letras), "letras": letras,
+                "marca": _texto_de_verdade(dados.get("marca"))[:40],
                 "motivo": " ".join(str(dados.get("motivo") or "").split())[:200], "estilo": estilo,
                 "prompt": prompt[:1000], "cena": " ".join(str(dados.get("cena") or "").split())[:300]}
     if longo:
@@ -1180,6 +1213,9 @@ def pedido_para_o_anuncio(link, nome, foto, evitar="", longo=False, fala_inteira
         return None, MUDA_NA_IA
     escolhido = {"link": link, "nome": nome, "foto": foto, "estilo": resposta["estilo"], "prompt": resposta["prompt"],
                  "cena": resposta["cena"]}
+    if resposta.get("marca"):
+        # A marca do produto, para o servidor deixar muda na fala do vídeo pronto, se o locutor a falar (P444 1).
+        escolhido["marca"] = resposta["marca"]
     if curto:
         escolhido.update(fala=resposta["fala"], formato=formato)
     elif longo:
@@ -2111,10 +2147,10 @@ def puxar(d, remoto, local, o_que="o vídeo"):
 
 def ler_conferencia(texto):
     """
-    {"mesmo", "diferencas", "outro", "qual_outro", "boca", "defeitos"} da resposta da IA: "mesmo" (o produto é o da
-    foto), "outro" (outro produto, comida ou bebida sozinho ou em destaque num plano) e "boca" (a boca de quem está
-    em cena não combina com a voz: a voz não parece a dele, ou a boca mexe só numa parte da fala) são True, False ou
-    None (None: não deu para ler).
+    {"mesmo", "diferencas", "outro", "qual_outro", "boca", "marca_falada", "defeitos"} da resposta da IA: "mesmo" (o
+    produto é o da foto), "outro" (outro produto, comida ou bebida sozinho ou em destaque num plano) e "boca" (a boca
+    de quem está em cena não combina com a voz: a voz não parece a dele, ou a boca mexe só numa parte da fala) são
+    True, False ou None (None: não deu para ler); "marca_falada" é a marca que a IA ouviu a voz falar, ou "" (P444 1).
     """
     achado = re.search(r"\{.*\}", texto or "", re.S)
     try:
@@ -2122,7 +2158,8 @@ def ler_conferencia(texto):
     except ValueError:
         dados = None
     if not isinstance(dados, dict):
-        return {"mesmo": None, "diferencas": "", "outro": None, "qual_outro": "", "boca": None, "defeitos": ""}
+        return {"mesmo": None, "diferencas": "", "outro": None, "qual_outro": "", "boca": None, "marca_falada": "",
+                "defeitos": ""}
 
     def sim_ou_nao(campo):
         valor = dados.get(campo)
@@ -2133,6 +2170,7 @@ def ler_conferencia(texto):
             "outro": sim_ou_nao("outro_produto"),
             "qual_outro": " ".join(str(dados.get("qual_outro") or "").split())[:80],
             "boca": sim_ou_nao("boca_nao_combina_com_a_voz"),
+            "marca_falada": _texto_de_verdade(dados.get("marca_falada"))[:40],
             "defeitos": " ".join(str(dados.get("defeitos") or "").split())[:200]}
 
 
@@ -2279,6 +2317,107 @@ def texto_da_fala(conferida):
         return "⚠️ Fala no vídeo: " + "; ".join(partes)
     return (f"👂 Fala no vídeo: igual à pedida ({conferida.get('ouvidas', 0)} palavras ouvidas"
             + (f"; fora dela só {estranhas}" if estranhas else "") + ")")
+
+
+# A marca falada no vídeo de IA (P444 1): a IA de vídeo lê o que está escrito no produto e o locutor chegou a falar a
+# marca, mesmo com o pedido dizendo sem marca (um climatizador, 19/12/2026). A palavra ouvida que não está na fala
+# pedida e é a marca do produto (a que a IA deu na escolha, pelo nome do anúncio ou pelo que está escrito nele, ou a que
+# ela ouviu na conferência do vídeo) fica muda, com a margem antes e depois, e o vídeo segue para o rascunho. As
+# palavras curtas comuns de um nome de marca ("de", "e") ficam de fora. Sem achar o trecho ou sem deixá-lo mudo, o
+# vídeo segue com o aviso, para o Rafael decidir na aprovação (decisão do Claude no que a P444 1 não disse).
+# Escolha do Rafael (21/12/2026, P444 1): DECISOES.md, Shopee Vídeo.
+MARGEM_ANTES_DA_MARCA = 0.05
+MARGEM_DEPOIS_DA_MARCA = 0.08
+# O reconhecimento de voz escreve a marca do jeito que ouve ("Zuntecs" por "Zuntex"): a palavra com estas letras em
+# comum, ou mais, conta como ela.
+MARCA_PARECIDA = 0.75
+PALAVRAS_COMUNS_DA_MARCA = {"de", "da", "do", "das", "dos", "e", "o", "a", "os", "as", "em", "no", "na", "com", "para",
+                            "pra", "por", "um", "uma", "the", "and", "of"}
+ROTULOS_DA_MARCA = {"muda": "deixada muda", "sem o trecho": "ouvida pela IA, sem o trecho",
+                    "sem ouvir": "sem ouvir a fala", "falhou": "o corte do som falhou"}
+
+
+def partes_da_marca(*marcas):
+    """As palavras das marcas, sem acento e em minúsculas, sem as comuns (PALAVRAS_COMUNS_DA_MARCA) e sem repetir."""
+    partes = []
+    for marca in marcas:
+        for normal, _original in _palavras_da_fala(marca):
+            if len(normal) >= 2 and normal not in PALAVRAS_COMUNS_DA_MARCA and normal not in partes:
+                partes.append(normal)
+    return partes
+
+
+def _e_a_marca(palavra, partes):
+    """A palavra ouvida é uma das partes da marca, igual ou quase (MARCA_PARECIDA)."""
+    return any(palavra == parte or difflib.SequenceMatcher(None, palavra, parte).ratio() >= MARCA_PARECIDA
+               for parte in partes)
+
+
+def trechos_da_marca(ouvidas, fala, marcas, duracao=None):
+    """
+    [(início, fim)] da marca falada no vídeo (P444 1), pelas palavras ouvidas (videos.palavras_faladas): cada palavra
+    que não está na fala pedida (nem quase, _a_pedida) e é, igual ou quase (MARCA_PARECIDA), uma parte de uma das
+    marcas, com a margem antes e depois (até a duração); os trechos que se encostam viram um só. [] sem marca ou sem
+    palavra ouvida.
+    """
+    partes = partes_da_marca(*marcas)
+    if not partes or not ouvidas:
+        return []
+    pedidas = [normal for normal, _original in _palavras_da_fala(fala)]
+    trechos = []
+    for inicio, fim, texto in ouvidas:
+        for normal, _original in _palavras_da_fala(texto):
+            if (pedidas and _a_pedida(normal, pedidas)) or not _e_a_marca(normal, partes):
+                continue
+            comeco = max(0.0, float(inicio) - MARGEM_ANTES_DA_MARCA)
+            final = float(fim) + MARGEM_DEPOIS_DA_MARCA
+            if duracao:
+                final = min(final, float(duracao))
+            if trechos and comeco <= trechos[-1][1]:
+                trechos[-1] = (trechos[-1][0], max(trechos[-1][1], final))
+            else:
+                trechos.append((comeco, final))
+            break
+    return [(round(inicio, 3), round(fim, 3)) for inicio, fim in trechos]
+
+
+def calar_a_marca(atual, conferencia, ouvidas):
+    """
+    A marca falada no vídeo de IA pronto fica muda (P444 1): {"situacao": "muda", com "trechos" e "segundos" (quantos e
+    quanto tempo), "arquivo" (o vídeo com ela muda, ao lado do original) e "ouvidas" (as palavras sem ela); "sem o
+    trecho" (a IA ouviu uma marca, e as palavras ouvidas não a trazem), "sem ouvir" (a IA ouviu uma marca, e o servidor
+    não ouviu a fala) ou "falhou" (o ffmpeg não deixou mudo)}. None quando nenhuma marca aparece na fala.
+    """
+    ouvida = (conferencia or {}).get("marca_falada") or ""
+    marcas = [marca for marca in (atual.get("marca"), ouvida) if marca]
+    if not marcas:
+        return None
+    if ouvidas is None:
+        return {"situacao": "sem ouvir"} if ouvida else None
+    trechos = trechos_da_marca(ouvidas, atual.get("fala", ""), marcas, videos.duracao(atual["arquivo"]) or None)
+    if not trechos:
+        return {"situacao": "sem o trecho"} if ouvida else None
+    destino = os.path.splitext(atual["arquivo"])[0] + "_sem_marca.mp4"
+    if videos.sem_som_nos_trechos(atual["arquivo"], trechos, destino):
+        return {"situacao": "falhou", "trechos": len(trechos)}
+    sobram = [(inicio, fim, texto) for inicio, fim, texto in ouvidas
+              if not any(comeco <= (inicio + fim) / 2 <= final for comeco, final in trechos)]
+    return {"situacao": "muda", "trechos": len(trechos), "segundos": round(sum(fim - inicio for inicio, fim in trechos), 2),
+            "arquivo": destino, "ouvidas": sobram}
+
+
+def linha_da_marca(atual):
+    """A linha da marca falada (P444 1) no aviso e no rascunho; "" quando nenhuma marca aparece na fala."""
+    marca = atual.get("marca_na_fala") or {}
+    situacao = marca.get("situacao")
+    if situacao == "muda":
+        return (f"🔇 A marca que o locutor falou ficou muda ({marca.get('trechos', 1)} trecho(s), "
+                f"{_segundos(marca.get('segundos', 0))})")
+    if situacao in ("sem o trecho", "sem ouvir"):
+        return "⚠️ A IA ouviu uma marca na fala, e o servidor não achou o trecho para deixar mudo: confira na aprovação"
+    if situacao == "falhou":
+        return "⚠️ A marca falada não ficou muda (o corte do som falhou): confira na aprovação"
+    return ""
 
 
 # O corte do parado do vídeo de IA de 16 s (P255 1): o silêncio de mais de PARADO_MAXIMO s (no começo, entre as falas
@@ -2860,6 +2999,8 @@ def comecar_producao(dia, escolhido, tentativas_de_gerar, do_botao=False):
                      # vídeo com valor e mínimo (P338 1), para os mesmos avisos.
                      **({"mais_vendido": True} if escolhido.get("mais_vendido") else {}),
                      **({"cupom": True} if escolhido.get("cupom") else {}),
+                     # A marca do produto, que fica muda se o locutor a falar no vídeo pronto (P444 1).
+                     **({"marca": escolhido["marca"]} if escolhido.get("marca") else {}),
                      **({"longa": True, "continuacao": escolhido["continuacao"], "fala": escolhido.get("fala", "")}
                         if longa else {}),
                      **({"curta": True, "fala": escolhido.get("fala", "")} if curta else {}),
@@ -2931,7 +3072,8 @@ def conferir_a_producao():
     combina com a voz na propaganda (boca_fora_da_voz, P316 1), "descartado" (nunca
     vira rascunho). No pronto com fala (o de 16 s e o de 8 s da P262), o servidor
     ouve a fala e a compara com a pedida (conferir_a_fala, "fala_conferida"): a embolada ou cortada não descarta o
-    vídeo; o aviso vai no rascunho, para o Rafael decidir na aprovação (P248 1 e P247 1). Com as mesmas palavras
+    vídeo; o aviso vai no rascunho, para o Rafael decidir na aprovação (P248 1 e P247 1). Antes, a marca que o locutor
+    falou fica muda (calar_a_marca, "marca_na_fala", P444 1). Com as mesmas palavras
     ouvidas, decide o silêncio (P262, decidir_o_silencio): cortado, o rascunho sai do vídeo sem ele ("arquivo"; o
     inteiro fica em "arquivo_inteiro"); a propaganda de TV (P269 3) fica sempre inteira. Devolve o estado novo.
     """
@@ -2941,12 +3083,21 @@ def conferir_a_producao():
     extra = {}
     if estado == "pronto" and (atual.get("longa") or atual.get("curta")) and atual.get("fala"):
         ouvidas = videos.palavras_faladas(atual["arquivo"])
-        extra["fala_conferida"] = conferir_a_fala(atual["arquivo"], atual["fala"], ouvidas)
-        silencio = decidir_o_silencio(atual["arquivo"], ouvidas,
-                                      propaganda=atual.get("formato") == ESTILO_DA_PROPAGANDA)
+        base = atual["arquivo"]
+        # A marca que o locutor falou fica muda antes de tudo (P444 1): a conferência da fala e o corte do silêncio
+        # seguem no vídeo sem ela ("arquivo"; o com ela fica em "arquivo_com_a_marca").
+        marca = calar_a_marca(atual, conferencia, ouvidas)
+        if marca:
+            extra["marca_na_fala"] = {chave: valor for chave, valor in marca.items()
+                                      if chave not in ("arquivo", "ouvidas")}
+            if marca.get("arquivo"):
+                base, ouvidas = marca["arquivo"], marca["ouvidas"]
+                extra.update(arquivo=base, arquivo_com_a_marca=atual["arquivo"])
+        extra["fala_conferida"] = conferir_a_fala(base, atual["fala"], ouvidas)
+        silencio = decidir_o_silencio(base, ouvidas, propaganda=atual.get("formato") == ESTILO_DA_PROPAGANDA)
         extra["silencio"] = {chave: valor for chave, valor in silencio.items() if chave != "arquivo"}
         if silencio.get("arquivo"):
-            extra.update(arquivo=silencio["arquivo"], arquivo_inteiro=atual["arquivo"])
+            extra.update(arquivo=silencio["arquivo"], arquivo_inteiro=base)
     guardar_producao(estado=estado, conferencia=conferencia, conferido_em=agora(), **extra)
     return estado
 
@@ -3075,6 +3226,9 @@ def legenda_da_producao(atual, com_a_conferencia=True):
         linhas.append(linha_do_silencio(atual))
     if linha_da_boca(atual):
         linhas.append(linha_da_boca(atual))
+    # A marca que o locutor falou, deixada muda (P444 1).
+    if linha_da_marca(atual):
+        linhas.append(linha_da_marca(atual))
     if conferencia.get("defeitos"):
         linhas.append(f"⚠️ O que parece IA: {conferencia['defeitos']}")
     return "\n".join(linhas)

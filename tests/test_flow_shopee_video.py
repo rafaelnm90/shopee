@@ -775,9 +775,10 @@ def test_envio_recusado_fica_para_o_proximo_teste(celular, monkeypatch, capsys):
 
 def test_conferencia_e_legenda():
     assert flow.ler_conferencia('ok {"mesmo_produto": false, "diferencas": "a  tampa\\nmudou", "defeitos": ""}') == \
-        {"mesmo": False, "diferencas": "a tampa mudou", "outro": None, "qual_outro": "", "boca": None, "defeitos": ""}
+        {"mesmo": False, "diferencas": "a tampa mudou", "outro": None, "qual_outro": "", "boca": None,
+         "marca_falada": "", "defeitos": ""}
     assert flow.ler_conferencia("sem json") == {"mesmo": None, "diferencas": "", "outro": None, "qual_outro": "",
-                                                "boca": None, "defeitos": ""}
+                                                "boca": None, "marca_falada": "", "defeitos": ""}
     assert flow.ler_conferencia('{"mesmo_produto": "sim"}')["mesmo"] is None
     teste = {"nome": "Copo Térmico Inox", "cena": "O copo na bancada.", "estilo": "fala"}
     diferente = flow.legenda_do_video(teste, "Omni 1.1 Flash", 12, {"mesmo": False, "diferencas": "a tampa mudou",
@@ -918,10 +919,20 @@ def test_ordem_dos_modelos_do_mais_barato_ao_mais_caro():
 def test_resposta_da_ia():
     texto = 'Claro!\n{"serve": true, "motivo": "", "prompt": "Slow orbit  around\\nthe mug", "cena": "A caneca na mesa."}'
     # Sem o muda_na_ia na resposta, o produto não sai pela IA de vídeo (P245 1): só o true conta.
-    assert flow.ler_resposta(texto) == {"serve": True, "muda_na_ia": False, "motivo": "", "estilo": "demonstracao",
-                                        "prompt": "Slow orbit around the mug", "cena": "A caneca na mesa."}
+    assert flow.ler_resposta(texto) == {"serve": True, "muda_na_ia": False, "letras": "", "marca": "", "motivo": "",
+                                        "estilo": "demonstracao", "prompt": "Slow orbit around the mug",
+                                        "cena": "A caneca na mesa."}
     assert flow.ler_resposta('{"serve": true, "muda_na_ia": "talvez", "prompt": "p"}')["muda_na_ia"] is False
     assert flow.ler_resposta('{"serve": true, "muda_na_ia": true, "prompt": "p"}')["muda_na_ia"] is True
+    # P444 1 (e P245 1): o que está escrito no produto o tira da escolha, mesmo com o muda_na_ia false (o climatizador
+    # de 19/12 passou com a marca no corpo, e o locutor a falou); o "nada" da IA no lugar do "" não conta.
+    escrito = flow.ler_resposta('{"serve": true, "muda_na_ia": false, "letras_no_produto": " MARCA  X ", '
+                                '"marca": "Marca", "prompt": "p"}')
+    assert escrito["muda_na_ia"] is True and escrito["letras"] == "MARCA X" and escrito["marca"] == "Marca"
+    for nada in ("", "nenhuma", "Nada.", "sem letras", "N/A", "não há"):
+        limpo = flow.ler_resposta(json.dumps({"serve": True, "muda_na_ia": False, "letras_no_produto": nada,
+                                              "marca": nada, "prompt": "p"}))
+        assert limpo["muda_na_ia"] is False and limpo["letras"] == "" and limpo["marca"] == "", nada
     # O estilo como a IA escrever, com ou sem acento; o que não é nenhum vira a demonstração.
     for escrito, estilo in (("Comédia", "comedia"), ("fala", "fala"), ("inusitado", "inusitado"),
                             ("demonstração", "demonstracao"), ("dança", "demonstracao")):
@@ -2084,6 +2095,73 @@ def test_producao_com_a_fala_embolada_vira_rascunho_com_o_aviso(celular, monkeyp
     pronto = flow.video_pronto()
     assert pronto["fala_conferida"]["situacao"] == "embolada"
     assert '⚠️ Fala no vídeo: embolada aos 4 s (ouvi "vou", "feitecer", "sela"' in flow.legenda_da_producao(pronto)
+    # Sem marca na escolha nem na conferência (P444 1): nada fica mudo, e o rascunho não fala de marca.
+    assert "marca_na_fala" not in pronto and flow.linha_da_marca(pronto) == ""
+
+
+def test_trechos_da_marca_so_a_marca_fora_da_fala_pedida():
+    # P444 1: a palavra ouvida que não está na fala pedida e é a marca (igual ou quase) fica muda, com a margem; o tipo
+    # do produto, as palavras pedidas e as comuns de um nome de marca ("de") não.
+    ouvidas = [(0.2, 0.5, "O"), (0.5, 0.8, "novo"), (0.8, 1.4, "climatizador"), (1.4, 1.9, "Zuntex,"),
+               (2.0, 2.3, "seu"), (2.3, 2.6, "dia"), (2.6, 2.9, "de"), (2.9, 3.3, "frescor."), (3.4, 3.8, "Zuntecs")]
+    fala = "Seu dia de frescor. Garanta o seu."
+    assert flow.trechos_da_marca(ouvidas, fala, ["Zuntex"]) == [(1.35, 1.98), (3.35, 3.88)]
+    # A marca com uma palavra comum: o "de" não fica mudo; a margem do fim não passa da duração.
+    assert flow.trechos_da_marca(ouvidas, fala, ["Casa de Zuntex"], duracao=3.8) == [(1.35, 1.98), (3.35, 3.8)]
+    # A marca que está na fala pedida não é tocada; sem marca ou sem palavras, nada.
+    assert flow.trechos_da_marca(ouvidas, "O novo Zuntex e o Zuntecs.", ["Zuntex"]) == []
+    assert flow.trechos_da_marca(ouvidas, fala, []) == [] and flow.trechos_da_marca([], fala, ["Zuntex"]) == []
+    # Dois trechos que se encostam viram um só.
+    juntas = [(1.0, 1.3, "Zun"), (1.32, 1.6, "Tex")]
+    assert flow.trechos_da_marca(juntas, fala, ["Zun Tex"]) == [(0.95, 1.68)]
+
+
+def test_producao_com_a_marca_falada_deixa_so_a_marca_muda(celular, monkeypatch):
+    # Escolha do Rafael (21/12, P444 1): o locutor falou a marca escrita no produto (o climatizador de 19/12). Só a
+    # marca fica muda, e o vídeo segue para o rascunho, conferido e cortado já sem ela.
+    _duracoes(monkeypatch, celular, estendida=16)
+    flow.comecar_producao("2026-11-17", dict(_escolhido_longo(), marca="Zuntex"), 1)
+    assert flow.producao()["marca"] == "Zuntex"
+    assert flow.producao_no_celular(celular, flow.producao()) is True
+    original = flow.producao()["arquivo"]
+    _ouvir(monkeypatch, "Gelo que dura o dia todo? Olha esse copo Zuntex! Garanta a sua!")
+    calados = []
+
+    def sem_som(caminho, trechos, destino, espera=120):
+        calados.append((caminho, trechos))
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"\0" * 4096)
+        return ""
+
+    monkeypatch.setattr(flow.videos, "sem_som_nos_trechos", sem_som)
+    assert flow.conferir_a_producao() == "pronto"
+    pronto = flow.video_pronto()
+    assert calados == [(original, [(5.35, 5.98)])]
+    assert pronto["arquivo"].endswith("_sem_marca.mp4") and pronto["arquivo_com_a_marca"] == original
+    assert pronto["marca_na_fala"] == {"situacao": "muda", "trechos": 1, "segundos": 0.63}
+    # A fala é conferida sem a marca: igual à pedida.
+    assert pronto["fala_conferida"]["situacao"] == "igual"
+    assert "🔇 A marca que o locutor falou ficou muda (1 trecho(s), 0,6 s)" in flow.legenda_da_producao(pronto)
+
+
+def test_producao_com_a_marca_que_a_ia_ouviu_sem_o_trecho_segue_com_o_aviso(celular, monkeypatch):
+    # P444 1: a conferência da IA ouviu uma marca, e as palavras ouvidas pelo servidor não a trazem: o vídeo segue com o
+    # aviso no rascunho, para o Rafael decidir na aprovação. Sem marca nenhuma, nada muda.
+    _duracoes(monkeypatch, celular, estendida=16)
+
+    async def conferir(caminho, prompt, imagens=None):
+        assert '"marca_falada"' in prompt
+        return '{"mesmo_produto": true, "outro_produto": false, "marca_falada": "Zuntex", "defeitos": ""}'
+
+    monkeypatch.setattr(flow.api_gemini, "analisar_video_gemini", conferir)
+    flow.comecar_producao("2026-11-17", _escolhido_longo(), 1)
+    assert flow.producao_no_celular(celular, flow.producao()) is True
+    _ouvir(monkeypatch, FALA_PEDIDA)
+    monkeypatch.setattr(flow.videos, "sem_som_nos_trechos", lambda *a, **k: pytest.fail("nada a deixar mudo"))
+    assert flow.conferir_a_producao() == "pronto"
+    pronto = flow.video_pronto()
+    assert pronto["marca_na_fala"] == {"situacao": "sem o trecho"} and "arquivo_com_a_marca" not in pronto
+    assert "⚠️ A IA ouviu uma marca na fala" in flow.legenda_da_producao(pronto)
 
 
 def test_producao_de_8_s_de_antes_da_p247_continua_pelo_caminho_de_8_s(celular):
