@@ -639,8 +639,9 @@ async def _atender(config, pedido):
             logger.error(f"❌ [Grupo dos Amigos] Erro ao preparar o vídeo: {type(e).__name__}")
             resultado = ""
     if resultado in (assistente.MANDADO_AO_AMIGO, assistente.MANDADO_NO_PRIVADO, assistente.ESPERANDO_O_CLAUDE):
-        # O vídeo que espera a edição do Claude (P434 1) sai da fila: ele chega pelo espera_do_claude, em resposta ao
-        # pedido, e o aviso da espera já foi ao grupo.
+        # O vídeo do pedido do Rafael que espera a edição do Claude (P434 1) sai da fila: ele chega pelo
+        # espera_do_claude, em resposta ao pedido, e o aviso da espera já foi ao grupo. O do amigo vai na hora, com a
+        # edição do robô, e a do Claude vem depois, como a 2ª versão (P438 1).
         try:
             anotar_preparo(time.monotonic() - comeco, do_rafael(pedido["id"]))
             atual = next((p for p in ler()["fila"] if p["chave"] == pedido["chave"]), pedido)

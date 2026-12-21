@@ -1249,6 +1249,12 @@ ESPERANDO_O_CLAUDE = "vídeo preparado, esperando a edição do Claude"
 STATUS_ESPERANDO = "esperando_o_claude"
 ESPERA_NO_GRUPO = ("🎬 {mencao}, o seu vídeo foi preparado e está com o Claude para a edição. Ele chega aqui em até "
                    "uns 40 min (sem o Claude a tempo, com a edição do robô).")
+# O pedido do amigo não espera o Claude (P438 1): o vídeo vai na hora, com a edição do robô, e a do Claude chega depois,
+# como a 2ª versão, em resposta ao mesmo pedido. Escolha do Rafael: DECISOES.md, Trabalho com o Claude.
+AVISO_DA_SEGUNDA_VERSAO = ("\n✨ Uma 2ª versão, com a edição do Claude, pode chegar aqui daqui a pouco, em resposta ao "
+                           "seu pedido: poste a que preferir.")
+LEGENDA_DA_SEGUNDA_VERSAO = ("✨ {mencao}, a 2ª versão do seu vídeo, com a edição do Claude. Os passos são os mesmos "
+                             "da 1ª: poste a que preferir.")
 SEM_VIDEO_NO_ENVIO = "não há vídeo em "
 
 
@@ -1517,13 +1523,18 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
             return JA_COM_OUTRO
         passos = montar_mensagem(textos, produtos, do_grupo, mudo, nomes=nomes, amigo=amigo["mencao"],
                                  mais=mais_do_grupo)
-        envio = {"tipo": espera.DO_AMIGO, "video_id": video["id"], "amigo": dict(amigo), "passos": passos,
-                 "tom": amigo.get("tom") or "", "registro": {"item": item, "amigo": dono, "assinatura": assinatura}}
-        if await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=False):
-            registrar(video["id"], STATUS_ESPERANDO, "", agora, item=item, amigo=dono, assinatura=assinatura)
-            await _avisar_a_espera(bot, amigo)
-            return ESPERANDO_O_CLAUDE
-        await _mandar_ao_amigo(bot, amigo, arquivo, passos)
+        # O vídeo vai na hora, com a edição do robô, e a do Claude fica esperando para ir depois, como a 2ª versão, em
+        # resposta ao mesmo pedido (P438 1: espera_do_claude.SEGUNDA_VERSAO).
+        envio = {"tipo": espera.DO_AMIGO, "video_id": video["id"], "amigo": dict(amigo), "tom": amigo.get("tom") or "",
+                 espera.SEGUNDA_VERSAO: True}
+        segunda = await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=False)
+        try:
+            await _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=segunda)
+        except Exception:
+            if segunda:
+                # Sem a 1ª versão no grupo, a 2ª não vai sozinha.
+                await asyncio.to_thread(espera.desistir, video["id"])
+            raise
         registrar(video["id"], "enviado", "", agora, item=item, amigo=dono, assinatura=assinatura)
         return MANDADO_AO_AMIGO
     passos = montar_mensagem(textos, produtos, link, mudo, cobrindo, nomes,
@@ -1582,13 +1593,27 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None):
     return MANDADO_NO_PRIVADO
 
 
+async def entregar_a_segunda_versao(bot, envio, arquivo):
+    """
+    A 2ª versão do pedido do amigo, com a edição do Claude, no grupo, em resposta ao mesmo pedido (P438 1): só o vídeo,
+    porque os passos são os da 1ª. O registro dos mandados não muda (o vídeo já foi como enviado). A tarefa do
+    espera_do_claude chama.
+    """
+    from aiogram.types import FSInputFile
+    amigo = envio["amigo"]
+    await bot.send_video(amigo["grupo"], video=FSInputFile(arquivo), supports_streaming=True,
+                         caption=LEGENDA_DA_SEGUNDA_VERSAO.format(mencao=amigo["mencao"]), parse_mode="HTML",
+                         reply_parameters=_em_resposta_a(amigo.get("responder_a")))
+    return MANDADO_AO_AMIGO
+
+
 async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta, narrar):
     """
     O vídeo preparado espera a edição do Claude (P434 1: espera_do_claude.esperar)? Só com a edição ligada (a normal
     feita, arquivo, fica de reserva), fora da bebida alcoólica (a capa dos avisos, P43) e com o que a edição normal
     guardou para a capa, a seta e a chamada irem por cima do editado. Os dados do Claude levam o nome do produto, a vez
     da narração (P355 1; no grupo dos amigos, nenhuma), a frase do começo da edição normal (P390 1) e, no pedido do
-    grupo dos amigos, o tom escolhido nos botões. True quando ficou esperando.
+    grupo dos amigos, o tom escolhido nos botões e a marca da 2ª versão (P438 1). True quando ficou esperando.
     """
     if (not pasta or not _edicao_ligada(fonte) or textos.get("bebida_alcoolica") or not anotado.get("refazer")
             or not espera.pode_esperar()):
@@ -1599,6 +1624,9 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
     if envio.get("tom"):
         # O tom escolhido no grupo dos amigos (pedido do Rafael de 20/12/2026, 22:3x): o Claude edita nele.
         dados["tom"] = envio["tom"]
+    if envio.get(espera.SEGUNDA_VERSAO):
+        # O amigo já tem o vídeo com a edição do robô: a do Claude vai como a 2ª versão (P438 1).
+        dados[espera.SEGUNDA_VERSAO] = True
     envio = dict(envio, refazer=anotado["refazer"])
     return await asyncio.to_thread(espera.esperar, envio, video["arquivo"], arquivo, anotado.get("foto"), dados)
 
@@ -1649,15 +1677,17 @@ def _em_resposta_a(mensagem_id):
     return ReplyParameters(message_id=mensagem_id, allow_sending_without_reply=True) if mensagem_id else None
 
 
-async def _mandar_ao_amigo(bot, amigo, arquivo, passos):
+async def _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=False):
     """
     O vídeo no grupo dos amigos, em resposta à mensagem do pedido (P272 2), e os passos em resposta ao vídeo: com
-    outros pedidos na fila, cada um fica junto do seu.
+    outros pedidos na fila, cada um fica junto do seu. segunda_versao: a do Claude está esperando para ir depois, e a
+    legenda avisa (P438 1).
     """
     from aiogram.types import FSInputFile
+    legenda = (f"🎬 {amigo['mencao']}, o seu vídeo para a Shopee Vídeo. Os passos vêm em resposta a ele, logo abaixo."
+               + (AVISO_DA_SEGUNDA_VERSAO if segunda_versao else ""))
     enviado = await bot.send_video(amigo["grupo"], video=FSInputFile(arquivo), supports_streaming=True,
-                                   caption=f"🎬 {amigo['mencao']}, o seu vídeo para a Shopee Vídeo. Os passos vêm em "
-                                           "resposta a ele, logo abaixo.", parse_mode="HTML",
+                                   caption=legenda, parse_mode="HTML",
                                    reply_parameters=_em_resposta_a(amigo.get("responder_a")))
     await bot.send_message(amigo["grupo"], passos, parse_mode="HTML", disable_web_page_preview=True,
                            reply_parameters=_em_resposta_a(getattr(enviado, "message_id", None)))

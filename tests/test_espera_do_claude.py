@@ -174,3 +174,78 @@ def test_o_envio_esquecido_vai_com_a_edicao_normal_depois_de_6_h(caminho, monkey
     monkeypatch.setattr(edicao_claude, "vez", lambda ident, agora=None: edicao_claude.ESPERANDO)
     assert rodar(espera.tarefa(T0)) == {espera.COM_A_NORMAL: 1}
     assert entregues == [("viral:9", b"edicao normal")]
+
+
+# --- A 2ª versão do pedido do amigo (P438 1) ---
+
+AMIGO = {"id": 7, "mencao": "@ana_teste", "grupo": -1001, "responder_a": 55}
+SEGUNDA = {"tipo": espera.DO_AMIGO, "video_id": "viral:12", "amigo": dict(AMIGO), espera.SEGUNDA_VERSAO: True,
+           "refazer": {"textos": {"gancho": "Achei na Shopee"}, "musica": "musica_1", "escolhas": {}}}
+
+
+def _segunda_esperando(caminho):
+    bruto, normal = _arquivo(caminho, "original.mp4"), _arquivo(caminho, "normal.mp4", b"edicao normal")
+    assert espera.esperar(dict(SEGUNDA), bruto, normal, b"foto", {"nome": "Garrafa", "narracao": "nenhuma"}, agora=T0)
+    return espera.ident_do("viral:12")
+
+
+def _segundas(monkeypatch):
+    import assistente_shopee_video as assistente
+    entregues = []
+
+    async def entregar(bot, envio, arquivo):
+        with open(arquivo, "rb") as conteudo:
+            entregues.append((envio["video_id"], conteudo.read()))
+
+    async def nao_pode(*a, **k):
+        raise AssertionError("a 2ª versão não vai pelo envio de sempre")
+
+    monkeypatch.setattr(assistente, "entregar_a_segunda_versao", entregar)
+    monkeypatch.setattr(assistente, "entregar_o_envio", nao_pode)
+    return entregues
+
+
+def test_a_2a_versao_do_amigo_nao_guarda_a_reserva_e_vai_com_o_editado_do_claude(caminho, monkeypatch):
+    # Escolha do Rafael (21/12/2026, P438 1): o amigo já tem o vídeo com a edição do robô; a do Claude vai depois, como
+    # a 2ª versão, em resposta ao mesmo pedido.
+    import edicao_video
+    ident = _segunda_esperando(caminho)
+    assert not os.path.exists(os.path.join(espera.PASTA, ident, espera.RESERVA))
+    assert edicao_claude._ler_dados(edicao_claude._pasta(ident))["quem"] == espera.DO_AMIGO
+    entregues = _segundas(monkeypatch)
+
+    def refazer(video, foto, destino, guardado, **kw):
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"com o Claude")
+        return "", "como"
+
+    monkeypatch.setattr(edicao_video, "refazer_para_postar", refazer)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=5))) == {}
+    _editado(ident)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=20))) == {espera.COM_A_SEGUNDA_VERSAO: 1}
+    assert entregues == [("viral:12", b"com o Claude")]
+    assert espera.ler() == {} and not edicao_claude.guardado(ident)
+
+
+def test_sem_o_claude_a_tempo_a_2a_versao_nao_vai(caminho, monkeypatch):
+    # Sem o Claude a tempo, nada mais vai ao grupo: o amigo já tem o vídeo com a edição do robô.
+    ident = _segunda_esperando(caminho)
+    entregues = _segundas(monkeypatch)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=31))) == {espera.SEM_A_SEGUNDA_VERSAO: 1}
+    assert entregues == [] and espera.ler() == {} and not edicao_claude.guardado(ident)
+
+
+def test_a_2a_versao_que_nao_sai_com_a_capa_nao_vai(caminho, monkeypatch):
+    import edicao_video
+    ident = _segunda_esperando(caminho)
+    entregues = _segundas(monkeypatch)
+    monkeypatch.setattr(edicao_video, "refazer_para_postar", lambda *a, **k: ("o vídeo não abriu", ""))
+    _editado(ident)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=10))) == {espera.SEM_A_SEGUNDA_VERSAO: 1}
+    assert entregues == [] and espera.ler() == {}
+
+
+def test_desistir_tira_a_2a_versao_da_espera(caminho):
+    ident = _segunda_esperando(caminho)
+    espera.desistir("viral:12")
+    assert espera.ler() == {} and not edicao_claude.guardado(ident)
