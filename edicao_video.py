@@ -1609,6 +1609,20 @@ APARECE_ATE = 0.45                  # a parte da entrada em que ela vai do trans
 FUNDO_DOS_TEXTOS = (20, 20, 20, 200)
 BORDA_DOS_TEXTOS = (28, 18)         # da caixa até as letras, dos lados e em cima e embaixo
 FUNDO_DA_CHAMADA = VERMELHO_DO_DESTAQUE + (230,)
+# As manchetes (a frase do começo e a vantagem, no meio do vídeo) vão no vidro escuro: a caixa meio transparente, com
+# o aro claro fino e a sombra macia, na letra Inter grossa e branca, com as palavras distribuídas como na caixa de
+# antes (em até 2 linhas, as mais parecidas no tamanho, sem acabar uma linha numa palavra de ligação), todas do
+# mesmo tamanho, que desce de LETRA_DA_MANCHETE[0] até LETRA_DA_MANCHETE[1] (a Inter é mais estreita que a letra da
+# caixa de antes). A chamada do fim continua na caixa vermelha, e a legenda da fala, a de antes. VIDRO é o fundo
+# que pede o vidro (manchete_no_vidro). Escolha do Rafael (21/12/2026, P439, P441 e P442 1):
+# DECISOES.md, Shopee Vídeo.
+VIDRO = "vidro"
+LETRA_DA_MANCHETE = (40, 30)
+FONTE_DA_MANCHETE = os.path.join(PASTA_DA_MIDIA, "Inter-ExtraBold.ttf")
+FUNDO_DO_VIDRO = (12, 12, 16, 150)
+ARO_DO_VIDRO = (255, 255, 255, 60)
+FOLGA_DO_VIDRO = (24, 14)           # da caixa até as letras, dos lados e em cima e embaixo
+MARGEM_DO_VIDRO = 14                # a folga do PNG em volta da caixa, onde fica a sombra
 # A chamada vai em CAIXA ALTA (P140 2), mais larga que em minúsculas: a letra dela pode descer até
 # esta, para caber nas mesmas linhas (a maiúscula desta letra tem a altura da minúscula da menor
 # dos outros textos).
@@ -1806,7 +1820,7 @@ _LUGAR_NO_PROMPT = (
 # alto, não está livre no momento dele não aparece (_letreiros). Escolha do Rafael (13/11, P220 1):
 # DECISOES.md, Shopee Vídeo.
 _LUGARES_NOS_MOMENTOS_NO_PROMPT = (
-    "Os textos da tela (a frase do começo e a chamada) entram um de cada vez, nestes momentos do vídeo: "
+    "Os textos da tela (a frase do começo, a vantagem e a chamada) entram um de cada vez, nestes momentos do vídeo: "
     "{momentos} (em segundos desde o começo do vídeo). Como o produto e as pessoas se mexem, diga também, para "
     "cada um desses momentos, na mesma ordem, os lugares da lista acima que ficam livres do produto e do rosto de "
     "alguém durante todo aquele momento, do melhor para o pior: \"lugares_nos_momentos\", uma lista com a lista "
@@ -2073,6 +2087,88 @@ def letreiro(texto, fundo=FUNDO_DOS_TEXTOS, largura_maxima=None, linhas_maximas=
     return saida.getvalue()
 
 
+def _linhas_da_manchete(palavras, medir, limite, linhas_maximas):
+    """
+    As linhas da manchete nesse tamanho de letra (medir(texto) → largura em px): numa linha, se cabe; senão, em
+    até linhas_maximas linhas que cabem em limite, as de largura mais parecida (a mais larga a menor possível), sem
+    acabar uma linha numa palavra de ligação, quando dá; None quando nenhuma divisão cabe.
+    """
+    import itertools
+    texto = " ".join(palavras)
+    if medir(texto) <= limite:
+        return [texto]
+    for quantas in range(2, min(linhas_maximas, len(palavras)) + 1):
+        melhor, nota_melhor = None, None
+        for cortes in itertools.combinations(range(1, len(palavras)), quantas - 1):
+            pontas = (0,) + cortes + (len(palavras),)
+            linhas = [" ".join(palavras[a:b]) for a, b in zip(pontas, pontas[1:])]
+            larguras = [medir(linha) for linha in linhas]
+            if max(larguras) > limite:
+                continue
+            ligacoes = sum(palavras[b - 1].lower().strip(",.!?") in PALAVRAS_DE_LIGACAO for b in cortes)
+            nota = (ligacoes, max(larguras))
+            if nota_melhor is None or nota < nota_melhor:
+                melhor, nota_melhor = linhas, nota
+        if melhor:
+            return melhor
+    return None
+
+
+def _com_sombra(camada, raio, deslocamento, forca):
+    """A camada (RGBA) com a sombra macia embaixo dela, da mesma forma, mais escura e borrada."""
+    from PIL import Image, ImageFilter
+    sombra = Image.new("RGBA", camada.size, (0, 0, 0, 0))
+    sombra.putalpha(camada.getchannel("A").point(lambda v: v * forca // 255))
+    sombra = sombra.filter(ImageFilter.GaussianBlur(raio))
+    fundo = Image.new("RGBA", camada.size, (0, 0, 0, 0))
+    fundo.alpha_composite(sombra, deslocamento)
+    fundo.alpha_composite(camada)
+    return fundo
+
+
+def manchete_no_vidro(texto, largura_maxima=None, linhas_maximas=2):
+    """
+    A manchete (PNG com fundo transparente, bytes): as letras brancas no vidro escuro (VIDRO, P442 1), em até
+    linhas_maximas linhas de até largura_maxima (padrão: LARGURA_DOS_TEXTOS), as de largura mais parecida
+    (_linhas_da_manchete), no meio da caixa, com a letra de LETRA_DA_MANCHETE. O PNG tem MARGEM_DO_VIDRO em volta
+    da caixa, para a sombra (_letreiro_no_lugar põe a caixa no lugar da de antes).
+    """
+    import io
+
+    from PIL import Image, ImageDraw, ImageFont
+    rascunho = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    limite = largura_maxima or LARGURA_DOS_TEXTOS
+    # Só o espaço comum separa as linhas: o espaço fixo não quebra.
+    palavras = [p for p in texto.split(" ") if p]
+    linhas = None
+    for tamanho in range(LETRA_DA_MANCHETE[0], LETRA_DA_MANCHETE[1] - 1, -2):
+        fonte = ImageFont.truetype(FONTE_DA_MANCHETE, tamanho)
+        linhas = _linhas_da_manchete(palavras, lambda t: rascunho.textlength(t, font=fonte), limite, linhas_maximas)
+        if linhas:
+            break
+    if not linhas:
+        # Nem na menor letra cabe: a linha mais comprida passa um pouco do limite, como na caixa de antes.
+        linhas = _linhas_da_manchete(palavras, lambda t: rascunho.textlength(t, font=fonte), float("inf"),
+                                     linhas_maximas) or [" ".join(palavras)]
+    passo = round(tamanho * 1.25)
+    largura = round(max(rascunho.textlength(linha, font=fonte) for linha in linhas)) + 2 * FOLGA_DO_VIDRO[0]
+    altura = passo * len(linhas) + 2 * FOLGA_DO_VIDRO[1]
+    m = MARGEM_DO_VIDRO
+    vidro = Image.new("RGBA", (largura + 2 * m, altura + 2 * m), (0, 0, 0, 0))
+    ImageDraw.Draw(vidro).rounded_rectangle((m, m, m + largura, m + altura), radius=20, fill=FUNDO_DO_VIDRO,
+                                            outline=ARO_DO_VIDRO, width=2)
+    imagem = _com_sombra(vidro, 10, (0, 4), 110)
+    letras = Image.new("RGBA", imagem.size, (0, 0, 0, 0))
+    desenho = ImageDraw.Draw(letras)
+    for i, linha in enumerate(linhas):
+        desenho.text((m + largura / 2, m + FOLGA_DO_VIDRO[1] + passo * (i + 0.5)), linha, font=fonte,
+                     fill=(255, 255, 255, 255), anchor="mm")
+    imagem.alpha_composite(_com_sombra(letras, 4, (0, 2), 150))
+    saida = io.BytesIO()
+    imagem.save(saida, format="PNG")
+    return saida.getvalue()
+
+
 def letreiro_da_chamada(texto, largura_maxima=None, linhas_maximas=2):
     """
     A caixa da chamada para o produto (a última mensagem): vermelha, com o texto em CAIXA ALTA e a
@@ -2308,19 +2404,31 @@ def _lugares_da_ia(bruto):
 
 
 # Os nossos textos na tela, um de cada vez, cada um na sua parte do vídeo (horarios_dos_textos): no começo, a frase
-# de curiosidade ou emoção, no lugar do nome e da vantagem; a parte do meio vazia (None); no fim, a chamada para o
-# produto, como antes. Escolha do Rafael (30/11/2026, P343 2): DECISOES.md, Shopee Vídeo.
-PARTES_DOS_TEXTOS = ("gancho", None, "chamada")
+# de curiosidade ou emoção, no lugar do nome (P343 2); no meio, a vantagem que o vídeo mostra, a 2ª manchete; no fim,
+# a chamada para o produto, como antes. A frase e a vantagem vão no vidro (manchete_no_vidro). Escolhas do Rafael
+# (30/11/2026, P343 2, e 21/12/2026, P442 1): DECISOES.md, Shopee Vídeo.
+PARTES_DOS_TEXTOS = ("gancho", "vantagem", "chamada")
 # Como os pedidos à IA chamam cada um, nos momentos deles (_momentos_no_prompt).
-NOMES_DAS_PARTES = {"gancho": "a frase do começo", "chamada": "a chamada"}
+NOMES_DAS_PARTES = {"gancho": "a frase do começo", "vantagem": "a vantagem", "chamada": "a chamada"}
+# A marca dos textos feitos desde a P442 1 (textos_da_tela e textos_das_versoes): a vantagem no meio e as manchetes
+# no vidro. Os rascunhos de antes dela, no Editar ✏️, ficam como saíram (o meio vazio e a caixa de antes), porque a
+# IA disse os lugares só dos momentos deles.
+CHAVE_DAS_MANCHETES = "manchetes"
+MANCHETES_NO_VIDRO = "vidro"
+
+
+def manchetes_no_vidro(textos):
+    """Os textos são dos feitos desde a P442 1 (a vantagem no meio e as manchetes no vidro)?"""
+    return (textos or {}).get(CHAVE_DAS_MANCHETES) == MANCHETES_NO_VIDRO
 
 
 def momentos_dos_textos(duracao, textos=None):
     """
     [(início, fim)], em segundos, em que os nossos textos entram num vídeo de duracao segundos (os mesmos do
-    horarios_dos_textos, pelas PARTES_DOS_TEXTOS: o da frase do começo e o da chamada), para a IA dizer os lugares
-    livres do produto e do rosto em cada um (P220 1); [] sem a duração. Com os textos, pelas partes deles
-    (partes_na_tela): os rascunhos de antes da P343 2 têm os 3 momentos do nome, da vantagem e da chamada.
+    horarios_dos_textos, pelas PARTES_DOS_TEXTOS: o da frase do começo, o da vantagem e o da chamada, P442 1), para a
+    IA dizer os lugares livres do produto e do rosto em cada um (P220 1); [] sem a duração. Com os textos, pelas
+    partes deles (partes_na_tela): os rascunhos de antes da P343 2 têm os 3 momentos do nome, da vantagem e da
+    chamada, e os de antes da P442 1, os 2 da frase do começo e da chamada.
     """
     if not duracao:
         return []
@@ -2331,13 +2439,15 @@ def momentos_dos_textos(duracao, textos=None):
 def partes_na_tela(textos):
     """
     (começo, meio, fim): os nossos textos de cada parte do vídeo, na ordem (_letreiros). No começo, a frase de
-    curiosidade ou emoção ("gancho"; a IA respondeu sem ela, o nome), a parte do meio vazia (None) e, no fim, a
-    chamada (P343 2). Os rascunhos de antes dela (sem a chave "gancho"), no Editar ✏️, ficam com o nome, a vantagem e
-    a chamada que guardaram, como saíram.
+    curiosidade ou emoção ("gancho"; a IA respondeu sem ela, o nome), no meio a vantagem (P442 1; sem ela, a parte
+    do meio vazia, None, e a chamada continua no fim) e, no fim, a chamada (P343 2). Os rascunhos de antes da P442 1
+    (sem a marca manchetes_no_vidro), no Editar ✏️, ficam com o meio vazio, e os de antes da P343 2 (sem a chave
+    "gancho"), com o nome, a vantagem e a chamada que guardaram, como saíram.
     """
     if "gancho" not in textos:
         return textos.get("nome", ""), textos.get("vantagem", ""), textos.get("chamada", "")
-    return textos.get("gancho") or textos.get("nome", ""), None, textos.get("chamada", "")
+    meio = (textos.get("vantagem") or None) if manchetes_no_vidro(textos) else None
+    return textos.get("gancho") or textos.get("nome", ""), meio, textos.get("chamada", "")
 
 
 def tem_texto_na_tela(textos):
@@ -2461,16 +2571,18 @@ def caixas_do_alto(textos, lado=MINIATURA_A_DIREITA):
     """
     [(x1, y1, x2, y2)], em px do vídeo de 720x1280: o retângulo de cada texto da tela no alto, do lado oposto ao da
     miniatura (lado), na ordem dos momentos (momentos_dos_textos: os das partes com texto, partes_na_tela, a frase do
-    começo e a chamada, P343 2), do tamanho dele (_letreiro_no_lugar, como o _letreiros o põe) e com a folga
-    FOLGA_DA_CAIXA_DO_ALTO, para a 2ª pergunta do alto ver o lugar de cada um. Quando falta ou se repete um deles, os
-    tempos dos que ficam mudam (horarios_dos_textos), e cada momento leva o retângulo dos maiores (caixa_do_alto).
+    começo, a vantagem e a chamada, P442 1), do tamanho dele (_letreiro_no_lugar, como o _letreiros o põe: as
+    manchetes no vidro nos textos feitos desde a P442 1) e com a folga FOLGA_DA_CAIXA_DO_ALTO, para a 2ª pergunta do
+    alto ver o lugar de cada um. Quando falta ou se repete um deles, os tempos dos que ficam mudam
+    (horarios_dos_textos), e cada momento leva o retângulo dos maiores (caixa_do_alto).
     """
     partes = partes_na_tela(textos)
+    manchete = VIDRO if manchetes_no_vidro(textos) else caixa_dos_textos()
     escritos, fundos = [], []
     for n, texto in enumerate(partes):
         if texto is not None:
             escritos.append(str(texto or ""))
-            fundos.append(FUNDO_DA_CHAMADA if n == len(partes) - 1 else caixa_dos_textos())
+            fundos.append(FUNDO_DA_CHAMADA if n == len(partes) - 1 else manchete)
     if not all(escritos) or len(set(escritos)) < len(escritos):
         return [caixa_do_alto(lado)] * len(escritos)
     caixas = []
@@ -2536,7 +2648,17 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome=""):
             inicial = [alto] if livres is None or LUGAR_PADRAO in livres else []
         momentos = [[inicio, fim, list(inicial)]
                     for inicio, fim in momentos_dos_textos(videos.duracao(video), textos)]
-    conferidos = list(zip(momentos, caixas_do_alto(textos, lado)))
+    caixas = caixas_do_alto(textos, lado)
+    if len(momentos) > len(caixas):
+        # A IA diz os lugares dos momentos de todas as partes (PARTES_DOS_TEXTOS); sem o texto de uma delas (a vantagem
+        # que não veio certa, P442 1), ficam só os momentos dos textos que entram, pelo tempo deles, cada um com o
+        # retângulo do seu texto.
+        tempos = momentos_dos_textos(videos.duracao(video), textos)
+        dos_textos = [momento for momento in momentos
+                      if any(momento[0] < fim and momento[1] > inicio for inicio, fim in tempos)]
+        if len(dos_textos) == len(caixas):
+            momentos = dos_textos
+    conferidos = list(zip(momentos, caixas))
     if not conferidos:
         return 0, 0, {}
     imagens = []
@@ -3107,6 +3229,8 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         dados, _nome_lugar_e_falas(dados, _duracao_dos_trechos(duracao, dados), momentos)))
     # Só este pedido traz a frase da capa; sem resposta da IA, não há o que pedir de novo.
     if dados:
+        # A IA disse os lugares dos 3 momentos (a frase, a vantagem e a chamada): as manchetes vão no vidro (P442 1).
+        textos[CHAVE_DAS_MANCHETES] = MANCHETES_NO_VIDRO
         if olhado != MINIATURA_A_DIREITA:
             textos["lado_olhado"] = olhado
         textos = _com_a_frase_da_capa(str(dados.get("capa") or ""), textos)
@@ -3629,14 +3753,17 @@ def _lugar(lugar):
 
 def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA):
     """
-    (imagem, x, y) do texto da tela (com o fundo; a chamada, na caixa dela) no lugar (LUGARES_DOS_TEXTOS). Com a
-    miniatura à esquerda (lado, P192 1), o "alto" passa para a direita, ao lado dela.
+    (imagem, x, y) do texto da tela (com o fundo; a chamada, na caixa dela; o fundo VIDRO, a manchete no vidro, P442
+    1) no lugar (LUGARES_DOS_TEXTOS). Com a miniatura à esquerda (lado, P192 1), o "alto" passa para a direita, ao lado
+    dela.
     """
     x_do_lugar, topo, largura_maxima, linhas_maximas = LUGARES_DOS_TEXTOS[lugar]
     if lugar == "alto" and lado == MINIATURA_A_ESQUERDA:
         x_do_lugar = -x_do_lugar
     if fundo == FUNDO_DA_CHAMADA:
         imagem = letreiro_da_chamada(texto, largura_maxima, linhas_maximas)
+    elif fundo == VIDRO:
+        imagem = manchete_no_vidro(texto, largura_maxima, linhas_maximas)
     else:
         imagem = letreiro(texto, fundo, largura_maxima, linhas_maximas)
     largura = _medidas_do_png(imagem)[0]
@@ -3644,6 +3771,11 @@ def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA):
         x = (TELA[0] - largura) // 2
     else:
         x = TELA[0] + x_do_lugar - largura if x_do_lugar < 0 else x_do_lugar
+    if fundo == VIDRO:
+        # A sombra do vidro fica na folga do PNG: a caixa dele começa onde começaria a de antes.
+        if x_do_lugar is not None:
+            x += MARGEM_DO_VIDRO if x_do_lugar < 0 else -MARGEM_DO_VIDRO
+        topo -= MARGEM_DO_VIDRO
     return imagem, x, topo
 
 
@@ -3876,15 +4008,17 @@ def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, p
 
 def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None, avisos=False, musica=None,
              capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False, cor=None, escolhas=None,
-             lugares=None, por_cima=(), nos_momentos=None, segundos=None):
+             lugares=None, por_cima=(), nos_momentos=None, segundos=None, vidro=False):
     """
     O Editor 2 em destino: o vídeo original, inteiro, na ordem e na velocidade dele, com os
     textos da tela por cima, e depois o Editor 1 (com avisos=True, a capa dos avisos da bebida
     alcoólica no lugar da foto; sem eles, a capa, quando vem). Nada é cortado nem acelerado:
     isso fica para as versões modificadas do exemplo (pedido do Rafael de 28/10/2026:
     DECISOES.md, Shopee Vídeo). nome, vantagem e chamada: os textos das 3 partes do vídeo, na ordem
-    (partes_na_tela: a frase do começo, a parte do meio vazia, None, e a chamada, P343 2; no Editar ✏️ dos rascunhos
-    de antes dela, o nome, a vantagem e a chamada). lugar: onde vão os textos (um de LUGARES_DOS_TEXTOS,
+    (partes_na_tela: a frase do começo, a vantagem e a chamada, P442 1; no Editar ✏️ dos rascunhos de antes dela, o
+    meio vazio, None, e, nos de antes da P343 2, o nome, a vantagem e a chamada). Com vidro=True (os textos feitos
+    desde a P442 1, manchetes_no_vidro), a frase do começo e a vantagem vão no vidro (manchete_no_vidro); sem ele, na
+    caixa de antes. lugar: onde vão os textos (um de LUGARES_DOS_TEXTOS,
     lugar_dos_textos; SEM_LUGAR = sem os textos; sem ele, LUGAR_PADRAO). Com a musica (caminho), ela é o som do
     vídeo inteiro. As legendas da fala ([(início, fim, texto)], P118) vão embaixo, à direita da seta.
     Com rotulo_de_ia=True, a legenda da fala, as setinhas e a moldura sobem com o cartão do app.
@@ -3901,22 +4035,24 @@ def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None,
         return "o vídeo não abre", {}
     return _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamada, _lugar(lugar), avisos,
                                  musica, capa, miniatura, outras_fotos, legendas, rotulo_de_ia, cor, escolhas,
-                                 lugares, por_cima, nos_momentos, segundos)
+                                 lugares, por_cima, nos_momentos, segundos, vidro)
 
 
 def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamada, lugar, avisos=False,
                           musica=None, capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False,
-                          cor=None, escolhas=None, lugares=None, por_cima=(), nos_momentos=None, segundos=None):
+                          cor=None, escolhas=None, lugares=None, por_cima=(), nos_momentos=None, segundos=None,
+                          vidro=False):
     """
     O Editor 2 em destino, com a duração do vídeo já medida (editar_2_e_versoes usa no 1º vídeo). nome, vantagem
-    e chamada são os textos das 3 partes do vídeo, como no editar_2 (P343 2: a frase do começo, None e a chamada).
+    e chamada são os textos das 3 partes do vídeo, como no editar_2 (P442 1: a frase do começo, a vantagem e a
+    chamada; com vidro=True, as duas primeiras no vidro).
     Com as legendas da fala ([(início, fim, texto)], P118), elas vão embaixo, à direita da seta. O texto da
     tela que, na hora dele, cobriria o que o criador pôs por cima, o produto ou um rosto não aparece (lugares,
     por_cima e nos_momentos, P220 1), e resumo["nao_entraram"] diz quantos e por quê; as setinhas e a moldura
     somem enquanto o que o criador pôs passa pelo lugar delas, e resumo["sob_o_criador"] diz quando (P218 1).
     """
     escolhas = escolhas_certas(escolhas)
-    caixa = caixa_dos_textos(cor)
+    caixa = VIDRO if vidro else caixa_dos_textos(cor)
     fora = {}
     letreiros, textos = _letreiros([(nome, caixa), (vantagem, caixa), (chamada, FUNDO_DA_CHAMADA)], lugar, original,
                                    escolhas["miniatura"], lugares, por_cima, fora, nos_momentos)
@@ -4230,7 +4366,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                                     musica, abertura, miniatura, outras_fotos, legendas, rotulo_de_ia, cor=cor,
                                     escolhas=escolhas, lugares=lugares_dos_textos(textos, canto),
                                     por_cima=textos.get("por_cima", ()),
-                                    nos_momentos=lugares_nos_momentos(textos, canto))
+                                    nos_momentos=lugares_nos_momentos(textos, canto),
+                                    vidro=manchetes_no_vidro(textos))
     except Exception as e:
         # O erro no meio do Editor 2 também deixa o vídeo ir com o Editor 1.
         motivo_2, resumo = f"erro ({type(e).__name__})", {}
@@ -4309,7 +4446,7 @@ def _anotar_a_abertura(anotar, formula, abertura):
 # capa, que vai à parte.
 TEXTOS_GUARDADOS = ("nome", "vantagem", "chamada", "lugar", "texto_no_video", "canto_ocupado", "por_cima",
                     "lado_olhado", "legendas", "legenda_no_video", "cor", "cor_2", "lugares", "outro_canto_ocupado",
-                    "lugares_nos_momentos", "gancho")
+                    "lugares_nos_momentos", "gancho", CHAVE_DAS_MANCHETES)
 
 
 def textos_para_guardar(textos):
@@ -4379,7 +4516,8 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
                               bool((guardado or {}).get("rotulo_de_ia")), cor=cor, escolhas=escolhas,
                               lugares=lugares_dos_textos(textos, canto), por_cima=textos.get("por_cima", ()),
                               nos_momentos=lugares_nos_momentos(textos, canto),
-                              segundos=(guardado or {}).get("segundos_da_foto") or SEGUNDOS_DA_FOTO_SEM_ANOTACAO)
+                              segundos=(guardado or {}).get("segundos_da_foto") or SEGUNDOS_DA_FOTO_SEM_ANOTACAO,
+                              vidro=manchetes_no_vidro(textos))
     if motivo:
         return motivo, ""
     como = ((COM_LEGENDAS if resumo.get("textos") else SEM_LEGENDAS_NA_TELA)
@@ -4540,6 +4678,8 @@ def textos_das_versoes(video, nome, lado=MINIATURA_A_DIREITA):
     if dados and olhado != MINIATURA_A_DIREITA:
         textos["lado_olhado"] = olhado
     if dados:
+        # Como no que vai ao ar (textos_da_tela): as manchetes no vidro, com a vantagem no meio (P442 1).
+        textos[CHAVE_DAS_MANCHETES] = MANCHETES_NO_VIDRO
         # O exemplo mostra as legendas da fala como vai ao ar, também a da narração que a 1ª resposta não ouviu, e
         # sem a letra cantada.
         textos = _sem_a_letra_cantada(video, _conferir_a_fala(video, textos))
@@ -4709,11 +4849,12 @@ def editar_1_e_versoes(video, foto, destino, versoes_da_ia=(), falas=None, minia
 
 def editar_2_e_versoes(video, foto, destino, nome="", vantagem="", versoes_da_ia=(), chamada="", falas=None,
                        lugar=None, miniatura=True, legendas=(), cor=None, escolhas=None, lugares=None, por_cima=(),
-                       nos_momentos=None, musica_da_ia="", partes=None):
+                       nos_momentos=None, musica_da_ia="", partes=None, vidro=False):
     """
     O Editor 2 e as versões em arquivo_da_versao(destino, n): o 1º é o vídeo original, sem
-    cortes, com o Editor 2 (os textos das 3 partes, partes: os de partes_na_tela, a frase do começo e a
-    chamada, P343 2; sem elas, o nome, a vantagem e a chamada), como vai ao ar; os seguintes são as
+    cortes, com o Editor 2 (os textos das 3 partes, partes: os de partes_na_tela, a frase do começo, a vantagem e a
+    chamada, P442 1, no vidro com vidro=True; sem elas, o nome, a vantagem e a chamada), como vai ao ar; os seguintes
+    são as
     versões modificadas (planejar_versoes), cada uma remontada (sem as partes paradas, com o
     ritmo), com os seus textos (a vantagem do gancho, o nome e a chamada da versão, nessa ordem)
     e com o Editor 1 por cima. versoes_da_ia = [{"vantagem", "chamada", "inicio", "fim"}]. Com a cor
@@ -4738,7 +4879,7 @@ def editar_2_e_versoes(video, foto, destino, nome="", vantagem="", versoes_da_ia
     motivo, do_completo = _editor_2_no_original(video, foto, completo, original, comeco, meio, fim, lugar,
                                                 musica=_caminho(musicas[0]), miniatura=miniatura, legendas=legendas,
                                                 cor=cor, escolhas=escolhas, lugares=lugares, por_cima=por_cima,
-                                                nos_momentos=nos_momentos)
+                                                nos_momentos=nos_momentos, vidro=vidro)
     resumo = {"original": original, "inteiro": original, "lugar": lugar, "miniatura": miniatura,
               "com_fala": _segundos_com_fala(com_fala, original),
               "remontagem": _resumo_da_remontagem(trechos, original, com_fala),
@@ -4795,8 +4936,9 @@ def exemplo_editor_1(destino):
 def exemplo_editor_2(destino):
     """
     O exemplo do Editor 2 (com legendas), como o do Editor 1, com os textos na tela e, no vídeo
-    completo, as legendas da fala, como vai ao ar (P118): no completo, a frase do começo e a chamada
-    (partes_na_tela, P343 2); nas versões, a vantagem do momento, o nome e a chamada da versão.
+    completo, as legendas da fala, como vai ao ar (P118): no completo, a frase do começo, a vantagem e a chamada
+    (partes_na_tela, P442 1, as duas primeiras no vidro); nas versões, a vantagem do momento, o nome e a chamada da
+    versão.
     """
     return _exemplo_das_versoes(destino, "ids_2", lambda arquivo, foto, textos, produto, escolhas: editar_2_e_versoes(
         arquivo, foto, destino, textos.get("nome", ""), textos.get("vantagem", ""), textos.get("versoes", []),
@@ -4806,7 +4948,7 @@ def exemplo_editor_2(destino):
         cor=cor_do_produto(textos.get("cor")), escolhas=escolhas,
         lugares=lugares_dos_textos(textos, escolhas["miniatura"]), por_cima=textos.get("por_cima", ()),
         nos_momentos=_momentos_conferidos(arquivo, textos, escolhas["miniatura"], produto),
-        musica_da_ia=textos.get("musica", ""), partes=partes_na_tela(textos)),
+        musica_da_ia=textos.get("musica", ""), partes=partes_na_tela(textos), vidro=manchetes_no_vidro(textos)),
         escolhas_do_painel())
 
 
