@@ -150,11 +150,51 @@ Estilos já usados (o próximo vídeo usa outro):
 - 20/12, 1º vídeo pelo bot (2ª versão): etiquetas de roupa na cor da estampa e no preto, inclinadas, com carimbo.
 - 20/12, amostra do vídeo de IA do robô (a bermuda): esporte, duas faixas inclinadas no preto e no cinza do produto,
   com a condensada em itálico grosso (a Barlow Condensed, só no projeto do vídeo).
+- 21/12, exemplo do humor (a bermuda): o programa de humor da TV, a faixa branca do meme, o zoom em degraus, a
+  letra de quadrinho amarela com contorno preto (a Bangers) e os cartões de raios coloridos.
 
 Vozes do Google já usadas (a de cada vídeo é sorteada entre as 30, sem padrão, tirando só a do vídeo anterior,
 pedido de 20/12):
 - 20/12, camisetas: Callirrhoe (tom mediano 237 Hz), Laomedeia (203 Hz) e Achird (178 Hz), as 3 mandadas para o
   Rafael escolher.
+
+## O modo de cada vídeo: humor, sem meme ou o pacote
+
+Escolha do Rafael de 20/12 (P435 1, DECISOES.md, Trabalho com o Claude): o modo de cada vídeo editado para postar é
+sorteado, sem padrão, entre o humor sem o pacote de memes (o exemplo de 21/12), o estilo de antes, sem meme, e, depois
+que ele comprar o pacote e o puser no Drive, os memes do pacote. Até a compra, o sorteio é entre os dois primeiros.
+
+30. **O congelado sem som ficou mudo quase 1 s.** No exemplo, depois do arranhão de disco e do pop do texto, o quadro
+    parado ficou de 6,5 s a 7,5 s sem nenhum som (-45 a -180 dB a cada 0,2 s). Corrigido com o boing quando o círculo
+    fecha e a subida do riser até o cartão seguinte. **Regra:** medir o som a cada 0,2 s em cada parte do vídeo; nenhum
+    congelado ou cartão fica mudo mais de 0,3 s.
+31. **O riser grátis tem 10 s, e só os 4 primeiros soam.** O som sobe até 3,0 s, fica no alto até 3,75 s e acaba em
+    4,1 s; depois é silêncio. O trecho de 9 s a 10 s não tinha som. **Regra:** medir o som de cada efeito antes de
+    cortar um pedaço; do riser, usar de 2,2 s a 3,1 s, a subida até o alto.
+32. **Os grilos e os sons longos cobriam o resto.** Os grilos em -6 LU da voz ficaram em -10 dB, alto demais para o
+    "silêncio constrangedor", e o whoosh longo (5,5 s) e o impacto (2,6 s) passavam por baixo da fala seguinte.
+    **Regra:** os grilos 12 LU abaixo da voz; o whoosh longo cortado em 0,9 s e os impactos em 1,0 a 1,2 s, com o fim
+    sumindo.
+
+O kit do humor (todo grátis, nada de terceiros sem licença):
+- Os efeitos: o zoom em 3 degraus no rosto, um em cada nota do "tan tan taaan", com o quadro na faixa branca do meme
+  "EU NO...:"; o congelado com o arranhão de disco e o círculo vermelho desenhado aos poucos no detalhe do produto; os
+  óculos pixelados caindo nos olhos medidos quadro a quadro (o Haar do OpenCV); o "tum-dum-tsss" depois da piada; a
+  caixa registradora na chamada do fim, com a seta do robô.
+- Os cartões de meme: o fundo de raios girando em duas cores, o emoji grande entrando com um pulo e a frase curta
+  embaixo. Os emojis são os do Google (Noto, licença Apache 2.0), do pacote `@iconify-json/noto` do npm (`npm pack`),
+  desenhados em PNG de 720 px pelo Chromium. As letras: Bangers e Anton (OFL) e Luckiest Guy (Apache), do repositório
+  google/fonts (raw.githubusercontent.com).
+- Os sons: os de comédia feitos do zero pelo `.claude/scripts/gerar_sons_de_humor.py` (o "tan tan taaan", o arranhão
+  de disco, o boing, os apitos, os grilos, o "tum-dum-tsss" e a caixa registradora) e os da biblioteca grátis da skill
+  (whoosh, pop, impactos e riser).
+- O que nunca entra: humilhar alguém (item 10 das diretrizes) ou um grupo (item 8), pessoa ou desenho deitado, dormindo
+  ou comendo (item 15: o cartão do sofá do exemplo não vai a um post), marca, e texto no cartão do produto do app (68%
+  a 86% da altura). O produto fica na tela na maior parte do vídeo (no exemplo, uns 11 s de 16 s), e a piada é de quem
+  se reconhece nela ("EU NO 1º DIA DE ACADEMIA"), nunca de quem compra.
+- Os memes do pacote, depois da compra: a licença lida antes; sem limite de duração; sem marca, famosos, TV ou filme
+  (a opção 1 da P435); e, com os pontos da Saúde em 6 ou mais (a faixa da suspensão), nenhum meme do pacote até os
+  pontos zerarem. O humor sem o pacote segue.
 
 ## Vídeo sem fala do Rafael (o editor pelo bot)
 

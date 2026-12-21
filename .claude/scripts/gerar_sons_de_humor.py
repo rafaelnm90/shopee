@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""
+Os sons de comédia das edições com humor do Claude, feitos do zero (síntese), sem direitos de ninguém (P435 1):
+o "tan tan taaan", o arranhão de disco, o boing, o apito subindo e descendo, os grilos, o "tum-dum-tsss" e a
+caixa registradora, em WAV mono de 48 kHz, com o pico em 0,89. Só o Claude usa, nas edições do scratchpad; nenhum
+robô importa este arquivo.
+
+Uso: python3 .claude/scripts/gerar_sons_de_humor.py PASTA
+"""
+import numpy as np, wave, sys, os
+R = 48000
+rng = np.random.default_rng(7)
+out = sys.argv[1]
+
+def salvar(nome, x, pico=0.89):
+    x = np.asarray(x, np.float64)
+    x = x / (np.max(np.abs(x)) + 1e-9) * pico
+    y = (np.clip(x, -1, 1) * 32767).astype(np.int16)
+    with wave.open(os.path.join(out, nome + ".wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(R); w.writeframes(y.tobytes())
+
+def t_(d):
+    return np.arange(int(d * R)) / R
+
+def env(n, a=0.01, r=0.05):
+    e = np.ones(n)
+    na, nr = int(a * R), int(r * R)
+    if na: e[:na] = np.linspace(0, 1, na)
+    if nr: e[-nr:] *= np.linspace(1, 0, nr)
+    return e
+
+def lowpass(x, fc):
+    # um polo, ida e volta (sem defasagem)
+    a = np.exp(-2 * np.pi * fc / R)
+    def um(v):
+        y = np.empty_like(v); s = 0.0
+        for i, val in enumerate(v):
+            s = (1 - a) * val + a * s; y[i] = s
+        return y
+    return um(um(x)[::-1])[::-1]
+
+def fft_filtro(x, lo=None, hi=None):
+    X = np.fft.rfft(x); f = np.fft.rfftfreq(len(x), 1 / R)
+    m = np.ones_like(f)
+    if lo: m *= 1 / (1 + (lo / np.maximum(f, 1)) ** 4)
+    if hi: m *= 1 / (1 + (f / hi) ** 4)
+    return np.fft.irfft(X * m, len(x))
+
+def reverb(x, tempo=0.9, mistura=0.25):
+    n = int(tempo * R)
+    ir = rng.standard_normal(n) * np.exp(-6.9 * np.arange(n) / n)
+    ir = fft_filtro(ir, hi=5000)
+    y = np.convolve(x, ir)
+    y = np.concatenate([y, np.zeros(len(x) + n - len(y))])[: len(x) + n]
+    y = y / (np.max(np.abs(y)) + 1e-9) * np.max(np.abs(x))
+    seco = np.concatenate([x, np.zeros(n)])
+    return seco * (1 - mistura) + y * mistura
+
+def metal(f, d, vib=0.0, brilho=1.3, nh=24):
+    t = t_(d)
+    fase = 2 * np.pi * np.cumsum(f * (1 + vib * np.sin(2 * np.pi * 5.5 * t) * np.clip(t / 0.25, 0, 1))) / R
+    s = sum(np.sin(k * fase) / k ** brilho for k in range(1, nh + 1))
+    return s
+
+# 1) "tan tan taaaan" dramático: metais graves + tímpano
+def sting():
+    partes = []
+    for f, d, v in ((196, 0.20, 0), (196, 0.20, 0), (185, 1.25, 0.006)):
+        n = int(d * R)
+        s = metal(f, d, v) + 0.7 * metal(f / 2, d, v) + 0.35 * metal(f * 1.5, d, v)
+        e = env(n, 0.012, 0.06 if d < 1 else 0.5) * (np.exp(-1.2 * t_(d)) if d > 1 else 1)
+        s = s * e
+        tt = t_(min(d, 0.5)); tim = np.sin(2 * np.pi * np.cumsum(70 * (1 + 0.6 * np.exp(-tt * 18))) / R) * np.exp(-tt * 7)
+        s[: len(tim)] += 1.6 * tim
+        partes.append(s); partes.append(np.zeros(int(0.06 * R)))
+    x = np.concatenate(partes)
+    return reverb(lowpass(x, 2600), 1.0, 0.3)
+
+# 2) arranhão de disco: o "disco" tocado para frente e para trás
+def scratch():
+    base_t = t_(3.0)
+    conteudo = (np.sin(2 * np.pi * 220 * base_t) + 0.6 * np.sin(2 * np.pi * 277 * base_t) + 0.5 * np.sin(2 * np.pi * 330 * base_t)
+                + 0.9 * fft_filtro(rng.standard_normal(len(base_t)), 300, 6000))
+    d = 0.42; t = t_(d)
+    v = 9 * np.sin(2 * np.pi * (1 / 0.21) * t) * np.sin(np.pi * t / d) ** 0.5
+    pos = 1.2 * R + np.cumsum(v)
+    i0 = np.floor(pos).astype(int); fr = pos - i0
+    x = conteudo[i0] * (1 - fr) + conteudo[i0 + 1] * fr
+    x *= np.abs(v) ** 0.6 / np.max(np.abs(v)) ** 0.6
+    x = fft_filtro(x, 120, 9000)
+    return x * env(len(x), 0.005, 0.04)
+
+# 3) boing de mola
+def boing():
+    d = 0.75; t = t_(d)
+    f = 190 * (1 + 0.45 * t / d) * (1 + 0.35 * np.exp(-4.5 * t) * np.sin(2 * np.pi * 11 * t))
+    fase = 2 * np.pi * np.cumsum(f) / R
+    s = np.sin(fase) + 0.55 * np.sin(2 * fase) + 0.3 * np.sin(3 * fase) + 0.15 * np.sin(5 * fase)
+    s *= np.exp(-3.2 * t) * env(len(t), 0.004, 0.05)
+    clique = fft_filtro(rng.standard_normal(int(0.02 * R)), 800, 5000) * np.exp(-np.arange(int(0.02 * R)) / (0.004 * R))
+    s[: len(clique)] += 0.8 * clique
+    return s
+
+# 4) apito subindo (cara desconfiada)
+def apito_sobe():
+    d = 0.55; t = t_(d)
+    f = 520 * (1500 / 520) ** (t / d) * (1 + 0.025 * np.sin(2 * np.pi * 7 * t))
+    s = np.sin(2 * np.pi * np.cumsum(f) / R) + 0.06 * fft_filtro(rng.standard_normal(len(t)), 2000, 8000)
+    return s * env(len(t), 0.04, 0.09)
+
+def apito_desce():
+    d = 0.5; t = t_(d)
+    f = 1700 * (600 / 1700) ** (t / d) * (1 + 0.02 * np.sin(2 * np.pi * 8 * t))
+    s = np.sin(2 * np.pi * np.cumsum(f) / R)
+    return s * env(len(t), 0.02, 0.08)
+
+# 5) grilos (o silêncio constrangedor)
+def grilos():
+    d = 1.7; n = int(d * R); x = np.zeros(n)
+    for fc, t0, passo in ((4350, 0.05, 0.42), (4780, 0.25, 0.47)):
+        tc = t0
+        while tc < d - 0.15:
+            for k in range(3):
+                a = int((tc + k * 0.032) * R); m = int(0.02 * R)
+                tt = np.arange(m) / R
+                x[a:a + m] += np.sin(2 * np.pi * fc * tt) * np.sin(np.pi * tt / 0.02) ** 2
+            tc += passo + rng.uniform(-0.03, 0.03)
+    noite = lowpass(rng.standard_normal(n), 300) * 0.5
+    return x + noite * 0.4
+
+# 6) "tum-dum-tsss" da piada
+def badumtss():
+    n = int(1.6 * R); x = np.zeros(n)
+    def tambor(t0, f0, f1, dec, ruido):
+        tt = t_(0.5); f = f1 + (f0 - f1) * np.exp(-tt * 25)
+        s = np.sin(2 * np.pi * np.cumsum(f) / R) * np.exp(-tt / dec)
+        s += ruido * fft_filtro(rng.standard_normal(len(tt)), 1500, 7000) * np.exp(-tt / 0.06)
+        a = int(t0 * R); x[a:a + len(s)] += s
+    tambor(0.00, 260, 190, 0.09, 1.1)
+    tambor(0.17, 160, 110, 0.18, 0.25)
+    tambor(0.36, 130, 48, 0.28, 0.1)
+    tt = t_(1.2)
+    prato = fft_filtro(rng.standard_normal(len(tt)), 4500, 14000) * np.exp(-tt / 0.35)
+    for _ in range(14):
+        prato += 0.08 * np.sin(2 * np.pi * rng.uniform(3000, 9000) * tt) * np.exp(-tt / 0.4)
+    a = int(0.36 * R); x[a:a + len(prato)] += 0.7 * prato
+    return x
+
+# 7) caixa registradora (ka-ching)
+def kaching():
+    n = int(1.1 * R); x = np.zeros(n)
+    m = int(0.05 * R); x[:m] += fft_filtro(rng.standard_normal(m), 1000, 6000) * np.exp(-np.arange(m) / (0.01 * R))
+    a = int(0.07 * R); x[a:a + m] += 0.8 * fft_filtro(rng.standard_normal(m), 1500, 7000) * np.exp(-np.arange(m) / (0.008 * R))
+    tt = t_(0.95)
+    for f0, amp in ((2100, 1), (2100 * 2.76, 0.6), (2100 * 5.4, 0.3), (2650, 0.8), (2650 * 2.76, 0.4)):
+        b = int(0.14 * R); x[b:b + len(tt)] += amp * np.sin(2 * np.pi * f0 * tt) * np.exp(-tt / 0.28)
+    return x
+
+for nome, fn in (("sting", sting), ("scratch", scratch), ("boing", boing), ("apito_sobe", apito_sobe),
+                 ("apito_desce", apito_desce), ("grilos", grilos), ("badumtss", badumtss), ("kaching", kaching)):
+    salvar(nome, fn())
+    print("ok", nome)
