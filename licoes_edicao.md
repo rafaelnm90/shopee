@@ -350,8 +350,14 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
 44. **O aviso do pedido do amigo ficou 1 h 17 na fila.** Em 21/12, os avisos do #849 das 09:28, 09:29 e 09:36 chegaram
     durante um turno longo (o conserto do curso) e só foram lidos às 10:45. Os dois vídeos que esperam o Claude foram
     editados, mas o do pedido de um amigo no Quero um vídeo 🎬 (09:29), que espera só 30 min (P434 1), foi só com a
-    edição normal, sem a 2ª versão (P438 1). **Regra:** num turno longo, chamar o `ReadNotifications` a cada meia
-    hora, e antes de qualquer conserto demorado.
+    edição normal, sem a 2ª versão (P438 1). **Regra:** num turno longo, chamar o `ReadNotifications` a ~~cada meia
+    hora~~ cada 5 min (21/12, a edição mais rápida, DECISOES.md), e antes de qualquer conserto demorado.
+45. **A edição montada do zero levava de 12 a 27 min por vídeo.** Em 21/12, o Rafael pediu o vídeo em uns 10 min.
+    Com os moldes do Claude (um para cada tom e um para o som, só no ambiente dele, nas tarefas "Moldes de edição do
+    Claude, parte N"), o vídeo vira um plano em dados, e o render em 4 partes ao mesmo tempo leva uns 30 s para 15 s
+    de vídeo. Os moldes saíram iguais, quadro a quadro e no som, às três edições aprovadas de 21/12. **Regra:** cada
+    vídeo sai do molde do tom dele; o estilo novo aprovado ganha o molde dele antes de entrar nos pedidos (pedido de
+    21/12), conferido contra a edição aprovada, numa parte nova das tarefas.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
