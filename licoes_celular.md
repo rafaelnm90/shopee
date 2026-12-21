@@ -183,6 +183,17 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    do curso 7, em 10/12). Resolvido contando como fim o vídeo "tocando" que não anda a menos de 2 s do fim da duração
    da lista por 15 s (`OlhoNaAula._preso_no_fim`, `NO_FIM_DA_SESSAO`). **Regra:** o estado da sessão de mídia sozinho
    não diz que o vídeo anda; a posição tem de andar, e a parada no fim é o fim.
+31. **O vídeo retomado de onde parou abre sem a capa.** Às 08:32 de 21/12, o robô pediu o celular no meio da aula 98
+   do curso 25 (87 min), e o site guardou o vídeo em 34:28. Na volta, a página abriu sem a imagem de capa do vídeo
+   (a que leva o título da aula na descrição), e a vez achava o player só por ela: sem a caixa do vídeo, ela não foi à
+   tela cheia nem achou o play, e parou três vezes em "a aula não começou a tocar" (09:02, 09:17 e 09:32). O explorar
+   das 09:37 mostrou, em pé e na tela cheia, no lugar da capa, um elemento sem nome do tamanho do vídeo, com o player
+   por cima (o play, o tempo "34:28 / 1:27:13", a barra do tempo e o botão da tela cheia); e, sem nenhum play desde
+   que a página abriu, nenhuma sessão de mídia, e as teclas de mídia não tocam nada. Resolvido achando o player também
+   pela barra do tempo e pelo tempo dentro dele (`_caixa_sem_a_capa`) e, na tela cheia, conferindo a aula pela duração
+   exata do player (`aula_na_tela`, `nada_diz_a_aula`), com a barra do tempo lida de novo depois da pausa e a saída da tela cheia pelo Chrome deitado (`VEZES_DA_BARRA`, `tela_cheia_deitada`). **Regra:** a marca que diz o lugar de uma coisa (a capa) pode
+   faltar num estado que o mapa não viu (o vídeo retomado); achar o lugar também pelo que sempre está nele (os
+   controles do player), e mapear o estado novo antes de mudar o código.
 
 ## O que deu certo e vale repetir
 

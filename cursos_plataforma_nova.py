@@ -93,7 +93,10 @@ PLAY_ATE = 0.2
 TELA_CHEIA_A_PARTIR = (0.75, 0.6)
 # A caixa do vídeo: a imagem mais alta da página com pelo menos estas partes da largura da tela, de largura e de altura
 # (o vídeo deitado da mentoria ocupa a largura toda; o vídeo em pé do canal de vídeos, 82% dela e quase a altura toda).
-# A imagem cortada no alto, com a página rolada, fica de fora pela altura.
+# A imagem cortada no alto, com a página rolada, fica de fora pela altura. Essa imagem é a capa do vídeo, com o título
+# da aula, e o vídeo que o site retoma de onde parou abre sem ela (a aula 98 do curso 25, em 21/12/2026, aberta aos
+# 34:28 depois de a gravação ser cortada pelo robô): aí a caixa é a do player, do mesmo tamanho, com a barra do tempo e
+# o tempo dentro dela (_caixa_sem_a_capa), em pé e na tela cheia.
 LARGURA_DO_PLAYER = 0.6
 ALTURA_DO_PLAYER = 0.25
 STORYBOARD = "storyboard"
@@ -312,10 +315,35 @@ def _imagem_do_video(xml):
     return min(candidatas, key=lambda no: no["caixa"][1]) if candidatas else None
 
 
+def _caixa_sem_a_capa(xml):
+    """
+    A caixa do player do vídeo aberto sem a capa (o retomado de onde parou): o menor elemento sem nome do tamanho do
+    player com a barra do tempo (o SeekBar) e o tempo do player dentro dele; None sem eles (os botões do player
+    escondidos, com o vídeo tocando, ou fora do player).
+    """
+    nos = cursos_robo._nos(xml)
+    largura = max((no["caixa"][2] for no in nos), default=0)
+    barras = [_centro(no["caixa"]) for no in nos if no["classe"] == "SeekBar"]
+    tempos = [_centro(no["caixa"]) for no in nos if segundos_do_player(no["texto"]) is not None]
+    candidatas = [no for no in nos if no["classe"] in ("View", "TextView") and not no["texto"].strip()
+                  and not no["descricao"].strip() and largura
+                  and no["caixa"][2] - no["caixa"][0] >= LARGURA_DO_PLAYER * largura
+                  and no["caixa"][3] - no["caixa"][1] >= ALTURA_DO_PLAYER * largura
+                  and any(_dentro(ponto, no["caixa"]) for ponto in barras)
+                  and any(_dentro(ponto, no["caixa"]) for ponto in tempos)]
+    if not candidatas:
+        return None
+    caixa = min(candidatas, key=lambda no: (no["caixa"][2] - no["caixa"][0]) * (no["caixa"][3] - no["caixa"][1]))
+    return list(caixa["caixa"])
+
+
 def caixa_do_video(xml):
-    """A caixa [x1, y1, x2, y2] do vídeo do player: a imagem grande mais alta da página; None sem ela."""
+    """
+    A caixa [x1, y1, x2, y2] do vídeo do player: a imagem grande mais alta da página (a capa) ou, sem ela, a do player
+    (_caixa_sem_a_capa); None sem as duas.
+    """
     imagem = _imagem_do_video(xml)
-    return list(imagem["caixa"]) if imagem else None
+    return list(imagem["caixa"]) if imagem else _caixa_sem_a_capa(xml)
 
 
 def video_deitado(caixa):
@@ -439,8 +467,9 @@ def pagina_do_player(xml):
 def aula_na_tela(xml, aula):
     """
     A página do player é a da aula? Pelo título embaixo do vídeo (com o módulo, quando a aula o tem), pelo endereço
-    guardado dela na barra do Chrome ou, com o vídeo em pé que esconde o título, pela imagem do vídeo, que leva o
-    título da aula na descrição.
+    guardado dela na barra do Chrome ou, com o vídeo em pé ou a tela cheia que esconde o título, pela imagem do vídeo,
+    que leva o título da aula na descrição. O vídeo retomado de onde parou abre sem essa imagem: aí, pela duração do
+    player, igual à exata da aula, a que o player mostrou quando ela abriu (anotar_a_aula_aberta).
     """
     conteudo = conteudo_na_tela(xml)
     if conteudo:
@@ -449,7 +478,28 @@ def aula_na_tela(xml, aula):
     if aula.get("endereco") and endereco_na_barra(xml) == aula["endereco"]:
         return True
     imagem = _imagem_do_video(xml)
-    return bool(imagem) and _normal(imagem["descricao"]) == _normal(aula.get("nome"))
+    if imagem:
+        return _normal(imagem["descricao"]) == _normal(aula.get("nome"))
+    return bool(aula.get("exata") and aula.get("segundos")) and duracao_no_player(xml) == aula["segundos"]
+
+
+def tela_cheia_deitada(xml):
+    """
+    A página na tela cheia deitada, pelo Chrome: sem a barra dele e com a página mais larga que alta. Fora da tela
+    cheia do vídeo, a tela fica em pé (P301 2), e o Chrome só a deita na tela cheia.
+    """
+    pagina = next((no["caixa"] for no in cursos_robo._nos(xml) if no["classe"] == "WebView"), None)
+    return (bool(pagina) and pagina[2] - pagina[0] > pagina[3] - pagina[1]
+            and cursos_robo.texto_da_barra(xml) is None)
+
+
+def nada_diz_a_aula(xml):
+    """
+    A tela cheia deitada em que nada diz qual é a aula: sem a barra do Chrome, sem o "Conteúdo N", sem a imagem do
+    vídeo (a aula retomada de onde parou) e sem o tempo do player (os botões dele escondidos pelo vídeo tocando).
+    """
+    return (tela_cheia_deitada(xml) and not conteudo_na_tela(xml) and not _imagem_do_video(xml)
+            and duracao_no_player(xml) is None)
 
 
 # --- O mapa dos cursos novos ---
@@ -1497,6 +1547,9 @@ def tocar_pelo_play(d, pausa):
     return False
 
 
+VEZES_DA_BARRA = 3
+
+
 def voltar_ao_comeco(d, pausa):
     """
     O vídeo que abriu adiantado (o site guarda onde cada aula parou) volta ao começo, pausado: o botão da barra do tempo
@@ -1504,8 +1557,16 @@ def voltar_ao_comeco(d, pausa):
     """
     if not cursos_robo.pausar_o_que_toca(d, pausa):
         return False
-    xml = d.dump_hierarchy()
-    barra = barra_do_tempo(xml)
+    # Sem a capa (a aula retomada), a caixa do vídeo vem da barra do tempo, que volta com os botões do player depois da
+    # pausa: a tela é lida de novo até VEZES_DA_BARRA vezes.
+    xml, barra = "", None
+    for vez in range(VEZES_DA_BARRA):
+        if vez:
+            pausa(cursos_robo.PASSO_DA_ESPERA)
+        xml = d.dump_hierarchy()
+        barra = barra_do_tempo(xml)
+        if barra:
+            break
     if not barra or not ponto_livre(xml, barra[0]):
         return False
     (x, y), alvo = barra
@@ -1556,7 +1617,9 @@ def sair_da_tela_cheia(d, pausa):
     """
     import celular_robo   # aqui dentro: o celular_robo traz o adb, que o explorar já carrega
     cursos_robo.pausar_o_que_toca(d, pausa)
-    if em_tela_cheia(d.dump_hierarchy()):
+    tela = d.dump_hierarchy()
+    # Sem a capa (a aula retomada) e com os botões do player escondidos, a tela cheia é conferida pelo Chrome deitado.
+    if em_tela_cheia(tela) or tela_cheia_deitada(tela):
         d.press("back")
         pausa(cursos_robo.ESPERA_DA_TELA_CHEIA)
     cursos_robo._saida(d, cursos_robo.TRAVAR_EM_PE)
@@ -1575,7 +1638,9 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, **outros):
     A aula `indice` do curso novo gravada do começo ao fim, como as do curso de antes (cursos_robo.gravar_a_aula): aberta
     antes, com o celular mudo e o gravador desligado (o vídeo da plataforma não começa sozinho: mapa de 19/12/2026),
     com o endereço dela e a duração exata do player guardados na lista; o vídeo conferido pela página (aula_na_tela),
-    tocado pelo play e, aberto adiantado, voltado ao começo pela barra do tempo. A publicação vai por
+    tocado pelo play e, aberto adiantado, voltado ao começo pela barra do tempo. Na tela cheia do vídeo retomado de
+    onde parou, sem a capa, a aula é conferida pela duração exata antes do play e, depois dele, com os botões do player
+    escondidos e nada na tela que diga a aula (nada_diz_a_aula), vale a conferência de antes. A publicação vai por
     guardar_a_publicacao e o documento por guardar_o_documento (o noite() os manda para lá), e o conteúdo de outro tipo
     para a vez, até o caminho dele existir (CONTEUDO_SEM_CAMINHO). Devolve (aberta, inteira, motivo fixo), como
     gravar_a_aula; outros vai a ela (madrugada, maximo).
@@ -1601,13 +1666,22 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, **outros):
         deitada = not porque
         if porque != VIDEO_EM_PE:
             cursos_robo._anotar_a_tela_cheia(deitada, porque)
+    conferida = []
+
+    def na_aula(celular, depois_do_play=False):
+        # Depois do play, na tela cheia em que nada diz a aula (a retomada, sem a capa, com os botões do player
+        # escondidos pelo vídeo tocando), vale a conferência de antes do play, na mesma tela cheia: nada navega no meio.
+        tela = celular.dump_hierarchy()
+        if aula_na_tela(tela, aula):
+            conferida.append(True)
+            return True
+        return depois_do_play and bool(conferida) and nada_diz_a_aula(tela)
     try:
         return cursos_robo.gravar_a_aula(
             d, getattr(d, "serial", ""), destino,
-            lambda celular: ((cursos_robo.COM_VIDEO, "") if aula_na_tela(celular.dump_hierarchy(), aula)
-                             else (None, OUTRA_AULA)),
+            lambda celular: (cursos_robo.COM_VIDEO, "") if na_aula(celular) else (None, OUTRA_AULA),
             lambda celular: tocar_pelo_play(celular, pausa), pausa=pausa, duracao=exata or aula.get("segundos"),
-            na_aula_certa=lambda celular: aula_na_tela(celular.dump_hierarchy(), aula),
+            na_aula_certa=lambda celular: na_aula(celular, depois_do_play=True),
             reiniciar=lambda celular: voltar_ao_comeco(celular, pausa), caixa_do_video=caixa_do_video, **outros)
     finally:
         if deitada:
