@@ -736,7 +736,7 @@ def test_textos_da_ia_vem_limpos_e_curtos(monkeypatch):
     textos = edicao_video.textos_das_versoes("v.mp4", "Copo Térmico Marca X 500 ml")
     # A IA respondeu sem a frase do começo (P343 2): ela fica vazia, e a parte do começo vai com o nome.
     assert textos == {"nome": "Copo Térmico de Inox Grande", "vantagem": "Mantém gelado o dia todo top",
-                      "gancho": ""}
+                      "gancho": "", "manchetes": "vidro"}
     assert "Copo Térmico Marca X 500 ml" in pedidos[0] and "marca" in pedidos[0]
 
     async def sem_resposta(video, prompt, imagens=None):
@@ -825,7 +825,7 @@ def test_exemplos_dos_dois_editores_tem_a_lista_propria_e_a_chamada_da_ia(monkey
 
     def editar_2_e_versoes(video, foto, destino, nome="", vantagem="", versoes_da_ia=(), chamada="", falas=None,
                            lugar=None, miniatura=True, legendas=(), cor=None, escolhas=None, lugares=None,
-                           por_cima=(), nos_momentos=None, musica_da_ia="", partes=None):
+                           por_cima=(), nos_momentos=None, musica_da_ia="", partes=None, vidro=False):
         pedidos.append((2, video, nome, vantagem, list(versoes_da_ia), chamada, lugar, miniatura))
         partes_do_completo.append(partes)
         return "", {"versoes": []}
@@ -906,7 +906,7 @@ def test_ia_diz_onde_tem_fala_e_resposta_torta_vira_sem_resposta(monkeypatch):
 
     responde('{"nome": "Copo", "vantagem": "", "falas": [[0.5, 3], [4, 6.5], [9, 8]]}')
     assert edicao_video.textos_das_versoes("v.mp4", "Copo") == {"nome": "Copo", "falas": [(0.5, 3.0), (4.0, 6.5)],
-                                                                 "gancho": ""}
+                                                                 "gancho": "", "manchetes": "vidro"}
     responde('{"nome": "Copo", "falas": []}')
     assert edicao_video.textos_das_versoes("v.mp4", "Copo")["falas"] == []
     responde('{"nome": "Copo", "falas": "o vídeo inteiro"}')
@@ -1358,7 +1358,7 @@ def test_textos_da_tela_pede_so_o_do_video_completo(monkeypatch):
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, timeout=30: 10.0)
     textos = edicao_video.textos_da_tela("v.mp4", "Copo Marca X")
     assert textos == {"nome": "Copo Térmico", "vantagem": "Mantém gelado", "lugar": "meio", "texto_no_video": True,
-                      "parte_com_texto": 0.9, "capa": "Copo sempre gelado", "gancho": ""}
+                      "parte_com_texto": 0.9, "capa": "Copo sempre gelado", "gancho": "", "manchetes": "vidro"}
     assert "Copo Marca X" in pedidos[0] and "versoes" not in pedidos[0] and "textos_do_video" in pedidos[0]
     # O vídeo com texto próprio na tela fica sem lugar para as nossas legendas (P52); os outros, sempre no alto
     # (P220 1), e o lugar único que a IA dava antes da P212 1 só diz se o alto está livre.
@@ -3874,7 +3874,7 @@ def test_o_exemplo_do_editor_2_mostra_as_legendas_da_fala_como_vai_ao_ar(monkeyp
 
     def editar_2_e_versoes(video, foto, destino, nome="", vantagem="", versoes_da_ia=(), chamada="", falas=None,
                            lugar=None, miniatura=True, legendas=(), cor=None, escolhas=None, lugares=None,
-                           por_cima=(), nos_momentos=None, musica_da_ia="", partes=None):
+                           por_cima=(), nos_momentos=None, musica_da_ia="", partes=None, vidro=False):
         recebidas.append(list(legendas))
         return "", {"versoes": []}
 
@@ -4116,7 +4116,7 @@ def test_video_que_vai_ao_ar_leva_a_cor_do_produto_e_o_registro_conta(monkeypatc
 
     def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None, avisos=False, musica=None,
                  capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False, cor=None, escolhas=None,
-                 lugares=None, por_cima=(), nos_momentos=None, segundos=None):
+                 lugares=None, por_cima=(), nos_momentos=None, segundos=None, vidro=False):
         editores.append(cor)
         return "", {"textos": [nome], "legendas": 0}
     monkeypatch.setattr(edicao_video, "editar_2", editar_2)
@@ -4308,7 +4308,7 @@ def test_video_com_a_faixa_que_some_na_foto_guarda_a_cor_em_que_ela_saiu(monkeyp
 
     def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None, avisos=False, musica=None,
                  capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False, cor=None, escolhas=None,
-                 lugares=None, por_cima=(), nos_momentos=None, segundos=None):
+                 lugares=None, por_cima=(), nos_momentos=None, segundos=None, vidro=False):
         editores.append(cor)
         return "", {"textos": [nome], "legendas": 0}
     monkeypatch.setattr(edicao_video, "editar_2", editar_2)
@@ -4484,7 +4484,7 @@ def test_o_que_vai_ao_ar_segue_os_itens_do_painel(monkeypatch, tmp_path):
 
     def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None, avisos=False, musica=None,
                  capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False, cor=None, escolhas=None,
-                 lugares=None, por_cima=(), nos_momentos=None, segundos=None):
+                 lugares=None, por_cima=(), nos_momentos=None, segundos=None, vidro=False):
         recebidos.append({"miniatura": miniatura, "legendas": list(legendas), "escolhas": escolhas})
         return "", {"textos": [nome], "legendas": len(legendas)}
     monkeypatch.setattr(edicao_video, "editar_2", editar_2)
@@ -4523,7 +4523,7 @@ def test_o_editar_refaz_a_edicao_sem_a_ia_mudando_so_a_miniatura_e_a_legenda(mon
 
     def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None, avisos=False, musica=None,
                  capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False, cor=None, escolhas=None,
-                 lugares=None, por_cima=(), nos_momentos=None, segundos=None):
+                 lugares=None, por_cima=(), nos_momentos=None, segundos=None, vidro=False):
         recebidos.append({"nome": nome, "lugar": lugar, "musica": musica, "capa": capa, "miniatura": miniatura,
                           "outras": list(outras_fotos), "legendas": [legenda[:3] for legenda in legendas],
                           "rotulo": rotulo_de_ia, "cor": cor, "escolhas": escolhas})
@@ -4654,15 +4654,16 @@ def test_a_ia_recebe_os_momentos_e_os_textos_ficam_sempre_no_alto(monkeypatch):
         pedidos.append(prompt)
         return ('{"nome": "Copo Térmico", "vantagem": "Mantém gelado", "chamada": "Toque aqui embaixo", '
                 '"gancho": "Ninguém acredita que fica gelado", "lugares": ["esquerda", "alto_esquerda"], '
-                '"lugares_nos_momentos": [["meio"], ["alto_esquerda", "direita"]]}')
+                '"lugares_nos_momentos": [["meio"], ["alto_esquerda"], ["alto_esquerda", "direita"]]}')
 
     monkeypatch.setattr(api_gemini, "analisar_video_gemini", analisar)
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, *a, **k: 12.0)
     textos = edicao_video.textos_da_tela("v.mp4", "Copo Térmico Inox 500 ml")
-    # Os momentos são os da frase do começo e da chamada, com a parte do meio vazia (P343 2).
-    assert "nestes momentos do vídeo" in pedidos[0] and "de 0,3 s a 3,3 s" in pedidos[0]
-    assert "de 8,3 s a 11,3 s" in pedidos[0] and "de 4,3 s a 7,3 s" not in pedidos[0]
-    assert textos["lugares_nos_momentos"] == [[0.3, 3.3, ["meio"]], [8.3, 11.3, ["alto_esquerda", "direita"]]]
+    # Os momentos são os da frase do começo, da vantagem no meio (P442 1) e da chamada.
+    assert "nestes momentos do vídeo" in pedidos[0] and "o 1º (a frase do começo) de 0,3 s a 3,3 s" in pedidos[0]
+    assert "o 2º (a vantagem) de 4,3 s a 7,3 s" in pedidos[0] and "o 3º (a chamada) de 8,3 s a 11,3 s" in pedidos[0]
+    assert textos["lugares_nos_momentos"] == [[0.3, 3.3, ["meio"]], [4.3, 7.3, ["alto_esquerda"]],
+                                              [8.3, 11.3, ["alto_esquerda", "direita"]]]
     assert "lugares_nos_momentos" in edicao_video.TEXTOS_GUARDADOS
     guardado = edicao_video._textos_guardados(edicao_video.textos_para_guardar(textos))
     assert guardado["lugares_nos_momentos"] == textos["lugares_nos_momentos"]
@@ -4674,9 +4675,11 @@ def test_a_ia_recebe_os_momentos_e_os_textos_ficam_sempre_no_alto(monkeypatch):
         [(comeco, caixa), (meio, caixa), (fim, edicao_video.FUNDO_DA_CHAMADA)],
         edicao_video.lugar_dos_textos(textos), 12.0, lugares=edicao_video.lugares_dos_textos(textos),
         nos_momentos=edicao_video.lugares_nos_momentos(textos))
-    # No começo, o alto está ocupado pelo produto (só o meio livre), e a frase não entra; a chamada fica no alto.
-    assert postos == ["Toque aqui embaixo"]
-    assert [(round(inicio, 1), round(fim, 1)) for _imagem, inicio, fim, _x, _y in letreiros] == [(8.3, 11.3)]
+    # No começo, o alto está ocupado pelo produto (só o meio livre), e a frase não entra; a vantagem e a chamada
+    # ficam no alto.
+    assert postos == ["Mantém gelado", "Toque aqui embaixo"]
+    assert [(round(inicio, 1), round(fim, 1)) for _imagem, inicio, fim, _x, _y in letreiros] == [
+        (4.3, 7.3), (8.3, 11.3)]
 
 
 def test_a_frase_do_comeco_na_formula_so_na_vez_dela_e_a_de_hoje_fica_como_esta():
@@ -4759,7 +4762,8 @@ def test_a_frase_do_comeco_entra_no_lugar_do_nome_e_da_vantagem():
     assert edicao_video._com_o_gancho({"nome": "Copo"}, {"nome": "Copo"}) == {"nome": "Copo", "gancho": ""}
     assert edicao_video._com_o_gancho(None, {}) == {}
     assert "gancho" in edicao_video.TEXTOS_GUARDADOS
-    # Na tela: a frase no começo, o meio vazio e a chamada no fim; sem a frase, o nome no começo.
+    # Na tela, nos rascunhos de antes da P442 1 (sem a marca das manchetes no vidro): a frase no começo, o meio vazio
+    # e a chamada no fim; sem a frase, o nome no começo.
     textos = {"gancho": "Todo mundo pergunta onde comprei", "nome": "Copo Térmico", "vantagem": "Gelado o dia todo",
               "chamada": "Toque aqui embaixo"}
     assert edicao_video.partes_na_tela(textos) == ("Todo mundo pergunta onde comprei", None, "Toque aqui embaixo")
@@ -4768,8 +4772,9 @@ def test_a_frase_do_comeco_entra_no_lugar_do_nome_e_da_vantagem():
     # O rascunho de antes da frase (o Editar ✏️) continua com o nome, a vantagem e a chamada, como saiu.
     antigo = {chave: valor for chave, valor in textos.items() if chave != "gancho"}
     assert edicao_video.partes_na_tela(antigo) == ("Copo Térmico", "Gelado o dia todo", "Toque aqui embaixo")
-    # Os momentos: a frase de 0,3 s a 3,3 s e a chamada de 8,3 s a 11,3 s, no tempo de antes; o meio sem texto.
-    assert edicao_video.momentos_dos_textos(12.0) == [(0.3, 3.3), (8.3, 11.3)]
+    # Os momentos deles: a frase de 0,3 s a 3,3 s e a chamada de 8,3 s a 11,3 s, no tempo de antes; o meio sem
+    # texto. O pedido à IA, desde a P442 1, leva os 3 momentos (a vantagem no meio).
+    assert edicao_video.momentos_dos_textos(12.0) == [(0.3, 3.3), (4.3, 7.3), (8.3, 11.3)]
     assert edicao_video.momentos_dos_textos(12.0, textos) == [(0.3, 3.3), (8.3, 11.3)]
     assert edicao_video.momentos_dos_textos(12.0, antigo) == [(0.3, 3.3), (4.3, 7.3), (8.3, 11.3)]
     caixa = edicao_video.FUNDO_DOS_TEXTOS
@@ -4782,6 +4787,86 @@ def test_a_frase_do_comeco_entra_no_lugar_do_nome_e_da_vantagem():
     # A 2ª pergunta do alto confere os 2 momentos, cada um com o retângulo do texto dele.
     assert len(edicao_video.caixas_do_alto(textos)) == 2
     assert len(edicao_video.caixas_do_alto(antigo)) == 3
+
+
+def test_as_manchetes_vao_no_vidro_com_a_vantagem_no_meio():
+    # Escolha do Rafael (21/12/2026, P439, P441 e P442 1): a frase do começo e a vantagem, no meio do vídeo, vão no
+    # vidro escuro, com as palavras distribuídas como na caixa de antes (duas linhas parecidas, do mesmo tamanho); a
+    # chamada continua na caixa vermelha. Os rascunhos de antes, no Editar ✏️, ficam como saíram.
+    from PIL import Image
+    textos = {"gancho": "O fim do calor nas pernas", "nome": "Bermuda", "vantagem": "Tecido de seda gelada que refresca",
+              "chamada": "Toque no produto e garanta o seu", "manchetes": "vidro"}
+    assert edicao_video.manchetes_no_vidro(textos) and "manchetes" in edicao_video.TEXTOS_GUARDADOS
+    assert edicao_video.partes_na_tela(textos) == ("O fim do calor nas pernas", "Tecido de seda gelada que refresca",
+                                                   "Toque no produto e garanta o seu")
+    assert edicao_video.momentos_dos_textos(12.0, textos) == [(0.3, 3.3), (4.3, 7.3), (8.3, 11.3)]
+    # Sem a vantagem, o meio fica vazio e a chamada continua no fim.
+    sem_vantagem = dict(textos, vantagem="")
+    assert edicao_video.partes_na_tela(sem_vantagem)[1] is None
+    assert edicao_video.momentos_dos_textos(12.0, sem_vantagem) == [(0.3, 3.3), (8.3, 11.3)]
+    # As linhas como na caixa de antes: "O fim do calor / nas pernas", nunca a 1ª acabando numa palavra de ligação.
+    medir = len
+    assert edicao_video._linhas_da_manchete("O fim do calor nas pernas".split(), medir, 14, 2) == [
+        "O fim do calor", "nas pernas"]
+    assert edicao_video._linhas_da_manchete("Fica gelado".split(), medir, 14, 2) == ["Fica gelado"]
+    assert edicao_video._linhas_da_manchete("Um texto grande demais para duas".split(), medir, 8, 2) is None
+    assert edicao_video._linhas_da_manchete("Um texto grande demais para três".split(), medir, 16, 3) == [
+        "Um texto grande", "demais para três"]
+    assert edicao_video._linhas_da_manchete("Um texto grande demais para três".split(), medir, 13, 3) == [
+        "Um texto", "grande demais", "para três"]
+    # O vidro: a caixa meio transparente, com as letras brancas, no lugar da caixa de antes (a sombra na folga do PNG).
+    imagem, x, y = edicao_video._letreiro_no_lugar("O fim do calor nas pernas", edicao_video.VIDRO, "alto")
+    antes, x_antes, y_antes = edicao_video._letreiro_no_lugar("O fim do calor nas pernas",
+                                                              edicao_video.FUNDO_DOS_TEXTOS, "alto")
+    margem = edicao_video.MARGEM_DO_VIDRO
+    assert (x + margem, y + margem) == (x_antes, y_antes)
+    vidro = Image.open(io.BytesIO(imagem)).convert("RGBA")
+    largura, altura = vidro.size
+    meio_da_caixa = vidro.getpixel((margem + 6, altura // 2))
+    assert 100 <= meio_da_caixa[3] <= 200 and max(meio_da_caixa[:3]) < 40
+    assert vidro.getpixel((0, 0))[3] < 20
+    claros = sum(1 for px in vidro.getdata() if px[3] > 200 and min(px[:3]) > 230)
+    assert claros > 500
+    # Com a miniatura à esquerda, a caixa vai ao alto da direita, terminando onde a de antes terminaria.
+    imagem, x, _y = edicao_video._letreiro_no_lugar("O fim do calor nas pernas", edicao_video.VIDRO, "alto",
+                                                    edicao_video.MINIATURA_A_ESQUERDA)
+    assert x + edicao_video._medidas_do_png(imagem)[0] - margem == edicao_video.TELA[0] - 68
+    # Os retângulos da 2ª pergunta do alto são os do vidro, um por texto; os rascunhos de antes, os da caixa.
+    assert len(edicao_video.caixas_do_alto(textos)) == 3
+    assert len(edicao_video.caixas_do_alto(sem_vantagem)) == 2
+    antigo = {chave: valor for chave, valor in textos.items() if chave != "manchetes"}
+    assert edicao_video.partes_na_tela(antigo)[1] is None and len(edicao_video.caixas_do_alto(antigo)) == 2
+
+
+def test_o_editor_2_poe_a_frase_e_a_vantagem_no_vidro_e_a_chamada_na_caixa_vermelha(monkeypatch, tmp_path):
+    # P442 1: no Editor 2 com vidro=True, as duas manchetes saem no vidro (o fundo escuro meio transparente) e a
+    # chamada, vermelha; sem ele, as caixas de antes.
+    from PIL import Image
+    monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, timeout=30: 12.0)
+    monkeypatch.setattr(edicao_video, "editar", lambda *a, **k: "")
+    fundos = []
+
+    def com_cortes_e_ritmo(video, trechos, destino, letreiros=(), espera=300):
+        for imagem, *_ in letreiros:
+            quadros = Image.open(io.BytesIO(imagem))
+            quadros.seek(getattr(quadros, "n_frames", 1) // 2)
+            caixa = quadros.convert("RGBA")
+            # Um ponto da caixa antes das letras, que ficam no meio dela.
+            fundos.append(caixa.getpixel((int(caixa.width * 0.1), caixa.height // 2)))
+        return ""
+    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo", com_cortes_e_ritmo)
+    for vidro in (True, False):
+        fundos.clear()
+        motivo, resumo = edicao_video.editar_2("v.mp4", b"foto", str(tmp_path / "r.mp4"), "O fim do calor nas pernas",
+                                               "Tecido de seda gelada", "Garanta o seu aqui", lugar="alto",
+                                               vidro=vidro)
+        assert motivo == "" and len(resumo["textos"]) == 3 and len(fundos) == 3
+        frase, vantagem, chamada = fundos
+        assert chamada[0] > chamada[1] + 80 and chamada[3] >= 190
+        if vidro:
+            assert all(max(cor[:3]) < 40 and 100 <= cor[3] <= 200 for cor in (frase, vantagem))
+        else:
+            assert all(cor[3] >= 190 for cor in (frase, vantagem))
 
 
 def test_o_que_vai_ao_ar_abre_com_a_frase_do_comeco_e_o_registro_conta(monkeypatch, tmp_path):
@@ -5177,7 +5262,7 @@ def test_no_outro_canto_os_textos_do_alto_trocam_de_lado_e_o_editar_guarda_o_can
 
     def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None, avisos=False, musica=None,
                  capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False, cor=None, escolhas=None,
-                 lugares=None, por_cima=(), nos_momentos=None, segundos=None):
+                 lugares=None, por_cima=(), nos_momentos=None, segundos=None, vidro=False):
         recebidos.append({"lugar": lugar, "lugares": lugares, "por_cima": list(por_cima), "miniatura": miniatura,
                           "lado": escolhas["miniatura"]})
         return "", {"textos": [nome], "legendas": 0}
