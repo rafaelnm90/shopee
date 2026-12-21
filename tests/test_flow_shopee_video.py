@@ -2484,6 +2484,30 @@ def test_amostra_da_propaganda_com_personagem_comeca_pela_imagem_dele_e_vai_so_a
     assert atual["estado"] == "enviado" and flow.producao() == {}
 
 
+def test_amostra_da_propaganda_com_a_pessoa_sorteada_vai_so_ao_privado(celular, monkeypatch, tmp_path):
+    # P433 1: a amostra da propaganda com uma pessoa nova, sorteada, como o robô faz desde então, sem as fotos
+    # aprovadas dos personagens (nenhuma aqui); só no privado, e a legenda diz quem foi sorteada.
+    escolhas = _escolha_da_propaganda(monkeypatch)
+    escolha = '{"personagem": "pessoa_sorteada", "acao": "holding the lamp", "cena": "in a cozy living room"}'
+    _ia_da_imagem(monkeypatch, [escolha, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
+    galeria = _galeria(monkeypatch)
+    _duracoes(monkeypatch, celular, estendida=8)
+    monkeypatch.setattr(flow.videos, "palavras_faladas", lambda caminho: FALA_DO_LOCUTOR_OUVIDA)
+    monkeypatch.setattr(flow, "sortear_a_pessoa", lambda aleatorio=None: dict(PESSOA_DO_TESTE))
+    assert flow.main(["amostra", "--tv", "--pessoa"]) == 0
+    assert escolhas == [([], True, False, True)]
+    assert celular.fotos_das_imagens == [True] and celular.geracoes == 1
+    assert galeria[0].endswith("amostra_referencia.jpg") and galeria[-1].endswith("amostra_imagem.jpg")
+    (_caminho, legenda), = celular.mandados
+    for trecho in ("com cara de propaganda de TV com uma pessoa nova, sorteada (P433 1)",
+                   f"👤 Pessoa sorteada: {PESSOA_DO_TESTE['descricao']}", "é a amostra da pessoa sorteada"):
+        assert trecho in legenda, trecho
+    atual = flow.amostra_guardada()
+    assert (atual["personagem"], atual["imagem"]["estado"]) == (flow.PESSOA_SORTEADA, "feita")
+    # A pessoa e o personagem fixo não vão juntos na mesma amostra.
+    assert flow.main(["amostra", "--tv", "--pessoa", "--personagem"]) == 2
+
+
 def test_amostra_da_propaganda_com_personagem_pede_a_fala_curta_que_cabe_nos_8_s(celular, monkeypatch, tmp_path):
     # Escolha do Rafael (21/11, P275 1): na amostra nº 9, a fala do locutor (14 palavras) ocupou 7,6 s dos 7,9 s e saiu
     # embolada e cortada no fim. A próxima amostra com personagem pede até 10 palavras, com calma, até por volta dos
@@ -3393,7 +3417,9 @@ def test_producao_da_propaganda_so_com_o_produto_gera_uma_vez_pela_foto_e_fica_i
 def test_producao_da_propaganda_com_personagem_sai_da_imagem_dele_com_a_fala_curta(celular, monkeypatch, tmp_path):
     # Escolha do Rafael (22/11, P278 1, depois da amostra nº 11): na propaganda do robô, a IA escolhe pelo produto se
     # o comercial mostra um dos personagens; com ele, o vídeo sai da imagem dele com o produto, no quadro de um
-    # comercial, e o pedido escrito pela imagem é o da propaganda, com o personagem sem falar e o locutor curto.
+    # comercial, e o pedido escrito pela imagem é o da propaganda, com o personagem sem falar e o locutor curto. Desde
+    # a P433 1, a produção sorteia uma pessoa nova (o teste abaixo); o caminho do personagem fixo segue sem ela.
+    monkeypatch.setattr(flow, "PESSOA_NOVA_NA_PRODUCAO", False)
     _aprovadas(tmp_path, "vovo")
     pedidos = _ia_da_imagem(monkeypatch, [ESCOLHA_DA_VOVO, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
     galeria = _galeria(monkeypatch)
@@ -3423,6 +3449,66 @@ def test_producao_da_propaganda_com_personagem_sai_da_imagem_dele_com_a_fala_cur
     pronto = flow.video_pronto()
     assert pronto["silencio"]["motivo"] == flow.PROPAGANDA_INTEIRA
     assert "👤 Personagem: Vovó" in flow.legenda_da_producao(pronto)
+
+
+PESSOA_DO_TESTE = {"sexo": "mulher", "idade": "de uns 45 anos", "corpo": "gorda", "pele": "de pele negra",
+                   "cabelo": "de cabelo preto cacheado", "aparencia": "de aparência comum, de gente do dia a dia",
+                   "jeito": "alegre",
+                   "descricao": "mulher de uns 45 anos, gorda, de pele negra, de cabelo preto cacheado, de aparência "
+                                "comum, de gente do dia a dia, de jeito alegre",
+                   "ingles": "a 45-year-old Brazilian woman with dark brown skin, curly black hair, a plus-size, "
+                             "overweight body, an ordinary everyday look (not a model) and a cheerful smile"}
+
+
+def test_producao_da_propaganda_sorteia_uma_pessoa_nova_pela_descricao(celular, monkeypatch, tmp_path):
+    # Escolha do Rafael (20/12, P433 1): na propaganda do robô, a pessoa de cada vídeo é nova, sorteada pelo servidor,
+    # sem as fotos aprovadas dos personagens (nenhuma aqui): a imagem sai da foto do anúncio (a única referência do
+    # modo Imagem) e da descrição dela, a conferência olha o produto e se a pessoa combina com a sorteada, e o pedido
+    # do vídeo fala da pessoa da imagem.
+    escolha = '{"personagem": "pessoa_sorteada", "acao": "holding the lamp", "cena": "in a cozy living room"}'
+    pedidos = _ia_da_imagem(monkeypatch, [escolha, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
+    galeria = _galeria(monkeypatch)
+    monkeypatch.setattr(flow.videos, "duracao", lambda caminho, timeout=30: 8.0)
+    monkeypatch.setattr(flow, "sortear_a_pessoa", lambda aleatorio=None: dict(PESSOA_DO_TESTE))
+    flow.guardar(vez_do_pedido=flow.PEDIDO_DE_HOJE)
+    atual = flow.comecar_producao("2026-11-22", _escolhido_da_propaganda(), 1)
+    assert flow.producao_no_celular(celular, atual) is True
+    na_escolha, na_conferencia, pela_imagem = pedidos
+    assert PESSOA_DO_TESTE["descricao"] in na_escolha[0] and flow.TRECHO_DO_SO_O_PRODUTO in na_escolha[0]
+    # A conferência vê só a imagem feita e a foto do anúncio, com a pessoa pedida no texto.
+    assert f"A pessoa pedida: {PESSOA_DO_TESTE['descricao']}." in na_conferencia[0] and na_conferencia[1] == 2
+    assert f"a pessoa da imagem ({PESSOA_DO_TESTE['descricao']})" in pela_imagem[0]
+    assert celular.textos_das_imagens == [flow.PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA.format(
+        pessoa=PESSOA_DO_TESTE["ingles"], acao="holding the lamp", cena="in a cozy living room")]
+    # A referência na galeria é a própria foto do anúncio, sem a foto de um personagem ao lado.
+    referencia = next(foto for foto in galeria if foto.endswith("producao_2026-11-22_referencia.jpg"))
+    with open(atual["foto"], "rb") as arquivo:
+        assert open(referencia, "rb").read() == flow.jpeg_sem_metadados(arquivo.read())
+    assert galeria[-1].endswith("producao_2026-11-22_imagem.jpg")
+    atual = flow.producao()
+    assert (atual["personagem"], atual["imagem"]["estado"], atual["imagem"]["pessoa"]) == (
+        flow.PESSOA_SORTEADA, "feita", PESSOA_DO_TESTE["descricao"])
+    monkeypatch.setattr(flow.videos, "palavras_faladas", lambda caminho: FALA_DO_LOCUTOR_OUVIDA)
+    assert flow.conferir_a_producao() == "pronto"
+    assert f"👤 Pessoa sorteada: {PESSOA_DO_TESTE['descricao']}" in flow.legenda_da_producao(flow.video_pronto())
+
+
+def test_pessoa_sorteada_de_todo_tipo_com_o_grisalho_so_depois_dos_45():
+    # P433 1: de todo tipo de gente, homem e mulher, de todas as idades, corpos e peles; o grisalho só a partir de
+    # IDADE_DO_GRISALHO, e a cabeça raspada sem a cor do cabelo.
+    import random
+    sorte = random.Random(7)
+    pessoas = [flow.sortear_a_pessoa(sorte) for _ in range(600)]
+    assert {p["sexo"] for p in pessoas} == {"homem", "mulher"}
+    assert {p["idade"] for p in pessoas} == {idade for idade, _anos in flow.IDADES}
+    assert {p["pele"] for p in pessoas} == {pele for pele, _ingles in flow.PELES}
+    assert {p["corpo"] for p in pessoas if p["sexo"] == "mulher"} == {corpo[1] for corpo in flow.CORPOS}
+    anos = dict(flow.IDADES)
+    assert all(anos[p["idade"]] >= flow.IDADE_DO_GRISALHO for p in pessoas if "grisalho" in p["cabelo"])
+    assert any("grisalho" in p["cabelo"] for p in pessoas)
+    raspadas = [p for p in pessoas if p["cabelo"] == flow.RASPADA[0]]
+    assert raspadas and all(flow.RASPADA[1] in p["ingles"] for p in raspadas)
+    assert all(p["descricao"].startswith(p["sexo"]) and p["ingles"].startswith("a ") for p in pessoas)
 
 
 def test_so_o_produto_na_escolha_do_personagem_vale_so_na_propaganda_do_robo(monkeypatch):
