@@ -1,0 +1,176 @@
+"""
+A skill em todas as edições (P434 1): o vídeo do modo assistente e do grupo dos amigos espera a edição do Claude e vai
+com a edição normal quando o Claude não pode editar a tempo (espera_do_claude e o tipo VIDEO_DA_FONTE do
+edicao_claude).
+"""
+import os
+from datetime import datetime, timedelta
+
+import pytest
+
+import db
+import edicao_claude
+import espera_do_claude as espera
+from conftest import rodar
+from fuso import fuso_horario
+
+T0 = datetime(2026, 12, 21, 10, 0, tzinfo=fuso_horario)
+
+
+@pytest.fixture
+def caminho(bm, monkeypatch, tmp_path):
+    """O banco com as tabelas, as pastas no tmp, a chamada do Claude sem a rede e a chave da chamada presente."""
+    monkeypatch.setattr(edicao_claude, "PASTA", str(tmp_path / "para_o_claude"))
+    monkeypatch.setattr(edicao_claude, "PASTA_DOS_EDITADOS", str(tmp_path / "editados"))
+    monkeypatch.setattr(espera, "PASTA", str(tmp_path / "esperando"))
+    chamadas = []
+    monkeypatch.setattr(edicao_claude, "chamar_o_claude", lambda **kw: chamadas.append(kw) or True)
+    monkeypatch.setattr(edicao_claude, "_chave_da_chamada", lambda: "x")
+    return tmp_path
+
+
+def _arquivo(caminho, nome, conteudo=b"video"):
+    destino = os.path.join(str(caminho), nome)
+    with open(destino, "wb") as arquivo:
+        arquivo.write(conteudo)
+    return destino
+
+
+def _editado(ident, conteudo=b"corpo do Claude"):
+    os.makedirs(edicao_claude.PASTA_DOS_EDITADOS, exist_ok=True)
+    with open(os.path.join(edicao_claude.PASTA_DOS_EDITADOS, f"{ident}.mp4"), "wb") as arquivo:
+        arquivo.write(conteudo)
+
+
+def test_o_video_da_fonte_espera_o_claude_so_enquanto_ele_pode_editar(caminho):
+    bruto = _arquivo(caminho, "bruto.mp4")
+    assert edicao_claude.guardar("fonte_a", edicao_claude.VIDEO_DA_FONTE, bruto, b"foto", agora=T0)
+    # Sem o Claude abrir o pacote em 30 min, vai a edição normal.
+    assert edicao_claude.vez("fonte_a", T0 + timedelta(minutes=29)) == edicao_claude.ESPERANDO
+    assert edicao_claude.vez("fonte_a", T0 + timedelta(minutes=31)) == edicao_claude.PASSOU_DO_PRAZO
+    # Aberto aos 10 min, espera até 2 h depois de aberto.
+    numero = "20261221-100500"
+    dados = edicao_claude._ler_dados(edicao_claude._pasta("fonte_a"))
+    edicao_claude._gravar_dados(edicao_claude._pasta("fonte_a"), dict(dados, exportacoes=[numero]))
+    assert edicao_claude.comecar(numero, T0 + timedelta(minutes=10)) == 1
+    assert edicao_claude.vez("fonte_a", T0 + timedelta(hours=1)) == edicao_claude.ESPERANDO
+    assert edicao_claude.vez("fonte_a", T0 + timedelta(hours=2, minutes=11)) == edicao_claude.PASSOU_DO_PRAZO
+    # Com o editado, vai o do Claude.
+    _editado("fonte_a")
+    assert edicao_claude.vez("fonte_a", T0 + timedelta(hours=3)) == edicao_claude.EDITADO
+    # O vídeo de IA do robô continua com as 24 h (P422 1).
+    assert edicao_claude.guardar("ia_b", edicao_claude.VIDEO_DE_IA, bruto, agora=T0)
+    assert edicao_claude.vez("ia_b", T0 + timedelta(hours=23)) == edicao_claude.ESPERANDO
+
+
+def test_o_porque_do_claude_sem_o_editado_manda_a_edicao_normal(caminho):
+    bruto = _arquivo(caminho, "bruto.mp4")
+    assert edicao_claude.guardar("fonte_c", edicao_claude.VIDEO_DA_FONTE, bruto, agora=T0)
+    dados = edicao_claude._ler_dados(edicao_claude._pasta("fonte_c"))
+    edicao_claude._gravar_dados(edicao_claude._pasta("fonte_c"), dict(dados, nao_deu="vídeo sem o produto"))
+    assert edicao_claude.vez("fonte_c", T0 + timedelta(minutes=1)) == edicao_claude.PASSOU_DO_PRAZO
+
+
+def test_sem_a_chave_da_chamada_o_video_nao_espera(caminho, monkeypatch):
+    assert espera.pode_esperar()
+    monkeypatch.setattr(edicao_claude, "_chave_da_chamada", lambda: "")
+    assert not espera.pode_esperar()
+    monkeypatch.setattr(edicao_claude, "_chave_da_chamada", lambda: "x")
+    monkeypatch.setattr(edicao_claude, "TODAS_AS_EDICOES", False)
+    assert not espera.pode_esperar()
+
+
+ENVIO = {"tipo": espera.DO_RAFAEL, "video_id": "viral:9", "passos": "passos", "registro": {"item": "11"},
+         "refazer": {"textos": {"gancho": "Achei na Shopee"}, "musica": "musica_1", "escolhas": {}}}
+
+
+def _esperando(caminho):
+    bruto, normal = _arquivo(caminho, "original.mp4"), _arquivo(caminho, "normal.mp4", b"edicao normal")
+    assert espera.esperar(dict(ENVIO), bruto, normal, b"foto", {"nome": "Garrafa", "narracao": ""}, agora=T0)
+    return espera.ident_do("viral:9")
+
+
+def _entregas(monkeypatch):
+    import assistente_shopee_video as assistente
+    entregues = []
+
+    async def entregar(bot, admin_id, envio, arquivo, agora=None):
+        with open(arquivo, "rb") as conteudo:
+            entregues.append((envio["video_id"], conteudo.read()))
+
+    monkeypatch.setattr(assistente, "entregar_o_envio", entregar)
+    return entregues
+
+
+def test_o_envio_vai_com_a_edicao_do_claude_por_baixo_da_capa_e_da_seta(caminho, monkeypatch):
+    import edicao_video
+    ident = _esperando(caminho)
+    assert ident in espera.ler() and edicao_claude.guardado(ident)
+    assert edicao_claude._ler_dados(edicao_claude._pasta(ident))["quem"] == espera.DO_RAFAEL
+    entregues, refeitos = _entregas(monkeypatch), []
+
+    def refazer(video, foto, destino, guardado, **kw):
+        refeitos.append((open(video, "rb").read(), foto, guardado))
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"com o Claude")
+        return "", "como"
+
+    monkeypatch.setattr(edicao_video, "refazer_para_postar", refazer)
+    # No prazo, sem o editado, nada sai.
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=5))) == {}
+    assert entregues == []
+    _editado(ident)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=20))) == {espera.COM_O_CLAUDE: 1}
+    assert entregues == [("viral:9", b"com o Claude")]
+    # A capa, a seta e a chamada da edição normal vão por cima do corpo do Claude, sem a música da edição normal.
+    corpo, foto, guardado = refeitos[0]
+    assert corpo == b"corpo do Claude" and foto == b"foto"
+    assert guardado["da_skill"] is True and guardado["musica"] == "" and guardado["textos"]["gancho"]
+    # Mandado, o envio sai do banco, do disco e do caminho do Claude.
+    assert espera.ler() == {} and not os.path.exists(os.path.join(espera.PASTA, ident))
+    assert not edicao_claude.guardado(ident) and not edicao_claude.editado(ident)
+
+
+def test_sem_o_claude_a_tempo_vai_a_edicao_normal(caminho, monkeypatch):
+    ident = _esperando(caminho)
+    entregues = _entregas(monkeypatch)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=31))) == {espera.COM_A_NORMAL: 1}
+    assert entregues == [("viral:9", b"edicao normal")]
+    assert espera.ler() == {} and not edicao_claude.guardado(ident)
+
+
+def test_o_editado_que_nao_sai_com_a_capa_vai_com_a_edicao_normal(caminho, monkeypatch):
+    import edicao_video
+    ident = _esperando(caminho)
+    entregues = _entregas(monkeypatch)
+    monkeypatch.setattr(edicao_video, "refazer_para_postar", lambda *a, **k: ("o vídeo não abriu", ""))
+    _editado(ident)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=10))) == {espera.COM_A_NORMAL: 1}
+    assert entregues == [("viral:9", b"edicao normal")]
+
+
+def test_o_envio_que_falha_tenta_de_novo_e_desiste_na_terceira(caminho, monkeypatch):
+    import assistente_shopee_video as assistente
+    _esperando(caminho)
+
+    async def falha(bot, admin_id, envio, arquivo, agora=None):
+        raise RuntimeError("telegram fora")
+
+    monkeypatch.setattr(assistente, "entregar_o_envio", falha)
+    depois = T0 + timedelta(minutes=40)
+    assert rodar(espera.tarefa(depois)) == {espera.NAO_SAIU: 1}
+    assert list(espera.ler().values())[0]["falhas"] == 1
+    rodar(espera.tarefa(depois))
+    rodar(espera.tarefa(depois))
+    assert espera.ler() == {}
+
+
+def test_o_envio_esquecido_vai_com_a_edicao_normal_depois_de_6_h(caminho, monkeypatch):
+    ident = _esperando(caminho)
+    entregues = _entregas(monkeypatch)
+    # O Claude abriu o pacote e não terminou; a espera do envio tem o limite dela.
+    db.atualizar_config(espera.CHAVE, lambda valor: valor[ident].update(
+        criado_em=(T0 - timedelta(hours=7)).isoformat()))
+    monkeypatch.setattr(edicao_claude, "vez", lambda ident, agora=None: edicao_claude.ESPERANDO)
+    assert rodar(espera.tarefa(T0)) == {espera.COM_A_NORMAL: 1}
+    assert entregues == [("viral:9", b"edicao normal")]

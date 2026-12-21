@@ -73,6 +73,7 @@ import painel_admins  # Administradores dos grupos e canais (Opções do Servido
 import registro_privado  # a receita da chave, também a da senha da cópia do backup
 import painel_ia  # IA: o link da conversa com o Claude (Opções do Servidor)
 import editor_pelo_bot  # o vídeo solto no privado e no grupo dos amigos, editado pelo Claude (P428 1 e P429 3)
+import espera_do_claude  # o vídeo do assistente e do grupo dos amigos esperando a edição do Claude (P434 1)
 import pool_contas  # contas dos userbots (quem espelha, quem reposta)
 import blacklist_captura  # de quem os userbots nunca capturam
 import repetidos_publico  # vídeo que já foi ao Grupo Público não vai de novo
@@ -590,6 +591,7 @@ painel_ia.configurar_dependencias(bot, ADMIN_ID)
 # Por último: o vídeo solto no privado vai ao editor pelo bot só se nenhum fluxo acima o espera (P428 1).
 dp.include_router(editor_pelo_bot.roteador())
 editor_pelo_bot.configurar_dependencias(bot, scheduler, ADMIN_ID)
+espera_do_claude.configurar_dependencias(bot, scheduler, ADMIN_ID)
 
 # --- Teclados ---
 # O padrão (montar_teclado) e os teclados que vários painéis usam iguais

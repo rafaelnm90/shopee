@@ -1962,3 +1962,108 @@ def test_o_produto_da_api_pede_a_parte_do_vendedor(monkeypatch):
                                   "ratingStar": "4.85"}])
     produto = rodar(asv._consultar_produto("11", "25"))
     assert (produto["vendas"], produto["nota"]) == (1520, 4.85)
+
+
+# --- A espera da edição do Claude (P434 1) ---
+
+def _que_espera(monkeypatch, esperados):
+    """
+    A edição normal guarda o que a edição do Claude precisa (o refazer e a frase do começo) e a espera aceita o vídeo;
+    a espera de verdade tem os testes dela (test_espera_do_claude.py). esperados recebe (envio, bruto, conteúdo da
+    edição normal, foto, dados) de cada vídeo que ficou esperando.
+    """
+    def editar_para_postar(video, foto, destino, produto="", avisos=False, **opcoes):
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"editado com " + foto)
+        anotar = opcoes.get("anotar")
+        if anotar is not None:
+            anotar["refazer"] = {"textos": {"gancho": "Achei na Shopee"}}
+            anotar["abertura"] = "formula"
+        return "", edicao_video.COM_LEGENDAS, ""
+
+    def esperar(envio, bruto, normal, foto=None, dados=None, agora=None):
+        with open(normal, "rb") as arquivo:
+            esperados.append((envio, bruto, arquivo.read(), foto, dados))
+        return True
+
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar_para_postar)
+    monkeypatch.setattr(asv.espera, "pode_esperar", lambda: True)
+    monkeypatch.setattr(asv.espera, "esperar", esperar)
+
+
+def test_o_video_do_rafael_espera_a_edicao_do_claude_e_nao_sai_na_hora(monkeypatch):
+    # Escolha do Rafael (20/12/2026, P434 1): a edição com a skill em todos os vídeos. O do assistente fica com o
+    # Claude, com a edição normal de reserva, e só sai pela tarefa do espera_do_claude.
+    conteudos, ias, esperados = [], [], []
+    bot = _com_edicao(monkeypatch, conteudos, ias)
+    _que_espera(monkeypatch, esperados)
+    _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"),
+          ("velho", LEGENDA.replace("/abc", "/def"), "archive/velho.mp4", "2026-10-01 10:00"))
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == asv.ESPERANDO_O_CLAUDE
+    assert conteudos == [] and bot.mensagens == []
+    envio, bruto, normal, foto, dados = esperados[0]
+    assert envio["tipo"] == asv.espera.DO_RAFAEL and envio["video_id"] == "novo"
+    assert "Postagem pronta" in envio["passos"] and envio["refazer"] == {"textos": {"gancho": "Achei na Shopee"}}
+    assert bruto == "archive/novo.mp4" and normal == b"editado com foto" and foto == b"foto"
+    assert dados["frase_do_comeco"] == "Achei na Shopee" and dados["abertura"] == "formula" and dados["nome"]
+    assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = 'novo'") == (asv.STATUS_ESPERANDO,)
+    assert consultar("SELECT resultado, ok FROM registro_processos WHERE processo = 'assistente: envio'") == (
+        asv.ESPERANDO_O_CLAUDE, 1)
+    # O vídeo que espera não volta à fonte: o próximo horário pega o seguinte.
+    assert asv.proximo_video()["id"] == "velho"
+
+
+def test_sem_a_espera_o_video_do_rafael_sai_na_hora_como_antes(monkeypatch):
+    # Sem o Claude (a chave da chamada ou a espera desligada), o vídeo vai na hora com a edição normal, como antes da
+    # P434 1.
+    conteudos, ias, esperados = [], [], []
+    bot = _com_edicao(monkeypatch, conteudos, ias)
+    _que_espera(monkeypatch, esperados)
+    monkeypatch.setattr(asv.espera, "pode_esperar", lambda: False)
+    _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"))
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
+    assert conteudos == [b"editado com foto"] and esperados == []
+    assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = 'novo'") == ("enviado",)
+
+
+def test_o_video_do_amigo_espera_o_claude_e_o_grupo_e_avisado_em_resposta_ao_pedido(monkeypatch):
+    # P434 1 com a P429 3: no grupo dos amigos, o vídeo também espera a edição do Claude. Quem pediu é avisado em
+    # resposta ao pedido, o vídeo chega depois, e a narração fica de fora (P355 1).
+    import db
+    import postador_shopee_video as ps
+    _preparar_do_amigo(monkeypatch)
+    db.salvar_config("shopee_video", {"edicao_ligada": True})
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
+    esperados = []
+    _que_espera(monkeypatch, esperados)
+    bot = BotDoGrupo()
+    assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:00"))) == asv.ESPERANDO_O_CLAUDE
+    (aviso,) = bot.envios
+    assert aviso["tipo"] == "mensagem" and aviso["chat"] == -1001 and aviso["responde_a"] == 55
+    assert "@ana_teste" in aviso["conteudo"] and "com o Claude" in aviso["conteudo"]
+    envio, _bruto, _normal, _foto, dados = esperados[0]
+    assert envio["tipo"] == asv.espera.DO_AMIGO and envio["amigo"]["id"] == 7 and dados["narracao"] == "nenhuma"
+    assert consultar("SELECT status, amigo, item FROM shopee_video_enviados WHERE id_unico = 'novo'") == (
+        asv.STATUS_ESPERANDO, "7", "11")
+    # Enquanto espera, o produto já conta como do amigo: um 2º pedido dele não leva o mesmo produto.
+    assert "11" in asv.itens_do_amigo(7)
+
+
+def test_a_entrega_depois_da_espera_manda_o_video_os_passos_e_o_postei(tmp_path):
+    # A tarefa do espera_do_claude entrega pelo mesmo caminho do envio na hora: o vídeo e os passos com o Postei ✅ no
+    # privado, o mesmo vídeo no grupo no pedido do Rafael lá (P281 1), e o registro do vídeo passa a enviado.
+    asv.registrar("novo", asv.STATUS_ESPERANDO, item="11", assinatura="abc")
+    assert "abc" in asv.assinaturas_mandadas()
+    arquivo = tmp_path / "final.mp4"
+    arquivo.write_bytes(b"editado pelo Claude")
+    bot = BotDoGrupo()
+    envio = {"tipo": asv.espera.DO_RAFAEL, "video_id": "novo", "passos": "Postagem pronta",
+             "no_grupo": dict(AMIGO), "passos_do_grupo": "Passos do grupo",
+             "registro": {"cobrindo": False, "item": "11", "assinatura": "abc", "em_uso": ""}}
+    assert rodar(asv.entregar_o_envio(bot, 42, envio, str(arquivo))) == asv.MANDADO_NO_PRIVADO
+    video, passos, *grupo = bot.envios
+    assert video["tipo"] == "video" and video["chat"] == 42
+    assert passos["chat"] == 42 and passos["conteudo"] == "Postagem pronta" and passos["botoes"] is not None
+    assert [e["chat"] for e in grupo] == [-1001, -1001] and grupo[1]["conteudo"] == "Passos do grupo"
+    assert consultar("SELECT status, item, assinatura FROM shopee_video_enviados WHERE id_unico = 'novo'") == (
+        "enviado", "11", "abc")

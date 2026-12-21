@@ -538,11 +538,13 @@ async def _atender(config, pedido):
         except Exception as e:
             logger.error(f"❌ [Grupo dos Amigos] Erro ao preparar o vídeo: {type(e).__name__}")
             resultado = ""
-    if resultado in (assistente.MANDADO_AO_AMIGO, assistente.MANDADO_NO_PRIVADO):
+    if resultado in (assistente.MANDADO_AO_AMIGO, assistente.MANDADO_NO_PRIVADO, assistente.ESPERANDO_O_CLAUDE):
+        # O vídeo que espera a edição do Claude (P434 1) sai da fila: ele chega pelo espera_do_claude, em resposta ao
+        # pedido, e o aviso da espera já foi ao grupo.
         try:
             anotar_preparo(time.monotonic() - comeco, do_rafael(pedido["id"]))
             atual = next((p for p in ler()["fila"] if p["chave"] == pedido["chave"]), pedido)
-            if reiniciado or atual.get("atraso_avisado"):
+            if (reiniciado or atual.get("atraso_avisado")) and resultado != assistente.ESPERANDO_O_CLAUDE:
                 # A mensagem de espera que avisou do atraso ou do reinício diz que o vídeo chegou.
                 await _editar_a_espera(config, pedido, PRONTO.format(mencao=pedido["mencao"]))
         except Exception as e:
