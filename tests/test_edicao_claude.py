@@ -101,19 +101,21 @@ def test_o_pack_so_entra_comprado_e_fora_da_faixa_da_suspensao(tmp_path, monkeyp
     assert edicao_claude.pack_pode(AGORA) is False
 
 
-def test_o_tom_do_pack_sem_os_memes_vai_na_zoeira_com_o_porque(monkeypatch):
-    # P436: o Pack de memes 🎭 sem os memes liberados vai no tom Zoeira 😂, com o porquê; os outros tons valem como vieram.
+def test_o_botao_do_pack_so_aparece_com_os_memes_liberados(monkeypatch):
+    # P436 3: sem os memes liberados (o pacote ainda não chegou, ou a conta na faixa da suspensão), os botões são o
+    # Normal, a Zoeira e o Aleatório; com eles, os 4. A explicação da pergunta fala só dos botões que aparecem.
     monkeypatch.setattr(edicao_claude, "PACK_COMPRADO", False)
-    assert edicao_claude.tom_que_vale("pack") == (
-        "zoeira", "O pack de memes ainda não chegou, então o vídeo vai no tom Zoeira 😂.")
-    assert edicao_claude.tom_que_vale("normal") == ("normal", "")
-    assert edicao_claude.tom_que_vale("aleatorio") == ("aleatorio", "")
+    tons = edicao_claude.tons_que_aparecem()
+    assert list(tons) == ["normal", "zoeira", "aleatorio"]
+    assert edicao_claude.explicacao_dos_tons(tons) == ("Normal 🎬: a edição de antes, sem zoeira. Zoeira 😂: com "
+                                                       "humor. Aleatório 🎲: o Claude escolhe.")
     monkeypatch.setattr(edicao_claude, "PACK_COMPRADO", True)
     monkeypatch.setattr(edicao_claude, "pack_pode", lambda agora=None: False)
-    assert edicao_claude.tom_que_vale("pack") == (
-        "zoeira", "O pack de memes está pausado agora, então o vídeo vai no tom Zoeira 😂.")
+    assert list(edicao_claude.tons_que_aparecem()) == ["normal", "zoeira", "aleatorio"]
     monkeypatch.setattr(edicao_claude, "pack_pode", lambda agora=None: True)
-    assert edicao_claude.tom_que_vale("pack") == ("pack", "")
+    tons = edicao_claude.tons_que_aparecem()
+    assert list(tons) == ["normal", "zoeira", "pack", "aleatorio"]
+    assert "Pack de memes 🎭: com os memes do pack." in edicao_claude.explicacao_dos_tons(tons)
     assert edicao_claude.nome_do_tom("pack") == "Pack de memes 🎭" and edicao_claude.nome_do_tom("outro") == ""
 
 

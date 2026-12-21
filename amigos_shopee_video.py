@@ -95,9 +95,12 @@ TEXTO_DO_BOTAO = (
     "título, o produto e o comentário. Ele chega aqui no grupo, em resposta ao seu pedido, com os passos. Cada toque é "
     "um vídeo, e os pedidos são feitos um de cada vez, na ordem.")
 # O tom do vídeo (pedido do Rafael de 20/12/2026, 22:3x): o toque no Quero um vídeo 🎬 ganha a pergunta do tom, com os
-# 4 botões (edicao_claude.TONS); só quem pediu escolhe, e a escolha põe o pedido na fila, com o tom, que vai ao Claude.
+# botões de edicao_claude.tons_que_aparecem (o Pack de memes só com os memes liberados, P436 3); só quem pediu
+# escolhe, e a escolha põe o pedido na fila, com o tom, que vai ao Claude.
 # A pergunta sem resposta sai em PRAZO_DA_PERGUNTA_DO_TOM.
-PERGUNTA_DO_TOM = "🎬 {mencao}, <b>qual o tom do seu vídeo?</b>\n" + edicao_claude.EXPLICACAO_DOS_TONS
+PERGUNTA_DO_TOM = "🎬 {mencao}, <b>qual o tom do seu vídeo?</b>\n{explicacao}"
+# O botão do Pack de uma pergunta de quando os memes estavam liberados, tocado depois que eles pararam (P436 3).
+PACK_FORA = "O pack de memes não está liberado agora. Escolha outro tom."
 PRAZO_DA_PERGUNTA_DO_TOM = 24 * 3600
 TOM_ESCOLHIDO = "\nTom escolhido: {tom}."
 SEM_VIDEO = "😕 {mencao}, agora não tenho vídeo novo para você. Toque de novo mais tarde."
@@ -450,17 +453,27 @@ async def quero_um_video(callback: types.CallbackQuery):
     await callback.answer()
     registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO, "tom perguntado", ok=None)
     try:
-        await bot_instance.send_message(grupo, PERGUNTA_DO_TOM.format(mencao=mencao), parse_mode="HTML",
-                                        reply_markup=teclado_do_tom(token))
+        tons = edicao_claude.tons_que_aparecem()
+        await bot_instance.send_message(grupo, texto_da_pergunta_do_tom(mencao, tons), parse_mode="HTML",
+                                        reply_markup=teclado_do_tom(token, tons))
     except Exception as e:
         logger.warning(f"⚠️ [Grupo dos Amigos] A pergunta do tom não saiu: {type(e).__name__}")
 
 
-def teclado_do_tom(token):
-    """Os 4 tons (edicao_claude.TONS), dois por linha, na pergunta de um pedido."""
+def texto_da_pergunta_do_tom(mencao, tons):
+    """A pergunta do tom, com a explicação só dos botões que aparecem nela."""
+    return PERGUNTA_DO_TOM.format(mencao=mencao, explicacao=edicao_claude.explicacao_dos_tons(tons))
+
+
+def teclado_do_tom(token, tons=None):
+    """
+    Os tons que aparecem (edicao_claude.tons_que_aparecem: o Pack de memes 🎭 só com os memes liberados, P436 3), dois
+    por linha, na pergunta de um pedido.
+    """
+    tons = edicao_claude.tons_que_aparecem() if tons is None else tons
     botoes = [InlineKeyboardButton(text=nome, callback_data=f"{CALLBACK_TOM}{tom}:{token}")
-              for tom, nome in edicao_claude.TONS.items()]
-    return InlineKeyboardMarkup(inline_keyboard=[botoes[:2], botoes[2:]])
+              for tom, nome in tons.items()]
+    return InlineKeyboardMarkup(inline_keyboard=[botoes[i:i + 2] for i in range(0, len(botoes), 2)])
 
 
 def anotar_a_pergunta_do_tom(usuario, agora=None):
@@ -503,17 +516,27 @@ async def escolher_o_tom(callback: types.CallbackQuery):
     if not config["ligado"] or callback.message.chat.id != config["grupo"]:
         await callback.answer("Os pedidos estão pausados agora. Tente mais tarde.", show_alert=True)
         return
+    tons = edicao_claude.tons_que_aparecem()
+    if tom not in tons:
+        # O Pack de uma pergunta de quando os memes estavam liberados (P436 3): nada entra na fila, e a pergunta fica
+        # com os botões de agora, para quem pediu escolher outro.
+        await callback.answer(PACK_FORA, show_alert=True)
+        try:
+            await callback.message.edit_text(texto_da_pergunta_do_tom(mencao_do_usuario(usuario), tons),
+                                              parse_mode="HTML", reply_markup=teclado_do_tom(token, tons))
+        except Exception as e:
+            logger.warning(f"⚠️ [Grupo dos Amigos] A pergunta do tom não foi refeita: {type(e).__name__}")
+        return
     if tirar_a_pergunta_do_tom(token) is None:
         await callback.answer("O tom deste pedido já foi escolhido.")
         return
-    tom, porque = edicao_claude.tom_que_vale(tom)
     chave, posicao = entrar_na_fila(usuario, mensagem=callback.message.message_id, tom=tom)
     await callback.answer(f"Tom: {edicao_claude.nome_do_tom(tom)}")
     registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO, "na fila", ok=True)
     try:
         minutos = minutos_estimados(ler(), posicao)
         texto = (ESPERA.format(mencao=mencao_do_usuario(usuario), posicao=posicao, minutos=minutos)
-                 + TOM_ESCOLHIDO.format(tom=edicao_claude.nome_do_tom(tom)) + (f"\n{porque}" if porque else ""))
+                 + TOM_ESCOLHIDO.format(tom=edicao_claude.nome_do_tom(tom)))
         await callback.message.edit_text(texto, parse_mode="HTML")
         anotar_mensagem_do_pedido(chave, callback.message.message_id, minutos)
     except Exception as e:

@@ -136,8 +136,10 @@ ESPERA_DEPOIS_DO_COMECO = timedelta(hours=2)
 # Decisão do Rafael: DECISOES.md, Trabalho com o Claude
 TOM_NORMAL, TOM_ZOEIRA, TOM_PACK, TOM_ALEATORIO = "normal", "zoeira", "pack", "aleatorio"
 TONS = {TOM_NORMAL: "Normal 🎬", TOM_ZOEIRA: "Zoeira 😂", TOM_PACK: "Pack de memes 🎭", TOM_ALEATORIO: "Aleatório 🎲"}
-EXPLICACAO_DOS_TONS = ("Normal 🎬: a edição de antes, sem zoeira. Zoeira 😂: com humor. Pack de memes 🎭: com os memes "
-                       "do pack. Aleatório 🎲: o Claude escolhe.")
+# O que cada botão faz, na mensagem da pergunta, só dos tons que aparecem nela.
+EXPLICACOES_DOS_TONS = {TOM_NORMAL: "Normal 🎬: a edição de antes, sem zoeira.", TOM_ZOEIRA: "Zoeira 😂: com humor.",
+                        TOM_PACK: "Pack de memes 🎭: com os memes do pack.",
+                        TOM_ALEATORIO: "Aleatório 🎲: o Claude escolhe."}
 # Os memes do pacote (P435 1): o Rafael compra o pacote e o põe no Drive, o Claude o lê e liga aqui. Mesmo comprado,
 # ele para enquanto a conta está na faixa da suspensão (6 pontos ou mais na Saúde do Vídeo), até os pontos zerarem.
 PACK_COMPRADO = False
@@ -263,16 +265,19 @@ def nome_do_tom(tom):
     return TONS.get(str(tom or ""), "")
 
 
-def tom_que_vale(tom, agora=None):
+def tons_que_aparecem(agora=None):
     """
-    (tom, porquê) do tom escolhido no grupo dos amigos: o Pack de memes 🎭 sem os memes do pacote liberados (o pacote
-    ainda não chegou ao Claude, ou a conta está na faixa da suspensão, P435 1) vai no tom Zoeira 😂, com o porquê para
-    quem pediu (P436). Os outros tons valem como vieram, sem porquê.
+    Os tons dos botões do grupo dos amigos, na ordem: o Pack de memes 🎭 só aparece com os memes do pacote liberados
+    (pack_pode: o pacote no Drive e lido pelo Claude, e a conta fora da faixa da suspensão); até lá, ficam o Normal, a
+    Zoeira e o Aleatório (P436 3). O Aleatório sorteia só entre os que podem entrar.
     """
-    if tom != TOM_PACK or pack_pode(agora):
-        return tom, ""
-    porque = "O pack de memes ainda não chegou" if not PACK_COMPRADO else "O pack de memes está pausado agora"
-    return TOM_ZOEIRA, f"{porque}, então o vídeo vai no tom {TONS[TOM_ZOEIRA]}."
+    pode = pack_pode(agora)
+    return {tom: nome for tom, nome in TONS.items() if tom != TOM_PACK or pode}
+
+
+def explicacao_dos_tons(tons):
+    """A linha que explica os botões da pergunta, só dos tons que aparecem nela."""
+    return " ".join(EXPLICACOES_DOS_TONS[tom] for tom in tons if tom in EXPLICACOES_DOS_TONS)
 
 
 def guardar(ident, tipo, bruto, foto=None, dados=None, pronto_em=None, agora=None):
