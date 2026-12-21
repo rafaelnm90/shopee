@@ -525,6 +525,28 @@ def test_juntar_as_partes_do_video_de_ia_de_16_s(tmp_path):
     assert {p.name for p in tmp_path.iterdir() if p.is_dir()} == pastas
 
 
+def test_sem_som_so_nos_trechos(tmp_path):
+    # P444 1: a marca falada no vídeo de IA fica muda só no trecho dela; o resto do som e a duração ficam iguais.
+    import shutil
+    destino = str(tmp_path / "sem_marca.mp4")
+    assert videos.sem_som_nos_trechos(str(tmp_path / "x.mp4"), [], destino) == "sem trecho para deixar mudo"
+    assert videos.sem_som_nos_trechos(str(tmp_path / "x.mp4"), [(1, 2)], destino) == "o vídeo não tem som"
+    if not shutil.which("ffmpeg"):
+        return
+    original = str(tmp_path / "apito.mp4")
+    _video_com_som(original, "sine=frequency=440:duration=4")
+    pastas = {p.name for p in tmp_path.iterdir() if p.is_dir()}
+    assert videos.sem_som_nos_trechos(original, [(1.0, 1.5), (2.5, 3.0)], destino) == ""
+    volumes = videos.som_por_janela(destino, janela=0.25)
+    # As janelas de 1,0 a 1,5 s e de 2,5 a 3,0 s ficam mudas; as de fora, com o apito.
+    assert all(volumes[i] < -60 for i in (4, 5, 10, 11)), volumes
+    assert all(volumes[i] > -40 for i in (0, 1, 2, 7, 8, 13, 14)), volumes
+    assert abs(videos.duracao(destino) - videos.duracao(original)) < 0.1
+    assert asyncio.run(videos.dimensoes(destino)) == asyncio.run(videos.dimensoes(original))
+    # A pasta de trabalho do ffmpeg não fica para trás.
+    assert {p.name for p in tmp_path.iterdir() if p.is_dir()} == pastas
+
+
 def test_desenho_dos_pontos_e_o_mesmo_video_pela_assinatura():
     # P307: cada quadro vira um desenho de 64 bits (cada ponto comparado com o da direita); o quadro liso não tem.
     degraus = [coluna * 20 for _linha in range(8) for coluna in range(9)]

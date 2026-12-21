@@ -11945,6 +11945,26 @@ def test_video_de_ia_de_16_s_ouve_a_fala_e_o_rascunho_leva_o_aviso(monkeypatch, 
     assert "⚠️ Fala no vídeo: embolada aos 6 s" in robo.flow.legenda_da_producao(resumo)
 
 
+def test_video_de_ia_com_a_marca_falada_segue_muda_e_o_registro_so_tem_o_rotulo(monkeypatch, avisos, tmp_path):
+    # Escolha do Rafael (21/12, P444 1): a marca que o locutor falou fica muda e o vídeo segue para o rascunho; o
+    # registro diz só o rótulo fixo e quantos trechos, nunca a marca.
+    _fonte(monkeypatch)
+    ativar(fonte="autorais")
+    _flow_que_baixa(monkeypatch, tmp_path, longo=True)
+    sem_marca = str(tmp_path / "sem_marca.mp4")
+    with open(sem_marca, "wb") as arquivo:
+        arquivo.write(b"\0" * 4096)
+    monkeypatch.setattr(robo.flow, "calar_a_marca", lambda atual, conferencia, ouvidas: {
+        "situacao": "muda", "trechos": 1, "segundos": 0.6, "arquivo": sem_marca, "ouvidas": []})
+    resultado = robo.fazer_o_video_de_ia(Intocavel(), robo.ler_config(), momento("2026-10-22 08:05"))
+    assert resultado == "vídeo de IA: pronto para o rascunho"
+    pronto = robo.flow.video_pronto()
+    assert pronto["arquivo"] == sem_marca and pronto["marca_na_fala"]["situacao"] == "muda"
+    assert ("marca na fala", "deixada muda; 1 trecho(s)") in _registro_do_video_de_ia()
+    aviso = next(a for a in avisos if isinstance(a, str) and "fiz o vídeo de IA do dia" in a)
+    assert "🔇 A marca que o locutor falou ficou muda (1 trecho(s), 0,6 s)" in aviso
+
+
 def test_video_de_ia_com_o_silencio_cortado_vira_rascunho_do_video_cortado(monkeypatch, avisos, tmp_path):
     # P262 (20/11): o silêncio de mais de 1 s que sobrou no vídeo pronto sai pelo servidor; o rascunho é o cortado, e
     # o aviso, o rascunho e o registro dizem a duração escolhida e o corte (no registro, só números).

@@ -4950,6 +4950,14 @@ def fazer_o_video_de_ia(d, config, agora=None, do_botao=False):
         registro_processos.registrar(REGISTRO, PROCESSO_DO_VIDEO_DE_IA, "fala conferida",
                                      flow.ROTULOS_DA_FALA.get(atual["fala_conferida"].get("situacao"), "?"),
                                      ok=None, agora=agora)
+    if atual.get("marca_na_fala"):
+        # A marca que o locutor falou (P444 1), só o rótulo fixo e o número de trechos: deixada muda, ou o aviso no
+        # rascunho quando não deu.
+        marca = atual["marca_na_fala"]
+        registro_processos.registrar(REGISTRO, PROCESSO_DO_VIDEO_DE_IA, "marca na fala",
+                                     flow.ROTULOS_DA_MARCA.get(marca.get("situacao"), "?")
+                                     + (f"; {marca['trechos']} trecho(s)" if marca.get("trechos") else ""),
+                                     ok=None, agora=agora)
     if atual.get("silencio"):
         # O silêncio cortado ou o vídeo mantido inteiro (P262): a duração pedida, os porquês fixos e os números.
         _anotar_o_silencio(atual, agora)

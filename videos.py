@@ -497,6 +497,43 @@ def juntar(partes, destino, espera=300):
     return ""
 
 
+# O som que fica mudo num trecho (a marca falada no vídeo de IA, P444 1) desce e sobe numa rampa desta duração, em
+# segundos, para a borda não estalar.
+RAMPA_DO_MUDO = 0.015
+
+
+def sem_som_nos_trechos(caminho, trechos, destino, espera=120):
+    """
+    Grava em destino o vídeo com o som mudo nos trechos [(início, fim)], em segundos, com a rampa curta nas bordas
+    (RAMPA_DO_MUDO); a imagem vai igual, sem recodificar. Devolve "" quando deu certo, ou o motivo fixo de não ter
+    dado (o destino não fica pela metade).
+    """
+    trechos = [(max(0.0, float(inicio)), float(fim)) for inicio, fim in trechos or () if float(fim) > float(inicio)]
+    if not trechos:
+        return "sem trecho para deixar mudo"
+    if not os.path.exists(caminho) or not tem_audio(caminho):
+        return "o vídeo não tem som"
+    # O ganho de cada amostra: 0 dentro de cada trecho, 1 fora, e a rampa na borda (clip de 0 a 1 da distância ao
+    # trecho, dividida pela rampa), multiplicado trecho a trecho.
+    ganho = "*".join(f"clip(max(({inicio:.3f}-t)/{RAMPA_DO_MUDO},(t-{fim:.3f})/{RAMPA_DO_MUDO}),0,1)"
+                     for inicio, fim in trechos)
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino))) as pasta:
+        temporario = os.path.join(pasta, "mudo.mp4")
+        comando = ["ffmpeg", "-v", "error", "-y", "-i", caminho, "-map", "0:v:0?", "-map", "0:a:0",
+                   "-c:v", "copy", "-af", f"aeval='val(ch)*{ganho}':c=same", "-c:a", "aac", "-b:a", "192k",
+                   "-movflags", "+faststart", temporario]
+        try:
+            feito = subprocess.run(comando, capture_output=True, timeout=espera)
+        except subprocess.TimeoutExpired:
+            return f"o ffmpeg passou de {espera // 60} min"
+        except OSError:
+            return "o ffmpeg não abriu"
+        if feito.returncode != 0 or not os.path.exists(temporario) or not os.path.getsize(temporario):
+            return f"o ffmpeg falhou (código {feito.returncode})"
+        os.replace(temporario, destino)
+    return ""
+
+
 def duracao(caminho, timeout=30):
     """A duração do vídeo em segundos, pelo ffprobe; 0 quando não dá para ler."""
     try:
