@@ -840,6 +840,7 @@ def _por_origem(robo, prefixo, agora):
 # fora delas, sem a leitura ou sem a anotação.
 SEM_VIDEO = "sem vídeo"
 QUIETO = "quieto"
+DA_ROTA_PAUSADA = "da rota pausada sem permissão (P384 1)"
 FOLGA_DAS_CONVERSAS = timedelta(minutes=10)
 
 
@@ -978,27 +979,38 @@ def captura_por_origem(agora=None):
     pelas_conversas = anotadas.get(PELAS_CONVERSAS) or {}
     conversas = {sistema: pelas_conversas.get(sistema) if pelas_conversas else None
                  for sistema in ("espiao", "espelhador")}
-    origens_das_rotas = []
+    origens_das_rotas, das_rotas_pausadas = [], set()
+    marcas = rotas_sem_permissao.ler()
     for rota in rotas_espelhador.ler().get("rotas", []):
-        origens_das_rotas += [str(o) for o in rota.get("origens", [])]
+        da_rota = [str(o) for o in rota.get("origens", [])]
         if "origem" in rota:
-            origens_das_rotas.append(str(rota["origem"]))
+            da_rota.append(str(rota["origem"]))
+        # A rota pausada sem permissão no destino (P384 1) não captura de propósito: as posições das origens dela.
+        if (marcas.get(str(rota.get("destino"))) or {}).get("pausada_em"):
+            das_rotas_pausadas.update(range(len(origens_das_rotas) + 1, len(origens_das_rotas) + len(da_rota) + 1))
+        origens_das_rotas += da_rota
     parceiros = []
     try:
         with db.conexao() as conexao:
             parceiros = [str(linha[0]) for linha in conexao.execute("SELECT id FROM parceiros ORDER BY id")]
     except sqlite3.OperationalError:
         pass
+    espelhador = _resumo_das_origens(origens_das_rotas,
+                                     _por_origem("espelhador", "vídeo com link na origem da rota", agora),
+                                     ultimas["espelhador"], anotadas.get("desde"),
+                                     _por_origem("espelhador", "vídeo sem link na origem da rota", agora)[0],
+                                     conversas["espelhador"], pelas_conversas.get("em"), agora)
+    # Checkup de 20/12/2026: a rota nº 1 pausou em 19/12 (P384 1), e as origens dela que mandavam todo dia viraram
+    # ponto de atenção. A parada é a da pausa, que volta sozinha com a permissão: fica à vista na linha, sem o ponto.
+    for n in espelhador["pararam_todo_dia"]:
+        if n in das_rotas_pausadas:
+            espelhador["porque_parou"][n] = DA_ROTA_PAUSADA
     return {
         "Espião": _resumo_das_origens(alvos, _por_origem("espiao", "vídeo com link no grupo vigiado", agora),
                                       ultimas["espiao"], anotadas.get("desde"),
                                       _por_origem("espiao", "vídeo sem link no grupo vigiado", agora)[0],
                                       conversas["espiao"], pelas_conversas.get("em"), agora),
-        "Espelhador": _resumo_das_origens(origens_das_rotas,
-                                          _por_origem("espelhador", "vídeo com link na origem da rota", agora),
-                                          ultimas["espelhador"], anotadas.get("desde"),
-                                          _por_origem("espelhador", "vídeo sem link na origem da rota", agora)[0],
-                                          conversas["espelhador"], pelas_conversas.get("em"), agora),
+        "Espelhador": espelhador,
         "Parceiros": _resumo_das_origens(parceiros, _por_origem("autorais", "captura de parceiro", agora)),
     }
 
