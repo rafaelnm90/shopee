@@ -423,6 +423,8 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     "traz" saiu "trás". **Regra:** a legenda pronta é comparada, palavra por palavra e desde a 1ª frase, com a
     transcrição do som; o que não bate é ouvido de novo (o servidor faz o mesmo: `edicao_video._conferir_com_o_som`).
     No vídeo narrado, a legenda é o próprio texto da narração, nunca o que foi ouvido de volta.
+    No vídeo cortado em cima da fala, a palavra que falta no começo nunca é completada: a legenda começa onde a voz
+    começa.
 54. **A marca do kit na capa.** A ordem de nunca pôr a marca estava no pedido, e a capa saiu com ela mesmo assim.
     **Regra:** antes de escrever, listar as marcas e as linhas que aparecem no nome do anúncio, na embalagem e no
     vídeo, e conferir cada texto com a lista: a capa, a frase, a vantagem, os textos do estilo e a chamada

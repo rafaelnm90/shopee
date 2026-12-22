@@ -3590,22 +3590,102 @@ def _pontos_no_pedido(pontos):
                      else f"a legenda pula '{ouvido}'" for escrito, ouvido, _quantas in pontos[:MAXIMO_DE_PONTOS])
 
 
+# A palavra que a IA põe na legenda sem a voz dizer. No vídeo cortado em cima da fala, ela completa o começo: numa amostra
+# de 22/12, a voz já entra em "conforto", e a legenda saiu "Procurando conforto" numa vez e "Quer mais conforto" noutra. O
+# som mostra: é a palavra que o reconhecimento não ouviu, sem nada ouvido no lugar dela, e que não cabe no tempo entre as
+# vizinhas (com ela, a fala passaria de LETRAS_POR_SEGUNDO). Com tempo para ela, fica: o reconhecimento perde palavras.
+LETRAS_POR_SEGUNDO = 26             # uma narração rápida fica entre 15 e 20
+LEGENDA_SEM_A_INVENTADA = "palavra inventada tirada"
+
+
+def _pares_com_o_som(escritas, ouvidas):
+    """{lugar na legenda: lugar no som} das palavras iguais e, nos trechos diferentes, das parecidas, na ordem."""
+    import difflib
+    pares = {}
+    for tipo, de, ate, do_som, ate_o_som in difflib.SequenceMatcher(None, escritas, ouvidas,
+                                                                    autojunk=False).get_opcodes():
+        if tipo == "equal":
+            pares.update(zip(range(de, ate), range(do_som, ate_o_som)))
+            continue
+        for k in range(de, ate):
+            for n in range(do_som, ate_o_som):
+                if difflib.SequenceMatcher(None, escritas[k], ouvidas[n]).ratio() >= PARECIDA:
+                    pares[k], do_som = n, n + 1
+                    break
+    return pares
+
+
+def _inventadas(escritas, palavras):
+    """Os lugares, na legenda, das palavras que a voz não teve tempo de dizer (LETRAS_POR_SEGUNDO)."""
+    pares = _pares_com_o_som(escritas, [_palavra_simples(palavra) for _inicio, _fim, palavra in palavras])
+    fora, k = set(), 0
+    while k < len(escritas):
+        if k in pares:
+            k += 1
+            continue
+        fim = k
+        while fim < len(escritas) and fim not in pares:
+            fim += 1
+        antes, depois = pares.get(k - 1), pares.get(fim)
+        # Entre duas palavras achadas, ou antes da 1ª, e sem nada ouvido no lugar delas.
+        if depois is not None and depois == (0 if antes is None else antes + 1):
+            vizinhas = range(k if antes is None else k - 1, fim + 1)
+            segundos = palavras[depois][1] - (0.0 if antes is None else palavras[antes][0])
+            if sum(len(escritas[j]) for j in vizinhas) > LETRAS_POR_SEGUNDO * segundos:
+                fora.update(range(k, fim))
+        k = fim
+    return fora
+
+
+def sem_as_inventadas(legendas, palavras):
+    """
+    (legendas, quantas saíram): as legendas da IA ([(início, fim, texto)]) sem as palavras que a voz não diz, pelas
+    ouvidas no som ([(início, fim, palavra)]); a frase que perde a 1ª palavra começa com maiúscula na seguinte.
+    """
+    escritas = [palavra for _inicio, _fim, texto in legendas for palavra in texto.split()]
+    fora = _inventadas([_palavra_simples(palavra) for palavra in escritas], palavras)
+    if not fora or len(fora) == len(escritas):
+        return legendas, 0
+    limpas, k = [], 0
+    for inicio, fim, texto in legendas:
+        ficam = [palavra for n, palavra in enumerate(texto.split(), k) if n not in fora]
+        if ficam and k in fora and texto[:1].isupper():
+            ficam[0] = ficam[0][:1].upper() + ficam[0][1:]
+        k += len(texto.split())
+        if ficam:
+            limpas.append((inicio, fim, " ".join(ficam)))
+    return limpas, len(fora)
+
+
 def _conferir_com_o_som(video, textos):
     """
-    As legendas da fala conferidas com o que o reconhecimento de voz ouviu (o_que_nao_bate): onde uma palavra de
-    conteúdo ficou de fora, a IA ouve de novo e escreve a fala inteira (PROMPT_DA_LEGENDA_CONFERIDA), e a legenda nova
-    entra quando não deixa mais palavras de fora do que a de antes. Muda textos e o devolve.
+    As legendas da fala conferidas com o que o reconhecimento de voz ouviu: os pontos que não batem corrigidos
+    (_corrigir_os_pontos) e sem as palavras que a voz não diz (sem_as_inventadas). Muda textos e o devolve.
     """
-    legendas = textos.get("legendas")
-    if not legendas or textos.get("legenda_no_video") or textos.get("com_canto"):
+    if not textos.get("legendas") or textos.get("legenda_no_video") or textos.get("com_canto"):
         return textos
     palavras = videos.palavras_faladas(video)
     if not palavras or len(palavras) < PALAVRAS_PARA_CONFERIR:
         return textos
+    _corrigir_os_pontos(video, textos, palavras)
+    textos["legendas"], quantas = sem_as_inventadas(textos["legendas"], palavras)
+    if quantas:
+        registro_processos.registrar("shopee_video", PROCESSO_DA_LEGENDA_CONFERIDA, LEGENDA_SEM_A_INVENTADA,
+                                     f"{quantas} palavra(s)", ok=True)
+    return textos
+
+
+def _corrigir_os_pontos(video, textos, palavras):
+    """
+    Onde uma palavra de conteúdo ouvida (palavras: [(início, fim, palavra)]) ficou de fora da legenda (o_que_nao_bate), a
+    IA ouve de novo e escreve a fala inteira (PROMPT_DA_LEGENDA_CONFERIDA), e a legenda nova entra quando não deixa mais
+    palavras de fora do que a de antes. Muda textos.
+    """
+    legendas = textos["legendas"]
     pontos = o_que_nao_bate(legendas, palavras)
     if not pontos:
         registro_processos.registrar("shopee_video", PROCESSO_DA_LEGENDA_CONFERIDA, LEGENDA_BATE, "", ok=True)
-        return textos
+        return
     escrito = " ".join(texto for _inicio, _fim, texto, *_tempos in legendas)
     ouvido = " ".join(palavra for _inicio, _fim, palavra in palavras)
     dados = _resposta_da_ia(video, PROMPT_DA_LEGENDA_CONFERIDA.format(
@@ -3616,14 +3696,13 @@ def _conferir_com_o_som(video, textos):
     antes = f"{len(pontos)} ponto(s), {fora} palavra(s) fora da legenda"
     if not novas:
         registro_processos.registrar("shopee_video", PROCESSO_DA_LEGENDA_CONFERIDA, LEGENDA_SEM_RESPOSTA, antes)
-        return textos
+        return
     agora = sum(quantas for *_ponto, quantas in o_que_nao_bate(novas, palavras))
     corrigiu = agora <= fora
     if corrigiu:
         textos["legendas"] = novas
     registro_processos.registrar("shopee_video", PROCESSO_DA_LEGENDA_CONFERIDA,
                                  LEGENDA_CORRIGIDA if corrigiu else LEGENDA_MANTIDA, f"{antes}, {agora} depois", ok=True)
-    return textos
 
 
 def _com_a_fala_certa(video, textos):

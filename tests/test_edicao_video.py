@@ -3995,6 +3995,42 @@ def test_a_legenda_nova_pior_ou_sem_resposta_nao_entra(monkeypatch):
         (edicao_video.LEGENDA_SEM_RESPOSTA, "1 ponto(s), 1 palavra(s) fora da legenda")]
 
 
+# As palavras e os tempos que o reconhecimento de voz ouviu no vídeo cortado em cima da fala (amostra 2 de 22/12).
+CONFORTO_NO_SOM = [(0.0, 0.52, "Comforto"), (0.52, 0.62, "para"), (0.62, 0.66, "o"), (0.66, 0.76, "seu"),
+                   (0.76, 1.32, "pequeno?"), (1.7, 1.86, "Esse"), (1.86, 2.1, "kit"), (2.1, 2.3, "é"), (2.3, 2.9, "macio.")]
+
+
+def test_a_palavra_que_a_voz_nao_teve_tempo_de_dizer_sai_da_legenda():
+    # A voz já entra em "conforto", e a IA completava o começo: "Procurando conforto" numa vez, "Quer mais" noutra.
+    def limpa(*textos, som=CONFORTO_NO_SOM):
+        legendas, quantas = edicao_video.sem_as_inventadas([(0.0, 3.0, texto) for texto in textos], som)
+        return [texto for _inicio, _fim, texto in legendas], quantas
+    assert limpa("Procurando conforto pro seu pequeno?", "Esse kit é macio.") == (
+        ["Conforto pro seu pequeno?", "Esse kit é macio."], 1)
+    assert limpa("Quer mais", "conforto pro seu pequeno? Esse kit é macio.") == (
+        ["conforto pro seu pequeno? Esse kit é macio."], 2)
+    # Também no meio da fala, entre duas palavras coladas.
+    assert limpa("Conforto para o seu queridíssimo pequeno? Esse kit é macio.") == (
+        ["Conforto para o seu pequeno? Esse kit é macio."], 1)
+    # Cabe no tempo (o reconhecimento perde palavras), ou ouviu outra coisa no lugar: fica.
+    assert limpa("Quer conforto para o seu pequeno?")[1] == 0
+    assert limpa("Conforto para o seu pequeno? Gente, esse kit é macio.")[1] == 0
+    flores = [(0.0, 0.06, "É"), (0.06, 0.14, "que"), (0.14, 0.52, "flores"), (0.52, 1.28, "lindas,")]
+    assert limpa("Olha que flores lindas", som=flores) == (["Olha que flores lindas"], 0)
+    # A palavra depois da última ouvida fica, e a legenda nunca some inteira.
+    assert limpa("Olha que flores lindas demais", som=flores)[1] == 0
+    assert limpa("Compre agora", som=flores) == (["Compre agora"], 0)
+
+
+def test_a_palavra_inventada_sai_do_que_vai_ao_ar_e_o_registro_conta(monkeypatch):
+    legenda = "Procurando conforto pro seu pequeno? Esse kit é macio."
+    _ia_da_legenda(monkeypatch, legenda, "x", "")
+    monkeypatch.setattr(edicao_video.videos, "palavras_faladas", lambda video: CONFORTO_NO_SOM)
+    textos = edicao_video.textos_da_tela("v.mp4", "Kit infantil")
+    assert textos["legendas"] == [(0.0, 5.0, "Conforto pro seu pequeno? Esse kit é macio.")]
+    assert _legenda_conferida() == [(edicao_video.LEGENDA_BATE, ""), (edicao_video.LEGENDA_SEM_A_INVENTADA, "1 palavra(s)")]
+
+
 def test_com_alguem_cantando_a_letra_que_o_servidor_ouviu_nao_volta_para_a_legenda(monkeypatch):
     # Com fala e música cantada, o reconhecimento de voz ouve a letra também: a legenda é só a da fala (20/12).
     canto = '{"canto": true, "fala": true, "legendas": [{"inicio": 0.0, "fim": 2.0, "texto": "Olha essas flores"}]}'
