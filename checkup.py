@@ -517,6 +517,7 @@ SEM_META = {
     ("bot_mestre", "relatório semanal de vendas"),
     ("bot_mestre", "postagem "), ("bot_mestre", "rotina "),
     ("divulgacao", "envio ("), ("divulgacao", "verificação semanal do Grupo Público"),
+    ("divulgacao", "olhar do Claude"),
     ("espelhador", "captura da rota"), ("espelhador", "envio da rota"),
     ("espelhador", "rota sem permissão no destino"),
     ("espelhador", "vídeo com link na origem da rota"),

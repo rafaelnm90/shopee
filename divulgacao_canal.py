@@ -35,6 +35,7 @@ import registro_processos  # cada processo, 3 dias, para o checkup do dia
 import moderacao_publico  # a verificação semanal das mensagens do Grupo Público
 import conta_reserva  # a conta nova do Rafael se a principal for banida (P412 e P413)
 import editor_pelo_bot  # o vídeo grande que o Rafael manda ao bot, baixado pela conta dele (P428 1)
+import olhar_canais  # o olho do Claude nos canais e grupos do Rafael, só lendo (pedido de 21/12)
 
 # Importar fuso já trava o processo no horário de Brasília.
 from fuso import configurar_logs
@@ -648,6 +649,10 @@ async def main():
     # O editor pelo bot (P428 1): o vídeo maior que o limite do Bot API (20 MB), que o Rafael mandou ao bot, baixado
     # pela conta dele, a única com a sessão aqui. Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
     asyncio.create_task(editor_pelo_bot.loop_da_conta(client))
+
+    # O olho do Claude nos canais e grupos do Rafael (pedido dele de 21/12/2026): esta conta lê, só lendo, o que o
+    # olhar_canais.yml pede. Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
+    asyncio.create_task(olhar_canais.loop_da_conta(client))
     
     scheduler.start()
     logger.info("🤖 Sistema automático rodando. Pressione Ctrl+C para parar.")

@@ -1,0 +1,632 @@
+"""
+O olho do Claude nos canais e grupos do Rafael (pedido dele de 21/12/2026: "Eu gostaria q fosse regra vc visualizar
+tudo q está acontecendo no robô, ver os processos e resultados para verificar erros e possíveis melhoras").
+
+O checkup diz quantos posts saíram; aqui o Claude vê os posts como quem está no canal: o texto de cada mensagem das
+últimas horas, os botões, as visualizações, a capa dos vídeos e os quadros dos mais novos. Vale para todo canal e
+grupo em que o Rafael é dono ou administrador (a lista do registro_admins, que acha sozinha os que ele criar depois)
+e para a conversa dele com o bot, onde chegam os vídeos e os avisos, sem as mensagens com dado de acesso. O radar faz
+o mesmo, só com o texto, nos grupos dos outros em que a conta dele já está (pedido das 18:16: as conversas, as
+dúvidas e as mudanças de regra da Shopee), com o que a IA separou; lá, nada é postado nem respondido.
+
+Quem lê é a conta principal, dentro do divulgacao_canal: uma sessão do Telethon não pode estar em dois processos. O
+olhar_canais.yml deixa o pedido no banco (CHAVE), o laço da conta (loop_da_conta) o atende em poucos segundos, só
+lendo, e o resultado fica em PASTA até o próximo. Usado por: divulgacao_canal (o laço) e olhar_canais.yml (a mão).
+
+O repositório e os logs do Actions são públicos, e aqui há nomes e mensagens de pessoas: o pacote só sai cifrado, com
+a chave do registro_privado, e no log vão só as contagens.
+
+    python3 olhar_canais.py olhar [HORAS] | radar [HORAS]   pede e espera ficar pronto (no servidor)
+    python3 olhar_canais.py cifrado                          o último pacote, cifrado (no servidor)
+    python3 olhar_canais.py apagar                           apaga o último pacote (no servidor)
+    python3 olhar_canais.py ler ARQUIVO PASTA                abre no scratchpad do Claude
+"""
+import asyncio
+import io
+import json
+import logging
+import os
+import re
+import shutil
+import sys
+import time
+import zipfile
+from datetime import datetime, timedelta, timezone
+
+from cryptography.fernet import Fernet, InvalidToken
+
+import db
+import fuso
+import links_shopee
+import registro_processos
+import utils
+import videos
+from api_gemini import gerar_texto_gemini
+
+logger = logging.getLogger("Olhar_Canais")
+
+ROBO = "divulgacao"
+PROCESSO = "olhar do Claude"
+CHAVE = "olhar_canais"
+PASTA = os.path.expanduser("~/shopee_video/olhar")
+OLHAR, RADAR = "olhar", "radar"
+PEDIDO, PRONTO, FALHOU = "pedido", "pronto", "falhou"
+
+ESPERA_DO_LACO = 5                # s entre uma olhada no banco e outra
+VALIDADE_DO_PEDIDO = timedelta(minutes=10)
+LIMITE_DA_ESPERA = 420            # s que o workflow espera o pacote ficar pronto
+HORAS_PADRAO, HORAS_DO_RADAR, HORAS_MAXIMAS = 3, 24, 48
+
+# Os tetos de cada olhada: o pacote cabe na leitura do Claude, e a conta não pede demais ao Telegram.
+MENSAGENS_POR_CONVERSA = 80
+LETRAS_DO_TEXTO = 1200
+QUADROS_POR_CONVERSA, QUADROS_POR_VIDEO = 3, 5
+TAMANHO_DO_VIDEO = 25 * 1024 * 1024
+TAMANHO_DE_TODOS = 160 * 1024 * 1024
+CAPAS_POR_FOLHA, COLUNAS, LARGURA_DA_CAPA = 24, 8, 150
+LARGURA_DO_QUADRO = 210
+
+GRUPOS_DO_RADAR, MENSAGENS_DO_RADAR, LETRAS_DO_RADAR = 25, 200, 400
+MINIMO_DE_LETRAS_NO_RADAR = 25
+# O radar passa por um filtro de palavras (de graça) e depois pela IA, que separa o que importa em lotes; sem a
+# resposta dela, o lote vai como está, até LETRAS_SEM_A_IA.
+LETRAS_DO_LOTE, LOTES_DO_RADAR, LETRAS_SEM_A_IA = 24000, 6, 20000
+INTERESSA = re.compile(
+    r"regra|regulament|diretriz|pol[ií]tica|puni|penali|bloque|suspen|banid|algoritmo|visualiza|alcance|entreg|comiss"
+    r"|cupo[mn]|campanha|atualiz|mudou|mudan[çc]a|novidade|liber|limite|reutiliza|recurso|apela|viola|irrelevante"
+    r"|imposto|pagamento|saque|convers|vend(?:eu|i|endo)|algu[ée]m|\?", re.IGNORECASE)
+PROMPT_DO_RADAR = """Abaixo, mensagens de grupos brasileiros de afiliados da Shopee, cada uma com o número entre colchetes.
+Escolha só as que ajudam um afiliado que posta na Shopee Vídeo:
+1) mudança de regra, política, comissão, cupom ou campanha da Shopee;
+2) punição, bloqueio ou perda de alcance, com o motivo ou o que a pessoa fez;
+3) novidade do app ou de uma ferramenta;
+4) dica de alcance ou de venda com o resultado de quem usou;
+5) dúvida que várias pessoas têm.
+Propaganda, saudação, pedido de vídeo e link solto ficam de fora.
+Responda só com um JSON: uma lista de {{"id": número, "tipo": 1 a 5, "resumo": "até 120 caracteres"}}; [] se nenhuma.
+
+{mensagens}"""
+
+TIPOS_DO_RADAR = {1: "Regras, comissão, cupons e campanhas", 2: "Punições e perda de alcance", 3: "Novidades",
+                  4: "Dicas com resultado", 5: "Dúvidas comuns", None: "Sem a IA (o lote como veio)"}
+
+# A mensagem da conversa com o bot que traz senha, chave ou acesso nunca entra no pacote, nem cifrada.
+DADO_DE_ACESSO = re.compile(r"senha|password|api[ _-]?key|\bchave\b|\btoken\b|login|acessos do servidor|🔐|🔑",
+                            re.IGNORECASE)
+FORA_DO_PACOTE = "[mensagem com dado de acesso, fora do pacote]"
+
+# O que um post nunca deveria mostrar: sobra de programação, formatação crua e aviso de erro.
+SOBRAS = (
+    (re.compile(r"\bNone\b|\bundefined\b|\bnull\b|\bNaN\b"), "um valor vazio do código aparece no texto"),
+    (re.compile(r"Traceback|Exception|Error:"), "um erro de programa aparece no texto"),
+    (re.compile(r"\{[a-z_]+\}"), "um espaço que o robô devia preencher ficou em branco"),
+    (re.compile(r"</?(?:b|i|u|code|a|pre)\b[^>]*>"), "a formatação aparece crua (HTML)"),
+    (re.compile(r"\*\*\S|\S\*\*"), "a formatação aparece crua (asteriscos)"),
+)
+LINK = re.compile(r"https?://\S+|\bt\.me/\S+", re.IGNORECASE)
+CONVITE = re.compile(r"\b(?:t\.me|telegram\.me|wa\.me|chat\.whatsapp\.com)/", re.IGNORECASE)
+
+
+def _agora():
+    return datetime.now()
+
+
+def _hora(quando):
+    """A data do Telegram (UTC) no horário de Brasília, em "dd/mm HH:MM"."""
+    if quando is None:
+        return "?"
+    if quando.tzinfo is None:
+        quando = quando.replace(tzinfo=timezone.utc)
+    return quando.astimezone(fuso.fuso_horario).strftime("%d/%m %H:%M")
+
+
+# --- O pedido no banco ---
+
+def pedir(tipo=OLHAR, horas=HORAS_PADRAO):
+    """Deixa o pedido para a conta principal. Devolve o número dele."""
+    horas = max(1, min(int(horas), HORAS_MAXIMAS))
+    numero = _agora().strftime("%Y%m%d-%H%M%S")
+    db.salvar_config(CHAVE, {"id": numero, "tipo": tipo, "horas": horas, "estado": PEDIDO,
+                             "em": _agora().isoformat(timespec="seconds")})
+    return numero
+
+
+def _pedido_da_vez():
+    """O pedido que espera a conta, ou None (o velho demais fica para trás: quem pediu já desistiu dele)."""
+    pedido = db.ler_config(CHAVE, {}) or {}
+    if pedido.get("estado") != PEDIDO:
+        return None
+    try:
+        velho = _agora() - datetime.fromisoformat(pedido["em"]) > VALIDADE_DO_PEDIDO
+    except (KeyError, ValueError):
+        return None
+    return None if velho else pedido
+
+
+def _fechar(numero, estado, **mais):
+    def mudar(atual):
+        if (atual or {}).get("id") == numero:
+            atual.update({"estado": estado, "pronto_em": _agora().isoformat(timespec="seconds"), **mais})
+        return atual
+    db.atualizar_config(CHAVE, mudar, {})
+
+
+def esperar(numero, limite=LIMITE_DA_ESPERA, pausa=3):
+    """O pedido pronto ou que falhou, ou None quando a conta não o atendeu a tempo."""
+    ate = time.monotonic() + limite
+    while time.monotonic() < ate:
+        pedido = db.ler_config(CHAVE, {}) or {}
+        if pedido.get("id") == numero and pedido.get("estado") in (PRONTO, FALHOU):
+            return pedido
+        time.sleep(pausa)
+    return None
+
+
+# --- As conversas ---
+
+def conversas_do_rafael():
+    """[(chat_id, nome)] dos canais e grupos em que ele é dono ou administrador, pela lista do registro_admins."""
+    with db.conexao() as conexao:
+        try:
+            linhas = conexao.execute("SELECT DISTINCT chat_id, chat_nome FROM admins_grupos ORDER BY chat_nome").fetchall()
+        except Exception:   # sem a tabela, a conferência dos administradores ainda não rodou
+            return []
+    return [(str(chat_id), nome or str(chat_id)) for chat_id, nome in linhas]
+
+
+def _id_do_bot():
+    """O id do bot do Rafael, que é o começo da chave dele no Telegram; None sem ela."""
+    comeco = (os.getenv("TELEGRAM_TOKEN") or "").split(":")[0]
+    return int(comeco) if comeco.isdigit() else None
+
+
+def _topico(mensagem):
+    """O id do tópico do grupo de fórum em que a mensagem está, ou None."""
+    resposta = getattr(mensagem, "reply_to", None)
+    if not getattr(resposta, "forum_topic", False):
+        return None
+    return getattr(resposta, "reply_to_top_id", None) or getattr(resposta, "reply_to_msg_id", None)
+
+
+def _de_quem(mensagem, id_do_rafael):
+    quem = getattr(mensagem, "sender", None)
+    if quem is None or getattr(quem, "title", None):
+        return "canal"
+    if getattr(quem, "bot", False):
+        return "bot"
+    if getattr(quem, "id", None) == id_do_rafael:
+        return "Rafael"
+    nome = " ".join(p for p in (getattr(quem, "first_name", None), getattr(quem, "last_name", None)) if p)
+    return f"membro {nome or getattr(quem, 'id', '?')}"
+
+
+def _da_midia(mensagem):
+    """A mídia da mensagem em palavras ("" sem ela)."""
+    arquivo = getattr(mensagem, "file", None)
+    if getattr(mensagem, "video", None):
+        largura, altura = getattr(arquivo, "width", None), getattr(arquivo, "height", None)
+        return (f"vídeo de {getattr(arquivo, 'duration', None) or 0:.0f} s"
+                + (f", {largura}x{altura}" if largura and altura else "")
+                + f", {(getattr(arquivo, 'size', None) or 0) / 1048576:.1f} MB")
+    if getattr(mensagem, "photo", None):
+        return "foto"
+    if getattr(mensagem, "sticker", None):
+        return "figurinha"
+    if getattr(mensagem, "voice", None) or getattr(mensagem, "audio", None):
+        return "áudio"
+    if getattr(mensagem, "document", None):
+        return "arquivo"
+    return ""
+
+
+def _dos_botoes(mensagem):
+    """O texto dos botões de baixo da mensagem, por linha."""
+    linhas = getattr(getattr(mensagem, "reply_markup", None), "rows", None) or []
+    return " / ".join(" | ".join(str(getattr(b, "text", "")) for b in linha.buttons) for linha in linhas)
+
+
+def resumir(mensagem, id_do_rafael=None, nomes_dos_topicos=None, no_privado=False):
+    """A mensagem do Telegram no que o Claude precisa ver, em texto simples."""
+    texto = (getattr(mensagem, "message", None) or "").strip()
+    if no_privado and DADO_DE_ACESSO.search(texto):
+        texto = FORA_DO_PACOTE
+    reacoes = getattr(getattr(mensagem, "reactions", None), "results", None) or []
+    topico = _topico(mensagem)
+    return {
+        "id": mensagem.id, "hora": _hora(getattr(mensagem, "date", None)), "de": _de_quem(mensagem, id_do_rafael),
+        "texto": texto[:LETRAS_DO_TEXTO], "cortado": len(texto) > LETRAS_DO_TEXTO, "midia": _da_midia(mensagem),
+        "botoes": _dos_botoes(mensagem), "vistas": getattr(mensagem, "views", None),
+        "reacoes": sum(getattr(r, "count", 0) or 0 for r in reacoes),
+        "topico": (nomes_dos_topicos or {}).get(topico, f"tópico {topico}") if topico else "",
+        "responde": getattr(getattr(mensagem, "reply_to", None), "reply_to_msg_id", None) if not topico else None,
+    }
+
+
+def suspeitas(resumos):
+    """
+    [(id, porquê)] do que salta aos olhos sem precisar de IA: a sobra de programação num post do bot ou do canal, o
+    mesmo texto postado de novo na mesma conversa e o convite ou link de fora da Shopee mandado por um membro. É só
+    por onde o Claude começa a olhar; quem julga é ele, vendo a mensagem.
+    """
+    achadas, vistos = [], {}
+    for r in sorted(resumos, key=lambda x: x["id"]):
+        texto = r["texto"]
+        if r["de"] in ("bot", "canal"):
+            achadas += [(r["id"], porque) for padrao, porque in SOBRAS if padrao.search(texto)]
+            igual = " ".join(texto.split()).casefold()
+            if len(igual) > 60:
+                if igual in vistos:
+                    achadas.append((r["id"], f"o mesmo texto da mensagem {vistos[igual]}"))
+                vistos.setdefault(igual, r["id"])
+        elif r["de"].startswith("membro"):
+            links = LINK.findall(texto)
+            if any(CONVITE.search(link) for link in links):
+                achadas.append((r["id"], "um membro divulga outro grupo ou contato"))
+            elif any(not links_shopee.PADRAO_LINK_QUALQUER.search(link) for link in links):
+                achadas.append((r["id"], "um membro mandou link de fora da Shopee"))
+    return achadas
+
+
+def em_texto(nome, resumos, membros=None, folhas=()):
+    """A conversa no canais.md: o que salta aos olhos primeiro e as mensagens, da mais velha para a mais nova."""
+    linhas = [f"## {nome}" + (f" ({membros} membros)" if membros else "") + f": {len(resumos)} mensagem(ns)"]
+    if folhas:
+        linhas.append("Imagens: " + ", ".join(folhas))
+    achadas = suspeitas(resumos)
+    if achadas:
+        linhas.append("Olhar primeiro: " + "; ".join(f"#{ident} {porque}" for ident, porque in achadas))
+    for r in sorted(resumos, key=lambda x: x["id"]):
+        cabeca = [f"#{r['id']} {r['hora']}", r["de"]]
+        cabeca += [r["topico"]] if r["topico"] else []
+        cabeca += [r["midia"]] if r["midia"] else []
+        cabeca += [f"{r['vistas']} vistas"] if r["vistas"] is not None else []
+        cabeca += [f"{r['reacoes']} reações"] if r["reacoes"] else []
+        cabeca += [f"responde a #{r['responde']}"] if r["responde"] else []
+        linhas.append("\n" + " | ".join(cabeca))
+        if r["texto"]:
+            linhas.append(r["texto"] + (" [cortado]" if r["cortado"] else ""))
+        if r["botoes"]:
+            linhas.append(f"botões: {r['botoes']}")
+    return "\n".join(linhas) + "\n"
+
+
+# --- As imagens ---
+
+def _juntar(imagens, destino, largura, colunas):
+    """
+    Uma folha só com as imagens ([(rótulo, bytes ou caminho)]), o rótulo embaixo de cada uma. Uma imagem que não abre
+    sai da folha. Devolve quantas entraram.
+    """
+    from PIL import Image, ImageDraw
+    prontas = []
+    for rotulo, imagem in imagens:
+        try:
+            aberta = Image.open(io.BytesIO(imagem) if isinstance(imagem, bytes) else imagem).convert("RGB")
+            prontas.append((rotulo, aberta.resize((largura, max(1, round(largura * aberta.height / aberta.width))))))
+        except Exception:
+            continue
+    if not prontas:
+        return 0
+    alto = max(imagem.height for _rotulo, imagem in prontas)
+    linhas = (len(prontas) + colunas - 1) // colunas
+    folha = Image.new("RGB", (min(colunas, len(prontas)) * (largura + 4), linhas * (alto + 16)), (18, 18, 18))
+    desenho = ImageDraw.Draw(folha)
+    for k, (rotulo, imagem) in enumerate(prontas):
+        linha, coluna = divmod(k, colunas)
+        folha.paste(imagem, (coluna * (largura + 4), linha * (alto + 16)))
+        desenho.text((coluna * (largura + 4) + 3, linha * (alto + 16) + alto + 2), rotulo, fill=(255, 255, 0))
+    folha.save(destino, quality=78)
+    return len(prontas)
+
+
+async def _capas(client, mensagens, pasta, apelido):
+    """As folhas com a capa de cada vídeo e foto da conversa (a miniatura do Telegram, sem baixar o arquivo)."""
+    com_imagem = [m for m in mensagens if getattr(m, "video", None) or getattr(m, "photo", None)]
+    capas = []
+    for m in com_imagem[:2 * CAPAS_POR_FOLHA]:
+        try:
+            dados = await client.download_media(m, file=bytes, thumb=-1)
+        except Exception:
+            dados = None
+        if dados:
+            capas.append((f"#{m.id}", dados))
+    folhas = []
+    for inicio in range(0, len(capas), CAPAS_POR_FOLHA):
+        nome = f"{apelido}_capas_{inicio // CAPAS_POR_FOLHA + 1}.jpg"
+        if await asyncio.to_thread(_juntar, capas[inicio:inicio + CAPAS_POR_FOLHA], os.path.join(pasta, nome),
+                                   LARGURA_DA_CAPA, COLUNAS):
+            folhas.append(nome)
+    return folhas
+
+
+async def _quadros(client, mensagens, pasta, apelido, sobra):
+    """
+    Os quadros dos vídeos mais novos da conversa, do começo ao fim de cada um, numa folha por vídeo. sobra: os bytes
+    que ainda cabem nesta olhada. Devolve (folhas, bytes gastos).
+    """
+    folhas, gastos = [], 0
+    for m in mensagens:
+        tamanho = getattr(getattr(m, "file", None), "size", None) or 0
+        if len(folhas) >= QUADROS_POR_CONVERSA:
+            break
+        if not getattr(m, "video", None) or not tamanho or tamanho > TAMANHO_DO_VIDEO or gastos + tamanho > sobra:
+            continue
+        temporaria = os.path.join(pasta, f"_{apelido}_{m.id}")
+        os.makedirs(temporaria, exist_ok=True)
+        try:
+            caminho = await client.download_media(m, file=os.path.join(temporaria, "video.mp4"))
+            gastos += tamanho
+            if caminho and await asyncio.to_thread(videos.quadros, caminho, temporaria, QUADROS_POR_VIDEO,
+                                                   LARGURA_DO_QUADRO):
+                imagens = [(f"#{m.id} {i}/{QUADROS_POR_VIDEO}", os.path.join(temporaria, f"quadro_{i}.jpg"))
+                           for i in range(1, QUADROS_POR_VIDEO + 1)]
+                nome = f"{apelido}_video_{m.id}.jpg"
+                if await asyncio.to_thread(_juntar, imagens, os.path.join(pasta, nome), LARGURA_DO_QUADRO,
+                                           QUADROS_POR_VIDEO):
+                    folhas.append(nome)
+        except Exception as erro:
+            logger.warning(f"⚠️ [Olhar] Não consegui os quadros de um vídeo: {type(erro).__name__}")
+        finally:
+            shutil.rmtree(temporaria, ignore_errors=True)
+    return folhas, gastos
+
+
+# --- A leitura, na conta principal ---
+
+async def _mensagens(client, entidade, desde, quantas):
+    """As mensagens da conversa depois de desde (UTC), da mais nova para a mais velha, até quantas."""
+    lista = []
+    async for m in client.iter_messages(entidade, limit=quantas):
+        if m.date and m.date < desde:
+            break
+        if getattr(m, "action", None) is None:      # sem os avisos de entrada, de saída e de mensagem fixada
+            lista.append(m)
+    return lista
+
+
+async def olhar(client, horas, pasta):
+    """
+    O pacote do olhar em pasta: o canais.md e as folhas. Uma conversa que não abre fica anotada e não derruba as
+    outras. Devolve as contagens: conversas, mensagens, imagens, suspeitas e as que não abriram.
+    """
+    desde = datetime.now(timezone.utc) - timedelta(hours=horas)
+    eu = await client.get_me()
+    nomes = utils.ler_cache_nomes_grupos()
+    conversas = [(int(chat_id), nome, False) for chat_id, nome in conversas_do_rafael()]
+    bot = _id_do_bot()
+    if bot:
+        conversas.append((bot, "A conversa do Rafael com o bot", True))
+    contas = {"conversas": 0, "mensagens": 0, "imagens": 0, "suspeitas": 0, "sem_abrir": 0}
+    partes, sobra = [], TAMANHO_DE_TODOS
+    for i, (chat_id, nome, no_privado) in enumerate(conversas, 1):
+        apelido = f"{i:02d}"
+        try:
+            entidade = await client.get_entity(chat_id)
+            mensagens = await _mensagens(client, entidade, desde, MENSAGENS_POR_CONVERSA)
+        except Exception as erro:
+            contas["sem_abrir"] += 1
+            partes.append(f"## {apelido}. {nome}: não abriu ({type(erro).__name__})\n")
+            continue
+        topicos = {int(chave.rsplit("_", 1)[1]): valor for chave, valor in nomes.items()
+                   if chave.startswith(f"{chat_id}_") and chave.rsplit("_", 1)[1].isdigit()}
+        resumos = [resumir(m, getattr(eu, "id", None), topicos, no_privado) for m in mensagens]
+        # A imagem da mensagem com dado de acesso também fica de fora.
+        visiveis = [m for m, r in zip(mensagens, resumos) if r["texto"] != FORA_DO_PACOTE]
+        folhas = await _capas(client, visiveis, pasta, apelido)
+        dos_videos, gastos = await _quadros(client, visiveis, pasta, apelido, sobra)
+        sobra -= gastos
+        folhas += dos_videos
+        partes.append(em_texto(f"{apelido}. {nome}", resumos, getattr(entidade, "participants_count", None), folhas))
+        contas["conversas"] += 1
+        contas["mensagens"] += len(resumos)
+        contas["imagens"] += len(folhas)
+        contas["suspeitas"] += len(suspeitas(resumos))
+    with open(os.path.join(pasta, "canais.md"), "w", encoding="utf-8") as arquivo:
+        arquivo.write(f"# Os canais e grupos do Rafael, as últimas {horas} h (até {_agora():%d/%m %H:%M})\n\n"
+                      + "\n".join(partes))
+    return contas
+
+
+def _lotes(itens):
+    """As mensagens do radar em lotes de até LETRAS_DO_LOTE, no máximo LOTES_DO_RADAR."""
+    lotes, atual, letras = [], [], 0
+    for item in itens:
+        if atual and letras + len(item["texto"]) > LETRAS_DO_LOTE:
+            lotes.append(atual)
+            atual, letras = [], 0
+        atual.append(item)
+        letras += len(item["texto"])
+    return (lotes + [atual] if atual else lotes)[:LOTES_DO_RADAR]
+
+
+async def separar_do_radar(itens):
+    """
+    O que importa entre as mensagens do radar, pela IA: ([item com "tipo" e "resumo"], quantos lotes ela não julgou).
+    O lote sem resposta vai inteiro, sem o tipo, até LETRAS_SEM_A_IA.
+    """
+    escolhidos, sem_ia, letras = [], 0, 0
+    for lote in _lotes(itens):
+        pedido = PROMPT_DO_RADAR.format(mensagens="\n".join(f"[{i}] {item['texto']}" for i, item in enumerate(lote)))
+        achado = re.search(r"\[.*\]", await gerar_texto_gemini(pedido) or "", re.DOTALL)
+        try:
+            resposta = json.loads(achado.group(0)) if achado else None
+        except ValueError:
+            resposta = None
+        if not isinstance(resposta, list):
+            sem_ia += 1
+            for item in lote:
+                letras += len(item["texto"])
+                if letras <= LETRAS_SEM_A_IA:
+                    escolhidos.append(dict(item, tipo=None, resumo=""))
+            continue
+        for escolha in resposta:
+            try:
+                item, tipo = lote[int(escolha["id"])], int(escolha["tipo"])
+            except (KeyError, IndexError, TypeError, ValueError):
+                continue
+            escolhidos.append(dict(item, tipo=tipo, resumo=str(escolha.get("resumo") or "")[:160]))
+    return escolhidos, sem_ia
+
+
+async def radar(client, horas, pasta):
+    """
+    As conversas dos grupos dos outros em que a conta já está, só o texto e só lendo: dos grupos (não os canais) com
+    mensagem nova, os mais recentes primeiro, sem os do Rafael, o que a IA separou como novidade, regra, punição,
+    dica ou dúvida. Devolve as contagens.
+    """
+    desde = datetime.now(timezone.utc) - timedelta(hours=horas)
+    dele = {chat_id for chat_id, _nome in conversas_do_rafael()}
+    contas = {"conversas": 0, "mensagens": 0, "separadas": 0, "sem_ia": 0, "sem_abrir": 0}
+    itens, vistos = [], set()
+    async for dialogo in client.iter_dialogs():
+        if contas["conversas"] >= GRUPOS_DO_RADAR or (dialogo.date and dialogo.date < desde and not dialogo.pinned):
+            break
+        if not dialogo.is_group or str(dialogo.id) in dele:
+            continue
+        try:
+            mensagens = await _mensagens(client, dialogo.entity, desde, MENSAGENS_DO_RADAR)
+        except Exception:
+            contas["sem_abrir"] += 1
+            continue
+        contas["conversas"] += 1
+        for m in reversed(mensagens):
+            texto = " ".join((m.message or "").split())
+            sem_links = LINK.sub("", texto).strip()
+            contas["mensagens"] += 1
+            if (len(sem_links) < MINIMO_DE_LETRAS_NO_RADAR or sem_links.casefold() in vistos
+                    or not INTERESSA.search(sem_links)):
+                continue
+            vistos.add(sem_links.casefold())    # a mesma propaganda vai a vários grupos
+            itens.append({"grupo": dialogo.name, "id": m.id, "hora": _hora(m.date), "texto": texto[:LETRAS_DO_RADAR]})
+        await asyncio.sleep(0.5)                    # respiro entre grupos, para o Telegram não mandar esperar
+    escolhidos, contas["sem_ia"] = await separar_do_radar(itens)
+    contas["separadas"] = len(escolhidos)
+    linhas = [f"# Os grupos dos outros, as últimas {horas} h (até {_agora():%d/%m %H:%M}): {contas['mensagens']} "
+              f"mensagem(ns) em {contas['conversas']} grupo(s), {len(escolhidos)} separada(s)", ""]
+    for tipo, nome in TIPOS_DO_RADAR.items():
+        do_tipo = [item for item in escolhidos if item["tipo"] == tipo]
+        if do_tipo:
+            linhas += [f"## {nome}", ""]
+            linhas += [f"- {item['grupo']} #{item['id']} {item['hora']}: "
+                       + (f"**{item['resumo']}** " if item["resumo"] else "") + item["texto"] for item in do_tipo]
+            linhas.append("")
+    with open(os.path.join(pasta, "radar.md"), "w", encoding="utf-8") as arquivo:
+        arquivo.write("\n".join(linhas))
+    return contas
+
+
+async def atender(client):
+    """Atende o pedido que espera, se houver um. Devolve o estado dele, ou None sem pedido."""
+    pedido = _pedido_da_vez()
+    if not pedido:
+        return None
+    provisoria = PASTA + ".parcial"
+    shutil.rmtree(provisoria, ignore_errors=True)
+    os.makedirs(provisoria)
+    tipo = pedido.get("tipo") or OLHAR
+    try:
+        contas = await (radar if tipo == RADAR else olhar)(client, int(pedido.get("horas") or HORAS_PADRAO), provisoria)
+    except Exception as erro:
+        shutil.rmtree(provisoria, ignore_errors=True)
+        _fechar(pedido["id"], FALHOU, motivo=type(erro).__name__)
+        registro_processos.registrar(ROBO, PROCESSO, "falhou", f"{tipo}: {type(erro).__name__}", ok=False)
+        return FALHOU
+    shutil.rmtree(PASTA, ignore_errors=True)
+    os.replace(provisoria, PASTA)
+    _fechar(pedido["id"], PRONTO, contas=contas)
+    registro_processos.registrar(ROBO, PROCESSO, "pronto", f"{tipo}: {contagens(contas)}", ok=True)
+    return PRONTO
+
+
+async def loop_da_conta(client):
+    """No divulgacao_canal: de ESPERA_DO_LACO em ESPERA_DO_LACO s, atende o pedido do Claude."""
+    while True:
+        try:
+            await atender(client)
+        except Exception as erro:
+            logger.warning(f"⚠️ [Olhar] O pedido do Claude não foi atendido: {type(erro).__name__}")
+        await asyncio.sleep(ESPERA_DO_LACO)
+
+
+# --- O pacote ---
+
+def contagens(contas):
+    """As contagens em palavras fixas: o que pode ir ao log público."""
+    nomes = {"conversas": "conversa(s)", "mensagens": "mensagem(ns)", "imagens": "folha(s) de imagens",
+             "suspeitas": "para olhar primeiro", "separadas": "separada(s) pela IA", "sem_ia": "lote(s) sem a IA",
+             "sem_abrir": "sem abrir"}
+    return ", ".join(f"{contas[chave]} {nome}" for chave, nome in nomes.items() if chave in (contas or {}))
+
+
+def cifrado():
+    """O último pacote, num zip cifrado com a chave do servidor (a do registro_privado)."""
+    import registro_privado   # aqui dentro: o divulgacao_canal não precisa dele
+    memoria = io.BytesIO()
+    with zipfile.ZipFile(memoria, "w", zipfile.ZIP_DEFLATED) as pacote:
+        for nome in sorted(os.listdir(PASTA)) if os.path.isdir(PASTA) else []:
+            pacote.write(os.path.join(PASTA, nome), nome)
+    return Fernet(registro_privado.chave()).encrypt(memoria.getvalue()).decode("ascii")
+
+
+def apagar():
+    havia = os.path.isdir(PASTA)
+    shutil.rmtree(PASTA, ignore_errors=True)
+    return havia
+
+
+def abrir(texto_cifrado, valor_chave, destino):
+    """Abre o pacote do ramo numa pasta (no scratchpad do Claude, nunca no repositório). Devolve os arquivos."""
+    dados = Fernet(valor_chave.strip().encode("ascii")).decrypt(texto_cifrado.strip().encode("ascii"))
+    with zipfile.ZipFile(io.BytesIO(dados)) as pacote:
+        pacote.extractall(destino)
+        return sorted(pacote.namelist())
+
+
+def _ler(caminho, destino):
+    import registro_privado
+    valor = os.environ.get(registro_privado.VARIAVEL_CHAVE, "")
+    if not valor:
+        print(f"Falta a variável {registro_privado.VARIAVEL_CHAVE} no ambiente do Claude.")
+        return 1
+    with open(caminho, encoding="ascii") as arquivo:
+        texto_cifrado = arquivo.read()
+    try:
+        nomes = abrir(texto_cifrado, valor, destino)
+    except (InvalidToken, ValueError):
+        print("A chave do ambiente não abre este arquivo: o servidor pode ter gerado outra (o bot manda a nova).")
+        return 1
+    print(f"{len(nomes)} arquivo(s) em {destino}: " + ", ".join(nomes))
+    return 0
+
+
+def _pedir_e_esperar(tipo, horas):
+    pedido = esperar(pedir(tipo, horas))
+    if pedido is None:
+        print("A conta principal não atendeu a tempo (o divulgacao_canal está no ar?).")
+        return 1
+    if pedido["estado"] == FALHOU:
+        print(f"A leitura falhou: {pedido.get('motivo')}")
+        return 1
+    print(f"Pronto: {contagens(pedido.get('contas'))}")
+    return 0
+
+
+def main(argumentos):
+    if argumentos and argumentos[0] in (OLHAR, RADAR) and len(argumentos) <= 2:
+        padrao = HORAS_DO_RADAR if argumentos[0] == RADAR else HORAS_PADRAO
+        horas = argumentos[1] if len(argumentos) == 2 else ""
+        return _pedir_e_esperar(argumentos[0], int(horas) if horas.isdigit() and int(horas) else padrao)
+    if argumentos == ["cifrado"]:
+        print(cifrado())
+        return 0
+    if argumentos == ["apagar"]:
+        print("Pacote apagado do servidor." if apagar() else "Nenhum pacote no servidor.")
+        return 0
+    if len(argumentos) == 3 and argumentos[0] == "ler":
+        return _ler(argumentos[1], argumentos[2])
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
