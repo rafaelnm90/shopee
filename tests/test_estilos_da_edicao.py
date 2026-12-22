@@ -103,6 +103,33 @@ def test_a_conversa_de_fundo_vira_video_sem_fala(monkeypatch):
                                                                     ("Mas o pé agradece", "")]
 
 
+def test_no_produto_de_crianca_so_entram_os_emojis_inocentes(monkeypatch):
+    # Numa amostra de 22/12, a cueca infantil ganhou o rosto com calor, de língua para fora, em cima de "macio".
+    pedidos = []
+
+    def ia(video, pedido):
+        pedidos.append(pedido)
+        return {"fala": "produto", "emojis": [{"palavra": 0, "emoji": "calor"}, {"palavra": 1, "emoji": "apaixonado"},
+                                              {"palavra": 2, "emoji": "urso"}, {"palavra": 3, "emoji": "fogo"}]}
+    monkeypatch.setattr(ee, "_perguntar", ia)
+    fala = palavras("macio fresquinho perfeito confortável")
+    for nome in ("Kit Cueca Infantil Menino Malha Fria", "Body de Bebê Manga Curta", "Mochila Escolar Rosa", "Fralda G"):
+        assert ee.marcas_da_ia("v.mp4", ee.ZOEIRA, nome, fala, 9.0)["emojis"] == [(2, "urso")], nome
+        assert "urso" in pedidos[-1] and "apaixonado" not in pedidos[-1] and "fogo" not in pedidos[-1]
+    # O produto de adulto fica com os outros, menos o do rosto com calor, que não existe mais na pasta.
+    marcas = ee.marcas_da_ia("v.mp4", ee.ZOEIRA, "Kit Cueca Boxer Masculina", fala, 9.0)
+    assert marcas["emojis"] == [(1, "apaixonado"), (2, "urso"), (3, "fogo")] and "calor" not in ee.EMOJIS
+    assert len(ee.EMOJIS_DE_CRIANCA) >= 20
+
+
+def test_o_texto_curto_do_produto_de_crianca_perde_so_o_emoji(monkeypatch):
+    monkeypatch.setattr(ee, "_perguntar", lambda video, pedido: {"musica": False, "textos": [
+        {"inicio": 0.5, "texto": "Macio e fresquinho", "emoji": "apaixonado"},
+        {"inicio": 3.0, "texto": "Hora de brincar", "emoji": "bola"}]})
+    marcas = ee.marcas_da_ia("v.mp4", ee.ZOEIRA, "Pijama Infantil", [], 9.0)
+    assert [(t["texto"], t["emoji"]) for t in marcas["textos"]] == [("Macio e fresquinho", ""), ("Hora de brincar", "bola")]
+
+
 def test_o_texto_curto_com_a_marca_do_produto_nao_vai_para_a_tela(monkeypatch):
     # Numa amostra de 22/12, um dos textos do Dinâmico trouxe o nome da linha do kit: as marcas que a IA viu com os
     # textos da tela (edicao_video.marcas_do_produto) tiram o texto que traz uma delas.
@@ -174,6 +201,9 @@ def test_a_palavra_forte_contrasta_com_o_produto():
     for _ in range(20):
         de_cima, de_baixo, contorno = ee._cores_da_palavra_forte((30, 90, 210), random.Random(_))
         assert de_baixo not in ((40, 130, 255),) and max(contorno) < 70
+    # Nem a ponta de cima do degradê fica na cor dele: num kit rosa, a letra ia do rosa ao roxo e ficava fraca.
+    for _ in range(20):
+        assert ee._cores_da_palavra_forte((224, 74, 150), random.Random(_))[0] != (255, 126, 200)
     assert ee._cores_da_palavra_forte(None, random.Random(1)) in ee.DEGRADES
     assert ee._cores_da_palavra_forte((240, 240, 240), random.Random(2)) in ee.DEGRADES
 

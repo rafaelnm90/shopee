@@ -519,7 +519,8 @@ async def postei_no_assistente(callback: types.CallbackQuery):
         else "Não achei este vídeo entre os que o assistente mandou.")
     await callback.answer(resposta[:200])
     try:
-        await callback.message.edit_reply_markup(reply_markup=None)
+        await callback.message.edit_reply_markup(
+            reply_markup=assistente.sem_o_postei(getattr(callback.message, "reply_markup", None)))
     except Exception:
         pass
     if resultado == assistente.MARCADO:

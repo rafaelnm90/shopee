@@ -184,6 +184,13 @@ def sem_reconhecimento_de_voz(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def sem_a_oferta_de_outro_teste(monkeypatch):
+    """A oferta que o modo assistente guarda de cada link por 3 h (_ofertas_vistas) não passa de um teste ao seguinte."""
+    import assistente_shopee_video
+    monkeypatch.setattr(assistente_shopee_video, "_ofertas_vistas", {})
+
+
+@pytest.fixture(autouse=True)
 def curso_so_de_madrugada(monkeypatch):
     """
     Os testes valem para o jeito de sempre do curso, só de madrugada e com o robô no Horário dele; o curso o dia todo

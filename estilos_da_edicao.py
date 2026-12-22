@@ -55,8 +55,16 @@ PROCESSO = "edição do vídeo: estilo do servidor"
 NORMAL_NO_LUGAR, NAO_SAIU = "a edição normal no lugar", "o estilo não saiu"
 
 PASTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia", "estilos")
+# Emoji de duplo sentido (o rosto com calor, de língua para fora) não entra na pasta: a IA o punha em roupa de criança.
 EMOJIS = tuple(sorted(os.path.splitext(nome)[0] for nome in os.listdir(os.path.join(PASTA, "emojis"))
                       if nome.endswith(".png"))) if os.path.isdir(os.path.join(PASTA, "emojis")) else ()
+# No produto de bebê ou de criança, só os desta lista, que não têm outra leitura (22/12: DECISOES.md, Shopee Vídeo).
+EMOJIS_DE_CRIANCA = tuple(nome for nome in EMOJIS if nome in {
+    "arco_iris", "bebe", "bicicleta", "bola", "brilhos", "cachorro", "casa", "cem", "certo", "estrela", "flor", "gato",
+    "joinha", "lapis", "livro", "mochila", "ok", "palmas", "paleta", "patinha", "presente", "sol", "sorriso", "trofeu",
+    "urso"})
+_DE_CRIANCA = re.compile(r"\b(infantil|infantis|juvenil|juvenis|crian[cç]as?|beb[eê]s?|baby|babies|kids?|menin[oa]s?|"
+                         r"rec[eé]m[- ]nascid[oa]s?|maternidade|fraldas?|enxoval|escolar(?:es)?|brinquedos?)\b", re.IGNORECASE)
 
 # O vídeo que serve para um estilo: em pé (9:16, com folga) e de uma duração que o desenho faz em poucos minutos.
 PROPORCAO, FOLGA_DA_PROPORCAO = 9 / 16, 0.03
@@ -166,8 +174,9 @@ def _cores_da_palavra_forte(rgb, sorte=random):
         return sorte.choice(DEGRADES)
 
     def longe(degrade):
-        outro = colorsys.rgb_to_hsv(*(c / 255 for c in degrade[1]))[0]
-        return min(abs(tom - outro), 1 - abs(tom - outro))
+        # As duas pontas: com a de cima na cor do produto, metade da letra some nele (o rosa num kit rosa, 22/12/2026).
+        tons = [colorsys.rgb_to_hsv(*(c / 255 for c in cor))[0] for cor in degrade[:2]]
+        return min(min(abs(tom - outro), 1 - abs(tom - outro)) for outro in tons)
     de_cima, de_baixo, _contorno = sorte.choice([d for d in DEGRADES if longe(d) >= LONGE_DO_PRODUTO]
                                                 or [max(DEGRADES, key=longe)])
     return de_cima, de_baixo, tuple(round(c * 255) for c in colorsys.hsv_to_rgb(tom, 0.80, 0.22))
@@ -218,6 +227,11 @@ _NUNCA = (
     "aparência, a idade, a profissão ou qualquer grupo de pessoas. ")
 
 
+def emojis_do_produto(nome):
+    """Os emojis que a IA pode usar no vídeo do produto: todos ou, no de bebê ou de criança, só os EMOJIS_DE_CRIANCA."""
+    return EMOJIS_DE_CRIANCA if _DE_CRIANCA.search(str(nome or "")) else EMOJIS
+
+
 def _pedido_com_fala(estilo, nome, palavras, duracao):
     numeradas = " ".join(f"{i}:{p['texto']}" for i, p in enumerate(palavras))
     return (
@@ -231,7 +245,7 @@ def _pedido_com_fala(estilo, nome, palavras, duracao):
         f"- \"fortes\": os números das palavras que carregam a ideia (o produto, a vantagem, um número, uma emoção), no "
         f"máximo {max(2, len(palavras) // 4)}, nunca uma palavra de ligação;\n"
         "- \"emojis\": de 2 a 6 momentos, espalhados, em que um emoji combina com a palavra dita: "
-        "[{\"palavra\": número, \"emoji\": nome}], só com estes nomes: " + ", ".join(EMOJIS) + ";\n"
+        "[{\"palavra\": número, \"emoji\": nome}], só com estes nomes: " + ", ".join(emojis_do_produto(nome)) + ";\n"
         "- \"arremate\": o número da palavra mais forte do vídeo inteiro;\n"
         + _PEDIDO_DO_LUGAR)
 
@@ -254,7 +268,7 @@ def _pedido_sem_fala(estilo, nome, duracao, quantos):
         f"(até {LIMITE_DO_TEXTO_CURTO} letras), em português certo, sem emoji: [{{\"inicio\": segundos, \"texto\": "
         "\"...\", \"forte\": a palavra do texto que fica maior, \"emoji\": um dos nomes abaixo, quando combina, ou \"\"}}]; "
         "o último é o arremate, sem mandar comprar;\n"
-        "- os nomes dos emojis: " + ", ".join(EMOJIS) + ";\n"
+        "- os nomes dos emojis: " + ", ".join(emojis_do_produto(nome)) + ";\n"
         "- \"suspense\": o segundo em que o detalhe mais curioso do produto aparece de perto, ou null;\n"
         + _PEDIDO_DO_LUGAR)
 
@@ -301,7 +315,7 @@ PRECO_OU_PROMESSA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\bofer
                                r"|\bemagre|\bbarat", re.IGNORECASE)
 
 
-def _textos_curtos(bruto, duracao, do_produto=()):
+def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS):
     """
     [{"inicio", "texto", "forte", "emoji"}] do vídeo sem fala, só os certos: em português, sem preço, promessa nem o nome
     de uma marca (do_produto: as que a IA viu, edicao_video.marcas_do_produto) e com tempo para ler (o seguinte só começa
@@ -318,7 +332,7 @@ def _textos_curtos(bruto, duracao, do_produto=()):
                 or edicao_video.tem_marca(texto, do_produto):
             continue
         achados.append({"inicio": round(inicio, 2), "texto": texto, "forte": str(item.get("forte") or ""),
-                        "emoji": item.get("emoji") if item.get("emoji") in EMOJIS else ""})
+                        "emoji": item.get("emoji") if item.get("emoji") in emojis else ""})
     achados.sort(key=lambda t: t["inicio"])
     certos = []
     for texto in achados:
@@ -333,18 +347,18 @@ def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
     e, sem fala do produto, "textos" e "suspense". O vídeo cuja fala é só conversa de fundo ganha um 2º pedido, o do
     vídeo sem fala (lição 43: fala sem relação com o produto não vira legenda nem fica no som).
     """
-    marcas = {}
+    marcas, permitidos = {}, emojis_do_produto(nome)
     if palavras:
         dados = _perguntar(video, _pedido_com_fala(estilo, nome, palavras, duracao))
         marcas = {"fala": "conversa" if dados.get("fala") == "conversa" else "produto"}
         total = len(palavras)
         marcas["fortes"] = _fortes(dados.get("fortes"), palavras)
         marcas["emojis"] = [(int(e["palavra"]), e["emoji"]) for e in dados.get("emojis") or []
-                            if isinstance(e, dict) and e.get("emoji") in EMOJIS and _indice(e.get("palavra"), total)]
+                            if isinstance(e, dict) and e.get("emoji") in permitidos and _indice(e.get("palavra"), total)]
         marcas["arremate"] = int(dados["arremate"]) if _indice(dados.get("arremate"), total) else None
     if not palavras or marcas.get("fala") == "conversa":
         dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao)))
-        marcas["textos"] = _textos_curtos(dados.get("textos"), duracao, (textos or {}).get("marcas") or ())
+        marcas["textos"] = _textos_curtos(dados.get("textos"), duracao, (textos or {}).get("marcas") or (), permitidos)
         marcas["suspense"] = _numero(dados.get("suspense"), 1.5, max(1.5, duracao - 3.0))
     if isinstance(dados.get("musica"), bool):
         marcas["musica"] = dados["musica"]

@@ -4228,6 +4228,43 @@ def _produto_do_link_do_video(video):
     return produtos[0] if produtos else None
 
 
+def para_a_escolha(video, produto, posicao):
+    """
+    O vídeo da fonte com o que a escolha olha do produto do link (a oferta da API: assistente.produtos_do_link): quanto
+    paga por venda ("valor"), os vendidos, a nota e os "pontos", o valor vezes o peso dos vendidos (P194 1 e P308 1).
+    """
+    preco, vendas = assistente._numero(produto.get("preco")), int(assistente._numero(produto.get("vendas")))
+    valor = valor_por_venda(preco, assistente._numero(produto.get("comissao")))
+    return {"pontos": valor * peso_dos_vendidos(vendas), "valor": valor, "vendas": vendas,
+            "nota": assistente._numero(produto.get("nota")), "posicao": posicao, "video": video,
+            "item": str(produto.get("item") or ""), "nome": produto.get("nome") or "", "epoca": "", "preco": preco}
+
+
+def com_os_bonus(opcoes, agora=None):
+    """
+    (as opções, a época): cada opção (para_a_escolha) com os pontos do que combina com a próxima data do comércio (P310
+    1), do que está na lista dos mais vendidos da semana (P324 1) e do que custa o mínimo do cupom do vídeo com valor e
+    mínimo (P338 1), sem somar nenhum deles (bonus_da_escolha). Com uma só, nada muda.
+    """
+    epoca = None
+    opcoes = marcar_o_cupom(marcar_os_mais_vendidos(opcoes, agora), agora)
+    if len(opcoes) > 1:
+        combinam, epoca = combinam_com_a_epoca([o for o in opcoes if o["item"] and o["nome"]], agora)
+        for opcao in opcoes:
+            if combinam.get(opcao["item"]):
+                opcao["epoca"] = epoca[1]
+            opcao["pontos"] *= bonus_da_escolha(opcao["epoca"], opcao["mais_vendido"], opcao["cupom"])
+    return opcoes, epoca
+
+
+def na_ordem_da_escolha(opcoes):
+    """
+    As opções da que ganha à última: a nota abaixo de NOTA_DA_ESCOLHA só depois das de nota boa (P308 1), e a de maior
+    valor pelas vendas antes; no empate, a mais nova da fonte.
+    """
+    return sorted(opcoes, key=lambda opcao: (opcao["nota"] < NOTA_DA_ESCOLHA, -opcao["pontos"], opcao["posicao"]))
+
+
 def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=()):
     """
     (o vídeo do próximo rascunho, ""), ou (None, o porquê) sem nenhum (P194 1). O de produto ganha
@@ -4248,17 +4285,11 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
         if not video["de_video"]:
             produto = _produto_do_link_do_video(video)
             if produto and str(produto.get("item") or "") not in ja_postados:
-                valor = valor_por_venda(assistente._numero(produto.get("preco")),
-                                        assistente._numero(produto.get("comissao")))
-                if valor < MINIMO_POR_VENDA:
+                opcao = para_a_escolha(video, produto, posicao)
+                if opcao["valor"] < MINIMO_POR_VENDA:
                     abaixo.append(video["id"])
                 else:
-                    vendas = int(assistente._numero(produto.get("vendas")))
-                    melhores.append({"pontos": valor * peso_dos_vendidos(vendas), "valor": valor, "vendas": vendas,
-                                     "nota": assistente._numero(produto.get("nota")), "posicao": posicao,
-                                     "video": video, "item": str(produto.get("item") or ""),
-                                     "nome": produto.get("nome") or "", "epoca": "",
-                                     "preco": assistente._numero(produto.get("preco"))})
+                    melhores.append(opcao)
                 continue
         # O de vários produtos, o sem oferta e o já postado: na vez deles, se nenhum antes paga o mínimo.
         if melhores:
@@ -4275,25 +4306,14 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
         registro_processos.registrar(REGISTRO, PROCESSO_DA_ESCOLHA, "todos abaixo do mínimo",
                                      f"{len(abaixo)} de {len(candidatos)}", ok=None)
         return None, f"os próximos {len(candidatos)} vídeos da fonte pagam menos que o mínimo por venda"
-    # O que combina com a próxima data do comércio (P310 1), o da lista dos mais vendidos da semana (P324 1) e o que
-    # custa o mínimo do cupom do vídeo com valor e mínimo (P338 1) valem mais (bonus_da_escolha, sem somar nenhum
-    # deles); com um só, nada muda.
-    epoca = None
-    melhores = marcar_o_cupom(marcar_os_mais_vendidos(melhores, agora), agora)
-    if len(melhores) > 1:
-        combinam, epoca = combinam_com_a_epoca([m for m in melhores if m["item"] and m["nome"]], agora)
-        for melhor in melhores:
-            if combinam.get(melhor["item"]):
-                melhor["epoca"] = epoca[1]
-            melhor["pontos"] *= bonus_da_escolha(melhor["epoca"], melhor["mais_vendido"], melhor["cupom"])
-    # A nota abaixo de NOTA_DA_ESCOLHA só entra sem outro de nota boa (P308 1); no empate, o mais novo da fonte.
-    de_nota_boa = [melhor for melhor in melhores if melhor["nota"] >= NOTA_DA_ESCOLHA]
-    escolhido = max(de_nota_boa or melhores, key=lambda melhor: (melhor["pontos"], -melhor["posicao"]))
+    melhores, epoca = com_os_bonus(melhores, agora)
+    escolhido = na_ordem_da_escolha(melhores)[0]
     da_epoca = sum(1 for melhor in melhores if melhor["epoca"])
     da_lista = sum(1 for melhor in melhores if melhor["mais_vendido"])
     do_cupom = sum(1 for melhor in melhores if melhor["cupom"])
     registro_processos.registrar(REGISTRO, PROCESSO_DA_ESCOLHA,
-                                 "o de maior valor pelos vendidos" + ("" if de_nota_boa else ", sem nota boa")
+                                 "o de maior valor pelos vendidos"
+                                 + ("" if escolhido["nota"] >= NOTA_DA_ESCOLHA else ", sem nota boa")
                                  + (", da época" if escolhido["epoca"] else "")
                                  + (", dos mais vendidos" if escolhido["mais_vendido"] else "")
                                  + (", com o mínimo do cupom" if escolhido["cupom"] else ""),
