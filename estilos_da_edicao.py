@@ -1176,7 +1176,8 @@ def _uma_amostra(pedido, arquivo, foto, nome, destino):
 def fazer_as_amostras():
     """
     No servidor: uma amostra de cada linha de AMOSTRAS, com vídeos da fonte do robô, nos casos do Claude (casos_robo),
-    com o plano de cada uma e o vídeo como veio. Nada é postado nem mandado a ninguém, e o log só tem números.
+    com o plano de cada uma, o vídeo como veio e, nas sem narração, o mesmo vídeo com a edição de sempre, sem o estilo
+    (o antes e o depois que o Claude mostra ao Rafael). Nada é postado nem mandado a ninguém, e o log só tem números.
     """
     import casos_robo
     import edicao_video
@@ -1224,6 +1225,8 @@ def fazer_as_amostras():
             continue                    # o vídeo que não serviu dá a vez a outro
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", arquivo, "-vf", "scale=360:-2", "-crf", "30", "-c:a", "aac",
                         "-b:a", "96k", os.path.join(pasta, f"{numero}_como_veio.mp4")], timeout=180)
+        if not pedido[2]:
+            _uma_amostra(("",) + pedido[1:], arquivo, foto, nome, os.path.join(pasta, f"{numero}_sem_estilo.mp4"))
         faltam.remove(pedido)
         feitas += 1
     print(f"Amostras nos casos: {feitas} de {len(AMOSTRAS)} ({olhados} vídeo(s) olhado(s))")
