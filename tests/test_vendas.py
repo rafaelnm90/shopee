@@ -360,6 +360,9 @@ def test_relatorio_cifrado_so_abre_com_a_chave_do_registro_privado(monkeypatch, 
     partes = aberto.split(vendas.TITULO_DO_EM_USO)
     assert len(partes) == 2 and "Nenhum post anotado ainda." in partes[1]
     em_uso, tamanho = partes[1].split(vendas.TITULO_DO_TAMANHO)
+    # Os posts de cada semana ao lado das vendas vêm logo antes do tamanho, também sem nenhum post.
+    em_uso, posts = em_uso.split(vendas.TITULO_DOS_POSTS)
+    assert "| 0 | 0 | 0 | 0 | R$ 0,00 |" in posts and "Não entrou" not in posts
     assert "| Viral | 400 | 400 | 0 | 0 | 0,0 |" in tamanho
     # A comparação da voz (P443 1) vem entre a do em uso e o tamanho dos canais, também sem nenhum post.
     em_uso, narracao = em_uso.split(vendas.TITULO_DA_NARRACAO)
@@ -502,6 +505,36 @@ def test_o_tamanho_dos_canais_poe_os_pedidos_de_cada_lugar_ao_lado_dos_membros_e
 def test_o_tamanho_dos_canais_sem_a_tabela_das_metricas_nao_derruba_o_relatorio():
     agora = datetime(2026, 12, 14, 9, 0, tzinfo=fuso_horario)
     assert "Não entrou: " in vendas._parte_do_tamanho({}, agora)
+
+
+def test_os_posts_de_cada_semana_ficam_ao_lado_das_vendas_pelos_videos():
+    # 22/12/2026: 94% da comissão vem dos vídeos, e, com o celular só no curso, quem posta é o Rafael. A tabela mostra
+    # quantos vídeos foram ao ar em cada semana (do robô e à mão) e o que os vídeos venderam nela.
+    agora = datetime(2026, 12, 22, 9, 0, tzinfo=fuso_horario)
+    video = {"tipo": vendas.ORIGEM_DO_VIDEO, "qtd": 2, "comissao": 5.0}
+    pedidos = {"a": {"data": "2026-12-15", "status": "COMPLETED", "itens": [video, {"tipo": "Social Medias", "qtd": 9}]},
+               "b": {"data": "2026-12-21", "status": "COMPLETED", "itens": [video]},
+               "c": {"data": "2026-12-22", "status": "COMPLETED", "itens": [video]},          # hoje: fica para amanhã
+               "d": {"data": "2026-12-16", "status": "CANCELLED", "itens": [video]}}
+    texto = vendas.texto_dos_posts(
+        pedidos, ["2026-12-14 10:00:00", "2026-12-20 23:00:00", "2025-01-01 10:00:00"],
+        ["2026-12-15 09:00:00", "2026-12-21 09:00:00", "2026-12-22 08:00:00"], [None, "2026-12-15 12:00:00"], agora)
+    assert texto.startswith(vendas.TITULO_DOS_POSTS) and "até ontem (21/12)" in texto
+    assert "| 14/12 | 2 | 1 | 1 | 2 | R$ 5,00 |" in texto
+    assert "| 21/12 | 0 | 1 | 0 | 2 | R$ 5,00 |" in texto
+    assert texto.count("\n| ") == vendas.SEMANAS_DOS_POSTS + 1                                # o cabeçalho e as semanas
+
+
+def test_os_posts_de_cada_semana_saem_do_banco_sem_os_videos_dos_amigos():
+    from conftest import inserir
+    agora = datetime(2026, 12, 22, 9, 0, tzinfo=fuso_horario)
+    assert "Não entrou: " in vendas._parte_dos_posts({}, agora)       # sem as tabelas, uma linha, e o resto sai
+    inserir("CREATE TABLE IF NOT EXISTS shopee_video_rascunhos (estado TEXT, postado_em TEXT)")
+    inserir("CREATE TABLE IF NOT EXISTS shopee_video_enviados (status TEXT, enviado_em TEXT, postado_em TEXT, amigo TEXT)")
+    inserir("INSERT INTO shopee_video_rascunhos VALUES ('postado', '2026-12-15 10:00:00'), ('recusado', NULL)")
+    inserir("INSERT INTO shopee_video_enviados VALUES ('enviado', '2026-12-15 10:00:00', '2026-12-15 11:00:00', NULL), "
+            "('enviado', '2026-12-15 10:00:00', NULL, '42'), ('sem_edicao', '2026-12-15 10:00:00', NULL, '')")
+    assert "| 14/12 | 1 | 1 | 1 | 0 | R$ 0,00 |" in vendas._parte_dos_posts({}, agora)
 
 
 def test_vendas_dos_videos_com_a_voz_e_na_vez_da_musica_contam_os_7_dias_de_cada_post():
