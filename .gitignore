@@ -16,6 +16,8 @@ archive/
 *.bkp
 *.tar.gz
 *.png
+# Exceção: os emojis dos estilos da edição, que o servidor usa
+!midia/estilos/emojis/*.png
 *.html
 contador.txt
 log_divulgacao.txt
