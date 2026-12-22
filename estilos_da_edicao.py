@@ -1107,6 +1107,11 @@ def fazer_as_amostras():
         if not produto:
             continue
         nome, foto, _link = produto
+        porque = porque_nao_serve(arquivo, edicao_video.textos_da_tela(arquivo, nome), duracao)
+        if porque:
+            # Antes da edição inteira: o vídeo que não serve sairia com a normal, uns 2 min de trabalho à toa.
+            print(f"Vídeo {olhados} ({duracao:.0f} s) não serve: {porque}")
+            continue
         numero, comeco = feitas + 1, time.monotonic()
         destino = os.path.join(pasta, f"{numero}_{pedido[0]}_{'com_fala' if com_fala else 'sem_fala'}.mp4")
         ULTIMO.clear()
