@@ -116,16 +116,29 @@ TEXTO_PAINEL_DOWNLOADER = (
     "Cole aqui o <b>link</b> do vídeo e eu devolvo o arquivo, "
     "<b>sem marca d'água</b>, pronto para postar.\n\n"
     "<b>Plataformas que funcionam:</b>\n"
-    "🔶 <b>Shopee</b> — vídeos de produto e de afiliado\n"
+    "{shopee_funciona}"
     "⬛ <b>TikTok</b>\n"
     "📌 <b>Pinterest</b>\n"
     "📸 <b>Instagram</b> — posts, reels e IGTV\n\n"
+    "{shopee_bloqueada}"
     "<i>🔴 O YouTube está sendo trabalhado.</i>\n\n"
     "<b>Como usar:</b>\n"
     "1️⃣ Copie o link do vídeo no aplicativo de origem\n"
     "2️⃣ Cole aqui neste tópico, sozinho, sem texto junto\n"
     "3️⃣ Aguarde — um vídeo por vez, costuma levar menos de 1 minuto"
 )
+# Com a Shopee bloqueada, ela sai da lista das que funcionam: até 22/12/2026 o painel dizia que baixava, dois meses depois
+# do bloqueio. Decisão do Claude pela P449 1: DECISOES.md, Baixador.
+PAINEL_COM_A_SHOPEE = "🔶 <b>Shopee</b> — vídeos de produto e de afiliado\n"
+PAINEL_SEM_A_SHOPEE = ("🔶 <b>Shopee Vídeo</b> — por enquanto, a Shopee bloqueou o download dos vídeos dela. Cole o link "
+                       "mesmo assim, e eu te mostro como salvar pelo próprio aplicativo.\n\n")
+
+
+def texto_do_painel(agora=None):
+    """O painel do tópico, com a Shopee entre as que funcionam só enquanto o Baixador entrega os vídeos dela."""
+    entrega = shopee_video_entrega(agora)
+    return TEXTO_PAINEL_DOWNLOADER.format(shopee_funciona=PAINEL_COM_A_SHOPEE if entrega else "",
+                                          shopee_bloqueada="" if entrega else PAINEL_SEM_A_SHOPEE)
 
 
 def _garantir_tabela_cortesia(cursor):
@@ -841,8 +854,9 @@ def registrar_tentativa_shopee(link, erro, agora=None):
 
 
 async def avisar_mudanca_shopee(situacao):
-    """O aviso no privado do Rafael, pelo bot principal, quando o bloqueio muda."""
+    """O aviso no privado do Rafael, pelo bot principal, quando o bloqueio muda; e o painel do tópico, com o texto certo."""
     import avisar_rafael
+    agendar_painel()
     try:
         await asyncio.to_thread(avisar_rafael.mandar_texto, AVISO_DA_MUDANCA[situacao])
     except Exception as e:
@@ -986,6 +1000,15 @@ async def _marcar_sem_credito(agora=None):
             await asyncio.to_thread(avisar_rafael.mandar_texto, AVISO_SEM_CREDITO)
         except Exception as e:
             logger.warning(f"⚠️ Aviso de crédito da Apify não saiu: {type(e).__name__}")
+
+
+def shopee_video_entrega(agora=None):
+    """
+    O Baixador entrega hoje os vídeos da Shopee Vídeo? Sim sem o bloqueio dela ou, com ele, pela Apify, com a chave e o
+    crédito do mês.
+    """
+    bloqueada = (db.ler_config(CHAVE_CONFERENCIA, {}) or {}).get("situacao") == "bloqueado"
+    return not bloqueada or bool(chave_apify() and not _sem_credito_desde(agora))
 
 
 def _recusa_por_credito(status, corpo):
@@ -1630,7 +1653,7 @@ async def reenviar_painel_downloader():
         try:
             nova = await bot.send_message(
                 chat_id=GRUPO_DOWNLOADER,
-                text=TEXTO_PAINEL_DOWNLOADER,
+                text=texto_do_painel(),
                 parse_mode="HTML",
                 message_thread_id=TOPICO_DOWNLOADER,
                 disable_notification=True,
