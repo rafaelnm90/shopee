@@ -433,6 +433,12 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     de língua para fora, em cima de "macio". **Regra:** esse emoji nunca entra, em vídeo nenhum; no produto de bebê ou de
     criança, só os inocentes (o bebê, o urso, a estrela, o sol, a bola, o certo...), a mesma lista do servidor
     (`estilos_da_edicao.EMOJIS_DE_CRIANCA`), e nenhuma piada com a peça ou com o corpo.
+56. **A passagem por cima da que o vídeo já tem duplicava os títulos.** Na caixa térmica de 22/12 (o vídeo da loja, com os
+    títulos dela no alto, a narração e a música), a passagem de luz caiu onde a fonte já dissolvia uma cena na outra, e os
+    títulos apareceram em dobro por uns quadros. **Regra:** as passagens só nos cortes secos da fonte (o `select` de cena do
+    ffmpeg), nunca em cima da dissolução dela, e o zoom fica igual dos dois lados. No vídeo com os títulos do criador no
+    alto, eles ficam inteiros (o zoom até 1,07, com o centro perto deles), e a legenda da fala vai no vão entre o título e o
+    produto (de 31% a 40% da altura), nunca em cima de nenhum dos dois. Do pedido à entrega, 4 minutos.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
