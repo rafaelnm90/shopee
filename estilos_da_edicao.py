@@ -125,12 +125,6 @@ REFERENCIA = -16.0
 MUSICA_COM_VOZ, MUSICA_SOB_A_VOZ, RAMPA = -2.0, -9.0, 0.15      # dB: nas pausas e por baixo de cada fala
 SOM_DE_FUNDO_COM_MUSICA = -10.0     # dB: o barulho da cena, sem ninguém falando do produto, por baixo da música
 LIMITE_DO_PICO = 0.79
-# Onde cada música do robô fica cheia, em segundos, sempre no começo de um compasso: antes disso ela só se anuncia, uns
-# 10 dB mais baixa, e o vídeo de 10 a 15 s acabava dentro da introdução.
-MUSICA_CHEIA = {"musica_aconchegante.m4a": 22.857, "musica_animada.m4a": 8.136, "musica_calma.m4a": 6.154,
-                "musica_divertida.m4a": 15.484, "musica_elegante.m4a": 5.217, "musica_energia.m4a": 7.5,
-                "musica_fofa.m4a": 9.231, "musica_misterio.m4a": 20.0, "musica_romantica.m4a": 13.333,
-                "musica_tecnologia.m4a": 8.571, "musica_tropical.m4a": 9.6}
 # Com o fundo das pausas a menos disto da voz, já há algo tocando (ou barulho demais): a nossa música não entra.
 FUNDO_JA_CHEIO = 12.0
 # E, com o silêncio entre as palavras a mais disto abaixo da voz, não há música nenhuma, mesmo que a IA diga que há: nas
@@ -844,7 +838,7 @@ def som_do_plano(video, marcas, palavras, com_musica, musica, efeitos, duracao):
         som["original"] = {"ganho_db": ganho if com_voz or ja_tem or not entra else SOM_DE_FUNDO_COM_MUSICA,
                            "comprimir": com_voz and _voz_irregular(video, palavras)}
     if entra:
-        som["musica"] = {"arquivo": musica, "de": MUSICA_CHEIA.get(os.path.basename(musica), 0.0),
+        som["musica"] = {"arquivo": musica, "de": videos.comeco_da_parte_cheia(musica),
                          "ganho_db": MUSICA_COM_VOZ if com_voz else 0.0,
                          "abaixar": _trechos_da_fala(palavras) if com_voz else []}
     return som

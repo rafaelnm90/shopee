@@ -214,7 +214,7 @@ def test_o_mesmo_estilo_nunca_vem_duas_vezes_seguidas(bm):     # bm: o banco com
 def test_a_musica_so_entra_no_video_sem_musica(som_do_video):
     # "Duas músicas em cima, não faz sentido" (Rafael, 21/12/2026).
     com = plano(ee.ZOEIRA, marcas={"musica": False})["som"]
-    assert com["musica"]["de"] == ee.MUSICA_CHEIA["musica_calma.m4a"] and com["musica"]["ganho_db"] == ee.MUSICA_COM_VOZ
+    assert com["musica"]["de"] == ee.videos.MUSICA_CHEIA["musica_calma.m4a"] and com["musica"]["ganho_db"] == ee.MUSICA_COM_VOZ
     assert com["original"]["ganho_db"] == 8.0 and len(com["musica"]["abaixar"]) == 1
     assert "musica" not in plano(ee.ZOEIRA, marcas={"musica": True})["som"]
     som_do_video["fundo"] = 6.0                              # a IA não ouviu, mas o fundo das pausas está cheio
