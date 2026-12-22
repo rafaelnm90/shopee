@@ -624,6 +624,24 @@ def test_sobreposicoes_mostram_tarefa_no_horario_de_outra():
     assert "Sobreposição: 1 comentário(s) no post antigo fora do dia (das 8h às 22h)" in pontos
 
 
+def test_o_tempo_dos_videos_pedidos_na_hora_aparece_no_checkup():
+    # P447 1 (22/12/2026): "vídeos rápidos", de 2 a 4 min. O checkup mostra o tempo de cada pedido na hora, do começo do
+    # preparo à entrega, e o que passou de 5 min conta como falha do processo.
+    import assistente_shopee_video as assistente
+    import registro_processos
+    assert checkup.PROCESSO_DO_TEMPO_SV == assistente.PROCESSO_DO_TEMPO
+    desde = (AGORA - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
+    assert checkup.texto_do_video_na_hora(checkup.tempos_do_video_na_hora(desde)).endswith("nenhum pedido")
+    for minutos, segundos in ((180, 130), (120, 200), (60, 384)):
+        registro_processos.registrar("shopee_video", assistente.PROCESSO_DO_TEMPO, assistente.NO_TEMPO,
+                                     f"{segundos} s ao todo (90 s da edição, 1 vídeo(s) olhado(s))", ok=segundos <= 300,
+                                     agora=AGORA - timedelta(minutes=minutos))
+    tempos = checkup.tempos_do_video_na_hora(desde)
+    assert [s for _h, s in tempos] == [130, 200, 384] and checkup.sobreposicoes(AGORA)["na_hora"] == tempos
+    texto = checkup.texto_do_video_na_hora(tempos)
+    assert "3 pedido(s), metade em até 3.3 min, o mais demorado em 6.4 min" in texto
+
+
 def test_pedido_nos_botoes_nao_e_sobreposicao():
     # 31/10, 20:32: o rascunho pedido no Preparar 1 Agora entrou como sobreposição, como se o robô
     # tivesse preparado sozinho. O pedido nos botões do painel vale a qualquer hora: o que o robô faz

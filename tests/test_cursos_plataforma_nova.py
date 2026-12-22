@@ -284,6 +284,7 @@ def test_a_vez_grava_a_aula_retomada_na_tela_cheia_sem_a_capa(bm, monkeypatch):
     monkeypatch.setattr(nova, "ir_para_a_aula", lambda d, numero, indice, pausa: (True, ""))
     monkeypatch.setattr(nova, "entrar_na_tela_cheia", lambda d, pausa: "")
     monkeypatch.setattr(nova, "sair_da_tela_cheia", lambda d, pausa: True)
+    monkeypatch.setattr(nova, "_texto_do_video_antes_do_play", lambda *a: True)
     conferencias = []
 
     def gravar(d, alvo, destino, ir_para_a_aula, tocar, **opcoes):
@@ -1672,3 +1673,91 @@ def test_o_player_do_video_em_pe_sem_a_barra_do_chrome_e_reconhecido_pelo_tempo(
     assert nova.pagina_do_player(tela) and nova.duracao_no_player(tela) == 93
     assert not nova.pagina_do_player(COMPRAS) and not nova.pagina_do_player(INICIO)
     assert nova.pagina_do_player(PLAYER_DEITADO) and nova.pagina_do_player(LISTA_DO_CANAL)
+
+
+class PlataformaComTexto(Plataforma):
+    """A página do player com um texto entre o Próximo conteúdo e a lista dos módulos, como nas aulas do texto pronto."""
+    LINHAS = ("Publicado em 21 out. 2026", "Copie e mande para quem comentou:",
+              "Oi! Obrigada por comentar, entra no meu grupo de ofertas", "https://t.me/+convite")
+
+    def _pagina(self):
+        itens = super()._pagina()
+        if not self.LINHAS:
+            return itens
+        corte = next(i for i, item in enumerate(itens) if item[5] and item[5][0] == "modulo")
+        y = itens[corte][1][1]
+        descem = 700 * len(self.LINHAS)
+        novos = [("TextView", (42, y + 700 * i, 1039, y + 700 * i + 60), linha, "", False, None)
+                 for i, linha in enumerate(self.LINHAS)]
+        self.altura += descem
+        return itens[:corte] + novos + [(c, (x1, y1 + descem, x2, y2 + descem), *resto)
+                                        for c, (x1, y1, x2, y2), *resto in itens[corte:]]
+
+
+class PlataformaSemTexto(PlataformaComTexto):
+    LINHAS = ()
+
+
+def _com_as_fotos(site, monkeypatch):
+    fotos = []
+    monkeypatch.setattr(cursos_robo, "guardar_a_tela", lambda d, caminho: fotos.append(os.path.basename(caminho)))
+    return fotos
+
+
+def test_o_texto_embaixo_do_video_vai_ao_claude_e_a_pagina_volta_ao_player(bm, monkeypatch, tmp_path):
+    # As aulas 25:138 e 25:140 (vistas em 22/12/2026) dizem "copy na descrição abaixo": o texto pronto fica embaixo do
+    # vídeo, e a gravação da imagem não o mostrava.
+    import json
+    pastas = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pastas))
+    _mapa_com_a_lista()
+    site = PlataformaComTexto(MODULOS)
+    fotos = _com_as_fotos(site, monkeypatch)
+    aula = cursos_robo.lista_do_curso(21)[0]
+    assert nova._texto_do_video_antes_do_play(site, 21, 1, aula, lambda s: None) is True
+    (pasta,) = os.listdir(pastas)
+    texto = open(pastas / pasta / "texto.txt", encoding="utf-8").read()
+    assert texto.startswith("Copie e mande para quem comentou:\nOi! Obrigada por comentar")
+    # Nada do que toda página tem: o título, o módulo, a data, os botões e o tempo do player.
+    assert not any(fixo in texto for fixo in ("Aula um", "Conteúdo 1", "Publicado", "Próximo", "Concluir", "0:00"))
+    assert "https://t.me/+convite" + nova.CONVITE_NAO_ABERTO in texto and len(fotos) >= 2
+    info = json.load(open(pastas / pasta / "aula.json", encoding="utf-8"))
+    assert info["tipo"] == cursos_robo.PAGINA_DA_VIDEOAULA and (info["curso"], info["aula"]) == (21, 1)
+    # De volta ao alto, na mesma aula, sem tocar em nada.
+    assert site.rolagem == 0 and nova.aula_na_tela(site.dump_hierarchy(), aula) and site.toques == []
+
+
+def test_a_aula_sem_texto_embaixo_nao_deixa_nada_no_disco(bm, monkeypatch, tmp_path):
+    pastas = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pastas))
+    _mapa_com_a_lista()
+    site = PlataformaSemTexto(MODULOS)
+    _com_as_fotos(site, monkeypatch)
+    aula = cursos_robo.lista_do_curso(21)[0]
+    assert nova._texto_do_video_antes_do_play(site, 21, 1, aula, lambda s: None) is True
+    assert os.listdir(pastas) == [] and site.rolagem == 0
+
+
+def test_o_texto_que_nao_veio_nunca_custa_a_aula(bm, monkeypatch, tmp_path):
+    # Um erro na leitura não impede a gravação; a página que saiu da aula é aberta de novo e, sem ela, a aula fica para
+    # a tentativa seguinte.
+    pastas = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pastas))
+    _mapa_com_a_lista()
+    site = PlataformaComTexto(MODULOS)
+    aula = cursos_robo.lista_do_curso(21)[0]
+    abertas = []
+
+    def leitura(d, pasta, pausa):
+        site.aberta = (0, 1)
+        raise RuntimeError("quebrou")
+
+    monkeypatch.setattr(nova, "_ler_a_pagina", leitura)
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda *a: abertas.append(a[1:3]) or (True, ""))
+    assert nova._texto_do_video_antes_do_play(site, 21, 1, aula, lambda s: None) is True
+    assert abertas == [(21, 1)] and os.listdir(pastas) == []
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda *a: (abertas.append(a[1:3]) or len(abertas) == 2, "não abriu"))
+    site.aberta = (0, 0)
+    monkeypatch.setattr(nova, "entrar_na_tela_cheia", lambda *a: pytest.fail("não devia gravar"))
+    assert nova.gravar_a_aula_da_vez(site, 21, 1, "x.mkv", lambda s: None) == (False, False,
+                                                                              nova.SAIU_NA_LEITURA_DO_TEXTO)

@@ -30,6 +30,7 @@ ORDEM = cursos_robo.CURSOS_DA_PLATAFORMA_NOVA
 # O registro do curso, com os nomes do cursos_robo (o checkup lê o robô e o processo pelo texto fixo de cada módulo).
 REGISTRO_DO_CURSO = "curso"
 PROCESSO_DA_TELA = "tela do celular"
+PROCESSO_DA_AULA = "aula do curso"
 # O login da plataforma é o do curso guardado 1 (Acessos do Servidor 🔐 → a lista dos cursos guardados para depois).
 GUARDADO_DA_PLATAFORMA = 1
 # A lista de compras lida pelo curso:nova:produtos (os nomes, na ordem da tela), só no banco.
@@ -1660,6 +1661,8 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, **outros):
     exata = duracao_no_player(xml)
     anotar_a_aula_aberta(numero, indice, endereco_na_barra(xml), exata)
     aula = cursos_robo.lista_do_curso(numero)[indice - 1]
+    if not _texto_do_video_antes_do_play(d, numero, indice, aula, pausa):
+        return False, False, SAIU_NA_LEITURA_DO_TEXTO
     deitada = False
     if cursos_robo.VIDEO_DEITADO:
         porque = entrar_na_tela_cheia(d, pausa)
@@ -1977,6 +1980,72 @@ def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None):
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     return pasta, info
+
+
+# --- O texto embaixo do vídeo ---
+# Há aulas em vídeo com texto embaixo, como o texto pronto que a professora manda copiar ("copy na descrição abaixo", a
+# 25:138 e a 25:140, vistas em 22/12/2026), que a gravação da imagem não mostra. Ele é lido antes do play: no fim do
+# vídeo, o player pula sozinho para a aula seguinte. Vai ao Claude como a página das videoaulas de antes
+# (cursos_robo.PAGINA_DA_VIDEOAULA), só quando há mesmo um texto.
+SAIU_NA_LEITURA_DO_TEXTO = "a página saiu da aula na leitura do texto embaixo do vídeo"
+FIXO_DA_PAGINA = re.compile(r"Publicado em .*|[<‹\s]*(?:Anterior|Conteúdo anterior)|Próximo conteúdo[>›\s]*|storyboard"
+                            r"|(?:\d+:)?\d{1,2}:\d{2}(?:\s*/\s*(?:\d+:)?\d{1,2}:\d{2})?|/", re.I)
+LETRAS_DO_TEXTO = 30
+
+
+def texto_embaixo_do_video(textos, nome):
+    """As linhas da página da videoaula sem o que toda página tem: o título, o módulo, a data, os botões e o tempo."""
+    return [linha for linha in textos if not FIXO_DA_PAGINA.fullmatch(linha) and not CONTEUDO.fullmatch(linha)
+            and _normal(linha) != _normal(nome)]
+
+
+def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None):
+    """
+    O texto embaixo do vídeo da aula já aberta, guardado na pasta das aulas (texto.txt, os links só anotados e uma foto
+    de cada tela). (pasta, aula.json) ou (None, None) quando a página não tem texto além do que toda página tem.
+    """
+    import json
+    import os
+    import shutil
+    import time
+    pausa = pausa or time.sleep
+    momento = cursos_robo._agora(agora)
+    pasta = _pasta_da_aula(numero, indice, momento)
+    try:
+        textos, links, telas = _ler_a_pagina(d, pasta, pausa)
+    except Exception:
+        shutil.rmtree(pasta, ignore_errors=True)
+        raise
+    textos = texto_embaixo_do_video(textos, nome)
+    if sum(len(linha) for linha in textos) < LETRAS_DO_TEXTO and not links:
+        shutil.rmtree(pasta, ignore_errors=True)
+        return None, None
+    _escrever_o_texto(pasta, textos, links)
+    info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
+            "tipo": cursos_robo.PAGINA_DA_VIDEOAULA, "problema": "", "telas": telas, "linhas": len(textos),
+            "links": len(links), "links_abertos": 0}
+    with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
+        json.dump(info, saida, ensure_ascii=False, indent=1)
+    return pasta, info
+
+
+def _texto_do_video_antes_do_play(d, numero, indice, aula, pausa):
+    """
+    Lê o texto embaixo do vídeo e deixa a página de volta no player. True para seguir à gravação: o texto que não veio
+    nunca custa a aula; False só quando a página não voltou à aula, nem abrindo de novo.
+    """
+    qual = cursos_robo.qual_aula(numero, indice)
+    try:
+        _pasta, info = guardar_o_texto_do_video(d, numero, indice, aula.get("nome"), pausa)
+        if info:
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página guardada",
+                                         f"{qual}: {info['linhas']} linha(s) e {info['links']} link(s) embaixo do vídeo",
+                                         ok=True)
+    except Exception as e:
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página não guardada",
+                                     f"{qual}: {type(e).__name__}", ok=None)
+    subir_ao_alto(d, pausa)
+    return aula_na_tela(d.dump_hierarchy(), aula) or ir_para_a_aula(d, numero, indice, pausa)[0]
 
 
 def _pasta_da_aula(numero, indice, momento):

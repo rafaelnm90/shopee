@@ -38,6 +38,8 @@ logger = logging.getLogger("Videos")
 # no que sobrar, para não sair borrado no Telegram.
 LADO_MINIMO = 720
 FILTRO_720P = "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=black"
+# A imagem quase do formato da tela enche a tela toda, sem borda, perdendo um fio de um lado (os estilos do servidor).
+ENCHE_A_TELA_720P = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280"
 
 
 async def dimensoes(caminho, timeout=None):

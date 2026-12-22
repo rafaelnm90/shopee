@@ -470,3 +470,94 @@ def test_o_relatorio_da_gratis_diz_so_a_data_e_os_motivos(duas_chaves):
     assert "chave-gratis-de-teste" not in "".join(linhas)
     ia.tirar_chave_gratis()
     assert ia.relatorio_da_gratis()[1] == "nenhuma guardada pelo bot"
+
+
+# --- A pressa do vídeo pedido na hora (P447 1) ---
+
+@pytest.fixture
+def com_pressa(monkeypatch):
+    monkeypatch.setattr(ia, "_lentos_com_pressa", {})
+
+
+def test_com_pressa_cada_modelo_tem_menos_tempo_e_nunca_alem_do_prazo(video_no_gemini, com_pressa):
+    # 22/12: a mesma edição levou de 15 s a 9 min, com um modelo lento segurando cada pergunta por até 4 min.
+    with ia.com_pressa() as pressa:
+        assert rodar(ia.gerar_texto_gemini("p")) == "ok"
+        assert rodar(ia.analisar_video_gemini("v.mp4", "p")) == "ok"
+        pressa.fim = time.monotonic() + 20.5
+        assert rodar(ia.gerar_texto_gemini("p")) == "ok"
+    assert rodar(ia.gerar_texto_gemini("p")) == "ok"
+    limites = [config.http_options.timeout / 1000 for config in video_no_gemini.configs]
+    assert limites[:2] == [ia.LIMITE_COM_PRESSA_S] * 2 and 19 < limites[2] <= 20.5
+    assert limites[3] == ia.LIMITE_DA_RESPOSTA_S
+    assert pressa.pedidos == 3 and pressa.resumo().startswith("3 pedido(s) à IA, 0 s somados")
+
+
+def test_passado_o_prazo_o_pedido_nem_sai_e_o_titulo_ganha_mais_tempo(video_no_gemini, com_pressa):
+    with ia.com_pressa(prazo=ia.MENOR_LIMITE_S - 1) as pressa:
+        assert rodar(ia.gerar_texto_gemini("p")) is None
+        assert rodar(ia.analisar_video_gemini("v.mp4", "p")) is None
+        assert ia.ULTIMO_ERRO_IA == ia.SEM_TEMPO and video_no_gemini.conteudos == []
+        assert pressa.resumo().endswith(", 2 sem tempo")
+        ia.mais_tempo()
+        assert rodar(ia.analisar_video_gemini("v.mp4", "p")) == "ok"
+        # O prazo que ainda está longe não encurta.
+        pressa.fim = time.monotonic() + 1000
+        ia.mais_tempo()
+        assert pressa.resta() > 900
+    ia.mais_tempo()                          # sem pressa, nada muda
+    assert rodar(ia.gerar_texto_gemini("p")) == "ok"
+
+
+def test_o_modelo_lento_vai_para_o_fim_da_fila_so_dos_pedidos_com_pressa(gemini, com_pressa, monkeypatch):
+    import db
+    with ia.com_pressa():
+        monkeypatch.setattr(ia, "_anotar_a_pressa",
+                            lambda modelo, chave, _gasto, original=ia._anotar_a_pressa: original(
+                                modelo, chave, ia.LENTO_COM_PRESSA_S if modelo == "a" else 1))
+        gemini.respostas = {"a": "500 DEADLINE_EXCEEDED"}
+        assert rodar(ia.gerar_texto_gemini("p")) == "ok"
+        assert rodar(ia.gerar_texto_gemini("p")) == "ok"
+        assert gemini.chamadas == ["a", "b", "b"]
+        gemini.respostas = {"a": "ok", "b": "500 INTERNAL", "c": "500 INTERNAL"}
+        assert rodar(ia.gerar_texto_gemini("p")) == "ok"       # o lento continua na fila, por último
+        assert gemini.chamadas[3:] == ["b", "c", "a"]
+    # Os outros robôs, que podem esperar, seguem com a cascata de sempre.
+    assert rodar(ia.gerar_texto_gemini("p")) == "ok"
+    assert gemini.chamadas[-1] == "a" and not db.ler_config(ia.CHAVE_DA_PAUSA, {})
+    # Passado o tempo dele, volta ao lugar.
+    ia._lentos_com_pressa["a"] = time.time() - 1
+    with ia.com_pressa():
+        assert rodar(ia.gerar_texto_gemini("p")) == "ok"
+    assert gemini.chamadas[-1] == "a"
+
+
+def test_com_pressa_o_video_sobe_uma_vez_so_e_sai_do_google_no_fim(duas_chaves, com_pressa, tmp_path):
+    import asyncio
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"1")
+
+    async def duas_juntas():
+        return await asyncio.gather(ia.analisar_video_gemini(str(video), "p"), ia.analisar_video_gemini(str(video), "p"))
+    with ia.com_pressa():
+        assert rodar(duas_juntas()) == ["texto da gratis"] * 2
+        assert rodar(ia.analisar_video_gemini(str(video), "outra")) == "texto da gratis"
+        assert duas_chaves.cliente_gratis.enviados == [str(video)] and duas_chaves.cliente_gratis.apagados == []
+        video.write_bytes(b"outro video no mesmo caminho")
+        rodar(ia.analisar_video_gemini(str(video), "p"))
+        assert duas_chaves.cliente_gratis.enviados == [str(video)] * 2
+    fim = time.time() + 5
+    while len(duas_chaves.cliente_gratis.apagados) < 2 and time.time() < fim:
+        time.sleep(0.01)
+    assert duas_chaves.cliente_gratis.apagados == ["files/gratis"] * 2 and duas_chaves.cliente_paga.enviados == []
+
+
+def test_o_video_que_nao_acaba_de_processar_nao_passa_do_prazo(video_no_gemini, com_pressa, monkeypatch):
+    preso = SimpleNamespace(name="files/2", state=SimpleNamespace(name="PROCESSING"))
+    apagados = []
+    monkeypatch.setattr(ia.client_genai, "files", SimpleNamespace(
+        upload=lambda file: preso, get=lambda name: preso, delete=lambda name: apagados.append(name)))
+    monkeypatch.setattr(ia.time, "sleep", lambda s: setattr(pressa, "fim", time.monotonic()))
+    with ia.com_pressa() as pressa:
+        assert rodar(ia.analisar_video_gemini("v.mp4", "p")) is None
+    assert ia.SEM_TEMPO in ia.ULTIMO_ERRO_IA and apagados == ["files/2"] and video_no_gemini.conteudos == []

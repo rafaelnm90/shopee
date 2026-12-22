@@ -1,18 +1,16 @@
 """
-O painel de escolhas da edição no grupo dos amigos (P440 1, pedido do Rafael de 21/12/2026).
+O painel de escolhas da edição do vídeo que a pessoa manda no grupo dos amigos (P440 1, pedido do Rafael de 21/12/2026).
 
 Antes do Editar, quem pediu escolhe nos botões como a edição do Claude sai: a legenda da fala, a narração por voz de
 IA, a música de fundo, a fala original (manter ou cortar), o atalho do áudio novo (corta a fala original e liga a
 música e a narração num toque só) e o estilo (os tons do edicao_claude: Normal, Zoeira, Dinâmico, Pack de memes só
 liberado e Aleatório). O painel começa com a legenda, a música e a fala original ligadas, sem a narração e no
-Aleatório. As escolhas vão ao Claude no dados.json do vídeo ("escolhas", por para_o_claude) e valem só na edição
-dele: a edição normal, que vai na hora no Quero um vídeo 🎬, segue como sempre.
+Aleatório. As escolhas vão ao Claude no dados.json do vídeo ("escolhas", por para_o_claude).
 
-Usado pelo amigos_shopee_video (o Quero um vídeo 🎬) e pelo editor_pelo_bot (o vídeo solto no grupo): cada um guarda
-as escolhas do pedido e monta o teclado por aqui, com o callback_data dele. No Quero um vídeo 🎬, o vídeo vem da fonte
-e quem pediu não o viu: o painel fica só com a legenda, a narração, a música e o estilo (completo=False); a voz do
-vídeo e o áudio novo ficam no vídeo que a pessoa manda (pedido do Rafael de 21/12/2026, 15:35). Cada botão vai numa
-linha, com o nome inteiro, e a mensagem explica cada item (explicacao).
+Usado pelo editor_pelo_bot (o vídeo solto no grupo), que guarda as escolhas do pedido e monta o teclado por aqui, com o
+callback_data dele. O Quero um vídeo 🎬 não tem painel: é um toque só (P447 1), porque o vídeo vem da fonte e quem pediu
+não o viu. Cada botão vai numa linha, com o nome inteiro, e a mensagem explica cada item (explicacao; pedido do Rafael de
+21/12/2026, 15:35).
 """
 import edicao_claude
 
@@ -34,9 +32,10 @@ ROTULOS = {LEGENDA: ("💬 Legenda: Sim ✅", "💬 Legenda: Não ❌"),
            FALA: ("🎙️ Voz do vídeo: Manter ✅", "🔇 Voz do vídeo: Tirar")}
 BOTAO_AUDIO_NOVO = "🔄 Áudio novo: música + narração"
 # O que cada item faz, uma linha cada, na mensagem do painel (pedido do Rafael de 21/12/2026, 15:35: "entender cada
-# item, o que é que faz"). A voz do vídeo e o áudio novo só no painel completo.
+# item, o que é que faz").
 EXPLICACOES = {LEGENDA: "💬 <b>Legenda</b>: a fala escrita na tela, a do vídeo ou a da narração.",
-               NARRACAO: "🗣️ <b>Narração de IA</b>: uma voz de IA falando do produto, nos vídeos em que ninguém fala.",
+               NARRACAO: "🗣️ <b>Narração de IA</b>: uma voz de IA falando do produto, nos vídeos em que ninguém fala, ou "
+                         "no lugar da voz do vídeo, quando ela sai.",
                MUSICA: "🎵 <b>Música de fundo</b>: a música por baixo, baixinha quando alguém fala.",
                FALA: "🎙️ <b>Voz do vídeo</b>: manter ou tirar a voz de quem fala no vídeo.",
                AUDIO_NOVO: "🔄 <b>Áudio novo</b>: num toque, tira a voz do vídeo e põe a música e a narração."}
@@ -93,27 +92,16 @@ def acoes_validas():
     return set(ALTERNAVEIS) | {AUDIO_NOVO, EDITAR} | {PREFIXO_DO_TOM + tom for tom in edicao_claude.TONS}
 
 
-def itens(completo=True):
-    """As escolhas que o painel mostra: no Quero um vídeo 🎬 (completo=False), sem a voz do vídeo."""
-    return ALTERNAVEIS if completo else (LEGENDA, NARRACAO, MUSICA)
+def explicacao():
+    """As linhas que explicam cada item do painel (EXPLICACOES)."""
+    return "\n".join(EXPLICACOES[chave] for chave in (*ALTERNAVEIS, AUDIO_NOVO))
 
 
-def explicacao(completo=True):
-    """As linhas que explicam cada item do painel (EXPLICACOES), só dos que ele mostra."""
-    chaves = list(itens(completo)) + ([AUDIO_NOVO] if completo else [])
-    linhas = [EXPLICACOES[chave] for chave in chaves]
-    if completo:
-        # Com a voz do vídeo tirada, a narração fica no lugar dela.
-        linhas[chaves.index(NARRACAO)] = EXPLICACOES[NARRACAO][:-1] + ", ou no lugar da voz do vídeo, quando ela sai."
-    return "\n".join(linhas)
-
-
-def teclado(callback, escolhas, tons=None, nao=None, completo=True):
+def teclado(callback, escolhas, tons=None, nao=None):
     """
-    Os botões do painel: as escolhas, uma por linha (as quatro, ou, no Quero um vídeo 🎬, completo=False, sem a voz
-    do vídeo e sem o atalho do áudio novo), o atalho do áudio novo, os estilos, três por linha, com o escolhido
-    marcado, e o Editar assim ✂️ (e o Não embaixo, quando nao traz o callback_data dele). callback(acao) devolve o
-    callback_data de cada botão.
+    Os botões do painel: as quatro escolhas, uma por linha, o atalho do áudio novo, os estilos, três por linha, com o
+    escolhido marcado, e o Editar assim ✂️ (e o Não embaixo, quando nao traz o callback_data dele). callback(acao)
+    devolve o callback_data de cada botão.
     """
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
     feitas = normalizar(escolhas)
@@ -125,9 +113,8 @@ def teclado(callback, escolhas, tons=None, nao=None, completo=True):
     def escolha(chave):
         return botao(ROTULOS[chave][0 if feitas[chave] else 1], chave)
 
-    linhas = [[escolha(chave)] for chave in itens(completo)]
-    if completo:
-        linhas.append([botao((MARCA if audio_novo(feitas) else "") + BOTAO_AUDIO_NOVO, AUDIO_NOVO)])
+    linhas = [[escolha(chave)] for chave in ALTERNAVEIS]
+    linhas.append([botao((MARCA if audio_novo(feitas) else "") + BOTAO_AUDIO_NOVO, AUDIO_NOVO)])
     estilos = [botao((MARCA if tom == feitas[TOM] else "") + nome, PREFIXO_DO_TOM + tom) for tom, nome in tons.items()]
     linhas += [estilos[i:i + 3] for i in range(0, len(estilos), 3)]
     linhas.append([botao(BOTAO_EDITAR, EDITAR)])
@@ -136,12 +123,11 @@ def teclado(callback, escolhas, tons=None, nao=None, completo=True):
     return InlineKeyboardMarkup(inline_keyboard=linhas)
 
 
-def resumo(escolhas, completo=True):
-    """As escolhas numa linha, para a mensagem de espera e a legenda do editado (no Quero um vídeo, sem a voz do vídeo)."""
+def resumo(escolhas):
+    """As escolhas numa linha, para a mensagem de espera e a legenda do editado."""
     feitas = normalizar(escolhas)
-    linha = (f"Legenda: {'sim' if feitas[LEGENDA] else 'não'} · Narração: {'sim' if feitas[NARRACAO] else 'não'} · "
-             f"Música: {'sim' if feitas[MUSICA] else 'não'}")
-    return linha + (f" · Voz do vídeo: {'manter' if feitas[FALA] else 'tirar'}" if completo else "")
+    return (f"Legenda: {'sim' if feitas[LEGENDA] else 'não'} · Narração: {'sim' if feitas[NARRACAO] else 'não'} · "
+            f"Música: {'sim' if feitas[MUSICA] else 'não'} · Voz do vídeo: {'manter' if feitas[FALA] else 'tirar'}")
 
 
 def para_o_claude(escolhas):

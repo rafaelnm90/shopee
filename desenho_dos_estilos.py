@@ -339,8 +339,9 @@ class Desenho:
 # --- O vídeo ---
 
 def _filtro(plano):
-    return (f"fps={QUADROS},{videos.FILTRO_720P},setsar=1"
-            + (f",{LUZ_DE_CINEMA}" if plano.get("cenas") else ""))
+    # A imagem sem a borda preta fina enche a tela (estilos_da_edicao.recorte_da_tela).
+    tela = f"crop={plano['recorte']},{videos.ENCHE_A_TELA_720P}" if plano.get("recorte") else videos.FILTRO_720P
+    return f"fps={QUADROS},{tela},setsar=1" + (f",{LUZ_DE_CINEMA}" if plano.get("cenas") else "")
 
 
 def quadros_do_video(plano, de, ate):

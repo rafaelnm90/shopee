@@ -13,8 +13,6 @@ def sem_o_pack(monkeypatch):
 def test_o_painel_comeca_com_legenda_musica_e_fala_e_sem_narracao_no_aleatorio():
     assert escolhas.novas() == {"legenda": True, "narracao": False, "musica": True, "fala": True, "tom": "aleatorio"}
     assert escolhas.resumo(escolhas.novas()) == "Legenda: sim · Narração: não · Música: sim · Voz do vídeo: manter"
-    # No Quero um vídeo 🎬, sem a voz do vídeo (pedido do Rafael de 21/12/2026, 15:35).
-    assert escolhas.resumo(escolhas.novas(), completo=False) == "Legenda: sim · Narração: não · Música: sim"
 
 
 def test_cada_escolha_liga_e_desliga_e_o_estilo_so_vale_entre_os_que_aparecem():
@@ -57,16 +55,9 @@ def test_os_botoes_marcam_as_escolhas_e_cabem_no_telegram():
     assert all(len(b.text) <= 34 for linha in teclado.inline_keyboard for b in linha)
 
 
-def test_no_quero_um_video_o_painel_fica_sem_a_voz_do_video_e_explica_cada_item():
-    # Pedido do Rafael de 21/12/2026 (vídeo das 15:35): no Quero um vídeo 🎬, o vídeo vem da fonte e ele não o viu: a
-    # fala original e o áudio novo não fazem sentido ali, só no vídeo que ele manda; e a mensagem explica cada item.
-    teclado = escolhas.teclado(lambda acao: f"amigos:op-{acao}:abc", escolhas.novas(), completo=False)
-    assert [[b.text for b in linha] for linha in teclado.inline_keyboard] == [
-        ["💬 Legenda: Sim ✅"], ["🗣️ Narração de IA: Não ❌"], ["🎵 Música de fundo: Sim ✅"],
-        ["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"], ["✅ Aleatório 🎲"], ["✂️ Editar assim"]]
-    curta, completa = escolhas.explicacao(completo=False), escolhas.explicacao()
-    assert curta.count("\n") == 2 and "Voz do vídeo" not in curta and "Áudio novo" not in curta
-    assert "💬 <b>Legenda</b>: a fala escrita na tela, a do vídeo ou a da narração." in curta
-    assert "nos vídeos em que ninguém fala." in curta
-    assert completa.count("\n") == 4 and "🎙️ <b>Voz do vídeo</b>: manter ou tirar" in completa
-    assert "ou no lugar da voz do vídeo, quando ela sai." in completa and "🔄 <b>Áudio novo</b>" in completa
+def test_a_mensagem_do_painel_explica_cada_item():
+    # Pedido do Rafael de 21/12/2026 (vídeo das 15:35): "entender cada item, o que é que faz".
+    linhas = escolhas.explicacao().split("\n")
+    assert len(linhas) == 5 and linhas[0] == "💬 <b>Legenda</b>: a fala escrita na tela, a do vídeo ou a da narração."
+    assert linhas[1].endswith("nos vídeos em que ninguém fala, ou no lugar da voz do vídeo, quando ela sai.")
+    assert linhas[3].startswith("🎙️ <b>Voz do vídeo</b>: manter ou tirar") and "<b>Áudio novo</b>" in linhas[4]

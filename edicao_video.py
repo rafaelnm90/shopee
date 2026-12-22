@@ -1778,6 +1778,9 @@ _COR_NO_PROMPT = ("Diga também \"cor\", a cor que mais aparece no produto que o
 _MUSICA_NO_PROMPT = ("Diga também \"musica\", a música de fundo que combina com o vídeo se ele for ao ar sem o som "
                      "dele, uma destas: " + "; ".join(f"{nome} ({clima})" for nome, clima in CLIMA_DAS_MUSICAS.items())
                      + ".\n")
+# Se o vídeo já tem música: a nossa só entra, baixinha, no que não tem nenhuma (P447 1).
+_TEM_MUSICA_NO_PROMPT = ("E \"tem_musica\": true se já há música tocando no som do vídeo, mesmo baixinha por baixo da "
+                         "fala; false se não há música nenhuma nele.\n")
 _REGRAS_NO_PROMPT = ("Regras da Shopee Vídeo: nada de nome, logo ou slogan de marca; nada que o vídeo não mostre; "
                      "sem preço, desconto, promoção, emoji ou hashtag. Escreva com a ortografia e a acentuação "
                      "certas do português do Brasil e confira cada palavra antes de responder.\n")
@@ -1903,12 +1906,14 @@ PROMPT_DOS_TEXTOS = (
     + _GANCHO_NO_PROMPT
     + _CHAMADA_NO_PROMPT
     + "{cupom_na_chamada}"
-    + _REGRAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA + _LUGAR_NO_PROMPT
+    + _REGRAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _TEM_MUSICA_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA
+    + _LUGAR_NO_PROMPT
     + "{lugares_nos_momentos}" + _TEXTO_NO_VIDEO_NO_PROMPT + _POR_CIMA_NO_PROMPT + _CANTO_NO_PROMPT
     + _LEGENDAS_NO_PROMPT
     + "Responda só com o JSON: {{\"nome\": \"...\", \"vantagem\": \"...\", \"capa\": \"...\", \"gancho\": \"...\", "
     "\"chamada\": \"...\", "
-    "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", \"lugares\": [\"alto_esquerda\", \"meio\"], "
+    "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", \"tem_musica\": false, "
+    "\"lugares\": [\"alto_esquerda\", \"meio\"], "
     "{chave_dos_momentos}"
     "\"textos_do_video\": [], "
     "\"por_cima_do_video\": [], \"canto_ocupado\": false, \"outro_canto_ocupado\": false, \"legendas\": [], "
@@ -2353,7 +2358,7 @@ def _nome_lugar_e_falas(dados, duracao=0.0, momentos=()):
     musica = musica_da_ia(dados.get("musica"))
     if musica:
         textos["musica"] = musica
-    for chave in ("canto_ocupado", "outro_canto_ocupado"):
+    for chave in ("canto_ocupado", "outro_canto_ocupado", "tem_musica"):
         if isinstance(dados.get(chave), bool):
             textos[chave] = dados[chave]
     trechos = _trechos_com_texto(dados.get("textos_do_video"))
@@ -4097,6 +4102,7 @@ COM_AS_LEGENDAS_DA_FALA = ", com as legendas da fala"
 COM_A_EDICAO_DO_CLAUDE = ", com a edição do Claude"
 # O vídeo com o corpo num dos estilos que o servidor faz sozinho (estilos_da_edicao).
 COM_O_ESTILO = ", no estilo {estilo}"
+ESTILO_NORMAL = "normal"            # estilos_da_edicao.NORMAL
 # As escolhas do painel que mudam o vídeo (P192 1); SEM_A_MINIATURA continua no começo da desligada, para
 # quem procura por ele (o robô: a miniatura que troca).
 SEM_A_MINIATURA_PELO_PAINEL = SEM_A_MINIATURA + " (desligada no painel)"
@@ -4184,6 +4190,33 @@ def _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor):
     return ("", "") if porque else (arquivo, estilos_da_edicao.NOMES[estilo])
 
 
+# A nossa música, baixinha, no vídeo que não tem nenhuma (P447 1), só nos pedidos feitos na hora (com estilo).
+PROCESSO_DA_MUSICA_BAIXINHA = "edição do vídeo: música baixinha no vídeo sem música"
+
+
+def _com_a_musica_baixinha(video, textos, destino):
+    """
+    O vídeo sem música nenhuma com a nossa por baixo, ao lado do destino (estilos_da_edicao.musica_por_baixo); "" quando
+    ele vai com o som dele: a IA ouviu música nele ou não disse (e o silêncio entre as palavras não a desmente), o
+    reconhecimento de voz não o ouviu, ou já há algo tocando por baixo da fala.
+    """
+    import estilos_da_edicao
+    if textos.get("musica_certa") or videos.mudo(video):
+        return ""
+    palavras = videos.palavras_faladas(video)
+    if palavras is None:
+        return ""
+    if textos.get("tem_musica") is not False and not estilos_da_edicao.sem_nada_por_baixo(
+            video, [{"t": inicio, "fim": fim} for inicio, fim, _palavra in palavras]):
+        return ""
+    musica = _caminho(musicas_de_fundo(video, escolhida=textos.get("musica"), forcar=True)[0])
+    arquivo = os.path.splitext(destino)[0] + "_com_musica.mp4"
+    porque = estilos_da_edicao.musica_por_baixo(video, palavras, musica, arquivo)
+    registro_processos.registrar("shopee_video", PROCESSO_DA_MUSICA_BAIXINHA, "com o som dele" if porque else "posta",
+                                 porque, ok=None if porque else True)
+    return "" if porque else arquivo
+
+
 def _largar_o_corpo(arquivo):
     """Apaga o corpo do estilo, que já está dentro do vídeo pronto."""
     if arquivo:
@@ -4195,7 +4228,7 @@ def _largar_o_corpo(arquivo):
 
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
-                       corpo_da_skill=None, estilo=""):
+                       corpo_da_skill=None, estilo="", tem_musica=False):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -4243,7 +4276,10 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     sem a legenda da fala, a frase do começo e a música de fundo; o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️
     refaz do mesmo jeito ("da_skill" no que ele guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo. Com um estilo
     (estilos_da_edicao: a Zoeira ou o Dinâmico), o servidor faz o corpo nele, com a legenda, a música e os sons, e por
-    cima vão as mesmas peças; o vídeo que não serve para o estilo vai com a edição de sempre.
+    cima vão as mesmas peças; o vídeo que não serve para o estilo vai com a edição de sempre. Nela, com um estilo pedido
+    (também o Normal), o vídeo sem música nenhuma ganha a nossa, baixinha (P447 1), e anotar recebe em "estilo" o que
+    saiu. tem_musica: o vídeo já chega com música (a nossa, por baixo da narração, ou a separada da fala), e nenhuma
+    outra entra.
     """
     escolhas = escolhas_certas(escolhas_do_painel() if escolhas is None else escolhas)
     if musica_no_lugar or corpo_da_skill:
@@ -4260,6 +4296,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         formula = tirar_a_vez_da_formula() == COM_A_FORMULA
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
                             **({"formula": formula} if formula is not None else {})) if produto else {}
+    if textos and tem_musica:
+        textos["tem_musica"] = textos["musica_certa"] = True
     vez_da_frase = textos.get("abertura", "")
     # A música de fundo no vídeo sem som (P55) e no de som baixo demais em que ninguém fala (P237 1): a fala que a IA
     # ouviu evita perguntar ao reconhecimento de voz.
@@ -4278,6 +4316,11 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         video, ouviu_fala=bool(textos.get("legendas") or textos.get("falas")), anotar=som,
         escolhida=textos.get("musica"), forcar=musica_no_lugar)[0]
     musica = _caminho(musica_da_vez)
+    # O que falta no som do vídeo: a música, baixinha, quando ele não tem nenhuma (P447 1).
+    com_musica = _com_a_musica_baixinha(video, textos, destino) \
+        if estilo and textos and not avisos and not corpo and not musica else ""
+    if estilo and anotar is not None:
+        anotar["estilo"] = estilo if nome_do_estilo else ESTILO_NORMAL
     # A 2ª cor do produto, para o fio e a faixa da capa quando a principal some no fundo da foto (P173).
     segunda = cor_da_segunda(textos.get("cor_2"))
     if textos:
@@ -4395,7 +4438,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         # No corpo já editado, só a chamada do fim: o começo e o meio são dele.
         comeco = meio = None
     try:
-        motivo_2, resumo = editar_2(corpo or video, foto, destino, comeco, meio, fim,
+        motivo_2, resumo = editar_2(corpo or com_musica or video, foto, destino, comeco, meio, fim,
                                     lugar_dos_textos(textos), avisos,
                                     musica, abertura, miniatura, outras_fotos, legendas, rotulo_de_ia, cor=cor,
                                     escolhas=escolhas, lugares=lugares_dos_textos(textos, canto),
@@ -4439,10 +4482,10 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         # A frase do começo que não apareceu (cobriria o produto, um rosto ou o que o criador pôs por cima) fica de
         # fora da medição da P390 1.
         _anotar_a_abertura(anotar, formula, vez_da_frase if comeco in (resumo.get("textos") or ()) else "")
-        _largar_o_corpo(corpo if nome_do_estilo else "")
+        _largar_o_corpo(corpo if nome_do_estilo else com_musica)
         return "", (COM_LEGENDAS if resumo.get("textos") else SEM_LEGENDAS_NA_TELA) + avisado, detalhe
     sob = {}
-    motivo_1 = editar(corpo or video, foto, destino, avisos, musica, abertura, miniatura, outras_fotos,
+    motivo_1 = editar(corpo or com_musica or video, foto, destino, avisos, musica, abertura, miniatura, outras_fotos,
                       rotulo_de_ia, cor=cor, escolhas=escolhas, por_cima=textos.get("por_cima", ()), anotar=sob)
     if not motivo_1:
         _registrar_o_que_sumiu(sob.get("sob_o_criador"))
@@ -4451,7 +4494,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         _registrar_a_musica(som.get("musica"))
     # O Editor 1 vai sem os textos da tela: a frase do começo não aparece, e o vídeo fica de fora da medição.
     _anotar_a_abertura(anotar, formula, "")
-    _largar_o_corpo(corpo if nome_do_estilo else "")
+    _largar_o_corpo(corpo if nome_do_estilo else com_musica)
     return motivo_1, SO_COM_O_EDITOR_1 + avisado, f"o Editor 2 não saiu: {motivo_2}"
 
 
