@@ -1841,6 +1841,32 @@ async def gerar_mensagem_gemini(prompt):
         return texto
     return "🚀 Novos materiais disponíveis! Bora postar e converter!"
 
+# O convite de uma rotina (outro canal, o grupo, o prompt): o link vai na mensagem de baixo, e quem fala é o bot. Sem esta
+# regra, a IA escrevia "pede o link nos comentários" e "economizei demais" (visto no Grupo Público em 22/12/2026).
+# Decisão do Claude pela P449 1: DECISOES.md, Grupo Público e Achadinhos.
+ROTINAS_COM_O_LINK_EMBAIXO = ("link_grupo", "divulgar_gem", "promo_")
+REGRA_DO_CONVITE = (
+    " O link vai numa mensagem logo abaixo desta: nunca diga para pedir o link, comentar, chamar no privado ou olhar a bio "
+    "ou a descrição. Não invente experiência sua (que você comprou, economizou ou acabou de achar o canal).")
+CONVITE_SEM_A_IA = "Dá uma olhada aqui 👇"
+_LINK_NOUTRO_LUGAR = re.compile(
+    r"\bpe[çcd]\w*\s+(?:o|seu|teu|esse)\s+link|coment[aáe]\w*|\b(?:n[oa]|meu|teu|seu)\s+(?:privado|pv)\b|\bdirect\b|\bdm\b|\binbox\b|\bbio\b|"
+    r"descri[çc][ãa]o|economizei|comprei", re.IGNORECASE)
+
+
+async def texto_do_convite(prompt):
+    """
+    O texto da IA para uma rotina cujo link vai na mensagem de baixo. O que ainda manda procurar o link noutro lugar é
+    pedido de novo, uma vez; se vier igual, a frase errada sai e, sem sobrar nada, vai o CONVITE_SEM_A_IA.
+    """
+    for _ in range(2):
+        texto = await gerar_mensagem_gemini(prompt + REGRA_DO_CONVITE)
+        if not _LINK_NOUTRO_LUGAR.search(texto):
+            return texto
+    frases = [frase for frase in re.split(r"(?<=[.!?…])\s+", texto) if not _LINK_NOUTRO_LUGAR.search(frase)]
+    return " ".join(frases) if len(re.findall(r"\w+", " ".join(frases))) >= 5 else CONVITE_SEM_A_IA
+
+
 # --- Lixeira: mensagens apagadas na faxina da madrugada ---
 def registrar_lixeira(msg_id, chat_id=GRUPO_ID):
     """Guarda a mensagem para ser apagada na faxina da madrugada."""
@@ -2960,7 +2986,10 @@ async def _disparar_mensagem(tipo, forcar=False):
         else:
             logger.info(f"📊 [Modo Prova] Sorteado para '{tipo}', mas sem número digno. Mantendo o convite.")
 
-    texto = texto_da_isca or await gerar_mensagem_gemini(prompt)
+    if tipo.startswith(ROTINAS_COM_O_LINK_EMBAIXO):
+        texto = await texto_do_convite(prompt)
+    else:
+        texto = texto_da_isca or await gerar_mensagem_gemini(prompt)
     
     logger.info(f"🚀 Preparando rotina ({tipo}) para o chat {chat_destino}.")
     

@@ -556,3 +556,59 @@ def test_rotina_adiada_apagada_pela_grade_nova_fica_no_registro_e_os_jobs_tem_fo
     assert consultar("SELECT COUNT(*) FROM registro_processos WHERE resultado = ? AND detalhe = ?",
                      bm.ADIADA_APAGADA, "promo_principal")[0] == 1
 
+
+
+# --- O texto dos convites (o link vai na mensagem de baixo) ---
+
+VISTO_EM_22_12 = ("Gente, achei um grupo VIP gratuito maravilhoso! 😱 Só sai oferta garimpada todo dia, com o link certinho "
+                  "pra comprar. Vale muito a pena entrar, economizei demais! 🛍️✨ Pede o link nos comentários!")
+
+
+def test_o_convite_que_manda_pedir_o_link_e_escrito_de_novo(bm, monkeypatch):
+    from conftest import rodar
+    pedidos, respostas = [], [VISTO_EM_22_12, "🛍️ Ofertas garimpadas todo dia, com o link pronto. Vale a visita!"]
+
+    async def ia(pedido):
+        pedidos.append(pedido)
+        return respostas[len(pedidos) - 1]
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    assert rodar(bm.texto_do_convite("Recomende o canal.")) == respostas[1]
+    assert len(pedidos) == 2 and all(p.endswith(bm.REGRA_DO_CONVITE) for p in pedidos)
+
+
+def test_sem_um_texto_certo_a_frase_errada_sai_do_convite(bm, monkeypatch):
+    from conftest import rodar
+
+    async def ia(_pedido):
+        return VISTO_EM_22_12
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    texto = rodar(bm.texto_do_convite("Recomende o canal."))
+    assert texto == ("Gente, achei um grupo VIP gratuito maravilhoso! 😱 Só sai oferta garimpada todo dia, com o link "
+                     "certinho pra comprar.")
+
+    async def so_o_erro(_pedido):
+        return "Comenta EU QUERO! Te mando no direct."
+    monkeypatch.setattr(bm, "gerar_texto_gemini", so_o_erro)
+    assert rodar(bm.texto_do_convite("Recomende o canal.")) == bm.CONVITE_SEM_A_IA
+
+
+def test_os_convites_de_hoje_passam_sem_pedido_a_mais(bm, monkeypatch):
+    # Textos que saíram nos canais em 22/12: o "copia e cola" e o "canal privado" não são o link noutro lugar.
+    from conftest import rodar
+    for texto in ("🚀 O grupo está crescendo, mas precisamos de mais virais! Convide seus amigos afiliados.",
+                  "Conheça o Acervo Afiliados, nosso parceiro VIP! Lá eles liberam conteúdos premium. Confira!",
+                  "Vídeos prontos pra copiar e colar no nosso canal privado de virais 🔥",
+                  "Equipe, otimizem o tempo! 🚀 Use nosso prompt automatizado de legendas no Gemini PRO."):
+        vezes = []
+
+        async def ia(_pedido, texto=texto, vezes=vezes):
+            vezes.append(1)
+            return texto
+        monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+        assert rodar(bm.texto_do_convite("x")) == texto and len(vezes) == 1
+
+
+def test_toda_rotina_com_o_link_na_mensagem_de_baixo_passa_pela_regra(bm):
+    todas = rotinas.ROTINAS_PRINCIPAIS + rotinas.ROTINAS_VIRAIS + rotinas.ROTINAS_PUBLICO
+    sem_a_regra = {tipo for tipo in todas if not tipo.startswith(bm.ROTINAS_COM_O_LINK_EMBAIXO)}
+    assert sem_a_regra == {"bom_dia", "incentivo", "boa_noite", "isca_cupons", "isca_cupons_viral", "isca_cupons_publico"}
