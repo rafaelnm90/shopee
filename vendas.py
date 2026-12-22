@@ -207,8 +207,7 @@ def _linhas_das_faixas_por_semana(validos):
         data = p.get("data") or ""
         if data < INICIO_DAS_FAIXAS_POR_SEMANA:
             continue
-        dia = datetime.strptime(data, "%Y-%m-%d")
-        semana = (dia - timedelta(days=dia.weekday())).strftime("%Y-%m-%d")
+        semana = _semana_de(data)
         for item in p.get("itens") or []:
             faixa = faixa_de_preco(item.get("preco"))
             conta = semanas.setdefault(semana, {}).setdefault(faixa, {"qtd": 0, "comissao": 0.0, "produtos": {}})
@@ -342,6 +341,12 @@ def vendidos_pelos_videos(pedidos, desde, ate=None):
     return vendidos
 
 
+def _semana_de(data):
+    """A segunda-feira da semana de um dia "AAAA-MM-DD", no mesmo formato."""
+    dia = datetime.strptime(data[:10], "%Y-%m-%d")
+    return (dia - timedelta(days=dia.weekday())).strftime("%Y-%m-%d")
+
+
 def _reais(valor):
     return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
@@ -463,7 +468,7 @@ def relatorio_privado(pedidos, agora):
         valor = float(p.get("comissao_total") or 0)
         _somar(canais, nome, p)
         _somar(etiquetas, p["etiqueta"] or "(sem etiqueta)", p)
-        semana = (data - timedelta(days=data.weekday())).strftime("%Y-%m-%d")
+        semana = _semana_de(p["data"])
         _somar(semanas, semana, p)
         canais_da_semana.setdefault(semana, {}).setdefault(nome, 0.0)
         canais_da_semana[semana][nome] += valor
@@ -743,6 +748,59 @@ def _parte_da_narracao(pedidos, agora):
     return texto_da_narracao(pedidos, posts, agora)
 
 
+# Os posts da Shopee Vídeo ao lado das vendas pelos vídeos, semana a semana (22/12/2026): 94% da comissão vem deles, e,
+# com o celular só no curso (P448 3), quem posta é o Rafael, à mão. A conta mostra se a venda acompanha a quantidade de
+# posts e quantos dos vídeos que o modo assistente manda vão ao ar.
+SEMANAS_DOS_POSTS = 12
+TITULO_DOS_POSTS = "# Posts da Shopee Vídeo e vendas pelos vídeos, semana a semana"
+
+
+def texto_dos_posts(pedidos, robo, enviados, postados, agora):
+    """
+    Cada semana, da mais antiga à de hoje: os posts do robô (robo), os vídeos que o modo assistente mandou (enviados), os
+    que o Rafael marcou com o Postei ✅ (postados) e as vendas pelos vídeos, até ontem. robo, enviados e postados: os
+    momentos "AAAA-MM-DD ..." de cada um.
+    """
+    ontem = (agora - timedelta(days=1)).strftime("%Y-%m-%d")
+    semanas = [(datetime.strptime(_semana_de(ontem), "%Y-%m-%d") - timedelta(weeks=n)).strftime("%Y-%m-%d")
+               for n in range(SEMANAS_DOS_POSTS - 1, -1, -1)]
+    contas = {semana: {"robo": 0, "enviados": 0, "postados": 0, "unidades": 0, "comissao": 0.0} for semana in semanas}
+    for nome, momentos in (("robo", robo), ("enviados", enviados), ("postados", postados)):
+        for momento in momentos:
+            if momento and momento[:10] <= ontem and _semana_de(momento) in contas:
+                contas[_semana_de(momento)][nome] += 1
+    for p in pedidos.values():
+        data = p.get("data") or ""
+        if not data or data > ontem or not _vale(p) or _semana_de(data) not in contas:
+            continue
+        for item in p.get("itens") or []:
+            if item.get("tipo") == ORIGEM_DO_VIDEO:
+                contas[_semana_de(data)]["unidades"] += int(item.get("qtd") or 1)
+                contas[_semana_de(data)]["comissao"] += float(item.get("comissao") or 0)
+    linhas = [TITULO_DOS_POSTS, "",
+              "Os posts do robô e os vídeos do modo assistente (os mandados ao Rafael e os marcados com o Postei ✅; o "
+              "que ele postou sem marcar não aparece), com as vendas pelos vídeos da mesma semana, até ontem "
+              f"({ontem[8:10]}/{ontem[5:7]}).", ""]
+    return "\n".join(linhas + _tabela(
+        ("semana", "posts do robô", "mandados a ele", "marcados com Postei", "unidades vendidas", "comissão"),
+        [(f"{semana[8:10]}/{semana[5:7]}", c["robo"], c["enviados"], c["postados"], c["unidades"], _reais(c["comissao"]))
+         for semana, c in contas.items()])) + "\n"
+
+
+def _parte_dos_posts(pedidos, agora):
+    """O texto_dos_posts pelo banco; o que der errado vira uma linha com o tipo do erro."""
+    try:
+        import db
+        with db.conexao() as conexao:
+            robo = [linha[0] for linha in conexao.execute(
+                "SELECT postado_em FROM shopee_video_rascunhos WHERE estado = 'postado'")]
+            envios = conexao.execute("SELECT enviado_em, postado_em FROM shopee_video_enviados WHERE status = 'enviado' "
+                                     "AND COALESCE(amigo, '') = ''").fetchall()
+    except Exception as e:
+        return f"{TITULO_DOS_POSTS}\n\nNão entrou: {type(e).__name__}.\n"
+    return texto_dos_posts(pedidos, robo, [e[0] for e in envios], [e[1] for e in envios], agora)
+
+
 # O tamanho de cada canal com isca de cupons (a conferência de 14/12, da aula 30 do curso 7: os cliques que se perdem
 # no caminho até o app): os membros e os posts pela foto das 23:50 do bot_mestre (historico_metricas) e os pedidos
 # pelo lugar do clique, nos últimos dias, para ver se algum canal vende bem menos do que o tamanho dele.
@@ -811,8 +869,7 @@ def campeoes(pedidos, agora, quantos=CAMPEOES):
         data = p.get("data") or ""
         if not data or data > ate or not _vale(p):
             continue
-        dia = datetime.strptime(data, "%Y-%m-%d")
-        semana = (dia - timedelta(days=dia.weekday())).strftime("%Y-%m-%d")
+        semana = _semana_de(data)
         for item in p.get("itens") or []:
             if not item.get("id"):
                 continue
@@ -973,9 +1030,9 @@ def _parte_da_atribuicao(agora):
 def cifrado():
     """
     O relatório privado (as vendas, a comparação da tendência da P135, a dos vídeos com o produto em uso e parado, da
-    P374 1, o tamanho dos canais, os campeões com o anúncio de hoje, por onde a compra chegou e as vendas diretas e
-    indiretas), cifrado com a chave do registro_privado, a que o Claude tem no ambiente. Só o texto cifrado sai do
-    servidor.
+    P374 1, os posts de cada semana ao lado das vendas, o tamanho dos canais, os campeões com o anúncio de hoje, por
+    onde a compra chegou e as vendas diretas e indiretas), cifrado com a chave do registro_privado, a que o Claude tem
+    no ambiente. Só o texto cifrado sai do servidor.
     """
     from cryptography.fernet import Fernet
 
@@ -987,7 +1044,8 @@ def cifrado():
     agora = datetime.now(fuso_horario)
     texto = (relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos) + "\n"
              + _parte_do_em_uso(pedidos, agora) + "\n" + _parte_da_narracao(pedidos, agora) + "\n"
-             + _parte_do_tamanho(pedidos, agora) + "\n" + _parte_dos_campeoes(pedidos, agora) + "\n"
+             + _parte_dos_posts(pedidos, agora) + "\n" + _parte_do_tamanho(pedidos, agora) + "\n"
+             + _parte_dos_campeoes(pedidos, agora) + "\n"
              + _parte_do_caminho(agora) + "\n" + _parte_da_atribuicao(agora))
     return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
 

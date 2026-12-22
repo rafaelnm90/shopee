@@ -2895,7 +2895,12 @@ async def _disparar_mensagem(tipo, forcar=False):
 
     # Prompts da IA
     if tipo == "bom_dia":
-        prompt = f"{contexto_afiliado} Crie uma mensagem de bom dia motivadora avisando que os vídeos de hoje estão prontos. Use emojis."
+        if contar_videos_pendentes(chat_destino) > 0:
+            prompt = f"{contexto_afiliado} Crie uma mensagem de bom dia motivadora avisando que os vídeos de hoje estão prontos. Use emojis."
+        else:
+            # Sem vídeo marcado para hoje, o Bom Dia não promete nenhum.
+            prompt = (f"{contexto_afiliado} Crie uma mensagem de bom dia motivadora para quem divulga produtos e vive "
+                      "das próprias vendas. Não diga que há vídeos prontos nem prometa vídeos. Use emojis.")
     elif tipo == "boa_noite":
         prompt = f"{contexto_afiliado} Crie uma mensagem de boa noite. Sugira organizar os links para amanhã. Use emojis."
     elif tipo == "incentivo":
@@ -7832,11 +7837,18 @@ def total_achadinhos_enviados():
 
 # Preço "de/por": a API só devolve o preço ATUAL e a taxa de desconto; o valor
 # antigo é deduzido daí.
+# Nenhuma promete o que o robô não conferiu ("baixou de novo", "oferta relâmpago", "corre que acaba").
 ABERTURAS_ACHADINHO = [
-    "😍 Olha esse preço!", "🔥 Achadinho do dia!", "🚨 Baixou de novo!",
-    "💥 Corre que acaba!", "🤩 Achei e trouxe pra você!", "⚡ Oferta relâmpago!",
-    "👀 Essa passou batido, olha só!", "💰 Economia de verdade aqui!",
+    "😍 Olha esse preço!", "🔥 Achadinho do dia!", "🔎 Garimpei essa pra você!",
+    "🛒 Vale dar uma olhada!", "🤩 Achei e trouxe pra você!", "✨ Olha o que eu achei hoje!",
+    "👀 Essa passou batido, olha só!", "💰 Boa pra economizar!",
 ]
+# A oferta do garimpo: o desconto mínimo e quantas palavras do nicho ele tenta até achar um anúncio bom. A nota e os
+# vendidos mínimos são os da prova do produto (legendas.prova_do_produto), como na Shopee Vídeo. Decisão do Claude pela
+# P449 1 (22/12/2026): DECISOES.md, Grupo Público e Achadinhos.
+DESCONTO_DO_ACHADINHO, PALAVRAS_POR_GARIMPO = 15, 3
+# O nome do produto no post: o curto da IA ou, sem ele, o do anúncio cortado numa palavra.
+MAXIMO_DO_NOME_DO_ACHADINHO = 60
 
 
 def formatar_brl(valor):
@@ -7858,10 +7870,29 @@ def preco_de_por(preco, taxa):
     return atual / (1 - taxa / 100), atual, taxa
 
 
-def montar_legenda_achadinho(nome, preco, taxa, nota, link, gancho=None):
+async def escolher_achadinho(palavras):
     """
-    O bloco de preço é montado por código, nunca pela IA: o número sai sempre exato
-    e o layout não quebra quando a IA falha.
+    (a oferta, a palavra da busca) da vez de um nicho: inédita, com o DESCONTO_DO_ACHADINHO e de anúncio com a nota e
+    os vendidos da prova_do_produto; entre elas, a de maior desconto. Sem nenhuma na palavra sorteada, tenta outras do
+    nicho, até PALAVRAS_POR_GARIMPO. (None, a última palavra) quando não há.
+    """
+    palavra = ""
+    for palavra in random.sample(palavras, min(len(palavras), PALAVRAS_POR_GARIMPO)):
+        ofertas = await buscar_ofertas_shopee(palavra, limite=40)        # 40 produtos por busca, para ter amostra
+        ofertas.sort(key=lambda oferta: int(oferta.get("priceDiscountRate") or 0), reverse=True)
+        for oferta in ofertas:
+            if (int(oferta.get("priceDiscountRate") or 0) >= DESCONTO_DO_ACHADINHO
+                    and legendas.prova_do_produto((oferta.get("ratingStar"), oferta.get("sales")))
+                    and not achadinho_ja_enviado(str(oferta.get("itemId")))):
+                return oferta, palavra
+    return None, palavra
+
+
+def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios_precos=False):
+    """
+    O bloco de preço é montado por código, nunca pela IA: o número sai sempre exato e o layout não quebra quando a IA
+    falha. prova: a nota e os vendidos do anúncio (legendas.prova_do_produto). Com varios_precos (o preço muda com a cor
+    ou o tamanho), o preço é "a partir de", sem o "De" de antes, que seria de outra opção.
     """
     # O sinal de menor num nome de anúncio ou na linha da IA quebraria o HTML, e o post não sairia.
     nome, gancho = html_escape(str(nome), quote=False), html_escape(gancho, quote=False) if gancho else gancho
@@ -7870,41 +7901,62 @@ def montar_legenda_achadinho(nome, preco, taxa, nota, link, gancho=None):
         return f"{gancho or random.choice(ABERTURAS_ACHADINHO)}\n\n📦 <b>{nome}</b>\n\n🔗 <b>Confira a oferta aqui</b> 👇\n{link}"
 
     linhas = [gancho or random.choice(ABERTURAS_ACHADINHO), "", f"📦 <b>{nome}</b>", ""]
-    if original and taxa >= 5:
-        linhas.append(f"💸 De <s>{formatar_brl(original)}</s> por apenas")
-        linhas.append(f"🏷️ <b>{formatar_brl(atual)}</b>  ·  🔥 <b>-{taxa}% OFF</b>")
+    com_desconto = f"  ·  🔥 <b>-{taxa}% OFF</b>" if original and taxa >= 5 else ""
+    if varios_precos:
+        linhas.append(f"🏷️ A partir de <b>{formatar_brl(atual)}</b>{com_desconto}")
     else:
-        linhas.append(f"🏷️ <b>{formatar_brl(atual)}</b>")
-    linhas.append("")
-    if nota:
-        linhas.append(f"⭐ Loja avaliada em {nota}/5")
-    linhas += ["", "🔗 <b>Confira a oferta aqui</b> 👇", link]
+        if com_desconto:
+            linhas.append(f"💸 De <s>{formatar_brl(original)}</s> por apenas")
+        linhas.append(f"🏷️ <b>{formatar_brl(atual)}</b>{com_desconto}")
+    if prova:
+        linhas += ["", prova]
+    linhas += ["", "🔗 <b>Confira a oferta aqui</b> 👇", link, "", "<i>⏳ Preço e estoque podem mudar.</i>"]
     return "\n".join(linhas)
 
-async def gerar_copy_achadinho_ia(nome_produto, preco_original, desconto, nota_loja):
-    """Uma linha de chamada da IA para o produto, sem preço; sem IA, uma abertura pronta."""
+
+def _palavras_do_nome(nome):
+    """
+    (as palavras, os números) de um nome, para comparar: as palavras de 4 letras ou mais, sem acento e só pelo começo
+    (relógio e relógios são a mesma).
+    """
+    limpo = unicodedata.normalize("NFKD", str(nome or "").lower()).encode("ascii", "ignore").decode()
+    return {p[:5] for p in re.findall(r"[a-z]{4,}", limpo)}, set(re.findall(r"\d+", limpo))
+
+
+def nome_do_achadinho(curto, anuncio):
+    """
+    O nome do produto no post: o curto da IA, quando ele fala do mesmo produto (uma palavra do anúncio, e nenhum número
+    que não esteja nele) e cabe em MAXIMO_DO_NOME_DO_ACHADINHO; senão, o do anúncio, limpo e cortado numa palavra.
+    """
+    curto = limpar_nome_produto(str(curto or "").strip().strip("\"'"))
+    (palavras, numeros), (do_anuncio, numeros_dele) = _palavras_do_nome(curto), _palavras_do_nome(anuncio)
+    if 8 <= len(curto) <= MAXIMO_DO_NOME_DO_ACHADINHO and palavras & do_anuncio and numeros <= numeros_dele:
+        return curto
+    return limpar_nome_produto(anuncio, limite=MAXIMO_DO_NOME_DO_ACHADINHO) or "Produto Exclusivo"
+
+
+async def textos_do_achadinho(anuncio):
+    """
+    (a chamada, o nome curto do produto) da IA para o anúncio, num pedido só. Sem a IA, uma abertura pronta (repete
+    menos que um texto fixo) e o nome do anúncio cortado (nome_do_achadinho).
+    """
     logger.info("🧠 [Achadinhos] Estruturando estratégia de Copywriting para o produto...")
-    
-    prompt = (
-        f"Escreva UMA única linha curta (no máximo 8 palavras) para chamar atenção "
-        f"num canal de ofertas do Telegram, sobre este produto: {nome_produto}.\n\n"
-        f"Comece com um emoji que combine com o produto. Foque no benefício ou no "
-        f"desejo que ele desperta, não no preço. Fale como gente, sem palavra difícil.\n\n"
-        f"PROIBIDO: citar qualquer valor, porcentagem ou desconto. PROIBIDO usar aspas. "
-        f"PROIBIDO escrever mais de uma linha. Responda apenas a linha, nada mais.\n\n"
-        f"Exemplos do tom: '🔊 Som de festa na palma da mão' / "
-        f"'👟 Leveza que segura o treino inteiro'"
-    )
-
-    texto_gerado = await gerar_texto_gemini(prompt)
-    if texto_gerado:
-        # A IA às vezes devolve parágrafo; fica só a primeira linha.
-        gancho = texto_gerado.strip().split("\n")[0].strip().strip('"')
-        if 0 < len(gancho) <= 60:
-            return gancho
-
-    # Sem IA, sorteia entre as aberturas prontas: repete menos que um texto fixo.
-    return random.choice(ABERTURAS_ACHADINHO)
+    texto_gerado = await gerar_texto_gemini(
+        f"O anúncio de um produto da Shopee tem este nome: {anuncio}\n\n"
+        "Responda em exatamente 2 linhas, sem aspas, sem número na frente e sem mais nada:\n"
+        "Linha 1: uma chamada curta (no máximo 8 palavras) para um canal de ofertas do Telegram. Comece com um emoji "
+        "que combine com o produto. Foque no benefício ou no desejo que ele desperta, não no preço. Fale como gente, "
+        "sem palavra difícil. PROIBIDO citar qualquer valor, porcentagem, desconto ou prazo.\n"
+        "Linha 2: o nome do produto em até 45 letras, como quem compra procura: o que ele é e, quando o anúncio diz, a "
+        "quantidade, o tamanho ou a cor. Só o que está no anúncio, sem marca, sem emoji e sem palavra de propaganda.\n\n"
+        "Exemplo, para \"Conjunto De Relógios Femininos De 6 Peças , De Quartzo Com Pulseira De Liga Unissex\":\n"
+        "⌚ O kit perfeito pra cada look do dia\n"
+        "Kit com 6 Relógios Femininos de Quartzo")
+    # O "Linha 1:" que a IA às vezes repete não vai ao post.
+    linhas = [re.sub(r"^(?:linha\s*[12]\s*[:.)-]|[12][.)])\s*", "", linha.strip(), flags=re.IGNORECASE).strip('"')
+              for linha in str(texto_gerado or "").splitlines() if linha.strip()]
+    gancho = linhas[0] if linhas and len(linhas[0]) <= 60 else random.choice(ABERTURAS_ACHADINHO)
+    return gancho, nome_do_achadinho(linhas[1] if len(linhas) > 1 else "", anuncio)
 
 
 def sortear_nichos_organico(nichos, config):
@@ -8048,9 +8100,10 @@ async def ciclo_garimpo_automatico():
 
 async def processar_garimpo_automatico(forcado=False):
     """
-    Um ciclo do garimpo: para cada nicho sorteado, busca ofertas pela palavra-chave,
-    escolhe a de maior desconto ainda inédita (>= 15%) e publica a foto com a legenda
-    no tópico do nicho, no feed central e, se for o caso, nos achados do dia.
+    Um ciclo do garimpo: para cada nicho sorteado, busca ofertas pelas palavras-chave,
+    escolhe a de maior desconto entre as inéditas de anúncio bom (escolher_achadinho) e
+    publica a foto com a legenda no tópico do nicho, no feed central e, se for o caso,
+    nos achados do dia.
     forcado=True ignora a janela.
     """
     # Janela do painel: post de madrugada some no feed até o pessoal acordar, e ainda
@@ -8090,44 +8143,28 @@ async def processar_garimpo_automatico(forcado=False):
         if not keywords or not destino:
             continue
             
-        keyword_sorteada = random.choice(keywords)
-        logger.info(f"🔎 [Achadinhos] Rastreando o setor '{nome_nicho}' buscando por: '{keyword_sorteada}'.")
-        
-        # 40 produtos por busca, para ter amostra
-        ofertas = await buscar_ofertas_shopee(keyword_sorteada, limite=40)
-        
-        # Do maior desconto para o menor.
-        ofertas.sort(key=lambda x: int(x.get("priceDiscountRate") or 0), reverse=True)
-        
-        item_escolhido = None
-        for oferta in ofertas:
-            item_id = str(oferta.get("itemId"))
-            taxa_desconto = int(oferta.get("priceDiscountRate") or 0)
-            
-            # Só entra produto inédito com pelo menos 15% de desconto.
-            if not achadinho_ja_enviado(item_id) and taxa_desconto >= 15:
-                item_escolhido = oferta
-                break
-                
+        item_escolhido, keyword_sorteada = await escolher_achadinho(keywords)
         if not item_escolhido:
-            logger.info(f"⏭️ [Achadinhos] Nenhum produto inédito com desconto matador (>= 15%) encontrado para '{keyword_sorteada}'. Poupando a vitrine.")
+            logger.info(f"⏭️ [Achadinhos] '{nome_nicho}': nenhum produto inédito, bom e com {DESCONTO_DO_ACHADINHO}% de "
+                        f"desconto (a última busca: '{keyword_sorteada}'). Poupando a vitrine.")
+            registro_processos.registrar("bot_mestre", "achadinho: escolha", "nenhuma oferta boa")
             continue
-            
+        logger.info(f"🔎 [Achadinhos] '{nome_nicho}': oferta achada em '{keyword_sorteada}'.")
+        registro_processos.registrar("bot_mestre", "achadinho: escolha", "oferta achada", ok=True)
+
         item_id = str(item_escolhido.get("itemId"))
-        nome = limpar_nome_produto(item_escolhido.get("productName")) or "Produto Exclusivo"
-        preco = item_escolhido.get("price", "Consultar na Loja")
-        
+        # O preço de entrada: com o preço mudando com a cor ou o tamanho, o post diz "a partir de".
+        minimo, maximo = _preco_num(item_escolhido), _preco_num(item_escolhido, "priceMax")
+        varios_precos = bool(minimo and maximo and maximo > minimo)
+        preco = minimo if varios_precos else item_escolhido.get("price", "Consultar na Loja")
         taxa_desconto = item_escolhido.get("priceDiscountRate")
-        desconto = f"{taxa_desconto}%" if taxa_desconto else "Promoção Especial"
-        
-        nota_loja = item_escolhido.get("ratingStar", "4.8")
-        
         img_url = item_escolhido.get("imageUrl")
         link_original = item_escolhido.get("productLink")
-        
-        gancho = await gerar_copy_achadinho_ia(nome, preco, desconto, nota_loja)
+
+        gancho, nome = await textos_do_achadinho(limpar_nome_produto(item_escolhido.get("productName")))
         link_curto = await converter_link_shopee(link_original, [api_shopee.ETIQUETA_ACHADINHOS, nome_nicho])
-        legenda_final = montar_legenda_achadinho(nome, preco, taxa_desconto, nota_loja, link_curto, gancho)
+        prova = legendas.prova_do_produto((item_escolhido.get("ratingStar"), item_escolhido.get("sales")))
+        legenda_final = montar_legenda_achadinho(nome, preco, taxa_desconto, prova, link_curto, gancho, varios_precos)
         
         try:
             temp_img = f"temp/temp_achado_{item_id}.jpg"
