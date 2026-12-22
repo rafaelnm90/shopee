@@ -66,6 +66,7 @@ import pedidos_do_canal
 import registro_processos
 import separacao_shopee_video as separacao
 import videos
+import visualizacoes_shopee_video as visualizacoes
 from fuso import fuso_horario
 
 logger = logging.getLogger("ShopeeVideo")
@@ -331,8 +332,14 @@ def decidir_envio(config, agora=None):
 # assinatura da imagem do vídeo mandado (videos.assinatura_do_video): o mesmo vídeo não volta, nem noutro arquivo
 # (P307). em_uso: se o vídeo mostra o produto em uso ("1") ou parado ("0"), pela IA, no vídeo mandado ao Rafael; vazio
 # sem a resposta dela, nos do grupo dos amigos e nos de antes (marca_do_em_uso, P374 1). rosto: do mesmo jeito, se o
-# rosto de alguém aparece no vídeo ("1") ou não ("0") (marca_do_rosto).
-COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao", "rosto")
+# rosto de alguém aparece no vídeo ("1") ou não ("0") (marca_do_rosto). estilo: a edição com que o vídeo foi ao Rafael,
+# um dos estilos do servidor, EDICAO_DO_CLAUDE ou AS_DUAS_VERSOES, para a comparação das vendas (vendas.texto_do_estilo).
+# capa: a marca da capa dele na grade do Perfil (visualizacoes_shopee_video.marca_do_video), para as visualizações
+# quando o robô voltar a ler a grade.
+COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao", "rosto", "estilo", "capa")
+# A edição do vídeo mandado, além dos estilos do servidor: a do Claude no lugar dela, ou as duas antes do Postei ✅ (não
+# dá para saber qual ele postou).
+EDICAO_DO_CLAUDE, AS_DUAS_VERSOES = "claude", "as_duas"
 
 
 def _criar_tabela(con):
@@ -539,16 +546,25 @@ def linha_da_escolha(escolha):
 
 
 def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura="", em_uso="",
-              narracao="", rosto=""):
+              narracao="", rosto="", estilo="", capa=""):
     # narracao: no vídeo sem fala, a vez dele na medição da voz (P355 1): "voz", "musica" ou "", para a comparação das
     # vendas dos dois (vendas.texto_da_narracao, P443 1).
     momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
     with db.conexao() as con:
         _criar_tabela(con)
         con.execute("INSERT OR REPLACE INTO shopee_video_enviados (id_unico, enviado_em, status, motivo, cobrindo, "
-                    "item, amigo, assinatura, em_uso, narracao, rosto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "item, amigo, assinatura, em_uso, narracao, rosto, estilo, capa) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (id_unico, momento, status, motivo, "1" if cobrindo else "", item, str(amigo or ""),
-                     assinatura or "", em_uso or "", narracao or "", rosto or ""))
+                     assinatura or "", em_uso or "", narracao or "", rosto or "", estilo or "", capa or ""))
+
+
+def anotar_as_duas_versoes(id_unico):
+    """A 2ª versão do vídeo chegou ao Rafael antes do Postei ✅: não dá para saber qual das duas ele posta."""
+    with db.conexao() as con:
+        _criar_tabela(con)
+        con.execute("UPDATE shopee_video_enviados SET estilo = ?, capa = '' WHERE id_unico = ? "
+                    "AND COALESCE(postado_em, '') = ''", (AS_DUAS_VERSOES, id_unico))
 
 
 def fora_da_fonte_do_robo(con):
@@ -624,12 +640,13 @@ def postados_pelo_em_uso():
 
 
 def _postados_pela_coluna(coluna, valores):
-    """[(dia do Postei ✅, valor, [itemId])] dos vídeos do Rafael marcados com um dos dois valores da coluna."""
+    """[(dia do Postei ✅, valor, [itemId])] dos vídeos do Rafael marcados com um dos valores da coluna."""
     with db.conexao() as con:
         _criar_tabela(con)
         return [(linha[0][:10], linha[1], [linha[2]]) for linha in con.execute(
             f"SELECT postado_em, {coluna}, item FROM shopee_video_enviados WHERE status = 'enviado' "
-            f"AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' AND {coluna} IN (?, ?) "
+            f"AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' "
+            f"AND {coluna} IN ({', '.join('?' * len(valores))}) "
             "AND COALESCE(amigo, '') = '' ORDER BY postado_em", valores)]
 
 
@@ -639,6 +656,15 @@ def postados_pelo_rosto():
     aparece com as dos outros (vendas.texto_do_rosto).
     """
     return _postados_pela_coluna("rosto", (COM_ROSTO, SEM_ROSTO))
+
+
+def postados_pelo_estilo():
+    """
+    Como em postados_pelo_em_uso, pela edição com que o vídeo foi ao Rafael (o estilo do servidor, a do Claude ou as duas
+    versões): a comparação das vendas de cada estilo (vendas.texto_do_estilo).
+    """
+    return _postados_pela_coluna("estilo", (edicao_claude.TOM_NORMAL, edicao_claude.TOM_ZOEIRA, edicao_claude.TOM_DINAMICO,
+                                            EDICAO_DO_CLAUDE, AS_DUAS_VERSOES))
 
 
 def postados_pela_narracao():
@@ -1954,7 +1980,9 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
                            reply_markup=botoes_da_postagem(envio.get("botoes"), envio["video_id"]))
     registrar(envio["video_id"], "enviado", "", agora, cobrindo=registro.get("cobrindo", False),
               item=registro.get("item", ""), assinatura=registro.get("assinatura", ""),
-              em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""), rosto=registro.get("rosto", ""))
+              em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""), rosto=registro.get("rosto", ""),
+              estilo=EDICAO_DO_CLAUDE if envio.get("do_claude") else envio.get("estilo") or edicao_claude.TOM_NORMAL,
+              capa=await asyncio.to_thread(visualizacoes.marca_do_video, arquivo))
     if envio.get("no_grupo") and envio.get("passos_do_grupo"):
         try:
             await _mandar_ao_amigo(bot, envio["no_grupo"], arquivo, envio["passos_do_grupo"] + aviso,
@@ -1975,6 +2003,7 @@ async def entregar_a_segunda_versao(bot, envio, arquivo, admin_id=None):
     if envio.get("tipo") == espera.DO_RAFAEL:
         await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True,
                              caption=LEGENDA_DA_SEGUNDA_VERSAO_DO_RAFAEL, **await videos.para_o_telegram(arquivo))
+        anotar_as_duas_versoes(envio.get("video_id") or "")
         no_grupo = envio.get("no_grupo")
         if no_grupo:
             try:

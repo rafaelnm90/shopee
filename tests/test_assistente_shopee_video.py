@@ -2303,6 +2303,30 @@ def test_a_2a_versao_vai_ao_grupo_em_resposta_ao_pedido_sem_mudar_o_registro(tmp
     assert consultar("SELECT status, amigo FROM shopee_video_enviados WHERE id_unico = 'novo'") == ("enviado", "7")
 
 
+def test_o_registro_guarda_a_edicao_do_video_mandado_para_comparar_as_vendas(tmp_path, monkeypatch):
+    # 22/12/2026 (P449 1): qual estilo vende mais. A edição do Claude no lugar da do servidor conta à parte, e o vídeo
+    # que chegou nas duas versões antes do Postei também, porque não dá para saber qual das duas foi postada.
+    arquivo = tmp_path / "final.mp4"
+    arquivo.write_bytes(b"editado")
+    monkeypatch.setattr(asv.visualizacoes, "marca_do_video", lambda caminho: "f0" * 8)
+    base = {"tipo": asv.espera.DO_RAFAEL, "passos": "passos"}
+    for ident, a_mais in (("z", {"estilo": "zoeira"}), ("n", {"estilo": ""}), ("c", {"estilo": "", "do_claude": True}),
+                          ("d", {"estilo": "dinamico"}), ("p", {"estilo": "dinamico"})):
+        envio = dict(base, video_id=ident, registro={"item": f"item_{ident}"}, **a_mais)
+        rodar(asv.entregar_o_envio(BotDoGrupo(), 42, envio, str(arquivo), _as("14:00")))
+    assert consultar("SELECT estilo, capa FROM shopee_video_enviados WHERE id_unico = 'z'") == ("zoeira", "f0" * 8)
+    segunda = {"tipo": asv.espera.DO_RAFAEL, asv.espera.SEGUNDA_VERSAO: True, "no_grupo": None}
+    asv.marcar_postado(asv.chave_do_envio("p"), _as("15:00"))
+    for ident in ("d", "p"):                    # a 2ª versão do "p" só chega depois do Postei
+        rodar(asv.entregar_a_segunda_versao(BotDoGrupo(), dict(segunda, video_id=ident), str(arquivo), admin_id=42))
+    for ident in ("z", "n", "c", "d"):
+        asv.marcar_postado(asv.chave_do_envio(ident), _as("16:00"))
+    assert {itens[0]: estilo for _dia, estilo, itens in asv.postados_pelo_estilo()} == {
+        "item_z": "zoeira", "item_n": "normal", "item_c": asv.EDICAO_DO_CLAUDE, "item_d": asv.AS_DUAS_VERSOES,
+        "item_p": "dinamico"}
+    assert consultar("SELECT capa FROM shopee_video_enviados WHERE id_unico = 'd'") == ("",)
+
+
 def test_a_2a_versao_do_rafael_vai_ao_privado_e_ao_pedido_dele_no_grupo(tmp_path):
     # P445 1 (21/12/2026): a edição do Claude que passou de 10 min chega depois, como a 2ª versão, só o vídeo, no
     # privado do Rafael e, no pedido dele no grupo, em resposta ao pedido.

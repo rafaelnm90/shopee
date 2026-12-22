@@ -789,6 +789,42 @@ def _parte_do_rosto(pedidos, agora):
     return texto_do_rosto(pedidos, posts, agora)
 
 
+# A comparação da edição: os vídeos que o Rafael postou com cada estilo do servidor (P447 1), com a edição do Claude no
+# lugar dela e os que chegaram nas duas versões, contados como na P374 1. Com os números, o sorteio dos estilos passa a
+# pesar mais o que vende mais, com o antes e o depois no privado dele.
+# Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
+TIPOS_DO_ESTILO = (("normal", "Normal"), ("zoeira", "Zoeira"), ("dinamico", "Dinâmico"), ("claude", "a edição do Claude"),
+                   ("as_duas", "as duas versões (não se sabe qual ele postou)"))
+TITULO_DO_ESTILO = "# Vídeos que o Rafael postou, pelo estilo da edição"
+
+
+def texto_do_estilo(pedidos, posts, agora):
+    """A comparação dos estilos em Markdown, para a análise de segunda (sai no relatório cifrado), como a da P374 1."""
+    ate = (agora - timedelta(days=1)).strftime("%Y-%m-%d")
+    contas = vendas_por_tipo(pedidos, posts, ate, TIPOS_DO_ESTILO)
+    linhas = [TITULO_DO_ESTILO, "",
+              "Os vídeos do modo assistente mandados desde 22/12/2026 e marcados com Postei ✅, com as vendas pelos vídeos "
+              f"da Shopee Vídeo do dia do post até {DIAS_DO_EM_USO - 1} dias depois, até ontem ({ate[8:10]}/{ate[5:7]}).", ""]
+    if not any(c["posts"] for c in contas.values()):
+        return "\n".join(linhas + ["Nenhum post com o estilo anotado ainda."]) + "\n"
+    return "\n".join(linhas + _tabela_por_tipo(contas, TIPOS_DO_ESTILO)) + "\n"
+
+
+def _parte_do_estilo(pedidos, agora):
+    """
+    A comparação dos estilos com os posts do modo assistente (assistente_shopee_video.postados_pelo_estilo). O que der
+    errado vira uma linha com o tipo do erro, e o relatório sai mesmo assim.
+    """
+    import contextlib
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            import assistente_shopee_video
+            posts = [(dia, tipo, itens, "assistente") for dia, tipo, itens in assistente_shopee_video.postados_pelo_estilo()]
+    except Exception as e:
+        return f"{TITULO_DO_ESTILO}\n\nNão entrou: {type(e).__name__}.\n"
+    return texto_do_estilo(pedidos, posts, agora)
+
+
 # Os posts da Shopee Vídeo ao lado das vendas pelos vídeos, semana a semana (22/12/2026): 94% da comissão vem deles, e,
 # com o celular só no curso (P448 3), quem posta é o Rafael, à mão. A conta mostra se a venda acompanha a quantidade de
 # posts e quantos dos vídeos que o modo assistente manda vão ao ar.
@@ -1139,7 +1175,7 @@ def cifrado():
     agora = datetime.now(fuso_horario)
     texto = (relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos) + "\n"
              + _parte_do_em_uso(pedidos, agora) + "\n" + _parte_da_narracao(pedidos, agora) + "\n"
-             + _parte_do_rosto(pedidos, agora) + "\n"
+             + _parte_do_rosto(pedidos, agora) + "\n" + _parte_do_estilo(pedidos, agora) + "\n"
              + _parte_dos_posts(pedidos, agora) + "\n" + _parte_do_tamanho(pedidos, agora) + "\n"
              + _parte_dos_campeoes(pedidos, agora) + "\n"
              + _parte_do_caminho(agora) + "\n" + _parte_da_atribuicao(agora))

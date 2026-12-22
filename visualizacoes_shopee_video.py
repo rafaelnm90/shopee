@@ -53,6 +53,26 @@ def marca_da_capa(imagem, caixa):
     return _marca_do_recorte(imagem.crop((x1, y1 + int((y2 - y1) * cima), x2, y1 + int((y2 - y1) * baixo))))
 
 
+def marca_do_video(arquivo):
+    """
+    A marca que a capa do vídeo pronto (arquivo) vai ter na grade do Perfil: a do 1º quadro dele, no recorte que a grade
+    do celular mostra. O vídeo que o Rafael posta à mão não passa pelo robô, que tira a marca do post na tela. "" quando
+    o quadro não sai.
+    """
+    import io
+
+    from PIL import Image
+
+    import edicao_video
+    import videos
+    try:
+        with Image.open(io.BytesIO(videos.quadro_na_tela(arquivo, 0) or b"")) as quadro:
+            cima, baixo = edicao_video.GRADE_NO_CELULAR
+            return marca_da_capa(quadro.convert("RGB"), (0, cima, quadro.width, baixo)) or ""
+    except Exception:
+        return ""
+
+
 def marca_da_miniatura(imagem, caixa):
     """
     A marca da capa pequena do vídeo numa linha das Notificações (o quadrado de cantos
