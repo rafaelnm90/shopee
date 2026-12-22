@@ -417,7 +417,16 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     escuro.
 52. **A música tocava só a introdução.** As 11 músicas do robô começam baixinhas (uns 10 dB abaixo) e só ficam cheias
     entre 5 e 23 s: num vídeo de 10 a 15 s, só a introdução tocava. **Regra:** a música começa no compasso em que ela
-    fica cheia (`estilos_da_edicao.MUSICA_CHEIA`).
+    fica cheia (`videos.MUSICA_CHEIA`).
+53. **A legenda dizia o que estava na imagem, não o que a voz falou.** Nas amostras de 22/12, "flores lindas" saiu
+    "lavandas lindas" (o produto na tela era uma lavanda), e noutro vídeo faltou a 1ª frase inteira; num narrado,
+    "traz" saiu "trás". **Regra:** a legenda pronta é comparada, palavra por palavra e desde a 1ª frase, com a
+    transcrição do som; o que não bate é ouvido de novo (o servidor faz o mesmo: `edicao_video._conferir_com_o_som`).
+    No vídeo narrado, a legenda é o próprio texto da narração, nunca o que foi ouvido de volta.
+54. **A marca do kit na capa.** A ordem de nunca pôr a marca estava no pedido, e a capa saiu com ela mesmo assim.
+    **Regra:** antes de escrever, listar as marcas e as linhas que aparecem no nome do anúncio, na embalagem e no
+    vídeo, e conferir cada texto com a lista: a capa, a frase, a vantagem, os textos do estilo e a chamada
+    (`edicao_video._sem_marca_nos_textos`). A legenda da fala continua dizendo o que a pessoa diz.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
