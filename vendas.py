@@ -915,7 +915,22 @@ def texto_do_tamanho(pedidos, metricas, agora):
         por_mil = f"{feitos * 1000 / atual:.1f}".replace(".", ",") if atual else "-"
         linhas.append(f"| {rotulo} | {'-' if atual is None else atual} | {antes[-1] if antes else '-'} | {posts} | "
                       f"{feitos} | {por_mil} |")
-    return "\n".join(linhas) + "\n"
+    return "\n".join(linhas + ["", "Os membros no fim de cada mês (o mês de agora, na última foto):", ""]
+                     + _membros_por_mes(metricas)) + "\n"
+
+
+def _membros_por_mes(metricas):
+    """
+    A tabela dos membros de cada canal na última foto de cada mês, desde a 1ª guardada: quanto os canais cresciam com e
+    sem os convites da divulgação, que não saem desde outubro de 2026 (a fila das perguntas).
+    """
+    por_mes = {}
+    for (chave, dia), valor in sorted(metricas.items(), key=lambda item: item[0][1]):
+        if chave.startswith("membros_"):
+            por_mes.setdefault(dia[:7], {})[chave[len("membros_"):]] = valor
+    return _tabela(("mês",) + tuple(rotulo for _nome, _lugar, rotulo in CANAIS_DO_TAMANHO),
+                   [(f"{mes[5:7]}/{mes[:4]}",) + tuple(canais.get(nome, "-") for nome, _lugar, _rotulo in CANAIS_DO_TAMANHO)
+                    for mes, canais in sorted(por_mes.items())])
 
 
 def _parte_do_tamanho(pedidos, agora):

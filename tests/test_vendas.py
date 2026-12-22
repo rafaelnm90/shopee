@@ -525,6 +525,8 @@ def test_o_tamanho_dos_canais_poe_os_pedidos_de_cada_lugar_ao_lado_dos_membros_e
     assert "| Canal Afiliados | 1000 | 900 | 5 | 1 | 1,0 |" in texto
     assert "| Viral | 400 | 400 | 22 | 3 | 7,5 |" in texto
     assert "| Grupo Público | - | - | 0 | 0 | - |" in texto
+    # Os membros no fim de cada mês: quanto cada canal cresceu (os convites da divulgação pararam em outubro).
+    assert "| 11/2026 | 900 | - | - |" in texto and "| 12/2026 | 1000 | 400 | - |" in texto
 
 
 def test_o_tamanho_dos_canais_sem_a_tabela_das_metricas_nao_derruba_o_relatorio():
