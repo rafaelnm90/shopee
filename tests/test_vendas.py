@@ -360,6 +360,8 @@ def test_relatorio_cifrado_so_abre_com_a_chave_do_registro_privado(monkeypatch, 
     partes = aberto.split(vendas.TITULO_DO_EM_USO)
     assert len(partes) == 2 and "Nenhum post anotado ainda." in partes[1]
     em_uso, tamanho = partes[1].split(vendas.TITULO_DO_TAMANHO)
+    # Os posts do robô em números fecham o relatório, também sem nenhum.
+    assert aberto.rstrip().endswith(";letras;produto") and vendas.TITULO_DOS_NUMEROS in tamanho
     # Os posts de cada semana ao lado das vendas vêm logo antes do tamanho, também sem nenhum post.
     em_uso, posts = em_uso.split(vendas.TITULO_DOS_POSTS)
     assert "| 0 | 0 | 0 | 0 | R$ 0,00 |" in posts and "Não entrou" not in posts

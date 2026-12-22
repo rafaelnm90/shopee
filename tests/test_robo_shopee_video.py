@@ -2626,6 +2626,19 @@ def test_o_rascunho_guarda_se_a_ia_viu_o_produto_em_uso_e_o_post_entra_na_compar
     assert robo.posts_pelo_em_uso() == [("2026-10-23", robo.assistente.PARADO, ["7", "8"])]
     # O rosto de alguém no vídeo é anotado do mesmo jeito (22/12/2026).
     assert robo.posts_pelo_rosto() == [("2026-10-23", robo.assistente.COM_ROSTO, ["7", "8"])]
+    # Cada post numa linha, só com números e marcas, para o Claude procurar o que dá mais visualizações (22/12/2026).
+    robo.atualizar(rascunho["id"], produtos=["Copo; térmico"], assinatura="12.5;aa;bb;-;cc", valor="3.2",
+                   vistas=[["2026-10-24 10:30:00", 40], ["2026-10-26 09:00:00", 90], ["2026-11-20 09:00:00", 130]])
+    posts = robo.posts_em_numeros()
+    assert len(posts) == 4 and [p["video_ia"] for p in posts].count(True) == 1
+    do_dia = next(p for p in posts if p["postado_em"] == "2026-10-23 10:00:00")
+    assert (do_dia["segundos"], do_dia["itens"], do_dia["rosto"]) == (12.5, 2, robo.assistente.COM_ROSTO)
+    import vendas
+    linhas = vendas.texto_dos_posts_em_numeros(posts).splitlines()
+    assert linhas[2].startswith("momento;segundos;vistas_1d;vistas_3d;vistas_7d;ultima;valor;itens;")
+    (linha,) = [linha for linha in linhas if linha.startswith("2026-10-23 10:00;")]
+    assert linha.startswith("2026-10-23 10:00;12.5;40;90;;130;3.2;2;") and linha.endswith(";Copo, térmico")
+    assert len({linha.count(";") for linha in linhas[2:]}) == 1
 
 
 def test_bebida_alcoolica_vai_com_a_capa_dos_avisos_e_sem_edicao_fica_de_lado(monkeypatch, tmp_path):

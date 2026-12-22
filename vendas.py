@@ -1158,11 +1158,45 @@ def _parte_da_atribuicao(agora):
     return texto_da_atribuicao(campos, itens)
 
 
+# Cada post do robô numa linha, só números e marcas, para o Claude procurar o que dá mais visualizações: as vendas não
+# dizem nada deles (nenhum dos 131 posts com link desde 29/10 vendeu o produto dele), e as visualizações vêm antes delas.
+# Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
+TITULO_DOS_NUMEROS = "# Os posts do robô em números, um por linha"
+IDADES_DOS_NUMEROS = (1, 3, 7)
+
+
+def texto_dos_posts_em_numeros(posts):
+    """Os posts do robô (robo_shopee_video.posts_em_numeros) em CSV, com as visualizações 1, 3 e 7 dias depois e a última."""
+    import visualizacoes_shopee_video as visualizacoes
+    linhas = [TITULO_DOS_NUMEROS, "", "momento;segundos;" + ";".join(f"vistas_{d}d" for d in IDADES_DOS_NUMEROS)
+              + ";ultima;valor;itens;fonte;ia;em_uso;rosto;narracao;abertura;chamada;letras;produto"]
+    for post in posts:
+        leituras = post["leituras"] or []
+        campos = [(post["postado_em"] or "")[:16], post["segundos"],
+                  *(visualizacoes.vistas_com_a_idade(post["postado_em"], leituras, dias) for dias in IDADES_DOS_NUMEROS),
+                  leituras[-1][1] if leituras else None, post["valor"], post["itens"], post["fonte"],
+                  int(post["video_ia"]), *(post[c] for c in ("em_uso", "rosto", "narracao", "abertura", "chamada", "letras")),
+                  str(post["produto"] or "")[:60]]
+        linhas.append(";".join("" if campo is None else str(campo).replace(";", ",").replace("\n", " ") for campo in campos))
+    return "\n".join(linhas) + "\n"
+
+
+def _parte_dos_numeros():
+    """Os posts do robô em números; o que der errado vira uma linha com o tipo do erro, e o relatório sai mesmo assim."""
+    import contextlib
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            import robo_shopee_video
+            return texto_dos_posts_em_numeros(robo_shopee_video.posts_em_numeros())
+    except Exception as e:
+        return f"{TITULO_DOS_NUMEROS}\n\nNão entrou: {type(e).__name__}.\n"
+
+
 def cifrado():
     """
     O relatório privado (as vendas, a comparação da tendência da P135, a dos vídeos com o produto em uso e parado, da
     P374 1, os posts de cada semana ao lado das vendas, o tamanho dos canais, os campeões com o anúncio de hoje, por
-    onde a compra chegou e as vendas diretas e indiretas), cifrado com a chave do registro_privado, a que o Claude tem
+    onde a compra chegou, as vendas diretas e indiretas e os posts do robô em números), cifrado com a chave do registro_privado, a que o Claude tem
     no ambiente. Só o texto cifrado sai do servidor.
     """
     from cryptography.fernet import Fernet
@@ -1178,7 +1212,7 @@ def cifrado():
              + _parte_do_rosto(pedidos, agora) + "\n" + _parte_do_estilo(pedidos, agora) + "\n"
              + _parte_dos_posts(pedidos, agora) + "\n" + _parte_do_tamanho(pedidos, agora) + "\n"
              + _parte_dos_campeoes(pedidos, agora) + "\n"
-             + _parte_do_caminho(agora) + "\n" + _parte_da_atribuicao(agora))
+             + _parte_do_caminho(agora) + "\n" + _parte_da_atribuicao(agora) + "\n" + _parte_dos_numeros())
     return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
 
 
