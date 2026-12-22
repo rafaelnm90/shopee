@@ -2,6 +2,7 @@
 import json
 import os
 import random
+import shutil
 import subprocess
 
 import pytest
@@ -224,6 +225,8 @@ def test_a_conversa_de_fundo_nao_fica_no_som(som_do_video):
 
 def test_o_volume_de_cada_som_e_o_medido():
     # O ganho de cada efeito sai do volume dele: um arquivo trocado sem medir de novo sairia alto ou baixo demais.
+    if not shutil.which("ffmpeg"):
+        pytest.skip("sem ffmpeg")
     import numpy
     for nome, volume in ee.VOLUME_DOS_SONS.items():
         dados = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(ee.PASTA, "sons", f"{nome}.flac"), "-f", "f32le",
@@ -256,6 +259,8 @@ def test_o_video_que_nao_serve_vai_com_a_edicao_normal(monkeypatch, textos, medi
 @pytest.fixture
 def video(tmp_path):
     """Um vídeo de 6 s cujo brilho sobe sem parar (cada quadro é diferente do anterior), com um tom no som."""
+    if not shutil.which("ffmpeg"):
+        pytest.skip("sem ffmpeg")
     caminho = str(tmp_path / "bruto.mp4")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
                     "color=c=black:s=360x640:r=30:d=6,geq=lum='40+N':cb=128:cr=128", "-f", "lavfi", "-i",
@@ -293,16 +298,20 @@ def test_o_video_desenhado_anda_do_comeco_ao_fim_e_tem_a_mesma_duracao(video, tm
     assert os.listdir(tmp_path / "saida") == ["corpo.mp4"]                   # nada pela metade fica na pasta
 
 
-def test_o_desenho_que_falha_deixa_a_edicao_normal(video, tmp_path, monkeypatch):
+def test_o_desenho_que_falha_deixa_a_edicao_normal(tmp_path, monkeypatch, som_do_video):
     monkeypatch.setattr(ee, "_perguntar", lambda v, pedido: {})
     monkeypatch.setattr(ee, "desenhar", lambda plano, destino: ee.SEM_O_DESENHO)
+    monkeypatch.setattr(videos, "duracao", lambda v: 9.0)
+    monkeypatch.setattr(videos, "medidas_na_tela", lambda v: (720, 1280))
     destino = str(tmp_path / "corpo.mp4")
-    porque, _plano = ee.corpo(video, ee.ZOEIRA, "Luminária", {"nome": "Luminária", "gancho": "Olha só isso"}, destino)
+    porque, _plano = ee.corpo("v.mp4", ee.ZOEIRA, "Luminária", {"nome": "Luminária", "gancho": "Olha só isso"}, destino)
     assert porque == ee.SEM_O_DESENHO and not os.path.exists(destino)
 
 
-def test_editar_para_postar_poe_as_pecas_do_robo_por_cima_do_estilo(video, tmp_path, monkeypatch):
-    chamadas = {}
+def test_editar_para_postar_poe_as_pecas_do_robo_por_cima_do_estilo(tmp_path, monkeypatch):
+    chamadas, video = {}, str(tmp_path / "bruto.mp4")
+    monkeypatch.setattr(videos, "mudo", lambda v: False)
+    monkeypatch.setattr(videos, "volume_do_som", lambda v: -16.0)
     monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *a, **k: {
         "nome": "Luminária", "chamada": "Toca aqui", "vantagem": "Dobra e carrega", "gancho": "Cansou do escuro?",
         "legendas": [(0.0, 2.0, "Olha isso")], "musica": "calma"})
