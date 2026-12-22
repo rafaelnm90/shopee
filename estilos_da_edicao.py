@@ -21,7 +21,8 @@ Nada entra duas vezes: a música só no vídeo sem música, e baixa por baixo da
 ouviu; e a voz de quem fala do produto fica sempre como veio (P446 1). O estilo de cada vídeo é sorteado, sem repetir o
 do anterior, ou é o que a pessoa escolheu (estilo_da_vez).
 
-Usado por: edicao_video.editar_para_postar (com estilo) e video_ia.yml (as amostras, só para o Claude e o Rafael verem).
+Usado por: edicao_video.editar_para_postar (com estilo), no vídeo pedido na hora (P447 1), e video_ia.yml (as amostras, só
+para o Claude ver).
 
     python3 estilos_da_edicao.py amostras     no servidor: cada estilo com e sem fala, nos casos do Claude
 """
@@ -45,8 +46,10 @@ logger = logging.getLogger("Estilos")
 NORMAL, ZOEIRA, DINAMICO = "normal", "zoeira", "dinamico"
 ESTILOS = (NORMAL, ZOEIRA, DINAMICO)
 NOMES = {NORMAL: "Normal", ZOEIRA: "Zoeira", DINAMICO: "Dinâmico"}
-# Desligado até o OK do Rafael nas amostras: só o amostras usa os estilos.
-LIGADO = False
+# Ligados em 22/12/2026 (P447 1): o vídeo pedido na hora, no Quero um vídeo 🎬 e no Enviar 1 Agora 📤, sai num deles, por
+# sorteio (assistente_shopee_video._estilo_da_vez). Desligados, ele vai com a edição normal, sem nada disso.
+# Decisão do Rafael: DECISOES.md, Trabalho com o Claude
+LIGADO = True
 CHAVE = "estilos_da_edicao"         # o último estilo e a última letra, para não repetir
 PROCESSO = "edição do vídeo: estilo do servidor"
 NORMAL_NO_LUGAR, NAO_SAIU = "a edição normal no lugar", "o estilo não saiu"
