@@ -18,6 +18,7 @@ import json
 import logging
 import re
 import unicodedata
+import xml.etree.ElementTree as ET
 from datetime import datetime
 
 import db
@@ -444,6 +445,35 @@ def cartao_do_produto(cartoes, produto):
 def fim_da_lista(lista):
     """O "Sem mais" do fim da lista está na tela?"""
     return _com_texto(lista, SEM_MAIS) is not None
+
+
+def no_alto_da_lista(lista):
+    """A aba Produtos está no alto? O Adicionar Produto é a 1ª linha da lista e sobe com ela."""
+    return _com_texto(lista, ADICIONAR_PRODUTO) is not None
+
+
+# A rodinha do atualizar, que o app põe por cima do alto da lista quando ela é puxada para baixo já no alto: uma imagem
+# sem nome, quadrada, no meio da largura (104 x 105 px no Motorola, em cima do Adicionar Produto, 22/12/2026).
+LADO_DA_RODINHA = (80, 130)
+
+
+def atualizando(xml):
+    """A lista está sendo atualizada (a rodinha na tela)? Enquanto ela gira, o toque no Adicionar Produto cai nela."""
+    try:
+        raiz = ET.fromstring(xml)
+    except ET.ParseError:
+        return False
+    caixas = [(no, ps._limites(no)) for no in raiz.iter("node")]
+    meio = max((caixa[2] for _no, caixa in caixas if caixa), default=0) / 2
+    for no, caixa in caixas:
+        if (not caixa or not no.get("class", "").endswith("ImageView") or no.get("package") == ps.PACOTE_SISTEMA
+                or no.get("text") or no.get("content-desc") or no.get("clickable") == "true"):
+            continue
+        largura, altura = caixa[2] - caixa[0], caixa[3] - caixa[1]
+        if (LADO_DA_RODINHA[0] <= largura <= LADO_DA_RODINHA[1] and abs(largura - altura) <= 5
+                and abs((caixa[0] + caixa[2]) / 2 - meio) <= 15):
+            return True
+    return False
 
 
 def na_gestao(lista, aba=None):
