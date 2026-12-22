@@ -7972,28 +7972,60 @@ def nome_do_achadinho(curto, anuncio):
     return limpar_nome_produto(anuncio, limite=MAXIMO_DO_NOME_DO_ACHADINHO) or "Produto Exclusivo"
 
 
-async def textos_do_achadinho(anuncio):
+# A busca por palavra traz produto de fora do nicho (em 22/12/2026, um farol de carro foi para Celular e Acessórios): no
+# mesmo pedido dos textos, a IA diz em que tópico ele combina, e o que não combina com nenhum vai só ao feed central, que
+# é de tudo. Decisão do Claude pela P449 1: DECISOES.md, Grupo Público e Achadinhos.
+SEM_TOPICO_CERTO = 0
+PROCESSO_DO_TOPICO = "achadinho: tópico"
+
+
+def _pedido_do_topico(topicos, da_busca):
+    """A 3ª linha do pedido à IA: o número do tópico do produto, com o da busca (da_busca, de 1 em diante) de palpite."""
+    if len(topicos) < 2:
+        return ""
+    lista = "; ".join(f"{numero} = {nome}" for numero, nome in enumerate(topicos, 1))
+    return (f"Linha 3: só um número, o do tópico do canal em que quem quer esse produto o procuraria: {lista}; ou "
+            f"{SEM_TOPICO_CERTO}, quando ele não combina com nenhum. A busca o achou para o {da_busca}: só mude quando ele "
+            "claramente não é desse assunto (um farol de carro não é acessório de celular).\n")
+
+
+def nicho_do_produto(numero, nicho, vizinhos):
     """
-    (a chamada, o nome curto do produto) da IA para o anúncio, num pedido só. Sem a IA, uma abertura pronta (repete
-    menos que um texto fixo) e o nome do anúncio cortado (nome_do_achadinho).
+    Onde o produto vai: o nicho do número que a IA disse, na ordem de vizinhos (os do mesmo grupo); sem a resposta dela
+    ou com um número que não existe, o da busca (nicho); e, sem nenhum que combine, só o feed central.
+    """
+    if numero == SEM_TOPICO_CERTO and ESPELHO_ACHADINHOS_DESTINO:
+        return {"nome": "ofertas", "destino": ESPELHO_ACHADINHOS_DESTINO, "thread_id": ESPELHO_ACHADINHOS_TOPICO}
+    return vizinhos[numero - 1] if numero and 1 <= numero <= len(vizinhos) else nicho
+
+
+async def textos_do_achadinho(anuncio, topicos=(), da_busca=1):
+    """
+    (a chamada, o nome curto do produto, o número do tópico dele) da IA para o anúncio, num pedido só. topicos: os nomes
+    dos nichos do grupo; da_busca: o número do que o achou. Sem a IA, uma abertura pronta (repete menos que um texto
+    fixo), o nome do anúncio cortado (nome_do_achadinho) e None no tópico.
     """
     logger.info("🧠 [Achadinhos] Estruturando estratégia de Copywriting para o produto...")
+    linha_do_topico = _pedido_do_topico(topicos, da_busca)
     texto_gerado = await gerar_texto_gemini(
         f"O anúncio de um produto da Shopee tem este nome: {anuncio}\n\n"
-        "Responda em exatamente 2 linhas, sem aspas, sem número na frente e sem mais nada:\n"
+        f"Responda em exatamente {3 if linha_do_topico else 2} linhas, sem aspas, sem número na frente e sem mais nada:\n"
         "Linha 1: uma chamada curta (no máximo 8 palavras) para um canal de ofertas do Telegram. Comece com um emoji "
         "que combine com o produto. Foque no benefício ou no desejo que ele desperta, não no preço. Fale como gente, "
         "sem palavra difícil. PROIBIDO citar qualquer valor, porcentagem, desconto ou prazo.\n"
         "Linha 2: o nome do produto em até 45 letras, como quem compra procura: o que ele é e, quando o anúncio diz, a "
-        "quantidade, o tamanho ou a cor. Só o que está no anúncio, sem marca, sem emoji e sem palavra de propaganda.\n\n"
-        "Exemplo, para \"Conjunto De Relógios Femininos De 6 Peças , De Quartzo Com Pulseira De Liga Unissex\":\n"
+        "quantidade, o tamanho ou a cor. Só o que está no anúncio, sem marca, sem emoji e sem palavra de propaganda.\n"
+        + linha_do_topico +
+        f"\nExemplo{' das linhas 1 e 2' if linha_do_topico else ''}, para \"Conjunto De Relógios Femininos De 6 Peças , "
+        "De Quartzo Com Pulseira De Liga Unissex\":\n"
         "⌚ O kit perfeito pra cada look do dia\n"
         "Kit com 6 Relógios Femininos de Quartzo")
     # O "Linha 1:" que a IA às vezes repete não vai ao post.
-    linhas = [re.sub(r"^(?:linha\s*[12]\s*[:.)-]|[12][.)])\s*", "", linha.strip(), flags=re.IGNORECASE).strip('"')
+    linhas = [re.sub(r"^(?:linha\s*[123]\s*[:.)-]|[12][.)](?=\s*\D))\s*", "", linha.strip(), flags=re.IGNORECASE).strip('"')
               for linha in str(texto_gerado or "").splitlines() if linha.strip()]
     gancho = linhas[0] if linhas and len(linhas[0]) <= 60 else random.choice(ABERTURAS_ACHADINHO)
-    return gancho, nome_do_achadinho(linhas[1] if len(linhas) > 1 else "", anuncio)
+    numero = re.match(r"\d+", linhas[2]) if linha_do_topico and len(linhas) > 2 else None
+    return gancho, nome_do_achadinho(linhas[1] if len(linhas) > 1 else "", anuncio), int(numero.group()) if numero else None
 
 
 def sortear_nichos_organico(nichos, config):
@@ -8198,7 +8230,16 @@ async def processar_garimpo_automatico(forcado=False):
         img_url = item_escolhido.get("imageUrl")
         link_original = item_escolhido.get("productLink")
 
-        gancho, nome = await textos_do_achadinho(limpar_nome_produto(item_escolhido.get("productName")))
+        vizinhos = [n for n in nichos if n.get("nome") and str(n.get("destino")) == str(destino)]
+        gancho, nome, numero = await textos_do_achadinho(
+            limpar_nome_produto(item_escolhido.get("productName")), [n["nome"] for n in vizinhos],
+            vizinhos.index(nicho) + 1 if nicho in vizinhos else 1)
+        certo = nicho_do_produto(numero, nicho, vizinhos)
+        if certo is not nicho:
+            logger.info(f"🧭 [Achadinhos] O produto achado em '{nome_nicho}' combina mais com '{certo.get('nome')}'.")
+            registro_processos.registrar("bot_mestre", PROCESSO_DO_TOPICO, "sem tópico certo: só nas ofertas do dia"
+                                         if numero == SEM_TOPICO_CERTO else "trocado pelo certo", ok=None)
+            nome_nicho, destino, thread_id_nicho = certo.get("nome"), certo.get("destino"), certo.get("thread_id", "0")
         link_curto = await converter_link_shopee(link_original, [api_shopee.ETIQUETA_ACHADINHOS, nome_nicho])
         prova = legendas.prova_do_produto((item_escolhido.get("ratingStar"), item_escolhido.get("sales")))
         legenda_final = montar_legenda_achadinho(nome, preco, taxa_desconto, prova, link_curto, gancho, varios_precos)

@@ -54,14 +54,39 @@ def test_a_ia_da_a_chamada_e_o_nome_no_mesmo_pedido(bm, monkeypatch):
         return "Linha 1: ⌚ O kit perfeito pra cada look do dia\n\nLinha 2: Kit com 6 Relógios Femininos de Quartzo\n"
     monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
     assert rodar(bm.textos_do_achadinho(ANUNCIO)) == ("⌚ O kit perfeito pra cada look do dia",
-                                                      "Kit com 6 Relógios Femininos de Quartzo")
-    assert len(pedidos) == 1 and ANUNCIO in pedidos[0]
+                                                      "Kit com 6 Relógios Femininos de Quartzo", None)
+    assert len(pedidos) == 1 and ANUNCIO in pedidos[0] and "Linha 3" not in pedidos[0]
 
     async def sem_ia(_pedido):
         return None
     monkeypatch.setattr(bm, "gerar_texto_gemini", sem_ia)
-    gancho, nome = rodar(bm.textos_do_achadinho(ANUNCIO))
-    assert gancho in bm.ABERTURAS_ACHADINHO and nome.startswith("Conjunto De Relógios Femininos")
+    gancho, nome, topico = rodar(bm.textos_do_achadinho(ANUNCIO, ["Relógios", "Casa"]))
+    assert gancho in bm.ABERTURAS_ACHADINHO and nome.startswith("Conjunto De Relógios Femininos") and topico is None
+
+
+@pytest.mark.parametrize("terceira, numero", [("2", 2), ("Linha 3: 1", 1), ("1.", 1), ("0", 0), ("3 = Pets", 3), ("Pets", None)])
+def test_a_ia_diz_no_mesmo_pedido_o_topico_do_produto(bm, monkeypatch, terceira, numero):
+    from conftest import rodar
+    pedidos = []
+
+    async def ia(pedido):
+        pedidos.append(pedido)
+        return f"🚗 Ilumine a estrada\nFarol de Milha Redondo\n{terceira}"
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    assert rodar(bm.textos_do_achadinho("Kit Farol Milha Auxiliar Led Redondo Par", ["Celular", "Casa", "Pets"], 1)) == (
+        "🚗 Ilumine a estrada", "Farol de Milha Redondo", numero)
+    assert "exatamente 3 linhas" in pedidos[0] and "1 = Celular; 2 = Casa; 3 = Pets; ou 0" in pedidos[0]
+
+
+def test_o_produto_fora_do_nicho_vai_ao_topico_certo_ou_so_as_ofertas_do_dia(bm):
+    # 22/12/2026: a busca por palavra levou um farol de carro ao tópico Celular e Acessórios.
+    celular, casa = {"nome": "Celular", "thread_id": "9"}, {"nome": "Casa", "thread_id": "4"}
+    assert bm.nicho_do_produto(2, celular, [celular, casa]) is casa
+    assert bm.nicho_do_produto(1, celular, [celular, casa]) is celular
+    for sem_resposta in (None, 7, -1):
+        assert bm.nicho_do_produto(sem_resposta, celular, [celular, casa]) is celular
+    ofertas = bm.nicho_do_produto(0, celular, [celular, casa])
+    assert (ofertas["destino"], ofertas["thread_id"]) == (bm.ESPELHO_ACHADINHOS_DESTINO, bm.ESPELHO_ACHADINHOS_TOPICO)
 
 
 def test_nenhuma_abertura_promete_o_que_o_robo_nao_conferiu(bm):
@@ -129,3 +154,69 @@ def test_o_garimpo_posta_com_o_nome_curto_a_prova_e_o_preco_de_entrada(bm, monke
     assert "este nome: Organizador Porta Joias\n" in vistos["pedido"]
     assert vistos["legenda"] == ("Porta Joias Organizador", 30.0, 40, "⭐ 4,9 · 1,5 mil vendidos", "https://shopee.com.br/x",
                                  "💍 Cada joia no seu lugar", True)
+
+
+@pytest.mark.parametrize("resposta, topicos, etiqueta", [
+    ("2", [4, 247], "Casa"),            # o tópico certo e o feed central
+    ("1", [9, 247], "Celular"),
+    ("0", [247], "ofertas")])           # nenhum combina: só o feed central, uma vez
+def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, topicos, etiqueta):
+    from conftest import rodar
+    envios, etiquetas_do_link = [], []
+
+    class Foto:
+        file_id = "foto"
+
+    class Enviada:
+        photo = [Foto()]
+
+    async def ofertas(palavra, limite=40):
+        return [{"itemId": 7, "productName": "Kit Farol Milha", "price": "30", "priceDiscountRate": 40, "ratingStar": "4.9",
+                 "sales": 887, "imageUrl": "https://cf.shopee.com.br/x", "productLink": "https://shopee.com.br/x"}]
+
+    async def ia(pedido):
+        return f"🚗 Ilumine a estrada\nKit Farol Milha\n{resposta}"
+
+    async def converter(link, etiquetas):
+        etiquetas_do_link.append(etiquetas)
+        return link
+
+    async def enviar(chat_id, photo, caption, parse_mode, message_thread_id):
+        envios.append((str(chat_id), message_thread_id))
+        return Enviada()
+
+    async def sem_esperar(_s):
+        return None
+
+    class Resposta:
+        status = 200
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+        async def read(self):
+            return b"foto"
+
+    class Sessao(Resposta):
+        def get(self, _url):
+            return Resposta()
+
+    grupo = bm.ESPELHO_ACHADINHOS_DESTINO
+    monkeypatch.setattr(bm, "ler_achadinhos_config", lambda: {"nichos": [
+        {"nome": "Celular", "destino": grupo, "thread_id": "9", "keywords": ["led"]},
+        {"nome": "Casa", "destino": grupo, "thread_id": "4", "keywords": ["pote"]}]})
+    monkeypatch.setattr(bm, "sortear_nichos_organico", lambda nichos, config: nichos[:1])
+    monkeypatch.setattr(bm, "buscar_ofertas_shopee", ofertas)
+    monkeypatch.setattr(bm, "achadinho_ja_enviado", lambda item: False)
+    monkeypatch.setattr(bm, "registrar_achadinho_enviado", lambda item, nicho: None)
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(bm, "converter_link_shopee", converter)
+    monkeypatch.setattr(bm.aiohttp, "ClientSession", Sessao)
+    monkeypatch.setattr(type(bm.bot), "send_photo", lambda _bot, **dados: enviar(**dados))
+    monkeypatch.setattr(bm.asyncio, "sleep", sem_esperar)
+    rodar(bm.processar_garimpo_automatico(forcado=True))
+    assert envios == [(grupo, topico) for topico in topicos]
+    assert etiquetas_do_link == [[bm.api_shopee.ETIQUETA_ACHADINHOS, etiqueta]]
