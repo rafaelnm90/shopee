@@ -145,7 +145,7 @@ def test_le_o_json_da_ia_mesmo_com_texto_em_volta():
     texto = ('```json\n{"violacao": false, "motivo": "", "titulo": "Garrafa Térmica 🧊 #garrafa", '
              '"comentario": "Mantém gelado o dia todo #casa"}\n```')
     assert asv.ler_resposta(texto) == {"violacao": False, "motivo": "", "feito_por_ia": False, "sinal_ia": "",
-                                       "bebida_alcoolica": False, "em_uso": None,
+                                       "bebida_alcoolica": False, "em_uso": None, "rosto": None,
                                        "titulo": "Garrafa Térmica 🧊 #garrafa",
                                        "comentario": "Mantém gelado o dia todo #casa"}
     assert asv.ler_resposta("não sei") is None
@@ -656,7 +656,7 @@ def test_ia_anota_se_o_produto_aparece_em_uso_ou_parado_e_o_postado_entra_na_com
 
     async def gerar(arquivo, nome="", leves=False):
         ias.append(arquivo)
-        return dict(TEXTOS, em_uso=True)
+        return dict(TEXTOS, em_uso=True, rosto=False)
 
     async def produtos(link):
         return [{"nome": "Garrafa", "preco": 19.9, "comissao": 8.0, "imagem": "https://cf.shopee.com.br/g",
@@ -671,11 +671,17 @@ def test_ia_anota_se_o_produto_aparece_em_uso_ou_parado_e_o_postado_entra_na_com
     assert asv.postados_pelo_em_uso() == []
     asv.marcar_postado(asv.chave_do_envio("garrafa"), agora)
     assert asv.postados_pelo_em_uso() == [("2026-11-08", asv.EM_USO, ["22"])]
-    asv.registrar("do_amigo", "enviado", "", agora, item="23", amigo="7", em_uso=asv.PARADO)
+    # O rosto de alguém no vídeo é anotado do mesmo jeito (22/12/2026), também com a marca guardada na espera do Claude.
+    assert '"rosto": false' in asv.montar_prompt()
+    assert [asv.ler_resposta(f'{{"rosto": {v}, "titulo": "x"}}')["rosto"] for v in ("true", '"talvez"')] == [True, None]
+    assert [asv.marca_do_rosto({"rosto": v}) for v in (True, False, None)] == [asv.COM_ROSTO, asv.SEM_ROSTO, ""]
+    assert asv.postados_pelo_rosto() == [("2026-11-08", asv.SEM_ROSTO, ["22"])]
+    asv.registrar("do_amigo", "enviado", "", agora, item="23", amigo="7", em_uso=asv.PARADO, rosto=asv.COM_ROSTO)
     asv.registrar("sem_ia", "enviado", "", agora, item="24")
     for ident in ("do_amigo", "sem_ia"):
         asv.marcar_postado(asv.chave_do_envio(ident), agora)
     assert asv.postados_pelo_em_uso() == [("2026-11-08", asv.EM_USO, ["22"])]
+    assert asv.postados_pelo_rosto() == [("2026-11-08", asv.SEM_ROSTO, ["22"])]
 
 
 def test_o_mesmo_video_nunca_vai_de_novo_nem_noutro_arquivo(monkeypatch):

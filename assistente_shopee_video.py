@@ -130,7 +130,7 @@ detalhadamente o vídeo (produto, estilo e público-alvo) e gere o texto para po
 
 Responda SOMENTE com um JSON, sem nada antes ou depois, neste formato:
 {{"violacao": false, "motivo": "", "feito_por_ia": false, "sinal_ia": "", "bebida_alcoolica": false, \
-"em_uso": false, "titulo": "...", "comentario": "..."}}
+"em_uso": false, "rosto": false, "titulo": "...", "comentario": "..."}}
 
 "titulo": o Título do Vídeo, com apenas o nome do produto (sem frase de gancho nem texto \
 criativo), seguido de emojis e do máximo possível de hashtags de alta performance e grande \
@@ -171,6 +171,10 @@ serve, ou o produto funcionando (ligado, enchendo, cortando, limpando, vestido n
 ele só aparece parado: na mesa ou na prateleira, girando, na embalagem, só sendo mostrado ou em fotos \
 do anúncio. Julgue só o que o vídeo mostra; na dúvida, false. Este campo só anota o tipo do vídeo: \
 não muda o título nem o comentário.
+
+"rosto": true se o rosto de uma pessoa de verdade aparece de um jeito que dá para reconhecer quem é, em \
+qualquer momento do vídeo. false se só aparecem as mãos, o corpo, a pessoa de costas ou com o rosto \
+cortado, longe, borrado ou desenhado. Também só anota.
 
 {produto}Diretrizes da Shopee Vídeo:
 {diretrizes}"""
@@ -285,8 +289,9 @@ def decidir_envio(config, agora=None):
 # que recebeu o vídeo no grupo dos amigos (P271 2): o produto não volta para ele (amigos_shopee_video). assinatura: a
 # assinatura da imagem do vídeo mandado (videos.assinatura_do_video): o mesmo vídeo não volta, nem noutro arquivo
 # (P307). em_uso: se o vídeo mostra o produto em uso ("1") ou parado ("0"), pela IA, no vídeo mandado ao Rafael; vazio
-# sem a resposta dela, nos do grupo dos amigos e nos de antes (marca_do_em_uso, P374 1).
-COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao")
+# sem a resposta dela, nos do grupo dos amigos e nos de antes (marca_do_em_uso, P374 1). rosto: do mesmo jeito, se o
+# rosto de alguém aparece no vídeo ("1") ou não ("0") (marca_do_rosto).
+COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao", "rosto")
 
 
 def _criar_tabela(con):
@@ -394,16 +399,16 @@ def proximo_video(fonte=FONTE_PADRAO, pular=()):
 
 
 def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura="", em_uso="",
-              narracao=""):
+              narracao="", rosto=""):
     # narracao: no vídeo sem fala, a vez dele na medição da voz (P355 1): "voz", "musica" ou "", para a comparação das
     # vendas dos dois (vendas.texto_da_narracao, P443 1).
     momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
     with db.conexao() as con:
         _criar_tabela(con)
         con.execute("INSERT OR REPLACE INTO shopee_video_enviados (id_unico, enviado_em, status, motivo, cobrindo, "
-                    "item, amigo, assinatura, em_uso, narracao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "item, amigo, assinatura, em_uso, narracao, rosto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (id_unico, momento, status, motivo, "1" if cobrindo else "", item, str(amigo or ""),
-                     assinatura or "", em_uso or "", narracao or ""))
+                     assinatura or "", em_uso or "", narracao or "", rosto or ""))
 
 
 def fora_da_fonte_do_robo(con):
@@ -475,12 +480,25 @@ def postados_pelo_em_uso():
     Postei ✅ e que a IA anotou: a comparação das vendas dos dois tipos (vendas.texto_do_em_uso, P374 1). Só o produto
     do vídeo: os links a mais não ficam guardados.
     """
+    return _postados_pela_coluna("em_uso", (EM_USO, PARADO))
+
+
+def _postados_pela_coluna(coluna, valores):
+    """[(dia do Postei ✅, valor, [itemId])] dos vídeos do Rafael marcados com um dos dois valores da coluna."""
     with db.conexao() as con:
         _criar_tabela(con)
         return [(linha[0][:10], linha[1], [linha[2]]) for linha in con.execute(
-            "SELECT postado_em, em_uso, item FROM shopee_video_enviados WHERE status = 'enviado' "
-            "AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' AND em_uso IN (?, ?) "
-            "AND COALESCE(amigo, '') = '' ORDER BY postado_em", (EM_USO, PARADO))]
+            f"SELECT postado_em, {coluna}, item FROM shopee_video_enviados WHERE status = 'enviado' "
+            f"AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' AND {coluna} IN (?, ?) "
+            "AND COALESCE(amigo, '') = '' ORDER BY postado_em", valores)]
+
+
+def postados_pelo_rosto():
+    """
+    Como em postados_pelo_em_uso, pelo rosto (COM_ROSTO ou SEM_ROSTO): a comparação das vendas dos vídeos em que alguém
+    aparece com as dos outros (vendas.texto_do_rosto).
+    """
+    return _postados_pela_coluna("rosto", (COM_ROSTO, SEM_ROSTO))
 
 
 def postados_pela_narracao():
@@ -489,12 +507,7 @@ def postados_pela_narracao():
     voz (P355 1) que ele marcou com Postei ✅: a comparação das vendas dos dois (vendas.texto_da_narracao, P443 1). Só
     o produto do vídeo, como na P374 1.
     """
-    with db.conexao() as con:
-        _criar_tabela(con)
-        return [(linha[0][:10], linha[1], [linha[2]]) for linha in con.execute(
-            "SELECT postado_em, narracao, item FROM shopee_video_enviados WHERE status = 'enviado' "
-            "AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' AND narracao IN (?, ?) "
-            "AND COALESCE(amigo, '') = '' ORDER BY postado_em", (narracao.COM_A_VOZ, narracao.SO_A_MUSICA))]
+    return _postados_pela_coluna("narracao", (narracao.COM_A_VOZ, narracao.SO_A_MUSICA))
 
 
 def assinaturas_mandadas():
@@ -961,9 +974,9 @@ def recusado_pelo_conteudo():
 def ler_resposta(texto):
     """
     O JSON da IA como dict ({violacao, motivo, feito_por_ia, sinal_ia, bebida_alcoolica,
-    em_uso, titulo, comentario}); None se não veio um JSON. feito_por_ia e bebida_alcoolica só valem
-    com true de verdade. Na bebida alcoólica, o título já leva os avisos no fim. em_uso fica None
-    quando a IA não diz true ou false (marca_do_em_uso, P374 1).
+    em_uso, rosto, titulo, comentario}); None se não veio um JSON. feito_por_ia e bebida_alcoolica só valem
+    com true de verdade. Na bebida alcoólica, o título já leva os avisos no fim. em_uso e rosto ficam None
+    quando a IA não diz true ou false (marca_do_em_uso, P374 1, e marca_do_rosto).
     """
     achado = re.search(r"\{.*\}", texto or "", re.S)
     if not achado:
@@ -975,11 +988,12 @@ def ler_resposta(texto):
     if not isinstance(dados, dict):
         return None
     alcool = dados.get("bebida_alcoolica") is True
-    em_uso = dados.get("em_uso")
+    em_uso, rosto = dados.get("em_uso"), dados.get("rosto")
     titulo = str(dados.get("titulo") or "")
     return {"violacao": bool(dados.get("violacao")), "motivo": str(dados.get("motivo") or "").strip(),
             "feito_por_ia": dados.get("feito_por_ia") is True, "sinal_ia": str(dados.get("sinal_ia") or "").strip(),
             "bebida_alcoolica": alcool, "em_uso": em_uso if isinstance(em_uso, bool) else None,
+            "rosto": rosto if isinstance(rosto, bool) else None,
             "titulo": titulo_com_avisos(titulo) if alcool and titulo.strip() else encaixar_titulo(titulo),
             "comentario": str(dados.get("comentario") or "").strip()}
 
@@ -995,6 +1009,20 @@ def marca_do_em_uso(textos):
     """A marca do tipo do vídeo pelos textos da IA (ler_resposta): EM_USO, PARADO ou "" sem a resposta (P374 1)."""
     em_uso = (textos or {}).get("em_uso")
     return EM_USO if em_uso is True else PARADO if em_uso is False else ""
+
+
+# Se o rosto de alguém aparece no vídeo, que a IA anota no mesmo pedido ("rosto" do PROMPT): quem aparece num vídeo
+# usado sem autorização pode denunciar, e a conta fica sem os links de afiliado por um tempo (a aula 13 do curso 3). Por
+# enquanto só mede: a escolha do vídeo não muda, e a análise de segunda compara as vendas dos dois tipos
+# (vendas.texto_do_rosto); com os números, o Claude pergunta ao Rafael se o robô prefere os sem rosto.
+# Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
+COM_ROSTO, SEM_ROSTO = "1", "0"
+
+
+def marca_do_rosto(textos):
+    """COM_ROSTO, SEM_ROSTO ou "" sem a resposta da IA."""
+    rosto = (textos or {}).get("rosto")
+    return COM_ROSTO if rosto is True else SEM_ROSTO if rosto is False else ""
 
 
 def tamanho_no_app(texto):
@@ -1723,7 +1751,8 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
              "tom": (no_grupo or {}).get("tom") or "", "escolhas": dict((no_grupo or {}).get("escolhas") or {}),
              "estilo": vez_da_narracao.get("estilo") or "",
              "registro": {"cobrindo": bool(cobrindo), "item": item, "assinatura": assinatura,
-                          "em_uso": marca_do_em_uso(textos), "narracao": vez_da_narracao.get("narracao") or ""}}
+                          "em_uso": marca_do_em_uso(textos), "narracao": vez_da_narracao.get("narracao") or "",
+                          "rosto": marca_do_rosto(textos)}}
     if na_hora:
         # O vídeo pedido na hora vai já, com a edição do servidor, e a do Claude fica esperando para vir depois, como a
         # 2ª versão, no privado e no pedido dele no grupo (P447 1).
@@ -1739,7 +1768,8 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         return MANDADO_NO_PRIVADO
     if await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=True):
         registrar(video["id"], STATUS_ESPERANDO, "", agora, cobrindo=cobrindo, item=item, assinatura=assinatura,
-                  em_uso=marca_do_em_uso(textos), narracao=vez_da_narracao.get("narracao") or "")
+                  em_uso=marca_do_em_uso(textos), narracao=vez_da_narracao.get("narracao") or "",
+                  rosto=marca_do_rosto(textos))
         return ESPERANDO_O_CLAUDE
     await entregar_o_envio(bot, admin_id, envio, arquivo, agora=agora)
     return MANDADO_NO_PRIVADO
@@ -1774,7 +1804,7 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
                            reply_markup=botoes_da_postagem(envio.get("botoes"), envio["video_id"]))
     registrar(envio["video_id"], "enviado", "", agora, cobrindo=registro.get("cobrindo", False),
               item=registro.get("item", ""), assinatura=registro.get("assinatura", ""),
-              em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""))
+              em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""), rosto=registro.get("rosto", ""))
     if envio.get("no_grupo") and envio.get("passos_do_grupo"):
         try:
             await _mandar_ao_amigo(bot, envio["no_grupo"], arquivo, envio["passos_do_grupo"] + aviso,

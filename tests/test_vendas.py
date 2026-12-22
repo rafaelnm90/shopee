@@ -366,7 +366,9 @@ def test_relatorio_cifrado_so_abre_com_a_chave_do_registro_privado(monkeypatch, 
     assert "| Viral | 400 | 400 | 0 | 0 | 0,0 |" in tamanho
     # A comparação da voz (P443 1) vem entre a do em uso e o tamanho dos canais, também sem nenhum post.
     em_uso, narracao = em_uso.split(vendas.TITULO_DA_NARRACAO)
+    narracao, rosto = narracao.split(vendas.TITULO_DO_ROSTO)
     assert "# " not in em_uso and "# " not in narracao and "Nenhum post na medição ainda." in narracao
+    assert "# " not in rosto and "Nenhum post anotado ainda." in rosto
 
 
 def test_vendas_dos_videos_em_uso_e_parados_contam_os_7_dias_de_cada_post():
@@ -424,6 +426,29 @@ def test_a_comparacao_do_em_uso_nunca_escreve_na_saida_nem_derruba_o_relatorio(m
 
     monkeypatch.setattr(robo_shopee_video, "posts_pelo_em_uso", falha)
     assert vendas._parte_do_em_uso({}, agora) == f"{vendas.TITULO_DO_EM_USO}\n\nNão entrou: RuntimeError.\n"
+
+
+def test_a_comparacao_do_rosto_conta_como_a_do_em_uso_e_nunca_derruba_o_relatorio(monkeypatch, capsys):
+    # 22/12/2026 (P449 1): só mede; os vídeos com o rosto de alguém e os outros, com as vendas pelos vídeos em 7 dias.
+    import robo_shopee_video
+    agora = datetime(2026, 12, 30, 9, 0, tzinfo=fuso_horario)
+    pedidos = {"1": {"data": "2026-12-24", "status": "COMPLETED",
+                     "itens": [{"id": "10", "qtd": 2, "comissao": 3.5, "tipo": vendas.ORIGEM_DO_VIDEO}]}}
+
+    def postados():
+        print("conversa do módulo")
+        return [("2026-12-23", "1", ["10"]), ("2026-12-23", "0", ["11"])]
+
+    monkeypatch.setattr(robo_shopee_video, "posts_pelo_rosto", postados)
+    texto = vendas._parte_do_rosto(pedidos, agora)
+    assert "| com o rosto de alguém | 1 (1 + 0) | 1 | 2 | R$ 3,50 |" in texto
+    assert "| sem rosto | 1 (1 + 0) | 0 | 0 | R$ 0,00 |" in texto and capsys.readouterr().out == ""
+
+    def falha():
+        raise RuntimeError("sem o banco")
+
+    monkeypatch.setattr(robo_shopee_video, "posts_pelo_rosto", falha)
+    assert vendas._parte_do_rosto({}, agora) == f"{vendas.TITULO_DO_ROSTO}\n\nNão entrou: RuntimeError.\n"
 
 
 def test_vendidos_pelos_videos_contam_so_a_shopee_video_sem_os_cancelados():

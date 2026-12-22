@@ -2590,7 +2590,8 @@ def test_o_rascunho_guarda_se_a_ia_viu_o_produto_em_uso_e_o_post_entra_na_compar
     ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
 
     async def textos(arquivo, nome):
-        return {"violacao": False, "motivo": "", "titulo": TITULO, "comentario": "Amei! #achadinhos", "em_uso": False}
+        return {"violacao": False, "motivo": "", "titulo": TITULO, "comentario": "Amei! #achadinhos", "em_uso": False,
+                "rosto": True}
 
     monkeypatch.setattr(robo.assistente, "textos_do_video", textos)
     assert robo.rodada(d=AppDeMentira(), agora=momento("2026-10-22 23:59")) == "rascunho salvo"
@@ -2607,6 +2608,8 @@ def test_o_rascunho_guarda_se_a_ia_viu_o_produto_em_uso_e_o_post_entra_na_compar
         outro = robo.criar(ident, momento("2026-10-23 08:00"))
         robo.atualizar(outro, estado="postado", postado_em="2026-10-23 12:00:00", em_uso=em_uso, itens=itens)
     assert robo.posts_pelo_em_uso() == [("2026-10-23", robo.assistente.PARADO, ["7", "8"])]
+    # O rosto de alguém no vídeo é anotado do mesmo jeito (22/12/2026).
+    assert robo.posts_pelo_rosto() == [("2026-10-23", robo.assistente.COM_ROSTO, ["7", "8"])]
 
 
 def test_bebida_alcoolica_vai_com_a_capa_dos_avisos_e_sem_edicao_fica_de_lado(monkeypatch, tmp_path):

@@ -749,6 +749,46 @@ def _parte_da_narracao(pedidos, agora):
     return texto_da_narracao(pedidos, posts, agora)
 
 
+# A comparação do rosto: os vídeos em que o rosto de alguém aparece e os outros, que a IA anota no pedido do título
+# (assistente_shopee_video.marca_do_rosto), do robô e do modo assistente, contadas como na P374 1. Só mede: com os
+# números, o Claude pergunta ao Rafael se o robô prefere os sem rosto (o risco de denúncia de quem aparece).
+# Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
+TIPOS_DO_ROSTO = (("1", "com o rosto de alguém"), ("0", "sem rosto"))
+TITULO_DO_ROSTO = "# Vídeos com o rosto de alguém × sem rosto"
+
+
+def texto_do_rosto(pedidos, posts, agora):
+    """A comparação do rosto em Markdown, para a análise de segunda (sai no relatório cifrado), como a da P374 1."""
+    ate = (agora - timedelta(days=1)).strftime("%Y-%m-%d")
+    contas = vendas_por_tipo(pedidos, posts, ate, TIPOS_DO_ROSTO)
+    linhas = [TITULO_DO_ROSTO, "",
+              "Os posts que a IA anotou desde 22/12/2026 (os do robô e os do modo assistente marcados com Postei ✅), com "
+              f"as vendas pelos vídeos da Shopee Vídeo do dia do post até {DIAS_DO_EM_USO - 1} dias depois, até ontem "
+              f"({ate[8:10]}/{ate[5:7]}). O produto que está em dois posts conta nos dois.", ""]
+    if not any(c["posts"] for c in contas.values()):
+        return "\n".join(linhas + ["Nenhum post anotado ainda."]) + "\n"
+    return "\n".join(linhas + _tabela_por_tipo(contas, TIPOS_DO_ROSTO)) + "\n"
+
+
+def _parte_do_rosto(pedidos, agora):
+    """
+    A comparação do rosto com os posts do robô (robo_shopee_video.posts_pelo_rosto) e do modo assistente
+    (assistente_shopee_video.postados_pelo_rosto). O que der errado vira uma linha com o tipo do erro, e o relatório sai
+    mesmo assim.
+    """
+    import contextlib
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            import assistente_shopee_video
+            import robo_shopee_video
+            posts = ([(dia, tipo, itens, "robo") for dia, tipo, itens in robo_shopee_video.posts_pelo_rosto()]
+                     + [(dia, tipo, itens, "assistente")
+                        for dia, tipo, itens in assistente_shopee_video.postados_pelo_rosto()])
+    except Exception as e:
+        return f"{TITULO_DO_ROSTO}\n\nNão entrou: {type(e).__name__}.\n"
+    return texto_do_rosto(pedidos, posts, agora)
+
+
 # Os posts da Shopee Vídeo ao lado das vendas pelos vídeos, semana a semana (22/12/2026): 94% da comissão vem deles, e,
 # com o celular só no curso (P448 3), quem posta é o Rafael, à mão. A conta mostra se a venda acompanha a quantidade de
 # posts e quantos dos vídeos que o modo assistente manda vão ao ar.
@@ -1045,6 +1085,7 @@ def cifrado():
     agora = datetime.now(fuso_horario)
     texto = (relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos) + "\n"
              + _parte_do_em_uso(pedidos, agora) + "\n" + _parte_da_narracao(pedidos, agora) + "\n"
+             + _parte_do_rosto(pedidos, agora) + "\n"
              + _parte_dos_posts(pedidos, agora) + "\n" + _parte_do_tamanho(pedidos, agora) + "\n"
              + _parte_dos_campeoes(pedidos, agora) + "\n"
              + _parte_do_caminho(agora) + "\n" + _parte_da_atribuicao(agora))
