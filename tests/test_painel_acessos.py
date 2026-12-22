@@ -200,6 +200,17 @@ def _guardar_backup(ac, Msg, Est, texto):
     return msg, est
 
 
+def test_link_do_site_como_o_celular_manda(bm):
+    # O compartilhar do celular põe o título antes do link, e o teclado, a 1ª letra maiúscula (20/12/2026).
+    ac = _ac(bm)
+    certo = "https://plataforma.com.br/turmas"
+    for escrito in (certo, "plataforma.com.br/turmas", "Https://plataforma.com.br/turmas", f"  {certo} ",
+                    f"Turmas | Plataforma\n{certo}", f"o link é {certo}"):
+        assert ac.link_do_site(escrito) == certo, escrito
+    for escrito in ("", None, "só o nome", "https://", "plataforma"):
+        assert ac.link_do_site(escrito) == "", escrito
+
+
 def test_backup_guarda_onde_esta_a_senha_com_o_link_clicavel(bm, Msg, Est):
     ac, est = _ac(bm), Est()
     msg = Msg(ac.EDITAR_BACKUP)
