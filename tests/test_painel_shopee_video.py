@@ -2362,6 +2362,29 @@ def test_postei_anota_o_video_e_tira_o_botao(bm, Msg, monkeypatch):
     assert len(respostas) == 2
 
 
+def test_postei_deixa_os_botoes_de_copiar_na_mensagem(bm, Msg):
+    # 22/12/2026: o comentário se cola depois de postar. Com o Postei ✅, só ele sai; os de copiar ficam.
+    from types import SimpleNamespace
+    sv = _painel(bm)
+    sv.assistente.registrar("v1", "enviado", "")
+    teclado = sv.assistente.botoes_da_postagem({"link": "https://s.shopee.com.br/x", "titulo": "Vaso de flores",
+                                                "comentario": "Olha que lindo", "nome": "Vaso"}, "v1")
+    teclados, mensagem = [], Msg()
+    mensagem.reply_markup = teclado
+
+    async def editar(reply_markup=None):
+        teclados.append(reply_markup)
+    mensagem.edit_reply_markup = editar
+
+    async def responder(texto, **k):
+        pass
+    rodar(sv.postei_no_assistente(SimpleNamespace(
+        data=teclado.inline_keyboard[-1][0].callback_data, from_user=SimpleNamespace(id=bm.ADMIN_ID), message=mensagem,
+        answer=responder)))
+    assert [linha[0].text for linha in teclados[0].inline_keyboard] == [
+        "❤️ Abrir o produto", "📋 Copiar o título", "🏷️ Copiar o nome do produto", "💬 Copiar o comentário"]
+
+
 def test_retomar_diz_os_horarios_fechados_pelo_assistente_e_os_sem_postei(bm, Msg, Est, monkeypatch):
     from datetime import datetime
     from fuso import fuso_horario

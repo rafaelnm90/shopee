@@ -568,6 +568,13 @@ def botoes_da_postagem(botoes, id_unico=""):
     return InlineKeyboardMarkup(inline_keyboard=linhas) if linhas else None
 
 
+def sem_o_postei(teclado):
+    """O teclado dos passos depois do Postei ✅: os botões de copiar ficam (o comentário se cola depois de postar)."""
+    linhas = [linha for linha in getattr(teclado, "inline_keyboard", None) or []
+              if not any((botao.callback_data or "").startswith(CALLBACK_POSTEI) for botao in linha)]
+    return type(teclado)(inline_keyboard=linhas) if linhas else None
+
+
 def marcar_postado(chave, agora=None):
     """
     O Rafael tocou em Postei ✅: guarda a hora no vídeo mandado (o de chave_do_envio). Devolve
