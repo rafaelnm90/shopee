@@ -555,7 +555,6 @@ def _ofertas_da_fila(monkeypatch, ofertas):
                 else []), link
 
     monkeypatch.setattr(asv, "produtos_do_link", produtos)
-    monkeypatch.setattr(asv, "_ofertas_vistas", {})
     _fila(*((nome, LEGENDA.replace("/abc", f"/{nome}"), f"archive/{nome}.mp4", f"2026-10-02 {23 - n:02d}:00")
             for n, nome in enumerate(ofertas)))
     return pedidos
