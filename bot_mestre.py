@@ -89,6 +89,8 @@ import conta_reserva  # a conta nova do Rafael se a principal for banida (P412 e
 import rotinas  # em que canal sai cada rotina de texto
 import conferencia_espiao  # o nome que a IA do Espião deu confere com o produto?
 import perguntas_rafael  # as perguntas do Claude no privado, lembradas de hora em hora
+import mudancas_rafael  # as mudanças do Claude, com o antes e o depois, e o "volta N" do Rafael
+import edicao_claude  # a chamada do Claude na hora, pelo PR de avisos
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
@@ -750,6 +752,44 @@ teclado_opcoes_espiao = montar_teclado([
     [KeyboardButton(text="Analisar Canais Vigiados 🔎")],
     [KeyboardButton(text="Voltar ao Menu Espião 🔙")]
 ])
+
+# --- O "volta N" das mudanças do Claude ---
+# Antes de todo fluxo, para o "volta 3" do Rafael nunca ser lido como a resposta de uma pergunta de painel.
+# Decisão do Rafael (P449 1): DECISOES.md, Trabalho com o Claude.
+
+def _fala_de_uma_mudanca(message: types.Message):
+    """O filtro: o texto do Rafael no privado fala de uma mudança do Claude? Leva os números e se ele quer a volta."""
+    if message.chat.type != "private" or message.from_user is None or message.from_user.id != ADMIN_ID:
+        return False
+    respondida = message.reply_to_message.message_id if message.reply_to_message else None
+    pedido = mudancas_rafael.pedido(message.text, respondida)
+    return {"pedido_da_mudanca": pedido} if pedido else False
+
+
+@dp.message(F.text, _fala_de_uma_mudanca, StateFilter("*"))
+async def resposta_a_uma_mudanca(message: types.Message, pedido_da_mudanca):
+    """
+    O "volta 3" do Rafael, ou o que ele escreveu em resposta à mensagem de uma mudança: fica anotado, ele recebe a
+    confirmação, e o Claude é chamado na hora pelo PR de avisos. Se a chamada falhar, ele vê pelo diagnóstico, na
+    retomada seguinte.
+    """
+    numeros, quer_volta = pedido_da_mudanca
+    respostas = [mudancas_rafael.responder(numero, message.text, quer_volta) for numero in numeros]
+    await message.answer("\n".join(texto for _estado, texto in respostas))
+    if any(estado == "anotada" for estado, _texto in respostas):
+        registro_processos.registrar("bot_mestre", "mudança do Claude: resposta do Rafael",
+                                     "volta pedida" if quer_volta else "comentário", ok=True)
+        await asyncio.to_thread(edicao_claude.chamar_o_claude, mudancas_rafael.ACAO_DA_RESPOSTA)
+
+
+async def mandar_as_mudancas_do_dia():
+    """A lista das mudanças que o Claude fez no dia, com o número de cada uma; nada no dia com menos de duas."""
+    texto = mudancas_rafael.lista_do_dia()
+    if not texto:
+        return
+    await bot.send_message(ADMIN_ID, texto, parse_mode="HTML", disable_web_page_preview=True)
+    registro_processos.registrar("bot_mestre", "mudança do Claude: lista do dia", "enviada", ok=True)
+
 
 @dp.message(EspiaoFluxo.menu_principal, F.text == "Analisar Canais Vigiados 🔎")
 async def menu_analise_canais_espiao(message: types.Message, state: FSMContext):
@@ -18997,6 +19037,11 @@ async def main():
     # Tabela do buscador; lixeira persistente às 03:00
     _iniciar_tabela_buscas()
     scheduler.add_job(varredor_de_lixeira, 'cron', hour=3, minute=0, timezone=FUSO_STR)
+
+    # A lista das mudanças do Claude no dia (P449 1).
+    scheduler.add_job(mandar_as_mudancas_do_dia, 'cron', hour=mudancas_rafael.HORA_DA_LISTA[0],
+                      minute=mudancas_rafael.HORA_DA_LISTA[1], timezone=FUSO_STR, id='mudancas_do_dia',
+                      replace_existing=True, misfire_grace_time=3600)
 
     # Os jobs de hora em hora (ou a cada 6 h) rodam num minuto fixo, e não "1 h depois de
     # ligar": cada deploy reinicia o bot, e o intervalo recomeçava do zero, pulando vezes.

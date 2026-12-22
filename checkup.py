@@ -50,6 +50,7 @@ import db
 import edicao_claude
 import inventario
 import links_shopee
+import mudancas_rafael
 import pedidos_do_canal
 import perguntas_rafael
 import registro_processos
@@ -508,7 +509,7 @@ SEM_META = {
     ("baixador", "mensagem sem link"), ("baixador", "pedido "),
     ("bot_mestre", "canal afiliados: "), ("bot_mestre", "garimpo de ofertas"), ("bot_mestre", "data dupla: "),
     ("bot_mestre", "lembrete de pergunta do Claude"), ("bot_mestre", "lembrete de informação do Claude"),
-    ("bot_mestre", "link da isca pedido pelo Claude"),
+    ("bot_mestre", "link da isca pedido pelo Claude"), ("bot_mestre", "mudança do Claude: "),
     ("bot_mestre", "pausa automática"),
     ("conta_nova", "conta nova: "), ("divulgacao", "conta nova: "), ("espiao", "conta nova: "),
     ("carrosseis", "carrossel: "),
@@ -2200,12 +2201,13 @@ def robo_agora(agora=None):
     As linhas do diagnóstico de hora em hora para a retomada do Claude (a cada 3 h): as
     paradas, os erros e os pulados do robô da Shopee Vídeo nas janelas de 3 h e 12 h, os
     aprovados que passaram da hora de ir ao ar e os postados que esperam a fila do Canal
-    Afiliados. Só ações, passos fixos, horas e números.
+    Afiliados; e as respostas do Rafael às mudanças do Claude que ainda esperam (o "volta N",
+    P449 1). Só ações, passos fixos, horas e números.
     Pedido do Rafael: DECISOES.md, Trabalho com o Claude.
     """
     agora = _agora(agora)
     config = db.ler_config(CHAVE_CONFIG_SV, {}) or {}
-    linhas = []
+    linhas = [mudancas_rafael.linha_do_diagnostico()]
     for horas in JANELAS_DA_RETOMADA:
         recentes = tentativas_recentes(horas, agora)
         ruins = sum(qtd for _a, resultado, _p, qtd, *_h in recentes if resultado in RESULTADOS_RUINS)
