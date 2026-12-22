@@ -18,6 +18,7 @@ as sessões da submissão pública nos grupos se encerram.
 """
 import os
 import re
+import math
 import unicodedata
 import time
 from dotenv import load_dotenv
@@ -7959,31 +7960,58 @@ async def escolher_achadinho(palavras):
     return None, palavra
 
 
+# O preço de cada peça de um kit no post, com a quantidade que o nome do produto diz. Decisão do Claude pela P449 1:
+# DECISOES.md, Grupo Público e Achadinhos.
+MAXIMO_DE_PECAS = 30
+_QUANTIDADE_DO_KIT = re.compile(
+    r"\b(?:kit|conjunto|jogo|pacote|combo)\s+(?:com\s+|de\s+|c/\s*)?(\d{1,3})\b"
+    r"(?!\s*(?:em\b|x\b|ml\b|l\b|cm\b|mm\b|m\b|kg\b|g\b|w\b|v\b|[%,./]))"
+    r"|\b(\d{1,3})\s+(?:pe[çc]as|pares|unidades|itens)\b", re.IGNORECASE)
+
+
+def preco_de_cada_peca(nome, preco):
+    """
+    "🧮 Sai a R$ 12,67 cada" para o kit de 2 a MAXIMO_DE_PECAS peças; "" sem a quantidade no nome, com duas
+    quantidades nele ou com um sinal de mais ("3 camisetas + 2 bermudas"). O centavo sobe, para nunca prometer menos.
+    """
+    quantos = {int(a or b) for a, b in _QUANTIDADE_DO_KIT.findall(str(nome or ""))}
+    if not preco or "+" in str(nome) or len(quantos) != 1 or not 2 <= max(quantos) <= MAXIMO_DE_PECAS:
+        return ""
+    return f"🧮 Sai a <b>{formatar_brl(math.ceil(round(preco * 100 / max(quantos), 4)) / 100)}</b> cada"
+
+
 def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios_precos=False, menor_preco=""):
     """
-    O bloco de preço é montado por código, nunca pela IA: o número sai sempre exato e o layout não quebra quando a IA
-    falha. prova: a nota e os vendidos do anúncio (legendas.prova_do_produto). Com varios_precos (o preço muda com a cor
-    ou o tamanho), o preço é "a partir de", sem o "De" de antes, que seria de outra opção. menor_preco: a frase do
+    A 1ª linha é o produto com o preço, porque a notificação do celular e a lista de conversas só mostram o começo do
+    post; a chamada da IA (gancho) vem embaixo. Decisão do Claude pela P449 1: DECISOES.md, Grupo Público e Achadinhos.
+    O preço é montado por código, nunca pela IA: o número sai sempre exato e o layout não quebra quando a IA falha.
+    prova: a nota e os vendidos do anúncio (legendas.prova_do_produto). Com varios_precos (o preço muda com a cor ou o
+    tamanho), o preço é "a partir de", sem o "De" de antes, que seria de outra opção. menor_preco: a frase do
     precos_vistos, só quando o preço de agora é o menor que os robôs viram.
     """
     # O sinal de menor num nome de anúncio ou na linha da IA quebraria o HTML, e o post não sairia.
     nome, gancho = html_escape(str(nome), quote=False), html_escape(gancho, quote=False) if gancho else gancho
+    gancho = gancho or random.choice(ABERTURAS_ACHADINHO)
     original, atual, taxa = preco_de_por(preco, taxa)
     if atual is None:
-        return f"{gancho or random.choice(ABERTURAS_ACHADINHO)}\n\n📦 <b>{nome}</b>\n\n🔗 <b>Confira a oferta aqui</b> 👇\n{link}"
+        return f"📦 <b>{nome}</b>\n{gancho}\n\n🔗 <b>Confira a oferta aqui</b> 👇\n{link}"
 
-    linhas = [gancho or random.choice(ABERTURAS_ACHADINHO), "", f"📦 <b>{nome}</b>", ""]
-    com_desconto = f"  ·  🔥 <b>-{taxa}% OFF</b>" if original and taxa >= 5 else ""
-    if varios_precos:
-        linhas.append(f"🏷️ A partir de <b>{formatar_brl(atual)}</b>{com_desconto}")
-    else:
-        if com_desconto:
-            linhas.append(f"💸 De <s>{formatar_brl(original)}</s> por apenas")
-        linhas.append(f"🏷️ <b>{formatar_brl(atual)}</b>{com_desconto}")
+    # O espaço que não quebra: o R$ nunca fica sozinho no fim da linha.
+    valor = formatar_brl(atual).replace(" ", "\u00a0")
+    linhas = [f"📦 <b>{nome}</b> {'a partir de' if varios_precos else 'por'} <b>{valor}</b>", gancho]
+    do_preco = []
+    if original and taxa >= 5:
+        antes = "" if varios_precos else f"💸 De <s>{formatar_brl(original)}</s>  ·  "
+        do_preco.append(f"{antes}🔥 <b>-{taxa}% OFF</b>")
+    cada = "" if varios_precos else preco_de_cada_peca(nome, atual)
+    if cada:
+        do_preco.append(cada)
     if menor_preco:
-        linhas.append(menor_preco)
+        do_preco.append(menor_preco)
     if prova:
-        linhas += ["", prova]
+        do_preco.append(prova)
+    if do_preco:
+        linhas += ["", *do_preco]
     linhas += ["", "🔗 <b>Confira a oferta aqui</b> 👇", link, "", "<i>⏳ Preço e estoque podem mudar.</i>"]
     return "\n".join(linhas)
 

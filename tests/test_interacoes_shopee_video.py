@@ -187,6 +187,22 @@ def test_ia_que_diz_pular_e_ia_fora(monkeypatch):
     assert asyncio.run(it.gerar_comentario("Mini saia")) is None
 
 
+def test_a_resposta_ao_comentario_puxa_conversa(monkeypatch):
+    # 22/12/2026: a resposta termina com uma pergunta, quando couber, menos numa reclamação; o resto da P9 fica igual.
+    import api_gemini
+    pedidos = []
+
+    async def gerar(prompt):
+        pedidos.append(prompt)
+        return "Fica lindo na cozinha! ✨ Vai usar em qual cômodo?"
+
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gerar)
+    resposta = asyncio.run(it.gerar_resposta("Amei!", produto="Porta temperos", anteriores=["Valeu!"]))
+    assert resposta.endswith("Vai usar em qual cômodo?")
+    assert "termine com uma pergunta curta" in pedidos[0] and "numa reclamação, não" in pedidos[0]
+    assert "Porta temperos" in pedidos[0] and "sem prometer nada" in pedidos[0]
+
+
 def test_ia_sem_nada_especifico_para_dizer_no_feed_responde_curtir(monkeypatch):
     # Escolha do Rafael (P151 1): nem toda curtida vem com comentário. O pedido do comentário
     # continua o mesmo, com a saída de só curtir; a palavra nunca vira o texto do comentário.

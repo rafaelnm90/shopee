@@ -116,8 +116,7 @@ def test_o_achadinho_de_menor_preco_vem_antes_do_maior_desconto_e_o_que_encarece
 def test_a_frase_vai_embaixo_do_preco_no_achadinho_e_no_buscador(bm, monkeypatch):
     frase = "📉 <b>O menor preço que vi em 14 dias</b>"
     legenda = bm.montar_legenda_achadinho("Meia", "10.5", 30, "⭐ 4,8 · 350 vendidos", "link", "🧦 Oi", True, frase)
-    assert legenda.splitlines()[4:8] == ["🏷️ A partir de <b>R$ 10,50</b>  ·  🔥 <b>-30% OFF</b>", frase, "",
-                                         "⭐ 4,8 · 350 vendidos"]
+    assert legenda.splitlines()[3:6] == ["🔥 <b>-30% OFF</b>", frase, "⭐ 4,8 · 350 vendidos"]
     oferta = _oferta(preco="18.98", ratingStar="4.9", sales=2000)
     assert bm.detalhes_da_oferta(oferta) == "R$ 18,98  ·  ⭐ 4.9  ·  2.000 vendidos"
     monkeypatch.setattr(bm.precos_vistos, "frase", lambda _oferta: frase)

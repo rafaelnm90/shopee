@@ -1181,13 +1181,37 @@ def texto_dos_posts_em_numeros(posts):
     return "\n".join(linhas) + "\n"
 
 
+TITULO_DAS_PUNICOES = "# As punições da Shopee Vídeo, uma por linha"
+
+
+def texto_das_punicoes(punicoes):
+    """
+    As punições que o robô leu na Saúde do Vídeo (apelacoes_shopee_video.todas) em CSV, da mais velha à mais nova, para
+    o Claude conferir se as visualizações dos posts em números caem depois delas.
+    """
+    import apelacoes_shopee_video as apelacoes
+    linhas = []
+    for p in punicoes:
+        quando = apelacoes._data(p["data_punicao"])
+        campos = (f"{quando:%Y-%m-%d}" if quando else p["data_punicao"], p["tipo"], p["postado_em"],
+                  "sim" if p["rascunho"] else "não", p["status_app"], (p["apagado_em"] or "")[:10])
+        linhas.append(";".join(str(campo or "").replace(";", ",").replace("\n", " ") for campo in campos))
+    return "\n".join([TITULO_DAS_PUNICOES, "", "data;tipo;video_postado_em;do_robo;status_no_app;apagado_em",
+                      *sorted(linhas)]) + "\n"
+
+
 def _parte_dos_numeros():
-    """Os posts do robô em números; o que der errado vira uma linha com o tipo do erro, e o relatório sai mesmo assim."""
+    """
+    Os posts do robô em números e as punições; o que der errado vira uma linha com o tipo do erro, e o relatório sai
+    mesmo assim.
+    """
     import contextlib
     try:
         with contextlib.redirect_stdout(sys.stderr):
+            import apelacoes_shopee_video
             import robo_shopee_video
-            return texto_dos_posts_em_numeros(robo_shopee_video.posts_em_numeros())
+            return (texto_dos_posts_em_numeros(robo_shopee_video.posts_em_numeros()) + "\n"
+                    + texto_das_punicoes(apelacoes_shopee_video.todas()))
     except Exception as e:
         return f"{TITULO_DOS_NUMEROS}\n\nNão entrou: {type(e).__name__}.\n"
 
@@ -1196,8 +1220,8 @@ def cifrado():
     """
     O relatório privado (as vendas, a comparação da tendência da P135, a dos vídeos com o produto em uso e parado, da
     P374 1, os posts de cada semana ao lado das vendas, o tamanho dos canais, os campeões com o anúncio de hoje, por
-    onde a compra chegou, as vendas diretas e indiretas e os posts do robô em números), cifrado com a chave do registro_privado, a que o Claude tem
-    no ambiente. Só o texto cifrado sai do servidor.
+    onde a compra chegou, as vendas diretas e indiretas, os posts do robô em números e as punições), cifrado com a chave
+    do registro_privado, a que o Claude tem no ambiente. Só o texto cifrado sai do servidor.
     """
     from cryptography.fernet import Fernet
 
