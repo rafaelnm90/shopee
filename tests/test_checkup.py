@@ -1063,6 +1063,18 @@ def test_divulgacao_piso_por_grupo_assunto_seguido_e_rajada():
     assert "-1001" not in str(d)
 
 
+def test_o_checkup_diz_por_que_a_divulgacao_nao_manda():
+    # 22/12/2026: 0 envios por dia havia dois meses, e o checkup não dizia se estava pausada, sem alvo ou sem acesso.
+    db.salvar_config("alvos_divulgacao", {"alvos": ["-1001", "-1002"], "pausado": True})
+    db.salvar_config("alvos_divulgacao_viral", {"alvos": ["-1001", -1003]})
+    db.salvar_config("alvos_sem_acesso", {"-1003": {"motivo": "privado"}})
+    db.salvar_config("alvos_divulgacao_publico", {"alvos": []})
+    linhas = checkup.estado_da_divulgacao()
+    assert linhas == ["principal: pausado, 2 alvo(s)", "viral: ativo, 2 alvo(s), 1 sem acesso", "público: ativo, 0 alvo(s)",
+                      "achadinhos: nunca configurado"]
+    assert "-100" not in str(linhas)
+
+
 def test_canal_de_cada_rotina():
     import rotinas
     assert rotinas.canal_da_rotina("promo_principal") == "Viral"
