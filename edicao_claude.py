@@ -23,13 +23,14 @@ repositório. Toda edição com ela é do Claude, que vê cada vídeo inteiro an
 O que espera sem o editado por ESPERA_MAXIMA (24 h, P422 1, contadas de quando o vídeo ficou pronto) vai com a edição
 de hoje do robô (vez). Nada se acumula: a faxina tira o que passou de DIAS_NO_SERVIDOR dias.
 
-A skill em todas as edições (P434 1, TODAS_AS_EDICOES): o vídeo da fonte do modo assistente e do grupo dos amigos
+A skill em todas as edições (P434 1, TODAS_AS_EDICOES): o vídeo da fonte que o modo assistente manda no horário
 (VIDEO_DA_FONTE) também espera o Claude, por menos tempo: ESPERA_SEM_COMECAR (30 min) sem o Claude abrir o pacote, ou
 ESPERA_DEPOIS_DO_COMECO (2 h) depois de aberto sem o editado, os tempos dos avisos da P430 1; o que o Claude não pode
 fazer (nao_deu) vai na hora. Sem ele a tempo, o vídeo vai com a edição normal, que o espera_do_claude guarda de reserva:
-é ele quem espera e entrega esses vídeos, com a capa, a seta e a chamada da edição normal por cima do editado. O do
-amigo no grupo já foi na hora, com a edição normal, e o editado vai depois, como a 2ª versão (P438 1, o
-segunda_versao nos dados); sem ele a tempo, nada mais vai.
+é ele quem espera e entrega esses vídeos, com a capa, a seta e a chamada da edição normal por cima do editado. O
+pedido na hora (o Quero um vídeo 🎬 do grupo dos amigos e o Enviar 1 Agora 📤, P438 1 e P447 1) já foi com a edição do
+servidor, e o editado vai depois, como a 2ª versão (o segunda_versao e o estilo_da_primeira nos dados); sem ele a tempo,
+nada mais vai.
 
 O acompanhamento de quem mandou (P430 1): cada exportação ganha um número (AAAAMMDD-HHMMSS), anotado nos dados de cada
 vídeo dela e no pacote (exportacao.txt). Quando o Claude abre o pacote, o edicao_claude.yml com comecei e esse número
@@ -132,7 +133,7 @@ TODAS_AS_EDICOES = True
 ESPERA_SEM_COMECAR = timedelta(minutes=30)
 ESPERA_DEPOIS_DO_COMECO = timedelta(hours=2)
 
-# O tom que quem pede escolhe no grupo dos amigos, no Quero um vídeo 🎬 e no vídeo solto (pedido do Rafael de
+# O tom que quem manda um vídeo no grupo dos amigos escolhe para a edição dele (pedido do Rafael de
 # 20/12/2026, 22:3x): vai no dados.json do vídeo ("tom"), e o Claude edita nele. Sem o tom (o robô, o assistente e o
 # privado do Rafael), o modo de cada edição é o sorteado da P435 1. O Dinâmico (uma cena nova a cada frase, com
 # passagens de cinema) entrou com a P437 1, no sorteio e nos botões.

@@ -237,8 +237,13 @@ O kit do humor (todo grátis, nada de terceiros sem licença):
     comédia é medido contra a mediana da música (janelas de 0,3 s): os da piada de -2 a -3,5 dB, o pop em -10 dB, e a
     mistura em -16 LUFS.
 
-O tom escolhido no grupo dos amigos (pedido do Rafael de 20/12, 22:3x): quem pede no grupo escolhe o tom nos botões, e
-ele vem no `dados.json` como `tom`. Com o tom, ele manda no lugar do sorteio: `normal` é o estilo de antes, sem meme;
+A 2ª versão do vídeo pedido na hora (P447 1, 22/12): o Quero um vídeo 🎬 do grupo e o Enviar 1 Agora 📤 não têm mais
+perguntas. O vídeo já foi com a edição do servidor, num estilo sorteado, e a do Claude vai depois, com `segunda_versao` e
+`estilo_da_primeira` (normal, zoeira ou dinamico) no `dados.json`: ela sai noutro estilo, para a pessoa escolher entre
+duas edições diferentes, e com o jeito próprio do vídeo, que a do servidor não tem.
+
+O tom escolhido no grupo dos amigos (pedido do Rafael de 20/12, 22:3x): quem manda um vídeo no grupo escolhe o tom nos
+botões, e ele vem no `dados.json` como `tom`. Com o tom, ele manda no lugar do sorteio: `normal` é o estilo de antes, sem meme;
 `zoeira` é o humor sem o pacote (o kit acima); `dinamico` é o estilo dinâmico (o kit abaixo); `pack` são os memes do
 pacote (o botão só aparece com o `pack_pode` verdadeiro, P436 3; no caso raro de os memes pararem entre o toque e a
 edição, o `dados.json` chega com `pack` e o `pack_pode` falso: o tom Zoeira, com o porquê no `avisos.json`, que vai na

@@ -11,8 +11,9 @@ voz de mulher e na de homem, só no privado do Rafael (fazer_as_amostras).
 Nos vídeos que vão ao ar, a P355 1 (03/12/2026): metade dos vídeos sem fala vai com a narração na voz de mulher, e a
 outra metade como antes, só com a música, um e outro, para o checkup comparar as visualizações (narrar_para_postar,
 que o rascunho do robô, robo_shopee_video.copiar_para_o_rascunho, e o modo assistente, assistente_shopee_video._editar,
-chamam antes da edição; no grupo dos amigos, não). A voz é sintética: no robô, o vídeo narrado vai com o Rótulo de IA
-ligado (P8), e no modo assistente a mensagem lembra o Rafael de ligá-lo.
+chamam antes da edição). O vídeo de um amigo no grupo dos amigos também vai com ela em metade das vezes, por sorteio,
+fora dessa medição (sorteada, P447 1). A voz é sintética: no robô, o vídeo narrado vai com o Rótulo de IA ligado (P8), e
+no modo assistente e no grupo a mensagem lembra de ligá-lo.
 
 Usado pelo workflow video_ia.yml (só à mão):
     python3 narracao_shopee_video.py instalar   # o Kokoro no servidor (o pacote e o modelo), só o que falta
@@ -20,11 +21,13 @@ Usado pelo workflow video_ia.yml (só à mão):
 
 O log do Actions é público: saem só estados e números; a fala, o produto e o vídeo vão só no privado.
 Decisões do Rafael (P353 1 e P355 1): DECISOES.md, Shopee Vídeo.
+Decisão do Rafael (P447 1): DECISOES.md, Trabalho com o Claude.
 """
 import asyncio
 import importlib.util
 import logging
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -88,6 +91,7 @@ COM_A_VOZ, SO_A_MUSICA = "voz", "musica"
 # O registro de cada vídeo sem fala que vai ao ar (textos fixos: o checkup conta por eles).
 PROCESSO_DA_NARRACAO = "edição do vídeo: narração por voz de IA"
 NARRADO, NA_VEZ_DA_MUSICA, SEM_A_NARRACAO = "com a voz", "na vez da música", "a voz falhou"
+POR_SORTEIO = "por sorteio (grupo dos amigos)"
 SEM_A_VOZ_NO_SERVIDOR = "a voz não está instalada no servidor"
 SEM_A_FALA_DA_IA = "a IA não escreveu a fala"
 FALA_QUE_NAO_CABE = "a fala não coube no vídeo"
@@ -414,6 +418,12 @@ def devolver_a_vez():
     db.atualizar_config(CHAVE_DA_VEZ, voltar)
 
 
+def com_a_nossa_musica(video):
+    """O fundo da narração deste vídeo é a nossa música (o mudo e o de som baixo demais: misturar_para_postar)?"""
+    import edicao_video
+    return videos.mudo(video) or edicao_video.baixinho_demais(videos.volume_do_som(video))
+
+
 def misturar_para_postar(video, wav, destino, duracao, mudo):
     """
     O vídeo com a voz por cima do fundo baixinho, o fundo de como ele iria sem a voz: no mudo e no de som baixo demais
@@ -458,7 +468,7 @@ def _narrar(video, nome, duracao, mudo, destino, pasta):
                 f"velocidade {velocidade:.2f}")
 
 
-def narrar_para_postar(video, nome, destino):
+def narrar_para_postar(video, nome, destino, sorteada=False):
     """
     A narração no vídeo que vai ao ar (P355 1). No vídeo sem fala (o mudo, ou o que o reconhecimento de voz não ouve
     ninguém falando: sem_fala), de DURACAO_MINIMA a DURACAO_MAXIMA s e com o nome do produto (nome), a vez
@@ -466,7 +476,9 @@ def narrar_para_postar(video, nome, destino):
     o vídeo com a voz por cima do fundo baixinho fica em destino, para a edição de sempre (misturar_para_postar).
     Devolve COM_A_VOZ (o vídeo narrado em destino), SO_A_MUSICA (o vídeo sem fala na vez da música, que vai como
     antes) ou "" (fora da medição: com fala, sem saber se tem fala, fora da duração, sem o nome ou a voz que falhou,
-    que devolve a vez). O registro anota cada vídeo sem fala, com o porquê fixo da voz que falhou.
+    que devolve a vez). O registro anota cada vídeo sem fala, com o porquê fixo da voz que falhou. Com sorteada (o
+    vídeo de um amigo no grupo dos amigos, P447 1), metade vai com a voz pelo sorteio, sem mexer na vez, que é a da
+    medição dos vídeos do Rafael.
     """
     if not NARRACAO_NOS_POSTS or not nome or not video or not os.path.exists(video):
         return ""
@@ -476,8 +488,9 @@ def narrar_para_postar(video, nome, destino):
     mudo = videos.mudo(video)
     if not mudo and not sem_fala(video):
         return ""
-    if tirar_a_vez() != COM_A_VOZ:
-        registro_processos.registrar("shopee_video", PROCESSO_DA_NARRACAO, NA_VEZ_DA_MUSICA, "", ok=None)
+    if (random.choice((COM_A_VOZ, SO_A_MUSICA)) if sorteada else tirar_a_vez()) != COM_A_VOZ:
+        registro_processos.registrar("shopee_video", PROCESSO_DA_NARRACAO, NA_VEZ_DA_MUSICA,
+                                     POR_SORTEIO if sorteada else "", ok=None)
         return SO_A_MUSICA
     pasta = os.path.splitext(destino)[0] + "_voz"
     try:
@@ -488,7 +501,8 @@ def narrar_para_postar(video, nome, destino):
     finally:
         shutil.rmtree(pasta, ignore_errors=True)
     if porque:
-        devolver_a_vez()
+        if not sorteada:
+            devolver_a_vez()
         if os.path.exists(destino):
             os.remove(destino)
         registro_processos.registrar("shopee_video", PROCESSO_DA_NARRACAO, SEM_A_NARRACAO, porque, ok=False)

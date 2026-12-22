@@ -830,6 +830,20 @@ def comando_do_som(mudo, video, som, duracao, destino):
             "+faststart", destino])
 
 
+def musica_por_baixo(video, palavras, musica, destino):
+    """
+    O vídeo sem música nenhuma na edição normal (P447 1): a mesma imagem, com a nossa música por baixo, baixa sob cada
+    fala (palavras: videos.palavras_faladas; sem fala, o som da cena é que fica baixo, por baixo da música). Devolve ""
+    quando saiu em destino ou o porquê fixo de o vídeo ficar com o som dele.
+    """
+    duracao = videos.duracao(video)
+    palavras = [{"texto": palavra, "t": inicio, "fim": fim} for inicio, fim, palavra in palavras]
+    som = som_do_plano(video, {"musica": False}, palavras, True, musica, [], duracao)
+    if not som.get("musica"):
+        return JA_HA_ALGO_TOCANDO
+    return juntar_o_som(video, {"video": video, "som": som, "duracao": duracao}, destino)
+
+
 # --- O plano ---
 
 def _textos_de_reserva(textos, duracao):
@@ -969,6 +983,7 @@ def _montar_o_dinamico(plano, blocos, cortes, marcas, duracao, arremate, sorte):
 
 SEM_O_DESENHO, DESENHO_LENTO, DESENHO_FECHADO = "o desenho falhou", "o desenho passou do tempo", "o desenho não abriu"
 SEM_O_SOM = "o som não saiu"
+JA_HA_ALGO_TOCANDO = "já há algo tocando por baixo da fala"
 FALHAS_DO_ESTILO = (SEM_O_DESENHO, DESENHO_LENTO, DESENHO_FECHADO, SEM_O_SOM)
 
 
@@ -1035,6 +1050,9 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
         legendas, _sem = edicao_video.legendas_da_fala(textos)
         legendas = edicao_video.legendas_no_tempo(video, legendas)[0]
         marcas = marcas_da_ia(video, estilo, nome, palavras_da_legenda(legendas) if legendas else [], duracao, textos)
+        if textos.get("tem_musica") is True:
+            # Basta uma das duas respostas da IA (ou o robô, que já pôs a dele com a narração) dizer que há música.
+            marcas["musica"] = True
         plano = plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas,
                                com_legenda=escolhas.get("legenda", True), com_musica=escolhas.get("musica", True),
                                musica=musica, cor=cor)

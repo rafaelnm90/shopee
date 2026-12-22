@@ -42,6 +42,7 @@ import os
 import random
 import re
 import tempfile
+import time
 import unicodedata
 from datetime import datetime
 
@@ -51,6 +52,7 @@ import api_gemini
 import api_shopee
 import apelacoes_shopee_video as apelacoes
 import db
+import edicao_claude
 import escolhas_da_edicao
 import espera_do_claude as espera
 import legendas
@@ -1265,15 +1267,16 @@ ESPERANDO_O_CLAUDE = "vídeo preparado, esperando a edição do Claude"
 # O status do vídeo que espera o Claude no registro dos mandados: ele não volta à fonte e conta como mandado ao amigo e
 # como vídeo já usado enquanto espera; entregue, vira "enviado".
 STATUS_ESPERANDO = "esperando_o_claude"
-# A espera do vídeo do Rafael é de 10 min (P445 1): passou, vai a edição do robô, e a do Claude chega depois.
-ESPERA_NO_GRUPO = ("🎬 {mencao}, o seu vídeo foi preparado e está com o Claude para a edição. Ele chega aqui em uns "
-                   "10 min; passando disso, vai a edição do robô, e a do Claude chega depois, como a 2ª versão.")
 # O pedido do amigo não espera o Claude (P438 1): o vídeo vai na hora, com a edição do robô, e a do Claude chega depois,
 # como a 2ª versão, em resposta ao mesmo pedido. Escolha do Rafael: DECISOES.md, Trabalho com o Claude.
 AVISO_DA_SEGUNDA_VERSAO = ("\n✨ Uma 2ª versão, com a edição do Claude, pode chegar aqui daqui a pouco, em resposta ao "
                            "seu pedido: poste a que preferir.")
 LEGENDA_DA_SEGUNDA_VERSAO = ("✨ {mencao}, a 2ª versão do seu vídeo, com a edição do Claude. Os passos são os mesmos "
                              "da 1ª: poste a que preferir.")
+# O vídeo do Rafael pedido na hora (o Enviar 1 Agora 📤 e o Quero um vídeo 🎬 dele, P447 1): a edição do servidor vai assim
+# que fica pronta, e este aviso vai nos passos quando a do Claude fica esperando para vir depois.
+AVISO_NA_HORA = ("\n✨ Feito na hora pelo servidor. Uma 2ª versão, com a edição do Claude, pode chegar aqui depois: "
+                 "poste a que preferir.")
 # O vídeo do Rafael cuja edição do Claude passou de 10 min (P445 1): a edição do robô vai como a 1ª versão, com este
 # aviso nos passos, e a do Claude chega depois, só o vídeo, no privado e no pedido dele no grupo.
 AVISO_DA_SEGUNDA_VERSAO_DO_RAFAEL = ("\n✨ A edição do Claude passou de 10 min: esta é a do robô. A do Claude chega "
@@ -1281,25 +1284,55 @@ AVISO_DA_SEGUNDA_VERSAO_DO_RAFAEL = ("\n✨ A edição do Claude passou de 10 mi
 LEGENDA_DA_SEGUNDA_VERSAO_DO_RAFAEL = ("✨ A 2ª versão do seu vídeo, com a edição do Claude. Os passos são os mesmos da "
                                        "1ª: poste a que preferir.")
 SEM_VIDEO_NO_ENVIO = "não há vídeo em "
+# O tempo de cada vídeo pedido na hora, do começo do preparo à entrega ("vídeos rápidos", de 2 a 4 min: P447 1), no
+# registro: o checkup mostra, e o que passa de TEMPO_DO_VIDEO_NA_HORA conta como falha.
+PROCESSO_DO_TEMPO = "assistente: tempo do vídeo na hora"
+NO_TEMPO, DEMOROU = "no tempo", "demorou"
+TEMPO_DO_VIDEO_NA_HORA = 300    # s
 
 
-async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobrindo=False, no_grupo=None):
+def _anotar_o_tempo(medida):
+    total = round(time.monotonic() - medida["comeco"])
+    registro_processos.registrar(
+        "shopee_video", PROCESSO_DO_TEMPO, NO_TEMPO if total <= TEMPO_DO_VIDEO_NA_HORA else DEMOROU,
+        f"{total} s ao todo ({round(medida.get('edicao', 0))} s da edição, {medida.get('videos', 1)} vídeo(s) olhado(s))",
+        ok=total <= TEMPO_DO_VIDEO_NA_HORA)
+
+
+async def _o_que_a_ia_escreveu(tarefa):
+    """Os textos da tarefa que correu junto com a edição; None sem ela ou quando ela falhou (pede-se de novo)."""
+    if tarefa is None:
+        return None
+    try:
+        return await tarefa
+    except Exception as e:
+        logger.warning(f"⚠️ [Shopee Vídeo] Os textos pedidos junto com a edição não vieram: {type(e).__name__}")
+        return None
+
+
+async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobrindo=False, no_grupo=None,
+                            na_hora=False):
     """
     Prepara o próximo vídeo e manda no privado. Devolve o que aconteceu, numa frase,
     para o log e para o botão Enviar 1 Agora. cobrindo=True: o robô está pausado sozinho, sem o
     celular, e o vídeo postado conta no plano do dia dele (P156 1). no_grupo ({"mencao", "grupo",
-    "responder_a"}): o pedido do Rafael no grupo dos amigos, e o mesmo vídeo vai também ao grupo (P281 1).
+    "responder_a"}): o pedido do Rafael no grupo dos amigos, e o mesmo vídeo vai também ao grupo (P281 1). na_hora
+    (o Enviar 1 Agora 📤; o pedido no grupo é sempre na hora, P447 1): o vídeo vai assim que fica pronto, com a edição
+    do servidor num estilo sorteado, e a do Claude vem depois, como a 2ª versão; sem ele (o envio do horário), o vídeo
+    espera a edição do Claude (P434 1 e P445 1).
     """
-    pular, tentativas = set(), 0
+    na_hora = na_hora or bool(no_grupo)
+    pular, tentativas, medida = set(), 0, {"comeco": time.monotonic(), "videos": 0}
     while tentativas < VIDEOS_POR_ENVIO and len(pular) < PASSADOS_POR_PEDIDO:
         video = proximo_video(fonte, pular)
         if not video:
             registro_processos.registrar("shopee_video", "assistente: envio", "sem vídeo na fonte", ok=False)
             return f"{SEM_VIDEO_NO_ENVIO}{FONTES.get(fonte, fonte)} para mandar (a fila está vazia ou sem arquivos)"
+        medida["videos"] += 1
         try:
             with tempfile.TemporaryDirectory() as pasta:
                 resultado = await _preparar_e_enviar(bot, admin_id, video, agora, fonte, pasta, cobrindo,
-                                                     no_grupo=no_grupo)
+                                                     no_grupo=no_grupo, na_hora=na_hora, medida=medida)
         except Exception as e:
             # Vídeo que dá erro (ex.: o Telegram recusa o arquivo) é pulado: sem isso, ele
             # voltaria em todo horário e travaria a fila.
@@ -1310,6 +1343,8 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
         registro_processos.registrar("shopee_video", "assistente: envio", resultado,
                                      ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO)
                                      else resultado in (MANDADO_NO_PRIVADO, ESPERANDO_O_CLAUDE))
+        if na_hora and resultado == MANDADO_NO_PRIVADO:
+            _anotar_o_tempo(medida)
         if resultado not in (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO):
             return resultado
         if no_grupo and resultado in SEM_CUSTO:
@@ -1352,15 +1387,17 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
     mensagem a que o vídeo responde). O vídeo recusado pelo Google e a violação continuam avisados no privado do
     Rafael (admin_id). Devolve a frase do que aconteceu.
     """
-    pular, tentativas = set(), 0
+    pular, tentativas, medida = set(), 0, {"comeco": time.monotonic(), "videos": 0}
     while tentativas < VIDEOS_POR_ENVIO and len(pular) < PASSADOS_POR_PEDIDO:
         video = proximo_video(fonte, pular)
         if not video:
             registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, SEM_VIDEO_PARA_O_AMIGO, ok=False)
             return SEM_VIDEO_PARA_O_AMIGO
+        medida["videos"] += 1
         try:
             with tempfile.TemporaryDirectory() as pasta:
-                resultado = await _preparar_e_enviar(bot, admin_id, video, agora, fonte, pasta, amigo=amigo)
+                resultado = await _preparar_e_enviar(bot, admin_id, video, agora, fonte, pasta, amigo=amigo,
+                                                     medida=medida)
         except Exception as e:
             registrar(video["id"], "erro", type(e).__name__, agora, amigo=amigo["id"])
             registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, "erro", type(e).__name__, ok=False)
@@ -1368,7 +1405,9 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
         if resultado != JA_RECEBIDO:
             registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, resultado,
                                          ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, MESMO_VIDEO)
-                                         else resultado in (MANDADO_AO_AMIGO, ESPERANDO_O_CLAUDE))
+                                         else resultado == MANDADO_AO_AMIGO)
+        if resultado == MANDADO_AO_AMIGO:
+            _anotar_o_tempo(medida)
         if resultado in SEM_CUSTO:
             pular.add(video["id"])
             continue
@@ -1379,17 +1418,27 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
     return NENHUM_PARA_O_AMIGO
 
 
-def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anotar=None):
+def _estilo_da_vez(tom=""):
+    """
+    O estilo da edição do servidor no vídeo pedido na hora (P447 1): um sorteado, nunca o do vídeo anterior
+    (estilos_da_edicao.estilo_da_vez), ou o tom de um pedido que já o traz; "" com os estilos desligados.
+    """
+    import estilos_da_edicao
+    return estilos_da_edicao.estilo_da_vez(tom) if estilos_da_edicao.LIGADO else ""
+
+
+def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anotar=None, estilo="", do_amigo=False):
     """
     O vídeo editado em destino, com o Editor 2 (ou o Editor 1, se ele não sai) e a foto do
     anúncio do produto do link; com avisos=True, a capa dos avisos da bebida alcoólica no
     lugar da foto; com o cupom (o cupom do vídeo que vale agora), a chamada fala dele (P314 1).
-    Com narrar=True (o vídeo do Rafael; no grupo dos amigos, não), o vídeo sem fala, na vez da voz, vai com a narração
-    por voz de IA (P355 1: narracao_shopee_video.narrar_para_postar), e anotar (dict) recebe em "narracao" a vez dele;
+    Com narrar=True (o vídeo do Rafael), o vídeo sem fala, na vez da voz, vai com a narração por voz de IA
+    (P355 1: narracao_shopee_video.narrar_para_postar), e anotar (dict) recebe em "narracao" a vez dele;
     e o vídeo em que alguém fala por cima de uma música que abafa a fala, sem ninguém cantando, vai com a fala separada
     e a música bem baixa (P371 1: separacao_shopee_video.separar_para_postar); e a frase do começo vai na fórmula
     ("Achei na Shopee" ou "POV: você") num vídeo e na de hoje no seguinte (P390 1: edicao_video.editar_para_postar com
-    medir_a_abertura).
+    medir_a_abertura). No vídeo pedido na hora (P447 1), estilo é o da edição do servidor, e, no de um amigo do grupo
+    (do_amigo), metade dos sem fala também vai com a narração, por sorteio, fora da medição.
     Anota no registro como saiu e devolve "" quando deu certo, ou o motivo
     fixo. O edicao_video importa este módulo: o import fica aqui dentro.
     """
@@ -1406,19 +1455,21 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
         anotar["foto"] = foto
     # Metade dos vídeos sem fala vai com a narração na voz de mulher, e a outra metade como antes, um e outro (P355 1).
     # O vídeo em que alguém fala por cima de uma música que abafa a fala vai com a fala separada; com alguém cantando,
-    # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original.
-    som_refeito = None
-    if narrar and not avisos:
+    # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original. tem_musica: ele já
+    # leva a nossa música por baixo da narração, ou a dele, separada da fala, e nenhuma outra entra (P447 1).
+    som_refeito, tem_musica = None, False
+    if (narrar or do_amigo) and not avisos:
         caminho = os.path.splitext(destino)[0] + "_narrado.mp4"
-        vez = narracao.narrar_para_postar(video["arquivo"], produto.get("nome", ""), caminho)
+        vez = narracao.narrar_para_postar(video["arquivo"], produto.get("nome", ""), caminho,
+                                          **({"sorteada": True} if do_amigo else {}))
         if anotar is not None:
             anotar["narracao"] = vez
         if vez == narracao.COM_A_VOZ:
-            som_refeito = caminho
-        elif not vez:
+            som_refeito, tem_musica = caminho, bool(estilo) and narracao.com_a_nossa_musica(video["arquivo"])
+        elif not vez and not do_amigo:
             caminho = os.path.splitext(destino)[0] + "_separado.mp4"
             if separacao.separar_para_postar(video["arquivo"], caminho) == separacao.SEPARADO:
-                som_refeito = caminho
+                som_refeito, tem_musica = caminho, True
     try:
         # Metade dos vídeos do Rafael abre com a frase na fórmula ("Achei na Shopee" ou "POV: você"), e a outra metade
         # com a de hoje, um e outro (P390 1); os do grupo dos amigos ficam de fora.
@@ -1427,7 +1478,9 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
                                                                 **({"cupom": cupom} if cupom else {}),
                                                                 **({"medir_a_abertura": True}
                                                                    if narrar and not avisos else {}),
-                                                                **({"anotar": anotar} if anotar is not None else {}))
+                                                                **({"anotar": anotar} if anotar is not None else {}),
+                                                                **({"estilo": estilo, "tem_musica": tem_musica}
+                                                                   if estilo and not avisos else {}))
     finally:
         if som_refeito:
             try:
@@ -1447,11 +1500,12 @@ def _edicao_ligada(fonte):
 
 
 async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pasta=None, cobrindo=False, amigo=None,
-                             no_grupo=None):
+                             no_grupo=None, na_hora=False, medida=None):
     """
     Prepara o vídeo e manda no privado do Rafael (admin_id) ou, com amigo (preparar_para_o_amigo), no grupo dos
-    amigos. Com no_grupo (o pedido do Rafael no grupo), vai ao privado e o mesmo vídeo ao grupo. Devolve a frase
-    fixa do que aconteceu.
+    amigos. Com no_grupo (o pedido do Rafael no grupo), vai ao privado e o mesmo vídeo ao grupo. O do amigo e o pedido
+    na hora (na_hora) vão com a edição do servidor num estilo sorteado, sem esperar o Claude (P447 1); medida recebe em
+    "edicao" os segundos dela. Devolve a frase fixa do que aconteceu.
     """
     from aiogram.types import FSInputFile
 
@@ -1477,19 +1531,39 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
         registrar(video["id"], "mesmo_video", MESMO_VIDEO, agora, amigo=dono)
         return MESMO_VIDEO
     arquivo = video["arquivo"]
-    # O vídeo do Rafael sem fala, na vez da voz, vai com a narração por voz de IA (P355 1); o do amigo, não.
-    vez_da_narracao = {}
+    # O vídeo do Rafael sem fala, na vez da voz, vai com a narração por voz de IA (P355 1); o do amigo, por sorteio
+    # (P447 1).
+    vez_da_narracao, escrevendo, com_o_cupom = {}, None, {"cupom": cupom} if cupom else {}
     if pasta and _edicao_ligada(fonte):
         if not produtos:
             registrar(video["id"], "sem_edicao", SEM_PRODUTO_NO_LINK, agora, amigo=dono)
             return SEM_PRODUTO_NO_LINK
         arquivo = os.path.join(pasta, os.path.basename(video["arquivo"]))
-        motivo = await asyncio.to_thread(_editar, video, produtos, arquivo, False, cupom, not amigo,
-                                       vez_da_narracao)
+        estilo = _estilo_da_vez((amigo or no_grupo or {}).get("tom") or "") if amigo or na_hora else ""
+        if amigo or na_hora:
+            # A IA escreve o título e o comentário enquanto o servidor edita: de 1 a 2 min a menos em cada pedido na
+            # hora (P447 1). No envio do horário, ela só é gasta com o vídeo editado.
+            escrevendo = asyncio.create_task(textos_do_video(video["arquivo"], video["nome"], **com_o_cupom))
+        comeco = time.monotonic()
+        try:
+            motivo = await asyncio.to_thread(_editar, video, produtos, arquivo, False, cupom, not amigo,
+                                             vez_da_narracao, **({"estilo": estilo} if estilo else {}),
+                                             **({"do_amigo": True} if amigo else {}))
+        except BaseException:
+            if escrevendo:
+                escrevendo.cancel()
+            raise
+        if medida is not None:
+            medida["edicao"] = time.monotonic() - comeco
         if motivo:
+            if escrevendo:
+                escrevendo.cancel()
             registrar(video["id"], "sem_edicao", motivo, agora, amigo=dono)
             return SEM_EDICAO
-    textos = await textos_do_video(video["arquivo"], video["nome"], **({"cupom": cupom} if cupom else {}))
+    # Sem a resposta de quem escreveu junto com a edição, a IA é pedida de novo, sozinha: a recusa pelo conteúdo só é
+    # reconhecida sem outra pergunta à IA ao mesmo tempo (api_gemini.ULTIMO_ERRO_IA é um só).
+    textos = (await _o_que_a_ia_escreveu(escrevendo)
+              or await textos_do_video(video["arquivo"], video["nome"], **com_o_cupom))
     if ULTIMA_RECUSA:
         # Escolha do Rafael (P29): cada vídeo recusado pelo Google chega no privado na hora.
         await bot.send_video(admin_id, video=FSInputFile(video["arquivo"]), supports_streaming=True,
@@ -1548,14 +1622,15 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
             # O robô roda em outro processo e pode pegar o vídeo no meio do preparo: ele não vai a duas pessoas.
             return JA_COM_OUTRO
         passos = montar_mensagem(textos, produtos, do_grupo, mudo, nomes=nomes, amigo=amigo["mencao"],
-                                 mais=mais_do_grupo)
+                                 mais=mais_do_grupo, narrado=narrado)
         # O vídeo vai na hora, com a edição do robô, e a do Claude fica esperando para ir depois, como a 2ª versão, em
         # resposta ao mesmo pedido (P438 1: espera_do_claude.SEGUNDA_VERSAO).
+        estilo = vez_da_narracao.get("estilo") or ""
         envio = {"tipo": espera.DO_AMIGO, "video_id": video["id"], "amigo": dict(amigo), "tom": amigo.get("tom") or "",
-                 "escolhas": dict(amigo.get("escolhas") or {}), espera.SEGUNDA_VERSAO: True}
-        segunda = await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=False)
+                 "escolhas": dict(amigo.get("escolhas") or {}), "estilo": estilo, espera.SEGUNDA_VERSAO: True}
+        segunda = await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=True)
         try:
-            await _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=segunda)
+            await _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=segunda, estilo=estilo)
         except Exception:
             if segunda:
                 # Sem a 1ª versão no grupo, a 2ª não vai sozinha.
@@ -1579,16 +1654,34 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
     envio = {"tipo": espera.DO_RAFAEL, "video_id": video["id"], "passos": passos,
              "no_grupo": dict(no_grupo) if no_grupo and passos_do_grupo else None, "passos_do_grupo": passos_do_grupo,
              "tom": (no_grupo or {}).get("tom") or "", "escolhas": dict((no_grupo or {}).get("escolhas") or {}),
+             "estilo": vez_da_narracao.get("estilo") or "",
              "registro": {"cobrindo": bool(cobrindo), "item": item, "assinatura": assinatura,
                           "em_uso": marca_do_em_uso(textos), "narracao": vez_da_narracao.get("narracao") or ""}}
+    if na_hora:
+        # O vídeo pedido na hora vai já, com a edição do servidor, e a do Claude fica esperando para vir depois, como a
+        # 2ª versão, no privado e no pedido dele no grupo (P447 1).
+        segunda = await _esperar_o_claude(dict(envio, **{espera.SEGUNDA_VERSAO: True}), video, arquivo, textos,
+                                          vez_da_narracao, fonte, pasta, narrar=True)
+        try:
+            await entregar_o_envio(bot, admin_id, envio, arquivo, agora=agora, aviso=AVISO_NA_HORA if segunda else "")
+        except Exception:
+            if segunda:
+                # Sem a 1ª versão, a 2ª não vai sozinha.
+                await asyncio.to_thread(espera.desistir, video["id"])
+            raise
+        return MANDADO_NO_PRIVADO
     if await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=True):
         registrar(video["id"], STATUS_ESPERANDO, "", agora, cobrindo=cobrindo, item=item, assinatura=assinatura,
                   em_uso=marca_do_em_uso(textos), narracao=vez_da_narracao.get("narracao") or "")
-        if envio["no_grupo"]:
-            await _avisar_a_espera(bot, no_grupo)
         return ESPERANDO_O_CLAUDE
     await entregar_o_envio(bot, admin_id, envio, arquivo, agora=agora)
     return MANDADO_NO_PRIVADO
+
+
+def _no_estilo(estilo):
+    """O estilo da edição do servidor na legenda do vídeo pedido na hora (P447 1); "" no que não tem um."""
+    nome = edicao_claude.nome_do_tom(estilo)
+    return f", no estilo {nome}" if nome else ""
 
 
 async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
@@ -1601,12 +1694,13 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
     from aiogram.types import FSInputFile
     registro = envio.get("registro") or {}
     if envio.get("tipo") == espera.DO_AMIGO:
-        await _mandar_ao_amigo(bot, envio["amigo"], arquivo, envio["passos"])
+        await _mandar_ao_amigo(bot, envio["amigo"], arquivo, envio["passos"], estilo=envio.get("estilo") or "")
         registrar(envio["video_id"], "enviado", "", agora, item=registro.get("item", ""),
                   amigo=registro.get("amigo", ""), assinatura=registro.get("assinatura", ""))
         return MANDADO_AO_AMIGO
     await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True,
-                         caption="🎬 Vídeo para a Shopee Vídeo: siga os passos da mensagem abaixo.",
+                         caption=f"🎬 Vídeo para a Shopee Vídeo{_no_estilo(envio.get('estilo'))}: siga os passos da "
+                                 "mensagem abaixo.",
                          **await videos.para_o_telegram(arquivo))
     await bot.send_message(admin_id, envio["passos"] + aviso, parse_mode="HTML", disable_web_page_preview=True,
                            reply_markup=botao_postei(envio["video_id"]))
@@ -1615,7 +1709,8 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
               em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""))
     if envio.get("no_grupo") and envio.get("passos_do_grupo"):
         try:
-            await _mandar_ao_amigo(bot, envio["no_grupo"], arquivo, envio["passos_do_grupo"] + aviso)
+            await _mandar_ao_amigo(bot, envio["no_grupo"], arquivo, envio["passos_do_grupo"] + aviso,
+                                   estilo=envio.get("estilo") or "")
         except Exception as e:
             logger.warning(f"⚠️ [Grupo dos Amigos] O vídeo do Rafael não saiu no grupo: {type(e).__name__}")
     return MANDADO_NO_PRIVADO
@@ -1655,8 +1750,8 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
     O vídeo preparado espera a edição do Claude (P434 1: espera_do_claude.esperar)? Só com a edição ligada (a normal
     feita, arquivo, fica de reserva), fora da bebida alcoólica (a capa dos avisos, P43) e com o que a edição normal
     guardou para a capa, a seta e a chamada irem por cima do editado. Os dados do Claude levam o nome do produto, a vez
-    da narração (P355 1; no grupo dos amigos, nenhuma), a frase do começo da edição normal (P390 1) e, no pedido do
-    grupo dos amigos, o tom escolhido nos botões e a marca da 2ª versão (P438 1). True quando ficou esperando.
+    da narração (P355 1), a frase do começo da edição normal (P390 1), o tom de um pedido que o traz e, no vídeo que já
+    foi com a edição do servidor, a marca da 2ª versão e o estilo da 1ª (P438 1 e P447 1). True quando ficou esperando.
     """
     if (not pasta or not _edicao_ligada(fonte) or textos.get("bebida_alcoolica") or not anotado.get("refazer")
             or not espera.pode_esperar()):
@@ -1671,19 +1766,13 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
         # As escolhas do painel do grupo dos amigos (P440 1): valem só na edição do Claude.
         dados["escolhas"] = escolhas_da_edicao.para_o_claude(envio["escolhas"])
     if envio.get(espera.SEGUNDA_VERSAO):
-        # O amigo já tem o vídeo com a edição do robô: a do Claude vai como a 2ª versão (P438 1).
+        # Quem pediu já tem o vídeo com a edição do servidor: a do Claude vai como a 2ª versão (P438 1 e P447 1), de
+        # preferência noutro estilo.
         dados[espera.SEGUNDA_VERSAO] = True
+        if envio.get("estilo"):
+            dados["estilo_da_primeira"] = envio["estilo"]
     envio = dict(envio, refazer=anotado["refazer"])
     return await asyncio.to_thread(espera.esperar, envio, video["arquivo"], arquivo, anotado.get("foto"), dados)
-
-
-async def _avisar_a_espera(bot, pessoa):
-    """No grupo, em resposta ao pedido, o aviso de que o vídeo foi preparado e está com o Claude para a edição."""
-    try:
-        await bot.send_message(pessoa["grupo"], ESPERA_NO_GRUPO.format(mencao=pessoa["mencao"]), parse_mode="HTML",
-                               reply_parameters=_em_resposta_a(pessoa.get("responder_a")))
-    except Exception as e:
-        logger.warning(f"⚠️ [Grupo dos Amigos] O aviso da espera não saiu: {type(e).__name__}")
 
 
 async def link_para_o_grupo(link):
@@ -1723,14 +1812,15 @@ def _em_resposta_a(mensagem_id):
     return ReplyParameters(message_id=mensagem_id, allow_sending_without_reply=True) if mensagem_id else None
 
 
-async def _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=False):
+async def _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=False, estilo=""):
     """
     O vídeo no grupo dos amigos, em resposta à mensagem do pedido (P272 2), e os passos em resposta ao vídeo: com
     outros pedidos na fila, cada um fica junto do seu. segunda_versao: a do Claude está esperando para ir depois, e a
-    legenda avisa (P438 1).
+    legenda avisa (P438 1). estilo: o da edição do servidor, na legenda (P447 1).
     """
     from aiogram.types import FSInputFile
-    legenda = (f"🎬 {amigo['mencao']}, o seu vídeo para a Shopee Vídeo. Os passos vêm em resposta a ele, logo abaixo."
+    legenda = (f"🎬 {amigo['mencao']}, o seu vídeo para a Shopee Vídeo{_no_estilo(estilo)}. Os passos vêm em resposta a "
+               "ele, logo abaixo."
                + (AVISO_DA_SEGUNDA_VERSAO if segunda_versao else ""))
     enviado = await bot.send_video(amigo["grupo"], video=FSInputFile(arquivo), supports_streaming=True,
                                    caption=legenda, parse_mode="HTML",

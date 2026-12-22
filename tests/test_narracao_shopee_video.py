@@ -203,6 +203,38 @@ def test_a_voz_que_falha_devolve_a_vez_e_o_video_vai_como_antes(monkeypatch, tmp
     assert narracao.tirar_a_vez() == narracao.COM_A_VOZ
 
 
+def test_o_fundo_da_narracao_e_a_nossa_musica_no_mudo_e_no_baixo_demais(monkeypatch):
+    # P447 1: quem edita o narrado sabe que a nossa música já está nele, e não põe outra.
+    monkeypatch.setattr(narracao.videos, "mudo", lambda caminho: caminho == "mudo.mp4")
+    monkeypatch.setattr(narracao.videos, "volume_do_som", lambda caminho: {"baixo.mp4": -45.0}.get(caminho, -16.0))
+    assert narracao.com_a_nossa_musica("mudo.mp4") and narracao.com_a_nossa_musica("baixo.mp4")
+    assert not narracao.com_a_nossa_musica("normal.mp4")
+
+
+def test_a_narracao_sorteada_do_amigo_nao_mexe_na_vez_da_medicao(monkeypatch, tmp_path):
+    # P447 1 (22/12/2026): o vídeo sem fala de um amigo do grupo vai com a voz em metade das vezes, por sorteio. A vez
+    # da medição da P355 1, que é a dos vídeos do Rafael, não anda, nem quando a voz falha.
+    video = _video_sem_fala(monkeypatch, tmp_path)
+    destino = str(tmp_path / "narrado.mp4")
+    sorteios = [narracao.COM_A_VOZ, narracao.SO_A_MUSICA, narracao.COM_A_VOZ]
+    monkeypatch.setattr(narracao.random, "choice", lambda opcoes: sorteios.pop(0))
+    resultados = [("", "10 palavra(s)"), (narracao.MISTURA_QUE_FALHOU, "")]
+
+    def narrar(video, nome, duracao, mudo, destino, pasta):
+        open(destino, "wb").write(b"n")
+        return resultados.pop(0)
+
+    monkeypatch.setattr(narracao, "_narrar", narrar)
+    assert narracao.narrar_para_postar(video, "Copo", destino, sorteada=True) == narracao.COM_A_VOZ
+    assert narracao.narrar_para_postar(video, "Copo", destino, sorteada=True) == narracao.SO_A_MUSICA
+    assert narracao.narrar_para_postar(video, "Copo", destino, sorteada=True) == ""
+    assert sorted(_registros(), key=str) == sorted([
+        (narracao.NARRADO, "10 palavra(s)", 1), (narracao.NA_VEZ_DA_MUSICA, narracao.POR_SORTEIO, None),
+        (narracao.SEM_A_NARRACAO, narracao.MISTURA_QUE_FALHOU, 0)], key=str)
+    # A vez continua no começo: a voz.
+    assert narracao.tirar_a_vez() == narracao.COM_A_VOZ
+
+
 def test_o_erro_no_meio_da_voz_tambem_devolve_a_vez(monkeypatch, tmp_path):
     video = _video_sem_fala(monkeypatch, tmp_path)
 

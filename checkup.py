@@ -139,6 +139,8 @@ DURACAO_DA_RODADA_SV = timedelta(minutes=31)
 # O alerta do celular de antes que ficou no privado: pela P205 1 ele sai quando vem o novo (os mesmos
 # textos do robo_shopee_video.PROCESSO_DO_ALERTA e O_DE_ANTES_FICOU; o tests/test_checkup.py confere).
 PROCESSO_DO_ALERTA_SV = "alerta do celular"
+# O tempo de cada vídeo pedido na hora (P447 1: assistente_shopee_video.PROCESSO_DO_TEMPO).
+PROCESSO_DO_TEMPO_SV = "assistente: tempo do vídeo na hora"
 O_DE_ANTES_FICOU_SV = "o de antes ficou no privado"
 
 
@@ -529,7 +531,7 @@ SEM_META = {
     ("shopee_video", "cupom do vídeo: "), ("shopee_video", "mais vendidos: "), ("shopee_video", "campanhas: "),
     ("shopee_video", "vitrine do afiliado"),
     ("shopee_video", "assistente: envio"), ("shopee_video", "assistente: links a mais"),
-    ("shopee_video", "assistente: comentário para colar"),
+    ("shopee_video", "assistente: comentário para colar"), ("shopee_video", PROCESSO_DO_TEMPO_SV),
     ("shopee_video", "grupo dos amigos: "),
     ("shopee_video", "canal afiliados: "),
     ("shopee_video", "conferência da IA (produto × vídeo)"),
@@ -2374,8 +2376,31 @@ def sobreposicoes(agora=None):
     return {"no_descurtir": no_descurtir, "pedidos_no_botao": pedidos_no_botao, "rodadas_no_descurtir": rodadas,
             "sem_limpeza": sem_limpeza, "da_rodada_de_antes": de_antes,
             "leituras_fora": leituras_fora, "leituras_coladas": leituras_coladas, "antigo_fora": antigo_fora,
-            "rotinas_coladas": coladas, "assistente": assistente,
+            "rotinas_coladas": coladas, "assistente": assistente, "na_hora": tempos_do_video_na_hora(desde),
             "robo_ativo": not config.get("robo_pausado", True)}
+
+
+def tempos_do_video_na_hora(desde):
+    """
+    [(HH:MM, segundos)] de cada vídeo pedido na hora (o Quero um vídeo 🎬 e o Enviar 1 Agora 📤), do começo do preparo à
+    entrega (P447 1, "de 2 a 4 min": assistente_shopee_video.PROCESSO_DO_TEMPO).
+    """
+    tempos = []
+    for momento, _p, _r, detalhe, _o in registro_processos.sequencia("shopee_video", PROCESSO_DO_TEMPO_SV, desde):
+        achado = re.match(r"(\d+) s ao todo", detalhe or "")
+        if achado:
+            tempos.append((momento[11:16], int(achado.group(1))))
+    return tempos
+
+
+def texto_do_video_na_hora(tempos):
+    """A linha do checkup com o tempo dos vídeos pedidos na hora."""
+    if not tempos:
+        return "Vídeo na hora (P447 1, 24 h): nenhum pedido"
+    segundos = sorted(s for _hora, s in tempos)
+    hora, maior = max(tempos, key=lambda t: t[1])
+    return (f"Vídeo na hora (P447 1, 24 h, a meta é de 2 a 4 min): {len(tempos)} pedido(s), metade em até "
+            f"{segundos[(len(segundos) - 1) // 2] / 60:.1f} min, o mais demorado em {maior / 60:.1f} min (às {hora})")
 
 
 def rodadas_na_hora_do_descurtir(agora=None):
@@ -3238,6 +3263,7 @@ def main():
             print(f"   {canal}: {hora_a} {tipo_a} → {hora_b} {tipo_b}")
     envios = ", ".join(f"{hora} {resultado}" for hora, resultado in sobre["assistente"])
     print(f"Modo assistente (24 h, só manda com o robô pausado): {envios or 'nenhum envio'}")
+    print(texto_do_video_na_hora(sobre["na_hora"]))
 
     print("\n== Baixador e backup")
     baixados = baixador(linhas_baixador)

@@ -1,7 +1,7 @@
 """
-A skill em todas as edições (P434 1): o vídeo do modo assistente e o do Quero um vídeo 🎬 do grupo dos amigos esperam a
-edição do Claude com a skill de edição do curso, como o vídeo de IA do robô (edicao_claude), e vão com a edição normal
-do robô quando o Claude não pode editar.
+A skill em todas as edições (P434 1): o vídeo que o modo assistente manda no horário espera a edição do Claude com a
+skill de edição do curso, como o vídeo de IA do robô (edicao_claude), e vai com a edição normal do robô quando o Claude
+não pode editar.
 
 O assistente prepara o vídeo como sempre (a escolha, a edição normal, os textos, os links e o comentário) e, no lugar
 de mandar, deixa o envio aqui (esperar): a edição normal fica de reserva na pasta do envio, o vídeo como veio vai ao
@@ -13,13 +13,14 @@ o editado do Claude, põe por cima dele a capa, a seta, a miniatura e a chamada 
 depois de aberto sem o editado, ou o porquê de não dar), manda a edição normal. Mandado, o envio sai do banco e do
 disco, e o vídeo sai do caminho do Claude.
 
-O pedido de um amigo no grupo dos amigos não espera (P438 1): o vídeo vai na hora, com a edição normal, e o envio fica
-aqui como a 2ª versão (SEGUNDA_VERSAO), sem a reserva: com o editado do Claude, ele vai ao grupo, em resposta ao mesmo
-pedido, e o amigo posta o que preferir; sem o Claude a tempo, nada mais vai, porque o amigo já tem o vídeo.
+O vídeo pedido na hora não espera: o Quero um vídeo 🎬 do grupo dos amigos (o de um amigo, P438 1, e o do Rafael) e o
+Enviar 1 Agora 📤 (P447 1) vão com a edição do servidor, num estilo sorteado, e o envio fica aqui como a 2ª versão
+(SEGUNDA_VERSAO), sem a reserva: com o editado do Claude, ele vai em resposta ao mesmo pedido (e ao privado do Rafael, no
+dele), e quem pediu posta o que preferir; sem o Claude a tempo, nada mais vai, porque o vídeo já foi.
 
-O vídeo do Rafael (o modo assistente e o pedido dele no grupo) espera a edição do Claude por ESPERA_DO_RAFAEL (10 min,
-P445 1): passou disso sem o editado, a edição normal vai na hora, como a 1ª versão, com o aviso de que a do Claude chega
-depois, e o envio fica esperando só a 2ª versão, como o do amigo (_entregar_a_primeira_versao).
+O vídeo do horário espera a edição do Claude por ESPERA_DO_RAFAEL (10 min, P445 1): passou disso sem o editado, a edição
+normal vai na hora, como a 1ª versão, com o aviso de que a do Claude chega depois, e o envio fica esperando só a 2ª
+versão, como o pedido na hora (_entregar_a_primeira_versao).
 
 Só espera quem pode ser chamado na hora (a chave da chamada da P426 1): sem ela, o Claude não acorda, e o vídeo vai
 com a edição normal, como antes. A bebida alcoólica, com a capa dos avisos (P43), também vai com a edição normal.
@@ -27,7 +28,7 @@ com a edição normal, como antes. A bebida alcoólica, com a capa dos avisos (P
 Quem usa: o assistente_shopee_video (esperar, pode_esperar) e o bot_mestre (configurar_dependencias, a tarefa de cada
 minuto). Os nomes, os links e os textos ficam só no banco e no disco do servidor; o registro anota só rótulos.
 
-Escolhas do Rafael (P434 1, P438 1 e P445 1): DECISOES.md, Trabalho com o Claude.
+Escolhas do Rafael (P434 1, P438 1, P445 1 e P447 1): DECISOES.md, Trabalho com o Claude.
 """
 import asyncio
 import logging
@@ -50,14 +51,14 @@ RESERVA = "normal.mp4"
 EDITADO = "com_o_claude.mp4"
 # O envio que fica mais que isto (a tarefa parada, o caminho do Claude perdido) vai com a edição normal.
 ESPERA_MAXIMA = timedelta(hours=6)
-# A edição do Claude de um vídeo do Rafael espera no máximo isto (P445 1, 21/12/2026: "Eu gostaria de vídeo rápido"):
+# O vídeo do horário espera a edição do Claude no máximo isto (P445 1, 21/12/2026: "Eu gostaria de vídeo rápido"):
 # passou, vai a edição normal, e a do Claude chega depois, como a 2ª versão. DECISOES.md, Trabalho com o Claude.
 ESPERA_DO_RAFAEL = timedelta(minutes=10)
 
 # Quem pediu: o Rafael (o privado, com o Postei ✅, e o grupo, no pedido dele lá) ou um amigo do grupo.
 DO_RAFAEL = "rafael"
 DO_AMIGO = "amigo"
-# O envio que já saiu com a edição normal e espera só a 2ª versão, a do Claude (o pedido do amigo, P438 1).
+# O envio que já saiu com a edição do servidor e espera só a 2ª versão, a do Claude (P438 1, P445 1 e P447 1).
 SEGUNDA_VERSAO = "segunda_versao"
 
 # O registro, só com rótulos fixos (o checkup conta).

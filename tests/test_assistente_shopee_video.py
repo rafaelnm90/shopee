@@ -1211,16 +1211,16 @@ def test_pedido_do_rafael_no_grupo_vai_ao_privado_com_o_postei_e_ao_grupo(monkey
 
 def test_o_video_sem_fala_do_rafael_vai_narrado_e_os_passos_lembram_do_rotulo_de_ia(monkeypatch):
     # Escolha do Rafael (03/12, P355 1): metade dos vídeos sem fala vai com a narração na voz de mulher, também no modo
-    # assistente; a voz é sintética, e os passos lembram de ligar o Rótulo de conteúdo gerado por IA (P8). O vídeo do
-    # grupo dos amigos vai como antes, sem a narração.
+    # assistente; a voz é sintética, e os passos lembram de ligar o Rótulo de conteúdo gerado por IA (P8). O vídeo de um
+    # amigo do grupo também, por sorteio, fora da medição (P447 1).
     import db
     import edicao_video
     import postador_shopee_video as ps
     db.salvar_config("shopee_video", {"edicao_ligada": True})
     narrados, editados, medidos = [], [], []
 
-    def narrar_para_postar(video, nome, destino):
-        narrados.append((video, nome))
+    def narrar_para_postar(video, nome, destino, sorteada=False):
+        narrados.append((video, nome, sorteada))
         with open(destino, "wb") as arquivo:
             arquivo.write(b"narrado")
         return asv.narracao.COM_A_VOZ
@@ -1257,18 +1257,18 @@ def test_o_video_sem_fala_do_rafael_vai_narrado_e_os_passos_lembram_do_rotulo_de
           ("velho", LEGENDA_2, "archive/velho.mp4", "2026-10-01 10:00"))
     bot = BotDoGrupo()
     assert rodar(asv.preparar_e_enviar(bot, 42, _as("14:00"))) == asv.MANDADO_NO_PRIVADO
-    assert narrados == [("archive/novo.mp4", "Garrafa")]
+    assert narrados == [("archive/novo.mp4", "Garrafa", False)]
     # A edição recebe o vídeo narrado, que sai do disco depois dela.
     assert editados[0][1] == b"narrado" and editados[0][0].endswith("_narrado.mp4")
     assert not os.path.exists(editados[0][0])
     assert "ligue o Rótulo de conteúdo gerado por IA" in bot.envios[-1]["conteudo"]
     # A vez da voz fica no vídeo mandado, para a comparação das vendas (P443 1).
     assert consultar("SELECT narracao FROM shopee_video_enviados WHERE id_unico = 'novo'") == ("voz",)
-    # O do grupo dos amigos vai sem a narração.
+    # O do amigo vai narrado quando o sorteio dá a voz, com o lembrete do Rótulo de IA nos passos, e fora da medição.
     assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:05"))) == asv.MANDADO_AO_AMIGO
-    assert len(narrados) == 1 and editados[-1][0] == "archive/velho.mp4"
+    assert narrados[1:] == [("archive/velho.mp4", "Garrafa", True)] and editados[-1][1] == b"narrado"
     assert consultar("SELECT narracao FROM shopee_video_enviados WHERE id_unico = 'velho'") == ("",)
-    assert "Rótulo de conteúdo gerado por IA" not in bot.envios[-1]["conteudo"]
+    assert "ligue o Rótulo de conteúdo gerado por IA" in bot.envios[-1]["conteudo"]
     assert "Rótulo de conteúdo gerado por IA" not in asv.montar_mensagem(TEXTOS, [], "https://s.shopee.com.br/abc")
     # A frase do começo na fórmula (P390 1): o vídeo do Rafael entra na medição, e o do grupo dos amigos, não.
     assert medidos == [True, False]
@@ -1315,7 +1315,7 @@ def test_o_video_do_rafael_com_alguem_falando_e_a_musica_abafando_vai_separado(m
     monkeypatch.setattr(asv, "produtos_do_link", produtos)
     monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
     monkeypatch.setattr(edicao_video, "editar_para_postar", editar_para_postar)
-    monkeypatch.setattr(asv.narracao, "narrar_para_postar", lambda video, nome, destino: "")
+    monkeypatch.setattr(asv.narracao, "narrar_para_postar", lambda video, nome, destino, **_opcoes: "")
     monkeypatch.setattr(asv.separacao, "separar_para_postar", separar_para_postar)
     monkeypatch.setattr(asv.api_shopee, "converter_link_shopee", converter)
     _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"),
@@ -2032,7 +2032,7 @@ def test_sem_a_espera_o_video_do_rafael_sai_na_hora_como_antes(monkeypatch):
 def test_o_video_do_amigo_sai_na_hora_e_a_edicao_do_claude_fica_para_a_2a_versao(monkeypatch):
     # Escolha do Rafael (21/12/2026, P438 1): o pedido do amigo não espera o Claude. O vídeo vai na hora, com a edição
     # do robô, em resposta ao pedido, com o aviso de que a 2ª versão, a do Claude, pode chegar; a edição do Claude fica
-    # esperando como a 2ª versão, sem a narração (P355 1).
+    # esperando como a 2ª versão.
     import db
     import postador_shopee_video as ps
     _preparar_do_amigo(monkeypatch)
@@ -2049,7 +2049,7 @@ def test_o_video_do_amigo_sai_na_hora_e_a_edicao_do_claude_fica_para_a_2a_versao
     envio, _bruto, normal, _foto, dados = esperados[0]
     assert envio["tipo"] == asv.espera.DO_AMIGO and envio["amigo"]["id"] == 7
     assert envio[asv.espera.SEGUNDA_VERSAO] is True and dados[asv.espera.SEGUNDA_VERSAO] is True
-    assert dados["narracao"] == "nenhuma" and normal == b"editado com foto"
+    assert dados["narracao"] == "" and normal == b"editado com foto"
     # O vídeo já foi: o registro fica como enviado, e o produto conta como do amigo.
     assert consultar("SELECT status, amigo, item FROM shopee_video_enviados WHERE id_unico = 'novo'") == (
         "enviado", "7", "11")
@@ -2127,9 +2127,187 @@ def test_a_2a_versao_do_rafael_vai_ao_privado_e_ao_pedido_dele_no_grupo(tmp_path
     assert [e["chat"] for e in bot.envios] == [42]
 
 
-def test_a_espera_no_grupo_diz_os_10_min_da_p445():
-    assert "uns 10 min" in asv.ESPERA_NO_GRUPO and "2ª versão" in asv.ESPERA_NO_GRUPO
-    assert "40 min" not in asv.ESPERA_NO_GRUPO
+def _na_hora(monkeypatch, estilos):
+    """O Editor 2 falso que guarda o estilo pedido e o anota, como o de verdade, com os estilos do servidor ligados."""
+    import edicao_video
+    import estilos_da_edicao
+    monkeypatch.setattr(estilos_da_edicao, "LIGADO", True)
+    monkeypatch.setattr(estilos_da_edicao, "estilo_da_vez", lambda tom="": tom or "dinamico")
+
+    def editar_para_postar(video, foto, destino, produto="", avisos=False, anotar=None, estilo="", **_opcoes):
+        estilos.append(estilo)
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"editado no estilo")
+        if anotar is not None:
+            anotar.update(refazer={"textos": {"gancho": "Achei na Shopee"}}, foto=b"foto", estilo=estilo)
+        return "", edicao_video.COM_LEGENDAS, ""
+
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar_para_postar)
+
+
+def test_o_enviar_1_agora_vai_na_hora_num_estilo_e_a_do_claude_vem_depois(monkeypatch):
+    # P447 1 (22/12/2026): "Um toque, sem perguntas, e o vídeo na hora". O vídeo do Enviar 1 Agora 📤 vai assim que o
+    # servidor o edita, num estilo sorteado, com o estilo na legenda e o aviso nos passos; a edição do Claude fica
+    # esperando como a 2ª versão, sabendo o estilo da 1ª. O envio do horário segue esperando a do Claude (P445 1).
+    conteudos, ias, esperados, estilos = [], [], [], []
+    bot = _com_edicao(monkeypatch, conteudos, ias)
+    _que_espera(monkeypatch, esperados)
+    _na_hora(monkeypatch, estilos)
+    _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"),
+          ("velho", LEGENDA.replace("/abc", "/def"), "archive/velho.mp4", "2026-10-01 10:00"))
+    assert rodar(asv.preparar_e_enviar(bot, 42, na_hora=True)) == asv.MANDADO_NO_PRIVADO
+    assert conteudos == [b"editado no estilo"] and estilos == ["dinamico"]
+    passos = bot.mensagens[-1][1]
+    assert "Feito na hora pelo servidor" in passos and "2ª versão" in passos
+    envio, _bruto, _normal, _foto, dados = esperados[0]
+    assert envio["tipo"] == asv.espera.DO_RAFAEL and envio[asv.espera.SEGUNDA_VERSAO] is True
+    assert dados[asv.espera.SEGUNDA_VERSAO] is True and dados["estilo_da_primeira"] == "dinamico"
+    assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = 'novo'") == ("enviado",)
+    # O do horário: sem estilo, e espera o Claude.
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == asv.ESPERANDO_O_CLAUDE
+    assert estilos[1:] == [""] and asv.espera.SEGUNDA_VERSAO not in esperados[1][0]
+    assert "estilo_da_primeira" not in esperados[1][4]
+
+
+def test_na_hora_sem_o_claude_vai_sem_o_aviso_e_a_que_nao_sai_tira_a_2a_da_espera(monkeypatch):
+    # P447 1: sem o Claude para a 2ª versão, os passos não a prometem; e, sem a 1ª no privado, a 2ª não vai sozinha.
+    conteudos, ias, esperados, estilos, desistidos = [], [], [], [], []
+    bot = _com_edicao(monkeypatch, conteudos, ias)
+    _que_espera(monkeypatch, esperados)
+    _na_hora(monkeypatch, estilos)
+    monkeypatch.setattr(asv.espera, "desistir", desistidos.append)
+    _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"),
+          ("velho", LEGENDA.replace("/abc", "/def"), "archive/velho.mp4", "2026-10-01 10:00"))
+    with monkeypatch.context() as sem_claude:
+        sem_claude.setattr(asv.espera, "pode_esperar", lambda: False)
+        assert rodar(asv.preparar_e_enviar(bot, 42, na_hora=True)) == asv.MANDADO_NO_PRIVADO
+    assert "2ª versão" not in bot.mensagens[-1][1] and esperados == []
+
+    async def recusa(*a, **k):
+        raise RuntimeError("telegram fora")
+
+    monkeypatch.setattr(bot, "send_video", recusa, raising=False)
+    with pytest.raises(RuntimeError):
+        rodar(asv.preparar_e_enviar(bot, 42, na_hora=True))
+    assert [e[0]["video_id"] for e in esperados] == ["velho"] and desistidos == ["velho"]
+
+
+def test_o_pedido_do_rafael_no_grupo_e_o_do_amigo_vao_na_hora_no_estilo(monkeypatch):
+    # P447 1: o Quero um vídeo 🎬, do Rafael e de um amigo, com um toque só: o vídeo vai na hora, no estilo sorteado,
+    # que a legenda diz; o do Rafael vai ao privado e ao grupo.
+    import db
+    import postador_shopee_video as ps
+    _preparar_do_amigo(monkeypatch)
+    db.salvar_config("shopee_video", {"edicao_ligada": True})
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
+    esperados, estilos = [], []
+    _que_espera(monkeypatch, esperados)
+    _na_hora(monkeypatch, estilos)
+    bot = BotDoGrupo()
+    rafael = {"id": 42, "mencao": "@rafa_teste", "grupo": -1001, "responder_a": 77}
+    assert rodar(asv.preparar_e_enviar(bot, 42, _as("14:00"), no_grupo=rafael)) == asv.MANDADO_NO_PRIVADO
+    video, _passos, no_grupo, passos_no_grupo = bot.envios
+    assert video["chat"] == 42 and "no estilo Dinâmico" in video["conteudo"]
+    assert no_grupo["responde_a"] == 77 and "no estilo Dinâmico" in no_grupo["conteudo"]
+    assert "Feito na hora pelo servidor" in passos_no_grupo["conteudo"]
+    assert esperados[0][0]["no_grupo"]["responder_a"] == 77
+    bot = BotDoGrupo()
+    assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:05"))) == asv.MANDADO_AO_AMIGO
+    assert "no estilo Dinâmico" in bot.envios[0]["conteudo"] and estilos == ["dinamico", "dinamico"]
+    assert esperados[1][4]["estilo_da_primeira"] == "dinamico"
+
+
+@pytest.mark.parametrize("vez, mudo, separado, tem", [
+    ("voz", True, False, True), ("voz", False, False, False), ("", False, True, True), ("musica", True, False, False)])
+def test_a_edicao_na_hora_sabe_quando_o_video_ja_leva_musica(monkeypatch, vez, mudo, separado, tem):
+    # P447 1, "duas músicas em cima, não faz sentido": o narrado sobre a nossa música e o separado, com a dele, já têm
+    # uma; o narrado sobre o som do próprio vídeo, não se sabe (a IA diz).
+    import edicao_video
+    import postador_shopee_video as ps
+    recebidos = []
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
+    monkeypatch.setattr(asv.narracao, "narrar_para_postar", lambda *a, **k: vez)
+    monkeypatch.setattr(asv.narracao.videos, "mudo", lambda caminho: mudo)
+    monkeypatch.setattr(asv.narracao.videos, "volume_do_som", lambda caminho: -16.0)
+    monkeypatch.setattr(asv.separacao, "separar_para_postar",
+                        lambda video, destino: asv.separacao.SEPARADO if separado else "sem fala")
+    monkeypatch.setattr(edicao_video, "editar_para_postar", lambda *a, **k: recebidos.append(k) or (
+        "", edicao_video.COM_LEGENDAS, ""))
+    produtos = [{"nome": "Garrafa", "imagem": "https://cf.shopee.com.br/g"}]
+    assert asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", narrar=True, estilo="normal") == ""
+    assert recebidos[0]["estilo"] == "normal" and recebidos[0]["tem_musica"] is tem
+    # Sem estilo (o envio do horário e o robô), nada disso vai à edição.
+    asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", narrar=True)
+    assert "tem_musica" not in recebidos[1] and "estilo" not in recebidos[1]
+
+
+def test_na_hora_a_ia_escreve_enquanto_o_servidor_edita_e_o_tempo_fica_no_registro(monkeypatch):
+    # P447 1: o título e a edição andam juntos no pedido na hora (de 1 a 2 min a menos); no envio do horário, a IA só é
+    # gasta com o vídeo editado. O tempo de cada pedido na hora fica no registro, para o checkup.
+    import threading
+
+    import edicao_video
+    ordem, escrito = [], threading.Event()
+    bot = _com_edicao(monkeypatch, [], [])
+
+    async def gerar(arquivo, nome="", leves=False):
+        ordem.append("ia")
+        escrito.set()
+        return TEXTOS
+
+    def editar_para_postar(video, foto, destino, produto="", avisos=False, **_opcoes):
+        # Na hora, a IA é chamada antes de a edição acabar; no horário, só depois.
+        ordem.append("junto" if escrito.wait(1.5) else "sozinha")
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"editado")
+        return "", edicao_video.COM_LEGENDAS, ""
+
+    monkeypatch.setattr(asv, "gerar_textos", gerar)
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar_para_postar)
+    _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"),
+          ("velho", LEGENDA.replace("/abc", "/def"), "archive/velho.mp4", "2026-10-01 10:00"))
+    assert rodar(asv.preparar_e_enviar(bot, 42, na_hora=True)) == asv.MANDADO_NO_PRIVADO
+    assert ordem[0] == "ia" and ordem[-1] == "junto"
+    resultado, detalhe, ok = consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?",
+                                       asv.PROCESSO_DO_TEMPO)
+    assert (resultado, ok) == (asv.NO_TEMPO, 1) and " s ao todo (" in detalhe and "1 vídeo(s) olhado(s)" in detalhe
+    ordem.clear()
+    escrito.clear()
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == asv.MANDADO_NO_PRIVADO
+    assert ordem[0] == "sozinha" and set(ordem[1:]) == {"ia"}
+    assert consultar("SELECT COUNT(*) FROM registro_processos WHERE processo = ?", asv.PROCESSO_DO_TEMPO) == (1,)
+
+
+def test_na_hora_sem_os_textos_escritos_junto_a_ia_e_pedida_de_novo(monkeypatch):
+    # A recusa do Google pelo conteúdo só é reconhecida sem outra pergunta à IA ao mesmo tempo (o último erro é um só):
+    # sem os textos escritos junto com a edição, eles são pedidos de novo, sozinhos. E a edição que não sai larga a IA.
+    import edicao_video
+    vezes = []
+    bot = _com_edicao(monkeypatch, [], [])
+
+    async def textos_do_video(arquivo, nome="", cupom=""):
+        vezes.append(arquivo)
+        if len(vezes) == 1:
+            raise RuntimeError("sem resposta")
+        return TEXTOS
+
+    monkeypatch.setattr(asv, "textos_do_video", textos_do_video)
+    _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"))
+    assert rodar(asv.preparar_e_enviar(bot, 42, na_hora=True)) == asv.MANDADO_NO_PRIVADO
+    assert vezes == ["archive/novo.mp4"] * 2
+    monkeypatch.setattr(edicao_video, "editar_para_postar", lambda *a, **k: (
+        "o vídeo não saiu", edicao_video.SO_COM_O_EDITOR_1, ""))
+    _fila(("outro", LEGENDA.replace("/abc", "/ghi"), "archive/outro.mp4", "2026-10-03 10:00"))
+    assert rodar(asv.preparar_e_enviar(bot, 42, na_hora=True)).startswith(asv.SEM_VIDEO_NO_ENVIO)
+    assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = 'outro'") == ("sem_edicao",)
+
+
+def test_sem_os_estilos_ligados_o_video_na_hora_vai_com_a_edicao_normal(monkeypatch):
+    import estilos_da_edicao
+    monkeypatch.setattr(estilos_da_edicao, "LIGADO", False)
+    assert asv._estilo_da_vez("zoeira") == "" and asv._no_estilo("") == "" and asv._no_estilo("outro") == ""
+    monkeypatch.setattr(estilos_da_edicao, "LIGADO", True)
+    assert asv._estilo_da_vez("zoeira") == "zoeira" and asv._no_estilo("zoeira") == ", no estilo Zoeira 😂"
 
 
 def test_o_tom_escolhido_no_grupo_vai_ao_claude_com_o_video(monkeypatch):

@@ -223,6 +223,115 @@ def test_a_conversa_de_fundo_nao_fica_no_som(som_do_video):
     assert na_tela == "PÉ CANSADO PÉ FELIZ"
 
 
+# --- A música baixinha na edição normal (P447 1) ---
+
+def _editor_que_anota(monkeypatch, textos):
+    """O editar_para_postar com a IA e o Editor 2 falsos; devolve o que o Editor 2 recebeu em cada edição."""
+    recebidos = []
+    monkeypatch.setattr(videos, "mudo", lambda v: False)
+    monkeypatch.setattr(videos, "volume_do_som", lambda v: -16.0)
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *a, **k: dict(
+        {"nome": "Luminária", "chamada": "Toca aqui", "vantagem": "Dobra", "gancho": "Cansou?", "musica": "calma"},
+        **textos))
+    monkeypatch.setattr(edicao_video, "conferir_o_alto", lambda *a, **k: ({}, 0, 0))
+
+    def editar_2(video, foto, destino, comeco, meio, fim, *resto, **mais):
+        recebidos.append((os.path.basename(video), resto[2], os.path.exists(video)))
+        return "", {"textos": [fim], "original": 6.0}
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    return recebidos
+
+
+def test_o_video_sem_musica_ganha_a_nossa_baixinha_na_edicao_normal_pedida_na_hora(tmp_path, monkeypatch):
+    # P447 1: "põe só o que falta: legenda, música baixa". Só no vídeo pedido na hora (com estilo, também o Normal), e só
+    # quando a IA não ouve música nele e as pausas da fala estão quietas.
+    video, destino, postas = str(tmp_path / "bruto.mp4"), str(tmp_path / "pronto.mp4"), []
+    open(video, "wb").write(b"v")
+    recebidos = _editor_que_anota(monkeypatch, {"tem_musica": False})
+    monkeypatch.setattr(videos, "palavras_faladas", lambda v: [(0.0, 0.4, "Olha"), (0.5, 0.9, "isso")])
+
+    def por_baixo(video, palavras, musica, destino):
+        postas.append((len(palavras), os.path.basename(musica)))
+        open(destino, "wb").write(b"com musica")
+        return ""
+    monkeypatch.setattr(ee, "musica_por_baixo", por_baixo)
+    anotado = {}
+    motivo, como, _d = edicao_video.editar_para_postar(video, b"foto", destino, "Luminária", estilo=ee.NORMAL,
+                                                       anotar=anotado)
+    assert motivo == "" and "no estilo" not in como and anotado["estilo"] == ee.NORMAL
+    assert postas == [(2, "musica_calma.m4a")]
+    # O som do vídeo já leva a música: o Editor 2 não põe outra, e o arquivo sai do disco depois.
+    assert recebidos == [("pronto_com_musica.mp4", None, True)]
+    assert not os.path.exists(str(tmp_path / "pronto_com_musica.mp4"))
+    # Sem estilo (o robô e o envio do horário), tudo como antes.
+    edicao_video.editar_para_postar(video, b"foto", destino, "Luminária")
+    assert len(postas) == 1 and recebidos[-1][0] == "bruto.mp4"
+
+
+def test_o_video_que_ja_chega_com_musica_nao_ganha_outra_nem_no_normal_nem_nos_estilos(tmp_path, monkeypatch):
+    # O narrado, com a nossa música por baixo da voz, e o separado, com a dele: a IA pode não ouvir uma música tão baixa,
+    # e o robô diz que ela está lá (tem_musica). Basta uma das duas respostas da IA dizer que há música.
+    video, destino, chamadas = str(tmp_path / "bruto.mp4"), str(tmp_path / "pronto.mp4"), []
+    open(video, "wb").write(b"v")
+    recebidos = _editor_que_anota(monkeypatch, {"tem_musica": False})
+    monkeypatch.setattr(videos, "palavras_faladas", lambda v: [])
+    monkeypatch.setattr(ee, "musica_por_baixo", lambda *a: chamadas.append(a) or ee.JA_HA_ALGO_TOCANDO)
+    edicao_video.editar_para_postar(video, b"foto", destino, "Luminária", estilo=ee.NORMAL, tem_musica=True)
+    assert chamadas == [] and recebidos[-1][0] == "bruto.mp4"
+    monkeypatch.setattr(videos, "duracao", lambda v: 9.0)
+    monkeypatch.setattr(videos, "medidas_na_tela", lambda v: (720, 1280))
+    monkeypatch.setattr(edicao_video, "legendas_no_tempo", lambda v, legendas: (
+        [(0.2, 5.0, "Olha só que coisa linda demais", [(0.2 + i * 0.8, 0.8 + i * 0.8) for i in range(6)])], "", ""))
+    monkeypatch.setattr(ee, "_perguntar", lambda v, pedido: {"fala": "produto", "musica": False})
+    monkeypatch.setattr(ee, "fundo_das_pausas", lambda v, palavras: 40.0)
+    monkeypatch.setattr(ee, "_voz_irregular", lambda v, palavras: False)
+    monkeypatch.setattr(ee, "desenhar", lambda plano, destino: ee.SEM_O_DESENHO)
+    planos = []
+    for tem in (True, False):
+        textos = {"nome": "Luminária", "legendas": [(0.2, 5.0, "Olha só que coisa linda demais")], "tem_musica": tem}
+        ee.corpo(video, ee.ZOEIRA, "Luminária", textos, destino, musica="/m/musica_calma.m4a")
+        planos.append(ee.ULTIMO["plano"]["som"])
+    assert "musica" not in planos[0] and "musica" in planos[1]
+
+
+@pytest.mark.parametrize("textos, palavras, porque", [
+    ({"tem_musica": True}, [], ""), ({}, [], ""), ({"tem_musica": False}, None, ""),
+    ({"tem_musica": False}, [(0.0, 0.4, "Olha")], ee.JA_HA_ALGO_TOCANDO)])
+def test_a_musica_nao_entra_onde_ja_ha_uma_ou_sem_a_certeza(tmp_path, monkeypatch, textos, palavras, porque):
+    # "Duas músicas em cima, não faz sentido" (Rafael, 21/12/2026): com a IA ouvindo música, sem a resposta dela, sem o
+    # reconhecimento de voz ou com algo tocando nas pausas, o vídeo vai com o som dele.
+    video, destino, chamadas = str(tmp_path / "bruto.mp4"), str(tmp_path / "pronto.mp4"), []
+    open(video, "wb").write(b"v")
+    recebidos = _editor_que_anota(monkeypatch, textos)
+    monkeypatch.setattr(videos, "palavras_faladas", lambda v: palavras)
+    monkeypatch.setattr(ee, "musica_por_baixo", lambda *a: chamadas.append(a) or porque)
+    motivo, _como, _d = edicao_video.editar_para_postar(video, b"foto", destino, "Luminária", estilo=ee.NORMAL)
+    assert motivo == "" and recebidos == [("bruto.mp4", None, True)] and len(chamadas) == (1 if porque else 0)
+
+
+def test_a_musica_por_baixo_deixa_a_imagem_igual_e_o_som_no_volume(tmp_path):
+    # Um vídeo de verdade, com um tom no lugar da fala e o resto quieto: a imagem sai igual, com o som junto da música.
+    if not shutil.which("ffmpeg"):
+        pytest.skip("sem ffmpeg")
+    bruto, destino = str(tmp_path / "bruto.mp4"), str(tmp_path / "com.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=360x640:r=30:d=8", "-f", "lavfi",
+                    "-i", "sine=frequency=300:sample_rate=48000:duration=8", "-af",
+                    "volume='if(between(t,1,3),1,0.0005)':eval=frame", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", bruto], check=True)
+    musica = os.path.join(edicao_video.PASTA_DA_MIDIA, "musica_calma.m4a")
+    falas = [(1.0, 2.0, "Olha"), (2.0, 3.0, "isso")]
+    assert ee.musica_por_baixo(bruto, falas, musica, destino) == ""
+    assert abs(videos.duracao(destino) - videos.duracao(bruto)) < 0.1 and videos.medidas_na_tela(destino) == (360, 640)
+
+    def volume(inicio, fim, arquivo):
+        saida = subprocess.run(["ffmpeg", "-hide_banner", "-ss", str(inicio), "-to", str(fim), "-i", arquivo, "-af",
+                                "volumedetect", "-vn", "-f", "null", "-"], capture_output=True, text=True).stderr
+        return float(saida.split("mean_volume:")[1].split("dB")[0])
+    # Na pausa, só a música, que antes não havia; na fala, a música fica por baixo dela.
+    assert volume(4, 8, bruto) < -60 and volume(4, 8, destino) > -35
+    assert volume(1, 3, destino) > volume(4, 8, destino) - 6
+
+
 def test_o_volume_de_cada_som_e_o_medido():
     # O ganho de cada efeito sai do volume dele: um arquivo trocado sem medir de novo sairia alto ou baixo demais.
     if not shutil.which("ffmpeg"):

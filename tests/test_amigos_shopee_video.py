@@ -86,21 +86,10 @@ def _grupo(am, **mudancas):
     db.salvar_config(am.CHAVE, {**am._padrao(), "grupo": GRUPO, "titulo": "Amigos", "ligado": True, **mudancas})
 
 
-def _pedir(am, pessoa, tom="normal"):
-    """
-    O pedido pelo botão, como no grupo: o toque no Quero um vídeo 🎬 traz o painel de escolhas (P440 1), o toque no
-    estilo o marca, e o Editar assim ✂️ põe o pedido na fila. Devolve o toque do Editar assim (o editado é a mensagem
-    de espera).
-    """
+def _pedir(am, pessoa):
+    """O pedido pelo botão, como no grupo: um toque só no Quero um vídeo 🎬 (P447 1). Devolve a mensagem de espera."""
     rodar(am.quero_um_video(Toque(am.CALLBACK_QUERO, pessoa)))
-    painel = am.bot_instance.envios[-1]
-    botoes = [b for linha in painel["botoes"].inline_keyboard for b in linha]
-    estilo = next(b for b in botoes if b.callback_data.startswith(f"{am.CALLBACK_OPCAO}tom-{tom}:"))
-    rodar(am.mudar_a_escolha(Toque(estilo.callback_data, pessoa, mensagem=painel["id"])))
-    editar = next(b for b in botoes if b.callback_data.startswith(f"{am.CALLBACK_OPCAO}ok:"))
-    toque = Toque(editar.callback_data, pessoa, mensagem=painel["id"])
-    rodar(am.mudar_a_escolha(toque))
-    return toque
+    return am.bot_instance.envios[-1]
 
 
 def _sem_atender_na_hora(am, monkeypatch):
@@ -208,8 +197,8 @@ def test_cada_toque_e_um_pedido_e_o_video_responde_a_mensagem_do_pedido(am, monk
     bot = am.bot_instance
     ana = _pessoa(7, "Ana", "ana_teste")
     primeiro, segundo = _pedir(am, ana), _pedir(am, ana)
-    assert "(1º da fila)" in primeiro.editado and "(2º da fila)" in segundo.editado
-    # A pergunta do tom vira a mensagem de espera, a que o vídeo responde.
+    assert "(1º da fila)" in primeiro["texto"] and "(2º da fila)" in segundo["texto"]
+    # O vídeo responde à mensagem de espera do pedido.
     assert [p["mensagem"] for p in am.ler()["fila"]] == [bot.envios[0]["id"], bot.envios[1]["id"]]
     pedidos = []
 
@@ -235,9 +224,9 @@ def test_o_rafael_pede_sem_se_liberar_e_o_pedido_vai_como_o_enviar_1_agora(am, b
     atender = _sem_atender_na_hora(am, monkeypatch)
     bot = am.bot_instance
     rafael = _pessoa(bm.ADMIN_ID, "Rafael", "rafa_teste")
-    toque = _pedir(am, rafael)
-    assert len(bot.envios) == 1 and "ainda não foi liberado" not in bot.envios[0]["texto"]
-    assert "(1º da fila)" in toque.editado and atender == [1] and am.ler()["avisados"] == {}
+    espera = _pedir(am, rafael)
+    assert len(bot.envios) == 1 and "ainda não foi liberado" not in espera["texto"]
+    assert "(1º da fila)" in espera["texto"] and atender == [1] and am.ler()["avisados"] == {}
     pedidos = []
 
     async def preparar(bot_, admin_id, agora=None, fonte="autorais", cobrindo=False, no_grupo=None):
@@ -276,11 +265,11 @@ def test_a_mensagem_do_pedido_diz_em_quanto_tempo_o_video_fica_pronto(am, monkey
     _grupo(am, liberados={"7": {"nome": "Ana"}})
     _sem_atender_na_hora(am, monkeypatch)
     ana = _pessoa(7, "Ana")
-    assert "(1º da fila). Fica pronto em cerca de 3 min." in _pedir(am, ana).editado
+    assert "(1º da fila). Fica pronto em cerca de 3 min." in _pedir(am, ana)["texto"]
     for segundos in (100, 110, 600):
         am.anotar_preparo(segundos)
     # 2º da fila, com o mais demorado de 600 s: 1200 s, cerca de 20 min.
-    assert "(2º da fila). Fica pronto em cerca de 20 min." in _pedir(am, ana).editado
+    assert "(2º da fila). Fica pronto em cerca de 20 min." in _pedir(am, ana)["texto"]
     for _ in range(20):
         am.anotar_preparo(60)
     assert am.ler()["preparos"] == [60] * am.PREPAROS_GUARDADOS
@@ -401,19 +390,14 @@ def test_o_amigos_e_o_toque_no_botao_passam_pela_trava_do_bot(am, bm, monkeypatc
     async def quero(callback):
         chegaram.append(("quero", callback.from_user.id))
 
-    async def tom(callback):
-        chegaram.append(("tom", callback.from_user.id))
-
-    async def opcao(callback):
-        chegaram.append(("opcao", callback.from_user.id))
+    async def de_antes(callback):
+        chegaram.append(("de antes", callback.from_user.id))
 
     monkeypatch.setattr(am, "comando_amigos", comando)
     toque = next(h for h in am.router.callback_query.handlers if h.callback is am.quero_um_video)
     monkeypatch.setattr(toque, "callback", quero)
-    do_tom = next(h for h in am.router.callback_query.handlers if h.callback is am.escolher_o_tom)
-    monkeypatch.setattr(do_tom, "callback", tom)
-    do_painel = next(h for h in am.router.callback_query.handlers if h.callback is am.mudar_a_escolha)
-    monkeypatch.setattr(do_painel, "callback", opcao)
+    do_painel_velho = next(h for h in am.router.callback_query.handlers if h.callback is am.botao_de_antes)
+    monkeypatch.setattr(do_painel_velho, "callback", de_antes)
     grupo = types.Chat(id=GRUPO, type="supergroup", title="Amigos")
     rafael = types.User(id=bm.ADMIN_ID, is_bot=False, first_name="R")
     amigo = types.User(id=7, is_bot=False, first_name="Ana")
@@ -431,9 +415,11 @@ def test_o_amigos_e_o_toque_no_botao_passam_pela_trava_do_bot(am, bm, monkeypatc
     rodar(bm.dp.feed_update(bm.bot, mensagem(1, rafael, "/amigos")))
     rodar(bm.dp.feed_update(bm.bot, clique(2, amigo, am.CALLBACK_QUERO)))
     rodar(bm.dp.feed_update(bm.bot, clique(3, rafael, am.CALLBACK_QUERO)))
-    rodar(bm.dp.feed_update(bm.bot, clique(4, amigo, am.CALLBACK_TOM + "zoeira:abc")))
-    rodar(bm.dp.feed_update(bm.bot, clique(5, amigo, am.CALLBACK_OPCAO + "legenda:abc")))
-    assert chegaram == [("amigos", bm.ADMIN_ID), ("quero", 7), ("quero", bm.ADMIN_ID), ("tom", 7), ("opcao", 7)]
+    # Os botões da pergunta do tom e do painel de escolhas de antes da P447 1, ainda nas mensagens velhas do grupo.
+    rodar(bm.dp.feed_update(bm.bot, clique(4, amigo, "amigos:tom:zoeira:abc")))
+    rodar(bm.dp.feed_update(bm.bot, clique(5, amigo, "amigos:op:legenda:abc")))
+    assert chegaram == [("amigos", bm.ADMIN_ID), ("quero", 7), ("quero", bm.ADMIN_ID), ("de antes", 7),
+                        ("de antes", 7)]
     # O resto continua barrado no grupo: as outras mensagens do Rafael, o /amigos de outra pessoa e outros toques.
     trava, passou = bm.BloqueioAdminMiddleware(), []
 
@@ -553,9 +539,9 @@ def test_a_estimativa_separa_os_pedidos_do_rafael_e_os_dos_amigos(am, bm, monkey
     for segundos in (200, 240):
         am.anotar_preparo(segundos)
     am.anotar_preparo(1020, True)
-    assert "(1º da fila). Fica pronto em cerca de 17 min." in _pedir(am, _pessoa(bm.ADMIN_ID, "Rafael")).editado
+    assert "(1º da fila). Fica pronto em cerca de 17 min." in _pedir(am, _pessoa(bm.ADMIN_ID, "Rafael"))["texto"]
     # 17 min do Rafael na frente e 4 min dela: cerca de 21 min.
-    assert "(2º da fila). Fica pronto em cerca de 21 min." in _pedir(am, _pessoa(7, "Ana")).editado
+    assert "(2º da fila). Fica pronto em cerca de 21 min." in _pedir(am, _pessoa(7, "Ana"))["texto"]
     assert [p["prometido"] for p in am.ler()["fila"]] == [17, 21]
     # Sem nenhum pedido do Rafael feito ainda, vale o que havia antes da separação.
     assert am.preparo_estimado({"preparos": [500]}, True) == 500
@@ -610,121 +596,71 @@ def test_o_erro_que_escapa_do_preparo_avisa_no_grupo(am, monkeypatch):
     assert "deu um erro" in envio["texto"] and envio["responde_a"] == 5 and am.ler()["fila"] == []
 
 
-def test_o_toque_no_quero_mostra_o_painel_e_so_o_editar_assim_poe_o_pedido_na_fila(am, bm, monkeypatch):
-    # P440 1 (21/12/2026): no grupo, o toque no Quero um vídeo 🎬 traz o painel de escolhas da edição (a legenda, a
-    # narração, a música, a fala original, o atalho do áudio novo e o estilo; o Pack de memes só com os memes
-    # liberados, P436 3); só quem pediu mexe, e o Editar assim ✂️ põe o pedido na fila com o tom e as escolhas, que
-    # vão ao Claude.
-    monkeypatch.setattr(am.edicao_claude, "PACK_COMPRADO", False)
+def test_um_toque_no_quero_e_o_pedido_inteiro_sem_perguntas(am, monkeypatch):
+    # P447 1 (22/12/2026, "Um toque, sem perguntas, e o vídeo na hora"): o toque já é o pedido, com a mensagem de espera,
+    # e o preparo começa; nenhum botão de escolha aparece.
     _grupo(am, liberados={"7": {"nome": "Ana"}})
     atender = _sem_atender_na_hora(am, monkeypatch)
-    bot = am.bot_instance
-    ana = _pessoa(7, "Ana", "ana_teste")
-    rodar(am.quero_um_video(Toque(am.CALLBACK_QUERO, ana)))
-    (painel,) = bot.envios
-    assert painel["chat"] == GRUPO and "como você quer a edição" in painel["texto"] and "@ana_teste" in painel["texto"]
-    # Sem a voz do vídeo e o áudio novo, que não fazem sentido num vídeo que quem pediu não viu, e cada item explicado
-    # (pedido do Rafael de 21/12/2026, 15:35).
-    assert [[b.text for b in linha] for linha in painel["botoes"].inline_keyboard] == [
-        ["💬 Legenda: Sim ✅"], ["🗣️ Narração de IA: Não ❌"], ["🎵 Música de fundo: Sim ✅"],
-        ["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"], ["✅ Aleatório 🎲"], ["✂️ Editar assim"]]
-    assert "💬 <b>Legenda</b>: a fala escrita na tela" in painel["texto"] and "Voz do vídeo" not in painel["texto"]
-    assert "Pack" not in painel["texto"] and "Aleatório 🎲: o Claude escolhe." in painel["texto"]
-    assert "Dinâmico 🎥: uma cena nova a cada frase" in painel["texto"]
-    botoes = [b for linha in painel["botoes"].inline_keyboard for b in linha]
-    assert all(len(b.callback_data.encode()) <= 64 for b in botoes)
-    dados = {b.text: b.callback_data for b in botoes}
-    # O toque de outra pessoa não mexe no painel do dono, e as escolhas não põem nada na fila.
-    outro = Toque(dados["Zoeira 😂"], _pessoa(8, "Bia"), mensagem=painel["id"])
-    rodar(am.mudar_a_escolha(outro))
-    assert outro.respostas[0] == ("Só quem pediu o vídeo escolhe como fica a edição.", True)
-    for texto in ("Zoeira 😂", "💬 Legenda: Sim ✅", "🗣️ Narração de IA: Não ❌"):
-        toque = Toque(dados[texto], ana, mensagem=painel["id"])
-        rodar(am.mudar_a_escolha(toque))
-    assert am.ler()["fila"] == [] and atender == []
-    assert [[b.text for b in linha] for linha in toque.botoes_editados.inline_keyboard][:4] == [
-        ["💬 Legenda: Não ❌"], ["🗣️ Narração de IA: Sim ✅"], ["🎵 Música de fundo: Sim ✅"],
-        ["Normal 🎬", "✅ Zoeira 😂", "Dinâmico 🎥"]]
-    dono = Toque(dados["✂️ Editar assim"], ana, mensagem=painel["id"])
-    rodar(am.mudar_a_escolha(dono))
+    toque = Toque(am.CALLBACK_QUERO, _pessoa(7, "Ana", "ana_teste"))
+    rodar(am.quero_um_video(toque))
+    (espera,) = am.bot_instance.envios
+    assert espera["chat"] == GRUPO and "@ana_teste, estou preparando o seu vídeo (1º da fila)" in espera["texto"]
+    assert espera["botoes"] is None and toque.respostas == [(None, False)] and atender == [1]
     (pedido,) = am.ler()["fila"]
-    assert (pedido["tom"], pedido["mensagem"]) == ("zoeira", painel["id"]) and atender == [1]
-    assert pedido["escolhas"] == {"legenda": False, "narracao": True, "musica": True, "fala": True, "tom": "zoeira"}
-    assert "(1º da fila)" in dono.editado and "Tom escolhido: Zoeira 😂." in dono.editado
-    assert "Legenda: não · Narração: sim · Música: sim." in dono.editado and "Voz do vídeo" not in dono.editado
-    # O 2º toque no mesmo painel não faz outro pedido.
-    de_novo = Toque(dados["✂️ Editar assim"], ana, mensagem=painel["id"])
-    rodar(am.mudar_a_escolha(de_novo))
-    assert len(am.ler()["fila"]) == 1 and de_novo.respostas[0][1] is True
-    # O tom e as escolhas vão ao preparo do vídeo, com o pedido.
+    assert pedido["mensagem"] == espera["id"] and pedido["prometido"] == 3
+    assert "tom" not in pedido and "escolhas" not in pedido
+
+
+def test_o_pedido_pego_antes_da_mensagem_de_espera_responde_a_ela(am, monkeypatch):
+    # O pedido entra na fila um instante antes de a mensagem de espera sair, e a volta de cada minuto pode pegá-lo nesse
+    # meio: ela espera pela mensagem, para o vídeo responder ao pedido.
+    import asyncio
+    _grupo(am, liberados={"7": {"nome": "Ana"}})
+    monkeypatch.setattr(am, "ESPERA_DA_MENSAGEM", 0.05)
     vistos = []
 
     async def preparar(bot_, admin_id, amigo, agora=None, fonte="autorais"):
-        vistos.append((amigo["tom"], amigo["escolhas"]["fala"]))
+        vistos.append(amigo["responder_a"])
+        return am.assistente.MANDADO_AO_AMIGO
+
+    monkeypatch.setattr(am.assistente, "preparar_para_o_amigo", preparar)
+    chave, _posicao = am.entrar_na_fila(_pessoa(7, "Ana"))
+
+    async def juntos():
+        volta = asyncio.create_task(am.atender_a_fila())
+        await asyncio.sleep(0.01)
+        am.anotar_mensagem_do_pedido(chave, 77, 3)
+        await volta
+
+    rodar(juntos())
+    assert vistos == [77] and am.ler()["fila"] == []
+
+
+def test_o_botao_de_um_painel_de_antes_explica_e_nao_faz_pedido(am, monkeypatch):
+    # P447 1: a pergunta do tom e o painel de escolhas que ficaram no grupo não fazem mais pedido; o toque explica.
+    _grupo(am, liberados={"7": {"nome": "Ana"}}, perguntas_do_tom={"abc": {"id": 7}})
+    atender = _sem_atender_na_hora(am, monkeypatch)
+    for dados in ("amigos:tom:zoeira:abc", "amigos:op:ok:abc"):
+        toque = Toque(dados, _pessoa(7, "Ana"), mensagem=5)
+        rodar(am.botao_de_antes(toque))
+        assert toque.respostas == [(am.AGORA_E_UM_TOQUE, True)] and len(am.AGORA_E_UM_TOQUE) <= 200
+    assert am.ler()["fila"] == [] and am.bot_instance.envios == [] and atender == []
+    # As perguntas de antes saem do banco na mudança seguinte.
+    _pedir(am, _pessoa(7, "Ana"))
+    assert "perguntas_do_tom" not in db.ler_config(am.CHAVE, {})
+
+
+def test_o_pedido_feito_pelo_painel_de_antes_leva_o_tom_e_as_escolhas(am, monkeypatch):
+    # O pedido que já estava na fila quando a P447 1 foi ao ar segue com o tom e as escolhas dele.
+    _grupo(am, liberados={"7": {"nome": "Ana"}},
+           fila=[{"chave": "a", "id": 7, "mencao": "@ana", "mensagem": 5, "tom": "zoeira",
+                  "escolhas": {"legenda": False}}])
+    vistos = []
+
+    async def preparar(bot_, admin_id, amigo, agora=None, fonte="autorais"):
+        vistos.append((amigo["tom"], amigo["escolhas"]))
         return am.assistente.MANDADO_AO_AMIGO
 
     monkeypatch.setattr(am.assistente, "preparar_para_o_amigo", preparar)
     rodar(am.atender_a_fila())
-    assert vistos == [("zoeira", True)]
-
-
-def test_o_pack_de_memes_so_aparece_com_os_memes_liberados(am, monkeypatch):
-    # P436 3: com os memes liberados, o Pack de memes 🎭 entre os estilos do painel; o Pack de um painel de quando eles
-    # estavam liberados, com o Editar assim tocado depois que pararam, não faz pedido, e o painel volta com os
-    # estilos de agora (no Aleatório).
-    _grupo(am, liberados={"7": {"nome": "Ana"}})
-    _sem_atender_na_hora(am, monkeypatch)
-    ana = _pessoa(7, "Ana")
-    monkeypatch.setattr(am.edicao_claude, "pack_pode", lambda agora=None: True)
-    rodar(am.quero_um_video(Toque(am.CALLBACK_QUERO, ana)))
-    painel = am.bot_instance.envios[-1]
-    assert [[b.text for b in linha] for linha in painel["botoes"].inline_keyboard][3:5] == [
-        ["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"], ["Pack de memes 🎭", "✅ Aleatório 🎲"]]
-    assert "Pack de memes 🎭: com os memes do pack." in painel["texto"]
-    dados = {b.text: b.callback_data for linha in painel["botoes"].inline_keyboard for b in linha}
-    rodar(am.mudar_a_escolha(Toque(dados["Pack de memes 🎭"], ana, mensagem=painel["id"])))
-    monkeypatch.setattr(am.edicao_claude, "pack_pode", lambda agora=None: False)
-    velho = Toque(dados["✂️ Editar assim"], ana, mensagem=painel["id"])
-    rodar(am.mudar_a_escolha(velho))
-    assert velho.respostas == [(am.PACK_FORA, True)] and am.ler()["fila"] == []
-    linhas = [[b.text for b in linha] for linha in velho.botoes_editados.inline_keyboard]
-    assert linhas[3:5] == [["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"], ["✅ Aleatório 🎲"]]
-    # O mesmo painel segue valendo: o Editar assim agora faz o pedido no Aleatório.
-    toque = Toque(dados["✂️ Editar assim"], ana, mensagem=painel["id"])
-    rodar(am.mudar_a_escolha(toque))
-    assert am.ler()["fila"][0]["tom"] == "aleatorio" and "Tom escolhido: Aleatório 🎲." in toque.editado
-    # Com os memes liberados, o tom do pack vai à fila.
-    monkeypatch.setattr(am.edicao_claude, "pack_pode", lambda agora=None: True)
-    toque = _pedir(am, ana, tom="pack")
-    assert am.ler()["fila"][1]["tom"] == "pack" and "Tom escolhido: Pack de memes 🎭." in toque.editado
-
-
-def test_os_botoes_de_tom_de_antes_seguem_fazendo_o_pedido(am, monkeypatch):
-    # A pergunta do tom mandada antes do painel (P440 1) segue valendo até o prazo dela: o toque num tom faz o pedido,
-    # sem escolhas (o Claude edita com o padrão).
-    _grupo(am, liberados={"7": {"nome": "Ana"}})
-    _sem_atender_na_hora(am, monkeypatch)
-    ana = _pessoa(7, "Ana")
-    token = am.anotar_a_pergunta_do_tom(ana)
-    toque = Toque(f"{am.CALLBACK_TOM}zoeira:{token}", ana, mensagem=5)
-    rodar(am.escolher_o_tom(toque))
-    (pedido,) = am.ler()["fila"]
-    assert pedido["tom"] == "zoeira" and "escolhas" not in pedido and "Tom escolhido: Zoeira 😂." in toque.editado
-
-
-def test_a_pergunta_do_tom_vencida_nao_faz_pedido(am, monkeypatch):
-    # A pergunta sem resposta sai depois de PRAZO_DA_PERGUNTA_DO_TOM: o toque nela pede um toque novo no botão.
-    _grupo(am, liberados={"7": {"nome": "Ana"}})
-    _sem_atender_na_hora(am, monkeypatch)
-    ana = _pessoa(7, "Ana")
-    velho = am.anotar_a_pergunta_do_tom(ana, agora=time.time() - am.PRAZO_DA_PERGUNTA_DO_TOM - 60)
-    am.anotar_a_pergunta_do_tom(ana)
-    assert velho not in am.ler()["perguntas_do_tom"]
-    toque = Toque(f"{am.CALLBACK_TOM}normal:{velho}", ana, mensagem=5)
-    rodar(am.escolher_o_tom(toque))
-    assert "passou do prazo" in toque.respostas[0][0] and am.ler()["fila"] == []
-    # O tom que não existe também não faz pedido.
-    novo = am.anotar_a_pergunta_do_tom(ana)
-    toque = Toque(f"{am.CALLBACK_TOM}outro:{novo}", ana, mensagem=6)
-    rodar(am.escolher_o_tom(toque))
-    assert am.ler()["fila"] == [] and novo in am.ler()["perguntas_do_tom"]
+    assert vistos == [("zoeira", {"legenda": False})] and am.ler()["fila"] == []

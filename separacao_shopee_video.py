@@ -232,7 +232,7 @@ def porque_nao_separar(video):
 
 
 # --- Nos vídeos que vão ao ar (P371 1) ---
-# Nos rascunhos do robô e no modo assistente (o vídeo do Rafael; no grupo dos amigos, não, como a narração), o vídeo em
+# Nos rascunhos do robô e no modo assistente (o vídeo do Rafael; no grupo dos amigos, não), o vídeo em
 # que alguém fala por cima de uma música que abafa a fala vai com a fala separada, no volume das nossas músicas, e a
 # música bem baixa; o resto vai como veio. A voz é a do próprio vídeo: sem o Rótulo de IA.
 # Escolha do Rafael (10/12/2026, P371 1): DECISOES.md, Shopee Vídeo.

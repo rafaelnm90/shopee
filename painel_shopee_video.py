@@ -109,12 +109,15 @@ def cobrindo_o_robo(config):
     return bool(config["robo_pausado"]) and config.get("robo_pausa_motivo") == robo.MOTIVO_DA_DESCONEXAO
 
 
-async def enviar_um(fonte):
-    """Prepara e manda uma postagem (vídeo da fonte) no privado. Devolve o que aconteceu, numa frase."""
+async def enviar_um(fonte, na_hora=False):
+    """
+    Prepara e manda uma postagem (vídeo da fonte) no privado; na_hora (o Enviar 1 Agora 📤), já com a edição do servidor,
+    sem esperar a do Claude (P447 1). Devolve o que aconteceu, numa frase.
+    """
     async with _envio:
         try:
             return await assistente.preparar_e_enviar(bot_instance, ADMIN_ID, fonte=fonte,
-                                                      cobrindo=cobrindo_o_robo(ler_config()))
+                                                      cobrindo=cobrindo_o_robo(ler_config()), na_hora=na_hora)
         except Exception as e:
             logger.error(f"❌ [Shopee Vídeo] Erro ao preparar a postagem: {type(e).__name__}: {e}")
             return f"deu erro ao preparar ({type(e).__name__})"
@@ -1534,7 +1537,9 @@ def texto_assistente(config, agora=None):
         "<b>O que cada botão faz</b>\n"
         "⏸️ <b>Pausar / Retomar Assistente</b>: para ou volta a mandar as postagens no seu privado "
         "(pausado, ele não manda nem com o robô parado).\n"
-        "📤 <b>Enviar 1 Agora</b>: manda uma postagem na hora, mesmo pausado.\n"
+        "📤 <b>Enviar 1 Agora</b>: manda uma postagem na hora, mesmo pausado, com a edição do servidor num estilo "
+        "sorteado (o normal, com humor ou o dinâmico) e só o que falta no vídeo; a edição do Claude pode chegar "
+        "depois, como a 2ª versão.\n"
         "📦 <b>Vídeos por Dia</b>: quantas postagens por dia (uma faixa, sorteada a cada dia).\n"
         "⏰ <b>Horário de Postagem</b>: em que horário as postagens chegam."
     )
@@ -2490,9 +2495,10 @@ async def enviar_agora_handler(message: types.Message, state: FSMContext):
         await message.answer("⏳ Já estou preparando uma postagem. Ela chega em instantes.")
         return
     logger.info("📤 Shopee Vídeo: Enviar 1 Agora.")
-    await message.answer("⏳ Preparando a postagem: a IA assiste ao vídeo e escreve o texto (1 a 2 min; até 4 se ela precisar refazer o título).")
-    resultado = await enviar_um(ler_config()["fonte"])
-    if resultado != "postagem mandada no seu privado":
+    await message.answer("⏳ Preparando o vídeo na hora: a IA assiste a ele e escreve o texto, e o servidor edita num "
+                         "estilo sorteado (de 2 a 4 min).")
+    resultado = await enviar_um(ler_config()["fonte"], na_hora=True)
+    if resultado != assistente.MANDADO_NO_PRIVADO:
         await message.answer(f"⚠️ Não mandei: {resultado}.")
 
 
