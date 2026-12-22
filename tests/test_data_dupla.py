@@ -194,6 +194,43 @@ def test_os_avisos_sao_marcados_por_3_dias(bm, envio, conversao, lugares):
     assert "Amanhã é 1.1" in envio[-1][1]
 
 
+def test_na_vespera_o_rafael_recebe_o_texto_pronto_para_o_whatsapp_uma_vez(bm, conversao, lugares, monkeypatch):
+    # 22/12/2026 (P449 1, pela aula 303 do curso 25): só no privado dele, com o link da etiqueta própria e o botão de
+    # copiar com o texto inteiro, que cabe nas 256 letras do Telegram; fora da véspera, nada, e uma vez por data.
+    enviados = []
+
+    async def send_message(chat, texto, reply_markup=None, **k):
+        enviados.append((chat, texto, reply_markup.inline_keyboard[0][0]))
+    monkeypatch.setattr(bm.bot, "send_message", send_message)
+    rodar(bm.texto_da_vespera_para_o_whatsapp(_instante(bm, 10, 12, 19, 5)))
+    rodar(bm.texto_da_vespera_para_o_whatsapp(_instante(bm, 12, 12, 19, 5)))
+    assert enviados == []
+    rodar(bm.texto_da_vespera_para_o_whatsapp(_instante(bm, 11, 12, 19, 5)))
+    rodar(bm.texto_da_vespera_para_o_whatsapp(_instante(bm, 11, 12, 19, 35)))
+    [(chat, texto, botao)] = enviados
+    pronto = rotinas.TEXTO_DO_WHATSAPP.format(data="12.12", link=CONVERTIDO)
+    assert chat == bm.ADMIN_ID and f"<code>{pronto}</code>" in texto and botao.copy_text.text == pronto
+    assert "12.12" in pronto and pronto.endswith(CONVERTIDO) and len(pronto) <= 256
+    assert conversao.pedidos == [(PAGINA, [api_shopee.ETIQUETA_ISCA, rotinas.ETIQUETA_DO_WHATSAPP,
+                                           rotinas.ETIQUETA_DA_DATA_DUPLA])]
+    import vendas
+    assert vendas.canal("isca-whatsapp-datadupla") in vendas.NOMES_DOS_CANAIS
+
+
+def test_o_texto_do_whatsapp_sem_o_link_convertido_tenta_de_novo_depois(bm, conversao, lugares, monkeypatch):
+    enviados = []
+
+    async def send_message(chat, texto, **k):
+        enviados.append(chat)
+    monkeypatch.setattr(bm.bot, "send_message", send_message)
+    conversao.resposta["link"] = None       # a API devolve o link como veio: não convertido, não vai
+    rodar(bm.texto_da_vespera_para_o_whatsapp(_instante(bm, 11, 12, 19, 5)))
+    assert enviados == []
+    conversao.resposta["link"] = CONVERTIDO
+    rodar(bm.texto_da_vespera_para_o_whatsapp(_instante(bm, 11, 12, 19, 35)))
+    assert enviados == [bm.ADMIN_ID]
+
+
 def test_o_bot_agenda_a_vespera_o_dia_e_a_volta(bm):
     fonte = open(bm.__file__, encoding="utf-8").read()
     for job in ("data_dupla_vespera", "data_dupla_dia", "data_dupla_atrasada"):

@@ -47,6 +47,7 @@ NOMES_DOS_CANAIS = {
     "isca-canalafiliados": "Isca de cupons do Canal Afiliados",
     "isca-viral": "Isca de cupons do Viral",
     "isca-grupopublico": "Isca de cupons do Grupo Público",
+    "isca-whatsapp": "Cupons no WhatsApp do Rafael (véspera das datas duplas)",
     "chance-canalafiliados": "Segunda chance no Canal Afiliados (o produto do pedido não pago, no post da isca)",
     "chance-viral": "Segunda chance no Viral (o produto do pedido não pago, no post da isca)",
     "chance-grupopublico": "Segunda chance no Grupo Público (o produto do pedido não pago, no post da isca)",
@@ -748,6 +749,46 @@ def _parte_da_narracao(pedidos, agora):
     return texto_da_narracao(pedidos, posts, agora)
 
 
+# A comparação do rosto: os vídeos em que o rosto de alguém aparece e os outros, que a IA anota no pedido do título
+# (assistente_shopee_video.marca_do_rosto), do robô e do modo assistente, contadas como na P374 1. Só mede: com os
+# números, o Claude pergunta ao Rafael se o robô prefere os sem rosto (o risco de denúncia de quem aparece).
+# Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
+TIPOS_DO_ROSTO = (("1", "com o rosto de alguém"), ("0", "sem rosto"))
+TITULO_DO_ROSTO = "# Vídeos com o rosto de alguém × sem rosto"
+
+
+def texto_do_rosto(pedidos, posts, agora):
+    """A comparação do rosto em Markdown, para a análise de segunda (sai no relatório cifrado), como a da P374 1."""
+    ate = (agora - timedelta(days=1)).strftime("%Y-%m-%d")
+    contas = vendas_por_tipo(pedidos, posts, ate, TIPOS_DO_ROSTO)
+    linhas = [TITULO_DO_ROSTO, "",
+              "Os posts que a IA anotou desde 22/12/2026 (os do robô e os do modo assistente marcados com Postei ✅), com "
+              f"as vendas pelos vídeos da Shopee Vídeo do dia do post até {DIAS_DO_EM_USO - 1} dias depois, até ontem "
+              f"({ate[8:10]}/{ate[5:7]}). O produto que está em dois posts conta nos dois.", ""]
+    if not any(c["posts"] for c in contas.values()):
+        return "\n".join(linhas + ["Nenhum post anotado ainda."]) + "\n"
+    return "\n".join(linhas + _tabela_por_tipo(contas, TIPOS_DO_ROSTO)) + "\n"
+
+
+def _parte_do_rosto(pedidos, agora):
+    """
+    A comparação do rosto com os posts do robô (robo_shopee_video.posts_pelo_rosto) e do modo assistente
+    (assistente_shopee_video.postados_pelo_rosto). O que der errado vira uma linha com o tipo do erro, e o relatório sai
+    mesmo assim.
+    """
+    import contextlib
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            import assistente_shopee_video
+            import robo_shopee_video
+            posts = ([(dia, tipo, itens, "robo") for dia, tipo, itens in robo_shopee_video.posts_pelo_rosto()]
+                     + [(dia, tipo, itens, "assistente")
+                        for dia, tipo, itens in assistente_shopee_video.postados_pelo_rosto()])
+    except Exception as e:
+        return f"{TITULO_DO_ROSTO}\n\nNão entrou: {type(e).__name__}.\n"
+    return texto_do_rosto(pedidos, posts, agora)
+
+
 # Os posts da Shopee Vídeo ao lado das vendas pelos vídeos, semana a semana (22/12/2026): 94% da comissão vem deles, e,
 # com o celular só no curso (P448 3), quem posta é o Rafael, à mão. A conta mostra se a venda acompanha a quantidade de
 # posts e quantos dos vídeos que o modo assistente manda vão ao ar.
@@ -787,6 +828,44 @@ def texto_dos_posts(pedidos, robo, enviados, postados, agora):
          for semana, c in contas.items()])) + "\n"
 
 
+# Os vídeos que o modo assistente manda ao Rafael, pela hora em que chegam: em quais ele mais posta (com o Motorola só no
+# curso, P448 3, quem posta é ele, e quase toda a comissão vem dos vídeos). Só medição: com uma faixa constante à
+# frente, o horário do assistente muda para ela (P449 1). DECISOES.md, Shopee Vídeo.
+FAIXAS_DA_HORA = ((0, 8), (8, 11), (11, 14), (14, 17), (17, 20), (20, 24))
+DIAS_DAS_HORAS = 28
+TITULO_DAS_HORAS = f"# Os vídeos mandados ao Rafael pela hora em que chegam (últimos {DIAS_DAS_HORAS} dias)"
+
+
+def texto_das_horas_do_envio(envios, agora):
+    """
+    Por faixa da hora do envio, os vídeos mandados ao Rafael (envios: [(enviado_em, postado_em)], "AAAA-MM-DD HH:MM:SS"),
+    quantos ele marcou com o Postei ✅, em quanto tempo (a mediana) e quantos Postei ✅ caíram nessa faixa.
+    """
+    desde = (agora - timedelta(days=DIAS_DAS_HORAS)).strftime("%Y-%m-%d")
+    contas = {faixa: {"mandados": 0, "demoras": [], "postei": 0} for faixa in FAIXAS_DA_HORA}
+
+    def faixa_de(momento):
+        hora = int(momento[11:13])
+        return next(faixa for faixa in FAIXAS_DA_HORA if faixa[0] <= hora < faixa[1])
+    for enviado, postado in envios:
+        if not enviado or enviado[:10] < desde:
+            continue
+        contas[faixa_de(enviado)]["mandados"] += 1
+        if postado:
+            minutos = (datetime.strptime(postado[:16], "%Y-%m-%d %H:%M")
+                       - datetime.strptime(enviado[:16], "%Y-%m-%d %H:%M")).total_seconds() / 60
+            contas[faixa_de(enviado)]["demoras"].append(max(0, minutos))
+            contas[faixa_de(postado)]["postei"] += 1
+    linhas = []
+    for (de, ate), c in contas.items():
+        marcados = len(c["demoras"])
+        demora = f"{sorted(c['demoras'])[marcados // 2]:.0f} min" if marcados else "-"
+        linhas.append((f"{de}h às {ate}h", c["mandados"], marcados,
+                       f"{100 * marcados / c['mandados']:.0f}%" if c["mandados"] else "-", demora, c["postei"]))
+    return "\n".join([TITULO_DAS_HORAS, "", "O que ele postou sem marcar o Postei ✅ não aparece.", ""] + _tabela(
+        ("hora do envio", "mandados", "marcados com Postei", "%", "demora (mediana)", "Postei nesta faixa"), linhas)) + "\n"
+
+
 def _parte_dos_posts(pedidos, agora):
     """O texto_dos_posts pelo banco; o que der errado vira uma linha com o tipo do erro."""
     try:
@@ -798,7 +877,8 @@ def _parte_dos_posts(pedidos, agora):
                                      "AND COALESCE(amigo, '') = ''").fetchall()
     except Exception as e:
         return f"{TITULO_DOS_POSTS}\n\nNão entrou: {type(e).__name__}.\n"
-    return texto_dos_posts(pedidos, robo, [e[0] for e in envios], [e[1] for e in envios], agora)
+    return (texto_dos_posts(pedidos, robo, [e[0] for e in envios], [e[1] for e in envios], agora)
+            + "\n" + texto_das_horas_do_envio(envios, agora))
 
 
 # O tamanho de cada canal com isca de cupons (a conferência de 14/12, da aula 30 do curso 7: os cliques que se perdem
@@ -1044,6 +1124,7 @@ def cifrado():
     agora = datetime.now(fuso_horario)
     texto = (relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos) + "\n"
              + _parte_do_em_uso(pedidos, agora) + "\n" + _parte_da_narracao(pedidos, agora) + "\n"
+             + _parte_do_rosto(pedidos, agora) + "\n"
              + _parte_dos_posts(pedidos, agora) + "\n" + _parte_do_tamanho(pedidos, agora) + "\n"
              + _parte_dos_campeoes(pedidos, agora) + "\n"
              + _parte_do_caminho(agora) + "\n" + _parte_da_atribuicao(agora))

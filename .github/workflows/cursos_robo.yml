@@ -28,6 +28,10 @@ name: Aulas do curso (gravadas pelo celular do robô, cifradas)
 #   youtube   guarda no servidor a lista dos vídeos do YouTube que as aulas recomendam (P349 1
 #             e P350 1), que o Claude manda em "aulas" cifrada com a chave do servidor: o
 #             endereço de cada vídeo e as aulas que o recomendam; o log diz só quantos.
+#   notas     guarda no servidor, cifrado, um lote das anotações do Claude das aulas vistas
+#             (P354 1), que ele manda em "aulas" como NOME:TEXTO: elas voltam em todo pacote
+#             (exportar) e vão no backup de cada dia; o log diz só quantas letras e quantos
+#             lotes.
 # Pedido do Rafael: o servidor não pode lotar, e nada do curso fica acumulado; o check de
 # cada aula só depois de o Claude conferir que viu a aula certa inteira (24/11/2026).
 #
@@ -39,10 +43,10 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados, youtube]
+        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados, youtube, notas]
         default: exportar
       aulas:
-        description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); checar: AAAA-MM-DD ou vazio; youtube: o texto cifrado"
+        description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); checar: AAAA-MM-DD ou vazio; youtube: o texto cifrado; notas: NOME:o texto cifrado"
         type: string
         default: ""
 
@@ -90,6 +94,18 @@ jobs:
               exit 1
             fi
             servidor "youtube $CIFRADO"
+            exit 0
+          fi
+
+          if [ "$ACAO" = "notas" ]; then
+            # O nome do lote e o texto cifrado (as letras do Fernet); o log diz só quantas letras e quantos lotes.
+            NOME=$(printf '%s' "${AULAS%%:*}" | tr -dc '0-9a-z_')
+            CIFRADO=$(printf '%s' "${AULAS#*:}" | tr -dc 'A-Za-z0-9_=-')
+            if [ -z "$NOME" ] || [ -z "$CIFRADO" ]; then
+              echo "❌ Falta o nome ou o texto cifrado das anotações (NOME:TEXTO)."
+              exit 1
+            fi
+            servidor "notas $NOME $CIFRADO"
             exit 0
           fi
 

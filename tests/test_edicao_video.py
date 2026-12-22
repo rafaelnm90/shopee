@@ -2865,6 +2865,63 @@ def test_sem_a_frase_certa_nem_na_2a_vez_a_capa_vai_com_o_nome_e_o_registro_diz_
     assert pedidos == [] and "capa" not in textos and edicao_video.frase_da_capa(textos) == ""
 
 
+# --- A marca nos nossos textos (P345 1, capa das amostras de 22/12) ---
+
+def _registro_da_marca():
+    import registro_processos as rp
+    return [(r[2], r[3]) for r in rp.sequencia("shopee_video", edicao_video.PROCESSO_DA_MARCA, "2000-01-01 00:00:00")]
+
+
+def test_capa_com_a_marca_volta_a_ia_e_vai_com_o_que_o_produto_e(monkeypatch):
+    # Uma capa das amostras de 22/12 saiu com a marca e a linha do kit, embora o pedido já dissesse "nunca o nome de uma
+    # marca" (P345 1): a IA diz também as marcas que vê, e o servidor confere.
+    import json
+    pedidos = _ia_dos_textos(monkeypatch, json.dumps({
+        "nome": "Kit Cabelo Fada Marca Tal", "vantagem": "Fortalece os fios", "capa": "Kit Fada Marca Tal",
+        "gancho": "Meu cabelo mudou", "chamada": "Garanta o seu kit da Marca Tal!", "marcas": ["Marca Tal", "Fada"]}),
+        ["Kit para crescer cabelo"])
+    textos = edicao_video.textos_da_tela("v.mp4", "Kit Cabelo Fada Marca Tal 4 itens")
+    assert textos["capa"] == "Kit para crescer cabelo" and textos["capa_de_novo"] == edicao_video.COM_A_MARCA
+    # O pedido diz qual nome não entra; o do nome e o da chamada saem, e o resto do texto fica.
+    assert '"Kit Fada Marca Tal" traz o nome de uma marca (marca tal, fada)' in pedidos[0]
+    assert (textos["nome"], textos["chamada"], textos["vantagem"], textos["gancho"]) == (
+        "Kit Cabelo", "Garanta o seu kit", "Fortalece os fios", "Meu cabelo mudou")
+    assert _registro_da_marca() == [(edicao_video.MARCA_TIRADA, "a capa, o nome, a chamada")]
+    # Com a marca também na 2ª vez, vai o nome sem ela.
+    _ia_dos_textos(monkeypatch, json.dumps({
+        "nome": "Perfume Fada", "vantagem": "Perfume Fada dura o dia todo", "capa": "Perfume Fada",
+        "gancho": "Todo mundo ama Fada", "marcas": ["Fada"]}), ["Perfume Fada doce"])
+    textos = edicao_video.textos_da_tela("v.mp4", "Perfume Fada")
+    assert "capa" not in textos and edicao_video.frase_da_capa(textos) == "Perfume"
+    # A vantagem e a frase do começo com a marca ficam de fora: sem a palavra, perderiam o sentido.
+    assert (textos["vantagem"], textos["gancho"]) == ("", "")
+    assert edicao_video.partes_na_tela(textos)[:2] == ("Perfume", None)
+
+
+def test_sem_marca_ou_sem_a_lista_os_textos_ficam_como_vieram(monkeypatch):
+    import json
+    resposta = {"nome": "Copo Térmico", "vantagem": "Mantém gelado", "capa": "Copo térmico gelado",
+                "gancho": "Achei na Shopee o copo", "chamada": "Garanta na Shopee"}
+    for marcas, registro in (([], (edicao_video.SEM_MARCA, "")), (None, (edicao_video.MARCAS_SEM_RESPOSTA, "")),
+                             # A Shopee não é a marca do produto, e palavra solta ou curta demais não casa com nada.
+                             (["Shopee", "de", "Kit", "X", 7], (edicao_video.SEM_MARCA, ""))):
+        _ia_dos_textos(monkeypatch, json.dumps(dict(resposta, **({} if marcas is None else {"marcas": marcas}))), [])
+        textos = edicao_video.textos_da_tela("v.mp4", "Copo")
+        assert {chave: textos[chave] for chave in resposta} == resposta
+        assert _registro_da_marca()[-1] == registro
+    assert '"marcas": []' in edicao_video.PROMPT_DOS_TEXTOS
+
+
+def test_o_texto_sem_a_marca_perde_so_as_palavras_dela():
+    marcas = edicao_video.marcas_do_produto(["Marca-Tal", "Fadá"])
+    assert marcas == [["marca", "tal"], ["fada"]]
+    for texto, limpo in (("Garanta o seu kit da Marca Tal!", "Garanta o seu kit"), ("Garanta já o Fada aqui", "Garanta já aqui"),
+                         ("Perfume FADA, 50 ml", "Perfume 50 ml"), ("Kit Marca Tal", ""), ("Kit da Fada", ""),
+                         ("Fadas de pelúcia", "Fadas de pelúcia"), ("A marca é boa", "A marca é boa"), ("", "")):
+        assert edicao_video.sem_a_marca(texto, marcas) == limpo, texto
+    assert edicao_video.marcas_do_produto("Marca Tal") is None
+
+
 def test_frase_da_capa_comeca_pelo_que_e_o_produto():
     # A 1ª palavra (sem artigo nem número na frente) tem o mesmo começo de uma palavra do nome:
     # o plural, o diminutivo e o acento não atrapalham.
@@ -3835,6 +3892,136 @@ def test_sem_canto_ou_sem_resposta_as_legendas_ficam_e_sem_legenda_nao_pergunta(
     assert edicao_video.PROMPT_DA_LETRA_CANTADA not in pedidos
     textos = {"legendas": [(0.5, 2.0, "Olha esse body")], "legenda_no_video": True}
     assert edicao_video._sem_a_letra_cantada("v.mp4", textos) == textos
+
+
+# --- A legenda que não bate com a voz (amostras de 22/12) ---
+
+FLORES_NA_VOZ = "Olha que flores lindas, parece até buquê de verdade"
+FLORES_TROCADAS = "Olha só que lavandas lindas, parece até buquê de verdade"
+APARADOR_NA_VOZ = "Gente, olha que lindo esse aparador. A combinação do branco com madeira deixa a sala elegante"
+APARADOR_PELA_METADE = "Essa combinação do branco com madeira deixa a sala elegante"
+
+
+def _ouvido(texto):
+    """As palavras que o reconhecimento de voz de mentira ouviu, uma a cada 0,4 s."""
+    return [(round(i * 0.4, 2), round(i * 0.4 + 0.3, 2), palavra) for i, palavra in enumerate(texto.split())]
+
+
+def _fora(legenda, ouvido):
+    return [(escrito, ouviu, quantas) for escrito, ouviu, quantas
+            in edicao_video.o_que_nao_bate([(0.0, 5.0, legenda)], _ouvido(ouvido))]
+
+
+def test_a_palavra_trocada_e_a_frase_pulada_na_legenda_sao_achadas():
+    # "Flores lindas" saiu "lavandas lindas": a IA escreveu o que viu na imagem.
+    assert _fora(FLORES_TROCADAS, FLORES_NA_VOZ) == [("lavandas", "flores", 1)]
+    # A 1ª frase inteira ficou de fora.
+    assert _fora(APARADOR_PELA_METADE, APARADOR_NA_VOZ) == [
+        ("Essa", "Gente, olha que lindo esse aparador. A", 4)]
+
+
+def test_o_que_so_soa_diferente_nao_e_erro_da_legenda():
+    assert _fora("Já adquire o seu!", "Já adquiro seu!") == []
+    assert _fora("Quer mais conforto pro pequeno?", "Comforto para o pequeno?") == []
+    assert _fora("Olha pra esse aparador", "Olha para esse a parador") == []
+    # O número escrito de outro jeito e a palavra que só a legenda tem (o reconhecimento perde palavras).
+    assert _fora("Tem forro cem por cento algodão", "Tem forro 100% algodão") == []
+    assert _fora("Olha só que lindo esse vestido", "que lindo esse vestido") == []
+    assert _fora(FLORES_NA_VOZ, FLORES_NA_VOZ) == []
+
+
+def _ia_da_legenda(monkeypatch, legenda, ouvido, conferencia, canto='{"canto": false, "fala": true, "legendas": []}'):
+    """
+    A IA de mentira do vídeo com fala: a 1ª resposta dá a legenda dada, a pergunta do canto responde canto, e a da
+    conferência com o som, conferencia (o texto da legenda nova, ou "" sem resposta). Devolve os pedidos.
+    """
+    import json
+
+    import api_gemini
+    pedidos = []
+
+    def trechos(texto):
+        return [{"inicio": 0.0, "fim": 5.0, "texto": texto}]
+
+    async def analisar(video, prompt, imagens=None):
+        pedidos.append(prompt)
+        if prompt == edicao_video.PROMPT_DA_LETRA_CANTADA:
+            return canto
+        if "não batem nestes pontos" in prompt:
+            return json.dumps({"legendas": trechos(conferencia)}) if conferencia else ""
+        return json.dumps({"nome": "Vaso de flores", "vantagem": "Parece de verdade", "lugar": "alto",
+                           "legenda_no_video": False, "legendas": trechos(legenda)})
+
+    async def sem_revisao(prompt, imagens=None):
+        return None
+
+    monkeypatch.setattr(api_gemini, "analisar_video_gemini", analisar)
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", sem_revisao)
+    monkeypatch.setattr(edicao_video.videos, "palavras_faladas", lambda video: _ouvido(ouvido) if ouvido else None)
+    return pedidos
+
+
+def _legenda_conferida():
+    import registro_processos as rp
+    return [(r[2], r[3]) for r in rp.sequencia("shopee_video", edicao_video.PROCESSO_DA_LEGENDA_CONFERIDA,
+                                               "2000-01-01 00:00:00")]
+
+
+def test_a_legenda_que_nao_bate_com_a_voz_e_ouvida_de_novo_e_corrigida(monkeypatch):
+    pedidos = _ia_da_legenda(monkeypatch, FLORES_TROCADAS, FLORES_NA_VOZ, FLORES_NA_VOZ)
+    textos = edicao_video.textos_da_tela("v.mp4", "Vaso de flores")
+    assert textos["legendas"] == [(0.0, 5.0, FLORES_NA_VOZ)]
+    # A pergunta diz o ponto que não bate, com os dois lados, e a legenda inteira volta por ela.
+    assert "a legenda diz 'lavandas', e o servidor ouviu 'flores'" in pedidos[-1] and len(pedidos) == 3
+    assert _legenda_conferida() == [(edicao_video.LEGENDA_CORRIGIDA, "1 ponto(s), 1 palavra(s) fora da legenda, 0 depois")]
+    # O exemplo do painel confere do mesmo jeito.
+    assert edicao_video.textos_das_versoes("v.mp4", "Vaso de flores")["legendas"] == textos["legendas"]
+
+
+def test_a_legenda_que_bate_com_a_voz_nao_gasta_outra_pergunta(monkeypatch):
+    pedidos = _ia_da_legenda(monkeypatch, FLORES_NA_VOZ, FLORES_NA_VOZ, "outra coisa")
+    assert edicao_video.textos_da_tela("v.mp4", "Vaso de flores")["legendas"] == [(0.0, 5.0, FLORES_NA_VOZ)]
+    assert len(pedidos) == 2 and _legenda_conferida() == [(edicao_video.LEGENDA_BATE, "")]
+
+
+def test_a_legenda_nova_pior_ou_sem_resposta_nao_entra(monkeypatch):
+    # O reconhecimento de voz também erra: a legenda nova que deixa mais palavras de fora do que a de antes não entra.
+    _ia_da_legenda(monkeypatch, FLORES_TROCADAS, FLORES_NA_VOZ, "Olha que lindas")
+    assert edicao_video.textos_da_tela("v.mp4", "Vaso de flores")["legendas"] == [(0.0, 5.0, FLORES_TROCADAS)]
+    _ia_da_legenda(monkeypatch, FLORES_TROCADAS, FLORES_NA_VOZ, "")
+    assert edicao_video.textos_da_tela("v.mp4", "Vaso de flores")["legendas"] == [(0.0, 5.0, FLORES_TROCADAS)]
+    assert _legenda_conferida() == [
+        (edicao_video.LEGENDA_MANTIDA, "1 ponto(s), 1 palavra(s) fora da legenda, 4 depois"),
+        (edicao_video.LEGENDA_SEM_RESPOSTA, "1 ponto(s), 1 palavra(s) fora da legenda")]
+
+
+def test_com_alguem_cantando_a_letra_que_o_servidor_ouviu_nao_volta_para_a_legenda(monkeypatch):
+    # Com fala e música cantada, o reconhecimento de voz ouve a letra também: a legenda é só a da fala (20/12).
+    canto = '{"canto": true, "fala": true, "legendas": [{"inicio": 0.0, "fim": 2.0, "texto": "Olha essas flores"}]}'
+    pedidos = _ia_da_legenda(monkeypatch, "Olha essas flores chegou a festa",
+                             "Olha essas flores chegou a festa todo mundo dançando", "todo mundo dançando", canto)
+    assert edicao_video.textos_da_tela("v.mp4", "Vaso de flores")["legendas"] == [(0.0, 2.0, "Olha essas flores")]
+    assert len(pedidos) == 2 and _legenda_conferida() == []
+
+
+def test_a_legenda_da_nossa_narracao_e_o_proprio_texto_que_a_voz_leu(monkeypatch, tmp_path):
+    import narracao_shopee_video as narracao
+    # Ouvindo a narração de volta, a IA escreveu "trás" no lugar de "traz": o texto já é conhecido, e nenhuma pergunta
+    # sobre a fala é feita.
+    video = str(tmp_path / "narrado.mp4")
+    open(video, "wb").write(b"narrado")
+    narracao.guardar_o_roteiro(video, "Quer cuidar dos fios em casa? Esse kit traz tônico e máscara.", 6.0)
+    pedidos = _ia_da_legenda(monkeypatch, "Quer cuidar dos fios em casa? Esse kit trás tônico e máscara",
+                             "Quer cuidar dos fios em casa? Esse kit trás tônico e máscara", "")
+    textos = edicao_video.textos_da_tela(video, "Kit para os cabelos")
+    assert [texto for _i, _f, texto in textos["legendas"]] == ["Quer cuidar dos fios em casa?",
+                                                               "Esse kit traz tônico e máscara."]
+    assert textos["legenda_no_video"] is False and len(pedidos) == 1
+    assert _legenda_conferida() == [(edicao_video.LEGENDA_DO_ROTEIRO, "")]
+    # O vídeo que não foi narrado aqui segue o caminho da fala.
+    outro = str(tmp_path / "outro.mp4")
+    open(outro, "wb").write(b"outro video")
+    assert narracao.legendas_do_roteiro(outro) == [] and narracao.legendas_do_roteiro("nao_existe.mp4") == []
 
 
 def test_o_que_vai_ao_ar_leva_as_legendas_da_fala_e_o_registro_conta(monkeypatch, tmp_path):

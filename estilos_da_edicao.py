@@ -301,10 +301,11 @@ PRECO_OU_PROMESSA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\bofer
                                r"|\bemagre|\bbarat", re.IGNORECASE)
 
 
-def _textos_curtos(bruto, duracao):
+def _textos_curtos(bruto, duracao, do_produto=()):
     """
-    [{"inicio", "texto", "forte", "emoji"}] do vídeo sem fala, só os certos: em português, sem preço nem promessa e com
-    tempo para ler (o seguinte só começa MINIMO_PARA_LER depois). Até a 1ª resposta errada não derruba as outras.
+    [{"inicio", "texto", "forte", "emoji"}] do vídeo sem fala, só os certos: em português, sem preço, promessa nem o nome
+    de uma marca (do_produto: as que a IA viu, edicao_video.marcas_do_produto) e com tempo para ler (o seguinte só começa
+    MINIMO_PARA_LER depois). Até a 1ª resposta errada não derruba as outras.
     """
     import edicao_video
     achados = []
@@ -313,7 +314,8 @@ def _textos_curtos(bruto, duracao):
             continue
         inicio = _numero(item.get("inicio"), 0, max(0.0, duracao - 1.2))
         texto = edicao_video._so_letras(str(item.get("texto") or ""), LIMITE_DO_TEXTO_CURTO)
-        if inicio is None or not texto or PRECO_OU_PROMESSA.search(texto) or edicao_video.letras_fora_do_portugues(texto):
+        if inicio is None or not texto or PRECO_OU_PROMESSA.search(texto) or edicao_video.letras_fora_do_portugues(texto) \
+                or edicao_video.tem_marca(texto, do_produto):
             continue
         achados.append({"inicio": round(inicio, 2), "texto": texto, "forte": str(item.get("forte") or ""),
                         "emoji": item.get("emoji") if item.get("emoji") in EMOJIS else ""})
@@ -342,7 +344,7 @@ def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
         marcas["arremate"] = int(dados["arremate"]) if _indice(dados.get("arremate"), total) else None
     if not palavras or marcas.get("fala") == "conversa":
         dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao)))
-        marcas["textos"] = _textos_curtos(dados.get("textos"), duracao)
+        marcas["textos"] = _textos_curtos(dados.get("textos"), duracao, (textos or {}).get("marcas") or ())
         marcas["suspense"] = _numero(dados.get("suspense"), 1.5, max(1.5, duracao - 3.0))
     if isinstance(dados.get("musica"), bool):
         marcas["musica"] = dados["musica"]

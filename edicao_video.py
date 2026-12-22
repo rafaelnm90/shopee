@@ -1784,6 +1784,11 @@ _TEM_MUSICA_NO_PROMPT = ("E \"tem_musica\": true se já há música tocando no s
 _REGRAS_NO_PROMPT = ("Regras da Shopee Vídeo: nada de nome, logo ou slogan de marca; nada que o vídeo não mostre; "
                      "sem preço, desconto, promoção, emoji ou hashtag. Escreva com a ortografia e a acentuação "
                      "certas do português do Brasil e confira cada palavra antes de responder.\n")
+# As marcas que a IA vê, para o servidor conferir que nenhuma entrou nos nossos textos (_sem_marca_nos_textos).
+_MARCAS_NO_PROMPT = (
+    "Diga também as marcas do produto: \"marcas\", a lista dos nomes de marca, de linha ou de coleção dele que aparecem "
+    "no nome aqui em cima, na embalagem ou no vídeo, um por item, só o nome próprio, sem as palavras do tipo do "
+    "produto; [] sem nenhuma. Nenhum desses nomes entra nos textos.\n")
 _FALAS_NO_PROMPT = (
     "Diga também onde alguém fala no vídeo (voz de gente, também a de quem narra sem aparecer; não música): "
     "\"falas\", a lista dos trechos em segundos desde o começo do vídeo, como [[início, fim], ...]; [] se ninguém "
@@ -1906,12 +1911,12 @@ PROMPT_DOS_TEXTOS = (
     + _GANCHO_NO_PROMPT
     + _CHAMADA_NO_PROMPT
     + "{cupom_na_chamada}"
-    + _REGRAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _TEM_MUSICA_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA
+    + _REGRAS_NO_PROMPT + _MARCAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _TEM_MUSICA_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA
     + _LUGAR_NO_PROMPT
     + "{lugares_nos_momentos}" + _TEXTO_NO_VIDEO_NO_PROMPT + _POR_CIMA_NO_PROMPT + _CANTO_NO_PROMPT
     + _LEGENDAS_NO_PROMPT
     + "Responda só com o JSON: {{\"nome\": \"...\", \"vantagem\": \"...\", \"capa\": \"...\", \"gancho\": \"...\", "
-    "\"chamada\": \"...\", "
+    "\"chamada\": \"...\", \"marcas\": [], "
     "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", \"tem_musica\": false, "
     "\"lugares\": [\"alto_esquerda\", \"meio\"], "
     "{chave_dos_momentos}"
@@ -3043,7 +3048,90 @@ def comeca_pelo_produto(frase, nome):
     return any(_mesmo_comeco(primeira, palavra) for palavra in do_nome)
 
 
-def por_que_a_frase_nao_serve(frase, nome):
+# Nenhum texto nosso traz o nome de uma marca: a regra da Shopee e a do Rafael (P345 1). O pedido já proíbe, e mesmo
+# assim uma das capas das amostras de 22/12 saiu com a marca do kit. Por isso, a IA diz também as marcas que vê
+# (_MARCAS_NO_PROMPT), e o servidor confere cada texto com elas: a frase da capa que traz uma volta à IA e, se insistir,
+# dá lugar ao nome sem ela; do nome e da chamada saem só as palavras da marca; a vantagem e a frase do começo que a
+# trazem ficam de fora (sem a palavra, a frase perderia o sentido). O registro diz em quais textos, nunca a marca.
+COM_A_MARCA = "com o nome de uma marca"
+PROCESSO_DA_MARCA = "edição do vídeo: marca nos textos"
+SEM_MARCA, MARCA_TIRADA, MARCAS_SEM_RESPOSTA = "sem marca", "com marca, tirada", "a IA não disse as marcas"
+MENOR_MARCA = 3                     # letras: menos que isso casaria com qualquer texto
+NUNCA_E_MARCA = {"shopee"}          # a chamada do fim fala dela
+# O que sobra do nome sem a marca e não diz o que é o produto ("Kit").
+SO_O_COLETIVO = {"kit", "conjunto", "combo", "jogo", "par", "caixa", "linha", "colecao", "produto", "item"}
+
+
+def marcas_do_produto(bruto):
+    """As marcas que a IA deu, cada uma em palavras simples (["marca", "tal"]); None quando a lista não veio."""
+    if not isinstance(bruto, list):
+        return None
+    marcas = []
+    for item in bruto:
+        palavras = _sem_acento(item) if isinstance(item, str) else []
+        uteis = set(palavras) - PALAVRAS_DE_LIGACAO - SO_O_COLETIVO - NUNCA_E_MARCA
+        if uteis and len("".join(palavras)) >= MENOR_MARCA and palavras not in marcas:
+            marcas.append(palavras)
+    return marcas
+
+
+def _lugares_da_marca(texto, marcas):
+    """Quais palavras do texto (os lugares em texto.split()) são o nome de uma das marcas, sem acento nem maiúsculas."""
+    pedacos = [(i, pedaco) for i, palavra in enumerate((texto or "").split()) for pedaco in _sem_acento(palavra)]
+    achados = set()
+    for marca in marcas or ():
+        for n in range(len(pedacos) - len(marca) + 1):
+            if [pedaco for _i, pedaco in pedacos[n:n + len(marca)]] == marca:
+                achados.update(i for i, _pedaco in pedacos[n:n + len(marca)])
+    return achados
+
+
+def tem_marca(texto, marcas):
+    """O texto traz o nome de uma das marcas (marcas_do_produto)?"""
+    return bool(_lugares_da_marca(texto, marcas))
+
+
+def sem_a_marca(texto, marcas):
+    """
+    O texto sem as palavras da marca, nem a palavra de ligação que só levava a ela ("Kit da Marca Tal": "Kit"); "" quando
+    o que sobra não diz o que é o produto (SO_O_COLETIVO).
+    """
+    fora = _lugares_da_marca(texto, marcas)
+    if not fora:
+        return texto
+    ficam = []
+    for i, palavra in enumerate(texto.split()):
+        if i not in fora:
+            ficam.append(palavra)
+            continue
+        while ficam and ficam[-1].lower() in PALAVRAS_DE_LIGACAO:
+            ficam.pop()
+    limpo = " ".join(ficam).strip(" ,.-:")
+    return limpo if set(_sem_acento(limpo)) - PALAVRAS_DE_LIGACAO - SO_O_COLETIVO else ""
+
+
+def _sem_marca_nos_textos(textos, marcas):
+    """
+    Os nossos textos sem o nome das marcas (marcas_do_produto): o nome e a chamada perdem só as palavras dela, e a
+    vantagem e a frase do começo que a trazem ficam de fora. As marcas vão em textos["marcas"], para os textos dos
+    estilos (estilos_da_edicao). Muda textos e o devolve.
+    """
+    if marcas is None:
+        registro_processos.registrar("shopee_video", PROCESSO_DA_MARCA, MARCAS_SEM_RESPOSTA, "", ok=None)
+        return textos
+    onde = ["a capa"] if COM_A_MARCA in (textos.get("capa_de_novo"), textos.get("sem_a_capa")) else []
+    for chave, rotulo in (("nome", "o nome"), ("vantagem", "a vantagem"), ("gancho", "a frase do começo"),
+                          ("chamada", "a chamada")):
+        if tem_marca(textos.get(chave), marcas):
+            textos[chave] = sem_a_marca(textos[chave], marcas) if chave in ("nome", "chamada") else ""
+            onde.append(rotulo)
+    textos["marcas"] = marcas
+    registro_processos.registrar("shopee_video", PROCESSO_DA_MARCA, MARCA_TIRADA if onde else SEM_MARCA,
+                                 ", ".join(onde), ok=True)
+    return textos
+
+
+def por_que_a_frase_nao_serve(frase, nome, marcas=()):
     """O porquê fixo da frase da capa (já limpa) não seguir a regra (P122 e P345 1); "" quando ela segue."""
     if not frase:
         return SEM_FRASE
@@ -3051,29 +3139,34 @@ def por_que_a_frase_nao_serve(frase, nome):
         return LONGA_DEMAIS
     if not PALAVRAS_DA_CAPA[0] <= len(frase.split()) <= PALAVRAS_DA_CAPA[1]:
         return FORA_DAS_PALAVRAS
+    if tem_marca(frase, marcas):
+        return COM_A_MARCA
     if not comeca_pelo_produto(frase, nome):
         return SEM_O_PRODUTO
     return ""
 
 
-def _frase_que_serve(bruto, nome):
+def _frase_que_serve(bruto, nome, marcas=()):
     """
     (frase, porquê) da frase da capa que veio da IA: a frase limpa e "" quando ela segue a regra;
     senão, o porquê fixo. Com letra que não existe no português, a IA corrige uma vez
     (_texto_certo); a frase maior que o limite não é cortada (cortada, perderia o sentido).
     """
     frase = _so_letras(bruto, 10 ** 6)
-    porque = por_que_a_frase_nao_serve(frase, nome)
+    porque = por_que_a_frase_nao_serve(frase, nome, marcas)
     if porque:
         return frase, porque
     certa = _texto_certo(frase, MAXIMO_DA_CAPA)
     if not certa:
         return frase, LETRA_FORA
-    return certa, por_que_a_frase_nao_serve(certa, nome)
+    return certa, por_que_a_frase_nao_serve(certa, nome, marcas)
 
 
-def _explicacao_para_a_ia(frase, porque):
+def _explicacao_para_a_ia(frase, porque, marcas=()):
     """O que estava errado na frase de antes, para o pedido de novo à IA."""
+    if porque == COM_A_MARCA:
+        nomes = ", ".join(" ".join(marca) for marca in marcas if tem_marca(frase, [marca]))
+        return f"\"{frase}\" traz o nome de uma marca ({nomes}): sem ele, diga o tipo do produto e para que serve"
     if porque == LONGA_DEMAIS:
         return f"\"{frase}\" tem {len(frase)} caracteres, mais que {MAXIMO_DA_CAPA}"
     if porque == FORA_DAS_PALAVRAS:
@@ -3085,7 +3178,7 @@ def _explicacao_para_a_ia(frase, porque):
     return "a frase não veio"
 
 
-def _pedir_a_frase_de_novo(textos, frase, porque):
+def _pedir_a_frase_de_novo(textos, frase, porque, marcas=()):
     """A frase da capa que a IA reescreveu, numa chamada só de texto; "" sem resposta."""
     import asyncio
 
@@ -3093,7 +3186,7 @@ def _pedir_a_frase_de_novo(textos, frase, porque):
     pedido = PROMPT_DA_FRASE_DA_CAPA.format(
         minimo=PALAVRAS_DA_CAPA[0], maximo_de_palavras=PALAVRAS_DA_CAPA[1], maximo=MAXIMO_DA_CAPA,
         nome=textos.get("nome") or "o do vídeo", vantagem=textos.get("vantagem") or "a que o vídeo mostra",
-        porque=_explicacao_para_a_ia(frase, porque))
+        porque=_explicacao_para_a_ia(frase, porque, marcas))
     try:
         resposta = asyncio.run(api_gemini.gerar_texto_gemini(pedido))
     except Exception:
@@ -3102,7 +3195,7 @@ def _pedir_a_frase_de_novo(textos, frase, porque):
     return linhas[0].strip("\"'“”").rstrip(".") if linhas else ""
 
 
-def _com_a_frase_da_capa(bruto, textos):
+def _com_a_frase_da_capa(bruto, textos, marcas=()):
     """
     Põe em textos["capa"] a frase da capa (P122) que a IA escreveu, quando ela segue a regra
     (por_que_a_frase_nao_serve). A que não segue volta à IA uma vez, só a frase, com o que estava
@@ -3110,14 +3203,14 @@ def _com_a_frase_da_capa(bruto, textos):
     guarda o porquê da 2ª, e a capa vai com a vantagem (frase_da_capa). Muda textos e o devolve.
     """
     nome = textos.get("nome", "")
-    frase, porque = _frase_que_serve(bruto, nome)
+    frase, porque = _frase_que_serve(bruto, nome, marcas)
     if not porque:
         textos["capa"] = frase
         return textos
     textos["capa_de_novo"] = porque
     # Sem o nome nem a vantagem, a IA não teria de onde tirar a frase: sem pedir de novo.
-    pedida = _pedir_a_frase_de_novo(textos, frase, porque) if nome or textos.get("vantagem") else ""
-    nova, porque_da_nova = _frase_que_serve(pedida, nome)
+    pedida = _pedir_a_frase_de_novo(textos, frase, porque, marcas) if nome or textos.get("vantagem") else ""
+    nova, porque_da_nova = _frase_que_serve(pedida, nome, marcas)
     if porque_da_nova:
         textos["sem_a_capa"] = porque_da_nova
     else:
@@ -3238,11 +3331,12 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         textos[CHAVE_DAS_MANCHETES] = MANCHETES_NO_VIDRO
         if olhado != MINIATURA_A_DIREITA:
             textos["lado_olhado"] = olhado
-        textos = _com_a_frase_da_capa(str(dados.get("capa") or ""), textos)
+        marcas = marcas_do_produto(dados.get("marcas"))
+        textos = _sem_marca_nos_textos(_com_a_frase_da_capa(str(dados.get("capa") or ""), textos, marcas), marcas)
         # Sem a miniatura, o canto dela não precisa da 2ª pergunta.
         if lado != SEM_MINIATURA:
             textos = _conferir_o_canto(video, textos, olhado)
-        textos = _sem_a_letra_cantada(video, _conferir_a_fala(video, textos))
+        textos = _com_a_fala_certa(video, textos)
     textos = _revisar_ortografia(textos)
     if formula is not None and textos:
         textos["abertura"] = abertura_dos_textos(textos, formula)
@@ -3408,11 +3502,145 @@ def _sem_a_letra_cantada(video, textos):
         return textos
     so_da_fala = (_legendas(dados.get("legendas")) or []) if fala else []
     textos["legendas"] = so_da_fala
+    textos["com_canto"] = True
     if not so_da_fala:
         textos["so_canto"] = True
     registro_processos.registrar("shopee_video", PROCESSO_DA_LETRA_CANTADA, LETRA_E_FALA if fala else SO_A_LETRA,
                                  f"{trechos}; {len(so_da_fala)} só da fala", ok=True)
     return textos
+
+
+# A legenda que não bate com a voz. A IA escreve a fala vendo o vídeo, e às vezes troca uma palavra pelo que está na
+# imagem ou pula uma frase: nas amostras de 22/12, "flores lindas" saiu "lavandas lindas" num vídeo, e noutro faltou a
+# 1ª frase inteira. Por isso, as palavras de conteúdo que o reconhecimento de voz do servidor ouviu e a legenda não tem
+# (o_que_nao_bate) vão a uma pergunta só sobre elas (PROMPT_DA_LEGENDA_CONFERIDA), e a legenda nova só entra quando não
+# deixa mais palavras de fora do que a de antes: o reconhecimento também erra, e quem decide é a IA, ouvindo de novo. O
+# vídeo em que alguém canta fica de fora: nele, o reconhecimento ouve a letra da música, que nunca entra (20/12). O
+# registro diz como ficou, só com números. A legenda diz exatamente o que a voz diz: DECISOES.md, Shopee Vídeo.
+PROCESSO_DA_LEGENDA_CONFERIDA = "edição do vídeo: legenda conferida com a voz"
+LEGENDA_BATE, LEGENDA_CORRIGIDA = "bate com a voz", "corrigida"
+LEGENDA_MANTIDA, LEGENDA_SEM_RESPOSTA = "a de antes ficou", "sem resposta"
+LEGENDA_DO_ROTEIRO = "o texto da nossa narração"
+LETRAS_DE_CONTEUDO = 4          # a palavra ouvida com menos letras não conta: é a que o reconhecimento mais erra
+PARECIDA = 0.6                  # "comforto" e "conforto", "adquiro" e "adquire o": a mesma palavra, ouvida de outro jeito
+MAXIMO_DE_PONTOS = 6
+PROMPT_DA_LEGENDA_CONFERIDA = (
+    "Ouça a fala do vídeo do começo ao fim, com atenção a cada palavra.\n"
+    "A legenda dela foi escrita assim: \"{legenda}\"\n"
+    "O servidor, pelo som, ouviu assim: \"{ouvido}\"\n"
+    "As duas não batem nestes pontos: {pontos}.\n"
+    "Ouça esses pontos de novo e escreva a legenda certa da fala inteira: exatamente o que a voz diz, palavra por "
+    "palavra, do começo ao fim. Vale só o som, nunca o que aparece na imagem nem o nome do produto. Nenhuma frase fica "
+    "de fora, e nada é resumido, encurtado ou trocado por uma palavra parecida. A letra de uma música cantada e a fala "
+    "em outra língua não entram. Use a ortografia e a acentuação certas do português do Brasil.\n"
+    "\"legendas\": a lista dos trechos na ordem, cada um com o começo e o fim em segundos desde o começo do vídeo e o "
+    "texto falado, um trecho por frase (ou pedaço de frase) dita de uma vez.\n"
+    "Responda só com um JSON, como {{\"legendas\": [{{\"inicio\": 0.0, \"fim\": 2.0, \"texto\": \"...\"}}]}}."
+)
+
+
+def _palavra_simples(palavra):
+    """A palavra sem acento, em minúsculas e só com letras e números."""
+    return "".join(_pedacos_da_palavra(palavra))
+
+
+def _fora_da_legenda(ouvidas, escritas):
+    """As palavras de conteúdo ouvidas que não têm nenhuma parecida entre as escritas (sozinha ou com a vizinha)."""
+    import difflib
+    escritas = [_palavra_simples(palavra) for palavra in escritas]
+    escritas += ["".join(par) for par in zip(escritas, escritas[1:])]
+    fora = []
+    for ouvida in ouvidas:
+        simples = _palavra_simples(ouvida)
+        if len(simples) < LETRAS_DE_CONTEUDO or simples.isdigit() or ouvida.lower().strip(",.:;!?") in PALAVRAS_DE_LIGACAO:
+            continue
+        if not any(difflib.SequenceMatcher(None, simples, escrita).ratio() >= PARECIDA for escrita in escritas):
+            fora.append(ouvida)
+    return fora
+
+
+def o_que_nao_bate(legendas, palavras):
+    """
+    [(o que a legenda diz, o que o servidor ouviu, quantas palavras de conteúdo ficaram de fora)] em cada ponto em que
+    a legenda da IA ([(início, fim, texto)]) troca ou pula uma palavra de conteúdo que o reconhecimento de voz ouviu
+    ([(início, fim, palavra)]). O ponto com número de um dos lados ("100%" e "cem por cento") fica de fora, como a
+    palavra que só a legenda tem: o reconhecimento perde palavras, e a legenda não erra por ter uma a mais.
+    """
+    import difflib
+    escritas = [palavra for _inicio, _fim, texto, *_tempos in legendas for palavra in texto.split()]
+    ouvidas = [palavra for _inicio, _fim, palavra in palavras]
+    comparacao = difflib.SequenceMatcher(None, [_palavra_simples(palavra) for palavra in escritas],
+                                         [_palavra_simples(palavra) for palavra in ouvidas], autojunk=False)
+    pontos = []
+    for tipo, de, ate, do_som, ate_o_som in comparacao.get_opcodes():
+        if tipo not in ("replace", "insert"):
+            continue
+        na_legenda, no_som = escritas[de:ate], ouvidas[do_som:ate_o_som]
+        if any(letra.isdigit() for palavra in na_legenda + no_som for letra in palavra):
+            continue
+        fora = _fora_da_legenda(no_som, na_legenda)
+        if fora:
+            pontos.append((" ".join(na_legenda), " ".join(no_som), len(fora)))
+    return pontos
+
+
+def _pontos_no_pedido(pontos):
+    """Os pontos em que as duas não batem, em palavras, para o pedido à IA (os MAXIMO_DE_PONTOS primeiros)."""
+    return "; ".join(f"a legenda diz '{escrito}', e o servidor ouviu '{ouvido}'" if escrito
+                     else f"a legenda pula '{ouvido}'" for escrito, ouvido, _quantas in pontos[:MAXIMO_DE_PONTOS])
+
+
+def _conferir_com_o_som(video, textos):
+    """
+    As legendas da fala conferidas com o que o reconhecimento de voz ouviu (o_que_nao_bate): onde uma palavra de
+    conteúdo ficou de fora, a IA ouve de novo e escreve a fala inteira (PROMPT_DA_LEGENDA_CONFERIDA), e a legenda nova
+    entra quando não deixa mais palavras de fora do que a de antes. Muda textos e o devolve.
+    """
+    legendas = textos.get("legendas")
+    if not legendas or textos.get("legenda_no_video") or textos.get("com_canto"):
+        return textos
+    palavras = videos.palavras_faladas(video)
+    if not palavras or len(palavras) < PALAVRAS_PARA_CONFERIR:
+        return textos
+    pontos = o_que_nao_bate(legendas, palavras)
+    if not pontos:
+        registro_processos.registrar("shopee_video", PROCESSO_DA_LEGENDA_CONFERIDA, LEGENDA_BATE, "", ok=True)
+        return textos
+    escrito = " ".join(texto for _inicio, _fim, texto, *_tempos in legendas)
+    ouvido = " ".join(palavra for _inicio, _fim, palavra in palavras)
+    dados = _resposta_da_ia(video, PROMPT_DA_LEGENDA_CONFERIDA.format(
+        legenda=escrito[:MAXIMO_DO_OUVIDO].replace('"', "'"), ouvido=ouvido[:MAXIMO_DO_OUVIDO].replace('"', "'"),
+        pontos=_pontos_no_pedido(pontos).replace('"', "'")))
+    novas = _legendas(dados.get("legendas"))
+    fora = sum(quantas for *_ponto, quantas in pontos)
+    antes = f"{len(pontos)} ponto(s), {fora} palavra(s) fora da legenda"
+    if not novas:
+        registro_processos.registrar("shopee_video", PROCESSO_DA_LEGENDA_CONFERIDA, LEGENDA_SEM_RESPOSTA, antes)
+        return textos
+    agora = sum(quantas for *_ponto, quantas in o_que_nao_bate(novas, palavras))
+    corrigiu = agora <= fora
+    if corrigiu:
+        textos["legendas"] = novas
+    registro_processos.registrar("shopee_video", PROCESSO_DA_LEGENDA_CONFERIDA,
+                                 LEGENDA_CORRIGIDA if corrigiu else LEGENDA_MANTIDA, f"{antes}, {agora} depois", ok=True)
+    return textos
+
+
+def _com_a_fala_certa(video, textos):
+    """
+    As legendas da fala conferidas com o som do vídeo: a fala que a 1ª resposta não ouviu (_conferir_a_fala), a letra
+    cantada fora (_sem_a_letra_cantada) e o que não bate com a voz corrigido (_conferir_com_o_som). No vídeo com a nossa
+    narração por voz de IA, a legenda é o próprio texto que a voz leu (narracao_shopee_video.legendas_do_roteiro), sem
+    perguntar nada à IA. Muda textos e o devolve.
+    """
+    import narracao_shopee_video
+    roteiro = [(inicio, fim, _so_letras(frase, 10 ** 6))
+               for inicio, fim, frase in narracao_shopee_video.legendas_do_roteiro(video)]
+    if roteiro:
+        textos["legendas"], textos["legenda_no_video"] = roteiro, False
+        registro_processos.registrar("shopee_video", PROCESSO_DA_LEGENDA_CONFERIDA, LEGENDA_DO_ROTEIRO, "", ok=True)
+        return textos
+    return _conferir_com_o_som(video, _sem_a_letra_cantada(video, _conferir_a_fala(video, textos)))
 
 
 # O tempo das legendas da fala vem do som do vídeo (videos.palavras_faladas), palavra por palavra: a IA
@@ -4761,7 +4989,7 @@ def textos_das_versoes(video, nome, lado=MINIATURA_A_DIREITA):
         textos[CHAVE_DAS_MANCHETES] = MANCHETES_NO_VIDRO
         # O exemplo mostra as legendas da fala como vai ao ar, também a da narração que a 1ª resposta não ouviu, e
         # sem a letra cantada.
-        textos = _sem_a_letra_cantada(video, _conferir_a_fala(video, textos))
+        textos = _com_a_fala_certa(video, textos)
     versoes = []
     for bruta in dados.get("versoes") if isinstance(dados.get("versoes"), list) else []:
         if not isinstance(bruta, dict):

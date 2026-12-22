@@ -9308,6 +9308,37 @@ def test_sem_o_proximo_ou_na_1a_aula_a_de_antes_nao_esta_na_tela(monkeypatch):
                                               lambda segundos: None)
 
 
+# --- As anotações do Claude no servidor (P354 1) ---
+
+def _notas_cifradas(chave, texto):
+    import bz2
+    from cryptography.fernet import Fernet
+    return Fernet(chave).encrypt(bz2.compress(texto.encode())).decode()
+
+
+def test_as_anotacoes_do_claude_ficam_no_banco_e_voltam_no_pacote_das_aulas(bm, tmp_path, monkeypatch, capsys):
+    # A pasta do Claude some quando a máquina da sessão troca: o lote cifrado fica no banco (que vai no backup) e volta
+    # aberto em todo pacote das aulas. O lote que não abre (cortado, outra chave) não troca o que estava.
+    import io
+    import zipfile
+    import registro_privado
+    from cryptography.fernet import Fernet
+    chave = Fernet.generate_key()
+    monkeypatch.setattr(registro_privado, "chave", lambda: chave)
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    cifrado = _notas_cifradas(chave, "## 25:190 (a aula) — ação")
+    assert cursos_robo.main(["aulas", "notas", "c25_270", cifrado]) == 0
+    assert "Anotações guardadas: 25 letra(s); 1 lote(s) no servidor." in capsys.readouterr().out
+    for nome, texto in (("c25_270", cifrado[:-9] + cifrado[-8:]), ("c25_270", _notas_cifradas(Fernet.generate_key(), "x")),
+                        ("../fora", cifrado), ("", cifrado), ("c25_270", "")):
+        assert cursos_robo.main(["aulas", "notas", nome, texto]) == 2
+    guardado = consultar("SELECT nome, cifrado FROM notas_do_claude")
+    assert guardado == ("c25_270", cifrado) and "ação" not in guardado[1]
+    assert cursos_robo.guardar_as_notas("c25_270", _notas_cifradas(chave, "de novo")) == 7
+    with zipfile.ZipFile(io.BytesIO(cursos_robo.pacote_das_aulas())) as pacote:
+        assert pacote.read("notas_c25_270.md").decode() == "de novo" and "mapa.json" in pacote.namelist()
+
+
 # --- Os vídeos do YouTube que as aulas recomendam (P349 1 e P350 1) ---
 
 def _listas_para_os_videos():

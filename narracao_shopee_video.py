@@ -32,9 +32,11 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import wave
+from collections import OrderedDict
 
 import db
 import registro_processos
@@ -449,6 +451,43 @@ def misturar_para_postar(video, wav, destino, duracao, mudo):
     return feito.returncode == 0 and os.path.exists(destino)
 
 
+# O que a nossa voz leu em cada vídeo narrado, enquanto o arquivo não muda: a legenda dele é o próprio texto. Ouvindo a
+# narração de volta, a IA erra o que soa igual (nas amostras de 22/12, "trás" no lugar de "traz"), e cada pergunta
+# custa uns segundos. Só os ROTEIROS_GUARDADOS últimos, na memória: a edição vem logo depois da narração.
+ROTEIROS_GUARDADOS = 8
+_roteiros = OrderedDict()
+_trava_dos_roteiros = threading.Lock()
+
+
+def guardar_o_roteiro(narrado, fala, segundos):
+    """Guarda o que a voz leu (fala) e em quantos segundos no vídeo narrado, para legendas_do_roteiro."""
+    marca = videos.marca_do_arquivo(narrado)
+    if marca is None or not fala:
+        return
+    with _trava_dos_roteiros:
+        _roteiros[marca] = (fala, segundos)
+        while len(_roteiros) > ROTEIROS_GUARDADOS:
+            _roteiros.popitem(last=False)
+
+
+def legendas_do_roteiro(video):
+    """
+    [(início, fim, frase)] da nossa narração neste vídeo, uma por frase, com o tempo repartido pelas letras (a edição
+    acerta cada palavra pelo som); [] no vídeo que não foi narrado aqui.
+    """
+    marca = videos.marca_do_arquivo(video)
+    with _trava_dos_roteiros:
+        fala, segundos = _roteiros.get(marca, ("", 0.0)) if marca is not None else ("", 0.0)
+    frases = [frase for frase in re.split(r"(?<=[.!?…])\s+", fala) if frase]
+    letras = sum(len(frase) for frase in frases)
+    legendas, inicio = [], COMECO_DA_VOZ
+    for frase in frases:
+        fim = inicio + segundos * len(frase) / letras
+        legendas.append((round(inicio, 2), round(fim, 2), frase))
+        inicio = fim
+    return legendas
+
+
 def _narrar(video, nome, duracao, mudo, destino, pasta):
     """(porquê, detalhe): "" e os números da fala com o vídeo narrado em destino; senão, o porquê fixo e ""."""
     try:
@@ -464,6 +503,7 @@ def _narrar(video, nome, duracao, mudo, destino, pasta):
     _rotulo, wav, segundos, velocidade = gravadas[0]
     if not misturar_para_postar(video, wav, destino, duracao, mudo):
         return MISTURA_QUE_FALHOU, ""
+    guardar_o_roteiro(destino, fala, segundos)
     return "", (f"{contar_palavras(fala)} palavra(s) em {segundos:.0f} s de fala, num vídeo de {duracao:.0f} s, "
                 f"velocidade {velocidade:.2f}")
 

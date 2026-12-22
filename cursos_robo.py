@@ -14,6 +14,7 @@ Quem usa: o explorar (passo gravar:SEGUNDOS do postador_shopee_video, no celular
 android.yml (instalar-gravador, que roda o `instalar` daqui).
 Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
 """
+import bz2
 import hashlib
 import io
 import json
@@ -1928,6 +1929,11 @@ def desmarcar_a_aula(posicao, numero):
     _mudar_o_curso(posicao, lambda curso: _a_aula(curso, numero, lambda aula: aula.pop("gravada_em", None)))
 
 
+# A aula que o Claude mandou gravar de novo, até o check dela: o que faltar outra vez vai aos casos
+# (cursos_plataforma_nova._texto_do_video_antes_do_play).
+MANDADA_REFAZER = "refeita"
+
+
 def conferir_as_aulas(posicao, numeros, vistas=True, agora=None):
     """
     A conferência do Claude (pedidos do Rafael de 24/11/2026: o check só depois de ver que a aula certa foi vista
@@ -1949,9 +1955,11 @@ def conferir_as_aulas(posicao, numeros, vistas=True, agora=None):
                 continue
             if vistas:
                 aula["vista_em"] = momento
+                aula.pop(MANDADA_REFAZER, None)
             else:
                 for chave in ("gravada_em", "sem_video", "vista_em"):
                     aula.pop(chave, None)
+                aula[MANDADA_REFAZER] = True
             mudadas += 1
         return mudadas
     mudadas = _mudar_o_curso(posicao, mudar) or 0
@@ -8030,14 +8038,63 @@ def tem_lista(mapa=None):
     return any((curso or {}).get("lista") or (curso or {}).get("lista_sem_bater") for curso in mapa["cursos"].values())
 
 
+# --- As anotações do Claude (P354 1) ---
+# O material do PDF do fim do curso: o Claude cifra o lote (bz2 e a chave do servidor) e o manda pelo cursos_robo.yml, e
+# ele fica no banco, que vai no backup de cada dia, porque a pasta do Claude some quando a máquina da sessão troca. Volta
+# aberto em todo pacote das aulas. DECISOES.md, Trabalho com o Claude.
+NOME_DAS_NOTAS = re.compile(r"[0-9a-z_]{1,40}")
+
+
+def _criar_a_tabela_das_notas(con):
+    con.execute("CREATE TABLE IF NOT EXISTS notas_do_claude (nome TEXT PRIMARY KEY, guardada_em TEXT, cifrado TEXT)")
+
+
+def _abrir_as_notas(cifrado, valor_chave=None):
+    """O texto de um lote; None quando ele não abre com a chave do servidor (chegou cortado ou é de outra chave)."""
+    from cryptography.fernet import Fernet, InvalidToken
+    import registro_privado
+    try:
+        return bz2.decompress(Fernet(valor_chave or registro_privado.chave()).decrypt(cifrado.encode())).decode()
+    except (InvalidToken, ValueError, OSError):
+        return None
+
+
+def guardar_as_notas(nome, cifrado, valor_chave=None, agora=None):
+    """
+    Guarda um lote das anotações do Claude, ainda cifrado; o mesmo nome troca o que estava. Devolve quantas letras ele tem
+    aberto, ou None quando o nome não serve ou o texto não abre: nada é gravado, e o Claude manda de novo.
+    """
+    cifrado = (cifrado or "").strip()
+    texto = _abrir_as_notas(cifrado, valor_chave) if NOME_DAS_NOTAS.fullmatch(nome or "") else None
+    if not texto:
+        return None
+    with db.conexao() as con:
+        _criar_a_tabela_das_notas(con)
+        con.execute("INSERT OR REPLACE INTO notas_do_claude (nome, guardada_em, cifrado) VALUES (?, ?, ?)",
+                    (nome, _texto(_agora(agora)), cifrado))
+    return len(texto)
+
+
+def notas_guardadas(valor_chave=None):
+    """{nome: o texto aberto} dos lotes guardados que abrem com a chave de agora."""
+    with db.conexao() as con:
+        _criar_a_tabela_das_notas(con)
+        linhas = con.execute("SELECT nome, cifrado FROM notas_do_claude ORDER BY nome").fetchall()
+    abertas = {nome: _abrir_as_notas(cifrado, valor_chave) for nome, cifrado in linhas}
+    return {nome: texto for nome, texto in abertas.items() if texto}
+
+
 def pacote_das_aulas(ate=None):
     """
-    O zip das aulas do próximo pacote, em bytes, com o mapa sem os endereços (mapa.json). A parte de uma aula leva os
-    textos dela, as folhas até a última da parte e o parte.json: as folhas que vieram e as que ficam para a próxima.
+    O zip das aulas do próximo pacote, em bytes, com o mapa sem os endereços (mapa.json) e as anotações do Claude
+    guardadas (notas_<nome>.md). A parte de uma aula leva os textos dela, as folhas até a última da parte e o
+    parte.json: as folhas que vieram e as que ficam para a próxima.
     """
     memoria = io.BytesIO()
     with zipfile.ZipFile(memoria, "w", zipfile.ZIP_DEFLATED) as arquivo_zip:
         arquivo_zip.writestr("mapa.json", json.dumps(mapa_para_o_claude(), ensure_ascii=False, indent=1))
+        for nome, texto in notas_guardadas().items():
+            arquivo_zip.writestr(f"notas_{nome}.md", texto)
         for nome, ultima in partes_do_pacote(ate):
             vieram = []
             for raiz, _, arquivos in os.walk(os.path.join(PASTA_DAS_AULAS, nome)):
@@ -9276,9 +9333,16 @@ def _aulas(argumentos):
         return _puxar(argumentos[1])
     if argumentos[:1] == ["youtube"] and len(argumentos) == 2:
         return _guardar_os_videos(argumentos[1])
+    if argumentos[:1] == ["notas"] and len(argumentos) == 3:
+        letras = guardar_as_notas(argumentos[1], argumentos[2])
+        if letras is None:
+            print("As anotações não foram guardadas: o nome não serve ou o texto não abre com a chave do servidor.")
+            return 2
+        print(f"Anotações guardadas: {letras} letra(s); {len(notas_guardadas())} lote(s) no servidor.")
+        return 0
     print("uso: cursos_robo.py aulas contar | ultima | tem-lista | cifrado [ATE] | apagar ATE | ler ARQUIVO PASTA | "
           "vistas AULAS | refazer AULAS (AULAS: 4:15,16;5:2-35) | segundos PEDIDO (PEDIDO: 4:10:750-765,790) | "
-          "checar [AAAA-MM-DD] | guardados | youtube CIFRADO")
+          "checar [AAAA-MM-DD] | guardados | youtube CIFRADO | notas NOME CIFRADO")
     return 2
 
 

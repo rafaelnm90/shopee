@@ -366,7 +366,9 @@ def test_relatorio_cifrado_so_abre_com_a_chave_do_registro_privado(monkeypatch, 
     assert "| Viral | 400 | 400 | 0 | 0 | 0,0 |" in tamanho
     # A comparação da voz (P443 1) vem entre a do em uso e o tamanho dos canais, também sem nenhum post.
     em_uso, narracao = em_uso.split(vendas.TITULO_DA_NARRACAO)
+    narracao, rosto = narracao.split(vendas.TITULO_DO_ROSTO)
     assert "# " not in em_uso and "# " not in narracao and "Nenhum post na medição ainda." in narracao
+    assert "# " not in rosto and "Nenhum post anotado ainda." in rosto
 
 
 def test_vendas_dos_videos_em_uso_e_parados_contam_os_7_dias_de_cada_post():
@@ -424,6 +426,29 @@ def test_a_comparacao_do_em_uso_nunca_escreve_na_saida_nem_derruba_o_relatorio(m
 
     monkeypatch.setattr(robo_shopee_video, "posts_pelo_em_uso", falha)
     assert vendas._parte_do_em_uso({}, agora) == f"{vendas.TITULO_DO_EM_USO}\n\nNão entrou: RuntimeError.\n"
+
+
+def test_a_comparacao_do_rosto_conta_como_a_do_em_uso_e_nunca_derruba_o_relatorio(monkeypatch, capsys):
+    # 22/12/2026 (P449 1): só mede; os vídeos com o rosto de alguém e os outros, com as vendas pelos vídeos em 7 dias.
+    import robo_shopee_video
+    agora = datetime(2026, 12, 30, 9, 0, tzinfo=fuso_horario)
+    pedidos = {"1": {"data": "2026-12-24", "status": "COMPLETED",
+                     "itens": [{"id": "10", "qtd": 2, "comissao": 3.5, "tipo": vendas.ORIGEM_DO_VIDEO}]}}
+
+    def postados():
+        print("conversa do módulo")
+        return [("2026-12-23", "1", ["10"]), ("2026-12-23", "0", ["11"])]
+
+    monkeypatch.setattr(robo_shopee_video, "posts_pelo_rosto", postados)
+    texto = vendas._parte_do_rosto(pedidos, agora)
+    assert "| com o rosto de alguém | 1 (1 + 0) | 1 | 2 | R$ 3,50 |" in texto
+    assert "| sem rosto | 1 (1 + 0) | 0 | 0 | R$ 0,00 |" in texto and capsys.readouterr().out == ""
+
+    def falha():
+        raise RuntimeError("sem o banco")
+
+    monkeypatch.setattr(robo_shopee_video, "posts_pelo_rosto", falha)
+    assert vendas._parte_do_rosto({}, agora) == f"{vendas.TITULO_DO_ROSTO}\n\nNão entrou: RuntimeError.\n"
 
 
 def test_vendidos_pelos_videos_contam_so_a_shopee_video_sem_os_cancelados():
@@ -534,7 +559,25 @@ def test_os_posts_de_cada_semana_saem_do_banco_sem_os_videos_dos_amigos():
     inserir("INSERT INTO shopee_video_rascunhos VALUES ('postado', '2026-12-15 10:00:00'), ('recusado', NULL)")
     inserir("INSERT INTO shopee_video_enviados VALUES ('enviado', '2026-12-15 10:00:00', '2026-12-15 11:00:00', NULL), "
             "('enviado', '2026-12-15 10:00:00', NULL, '42'), ('sem_edicao', '2026-12-15 10:00:00', NULL, '')")
-    assert "| 14/12 | 1 | 1 | 1 | 0 | R$ 0,00 |" in vendas._parte_dos_posts({}, agora)
+    parte = vendas._parte_dos_posts({}, agora)
+    assert "| 14/12 | 1 | 1 | 1 | 0 | R$ 0,00 |" in parte
+    # O vídeo de um amigo também fica fora da tabela das horas.
+    assert vendas.TITULO_DAS_HORAS in parte and "| 8h às 11h | 1 | 1 | 100% | 60 min | 0 |" in parte
+
+
+def test_a_hora_em_que_o_rafael_mais_posta_os_videos_que_recebe():
+    # 22/12/2026: com o celular só no curso (P448 3), quem posta é o Rafael, e só uma parte dos mandados vira post. A
+    # tabela mostra em que horas eles viram, para o assistente mandar nelas.
+    agora = datetime(2026, 12, 22, 9, 0, tzinfo=fuso_horario)
+    envios = [("2026-12-20 09:00:00", "2026-12-20 09:30:00"), ("2026-12-20 10:00:00", "2026-12-20 18:00:00"),
+              ("2026-12-20 10:30:00", None), ("2026-12-21 15:00:00", ""), ("2026-12-21 23:59:59", "2026-12-22 00:09:00"),
+              ("2026-10-01 09:00:00", "2026-10-01 09:10:00"), (None, None)]
+    texto = vendas.texto_das_horas_do_envio(envios, agora)
+    assert "| 8h às 11h | 3 | 2 | 67% | 480 min | 1 |" in texto
+    assert "| 14h às 17h | 1 | 0 | 0% | - | 0 |" in texto and "| 17h às 20h | 0 | 0 | - | - | 1 |" in texto
+    assert "| 20h às 24h | 1 | 1 | 100% | 10 min | 0 |" in texto and "| 0h às 8h | 0 | 0 | - | - | 1 |" in texto
+    # As faixas cobrem o dia inteiro, e a tabela sai junto da dos posts de cada semana.
+    assert [hora for de, ate in vendas.FAIXAS_DA_HORA for hora in range(de, ate)] == list(range(24))
 
 
 def test_vendas_dos_videos_com_a_voz_e_na_vez_da_musica_contam_os_7_dias_de_cada_post():
