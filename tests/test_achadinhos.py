@@ -15,19 +15,47 @@ def test_o_nome_do_anuncio_sai_sem_a_sobra(bm, anuncio, limpo):
     assert bm.limpar_nome_produto(anuncio) == limpo
 
 
-def test_a_legenda_do_achadinho_nao_quebra_com_um_sinal_de_menor_no_nome(bm):
+def test_o_produto_com_o_preco_vem_na_1a_linha_do_achadinho(bm):
+    # 22/12/2026: a notificação do celular só mostra o começo do post, que era a frase da IA, sem o produto nem o preço.
+    # O sinal de menor no nome ou na frase não pode quebrar o HTML.
     legenda = bm.montar_legenda_achadinho("Caneca Amo Café <3 & Leite", "20", 20, "⭐ 4,8 · 350 vendidos",
                                           "https://s.shopee.com.br/a", "☕ Café com amor <3")
-    assert "📦 <b>Caneca Amo Café &lt;3 &amp; Leite</b>" in legenda and legenda.startswith("☕ Café com amor &lt;3")
-    assert "R$ 25,00" in legenda and "R$ 20,00" in legenda and "-20% OFF" in legenda
-    assert "⭐ 4,8 · 350 vendidos" in legenda and legenda.endswith("Preço e estoque podem mudar.</i>")
+    assert legenda.split("\n") == [
+        "📦 <b>Caneca Amo Café &lt;3 &amp; Leite</b> por <b>R$\u00a020,00</b>", "☕ Café com amor &lt;3", "",
+        "💸 De <s>R$ 25,00</s>  ·  🔥 <b>-20% OFF</b>", "⭐ 4,8 · 350 vendidos", "",
+        "🔗 <b>Confira a oferta aqui</b> 👇", "https://s.shopee.com.br/a", "", "<i>⏳ Preço e estoque podem mudar.</i>"]
 
 
 def test_com_varios_precos_o_post_diz_a_partir_de(bm):
-    # O preço que muda com a cor ou o tamanho não ganha o "De ... por": o de antes seria de outra opção.
-    legenda = bm.montar_legenda_achadinho("Meia", 10.5, 30, "", "link", "🧦 Oi", varios_precos=True)
-    assert "🏷️ A partir de <b>R$ 10,50</b>  ·  🔥 <b>-30% OFF</b>" in legenda
-    assert "💸 De" not in legenda and "⭐" not in legenda
+    # O preço que muda com a cor ou o tamanho não ganha o "De", que seria de outra opção, nem o preço de cada peça.
+    legenda = bm.montar_legenda_achadinho("Kit 3 Meias", 10.5, 30, "", "link", "🧦 Oi", varios_precos=True)
+    assert legenda.startswith("📦 <b>Kit 3 Meias</b> a partir de <b>R$\u00a010,50</b>\n🧦 Oi\n\n🔥 <b>-30% OFF</b>\n\n🔗")
+    assert "💸 De" not in legenda and "⭐" not in legenda and "cada" not in legenda
+
+
+def test_sem_desconto_nem_prova_o_post_nao_ganha_linha_vazia_a_mais(bm, monkeypatch):
+    legenda = bm.montar_legenda_achadinho("Meia", 10.5, 0, "", "link", "🧦 Oi")
+    assert legenda.startswith("📦 <b>Meia</b> por <b>R$\u00a010,50</b>\n🧦 Oi\n\n🔗 ")
+    monkeypatch.setattr(bm.random, "choice", lambda lista: lista[0])
+    sem_preco = bm.montar_legenda_achadinho("Meia", "Consultar na Loja", 0, "", "link")
+    assert sem_preco == f"📦 <b>Meia</b>\n{bm.ABERTURAS_ACHADINHO[0]}\n\n🔗 <b>Confira a oferta aqui</b> 👇\nlink"
+
+
+@pytest.mark.parametrize("nome, preco, cada", [
+    ("Kit com 6 Relógios Femininos de Quartzo", 37.99, "R$ 6,34"),      # 6,3316: o centavo sobe
+    ("Kit 3 Sutiãs Sem Costura", 30.0, "R$ 10,00"), ("Kit 12 Pares de Meias", 24.0, "R$ 2,00"),
+    ("Jogo de Panelas 5 Peças", 199.9, "R$ 39,98"), ("Conjunto 4 Copos 300ml", 40.0, "R$ 10,00"),
+    # Sem a quantidade, com outra medida, com duas quantidades ou com um "mais", o post não diz quanto sai cada peça.
+    ("Caneca Térmica 500 ml", 40.0, ""), ("Kit 2 em 1 Escova Secadora", 90.0, ""), ("Kit 110V Furadeira", 90.0, ""),
+    ("Kit 2 Lençóis Casal 4 Peças", 80.0, ""), ("Kit 3 Camisetas + 2 Bermudas", 80.0, ""),
+    ("Kit 100 Parafusos", 20.0, ""), ("Kit 1 Tapete", 20.0, ""), ("Kit 1.5 Litros", 20.0, ""), ("Kit 3 Meias", None, "")])
+def test_o_kit_diz_quanto_sai_cada_peca(bm, nome, preco, cada):
+    assert bm.preco_de_cada_peca(nome, preco) == (f"🧮 Sai a <b>{cada}</b> cada" if cada else "")
+
+
+def test_o_preco_de_cada_peca_vai_embaixo_do_desconto(bm):
+    legenda = bm.montar_legenda_achadinho("Kit 3 Sutiãs", 37.99, 37, "⭐ 4,8 · 350 vendidos", "link", "👙 Conforto")
+    assert "-37% OFF</b>\n🧮 Sai a <b>R$ 12,67</b> cada\n⭐ 4,8" in legenda
 
 
 ANUNCIO = "Conjunto De Relógios Femininos De 6 Peças , De Quartzo Com Pulseira De Liga Unissex Da Moda Strass"
