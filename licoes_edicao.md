@@ -429,6 +429,10 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     **Regra:** antes de escrever, listar as marcas e as linhas que aparecem no nome do anúncio, na embalagem e no
     vídeo, e conferir cada texto com a lista: a capa, a frase, a vantagem, os textos do estilo e a chamada
     (`edicao_video._sem_marca_nos_textos`). A legenda da fala continua dizendo o que a pessoa diz.
+55. **O emoji de duplo sentido num produto de criança.** Na amostra de 22/12, a cueca infantil ganhou o rosto com calor,
+    de língua para fora, em cima de "macio". **Regra:** esse emoji nunca entra, em vídeo nenhum; no produto de bebê ou de
+    criança, só os inocentes (o bebê, o urso, a estrela, o sol, a bola, o certo...), a mesma lista do servidor
+    (`estilos_da_edicao.EMOJIS_DE_CRIANCA`), e nenhuma piada com a peça ou com o corpo.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
