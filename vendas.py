@@ -959,7 +959,8 @@ def _parte_da_atribuicao(agora):
 
     import api_shopee
     inicio = agora - timedelta(days=DIAS_DO_CAMINHO)
-    return texto_da_atribuicao(*asyncio.run(api_shopee.itens_das_compras(inicio.timestamp(), agora.timestamp())))
+    campos, itens = asyncio.run(api_shopee.itens_das_compras(inicio.timestamp(), agora.timestamp()))
+    return texto_da_atribuicao(campos, itens)
 
 
 def cifrado():
