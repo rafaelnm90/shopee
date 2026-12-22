@@ -94,6 +94,11 @@ TIPOS_DO_RADAR = {1: "Regras, comissão, cupons e campanhas", 2: "Punições e p
 DADO_DE_ACESSO = re.compile(r"senha|password|api[ _-]?key|\bchave\b|\btoken\b|login|acessos do servidor|🔐|🔑",
                             re.IGNORECASE)
 FORA_DO_PACOTE = "[mensagem com dado de acesso, fora do pacote]"
+# A chave de ligar e desligar da tela do app, nos passos do modo assistente ("desligue Permitir a reutilização (a 1ª
+# chave)"), não é dado de acesso: sem isto, os passos de cada vídeo ficavam fora do pacote (22/12/2026).
+CHAVE_DE_TELA = "(a 1ª chave)"
+# O e-mail mandado sozinho é a resposta a uma pergunta de login.
+SO_UM_EMAIL = re.compile(r"\S+@\S+\.\S+")
 
 # O que um post nunca deveria mostrar: sobra de programação, formatação crua e aviso de erro.
 SOBRAS = (
@@ -235,7 +240,7 @@ SEM_AS_MEDIDAS = re.compile(r"vídeo de 0 s|vídeo de \d+ s, (?:320x320|1x1),")
 def resumir(mensagem, id_do_rafael=None, nomes_dos_topicos=None, no_privado=False):
     """A mensagem do Telegram no que o Claude precisa ver, em texto simples."""
     texto = (getattr(mensagem, "message", None) or "").strip()
-    if no_privado and DADO_DE_ACESSO.search(texto):
+    if no_privado and (DADO_DE_ACESSO.search(texto.replace(CHAVE_DE_TELA, "")) or SO_UM_EMAIL.fullmatch(texto)):
         texto = FORA_DO_PACOTE
     reacoes = getattr(getattr(mensagem, "reactions", None), "results", None) or []
     topico = _topico(mensagem)
