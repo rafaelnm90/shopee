@@ -1868,11 +1868,22 @@ def test_comando_com_musica_poe_ela_no_video_inteiro_em_laco(monkeypatch, tmp_pa
     ffmpeg = comandos[-1]
     texto = " ".join(ffmpeg)
     filtro = ffmpeg[ffmpeg.index("-filter_complex") + 1]
-    assert "-stream_loop -1 -i musica.m4a" in texto and "anullsrc" not in texto
-    # A música é a 5ª entrada (foto, vídeo, miniatura, seta), do começo da foto ao fim: 1,5 + 10 s (P221 1).
-    assert "[4:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:11.500" in filtro
+    assert "-i musica.m4a" in texto and "anullsrc" not in texto
+    # A música é a 5ª entrada (foto, vídeo, miniatura, seta), do começo da foto ao fim: 1,5 + 10 s (P221 1), em volta.
+    assert ("[4:a]aresample=44100,aformat=channel_layouts=stereo,atrim=start=0,asetpts=PTS-STARTPTS,"
+            "aloop=loop=-1:size=2000000000,atrim=0:11.500") in filtro
     assert "afade=t=in:d=0.3" in filtro and "afade=t=out:st=10.000:d=1.5[a]" in filtro
     assert "[1:a]" not in filtro and "[a]" in ffmpeg
+
+
+def test_cada_musica_do_robo_tem_a_parte_cheia_anotada_e_comeca_nela():
+    # 22/12/2026: a música começava pela introdução, uns 10 dB mais baixa e de até 22 s, e o vídeo de 10 a 15 s acabava
+    # dentro dela.
+    assert set(edicao_video.videos.MUSICA_CHEIA) == {arquivo for _nome, arquivo in edicao_video.MUSICAS}
+    comando = edicao_video.videos.comando_foto_e_miniatura(
+        foto="f.jpg", video="v.mp4", destino="d.mp4", segundos=2, miniatura=180, centro=(576, 128), com_audio=False,
+        musica="midia/musica_calma.m4a", total=10.0)
+    assert "atrim=start=6.154,asetpts" in comando[comando.index("-filter_complex") + 1]
 
 
 def test_edicao_de_verdade_do_video_sem_som_sai_com_a_musica(tmp_path):

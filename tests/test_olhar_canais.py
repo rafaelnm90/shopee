@@ -126,6 +126,20 @@ def test_o_dado_de_acesso_da_conversa_com_o_bot_nunca_entra_no_pacote(monkeypatc
     assert conta.baixados == [] and os.listdir(oc.PASTA) == ["canais.md"]           # nem a imagem dela
 
 
+def test_os_passos_do_assistente_entram_no_pacote_e_o_email_de_um_login_nao(monkeypatch):
+    # O "(a 1ª chave)" dos passos de cada vídeo escondia a mensagem inteira, como se fosse uma chave de acesso.
+    import re
+    import assistente_shopee_video
+    monkeypatch.setattr(oc.videos, "quadros", _quadros_falsos)
+    passos = "1️⃣ Salve o vídeo.\n" + re.sub(r"<[^>]+>", "", assistente_shopee_video.LEMBRETE_DA_REUTILIZACAO)
+    conta = Conta({BOT: [_msg(5, passos), _msg(4, "fulano@exemplo.com"), _msg(3, "a chave da IA é 123")]})
+    oc.pedir()
+    rodar(oc.atender(conta))
+    texto = _canais_md()
+    assert "Permitir a reutilização (a 1ª chave)" in texto
+    assert "fulano@exemplo.com" not in texto and "123" not in texto and texto.count(oc.FORA_DO_PACOTE) == 2
+
+
 def test_a_conversa_que_nao_abre_nao_derruba_as_outras():
     _cadastrar(("-100500", "Acervo Viral"), ("-100600", "Grupo Público"))
     conta = Conta({-100600: [_msg(1, "oi")], BOT: []}, quebradas=[-100500])

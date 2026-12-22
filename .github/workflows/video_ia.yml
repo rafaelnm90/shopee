@@ -43,7 +43,8 @@ name: Vídeo de IA (Shopee Vídeo)
 # Claude, que os edita com a skill de edição do curso e manda as duas lado a lado (pedido do Rafael de 19/12/2026 e
 # P419 1). O log diz só quantos.
 # "estilos-amostras" edita vídeos da fonte do robô nos estilos que o servidor faz sozinho (a Zoeira e o Dinâmico, cada
-# um num vídeo com fala e num sem fala: estilos_da_edicao.py) e os põe nos casos, para o Claude ver antes do Rafael;
+# um num vídeo com fala e num sem fala: estilos_da_edicao.py) e, nos sem narração, também com a edição de sempre (o
+# antes e o depois), e os põe nos casos, para o Claude ver antes do Rafael;
 # nada é postado nem mandado a ninguém, e o log diz só os números de cada uma. Disparado de um ramo (o "ref"), usa o
 # código dele numa cópia à parte (.ensaio, apagada no fim), com o .env e o banco de sempre: o Claude vê as amostras do
 # que ainda não foi ao ar, e os robôs seguem com o código da main.

@@ -213,6 +213,17 @@ POR_CIMA = f"format=rgba,{NA_TABELA_DO_HD},format=yuva420p"
 # A música de fundo entra e sai devagar, em segundos.
 ENTRADA_DA_MUSICA = 0.3
 SAIDA_DA_MUSICA = 1.5
+# Onde cada música do robô fica cheia, em segundos, sempre no começo de um compasso: antes disso ela só se anuncia, uns
+# 10 dB mais baixa, e o vídeo de 10 a 15 s acabava dentro da introdução. A música começa nela em toda edição.
+MUSICA_CHEIA = {"musica_aconchegante.m4a": 22.857, "musica_animada.m4a": 8.136, "musica_calma.m4a": 6.154,
+                "musica_divertida.m4a": 15.484, "musica_elegante.m4a": 5.217, "musica_energia.m4a": 7.5,
+                "musica_fofa.m4a": 9.231, "musica_misterio.m4a": 20.0, "musica_romantica.m4a": 13.333,
+                "musica_tecnologia.m4a": 8.571, "musica_tropical.m4a": 9.6}
+
+
+def comeco_da_parte_cheia(musica):
+    """O segundo em que a música de fundo (o caminho dela) fica cheia; 0 na que não está na tabela."""
+    return MUSICA_CHEIA.get(os.path.basename(musica or ""), 0.0)
 
 
 def _capa_do_resto_na_abertura(indice, passagem=0.0):
@@ -328,8 +339,10 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
         filtro += "[foto][comfoto]concat=n=2:v=1:a=0[v]"
     saida = ["-map", "[v]"]
     if musica:
-        entradas += ["-stream_loop", "-1", "-i", musica]
+        entradas += ["-i", musica]
+        # Da parte cheia dela, em volta no vídeo mais longo que ela.
         filtro += (f";[{4 if seta else 3}:a]aresample=44100,aformat=channel_layouts=stereo,"
+                   f"atrim=start={comeco_da_parte_cheia(musica):g},asetpts=PTS-STARTPTS,aloop=loop=-1:size=2000000000,"
                    f"atrim=0:{total:.3f},asetpts=PTS-STARTPTS,afade=t=in:d={ENTRADA_DA_MUSICA},"
                    f"afade=t=out:st={max(0.0, total - SAIDA_DA_MUSICA):.3f}:d={SAIDA_DA_MUSICA}[a]")
         saida += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"]

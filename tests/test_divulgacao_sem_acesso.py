@@ -135,3 +135,8 @@ def test_atualizar_config_le_altera_e_grava(bm):
     assert db.ler_config("teste") == {"a": 1, "b": 2}
     assert db.atualizar_config("nova", lambda d: d.update(x=1)) is None
     assert db.ler_config("nova") == {"x": 1}
+
+
+def test_o_checkup_conhece_as_configuracoes_de_todos_os_assuntos(div):
+    import checkup
+    assert {chave for _nome, chave in checkup.CHAVES_DA_DIVULGACAO} == {e["chave"] for e in div.ESCOPOS.values()}

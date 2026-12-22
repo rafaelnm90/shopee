@@ -21,8 +21,8 @@ Nada entra duas vezes: a música só no vídeo sem música, e baixa por baixo da
 ouviu; e a voz de quem fala do produto fica sempre como veio (P446 1). O estilo de cada vídeo é sorteado, sem repetir o
 do anterior, ou é o que a pessoa escolheu (estilo_da_vez).
 
-Usado por: edicao_video.editar_para_postar (com estilo), no vídeo pedido na hora (P447 1), e video_ia.yml (as amostras, só
-para o Claude ver).
+Usado por: edicao_video.editar_para_postar (com estilo), em todo vídeo que o modo assistente manda, o pedido na hora (P447
+1) e o do horário, e video_ia.yml (as amostras, só para o Claude ver).
 
     python3 estilos_da_edicao.py amostras     no servidor: cada estilo com e sem fala, nos casos do Claude
 """
@@ -46,9 +46,9 @@ logger = logging.getLogger("Estilos")
 NORMAL, ZOEIRA, DINAMICO = "normal", "zoeira", "dinamico"
 ESTILOS = (NORMAL, ZOEIRA, DINAMICO)
 NOMES = {NORMAL: "Normal", ZOEIRA: "Zoeira", DINAMICO: "Dinâmico"}
-# Ligados em 22/12/2026 (P447 1): o vídeo pedido na hora, no Quero um vídeo 🎬 e no Enviar 1 Agora 📤, sai num deles, por
-# sorteio (assistente_shopee_video._estilo_da_vez). Desligados, ele vai com a edição normal, sem nada disso.
-# Decisão do Rafael: DECISOES.md, Trabalho com o Claude
+# Ligados em 22/12/2026 (P447 1): o vídeo pedido na hora, no Quero um vídeo 🎬 e no Enviar 1 Agora 📤, e o do horário do
+# modo assistente saem num deles, por sorteio (assistente_shopee_video._estilo_da_vez). Desligados, vão com a edição
+# normal, sem nada disso. Decisão do Rafael: DECISOES.md, Trabalho com o Claude
 LIGADO = True
 CHAVE = "estilos_da_edicao"         # o último estilo e a última letra, para não repetir
 PROCESSO = "edição do vídeo: estilo do servidor"
@@ -125,12 +125,6 @@ REFERENCIA = -16.0
 MUSICA_COM_VOZ, MUSICA_SOB_A_VOZ, RAMPA = -2.0, -9.0, 0.15      # dB: nas pausas e por baixo de cada fala
 SOM_DE_FUNDO_COM_MUSICA = -10.0     # dB: o barulho da cena, sem ninguém falando do produto, por baixo da música
 LIMITE_DO_PICO = 0.79
-# Onde cada música do robô fica cheia, em segundos, sempre no começo de um compasso: antes disso ela só se anuncia, uns
-# 10 dB mais baixa, e o vídeo de 10 a 15 s acabava dentro da introdução.
-MUSICA_CHEIA = {"musica_aconchegante.m4a": 22.857, "musica_animada.m4a": 8.136, "musica_calma.m4a": 6.154,
-                "musica_divertida.m4a": 15.484, "musica_elegante.m4a": 5.217, "musica_energia.m4a": 7.5,
-                "musica_fofa.m4a": 9.231, "musica_misterio.m4a": 20.0, "musica_romantica.m4a": 13.333,
-                "musica_tecnologia.m4a": 8.571, "musica_tropical.m4a": 9.6}
 # Com o fundo das pausas a menos disto da voz, já há algo tocando (ou barulho demais): a nossa música não entra.
 FUNDO_JA_CHEIO = 12.0
 # E, com o silêncio entre as palavras a mais disto abaixo da voz, não há música nenhuma, mesmo que a IA diga que há: nas
@@ -844,7 +838,7 @@ def som_do_plano(video, marcas, palavras, com_musica, musica, efeitos, duracao):
         som["original"] = {"ganho_db": ganho if com_voz or ja_tem or not entra else SOM_DE_FUNDO_COM_MUSICA,
                            "comprimir": com_voz and _voz_irregular(video, palavras)}
     if entra:
-        som["musica"] = {"arquivo": musica, "de": MUSICA_CHEIA.get(os.path.basename(musica), 0.0),
+        som["musica"] = {"arquivo": musica, "de": videos.comeco_da_parte_cheia(musica),
                          "ganho_db": MUSICA_COM_VOZ if com_voz else 0.0,
                          "abaixar": _trechos_da_fala(palavras) if com_voz else []}
     return som
@@ -1182,7 +1176,8 @@ def _uma_amostra(pedido, arquivo, foto, nome, destino):
 def fazer_as_amostras():
     """
     No servidor: uma amostra de cada linha de AMOSTRAS, com vídeos da fonte do robô, nos casos do Claude (casos_robo),
-    com o plano de cada uma e o vídeo como veio. Nada é postado nem mandado a ninguém, e o log só tem números.
+    com o plano de cada uma, o vídeo como veio e, nas sem narração, o mesmo vídeo com a edição de sempre, sem o estilo
+    (o antes e o depois que o Claude mostra ao Rafael). Nada é postado nem mandado a ninguém, e o log só tem números.
     """
     import casos_robo
     import edicao_video
@@ -1230,6 +1225,8 @@ def fazer_as_amostras():
             continue                    # o vídeo que não serviu dá a vez a outro
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", arquivo, "-vf", "scale=360:-2", "-crf", "30", "-c:a", "aac",
                         "-b:a", "96k", os.path.join(pasta, f"{numero}_como_veio.mp4")], timeout=180)
+        if not pedido[2]:
+            _uma_amostra(("",) + pedido[1:], arquivo, foto, nome, os.path.join(pasta, f"{numero}_sem_estilo.mp4"))
         faltam.remove(pedido)
         feitas += 1
     print(f"Amostras nos casos: {feitas} de {len(AMOSTRAS)} ({olhados} vídeo(s) olhado(s))")

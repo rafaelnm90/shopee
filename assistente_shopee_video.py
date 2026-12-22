@@ -520,10 +520,39 @@ def chave_do_envio(id_unico):
     return hashlib.sha1(id_unico.encode()).hexdigest()[:16]
 
 
-def botao_postei(id_unico):
-    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
-        text=BOTAO_POSTEI, callback_data=f"{CALLBACK_POSTEI}{chave_do_envio(id_unico)}")]])
+# O botão de copiar do Telegram leva até isto; o texto maior fica só na mensagem, onde o toque também copia.
+MAXIMO_DO_COPIAR = 256
+
+
+def o_que_os_botoes_levam(textos, produtos, link, nomes):
+    """O que vai nos botões da mensagem dos passos (botoes_da_postagem): o link, os textos e o nome no vídeo do 1º."""
+    return {"link": link or "", "titulo": textos.get("titulo") or "", "comentario": textos.get("comentario") or "",
+            "nome": (nomes or {}).get(produtos[0].get("nome"), "") if produtos else ""}
+
+
+def botoes_da_postagem(botoes, id_unico=""):
+    """
+    Os botões embaixo dos passos, na ordem de usar: abrir o produto para favoritar, copiar o título, o nome no vídeo e o
+    comentário com um toque e, com id_unico (o privado do Rafael), o Postei ✅. botoes: o_que_os_botoes_levam; o envio
+    guardado sem eles vai só com o Postei. None sem nenhum.
+    Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
+    """
+    from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
+    botoes = botoes or {}
+
+    def copiar(rotulo, chave):
+        texto = botoes.get(chave) or ""
+        return [InlineKeyboardButton(text=rotulo, copy_text=CopyTextButton(text=texto))] if (
+            0 < len(texto) <= MAXIMO_DO_COPIAR) else []
+
+    linhas = [[InlineKeyboardButton(text="❤️ Abrir o produto", url=botoes["link"])] if botoes.get("link") else [],
+              copiar("📋 Copiar o título", "titulo"), copiar("🏷️ Copiar o nome do produto", "nome"),
+              copiar("💬 Copiar o comentário", "comentario")]
+    if id_unico:
+        linhas.append([InlineKeyboardButton(text=BOTAO_POSTEI,
+                                            callback_data=f"{CALLBACK_POSTEI}{chave_do_envio(id_unico)}")])
+    linhas = [linha for linha in linhas if linha]
+    return InlineKeyboardMarkup(inline_keyboard=linhas) if linhas else None
 
 
 def marcar_postado(chave, agora=None):
@@ -1197,7 +1226,8 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
     tem som: o editado já leva a música de fundo, P55), o passo de postar lembra de pôr uma
     música da Shopee (P48). Com narrado=True (o vídeo vai com a narração por voz de IA, P355 1), o passo de postar
     lembra de ligar o Rótulo de conteúdo gerado por IA na tela final: a voz é sintética (P8). Toda mensagem, também a
-    do grupo dos amigos, lembra de desligar a Permitir a reutilização na tela final (P409 1).
+    do grupo dos amigos, lembra de desligar a Permitir a reutilização na tela final (P409 1). Os botões que vão embaixo
+    são os de botoes_da_postagem.
     Decisão do Rafael: DECISOES.md, Shopee Vídeo.
     """
     mais = list(mais or ())
@@ -1239,7 +1269,8 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
     return (
         (f"🎬 {amigo}, a sua postagem para a Shopee Vídeo está pronta\n" if amigo
          else "🎬 <b>Postagem pronta para a Shopee Vídeo</b>\n")
-        + "Siga na ordem: abrir o link no meio da postagem faz a Shopee perder o que você já fez.\n\n"
+        + "Siga na ordem: abrir o link no meio da postagem faz a Shopee perder o que você já fez. Os botões embaixo "
+        "abrem o produto e copiam cada texto com um toque.\n\n"
         "1️⃣ <b>Salve o vídeo</b> acima na galeria.\n\n"
         f"{favoritar}\n\n"
         "3️⃣ <b>Poste:</b> Shopee → Eu → Criadores e Afiliados → Perfil em Shopee Vídeo → "
@@ -1340,7 +1371,7 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
     "responder_a"}): o pedido do Rafael no grupo dos amigos, e o mesmo vídeo vai também ao grupo (P281 1). na_hora
     (o Enviar 1 Agora 📤; o pedido no grupo é sempre na hora, P447 1): o vídeo vai assim que fica pronto, com a edição
     do servidor num estilo sorteado, e a do Claude vem depois, como a 2ª versão; sem ele (o envio do horário), o vídeo
-    espera a edição do Claude (P434 1 e P445 1).
+    espera a edição do Claude (P434 1 e P445 1), com a do servidor, também num estilo sorteado, de reserva.
     """
     na_hora = na_hora or bool(no_grupo)
     pular, tentativas, medida = set(), 0, {"comeco": time.monotonic(), "videos": 0}
@@ -1441,8 +1472,8 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
 
 def _estilo_da_vez(tom=""):
     """
-    O estilo da edição do servidor no vídeo pedido na hora (P447 1): um sorteado, nunca o do vídeo anterior
-    (estilos_da_edicao.estilo_da_vez), ou o tom de um pedido que já o traz; "" com os estilos desligados.
+    O estilo da edição do servidor em cada vídeo, o pedido na hora (P447 1) e o do horário: um sorteado, nunca o do vídeo
+    anterior (estilos_da_edicao.estilo_da_vez), ou o tom de um pedido que já o traz; "" com os estilos desligados.
     """
     import estilos_da_edicao
     return estilos_da_edicao.estilo_da_vez(tom) if estilos_da_edicao.LIGADO else ""
@@ -1458,8 +1489,8 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     e o vídeo em que alguém fala por cima de uma música que abafa a fala, sem ninguém cantando, vai com a fala separada
     e a música bem baixa (P371 1: separacao_shopee_video.separar_para_postar); e a frase do começo vai na fórmula
     ("Achei na Shopee" ou "POV: você") num vídeo e na de hoje no seguinte (P390 1: edicao_video.editar_para_postar com
-    medir_a_abertura). No vídeo pedido na hora (P447 1), estilo é o da edição do servidor, e, no de um amigo do grupo
-    (do_amigo), metade dos sem fala também vai com a narração, por sorteio, fora da medição.
+    medir_a_abertura). estilo é o da edição do servidor (_estilo_da_vez), e, no vídeo de um amigo do grupo (do_amigo),
+    metade dos sem fala também vai com a narração, por sorteio, fora da medição (P447 1).
     Anota no registro como saiu e devolve "" quando deu certo, ou o motivo
     fixo. O edicao_video importa este módulo: o import fica aqui dentro.
     """
@@ -1536,9 +1567,10 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
                             correndo):
     """
     Prepara o vídeo e manda no privado do Rafael (admin_id) ou, com amigo (preparar_para_o_amigo), no grupo dos
-    amigos. Com no_grupo (o pedido do Rafael no grupo), vai ao privado e o mesmo vídeo ao grupo. O do amigo e o pedido
-    na hora (na_hora) vão com a edição do servidor num estilo sorteado, sem esperar o Claude (P447 1); medida recebe em
-    "edicao" os segundos dela, e correndo, as tarefas que vão junto com ela. Devolve a frase fixa do que aconteceu.
+    amigos. Com no_grupo (o pedido do Rafael no grupo), vai ao privado e o mesmo vídeo ao grupo. O servidor edita num
+    estilo sorteado; o do amigo e o pedido na hora (na_hora) vão com essa edição, sem esperar o Claude (P447 1), e, no do
+    horário, ela é a reserva. medida recebe em "edicao" os segundos dela, e correndo, as tarefas que vão junto com ela.
+    Devolve a frase fixa do que aconteceu.
     """
     from aiogram.types import FSInputFile
 
@@ -1573,7 +1605,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             registrar(video["id"], "sem_edicao", SEM_PRODUTO_NO_LINK, agora, amigo=dono)
             return SEM_PRODUTO_NO_LINK
         arquivo = os.path.join(pasta, os.path.basename(video["arquivo"]))
-        estilo = _estilo_da_vez((amigo or no_grupo or {}).get("tom") or "") if amigo or na_hora else ""
+        estilo = _estilo_da_vez((amigo or no_grupo or {}).get("tom") or "")
         if amigo or na_hora:
             # A IA escreve o título e o comentário, e o servidor acha os outros anúncios do produto e os nomes deles,
             # enquanto ele edita: de 1 a 2 min a menos em cada pedido na hora (P447 1). No envio do horário, a IA só é
@@ -1655,6 +1687,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             return JA_COM_OUTRO
         passos = montar_mensagem(textos, produtos, do_grupo, mudo, nomes=nomes, amigo=amigo["mencao"],
                                  mais=mais_do_grupo, narrado=narrado)
+        botoes = o_que_os_botoes_levam(textos, produtos, do_grupo, nomes)
         # O vídeo vai na hora, com a edição do robô, e a do Claude fica esperando para ir depois, como a 2ª versão, em
         # resposta ao mesmo pedido (P438 1: espera_do_claude.SEGUNDA_VERSAO).
         estilo = vez_da_narracao.get("estilo") or ""
@@ -1662,7 +1695,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
                  "escolhas": dict(amigo.get("escolhas") or {}), "estilo": estilo, espera.SEGUNDA_VERSAO: True}
         segunda = await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=True)
         try:
-            await _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=segunda, estilo=estilo)
+            await _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=segunda, estilo=estilo, botoes=botoes)
         except Exception:
             if segunda:
                 # Sem a 1ª versão no grupo, a 2ª não vai sozinha.
@@ -1672,19 +1705,21 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         return MANDADO_AO_AMIGO
     passos = montar_mensagem(textos, produtos, link, mudo, cobrindo, nomes,
                              mais=await com_os_links(mais, api_shopee.ETIQUETA_SHOPEE_VIDEO), narrado=narrado)
-    passos_do_grupo = ""
+    passos_do_grupo, botoes_do_grupo = "", {}
     if no_grupo:
         # O pedido do Rafael no grupo dos amigos: o mesmo vídeo vai ao grupo, em resposta ao pedido, com os passos sem
         # o Postei ✅, que fica no privado (P281 1).
         try:
-            passos_do_grupo = montar_mensagem(textos, produtos, await link_para_o_grupo(link), mudo, nomes=nomes,
-                                              amigo=no_grupo["mencao"],
+            do_grupo = await link_para_o_grupo(link)
+            passos_do_grupo = montar_mensagem(textos, produtos, do_grupo, mudo, nomes=nomes, amigo=no_grupo["mencao"],
                                               mais=await com_os_links(mais, api_shopee.ETIQUETA_GRUPO_DOS_AMIGOS),
                                               narrado=narrado)
+            botoes_do_grupo = o_que_os_botoes_levam(textos, produtos, do_grupo, nomes)
         except Exception as e:
             logger.warning(f"⚠️ [Grupo dos Amigos] Os passos do vídeo do Rafael no grupo não saíram: {type(e).__name__}")
     envio = {"tipo": espera.DO_RAFAEL, "video_id": video["id"], "passos": passos,
              "no_grupo": dict(no_grupo) if no_grupo and passos_do_grupo else None, "passos_do_grupo": passos_do_grupo,
+             "botoes": o_que_os_botoes_levam(textos, produtos, link, nomes), "botoes_do_grupo": botoes_do_grupo,
              "tom": (no_grupo or {}).get("tom") or "", "escolhas": dict((no_grupo or {}).get("escolhas") or {}),
              "estilo": vez_da_narracao.get("estilo") or "",
              "registro": {"cobrindo": bool(cobrindo), "item": item, "assinatura": assinatura,
@@ -1711,7 +1746,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
 
 
 def _no_estilo(estilo):
-    """O estilo da edição do servidor na legenda do vídeo pedido na hora (P447 1); "" no que não tem um."""
+    """O estilo da edição do servidor na legenda do vídeo (P447 1); "" no que não tem um."""
     nome = edicao_claude.nome_do_tom(estilo)
     return f", no estilo {nome}" if nome else ""
 
@@ -1726,7 +1761,8 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
     from aiogram.types import FSInputFile
     registro = envio.get("registro") or {}
     if envio.get("tipo") == espera.DO_AMIGO:
-        await _mandar_ao_amigo(bot, envio["amigo"], arquivo, envio["passos"], estilo=envio.get("estilo") or "")
+        await _mandar_ao_amigo(bot, envio["amigo"], arquivo, envio["passos"], estilo=envio.get("estilo") or "",
+                               botoes=envio.get("botoes"))
         registrar(envio["video_id"], "enviado", "", agora, item=registro.get("item", ""),
                   amigo=registro.get("amigo", ""), assinatura=registro.get("assinatura", ""))
         return MANDADO_AO_AMIGO
@@ -1735,14 +1771,14 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
                                  "mensagem abaixo.",
                          **await videos.para_o_telegram(arquivo))
     await bot.send_message(admin_id, envio["passos"] + aviso, parse_mode="HTML", disable_web_page_preview=True,
-                           reply_markup=botao_postei(envio["video_id"]))
+                           reply_markup=botoes_da_postagem(envio.get("botoes"), envio["video_id"]))
     registrar(envio["video_id"], "enviado", "", agora, cobrindo=registro.get("cobrindo", False),
               item=registro.get("item", ""), assinatura=registro.get("assinatura", ""),
               em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""))
     if envio.get("no_grupo") and envio.get("passos_do_grupo"):
         try:
             await _mandar_ao_amigo(bot, envio["no_grupo"], arquivo, envio["passos_do_grupo"] + aviso,
-                                   estilo=envio.get("estilo") or "")
+                                   estilo=envio.get("estilo") or "", botoes=envio.get("botoes_do_grupo"))
         except Exception as e:
             logger.warning(f"⚠️ [Grupo dos Amigos] O vídeo do Rafael não saiu no grupo: {type(e).__name__}")
     return MANDADO_NO_PRIVADO
@@ -1782,8 +1818,8 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
     O vídeo preparado espera a edição do Claude (P434 1: espera_do_claude.esperar)? Só com a edição ligada (a normal
     feita, arquivo, fica de reserva), fora da bebida alcoólica (a capa dos avisos, P43) e com o que a edição normal
     guardou para a capa, a seta e a chamada irem por cima do editado. Os dados do Claude levam o nome do produto, a vez
-    da narração (P355 1), a frase do começo da edição normal (P390 1), o tom de um pedido que o traz e, no vídeo que já
-    foi com a edição do servidor, a marca da 2ª versão e o estilo da 1ª (P438 1 e P447 1). True quando ficou esperando.
+    da narração (P355 1), a frase do começo da edição normal (P390 1), o tom de um pedido que o traz, o estilo da edição
+    do servidor e, no vídeo que já foi com ela, a marca da 2ª versão (P438 1 e P447 1). True quando ficou esperando.
     """
     if (not pasta or not _edicao_ligada(fonte) or textos.get("bebida_alcoolica") or not anotado.get("refazer")
             or not espera.pode_esperar()):
@@ -1798,11 +1834,11 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
         # As escolhas do painel do grupo dos amigos (P440 1): valem só na edição do Claude.
         dados["escolhas"] = escolhas_da_edicao.para_o_claude(envio["escolhas"])
     if envio.get(espera.SEGUNDA_VERSAO):
-        # Quem pediu já tem o vídeo com a edição do servidor: a do Claude vai como a 2ª versão (P438 1 e P447 1), de
-        # preferência noutro estilo.
+        # Quem pediu já tem o vídeo com a edição do servidor: a do Claude vai como a 2ª versão (P438 1 e P447 1).
         dados[espera.SEGUNDA_VERSAO] = True
-        if envio.get("estilo"):
-            dados["estilo_da_primeira"] = envio["estilo"]
+    if envio.get("estilo"):
+        # A do Claude vai de preferência noutro estilo; a do horário também pode virar a 2ª versão (P445 1).
+        dados["estilo_da_primeira"] = envio["estilo"]
     envio = dict(envio, refazer=anotado["refazer"])
     return await asyncio.to_thread(espera.esperar, envio, video["arquivo"], arquivo, anotado.get("foto"), dados)
 
@@ -1844,11 +1880,12 @@ def _em_resposta_a(mensagem_id):
     return ReplyParameters(message_id=mensagem_id, allow_sending_without_reply=True) if mensagem_id else None
 
 
-async def _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=False, estilo=""):
+async def _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=False, estilo="", botoes=None):
     """
     O vídeo no grupo dos amigos, em resposta à mensagem do pedido (P272 2), e os passos em resposta ao vídeo: com
     outros pedidos na fila, cada um fica junto do seu. segunda_versao: a do Claude está esperando para ir depois, e a
-    legenda avisa (P438 1). estilo: o da edição do servidor, na legenda (P447 1).
+    legenda avisa (P438 1). estilo: o da edição do servidor, na legenda (P447 1). botoes: os dos passos, sem o Postei ✅
+    (botoes_da_postagem).
     """
     from aiogram.types import FSInputFile
     legenda = (f"🎬 {amigo['mencao']}, o seu vídeo para a Shopee Vídeo{_no_estilo(estilo)}. Os passos vêm em resposta a "
@@ -1859,4 +1896,5 @@ async def _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=False, es
                                    reply_parameters=_em_resposta_a(amigo.get("responder_a")),
                                    **await videos.para_o_telegram(arquivo))
     await bot.send_message(amigo["grupo"], passos, parse_mode="HTML", disable_web_page_preview=True,
-                           reply_parameters=_em_resposta_a(getattr(enviado, "message_id", None)))
+                           reply_parameters=_em_resposta_a(getattr(enviado, "message_id", None)),
+                           reply_markup=botoes_da_postagem(botoes))

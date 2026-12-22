@@ -1,4 +1,5 @@
 """Modo assistente da Shopee Vídeo: quando mandar, qual vídeo, texto da IA, produtos e a mensagem do privado."""
+import html
 import json
 import os
 import re
@@ -984,7 +985,7 @@ def test_video_mandado_cobrindo_o_robo_tem_o_postei_e_conta_no_plano_dele(monkey
     bot = BotComBotao()
     assert rodar(asv.preparar_e_enviar(bot, 42, _as("14:00"), cobrindo=True)) == "postagem mandada no seu privado"
     [teclado] = bot.botoes
-    [[botao]] = teclado.inline_keyboard
+    [botao] = teclado.inline_keyboard[-1]
     chave = asv.chave_do_envio("novo")
     assert botao.text == "Postei ✅" and botao.callback_data == asv.CALLBACK_POSTEI + chave
     assert len(botao.callback_data.encode()) <= 64
@@ -1001,11 +1002,62 @@ def test_video_mandado_cobrindo_o_robo_tem_o_postei_e_conta_no_plano_dele(monkey
     assert asv.sem_postei_cobrindo_o_robo("2026-10-05") == 0
 
 
+def _rotulos(teclado):
+    """{rótulo do botão: o link, o texto que ele copia ou "toque"} dos botões, na ordem."""
+    return {b.text: b.url or (b.copy_text.text if b.copy_text else "toque")
+            for linha in (teclado.inline_keyboard if teclado else []) for b in linha}
+
+
+def test_os_passos_vem_com_os_botoes_de_abrir_e_de_copiar(monkeypatch):
+    # 22/12/2026 (P449 1): postar à mão com menos toques. Embaixo dos passos, um botão abre o produto para favoritar, um
+    # copia cada texto e, no privado do Rafael, o Postei ✅ no fim; o link do botão é o mesmo dos passos.
+    _preparar(monkeypatch, TEXTOS)
+
+    async def nomes(lista):
+        return {nome: "Garrafa que Mantém Gelado 🧊" for nome in lista}
+
+    monkeypatch.setattr(asv, "nomes_no_video", nomes)
+    bot = BotComBotao()
+    assert rodar(asv.preparar_e_enviar(bot, 42, _as("14:00"))) == asv.MANDADO_NO_PRIVADO
+    botoes, passos = _rotulos(bot.botoes[0]), bot.mensagens[0][1]
+    assert list(botoes) == ["❤️ Abrir o produto", "📋 Copiar o título", "🏷️ Copiar o nome do produto",
+                            "💬 Copiar o comentário", "Postei ✅"]
+    assert f"🔗 {botoes['❤️ Abrir o produto']}\n" in passos and "Os botões embaixo" in passos
+    assert botoes["📋 Copiar o título"] == TEXTOS["titulo"]
+    assert botoes["🏷️ Copiar o nome do produto"] == "Garrafa que Mantém Gelado 🧊"
+    assert f"<code>{html.escape(botoes['💬 Copiar o comentário'])}</code>" in passos
+
+
+def test_no_grupo_os_botoes_levam_o_link_do_grupo_e_nao_tem_o_postei(monkeypatch):
+    _preparar_do_amigo(monkeypatch)
+
+    async def converter(link, etiqueta, avisar_falha=True):
+        return f"https://s.shopee.com.br/{etiqueta}-{link.rsplit('/', 1)[-1]}"
+
+    monkeypatch.setattr(asv.api_shopee, "converter_link_shopee", converter)
+    bot = BotDoGrupo()
+    assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:00"))) == asv.MANDADO_AO_AMIGO
+    video, passos = bot.envios
+    botoes = _rotulos(passos["botoes"])
+    assert video["botoes"] is None and "Postei ✅" not in botoes
+    assert botoes["❤️ Abrir o produto"] == "https://s.shopee.com.br/grupoamigos-abc"
+    assert botoes["📋 Copiar o título"] == TEXTOS["titulo"]
+
+
+def test_o_texto_que_nao_cabe_no_botao_de_copiar_fica_so_na_mensagem():
+    # O Telegram recusa a mensagem inteira com um botão de copiar de mais de 256 letras.
+    levam = {"link": "https://s.shopee.com.br/x", "titulo": "a" * 256, "comentario": "b" * 257, "nome": ""}
+    assert list(_rotulos(asv.botoes_da_postagem(levam))) == ["❤️ Abrir o produto", "📋 Copiar o título"]
+    # O envio guardado antes dos botões vai só com o Postei ✅; sem nada para pôr, nenhum teclado.
+    assert list(_rotulos(asv.botoes_da_postagem(None, "novo"))) == ["Postei ✅"]
+    assert asv.botoes_da_postagem({}) is None
+
+
 def test_video_mandado_com_o_robo_no_ar_tem_o_postei_mas_nao_conta_no_plano_dele(monkeypatch):
     _preparar(monkeypatch, TEXTOS)
     bot = BotComBotao()
     assert rodar(asv.preparar_e_enviar(bot, 42, _as("14:00"))) == "postagem mandada no seu privado"
-    assert bot.botoes[0].inline_keyboard[0][0].text == "Postei ✅"
+    assert bot.botoes[0].inline_keyboard[-1][0].text == "Postei ✅"
     assert "5️⃣ <b>Postou?</b>" in bot.mensagens[0][1] and "conta no plano" not in bot.mensagens[0][1]
     assert asv.marcar_postado(asv.chave_do_envio("novo"), _as("14:30")) == (asv.MARCADO, False)
     assert asv.postados_cobrindo_o_robo("2026-10-05") == [] and asv.sem_postei_cobrindo_o_robo("2026-10-05") == 0
@@ -1172,7 +1224,7 @@ def test_amigo_recebe_no_grupo_em_resposta_ao_pedido_e_o_video_nao_vai_a_mais_ni
     video, passos = bot.envios
     assert video["tipo"] == "video" and video["chat"] == -1001 and video["responde_a"] == 55
     assert "@ana_teste" in video["conteudo"]
-    assert passos["chat"] == -1001 and passos["responde_a"] == video["id"] and passos["botoes"] is None
+    assert passos["chat"] == -1001 and passos["responde_a"] == video["id"] and "Postei ✅" not in _rotulos(passos["botoes"])
     assert passos["conteudo"].startswith("🎬 @ana_teste, a sua postagem para a Shopee Vídeo está pronta")
     assert "4️⃣" in passos["conteudo"] and "5️⃣" not in passos["conteudo"] and "Postei" not in passos["conteudo"]
     assert consultar("SELECT status, item, amigo FROM shopee_video_enviados WHERE id_unico = 'novo'") == (
@@ -1195,10 +1247,10 @@ def test_pedido_do_rafael_no_grupo_vai_ao_privado_com_o_postei_e_ao_grupo(monkey
     assert rodar(asv.preparar_e_enviar(bot, 42, _as("14:00"), no_grupo=rafael)) == asv.MANDADO_NO_PRIVADO
     video, passos, no_grupo, passos_no_grupo = bot.envios
     assert (video["tipo"], video["chat"], passos["chat"]) == ("video", 42, 42)
-    assert passos["botoes"] is not None and "5️⃣ <b>Postou?</b>" in passos["conteudo"]
+    assert "Postei ✅" in _rotulos(passos["botoes"]) and "5️⃣ <b>Postou?</b>" in passos["conteudo"]
     assert (no_grupo["tipo"], no_grupo["chat"], no_grupo["responde_a"]) == ("video", -1001, 77)
     assert "@rafa_teste" in no_grupo["conteudo"]
-    assert passos_no_grupo["responde_a"] == no_grupo["id"] and passos_no_grupo["botoes"] is None
+    assert passos_no_grupo["responde_a"] == no_grupo["id"] and "Postei ✅" not in _rotulos(passos_no_grupo["botoes"])
     assert passos_no_grupo["conteudo"].startswith("🎬 @rafa_teste, a sua postagem") and \
         "Postei" not in passos_no_grupo["conteudo"]
     assert consultar("SELECT status, item, amigo FROM shopee_video_enviados WHERE id_unico = 'novo'") == (
@@ -2148,7 +2200,7 @@ def _na_hora(monkeypatch, estilos):
 def test_o_enviar_1_agora_vai_na_hora_num_estilo_e_a_do_claude_vem_depois(monkeypatch):
     # P447 1 (22/12/2026): "Um toque, sem perguntas, e o vídeo na hora". O vídeo do Enviar 1 Agora 📤 vai assim que o
     # servidor o edita, num estilo sorteado, com o estilo na legenda e o aviso nos passos; a edição do Claude fica
-    # esperando como a 2ª versão, sabendo o estilo da 1ª. O envio do horário segue esperando a do Claude (P445 1).
+    # esperando como a 2ª versão, sabendo o estilo da 1ª.
     conteudos, ias, esperados, estilos = [], [], [], []
     bot = _com_edicao(monkeypatch, conteudos, ias)
     _que_espera(monkeypatch, esperados)
@@ -2163,10 +2215,14 @@ def test_o_enviar_1_agora_vai_na_hora_num_estilo_e_a_do_claude_vem_depois(monkey
     assert envio["tipo"] == asv.espera.DO_RAFAEL and envio[asv.espera.SEGUNDA_VERSAO] is True
     assert dados[asv.espera.SEGUNDA_VERSAO] is True and dados["estilo_da_primeira"] == "dinamico"
     assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = 'novo'") == ("enviado",)
-    # O do horário: sem estilo, e espera o Claude.
+    # O do horário espera a do Claude (P445 1), com a do servidor de reserva, também num estilo sorteado (22/12/2026,
+    # P449 1): o Claude sabe o estilo dela, e nada vai ainda.
     assert rodar(asv.preparar_e_enviar(bot, 42)) == asv.ESPERANDO_O_CLAUDE
-    assert estilos[1:] == [""] and asv.espera.SEGUNDA_VERSAO not in esperados[1][0]
-    assert "estilo_da_primeira" not in esperados[1][4]
+    envio, _bruto, _normal, _foto, dados = esperados[1]
+    assert estilos[1:] == ["dinamico"] and envio["estilo"] == "dinamico" and dados["estilo_da_primeira"] == "dinamico"
+    assert asv.espera.SEGUNDA_VERSAO not in envio and asv.espera.SEGUNDA_VERSAO not in dados and len(conteudos) == 1
+    # Os botões dos passos esperam junto, no banco.
+    assert json.loads(json.dumps(envio["botoes"])) == envio["botoes"] and envio["botoes"]["titulo"] == TEXTOS["titulo"]
 
 
 def test_na_hora_sem_o_claude_vai_sem_o_aviso_e_a_que_nao_sai_tira_a_2a_da_espera(monkeypatch):
@@ -2236,7 +2292,7 @@ def test_a_edicao_na_hora_sabe_quando_o_video_ja_leva_musica(monkeypatch, vez, m
     produtos = [{"nome": "Garrafa", "imagem": "https://cf.shopee.com.br/g"}]
     assert asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", narrar=True, estilo="normal") == ""
     assert recebidos[0]["estilo"] == "normal" and recebidos[0]["tem_musica"] is tem
-    # Sem estilo (o envio do horário e o robô), nada disso vai à edição.
+    # Sem estilo (os estilos desligados e o robô), nada disso vai à edição.
     asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", narrar=True)
     assert "tem_musica" not in recebidos[1] and "estilo" not in recebidos[1]
 

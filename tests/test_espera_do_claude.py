@@ -182,6 +182,32 @@ def test_com_o_editado_antes_dos_10_min_vai_so_a_do_claude(caminho, monkeypatch)
     assert entregues == [("viral:9", b"com o Claude")] and espera.ler() == {}
 
 
+def test_a_legenda_diz_o_estilo_so_com_a_edicao_do_servidor(caminho, monkeypatch):
+    # 22/12/2026 (P449 1): a edição do servidor do vídeo do horário também sai num estilo sorteado, e a legenda o diz
+    # quando é ela que vai (aos 10 min ou sem o Claude); a do Claude tem o estilo dela, e a legenda não diz o do servidor.
+    import assistente_shopee_video as assistente
+    import edicao_video
+    legendas = []
+
+    async def entregar(bot, admin_id, envio, arquivo, agora=None, aviso=""):
+        legendas.append(assistente._no_estilo(envio.get("estilo")))
+
+    def refazer(video, foto, destino, guardado, **kw):
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"com o Claude")
+        return "", "como"
+
+    monkeypatch.setattr(assistente, "entregar_o_envio", entregar)
+    monkeypatch.setattr(edicao_video, "refazer_para_postar", refazer)
+    monkeypatch.setitem(ENVIO, "estilo", "zoeira")
+    ident = _esperando(caminho)
+    _editado(ident)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=8))) == {espera.COM_O_CLAUDE: 1} and legendas == [""]
+    _esperando(caminho)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=10))) == {espera.COM_A_NORMAL_ANTES: 1}
+    assert legendas[1:] == [", no estilo Zoeira 😂"]
+
+
 def test_a_1a_versao_que_falha_tenta_de_novo_na_volta_seguinte(caminho, monkeypatch):
     import assistente_shopee_video as assistente
     ident = _esperando(caminho)

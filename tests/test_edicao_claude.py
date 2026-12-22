@@ -164,6 +164,28 @@ def test_ida_e_volta_cifradas_so_com_o_editado_de_quem_espera(tmp_path, chave):
     assert all("Climatizador" not in str(linha) for linha in linhas)
 
 
+def test_o_antes_e_o_depois_de_uma_mudanca_vem_no_pacote_de_volta(tmp_path, chave, monkeypatch):
+    # P449 1: a mudança de vídeo mostra os dois vídeos ao Rafael. Eles vêm no pacote dos editados, sem ninguém esperando
+    # por eles, e ficam na pasta das mudanças até a mensagem levá-los; os esquecidos saem.
+    import mudancas_rafael
+    pasta = tmp_path / "mudancas"
+    pasta.mkdir()
+    monkeypatch.setattr(mudancas_rafael, "PASTA_DOS_VIDEOS", str(pasta))
+    velho = pasta / "mudanca_velha.mp4"
+    velho.write_bytes(b"x")
+    os.utime(velho, (AGORA.timestamp() - 4 * 86400,) * 2)
+    editados = tmp_path / "editados"
+    editados.mkdir()
+    _video(editados / "mudanca_4_antes.mp4")
+    _video(editados / "mudanca_4_depois.mp4", tamanho="640x360")          # o deitado também serve
+    (editados / "mudanca_4_quebrado.mp4").write_bytes(b"nada")
+    volta, nomes, _avisos = edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))
+    assert len(nomes) == 3
+    contagem = edicao_claude.receber(volta, agora=AGORA)
+    assert contagem == {"recebidos": 2, "recusados": 1, "sem_quem_espere": 0, "nao_deu": 0}
+    assert sorted(os.listdir(pasta)) == ["mudanca_4_antes.mp4", "mudanca_4_depois.mp4"]
+
+
 def test_o_pacote_de_ida_cabe_no_limite_e_o_resto_vai_na_proxima(tmp_path, monkeypatch):
     monkeypatch.setattr(edicao_claude, "MAXIMO_DO_PACOTE", 30)
     edicao_claude.guardar("ia:1", edicao_claude.VIDEO_DE_IA, _bruto(tmp_path, "a.mp4", b"x" * 20),

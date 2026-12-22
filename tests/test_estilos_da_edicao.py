@@ -214,7 +214,7 @@ def test_o_mesmo_estilo_nunca_vem_duas_vezes_seguidas(bm):     # bm: o banco com
 def test_a_musica_so_entra_no_video_sem_musica(som_do_video):
     # "Duas músicas em cima, não faz sentido" (Rafael, 21/12/2026).
     com = plano(ee.ZOEIRA, marcas={"musica": False})["som"]
-    assert com["musica"]["de"] == ee.MUSICA_CHEIA["musica_calma.m4a"] and com["musica"]["ganho_db"] == ee.MUSICA_COM_VOZ
+    assert com["musica"]["de"] == ee.videos.MUSICA_CHEIA["musica_calma.m4a"] and com["musica"]["ganho_db"] == ee.MUSICA_COM_VOZ
     assert com["original"]["ganho_db"] == 8.0 and len(com["musica"]["abaixar"]) == 1
     assert "musica" not in plano(ee.ZOEIRA, marcas={"musica": True})["som"]
     som_do_video["fundo"] = 6.0                              # a IA não ouviu, mas o fundo das pausas está cheio
@@ -538,7 +538,8 @@ def test_as_amostras_rodam_no_modulo_que_a_edicao_usa(monkeypatch):
 
 def test_as_amostras_saem_como_o_video_pedido_na_hora(monkeypatch, tmp_path, capsys):
     # Cada estilo com e sem fala, com a pressa da IA, e, num sem fala, a narração por cima da nossa música: o Claude vê
-    # o que a pessoa vai receber, e o log diz onde o tempo foi.
+    # o que a pessoa vai receber, e o log diz onde o tempo foi. Nas sem narração, também o mesmo vídeo com a edição de
+    # sempre, para o antes e o depois.
     import api_gemini
     import casos_robo
     import narracao_shopee_video as narracao
@@ -573,10 +574,12 @@ def test_as_amostras_saem_como_o_video_pedido_na_hora(monkeypatch, tmp_path, cap
     monkeypatch.setattr(ee.videos, "duracao", lambda video: 12.0)
     monkeypatch.setattr(ee.subprocess, "run", lambda *a, **k: None)
     assert ee.fazer_as_amostras() == 0
-    assert edicoes == [("fala1.mp4", ee.ZOEIRA, False), ("fala2.mp4", ee.DINAMICO, False),
-                       ("mudo1.mp4", ee.DINAMICO, False), ("4_zoeira_sem_fala_narrado.mp4", ee.ZOEIRA, True)]
-    assert sorted(os.listdir(pasta)) == ["1.json", "1_zoeira_com_fala.mp4", "2.json", "2_dinamico_com_fala.mp4",
-                                         "3.json", "3_dinamico_sem_fala.mp4", "4.json", "4_zoeira_sem_fala.mp4"]
+    assert edicoes == [("fala1.mp4", ee.ZOEIRA, False), ("fala1.mp4", "", False), ("fala2.mp4", ee.DINAMICO, False),
+                       ("fala2.mp4", "", False), ("mudo1.mp4", ee.DINAMICO, False), ("mudo1.mp4", "", False),
+                       ("4_zoeira_sem_fala_narrado.mp4", ee.ZOEIRA, True)]
+    assert sorted(os.listdir(pasta)) == [
+        "1.json", "1_sem_estilo.mp4", "1_zoeira_com_fala.mp4", "2.json", "2_dinamico_com_fala.mp4", "2_sem_estilo.mp4",
+        "3.json", "3_dinamico_sem_fala.mp4", "3_sem_estilo.mp4", "4.json", "4_zoeira_sem_fala.mp4"]
     log = capsys.readouterr().out
     assert "Vídeo 4 (12 s) não serve: o vídeo já tem texto próprio na tela" in log
     assert "Amostra 4: Zoeira, sem fala, com a narração, vídeo de 12 s" in log

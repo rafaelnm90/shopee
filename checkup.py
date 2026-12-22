@@ -40,6 +40,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
+import alvos_sem_acesso
 import apelacoes_shopee_video
 import backup_dados
 import casos_robo
@@ -828,6 +829,31 @@ def divulgacao_do_dia(agora=None):
         pico = max(pico, fim - inicio + 1)
     return {"envios": len(linhas), "grupos": len(por_grupo), "menor": menor, "curtos": curtos,
             "seguidos": seguidos, "pico": pico, "por_assunto": Counter(processo for _m, processo, *_ in linhas)}
+
+
+# As configurações da divulgação, uma por assunto (as chaves do divulgacao_canal.ESCOPOS, que importa o Telethon).
+CHAVES_DA_DIVULGACAO = (("principal", "alvos_divulgacao"), ("viral", "alvos_divulgacao_viral"),
+                        ("público", "alvos_divulgacao_publico"), ("achadinhos", "alvos_divulgacao_achadinhos"))
+
+
+def estado_da_divulgacao():
+    """
+    Por que a divulgação manda ou não manda, por assunto: "ativo, 12 alvo(s), 2 sem acesso", "pausado, 5 alvo(s)" ou
+    "nunca configurado". Em 22/12/2026, o checkup mostrava 0 envios por dia havia dois meses, sem dizer por quê. Só
+    números.
+    """
+    sem_acesso = set(alvos_sem_acesso.ler())
+    linhas = []
+    for nome, chave in CHAVES_DA_DIVULGACAO:
+        config = db.ler_config(chave, None)
+        if not config:
+            linhas.append(f"{nome}: nunca configurado")
+            continue
+        alvos = [str(alvo) for alvo in config.get("alvos") or []]
+        fora = sum(alvo in sem_acesso for alvo in alvos)
+        linhas.append(f"{nome}: {'pausado' if config.get('pausado') else 'ativo'}, {len(alvos)} alvo(s)"
+                      + (f", {fora} sem acesso" if fora else ""))
+    return linhas
 
 
 # --- Captura por grupo de origem e parceiros ---
@@ -3100,6 +3126,7 @@ def main():
           f"mesmo assunto em seguida {divulgacao['seguidos']} | pico em {JANELA_DO_PICO} min {divulgacao['pico']}")
     if divulgacao["por_assunto"]:
         print("   " + " | ".join(f"{p}: {q}" for p, q in sorted(divulgacao["por_assunto"].items())))
+    print("   configuração: " + " | ".join(estado_da_divulgacao()))
 
     print("\n== Captura por grupo de origem (pela posição na lista do painel)")
     captura = captura_por_origem(agora)
