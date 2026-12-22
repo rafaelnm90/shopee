@@ -5,7 +5,7 @@ After=network.target
 [Service]
 Type=simple
 Environment="EXIBIR_LOGS=True"
-Environment="PATH=/home/ubuntu/shopee/venv/bin"
+Environment="PATH=/home/ubuntu/shopee/venv/bin:/usr/local/bin:/usr/bin:/bin"
 # Buscando e eliminando processos sobrepostos ou zumbis
 ExecStartPre=-/usr/bin/pkill -f divulgacao_canal.py
 User=ubuntu

@@ -827,16 +827,13 @@ async def _entregar(atual, agora=None):
     if not caminho:
         return None
     from aiogram.types import FSInputFile, ReplyParameters
-    largura, altura = await videos.dimensoes(caminho, timeout=30)
-    duracao = await asyncio.to_thread(videos.duracao, caminho)
     aviso = edicao_claude.aviso_do_claude(atual["id"])
     try:
         enviado = await bot_instance.send_video(
             _destino(atual), video=FSInputFile(caminho), caption=legenda_do_editado(atual, aviso), parse_mode="HTML",
-            supports_streaming=True, width=largura or None, height=altura or None,
-            duration=int(duracao) or None, request_timeout=600,
+            supports_streaming=True, request_timeout=600,
             reply_parameters=ReplyParameters(message_id=atual["mensagem"], allow_sending_without_reply=True)
-            if atual.get("mensagem") else None)
+            if atual.get("mensagem") else None, **await videos.para_o_telegram(caminho))
     except Exception as erro:
         tentativas = int(atual.get("tentativas_da_entrega") or 0) + 1
         logger.warning(f"⚠️ [Editor pelo bot] O editado não foi mandado: {type(erro).__name__}")

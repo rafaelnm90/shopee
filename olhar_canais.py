@@ -51,6 +51,7 @@ PASTA = os.path.expanduser("~/shopee_video/olhar")
 OLHAR, RADAR = "olhar", "radar"
 PEDIDO, PRONTO, FALHOU = "pedido", "pronto", "falhou"
 
+PASTAS_DO_SISTEMA = ("/usr/local/bin", "/usr/bin", "/bin")
 ESPERA_DO_LACO = 5                # s entre uma olhada no banco e outra
 VALIDADE_DO_PEDIDO = timedelta(minutes=10)
 LIMITE_DA_ESPERA = 420            # s que o workflow espera o pacote ficar pronto
@@ -102,6 +103,9 @@ SOBRAS = (
     (re.compile(r"</?(?:b|i|u|code|a|pre)\b[^>]*>"), "a formatação aparece crua (HTML)"),
     (re.compile(r"\*\*\S|\S\*\*"), "a formatação aparece crua (asteriscos)"),
 )
+# O nome do produto com sobra: dois espaços, espaço antes da vírgula, a barra que separa outros nomes e o parêntese que
+# não fecha (o nome cortado no meio).
+SOBRA_NO_NOME = re.compile(r"\S {2,}\S|\s,|\s\|\s|\([^)]*$")
 LINK = re.compile(r"https?://\S+|\bt\.me/\S+", re.IGNORECASE)
 CONVITE = re.compile(r"\b(?:t\.me|telegram\.me|wa\.me|chat\.whatsapp\.com)/", re.IGNORECASE)
 
@@ -224,6 +228,10 @@ def _dos_botoes(mensagem):
     return " / ".join(" | ".join(str(getattr(b, "text", "")) for b in linha.buttons) for linha in linhas)
 
 
+# Como o _da_midia mostra o vídeo que saiu sem as medidas.
+SEM_AS_MEDIDAS = re.compile(r"vídeo de 0 s|vídeo de \d+ s, (?:320x320|1x1),")
+
+
 def resumir(mensagem, id_do_rafael=None, nomes_dos_topicos=None, no_privado=False):
     """A mensagem do Telegram no que o Claude precisa ver, em texto simples."""
     texto = (getattr(mensagem, "message", None) or "").strip()
@@ -241,21 +249,37 @@ def resumir(mensagem, id_do_rafael=None, nomes_dos_topicos=None, no_privado=Fals
     }
 
 
+def produto_do_post(texto):
+    """O nome do produto da oferta, como ele aparece no post; "" no que não é oferta (o aviso, os passos, a isca)."""
+    if not links_shopee.PADRAO_LINK_QUALQUER.search(texto):
+        return ""
+    com_a_caixa = re.search(r"📦\s*(?:Item:)?\s*(.+)", texto)
+    if com_a_caixa:
+        return com_a_caixa.group(1).strip()
+    return texto.strip().split("\n")[0].strip() if "Link do Produto" in texto else ""
+
+
 def suspeitas(resumos):
     """
     [(id, porquê)] do que salta aos olhos sem precisar de IA: a sobra de programação num post do bot ou do canal, o
-    mesmo texto postado de novo na mesma conversa e o convite ou link de fora da Shopee mandado por um membro. É só
-    por onde o Claude começa a olhar; quem julga é ele, vendo a mensagem.
+    vídeo que o Telegram mostra sem as medidas (quadrado, 0 segundo, sem capa), o nome do produto com sobra, o mesmo
+    produto de novo no mesmo tópico (a oferta que vai a dois tópicos é de propósito) e o convite ou link de fora da
+    Shopee mandado por um membro. É só por onde o Claude começa a olhar; quem julga é ele, vendo a mensagem.
     """
     achadas, vistos = [], {}
     for r in sorted(resumos, key=lambda x: x["id"]):
         texto = r["texto"]
         if r["de"] in ("bot", "canal"):
             achadas += [(r["id"], porque) for padrao, porque in SOBRAS if padrao.search(texto)]
-            igual = " ".join(texto.split()).casefold()
-            if len(igual) > 60:
+            if SEM_AS_MEDIDAS.match(r.get("midia") or ""):
+                achadas.append((r["id"], "o vídeo sem as medidas: quadrado, com 0 segundo e sem capa"))
+            nome = produto_do_post(texto)
+            if nome and SOBRA_NO_NOME.search(nome):
+                achadas.append((r["id"], "o nome do produto com sobra ou cortado"))
+            igual = (r.get("topico") or "", re.sub(r"[\W_]+", " ", nome.casefold()).strip())
+            if igual[1]:
                 if igual in vistos:
-                    achadas.append((r["id"], f"o mesmo texto da mensagem {vistos[igual]}"))
+                    achadas.append((r["id"], f"o mesmo produto da mensagem {vistos[igual]}"))
                 vistos.setdefault(igual, r["id"])
         elif r["de"].startswith("membro"):
             links = LINK.findall(texto)
@@ -264,6 +288,15 @@ def suspeitas(resumos):
             elif any(not links_shopee.PADRAO_LINK_QUALQUER.search(link) for link in links):
                 achadas.append((r["id"], "um membro mandou link de fora da Shopee"))
     return achadas
+
+
+async def _membros(client, entidade):
+    """Quantos membros o canal ou grupo tem; None na conversa com o bot e sem dar para ler."""
+    try:
+        from telethon.tl.functions.channels import GetFullChannelRequest
+        return (await client(GetFullChannelRequest(entidade))).full_chat.participants_count
+    except Exception:   # a conversa com o bot não é canal, e a contagem é só um número a mais
+        return getattr(entidade, "participants_count", None)
 
 
 def em_texto(nome, resumos, membros=None, folhas=()):
@@ -341,16 +374,16 @@ async def _capas(client, mensagens, pasta, apelido):
 async def _quadros(client, mensagens, pasta, apelido, sobra):
     """
     Os quadros dos vídeos mais novos da conversa, do começo ao fim de cada um, numa folha por vídeo. sobra: os bytes
-    que ainda cabem nesta olhada. Devolve (folhas, bytes gastos).
+    que ainda cabem nesta olhada. Devolve (folhas, bytes gastos, vídeos que não deram os quadros).
     """
-    folhas, gastos = [], 0
+    folhas, gastos, sem_quadros = [], 0, 0
     for m in mensagens:
         tamanho = getattr(getattr(m, "file", None), "size", None) or 0
-        if len(folhas) >= QUADROS_POR_CONVERSA:
+        if len(folhas) + sem_quadros >= QUADROS_POR_CONVERSA:
             break
         if not getattr(m, "video", None) or not tamanho or tamanho > TAMANHO_DO_VIDEO or gastos + tamanho > sobra:
             continue
-        temporaria = os.path.join(pasta, f"_{apelido}_{m.id}")
+        temporaria, antes = os.path.join(pasta, f"_{apelido}_{m.id}"), len(folhas)
         os.makedirs(temporaria, exist_ok=True)
         try:
             caminho = await client.download_media(m, file=os.path.join(temporaria, "video.mp4"))
@@ -367,7 +400,8 @@ async def _quadros(client, mensagens, pasta, apelido, sobra):
             logger.warning(f"⚠️ [Olhar] Não consegui os quadros de um vídeo: {type(erro).__name__}")
         finally:
             shutil.rmtree(temporaria, ignore_errors=True)
-    return folhas, gastos
+        sem_quadros += len(folhas) == antes
+    return folhas, gastos, sem_quadros
 
 
 # --- A leitura, na conta principal ---
@@ -395,7 +429,7 @@ async def olhar(client, horas, pasta):
     bot = _id_do_bot()
     if bot:
         conversas.append((bot, "A conversa do Rafael com o bot", True))
-    contas = {"conversas": 0, "mensagens": 0, "imagens": 0, "suspeitas": 0, "sem_abrir": 0}
+    contas = {"conversas": 0, "mensagens": 0, "imagens": 0, "suspeitas": 0, "sem_quadros": 0, "sem_abrir": 0}
     partes, sobra = [], TAMANHO_DE_TODOS
     for i, (chat_id, nome, no_privado) in enumerate(conversas, 1):
         apelido = f"{i:02d}"
@@ -412,14 +446,15 @@ async def olhar(client, horas, pasta):
         # A imagem da mensagem com dado de acesso também fica de fora.
         visiveis = [m for m, r in zip(mensagens, resumos) if r["texto"] != FORA_DO_PACOTE]
         folhas = await _capas(client, visiveis, pasta, apelido)
-        dos_videos, gastos = await _quadros(client, visiveis, pasta, apelido, sobra)
+        dos_videos, gastos, sem_quadros = await _quadros(client, visiveis, pasta, apelido, sobra)
         sobra -= gastos
         folhas += dos_videos
-        partes.append(em_texto(f"{apelido}. {nome}", resumos, getattr(entidade, "participants_count", None), folhas))
+        partes.append(em_texto(f"{apelido}. {nome}", resumos, await _membros(client, entidade), folhas))
         contas["conversas"] += 1
         contas["mensagens"] += len(resumos)
         contas["imagens"] += len(folhas)
         contas["suspeitas"] += len(suspeitas(resumos))
+        contas["sem_quadros"] += sem_quadros
     with open(os.path.join(pasta, "canais.md"), "w", encoding="utf-8") as arquivo:
         arquivo.write(f"# Os canais e grupos do Rafael, as últimas {horas} h (até {_agora():%d/%m %H:%M})\n\n"
                       + "\n".join(partes))
@@ -538,8 +573,15 @@ async def atender(client):
     return PRONTO
 
 
+def alcancar_o_ffmpeg():
+    """O serviço da divulgação nasce com o PATH só do venv, sem o ffmpeg dos quadros: as pastas do sistema entram no fim."""
+    pastas = [pasta for pasta in os.environ.get("PATH", "").split(os.pathsep) if pasta]
+    os.environ["PATH"] = os.pathsep.join(pastas + [pasta for pasta in PASTAS_DO_SISTEMA if pasta not in pastas])
+
+
 async def loop_da_conta(client):
     """No divulgacao_canal: de ESPERA_DO_LACO em ESPERA_DO_LACO s, atende o pedido do Claude."""
+    alcancar_o_ffmpeg()
     while True:
         try:
             await atender(client)
@@ -554,7 +596,7 @@ def contagens(contas):
     """As contagens em palavras fixas: o que pode ir ao log público."""
     nomes = {"conversas": "conversa(s)", "mensagens": "mensagem(ns)", "imagens": "folha(s) de imagens",
              "suspeitas": "para olhar primeiro", "separadas": "separada(s) pela IA", "sem_ia": "lote(s) sem a IA",
-             "sem_abrir": "sem abrir"}
+             "sem_quadros": "vídeo(s) sem os quadros", "sem_abrir": "sem abrir"}
     return ", ".join(f"{contas[chave]} {nome}" for chave, nome in nomes.items() if chave in (contas or {}))
 
 

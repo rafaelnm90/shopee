@@ -159,9 +159,17 @@ def parece_email(texto):
 
 
 def link_do_site(texto):
-    """O endereço do site como o Rafael escreve (com ou sem o https://), ou "" se não parece um."""
+    """
+    O endereço do site como o Rafael escreve (com ou sem o https://), ou "" se não parece um. O link também vale no meio
+    do texto, porque o compartilhar do celular põe o título da página antes dele, e com a 1ª letra maiúscula do teclado
+    (Https://).
+    """
     texto = (texto or "").strip()
-    if texto and not re.match(r"https?://", texto, re.I):
+    com_o_https = re.search(r"https?://\S+", texto, re.I)
+    if com_o_https:
+        inicio, resto = com_o_https.group(0).split("://", 1)
+        texto = f"{inicio.lower()}://{resto}"
+    elif texto:
         texto = "https://" + texto
     return texto if re.fullmatch(r"https?://[^\s/]+\.[^\s]+", texto) else ""
 

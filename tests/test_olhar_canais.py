@@ -163,20 +163,71 @@ def test_quem_pede_desiste_quando_a_conta_nao_atende(capsys):
 
 
 def test_o_que_salta_aos_olhos():
-    longo = "Bom dia! Os vídeos de hoje já estão prontos para você postar e vender muito na Shopee."
+    aviso = "Bom dia! Os vídeos de hoje já estão prontos para você postar e vender muito na Shopee."
 
     def resumo(ident, de, texto):
         return {"id": ident, "de": de, "texto": texto}
     achadas = dict(oc.suspeitas([
-        resumo(1, "canal", longo), resumo(2, "canal", longo), resumo(3, "bot", "Produto: None"),
+        resumo(1, "canal", aviso), resumo(2, "canal", aviso), resumo(3, "bot", "Produto: None"),
         resumo(4, "bot", "Oi, {nome}!"), resumo(5, "canal", "<b>Oferta</b>"),
         resumo(6, "membro Zé", "entra aí https://t.me/outrogrupo"), resumo(7, "membro Bia", "https://site.com/x"),
         resumo(8, "membro Lu", "https://s.shopee.com.br/abc"), resumo(9, "Rafael", "https://t.me/meugrupo"),
         resumo(10, "bot", "Vestido midi com 30% de desconto")]))
-    assert achadas == {2: "o mesmo texto da mensagem 1", 3: "um valor vazio do código aparece no texto",
+    assert achadas == {3: "um valor vazio do código aparece no texto",        # o aviso de todo dia se repete de propósito
                        4: "um espaço que o robô devia preencher ficou em branco",
                        5: "a formatação aparece crua (HTML)", 6: "um membro divulga outro grupo ou contato",
                        7: "um membro mandou link de fora da Shopee"}
+
+
+def test_o_produto_repetido_o_nome_com_sobra_e_o_video_sem_as_medidas():
+    link = "\n\n🔗 Link do Produto:\nhttps://s.shopee.com.br/"
+
+    def resumo(ident, texto, topico="", midia="vídeo de 9 s, 720x1280, 3.0 MB"):
+        return {"id": ident, "de": "canal", "texto": texto, "topico": topico, "midia": midia}
+    achadas = dict(oc.suspeitas([
+        resumo(1, "Ventilador de Mesa 🌀" + link + "a"),
+        resumo(2, "🌀 Ventilador de mesa" + link + "b"),                                   # o mesmo, com outro link
+        resumo(3, "🔥 Leve hoje\n📦 Manta de Sofá\nhttps://s.shopee.com.br/c", "Casa"),
+        resumo(4, "🔥 Leve hoje\n📦 Manta de Sofá\nhttps://s.shopee.com.br/c", "Ofertas"),  # de propósito em 2 tópicos
+        resumo(5, "📦 Item: Capa Azul | Capa para Colchão\nhttps://s.shopee.com.br/d"),
+        resumo(6, "📦 Relógio De 6 Peças , Rosa\nhttps://s.shopee.com.br/e"),
+        resumo(7, "📦 Kit com 6 (Sem Ca\nhttps://s.shopee.com.br/f"),
+        resumo(8, "Kit de Manicure 💅" + link + "g", midia="vídeo de 0 s, 320x320, 17.3 MB"),
+        resumo(9, "Os cupons de hoje\nhttps://s.shopee.com.br/h"), resumo(10, "Os cupons de hoje\nhttps://s.shopee.com.br/h"),
+        resumo(11, "Tênis (preto)" + link + "i", midia="vídeo de 10 s, 720x1280, 1.0 MB")]))
+    assert achadas == {2: "o mesmo produto da mensagem 1", 5: "o nome do produto com sobra ou cortado",
+                       6: "o nome do produto com sobra ou cortado", 7: "o nome do produto com sobra ou cortado",
+                       8: "o vídeo sem as medidas: quadrado, com 0 segundo e sem capa"}
+
+
+def test_o_video_que_nao_da_os_quadros_aparece_na_contagem(monkeypatch):
+    # Sem o ffmpeg no PATH do serviço, os quadros não saíam e nada dizia (22/12).
+    monkeypatch.setattr(oc.videos, "quadros", lambda *_a: 0)
+    _cadastrar(("-100500", "Acervo Viral"))
+    conta = Conta({-100500: [_msg(n, "Vestido", video=True) for n in range(12, 6, -1)], BOT: []})
+    numero = oc.pedir()
+    rodar(oc.atender(conta))
+    contas = oc.esperar(numero)["contas"]
+    assert contas["sem_quadros"] == oc.QUADROS_POR_CONVERSA == len(conta.baixados)        # sem insistir em todos
+    assert "3 vídeo(s) sem os quadros" in oc.contagens(contas)
+
+
+def test_o_ffmpeg_do_sistema_entra_no_path_do_servico(monkeypatch):
+    monkeypatch.setenv("PATH", "/home/ubuntu/shopee/venv/bin")
+    oc.alcancar_o_ffmpeg()
+    oc.alcancar_o_ffmpeg()
+    assert os.environ["PATH"].split(os.pathsep) == ["/home/ubuntu/shopee/venv/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+
+
+def test_quantos_membros_o_canal_tem(monkeypatch):
+    class Aberta:
+        async def __call__(self, pedido):
+            return N(full_chat=N(participants_count=345))
+    from telethon.tl import functions
+    monkeypatch.setattr(functions.channels, "GetFullChannelRequest", lambda entidade: entidade)
+    assert rodar(oc._membros(Aberta(), N())) == 345
+    assert rodar(oc._membros(Conta({}), N(participants_count=12))) == 12      # sem dar para ler, o que a conversa diz
+    assert rodar(oc._membros(Conta({}), N())) is None                         # a conversa com o bot
 
 
 def _radar(monkeypatch, resposta):

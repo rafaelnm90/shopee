@@ -8,6 +8,8 @@ import vendas
 from conftest import rodar
 from fuso import fuso_horario
 
+CONSULTAR = api_shopee._consultar      # a de verdade: o conftest a troca pela API sem resposta
+
 AGORA = datetime(2026, 11, 2, 9, 13, tzinfo=fuso_horario)   # segunda
 
 
@@ -581,3 +583,79 @@ def test_a_situacao_do_anuncio_separa_o_que_sumiu_do_que_nao_respondeu(monkeypat
     assert rodar(api_shopee.situacao_do_anuncio("1")) == {"preco": 29.9, "nota": 4.8, "vendidos": 90, "porcento": 13.5}
     assert rodar(api_shopee.situacao_do_anuncio("2")) == {} and rodar(api_shopee.situacao_do_anuncio("4")) == {}
     assert rodar(api_shopee.situacao_do_anuncio("3")) is None and rodar(api_shopee.situacao_do_anuncio("x")) is None
+
+
+# --- Por onde a compra chegou (22/12/2026) ---
+
+def test_o_caminho_da_compra_por_lugar_do_clique():
+    agora = 1_800_000_000
+
+    def compra(utm, aparelho, antes):
+        return {"utmContent": utm, "device": aparelho, "purchaseTime": agora, "clickTime": agora - antes}
+    texto = vendas.texto_do_caminho(["device", "clickTime"], [
+        compra("viral----", "APP", 60), compra("viral----", "WEB", 7200), compra("isca-viral---", "APP", 3 * 86400),
+        compra("", "APP", 9 * 86400), {"utmContent": "viral----"}])
+    assert "Os campos do relatório na API: device, clickTime" in texto
+    assert ("| lugar | compras | APP | WEB | não informa | na mesma hora | no mesmo dia | em até 7 dias | "
+            "depois de 7 dias |") in texto
+    assert "| Viral (Espião) | 3 | 1 | 1 | 1 | 1 | 1 | 0 | 0 |" in texto
+    assert "| Isca de cupons do Viral | 1 | 1 | 0 | 0 | 0 | 0 | 1 | 0 |" in texto
+    assert "compras fora dos links dos robôs) | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 1 |" in texto
+    assert "A API não respondeu" in vendas.texto_do_caminho(None, None)
+
+
+def test_o_caminho_das_compras_so_pede_os_campos_que_a_api_tem(monkeypatch):
+    consultas = []
+
+    async def consultar(consulta):
+        consultas.append(consulta)
+        if "__type" in consulta:
+            return {"__type": {"fields": [{"name": "purchaseTime"}, {"name": "device"}, {"name": "utmContent"}]}}
+        return {"conversionReport": {"nodes": [{"device": "APP"}]}}
+    monkeypatch.setattr(api_shopee, "_consultar", consultar)
+    campos, compras = rodar(api_shopee.caminho_das_compras(100.7, 200.2))
+    assert campos == ["purchaseTime", "device", "utmContent"] and compras == [{"device": "APP"}]
+    assert "purchaseTimeStart: 100, purchaseTimeEnd: 200" in consultas[1]
+    assert "{ purchaseTime device utmContent }" in consultas[1] and "clickTime" not in consultas[1]
+
+    async def calada(_consulta):
+        return None
+    monkeypatch.setattr(api_shopee, "_consultar", calada)
+    assert rodar(api_shopee.caminho_das_compras(1, 2)) == (None, None)
+
+
+def test_a_consulta_do_relatorio_so_vale_sem_erro(monkeypatch):
+    monkeypatch.setattr(api_shopee, "_consultar", CONSULTAR)
+    monkeypatch.setattr(api_shopee, "SHOPEE_APP_ID", "1")
+    monkeypatch.setattr(api_shopee, "SHOPEE_APP_SECRET", "s")
+
+    class Sessao:
+        status, corpo, cai = 200, {"data": {"x": 1}}, False
+
+        def __call__(self):
+            return self
+
+        async def __aenter__(self):
+            if self.cai:
+                raise OSError("sem rede")
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+        def post(self, *_a, **_k):
+            return self
+
+        async def json(self, content_type=None):
+            return self.corpo
+    sessao = Sessao()
+    monkeypatch.setattr(api_shopee.aiohttp, "ClientSession", sessao)
+    assert rodar(api_shopee._consultar("query { x }")) == {"x": 1}
+    sessao.corpo = {"errors": [{"message": "campo que não existe"}]}
+    assert rodar(api_shopee._consultar("query { y }")) is None
+    sessao.corpo, sessao.status = {"data": {}}, 500
+    assert rodar(api_shopee._consultar("query { x }")) is None
+    sessao.cai = True
+    assert rodar(api_shopee._consultar("query { x }")) is None
+    monkeypatch.setattr(api_shopee, "SHOPEE_APP_SECRET", "")
+    assert rodar(api_shopee._consultar("query { x }")) is None

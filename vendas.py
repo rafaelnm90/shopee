@@ -859,6 +859,50 @@ def _parte_dos_campeoes(pedidos, agora):
     return texto_dos_campeoes(lista, asyncio.run(consultar()), agora)
 
 
+# As compras olhadas para saber por onde elas chegam, e as faixas do tempo entre o clique e a compra.
+DIAS_DO_CAMINHO = 30
+FAIXAS_DO_CLIQUE = ((3600, "na mesma hora"), (86400, "no mesmo dia"), (7 * 86400, "em até 7 dias"))
+
+
+def texto_do_caminho(campos, compras):
+    """
+    Por onde chegou cada compra dos últimos dias, por lugar do clique: o aparelho (o aplicativo ou o site) e quanto
+    tempo passou do clique à compra. É a conferência de uma dúvida: o link que abre o site, e não o aplicativo, perde a
+    venda de quem compra depois pelo aplicativo? campos: os que a API tem; compras None: ela não respondeu.
+    """
+    linhas = ["# Por onde a compra chegou, por lugar do clique", ""]
+    if campos:
+        linhas += ["Os campos do relatório na API: " + ", ".join(campos), ""]
+    if compras is None:
+        return "\n".join(linhas + ["A API não respondeu a esta consulta."]) + "\n"
+    contas, aparelhos = {}, sorted({str(c.get("device") or "não informa") for c in compras})
+    for compra in compras:
+        conta = contas.setdefault(canal(etiqueta_do_utm(compra.get("utmContent"))), {})
+        aparelho = str(compra.get("device") or "não informa")
+        conta[aparelho] = conta.get(aparelho, 0) + 1
+        try:
+            passou = int(compra["purchaseTime"]) - int(compra["clickTime"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        faixa = next((nome for limite, nome in FAIXAS_DO_CLIQUE if passou <= limite), "depois de 7 dias")
+        conta[faixa] = conta.get(faixa, 0) + 1
+    colunas = aparelhos + [nome for _limite, nome in FAIXAS_DO_CLIQUE] + ["depois de 7 dias"]
+    return "\n".join(linhas + _tabela(
+        ["lugar", "compras"] + colunas,
+        [[NOMES_DOS_CANAIS.get(lugar, lugar), sum(conta.get(a, 0) for a in aparelhos)] + [conta.get(c, 0) for c in colunas]
+         for lugar, conta in sorted(contas.items(), key=lambda par: -sum(par[1].get(a, 0) for a in aparelhos))])) + "\n"
+
+
+def _parte_do_caminho(agora):
+    """O texto_do_caminho com as compras dos últimos DIAS_DO_CAMINHO dias, pedidas agora à API e não guardadas."""
+    import asyncio
+
+    import api_shopee
+    inicio = agora - timedelta(days=DIAS_DO_CAMINHO)
+    campos, compras = asyncio.run(api_shopee.caminho_das_compras(inicio.timestamp(), agora.timestamp()))
+    return texto_do_caminho(campos, compras)
+
+
 def cifrado():
     """
     O relatório privado (as vendas, a comparação da tendência da P135, a dos vídeos com o produto em uso e parado, da
@@ -875,7 +919,8 @@ def cifrado():
     agora = datetime.now(fuso_horario)
     texto = (relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos) + "\n"
              + _parte_do_em_uso(pedidos, agora) + "\n" + _parte_da_narracao(pedidos, agora) + "\n"
-             + _parte_do_tamanho(pedidos, agora) + "\n" + _parte_dos_campeoes(pedidos, agora))
+             + _parte_do_tamanho(pedidos, agora) + "\n" + _parte_dos_campeoes(pedidos, agora) + "\n"
+             + _parte_do_caminho(agora))
     return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
 
 

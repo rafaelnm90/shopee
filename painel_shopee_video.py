@@ -57,6 +57,7 @@ import exemplos
 import interacoes_shopee_video as interacoes
 import registro_processos
 import robo_shopee_video as robo
+import videos
 from fuso import fuso_horario
 
 logger = logging.getLogger("ShopeeVideo")
@@ -1867,7 +1868,8 @@ async def exemplo_capa_handler(message: types.Message, state: FSMContext):
                 caminho = os.path.join(pasta, "abertura.mp4")
                 with open(caminho, "wb") as arquivo:
                     arquivo.write(exemplo["abertura"])
-                await message.answer_video(FSInputFile(caminho), caption=LEGENDA_DA_ABERTURA, parse_mode="HTML")
+                await message.answer_video(FSInputFile(caminho), caption=LEGENDA_DA_ABERTURA, parse_mode="HTML",
+                                           **await videos.para_o_telegram(caminho))
     await _de_volta_ao_menu_do_robo(state, antes)
 
 
@@ -2413,7 +2415,8 @@ async def _montar_e_mandar_exemplo(message, editor):
             return False
         for indice, versao in enumerate(resumo["versoes"]):
             await message.answer_video(FSInputFile(versao["arquivo"]), supports_streaming=True, parse_mode="HTML",
-                                       caption=legenda_das_versoes(nome, resumo, indice, editor))
+                                       caption=legenda_das_versoes(nome, resumo, indice, editor),
+                                       **await videos.para_o_telegram(versao["arquivo"]))
     return True
 
 
@@ -3161,10 +3164,11 @@ async def mostrar_rascunho(message, state, depois_de=None, antes_de=None, depois
                                    caption=f"✏️ {nome} {posicao}: a nova versão do vídeo "
                                            f"({linha_do_editar(nova.get('miniatura'), nova.get('legenda'))}). A tela "
                                            "final abaixo é a do rascunho de antes: os produtos e o título são os "
-                                           "mesmos.")
+                                           "mesmos.", **await videos.para_o_telegram(nova["arquivo"]))
     elif rascunho["arquivo"] and os.path.exists(rascunho["arquivo"]):
         await message.answer_video(FSInputFile(rascunho["arquivo"]), supports_streaming=True,
-                                   caption=f"🎬 {nome} {posicao}: o vídeo.")
+                                   caption=f"🎬 {nome} {posicao}: o vídeo.",
+                                   **await videos.para_o_telegram(rascunho["arquivo"]))
     if rascunho["print"] and os.path.exists(rascunho["print"]):
         await message.answer_photo(FSInputFile(rascunho["print"]),
                                    caption=f"📱 {nome} {posicao}: a tela final no celular, como vai ao ar.")
