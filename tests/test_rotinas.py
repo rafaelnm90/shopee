@@ -592,6 +592,69 @@ def test_sem_um_texto_certo_a_frase_errada_sai_do_convite(bm, monkeypatch):
     assert rodar(bm.texto_do_convite("Recomende o canal.")) == bm.CONVITE_SEM_A_IA
 
 
+PROMESSAS_DE_22_12 = (
+    "🔥 O ritmo está surreal no Canal Acervo Viral! Foram exatamente 167 vídeos publicados nos últimos 7 dias. O conteúdo "
+    "não para de crescer e o engajamento está absurdo! 🚀📈",
+    "O tráfego orgânico exige paciência: cada post é uma semente que, com constância, vai gerar vendas automáticas todos "
+    "os dias! 🚀🌱📈")
+
+
+def test_nenhum_texto_promete_venda_nem_conta_engajamento_que_ninguem_mediu(bm, monkeypatch):
+    from conftest import rodar
+    respostas, pedidos = [], []
+
+    async def ia(pedido):
+        pedidos.append(pedido)
+        return respostas[min(len(pedidos), len(respostas)) - 1]
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    # O convite com o dado de verdade: a frase inventada sai e o dado fica.
+    respostas[:] = [PROMESSAS_DE_22_12[0]]
+    assert rodar(bm.texto_do_convite("x")) == (
+        "🔥 O ritmo está surreal no Canal Acervo Viral! Foram exatamente 167 vídeos publicados nos últimos 7 dias. 🚀📈")
+    assert len(pedidos) == 2 and all("não fale de engajamento" in p for p in pedidos)
+    # A promessa numa frase só: sem sobrar nada, vai o texto pronto da rotina.
+    pedidos.clear()
+    respostas[:] = [PROMESSAS_DE_22_12[1]]
+    reserva = bm.TEXTOS_SEM_PROMESSA["incentivo"]
+    assert rodar(bm._texto_conferido("x", bm._PROMESSA.search, reserva)) == reserva
+    assert not any(bm._PROMESSA.search(texto) for texto in bm.TEXTOS_SEM_PROMESSA.values())
+    # O texto certo passa na 1ª vez, também o que fala de vender.
+    for texto in ("💪 Vender todo dia começa postando todo dia. Bora?", "Bom dia! ☀️ Hoje é dia de postar com capricho."):
+        pedidos.clear()
+        respostas[:] = [texto]
+        assert rodar(bm._texto_conferido("x", bm._PROMESSA.search, reserva)) == texto and len(pedidos) == 1
+
+
+@pytest.mark.parametrize("tipo, no_pedido, no_texto", [
+    ("incentivo", "não do resultado", "Constância"), ("bom_dia", "Não prometa vendas", "Bom dia"),
+    ("boa_noite", "Não prometa vendas", "Boa noite"), ("link_grupo", "Não é um grupo de ofertas", "Dá uma olhada")])
+def test_cada_rotina_diz_a_ia_o_que_nao_prometer(bm, monkeypatch, tipo, no_pedido, no_texto):
+    from conftest import rodar
+    pedidos, enviados = [], []
+
+    async def ia(pedido):
+        pedidos.append(pedido)
+        return "Vendas automáticas garantidas! 🚀"
+
+    async def enviar(chat, texto, **_k):
+        enviados.append(texto)
+        return type("M", (), {"message_id": len(enviados)})()
+
+    async def foto(*_a, **_k):
+        return type("M", (), {"message_id": 99})()
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(bm.bot, "send_message", enviar, raising=False)
+    monkeypatch.setattr(bm.bot, "send_photo", foto, raising=False)
+    monkeypatch.setattr(bm.random, "random", lambda: 0.99)
+
+    async def sem_esperar(_segundos):
+        return None
+    monkeypatch.setattr(bm.asyncio, "sleep", sem_esperar)
+    rodar(bm._disparar_mensagem(tipo, forcar=True))
+    assert no_pedido in pedidos[0] and len(pedidos) == 2
+    assert enviados and no_texto in enviados[0] and "automáticas" not in enviados[0]
+
+
 def test_os_convites_de_hoje_passam_sem_pedido_a_mais(bm, monkeypatch):
     # Textos que saíram nos canais em 22/12: o "copia e cola" e o "canal privado" não são o link noutro lugar.
     from conftest import rodar

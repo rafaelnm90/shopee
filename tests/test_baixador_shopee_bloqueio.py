@@ -157,3 +157,31 @@ def test_conferencia_roda_toda_segunda_as_7h17_e_nao_todo_dia():
     assert dl.segundos_ate_a_conferencia(datetime(2026, 10, 23, 7, 0)) == 3 * 86400 + 17 * 60
     assert dl.segundos_ate_a_conferencia(datetime(2026, 10, 26, 7, 0)) == 17 * 60
     assert dl.segundos_ate_a_conferencia(datetime(2026, 10, 26, 7, 17)) == 7 * 86400
+
+
+def test_o_painel_so_diz_que_a_shopee_funciona_quando_ela_funciona(monkeypatch):
+    # 22/12/2026: dois meses depois do bloqueio, o painel do tópico ainda punha a Shopee entre as que funcionam.
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    monkeypatch.delenv("APIFY_TOKEN", raising=False)
+    agora = datetime(2026, 12, 22, 20, 0)
+    funcionam = lambda: dl.texto_do_painel(agora).split("Plataformas que funcionam:")[1].split("\n\n")[0]
+    assert "Shopee" in funcionam() and "bloqueou" not in dl.texto_do_painel(agora)      # ainda sem nenhuma situação
+    dl.db.salvar_config(dl.CHAVE_CONFERENCIA, {"situacao": "bloqueado"})
+    assert "Shopee" not in funcionam() and "TikTok" in funcionam()
+    assert "a Shopee bloqueou o download" in dl.texto_do_painel(agora) and "{" not in dl.texto_do_painel(agora)
+    # Pela Apify, com a chave e o crédito do mês, volta a funcionar; sem o crédito, não.
+    monkeypatch.setattr(dl, "chave_apify", lambda: "chave")
+    assert "Shopee" in funcionam()
+    dl.db.salvar_config(dl.CHAVE_CONFERENCIA, {"situacao": "bloqueado", "apify_sem_credito_em": "2026-12-22 19:00:00"})
+    assert "Shopee" not in funcionam()
+    dl.db.salvar_config(dl.CHAVE_CONFERENCIA, {"situacao": "liberado"})
+    assert "Shopee" in funcionam()
+
+
+def test_quando_o_bloqueio_muda_o_painel_desce_com_o_texto_certo(monkeypatch):
+    import avisar_rafael
+    descidas, avisos = [], []
+    monkeypatch.setattr(dl, "agendar_painel", lambda: descidas.append(1))
+    monkeypatch.setattr(avisar_rafael, "mandar_texto", lambda texto: avisos.append(texto))
+    rodar(dl.avisar_mudanca_shopee("liberado"))
+    assert descidas == [1] and avisos == [dl.AVISO_DA_MUDANCA["liberado"]]

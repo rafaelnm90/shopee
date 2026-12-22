@@ -1848,26 +1848,47 @@ async def gerar_mensagem_gemini(prompt):
 # regra, a IA escrevia "pede o link nos comentários" e "economizei demais" (visto no Grupo Público em 22/12/2026).
 # Decisão do Claude pela P449 1: DECISOES.md, Grupo Público e Achadinhos.
 ROTINAS_COM_O_LINK_EMBAIXO = ("link_grupo", "divulgar_gem", "promo_")
+# Nenhum texto promete o que o robô não garante nem conta o que ele não mede: em 22/12/2026 saíram "o engajamento está
+# absurdo" (com umas 12 visualizações por post) e "vai gerar vendas automáticas todos os dias". Decisão do Claude pela
+# P449 1: DECISOES.md, Canal principal.
+REGRA_SEM_PROMESSA = (
+    " Não prometa vendas, ganhos nem prazo, e não fale de engajamento, visualizações ou crescimento que este pedido não diz.")
 REGRA_DO_CONVITE = (
     " O link vai numa mensagem logo abaixo desta: nunca diga para pedir o link, comentar, chamar no privado ou olhar a bio "
-    "ou a descrição. Não invente experiência sua (que você comprou, economizou ou acabou de achar o canal).")
+    "ou a descrição. Não invente experiência sua (que você comprou, economizou ou acabou de achar o canal)."
+    + REGRA_SEM_PROMESSA)
 CONVITE_SEM_A_IA = "Dá uma olhada aqui 👇"
 _LINK_NOUTRO_LUGAR = re.compile(
     r"\bpe[çcd]\w*\s+(?:o|seu|teu|esse)\s+link|coment[aáe]\w*|\b(?:n[oa]|meu|teu|seu)\s+(?:privado|pv)\b|\bdirect\b|\bdm\b|\binbox\b|\bbio\b|"
     r"descri[çc][ãa]o|economizei|comprei", re.IGNORECASE)
+_PROMESSA = re.compile(
+    r"engajament|visualiza[çc]|para de crescer|vend\w* (?:muito )?(?:autom[áa]tic|garantid|cert)|vendas? todos os dias|"
+    r"renda extra|dinheiro f[áa]cil|ganh\w+ dinheiro|fi[cq]\w+ ric|\blucr|\bfatur", re.IGNORECASE)
+# O que vai no lugar do texto das rotinas sem link embaixo, quando a IA insiste na promessa.
+TEXTOS_SEM_PROMESSA = {
+    "bom_dia": "☀️ Bom dia! Bora organizar os posts de hoje?",
+    "boa_noite": "🌙 Boa noite! Que tal já deixar separados os links de amanhã?",
+    "incentivo": "💪 Constância é postar hoje, amanhã e depois. Bora?",
+}
 
 
-async def texto_do_convite(prompt):
+async def _texto_conferido(prompt, errado, reserva):
     """
-    O texto da IA para uma rotina cujo link vai na mensagem de baixo. O que ainda manda procurar o link noutro lugar é
-    pedido de novo, uma vez; se vier igual, a frase errada sai e, sem sobrar nada, vai o CONVITE_SEM_A_IA.
+    O texto da IA sem o que errado(texto) acha: o errado é pedido de novo, uma vez; se vier igual, a frase errada sai e,
+    sem sobrar nada, vai a reserva.
     """
     for _ in range(2):
-        texto = await gerar_mensagem_gemini(prompt + REGRA_DO_CONVITE)
-        if not _LINK_NOUTRO_LUGAR.search(texto):
+        texto = await gerar_mensagem_gemini(prompt)
+        if not errado(texto):
             return texto
-    frases = [frase for frase in re.split(r"(?<=[.!?…])\s+", texto) if not _LINK_NOUTRO_LUGAR.search(frase)]
-    return " ".join(frases) if len(re.findall(r"\w+", " ".join(frases))) >= 5 else CONVITE_SEM_A_IA
+    frases = [frase for frase in re.split(r"(?<=[.!?…])\s+", texto) if not errado(frase)]
+    return " ".join(frases) if len(re.findall(r"\w+", " ".join(frases))) >= 5 else reserva
+
+
+async def texto_do_convite(prompt, reserva=CONVITE_SEM_A_IA):
+    """O texto da IA para uma rotina cujo link vai na mensagem de baixo: sem mandar procurar o link noutro lugar e sem promessa."""
+    return await _texto_conferido(prompt + REGRA_DO_CONVITE,
+                                  lambda texto: _LINK_NOUTRO_LUGAR.search(texto) or _PROMESSA.search(texto), reserva)
 
 
 # --- Lixeira: mensagens apagadas na faxina da madrugada ---
@@ -2933,9 +2954,12 @@ async def _disparar_mensagem(tipo, forcar=False):
     elif tipo == "boa_noite":
         prompt = f"{contexto_afiliado} Crie uma mensagem de boa noite. Sugira organizar os links para amanhã. Use emojis."
     elif tipo == "incentivo":
-        prompt = f"{contexto_afiliado} Crie uma frase de impacto sobre persistência no tráfego orgânico. Use emojis."
+        prompt = f"{contexto_afiliado} Crie uma frase de impacto sobre persistência no tráfego orgânico: fale do esforço de cada dia, não do resultado. Use emojis."
     elif tipo == "link_grupo":
-        prompt = f"{contexto_afiliado} Crie um convite pedindo aos membros para chamarem amigos para nosso grupo. Não use links. Use emojis."
+        # Sem dizer o que é o canal, a IA o chamava de "grupo de achadinhos" com "ofertas incríveis" (22/12/2026).
+        prompt = (f"{contexto_afiliado} Crie um convite pedindo aos membros para chamarem amigos que também divulgam produtos da "
+                  "Shopee para este canal, o Acervo Afiliados, de vídeos de produtos para afiliados usarem. Não é um grupo de "
+                  "ofertas: não fale em ofertas, descontos nem achadinhos. Não use links. Use emojis.")
     elif tipo == "link_grupo_viral":
         prompt = f"{contexto_afiliado} Peça aos membros para convidarem amigos para o acervo de virais. Não use links. Use emojis."
     elif tipo.startswith("campanha_"):
@@ -2973,15 +2997,17 @@ async def _disparar_mensagem(tipo, forcar=False):
 
     # Modo prova: em CHANCE_MODO_PROVA dos disparos, troca o convite por um dado real.
     # Sem número digno, mantém o convite.
-    canal_prova = MAPA_PROVA_ROTINAS.get(tipo)
+    canal_prova, reserva = MAPA_PROVA_ROTINAS.get(tipo), CONVITE_SEM_A_IA
     if canal_prova and random.random() < CHANCE_MODO_PROVA:
         fato = gerar_fato_prova(canal_prova)
         if fato:
             nome_canal = NOMES_CANAIS_PROVA.get(canal_prova, "nosso canal")
+            reserva = f"📊 {nome_canal}: {fato}."
             prompt = (
                 f"Você é moderador de uma comunidade de afiliados. Escreva um aviso curto e "
                 f"empolgante sobre o {nome_canal}, usando EXATAMENTE este dado real: \"{fato}\". "
-                f"REGRA ABSOLUTA: não invente nenhum outro número, não arredonde e não altere o dado informado. "
+                f"REGRA ABSOLUTA: não invente nenhum outro número, não arredonde, não altere o dado informado e não diga "
+                f"nada do canal além dele. "
                 f"Não convide diretamente nem peça para a pessoa entrar: apenas noticie o fato de forma "
                 f"que desperte curiosidade. Máximo 200 caracteres, use emojis e entregue APENAS o texto final."
             )
@@ -2990,7 +3016,9 @@ async def _disparar_mensagem(tipo, forcar=False):
             logger.info(f"📊 [Modo Prova] Sorteado para '{tipo}', mas sem número digno. Mantendo o convite.")
 
     if tipo.startswith(ROTINAS_COM_O_LINK_EMBAIXO):
-        texto = await texto_do_convite(prompt)
+        texto = await texto_do_convite(prompt, reserva)
+    elif tipo in TEXTOS_SEM_PROMESSA:
+        texto = await _texto_conferido(prompt + REGRA_SEM_PROMESSA, _PROMESSA.search, TEXTOS_SEM_PROMESSA[tipo])
     else:
         texto = texto_da_isca or await gerar_mensagem_gemini(prompt)
     
@@ -3049,7 +3077,7 @@ async def _disparar_mensagem(tipo, forcar=False):
                 msg_princ = await bot.send_message(chat_destino, f"👇 <b>Acesse o Acervo Afiliados:</b>\n{LINK_GRUPO}", parse_mode="HTML", message_thread_id=thread_param)
                 registrar_lixeira(msg_princ.message_id, chat_destino)
             elif tipo in ["promo_publico", "promo_publico_viral", "link_grupo_publico"]:
-                msg_pub = await bot.send_message(chat_destino, f"🔥 <b>Venha participar do nosso Grupo de Ofertas:</b>\n{LINK_GRUPO_PUBLICO}", parse_mode="HTML", message_thread_id=thread_param) 
+                msg_pub = await bot.send_message(chat_destino, f"👇 <b>Entre no Grupo Público de Afiliados:</b>\n{LINK_GRUPO_PUBLICO}", parse_mode="HTML", message_thread_id=thread_param) 
                 registrar_lixeira(msg_pub.message_id, chat_destino)
             elif tipo in ["promo_achadinhos", "promo_achadinhos_viral", "promo_achadinhos_publico"]:
                 msg_ach = await bot.send_message(chat_destino, f"🛍️ <b>Acesse a Central de Achadinhos VIP:</b>\n{LINK_CANAL_ACHADINHOS}", parse_mode="HTML", message_thread_id=thread_param)
