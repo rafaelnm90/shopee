@@ -23,7 +23,8 @@ API) fica de lado: o assistente tenta o próximo na mesma hora, até VIDEOS_POR_
 Pedidos do Rafael (25/10, P40): só vídeo editado; (28/10, P50): o Editor 2 aqui também.
 
 Quando mandar: cada dia sorteia quantos vídeos (a faixa do painel) e espalha os
-horários pela janela do painel, com um sorteio fixo por dia. A cada volta do agendador,
+horários pela janela do painel, com um sorteio fixo por dia e mais deles perto da hora em que
+o Rafael costuma postar (os Postei ✅, costume_na_janela). A cada volta do agendador,
 manda no máximo um vídeo, e só se um horário já passou. Pausado, os horários que
 passam são pulados, para não sair tudo de uma vez ao retomar.
 
@@ -35,6 +36,7 @@ O robô nunca posta, curte nem comenta na Shopee (diretriz 9.1.1).
 Decisão do Rafael: DECISOES.md, Shopee Vídeo.
 """
 import asyncio
+import bisect
 import contextlib
 import hashlib
 import html
@@ -47,7 +49,7 @@ import re
 import tempfile
 import time
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import aiohttp
 
@@ -232,10 +234,43 @@ def quantos_hoje(config, dia):
                                           apelacoes.pontos_de_agora(agora=momento))
 
 
+# Quem posta o vídeo do assistente é o Rafael, e, até 22/12/2026, o que chegava das 17h às 20h ele postava em 11 min, e o
+# das 14h às 17h, 3 h depois: os horários do dia continuam espalhados pela janela do painel, com mais deles perto da hora
+# em que ele costuma postar, pelos Postei ✅ dos últimos DIAS_DO_COSTUME dias. O vídeo chega ANTES_DO_POSTEI min antes
+# (a espera do Claude e a edição). Com menos de POSTEI_DO_COSTUME na janela, ela é dividida por igual.
+# Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+DIAS_DO_COSTUME, POSTEI_DO_COSTUME = 28, 5
+ANTES_DO_POSTEI = 30                # min
+PESO_DO_COSTUME = 0.6               # a parte dos horários que segue o costume; o resto, por igual
+PROCESSO_DOS_HORARIOS = "assistente: horários do dia"
+
+
+def costume_na_janela(inicio, fim, dia):
+    """
+    O peso de cada minuto da janela (de inicio a fim, em minutos do dia) pela hora em que ele costuma postar, com 1 de
+    média; [] sem Postei ✅ que chegue. Só os de antes de dia: o plano do dia não muda no meio dele.
+    """
+    desde = (datetime.strptime(dia, "%Y-%m-%d") - timedelta(days=DIAS_DO_COSTUME)).strftime("%Y-%m-%d")
+    with db.conexao() as con:
+        _criar_tabela(con)
+        horas = [linha[0][11:16] for linha in con.execute(
+            "SELECT postado_em FROM shopee_video_enviados WHERE status = 'enviado' AND COALESCE(amigo, '') = '' "
+            "AND postado_em >= ? AND postado_em < ?", (desde, dia))]
+    minutos = [int(hora[:2]) * 60 + int(hora[3:5]) - ANTES_DO_POSTEI for hora in horas]
+    minutos = [minuto for minuto in minutos if inicio <= minuto < fim]
+    if len(minutos) < POSTEI_DO_COSTUME:
+        return []
+    # Cada Postei ✅ pesa a hora em volta dele, mais no meio (o triângulo de 1 h para cada lado).
+    pesos = [sum(max(0.0, 1 - abs(m - postado) / 60) for postado in minutos) for m in range(inicio, fim)]
+    media = sum(pesos) / len(pesos)
+    return [1 - PESO_DO_COSTUME + PESO_DO_COSTUME * peso / media for peso in pesos]
+
+
 def planejar(config, dia):
     """
-    Horários ("HH:MM") dos envios do dia: a janela dividida em partes iguais, um
-    horário sorteado dentro de cada parte. Mesmo dia, mesma lista (sorteio fixo).
+    Horários ("HH:MM") dos envios do dia: a janela dividida em partes iguais ou, com o costume dele
+    (costume_na_janela), menores nas horas em que ele mais posta, e um horário sorteado dentro de cada
+    parte. Mesmo dia, mesma lista (sorteio fixo).
     """
     quantos = quantos_hoje(config, dia)
     if quantos <= 0:
@@ -243,10 +278,11 @@ def planejar(config, dia):
     inicio, fim = config["inicio"] * 60, min(config["fim"] * 60, 24 * 60 - 1)
     parte = (fim - inicio) / quantos
     sorteio = random.Random(f"shopee_video:{dia}")
+    ate_o_minuto = list(itertools.accumulate(costume_na_janela(inicio, fim, dia)))
     horarios = []
     for i in range(quantos):
-        comeco = inicio + i * parte
-        minuto = int(comeco + sorteio.uniform(min(5, parte / 3), max(parte - 5, parte * 2 / 3)))
+        lugar = i * parte + sorteio.uniform(min(5, parte / 3), max(parte - 5, parte * 2 / 3))
+        minuto = inicio + (bisect.bisect_left(ate_o_minuto, lugar) if ate_o_minuto else int(lugar))
         horarios.append(f"{minuto // 60:02d}:{minuto % 60:02d}")
     return sorted(horarios)
 
@@ -258,6 +294,9 @@ def estado_do_dia(config, agora=None):
     if estado.get("data") != dia:
         estado = {"data": dia, "horarios": planejar(config, dia), "feitos": 0}
         db.salvar_config(CHAVE_DIA, estado)
+        costume = costume_na_janela(config["inicio"] * 60, min(config["fim"] * 60, 24 * 60 - 1), dia)
+        registro_processos.registrar("shopee_video", PROCESSO_DOS_HORARIOS, "perto da hora em que ele posta" if costume
+                                     else "por igual na janela", ", ".join(estado["horarios"]), ok=None)
     return estado
 
 

@@ -51,6 +51,44 @@ def test_plano_do_dia_todo_nao_passa_da_meia_noite():
     assert len(horarios) == 50 and all("00:00" <= h <= "23:59" for h in horarios)
 
 
+def _postei(*quando, amigo=""):
+    """Vídeos mandados que ele marcou com o Postei ✅ em quando ("AAAA-MM-DD HH:MM")."""
+    for n, momento in enumerate(quando):
+        asv.registrar(f"{amigo}{momento}{n}", "enviado", agora=_as("13:00"), amigo=amigo)
+        with asv.db.conexao() as con:
+            con.execute("UPDATE shopee_video_enviados SET postado_em = ? WHERE id_unico = ?",
+                        (f"{momento}:00", f"{amigo}{momento}{n}"))
+
+
+def test_os_horarios_ficam_perto_da_hora_em_que_ele_costuma_postar():
+    # 22/12/2026: ele posta em 11 min o vídeo que chega das 17h às 20h e, 3 h depois, o das 14h às 17h.
+    dias = [f"2026-10-{dia:02d}" for dia in range(5, 25)]
+
+    def na_faixa():
+        todos = [h for dia in dias for h in asv.planejar(CONFIG, dia)]
+        assert all("13:00" <= h < "22:00" for h in todos) and len(todos) == 100
+        return sum("16:30" <= h < "20:00" for h in todos)
+
+    _postei("2026-10-01 17:40", "2026-10-02 18:10", "2026-10-02 18:30", "2026-10-03 19:20", amigo="7")
+    por_igual = na_faixa()                              # o Postei de um amigo não diz a hora dele
+    _postei("2026-10-01 17:40", "2026-10-02 18:10", "2026-10-02 18:30", "2026-10-03 19:20")
+    assert na_faixa() == por_igual                      # 4 na janela ainda não dizem o costume
+    _postei("2026-10-03 09:10", "2026-10-03 10:00")     # fora da janela do painel, não contam
+    assert na_faixa() == por_igual
+    plano = asv.planejar(CONFIG, "2026-10-04")
+    _postei("2026-10-04 19:05")
+    assert asv.planejar(CONFIG, "2026-10-04") == plano  # o Postei do próprio dia não muda o plano dele
+    assert 30 <= por_igual <= 45 and na_faixa() >= por_igual + 20
+    assert any(h < "15:00" for dia in dias for h in asv.planejar(CONFIG, dia))    # e a janela inteira continua valendo
+
+
+def test_o_registro_diz_como_os_horarios_do_dia_foram_feitos():
+    asv.estado_do_dia(CONFIG, _as("08:00"))
+    resultado, detalhe = consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?",
+                                   asv.PROCESSO_DOS_HORARIOS)
+    assert resultado == "por igual na janela" and detalhe.count(":") == 5
+
+
 def test_manda_um_por_horario_vencido_e_nunca_dois_de_uma_vez():
     primeiro, segundo = asv.planejar(CONFIG, "2026-10-05")[:2]
     antes = f"{primeiro[:2]}:{int(primeiro[3:]) - 1:02d}" if primeiro[3:] != "00" else "13:00"
