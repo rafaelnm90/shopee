@@ -634,12 +634,14 @@ def test_as_vendas_diretas_e_indiretas_por_lugar():
     texto = vendas.texto_da_atribuicao(["attributionType", "itemId"], [
         item("viral----", direta, 10), item("viral----", indireta, 3), item("viral----", indireta, 0),
         item("viral----", indireta, 30, situacao="Cancelled"),
-        item("shopeevideo----", direta, 7, "Shopee Video", itemSellerCommissionRate="0.05"), item("", None, "torto")])
+        item("shopeevideo----", direta, 7, "Shopee Video", itemSellerCommissionRate="0.05"),
+        item("shopeevideo----", direta, 9.5, "Shopee Video", itemSellerCommissionRate="0.05"), item("", None, "torto")])
     assert "Os campos de cada item na API: attributionType, itemId" in texto
     # 3 pagos são 30% de 10: ficaram 7 para trás. O cancelado não conta.
     assert "| Viral (Espião) | 3 | 2 | 1 | 0 | R$ 13,00 | R$ 7,00 |" in texto
-    assert "| Shopee Vídeo (link aberto no celular do robô) | 1 | 0 | 1 | 0 | R$ 7,00 | R$ 0,00 |" in texto
-    assert "| 7 | Shopee Video | Ordered in same shop | R$ 7,00 | 7.0 | 0.05 |" in texto
+    assert "| Shopee Vídeo (link aberto no celular do robô) | 2 | 0 | 2 | 0 | R$ 16,50 | R$ 0,00 |" in texto
+    # As vendas do mesmo produto numa linha só, com a menor e a maior parte paga: a de descoberta pagaria mais.
+    assert "| 7 | Shopee Video | Ordered in same shop | 0.05 | 2 | R$ 16,50 | 7.0 a 9.5 |" in texto
     assert "A API não respondeu" in vendas.texto_da_atribuicao(None, None)
     assert "Nenhuma venda pelos vídeos com comissão extra" in vendas.texto_da_atribuicao([], [item("viral----", direta, 1)])
 
