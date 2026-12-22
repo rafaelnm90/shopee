@@ -542,7 +542,7 @@ async def _ordenar_pelo_valor(fonte, agora):
         f"do mínimo; vale {robo.peso_dos_vendidos(primeiro['vendas'])}x"
         + ("" if primeiro["nota"] >= robo.NOTA_DA_ESCOLHA else ", sem nota boa"), ok=True)
     return [dict(opcao["video"], escolha=dict(
-        {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "cupom")},
+        {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "cupom", "campeao")},
         entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA)) for opcao in ordem]
 
 
@@ -556,7 +556,8 @@ def linha_da_escolha(escolha):
               else "Escolhido entre os próximos {entre} vídeos por pagar e vender mais").format(entre=escolha["entre"])
     a_mais = [f"combina com a data que vem aí ({escolha['epoca']})" if escolha.get("epoca") else "",
               "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else "",
-              "dá para usar o cupom do vídeo" if escolha.get("cupom") else ""]
+              "dá para usar o cupom do vídeo" if escolha.get("cupom") else "",
+              "já vendeu pelos seus vídeos nesta semana" if escolha.get("campeao") else ""]
     a_mais = " e ".join(frase for frase in a_mais if frase)
     return (f"💰 {motivo}: uns {_reais(escolha.get('valor') or 0)} por venda, {vendas} vendidos{nota}."
             + (f" Também {a_mais}." if a_mais else "") + "\n")

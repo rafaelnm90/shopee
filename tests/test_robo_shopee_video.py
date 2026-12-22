@@ -13389,6 +13389,37 @@ def test_produto_acima_do_minimo_do_cupom_conta_50_por_cento_a_mais_na_escolha_d
     assert (video["id"], video["cupom"]) == ("v0", False)
 
 
+def test_produto_que_ja_vendeu_pelos_videos_conta_50_por_cento_a_mais_na_escolha(monkeypatch, avisos, tmp_path):
+    # Decisão do Claude pela P449 1 (22/12/2026): 2 produtos deram 70% da comissão em 90 dias. O chinelo que paga R$ 4 e
+    # vendeu nesta semana conta como R$ 6 e passa o copo que paga R$ 4,50; sem a venda, vai o copo.
+    _fonte(monkeypatch)
+    _videos_dos_mais_vendidos(monkeypatch, [("Copo Térmico Inox 500 ml", 45.0, 10.0),
+                                            ("Chinelo Adulto Confortável", 200.0, 2.0)])
+    vendidos = {}
+    monkeypatch.setattr(robo, "_vendidos_por_item", lambda agora=None: vendidos)
+    config = {**robo.PADRAO, "fonte": "autorais"}
+    dia = momento("2026-12-22 12:00")
+    evitar = robo.evitar_hoje(config, dia)
+    video, _ = robo.escolher_o_video(config, evitar, dia)
+    assert (video["id"], video["campeao"]) == ("v0", False)
+    vendidos["81"] = 1                 # o item do 2º vídeo
+    video, _ = robo.escolher_o_video(config, evitar, dia)
+    assert (video["id"], video["valor"], video["campeao"], video["cupom"]) == ("v1", 4.0, True, False)
+    assert consultar("SELECT resultado FROM registro_processos WHERE processo = ? ORDER BY id DESC",
+                     robo.PROCESSO_DA_ESCOLHA) == ("o de maior valor pelos vendidos, já vendeu pelos vídeos",)
+    assert robo.de_onde_veio_o_video(video, "autorais").endswith(
+        " Já vendeu pelos seus vídeos nesta semana: conta como se pagasse 50% a mais.")
+    # Não soma com os outros bônus, e as vendas que não abrem deixam a escolha como antes.
+    assert robo.bonus_da_escolha("Natal", True, True, True) == robo.bonus_da_escolha("", False, False, True) == 1.5
+    assert robo.frase_do_bonus("Natal", False, "P310 1", campeao=True).endswith(
+        " Também já vendeu pelos seus vídeos nesta semana, sem somar.")
+
+    def quebrado(agora=None):
+        raise OSError("banco")
+    monkeypatch.setattr(robo, "_vendidos_por_item", quebrado)
+    assert robo.escolher_o_video(config, evitar, dia)[0]["id"] == "v0"
+
+
 def test_produto_acima_do_minimo_do_cupom_tambem_na_escolha_do_video_de_ia(monkeypatch, tmp_path):
     # P338 1: na lista em alta da API, o produto 61 (R$ 150, que paga R$ 3,00) custa o mínimo do cupom e conta como
     # R$ 4,50, na frente do 60 (R$ 50, que paga R$ 4,00).
