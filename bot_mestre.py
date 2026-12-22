@@ -92,6 +92,7 @@ import perguntas_rafael  # as perguntas do Claude no privado, lembradas de hora 
 import mudancas_rafael  # as mudanças do Claude, com o antes e o depois, e o "volta N" do Rafael
 import edicao_claude  # a chamada do Claude na hora, pelo PR de avisos
 import propaganda_publico  # a propaganda dos outros sai do Grupo Público na hora
+import precos_vistos  # o menor preço de cada produto que os robôs viram em 30 dias
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
@@ -791,10 +792,11 @@ async def resposta_a_uma_mudanca(message: types.Message, pedido_da_mudanca):
 
 async def mandar_as_mudancas_do_dia():
     """A lista das mudanças que o Claude fez no dia, com o número de cada uma; nada no dia com menos de duas."""
-    texto = mudancas_rafael.lista_do_dia()
-    if not texto:
+    mensagens = mudancas_rafael.lista_do_dia()
+    if not mensagens:
         return
-    await bot.send_message(ADMIN_ID, texto, parse_mode="HTML", disable_web_page_preview=True)
+    for texto in mensagens:
+        await bot.send_message(ADMIN_ID, texto, parse_mode="HTML", disable_web_page_preview=True)
     registro_processos.registrar("bot_mestre", "mudança do Claude: lista do dia", "enviada", ok=True)
 
 
@@ -7939,13 +7941,16 @@ def preco_de_por(preco, taxa):
 async def escolher_achadinho(palavras):
     """
     (a oferta, a palavra da busca) da vez de um nicho: inédita, com o DESCONTO_DO_ACHADINHO e de anúncio com a nota e
-    os vendidos da prova_do_produto; entre elas, a de maior desconto. Sem nenhuma na palavra sorteada, tenta outras do
-    nicho, até PALAVRAS_POR_GARIMPO. (None, a última palavra) quando não há.
+    os vendidos da prova_do_produto; entre elas, a que está no menor preço que os robôs já viram, depois a de maior
+    desconto, e por último a que já esteve mais barata (precos_vistos: o desconto de um preço que subiu antes). Sem
+    nenhuma na palavra sorteada, tenta outras do nicho, até PALAVRAS_POR_GARIMPO. (None, a última palavra) quando não há.
     """
     palavra = ""
     for palavra in random.sample(palavras, min(len(palavras), PALAVRAS_POR_GARIMPO)):
         ofertas = await buscar_ofertas_shopee(palavra, limite=40)        # 40 produtos por busca, para ter amostra
-        ofertas.sort(key=lambda oferta: int(oferta.get("priceDiscountRate") or 0), reverse=True)
+        vistos = precos_vistos.dos_dias_antes([oferta.get("itemId") for oferta in ofertas])
+        ofertas.sort(key=lambda oferta: (precos_vistos.situacao(oferta, vistos.get(str(oferta.get("itemId")))),
+                                         int(oferta.get("priceDiscountRate") or 0)), reverse=True)
         for oferta in ofertas:
             if (int(oferta.get("priceDiscountRate") or 0) >= DESCONTO_DO_ACHADINHO
                     and legendas.prova_do_produto((oferta.get("ratingStar"), oferta.get("sales")))
@@ -7954,11 +7959,12 @@ async def escolher_achadinho(palavras):
     return None, palavra
 
 
-def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios_precos=False):
+def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios_precos=False, menor_preco=""):
     """
     O bloco de preço é montado por código, nunca pela IA: o número sai sempre exato e o layout não quebra quando a IA
     falha. prova: a nota e os vendidos do anúncio (legendas.prova_do_produto). Com varios_precos (o preço muda com a cor
-    ou o tamanho), o preço é "a partir de", sem o "De" de antes, que seria de outra opção.
+    ou o tamanho), o preço é "a partir de", sem o "De" de antes, que seria de outra opção. menor_preco: a frase do
+    precos_vistos, só quando o preço de agora é o menor que os robôs viram.
     """
     # O sinal de menor num nome de anúncio ou na linha da IA quebraria o HTML, e o post não sairia.
     nome, gancho = html_escape(str(nome), quote=False), html_escape(gancho, quote=False) if gancho else gancho
@@ -7974,6 +7980,8 @@ def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios
         if com_desconto:
             linhas.append(f"💸 De <s>{formatar_brl(original)}</s> por apenas")
         linhas.append(f"🏷️ <b>{formatar_brl(atual)}</b>{com_desconto}")
+    if menor_preco:
+        linhas.append(menor_preco)
     if prova:
         linhas += ["", prova]
     linhas += ["", "🔗 <b>Confira a oferta aqui</b> 👇", link, "", "<i>⏳ Preço e estoque podem mudar.</i>"]
@@ -8248,7 +8256,9 @@ async def processar_garimpo_automatico(forcado=False):
             registro_processos.registrar("bot_mestre", "achadinho: escolha", "nenhuma oferta boa")
             continue
         logger.info(f"🔎 [Achadinhos] '{nome_nicho}': oferta achada em '{keyword_sorteada}'.")
-        registro_processos.registrar("bot_mestre", "achadinho: escolha", "oferta achada", ok=True)
+        menor_preco = precos_vistos.frase(item_escolhido)
+        registro_processos.registrar("bot_mestre", "achadinho: escolha", "oferta achada",
+                                     "no menor preço que os robôs viram" if menor_preco else "", ok=True)
 
         item_id = str(item_escolhido.get("itemId"))
         # O preço de entrada: com o preço mudando com a cor ou o tamanho, o post diz "a partir de".
@@ -8271,7 +8281,8 @@ async def processar_garimpo_automatico(forcado=False):
             nome_nicho, destino, thread_id_nicho = certo.get("nome"), certo.get("destino"), certo.get("thread_id", "0")
         link_curto = await converter_link_shopee(link_original, [api_shopee.ETIQUETA_ACHADINHOS, nome_nicho])
         prova = legendas.prova_do_produto((item_escolhido.get("ratingStar"), item_escolhido.get("sales")))
-        legenda_final = montar_legenda_achadinho(nome, preco, taxa_desconto, prova, link_curto, gancho, varios_precos)
+        legenda_final = montar_legenda_achadinho(nome, preco, taxa_desconto, prova, link_curto, gancho, varios_precos,
+                                                 menor_preco)
         
         try:
             temp_img = f"temp/temp_achado_{item_id}.jpg"
@@ -17427,7 +17438,10 @@ def _faixa_preco(oferta):
 
 
 def detalhes_da_oferta(oferta):
-    """A linha embaixo do nome no Buscador: a faixa de preço, a nota, os vendidos e o desconto (de 5% para cima)."""
+    """
+    A linha embaixo do nome no Buscador: a faixa de preço, a nota, os vendidos e o desconto (de 5% para cima); e, quando
+    o preço de agora é o menor que os robôs viram, a frase do precos_vistos na linha de baixo.
+    """
     try:
         taxa = int(oferta.get("priceDiscountRate") or 0)
     except (TypeError, ValueError):
@@ -17449,7 +17463,7 @@ def detalhes_da_oferta(oferta):
         detalhes.append(f"{vendas:,} vendidos".replace(",", "."))
     if taxa and taxa >= 5:
         detalhes.append(f"-{taxa}%")
-    return "  ·  ".join(detalhes)
+    return "\n".join(linha for linha in ("  ·  ".join(detalhes), precos_vistos.frase(oferta)) if linha)
 
 
 def escolher_destaques(ofertas):

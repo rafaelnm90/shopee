@@ -1747,18 +1747,24 @@ def test_a_aula_sem_texto_embaixo_nao_deixa_nada_no_disco(bm, monkeypatch, tmp_p
     assert registro[-1][2] == nova.SEM_TEXTO_EMBAIXO and casos == []
 
 
-def test_a_aula_mandada_refazer_que_continua_sem_o_texto_guarda_a_tela_do_alto(bm, monkeypatch, tmp_path):
-    # As regravações da 25:138 e da 25:140, em 22/12, vieram sem o texto que a professora diz estar embaixo do vídeo, e
-    # nada dizia por quê: a tela do alto vai aos casos, para o Claude ver onde o site o põe.
-    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+def test_a_aula_mandada_refazer_que_continua_sem_o_texto_guarda_a_pagina_inteira(bm, monkeypatch, tmp_path):
+    # As regravações da 25:138 e da 25:140, em 22/12, vieram sem o texto que a professora diz estar embaixo do vídeo. A
+    # tela do alto, guardada nos casos, só mostrava o player: agora vêm as fotos da descida e tudo o que foi lido.
+    import json
+    pastas = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pastas))
     _mapa_com_a_lista()
     assert cursos_robo.conferir_as_aulas(21, [1], vistas=False) == 1
     site = PlataformaSemTexto(MODULOS)
-    _com_as_fotos(site, monkeypatch)
-    casos = []
-    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, *a, **k: casos.append((site.rolagem, a, k)))
+    fotos = _com_as_fotos(site, monkeypatch)
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda *a, **k: pytest.fail("a página vem no pacote das aulas"))
     assert nova._texto_do_video_antes_do_play(site, 21, 1, cursos_robo.lista_do_curso(21)[0], lambda s: None) is True
-    assert casos == [(0, (nova.SEM_TEXTO_EMBAIXO, "página da aula"), {"passo": "ler o texto embaixo do vídeo"})]
+    (pasta,) = os.listdir(pastas)
+    info = json.load(open(pastas / pasta / "aula.json", encoding="utf-8"))
+    assert info["sem_texto"] is True and info["parou"] == nova.NA_LISTA_DOS_MODULOS and fotos[0] == "tela_01.jpg"
+    assert open(pastas / pasta / "texto.txt", encoding="utf-8").read().count("\n") >= info["lidas"] - 1 > 0
+    registro = registro_processos.sequencia(nova.REGISTRO_DO_CURSO, nova.PROCESSO_DA_AULA, "2000-01-01 00:00:00")
+    assert registro[-1][2] == nova.SEM_TEXTO_EMBAIXO and registro[-1][3].endswith("(a página guardada)")
     # Com o check, a marca sai: a aula vista não guarda mais nada.
     assert cursos_robo.conferir_as_aulas(21, [1]) == 1
     assert cursos_robo.MANDADA_REFAZER not in cursos_robo.lista_do_curso(21)[0]

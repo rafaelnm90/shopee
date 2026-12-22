@@ -2001,11 +2001,12 @@ def texto_embaixo_do_video(textos, nome):
             and _normal(linha) != _normal(nome)]
 
 
-def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None):
+def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None, guardar_sempre=False):
     """
     O texto embaixo do vídeo da aula já aberta, guardado na pasta das aulas (texto.txt, os links só anotados e uma foto
     de cada tela). (pasta, aula.json) ou, quando a página não tem texto além do que toda página tem, (None, o que foi
-    lido): só números e onde a leitura parou, para o registro.
+    lido): só números e onde a leitura parou, para o registro. Com guardar_sempre, a página sem texto também fica, com
+    tudo o que foi lido nela e "sem_texto" no aula.json.
     """
     import json
     import os
@@ -2019,14 +2020,17 @@ def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None):
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
         raise
-    lidas, textos = len(textos), texto_embaixo_do_video(textos, nome)
-    if sum(len(linha) for linha in textos) < LETRAS_DO_TEXTO and not links:
+    da_pagina, textos = textos, texto_embaixo_do_video(textos, nome)
+    lido = {"telas": telas, "lidas": len(da_pagina), "parou": parou}
+    sem_texto = sum(len(linha) for linha in textos) < LETRAS_DO_TEXTO and not links
+    if sem_texto and not guardar_sempre:
         shutil.rmtree(pasta, ignore_errors=True)
-        return None, {"telas": telas, "lidas": lidas, "parou": parou}
+        return None, lido
+    textos = da_pagina if sem_texto else textos
     _escrever_o_texto(pasta, textos, links)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
-            "tipo": cursos_robo.PAGINA_DA_VIDEOAULA, "problema": "", "telas": telas, "linhas": len(textos),
-            "links": len(links), "links_abertos": 0}
+            "tipo": cursos_robo.PAGINA_DA_VIDEOAULA, "problema": "", "sem_texto": sem_texto, "linhas": len(textos),
+            "links": len(links), "links_abertos": 0, **lido}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     return pasta, info
@@ -2038,26 +2042,23 @@ def _texto_do_video_antes_do_play(d, numero, indice, aula, pausa):
     nunca custa a aula; False só quando a página não voltou à aula, nem abrindo de novo.
     """
     qual = cursos_robo.qual_aula(numero, indice)
-    faltou = False
     try:
-        pasta, info = guardar_o_texto_do_video(d, numero, indice, aula.get("nome"), pausa)
-        if pasta:
+        # A aula que o Claude mandou refazer deixa a página inteira mesmo sem texto, as fotos e tudo o que foi lido: é
+        # como ele vê se o texto que a aula diz ter embaixo do vídeo existe (a 25:138 e a 25:140, em 22/12/2026).
+        pasta, info = guardar_o_texto_do_video(d, numero, indice, aula.get("nome"), pausa,
+                                               guardar_sempre=bool(aula.get(cursos_robo.MANDADA_REFAZER)))
+        if pasta and not info["sem_texto"]:
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página guardada",
                                          f"{qual}: {info['linhas']} linha(s) e {info['links']} link(s) embaixo do vídeo",
                                          ok=True)
         else:
-            faltou = bool(aula.get(cursos_robo.MANDADA_REFAZER))
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, SEM_TEXTO_EMBAIXO,
                                          f"{qual}: {info['telas']} tela(s), {info['lidas']} linha(s), até "
-                                         f"{info['parou']}", ok=None)
+                                         f"{info['parou']}" + (" (a página guardada)" if pasta else ""), ok=None)
     except Exception as e:
         registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página não guardada",
                                      f"{qual}: {type(e).__name__}", ok=None)
     subir_ao_alto(d, pausa)
-    if faltou:
-        # A aula que o Claude mandou refazer e continua sem o texto que ela diz ter embaixo do vídeo: a tela do alto vai
-        # aos casos, para ele achar onde o site o põe (as regravações da 25:138 e da 25:140, em 22/12, vieram sem ele).
-        cursos_robo.guardar_o_caso(d, SEM_TEXTO_EMBAIXO, "página da aula", passo="ler o texto embaixo do vídeo")
     return aula_na_tela(d.dump_hierarchy(), aula) or ir_para_a_aula(d, numero, indice, pausa)[0]
 
 
