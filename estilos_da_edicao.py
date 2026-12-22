@@ -1048,11 +1048,13 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
     comeco = time.monotonic()
     duracao = videos.duracao(video)
     porque = porque_nao_serve(video, textos, duracao)
-    plano, marcas = None, {}
+    plano, marcas, na_ia = None, {}, 0.0
     if not porque:
         legendas, _sem = edicao_video.legendas_da_fala(textos)
         legendas = edicao_video.legendas_no_tempo(video, legendas)[0]
+        antes_da_ia = time.monotonic()
         marcas = marcas_da_ia(video, estilo, nome, palavras_da_legenda(legendas) if legendas else [], duracao, textos)
+        na_ia = time.monotonic() - antes_da_ia
         if textos.get("tem_musica") is True:
             # Basta uma das duas respostas da IA (ou o robô, que já pôs a dele com a narração) dizer que há música.
             marcas["musica"] = True
@@ -1067,19 +1069,40 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
             if not porque:
                 os.replace(pronto, destino)
     gasto = time.monotonic() - comeco
-    ULTIMO.update(porque=porque, marcas=marcas, plano=plano)
+    ULTIMO.update(porque=porque, marcas=marcas, plano=plano, segundos=gasto, na_ia=na_ia)
     registro_processos.registrar("shopee_video", PROCESSO, NOMES[estilo] if not porque else
                                  NAO_SAIU if porque in FALHAS_DO_ESTILO else NORMAL_NO_LUGAR,
-                                 porque or f"{duracao:.0f} s de vídeo em {gasto:.0f} s",
+                                 porque or f"{duracao:.0f} s de vídeo em {gasto:.0f} s, {na_ia:.0f} s da IA",
                                  ok=not porque or (False if porque in FALHAS_DO_ESTILO else None))
     return porque, plano
 
 
 # --- As amostras ---
 
-# O que mostrar: cada estilo num vídeo em que alguém fala e num sem fala.
-AMOSTRAS = ((ZOEIRA, True), (DINAMICO, True), (ZOEIRA, False), (DINAMICO, False))
+# O que mostrar: o estilo, se alguém fala no vídeo e, no sem fala, se ele leva a narração por voz de IA (P447 1).
+AMOSTRAS = ((ZOEIRA, True, False), (DINAMICO, True, False), (ZOEIRA, False, True), (DINAMICO, False, False))
 VIDEOS_OLHADOS = 40
+
+
+def _uma_amostra(pedido, arquivo, foto, nome, destino):
+    """O vídeo editado como no pedido na hora (assistente_shopee_video._editar), com pressa. Devolve (motivo, como, conta)."""
+    import api_gemini
+    import edicao_video
+    import narracao_shopee_video as narracao
+    estilo, _com_fala, narrar = pedido
+    com_o_som, tem_musica = arquivo, False
+    with api_gemini.com_pressa() as pressa:
+        if narrar:
+            narrado = os.path.splitext(destino)[0] + "_narrado.mp4"
+            if narracao.narrar_para_postar(arquivo, nome, narrado, sorteada=narracao.COM_A_VOZ) == narracao.COM_A_VOZ:
+                com_o_som, tem_musica = narrado, narracao.com_a_nossa_musica(arquivo)
+        try:
+            motivo, como, _detalhe = edicao_video.editar_para_postar(com_o_som, foto, destino, nome, estilo=estilo,
+                                                                     tem_musica=tem_musica)
+        finally:
+            if com_o_som != arquivo:
+                os.remove(com_o_som)
+    return motivo, como, pressa.resumo()
 
 
 def fazer_as_amostras():
@@ -1118,13 +1141,15 @@ def fazer_as_amostras():
         numero, comeco = feitas + 1, time.monotonic()
         destino = os.path.join(pasta, f"{numero}_{pedido[0]}_{'com_fala' if com_fala else 'sem_fala'}.mp4")
         ULTIMO.clear()
-        motivo, como, _detalhe = edicao_video.editar_para_postar(arquivo, foto, destino, nome, estilo=pedido[0])
+        motivo, como, conta = _uma_amostra(pedido, arquivo, foto, nome, destino)
         porque = ULTIMO.get("porque", "a edição não chegou ao estilo")
-        print(f"Amostra {numero}: {NOMES[pedido[0]]}, {'com' if com_fala else 'sem'} fala, vídeo de {duracao:.0f} s, "
-              f"{time.monotonic() - comeco:.0f} s de trabalho: {porque or 'no estilo'}" + (f"; {motivo}" if motivo else ""))
+        print(f"Amostra {numero}: {NOMES[pedido[0]]}, {'com' if com_fala else 'sem'} fala"
+              f"{', com a narração' if pedido[2] else ''}, vídeo de {duracao:.0f} s, "
+              f"{time.monotonic() - comeco:.0f} s de trabalho (o estilo {ULTIMO.get('segundos', 0):.0f} s, "
+              f"{ULTIMO.get('na_ia', 0):.0f} s da IA): {porque or 'no estilo'}{f'; {motivo}' if motivo else ''}; {conta}")
         with open(os.path.join(pasta, f"{numero}.json"), "w", encoding="utf-8") as saida:
-            json.dump({"nome": nome, "estilo": pedido[0], "como": como, **ULTIMO}, saida, ensure_ascii=False, indent=1,
-                      default=list)
+            json.dump({"nome": nome, "estilo": pedido[0], "como": como, "conta": conta, **ULTIMO}, saida,
+                      ensure_ascii=False, indent=1, default=list)
         if porque:
             if os.path.exists(destino):
                 os.remove(destino)
@@ -1146,4 +1171,6 @@ def main(argumentos):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    # O edicao_video importa este módulo pelo nome: as amostras rodam nele, e não numa 2ª cópia, sem o ULTIMO da edição.
+    import estilos_da_edicao
+    sys.exit(estilos_da_edicao.main(sys.argv[1:]))

@@ -44,7 +44,9 @@ name: Vídeo de IA (Shopee Vídeo)
 # P419 1). O log diz só quantos.
 # "estilos-amostras" edita vídeos da fonte do robô nos estilos que o servidor faz sozinho (a Zoeira e o Dinâmico, cada
 # um num vídeo com fala e num sem fala: estilos_da_edicao.py) e os põe nos casos, para o Claude ver antes do Rafael;
-# nada é postado nem mandado a ninguém, e o log diz só os números de cada uma.
+# nada é postado nem mandado a ninguém, e o log diz só os números de cada uma. Disparado de um ramo (o "ref"), usa o
+# código dele numa cópia à parte (.ensaio, apagada no fim), com o .env e o banco de sempre: o Claude vê as amostras do
+# que ainda não foi ao ar, e os robôs seguem com o código da main.
 # "vozes-para-o-claude" grava, com a voz do Google e só pela chave grátis do servidor, as falas que o Claude escreveu
 # para a narração de uma edição com a skill (cifradas em "dados", narracao_shopee_video.py cifrar-falas) e as põe nos
 # casos, que o casos_robo.yml leva cifrados de volta (pedido do Rafael de 20/12/2026). O log diz só o modelo, as vozes e
@@ -87,6 +89,7 @@ jobs:
         env:
           QUAIS: ${{ inputs.quais }}
           DADOS: ${{ inputs.dados }}
+          RAMO: ${{ github.ref_name }}
         with:
           host: ${{ secrets.ORACLE_HOST }}
           username: ${{ secrets.ORACLE_USER }}
@@ -95,7 +98,7 @@ jobs:
           # Gerar e espera o Baixar no 1080p por até 5 min. A amostra de 16 s espera também o Estender;
           # a que não acaba no tempo continua na próxima vez, de onde parou.
           command_timeout: 45m
-          envs: QUAIS,DADOS
+          envs: QUAIS,DADOS,RAMO
           script: |
             cd ~/shopee
             case "${{ inputs.acao }}" in
@@ -119,7 +122,16 @@ jobs:
               narracao-amostras) venv/bin/python3 narracao_shopee_video.py amostras ;;
               separacao-instalar) venv/bin/python3 separacao_shopee_video.py instalar ;;
               separacao-amostras) venv/bin/python3 separacao_shopee_video.py amostras ;;
-              estilos-amostras) venv/bin/python3 estilos_da_edicao.py amostras ;;
+              estilos-amostras)
+                if [ "$RAMO" = main ]; then
+                  venv/bin/python3 estilos_da_edicao.py amostras
+                else
+                  rm -rf .ensaio && mkdir .ensaio && git fetch -q origin "$RAMO" \
+                    && git archive FETCH_HEAD | tar -x -C .ensaio && venv/bin/python3 .ensaio/estilos_da_edicao.py amostras
+                  feito=$?
+                  rm -rf .ensaio
+                  exit $feito
+                fi ;;
               vozes-para-o-claude) venv/bin/python3 narracao_shopee_video.py vozes-para-o-claude "$DADOS" ;;
               *) venv/bin/python3 video_ia.py ${{ inputs.acao }} ;;
             esac

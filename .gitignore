@@ -22,3 +22,5 @@ archive/
 contador.txt
 log_divulgacao.txt
 variantes/
+# A cópia do código de um ramo para as amostras (video_ia.yml, estilos-amostras), apagada no fim
+.ensaio/

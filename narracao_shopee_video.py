@@ -478,7 +478,7 @@ def narrar_para_postar(video, nome, destino, sorteada=False):
     antes) ou "" (fora da medição: com fala, sem saber se tem fala, fora da duração, sem o nome ou a voz que falhou,
     que devolve a vez). O registro anota cada vídeo sem fala, com o porquê fixo da voz que falhou. Com sorteada (o
     vídeo de um amigo no grupo dos amigos, P447 1), metade vai com a voz pelo sorteio, sem mexer na vez, que é a da
-    medição dos vídeos do Rafael.
+    medição dos vídeos do Rafael; sorteada=COM_A_VOZ (as amostras dos estilos) já é a voz, sem o sorteio.
     """
     if not NARRACAO_NOS_POSTS or not nome or not video or not os.path.exists(video):
         return ""
@@ -488,7 +488,8 @@ def narrar_para_postar(video, nome, destino, sorteada=False):
     mudo = videos.mudo(video)
     if not mudo and not sem_fala(video):
         return ""
-    if (random.choice((COM_A_VOZ, SO_A_MUSICA)) if sorteada else tirar_a_vez()) != COM_A_VOZ:
+    vez = tirar_a_vez() if not sorteada else random.choice((COM_A_VOZ, SO_A_MUSICA)) if sorteada is True else sorteada
+    if vez != COM_A_VOZ:
         registro_processos.registrar("shopee_video", PROCESSO_DA_NARRACAO, NA_VEZ_DA_MUSICA,
                                      POR_SORTEIO if sorteada else "", ok=None)
         return SO_A_MUSICA

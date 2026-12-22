@@ -455,6 +455,69 @@ def test_um_erro_no_estilo_nunca_deixa_a_pessoa_sem_o_video(monkeypatch, tmp_pat
     assert ee.corpo("v.mp4", ee.NORMAL, "Luminária", {}, str(tmp_path / "c.mp4"))[0] == "o estilo é o normal"
 
 
+# --- As amostras ---
+
+def test_as_amostras_rodam_no_modulo_que_a_edicao_usa(monkeypatch):
+    # 22/12: rodadas como programa, as amostras eram uma 2ª cópia do módulo, e o que a edição anotava (ULTIMO) ficava na
+    # outra: as 12 edições saíram no estilo e foram apagadas como se não tivessem saído.
+    import runpy
+    import sys
+    monkeypatch.setattr(ee, "fazer_as_amostras", lambda: 7)
+    monkeypatch.setattr(sys, "argv", ["estilos_da_edicao.py", "amostras"])
+    monkeypatch.setattr(ee.logging, "disable", lambda nivel: None)
+    with pytest.raises(SystemExit) as saida:
+        runpy.run_path(ee.__file__, run_name="__main__")
+    assert saida.value.code == 7
+
+
+def test_as_amostras_saem_como_o_video_pedido_na_hora(monkeypatch, tmp_path, capsys):
+    # Cada estilo com e sem fala, com a pressa da IA, e, num sem fala, a narração por cima da nossa música: o Claude vê
+    # o que a pessoa vai receber, e o log diz onde o tempo foi.
+    import api_gemini
+    import casos_robo
+    import narracao_shopee_video as narracao
+    pasta, videos_da_fonte, edicoes = tmp_path / "caso", [], []
+    pasta.mkdir()
+    for nome in ("fala1", "fala2", "mudo1", "comtexto", "mudo2"):
+        (tmp_path / f"{nome}.mp4").write_bytes(b"video")
+        videos_da_fonte.append((nome, str(tmp_path / f"{nome}.mp4"), "https://s.shopee.com.br/x", ""))
+
+    def narrar(video, nome, destino, sorteada=False):
+        assert sorteada == narracao.COM_A_VOZ
+        open(destino, "wb").write(b"narrado")
+        return narracao.COM_A_VOZ
+
+    def editar(video, foto, destino, produto="", estilo="", tem_musica=False):
+        assert api_gemini._pressa.get() is not None
+        edicoes.append((os.path.basename(video), estilo, tem_musica))
+        ee.ULTIMO.update(porque="", segundos=21.4, na_ia=6.2, plano={"duracao": 9})
+        open(destino, "wb").write(b"editado")
+        return "", "com legendas, no estilo", ""
+
+    monkeypatch.setattr(casos_robo, "guardar", lambda *a, **k: str(pasta))
+    monkeypatch.setattr(narracao, "_candidatos", lambda: videos_da_fonte)
+    monkeypatch.setattr(narracao, "_produto", lambda link: ("Luminária", b"foto", link))
+    monkeypatch.setattr(narracao, "sem_fala", lambda video: "fala" not in video)
+    monkeypatch.setattr(narracao, "com_a_nossa_musica", lambda video: True)
+    monkeypatch.setattr(narracao, "narrar_para_postar", narrar)
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda video, nome: {"video": video})
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar)
+    monkeypatch.setattr(ee, "porque_nao_serve", lambda video, textos, duracao: (
+        "o vídeo já tem texto próprio na tela" if "comtexto" in video else ""))
+    monkeypatch.setattr(ee.videos, "duracao", lambda video: 12.0)
+    monkeypatch.setattr(ee.subprocess, "run", lambda *a, **k: None)
+    assert ee.fazer_as_amostras() == 0
+    assert edicoes == [("fala1.mp4", ee.ZOEIRA, False), ("fala2.mp4", ee.DINAMICO, False),
+                       ("3_zoeira_sem_fala_narrado.mp4", ee.ZOEIRA, True), ("mudo2.mp4", ee.DINAMICO, False)]
+    assert sorted(os.listdir(pasta)) == ["1.json", "1_zoeira_com_fala.mp4", "2.json", "2_dinamico_com_fala.mp4",
+                                         "3.json", "3_zoeira_sem_fala.mp4", "4.json", "4_dinamico_sem_fala.mp4"]
+    log = capsys.readouterr().out
+    assert "Vídeo 4 (12 s) não serve: o vídeo já tem texto próprio na tela" in log
+    assert "Amostra 3: Zoeira, sem fala, com a narração, vídeo de 12 s" in log
+    assert "(o estilo 21 s, 6 s da IA): no estilo; 0 pedido(s) à IA" in log and "Luminária" not in log
+    assert "Amostras nos casos: 4 de 4" in log
+
+
 # --- As peças ---
 
 def test_as_letras_tem_os_acentos_do_portugues_e_os_emojis_existem():
