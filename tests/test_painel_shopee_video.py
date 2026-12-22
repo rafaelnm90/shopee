@@ -2334,7 +2334,7 @@ def test_postei_anota_o_video_e_tira_o_botao(bm, Msg, monkeypatch):
     from types import SimpleNamespace
     sv = _painel(bm)
     sv.assistente.registrar("v1", "enviado", "", cobrindo=True)
-    botao = sv.assistente.botao_postei("v1").inline_keyboard[0][0]
+    botao = sv.assistente.botoes_da_postagem({}, "v1").inline_keyboard[-1][0]
     respostas, teclados = [], []
     mensagem = Msg()
 

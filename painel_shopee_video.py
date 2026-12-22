@@ -493,7 +493,7 @@ async def lembrar_apelacoes():
 LEMBRETE_RESOLVIDO = "✅ Punição resolvida: este lembrete não vale mais."
 
 
-# O Postei ✅ dos vídeos do modo assistente (assistente_shopee_video.botao_postei). Escolha do Rafael
+# O Postei ✅ dos vídeos do modo assistente (assistente_shopee_video.botoes_da_postagem). Escolha do Rafael
 # (05/11, P156 1): DECISOES.md, Shopee Vídeo.
 PROCESSO_DO_POSTEI = "assistente: postei"
 RESPOSTAS_DO_POSTEI = {

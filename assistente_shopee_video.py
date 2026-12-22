@@ -520,10 +520,39 @@ def chave_do_envio(id_unico):
     return hashlib.sha1(id_unico.encode()).hexdigest()[:16]
 
 
-def botao_postei(id_unico):
-    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
-        text=BOTAO_POSTEI, callback_data=f"{CALLBACK_POSTEI}{chave_do_envio(id_unico)}")]])
+# O botão de copiar do Telegram leva até isto; o texto maior fica só na mensagem, onde o toque também copia.
+MAXIMO_DO_COPIAR = 256
+
+
+def o_que_os_botoes_levam(textos, produtos, link, nomes):
+    """O que vai nos botões da mensagem dos passos (botoes_da_postagem): o link, os textos e o nome no vídeo do 1º."""
+    return {"link": link or "", "titulo": textos.get("titulo") or "", "comentario": textos.get("comentario") or "",
+            "nome": (nomes or {}).get(produtos[0].get("nome"), "") if produtos else ""}
+
+
+def botoes_da_postagem(botoes, id_unico=""):
+    """
+    Os botões embaixo dos passos, na ordem de usar: abrir o produto para favoritar, copiar o título, o nome no vídeo e o
+    comentário com um toque e, com id_unico (o privado do Rafael), o Postei ✅. botoes: o_que_os_botoes_levam; o envio
+    guardado sem eles vai só com o Postei. None sem nenhum.
+    Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
+    """
+    from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
+    botoes = botoes or {}
+
+    def copiar(rotulo, chave):
+        texto = botoes.get(chave) or ""
+        return [InlineKeyboardButton(text=rotulo, copy_text=CopyTextButton(text=texto))] if (
+            0 < len(texto) <= MAXIMO_DO_COPIAR) else []
+
+    linhas = [[InlineKeyboardButton(text="❤️ Abrir o produto", url=botoes["link"])] if botoes.get("link") else [],
+              copiar("📋 Copiar o título", "titulo"), copiar("🏷️ Copiar o nome do produto", "nome"),
+              copiar("💬 Copiar o comentário", "comentario")]
+    if id_unico:
+        linhas.append([InlineKeyboardButton(text=BOTAO_POSTEI,
+                                            callback_data=f"{CALLBACK_POSTEI}{chave_do_envio(id_unico)}")])
+    linhas = [linha for linha in linhas if linha]
+    return InlineKeyboardMarkup(inline_keyboard=linhas) if linhas else None
 
 
 def marcar_postado(chave, agora=None):
@@ -1197,7 +1226,8 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
     tem som: o editado já leva a música de fundo, P55), o passo de postar lembra de pôr uma
     música da Shopee (P48). Com narrado=True (o vídeo vai com a narração por voz de IA, P355 1), o passo de postar
     lembra de ligar o Rótulo de conteúdo gerado por IA na tela final: a voz é sintética (P8). Toda mensagem, também a
-    do grupo dos amigos, lembra de desligar a Permitir a reutilização na tela final (P409 1).
+    do grupo dos amigos, lembra de desligar a Permitir a reutilização na tela final (P409 1). Os botões que vão embaixo
+    são os de botoes_da_postagem.
     Decisão do Rafael: DECISOES.md, Shopee Vídeo.
     """
     mais = list(mais or ())
@@ -1239,7 +1269,8 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
     return (
         (f"🎬 {amigo}, a sua postagem para a Shopee Vídeo está pronta\n" if amigo
          else "🎬 <b>Postagem pronta para a Shopee Vídeo</b>\n")
-        + "Siga na ordem: abrir o link no meio da postagem faz a Shopee perder o que você já fez.\n\n"
+        + "Siga na ordem: abrir o link no meio da postagem faz a Shopee perder o que você já fez. Os botões embaixo "
+        "abrem o produto e copiam cada texto com um toque.\n\n"
         "1️⃣ <b>Salve o vídeo</b> acima na galeria.\n\n"
         f"{favoritar}\n\n"
         "3️⃣ <b>Poste:</b> Shopee → Eu → Criadores e Afiliados → Perfil em Shopee Vídeo → "
@@ -1656,6 +1687,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             return JA_COM_OUTRO
         passos = montar_mensagem(textos, produtos, do_grupo, mudo, nomes=nomes, amigo=amigo["mencao"],
                                  mais=mais_do_grupo, narrado=narrado)
+        botoes = o_que_os_botoes_levam(textos, produtos, do_grupo, nomes)
         # O vídeo vai na hora, com a edição do robô, e a do Claude fica esperando para ir depois, como a 2ª versão, em
         # resposta ao mesmo pedido (P438 1: espera_do_claude.SEGUNDA_VERSAO).
         estilo = vez_da_narracao.get("estilo") or ""
@@ -1663,7 +1695,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
                  "escolhas": dict(amigo.get("escolhas") or {}), "estilo": estilo, espera.SEGUNDA_VERSAO: True}
         segunda = await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=True)
         try:
-            await _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=segunda, estilo=estilo)
+            await _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=segunda, estilo=estilo, botoes=botoes)
         except Exception:
             if segunda:
                 # Sem a 1ª versão no grupo, a 2ª não vai sozinha.
@@ -1673,19 +1705,21 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         return MANDADO_AO_AMIGO
     passos = montar_mensagem(textos, produtos, link, mudo, cobrindo, nomes,
                              mais=await com_os_links(mais, api_shopee.ETIQUETA_SHOPEE_VIDEO), narrado=narrado)
-    passos_do_grupo = ""
+    passos_do_grupo, botoes_do_grupo = "", {}
     if no_grupo:
         # O pedido do Rafael no grupo dos amigos: o mesmo vídeo vai ao grupo, em resposta ao pedido, com os passos sem
         # o Postei ✅, que fica no privado (P281 1).
         try:
-            passos_do_grupo = montar_mensagem(textos, produtos, await link_para_o_grupo(link), mudo, nomes=nomes,
-                                              amigo=no_grupo["mencao"],
+            do_grupo = await link_para_o_grupo(link)
+            passos_do_grupo = montar_mensagem(textos, produtos, do_grupo, mudo, nomes=nomes, amigo=no_grupo["mencao"],
                                               mais=await com_os_links(mais, api_shopee.ETIQUETA_GRUPO_DOS_AMIGOS),
                                               narrado=narrado)
+            botoes_do_grupo = o_que_os_botoes_levam(textos, produtos, do_grupo, nomes)
         except Exception as e:
             logger.warning(f"⚠️ [Grupo dos Amigos] Os passos do vídeo do Rafael no grupo não saíram: {type(e).__name__}")
     envio = {"tipo": espera.DO_RAFAEL, "video_id": video["id"], "passos": passos,
              "no_grupo": dict(no_grupo) if no_grupo and passos_do_grupo else None, "passos_do_grupo": passos_do_grupo,
+             "botoes": o_que_os_botoes_levam(textos, produtos, link, nomes), "botoes_do_grupo": botoes_do_grupo,
              "tom": (no_grupo or {}).get("tom") or "", "escolhas": dict((no_grupo or {}).get("escolhas") or {}),
              "estilo": vez_da_narracao.get("estilo") or "",
              "registro": {"cobrindo": bool(cobrindo), "item": item, "assinatura": assinatura,
@@ -1727,7 +1761,8 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
     from aiogram.types import FSInputFile
     registro = envio.get("registro") or {}
     if envio.get("tipo") == espera.DO_AMIGO:
-        await _mandar_ao_amigo(bot, envio["amigo"], arquivo, envio["passos"], estilo=envio.get("estilo") or "")
+        await _mandar_ao_amigo(bot, envio["amigo"], arquivo, envio["passos"], estilo=envio.get("estilo") or "",
+                               botoes=envio.get("botoes"))
         registrar(envio["video_id"], "enviado", "", agora, item=registro.get("item", ""),
                   amigo=registro.get("amigo", ""), assinatura=registro.get("assinatura", ""))
         return MANDADO_AO_AMIGO
@@ -1736,14 +1771,14 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
                                  "mensagem abaixo.",
                          **await videos.para_o_telegram(arquivo))
     await bot.send_message(admin_id, envio["passos"] + aviso, parse_mode="HTML", disable_web_page_preview=True,
-                           reply_markup=botao_postei(envio["video_id"]))
+                           reply_markup=botoes_da_postagem(envio.get("botoes"), envio["video_id"]))
     registrar(envio["video_id"], "enviado", "", agora, cobrindo=registro.get("cobrindo", False),
               item=registro.get("item", ""), assinatura=registro.get("assinatura", ""),
               em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""))
     if envio.get("no_grupo") and envio.get("passos_do_grupo"):
         try:
             await _mandar_ao_amigo(bot, envio["no_grupo"], arquivo, envio["passos_do_grupo"] + aviso,
-                                   estilo=envio.get("estilo") or "")
+                                   estilo=envio.get("estilo") or "", botoes=envio.get("botoes_do_grupo"))
         except Exception as e:
             logger.warning(f"⚠️ [Grupo dos Amigos] O vídeo do Rafael não saiu no grupo: {type(e).__name__}")
     return MANDADO_NO_PRIVADO
@@ -1845,11 +1880,12 @@ def _em_resposta_a(mensagem_id):
     return ReplyParameters(message_id=mensagem_id, allow_sending_without_reply=True) if mensagem_id else None
 
 
-async def _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=False, estilo=""):
+async def _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=False, estilo="", botoes=None):
     """
     O vídeo no grupo dos amigos, em resposta à mensagem do pedido (P272 2), e os passos em resposta ao vídeo: com
     outros pedidos na fila, cada um fica junto do seu. segunda_versao: a do Claude está esperando para ir depois, e a
-    legenda avisa (P438 1). estilo: o da edição do servidor, na legenda (P447 1).
+    legenda avisa (P438 1). estilo: o da edição do servidor, na legenda (P447 1). botoes: os dos passos, sem o Postei ✅
+    (botoes_da_postagem).
     """
     from aiogram.types import FSInputFile
     legenda = (f"🎬 {amigo['mencao']}, o seu vídeo para a Shopee Vídeo{_no_estilo(estilo)}. Os passos vêm em resposta a "
@@ -1860,4 +1896,5 @@ async def _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=False, es
                                    reply_parameters=_em_resposta_a(amigo.get("responder_a")),
                                    **await videos.para_o_telegram(arquivo))
     await bot.send_message(amigo["grupo"], passos, parse_mode="HTML", disable_web_page_preview=True,
-                           reply_parameters=_em_resposta_a(getattr(enviado, "message_id", None)))
+                           reply_parameters=_em_resposta_a(getattr(enviado, "message_id", None)),
+                           reply_markup=botoes_da_postagem(botoes))
