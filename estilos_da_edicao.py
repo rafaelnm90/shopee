@@ -166,8 +166,9 @@ def _cores_da_palavra_forte(rgb, sorte=random):
         return sorte.choice(DEGRADES)
 
     def longe(degrade):
-        outro = colorsys.rgb_to_hsv(*(c / 255 for c in degrade[1]))[0]
-        return min(abs(tom - outro), 1 - abs(tom - outro))
+        # As duas pontas: com a de cima na cor do produto, metade da letra some nele (o rosa num kit rosa, 22/12/2026).
+        tons = [colorsys.rgb_to_hsv(*(c / 255 for c in cor))[0] for cor in degrade[:2]]
+        return min(min(abs(tom - outro), 1 - abs(tom - outro)) for outro in tons)
     de_cima, de_baixo, _contorno = sorte.choice([d for d in DEGRADES if longe(d) >= LONGE_DO_PRODUTO]
                                                 or [max(DEGRADES, key=longe)])
     return de_cima, de_baixo, tuple(round(c * 255) for c in colorsys.hsv_to_rgb(tom, 0.80, 0.22))

@@ -174,6 +174,9 @@ def test_a_palavra_forte_contrasta_com_o_produto():
     for _ in range(20):
         de_cima, de_baixo, contorno = ee._cores_da_palavra_forte((30, 90, 210), random.Random(_))
         assert de_baixo not in ((40, 130, 255),) and max(contorno) < 70
+    # Nem a ponta de cima do degradê fica na cor dele: num kit rosa, a letra ia do rosa ao roxo e ficava fraca.
+    for _ in range(20):
+        assert ee._cores_da_palavra_forte((224, 74, 150), random.Random(_))[0] != (255, 126, 200)
     assert ee._cores_da_palavra_forte(None, random.Random(1)) in ee.DEGRADES
     assert ee._cores_da_palavra_forte((240, 240, 240), random.Random(2)) in ee.DEGRADES
 
