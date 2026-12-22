@@ -16,6 +16,10 @@ from fuso import fuso_horario
 CONFIG = {"pausado": False, "limite_min": 5, "limite_max": 5, "inicio": 13, "fim": 22}
 
 
+# A conferência do produto de verdade: a do conftest (produto_conferido_no_assistente) sempre confere.
+CONFERIR_DE_VERDADE = asv._o_produto_confere
+
+
 @pytest.fixture(autouse=True)
 def tabela_de_configuracoes():
     # No servidor, quem cria é o bot_mestre ao subir; o assistente roda dentro dele.
@@ -931,6 +935,73 @@ def test_o_video_fora_do_tempo_da_shopee_video_da_lugar_ao_proximo(monkeypatch):
             "fora_do_tempo", asv.FORA_DO_TEMPO)
     assert asv.FORA_DO_TEMPO in asv.SEM_CUSTO and asv.FORA_DO_TEMPO in asv.DE_LADO
     assert asv.videos.cabe_na_shopee_video("archive/que_nao_da_para_medir.mp4")
+
+
+@pytest.mark.parametrize("na_hora", [False, True])
+def test_o_video_de_outro_produto_da_lugar_ao_proximo(monkeypatch, na_hora):
+    # 22/12/2026: 4 punições num dia deixaram as visualizações em um terço, e o vídeo que ia ao Rafael não passava pela
+    # conferência dos rascunhos do robô. No do horário, ela vem antes da edição; no pedido na hora, junto com ela.
+    conteudos, ias, editados, conferidos = [], [], [], []
+    bot = _com_edicao(monkeypatch, conteudos, ias)
+    editar = asv._editar
+
+    def editar_anotando(video, *resto, **mais):
+        editados.append(video["id"])
+        return editar(video, *resto, **mais)
+
+    async def conferir(video):
+        conferidos.append(video["id"])
+        return video["id"] == "certo"
+    monkeypatch.setattr(asv, "_editar", editar_anotando)
+    monkeypatch.setattr(asv, "_o_produto_confere", conferir)
+    _fila(("certo", LEGENDA, "archive/certo.mp4", "2026-10-02 09:00"),
+          ("outro", LEGENDA, "archive/outro.mp4", "2026-10-02 11:00"))
+    assert rodar(asv.preparar_e_enviar(bot, 42, na_hora=na_hora)) == "postagem mandada no seu privado"
+    assert conferidos == ["outro", "certo"] and len(conteudos) == 1
+    assert editados == (["outro", "certo"] if na_hora else ["certo"])
+    assert consultar("SELECT status, motivo FROM shopee_video_enviados WHERE id_unico = 'outro'") == (
+        asv.STATUS_OUTRO_PRODUTO, asv.OUTRO_PRODUTO)
+    assert consultar("SELECT COUNT(*), MAX(ok) FROM registro_processos WHERE processo = 'assistente: envio' "
+                     "AND resultado = ?", asv.OUTRO_PRODUTO) == (1, None)
+    # Ele não volta ao assistente, mas o robô ainda pode achar o produto certo dele (P158 2).
+    assert asv.proximo_video() is None and asv.OUTRO_PRODUTO in asv.DE_LADO
+    with asv.db.conexao() as con:
+        assert asv.fora_da_fonte_do_robo(con) == {"certo"}
+    assert asv.CONFERIDO in bot.mensagens[-1][1]
+
+
+def test_sem_a_resposta_da_ia_o_video_vai_com_o_aviso_para_conferir(monkeypatch):
+    bot = _com_edicao(monkeypatch, [], [])
+
+    async def sem_resposta(_video):
+        return None
+    monkeypatch.setattr(asv, "_o_produto_confere", sem_resposta)
+    _fila(("v1", LEGENDA, "archive/v1.mp4", "2026-10-02 09:00"))
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
+    assert asv.SEM_CONFERIR in bot.mensagens[-1][1]
+
+
+@pytest.mark.parametrize("do_robo, resultado, anotado", [
+    ((True, "a IA confere 2 vezes com a foto do anúncio: o produto do link é o do vídeo"), True, None),
+    ((False, "a IA viu outro produto no vídeo (1ª vez)"), False, "outro produto no vídeo"),
+    ((False, "a IA não respondeu à conferência (1ª vez): parado"), None, "sem resposta da IA"),
+    (OSError("sem rede"), None, "sem resposta da IA")])
+def test_a_conferencia_e_a_mesma_dos_rascunhos_do_robo(monkeypatch, do_robo, resultado, anotado):
+    import postador_shopee_video as ps
+    pedidos = []
+
+    def confere(video, vistos=None, avisar=True, capa=None):
+        pedidos.append((video, avisar))
+        if isinstance(do_robo, Exception):
+            raise do_robo
+        return do_robo
+    monkeypatch.setattr(ps, "ia_confere_produto", confere)
+    assert ps.MOTIVO_OUTRO_PRODUTO == "a IA viu outro produto no vídeo"
+    assert rodar(CONFERIR_DE_VERDADE({"id": "v1", "link": "x"})) is resultado
+    assert pedidos == [({"id": "v1", "link": "x"}, False)]                      # sem o aviso no privado do robô
+    anotados = consultar("SELECT COUNT(*), MAX(resultado) FROM registro_processos WHERE processo = ?",
+                         asv.PROCESSO_DA_CONFERENCIA) if anotado else (0, None)
+    assert anotados == ((1, anotado) if anotado else (0, None))
 
 
 def test_nenhum_editado_avisa_sem_mandar_nada(monkeypatch):

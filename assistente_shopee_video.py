@@ -14,6 +14,8 @@ Para cada vídeo:
 - os produtos saem do link do post: link de produto vira nome, preço e comissão pela
   API de afiliado; link de vídeo da Shopee Vídeo não diz os produtos, e o Rafael os
   vê no próprio vídeo.
+- a IA confere, pela foto do anúncio, que o produto do link é o do vídeo, como nos
+  rascunhos do robô (_o_produto_confere); o de outro produto dá lugar ao próximo.
 
 Com a edição dos vídeos ligada no painel do robô (edicao_video), o vídeo vai já editado,
 com o Editor 2, como nos rascunhos do robô (o vídeo original, sem cortes, com a foto do
@@ -130,6 +132,15 @@ MESMO_VIDEO = "vídeo de lado: o mesmo vídeo já foi usado (pelo robô ou pelo 
 # O vídeo que, com a capa da edição, não cabe no tempo da Shopee Vídeo (videos.TEMPO_NA_SHOPEE_VIDEO): o app corta o que
 # passa de 1 minuto, com a chamada do fim (22/12/2026). DECISOES.md, Shopee Vídeo.
 FORA_DO_TEMPO = "vídeo de lado: fora do tempo da Shopee Vídeo (de 3 segundos a 1 minuto)"
+# O produto do link é conferido com o vídeo pela foto do anúncio, como o robô confere os rascunhos dele (P13 e P19): em
+# 03/11/2026, 4 punições no mesmo dia deixaram as visualizações de cada vídeo em um terço, e quem posta agora é o
+# Rafael. Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
+OUTRO_PRODUTO = "vídeo de lado: o produto do link não é o do vídeo (pela foto do anúncio)"
+STATUS_OUTRO_PRODUTO = "outro_produto"
+PROCESSO_DA_CONFERENCIA = "conferência da IA (produto × vídeo)"
+CONFERIDO = "✅ O produto do link foi conferido com o vídeo.\n"
+SEM_CONFERIR = ("⚠️ <b>Confira o produto antes de postar:</b> agora não consegui comparar o link com o vídeo, e produto "
+                "diferente vira punição.\n")
 SEM_TEXTO_DA_IA = "a IA não gerou o texto; o vídeo foi pulado"
 VIOLACAO = "vídeo pulado por possível violação das diretrizes"
 
@@ -592,12 +603,12 @@ def fora_da_fonte_do_robo(con):
     link de vídeo, que o robô abre pelo Ver Produtos, ou sem oferta), sem a IA e sem a edição. Só
     o vídeo mandado não vai a mais ninguém, e o robô não muda com o grupo dos amigos (P271 2 e
     P277 1): no pedido de um amigo de 26/11, às 21:00, os 5 vídeos de link de vídeo que ele pulou
-    tinham saído da fonte do robô também.
+    tinham saído da fonte do robô também. O de produto que não é o do vídeo também fica: o robô procura o certo (P158 2).
     """
     _criar_tabela(con)
     return {linha[0] for linha in con.execute(
-        "SELECT id_unico FROM shopee_video_enviados WHERE NOT (status = 'sem_edicao' AND COALESCE(motivo, '') = ?)",
-        (SEM_PRODUTO_NO_LINK,))}
+        "SELECT id_unico FROM shopee_video_enviados WHERE status != ? "
+        "AND NOT (status = 'sem_edicao' AND COALESCE(motivo, '') = ?)", (STATUS_OUTRO_PRODUTO, SEM_PRODUTO_NO_LINK))}
 
 
 def itens_do_amigo(amigo):
@@ -1504,7 +1515,7 @@ LEMBRETE_DA_REUTILIZACAO = ("🔒 <b>Na última tela, antes de Postar,</b> desli
 
 
 def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=None, amigo="", mais=(), narrado=False,
-                    escolha=None):
+                    escolha=None, conferencia=""):
     """
     A mensagem do privado, em passos na ordem de fazer, com título e comentário para
     copiar com um toque: salvar o vídeo, favoritar o produto, postar, comentar e tocar em
@@ -1520,6 +1531,7 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
     lembra de ligar o Rótulo de conteúdo gerado por IA na tela final: a voz é sintética (P8). Toda mensagem, também a
     do grupo dos amigos, lembra de desligar a Permitir a reutilização na tela final (P409 1). Os botões que vão embaixo
     são os de botoes_da_postagem. escolha: por que este vídeo veio antes dos outros (linha_da_escolha), só no privado.
+    conferencia: CONFERIDO ou SEM_CONFERIR, a linha da comparação do produto do link com o vídeo.
     Decisão do Rafael: DECISOES.md, Shopee Vídeo.
     """
     mais = list(mais or ())
@@ -1564,7 +1576,7 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
         + "Siga na ordem: abrir o link no meio da postagem faz a Shopee perder o que você já fez. Os botões embaixo "
         "abrem o produto e copiam cada texto com um toque.\n\n"
         "1️⃣ <b>Salve o vídeo</b> acima na galeria.\n\n"
-        f"{favoritar}\n\n"
+        f"{conferencia}{favoritar}\n\n"
         "3️⃣ <b>Poste:</b> Shopee → Eu → Criadores e Afiliados → Perfil em Shopee Vídeo → "
         "Postar vídeo → escolha o vídeo → Próximo.\n"
         f"{musica}"
@@ -1687,12 +1699,12 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
         # As frases do resultado são fixas (_preparar_e_enviar).
         registro_processos.registrar("shopee_video", "assistente: envio", resultado,
                                      ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO,
-                                                              FORA_DO_TEMPO)
+                                                              FORA_DO_TEMPO, OUTRO_PRODUTO)
                                      else resultado in (MANDADO_NO_PRIVADO, ESPERANDO_O_CLAUDE))
         if na_hora and resultado == MANDADO_NO_PRIVADO:
             _anotar_o_tempo(medida)
         if resultado not in (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO,
-                             FORA_DO_TEMPO):
+                             FORA_DO_TEMPO, OUTRO_PRODUTO):
             return resultado
         if no_grupo and resultado in SEM_CUSTO:
             # O pedido do Rafael no grupo passa pelo vídeo que fica de lado sem gastar a IA nem a edição sem contar nas
@@ -1724,7 +1736,8 @@ SEM_CUSTO = (JA_RECEBIDO, SEM_PRODUTO_NO_LINK, MESMO_VIDEO, JA_POSTADO, FORA_DO_
 PASSADOS_POR_PEDIDO = 30
 # O que fica de lado pelo próprio vídeo: o próximo vai no lugar, no mesmo pedido. A IA sem resposta para o pedido
 # (o próximo vídeo também ficaria sem o texto, e cada um que passa sai da fonte).
-DE_LADO = (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, VIOLACAO, JA_COM_OUTRO, MESMO_VIDEO, FORA_DO_TEMPO)
+DE_LADO = (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, VIOLACAO, JA_COM_OUTRO, MESMO_VIDEO, FORA_DO_TEMPO,
+           OUTRO_PRODUTO)
 
 
 async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PADRAO):
@@ -1752,7 +1765,7 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
         if resultado != JA_RECEBIDO:
             registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, resultado,
                                          ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, MESMO_VIDEO,
-                                                                  FORA_DO_TEMPO)
+                                                                  FORA_DO_TEMPO, OUTRO_PRODUTO)
                                          else resultado == MANDADO_AO_AMIGO)
         if resultado == MANDADO_AO_AMIGO:
             _anotar_o_tempo(medida)
@@ -1870,6 +1883,26 @@ def _nome_do_produto(video, produtos):
     return (produtos[0].get("nome") if produtos else "") or video.get("nome") or ""
 
 
+async def _o_produto_confere(video):
+    """
+    O produto do link é o do vídeo? True quando a IA confirma, com a foto do anúncio e as mesmas vezes dos rascunhos do
+    robô (postador_shopee_video.ia_confere_produto); False quando ela vê outro; None sem a resposta dela.
+    """
+    # O postador importa este módulo: o import fica aqui dentro.
+    import postador_shopee_video as ps
+    try:
+        confere, motivo = await asyncio.to_thread(ps.ia_confere_produto, video, None, False)
+    except Exception as e:
+        logger.warning(f"⚠️ [Shopee Vídeo] A conferência do produto deu erro: {type(e).__name__}")
+        confere, motivo = False, ""
+    if confere:
+        return True
+    outro = motivo.startswith(ps.MOTIVO_OUTRO_PRODUTO)
+    registro_processos.registrar("shopee_video", PROCESSO_DA_CONFERENCIA,
+                                 "outro produto no vídeo" if outro else "sem resposta da IA", "modo assistente", ok=None)
+    return False if outro else None
+
+
 async def _titulo_e_comentario(video, produtos, cupom, agora, com_o_cupom):
     """
     No vídeo pedido na hora, o título e, com ele pronto, o comentário para colar (em "curto"), enquanto o servidor edita
@@ -1928,8 +1961,14 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     # O título bate com o anúncio que vai ligado ao vídeo (ANUNCIO_NO_TITULO).
     do_anuncio = {"anuncio": produtos[0]["nome"]} if produtos and produtos[0].get("nome") else {}
     vez_da_narracao, com_o_cupom = {}, {**({"cupom": cupom} if cupom else {}), **do_anuncio}
-    escrevendo = procurando = None
-    if pasta and _edicao_ligada(fonte):
+    escrevendo = procurando = conferindo = None
+    com_a_edicao = bool(pasta and _edicao_ligada(fonte))
+    # Antes da edição, menos no pedido na hora, que confere enquanto o servidor edita.
+    confere = await _o_produto_confere(video) if produtos and not (com_a_edicao and (amigo or na_hora)) else None
+    if confere is False:
+        registrar(video["id"], STATUS_OUTRO_PRODUTO, OUTRO_PRODUTO, agora, amigo=dono, item=item)
+        return OUTRO_PRODUTO
+    if com_a_edicao:
         if not produtos:
             registrar(video["id"], "sem_edicao", SEM_PRODUTO_NO_LINK, agora, amigo=dono)
             return SEM_PRODUTO_NO_LINK
@@ -1941,7 +1980,8 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             # gasta com o vídeo editado.
             escrevendo = asyncio.create_task(_titulo_e_comentario(video, produtos, cupom, agora, com_o_cupom))
             procurando = asyncio.create_task(_links_e_nomes(video, produtos, do_rafael=not amigo))
-            correndo += [escrevendo, procurando]
+            conferindo = asyncio.create_task(_o_produto_confere(video))
+            correndo += [escrevendo, procurando, conferindo]
         comeco = time.monotonic()
         motivo = await asyncio.to_thread(_editar, video, produtos, arquivo, False, cupom, not amigo, vez_da_narracao,
                                          **({"estilo": estilo} if estilo else {}),
@@ -1951,6 +1991,11 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         if motivo:
             registrar(video["id"], "sem_edicao", motivo, agora, amigo=dono)
             return SEM_EDICAO
+        if conferindo:
+            confere = await conferindo
+            if confere is False:
+                registrar(video["id"], STATUS_OUTRO_PRODUTO, OUTRO_PRODUTO, agora, amigo=dono, item=item)
+                return OUTRO_PRODUTO
     # Sem a resposta de quem escreveu junto com a edição, a IA é pedida de novo, sozinha: a recusa pelo conteúdo só é
     # reconhecida sem outra pergunta à IA ao mesmo tempo (api_gemini.ULTIMO_ERRO_IA é um só).
     textos = await _o_que_a_ia_escreveu(escrevendo)
@@ -1988,6 +2033,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             registrar(video["id"], "sem_edicao", motivo, agora, amigo=dono)
             return SEM_AVISOS
     narrado = vez_da_narracao.get("narracao") == narracao.COM_A_VOZ
+    conferencia = "" if not produtos else CONFERIDO if confere else SEM_CONFERIR
     # O vídeo que vai sem som ganha uma música da Shopee na hora de postar (escolha do Rafael,
     # P48). O editado já leva a música de fundo (P55); só o que vai sem a edição chega mudo.
     mudo = await asyncio.to_thread(videos.mudo, arquivo)
@@ -2015,7 +2061,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             # O robô roda em outro processo e pode pegar o vídeo no meio do preparo: ele não vai a duas pessoas.
             return JA_COM_OUTRO
         passos = montar_mensagem(textos, produtos, do_grupo, mudo, nomes=nomes, amigo=amigo["mencao"],
-                                 mais=mais_do_grupo, narrado=narrado)
+                                 mais=mais_do_grupo, narrado=narrado, conferencia=conferencia)
         botoes = o_que_os_botoes_levam(textos, produtos, do_grupo, nomes)
         # O vídeo vai na hora, com a edição do robô, e a do Claude fica esperando para ir depois, como a 2ª versão, em
         # resposta ao mesmo pedido (P438 1: espera_do_claude.SEGUNDA_VERSAO).
@@ -2034,7 +2080,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         return MANDADO_AO_AMIGO
     passos = montar_mensagem(textos, produtos, link, mudo, cobrindo, nomes,
                              mais=await com_os_links(mais, api_shopee.ETIQUETA_SHOPEE_VIDEO), narrado=narrado,
-                             escolha=video.get("escolha"))
+                             escolha=video.get("escolha"), conferencia=conferencia)
     passos_do_grupo, botoes_do_grupo = "", {}
     if no_grupo:
         # O pedido do Rafael no grupo dos amigos: o mesmo vídeo vai ao grupo, em resposta ao pedido, com os passos sem
@@ -2043,7 +2089,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             do_grupo = await link_para_o_grupo(link)
             passos_do_grupo = montar_mensagem(textos, produtos, do_grupo, mudo, nomes=nomes, amigo=no_grupo["mencao"],
                                               mais=await com_os_links(mais, api_shopee.ETIQUETA_GRUPO_DOS_AMIGOS),
-                                              narrado=narrado)
+                                              narrado=narrado, conferencia=conferencia)
             botoes_do_grupo = o_que_os_botoes_levam(textos, produtos, do_grupo, nomes)
         except Exception as e:
             logger.warning(f"⚠️ [Grupo dos Amigos] Os passos do vídeo do Rafael no grupo não saíram: {type(e).__name__}")

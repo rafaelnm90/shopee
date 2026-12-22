@@ -191,6 +191,19 @@ def sem_a_oferta_de_outro_teste(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def produto_conferido_no_assistente(monkeypatch):
+    """
+    No modo assistente, o produto do link é sempre o do vídeo: a conferência com a foto do anúncio são mais pedidos à IA
+    e à API, que os testes do envio não esperam. Os da conferência chamam a de verdade.
+    """
+    import assistente_shopee_video
+
+    async def confere(_video):
+        return True
+    monkeypatch.setattr(assistente_shopee_video, "_o_produto_confere", confere)
+
+
+@pytest.fixture(autouse=True)
 def sem_a_revisao_do_comentario(monkeypatch):
     """
     O comentário escrito pela IA de mentira vai como veio: a revisão do português (interacoes.revisar) é mais um pedido
