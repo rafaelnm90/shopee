@@ -3,7 +3,9 @@ A verificação semanal das mensagens dos membros no Grupo Público (pedido do R
 DECISOES.md, Trabalho com o Claude). Toda segunda às 07:47 a conta principal, no
 divulgacao_canal, lê as mensagens dos últimos 7 dias no grupo. O que pode ser contra
 as regras gerais vai no privado do Rafael, com quem postou, o link da mensagem, a
-regra e o motivo. Só avisa: nada é apagado nem respondido no grupo.
+regra e o motivo. Só avisa: esta verificação não apaga nem responde nada no grupo. O
+convite de outro grupo e o link que não é da Shopee já saem na hora, pelo bot
+(propaganda_publico.py, P450 1), que usa a mesma regra dos links daqui (regra_do_link).
 
 Regras gerais (escolha do Rafael, 23/10/2026), numeradas em REGRAS. Link que não é
 da Shopee, convite de outro grupo ou canal e a mesma mensagem repetida saem sem IA;
@@ -19,9 +21,11 @@ import logging
 import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 import avisar_rafael
 import db
+import links_grupos
 import links_shopee
 import registro_processos
 from api_gemini import gerar_texto_gemini
@@ -46,8 +50,18 @@ REPETICOES_DO_FLOOD = 3
 MAXIMO_NO_AVISO = 30
 TAMANHO_DO_AVISO = 3900
 
-LINK = re.compile(r"(?:https?://|www\.)\S+|\b(?:t\.me|telegram\.me|wa\.me|chat\.whatsapp\.com)/\S+", re.IGNORECASE)
-CONVITE = re.compile(r"\b(?:t\.me|telegram\.me|wa\.me|chat\.whatsapp\.com)/", re.IGNORECASE)
+LINK = re.compile(r"(?:https?://|www\.)\S+|\b(?:t\.me|telegram\.me|telegram\.dog|wa\.me|chat\.whatsapp\.com)/\S+",
+                  re.IGNORECASE)
+CONVITE = re.compile(r"\b(?:t\.me|telegram\.me|telegram\.dog|wa\.me|chat\.whatsapp\.com)/", re.IGNORECASE)
+# O canal, o grupo ou o convite dentro de um link do Telegram: t.me/nome, t.me/nome/123, t.me/+codigo.
+_NO_TELEGRAM = re.compile(r"(?:t\.me|telegram\.me|telegram\.dog)/(?:joinchat/|\+|s/)?([\w-]+)", re.IGNORECASE)
+CONVITE_DE_FORA, LINK_DE_FORA = "convite de outro grupo ou canal", "link que não é da Shopee"
+# Os canais e grupos do Rafael de sempre; os outros em que ele é dono ou administrador vêm do registro dos
+# administradores (meus_enderecos). O convite para um deles não é propaganda dos outros.
+CANAIS_DO_RAFAEL = frozenset({"shopee_video_afiliado", "acervo_viral_shopee", "grupopublicoafiliados",
+                              "centraldeachadinhosvip"})
+# Os links que o Rafael devolveu ao grupo (propaganda_publico.py): não quebram mais a regra.
+CHAVE_DOS_LIBERADOS = "links_liberados_publico"
 
 PROMPT = """Você é moderador de um grupo de afiliados da Shopee no Telegram. As regras do grupo:
 1) sem ofensa, xingamento ou briga;
@@ -61,13 +75,69 @@ com as mensagens que quebram alguma regra; [] se nenhuma quebra.
 {mensagens}"""
 
 
-def regra_sem_ia(texto):
+def meus_enderecos():
+    """
+    Os @ e os códigos de convite dos canais e grupos do Rafael, em minúsculas: os de CANAIS_DO_RAFAEL e os do registro
+    dos administradores, com o @ e o convite que as contas dos robôs guardaram deles (links_grupos).
+    """
+    enderecos = set(CANAIS_DO_RAFAEL)
+    try:
+        with db.conexao() as conexao:
+            grupos = [str(linha[0]) for linha in conexao.execute("SELECT DISTINCT chat_id FROM admins_grupos")]
+    except Exception:
+        grupos = []
+    guardados = links_grupos.ler_todos() if grupos else {}
+    for chat_id in grupos:
+        dados = guardados.get(chat_id) or {}
+        if dados.get("usuario"):
+            enderecos.add(dados["usuario"].lower())
+        convite = _NO_TELEGRAM.search(dados.get("convite") or "")
+        if convite:
+            enderecos.add(convite[1].lower())
+    return enderecos
+
+
+def sem_enfeite(link):
+    """O link para comparar: sem o protocolo, o www, a barra do fim e a pontuação da frase, em minúsculas no endereço."""
+    link = re.sub(r"^https?://", "", str(link or "").strip().rstrip(".,;:!?)]}'\"»…"), flags=re.IGNORECASE)
+    host, barra, resto = re.sub(r"^www\.", "", link, flags=re.IGNORECASE).partition("/")
+    return (host.lower() + barra + resto).rstrip("/")
+
+
+def liberados():
+    """Os links que o Rafael devolveu ao grupo, como o sem_enfeite os deixa."""
+    return set(db.ler_config(CHAVE_DOS_LIBERADOS, []) or [])
+
+
+def e_da_shopee(link):
+    host = urlsplit(link if "://" in link else f"https://{link}").netloc.lower().split(":")[0]
+    return host == "shopee.com.br" or host.endswith(".shopee.com.br") or host in links_shopee.ENCURTADORES
+
+
+def regra_do_link(link, meus=CANAIS_DO_RAFAEL, livres=frozenset(), so_convites=False):
+    """
+    A regra 4 ou 5 que o link quebra, ou None: o da Shopee nunca, o convite de um canal do Rafael também não, nem o que
+    ele já devolveu ao grupo (livres). so_convites: no tópico em que o link de outro site é o uso normal (o Baixador e o
+    envio dos vídeos, que aceita o TikTok), só o convite conta.
+    """
+    if e_da_shopee(link) or sem_enfeite(link) in livres:
+        return None
+    if CONVITE.search(link):
+        dentro = _NO_TELEGRAM.search(link)
+        nome = dentro[1].lower() if dentro else ""
+        if nome == "c":
+            # O t.me/c/<número>/<mensagem> só abre para quem já está no grupo: não convida ninguém.
+            return None
+        return None if nome and nome in meus else (4, CONVITE_DE_FORA)
+    return None if so_convites else (5, LINK_DE_FORA)
+
+
+def regra_sem_ia(texto, meus=CANAIS_DO_RAFAEL, livres=frozenset(), so_convites=False):
     """A regra 4 ou 5 quebrada por um link da mensagem, ou None."""
     for link in LINK.findall(texto or ""):
-        if CONVITE.search(link):
-            return 4, "convite de outro grupo ou canal"
-        if not links_shopee.PADRAO_LINK_QUALQUER.match(link):
-            return 5, "link que não é da Shopee"
+        quebra = regra_do_link(link, meus, livres, so_convites)
+        if quebra:
+            return quebra
     return None
 
 
@@ -75,12 +145,22 @@ def _normal(texto):
     return " ".join((texto or "").split()).casefold()
 
 
-def suspeitas_sem_ia(mensagens):
-    """{id: (regra, motivo)} dos links fora da regra e das mensagens repetidas (flood)."""
+def topicos_de_links():
+    """Os tópicos do Grupo Público em que o link de outro site é o uso normal: o Baixador e o de envio dos vídeos."""
+    import faxina_baixador
+    envio = (db.ler_config("submissao_config", {}) or {}).get("topico_envio")
+    return {str(faxina_baixador.TOPICO_DOWNLOADER)} | ({str(envio)} if envio else set())
+
+
+def suspeitas_sem_ia(mensagens, meus=CANAIS_DO_RAFAEL, livres=frozenset(), topicos=frozenset()):
+    """
+    {id: (regra, motivo)} dos links fora da regra e das mensagens repetidas (flood). topicos: os de topicos_de_links,
+    em que só o convite conta.
+    """
     suspeitas = {}
     vezes = defaultdict(list)
     for m in mensagens:
-        quebra = regra_sem_ia(m["texto"])
+        quebra = regra_sem_ia(m["texto"], meus, livres, str(m.get("topico")) in topicos)
         if quebra:
             suspeitas[m["id"]] = quebra
         vezes[(m["autor_id"], _normal(m["texto"]))].append(m["id"])
@@ -165,6 +245,14 @@ def _nome(pessoa):
     return f"{nome or 'sem nome'}" + (f" (@{usuario})" if usuario else "")
 
 
+def _topico(msg):
+    """O tópico da mensagem (o id da que o abriu), ou None no geral."""
+    resposta = getattr(msg, "reply_to", None)
+    if not getattr(resposta, "forum_topic", False):
+        return None
+    return getattr(resposta, "reply_to_top_id", None) or getattr(resposta, "reply_to_msg_id", None)
+
+
 async def ler_semana(client, entidade, desde):
     """As mensagens de membros (não bots, não admins, não a própria conta) desde o momento."""
     from telethon.tl.types import ChannelParticipantsAdmins
@@ -190,7 +278,8 @@ async def ler_semana(client, entidade, desde):
         if not texto.strip():
             so_midia += 1
             continue
-        mensagens.append({"id": msg.id, "autor_id": msg.sender_id, "autor": _nome(pessoa), "texto": texto})
+        mensagens.append({"id": msg.id, "autor_id": msg.sender_id, "autor": _nome(pessoa), "texto": texto,
+                          "topico": _topico(msg)})
     return mensagens, so_midia, total
 
 
@@ -205,7 +294,7 @@ async def conferir_semana(client, agora=None):
     desde = agora - timedelta(days=DIAS)
     entidade = await client.get_entity(int(grupo) if str(grupo).lstrip("-").isdigit() else grupo)
     mensagens, so_midia, total = await ler_semana(client, entidade, desde)
-    suspeitas = suspeitas_sem_ia(mensagens)
+    suspeitas = suspeitas_sem_ia(mensagens, meus_enderecos(), liberados(), topicos_de_links())
     sem_ia = [m for m in mensagens if m["id"] not in suspeitas]
     da_ia, sem_julgar = await suspeitas_da_ia(sem_ia)
     suspeitas.update(da_ia)

@@ -16,6 +16,11 @@ name: Avisar o Rafael
 #   informacoes as informações ainda sem o Vi ✅ de novo no privado, na hora, juntas numa mensagem
 #               com o Vi ✅ de cada uma (o Claude chama quando as lista na conversa; pedido do Rafael,
 #               19/11); o log mostra só os códigos em aberto.
+#   mudanca     uma mudança que o Claude fez nos robôs, com o antes, o depois e o porquê, cifrada em
+#               "dados" (mudancas_rafael.py cifrar): o servidor guarda e manda, sem lembrete; o log
+#               mostra só o número (P449 1);
+#   desfeita    o número da mudança em "dados": o Claude a desfez, e o bot avisa o Rafael;
+#   lida        o número da mudança em "dados": o Claude tratou o comentário do Rafael sobre ela.
 #   print       o print da tela final e o 1º quadro do vídeo do rascunho mais novo esperando a
 #               aprovação, feito desde "dados" (AAAA-MM-DDTHH:MM, opcional), para o Rafael conferir a
 #               capa (robo_shopee_video.py --print-do-rascunho); o log mostra só o horário do rascunho.
@@ -36,10 +41,10 @@ on:
   workflow_dispatch:
     inputs:
       acao:
-        description: "aviso (lembrete diário ou pedido de ajuda), pergunta (nova, cifrada), respondida, informacao (cifrada), vista, informacoes (as abertas de novo, juntas), print (do rascunho mais novo), acesso (cifrado) ou link-cupons (cifrado)"
+        description: "aviso (lembrete diário ou pedido de ajuda), pergunta (nova, cifrada), respondida, informacao (cifrada), vista, informacoes (as abertas de novo, juntas), mudanca (cifrada), desfeita, lida, print (do rascunho mais novo), acesso (cifrado) ou link-cupons (cifrado)"
         required: false
         type: choice
-        options: [aviso, pergunta, respondida, informacao, vista, informacoes, print, acesso, link-cupons]
+        options: [aviso, pergunta, respondida, informacao, vista, informacoes, mudanca, desfeita, lida, print, acesso, link-cupons]
         default: aviso
       assunto:
         description: "Só no aviso: assunto em poucas palavras e sem dado privado"
@@ -50,7 +55,7 @@ on:
         required: false
         type: string
       dados:
-        description: "pergunta, informacao, acesso e link-cupons: o texto cifrado; respondida e vista: o código (ex.: P3, I3); print: desde quando (AAAA-MM-DDTHH:MM)"
+        description: "pergunta, informacao, mudanca, acesso e link-cupons: o texto cifrado; respondida e vista: o código (ex.: P3, I3); desfeita e lida: o número; print: desde quando (AAAA-MM-DDTHH:MM)"
         required: false
         type: string
 
@@ -83,6 +88,9 @@ jobs:
               informacao) venv/bin/python3 perguntas_rafael.py informacao "$DADOS" ;;
               vista) venv/bin/python3 perguntas_rafael.py vista "$DADOS" ;;
               informacoes) venv/bin/python3 perguntas_rafael.py reenviar ;;
+              mudanca) venv/bin/python3 mudancas_rafael.py nova "$DADOS" ;;
+              desfeita) venv/bin/python3 mudancas_rafael.py desfeita "$DADOS" ;;
+              lida) venv/bin/python3 mudancas_rafael.py lida "$DADOS" ;;
               print) venv/bin/python3 robo_shopee_video.py --print-do-rascunho "$DADOS" ;;
               acesso) venv/bin/python3 painel_acessos.py guardar "$DADOS" ;;
               link-cupons) venv/bin/python3 rotinas.py pedir "$DADOS" ;;

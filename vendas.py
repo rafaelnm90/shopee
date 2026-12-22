@@ -918,8 +918,9 @@ def texto_da_atribuicao(campos, itens):
     """
     As vendas diretas (do produto ou da loja do link) e as indiretas (de outra loja) dos últimos dias, por lugar do
     clique, e quanto da comissão extra do vendedor ficou para trás nas indiretas, que pagam só PARTE_DA_INDIRETA dela; e,
-    nas vendas pelos vídeos, a comissão extra paga em cada uma, para ver se a de descoberta paga mais (a Comissão Extra
-    Dinâmica, desde 01/07/2026). campos: os que a API tem em cada item; itens None: ela não respondeu.
+    nas vendas pelos vídeos, a comissão extra paga de cada produto, da menor à maior parte da venda, para ver se a de
+    descoberta paga mais (a Comissão Extra Dinâmica, desde 01/07/2026). campos: os que a API tem em cada item; itens
+    None: ela não respondeu.
     """
     linhas = ["# Vendas diretas e indiretas, por lugar do clique", ""]
     if campos:
@@ -942,15 +943,21 @@ def texto_da_atribuicao(campos, itens):
                        for lugar, conta in sorted(contas.items(), key=lambda par: -par[1]["perdida"])])
     dos_videos = [i for i in itens if "video" in str(i.get("channelType") or "").lower()
                   and _numero(i.get("itemSellerCommission")) > 0 and _numero(i.get("actualAmount")) > 0]
-    linhas += ["", "## A comissão extra paga em cada venda pelos vídeos", ""]
+    linhas += ["", "## A comissão extra paga nas vendas pelos vídeos, por produto", ""]
     if not dos_videos:
         return "\n".join(linhas + ["Nenhuma venda pelos vídeos com comissão extra."]) + "\n"
+    grupos = {}
+    for item in dos_videos:
+        chave = (item.get("itemId"), item.get("channelType"), str(item.get("attributionType") or "não informa"),
+                 str(item.get("itemSellerCommissionRate") or "-"))
+        grupos.setdefault(chave, []).append(item)
+    pagas = {chave: [_numero(i.get("itemSellerCommission")) for i in vendidos] for chave, vendidos in grupos.items()}
+    partes = {chave: [100 * _numero(i.get("itemSellerCommission")) / _numero(i.get("actualAmount")) for i in vendidos]
+              for chave, vendidos in grupos.items()}
     return "\n".join(linhas + _tabela(
-        ["produto", "canal", "venda", "extra paga", "% da venda", "% que a API diz"],
-        [[i.get("itemId"), i.get("channelType"), str(i.get("attributionType") or "não informa"),
-          _reais(_numero(i.get("itemSellerCommission"))),
-          f"{100 * _numero(i.get('itemSellerCommission')) / _numero(i.get('actualAmount')):.1f}",
-          str(i.get("itemSellerCommissionRate") or "-")] for i in dos_videos])) + "\n"
+        ["produto", "canal", "venda", "% que a API diz", "vendas", "extra paga", "% da venda, da menor à maior"],
+        [[*chave, len(vendidos), _reais(sum(pagas[chave])), f"{min(partes[chave]):.1f} a {max(partes[chave]):.1f}"]
+         for chave, vendidos in sorted(grupos.items(), key=lambda par: -len(par[1]))])) + "\n"
 
 
 def _parte_da_atribuicao(agora):

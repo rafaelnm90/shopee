@@ -227,7 +227,10 @@ def test_a_chamada_exporta_e_deixa_o_aviso_so_com_a_contagem(tmp_path):
     assert saida.returncode == 0 and "AVISO NO PR" not in saida.stdout
     saida = _rodar(_pasta_nova(tmp_path, "testar"), _edicao_do_claude("testar-chamada", remoto, tmp_path))
     assert saida.returncode == 0 and saida.stdout.count("AVISO NO PR: 🔔 Teste da chamada na hora") == 1
+    # O "volta N" do Rafael a uma mudança do Claude (P449 1): só o aviso, sem o texto dele.
+    saida = _rodar(_pasta_nova(tmp_path, "resposta"), _edicao_do_claude("resposta", remoto, tmp_path))
+    assert saida.returncode == 0 and saida.stdout.count("AVISO NO PR: 🔔 O Rafael respondeu a uma mudança") == 1
     fluxo = yaml.safe_load((RAIZ / ".github" / "workflows" / "edicao_claude.yml").read_text(encoding="utf-8"))
     gatilho = fluxo.get("on") or fluxo.get(True)
-    assert {"chamar", "testar-chamada"} <= set(gatilho["workflow_dispatch"]["inputs"]["acao"]["options"])
+    assert {"chamar", "testar-chamada", "resposta"} <= set(gatilho["workflow_dispatch"]["inputs"]["acao"]["options"])
     assert fluxo["permissions"].get("pull-requests") == "write"

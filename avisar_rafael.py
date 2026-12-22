@@ -4,7 +4,8 @@ workflow avisar.yml para o lembrete diário das pendências e os pedidos de ajud
 do Claude (as perguntas e as informações importantes do Claude vão pelo
 perguntas_rafael.py, que usa o mandar_texto_com_id, o apagar_mensagem, o editar_texto e
 o tirar_botoes). O tela_android.py
-usa o mandar_texto para levar o link da tela do Android, o
+usa o mandar_texto para levar o link da tela do Android, o mudancas_rafael.py manda
+por aqui cada mudança do Claude com o antes e o depois, o
 postador_shopee_video.py usa o mandar_foto para o print do rascunho, e o
 robo_shopee_video.py usa o mandar_video para o vídeo que o Google recusou, e o
 carrosseis.py, o mandar_album para a amostra dos carrosséis.
@@ -155,8 +156,10 @@ def _mandar_arquivo(metodo, campo, caminho, nome, tipo, legenda):
 
 
 def mandar_foto(caminho, legenda=""):
-    """Manda uma imagem no privado do Rafael pelo Bot API. Devolve True se o Telegram aceitou."""
-    return _mandar_arquivo("sendPhoto", "photo", caminho, "tela.png", "image/png", legenda)
+    """Manda uma imagem (PNG ou JPEG) no privado do Rafael pelo Bot API. Devolve True se o Telegram aceitou."""
+    jpeg = str(caminho).lower().endswith((".jpg", ".jpeg"))
+    return _mandar_arquivo("sendPhoto", "photo", caminho, "foto.jpg" if jpeg else "tela.png",
+                           "image/jpeg" if jpeg else "image/png", legenda)
 
 
 # O Bot API só aceita enviar arquivo de até 50 MB.

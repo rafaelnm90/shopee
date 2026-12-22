@@ -16,6 +16,8 @@ name: Edição do Claude (vídeos cifrados)
 #             novo; exporta como o exportar e, com vídeo exportado, deixa o aviso no PR de avisos (PR_DE_AVISOS), em
 #             que a conversa do Claude está inscrita: o aviso a acorda;
 #   testar-chamada  o teste da chave: só o aviso de teste no PR de avisos;
+#   resposta  o Rafael respondeu, no privado do bot, a uma mudança do Claude (o "volta N", P449 1): o bot a dispara, e só
+#             o aviso vai ao PR de avisos, sem o texto dele;
 #   comecei   o Claude abriu o pacote (P430 1): em "dados", o número da exportação que o ler mostra (AAAAMMDD-HHMMSS);
 #             o servidor marca os vídeos dela que ainda esperam, e o bot avisa quem mandou que o Claude começou.
 #
@@ -27,7 +29,7 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [exportar, receber, apagar, teste, amostra, chamar, testar-chamada, comecei]
+        options: [exportar, receber, apagar, teste, amostra, chamar, testar-chamada, resposta, comecei]
         default: exportar
       dados:
         description: "Só no comecei: o número da exportação que o Claude abriu (AAAAMMDD-HHMMSS, o ler mostra)"
@@ -107,6 +109,11 @@ jobs:
 
           if [ "$ACAO" = "testar-chamada" ]; then
             avisar "🔔 Teste da chamada na hora (P426 1): o servidor disparou esta tarefa com a chave dele."
+            exit 0
+          fi
+
+          if [ "$ACAO" = "resposta" ]; then
+            avisar "🔔 O Rafael respondeu a uma mudança do Claude no privado do bot (P449 1). O número está no diagnóstico, e o texto dele vem pelo olhar_canais.yml."
             exit 0
           fi
 

@@ -56,7 +56,7 @@ cd ~/shopee && python3 validar_deploy.py
 |---|---|---|
 | Acervo Afiliados Shopee | `-1003909405581` | Canal Principal — vídeos editados |
 | Acervo Viral Shopee | `-1003932482573` | Destino do Espião — volume 24h |
-| Grupo Público | `-1003892378604` | Comunidade: submissões e downloader |
+| Grupo Público | `-1003892378604` | Comunidade: submissões e downloader; a propaganda dos outros sai na hora |
 | Vídeos Autorais Afiliados | `-1004454448955` | Reserva intermediária |
 
 ---
