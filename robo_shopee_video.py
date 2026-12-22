@@ -175,6 +175,9 @@ PROCESSO_DO_CAMPEAO = "produto do vídeo: campeão de volta"
 # O vídeo que o robô ou o modo assistente já usou (o mesmo vídeo noutro arquivo também, pela assinatura da imagem:
 # videos.assinatura_do_video) fica de lado, e vai o próximo da fonte (video_ja_usado; P307).
 MESMO_VIDEO = "o mesmo vídeo já foi usado (pelo robô ou pelo assistente), também noutro arquivo"
+# O vídeo que, com a capa da edição, não cabe no tempo que a Shopee Vídeo aceita (videos.TEMPO_NA_SHOPEE_VIDEO): o app
+# corta o que passa de 1 minuto (22/12/2026). DECISOES.md, Shopee Vídeo.
+FORA_DO_TEMPO = "fora do tempo da Shopee Vídeo (de 3 segundos a 1 minuto)"
 # Onde estava o produto do vídeo que ficou de lado por já ter sido postado: o registro diz só o
 # rótulo fixo e quem deixou de lado, para o checkup conferir que o produto foi ou vai mesmo ao ar
 # (anotar_onde_ja_foi; P166 1, P167 1 e P307).
@@ -1506,6 +1509,7 @@ PASSOS = (
     ("menos que o mínimo por venda", "valor por venda"),
     ("já foi postado", "produto já postado"),
     ("mesmo vídeo", "mesmo vídeo"),
+    ("fora do tempo da Shopee", "tempo do vídeo"),
     ("o link não diz o produto", "achar o produto do link"),
     ("violação", "diretrizes da Shopee"),
     ("não devolveu o título", "título da IA"),
@@ -5533,6 +5537,8 @@ def escolher_da_fonte(config, evitar, agora, nao_voltam, de_volta, anotar_sem_vi
         video["assinatura"] = assinatura_do(video)
         if video_ja_usado(video["assinatura"]):
             motivo = MESMO_VIDEO
+        elif not videos.cabe_na_shopee_video(video["arquivo"], edicao_video.SEGUNDOS_DA_FOTO):
+            motivo = FORA_DO_TEMPO
         # No link de vídeo, os produtos vêm do Ver Produtos, no celular.
         elif video["de_video"]:
             return video, ""
@@ -5549,7 +5555,7 @@ def escolher_da_fonte(config, evitar, agora, nao_voltam, de_volta, anotar_sem_vi
         atualizar(criar(video["id"], agora), estado="pulado", motivo=motivo)
         registrar_tentativa("rascunho", "pulado", motivo, agora=agora, video=video["id"])
     resultado = (f"os próximos {VIDEOS_SEM_OFERTA_POR_RODADA} vídeos da fonte são de produtos sem oferta de "
-                 "afiliado ou já postados, ou vídeos já usados")
+                 "afiliado ou já postados, ou vídeos já usados ou fora do tempo da Shopee Vídeo")
     if anotar_sem_video:
         registrar_tentativa("rascunho", "sem vídeo", resultado, agora=agora)
     return None, resultado
@@ -5895,7 +5901,9 @@ def _textos_da_ia(video, nomes=None):
         for vez in range(TENTATIVAS_DO_TITULO):
             ps.api_gemini.ULTIMO_ERRO_IA, assistente.ULTIMA_RECUSA = None, None
             textos = asyncio.run(assistente.textos_do_video(video["arquivo"], video.get("nome") or "",
-                                                            **({"cupom": cupom} if cupom else {})))
+                                                            **({"cupom": cupom} if cupom else {}),
+                                                            **({"anuncio": nomes[0]} if len(nomes or []) == 1
+                                                               and nomes[0] else {})))
             recusa = assistente.ULTIMA_RECUSA or recusa
             if textos and textos.get("violacao"):
                 # A IA viu violação das diretrizes, e o título costuma vir vazio: quem chama pula o

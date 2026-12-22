@@ -149,3 +149,25 @@ def test_a_hora_do_post_separa_a_manha_a_tarde_e_a_noite_e_conta_os_posts_por_di
     por_dia = vsv.posts_por_dia([v["postado_em"] for v in videos], dias=3)
     assert por_dia == {"dias": 3, "posts": 3, "media": 1.0, "minimo": 0, "maximo": 2, "dias_sem": 1}
     assert vsv.posts_por_dia([]) is None and vsv.posts_por_dia(["sem data"]) is None
+
+
+def test_a_marca_do_video_pronto_e_a_da_capa_dele_na_grade(monkeypatch):
+    # 22/12/2026 (P449 1): o vídeo que o Rafael posta à mão não passa pelo robô, que tira a marca do post na tela; a
+    # dele sai do 1º quadro do arquivo, no recorte 3:4 que a grade do Perfil mostra.
+    import io
+
+    import edicao_video
+    import videos
+    capa = _imagem(7, (720, 1280))
+    saida = io.BytesIO()
+    capa.save(saida, format="PNG")
+    pedidos = []
+    monkeypatch.setattr(videos, "quadro_na_tela", lambda arquivo, segundos: pedidos.append((arquivo, segundos))
+                        or saida.getvalue())
+    marca = vsv.marca_do_video("pronto.mp4")
+    cima, baixo = edicao_video.GRADE_NO_CELULAR
+    na_grade = capa.crop((0, cima, 720, baixo)).resize((358, 477))         # como o celular mostra o quadro
+    assert pedidos == [("pronto.mp4", 0)] and len(marca) == 16
+    assert vsv.diferenca(marca, vsv.marca_da_capa(na_grade, (0, 0, 358, 477))) <= vsv.MARCA_PARECIDA
+    monkeypatch.setattr(videos, "quadro_na_tela", lambda arquivo, segundos: None)
+    assert vsv.marca_do_video("quebrado.mp4") == ""

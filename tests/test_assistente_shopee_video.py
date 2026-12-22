@@ -304,12 +304,82 @@ def test_mensagem_mostra_o_titulo_curto():
     assert f"({asv.TITULO_MIN} caracteres;" in certo and "abaixo de" not in certo
 
 
+# --- O título e o anúncio do produto ---
+
+@pytest.mark.parametrize("titulo, anuncio, certo", [
+    # Vistos em 21/12/2026, nas mensagens com os passos: os dois anúncios são de vestido longo.
+    ("Vestido Midi Elegante com Babados e Manga Franzida ✨👗 #vestido #vestidomidi #vestidoelegante",
+     "Vestido Feminino Longo Mullet Assimétrico Babados Manga Curta Flare",
+     "Vestido Longo Elegante com Babados e Manga Franzida ✨👗 #vestido #vestidolongo #vestidoelegante"),
+    ("Vestido Midi Elegante 👗 #vestido #vestidomidi #vestidos #VestidoMidi #estilo", "Vestido Longo Feminino Fenda",
+     "Vestido Longo Elegante 👗 #vestido #vestidolongo #vestidos #estilo"),
+    ("Saia midi plissada, manga curta #saiamidi", "Saia Longa, Plissada", "Saia longa plissada, manga curta #saialonga"),
+    # O comprimento da manga e o do cabo não são o da roupa, e o anúncio que diz dois não escolhe nenhum.
+    ("Vestido Midi #vestidomidi", "Vestido Midi Manga Longa", "Vestido Midi #vestidomidi"),
+    ("Vestido Midi #vestidomidi", "Vestido Longo ou Midi", "Vestido Midi #vestidomidi"),
+    ("Mini Processador #miniprocessador", "Mini Processador Cabo Longo", "Mini Processador #miniprocessador"),
+    ("Vestido Midi", "Vestido de Festa", "Vestido Midi"), ("Copo", "", "Copo")])
+def test_o_comprimento_da_roupa_no_titulo_e_o_do_anuncio(titulo, anuncio, certo):
+    assert asv.com_o_comprimento_do_anuncio(titulo, anuncio) == certo
+
+
+def test_hashtag_repetida_sai_do_titulo():
+    assert asv.sem_hashtag_repetida("Copo 🥤 #copo #Copo #térmico #termico #copos") == "Copo 🥤 #copo #térmico #copos"
+    assert asv.ler_resposta('{"titulo": "Copo #copo #copo"}')["titulo"] == "Copo #copo"
+
+
+def test_o_anuncio_do_produto_vai_no_pedido_do_titulo(monkeypatch):
+    pedidos = []
+
+    async def ia(arquivo, pedido):
+        pedidos.append(pedido)
+        return json.dumps({"titulo": "Vestido Midi 👗 #vestidomidi " + "x" * 110, "comentario": "c"})
+    monkeypatch.setattr(asv.api_gemini, "analisar_video_gemini", ia)
+    textos = rodar(asv.textos_do_video("v.mp4", "Vestido lindo", anuncio="Vestido  Longo de Festa"))
+    assert textos["titulo"].startswith("Vestido Longo 👗 #vestidolongo")
+    assert "é este anúncio da Shopee: \"Vestido Longo de Festa\"" in pedidos[0] and "nenhuma repetida" in pedidos[0]
+    assert "este anúncio da Shopee" not in asv.montar_prompt("Vestido lindo")
+    assert consultar("SELECT COUNT(*) FROM registro_processos WHERE processo = ?", asv.PROCESSO_DO_TITULO)[0] >= 1
+
+
+def test_na_hora_o_comentario_e_escrito_junto_com_a_edicao(monkeypatch):
+    # O comentário para colar esperava o fim da edição e atrasava o vídeo pedido na hora (P447 1).
+    import threading
+
+    import edicao_video
+    escrito, ordem, anuncios = threading.Event(), [], []
+    bot = _com_edicao(monkeypatch, [], [])
+
+    async def textos_do_video(arquivo, nome="", anuncio="", **_k):
+        anuncios.append(anuncio)
+        return dict(TEXTOS)
+
+    async def comentario_curto(produto, titulo, cupom="", com_minimo=None):
+        ordem.append("comentário")
+        escrito.set()
+        return "Esse vale a pena!"
+
+    def editar_para_postar(video, foto, destino, produto="", avisos=False, **_opcoes):
+        ordem.append("junto" if escrito.wait(3) else "sozinha")
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"editado")
+        return "", edicao_video.COM_LEGENDAS, ""
+
+    monkeypatch.setattr(asv, "textos_do_video", textos_do_video)
+    monkeypatch.setattr(asv, "comentario_curto", comentario_curto)
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar_para_postar)
+    _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"))
+    assert rodar(asv.preparar_e_enviar(bot, 42, na_hora=True)) == asv.MANDADO_NO_PRIVADO
+    assert ordem == ["comentário", "junto"] and anuncios == ["Garrafa"]         # e nem é pedido de novo no fim
+    assert "Esse vale a pena!" in bot.mensagens[-1][1]
+
+
 # --- Título fora do tamanho ---
 
 def _respostas(monkeypatch, *respostas):
     chamadas = []
 
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         chamadas.append(arquivo)
         return respostas[len(chamadas) - 1]
 
@@ -359,7 +429,7 @@ def test_recusado_pelo_conteudo_pede_de_novo_com_as_regras_em_palavras_leves(mon
     pedidos = []
     respostas = iter([None, _com_titulo(asv.TITULO_MIN)])
 
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         pedidos.append(leves)
         resposta = next(respostas)
         asv.api_gemini.ULTIMO_ERRO_IA = None if resposta else RECUSADO
@@ -374,7 +444,7 @@ def test_recusado_pelo_conteudo_pede_de_novo_com_as_regras_em_palavras_leves(mon
     # Recusado de novo: sem texto, e o motivo do Google continua para quem pediu.
     pedidos = []
 
-    async def recusa_sempre(arquivo, nome="", leves=False):
+    async def recusa_sempre(arquivo, nome="", leves=False, **_k):
         pedidos.append(leves)
         asv.api_gemini.ULTIMO_ERRO_IA = RECUSADO
         return None
@@ -425,7 +495,7 @@ class Bot:
 
 
 def _preparar(monkeypatch, textos):
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         return textos
 
     async def produtos(link):
@@ -461,7 +531,7 @@ def test_ia_sem_resposta_pula_o_video_sem_mandar(monkeypatch):
 
 
 def test_sem_video_avisa_e_nao_chama_a_ia(monkeypatch):
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         raise AssertionError("não devia chamar a IA")
 
     monkeypatch.setattr(asv, "gerar_textos", gerar)
@@ -495,7 +565,7 @@ def _com_edicao(monkeypatch, conteudos, ias, editados=None):
     import postador_shopee_video as ps
     db.salvar_config("shopee_video", {"edicao_ligada": True})
 
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         ias.append(arquivo)
         return TEXTOS
 
@@ -789,7 +859,7 @@ def test_ia_anota_se_o_produto_aparece_em_uso_ou_parado_e_o_postado_entra_na_com
     conteudos, ias = [], []
     bot = _com_edicao(monkeypatch, conteudos, ias)
 
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         ias.append(arquivo)
         return dict(TEXTOS, em_uso=True, rosto=False)
 
@@ -841,6 +911,24 @@ def test_o_mesmo_video_nunca_vai_de_novo_nem_noutro_arquivo(monkeypatch):
                      "AND resultado = ?", asv.MESMO_VIDEO) == (1, None)
     # O mandado aqui também não volta para o robô.
     assert asv.assinaturas_mandadas() == [garrafa] and robo.video_ja_usado(garrafa)
+
+
+def test_o_video_fora_do_tempo_da_shopee_video_da_lugar_ao_proximo(monkeypatch):
+    # Central de Ajuda do Afiliado, lida em 22/12/2026: de 3 segundos a 1 minuto, já com a capa da edição.
+    conteudos, ias = [], []
+    bot = _com_edicao(monkeypatch, conteudos, ias)
+    tempos = {"longo.mp4": 59.0, "curto.mp4": 1.0, "certo.mp4": 58.5}
+    monkeypatch.setattr(asv.videos, "duracao", lambda arquivo, timeout=30: tempos.get(os.path.basename(arquivo), 0.0))
+    _fila(("certo", LEGENDA, "archive/certo.mp4", "2026-10-02 09:00"),
+          ("curto", LEGENDA, "archive/curto.mp4", "2026-10-02 10:00"),
+          ("longo", LEGENDA, "archive/longo.mp4", "2026-10-02 11:00"))
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
+    assert set(ias) == {"archive/certo.mp4"}                                   # os outros nem chegam à IA
+    for ident in ("longo", "curto"):
+        assert consultar("SELECT status, motivo FROM shopee_video_enviados WHERE id_unico = ?", ident) == (
+            "fora_do_tempo", asv.FORA_DO_TEMPO)
+    assert asv.FORA_DO_TEMPO in asv.SEM_CUSTO and asv.FORA_DO_TEMPO in asv.DE_LADO
+    assert asv.videos.cabe_na_shopee_video("archive/que_nao_da_para_medir.mp4")
 
 
 def test_nenhum_editado_avisa_sem_mandar_nada(monkeypatch):
@@ -999,7 +1087,7 @@ def test_bebida_alcoolica_vai_editada_com_os_avisos_na_capa(monkeypatch):
     conteudos, ias, editados = [], [], []
     bot = _com_edicao(monkeypatch, conteudos, ias, editados)
 
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         ias.append(arquivo)
         return {**TEXTOS, "bebida_alcoolica": True}
     monkeypatch.setattr(asv, "gerar_textos", gerar)
@@ -1016,7 +1104,7 @@ def test_bebida_alcoolica_sem_a_edicao_fica_de_lado_e_vai_o_proximo(monkeypatch)
     monkeypatch.setattr(asv, "BEBIDA_EM_ESPERA", False)
     ias = []
 
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         ias.append(arquivo)
         return {**TEXTOS, "bebida_alcoolica": "cerveja" in arquivo}
 
@@ -1040,7 +1128,7 @@ def test_bebida_alcoolica_em_espera_fica_de_lado_e_vai_o_proximo(monkeypatch):
     conteudos, ias, editados = [], [], []
     bot = _com_edicao(monkeypatch, conteudos, ias, editados)
 
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         ias.append(arquivo)
         return {**TEXTOS, "bebida_alcoolica": "cerveja" in arquivo}
     monkeypatch.setattr(asv, "gerar_textos", gerar)
@@ -1339,7 +1427,7 @@ def _preparar_do_amigo(monkeypatch, textos=TEXTOS):
     Dois vídeos na fonte, cada um com um produto (o do link abc é o 11, o do def é o 22). O link convertido sai sem a
     rede: https://s.shopee.com.br/rafa-ETIQUETA/o fim do link da fonte.
     """
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         return textos
 
     async def produtos(link):
@@ -1437,7 +1525,7 @@ def test_o_video_sem_fala_do_rafael_vai_narrado_e_os_passos_lembram_do_rotulo_de
     async def converter(link, etiqueta):
         return f"https://s.shopee.com.br/rafa-{etiqueta}/{link.rsplit('/', 1)[-1]}"
 
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         return TEXTOS
 
     monkeypatch.setattr(asv, "gerar_textos", gerar)
@@ -1501,7 +1589,7 @@ def test_o_video_do_rafael_com_alguem_falando_e_a_musica_abafando_vai_separado(m
     async def converter(link, etiqueta):
         return f"https://s.shopee.com.br/rafa-{etiqueta}/{link.rsplit('/', 1)[-1]}"
 
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         return TEXTOS
 
     monkeypatch.setattr(asv, "gerar_textos", gerar)
@@ -1546,7 +1634,7 @@ def test_assistente_e_grupo_dos_amigos_com_o_cupom_do_video_na_chamada_e_no_come
     db.salvar_config("shopee_video", {"edicao_ligada": True})
     pedidos, edicoes = [], []
 
-    async def gerar(arquivo, nome="", leves=False, cupom=""):
+    async def gerar(arquivo, nome="", leves=False, cupom="", **_k):
         pedidos.append(cupom)
         return dict(TEXTOS, comentario="Frete grátis pelo vídeo #casa" if cupom else TEXTOS["comentario"])
 
@@ -1598,7 +1686,7 @@ def test_comentario_para_colar_no_padrao_do_comentario_do_robo_depois_do_post(mo
     _preparar_do_amigo(monkeypatch)
     pedidos, respostas = [], ["Esse aqui vale muito a pena! Ele está nos produtos do vídeo", "Use o frete grátis!"]
 
-    async def gerar(arquivo, nome="", leves=False, cupom=""):
+    async def gerar(arquivo, nome="", leves=False, cupom="", **_k):
         return TEXTOS
 
     async def gerar_proprio(produto="", titulo="", anteriores=(), cupom=""):
@@ -2062,7 +2150,7 @@ def test_violacao_no_video_do_amigo_avisa_o_rafael_e_vai_o_proximo(monkeypatch):
     _preparar_do_amigo(monkeypatch)
     chamadas = []
 
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         chamadas.append(os.path.basename(arquivo))
         return {**TEXTOS, "violacao": True, "motivo": "marca"} if len(chamadas) == 1 else TEXTOS
 
@@ -2082,7 +2170,7 @@ def test_video_que_o_robo_pega_no_meio_do_preparo_nao_vai_ao_amigo(monkeypatch):
     _preparar_do_amigo(monkeypatch)
     vistos = []
 
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         if not vistos:
             asv.registrar("novo", "robo", "rascunho do robô")
         vistos.append(os.path.basename(arquivo))
@@ -2303,6 +2391,30 @@ def test_a_2a_versao_vai_ao_grupo_em_resposta_ao_pedido_sem_mudar_o_registro(tmp
     assert consultar("SELECT status, amigo FROM shopee_video_enviados WHERE id_unico = 'novo'") == ("enviado", "7")
 
 
+def test_o_registro_guarda_a_edicao_do_video_mandado_para_comparar_as_vendas(tmp_path, monkeypatch):
+    # 22/12/2026 (P449 1): qual estilo vende mais. A edição do Claude no lugar da do servidor conta à parte, e o vídeo
+    # que chegou nas duas versões antes do Postei também, porque não dá para saber qual das duas foi postada.
+    arquivo = tmp_path / "final.mp4"
+    arquivo.write_bytes(b"editado")
+    monkeypatch.setattr(asv.visualizacoes, "marca_do_video", lambda caminho: "f0" * 8)
+    base = {"tipo": asv.espera.DO_RAFAEL, "passos": "passos"}
+    for ident, a_mais in (("z", {"estilo": "zoeira"}), ("n", {"estilo": ""}), ("c", {"estilo": "", "do_claude": True}),
+                          ("d", {"estilo": "dinamico"}), ("p", {"estilo": "dinamico"})):
+        envio = dict(base, video_id=ident, registro={"item": f"item_{ident}"}, **a_mais)
+        rodar(asv.entregar_o_envio(BotDoGrupo(), 42, envio, str(arquivo), _as("14:00")))
+    assert consultar("SELECT estilo, capa FROM shopee_video_enviados WHERE id_unico = 'z'") == ("zoeira", "f0" * 8)
+    segunda = {"tipo": asv.espera.DO_RAFAEL, asv.espera.SEGUNDA_VERSAO: True, "no_grupo": None}
+    asv.marcar_postado(asv.chave_do_envio("p"), _as("15:00"))
+    for ident in ("d", "p"):                    # a 2ª versão do "p" só chega depois do Postei
+        rodar(asv.entregar_a_segunda_versao(BotDoGrupo(), dict(segunda, video_id=ident), str(arquivo), admin_id=42))
+    for ident in ("z", "n", "c", "d"):
+        asv.marcar_postado(asv.chave_do_envio(ident), _as("16:00"))
+    assert {itens[0]: estilo for _dia, estilo, itens in asv.postados_pelo_estilo()} == {
+        "item_z": "zoeira", "item_n": "normal", "item_c": asv.EDICAO_DO_CLAUDE, "item_d": asv.AS_DUAS_VERSOES,
+        "item_p": "dinamico"}
+    assert consultar("SELECT capa FROM shopee_video_enviados WHERE id_unico = 'd'") == ("",)
+
+
 def test_a_2a_versao_do_rafael_vai_ao_privado_e_ao_pedido_dele_no_grupo(tmp_path):
     # P445 1 (21/12/2026): a edição do Claude que passou de 10 min chega depois, como a 2ª versão, só o vídeo, no
     # privado do Rafael e, no pedido dele no grupo, em resposta ao pedido.
@@ -2448,7 +2560,7 @@ def test_na_hora_a_ia_escreve_enquanto_o_servidor_edita_e_o_tempo_fica_no_regist
     ordem, escrito = [], threading.Event()
     bot = _com_edicao(monkeypatch, [], [])
 
-    async def gerar(arquivo, nome="", leves=False):
+    async def gerar(arquivo, nome="", leves=False, **_k):
         ordem.append("ia")
         escrito.set()
         return TEXTOS
@@ -2483,7 +2595,7 @@ def test_na_hora_sem_os_textos_escritos_junto_a_ia_e_pedida_de_novo(monkeypatch)
     vezes = []
     bot = _com_edicao(monkeypatch, [], [])
 
-    async def textos_do_video(arquivo, nome="", cupom=""):
+    async def textos_do_video(arquivo, nome="", cupom="", **_k):
         vezes.append(arquivo)
         if len(vezes) == 1:
             # O prazo da pressa acaba no meio: o título, sem o qual o vídeo não vai, ganha mais tempo.
@@ -2557,7 +2669,7 @@ def test_o_video_na_hora_que_nao_vai_larga_o_que_corria_junto(monkeypatch):
             largados.append(video["id"])
             raise
 
-    async def textos_do_video(arquivo, nome="", cupom=""):
+    async def textos_do_video(arquivo, nome="", cupom="", **_k):
         return dict(TEXTOS, violacao=True, motivo="arma")
 
     async def um_pedido():

@@ -957,7 +957,7 @@ def _fonte(monkeypatch, confere=True, violacao=False):
     async def analisar(arquivo, prompt):
         return '{"confere": %s, "motivo": "vestido"}' % ("true" if confere else "false")
 
-    async def textos(arquivo, nome):
+    async def textos(arquivo, nome, **_k):
         return {"violacao": violacao, "motivo": "marca" if violacao else "", "titulo": TITULO,
                 "comentario": "Amei! #achadinhos"}
 
@@ -2188,6 +2188,22 @@ def test_video_do_campeao_vira_rascunho_antes_dos_7_dias(monkeypatch, avisos):
                      robo.PROCESSO_DO_CAMPEAO) == ("de volta", "robô; 1 vendido(s) e 1 vídeo(s) em 7 dias")
 
 
+def test_o_video_fora_do_tempo_da_shopee_video_fica_de_lado(monkeypatch, avisos):
+    # Central de Ajuda do Afiliado, lida em 22/12/2026: o vídeo tem no máximo 1 minuto. O de 59 s passaria com a capa da
+    # edição (1,5 s), e o app cortaria o fim, com a chamada.
+    _fonte(monkeypatch)
+    with open("archive/copo.mp4", "wb") as f:
+        f.write(b"video")
+    inserir("INSERT INTO fila_autorais VALUES (?, ?, ?, ?)", "b2", "archive/copo.mp4",
+            "Copo 🥤\nhttps://s.shopee.com.br/copo", "2026-10-22 10:00:00")
+    monkeypatch.setattr(robo.videos, "duracao", lambda arquivo, timeout=30: 59.0 if "copo" in arquivo else 20.0)
+    robo.db.salvar_config(robo.CHAVE_CONFIG, {**robo.PADRAO, "robo_pausado": True, "fonte": "autorais"})
+    assert robo.rodada(preparar=True, d=AppDeMentira(), agora=momento("2026-10-22 23:59")) == "rascunho salvo"
+    assert [r["motivo"] for r in robo.listar("pulado") if r["id_video"] == "b2"] == [robo.FORA_DO_TEMPO]
+    assert robo.esperando_aprovacao()[0]["id_video"] == "a1"
+    assert robo.passo_do_motivo(robo.FORA_DO_TEMPO) == "tempo do vídeo"
+
+
 def test_o_mesmo_video_nunca_volta_nem_noutro_arquivo(monkeypatch, avisos):
     # P307: o mesmo produto pode voltar, mas o mesmo vídeo nunca. O vídeo que já virou rascunho (aqui, postado com
     # outro id na fonte) fica de lado pela assinatura da imagem, mesmo noutro arquivo, e vai o próximo da fonte.
@@ -2589,7 +2605,7 @@ def test_o_rascunho_guarda_se_a_ia_viu_o_produto_em_uso_e_o_post_entra_na_compar
     _fonte(monkeypatch)
     ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
 
-    async def textos(arquivo, nome):
+    async def textos(arquivo, nome, **_k):
         return {"violacao": False, "motivo": "", "titulo": TITULO, "comentario": "Amei! #achadinhos", "em_uso": False,
                 "rosto": True}
 
@@ -2856,7 +2872,7 @@ def _titulo_vazio_e_depois(monkeypatch, respostas):
     vazia = ("Todos os modelos da cascata falharam → gemini-x: VAZIO (finish_reason=<FinishReason.RECITATION: "
              "'RECITATION'>)")
 
-    async def textos(arquivo, nome):
+    async def textos(arquivo, nome, **_k):
         if respostas.pop(0) is None:
             robo.ps.api_gemini.ULTIMO_ERRO_IA = vazia
             return None
@@ -2882,7 +2898,7 @@ def test_comentario_do_gem_fala_do_cupom_do_video_enquanto_ele_vale(monkeypatch,
     # do cupom do vídeo enquanto ele vale; sem ele valendo, o pedido fica como antes.
     pedidos = []
 
-    async def textos(arquivo, nome="", cupom=""):
+    async def textos(arquivo, nome="", cupom="", **_k):
         pedidos.append(cupom)
         return {"violacao": False, "motivo": "", "titulo": TITULO, "comentario": "Amei! #achadinhos"}
 
@@ -2932,7 +2948,7 @@ def test_bloqueio_do_google_pelo_conteudo_pula_o_video_sem_tentar_de_novo(monkey
     _fonte(monkeypatch)
     chamadas = []
 
-    async def textos(arquivo, nome):
+    async def textos(arquivo, nome, **_k):
         chamadas.append(arquivo)
         robo.ps.api_gemini.ULTIMO_ERRO_IA = ("Todos os modelos da cascata falharam → gemini-x: VAZIO "
                                              "(block_reason=<BlockedReason.PROHIBITED_CONTENT: 'PROHIBITED_CONTENT'>)")
@@ -2952,7 +2968,7 @@ def test_violacao_com_o_titulo_vazio_pula_o_video_na_hora(monkeypatch, avisos):
     _fonte(monkeypatch)
     chamadas = []
 
-    async def textos(arquivo, nome):
+    async def textos(arquivo, nome, **_k):
         chamadas.append(arquivo)
         return {"violacao": True, "motivo": "lingerie em foco", "titulo": "", "comentario": ""}
 
@@ -2969,7 +2985,7 @@ def test_ia_sem_o_json_ou_sem_o_titulo_anota_qual_dos_dois(monkeypatch, avisos):
     _fonte(monkeypatch)
     respostas = [None, {"violacao": False, "motivo": "", "titulo": "", "comentario": ""}]
 
-    async def textos(arquivo, nome):
+    async def textos(arquivo, nome, **_k):
         return respostas.pop(0)
 
     monkeypatch.setattr(robo.assistente, "textos_do_video", textos)
@@ -2985,7 +3001,7 @@ def test_titulo_que_veio_com_as_regras_em_palavras_leves_fica_no_registro(monkey
     from conftest import consultar
     _fonte(monkeypatch)
 
-    async def textos(arquivo, nome):
+    async def textos(arquivo, nome, **_k):
         return {"violacao": False, "motivo": "", "titulo": TITULO, "comentario": "Amei! #achadinhos",
                 "regras_leves": True}
 
@@ -3001,7 +3017,7 @@ def test_video_recusado_pelo_google_chega_no_privado_uma_vez_com_o_que_ele_disse
     _fonte(monkeypatch)
     recusa = {"codigos": ["PROHIBITED_CONTENT"], "categorias": [("HARM_CATEGORY_SEXUALLY_EXPLICIT", "MEDIUM")]}
 
-    async def passou_com_leves(arquivo, nome):
+    async def passou_com_leves(arquivo, nome, **_k):
         robo.assistente.ULTIMA_RECUSA = {**recusa, "leves": "passou"}
         return {"violacao": False, "motivo": "", "titulo": TITULO, "comentario": "Amei! #achadinhos",
                 "regras_leves": True}
@@ -3017,7 +3033,7 @@ def test_video_recusado_pelo_google_chega_no_privado_uma_vez_com_o_que_ele_disse
     inserir("INSERT INTO fila_autorais VALUES (?, ?, ?, ?)", "a2", "archive/vestido.mp4",
             f"Vestido 👗\n{LINK}", "2026-10-22 09:30:00")
 
-    async def recusado(arquivo, nome):
+    async def recusado(arquivo, nome, **_k):
         robo.ps.api_gemini.ULTIMO_ERRO_IA = ("Todos os modelos da cascata falharam → gemini-x: VAZIO "
                                              "(block_reason=<BlockedReason.PROHIBITED_CONTENT: 'PROHIBITED_CONTENT'>)")
         robo.assistente.ULTIMA_RECUSA = {**recusa, "leves": "recusado de novo"}
@@ -3444,7 +3460,7 @@ def test_so_videos_sem_oferta_param_a_rodada_sem_tocar_no_celular(monkeypatch, a
     ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
     resultado = robo.rodada(d=Intocavel(), agora=momento("2026-10-22 23:59"))
     assert resultado == ("os próximos 1 vídeos da fonte são de produtos sem oferta de afiliado ou já postados, ou "
-                         "vídeos já usados")
+                         "vídeos já usados ou fora do tempo da Shopee Vídeo")
     assert robo.estado_do_dia(robo.ler_config(), momento("2026-10-22 23:59"))["repetir"] is True
 
 
@@ -6835,7 +6851,7 @@ def test_video_feito_por_ia_vai_com_o_rotulo_ligado_e_o_rafael_ve(monkeypatch, a
     _fonte(monkeypatch)
     ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
 
-    async def textos(arquivo, nome):
+    async def textos(arquivo, nome, **_k):
         return {"violacao": False, "motivo": "", "feito_por_ia": True, "sinal_ia": "avatar com voz sintética",
                 "titulo": TITULO, "comentario": "Amei!"}
     monkeypatch.setattr(robo.assistente, "textos_do_video", textos)
@@ -6977,7 +6993,7 @@ def test_video_com_voz_de_ia_vai_com_a_chave_desenhada_ligada(monkeypatch, aviso
     _fonte(monkeypatch)
     ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
 
-    async def textos(arquivo, nome):
+    async def textos(arquivo, nome, **_k):
         return {"violacao": False, "motivo": "", "feito_por_ia": True, "sinal_ia": "narração com voz sintética",
                 "titulo": TITULO, "comentario": "Amei!"}
     monkeypatch.setattr(robo.assistente, "textos_do_video", textos)

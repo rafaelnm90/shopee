@@ -368,7 +368,9 @@ def test_relatorio_cifrado_so_abre_com_a_chave_do_registro_privado(monkeypatch, 
     em_uso, narracao = em_uso.split(vendas.TITULO_DA_NARRACAO)
     narracao, rosto = narracao.split(vendas.TITULO_DO_ROSTO)
     assert "# " not in em_uso and "# " not in narracao and "Nenhum post na medição ainda." in narracao
+    rosto, estilo = rosto.split(vendas.TITULO_DO_ESTILO)
     assert "# " not in rosto and "Nenhum post anotado ainda." in rosto
+    assert "# " not in estilo and "Nenhum post com o estilo anotado ainda." in estilo
 
 
 def test_vendas_dos_videos_em_uso_e_parados_contam_os_7_dias_de_cada_post():
@@ -449,6 +451,29 @@ def test_a_comparacao_do_rosto_conta_como_a_do_em_uso_e_nunca_derruba_o_relatori
 
     monkeypatch.setattr(robo_shopee_video, "posts_pelo_rosto", falha)
     assert vendas._parte_do_rosto({}, agora) == f"{vendas.TITULO_DO_ROSTO}\n\nNão entrou: RuntimeError.\n"
+
+
+def test_a_comparacao_dos_estilos_mostra_cada_edicao_e_nunca_derruba_o_relatorio(monkeypatch, capsys):
+    # 22/12/2026 (P449 1): qual edição vende mais entre os vídeos que o Rafael posta.
+    import assistente_shopee_video
+    agora = datetime(2026, 12, 30, 9, 0, tzinfo=fuso_horario)
+    pedidos = {"1": {"data": "2026-12-24", "status": "COMPLETED",
+                     "itens": [{"id": "10", "qtd": 2, "comissao": 3.5, "tipo": vendas.ORIGEM_DO_VIDEO}]}}
+
+    def postados():
+        print("conversa do módulo")
+        return [("2026-12-23", "zoeira", ["10"]), ("2026-12-23", "claude", ["11"]), ("2026-12-24", "zoeira", ["12"])]
+
+    monkeypatch.setattr(assistente_shopee_video, "postados_pelo_estilo", postados)
+    texto = vendas._parte_do_estilo(pedidos, agora)
+    assert "| Zoeira | 2 (0 + 2) | 1 | 2 | R$ 3,50 | R$ 1,75 |" in texto and "| Normal | 0 (0 + 0) |" in texto
+    assert "| a edição do Claude | 1 (0 + 1) | 0 |" in texto and capsys.readouterr().out == ""
+
+    def falha():
+        raise RuntimeError("sem o banco")
+
+    monkeypatch.setattr(assistente_shopee_video, "postados_pelo_estilo", falha)
+    assert vendas._parte_do_estilo({}, agora) == f"{vendas.TITULO_DO_ESTILO}\n\nNão entrou: RuntimeError.\n"
 
 
 def test_vendidos_pelos_videos_contam_so_a_shopee_video_sem_os_cancelados():

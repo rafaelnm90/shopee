@@ -66,6 +66,7 @@ import pedidos_do_canal
 import registro_processos
 import separacao_shopee_video as separacao
 import videos
+import visualizacoes_shopee_video as visualizacoes
 from fuso import fuso_horario
 
 logger = logging.getLogger("ShopeeVideo")
@@ -126,6 +127,9 @@ JA_POSTADO = "vídeo de lado: o produto já foi postado há menos de 7 dias (pel
 # O vídeo que o robô ou o assistente já usou fica de lado, também noutro arquivo (a assinatura da imagem,
 # videos.assinatura_do_video), aqui e no grupo dos amigos (cada vídeo vai a uma pessoa só) (P307).
 MESMO_VIDEO = "vídeo de lado: o mesmo vídeo já foi usado (pelo robô ou pelo assistente)"
+# O vídeo que, com a capa da edição, não cabe no tempo da Shopee Vídeo (videos.TEMPO_NA_SHOPEE_VIDEO): o app corta o que
+# passa de 1 minuto, com a chamada do fim (22/12/2026). DECISOES.md, Shopee Vídeo.
+FORA_DO_TEMPO = "vídeo de lado: fora do tempo da Shopee Vídeo (de 3 segundos a 1 minuto)"
 SEM_TEXTO_DA_IA = "a IA não gerou o texto; o vídeo foi pulado"
 VIOLACAO = "vídeo pulado por possível violação das diretrizes"
 
@@ -139,7 +143,7 @@ Responda SOMENTE com um JSON, sem nada antes ou depois, neste formato:
 "titulo": o Título do Vídeo, com apenas o nome do produto (sem frase de gancho nem texto \
 criativo), seguido de emojis e do máximo possível de hashtags de alta performance e grande \
 volume de busca, escolhidas para a visibilidade e a venda deste produto (ex.: Varal de Chão \
-Dobrável #varal #varaldechao #organizacao #roupas). O total (título + emojis + hashtags) deve \
+Dobrável #varal #varaldechao #organizacao #roupas), nenhuma repetida. O total (título + emojis + hashtags) deve \
 ter obrigatoriamente entre {titulo_min} e {titulo_max} caracteres, preenchendo o espaço ao \
 máximo sem passar do limite.
 {busca_no_titulo}
@@ -195,6 +199,19 @@ BUSCA_NO_TITULO = (
     "sempre: nada de marca, logo, slogan, personagem, time, filme, desenho, artista ou nome de loja (use o termo "
     "genérico, como abaixo).\n")
 
+# O título não contradiz o produto que vai ligado ao vídeo: em 21/12/2026, dois vestidos longos do anúncio foram com
+# "Vestido Midi" e #vestidomidi, e um fatiador de legumes, com "Faca". Quem busca "vestido longo" não acha o vídeo, e o
+# título de outro produto é o Produto Irrelevante das diretrizes (item 2). As palavras continuam as da busca, escolhidas
+# pela IA (P341): o nome do anúncio só serve para ela conferir, e o comprimento da roupa que ainda sai trocado é
+# corrigido aqui (com_o_comprimento_do_anuncio).
+# Decisão do Claude pela P449 1 (22/12/2026), em cima da P341: DECISOES.md, Shopee Vídeo.
+ANUNCIO_NO_TITULO = (
+    "\nO produto que vai ligado ao vídeo é este anúncio da Shopee: \"{anuncio}\". Ele serve só para você conferir: as "
+    "palavras do título continuam as da busca, escolhidas por você, sem copiar o nome do anúncio nem a marca, mas nenhuma "
+    "delas pode contradizer o anúncio no tipo do produto, no comprimento, no tamanho, na quantidade ou no material. Se "
+    "ele diz vestido longo, e você diria midi, ou ele diz fatiador, e você diria faca, vale o que ele diz, também nas "
+    "hashtags.\n")
+
 # Enquanto o cupom do vídeo vale (o frete grátis exclusivo para a compra feita pelo vídeo, sem valor mínimo, que o robô
 # lê uma vez por dia em Meus Cupons), o comentário para colar fala dele, sem prometer mais do que ele diz, como o
 # comentário de depois do post do robô (P313 1); a chamada do vídeo editado também (edicao_video, cupom). Vale para os
@@ -215,6 +232,7 @@ PROCESSO_DO_PRECO_NO_GRUPO = "cupom do vídeo: preço no comentário do grupo do
 # (os do robô e os daqui). Sem a resposta da IA, vai o comentário do Gem, como antes. O título continua o do Gem.
 # Pedido do Rafael (vídeo de 26/11/2026, 20:07): DECISOES.md, Shopee Vídeo.
 PROCESSO_DO_COMENTARIO = "assistente: comentário para colar"
+PROCESSO_DO_TITULO = "título da IA: o produto do anúncio"
 
 
 # --- Quando mandar ---
@@ -331,8 +349,14 @@ def decidir_envio(config, agora=None):
 # assinatura da imagem do vídeo mandado (videos.assinatura_do_video): o mesmo vídeo não volta, nem noutro arquivo
 # (P307). em_uso: se o vídeo mostra o produto em uso ("1") ou parado ("0"), pela IA, no vídeo mandado ao Rafael; vazio
 # sem a resposta dela, nos do grupo dos amigos e nos de antes (marca_do_em_uso, P374 1). rosto: do mesmo jeito, se o
-# rosto de alguém aparece no vídeo ("1") ou não ("0") (marca_do_rosto).
-COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao", "rosto")
+# rosto de alguém aparece no vídeo ("1") ou não ("0") (marca_do_rosto). estilo: a edição com que o vídeo foi ao Rafael,
+# um dos estilos do servidor, EDICAO_DO_CLAUDE ou AS_DUAS_VERSOES, para a comparação das vendas (vendas.texto_do_estilo).
+# capa: a marca da capa dele na grade do Perfil (visualizacoes_shopee_video.marca_do_video), para as visualizações
+# quando o robô voltar a ler a grade.
+COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao", "rosto", "estilo", "capa")
+# A edição do vídeo mandado, além dos estilos do servidor: a do Claude no lugar dela, ou as duas antes do Postei ✅ (não
+# dá para saber qual ele postou).
+EDICAO_DO_CLAUDE, AS_DUAS_VERSOES = "claude", "as_duas"
 
 
 def _criar_tabela(con):
@@ -539,16 +563,25 @@ def linha_da_escolha(escolha):
 
 
 def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura="", em_uso="",
-              narracao="", rosto=""):
+              narracao="", rosto="", estilo="", capa=""):
     # narracao: no vídeo sem fala, a vez dele na medição da voz (P355 1): "voz", "musica" ou "", para a comparação das
     # vendas dos dois (vendas.texto_da_narracao, P443 1).
     momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
     with db.conexao() as con:
         _criar_tabela(con)
         con.execute("INSERT OR REPLACE INTO shopee_video_enviados (id_unico, enviado_em, status, motivo, cobrindo, "
-                    "item, amigo, assinatura, em_uso, narracao, rosto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "item, amigo, assinatura, em_uso, narracao, rosto, estilo, capa) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (id_unico, momento, status, motivo, "1" if cobrindo else "", item, str(amigo or ""),
-                     assinatura or "", em_uso or "", narracao or "", rosto or ""))
+                     assinatura or "", em_uso or "", narracao or "", rosto or "", estilo or "", capa or ""))
+
+
+def anotar_as_duas_versoes(id_unico):
+    """A 2ª versão do vídeo chegou ao Rafael antes do Postei ✅: não dá para saber qual das duas ele posta."""
+    with db.conexao() as con:
+        _criar_tabela(con)
+        con.execute("UPDATE shopee_video_enviados SET estilo = ?, capa = '' WHERE id_unico = ? "
+                    "AND COALESCE(postado_em, '') = ''", (AS_DUAS_VERSOES, id_unico))
 
 
 def fora_da_fonte_do_robo(con):
@@ -624,12 +657,13 @@ def postados_pelo_em_uso():
 
 
 def _postados_pela_coluna(coluna, valores):
-    """[(dia do Postei ✅, valor, [itemId])] dos vídeos do Rafael marcados com um dos dois valores da coluna."""
+    """[(dia do Postei ✅, valor, [itemId])] dos vídeos do Rafael marcados com um dos valores da coluna."""
     with db.conexao() as con:
         _criar_tabela(con)
         return [(linha[0][:10], linha[1], [linha[2]]) for linha in con.execute(
             f"SELECT postado_em, {coluna}, item FROM shopee_video_enviados WHERE status = 'enviado' "
-            f"AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' AND {coluna} IN (?, ?) "
+            f"AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' "
+            f"AND {coluna} IN ({', '.join('?' * len(valores))}) "
             "AND COALESCE(amigo, '') = '' ORDER BY postado_em", valores)]
 
 
@@ -639,6 +673,15 @@ def postados_pelo_rosto():
     aparece com as dos outros (vendas.texto_do_rosto).
     """
     return _postados_pela_coluna("rosto", (COM_ROSTO, SEM_ROSTO))
+
+
+def postados_pelo_estilo():
+    """
+    Como em postados_pelo_em_uso, pela edição com que o vídeo foi ao Rafael (o estilo do servidor, a do Claude ou as duas
+    versões): a comparação das vendas de cada estilo (vendas.texto_do_estilo).
+    """
+    return _postados_pela_coluna("estilo", (edicao_claude.TOM_NORMAL, edicao_claude.TOM_ZOEIRA, edicao_claude.TOM_DINAMICO,
+                                            EDICAO_DO_CLAUDE, AS_DUAS_VERSOES))
 
 
 def postados_pela_narracao():
@@ -990,14 +1033,16 @@ def ler_diretrizes(leves=False):
     return texto
 
 
-def montar_prompt(nome_produto="", leves=False, cupom=""):
+def montar_prompt(nome_produto="", leves=False, cupom="", anuncio=""):
     """
     O pedido do título e do comentário, com o nome e as hashtags do título nas palavras da busca (BUSCA_NO_TITULO,
-    P341). Com o cupom (o cupom do vídeo que vale agora, cupom_do_video), o comentário fala dele (CUPOM_NO_COMENTARIO,
-    P314 1).
+    P341) e batendo com o produto do anúncio (anuncio, o nome dele: ANUNCIO_NO_TITULO). Com o cupom (o cupom do vídeo que
+    vale agora, cupom_do_video), o comentário fala dele (CUPOM_NO_COMENTARIO, P314 1).
     """
     produto = f"Nome do produto, segundo o post (pode ajudar a identificar): {nome_produto}\n\n" if nome_produto else ""
-    return PROMPT.format(titulo_min=TITULO_MIN, titulo_max=TITULO_MAX, produto=produto, busca_no_titulo=BUSCA_NO_TITULO,
+    do_anuncio = ANUNCIO_NO_TITULO.format(anuncio=" ".join(anuncio.split())[:200]) if anuncio else ""
+    return PROMPT.format(titulo_min=TITULO_MIN, titulo_max=TITULO_MAX, produto=produto,
+                         busca_no_titulo=BUSCA_NO_TITULO + do_anuncio,
                          cupom_no_comentario=CUPOM_NO_COMENTARIO.format(cupom=cupom) if cupom else "",
                          diretrizes=ler_diretrizes(leves))
 
@@ -1141,7 +1186,8 @@ def ler_resposta(texto):
             "feito_por_ia": dados.get("feito_por_ia") is True, "sinal_ia": str(dados.get("sinal_ia") or "").strip(),
             "bebida_alcoolica": alcool, "em_uso": em_uso if isinstance(em_uso, bool) else None,
             "rosto": rosto if isinstance(rosto, bool) else None,
-            "titulo": titulo_com_avisos(titulo) if alcool and titulo.strip() else encaixar_titulo(titulo),
+            "titulo": titulo_com_avisos(titulo) if alcool and titulo.strip()
+            else encaixar_titulo(sem_hashtag_repetida(titulo)),
             "comentario": str(dados.get("comentario") or "").strip()}
 
 
@@ -1181,6 +1227,67 @@ def tamanho_no_app(texto):
     return len((texto or "").encode("utf-16-le")) // 2
 
 
+def _sem_acento(texto):
+    return unicodedata.normalize("NFKD", str(texto or "").lower()).encode("ascii", "ignore").decode()
+
+
+def sem_hashtag_repetida(titulo):
+    """O título com cada hashtag uma vez só (a repetida, também com outro acento ou maiúscula, sai), na mesma ordem."""
+    vistas, palavras = set(), []
+    for palavra in str(titulo or "").split():
+        chave = _sem_acento(palavra) if palavra.startswith("#") else ""
+        if chave and chave in vistas:
+            continue
+        vistas.add(chave)
+        palavras.append(palavra)
+    return " ".join(palavras)
+
+
+# O comprimento da roupa: um exclui o outro, e a IA o vê errado no vídeo (a barra fora do quadro). O da manga, do cabo ou
+# da alça não é o da roupa.
+_COMPRIMENTOS = ("longo", "midi", "curto", "mini")
+_ROUPA = re.compile(r"vestid|saia|macac|camisol|chemise|kimono|quimono|casac|cardig")
+_NAO_E_DA_ROUPA = {"manga", "mangas", "cabo", "cano", "alca", "alcas", "barra", "pelo", "pelos", "cabelo"}
+
+
+def _comprimento(palavra):
+    """O comprimento (_COMPRIMENTOS) que a palavra diz, sozinha (Midi, longas) ou no fim da hashtag da roupa; "" sem ele."""
+    limpa = re.sub(r"[^a-z]", "", _sem_acento(palavra))
+    limpa = re.sub(r"(long|curt)[oa]s?$", r"\1o", re.sub(r"(midi|mini)s$", r"\1", limpa))
+    if not palavra.startswith("#"):
+        return limpa if limpa in _COMPRIMENTOS else ""
+    return next((c for c in _COMPRIMENTOS if limpa.endswith(c) and _ROUPA.search(limpa)), "")
+
+
+def _comprimentos_do(texto):
+    """[(posição, o comprimento, a palavra)] da roupa no texto, sem os da manga, do cabo e parecidos."""
+    palavras = str(texto or "").split()
+    return [(i, _comprimento(palavra), palavra) for i, palavra in enumerate(palavras) if _comprimento(palavra)
+            and re.sub(r"[^a-z]", "", _sem_acento(palavras[i - 1] if i else "")) not in _NAO_E_DA_ROUPA]
+
+
+def com_o_comprimento_do_anuncio(titulo, anuncio):
+    """
+    O título da roupa com o comprimento do anúncio (longo, midi, curto ou mini) no lugar de outro que ele não diz, no
+    nome e nas hashtags. O anúncio que não é de roupa, não diz nenhum ou diz mais de um não muda nada.
+    """
+    do_anuncio = {comprimento: re.sub(r"\W", "", palavra) for _i, comprimento, palavra in _comprimentos_do(anuncio)}
+    if len(do_anuncio) != 1 or not _ROUPA.search(_sem_acento(anuncio)):
+        return titulo
+    (certo, no_anuncio), palavras = next(iter(do_anuncio.items())), str(titulo or "").split()
+    for i, comprimento, palavra in _comprimentos_do(titulo):
+        if comprimento == certo:
+            continue
+        if palavra.startswith("#"):
+            # O fim da hashtag (#vestidomidi) vira o do anúncio.
+            palavras[i] = re.sub(r"(?:midis?|minis?|long[oa]s?|curt[oa]s?)$", _sem_acento(no_anuncio), palavra,
+                                 flags=re.IGNORECASE)
+        else:
+            sinais = re.search(r"\W*$", palavra).group()
+            palavras[i] = (no_anuncio.capitalize() if palavra[0].isupper() else no_anuncio.lower()) + sinais
+    return sem_hashtag_repetida(" ".join(palavras))
+
+
 def encaixar_titulo(titulo, limite=TITULO_MAX):
     """O título dentro dos 150 do contador da Shopee: tira palavras do fim, nunca corta uma no meio."""
     titulo = " ".join(titulo.split())
@@ -1200,24 +1307,32 @@ def titulo_com_avisos(titulo):
     return f"{encaixar_titulo(titulo, espaco)} {TEXTO_DOS_AVISOS}".strip()
 
 
-async def gerar_textos(arquivo, nome_produto="", leves=False, cupom=""):
-    return ler_resposta(await api_gemini.analisar_video_gemini(arquivo, montar_prompt(nome_produto, leves, cupom)))
+async def gerar_textos(arquivo, nome_produto="", leves=False, cupom="", anuncio=""):
+    textos = ler_resposta(await api_gemini.analisar_video_gemini(arquivo, montar_prompt(nome_produto, leves, cupom,
+                                                                                       anuncio)))
+    if textos and anuncio:
+        certo = encaixar_titulo(com_o_comprimento_do_anuncio(textos["titulo"], anuncio))
+        if certo != textos["titulo"]:
+            registro_processos.registrar("shopee_video", PROCESSO_DO_TITULO, "comprimento trocado pelo do anúncio", ok=True)
+            textos["titulo"] = certo
+    return textos
 
 
-async def textos_do_video(arquivo, nome_produto="", cupom=""):
+async def textos_do_video(arquivo, nome_produto="", cupom="", anuncio=""):
     """
     O texto da IA para o vídeo. Recusado pelo Google pelo conteúdo do pedido: pede mais uma
     vez com as regras em palavras leves (TROCAS_LEVES), e os textos dizem "regras_leves".
     Título abaixo de TITULO_MIN: pede mais uma vez e fica com o título mais longo; se
     continuar curto, vai assim mesmo, e a mensagem mostra o tamanho para o Rafael completar
     se quiser. Violação na segunda resposta também vale. Com o cupom (o cupom do vídeo que vale agora), o
-    comentário fala dele, em todos os pedidos (P314 1).
+    comentário fala dele, em todos os pedidos (P314 1); com o anuncio (o nome do anúncio do produto), o título bate com
+    ele (ANUNCIO_NO_TITULO).
     Decisões do Rafael (P28 e o título curto): DECISOES.md, Shopee Vídeo.
     """
     global ULTIMA_RECUSA
     api_gemini.ULTIMO_ERRO_IA = None
     ULTIMA_RECUSA, leves = None, False
-    extra = {"cupom": cupom} if cupom else {}
+    extra = {**({"cupom": cupom} if cupom else {}), **({"anuncio": anuncio} if anuncio else {})}
     textos = await gerar_textos(arquivo, nome_produto, **extra)
     if textos is None and recusado_pelo_conteudo():
         logger.info("🔁 [Shopee Vídeo] O Google recusou o pedido pelo conteúdo; pedindo de novo com as "
@@ -1570,11 +1685,13 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
             raise
         # As frases do resultado são fixas (_preparar_e_enviar).
         registro_processos.registrar("shopee_video", "assistente: envio", resultado,
-                                     ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO)
+                                     ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO,
+                                                              FORA_DO_TEMPO)
                                      else resultado in (MANDADO_NO_PRIVADO, ESPERANDO_O_CLAUDE))
         if na_hora and resultado == MANDADO_NO_PRIVADO:
             _anotar_o_tempo(medida)
-        if resultado not in (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO):
+        if resultado not in (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO,
+                             FORA_DO_TEMPO):
             return resultado
         if no_grupo and resultado in SEM_CUSTO:
             # O pedido do Rafael no grupo passa pelo vídeo que fica de lado sem gastar a IA nem a edição sem contar nas
@@ -1601,12 +1718,12 @@ NENHUM_PARA_O_AMIGO = "nenhum dos próximos vídeos deu para mandar ao amigo"
 # (link de vídeo ou sem oferta), o vídeo já usado e o de produto que o Rafael postou nos últimos 7 dias. Sem a regra, os
 # 5 mais novos de link de vídeo deixavam o amigo sem vídeo (26/11, às 21:00). Escolha do Rafael (P318 1): DECISOES.md,
 # Shopee Vídeo.
-SEM_CUSTO = (JA_RECEBIDO, SEM_PRODUTO_NO_LINK, MESMO_VIDEO, JA_POSTADO)
+SEM_CUSTO = (JA_RECEBIDO, SEM_PRODUTO_NO_LINK, MESMO_VIDEO, JA_POSTADO, FORA_DO_TEMPO)
 # Os vídeos que um pedido passa assim, antes de desistir.
 PASSADOS_POR_PEDIDO = 30
 # O que fica de lado pelo próprio vídeo: o próximo vai no lugar, no mesmo pedido. A IA sem resposta para o pedido
 # (o próximo vídeo também ficaria sem o texto, e cada um que passa sai da fonte).
-DE_LADO = (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, VIOLACAO, JA_COM_OUTRO, MESMO_VIDEO)
+DE_LADO = (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, VIOLACAO, JA_COM_OUTRO, MESMO_VIDEO, FORA_DO_TEMPO)
 
 
 async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PADRAO):
@@ -1633,7 +1750,8 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
             raise
         if resultado != JA_RECEBIDO:
             registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, resultado,
-                                         ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, MESMO_VIDEO)
+                                         ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, MESMO_VIDEO,
+                                                                  FORA_DO_TEMPO)
                                          else resultado == MANDADO_AO_AMIGO)
         if resultado == MANDADO_AO_AMIGO:
             _anotar_o_tempo(medida)
@@ -1723,6 +1841,12 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     return motivo
 
 
+def _cabe_no_tempo(arquivo):
+    """Se o vídeo, com os segundos da capa da edição, fica no tempo que a Shopee Vídeo aceita."""
+    import edicao_video
+    return videos.cabe_na_shopee_video(arquivo, edicao_video.SEGUNDOS_DA_FOTO)
+
+
 def _edicao_ligada(fonte):
     import edicao_video
     return edicao_video.vale_para(fonte)
@@ -1738,6 +1862,28 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
     finally:
         for tarefa in correndo:
             tarefa.cancel()
+
+
+def _nome_do_produto(video, produtos):
+    """O nome do produto do vídeo: o do anúncio, ou, sem a oferta, o do post."""
+    return (produtos[0].get("nome") if produtos else "") or video.get("nome") or ""
+
+
+async def _titulo_e_comentario(video, produtos, cupom, agora, com_o_cupom):
+    """
+    No vídeo pedido na hora, o título e, com ele pronto, o comentário para colar (em "curto"), enquanto o servidor edita
+    (P447 1). O vídeo que não vai servir (sem título ou com violação) fica sem o comentário.
+    """
+    textos = await textos_do_video(video["arquivo"], video["nome"], **com_o_cupom)
+    if textos and textos["titulo"] and not textos["violacao"] and not bebida_em_espera(textos):
+        try:
+            com_minimo = cupom_para_o_preco(produtos[0].get("preco") if produtos else 0, agora)
+            textos["curto"] = await comentario_curto(_nome_do_produto(video, produtos), textos["titulo"], cupom,
+                                                     com_minimo)
+        except Exception as e:
+            # O título está pronto: o comentário é pedido de novo no fim, sem perder o que já veio.
+            logger.warning(f"⚠️ [Shopee Vídeo] O comentário pedido junto com a edição não veio: {type(e).__name__}")
+    return textos
 
 
 async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo, amigo, no_grupo, na_hora, medida,
@@ -1772,10 +1918,15 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     if _video_ja_usado(assinatura):
         registrar(video["id"], "mesmo_video", MESMO_VIDEO, agora, amigo=dono)
         return MESMO_VIDEO
+    if not await asyncio.to_thread(_cabe_no_tempo, video["arquivo"]):
+        registrar(video["id"], "fora_do_tempo", FORA_DO_TEMPO, agora, amigo=dono)
+        return FORA_DO_TEMPO
     arquivo = video["arquivo"]
     # O vídeo do Rafael sem fala, na vez da voz, vai com a narração por voz de IA (P355 1); o do amigo, por sorteio
     # (P447 1).
-    vez_da_narracao, com_o_cupom = {}, {"cupom": cupom} if cupom else {}
+    # O título bate com o anúncio que vai ligado ao vídeo (ANUNCIO_NO_TITULO).
+    do_anuncio = {"anuncio": produtos[0]["nome"]} if produtos and produtos[0].get("nome") else {}
+    vez_da_narracao, com_o_cupom = {}, {**({"cupom": cupom} if cupom else {}), **do_anuncio}
     escrevendo = procurando = None
     if pasta and _edicao_ligada(fonte):
         if not produtos:
@@ -1787,7 +1938,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             # A IA escreve o título e o comentário, e o servidor acha os outros anúncios do produto e os nomes deles,
             # enquanto ele edita: de 1 a 2 min a menos em cada pedido na hora (P447 1). No envio do horário, a IA só é
             # gasta com o vídeo editado.
-            escrevendo = asyncio.create_task(textos_do_video(video["arquivo"], video["nome"], **com_o_cupom))
+            escrevendo = asyncio.create_task(_titulo_e_comentario(video, produtos, cupom, agora, com_o_cupom))
             procurando = asyncio.create_task(_links_e_nomes(video, produtos, do_rafael=not amigo))
             correndo += [escrevendo, procurando]
         comeco = time.monotonic()
@@ -1844,11 +1995,11 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     mais, nomes = await (procurando or _links_e_nomes(video, produtos, do_rafael=not amigo))
     # O comentário para colar no padrão do comentário do robô depois do post; sem a resposta da IA, o do Gem (pedido do
     # Rafael, 26/11).
-    nome_do_produto = (produtos[0].get("nome") if produtos else "") or video.get("nome") or ""
+    nome_do_produto = _nome_do_produto(video, produtos)
     # Com o cupom do vídeo com valor e mínimo valendo para o preço do produto, o comentário diz o preço com ele (P338
     # 1); o cupom é o do momento em que o vídeo é preparado, como o de frete grátis (P314 1).
     com_minimo = cupom_para_o_preco(produtos[0].get("preco") if produtos else 0, agora)
-    curto = await comentario_curto(nome_do_produto, textos["titulo"], cupom, com_minimo)
+    curto = textos.pop("curto", "") or await comentario_curto(nome_do_produto, textos["titulo"], cupom, com_minimo)
     if curto:
         textos = dict(textos, comentario=curto)
     anotar_o_comentario(curto, amigo=bool(amigo))
@@ -1954,7 +2105,9 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
                            reply_markup=botoes_da_postagem(envio.get("botoes"), envio["video_id"]))
     registrar(envio["video_id"], "enviado", "", agora, cobrindo=registro.get("cobrindo", False),
               item=registro.get("item", ""), assinatura=registro.get("assinatura", ""),
-              em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""), rosto=registro.get("rosto", ""))
+              em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""), rosto=registro.get("rosto", ""),
+              estilo=EDICAO_DO_CLAUDE if envio.get("do_claude") else envio.get("estilo") or edicao_claude.TOM_NORMAL,
+              capa=await asyncio.to_thread(visualizacoes.marca_do_video, arquivo))
     if envio.get("no_grupo") and envio.get("passos_do_grupo"):
         try:
             await _mandar_ao_amigo(bot, envio["no_grupo"], arquivo, envio["passos_do_grupo"] + aviso,
@@ -1975,6 +2128,7 @@ async def entregar_a_segunda_versao(bot, envio, arquivo, admin_id=None):
     if envio.get("tipo") == espera.DO_RAFAEL:
         await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True,
                              caption=LEGENDA_DA_SEGUNDA_VERSAO_DO_RAFAEL, **await videos.para_o_telegram(arquivo))
+        anotar_as_duas_versoes(envio.get("video_id") or "")
         no_grupo = envio.get("no_grupo")
         if no_grupo:
             try:

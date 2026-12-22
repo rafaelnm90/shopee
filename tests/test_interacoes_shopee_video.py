@@ -10,6 +10,8 @@ import robo_shopee_video as robo
 from conftest import inserir
 from fuso import fuso_horario
 
+REVISAR = it.revisar            # a de verdade: o conftest a troca pela que não muda nada
+
 
 def momento(texto):
     return datetime.strptime(texto, "%Y-%m-%d %H:%M").replace(tzinfo=fuso_horario)
@@ -2085,3 +2087,45 @@ def test_rodada_da_live_vem_depois_do_post_antigo_e_antes_do_feed(monkeypatch):
     assert robo.o_que_fazer(config, agora) == ("live", None)
     it.guardar(it.marca_da_live("Ana", agora), it.TIPO_DA_LIVE, "comentado", agora)
     assert robo.o_que_fazer(config, agora) == ("feed", None)
+
+
+@pytest.mark.parametrize("escrito, revisado, vai", [
+    # Visto em 21/12/2026, num comentário para colar.
+    ("Adeus filme plásticos embolados! Clica no carrinho", "Adeus filmes plásticos embolados! Clica no carrinho", True),
+    ("Esse vale a pena ✨", "Esse vale a pena ✨", False),
+    # A revisão que muda a frase, o preço ou o emoji não vale.
+    ("Corte tudo rapidinho com ela!", "Corte seus legumes em segundos com esta faca!", False),
+    ("Sai a partir de R$ 19,90 com o cupom", "Sai a partir de R$ 19,99 com o cupom", False),
+    ("Esse vale a pena ✨", "Esse vale à pena", False),
+    ("Esse vale a pena ✨", "", False)])
+def test_a_revisao_do_comentario_so_mexe_no_portugues(monkeypatch, escrito, revisado, vai):
+    import api_gemini
+    pedidos = []
+
+    async def ia(pedido):
+        pedidos.append(pedido)
+        return revisado
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", ia)
+    assert asyncio.run(REVISAR(escrito)) == (revisado if vai else escrito)
+    assert len(pedidos) == 1 and pedidos[0].endswith(escrito)
+
+
+def test_o_comentario_do_proprio_video_passa_pela_revisao(monkeypatch):
+    import api_gemini
+    respostas = ["Adeus filme plásticos embolados!", "Adeus filmes plásticos embolados!"]
+
+    async def ia(_pedido):
+        return respostas.pop(0)
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(it, "revisar", REVISAR)
+    assert asyncio.run(it.gerar_proprio("Cortador", "Cortador de filme")) == "Adeus filmes plásticos embolados!"
+    assert respostas == []
+
+
+def test_sem_a_resposta_da_revisao_o_comentario_vai_como_a_ia_escreveu(monkeypatch):
+    import api_gemini
+
+    async def fora(_pedido):
+        raise RuntimeError("sem a IA")
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", fora)
+    assert asyncio.run(REVISAR("Esse vale a pena!")) == "Esse vale a pena!"

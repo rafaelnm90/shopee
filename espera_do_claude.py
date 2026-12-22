@@ -269,7 +269,7 @@ async def _entregar(ident, envio, vez, agora=None):
                                      agora=agora)
         return NAO_SAIU
     # O estilo na legenda é o da edição do servidor: a do Claude tem o dela.
-    levar = dict(envio, estilo="") if como == COM_O_CLAUDE else envio
+    levar = dict(envio, estilo="", do_claude=True) if como == COM_O_CLAUDE else envio
     try:
         await assistente.entregar_o_envio(bot_instance, ADMIN_ID, levar, arquivo, agora=agora)
     except Exception as e:

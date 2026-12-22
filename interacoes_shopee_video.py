@@ -29,6 +29,7 @@ from datetime import datetime, timedelta
 
 import db
 import postador_shopee_video as ps
+import registro_processos
 from fuso import fuso_horario
 
 logger = logging.getLogger(__name__)
@@ -1136,8 +1137,54 @@ async def gerar_mensagem_da_live(imagem, anteriores=()):
     return await _pedir(prompt, TAMANHO_DO_COMENTARIO, imagens=[(imagem, "image/jpeg")])
 
 
-async def gerar_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_com_o_preco="", preco="",
-                        cupom_restrito="", cupom_sem_o_preco="", valores_do_cupom=()):
+# O comentário vai ao vídeo com o nome do Rafael: antes, a IA revisa a ortografia e a concordância dele (em 21/12/2026,
+# um saiu com "Adeus filme plásticos embolados!"). A revisão que muda mais que isso não vale. Decisão do Claude pela P449
+# 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
+PROMPT_DA_REVISAO = (
+    "Revise este comentário curto, em português do Brasil. Corrija só a ortografia, a acentuação e a concordância (ex.: "
+    "\"filme plásticos embolados\" vira \"filmes plásticos embolados\"). Não mude o sentido, não troque palavra certa, "
+    "não acrescente nem tire nada e deixe os emojis como estão. Se já está certo, repita igual. Responda só com o "
+    "comentário, sem aspas:\n{texto}")
+PARECIDO_NA_REVISAO = 0.8
+PROCESSO_DA_REVISAO = "comentário: revisão do português"
+
+
+def _so_o_portugues(antes, depois):
+    """O comentário revisado (depois) quando a revisão só mexeu no português de antes; "" quando não mudou ou mudou mais."""
+    import difflib
+    if not depois or depois == antes or len(depois) > TAMANHO_DO_PROPRIO:
+        return ""
+
+    def dos_sinais(texto):
+        # Os números, os valores e os emojis ficam iguais.
+        return re.findall(r"\d+", texto), [c for c in texto if ord(c) > 0x2190]
+    if (dos_sinais(antes) != dos_sinais(depois) or abs(len(antes.split()) - len(depois.split())) > 1
+            or difflib.SequenceMatcher(None, antes.lower(), depois.lower()).ratio() < PARECIDO_NA_REVISAO):
+        return ""
+    return depois
+
+
+async def revisar(texto):
+    """O comentário com o português revisado pela IA; o mesmo texto, sem a resposta dela ou se ela mudou mais que isso."""
+    import api_gemini
+    try:
+        resposta = await api_gemini.gerar_texto_gemini(PROMPT_DA_REVISAO.format(texto=texto))
+    except Exception:
+        resposta = ""
+    certo = _so_o_portugues(texto, texto_simples(resposta, TAMANHO_DO_PROPRIO) if resposta else "")
+    registro_processos.registrar("shopee_video", PROCESSO_DA_REVISAO, "corrigido" if certo else "sem erro" if resposta
+                                 else "sem a revisão", ok=True if resposta else None)
+    return certo or texto
+
+
+async def gerar_proprio(*args, **kwargs):
+    """O comentário do Rafael no próprio vídeo (_escrever_o_proprio), com o português revisado (revisar)."""
+    texto = await _escrever_o_proprio(*args, **kwargs)
+    return await revisar(texto) if texto else texto
+
+
+async def _escrever_o_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_com_o_preco="", preco="",
+                              cupom_restrito="", cupom_sem_o_preco="", valores_do_cupom=()):
     """
     O comentário do Rafael no próprio vídeo (P148 2): curto, sem hashtag, chamando para comprar,
     diferente dos que já estão no vídeo e dos últimos que o robô escreveu. Volta para a IA

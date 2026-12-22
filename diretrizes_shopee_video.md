@@ -109,6 +109,8 @@ atividade ilegal e risco à segurança das pessoas.
   livres, o mesmo item de outras lojas, que a IA compara com o vídeo (a marca, o modelo, a
   cor, a medida, o sabor, a fragrância e a composição e os itens do kit); o Rafael revisa
   cada rascunho antes de aprovar.
+- O vídeo da fonte só entra se couber de 3 segundos a 1 minuto, já com a capa da edição (Central
+  de Ajuda do Afiliado, lida em 22/12/2026; ela recomenda até 30 segundos).
 - Título e comentário sem nome de marca, com nomes genéricos (regra 7).
 - A IA confere o vídeo e o texto antes. Se achar violação, o robô não posta
   e diz o porquê.
