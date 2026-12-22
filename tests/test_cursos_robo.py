@@ -11,7 +11,7 @@ import zlib
 import pytest
 
 import cursos_robo
-from conftest import consultar
+from conftest import consultar, sem_deploy_no_meio
 
 
 class Feito:
@@ -7028,6 +7028,7 @@ def noite_do_curso(bm, monkeypatch, tmp_path):
     monkeypatch.setattr(cursos_robo, "_madrugada_agora", lambda: True)
     # A madrugada mal começou: cabe qualquer aula da lista de mentira.
     monkeypatch.setattr(cursos_robo, "resto_da_madrugada", lambda config, agora=None: 4 * 60 * 60, raising=False)
+    sem_deploy_no_meio(monkeypatch)
     gravadas, duracoes, casos = [], [], []
     monkeypatch.setattr(cursos_robo, "guardar_o_caso",
                         lambda d, motivo, resultado="não abriu", passo="": casos.append((motivo, resultado)),

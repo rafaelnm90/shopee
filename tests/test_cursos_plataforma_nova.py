@@ -8,6 +8,7 @@ import pytest
 
 import cursos_plataforma_nova as nova
 import cursos_robo
+from conftest import sem_deploy_no_meio
 import registro_processos
 
 ALTO, PE = 267, 2394
@@ -1134,6 +1135,7 @@ def vez_da_plataforma_nova(bm, monkeypatch, tmp_path):
             arquivo.write(b"aula")
         return True, True, "o vídeo parou"
     monkeypatch.setattr(nova, "gravar_a_aula_da_vez", gravar)
+    sem_deploy_no_meio(monkeypatch)
 
     class Celular:
         serial = "celular"
