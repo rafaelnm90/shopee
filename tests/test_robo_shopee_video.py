@@ -2188,6 +2188,22 @@ def test_video_do_campeao_vira_rascunho_antes_dos_7_dias(monkeypatch, avisos):
                      robo.PROCESSO_DO_CAMPEAO) == ("de volta", "robô; 1 vendido(s) e 1 vídeo(s) em 7 dias")
 
 
+def test_o_video_fora_do_tempo_da_shopee_video_fica_de_lado(monkeypatch, avisos):
+    # Central de Ajuda do Afiliado, lida em 22/12/2026: o vídeo tem no máximo 1 minuto. O de 59 s passaria com a capa da
+    # edição (1,5 s), e o app cortaria o fim, com a chamada.
+    _fonte(monkeypatch)
+    with open("archive/copo.mp4", "wb") as f:
+        f.write(b"video")
+    inserir("INSERT INTO fila_autorais VALUES (?, ?, ?, ?)", "b2", "archive/copo.mp4",
+            "Copo 🥤\nhttps://s.shopee.com.br/copo", "2026-10-22 10:00:00")
+    monkeypatch.setattr(robo.videos, "duracao", lambda arquivo, timeout=30: 59.0 if "copo" in arquivo else 20.0)
+    robo.db.salvar_config(robo.CHAVE_CONFIG, {**robo.PADRAO, "robo_pausado": True, "fonte": "autorais"})
+    assert robo.rodada(preparar=True, d=AppDeMentira(), agora=momento("2026-10-22 23:59")) == "rascunho salvo"
+    assert [r["motivo"] for r in robo.listar("pulado") if r["id_video"] == "b2"] == [robo.FORA_DO_TEMPO]
+    assert robo.esperando_aprovacao()[0]["id_video"] == "a1"
+    assert robo.passo_do_motivo(robo.FORA_DO_TEMPO) == "tempo do vídeo"
+
+
 def test_o_mesmo_video_nunca_volta_nem_noutro_arquivo(monkeypatch, avisos):
     # P307: o mesmo produto pode voltar, mas o mesmo vídeo nunca. O vídeo que já virou rascunho (aqui, postado com
     # outro id na fonte) fica de lado pela assinatura da imagem, mesmo noutro arquivo, e vai o próximo da fonte.
@@ -3444,7 +3460,7 @@ def test_so_videos_sem_oferta_param_a_rodada_sem_tocar_no_celular(monkeypatch, a
     ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
     resultado = robo.rodada(d=Intocavel(), agora=momento("2026-10-22 23:59"))
     assert resultado == ("os próximos 1 vídeos da fonte são de produtos sem oferta de afiliado ou já postados, ou "
-                         "vídeos já usados")
+                         "vídeos já usados ou fora do tempo da Shopee Vídeo")
     assert robo.estado_do_dia(robo.ler_config(), momento("2026-10-22 23:59"))["repetir"] is True
 
 

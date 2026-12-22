@@ -127,6 +127,9 @@ JA_POSTADO = "vídeo de lado: o produto já foi postado há menos de 7 dias (pel
 # O vídeo que o robô ou o assistente já usou fica de lado, também noutro arquivo (a assinatura da imagem,
 # videos.assinatura_do_video), aqui e no grupo dos amigos (cada vídeo vai a uma pessoa só) (P307).
 MESMO_VIDEO = "vídeo de lado: o mesmo vídeo já foi usado (pelo robô ou pelo assistente)"
+# O vídeo que, com a capa da edição, não cabe no tempo da Shopee Vídeo (videos.TEMPO_NA_SHOPEE_VIDEO): o app corta o que
+# passa de 1 minuto, com a chamada do fim (22/12/2026). DECISOES.md, Shopee Vídeo.
+FORA_DO_TEMPO = "vídeo de lado: fora do tempo da Shopee Vídeo (de 3 segundos a 1 minuto)"
 SEM_TEXTO_DA_IA = "a IA não gerou o texto; o vídeo foi pulado"
 VIOLACAO = "vídeo pulado por possível violação das diretrizes"
 
@@ -1596,11 +1599,13 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
             raise
         # As frases do resultado são fixas (_preparar_e_enviar).
         registro_processos.registrar("shopee_video", "assistente: envio", resultado,
-                                     ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO)
+                                     ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO,
+                                                              FORA_DO_TEMPO)
                                      else resultado in (MANDADO_NO_PRIVADO, ESPERANDO_O_CLAUDE))
         if na_hora and resultado == MANDADO_NO_PRIVADO:
             _anotar_o_tempo(medida)
-        if resultado not in (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO):
+        if resultado not in (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO,
+                             FORA_DO_TEMPO):
             return resultado
         if no_grupo and resultado in SEM_CUSTO:
             # O pedido do Rafael no grupo passa pelo vídeo que fica de lado sem gastar a IA nem a edição sem contar nas
@@ -1627,12 +1632,12 @@ NENHUM_PARA_O_AMIGO = "nenhum dos próximos vídeos deu para mandar ao amigo"
 # (link de vídeo ou sem oferta), o vídeo já usado e o de produto que o Rafael postou nos últimos 7 dias. Sem a regra, os
 # 5 mais novos de link de vídeo deixavam o amigo sem vídeo (26/11, às 21:00). Escolha do Rafael (P318 1): DECISOES.md,
 # Shopee Vídeo.
-SEM_CUSTO = (JA_RECEBIDO, SEM_PRODUTO_NO_LINK, MESMO_VIDEO, JA_POSTADO)
+SEM_CUSTO = (JA_RECEBIDO, SEM_PRODUTO_NO_LINK, MESMO_VIDEO, JA_POSTADO, FORA_DO_TEMPO)
 # Os vídeos que um pedido passa assim, antes de desistir.
 PASSADOS_POR_PEDIDO = 30
 # O que fica de lado pelo próprio vídeo: o próximo vai no lugar, no mesmo pedido. A IA sem resposta para o pedido
 # (o próximo vídeo também ficaria sem o texto, e cada um que passa sai da fonte).
-DE_LADO = (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, VIOLACAO, JA_COM_OUTRO, MESMO_VIDEO)
+DE_LADO = (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, VIOLACAO, JA_COM_OUTRO, MESMO_VIDEO, FORA_DO_TEMPO)
 
 
 async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PADRAO):
@@ -1659,7 +1664,8 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
             raise
         if resultado != JA_RECEBIDO:
             registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, resultado,
-                                         ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, MESMO_VIDEO)
+                                         ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, MESMO_VIDEO,
+                                                                  FORA_DO_TEMPO)
                                          else resultado == MANDADO_AO_AMIGO)
         if resultado == MANDADO_AO_AMIGO:
             _anotar_o_tempo(medida)
@@ -1749,6 +1755,12 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     return motivo
 
 
+def _cabe_no_tempo(arquivo):
+    """Se o vídeo, com os segundos da capa da edição, fica no tempo que a Shopee Vídeo aceita."""
+    import edicao_video
+    return videos.cabe_na_shopee_video(arquivo, edicao_video.SEGUNDOS_DA_FOTO)
+
+
 def _edicao_ligada(fonte):
     import edicao_video
     return edicao_video.vale_para(fonte)
@@ -1798,6 +1810,9 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     if _video_ja_usado(assinatura):
         registrar(video["id"], "mesmo_video", MESMO_VIDEO, agora, amigo=dono)
         return MESMO_VIDEO
+    if not await asyncio.to_thread(_cabe_no_tempo, video["arquivo"]):
+        registrar(video["id"], "fora_do_tempo", FORA_DO_TEMPO, agora, amigo=dono)
+        return FORA_DO_TEMPO
     arquivo = video["arquivo"]
     # O vídeo do Rafael sem fala, na vez da voz, vai com a narração por voz de IA (P355 1); o do amigo, por sorteio
     # (P447 1).

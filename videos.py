@@ -575,6 +575,18 @@ def duracao(caminho, timeout=30):
         return 0.0
 
 
+# O tempo de um vídeo na Shopee Vídeo: no mínimo 3 segundos e no máximo 1 minuto (Central de Ajuda do Afiliado,
+# "Principais dúvidas sobre Shopee Video", lida em 22/12/2026). DECISOES.md, Shopee Vídeo.
+TEMPO_NA_SHOPEE_VIDEO = (3.0, 60.0)
+
+
+def cabe_na_shopee_video(caminho, a_mais=0.0):
+    """Se o vídeo, com os a_mais segundos que a edição põe, fica no tempo da Shopee Vídeo; o que não dá para medir, passa."""
+    segundos = duracao(caminho)
+    minimo, maximo = TEMPO_NA_SHOPEE_VIDEO
+    return not segundos or minimo <= segundos + a_mais <= maximo
+
+
 # O Telegram só mede e tira a capa do vídeo de até 10 MB: o maior, mandado sem as medidas, aparece quadrado, com 0
 # segundo e sem capa (o clone de 21/12, 10:38). O arquivo um pouco abaixo disso já leva as dele.
 GRANDE_PARA_O_TELEGRAM = 9 * 1024 * 1024

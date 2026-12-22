@@ -843,6 +843,24 @@ def test_o_mesmo_video_nunca_vai_de_novo_nem_noutro_arquivo(monkeypatch):
     assert asv.assinaturas_mandadas() == [garrafa] and robo.video_ja_usado(garrafa)
 
 
+def test_o_video_fora_do_tempo_da_shopee_video_da_lugar_ao_proximo(monkeypatch):
+    # Central de Ajuda do Afiliado, lida em 22/12/2026: de 3 segundos a 1 minuto, já com a capa da edição.
+    conteudos, ias = [], []
+    bot = _com_edicao(monkeypatch, conteudos, ias)
+    tempos = {"longo.mp4": 59.0, "curto.mp4": 1.0, "certo.mp4": 58.5}
+    monkeypatch.setattr(asv.videos, "duracao", lambda arquivo, timeout=30: tempos.get(os.path.basename(arquivo), 0.0))
+    _fila(("certo", LEGENDA, "archive/certo.mp4", "2026-10-02 09:00"),
+          ("curto", LEGENDA, "archive/curto.mp4", "2026-10-02 10:00"),
+          ("longo", LEGENDA, "archive/longo.mp4", "2026-10-02 11:00"))
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
+    assert set(ias) == {"archive/certo.mp4"}                                   # os outros nem chegam à IA
+    for ident in ("longo", "curto"):
+        assert consultar("SELECT status, motivo FROM shopee_video_enviados WHERE id_unico = ?", ident) == (
+            "fora_do_tempo", asv.FORA_DO_TEMPO)
+    assert asv.FORA_DO_TEMPO in asv.SEM_CUSTO and asv.FORA_DO_TEMPO in asv.DE_LADO
+    assert asv.videos.cabe_na_shopee_video("archive/que_nao_da_para_medir.mp4")
+
+
 def test_nenhum_editado_avisa_sem_mandar_nada(monkeypatch):
     conteudos, ias = [], []
     bot = _com_edicao(monkeypatch, conteudos, ias)
