@@ -537,7 +537,104 @@ def test_sem_o_editor_2_o_assistente_manda_com_o_editor_1_e_o_registro_anota(mon
         edicao_video.SO_COM_O_EDITOR_1, "o Editor 2 não saiu: o ffmpeg falhou", 0)
 
 
+def _sem_a_escolha_pelo_valor(monkeypatch):
+    """O caminho de quando nenhum dos próximos tem oferta: vai o mais novo da fonte, um por um."""
+    async def sem_ordem(*_a, **_k):
+        return []
+    monkeypatch.setattr(asv, "na_ordem_do_valor", sem_ordem)
+
+
+def _ofertas_da_fila(monkeypatch, ofertas):
+    """A fila com um vídeo por oferta, do mais novo ao mais velho, e a API com a oferta de cada um. Devolve os links pedidos."""
+    pedidos = []
+
+    async def produtos(link):
+        pedidos.append(link)
+        oferta = ofertas[link.rsplit("/", 1)[-1]]
+        return ([{"nome": f"Produto {oferta['item']}", "imagem": "https://cf.shopee.com.br/g", **oferta}] if oferta
+                else []), link
+
+    monkeypatch.setattr(asv, "produtos_do_link", produtos)
+    monkeypatch.setattr(asv, "_ofertas_vistas", {})
+    _fila(*((nome, LEGENDA.replace("/abc", f"/{nome}"), f"archive/{nome}.mp4", f"2026-10-02 {23 - n:02d}:00")
+            for n, nome in enumerate(ofertas)))
+    return pedidos
+
+
+def test_o_rafael_recebe_primeiro_o_que_paga_e_vende_mais_como_no_robo(monkeypatch):
+    # 22/12/2026, pela P449 1: com o celular só no curso (P448 3), quem posta é o Rafael, e o assistente mandava o mais
+    # novo da fila. Agora vai o que o robô escolheria: o valor por venda vezes o peso dos vendidos, com a nota boa antes.
+    import registro_processos as rp
+    conteudos, ias = [], []
+    bot = _com_edicao(monkeypatch, conteudos, ias)
+    pedidos = _ofertas_da_fila(monkeypatch, {
+        "barato": {"item": "1", "preco": 10.0, "comissao": 5.0, "vendas": 9000, "nota": 4.9},      # R$ 0,50 por venda
+        "sem_nota": {"item": "2", "preco": 100.0, "comissao": 10.0, "vendas": 5000, "nota": 3.9},  # R$ 10, nota baixa
+        "poucos": {"item": "3", "preco": 50.0, "comissao": 8.0, "vendas": 50, "nota": 4.8},        # R$ 4 x 1
+        "video": None,                                                                              # link de vídeo
+        "campeao": {"item": "4", "preco": 30.0, "comissao": 10.0, "vendas": 2000, "nota": 4.7}})   # R$ 3 x 3
+    foram = []
+    for _ in range(4):
+        antes = len(bot.mensagens)
+        assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
+        foram.append(consultar("SELECT item FROM shopee_video_enviados WHERE status = 'enviado' "
+                               "ORDER BY rowid DESC LIMIT 1")[0])
+        passos = str(bot.mensagens[antes:])
+        if len(foram) == 1:
+            assert ("Escolhido entre os próximos 4 vídeos por pagar e vender mais: uns R$ 3,00 por venda, 2.000 "
+                    "vendidos, nota 4,7.") in passos
+    assert foram == ["4", "3", "2", "1"]
+    # A oferta de cada link é pedida uma vez para a escolha (e mais uma no preparo do que vai).
+    assert pedidos.count("https://s.shopee.com.br/video") == 1
+    escolhas = rp.sequencia("shopee_video", asv.PROCESSO_DA_ESCOLHA, "2000-01-01 00:00:00")
+    assert escolhas[0][2:4] == (asv.O_QUE_PAGA_MAIS, "o 5º de 5 olhado(s); 4 com oferta, 1 abaixo do mínimo; vale 3x")
+
+
+def test_quando_nenhum_paga_bem_vai_o_que_paga_mais_e_os_passos_dizem():
+    escolha = {"valor": 1.5, "vendas": 1234, "nota": 4.8, "entre": 6, "pouco": True}
+    assert asv.linha_da_escolha(escolha) == ("💰 Entre os próximos 6 vídeos, nenhum paga bem; este é o que paga mais: uns "
+                                             "R$ 1,50 por venda, 1.234 vendidos, nota 4,8.\n")
+    a_mais = asv.linha_da_escolha(dict(escolha, pouco=False, nota=0, epoca="Natal", mais_vendido=True, cupom=True))
+    assert a_mais.endswith("1.234 vendidos. Também combina com a data que vem aí (Natal) e está entre os mais vendidos da "
+                           "semana e dá para usar o cupom do vídeo.\n")
+    # Sem comparação (o único da fila ou o mais novo por falta de oferta), nenhuma linha.
+    assert asv.linha_da_escolha(None) == asv.linha_da_escolha(dict(escolha, entre=1)) == ""
+
+
+def test_a_escolha_que_demora_nao_segura_o_video(monkeypatch):
+    import registro_processos as rp
+    bot = _com_edicao(monkeypatch, [], [])
+    oferta = {"item": "1", "preco": 30.0, "comissao": 10.0, "vendas": 2000, "nota": 4.7}
+    _ofertas_da_fila(monkeypatch, {"novo": oferta, "velho": dict(oferta, item="2", preco=300.0)})
+    certa = asv._ordenar_pelo_valor
+
+    async def lenta(fonte, agora):
+        await asv.asyncio.sleep(5)
+        return await certa(fonte, agora)
+
+    monkeypatch.setattr(asv, "_ordenar_pelo_valor", lenta)
+    monkeypatch.setattr(asv, "ESPERA_DA_ESCOLHA", 0.01)
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
+    assert consultar("SELECT item FROM shopee_video_enviados WHERE status = 'enviado'") == ("1",)
+    assert rp.sequencia("shopee_video", asv.PROCESSO_DA_ESCOLHA, "2000-01-01 00:00:00")[-1][2:4] == (
+        asv.O_MAIS_NOVO, "a API demorou")
+
+
+def test_o_produto_dos_ultimos_7_dias_so_espera_e_nao_sai_da_fonte(monkeypatch):
+    # Antes, o vídeo de lado por isso saía da fonte do assistente de vez; agora a escolha só passa por ele, e ele pode ir
+    # depois dos 7 dias (P307).
+    bot = _com_edicao(monkeypatch, [], [])
+    oferta = {"preco": 30.0, "comissao": 10.0, "vendas": 2000, "nota": 4.7}
+    _ofertas_da_fila(monkeypatch, {"repetido": dict(oferta, item="22", preco=90.0), "outro": dict(oferta, item="33")})
+    asv.registrar("antes", "enviado", "", item="22")
+    asv.marcar_postado(asv.chave_do_envio("antes"))
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
+    assert consultar("SELECT COUNT(*) FROM shopee_video_enviados WHERE status = 'ja_postado'") == (0,)
+    assert asv.proximo_video()["id"] == "repetido"
+
+
 def test_o_que_nao_sai_editado_fica_de_lado_e_vai_o_proximo_sem_gastar_a_ia(monkeypatch):
+    _sem_a_escolha_pelo_valor(monkeypatch)
     conteudos, ias = [], []
     bot = _com_edicao(monkeypatch, conteudos, ias)
     _fila(("produto", LEGENDA, "archive/produto.mp4", "2026-10-02 09:00"),
@@ -561,6 +658,7 @@ def test_produto_ja_postado_fica_de_lado_e_vai_o_proximo_da_fonte(monkeypatch):
     # Escolha do Rafael (06/11, P167 1): o assistente confere o produto como o robô (P166 1). O já
     # postado (pelo robô ou marcado com Postei ✅) fica de lado, sem gastar a edição nem a IA.
     import robo_shopee_video as robo
+    _sem_a_escolha_pelo_valor(monkeypatch)
     conteudos, ias = [], []
     bot = _com_edicao(monkeypatch, conteudos, ias)
 
@@ -1894,6 +1992,7 @@ def test_pedido_do_amigo_passa_pelos_videos_sem_o_produto_no_link_sem_contar_nas
 def test_pedido_do_rafael_no_grupo_tambem_passa_por_eles_e_o_privado_continua_com_as_5(monkeypatch):
     # P318 1 vale também para o pedido do Rafael pelo botão do grupo; o Enviar 1 Agora e o plano do dia, no privado,
     # continuam contando cada vídeo nas 5 tentativas.
+    _sem_a_escolha_pelo_valor(monkeypatch)
     ias = _cinco_de_link_de_video_e_um_de_produto(monkeypatch)
     rafael = {"id": 42, "mencao": "@rafa_teste", "grupo": -1001, "responder_a": 77}
     assert rodar(asv.preparar_e_enviar(BotDoGrupo(), 42, _as("14:00"), no_grupo=rafael)) == asv.MANDADO_NO_PRIVADO

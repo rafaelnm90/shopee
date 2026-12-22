@@ -3,8 +3,9 @@ Modo assistente da Shopee Vídeo: prepara cada postagem e manda no privado do Ra
 que posta pelo próprio celular. Usado pelo painel_shopee_video (bot_mestre).
 
 Para cada vídeo:
-- o vídeo vem da fonte escolhida no painel (padrão: os Autorais), o mais novo que
-  ainda tem o arquivo e não foi mandado;
+- o vídeo vem da fonte escolhida no painel (padrão: os Autorais), entre os próximos que
+  ainda têm o arquivo e não foram mandados: o de produto que paga e vende mais, como no
+  rascunho do robô (na_ordem_do_valor), ou o mais novo, sem a oferta de nenhum;
 - a IA (Gemini) assiste ao vídeo com o prompt do Gem "Shopee Vídeo" do Rafael,
   adaptado, e com o resumo das diretrizes (diretrizes_shopee_video.md): devolve o
   título (130 a 150 caracteres, sem marca, com as palavras que o comprador busca no nome
@@ -37,6 +38,7 @@ import asyncio
 import contextlib
 import hashlib
 import html
+import itertools
 import json
 import logging
 import os
@@ -375,12 +377,17 @@ def candidatos_nao_usados(fonte):
 
 
 def proximo_video(fonte=FONTE_PADRAO, pular=()):
+    """O vídeo mais novo da fonte que ainda não foi mandado (_proximos_videos); None se não há nenhum."""
+    return next(_proximos_videos(fonte, pular), None)
+
+
+def _proximos_videos(fonte=FONTE_PADRAO, pular=()):
     """
-    {"id", "arquivo", "link", "nome"} do vídeo mais novo da fonte que ainda tem o
-    arquivo e o link e não foi mandado, fora o arquivo que o robô já levou ao Canal
-    Afiliados (o loop); None se não há nenhum. pular: os ids que quem chama já olhou e deixou
-    para outra pessoa (o produto que o amigo já recebeu, amigos_shopee_video) ou passou sem
-    contar nas tentativas (SEM_CUSTO, P318 1).
+    {"id", "arquivo", "link", "nome"} de cada vídeo da fonte que ainda tem o arquivo e o link
+    e não foi mandado, fora o arquivo que o robô já levou ao Canal Afiliados (o loop), do mais
+    novo para o mais velho. pular: os ids que quem chama já olhou e deixou para outra pessoa (o
+    produto que o amigo já recebeu, amigos_shopee_video) ou passou sem contar nas tentativas
+    (SEM_CUSTO, P318 1).
     """
     try:
         candidatos = _candidatos(fonte if fonte in FONTES else FONTE_PADRAO)
@@ -389,13 +396,107 @@ def proximo_video(fonte=FONTE_PADRAO, pular=()):
             mandados = {linha[0] for linha in con.execute("SELECT id_unico FROM shopee_video_enviados")}
     except Exception as e:
         logger.warning(f"⚠️ [Shopee Vídeo] Não deu para ler a fila ({fonte}): {type(e).__name__}")
-        return None
+        return
     for id_unico, arquivo, link, legenda in candidatos:
         if (id_unico in mandados or id_unico in pular or not arquivo or not link or not os.path.exists(arquivo)
                 or arquivo.lower().endswith(EXTENSOES_DE_IMAGEM) or pedidos_do_canal.ja_foi_ao_canal(arquivo)):
             continue
-        return {"id": id_unico, "arquivo": arquivo, "link": link, "nome": legendas.nome_da_legenda(legenda)}
-    return None
+        yield {"id": id_unico, "arquivo": arquivo, "link": link, "nome": legendas.nome_da_legenda(legenda)}
+
+
+# Com o Motorola só no curso (P448 3), quem posta é o Rafael: o vídeo que ele recebe é escolhido como o do rascunho do
+# robô, entre os próximos da fonte, o de produto que paga e vende mais (robo_shopee_video: P194 1, P308 1, P310 1, P324 1
+# e P338 1), no lugar do mais novo. O que paga menos que o mínimo por venda vai depois dos outros, e nunca falta vídeo:
+# sem a oferta de nenhum, ou com a API demorando mais que ESPERA_DA_ESCOLHA, vai o mais novo, como antes. O amigo do
+# grupo dos amigos continua recebendo o próximo da fila. O registro diz a posição e as contagens, nunca o produto.
+# Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
+PROCESSO_DA_ESCOLHA = "assistente: escolha do vídeo"
+O_QUE_PAGA_MAIS, O_MAIS_NOVO = "o de maior valor pelas vendas", "o mais novo"
+CONSULTAS_JUNTAS = 5
+ESPERA_DA_ESCOLHA = 40              # s
+# O link de vídeo, o sem oferta e o de produto postado há menos de 7 dias não servem agora: a escolha passa por eles, até
+# este tanto da fila, para olhar as 10 opções do robô. A oferta de cada link vale por OFERTA_GUARDADA segundos.
+OLHADOS_NA_ESCOLHA = 30
+OFERTA_GUARDADA = 3 * 3600
+_ofertas_vistas = {}
+
+
+async def na_ordem_do_valor(fonte=FONTE_PADRAO, agora=None):
+    """
+    Os próximos vídeos da fonte na ordem em que o Rafael os recebe, o que paga e vende mais primeiro, cada um com a
+    "escolha" (linha_da_escolha); [] com um só ou sem o que comparar: vai o mais novo (proximo_video).
+    """
+    try:
+        return await asyncio.wait_for(_ordenar_pelo_valor(fonte, agora), ESPERA_DA_ESCOLHA)
+    except Exception as e:
+        porque = "a API demorou" if isinstance(e, asyncio.TimeoutError) else f"erro ({type(e).__name__})"
+        registro_processos.registrar("shopee_video", PROCESSO_DA_ESCOLHA, O_MAIS_NOVO, porque, ok=False)
+        return []
+
+
+async def _oferta_do_link(link, vez):
+    """A oferta do produto do link (produtos_do_link), ou None sem ela; a já vista vale por OFERTA_GUARDADA."""
+    vista = _ofertas_vistas.get(link)
+    if vista and time.monotonic() - vista[0] < OFERTA_GUARDADA:
+        return vista[1]
+    async with vez:
+        produtos, _destino = await produtos_do_link(link)
+    for velho in [outro for outro, (quando, _o) in _ofertas_vistas.items()
+                  if time.monotonic() - quando >= OFERTA_GUARDADA]:
+        _ofertas_vistas.pop(velho, None)
+    _ofertas_vistas[link] = (time.monotonic(), produtos[0] if produtos else None)
+    return _ofertas_vistas[link][1]
+
+
+async def _ordenar_pelo_valor(fonte, agora):
+    import robo_shopee_video as robo
+    fila = list(itertools.islice(_proximos_videos(fonte), OLHADOS_NA_ESCOLHA))
+    if len(fila) < 2:
+        return []
+    presos = await asyncio.to_thread(produtos_ja_postados, agora)
+    vez, opcoes, olhados = asyncio.Semaphore(CONSULTAS_JUNTAS), [], 0
+    while olhados < len(fila) and len(opcoes) < robo.VIDEOS_NA_ESCOLHA:
+        parte = fila[olhados:olhados + robo.VIDEOS_NA_ESCOLHA]
+        ofertas = await asyncio.gather(*(_oferta_do_link(video["link"], vez) for video in parte),
+                                       return_exceptions=True)
+        opcoes += [robo.para_a_escolha(video, produto, posicao)
+                   for posicao, (video, produto) in enumerate(zip(parte, ofertas), olhados + 1)
+                   if isinstance(produto, dict) and str(produto.get("item") or "") not in presos]
+        olhados += len(parte)
+    opcoes = opcoes[:robo.VIDEOS_NA_ESCOLHA]
+    if not opcoes:
+        registro_processos.registrar("shopee_video", PROCESSO_DA_ESCOLHA, O_MAIS_NOVO,
+                                     f"nenhum dos {olhados} com oferta e fora dos 7 dias", ok=None)
+        return []
+    pagam, _epoca = await asyncio.to_thread(
+        robo.com_os_bonus, [opcao for opcao in opcoes if opcao["valor"] >= robo.MINIMO_POR_VENDA], agora)
+    ordem = robo.na_ordem_da_escolha(pagam) + robo.na_ordem_da_escolha(
+        [opcao for opcao in opcoes if opcao["valor"] < robo.MINIMO_POR_VENDA])
+    primeiro = ordem[0]
+    registro_processos.registrar(
+        "shopee_video", PROCESSO_DA_ESCOLHA, O_QUE_PAGA_MAIS,
+        f"o {primeiro['posicao']}º de {olhados} olhado(s); {len(opcoes)} com oferta, {len(opcoes) - len(pagam)} abaixo "
+        f"do mínimo; vale {robo.peso_dos_vendidos(primeiro['vendas'])}x"
+        + ("" if primeiro["nota"] >= robo.NOTA_DA_ESCOLHA else ", sem nota boa"), ok=True)
+    return [dict(opcao["video"], escolha=dict(
+        {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "cupom")},
+        entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA)) for opcao in ordem]
+
+
+def linha_da_escolha(escolha):
+    """A linha dos passos que diz por que este vídeo veio antes dos outros; "" no que veio só por ser o mais novo."""
+    if not escolha or (escolha.get("entre") or 0) < 2:
+        return ""
+    vendas = f"{int(escolha.get('vendas') or 0):,}".replace(",", ".")
+    nota = f", nota {escolha['nota']:.1f}".replace(".", ",") if escolha.get("nota") else ""
+    motivo = ("Entre os próximos {entre} vídeos, nenhum paga bem; este é o que paga mais" if escolha.get("pouco")
+              else "Escolhido entre os próximos {entre} vídeos por pagar e vender mais").format(entre=escolha["entre"])
+    a_mais = [f"combina com a data que vem aí ({escolha['epoca']})" if escolha.get("epoca") else "",
+              "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else "",
+              "dá para usar o cupom do vídeo" if escolha.get("cupom") else ""]
+    a_mais = " e ".join(frase for frase in a_mais if frase)
+    return (f"💰 {motivo}: uns {_reais(escolha.get('valor') or 0)} por venda, {vendas} vendidos{nota}."
+            + (f" Também {a_mais}." if a_mais else "") + "\n")
 
 
 def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura="", em_uso="",
@@ -1247,7 +1348,8 @@ LEMBRETE_DA_REUTILIZACAO = ("🔒 <b>Na última tela, antes de Postar,</b> desli
                             "(a 1ª chave).\n")
 
 
-def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=None, amigo="", mais=(), narrado=False):
+def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=None, amigo="", mais=(), narrado=False,
+                    escolha=None):
     """
     A mensagem do privado, em passos na ordem de fazer, com título e comentário para
     copiar com um toque: salvar o vídeo, favoritar o produto, postar, comentar e tocar em
@@ -1262,7 +1364,7 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
     música da Shopee (P48). Com narrado=True (o vídeo vai com a narração por voz de IA, P355 1), o passo de postar
     lembra de ligar o Rótulo de conteúdo gerado por IA na tela final: a voz é sintética (P8). Toda mensagem, também a
     do grupo dos amigos, lembra de desligar a Permitir a reutilização na tela final (P409 1). Os botões que vão embaixo
-    são os de botoes_da_postagem.
+    são os de botoes_da_postagem. escolha: por que este vídeo veio antes dos outros (linha_da_escolha), só no privado.
     Decisão do Rafael: DECISOES.md, Shopee Vídeo.
     """
     mais = list(mais or ())
@@ -1303,7 +1405,7 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
                  "que falta para fechar o dia." if cobrindo else ""))
     return (
         (f"🎬 {amigo}, a sua postagem para a Shopee Vídeo está pronta\n" if amigo
-         else "🎬 <b>Postagem pronta para a Shopee Vídeo</b>\n")
+         else "🎬 <b>Postagem pronta para a Shopee Vídeo</b>\n" + linha_da_escolha(escolha))
         + "Siga na ordem: abrir o link no meio da postagem faz a Shopee perder o que você já fez. Os botões embaixo "
         "abrem o produto e copiam cada texto com um toque.\n\n"
         "1️⃣ <b>Salve o vídeo</b> acima na galeria.\n\n"
@@ -1410,8 +1512,9 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
     """
     na_hora = na_hora or bool(no_grupo)
     pular, tentativas, medida = set(), 0, {"comeco": time.monotonic(), "videos": 0}
+    ordem = await na_ordem_do_valor(fonte, agora)
     while tentativas < VIDEOS_POR_ENVIO and len(pular) < PASSADOS_POR_PEDIDO:
-        video = proximo_video(fonte, pular)
+        video = ordem.pop(0) if ordem else proximo_video(fonte, pular)
         if not video:
             registro_processos.registrar("shopee_video", "assistente: envio", "sem vídeo na fonte", ok=False)
             return f"{SEM_VIDEO_NO_ENVIO}{FONTES.get(fonte, fonte)} para mandar (a fila está vazia ou sem arquivos)"
@@ -1739,7 +1842,8 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         registrar(video["id"], "enviado", "", agora, item=item, amigo=dono, assinatura=assinatura)
         return MANDADO_AO_AMIGO
     passos = montar_mensagem(textos, produtos, link, mudo, cobrindo, nomes,
-                             mais=await com_os_links(mais, api_shopee.ETIQUETA_SHOPEE_VIDEO), narrado=narrado)
+                             mais=await com_os_links(mais, api_shopee.ETIQUETA_SHOPEE_VIDEO), narrado=narrado,
+                             escolha=video.get("escolha"))
     passos_do_grupo, botoes_do_grupo = "", {}
     if no_grupo:
         # O pedido do Rafael no grupo dos amigos: o mesmo vídeo vai ao grupo, em resposta ao pedido, com os passos sem
