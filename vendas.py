@@ -47,6 +47,7 @@ NOMES_DOS_CANAIS = {
     "isca-canalafiliados": "Isca de cupons do Canal Afiliados",
     "isca-viral": "Isca de cupons do Viral",
     "isca-grupopublico": "Isca de cupons do Grupo Público",
+    "isca-whatsapp": "Cupons no WhatsApp do Rafael (véspera das datas duplas)",
     "chance-canalafiliados": "Segunda chance no Canal Afiliados (o produto do pedido não pago, no post da isca)",
     "chance-viral": "Segunda chance no Viral (o produto do pedido não pago, no post da isca)",
     "chance-grupopublico": "Segunda chance no Grupo Público (o produto do pedido não pago, no post da isca)",

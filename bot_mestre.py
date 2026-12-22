@@ -3253,6 +3253,43 @@ async def avisos_da_data_dupla(agora=None):
             CHAVE_DOS_AVISOS_DA_DATA_DUPLA, {})
 
 
+CHAVE_DO_TEXTO_DO_WHATSAPP = "texto_da_vespera_no_whatsapp"
+PROCESSO_DO_TEXTO_DO_WHATSAPP = "data dupla: texto para o WhatsApp"
+
+
+async def texto_da_vespera_para_o_whatsapp(agora=None):
+    """
+    Na véspera de cada data dupla, logo depois do aviso dos canais, o Rafael recebe no privado um texto curto com o link
+    dos cupons, pronto para colar no status do WhatsApp dele e nos grupos em que já está (rotinas.TEXTO_DO_WHATSAPP), com
+    o botão de copiar. Uma vez por data; o que não saiu tenta de novo na chamada seguinte.
+    """
+    agora = agora or datetime.now(fuso_horario)
+    data, dia = rotinas.data_dupla(agora.date() + timedelta(days=1)), agora.strftime("%Y-%m-%d")
+    if not data or (db.ler_config(CHAVE_DO_TEXTO_DO_WHATSAPP, {}) or {}).get("dia") == dia:
+        return
+    link = next((guardado for guardado in map(link_da_isca, rotinas.LUGAR_DA_ISCA) if guardado), "")
+    if not link:
+        registro_processos.registrar("bot_mestre", PROCESSO_DO_TEXTO_DO_WHATSAPP, "não saiu (sem o link dos cupons)")
+        return
+    convertido = await api_shopee.converter_link_shopee(
+        link, [api_shopee.ETIQUETA_ISCA, rotinas.ETIQUETA_DO_WHATSAPP, rotinas.ETIQUETA_DA_DATA_DUPLA])
+    if not convertido or convertido == link:
+        registro_processos.registrar("bot_mestre", PROCESSO_DO_TEXTO_DO_WHATSAPP,
+                                     "não saiu (o link dos cupons não converteu)", ok=False)
+        return
+    texto = rotinas.TEXTO_DO_WHATSAPP.format(data=data, link=convertido)
+    await bot.send_message(
+        ADMIN_ID, f"📲 <b>Amanhã é {data} na Shopee.</b> Se quiser vender também fora do Telegram, cole este texto no "
+        "status do seu WhatsApp e nos grupos em que você já está (família, condomínio, academia):\n\n"
+        f"<code>{html_escape(texto)}</code>\n\nQuem tocar no link e comprar em até 7 dias dá comissão a você. A compra "
+        "de quem mora com você ou usa a mesma internet a Shopee costuma cancelar.",
+        parse_mode="HTML", disable_web_page_preview=True,
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text="📋 Copiar o texto", copy_text=types.CopyTextButton(text=texto))]]))
+    db.salvar_config(CHAVE_DO_TEXTO_DO_WHATSAPP, {"dia": dia})
+    registro_processos.registrar("bot_mestre", PROCESSO_DO_TEXTO_DO_WHATSAPP, "enviado", ok=True)
+
+
 def vezes_de_hoje(tipo):
     """Quantas vezes a rotina saiu hoje (o histórico do dia em config_rotina)."""
     historico = ler_config_rotina().get("historico_diario", {})
@@ -19176,6 +19213,11 @@ async def main():
                       coalesce=True)
     scheduler.add_job(avisos_da_data_dupla, 'date', run_date=datetime.now(fuso_horario) + timedelta(minutes=1),
                       id='data_dupla_atrasada', replace_existing=True, misfire_grace_time=None)
+    # Na véspera, o texto pronto para o WhatsApp do Rafael, no privado, logo depois dos avisos dos canais.
+    scheduler.add_job(texto_da_vespera_para_o_whatsapp, 'cron', minute='5,35', timezone=FUSO_STR,
+                      hour=f"{rotinas.HORA_DO_AVISO_DA_VESPERA}-{rotinas.HORA_DO_AVISO_DA_VESPERA + ultima_hora}",
+                      id='data_dupla_whatsapp', replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA,
+                      coalesce=True)
     
     # Aviso diário da Pausa Programada (09:00)
     scheduler.add_job(verificar_pausa_diaria, 'cron', hour=9, minute=0, timezone=FUSO_STR)
