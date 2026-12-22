@@ -191,6 +191,19 @@ def sem_a_oferta_de_outro_teste(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def sem_a_revisao_do_comentario(monkeypatch):
+    """
+    O comentário escrito pela IA de mentira vai como veio: a revisão do português (interacoes.revisar) é mais um pedido
+    à IA, que os testes que contam os pedidos não esperam. Os da revisão chamam a de verdade.
+    """
+    import interacoes_shopee_video
+
+    async def como_veio(texto):
+        return texto
+    monkeypatch.setattr(interacoes_shopee_video, "revisar", como_veio)
+
+
+@pytest.fixture(autouse=True)
 def curso_so_de_madrugada(monkeypatch):
     """
     Os testes valem para o jeito de sempre do curso, só de madrugada e com o robô no Horário dele; o curso o dia todo

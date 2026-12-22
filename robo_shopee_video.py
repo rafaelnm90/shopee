@@ -5901,7 +5901,9 @@ def _textos_da_ia(video, nomes=None):
         for vez in range(TENTATIVAS_DO_TITULO):
             ps.api_gemini.ULTIMO_ERRO_IA, assistente.ULTIMA_RECUSA = None, None
             textos = asyncio.run(assistente.textos_do_video(video["arquivo"], video.get("nome") or "",
-                                                            **({"cupom": cupom} if cupom else {})))
+                                                            **({"cupom": cupom} if cupom else {}),
+                                                            **({"anuncio": nomes[0]} if len(nomes or []) == 1
+                                                               and nomes[0] else {})))
             recusa = assistente.ULTIMA_RECUSA or recusa
             if textos and textos.get("violacao"):
                 # A IA viu violação das diretrizes, e o título costuma vir vazio: quem chama pula o

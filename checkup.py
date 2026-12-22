@@ -535,6 +535,7 @@ SEM_META = {
     ("shopee_video", "vitrine do afiliado"),
     ("shopee_video", "assistente: envio"), ("shopee_video", "assistente: links a mais"),
     ("shopee_video", "assistente: escolha do vídeo"), ("shopee_video", "assistente: horários do dia"),
+    ("shopee_video", "comentário: revisão do português"),
     ("shopee_video", "assistente: comentário para colar"), ("shopee_video", PROCESSO_DO_TEMPO_SV),
     ("shopee_video", "grupo dos amigos: "),
     ("shopee_video", "canal afiliados: "),
