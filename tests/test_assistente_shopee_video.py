@@ -2288,7 +2288,10 @@ def test_na_hora_sem_os_textos_escritos_junto_a_ia_e_pedida_de_novo(monkeypatch)
     async def textos_do_video(arquivo, nome="", cupom=""):
         vezes.append(arquivo)
         if len(vezes) == 1:
+            # O prazo da pressa acaba no meio: o título, sem o qual o vídeo não vai, ganha mais tempo.
+            asv.api_gemini._pressa.get().fim = 0
             raise RuntimeError("sem resposta")
+        assert asv.api_gemini._pressa.get().resta() > 60
         return TEXTOS
 
     monkeypatch.setattr(asv, "textos_do_video", textos_do_video)
@@ -2300,6 +2303,74 @@ def test_na_hora_sem_os_textos_escritos_junto_a_ia_e_pedida_de_novo(monkeypatch)
     _fila(("outro", LEGENDA.replace("/abc", "/ghi"), "archive/outro.mp4", "2026-10-03 10:00"))
     assert rodar(asv.preparar_e_enviar(bot, 42, na_hora=True)).startswith(asv.SEM_VIDEO_NO_ENVIO)
     assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = 'outro'") == ("sem_edicao",)
+
+
+def test_na_hora_os_links_vao_junto_com_a_edicao_e_a_ia_com_pressa(monkeypatch):
+    # P447 1, "vídeos rápidos": no pedido na hora, os outros anúncios e os nomes são procurados enquanto o servidor edita,
+    # e cada pergunta à IA tem menos tempo (22/12: um modelo lento do Google segurava cada uma por até 4 min). No envio do
+    # horário, que pode esperar, nada muda.
+    import threading
+
+    import edicao_video
+    pressas, achado = [], threading.Event()
+    bot = _com_edicao(monkeypatch, [], [])
+
+    async def links_a_mais(video, produtos, do_rafael=True):
+        pressas.append(("links", asv.api_gemini._pressa.get() is not None))
+        achado.set()
+        return []
+
+    async def nomes_no_video(nomes):
+        return {"Garrafa": "Garrafa térmica 🥤"}
+
+    def editar_para_postar(video, foto, destino, produto="", avisos=False, **_opcoes):
+        pressas.append(("edição", asv.api_gemini._pressa.get() is not None))
+        pressas.append("junto" if achado.wait(1.5) else "sozinha")
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"editado")
+        return "", edicao_video.COM_LEGENDAS, ""
+
+    monkeypatch.setattr(asv, "links_a_mais", links_a_mais)
+    monkeypatch.setattr(asv, "nomes_no_video", nomes_no_video)
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar_para_postar)
+    _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"),
+          ("velho", LEGENDA.replace("/abc", "/def"), "archive/velho.mp4", "2026-10-01 10:00"))
+    assert rodar(asv.preparar_e_enviar(bot, 42, na_hora=True)) == asv.MANDADO_NO_PRIVADO
+    assert ("links", True) in pressas and ("edição", True) in pressas and pressas[-1] == "junto"
+    assert "Garrafa térmica" in bot.mensagens[-1][1]
+    detalhe, = consultar("SELECT detalhe FROM registro_processos WHERE processo = ?", asv.PROCESSO_DO_TEMPO)
+    assert detalhe.endswith("0 pedido(s) à IA, 0 s somados, o mais lento em 0 s)")
+    pressas.clear()
+    achado.clear()
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == asv.MANDADO_NO_PRIVADO
+    assert pressas == [("edição", False), "sozinha", ("links", False)]
+
+
+def test_o_video_na_hora_que_nao_vai_larga_o_que_corria_junto(monkeypatch):
+    # A edição que não sai, a violação e o vídeo sem texto não deixam a procura dos links correndo à toa.
+    import asyncio
+    largados = []
+    bot = _com_edicao(monkeypatch, [], [])
+
+    async def links_a_mais(video, produtos, do_rafael=True):
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            largados.append(video["id"])
+            raise
+
+    async def textos_do_video(arquivo, nome="", cupom=""):
+        return dict(TEXTOS, violacao=True, motivo="arma")
+
+    async def um_pedido():
+        resultado = await asv.preparar_e_enviar(bot, 42, na_hora=True)
+        await asyncio.sleep(0)
+        return resultado
+
+    monkeypatch.setattr(asv, "links_a_mais", links_a_mais)
+    monkeypatch.setattr(asv, "textos_do_video", textos_do_video)
+    _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"))
+    assert rodar(um_pedido()) == asv.VIOLACAO and largados == ["novo"]
 
 
 def test_sem_os_estilos_ligados_o_video_na_hora_vai_com_a_edicao_normal(monkeypatch):

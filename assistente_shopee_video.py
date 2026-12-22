@@ -34,6 +34,7 @@ O robô nunca posta, curte nem comenta na Shopee (diretriz 9.1.1).
 Decisão do Rafael: DECISOES.md, Shopee Vídeo.
 """
 import asyncio
+import contextlib
 import hashlib
 import html
 import json
@@ -1295,8 +1296,28 @@ def _anotar_o_tempo(medida):
     total = round(time.monotonic() - medida["comeco"])
     registro_processos.registrar(
         "shopee_video", PROCESSO_DO_TEMPO, NO_TEMPO if total <= TEMPO_DO_VIDEO_NA_HORA else DEMOROU,
-        f"{total} s ao todo ({round(medida.get('edicao', 0))} s da edição, {medida.get('videos', 1)} vídeo(s) olhado(s))",
+        f"{total} s ao todo ({round(medida.get('edicao', 0))} s da edição, {medida.get('videos', 1)} vídeo(s) olhado(s)"
+        + (f"; {medida['ia'].resumo()}" if medida.get("ia") else "") + ")",
         ok=total <= TEMPO_DO_VIDEO_NA_HORA)
+
+
+@contextlib.contextmanager
+def _pressa(na_hora, medida):
+    """
+    No vídeo pedido na hora, os pedidos à IA vão com pressa (P447 1: api_gemini.com_pressa), e medida recebe a conta
+    deles; no do horário, que pode esperar, nada muda.
+    """
+    if not na_hora:
+        yield
+        return
+    with api_gemini.com_pressa() as medida["ia"]:
+        yield
+
+
+async def _links_e_nomes(video, produtos, do_rafael):
+    """(anúncios, nomes): o mesmo produto em outras lojas (links_a_mais) e o nome de cada um no vídeo (P265 1)."""
+    mais = await links_a_mais(video, produtos, do_rafael=do_rafael)
+    return mais, (await nomes_no_video([p["nome"] for p in produtos + mais]) if produtos else {})
 
 
 async def _o_que_a_ia_escreveu(tarefa):
@@ -1330,7 +1351,7 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
             return f"{SEM_VIDEO_NO_ENVIO}{FONTES.get(fonte, fonte)} para mandar (a fila está vazia ou sem arquivos)"
         medida["videos"] += 1
         try:
-            with tempfile.TemporaryDirectory() as pasta:
+            with tempfile.TemporaryDirectory() as pasta, _pressa(na_hora, medida):
                 resultado = await _preparar_e_enviar(bot, admin_id, video, agora, fonte, pasta, cobrindo,
                                                      no_grupo=no_grupo, na_hora=na_hora, medida=medida)
         except Exception as e:
@@ -1395,7 +1416,7 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
             return SEM_VIDEO_PARA_O_AMIGO
         medida["videos"] += 1
         try:
-            with tempfile.TemporaryDirectory() as pasta:
+            with tempfile.TemporaryDirectory() as pasta, _pressa(True, medida):
                 resultado = await _preparar_e_enviar(bot, admin_id, video, agora, fonte, pasta, amigo=amigo,
                                                      medida=medida)
         except Exception as e:
@@ -1501,11 +1522,23 @@ def _edicao_ligada(fonte):
 
 async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pasta=None, cobrindo=False, amigo=None,
                              no_grupo=None, na_hora=False, medida=None):
+    """_preparar_o_video, que larga no fim o que ficou correndo junto com a edição de um vídeo que não foi."""
+    correndo = []
+    try:
+        return await _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo, amigo, no_grupo, na_hora,
+                                       medida, correndo)
+    finally:
+        for tarefa in correndo:
+            tarefa.cancel()
+
+
+async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo, amigo, no_grupo, na_hora, medida,
+                            correndo):
     """
     Prepara o vídeo e manda no privado do Rafael (admin_id) ou, com amigo (preparar_para_o_amigo), no grupo dos
     amigos. Com no_grupo (o pedido do Rafael no grupo), vai ao privado e o mesmo vídeo ao grupo. O do amigo e o pedido
     na hora (na_hora) vão com a edição do servidor num estilo sorteado, sem esperar o Claude (P447 1); medida recebe em
-    "edicao" os segundos dela. Devolve a frase fixa do que aconteceu.
+    "edicao" os segundos dela, e correndo, as tarefas que vão junto com ela. Devolve a frase fixa do que aconteceu.
     """
     from aiogram.types import FSInputFile
 
@@ -1533,7 +1566,8 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
     arquivo = video["arquivo"]
     # O vídeo do Rafael sem fala, na vez da voz, vai com a narração por voz de IA (P355 1); o do amigo, por sorteio
     # (P447 1).
-    vez_da_narracao, escrevendo, com_o_cupom = {}, None, {"cupom": cupom} if cupom else {}
+    vez_da_narracao, com_o_cupom = {}, {"cupom": cupom} if cupom else {}
+    escrevendo = procurando = None
     if pasta and _edicao_ligada(fonte):
         if not produtos:
             registrar(video["id"], "sem_edicao", SEM_PRODUTO_NO_LINK, agora, amigo=dono)
@@ -1541,29 +1575,28 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
         arquivo = os.path.join(pasta, os.path.basename(video["arquivo"]))
         estilo = _estilo_da_vez((amigo or no_grupo or {}).get("tom") or "") if amigo or na_hora else ""
         if amigo or na_hora:
-            # A IA escreve o título e o comentário enquanto o servidor edita: de 1 a 2 min a menos em cada pedido na
-            # hora (P447 1). No envio do horário, ela só é gasta com o vídeo editado.
+            # A IA escreve o título e o comentário, e o servidor acha os outros anúncios do produto e os nomes deles,
+            # enquanto ele edita: de 1 a 2 min a menos em cada pedido na hora (P447 1). No envio do horário, a IA só é
+            # gasta com o vídeo editado.
             escrevendo = asyncio.create_task(textos_do_video(video["arquivo"], video["nome"], **com_o_cupom))
+            procurando = asyncio.create_task(_links_e_nomes(video, produtos, do_rafael=not amigo))
+            correndo += [escrevendo, procurando]
         comeco = time.monotonic()
-        try:
-            motivo = await asyncio.to_thread(_editar, video, produtos, arquivo, False, cupom, not amigo,
-                                             vez_da_narracao, **({"estilo": estilo} if estilo else {}),
-                                             **({"do_amigo": True} if amigo else {}))
-        except BaseException:
-            if escrevendo:
-                escrevendo.cancel()
-            raise
+        motivo = await asyncio.to_thread(_editar, video, produtos, arquivo, False, cupom, not amigo, vez_da_narracao,
+                                         **({"estilo": estilo} if estilo else {}),
+                                         **({"do_amigo": True} if amigo else {}))
         if medida is not None:
             medida["edicao"] = time.monotonic() - comeco
         if motivo:
-            if escrevendo:
-                escrevendo.cancel()
             registrar(video["id"], "sem_edicao", motivo, agora, amigo=dono)
             return SEM_EDICAO
     # Sem a resposta de quem escreveu junto com a edição, a IA é pedida de novo, sozinha: a recusa pelo conteúdo só é
     # reconhecida sem outra pergunta à IA ao mesmo tempo (api_gemini.ULTIMO_ERRO_IA é um só).
-    textos = (await _o_que_a_ia_escreveu(escrevendo)
-              or await textos_do_video(video["arquivo"], video["nome"], **com_o_cupom))
+    textos = await _o_que_a_ia_escreveu(escrevendo)
+    if not textos:
+        # Sem o título o vídeo não vai: este pedido sai mesmo com o prazo da pressa no fim (P447 1).
+        api_gemini.mais_tempo()
+        textos = await textos_do_video(video["arquivo"], video["nome"], **com_o_cupom)
     if ULTIMA_RECUSA:
         # Escolha do Rafael (P29): cada vídeo recusado pelo Google chega no privado na hora.
         await bot.send_video(admin_id, video=FSInputFile(video["arquivo"]), supports_streaming=True,
@@ -1597,10 +1630,9 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
     # O vídeo que vai sem som ganha uma música da Shopee na hora de postar (escolha do Rafael,
     # P48). O editado já leva a música de fundo (P55); só o que vai sem a edição chega mudo.
     mudo = await asyncio.to_thread(videos.mudo, arquivo)
-    # O mesmo produto em outras lojas, até LINKS_DO_VIDEO links com o do vídeo (P283 1).
-    mais = await links_a_mais(video, produtos, do_rafael=not amigo)
-    # O nome de cada produto no vídeo, para o Rafael colar no Adicionar (P265 1).
-    nomes = await nomes_no_video([p["nome"] for p in produtos + mais]) if produtos else {}
+    # O mesmo produto em outras lojas, até LINKS_DO_VIDEO links com o do vídeo (P283 1), e o nome de cada um no vídeo,
+    # para o Rafael colar no Adicionar (P265 1).
+    mais, nomes = await (procurando or _links_e_nomes(video, produtos, do_rafael=not amigo))
     # O comentário para colar no padrão do comentário do robô depois do post; sem a resposta da IA, o do Gem (pedido do
     # Rafael, 26/11).
     nome_do_produto = (produtos[0].get("nome") if produtos else "") or video.get("nome") or ""

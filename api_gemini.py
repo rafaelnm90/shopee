@@ -13,12 +13,18 @@ primeiro; a do .env (GEMINI_KEY), a paga, só entra quando nenhum modelo da
 grátis responde (quase sempre o limite do dia do plano grátis). A chave sem
 crédito fica de fora por um tempo (ESPERA_SEM_CREDITO_S), e aí os robôs usam os
 textos de reserva. Sem a grátis guardada, vale só a do .env, como antes.
+
+O vídeo pedido na hora (P447 1) pergunta com pressa (com_pressa): cada modelo tem
+menos tempo para responder, o vídeo sobe ao Google uma vez só, e, passado o prazo,
+quem pergunta segue sem a resposta.
 """
 import os
 import re
 import asyncio
 import contextlib
+import contextvars
 import logging
+import threading
 import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -187,6 +193,110 @@ LIMITE_DA_RESPOSTA_S = 4 * 60
 DEMORA_QUE_TIRA_DA_VEZ_S = 60
 ESPERA_MODELO_LENTO_S = 15 * 60
 
+# A pressa do vídeo pedido na hora (P447 1). Nas amostras de 22/12/2026, a mesma edição levou de 15 s a 9 min: um modelo
+# lento do Google segurava cada pergunta por até LIMITE_DA_RESPOSTA_S, e o vídeo subia de novo a cada uma. Com pressa,
+# cada modelo tem LIMITE_COM_PRESSA_S para responder. O que passa disso, ou responde depois de LENTO_COM_PRESSA_S, vai
+# para o fim da fila dos pedidos com pressa por ESPERA_MODELO_LENTO_S; os outros robôs, que podem esperar, seguem com a
+# cascata de sempre. Passado o PRAZO_DA_PRESSA_S, nenhum pedido sai: quem pergunta segue sem a resposta, como quando a
+# IA falha.
+LIMITE_COM_PRESSA_S = 45
+LENTO_COM_PRESSA_S = 25
+PRAZO_DA_PRESSA_S = 150
+MENOR_LIMITE_S = 10                 # o Google recusa um limite menor que este
+SEM_TEMPO = "sem tempo: o prazo do vídeo pedido na hora acabou"
+_lentos_com_pressa = {}             # o nome da pausa (_nome_da_pausa) -> time.time() em que volta à ordem de sempre
+_pressa = contextvars.ContextVar("pressa_da_ia", default=None)
+
+
+class _Pressa:
+    """Um vídeo pedido na hora: o prazo dos pedidos dele à IA, o vídeo já no Google e a conta dos pedidos."""
+
+    def __init__(self, prazo):
+        self.fim = time.monotonic() + prazo
+        self.pedidos, self.segundos, self.mais_lento, self.sem_tempo = 0, 0.0, 0.0, 0
+        self._trava, self._travas, self._no_google = threading.Lock(), {}, {}
+
+    def resta(self):
+        """Os segundos que faltam para o prazo."""
+        return self.fim - time.monotonic()
+
+    def anotar(self, segundos):
+        with self._trava:
+            self.pedidos += 1
+            self.segundos += segundos
+            self.mais_lento = max(self.mais_lento, segundos)
+
+    def video_no_google(self, chave, cliente, caminho, enviar):
+        """O vídeo no Google, enviado uma vez só por chave: as perguntas seguintes, também as de outra thread, o usam."""
+        estado = os.stat(caminho) if os.path.exists(caminho) else None
+        nome = (chave, caminho, *((estado.st_mtime_ns, estado.st_size) if estado else ()))
+        with self._trava:
+            trava = self._travas.setdefault(nome, threading.Lock())
+        with trava:
+            if nome not in self._no_google:
+                self._no_google[nome] = (cliente, enviar())
+            return self._no_google[nome][1]
+
+    def apagar_do_google(self):
+        """Tira do Google os vídeos enviados, para não gastar a cota de armazenamento."""
+        with self._trava:
+            enviados, self._no_google = list(self._no_google.values()), {}
+        for cliente, arquivo in enviados:
+            _apagar_do_google(cliente, arquivo)
+
+    def resumo(self):
+        """A conta dos pedidos, só números: "7 pedido(s) à IA, 48 s somados, o mais lento em 22 s"."""
+        return (f"{self.pedidos} pedido(s) à IA, {self.segundos:.0f} s somados, o mais lento em {self.mais_lento:.0f} s"
+                + (f", {self.sem_tempo} sem tempo" if self.sem_tempo else ""))
+
+
+@contextlib.contextmanager
+def com_pressa(prazo=PRAZO_DA_PRESSA_S):
+    """
+    Os pedidos à IA feitos dentro do bloco, também os das tarefas e threads que ele abre, vão com pressa (P447 1): os do
+    vídeo pedido na hora. Dá a conta deles (_Pressa.resumo). Os vídeos enviados saem do Google no fim, numa thread à
+    parte, para a entrega não esperar.
+    """
+    pressa = _Pressa(prazo)
+    ficha = _pressa.set(pressa)
+    try:
+        yield pressa
+    finally:
+        _pressa.reset(ficha)
+        threading.Thread(target=pressa.apagar_do_google, daemon=True).start()
+
+
+def mais_tempo(segundos=2 * LIMITE_COM_PRESSA_S):
+    """Mais prazo para o pedido sem o qual o vídeo pedido na hora não vai (o título). Sem pressa, nada muda."""
+    pressa = _pressa.get()
+    if pressa is not None:
+        pressa.fim = max(pressa.fim, time.monotonic() + segundos)
+
+
+def _sem_tempo():
+    """True quando o prazo do vídeo pedido na hora acabou: o pedido nem sai."""
+    pressa = _pressa.get()
+    if pressa is None or pressa.resta() >= MENOR_LIMITE_S:
+        return False
+    pressa.sem_tempo += 1
+    return True
+
+
+def _anotar_a_pressa(modelo, chave, segundos):
+    """Com pressa, soma o pedido à conta e manda o modelo lento para o fim da fila (_lentos_no_fim)."""
+    pressa = _pressa.get()
+    if pressa is None:
+        return
+    pressa.anotar(segundos)
+    if segundos >= LENTO_COM_PRESSA_S:
+        _lentos_com_pressa[_nome_da_pausa(modelo, chave)] = time.time() + ESPERA_MODELO_LENTO_S
+
+
+def _lentos_no_fim(modelos, chave):
+    """Os modelos da vez, com os que demoraram há pouco num pedido com pressa por último."""
+    agora = time.time()
+    return sorted(modelos, key=lambda m: _lentos_com_pressa.get(_nome_da_pausa(m, chave), 0) > agora)
+
 
 def _segundos_ate_virada_da_cota():
     """A cota diária do Gemini vira à meia-noite do horário do Pacífico."""
@@ -293,6 +403,8 @@ def _vez_das_chaves():
     vez = []
     for posicao, (chave, cliente) in enumerate(chaves):
         modelos = _modelos_da_vez(chave, ultima=posicao == len(chaves) - 1)
+        if _pressa.get() is not None:
+            modelos = _lentos_no_fim(modelos, chave)
         if modelos:
             vez.append((chave, cliente, modelos))
     return vez
@@ -306,9 +418,15 @@ def tempo_fora_pela_demora(segundos):
 
 
 def limite_da_resposta():
-    """A configuração de cada pedido aos modelos: o limite de tempo (LIMITE_DA_RESPOSTA_S)."""
+    """
+    A configuração de cada pedido aos modelos: o limite de tempo (LIMITE_DA_RESPOSTA_S; com pressa,
+    LIMITE_COM_PRESSA_S, e nunca além do prazo).
+    """
     from google.genai import types
-    return types.GenerateContentConfig(http_options=types.HttpOptions(timeout=LIMITE_DA_RESPOSTA_S * 1000))
+    pressa, segundos = _pressa.get(), LIMITE_DA_RESPOSTA_S
+    if pressa is not None:
+        segundos = max(MENOR_LIMITE_S, min(LIMITE_COM_PRESSA_S, pressa.resta()))
+    return types.GenerateContentConfig(http_options=types.HttpOptions(timeout=int(segundos * 1000)))
 
 
 def _tirar_da_vez(modelo, erro_txt, segundos=0.0, chave=PAGA):
@@ -446,6 +564,9 @@ async def gerar_texto_gemini(prompt, imagens=None):
         conteudo = [*(types.Part.from_bytes(data=dados, mime_type=tipo) for dados, tipo in imagens), prompt]
     for chave, cliente, modelos in _vez_das_chaves():
         for modelo_nome in modelos:
+            if _sem_tempo():
+                logger.warning(f"⚠️ [IA] {SEM_TEMPO}.")
+                return None
             comeco = time.monotonic()
             try:
                 logger.debug(f"⏳ [IA] Consultando motor: {modelo_nome} (chave {chave})...")
@@ -456,6 +577,8 @@ async def gerar_texto_gemini(prompt, imagens=None):
                     contents=conteudo,
                     config=limite_da_resposta(),
                 )
+                if _pressa.get() is not None:
+                    _anotar_a_pressa(modelo_nome, chave, time.monotonic() - comeco)
 
                 if response and response.text:
                     logger.info(f"✅ [IA] Sucesso com o modelo {modelo_nome} (chave {chave})!")
@@ -463,7 +586,9 @@ async def gerar_texto_gemini(prompt, imagens=None):
                     return response.text.strip()
 
             except Exception as e:
-                tirou = _tirar_da_vez(modelo_nome, str(e), time.monotonic() - comeco, chave)
+                gasto = time.monotonic() - comeco
+                _anotar_a_pressa(modelo_nome, chave, gasto)
+                tirou = _tirar_da_vez(modelo_nome, str(e), gasto, chave)
                 if tirou == SEM_CREDITO:
                     break
                 if not tirou:
@@ -473,15 +598,12 @@ async def gerar_texto_gemini(prompt, imagens=None):
     logger.error("❌ [IA] Falha crítica: Nenhum motor da cascata respondeu.")
     return None
 
-def _analisar_na_chave(chave, cliente, modelos, caminho_video, partes_das_imagens, prompt, falhas, recusa,
-                       ultima=True):
-    """
-    A análise do vídeo numa chave: o envio (o arquivo fica no projeto da chave, então cada chave sobe
-    o seu), o processamento e os modelos dela em ordem. O texto, ou None com o motivo de cada modelo
-    em `falhas` e as recusas pelo conteúdo em `recusa`. O vídeo sai do Google no fim, com sucesso ou
-    não, para não gastar a cota de armazenamento. O envio tem 3 tentativas; a falha delas levanta o
-    erro na última chave da vez e, antes dela, passa a vez à chave seguinte.
-    """
+class _EnvioFalhou(Exception):
+    """O vídeo não subiu ao Google nas tentativas (o erro de rede da última fica em __cause__)."""
+
+
+def _enviar_ao_google(chave, cliente, caminho_video):
+    """O vídeo no Google Storage, já processado. O envio tem 3 tentativas; sem nenhuma, _EnvioFalhou."""
     logger.info(f"🚀 [IA] Iniciando upload do vídeo para o Google Storage (chave {chave})...")
     video_gemini = None
     with _medir("envio"):
@@ -494,24 +616,65 @@ def _analisar_na_chave(chave, cliente, modelos, caminho_video, partes_das_imagen
                 logger.warning(f"⚠️ [IA] Tentativa {tentativa+1}/3 falhou por instabilidade: {erro_rede}")
                 if tentativa < 2:
                     time.sleep(3)
-                elif ultima:
-                    raise erro_rede
                 else:
-                    falhas.append(f"chave {chave}: envio {type(erro_rede).__name__}")
-                    return None
-
+                    raise _EnvioFalhou() from erro_rede
     try:
         with _medir("processamento"):
             while video_gemini.state.name == "PROCESSING":
                 logger.info("⏳ [IA] O vídeo está sendo processado nos servidores da Google...")
+                if _sem_tempo():
+                    raise Exception(SEM_TEMPO)
                 time.sleep(2)
                 video_gemini = cliente.files.get(name=video_gemini.name)
 
         if video_gemini.state.name == "FAILED":
             raise Exception("Falha de processamento no servidor do Google.")
+    except BaseException:
+        _apagar_do_google(cliente, video_gemini)
+        raise
+    logger.info("✅ [IA] Vídeo pronto! Gerando a copy...")
+    return video_gemini
 
-        logger.info("✅ [IA] Vídeo pronto! Gerando a copy...")
+
+def _apagar_do_google(cliente, video_gemini):
+    """Tira o vídeo do Google; a falha só vai ao log (o Google apaga sozinho em 2 dias)."""
+    if not video_gemini:
+        return
+    try:
+        cliente.files.delete(name=video_gemini.name)
+        logger.info("🧹 [IA] Vídeo excluído do servidor do Google para liberar cota.")
+    except Exception as e_del:
+        logger.warning(f"⚠️ [IA] Falha ao excluir vídeo do Google: {e_del}")
+
+
+def _analisar_na_chave(chave, cliente, modelos, caminho_video, partes_das_imagens, prompt, falhas, recusa,
+                       ultima=True):
+    """
+    A análise do vídeo numa chave: o envio (o arquivo fica no projeto da chave, então cada chave sobe
+    o seu), o processamento e os modelos dela em ordem. O texto, ou None com o motivo de cada modelo
+    em `falhas` e as recusas pelo conteúdo em `recusa`. O vídeo sai do Google no fim, com sucesso ou
+    não, para não gastar a cota de armazenamento; com pressa, ele fica para as outras perguntas sobre
+    ele e sai no fim delas (com_pressa). A falha do envio levanta o erro na última chave da vez e,
+    antes dela, passa a vez à chave seguinte.
+    """
+    pressa = _pressa.get()
+    try:
+        if pressa is None:
+            video_gemini = _enviar_ao_google(chave, cliente, caminho_video)
+        else:
+            video_gemini = pressa.video_no_google(chave, cliente, caminho_video,
+                                                  lambda: _enviar_ao_google(chave, cliente, caminho_video))
+    except _EnvioFalhou as e:
+        if ultima:
+            raise e.__cause__
+        falhas.append(f"chave {chave}: envio {type(e.__cause__).__name__}")
+        return None
+
+    try:
         for modelo_nome in modelos:
+            if _sem_tempo():
+                falhas.append(SEM_TEMPO)
+                return None
             TEMPOS_DA_IA["modelos"] += 1
             medida = SimpleNamespace(segundos=0.0)
             try:
@@ -521,6 +684,7 @@ def _analisar_na_chave(chave, cliente, modelos, caminho_video, partes_das_imagen
                         contents=[video_gemini, *partes_das_imagens, prompt],
                         config=limite_da_resposta(),
                     )
+                _anotar_a_pressa(modelo_nome, chave, medida.segundos)
 
                 texto = None
                 try:
@@ -544,6 +708,7 @@ def _analisar_na_chave(chave, cliente, modelos, caminho_video, partes_das_imagen
 
             except Exception as erro_modelo:
                 erro_txt = str(erro_modelo)
+                _anotar_a_pressa(modelo_nome, chave, medida.segundos)
                 _anotar_o_mais_lento(modelo_nome, medida.segundos, f"erro {type(erro_modelo).__name__}")
                 falhas.append(f"{modelo_nome}: {type(erro_modelo).__name__} {erro_txt[:150]}")
                 tirou = _tirar_da_vez(modelo_nome, erro_txt, medida.segundos, chave)
@@ -553,12 +718,8 @@ def _analisar_na_chave(chave, cliente, modelos, caminho_video, partes_das_imagen
                     logger.warning(f"⚠️ [IA] Erro em {modelo_nome}: {type(erro_modelo).__name__} → {erro_txt[:200]}")
         return None
     finally:
-        if video_gemini:
-            try:
-                cliente.files.delete(name=video_gemini.name)
-                logger.info("🧹 [IA] Vídeo excluído do servidor do Google para liberar cota.")
-            except Exception as e_del:
-                logger.warning(f"⚠️ [IA] Falha ao excluir vídeo do Google: {e_del}")
+        if pressa is None:
+            _apagar_do_google(cliente, video_gemini)
 
 
 async def analisar_video_gemini(caminho_video, prompt, imagens=None):
@@ -577,6 +738,10 @@ async def analisar_video_gemini(caminho_video, prompt, imagens=None):
     """
     global ULTIMO_ERRO_IA, ULTIMA_RECUSA
     ULTIMA_RECUSA = None
+    if _sem_tempo():
+        ULTIMO_ERRO_IA = SEM_TEMPO
+        logger.warning(f"⚠️ [IA] {SEM_TEMPO}.")
+        return None
 
     def processar_ia():
         TEMPOS_DA_IA["analises"] += 1
