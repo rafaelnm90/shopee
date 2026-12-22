@@ -10664,6 +10664,9 @@ BUSCAS_DOS_MAIS_VENDIDOS = 12
 ROLADAS_NA_VITRINE = 40
 ESPERA_DO_IMPORTAR = 12
 ROLADAS_NO_GRUPO = 6
+# A lista puxada para baixo já no alto se atualiza: até ESPERA_DA_RODINHA s pela rodinha antes de cada toque no
+# Adicionar Produto, e até TOQUES_NO_ADICIONAR toques (_abrir_o_adicionar).
+ESPERA_DA_RODINHA, TOQUES_NO_ADICIONAR = 20, 3
 # O produto novo entra no alto da lista (Motorola, 17/12/2026): antes de importar, o robô olha estas primeiras telas.
 TELAS_NO_ALTO = 2
 # As primeiras vezes guardam a tela de cada passo nos casos, para o Claude conferir o caminho no app (P406 1).
@@ -10877,15 +10880,35 @@ def _fechar_o_teclado(d):
 
 
 def _subir_ate_o_alto(d):
-    """A lista da aba Produtos no alto: rola para cima até os cartões da tela pararem de mudar."""
+    """
+    A lista da aba Produtos no alto: rola para cima até o Adicionar Produto, a 1ª linha dela, aparecer (ou os cartões
+    pararem de mudar), e nunca mais que isso: puxada já no alto, a lista se atualiza, com a rodinha por cima do botão.
+    """
     antes = None
     for _ in range(ROLADAS_NA_VITRINE):
-        nomes = [c["nome"] for c in vv.cartoes_na_tela(ps.elementos(tela(d)))]
-        if nomes == antes:
+        lista = ps.elementos(tela(d))
+        nomes = [c["nome"] for c in vv.cartoes_na_tela(lista)]
+        if vv.no_alto_da_lista(lista) or nomes == antes:
             return
         antes = nomes
         ps.rolar(d, para_cima=True)
         pausa(1)
+
+
+def _abrir_o_adicionar(d):
+    """
+    A folha do Adicionar Produto (o Adicionar por Link de Importação e o Selecionar Produto). Com a rodinha do atualizar
+    por cima do botão, o toque cai nela e nada abre (Motorola, 22/12/2026, 08:26): o robô espera ela sair e, com a lista
+    ainda na tela, toca de novo.
+    """
+    for _ in range(TOQUES_NO_ADICIONAR):
+        for _ in range(ESPERA_DA_RODINHA // 2):
+            if not vv.atualizando(tela(d)):
+                break
+            pausa(2)
+        tocar(d, vv.ADICIONAR_PRODUTO, 3)
+        if not vv.na_gestao(ps.elementos(tela(d)), vv.ABA_DOS_PRODUTOS) or ps.achar(tela(d), vv.POR_LINK):
+            return
 
 
 def _achar_o_cartao(d, produto):
@@ -10913,7 +10936,7 @@ def _importar(d, produto, nome):
     Editar Nome do Produto, o nome curto no campo e o 2º Adicionar à Vitrine, que põe o produto na vitrine. Devolve
     (o que abriu depois: "lista" ou "formulario", se o nome ficou na folha). Parada no resto.
     """
-    tocar(d, vv.ADICIONAR_PRODUTO, 3)
+    _abrir_o_adicionar(d)
     tocar(d, vv.POR_LINK, 3)
     campo = vv.campo_do_link(ps.elementos(tela(d)))
     if not campo:

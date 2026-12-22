@@ -385,6 +385,23 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     outra; (4) a chamada entra aos 2/3 do vídeo final mais 0,3 s, que no tempo da skill é 2/3 da duração dela menos
     0,2 s, sempre no alto, onde a legenda não vai.
 
+48. **O aviso de um vídeo ficou 12 min na fila enquanto eu preparava outro.** O aviso do vestido (21/12, 15:40) chegou
+    no meio da edição do cortador, e eu só li as notificações quando ele acabou: o vídeo saiu 19 min depois de pronto
+    para editar. **Regra:** com vídeos para chegar, ler as notificações a cada passo da edição (depois da prova,
+    depois do render, depois do envio), e não só entre um vídeo e outro.
+
+49. **Voz de homem numa moça que falava para a câmera.** No vestido de 21/12, sorteei a voz da narração entre as 30 do
+    Google sem olhar quem aparece (saiu a Umbriel, de homem), e a narração foi por cima da boca da moça, que falava
+    outra coisa: a leitura labial não batia (o Rafael mostrou às 16:11). **Regra (P446 1):** (1) antes da voz, ver o
+    vídeo: quem aparece, se fala para a câmera e o que diz (a transcrição do bruto); (2) com alguém falando em
+    português, a voz dela fica, com a legenda e a música baixa, e não há narração; (3) na narração, a voz é do gênero
+    de quem aparece: de mulher, Achernar, Aoede, Autonoe, Callirrhoe, Despina, Erinome, Gacrux, Kore, Laomedeia, Leda,
+    Pulcherrima, Sulafat, Vindemiatrix e Zephyr; de homem, Achird, Algenib, Algieba, Alnilam, Charon, Enceladus,
+    Fenrir, Iapetus, Orus, Puck, Rasalgethi, Sadachbia, Sadaltager, Schedar, Umbriel e Zubenelgenubi; (4) com a voz
+    gravada na mão, conferir o tom dela (a mediana da frequência: a de homem fica até uns 155 Hz, a de mulher, de uns
+    165 Hz para cima) antes de montar; (5) na dublagem (a voz tirada pela própria pessoa), cada frase só enquanto a
+    boca mexe e, fora disso, a imagem no detalhe do produto.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o

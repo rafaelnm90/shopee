@@ -195,6 +195,14 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    faltar num estado que o mapa não viu (o vídeo retomado); achar o lugar também pelo que sempre está nele (os
    controles do player), e mapear o estado novo antes de mudar o código.
 
+32. **A lista puxada já no alto se atualiza, e a rodinha tampa o botão.** Às 08:26 de 22/12, a vez da vitrine parou com
+   "não achei Adicionar por Link de Importação na tela": para saber que a lista estava no alto, o robô a arrastava para
+   baixo mais uma vez e via que nada mudava, e esse arrasto faz o app atualizar a lista. A rodinha (uma imagem sem nome,
+   104 x 105 px, no meio da largura) ficou em cima do Adicionar Produto, e o toque caiu nela. Resolvido subindo só até a
+   1ª linha da lista aparecer (`no_alto_da_lista`), esperando a rodinha sair e tocando de novo quando a folha não abre
+   (`atualizando`, `_abrir_o_adicionar`). **Regra:** o alto de uma lista é reconhecido pelo que fica nele, nunca por
+   mais um arrasto; e, antes de tocar no alto de uma lista, conferir que nada está por cima do botão.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

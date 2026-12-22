@@ -544,3 +544,40 @@ def test_a_comparacao_da_voz_entra_no_relatorio_sem_derrubar_nada(monkeypatch, c
 
     monkeypatch.setattr(robo_shopee_video, "posts_pela_narracao", falha)
     assert vendas._parte_da_narracao({}, agora) == f"{vendas.TITULO_DA_NARRACAO}\n\nNão entrou: RuntimeError.\n"
+
+
+def _venda(data, item, nome, comissao, qtd=1, status="COMPLETED"):
+    return {"data": data, "status": status, "comissao_total": comissao,
+            "itens": [{"id": item, "nome": nome, "qtd": qtd, "comissao": comissao}]}
+
+
+def test_os_campeoes_trazem_a_ultima_venda_e_as_ultimas_semanas():
+    agora = datetime(2026, 12, 22, 9, 0)
+    pedidos = {"a": _venda("2026-12-01", "11", "Capacete", 39.0), "b": _venda("2026-11-20", "11", "Capacete", 39.0),
+               "c": _venda("2026-12-20", "22", "Chinelo", 4.0, qtd=2), "d": _venda("2026-12-21", "22", "Chinelo", 4.0),
+               "e": _venda("2026-12-22", "22", "Chinelo", 4.0),             # hoje ainda não conta
+               "f": _venda("2026-12-19", "33", "Cancelado", 90.0, status="CANCELLED")}
+    lista = vendas.campeoes(pedidos, agora)
+    assert [(c["id"], c["unidades"], c["comissao"], c["ultima"]) for c in lista] == [
+        ("11", 2, 78.0, "2026-12-01"), ("22", 3, 8.0, "2026-12-21")]
+    assert lista[1]["semanas"] == {"2026-12-14": 2, "2026-12-21": 1}
+    texto = vendas.texto_dos_campeoes(lista, {"11": {}, "22": {"preco": 29.9, "nota": 4.8, "vendidos": 9000,
+                                                               "porcento": 13.5}}, agora)
+    assert "| produto | unidades | comissão | última venda | 23/11 | 30/11 | 07/12 | 14/12 | 21/12 |" in texto
+    assert "| Capacete | 2 | R$ 78,00 | 01/12 | 0 | 1 | 0 | 0 | 0 | NÃO ESTÁ MAIS À VENDA |" in texto
+    assert "R$ 29,90, nota 4.8, 9000 vendidos, paga 13.5% no vídeo" in texto
+    assert "a API não respondeu" in vendas.texto_dos_campeoes(lista, {}, agora)
+
+
+def test_a_situacao_do_anuncio_separa_o_que_sumiu_do_que_nao_respondeu(monkeypatch):
+    import api_shopee
+    respostas = {"1": (True, {"itemId": 1, "priceMin": "29.9", "ratingStar": "4.8", "sales": 90,
+                              "commissionRate": "0.15", "sellerCommissionRate": "0.12"}),
+                 "2": (True, None), "3": (False, None), "4": (True, {"itemId": 99})}
+
+    async def consultar(_loja, item, _campos):
+        return respostas[item]
+    monkeypatch.setattr(api_shopee, "_consultar_um_produto", consultar)
+    assert rodar(api_shopee.situacao_do_anuncio("1")) == {"preco": 29.9, "nota": 4.8, "vendidos": 90, "porcento": 13.5}
+    assert rodar(api_shopee.situacao_do_anuncio("2")) == {} and rodar(api_shopee.situacao_do_anuncio("4")) == {}
+    assert rodar(api_shopee.situacao_do_anuncio("3")) is None and rodar(api_shopee.situacao_do_anuncio("x")) is None

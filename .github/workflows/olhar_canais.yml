@@ -1,0 +1,107 @@
+name: Olhar os canais e grupos (cifrado)
+
+# O olho do Claude nos canais e grupos do Rafael (olhar_canais.py, pedido dele de 21/12/2026): as
+# mensagens das últimas horas, os botões, as visualizações, a capa dos vídeos e os quadros dos mais
+# novos. Só roda à mão. Ações:
+#   olhar   os canais e grupos dele e a conversa dele com o bot;
+#   radar   só o texto das conversas dos grupos dos outros em que a conta dele já está;
+#   apagar  depois de lido: apaga o pacote no servidor e o ramo.
+#
+# O repositório e os logs do Actions são públicos: o arquivo só abre com a chave do servidor, e aqui
+# não sai nada do conteúdo, só as contagens.
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: "O que fazer"
+        type: choice
+        options: [olhar, radar, apagar]
+        default: olhar
+      horas:
+        description: "Quantas horas para trás (vazio: 3 no olhar, 24 no radar; no máximo 48)"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: olhar-canais
+
+jobs:
+  olhar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Canais e grupos
+        env:
+          HOST: ${{ secrets.ORACLE_HOST }}
+          USUARIO: ${{ secrets.ORACLE_USER }}
+          CHAVE_SSH: ${{ secrets.ORACLE_SSH_KEY }}
+          TOKEN: ${{ github.token }}
+          REPOSITORIO: ${{ github.repository }}
+          ACAO: ${{ inputs.acao }}
+          HORAS: ${{ inputs.horas }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$CHAVE_SSH" > ~/.ssh/servidor
+          chmod 600 ~/.ssh/servidor
+          servidor() {
+            ssh -i ~/.ssh/servidor -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null \
+              -o LogLevel=ERROR -o ServerAliveInterval=30 "$USUARIO@$HOST" \
+              "cd ~/shopee && venv/bin/python3 olhar_canais.py $1"
+          }
+
+          git init -q ramo
+          cd ramo
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPOSITORIO}.git"
+
+          if [ "$ACAO" = "apagar" ]; then
+            servidor apagar
+            if git ls-remote --exit-code --heads origin olhar-canais >/dev/null 2>&1; then
+              git push -q origin --delete olhar-canais
+              echo "✅ Ramo olhar-canais apagado."
+            else
+              echo "Ramo olhar-canais: já não existia."
+            fi
+            exit 0
+          fi
+
+          # Só o número das horas vai ao comando do servidor.
+          QUANTAS=$(printf '%s' "$HORAS" | tr -dc '0-9' | cut -c1-2)
+          servidor "$ACAO $QUANTAS"
+          git checkout -q --orphan olhar-canais
+          cat > README.md <<'FIM'
+          # Os canais e grupos, para o Claude ver (cifrado)
+
+          Este ramo guarda o `canais.zip.cifrado`, montado pelo servidor dos robôs
+          (`olhar_canais.py`) e gravado pelo workflow `olhar_canais.yml`. Sem a chave do
+          servidor, o arquivo não abre. Depois de lido, o workflow apaga o ramo.
+          FIM
+          # O texto cifrado é aleatório e, por acaso, pode parecer a chave de algum serviço: a
+          # proteção de envio do GitHub recusa o envio (GH013). Cifrar de novo dá outro texto.
+          TENTATIVAS=5
+          for TENTATIVA in $(seq 1 "$TENTATIVAS"); do
+            servidor cifrado > ../novo
+            if ! grep -q '^gAAAAA' ../novo; then
+              echo "❌ O servidor não devolveu o pacote cifrado."
+              exit 1
+            fi
+            mv ../novo canais.zip.cifrado
+            git add README.md canais.zip.cifrado
+            if [ "$TENTATIVA" = 1 ]; then EMENDA=""; else EMENDA="--amend"; fi
+            git -c user.name="github-actions[bot]" \
+                -c user.email="41898173+github-actions[bot]@users.noreply.github.com" \
+                commit -q $EMENDA -m "Canais e grupos para o Claude ver (cifrado)"
+            if git push -q -f origin olhar-canais 2> ../envio.err; then
+              echo "✅ Pacote cifrado no ramo olhar-canais."
+              exit 0
+            fi
+            if ! grep -q 'GH013' ../envio.err; then
+              echo "❌ O envio ao ramo olhar-canais falhou (não foi a proteção de envio)."
+              exit 1
+            fi
+            echo "A proteção de envio do GitHub achou um falso segredo no texto cifrado (tentativa ${TENTATIVA} de ${TENTATIVAS}): cifrando de novo."
+          done
+          echo "❌ O texto cifrado pareceu um segredo em ${TENTATIVAS} tentativas seguidas."
+          exit 1

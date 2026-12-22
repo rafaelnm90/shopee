@@ -319,7 +319,8 @@ class AppDaVitrine:
     ("lista" ou "formulario"); novo_marcado: a categoria criada já vem marcada; confirmar_o_salvar: o Salvar do
     formulário abre a janela Salvar Informações do Produto (Motorola, 19/12/2026), e só o Salvar dela salva;
     descer_depois_do_salvar: a volta do formulário deixa a lista descida no cartão editado, sem o Adicionar Produto do
-    alto (Motorola, 20/12/2026), até um arrasto para cima.
+    alto (Motorola, 20/12/2026), até um arrasto para cima. A lista puxada para baixo já no alto se atualiza: a rodinha
+    fica por cima do Adicionar Produto por algumas leituras, e o toque cai nela (Motorola, 22/12/2026).
     """
 
     def __init__(self, produtos=(), categorias=(".. Pet Shop", ".. Livros"), depois="lista", novo_marcado=False,
@@ -331,6 +332,7 @@ class AppDaVitrine:
         self.marcadas, self.toques, self.voltas, self.mudou = set(), [], 0, False
         self.confirmar_o_salvar = confirmar_o_salvar
         self.descer_depois_do_salvar, self.descida = descer_depois_do_salvar, False
+        self.rodinha = 0
 
     # O que o robô vê.
     def dump_hierarchy(self):
@@ -340,7 +342,9 @@ class AppDaVitrine:
                          _no("Gerenciamento de Produtos", (294, 2290, 787, 2342)))
         if estado == "produtos":
             alto = "" if self.descida else _no("Adicionar Produto", (427, 450, 710, 492))
-            return _tela(_cabecalho_da_gestao(), alto, _cartoes(self.produtos))
+            rodinha = _no(caixa=(487, 452, 591, 557), classe="ImageView") if self.rodinha else ""
+            self.rodinha = max(0, self.rodinha - 1)
+            return _tela(_cabecalho_da_gestao(), alto, _cartoes(self.produtos), rodinha)
         if estado == "categorias":
             return _tela(_cabecalho_da_gestao(), _no("Criar Categoria", (453, 450, 685, 492)),
                          _categorias(self.categorias))
@@ -407,8 +411,9 @@ class AppDaVitrine:
         return 1080, 2400
 
     def swipe(self, *pontos):
-        # O arrasto de cima para baixo (o rolar para cima) leva a lista ao alto.
-        if self.descida and len(pontos) >= 4 and pontos[3] > pontos[1]:
+        # O arrasto de cima para baixo (o rolar para cima) leva a lista ao alto; já nele, a atualiza.
+        if self.estado == "produtos" and len(pontos) >= 4 and pontos[3] > pontos[1]:
+            self.rodinha = 0 if self.descida else 6
             self.descida = False
 
     def press(self, tecla):
@@ -435,7 +440,7 @@ class AppDaVitrine:
         elif estado == "vitrine" and dentro(294, 2290, 787, 2342):
             self.estado = "categorias"   # a gestão abre na última aba usada
         elif estado == "produtos" and dentro(21, 423, 1058, 517):
-            self.estado = "folha"
+            self.estado = "produtos" if self.rodinha else "folha"
         elif estado == "produtos":
             for i in range(len(self.produtos)):
                 topo = 583 + i * 344 + 175
@@ -579,6 +584,38 @@ def test_a_lista_descida_depois_do_salvar_sobe_ate_o_adicionar_produto(vez, caso
     # O Salvar tocado na janela foi o dela, na linha do Cancelar, nunca o Cancelar.
     assert any(estado == "confirmar" and 540 <= x <= 985 and 1296 <= y <= 1422 for estado, x, y in app.toques)
     assert not any(estado == "confirmar" and x < 540 for estado, x, y in app.toques)
+
+
+def test_a_lista_no_alto_nao_e_puxada_e_a_rodinha_do_atualizar_e_esperada(vez, casos, monkeypatch):
+    # Motorola, 22/12/2026, 08:26: com a lista já no alto, os arrastos para conferir que ela não andava mais a
+    # atualizavam; a rodinha ficou por cima do Adicionar Produto, o toque caiu nela, e a vez parou com "não achei
+    # Adicionar por Link de Importação na tela".
+    vez([LUMINARIA], {LUMINARIA["anuncio"]: ([".. Pet Shop"], "")})
+    app = AppDaVitrine(produtos=[{"nome": "0Regata Pet em Malha com Estampas Divertidas"}])
+    arrastos, puxar = [], app.swipe
+    app.swipe = lambda *pontos: (arrastos.append((app.estado, app.descida, pontos)), puxar(*pontos))
+    assert robo.atualizar_a_vitrine(app, momento("2026-12-22 08:20")) == (1, 0)
+    assert not any(estado == "produtos" and not descida and pontos[3] > pontos[1]
+                   for estado, descida, pontos in arrastos)
+    # E a rodinha que aparece mesmo assim (o app se atualizou sozinho) é esperada antes do toque.
+    vez([GARRAFA], {GARRAFA["anuncio"]: ([".. Livros"], "")})
+    abrir = robo.abrir_a_gestao_da_vitrine
+
+    def com_a_rodinha(d):
+        abrir(d)
+        d.rodinha = 6
+    monkeypatch.setattr(robo, "abrir_a_gestao_da_vitrine", com_a_rodinha)
+    assert robo.atualizar_a_vitrine(app, momento("2026-12-23 08:20")) == (1, 0)
+    assert not [motivo for motivo in casos if "não achei" in motivo]
+
+
+def test_a_rodinha_e_so_a_imagem_quadrada_do_meio_da_tela():
+    rodinha = _no(caixa=(487, 452, 591, 557), classe="ImageView")
+    assert vv.atualizando(_tela(_cabecalho_da_gestao(), rodinha))
+    # A foto do produto, o ícone dos botões e a imagem do meio de outro tamanho não são ela.
+    for caixa in ((53, 583, 194, 725), (584, 774, 626, 816), (511, 25, 569, 120), (340, 900, 740, 1300)):
+        assert not vv.atualizando(_tela(_cabecalho_da_gestao(), _no(caixa=caixa, classe="ImageView")))
+    assert not vv.atualizando("")
 
 
 def test_o_formulario_que_abre_direto_do_adicionar_e_preenchido_sem_o_lapis(vez):
