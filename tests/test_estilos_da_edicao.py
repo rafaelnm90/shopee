@@ -103,6 +103,17 @@ def test_a_conversa_de_fundo_vira_video_sem_fala(monkeypatch):
                                                                     ("Mas o pé agradece", "")]
 
 
+def test_o_texto_curto_com_a_marca_do_produto_nao_vai_para_a_tela(monkeypatch):
+    # Numa amostra de 22/12, um dos textos do Dinâmico trouxe o nome da linha do kit: as marcas que a IA viu com os
+    # textos da tela (edicao_video.marcas_do_produto) tiram o texto que traz uma delas.
+    monkeypatch.setattr(ee, "_perguntar", lambda video, pedido: {"musica": False, "textos": [
+        {"inicio": 0.5, "texto": "Abra a caixa"}, {"inicio": 3.0, "texto": "Monte o kit Fada"},
+        {"inicio": 6.0, "texto": "Fios fortes"}]})
+    marcas = ee.marcas_da_ia("v.mp4", ee.DINAMICO, "Kit Fada", [], 9.0, {"marcas": [["fada"]]})
+    assert [texto["texto"] for texto in marcas["textos"]] == ["Abra a caixa", "Fios fortes"]
+    assert len(ee.marcas_da_ia("v.mp4", ee.DINAMICO, "Kit Fada", [], 9.0)["textos"]) == 3
+
+
 def test_os_pedidos_a_ia_dizem_as_regras(monkeypatch):
     pedido = ee._pedido_sem_fala(ee.ZOEIRA, "Mop", 12.0, 6)
     assert "nome de marca" in pedido and "corpo" in pedido and "sem mandar comprar" in pedido and "preço" in pedido

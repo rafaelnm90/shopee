@@ -1784,6 +1784,11 @@ _TEM_MUSICA_NO_PROMPT = ("E \"tem_musica\": true se já há música tocando no s
 _REGRAS_NO_PROMPT = ("Regras da Shopee Vídeo: nada de nome, logo ou slogan de marca; nada que o vídeo não mostre; "
                      "sem preço, desconto, promoção, emoji ou hashtag. Escreva com a ortografia e a acentuação "
                      "certas do português do Brasil e confira cada palavra antes de responder.\n")
+# As marcas que a IA vê, para o servidor conferir que nenhuma entrou nos nossos textos (_sem_marca_nos_textos).
+_MARCAS_NO_PROMPT = (
+    "Diga também as marcas do produto: \"marcas\", a lista dos nomes de marca, de linha ou de coleção dele que aparecem "
+    "no nome aqui em cima, na embalagem ou no vídeo, um por item, só o nome próprio, sem as palavras do tipo do "
+    "produto; [] sem nenhuma. Nenhum desses nomes entra nos textos.\n")
 _FALAS_NO_PROMPT = (
     "Diga também onde alguém fala no vídeo (voz de gente, também a de quem narra sem aparecer; não música): "
     "\"falas\", a lista dos trechos em segundos desde o começo do vídeo, como [[início, fim], ...]; [] se ninguém "
@@ -1906,12 +1911,12 @@ PROMPT_DOS_TEXTOS = (
     + _GANCHO_NO_PROMPT
     + _CHAMADA_NO_PROMPT
     + "{cupom_na_chamada}"
-    + _REGRAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _TEM_MUSICA_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA
+    + _REGRAS_NO_PROMPT + _MARCAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _TEM_MUSICA_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA
     + _LUGAR_NO_PROMPT
     + "{lugares_nos_momentos}" + _TEXTO_NO_VIDEO_NO_PROMPT + _POR_CIMA_NO_PROMPT + _CANTO_NO_PROMPT
     + _LEGENDAS_NO_PROMPT
     + "Responda só com o JSON: {{\"nome\": \"...\", \"vantagem\": \"...\", \"capa\": \"...\", \"gancho\": \"...\", "
-    "\"chamada\": \"...\", "
+    "\"chamada\": \"...\", \"marcas\": [], "
     "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", \"tem_musica\": false, "
     "\"lugares\": [\"alto_esquerda\", \"meio\"], "
     "{chave_dos_momentos}"
@@ -3043,7 +3048,90 @@ def comeca_pelo_produto(frase, nome):
     return any(_mesmo_comeco(primeira, palavra) for palavra in do_nome)
 
 
-def por_que_a_frase_nao_serve(frase, nome):
+# Nenhum texto nosso traz o nome de uma marca: a regra da Shopee e a do Rafael (P345 1). O pedido já proíbe, e mesmo
+# assim uma das capas das amostras de 22/12 saiu com a marca do kit. Por isso, a IA diz também as marcas que vê
+# (_MARCAS_NO_PROMPT), e o servidor confere cada texto com elas: a frase da capa que traz uma volta à IA e, se insistir,
+# dá lugar ao nome sem ela; do nome e da chamada saem só as palavras da marca; a vantagem e a frase do começo que a
+# trazem ficam de fora (sem a palavra, a frase perderia o sentido). O registro diz em quais textos, nunca a marca.
+COM_A_MARCA = "com o nome de uma marca"
+PROCESSO_DA_MARCA = "edição do vídeo: marca nos textos"
+SEM_MARCA, MARCA_TIRADA, MARCAS_SEM_RESPOSTA = "sem marca", "com marca, tirada", "a IA não disse as marcas"
+MENOR_MARCA = 3                     # letras: menos que isso casaria com qualquer texto
+NUNCA_E_MARCA = {"shopee"}          # a chamada do fim fala dela
+# O que sobra do nome sem a marca e não diz o que é o produto ("Kit").
+SO_O_COLETIVO = {"kit", "conjunto", "combo", "jogo", "par", "caixa", "linha", "colecao", "produto", "item"}
+
+
+def marcas_do_produto(bruto):
+    """As marcas que a IA deu, cada uma em palavras simples (["marca", "tal"]); None quando a lista não veio."""
+    if not isinstance(bruto, list):
+        return None
+    marcas = []
+    for item in bruto:
+        palavras = _sem_acento(item) if isinstance(item, str) else []
+        uteis = set(palavras) - PALAVRAS_DE_LIGACAO - SO_O_COLETIVO - NUNCA_E_MARCA
+        if uteis and len("".join(palavras)) >= MENOR_MARCA and palavras not in marcas:
+            marcas.append(palavras)
+    return marcas
+
+
+def _lugares_da_marca(texto, marcas):
+    """Quais palavras do texto (os lugares em texto.split()) são o nome de uma das marcas, sem acento nem maiúsculas."""
+    pedacos = [(i, pedaco) for i, palavra in enumerate((texto or "").split()) for pedaco in _sem_acento(palavra)]
+    achados = set()
+    for marca in marcas or ():
+        for n in range(len(pedacos) - len(marca) + 1):
+            if [pedaco for _i, pedaco in pedacos[n:n + len(marca)]] == marca:
+                achados.update(i for i, _pedaco in pedacos[n:n + len(marca)])
+    return achados
+
+
+def tem_marca(texto, marcas):
+    """O texto traz o nome de uma das marcas (marcas_do_produto)?"""
+    return bool(_lugares_da_marca(texto, marcas))
+
+
+def sem_a_marca(texto, marcas):
+    """
+    O texto sem as palavras da marca, nem a palavra de ligação que só levava a ela ("Kit da Marca Tal": "Kit"); "" quando
+    o que sobra não diz o que é o produto (SO_O_COLETIVO).
+    """
+    fora = _lugares_da_marca(texto, marcas)
+    if not fora:
+        return texto
+    ficam = []
+    for i, palavra in enumerate(texto.split()):
+        if i not in fora:
+            ficam.append(palavra)
+            continue
+        while ficam and ficam[-1].lower() in PALAVRAS_DE_LIGACAO:
+            ficam.pop()
+    limpo = " ".join(ficam).strip(" ,.-:")
+    return limpo if set(_sem_acento(limpo)) - PALAVRAS_DE_LIGACAO - SO_O_COLETIVO else ""
+
+
+def _sem_marca_nos_textos(textos, marcas):
+    """
+    Os nossos textos sem o nome das marcas (marcas_do_produto): o nome e a chamada perdem só as palavras dela, e a
+    vantagem e a frase do começo que a trazem ficam de fora. As marcas vão em textos["marcas"], para os textos dos
+    estilos (estilos_da_edicao). Muda textos e o devolve.
+    """
+    if marcas is None:
+        registro_processos.registrar("shopee_video", PROCESSO_DA_MARCA, MARCAS_SEM_RESPOSTA, "", ok=None)
+        return textos
+    onde = ["a capa"] if COM_A_MARCA in (textos.get("capa_de_novo"), textos.get("sem_a_capa")) else []
+    for chave, rotulo in (("nome", "o nome"), ("vantagem", "a vantagem"), ("gancho", "a frase do começo"),
+                          ("chamada", "a chamada")):
+        if tem_marca(textos.get(chave), marcas):
+            textos[chave] = sem_a_marca(textos[chave], marcas) if chave in ("nome", "chamada") else ""
+            onde.append(rotulo)
+    textos["marcas"] = marcas
+    registro_processos.registrar("shopee_video", PROCESSO_DA_MARCA, MARCA_TIRADA if onde else SEM_MARCA,
+                                 ", ".join(onde), ok=True)
+    return textos
+
+
+def por_que_a_frase_nao_serve(frase, nome, marcas=()):
     """O porquê fixo da frase da capa (já limpa) não seguir a regra (P122 e P345 1); "" quando ela segue."""
     if not frase:
         return SEM_FRASE
@@ -3051,29 +3139,34 @@ def por_que_a_frase_nao_serve(frase, nome):
         return LONGA_DEMAIS
     if not PALAVRAS_DA_CAPA[0] <= len(frase.split()) <= PALAVRAS_DA_CAPA[1]:
         return FORA_DAS_PALAVRAS
+    if tem_marca(frase, marcas):
+        return COM_A_MARCA
     if not comeca_pelo_produto(frase, nome):
         return SEM_O_PRODUTO
     return ""
 
 
-def _frase_que_serve(bruto, nome):
+def _frase_que_serve(bruto, nome, marcas=()):
     """
     (frase, porquê) da frase da capa que veio da IA: a frase limpa e "" quando ela segue a regra;
     senão, o porquê fixo. Com letra que não existe no português, a IA corrige uma vez
     (_texto_certo); a frase maior que o limite não é cortada (cortada, perderia o sentido).
     """
     frase = _so_letras(bruto, 10 ** 6)
-    porque = por_que_a_frase_nao_serve(frase, nome)
+    porque = por_que_a_frase_nao_serve(frase, nome, marcas)
     if porque:
         return frase, porque
     certa = _texto_certo(frase, MAXIMO_DA_CAPA)
     if not certa:
         return frase, LETRA_FORA
-    return certa, por_que_a_frase_nao_serve(certa, nome)
+    return certa, por_que_a_frase_nao_serve(certa, nome, marcas)
 
 
-def _explicacao_para_a_ia(frase, porque):
+def _explicacao_para_a_ia(frase, porque, marcas=()):
     """O que estava errado na frase de antes, para o pedido de novo à IA."""
+    if porque == COM_A_MARCA:
+        nomes = ", ".join(" ".join(marca) for marca in marcas if tem_marca(frase, [marca]))
+        return f"\"{frase}\" traz o nome de uma marca ({nomes}): sem ele, diga o tipo do produto e para que serve"
     if porque == LONGA_DEMAIS:
         return f"\"{frase}\" tem {len(frase)} caracteres, mais que {MAXIMO_DA_CAPA}"
     if porque == FORA_DAS_PALAVRAS:
@@ -3085,7 +3178,7 @@ def _explicacao_para_a_ia(frase, porque):
     return "a frase não veio"
 
 
-def _pedir_a_frase_de_novo(textos, frase, porque):
+def _pedir_a_frase_de_novo(textos, frase, porque, marcas=()):
     """A frase da capa que a IA reescreveu, numa chamada só de texto; "" sem resposta."""
     import asyncio
 
@@ -3093,7 +3186,7 @@ def _pedir_a_frase_de_novo(textos, frase, porque):
     pedido = PROMPT_DA_FRASE_DA_CAPA.format(
         minimo=PALAVRAS_DA_CAPA[0], maximo_de_palavras=PALAVRAS_DA_CAPA[1], maximo=MAXIMO_DA_CAPA,
         nome=textos.get("nome") or "o do vídeo", vantagem=textos.get("vantagem") or "a que o vídeo mostra",
-        porque=_explicacao_para_a_ia(frase, porque))
+        porque=_explicacao_para_a_ia(frase, porque, marcas))
     try:
         resposta = asyncio.run(api_gemini.gerar_texto_gemini(pedido))
     except Exception:
@@ -3102,7 +3195,7 @@ def _pedir_a_frase_de_novo(textos, frase, porque):
     return linhas[0].strip("\"'“”").rstrip(".") if linhas else ""
 
 
-def _com_a_frase_da_capa(bruto, textos):
+def _com_a_frase_da_capa(bruto, textos, marcas=()):
     """
     Põe em textos["capa"] a frase da capa (P122) que a IA escreveu, quando ela segue a regra
     (por_que_a_frase_nao_serve). A que não segue volta à IA uma vez, só a frase, com o que estava
@@ -3110,14 +3203,14 @@ def _com_a_frase_da_capa(bruto, textos):
     guarda o porquê da 2ª, e a capa vai com a vantagem (frase_da_capa). Muda textos e o devolve.
     """
     nome = textos.get("nome", "")
-    frase, porque = _frase_que_serve(bruto, nome)
+    frase, porque = _frase_que_serve(bruto, nome, marcas)
     if not porque:
         textos["capa"] = frase
         return textos
     textos["capa_de_novo"] = porque
     # Sem o nome nem a vantagem, a IA não teria de onde tirar a frase: sem pedir de novo.
-    pedida = _pedir_a_frase_de_novo(textos, frase, porque) if nome or textos.get("vantagem") else ""
-    nova, porque_da_nova = _frase_que_serve(pedida, nome)
+    pedida = _pedir_a_frase_de_novo(textos, frase, porque, marcas) if nome or textos.get("vantagem") else ""
+    nova, porque_da_nova = _frase_que_serve(pedida, nome, marcas)
     if porque_da_nova:
         textos["sem_a_capa"] = porque_da_nova
     else:
@@ -3238,7 +3331,8 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         textos[CHAVE_DAS_MANCHETES] = MANCHETES_NO_VIDRO
         if olhado != MINIATURA_A_DIREITA:
             textos["lado_olhado"] = olhado
-        textos = _com_a_frase_da_capa(str(dados.get("capa") or ""), textos)
+        marcas = marcas_do_produto(dados.get("marcas"))
+        textos = _sem_marca_nos_textos(_com_a_frase_da_capa(str(dados.get("capa") or ""), textos, marcas), marcas)
         # Sem a miniatura, o canto dela não precisa da 2ª pergunta.
         if lado != SEM_MINIATURA:
             textos = _conferir_o_canto(video, textos, olhado)

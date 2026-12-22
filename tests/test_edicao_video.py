@@ -2865,6 +2865,63 @@ def test_sem_a_frase_certa_nem_na_2a_vez_a_capa_vai_com_o_nome_e_o_registro_diz_
     assert pedidos == [] and "capa" not in textos and edicao_video.frase_da_capa(textos) == ""
 
 
+# --- A marca nos nossos textos (P345 1, capa das amostras de 22/12) ---
+
+def _registro_da_marca():
+    import registro_processos as rp
+    return [(r[2], r[3]) for r in rp.sequencia("shopee_video", edicao_video.PROCESSO_DA_MARCA, "2000-01-01 00:00:00")]
+
+
+def test_capa_com_a_marca_volta_a_ia_e_vai_com_o_que_o_produto_e(monkeypatch):
+    # Uma capa das amostras de 22/12 saiu com a marca e a linha do kit, embora o pedido já dissesse "nunca o nome de uma
+    # marca" (P345 1): a IA diz também as marcas que vê, e o servidor confere.
+    import json
+    pedidos = _ia_dos_textos(monkeypatch, json.dumps({
+        "nome": "Kit Cabelo Fada Marca Tal", "vantagem": "Fortalece os fios", "capa": "Kit Fada Marca Tal",
+        "gancho": "Meu cabelo mudou", "chamada": "Garanta o seu kit da Marca Tal!", "marcas": ["Marca Tal", "Fada"]}),
+        ["Kit para crescer cabelo"])
+    textos = edicao_video.textos_da_tela("v.mp4", "Kit Cabelo Fada Marca Tal 4 itens")
+    assert textos["capa"] == "Kit para crescer cabelo" and textos["capa_de_novo"] == edicao_video.COM_A_MARCA
+    # O pedido diz qual nome não entra; o do nome e o da chamada saem, e o resto do texto fica.
+    assert '"Kit Fada Marca Tal" traz o nome de uma marca (marca tal, fada)' in pedidos[0]
+    assert (textos["nome"], textos["chamada"], textos["vantagem"], textos["gancho"]) == (
+        "Kit Cabelo", "Garanta o seu kit", "Fortalece os fios", "Meu cabelo mudou")
+    assert _registro_da_marca() == [(edicao_video.MARCA_TIRADA, "a capa, o nome, a chamada")]
+    # Com a marca também na 2ª vez, vai o nome sem ela.
+    _ia_dos_textos(monkeypatch, json.dumps({
+        "nome": "Perfume Fada", "vantagem": "Perfume Fada dura o dia todo", "capa": "Perfume Fada",
+        "gancho": "Todo mundo ama Fada", "marcas": ["Fada"]}), ["Perfume Fada doce"])
+    textos = edicao_video.textos_da_tela("v.mp4", "Perfume Fada")
+    assert "capa" not in textos and edicao_video.frase_da_capa(textos) == "Perfume"
+    # A vantagem e a frase do começo com a marca ficam de fora: sem a palavra, perderiam o sentido.
+    assert (textos["vantagem"], textos["gancho"]) == ("", "")
+    assert edicao_video.partes_na_tela(textos)[:2] == ("Perfume", None)
+
+
+def test_sem_marca_ou_sem_a_lista_os_textos_ficam_como_vieram(monkeypatch):
+    import json
+    resposta = {"nome": "Copo Térmico", "vantagem": "Mantém gelado", "capa": "Copo térmico gelado",
+                "gancho": "Achei na Shopee o copo", "chamada": "Garanta na Shopee"}
+    for marcas, registro in (([], (edicao_video.SEM_MARCA, "")), (None, (edicao_video.MARCAS_SEM_RESPOSTA, "")),
+                             # A Shopee não é a marca do produto, e palavra solta ou curta demais não casa com nada.
+                             (["Shopee", "de", "Kit", "X", 7], (edicao_video.SEM_MARCA, ""))):
+        _ia_dos_textos(monkeypatch, json.dumps(dict(resposta, **({} if marcas is None else {"marcas": marcas}))), [])
+        textos = edicao_video.textos_da_tela("v.mp4", "Copo")
+        assert {chave: textos[chave] for chave in resposta} == resposta
+        assert _registro_da_marca()[-1] == registro
+    assert '"marcas": []' in edicao_video.PROMPT_DOS_TEXTOS
+
+
+def test_o_texto_sem_a_marca_perde_so_as_palavras_dela():
+    marcas = edicao_video.marcas_do_produto(["Marca-Tal", "Fadá"])
+    assert marcas == [["marca", "tal"], ["fada"]]
+    for texto, limpo in (("Garanta o seu kit da Marca Tal!", "Garanta o seu kit"), ("Garanta já o Fada aqui", "Garanta já aqui"),
+                         ("Perfume FADA, 50 ml", "Perfume 50 ml"), ("Kit Marca Tal", ""), ("Kit da Fada", ""),
+                         ("Fadas de pelúcia", "Fadas de pelúcia"), ("A marca é boa", "A marca é boa"), ("", "")):
+        assert edicao_video.sem_a_marca(texto, marcas) == limpo, texto
+    assert edicao_video.marcas_do_produto("Marca Tal") is None
+
+
 def test_frase_da_capa_comeca_pelo_que_e_o_produto():
     # A 1ª palavra (sem artigo nem número na frente) tem o mesmo começo de uma palavra do nome:
     # o plural, o diminutivo e o acento não atrapalham.
