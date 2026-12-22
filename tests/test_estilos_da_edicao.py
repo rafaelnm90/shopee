@@ -123,10 +123,11 @@ def plano(estilo, texto=FALA, marcas=None, duracao=9.0, musica="/m/musica_calma.
 @pytest.fixture
 def som_do_video(monkeypatch):
     """O som do vídeo, sem ffmpeg: um vídeo com voz a -24 LUFS e as pausas em silêncio."""
-    estado = {"mudo": False, "fundo": 40.0, "irregular": False}
+    estado = {"mudo": False, "fundo": 40.0, "irregular": False, "vazio": False}
     monkeypatch.setattr(videos, "mudo", lambda v: estado["mudo"])
     monkeypatch.setattr(videos, "volume_do_som", lambda v: -24.0)
     monkeypatch.setattr(ee, "fundo_das_pausas", lambda v, p: estado["fundo"])
+    monkeypatch.setattr(ee, "sem_nada_por_baixo", lambda v, p: estado["vazio"])
     monkeypatch.setattr(ee, "_voz_irregular", lambda v, p: estado["irregular"])
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d: [])
     return estado
@@ -220,6 +221,28 @@ def test_a_musica_so_entra_no_video_sem_musica(som_do_video):
     assert "musica" not in plano(ee.ZOEIRA, marcas={"musica": False})["som"]
     som_do_video["fundo"] = 40.0
     assert "musica" not in plano(ee.ZOEIRA, com_musica=False)["som"]                      # desligada no painel
+    # A IA ouve música onde só há a voz (2 das amostras de 22/12/2026): o silêncio entre as palavras a desmente. A que o
+    # robô pôs por baixo da narração, ele sabe que está lá.
+    som_do_video["vazio"] = True
+    assert "musica" in plano(ee.ZOEIRA, marcas={"musica": True})["som"]
+    assert "musica" not in plano(ee.ZOEIRA, marcas={"musica": True, "musica_certa": True})["som"]
+
+
+@pytest.mark.parametrize("pausas, vazio", [
+    ((-50, -48), True),          # só a voz: entre as palavras, quase nada
+    ((-50, -36), False),         # uma pausa só com som já é dúvida: vale a resposta da IA
+    ((-34, -35), False),         # a música baixinha segura o som nas pausas
+    ((-50,), False)])            # uma pausa só não diz nada
+def test_o_silencio_entre_as_palavras_diz_que_nao_ha_musica(monkeypatch, pausas, vazio):
+    palavras, volumes = [], []
+    for i in range(len(pausas) + 1):
+        palavras.append({"t": len(volumes) * 0.05, "fim": len(volumes) * 0.05 + 0.6})
+        volumes += [-20.0] * 12
+        if i < len(pausas):
+            volumes += [-24.0, pausas[i], pausas[i], -25.0]
+    monkeypatch.setattr(videos, "som_por_janela", lambda v, janela: volumes if janela == 0.05 else 1 / 0)
+    assert ee.sem_nada_por_baixo("v.mp4", palavras) is vazio
+    assert ee.sem_nada_por_baixo("v.mp4", []) is False
 
 
 def test_a_conversa_de_fundo_nao_fica_no_som(som_do_video):
@@ -274,6 +297,12 @@ def test_o_video_sem_musica_ganha_a_nossa_baixinha_na_edicao_normal_pedida_na_ho
     # Sem estilo (o robô e o envio do horário), tudo como antes.
     edicao_video.editar_para_postar(video, b"foto", destino, "Luminária")
     assert len(postas) == 1 and recebidos[-1][0] == "bruto.mp4"
+    # A IA que ouve música onde só há a voz: o silêncio entre as palavras a desmente (22/12/2026).
+    _editor_que_anota(monkeypatch, {"tem_musica": True})
+    vistas = []
+    monkeypatch.setattr(ee, "sem_nada_por_baixo", lambda v, palavras: vistas.append(palavras) or True)
+    edicao_video.editar_para_postar(video, b"foto", destino, "Luminária", estilo=ee.NORMAL)
+    assert len(postas) == 2 and vistas == [[{"t": 0.0, "fim": 0.4}, {"t": 0.5, "fim": 0.9}]]
 
 
 def test_o_video_que_ja_chega_com_musica_nao_ganha_outra_nem_no_normal_nem_nos_estilos(tmp_path, monkeypatch):
@@ -284,6 +313,7 @@ def test_o_video_que_ja_chega_com_musica_nao_ganha_outra_nem_no_normal_nem_nos_e
     recebidos = _editor_que_anota(monkeypatch, {"tem_musica": False})
     monkeypatch.setattr(videos, "palavras_faladas", lambda v: [])
     monkeypatch.setattr(ee, "musica_por_baixo", lambda *a: chamadas.append(a) or ee.JA_HA_ALGO_TOCANDO)
+    monkeypatch.setattr(ee, "sem_nada_por_baixo", lambda v, palavras: False)
     edicao_video.editar_para_postar(video, b"foto", destino, "Luminária", estilo=ee.NORMAL, tem_musica=True)
     assert chamadas == [] and recebidos[-1][0] == "bruto.mp4"
     monkeypatch.setattr(videos, "duracao", lambda v: 9.0)
@@ -303,7 +333,7 @@ def test_o_video_que_ja_chega_com_musica_nao_ganha_outra_nem_no_normal_nem_nos_e
 
 
 @pytest.mark.parametrize("textos, palavras, porque", [
-    ({"tem_musica": True}, [], ""), ({}, [], ""), ({"tem_musica": False}, None, ""),
+    ({"tem_musica": True}, [], ""), ({}, [], ""), ({"tem_musica": False}, None, ""), ({"tem_musica": True}, None, ""),
     ({"tem_musica": False}, [(0.0, 0.4, "Olha")], ee.JA_HA_ALGO_TOCANDO)])
 def test_a_musica_nao_entra_onde_ja_ha_uma_ou_sem_a_certeza(tmp_path, monkeypatch, textos, palavras, porque):
     # "Duas músicas em cima, não faz sentido" (Rafael, 21/12/2026): com a IA ouvindo música, sem a resposta dela, sem o

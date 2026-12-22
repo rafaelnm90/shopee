@@ -4197,14 +4197,17 @@ PROCESSO_DA_MUSICA_BAIXINHA = "edição do vídeo: música baixinha no vídeo se
 def _com_a_musica_baixinha(video, textos, destino):
     """
     O vídeo sem música nenhuma com a nossa por baixo, ao lado do destino (estilos_da_edicao.musica_por_baixo); "" quando
-    ele vai com o som dele: a IA ouviu música nele ou não disse, o reconhecimento de voz não o ouviu, ou já há algo
-    tocando por baixo da fala.
+    ele vai com o som dele: a IA ouviu música nele ou não disse (e o silêncio entre as palavras não a desmente), o
+    reconhecimento de voz não o ouviu, ou já há algo tocando por baixo da fala.
     """
     import estilos_da_edicao
-    if textos.get("tem_musica") is not False or videos.mudo(video):
+    if textos.get("musica_certa") or videos.mudo(video):
         return ""
     palavras = videos.palavras_faladas(video)
     if palavras is None:
+        return ""
+    if textos.get("tem_musica") is not False and not estilos_da_edicao.sem_nada_por_baixo(
+            video, [{"t": inicio, "fim": fim} for inicio, fim, _palavra in palavras]):
         return ""
     musica = _caminho(musicas_de_fundo(video, escolhida=textos.get("musica"), forcar=True)[0])
     arquivo = os.path.splitext(destino)[0] + "_com_musica.mp4"
@@ -4294,7 +4297,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
                             **({"formula": formula} if formula is not None else {})) if produto else {}
     if textos and tem_musica:
-        textos["tem_musica"] = True
+        textos["tem_musica"] = textos["musica_certa"] = True
     vez_da_frase = textos.get("abertura", "")
     # A música de fundo no vídeo sem som (P55) e no de som baixo demais em que ninguém fala (P237 1): a fala que a IA
     # ouviu evita perguntar ao reconhecimento de voz.

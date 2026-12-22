@@ -133,6 +133,10 @@ MUSICA_CHEIA = {"musica_aconchegante.m4a": 22.857, "musica_animada.m4a": 8.136, 
                 "musica_tecnologia.m4a": 8.571, "musica_tropical.m4a": 9.6}
 # Com o fundo das pausas a menos disto da voz, já há algo tocando (ou barulho demais): a nossa música não entra.
 FUNDO_JA_CHEIO = 12.0
+# E, com o silêncio entre as palavras a mais disto abaixo da voz, não há música nenhuma, mesmo que a IA diga que há: nas
+# amostras de 22/12/2026, ela ouviu música em 2 vídeos que só tinham a fala (o silêncio ficava uns 27 dB abaixo).
+FUNDO_VAZIO = 22.0
+PAUSA_CURTA = 0.15                  # s entre uma palavra e a seguinte: já dá para ouvir o que toca por baixo
 VOZ_IRREGULAR = 12.0                # dB entre a parte alta e a baixa da voz: o compressor leve entra antes
 
 
@@ -215,8 +219,9 @@ _REGRAS_DA_ZOEIRA = (
 _REGRAS_DO_DINAMICO = (
     "O tom é o de um comercial curto: cada texto diz, com verbo e energia, o que a imagem mostra naquele momento. ")
 _NUNCA = (
-    "Nunca: preço, desconto, promoção, prazo, garantia, número que o vídeo não mostra, nome de marca, promessa de "
-    "saúde, palavrão, e piada com o corpo, a aparência, a idade, a profissão ou qualquer grupo de pessoas. ")
+    "Nunca: preço, desconto, promoção, prazo, garantia, número que o vídeo não mostra, nome de marca, de linha ou de "
+    "coleção (nem o que está escrito na embalagem ou no vídeo), promessa de saúde, palavrão, e piada com o corpo, a "
+    "aparência, a idade, a profissão ou qualquer grupo de pessoas. ")
 
 
 def _pedido_com_fala(estilo, nome, palavras, duracao):
@@ -786,6 +791,29 @@ def fundo_das_pausas(video, palavras):
     return sorted(na_fala)[len(na_fala) // 2] - sorted(na_pausa)[len(na_pausa) // 2]
 
 
+def sem_nada_por_baixo(video, palavras):
+    """
+    True quando, nas pausas curtas entre as palavras, o som cai mais de FUNDO_VAZIO dB abaixo do da fala: só há a voz no
+    vídeo. Pede ao menos 2 pausas (o fim da fala conta como uma), porque a batida de uma música também tem falhas.
+    """
+    janela = 0.05
+    volumes = videos.som_por_janela(video, janela=janela)
+    na_fala = sorted(v for i, v in enumerate(volumes) if any(p["t"] <= (i + 0.5) * janela <= p["fim"] for p in palavras))
+    pausas = [(a["fim"], b["t"]) for a, b in zip(palavras, palavras[1:]) if b["t"] - a["fim"] >= PAUSA_CURTA]
+    if palavras and len(volumes) * janela - palavras[-1]["fim"] >= 2 * PAUSA_CURTA:
+        pausas.append((palavras[-1]["fim"], len(volumes) * janela))
+    mais_quietos = []
+    for inicio, fim in pausas:
+        dentro = [v for i, v in enumerate(volumes) if inicio <= i * janela and (i + 1) * janela <= fim + 1e-6]
+        if dentro:
+            mais_quietos.append(min(dentro))
+    if len(na_fala) < 10 or len(mais_quietos) < 2:
+        return False
+    mais_quietos.sort()
+    # Com um número par de pausas, vale a mais alta das duas do meio: na dúvida, há algo por baixo.
+    return na_fala[len(na_fala) // 2] - mais_quietos[len(mais_quietos) // 2] > FUNDO_VAZIO
+
+
 def _voz_irregular(video, palavras):
     """A parte baixa da voz está mais de VOZ_IRREGULAR dB abaixo da alta (quem fala longe do celular: lição 41)?"""
     volumes = [v for i, v in enumerate(videos.som_por_janela(video, janela=0.3))
@@ -799,14 +827,15 @@ def _voz_irregular(video, palavras):
 def som_do_plano(video, marcas, palavras, com_musica, musica, efeitos, duracao):
     """
     O som do vídeo em números: a voz (no volume das músicas), a nossa música só quando o vídeo não tem uma, baixa sob
-    cada fala, e os efeitos. com_musica: o painel deixa a música entrar; musica: o arquivo dela.
+    cada fala, e os efeitos. com_musica: o painel deixa a música entrar; musica: o arquivo dela. O silêncio entre as
+    palavras vale mais que o que a IA ouviu (sem_nada_por_baixo), menos com a música que o robô já pôs (musica_certa).
     """
     com_som = not videos.mudo(video)
     com_voz = bool(palavras) and marcas.get("fala") != "conversa"
     ja_tem = com_som and marcas.get("musica") is True
-    if com_voz and not ja_tem:
-        fundo = fundo_das_pausas(video, palavras)
-        ja_tem = fundo is not None and fundo < FUNDO_JA_CHEIO
+    if com_voz and not marcas.get("musica_certa"):
+        fundo = fundo_das_pausas(video, palavras) if not ja_tem else None
+        ja_tem = (fundo is not None and fundo < FUNDO_JA_CHEIO) or (ja_tem and not sem_nada_por_baixo(video, palavras))
     entra = bool(com_musica and musica and not ja_tem)
     som = {"efeitos": [dict(e, ganho=_ganho(e["som"], com_voz)) for e in efeitos], "ja_tem_musica": bool(ja_tem)}
     if com_som and marcas.get("fala") != "conversa":
@@ -1102,6 +1131,7 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
         if textos.get("tem_musica") is True:
             # Basta uma das duas respostas da IA (ou o robô, que já pôs a dele com a narração) dizer que há música.
             marcas["musica"] = True
+            marcas["musica_certa"] = bool(textos.get("musica_certa"))
         plano = plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas,
                                com_legenda=escolhas.get("legenda", True), com_musica=escolhas.get("musica", True),
                                musica=musica, cor=cor)
