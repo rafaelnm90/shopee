@@ -510,6 +510,7 @@ SEM_META = {
     ("bot_mestre", "canal afiliados: "), ("bot_mestre", "garimpo de ofertas"), ("bot_mestre", "data dupla: "),
     ("bot_mestre", "lembrete de pergunta do Claude"), ("bot_mestre", "lembrete de informação do Claude"),
     ("bot_mestre", "link da isca pedido pelo Claude"), ("bot_mestre", "mudança do Claude: "),
+    ("bot_mestre", "propaganda no Grupo Público"),
     ("bot_mestre", "pausa automática"),
     ("conta_nova", "conta nova: "), ("divulgacao", "conta nova: "), ("espiao", "conta nova: "),
     ("carrosseis", "carrossel: "),

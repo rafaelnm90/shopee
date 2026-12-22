@@ -91,6 +91,7 @@ import conferencia_espiao  # o nome que a IA do Espião deu confere com o produt
 import perguntas_rafael  # as perguntas do Claude no privado, lembradas de hora em hora
 import mudancas_rafael  # as mudanças do Claude, com o antes e o depois, e o "volta N" do Rafael
 import edicao_claude  # a chamada do Claude na hora, pelo PR de avisos
+import propaganda_publico  # a propaganda dos outros sai do Grupo Público na hora
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
@@ -590,6 +591,12 @@ painel_admins.configurar_dependencias(bot, ADMIN_ID)
 
 dp.include_router(painel_ia.router)
 painel_ia.configurar_dependencias(bot, ADMIN_ID)
+
+# A propaganda de fora sai do Grupo Público antes de qualquer fluxo ver a mensagem, também a editada depois (P450 1).
+dp.include_router(propaganda_publico.router)
+propaganda_publico.configurar_dependencias(bot, ADMIN_ID)
+dp.message.outer_middleware(propaganda_publico.PropagandaMiddleware())
+dp.edited_message.outer_middleware(propaganda_publico.PropagandaMiddleware())
 
 # Por último: o vídeo solto no privado vai ao editor pelo bot só se nenhum fluxo acima o espera (P428 1).
 dp.include_router(editor_pelo_bot.roteador())

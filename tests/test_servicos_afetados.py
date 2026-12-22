@@ -21,7 +21,8 @@ def test_midia_lida_a_cada_uso_nao_reinicia_ninguem():
 
 
 def test_modulo_de_um_robo_reinicia_so_ele():
-    assert sa.servicos_afetados(["faxina_baixador.py"]) == ["divulgacao_canal_bot", "downloader_bot"]
+    assert sa.servicos_afetados(["olhar_canais.py"]) == ["divulgacao_canal_bot"]
+    assert sa.servicos_afetados(["blacklist_captura.py"]) == ["bot_mestre_bot", "espelhador_videos_autorais_bot"]
     assert sa.servicos_afetados(["painel_notas.py"]) == ["bot_mestre_bot"]
     assert sa.servicos_afetados(["servicos_linux/downloader_bot.service"]) == ["downloader_bot"]
 
