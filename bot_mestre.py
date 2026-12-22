@@ -7816,6 +7816,8 @@ def montar_legenda_achadinho(nome, preco, taxa, nota, link, gancho=None):
     O bloco de preço é montado por código, nunca pela IA: o número sai sempre exato
     e o layout não quebra quando a IA falha.
     """
+    # O sinal de menor num nome de anúncio ou na linha da IA quebraria o HTML, e o post não sairia.
+    nome, gancho = html_escape(str(nome), quote=False), html_escape(gancho, quote=False) if gancho else gancho
     original, atual, taxa = preco_de_por(preco, taxa)
     if atual is None:
         return f"{gancho or random.choice(ABERTURAS_ACHADINHO)}\n\n📦 <b>{nome}</b>\n\n🔗 <b>Confira a oferta aqui</b> 👇\n{link}"
@@ -8065,7 +8067,7 @@ async def processar_garimpo_automatico(forcado=False):
             continue
             
         item_id = str(item_escolhido.get("itemId"))
-        nome = item_escolhido.get("productName", "Produto Exclusivo")
+        nome = limpar_nome_produto(item_escolhido.get("productName")) or "Produto Exclusivo"
         preco = item_escolhido.get("price", "Consultar na Loja")
         
         taxa_desconto = item_escolhido.get("priceDiscountRate")
@@ -17183,8 +17185,9 @@ _CONECTIVOS_TITULO = {"de","da","do","das","dos","com","para","por","e","em",
 def limpar_nome_produto(nome, limite=999):
     """Vendedor da Shopee empilha palavra-chave no título: 'Chinelo Bebê Chinelo
     Infantil Baby Chinelo Baby Chinelo Bebe'. Remove a repetição (ignorando
-    acento e caixa) e corta em fronteira de palavra, nunca no meio."""
-    palavras = re.sub(r"\s+", " ", str(nome or "")).strip().split()
+    acento e caixa) e corta em fronteira de palavra, nunca no meio. O título que já vem
+    cortado do anúncio ("Porta Joias (Sem Ca") perde o parêntese que não fecha."""
+    palavras = re.sub(r"\s+(?=[,;:.](\s|$))", "", str(nome or "")).split()
     vistas, saida = set(), []
     for p in palavras:
         chave = unicodedata.normalize("NFKD", p.lower()).encode("ascii", "ignore").decode()
@@ -17199,8 +17202,10 @@ def limpar_nome_produto(nome, limite=999):
     if len(texto) > limite:
         texto = texto[:limite].rsplit(" ", 1)[0]
 
-    # Tira conectivo pendurado no fim ("... Bluetooth De…")
-    partes = texto.split()
+    texto = re.sub(r"\s*[(\[][^()\[\]]*$", "", texto)
+
+    # Tira conectivo pendurado no fim ("... Bluetooth De…") e o sinal que ele deixa solto
+    partes = texto.rstrip(" -–|/,+&").split()
     while partes and re.sub(r"[^a-z0-9]", "", partes[-1].lower()) in _CONECTIVOS_TITULO:
         partes.pop()
     texto = " ".join(partes)
@@ -17320,7 +17325,7 @@ async def montar_resposta_busca(termo, ofertas, total_bruto):
         link = await converter_link_shopee(oferta.get("productLink"), api_shopee.ETIQUETA_BUSCA)
 
         linhas.append(rotulo)
-        linhas.append(f"<a href='{link}'>{limpar_nome_produto(nome)}</a>")
+        linhas.append(f"<a href='{link}'>{html_escape(limpar_nome_produto(nome), quote=False)}</a>")
         linhas.append(detalhes_da_oferta(oferta))
         linhas.append("")
 
@@ -17340,7 +17345,7 @@ def texto_do_link_colado(link, dados):
     """
     if dados and dados.get("productName"):
         linhas = ["🔗 <b>Produto que você mandou</b>\n",
-                  f"<a href='{link}'>{limpar_nome_produto(dados.get('productName'))}</a>"]
+                  f"<a href='{link}'>{html_escape(limpar_nome_produto(dados.get('productName')), quote=False)}</a>"]
         detalhes = detalhes_da_oferta(dados)
         if detalhes:
             linhas.append(detalhes)
