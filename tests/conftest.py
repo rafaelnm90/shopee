@@ -257,7 +257,11 @@ def sem_consulta_de_produto_de_verdade(monkeypatch):
 
     async def sem_rede(loja, item, campos):
         return False, None
+
+    async def sem_resposta(_consulta):
+        return None
     monkeypatch.setattr(api_shopee, "_consultar_um_produto", sem_rede)
+    monkeypatch.setattr(api_shopee, "_consultar", sem_resposta)       # o relatório de vendas do Claude
 
 
 @pytest.fixture

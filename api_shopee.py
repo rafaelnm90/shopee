@@ -646,6 +646,43 @@ async def situacao_do_anuncio(item):
             "vendidos": int(_taxa(no.get("sales")) or 0), "porcento": porcento_no_video(no)}
 
 
+async def _consultar(consulta):
+    """O "data" da resposta da API de afiliado a uma consulta escrita inteira, ou None quando ela não dá certo."""
+    if not (SHOPEE_APP_ID and SHOPEE_APP_SECRET):
+        return None
+    headers, corpo = gerar_headers_e_payload({"query": consulta})
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post("https://open-api.affiliate.shopee.com.br/graphql",
+                                    headers=headers, data=corpo) as resposta:
+                dados = await resposta.json(content_type=None) if resposta.status == 200 else None
+    except Exception as e:
+        logger.warning(f"⚠️ [API Shopee] Consulta do relatório falhou: {type(e).__name__}")
+        return None
+    return None if not dados or dados.get("errors") else dados.get("data") or {}
+
+
+# O que diz por onde a compra chegou. Um campo que a API não tem derruba a consulta inteira: por isso ela é separada da
+# do financeiro, e os campos são conferidos antes na lista que a própria API dá.
+CAMPOS_DO_CAMINHO = ("purchaseTime", "clickTime", "device", "referrer", "utmContent")
+
+
+async def caminho_das_compras(inicio, fim):
+    """
+    (os campos que a API tem, as compras de inicio a fim, em segundos, com só os CAMPOS_DO_CAMINHO) para o relatório de
+    vendas do Claude: se o clique veio do aplicativo ou do site e quanto tempo antes da compra. (None, None) quando a
+    API não responde.
+    """
+    dados = await _consultar('query { __type(name: "ConversionReport") { fields { name } } }')
+    campos = [str(c.get("name")) for c in ((dados or {}).get("__type") or {}).get("fields") or []]
+    pedir = [c for c in CAMPOS_DO_CAMINHO if not campos or c in campos]
+    dados = await _consultar(f"query {{ conversionReport(purchaseTimeStart: {int(inicio)}, purchaseTimeEnd: {int(fim)}, "
+                             f"limit: 500) {{ nodes {{ {' '.join(pedir)} }} }} }}")
+    if dados is None:
+        return (campos, None) if campos else (None, None)
+    return campos, (dados.get("conversionReport") or {}).get("nodes") or []
+
+
 async def nota_e_vendidos(link):
     """
     (a nota, os vendidos) do anúncio a que o link leva, pela API de afiliado: a nota e os vendidos no post do Canal
