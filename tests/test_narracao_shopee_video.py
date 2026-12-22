@@ -188,6 +188,39 @@ def test_na_vez_da_voz_o_video_narrado_fica_no_destino_e_o_seguinte_vai_so_com_a
                                     (narracao.NA_VEZ_DA_MUSICA, "", None)]
 
 
+def test_o_texto_que_a_voz_leu_fica_guardado_para_a_legenda_do_video_narrado(monkeypatch, tmp_path):
+    # Nas amostras de 22/12, a legenda do vídeo narrado saiu "trás" no lugar de "traz": a legenda é o próprio texto.
+    video = _video_sem_fala(monkeypatch, tmp_path)
+    destino = str(tmp_path / "narrado.mp4")
+
+    class Kokoro:
+        def get_voices(self):
+            return ["pf_dora", "pm_alex"]
+
+    def misturar(video, wav, destino, duracao, mudo):
+        open(destino, "wb").write(b"narrado")
+        return True
+
+    monkeypatch.setattr(narracao, "_kokoro", Kokoro)
+    monkeypatch.setattr(narracao, "_falas_que_cabem", lambda *a: (
+        "Quer cuidar dos fios? Esse kit traz tudo!", [("mulher", "m.wav", 8.0, 1.0)], ""))
+    monkeypatch.setattr(narracao, "misturar_para_postar", misturar)
+    assert narracao.narrar_para_postar(video, "Kit", destino) == narracao.COM_A_VOZ
+    legendas = narracao.legendas_do_roteiro(destino)
+    assert [frase for _inicio, _fim, frase in legendas] == ["Quer cuidar dos fios?", "Esse kit traz tudo!"]
+    # As frases uma depois da outra, da entrada da voz ao fim dela.
+    assert legendas[0][0] == narracao.COMECO_DA_VOZ and legendas[0][1] == legendas[1][0]
+    assert legendas[1][1] == narracao.COMECO_DA_VOZ + 8.0
+    # O arquivo que muda não leva a fala de antes, e só os últimos ficam guardados.
+    open(destino, "wb").write(b"outro video no mesmo lugar")
+    assert narracao.legendas_do_roteiro(destino) == []
+    for n in range(narracao.ROTEIROS_GUARDADOS + 3):
+        arquivo = str(tmp_path / f"n{n}.mp4")
+        open(arquivo, "wb").write(b"n")
+        narracao.guardar_o_roteiro(arquivo, "Uma fala.", 2.0)
+    assert len(narracao._roteiros) == narracao.ROTEIROS_GUARDADOS
+
+
 def test_a_voz_que_falha_devolve_a_vez_e_o_video_vai_como_antes(monkeypatch, tmp_path):
     video = _video_sem_fala(monkeypatch, tmp_path, mudo=False)
     destino = str(tmp_path / "narrado.mp4")

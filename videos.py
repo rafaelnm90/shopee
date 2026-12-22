@@ -749,7 +749,7 @@ _falas_ouvidas = OrderedDict()
 _trava_das_falas = threading.Lock()
 
 
-def _marca_do_arquivo(caminho):
+def marca_do_arquivo(caminho):
     """O que muda quando o arquivo muda: (caminho real, tamanho, hora da última mudança, inode); None sem ele."""
     try:
         estado = os.stat(caminho)
@@ -767,7 +767,7 @@ def palavras_faladas(caminho):
     """
     if not os.path.exists(caminho):
         return None
-    marca = _marca_do_arquivo(caminho)
+    marca = marca_do_arquivo(caminho)
     with _trava_das_falas:
         if marca is not None and marca in _falas_ouvidas:
             _falas_ouvidas.move_to_end(marca)
