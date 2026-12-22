@@ -5,6 +5,7 @@ name: Olhar os canais e grupos (cifrado)
 # novos. Só roda à mão. Ações:
 #   olhar   os canais e grupos dele e a conversa dele com o bot;
 #   radar   só o texto das conversas dos grupos dos outros em que a conta dele já está;
+#   vistas  quantas pessoas veem cada tipo de post dos canais dele, por hora e por dia, na última semana;
 #   apagar  depois de lido: apaga o pacote no servidor e o ramo.
 #
 # O repositório e os logs do Actions são públicos: o arquivo só abre com a chave do servidor, e aqui
@@ -15,7 +16,7 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [olhar, radar, apagar]
+        options: [olhar, radar, vistas, apagar]
         default: olhar
       horas:
         description: "Quantas horas para trás (vazio: 3 no olhar, 24 no radar; no máximo 48)"

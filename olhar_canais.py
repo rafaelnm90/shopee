@@ -7,7 +7,8 @@ O checkup diz quantos posts saíram; aqui o Claude vê os posts como quem está 
 grupo em que o Rafael é dono ou administrador (a lista do registro_admins, que acha sozinha os que ele criar depois)
 e para a conversa dele com o bot, onde chegam os vídeos e os avisos, sem as mensagens com dado de acesso. O radar faz
 o mesmo, só com o texto, nos grupos dos outros em que a conta dele já está (pedido das 18:16: as conversas, as
-dúvidas e as mudanças de regra da Shopee), com o que a IA separou; lá, nada é postado nem respondido.
+dúvidas e as mudanças de regra da Shopee), com o que a IA separou; lá, nada é postado nem respondido. As vistas dizem
+quantas pessoas veem cada tipo de post dos canais dele, por hora e por dia, na última semana (toda segunda).
 
 Quem lê é a conta principal, dentro do divulgacao_canal: uma sessão do Telethon não pode estar em dois processos. O
 olhar_canais.yml deixa o pedido no banco (CHAVE), o laço da conta (loop_da_conta) o atende em poucos segundos, só
@@ -16,7 +17,7 @@ lendo, e o resultado fica em PASTA até o próximo. Usado por: divulgacao_canal 
 O repositório e os logs do Actions são públicos, e aqui há nomes e mensagens de pessoas: o pacote só sai cifrado, com
 a chave do registro_privado, e no log vão só as contagens.
 
-    python3 olhar_canais.py olhar [HORAS] | radar [HORAS]   pede e espera ficar pronto (no servidor)
+    python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas   pede e espera ficar pronto (no servidor)
     python3 olhar_canais.py cifrado                          o último pacote, cifrado (no servidor)
     python3 olhar_canais.py apagar                           apaga o último pacote (no servidor)
     python3 olhar_canais.py ler ARQUIVO PASTA                abre no scratchpad do Claude
@@ -28,6 +29,7 @@ import logging
 import os
 import re
 import shutil
+import statistics
 import sys
 import time
 import zipfile
@@ -39,6 +41,7 @@ import db
 import fuso
 import links_shopee
 import registro_processos
+import rotinas
 import utils
 import videos
 
@@ -48,7 +51,7 @@ ROBO = "divulgacao"
 PROCESSO = "olhar do Claude"
 CHAVE = "olhar_canais"
 PASTA = os.path.expanduser("~/shopee_video/olhar")
-OLHAR, RADAR = "olhar", "radar"
+OLHAR, RADAR, VISTAS = "olhar", "radar", "vistas"
 PEDIDO, PRONTO, FALHOU = "pedido", "pronto", "falhou"
 
 PASTAS_DO_SISTEMA = ("/usr/local/bin", "/usr/bin", "/bin")
@@ -65,6 +68,12 @@ TAMANHO_DO_VIDEO = 25 * 1024 * 1024
 TAMANHO_DE_TODOS = 160 * 1024 * 1024
 CAPAS_POR_FOLHA, COLUNAS, LARGURA_DA_CAPA = 24, 8, 150
 LARGURA_DO_QUADRO = 210
+
+# As vistas contam o post com pelo menos um dia no ar, que já juntou quase todas as visualizações dele, nos DIAS_DAS_VISTAS
+# antes disso. As faixas da hora são as mesmas da tabela dos vídeos mandados ao Rafael (vendas.py).
+DIAS_DAS_VISTAS, MENSAGENS_DAS_VISTAS = 7, 600
+FAIXAS_DA_HORA = ((0, 8), (8, 11), (11, 14), (14, 17), (17, 20), (20, 24))
+SAUDACAO = re.compile(r"\b(?:bom dia|boa tarde|boa noite)\b", re.IGNORECASE)
 
 GRUPOS_DO_RADAR, MENSAGENS_DO_RADAR, LETRAS_DO_RADAR = 25, 200, 400
 MINIMO_DE_LETRAS_NO_RADAR = 25
@@ -555,6 +564,68 @@ async def radar(client, horas, pasta):
     return contas
 
 
+def tipo_do_post(mensagem):
+    """O tipo do post de um canal, pelo que ele leva: a isca, o vídeo, o convite, a saudação, a foto ou outro texto."""
+    texto = getattr(mensagem, "message", None) or ""
+    if rotinas.TEXTO_DA_ISCA in texto:
+        return "isca de cupons"
+    if getattr(mensagem, "video", None):
+        return "vídeo"
+    if "t.me/" in texto or "telegram.me/" in texto:
+        return "convite"
+    if SAUDACAO.search(texto[:120]):
+        return "bom dia e boa noite"
+    return "foto" if getattr(mensagem, "photo", None) else "outro texto"
+
+
+def _tabela_das_vistas(titulo, grupos, membros):
+    """Uma linha por grupo: quantos posts, a mediana das visualizações e a parte dos membros que ela é."""
+    linhas = [f"| {titulo} | posts | visualizações (mediana) | dos membros |", "|---|---|---|---|"]
+    for nome, numeros in grupos:
+        if numeros:
+            meio = statistics.median(numeros)
+            parte = f"{100 * meio / membros:.1f}%" if membros else "?"
+            linhas.append(f"| {nome} | {len(numeros)} | " + f"{meio:g} | {parte} |".replace(".", ","))
+    return linhas
+
+
+async def vistas(client, _horas, pasta):
+    """
+    Quantas pessoas veem cada post dos canais do Rafael, só lendo: os posts com 1 a DIAS_DAS_VISTAS + 1 dias no ar, por
+    tipo, por faixa da hora e por dia (muitos posts num dia dividem a atenção?). O grupo não conta visualização e fica de
+    fora. Devolve as contagens.
+    """
+    ate = datetime.now(timezone.utc) - timedelta(days=1)
+    contas, partes = {"conversas": 0, "posts": 0, "sem_abrir": 0}, []
+    for chat_id, nome in conversas_do_rafael():
+        try:
+            entidade = await client.get_entity(int(chat_id))
+            mensagens = await _mensagens(client, entidade, ate - timedelta(days=DIAS_DAS_VISTAS), MENSAGENS_DAS_VISTAS)
+        except Exception as erro:
+            contas["sem_abrir"] += 1
+            partes.append(f"## {nome}: não abriu ({type(erro).__name__})\n")
+            continue
+        posts = [(m.date.astimezone(fuso.fuso_horario), tipo_do_post(m), m.views) for m in mensagens
+                 if getattr(m, "views", None) is not None and m.date and m.date <= ate]
+        if not posts:
+            continue
+        membros = await _membros(client, entidade)
+        contas["conversas"] += 1
+        contas["posts"] += len(posts)
+        tipos, dias = sorted({p[1] for p in posts}), sorted({p[0].date() for p in posts})
+        partes.append("\n".join(
+            [f"## {nome}" + (f" ({membros} membros)" if membros else ""), ""]
+            + _tabela_das_vistas("tipo", [(tipo, [v for _q, seu, v in posts if seu == tipo]) for tipo in tipos], membros)
+            + [""] + _tabela_das_vistas("hora do post", [(f"{de}h às {fim}h", [v for q, _t, v in posts if de <= q.hour < fim])
+                                                         for de, fim in FAIXAS_DA_HORA], membros)
+            + [""] + _tabela_das_vistas("dia", [(f"{dia:%d/%m}", [v for q, _t, v in posts if q.date() == dia])
+                                                for dia in dias], membros)) + "\n")
+    with open(os.path.join(pasta, "vistas.md"), "w", encoding="utf-8") as arquivo:
+        arquivo.write(f"# Quem vê os posts dos canais, em {DIAS_DAS_VISTAS} dias (até {ate.astimezone(fuso.fuso_horario):%d/%m %H:%M}, "
+                      "só os posts com 1 dia ou mais no ar)\n\n" + "\n".join(partes))
+    return contas
+
+
 async def atender(client):
     """Atende o pedido que espera, se houver um. Devolve o estado dele, ou None sem pedido."""
     pedido = _pedido_da_vez()
@@ -565,7 +636,8 @@ async def atender(client):
     os.makedirs(provisoria)
     tipo = pedido.get("tipo") or OLHAR
     try:
-        contas = await (radar if tipo == RADAR else olhar)(client, int(pedido.get("horas") or HORAS_PADRAO), provisoria)
+        contas = await {RADAR: radar, VISTAS: vistas}.get(tipo, olhar)(client, int(pedido.get("horas") or HORAS_PADRAO),
+                                                                        provisoria)
     except Exception as erro:
         shutil.rmtree(provisoria, ignore_errors=True)
         _fechar(pedido["id"], FALHOU, motivo=type(erro).__name__)
@@ -599,7 +671,8 @@ async def loop_da_conta(client):
 
 def contagens(contas):
     """As contagens em palavras fixas: o que pode ir ao log público."""
-    nomes = {"conversas": "conversa(s)", "mensagens": "mensagem(ns)", "imagens": "folha(s) de imagens",
+    nomes = {"conversas": "conversa(s)", "mensagens": "mensagem(ns)", "posts": "post(s) com visualizações",
+             "imagens": "folha(s) de imagens",
              "suspeitas": "para olhar primeiro", "separadas": "separada(s) pela IA", "sem_ia": "lote(s) sem a IA",
              "sem_quadros": "vídeo(s) sem os quadros", "sem_abrir": "sem abrir"}
     return ", ".join(f"{contas[chave]} {nome}" for chave, nome in nomes.items() if chave in (contas or {}))
@@ -659,7 +732,7 @@ def _pedir_e_esperar(tipo, horas):
 
 
 def main(argumentos):
-    if argumentos and argumentos[0] in (OLHAR, RADAR) and len(argumentos) <= 2:
+    if argumentos and argumentos[0] in (OLHAR, RADAR, VISTAS) and len(argumentos) <= 2:
         padrao = HORAS_DO_RADAR if argumentos[0] == RADAR else HORAS_PADRAO
         horas = argumentos[1] if len(argumentos) == 2 else ""
         return _pedir_e_esperar(argumentos[0], int(horas) if horas.isdigit() and int(horas) else padrao)

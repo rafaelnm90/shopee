@@ -244,6 +244,37 @@ def test_quantos_membros_o_canal_tem(monkeypatch):
     assert rodar(oc._membros(Conta({}), N())) is None                         # a conversa com o bot
 
 
+def test_as_vistas_por_tipo_hora_e_dia_so_dos_posts_com_um_dia_no_ar(monkeypatch, tmp_path):
+    # O post novo ainda junta visualizações, e a mensagem de grupo não tem a conta delas.
+    from fuso import fuso_horario
+    _cadastrar(("-1001", "Viral"), ("-1002", "O grupo"), ("-1003", "Fora do ar"))
+    ontem = datetime.now(fuso_horario).replace(hour=18, minute=30) - timedelta(days=2)
+
+    def post(ident, texto, dias, hora, vistas, video=False):
+        m = _msg(ident, texto, video=video, views=vistas)
+        m.date = (ontem - timedelta(days=dias)).replace(hour=hora).astimezone(timezone.utc)
+        return m
+    novo = _msg(9, "📦 Copo", video=True, views=1)
+    conta = Conta({-1001: [novo, post(8, "📦 Copo", 0, 18, 12, True), post(7, "📦 Tapete", 0, 18, 7, True),
+                           post(6, f"{oc.rotinas.TEXTO_DA_ISCA}\nhttps://s.shopee.com.br/x", 1, 9, 20),
+                           post(5, "Bom dia! 🌞", 1, 8, 9), post(4, "Entra no canal: https://t.me/canal", 1, 12, 4)],
+                   -1002: [post(3, "oi", 0, 18, None)]}, quebradas={-1003})
+
+    async def membros(_client, _entidade):
+        return 200
+    monkeypatch.setattr(oc, "_membros", membros)
+    oc.pedir(oc.VISTAS)
+    assert rodar(oc.atender(conta)) == oc.PRONTO
+    texto = open(os.path.join(oc.PASTA, "vistas.md"), encoding="utf-8").read()
+    assert "## Viral (200 membros)" in texto and "O grupo" not in texto and "## Fora do ar: não abriu" in texto
+    for linha in ("| vídeo | 2 | 9,5 | 4,8% |", "| isca de cupons | 1 | 20 | 10,0% |", "| bom dia e boa noite | 1 | 9 | 4,5% |",
+                  "| convite | 1 | 4 | 2,0% |", "| 17h às 20h | 2 | 9,5 | 4,8% |", "| 8h às 11h | 2 | 14,5 | 7,2% |",
+                  f"| {ontem:%d/%m} | 2 | 9,5 | 4,8% |"):
+        assert linha in texto, linha
+    assert db.ler_config(oc.CHAVE, {})["contas"] == {"conversas": 1, "posts": 5, "sem_abrir": 1}
+    assert oc.contagens({"conversas": 1, "posts": 5}) == "1 conversa(s), 5 post(s) com visualizações"
+
+
 def _radar(monkeypatch, resposta):
     pedidos = []
 
