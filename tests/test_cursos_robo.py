@@ -4108,7 +4108,7 @@ def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_p
     assert segundos == [(True, 1, 7, (0, 320, 864, 486))]
     assert info == {"curso": 1, "aula": 7, "gravada_em": "2026-11-23 23:30:00", "fim": "o vídeo parou",
                     "segundos": 1800, "som": -20.0, "brilho": 90, "folhas": 18, "fotos": 52, "fotos_candidatas": 52,
-                    "fotos_repetidas": 7, "recortada": True, "deitada": False, "palavras": 4100, "problema": "",
+                    "fotos_repetidas": 7, "fotos_parecidas": None, "recortada": True, "deitada": False, "palavras": 4100, "problema": "",
                     "todos_os_segundos": 12.5}
     assert json.loads((tmp_path / "aulas" / os.path.basename(pasta) / "aula.json").read_text()) == info
     assert cursos_robo.aulas_guardadas() == ["20261123-233000-c01-a007"]
@@ -4197,6 +4197,43 @@ def test_telas_da_aula_com_o_minuto_a_fala_e_o_texto_de_cada_foto(monkeypatch, t
     texto = (pasta / "telas.txt").read_text()
     assert "[00:00] telas_001.jpg, foto 1\n  fala: bom dia\n  tela: Aula 1 escolha dos produtos\n" in texto
     assert "[01:15] telas_001.jpg, foto 2\n  fala: agora a planilha\n" in texto and texto.count("tela:") == 1
+
+
+def test_na_aula_ao_vivo_fica_uma_foto_a_cada_10_s_e_o_que_aparece_escrito_volta_inteiro(monkeypatch, tmp_path):
+    # A aula 25:304 (22/12/2026), 1h48 com o rosto da professora se mexendo, deu 3.058 fotos e levou 2 h para ser lida.
+    from PIL import Image, ImageDraw
+    pasta, fotos, textos = str(tmp_path), [], {}
+
+    def foto(segundo, fundo, x=0, texto=""):
+        nome = f"tela_{segundo:06d}.jpg"
+        imagem = Image.new("RGB", (320, 180), fundo)
+        ImageDraw.Draw(imagem).ellipse((90 + x, 30, 190 + x, 170), fill=(180, 140, 120))
+        imagem.save(os.path.join(pasta, nome))
+        fotos.append((segundo, nome))
+        textos[nome] = texto
+    for segundo in range(0, 40, 2):                                             # a professora, mexendo a cabeça
+        foto(segundo, (90, 90, 90), x=segundo % 9)
+    for segundo in range(40, 60, 2):                                            # o slide que ganha uma linha de cada vez
+        foto(segundo, (250, 250, 250), texto="passo um " + " ".join(f"linha{n}" for n in range(segundo - 40)))
+    foto(60, (10, 10, 10), texto="passo um")                                    # outra pessoa
+    foto(63, (12, 10, 10), x=4, texto="passo um")
+    foto(64, (12, 10, 10), x=8, texto="passo um")
+    lidas = []
+
+    def ler(caminho):
+        lidas.append(os.path.basename(caminho))
+        return textos[lidas[-1]]
+    ficam, lidos = cursos_robo.fotos_com_novidade(fotos, pasta, ler)
+    # Do slide, todas: também as linhas de depois da última olhada, que só a foto de antes da troca mostra.
+    assert [s for s, _nome in ficam] == [0, 10, 20, 30, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 64]
+    assert sorted(lidas) == sorted(nome for _s, nome in ficam) and lidos[44] == textos["tela_000044.jpg"]
+    # As que ficam de fora saem do disco, e o telas.txt diz quantas foram.
+    monkeypatch.setattr(cursos_robo.videos, "fotos_da_tela", lambda *a, **k: list(fotos))
+    numeros = {}
+    folhas, quantas = cursos_robo.telas_para_o_claude("aula.mkv", pasta, None, [], ler=ler, numeros=numeros)
+    assert quantas == len(ficam) and numeros["parecidas"] == len(fotos) - quantas > 10
+    assert not [nome for nome in os.listdir(pasta) if nome.startswith("tela_")]
+    assert f"{numeros['parecidas']} foto(s) da mesma cena" in open(os.path.join(pasta, "telas.txt")).read()
 
 
 def test_telas_da_aula_com_os_segundos_das_fotos_que_passaram_da_trava(monkeypatch, tmp_path):

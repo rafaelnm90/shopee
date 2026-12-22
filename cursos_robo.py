@@ -34,9 +34,10 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
-from PIL import Image, ImageStat
+from PIL import Image, ImageChops, ImageStat
 
 import db
 import registro_processos
@@ -369,7 +370,7 @@ def texto_da_tela(foto, rodar=subprocess.run):
                 imagem.convert("L").resize((imagem.width * AUMENTO_PARA_LER, imagem.height * AUMENTO_PARA_LER),
                                            Image.Resampling.LANCZOS).save(maior)
             feito = rodar(["tesseract", maior, "stdout", "-l", LINGUA_DO_TEXTO], capture_output=True, text=True,
-                          timeout=120)
+                          timeout=120, env={**os.environ, "OMP_THREAD_LIMIT": "1"})
         except (OSError, subprocess.SubprocessError):
             return ""
     return texto_que_vale(feito.stdout) if feito.returncode == 0 else ""
@@ -383,22 +384,74 @@ def frase_na_hora(trechos, segundo):
     return antes[-1][1]
 
 
+# Na aula ao vivo, o rosto de quem fala se mexe e dá uma foto a cada 2 s: a 304 do curso 25 (1h48) deu 3.058 fotos e
+# levou 2 h para ser lida, com o leitor numa foto por vez, mais que a gravação da aula seguinte. O leitor olha a 1ª foto,
+# uma a cada PASSO_DA_CENA s, toda a que muda muito da última olhada (outra pessoa, um slide) e a de antes dela: a
+# diferença média em MINIATURA_DA_CENA passa de MESMA_CENA (0 a 255; medida na 304, a mesma pessoa se mexendo dá de 4 a
+# 47, e a troca de pessoa, de 59 a 88). As do meio só ficam quando apareceu algo escrito entre duas olhadas
+# (PALAVRAS_NOVAS); as outras são a mesma cena e estão no vídeo de todos os segundos (P337 1). LEITORES leitores ao mesmo
+# tempo, um núcleo cada. Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Trabalho com o Claude.
+PASSO_DA_CENA = 10
+MESMA_CENA = 50
+MINIATURA_DA_CENA = (32, 18)
+PALAVRAS_NOVAS = 2
+LEITORES = 3
+
+
+def _palavras_da_tela(texto):
+    return set(re.findall(r"\w{3,}", (texto or "").casefold()))
+
+
+def fotos_com_novidade(fotos, pasta, ler):
+    """
+    (as fotos [(segundo, nome)] que ficam, {segundo: o texto dela}): as olhadas (PASSO_DA_CENA e MESMA_CENA) e as do meio
+    de duas olhadas com algo escrito de novo na segunda.
+    """
+    olhadas, ultima = [], None
+    for posicao, (segundo, nome) in enumerate(fotos):
+        with Image.open(os.path.join(pasta, nome)) as imagem:
+            cena = imagem.convert("L").resize(MINIATURA_DA_CENA, Image.Resampling.BOX)
+        mudou = ultima is not None and ImageStat.Stat(ImageChops.difference(cena, ultima[1])).mean[0] > MESMA_CENA
+        if mudou and olhadas[-1] != posicao - 1:
+            olhadas.append(posicao - 1)             # como a cena de antes ficou: o slide com todas as linhas
+        if ultima is None or mudou or posicao == len(fotos) - 1 or segundo - ultima[0] >= PASSO_DA_CENA:
+            olhadas.append(posicao)
+            ultima = (segundo, cena)
+    with ThreadPoolExecutor(LEITORES) as leitores:
+        def lidas(posicoes):
+            return dict(zip(posicoes, leitores.map(lambda i: ler(os.path.join(pasta, fotos[i][1])), posicoes)))
+        textos = lidas(olhadas)
+        textos.update(lidas([
+            posicao for uma, outra in zip(olhadas, olhadas[1:])
+            if len(_palavras_da_tela(textos[outra]) - _palavras_da_tela(textos[uma])) >= PALAVRAS_NOVAS
+            for posicao in range(uma + 1, outra)]))
+    return [fotos[i] for i in sorted(textos)], {fotos[i][0]: texto for i, texto in textos.items()}
+
+
 def telas_para_o_claude(arquivo, pasta, recorte=None, trechos=None, ler=None, numeros=None):
     """
     As fotos da tela da aula (videos.fotos_da_tela, só no recorte do vídeo da aula quando ele vem) em folhas na pasta
     (telas_001.jpg...) e o telas.txt: o minuto de cada foto, a folha e o lugar dela, a frase falada nessa hora e o texto
-    da tela. As fotos soltas saem depois de lidas e postas nas folhas. Devolve (folhas, fotos). numeros (um dict),
-    quando vem, ganha as candidatas e as repetidas do videos.fotos_da_tela.
+    da tela. A da mesma cena sem nada escrito de novo fica de fora (fotos_com_novidade), e as soltas saem depois de lidas
+    e postas nas folhas. Devolve (folhas, fotos). numeros (um dict), quando vem, ganha as candidatas e as repetidas do
+    videos.fotos_da_tela e as "parecidas" que ficaram de fora.
     """
-    ler = ler or texto_da_tela
-    fotos = videos.fotos_da_tela(arquivo, pasta, recorte, numeros=numeros)
-    textos = {segundo: ler(os.path.join(pasta, nome)) for segundo, nome in fotos}
+    todas = videos.fotos_da_tela(arquivo, pasta, recorte, numeros=numeros)
+    fotos, textos = fotos_com_novidade(todas, pasta, ler or texto_da_tela)
+    for _segundo, nome in set(todas) - set(fotos):
+        os.remove(os.path.join(pasta, nome))
+    parecidas = len(todas) - len(fotos)
+    if numeros is not None:
+        numeros["parecidas"] = parecidas
     folhas = videos.folhas_das_fotos(fotos, pasta)
     for _segundo, nome in fotos:
         os.remove(os.path.join(pasta, nome))
     with open(os.path.join(pasta, "telas.txt"), "w", encoding="utf-8") as saida:
         saida.write("As fotos da tela da aula, na ordem: o minuto, a folha e a foto nela (de cima para baixo), a frase "
                     "falada nessa hora e o texto da tela, lido pelo servidor.\n")
+        if parecidas:
+            saida.write(f"{parecidas} foto(s) da mesma cena, sem nada escrito de novo, ficaram de fora: fica uma a cada "
+                        f"{PASSO_DA_CENA} s, e o resto está no vídeo de todos os segundos.\n")
         for nome_da_folha, segundos in folhas:
             for lugar, segundo in enumerate(segundos, 1):
                 saida.write(f"\n[{videos.minuto_do_video(segundo)}] {nome_da_folha}, foto {lugar}\n")
@@ -7908,7 +7961,8 @@ def guardar_a_aula(arquivo, curso, aula, fim, agora=None):
     info = {"curso": int(curso), "aula": int(aula), "gravada_em": _texto(momento), "fim": fim,
             "segundos": medidos.get("segundos"), "som": medidos.get("som"), "brilho": medidos.get("brilho"),
             "folhas": folhas, "fotos": fotos, "fotos_candidatas": contagem.get("candidatas"),
-            "fotos_repetidas": contagem.get("repetidas"), "recortada": bool(recorte),
+            "fotos_repetidas": contagem.get("repetidas"), "fotos_parecidas": contagem.get("parecidas"),
+            "recortada": bool(recorte),
             "deitada": video_deitado(arquivo), "palavras": palavras, "problema": problema(medidos, palavras),
             "todos_os_segundos": todos}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
