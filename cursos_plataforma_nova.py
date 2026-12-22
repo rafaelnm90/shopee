@@ -30,6 +30,7 @@ ORDEM = cursos_robo.CURSOS_DA_PLATAFORMA_NOVA
 # O registro do curso, com os nomes do cursos_robo (o checkup lê o robô e o processo pelo texto fixo de cada módulo).
 REGISTRO_DO_CURSO = "curso"
 PROCESSO_DA_TELA = "tela do celular"
+PROCESSO_DA_AULA = "aula do curso"
 # O login da plataforma é o do curso guardado 1 (Acessos do Servidor 🔐 → a lista dos cursos guardados para depois).
 GUARDADO_DA_PLATAFORMA = 1
 # A lista de compras lida pelo curso:nova:produtos (os nomes, na ordem da tela), só no banco.
@@ -2037,11 +2038,11 @@ def _texto_do_video_antes_do_play(d, numero, indice, aula, pausa):
     try:
         _pasta, info = guardar_o_texto_do_video(d, numero, indice, aula.get("nome"), pausa)
         if info:
-            registro_processos.registrar(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "página guardada",
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página guardada",
                                          f"{qual}: {info['linhas']} linha(s) e {info['links']} link(s) embaixo do vídeo",
                                          ok=True)
     except Exception as e:
-        registro_processos.registrar(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "página não guardada",
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página não guardada",
                                      f"{qual}: {type(e).__name__}", ok=None)
     subir_ao_alto(d, pausa)
     return aula_na_tela(d.dump_hierarchy(), aula) or ir_para_a_aula(d, numero, indice, pausa)[0]
