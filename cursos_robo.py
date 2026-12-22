@@ -1929,6 +1929,11 @@ def desmarcar_a_aula(posicao, numero):
     _mudar_o_curso(posicao, lambda curso: _a_aula(curso, numero, lambda aula: aula.pop("gravada_em", None)))
 
 
+# A aula que o Claude mandou gravar de novo, até o check dela: o que faltar outra vez vai aos casos
+# (cursos_plataforma_nova._texto_do_video_antes_do_play).
+MANDADA_REFAZER = "refeita"
+
+
 def conferir_as_aulas(posicao, numeros, vistas=True, agora=None):
     """
     A conferência do Claude (pedidos do Rafael de 24/11/2026: o check só depois de ver que a aula certa foi vista
@@ -1950,9 +1955,11 @@ def conferir_as_aulas(posicao, numeros, vistas=True, agora=None):
                 continue
             if vistas:
                 aula["vista_em"] = momento
+                aula.pop(MANDADA_REFAZER, None)
             else:
                 for chave in ("gravada_em", "sem_video", "vista_em"):
                     aula.pop(chave, None)
+                aula[MANDADA_REFAZER] = True
             mudadas += 1
         return mudadas
     mudadas = _mudar_o_curso(posicao, mudar) or 0

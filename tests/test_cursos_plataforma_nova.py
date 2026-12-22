@@ -2,6 +2,7 @@
 import contextlib
 from datetime import timedelta
 import os
+import re
 from xml.sax.saxutils import quoteattr
 
 import pytest
@@ -1735,9 +1736,32 @@ def test_a_aula_sem_texto_embaixo_nao_deixa_nada_no_disco(bm, monkeypatch, tmp_p
     _mapa_com_a_lista()
     site = PlataformaSemTexto(MODULOS)
     _com_as_fotos(site, monkeypatch)
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, *a, **k: casos.append((site.rolagem, a, k)))
     aula = cursos_robo.lista_do_curso(21)[0]
     assert nova._texto_do_video_antes_do_play(site, 21, 1, aula, lambda s: None) is True
     assert os.listdir(pastas) == [] and site.rolagem == 0
+    # O registro diz o que foi lido, só com números, e onde a leitura parou.
+    registro = registro_processos.sequencia(nova.REGISTRO_DO_CURSO, nova.PROCESSO_DA_AULA, "2000-01-01 00:00:00")
+    assert re.fullmatch(r"curso 21, aula 1: \d+ tela\(s\), \d+ linha\(s\), até a lista dos módulos", registro[-1][3])
+    assert registro[-1][2] == nova.SEM_TEXTO_EMBAIXO and casos == []
+
+
+def test_a_aula_mandada_refazer_que_continua_sem_o_texto_guarda_a_tela_do_alto(bm, monkeypatch, tmp_path):
+    # As regravações da 25:138 e da 25:140, em 22/12, vieram sem o texto que a professora diz estar embaixo do vídeo, e
+    # nada dizia por quê: a tela do alto vai aos casos, para o Claude ver onde o site o põe.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    _mapa_com_a_lista()
+    assert cursos_robo.conferir_as_aulas(21, [1], vistas=False) == 1
+    site = PlataformaSemTexto(MODULOS)
+    _com_as_fotos(site, monkeypatch)
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, *a, **k: casos.append((site.rolagem, a, k)))
+    assert nova._texto_do_video_antes_do_play(site, 21, 1, cursos_robo.lista_do_curso(21)[0], lambda s: None) is True
+    assert casos == [(0, (nova.SEM_TEXTO_EMBAIXO, "página da aula"), {"passo": "ler o texto embaixo do vídeo"})]
+    # Com o check, a marca sai: a aula vista não guarda mais nada.
+    assert cursos_robo.conferir_as_aulas(21, [1]) == 1
+    assert cursos_robo.MANDADA_REFAZER not in cursos_robo.lista_do_curso(21)[0]
 
 
 def test_o_texto_que_nao_veio_nunca_custa_a_aula(bm, monkeypatch, tmp_path):

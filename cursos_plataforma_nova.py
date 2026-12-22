@@ -1966,7 +1966,7 @@ def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None):
     momento = cursos_robo._agora(agora)
     pasta = _pasta_da_aula(numero, indice, momento)
     try:
-        textos, links, telas = _ler_a_pagina(d, pasta, pausa)
+        textos, links, telas, _parou = _ler_a_pagina(d, pasta, pausa)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
         raise
@@ -1988,6 +1988,8 @@ def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None):
 # vídeo, o player pula sozinho para a aula seguinte. Vai ao Claude como a página das videoaulas de antes
 # (cursos_robo.PAGINA_DA_VIDEOAULA), só quando há mesmo um texto.
 SAIU_NA_LEITURA_DO_TEXTO = "a página saiu da aula na leitura do texto embaixo do vídeo"
+SEM_TEXTO_EMBAIXO = "sem texto embaixo do vídeo"
+NA_LISTA_DOS_MODULOS, NO_FIM_DA_PAGINA, NO_LIMITE_DE_TELAS = "a lista dos módulos", "o fim da página", "o limite de telas"
 FIXO_DA_PAGINA = re.compile(r"Publicado em .*|[<‹\s]*(?:Anterior|Conteúdo anterior)|Próximo conteúdo[>›\s]*|storyboard"
                             r"|(?:\d+:)?\d{1,2}:\d{2}(?:\s*/\s*(?:\d+:)?\d{1,2}:\d{2})?|/", re.I)
 LETRAS_DO_TEXTO = 30
@@ -2002,7 +2004,8 @@ def texto_embaixo_do_video(textos, nome):
 def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None):
     """
     O texto embaixo do vídeo da aula já aberta, guardado na pasta das aulas (texto.txt, os links só anotados e uma foto
-    de cada tela). (pasta, aula.json) ou (None, None) quando a página não tem texto além do que toda página tem.
+    de cada tela). (pasta, aula.json) ou, quando a página não tem texto além do que toda página tem, (None, o que foi
+    lido): só números e onde a leitura parou, para o registro.
     """
     import json
     import os
@@ -2012,14 +2015,14 @@ def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None):
     momento = cursos_robo._agora(agora)
     pasta = _pasta_da_aula(numero, indice, momento)
     try:
-        textos, links, telas = _ler_a_pagina(d, pasta, pausa)
+        textos, links, telas, parou = _ler_a_pagina(d, pasta, pausa)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
         raise
-    textos = texto_embaixo_do_video(textos, nome)
+    lidas, textos = len(textos), texto_embaixo_do_video(textos, nome)
     if sum(len(linha) for linha in textos) < LETRAS_DO_TEXTO and not links:
         shutil.rmtree(pasta, ignore_errors=True)
-        return None, None
+        return None, {"telas": telas, "lidas": lidas, "parou": parou}
     _escrever_o_texto(pasta, textos, links)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
             "tipo": cursos_robo.PAGINA_DA_VIDEOAULA, "problema": "", "telas": telas, "linhas": len(textos),
@@ -2035,16 +2038,26 @@ def _texto_do_video_antes_do_play(d, numero, indice, aula, pausa):
     nunca custa a aula; False só quando a página não voltou à aula, nem abrindo de novo.
     """
     qual = cursos_robo.qual_aula(numero, indice)
+    faltou = False
     try:
-        _pasta, info = guardar_o_texto_do_video(d, numero, indice, aula.get("nome"), pausa)
-        if info:
+        pasta, info = guardar_o_texto_do_video(d, numero, indice, aula.get("nome"), pausa)
+        if pasta:
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página guardada",
                                          f"{qual}: {info['linhas']} linha(s) e {info['links']} link(s) embaixo do vídeo",
                                          ok=True)
+        else:
+            faltou = bool(aula.get(cursos_robo.MANDADA_REFAZER))
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, SEM_TEXTO_EMBAIXO,
+                                         f"{qual}: {info['telas']} tela(s), {info['lidas']} linha(s), até "
+                                         f"{info['parou']}", ok=None)
     except Exception as e:
         registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página não guardada",
                                      f"{qual}: {type(e).__name__}", ok=None)
     subir_ao_alto(d, pausa)
+    if faltou:
+        # A aula que o Claude mandou refazer e continua sem o texto que ela diz ter embaixo do vídeo: a tela do alto vai
+        # aos casos, para ele achar onde o site o põe (as regravações da 25:138 e da 25:140, em 22/12, vieram sem ele).
+        cursos_robo.guardar_o_caso(d, SEM_TEXTO_EMBAIXO, "página da aula", passo="ler o texto embaixo do vídeo")
     return aula_na_tela(d.dump_hierarchy(), aula) or ir_para_a_aula(d, numero, indice, pausa)[0]
 
 
@@ -2059,10 +2072,10 @@ def _pasta_da_aula(numero, indice, momento):
 def _ler_a_pagina(d, pasta, pausa):
     """
     A página da aula lida do lugar em que está até a lista dos módulos ou o fim (a rolagem que não muda a tela): uma
-    foto de cada tela (tela_NN.jpg) e o texto na ordem, com os links. (textos, links, telas).
+    foto de cada tela (tela_NN.jpg) e o texto na ordem, com os links. (textos, links, telas, onde a leitura parou).
     """
     import os
-    textos, links, telas, antes = [], [], 0, None
+    textos, links, telas, antes, parou = [], [], 0, None, NO_LIMITE_DE_TELAS
     for _ in range(TELAS_DA_PUBLICACAO):
         xml = d.dump_hierarchy()
         textos = cursos_robo.juntar_os_textos(textos, textos_da_publicacao(xml))
@@ -2072,10 +2085,11 @@ def _ler_a_pagina(d, pasta, pausa):
         retrato = _retrato(xml)
         if modulos_na_tela(xml) or retrato == antes:
             # A lista dos módulos é o fim do texto da publicação; a página que não andou, o fim da página.
+            parou = NA_LISTA_DOS_MODULOS if modulos_na_tela(xml) else NO_FIM_DA_PAGINA
             break
         antes = retrato
         _rolar(d, pausa, xml=xml)
-    return textos, links, telas
+    return textos, links, telas, parou
 
 
 def _escrever_o_texto(pasta, textos, links):
@@ -2276,7 +2290,7 @@ def guardar_o_documento(d, numero, indice, pausa=None, agora=None):
             cursos_robo.guardar_o_caso(d, DOCUMENTO_NAO_VOLTOU, "plataforma nova", passo="guardar o documento")
             return None, {"problema": DOCUMENTO_NAO_VOLTOU}
         subir_ao_alto(d, pausa)
-        textos, links, telas = _ler_a_pagina(d, pasta, pausa)
+        textos, links, telas, _parou = _ler_a_pagina(d, pasta, pausa)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
         raise
