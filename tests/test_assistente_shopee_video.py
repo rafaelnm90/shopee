@@ -187,7 +187,7 @@ def test_le_o_json_da_ia_mesmo_com_texto_em_volta():
     texto = ('```json\n{"violacao": false, "motivo": "", "titulo": "Garrafa Térmica 🧊 #garrafa", '
              '"comentario": "Mantém gelado o dia todo #casa"}\n```')
     assert asv.ler_resposta(texto) == {"violacao": False, "motivo": "", "feito_por_ia": False, "sinal_ia": "",
-                                       "bebida_alcoolica": False, "em_uso": None, "rosto": None,
+                                       "bebida_alcoolica": False, "em_uso": None, "rosto": None, "logo": None,
                                        "titulo": "Garrafa Térmica 🧊 #garrafa",
                                        "comentario": "Mantém gelado o dia todo #casa"}
     assert asv.ler_resposta("não sei") is None
@@ -1002,6 +1002,25 @@ def test_a_conferencia_e_a_mesma_dos_rascunhos_do_robo(monkeypatch, do_robo, res
     anotados = consultar("SELECT COUNT(*), MAX(resultado) FROM registro_processos WHERE processo = ?",
                          asv.PROCESSO_DA_CONFERENCIA) if anotado else (0, None)
     assert anotados == ((1, anotado) if anotado else (0, None))
+
+
+def test_o_logo_por_cima_do_video_so_e_contado_uma_vez_por_video(monkeypatch):
+    # 22/12/2026: o vídeo das 18h52 tinha o logo de uma loja o tempo todo; só medindo, para decidir com números.
+    curto = '{"titulo": "Copo #copo", "comentario": "Amei", "logo": "%s"}'
+    respostas = [curto % "loja", curto % "loja"]
+
+    async def ia(_arquivo, pedido, imagens=None):
+        assert '"logo": o que está escrito ou desenhado por cima do vídeo' in pedido
+        return respostas.pop(0)
+    monkeypatch.setattr(asv.api_gemini, "analisar_video_gemini", ia)
+    textos = rodar(asv.textos_do_video("v.mp4", "Copo"))                       # o título curto é pedido 2 vezes
+    assert textos["logo"] == "loja" and respostas == []
+    assert consultar("SELECT COUNT(*), MAX(resultado), MAX(ok) FROM registro_processos WHERE processo = ?",
+                     asv.PROCESSO_DO_LOGO) == (1, "logo ou nome de loja", None)
+    import checkup
+    assert checkup.classificado("shopee_video", asv.PROCESSO_DO_LOGO)
+    for resposta, logo in (('"logo": ""', ""), ('"logo": "tiktok"', None), ('"logo": true', None), ('"rosto": false', None)):
+        assert asv.ler_resposta('{"titulo": "Copo", %s}' % resposta)["logo"] == logo
 
 
 def test_nenhum_editado_avisa_sem_mandar_nada(monkeypatch):

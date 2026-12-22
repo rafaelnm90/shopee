@@ -539,7 +539,7 @@ SEM_META = {
     ("shopee_video", "assistente: comentário para colar"), ("shopee_video", PROCESSO_DO_TEMPO_SV),
     ("shopee_video", "grupo dos amigos: "),
     ("shopee_video", "canal afiliados: "),
-    ("shopee_video", "conferência da IA (produto × vídeo)"),
+    ("shopee_video", "conferência da IA (produto × vídeo)"), ("shopee_video", "vídeo da fonte: "),
     ("shopee_video", "aviso de punição para recorrer"), ("shopee_video", "punição: "),
     ("shopee_video", "conferir a tela final"),
     ("shopee_video", "curtir o produto"), ("shopee_video", "descurtir no fim do rascunho"),

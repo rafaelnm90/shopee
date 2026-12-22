@@ -149,7 +149,7 @@ detalhadamente o vídeo (produto, estilo e público-alvo) e gere o texto para po
 
 Responda SOMENTE com um JSON, sem nada antes ou depois, neste formato:
 {{"violacao": false, "motivo": "", "feito_por_ia": false, "sinal_ia": "", "bebida_alcoolica": false, \
-"em_uso": false, "rosto": false, "titulo": "...", "comentario": "..."}}
+"em_uso": false, "rosto": false, "logo": "", "titulo": "...", "comentario": "..."}}
 
 "titulo": o Título do Vídeo, com apenas o nome do produto (sem frase de gancho nem texto \
 criativo), seguido de emojis e do máximo possível de hashtags de alta performance e grande \
@@ -194,6 +194,10 @@ não muda o título nem o comentário.
 "rosto": true se o rosto de uma pessoa de verdade aparece de um jeito que dá para reconhecer quem é, em \
 qualquer momento do vídeo. false se só aparecem as mãos, o corpo, a pessoa de costas ou com o rosto \
 cortado, longe, borrado ou desenhado. Também só anota.
+
+"logo": o que está escrito ou desenhado por cima do vídeo em boa parte dele e não é o produto nem a legenda: \
+"loja" (o nome ou o logo de uma loja), "criador" (o @ ou o nome de quem gravou), "app" (a marca d'água de \
+outro aplicativo) ou "" (nada disso). A marca impressa no próprio produto não conta. Também só anota.
 
 {produto}Diretrizes da Shopee Vídeo:
 {diretrizes}"""
@@ -1179,7 +1183,7 @@ def ler_resposta(texto):
     """
     O JSON da IA como dict ({violacao, motivo, feito_por_ia, sinal_ia, bebida_alcoolica,
     em_uso, rosto, titulo, comentario}); None se não veio um JSON. feito_por_ia e bebida_alcoolica só valem
-    com true de verdade. Na bebida alcoólica, o título já leva os avisos no fim. em_uso e rosto ficam None
+    com true de verdade. Na bebida alcoólica, o título já leva os avisos no fim. em_uso, rosto e logo ficam None
     quando a IA não diz true ou false (marca_do_em_uso, P374 1, e marca_do_rosto).
     """
     achado = re.search(r"\{.*\}", texto or "", re.S)
@@ -1192,12 +1196,13 @@ def ler_resposta(texto):
     if not isinstance(dados, dict):
         return None
     alcool = dados.get("bebida_alcoolica") is True
-    em_uso, rosto = dados.get("em_uso"), dados.get("rosto")
+    em_uso, rosto, logo = dados.get("em_uso"), dados.get("rosto"), dados.get("logo")
     titulo = str(dados.get("titulo") or "")
     return {"violacao": bool(dados.get("violacao")), "motivo": str(dados.get("motivo") or "").strip(),
             "feito_por_ia": dados.get("feito_por_ia") is True, "sinal_ia": str(dados.get("sinal_ia") or "").strip(),
             "bebida_alcoolica": alcool, "em_uso": em_uso if isinstance(em_uso, bool) else None,
             "rosto": rosto if isinstance(rosto, bool) else None,
+            "logo": logo if isinstance(logo, str) and logo in LOGOS_POR_CIMA else None,
             "titulo": titulo_com_avisos(titulo) if alcool and titulo.strip()
             else encaixar_titulo(sem_hashtag_repetida(titulo)),
             "comentario": str(dados.get("comentario") or "").strip()}
@@ -1222,6 +1227,15 @@ def marca_do_em_uso(textos):
 # (vendas.texto_do_rosto); com os números, o Claude pergunta ao Rafael se o robô prefere os sem rosto.
 # Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
 COM_ROSTO, SEM_ROSTO = "1", "0"
+
+
+# O logo de uma loja, o @ do criador ou a marca d'água de outro app por cima do vídeo, que a IA anota no mesmo pedido
+# ("logo" do PROMPT): a Shopee não recomenda vídeo de terceiros e proíbe a marca d'água de outro app, e o vídeo de
+# 22/12/2026, às 18h52, tinha o logo de uma loja o tempo todo. Só medindo, no registro: com os números, o Claude decide se
+# eles ficam de lado. DECISOES.md, Shopee Vídeo.
+LOGOS_POR_CIMA = {"": "sem logo", "loja": "logo ou nome de loja", "criador": "@ ou nome do criador",
+                  "app": "marca d'água de outro app"}
+PROCESSO_DO_LOGO = "vídeo da fonte: logo por cima"
 
 
 def marca_do_rosto(textos):
@@ -1355,6 +1369,8 @@ async def textos_do_video(arquivo, nome_produto="", cupom="", anuncio=""):
             textos["regras_leves"] = True
         recusa["leves"] = "passou" if textos else "recusado de novo" if recusado_pelo_conteudo() else "sem resposta"
         ULTIMA_RECUSA = recusa
+    if textos and textos.get("logo") is not None:
+        registro_processos.registrar("shopee_video", PROCESSO_DO_LOGO, LOGOS_POR_CIMA[textos["logo"]], ok=None)
     if not textos or textos["violacao"] or not textos["titulo"] or tamanho_no_app(textos["titulo"]) >= TITULO_MIN:
         return textos
     logger.info(f"🔁 [Shopee Vídeo] Título com {tamanho_no_app(textos['titulo'])} caracteres "
