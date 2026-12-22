@@ -629,6 +629,23 @@ async def anuncio_do_item(item):
     return {"link": no["productLink"], "nome": no.get("productName") or ""}
 
 
+async def situacao_do_anuncio(item):
+    """
+    Como está hoje o anúncio do produto de id item, pela API de afiliado: {"preco", "nota", "vendidos", "porcento"} (a
+    comissão num vídeo da Shopee Vídeo, em %), {} quando ela não acha mais o produto e None quando não responde.
+    Usado pelo relatório de vendas do Claude, para ver se o campeão que parou de vender ainda está à venda.
+    """
+    if not str(item or "").isdigit():
+        return None
+    respondeu, no = await _consultar_um_produto(None, item, "itemId priceMin ratingStar sales " + CAMPOS_DA_COMISSAO)
+    if not respondeu:
+        return None
+    if not no or str(no.get("itemId") or "") != str(item):
+        return {}
+    return {"preco": _taxa(no.get("priceMin")), "nota": _taxa(no.get("ratingStar")),
+            "vendidos": int(_taxa(no.get("sales")) or 0), "porcento": porcento_no_video(no)}
+
+
 async def nota_e_vendidos(link):
     """
     (a nota, os vendidos) do anúncio a que o link leva, pela API de afiliado: a nota e os vendidos no post do Canal

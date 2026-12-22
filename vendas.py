@@ -793,11 +793,77 @@ def _parte_do_tamanho(pedidos, agora):
     return texto_do_tamanho(pedidos, {(chave, dia): int(valor or 0) for chave, dia, valor in linhas}, agora)
 
 
+# Os produtos que mais renderam, com a última venda e o anúncio de hoje (pedido do Rafael de 21/12/2026: "os fixos
+# né eles estão vendendo... se não coloca o outro"): o campeão que parou pode ter saído do ar ou subido de preço, e
+# isso não aparece em nenhum outro número.
+CAMPEOES = 12
+SEMANAS_DOS_CAMPEOES = 5
+
+
+def campeoes(pedidos, agora, quantos=CAMPEOES):
+    """
+    Os produtos que mais renderam nos pedidos que valem, até ontem, do que mais rendeu para o que menos: [{"id",
+    "nome", "unidades", "comissao", "ultima" (o dia da última venda), "semanas" ({segunda-feira: unidades})}].
+    """
+    ate = (agora - timedelta(days=1)).strftime("%Y-%m-%d")
+    contas = {}
+    for p in pedidos.values():
+        data = p.get("data") or ""
+        if not data or data > ate or not _vale(p):
+            continue
+        dia = datetime.strptime(data, "%Y-%m-%d")
+        semana = (dia - timedelta(days=dia.weekday())).strftime("%Y-%m-%d")
+        for item in p.get("itens") or []:
+            if not item.get("id"):
+                continue
+            conta = contas.setdefault(str(item["id"]), {"id": str(item["id"]), "nome": item.get("nome") or "?",
+                                                        "unidades": 0, "comissao": 0.0, "ultima": "", "semanas": {}})
+            quantas = int(item.get("qtd") or 1)
+            conta["unidades"] += quantas
+            conta["comissao"] += float(item.get("comissao") or 0)
+            conta["ultima"] = max(conta["ultima"], data)
+            conta["semanas"][semana] = conta["semanas"].get(semana, 0) + quantas
+    return sorted(contas.values(), key=lambda c: -c["comissao"])[:quantos]
+
+
+def _do_anuncio(situacao):
+    """O anúncio de hoje em palavras (api_shopee.situacao_do_anuncio)."""
+    if situacao is None:
+        return "a API não respondeu"
+    if not situacao:
+        return "NÃO ESTÁ MAIS À VENDA"
+    return (f"{_reais(situacao['preco'] or 0)}, nota {situacao['nota'] or 0:.1f}, {situacao['vendidos']} vendidos, "
+            f"paga {situacao['porcento']:g}% no vídeo").replace(" nota 0.0,", " sem nota,")
+
+
+def texto_dos_campeoes(lista, anuncios, agora):
+    """A parte dos campeões, com anuncios = {id: api_shopee.situacao_do_anuncio}."""
+    segunda = agora - timedelta(days=agora.weekday())
+    semanas = [(segunda - timedelta(weeks=n)).strftime("%Y-%m-%d") for n in range(SEMANAS_DOS_CAMPEOES - 1, -1, -1)]
+    return "\n".join(["# Os campeões: a última venda e o anúncio hoje", ""] + _tabela(
+        ["produto", "unidades", "comissão", "última venda"] + [f"{s[8:10]}/{s[5:7]}" for s in semanas]
+        + ["o anúncio hoje"],
+        [[c["nome"][:70], c["unidades"], _reais(c["comissao"]), f"{c['ultima'][8:10]}/{c['ultima'][5:7]}"]
+         + [c["semanas"].get(s, 0) for s in semanas] + [_do_anuncio(anuncios.get(c["id"]))] for c in lista])) + "\n"
+
+
+def _parte_dos_campeoes(pedidos, agora):
+    """O texto_dos_campeoes com o anúncio de cada um consultado agora na API."""
+    import asyncio
+
+    import api_shopee
+    lista = campeoes(pedidos, agora)
+
+    async def consultar():
+        return {c["id"]: await api_shopee.situacao_do_anuncio(c["id"]) for c in lista}
+    return texto_dos_campeoes(lista, asyncio.run(consultar()), agora)
+
+
 def cifrado():
     """
     O relatório privado (as vendas, a comparação da tendência da P135, a dos vídeos com o produto em uso e parado, da
-    P374 1, e o tamanho dos canais), cifrado com a chave do registro_privado, a que o Claude tem no ambiente. Só o
-    texto cifrado sai do servidor.
+    P374 1, o tamanho dos canais e os campeões com o anúncio de hoje), cifrado com a chave do registro_privado, a que
+    o Claude tem no ambiente. Só o texto cifrado sai do servidor.
     """
     from cryptography.fernet import Fernet
 
@@ -809,7 +875,7 @@ def cifrado():
     agora = datetime.now(fuso_horario)
     texto = (relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos) + "\n"
              + _parte_do_em_uso(pedidos, agora) + "\n" + _parte_da_narracao(pedidos, agora) + "\n"
-             + _parte_do_tamanho(pedidos, agora))
+             + _parte_do_tamanho(pedidos, agora) + "\n" + _parte_dos_campeoes(pedidos, agora))
     return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
 
 
