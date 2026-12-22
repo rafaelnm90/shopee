@@ -1340,7 +1340,7 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
     "responder_a"}): o pedido do Rafael no grupo dos amigos, e o mesmo vídeo vai também ao grupo (P281 1). na_hora
     (o Enviar 1 Agora 📤; o pedido no grupo é sempre na hora, P447 1): o vídeo vai assim que fica pronto, com a edição
     do servidor num estilo sorteado, e a do Claude vem depois, como a 2ª versão; sem ele (o envio do horário), o vídeo
-    espera a edição do Claude (P434 1 e P445 1).
+    espera a edição do Claude (P434 1 e P445 1), com a do servidor, também num estilo sorteado, de reserva.
     """
     na_hora = na_hora or bool(no_grupo)
     pular, tentativas, medida = set(), 0, {"comeco": time.monotonic(), "videos": 0}
@@ -1441,8 +1441,8 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
 
 def _estilo_da_vez(tom=""):
     """
-    O estilo da edição do servidor no vídeo pedido na hora (P447 1): um sorteado, nunca o do vídeo anterior
-    (estilos_da_edicao.estilo_da_vez), ou o tom de um pedido que já o traz; "" com os estilos desligados.
+    O estilo da edição do servidor em cada vídeo, o pedido na hora (P447 1) e o do horário: um sorteado, nunca o do vídeo
+    anterior (estilos_da_edicao.estilo_da_vez), ou o tom de um pedido que já o traz; "" com os estilos desligados.
     """
     import estilos_da_edicao
     return estilos_da_edicao.estilo_da_vez(tom) if estilos_da_edicao.LIGADO else ""
@@ -1458,8 +1458,8 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     e o vídeo em que alguém fala por cima de uma música que abafa a fala, sem ninguém cantando, vai com a fala separada
     e a música bem baixa (P371 1: separacao_shopee_video.separar_para_postar); e a frase do começo vai na fórmula
     ("Achei na Shopee" ou "POV: você") num vídeo e na de hoje no seguinte (P390 1: edicao_video.editar_para_postar com
-    medir_a_abertura). No vídeo pedido na hora (P447 1), estilo é o da edição do servidor, e, no de um amigo do grupo
-    (do_amigo), metade dos sem fala também vai com a narração, por sorteio, fora da medição.
+    medir_a_abertura). estilo é o da edição do servidor (_estilo_da_vez), e, no vídeo de um amigo do grupo (do_amigo),
+    metade dos sem fala também vai com a narração, por sorteio, fora da medição (P447 1).
     Anota no registro como saiu e devolve "" quando deu certo, ou o motivo
     fixo. O edicao_video importa este módulo: o import fica aqui dentro.
     """
@@ -1536,9 +1536,10 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
                             correndo):
     """
     Prepara o vídeo e manda no privado do Rafael (admin_id) ou, com amigo (preparar_para_o_amigo), no grupo dos
-    amigos. Com no_grupo (o pedido do Rafael no grupo), vai ao privado e o mesmo vídeo ao grupo. O do amigo e o pedido
-    na hora (na_hora) vão com a edição do servidor num estilo sorteado, sem esperar o Claude (P447 1); medida recebe em
-    "edicao" os segundos dela, e correndo, as tarefas que vão junto com ela. Devolve a frase fixa do que aconteceu.
+    amigos. Com no_grupo (o pedido do Rafael no grupo), vai ao privado e o mesmo vídeo ao grupo. O servidor edita num
+    estilo sorteado; o do amigo e o pedido na hora (na_hora) vão com essa edição, sem esperar o Claude (P447 1), e, no do
+    horário, ela é a reserva. medida recebe em "edicao" os segundos dela, e correndo, as tarefas que vão junto com ela.
+    Devolve a frase fixa do que aconteceu.
     """
     from aiogram.types import FSInputFile
 
@@ -1573,7 +1574,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             registrar(video["id"], "sem_edicao", SEM_PRODUTO_NO_LINK, agora, amigo=dono)
             return SEM_PRODUTO_NO_LINK
         arquivo = os.path.join(pasta, os.path.basename(video["arquivo"]))
-        estilo = _estilo_da_vez((amigo or no_grupo or {}).get("tom") or "") if amigo or na_hora else ""
+        estilo = _estilo_da_vez((amigo or no_grupo or {}).get("tom") or "")
         if amigo or na_hora:
             # A IA escreve o título e o comentário, e o servidor acha os outros anúncios do produto e os nomes deles,
             # enquanto ele edita: de 1 a 2 min a menos em cada pedido na hora (P447 1). No envio do horário, a IA só é
@@ -1711,7 +1712,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
 
 
 def _no_estilo(estilo):
-    """O estilo da edição do servidor na legenda do vídeo pedido na hora (P447 1); "" no que não tem um."""
+    """O estilo da edição do servidor na legenda do vídeo (P447 1); "" no que não tem um."""
     nome = edicao_claude.nome_do_tom(estilo)
     return f", no estilo {nome}" if nome else ""
 
@@ -1782,8 +1783,8 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
     O vídeo preparado espera a edição do Claude (P434 1: espera_do_claude.esperar)? Só com a edição ligada (a normal
     feita, arquivo, fica de reserva), fora da bebida alcoólica (a capa dos avisos, P43) e com o que a edição normal
     guardou para a capa, a seta e a chamada irem por cima do editado. Os dados do Claude levam o nome do produto, a vez
-    da narração (P355 1), a frase do começo da edição normal (P390 1), o tom de um pedido que o traz e, no vídeo que já
-    foi com a edição do servidor, a marca da 2ª versão e o estilo da 1ª (P438 1 e P447 1). True quando ficou esperando.
+    da narração (P355 1), a frase do começo da edição normal (P390 1), o tom de um pedido que o traz, o estilo da edição
+    do servidor e, no vídeo que já foi com ela, a marca da 2ª versão (P438 1 e P447 1). True quando ficou esperando.
     """
     if (not pasta or not _edicao_ligada(fonte) or textos.get("bebida_alcoolica") or not anotado.get("refazer")
             or not espera.pode_esperar()):
@@ -1798,11 +1799,11 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
         # As escolhas do painel do grupo dos amigos (P440 1): valem só na edição do Claude.
         dados["escolhas"] = escolhas_da_edicao.para_o_claude(envio["escolhas"])
     if envio.get(espera.SEGUNDA_VERSAO):
-        # Quem pediu já tem o vídeo com a edição do servidor: a do Claude vai como a 2ª versão (P438 1 e P447 1), de
-        # preferência noutro estilo.
+        # Quem pediu já tem o vídeo com a edição do servidor: a do Claude vai como a 2ª versão (P438 1 e P447 1).
         dados[espera.SEGUNDA_VERSAO] = True
-        if envio.get("estilo"):
-            dados["estilo_da_primeira"] = envio["estilo"]
+    if envio.get("estilo"):
+        # A do Claude vai de preferência noutro estilo; a do horário também pode virar a 2ª versão (P445 1).
+        dados["estilo_da_primeira"] = envio["estilo"]
     envio = dict(envio, refazer=anotado["refazer"])
     return await asyncio.to_thread(espera.esperar, envio, video["arquivo"], arquivo, anotado.get("foto"), dados)
 

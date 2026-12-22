@@ -2148,7 +2148,7 @@ def _na_hora(monkeypatch, estilos):
 def test_o_enviar_1_agora_vai_na_hora_num_estilo_e_a_do_claude_vem_depois(monkeypatch):
     # P447 1 (22/12/2026): "Um toque, sem perguntas, e o vídeo na hora". O vídeo do Enviar 1 Agora 📤 vai assim que o
     # servidor o edita, num estilo sorteado, com o estilo na legenda e o aviso nos passos; a edição do Claude fica
-    # esperando como a 2ª versão, sabendo o estilo da 1ª. O envio do horário segue esperando a do Claude (P445 1).
+    # esperando como a 2ª versão, sabendo o estilo da 1ª.
     conteudos, ias, esperados, estilos = [], [], [], []
     bot = _com_edicao(monkeypatch, conteudos, ias)
     _que_espera(monkeypatch, esperados)
@@ -2163,10 +2163,12 @@ def test_o_enviar_1_agora_vai_na_hora_num_estilo_e_a_do_claude_vem_depois(monkey
     assert envio["tipo"] == asv.espera.DO_RAFAEL and envio[asv.espera.SEGUNDA_VERSAO] is True
     assert dados[asv.espera.SEGUNDA_VERSAO] is True and dados["estilo_da_primeira"] == "dinamico"
     assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = 'novo'") == ("enviado",)
-    # O do horário: sem estilo, e espera o Claude.
+    # O do horário espera a do Claude (P445 1), com a do servidor de reserva, também num estilo sorteado (22/12/2026,
+    # P449 1): o Claude sabe o estilo dela, e nada vai ainda.
     assert rodar(asv.preparar_e_enviar(bot, 42)) == asv.ESPERANDO_O_CLAUDE
-    assert estilos[1:] == [""] and asv.espera.SEGUNDA_VERSAO not in esperados[1][0]
-    assert "estilo_da_primeira" not in esperados[1][4]
+    envio, _bruto, _normal, _foto, dados = esperados[1]
+    assert estilos[1:] == ["dinamico"] and envio["estilo"] == "dinamico" and dados["estilo_da_primeira"] == "dinamico"
+    assert asv.espera.SEGUNDA_VERSAO not in envio and asv.espera.SEGUNDA_VERSAO not in dados and len(conteudos) == 1
 
 
 def test_na_hora_sem_o_claude_vai_sem_o_aviso_e_a_que_nao_sai_tira_a_2a_da_espera(monkeypatch):
@@ -2236,7 +2238,7 @@ def test_a_edicao_na_hora_sabe_quando_o_video_ja_leva_musica(monkeypatch, vez, m
     produtos = [{"nome": "Garrafa", "imagem": "https://cf.shopee.com.br/g"}]
     assert asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", narrar=True, estilo="normal") == ""
     assert recebidos[0]["estilo"] == "normal" and recebidos[0]["tem_musica"] is tem
-    # Sem estilo (o envio do horário e o robô), nada disso vai à edição.
+    # Sem estilo (os estilos desligados e o robô), nada disso vai à edição.
     asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", narrar=True)
     assert "tem_musica" not in recebidos[1] and "estilo" not in recebidos[1]
 

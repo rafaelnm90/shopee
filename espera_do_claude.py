@@ -3,15 +3,15 @@ A skill em todas as edições (P434 1): o vídeo que o modo assistente manda no 
 skill de edição do curso, como o vídeo de IA do robô (edicao_claude), e vai com a edição normal do robô quando o Claude
 não pode editar.
 
-O assistente prepara o vídeo como sempre (a escolha, a edição normal, os textos, os links e o comentário) e, no lugar
-de mandar, deixa o envio aqui (esperar): a edição normal fica de reserva na pasta do envio, o vídeo como veio vai ao
-caminho do Claude (edicao_claude.guardar, o tipo VIDEO_DA_FONTE, com a vez da narração e a frase do começo que a
-edição normal tirou, para as medições da P355 1 e da P390 1 seguirem iguais) e o envio fica no banco (a chave
-CHAVE), com o que vai na mensagem. A tarefa de cada minuto (tarefa) olha a vez de cada envio (edicao_claude.vez): com
-o editado do Claude, põe por cima dele a capa, a seta, a miniatura e a chamada do fim que a edição normal fez
-(edicao_video.refazer_para_postar, sem perguntar de novo à IA) e manda; sem o Claude (30 min sem abrir o pacote, 2 h
-depois de aberto sem o editado, ou o porquê de não dar), manda a edição normal. Mandado, o envio sai do banco e do
-disco, e o vídeo sai do caminho do Claude.
+O assistente prepara o vídeo como sempre (a escolha, a edição do servidor, num estilo sorteado, que aqui é a "normal",
+os textos, os links e o comentário) e, no lugar de mandar, deixa o envio aqui (esperar): a edição normal fica de reserva
+na pasta do envio, o vídeo como veio vai ao caminho do Claude (edicao_claude.guardar, o tipo VIDEO_DA_FONTE, com a vez da
+narração e a frase do começo que a edição normal tirou, para as medições da P355 1 e da P390 1 seguirem iguais) e o envio
+fica no banco (a chave CHAVE), com o que vai na mensagem. A tarefa de cada minuto (tarefa) olha a vez de cada envio
+(edicao_claude.vez): com o editado do Claude, põe por cima dele a capa, a seta, a miniatura e a chamada do fim que a
+edição normal fez (edicao_video.refazer_para_postar, sem perguntar de novo à IA) e manda; sem o Claude (30 min sem abrir
+o pacote, 2 h depois de aberto sem o editado, ou o porquê de não dar), manda a edição normal. Mandado, o envio sai do
+banco e do disco, e o vídeo sai do caminho do Claude.
 
 O vídeo pedido na hora não espera: o Quero um vídeo 🎬 do grupo dos amigos (o de um amigo, P438 1, e o do Rafael) e o
 Enviar 1 Agora 📤 (P447 1) vão com a edição do servidor, num estilo sorteado, e o envio fica aqui como a 2ª versão
@@ -268,8 +268,10 @@ async def _entregar(ident, envio, vez, agora=None):
         registro_processos.registrar(REGISTRO, PROCESSO, NAO_SAIU, "sem a edição normal de reserva", ok=False,
                                      agora=agora)
         return NAO_SAIU
+    # O estilo na legenda é o da edição do servidor: a do Claude tem o dela.
+    levar = dict(envio, estilo="") if como == COM_O_CLAUDE else envio
     try:
-        await assistente.entregar_o_envio(bot_instance, ADMIN_ID, envio, arquivo, agora=agora)
+        await assistente.entregar_o_envio(bot_instance, ADMIN_ID, levar, arquivo, agora=agora)
     except Exception as e:
         logger.warning(f"⚠️ [Edição do Claude] O envio não saiu: {type(e).__name__}")
         registro_processos.registrar(REGISTRO, PROCESSO, NAO_SAIU, type(e).__name__, ok=False, agora=agora)
