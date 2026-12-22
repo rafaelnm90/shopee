@@ -903,11 +903,72 @@ def _parte_do_caminho(agora):
     return texto_do_caminho(campos, compras)
 
 
+# A parte da comissão extra do vendedor que a venda indireta paga (Central de Ajuda do Afiliado).
+PARTE_DA_INDIRETA = 0.3
+
+
+def _numero(valor):
+    try:
+        return float(valor or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def texto_da_atribuicao(campos, itens):
+    """
+    As vendas diretas (do produto ou da loja do link) e as indiretas (de outra loja) dos últimos dias, por lugar do
+    clique, e quanto da comissão extra do vendedor ficou para trás nas indiretas, que pagam só PARTE_DA_INDIRETA dela; e,
+    nas vendas pelos vídeos, a comissão extra paga em cada uma, para ver se a de descoberta paga mais (a Comissão Extra
+    Dinâmica, desde 01/07/2026). campos: os que a API tem em cada item; itens None: ela não respondeu.
+    """
+    linhas = ["# Vendas diretas e indiretas, por lugar do clique", ""]
+    if campos:
+        linhas += ["Os campos de cada item na API: " + ", ".join(campos), ""]
+    if itens is None:
+        return "\n".join(linhas + ["A API não respondeu a esta consulta."]) + "\n"
+    itens = [i for i in itens if "cancel" not in str(i.get("displayItemStatus") or "").lower()]
+    tipos = sorted({str(i.get("attributionType") or "não informa") for i in itens})
+    contas = {}
+    for item in itens:
+        conta = contas.setdefault(canal(etiqueta_do_utm(item.get("utmContent"))), {"extra": 0.0, "perdida": 0.0})
+        tipo, extra = str(item.get("attributionType") or "não informa"), _numero(item.get("itemSellerCommission"))
+        conta[tipo] = conta.get(tipo, 0) + 1
+        conta["extra"] += extra
+        if "different" in tipo.lower():
+            conta["perdida"] += extra / PARTE_DA_INDIRETA - extra
+    linhas += _tabela(["lugar", "itens"] + tipos + ["extra paga", "extra que ficou para trás"],
+                      [[NOMES_DOS_CANAIS.get(lugar, lugar), sum(conta.get(t, 0) for t in tipos)]
+                       + [conta.get(t, 0) for t in tipos] + [_reais(conta["extra"]), _reais(conta["perdida"])]
+                       for lugar, conta in sorted(contas.items(), key=lambda par: -par[1]["perdida"])])
+    dos_videos = [i for i in itens if "video" in str(i.get("channelType") or "").lower()
+                  and _numero(i.get("itemSellerCommission")) > 0 and _numero(i.get("actualAmount")) > 0]
+    linhas += ["", "## A comissão extra paga em cada venda pelos vídeos", ""]
+    if not dos_videos:
+        return "\n".join(linhas + ["Nenhuma venda pelos vídeos com comissão extra."]) + "\n"
+    return "\n".join(linhas + _tabela(
+        ["produto", "canal", "venda", "extra paga", "% da venda", "% que a API diz"],
+        [[i.get("itemId"), i.get("channelType"), str(i.get("attributionType") or "não informa"),
+          _reais(_numero(i.get("itemSellerCommission"))),
+          f"{100 * _numero(i.get('itemSellerCommission')) / _numero(i.get('actualAmount')):.1f}",
+          str(i.get("itemSellerCommissionRate") or "-")] for i in dos_videos])) + "\n"
+
+
+def _parte_da_atribuicao(agora):
+    """O texto_da_atribuicao com os itens dos últimos DIAS_DO_CAMINHO dias, pedidos agora à API e não guardados."""
+    import asyncio
+
+    import api_shopee
+    inicio = agora - timedelta(days=DIAS_DO_CAMINHO)
+    campos, itens = asyncio.run(api_shopee.itens_das_compras(inicio.timestamp(), agora.timestamp()))
+    return texto_da_atribuicao(campos, itens)
+
+
 def cifrado():
     """
     O relatório privado (as vendas, a comparação da tendência da P135, a dos vídeos com o produto em uso e parado, da
-    P374 1, o tamanho dos canais e os campeões com o anúncio de hoje), cifrado com a chave do registro_privado, a que
-    o Claude tem no ambiente. Só o texto cifrado sai do servidor.
+    P374 1, o tamanho dos canais, os campeões com o anúncio de hoje, por onde a compra chegou e as vendas diretas e
+    indiretas), cifrado com a chave do registro_privado, a que o Claude tem no ambiente. Só o texto cifrado sai do
+    servidor.
     """
     from cryptography.fernet import Fernet
 
@@ -920,7 +981,7 @@ def cifrado():
     texto = (relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos) + "\n"
              + _parte_do_em_uso(pedidos, agora) + "\n" + _parte_da_narracao(pedidos, agora) + "\n"
              + _parte_do_tamanho(pedidos, agora) + "\n" + _parte_dos_campeoes(pedidos, agora) + "\n"
-             + _parte_do_caminho(agora))
+             + _parte_do_caminho(agora) + "\n" + _parte_da_atribuicao(agora))
     return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
 
 

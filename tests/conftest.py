@@ -367,3 +367,16 @@ def consultar(sql, *params):
     linha = conexao.execute(sql, params).fetchone()
     conexao.close()
     return linha
+
+
+def sem_deploy_no_meio(monkeypatch):
+    """
+    A vez do curso com o código do disco igual ao da memória. O relógio de mentira (--relogio) pode ficar antes da hora em
+    que os arquivos foram gravados, e o módulo que ela carregasse primeiro pareceria trocado pelo deploy
+    (cursos_robo.OlhoNoCodigo): o começo da vez vale depois de todos eles.
+    """
+    import cursos_robo
+    pasta = os.path.dirname(os.path.abspath(cursos_robo.__file__))
+    ultimo = max(os.path.getmtime(os.path.join(pasta, nome)) for nome in os.listdir(pasta) if nome.endswith(".py"))
+    olho = cursos_robo.OlhoNoCodigo
+    monkeypatch.setattr(cursos_robo, "OlhoNoCodigo", lambda: olho(comeco=ultimo + 1))
