@@ -9,6 +9,7 @@ from types import SimpleNamespace as N
 import pytest
 from cryptography.fernet import Fernet
 
+import api_gemini
 import db
 import olhar_canais as oc
 import registro_admins
@@ -184,7 +185,7 @@ def _radar(monkeypatch, resposta):
     async def ia(prompt):
         pedidos.append(prompt)
         return resposta
-    monkeypatch.setattr(oc, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", ia)
     _cadastrar(("100", "Meu grupo"))
     conta = Conta({100: [_msg(1, "alguém sabe da regra do meu grupo, que o olhar já mostra?")],
                    200: [_msg(6, "bom dia, meninas, lindo dia para todas nós"),

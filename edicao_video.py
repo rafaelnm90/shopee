@@ -4095,6 +4095,8 @@ COM_A_MINIATURA_ALTERNADA = ", com a miniatura alternada"
 COM_AS_LEGENDAS_DA_FALA = ", com as legendas da fala"
 # O vídeo de IA com o corpo editado pelo Claude com a skill de edição do curso (P420 1 e P421 1: edicao_claude).
 COM_A_EDICAO_DO_CLAUDE = ", com a edição do Claude"
+# O vídeo com o corpo num dos estilos que o servidor faz sozinho (estilos_da_edicao).
+COM_O_ESTILO = ", no estilo {estilo}"
 # As escolhas do painel que mudam o vídeo (P192 1); SEM_A_MINIATURA continua no começo da desligada, para
 # quem procura por ele (o robô: a miniatura que troca).
 SEM_A_MINIATURA_PELO_PAINEL = SEM_A_MINIATURA + " (desligada no painel)"
@@ -4168,9 +4170,32 @@ def _avisado(avisos, com_capa, musica, miniatura, outras_fotos, escolhas, cor, p
                if escolhas["moldura"] and cor_do_destaque(escolhas, cor) != VERMELHO_DO_DESTAQUE else ""))
 
 
+def _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor):
+    """
+    (arquivo, nome do estilo) do corpo do vídeo feito pelo servidor no estilo (estilos_da_edicao.corpo), ao lado do
+    destino; ("", "") quando o vídeo vai com a edição de sempre: o Normal, o que não serve ou o que não saiu.
+    """
+    import estilos_da_edicao
+    if estilo not in (estilos_da_edicao.ZOEIRA, estilos_da_edicao.DINAMICO):
+        return "", ""
+    musica = musicas_de_fundo(video, escolhida=textos.get("musica"), forcar=True)[0]
+    arquivo = os.path.splitext(destino)[0] + "_estilo.mp4"
+    porque, _plano = estilos_da_edicao.corpo(video, estilo, produto, textos, arquivo, escolhas, _caminho(musica), cor)
+    return ("", "") if porque else (arquivo, estilos_da_edicao.NOMES[estilo])
+
+
+def _largar_o_corpo(arquivo):
+    """Apaga o corpo do estilo, que já está dentro do vídeo pronto."""
+    if arquivo:
+        try:
+            os.remove(arquivo)
+        except OSError:
+            pass
+
+
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
-                       corpo_da_skill=None):
+                       corpo_da_skill=None, estilo=""):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -4216,7 +4241,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     de edição do curso, P420 1 e P421 1: edicao_claude), a IA vê o vídeo como veio (video), e a edição vai no corpo,
     que já tem a legenda e os textos da skill: por cima dele vão só a capa, a seta, a miniatura e a chamada do fim,
     sem a legenda da fala, a frase do começo e a música de fundo; o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️
-    refaz do mesmo jeito ("da_skill" no que ele guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo.
+    refaz do mesmo jeito ("da_skill" no que ele guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo. Com um estilo
+    (estilos_da_edicao: a Zoeira ou o Dinâmico), o servidor faz o corpo nele, com a legenda, a música e os sons, e por
+    cima vão as mesmas peças; o vídeo que não serve para o estilo vai com a edição de sempre.
     """
     escolhas = escolhas_certas(escolhas_do_painel() if escolhas is None else escolhas)
     if musica_no_lugar or corpo_da_skill:
@@ -4237,13 +4264,20 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # A música de fundo no vídeo sem som (P55) e no de som baixo demais em que ninguém fala (P237 1): a fala que a IA
     # ouviu evita perguntar ao reconhecimento de voz.
     som = {}
-    # O corpo da skill vai com o som que o Claude deixou (o do Flow como veio, lição 12 do licoes_edicao.md).
-    musica_da_vez = None if corpo_da_skill else musicas_de_fundo(
+    # A cor do produto no lugar do laranja e do preto (P159 2); o registro conta cada uma.
+    cor = cor_do_produto(textos.get("cor"))
+    # O corpo já editado: o do Claude ou, com um estilo, o que o servidor faz agora.
+    corpo, nome_do_estilo = corpo_da_skill, ""
+    if estilo and textos and not avisos and not corpo_da_skill and not musica_no_lugar:
+        corpo, nome_do_estilo = _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor)
+        if corpo:
+            escolhas = dict(escolhas, legenda=False)
+    # O corpo pronto vai com o som dele: o que o Claude deixou (o do Flow como veio, lição 12 do licoes_edicao.md) ou o
+    # do estilo.
+    musica_da_vez = None if corpo else musicas_de_fundo(
         video, ouviu_fala=bool(textos.get("legendas") or textos.get("falas")), anotar=som,
         escolhida=textos.get("musica"), forcar=musica_no_lugar)[0]
     musica = _caminho(musica_da_vez)
-    # A cor do produto no lugar do laranja e do preto (P159 2); o registro conta cada uma.
-    cor = cor_do_produto(textos.get("cor"))
     # A 2ª cor do produto, para o fio e a faixa da capa quando a principal some no fundo da foto (P173).
     segunda = cor_da_segunda(textos.get("cor_2"))
     if textos:
@@ -4324,8 +4358,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                                      por_que_a_miniatura(textos, canto)
                                      + (f"; {textos['outro_canto']}" if textos.get("outro_canto") else ""))
     avisado = _avisado(avisos, bool(capa), musica, miniatura, outras_fotos, escolhas, cor, lado)
-    if corpo_da_skill:
-        avisado += COM_A_EDICAO_DO_CLAUDE
+    if corpo:
+        avisado += COM_O_ESTILO.format(estilo=nome_do_estilo) if nome_do_estilo else COM_A_EDICAO_DO_CLAUDE
     # O alto dos textos em cada momento é conferido nos quadros, com o retângulo do texto daquele momento desenhado
     # (conferir_o_alto), também onde a 1ª resposta da IA o deu como livre; o registro conta o que a 2ª pergunta viu
     # e em quantos momentos ela discordou da 1ª. O Editar ✏️ guarda os lugares já conferidos.
@@ -4350,18 +4384,18 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         anotar["refazer"] = {"textos": textos_para_guardar(textos), "frase": frase if capa else "",
                              "musica": musica_da_vez[0] if musica_da_vez else "", "avisos": bool(avisos),
                              "rotulo_de_ia": bool(rotulo_de_ia), "escolhas": escolhas,
-                             "segundos_da_foto": SEGUNDOS_DA_FOTO, **({"da_skill": True} if corpo_da_skill else {})}
-    if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR and not corpo_da_skill:
+                             "segundos_da_foto": SEGUNDOS_DA_FOTO, **({"da_skill": True} if corpo else {})}
+    if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR and not corpo:
         # Quantos vídeos abrem com a frase do começo e quantos com o nome no lugar dela (P343 2).
         registro_processos.registrar("shopee_video", PROCESSO_DO_GANCHO,
                                      COM_O_GANCHO if textos["gancho"] else COM_O_NOME_NO_COMECO,
                                      "" if textos["gancho"] else SEM_O_GANCHO_DA_IA, ok=None)
     comeco, meio, fim = partes_na_tela(textos)
-    if corpo_da_skill:
-        # No corpo da skill, só a chamada do fim: o começo é da skill (e da manchete, se o Rafael aprovar).
+    if corpo:
+        # No corpo já editado, só a chamada do fim: o começo e o meio são dele.
         comeco = meio = None
     try:
-        motivo_2, resumo = editar_2(corpo_da_skill or video, foto, destino, comeco, meio, fim,
+        motivo_2, resumo = editar_2(corpo or video, foto, destino, comeco, meio, fim,
                                     lugar_dos_textos(textos), avisos,
                                     musica, abertura, miniatura, outras_fotos, legendas, rotulo_de_ia, cor=cor,
                                     escolhas=escolhas, lugares=lugares_dos_textos(textos, canto),
@@ -4405,9 +4439,10 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         # A frase do começo que não apareceu (cobriria o produto, um rosto ou o que o criador pôs por cima) fica de
         # fora da medição da P390 1.
         _anotar_a_abertura(anotar, formula, vez_da_frase if comeco in (resumo.get("textos") or ()) else "")
+        _largar_o_corpo(corpo if nome_do_estilo else "")
         return "", (COM_LEGENDAS if resumo.get("textos") else SEM_LEGENDAS_NA_TELA) + avisado, detalhe
     sob = {}
-    motivo_1 = editar(corpo_da_skill or video, foto, destino, avisos, musica, abertura, miniatura, outras_fotos,
+    motivo_1 = editar(corpo or video, foto, destino, avisos, musica, abertura, miniatura, outras_fotos,
                       rotulo_de_ia, cor=cor, escolhas=escolhas, por_cima=textos.get("por_cima", ()), anotar=sob)
     if not motivo_1:
         _registrar_o_que_sumiu(sob.get("sob_o_criador"))
@@ -4416,6 +4451,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         _registrar_a_musica(som.get("musica"))
     # O Editor 1 vai sem os textos da tela: a frase do começo não aparece, e o vídeo fica de fora da medição.
     _anotar_a_abertura(anotar, formula, "")
+    _largar_o_corpo(corpo if nome_do_estilo else "")
     return motivo_1, SO_COM_O_EDITOR_1 + avisado, f"o Editor 2 não saiu: {motivo_2}"
 
 

@@ -402,6 +402,18 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     165 Hz para cima) antes de montar; (5) na dublagem (a voz tirada pela própria pessoa), cada frase só enquanto a
     boca mexe e, fora disso, a imagem no detalhe do produto.
 
+50. **O vídeo em pedaços congelava do 2º pedaço em diante.** Na 1ª versão dos estilos feitos pelo servidor (22/12), cada
+    pedaço lido do meio do vídeo começava com o 1º quadro dele repetido por vários segundos: o ffmpeg enche o tempo que
+    falta antes do pedaço. Os quadros de prova estavam certos (lidos de outro jeito), e só o vídeo final visto inteiro
+    mostrou. **Regra:** o pedaço cortado volta ao tempo zero (`setpts=PTS-STARTPTS`), e o vídeo pronto é visto do começo
+    ao fim, nunca só as provas.
+51. **A palavra forte na cor do produto sumia em cima dele.** O texto fica quase sempre por cima do produto: o azul num
+    frasco azul não se lia. **Regra:** a palavra forte vai numa cor longe da do produto, e a cor dele só no contorno
+    escuro.
+52. **A música tocava só a introdução.** As 11 músicas do robô começam baixinhas (uns 10 dB abaixo) e só ficam cheias
+    entre 5 e 23 s: num vídeo de 10 a 15 s, só a introdução tocava. **Regra:** a música começa no compasso em que ela
+    fica cheia (`estilos_da_edicao.MUSICA_CHEIA`).
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o

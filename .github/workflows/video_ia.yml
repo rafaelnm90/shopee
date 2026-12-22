@@ -42,6 +42,9 @@ name: Vídeo de IA (Shopee Vídeo)
 # anúncio e, na amostra, a edição de hoje do robô (o Editor 2), sem o celular: o casos_robo.yml os leva cifrados ao
 # Claude, que os edita com a skill de edição do curso e manda as duas lado a lado (pedido do Rafael de 19/12/2026 e
 # P419 1). O log diz só quantos.
+# "estilos-amostras" edita vídeos da fonte do robô nos estilos que o servidor faz sozinho (a Zoeira e o Dinâmico, cada
+# um num vídeo com fala e num sem fala: estilos_da_edicao.py) e os põe nos casos, para o Claude ver antes do Rafael;
+# nada é postado nem mandado a ninguém, e o log diz só os números de cada uma.
 # "vozes-para-o-claude" grava, com a voz do Google e só pela chave grátis do servidor, as falas que o Claude escreveu
 # para a narração de uma edição com a skill (cifradas em "dados", narracao_shopee_video.py cifrar-falas) e as põe nos
 # casos, que o casos_robo.yml leva cifrados de volta (pedido do Rafael de 20/12/2026). O log diz só o modelo, as vozes e
@@ -60,7 +63,7 @@ on:
                   amostra-16s-fala-inteira, amostra-16s-maos-e-voz, amostra-tv, amostra-tv-personagem,
                   amostra-tv-pessoa, amostra-tv-hoje, amostra-tv-json, personagens,
                   aprovar-personagens, imagem-teste, narracao-instalar, narracao-amostras, separacao-instalar,
-                  separacao-amostras, para-o-claude, vozes-para-o-claude]
+                  separacao-amostras, estilos-amostras, para-o-claude, vozes-para-o-claude]
         default: modelos
       quais:
         description: "Só no personagens (refazer) e no aprovar-personagens: as chaves, separadas por vírgula (ex.: bonitao,vovo); vazio = as que faltam (no aprovar, as 10)"
@@ -116,6 +119,7 @@ jobs:
               narracao-amostras) venv/bin/python3 narracao_shopee_video.py amostras ;;
               separacao-instalar) venv/bin/python3 separacao_shopee_video.py instalar ;;
               separacao-amostras) venv/bin/python3 separacao_shopee_video.py amostras ;;
+              estilos-amostras) venv/bin/python3 estilos_da_edicao.py amostras ;;
               vozes-para-o-claude) venv/bin/python3 narracao_shopee_video.py vozes-para-o-claude "$DADOS" ;;
               *) venv/bin/python3 video_ia.py ${{ inputs.acao }} ;;
             esac

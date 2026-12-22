@@ -1,0 +1,428 @@
+"""
+O desenho dos estilos da edição do servidor (Zoeira e Dinâmico), quadro a quadro, pelo plano do estilos_da_edicao.
+
+Roda sempre num processo à parte, com prioridade baixa (estilos_da_edicao.desenhar): o OpenCV e os quadros ficam fora
+da memória dos robôs, um erro aqui não derruba nenhum deles, e o vídeo é desenhado em PARTES pedaços ao mesmo tempo,
+juntados sem refazer. Cada pedaço lê só os quadros dele, um por vez, e a memória não cresce com o vídeo. O vídeo sai
+em 720x1280, sem som: o som é do estilos_da_edicao (juntar_o_som).
+
+O plano é um JSON só com números, palavras e nomes de peças (as letras, os emojis e as cores): o que entra, onde e
+quando. Aqui não se decide nada sobre o vídeo.
+
+    python3 desenho_dos_estilos.py PLANO.json DESTINO.mp4            o vídeo inteiro
+    python3 desenho_dos_estilos.py PLANO.json PASTA T1 [T2 ...]      só os quadros desses segundos, em PNG
+"""
+import json
+import math
+import multiprocessing
+import os
+import subprocess
+import sys
+import tempfile
+from functools import lru_cache
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+import videos
+
+LARGURA, ALTURA = 720, 1280
+QUADROS = videos.QUADROS_POR_SEGUNDO
+PASTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia", "estilos")
+# Três pedaços ao mesmo tempo: o servidor tem 4 núcleos, e um fica para os robôs.
+PARTES = 3
+MINIMO_POR_PARTE = 30               # quadros: o vídeo curto vai em menos pedaços
+# Qualidade alta: por cima deste vídeo ainda passa a edição do robô (a capa, a seta e a miniatura).
+GRAVACAO = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", *videos.ETIQUETA_DAS_CORES]
+# A luz de cinema do Dinâmico, bem de leve: um pouco mais de contraste, as sombras um pouco frias e as altas um pouco
+# quentes. Vai na leitura do vídeo, pelo ffmpeg, porque no quadro inteiro em Python custaria mais que o resto.
+LUZ_DE_CINEMA = "eq=contrast=1.06,colorbalance=rs=-0.02:bs=0.03:rh=0.03:bh=-0.03"
+
+
+# --- As curvas do tempo ---
+
+def suave(p):
+    p = min(max(p, 0.0), 1.0)
+    return p * p * (3 - 2 * p)
+
+
+def pulo(p, c=2.2):
+    """A entrada que passa um pouco do tamanho e volta."""
+    p = min(max(p, 0.0), 1.0)
+    return 1 + (c + 1) * (p - 1) ** 3 + c * (p - 1) ** 2
+
+
+def saida(t, fim, duracao=0.12):
+    """1 até perto do fim e depois cai até 0: nada some de repente."""
+    return 1.0 if t < fim - duracao else max(0.0, (fim - t) / duracao)
+
+
+# --- A câmera ---
+
+def aproximar(imagem, vezes, x=None, y=None, dx=0.0, dy=0.0):
+    """O quadro aproximado vezes em volta de (x, y), com o deslocamento; o que falta na borda é o espelho dela."""
+    x = LARGURA / 2 if x is None else x
+    y = ALTURA / 2 if y is None else y
+    if abs(vezes - 1) < 1e-4 and not dx and not dy:
+        return imagem
+    matriz = np.float32([[vezes, 0, (1 - vezes) * x + dx], [0, vezes, (1 - vezes) * y + dy]])
+    return cv2.warpAffine(imagem, matriz, (LARGURA, ALTURA), flags=cv2.INTER_CUBIC if vezes > 1.02 else cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_REFLECT)
+
+
+def com_nitidez(imagem, quanto=0.3):
+    """Um realce leve, que devolve ao quadro aproximado o que a ampliação tira."""
+    return cv2.addWeighted(imagem, 1 + quanto, cv2.GaussianBlur(imagem, (0, 0), 1.2), -quanto, 0)
+
+
+TREMOR = ((8, -6), (-7, 5), (4, -3), (-2, 1), (0, 0))
+SEGUNDOS_DO_TREMOR = 0.14
+
+
+def tremor(imagem, t, inicio, forca=1.0):
+    """A tremida de 0,14 s na palavra mais forte."""
+    if not inicio <= t < inicio + SEGUNDOS_DO_TREMOR:
+        return imagem
+    dx, dy = TREMOR[min(int(round((t - inicio) * QUADROS)), len(TREMOR) - 1)]
+    return aproximar(imagem, 1.02, dx=dx * forca, dy=dy * forca)
+
+
+def clarao(imagem, quanto):
+    if quanto <= 0.01:
+        return imagem
+    return cv2.addWeighted(imagem, 1 - quanto, np.full_like(imagem, 255), quanto, 0)
+
+
+def impacto(imagem, t, inicio):
+    """A tremida com o clarão que se apaga: a palavra mais forte do Dinâmico."""
+    if not inicio <= t < inicio + SEGUNDOS_DO_TREMOR:
+        return imagem
+    return clarao(tremor(imagem, t, inicio, 1.2), 0.6 - 0.18 * int(round((t - inicio) * QUADROS)))
+
+
+@lru_cache(None)
+def _grades():
+    y, x = np.mgrid[0:ALTURA, 0:LARGURA].astype(np.float32)
+    return x, y, x * 0.6 + y * 0.8
+
+
+def faixa_de_luz(imagem, p, largura=80.0, forca=0.2):
+    """A faixa de luz que atravessa o quadro na diagonal (p, de 0 a 1)."""
+    diagonal = _grades()[2]
+    mascara = np.exp(-((diagonal - (-200 + p * 1870)) / largura) ** 2) * forca
+    quadro = imagem.astype(np.float32)
+    quadro += (255 - quadro) * mascara[..., None]
+    return quadro.astype(np.uint8)
+
+
+def luz_quente(imagem, p):
+    """A luz alaranjada que passa da direita para a esquerda numa troca suave."""
+    x, y, _diagonal = _grades()
+    longe = np.sqrt(((x - LARGURA * (1.15 - p)) / (LARGURA * 0.95)) ** 2 + ((y - ALTURA * 0.38) / (ALTURA * 0.65)) ** 2)
+    mascara = np.clip(1 - longe, 0, 1) ** 1.4 * (0.85 * math.sin(math.pi * p))
+    return np.clip(imagem.astype(np.float32) + np.array((255, 130, 45), np.float32) * mascara[..., None],
+                   0, 255).astype(np.uint8)
+
+
+def chicote(de, para, p, para_cima=False):
+    """O chicote: a cena nova empurra a de antes, com o borrão na direção do movimento."""
+    eixo, tamanho = (0, ALTURA) if para_cima else (1, LARGURA)
+    faixa = np.concatenate([de, para], axis=eixo)
+    andou = int(round(suave(p) * tamanho))
+    vista = faixa[andou:andou + ALTURA] if para_cima else faixa[:, andou:andou + LARGURA]
+    borrao = int(1 + (170 if para_cima else 120) * math.sin(math.pi * p))
+    return cv2.blur(vista, (1, borrao) if para_cima else (borrao, 1)) if borrao > 1 else vista
+
+
+def _zoom_borrado(imagem, vezes, forca, x, y):
+    soma = np.zeros((ALTURA, LARGURA, 3), np.float32)
+    for k in range(5):
+        soma += aproximar(imagem, vezes * (1 + forca * k / 4), x, y)
+    return (soma / 5).astype(np.uint8)
+
+
+def zoom_que_atravessa(de, para, p, x, y):
+    """O zoom que entra na cena de antes e sai na nova, com um clarão curto no meio."""
+    if p < 0.5:
+        q = p / 0.5
+        quadro = _zoom_borrado(de, 1 + 0.9 * q * q, 0.10 * q, x, y)
+    else:
+        q = (p - 0.5) / 0.5
+        quadro = _zoom_borrado(para, 1 + 0.5 * (1 - q) ** 2, 0.08 * (1 - q), x, y)
+    return clarao(quadro, 0.5 * math.exp(-((p - 0.5) / 0.16) ** 2))
+
+
+def passagem(tipo, de, para, p, x, y):
+    if tipo == "chicote":
+        return chicote(de, para, p)
+    if tipo == "chicote_cima":
+        return chicote(de, para, p, para_cima=True)
+    if tipo == "zoom":
+        return zoom_que_atravessa(de, para, p, x, y)
+    if tipo == "luz":
+        return luz_quente(cv2.addWeighted(de, 1 - suave(p), para, suave(p), 0), p)
+    raise ValueError(f"passagem desconhecida: {tipo}")
+
+
+# --- As letras e os emojis ---
+
+def colar(fundo, imagem, x, y, escala=1.0, alfa=1.0, borrao=0.0):
+    """Põe a imagem RGBA no quadro, com o canto de cima à esquerda em (x, y), já na escala."""
+    if abs(escala - 1) > 1e-3:
+        imagem = cv2.resize(imagem, None, fx=escala, fy=escala, interpolation=cv2.INTER_LINEAR)
+    if borrao > 0.6:
+        imagem = cv2.GaussianBlur(imagem, (0, 0), borrao)
+    altura, largura = imagem.shape[:2]
+    x, y = int(round(x)), int(round(y))
+    x1, y1, x2, y2 = max(0, x), max(0, y), min(LARGURA, x + largura), min(ALTURA, y + altura)
+    if x1 >= x2 or y1 >= y2 or alfa <= 0.003:
+        return
+    pedaco = imagem[y1 - y:y2 - y, x1 - x:x2 - x].astype(np.float32)
+    opaco = pedaco[..., 3:4] / 255 * alfa
+    alvo = fundo[y1:y2, x1:x2].astype(np.float32)
+    fundo[y1:y2, x1:x2] = (alvo * (1 - opaco) + pedaco[..., :3] * opaco).astype(np.uint8)
+
+
+@lru_cache(None)
+def fonte(arquivo, tamanho, variacao=""):
+    letra = ImageFont.truetype(os.path.join(PASTA, "letras", arquivo), int(tamanho))
+    if variacao:
+        letra.set_variation_by_name(variacao)
+    return letra
+
+
+@lru_cache(None)
+def palavra(texto, tamanho, arquivo, variacao, de_cima, de_baixo, contorno, grossura):
+    """
+    (imagem RGBA, largura da palavra, altura da letra, folga em volta): a palavra no degradê de de_cima a de_baixo (RGB;
+    iguais, uma cor só), com o contorno escuro e a sombra macia embaixo dele.
+    """
+    letra = fonte(arquivo, tamanho, variacao)
+    sobe, desce = letra.getmetrics()
+    largura = int(math.ceil(letra.getlength(texto)))
+    folga = 26
+    w, h = largura + 2 * folga, sobe + desce + 2 * folga
+    corpo = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(corpo).text((folga, folga), texto, font=letra, fill=255)
+    borda = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(borda).text((folga, folga), texto, font=letra, fill=255, stroke_width=grossura, stroke_fill=255)
+    sombra = borda.filter(ImageFilter.GaussianBlur(6))
+    dentro, com_borda = (np.asarray(m, np.float32)[..., None] / 255 for m in (corpo, borda))
+    embaixo = np.roll(np.asarray(sombra, np.float32), 5, axis=0)[..., None] / 255 * 0.55
+    degrade = np.linspace(0, 1, h, dtype=np.float32)[:, None, None]
+    cor = np.array(de_cima, np.float32) * (1 - degrade) + np.array(de_baixo, np.float32) * degrade
+    rgb = np.array(contorno, np.float32) * (1 - dentro) + cor * dentro
+    opaco = com_borda + embaixo * (1 - com_borda)
+    rgb = rgb * com_borda / np.maximum(opaco, 1e-4)     # a sombra é preta: só a parte com borda tem cor
+    imagem = np.dstack([np.clip(np.broadcast_to(rgb, (h, w, 3)), 0, 255), opaco * 255]).astype(np.uint8)
+    return imagem, largura, sobe + desce, folga
+
+
+@lru_cache(None)
+def emoji(nome, tamanho):
+    imagem = Image.open(os.path.join(PASTA, "emojis", f"{nome}.png")).convert("RGBA")
+    return np.asarray(imagem.resize((int(tamanho), int(tamanho)), Image.LANCZOS))
+
+
+# --- O quadro ---
+
+class Desenho:
+    """O plano pronto para desenhar: cada palavra já no lugar dela, para o quadro só colar."""
+
+    def __init__(self, plano):
+        self.plano = plano
+        self.duracao = plano["duracao"]
+        self.entrada = plano.get("entrada", "pulo")
+        self.palavras = [self._no_lugar(texto) for texto in plano.get("textos", [])]
+
+    def _no_lugar(self, texto):
+        letra = self.plano["letra"]
+        prontas = []
+        for linha in texto["linhas"]:
+            tamanho = linha["tam"]
+            espaco = fonte(letra["arquivo"], tamanho, letra.get("variacao", "")).getlength(" ") * letra.get("espaco", 1.0)
+            grossura = max(3, round(tamanho * letra.get("contorno_por_tamanho", 0.085)))
+            imagens = []
+            for item in linha["palavras"]:
+                cores = letra["forte"] if item.get("forte") else letra["branca"]
+                imagens.append(palavra(item["texto"], tamanho, letra["arquivo"], letra.get("variacao", ""),
+                                       tuple(cores[0]), tuple(cores[1]), tuple(letra["contorno"]), grossura))
+            x = linha.get("x", LARGURA / 2) - (sum(i[1] for i in imagens) + espaco * (len(imagens) - 1)) / 2
+            for item, (imagem, largura, altura, folga) in zip(linha["palavras"], imagens):
+                prontas.append((item["t"], imagem, x - folga + imagem.shape[1] / 2, linha["y"]))
+                x += largura + espaco
+        return {"inicio": min(p[0] for p in prontas), "fim": texto["fim"], "palavras": prontas}
+
+    def _camera_da_zoeira(self, quadro, t):
+        camera = self.plano.get("camera") or {}
+        vezes = 1.0 + (camera.get("ate", 1.0) - 1.0) * suave(t / max(self.duracao, 0.1))
+        x, y = camera.get("x", LARGURA / 2), camera.get("y", ALTURA / 2)
+        for chegada in self.plano.get("aproximacoes", []):
+            if chegada["t"] <= t < chegada["fim"]:
+                p = suave((t - chegada["t"]) / 0.10) * suave((chegada["fim"] - t) / 0.16)
+                x, y = x + (chegada["x"] - x) * p, y + (chegada["y"] - y) * p
+                vezes *= 1 + (chegada["vezes"] - 1) * p
+        for degrau in self.plano.get("degraus", []):
+            # Um degrau de zoom em cada nota do "tan tan taaan", e a volta rápida.
+            t0, notas, passo = degrau["t"], degrau["notas"], degrau["passo"]
+            fim = t0 + notas[-1] + degrau["fica"]
+            if t0 <= t < fim + 0.12:
+                subiu = sum(passo * suave((t - t0 - nota) / 0.06) for nota in notas if t >= t0 + nota)
+                x, y = degrau["x"], degrau["y"]
+                vezes *= 1 + subiu * (1 - suave((t - fim) / 0.12) if t >= fim else 1)
+        quadro = aproximar(quadro, vezes, x, y)
+        for inicio in self.plano.get("tremores", []):
+            quadro = tremor(quadro, t, inicio)
+        return quadro
+
+    def _na_cena(self, quadro, t, cena):
+        vezes = cena["de"] + (cena["ate"] - cena["de"]) * suave((t - cena["t"]) / max(cena["fim"] - cena["t"], 0.1))
+        return aproximar(quadro, vezes, cena["x"], cena["y"])
+
+    def _camera_do_dinamico(self, quadro, t):
+        cenas = self.plano["cenas"]
+        for troca in self.plano.get("passagens", []):
+            if troca["t"] <= t < troca["fim"]:
+                p = (t - troca["t"]) / (troca["fim"] - troca["t"])
+                para = cenas[troca["para"]]
+                return passagem(troca["tipo"], self._na_cena(quadro, t, cenas[troca["para"] - 1]),
+                                self._na_cena(quadro, t, para), p, para["x"], para["y"])
+        cena = next((c for c in reversed(cenas) if c["t"] <= t), cenas[0])
+        quadro = self._na_cena(quadro, t, cena)
+        for inicio, fim in self.plano.get("faixas_de_luz", []):
+            if inicio <= t < fim:
+                quadro = faixa_de_luz(quadro, (t - inicio) / (fim - inicio))
+        for inicio in self.plano.get("impactos", []):
+            quadro = impacto(quadro, t, inicio)
+        return quadro
+
+    def _textos(self, quadro, t):
+        for texto in self.palavras:
+            if not texto["inicio"] <= t < texto["fim"]:
+                continue
+            some = saida(t, texto["fim"])
+            for inicio, imagem, x, y in texto["palavras"]:
+                if t < inicio:
+                    continue
+                if self.entrada == "foco":          # a palavra chega maior e desfocada, e assenta
+                    p = min(1.0, (t - inicio) / 0.20)
+                    fica = 1 - (1 - p) ** 3
+                    escala, alfa, borrao = 1.30 - 0.30 * fica, min(1.0, p * 1.6), 5 * (1 - fica)
+                else:                               # o pulinho do meme
+                    p = (t - inicio) / 0.18
+                    escala, alfa, borrao = 0.55 + 0.45 * pulo(p), min(1.0, p * 2.0 + 0.2), 0.0
+                altura, largura = imagem.shape[:2]
+                colar(quadro, imagem, x - largura * escala / 2, y - altura * escala / 2, escala, alfa * some, borrao)
+
+    def _emojis(self, quadro, t):
+        for item in self.plano.get("emojis", []):
+            if not item["t"] <= t < item["fim"]:
+                continue
+            p, tamanho = (t - item["t"]) / 0.22, int(item["tam"])
+            escala = 0.3 + 0.7 * pulo(p)
+            giro = cv2.getRotationMatrix2D((tamanho / 2, tamanho / 2), 7.0 * math.sin((t - item["t"]) * 9), 1.0)
+            girado = cv2.warpAffine(emoji(item["nome"], tamanho), giro, (tamanho, tamanho), flags=cv2.INTER_LINEAR,
+                                    borderValue=(0, 0, 0, 0))
+            colar(quadro, girado, item["x"] - tamanho * escala / 2, item["y"] - tamanho * escala / 2, escala,
+                  min(1.0, p * 2.5) * saida(t, item["fim"]))
+
+    def quadro(self, imagem, t):
+        """O quadro do segundo t, com a câmera, os textos e os emojis dele."""
+        feito = self._camera_do_dinamico(imagem, t) if self.plano.get("cenas") else self._camera_da_zoeira(imagem, t)
+        feito = com_nitidez(feito)
+        self._textos(feito, t)
+        self._emojis(feito, t)
+        return feito
+
+
+# --- O vídeo ---
+
+def _filtro(plano):
+    return (f"fps={QUADROS},{videos.FILTRO_720P},setsar=1"
+            + (f",{LUZ_DE_CINEMA}" if plano.get("cenas") else ""))
+
+
+def quadros_do_video(plano, de, ate):
+    """Os quadros de a até (sem o último) do vídeo a QUADROS por segundo, um por vez, em RGB."""
+    # O setpts leva o pedaço ao tempo zero: sem ele, o ffmpeg enche o começo repetindo o 1º quadro, e a imagem congela.
+    comando = ["ffmpeg", "-v", "error", "-i", plano["video"], "-an", "-vf",
+               f"{_filtro(plano)},trim=start_frame={de}:end_frame={ate},setpts=PTS-STARTPTS", "-frames:v", str(ate - de),
+               "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    tamanho = LARGURA * ALTURA * 3
+    leitor = subprocess.Popen(comando, stdout=subprocess.PIPE)
+    ultimo = None
+    try:
+        for _ in range(de, ate):
+            dados = leitor.stdout.read(tamanho)
+            if len(dados) == tamanho:
+                ultimo = np.frombuffer(dados, np.uint8).reshape(ALTURA, LARGURA, 3)
+            if ultimo is None:
+                raise RuntimeError("o vídeo não deu os quadros")
+            yield ultimo                # o vídeo que acaba uns quadros antes da conta segura o último
+    finally:
+        leitor.stdout.close()
+        leitor.wait()
+
+
+def _pedaco(tarefa):
+    plano, de, ate, destino = tarefa
+    cv2.setNumThreads(1)                # os pedaços já ocupam os núcleos
+    desenho = Desenho(plano)
+    gravador = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
+                                 f"{LARGURA}x{ALTURA}", "-r", str(QUADROS), "-i", "-", "-vf", videos.NA_TABELA_DO_HD,
+                                 *GRAVACAO, "-threads", "1", destino], stdin=subprocess.PIPE)
+    for k, quadro in enumerate(quadros_do_video(plano, de, ate), de):
+        gravador.stdin.write(np.ascontiguousarray(desenho.quadro(quadro, k / QUADROS)).tobytes())
+    gravador.stdin.close()
+    return gravador.wait()
+
+
+def desenhar(plano, destino, partes=PARTES):
+    """O vídeo inteiro em destino, em pedaços ao mesmo tempo. Devolve quantos quadros."""
+    total = max(1, round(plano["duracao"] * QUADROS))
+    partes = max(1, min(partes, total // MINIMO_POR_PARTE))
+    cortes = [round(total * i / partes) for i in range(partes + 1)]
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino))) as pasta:
+        tarefas = [(plano, cortes[i], cortes[i + 1], os.path.join(pasta, f"p{i}.mp4")) for i in range(partes)]
+        if partes == 1:
+            codigos = [_pedaco(tarefas[0])]
+        else:
+            with multiprocessing.get_context("fork").Pool(partes) as grupo:
+                codigos = grupo.map(_pedaco, tarefas)
+        if any(codigos):
+            raise RuntimeError(f"a gravação falhou: {codigos}")
+        lista = os.path.join(pasta, "lista.txt")
+        with open(lista, "w", encoding="utf-8") as arquivo:
+            arquivo.writelines(f"file '{tarefa[3]}'\n" for tarefa in tarefas)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lista, "-c", "copy",
+                        "-movflags", "+faststart", destino], check=True)
+    return total
+
+
+def so_os_quadros(plano, pasta, tempos):
+    """Os quadros desses segundos em PNG, para conferir o plano sem desenhar o vídeo inteiro."""
+    os.makedirs(pasta, exist_ok=True)
+    desenho, ultimo = Desenho(plano), max(0, round(plano["duracao"] * QUADROS) - 1)
+    pedidos = {min(round(t * QUADROS), ultimo): t for t in tempos}
+    for k, quadro in enumerate(quadros_do_video(plano, 0, max(pedidos) + 1)):
+        if k in pedidos:
+            Image.fromarray(desenho.quadro(quadro, pedidos[k])).save(os.path.join(pasta, f"q_{pedidos[k]:05.2f}.png"))
+    return len(pedidos)
+
+
+def main(argumentos):
+    if len(argumentos) < 2:
+        print(__doc__)
+        return 2
+    with open(argumentos[0], encoding="utf-8") as arquivo:
+        plano = json.load(arquivo)
+    if len(argumentos) > 2:
+        so_os_quadros(plano, argumentos[1], [float(t) for t in argumentos[2:]])
+    else:
+        desenhar(plano, argumentos[1])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,1123 @@
+"""
+Os estilos da edição feitos pelo próprio servidor, sem o Claude (pedido do Rafael de 21/12/2026: o vídeo pronto em 2 a
+4 minutos, sem depender do crédito do Claude).
+
+O corpo do vídeo na Zoeira (o meme palavra por palavra, os emojis pulando, a câmera que chega perto e os sons de
+comédia) ou no Dinâmico (uma cena por frase, com as passagens de cinema e a legenda grande em duas cores), tirados dos
+moldes das edições do Claude que o Rafael aprovou em 21/12. O Normal continua sendo o Editor 2 (edicao_video).
+
+O caminho de um vídeo (corpo):
+
+1. O vídeo tem de servir para um estilo (porque_nao_serve): em pé, de 5 a 75 s, sem texto do criador na maior parte
+   dele nem no lugar dos nossos. O que não serve vai com a edição normal.
+2. A IA vê o vídeo e marca o que só ela enxerga (marcas_da_ia): as palavras fortes, os emojis, onde está o produto a
+   cada momento, se já há música e, no vídeo em que ninguém fala do produto, os textos curtos. Sem a resposta dela, os
+   textos que o robô já tem.
+3. O plano (plano_do_video): cada texto, emoji, chegada da câmera, passagem e som, com o tempo e o lugar, só em números.
+4. O desenho, num processo à parte (desenho_dos_estilos), e o som por cima (juntar_o_som).
+5. Por cima do corpo, a capa, a miniatura, a seta e a chamada do robô (edicao_video.editar_para_postar).
+
+Nada entra duas vezes: a música só no vídeo sem música, e baixa por baixo da voz; a legenda é a da fala que o robô já
+ouviu; e a voz de quem fala do produto fica sempre como veio (P446 1). O estilo de cada vídeo é sorteado, sem repetir o
+do anterior, ou é o que a pessoa escolheu (estilo_da_vez).
+
+Usado por: edicao_video.editar_para_postar (com estilo) e video_ia.yml (as amostras, só para o Claude e o Rafael verem).
+
+    python3 estilos_da_edicao.py amostras     no servidor: cada estilo com e sem fala, nos casos do Claude
+"""
+import json
+import logging
+import math
+import os
+import random
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+import db
+import registro_processos
+import videos
+
+logger = logging.getLogger("Estilos")
+
+NORMAL, ZOEIRA, DINAMICO = "normal", "zoeira", "dinamico"
+ESTILOS = (NORMAL, ZOEIRA, DINAMICO)
+NOMES = {NORMAL: "Normal", ZOEIRA: "Zoeira", DINAMICO: "Dinâmico"}
+# Desligado até o OK do Rafael nas amostras: só o amostras usa os estilos.
+LIGADO = False
+CHAVE = "estilos_da_edicao"         # o último estilo e a última letra, para não repetir
+PROCESSO = "edição do vídeo: estilo do servidor"
+NORMAL_NO_LUGAR, NAO_SAIU = "a edição normal no lugar", "o estilo não saiu"
+
+PASTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia", "estilos")
+EMOJIS = tuple(sorted(os.path.splitext(nome)[0] for nome in os.listdir(os.path.join(PASTA, "emojis"))
+                      if nome.endswith(".png"))) if os.path.isdir(os.path.join(PASTA, "emojis")) else ()
+
+# O vídeo que serve para um estilo: em pé (9:16, com folga) e de uma duração que o desenho faz em poucos minutos.
+PROPORCAO, FOLGA_DA_PROPORCAO = 9 / 16, 0.03
+DURACAO_DO_ESTILO = (5.0, 75.0)
+LIMITE_DO_DESENHO = 420             # s, com o servidor ocupado; passou disso, a edição normal
+
+# O lugar dos textos, em px do vídeo de 720x1280: abaixo da miniatura e da caixa da chamada do robô, que vão até uns
+# 26% da altura, e acima da seta (edicao_video.CAIXA_DAS_SETINHAS) (lição 47 do licoes_edicao.md).
+TOPO, PE = 372, 684
+LARGURA_DOS_TEXTOS = 600
+MEIO = 360
+CENTROS = (478, 528, 578)           # o centro do bloco, do mais alto ao mais baixo; o do meio, na falta de motivo
+PARTE_COBERTA_PELO_CRIADOR = 0.35   # do tempo: com o criador nesse lugar mais que isso, a edição normal
+
+# As letras de cada estilo (todas livres: midia/estilos/LICENCAS.md). maiusculas: a palavra inteira em CAIXA ALTA.
+LETRAS = {
+    ZOEIRA: ({"arquivo": "Anton-Regular.ttf", "maiusculas": True, "espaco": 0.75},
+             {"arquivo": "Bangers-Regular.ttf", "maiusculas": True, "espaco": 1.0},
+             {"arquivo": "LuckiestGuy-Regular.ttf", "maiusculas": True, "espaco": 0.9}),
+    DINAMICO: ({"arquivo": "Fredoka.ttf", "variacao": "Bold", "maiusculas": False, "espaco": 1.0},
+               {"arquivo": "Poppins-ExtraBold.ttf", "maiusculas": False, "espaco": 1.0},
+               {"arquivo": "LuckiestGuy-Regular.ttf", "maiusculas": True, "espaco": 0.9}),
+}
+BRANCO = (255, 255, 255)
+# Os degradês da palavra forte (de cima, de baixo e o contorno escuro): amarelo-laranja, rosa-lilás, azul-ciano e
+# verde-limão. LONGE_DO_PRODUTO: a parte da volta das cores que separa o degradê da cor do produto.
+LONGE_DO_PRODUTO = 0.13
+DEGRADES = (((255, 222, 60), (255, 138, 20), (52, 24, 4)), ((255, 126, 200), (150, 90, 246), (38, 14, 70)),
+            ((110, 226, 255), (40, 130, 255), (8, 24, 70)), ((206, 255, 96), (60, 200, 90), (10, 44, 20)))
+PRETO = (0, 0, 0)
+
+# O tamanho das letras (px em 720x1280): a palavra forte, as outras do bloco e o bloco sem palavra forte.
+TAMANHOS = {ZOEIRA: (100, 60, 78), DINAMICO: (88, 88, 88)}
+MENOR_LETRA = 40
+LETRAS_DO_BLOCO, PALAVRAS_DO_BLOCO = {ZOEIRA: 24, DINAMICO: 22}, 5
+LETRAS_IDEAIS = 15
+# Além das de ligação, as palavras que ficam penduradas no fim de um bloco: pedem a seguinte.
+PEDEM_A_SEGUINTE = {"é", "são", "foi", "era", "tá", "tem", "ele", "ela", "eles", "elas", "eu", "você", "a", "esse", "essa",
+                    "este", "esta", "isso", "seu", "sua", "meu", "minha", "muito", "muita", "mais", "bem", "super", "tão",
+                    "só", "já", "não", "nem", "se", "como", "quando", "onde", "mas", "pro", "ainda", "até", "cada", "todo",
+                    "toda", "olha", "vai", "pode", "fica"}
+PAUSA_QUE_SEPARA = 0.45             # s sem fala: o bloco seguinte começa outro
+FICA_DEPOIS_DA_FALA = 0.45          # s que o bloco fica na pausa, para dar tempo de ler
+ADIANTA = 0.05                      # a palavra aparece um tiquinho antes de ser dita
+MINIMO_DO_BLOCO = 0.45
+
+# O ritmo de cada estilo.
+CAMERA_ATE = 1.05
+CHEGA_PERTO, FICA_PERTO, ENTRE_AS_CHEGADAS = 1.13, 0.85, 2.6
+CENA_MINIMA, CENA_MAXIMA = 1.7, 4.2
+PASSAGENS = (("chicote", 0.134), ("zoom", 0.167), ("chicote_cima", 0.134), ("luz", 0.267))
+ENTRE_OS_EMOJIS, MAXIMO_DE_EMOJIS = 1.3, 6
+NOTAS_DO_SUSPENSE, PASSO_DO_SUSPENSE, FICA_DO_SUSPENSE = (0.0, 0.26, 0.52), 0.13, 0.42
+
+# O som: o volume de cada efeito (RMS de 0,3 s, medido, em dB) e quanto ele fica abaixo da voz ou, sem ela, da música
+# (os volumes das edições aprovadas: lições 3, 33, 39 e 43). A referência é a das músicas do robô, -16 LUFS.
+VOLUME_DOS_SONS = {"pop": -13.8, "whoosh": -17.3, "impacto": -11.5, "sting": -10.6, "scratch": -11.4, "boing": -9.8,
+                   "badumtss": -13.4, "kaching": -13.4}
+ABAIXO_DA_VOZ = {"pop": -10, "whoosh": -9, "impacto": -7, "sting": -10, "scratch": -10, "boing": -11, "badumtss": -10,
+                 "kaching": -9}
+ABAIXO_DA_MUSICA = {"pop": -10, "whoosh": -5, "impacto": -2, "sting": -3, "scratch": -4, "boing": -6, "badumtss": -3,
+                    "kaching": -4}
+REFERENCIA = -16.0
+MUSICA_COM_VOZ, MUSICA_SOB_A_VOZ, RAMPA = -2.0, -9.0, 0.15      # dB: nas pausas e por baixo de cada fala
+SOM_DE_FUNDO_COM_MUSICA = -10.0     # dB: o barulho da cena, sem ninguém falando do produto, por baixo da música
+LIMITE_DO_PICO = 0.79
+# Onde cada música do robô fica cheia, em segundos, sempre no começo de um compasso: antes disso ela só se anuncia, uns
+# 10 dB mais baixa, e o vídeo de 10 a 15 s acabava dentro da introdução.
+MUSICA_CHEIA = {"musica_aconchegante.m4a": 22.857, "musica_animada.m4a": 8.136, "musica_calma.m4a": 6.154,
+                "musica_divertida.m4a": 15.484, "musica_elegante.m4a": 5.217, "musica_energia.m4a": 7.5,
+                "musica_fofa.m4a": 9.231, "musica_misterio.m4a": 20.0, "musica_romantica.m4a": 13.333,
+                "musica_tecnologia.m4a": 8.571, "musica_tropical.m4a": 9.6}
+# Com o fundo das pausas a menos disto da voz, já há algo tocando (ou barulho demais): a nossa música não entra.
+FUNDO_JA_CHEIO = 12.0
+VOZ_IRREGULAR = 12.0                # dB entre a parte alta e a baixa da voz: o compressor leve entra antes
+
+
+# --- O estilo da vez ---
+
+def estilo_da_vez(pedido="", dos=ESTILOS):
+    """O estilo pedido ou, sem ele, um sorteado entre os outros, nunca o do vídeo anterior."""
+    def andar(dados):
+        opcoes = [e for e in dos if e != dados.get("ultimo")] or list(dos)
+        dados["ultimo"] = pedido if pedido in dos else random.choice(opcoes)
+        return dados["ultimo"]
+    return db.atualizar_config(CHAVE, andar) or (pedido if pedido in dos else random.choice(dos))
+
+
+def _letra_da_vez(estilo):
+    """A letra do estilo, uma depois da outra, para dois vídeos seguidos não terem a mesma."""
+    def andar(dados):
+        vez = int(dados.get(f"letra_{estilo}") or 0) % len(LETRAS[estilo])
+        dados[f"letra_{estilo}"] = vez + 1
+        return vez
+    return LETRAS[estilo][db.atualizar_config(CHAVE, andar) or 0]
+
+
+def _cores_da_palavra_forte(rgb, sorte=random):
+    """
+    (de cima, de baixo, contorno) da palavra forte: um dos DEGRADES longe da cor do produto, que fica quase sempre
+    atrás do texto (o azul sumia num frasco azul), com o contorno num tom quase preto da cor dele. O produto sem tom
+    (preto, branco, cinza, bege) combina com qualquer um.
+    """
+    import colorsys
+    tom, saturacao, _brilho = colorsys.rgb_to_hsv(*(c / 255 for c in rgb)) if rgb else (0, 0, 0)
+    if saturacao < 0.35:
+        return sorte.choice(DEGRADES)
+
+    def longe(degrade):
+        outro = colorsys.rgb_to_hsv(*(c / 255 for c in degrade[1]))[0]
+        return min(abs(tom - outro), 1 - abs(tom - outro))
+    de_cima, de_baixo, _contorno = sorte.choice([d for d in DEGRADES if longe(d) >= LONGE_DO_PRODUTO]
+                                                or [max(DEGRADES, key=longe)])
+    return de_cima, de_baixo, tuple(round(c * 255) for c in colorsys.hsv_to_rgb(tom, 0.80, 0.22))
+
+
+# --- O vídeo serve? ---
+
+def _coberto_pelo_criador(por_cima, duracao):
+    """A parte do tempo em que algo do criador passa pelo lugar dos nossos textos."""
+    import edicao_video
+    caixa = (MEIO - LARGURA_DOS_TEXTOS // 2, TOPO, MEIO + LARGURA_DOS_TEXTOS // 2, PE)
+    trechos = sorted((max(0.0, c[4]), min(duracao, c[5])) for c in por_cima or ()
+                     if len(c) >= 6 and edicao_video._cruza_a_caixa(c, caixa))
+    coberto, ate = 0.0, 0.0
+    for inicio, fim in trechos:
+        coberto += max(0.0, fim - max(inicio, ate))
+        ate = max(ate, fim)
+    return coberto / duracao if duracao else 0.0
+
+
+def porque_nao_serve(video, textos, duracao):
+    """O porquê fixo de o vídeo ir com a edição normal, ou "" quando ele serve para um estilo."""
+    if not textos:
+        return "sem os textos da IA"
+    if not DURACAO_DO_ESTILO[0] <= duracao <= DURACAO_DO_ESTILO[1]:
+        return "a duração do vídeo"
+    largura, altura = videos.medidas_na_tela(video)
+    if not largura or abs(largura / altura - PROPORCAO) > FOLGA_DA_PROPORCAO:
+        return "o vídeo não é em pé"
+    if textos.get("texto_no_video") or textos.get("legenda_no_video"):
+        return "o vídeo já tem texto próprio na tela"
+    if _coberto_pelo_criador(textos.get("por_cima"), duracao) > PARTE_COBERTA_PELO_CRIADOR:
+        return "o criador pôs algo no lugar dos nossos textos"
+    return ""
+
+
+# --- As marcas da IA ---
+
+LIMITE_DO_TEXTO_CURTO = 34
+_REGRAS_DA_ZOEIRA = (
+    "O tom é o dos memes brasileiros de internet: engraçado e leve, de quem se reconhece na situação. Conte uma "
+    "historinha: o perrengue do dia a dia, o produto chegando e o arremate engraçado. ")
+_REGRAS_DO_DINAMICO = (
+    "O tom é o de um comercial curto: cada texto diz, com verbo e energia, o que a imagem mostra naquele momento. ")
+_NUNCA = (
+    "Nunca: preço, desconto, promoção, prazo, garantia, número que o vídeo não mostra, nome de marca, promessa de "
+    "saúde, palavrão, e piada com o corpo, a aparência, a idade, a profissão ou qualquer grupo de pessoas. ")
+
+
+def _pedido_com_fala(estilo, nome, palavras, duracao):
+    numeradas = " ".join(f"{i}:{p['texto']}" for i, p in enumerate(palavras))
+    return (
+        f"Você edita vídeos curtos de produto para o Brasil. Veja o vídeo ({duracao:.0f} s), do produto \"{nome}\". Ele "
+        f"vai ganhar a legenda grande da fala, palavra por palavra, no estilo {NOMES[estilo]}. As palavras faladas, com "
+        f"o número de cada uma:\n{numeradas}\n\n"
+        "Responda só com um JSON com estas chaves:\n"
+        "- \"fala\": \"produto\" quando quem fala (na tela ou narrando) fala do produto ou do que o vídeo mostra; "
+        "\"conversa\" quando o que se ouve é conversa de fundo, sem relação com ele;\n"
+        "- \"musica\": true se já há música tocando no vídeo, mesmo baixinha por baixo da fala; senão, false;\n"
+        f"- \"fortes\": os números das palavras que carregam a ideia (o produto, a vantagem, um número, uma emoção), no "
+        f"máximo {max(2, len(palavras) // 4)}, nunca uma palavra de ligação;\n"
+        "- \"emojis\": de 2 a 6 momentos, espalhados, em que um emoji combina com a palavra dita: "
+        "[{\"palavra\": número, \"emoji\": nome}], só com estes nomes: " + ", ".join(EMOJIS) + ";\n"
+        "- \"arremate\": o número da palavra mais forte do vídeo inteiro;\n"
+        + _PEDIDO_DO_LUGAR)
+
+
+_PEDIDO_DO_LUGAR = (
+    "- \"produto\": onde está, na tela, o detalhe do produto que importa em cada momento, um a cada 2 a 4 segundos, do "
+    "começo ao fim: [{\"inicio\": segundos, \"x\": de 0 a 100, \"y\": de 0 a 100}] (x: 0 é a esquerda; y: 0 é o alto);\n"
+    "- \"rostos\": quando aparece um rosto, o alto e a base dele, em % da altura da tela: [{\"inicio\": segundos, \"fim\": "
+    "segundos, \"topo\": 0 a 100, \"base\": 0 a 100}]; sem rosto, [].\n")
+
+
+def _pedido_sem_fala(estilo, nome, duracao, quantos):
+    return (
+        f"Você edita vídeos curtos de produto para o Brasil. Veja o vídeo ({duracao:.0f} s), do produto \"{nome}\". "
+        f"Ninguém fala do produto nele, e ele vai no estilo {NOMES[estilo]}, com textos curtos na tela. "
+        + (_REGRAS_DA_ZOEIRA if estilo == ZOEIRA else _REGRAS_DO_DINAMICO) + _NUNCA
+        + "Só vale o que o vídeo mostra.\n\nResponda só com um JSON com estas chaves:\n"
+        "- \"musica\": true se já há música tocando no vídeo; senão, false;\n"
+        f"- \"textos\": {quantos} textos, um depois do outro, do começo ao fim do vídeo, cada um com 2 a 6 palavras "
+        f"(até {LIMITE_DO_TEXTO_CURTO} letras), em português certo, sem emoji: [{{\"inicio\": segundos, \"texto\": "
+        "\"...\", \"forte\": a palavra do texto que fica maior, \"emoji\": um dos nomes abaixo, quando combina, ou \"\"}}]; "
+        "o último é o arremate, sem mandar comprar;\n"
+        "- os nomes dos emojis: " + ", ".join(EMOJIS) + ";\n"
+        "- \"suspense\": o segundo em que o detalhe mais curioso do produto aparece de perto, ou null;\n"
+        + _PEDIDO_DO_LUGAR)
+
+
+def _perguntar(video, pedido):
+    import edicao_video
+    return edicao_video._resposta_da_ia(video, pedido)
+
+
+def _numero(valor, minimo, maximo):
+    """O número da IA dentro do intervalo, ou None."""
+    try:
+        valor = float(valor)
+    except (TypeError, ValueError):
+        return None
+    return min(max(valor, minimo), maximo) if math.isfinite(valor) else None
+
+
+def _lugares_do_produto(bruto, duracao):
+    """[(início, x, y)] em px, em ordem, do detalhe do produto em cada momento."""
+    achados = []
+    for item in bruto if isinstance(bruto, list) else []:
+        if not isinstance(item, dict):
+            continue
+        valores = [_numero(item.get("inicio"), 0, duracao), _numero(item.get("x"), 12, 88), _numero(item.get("y"), 12, 85)]
+        if None not in valores:
+            achados.append((round(valores[0], 2), round(valores[1] * 7.2), round(valores[2] * 12.8)))
+    return sorted(achados)
+
+
+def _rostos(bruto, duracao):
+    achados = []
+    for item in bruto if isinstance(bruto, list) else []:
+        if not isinstance(item, dict):
+            continue
+        inicio, fim = _numero(item.get("inicio"), 0, duracao), _numero(item.get("fim"), 0, duracao)
+        topo, base = _numero(item.get("topo"), 0, 100), _numero(item.get("base"), 0, 100)
+        if None not in (inicio, fim, topo, base) and fim > inicio and base > topo:
+            achados.append((inicio, fim, round(topo * 12.8), round(base * 12.8)))
+    return achados
+
+
+PRECO_OU_PROMESSA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\boferta|\bfrete|\bgr[áa]tis\b|\bgarant|\bcura\b"
+                               r"|\bemagre|\bbarat", re.IGNORECASE)
+
+
+def _textos_curtos(bruto, duracao):
+    """
+    [{"inicio", "texto", "forte", "emoji"}] do vídeo sem fala, só os certos: em português, sem preço nem promessa e com
+    tempo para ler (o seguinte só começa MINIMO_PARA_LER depois). Até a 1ª resposta errada não derruba as outras.
+    """
+    import edicao_video
+    achados = []
+    for item in bruto if isinstance(bruto, list) else []:
+        if not isinstance(item, dict):
+            continue
+        inicio = _numero(item.get("inicio"), 0, max(0.0, duracao - 1.2))
+        texto = edicao_video._so_letras(str(item.get("texto") or ""), LIMITE_DO_TEXTO_CURTO)
+        if inicio is None or not texto or PRECO_OU_PROMESSA.search(texto) or edicao_video.letras_fora_do_portugues(texto):
+            continue
+        achados.append({"inicio": round(inicio, 2), "texto": texto, "forte": str(item.get("forte") or ""),
+                        "emoji": item.get("emoji") if item.get("emoji") in EMOJIS else ""})
+    achados.sort(key=lambda t: t["inicio"])
+    certos = []
+    for texto in achados:
+        if not certos or texto["inicio"] - certos[-1]["inicio"] >= 1.1:
+            certos.append(texto)
+    return certos
+
+
+def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
+    """
+    O que a IA viu no vídeo, só o que veio certo: "fala", "musica", "fortes", "emojis", "arremate", "produto", "rostos"
+    e, sem fala do produto, "textos" e "suspense". O vídeo cuja fala é só conversa de fundo ganha um 2º pedido, o do
+    vídeo sem fala (lição 43: fala sem relação com o produto não vira legenda nem fica no som).
+    """
+    marcas = {}
+    if palavras:
+        dados = _perguntar(video, _pedido_com_fala(estilo, nome, palavras, duracao))
+        marcas = {"fala": "conversa" if dados.get("fala") == "conversa" else "produto"}
+        total = len(palavras)
+        marcas["fortes"] = _fortes(dados.get("fortes"), palavras)
+        marcas["emojis"] = [(int(e["palavra"]), e["emoji"]) for e in dados.get("emojis") or []
+                            if isinstance(e, dict) and e.get("emoji") in EMOJIS and _indice(e.get("palavra"), total)]
+        marcas["arremate"] = int(dados["arremate"]) if _indice(dados.get("arremate"), total) else None
+    if not palavras or marcas.get("fala") == "conversa":
+        dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao)))
+        marcas["textos"] = _textos_curtos(dados.get("textos"), duracao)
+        marcas["suspense"] = _numero(dados.get("suspense"), 1.5, max(1.5, duracao - 3.0))
+    if isinstance(dados.get("musica"), bool):
+        marcas["musica"] = dados["musica"]
+    marcas["produto"] = _lugares_do_produto(dados.get("produto"), duracao)
+    marcas["rostos"] = _rostos(dados.get("rostos"), duracao)
+    marcas["respondeu"] = bool(dados)
+    return marcas
+
+
+def _quantos_textos(estilo, duracao):
+    """Quantos textos curtos pedir: um a cada 2 s na Zoeira e a cada 2,8 s no Dinâmico."""
+    return min(12, max(3, round(duracao / (2.0 if estilo == ZOEIRA else 2.8))))
+
+
+def _indice(valor, total):
+    return isinstance(valor, int) and not isinstance(valor, bool) and 0 <= valor < total
+
+
+def _de_ligacao(texto):
+    import edicao_video
+    return texto.lower().strip(" ,.;:!?-") in edicao_video.PALAVRAS_DE_LIGACAO
+
+
+def _fortes(bruto, palavras):
+    """Os números das palavras fortes, sem as de ligação; sem a resposta da IA, a mais longa de cada pedaço da fala."""
+    fortes = {i for i in bruto if _indice(i, len(palavras)) and not _de_ligacao(palavras[i]["texto"])
+              and (len(_limpa(palavras[i]["texto"])) >= 3 or any(c.isdigit() for c in palavras[i]["texto"]))} \
+        if isinstance(bruto, list) else set()
+    if fortes:
+        return fortes
+    for inicio in range(0, len(palavras), 5):
+        candidatas = [i for i in range(inicio, min(inicio + 5, len(palavras))) if not _de_ligacao(palavras[i]["texto"])]
+        if candidatas:
+            maior = max(candidatas, key=lambda i: len(palavras[i]["texto"]))
+            if len(palavras[maior]["texto"]) >= 5:
+                fortes.add(maior)
+    return fortes
+
+
+# --- Os textos ---
+
+def palavras_da_legenda(legendas):
+    """
+    [{"texto", "t", "fim"}]: cada palavra da legenda da fala com o tempo dela no áudio (edicao_video.legendas_no_tempo);
+    sem o tempo de cada uma, repartido igual pelo trecho.
+    """
+    palavras = []
+    for inicio, fim, texto, *resto in legendas:
+        partes = texto.split()
+        tempos = resto[0] if resto and len(resto[0]) == len(partes) else None
+        for i, parte in enumerate(partes):
+            passo = (fim - inicio) / len(partes)
+            de, ate = tempos[i] if tempos else (inicio + i * passo, inicio + (i + 1) * passo)
+            palavras.append({"texto": parte, "t": round(de, 2), "fim": round(ate, 2)})
+    return palavras
+
+
+def _limpa(texto):
+    """A palavra sem a vírgula, o ponto ou os dois-pontos do fim (o !, o ? e as reticências ficam)."""
+    if texto.endswith("..."):
+        return texto
+    return texto.rstrip(",.;:") or texto
+
+
+def _custo_do_bloco(palavras, ultimo_da_fala, letras):
+    """
+    Quanto o bloco (as palavras seguidas de uma legenda) fica longe do ideal; None quando ele não pode existir. O bom
+    acaba na pontuação ou na pausa, tem umas LETRAS_IDEAIS e nunca termina numa palavra que pede a seguinte.
+    """
+    textos = [_limpa(p["texto"]) for p in palavras]
+    tamanho = len(" ".join(textos))
+    if len(palavras) > PALAVRAS_DO_BLOCO or (tamanho > letras and len(palavras) > 1):
+        return None
+    custo = 1.0 + ((tamanho - LETRAS_IDEAIS) / LETRAS_IDEAIS) ** 2
+    for antes, depois in zip(palavras, palavras[1:]):       # nada de pausa ou fim de frase no meio do bloco
+        if depois["t"] - antes["fim"] > PAUSA_QUE_SEPARA:
+            return None
+        custo += 3.0 if _fim_de_frase(antes["texto"]) else 0.7 if antes["texto"][-1:] in ",;:" else 0.0
+    if ultimo_da_fala:
+        return custo
+    fim = palavras[-1]
+    if _fim_de_frase(fim["texto"]) or fim["pausa"] > PAUSA_QUE_SEPARA:
+        return custo - 1.0
+    if fim["texto"][-1:] in ",;:":
+        return custo - 0.7
+    simples = textos[-1].lower()
+    if _de_ligacao(simples) or simples in PEDEM_A_SEGUINTE or simples.isdigit():
+        custo += 1.3
+    return custo - (0.3 if fim["pausa"] > 0.2 else 0.0)
+
+
+def _fim_de_frase(texto):
+    return texto[-1:] in ".!?" and not texto.endswith("...")
+
+
+def blocos_da_fala(palavras, fortes, letras):
+    """
+    As palavras em blocos de até PALAVRAS_DO_BLOCO, cada um na tela até o seguinte: entre todos os jeitos de dividir a
+    fala, o de menor custo (_custo_do_bloco), para a legenda quebrar onde a frase quebra.
+    """
+    prontas = [dict(p, forte=i in fortes, numero=i,
+                    pausa=palavras[i + 1]["t"] - p["fim"] if i + 1 < len(palavras) else 9.0)
+               for i, p in enumerate(palavras)]
+    total = len(prontas)
+    melhor = [(0.0, 0)] + [(math.inf, 0)] * total       # o custo das i primeiras palavras e onde começa o último bloco
+    for ate in range(1, total + 1):
+        for de in range(max(0, ate - PALAVRAS_DO_BLOCO), ate):
+            custo = _custo_do_bloco(prontas[de:ate], ate == total, letras)
+            if custo is not None and melhor[de][0] + custo < melhor[ate][0]:
+                melhor[ate] = (melhor[de][0] + custo, de)
+    blocos, ate = [], total
+    while ate > 0:
+        blocos.insert(0, prontas[melhor[ate][1]:ate])
+        ate = melhor[ate][1]
+    return [_no_maximo_um_destaque(bloco) for bloco in blocos]
+
+
+def _no_maximo_um_destaque(bloco):
+    """No bloco, só um destaque: a palavra forte mais longa, com as fortes coladas nela (tudo forte é nada forte)."""
+    fortes = [i for i, p in enumerate(bloco) if p["forte"]]
+    if len(fortes) < 2:
+        return bloco
+    maior = max(fortes, key=lambda i: len(bloco[i]["texto"]))
+    junto = {maior} | {i for i in (maior - 1, maior + 1) if i in fortes}
+    return [dict(p, forte=i in junto) for i, p in enumerate(bloco)]
+
+
+def _tempos_dos_textos(textos, duracao):
+    """Os textos curtos em blocos com o tempo de cada palavra: a 1ª na hora do texto e as outras logo depois."""
+    blocos = []
+    for k, texto in enumerate(textos):
+        fim = textos[k + 1]["inicio"] if k + 1 < len(textos) else duracao
+        partes = texto["texto"].split()
+        passo = min(0.24, (fim - texto["inicio"]) * 0.45 / max(1, len(partes)))
+        forte = _limpa(texto["forte"]).lower().split()
+        blocos.append([{"texto": parte, "t": round(texto["inicio"] + 0.1 + i * passo, 2),
+                        "fim": round(texto["inicio"] + 0.1 + (i + 1) * passo, 2),
+                        "forte": _limpa(parte).lower() in forte, "emoji": texto["emoji"] if i == len(partes) - 1 else ""}
+                       for i, parte in enumerate(partes)])
+    return blocos
+
+
+def _largura(texto, letra, tamanho):
+    from PIL import ImageFont
+    fonte = ImageFont.truetype(os.path.join(PASTA, "letras", letra["arquivo"]), int(tamanho))
+    if letra.get("variacao"):
+        fonte.set_variation_by_name(letra["variacao"])
+    return fonte.getlength(texto)
+
+
+def _que_cabe(texto, letra, tamanho, largura=LARGURA_DOS_TEXTOS):
+    """O maior tamanho de letra, até o pedido, em que o texto cabe na largura."""
+    medida = _largura(texto, letra, 100) or 1
+    return max(MENOR_LETRA, min(tamanho, math.floor(100 * largura / medida)))
+
+
+def _linhas_do_meme(bloco, letra):
+    """
+    As linhas do bloco na Zoeira, como nos memes: a palavra forte sozinha e grande, e o resto pequeno em cima ou embaixo;
+    sem palavra forte, uma ou duas linhas do mesmo tamanho.
+    """
+    grande, pequena, media = TAMANHOS[ZOEIRA]
+    fortes = [i for i, p in enumerate(bloco) if p["forte"]]
+    if fortes:
+        de, ate = fortes[0], fortes[0] + 1
+        while ate in fortes and _junto(bloco[de:ate + 1], letra, grande * 0.8):
+            ate += 1
+        grupos = [(bloco[:de], pequena), (bloco[de:ate], grande), (bloco[ate:], pequena)]
+    else:
+        meio = _meio(bloco) if len(bloco) > 2 or not _junto(bloco, letra, media * 0.8) else len(bloco)
+        grupos = [(bloco[:meio], media), (bloco[meio:], media)]
+    linhas = []
+    for palavras, tamanho in grupos:
+        if palavras:
+            linhas.append({"tam": _que_cabe(_frase(palavras, letra), letra, tamanho), "palavras": palavras})
+    return linhas
+
+
+def _linhas_da_legenda(bloco, letra):
+    """As linhas do bloco no Dinâmico: todas do mesmo tamanho, quebradas onde a frase cabe, até três."""
+    tamanho = TAMANHOS[DINAMICO][0]
+    while True:
+        linhas, atual = [], []
+        for palavra in bloco:
+            if atual and _largura(_frase(atual + [palavra], letra), letra, tamanho) > LARGURA_DOS_TEXTOS:
+                linhas.append(atual)
+                atual = []
+            atual.append(palavra)
+        linhas.append(atual)
+        cabe = all(_largura(_frase(linha, letra), letra, tamanho) <= LARGURA_DOS_TEXTOS for linha in linhas)
+        if (cabe and len(linhas) <= 2) or tamanho <= 56:
+            return [{"tam": _que_cabe(_frase(linha, letra), letra, tamanho), "palavras": linha} for linha in linhas]
+        tamanho -= 6
+
+
+def _na_letra(palavra, letra):
+    texto = _limpa(palavra["texto"])
+    return texto.upper() if letra["maiusculas"] or palavra.get("forte") else texto
+
+
+def _frase(palavras, letra):
+    return " ".join(_na_letra(p, letra) for p in palavras)
+
+
+def _junto(palavras, letra, tamanho):
+    return _largura(_frase(palavras, letra), letra, tamanho) <= LARGURA_DOS_TEXTOS
+
+
+def _meio(bloco):
+    import edicao_video
+    return edicao_video._ponto_de_corte([p["texto"] for p in bloco])
+
+
+def _centro_do_bloco(inicio, fim, altura, estilo, marcas):
+    """
+    O centro do bloco, sempre na faixa dos textos (TOPO a PE) e fora dos rostos. Na Zoeira, o texto fica no alto da
+    faixa, com o emoji embaixo dele; no Dinâmico, no lugar de CENTROS mais longe do detalhe do produto naquele tempo.
+    """
+    rostos = [(topo, base) for t0, t1, topo, base in marcas.get("rostos") or () if t0 < fim and t1 > inicio]
+    no_alto, embaixo = TOPO + 6 + altura / 2, PE - altura / 2
+    if estilo == ZOEIRA:
+        possiveis, longe = (no_alto, embaixo), lambda centro: 0 if centro == no_alto else -1
+    else:
+        ys = [y for t, _x, y in marcas.get("produto") or () if inicio - 1.5 <= t <= fim + 0.5] or \
+             [y for _t, _x, y in marcas.get("produto") or ()]
+        possiveis = [min(max(c, no_alto), embaixo) for c in CENTROS]
+        longe = lambda centro: min(min((abs(centro - y) for y in ys), default=0), 160) - abs(centro - CENTROS[1]) * 0.3
+
+    def no_rosto(centro):
+        return sum(max(0, min(centro + altura / 2, base) - max(centro - altura / 2, topo)) for topo, base in rostos)
+    return round(min(possiveis, key=lambda centro: (no_rosto(centro), -longe(centro))))
+
+
+def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
+    """
+    Os textos do plano, cada palavra na linha, no tamanho e na altura dela, e os emojis de cada bloco no espaço que
+    sobra embaixo dele. Devolve (textos, [(início, fim, y do espaço livre embaixo, bloco)]).
+    """
+    textos, lugares = [], []
+    centro_de_antes = None
+    for k, bloco in enumerate(blocos):
+        inicio = max(0.0, bloco[0]["t"] - ADIANTA)
+        seguinte = blocos[k + 1][0]["t"] - ADIANTA if k + 1 < len(blocos) else duracao
+        # O último bloco (e o de antes de uma pausa) fica mais um pouco, para dar tempo de ler.
+        fim = min(seguinte, max(bloco[-1]["fim"] + FICA_DEPOIS_DA_FALA, inicio + 0.9)) if bloco[0].get("numero") is not None \
+            else seguinte
+        if fim - inicio < MINIMO_DO_BLOCO:
+            fim = min(duracao, inicio + MINIMO_DO_BLOCO)
+        linhas = _linhas_do_meme(bloco, letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, letra)
+        alturas = [linha["tam"] * (1.16 if estilo == ZOEIRA else 1.10) for linha in linhas]
+        altura = sum(alturas)
+        centro = _centro_do_bloco(inicio, fim, altura, estilo, marcas)
+        # A legenda que pula de lugar a cada frase cansa: só muda quando a mudança é grande.
+        if estilo == DINAMICO and centro_de_antes is not None and abs(centro - centro_de_antes) < 70 \
+                and TOPO + altura / 2 <= centro_de_antes <= PE - altura / 2:
+            centro = centro_de_antes
+        centro_de_antes = centro
+        y = centro - altura / 2
+        prontas = []
+        for linha, alto in zip(linhas, alturas):
+            prontas.append({"tam": linha["tam"], "y": round(y + alto / 2),
+                            "palavras": [{"texto": _na_letra(p, letra), "t": round(max(0.0, p["t"] - ADIANTA), 2),
+                                          "forte": bool(p["forte"])} for p in linha["palavras"]]})
+            y += alto
+        textos.append({"fim": round(fim, 2), "linhas": prontas})
+        lugares.append((round(inicio, 2), round(fim, 2), round(y), bloco))
+    return textos, lugares
+
+
+TAMANHO_DO_EMOJI = 112
+
+
+def emojis_no_lugar(lugares, marcas, duracao):
+    """
+    Os emojis no espaço livre logo embaixo do texto de cada um, na hora da palavra e até o texto sair: um de cada vez,
+    com ENTRE_OS_EMOJIS de folga. O que não tem espaço (o texto de três linhas) fica de fora.
+    """
+    pela_palavra = dict(marcas.get("emojis") or ())
+    achados = []
+    for inicio, fim, pe, bloco in lugares:
+        for palavra in bloco:
+            nome = palavra.get("emoji") or pela_palavra.get(palavra.get("numero"))
+            quando = max(inicio, palavra["t"])
+            if not nome or fim - quando < 0.5 or (achados and quando - achados[-1]["t"] < ENTRE_OS_EMOJIS):
+                continue
+            tamanho = min(TAMANHO_DO_EMOJI, PE + 4 - pe)
+            if tamanho < 76:
+                continue
+            achados.append({"nome": nome, "t": round(quando, 2), "fim": fim, "x": MEIO, "y": round(pe + tamanho / 2),
+                            "tam": tamanho})
+            break
+    return achados[:min(MAXIMO_DE_EMOJIS, max(2, round(duracao / 2.5)))]
+
+
+# --- A câmera ---
+
+def _produto_em(marcas, t):
+    """Onde está o detalhe do produto no segundo t (o do momento, ou o meio da tela)."""
+    achado = (MEIO, 600)
+    for inicio, x, y in marcas.get("produto") or ():
+        if inicio <= t + 0.3:
+            achado = (x, y)
+    return achado
+
+
+def _sem_cortar_o_rosto(y, vezes, inicio, fim, marcas):
+    """O centro do zoom que mantém na tela o alto do rosto de quem aparece nesse tempo (sem rosto, o pedido)."""
+    topos = [topo for t0, t1, topo, _base in marcas.get("rostos") or () if t0 < fim and t1 > inicio]
+    if not topos or vezes <= 1.001:
+        return y
+    return round(max(0, min(y, (min(topos) * vezes - 16) / (vezes - 1))))
+
+
+def _chegadas(blocos, marcas, duracao):
+    """A câmera que chega perto do produto na hora da palavra forte, com folga entre uma e outra."""
+    chegadas = []
+    for bloco in blocos:
+        for palavra in bloco:
+            if not palavra["forte"] or palavra["t"] < 0.8 or palavra["t"] > duracao - 1.0:
+                continue
+            if chegadas and palavra["t"] - chegadas[-1]["t"] < ENTRE_AS_CHEGADAS:
+                continue
+            x, y = _produto_em(marcas, palavra["t"])
+            fim = round(min(duracao, palavra["t"] + FICA_PERTO), 2)
+            y = _sem_cortar_o_rosto(y, CHEGA_PERTO * CAMERA_ATE, palavra["t"], fim, marcas)
+            chegadas.append({"t": round(palavra["t"] - 0.02, 2), "fim": fim, "vezes": CHEGA_PERTO, "x": x, "y": y})
+            break
+    return chegadas
+
+
+def cortes_do_video(video, duracao, limiar=0.30):
+    """Os segundos em que o próprio vídeo corta de uma cena para outra (as passagens caem neles: lição 9)."""
+    try:
+        saida = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", video, "-an", "-vf",
+                                f"scale=160:-2,select='gt(scene,{limiar})',showinfo", "-f", "null", "-"],
+                               capture_output=True, text=True, timeout=120).stderr
+    except (OSError, subprocess.SubprocessError):
+        return []
+    cortes = []
+    for achado in re.finditer(r"pts_time:([\d.]+)", saida):
+        t = float(achado.group(1))
+        if 0.3 < t < duracao - 0.3 and (not cortes or t - cortes[-1] > 0.25):
+            cortes.append(round(t, 2))
+    return cortes
+
+
+def cenas_do_dinamico(blocos, cortes, marcas, duracao, sorte=random):
+    """
+    (cenas, passagens): uma cena por frase, de CENA_MINIMA a CENA_MAXIMA, cada uma com um enquadramento e um empurrão
+    lento diferentes do da anterior. As trocas caem primeiro nos cortes do próprio vídeo, para não brigar com eles, e
+    depois no começo das frases; a mesma passagem nunca vem duas vezes seguidas.
+    """
+    trocas = [0.0, duracao]
+    for t in list(cortes) + [round(bloco[0]["t"] - ADIANTA, 2) for bloco in blocos[1:]]:
+        if all(abs(t - outra) >= CENA_MINIMA for outra in trocas):
+            trocas.append(t)
+    inteiras = [0.0]
+    for t in sorted(trocas)[1:]:                # a cena longa demais ganha uma troca no meio
+        while t - inteiras[-1] > CENA_MAXIMA + CENA_MINIMA:
+            inteiras.append(round(inteiras[-1] + (t - inteiras[-1]) / math.ceil((t - inteiras[-1]) / CENA_MAXIMA), 2))
+        inteiras.append(round(t, 2))
+    cenas, passagens, de_antes = [], [], ""
+    for k, (inicio, fim) in enumerate(zip(inteiras, inteiras[1:])):
+        x, y = _produto_em(marcas, (inicio + fim) / 2)
+        de, ate = ((1.0, 1.08) if k % 3 == 0 else (1.16, 1.24) if k % 3 == 1 else (1.12, 1.03))
+        y = _sem_cortar_o_rosto(y, max(de, ate), inicio, fim, marcas)
+        cenas.append({"t": inicio, "fim": fim, "de": de, "ate": ate, "x": x, "y": y})
+        if k:
+            tipo, dura = sorte.choice([p for p in PASSAGENS if p[0] != de_antes])
+            de_antes = tipo
+            passagens.append({"t": round(inicio - dura / 2, 3), "fim": round(inicio + dura / 2, 3), "tipo": tipo, "para": k})
+    return cenas, passagens
+
+
+# --- O som ---
+
+def _ganho(som, com_voz):
+    alvo = REFERENCIA + (ABAIXO_DA_VOZ if com_voz else ABAIXO_DA_MUSICA)[som]
+    return round(10 ** ((alvo - VOLUME_DOS_SONS[som]) / 20), 3)
+
+
+def fundo_das_pausas(video, palavras):
+    """
+    Quantos dB o som das pausas fica abaixo do da fala (o meio de cada um, em janelas de 0,1 s); None sem pausas que
+    deem para medir. Pouco abaixo, já há música ou barulho por baixo da voz.
+    """
+    janela = 0.1
+    volumes = videos.som_por_janela(video, janela=janela)
+    na_fala, na_pausa = [], []
+    for i, volume in enumerate(volumes):
+        t = (i + 0.5) * janela
+        if any(p["t"] <= t <= p["fim"] for p in palavras):
+            na_fala.append(volume)
+        elif all(t < p["t"] - 0.15 or t > p["fim"] + 0.25 for p in palavras):
+            na_pausa.append(volume)
+    if len(na_fala) < 5 or len(na_pausa) < 5:
+        return None
+    return sorted(na_fala)[len(na_fala) // 2] - sorted(na_pausa)[len(na_pausa) // 2]
+
+
+def _voz_irregular(video, palavras):
+    """A parte baixa da voz está mais de VOZ_IRREGULAR dB abaixo da alta (quem fala longe do celular: lição 41)?"""
+    volumes = [v for i, v in enumerate(videos.som_por_janela(video, janela=0.3))
+               if any(p["t"] <= (i + 0.5) * 0.3 <= p["fim"] for p in palavras)]
+    if len(volumes) < 6:
+        return False
+    volumes.sort()
+    return volumes[int(len(volumes) * 0.9)] - volumes[int(len(volumes) * 0.15)] > VOZ_IRREGULAR
+
+
+def som_do_plano(video, marcas, palavras, com_musica, musica, efeitos, duracao):
+    """
+    O som do vídeo em números: a voz (no volume das músicas), a nossa música só quando o vídeo não tem uma, baixa sob
+    cada fala, e os efeitos. com_musica: o painel deixa a música entrar; musica: o arquivo dela.
+    """
+    com_som = not videos.mudo(video)
+    com_voz = bool(palavras) and marcas.get("fala") != "conversa"
+    ja_tem = com_som and marcas.get("musica") is True
+    if com_voz and not ja_tem:
+        fundo = fundo_das_pausas(video, palavras)
+        ja_tem = fundo is not None and fundo < FUNDO_JA_CHEIO
+    entra = bool(com_musica and musica and not ja_tem)
+    som = {"efeitos": [dict(e, ganho=_ganho(e["som"], com_voz)) for e in efeitos], "ja_tem_musica": bool(ja_tem)}
+    if com_som and marcas.get("fala") != "conversa":
+        import edicao_video
+        ganho = edicao_video.ganho_do_som(videos.volume_do_som(video))
+        som["original"] = {"ganho_db": ganho if com_voz or ja_tem or not entra else SOM_DE_FUNDO_COM_MUSICA,
+                           "comprimir": com_voz and _voz_irregular(video, palavras)}
+    if entra:
+        som["musica"] = {"arquivo": musica, "de": MUSICA_CHEIA.get(os.path.basename(musica), 0.0),
+                         "ganho_db": MUSICA_COM_VOZ if com_voz else 0.0,
+                         "abaixar": _trechos_da_fala(palavras) if com_voz else []}
+    return som
+
+
+def _trechos_da_fala(palavras, folga=0.5):
+    """[(início, fim)] da fala seguida, para a música baixar uma vez por frase, e não a cada palavra."""
+    trechos = []
+    for palavra in palavras:
+        if trechos and palavra["t"] - trechos[-1][1] <= folga:
+            trechos[-1][1] = max(trechos[-1][1], palavra["fim"])
+        else:
+            trechos.append([palavra["t"], palavra["fim"]])
+    return [(round(a, 2), round(b, 2)) for a, b in trechos]
+
+
+def comando_do_som(mudo, video, som, duracao, destino):
+    """O ffmpeg que põe o som do plano no vídeo desenhado (mudo), sem mexer na imagem."""
+    entradas, filtros, vozes = ["-i", mudo], [], []
+
+    def entrada(*argumentos):
+        entradas.extend(argumentos)
+        return entradas.count("-i") - 1
+    preparo = "aresample=48000,aformat=channel_layouts=stereo"
+    original = som.get("original")
+    if original:
+        n = entrada("-i", video)
+        filtro = f"[{n}:a:0]{preparo},volume={original['ganho_db']:g}dB"
+        if original.get("comprimir"):
+            filtro += ",acompressor=threshold=0.05:ratio=2.5:attack=10:release=200:knee=4:makeup=2.2"
+        filtros.append(f"{filtro},afade=t=out:st={max(0.0, duracao - 0.2):.2f}:d=0.2[original]")
+        vozes.append("[original]")
+    musica = som.get("musica")
+    if musica:
+        n = entrada("-i", musica["arquivo"])
+        # A parte cheia dela, repetida no vídeo mais longo que ela.
+        filtro = (f"[{n}:a:0]{preparo},atrim=start={musica['de']:g},asetpts=PTS-STARTPTS,aloop=loop=-1:size=2000000000,"
+                  f"atrim=0:{duracao:.3f},volume={musica['ganho_db']:g}dB,"
+                  f"afade=t=in:st=0:d=0.05,afade=t=out:st={max(0.0, duracao - 0.5):.2f}:d=0.5")
+        if musica["abaixar"]:
+            # Baixa sob cada frase, com uma rampa curta de cada lado (lição 19: a curva exata, e não o automático).
+            soma = "+".join(f"min(1\\,max(0\\,min((t-{a - RAMPA:.2f})/{RAMPA}\\,({b + RAMPA:.2f}-t)/{RAMPA})))"
+                            for a, b in musica["abaixar"])
+            filtro += f",volume=eval=frame:volume='pow(10\\,{MUSICA_SOB_A_VOZ}*min(1\\,{soma})/20)'"
+        filtros.append(filtro + "[musica]")
+        vozes.append("[musica]")
+    for k, efeito in enumerate(som["efeitos"]):
+        n = entrada("-i", os.path.join(PASTA, "sons", f"{efeito['som']}.flac"))
+        atraso = round(max(0.0, efeito["t"]) * 1000)
+        filtros.append(f"[{n}:a:0]{preparo},volume={efeito['ganho']:g},adelay={atraso}|{atraso}[efeito{k}]")
+        vozes.append(f"[efeito{k}]")
+    if not vozes:
+        filtros.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{duracao:.3f}[som]")
+    else:
+        filtros.append(f"{''.join(vozes)}amix=inputs={len(vozes)}:normalize=0:duration=longest,"
+                       f"apad=whole_dur={duracao:.3f},atrim=0:{duracao:.3f},alimiter=limit={LIMITE_DO_PICO}:level=disabled[som]")
+    return (["ffmpeg", "-v", "error", "-y"] + entradas + ["-filter_complex", ";".join(filtros), "-map", "0:v:0", "-map",
+            "[som]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-t", f"{duracao:.3f}", "-movflags",
+            "+faststart", destino])
+
+
+# --- O plano ---
+
+def _textos_de_reserva(textos, duracao):
+    """Sem os textos curtos da IA: a frase do começo e a vantagem que o robô já tem do vídeo."""
+    frases = [t for t in (textos.get("gancho") or textos.get("nome"), textos.get("vantagem")) if t]
+    parte = duracao / 3                 # o fim é da chamada do robô
+    return [{"inicio": round(k * parte + 0.1, 2), "texto": frase, "forte": max(frase.split(), key=len), "emoji": ""}
+            for k, frase in enumerate(frases)]
+
+
+def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_legenda=True, com_musica=True, musica="",
+                   cor=None, letra=None, sorte=random):
+    """
+    O plano do vídeo no estilo, ou None quando não há nenhum texto para pôr nele. legendas: as da fala, no tempo do
+    áudio; com_legenda e com_musica: as escolhas do painel; cor: a do produto (RGB).
+    """
+    palavras = palavras_da_legenda(legendas) if legendas else []
+    letra = dict(letra or _letra_da_vez(estilo))
+    de_cima, de_baixo, contorno = _cores_da_palavra_forte(cor, sorte)
+    letra.update(branca=[BRANCO, BRANCO], forte=[de_cima, de_baixo] if estilo == DINAMICO else [de_cima, de_cima],
+                 contorno=contorno if estilo == DINAMICO else PRETO)
+    fala_do_produto = bool(palavras) and marcas.get("fala") != "conversa"
+    if fala_do_produto and com_legenda:
+        blocos = blocos_da_fala(palavras, marcas.get("fortes") or set(), LETRAS_DO_BLOCO[estilo])
+    else:
+        curtos = marcas.get("textos") or ([] if fala_do_produto else _textos_de_reserva(textos, duracao))
+        blocos = _tempos_dos_textos(curtos, duracao)
+    if not blocos:
+        return None
+    suspense = None
+    if estilo == ZOEIRA and not fala_do_produto and marcas.get("suspense"):
+        suspense = _lugar_do_suspense(marcas["suspense"], blocos, duracao)
+    na_tela, lugares = textos_no_lugar(blocos, estilo, letra, marcas, duracao)
+    if suspense is not None:
+        for texto, (inicio, _fim, _pe, _bloco) in zip(na_tela, lugares):
+            if inicio < suspense < texto["fim"]:
+                texto["fim"] = round(suspense - 0.05, 2)
+        lugares = [(a, min(b, round(suspense - 0.05, 2)) if a < suspense < b else b, pe, bloco)
+                   for a, b, pe, bloco in lugares]
+    emojis = emojis_no_lugar(lugares, marcas, duracao)
+    arremate = _hora_do_arremate(marcas, palavras, blocos)
+    plano = {"video": os.path.abspath(video), "duracao": round(duracao, 3), "estilo": estilo, "letra": letra,
+             "textos": na_tela, "emojis": emojis}
+    if estilo == ZOEIRA:
+        efeitos = _montar_a_zoeira(plano, blocos, lugares, marcas, duracao, arremate, suspense, fala_do_produto)
+        chamada = _hora_da_chamada(duracao) if textos.get("chamada") else None
+        if chamada is not None and all(abs(chamada - e["t"]) > 0.8 for e in efeitos if e["som"] != "pop"):
+            efeitos.append({"som": "kaching", "t": chamada})
+    else:
+        efeitos = _montar_o_dinamico(plano, blocos, cortes_do_video(video, duracao), marcas, duracao, arremate, sorte)
+    plano["som"] = som_do_plano(video, marcas, palavras, com_musica, musica, efeitos, duracao)
+    return plano
+
+
+def _hora_da_chamada(duracao):
+    """O segundo do corpo em que a chamada do robô aparece por cima (a 3ª parte: edicao_video.horarios_dos_textos)."""
+    import edicao_video
+    horarios = edicao_video.horarios_dos_textos([None, None, "chamada"], duracao)
+    return horarios[0][1] if horarios else None
+
+
+def _hora_do_arremate(marcas, palavras, blocos):
+    """O segundo da palavra mais forte do vídeo (a tremida ou o impacto): a que a IA disse ou a forte do último texto."""
+    numero = marcas.get("arremate")
+    if numero is not None and numero < len(palavras) and marcas.get("fala") != "conversa":
+        return palavras[numero]["t"]
+    fortes = [p["t"] for bloco in blocos[1:] for p in bloco if p["forte"]]
+    return fortes[-1] if fortes else None
+
+
+def _lugar_do_suspense(quando, blocos, duracao):
+    """
+    O começo do "tan tan taaan", que pede a tela sem texto: o mais perto da hora que a IA deu, entre o fim de um texto e
+    o começo do seguinte (blocos); None sem um vão em que ele caiba perto dela.
+    """
+    precisa = NOTAS_DO_SUSPENSE[-1] + FICA_DO_SUSPENSE + 0.25
+    vaos = []
+    for bloco, seguinte in zip(blocos, blocos[1:]):
+        cedo, tarde = bloco[-1]["fim"] + 0.4, seguinte[0]["t"] - precisa
+        if cedo <= tarde:
+            vaos.append(round(min(max(quando, cedo), tarde), 2))
+    perto = min(vaos, key=lambda t: abs(t - quando), default=None)
+    return perto if perto is not None and abs(perto - quando) <= 3.0 else None
+
+
+def _montar_a_zoeira(plano, blocos, lugares, marcas, duracao, arremate, suspense, com_voz):
+    """A câmera e os sons da Zoeira no plano. Devolve os efeitos sonoros [{"som", "t"}]."""
+    x, y = _produto_em(marcas, duracao / 2)
+    y = _sem_cortar_o_rosto(y, CAMERA_ATE, 0, duracao, marcas)
+    plano.update(entrada="pulo", camera={"ate": CAMERA_ATE, "x": x, "y": y},
+                 aproximacoes=_chegadas(blocos, marcas, duracao), degraus=[], tremores=[])
+    efeitos, ultimo_pop = [], -9.0 if com_voz else 0.0      # sem voz, o arranhão de disco abre o vídeo
+    for inicio, _fim, _pe, _bloco in lugares:
+        if inicio - ultimo_pop >= 1.6:
+            efeitos.append({"som": "pop", "t": inicio})
+            ultimo_pop = inicio
+    for emoji in plano["emojis"][:2]:
+        efeitos.append({"som": "boing", "t": emoji["t"]})
+    if suspense is not None:
+        px, py = _produto_em(marcas, suspense)
+        plano["degraus"].append({"t": suspense, "x": px, "y": py, "notas": list(NOTAS_DO_SUSPENSE),
+                                 "passo": PASSO_DO_SUSPENSE, "fica": FICA_DO_SUSPENSE})
+        fim = suspense + NOTAS_DO_SUSPENSE[-1] + FICA_DO_SUSPENSE
+        plano["aproximacoes"] = [c for c in plano["aproximacoes"] if c["fim"] < suspense or c["t"] > fim]
+        efeitos.append({"som": "sting", "t": suspense})
+    if arremate is not None:
+        plano["tremores"].append(round(arremate, 2))
+        efeitos.append({"som": "badumtss", "t": round(arremate + 0.05, 2)})
+        efeitos = [e for e in efeitos if e["som"] != "boing" or abs(e["t"] - arremate) > 1.0]
+    if not com_voz:
+        plano["tremores"].insert(0, 0.15)
+        efeitos.append({"som": "scratch", "t": 0.12})
+    return efeitos
+
+
+def _montar_o_dinamico(plano, blocos, cortes, marcas, duracao, arremate, sorte):
+    """As cenas, as passagens, as luzes e os sons do Dinâmico no plano. Devolve os efeitos sonoros."""
+    cenas, passagens = cenas_do_dinamico(blocos, cortes, marcas, duracao, sorte)
+    plano.update(entrada="foco", cenas=cenas, passagens=passagens, impactos=[], faixas_de_luz=[])
+    plano["emojis"] = []                # o Dinâmico é o comercial: sem emoji
+    efeitos = [{"som": "whoosh", "t": round(max(0.0, p["t"] - 0.12), 2)} for p in passagens]
+    # O impacto na palavra mais forte ou, com uma passagem em cima dela, na forte mais perto que está livre.
+    livres = [p["t"] for bloco in blocos for p in bloco
+              if p["forte"] and p["t"] > 0.5 and all(not q["t"] - 0.3 < p["t"] < q["fim"] + 0.25 for q in passagens)]
+    if arremate is not None and livres:
+        hora = round(min(livres, key=lambda t: abs(t - arremate)), 2)
+        plano["impactos"].append(hora)
+        efeitos.append({"som": "impacto", "t": hora})
+    if len(cenas) >= 3:
+        cena = max(cenas[1:], key=lambda c: c["fim"] - c["t"])
+        meio = (cena["t"] + cena["fim"]) / 2
+        plano["faixas_de_luz"].append([round(meio - 0.5, 2), round(meio + 0.5, 2)])
+    return efeitos
+
+
+# --- O corpo ---
+
+SEM_O_DESENHO, DESENHO_LENTO, DESENHO_FECHADO = "o desenho falhou", "o desenho passou do tempo", "o desenho não abriu"
+SEM_O_SOM = "o som não saiu"
+FALHAS_DO_ESTILO = (SEM_O_DESENHO, DESENHO_LENTO, DESENHO_FECHADO, SEM_O_SOM)
+
+
+def desenhar(plano, destino, espera=LIMITE_DO_DESENHO):
+    """O vídeo do plano, sem som, em destino, num processo à parte. Devolve "" ou o porquê fixo."""
+    programa = os.path.join(os.path.dirname(os.path.abspath(__file__)), "desenho_dos_estilos.py")
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8",
+                                     dir=os.path.dirname(os.path.abspath(destino))) as arquivo:
+        json.dump(plano, arquivo, ensure_ascii=False)
+    try:
+        feito = subprocess.run(["nice", "-n", "5", sys.executable, programa, arquivo.name, destino], capture_output=True,
+                               timeout=espera)
+    except subprocess.TimeoutExpired:
+        return DESENHO_LENTO
+    except OSError:
+        return DESENHO_FECHADO
+    finally:
+        os.remove(arquivo.name)
+    if feito.returncode or not os.path.exists(destino):
+        erro = (feito.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+        logger.warning(f"⚠️ [Estilos] O desenho falhou: {(erro or ['sem motivo'])[-1][:200]}")
+        return SEM_O_DESENHO
+    return ""
+
+
+def juntar_o_som(mudo, plano, destino, espera=180):
+    """O vídeo desenhado com o som do plano, em destino. Devolve "" ou o porquê fixo."""
+    try:
+        feito = subprocess.run(comando_do_som(mudo, plano["video"], plano["som"], plano["duracao"], destino),
+                               capture_output=True, timeout=espera)
+    except (OSError, subprocess.SubprocessError):
+        return SEM_O_SOM
+    return "" if feito.returncode == 0 and os.path.exists(destino) else SEM_O_SOM
+
+
+# O último corpo feito neste processo: o porquê, as marcas da IA e o plano, para as amostras mostrarem.
+ULTIMO = {}
+
+
+def corpo(video, estilo, nome, textos, destino, escolhas=None, musica="", cor=None):
+    """
+    O corpo do vídeo no estilo, em destino. Devolve (porquê, plano): porquê "" quando saiu; senão, o texto fixo de o
+    vídeo ir com a edição normal (o destino não fica pela metade). escolhas: as do painel (legenda, musica). Um erro
+    no estilo nunca deixa a pessoa sem o vídeo: vai a edição normal, e o registro diz qual foi o erro.
+    """
+    if estilo not in (ZOEIRA, DINAMICO):
+        return "o estilo é o normal", None
+    try:
+        return _corpo(video, estilo, nome, textos, destino, escolhas or {}, musica, cor)
+    except Exception as e:
+        porque = f"erro ({type(e).__name__})"
+        ULTIMO.update(porque=porque)
+        registro_processos.registrar("shopee_video", PROCESSO, NAO_SAIU, porque, ok=False)
+        return porque, None
+
+
+def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
+    import edicao_video
+    comeco = time.monotonic()
+    duracao = videos.duracao(video)
+    porque = porque_nao_serve(video, textos, duracao)
+    plano, marcas = None, {}
+    if not porque:
+        legendas, _sem = edicao_video.legendas_da_fala(textos)
+        legendas = edicao_video.legendas_no_tempo(video, legendas)[0]
+        marcas = marcas_da_ia(video, estilo, nome, palavras_da_legenda(legendas) if legendas else [], duracao, textos)
+        plano = plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas,
+                               com_legenda=escolhas.get("legenda", True), com_musica=escolhas.get("musica", True),
+                               musica=musica, cor=cor)
+        porque = "" if plano else "nenhum texto para o estilo"
+    if not porque:
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino))) as pasta:
+            mudo, pronto = os.path.join(pasta, "mudo.mp4"), os.path.join(pasta, "pronto.mp4")
+            porque = desenhar(plano, mudo) or juntar_o_som(mudo, plano, pronto)
+            if not porque:
+                os.replace(pronto, destino)
+    gasto = time.monotonic() - comeco
+    ULTIMO.update(porque=porque, marcas=marcas, plano=plano)
+    registro_processos.registrar("shopee_video", PROCESSO, NOMES[estilo] if not porque else
+                                 NAO_SAIU if porque in FALHAS_DO_ESTILO else NORMAL_NO_LUGAR,
+                                 porque or f"{duracao:.0f} s de vídeo em {gasto:.0f} s",
+                                 ok=not porque or (False if porque in FALHAS_DO_ESTILO else None))
+    return porque, plano
+
+
+# --- As amostras ---
+
+# O que mostrar: cada estilo num vídeo em que alguém fala e num sem fala.
+AMOSTRAS = ((ZOEIRA, True), (DINAMICO, True), (ZOEIRA, False), (DINAMICO, False))
+VIDEOS_OLHADOS = 40
+
+
+def fazer_as_amostras():
+    """
+    No servidor: uma amostra de cada linha de AMOSTRAS, com vídeos da fonte do robô, nos casos do Claude (casos_robo),
+    com o plano de cada uma e o vídeo como veio. Nada é postado nem mandado a ninguém, e o log só tem números.
+    """
+    import casos_robo
+    import edicao_video
+    import narracao_shopee_video as narracao
+    faltam, feitas, olhados = list(AMOSTRAS), 0, 0
+    pasta = casos_robo.guardar(None, "estilos", "amostra", "os estilos da edição do servidor, para o Claude ver")
+    if not pasta:
+        print("O caso não abriu")
+        return 1
+    for _id, arquivo, link, _legenda in narracao._candidatos():
+        if not faltam or olhados >= VIDEOS_OLHADOS:
+            break
+        if not arquivo or not link or not os.path.exists(arquivo) or not arquivo.lower().endswith(".mp4"):
+            continue
+        duracao = videos.duracao(arquivo)
+        if not DURACAO_DO_ESTILO[0] <= duracao <= 40:
+            continue
+        olhados += 1
+        com_fala = not narracao.sem_fala(arquivo)
+        pedido = next((a for a in faltam if a[1] == com_fala), None)
+        produto = narracao._produto(link) if pedido else None
+        if not produto:
+            continue
+        nome, foto, _link = produto
+        numero, comeco = feitas + 1, time.monotonic()
+        destino = os.path.join(pasta, f"{numero}_{pedido[0]}_{'com_fala' if com_fala else 'sem_fala'}.mp4")
+        ULTIMO.clear()
+        motivo, como, _detalhe = edicao_video.editar_para_postar(arquivo, foto, destino, nome, estilo=pedido[0])
+        porque = ULTIMO.get("porque", "a edição não chegou ao estilo")
+        print(f"Amostra {numero}: {NOMES[pedido[0]]}, {'com' if com_fala else 'sem'} fala, vídeo de {duracao:.0f} s, "
+              f"{time.monotonic() - comeco:.0f} s de trabalho: {porque or 'no estilo'}" + (f"; {motivo}" if motivo else ""))
+        with open(os.path.join(pasta, f"{numero}.json"), "w", encoding="utf-8") as saida:
+            json.dump({"nome": nome, "estilo": pedido[0], "como": como, **ULTIMO}, saida, ensure_ascii=False, indent=1,
+                      default=list)
+        if porque:
+            if os.path.exists(destino):
+                os.remove(destino)
+            continue                    # o vídeo que não serviu dá a vez a outro
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", arquivo, "-vf", "scale=360:-2", "-crf", "30", "-c:a", "aac",
+                        "-b:a", "96k", os.path.join(pasta, f"{numero}_como_veio.mp4")], timeout=180)
+        faltam.remove(pedido)
+        feitas += 1
+    print(f"Amostras nos casos: {feitas} de {len(AMOSTRAS)} ({olhados} vídeo(s) olhado(s))")
+    return 0 if feitas else 1
+
+
+def main(argumentos):
+    if argumentos == ["amostras"]:
+        logging.disable(logging.CRITICAL)
+        return fazer_as_amostras()
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

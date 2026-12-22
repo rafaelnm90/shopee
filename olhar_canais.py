@@ -41,7 +41,6 @@ import links_shopee
 import registro_processos
 import utils
 import videos
-from api_gemini import gerar_texto_gemini
 
 logger = logging.getLogger("Olhar_Canais")
 
@@ -444,6 +443,7 @@ async def separar_do_radar(itens):
     O que importa entre as mensagens do radar, pela IA: ([item com "tipo" e "resumo"], quantos lotes ela não julgou).
     O lote sem resposta vai inteiro, sem o tipo, até LETRAS_SEM_A_IA.
     """
+    from api_gemini import gerar_texto_gemini   # aqui dentro: abrir o pacote, no ambiente do Claude, não tem a chave da IA
     escolhidos, sem_ia, letras = [], 0, 0
     for lote in _lotes(itens):
         pedido = PROMPT_DO_RADAR.format(mensagens="\n".join(f"[{i}] {item['texto']}" for i, item in enumerate(lote)))

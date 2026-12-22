@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Os sons de comédia das edições com humor do Claude, feitos do zero (síntese), sem direitos de ninguém (P435 1):
-o "tan tan taaan", o arranhão de disco, o boing, o apito subindo e descendo, os grilos, o "tum-dum-tsss" e a
-caixa registradora, em WAV mono de 48 kHz, com o pico em 0,89. Só o Claude usa, nas edições do scratchpad; nenhum
-robô importa este arquivo.
+Os sons das edições, feitos do zero (síntese), sem direitos de ninguém (P435 1): os de comédia (o "tan tan taaan", o
+arranhão de disco, o boing, o apito subindo e descendo, os grilos, o "tum-dum-tsss" e a caixa registradora) e os das
+passagens e dos textos (o pop, o whoosh e o impacto), em WAV mono de 48 kHz, com o pico em 0,89. O Claude os usa nas
+edições do scratchpad, e a midia/estilos/sons guarda os que os estilos do servidor usam (estilos_da_edicao.py), em
+FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_de_humor.py PASTA
 """
@@ -156,7 +157,36 @@ def kaching():
         b = int(0.14 * R); x[b:b + len(tt)] += amp * np.sin(2 * np.pi * f0 * tt) * np.exp(-tt / 0.28)
     return x
 
-for nome, fn in (("sting", sting), ("scratch", scratch), ("boing", boing), ("apito_sobe", apito_sobe),
+# 8) pop da palavra que aparece
+def pop():
+    d = 0.11; t = t_(d)
+    f = 340 * (980 / 340) ** np.clip(t / 0.05, 0, 1)
+    s = np.sin(2 * np.pi * np.cumsum(f) / R) * np.exp(-t / 0.028)
+    s += 0.25 * fft_filtro(rng.standard_normal(len(t)), 1500, 6000) * np.exp(-t / 0.004)
+    return s * env(len(t), 0.002, 0.03)
+
+# 9) whoosh curto da passagem: o ar que passa, do grave ao agudo e de volta
+def whoosh():
+    d = 0.42; t = t_(d); n = len(t)
+    ruido = rng.standard_normal(n)
+    x = np.zeros(n)
+    centros = np.geomspace(350, 3800, 9)
+    pos = np.interp(t / d, [0, 0.55, 1], [0, 1, 0.35]) * (len(centros) - 1)
+    for i, fc in enumerate(centros):
+        x += fft_filtro(ruido, fc / 1.35, fc * 1.35) * np.exp(-((pos - i) / 1.1) ** 2)
+    volume = np.interp(t / d, [0, 0.5, 1], [0, 1, 0]) ** 1.7
+    return x * volume
+
+# 10) impacto: a pancada grave com o estalo no começo
+def impacto():
+    d = 0.95; t = t_(d)
+    f = 42 + 95 * np.exp(-t * 16)
+    s = np.sin(2 * np.pi * np.cumsum(f) / R) * np.exp(-t / 0.26)
+    s += 0.35 * np.sin(4 * np.pi * np.cumsum(f) / R) * np.exp(-t / 0.12)
+    s += 0.5 * fft_filtro(rng.standard_normal(len(t)), 200, 3200) * np.exp(-t / 0.035)
+    return reverb(s * env(len(t), 0.002, 0.15), 0.5, 0.18)
+
+for nome, fn in (("pop", pop), ("whoosh", whoosh), ("impacto", impacto), ("sting", sting), ("scratch", scratch), ("boing", boing), ("apito_sobe", apito_sobe),
                  ("apito_desce", apito_desce), ("grilos", grilos), ("badumtss", badumtss), ("kaching", kaching)):
     salvar(nome, fn())
     print("ok", nome)

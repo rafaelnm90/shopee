@@ -66,6 +66,20 @@ async def dimensoes(caminho, timeout=None):
         return None, None
 
 
+def medidas_na_tela(caminho, timeout=30):
+    """(largura, altura) do vídeo como ele aparece, com o giro que o celular anota nele; (0, 0) sem dar para ler."""
+    try:
+        saida = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                "stream=width,height:stream_side_data=rotation", "-of", "json", caminho],
+                               capture_output=True, text=True, timeout=timeout).stdout
+        trilha = json.loads(saida)["streams"][0]
+        largura, altura = int(trilha["width"]), int(trilha["height"])
+        giros = [int(lado.get("rotation") or 0) for lado in trilha.get("side_data_list") or []]
+    except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError):
+        return 0, 0
+    return (altura, largura) if any(giro % 180 for giro in giros) else (largura, altura)
+
+
 def quadro_na_tela(caminho, segundos, timeout=60):
     """
     O quadro do vídeo nesse segundo como ele fica na edição (720x1280, no fundo preto: FILTRO_720P), em PNG
