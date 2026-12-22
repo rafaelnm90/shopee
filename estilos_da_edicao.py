@@ -97,7 +97,9 @@ LETRAS_IDEAIS = 15
 PEDEM_A_SEGUINTE = {"é", "são", "foi", "era", "tá", "tem", "ele", "ela", "eles", "elas", "eu", "você", "a", "esse", "essa",
                     "este", "esta", "isso", "seu", "sua", "meu", "minha", "muito", "muita", "mais", "bem", "super", "tão",
                     "só", "já", "não", "nem", "se", "como", "quando", "onde", "mas", "pro", "ainda", "até", "cada", "todo",
-                    "toda", "olha", "vai", "pode", "fica"}
+                    "toda", "olha", "vai", "pode", "fica", "qualquer", "outro", "outra", "dois", "duas", "três", "quatro",
+                    "cinco", "seis", "sete", "oito", "nove", "dez", "doze", "quinze", "vinte", "trinta", "cem", "mil", "meia"}
+COMECA_NA_LIGACAO = 0.2             # o desconto do bloco que começa em "com", "de", "e", "para"...
 PAUSA_QUE_SEPARA = 0.45             # s sem fala: o bloco seguinte começa outro
 FICA_DEPOIS_DA_FALA = 0.45          # s que o bloco fica na pausa, para dar tempo de ler
 ADIANTA = 0.05                      # a palavra aparece um tiquinho antes de ser dita
@@ -409,7 +411,8 @@ def _limpa(texto):
 def _custo_do_bloco(palavras, ultimo_da_fala, letras):
     """
     Quanto o bloco (as palavras seguidas de uma legenda) fica longe do ideal; None quando ele não pode existir. O bom
-    acaba na pontuação ou na pausa, tem umas LETRAS_IDEAIS e nunca termina numa palavra que pede a seguinte.
+    acaba na pontuação ou na pausa, tem umas LETRAS_IDEAIS, começa de preferência numa palavra de ligação ("com banqueta
+    estofada") e nunca termina numa palavra que pede a seguinte ("e três").
     """
     textos = [_limpa(p["texto"]) for p in palavras]
     tamanho = len(" ".join(textos))
@@ -420,6 +423,8 @@ def _custo_do_bloco(palavras, ultimo_da_fala, letras):
         if depois["t"] - antes["fim"] > PAUSA_QUE_SEPARA:
             return None
         custo += 3.0 if _fim_de_frase(antes["texto"]) else 0.7 if antes["texto"][-1:] in ",;:" else 0.0
+    if palavras[0]["numero"] and _de_ligacao(textos[0]):
+        custo -= COMECA_NA_LIGACAO
     if ultimo_da_fala:
         return custo
     fim = palavras[-1]
@@ -688,6 +693,45 @@ def cortes_do_video(video, duracao, limiar=0.30):
     return cortes
 
 
+# A borda preta fina de cada lado que já vem em alguns vídeos (uns 5 px, comum nos feitos por IA) aparecia e sumia com o
+# zoom dos estilos (a amostra da garrafa, 22/12/2026): ela sai, e a imagem enche a tela. A larga é do enquadramento do
+# próprio vídeo e fica.
+BORDA_FINA = 0.04                   # da largura ou da altura, de cada lado
+PERTO_DA_TELA = 0.06                # quanto a imagem pode fugir do 9:16 para encher a tela sem perder nada que se note
+
+
+def recorte_da_tela(video):
+    """
+    "largura:altura:x:y" da imagem do vídeo sem a borda preta fina, para ela encher a tela do estilo; "" quando ele vai
+    como veio: com faixa preta larga, longe do 9:16 ou sem a medida.
+    """
+    medidas = videos.medidas_na_tela(video)
+    if not medidas or not all(medidas):
+        return ""
+    largura, altura = medidas
+    try:
+        saida = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", video, "-an", "-vf",
+                                "fps=2,cropdetect=limit=24:round=2:reset=1", "-f", "null", "-"],
+                               capture_output=True, text=True, timeout=120).stderr
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    # A imagem de todos os quadros: a borda de um só, escuro, não conta.
+    quadros = [tuple(map(int, achado)) for achado in re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", saida)]
+    if not quadros:
+        return ""
+    x, y = min(q[2] for q in quadros), min(q[3] for q in quadros)
+    ate_x, ate_y = max(q[0] + q[2] for q in quadros), max(q[1] + q[3] for q in quadros)
+    bordas = (x / largura, (largura - ate_x) / largura, y / altura, (altura - ate_y) / altura)
+    if not all(0 <= borda <= BORDA_FINA for borda in bordas):
+        return ""
+    # Do lado que tem a borda, mais 2 px: a compressão deixa a beira dela cinza.
+    x, y = x + 2 * bool(x), y + 2 * bool(y)
+    ate_x, ate_y = ate_x - 2 * (ate_x < largura), ate_y - 2 * (ate_y < altura)
+    if abs((ate_x - x) / (ate_y - y) * 16 / 9 - 1) > PERTO_DA_TELA:
+        return ""
+    return f"{ate_x - x}:{ate_y - y}:{x}:{y}"
+
+
 def cenas_do_dinamico(blocos, cortes, marcas, duracao, sorte=random):
     """
     (cenas, passagens): uma cena por frase, de CENA_MINIMA a CENA_MAXIMA, cada uma com um enquadramento e um empurrão
@@ -888,8 +932,8 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
                    for a, b, pe, bloco in lugares]
     emojis = emojis_no_lugar(lugares, marcas, duracao)
     arremate = _hora_do_arremate(marcas, palavras, blocos)
-    plano = {"video": os.path.abspath(video), "duracao": round(duracao, 3), "estilo": estilo, "letra": letra,
-             "textos": na_tela, "emojis": emojis}
+    plano = {"video": os.path.abspath(video), "recorte": recorte_da_tela(video), "duracao": round(duracao, 3),
+             "estilo": estilo, "letra": letra, "textos": na_tela, "emojis": emojis}
     if estilo == ZOEIRA:
         efeitos = _montar_a_zoeira(plano, blocos, lugares, marcas, duracao, arremate, suspense, fala_do_produto)
         chamada = _hora_da_chamada(duracao) if textos.get("chamada") else None
@@ -1080,7 +1124,7 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
 # --- As amostras ---
 
 # O que mostrar: o estilo, se alguém fala no vídeo e, no sem fala, se ele leva a narração por voz de IA (P447 1).
-AMOSTRAS = ((ZOEIRA, True, False), (DINAMICO, True, False), (ZOEIRA, False, True), (DINAMICO, False, False))
+AMOSTRAS = ((ZOEIRA, True, False), (DINAMICO, True, False), (DINAMICO, False, False), (ZOEIRA, False, True))
 VIDEOS_OLHADOS = 40
 
 

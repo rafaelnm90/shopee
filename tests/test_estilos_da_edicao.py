@@ -34,6 +34,14 @@ def test_a_legenda_quebra_onde_a_frase_quebra():
     assert all(len(bloco) <= 22 and len(bloco.split()) <= ee.PALAVRAS_DO_BLOCO for bloco in blocos)
 
 
+def test_o_numero_por_extenso_fica_com_a_palavra_dele():
+    # Na amostra da penteadeira (22/12/2026), a legenda partia "estofada e três | gavetas organiza tudo".
+    blocos = em_blocos("Essa penteadeira cômoda com banqueta estofada e três gavetas organiza tudo.", letras=24)
+    assert blocos == ["Essa penteadeira cômoda", "com banqueta estofada", "e três gavetas", "organiza tudo."]
+    blocos = em_blocos("ele é todo soltinho, tem bolso dos dois lados e não marca nada.", letras=24)
+    assert blocos == ["ele é todo soltinho,", "tem bolso dos dois lados", "e não marca nada."]
+
+
 def test_a_pausa_e_o_fim_da_frase_separam_os_blocos():
     fala = palavras("Olha só") + palavras("que lindo.", inicio=2.0) + palavras("Amei demais", inicio=2.6)
     blocos = [[p["texto"] for p in b] for b in ee.blocos_da_fala(fala, set(), 24)]
@@ -378,6 +386,34 @@ def video(tmp_path):
     return caminho
 
 
+@pytest.mark.parametrize("lados, recorte", [(5, "346:640:6:0"), (0, "360:640:0:0"), (40, "")])
+def test_a_borda_preta_fina_sai_e_a_faixa_larga_fica(tmp_path, lados, recorte):
+    # Na amostra da garrafa (22/12/2026), a borda de uns 5 px que já vinha no vídeo aparecia e sumia com o zoom.
+    if not shutil.which("ffmpeg"):
+        pytest.skip("sem ffmpeg")
+    import desenho_dos_estilos as desenho
+    caminho = str(tmp_path / "borda.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=gray:s={360 - 2 * lados}x640:r=30:d=2",
+                    "-vf", f"pad=360:640:{lados}:0:color=black", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p",
+                    caminho], check=True)
+    achado = ee.recorte_da_tela(caminho)
+    assert achado == recorte
+    quadro = next(iter(desenho.quadros_do_video({"video": caminho, "recorte": achado}, 0, 1)))
+    assert quadro.shape == (1280, 720, 3)
+    assert (quadro[600, :4].mean() > 100 and quadro[600, -4:].mean() > 100) == bool(recorte)
+
+
+def test_o_video_sem_as_medidas_vai_como_veio(monkeypatch):
+    monkeypatch.setattr(videos, "medidas_na_tela", lambda v: None)
+    assert ee.recorte_da_tela("v.mp4") == ""
+    monkeypatch.setattr(videos, "medidas_na_tela", lambda v: (720, 1280))
+
+    def sem_ffmpeg(*a, **k):
+        raise OSError("sem ffmpeg")
+    monkeypatch.setattr(ee.subprocess, "run", sem_ffmpeg)
+    assert ee.recorte_da_tela("v.mp4") == ""
+
+
 def brilhos(caminho, x=20, y=1200):
     """O brilho de um canto sem texto, quadro a quadro."""
     dados = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vf", f"crop=16:16:{x}:{y},scale=1:1,format=gray", "-f",
@@ -508,12 +544,12 @@ def test_as_amostras_saem_como_o_video_pedido_na_hora(monkeypatch, tmp_path, cap
     monkeypatch.setattr(ee.subprocess, "run", lambda *a, **k: None)
     assert ee.fazer_as_amostras() == 0
     assert edicoes == [("fala1.mp4", ee.ZOEIRA, False), ("fala2.mp4", ee.DINAMICO, False),
-                       ("3_zoeira_sem_fala_narrado.mp4", ee.ZOEIRA, True), ("mudo2.mp4", ee.DINAMICO, False)]
+                       ("mudo1.mp4", ee.DINAMICO, False), ("4_zoeira_sem_fala_narrado.mp4", ee.ZOEIRA, True)]
     assert sorted(os.listdir(pasta)) == ["1.json", "1_zoeira_com_fala.mp4", "2.json", "2_dinamico_com_fala.mp4",
-                                         "3.json", "3_zoeira_sem_fala.mp4", "4.json", "4_dinamico_sem_fala.mp4"]
+                                         "3.json", "3_dinamico_sem_fala.mp4", "4.json", "4_zoeira_sem_fala.mp4"]
     log = capsys.readouterr().out
     assert "Vídeo 4 (12 s) não serve: o vídeo já tem texto próprio na tela" in log
-    assert "Amostra 3: Zoeira, sem fala, com a narração, vídeo de 12 s" in log
+    assert "Amostra 4: Zoeira, sem fala, com a narração, vídeo de 12 s" in log
     assert "(o estilo 21 s, 6 s da IA): no estilo; 0 pedido(s) à IA" in log and "Luminária" not in log
     assert "Amostras nos casos: 4 de 4" in log
 

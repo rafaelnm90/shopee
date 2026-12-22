@@ -338,9 +338,13 @@ class Desenho:
 
 # --- O vídeo ---
 
+# A imagem sem a borda preta fina enche a tela (estilos_da_edicao.recorte_da_tela).
+ENCHE_A_TELA = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280"
+
+
 def _filtro(plano):
-    return (f"fps={QUADROS},{videos.FILTRO_720P},setsar=1"
-            + (f",{LUZ_DE_CINEMA}" if plano.get("cenas") else ""))
+    tela = f"crop={plano['recorte']},{ENCHE_A_TELA}" if plano.get("recorte") else videos.FILTRO_720P
+    return f"fps={QUADROS},{tela},setsar=1" + (f",{LUZ_DE_CINEMA}" if plano.get("cenas") else "")
 
 
 def quadros_do_video(plano, de, ate):
