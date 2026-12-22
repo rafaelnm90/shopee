@@ -8264,6 +8264,51 @@ def test_o_ajudante_nao_le_duas_vezes_a_gravacao_que_nao_saiu_da_pasta(bm, monke
     assert cursos_robo.ler_as_gravacoes(guardar=lambda *a: (None, {}), relogio=lambda: next(relogio)) == 0
 
 
+def test_o_ajudante_recomeca_com_o_codigo_novo_entre_uma_leitura_e_outra(bm, monkeypatch, tmp_path):
+    # 22/12/2026: com a fila sempre cheia, o ajudante seguia por horas com o código de antes do deploy.
+    brutas, modulo = tmp_path / "brutas", tmp_path / "modulo.py"
+    brutas.mkdir()
+    modulo.write_text("antes")
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(brutas))
+    monkeypatch.setattr(cursos_robo, "_codigo_carregado", lambda: {str(modulo)})
+    _lista_no_mapa(4)
+    _gravacao_esperando(brutas, "20261124-010000.mkv", 1)
+    _gravacao_esperando(brutas, "20261124-012000.mkv", 2)
+    lidas, recomecos = [], []
+
+    def ler(caminho, posicao, numero, fim, guardar=None):
+        lidas.append(numero)
+        os.remove(caminho)
+        os.remove(caminho + ".json")
+        os.utime(modulo, (1, 1))                    # o deploy troca o código no meio da leitura
+    monkeypatch.setattr(cursos_robo, "ler_a_gravacao", ler)
+    monkeypatch.setattr(cursos_robo.os, "execv", lambda programa, argumentos: recomecos.append(argumentos[-1]))
+    assert cursos_robo.main(["ajudante"]) == 0
+    assert (lidas, recomecos) == ([1], ["ajudante"])
+    # Sem gravação esperando, ele só acaba: a vez liga outro na aula seguinte.
+    assert cursos_robo.main(["ajudante"]) == 0
+    assert (lidas, recomecos) == ([1, 2], ["ajudante"])
+
+
+def test_o_leitor_das_aulas_recomeca_pelo_workflow(bm, monkeypatch, tmp_path, capsys):
+    brutas, comandos = tmp_path / "brutas", []
+    brutas.mkdir()
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(brutas))
+
+    def rodar(argumentos):
+        comandos.append(argumentos)
+        return 3 if "is-active" in argumentos else 0            # parado: o systemctl diz que não está ativo
+    monkeypatch.setattr(cursos_robo, "_rodar", rodar)
+    assert cursos_robo.main(["aulas", "ajudante"]) == 0
+    assert capsys.readouterr().out == "Leitor das aulas: sem gravação esperando\n" and len(comandos) == 1
+    _gravacao_esperando(brutas, "20261124-010000.mkv", 1)
+    assert cursos_robo.main(["aulas", "ajudante"]) == 0
+    assert capsys.readouterr().out == "Leitor das aulas: recomeçou\n"
+    assert comandos[1][-2:] == ["stop", cursos_robo.UNIDADE_DO_AJUDANTE] and comandos[-1][-1] == "ajudante"
+    monkeypatch.setattr(cursos_robo, "_rodar", lambda argumentos: 1)
+    assert cursos_robo.main(["aulas", "ajudante"]) == 1
+
+
 def test_o_ajudante_liga_numa_unidade_propria_so_com_gravacao_esperando(bm, monkeypatch, tmp_path):
     brutas = tmp_path / "brutas"
     brutas.mkdir()
@@ -8349,7 +8394,7 @@ def test_a_vez_que_cai_fica_no_registro_com_o_tipo_e_o_lugar_do_erro(bm, monkeyp
     monkeypatch.setattr(cursos_robo, "noite", cai)
     with pytest.raises(KeyError):
         cursos_robo.main(["noite"])
-    monkeypatch.setattr(cursos_robo, "ler_as_gravacoes", cai)
+    monkeypatch.setattr(cursos_robo, "ler_as_gravacoes", lambda codigo=None: cai())
     with pytest.raises(KeyError):
         cursos_robo.main(["ajudante"])
     import db

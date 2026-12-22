@@ -32,6 +32,8 @@ name: Aulas do curso (gravadas pelo celular do robô, cifradas)
 #             (P354 1), que ele manda em "aulas" como NOME:TEXTO: elas voltam em todo pacote
 #             (exportar) e vão no backup de cada dia; o log diz só quantas letras e quantos
 #             lotes.
+#   ajudante  para o leitor das aulas gravadas e liga outro, com o código de agora (a aula
+#             que ele lia volta do começo).
 # Pedido do Rafael: o servidor não pode lotar, e nada do curso fica acumulado; o check de
 # cada aula só depois de o Claude conferir que viu a aula certa inteira (24/11/2026).
 #
@@ -43,7 +45,7 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados, youtube, notas]
+        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados, youtube, notas, ajudante]
         default: exportar
       aulas:
         description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); checar: AAAA-MM-DD ou vazio; youtube: o texto cifrado; notas: NOME:o texto cifrado"
@@ -83,6 +85,11 @@ jobs:
           if [ "$ACAO" = "guardados" ]; then
             # Só números e sim ou não no log; o resto vai cifrado com a chave do servidor.
             servidor "guardados"
+            exit 0
+          fi
+
+          if [ "$ACAO" = "ajudante" ]; then
+            servidor "ajudante"
             exit 0
           fi
 

@@ -7087,6 +7087,7 @@ class OlhoNoCodigo:
         self._arquivos = arquivos or _codigo_carregado
         self._comeco_ns = int((time.time() if comeco is None else comeco) * 1e9)
         self._marcas = {arquivo: self._marca(arquivo) for arquivo in self._arquivos()}
+        self._ja_mudou = False
 
     @staticmethod
     def _marca(arquivo):
@@ -7096,15 +7097,16 @@ class OlhoNoCodigo:
             return None
 
     def mudou(self):
-        for arquivo in sorted(self._arquivos()):
+        for arquivo in () if self._ja_mudou else sorted(self._arquivos()):
             marca = self._marca(arquivo)
             if arquivo not in self._marcas:
                 self._marcas[arquivo] = marca
-                if marca is None or marca > self._comeco_ns:
-                    return True
-            elif marca != self._marcas[arquivo]:
-                return True
-        return False
+                self._ja_mudou = marca is None or marca > self._comeco_ns
+            else:
+                self._ja_mudou = marca != self._marcas[arquivo]
+            if self._ja_mudou:
+                break
+        return self._ja_mudou
 
 
 def pedir_o_celular(quem, agora=None):
@@ -8431,14 +8433,15 @@ def ler_a_gravacao(arquivo, posicao, numero, fim, guardar=None):
     return ""
 
 
-def ler_as_gravacoes(guardar=None, relogio=None):
+def ler_as_gravacoes(guardar=None, relogio=None, codigo=None):
     """
     O ajudante (cursos_robo.py ajudante, na UNIDADE_DO_AJUDANTE): lê as gravações que esperam, da mais velha à mais
-    nova, até não sobrar nenhuma, também as que chegam enquanto ele lê. Devolve quantas leu.
+    nova, até não sobrar nenhuma, também as que chegam enquanto ele lê. Com o código trocado no disco (codigo, um
+    OlhoNoCodigo), para antes da seguinte. Devolve quantas leu.
     """
     relogio = relogio or time.monotonic
     comeco, lidas = relogio(), set()
-    while relogio() - comeco < LEITURAS_ATE:
+    while relogio() - comeco < LEITURAS_ATE and not (codigo and codigo.mudou()):
         # A gravação que não saiu da pasta (o apagar que falhou) não é lida de novo: a seguinte segue.
         esperando = [(caminho, dados) for caminho, dados in gravacoes_esperando() if caminho not in lidas]
         if not esperando:
@@ -8476,6 +8479,18 @@ def ligar_o_ajudante(rodar=None):
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DO_AJUDANTE, "ligado" if ligou else "não ligou",
                                  ok=ligou)
     return ligou
+
+
+def recomecar_o_ajudante(rodar=None):
+    """
+    Para o ajudante e liga outro, com o código de agora: "recomeçou", "sem gravação esperando" ou "não ligou". A leitura
+    do meio volta do começo, porque a gravação só sai do disco depois de lida.
+    """
+    rodar = rodar or _rodar
+    rodar(["sudo", "-n", "systemctl", "stop", UNIDADE_DO_AJUDANTE])
+    if not gravacoes_esperando():
+        return "sem gravação esperando"
+    return "recomeçou" if ligar_o_ajudante(rodar) else "não ligou"
 
 
 class FilaDoAjudante:
@@ -9360,6 +9375,10 @@ def _aulas(argumentos):
     if argumentos == ["tem-lista"]:
         print(1 if tem_lista() else 0)
         return 0
+    if argumentos == ["ajudante"]:
+        resultado = recomecar_o_ajudante()
+        print(f"Leitor das aulas: {resultado}")
+        return int(resultado == "não ligou")
     if argumentos == ["guardados"]:
         linhas, cifrado = resumo_dos_guardados()
         print("\n".join(linhas))
@@ -9536,10 +9555,17 @@ def main(argumentos):
         return 0
     if argumentos == ["ajudante"]:
         try:
-            print(f"{ler_as_gravacoes()} gravação(ões) lida(s)")
+            codigo = OlhoNoCodigo()
+            print(f"{ler_as_gravacoes(codigo=codigo)} gravação(ões) lida(s)")
         except Exception as e:
             anotar_a_queda(e, ajudante=True)
             raise
+        if codigo.mudou() and gravacoes_esperando():
+            # A fila pode levar horas para esvaziar, e a leitura seguinte já sai com o código que o deploy trouxe: o mesmo
+            # processo recomeça com ele, na mesma unidade.
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DO_AJUDANTE, "recomeçou", CODIGO_NOVO, ok=None)
+            sys.stdout.flush()
+            os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), "ajudante"])
         return 0
     print("uso: cursos_robo.py instalar | estado | aulas ... | noite | ajudante")
     return 2
