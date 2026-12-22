@@ -79,14 +79,22 @@ def test_a_resposta_espera_o_claude_ate_ele_tratar(monkeypatch):
 def test_a_lista_do_dia_so_com_mais_de_uma():
     mr.nova(NOME, AGORA - timedelta(days=1))
     mr.nova(NOME, AGORA)
-    assert mr.lista_do_dia(AGORA) == ""                                      # a única do dia já tem a mensagem dela
-    mr.nova(dict(NOME, onde="Viral <x>", antes="a" * 200), AGORA)
-    lista = mr.lista_do_dia(AGORA)
-    assert "hoje (2)" in lista and "<b>2. Achadinhos:</b> Porta Joias (Sem Ca → Porta Joias &amp; Cia" in lista
-    assert "<b>3. Viral &lt;x&gt;:</b>" in lista and "a" * 61 not in lista and "<b>1." not in lista
-    for _ in range(60):
-        mr.nova(dict(NOME, antes="a" * 100, depois="b" * 100), AGORA)
-    assert len(mr.lista_do_dia(AGORA)) < 4096 and "as de número 2 a 63" in mr.lista_do_dia(AGORA)
+    assert mr.lista_do_dia(AGORA) == []                                      # a única do dia já tem a mensagem dela
+    mr.nova(dict(NOME, onde="Viral <x>", antes="palavra " * 30, depois="Sai curto. O resto fica na mensagem."), AGORA)
+    (lista,) = mr.lista_do_dia(AGORA)
+    assert "hoje (2)" in lista and "<b>1." not in lista and lista.endswith("<b>volta</b> e o número.")
+    # A 1ª frase, ou até onde cabe, sempre numa palavra inteira.
+    assert f"<b>3. Viral &lt;x&gt;</b>\nAntes: {('palavra ' * 13).strip()}…\nDepois: Sai curto.\n" in lista
+
+
+def test_a_lista_do_dia_com_muitas_mudancas_vai_inteira_em_mais_de_uma_mensagem():
+    # Em 22/12/2026 foram 21 no dia, e a lista viraria uma linha só, "as de número 1 a 21", sem dizer o que mudou.
+    for numero in range(40):
+        mr.nova(dict(NOME, onde=f"Lugar {numero}", antes="antes " * 40, depois="depois " * 40), AGORA)
+    mensagens = mr.lista_do_dia(AGORA)
+    assert 1 < len(mensagens) < 5 and all(len(m) <= mr.LETRAS_DA_MENSAGEM + 2 for m in mensagens)
+    juntas = "\n".join(mensagens)
+    assert all(juntas.count(f"<b>{n + 1}. Lugar {n}</b>") == 1 for n in range(40)) and juntas.count("volta</b>") == 1
 
 
 def test_a_mudanca_viaja_cifrada_com_a_foto_e_os_videos(monkeypatch, tmp_path, capsys):

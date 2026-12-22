@@ -792,10 +792,11 @@ async def resposta_a_uma_mudanca(message: types.Message, pedido_da_mudanca):
 
 async def mandar_as_mudancas_do_dia():
     """A lista das mudanças que o Claude fez no dia, com o número de cada uma; nada no dia com menos de duas."""
-    texto = mudancas_rafael.lista_do_dia()
-    if not texto:
+    mensagens = mudancas_rafael.lista_do_dia()
+    if not mensagens:
         return
-    await bot.send_message(ADMIN_ID, texto, parse_mode="HTML", disable_web_page_preview=True)
+    for texto in mensagens:
+        await bot.send_message(ADMIN_ID, texto, parse_mode="HTML", disable_web_page_preview=True)
     registro_processos.registrar("bot_mestre", "mudança do Claude: lista do dia", "enviada", ok=True)
 
 

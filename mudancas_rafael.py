@@ -55,8 +55,8 @@ PASTA_DOS_VIDEOS = os.path.expanduser("~/shopee_video/mudancas")
 ACAO_DA_RESPOSTA = "resposta"
 # A hora da lista do dia (o bot_mestre agenda), e de quantas mudanças ela vale a pena: a única do dia já tem a dela.
 HORA_DA_LISTA, MINIMO_DA_LISTA = (21, 13), 2
-# As letras do antes e do depois na lista do dia, que é só para achar o número.
-TAMANHO_NA_LISTA = 60
+# As letras do antes e do depois na lista do dia, que é só para achar o número, e as de cada mensagem dela.
+TAMANHO_NA_LISTA, LETRAS_DA_MENSAGEM = 110, 3900
 # O "volta 3", "volta a 3", "desfaz as mudanças 2 e 3", com ou sem mais texto depois. O número vem logo depois do verbo:
 # "volta para o horário das 18" não é a mudança 18, nem os botões "Voltar ao Menu".
 _VERBO = re.compile(r"^\W*(?:quero\s+(?:que\s+|q\s+)?)?(?:volta|volte|voltar|desfaz|desfa[çc]a|desfazer)\b", re.IGNORECASE)
@@ -209,23 +209,30 @@ def do_dia(agora=None):
 
 
 def _curto(texto):
-    texto = " ".join(str(texto or "").split())
-    return texto if len(texto) <= TAMANHO_NA_LISTA else texto[:TAMANHO_NA_LISTA - 1].rstrip() + "…"
+    """A 1ª frase do texto, cortada numa palavra em TAMANHO_NA_LISTA letras."""
+    frase = re.split(r"(?<=[.!?])\s", " ".join(str(texto or "").split()), maxsplit=1)[0]
+    if len(frase) <= TAMANHO_NA_LISTA:
+        return frase
+    return frase[:TAMANHO_NA_LISTA].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
 
 
 def lista_do_dia(agora=None):
-    """A lista das mudanças do dia em HTML, com o número de cada uma; "" com menos de MINIMO_DA_LISTA."""
+    """
+    A lista das mudanças do dia em HTML, com o número, o antes e o depois de cada uma: as mensagens que a levam, cada uma
+    dentro do limite do Telegram (em 22/12/2026 foram mais de 20 no dia); [] com menos de MINIMO_DA_LISTA.
+    """
     mudancas = do_dia(agora)
     if len(mudancas) < MINIMO_DA_LISTA:
-        return ""
-    linhas = [f"📋 <b>O que o Claude mudou hoje ({len(mudancas)})</b>", ""]
-    linhas += [f"<b>{m['id']}. {html.escape(m['onde'])}:</b> {html.escape(_curto(m['antes']))} → "
-               f"{html.escape(_curto(m['depois']))}" + (" (desfeita)" if m["desfeita"] else "") for m in mudancas]
-    linhas += ["", "O antes e o depois inteiros estão na mensagem de cada uma. Para desfazer, responda <b>volta</b> e o "
-                   "número."]
-    texto = "\n".join(linhas)
-    return texto if len(texto) <= 4000 else (f"📋 O Claude fez {len(mudancas)} mudanças hoje: as de número "
-                                             f"{mudancas[0]['id']} a {mudancas[-1]['id']}, cada uma na mensagem dela.")
+        return []
+    mensagens = [f"📋 <b>O que o Claude mudou hoje ({len(mudancas)})</b>"]
+    itens = [f"<b>{m['id']}. {html.escape(m['onde'])}</b>" + (" (desfeita)" if m["desfeita"] else "")
+             + f"\nAntes: {html.escape(_curto(m['antes']))}\nDepois: {html.escape(_curto(m['depois']))}" for m in mudancas]
+    for item in itens + ["O antes e o depois inteiros estão na mensagem de cada uma. Para desfazer, responda "
+                         "<b>volta</b> e o número."]:
+        if len(mensagens[-1]) + len(item) > LETRAS_DA_MENSAGEM:
+            mensagens.append("📋 <b>Continuação</b>")
+        mensagens[-1] += "\n\n" + item
+    return mensagens
 
 
 # --- O envio (no servidor) ---
