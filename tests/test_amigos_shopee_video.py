@@ -623,10 +623,12 @@ def test_o_toque_no_quero_mostra_o_painel_e_so_o_editar_assim_poe_o_pedido_na_fi
     rodar(am.quero_um_video(Toque(am.CALLBACK_QUERO, ana)))
     (painel,) = bot.envios
     assert painel["chat"] == GRUPO and "como você quer a edição" in painel["texto"] and "@ana_teste" in painel["texto"]
+    # Sem a voz do vídeo e o áudio novo, que não fazem sentido num vídeo que quem pediu não viu, e cada item explicado
+    # (pedido do Rafael de 21/12/2026, 15:35).
     assert [[b.text for b in linha] for linha in painel["botoes"].inline_keyboard] == [
-        ["💬 Legenda: Sim ✅", "🗣️ Narração: Não"], ["🎵 Música: Sim ✅", "🎙️ Fala original: Manter ✅"],
-        ["🔄 Áudio novo: só música + narração de IA"], ["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"], ["✅ Aleatório 🎲"],
-        ["✂️ Editar assim"]]
+        ["💬 Legenda: Sim ✅"], ["🗣️ Narração de IA: Não ❌"], ["🎵 Música de fundo: Sim ✅"],
+        ["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"], ["✅ Aleatório 🎲"], ["✂️ Editar assim"]]
+    assert "💬 <b>Legenda</b>: a fala escrita na tela" in painel["texto"] and "Voz do vídeo" not in painel["texto"]
     assert "Pack" not in painel["texto"] and "Aleatório 🎲: o Claude escolhe." in painel["texto"]
     assert "Dinâmico 🎥: uma cena nova a cada frase" in painel["texto"]
     botoes = [b for linha in painel["botoes"].inline_keyboard for b in linha]
@@ -636,20 +638,20 @@ def test_o_toque_no_quero_mostra_o_painel_e_so_o_editar_assim_poe_o_pedido_na_fi
     outro = Toque(dados["Zoeira 😂"], _pessoa(8, "Bia"), mensagem=painel["id"])
     rodar(am.mudar_a_escolha(outro))
     assert outro.respostas[0] == ("Só quem pediu o vídeo escolhe como fica a edição.", True)
-    for texto in ("Zoeira 😂", "💬 Legenda: Sim ✅", "🔄 Áudio novo: só música + narração de IA"):
+    for texto in ("Zoeira 😂", "💬 Legenda: Sim ✅", "🗣️ Narração de IA: Não ❌"):
         toque = Toque(dados[texto], ana, mensagem=painel["id"])
         rodar(am.mudar_a_escolha(toque))
     assert am.ler()["fila"] == [] and atender == []
     assert [[b.text for b in linha] for linha in toque.botoes_editados.inline_keyboard][:4] == [
-        ["💬 Legenda: Não ❌", "🗣️ Narração: Sim ✅"], ["🎵 Música: Sim ✅", "✂️ Fala original: Cortar"],
-        ["✅ 🔄 Áudio novo: só música + narração de IA"], ["Normal 🎬", "✅ Zoeira 😂", "Dinâmico 🎥"]]
+        ["💬 Legenda: Não ❌"], ["🗣️ Narração de IA: Sim ✅"], ["🎵 Música de fundo: Sim ✅"],
+        ["Normal 🎬", "✅ Zoeira 😂", "Dinâmico 🎥"]]
     dono = Toque(dados["✂️ Editar assim"], ana, mensagem=painel["id"])
     rodar(am.mudar_a_escolha(dono))
     (pedido,) = am.ler()["fila"]
     assert (pedido["tom"], pedido["mensagem"]) == ("zoeira", painel["id"]) and atender == [1]
-    assert pedido["escolhas"] == {"legenda": False, "narracao": True, "musica": True, "fala": False, "tom": "zoeira"}
+    assert pedido["escolhas"] == {"legenda": False, "narracao": True, "musica": True, "fala": True, "tom": "zoeira"}
     assert "(1º da fila)" in dono.editado and "Tom escolhido: Zoeira 😂." in dono.editado
-    assert "Legenda: não · Narração: sim · Música: sim · Fala original: cortar." in dono.editado
+    assert "Legenda: não · Narração: sim · Música: sim." in dono.editado and "Voz do vídeo" not in dono.editado
     # O 2º toque no mesmo painel não faz outro pedido.
     de_novo = Toque(dados["✂️ Editar assim"], ana, mensagem=painel["id"])
     rodar(am.mudar_a_escolha(de_novo))
@@ -663,7 +665,7 @@ def test_o_toque_no_quero_mostra_o_painel_e_so_o_editar_assim_poe_o_pedido_na_fi
 
     monkeypatch.setattr(am.assistente, "preparar_para_o_amigo", preparar)
     rodar(am.atender_a_fila())
-    assert vistos == [("zoeira", False)]
+    assert vistos == [("zoeira", True)]
 
 
 def test_o_pack_de_memes_so_aparece_com_os_memes_liberados(am, monkeypatch):

@@ -471,14 +471,22 @@ async def quero_um_video(callback: types.CallbackQuery):
 
 
 def texto_das_escolhas(mencao, tons):
-    """O painel de escolhas da edição, com a explicação só dos estilos que aparecem nele."""
+    """
+    O painel de escolhas da edição, com a explicação de cada item e só dos estilos que aparecem nele. O vídeo vem da
+    fonte, e quem pediu não o viu: sem a voz do vídeo e o áudio novo (completo=False, pedido do Rafael de 21/12/2026,
+    15:35).
+    """
     return PERGUNTA_DO_PAINEL.format(mencao=mencao, como=escolhas.COMO_MUDAR,
-                                     explicacao=edicao_claude.explicacao_dos_tons(tons))
+                                     explicacao=escolhas.explicacao(completo=False) + "\n"
+                                     + edicao_claude.explicacao_dos_tons(tons))
 
 
 def teclado_das_escolhas(token, feitas, tons=None):
-    """Os botões do painel de escolhas de um pedido, com as escolhas feitas até agora (escolhas_da_edicao.teclado)."""
-    return escolhas.teclado(lambda acao: f"{CALLBACK_OPCAO}{acao}:{token}", feitas, tons)
+    """
+    Os botões do painel de escolhas de um pedido, com as escolhas feitas até agora (escolhas_da_edicao.teclado), sem
+    a voz do vídeo e o áudio novo (completo=False).
+    """
+    return escolhas.teclado(lambda acao: f"{CALLBACK_OPCAO}{acao}:{token}", feitas, tons, completo=False)
 
 
 def texto_da_pergunta_do_tom(mencao, tons):
@@ -634,7 +642,7 @@ async def mudar_a_escolha(callback: types.CallbackQuery):
         minutos = minutos_estimados(ler(), posicao)
         texto = (ESPERA.format(mencao=mencao_do_usuario(usuario), posicao=posicao, minutos=minutos)
                  + TOM_ESCOLHIDO.format(tom=edicao_claude.nome_do_tom(tom))
-                 + ESCOLHAS_FEITAS.format(resumo=escolhas.resumo(feitas)))
+                 + ESCOLHAS_FEITAS.format(resumo=escolhas.resumo(feitas, completo=False)))
         await callback.message.edit_text(texto, parse_mode="HTML")
         anotar_mensagem_do_pedido(chave, callback.message.message_id, minutos)
     except Exception as e:

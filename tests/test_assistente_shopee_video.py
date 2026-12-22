@@ -2109,6 +2109,29 @@ def test_a_2a_versao_vai_ao_grupo_em_resposta_ao_pedido_sem_mudar_o_registro(tmp
     assert consultar("SELECT status, amigo FROM shopee_video_enviados WHERE id_unico = 'novo'") == ("enviado", "7")
 
 
+def test_a_2a_versao_do_rafael_vai_ao_privado_e_ao_pedido_dele_no_grupo(tmp_path):
+    # P445 1 (21/12/2026): a edição do Claude que passou de 10 min chega depois, como a 2ª versão, só o vídeo, no
+    # privado do Rafael e, no pedido dele no grupo, em resposta ao pedido.
+    arquivo = tmp_path / "final.mp4"
+    arquivo.write_bytes(b"editado pelo Claude")
+    bot = BotDoGrupo()
+    envio = {"tipo": asv.espera.DO_RAFAEL, "video_id": "meu", asv.espera.SEGUNDA_VERSAO: True,
+             "no_grupo": {"grupo": -1001, "mencao": "@rafael_teste", "responder_a": 77}}
+    assert rodar(asv.entregar_a_segunda_versao(bot, envio, str(arquivo), admin_id=42)) == asv.MANDADO_NO_PRIVADO
+    privado, grupo = bot.envios
+    assert privado["tipo"] == "video" and privado["chat"] == 42 and "2ª versão" in privado["conteudo"]
+    assert grupo["chat"] == -1001 and grupo["responde_a"] == 77 and "@rafael_teste" in grupo["conteudo"]
+    # Sem o pedido no grupo, só o privado.
+    bot = BotDoGrupo()
+    rodar(asv.entregar_a_segunda_versao(bot, dict(envio, no_grupo=None), str(arquivo), admin_id=42))
+    assert [e["chat"] for e in bot.envios] == [42]
+
+
+def test_a_espera_no_grupo_diz_os_10_min_da_p445():
+    assert "uns 10 min" in asv.ESPERA_NO_GRUPO and "2ª versão" in asv.ESPERA_NO_GRUPO
+    assert "40 min" not in asv.ESPERA_NO_GRUPO
+
+
 def test_o_tom_escolhido_no_grupo_vai_ao_claude_com_o_video(monkeypatch):
     # Pedido do Rafael (20/12/2026, 22:3x): o tom que quem pediu escolheu nos botões vai nos dados do Claude.
     import db

@@ -94,9 +94,9 @@ def _entregas(monkeypatch):
     import assistente_shopee_video as assistente
     entregues = []
 
-    async def entregar(bot, admin_id, envio, arquivo, agora=None):
+    async def entregar(bot, admin_id, envio, arquivo, agora=None, aviso=""):
         with open(arquivo, "rb") as conteudo:
-            entregues.append((envio["video_id"], conteudo.read()))
+            entregues.append((envio["video_id"], conteudo.read()) + ((aviso,) if aviso else ()))
 
     monkeypatch.setattr(assistente, "entregar_o_envio", entregar)
     return entregues
@@ -129,6 +129,74 @@ def test_o_envio_vai_com_a_edicao_do_claude_por_baixo_da_capa_e_da_seta(caminho,
     # Mandado, o envio sai do banco, do disco e do caminho do Claude.
     assert espera.ler() == {} and not os.path.exists(os.path.join(espera.PASTA, ident))
     assert not edicao_claude.guardado(ident) and not edicao_claude.editado(ident)
+
+
+def test_o_video_do_rafael_espera_10_min_e_vai_com_a_normal_e_a_do_claude_depois(caminho, monkeypatch):
+    # P445 1 (21/12/2026): passou de 10 min sem a edição do Claude, a do robô vai na hora, com o aviso nos passos, e o
+    # envio fica esperando só a 2ª versão, sem a reserva; com o editado, a do Claude vai depois, como a 2ª versão.
+    import assistente_shopee_video as assistente
+    import edicao_video
+    ident = _esperando(caminho)
+    entregues = _entregas(monkeypatch)
+    segundas = []
+
+    async def segunda(bot, envio, arquivo, admin_id=None):
+        with open(arquivo, "rb") as conteudo:
+            segundas.append((envio["video_id"], conteudo.read()))
+
+    monkeypatch.setattr(assistente, "entregar_a_segunda_versao", segunda)
+
+    def refazer(video, foto, destino, guardado, **kw):
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"com o Claude")
+        return "", "como"
+
+    monkeypatch.setattr(edicao_video, "refazer_para_postar", refazer)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=9))) == {} and entregues == []
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=10))) == {espera.COM_A_NORMAL_ANTES: 1}
+    assert entregues == [("viral:9", b"edicao normal", assistente.AVISO_DA_SEGUNDA_VERSAO_DO_RAFAEL)]
+    envio = espera.ler()[ident]
+    assert envio[espera.SEGUNDA_VERSAO] is True and edicao_claude.guardado(ident)
+    assert not os.path.exists(os.path.join(espera.PASTA, ident, espera.RESERVA))
+    # A 1ª versão não vai de novo, e a do Claude vai quando chega.
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=12))) == {} and len(entregues) == 1
+    _editado(ident)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=14))) == {espera.COM_A_SEGUNDA_VERSAO: 1}
+    assert segundas == [("viral:9", b"com o Claude")] and espera.ler() == {} and not edicao_claude.guardado(ident)
+
+
+def test_com_o_editado_antes_dos_10_min_vai_so_a_do_claude(caminho, monkeypatch):
+    # O editado que chega no prazo vai sozinho, sem a 1ª versão do robô (P445 1).
+    import edicao_video
+    ident = _esperando(caminho)
+    entregues = _entregas(monkeypatch)
+
+    def refazer(video, foto, destino, guardado, **kw):
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"com o Claude")
+        return "", "como"
+
+    monkeypatch.setattr(edicao_video, "refazer_para_postar", refazer)
+    _editado(ident)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=8))) == {espera.COM_O_CLAUDE: 1}
+    assert entregues == [("viral:9", b"com o Claude")] and espera.ler() == {}
+
+
+def test_a_1a_versao_que_falha_tenta_de_novo_na_volta_seguinte(caminho, monkeypatch):
+    import assistente_shopee_video as assistente
+    ident = _esperando(caminho)
+    tentativas = []
+
+    async def falha(bot, admin_id, envio, arquivo, agora=None, aviso=""):
+        tentativas.append(aviso)
+        raise RuntimeError("telegram fora")
+
+    monkeypatch.setattr(assistente, "entregar_o_envio", falha)
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=11))) == {espera.NAO_SAIU: 1}
+    envio = espera.ler()[ident]
+    assert envio["falhas"] == 1 and not envio.get(espera.SEGUNDA_VERSAO)
+    assert os.path.exists(os.path.join(espera.PASTA, ident, espera.RESERVA))
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=12))) == {espera.NAO_SAIU: 1} and len(tentativas) == 2
 
 
 def test_sem_o_claude_a_tempo_vai_a_edicao_normal(caminho, monkeypatch):
@@ -193,7 +261,7 @@ def _segundas(monkeypatch):
     import assistente_shopee_video as assistente
     entregues = []
 
-    async def entregar(bot, envio, arquivo):
+    async def entregar(bot, envio, arquivo, admin_id=None):
         with open(arquivo, "rb") as conteudo:
             entregues.append((envio["video_id"], conteudo.read()))
 

@@ -291,6 +291,7 @@ def texto_da_pergunta(pedido_escrito, mencao="", tons=None):
         if not pedido_escrito:
             como = "Sem pedido escrito, o Claude edita do jeito escolhido nos botões."
         return (f"✂️ {mencao}, <b>editar este vídeo com o Claude? Escolha como:</b>\n{escolhas.COMO_MUDAR}\n"
+                f"{escolhas.explicacao()}\n"
                 f"{edicao_claude.explicacao_dos_tons(edicao_claude.tons_que_aparecem() if tons is None else tons)}\n"
                 f"{como}\n"
                 "O editado chega aqui, em resposta ao vídeo. Só quem mandou o vídeo toca nos botões e pede os "

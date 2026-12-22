@@ -387,12 +387,15 @@ def test_no_grupo_o_video_do_amigo_liberado_ganha_a_pergunta_com_a_mencao(grupo,
     # P440 1 (21/12/2026): no grupo, o painel de escolhas no lugar do Editar ✂️, e o Não embaixo; sem os memes do
     # pacote liberados, o Pack de memes não aparece (P436 3).
     assert "Normal 🎬: a edição de antes, sem zoeira." in texto and "Pack" not in texto
+    # No vídeo que a pessoa manda, o painel completo, uma escolha por linha, com cada item explicado (pedido do Rafael
+    # de 21/12/2026, 15:35).
+    assert "🎙️ <b>Voz do vídeo</b>: manter ou tirar a voz de quem fala no vídeo." in texto
     linhas = kwargs["reply_markup"].inline_keyboard
     assert [[b.text for b in linha] for linha in linhas] == [
-        ["💬 Legenda: Sim ✅", "🗣️ Narração: Não"], ["🎵 Música: Sim ✅", "🎙️ Fala original: Manter ✅"],
-        ["🔄 Áudio novo: só música + narração de IA"], ["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"], ["✅ Aleatório 🎲"],
-        ["✂️ Editar assim"], ["Não"]]
-    assert linhas[3][1].callback_data == f"editor:op-tom-zoeira:{pedido['id']}"
+        ["💬 Legenda: Sim ✅"], ["🗣️ Narração de IA: Não ❌"], ["🎵 Música de fundo: Sim ✅"],
+        ["🎙️ Voz do vídeo: Manter ✅"], ["🔄 Áudio novo: música + narração"], ["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"],
+        ["✅ Aleatório 🎲"], ["✂️ Editar assim"], ["Não"]]
+    assert linhas[5][1].callback_data == f"editor:op-tom-zoeira:{pedido['id']}"
     assert all(len(b.callback_data.encode()) <= 64 for linha in linhas for b in linha)
     assert pedido["escolhas"] == {"legenda": True, "narracao": False, "musica": True, "fala": True, "tom": "aleatorio"}
 
@@ -405,13 +408,13 @@ def test_no_grupo_as_escolhas_do_painel_vao_ao_claude_e_valem_no_ajuste(bot, gru
         clique = _clique(f"editor:op-{acao}:{pedido['id']}", quem=7)
         rodar(ed.tocar_no_botao(clique))
         assert ed.pedido(pedido["id"])["estado"] == ed.PERGUNTADO and clique.editado == []
-    assert [[b.text for b in linha] for linha in clique.botoes_editados[0].inline_keyboard][:4] == [
-        ["💬 Legenda: Não ❌", "🗣️ Narração: Sim ✅"], ["🎵 Música: Sim ✅", "✂️ Fala original: Cortar"],
-        ["✅ 🔄 Áudio novo: só música + narração de IA"], ["Normal 🎬", "✅ Zoeira 😂", "Dinâmico 🎥"]]
+    assert [[b.text for b in linha] for linha in clique.botoes_editados[0].inline_keyboard][:6] == [
+        ["💬 Legenda: Não ❌"], ["🗣️ Narração de IA: Sim ✅"], ["🎵 Música de fundo: Sim ✅"], ["🔇 Voz do vídeo: Tirar"],
+        ["✅ 🔄 Áudio novo: música + narração"], ["Normal 🎬", "✅ Zoeira 😂", "Dinâmico 🎥"]]
     clique = _clique(f"editor:op-ok:{pedido['id']}", quem=7)
     rodar(ed.tocar_no_botao(clique))
     assert ed.pedido(pedido["id"])["tom"] == "zoeira" and "Tom escolhido: Zoeira 😂." in clique.editado[0]
-    assert "Legenda: não · Narração: sim · Música: sim · Fala original: cortar." in clique.editado[0]
+    assert "Legenda: não · Narração: sim · Música: sim · Voz do vídeo: tirar." in clique.editado[0]
     assert rodar(ed.tarefa()) == {ed.ESPERANDO: 1}
     with open(os.path.join(edicao_claude.PASTA, pedido["id"], "dados.json"), encoding="utf-8") as arquivo:
         dados = json.load(arquivo)
@@ -421,7 +424,7 @@ def test_no_grupo_as_escolhas_do_painel_vao_ao_claude_e_valem_no_ajuste(bot, gru
     with open(os.path.join(edicao_claude.PASTA_DOS_EDITADOS, f"{pedido['id']}.mp4"), "wb") as saida:
         saida.write(b"editado pelo claude")
     assert rodar(ed.tarefa()) == {ed.ENTREGUE: 1}
-    assert "Tom: Zoeira 😂" in bot.videos[0]["caption"] and "Fala original: cortar" in bot.videos[0]["caption"]
+    assert "Tom: Zoeira 😂" in bot.videos[0]["caption"] and "Voz do vídeo: tirar" in bot.videos[0]["caption"]
     entregue = ed.pedido(pedido["id"])
     rodar(ed.receber_no_grupo(_no_grupo(Mensagem(texto="mais curto", resposta_a=entregue["editado_msg"],
                                                  message_id=61))))
@@ -443,7 +446,7 @@ def test_no_grupo_o_pack_so_aparece_liberado_e_o_tom_errado_nao_vale(grupo, monk
     monkeypatch.setattr(edicao_claude, "pack_pode", lambda agora=None: True)
     mensagem, pedido = _pedir_no_grupo()
     linhas = mensagem.respostas[0][1]["reply_markup"].inline_keyboard
-    assert [[b.text for b in linha] for linha in linhas][3:5] == [["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"],
+    assert [[b.text for b in linha] for linha in linhas][5:7] == [["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"],
                                                                   ["Pack de memes 🎭", "✅ Aleatório 🎲"]]
     errado = _clique(f"editor:op-tom-outro:{pedido['id']}", quem=7)
     rodar(ed.tocar_no_botao(errado))
@@ -457,7 +460,7 @@ def test_no_grupo_o_pack_so_aparece_liberado_e_o_tom_errado_nao_vale(grupo, monk
     assert atual["estado"] == ed.PERGUNTADO and "tom" not in atual and atual["escolhas"]["tom"] == "aleatorio"
     assert velho.respondido == ["O pack de memes não está liberado agora. Escolha outro tom."]
     assert "Pack" not in velho.editado[0] and "corta o começo" in velho.editado[0]
-    assert [[b.text for b in linha] for linha in velho.botoes_editados[0].inline_keyboard][3:5] == [
+    assert [[b.text for b in linha] for linha in velho.botoes_editados[0].inline_keyboard][5:7] == [
         ["Normal 🎬", "Zoeira 😂", "Dinâmico 🎥"], ["✅ Aleatório 🎲"]]
     # O mesmo painel segue valendo: o Dinâmico 🎥 (P437 1) e o Editar assim.
     rodar(ed.tocar_no_botao(_clique(f"editor:op-tom-dinamico:{pedido['id']}", quem=7)))

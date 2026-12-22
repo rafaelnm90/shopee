@@ -1265,14 +1265,21 @@ ESPERANDO_O_CLAUDE = "vídeo preparado, esperando a edição do Claude"
 # O status do vídeo que espera o Claude no registro dos mandados: ele não volta à fonte e conta como mandado ao amigo e
 # como vídeo já usado enquanto espera; entregue, vira "enviado".
 STATUS_ESPERANDO = "esperando_o_claude"
-ESPERA_NO_GRUPO = ("🎬 {mencao}, o seu vídeo foi preparado e está com o Claude para a edição. Ele chega aqui em até "
-                   "uns 40 min (sem o Claude a tempo, com a edição do robô).")
+# A espera do vídeo do Rafael é de 10 min (P445 1): passou, vai a edição do robô, e a do Claude chega depois.
+ESPERA_NO_GRUPO = ("🎬 {mencao}, o seu vídeo foi preparado e está com o Claude para a edição. Ele chega aqui em uns "
+                   "10 min; passando disso, vai a edição do robô, e a do Claude chega depois, como a 2ª versão.")
 # O pedido do amigo não espera o Claude (P438 1): o vídeo vai na hora, com a edição do robô, e a do Claude chega depois,
 # como a 2ª versão, em resposta ao mesmo pedido. Escolha do Rafael: DECISOES.md, Trabalho com o Claude.
 AVISO_DA_SEGUNDA_VERSAO = ("\n✨ Uma 2ª versão, com a edição do Claude, pode chegar aqui daqui a pouco, em resposta ao "
                            "seu pedido: poste a que preferir.")
 LEGENDA_DA_SEGUNDA_VERSAO = ("✨ {mencao}, a 2ª versão do seu vídeo, com a edição do Claude. Os passos são os mesmos "
                              "da 1ª: poste a que preferir.")
+# O vídeo do Rafael cuja edição do Claude passou de 10 min (P445 1): a edição do robô vai como a 1ª versão, com este
+# aviso nos passos, e a do Claude chega depois, só o vídeo, no privado e no pedido dele no grupo.
+AVISO_DA_SEGUNDA_VERSAO_DO_RAFAEL = ("\n✨ A edição do Claude passou de 10 min: esta é a do robô. A do Claude chega "
+                                     "aqui depois, como a 2ª versão: poste a que preferir.")
+LEGENDA_DA_SEGUNDA_VERSAO_DO_RAFAEL = ("✨ A 2ª versão do seu vídeo, com a edição do Claude. Os passos são os mesmos da "
+                                       "1ª: poste a que preferir.")
 SEM_VIDEO_NO_ENVIO = "não há vídeo em "
 
 
@@ -1583,11 +1590,12 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
     return MANDADO_NO_PRIVADO
 
 
-async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None):
+async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
     """
     Manda o envio preparado com o vídeo (arquivo): no privado do Rafael, com os passos e o Postei ✅, e o mesmo vídeo no
     grupo, no pedido dele lá; ou no grupo, ao amigo. O registro dos mandados fica com o vídeo como enviado. Também a
-    tarefa do espera_do_claude chama, com a edição do Claude ou a normal (P434 1).
+    tarefa do espera_do_claude chama, com a edição do Claude ou a normal (P434 1); aviso vai no fim dos passos (a 1ª
+    versão do vídeo do Rafael, P445 1).
     """
     from aiogram.types import FSInputFile
     registro = envio.get("registro") or {}
@@ -1598,26 +1606,39 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None):
         return MANDADO_AO_AMIGO
     await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True,
                          caption="🎬 Vídeo para a Shopee Vídeo: siga os passos da mensagem abaixo.")
-    await bot.send_message(admin_id, envio["passos"], parse_mode="HTML", disable_web_page_preview=True,
+    await bot.send_message(admin_id, envio["passos"] + aviso, parse_mode="HTML", disable_web_page_preview=True,
                            reply_markup=botao_postei(envio["video_id"]))
     registrar(envio["video_id"], "enviado", "", agora, cobrindo=registro.get("cobrindo", False),
               item=registro.get("item", ""), assinatura=registro.get("assinatura", ""),
               em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""))
     if envio.get("no_grupo") and envio.get("passos_do_grupo"):
         try:
-            await _mandar_ao_amigo(bot, envio["no_grupo"], arquivo, envio["passos_do_grupo"])
+            await _mandar_ao_amigo(bot, envio["no_grupo"], arquivo, envio["passos_do_grupo"] + aviso)
         except Exception as e:
             logger.warning(f"⚠️ [Grupo dos Amigos] O vídeo do Rafael não saiu no grupo: {type(e).__name__}")
     return MANDADO_NO_PRIVADO
 
 
-async def entregar_a_segunda_versao(bot, envio, arquivo):
+async def entregar_a_segunda_versao(bot, envio, arquivo, admin_id=None):
     """
     A 2ª versão do pedido do amigo, com a edição do Claude, no grupo, em resposta ao mesmo pedido (P438 1): só o vídeo,
-    porque os passos são os da 1ª. O registro dos mandados não muda (o vídeo já foi como enviado). A tarefa do
+    porque os passos são os da 1ª. A do vídeo do Rafael (P445 1) vai ao privado dele e, no pedido dele no grupo, ao
+    grupo, em resposta ao pedido. O registro dos mandados não muda (o vídeo já foi como enviado). A tarefa do
     espera_do_claude chama.
     """
     from aiogram.types import FSInputFile
+    if envio.get("tipo") == espera.DO_RAFAEL:
+        await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True,
+                             caption=LEGENDA_DA_SEGUNDA_VERSAO_DO_RAFAEL)
+        no_grupo = envio.get("no_grupo")
+        if no_grupo:
+            try:
+                await bot.send_video(no_grupo["grupo"], video=FSInputFile(arquivo), supports_streaming=True,
+                                     caption=LEGENDA_DA_SEGUNDA_VERSAO.format(mencao=no_grupo["mencao"]),
+                                     parse_mode="HTML", reply_parameters=_em_resposta_a(no_grupo.get("responder_a")))
+            except Exception as e:
+                logger.warning(f"⚠️ [Grupo dos Amigos] A 2ª versão do Rafael não saiu no grupo: {type(e).__name__}")
+        return MANDADO_NO_PRIVADO
     amigo = envio["amigo"]
     await bot.send_video(amigo["grupo"], video=FSInputFile(arquivo), supports_streaming=True,
                          caption=LEGENDA_DA_SEGUNDA_VERSAO.format(mencao=amigo["mencao"]), parse_mode="HTML",

@@ -17,13 +17,17 @@ O pedido de um amigo no grupo dos amigos não espera (P438 1): o vídeo vai na h
 aqui como a 2ª versão (SEGUNDA_VERSAO), sem a reserva: com o editado do Claude, ele vai ao grupo, em resposta ao mesmo
 pedido, e o amigo posta o que preferir; sem o Claude a tempo, nada mais vai, porque o amigo já tem o vídeo.
 
+O vídeo do Rafael (o modo assistente e o pedido dele no grupo) espera a edição do Claude por ESPERA_DO_RAFAEL (10 min,
+P445 1): passou disso sem o editado, a edição normal vai na hora, como a 1ª versão, com o aviso de que a do Claude chega
+depois, e o envio fica esperando só a 2ª versão, como o do amigo (_entregar_a_primeira_versao).
+
 Só espera quem pode ser chamado na hora (a chave da chamada da P426 1): sem ela, o Claude não acorda, e o vídeo vai
 com a edição normal, como antes. A bebida alcoólica, com a capa dos avisos (P43), também vai com a edição normal.
 
 Quem usa: o assistente_shopee_video (esperar, pode_esperar) e o bot_mestre (configurar_dependencias, a tarefa de cada
 minuto). Os nomes, os links e os textos ficam só no banco e no disco do servidor; o registro anota só rótulos.
 
-Escolhas do Rafael (P434 1 e P438 1): DECISOES.md, Trabalho com o Claude.
+Escolhas do Rafael (P434 1, P438 1 e P445 1): DECISOES.md, Trabalho com o Claude.
 """
 import asyncio
 import logging
@@ -46,6 +50,9 @@ RESERVA = "normal.mp4"
 EDITADO = "com_o_claude.mp4"
 # O envio que fica mais que isto (a tarefa parada, o caminho do Claude perdido) vai com a edição normal.
 ESPERA_MAXIMA = timedelta(hours=6)
+# A edição do Claude de um vídeo do Rafael espera no máximo isto (P445 1, 21/12/2026: "Eu gostaria de vídeo rápido"):
+# passou, vai a edição normal, e a do Claude chega depois, como a 2ª versão. DECISOES.md, Trabalho com o Claude.
+ESPERA_DO_RAFAEL = timedelta(minutes=10)
 
 # Quem pediu: o Rafael (o privado, com o Postei ✅, e o grupo, no pedido dele lá) ou um amigo do grupo.
 DO_RAFAEL = "rafael"
@@ -63,6 +70,7 @@ NAO_SAIU = "não saiu"
 SEM_ESPERAR = "não esperou"
 COM_A_SEGUNDA_VERSAO = "2ª versão com a edição do Claude"
 SEM_A_SEGUNDA_VERSAO = "sem a 2ª versão"
+COM_A_NORMAL_ANTES = "com a edição normal, a do Claude depois"
 
 bot_instance = None
 ADMIN_ID = None
@@ -190,7 +198,7 @@ async def _entregar_a_segunda_versao(ident, envio, vez, agora=None):
                                      agora=agora)
         return SEM_A_SEGUNDA_VERSAO
     try:
-        await assistente.entregar_a_segunda_versao(bot_instance, envio, arquivo)
+        await assistente.entregar_a_segunda_versao(bot_instance, envio, arquivo, admin_id=ADMIN_ID)
     except Exception as e:
         logger.warning(f"⚠️ [Edição do Claude] A 2ª versão não saiu: {type(e).__name__}")
         registro_processos.registrar(REGISTRO, PROCESSO, NAO_SAIU, type(e).__name__, ok=False, agora=agora)
@@ -204,6 +212,46 @@ async def _entregar_a_segunda_versao(ident, envio, vez, agora=None):
     registro_processos.registrar(REGISTRO, PROCESSO, COM_A_SEGUNDA_VERSAO, envio.get("tipo", ""), ok=True,
                                  agora=agora)
     return COM_A_SEGUNDA_VERSAO
+
+
+def _falhou(ident, envio, erro, agora=None):
+    """O envio que não saiu tenta de novo na volta seguinte e desiste na terceira. Devolve o rótulo."""
+    registro_processos.registrar(REGISTRO, PROCESSO, NAO_SAIU, type(erro).__name__, ok=False, agora=agora)
+    envio["falhas"] = int(envio.get("falhas") or 0) + 1
+    if envio["falhas"] >= 3:
+        _tirar(ident)
+    else:
+        db.atualizar_config(CHAVE, lambda valor: valor.update({ident: envio}) if ident in valor else None)
+    return NAO_SAIU
+
+
+async def _entregar_a_primeira_versao(ident, envio, agora=None):
+    """
+    O vídeo do Rafael cuja edição do Claude passou de ESPERA_DO_RAFAEL (P445 1): a edição normal vai na hora, como a
+    1ª versão, com o aviso de que a do Claude chega depois, e o envio fica esperando só a 2ª versão (SEGUNDA_VERSAO),
+    sem a reserva. Devolve o rótulo do que foi.
+    """
+    import assistente_shopee_video as assistente
+    reserva = os.path.join(_pasta(ident), RESERVA)
+    if not os.path.isfile(reserva):
+        _tirar(ident)
+        registro_processos.registrar(REGISTRO, PROCESSO, NAO_SAIU, "sem a edição normal de reserva", ok=False,
+                                     agora=agora)
+        return NAO_SAIU
+    try:
+        await assistente.entregar_o_envio(bot_instance, ADMIN_ID, envio, reserva, agora=agora,
+                                          aviso=assistente.AVISO_DA_SEGUNDA_VERSAO_DO_RAFAEL)
+    except Exception as e:
+        logger.warning(f"⚠️ [Edição do Claude] A 1ª versão não saiu: {type(e).__name__}")
+        return _falhou(ident, envio, e, agora)
+    envio = dict(envio, falhas=0, **{SEGUNDA_VERSAO: True})
+    db.atualizar_config(CHAVE, lambda valor: valor.update({ident: envio}) if ident in valor else None)
+    try:
+        os.remove(reserva)
+    except OSError:
+        pass
+    registro_processos.registrar(REGISTRO, PROCESSO, COM_A_NORMAL_ANTES, envio.get("tipo", ""), ok=True, agora=agora)
+    return COM_A_NORMAL_ANTES
 
 
 async def _entregar(ident, envio, vez, agora=None):
@@ -242,15 +290,22 @@ async def tarefa(agora=None):
     """
     feitos = {}
     for ident, envio in list(ler().items()):
+        idade = None
         try:
             vez = edicao_claude.vez(ident, agora)
             criado = datetime.fromisoformat(envio.get("criado_em") or "")
             if criado.tzinfo is None:
                 criado = criado.replace(tzinfo=fuso_horario)
-            velho = _agora(agora) - criado >= ESPERA_MAXIMA
+            idade = _agora(agora) - criado
+            velho = idade >= ESPERA_MAXIMA
         except (TypeError, ValueError):
             vez, velho = edicao_claude.PASSOU_DO_PRAZO, True
         if vez == edicao_claude.ESPERANDO and not velho:
+            if (envio.get("tipo") == DO_RAFAEL and not envio.get(SEGUNDA_VERSAO) and idade is not None
+                    and idade >= ESPERA_DO_RAFAEL):
+                # P445 1: a edição do Claude passou de 10 min; vai a normal, e a do Claude chega depois.
+                resultado = await _entregar_a_primeira_versao(ident, envio, agora)
+                feitos[resultado] = feitos.get(resultado, 0) + 1
             continue
         resultado = await _entregar(ident, envio, vez, agora)
         feitos[resultado] = feitos.get(resultado, 0) + 1
