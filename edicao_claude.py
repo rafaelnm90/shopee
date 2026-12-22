@@ -203,6 +203,10 @@ CHAMADA_RECUSADA = "chamada recusada"
 
 _FORA_DO_NOME = re.compile(r"[^0-9A-Za-z_-]+")
 NOME_DO_VIDEO = re.compile(r"[0-9A-Za-z_-]{1,80}")
+# Os vídeos do antes e do depois de uma mudança do Claude (P449 1): vêm no mesmo pacote de volta, com este começo no
+# nome, e ficam até a mensagem da mudança levá-los (mudancas_rafael.PASTA_DOS_VIDEOS); os esquecidos saem sozinhos.
+VIDEO_DA_MUDANCA = re.compile(r"mudanca_[0-9a-z_]{1,60}")
+DIAS_DO_VIDEO_DA_MUDANCA = 3
 
 
 def _agora(agora=None):
@@ -601,6 +605,27 @@ def _conferir_o_video(caminho, tipo=""):
     return ""
 
 
+def _guardar_o_video_da_mudanca(arquivo_zip, item, temporaria, agora=None):
+    """O antes ou o depois de uma mudança do Claude vai à pasta dela. Devolve se ele serviu."""
+    import mudancas_rafael
+    pasta = mudancas_rafael.PASTA_DOS_VIDEOS
+    os.makedirs(pasta, exist_ok=True)
+    corte = (agora or datetime.now(fuso_horario)).timestamp() - DIAS_DO_VIDEO_DA_MUDANCA * 86400
+    for velho in os.listdir(pasta):
+        if os.path.getmtime(os.path.join(pasta, velho)) < corte:
+            os.remove(os.path.join(pasta, velho))
+    nome = os.path.basename(item.filename)
+    if item.file_size > MAXIMO_DO_EDITADO_DO_RAFAEL:
+        return False
+    provisorio = os.path.join(temporaria, nome)
+    with arquivo_zip.open(item) as origem, open(provisorio, "wb") as destino:
+        shutil.copyfileobj(origem, destino)
+    if _conferir_o_video(provisorio, VIDEO_DO_RAFAEL):
+        return False
+    os.replace(provisorio, os.path.join(pasta, nome))
+    return True
+
+
 def _avisos_do_pacote(arquivo_zip):
     """O avisos.json do pacote de volta ({nome: porquê}, P430 1), só com os nomes e textos que servem; {} sem ele."""
     try:
@@ -631,8 +656,9 @@ def receber(texto_cifrado, agora=None):
     O pacote do Claude (cifrado com a chave do servidor): cada <nome>.mp4 de um vídeo que espera, conferido, vai à
     PASTA_DOS_EDITADOS. O que ninguém espera e o que não serve ficam de fora. O avisos.json (P430 1): o aviso de um
     vídeo que voltou editado vai com ele (anotado antes de o editado entrar, para o bot nunca o mandar sem o aviso); o
-    de um vídeo sem o editado é o que o Claude não pôde fazer, e o pedido acaba com o porquê. Devolve {"recebidos",
-    "recusados", "sem_quem_espere", "nao_deu"} (só contagens).
+    de um vídeo sem o editado é o que o Claude não pôde fazer, e o pedido acaba com o porquê. Os mudanca_*.mp4 são o
+    antes e o depois de uma mudança do Claude (P449 1). Devolve {"recebidos", "recusados", "sem_quem_espere", "nao_deu"}
+    (só contagens).
     """
     import registro_privado
     contagem = {"recebidos": 0, "recusados": 0, "sem_quem_espere": 0, "nao_deu": 0}
@@ -655,6 +681,10 @@ def receber(texto_cifrado, agora=None):
             if item.is_dir() or not nome.endswith(".mp4"):
                 continue
             ident = nome[:-4]
+            if VIDEO_DA_MUDANCA.fullmatch(ident):
+                serviu = _guardar_o_video_da_mudanca(arquivo_zip, item, temporaria, agora)
+                contagem["recebidos" if serviu else "recusados"] += 1
+                continue
             if not NOME_DO_VIDEO.fullmatch(ident) or not guardado(ident):
                 contagem["sem_quem_espere"] += 1
                 registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, RECUSADO, SEM_QUEM_ESPERE, ok=False,

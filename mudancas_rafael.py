@@ -12,7 +12,7 @@ O caminho:
   do Actions são públicos), e o avisar.yml (acao=mudanca) a leva ao servidor (receber): ela ganha um número na tabela
   mudancas_rafael e sai na hora no privado;
 - a de imagem leva a foto do antes e do depois lado a lado (até a que cabe no avisar.yml); a de vídeo, os dois vídeos,
-  que um programa do servidor deixou antes na PASTA_DOS_VIDEOS;
+  que o Claude manda antes à PASTA_DOS_VIDEOS pelo pacote dos editados (os mudanca_*.mp4 do edicao_claude.receber);
 - o "volta N", ou qualquer texto em resposta à mensagem da mudança, o bot_mestre anota (responder), confirma a ele e
   chama o Claude na hora (edicao_claude.chamar_o_claude), que lê o texto pelo olhar_canais.yml;
 - desfeita, o Claude marca pelo avisar.yml (acao=desfeita): a mensagem dela diz que voltou, e ele recebe a confirmação.
@@ -49,7 +49,7 @@ TAMANHOS = {"onde": 80, "antes": 900, "depois": 900, "porque": 500, "ver": 160}
 OBRIGATORIAS = ("onde", "antes", "depois", "porque")
 # As entradas do workflow (avisar.yml) levam até 65.535 letras; a foto cifrada tem de caber nelas.
 MAXIMO_CIFRADO = 60_000
-# Os vídeos do antes e do depois, que um programa do servidor deixa antes de a mudança ser mandada.
+# Os vídeos do antes e do depois, que chegam antes da mudança (edicao_claude.receber).
 PASTA_DOS_VIDEOS = os.path.expanduser("~/shopee_video/mudancas")
 # A chamada do Claude pela resposta do Rafael (edicao_claude.yml).
 ACAO_DA_RESPOSTA = "resposta"
