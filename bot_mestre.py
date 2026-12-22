@@ -2895,7 +2895,12 @@ async def _disparar_mensagem(tipo, forcar=False):
 
     # Prompts da IA
     if tipo == "bom_dia":
-        prompt = f"{contexto_afiliado} Crie uma mensagem de bom dia motivadora avisando que os vídeos de hoje estão prontos. Use emojis."
+        if contar_videos_pendentes(chat_destino) > 0:
+            prompt = f"{contexto_afiliado} Crie uma mensagem de bom dia motivadora avisando que os vídeos de hoje estão prontos. Use emojis."
+        else:
+            # Sem vídeo marcado para hoje, o Bom Dia não promete nenhum.
+            prompt = (f"{contexto_afiliado} Crie uma mensagem de bom dia motivadora para quem divulga produtos e vive "
+                      "das próprias vendas. Não diga que há vídeos prontos nem prometa vídeos. Use emojis.")
     elif tipo == "boa_noite":
         prompt = f"{contexto_afiliado} Crie uma mensagem de boa noite. Sugira organizar os links para amanhã. Use emojis."
     elif tipo == "incentivo":

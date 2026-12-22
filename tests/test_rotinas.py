@@ -1,6 +1,7 @@
 """rotinas.py e as rotinas de texto do bot_mestre: só as que o código conhece são agendadas e disparadas."""
 import inspect
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +16,10 @@ def test_toda_rotina_conhecida_tem_texto_no_codigo(bm):
     for tipo in rotinas.ROTINAS_PRINCIPAIS + rotinas.ROTINAS_VIRAIS + rotinas.ROTINAS_PUBLICO:
         assert f'"{tipo}"' in codigo, tipo
     assert rotinas.conhecida("campanha_pub_0_11.11") and not rotinas.conhecida(ANTIGA)
+
+
+async def _sem_espera(*_a, **_k):
+    """No lugar das pausas do código."""
 
 
 def _config(bm, hoje):
@@ -38,6 +43,31 @@ def test_chave_antiga_do_banco_nao_quebra_nem_entra_no_historico(bm, relogio, mo
     assert ANTIGA not in bm.ler_config_rotina()["historico_diario"]["contagem"]
     linhas = bm.registro_processos.contagem("2000-01-01 00:00:00")
     assert any(l[2] == "ignorada (rotina sem texto no código)" and l[4] == 0 for l in linhas)
+
+
+@pytest.mark.parametrize("na_fila", [0, 3])
+def test_o_bom_dia_so_fala_de_videos_prontos_com_video_marcado_para_hoje(bm, relogio, monkeypatch, na_fila):
+    # O Bom Dia do canal principal dizia "os vídeos de hoje estão prontos" também no dia sem nenhum vídeo na fila.
+    relogio("07:10")
+    _config(bm, "2000-01-01")
+    pedidos, enviadas = [], []
+
+    async def gerar(prompt):
+        pedidos.append(prompt)
+        return "Bom dia! ☀️"
+
+    async def enviar(chat, texto, **_k):
+        enviadas.append((chat, texto))
+        return SimpleNamespace(message_id=1)
+    monkeypatch.setattr(bm, "gerar_mensagem_gemini", gerar)
+    monkeypatch.setattr(bm, "contar_videos_pendentes", lambda chat: na_fila if str(chat) == str(bm.GRUPO_ID) else 9)
+    monkeypatch.setattr(bm, "bot", SimpleNamespace(send_message=enviar))
+    monkeypatch.setattr(bm, "registrar_lixeira", lambda *_a: None)
+    monkeypatch.setattr(bm.asyncio, "sleep", _sem_espera)
+    rodar(bm.disparar_mensagem("bom_dia"))
+    assert enviadas == [(bm.GRUPO_ID, "Bom dia! ☀️")]
+    assert ("os vídeos de hoje estão prontos" in pedidos[0]) is (na_fila > 0)
+    assert ("Não diga que há vídeos prontos" in pedidos[0]) is (na_fila == 0)
 
 
 def test_chave_antiga_do_banco_nao_ganha_horario(bm, relogio):
