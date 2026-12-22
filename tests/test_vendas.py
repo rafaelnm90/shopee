@@ -624,6 +624,59 @@ def test_o_caminho_das_compras_so_pede_os_campos_que_a_api_tem(monkeypatch):
     assert rodar(api_shopee.caminho_das_compras(1, 2)) == (None, None)
 
 
+def test_as_vendas_diretas_e_indiretas_por_lugar():
+    # Aula 25:147 (22/12/2026): a venda indireta (de outra loja, que não a do link) paga só 30% da comissão extra do
+    # vendedor. O relatório do Claude diz quantas são e quanto ficou para trás, por lugar do clique.
+    def item(utm, tipo, extra, canal="Social Medias", valor=100, situacao="Completed", **mais):
+        return dict({"utmContent": utm, "attributionType": tipo, "itemSellerCommission": str(extra), "itemId": 7,
+                     "channelType": canal, "actualAmount": valor, "displayItemStatus": situacao}, **mais)
+    direta, indireta = "Ordered in same shop", "Ordered in different shop"
+    texto = vendas.texto_da_atribuicao(["attributionType", "itemId"], [
+        item("viral----", direta, 10), item("viral----", indireta, 3), item("viral----", indireta, 0),
+        item("viral----", indireta, 30, situacao="Cancelled"),
+        item("shopeevideo----", direta, 7, "Shopee Video", itemSellerCommissionRate="0.05"), item("", None, "torto")])
+    assert "Os campos de cada item na API: attributionType, itemId" in texto
+    # 3 pagos são 30% de 10: ficaram 7 para trás. O cancelado não conta.
+    assert "| Viral (Espião) | 3 | 2 | 1 | 0 | R$ 13,00 | R$ 7,00 |" in texto
+    assert "| Shopee Vídeo (link aberto no celular do robô) | 1 | 0 | 1 | 0 | R$ 7,00 | R$ 0,00 |" in texto
+    assert "| 7 | Shopee Video | Ordered in same shop | R$ 7,00 | 7.0 | 0.05 |" in texto
+    assert "A API não respondeu" in vendas.texto_da_atribuicao(None, None)
+    assert "Nenhuma venda pelos vídeos com comissão extra" in vendas.texto_da_atribuicao([], [item("viral----", direta, 1)])
+
+
+def test_os_itens_das_compras_so_pedem_os_campos_que_a_api_tem(monkeypatch):
+    consultas = []
+
+    def lista_de(nome):
+        return {"name": None, "ofType": {"name": None, "ofType": {"name": nome}}}
+
+    async def consultar(consulta):
+        consultas.append(consulta)
+        if '"ConversionReport"' in consulta:
+            return {"__type": {"fields": [{"name": "orders", "type": lista_de("PedidoDaApi")}]}}
+        if '"PedidoDaApi"' in consulta:
+            return {"__type": {"fields": [{"name": "items", "type": lista_de("ItemDaApi")}]}}
+        if '"ItemDaApi"' in consulta:
+            return {"__type": {"fields": [{"name": "itemId", "type": {"name": "Int64"}},
+                                          {"name": "attributionType", "type": {"name": "String"}},
+                                          {"name": "itemName", "type": {"name": "String"}}]}}
+        return {"conversionReport": {"nodes": [
+            {"utmContent": "viral----", "orders": [{"items": [{"itemId": 1}, {"itemId": 2}]}, {"items": None}]},
+            {"utmContent": "", "orders": None}]}}
+    monkeypatch.setattr(api_shopee, "_consultar", consultar)
+    campos, itens = rodar(api_shopee.itens_das_compras(100.7, 200.2))
+    assert campos == ["attributionType", "itemId", "itemName"]
+    assert itens == [{"itemId": 1, "utmContent": "viral----"}, {"itemId": 2, "utmContent": "viral----"}]
+    assert "items { itemId attributionType }" in consultas[-1] and "purchaseTimeStart: 100" in consultas[-1]
+
+    async def calada(consulta):
+        consultas.append(consulta)
+        return None
+    monkeypatch.setattr(api_shopee, "_consultar", calada)
+    assert rodar(api_shopee.itens_das_compras(1, 2)) == ([], None)
+    assert "itemSellerCommissionRate }" in consultas[-1]         # sem a lista dos campos, pede todos
+
+
 def test_a_consulta_do_relatorio_so_vale_sem_erro(monkeypatch):
     monkeypatch.setattr(api_shopee, "_consultar", CONSULTAR)
     monkeypatch.setattr(api_shopee, "SHOPEE_APP_ID", "1")

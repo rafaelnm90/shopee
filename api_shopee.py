@@ -683,6 +683,45 @@ async def caminho_das_compras(inicio, fim):
     return campos, (dados.get("conversionReport") or {}).get("nodes") or []
 
 
+# O que diz se a compra foi do produto ou da loja do link (a venda direta) ou de outra loja (a indireta, que paga só 30% da
+# comissão extra do vendedor: Central de Ajuda do Afiliado, "Conheça o Programa de Comissão Extra").
+CAMPOS_DA_ATRIBUICAO = ("itemId", "attributionType", "channelType", "displayItemStatus", "actualAmount",
+                        "itemTotalCommission", "itemSellerCommission", "itemSellerCommissionRate")
+
+
+async def _campos_do_tipo(nome):
+    """{campo: o nome do tipo dele} de um tipo da API de afiliado, pela lista que ela mesma dá; {} sem a resposta."""
+    dados = await _consultar(f'query {{ __type(name: "{nome}") {{ fields {{ name type {{ name ofType {{ name ofType '
+                             "{ name ofType { name } } } } } } }")
+    campos = {}
+    for campo in ((dados or {}).get("__type") or {}).get("fields") or []:
+        tipo = campo.get("type") or {}
+        while tipo and not tipo.get("name"):        # a lista e o "não nulo" guardam o tipo de verdade por dentro
+            tipo = tipo.get("ofType") or {}
+        campos[str(campo.get("name"))] = str(tipo.get("name") or "")
+    return campos
+
+
+async def itens_das_compras(inicio, fim):
+    """
+    (os campos que a API tem em cada item, os itens comprados de inicio a fim, em segundos, com só os
+    CAMPOS_DA_ATRIBUICAO e a etiqueta da compra em "utmContent"), para o relatório de vendas do Claude: quantas vendas
+    são diretas e quantas indiretas. Itens None quando a API não responde.
+    """
+    da_compra = await _campos_do_tipo("ConversionReport")
+    do_pedido = await _campos_do_tipo(da_compra.get("orders") or "ConversionReportOrder")
+    do_item = await _campos_do_tipo(do_pedido.get("items") or "ConversionReportOrderItem")
+    pedir = [c for c in CAMPOS_DA_ATRIBUICAO if not do_item or c in do_item]
+    dados = await _consultar(f"query {{ conversionReport(purchaseTimeStart: {int(inicio)}, purchaseTimeEnd: {int(fim)}, "
+                             f"limit: 500) {{ nodes {{ utmContent orders {{ items {{ {' '.join(pedir)} }} }} }} }} }}")
+    if dados is None:
+        return sorted(do_item), None
+    itens = [dict(item, utmContent=compra.get("utmContent"))
+             for compra in (dados.get("conversionReport") or {}).get("nodes") or []
+             for pedido in compra.get("orders") or [] for item in pedido.get("items") or []]
+    return sorted(do_item), itens
+
+
 async def nota_e_vendidos(link):
     """
     (a nota, os vendidos) do anúncio a que o link leva, pela API de afiliado: a nota e os vendidos no post do Canal
