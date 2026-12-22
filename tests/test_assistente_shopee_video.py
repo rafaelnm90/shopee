@@ -704,6 +704,8 @@ def test_quando_nenhum_paga_bem_vai_o_que_paga_mais_e_os_passos_dizem():
     a_mais = asv.linha_da_escolha(dict(escolha, pouco=False, nota=0, epoca="Natal", mais_vendido=True, cupom=True))
     assert a_mais.endswith("1.234 vendidos. Também combina com a data que vem aí (Natal) e está entre os mais vendidos da "
                            "semana e dá para usar o cupom do vídeo.\n")
+    assert asv.linha_da_escolha(dict(escolha, pouco=False, campeao=True)).endswith(
+        "nota 4,8. Também já vendeu pelos seus vídeos nesta semana.\n")
     # Sem comparação (o único da fila ou o mais novo por falta de oferta), nenhuma linha.
     assert asv.linha_da_escolha(None) == asv.linha_da_escolha(dict(escolha, entre=1)) == ""
 

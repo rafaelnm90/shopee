@@ -4108,7 +4108,7 @@ def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_p
     assert segundos == [(True, 1, 7, (0, 320, 864, 486))]
     assert info == {"curso": 1, "aula": 7, "gravada_em": "2026-11-23 23:30:00", "fim": "o vídeo parou",
                     "segundos": 1800, "som": -20.0, "brilho": 90, "folhas": 18, "fotos": 52, "fotos_candidatas": 52,
-                    "fotos_repetidas": 7, "recortada": True, "deitada": False, "palavras": 4100, "problema": "",
+                    "fotos_repetidas": 7, "fotos_parecidas": None, "recortada": True, "deitada": False, "palavras": 4100, "problema": "",
                     "todos_os_segundos": 12.5}
     assert json.loads((tmp_path / "aulas" / os.path.basename(pasta) / "aula.json").read_text()) == info
     assert cursos_robo.aulas_guardadas() == ["20261123-233000-c01-a007"]
@@ -4197,6 +4197,43 @@ def test_telas_da_aula_com_o_minuto_a_fala_e_o_texto_de_cada_foto(monkeypatch, t
     texto = (pasta / "telas.txt").read_text()
     assert "[00:00] telas_001.jpg, foto 1\n  fala: bom dia\n  tela: Aula 1 escolha dos produtos\n" in texto
     assert "[01:15] telas_001.jpg, foto 2\n  fala: agora a planilha\n" in texto and texto.count("tela:") == 1
+
+
+def test_na_aula_ao_vivo_fica_uma_foto_a_cada_10_s_e_o_que_aparece_escrito_volta_inteiro(monkeypatch, tmp_path):
+    # A aula 25:304 (22/12/2026), 1h48 com o rosto da professora se mexendo, deu 3.058 fotos e levou 2 h para ser lida.
+    from PIL import Image, ImageDraw
+    pasta, fotos, textos = str(tmp_path), [], {}
+
+    def foto(segundo, fundo, x=0, texto=""):
+        nome = f"tela_{segundo:06d}.jpg"
+        imagem = Image.new("RGB", (320, 180), fundo)
+        ImageDraw.Draw(imagem).ellipse((90 + x, 30, 190 + x, 170), fill=(180, 140, 120))
+        imagem.save(os.path.join(pasta, nome))
+        fotos.append((segundo, nome))
+        textos[nome] = texto
+    for segundo in range(0, 40, 2):                                             # a professora, mexendo a cabeça
+        foto(segundo, (90, 90, 90), x=segundo % 9)
+    for segundo in range(40, 60, 2):                                            # o slide que ganha uma linha de cada vez
+        foto(segundo, (250, 250, 250), texto="passo um " + " ".join(f"linha{n}" for n in range(segundo - 40)))
+    foto(60, (10, 10, 10), texto="passo um")                                    # outra pessoa
+    foto(63, (12, 10, 10), x=4, texto="passo um")
+    foto(64, (12, 10, 10), x=8, texto="passo um")
+    lidas = []
+
+    def ler(caminho):
+        lidas.append(os.path.basename(caminho))
+        return textos[lidas[-1]]
+    ficam, lidos = cursos_robo.fotos_com_novidade(fotos, pasta, ler)
+    # Do slide, todas: também as linhas de depois da última olhada, que só a foto de antes da troca mostra.
+    assert [s for s, _nome in ficam] == [0, 10, 20, 30, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 64]
+    assert sorted(lidas) == sorted(nome for _s, nome in ficam) and lidos[44] == textos["tela_000044.jpg"]
+    # As que ficam de fora saem do disco, e o telas.txt diz quantas foram.
+    monkeypatch.setattr(cursos_robo.videos, "fotos_da_tela", lambda *a, **k: list(fotos))
+    numeros = {}
+    folhas, quantas = cursos_robo.telas_para_o_claude("aula.mkv", pasta, None, [], ler=ler, numeros=numeros)
+    assert quantas == len(ficam) and numeros["parecidas"] == len(fotos) - quantas > 10
+    assert not [nome for nome in os.listdir(pasta) if nome.startswith("tela_")]
+    assert f"{numeros['parecidas']} foto(s) da mesma cena" in open(os.path.join(pasta, "telas.txt")).read()
 
 
 def test_telas_da_aula_com_os_segundos_das_fotos_que_passaram_da_trava(monkeypatch, tmp_path):
@@ -8227,6 +8264,51 @@ def test_o_ajudante_nao_le_duas_vezes_a_gravacao_que_nao_saiu_da_pasta(bm, monke
     assert cursos_robo.ler_as_gravacoes(guardar=lambda *a: (None, {}), relogio=lambda: next(relogio)) == 0
 
 
+def test_o_ajudante_recomeca_com_o_codigo_novo_entre_uma_leitura_e_outra(bm, monkeypatch, tmp_path):
+    # 22/12/2026: com a fila sempre cheia, o ajudante seguia por horas com o código de antes do deploy.
+    brutas, modulo = tmp_path / "brutas", tmp_path / "modulo.py"
+    brutas.mkdir()
+    modulo.write_text("antes")
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(brutas))
+    monkeypatch.setattr(cursos_robo, "_codigo_carregado", lambda: {str(modulo)})
+    _lista_no_mapa(4)
+    _gravacao_esperando(brutas, "20261124-010000.mkv", 1)
+    _gravacao_esperando(brutas, "20261124-012000.mkv", 2)
+    lidas, recomecos = [], []
+
+    def ler(caminho, posicao, numero, fim, guardar=None):
+        lidas.append(numero)
+        os.remove(caminho)
+        os.remove(caminho + ".json")
+        os.utime(modulo, (1, 1))                    # o deploy troca o código no meio da leitura
+    monkeypatch.setattr(cursos_robo, "ler_a_gravacao", ler)
+    monkeypatch.setattr(cursos_robo.os, "execv", lambda programa, argumentos: recomecos.append(argumentos[-1]))
+    assert cursos_robo.main(["ajudante"]) == 0
+    assert (lidas, recomecos) == ([1], ["ajudante"])
+    # Sem gravação esperando, ele só acaba: a vez liga outro na aula seguinte.
+    assert cursos_robo.main(["ajudante"]) == 0
+    assert (lidas, recomecos) == ([1, 2], ["ajudante"])
+
+
+def test_o_leitor_das_aulas_recomeca_pelo_workflow(bm, monkeypatch, tmp_path, capsys):
+    brutas, comandos = tmp_path / "brutas", []
+    brutas.mkdir()
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(brutas))
+
+    def rodar(argumentos):
+        comandos.append(argumentos)
+        return 3 if "is-active" in argumentos else 0            # parado: o systemctl diz que não está ativo
+    monkeypatch.setattr(cursos_robo, "_rodar", rodar)
+    assert cursos_robo.main(["aulas", "ajudante"]) == 0
+    assert capsys.readouterr().out == "Leitor das aulas: sem gravação esperando\n" and len(comandos) == 1
+    _gravacao_esperando(brutas, "20261124-010000.mkv", 1)
+    assert cursos_robo.main(["aulas", "ajudante"]) == 0
+    assert capsys.readouterr().out == "Leitor das aulas: recomeçou\n"
+    assert comandos[1][-2:] == ["stop", cursos_robo.UNIDADE_DO_AJUDANTE] and comandos[-1][-1] == "ajudante"
+    monkeypatch.setattr(cursos_robo, "_rodar", lambda argumentos: 1)
+    assert cursos_robo.main(["aulas", "ajudante"]) == 1
+
+
 def test_o_ajudante_liga_numa_unidade_propria_so_com_gravacao_esperando(bm, monkeypatch, tmp_path):
     brutas = tmp_path / "brutas"
     brutas.mkdir()
@@ -8312,7 +8394,7 @@ def test_a_vez_que_cai_fica_no_registro_com_o_tipo_e_o_lugar_do_erro(bm, monkeyp
     monkeypatch.setattr(cursos_robo, "noite", cai)
     with pytest.raises(KeyError):
         cursos_robo.main(["noite"])
-    monkeypatch.setattr(cursos_robo, "ler_as_gravacoes", cai)
+    monkeypatch.setattr(cursos_robo, "ler_as_gravacoes", lambda codigo=None: cai())
     with pytest.raises(KeyError):
         cursos_robo.main(["ajudante"])
     import db
