@@ -153,7 +153,7 @@ def test_o_garimpo_posta_com_o_nome_curto_a_prova_e_o_preco_de_entrada(bm, monke
     # O nome vai limpo à IA; o do anúncio inteiro só serve à busca.
     assert "este nome: Organizador Porta Joias\n" in vistos["pedido"]
     assert vistos["legenda"] == ("Porta Joias Organizador", 30.0, 40, "⭐ 4,9 · 1,5 mil vendidos", "https://shopee.com.br/x",
-                                 "💍 Cada joia no seu lugar", True)
+                                 "💍 Cada joia no seu lugar", True, "")
 
 
 @pytest.mark.parametrize("resposta, topicos, etiqueta", [

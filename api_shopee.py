@@ -544,6 +544,7 @@ async def _pedir_ofertas(payload, app_id, app_secret, negada_levanta, com_a_prox
             if tentativa > 1:
                 _registrar_nova_tentativa(tentativa)
             lista = dados.get("data", {}).get("productOfferV2", {})
+            _anotar_os_precos(lista.get("nodes"))
             return devolver(lista.get("nodes", []), bool((lista.get("pageInfo") or {}).get("hasNextPage")))
         except BuscaNegada:
             raise
@@ -551,6 +552,16 @@ async def _pedir_ofertas(payload, app_id, app_secret, negada_levanta, com_a_prox
             logger.error(f"❌ [API Shopee] Erro crítico na prospecção de ofertas: {e}")
             return devolver(_sem_ofertas(negada_levanta, type(e).__name__))
     return devolver(_sem_ofertas(negada_levanta, "sem resposta"))
+
+
+def _anotar_os_precos(ofertas):
+    """O preço de hoje de cada produto da busca, para um post só dizer "o menor preço em N dias" quando for verdade."""
+    try:
+        # Importado aqui, como o registro: as ferramentas que só testam as chaves não precisam do banco.
+        import precos_vistos
+        precos_vistos.anotar(ofertas)
+    except Exception as e:
+        logger.error(f"❌ [API Shopee] Não guardou os preços da busca: {type(e).__name__}")
 
 
 def _registrar_nova_tentativa(tentativa):
