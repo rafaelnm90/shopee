@@ -50,6 +50,7 @@ from api_gemini import (gerar_texto_gemini, analisar_video_gemini, MODELOS_CASCA
                         sem_credito)
 import api_shopee
 import vendas
+import videos
 from api_shopee import converter_link_shopee, buscar_ofertas_shopee, testar_chaves_afiliado, ORIGEM_SEM_CONVERSAO
 import links_shopee  # achar links da Shopee do mesmo jeito em todos os robôs
 import legendas  # legenda dos posts e pedido de nome e hashtags à IA, iguais em todos os robôs
@@ -1282,7 +1283,8 @@ async def executar_postagem_fila(item_id):
                     falha_irreversivel = True
                 else:
                     arquivo = FSInputFile(caminho_video)
-                    msg = await bot.send_video(chat_id=GRUPO_ID, video=arquivo, caption=legenda, parse_mode="HTML")
+                    msg = await bot.send_video(chat_id=GRUPO_ID, video=arquivo, caption=legenda, parse_mode="HTML",
+                                               **await videos.para_o_telegram(caminho_video))
                     novo_file_id = msg.video.file_id
                     sucesso = True
                     registrar_ultimo_post(GRUPO_ID, "video")  # para a intercalação de vídeo e texto (ver registrar_ultimo_post)
@@ -4627,7 +4629,8 @@ async def motor_parceiros_step():
             try:
                 enviada = await bot.send_video(
                     chat_id=chat_destino, video=FSInputFile(caminho), caption=legenda,
-                    parse_mode="HTML", message_thread_id=int(thread) if thread else None
+                    parse_mode="HTML", message_thread_id=int(thread) if thread else None,
+                    **await videos.para_o_telegram(caminho)
                 )
                 logger.info(f"✅ [Parceiro {p.get('nome')}] Vídeo publicado em {chat_destino}.")
                 marcar_parceiro_postado(item["id_unico"], caminho, getattr(enviada, "message_id", None),
@@ -5939,7 +5942,8 @@ async def motor_repost_publico_step():
                             video=FSInputFile(caminho),
                             caption=legenda_final,
                             parse_mode="HTML",
-                            message_thread_id=int(topico_destino) if topico_destino else None
+                            message_thread_id=int(topico_destino) if topico_destino else None,
+                            **await videos.para_o_telegram(caminho)
                         )
                         logger.info(f"✅ [Motor Público] Vídeo '{nome_produto}' publicado no Grupo Público.")
 
@@ -15902,7 +15906,8 @@ async def processar_publicacao_imediata(message: types.Message, state: FSMContex
                     raise Exception("O ficheiro físico validado é uma imagem e não um vídeo.")
                     
                 arquivo = FSInputFile(caminho_video)
-                msg = await bot.send_video(chat_id=GRUPO_ID, video=arquivo, caption=legenda_disparo, parse_mode="HTML")
+                msg = await bot.send_video(chat_id=GRUPO_ID, video=arquivo, caption=legenda_disparo, parse_mode="HTML",
+                                           **await videos.para_o_telegram(caminho_video))
                 novo_file_id = msg.video.file_id
                 sucesso_upload = True
                 try: os.remove(caminho_video)
@@ -16237,7 +16242,8 @@ async def processar_fila_espiao(forcar=False):
             if caminho_video.lower().endswith(('.jpg', '.jpeg', '.png', '.webp', '.gif')):
                 raise Exception("O ficheiro retido é uma imagem.")
             arquivo = FSInputFile(caminho_video)
-            msg_enviada = await bot.send_video(chat_id=canal_destino, video=arquivo, caption=legenda_postagem, parse_mode="HTML")
+            msg_enviada = await bot.send_video(chat_id=canal_destino, video=arquivo, caption=legenda_postagem,
+                                               parse_mode="HTML", **await videos.para_o_telegram(caminho_video))
             
             # Guarda o ID da mensagem no destino e a legenda publicada (com o nome da IA)
             item_pendente["msg_postada_id"] = msg_enviada.message_id

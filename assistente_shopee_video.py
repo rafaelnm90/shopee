@@ -1493,7 +1493,8 @@ async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pa
     if ULTIMA_RECUSA:
         # Escolha do Rafael (P29): cada vídeo recusado pelo Google chega no privado na hora.
         await bot.send_video(admin_id, video=FSInputFile(video["arquivo"]), supports_streaming=True,
-                             caption=texto_da_recusa(ULTIMA_RECUSA, video["nome"])[:1000])
+                             caption=texto_da_recusa(ULTIMA_RECUSA, video["nome"])[:1000],
+                             **await videos.para_o_telegram(video["arquivo"]))
     if not textos or not textos["titulo"]:
         registrar(video["id"], "erro", "a IA não respondeu", agora, amigo=dono)
         return SEM_TEXTO_DA_IA
@@ -1605,7 +1606,8 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
                   amigo=registro.get("amigo", ""), assinatura=registro.get("assinatura", ""))
         return MANDADO_AO_AMIGO
     await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True,
-                         caption="🎬 Vídeo para a Shopee Vídeo: siga os passos da mensagem abaixo.")
+                         caption="🎬 Vídeo para a Shopee Vídeo: siga os passos da mensagem abaixo.",
+                         **await videos.para_o_telegram(arquivo))
     await bot.send_message(admin_id, envio["passos"] + aviso, parse_mode="HTML", disable_web_page_preview=True,
                            reply_markup=botao_postei(envio["video_id"]))
     registrar(envio["video_id"], "enviado", "", agora, cobrindo=registro.get("cobrindo", False),
@@ -1629,20 +1631,22 @@ async def entregar_a_segunda_versao(bot, envio, arquivo, admin_id=None):
     from aiogram.types import FSInputFile
     if envio.get("tipo") == espera.DO_RAFAEL:
         await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True,
-                             caption=LEGENDA_DA_SEGUNDA_VERSAO_DO_RAFAEL)
+                             caption=LEGENDA_DA_SEGUNDA_VERSAO_DO_RAFAEL, **await videos.para_o_telegram(arquivo))
         no_grupo = envio.get("no_grupo")
         if no_grupo:
             try:
                 await bot.send_video(no_grupo["grupo"], video=FSInputFile(arquivo), supports_streaming=True,
                                      caption=LEGENDA_DA_SEGUNDA_VERSAO.format(mencao=no_grupo["mencao"]),
-                                     parse_mode="HTML", reply_parameters=_em_resposta_a(no_grupo.get("responder_a")))
+                                     parse_mode="HTML", reply_parameters=_em_resposta_a(no_grupo.get("responder_a")),
+                                     **await videos.para_o_telegram(arquivo))
             except Exception as e:
                 logger.warning(f"⚠️ [Grupo dos Amigos] A 2ª versão do Rafael não saiu no grupo: {type(e).__name__}")
         return MANDADO_NO_PRIVADO
     amigo = envio["amigo"]
     await bot.send_video(amigo["grupo"], video=FSInputFile(arquivo), supports_streaming=True,
                          caption=LEGENDA_DA_SEGUNDA_VERSAO.format(mencao=amigo["mencao"]), parse_mode="HTML",
-                         reply_parameters=_em_resposta_a(amigo.get("responder_a")))
+                         reply_parameters=_em_resposta_a(amigo.get("responder_a")),
+                         **await videos.para_o_telegram(arquivo))
     return MANDADO_AO_AMIGO
 
 
@@ -1730,6 +1734,7 @@ async def _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=False):
                + (AVISO_DA_SEGUNDA_VERSAO if segunda_versao else ""))
     enviado = await bot.send_video(amigo["grupo"], video=FSInputFile(arquivo), supports_streaming=True,
                                    caption=legenda, parse_mode="HTML",
-                                   reply_parameters=_em_resposta_a(amigo.get("responder_a")))
+                                   reply_parameters=_em_resposta_a(amigo.get("responder_a")),
+                                   **await videos.para_o_telegram(arquivo))
     await bot.send_message(amigo["grupo"], passos, parse_mode="HTML", disable_web_page_preview=True,
                            reply_parameters=_em_resposta_a(getattr(enviado, "message_id", None)))

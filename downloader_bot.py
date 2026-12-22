@@ -1494,7 +1494,8 @@ async def receber_link(message: types.Message):
             enviado = await message.answer_video(
                 video=FSInputFile(caminho),
                 caption=legenda,
-                parse_mode="HTML"
+                parse_mode="HTML",
+                **await videos.para_o_telegram(caminho)
             )
             # Guarda o id para quem pedir o mesmo link depois
             if enviado and enviado.video:

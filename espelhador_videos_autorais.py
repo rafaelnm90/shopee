@@ -52,7 +52,7 @@ import api_shopee
 from api_shopee import converter_link_shopee
 from links_shopee import extrair_link_shopee, codigo_do_link_curto, chave_produto
 import legendas
-from videos import verificar_e_otimizar_video
+from videos import para_o_telethon, verificar_e_otimizar_video
 from motor_filas import calcular_horarios_distribuicao, faixa_de_config, sortear_teto_do_dia
 import blacklist_captura  # de quem este robô nunca captura
 import repetidos_publico  # vídeo que já foi ao Grupo Público não vai de novo
@@ -1284,7 +1284,8 @@ async def interceptar_e_espelhar(event):
                         file=caminho_video,
                         caption=legenda_final,
                         parse_mode='html',
-                        **kwargs_envio
+                        **kwargs_envio,
+                        **await para_o_telethon(caminho_video)
                     )
                 except Exception as e:
                     registrar_atividade_captura(False, f"{type(e).__name__}: {e}")
@@ -1736,7 +1737,8 @@ async def processar_fila_autorais_loop():
                                     file=caminho_arquivo,
                                     caption=legenda,
                                     parse_mode='md',
-                                    **kwargs_retorno
+                                    **kwargs_retorno,
+                                    **await para_o_telethon(caminho_arquivo)
                                 )
                                 registrar_envio_repost(conta_rep)
                                 encerrar_item = True

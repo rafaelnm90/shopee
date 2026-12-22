@@ -54,7 +54,7 @@ import api_shopee
 from api_shopee import converter_link_shopee
 from links_shopee import extrair_link_shopee
 import legendas
-from videos import verificar_e_otimizar_video, calcular_hash_video
+from videos import calcular_hash_video, para_o_telethon, verificar_e_otimizar_video
 import fila_espelhador
 import rotas_espelhador
 import rotas_sem_permissao  # a rota sem permissão no destino pausa depois de 7 dias (P384 1)
@@ -821,7 +821,9 @@ async def processar_fila_espelhador_loop():
                                         # Sobe o arquivo re-encodado; supports_streaming faz o post sair
                                         # como vídeo reproduzível, não como documento.
                                         logger.info("⬆️ [Espelhador] Enviando o vídeo re-encodado para 720p.")
-                                        msg_enviada = await client.send_message(entidade_destino, texto, file=caminho_disparo, parse_mode="html", supports_streaming=True)
+                                        msg_enviada = await client.send_message(
+                                            entidade_destino, texto, file=caminho_disparo, parse_mode="html",
+                                            supports_streaming=True, **await para_o_telethon(caminho_disparo))
 
                                         # O re-encode gera um arquivo com hash diferente do registrado na
                                         # captura. Registrar o hash publicado no destino deixa o anti-loop

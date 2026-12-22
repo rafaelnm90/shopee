@@ -13,7 +13,8 @@ sem som nenhum (mudo) ganha uma música da Shopee na hora de postar (assistente_
 As partes de um vídeo, uma depois da outra (juntar), são o vídeo de IA de 16 s
 (flow_shopee_video, P246 1). A assinatura da imagem (assinatura_do_video, mesmo_video) reconhece o
 mesmo vídeo também noutro arquivo, recomprimido ou baixado de novo: o robô e o modo assistente da
-Shopee Vídeo nunca usam o mesmo vídeo duas vezes (P307).
+Shopee Vídeo nunca usam o mesmo vídeo duas vezes (P307). O que o Telegram precisa saber do vídeo grande
+para o mostrar com a capa, do tamanho certo e com a duração (para_o_telegram, para_o_telethon).
 
 Um lugar só para que um ajuste no tratamento valha para todos os canais
 (DECISOES.md, Código e manutenção).
@@ -557,6 +558,74 @@ def duracao(caminho, timeout=30):
         return max(0.0, float(saida or 0))
     except (OSError, ValueError, subprocess.SubprocessError):
         return 0.0
+
+
+# O Telegram só mede e tira a capa do vídeo de até 10 MB: o maior, mandado sem as medidas, aparece quadrado, com 0
+# segundo e sem capa (o clone de 21/12, 10:38). O arquivo um pouco abaixo disso já leva as dele.
+GRANDE_PARA_O_TELEGRAM = 9 * 1024 * 1024
+LADO_DA_CAPA_DO_ENVIO = 320
+# O quadro da capa: logo depois do começo, porque o primeiro pode ser preto.
+SEGUNDO_DA_CAPA_DO_ENVIO = 0.5
+
+
+def capa_do_envio(caminho, timeout=30):
+    """O quadro do começo que vira a capa do vídeo no Telegram, em JPEG de até 320 px de lado; b"" sem dar para tirar."""
+    lado = LADO_DA_CAPA_DO_ENVIO
+    for segundo in (SEGUNDO_DA_CAPA_DO_ENVIO, 0):
+        try:
+            imagem = subprocess.run(
+                ["ffmpeg", "-v", "error", "-ss", str(segundo), "-i", caminho, "-frames:v", "1", "-vf",
+                 f"scale={lado}:{lado}:force_original_aspect_ratio=decrease", "-q:v", "5",
+                 "-f", "image2pipe", "-c:v", "mjpeg", "-"], capture_output=True, timeout=timeout).stdout
+        except (OSError, subprocess.SubprocessError):
+            return b""
+        if imagem:
+            return imagem
+    return b""
+
+
+def medidas_do_envio(caminho):
+    """
+    O que o Telegram não descobre sozinho no vídeo grande: {"width", "height", "duration", "capa"}, só com o que deu para
+    ler. {} no vídeo que ele mesmo mede (até GRANDE_PARA_O_TELEGRAM) e no arquivo que não abre.
+    """
+    try:
+        if os.path.getsize(caminho) <= GRANDE_PARA_O_TELEGRAM:
+            return {}
+    except OSError:
+        return {}
+    medidas = {}
+    largura, altura = medidas_na_tela(caminho)
+    if largura and altura:
+        medidas.update(width=largura, height=altura)
+    segundos = round(duracao(caminho))
+    if segundos:
+        medidas["duration"] = segundos
+    capa = capa_do_envio(caminho)
+    if capa:
+        medidas["capa"] = capa
+    return medidas
+
+
+async def para_o_telegram(caminho):
+    """Os parâmetros a mais do send_video (aiogram) para o arquivo aparecer direito: send_video(..., **para_o_telegram)."""
+    medidas = await asyncio.to_thread(medidas_do_envio, caminho)
+    capa = medidas.pop("capa", b"")
+    if capa:
+        from aiogram.types import BufferedInputFile
+        medidas["thumbnail"] = BufferedInputFile(capa, "capa.jpg")
+    return medidas
+
+
+async def para_o_telethon(caminho):
+    """O mesmo do para_o_telegram para o send_file e o send_message das contas (Telethon)."""
+    medidas = await asyncio.to_thread(medidas_do_envio, caminho)
+    parametros = {"thumb": medidas["capa"]} if medidas.get("capa") else {}
+    if medidas.get("width") and medidas.get("duration"):
+        from telethon.tl.types import DocumentAttributeVideo
+        parametros["attributes"] = [DocumentAttributeVideo(
+            duration=medidas["duration"], w=medidas["width"], h=medidas["height"], supports_streaming=True)]
+    return parametros
 
 
 # O movimento é medido em quadros pequenos, em tons de cinza: basta para ver se a imagem

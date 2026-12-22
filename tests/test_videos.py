@@ -1,4 +1,5 @@
 """videos: medir a resolução, subir para 720p e a assinatura do arquivo do mesmo jeito em todos os robôs."""
+import ast
 import asyncio
 import glob
 import os
@@ -774,3 +775,88 @@ def test_amostras_da_tela_recortadas_no_video(tmp_path):
     amostras = list(videos.amostras_da_tela(str(video), (10, 21, 101, 60)))
     assert [segundo for segundo, _imagem in amostras] == list(range(0, 7, videos.FOTO_A_CADA))
     assert {imagem.size for _segundo, imagem in amostras} == {(100, 60)}
+
+
+# --- O vídeo grande no Telegram (o clone de 21/12/2026, 10:38) ---
+
+def _grande(monkeypatch, tmp_path, bytes_a_mais=1):
+    monkeypatch.setattr(videos, "GRANDE_PARA_O_TELEGRAM", 10)
+    video = tmp_path / "grande.mp4"
+    video.write_bytes(b"v" * (10 + bytes_a_mais))
+    monkeypatch.setattr(videos, "medidas_na_tela", lambda caminho: (1080, 1920))
+    monkeypatch.setattr(videos, "duracao", lambda caminho: 14.6)
+    monkeypatch.setattr(videos, "capa_do_envio", lambda caminho: b"jpeg")
+    return str(video)
+
+
+def test_video_grande_vai_com_as_medidas_e_a_capa(monkeypatch, tmp_path):
+    # Acima de 10 MB o Telegram não mede o arquivo: sem as medidas, ele sai quadrado, com 0 segundo e sem capa.
+    video = _grande(monkeypatch, tmp_path)
+    medidas = rodar(videos.para_o_telegram(video))
+    capa = medidas.pop("thumbnail")
+    assert medidas == {"width": 1080, "height": 1920, "duration": 15}
+    assert (capa.data, capa.filename) == (b"jpeg", "capa.jpg")
+    da_conta = rodar(videos.para_o_telethon(video))
+    atributo, = da_conta["attributes"]
+    assert (atributo.w, atributo.h, atributo.duration, atributo.supports_streaming) == (1080, 1920, 15, True)
+    assert da_conta["thumb"] == b"jpeg"
+
+
+def test_video_que_o_telegram_mede_sozinho_vai_como_sempre(monkeypatch, tmp_path):
+    video = _grande(monkeypatch, tmp_path, bytes_a_mais=0)
+    assert rodar(videos.para_o_telegram(video)) == rodar(videos.para_o_telethon(video)) == {}
+    assert rodar(videos.para_o_telegram(str(tmp_path / "nao_existe.mp4"))) == {}
+
+
+def test_video_grande_que_nao_da_para_ler_vai_sem_as_medidas(monkeypatch, tmp_path):
+    video = _grande(monkeypatch, tmp_path)
+    monkeypatch.setattr(videos, "medidas_na_tela", lambda caminho: (0, 0))
+    monkeypatch.setattr(videos, "duracao", lambda caminho: 0.0)
+    monkeypatch.setattr(videos, "capa_do_envio", lambda caminho: b"")
+    assert rodar(videos.para_o_telegram(video)) == rodar(videos.para_o_telethon(video)) == {}
+
+
+def test_capa_do_envio_e_um_jpeg_pequeno(tmp_path):
+    import io
+    import shutil
+    import subprocess
+
+    from PIL import Image
+    assert videos.capa_do_envio(str(tmp_path / "nao_existe.mp4")) == b""
+    if not shutil.which("ffmpeg"):
+        return
+    for segundos in ("2", "0.2"):                          # o vídeo mais curto que o meio segundo da capa também
+        video = tmp_path / f"v{segundos}.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc=duration={segundos}:size=720x1280:rate=10",
+                        str(video)], check=True)
+        capa = videos.capa_do_envio(str(video))
+        with Image.open(io.BytesIO(capa)) as imagem:
+            assert (imagem.format, imagem.size) == ("JPEG", (180, 320))
+        assert len(capa) < 200 * 1024                      # o teto do Telegram para a capa
+
+
+# O vídeo que já está no Telegram vai pelo id dele, sem arquivo para medir.
+IDS_DO_TELEGRAM = {"video_id", "file_id_guardado"}
+MANDAM_VIDEO = {"send_video": "para_o_telegram", "answer_video": "para_o_telegram", "send_file": "para_o_telethon"}
+
+
+def _envios_de_video():
+    for caminho in sorted(glob.glob(os.path.join(PASTA, "*.py"))):
+        with open(caminho, encoding="utf-8") as arquivo:
+            arvore = ast.parse(arquivo.read())
+        for no in ast.walk(arvore):
+            if isinstance(no, ast.Call) and getattr(no.func, "attr", "") in MANDAM_VIDEO:
+                yield os.path.basename(caminho), no
+
+
+def test_todo_envio_de_video_do_disco_leva_as_medidas():
+    faltam, conferidos = [], 0
+    for nome, no in _envios_de_video():
+        video = next((chave.value for chave in no.keywords if chave.arg in ("video", "file")), None)
+        if isinstance(video, ast.Name) and video.id in IDS_DO_TELEGRAM:
+            continue
+        conferidos += 1
+        if not any(chave.arg is None and MANDAM_VIDEO[no.func.attr] in ast.unparse(chave.value) for chave in no.keywords):
+            faltam.append(f"{nome}:{no.lineno}")
+    assert not faltam, f"mande com **await videos.para_o_telegram(caminho): {faltam}"
+    assert conferidos >= 18

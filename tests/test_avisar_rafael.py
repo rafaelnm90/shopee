@@ -4,6 +4,7 @@ import json
 import urllib.parse
 
 import avisar_rafael
+import videos
 
 
 def test_admin_id_vem_do_bot_mestre(bm):
@@ -132,6 +133,15 @@ def test_video_vai_para_o_admin_pelo_bot_e_o_grande_demais_nao(bm, monkeypatch, 
     assert pedido.full_url.endswith("/sendVideo") and b"ftypmp42 video" in pedido.data
     assert b'name="video"; filename="video.mp4"' in pedido.data
     assert b'name="caption"\r\n\r\nRecusado pelo Google\r\n' in pedido.data
+
+    # O arquivo que o Telegram não mede sozinho leva as medidas e a capa (o clone de 21/12, 10:38).
+    monkeypatch.setattr(videos, "medidas_do_envio",
+                        lambda caminho: {"width": 1080, "height": 1920, "duration": 15, "capa": b"capa em jpeg"})
+    assert avisar_rafael.mandar_video(str(video), "grande") is True
+    corpo = pedidos.pop().data
+    for nome, valor in (("width", b"1080"), ("height", b"1920"), ("duration", b"15"), ("caption", b"grande")):
+        assert b'name="' + nome.encode() + b'"\r\n\r\n' + valor + b"\r\n" in corpo
+    assert b'name="thumbnail"; filename="capa.jpg"' in corpo and b"capa em jpeg" in corpo
 
     monkeypatch.setattr(avisar_rafael, "LIMITE_DO_VIDEO", 5)
     assert avisar_rafael.mandar_video(str(video), "grande") is False and len(pedidos) == 1

@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 import uuid
@@ -166,7 +167,17 @@ def mandar_video(caminho, legenda=""):
     """Manda um vídeo no privado do Rafael pelo Bot API. Devolve True se o Telegram aceitou (False se grande demais)."""
     if os.path.getsize(caminho) > LIMITE_DO_VIDEO:
         return False
-    return _mandar_arquivo("sendVideo", "video", caminho, "video.mp4", "video/mp4", legenda)
+    import videos
+    medidas = videos.medidas_do_envio(caminho)
+    capa = medidas.pop("capa", b"")
+    campos = {"caption": legenda[:1000], **{nome: str(valor) for nome, valor in medidas.items()}}
+    arquivos = [("video", "video.mp4", "video/mp4", caminho)]
+    with tempfile.TemporaryDirectory() as pasta:
+        if capa:
+            arquivos.append(("thumbnail", "capa.jpg", "image/jpeg", os.path.join(pasta, "capa.jpg")))
+            with open(arquivos[-1][3], "wb") as arquivo:
+                arquivo.write(capa)
+        return _enviar_com_arquivos("sendVideo", campos, arquivos)
 
 
 # O Telegram junta de 2 a 10 fotos num álbum.
