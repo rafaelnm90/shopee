@@ -224,6 +224,19 @@ def test_o_amigo_nao_recebe_o_video_do_campeao(tmp_path):
     assert [v["id"] for v in asv._proximos_videos("viral", para_outro=True)] == ["viral:1"]
 
 
+def test_um_erro_nos_campeoes_nao_segura_a_fila(tmp_path, monkeypatch):
+    novo = tmp_path / "temp_clone_1.mp4"
+    novo.write_bytes(b"x")
+    db.salvar_config("fila_clonagem", {"fila": [{"id": "1", "caminho_video": str(novo), "link_original": "https://s.shopee.com.br/a",
+                                                 "data_captura": "2026-12-23 15:00:00", "chat_origem": "-1002"}]})
+    _guardado("campeao_1")
+
+    def cai(_desde):
+        raise RuntimeError("banco")
+    monkeypatch.setattr(asv, "itens_mandados", cai)
+    assert [v["id"] for v in asv._proximos_videos("viral")] == ["viral:1"]
+
+
 def test_a_mensagem_diz_quanto_o_campeao_ja_vendeu():
     escolha = {"entre": 5, "valor": 4.0, "vendas": 9000, "nota": 4.8, "campeao": True, "ja_vendeu": 305}
     assert "Também já vendeu 305 unidades pelos seus vídeos." in asv.linha_da_escolha(escolha)

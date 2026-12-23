@@ -168,12 +168,20 @@ def na_frente(agora=None):
     """
     Os vídeos que vão na frente da fila da escolha: um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, sem o
     produto que ainda não volta (P307 e P323 1) nem o de que o Rafael recebeu um vídeo há menos de ESPERA_DO_PRODUTO: o vídeo
-    escolhido antes da hora seria descartado de vez.
+    escolhido antes da hora seria descartado de vez. Um erro aqui nunca segura a fila: ela segue sem os campeões.
     """
+    try:
+        return _na_frente(agora)
+    except Exception as erro:
+        logger.warning(f"⚠️ [Campeões] A fila segue sem eles: {type(erro).__name__}")
+        return []
+
+
+def _na_frente(agora):
+    import assistente_shopee_video as assistente    # ele importa este módulo
     disponiveis = por_usar()
     if not disponiveis:
         return []
-    import assistente_shopee_video as assistente
     esperam = (assistente.itens_mandados(((agora or _agora()) - ESPERA_DO_PRODUTO).strftime(FORMATO))
                | set(assistente.produtos_ja_postados(agora)))
     de_cada = {}
