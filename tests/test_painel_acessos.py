@@ -45,12 +45,14 @@ def test_painel_vazio_mostra_os_sites_e_o_que_falta_cadastrar(bm, Msg, Est):
     assert "https://login.tailscale.com/" in texto and "Sign in with Google" in texto
     assert "a da sua conta Google" in texto
     assert "https://cloud.oracle.com/" in texto and "Nome da conta na nuvem" in texto
-    assert "Onde está a senha" in texto and texto.count("não cadastrad") == 8
+    assert "Onde está a senha" in texto and texto.count("não cadastrad") == 9
+    assert f"não cadastrada (toque em {ac.CHAVE_DO_BAIXADOR})" in texto
     assert "Curso que o robô grava" in texto and texto.count("mande ao Claude na conversa") == 3
     assert "Cursos guardados para depois" in texto and f"nenhum ainda (toque em {ac.ADICIONAR_CURSO})" in texto
     assert rodar(est.get_state()) == ac.AcessosFluxo.menu.state
     teclado = _textos(ac.teclado_painel())
     assert "Editar Tailscale ✏️" in teclado and "Editar Oracle ✏️" in teclado and ac.EDITAR_BACKUP in teclado
+    assert ac.CHAVE_DO_BAIXADOR in teclado
     assert ac.ADICIONAR_CURSO in teclado and ac.EDITAR_CURSO in teclado and ac.REMOVER_CURSO in teclado
 
 

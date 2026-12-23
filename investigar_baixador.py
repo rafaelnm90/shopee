@@ -18,6 +18,7 @@ APIs da própria Shopee, que são públicos.
     python3 investigar_baixador.py curto:CODIGO  # o link curto br.shp.ee/CODIGO, como o membro cola
     python3 investigar_baixador.py ultimo        # o último vídeo da Shopee Vídeo pedido ao Baixador
     python3 investigar_baixador.py apify         # a chave e o crédito da Apify, e o último vídeo por ela
+    python3 investigar_baixador.py apify --resumo   # o mesmo, numa linha de JSON, para o bot (servico_apify)
 
 O "ultimo" é o da conferência semanal do Claude: o link fica no banco do servidor
 (chave baixador_shopee_video) e nunca é impresso.
@@ -30,9 +31,11 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import urllib.parse
 
 import downloader_bot as dl
+import servico_apify
 import videos
 
 URL_DO_VIDEO = "https://sv.shopee.com.br/share-video/{id}"
@@ -57,6 +60,8 @@ CAMINHO_DA_API_DO_VIDEO = "/api/v2/timeline/single"
 # (baseURL): os endereços da Shopee que aparecem nos scripts são os candidatos.
 HOST_DA_SHOPEE = re.compile(r"https?://((?:[a-z0-9-]+\.)*shopee\.com\.br)\b")
 MAXIMO_HOSTS = 8
+# A Apify leva uns segundos para somar o custo do download no crédito usado do mês.
+ESPERA_DO_CREDITO_S = 10
 # Caminho de API dentro de um script: "/api/..." ou "https://.../api/...", com letras,
 # números, _, -, / e . (sem consulta).
 CAMINHO_DE_API = re.compile(r"""["'`]((?:https?://[a-z0-9.-]+)?/api/[A-Za-z0-9_./-]{2,120})["'`]""")
@@ -325,37 +330,53 @@ async def investigar_apify():
     """
     O caminho da Apify (o serviço de fora que o Baixador usa quando a Shopee bloqueia):
     se a chave está no servidor, o crédito do mês e, com o último vídeo pedido, o
-    download de verdade por ela. Só estados e números.
+    download de verdade por ela. Só estados e números. Devolve o resumo para o bot.
     """
     print("== A Apify")
+    resumo = {"baixou": False, "motivo": ""}
     if not dl.chave_apify():
-        print("chave: não está no servidor (rodar o chave_apify.yml depois de cadastrar o segredo APIFY_TOKEN)")
-        return
+        print("chave: não está no servidor (o Rafael a manda pelo bot: Acessos do Servidor → Chave do Baixador)")
+        return {**resumo, "motivo": "sem a chave"}
     print("chave: está no servidor")
-    uso = await dl.uso_da_apify()
-    print(f"crédito do mês: US$ {uso[0]:.2f} usados de US$ {uso[1]:.2f}" if uso else "crédito do mês: a Apify não respondeu")
     link = (dl.db.ler_config(dl.CHAVE_CONFERENCIA, {}) or {}).get("ultimo_link")
+    antes = await servico_apify.uso_da_apify()
+    print(f"crédito do mês: US$ {antes[0]:.4f} usados de US$ {antes[1]:.2f}" if antes
+          else "crédito do mês: a Apify não respondeu")
+    if antes:
+        resumo.update(usado=antes[0], limite=antes[1])
     if not link:
         print("nenhum vídeo da Shopee Vídeo pedido ao Baixador ainda: o download pela Apify fica para o primeiro")
-        return
+        return {**resumo, "motivo": "nenhum vídeo pedido ainda"}
     pasta = tempfile.mkdtemp()
+    comeco = time.monotonic()
     try:
         caminho, motivo = await dl.baixar_pela_apify(link, pasta)
+        segundos = round(time.monotonic() - comeco)
         if motivo:
-            print(f"download pela Apify: não deu ({motivo})")
-        else:
-            largura, altura = await videos.dimensoes(caminho, timeout=30)
-            marca = os.path.exists(os.path.join(pasta, "COM_MARCA"))
-            print(f"download pela Apify: {os.path.getsize(caminho) / 1e6:.2f} MB, {largura}x{altura}, "
-                  f"{'versão com marca' if marca else 'versão sem marca'}")
+            print(f"download pela Apify: não deu ({motivo}, {segundos} s)")
+            return {**resumo, "motivo": motivo, "segundos": segundos}
+        largura, altura = await videos.dimensoes(caminho, timeout=30)
+        marca = os.path.exists(os.path.join(pasta, "COM_MARCA"))
+        megas = os.path.getsize(caminho) / 1e6
+        print(f"download pela Apify: {megas:.2f} MB, {largura}x{altura}, {segundos} s, "
+              f"{'versão com marca' if marca else 'versão sem marca'}")
+        # A Apify soma o que cada vídeo custou logo depois do download.
+        await asyncio.sleep(ESPERA_DO_CREDITO_S)
+        depois = await servico_apify.uso_da_apify()
+        if depois and antes:
+            print(f"crédito do mês depois: US$ {depois[0]:.4f} (este vídeo: US$ {depois[0] - antes[0]:.4f})")
+            resumo.update(usado=depois[0], limite=depois[1])
+        return {**resumo, "baixou": True, "mb": round(megas, 1), "segundos": segundos}
     finally:
         shutil.rmtree(pasta, ignore_errors=True)
 
 
 def main(argumentos):
-    if argumentos == ["apify"]:
+    if argumentos in (["apify"], ["apify", "--resumo"]):
         logging.getLogger(dl.logger.name).setLevel(logging.CRITICAL + 1)
-        asyncio.run(investigar_apify())
+        resumo = asyncio.run(investigar_apify())
+        if "--resumo" in argumentos:
+            print(json.dumps(resumo))
         return 0
     if len(argumentos) != 1 or not re.fullmatch(r"(curto:)?[A-Za-z0-9_\-=%]+", argumentos[0]):
         print(__doc__)

@@ -19,6 +19,10 @@ copiar e senha escondida):
   pôr na gravação, cada um com o nome, o link, o login (e-mail ou usuário) e a senha,
   pelos botões Adicionar, Editar e Remover Curso ou pelo Claude. O curso de cima continua
   o que o robô grava agora; quando ele acabar, o próximo da lista passa para o lugar dele.
+- Chave do Baixador 🔑 (P452 3, 22/12/2026): a chave da conta grátis da Apify, o serviço que
+  baixa os vídeos da Shopee Vídeo para o Baixador enquanto a Shopee bloqueia o servidor. A
+  tela ensina a criar a conta e a chave; a que ele manda é conferida, guardada (servico_apify)
+  e testada na hora com o último vídeo pedido ao Baixador.
 Os dados são do Rafael e vêm pelo próprio bot (botões Editar) ou, cifrados com a
 chave do servidor, pelo Claude (avisar.yml, acao=acesso: `guardar`), na chave
 "acessos_servidor" das configurações: o repositório é público, então nada disso
@@ -26,6 +30,7 @@ fica no código. A mensagem em que ele manda a senha é apagada da conversa logo
 depois de guardada, e nenhum dado vai para o log.
 Decisão do Rafael: DECISOES.md, Monitor, deploy e servidor.
 """
+import asyncio
 import html
 import json
 import logging
@@ -41,6 +46,10 @@ from aiogram.types import KeyboardButton
 from teclados import montar_teclado
 
 import db
+import edicao_claude
+import mudancas_rafael
+import registro_processos
+import servico_apify
 
 logger = logging.getLogger("Acessos")
 
@@ -73,6 +82,9 @@ LIMITE_DO_NOME_DO_CURSO = 60
 MAXIMO_DE_CURSOS = 20
 # O curso ainda não tem botão Editar: o Rafael manda o acesso ao Claude, que guarda pelo guardar.
 SEM_O_CURSO = "<i>não cadastrado (mande ao Claude na conversa)</i>"
+CHAVE_DO_BAIXADOR = "Chave do Baixador 🔑"
+TIRAR_A_CHAVE_DO_BAIXADOR = "Tirar a Chave do Baixador 🗑️"
+PROCESSO_DA_CHAVE = "Baixador: chave da Apify"
 # Tratado no bot_mestre, junto do botão Opções do Servidor ⚙️, dono daquele teclado.
 VOLTAR = "Voltar às Opções do Servidor 🔙"
 
@@ -93,6 +105,7 @@ class AcessosFluxo(StatesGroup):
     aguardando_oracle_email = State()
     aguardando_oracle_senha = State()
     aguardando_backup_onde = State()
+    aguardando_chave_do_baixador = State()
     aguardando_curso_escolha = State()
     aguardando_curso_remocao = State()
     aguardando_curso_nome = State()
@@ -180,6 +193,7 @@ def teclado_painel():
     return montar_teclado([
         [KeyboardButton(text="Editar Tailscale ✏️"), KeyboardButton(text="Editar Oracle ✏️")],
         [KeyboardButton(text=EDITAR_BACKUP)],
+        [KeyboardButton(text=CHAVE_DO_BAIXADOR)],
         [KeyboardButton(text=ADICIONAR_CURSO)],
         [KeyboardButton(text=EDITAR_CURSO), KeyboardButton(text=REMOVER_CURSO)],
         [KeyboardButton(text=VOLTAR)],
@@ -235,6 +249,8 @@ def texto_painel(acessos, cursos=None):
         f"🔑 <b>Senha:</b> {senha_oracle}\n\n"
         "💾 <b>Cópia do backup (a que chega aqui todo dia):</b>\n"
         f"🔑 <b>Onde está a senha:</b> {onde_backup}\n\n"
+        "📥 <b>Baixador (a conta grátis da Apify, que baixa os vídeos da Shopee Vídeo):</b>\n"
+        f"🔑 <b>Chave:</b> {situacao_da_chave_do_baixador()}\n\n"
         "🎓 <b>Curso que o robô grava (aulas para o Claude estudar):</b>\n"
         f"🔗 <b>Link:</b> {link_do_curso}\n"
         f"👤 <b>Login:</b> {login_do_curso}\n"
@@ -243,6 +259,18 @@ def texto_painel(acessos, cursos=None):
         f"{lista}\n\n"
         "<i>(Toque na senha para revelá-la ou nos logins para copiar)</i>"
     )
+
+
+def situacao_da_chave_do_baixador():
+    """A linha da chave da Apify no painel e na tela dela: quando foi guardada, nunca a chave."""
+    quando = servico_apify.guardada_em()
+    if quando:
+        dia, hora = quando.split(" ")
+        ano, mes, data = dia.split("-")
+        return f"guardada em {data}/{mes} às {hora}"
+    if servico_apify.chave_apify():
+        return "guardada no servidor"
+    return f"<i>não cadastrada (toque em {CHAVE_DO_BAIXADOR})</i>"
 
 
 async def mostrar_painel(message: types.Message, state: FSMContext):
@@ -298,6 +326,35 @@ async def pedir_backup(message: types.Message, state: FSMContext):
         "para você achar a senha mesmo com o servidor fora do ar.</i>",
         parse_mode="HTML", reply_markup=teclado_pergunta(bool(onde_esta_a_senha())))
     await state.set_state(AcessosFluxo.aguardando_backup_onde)
+
+
+@router.message(F.text == CHAVE_DO_BAIXADOR, StateFilter("*"))
+async def pedir_chave_do_baixador(message: types.Message, state: FSMContext):
+    if not _admin(message): return
+    await state.clear()
+    tem_chave = bool(servico_apify.guardada_em())
+    tirar = (f"🗑️ <b>{TIRAR_A_CHAVE_DO_BAIXADOR}</b>: tira a chave, e o Baixador volta a só ensinar a salvar o vídeo "
+             "pelo aplicativo da Shopee.\n" if tem_chave else "")
+    await message.answer(
+        f"🔑 <b>Chave do Baixador:</b> {situacao_da_chave_do_baixador()}\n\n"
+        "A Shopee não deixa o servidor baixar os vídeos da Shopee Vídeo. A Apify, um serviço de fora, baixa por ele na "
+        "conta grátis: US$ 5 de crédito por mês, sem cartão, e cada mil vídeos custam a partir de US$ 1,20.\n\n"
+        "<b>Como criar a chave (uma vez só)</b>\n"
+        f"1. Abra {servico_apify.CRIAR_A_CONTA} e crie a conta grátis (pode ser com o Google). Se o site pedir um "
+        "cartão, pare: não precisa.\n"
+        f"2. Já dentro da conta, abra {servico_apify.CRIAR_A_CHAVE}\n"
+        "3. Em <b>Personal API tokens</b>, toque em <b>Create a new token</b>.\n"
+        "4. Dê um nome, como robo. No prazo (Expiration), troque os 90 dias pela opção sem vencimento (No "
+        "expiration). Não marque a opção de limitar as permissões.\n"
+        "5. Copie a chave logo que ela aparecer, porque o site só a mostra uma vez, e mande aqui.\n\n"
+        "Eu confiro a chave, guardo, apago a sua mensagem e testo na hora com um vídeo de verdade.\n\n"
+        "<b>O que cada botão faz</b>\n"
+        f"{tirar}"
+        "❌ <b>Cancelar ❌</b>: volta sem mudar nada.",
+        parse_mode="HTML", disable_web_page_preview=True,
+        reply_markup=montar_teclado(([[KeyboardButton(text=TIRAR_A_CHAVE_DO_BAIXADOR)]] if tem_chave else [])
+                                    + [[KeyboardButton(text="Cancelar ❌")]]))
+    await state.set_state(AcessosFluxo.aguardando_chave_do_baixador)
 
 
 def teclado_dos_cursos(cursos):
@@ -438,6 +495,77 @@ async def salvar_backup(message: types.Message, state: FSMContext):
         logger.info("✅ Acessos: onde está a senha da cópia do backup atualizado.")
         await message.answer("✅ Guardei onde está a senha da cópia do backup.")
     await mostrar_painel(message, state)
+
+
+# O que dizer da chave que não foi guardada, por situação (servico_apify.conferir_a_chave).
+CHAVE_NAO_GUARDADA = {
+    servico_apify.RECUSADA: ("⚠️ A Apify recusou essa chave. Confira se copiou a chave inteira ou crie outra, e mande "
+                             "de novo."),
+    servico_apify.SEM_PERMISSAO: ("⚠️ Essa chave foi criada com as permissões limitadas e não serve para baixar. Crie "
+                                  "outra sem marcar essa opção, e mande de novo."),
+    servico_apify.SEM_RESPOSTA: ("⚠️ A Apify não respondeu agora, e não guardei a chave. Mande de novo em alguns "
+                                 "minutos."),
+}
+
+
+def _dolares(valor):
+    return f"US$ {valor:.2f}".replace(".", ",")
+
+
+def texto_do_teste(resumo):
+    """O resultado do teste com o último vídeo pedido ao Baixador, para o Rafael."""
+    credito = (f" Crédito do mês: {_dolares(resumo['usado'])} usados de {_dolares(resumo['limite'])}."
+               if resumo.get("limite") else "")
+    if resumo.get("baixou"):
+        megas = str(resumo.get("mb", "")).replace(".", ",")
+        return (f"✅ Funcionou: o último vídeo pedido ao Baixador veio pela Apify em {resumo.get('segundos', '?')} s "
+                f"({megas} MB).{credito}\n\nO Baixador já entrega os vídeos da Shopee Vídeo, e o painel do tópico dele "
+                "muda sozinho em uns 4 minutos.")
+    if resumo.get("motivo") == "nenhum vídeo pedido ainda":
+        return (f"✅ A chave vale.{credito} Ninguém pediu um vídeo da Shopee Vídeo ainda, então o 1º pedido é o teste.")
+    motivo = html.escape(resumo.get("motivo") or "o teste não terminou")
+    return (f"⚠️ A chave vale e está guardada, mas o vídeo do teste não veio ({motivo}).{credito} O Claude já foi "
+            "chamado para ver a causa.")
+
+
+@router.message(AcessosFluxo.aguardando_chave_do_baixador)
+async def salvar_chave_do_baixador(message: types.Message, state: FSMContext):
+    if not _admin(message): return
+    texto = (message.text or "").strip()
+    if texto == TIRAR_A_CHAVE_DO_BAIXADOR:
+        servico_apify.tirar_a_chave()
+        registro_processos.registrar("bot_mestre", PROCESSO_DA_CHAVE, "tirada")
+        await message.answer("🗑️ Chave tirada. O Baixador volta a ensinar a salvar o vídeo pelo aplicativo da Shopee.")
+        await mostrar_painel(message, state)
+        return
+    chave = servico_apify.chave_no_texto(texto)
+    if not chave:
+        await message.answer("⚠️ Isso não parece a chave da Apify: ela é um texto só, que começa com "
+                             "<code>apify_api_</code>. Mande de novo ou toque em Cancelar.", parse_mode="HTML")
+        return
+    try:
+        await message.delete()
+        apagada = "Apaguei a sua mensagem com a chave."
+    except Exception as e:
+        logger.warning(f"⚠️ Acessos: não consegui apagar a mensagem da chave ({type(e).__name__}).")
+        apagada = "⚠️ Não consegui apagar a sua mensagem com a chave: apague-a você, por favor."
+    situacao = await servico_apify.conferir_a_chave(chave)
+    if situacao != servico_apify.VALE:
+        registro_processos.registrar("bot_mestre", PROCESSO_DA_CHAVE, "não guardada", situacao, ok=False)
+        await message.answer(f"{CHAVE_NAO_GUARDADA[situacao]} {apagada}")
+        return
+    servico_apify.guardar_a_chave(chave)
+    logger.info("✅ Acessos: chave da Apify guardada.")
+    await message.answer(f"✅ Chave guardada. {apagada} Estou testando com o último vídeo pedido ao Baixador: leva até "
+                         "uns 3 minutos, e o resultado chega aqui.")
+    await mostrar_painel(message, state)
+    resumo = await servico_apify.testar_com_um_video()
+    registro_processos.registrar("bot_mestre", PROCESSO_DA_CHAVE, "guardada e testada" if resumo.get("baixou")
+                                 else "guardada, sem o vídeo do teste", resumo.get("motivo") or "",
+                                 ok=bool(resumo.get("baixou")))
+    await message.answer(texto_do_teste(resumo))
+    # O Claude segue daqui: o anúncio da volta do Baixador e os convites ou, sem o vídeo, a causa (P452 3).
+    await asyncio.to_thread(edicao_claude.chamar_o_claude, mudancas_rafael.ACAO_DA_RESPOSTA)
 
 
 def _curso_escolhido(dados):

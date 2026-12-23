@@ -1,5 +1,6 @@
 """downloader_bot: vídeo da Shopee Vídeo que a Shopee não deixa baixar explica e ensina a salvar pelo app; a conferência semanal do bloqueio."""
 
+import asyncio
 from datetime import datetime
 
 import aiohttp
@@ -185,3 +186,26 @@ def test_quando_o_bloqueio_muda_o_painel_desce_com_o_texto_certo(monkeypatch):
     monkeypatch.setattr(avisar_rafael, "mandar_texto", lambda texto: avisos.append(texto))
     rodar(dl.avisar_mudanca_shopee("liberado"))
     assert descidas == [1] and avisos == [dl.AVISO_DA_MUDANCA["liberado"]]
+
+
+def test_o_painel_muda_sozinho_com_a_chave_que_chega_pelo_bot(monkeypatch):
+    # A chave da Apify é guardada pelo bot_mestre, em outro processo: o Baixador percebe pela conferência do painel.
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    monkeypatch.delenv("APIFY_TOKEN", raising=False)
+    dl.db.salvar_config(dl.CHAVE_CONFERENCIA, {"situacao": "bloqueado"})
+    descidas, voltas = [], []
+    monkeypatch.setattr(dl, "agendar_painel", lambda: descidas.append(len(voltas)))
+
+    async def dormir(segundos):
+        voltas.append(segundos)
+        if len(voltas) == 3:
+            import servico_apify
+            servico_apify.guardar_a_chave("chave-nova")
+        if len(voltas) == 5:
+            raise asyncio.CancelledError
+    monkeypatch.setattr(dl.asyncio, "sleep", dormir)
+    monkeypatch.setattr(dl, "_painel_no_ar", dl.texto_do_painel())
+    with pytest.raises(asyncio.CancelledError):
+        rodar(dl.painel_certo_loop())
+    # Nas duas primeiras voltas, o painel está certo; com a chave, ele desce com o texto novo.
+    assert descidas == [3, 4] and voltas[0] == dl.CONFERIR_O_PAINEL_SEG

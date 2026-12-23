@@ -117,6 +117,28 @@ def test_sem_credito_avisa_uma_vez_e_espera_um_dia(apify, tmp_path):
     assert len(Apify.pedidos) == 2 and apify == [dl.AVISO_SEM_CREDITO]
 
 
+def test_a_chave_recusada_avisa_e_se_repete_ate_vir_outra(apify, tmp_path):
+    # Venceu ou foi apagada na conta: o Rafael recebe onde criar outra, de 3 em 3 dias, até a nova chegar.
+    Apify.status = 401
+    assert rodar(dl.baixar_pela_apify(VIDEO, str(tmp_path), AGORA)) == (None, "a Apify recusou a chave")
+    assert apify == [dl.AVISO_DA_CHAVE] and "Chave do Baixador 🔑" in dl.AVISO_DA_CHAVE
+    assert rodar(dl.baixar_pela_apify(VIDEO, str(tmp_path), AGORA + timedelta(hours=5)))[1] == "a Apify recusou a chave"
+    assert len(Apify.pedidos) == 1
+    dl.db.atualizar_config(dl.CHAVE_CONFERENCIA, lambda estado: estado.update(situacao="bloqueado"))
+    assert not dl.shopee_video_entrega(AGORA + timedelta(hours=5))
+    rodar(dl.baixar_pela_apify(VIDEO, str(tmp_path), AGORA + timedelta(days=1, minutes=1)))
+    assert len(Apify.pedidos) == 2 and len(apify) == 1
+    rodar(dl.baixar_pela_apify(VIDEO, str(tmp_path), AGORA + timedelta(days=3, minutes=1)))
+    assert len(apify) == 2
+    # A chave nova vale na hora, sem esperar o dia da recusa da de antes.
+    import servico_apify
+    servico_apify.guardar_a_chave("chave-nova")
+    Apify.status, Apify.itens = 201, [{"noWatermarkUrl": SEM_MARCA}]
+    assert dl.shopee_video_entrega(AGORA + timedelta(days=3, minutes=2))
+    caminho, motivo = rodar(dl.baixar_pela_apify(VIDEO, str(tmp_path), AGORA + timedelta(days=3, minutes=2)))
+    assert motivo is None and Apify.pedidos[-1][2]["Authorization"] == "Bearer chave-nova"
+
+
 def test_a_apify_entra_so_quando_a_shopee_bloqueia(monkeypatch, tmp_path):
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
     pedidos = []
