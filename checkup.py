@@ -804,6 +804,18 @@ def linha_do_tempo_da_rotina(canal, tipo, agora=None):
             if detalhe == tipo]
 
 
+def marcados_da_rotina(tipo, agora=None):
+    """
+    Os horários da rotina na grade de hoje, em ordem ("HH:MM"): a que passou com o bot reiniciando ganha um novo
+    (bot_mestre.horario_da_rotina). Com os inícios do bot, mostra se a que saiu a menos se perdeu num reinício.
+    """
+    grade = db.ler_config("rotinas_horarios_do_dia", {}) or {}
+    if grade.get("data") != _agora(agora).strftime("%Y-%m-%d"):
+        return []
+    return sorted(str(horario)[11:16] for ident, horario in (grade.get("horarios") or {}).items()
+                  if re.fullmatch(rf"job_rotina_{re.escape(tipo)}_\d+", ident))
+
+
 def divulgacao_do_dia(agora=None):
     """
     Os envios da divulgação nas últimas 24 h, pelo registro dos processos (o grupo vai
@@ -3113,7 +3125,8 @@ def main():
         print(f"{'✅' if feito >= minimo else '⚠️'} {robo}: {processo}: {feito} de {esperado}")
 
     print("\n== Rotinas de texto de hoje (por canal)")
-    rotinas_hoje = rotinas_do_dia(agora, ler_inicios_de_hoje("bot_mestre_bot"))
+    inicios_do_bot = ler_inicios_de_hoje("bot_mestre_bot")
+    rotinas_hoje = rotinas_do_dia(agora, inicios_do_bot)
     for canal, r in rotinas_hoje.items():
         menor = "—" if r["menor"] is None else f"{r['menor']} min"
         print(f"{canal}{' (pausado)' if r['pausado'] else ''}: enviadas {r['enviadas']} | menor intervalo {menor} | "
@@ -3127,6 +3140,9 @@ def main():
         for tipo, feitas, esperado, sentido in r["fora_do_previsto"]:
             passos = ", ".join(f"{hora} {resultado}" for hora, resultado in r["linha_do_tempo"].get(tipo, []))
             print(f"   {tipo} ({feitas} de {esperado}, {sentido}): {passos or 'nada no registro hoje'}")
+            if sentido == "a menos":
+                print(f"      marcada na grade de hoje: {', '.join(marcados_da_rotina(tipo, agora)) or '?'} | o bot ligou às: "
+                      f"{', '.join(_hhmm(minuto) for minuto in inicios_do_bot) or 'não ligou de novo'}")
         for tipo, feitas, esperado, hora in r["adiadas"]:
             print(f"   {tipo} ({feitas} de {esperado}): adiada às {hora}, ainda vai tentar de novo")
         for tipo, hora in r["ontem_sem_sair"]:
