@@ -2905,25 +2905,7 @@ async def _disparar_mensagem(tipo, forcar=False):
             fim_da_espera_pelo_video(tipo)
             return
 
-    hora_exata_disparo = agora_tz.strftime("%H:%M")
-    
-    if tipo == "bom_dia":
-        dados_rotina["ultimo_bom_dia"] = hoje_str
-        dados_rotina["hora_ultimo_bom_dia"] = hora_exata_disparo
-    elif tipo == "boa_noite":
-        dados_rotina["ultimo_boa_noite"] = hoje_str
-        dados_rotina["hora_ultimo_boa_noite"] = hora_exata_disparo
-        
-    if dados_rotina.get("historico_diario", {}).get("data") != hoje_str:
-        dados_rotina["historico_diario"] = {"data": hoje_str, "contagem": {}}
-    
-    historico_tipo = dados_rotina["historico_diario"]["contagem"].get(tipo, [])
-    if isinstance(historico_tipo, int):
-        historico_tipo = [] 
-        
-    historico_tipo.append(hora_exata_disparo)
-    dados_rotina["historico_diario"]["contagem"][tipo] = historico_tipo
-    salvar_config_rotina(dados_rotina)
+    anotar_o_disparo(tipo, agora_tz)
     fim_da_espera_pelo_video(tipo)
     if em_seguida:
         registro_processos.registrar("bot_mestre", processo_rotina, em_seguida, tipo, ok=None)
@@ -3145,6 +3127,26 @@ def ler_config_rotina():
 
 def salvar_config_rotina(dados):
     db.salvar_config("config_rotina", dados)
+
+
+def anotar_o_disparo(tipo, agora):
+    """
+    A rotina que sai agora no histórico do dia, gravada por cima da configuração de agora, e não da cópia que o disparo leu:
+    entre ler e gravar, a isca espera a conversão do link, e a rotina de outro canal que saiu nesse meio perdia a marca dela.
+    Sem a marca, o bot ligando de novo a mandava outra vez (Grupo Público, 23/12/2026, 11:17 e 11:30).
+    """
+    hoje, hora = agora.strftime("%Y-%m-%d"), agora.strftime("%H:%M")
+
+    def alterar(dados):
+        if tipo in ("bom_dia", "boa_noite"):
+            dados[f"ultimo_{tipo}"], dados[f"hora_ultimo_{tipo}"] = hoje, hora
+        historico = dados.get("historico_diario") or {}
+        if historico.get("data") != hoje:
+            historico = {"data": hoje, "contagem": {}}
+        horas = historico["contagem"].get(tipo)
+        historico["contagem"][tipo] = (horas if isinstance(horas, list) else []) + [hora]
+        dados["historico_diario"] = historico
+    db.atualizar_config("config_rotina", alterar)
 
 
 def link_da_isca(tipo):
