@@ -57,6 +57,7 @@ cd ~/shopee && python3 validar_deploy.py
 | Vídeos Prontos para Afiliados \| Acervo (o Canal Afiliados) | `-1003909405581` | Canal Principal — vídeos editados |
 | Vídeos Virais para Afiliados \| Acervo Viral (o Viral) | `-1003932482573` | Destino do Espião — volume 24h |
 | Grupo Público | `-1003892378604` | Comunidade: submissões e downloader; a propaganda dos outros sai na hora |
+| Central de Achadinhos VIP | `-1004460669033` | Ofertas para quem compra: Achadinhos, Ofertas do Dia e o Buscador de produtos |
 | Vídeos Autorais Afiliados | `-1004454448955` | Reserva intermediária |
 
 ---

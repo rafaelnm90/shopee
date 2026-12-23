@@ -39,7 +39,7 @@ TEXTO_DA_ISCA = "Cupons do dia na Shopee 🎟️ Pegue os seus antes de comprar"
 PARA_UM_AMIGO = {
     "link_grupo": "Um canal de graça com vídeos de produtos da Shopee, para postar com o seu link de afiliado:",
     "link_grupo_viral": "Um canal de graça com vídeos virais da Shopee, cada um com o link do produto:",
-    "link_grupo_publico": "Um grupo de graça para afiliados da Shopee, com baixador de vídeos e buscador de produtos:"}
+    "link_grupo_publico": "Um grupo de graça para afiliados da Shopee, com baixador de vídeos e lugar para postar os seus:"}
 CUPONS_PARA_UM_AMIGO = "Os cupons do dia na Shopee 🎟️ É só tocar e pegar os seus:"
 ETIQUETA_DO_AMIGO = "amigo"
 # A segunda chance (P357 2 e P358 1): o post da isca de cupons do canal ganha a linha do produto do pedido de

@@ -9,7 +9,7 @@ import apresentacao_canais as ap
 import db
 from conftest import rodar
 
-LUGARES = {"canal": -100111, "viral": -100222, "publico": -100333}
+LUGARES = {"canal": -100111, "viral": -100222, "publico": -100333, "central": -100444}
 DELE = "👇 Link de Convite para esse grupo: https://t.me/canal_de_teste"
 
 
@@ -71,7 +71,7 @@ def test_poe_o_texto_uma_vez_e_guarda_o_de_antes():
     # O bot que liga de novo (cada deploy) não mexe mais nele, nem no que o Rafael escreveu por cima.
     bot.no_ar[LUGARES["viral"]] = "Escrito pelo Rafael"
     assert rodar(ap.aplicar(bot, LUGARES)) == {}
-    assert bot.no_ar[LUGARES["viral"]] == "Escrito pelo Rafael" and len(bot.postas) == 3
+    assert bot.no_ar[LUGARES["viral"]] == "Escrito pelo Rafael" and len(bot.postas) == len(LUGARES)
 
 
 def test_o_texto_seguinte_respeita_o_que_o_rafael_mudou_a_mao(monkeypatch):
@@ -90,7 +90,7 @@ def test_o_texto_seguinte_respeita_o_que_o_rafael_mudou_a_mao(monkeypatch):
 
 def test_o_recusado_tenta_de_novo_e_nao_segura_os_outros():
     bot = _Bot(recusados={LUGARES["canal"]})
-    assert rodar(ap.aplicar(bot, LUGARES)) == {"canal": ap.RECUSADA, "viral": ap.POSTA, "publico": ap.POSTA}
+    assert rodar(ap.aplicar(bot, LUGARES)) == {"canal": ap.RECUSADA, "viral": ap.POSTA, "publico": ap.POSTA, "central": ap.POSTA}
     assert "canal" not in db.ler_config(ap.CHAVE, {}) and (ap.RECUSADA, "canal", 0) in _anotado()
     bot.recusados.clear()
     assert rodar(ap.aplicar(bot, LUGARES)) == {"canal": ap.POSTA}
@@ -107,7 +107,7 @@ def test_o_bot_poe_nos_tres_lugares_ao_ligar(bm, monkeypatch, grupo, esperado):
         pedidos.append(lugares)
     monkeypatch.setattr(ap, "aplicar", aplicar)
     rodar(bm.por_a_apresentacao_dos_canais())
-    assert pedidos == [{"canal": bm.GRUPO_ID, "viral": bm.GRUPO_VIRAL_ID, "publico": esperado}]
+    assert pedidos == [{"canal": bm.GRUPO_ID, "viral": bm.GRUPO_VIRAL_ID, "central": bm.BUSCA_GRUPO_ID, "publico": esperado}]
 
 
 @pytest.mark.parametrize("lugar", sorted(ap.NOMES))
@@ -121,7 +121,8 @@ def test_o_nome_novo_entra_uma_vez_guarda_o_de_antes_e_respeita_o_do_rafael():
     bot = _Bot()
     estados = rodar(ap.aplicar(bot, LUGARES))
     assert {item for item in estados if item.endswith(":nome")} == {"canal:nome", "viral:nome"}
-    assert bot.nomes == {LUGARES["canal"]: ap.NOMES["canal"], LUGARES["viral"]: ap.NOMES["viral"], LUGARES["publico"]: "Acervo publico"}
+    assert bot.nomes == {LUGARES["canal"]: ap.NOMES["canal"], LUGARES["viral"]: ap.NOMES["viral"],
+                         LUGARES["publico"]: "Acervo publico", LUGARES["central"]: "Acervo central"}
     guardado = db.ler_config(ap.CHAVE, {})
     assert (guardado["viral:nome"]["antes"], guardado["viral"]["antes"]) == ("Acervo viral", DELE)
     bot.nomes[LUGARES["viral"]] = "O nome que o Rafael pôs"
@@ -139,9 +140,9 @@ def test_o_nome_recusado_tenta_de_novo_sem_segurar_a_descricao():
     assert rodar(ap.aplicar(bot, {"viral": LUGARES["viral"]})) == {"viral:nome": ap.POSTA}
 
 
-def test_sem_o_grupo_publico_os_outros_dois_entram():
+def test_sem_o_grupo_publico_os_outros_entram():
     bot = _Bot()
-    assert rodar(ap.aplicar(bot, dict(LUGARES, publico=None))) == {"canal": ap.POSTA, "viral": ap.POSTA}
+    assert rodar(ap.aplicar(bot, dict(LUGARES, publico=None))) == {"canal": ap.POSTA, "viral": ap.POSTA, "central": ap.POSTA}
 
 
 # --- A mensagem fixada "Comece por aqui" ---
@@ -197,6 +198,18 @@ def test_o_comeco_diz_como_usar_e_para_onde_ir(lugar):
     assert "t.me/GrupoPublicoAfiliados" in texto and len(texto) < 1200
     # Só o Viral apaga os vídeos com 7 dias, e só ele diz isso.
     assert ("7 dias" in texto) is (lugar == "viral")
+
+
+def test_cada_lugar_diz_so_o_que_tem(bm):
+    # Em 23/12/2026, três textos punham o buscador de produtos no Grupo Público; ele fica na Central de Achadinhos VIP.
+    from downloader_bot import CANAIS_OBRIGATORIOS
+    central = next(link for ident, _nome, link in CANAIS_OBRIGATORIOS if ident == bm.BUSCA_GRUPO_ID)
+    # O da própria Central não leva o endereço dela, que o Telegram já mostra ao lado.
+    textos = [texto for lugar, texto in ap.TEXTOS.items() if lugar != "central"]
+    textos += [*ap.COMECO.values(), *bm.rotinas.PARA_UM_AMIGO.values()]
+    linhas = [linha for texto in textos for linha in texto.split("\n") if "buscador" in linha.lower()]
+    assert linhas and all(central.removeprefix("https://") in linha for linha in linhas)
+    assert not any("produtos" in linha for texto in textos for linha in texto.split("\n") if "GrupoPublicoAfiliados" in linha)
 
 
 def test_o_comeco_entra_fixado_sem_som_e_uma_vez():

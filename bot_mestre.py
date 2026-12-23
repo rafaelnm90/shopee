@@ -3249,10 +3249,10 @@ def destinos_da_isca(tipo):
 
 
 async def por_a_apresentacao_dos_canais():
-    """Ao ligar, o nome e a descrição novos do Canal Afiliados e do Viral, e a descrição do Grupo Público, uma vez por texto
-    (apresentacao_canais)."""
+    """Ao ligar, o nome e a descrição novos do Canal Afiliados e do Viral, e a descrição do Grupo Público e da Central de
+    Achadinhos, uma vez por texto (apresentacao_canais)."""
     publico = ler_submissao_config().get("grupo_id")
-    await apresentacao_canais.aplicar(bot, {"canal": GRUPO_ID, "viral": GRUPO_VIRAL_ID,
+    await apresentacao_canais.aplicar(bot, {"canal": GRUPO_ID, "viral": GRUPO_VIRAL_ID, "central": BUSCA_GRUPO_ID,
                                             "publico": None if publico == "Não definido" else publico})
 
 
