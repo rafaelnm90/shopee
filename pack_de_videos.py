@@ -2,9 +2,10 @@
 Os vídeos do pack que o Rafael comprou, lidos do grupo do curso em que a conta dele está, sem escrever nada lá.
 
 De LER_A_CADA em LER_A_CADA, o robô baixa os vídeos novos com link da Shopee, poucos por vez, e os guarda em
-~/shopee_video/pack por DIAS_GUARDADOS dias. Eles têm dois destinos (P458 2): entram na escolha dos vídeos da Shopee Vídeo,
-junto da fila do Viral (assistente_shopee_video._candidatos), e completam o dia do Acervo Viral, junto dos canais abertos
-(canais_abertos.completar), um de cada assunto do grupo por vez e nunca além dos posts de sempre.
+~/shopee_video/pack por DIAS_GUARDADOS dias. Eles entram na escolha dos vídeos que vão para o Rafael postar na Shopee Vídeo,
+junto da fila do Viral (assistente_shopee_video._candidatos, P458 2), sempre com a edição. A outra pessoa (o Acervo Viral, o
+Canal Afiliados e o grupo dos amigos), eles só vão com a autorização da dona do pack (PODE_REPASSAR); com ela, completam
+também o dia do Viral, junto dos canais abertos (canais_abertos.completar), um de cada assunto do grupo por vez.
 
 A trava: o grupo que não deixa salvar o que posta, ou em que está escrito que é proibido repassar os vídeos, não é lido, e os
 guardados saem de uso (porque_nao_pode). As regras achadas ficam guardadas para o Claude ler (para_o_claude): ligar de novo
@@ -35,6 +36,10 @@ logger = logging.getLogger("Pack_de_Videos")
 
 CHAVE = "pack_de_videos"
 LIGADO = True
+# A dona escreve no grupo que os vídeos são autorais dela, com o uso autorizado para os alunos, com edição (lido em
+# 23/12/2026): o Rafael pode postar, e entregar os vídeos a outras pessoas é outra coisa. True só com a autorização dela.
+# DECISOES.md, Canal Viral.
+PODE_REPASSAR = False
 GRUPO = "7a6004de"                # registro_processos.apelido do id do grupo
 PASTA = os.path.expanduser("~/shopee_video/pack")
 PROCESSO_DA_LEITURA = "pack: leitura do grupo"
@@ -53,7 +58,7 @@ FORMATO = "%Y-%m-%d %H:%M:%S"
 
 REGRAS_A_CADA = timedelta(hours=24)
 PALAVRAS_DAS_REGRAS = ("proibido", "proibida", "repassar", "compartilhar", "revender", "pirataria")
-TEXTOS_DAS_REGRAS, LETRAS_DAS_REGRAS = 30, 500
+TEXTOS_DAS_REGRAS, LETRAS_DAS_REGRAS = 30, 3000
 _REPASSAR = r"(?:compartilh|repass|revend|distribu|encaminh|vazar)"
 PROIBIDO = re.compile(
     rf"(?:proibid|n[ãa]o\s+(?:[ée]\s+)?permitid|n[ãa]o\s+pode|n[ãa]o\s+autoriz)[^.!?\n]{{0,80}}?{_REPASSAR}"
@@ -99,6 +104,16 @@ def guardados():
     if not LIGADO or estado.get("porque") in (PROTEGIDO, PROIBE):
         return []
     return [video for video in estado.get("videos") or [] if os.path.exists(video.get("caminho_video") or "")]
+
+
+def so_do_rafael(id_video):
+    """O vídeo é do pack (o id dele, com ou sem a fonte na frente) e não pode ir a outra pessoa (PODE_REPASSAR)?"""
+    return not PODE_REPASSAR and str(id_video or "").rsplit(":", 1)[-1].startswith("pack_")
+
+
+def para_o_viral():
+    """Os vídeos que podem completar o dia do Viral, por assunto; nenhum sem a autorização da dona do pack."""
+    return por_assunto() if PODE_REPASSAR else []
 
 
 def por_assunto():
@@ -165,12 +180,12 @@ async def porque_nao_pode(client, entidade, agora=None):
     if getattr(entidade, "noforwards", False):
         return PROTEGIDO
     agora, regras = agora or _agora(), ler().get("regras") or {}
-    if (regras.get("em") or "") < (agora - REGRAS_A_CADA).strftime(FORMATO):
+    if (regras.get("em") or "") < (agora - REGRAS_A_CADA).strftime(FORMATO) or regras.get("letras") != LETRAS_DAS_REGRAS:
         textos = await _regras(client, entidade)
         proibem = [texto for texto in textos if PROIBIDO.search(texto)]
         # Os que proíbem vêm primeiro na lista guardada, para o corte nunca tirar justamente eles.
         lidos = [t[:LETRAS_DAS_REGRAS] for t in dict.fromkeys([*proibem, *textos])][:TEXTOS_DAS_REGRAS]
-        regras = {"em": agora.strftime(FORMATO), "proibe": bool(proibem), "textos": lidos,
+        regras = {"em": agora.strftime(FORMATO), "letras": LETRAS_DAS_REGRAS, "proibe": bool(proibem), "textos": lidos,
                   "novos": [texto for texto in lidos if texto not in (regras.get("textos") or [])]}
         _guardar(regras=regras)
     return PROIBE if regras.get("proibe") else None
@@ -301,8 +316,9 @@ def linha_do_painel():
         return ""
     if estado.get("porque"):
         return f"📦 <b>Pack que você comprou:</b> parado, porque {estado['porque']}.\n\n"
+    viral = " e completam o dia do Viral" if PODE_REPASSAR else ""
     return (f"📦 <b>Pack que você comprou:</b> {len(guardados())} vídeo(s) dos últimos {DIAS_GUARDADOS} dias. Eles entram na "
-            f"escolha dos vídeos da Shopee Vídeo e completam o dia do Viral.\n\n")
+            f"escolha dos vídeos que vão para você postar{viral}.\n\n")
 
 
 def para_o_claude():

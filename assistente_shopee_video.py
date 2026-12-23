@@ -464,18 +464,19 @@ def candidatos_nao_usados(fonte):
             if candidato[0] not in usados]
 
 
-def proximo_video(fonte=FONTE_PADRAO, pular=()):
+def proximo_video(fonte=FONTE_PADRAO, pular=(), para_outro=False):
     """O vídeo mais novo da fonte que ainda não foi mandado (_proximos_videos); None se não há nenhum."""
-    return next(_proximos_videos(fonte, pular), None)
+    return next(_proximos_videos(fonte, pular, para_outro), None)
 
 
-def _proximos_videos(fonte=FONTE_PADRAO, pular=()):
+def _proximos_videos(fonte=FONTE_PADRAO, pular=(), para_outro=False):
     """
     {"id", "arquivo", "link", "nome"} de cada vídeo da fonte que ainda tem o arquivo e o link
     e não foi mandado, fora o arquivo que o robô já levou ao Canal Afiliados (o loop), do mais
     novo para o mais velho. pular: os ids que quem chama já olhou e deixou para outra pessoa (o
     produto que o amigo já recebeu, amigos_shopee_video) ou passou sem contar nas tentativas
-    (SEM_CUSTO, P318 1).
+    (SEM_CUSTO, P318 1). para_outro: o vídeo vai (também) a outra pessoa, no grupo dos amigos, e o do pack, que é só para o
+    Rafael postar, fica de fora (pack_de_videos.so_do_rafael).
     """
     try:
         candidatos = _candidatos(fonte if fonte in FONTES else FONTE_PADRAO)
@@ -487,7 +488,8 @@ def _proximos_videos(fonte=FONTE_PADRAO, pular=()):
         return
     for id_unico, arquivo, link, legenda in candidatos:
         if (id_unico in mandados or id_unico in pular or not arquivo or not link or not os.path.exists(arquivo)
-                or arquivo.lower().endswith(EXTENSOES_DE_IMAGEM) or pedidos_do_canal.ja_foi_ao_canal(arquivo)):
+                or arquivo.lower().endswith(EXTENSOES_DE_IMAGEM) or pedidos_do_canal.ja_foi_ao_canal(arquivo)
+                or (para_outro and pack_de_videos.so_do_rafael(id_unico))):
             continue
         yield {"id": id_unico, "arquivo": arquivo, "link": link, "nome": legendas.nome_da_legenda(legenda)}
 
@@ -509,13 +511,13 @@ OFERTA_GUARDADA = 3 * 3600
 _ofertas_vistas = {}
 
 
-async def na_ordem_do_valor(fonte=FONTE_PADRAO, agora=None):
+async def na_ordem_do_valor(fonte=FONTE_PADRAO, agora=None, para_outro=False):
     """
     Os próximos vídeos da fonte na ordem em que o Rafael os recebe, o que paga e vende mais primeiro, cada um com a
     "escolha" (linha_da_escolha); [] com um só ou sem o que comparar: vai o mais novo (proximo_video).
     """
     try:
-        return await asyncio.wait_for(_ordenar_pelo_valor(fonte, agora), ESPERA_DA_ESCOLHA)
+        return await asyncio.wait_for(_ordenar_pelo_valor(fonte, agora, para_outro), ESPERA_DA_ESCOLHA)
     except Exception as e:
         porque = "a API demorou" if isinstance(e, asyncio.TimeoutError) else f"erro ({type(e).__name__})"
         registro_processos.registrar("shopee_video", PROCESSO_DA_ESCOLHA, O_MAIS_NOVO, porque, ok=False)
@@ -536,9 +538,9 @@ async def _oferta_do_link(link, vez):
     return _ofertas_vistas[link][1]
 
 
-async def _ordenar_pelo_valor(fonte, agora):
+async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
     import robo_shopee_video as robo
-    fila = list(itertools.islice(_proximos_videos(fonte), OLHADOS_NA_ESCOLHA))
+    fila = list(itertools.islice(_proximos_videos(fonte, para_outro=para_outro), OLHADOS_NA_ESCOLHA))
     if len(fila) < 2:
         return []
     presos = await asyncio.to_thread(produtos_ja_postados, agora)
@@ -1758,9 +1760,9 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
     """
     na_hora = na_hora or bool(no_grupo)
     pular, tentativas, medida = set(), 0, {"comeco": time.monotonic(), "videos": 0}
-    ordem = await na_ordem_do_valor(fonte, agora)
+    ordem = await na_ordem_do_valor(fonte, agora, bool(no_grupo))
     while tentativas < VIDEOS_POR_ENVIO and len(pular) < PASSADOS_POR_PEDIDO:
-        video = ordem.pop(0) if ordem else proximo_video(fonte, pular)
+        video = ordem.pop(0) if ordem else proximo_video(fonte, pular, bool(no_grupo))
         if not video:
             registro_processos.registrar("shopee_video", "assistente: envio", "sem vídeo na fonte", ok=False)
             return f"{SEM_VIDEO_NO_ENVIO}{FONTES.get(fonte, fonte)} para mandar (a fila está vazia ou sem arquivos)"
@@ -1828,7 +1830,7 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
     """
     pular, tentativas, medida = set(), 0, {"comeco": time.monotonic(), "videos": 0}
     while tentativas < VIDEOS_POR_ENVIO and len(pular) < PASSADOS_POR_PEDIDO:
-        video = proximo_video(fonte, pular)
+        video = proximo_video(fonte, pular, para_outro=True)
         if not video:
             registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, SEM_VIDEO_PARA_O_AMIGO, ok=False)
             return SEM_VIDEO_PARA_O_AMIGO

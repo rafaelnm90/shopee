@@ -8,12 +8,12 @@ ficou abaixo de META_DO_DIA, o robô pega dos canais abertos de vídeos para afi
 
 Os canais saem da busca do próprio Telegram (BUSCAS), uma vez por semana: ficam os que mandaram MINIMO_NA_SEMANA vídeos com
 link ou mais, fora os da lista e da lista negra do Espião, os em que a conta está, os do Rafael e os que proíbem salvar o
-que postam. Os vídeos do pack (pack_de_videos, P458 2) entram na mesma volta, um de cada assunto do grupo dele por vez. No
-banco (chave espiao_canais_abertos), os canais e quantos vídeos entraram em cada dia.
+que postam. Os vídeos do pack (pack_de_videos, P458 2) entram na mesma volta, um de cada assunto do grupo dele por vez, quando
+a dona dele autorizar. No banco (chave espiao_canais_abertos), os canais e quantos vídeos entraram em cada dia.
 
 Usado por: motor_userbot, com a conta que lê e a mesma captura das fontes da lista (o link repetido em 24 h e o vídeo
 repetido ficam de fora). Ligado (LIGADO) pela resposta do Rafael (23/12/2026, "P456 1"); com False, nenhum canal aberto é
-lido nem capturado, e o dia se completa só com o pack. Decisão do Rafael: DECISOES.md, Canal Viral.
+lido nem capturado. Decisão do Rafael: DECISOES.md, Canal Viral.
 """
 import asyncio
 import functools
@@ -171,7 +171,7 @@ async def completar(client, capturar, agora=None, do_pack=None):
     """
     agora, fim = agora or _agora(), time.monotonic() + PRAZO_DO_DIA
     faltam, canais = dia_por_completar(agora), list(ler().get("canais") or []) if LIGADO else []
-    assuntos = pack_de_videos.por_assunto() if do_pack else []
+    assuntos = pack_de_videos.para_o_viral() if do_pack else []
     if not faltam or not (canais or assuntos):
         return 0
     random.shuffle(canais)
