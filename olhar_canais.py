@@ -656,17 +656,25 @@ def _linha_do_canal(canal, capturados=()):
 
 
 async def _parecidos(client, chat_id, nome):
-    """Os canais que o Telegram mostra como parecidos com o dele (quem tem os mesmos membros), com a descrição do dele."""
+    """
+    Os canais que o Telegram mostra como parecidos com o dele (quem tem os mesmos membros), com o que o novato lê no dele: a
+    descrição e a mensagem fixada, a última, com o dia dela.
+    """
     from telethon.tl.functions.channels import GetChannelRecommendationsRequest, GetFullChannelRequest
     try:
         entidade = await client.get_entity(int(chat_id))
         inteiro = await client(GetFullChannelRequest(entidade))
         descricao = " ".join((getattr(inteiro.full_chat, "about", "") or "").split())
+        no_alto = getattr(inteiro.full_chat, "pinned_msg_id", None)
+        fixada = await client.get_messages(entidade, ids=no_alto) if no_alto else None
         achados = await client(GetChannelRecommendationsRequest(channel=entidade)) if getattr(entidade, "broadcast", False) else None
     except Exception as erro:
         return f"## Parecidos com {nome}: não abriu ({type(erro).__name__})\n"
     canais = list(getattr(achados, "chats", None) or [])
+    texto = " ".join((getattr(fixada, "message", "") or "").split())[:300]
+    dela = f"{fixada.date:%d/%m/%Y}, {texto or 'sem texto'}" if fixada else "nenhuma"
     return "\n".join([f"## {nome}: {_linha_do_canal(entidade)}", f"descrição: {descricao or 'sem descrição'}",
+                      f"fixada: {dela}",
                       f"parecidos: {getattr(achados, 'count', len(canais))}"] + [f"- {_linha_do_canal(canal)}" for canal in canais]) + "\n"
 
 

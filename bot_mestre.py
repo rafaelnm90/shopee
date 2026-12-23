@@ -97,6 +97,7 @@ import edicao_claude  # a chamada do Claude na hora, pelo PR de avisos
 import propaganda_publico  # a propaganda dos outros sai do Grupo Público na hora
 import precos_vistos  # o menor preço de cada produto que os robôs viram em 30 dias
 import arte_do_achadinho  # a foto do Achadinho com o preço na faixa de baixo
+import apresentacao_canais  # a descrição dos canais: o que a pessoa ganha, antes de entrar
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
@@ -3244,6 +3245,13 @@ def destinos_da_isca(tipo):
         except (TypeError, ValueError):
             pass
     return chat, [None if t == 1 else t for t in topicos] or [None]
+
+
+async def por_a_apresentacao_dos_canais():
+    """Ao ligar, a descrição nova do Canal Afiliados, do Viral e do Grupo Público, uma vez por texto (apresentacao_canais)."""
+    publico = ler_submissao_config().get("grupo_id")
+    await apresentacao_canais.aplicar(bot, {"canal": GRUPO_ID, "viral": GRUPO_VIRAL_ID,
+                                            "publico": None if publico == "Não definido" else publico})
 
 
 def isca_pausada(tipo, dados_rotina):
@@ -19404,6 +19412,8 @@ async def main():
                       coalesce=True)
     scheduler.add_job(avisos_da_data_dupla, 'date', run_date=datetime.now(fuso_horario) + timedelta(minutes=1),
                       id='data_dupla_atrasada', replace_existing=True, misfire_grace_time=None)
+    scheduler.add_job(por_a_apresentacao_dos_canais, 'date', run_date=datetime.now(fuso_horario) + timedelta(minutes=1),
+                      id='apresentacao_dos_canais', replace_existing=True, misfire_grace_time=None)
     # Na véspera, o texto pronto para o WhatsApp do Rafael, no privado, logo depois dos avisos dos canais.
     scheduler.add_job(texto_da_vespera_para_o_whatsapp, 'cron', minute='5,35', timezone=FUSO_STR,
                       hour=f"{rotinas.HORA_DO_AVISO_DA_VESPERA}-{rotinas.HORA_DO_AVISO_DA_VESPERA + ultima_hora}",
