@@ -1368,6 +1368,69 @@ def test_o_video_conferido_pela_duracao_da_lista_do_inicio_ao_fim(bm, tmp_path):
     assert feito == (True, True, "o vídeo parou")
 
 
+class AulaQueParaNoMeio(AulaNoCelular):
+    """O vídeo que para sozinho em para_em (s) e só volta, dali, pela tecla de mídia ou pelo play do player (volta_por)."""
+
+    def __init__(self, relogio, para_em, volta_por, **opcoes):
+        super().__init__(relogio, **opcoes)
+        self.para_em, self.volta_por = list(para_em), volta_por
+
+    def _parado(self):
+        return bool(self.para_em) and self.comeco is not None and (
+            self.comeca_em + self.relogio() - self.comeco >= self.para_em[0])
+
+    def _voltar(self, jeito):
+        self.eventos.append(jeito)
+        if self._parado() and jeito in self.volta_por:
+            self.comeca_em, self.comeco = self.para_em.pop(0), self.relogio()
+
+    def tocar(self, d):
+        if self.comeco is None:
+            return super().tocar(d)
+        self._voltar("play do player")
+        return True
+
+    def shell(self, partes):
+        if partes == ["input", "keyevent", "KEYCODE_MEDIA_PLAY"]:
+            self._voltar("tecla de mídia")
+        return super().shell(partes)
+
+    def _midia(self):
+        return _sessao_do_chrome(2, self.para_em[0]) if self._parado() and not self.pausada else super()._midia()
+
+
+@pytest.mark.parametrize("volta_por, para_em, voltas", [
+    (("tecla de mídia",), [300], ["tecla de mídia"]),
+    (("play do player",), [300], ["tecla de mídia", "play do player"]),
+    (("tecla de mídia", "play do player"), [100, 400], ["tecla de mídia", "play do player"])])
+def test_o_video_que_para_no_meio_segue_do_ponto_em_que_parou_na_mesma_gravacao(bm, tmp_path, volta_por, para_em, voltas):
+    # Em 23/12/2026, a aula 317 do curso 25 parou sozinha em 5932 s de 7422 s, e 1 h 39 de gravação voltou do zero.
+    tempo = [0.0]
+    celular = AulaQueParaNoMeio(lambda: tempo[0], para_em, volta_por, dura=600, volume=2)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=600)
+    assert feito == (True, True, "o vídeo parou") and len(gravadores) == 1
+    assert [evento for evento in celular.eventos if evento in ("tecla de mídia", "play do player")] == voltas
+    with bm.db.conexao() as con:
+        registros = con.execute("SELECT detalhe FROM registro_processos WHERE resultado = ? ORDER BY rowid",
+                                (cursos_robo.VIDEO_RETOMADO,)).fetchall()
+    assert len(registros) == len(voltas) and "s de 600 s; vez 1" in registros[0][0]
+
+
+def test_o_video_que_nao_volta_a_tocar_fica_pela_metade_como_antes(bm, tmp_path):
+    tempo = [0.0]
+    celular = AulaQueParaNoMeio(lambda: tempo[0], [300], (), dura=600, volume=2)
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600)
+    assert feito[:2] == (True, False) and feito[2].startswith(cursos_robo.ANTES_DO_FIM)
+    assert len([e for e in celular.eventos if e in ("tecla de mídia", "play do player")]) == cursos_robo.RETOMADAS_DO_VIDEO
+    # O que só carrega ganha outras esperas, sem toque nenhum, e fica pela metade como antes.
+    tempo = [0.0]
+    cursos_robo._anotar(volume_antes=None)
+    celular = AulaNoCelular(lambda: tempo[0], dura=10**6, carrega=True, volume=2)
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600)
+    assert feito == (True, False, "carregando demais") and celular.eventos.count("play") == 1
+    assert tempo[0] >= cursos_robo.CARREGANDO_DEMAIS * (cursos_robo.RETOMADAS_DO_VIDEO + 1)
+
+
 class AulaQueNaoMostraOFim(AulaNoCelular):
     """
     A sessão de mídia que segue "tocando" depois do fim do vídeo, parada no último segundo (ou num segundo do meio, com
