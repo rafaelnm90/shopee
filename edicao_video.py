@@ -30,6 +30,7 @@ painel da Shopee Vídeo (os exemplos).
 import functools
 import math
 import os
+import sys
 import tempfile
 
 import assistente_shopee_video as assistente
@@ -1753,6 +1754,16 @@ def abertura_dos_textos(textos, formula):
 _CHAMADA_NO_PROMPT = ("- \"chamada\": uma frase curta para o fim do vídeo, com palavras suas, chamando para o "
                       f"produto anexado aqui embaixo, até {MAXIMO_DA_CHAMADA} caracteres, sem mandar para fora da "
                       "Shopee;\n")
+# Como cada frase é escrita, com a fórmula e sem ela (as duas metades da P390 1 seguem as mesmas regras): a palavra que
+# todo mundo conhece no lugar da técnica (quem não sabe o que é um cueiro passa direto pelo vídeo dele), o benefício que
+# mais importa a quem compra no lugar de como o produto é, e a frase que se fala em voz alta sem travar. Do curso 25,
+# aula 318. Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
+_JEITO_NO_PROMPT = (
+    "Como escrever cada texto: use a palavra que todo mundo conhece no lugar do nome técnico (ex.: \"pano de enrolar o "
+    "bebê\", e não \"cueiro\"). Na frase do começo e na vantagem, entre o que o vídeo mostra, fale do que mais importa "
+    "a quem compra, o problema do dia a dia que o produto resolve, e não de como ele é (ex.: \"Limpa o vidro "
+    "sozinha\", e não \"Tem motor potente\"). Leia cada frase em voz alta antes de responder: a que trava, ou que "
+    "ninguém diria assim a uma amiga, é reescrita.\n")
 # Enquanto o cupom do vídeo vale (o frete grátis exclusivo para a compra feita pelo vídeo, sem valor mínimo, que o robô
 # lê uma vez por dia em Meus Cupons), a chamada fala dele, sem prometer mais do que ele diz. É a única exceção à regra
 # de não falar de promoção, e só na chamada. Escolha do Rafael (26/11/2026, P313 1): DECISOES.md, Shopee Vídeo.
@@ -1911,7 +1922,7 @@ PROMPT_DOS_TEXTOS = (
     + _GANCHO_NO_PROMPT
     + _CHAMADA_NO_PROMPT
     + "{cupom_na_chamada}"
-    + _REGRAS_NO_PROMPT + _MARCAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _TEM_MUSICA_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA
+    + _JEITO_NO_PROMPT + _REGRAS_NO_PROMPT + _MARCAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _TEM_MUSICA_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA
     + _LUGAR_NO_PROMPT
     + "{lugares_nos_momentos}" + _TEXTO_NO_VIDEO_NO_PROMPT + _POR_CIMA_NO_PROMPT + _CANTO_NO_PROMPT
     + _LEGENDAS_NO_PROMPT
@@ -5038,7 +5049,7 @@ PROMPT_DAS_VERSOES = (
     f"vídeo, chamando para o produto anexado aqui embaixo, até {MAXIMO_DA_CHAMADA} caracteres, diferente em cada "
     "versão, sem mandar para fora da Shopee). Só ponha uma versão com um momento e uma vantagem que as outras "
     "não têm: se o vídeo mostra uma coisa só, uma versão só.\n"
-    + _REGRAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _FALAS_E_LUGAR_NO_PROMPT
+    + _JEITO_NO_PROMPT + _REGRAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _FALAS_E_LUGAR_NO_PROMPT
     + "Responda só com o JSON: {{\"nome\": \"...\", \"vantagem\": \"...\", \"gancho\": \"...\", \"chamada\": \"...\", "
     "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", "
     "\"versoes\": [{{\"vantagem\": \"...\", "
@@ -5381,3 +5392,68 @@ def exemplo_capa():
         return "", exemplo
 
     return _exemplo("ids_capa", editar_um)
+
+
+# --- As amostras dos textos: o pedido à IA com e sem uma regra, nos mesmos vídeos ---
+
+AMOSTRAS_DOS_TEXTOS = 6
+
+
+def fazer_as_amostras_dos_textos(bloco="_JEITO_NO_PROMPT"):
+    """
+    No servidor: os textos que a IA escreve para os próximos vídeos da fonte do robô sem e com um bloco do pedido (o
+    nome da constante), metade deles na fórmula da P390 1, num caso do Claude (casos_robo), com uma folha de quadros de
+    cada vídeo: o antes e o depois de uma regra nova, vistos antes de ela ir ao ar. Nada é postado nem mandado a
+    ninguém, e o log só tem números.
+    """
+    import json
+    import subprocess
+
+    import casos_robo
+    import narracao_shopee_video as narracao
+    regra = globals().get(bloco)
+    pasta = casos_robo.guardar(None, "textos", "amostra", "os textos da tela sem e com a regra nova, para o Claude ver")
+    if not regra or not pasta:
+        print("O bloco do pedido não existe" if not regra else "O caso não abriu")
+        return 1
+    feitas = []
+    for _id, arquivo, link, _legenda in narracao._candidatos():
+        if len(feitas) >= AMOSTRAS_DOS_TEXTOS:
+            break
+        if not arquivo or not link or not os.path.exists(arquivo) or not arquivo.lower().endswith(".mp4"):
+            continue
+        produto = narracao._produto(link)
+        if not produto:
+            continue
+        duracao, formula = videos.duracao(arquivo), len(feitas) % 2 == 0
+        com_a_regra = prompt_dos_textos(produto[0], momentos=momentos_dos_textos(duracao), formula=formula)
+        amostra = {"produto": produto[0], "formula": formula}
+        for jeito, pedido in (("antes", com_a_regra.replace(regra, "")), ("depois", com_a_regra)):
+            dados = _resposta_da_ia(arquivo, pedido)
+            amostra[jeito] = {chave: str(dados.get(chave) or "") for chave in MAXIMOS_DOS_TEXTOS}
+        feitas.append(amostra)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", arquivo, "-vf",
+                        f"fps={6 / max(duracao, 1):.4f},scale=200:-2,tile=6x1", "-frames:v", "1",
+                        os.path.join(pasta, f"textos_{len(feitas)}.jpg")], timeout=120)
+    with open(os.path.join(pasta, "textos.json"), "w", encoding="utf-8") as saida:
+        json.dump(feitas, saida, ensure_ascii=False, indent=1)
+    for jeito in ("antes", "depois"):
+        vieram = [amostra[jeito] for amostra in feitas if any(amostra[jeito].values())]
+        longas = sum(len(textos[chave]) > maximo for textos in vieram for chave, maximo in MAXIMOS_DOS_TEXTOS.items())
+        print(f"Textos {jeito}: {len(vieram)} de {len(feitas)} vídeo(s) com a resposta da IA, {longas} acima do tamanho")
+    return 0 if feitas else 1
+
+
+def main(argumentos):
+    import logging
+    if argumentos[:1] == ["textos-amostras"]:
+        logging.disable(logging.CRITICAL)
+        return fazer_as_amostras_dos_textos(*argumentos[1:2])
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    # Os outros módulos importam este pelo nome: as amostras rodam nele, e não numa 2ª cópia.
+    import edicao_video
+    sys.exit(edicao_video.main(sys.argv[1:]))

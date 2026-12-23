@@ -4981,6 +4981,62 @@ def test_a_vez_da_formula_anda_e_o_rascunho_anota_so_a_frase_que_apareceu(bm, mo
     assert edicao_video.tirar_a_vez_da_formula() == edicao_video.COM_A_FORMULA
 
 
+def test_as_frases_com_a_palavra_que_todo_mundo_conhece_e_o_que_importa_a_quem_compra():
+    # Curso 25, aula 318 (decisão pela P449 1, 23/12): as mesmas regras nas duas metades da frase do começo (a P390 1
+    # compara as fórmulas, e não o jeito de escrever), no exemplo com as versões e na narração por voz de IA.
+    import narracao_shopee_video as narracao
+    regra = edicao_video._JEITO_NO_PROMPT
+    pedidos = [edicao_video.prompt_dos_textos("Mop giratório", formula=formula) for formula in (False, True)]
+    for pedido in pedidos + [edicao_video.prompt_das_versoes("Mop giratório")]:
+        assert pedido.count(regra) == 1
+        # Antes das regras da Shopee Vídeo (sem marca, sem prometer o que o vídeo não mostra), que valem para tudo.
+        assert pedido.index(regra) < pedido.index("Regras da Shopee Vídeo")
+    for trecho in ("que todo mundo conhece", "o problema do dia a dia que o produto resolve", "em voz alta"):
+        assert trecho in regra
+    assert "que todo mundo conhece" in narracao.PROMPT_DO_ROTEIRO
+
+
+def test_as_amostras_dos_textos_pedem_o_mesmo_video_sem_e_com_a_regra(monkeypatch, tmp_path, capsys):
+    # Uma regra nova do pedido é vista antes de ir ao ar: os mesmos vídeos, sem e com ela, metade na fórmula, no caso do
+    # Claude; no log, só números.
+    import json
+
+    import casos_robo
+    import narracao_shopee_video as narracao
+    pasta, fonte, pedidos = tmp_path / "caso", [], []
+    pasta.mkdir()
+    for numero in range(8):
+        (tmp_path / f"{numero}.mp4").write_bytes(b"video")
+        fonte.append((str(numero), str(tmp_path / f"{numero}.mp4"), "" if numero == 1 else "https://s.shopee.com.br/x", ""))
+    monkeypatch.setattr(casos_robo, "guardar", lambda *args, **opcoes: str(pasta))
+    monkeypatch.setattr(narracao, "_candidatos", lambda: fonte)
+    monkeypatch.setattr(narracao, "_produto", lambda link: ("Cueiro Segredo", b"foto", link))
+    monkeypatch.setattr(edicao_video.videos, "duracao", lambda arquivo: 12.0)
+    monkeypatch.setattr(subprocess, "run", lambda *args, **opcoes: None)
+
+    def responder(video, pedido):
+        pedidos.append((os.path.basename(video), pedido))
+        com_a_regra = edicao_video._JEITO_NO_PROMPT in pedido
+        return {"gancho": "Bebê quentinho" if com_a_regra else "Um cueiro" + " muito macio" * 4, "capa": "Manta"}
+
+    monkeypatch.setattr(edicao_video, "_resposta_da_ia", responder)
+    monkeypatch.setattr(edicao_video, "AMOSTRAS_DOS_TEXTOS", 3)
+    assert edicao_video.fazer_as_amostras_dos_textos() == 0
+    assert [nome for nome, _pedido in pedidos] == ["0.mp4", "0.mp4", "2.mp4", "2.mp4", "3.mp4", "3.mp4"]
+    for sem, com in zip(pedidos[::2], pedidos[1::2]):
+        assert com[1].replace(edicao_video._JEITO_NO_PROMPT, "") == sem[1] != com[1]
+    assert ["POV: você" in pedido for _nome, pedido in pedidos[::2]] == [True, False, True]
+    guardadas = json.loads((pasta / "textos.json").read_text(encoding="utf-8"))
+    assert [amostra["formula"] for amostra in guardadas] == [True, False, True]
+    assert guardadas[0]["antes"]["gancho"].startswith("Um cueiro") and guardadas[0]["depois"]["gancho"] == "Bebê quentinho"
+    log = capsys.readouterr().out
+    assert "Textos antes: 3 de 3 vídeo(s) com a resposta da IA, 3 acima do tamanho" in log
+    assert "Textos depois: 3 de 3 vídeo(s) com a resposta da IA, 0 acima do tamanho" in log and "Segredo" not in log
+    # O nome de um bloco que não existe para antes de gastar a IA.
+    pedidos.clear()
+    assert edicao_video.fazer_as_amostras_dos_textos("_NAO_EXISTE") == 1 and not pedidos
+
+
 def test_a_frase_do_comeco_entra_no_lugar_do_nome_e_da_vantagem():
     # Escolha do Rafael (30/11, P343 2), do curso: o vídeo abre com 1 frase de curiosidade ou emoção escrita pela
     # IA, no lugar do nome e da vantagem; a parte do meio fica sem texto, e a chamada continua no fim, como antes.
