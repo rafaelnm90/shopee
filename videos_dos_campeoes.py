@@ -397,21 +397,40 @@ async def _olhar(post, campeao, oferta, foto, agora):
             _apagar(caminho)
 
 
+def _na_ordem_da_busca(lista, procurados):
+    """
+    Os campeões (campeoes) na ordem da busca: antes, o que está há mais tempo sem ser procurado (procurados: {id: quando}),
+    e, no empate, o que mais rendeu. Os vídeos que a IA olha no dia (OLHADOS_POR_DIA) só dão para uns quatro, e, sempre do
+    que mais rendeu para baixo, os outros seis nunca teriam a vez (a busca de 23/12, 16h31).
+    """
+    return sorted(lista, key=lambda campeao: procurados.get(campeao["id"], ""))
+
+
+def _procurado(campeao, lista, agora):
+    """Anota quando este campeão foi procurado; os que saíram da lista saem daqui."""
+    ficam = {outro["id"] for outro in lista}
+    db.atualizar_config(CHAVE, lambda dados: dados.update(procurados={
+        **{item: quando for item, quando in (dados.get("procurados") or {}).items() if item in ficam},
+        campeao["id"]: agora.strftime(FORMATO)}))
+
+
 async def procurar(client, agora=None):
     """
     A busca do dia: para cada campeão com o anúncio bom e menos de GUARDADOS_POR_CAMPEAO vídeos por usar, os posts que o
-    Telegram acha, até os limites do dia. Devolve as contagens, que vão ao registro.
+    Telegram acha, até os limites do dia, revezando entre os campeões (_na_ordem_da_busca). Devolve as contagens, que vão
+    ao registro.
     """
     agora = agora or _agora()
     contas = {"campeões": 0, "sem anúncio bom": 0, "sem a foto": 0, "já com vídeos": 0, "posts": 0, "olhados": 0, "guardados": 0}
-    liberados, sem_resposta = _liberados(), 0
-    for campeao in campeoes(agora):
+    liberados, sem_resposta, lista = _liberados(), 0, campeoes(agora)
+    for campeao in _na_ordem_da_busca(lista, ler().get("procurados") or {}):
         if contas["guardados"] >= POR_DIA or contas["olhados"] >= OLHADOS_POR_DIA or sem_resposta >= SEM_RESPOSTA_SEGUIDAS:
             break
         lugares = min(POR_CAMPEAO_NO_DIA, GUARDADOS_POR_CAMPEAO - sum(v["item"] == campeao["id"] for v in por_usar()))
         if lugares <= 0:
             contas["já com vídeos"] += 1
             continue
+        _procurado(campeao, lista, agora)
         oferta = await api_shopee.oferta_do_item(campeao["id"])
         if not _anuncio_serve(oferta):
             contas["sem anúncio bom"] += 1

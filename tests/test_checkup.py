@@ -2221,3 +2221,11 @@ def test_o_checkup_mostra_a_leitura_do_perfil_e_os_estilos_so_em_porcento():
                        "outros estilos",
                        "   zoeira: 1 vídeo(s) | com 1 dia(s): +50% contra os outros estilos | com 3 dia(s): +140% contra os "
                        "outros estilos"]
+
+
+def test_o_checkup_mostra_os_pedidos_de_cada_chave_da_ia_por_dia():
+    # Um processo novo com a IA (23/12: a frase do começo e a busca dos campeões) só pesa no bolso se passar da chave grátis.
+    import api_gemini
+    assert checkup.pedidos_da_ia().endswith("(chave grátis e chave paga): nenhum")
+    db.salvar_config(api_gemini.CHAVE_DO_USO, {"2026-12-23": {"gratis": 210, "paga": 3}, "2026-12-22": {"gratis": 95}})
+    assert checkup.pedidos_da_ia().endswith(": 22/12 95 e 0; 23/12 210 e 3")

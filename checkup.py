@@ -2706,6 +2706,20 @@ def post_antigo_para_hoje(agora=None):
         return False
 
 
+# --- A IA ---
+
+def pedidos_da_ia():
+    """
+    Quantos pedidos cada chave da IA respondeu em cada dia (os últimos 7, api_gemini.CHAVE_DO_USO). A grátis vem antes, e a
+    paga só entra quando ela não responde (P415 2): a paga que cresce mostra que um processo novo passou do limite do dia.
+    """
+    import api_gemini
+    dados = db.ler_config(api_gemini.CHAVE_DO_USO, {}) or {}
+    dias = [f"{dia[8:10]}/{dia[5:7]} {int(uso.get(api_gemini.GRATIS, 0))} e {int(uso.get(api_gemini.PAGA, 0))}"
+            for dia, uso in sorted(dados.items())]
+    return f"IA, pedidos atendidos por dia (chave grátis e chave paga): {'; '.join(dias) or 'nenhum'}"
+
+
 # --- Baixador e backup ---
 
 def baixador(linhas):
@@ -3355,6 +3369,7 @@ def main():
     envios = ", ".join(f"{hora} {resultado}" for hora, resultado in sobre["assistente"])
     print(f"Modo assistente (24 h, só manda com o robô pausado): {envios or 'nenhum envio'}")
     print(texto_do_video_na_hora(sobre["na_hora"]))
+    print(pedidos_da_ia())
 
     print("\n== Baixador e backup")
     baixados = baixador(linhas_baixador)
