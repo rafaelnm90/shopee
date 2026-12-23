@@ -202,6 +202,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    1ª linha da lista aparecer (`no_alto_da_lista`), esperando a rodinha sair e tocando de novo quando a folha não abre
    (`atualizando`, `_abrir_o_adicionar`). **Regra:** o alto de uma lista é reconhecido pelo que fica nele, nunca por
    mais um arrasto; e, antes de tocar no alto de uma lista, conferir que nada está por cima do botão.
+33. **O vídeo que parou sozinho no meio da aula (23/12).** A aula 317 do curso 25, de 2 h 04, parou aos 5932 s sem ninguém
+   tocar no celular e sem deploy na hora, e a gravação de 1 h 39 foi descartada para começar do zero. Resolvido com a
+   gravação ligada: a tecla de mídia e, na vez seguinte, o play do player mandam o vídeo seguir do ponto em que parou
+   (`cursos_robo.RETOMADAS_DO_VIDEO`, o registro "vídeo parado no meio, mandado tocar de novo"). **Regra:** o que
+   para sozinho no meio de um trabalho longo é retomado do ponto em que parou antes de ser jogado fora.
 
 ## O que deu certo e vale repetir
 

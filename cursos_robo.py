@@ -7378,6 +7378,12 @@ ANTES_DO_FIM = "o vídeo parou antes do fim"
 # gravador (AULA_MAIS_LONGA, 4 h), com a gravação parada nesse tempo todo.
 FOLGA_DA_DURACAO = 10 * 60
 PASSOU_DA_DURACAO = "a gravação passou da duração da aula"
+# O vídeo que para sozinho no meio, sem ninguém o pausar (a rede do celular, o player do site): em 23/12/2026, a aula 317
+# do curso 25 parou em 5932 s de 7422 s, e 1 h 39 de gravação voltou do zero. Com o gravador ligado, o vídeo é mandado
+# tocar de novo do ponto em que parou, pela tecla de mídia e, na vez seguinte, pelo play do player, até este tanto de
+# vezes na aula; o que está carregando ganha outra espera. Fica na gravação só o tempo parado, e a aula sai inteira.
+RETOMADAS_DO_VIDEO = 6
+VIDEO_RETOMADO = "vídeo parado no meio, mandado tocar de novo"
 
 
 def no_video_pela_metade(fim):
@@ -7505,6 +7511,7 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
     gravação, em segundos (o teste de dia grava menos que a noite). duracao: a da lista das aulas, em segundos; com ela,
     o vídeo que parou antes do fim fica pela metade, e o que não começou do início (o site lembra onde a aula parou)
     volta ao começo por reiniciar(d) (voltar_ao_comeco), uma vez, com a gravação começada de novo (_gravar_de_novo);
+    antes disso, o que para sozinho no meio é mandado tocar de novo, na mesma gravação (RETOMADAS_DO_VIDEO);
     sem reiniciar, ou se ele não voltou, a gravação para logo e a aula fica pela metade; e a gravação que passa dela
     mais FOLGA_DA_DURACAO sem o fim visto para (PASSOU_DA_DURACAO), inteira se o vídeo foi lido até o fim.
     na_aula_certa(d): com o vídeo tocando, a página ainda é a da aula da vez? Sem ela, a gravação para: o vídeo que
@@ -7558,6 +7565,7 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                 return True, False, NAO_TOCOU
         anotar_o_player(d, destino, deitada, caixa_do_video)
         olho, comeco, comeco_conferido, reiniciada = olho_do_video(duracao), relogio(), False, False
+        retomadas = 0
         while True:
             pausa(OLHADA_DA_AULA)
             anotar_o_sinal()
@@ -7589,7 +7597,18 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                         return True, False, NAO_TOCOU
                     olho, comeco, comeco_conferido = olho_do_video(duracao), relogio(), False
                     continue
-            if not fim and duracao and relogio() - comeco > duracao + FOLGA_DA_DURACAO:
+            if fim in ("o vídeo parou", "carregando demais") and duracao and olho.maior + FOLGA_DO_FIM < duracao \
+                    and retomadas < RETOMADAS_DO_VIDEO:
+                retomadas += 1
+                registro_processos.registrar("curso", PROCESSO_DA_AULA, VIDEO_RETOMADO,
+                                             f"{fim}, em {olho.maior} s de {duracao} s; vez {retomadas}")
+                if fim == "o vídeo parou" and retomadas % 2:
+                    _saida(d, ["input", "keyevent", TECLAS_DA_MIDIA["tocar"]])
+                elif fim == "o vídeo parou":
+                    tocar(d)
+                olho.de_novo()
+                continue
+            if not fim and duracao and relogio() - comeco > duracao + FOLGA_DA_DURACAO + retomadas * CARREGANDO_DEMAIS:
                 # O fim que a sessão de mídia não mostrou: inteira com o vídeo lido até o fim, pela metade sem ele.
                 return True, olho.maior + FOLGA_DO_FIM >= duracao, passou_da_duracao(midia, olho.maior, duracao)
             if fim and fim != "carregando demais" and duracao and olho.maior + FOLGA_DO_FIM < duracao:
