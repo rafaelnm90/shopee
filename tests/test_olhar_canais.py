@@ -343,6 +343,39 @@ def test_o_log_publico_so_tem_contagens(capsys, monkeypatch):
     assert capsys.readouterr().out == "Pronto: 5 conversa(s), 40 mensagem(ns)\n" * 2
 
 
+def test_as_fontes_dizem_quem_manda_video_com_link_e_se_os_robos_capturam(monkeypatch):
+    _cadastrar(("-1005", "O dele"))
+    oc.db.salvar_config("alvos_espiao", {"alvos": ["@capturado"]})
+    velho = 60 * 24 * 9
+    link = "https://s.shopee.com.br/abc"
+
+    class Contas(Conta):
+        async def iter_dialogs(self):
+            for ident, nome, endereco in ((-1005, "O dele", None), (-1001, "Novo", None), (-1002, "Capturado", "Capturado"),
+                                          (-1003, "Só conversa", None), (-1004, "Quebrado", None)):
+                yield N(id=ident, name=nome, is_group=ident == -1003, is_channel=True, pinned=False,
+                        date=datetime.now(timezone.utc), entity=N(id=ident, username=endereco, participants_count=970))
+
+        async def iter_messages(self, entidade, limit=None):
+            if entidade.id == -1004:
+                raise ValueError("fechou")
+            for m in self.conversas.get(entidade.id, [])[:limit]:
+                yield m
+    conta = Contas({-1001: [_msg(1, link, video=True), _msg(2, "sem link", video=True), _msg(3, link, minutos=velho, video=True)],
+                    -1002: [_msg(4, link, video=True)], -1003: [_msg(5, link)]})
+
+    async def sem_esperar(_s):
+        return None
+    monkeypatch.setattr(oc.asyncio, "sleep", sem_esperar)
+    monkeypatch.setattr(oc.links_shopee, "extrair_link_shopee", lambda m: link if link in m.message else None)
+    oc.pedir(oc.FONTES)
+    assert rodar(oc.atender(conta)) == oc.PRONTO
+    texto = open(os.path.join(oc.PASTA, "fontes.md"), encoding="utf-8").read()
+    assert "| Novo (-1001) | 970 | 1 | 2 | não |" in texto and "| Capturado (-1002, @capturado) | 970 | 1 | 1 | sim |" in texto
+    assert "O dele" not in texto and "Só conversa" not in texto
+    assert oc.db.ler_config(oc.CHAVE, {})["contas"] == {"conversas": 3, "fontes_novas": 1, "sem_abrir": 1}
+
+
 def _canal(ident, titulo, membros, endereco=None, canal=True):
     from telethon.tl import types
     return types.Channel(id=ident, title=titulo, photo=types.ChatPhotoEmpty(), date=datetime.now(timezone.utc),
@@ -354,6 +387,7 @@ def test_a_busca_diz_em_que_lugar_os_canais_dele_aparecem_e_os_parecidos(monkeyp
     from telethon.tl.functions.channels import GetChannelRecommendationsRequest, GetFullChannelRequest
     from telethon.tl.functions.contacts import SearchRequest
     _cadastrar(("-1000000000005", "Acervo"), ("-1000000000006", "Grupo"))
+    oc.db.salvar_config("alvos_espiao", {"alvos": ["https://t.me/Prontos"]})
     outro, dele = _canal(9, "Vídeos Prontos", 544, "prontos"), _canal(5, "Acervo", 223, "acervo")
     pedidos = []
 
@@ -382,7 +416,7 @@ def test_a_busca_diz_em_que_lugar_os_canais_dele_aparecem_e_os_parecidos(monkeyp
     texto = open(os.path.join(oc.PASTA, "busca.md"), encoding="utf-8").read()
     assert f"| {oc.BUSCAS[0]} | Acervo em 3º | nenhum | 3 |" in texto
     assert f"| {oc.BUSCAS[1]} | nenhum | Acervo | 1 |" in texto            # a dona do canal o vê à parte
-    assert "1. uma pessoa ou um bot\n2. Vídeos Prontos (@prontos), 544 membros, canal\n3. Acervo (@acervo)" in texto
+    assert "1. uma pessoa ou um bot\n2. Vídeos Prontos (@prontos), 544 membros, canal, fonte dos robôs\n3. Acervo (@acervo)" in texto
     assert "## Acervo: Acervo (@acervo), 223 membros, canal\ndescrição: Vídeos de graça todo dia\nparecidos: 31\n- Vídeos Prontos" in texto
     assert "## Grupo: Grupo, 93 membros, grupo\n" in texto and "parecidos: 0" in texto
     # O Telegram só dá os parecidos de canal, e nada aqui escreve em lugar nenhum.
