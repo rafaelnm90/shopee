@@ -5041,9 +5041,12 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
                  "Achei na Shopee gelo com desconto", "POV: você solta o gelo inteiro") == "POV: você solta o gelo inteiro"
     # A pergunta leva os fatos e o nome sem a marca, e pede as fórmulas só na vez delas.
     assert "a mão empurra o fundo" in pedidos[0] and "o gelo gruda na forma" in pedidos[0] and "Tal" not in pedidos[0]
-    assert "Achei na Shopee" in pedidos[0]
+    assert "Achei na Shopee" in pedidos[0] and "Quem mora de aluguel" not in pedidos[0]
     assert frase(False, "Achei na Shopee a forma que solta", "Olha como o gelo sai fácil.") == "Olha como o gelo sai fácil"
     assert "Achei na Shopee" not in pedidos[0] and "curiosidade ou de emoção" in pedidos[0]
+    # Sem a fórmula, a frase também pode dizer para quem é o produto, quando ele é de um grupo certo de pessoas.
+    assert "Quem mora de aluguel precisa disso" in pedidos[0]
+    assert frase(False, "Quem faz festa em casa precisa disso", "O gelo sai fácil") == "Quem faz festa em casa precisa disso"
     # Nenhuma opção serve, ou a IA não responde: fica a da 1ª resposta.
     assert frase(True, "Achei na Shopee a forma top") == "Achei na Shopee a forma ideal"
     respostas[:] = ["sem json"]
@@ -5051,7 +5054,7 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
     linhas = [(l[2], l[3], l[5]) for l in rp.contagem("2000-01-01 00:00:00") if l[1] == edicao_video.PROCESSO_DA_MELHOR_FRASE]
     assert sorted(linhas) == [
         ("a da 1ª resposta", "a IA não deu as opções", 1), ("a da 1ª resposta", "serve para qualquer produto", 1),
-        ("uma das opções", "a 2ª", 1), ("uma das opções", "a 7ª", 1)]
+        ("uma das opções", "a 1ª", 1), ("uma das opções", "a 2ª", 1), ("uma das opções", "a 7ª", 1)]
     # Sem os fatos, a pergunta nem sai.
     pedidos.clear()
     assert edicao_video.opcoes_da_frase_do_comeco("Forma", {"dor": "gruda"}) == [] and not pedidos
