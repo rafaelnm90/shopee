@@ -3,6 +3,8 @@ import asyncio
 import logging
 from types import SimpleNamespace
 
+import pytest
+
 from conftest import rodar
 
 
@@ -176,6 +178,34 @@ def test_painel_sem_hora_renova_e_sem_painel_nao_cria(bm, monkeypatch):
     assert publicados == []                                     # nenhum painel no tópico ainda
     bm.salvar_submissao_config({**bm.ler_submissao_config(), "msg_botao_ofertas": 55})
     rodar(bm.renovar_botao_ofertas_velho())                     # painel de antes da renovação
+    assert publicados == [100]
+
+
+@pytest.mark.parametrize("erro, novo", [
+    (None, False),                                                       # o texto novo entrou no mesmo painel
+    ("Bad Request: message is not modified", False),
+    ("Request timeout error", False),                                    # sem saber, não duplica: a renovação das 24 h cuida
+    ("Bad Request: message to edit not found", True),
+    ("Bad Request: message can't be edited", True)])
+def test_o_painel_que_esta_no_topico_nao_e_mandado_de_novo_a_cada_reinicio(bm, monkeypatch, erro, novo):
+    # 23/12/2026: cada deploy mandava um painel igual, e os membros viam mensagem não lida sem nada novo.
+    publicados, _ = _painel_ofertas(bm, monkeypatch)
+    bm.salvar_submissao_config({**bm.ler_submissao_config(), "msg_botao_ofertas": 55})
+    editados = []
+
+    async def editar(texto, chat_id=None, message_id=None, parse_mode=None, reply_markup=None):
+        editados.append((texto, chat_id, message_id, reply_markup.inline_keyboard[0][0].callback_data))
+        if erro:
+            raise RuntimeError(erro)
+    monkeypatch.setattr(bm.bot, "edit_message_text", editar)
+    rodar(bm.conferir_botao_ofertas_ao_ligar())
+    assert editados == [(bm.TEXTO_BOTAO_OFERTAS, -1001, 55, "iniciar_wizard_oferta")]
+    assert publicados == ([100] if novo else []) and bm.ler_submissao_config()["msg_botao_ofertas"] == (100 if novo else 55)
+
+
+def test_sem_painel_guardado_o_reinicio_manda_o_primeiro(bm, monkeypatch):
+    publicados, _ = _painel_ofertas(bm, monkeypatch)
+    rodar(bm.conferir_botao_ofertas_ao_ligar())
     assert publicados == [100]
 
 

@@ -17245,6 +17245,34 @@ _lock_botao_ofertas = asyncio.Lock()
 # Decisão do Rafael: DECISOES.md, Grupo Público e Achadinhos.
 IDADE_RENOVAR_PAINEL = timedelta(hours=24)
 
+def teclado_do_envio():
+    """O botão do painel fixo de submissão."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎬 Iniciar Postagem de Oferta", callback_data="iniciar_wizard_oferta")]])
+
+
+async def conferir_botao_ofertas_ao_ligar():
+    """
+    Ao ligar: o painel fixo de submissão que ainda está no tópico fica onde está, só com o texto de agora; o que não está
+    mais lá é mandado de novo. Mandar um painel a cada reinício deixava "mensagem não lida" para os membros, sem nada
+    novo, uma vez por deploy. Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Grupo Público e Achadinhos.
+    """
+    config = ler_submissao_config()
+    if config.get("grupo_id") and config.get("msg_botao_ofertas"):
+        try:
+            await bot.edit_message_text(TEXTO_BOTAO_OFERTAS, chat_id=config["grupo_id"], message_id=int(config["msg_botao_ofertas"]),
+                                        parse_mode="HTML", reply_markup=teclado_do_envio())
+            return
+        except Exception as e:
+            erro = str(e).lower()
+            if not any(sumiu in erro for sumiu in ("not found", "can't be edited", "message_id_invalid")):
+                if "message is not modified" not in erro:
+                    logger.warning(f"⚠️ [Painel Fixo] Não consegui conferir o painel de submissão: {type(e).__name__}")
+                return
+            logger.info("📌 [Painel Fixo] O painel de submissão não está mais no tópico: vai um novo.")
+    await reenviar_botao_ofertas()
+
+
 async def reenviar_botao_ofertas():
     """Recria o painel fixo de submissão no fim do tópico de escuta e o fixa."""
     async with _lock_botao_ofertas:
@@ -17256,18 +17284,13 @@ async def reenviar_botao_ofertas():
             logger.warning("⚠️ [Painel Fixo] Grupo ou Tópico de Escuta não configurado. Reenvio abortado.")
             return
 
-        from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-        teclado_iniciar = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🎬 Iniciar Postagem de Oferta", callback_data="iniciar_wizard_oferta")]
-        ])
-
         thread_param = int(topico_envio) if int(topico_envio) not in (0, 1) else None
 
         try:
             msg = await bot.send_message(
                 chat_id=grupo_id,
                 text=TEXTO_BOTAO_OFERTAS,
-                reply_markup=teclado_iniciar,
+                reply_markup=teclado_do_envio(),
                 parse_mode="HTML",
                 message_thread_id=thread_param,
                 disable_notification=True
@@ -19629,7 +19652,7 @@ async def main():
 
     # Painéis de submissão que o restart deixou órfãos
     await limpar_paineis_orfaos()
-    await reenviar_botao_ofertas()
+    await conferir_botao_ofertas_ao_ligar()
     await atualizar_texto_do_painel_busca()
     await renovar_painel_busca_velho()
 
