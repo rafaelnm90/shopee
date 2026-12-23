@@ -6410,17 +6410,21 @@ def test_punicao_sem_apelar_aqui_nao_e_lembrada(monkeypatch, avisos, ia_da_apela
     assert irrelevante["situacao"] == "encerrada" and "prazo" in irrelevante["observacao"]
 
 
-def test_a_saude_do_dia_no_curso_le_so_a_saude_sem_o_resumo(monkeypatch, avisos, ia_da_apelacao):
-    # P348 2 (30/11/2026): com o robô pausado pelo curso, a Saúde do Vídeo do dia sai de manhã, entre uma aula e outra:
-    # só a Saúde, sem as leituras de passagem (o celular volta logo ao curso) e sem o resumo no privado; a punição nova
-    # é recorrida pelo robô, como antes do curso (pedido do Rafael de 30/11/2026), com o aviso de cada recurso.
+def test_a_saude_do_dia_no_curso_le_a_saude_e_as_visualizacoes_sem_o_resumo(monkeypatch, avisos, ia_da_apelacao):
+    # P348 2 (30/11/2026): com o robô pausado pelo curso, a Saúde do Vídeo do dia sai de manhã, entre uma aula e outra,
+    # sem as leituras de passagem (o celular volta logo ao curso) e sem o resumo no privado; a punição nova é recorrida
+    # pelo robô, como antes do curso (pedido do Rafael de 30/11/2026), com o aviso de cada recurso. Desde a P457 1
+    # (23/12/2026), as visualizações da grade do Perfil vão junto.
     _postado_pelo_robo()
     de_passagem = []
-    for nome in ("_anotar_visualizacoes_junto", "_ler_o_cupom_do_dia_junto", "_ler_os_mais_vendidos_junto"):
+    monkeypatch.setattr(robo, "_anotar_visualizacoes_junto",
+                        lambda d, agora=None, no_curso=False: de_passagem.append(("grade", no_curso)))
+    for nome in ("_ler_o_cupom_do_dia_junto", "_ler_os_mais_vendidos_junto"):
         monkeypatch.setattr(robo, nome, lambda d, agora=None, nome=nome: de_passagem.append(nome))
     resultado = robo.rodada(saude_no_curso=True, d=AppDaSaude(), agora=momento("2026-10-24 10:00"))
     assert resultado == "saúde lida: 3 punição(ões) em 30 dias, 2 nova(s)"
-    assert de_passagem == [] and not any("Pontos de penalidade" in a for a in avisos)
+    assert de_passagem == [("grade", True)] and not any("Pontos de penalidade" in a for a in avisos)
+    de_passagem.clear()
     assert robo.ler_estado()["saude_lida_em"] == "2026-10-24 10:00:00"
     assert len([p for p in robo.apelacoes.todas() if p["recorrida_por"] == "robô"]) == 2
     assert sum("recorri sozinho" in a for a in avisos) == 2
@@ -10213,6 +10217,38 @@ def test_visualizacoes_sem_nenhum_achado_dizem_o_que_a_grade_mostrou_e_guardam_o
     # Nenhuma capa carregou nem depois das esperas.
     assert robo.anotar_visualizacoes(AppDaGrade([cinza]), agora) == (0, 1)
     assert registro() == ("0 de 1 vídeo(s); na grade: 2 quadro(s), 2 com o número, 0 com a capa", 0)
+
+
+def test_no_curso_a_grade_guarda_os_videos_que_o_rafael_postou_a_mao(monkeypatch):
+    # P457 1 (23/12/2026): com o robô parado pelo curso, quem posta é o Rafael, e só 6 dos 59 vídeos mandados tinham o
+    # Postei ✅. De manhã, junto da Saúde, a grade diz quais foram ao ar e quantas pessoas viram cada um.
+    monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: None)
+    vsv, assistente = robo.visualizacoes, robo.assistente
+    ontem, hoje, amanha = (momento(f"2026-12-{dia} 08:10") for dia in (23, 24, 25))
+    tela = lambda *sementes: _tela_da_grade([(361 * (i % 3), 1210 + 473 * (i // 3), semente, [vistas])
+                                             for i, (semente, vistas) in enumerate(sementes)])
+    # A 1ª leitura: nada é novo, porque todos já estavam lá.
+    app = AppDaGrade([tela((1, "3,4 mil"), (2, "57"), (3, "40"))])
+    assert robo.anotar_visualizacoes(app, ontem, no_curso=True) == (0, 0)
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?", robo.PROCESSO_DA_GRADE) == (
+        "lidos", "3 vídeo(s), a 1ª leitura; 0 dos mandados a ele, 0 sem o Postei")
+    # O assistente manda dois vídeos, e ele posta só o 2º, sem tocar no Postei ✅.
+    for ident, semente in (("viral:a", 7), ("viral:b", 8)):
+        assistente.registrar(ident, "enviado", agora=momento("2026-12-23 14:00"), item=f"item-{ident[-1]}",
+                             estilo="zoeira", capa=_marca(semente))
+    app = AppDaGrade([tela((8, "12"), (1, "3,5 mil"), (2, "60"), (3, "41"), (9, "5"))])
+    assert robo.anotar_visualizacoes(app, hoje, no_curso=True) == (0, 0)
+    assert consultar("SELECT detalhe FROM registro_processos WHERE processo = ? ORDER BY rowid DESC",
+                     robo.PROCESSO_DA_GRADE) == ("5 vídeo(s), 1 novo(s); 1 dos mandados a ele, 1 sem o Postei",)
+    # Ele foi ao ar no meio das duas leituras; o produto dele conta como postado, e o do outro vídeo, não.
+    assert assistente.postei_com_a_hora() == [("item-b", "2026-12-23 20:10:00")]
+    assert assistente.postados_pelo_estilo() == [("2026-12-23", "zoeira", ["item-b"])]
+    robo.anotar_visualizacoes(AppDaGrade([tela((8, "90"), (1, "3,5 mil"), (2, "61"))]), amanha, no_curso=True)
+    (video,) = assistente.vistos_por_estilo()
+    assert video == {"postado_em": "2026-12-23 20:10:00", "estilo": "zoeira",
+                     "vistas": [["2026-12-24 08:10:00", 12], ["2026-12-25 08:10:00", 90]]}
+    # O vídeo do pé da tela (9) é um antigo que subiu, e não um novo.
+    assert [v["enviado"] for v in vsv.videos_da_grade()] == ["viral:b"]
 
 
 def test_sem_video_com_marca_nao_abre_o_perfil(monkeypatch):

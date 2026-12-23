@@ -2198,3 +2198,26 @@ def test_os_convites_nos_grupos_so_em_numeros_e_cobrados_quando_nao_saem():
     assert checkup.pontos_dos_convites(enviado, agora)[1] == [] and "em 24 h 3" in checkup.pontos_dos_convites(enviado, agora)[0]
     cg._mudar(lambda estado: estado.update(parado_ate="2026-12-30 10:00:00"))
     assert checkup.pontos_dos_convites({}, agora)[1] == ["Convites nos grupos: parados pelo Telegram até 2026-12-30 (sinal de spam)"]
+
+
+def test_o_checkup_mostra_a_leitura_do_perfil_e_os_estilos_so_em_porcento():
+    # P457 1 (23/12/2026): os números de visualizações só saem no relatório cifrado das vendas.
+    import assistente_shopee_video as assistente
+    import visualizacoes_shopee_video as visualizacoes
+    assert checkup._linhas_do_perfil(AGORA) == []
+    marcas = [f"{0xFFFF << (16 * i):016x}" for i in range(4)]
+    leitura = AGORA - timedelta(days=4)
+    visualizacoes.guardar_a_grade([(marcas[3], 900, False)], [], leitura.strftime("%Y-%m-%d %H:%M:%S"))
+    for i, (estilo, marca) in enumerate((("zoeira", marcas[0]), ("normal", marcas[1]))):
+        assistente.registrar(f"viral:{i}", "enviado", agora=leitura + timedelta(hours=1), estilo=estilo, capa=marca)
+    for dias, (da_zoeira, da_normal) in enumerate(((60, 40), (90, 45), (120, 50)), 1):
+        momento = (leitura + timedelta(days=dias)).strftime("%Y-%m-%d %H:%M:%S")
+        lida = visualizacoes.guardar_a_grade([(marcas[0], da_zoeira, False), (marcas[1], da_normal, False), (marcas[3], 901, False)],
+                                             assistente.para_achar_na_grade(AGORA), momento)
+        assistente.anotar_na_grade(lida["dele"], momento)
+    primeira, *estilos = checkup._linhas_do_perfil(AGORA)
+    assert "3 vídeo(s), 0 novo(s), 2 dos mandados ao Rafael" in primeira
+    assert estilos == ["   normal: 1 vídeo(s) | com 1 dia(s): -33% contra os outros estilos | com 3 dia(s): -58% contra os "
+                       "outros estilos",
+                       "   zoeira: 1 vídeo(s) | com 1 dia(s): +50% contra os outros estilos | com 3 dia(s): +140% contra os "
+                       "outros estilos"]

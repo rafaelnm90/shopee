@@ -2504,7 +2504,8 @@ def test_o_registro_guarda_a_edicao_do_video_mandado_para_comparar_as_vendas(tmp
     assert {itens[0]: estilo for _dia, estilo, itens in asv.postados_pelo_estilo()} == {
         "item_z": "zoeira", "item_n": "normal", "item_c": asv.EDICAO_DO_CLAUDE, "item_d": asv.AS_DUAS_VERSOES,
         "item_p": "dinamico"}
-    assert consultar("SELECT capa FROM shopee_video_enviados WHERE id_unico = 'd'") == ("",)
+    # A capa é a mesma nas duas versões: a leitura da grade continua achando o vídeo (P457 1).
+    assert consultar("SELECT capa FROM shopee_video_enviados WHERE id_unico = 'd'") == ("f0" * 8,)
 
 
 def test_a_2a_versao_do_rafael_vai_ao_privado_e_ao_pedido_dele_no_grupo(tmp_path):
