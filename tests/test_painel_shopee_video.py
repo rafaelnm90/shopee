@@ -2385,6 +2385,52 @@ def test_postei_deixa_os_botoes_de_copiar_na_mensagem(bm, Msg):
         "❤️ Abrir o produto", "📋 Copiar o título", "🏷️ Copiar o nome do produto", "💬 Copiar o comentário"]
 
 
+def test_mandar_outro_deixa_o_video_de_lado_e_prepara_outro_na_hora(bm, Msg, monkeypatch):
+    # A estratégia do vídeo que o Rafael mandou em 16/12: só vale postar em produto com até 5 Vídeos em Destaque.
+    from types import SimpleNamespace
+    sv = _painel(bm)
+    pedidos, desistidos = [], []
+
+    async def preparar(_bot, _admin, fonte=None, cobrindo=False, na_hora=False):
+        pedidos.append((fonte, na_hora))
+        return sv.assistente.MANDADO_NO_PRIVADO if len(pedidos) == 1 else "nenhum vídeo novo na fonte"
+    monkeypatch.setattr(sv.assistente, "preparar_e_enviar", preparar)
+    monkeypatch.setattr(sv.assistente.espera, "desistir", desistidos.append)
+    for ident in ("v1", "v2"):
+        sv.assistente.registrar(ident, "enviado", "", cobrindo=True)
+    teclado = sv.assistente.botoes_da_postagem({"link": "https://s.shopee.com.br/x", "titulo": "Vaso"}, "v1")
+    outro = next(b for linha in teclado.inline_keyboard for b in linha if b.text == sv.assistente.BOTAO_OUTRO)
+    respostas, teclados, mensagem = [], [], Msg()
+
+    async def editar(reply_markup=None):
+        teclados.append(reply_markup)
+    mensagem.edit_reply_markup = editar
+
+    async def responder(texto, **k):
+        respostas.append(texto)
+
+    def clique(dado, quem=bm.ADMIN_ID):
+        return SimpleNamespace(data=dado, from_user=SimpleNamespace(id=quem), message=mensagem, answer=responder)
+    rodar(sv.outro_no_assistente(clique(outro.callback_data, quem=1)))                 # só o Rafael troca
+    assert not respostas and sv.assistente.enviados_hoje() == 2
+    rodar(sv.outro_no_assistente(clique(outro.callback_data)))
+    assert pedidos == [("autorais", True)] and desistidos == ["v1"] and teclados == [None]
+    assert "ficou de lado" in mensagem.saidas[-1]
+    # O trocado não conta no plano do dia nem como vídeo sem o Postei, e o 2º toque nele não pede mais nada.
+    assert sv.assistente.enviados_hoje() == 1
+    assert sv.assistente.sem_postei_cobrindo_o_robo(sv.assistente.hoje()) == 1
+    rodar(sv.outro_no_assistente(clique(outro.callback_data)))
+    assert respostas[-1] == "Este vídeo já foi trocado ou marcado como postado." and len(pedidos) == 1
+    assert consultar("SELECT COUNT(*), MAX(resultado) FROM registro_processos WHERE processo = ?",
+                     sv.PROCESSO_DO_OUTRO) == (1, "trocado")
+    # O já postado não é trocado, e a falta de outro vídeo é dita.
+    sv.assistente.registrar("v3", "enviado", "")
+    sv.assistente.marcar_postado(sv.assistente.chave_do_envio("v3"))
+    assert not sv.assistente.trocar(sv.assistente.chave_do_envio("v3"))
+    rodar(sv.outro_no_assistente(clique(sv.assistente.CALLBACK_OUTRO + sv.assistente.chave_do_envio("v2"))))
+    assert mensagem.saidas[-1] == "⚠️ Não mandei: nenhum vídeo novo na fonte."
+
+
 def test_retomar_diz_os_horarios_fechados_pelo_assistente_e_os_sem_postei(bm, Msg, Est, monkeypatch):
     from datetime import datetime
     from fuso import fuso_horario

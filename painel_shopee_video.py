@@ -528,6 +528,33 @@ async def postei_no_assistente(callback: types.CallbackQuery):
         await callback.message.answer(resposta)
 
 
+# O Mandar outro ⏭️ dos mesmos vídeos (assistente_shopee_video.trocar).
+PROCESSO_DO_OUTRO = "assistente: mandar outro"
+
+
+@router.callback_query(F.data.startswith(assistente.CALLBACK_OUTRO))
+async def outro_no_assistente(callback: types.CallbackQuery):
+    """Mandar outro ⏭️ num vídeo do assistente: ele fica de lado, e outro é preparado na hora, como no Enviar 1 Agora 📤."""
+    if callback.from_user is None or callback.from_user.id != ADMIN_ID:
+        return
+    if _envio.locked():
+        await callback.answer("Já estou preparando uma postagem. Ela chega em instantes.")
+        return
+    if not assistente.trocar(callback.data[len(assistente.CALLBACK_OUTRO):]):
+        await callback.answer("Este vídeo já foi trocado ou marcado como postado.")
+        return
+    registro_processos.registrar("shopee_video", PROCESSO_DO_OUTRO, "trocado", ok=True)
+    await callback.answer("Preparando outro vídeo.")
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    await callback.message.answer("⏭️ Este vídeo ficou de lado. Preparando outro, já editado (de 2 a 4 min).")
+    resultado = await enviar_um(ler_config()["fonte"], na_hora=True)
+    if resultado != assistente.MANDADO_NO_PRIVADO:
+        await callback.message.answer(f"⚠️ Não mandei: {resultado}.")
+
+
 @router.callback_query(F.data.startswith((apelacoes.CALLBACK_RECORRI, apelacoes.CALLBACK_NAO_VAI)))
 async def decisao_da_apelacao(callback: types.CallbackQuery):
     """Já recorri ou Não vou recorrer: o lembrete daquela punição para."""

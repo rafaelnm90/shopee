@@ -372,7 +372,7 @@ def decidir_envio(config, agora=None):
 # manhã o acha entre os vídeos do Perfil (P457 1): no_ar_em, quando ele foi ao ar, pela 1ª leitura em que apareceu, e
 # vistas, as visualizações de cada dia ([[momento, número]]).
 COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao", "rosto", "estilo", "capa",
-                 "no_ar_em", "vistas")
+                 "no_ar_em", "vistas", "trocado_em")
 # Quando o Rafael postou o vídeo mandado: o Postei ✅ e, sem ele, a leitura da grade (P457 1).
 QUANDO_FOI_AO_AR = "COALESCE(NULLIF(postado_em, ''), NULLIF(no_ar_em, ''), '')"
 # Até quantos dias depois de mandado o vídeo ainda é procurado na grade.
@@ -803,6 +803,15 @@ def assinaturas_mandadas():
 CALLBACK_POSTEI = "sv_postei:"
 BOTAO_POSTEI = "Postei ✅"
 MARCADO, JA_MARCADO, NAO_ACHADO = "marcado", "já marcado", "não achado"
+# A página do produto mostra os primeiros vídeos dele em Vídeos em Destaque, e é ali que o comprador os vê: no vídeo da
+# estratégia que o Rafael mandou em 16/12/2026 ("qro sem dúvidas implementar isso"), só vale postar em produto com até 5.
+# Enquanto o robô não conta sozinho, no celular, quem olha é o Rafael, ao favoritar, e o Mandar outro ⏭️ (trocar) traz
+# outro vídeo na hora no lugar do que ele não vai postar. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+CALLBACK_OUTRO = "sv_outro:"
+BOTAO_OUTRO = "Mandar outro ⏭️"
+DICA_DO_DESTAQUE = (
+    "\n👀 Na página do produto, desça até <b>Vídeos em Destaque</b>: com até 5 vídeos, o seu pode aparecer para quem vai "
+    f"comprar. Com mais que isso, quase ninguém o vê: toque em <b>{BOTAO_OUTRO}</b>.")
 
 
 def chave_do_envio(id_unico):
@@ -822,9 +831,9 @@ def o_que_os_botoes_levam(textos, produtos, link, nomes):
 
 def botoes_da_postagem(botoes, id_unico=""):
     """
-    Os botões embaixo dos passos, na ordem de usar: abrir o produto para favoritar, copiar o título, o nome no vídeo e o
-    comentário com um toque e, com id_unico (o privado do Rafael), o Postei ✅. botoes: o_que_os_botoes_levam; o envio
-    guardado sem eles vai só com o Postei. None sem nenhum.
+    Os botões embaixo dos passos, na ordem de usar: abrir o produto para favoritar, com id_unico (o privado do Rafael) o
+    Mandar outro ⏭️, copiar o título, o nome no vídeo e o comentário com um toque e, com id_unico, o Postei ✅. botoes:
+    o_que_os_botoes_levam; o envio guardado sem eles vai só com o Postei. None sem nenhum.
     Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
     """
     from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
@@ -835,7 +844,9 @@ def botoes_da_postagem(botoes, id_unico=""):
         return [InlineKeyboardButton(text=rotulo, copy_text=CopyTextButton(text=texto))] if (
             0 < len(texto) <= MAXIMO_DO_COPIAR) else []
 
-    linhas = [[InlineKeyboardButton(text="❤️ Abrir o produto", url=botoes["link"])] if botoes.get("link") else [],
+    outro = [InlineKeyboardButton(text=BOTAO_OUTRO, callback_data=f"{CALLBACK_OUTRO}{chave_do_envio(id_unico)}")
+             ] if id_unico and botoes.get("link") else []
+    linhas = [[InlineKeyboardButton(text="❤️ Abrir o produto", url=botoes["link"])] if botoes.get("link") else [], outro,
               copiar("📋 Copiar o título", "titulo"), copiar("🏷️ Copiar o nome do produto", "nome"),
               copiar("💬 Copiar o comentário", "comentario")]
     if id_unico:
@@ -846,9 +857,10 @@ def botoes_da_postagem(botoes, id_unico=""):
 
 
 def sem_o_postei(teclado):
-    """O teclado dos passos depois do Postei ✅: os botões de copiar ficam (o comentário se cola depois de postar)."""
+    """O teclado dos passos depois do Postei ✅: os botões de copiar ficam (o comentário se cola depois de postar), e o
+    Mandar outro ⏭️ sai com ele."""
     linhas = [linha for linha in getattr(teclado, "inline_keyboard", None) or []
-              if not any((botao.callback_data or "").startswith(CALLBACK_POSTEI) for botao in linha)]
+              if not any((botao.callback_data or "").startswith((CALLBACK_POSTEI, CALLBACK_OUTRO)) for botao in linha)]
     return type(teclado)(inline_keyboard=linhas) if linhas else None
 
 
@@ -872,6 +884,26 @@ def marcar_postado(chave, agora=None):
     return NAO_ACHADO, False
 
 
+def trocar(chave, agora=None):
+    """
+    O Rafael tocou em Mandar outro ⏭️: o vídeo mandado (o de chave_do_envio) fica marcado como trocado, não conta no plano do
+    dia, e a 2ª versão dele, se ainda vinha, não vem mais. O produto continua de lado como o dos outros mandados. Devolve
+    True, ou False quando não achou, já foi trocado ou já foi postado.
+    """
+    momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
+    with db.conexao() as con:
+        _criar_tabela(con)
+        abertos = [linha[0] for linha in con.execute(
+            "SELECT id_unico FROM shopee_video_enviados WHERE status = 'enviado' AND COALESCE(postado_em, '') = '' "
+            "AND COALESCE(trocado_em, '') = ''")]
+        achado = next((id_unico for id_unico in abertos if chave_do_envio(id_unico) == chave), None)
+        if achado is None:
+            return False
+        con.execute("UPDATE shopee_video_enviados SET trocado_em = ? WHERE id_unico = ?", (momento, achado))
+    espera.desistir(achado)
+    return True
+
+
 def postados_cobrindo_o_robo(dia):
     """
     Os ids dos vídeos que saíram com o robô sem o celular e que o Rafael marcou como postados no dia
@@ -889,15 +921,18 @@ def sem_postei_cobrindo_o_robo(dia):
     with db.conexao() as con:
         _criar_tabela(con)
         return con.execute("SELECT COUNT(*) FROM shopee_video_enviados WHERE status = 'enviado' AND cobrindo = '1' "
-                           "AND enviado_em LIKE ? AND COALESCE(postado_em, '') = ''", (dia + "%",)).fetchone()[0]
+                           "AND enviado_em LIKE ? AND COALESCE(postado_em, '') = '' AND COALESCE(trocado_em, '') = ''",
+                           (dia + "%",)).fetchone()[0]
 
 
 def enviados_hoje(agora=None):
-    """Os vídeos que o assistente mandou hoje no privado (os do grupo dos amigos não contam no plano do dia)."""
+    """Os vídeos que o assistente mandou hoje no privado (os do grupo dos amigos e os que o Rafael trocou por outro não
+    contam no plano do dia)."""
     with db.conexao() as con:
         _criar_tabela(con)
         return con.execute("SELECT COUNT(*) FROM shopee_video_enviados WHERE status = 'enviado' "
-                           "AND enviado_em LIKE ? AND COALESCE(amigo, '') = ''", (hoje(agora) + "%",)).fetchone()[0]
+                           "AND enviado_em LIKE ? AND COALESCE(amigo, '') = '' AND COALESCE(trocado_em, '') = ''",
+                           (hoje(agora) + "%",)).fetchone()[0]
 
 
 def enviados_aos_amigos(agora=None):
@@ -1664,7 +1699,7 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
         adicionar = "Adicionar Produto → Minhas Curtidas → os produtos, na ordem da lista → Postar."
     elif len(produtos) == 1:
         favoritar = (f"2️⃣ <b>Favorite o produto</b> ❤️\n{_linha_do_produto(produtos[0])}\n"
-                     f"🔗 {html.escape(link)}\nAbra, toque no coração e volte aqui.")
+                     f"🔗 {html.escape(link)}\nAbra, toque no coração e volte aqui." + ("" if amigo else DICA_DO_DESTAQUE))
         adicionar = "Adicionar Produto → Minhas Curtidas → o produto → Postar."
     elif produtos:
         linhas = [f"{i}. {_linha_do_produto(p)}" for i, p in enumerate(produtos, 1)]
