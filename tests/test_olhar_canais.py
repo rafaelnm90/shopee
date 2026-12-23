@@ -337,7 +337,7 @@ def test_o_pacote_cifrado_abre_no_ambiente_do_claude(monkeypatch, tmp_path):
 
 def test_o_log_publico_so_tem_contagens(capsys, monkeypatch):
     monkeypatch.setattr(oc, "pedir", lambda tipo, horas: f"{tipo}-{horas}")
-    monkeypatch.setattr(oc, "esperar", lambda numero: {"estado": oc.PRONTO, "numero": numero,
+    monkeypatch.setattr(oc, "esperar", lambda numero, *_: {"estado": oc.PRONTO, "numero": numero,
                                                        "contas": {"conversas": 5, "mensagens": 40, "nome": "x"}})
     assert oc.main(["olhar"]) == 0 and oc.main(["radar", "12"]) == 0
     assert capsys.readouterr().out == "Pronto: 5 conversa(s), 40 mensagem(ns)\n" * 2
@@ -380,6 +380,76 @@ def _canal(ident, titulo, membros, endereco=None, canal=True):
     from telethon.tl import types
     return types.Channel(id=ident, title=titulo, photo=types.ChatPhotoEmpty(), date=datetime.now(timezone.utc),
                          username=endereco, participants_count=membros, broadcast=canal, megagroup=not canal)
+
+
+def test_as_fontes_de_fora_dizem_por_que_cada_fonte_do_espiao_nao_manda_e_acham_as_abertas(monkeypatch):
+    from telethon.tl import types
+    from telethon.tl.functions.contacts import SearchRequest
+    _cadastrar(("-1005", "O dele"))
+    oc.db.salvar_config("alvos_espiao", {"alvos": ["@Manda", "https://t.me/semlink", "-1003", "@fora", "-1009:12", "-1009:15"]})
+    agora, link = datetime.now(timezone.utc), "https://s.shopee.com.br/abc"
+    aberto, dele, fechado = _canal(20, "Vídeos Abertos", 900, "abertos"), _canal(5, "O dele", 9, "dele"), _canal(21, "Sem endereço", 5)
+    entrou = []
+
+    class Contas(Conta):
+        async def iter_dialogs(self):
+            for ident, nome, endereco, dias in ((-1001, "Manda", "manda", 0), (-1002, "Sem link", "SemLink", 1), (-1003, "Parado", None, 30)):
+                yield N(id=ident, name=nome, is_group=False, is_channel=True, pinned=False, date=agora - timedelta(days=dias),
+                        entity=N(id=ident, username=endereco))
+
+        async def get_entity(self, alvo):
+            if alvo == "@fora":
+                return N(id=-1004)
+            raise ValueError("fechado")
+
+        async def iter_messages(self, entidade, limit=None):
+            for m in self.conversas.get(entidade.id, [])[:limit]:
+                yield m
+
+        async def __call__(self, pedido):
+            entrou.append(pedido)
+            return types.contacts.Found(my_results=[], results=[], chats=[aberto, dele, fechado], users=[])
+    conta = Contas({-1001: [_msg(1, link, video=True), _msg(2, link, video=True)], -1002: [_msg(3, "sem", video=True)],
+                    -1004: [_msg(4, link, video=True)], 20: [_msg(5, link, video=True), _msg(6, "sem", video=True)]})
+
+    async def sem_esperar(_s):
+        return None
+    monkeypatch.setattr(oc.asyncio, "sleep", sem_esperar)
+    monkeypatch.setattr(oc.links_shopee, "extrair_link_shopee", lambda m: link if link in m.message else None)
+    monkeypatch.setattr(oc, "conversas_do_rafael", lambda: [("-1005", "O dele")])
+    oc.pedir(oc.FONTES_DE_FORA)
+    assert rodar(oc.atender(conta)) == oc.PRONTO
+    texto = open(os.path.join(oc.PASTA, "fontes_fora.md"), encoding="utf-8").read()
+    hoje = f"{agora:%d/%m/%Y}"
+    assert f"| Manda (@manda) | {oc.MANDA} | 2 | 2 | {hoje} |" in texto
+    assert f"| Sem link (@semlink) | {oc.SEM_LINK} | 0 | 1 | {hoje} |" in texto
+    assert f"| Parado (-1003) | {oc.PARADO} | 0 | 0 | {agora - timedelta(days=30):%d/%m/%Y} |" in texto
+    assert f"| (@fora) | {oc.FORA_DA_CONTA} | 1 | 1 | {hoje} |" in texto
+    # Os tópicos do mesmo grupo contam uma vez, e o que não abre fica dito.
+    assert texto.count("(-1009)") == 1 and f"| (-1009) | {oc.NAO_ABRE} | 0 | 0 | ? |" in texto
+    # Dos abertos da busca, só o de fora que manda vídeo com link, uma vez, sem o do Rafael nem o sem endereço.
+    assert texto.count("Vídeos Abertos (@abertos), 900 membros, canal") == 1 and f"| {oc.BUSCAS[0]} | 1 | 2 | {hoje} |" in texto
+    assert "O dele" not in texto and "Sem endereço" not in texto
+    # Só lê: a única coisa que pede ao Telegram, além das mensagens, é a busca.
+    assert {type(p) for p in entrou} == {SearchRequest}
+    assert oc.db.ler_config(oc.CHAVE, {})["contas"] == {"fontes_da_lista": 5, "mandam": 1, "de_fora": 2, "abertos": 1}
+
+
+def test_as_fontes_de_fora_sem_tempo_dizem_o_que_ficou_sem_ler(monkeypatch):
+    oc.db.salvar_config("alvos_espiao", {"alvos": ["@um", "@dois"]})
+    monkeypatch.setattr(oc, "PRAZO_DAS_FONTES", -1)
+    monkeypatch.setattr(oc, "PRAZO_DA_BUSCA_DAS_FONTES", -1)
+    monkeypatch.setattr(oc, "BUSCAS", ())
+    monkeypatch.setattr(oc, "conversas_do_rafael", lambda: [])
+
+    class Vazia(Conta):
+        async def iter_dialogs(self):
+            for d in ():
+                yield d
+    oc.pedir(oc.FONTES_DE_FORA)
+    assert rodar(oc.atender(Vazia({}))) == oc.PRONTO
+    texto = open(os.path.join(oc.PASTA, "fontes_fora.md"), encoding="utf-8").read()
+    assert texto.count(oc.SEM_TEMPO) == 2
 
 
 def test_a_busca_diz_em_que_lugar_os_canais_dele_aparecem_e_os_parecidos(monkeypatch):
