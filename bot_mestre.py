@@ -3264,11 +3264,12 @@ def destinos_da_isca(tipo):
 
 
 async def por_a_apresentacao_dos_canais():
-    """Ao ligar, o nome e a descrição novos do Canal Afiliados e do Viral, e a descrição do Grupo Público e da Central de
-    Achadinhos, uma vez por texto (apresentacao_canais)."""
+    """Ao ligar, o nome, a descrição e a foto do Canal Afiliados e do Viral, e a descrição do Grupo Público e da Central de
+    Achadinhos, uma vez por texto e por arquivo (apresentacao_canais)."""
     publico = ler_submissao_config().get("grupo_id")
     await apresentacao_canais.aplicar(bot, {"canal": GRUPO_ID, "viral": GRUPO_VIRAL_ID, "central": BUSCA_GRUPO_ID,
                                             "publico": None if publico == "Não definido" else publico})
+    await apresentacao_canais.por_as_fotos(bot, {"canal": GRUPO_ID, "viral": GRUPO_VIRAL_ID})
 
 
 # A isca de cupons, o convite para um amigo e o endereço do canal nos botões da mensagem fixada (apresentacao_canais.COMECO).
@@ -17324,9 +17325,9 @@ async def limpar_aviso_fixacao(message: types.Message):
     try: await message.delete()
     except Exception: pass
 
-@dp.channel_post(F.pinned_message, F.chat.id.in_({GRUPO_ID, GRUPO_VIRAL_ID}))
+@dp.channel_post(F.pinned_message | F.new_chat_photo | F.new_chat_title, F.chat.id.in_({GRUPO_ID, GRUPO_VIRAL_ID}))
 async def limpar_aviso_fixacao_no_canal(message: types.Message):
-    """O mesmo aviso, no Canal Afiliados e no Viral, da mensagem fixada "Comece por aqui"."""
+    """Os avisos de serviço do Canal Afiliados e do Viral: a mensagem fixada "Comece por aqui", a foto e o nome trocados."""
     try: await message.delete()
     except Exception: pass
 

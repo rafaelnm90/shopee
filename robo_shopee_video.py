@@ -4028,7 +4028,10 @@ def _deixar_de_lado_no_dia(ids, config, agora=None):
 # de fora: nelas todo produto vende. Sem data no prazo ou sem a resposta da IA, a escolha fica como antes. A resposta
 # de cada produto (o número dele e se combina, nunca o nome) vale até a data passar (CHAVE_DA_EPOCA). O cupom do dia
 # vem depois (a P313). Escolha do Rafael (26/11/2026, P310 1 e P311 1): DECISOES.md, Shopee Vídeo.
+# O último dia da preferência é PARA_ANTES_DA_EPOCA dias antes da data (22/12, no Natal): mais perto dela, quem compra
+# já recebe depois, e a data seguinte entra no lugar. Escolha do Rafael (23/12/2026, P460 2): DECISOES.md, Shopee Vídeo.
 DIAS_DA_EPOCA = 30
+PARA_ANTES_DA_EPOCA = 3
 BONUS_DA_EPOCA = 1.5
 EPOCA_POR_PEDIDO = 20
 CHAVE_DA_EPOCA = "shopee_video_epoca"
@@ -4040,6 +4043,26 @@ vitrine da data). O produto comum, que serve de presente em qualquer época do a
 
 Responda SOMENTE com um JSON, sem nada antes ou depois: uma lista com um objeto por produto, na ordem da lista, cada \
 um com "n" (o número do produto) e "combina" (true ou false).
+
+Produtos:
+{produtos}"""
+
+
+# O produto que só serve para uma festa (a árvore, a fantasia, o ovo de Páscoa) não vende depois dela, e os vídeos dele
+# seguem na fonte por uns 8 dias. Do dia da festa até DIAS_DEPOIS_DA_FESTA dias depois, ele conta PESO_DEPOIS_DA_FESTA
+# do que vale: só vai quando não há outro melhor. Só nas festas de um dia: a mochila da Volta às Aulas e a roupa junina
+# seguem vendendo por semanas. A resposta da IA de cada produto fica em CHAVE_DA_FESTA_QUE_PASSOU, como a da época; sem
+# ela, nada muda. Decisão do Claude pela P449 1, junto da P460 2 (23/12/2026): DECISOES.md, Shopee Vídeo.
+FESTAS_DE_UM_DIA = {"Ano Novo", "Carnaval", "Páscoa", "Halloween", "Natal"}
+DIAS_DEPOIS_DA_FESTA = 15
+PESO_DEPOIS_DA_FESTA = 0.2
+CHAVE_DA_FESTA_QUE_PASSOU = "shopee_video_festa_que_passou"
+PROMPT_DA_FESTA_QUE_PASSOU = """Hoje é {hoje}. Já passou: {festas}. Para cada produto da lista, diga se ele só serve para \
+essa festa, e por isso quase ninguém o compra agora: a decoração, a fantasia, a roupa, a louça, a embalagem ou a comida com \
+o tema dela. O produto de uso no ano inteiro e o presente comum, mesmo muito vendidos na época da festa, não.
+
+Responda SOMENTE com um JSON, sem nada antes ou depois: uma lista com um objeto por produto, na ordem da lista, cada \
+um com "n" (o número do produto) e "combina" (true quando ele só serve para a festa que passou, ou false).
 
 Produtos:
 {produtos}"""
@@ -4113,14 +4136,21 @@ def datas_do_comercio(ano):
 
 
 def proxima_epoca(agora=None):
-    """(data, nome) da próxima data do comércio, de amanhã até DIAS_DA_EPOCA dias, ou None (P310 1)."""
+    """(data, nome) da próxima data do comércio, de PARA_ANTES_DA_EPOCA a DIAS_DA_EPOCA dias, ou None (P310 1 e P460 2)."""
     hoje = agora_br(agora).date()
     for data, nome in datas_do_comercio(hoje.year) + datas_do_comercio(hoje.year + 1):
         if (data - hoje).days > DIAS_DA_EPOCA:
             return None
-        if (data - hoje).days >= 1:
+        if (data - hoje).days >= PARA_ANTES_DA_EPOCA:
             return data, nome
     return None
+
+
+def festas_que_passaram(agora=None):
+    """[(data, nome)] das festas de um dia que já passaram (o dia dela conta), há até DIAS_DEPOIS_DA_FESTA dias."""
+    hoje = agora_br(agora).date()
+    return [(data, nome) for data, nome in datas_do_comercio(hoje.year - 1) + datas_do_comercio(hoje.year)
+            if nome in FESTAS_DE_UM_DIA and 0 <= (hoje - data).days <= DIAS_DEPOIS_DA_FESTA]
 
 
 def ler_a_epoca(resposta, quantos):
@@ -4136,44 +4166,35 @@ def ler_a_epoca(resposta, quantos):
     return [combinam[n] for n in range(1, quantos + 1)]
 
 
-def _pedir_a_epoca(parte, epoca, agora=None):
-    """[combina, ...] dos produtos da parte ([{item, nome}]) pela IA (PROMPT_DA_EPOCA), ou None sem a resposta dela."""
-    data, nome = epoca
+def _sim_ou_nao(parte, montar):
+    """[sim ou não, ...] dos produtos da parte ([{item, nome}]) pela IA (montar(lista) → o pedido), ou None sem resposta."""
     lista = "\n".join(f"{n}. {p['nome']}" for n, p in enumerate(parte, 1))
-    prompt = PROMPT_DA_EPOCA.format(hoje=agora_br(agora).strftime("%d/%m/%Y"), nome=nome,
-                                    data=data.strftime("%d/%m/%Y"), produtos=lista)
     try:
-        resposta = asyncio.run(ps.api_gemini.gerar_texto_gemini(prompt))
+        resposta = asyncio.run(ps.api_gemini.gerar_texto_gemini(montar(lista)))
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] A IA da época não respondeu: {type(e).__name__}")
         resposta = None
     return ler_a_epoca(resposta, len(parte))
 
 
-def combinam_com_a_epoca(produtos, agora=None):
+def _perguntar_de_cada_um(produtos, marca, chave, montar, agora=None):
     """
-    ({item: combina}, a época) dos produtos ([{item, nome}]) pela próxima data do comércio (proxima_epoca): a IA
-    pergunta pelos que ainda não têm a resposta guardada nesta época, EPOCA_POR_PEDIDO por pedido. ({}, None) sem data
-    no prazo ou sem resposta nenhuma; sem a resposta da IA, valem só os já guardados (o que falta não combina).
-    (P310 1 e P311 1)
+    {item: sim ou não} dos produtos ([{item, nome}]) numa pergunta à IA (montar(lista) → o pedido), EPOCA_POR_PEDIDO por
+    pedido, só pelos que ainda não têm a resposta guardada (em chave, enquanto a marca, a data, é a mesma). O que ficou
+    sem resposta não entra.
     """
-    epoca = proxima_epoca(agora)
-    if not epoca or not produtos:
-        return {}, epoca
-    data, nome = epoca
-    marca = f"{data.isoformat()} {nome}"
-    guardado = db.ler_config(CHAVE_DA_EPOCA, {}) or {}
+    guardado = db.ler_config(chave, {}) or {}
     itens = dict(guardado.get("itens") or {}) if guardado.get("epoca") == marca else {}
     faltam = list({str(p["item"]): p for p in produtos if str(p["item"]) not in itens}.values())
     novos = {}
     for comeco in range(0, len(faltam), EPOCA_POR_PEDIDO):
         parte = faltam[comeco:comeco + EPOCA_POR_PEDIDO]
-        lidos = _pedir_a_epoca(parte, epoca, agora)
+        lidos = _sim_ou_nao(parte, montar)
         if lidos is None:
             registro_processos.registrar(REGISTRO, PROCESSO_DA_EPOCA, "sem a resposta da IA",
                                          f"{len(parte)} produto(s)", ok=None, agora=agora)
         else:
-            novos.update({str(p["item"]): combina for p, combina in zip(parte, lidos)})
+            novos.update({str(p["item"]): sim for p, sim in zip(parte, lidos)})
     if novos:
         itens.update(novos)
 
@@ -4183,11 +4204,41 @@ def combinam_com_a_epoca(produtos, agora=None):
                 dados.clear()
                 dados["epoca"] = marca
             dados["itens"] = {**(dados.get("itens") or {}), **novos}
-        db.atualizar_config(CHAVE_DA_EPOCA, guardar)
-    if not any(str(p["item"]) in itens for p in produtos):
+        db.atualizar_config(chave, guardar)
+    return {str(p["item"]): bool(itens[str(p["item"])]) for p in produtos if str(p["item"]) in itens}
+
+
+def combinam_com_a_epoca(produtos, agora=None):
+    """
+    ({item: combina}, a época) dos produtos ([{item, nome}]) pela próxima data do comércio (proxima_epoca), pela IA
+    (_perguntar_de_cada_um). ({}, None) sem data no prazo ou sem resposta nenhuma; sem a resposta da IA, valem só os já
+    guardados (o que falta não combina). (P310 1 e P311 1)
+    """
+    epoca = proxima_epoca(agora)
+    if not epoca or not produtos:
+        return {}, epoca
+    data, nome = epoca
+    combinam = _perguntar_de_cada_um(
+        produtos, f"{data.isoformat()} {nome}", CHAVE_DA_EPOCA,
+        lambda lista: PROMPT_DA_EPOCA.format(hoje=agora_br(agora).strftime("%d/%m/%Y"), nome=nome,
+                                             data=data.strftime("%d/%m/%Y"), produtos=lista), agora)
+    if not combinam:
         # Sem nenhuma resposta, a época não entra na escolha nem no registro dela.
         return {}, None
-    return {str(p["item"]): bool(itens.get(str(p["item"]))) for p in produtos}, epoca
+    return {str(p["item"]): combinam.get(str(p["item"]), False) for p in produtos}, epoca
+
+
+def so_da_festa_que_passou(produtos, agora=None):
+    """Os itens dos produtos ([{item, nome}]) que só servem para uma festa que passou há pouco, pela IA; sem ela, nenhum."""
+    festas = festas_que_passaram(agora)
+    if not festas or not produtos:
+        return set()
+    respostas = _perguntar_de_cada_um(
+        produtos, ", ".join(f"{data.isoformat()} {nome}" for data, nome in festas), CHAVE_DA_FESTA_QUE_PASSOU,
+        lambda lista: PROMPT_DA_FESTA_QUE_PASSOU.format(
+            hoje=agora_br(agora).strftime("%d/%m/%Y"), produtos=lista,
+            festas=" e ".join(f"{nome} ({data:%d/%m/%Y})" for data, nome in festas)), agora)
+    return {item for item, so_dela in respostas.items() if so_dela}
 
 
 # A lista dos mais vendidos da semana pela Shopee Vídeo (P324 1 e P325 1), que o robô lê uma vez por dia na área de
@@ -4290,16 +4341,21 @@ def com_os_bonus(opcoes, agora=None):
     (as opções, a época): cada opção (para_a_escolha) com os pontos do que combina com a próxima data do comércio (P310
     1), do que está na lista dos mais vendidos da semana (P324 1), do que custa o mínimo do cupom do vídeo com valor e
     mínimo (P338 1) e do que já vendeu pelos vídeos do Rafael nos últimos 7 dias, sem somar nenhum deles
-    (bonus_da_escolha). Com uma só, nada muda.
+    (bonus_da_escolha); o que só serve para uma festa que passou há pouco conta PESO_DEPOIS_DA_FESTA do que vale, com
+    "passou". Com uma só, nada muda.
     """
     epoca = None
     opcoes = marcar_os_campeoes(marcar_o_cupom(marcar_os_mais_vendidos(opcoes, agora), agora), agora)
     if len(opcoes) > 1:
-        combinam, epoca = combinam_com_a_epoca([o for o in opcoes if o["item"] and o["nome"]], agora)
+        com_nome = [o for o in opcoes if o["item"] and o["nome"]]
+        combinam, epoca = combinam_com_a_epoca(com_nome, agora)
+        passados = so_da_festa_que_passou(com_nome, agora)
         for opcao in opcoes:
             if combinam.get(opcao["item"]):
                 opcao["epoca"] = epoca[1]
+            opcao["passou"] = opcao["item"] in passados
             opcao["pontos"] *= bonus_da_escolha(opcao["epoca"], opcao["mais_vendido"], opcao["cupom"], opcao["campeao"])
+            opcao["pontos"] *= PESO_DEPOIS_DA_FESTA if opcao["passou"] else 1
     return opcoes, epoca
 
 
@@ -4357,6 +4413,7 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
     da_epoca = sum(1 for melhor in melhores if melhor["epoca"])
     da_lista = sum(1 for melhor in melhores if melhor["mais_vendido"])
     do_cupom = sum(1 for melhor in melhores if melhor["cupom"])
+    passados = sum(1 for melhor in melhores if melhor.get("passou"))
     registro_processos.registrar(REGISTRO, PROCESSO_DA_ESCOLHA,
                                  "o de maior valor pelos vendidos"
                                  + ("" if escolhido["nota"] >= NOTA_DA_ESCOLHA else ", sem nota boa")
@@ -4367,6 +4424,7 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
                                  f"o {escolhido['posicao']}º de {len(candidatos)}; {len(abaixo)} abaixo do mínimo; "
                                  f"vale {peso_dos_vendidos(escolhido['vendas'])}x"
                                  + (f"; época: {da_epoca} de {len(melhores)}" if epoca else "")
+                                 + (f"; da festa que passou: {passados} de {len(melhores)}" if passados else "")
                                  + (f"; mais vendidos: {da_lista} de {len(melhores)}" if da_lista else "")
                                  + (f"; mínimo do cupom: {do_cupom} de {len(melhores)}" if do_cupom else "")
                                  + ("; campeão de volta" if escolhido["item"] in de_volta else ""),
@@ -4764,15 +4822,18 @@ def pela_epoca(bons, agora=None):
     comércio (combinam_com_a_epoca) conta como se pagasse BONUS_DA_EPOCA vezes mais por venda, como nos vídeos da
     fonte (P310 1), e o da lista dos mais vendidos da semana também (P324 1), sem somar os dois (bonus_da_escolha), do
     que vale mais para o que vale menos (no empate, o que vende mais), cada um com "epoca" (o nome da data, ou "") e
-    "mais_vendido". Sem a data no prazo, sem a resposta da IA e sem a lista, a ordem fica a mesma.
+    "mais_vendido"; o que só serve para uma festa que passou há pouco conta PESO_DEPOIS_DA_FESTA do que vale. Sem a data
+    no prazo, sem a resposta da IA e sem a lista, a ordem fica a mesma.
     """
     combinam, epoca = combinam_com_a_epoca(bons, agora) if len(bons) > 1 else ({}, None)
+    passados = so_da_festa_que_passou(bons, agora) if len(bons) > 1 else set()
     # O que custa o mínimo do cupom do vídeo com valor e mínimo (P338 1) e o que já vendeu pelos vídeos nos últimos 7
     # dias também valem mais, sem somar.
     marcados = [dict(bom, epoca=epoca[1] if epoca and combinam.get(bom["item"]) else "")
                 for bom in marcar_os_campeoes(marcar_o_cupom(marcar_os_mais_vendidos(bons, agora), agora), agora)]
     return sorted(marcados, key=lambda bom: (-bom["valor"] * bonus_da_escolha(bom["epoca"], bom["mais_vendido"],
-                                                                              bom["cupom"], bom["campeao"]),
+                                                                              bom["cupom"], bom["campeao"])
+                                             * (PESO_DEPOIS_DA_FESTA if bom["item"] in passados else 1),
                                              -bom["vendas"])), epoca
 
 

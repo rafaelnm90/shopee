@@ -85,6 +85,7 @@ CAMPEOES_POR_OLHADA, DO_PACK_POR_OLHADA = 6, 4
 TAMANHO_DO_VIDEO = 25 * 1024 * 1024
 TAMANHO_DE_TODOS = 160 * 1024 * 1024
 CAPAS_POR_FOLHA, COLUNAS, LARGURA_DA_CAPA = 24, 8, 150
+LARGURA_DA_FOTO = 240   # a foto de cada canal e grupo, na folha delas
 LARGURA_DO_QUADRO = 210
 
 # As vistas contam o post com pelo menos um dia no ar, que já juntou quase todas as visualizações dele, nos DIAS_DAS_VISTAS
@@ -376,6 +377,15 @@ def _juntar(imagens, destino, largura, colunas):
     return len(prontas)
 
 
+async def _foto_do_perfil(client, entidade, apelido):
+    """A foto do canal ou grupo, [(rótulo, bytes)] para a folha; [] sem ela."""
+    try:
+        dados = await client.download_profile_photo(entidade, file=bytes)
+    except Exception:
+        dados = None
+    return [(apelido, dados)] if dados else []
+
+
 async def _capas(client, mensagens, pasta, apelido):
     """As folhas com a capa de cada vídeo e foto da conversa (a miniatura do Telegram, sem baixar o arquivo)."""
     com_imagem = [m for m in mensagens if getattr(m, "video", None) or getattr(m, "photo", None)]
@@ -494,11 +504,12 @@ async def olhar(client, horas, pasta):
     if bot:
         conversas.append((bot, "A conversa do Rafael com o bot", True))
     contas = {"conversas": 0, "mensagens": 0, "imagens": 0, "suspeitas": 0, "sem_quadros": 0, "sem_abrir": 0}
-    partes, sobra = [], TAMANHO_DE_TODOS
+    partes, sobra, fotos = [], TAMANHO_DE_TODOS, []
     for i, (chat_id, nome, no_privado) in enumerate(conversas, 1):
         apelido = f"{i:02d}"
         try:
             entidade = await client.get_entity(chat_id)
+            fotos += [] if no_privado else await _foto_do_perfil(client, entidade, apelido)
             mensagens = await _mensagens(client, entidade, desde, MENSAGENS_POR_CONVERSA)
         except Exception as erro:
             contas["sem_abrir"] += 1
@@ -519,6 +530,9 @@ async def olhar(client, horas, pasta):
         contas["imagens"] += len(folhas)
         contas["suspeitas"] += len(suspeitas(resumos))
         contas["sem_quadros"] += sem_quadros
+    if fotos:   # como a pessoa vê cada canal e grupo na busca e na prévia do convite
+        contas["imagens"] += bool(await asyncio.to_thread(_juntar, fotos, os.path.join(pasta, "fotos_dos_canais.jpg"),
+                                                          LARGURA_DA_FOTO, COLUNAS))
     novos = await _dos_guardados(pasta, (_agora() - timedelta(hours=horas)).strftime(videos_dos_campeoes.FORMATO))
     contas["imagens"] += len(novos)
     dos_guardados = "Vídeos novos guardados para ele postar: " + ", ".join(novos) + "\n" if novos else ""
