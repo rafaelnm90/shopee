@@ -1,0 +1,433 @@
+"""
+Vídeos novos dos produtos que já venderam pelos vídeos do Rafael (os campeões), para ele postar.
+
+Poucos produtos rendem quase toda a comissão, e a venda de cada um cai quando o vídeo dele envelhece. Uma vez por dia, a conta
+do motor_userbot procura os campeões, pela busca do Telegram, nos grupos de onde os robôs já tiram vídeos (os Grupos Vigiados e
+o do pack), sem escrever nada neles. O vídeo achado só fica guardado quando a IA vê nele o produto do anúncio do campeão, e vai
+com o link desse anúncio, que é o que já vendeu.
+
+Um vídeo de cada campeão vai na frente da fila em que o robô e o modo assistente escolhem o próximo
+(assistente_shopee_video._candidatos). A escolha continua a mesma: o que paga e vende mais, sem repetir o produto antes da hora
+(P307 e P323 1) nem o mesmo vídeo. Eles são só do Rafael: o grupo dos amigos não os recebe.
+
+No banco (chave videos_dos_campeoes), as buscas de cada campeão, os posts já olhados e os vídeos guardados. No registro, só
+contagens: os nomes dos produtos ficam no banco e no pacote cifrado do Claude (para_o_claude).
+
+Usado por: motor_userbot (a busca), assistente_shopee_video, painel_shopee_video e olhar_canais. Decisão do Claude pela P449 1:
+DECISOES.md, Shopee Vídeo.
+"""
+import asyncio
+import json
+import logging
+import os
+import random
+import re
+import time
+from datetime import datetime, timedelta
+
+import api_gemini
+import api_shopee
+import convites_nos_grupos
+import db
+import pack_de_videos
+import registro_processos
+import vendas
+from fuso import fuso_horario
+from links_shopee import extrair_link_shopee
+from registro_admins import conversas_do_rafael
+from videos import calcular_hash_video, mesmo_video, verificar_e_otimizar_video
+
+logger = logging.getLogger("Videos_dos_Campeoes")
+
+CHAVE = "videos_dos_campeoes"
+LIGADO = True
+PASTA = os.path.expanduser("~/shopee_video/campeoes")
+PROCESSO_DA_BUSCA = "campeões: busca de vídeos"
+PROCESSO_DO_VIDEO = "campeões: vídeo"
+
+COMECO, OLHADA_A_CADA = 8 * 60, 30 * 60       # s
+# A cota grátis da IA vira às 4h ou às 5h de Brasília: a busca usa o que sobrou dela, antes do 1º vídeo do dia.
+HORA_DA_BUSCA = 3
+DIAS_DAS_VENDAS, MINIMO_DE_UNIDADES, CAMPEOES = 90, 2, 10
+BUSCAS_POR_CAMPEAO, RESULTADOS = 3, 60
+LINKS_ABERTOS = 12                # dos primeiros posts de cada campeão, para achar os que trazem o mesmo anúncio
+RESPIRO = 2.0                     # s entre uma busca no Telegram e outra
+# Cada vídeo olhado são dois pedidos à IA com o vídeo: poucos por dia, para não tirar a vez dos vídeos que ele pede.
+OLHADOS_POR_CAMPEAO, OLHADOS_POR_DIA = 4, 16
+POR_CAMPEAO_NO_DIA, POR_DIA = 2, 6
+GUARDADOS_POR_CAMPEAO = 3
+SEM_RESPOSTA_SEGUIDAS = 2         # a IA sem cota: a busca segue amanhã
+VISTOS_GUARDADOS = 800
+DIAS_GUARDADOS, DIAS_DO_USADO = 30, 2
+# A escolha olha os 10 primeiros da fila com oferta: sobram lugares para os vídeos novos dos grupos.
+NA_FRENTE = 4
+ESPERA_DO_PRODUTO = timedelta(days=2)         # entre um vídeo e outro do mesmo campeão mandados ao Rafael
+FORMATO = "%Y-%m-%d %H:%M:%S"
+ID_DE_CAMPEAO = re.compile(r"(?:^|[^a-z])campeao_")
+
+GUARDADO, OUTRO_PRODUTO = "guardado", "outro produto no vídeo"
+REPETIDO, JA_USADO, FORA_DO_TEMPO = "repetido", "já usado", "fora do tempo da Shopee Vídeo"
+NAO_BAIXOU, SEM_RESPOSTA = "não baixou", "sem resposta da IA"
+# Os que ficam para olhar de novo no dia seguinte.
+DE_NOVO = (NAO_BAIXOU, SEM_RESPOSTA)
+
+PROMPT_DAS_BUSCAS = (
+    'Este é o nome de um anúncio da Shopee: "{nome}".\n'
+    "Vou procurar, na busca do Telegram, posts de canais de achadinhos com um vídeo deste mesmo produto. Escreva de 1 a 3 buscas "
+    "curtas, de 1 ou 2 palavras cada, com o nome que as pessoas dão a ele no dia a dia, da mais certa para a mais geral que "
+    "ainda seja deste tipo de produto. Sem marca, cor, medida nem quantidade.\n"
+    'Responda só com um JSON: {{"buscas": ["..."]}}')
+
+
+def _agora():
+    return datetime.now(fuso_horario)
+
+
+def ler():
+    return db.ler_config(CHAVE, {}) or {}
+
+
+def _guardar(**campos):
+    db.atualizar_config(CHAVE, lambda dados: dados.update(campos))
+
+
+def _apagar(caminho):
+    try:
+        os.remove(caminho)
+    except OSError:
+        pass
+
+
+# --- Os campeões ---
+
+def campeoes(agora=None):
+    """
+    Os produtos que mais renderam pelos vídeos do Rafael nos últimos DIAS_DAS_VENDAS dias, com MINIMO_DE_UNIDADES vendidas ou
+    mais, do que mais rendeu para o que menos: [{"id", "nome", "unidades", "comissao"}].
+    """
+    agora = agora or _agora()
+    pedidos = db.ler_config("banco_pedidos", {}) or {}
+    vendidos = vendas.vendidos_pelos_videos(pedidos, (agora - timedelta(days=DIAS_DAS_VENDAS)).strftime("%Y-%m-%d"))
+    return [{"id": c["id"], "nome": c["nome"], "unidades": vendidos[c["id"]], "comissao": round(c["comissao"], 2)}
+            for c in vendas.campeoes(pedidos, agora, quantos=None)
+            if vendidos.get(c["id"], 0) >= MINIMO_DE_UNIDADES][:CAMPEOES]
+
+
+def _anuncio_serve(oferta):
+    """O anúncio do campeão ainda está à venda, com a nota boa e pagando o mínimo por venda da escolha do robô?"""
+    import robo_shopee_video as robo    # ele importa o assistente, que importa este módulo
+    if not oferta or not oferta.get("productLink"):
+        return False
+    try:
+        preco, nota = float(oferta.get("priceMin") or 0), float(oferta.get("ratingStar") or 0)
+    except (TypeError, ValueError):
+        return False
+    return (nota >= robo.NOTA_DA_ESCOLHA
+            and robo.valor_por_venda(preco, api_shopee.porcento_no_video(oferta)) >= robo.MINIMO_POR_VENDA)
+
+
+# --- Os vídeos guardados ---
+
+def guardados():
+    """Os vídeos dos campeões que ainda têm o arquivo."""
+    return [video for video in ler().get("videos") or [] if os.path.exists(video.get("caminho_video") or "")] if LIGADO else []
+
+
+def eh_de_campeao(id_video):
+    """O id é de um vídeo daqui, sozinho ou com a fonte na frente ("viral:campeao_...")?"""
+    return bool(ID_DE_CAMPEAO.search(str(id_video or "")))
+
+
+def ja_vendeu(id_video):
+    """Quantas unidades do produto do vídeo os vídeos do Rafael já venderam (os últimos DIAS_DAS_VENDAS dias); 0 fora daqui."""
+    if not eh_de_campeao(id_video):
+        return 0
+    return next((video.get("unidades") or 0 for video in ler().get("videos") or [] if str(id_video).endswith(video["id"])), 0)
+
+
+def _usados():
+    """Os ids que o assistente mandou ou o robô automático usou, sem a fonte na frente."""
+    usados = set()
+    with db.conexao() as conexao:
+        for consulta in ("SELECT id_unico FROM shopee_video_enviados", "SELECT id_video FROM shopee_video_rascunhos"):
+            try:
+                usados |= {str(ident or "").split(":", 1)[-1] for (ident,) in conexao.execute(consulta)}
+            except Exception:
+                pass    # o robô ou o assistente ainda não criou a tabela dele
+    return usados
+
+
+def por_usar():
+    """Os vídeos guardados que ninguém usou, o mais novo primeiro."""
+    usados = _usados()
+    return sorted((video for video in guardados() if video["id"] not in usados),
+                  key=lambda video: video.get("data_captura") or "", reverse=True)
+
+
+def na_frente(agora=None):
+    """
+    Os vídeos que vão na frente da fila da escolha: um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, sem o
+    produto que ainda não volta (P307 e P323 1) nem o de que o Rafael recebeu um vídeo há menos de ESPERA_DO_PRODUTO: o vídeo
+    escolhido antes da hora seria descartado de vez.
+    """
+    disponiveis = por_usar()
+    if not disponiveis:
+        return []
+    import assistente_shopee_video as assistente
+    esperam = (assistente.itens_mandados(((agora or _agora()) - ESPERA_DO_PRODUTO).strftime(FORMATO))
+               | set(assistente.produtos_ja_postados(agora)))
+    de_cada = {}
+    for video in disponiveis:
+        if video["item"] not in esperam:
+            de_cada.setdefault(video["item"], video)
+    return sorted(de_cada.values(), key=lambda video: -(video.get("comissao") or 0))[:NA_FRENTE]
+
+
+def faxina(agora=None):
+    """
+    Sai com o arquivo o vídeo com mais de DIAS_GUARDADOS dias e o usado há mais de DIAS_DO_USADO dias (antes, a edição ainda
+    pode precisar dele); e o arquivo da pasta que não é de ninguém, depois de uma hora.
+    """
+    agora, usados = agora or _agora(), _usados()
+    corte = (agora - timedelta(days=DIAS_GUARDADOS)).strftime(FORMATO)
+    do_usado = (agora - timedelta(days=DIAS_DO_USADO)).strftime(FORMATO)
+
+    def velhos(dados):
+        videos = dados.get("videos") or []
+        for video in videos:
+            if video["id"] in usados:
+                video.setdefault("usado_em", agora.strftime(FORMATO))
+        ficam = [v for v in videos if (v.get("data_captura") or "") >= corte and v.get("usado_em", "9") >= do_usado]
+        dados["videos"] = ficam
+        return [v for v in videos if v not in ficam]
+
+    for video in db.atualizar_config(CHAVE, velhos) or []:
+        _apagar(video.get("caminho_video") or "")
+    if not os.path.isdir(PASTA):
+        return
+    nomes = {os.path.basename(video.get("caminho_video") or "") for video in ler().get("videos") or []}
+    for nome in os.listdir(PASTA):
+        caminho = os.path.join(PASTA, nome)
+        if nome not in nomes and os.path.isfile(caminho) and os.path.getmtime(caminho) < time.time() - 3600:
+            _apagar(caminho)
+
+
+# --- A busca ---
+
+async def _buscas(campeao):
+    """O que procurar no Telegram para o produto: a IA escreve uma vez; sem ela, a 1ª palavra do nome do anúncio."""
+    prontas = (ler().get("buscas") or {}).get(campeao["id"])
+    if prontas:
+        return prontas
+    achado = re.search(r"\{.*\}", await api_gemini.gerar_texto_gemini(PROMPT_DAS_BUSCAS.format(nome=campeao["nome"])) or "", re.S)
+    try:
+        lista = json.loads(achado.group(0)).get("buscas") if achado else None
+    except ValueError:
+        lista = None
+    escritas = [" ".join(str(busca).split())[:40] for busca in (lista if isinstance(lista, list) else [])]
+    escritas = [busca for busca in dict.fromkeys(escritas) if busca][:BUSCAS_POR_CAMPEAO]
+    if escritas:
+        db.atualizar_config(CHAVE, lambda dados: dados.setdefault("buscas", {}).update({campeao["id"]: escritas}))
+        return escritas
+    return re.findall(r"[^\W\d_]{4,}", campeao["nome"])[:1]
+
+
+def _liberados():
+    """As formas ("-100..." e "@nome") dos grupos que valem: os Grupos Vigiados e o do pack, sem a lista negra nem os do Rafael."""
+    alvos = db.ler_config("alvos_espiao", {}) or {}
+    formas = {convites_nos_grupos._alvo(alvo) for alvo in alvos.get("alvos") or [] if alvo}
+    formas -= {convites_nos_grupos._alvo(alvo) for alvo in alvos.get("blacklist") or [] if alvo}
+    formas -= {str(chat_id) for chat_id, _nome in conversas_do_rafael()}
+    return formas | {pack_de_videos.grupo_liberado()} - {""}
+
+
+def _vale(mensagem, liberados):
+    """O post é um vídeo com link da Shopee, de um tamanho que o bot manda, num grupo que vale e que deixa salvar?"""
+    grupo = getattr(mensagem, "chat", None)
+    nome = getattr(grupo, "username", None)
+    formas = {str(mensagem.chat_id)} | ({f"@{nome.lower()}"} if nome else set())
+    return bool(formas & liberados and not getattr(grupo, "noforwards", False) and not getattr(mensagem, "noforwards", False)
+                and getattr(mensagem, "video", None) and extrair_link_shopee(mensagem)
+                and (getattr(getattr(mensagem, "file", None), "size", None) or 0) <= pack_de_videos.MAIOR_VIDEO)
+
+
+async def _item_do_post(mensagem):
+    """O número do produto a que o link do post leva; "" quando ele não leva a um."""
+    try:
+        produto = api_shopee.produto_do_link(await api_shopee.link_para_converter(extrair_link_shopee(mensagem)))
+    except Exception as erro:
+        logger.debug(f"🏆 [Campeões] Um link não abriu: {type(erro).__name__}")
+        produto = None
+    return produto.rsplit("/", 1)[-1] if produto else ""
+
+
+def _marca_do_post(mensagem, item):
+    return f"{mensagem.chat_id}:{mensagem.id}:{item}"
+
+
+async def _posts(client, campeao, liberados):
+    """
+    Os posts com vídeo que a busca do Telegram acha para o produto e que ainda não foram olhados: os que levam ao mesmo anúncio
+    antes, depois os do pack, porque vêm sem a marca de ninguém por cima, e, em cada parte, o mais novo primeiro.
+    """
+    from telethon.tl.types import InputMessagesFilterVideo
+    vistos, do_pack, achados = set(ler().get("vistos") or []), pack_de_videos.grupo_liberado(), {}
+    # Sem o grupo (None), a busca é em todas as conversas da conta.
+    lugares = [int(do_pack), None] if do_pack else [None]
+    for busca in await _buscas(campeao):
+        for onde in lugares:
+            async for mensagem in client.iter_messages(onde, search=busca, filter=InputMessagesFilterVideo(), limit=RESULTADOS):
+                marca = _marca_do_post(mensagem, campeao["id"])
+                if marca not in vistos and _vale(mensagem, liberados):
+                    achados.setdefault(marca, mensagem)
+            await asyncio.sleep(RESPIRO)
+    em_ordem = sorted(achados.values(), key=lambda m: (str(m.chat_id) == do_pack, m.date), reverse=True)
+    mesmos = [post for post in em_ordem[:LINKS_ABERTOS] if await _item_do_post(post) == campeao["id"]]
+    return mesmos + [post for post in em_ordem if post not in mesmos]
+
+
+def _e_o_produto(video):
+    """A IA vê no vídeo o produto do anúncio? True, False (é outro) ou None (sem a resposta dela)."""
+    import postador_shopee_video as ps
+    confere, motivo = ps.ia_confere_produto(video, None, False)
+    return True if confere else False if motivo.startswith(ps.MOTIVO_OUTRO_PRODUTO) else None
+
+
+async def _olhar(post, campeao, link, agora):
+    """Baixa o vídeo do post e o guarda, com o link do anúncio do campeão, se é dele. Devolve o que aconteceu."""
+    import assistente_shopee_video as assistente
+    do_pack = str(post.chat_id) == pack_de_videos.grupo_liberado()
+    # O "pack_" no id mantém as regras do pack: a música trocada e nunca a outra pessoa.
+    ident = f"campeao_{'pack_' if do_pack else ''}{int(time.time())}_{random.randint(1000, 9999)}"
+    os.makedirs(PASTA, exist_ok=True)
+    try:
+        caminho = await post.download_media(file=os.path.join(PASTA, ident))
+    except Exception as erro:
+        logger.debug(f"🏆 [Campeões] Um vídeo não baixou: {type(erro).__name__}")
+        caminho = None
+    if not caminho:
+        return NAO_BAIXOU
+    ficou = False
+    try:
+        if not await asyncio.to_thread(assistente._cabe_no_tempo, caminho):
+            return FORA_DO_TEMPO
+        assinatura = await asyncio.to_thread(assistente._assinatura_do, {"arquivo": caminho})
+        if assistente._video_ja_usado(assinatura):
+            return JA_USADO
+        marca = calcular_hash_video(caminho)
+        if any(marca == v.get("marca") or mesmo_video(assinatura, v.get("assinatura")) for v in ler().get("videos") or []):
+            return REPETIDO
+        confere = await asyncio.to_thread(_e_o_produto, {"arquivo": caminho, "link": link, "produto": campeao["nome"]})
+        if not confere:
+            return OUTRO_PRODUTO if confere is False else SEM_RESPOSTA
+        caminho = await verificar_e_otimizar_video(caminho)
+        video = {"id": ident, "item": campeao["id"], "nome": campeao["nome"], "unidades": campeao["unidades"],
+                 "comissao": campeao["comissao"], "caminho_video": caminho, "link_original": link, "marca": marca,
+                 "assinatura": assinatura, "chat_origem": str(post.chat_id),
+                 "nome_origem": getattr(getattr(post, "chat", None), "title", None) or "", "msg_id": post.id,
+                 "data_captura": agora.strftime(FORMATO)}
+        db.atualizar_config(CHAVE, lambda dados: dados.setdefault("videos", []).append(video))
+        ficou = True
+        return GUARDADO
+    finally:
+        if not ficou:
+            _apagar(caminho)
+
+
+async def procurar(client, agora=None):
+    """
+    A busca do dia: para cada campeão com o anúncio bom e menos de GUARDADOS_POR_CAMPEAO vídeos por usar, os posts que o
+    Telegram acha, até os limites do dia. Devolve as contagens, que vão ao registro.
+    """
+    agora = agora or _agora()
+    contas = {"campeões": 0, "sem anúncio bom": 0, "já com vídeos": 0, "posts": 0, "olhados": 0, "guardados": 0}
+    liberados, sem_resposta = _liberados(), 0
+    for campeao in campeoes(agora):
+        if contas["guardados"] >= POR_DIA or contas["olhados"] >= OLHADOS_POR_DIA or sem_resposta >= SEM_RESPOSTA_SEGUIDAS:
+            break
+        lugares = min(POR_CAMPEAO_NO_DIA, GUARDADOS_POR_CAMPEAO - sum(v["item"] == campeao["id"] for v in por_usar()))
+        if lugares <= 0:
+            contas["já com vídeos"] += 1
+            continue
+        oferta = await api_shopee.oferta_do_item(campeao["id"])
+        if not _anuncio_serve(oferta):
+            contas["sem anúncio bom"] += 1
+            continue
+        contas["campeões"] += 1
+        posts = await _posts(client, campeao, liberados)
+        contas["posts"] += len(posts)
+        for post in posts[:OLHADOS_POR_CAMPEAO]:
+            if lugares <= 0 or contas["guardados"] >= POR_DIA or contas["olhados"] >= OLHADOS_POR_DIA:
+                break
+            resultado = await _olhar(post, campeao, oferta["productLink"], agora)
+            registro_processos.registrar("espiao", PROCESSO_DO_VIDEO, resultado, ok=True if resultado == GUARDADO else None)
+            contas["olhados"] += 1
+            sem_resposta = sem_resposta + 1 if resultado == SEM_RESPOSTA else 0
+            if resultado not in DE_NOVO:
+                visto = _marca_do_post(post, campeao["id"])
+                db.atualizar_config(CHAVE, lambda dados: dados.update(
+                    vistos=[*(dados.get("vistos") or []), visto][-VISTOS_GUARDADOS:]))
+            if resultado == GUARDADO:
+                contas["guardados"] += 1
+                lugares -= 1
+            if sem_resposta >= SEM_RESPOSTA_SEGUIDAS:
+                break
+    _guardar(contas=contas, feita_em=agora.strftime(FORMATO))
+    registro_processos.registrar("espiao", PROCESSO_DA_BUSCA, "feita", ", ".join(f"{n} {nome}" for nome, n in contas.items()),
+                                 ok=True)
+    return contas
+
+
+async def olhada(client, agora=None):
+    """A faxina e, uma vez por dia, da HORA_DA_BUSCA em diante, a busca. True quando a busca rodou."""
+    agora = agora or _agora()
+    faxina(agora)
+    dia = agora.strftime("%Y-%m-%d")
+    if not LIGADO or agora.hour < HORA_DA_BUSCA or ler().get("dia") == dia or pack_de_videos._disco_em_uso() >= pack_de_videos.DISCO_CHEIO:
+        return False
+    # Anotado antes: a busca que cai no meio não recomeça a cada olhada.
+    _guardar(dia=dia)
+    try:
+        await procurar(client, agora)
+    except Exception as erro:
+        registro_processos.registrar("espiao", PROCESSO_DA_BUSCA, "não terminou", type(erro).__name__, ok=False)
+        logger.warning(f"⚠️ [Campeões] A busca não terminou: {type(erro).__name__}")
+    return True
+
+
+async def loop(client):
+    """A olhada de tempos em tempos, com a conta do motor_userbot."""
+    await asyncio.sleep(COMECO)
+    while True:
+        try:
+            await olhada(client)
+        except Exception as erro:
+            logger.warning(f"⚠️ [Campeões] A olhada não terminou: {type(erro).__name__}")
+        await asyncio.sleep(OLHADA_A_CADA)
+
+
+# --- O que aparece ---
+
+def linha_do_painel():
+    """O que a Fonte dos Vídeos diz dos campeões; vazio enquanto a 1ª busca não terminou."""
+    if not LIGADO or not ler().get("feita_em"):
+        return ""
+    quantos = len(por_usar())
+    return (f"\n\n🏆 <b>Campeões:</b> {quantos} vídeo(s) novo(s) dos produtos que já venderam pelos seus vídeos, achados nos "
+            "grupos em que você está. Eles vão na frente da fila.")
+
+
+def para_o_claude():
+    """Os campeões, o que foi procurado e o que ficou guardado, para o olho do Claude (o pacote só sai cifrado)."""
+    estado = ler()
+    if not estado.get("feita_em"):
+        return ""
+    livres, na_vez = por_usar(), {video["id"] for video in na_frente()}
+    linhas = [f"## Os campeões, a busca de {estado['feita_em']}: "
+              + ", ".join(f"{n} {nome}" for nome, n in (estado.get("contas") or {}).items())]
+    for campeao in campeoes():
+        dele = [video for video in livres if video["item"] == campeao["id"]]
+        linhas.append(f"- {campeao['nome'][:70]} | {campeao['unidades']} vendidas | buscas: "
+                      f"{', '.join((estado.get('buscas') or {}).get(campeao['id']) or []) or 'nenhuma'} | por usar: {len(dele)}"
+                      + (" (um na frente da fila)" if any(video["id"] in na_vez for video in dele) else ""))
+    return "\n".join(linhas) + "\n"

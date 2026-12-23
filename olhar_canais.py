@@ -48,6 +48,7 @@ import db
 import fuso
 import links_shopee
 import pack_de_videos
+import videos_dos_campeoes
 import registro_processos
 import rotinas
 import utils
@@ -473,7 +474,7 @@ async def olhar(client, horas, pasta):
         contas["sem_quadros"] += sem_quadros
     with open(os.path.join(pasta, "canais.md"), "w", encoding="utf-8") as arquivo:
         arquivo.write(f"# Os canais e grupos do Rafael, as últimas {horas} h (até {_agora():%d/%m %H:%M})\n\n"
-                      + "\n".join(partes + [pack_de_videos.para_o_claude()]))
+                      + "\n".join(partes + [pack_de_videos.para_o_claude(), videos_dos_campeoes.para_o_claude()]))
     return contas
 
 

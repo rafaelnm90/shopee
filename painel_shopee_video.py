@@ -58,6 +58,7 @@ import interacoes_shopee_video as interacoes
 import registro_processos
 import robo_shopee_video as robo
 import videos
+import videos_dos_campeoes
 from fuso import fuso_horario
 
 logger = logging.getLogger("ShopeeVideo")
@@ -2527,7 +2528,7 @@ def teclado_fontes():
 async def pedir_fonte(message: types.Message, state: FSMContext):
     if not _admin(message): return
     atual = assistente.FONTES.get(ler_config()["fonte"], "")
-    await message.answer(f"{EXPLICACAO_FONTES}\n\nHoje: <b>{atual}</b>.", parse_mode="HTML",
+    await message.answer(f"{EXPLICACAO_FONTES}\n\nHoje: <b>{atual}</b>.{videos_dos_campeoes.linha_do_painel()}", parse_mode="HTML",
                          reply_markup=teclado_fontes())
     await state.set_state(ShopeeVideoFluxo.aguardando_fonte)
 

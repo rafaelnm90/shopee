@@ -113,6 +113,12 @@ def guardados():
     return [video for video in estado.get("videos") or [] if os.path.exists(video.get("caminho_video") or "")]
 
 
+def grupo_liberado():
+    """O id do grupo do pack quando os vídeos dele podem ser usados; "" com ele desligado, que proíbe ou ainda não lido."""
+    estado = ler()
+    return "" if not LIGADO or estado.get("porque") in (PROTEGIDO, PROIBE) else str(estado.get("grupo") or "")
+
+
 def eh_do_pack(id_video):
     """O id é de um vídeo do pack, sozinho, com a fonte na frente ("viral:pack_...") ou no caminho do Claude?"""
     return bool(ID_DO_PACK.search(str(id_video or "")))
