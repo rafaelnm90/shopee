@@ -1621,8 +1621,9 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
     Favoritar vem antes de postar: abrir o link do produto no meio da postagem tira o
     Rafael da tela de postar, e ele perde o que já fez. Com mudo=True (o vídeo que vai não
     tem som: o editado já leva a música de fundo, P55), o passo de postar lembra de pôr uma
-    música da Shopee (P48). Com narrado=True (o vídeo vai com a narração por voz de IA, P355 1), o passo de postar
-    lembra de ligar o Rótulo de conteúdo gerado por IA na tela final: a voz é sintética (P8). Toda mensagem, também a
+    música da Shopee (P48). Com narrado=True (o vídeo vai com a narração por voz de IA, P355 1) ou com o vídeo que a IA
+    viu que foi feito por IA (textos["feito_por_ia"]), o passo de postar lembra de ligar o Rótulo de conteúdo gerado por
+    IA na tela final (P8). Toda mensagem, também a
     do grupo dos amigos, lembra de desligar a Permitir a reutilização na tela final (P409 1). Os botões que vão embaixo
     são os de botoes_da_postagem. escolha: por que este vídeo veio antes dos outros (linha_da_escolha), só no privado.
     conferencia: CONFERIDO ou SEM_CONFERIR, a linha da comparação do produto do link com o vídeo.
@@ -1659,8 +1660,12 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
               if textos.get("bebida_alcoolica") else "")
     musica = ("🔇 <b>Vídeo sem som:</b> na tela de edição, a que vem depois do Próximo, toque em Adicionar "
               "Música, escolha uma música da Shopee e toque em Próximo.\n" if mudo else "")
-    rotulo = ("🎙️ <b>Narração por voz de IA:</b> na última tela, antes de Postar, ligue o Rótulo de conteúdo gerado "
-              "por IA (a voz do vídeo é de IA).\n" if narrado else "")
+    # O vídeo do grupo feito por IA pede o mesmo rótulo que o robô liga sozinho nos dele (P8): sem ele, a Shopee pune.
+    # Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+    de_ia = (("🎙️ <b>Narração por voz de IA:</b>", "a voz do vídeo é de IA") if narrado else
+             ("🤖 <b>Vídeo feito por IA:</b>", "a imagem do vídeo é de IA") if textos.get("feito_por_ia") else None)
+    rotulo = (f"{de_ia[0]} na última tela, antes de Postar, ligue o Rótulo de conteúdo gerado por IA ({de_ia[1]}).\n"
+              if de_ia else "")
     postei = ("" if amigo else f"\n\n5️⃣ <b>Postou?</b> Toque em <b>{BOTAO_POSTEI}</b> aqui embaixo."
               + (" O robô está sem o celular, e este vídeo conta no plano de hoje dele: na volta, ele prepara só o "
                  "que falta para fechar o dia." if cobrindo else ""))
