@@ -1299,6 +1299,21 @@ def _itens_do_post(rascunho):
     return list(rascunho["itens_do_video"]) + [item.get("item") for item in rascunho["itens"] if not item.get("a_mais")]
 
 
+def video_do_produto(item):
+    """
+    O link do vídeo que o robô postou com este produto (itemId): o de mais visualizações e, no empate, o mais novo; ""
+    sem nenhum. Conta só o produto do vídeo, e não o a mais, com o link guardado, sem punição e ainda no ar. É a prova em
+    vídeo do Achadinho (DECISOES.md, Grupo Público e Achadinhos).
+    """
+    punidos = {p["rascunho"] for p in apelacoes.todas()}
+    posts = [r for r in listar("postado") if r["link_post"] and r["id"] not in punidos
+             and str(item) in {str(numero) for numero in _itens_do_post(r) if numero}
+             and not interacoes.resultado_de(interacoes.marca_do_post(r["link_post"]), interacoes.TIPO_DO_REMOVIDO)]
+    if not posts:
+        return ""
+    return max(posts, key=lambda r: ((r["vistas"][-1][1] or 0) if r["vistas"] else 0, r["postado_em"] or ""))["link_post"]
+
+
 def produtos_ja_postados(agora=None):
     """
     Os números (itemId) dos produtos que ainda não voltam pela regra dos 7 dias (onde_os_produtos_foram), a do vídeo de

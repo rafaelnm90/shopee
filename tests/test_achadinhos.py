@@ -203,7 +203,7 @@ def test_o_garimpo_posta_com_o_nome_curto_a_prova_e_o_preco_de_entrada(bm, monke
     # Aula 310 do curso 25: "um de cada cor" vendeu de 2 a 5 por pessoa. O frete, a IA não sabe.
     assert "levar mais de um" in vistos["pedido"] and "desconto, frete ou prazo" in vistos["pedido"]
     assert vistos["legenda"] == ("Porta Joias Organizador", 30.0, 40, "⭐ 4,9 · 1,5 mil vendidos", "https://shopee.com.br/x",
-                                 "💍 Cada joia no seu lugar", True, "")
+                                 "💍 Cada joia no seu lugar", True, "", "")
 
 
 @pytest.mark.parametrize("resposta, topicos, etiqueta", [
@@ -442,3 +442,52 @@ def test_a_faixa_diz_o_mesmo_preco_do_texto(bm, tmp_path, monkeypatch, taxa, var
     caminho.write_bytes(b"foto")
     rodar(bm.por_o_preco_na_foto(str(caminho), 30, taxa, varios))
     assert vistos == [esperado] and caminho.read_bytes() == b"arte"
+
+
+def _post_do_robo(robo, item, link, vistas=(), postado_em="2026-11-20 10:00:00", **campos):
+    ident = robo.criar(f"v{link}")
+    robo.atualizar(ident, estado="postado", postado_em=postado_em, link_post=link, itens_do_video=[item],
+                   vistas=[["2026-11-23 10:00:00", numero] for numero in vistas], **campos)
+    return ident
+
+
+def test_o_achadinho_acha_o_video_mais_visto_do_mesmo_produto(bm):
+    # 23/12/2026 (aula 313 do curso 25): o vídeo do produto junto da oferta é a prova que tira a desconfiança do preço.
+    robo = bm.robo_shopee_video
+    assert robo.video_do_produto("11") == ""
+    _post_do_robo(robo, "11", "https://br.shp.ee/pouco", [5, 40])
+    _post_do_robo(robo, "11", "https://br.shp.ee/muito", [10, 300])
+    _post_do_robo(robo, "22", "https://br.shp.ee/outro", [900])
+    _post_do_robo(robo, "11", "")                                        # sem o link do post
+    robo.atualizar(robo.criar("rascunho"), itens_do_video=["11"], link_post="https://br.shp.ee/rascunho")
+    # O produto a mais não é o do vídeo.
+    _post_do_robo(robo, "33", "https://br.shp.ee/a-mais", [999], itens=[{"item": "11", "a_mais": True}])
+    assert robo.video_do_produto("11") == robo.video_do_produto(11) == "https://br.shp.ee/muito"
+    # O que levou punição e o que saiu do ar dão lugar ao outro.
+    punido = _post_do_robo(robo, "11", "https://br.shp.ee/punido", [5000])
+    robo.apelacoes.guardar("Produto Irrelevante", "20/11/2026", "", rascunho=punido)
+    _post_do_robo(robo, "11", "https://br.shp.ee/removido", [7000])
+    robo.interacoes.guardar(robo.interacoes.marca_do_post("https://br.shp.ee/removido"),
+                            robo.interacoes.TIPO_DO_REMOVIDO, "removido")
+    assert robo.video_do_produto("11") == "https://br.shp.ee/muito"
+
+
+def test_o_video_so_vai_no_achadinho_com_o_link_de_afiliado(bm, monkeypatch):
+    pedidos, resposta = [], {"link": "https://s.shopee.com.br/video"}
+
+    async def converter(link, etiquetas, avisar_falha=True):
+        pedidos.append((link, etiquetas, avisar_falha))
+        return resposta["link"] or link
+    monkeypatch.setattr(bm, "converter_link_shopee", converter)
+    assert rodar(bm.video_do_achadinho("11", "casa")) == "" and not pedidos
+    _post_do_robo(bm.robo_shopee_video, "11", "https://br.shp.ee/post")
+    assert rodar(bm.video_do_achadinho("11", "casa")) == "https://s.shopee.com.br/video"
+    assert pedidos == [("https://br.shp.ee/post", ["achadinhos", "casa", "video"], False)]
+    resposta["link"] = ""                                                # a conversão que não sai devolve o de antes
+    assert rodar(bm.video_do_achadinho("11", "casa")) == ""
+
+    com = bm.montar_legenda_achadinho("Tapete", 20, 20, "⭐ 4,8 · 350 vendidos", "https://s.shopee.com.br/a", "🧺 Oi",
+                                      video="https://s.shopee.com.br/video")
+    assert ('⭐ 4,8 · 350 vendidos\n🎬 <a href="https://s.shopee.com.br/video">Veja o produto em vídeo</a>\n\n🔗' in com)
+    sem = bm.montar_legenda_achadinho("Tapete", 20, 20, "⭐ 4,8 · 350 vendidos", "https://s.shopee.com.br/a", "🧺 Oi")
+    assert "🎬" not in sem
