@@ -1631,8 +1631,13 @@ LETRA_MENOR_DA_CHAMADA = 24
 MAXIMO_DO_NOME = 28
 MAXIMO_DA_VANTAGEM = 36
 MAXIMO_DA_CHAMADA = 32
-# A frase do começo (P343 2) cabe nas mesmas 2 linhas da vantagem, que ela substitui na tela.
-MAXIMO_DO_GANCHO = MAXIMO_DA_VANTAGEM
+# A frase do começo (P343 2) vai em 2 linhas até MAXIMO_EM_DUAS_LINHAS letras e, acima disso, em 3, do mesmo lado e na
+# mesma altura da miniatura (a caixa de 3 linhas acaba onde ela acaba, y 330): as frases que se falam de verdade têm de 38
+# a 46 letras ("Achei na Shopee a árvore que cabe na mesinha"), e em 36 a IA só conseguia as que descrevem o produto
+# (amostras de 23/12). Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
+MAXIMO_EM_DUAS_LINHAS = MAXIMO_DA_VANTAGEM
+LINHAS_DA_FRASE_LONGA = 3
+MAXIMO_DO_GANCHO = 46
 # A frase da capa com chamada: o nome do produto como o comprador procura na Shopee, que diz o
 # tipo e para que serve, em letra grande em até 2 linhas da capa (a frase longa encolhia a letra
 # até ficar difícil de ler na grade do perfil, P106; só a vantagem não dizia o que é o produto,
@@ -2609,15 +2614,20 @@ def caixas_do_alto(textos, lado=MINIATURA_A_DIREITA):
         if texto is not None:
             escritos.append(str(texto or ""))
             fundos.append(FUNDO_DA_CHAMADA if n == len(partes) - 1 else manchete)
-    if not all(escritos) or len(set(escritos)) < len(escritos):
-        return [caixa_do_alto(lado)] * len(escritos)
     caixas = []
     for texto, fundo in zip(escritos, fundos):
+        if not texto:
+            continue
         imagem, x, y = _letreiro_no_lugar(texto, fundo, LUGAR_PADRAO, lado)
         largura, altura = _medidas_do_png(imagem)
         caixas.append((max(0, x - FOLGA_DA_CAIXA_DO_ALTO), max(0, y - FOLGA_DA_CAIXA_DO_ALTO),
                        min(TELA[0], x + largura + FOLGA_DA_CAIXA_DO_ALTO),
                        min(TELA[1], y + altura + FOLGA_DA_CAIXA_DO_ALTO)))
+    if not all(escritos) or len(set(escritos)) < len(escritos):
+        x1, y1, x2, y2 = caixa_do_alto(lado)
+        # Com a frase do começo em 3 linhas, o retângulo dos maiores desce até o pé dela.
+        pes = [caixa[3] for caixa, texto in zip(caixas, filter(None, escritos)) if len(texto) > MAXIMO_EM_DUAS_LINHAS]
+        return [(x1, y1, x2, max([y2, *pes]))] * len(escritos)
     return caixas
 
 
@@ -3030,11 +3040,12 @@ SEM_O_GANCHO_DA_IA = "a IA não deu a frase do começo"
 def _com_o_gancho(dados, textos):
     """
     Põe em textos a frase do começo da resposta da IA ("gancho", P343 2), limpa e com as letras do português; ""
-    quando ela respondeu sem a frase certa, e a parte do começo fica com o nome (partes_na_tela). Sem a resposta,
-    nada: o vídeo vai sem os textos, como antes.
+    quando ela respondeu sem a frase certa, e a parte do começo fica com o nome (partes_na_tela). A que passa do tamanho
+    não é cortada, como a da capa: pela metade, ela não diz nada. Sem a resposta, nada: o vídeo vai sem os textos.
     """
     if dados:
-        textos["gancho"] = _texto_certo(str(dados.get("gancho") or ""), MAXIMO_DO_GANCHO)
+        frase = _so_letras(str(dados.get("gancho") or ""), 10 ** 6)
+        textos["gancho"] = _texto_certo(frase, MAXIMO_DO_GANCHO) if len(frase) <= MAXIMO_DO_GANCHO else ""
     return textos
 
 
@@ -3106,11 +3117,11 @@ def _sem_promocao_nos_textos(textos, cupom=""):
 # _FATOS_NO_PROMPT), e a frase ganha uma pergunta só dela, com QUADROS_DA_FRASE quadros do vídeo (sem eles, ela inventava
 # o que não se vê: "não pinica", "não rasga") e OPCOES_DA_FRASE opções, da melhor para a pior; o servidor confere cada uma
 # (por_que_a_frase_do_comeco_nao_serve) e fica com a primeira que serve. Sem nenhuma, vale a da 1ª resposta. O tamanho
-# pedido é menor que o que cabe (TAMANHO_PEDIDO), porque a IA conta as letras por baixo: pedindo as 36, 14 das 36 opções
-# passavam. Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
+# pedido é menor que o que cabe (TAMANHO_PEDIDO), porque a IA conta as letras por baixo. Decisão do Claude pela P449 1
+# (23/12/2026): DECISOES.md, Shopee Vídeo.
 OPCOES_DA_FRASE = 8
 QUADROS_DA_FRASE = 5
-TAMANHO_PEDIDO = 30
+TAMANHO_PEDIDO = 40
 MAXIMO_DO_FATO = 300
 PROCESSO_DA_MELHOR_FRASE = "edição do vídeo: frase do começo escolhida"
 UMA_DAS_OPCOES, A_DA_PRIMEIRA_RESPOSTA = "uma das opções", "a da 1ª resposta"
@@ -3119,10 +3130,14 @@ FRASE_LONGA = "longa demais"
 FORA_DA_FORMULA, FORMULA_FORA_DA_VEZ = "fora da fórmula", "na fórmula, fora da vez"
 SERVE_PARA_QUALQUER = "serve para qualquer produto"
 SO_O_NOME = "só diz o nome do produto"
+SO_DESCREVE = "só descreve o produto"
 PALAVRAS_GENERICAS = {"perfeito", "perfeita", "perfeitos", "perfeitas", "ideal", "ideais", "incrivel", "incriveis",
                       "maravilhoso", "maravilhosa", "sensacional", "imperdivel", "top", "milagroso", "milagrosa"}
 SEM_PESO_NA_FRASE = {"achei", "na", "shopee", "pov", "voce", "este", "esta", "esse", "essa", "estes", "estas", "esses",
-                     "essas", "um", "uma", "novo", "nova", "olha", "veja", "conheca"}
+                     "essas", "um", "uma", "novo", "nova", "olha", "veja", "conheca", "achou", "comprou", "encontrou",
+                     "tem", "usa", "muito", "bem", "mais"}
+# O que faz uma frase curta dizer algo ("o varal que some", "a serra sem pó"), mesmo com uma palavra só além do nome.
+LIGA_A_VANTAGEM = {"que", "sem", "nao", "nunca", "pra", "para", "ate", "sozinho", "sozinha"}
 PROMPT_DA_FRASE_DO_COMECO = (
     "Você escreve a frase que aparece nos 3 primeiros segundos de um vídeo curto de produto da Shopee, para quem está "
     "rolando o feed parar e assistir.\n"
@@ -3131,21 +3146,23 @@ PROMPT_DA_FRASE_DO_COMECO = (
     "O incômodo de quem procura este produto: {dor}\n"
     "Vão junto alguns quadros do vídeo, na ordem.\n"
     "Escreva {quantas} frases diferentes entre si, {jeito}. Cada frase:\n"
-    "- fala do que a pessoa ganha ou do incômodo que acaba, com as palavras que ela usaria com uma amiga;\n"
+    "- é como uma pessoa conta para uma amiga: fala do que ela ganha, do que sente ou do incômodo que acaba. Descrever o "
+    "produto não serve, porque a imagem já mostra (não: \"Vestido de renda com babados\"; sim: \"Já sei com que roupa eu "
+    "vou na festa\");\n"
     "- só serve para este produto: nada de \"perfeito\", \"ideal\", \"incrível\", \"de verdade\", nem só o nome dele;\n"
     "- usa a palavra que todo mundo conhece, e não o nome técnico;\n"
-    "- só diz o que dá para ver nos quadros: nada do que não se vê, como \"não machuca\", \"não rasga\", \"não esquenta\" ou "
-    "\"dura mais\";\n"
+    "- não promete o que não dá para ver nos quadros, como \"não machuca\", \"não rasga\", \"não esquenta\" ou \"dura "
+    "mais\";\n"
     "- se fala em voz alta sem travar;\n"
-    "- é curta: de 3 a 6 palavras e no máximo {maximo} caracteres, contando os espaços;\n"
+    "- tem de 4 a 8 palavras e no máximo {maximo} caracteres, contando os espaços;\n"
     "- não tem marca, preço, desconto, promoção, pressa (\"antes que acabe\"), emoji nem hashtag.\n"
     "Responda só com o JSON, da melhor para a pior: {{\"frases\": [\"...\", \"...\"]}}")
 _FRASES_DE_HOJE = ("de curiosidade ou de emoção (ex., para um mop: \"Nunca mais torci o pano na mão\"; para uma forma de "
-                   "gelo: \"Olha como o gelo sai fácil\")")
+                   "gelo: \"Olha como o gelo sai fácil\"; para um arranhador: \"Quem tem gato em casa vai entender\")")
 _FRASES_NA_FORMULA = (
-    "cada uma começando exatamente por \"Achei na Shopee\" e o que ele faz, como um achado (ex., para um varal: \"Achei "
-    "na Shopee o varal que some\"), ou exatamente por \"POV: você\" e a pessoa com o incômodo resolvido (ex., para um "
-    "mop: \"POV: você não torce mais pano\")")
+    "metade começando exatamente por \"Achei na Shopee\" e o que ele faz, como um achado (ex., para um varal: \"Achei na "
+    "Shopee o varal que some na parede\"), e metade começando exatamente por \"POV: você\" e a pessoa com o incômodo "
+    "resolvido (ex., para um mop: \"POV: você não torce mais o pano na mão\")")
 
 
 def _quadros_para_a_ia(video, quantos=QUADROS_DA_FRASE):
@@ -3203,10 +3220,15 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=()):
         return COM_PROMOCAO
     if PALAVRAS_GENERICAS & set(palavras) or " de verdade" in " ".join(palavras):
         return SERVE_PARA_QUALQUER
-    do_nome = _sem_acento(nome)
-    diz = [p for p in palavras if p not in SEM_PESO_NA_FRASE and p not in PALAVRAS_DE_LIGACAO]
-    if all(any(p == outra or _mesmo_comeco(p, outra) for outra in do_nome) for p in diz):
+    do_nome = [p for p in _sem_acento(nome) if p not in PALAVRAS_DE_LIGACAO]
+    diz = [p for p in palavras if p not in SEM_PESO_NA_FRASE and p not in PALAVRAS_DE_LIGACAO
+           and not any(p == outra or _mesmo_comeco(p, outra) for outra in do_nome)]
+    if not diz:
         return SO_O_NOME
+    # A que começa pelo produto ("Vestido de renda com babados") ou só põe um adjetivo nele ("o chinelo macio") diz o que
+    # a imagem já mostra.
+    if not formula and comeca_pelo_produto(limpa, nome) or len(diz) < 2 and not LIGA_A_VANTAGEM & set(palavras):
+        return SO_DESCREVE
     return ""
 
 
@@ -4260,6 +4282,8 @@ def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA):
     if fundo == FUNDO_DA_CHAMADA:
         imagem = letreiro_da_chamada(texto, largura_maxima, linhas_maximas)
     elif fundo == VIDRO:
+        if lugar == "alto" and len(texto) > MAXIMO_EM_DUAS_LINHAS:
+            linhas_maximas = LINHAS_DA_FRASE_LONGA
         imagem = manchete_no_vidro(texto, largura_maxima, linhas_maximas)
     else:
         imagem = letreiro(texto, fundo, largura_maxima, linhas_maximas)
@@ -5611,6 +5635,9 @@ def fazer_as_amostras_dos_textos():
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", arquivo, "-vf",
                         f"fps={6 / max(duracao, 1):.4f},scale=200:-2,tile=6x1", "-frames:v", "1",
                         os.path.join(pasta, f"textos_{len(feitas)}.jpg")], timeout=120)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2", "-i", arquivo, "-vf",
+                        f"{videos.FILTRO_720P},setsar=1", "-frames:v", "1",
+                        os.path.join(pasta, f"quadro_{len(feitas)}.jpg")], timeout=60)
     with open(os.path.join(pasta, "textos.json"), "w", encoding="utf-8") as saida:
         json.dump(feitas, saida, ensure_ascii=False, indent=1)
     vieram = [amostra for amostra in feitas if amostra["nome"]]
