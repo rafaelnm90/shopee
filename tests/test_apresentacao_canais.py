@@ -1,4 +1,5 @@
-"""A apresentação dos canais (a descrição que a pessoa lê antes de entrar): entra uma vez, e o que o Rafael muda à mão fica."""
+"""A apresentação dos canais (o nome e a descrição que a pessoa lê antes de entrar): entra uma vez, e o que o Rafael muda à
+mão fica."""
 from types import SimpleNamespace
 
 import pytest
@@ -12,19 +13,33 @@ DELE = "👇 Link de Convite para esse grupo: https://t.me/canal_de_teste"
 
 
 class _Bot:
-    """O bot com a descrição de cada canal; recusa os de "recusados"."""
+    """O bot com a descrição e o nome de cada canal; recusa os de "recusados"."""
 
     def __init__(self, recusados=()):
         self.no_ar, self.recusados, self.postas = {chat: DELE for chat in LUGARES.values()}, set(recusados), []
+        self.nomes = {chat: f"Acervo {lugar}" for lugar, chat in LUGARES.items()}
 
     async def get_chat(self, chat):
-        return SimpleNamespace(description=self.no_ar.get(chat))
+        return SimpleNamespace(description=self.no_ar.get(chat), title=self.nomes[chat])
 
     async def set_chat_description(self, chat, texto):
         if chat in self.recusados:
             raise RuntimeError("not enough rights")
         self.no_ar[chat] = texto
         self.postas.append(chat)
+
+    async def set_chat_title(self, chat, nome):
+        if chat in self.recusados:
+            raise RuntimeError("not enough rights")
+        self.nomes[chat] = nome
+        self.postas.append((chat, "nome"))
+
+
+@pytest.fixture(autouse=True)
+def _so_as_descricoes(request, monkeypatch):
+    """Os testes das descrições rodam sem os nomes, que têm os deles."""
+    if "nome" not in request.node.name:
+        monkeypatch.setattr(ap, "NOMES", {})
 
 
 def _anotado():
@@ -92,6 +107,35 @@ def test_o_bot_poe_nos_tres_lugares_ao_ligar(bm, monkeypatch, grupo, esperado):
     monkeypatch.setattr(ap, "aplicar", aplicar)
     rodar(bm.por_a_apresentacao_dos_canais())
     assert pedidos == [{"canal": bm.GRUPO_ID, "viral": bm.GRUPO_VIRAL_ID, "publico": esperado}]
+
+
+@pytest.mark.parametrize("lugar", sorted(ap.NOMES))
+def test_o_nome_tem_a_palavra_da_busca_e_nao_o_da_shopee(lugar):
+    # Escolha do Rafael (P454): em 15 buscas do Telegram, nenhum canal dele aparecia, porque os nomes não tinham "vídeos".
+    assert ap.NOMES[lugar].lower().startswith("vídeos ") and "shopee" not in ap.NOMES[lugar].lower()
+    assert len(ap.NOMES[lugar]) <= 128
+
+
+def test_o_nome_novo_entra_uma_vez_guarda_o_de_antes_e_respeita_o_do_rafael():
+    bot = _Bot()
+    estados = rodar(ap.aplicar(bot, LUGARES))
+    assert {item for item in estados if item.endswith(":nome")} == {"canal:nome", "viral:nome"}
+    assert bot.nomes == {LUGARES["canal"]: ap.NOMES["canal"], LUGARES["viral"]: ap.NOMES["viral"], LUGARES["publico"]: "Acervo publico"}
+    guardado = db.ler_config(ap.CHAVE, {})
+    assert (guardado["viral:nome"]["antes"], guardado["viral"]["antes"]) == ("Acervo viral", DELE)
+    bot.nomes[LUGARES["viral"]] = "O nome que o Rafael pôs"
+    assert rodar(ap.aplicar(bot, LUGARES)) == {} and bot.nomes[LUGARES["viral"]] == "O nome que o Rafael pôs"
+
+
+def test_o_nome_recusado_tenta_de_novo_sem_segurar_a_descricao():
+    bot = _Bot()
+
+    async def recusa(_chat, _nome):
+        raise RuntimeError("not enough rights")
+    certo, bot.set_chat_title = bot.set_chat_title, recusa
+    assert rodar(ap.aplicar(bot, {"viral": LUGARES["viral"]})) == {"viral": ap.POSTA, "viral:nome": ap.RECUSADA}
+    bot.set_chat_title = certo
+    assert rodar(ap.aplicar(bot, {"viral": LUGARES["viral"]})) == {"viral:nome": ap.POSTA}
 
 
 def test_sem_o_grupo_publico_os_outros_dois_entram():
