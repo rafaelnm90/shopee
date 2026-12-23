@@ -2304,17 +2304,26 @@ def _revisar_ortografia(textos):
     das versões) e troca cada um pelo revisado quando a revisão mexeu só na ortografia. Sem
     resposta, os textos ficam como vieram. Muda textos e o devolve.
     """
+    lugares = [(textos, chave, MAXIMOS_DOS_TEXTOS[chave]) for chave in MAXIMOS_DOS_TEXTOS if textos.get(chave)]
+    lugares += [(versao, chave, MAXIMOS_DOS_TEXTOS[chave]) for versao in textos.get("versoes") or []
+                for chave in ("vantagem", "chamada") if versao.get(chave)]
+    revisar_lugares(lugares)
+    return textos
+
+
+def revisar_lugares(lugares):
+    """
+    A revisão da ortografia de uma lista de textos curtos [(onde fica, a chave, o maior tamanho)], numa chamada só à IA:
+    cada um é trocado no lugar dele quando ela mexeu só na ortografia. Também os textos dos estilos (estilos_da_edicao).
+    """
     import asyncio
     import json
     import re
 
     import api_gemini
-    lugares = [(textos, chave) for chave in MAXIMOS_DOS_TEXTOS if textos.get(chave)]
-    lugares += [(versao, chave) for versao in textos.get("versoes") or [] for chave in ("vantagem", "chamada")
-                if versao.get(chave)]
     if not lugares:
-        return textos
-    pedido = json.dumps({f"t{i}": lugar[chave] for i, (lugar, chave) in enumerate(lugares)}, ensure_ascii=False)
+        return
+    pedido = json.dumps({f"t{i}": lugar[chave] for i, (lugar, chave, _m) in enumerate(lugares)}, ensure_ascii=False)
     try:
         resposta = asyncio.run(api_gemini.gerar_texto_gemini(PROMPT_DA_REVISAO.format(textos=pedido)))
         achado = re.search(r"\{.*\}", resposta or "", re.S)
@@ -2323,16 +2332,15 @@ def _revisar_ortografia(textos):
         revisados = {}
     if not isinstance(revisados, dict) or not revisados:
         registro_processos.registrar("shopee_video", PROCESSO_DA_ORTOGRAFIA, "sem a revisão", "a IA não respondeu")
-        return textos
+        return
     corrigidos = 0
-    for i, (lugar, chave) in enumerate(lugares):
-        revisado = _so_ortografia(lugar[chave], str(revisados.get(f"t{i}") or ""), MAXIMOS_DOS_TEXTOS[chave])
+    for i, (lugar, chave, maximo) in enumerate(lugares):
+        revisado = _so_ortografia(lugar[chave], str(revisados.get(f"t{i}") or ""), maximo)
         if revisado:
             lugar[chave] = revisado
             corrigidos += 1
     registro_processos.registrar("shopee_video", PROCESSO_DA_ORTOGRAFIA, "revisada",
                                  f"{corrigidos} corrigido(s)" if corrigidos else "nada a corrigir", ok=True)
-    return textos
 
 
 def _resposta_da_ia(video, prompt):

@@ -71,7 +71,7 @@ on:
                   separacao-amostras, estilos-amostras, textos-amostras, para-o-claude, vozes-para-o-claude]
         default: modelos
       quais:
-        description: "Só no personagens (refazer) e no aprovar-personagens: as chaves, separadas por vírgula (ex.: bonitao,vovo); vazio = as que faltam (no aprovar, as 10)"
+        description: "Só no personagens (refazer) e no aprovar-personagens: as chaves, separadas por vírgula (ex.: bonitao,vovo); vazio = as que faltam (no aprovar, as 10). No estilos-amostras: só estas (ex.: dinamico-sem-fala); vazio = todas"
         required: false
         type: string
       dados:
@@ -127,7 +127,7 @@ jobs:
               separacao-amostras) venv/bin/python3 separacao_shopee_video.py amostras ;;
               estilos-amostras|textos-amostras)
                 if [ "${{ inputs.acao }}" = estilos-amostras ]; then
-                  set -- estilos_da_edicao.py amostras
+                  set -- estilos_da_edicao.py amostras "$QUAIS"
                 else
                   set -- edicao_video.py textos-amostras
                 fi
