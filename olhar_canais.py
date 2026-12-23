@@ -8,7 +8,8 @@ grupo em que o Rafael é dono ou administrador (a lista do registro_admins, que 
 e para a conversa dele com o bot, onde chegam os vídeos e os avisos, sem as mensagens com dado de acesso. O radar faz
 o mesmo, só com o texto, nos grupos dos outros em que a conta dele já está (pedido das 18:16: as conversas, as
 dúvidas e as mudanças de regra da Shopee), com o que a IA separou; lá, nada é postado nem respondido. As vistas dizem
-quantas pessoas veem cada tipo de post dos canais dele, por hora e por dia, na última semana (toda segunda).
+quantas pessoas veem cada tipo de post dos canais dele, por hora e por dia, na última semana (toda segunda). Os grupos
+dizem em quais grupos dos outros as pessoas podem divulgar (convites_nos_grupos.py, P452 3).
 
 Quem lê é a conta principal, dentro do divulgacao_canal: uma sessão do Telethon não pode estar em dois processos. O
 olhar_canais.yml deixa o pedido no banco (CHAVE), o laço da conta (loop_da_conta) o atende em poucos segundos, só
@@ -17,7 +18,7 @@ lendo, e o resultado fica em PASTA até o próximo. Usado por: divulgacao_canal 
 O repositório e os logs do Actions são públicos, e aqui há nomes e mensagens de pessoas: o pacote só sai cifrado, com
 a chave do registro_privado, e no log vão só as contagens.
 
-    python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas   pede e espera ficar pronto (no servidor)
+    python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas | grupos   pede e espera ficar pronto (no servidor)
     python3 olhar_canais.py cifrado                          o último pacote, cifrado (no servidor)
     python3 olhar_canais.py apagar                           apaga o último pacote (no servidor)
     python3 olhar_canais.py ler ARQUIVO PASTA                abre no scratchpad do Claude
@@ -37,6 +38,7 @@ from datetime import datetime, timedelta, timezone
 
 from cryptography.fernet import Fernet, InvalidToken
 
+import convites_nos_grupos
 import db
 import fuso
 import links_shopee
@@ -51,7 +53,7 @@ ROBO = "divulgacao"
 PROCESSO = "olhar do Claude"
 CHAVE = "olhar_canais"
 PASTA = os.path.expanduser("~/shopee_video/olhar")
-OLHAR, RADAR, VISTAS = "olhar", "radar", "vistas"
+OLHAR, RADAR, VISTAS, GRUPOS = "olhar", "radar", "vistas", "grupos"
 PEDIDO, PRONTO, FALHOU = "pedido", "pronto", "falhou"
 
 PASTAS_DO_SISTEMA = ("/usr/local/bin", "/usr/bin", "/bin")
@@ -626,6 +628,17 @@ async def vistas(client, _horas, pasta):
     return contas
 
 
+async def grupos(client, _horas, pasta):
+    """Os grupos dos outros em que a conta já está e quais deixam divulgar (convites_nos_grupos), no grupos.md."""
+    lidos, sem_abrir = await convites_nos_grupos.ler_os_grupos(client, {chat_id for chat_id, _nome in conversas_do_rafael()})
+    deixam = sum(convites_nos_grupos.situacao(grupo) == convites_nos_grupos.DEIXA for grupo in lidos)
+    with open(os.path.join(pasta, "grupos.md"), "w", encoding="utf-8") as arquivo:
+        arquivo.write(f"# Os grupos dos outros, os últimos {convites_nos_grupos.DIAS} dias (até {_agora():%d/%m %H:%M}): "
+                      f"{len(lidos)} com conversa, {deixam} em que as pessoas divulgam\n\n"
+                      + convites_nos_grupos.em_texto(lidos) + "\n")
+    return {"conversas": len(lidos), "deixam": deixam, "sem_abrir": sem_abrir}
+
+
 async def atender(client):
     """Atende o pedido que espera, se houver um. Devolve o estado dele, ou None sem pedido."""
     pedido = _pedido_da_vez()
@@ -636,8 +649,8 @@ async def atender(client):
     os.makedirs(provisoria)
     tipo = pedido.get("tipo") or OLHAR
     try:
-        contas = await {RADAR: radar, VISTAS: vistas}.get(tipo, olhar)(client, int(pedido.get("horas") or HORAS_PADRAO),
-                                                                        provisoria)
+        ler = {RADAR: radar, VISTAS: vistas, GRUPOS: grupos}.get(tipo, olhar)
+        contas = await ler(client, int(pedido.get("horas") or HORAS_PADRAO), provisoria)
     except Exception as erro:
         shutil.rmtree(provisoria, ignore_errors=True)
         _fechar(pedido["id"], FALHOU, motivo=type(erro).__name__)
@@ -673,7 +686,7 @@ def contagens(contas):
     """As contagens em palavras fixas: o que pode ir ao log público."""
     nomes = {"conversas": "conversa(s)", "mensagens": "mensagem(ns)", "posts": "post(s) com visualizações",
              "imagens": "folha(s) de imagens",
-             "suspeitas": "para olhar primeiro", "separadas": "separada(s) pela IA", "sem_ia": "lote(s) sem a IA",
+             "deixam": "em que as pessoas divulgam", "suspeitas": "para olhar primeiro", "separadas": "separada(s) pela IA", "sem_ia": "lote(s) sem a IA",
              "sem_quadros": "vídeo(s) sem os quadros", "sem_abrir": "sem abrir"}
     return ", ".join(f"{contas[chave]} {nome}" for chave, nome in nomes.items() if chave in (contas or {}))
 
@@ -732,7 +745,7 @@ def _pedir_e_esperar(tipo, horas):
 
 
 def main(argumentos):
-    if argumentos and argumentos[0] in (OLHAR, RADAR, VISTAS) and len(argumentos) <= 2:
+    if argumentos and argumentos[0] in (OLHAR, RADAR, VISTAS, GRUPOS) and len(argumentos) <= 2:
         padrao = HORAS_DO_RADAR if argumentos[0] == RADAR else HORAS_PADRAO
         horas = argumentos[1] if len(argumentos) == 2 else ""
         return _pedir_e_esperar(argumentos[0], int(horas) if horas.isdigit() and int(horas) else padrao)

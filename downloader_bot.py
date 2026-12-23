@@ -30,6 +30,7 @@ import json
 import links_shopee
 import registro_processos
 import videos
+from servico_apify import CHAVE_CONFERENCIA, CRIAR_A_CHAVE, chave_apify
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
@@ -812,7 +813,6 @@ async def baixar_video_shopee(url, pasta):
 # aviso no privado; o diagnostico.yml mostra a situação, só com estados e datas. A
 # conferência baixa do jeito normal, sem furar o bloqueio. Decisão do Rafael:
 # DECISOES.md, Baixador.
-CHAVE_CONFERENCIA = "baixador_shopee_video"
 # Toda segunda-feira às 7h17, de Brasília: o Rafael pediu toda semana, não todo dia.
 DIA_DA_CONFERENCIA, HORA_DA_CONFERENCIA = 0, (7, 17)
 AVISO_DA_MUDANCA = {
@@ -914,12 +914,11 @@ async def conferencia_semanal_loop():
 # oficial da Apify. Ele devolve o endereço do vídeo sem a marca; o Baixador baixa esse
 # arquivo do CDN da Shopee e limpa a cartela do fim, como antes. Só o crédito grátis do
 # mês: sem crédito, a Apify recusa, o Rafael recebe um aviso e o Baixador volta a ensinar
-# a salvar pelo app até o crédito renovar. A chave (APIFY_TOKEN) fica só no .env do
-# servidor, gravada pelo workflow chave_apify.yml a partir do segredo do GitHub.
+# a salvar pelo app até o crédito renovar. A chave vem do servico_apify: o Rafael a manda
+# pelo bot (P452 3, 22/12/2026).
 # Decisão do Rafael: DECISOES.md, Baixador.
 APIFY_ATOR = "natanielsantos~shopee-video-scraper"
 APIFY_EXECUTAR = f"https://api.apify.com/v2/acts/{APIFY_ATOR}/run-sync-get-dataset-items"
-APIFY_LIMITES = "https://api.apify.com/v2/users/me/limits"
 TIMEOUT_APIFY_SEG = 150
 # Depois de uma recusa por falta de crédito, só tenta de novo um dia depois.
 ESPERA_SEM_CREDITO = timedelta(hours=24)
@@ -927,15 +926,11 @@ ESPERA_SEM_CREDITO = timedelta(hours=24)
 AVISO_SEM_CREDITO_A_CADA = timedelta(days=20)
 AVISO_SEM_CREDITO = ("⚠️ Baixador: o crédito grátis do mês na Apify acabou. Até ele renovar, os vídeos da "
                      "Shopee Vídeo voltam a só ensinar a salvar pelo app.")
-
-
-def chave_apify():
-    """A chave da Apify: do ambiente ou lida de novo do .env (o workflow grava sem reiniciar o robô)."""
-    chave = os.getenv("APIFY_TOKEN")
-    if not chave and os.path.exists(".env"):
-        from dotenv import dotenv_values
-        chave = dotenv_values(".env").get("APIFY_TOKEN")
-    return (chave or "").strip() or None
+# A chave que a Apify recusa (venceu ou foi apagada na conta) não volta sozinha: o aviso se repete até vir outra.
+AVISO_DA_CHAVE_A_CADA = timedelta(days=3)
+AVISO_DA_CHAVE = ("⚠️ Baixador: a Apify recusou a chave (ela venceu ou foi apagada na sua conta), e os vídeos da Shopee "
+                  f"Vídeo voltaram a só ensinar a salvar pelo app. Crie outra em {CRIAR_A_CHAVE}, sem prazo para vencer, "
+                  "e mande em Opções do Servidor ⚙️ → Acessos do Servidor 🔐 → Chave do Baixador 🔑.")
 
 
 def link_para_a_apify(url):
@@ -973,33 +968,35 @@ def _registrar_apify(campo, agora=None):
     db.atualizar_config(CHAVE_CONFERENCIA, alterar)
 
 
-def _sem_credito_desde(agora=None):
-    """Quando a Apify recusou por falta de crédito, se foi há menos de ESPERA_SEM_CREDITO; senão None."""
-    marcado = (db.ler_config(CHAVE_CONFERENCIA, {}) or {}).get("apify_sem_credito_em")
-    if not marcado:
-        return None
-    quando = datetime.strptime(marcado, "%Y-%m-%d %H:%M:%S")
-    return quando if (agora or datetime.now()) - quando < ESPERA_SEM_CREDITO else None
+def _apify_parada(agora=None):
+    """Por que a Apify nem é chamada agora ("sem crédito na Apify" ou "a Apify recusou a chave", há menos de um dia); ou None."""
+    estado = db.ler_config(CHAVE_CONFERENCIA, {}) or {}
+    for marca, motivo in (("apify_sem_credito_em", "sem crédito na Apify"),
+                          ("apify_recusada_em", "a Apify recusou a chave")):
+        quando = estado.get(marca)
+        if quando and (agora or datetime.now()) - datetime.strptime(quando, "%Y-%m-%d %H:%M:%S") < ESPERA_SEM_CREDITO:
+            return motivo
+    return None
 
 
-async def _marcar_sem_credito(agora=None):
-    """Anota a recusa por falta de crédito e avisa o Rafael, no máximo uma vez a cada 20 dias."""
+async def _marcar_recusa(marca, marca_do_aviso, texto, a_cada, agora=None):
+    """Anota a recusa da Apify (o crédito ou a chave) e avisa o Rafael, no máximo uma vez a cada `a_cada`."""
     agora = agora or datetime.now()
     momento = agora.strftime("%Y-%m-%d %H:%M:%S")
 
     def alterar(estado):
-        avisado = estado.get("apify_aviso_em")
-        avisar = not avisado or agora - datetime.strptime(avisado, "%Y-%m-%d %H:%M:%S") >= AVISO_SEM_CREDITO_A_CADA
-        estado["apify_sem_credito_em"] = momento
+        avisado = estado.get(marca_do_aviso)
+        avisar = not avisado or agora - datetime.strptime(avisado, "%Y-%m-%d %H:%M:%S") >= a_cada
+        estado[marca] = momento
         if avisar:
-            estado["apify_aviso_em"] = momento
+            estado[marca_do_aviso] = momento
         return avisar
     if db.atualizar_config(CHAVE_CONFERENCIA, alterar):
         import avisar_rafael
         try:
-            await asyncio.to_thread(avisar_rafael.mandar_texto, AVISO_SEM_CREDITO)
+            await asyncio.to_thread(avisar_rafael.mandar_texto, texto)
         except Exception as e:
-            logger.warning(f"⚠️ Aviso de crédito da Apify não saiu: {type(e).__name__}")
+            logger.warning(f"⚠️ Aviso da Apify não saiu: {type(e).__name__}")
 
 
 def shopee_video_entrega(agora=None):
@@ -1008,7 +1005,7 @@ def shopee_video_entrega(agora=None):
     crédito do mês.
     """
     bloqueada = (db.ler_config(CHAVE_CONFERENCIA, {}) or {}).get("situacao") == "bloqueado"
-    return not bloqueada or bool(chave_apify() and not _sem_credito_desde(agora))
+    return not bloqueada or bool(chave_apify() and not _apify_parada(agora))
 
 
 def _recusa_por_credito(status, corpo):
@@ -1029,8 +1026,9 @@ async def baixar_pela_apify(url, pasta, agora=None):
     chave = chave_apify()
     if not chave:
         return None, "sem a chave da Apify"
-    if _sem_credito_desde(agora):
-        return None, "sem crédito na Apify"
+    parada = _apify_parada(agora)
+    if parada:
+        return None, parada
     try:
         async with aiohttp.ClientSession(headers=CABECALHO_NAVEGADOR) as sessao:
             async with sessao.post(APIFY_EXECUTAR, json={"startUrls": [{"url": link_para_a_apify(url)}]},
@@ -1039,8 +1037,13 @@ async def baixar_pela_apify(url, pasta, agora=None):
                 corpo = await resposta.text()
                 status = resposta.status
             if _recusa_por_credito(status, corpo):
-                await _marcar_sem_credito(agora)
+                await _marcar_recusa("apify_sem_credito_em", "apify_aviso_em", AVISO_SEM_CREDITO,
+                                     AVISO_SEM_CREDITO_A_CADA, agora)
                 return None, "sem crédito na Apify"
+            if status == 401:
+                await _marcar_recusa("apify_recusada_em", "apify_aviso_da_chave_em", AVISO_DA_CHAVE,
+                                     AVISO_DA_CHAVE_A_CADA, agora)
+                return None, "a Apify recusou a chave"
             if status not in (200, 201):
                 _registrar_apify("apify_falhas", agora)
                 return None, f"a Apify respondeu HTTP {status}"
@@ -1065,23 +1068,6 @@ async def baixar_pela_apify(url, pasta, agora=None):
         return None, f"erro com a Apify ({type(e).__name__})"
     _registrar_apify("apify_falhas" if erro else "apify_entregues", agora)
     return (None, erro) if erro else (caminho, None)
-
-
-async def uso_da_apify():
-    """(usado, limite) do mês na Apify, em dólares, ou None sem a chave ou sem resposta."""
-    import aiohttp
-    chave = chave_apify()
-    if not chave:
-        return None
-    try:
-        async with aiohttp.ClientSession() as sessao:
-            async with sessao.get(APIFY_LIMITES, headers={"Authorization": f"Bearer {chave}"}, timeout=20) as r:
-                dados = (await r.json()).get("data", {}) if r.status == 200 else {}
-    except Exception:
-        return None
-    usado = (dados.get("current") or {}).get("monthlyUsageUsd")
-    limite = (dados.get("limits") or {}).get("maxMonthlyUsageUsd")
-    return (usado, limite) if usado is not None and limite is not None else None
 
 
 async def baixar_da_shopee(url, url_pedido, pasta):
@@ -1647,13 +1633,19 @@ async def entrou_em_canal(evento: types.ChatMemberUpdated):
     await concluir_liberacao(user_id)
 
 
+# O texto do painel que está no tópico agora ("" antes do primeiro), para o painel_certo_loop saber se ele mudou.
+_painel_no_ar = ""
+
+
 async def reenviar_painel_downloader():
     """Manda o painel de novo no fim do tópico, fixa e apaga o anterior."""
+    global _painel_no_ar
     async with _lock_painel:
+        texto = texto_do_painel()
         try:
             nova = await bot.send_message(
                 chat_id=GRUPO_DOWNLOADER,
-                text=texto_do_painel(),
+                text=texto,
                 parse_mode="HTML",
                 message_thread_id=TOPICO_DOWNLOADER,
                 disable_notification=True,
@@ -1662,6 +1654,7 @@ async def reenviar_painel_downloader():
         except Exception as e:
             logger.error(f"❌ [Painel] Falha ao enviar o painel: {e}")
             return
+        _painel_no_ar = texto
 
         try:
             await bot.pin_chat_message(chat_id=GRUPO_DOWNLOADER, message_id=nova.message_id,
@@ -1705,6 +1698,24 @@ def agendar_painel():
     _painel_agendado = asyncio.create_task(_painel_depois_do_prazo())
 
 
+# De quanto em quanto tempo o Baixador confere se o painel ainda diz a verdade.
+CONFERIR_O_PAINEL_SEG = 60
+
+
+async def painel_certo_loop():
+    """
+    O painel do tópico muda sozinho quando a Shopee Vídeo volta a sair ou para: a chave da Apify que o Rafael manda pelo
+    bot, em outro processo, ou o crédito do mês que acaba e o que renova.
+    """
+    while True:
+        await asyncio.sleep(CONFERIR_O_PAINEL_SEG)
+        try:
+            if _painel_no_ar and _painel_no_ar != texto_do_painel():
+                agendar_painel()
+        except Exception as e:
+            logger.warning(f"⚠️ [Painel] Não consegui conferir o texto do painel: {type(e).__name__}")
+
+
 @router.message(Command("painel_downloader"))
 async def comando_painel_downloader(message: types.Message):
     """/painel_downloader (só admin): recria o painel agora."""
@@ -1725,6 +1736,7 @@ async def main():
                 f"(privacy {'desligado ✅' if me.can_read_all_group_messages else 'LIGADO ⚠️'})")
     asyncio.create_task(faxina_diaria_loop())
     asyncio.create_task(conferencia_semanal_loop())
+    asyncio.create_task(painel_certo_loop())
 
     asyncio.create_task(reenviar_painel_downloader())
 
