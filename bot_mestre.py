@@ -8226,8 +8226,10 @@ async def textos_do_achadinho(anuncio, topicos=(), da_busca=1):
         f"O anúncio de um produto da Shopee tem este nome: {anuncio}\n\n"
         f"Responda em exatamente {3 if linha_do_topico else 2} linhas, sem aspas, sem número na frente e sem mais nada:\n"
         "Linha 1: uma chamada curta (no máximo 8 palavras) para um canal de ofertas do Telegram. Comece com um emoji "
-        "que combine com o produto. Foque no benefício ou no desejo que ele desperta, não no preço. Fale como gente, "
-        "sem palavra difícil. PROIBIDO citar qualquer valor, porcentagem, desconto ou prazo.\n"
+        "que combine com o produto. Foque no benefício ou no desejo que ele desperta, não no preço. Quando for algo de que a "
+        "pessoa costuma levar mais de um (roupa de cama, meia, pote, toalha), pode sugerir isso, como \"Leve um para cada "
+        "quarto\". Fale como gente, sem palavra difícil. PROIBIDO citar qualquer valor, porcentagem, desconto, frete ou "
+        "prazo.\n"
         "Linha 2: o nome do produto em até 45 letras, como quem compra procura: o que ele é e, quando o anúncio diz, a "
         "quantidade, o tamanho ou a cor. Só o que está no anúncio, sem marca, sem emoji e sem palavra de propaganda.\n"
         + linha_do_topico +

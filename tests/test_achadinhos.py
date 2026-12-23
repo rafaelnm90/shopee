@@ -200,6 +200,8 @@ def test_o_garimpo_posta_com_o_nome_curto_a_prova_e_o_preco_de_entrada(bm, monke
         rodar(bm.processar_garimpo_automatico(forcado=True))
     # O nome vai limpo à IA; o do anúncio inteiro só serve à busca.
     assert "este nome: Organizador Porta Joias\n" in vistos["pedido"]
+    # Aula 310 do curso 25: "um de cada cor" vendeu de 2 a 5 por pessoa. O frete, a IA não sabe.
+    assert "levar mais de um" in vistos["pedido"] and "desconto, frete ou prazo" in vistos["pedido"]
     assert vistos["legenda"] == ("Porta Joias Organizador", 30.0, 40, "⭐ 4,9 · 1,5 mil vendidos", "https://shopee.com.br/x",
                                  "💍 Cada joia no seu lugar", True, "")
 
