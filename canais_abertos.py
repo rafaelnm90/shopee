@@ -11,8 +11,8 @@ link ou mais, fora os da lista e da lista negra do Espião, os em que a conta es
 que postam. No banco (chave espiao_canais_abertos), os canais e quantos vídeos entraram em cada dia.
 
 Usado por: motor_userbot, com a conta que lê e a mesma captura das fontes da lista (o link repetido em 24 h e o vídeo
-repetido ficam de fora). Desligado (LIGADO) até o Claude conferir, pela leitura fontes-fora do olhar_canais.yml, que esses
-canais mandam mesmo vídeo com link. Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Canal Viral.
+repetido ficam de fora). Ligado (LIGADO) pela resposta do Rafael (23/12/2026, "P456 1"); com False, nada é lido nem
+capturado. Decisão do Rafael: DECISOES.md, Canal Viral.
 """
 import asyncio
 import logging
@@ -30,7 +30,7 @@ from registro_admins import conversas_do_rafael
 logger = logging.getLogger("Canais_Abertos")
 
 CHAVE = "espiao_canais_abertos"
-LIGADO = False
+LIGADO = True
 PROCESSO_DA_BUSCA = "canais abertos: busca"
 PROCESSO_DO_DIA = "canais abertos: vídeos do dia"
 
