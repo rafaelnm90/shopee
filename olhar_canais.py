@@ -9,7 +9,8 @@ e para a conversa dele com o bot, onde chegam os vídeos e os avisos, sem as men
 o mesmo, só com o texto, nos grupos dos outros em que a conta dele já está (pedido das 18:16: as conversas, as
 dúvidas e as mudanças de regra da Shopee), com o que a IA separou; lá, nada é postado nem respondido. As vistas dizem
 quantas pessoas veem cada tipo de post dos canais dele, por hora e por dia, na última semana (toda segunda). Os grupos
-dizem em quais grupos dos outros as pessoas podem divulgar (convites_nos_grupos.py, P452 3).
+dizem em quais grupos dos outros as pessoas podem divulgar (convites_nos_grupos.py, P452 3). A busca diz em que lugar os
+canais dele aparecem quando alguém procura no Telegram, e quais canais o Telegram mostra como parecidos com os dele.
 
 Quem lê é a conta principal, dentro do divulgacao_canal: uma sessão do Telethon não pode estar em dois processos. O
 olhar_canais.yml deixa o pedido no banco (CHAVE), o laço da conta (loop_da_conta) o atende em poucos segundos, só
@@ -18,7 +19,7 @@ lendo, e o resultado fica em PASTA até o próximo. Usado por: divulgacao_canal 
 O repositório e os logs do Actions são públicos, e aqui há nomes e mensagens de pessoas: o pacote só sai cifrado, com
 a chave do registro_privado, e no log vão só as contagens.
 
-    python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas | grupos   pede e espera ficar pronto (no servidor)
+    python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas | grupos | busca   pede e espera ficar pronto (no servidor)
     python3 olhar_canais.py cifrado                          o último pacote, cifrado (no servidor)
     python3 olhar_canais.py apagar                           apaga o último pacote (no servidor)
     python3 olhar_canais.py ler ARQUIVO PASTA                abre no scratchpad do Claude
@@ -54,7 +55,7 @@ ROBO = "divulgacao"
 PROCESSO = "olhar do Claude"
 CHAVE = "olhar_canais"
 PASTA = os.path.expanduser("~/shopee_video/olhar")
-OLHAR, RADAR, VISTAS, GRUPOS = "olhar", "radar", "vistas", "grupos"
+OLHAR, RADAR, VISTAS, GRUPOS, BUSCA = "olhar", "radar", "vistas", "grupos", "busca"
 PEDIDO, PRONTO, FALHOU = "pedido", "pronto", "falhou"
 
 PASTAS_DO_SISTEMA = ("/usr/local/bin", "/usr/bin", "/bin")
@@ -633,6 +634,74 @@ async def grupos(client, _horas, pasta):
     return {"conversas": len(lidos), "deixam": deixam, "sem_abrir": sem_abrir}
 
 
+# O que uma pessoa digita na busca do Telegram atrás do que os canais do Rafael têm; a sem acento é como muita gente escreve.
+BUSCAS = ("vídeos shopee", "videos shopee", "vídeos para afiliados", "vídeos para afiliados shopee", "vídeos prontos shopee",
+          "vídeos virais shopee", "shopee vídeo", "afiliados shopee", "afiliado shopee", "achadinhos shopee", "achadinhos",
+          "ofertas shopee", "cupons shopee", "baixar vídeo shopee", "baixador de vídeos")
+RESULTADOS_DA_BUSCA, PRIMEIROS_DA_BUSCA = 50, 10
+
+
+def _linha_do_canal(canal):
+    """Um canal da busca numa linha: o nome, o endereço, os membros e o tipo."""
+    outros = [u.username for u in getattr(canal, "usernames", None) or [] if getattr(u, "active", False)]
+    endereco, membros = getattr(canal, "username", None) or (outros[0] if outros else None), getattr(canal, "participants_count", None)
+    if not getattr(canal, "title", None):
+        return "uma pessoa ou um bot"
+    return (canal.title + (f" (@{endereco})" if endereco else "") + (f", {membros} membros" if membros else "")
+            + (", canal" if getattr(canal, "broadcast", False) else ", grupo"))
+
+
+async def _parecidos(client, chat_id, nome):
+    """Os canais que o Telegram mostra como parecidos com o dele (quem tem os mesmos membros), com a descrição do dele."""
+    from telethon.tl.functions.channels import GetChannelRecommendationsRequest, GetFullChannelRequest
+    try:
+        entidade = await client.get_entity(int(chat_id))
+        inteiro = await client(GetFullChannelRequest(entidade))
+        descricao = " ".join((getattr(inteiro.full_chat, "about", "") or "").split())
+        achados = await client(GetChannelRecommendationsRequest(channel=entidade)) if getattr(entidade, "broadcast", False) else None
+    except Exception as erro:
+        return f"## Parecidos com {nome}: não abriu ({type(erro).__name__})\n"
+    canais = list(getattr(achados, "chats", None) or [])
+    return "\n".join([f"## {nome}: {_linha_do_canal(entidade)}", f"descrição: {descricao or 'sem descrição'}",
+                      f"parecidos: {getattr(achados, 'count', len(canais))}"] + [f"- {_linha_do_canal(canal)}" for canal in canais]) + "\n"
+
+
+async def busca(client, _horas, pasta):
+    """
+    Em que lugar os canais do Rafael aparecem quando alguém procura no Telegram (BUSCAS), só lendo, com os PRIMEIROS_DA_BUSCA
+    de cada uma, e os canais parecidos com os dele. A conta é a dona dos canais, e o Telegram pode pô-los à parte, na lista
+    dela mesma (my_results): a posição só vale na lista de todos. Devolve as contagens.
+    """
+    from telethon import utils as do_telethon
+    from telethon.tl.functions.contacts import SearchRequest
+    meus = {int(chat_id): nome for chat_id, nome in conversas_do_rafael()}
+    contas, partes, resumo = {"buscas": 0, "aparece": 0, "sem_abrir": 0}, [], []
+    for consulta in BUSCAS:
+        try:
+            achado = await client(SearchRequest(q=consulta, limit=RESULTADOS_DA_BUSCA))
+        except Exception as erro:
+            contas["sem_abrir"] += 1
+            resumo.append(f"| {consulta} | não abriu ({type(erro).__name__}) | | |")
+            continue
+        canais = {do_telethon.get_peer_id(canal): canal for canal in achado.chats}
+        todos = [do_telethon.get_peer_id(lugar) for lugar in achado.results]
+        dele = [f"{meus[ident]} em {posicao}º" for posicao, ident in enumerate(todos, 1) if ident in meus]
+        a_parte = [meus[ident] for ident in map(do_telethon.get_peer_id, achado.my_results) if ident in meus]
+        contas["buscas"] += 1
+        contas["aparece"] += bool(dele)
+        resumo.append(f"| {consulta} | {', '.join(dele) or 'nenhum'} | {', '.join(a_parte) or 'nenhum'} | {len(todos)} |")
+        partes.append("\n".join([f"## {consulta}"] + [f"{posicao}. {_linha_do_canal(canais.get(ident))}"
+                                                      for posicao, ident in enumerate(todos[:PRIMEIROS_DA_BUSCA], 1)]) + "\n")
+        await asyncio.sleep(2)
+    for chat_id, nome in meus.items():
+        partes.append(await _parecidos(client, chat_id, nome))
+    with open(os.path.join(pasta, "busca.md"), "w", encoding="utf-8") as arquivo:
+        arquivo.write("\n".join([f"# Os canais do Rafael na busca do Telegram ({_agora():%d/%m %H:%M})", "",
+                                 "| o que a pessoa digita | na lista de todos | na lista da própria conta | resultados |",
+                                 "|---|---|---|---|"] + resumo) + "\n\n" + "\n".join(partes))
+    return contas
+
+
 async def atender(client):
     """Atende o pedido que espera, se houver um. Devolve o estado dele, ou None sem pedido."""
     pedido = _pedido_da_vez()
@@ -643,7 +712,7 @@ async def atender(client):
     os.makedirs(provisoria)
     tipo = pedido.get("tipo") or OLHAR
     try:
-        ler = {RADAR: radar, VISTAS: vistas, GRUPOS: grupos}.get(tipo, olhar)
+        ler = {RADAR: radar, VISTAS: vistas, GRUPOS: grupos, BUSCA: busca}.get(tipo, olhar)
         contas = await ler(client, int(pedido.get("horas") or HORAS_PADRAO), provisoria)
     except Exception as erro:
         shutil.rmtree(provisoria, ignore_errors=True)
@@ -680,7 +749,8 @@ def contagens(contas):
     """As contagens em palavras fixas: o que pode ir ao log público."""
     nomes = {"conversas": "conversa(s)", "mensagens": "mensagem(ns)", "posts": "post(s) com visualizações",
              "imagens": "folha(s) de imagens",
-             "deixam": "em que as pessoas divulgam", "suspeitas": "para olhar primeiro", "separadas": "separada(s) pela IA", "sem_ia": "lote(s) sem a IA",
+             "deixam": "em que as pessoas divulgam", "buscas": "busca(s)", "aparece": "em que um canal dele aparece",
+             "suspeitas": "para olhar primeiro", "separadas": "separada(s) pela IA", "sem_ia": "lote(s) sem a IA",
              "sem_quadros": "vídeo(s) sem os quadros", "sem_abrir": "sem abrir"}
     return ", ".join(f"{contas[chave]} {nome}" for chave, nome in nomes.items() if chave in (contas or {}))
 
@@ -739,7 +809,7 @@ def _pedir_e_esperar(tipo, horas):
 
 
 def main(argumentos):
-    if argumentos and argumentos[0] in (OLHAR, RADAR, VISTAS, GRUPOS) and len(argumentos) <= 2:
+    if argumentos and argumentos[0] in (OLHAR, RADAR, VISTAS, GRUPOS, BUSCA) and len(argumentos) <= 2:
         padrao = HORAS_DO_RADAR if argumentos[0] == RADAR else HORAS_PADRAO
         horas = argumentos[1] if len(argumentos) == 2 else ""
         return _pedir_e_esperar(argumentos[0], int(horas) if horas.isdigit() and int(horas) else padrao)

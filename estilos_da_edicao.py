@@ -720,22 +720,10 @@ def recorte_da_tela(video):
     "largura:altura:x:y" da imagem do vídeo sem a borda preta fina, para ela encher a tela do estilo; "" quando ele vai
     como veio: com faixa preta larga, longe do 9:16 ou sem a medida.
     """
-    medidas = videos.medidas_na_tela(video)
-    if not medidas or not all(medidas):
+    medidas = videos.imagem_sem_as_bordas(video)
+    if not medidas:
         return ""
-    largura, altura = medidas
-    try:
-        saida = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", video, "-an", "-vf",
-                                "fps=2,cropdetect=limit=24:round=2:reset=1", "-f", "null", "-"],
-                               capture_output=True, text=True, timeout=120).stderr
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    # A imagem de todos os quadros: a borda de um só, escuro, não conta.
-    quadros = [tuple(map(int, achado)) for achado in re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", saida)]
-    if not quadros:
-        return ""
-    x, y = min(q[2] for q in quadros), min(q[3] for q in quadros)
-    ate_x, ate_y = max(q[0] + q[2] for q in quadros), max(q[1] + q[3] for q in quadros)
+    largura, altura, x, y, ate_x, ate_y = medidas
     bordas = (x / largura, (largura - ate_x) / largura, y / altura, (altura - ate_y) / altura)
     if not all(0 <= borda <= BORDA_FINA for borda in bordas):
         return ""

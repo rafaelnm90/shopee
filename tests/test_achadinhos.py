@@ -1,6 +1,8 @@
 """O post do Achadinhos: o nome do anúncio limpo e a legenda que o Telegram aceita."""
 import pytest
 
+from conftest import rodar
+
 
 @pytest.mark.parametrize("anuncio, limpo", [
     # Visto no canal em 20 e 21/12/2026: o título já vem cortado do anúncio, no meio de uma palavra.
@@ -248,3 +250,75 @@ def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, top
     rodar(bm.processar_garimpo_automatico(forcado=True))
     assert envios == [(grupo, topico) for topico in topicos]
     assert etiquetas_do_link == [[bm.api_shopee.ETIQUETA_ACHADINHOS, etiqueta]]
+
+
+def _foto(tamanho=(800, 800), cor=(30, 120, 200)):
+    import io
+
+    from PIL import Image
+    saida = io.BytesIO()
+    Image.new("RGB", tamanho, cor).save(saida, "JPEG")
+    return saida.getvalue()
+
+
+def _abrir(dados):
+    import io
+
+    from PIL import Image
+    return Image.open(io.BytesIO(dados)).convert("RGB")
+
+
+def _amarelos(imagem):
+    import numpy
+    cores = numpy.asarray(imagem)
+    return int(((cores[..., 0] > 200) & (cores[..., 1] > 160) & (cores[..., 2] < 90)).sum())
+
+
+def test_a_foto_do_achadinho_ganha_a_faixa_do_preco_sem_cobrir_nada():
+    import arte_do_achadinho as arte
+    pronta = _abrir(arte.montar(_foto(), "R$ 29,90", "R$ 59,80", 50))
+    assert pronta.size == (arte.LADO, arte.LADO + arte.FAIXA)
+    # A foto inteira em cima; o preço (à esquerda) e o desconto (à direita), em amarelo, só na faixa de baixo.
+    embaixo = arte.LADO + arte.FAIXA
+    assert _amarelos(pronta.crop((0, 0, arte.LADO, arte.LADO))) == 0
+    assert _amarelos(pronta.crop((0, arte.LADO, 540, embaixo))) > 3000
+    assert _amarelos(pronta.crop((760, arte.LADO, arte.LADO, embaixo))) > 10000
+
+
+def test_o_preco_de_muitos_numeros_nao_encosta_no_desconto():
+    import arte_do_achadinho as arte
+    pronta = _abrir(arte.montar(_foto(), "R$ 12.499,00", "R$ 18.899,00", 34))
+    esquerda = round(arte.LADO - arte.MARGEM - arte._fonte("forte", 84).getlength("-34%") - 68)
+    assert _amarelos(pronta.crop((esquerda - 20, arte.LADO, esquerda - 2, arte.LADO + arte.FAIXA))) == 0
+
+
+@pytest.mark.parametrize("tamanho, cor", [((600, 900), (250, 250, 250)), ((900, 500), (20, 20, 20))])
+def test_a_foto_que_nao_e_quadrada_entra_inteira_no_fundo_dela(tamanho, cor):
+    import arte_do_achadinho as arte
+    pronta = _abrir(arte.montar(_foto(tamanho, cor), "R$ 9,90"))
+    assert all(abs(a - b) <= 6 for canto in ((3, 3), (arte.LADO - 4, arte.LADO - 4)) for a, b in zip(pronta.getpixel(canto), cor))
+
+
+def test_a_foto_que_nao_abre_vai_como_veio(bm, tmp_path, monkeypatch):
+    anotados = []
+    monkeypatch.setattr(bm.registro_processos, "registrar", lambda *partes, **_n: anotados.append(partes[1:3]))
+    caminho = tmp_path / "foto.jpg"
+    caminho.write_bytes(b"nada")
+    rodar(bm.por_o_preco_na_foto(str(caminho), 30, 40))
+    assert caminho.read_bytes() == b"nada" and anotados == [(bm.PROCESSO_DA_ARTE, "como veio")]
+    caminho.write_bytes(_foto())
+    rodar(bm.por_o_preco_na_foto(str(caminho), "Consultar na Loja", 40))       # sem o preço, a foto do anúncio
+    assert _abrir(caminho.read_bytes()).size == (800, 800)
+    rodar(bm.por_o_preco_na_foto(str(caminho), 30, 40))
+    assert _abrir(caminho.read_bytes()).size[1] > 1080 and anotados[-1] == (bm.PROCESSO_DA_ARTE, "com o preço")
+
+
+@pytest.mark.parametrize("taxa, varios, esperado", [
+    (40, False, ("R$ 30,00", "R$ 50,00", 40, False)), (40, True, ("R$ 30,00", "", 40, True)), (3, False, ("R$ 30,00", "", 3, False))])
+def test_a_faixa_diz_o_mesmo_preco_do_texto(bm, tmp_path, monkeypatch, taxa, varios, esperado):
+    vistos = []
+    monkeypatch.setattr(bm.arte_do_achadinho, "montar", lambda foto, *partes: vistos.append(partes) or b"arte")
+    caminho = tmp_path / "foto.jpg"
+    caminho.write_bytes(b"foto")
+    rodar(bm.por_o_preco_na_foto(str(caminho), 30, taxa, varios))
+    assert vistos == [esperado] and caminho.read_bytes() == b"arte"

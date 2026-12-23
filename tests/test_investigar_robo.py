@@ -1,5 +1,7 @@
 """investigar_robo: por que o robô não acha o produto, só com tipos de página e contagens (o log é público)."""
 
+import pytest
+
 import investigar_robo as ir
 from conftest import inserir, rodar
 
@@ -142,3 +144,27 @@ def test_anexar_e_erros_da_api_por_hora_so_com_numeros():
               agora=agora - timedelta(days=4))                                # fora dos 3 dias
     rotulo = lambda momento: momento.strftime("%d/%m %Hh")
     assert ir.anexar_e_erros_da_api() == [(rotulo(hora), 2, 2, 2), (rotulo(agora), 1, 0, 0)]
+
+
+@pytest.mark.parametrize("medidas, forma", [
+    (None, "sem dar para ler"),
+    ((720, 1280, 0, 0, 720, 1280), "enche a tela"),
+    ((720, 1280, 6, 0, 714, 1280), "enche a tela"),                              # a borda fina sai na edição
+    ((720, 1280, 0, 280, 720, 1000), "faixas pretas que já vêm no vídeo"),
+    ((720, 720, 0, 0, 720, 720), "faixas pretas da edição: quadrado ou deitado"),
+    ((1280, 720, 0, 0, 1280, 720), "faixas pretas da edição: quadrado ou deitado"),
+    ((720, 960, 0, 0, 720, 960), "faixas pretas da edição: em pé, fora do 9:16")])
+def test_como_o_video_aparece_na_tela_do_celular(monkeypatch, medidas, forma):
+    monkeypatch.setattr(ir.videos, "imagem_sem_as_bordas", lambda caminho, timeout=0: medidas)
+    assert ir.forma_da_tela("v.mp4") == forma
+
+
+def test_conta_a_tela_dos_proximos_que_ainda_estao_no_disco(monkeypatch, tmp_path):
+    for nome in ("a.mp4", "b.mp4", "c.mp4"):
+        (tmp_path / nome).write_bytes(b"x")
+    candidatos = [(i, str(tmp_path / nome) if nome else None, link, None) for i, (nome, link) in enumerate(
+        [("a.mp4", "l"), ("b.mp4", "l"), (None, "l"), ("c.mp4", None), ("sumiu.mp4", "l")])]
+    monkeypatch.setattr(ir.assistente, "candidatos_nao_usados", lambda fonte: candidatos)
+    monkeypatch.setattr(ir, "forma_da_tela", lambda caminho: "enche a tela" if caminho.endswith("a.mp4") else "quadrado")
+    assert ir.telas_dos_proximos() == {"enche a tela": 1, "quadrado": 1}
+    assert sum(ir.telas_dos_proximos(1).values()) == 1

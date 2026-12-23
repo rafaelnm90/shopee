@@ -250,6 +250,20 @@ def test_um_convite_por_dia_em_cada_grupo_com_folga_entre_eles(avisos):
     assert cg.da_vez(cg.ler(), DIA + timedelta(hours=23)) == "-1"
 
 
+def test_o_primeiro_convite_do_dia_sai_numa_hora_sorteada(avisos):
+    _ligados("-1")
+    nove = DIA.replace(hour=9)
+
+    class Meia:
+        def randint(self, a, b): return 30
+    cg.sortear_o_comeco(nove, Meia())
+    assert cg.da_vez(cg.ler(), nove) is None and cg.da_vez(cg.ler(), nove + timedelta(minutes=30)) == "-1"
+    # A espera que já valia (o Telegram pediu, ou a folga do convite de ontem) não encurta.
+    cg._mudar(lambda estado: estado.update(proximo_em="2026-12-23 15:00:00"))
+    cg.sortear_o_comeco(nove, Meia())
+    assert cg.ler()["proximo_em"] == "2026-12-23 15:00:00" and cg.ler()["dia_sorteado"] == "2026-12-23"
+
+
 def test_na_primeira_semana_cabem_menos_convites_no_dia(avisos):
     _ligados(*[f"-{i}" for i in range(1, 13)])
     estado = cg.ler()

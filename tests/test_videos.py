@@ -3,6 +3,10 @@ import ast
 import asyncio
 import glob
 import os
+import shutil
+import subprocess
+
+import pytest
 
 import videos
 from conftest import rodar
@@ -860,3 +864,16 @@ def test_todo_envio_de_video_do_disco_leva_as_medidas():
             faltam.append(f"{nome}:{no.lineno}")
     assert not faltam, f"mande com **await videos.para_o_telegram(caminho): {faltam}"
     assert conferidos >= 18
+
+
+def test_acha_a_imagem_sem_as_bordas_pretas_do_video(tmp_path):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("sem o ffmpeg nesta máquina")
+    # O vídeo quadrado colado no meio de uma tela em pé, como muitos da fonte.
+    caminho = str(tmp_path / "v.mp4")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=180x180:rate=10:duration=3",
+                    "-vf", "pad=180:320:0:70:black", "-pix_fmt", "yuv420p", caminho], check=True)
+    largura, altura, x, y, ate_x, ate_y = videos.imagem_sem_as_bordas(caminho)
+    assert (largura, altura) == (180, 320) and x <= 2 and ate_x >= 178
+    assert abs(y - 70) <= 4 and abs(ate_y - 250) <= 4
+    assert videos.imagem_sem_as_bordas(str(tmp_path / "nada.mp4")) is None
