@@ -439,6 +439,11 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     ffmpeg), nunca em cima da dissolução dela, e o zoom fica igual dos dois lados. No vídeo com os títulos do criador no
     alto, eles ficam inteiros (o zoom até 1,07, com o centro perto deles), e a legenda da fala vai no vão entre o título e o
     produto (de 31% a 40% da altura), nunca em cima de nenhum dos dois. Do pedido à entrega, 4 minutos.
+57. **O vídeo do pack que o Rafael comprou é o mesmo que milhares de alunos postam.** A dona do pack pede, antes de postar,
+    a música trocada, um gancho próprio e pequenos cortes, porque a Shopee pode tomar o vídeo igual por duplicado
+    (23/12). **Regra:** no pedido com `trocar_a_musica` no `dados.json`, a música dele nunca fica: sem fala, entra a nossa
+    ou uma narração nossa; com alguém falando, a voz fica e a nossa música vai por baixo no lugar da dele, quando der para
+    separar. O gancho é sempre outro que o do vídeo, e cada um leva cortes ou zooms de verdade, também no Normal.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

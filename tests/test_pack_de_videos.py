@@ -81,6 +81,8 @@ class _Conta:
 
 def _registros():
     with db.conexao() as con:
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'registro_processos'").fetchone():
+            return []
         return con.execute("SELECT processo, resultado, detalhe, ok FROM registro_processos WHERE processo LIKE 'pack%' "
                            "ORDER BY rowid").fetchall()
 
@@ -181,7 +183,7 @@ def test_o_claude_ve_as_regras_uma_vez_e_depois_so_as_novas():
 
 
 def test_a_faxina_tira_os_velhos_e_o_arquivo_sem_dono_e_deixa_o_do_viral():
-    velho, novo, no_viral, sobra, baixando = (_guardado("pack_1_1", dia="2026-12-20", hora="13:00:00"), _guardado("pack_2_2"),
+    velho, novo, no_viral, sobra, baixando = (_guardado("pack_1_1", dia="2026-12-15", hora="13:00:00"), _guardado("pack_2_2"),
                                               _guardado("pack_3_3"), _guardado("pack_4_4"), _guardado("pack_5_5"))
     db.salvar_config("fila_clonagem", {"fila": [{"id": "pack_3_3", "caminho_video": no_viral["caminho_video"]}]})
     for video in (no_viral, sobra, baixando):
@@ -314,5 +316,126 @@ def test_o_grupo_do_pack_conta_como_fonte_dos_robos_e_o_painel_mostra_quantos():
     assert pack.linha_do_painel() == "" and pack.para_o_claude() == ""
     rodar(pack.ler_o_grupo(_Conta([_Post(1), _Post(2)]), AGORA))
     assert str(GRUPO) in convites_nos_grupos.fontes()
-    assert "📦 <b>Pack que você comprou:</b> 2 vídeo(s) dos últimos 3 dias" in pack.linha_do_painel()
+    assert "📦 <b>Pack que você comprou:</b> 2 vídeo(s) dos últimos 8 dias" in pack.linha_do_painel()
     assert "sem proibição" in pack.para_o_claude() and "sem nada que impeça" in pack.para_o_claude()
+
+
+# --- A música trocada no vídeo em que ninguém fala ---
+
+def _sem_a_fala(monkeypatch, fala=False, mudo=False):
+    """O vídeo do pack de mentira: se alguém fala e se ele já é mudo; a cópia sem o som é um arquivo com outro conteúdo."""
+    import narracao_shopee_video as narracao
+
+    def sem_o_som(_caminho, destino, **_k):
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"sem o som")
+        return True
+    monkeypatch.setattr(pack, "mudo", lambda _caminho: mudo)
+    monkeypatch.setattr(pack, "sem_o_som", sem_o_som)
+    monkeypatch.setattr(narracao, "sem_fala", lambda _caminho: not fala)
+    return narracao
+
+
+@pytest.mark.parametrize("ident, fala, mudo, troca, registros", [
+    ("viral:pack_1_1", False, False, True, [("trocada", "")]),
+    ("viral:pack_1_1", True, False, False, [("com o som dele", "alguém fala nele ou não deu para ouvir")]),
+    ("viral:pack_1_1", False, True, False, []), ("viral:clone_1_1", False, False, False, [])])
+def test_a_musica_do_video_do_pack_sai_quando_ninguem_fala(monkeypatch, tmp_path, ident, fala, mudo, troca, registros):
+    # A dona do pack pede a música trocada em todo vídeo postado: milhares de alunos postam o mesmo (23/12/2026).
+    _sem_a_fala(monkeypatch, fala, mudo)
+    destino = str(tmp_path / "v_sem_a_musica.mp4")
+    assert pack.sem_a_musica_dele(ident, "v.mp4", destino) == (destino if troca else "")
+    assert [(resultado, detalhe) for _p, resultado, detalhe, _ok in _registros()] == registros
+
+
+def test_o_video_sem_o_som_fica_com_a_imagem_igual(tmp_path):
+    import shutil
+    import subprocess
+
+    import videos
+    if not shutil.which("ffmpeg"):
+        pytest.skip("sem o ffmpeg")
+    original, destino = str(tmp_path / "v.mp4"), str(tmp_path / "s.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=90x160:rate=10:duration=1", "-f", "lavfi",
+                    "-i", "sine=duration=1", "-shortest", original], check=True)
+    assert videos.tem_audio(original) and videos.sem_o_som(original, destino)
+    assert not videos.tem_audio(destino) and videos.mudo(destino)
+    assert abs(videos.duracao(destino) - videos.duracao(original)) < 0.2
+    assert not videos.sem_o_som(str(tmp_path / "nao_existe.mp4"), str(tmp_path / "n.mp4"))
+
+
+@pytest.mark.parametrize("vez, na_edicao", [("musica", b"sem o som"), ("voz", b"narrado"), ("", b"sem o som")])
+def test_a_edicao_do_video_do_pack_recebe_ele_sem_a_musica(monkeypatch, tmp_path, vez, na_edicao):
+    import assistente_shopee_video as assistente
+    import edicao_video
+    import postador_shopee_video as ps
+    narracao = _sem_a_fala(monkeypatch)
+    editados, narrados = [], []
+
+    def narrar(video, _nome, destino, **_k):
+        with open(video, "rb") as arquivo:
+            narrados.append(arquivo.read())
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"narrado")
+        return vez
+
+    def editar(video, *_a, **_k):
+        with open(video, "rb") as arquivo:
+            editados.append((video, arquivo.read()))
+        return "", edicao_video.COM_LEGENDAS, ""
+    monkeypatch.setattr(ps, "baixar_foto", lambda _endereco: b"foto")
+    monkeypatch.setattr(narracao, "narrar_para_postar", narrar)
+    monkeypatch.setattr(narracao, "com_a_nossa_musica", lambda _video: True)
+    monkeypatch.setattr(assistente.separacao, "separar_para_postar", lambda *_a: "sem fala")
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar)
+    original = tmp_path / "original.mp4"
+    original.write_bytes(b"com a musica do pack")
+    produtos = [{"nome": "Copo", "imagem": "https://cf.shopee.com.br/g"}]
+    for ident, narrado, editado in (("viral:pack_1_1", b"sem o som", na_edicao),
+                                    ("viral:clone_1_1", b"com a musica do pack", b"narrado" if vez == "voz" else
+                                     b"com a musica do pack")):
+        assert assistente._editar({"id": ident, "arquivo": str(original)}, produtos, str(tmp_path / "pronto.mp4"), narrar=True,
+                                  estilo="normal") == ""
+        assert narrados[-1] == narrado and editados[-1][1] == editado
+    # As cópias de passagem saem do disco, e o original fica.
+    assert not os.path.exists(tmp_path / "pronto_sem_a_musica.mp4") and original.read_bytes() == b"com a musica do pack"
+
+
+def test_o_rascunho_do_robo_com_video_do_pack_vai_sem_a_musica_dele(monkeypatch, tmp_path):
+    import robo_shopee_video as robo
+    narracao = _sem_a_fala(monkeypatch)
+    editados = []
+
+    def editar(video, _foto, destino, *_a, anotar=None, **_k):
+        with open(video, "rb") as arquivo:
+            editados.append(arquivo.read())
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"editado")
+        anotar["refazer"] = {"textos": {}}
+        return "", robo.edicao_video.COM_LEGENDAS, ""
+    db.salvar_config(robo.CHAVE_CONFIG, {**robo.PADRAO, "edicao_ligada": True})
+    monkeypatch.setattr(robo.ps, "anuncio_do_produto", lambda _video: {"foto": b"\xff\xd8\xfffoto", "nome": "Copo", "preco": 9.9})
+    monkeypatch.setattr(robo, "cupom_do_video", lambda *_a: "")
+    monkeypatch.setattr(narracao, "narrar_para_postar", lambda *_a: narracao.SO_A_MUSICA)
+    monkeypatch.setattr(robo.edicao_video, "editar_para_postar", editar)
+    original, copia, edicao = tmp_path / "original.mp4", str(tmp_path / "copia.mp4"), {}
+    original.write_bytes(b"com a musica do pack")
+    robo.copiar_para_o_rascunho({"id": "viral:pack_1_1", "arquivo": str(original), "link": "https://s.shopee.com.br/x"}, "viral",
+                                copia, edicao=edicao, narrar=True)
+    assert editados == [b"sem o som"]
+    # O Editar ✏️ refaz a partir do vídeo sem a música do pack.
+    with open(edicao["guardado"]["original"], "rb") as arquivo:
+        assert arquivo.read() == b"sem o som"
+    assert not os.path.exists(tmp_path / "copia_sem_a_musica.mp4") and original.exists()
+
+
+def test_o_claude_sabe_que_a_musica_do_video_do_pack_e_para_trocar(tmp_path):
+    import json
+
+    import edicao_claude
+    bruto = tmp_path / "bruto.mp4"
+    bruto.write_bytes(b"video")
+    for ident, trocar in (("fonte_viral:pack_1_1", True), ("fonte_viral:clone_1_1", False)):
+        assert edicao_claude.guardar(ident, edicao_claude.VIDEO_DA_FONTE, str(bruto))
+        with open(os.path.join(edicao_claude._pasta(ident), "dados.json"), encoding="utf-8") as arquivo:
+            assert json.load(arquivo)["trocar_a_musica"] is trocar

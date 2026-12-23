@@ -520,7 +520,7 @@ SEM_META = {
     ("curso", "aula do curso"), ("curso", "noite do curso"), ("curso", "tela do celular"),
     ("curso", "ajudante do curso"), ("curso", "celular no curso"), ("curso", "Chrome do celular"),
     ("curso", "regravações depois do curso"), ("curso", "vídeo do YouTube"),
-    ("shopee_video", "saúde do dia no curso"), ("shopee_video", "edição do Claude: "),
+    ("shopee_video", "saúde do dia no curso"), ("shopee_video", "edição do Claude: "), ("shopee_video", "pack: "),
     ("bot_mestre", "relatório semanal de vendas"),
     ("bot_mestre", "postagem "), ("bot_mestre", "rotina "),
     ("divulgacao", "envio ("), ("divulgacao", "verificação semanal do Grupo Público"),

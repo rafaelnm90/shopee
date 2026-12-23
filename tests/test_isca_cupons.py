@@ -449,3 +449,35 @@ def test_a_isca_de_outro_canal_nao_leva_o_nao_pago_do_viral(bm, relogio, envio, 
     rodar(bm.disparar_mensagem("isca_cupons"))
     assert pedidos == [(PAGINA, ["isca", "canalafiliados"]), (PAGINA, ["isca", "canalafiliados", "amigo"])]
     assert envio[0][1] == f"{rotinas.TEXTO_DA_ISCA}\n{CONVERTIDO}"
+
+
+def test_a_rotina_que_sai_enquanto_a_isca_converte_o_link_nao_perde_a_marca_do_dia(bm, relogio, envio, monkeypatch):
+    # 23/12/2026: a isca do Canal Afiliados e o convite dos Achadinhos do Grupo Público saíram quase juntos. A isca, que
+    # tinha lido a configuração antes, gravou por cima da marca do convite, e, depois do deploy, o bot o mandou de novo
+    # (11:17 e 11:30).
+    relogio("11:15")
+    hoje = datetime.now(bm.fuso_horario).strftime("%Y-%m-%d")
+    _canal_aberto(bm, hoje)
+    bm.db.salvar_config(rotinas.CHAVE_DA_ISCA, {"link": PAGINA})
+    agora = datetime.now(bm.fuso_horario)
+
+    async def converter(link, sub_ids="geral", **_k):
+        if "amigo" not in sub_ids:
+            bm.anotar_o_disparo("promo_achadinhos_publico", agora)
+        return CONVERTIDO
+    monkeypatch.setattr(api_shopee, "converter_link_shopee", converter)
+    rodar(bm.disparar_mensagem("isca_cupons_viral"))
+    assert bm.ler_config_rotina()["historico_diario"]["contagem"] == {"promo_achadinhos_publico": ["11:15"],
+                                                                      "isca_cupons_viral": ["11:15"]}
+
+
+def test_o_disparo_anotado_soma_no_dia_e_comeca_de_novo_no_seguinte(bm):
+    agora = datetime(2026, 12, 23, 8, 5, tzinfo=bm.fuso_horario)
+    bm.anotar_o_disparo("bom_dia", agora)
+    bm.anotar_o_disparo("incentivo", agora.replace(hour=10))
+    bm.anotar_o_disparo("incentivo", agora.replace(hour=15))
+    dados = bm.ler_config_rotina()
+    assert (dados["ultimo_bom_dia"], dados["hora_ultimo_bom_dia"]) == ("2026-12-23", "08:05")
+    assert dados["historico_diario"] == {"data": "2026-12-23", "contagem": {"bom_dia": ["08:05"], "incentivo": ["10:05", "15:05"]}}
+    bm.anotar_o_disparo("incentivo", agora.replace(day=24))
+    assert bm.ler_config_rotina()["historico_diario"] == {"data": "2026-12-24", "contagem": {"incentivo": ["08:05"]}}
