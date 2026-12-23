@@ -83,6 +83,27 @@ def medidas_na_tela(caminho, timeout=30):
     return (altura, largura) if any(giro % 180 for giro in giros) else (largura, altura)
 
 
+def imagem_sem_as_bordas(caminho, timeout=120):
+    """
+    (largura, altura, x, y, até x, até y): as medidas do vídeo e onde começa e acaba a imagem dele, sem a borda preta que
+    já vem no arquivo; None sem dar para ler. Vale a imagem de todos os quadros: a borda de um só, escuro, não conta.
+    """
+    largura, altura = medidas_na_tela(caminho) or (0, 0)
+    if not largura or not altura:
+        return None
+    try:
+        saida = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", caminho, "-an", "-vf",
+                                "fps=2,cropdetect=limit=24:round=2:reset=1", "-f", "null", "-"],
+                               capture_output=True, text=True, timeout=timeout).stderr
+    except (OSError, subprocess.SubprocessError):
+        return None
+    achados = [tuple(map(int, achado)) for achado in re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", saida)]
+    if not achados:
+        return None
+    return (largura, altura, min(q[2] for q in achados), min(q[3] for q in achados),
+            max(q[0] + q[2] for q in achados), max(q[1] + q[3] for q in achados))
+
+
 def quadro_na_tela(caminho, segundos, timeout=60):
     """
     O quadro do vídeo nesse segundo como ele fica na edição (720x1280, no fundo preto: FILTRO_720P), em PNG
@@ -622,7 +643,7 @@ def medidas_do_envio(caminho):
     except OSError:
         return {}
     medidas = {}
-    largura, altura = medidas_na_tela(caminho)
+    largura, altura = medidas_na_tela(caminho) or (0, 0)
     if largura and altura:
         medidas.update(width=largura, height=altura)
     segundos = round(duracao(caminho))

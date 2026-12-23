@@ -9,7 +9,8 @@ acha o mesmo produto pagando mais por venda (P33 e P58, sem a IA). No fim, as co
 Antes, cada tentativa das últimas 24 h que não deu certo, com a hora, o passo e a forma
 do motivo (o texto fixo do código, com "…" no que muda de um vídeo para outro), e, por hora
 dos 3 dias do registro, os produtos anexados, os que não ficaram depois do Feito e os erros
-de sistema da Shopee na API de afiliado.
+de sistema da Shopee na API de afiliado. E quantos dos próximos vídeos enchem a tela do celular
+ou vão com faixas pretas (22/12/2026), só em contagens.
 
 Usado pelo workflow investigar_robo.yml (só à mão). O log do Actions é público: nunca
 imprime links, nomes de produto ou textos; só tipos de página, contagens e o motivo do
@@ -29,8 +30,12 @@ from datetime import timedelta
 import api_shopee
 import assistente_shopee_video as assistente
 import db
+import estilos_da_edicao
+import videos
 
 PADRAO_PROXIMOS = 15
+# Quantos dos próximos vídeos têm a tela medida: cada um leva uns 2 s no servidor, e a tarefa tem 8 min para tudo.
+VIDEOS_MEDIDOS = 60
 PASTA = os.path.dirname(os.path.abspath(__file__))
 # Onde nascem os motivos do robô (as Paradas dele e as respostas do postador).
 ARQUIVOS_DOS_MOTIVOS = ("robo_shopee_video.py", "postador_shopee_video.py")
@@ -219,6 +224,30 @@ def proximos(quantos):
     return fonte, escolhidos[:quantos]
 
 
+def forma_da_tela(caminho):
+    """Como o vídeo aparece no celular, em pé (9:16): enchendo a tela ou com faixas pretas, e por quê."""
+    medidas = videos.imagem_sem_as_bordas(caminho, timeout=30)
+    if not medidas:
+        return "sem dar para ler"
+    largura, altura, x, y, ate_x, ate_y = medidas
+
+    def cheia(l, a):
+        return a > 0 and abs(l / a * 16 / 9 - 1) <= estilos_da_edicao.PERTO_DA_TELA
+    if cheia(ate_x - x, ate_y - y):
+        return "enche a tela"
+    if cheia(largura, altura):
+        return "faixas pretas que já vêm no vídeo"
+    return "faixas pretas da edição: quadrado ou deitado" if largura >= altura else "faixas pretas da edição: em pé, fora do 9:16"
+
+
+def telas_dos_proximos(quantos=VIDEOS_MEDIDOS):
+    """{forma da tela: quantos} dos próximos vídeos da fonte que ainda estão no disco."""
+    fonte = (db.ler_config("shopee_video", {}) or {}).get("fonte", assistente.FONTE_PADRAO)
+    arquivos = [arquivo for _, arquivo, link, _ in assistente.candidatos_nao_usados(fonte)
+                if link and arquivo and os.path.isfile(arquivo)]
+    return Counter(forma_da_tela(arquivo) for arquivo in arquivos[:quantos])
+
+
 async def investigar(quantos):
     contagem = Counter()
     ruins = tentativas_que_nao_deram_certo()
@@ -254,6 +283,11 @@ async def investigar(quantos):
                      else "próximo: nenhum pagando mais por venda"] += 1
             extra = f" | {extra}"
         print(f"   {i}. caminho: {' → '.join(tipos)} | {resultado}{extra}")
+
+    telas = telas_dos_proximos()
+    print(f"== A tela dos próximos {sum(telas.values())} vídeos da fonte")
+    for forma, n in telas.most_common():
+        print(f"   {n} × {forma}")
 
     print("== Contagem")
     for resultado, n in sorted(contagem.items()):
