@@ -25,7 +25,6 @@ import re
 import time
 from datetime import datetime, timedelta
 
-import api_gemini
 import api_shopee
 import convites_nos_grupos
 import db
@@ -57,6 +56,9 @@ OLHADOS_POR_CAMPEAO, OLHADOS_POR_DIA = 4, 16
 POR_CAMPEAO_NO_DIA, POR_DIA = 2, 6
 GUARDADOS_POR_CAMPEAO = 3
 SEM_RESPOSTA_SEGUIDAS = 2         # a IA sem cota: a busca segue amanhã
+VEZES_DA_IA = 2                   # só fica o vídeo confirmado em todas
+# O jeito de conferir o produto: com outro, os vídeos guardados pelo de antes saem, e a busca do dia roda de novo.
+CONFERENCIA = 2
 VISTOS_GUARDADOS = 800
 DIAS_GUARDADOS, DIAS_DO_USADO = 30, 2
 # A escolha olha os 10 primeiros da fila com oferta: sobram lugares para os vídeos novos dos grupos.
@@ -77,6 +79,21 @@ PROMPT_DAS_BUSCAS = (
     "curtas, de 1 ou 2 palavras cada, com o nome que as pessoas dão a ele no dia a dia, da mais certa para a mais geral que "
     "ainda seja deste tipo de produto. Sem marca, cor, medida nem quantidade.\n"
     'Responda só com um JSON: {{"buscas": ["..."]}}')
+# A busca acha pelo tipo de produto, e a maioria dos vídeos é de outra marca ou de outro modelo: a IA compara com a foto do
+# anúncio e descreve os dois antes de decidir. Só com o nome, ela aceitou, em 23/12/2026, sandálias de duas outras marcas e um
+# capacete aberto no lugar do fechado. As partes que se repetem são as da conferência do robô (postador_shopee_video).
+PROMPT_DO_PRODUTO = (
+    "Você confere um vídeo de afiliado da Shopee antes de ele ir para a Shopee Vídeo. A imagem que vai junto com o vídeo é a foto do "
+    'anúncio que vai ser anexado a ele: "{nome}".\n'
+    "A Shopee pune quando o produto anexado não é o produto mostrado no vídeo. Este vídeo foi achado só pelo tipo do produto: quase "
+    "sempre, ele mostra outra marca ou outro modelo.\n"
+    "Assista ao vídeo inteiro, compare com a foto e diga se ele mostra esse mesmo produto: o mesmo item, da mesma marca e do mesmo "
+    "modelo, numa cor que a foto mostra. Outro produto do mesmo tipo, de outra marca, com outro formato ou modelo, {outra_medida}, "
+    "{outra_versao}, em outra cor ou estampa, só um acessório dele, ou um vídeo em que ele não aparece, não confere. Na dúvida, "
+    "não confere. {detalhes} {varias_cores} {so_o_que_se_ve}\n"
+    'Responda só com um JSON, nesta ordem: {{"produto_do_video": "a marca, o formato e o desenho do produto do vídeo", '
+    '"produto_do_anuncio": "o mesmo, do produto da foto", "diferencas": "o que um tem de diferente do outro", '
+    '"confere": true ou false}}')
 
 
 def _agora():
@@ -129,8 +146,9 @@ def _anuncio_serve(oferta):
 # --- Os vídeos guardados ---
 
 def guardados():
-    """Os vídeos dos campeões que ainda têm o arquivo."""
-    return [video for video in ler().get("videos") or [] if os.path.exists(video.get("caminho_video") or "")] if LIGADO else []
+    """Os vídeos dos campeões que ainda têm o arquivo, conferidos do jeito de agora."""
+    return [video for video in ler().get("videos") or []
+            if LIGADO and video.get("conferencia") == CONFERENCIA and os.path.exists(video.get("caminho_video") or "")]
 
 
 def eh_de_campeao(id_video):
@@ -193,8 +211,8 @@ def _na_frente(agora):
 
 def faxina(agora=None):
     """
-    Sai com o arquivo o vídeo com mais de DIAS_GUARDADOS dias e o usado há mais de DIAS_DO_USADO dias (antes, a edição ainda
-    pode precisar dele); e o arquivo da pasta que não é de ninguém, depois de uma hora.
+    Sai com o arquivo o vídeo com mais de DIAS_GUARDADOS dias, o conferido do jeito de antes e o usado há mais de
+    DIAS_DO_USADO dias (antes, a edição ainda pode precisar dele); e o arquivo da pasta que não é de ninguém, depois de uma hora.
     """
     agora, usados = agora or _agora(), _usados()
     corte = (agora - timedelta(days=DIAS_GUARDADOS)).strftime(FORMATO)
@@ -205,7 +223,8 @@ def faxina(agora=None):
         for video in videos:
             if video["id"] in usados:
                 video.setdefault("usado_em", agora.strftime(FORMATO))
-        ficam = [v for v in videos if (v.get("data_captura") or "") >= corte and v.get("usado_em", "9") >= do_usado]
+        ficam = [v for v in videos if (v.get("data_captura") or "") >= corte and v.get("usado_em", "9") >= do_usado
+                 and (v.get("conferencia") == CONFERENCIA or v["id"] in usados)]
         dados["videos"] = ficam
         return [v for v in videos if v not in ficam]
 
@@ -227,7 +246,8 @@ async def _buscas(campeao):
     prontas = (ler().get("buscas") or {}).get(campeao["id"])
     if prontas:
         return prontas
-    achado = re.search(r"\{.*\}", await api_gemini.gerar_texto_gemini(PROMPT_DAS_BUSCAS.format(nome=campeao["nome"])) or "", re.S)
+    from api_gemini import gerar_texto_gemini    # aqui dentro: o Claude abre o pacote do olhar sem a chave da IA
+    achado = re.search(r"\{.*\}", await gerar_texto_gemini(PROMPT_DAS_BUSCAS.format(nome=campeao["nome"])) or "", re.S)
     try:
         lista = json.loads(achado.group(0)).get("buscas") if achado else None
     except ValueError:
@@ -294,15 +314,41 @@ async def _posts(client, campeao, liberados):
     return mesmos + [post for post in em_ordem if post not in mesmos]
 
 
-def _e_o_produto(video):
-    """A IA vê no vídeo o produto do anúncio? True, False (é outro) ou None (sem a resposta dela)."""
+async def _e_o_produto(arquivo, campeao, foto):
+    """
+    A IA vê no vídeo o produto da foto do anúncio (bytes), nas VEZES_DA_IA vezes? True, False (é outro) ou None: sem a foto ou
+    sem a resposta dela, nada é guardado.
+    """
+    from api_gemini import analisar_video_gemini
+
     import postador_shopee_video as ps
-    confere, motivo = ps.ia_confere_produto(video, None, False)
-    return True if confere else False if motivo.startswith(ps.MOTIVO_OUTRO_PRODUTO) else None
+    if not foto:
+        return None
+    prompt = PROMPT_DO_PRODUTO.format(nome=campeao["nome"], outra_medida=ps.OUTRA_MEDIDA, outra_versao=ps.OUTRA_VERSAO,
+                                      detalhes=ps.DETALHES_QUE_SE_VEEM, varias_cores=ps.VARIAS_CORES_NA_FOTO,
+                                      so_o_que_se_ve=ps.SO_O_QUE_SE_VE)
+    imagens = [(foto, ps.tipo_da_foto(foto), "A foto do anúncio")]
+    for _vez in range(VEZES_DA_IA):
+        dados = ps._json_da_ia(await analisar_video_gemini(arquivo, prompt, imagens=imagens))
+        if not isinstance(dados, dict) or not isinstance(dados.get("confere"), bool):
+            return None
+        if not dados["confere"]:
+            return False
+    return True
 
 
-async def _olhar(post, campeao, oferta, agora):
-    """Baixa o vídeo do post e o guarda, com o link do anúncio do campeão (oferta), se é dele. Devolve o que aconteceu."""
+async def _foto_do_anuncio(oferta):
+    """A foto do anúncio (bytes), ou None quando ela não baixa."""
+    import postador_shopee_video as ps
+    try:
+        return await asyncio.to_thread(ps.baixar_foto, oferta.get("imageUrl"))
+    except Exception as erro:
+        logger.warning(f"⚠️ [Campeões] A foto de um anúncio não veio: {type(erro).__name__}")
+        return None
+
+
+async def _olhar(post, campeao, oferta, foto, agora):
+    """Baixa o vídeo do post e o guarda, com o link do anúncio do campeão (oferta), se é o da foto. Devolve o que aconteceu."""
     import assistente_shopee_video as assistente
     link, do_pack = oferta["productLink"], str(post.chat_id) == pack_de_videos.grupo_liberado()
     # O "pack_" no id mantém as regras do pack: a música trocada e nunca a outra pessoa.
@@ -325,12 +371,12 @@ async def _olhar(post, campeao, oferta, agora):
         marca = calcular_hash_video(caminho)
         if any(marca == v.get("marca") or mesmo_video(assinatura, v.get("assinatura")) for v in ler().get("videos") or []):
             return REPETIDO
-        confere = await asyncio.to_thread(_e_o_produto, {"arquivo": caminho, "link": link, "produto": campeao["nome"]})
+        confere = await _e_o_produto(caminho, campeao, foto)
         if not confere:
             return OUTRO_PRODUTO if confere is False else SEM_RESPOSTA
         caminho = await verificar_e_otimizar_video(caminho)
         video = {"id": ident, "item": campeao["id"], "nome": campeao["nome"], "unidades": campeao["unidades"],
-                 "comissao": campeao["comissao"], "caminho_video": caminho, "link_original": link, "marca": marca,
+                 "comissao": campeao["comissao"], "conferencia": CONFERENCIA, "caminho_video": caminho, "link_original": link, "marca": marca,
                  "assinatura": assinatura, "imagem": oferta.get("imageUrl") or "", "chat_origem": str(post.chat_id),
                  "nome_origem": getattr(getattr(post, "chat", None), "title", None) or "", "msg_id": post.id,
                  "data_captura": agora.strftime(FORMATO)}
@@ -364,10 +410,11 @@ async def procurar(client, agora=None):
         contas["campeões"] += 1
         posts = await _posts(client, campeao, liberados)
         contas["posts"] += len(posts)
+        foto = await _foto_do_anuncio(oferta) if posts else None
         for post in posts[:OLHADOS_POR_CAMPEAO]:
             if lugares <= 0 or contas["guardados"] >= POR_DIA or contas["olhados"] >= OLHADOS_POR_DIA:
                 break
-            resultado = await _olhar(post, campeao, oferta, agora)
+            resultado = await _olhar(post, campeao, oferta, foto, agora)
             registro_processos.registrar("espiao", PROCESSO_DO_VIDEO, resultado, ok=True if resultado == GUARDADO else None)
             contas["olhados"] += 1
             sem_resposta = sem_resposta + 1 if resultado == SEM_RESPOSTA else 0
@@ -390,11 +437,13 @@ async def olhada(client, agora=None):
     """A faxina e, uma vez por dia, da HORA_DA_BUSCA em diante, a busca. True quando a busca rodou."""
     agora = agora or _agora()
     faxina(agora)
-    dia = agora.strftime("%Y-%m-%d")
-    if not LIGADO or agora.hour < HORA_DA_BUSCA or ler().get("dia") == dia or pack_de_videos._disco_em_uso() >= pack_de_videos.DISCO_CHEIO:
+    dia, estado = agora.strftime("%Y-%m-%d"), ler()
+    do_jeito_de_agora = estado.get("conferencia") == CONFERENCIA
+    if (not LIGADO or agora.hour < HORA_DA_BUSCA or (do_jeito_de_agora and estado.get("dia") == dia)
+            or pack_de_videos._disco_em_uso() >= pack_de_videos.DISCO_CHEIO):
         return False
-    # Anotado antes: a busca que cai no meio não recomeça a cada olhada.
-    _guardar(dia=dia)
+    # Anotado antes: a busca que cai no meio não recomeça a cada olhada. Com a conferência nova, os olhados de antes voltam.
+    _guardar(dia=dia, conferencia=CONFERENCIA, vistos=(estado.get("vistos") or []) if do_jeito_de_agora else [])
     try:
         await procurar(client, agora)
     except Exception as erro:

@@ -2,6 +2,8 @@
 import asyncio
 import io
 import os
+import subprocess
+import sys
 import zipfile
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as N
@@ -113,6 +115,15 @@ def test_o_pacote_traz_as_mensagens_e_as_imagens_de_cada_canal(monkeypatch):
     assert not [nome for nome in os.listdir(oc.PASTA) if nome.startswith("_")]      # o vídeo baixado não fica
     pedido = oc.esperar(numero)
     assert pedido["estado"] == oc.PRONTO and pedido["contas"]["mensagens"] == 3
+
+
+def test_o_claude_abre_o_pacote_sem_a_chave_da_ia(tmp_path):
+    # No ambiente do Claude não há .env: um módulo que pede a chave ao ser importado impediria a leitura dos canais.
+    raiz = os.path.dirname(os.path.abspath(oc.__file__))
+    sem_chave = {nome: valor for nome, valor in os.environ.items() if nome not in ("GEMINI_API_KEY", "BOT_TOKEN")}
+    feito = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {raiz!r}); import olhar_canais"],
+                           cwd=tmp_path, env=sem_chave, capture_output=True, text=True, timeout=120)
+    assert feito.returncode == 0, feito.stderr[-500:]
 
 
 def test_o_pacote_mostra_os_videos_novos_que_esperam_o_rafael_ao_lado_do_anuncio(monkeypatch):
