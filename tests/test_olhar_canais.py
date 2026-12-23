@@ -492,13 +492,21 @@ def test_a_busca_diz_em_que_lugar_os_canais_dele_aparecem_e_os_parecidos(monkeyp
     assert f"| {oc.BUSCAS[1]} | nenhum | Acervo | 1 |" in texto            # a dona do canal o vê à parte
     assert "1. uma pessoa ou um bot\n2. Vídeos Prontos (@prontos), 544 membros, canal, fonte dos robôs\n3. Acervo (@acervo)" in texto
     assert ("## Acervo: Acervo (@acervo), 223 membros, canal\ndescrição: Vídeos de graça todo dia\nfixada: 01/12/2026, "
-            "Comece por aqui\nparecidos: 31\n- Vídeos Prontos") in texto
-    assert "## Grupo: Grupo, 93 membros, grupo\n" in texto and "fixada: nenhuma\nparecidos: 0" in texto
+            "Comece por aqui\nregras: não apaga os posts\nparecidos: 31\n- Vídeos Prontos") in texto
+    assert "## Grupo: Grupo, 93 membros, grupo\n" in texto
+    assert "fixada: nenhuma\nregras: não apaga os posts, os membros podem pôr amigos\nparecidos: 0" in texto
     # O Telegram só dá os parecidos de canal, e nada aqui escreve em lugar nenhum.
     assert sum(isinstance(p, GetChannelRecommendationsRequest) for p in pedidos) == 1
     assert {type(p) for p in pedidos} == {SearchRequest, GetFullChannelRequest, GetChannelRecommendationsRequest}
     contas = oc.contagens({"buscas": 2, "aparece": 1, "sem_abrir": 13})
     assert contas == "2 busca(s), 1 em que um canal dele aparece, 13 sem abrir"
+
+
+def test_as_regras_do_lugar():
+    fechado = N(broadcast=False, default_banned_rights=N(invite_users=True))
+    assert oc._regras_do_lugar(fechado, N(ttl_period=None)) == "não apaga os posts, os membros não podem pôr amigos"
+    # O Acervo Viral, com o Autoexcluir de 7 dias que o Rafael ligou em 16/10.
+    assert oc._regras_do_lugar(N(broadcast=True), N(ttl_period=7 * 86400)) == "apaga os posts com 7 dias"
 
 
 def test_o_divulgacao_canal_atende_o_olhar():

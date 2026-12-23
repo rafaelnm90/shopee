@@ -659,10 +659,20 @@ def _linha_do_canal(canal, capturados=()):
             + (", fonte dos robôs" if {f"-100{getattr(canal, 'id', '')}", f"@{(endereco or '').lower()}"} & set(capturados) else ""))
 
 
+def _regras_do_lugar(entidade, inteiro):
+    """O que o Telegram deixa ali: em quantos dias ele apaga os posts e, num grupo, se os membros podem pôr amigos."""
+    apaga = getattr(inteiro, "ttl_period", None)
+    regras = [f"apaga os posts com {apaga // 86400} dias" if apaga else "não apaga os posts"]
+    if not getattr(entidade, "broadcast", False):
+        proibido = getattr(getattr(entidade, "default_banned_rights", None), "invite_users", False)
+        regras.append("os membros não podem pôr amigos" if proibido else "os membros podem pôr amigos")
+    return ", ".join(regras)
+
+
 async def _parecidos(client, chat_id, nome):
     """
     Os canais que o Telegram mostra como parecidos com o dele (quem tem os mesmos membros), com o que o novato lê no dele: a
-    descrição e a mensagem fixada, a última, com o dia dela.
+    descrição, a mensagem fixada, a última, com o dia dela, e as regras do lugar.
     """
     from telethon.tl.functions.channels import GetChannelRecommendationsRequest, GetFullChannelRequest
     try:
@@ -678,7 +688,7 @@ async def _parecidos(client, chat_id, nome):
     texto = " ".join((getattr(fixada, "message", "") or "").split())[:300]
     dela = f"{fixada.date:%d/%m/%Y}, {texto or 'sem texto'}" if fixada else "nenhuma"
     return "\n".join([f"## {nome}: {_linha_do_canal(entidade)}", f"descrição: {descricao or 'sem descrição'}",
-                      f"fixada: {dela}",
+                      f"fixada: {dela}", f"regras: {_regras_do_lugar(entidade, inteiro.full_chat)}",
                       f"parecidos: {getattr(achados, 'count', len(canais))}"] + [f"- {_linha_do_canal(canal)}" for canal in canais]) + "\n"
 
 
