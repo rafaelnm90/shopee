@@ -3173,13 +3173,19 @@ async def texto_da_isca_de_cupons(tipo):
 async def botao_da_isca(tipo, texto=rotinas.CUPONS_PARA_UM_AMIGO):
     """
     O Mandar no WhatsApp 💬 embaixo da isca de cupons do canal do tipo: o texto pronto e o mesmo link da página dos cupons,
-    com a etiqueta de quem veio por um amigo (rotinas.ETIQUETA_DO_AMIGO). None quando a conversão não sai: a isca vai
-    sem o botão.
+    com a etiqueta de quem veio por um amigo (rotinas.ETIQUETA_DO_AMIGO), e o convite da Central embaixo. None quando a
+    conversão não sai: a isca vai sem o botão.
     """
     link = link_da_isca(tipo)
     convertido = await api_shopee.converter_link_shopee(
         link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo], rotinas.ETIQUETA_DO_AMIGO], avisar_falha=False)
-    return botoes_para_um_amigo(texto, convertido) if convertido and convertido != link else None
+    return (botoes_para_um_amigo(texto, convertido, depois=convite_da_central()) if convertido and convertido != link
+            else None)
+
+
+def convite_da_central():
+    """O convite da Central de Achadinhos VIP que vai no WhatsApp embaixo da oferta ou dos cupons (rotinas.CONVITE_DA_CENTRAL)."""
+    return f"{rotinas.CONVITE_DA_CENTRAL}\n{LINK_CANAL_ACHADINHOS}"
 
 
 async def linha_da_segunda_chance(tipo):
@@ -8146,7 +8152,8 @@ def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios
 async def botao_do_achadinho(link_original, nicho, nome, preco, varios_precos=False):
     """
     O Mandar no WhatsApp 💬 embaixo do achadinho: o produto com o preço e o link dele, com a etiqueta de quem veio por um
-    amigo (rotinas.ETIQUETA_DO_AMIGO). None quando a conversão não sai: o achadinho vai sem o botão.
+    amigo (rotinas.ETIQUETA_DO_AMIGO), e o convite da Central embaixo. None quando a conversão não sai: o achadinho vai
+    sem o botão.
     """
     _antes, atual, _taxa = preco_de_por(preco, 0)
     convertido = await converter_link_shopee(
@@ -8154,7 +8161,7 @@ async def botao_do_achadinho(link_original, nicho, nome, preco, varios_precos=Fa
     if not convertido or convertido == link_original:
         return None
     por = f" {'a partir de' if varios_precos else 'por'} {formatar_brl(atual)}" if atual else ""
-    return botoes_para_um_amigo(f"{nome}{por} na Shopee:", convertido)
+    return botoes_para_um_amigo(f"{nome}{por} na Shopee:", convertido, depois=convite_da_central())
 
 
 PROCESSO_DA_ARTE = "achadinho: foto"
