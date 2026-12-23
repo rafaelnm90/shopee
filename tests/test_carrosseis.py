@@ -76,6 +76,7 @@ def test_candidato_so_aceita_o_anuncio_bom_e_soma_o_valor():
     assert carrosseis.candidato(_oferta(1, vendidos=99)) is None
     assert carrosseis.candidato(_oferta(1, comissao="0")) is None
     assert carrosseis.candidato(dict(_oferta(1), productLink="")) is None
+    assert carrosseis.candidato(dict(_oferta(1), priceMax="199.00")) is None      # o menor preço é de um acessório
     item = carrosseis.candidato(_oferta(1, preco="50.00", vendidos=1200, comissao="0.08"))
     assert item["chave"] == "prod_7_1" and item["por_venda"] == 4.0 and item["valor"] == 12.0   # peso 3
     assert carrosseis.candidato(_oferta(1, preco="50.00", vendidos=300, comissao="0.08"))["valor"] == 8.0

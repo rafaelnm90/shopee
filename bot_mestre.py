@@ -7987,10 +7987,11 @@ def preco_de_por(preco, taxa):
 
 async def escolher_achadinho(palavras):
     """
-    (a oferta, a palavra da busca) da vez de um nicho: inédita, com o DESCONTO_DO_ACHADINHO e de anúncio com a nota e
-    os vendidos da prova_do_produto; entre elas, a que está no menor preço que os robôs já viram, depois a de maior
-    desconto, e por último a que já esteve mais barata (precos_vistos: o desconto de um preço que subiu antes). Sem
-    nenhuma na palavra sorteada, tenta outras do nicho, até PALAVRAS_POR_GARIMPO. (None, a última palavra) quando não há.
+    (a oferta, a palavra da busca) da vez de um nicho: inédita, com o DESCONTO_DO_ACHADINHO, de anúncio com a nota e
+    os vendidos da prova_do_produto e sem o preço de um acessório (precos_vistos.preco_de_acessorio); entre elas, a que
+    está no menor preço que os robôs já viram, depois a de maior desconto, e por último a que já esteve mais barata
+    (precos_vistos: o desconto de um preço que subiu antes). Sem nenhuma na palavra sorteada, tenta outras do nicho, até
+    PALAVRAS_POR_GARIMPO. (None, a última palavra) quando não há.
     """
     palavra = ""
     for palavra in random.sample(palavras, min(len(palavras), PALAVRAS_POR_GARIMPO)):
@@ -8000,6 +8001,7 @@ async def escolher_achadinho(palavras):
                                          int(oferta.get("priceDiscountRate") or 0)), reverse=True)
         for oferta in ofertas:
             if (int(oferta.get("priceDiscountRate") or 0) >= DESCONTO_DO_ACHADINHO
+                    and not precos_vistos.preco_de_acessorio(oferta)
                     and legendas.prova_do_produto((oferta.get("ratingStar"), oferta.get("sales")))
                     and not achadinho_ja_enviado(str(oferta.get("itemId")))):
                 return oferta, palavra
@@ -17614,21 +17616,23 @@ def escolher_destaques(ofertas):
 
     escolhas, usados = [], set()
 
-    def pegar(rotulo, chave, reverso=True):
-        candidatos = [o for o in validos if str(o.get("itemId")) not in usados]
+    def pegar(rotulo, chave, reverso=True, entre=validos):
+        candidatos = [o for o in entre if str(o.get("itemId")) not in usados]
         if not candidatos:
             return
         melhor = sorted(candidatos, key=chave, reverse=reverso)[0]
         usados.add(str(melhor.get("itemId")))
         escolhas.append((rotulo, melhor))
 
-    pegar("💰 <b>MAIS BARATO</b>", lambda o: _preco_num(o), reverso=False)
+    # O anúncio que só é barato por causa de um acessório (a meia no anúncio do sapato) não é o mais barato.
+    do_produto = [o for o in validos if not precos_vistos.preco_de_acessorio(o)] or validos
+    pegar("💰 <b>MAIS BARATO</b>", lambda o: _preco_num(o), reverso=False, entre=do_produto)
     # 'sales' só existe se a query do api_shopee.py pedir. Sem ele o critério
     # continua funcionando, só perde o desempate por volume de vendas.
     pegar("⭐ <b>MELHOR AVALIADO</b>", lambda o: (float(o.get("ratingStar") or 0), int(o.get("sales") or 0)))
     pegar("🔥 <b>MAIOR DESCONTO</b>", lambda o: int(o.get("priceDiscountRate") or 0))
 
-    precos = [_preco_num(o) for o in validos]
+    precos = [_preco_num(o) for o in do_produto]
     return escolhas, min(precos), max(precos)
 
 

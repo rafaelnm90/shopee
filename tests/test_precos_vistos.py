@@ -121,3 +121,11 @@ def test_a_frase_vai_embaixo_do_preco_no_achadinho_e_no_buscador(bm, monkeypatch
     assert bm.detalhes_da_oferta(oferta) == "R$ 18,98  ·  ⭐ 4.9  ·  2.000 vendidos"
     monkeypatch.setattr(bm.precos_vistos, "frase", lambda _oferta: frase)
     assert bm.detalhes_da_oferta(oferta).splitlines()[1] == frase
+
+
+@pytest.mark.parametrize("minimo, maximo, esperado", [
+    ("9.90", "89.90", True),                                  # a meia no anúncio do sapato
+    ("30", "90", False), ("30", "90.01", True),               # até 3 vezes, é a cor ou o tamanho
+    ("30", "30", False), ("30", None, False), (None, "90", False), ("30", "x", False)])
+def test_o_menor_preco_que_e_de_um_acessorio(pv, minimo, maximo, esperado):
+    assert pv.preco_de_acessorio({"priceMin": minimo, "priceMax": maximo}) is esperado

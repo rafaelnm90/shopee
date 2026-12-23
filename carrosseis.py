@@ -45,6 +45,7 @@ import api_shopee
 import avisar_rafael
 import db
 import links_shopee
+import precos_vistos
 import registro_processos
 from fuso import fuso_horario
 
@@ -266,7 +267,8 @@ def peso_dos_vendidos(vendas):
 def candidato(oferta):
     """
     A oferta da API como candidato ({chave, nome, preco, nota, vendidos, comissao, valor, foto, link}), ou None
-    quando ela não é um anúncio bom (nota, vendidos, comissão e link do produto).
+    quando ela não é um anúncio bom (nota, vendidos, comissão e link do produto) ou quando o menor preço dela é de um
+    acessório (precos_vistos.preco_de_acessorio): o título diz "por menos de R$ X".
     """
     oferta = oferta or {}
     link = oferta.get("productLink") or ""
@@ -276,6 +278,8 @@ def candidato(oferta):
     comissao = _numero(oferta.get("commissionRate"))
     nome = " ".join(str(oferta.get("productName") or "").split())
     if not (chave and nome and preco > 0 and comissao > 0 and nota >= NOTA_MINIMA and vendidos >= VENDIDOS_MINIMOS):
+        return None
+    if precos_vistos.preco_de_acessorio(oferta):
         return None
     por_venda = round(preco * comissao, 2)
     return {"chave": chave, "nome": nome, "preco": round(preco, 2), "nota": nota, "vendidos": vendidos,

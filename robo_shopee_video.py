@@ -107,6 +107,7 @@ import interacoes_shopee_video as interacoes
 import narracao_shopee_video as narracao
 import pedidos_do_canal
 import postador_shopee_video as ps
+import precos_vistos
 import registro_processos
 import separacao_shopee_video as separacao
 import tendencia_shopee_video as tendencia
@@ -6465,7 +6466,8 @@ def candidatos_da_troca(original, ofertas, fora=None):
     MAIS_CARO_QUE_O_MAIS_BARATO% mais caras que ele (acima disso, nunca cabem na faixa, P284 1),
     com a nota e os vendidos de anuncio_bom (P309 1), sem o próprio produto do link nem o mesmo
     anúncio duas vezes: [{nome, link, comissao, preco, valor, vendas, nota, imagem, item}], do que
-    paga mais por venda para o que paga menos. O preço é o "a partir de" dos dois lados. Sem o preço
+    paga mais por venda para o que paga menos. O preço é o "a partir de" dos dois lados, e o anúncio em
+    que ele é de um acessório fica de fora (precos_vistos.preco_de_acessorio). Sem o preço
     do produto do link, nenhuma: não há com o que comparar. fora (dict), quando vem, conta os de nome
     parecido que ficaram de fora pela nota ou pelos vendidos ("sem nota ou vendidos").
     """
@@ -6484,6 +6486,9 @@ def candidatos_da_troca(original, ofertas, fora=None):
         if not nome or not link or not preco or preco > teto or (item or link) in vistos:
             continue
         if ps.parecido_entre([nome], original["nome"])[0] < PARECIDO_NA_BUSCA:
+            continue
+        # O menor preço de um acessório puxaria a faixa do mais barato para baixo, e o produto sairia dela.
+        if precos_vistos.preco_de_acessorio(oferta):
             continue
         nota, vendas = nota_e_vendas(oferta)
         if not anuncio_bom(nota, vendas):

@@ -150,6 +150,24 @@ def test_so_o_anuncio_bom_entra_e_sem_ele_outra_palavra_do_nicho_e_tentada(bm, m
     assert len(buscas) == bm.PALAVRAS_POR_GARIMPO
 
 
+def test_o_preco_de_um_acessorio_nao_vira_achadinho_nem_o_mais_barato_do_buscador(bm, monkeypatch):
+    # Aula 309 do curso 25: há anúncio cujo menor preço é o da meia, e a foto é a do sapato. O post "a partir de" engana.
+    from conftest import rodar
+    sapato = dict(_oferta(1, 80), productName="Sapato", priceMin="9.90", priceMax="189.90")
+    tenis = dict(_oferta(2, 20), productName="Tênis", priceMin="59.90", priceMax="79.90")
+
+    async def buscar(palavra, limite=40):
+        return [sapato, tenis]
+    monkeypatch.setattr(bm, "buscar_ofertas_shopee", buscar)
+    monkeypatch.setattr(bm, "achadinho_ja_enviado", lambda item: False)
+    assert rodar(bm.escolher_achadinho(["calçado"])) == (tenis, "calçado")
+    escolhas, menor, maior = bm.escolher_destaques([sapato, tenis])
+    assert "MAIS BARATO" in escolhas[0][0] and escolhas[0][1] is tenis and (menor, maior) == (59.9, 59.9)
+    # Só ele na busca: a resposta não fica vazia, e a linha dele mostra a faixa inteira do preço.
+    escolhas, menor, _maior = bm.escolher_destaques([sapato])
+    assert escolhas[0][1] is sapato and menor == 9.9 and "R$ 9,90 a R$ 189,90" in bm.detalhes_da_oferta(sapato)
+
+
 def test_o_garimpo_posta_com_o_nome_curto_a_prova_e_o_preco_de_entrada(bm, monkeypatch):
     from conftest import rodar
     vistos = {}
