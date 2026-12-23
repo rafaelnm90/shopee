@@ -8034,6 +8034,38 @@ async def escolher_achadinho(palavras):
     return None, palavra
 
 
+# Uma vez por dia, o achadinho é um produto que já vendeu pelos vídeos do Rafael na Shopee Vídeo, escolhido pelas vendas, e
+# não pela busca. O post é igual aos outros e não diz isso: o que vende para ele não vai à vista dos outros afiliados.
+# Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Grupo Público e Achadinhos.
+DIAS_DO_QUE_VENDEU, CONSULTAS_DO_QUE_VENDEU = 30, 5
+PROCESSO_DO_QUE_VENDEU = "achadinho: o que já vendeu"
+
+
+async def achadinho_do_que_vendeu(agora=None):
+    """
+    A oferta do produto que mais vendeu pelos vídeos da Shopee Vídeo nos últimos DIAS_DO_QUE_VENDEU dias e que ainda não
+    virou achadinho, com as mesmas regras dos outros (a nota, os vendidos e o preço que não é de um acessório), uma vez por
+    dia (a chave vendeu_em da config). None sem nenhum: o ciclo segue pela busca do nicho.
+    """
+    agora = agora or datetime.now(fuso_horario)
+    hoje, config = agora.strftime("%Y-%m-%d"), ler_achadinhos_config()
+    if config.get("vendeu_em") == hoje:
+        return None
+    config["vendeu_em"] = hoje
+    salvar_achadinhos_config(config)
+    desde = (agora - timedelta(days=DIAS_DO_QUE_VENDEU)).strftime("%Y-%m-%d")
+    vendidos = vendas.vendidos_pelos_videos(ler_banco_pedidos(), desde)
+    na_ordem = [item for item in sorted(vendidos, key=lambda item: (-vendidos[item], item)) if not achadinho_ja_enviado(item)]
+    for item in na_ordem[:CONSULTAS_DO_QUE_VENDEU]:
+        oferta = await api_shopee.oferta_do_item(item)
+        if (oferta and legendas.prova_do_produto((oferta.get("ratingStar"), oferta.get("sales")))
+                and not precos_vistos.preco_de_acessorio(oferta)):
+            registro_processos.registrar("bot_mestre", PROCESSO_DO_QUE_VENDEU, "oferta achada", ok=True)
+            return oferta
+    registro_processos.registrar("bot_mestre", PROCESSO_DO_QUE_VENDEU, "nenhum bom" if na_ordem else "nenhum novo")
+    return None
+
+
 # O preço de cada peça de um kit no post, com a quantidade que o nome do produto diz. Decisão do Claude pela P449 1:
 # DECISOES.md, Grupo Público e Achadinhos.
 MAXIMO_DE_PECAS = 30
@@ -8159,13 +8191,17 @@ PROCESSO_DO_TOPICO = "achadinho: tópico"
 
 
 def _pedido_do_topico(topicos, da_busca):
-    """A 3ª linha do pedido à IA: o número do tópico do produto, com o da busca (da_busca, de 1 em diante) de palpite."""
+    """
+    A 3ª linha do pedido à IA: o número do tópico do produto, com o da busca (da_busca, de 1 em diante) de palpite; None no
+    produto que não veio de uma busca (achadinho_do_que_vendeu).
+    """
     if len(topicos) < 2:
         return ""
     lista = "; ".join(f"{numero} = {nome}" for numero, nome in enumerate(topicos, 1))
+    palpite = (f" A busca o achou para o {da_busca}: só mude quando ele claramente não é desse assunto (um farol de carro não "
+               "é acessório de celular).") if da_busca else ""
     return (f"Linha 3: só um número, o do tópico do canal em que quem quer esse produto o procuraria: {lista}; ou "
-            f"{SEM_TOPICO_CERTO}, quando ele não combina com nenhum. A busca o achou para o {da_busca}: só mude quando ele "
-            "claramente não é desse assunto (um farol de carro não é acessório de celular).\n")
+            f"{SEM_TOPICO_CERTO}, quando ele não combina com nenhum.{palpite}\n")
 
 
 def nicho_do_produto(numero, nicho, vizinhos):
@@ -8391,13 +8427,15 @@ async def processar_garimpo_automatico(forcado=False):
         if not keywords or not destino:
             continue
             
-        item_escolhido, keyword_sorteada = await escolher_achadinho(keywords)
+        do_que_vendeu = await achadinho_do_que_vendeu()
+        item_escolhido, keyword_sorteada = (do_que_vendeu, "") if do_que_vendeu else await escolher_achadinho(keywords)
         if not item_escolhido:
             logger.info(f"⏭️ [Achadinhos] '{nome_nicho}': nenhum produto inédito, bom e com {DESCONTO_DO_ACHADINHO}% de "
                         f"desconto (a última busca: '{keyword_sorteada}'). Poupando a vitrine.")
             registro_processos.registrar("bot_mestre", "achadinho: escolha", "nenhuma oferta boa")
             continue
-        logger.info(f"🔎 [Achadinhos] '{nome_nicho}': oferta achada em '{keyword_sorteada}'.")
+        logger.info(f"🔎 [Achadinhos] '{nome_nicho}': oferta achada "
+                    + ("entre os produtos que já venderam." if do_que_vendeu else f"em '{keyword_sorteada}'."))
         menor_preco = precos_vistos.frase(item_escolhido)
         registro_processos.registrar("bot_mestre", "achadinho: escolha", "oferta achada",
                                      "no menor preço que os robôs viram" if menor_preco else "", ok=True)
@@ -8414,12 +8452,14 @@ async def processar_garimpo_automatico(forcado=False):
         vizinhos = [n for n in nichos if n.get("nome") and str(n.get("destino")) == str(destino)]
         gancho, nome, numero = await textos_do_achadinho(
             limpar_nome_produto(item_escolhido.get("productName")), [n["nome"] for n in vizinhos],
-            vizinhos.index(nicho) + 1 if nicho in vizinhos else 1)
-        certo = nicho_do_produto(numero, nicho, vizinhos)
+            None if do_que_vendeu else vizinhos.index(nicho) + 1 if nicho in vizinhos else 1)
+        # O que já vendeu não veio da busca do nicho: sem a resposta da IA, vai só ao feed central.
+        certo = nicho_do_produto(SEM_TOPICO_CERTO if do_que_vendeu and numero is None else numero, nicho, vizinhos)
         if certo is not nicho:
-            logger.info(f"🧭 [Achadinhos] O produto achado em '{nome_nicho}' combina mais com '{certo.get('nome')}'.")
-            registro_processos.registrar("bot_mestre", PROCESSO_DO_TOPICO, "sem tópico certo: só nas ofertas do dia"
-                                         if numero == SEM_TOPICO_CERTO else "trocado pelo certo", ok=None)
+            if not do_que_vendeu:
+                logger.info(f"🧭 [Achadinhos] O produto achado em '{nome_nicho}' combina mais com '{certo.get('nome')}'.")
+                registro_processos.registrar("bot_mestre", PROCESSO_DO_TOPICO, "sem tópico certo: só nas ofertas do dia"
+                                             if numero == SEM_TOPICO_CERTO else "trocado pelo certo", ok=None)
             nome_nicho, destino, thread_id_nicho = certo.get("nome"), certo.get("destino"), certo.get("thread_id", "0")
         link_curto = await converter_link_shopee(link_original, [api_shopee.ETIQUETA_ACHADINHOS, nome_nicho])
         botao = await botao_do_achadinho(link_original, nome_nicho, nome, preco, varios_precos)
