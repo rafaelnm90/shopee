@@ -58,6 +58,7 @@ from videos import calcular_hash_video, para_o_telethon, verificar_e_otimizar_vi
 import fila_espelhador
 import rotas_espelhador
 import rotas_sem_permissao  # a rota sem permissão no destino pausa depois de 7 dias (P384 1)
+import canais_abertos  # os canais abertos que completam o dia fraco do Viral, lidos sem entrar neles
 import links_grupos  # atalhos dos grupos nos painéis
 import registro_processos  # cada processo, 3 dias, para o checkup do dia
 import conta_reserva  # a conta nova do Rafael se a principal for banida (P412 e P413)
@@ -126,12 +127,15 @@ def verificar_e_registrar_espelho(link_shopee, contexto="global"):
     True se o link já foi visto neste contexto nas últimas 24 h. Se não foi,
     registra e devolve False. Em erro de banco devolve False (deixa passar).
     """
-    agora_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    agora = datetime.now()
+    agora_str = agora.strftime("%Y-%m-%d %H:%M:%S")
+    # O corte sai do mesmo relógio da gravação, o de Brasília: o 'now' do SQLite é a hora de Londres e encurtava as 24 h.
+    corte = (agora - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
     try:
         with db.conexao() as conexao:
             cursor = conexao.cursor()
         
-            cursor.execute("DELETE FROM registros_unicos WHERE tipo = 'espelho' AND contexto = ? AND datetime(data_registro) <= datetime('now', '-1 day')", (contexto,))
+            cursor.execute("DELETE FROM registros_unicos WHERE tipo = 'espelho' AND contexto = ? AND data_registro <= ?", (contexto, corte))
         
             cursor.execute("SELECT 1 FROM registros_unicos WHERE identificador = ? AND contexto = ? AND tipo = 'espelho'", (link_shopee, contexto))
             existe = cursor.fetchone()
@@ -445,57 +449,77 @@ async def interceptar_mensagem(event):
         # O alvo da lista (como está no painel, em minúsculas) vira apelido: o checkup
         # conta por grupo vigiado o que chegou, para achar o que parou de mandar.
         registro_processos.registrar("espiao", "vídeo com link no grupo vigiado", "visto", origem=alvo_casado)
-        # Só vídeo interessa, e isso é checado antes da duplicidade: o link só é
-        # registrado como capturado quando há vídeo. Senão um post com foto e link
-        # bloquearia por 24 h o post com vídeo do mesmo produto.
-        if getattr(event, 'video', None) is None:
-            logger.info(f"⏭️ Ignorado: O link {link_capturado} foi encontrado, mas a postagem não contém um anexo de vídeo direto.")
-            return
-
-        if verificar_e_registrar_espelho(link_capturado, contexto="espiao"):
-            logger.info(f"🪞 [Espião] Duplicidade barrada! O produto {link_capturado} já foi capturado nas últimas 24 horas.")
-            return  # antes de baixar o vídeo
-            
-        logger.info(f"🎯 ALVO LOCALIZADO! Link da Shopee extraído cirurgicamente: {link_capturado}")
-        
-        # Post com link de outras lojas segue normalmente; só o link da Shopee é usado.
-        if "magazineluiza" in texto_original.lower() or "meli.li" in texto_original.lower() or "mercadolivre" in texto_original.lower():
-            logger.info("✂️ Concorrência ignorada: A postagem continha outros domínios, mas apenas o da Shopee foi filtrado.")
-        
-        logger.info("📥 Iniciando download do vídeo em segundo plano...")
-        # O arquivo leva o id do clone. Com um prefixo só, o Telethon dava o primeiro nome livre
-        # ("temp_clone_ (N)"), que volta a ficar livre quando o vídeo de um clone já postado no Viral
-        # sai do disco: o item dele, que fica na fila até o fim do dia, passava a apontar para o
-        # vídeo novo, e o robô da Shopee Vídeo juntava o link de um vídeo com o arquivo de outro.
-        id_unico = novo_id_de_clone()
-        caminho_salvo = await event.download_media(file=f"temp/temp_clone_{id_unico}")
-
-        # Vídeo abaixo de 720p é re-renderizado antes de entrar na fila.
-        caminho_salvo = await verificar_e_otimizar_video(caminho_salvo)
-        
-        hash_arquivo = calcular_hash_video(caminho_salvo)
-        
-        if hash_arquivo and verificar_e_registrar_hash(hash_arquivo):
-            logger.warning("🚫 Clone bloqueado! O vídeo possui uma assinatura digital idêntica a um ficheiro já processado.")
-            registro_processos.registrar("espiao", "captura de vídeo", "repetido, descartado")
-            try:
-                os.remove(caminho_salvo)
-                logger.info("🧹 Ficheiro físico duplicado eliminado com sucesso para poupar espaço.")
-            except Exception as e:
-                logger.error(f"❌ Erro ao tentar remover ficheiro duplicado: {e}")
-            return
-            
-        nome_chat = getattr(chat, 'title', chat_username if chat_username else chat_id)
-
-        salvar_na_fila_clonagem(caminho_salvo, link_capturado, chat_origem=chat_id_completo, nome_origem=nome_chat,
-                                msg_id=event.id, id_unico=id_unico)
-        
-        registrar_historico_espiao(nome_chat)
+        await capturar_o_video(event, chat, link_capturado, texto_original)
     elif getattr(event, 'video', None) is not None:
         # O vídeo sem link da Shopee reconhecido conta por grupo (só o apelido): do grupo que parou
         # de mandar vídeo com link, o checkup diz se ele ainda manda vídeo (o link num jeito que o
         # robô não reconhece, ou em outra mensagem) ou se parou de mandar vídeo.
         registro_processos.registrar("espiao", PROCESSO_DO_VIDEO_SEM_LINK_ESPIAO, "visto", origem=alvo_casado)
+
+
+async def capturar_o_video(event, chat, link_capturado, texto_original=""):
+    """
+    A captura do Espião: o vídeo do post com o link da Shopee vai à fila do Viral, menos o de link já capturado nas
+    últimas 24 h e o de arquivo que já passou por aqui. True quando ele entrou na fila. Vale para as fontes da lista
+    (interceptar_mensagem) e para os canais abertos que completam o dia (canais_abertos).
+    """
+    chat_id = str(chat.id)
+    chat_id_completo = chat_id if chat_id.startswith("-100") else f"-100{chat_id}"
+
+    # Só vídeo interessa, e isso é checado antes da duplicidade: o link só é
+    # registrado como capturado quando há vídeo. Senão um post com foto e link
+    # bloquearia por 24 h o post com vídeo do mesmo produto.
+    if getattr(event, 'video', None) is None:
+        logger.info(f"⏭️ Ignorado: O link {link_capturado} foi encontrado, mas a postagem não contém um anexo de vídeo direto.")
+        return False
+
+    if verificar_e_registrar_espelho(link_capturado, contexto="espiao"):
+        logger.info(f"🪞 [Espião] Duplicidade barrada! O produto {link_capturado} já foi capturado nas últimas 24 horas.")
+        return False  # antes de baixar o vídeo
+
+    logger.info(f"🎯 ALVO LOCALIZADO! Link da Shopee extraído cirurgicamente: {link_capturado}")
+
+    # Post com link de outras lojas segue normalmente; só o link da Shopee é usado.
+    if "magazineluiza" in texto_original.lower() or "meli.li" in texto_original.lower() or "mercadolivre" in texto_original.lower():
+        logger.info("✂️ Concorrência ignorada: A postagem continha outros domínios, mas apenas o da Shopee foi filtrado.")
+
+    logger.info("📥 Iniciando download do vídeo em segundo plano...")
+    # O arquivo leva o id do clone. Com um prefixo só, o Telethon dava o primeiro nome livre
+    # ("temp_clone_ (N)"), que volta a ficar livre quando o vídeo de um clone já postado no Viral
+    # sai do disco: o item dele, que fica na fila até o fim do dia, passava a apontar para o
+    # vídeo novo, e o robô da Shopee Vídeo juntava o link de um vídeo com o arquivo de outro.
+    id_unico = novo_id_de_clone()
+    caminho_salvo = await event.download_media(file=f"temp/temp_clone_{id_unico}")
+
+    # Vídeo abaixo de 720p é re-renderizado antes de entrar na fila.
+    caminho_salvo = await verificar_e_otimizar_video(caminho_salvo)
+
+    hash_arquivo = calcular_hash_video(caminho_salvo)
+
+    if hash_arquivo and verificar_e_registrar_hash(hash_arquivo):
+        logger.warning("🚫 Clone bloqueado! O vídeo possui uma assinatura digital idêntica a um ficheiro já processado.")
+        registro_processos.registrar("espiao", "captura de vídeo", "repetido, descartado")
+        try:
+            os.remove(caminho_salvo)
+            logger.info("🧹 Ficheiro físico duplicado eliminado com sucesso para poupar espaço.")
+        except Exception as e:
+            logger.error(f"❌ Erro ao tentar remover ficheiro duplicado: {e}")
+        return False
+
+    usuario = getattr(chat, 'username', None)
+    nome_chat = getattr(chat, 'title', f"@{usuario.lower()}" if usuario else chat_id)
+
+    salvar_na_fila_clonagem(caminho_salvo, link_capturado, chat_origem=chat_id_completo, nome_origem=nome_chat,
+                            msg_id=event.id, id_unico=id_unico)
+
+    registrar_historico_espiao(nome_chat)
+    return True
+
+
+async def capturar_do_canal_aberto(mensagem, canal):
+    """A captura de um vídeo de canal aberto (canais_abertos), onde a conta não está e nenhum aviso de mensagem chega."""
+    link_capturado = extrair_link_shopee(mensagem)
+    return bool(link_capturado) and await capturar_o_video(mensagem, canal, link_capturado, mensagem.text or "")
 
 # ---------------- Espelhador ----------------
 def ler_espelhos_config():
@@ -1654,6 +1678,7 @@ async def main():
     asyncio.create_task(monitorar_topicos_submissao())
     asyncio.create_task(gravar_ultimas_mensagens_loop())
     asyncio.create_task(conferir_as_conversas_loop())
+    asyncio.create_task(canais_abertos.loop(client, capturar_do_canal_aberto))
 
     # A conta nova do Rafael se a principal dele for banida (P412 e P413): esta conta se anota (o id e o @, só no
     # banco) e entra pelos convites do preparo. Decisão do Rafael: DECISOES.md, Monitor, deploy e servidor.

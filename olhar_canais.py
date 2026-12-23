@@ -12,7 +12,8 @@ quantas pessoas veem cada tipo de post dos canais dele, por hora e por dia, na �
 dizem em quais grupos dos outros as pessoas podem divulgar (convites_nos_grupos.py, P452 3). A busca diz em que lugar os
 canais dele aparecem quando alguém procura no Telegram, e quais canais o Telegram mostra como parecidos com os dele. As
 fontes dizem que canais e grupos dos outros, em que a conta já está, mandam vídeo com link da Shopee, e se os robôs já os
-capturam.
+capturam. As fontes de fora dizem o que acontece com cada grupo da lista do Espião e que canais abertos, dos que a busca do
+Telegram mostra, mandam vídeo com link, lidos sem entrar em nenhum.
 
 Quem lê é a conta principal, dentro do divulgacao_canal: uma sessão do Telethon não pode estar em dois processos. O
 olhar_canais.yml deixa o pedido no banco (CHAVE), o laço da conta (loop_da_conta) o atende em poucos segundos, só
@@ -21,8 +22,8 @@ lendo, e o resultado fica em PASTA até o próximo. Usado por: divulgacao_canal 
 O repositório e os logs do Actions são públicos, e aqui há nomes e mensagens de pessoas: o pacote só sai cifrado, com
 a chave do registro_privado, e no log vão só as contagens.
 
-    python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas | grupos | busca | fontes   pede e espera ficar pronto
-                                                             (no servidor)
+    python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas | grupos | busca | fontes | fontes-fora
+                                                             pede e espera ficar pronto (no servidor)
     python3 olhar_canais.py cifrado                          o último pacote, cifrado (no servidor)
     python3 olhar_canais.py apagar                           apaga o último pacote (no servidor)
     python3 olhar_canais.py ler ARQUIVO PASTA                abre no scratchpad do Claude
@@ -59,12 +60,15 @@ PROCESSO = "olhar do Claude"
 CHAVE = "olhar_canais"
 PASTA = os.path.expanduser("~/shopee_video/olhar")
 OLHAR, RADAR, VISTAS, GRUPOS, BUSCA, FONTES = "olhar", "radar", "vistas", "grupos", "busca", "fontes"
+FONTES_DE_FORA = "fontes-fora"
+TIPOS = (OLHAR, RADAR, VISTAS, GRUPOS, BUSCA, FONTES, FONTES_DE_FORA)
 PEDIDO, PRONTO, FALHOU = "pedido", "pronto", "falhou"
 
 PASTAS_DO_SISTEMA = ("/usr/local/bin", "/usr/bin", "/bin")
 ESPERA_DO_LACO = 5                # s entre uma olhada no banco e outra
 VALIDADE_DO_PEDIDO = timedelta(minutes=10)
 LIMITE_DA_ESPERA = 420            # s que o workflow espera o pacote ficar pronto
+LIMITE_DA_ESPERA_DE_FORA = 660    # o mesmo nas fontes de fora, que leem a lista do Espião e os canais da busca
 HORAS_PADRAO, HORAS_DO_RADAR, HORAS_MAXIMAS = 3, 24, 48
 
 # Os tetos de cada olhada: o pacote cabe na leitura do Claude, e a conta não pede demais ao Telegram.
@@ -717,6 +721,20 @@ async def busca(client, _horas, pasta):
 # As fontes de vídeo: os DIAS_DAS_FONTES últimos dias de cada conversa, até PRAZO_DAS_FONTES s de leitura no total (o
 # workflow espera LIMITE_DA_ESPERA).
 DIAS_DAS_FONTES, MENSAGENS_DAS_FONTES, PRAZO_DAS_FONTES, RESPIRO_DAS_FONTES = 7, 300, 330, 0.4
+PRAZO_DA_BUSCA_DAS_FONTES = 240   # s para os canais abertos da busca, depois da lista do Espião
+
+
+async def _contar_os_videos(client, entidade, desde):
+    """(vídeos com link da Shopee, vídeos, hora da última mensagem) da conversa desde a data, só lendo."""
+    com_link, videos_dela, ultima = 0, 0, None
+    async for mensagem in client.iter_messages(entidade, limit=MENSAGENS_DAS_FONTES):
+        ultima = ultima or mensagem.date
+        if mensagem.date and mensagem.date < desde:
+            break
+        if getattr(mensagem, "video", None):
+            videos_dela += 1
+            com_link += bool(links_shopee.extrair_link_shopee(mensagem))
+    return com_link, videos_dela, ultima
 
 
 async def fontes(client, _horas, pasta):
@@ -733,14 +751,8 @@ async def fontes(client, _horas, pasta):
             break
         if not (dialogo.is_group or dialogo.is_channel) or str(dialogo.id) in dele:
             continue
-        videos_dela = com_link = 0
         try:
-            async for mensagem in client.iter_messages(dialogo.entity, limit=MENSAGENS_DAS_FONTES):
-                if mensagem.date and mensagem.date < desde:
-                    break
-                if getattr(mensagem, "video", None):
-                    videos_dela += 1
-                    com_link += bool(links_shopee.extrair_link_shopee(mensagem))
+            com_link, videos_dela, _ultima = await _contar_os_videos(client, dialogo.entity, desde)
         except Exception:
             contas["sem_abrir"] += 1
             continue
@@ -761,6 +773,88 @@ async def fontes(client, _horas, pasta):
     return contas
 
 
+# O que acontece com cada grupo da lista do Espião, em palavras fixas.
+MANDA, SEM_LINK, PARADO = "manda vídeo com link", "sem vídeo com link na semana", "parado há mais de uma semana"
+FORA_DA_CONTA, NAO_ABRE, SEM_TEMPO = "a conta não está nele", "a conta não está nele, e ele não abre", "não deu tempo de ler"
+
+
+async def _situacao_da_fonte(client, alvo, dialogo, desde):
+    """(situação, vídeos com link, vídeos, hora da última mensagem) de um grupo da lista do Espião."""
+    if dialogo is not None and dialogo.date and dialogo.date < desde:
+        return PARADO, 0, 0, dialogo.date
+    try:
+        entidade = dialogo.entity if dialogo is not None else await client.get_entity(int(alvo) if alvo.startswith("-") else alvo)
+        com_link, quantos, ultima = await _contar_os_videos(client, entidade, desde)
+    except Exception:
+        return NAO_ABRE, 0, 0, None
+    if dialogo is None:
+        return FORA_DA_CONTA, com_link, quantos, ultima
+    return (MANDA if com_link else SEM_LINK), com_link, quantos, ultima
+
+
+async def fontes_de_fora(client, _horas, pasta):
+    """
+    De onde o Espião pode ter mais vídeos, só lendo e sem entrar em nenhum canal: o que acontece com cada grupo da lista
+    dele (a conta está nele? ele posta? manda vídeo com link?), porque a conta só recebe as mensagens novas de onde ela
+    está, e, dos canais abertos que a busca do Telegram mostra (BUSCAS), quais mandam vídeo com link e estão fora da
+    lista. Devolve as contagens.
+    """
+    from telethon.tl.functions.contacts import SearchRequest
+    desde, fim = datetime.now(timezone.utc) - timedelta(days=DIAS_DAS_FONTES), time.monotonic() + PRAZO_DAS_FONTES
+    dialogos = {}
+    async for dialogo in client.iter_dialogs():
+        dialogos[str(dialogo.id)] = dialogo
+        if getattr(dialogo.entity, "username", None):
+            dialogos["@" + dialogo.entity.username.lower()] = dialogo
+    alvos = list(dict.fromkeys(convites_nos_grupos._alvo(alvo) for alvo in
+                               (db.ler_config("alvos_espiao", {}) or {}).get("alvos", []) if alvo))
+    contas = {"fontes_da_lista": len(alvos), "mandam": 0, "de_fora": 0, "abertos": 0}
+    lista, abertos, vistos = [], [], set(alvos) | {str(chat_id) for chat_id, _nome in conversas_do_rafael()}
+    for alvo in sorted(alvos, key=lambda a: dialogos.get(a) is None):
+        dialogo = dialogos.get(alvo)
+        if time.monotonic() > fim:
+            lista.append((0, alvo, SEM_TEMPO, 0, None))
+            continue
+        situacao, com_link, quantos, ultima = await _situacao_da_fonte(client, alvo, dialogo, desde)
+        contas["mandam"] += situacao == MANDA
+        contas["de_fora"] += situacao in (FORA_DA_CONTA, NAO_ABRE)
+        if dialogo is not None:
+            vistos.add(str(dialogo.id))
+        lista.append((com_link, f"{getattr(dialogo, 'name', '') or ''} ({alvo})".strip(), situacao, quantos, ultima))
+        if situacao != PARADO:
+            await asyncio.sleep(RESPIRO_DAS_FONTES)
+    fim = time.monotonic() + PRAZO_DA_BUSCA_DAS_FONTES
+    for consulta in BUSCAS:
+        try:
+            achados = (await client(SearchRequest(q=consulta, limit=RESULTADOS_DA_BUSCA))).chats
+        except Exception:
+            continue
+        for canal in achados:
+            formas = {f"-100{canal.id}", f"@{(getattr(canal, 'username', None) or '').lower()}"}
+            if time.monotonic() > fim or not getattr(canal, "username", None) or formas & vistos:
+                continue
+            vistos |= formas
+            try:
+                com_link, quantos, ultima = await _contar_os_videos(client, canal, desde)
+            except Exception:
+                continue
+            contas["abertos"] += bool(com_link)
+            if com_link:
+                abertos.append((com_link, _linha_do_canal(canal), consulta, quantos, ultima))
+            await asyncio.sleep(RESPIRO_DAS_FONTES)
+        await asyncio.sleep(2)
+
+    def tabela(titulo, coluna, linhas):
+        return [f"# {titulo}", "", f"| canal ou grupo | {coluna} | vídeos com link | vídeos | última mensagem |", "|---|---|---|---|---|"] + [
+            f"| {nome} | {meio} | {com_link} | {quantos} | {f'{ultima:%d/%m/%Y}' if ultima else '?'} |"
+            for com_link, nome, meio, quantos, ultima in sorted(linhas, key=lambda l: (-l[0], l[2], l[1]))] + [""]
+    with open(os.path.join(pasta, "fontes_fora.md"), "w", encoding="utf-8") as arquivo:
+        arquivo.write("\n".join(
+            tabela(f"A lista do Espião na última semana (até {_agora():%d/%m %H:%M})", "situação", lista)
+            + tabela("Os canais abertos da busca, fora da lista, que mandam vídeo com link", "achado por", abertos)) + "\n")
+    return contas
+
+
 async def atender(client):
     """Atende o pedido que espera, se houver um. Devolve o estado dele, ou None sem pedido."""
     pedido = _pedido_da_vez()
@@ -772,7 +866,7 @@ async def atender(client):
     tipo = pedido.get("tipo") or OLHAR
     try:
         ler = {RADAR: radar, VISTAS: vistas, GRUPOS: grupos, BUSCA: busca,
-               FONTES: fontes}.get(tipo, olhar)
+               FONTES: fontes, FONTES_DE_FORA: fontes_de_fora}.get(tipo, olhar)
         contas = await ler(client, int(pedido.get("horas") or HORAS_PADRAO), provisoria)
     except Exception as erro:
         shutil.rmtree(provisoria, ignore_errors=True)
@@ -811,6 +905,8 @@ def contagens(contas):
              "imagens": "folha(s) de imagens",
              "deixam": "em que as pessoas divulgam", "buscas": "busca(s)", "aparece": "em que um canal dele aparece",
              "fontes_novas": "que manda(m) vídeo com link e os robôs não capturam",
+             "fontes_da_lista": "grupo(s) na lista do Espião", "mandam": "que manda(m) vídeo com link",
+             "de_fora": "em que a conta não está", "abertos": "canal(is) aberto(s) fora da lista com vídeo com link",
              "suspeitas": "para olhar primeiro", "separadas": "separada(s) pela IA", "sem_ia": "lote(s) sem a IA",
              "sem_quadros": "vídeo(s) sem os quadros", "sem_abrir": "sem abrir"}
     return ", ".join(f"{contas[chave]} {nome}" for chave, nome in nomes.items() if chave in (contas or {}))
@@ -858,7 +954,7 @@ def _ler(caminho, destino):
 
 
 def _pedir_e_esperar(tipo, horas):
-    pedido = esperar(pedir(tipo, horas))
+    pedido = esperar(pedir(tipo, horas), LIMITE_DA_ESPERA_DE_FORA if tipo == FONTES_DE_FORA else LIMITE_DA_ESPERA)
     if pedido is None:
         print("A conta principal não atendeu a tempo (o divulgacao_canal está no ar?).")
         return 1
@@ -870,7 +966,7 @@ def _pedir_e_esperar(tipo, horas):
 
 
 def main(argumentos):
-    if argumentos and argumentos[0] in (OLHAR, RADAR, VISTAS, GRUPOS, BUSCA, FONTES) and len(argumentos) <= 2:
+    if argumentos and argumentos[0] in TIPOS and len(argumentos) <= 2:
         padrao = HORAS_DO_RADAR if argumentos[0] == RADAR else HORAS_PADRAO
         horas = argumentos[1] if len(argumentos) == 2 else ""
         return _pedir_e_esperar(argumentos[0], int(horas) if horas.isdigit() and int(horas) else padrao)

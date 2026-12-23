@@ -61,8 +61,8 @@ from faxina_baixador import EXPIRACAO_ERRO_S, GRUPO_DOWNLOADER, TOPICO_DOWNLOADE
 
 # Canais exigidos depois da cortesia (nesta ordem na tela).
 CANAIS_OBRIGATORIOS = [
-    (-1003909405581, "Acervo Afiliados Shopee",   "https://t.me/shopee_video_afiliado"),
-    (-1003932482573, "Acervo Viral Shopee",       "https://t.me/acervo_viral_shopee"),
+    (-1003909405581, "Vídeos Prontos",            "https://t.me/shopee_video_afiliado"),
+    (-1003932482573, "Vídeos Virais",             "https://t.me/acervo_viral_shopee"),
     (-1003892378604, "Grupo Público",             "https://t.me/GrupoPublicoAfiliados"),
     (-1004460669033, "Central de Achadinhos VIP", "https://t.me/centraldeachadinhosvip"),
 ]

@@ -98,6 +98,7 @@ import propaganda_publico  # a propaganda dos outros sai do Grupo Público na ho
 import precos_vistos  # o menor preço de cada produto que os robôs viram em 30 dias
 import arte_do_achadinho  # a foto do Achadinho com o preço na faixa de baixo
 import apresentacao_canais  # a descrição dos canais: o que a pessoa ganha, antes de entrar
+import canais_abertos  # os canais abertos que completam o dia fraco do Viral
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
@@ -2948,7 +2949,7 @@ async def _disparar_mensagem(tipo, forcar=False):
     elif tipo == "link_grupo":
         # Sem dizer o que é o canal, a IA o chamava de "grupo de achadinhos" com "ofertas incríveis" (22/12/2026).
         prompt = (f"{contexto_afiliado} Crie um convite pedindo aos membros para chamarem amigos que também divulgam produtos da "
-                  "Shopee para este canal, o Acervo Afiliados, de vídeos de produtos para afiliados usarem. Não é um grupo de "
+                  "Shopee para este canal, o Vídeos Prontos para Afiliados, de vídeos de produtos para afiliados usarem. Não é um grupo de "
                   "ofertas: não fale em ofertas, descontos nem achadinhos. Não use links. Use emojis.")
     elif tipo == "link_grupo_viral":
         prompt = f"{contexto_afiliado} Peça aos membros para convidarem amigos para o acervo de virais. Não use links. Use emojis."
@@ -2967,7 +2968,7 @@ async def _disparar_mensagem(tipo, forcar=False):
     elif tipo == "promo_viral":
         prompt = "Recomende o canal de um parceiro (fale na terceira pessoa). Diga que ele tem um Acervo Viral incrível estilo copia-e-cola. Seja natural. Máximo 150 caracteres. Sem links."
     elif tipo == "promo_principal":
-        prompt = "Recomende um canal parceiro VIP (Acervo Afiliados). Diga que eles liberam conteúdos premium e editados a dedo. Seja humano. Máximo 150 caracteres. Sem links."
+        prompt = "Recomende um canal parceiro VIP (Vídeos Prontos para Afiliados). Diga que eles liberam conteúdos premium e editados a dedo. Seja humano. Máximo 150 caracteres. Sem links."
     
     elif tipo in ["promo_achadinhos", "promo_achadinhos_viral"]:
         prompt = "Recomende nosso canal Central de Achadinhos VIP. Diga que lá saem ofertas e promoções de produtos garimpados todos os dias, com o link pronto para comprar. Fale como quem indica um achado, não como anúncio. Máximo 200 caracteres, use emojis, sem links."
@@ -2977,7 +2978,7 @@ async def _disparar_mensagem(tipo, forcar=False):
     elif tipo == "link_grupo_publico":
         prompt = "Atue como administrador do grupo público. Peça aos membros para convidarem mais amigos para a nossa comunidade aberta. Lembre-os que aqui todos os afiliados se ajudam postando vídeos e links, garantindo material infinito para todos divulgarem. Seja direto, máximo 200 caracteres, use emojis, sem links."
     elif tipo == "promo_principal_publico":
-        prompt = "Atue como moderador do grupo público. Recomende a galera a entrar no nosso Canal VIP Oficial (Acervo Afiliados), onde postamos vídeos premium mastigados. Máximo 150 caracteres, use emojis, sem links."
+        prompt = "Atue como moderador do grupo público. Recomende a galera a entrar no nosso Canal VIP Oficial (Vídeos Prontos para Afiliados), onde postamos vídeos premium mastigados. Máximo 150 caracteres, use emojis, sem links."
     elif tipo == "promo_viral_publico":
         prompt = "Atue como moderador do grupo público. Recomende nosso Acervo de Vídeos Virais para a galera copiar e colar as tendências do momento. Máximo 150 caracteres, use emojis, sem links."
     elif tipo == "promo_achadinhos_publico":
@@ -3066,10 +3067,10 @@ async def _disparar_mensagem(tipo, forcar=False):
                 msg_gem = await bot.send_message(chat_destino, "👇 <b>Acesse o Prompt Automatizado:</b>\nhttps://gemini.google.com/gem/1HtJMuknyMZ76utOu-i6c_xvc3vmQx7bT?usp=sharing", parse_mode="HTML", message_thread_id=thread_param)
                 registrar_lixeira(msg_gem.message_id, chat_destino)
             elif tipo == "promo_viral" or tipo == "promo_viral_publico":
-                msg_viral = await bot.send_message(chat_destino, f"👇 <b>Acesse o Acervo Viral:</b>\n{LINK_GRUPO_VIRAL}", parse_mode="HTML", message_thread_id=thread_param)
+                msg_viral = await bot.send_message(chat_destino, f"👇 <b>Acesse o canal Vídeos Virais para Afiliados:</b>\n{LINK_GRUPO_VIRAL}", parse_mode="HTML", message_thread_id=thread_param)
                 registrar_lixeira(msg_viral.message_id, chat_destino)
             elif tipo == "promo_principal" or tipo == "promo_principal_publico":
-                msg_princ = await bot.send_message(chat_destino, f"👇 <b>Acesse o Acervo Afiliados:</b>\n{LINK_GRUPO}", parse_mode="HTML", message_thread_id=thread_param)
+                msg_princ = await bot.send_message(chat_destino, f"👇 <b>Acesse o canal Vídeos Prontos para Afiliados:</b>\n{LINK_GRUPO}", parse_mode="HTML", message_thread_id=thread_param)
                 registrar_lixeira(msg_princ.message_id, chat_destino)
             elif tipo in ["promo_publico", "promo_publico_viral"]:
                 msg_pub = await bot.send_message(chat_destino, f"👇 <b>Entre no Grupo Público de Afiliados:</b>\n{LINK_GRUPO_PUBLICO}", parse_mode="HTML", message_thread_id=thread_param) 
@@ -3248,7 +3249,8 @@ def destinos_da_isca(tipo):
 
 
 async def por_a_apresentacao_dos_canais():
-    """Ao ligar, a descrição nova do Canal Afiliados, do Viral e do Grupo Público, uma vez por texto (apresentacao_canais)."""
+    """Ao ligar, o nome e a descrição novos do Canal Afiliados e do Viral, e a descrição do Grupo Público, uma vez por texto
+    (apresentacao_canais)."""
     publico = ler_submissao_config().get("grupo_id")
     await apresentacao_canais.aplicar(bot, {"canal": GRUPO_ID, "viral": GRUPO_VIRAL_ID,
                                             "publico": None if publico == "Não definido" else publico})
@@ -12681,6 +12683,7 @@ async def menu_grupos_vigiados(message: types.Message, state: FSMContext):
         display_destino = "<i>Não definido</i>"
         
     texto += f"🎯 <b>Canal de Destino:</b> {display_destino}\n\n"
+    texto += canais_abertos.linha_do_painel()
     texto += "📥 <b>Na Escuta:</b>\n"
     
     mensagens_para_enviar = []
