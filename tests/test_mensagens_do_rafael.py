@@ -41,3 +41,25 @@ def test_o_aviso_do_github_na_fila_nao_conta_como_mensagem_parada(tmp_path):
     vistas, nao_chegaram = m.juntar(mensagens, fila, desde)
     assert [texto for _, _, texto in vistas] == ["P376 1"]
     assert nao_chegaram == []
+
+
+def test_a_leitura_so_do_fim_acha_as_mesmas_mensagens(tmp_path, monkeypatch):
+    # O histórico passa de 4 GB: só o fim é lido, e nenhuma mensagem do período pode ficar de fora, nem a da linha partida
+    # entre dois blocos (a hora dela fica no fim da linha).
+    m = _modulo()
+    historico = tmp_path / "sessao.jsonl"
+    linhas = []
+    for n in range(60):
+        texto = f"mensagem {n} " + "x" * (900 if n % 9 == 0 else n * 3)
+        linhas.append({"type": "user", "message": {"content": texto}, "timestamp": f"2026-12-23T{10 + n // 10}:{n % 10:02d}:30.5Z"})
+        linhas.append({"type": "assistant", "message": {"content": "y" * 40}, "timestamp": f"2026-12-23T{10 + n // 10}:{n % 10:02d}:40Z"})
+    historico.write_text("\n".join(json.dumps(linha, separators=(",", ":")) for linha in linhas) + "\n", encoding="utf-8")
+    for bloco in (150, 700, 5000, 10 ** 9):
+        monkeypatch.setattr(m, "BLOCO", bloco)
+        for hora, esperadas in (("10:00", 60), ("12:05", 35), ("15:09", 1), ("16:00", 0)):
+            achadas = m.ler(str(historico), m.quando(f"2026-12-23T{hora}:00Z"))[0]
+            assert len(achadas) == esperadas, (bloco, hora)
+    # E o que é velho não é lido.
+    monkeypatch.setattr(m, "BLOCO", 700)
+    with open(historico, "rb") as arquivo:
+        assert m.comeco_da_leitura(arquivo, m.quando("2026-12-23T15:09:00Z")) > historico.stat().st_size - 3000
