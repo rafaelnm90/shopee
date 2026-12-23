@@ -116,7 +116,21 @@ def test_antes_da_hora_ou_com_o_dia_cheio_nada_entra(hora, na_fila):
     assert ca.dia_por_completar(NOITE) == 2     # os de ontem não contam no dia de hoje
 
 
+def test_desligado_nada_e_lido_nem_capturado(monkeypatch):
+    # O PR que traz o módulo sobe com ele desligado: ligar é uma mudança à parte, depois da conferência dos canais.
+    monkeypatch.setattr(ca, "LIGADO", False)
+    _na_fila(0)
+    ca._guardar(canais=[{"endereco": "a"}])
+    conta = _Conta({"a": [_post(1)]}, achados=[_canal(1, "a")])
+
+    async def capturar(*_):
+        pytest.fail("desligado, nada é capturado")
+    rodar(ca.tarefa(conta, capturar, NOITE))
+    assert conta.pedidos == [] and "dias" not in ca.ler() and "procurados_em" not in ca.ler()
+
+
 def test_a_busca_que_falha_volta_em_horas_e_nao_segura_o_dia(monkeypatch):
+    monkeypatch.setattr(ca, "LIGADO", True)
     monkeypatch.setattr(ca, "META_DO_DIA", 1)
     _na_fila(0)
     ca._guardar(canais=[{"endereco": "a"}])
