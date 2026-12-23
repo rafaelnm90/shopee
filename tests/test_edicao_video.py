@@ -5042,7 +5042,7 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
     # A pergunta leva os fatos e o nome sem a marca, e pede as fórmulas só na vez delas.
     assert "a mão empurra o fundo" in pedidos[0] and "o gelo gruda na forma" in pedidos[0] and "Tal" not in pedidos[0]
     assert "Achei na Shopee" in pedidos[0]
-    assert frase(False, "Achei na Shopee a forma que solta", "Olha como o gelo sai fácil") == "Olha como o gelo sai fácil"
+    assert frase(False, "Achei na Shopee a forma que solta", "Olha como o gelo sai fácil.") == "Olha como o gelo sai fácil"
     assert "Achei na Shopee" not in pedidos[0] and "curiosidade ou de emoção" in pedidos[0]
     # Nenhuma opção serve, ou a IA não responde: fica a da 1ª resposta.
     assert frase(True, "Achei na Shopee a forma top") == "Achei na Shopee a forma ideal"
@@ -5077,6 +5077,13 @@ def test_por_que_uma_opcao_da_frase_do_comeco_nao_serve():
     assert porque("POV: você troca o piso sem pó", nome) == "na fórmula, fora da vez"
     assert porque("A Tal troca o piso sem pó", nome, marcas=[["tal"]]) == "com o nome de uma marca"
     assert porque(" !? ", nome) == "sem frase"
+    # Amostras de 23/12: a marca que virou nome da coisa, também quando a IA não a dá como marca, e o achado que não é o
+    # produto (uma forma de gelo com "Achei na Shopee a comidinha pronta em minutos").
+    assert porque("Achei na Shopee a maquita que não trava", nome, True) == "com o nome de uma marca"
+    assert porque("Achei na Shopee a obra pronta em minutos", nome, True) == "sem dizer o que é o produto"
+    assert edicao_video.tem_marca("Chinelo Havaianas", []) and not edicao_video.tem_marca("Chinelo macio", None)
+    sem_as_marcas = edicao_video._sem_marca_nos_textos({"nome": "Chinelo Havaianas", "gancho": "O Crocs do verão"}, None)
+    assert sem_as_marcas == {"nome": "Chinelo", "gancho": ""}
 
 
 def test_a_frase_longa_do_comeco_vai_em_tres_linhas_sem_passar_do_pe_da_miniatura():
