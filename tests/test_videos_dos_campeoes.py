@@ -212,6 +212,29 @@ def test_o_campeao_com_videos_por_usar_nao_e_procurado_e_o_dia_tem_limite(base, 
     assert rodar(campeoes.procurar(conta, AGORA))["guardados"] == 1
 
 
+def test_a_busca_do_dia_reveza_entre_os_campeoes(base, monkeypatch):
+    # 23/12, 16h31: os 16 vídeos que a IA olha no dia acabaram nos 4 campeões que mais renderam, e os outros 6, um deles
+    # com 89 unidades vendidas, não tiveram a vez.
+    db.salvar_config("banco_pedidos", {str(n): _pedido(str(n), f"Produto {n}", 3, 100.0 - n) for n in range(10, 16)})
+    monkeypatch.setattr(campeoes, "OLHADOS_POR_DIA", 2)
+    monkeypatch.setattr(campeoes, "OLHADOS_POR_CAMPEAO", 1)
+
+    def um_dia(dia):
+        base.ofertas.clear()
+        conta = _Conta(*[_Post(100 * dia + n) for n in range(3)])
+        base.respostas.update({f"vídeo {100 * dia + n}": False for n in range(3)})
+        rodar(campeoes.procurar(conta, AGORA + timedelta(days=dia)))
+        return list(base.ofertas)
+
+    assert [um_dia(dia) for dia in range(4)] == [["10", "11"], ["12", "13"], ["14", "15"], ["10", "11"]]
+    # O que não tem o anúncio bom não gasta a IA, e a vez dele também passa; o que sai dos campeões sai da lista.
+    base.sem_anuncio.add("12")
+    assert um_dia(4) == ["12", "13", "14"]
+    db.salvar_config("banco_pedidos", {"15": _pedido("15", "Produto 15", 3, 80.0)})
+    um_dia(5)
+    assert list(campeoes.ler()["procurados"]) == ["15"]
+
+
 @pytest.mark.parametrize("resposta", ["", "não sei", '{"buscas": "chinelo"}', '{"buscas": [""]}'])
 def test_sem_a_ia_a_busca_e_a_primeira_palavra_do_nome_e_a_escrita_vale_para_sempre(base, resposta):
     campeao = {"id": "11", "nome": "2 Chinelos Adulto"}
