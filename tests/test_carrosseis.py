@@ -210,7 +210,7 @@ def test_legenda_comeca_pelo_quero_e_lista_os_produtos_com_a_marca(monkeypatch):
     # produto por linha com o 🔸, na ordem dos slides, e as hashtags no fim; a hashtag sem o # ganha o #. P404 1: a
     # pergunta curta da IA, que puxa comentário, fecha o texto, antes das hashtags.
     candidatos = [carrosseis.candidato(_oferta(n)) for n in range(1, 9)]
-    pedidos = _ia(monkeypatch, _conjunto(numeros=(8, 1, 2, 3, 4, 5), hashtags=("#mesaposta", "natal", "#achadinhos"),
+    pedidos = _ia(monkeypatch, _conjunto(numeros=(8, 1, 2, 3, 4, 5), hashtags=("#mesaposta", "natal", "#ceia"),
                                          pergunta="E você, qual desses levaria para a sua ceia?"))
     conjunto = rodar(carrosseis.conferir_e_escrever("Mesa posta de Natal", candidatos))
     linhas = conjunto["legenda"].split("\n")
@@ -218,7 +218,7 @@ def test_legenda_comeca_pelo_quero_e_lista_os_produtos_com_a_marca(monkeypatch):
     assert linhas[2:8] == ["🔸 Luminária 8", "🔸 Luminária 1", "🔸 Luminária 2", "🔸 Luminária 3",
                            "🔸 Luminária 4", "🔸 Luminária 5"]
     assert linhas[8] == "" and linhas[9] == "E você, qual desses levaria para a sua ceia?" and linhas[10] == ""
-    assert linhas[11] == "#mesaposta #natal #achadinhos" and len(linhas) == 12
+    assert linhas[11] == "#mesaposta #natal #ceia" and len(linhas) == 12
     assert conjunto["pergunta"] == linhas[9] and len(conjunto["legenda"]) <= carrosseis.LIMITE_DA_LEGENDA
     assert '"pergunta"' in pedidos[0] and "terminando com \"?\"" in pedidos[0]
 
@@ -496,3 +496,12 @@ def test_album_vai_ao_privado_com_a_legenda_so_na_primeira_foto(bm, monkeypatch,
     assert all(f"JPEG {n}" in corpo for n in range(3))
     with pytest.raises(ValueError):
         avisar_rafael.mandar_album(caminhos[:1])
+
+
+def test_as_hashtags_do_carrossel_sao_as_de_quem_compra():
+    # Curso 25, aula 319: as que dizem que o perfil é de afiliado fazem a rede entregar menos.
+    import carrosseis
+    assert carrosseis.hashtags_da_ia(["#MesaPosta", "#achadinhos", "#AchadosDaShopee", "enxovaldecasanova"]) == [
+        "#MesaPosta", "#enxovaldecasanova"]
+    assert carrosseis.hashtags_da_ia(["#achadinhosshopee", "#shopee", "#afiliadashopee"]) is None
+    assert carrosseis.hashtags_da_ia(["#mesaposta", "#natal"]) is None

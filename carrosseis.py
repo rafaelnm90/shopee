@@ -139,8 +139,9 @@ Escreva também:
 {formulas}
   Diga para quem é quando couber (casa pequena, casa alugada, dona de casa, pai de pet). Na fórmula 4 com preço,
   escreva exatamente "R$ X", sem número: o robô põe o valor. Nas outras, nada de preço;
-- "hashtags": de {min_hashtags} a {max_hashtags} hashtags do tema, como o comprador procura, cada uma com # e sem
-  espaço, sem marca;
+- "hashtags": de {min_hashtags} a {max_hashtags} hashtags do tema, como o comprador procura (ex.: numa mesa posta,
+  #enxovaldecasanova, #morarsozinha), cada uma com # e sem espaço, sem marca e nunca com "achadinhos", "afiliado" ou
+  "Shopee";
 - "pergunta": a pergunta curta do fim da legenda, que faz a pessoa comentar sobre os produtos do tema, até
   {limite_pergunta} letras, terminando com "?" (ex.: na mesa posta de Natal, "E você, qual desses levaria para a sua
   ceia?").
@@ -314,8 +315,17 @@ def _hashtags(legenda):
     return re.findall(r"#\w+", legenda or "")
 
 
+# As hashtags que dizem que o perfil é de afiliado fazem a rede entregar menos o post (curso 25, aula 319, e a professora
+# em outras duas): ficam as de quem compra. Decisão do Claude pela P449 1 (23/12/2026):
+# DECISOES.md, Carrosséis no Instagram e no TikTok.
+HASHTAG_DE_AFILIADO = re.compile(r"achad|afiliad|shopee|shoppe", re.IGNORECASE)
+
+
 def hashtags_da_ia(valor):
-    """As hashtags que a IA deu, cada uma com # e sem espaço, sem repetir: a lista, ou None quando não serve."""
+    """
+    As hashtags que a IA deu, cada uma com # e sem espaço, sem repetir e sem as de afiliado (HASHTAG_DE_AFILIADO): a
+    lista, ou None quando não serve.
+    """
     if not isinstance(valor, list):
         return None
     hashtags, vistas = [], set()
@@ -329,7 +339,9 @@ def hashtags_da_ia(valor):
         if tag.lower() not in vistas:
             vistas.add(tag.lower())
             hashtags.append(tag)
-    return hashtags if HASHTAGS[0] <= len(hashtags) <= HASHTAGS[1] else None
+    if not HASHTAGS[0] <= len(hashtags) <= HASHTAGS[1]:
+        return None
+    return [tag for tag in hashtags if not HASHTAG_DE_AFILIADO.search(tag)] or None
 
 
 def pergunta_da_ia(valor):
