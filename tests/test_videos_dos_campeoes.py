@@ -1,0 +1,310 @@
+"""Os vídeos novos dos produtos que já venderam pelos vídeos do Rafael (videos_dos_campeoes): a busca, a fila e a faxina."""
+import os
+import time
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace as N
+
+import pytest
+
+import assistente_shopee_video as asv
+import db
+import pack_de_videos as pack
+import videos_dos_campeoes as campeoes
+from conftest import consultar, inserir, rodar
+
+AGORA = datetime(2026, 12, 23, 16, 0, tzinfo=campeoes.fuso_horario)
+PACK, VIGIADO, PELO_NOME, PROIBIDO, MEU = -1001, -1002, -1003, -1004, -1005
+
+
+def _pedido(item, nome, unidades, comissao, data="2026-12-10", tipo="Shopee Video", status="COMPLETED"):
+    return {"data": data, "status": status,
+            "itens": [{"id": item, "nome": nome, "qtd": unidades, "comissao": comissao, "tipo": tipo}]}
+
+
+@pytest.fixture(autouse=True)
+def base(bm, monkeypatch):
+    """As vendas de três produtos, os grupos do Rafael e a IA, a API e o Telegram de mentira."""
+    feito = N(respostas={}, buscas='{"buscas": ["chinelo", "chinelo", "sandália"]}', usadas=set(), sem_anuncio=set(), ofertas=[],
+              levam={}, presos=set())
+
+    async def sem_esperar(_s):
+        return None
+
+    async def como_veio(caminho, *_a):
+        return caminho
+
+    async def escreve(_prompt, _imagens=None):
+        return feito.buscas
+
+    async def oferta(item):
+        feito.ofertas.append(item)
+        return None if item in feito.sem_anuncio else {
+            "itemId": item, "productLink": f"https://shopee.com.br/product/9/{item}", "priceMin": "100", "ratingStar": "4.9",
+            "imageUrl": f"https://foto/{item}"}
+
+    async def aberto(link):
+        if link not in feito.levam:
+            raise ConnectionError("caiu")
+        return f"https://shopee.com.br/product/8/{feito.levam[link]}"
+
+    def miolo(video):
+        with open(video["arquivo"], encoding="utf-8") as arquivo:
+            return arquivo.read()
+    monkeypatch.setattr(campeoes.asyncio, "sleep", sem_esperar)
+    monkeypatch.setattr(campeoes, "verificar_e_otimizar_video", como_veio)
+    monkeypatch.setattr(campeoes.api_gemini, "gerar_texto_gemini", escreve)
+    monkeypatch.setattr(campeoes.api_shopee, "oferta_do_item", oferta)
+    monkeypatch.setattr(campeoes.api_shopee, "porcento_no_video", lambda _oferta: 10)
+    monkeypatch.setattr(campeoes.api_shopee, "link_para_converter", aberto)
+    monkeypatch.setattr(asv, "produtos_ja_postados", lambda agora=None: feito.presos)
+    monkeypatch.setattr(campeoes, "_e_o_produto", lambda video: feito.respostas.get(miolo(video), True))
+    monkeypatch.setattr(asv, "_cabe_no_tempo", lambda arquivo: "comprido" not in miolo({"arquivo": arquivo}))
+    monkeypatch.setattr(asv, "_assinatura_do", miolo)
+    monkeypatch.setattr(asv, "_video_ja_usado", lambda assinatura: assinatura in feito.usadas)
+    monkeypatch.setattr(pack, "_disco_em_uso", lambda: 25)
+    db.salvar_config("banco_pedidos", {
+        "a": _pedido("11", "Chinelo Adulto Confortável", 5, 20.0), "b": _pedido("22", "Capacete Preto", 2, 78.0),
+        "c": _pedido("33", "Copo Térmico", 1, 90.0), "d": _pedido("44", "Tapete Felpudo", 9, 50.0, tipo="Social Medias"),
+        "e": _pedido("55", "Mochila Azul", 4, 60.0, status="CANCELLED"), "f": _pedido("66", "Vaso", 4, 60.0, data="2026-08-01")})
+    db.salvar_config(pack.CHAVE, {"grupo": str(PACK)})
+    db.salvar_config("alvos_espiao", {"alvos": [str(VIGIADO), "@achados_legais", str(PROIBIDO), str(MEU)], "blacklist": [str(PROIBIDO)]})
+    inserir("CREATE TABLE IF NOT EXISTS admins_grupos (chat_id TEXT, chat_nome TEXT)")
+    inserir("INSERT INTO admins_grupos (chat_id, chat_nome) VALUES (?, 'O meu canal')", str(MEU))
+    return feito
+
+
+class _Post:
+    """Um post de um grupo: o vídeo com o link da Shopee (ou sem), com o texto em que a busca do Telegram procura."""
+
+    def __init__(self, ident, grupo=VIGIADO, texto="chinelo", link=True, horas=1, tamanho=1000, nome=None, protegido=False, miolo=None):
+        self.id, self.chat_id, self.miolo = ident, grupo, miolo or f"vídeo {ident}"
+        self.message = self.text = self.raw_text = f"{texto} https://s.shopee.com.br/p{ident}" if link else texto
+        self.chat, self.video, self.file = N(title="Achados", username=nome, noforwards=protegido), object(), N(size=tamanho)
+        self.entities = self.reply_markup = self.media = self.buttons = self.reply_to = None
+        self.date = datetime.now(timezone.utc) - timedelta(hours=horas)
+
+    async def download_media(self, file):
+        if self.miolo == "quebra":
+            raise ConnectionError("caiu")
+        with open(file + ".mp4", "w", encoding="utf-8") as arquivo:
+            arquivo.write(self.miolo)
+        return file + ".mp4"
+
+
+class _Conta:
+    """A conta que procura; anota as buscas, para provar que ela só lê."""
+
+    def __init__(self, *posts):
+        self.posts, self.buscas = posts, []
+
+    async def iter_messages(self, onde, search, filter, limit):
+        assert type(filter).__name__ == "InputMessagesFilterVideo" and limit == campeoes.RESULTADOS
+        self.buscas.append((onde, search))
+        for post in self.posts:
+            if onde in (None, post.chat_id) and search in post.text:
+                yield post
+
+
+def _registros(processo=campeoes.PROCESSO_DO_VIDEO):
+    with db.conexao() as con:
+        return [linha[0] for linha in con.execute("SELECT resultado FROM registro_processos WHERE processo = ? ORDER BY rowid",
+                                                  (processo,))]
+
+
+def _guardado(ident, item="11", comissao=20.0, dia="2026-12-23", **campos):
+    os.makedirs(campeoes.PASTA, exist_ok=True)
+    caminho = os.path.join(campeoes.PASTA, f"{ident}.mp4")
+    with open(caminho, "w", encoding="utf-8") as arquivo:
+        arquivo.write(ident)
+    video = {"id": ident, "item": item, "nome": "Chinelo Adulto", "unidades": 5, "comissao": comissao, "caminho_video": caminho,
+             "link_original": f"https://shopee.com.br/product/9/{item}", "marca": ident, "assinatura": ident,
+             "data_captura": f"{dia} 10:00:00", **campos}
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.setdefault("videos", []).append(video))
+    return video
+
+
+def test_campeao_e_o_que_vendeu_pelos_videos_dele_mais_de_uma_vez():
+    assert [(c["nome"], c["unidades"], c["comissao"]) for c in campeoes.campeoes(AGORA)] == [
+        ("Capacete Preto", 2, 78.0), ("Chinelo Adulto Confortável", 5, 20.0)]
+
+
+def test_a_busca_guarda_o_video_do_campeao_com_o_link_do_anuncio_que_ja_vendeu():
+    conta = _Conta(_Post(1, horas=1), _Post(2, PACK, horas=9), _Post(3, PELO_NOME, nome="Achados_Legais", horas=5),
+                   _Post(4, MEU), _Post(5, PROIBIDO), _Post(6, -1009), _Post(7, link=False), _Post(8, protegido=True),
+                   _Post(9, tamanho=pack.MAIOR_VIDEO + 1), _Post(10, texto="panela"))
+    contas = rodar(campeoes.procurar(conta, AGORA))
+    assert conta.buscas[:4] == [(PACK, "chinelo"), (None, "chinelo"), (PACK, "sandália"), (None, "sandália")]
+    # O do pack antes, depois o mais novo; o capacete, que rendeu mais, é o primeiro, e o vídeo dele não fica também no chinelo.
+    assert [(v["item"], v["msg_id"], v["link_original"]) for v in campeoes.guardados()] == [
+        ("22", 2, "https://shopee.com.br/product/9/22"), ("22", 1, "https://shopee.com.br/product/9/22"),
+        ("11", 3, "https://shopee.com.br/product/9/11")]
+    assert contas == {"campeões": 2, "sem anúncio bom": 0, "já com vídeos": 0, "posts": 6, "olhados": 5, "guardados": 3}
+    assert _registros() == ["guardado", "guardado", "repetido", "repetido", "guardado"]
+    assert [v["imagem"] for v in campeoes.guardados()] == ["https://foto/22", "https://foto/22", "https://foto/11"]
+    do_pack, dos_grupos = campeoes.guardados()[:2]
+    assert pack.so_do_rafael(f"viral:{do_pack['id']}") and not pack.eh_do_pack(dos_grupos["id"])
+    assert campeoes.eh_de_campeao(f"viral:{do_pack['id']}") and campeoes.eh_de_campeao(dos_grupos["id"])
+    assert campeoes.ja_vendeu(f"viral:{dos_grupos['id']}") == 2 and campeoes.ja_vendeu("viral:abc") == 0
+    # O registro é lido num log público: só contagens e textos do código.
+    assert not any(nome in str(consultar("SELECT GROUP_CONCAT(resultado || COALESCE(detalhe, '')) FROM registro_processos"))
+                   for nome in ("Chinelo", "Capacete", "Achados", "sandália"))
+
+
+def test_o_post_que_leva_ao_mesmo_anuncio_e_olhado_antes(base, monkeypatch):
+    base.levam = {"https://s.shopee.com.br/p5": "22", "https://s.shopee.com.br/p6": "11"}
+    conta = _Conta(*[_Post(n, horas=n) for n in range(1, 7)], _Post(9, PACK, horas=50))
+    assert [p.id for p in rodar(campeoes._posts(conta, {"id": "22", "nome": "Capacete"}, campeoes._liberados()))] == [5, 9, 1, 2, 3, 4, 6]
+    monkeypatch.setattr(campeoes, "LINKS_ABERTOS", 3)
+    assert [p.id for p in rodar(campeoes._posts(conta, {"id": "11", "nome": "Chinelo"}, campeoes._liberados()))] == [9, 1, 2, 3, 4, 5, 6]
+
+
+def test_so_fica_o_video_do_produto_e_o_que_a_ia_nao_respondeu_volta(base):
+    base.respostas = {"vídeo 1": False, "vídeo 2": None, "vídeo 3": None}
+    base.usadas = {"vídeo 4"}
+    base.sem_anuncio = {"22"}
+    conta = _Conta(_Post(1, horas=2), _Post(2, horas=3), _Post(3, horas=4), _Post(4, horas=5), _Post(5, horas=6, miolo="comprido"),
+                   _Post(6, horas=7, miolo="quebra"), _Post(7, horas=8))
+    contas = rodar(campeoes.procurar(conta, AGORA))
+    assert contas["sem anúncio bom"] == 1 and _registros() == ["outro produto no vídeo"] + ["sem resposta da IA"] * 2
+    assert not campeoes.guardados() and os.listdir(campeoes.PASTA) == []        # nada sobra no disco
+    base.respostas = {}
+    rodar(campeoes.procurar(conta, AGORA + timedelta(days=1)))
+    assert _registros()[3:] == ["guardado"] * 2                                  # o de outro produto não é olhado de novo
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.update(videos=[]))
+    rodar(campeoes.procurar(conta, AGORA + timedelta(days=2)))
+    assert _registros()[5:] == ["já usado", "fora do tempo da Shopee Vídeo", "não baixou", "guardado"]
+
+
+def test_o_campeao_com_videos_por_usar_nao_e_procurado_e_o_dia_tem_limite(base, monkeypatch):
+    for numero in range(campeoes.GUARDADOS_POR_CAMPEAO):
+        _guardado(f"campeao_{numero}", "22")
+    conta = _Conta(*[_Post(n, horas=n) for n in range(1, 9)])
+    assert rodar(campeoes.procurar(conta, AGORA))["já com vídeos"] == 1 and base.ofertas == ["11"]
+    assert len(campeoes.guardados()) == campeoes.GUARDADOS_POR_CAMPEAO + campeoes.POR_CAMPEAO_NO_DIA
+    monkeypatch.setattr(campeoes, "POR_DIA", 1)
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.update(videos=[], vistos=[]))
+    assert rodar(campeoes.procurar(conta, AGORA))["guardados"] == 1
+
+
+@pytest.mark.parametrize("resposta", ["", "não sei", '{"buscas": "chinelo"}', '{"buscas": [""]}'])
+def test_sem_a_ia_a_busca_e_a_primeira_palavra_do_nome_e_a_escrita_vale_para_sempre(base, resposta):
+    campeao = {"id": "11", "nome": "2 Chinelos Adulto"}
+    base.buscas = resposta
+    assert rodar(campeoes._buscas(campeao)) == ["Chinelos"]
+    base.buscas = '{"buscas": ["chinelo  nuvem", "chinelo nuvem", "chinelo"]}'
+    assert rodar(campeoes._buscas(campeao)) == ["chinelo nuvem", "chinelo"]
+    base.buscas = '{"buscas": ["outra"]}'
+    assert rodar(campeoes._buscas(campeao)) == ["chinelo nuvem", "chinelo"]
+
+
+def test_um_de_cada_campeao_vai_na_frente_da_fila_do_assistente(base, monkeypatch):
+    monkeypatch.setattr(campeoes, "NA_FRENTE", 2)
+    _guardado("campeao_1", "11", 20.0, "2026-12-20")
+    _guardado("campeao_2", "11", 20.0, "2026-12-21")
+    _guardado("campeao_3", "22", 78.0, "2026-12-01")
+    _guardado("campeao_4", "77", 5.0)
+    assert [v["id"] for v in campeoes.na_frente(AGORA)] == ["campeao_3", "campeao_2"]
+    asv.registrar("viral:campeao_2", "enviado", agora=AGORA - timedelta(days=1), item="11")
+    assert [v["id"] for v in campeoes.na_frente(AGORA)] == ["campeao_3", "campeao_4"]
+    # Dois dias depois do último, o outro vídeo do mesmo produto entra; o usado, nunca mais.
+    assert [v["id"] for v in campeoes.na_frente(AGORA + timedelta(days=2))] == ["campeao_3", "campeao_1"]
+    asv.registrar("viral:campeao_3", "enviado", agora=AGORA - timedelta(days=9), item="22", amigo="5")
+    assert "campeao_3" not in [v["id"] for v in campeoes.na_frente(AGORA)]
+    # O produto que ainda não volta espera, sem gastar o vídeo.
+    base.presos = {"77"}
+    assert campeoes.na_frente(AGORA) == []
+
+
+def test_o_amigo_nao_recebe_o_video_do_campeao(tmp_path):
+    novo = tmp_path / "temp_clone_1.mp4"
+    novo.write_bytes(b"x")
+    db.salvar_config("fila_clonagem", {"fila": [{"id": "1", "caminho_video": str(novo), "link_original": "https://s.shopee.com.br/a",
+                                                 "data_captura": "2026-12-23 15:00:00", "chat_origem": "-1002"}]})
+    _guardado("campeao_1", dia="2026-12-01")
+    assert [c[0] for c in asv._candidatos("viral")] == ["viral:campeao_1", "viral:1"]
+    assert [v["id"] for v in asv._proximos_videos("viral")] == ["viral:campeao_1", "viral:1"]
+    assert [v["id"] for v in asv._proximos_videos("viral", para_outro=True)] == ["viral:1"]
+
+
+def test_um_erro_nos_campeoes_nao_segura_a_fila(tmp_path, monkeypatch):
+    novo = tmp_path / "temp_clone_1.mp4"
+    novo.write_bytes(b"x")
+    db.salvar_config("fila_clonagem", {"fila": [{"id": "1", "caminho_video": str(novo), "link_original": "https://s.shopee.com.br/a",
+                                                 "data_captura": "2026-12-23 15:00:00", "chat_origem": "-1002"}]})
+    _guardado("campeao_1")
+
+    def cai(_desde):
+        raise RuntimeError("banco")
+    monkeypatch.setattr(asv, "itens_mandados", cai)
+    assert [v["id"] for v in asv._proximos_videos("viral")] == ["viral:1"]
+
+
+def test_a_mensagem_diz_quanto_o_campeao_ja_vendeu():
+    escolha = {"entre": 5, "valor": 4.0, "vendas": 9000, "nota": 4.8, "campeao": True, "ja_vendeu": 305}
+    assert "Também já vendeu 305 unidades pelos seus vídeos." in asv.linha_da_escolha(escolha)
+    assert "nesta semana" in asv.linha_da_escolha(dict(escolha, ja_vendeu=0))
+
+
+def test_a_faxina_tira_o_velho_o_usado_e_o_que_sobrou():
+    _guardado("campeao_velho", dia="2026-11-20")
+    _guardado("campeao_usado")
+    _guardado("campeao_novo")
+    asv.registrar("viral:campeao_usado", "enviado", agora=AGORA, item="11")
+    sobra = os.path.join(campeoes.PASTA, "campeao_sobra.mp4")
+    with open(sobra, "w", encoding="utf-8") as arquivo:
+        arquivo.write("x")
+    os.utime(sobra, (time.time() - 7200, time.time() - 7200))
+    campeoes.faxina(AGORA)
+    assert sorted(os.listdir(campeoes.PASTA)) == ["campeao_novo.mp4", "campeao_usado.mp4"]     # a edição ainda pode precisar do usado
+    campeoes.faxina(AGORA + timedelta(days=campeoes.DIAS_DO_USADO, hours=1))
+    assert os.listdir(campeoes.PASTA) == ["campeao_novo.mp4"]
+
+
+def test_a_busca_roda_uma_vez_por_dia_e_a_que_cai_espera_o_dia_seguinte(monkeypatch):
+    vezes = []
+
+    async def procura(_client, agora):
+        vezes.append(agora)
+        if len(vezes) == 1:
+            raise ConnectionError("caiu")
+        campeoes._guardar(feita_em=agora.strftime(campeoes.FORMATO), contas={"guardados": 0})
+    monkeypatch.setattr(campeoes, "procurar", procura)
+    assert not rodar(campeoes.olhada(None, AGORA.replace(hour=campeoes.HORA_DA_BUSCA - 1)))
+    assert rodar(campeoes.olhada(None, AGORA)) and not rodar(campeoes.olhada(None, AGORA + timedelta(hours=1)))
+    assert _registros(campeoes.PROCESSO_DA_BUSCA) == ["não terminou"] and campeoes.linha_do_painel() == ""
+    assert rodar(campeoes.olhada(None, AGORA + timedelta(days=1))) and len(vezes) == 2
+    monkeypatch.setattr(pack, "_disco_em_uso", lambda: pack.DISCO_CHEIO)
+    assert not rodar(campeoes.olhada(None, AGORA + timedelta(days=2)))
+
+
+def test_o_painel_e_o_pacote_do_claude_mostram_os_campeoes():
+    assert campeoes.para_o_claude() == ""
+    rodar(campeoes.procurar(_Conta(_Post(1)), datetime.now(campeoes.fuso_horario)))
+    assert "🏆 <b>Campeões:</b> 1 vídeo(s) novo(s)" in campeoes.linha_do_painel()
+    texto = campeoes.para_o_claude()
+    assert "- Capacete Preto | 2 vendidas | buscas: chinelo, sandália | por usar: 1 (um na frente da fila)" in texto
+    assert "- Chinelo Adulto Confortável | 5 vendidas | buscas: chinelo, sandália | por usar: 0\n" in texto
+
+
+def test_o_grupo_do_pack_so_vale_com_ele_liberado(monkeypatch):
+    assert str(PACK) in campeoes._liberados() and str(PROIBIDO) not in campeoes._liberados() and str(MEU) not in campeoes._liberados()
+    db.salvar_config(pack.CHAVE, {"grupo": str(PACK), "porque": pack.PROIBE})
+    assert str(PACK) not in campeoes._liberados()
+    conta = _Conta(_Post(1, PACK))
+    assert rodar(campeoes.procurar(conta, AGORA))["posts"] == 0 and all(onde is None for onde, _busca in conta.buscas)
+
+
+def test_o_anuncio_ruim_ou_que_paga_pouco_nao_e_procurado(monkeypatch):
+    bom = {"productLink": "https://shopee.com.br/product/9/1", "priceMin": "100", "ratingStar": "4.9"}
+    assert campeoes._anuncio_serve(bom)
+    for ruim in (None, {}, dict(bom, productLink=""), dict(bom, ratingStar="4.2"), dict(bom, priceMin="9.99"), dict(bom, priceMin="x")):
+        assert not campeoes._anuncio_serve(ruim)
+
+
+def test_a_conferencia_com_a_ia_separa_o_outro_produto_da_falta_de_resposta(monkeypatch):
+    import postador_shopee_video as ps
+    monkeypatch.undo()
+    for resposta, esperado in (((True, "a IA confere"), True), ((False, f"{ps.MOTIVO_OUTRO_PRODUTO} (1ª vez)"), False),
+                               ((False, "a IA não respondeu"), None)):
+        monkeypatch.setattr(ps, "ia_confere_produto", lambda _video, _vistos, avisar, r=resposta: r)
+        assert campeoes._e_o_produto({"arquivo": "x"}) is esperado

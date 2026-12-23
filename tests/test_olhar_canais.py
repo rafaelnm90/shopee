@@ -115,6 +115,32 @@ def test_o_pacote_traz_as_mensagens_e_as_imagens_de_cada_canal(monkeypatch):
     assert pedido["estado"] == oc.PRONTO and pedido["contas"]["mensagens"] == 3
 
 
+def test_o_pacote_mostra_os_videos_novos_que_esperam_o_rafael_ao_lado_do_anuncio(monkeypatch):
+    import postador_shopee_video as ps
+
+    def video(ident, horas, **mais):
+        quando = (oc._agora() - timedelta(hours=horas)).strftime(oc.videos_dos_campeoes.FORMATO)
+        return {"id": ident, "caminho_video": f"{ident}.mp4", "data_captura": quando, **mais}
+
+    def quadros(caminho, *resto):
+        if caminho == "campeao_3.mp4":
+            raise OSError("não abre")
+        return _quadros_falsos(caminho, *resto)
+    fotos, colunas, juntar = [], [], oc._juntar
+    monkeypatch.setattr(oc.videos, "quadros", quadros)
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: fotos.append(endereco) or _foto())
+    monkeypatch.setattr(oc, "_juntar", lambda imagens, destino, largura, quantas: colunas.append(juntar(
+        imagens, destino, largura, quantas)) or colunas[-1])
+    monkeypatch.setattr(oc.videos_dos_campeoes, "por_usar", lambda: [
+        video("campeao_1", 1, imagem="https://foto/1"), video("campeao_2", 9), video("campeao_3", 1)])
+    monkeypatch.setattr(oc.pack_de_videos, "guardados", lambda: [video("pack_1", 2), video("pack_2", 30)])
+    oc.pedir(horas=3)
+    assert rodar(oc.atender(Conta({BOT: []}))) == oc.PRONTO
+    assert sorted(os.listdir(oc.PASTA)) == ["campeao_1.jpg", "canais.md", "pack_1.jpg"]     # o de antes e o que não abre ficam de fora
+    assert colunas == [oc.QUADROS_POR_VIDEO + 1, oc.QUADROS_POR_VIDEO] and fotos == ["https://foto/1"]
+    assert "Vídeos novos guardados para ele postar: campeao_1.jpg, pack_1.jpg" in _canais_md()
+
+
 def test_o_dado_de_acesso_da_conversa_com_o_bot_nunca_entra_no_pacote(monkeypatch):
     monkeypatch.setattr(oc.videos, "quadros", _quadros_falsos)
     conta = Conta({BOT: [_msg(5, "🔐 Curso\nLogin: fulano\nSenha: segredo123", video=True), _msg(4, "Tudo certo")]})

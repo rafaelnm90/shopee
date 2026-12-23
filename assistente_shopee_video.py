@@ -69,6 +69,7 @@ import pedidos_do_canal
 import registro_processos
 import separacao_shopee_video as separacao
 import videos
+import videos_dos_campeoes
 import visualizacoes_shopee_video as visualizacoes
 from fuso import fuso_horario
 
@@ -435,7 +436,8 @@ def _candidatos(fonte):
         # Os do pack que o Rafael comprou entram na mesma escolha (P458 2); o que já foi à fila do Viral saiu da lista dele.
         na_fila = {item.get("id") for item in fila}
         fila += [video for video in pack_de_videos.guardados() if video.get("id") not in na_fila]
-        fila = sorted(fila, key=lambda item: item.get("data_captura") or "", reverse=True)
+        # Os vídeos novos dos produtos que já venderam vão na frente: a escolha só olha os primeiros da fila.
+        fila = videos_dos_campeoes.na_frente() + sorted(fila, key=lambda item: item.get("data_captura") or "", reverse=True)
         return [(f"viral:{item.get('id')}", item.get("caminho_video"), item.get("link_original"), "")
                 for item in fila]
     sql, prefixo = CONSULTAS[fonte]
@@ -475,8 +477,8 @@ def _proximos_videos(fonte=FONTE_PADRAO, pular=(), para_outro=False):
     e não foi mandado, fora o arquivo que o robô já levou ao Canal Afiliados (o loop), do mais
     novo para o mais velho. pular: os ids que quem chama já olhou e deixou para outra pessoa (o
     produto que o amigo já recebeu, amigos_shopee_video) ou passou sem contar nas tentativas
-    (SEM_CUSTO, P318 1). para_outro: o vídeo vai (também) a outra pessoa, no grupo dos amigos, e o do pack, que é só para o
-    Rafael postar, fica de fora (pack_de_videos.so_do_rafael).
+    (SEM_CUSTO, P318 1). para_outro: o vídeo vai (também) a outra pessoa, no grupo dos amigos, e o do pack e o
+    de um campeão, que são só para o Rafael postar, ficam de fora (pack_de_videos.so_do_rafael e videos_dos_campeoes).
     """
     try:
         candidatos = _candidatos(fonte if fonte in FONTES else FONTE_PADRAO)
@@ -489,7 +491,7 @@ def _proximos_videos(fonte=FONTE_PADRAO, pular=(), para_outro=False):
     for id_unico, arquivo, link, legenda in candidatos:
         if (id_unico in mandados or id_unico in pular or not arquivo or not link or not os.path.exists(arquivo)
                 or arquivo.lower().endswith(EXTENSOES_DE_IMAGEM) or pedidos_do_canal.ja_foi_ao_canal(arquivo)
-                or (para_outro and pack_de_videos.so_do_rafael(id_unico))):
+                or (para_outro and (pack_de_videos.so_do_rafael(id_unico) or videos_dos_campeoes.eh_de_campeao(id_unico)))):
             continue
         yield {"id": id_unico, "arquivo": arquivo, "link": link, "nome": legendas.nome_da_legenda(legenda)}
 
@@ -570,7 +572,8 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
         + ("" if primeiro["nota"] >= robo.NOTA_DA_ESCOLHA else ", sem nota boa"), ok=True)
     return [dict(opcao["video"], escolha=dict(
         {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "cupom", "campeao")},
-        entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA)) for opcao in ordem]
+        entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA,
+        ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]))) for opcao in ordem]
 
 
 def linha_da_escolha(escolha):
@@ -584,7 +587,8 @@ def linha_da_escolha(escolha):
     a_mais = [f"combina com a data que vem aí ({escolha['epoca']})" if escolha.get("epoca") else "",
               "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else "",
               "dá para usar o cupom do vídeo" if escolha.get("cupom") else "",
-              "já vendeu pelos seus vídeos nesta semana" if escolha.get("campeao") else ""]
+              f"já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if escolha.get("ja_vendeu")
+              else "já vendeu pelos seus vídeos nesta semana" if escolha.get("campeao") else ""]
     a_mais = " e ".join(frase for frase in a_mais if frase)
     return (f"💰 {motivo}: uns {_reais(escolha.get('valor') or 0)} por venda, {vendas} vendidos{nota}."
             + (f" Também {a_mais}." if a_mais else "") + "\n")
@@ -714,6 +718,15 @@ def itens_postados(desde=""):
     dias da P307).
     """
     return [item for item, _quando in postei_com_a_hora(desde)]
+
+
+def itens_mandados(desde):
+    """Os números (itemId) dos produtos dos vídeos mandados ao Rafael de desde (AAAA-MM-DD HH:MM:SS) em diante, com ou sem Postei."""
+    with db.conexao() as con:
+        _criar_tabela(con)
+        return {linha[0] for linha in con.execute(
+            "SELECT item FROM shopee_video_enviados WHERE COALESCE(amigo, '') = '' AND COALESCE(item, '') != '' "
+            "AND status IN ('enviado', ?) AND enviado_em >= ?", (STATUS_ESPERANDO, desde))}
 
 
 def postei_com_a_hora(desde=""):
