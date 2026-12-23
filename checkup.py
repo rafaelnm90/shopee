@@ -46,6 +46,7 @@ import backup_dados
 import casos_robo
 import celular_robo
 import conta_reserva
+import convites_nos_grupos
 import cursos_robo
 import db
 import edicao_claude
@@ -513,7 +514,7 @@ SEM_META = {
     ("bot_mestre", "link da isca pedido pelo Claude"), ("bot_mestre", "mudança do Claude: "),
     ("bot_mestre", "propaganda no Grupo Público"), ("bot_mestre", "achadinho: "),
     ("bot_mestre", "pausa automática"), ("bot_mestre", "Baixador: "),
-    ("conta_nova", "conta nova: "), ("divulgacao", "conta nova: "), ("espiao", "conta nova: "),
+    ("conta_nova", "conta nova: "), ("divulgacao", "conta nova: "), ("divulgacao", "convite"), ("espiao", "conta nova: "),
     ("carrosseis", "carrossel: "),
     ("curso", "aula do curso"), ("curso", "noite do curso"), ("curso", "tela do celular"),
     ("curso", "ajudante do curso"), ("curso", "celular no curso"), ("curso", "Chrome do celular"),
@@ -2802,6 +2803,20 @@ def pontos_da_conta_nova():
     return linhas, pontos
 
 
+def pontos_dos_convites(processos, agora=None):
+    """Os convites nos grupos dos outros (P452 3), só em números: (a linha da seção, os pontos de atenção)."""
+    r = convites_nos_grupos.resumo()
+    parado = r["parado_ate"] if r["parado_ate"] > _agora(agora).strftime("%Y-%m-%d") else ""
+    feitos = (processos or {}).get((convites_nos_grupos.ROBO, convites_nos_grupos.PROCESSO), {}).get("ok", 0)
+    linha = (f"Convites nos grupos: {'ligados' if r['ligado'] else 'parados'} | grupos lidos {r['lidos']}, deixam divulgar "
+             f"{r['deixam']}, marcados {r['marcados']}, saíram {r['fora']} | enviados em 24 h {feitos}, hoje {r['hoje']}"
+             + (f" | parados pelo Telegram até {parado}" if parado else ""))
+    pontos = [f"Convites nos grupos: parados pelo Telegram até {parado} (sinal de spam)"] if parado else []
+    if r["ligado"] and not parado and r["marcados"] > r["fora"] and not feitos:
+        pontos.append("Convites nos grupos: ligados, com grupo marcado, e nenhum convite saiu em 24 h")
+    return linha, pontos
+
+
 def separar_o_que_espera_o_rafael(pontos, processos):
     """(pontos de atenção, [(ponto, o que ele precisa fazer)]) — os que esperam o Rafael à parte."""
     esperando, ficam = [], []
@@ -3129,6 +3144,8 @@ def main():
     if divulgacao["por_assunto"]:
         print("   " + " | ".join(f"{p}: {q}" for p, q in sorted(divulgacao["por_assunto"].items())))
     print("   configuração: " + " | ".join(estado_da_divulgacao()))
+    linha_dos_convites, dos_convites = pontos_dos_convites(processos, agora)
+    print(linha_dos_convites)
 
     print("\n== Captura por grupo de origem (pela posição na lista do painel)")
     captura = captura_por_origem(agora)
@@ -3311,7 +3328,7 @@ def main():
     print("\n== Conta nova se a principal cair (P413)")
     linhas_da_conta, pontos_da_conta = pontos_da_conta_nova()
     print("\n".join(linhas_da_conta))
-    pontos += pontos_da_conta
+    pontos += pontos_da_conta + dos_convites
     pontos, esperando = separar_o_que_espera_o_rafael(pontos, processos)
     marcas, resolvidos = lembrar_pontos(pontos, agora)
     # O que passou a esperar o Rafael não saiu "resolvido": só mudou de lista.

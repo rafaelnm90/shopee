@@ -15,7 +15,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import db
 
@@ -24,6 +24,10 @@ CHAVE_CONFIG = "apify_chave"
 CHAVE_CONFERENCIA = "baixador_shopee_video"
 # As recusas da chave de antes (que fariam o Baixador esperar um dia com a nova já guardada) e os avisos delas ao Rafael.
 RECUSAS = ("apify_sem_credito_em", "apify_aviso_em", "apify_recusada_em", "apify_aviso_da_chave_em")
+# Depois de uma recusa (sem crédito ou a chave que não vale), só tenta de novo um dia depois.
+ESPERA_DA_RECUSA = timedelta(hours=24)
+# Por quanto tempo a volta dos vídeos da Shopee Vídeo é a notícia do convite do Grupo Público.
+NOTICIA_VALE = timedelta(days=7)
 LIMITES = "https://api.apify.com/v2/users/me/limits"
 # Onde o Rafael cria a conta e a chave.
 CRIAR_A_CONTA = "https://console.apify.com/sign-up"
@@ -55,6 +59,26 @@ def guardada_em():
     return (db.ler_config(CHAVE_CONFIG, {}) or {}).get("guardada_em") or ""
 
 
+def parada(agora=None):
+    """Por que a Apify nem é chamada agora ("sem crédito na Apify" ou "a Apify recusou a chave", há menos de um dia); ou None."""
+    estado = db.ler_config(CHAVE_CONFERENCIA, {}) or {}
+    for marca, motivo in (("apify_sem_credito_em", "sem crédito na Apify"),
+                          ("apify_recusada_em", "a Apify recusou a chave")):
+        quando = estado.get(marca)
+        if quando and (agora or datetime.now()) - datetime.strptime(quando, "%Y-%m-%d %H:%M:%S") < ESPERA_DA_RECUSA:
+            return motivo
+    return None
+
+
+def shopee_video_entrega(agora=None):
+    """
+    O Baixador entrega hoje os vídeos da Shopee Vídeo? Sim sem o bloqueio dela ou, com ele, pela Apify, com a chave e o
+    crédito do mês. O painel do tópico e os convites nos grupos dizem a verdade por aqui.
+    """
+    bloqueada = (db.ler_config(CHAVE_CONFERENCIA, {}) or {}).get("situacao") == "bloqueado"
+    return not bloqueada or bool(chave_apify() and not parada(agora))
+
+
 def _sem_as_recusas(estado):
     for marca in RECUSAS:
         estado.pop(marca, None)
@@ -71,6 +95,24 @@ def tirar_a_chave():
     """Tira a chave do banco: o Baixador volta a só ensinar a salvar pelo aplicativo (ou à chave do .env, se houver)."""
     db.salvar_config(CHAVE_CONFIG, {})
     db.atualizar_config(CHAVE_CONFERENCIA, _sem_as_recusas)
+
+
+def anotar_a_volta(agora=None):
+    """O 1º vídeo da Shopee Vídeo que a chave de agora entregou: a hora fica guardada, uma vez, para a notícia da volta."""
+    momento = (agora or datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
+
+    def alterar(dados):
+        if dados.get("chave"):
+            dados.setdefault("voltou_em", momento)
+    db.atualizar_config(CHAVE_CONFIG, alterar)
+
+
+def voltou_ha_pouco(agora=None):
+    """O Baixador voltou a entregar os vídeos da Shopee Vídeo nos últimos NOTICIA_VALE dias, e segue entregando?"""
+    agora = agora or datetime.now()
+    quando = (db.ler_config(CHAVE_CONFIG, {}) or {}).get("voltou_em")
+    return bool(quando and agora - datetime.strptime(quando, "%Y-%m-%d %H:%M:%S") < NOTICIA_VALE
+                and shopee_video_entrega(agora))
 
 
 async def _ler_os_limites(chave):

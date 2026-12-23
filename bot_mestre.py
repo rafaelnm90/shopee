@@ -70,6 +70,7 @@ import painel_notas
 import painel_shopee_video  # painel do robô da Shopee Vídeo (Outros Canais)
 import amigos_shopee_video  # o grupo dos amigos: os vídeos que os amigos liberados pedem no grupo (Shopee Vídeo)
 import robo_shopee_video  # a suspensão da conta de Shopee Vídeo, que pausa o Canal Afiliados sozinho
+import painel_convites  # Convites nos Grupos dos outros (Outros Canais, P452 3)
 import painel_acessos  # Acessos do Servidor: Tailscale, Oracle e a senha do backup (Opções do Servidor)
 import painel_admins  # Administradores dos grupos e canais (Opções do Servidor)
 import registro_privado  # a receita da chave, também a da senha da cópia do backup
@@ -97,6 +98,9 @@ import precos_vistos  # o menor preço de cada produto que os robôs viram em 30
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
+import servico_apify  # o Baixador entrega os vídeos da Shopee Vídeo? (a chave da Apify, P452 3)
+import textos_dos_canais  # o que nenhum texto dos canais promete nem manda fazer
+from textos_dos_canais import PROMESSA, REGRA_DO_CONVITE, REGRA_SEM_PROMESSA
 import tendencia_shopee_video  # a medição da P135: os sinais de tendência dos vídeos da fonte do robô
 import reposicao_shopee_video  # os posts do robô da Shopee Vídeo que perderam o anúncio (P364 1)
 from utils import (registrar_erro_json, ler_cache_nomes_grupos, salvar_nome_grupo, validar_e_formatar_alvo,
@@ -585,6 +589,9 @@ painel_shopee_video.configurar_dependencias(bot, scheduler, ADMIN_ID)
 dp.include_router(amigos_shopee_video.router)
 amigos_shopee_video.configurar_dependencias(bot, scheduler, ADMIN_ID)
 
+dp.include_router(painel_convites.router)
+painel_convites.configurar_dependencias(bot, ADMIN_ID)
+
 dp.include_router(painel_acessos.router)
 painel_acessos.configurar_dependencias(bot, ADMIN_ID)
 
@@ -682,6 +689,7 @@ def obter_teclado_outros_canais():
         [KeyboardButton(text="Espião Afiliados 🕵️"), KeyboardButton(text="Espelhador de Canais 🔄")],
         [KeyboardButton(text="Vídeos Autorais 🎥"), KeyboardButton(text="Grupo Público 📬")],
         [KeyboardButton(text="Gerador de Achadinhos 🛍️"), KeyboardButton(text="Shopee Vídeo 🎬")],
+        [KeyboardButton(text=painel_convites.BOTAO)],
         [KeyboardButton(text="Voltar ao Início 🔙")]
     ])
 
@@ -1848,22 +1856,8 @@ async def gerar_mensagem_gemini(prompt):
 # regra, a IA escrevia "pede o link nos comentários" e "economizei demais" (visto no Grupo Público em 22/12/2026).
 # Decisão do Claude pela P449 1: DECISOES.md, Grupo Público e Achadinhos.
 ROTINAS_COM_O_LINK_EMBAIXO = ("link_grupo", "divulgar_gem", "promo_")
-# Nenhum texto promete o que o robô não garante nem conta o que ele não mede: em 22/12/2026 saíram "o engajamento está
-# absurdo" (com umas 12 visualizações por post) e "vai gerar vendas automáticas todos os dias". Decisão do Claude pela
-# P449 1: DECISOES.md, Canal principal.
-REGRA_SEM_PROMESSA = (
-    " Não prometa vendas, ganhos nem prazo, e não fale de engajamento, visualizações ou crescimento que este pedido não diz.")
-REGRA_DO_CONVITE = (
-    " O link vai numa mensagem logo abaixo desta: nunca diga para pedir o link, comentar, chamar no privado ou olhar a bio "
-    "ou a descrição. Não invente experiência sua (que você comprou, economizou ou acabou de achar o canal)."
-    + REGRA_SEM_PROMESSA)
+# As regras dos textos (sem promessa, sem mandar procurar o link noutro lugar): textos_dos_canais.
 CONVITE_SEM_A_IA = "Dá uma olhada aqui 👇"
-_LINK_NOUTRO_LUGAR = re.compile(
-    r"\bpe[çcd]\w*\s+(?:o|seu|teu|esse)\s+link|coment[aáe]\w*|\b(?:n[oa]|meu|teu|seu)\s+(?:privado|pv)\b|\bdirect\b|\bdm\b|\binbox\b|\bbio\b|"
-    r"descri[çc][ãa]o|economizei|comprei", re.IGNORECASE)
-_PROMESSA = re.compile(
-    r"engajament|visualiza[çc]|para de crescer|vend\w* (?:muito )?(?:autom[áa]tic|garantid|cert)|vendas? todos os dias|"
-    r"renda extra|dinheiro f[áa]cil|ganh\w+ dinheiro|fi[cq]\w+ ric|\blucr|\bfatur", re.IGNORECASE)
 # O que vai no lugar do texto das rotinas sem link embaixo, quando a IA insiste na promessa.
 TEXTOS_SEM_PROMESSA = {
     "bom_dia": "☀️ Bom dia! Bora organizar os posts de hoje?",
@@ -1873,22 +1867,13 @@ TEXTOS_SEM_PROMESSA = {
 
 
 async def _texto_conferido(prompt, errado, reserva):
-    """
-    O texto da IA sem o que errado(texto) acha: o errado é pedido de novo, uma vez; se vier igual, a frase errada sai e,
-    sem sobrar nada, vai a reserva.
-    """
-    for _ in range(2):
-        texto = await gerar_mensagem_gemini(prompt)
-        if not errado(texto):
-            return texto
-    frases = [frase for frase in re.split(r"(?<=[.!?…])\s+", texto) if not errado(frase)]
-    return " ".join(frases) if len(re.findall(r"\w+", " ".join(frases))) >= 5 else reserva
+    """O texto da IA sem o que errado(texto) acha, ou a reserva (textos_dos_canais.conferido)."""
+    return await textos_dos_canais.conferido(gerar_mensagem_gemini, prompt, errado, reserva)
 
 
 async def texto_do_convite(prompt, reserva=CONVITE_SEM_A_IA):
     """O texto da IA para uma rotina cujo link vai na mensagem de baixo: sem mandar procurar o link noutro lugar e sem promessa."""
-    return await _texto_conferido(prompt + REGRA_DO_CONVITE,
-                                  lambda texto: _LINK_NOUTRO_LUGAR.search(texto) or _PROMESSA.search(texto), reserva)
+    return await _texto_conferido(prompt + REGRA_DO_CONVITE, textos_dos_canais.erra, reserva)
 
 
 # --- Lixeira: mensagens apagadas na faxina da madrugada ---
@@ -2347,6 +2332,8 @@ NOMES_CANAIS_PROVA = {
     "viral": "Canal Acervo Viral",
 }
 CHANCE_MODO_PROVA = 0.40  # 40% prova / 60% pedir
+NOTICIA_DO_BAIXADOR = ("o robô do grupo voltou a baixar os vídeos da Shopee Vídeo, sem marca d'água: é só colar o link no "
+                       "tópico do Baixador")
 
 # Pisos do downloader. Abaixo disso o número não impressiona e a escada segue
 # para os fatos de canal. Suba conforme o bot for crescendo.
@@ -2998,8 +2985,10 @@ async def _disparar_mensagem(tipo, forcar=False):
     # Modo prova: em CHANCE_MODO_PROVA dos disparos, troca o convite por um dado real.
     # Sem número digno, mantém o convite.
     canal_prova, reserva = MAPA_PROVA_ROTINAS.get(tipo), CONVITE_SEM_A_IA
-    if canal_prova and random.random() < CHANCE_MODO_PROVA:
-        fato = gerar_fato_prova(canal_prova)
+    # A volta do Baixador à Shopee Vídeo é a notícia do convite do Grupo Público na primeira semana (P452 3).
+    noticia = canal_prova == "publico" and servico_apify.voltou_ha_pouco()
+    if canal_prova and (noticia or random.random() < CHANCE_MODO_PROVA):
+        fato = NOTICIA_DO_BAIXADOR if noticia else gerar_fato_prova(canal_prova)
         if fato:
             nome_canal = NOMES_CANAIS_PROVA.get(canal_prova, "nosso canal")
             reserva = f"📊 {nome_canal}: {fato}."
@@ -3018,7 +3007,7 @@ async def _disparar_mensagem(tipo, forcar=False):
     if tipo.startswith(ROTINAS_COM_O_LINK_EMBAIXO):
         texto = await texto_do_convite(prompt, reserva)
     elif tipo in TEXTOS_SEM_PROMESSA:
-        texto = await _texto_conferido(prompt + REGRA_SEM_PROMESSA, _PROMESSA.search, TEXTOS_SEM_PROMESSA[tipo])
+        texto = await _texto_conferido(prompt + REGRA_SEM_PROMESSA, PROMESSA.search, TEXTOS_SEM_PROMESSA[tipo])
     else:
         texto = texto_da_isca or await gerar_mensagem_gemini(prompt)
     

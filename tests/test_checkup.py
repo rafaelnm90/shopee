@@ -2172,3 +2172,22 @@ def test_horario_que_espera_a_edicao_do_claude_nao_e_cobrado(monkeypatch):
     r = checkup.robo_da_shopee_video(AGORA)
     assert r["esperando_o_claude"] == 0
     assert any("2 horário(s) com tentativa hoje" in p for p in checkup.pontos_de_atencao([], {}, {}, r, {}, None, AGORA))
+
+
+def test_os_convites_nos_grupos_so_em_numeros_e_cobrados_quando_nao_saem():
+    import convites_nos_grupos as cg
+    agora = datetime(2026, 12, 23, 22, 20)
+    linha, pontos = checkup.pontos_dos_convites({}, agora)
+    assert "parados | grupos lidos 0" in linha and pontos == []
+    lido = {"id": "-1", "nome": "Nome do grupo", "membros": 9, "escreve": True, "proibe": False, "fonte": False,
+            "mensagens": 5, "divulgam": 4}
+    cg.guardar_a_leitura([lido])
+    cg.marcar_os_que_deixam()
+    cg.ligar(agora)
+    linha, pontos = checkup.pontos_dos_convites({}, agora)
+    assert "ligados" in linha and "marcados 1" in linha and "Nome do grupo" not in linha
+    assert pontos == ["Convites nos grupos: ligados, com grupo marcado, e nenhum convite saiu em 24 h"]
+    enviado = {(cg.ROBO, cg.PROCESSO): {"ok": 3}}
+    assert checkup.pontos_dos_convites(enviado, agora)[1] == [] and "em 24 h 3" in checkup.pontos_dos_convites(enviado, agora)[0]
+    cg._mudar(lambda estado: estado.update(parado_ate="2026-12-30 10:00:00"))
+    assert checkup.pontos_dos_convites({}, agora)[1] == ["Convites nos grupos: parados pelo Telegram até 2026-12-30 (sinal de spam)"]

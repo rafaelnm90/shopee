@@ -560,6 +560,8 @@ async def salvar_chave_do_baixador(message: types.Message, state: FSMContext):
                          "uns 3 minutos, e o resultado chega aqui.")
     await mostrar_painel(message, state)
     resumo = await servico_apify.testar_com_um_video()
+    if resumo.get("baixou"):
+        servico_apify.anotar_a_volta()
     registro_processos.registrar("bot_mestre", PROCESSO_DA_CHAVE, "guardada e testada" if resumo.get("baixou")
                                  else "guardada, sem o vídeo do teste", resumo.get("motivo") or "",
                                  ok=bool(resumo.get("baixou")))

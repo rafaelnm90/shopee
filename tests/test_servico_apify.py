@@ -1,6 +1,6 @@
 """servico_apify e a Chave do Baixador 🔑 (Acessos do Servidor): a chave da Apify que o Rafael manda pelo bot (P452 3)."""
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -69,6 +69,22 @@ def test_a_chave_nova_tira_as_recusas_da_de_antes(conta):
         "apify_recusada_em": "2026-12-22 20:00:00", "apify_aviso_da_chave_em": "2026-12-22 20:00:00"})
     servico_apify.guardar_a_chave(CHAVE)
     assert db.ler_config(servico_apify.CHAVE_CONFERENCIA) == {"situacao": "bloqueado"}
+
+
+def test_a_volta_do_baixador_e_noticia_por_uma_semana(conta):
+    import db
+    agora = datetime(2026, 12, 23, 9, 0)
+    db.salvar_config(servico_apify.CHAVE_CONFERENCIA, {"situacao": "bloqueado"})
+    servico_apify.anotar_a_volta(agora)                     # sem a chave do bot, não há volta
+    assert not servico_apify.voltou_ha_pouco(agora)
+    servico_apify.guardar_a_chave(CHAVE, agora)
+    servico_apify.anotar_a_volta(agora)
+    servico_apify.anotar_a_volta(agora + timedelta(days=5))         # só o 1º vídeo conta
+    assert servico_apify.voltou_ha_pouco(agora + timedelta(days=6, hours=23))
+    assert not servico_apify.voltou_ha_pouco(agora + timedelta(days=7))
+    # Sem o crédito do mês, o Baixador não entrega: a notícia deixaria de ser verdade.
+    db.atualizar_config(servico_apify.CHAVE_CONFERENCIA, lambda e: e.update(apify_sem_credito_em="2026-12-24 09:00:00"))
+    assert not servico_apify.voltou_ha_pouco(agora + timedelta(days=1, hours=1))
 
 
 def test_acha_a_chave_no_meio_do_texto():
@@ -144,6 +160,7 @@ def test_a_chave_boa_e_guardada_testada_e_a_mensagem_apagada(tela, Msg, Est):
     assert "US$ 0,00 usados de US$ 5,00" in msg.saidas[-1]
     assert not any(CHAVE in saida for saida in msg.saidas)
     assert _registro() == ("guardada e testada", "", 1) and tela.chamadas == ["resposta"]
+    assert servico_apify.voltou_ha_pouco()
 
 
 def test_o_video_do_teste_que_nao_vem_diz_o_motivo_e_chama_o_claude(tela, Msg, Est):

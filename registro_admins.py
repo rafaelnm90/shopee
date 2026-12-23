@@ -57,6 +57,19 @@ def inicializar_tabelas():
             "nome TEXT, mudanca TEXT, avisado INTEGER DEFAULT 0)")
 
 
+def conversas_do_rafael():
+    """
+    [(chat_id, nome)] dos canais e grupos em que o Rafael é dono ou administrador, pela última conferência. Usado pelo olho
+    do Claude (olhar_canais) e pelos convites nos grupos dos outros (convites_nos_grupos).
+    """
+    with db.conexao() as conexao:
+        try:
+            linhas = conexao.execute("SELECT DISTINCT chat_id, chat_nome FROM admins_grupos ORDER BY chat_nome").fetchall()
+        except Exception:   # sem a tabela, a conferência dos administradores ainda não rodou
+            return []
+    return [(str(chat_id), nome or str(chat_id)) for chat_id, nome in linhas]
+
+
 # --- Coleta (conta principal, no divulgacao_canal) ---
 
 def _nome_da_pessoa(usuario):

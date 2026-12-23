@@ -46,6 +46,7 @@ import registro_processos
 import rotinas
 import utils
 import videos
+from registro_admins import conversas_do_rafael
 
 logger = logging.getLogger("Olhar_Canais")
 
@@ -182,16 +183,6 @@ def esperar(numero, limite=LIMITE_DA_ESPERA, pausa=3):
 
 
 # --- As conversas ---
-
-def conversas_do_rafael():
-    """[(chat_id, nome)] dos canais e grupos em que ele é dono ou administrador, pela lista do registro_admins."""
-    with db.conexao() as conexao:
-        try:
-            linhas = conexao.execute("SELECT DISTINCT chat_id, chat_nome FROM admins_grupos ORDER BY chat_nome").fetchall()
-        except Exception:   # sem a tabela, a conferência dos administradores ainda não rodou
-            return []
-    return [(str(chat_id), nome or str(chat_id)) for chat_id, nome in linhas]
-
 
 def _id_do_bot():
     """O id do bot do Rafael, que é o começo da chave dele no Telegram; None sem ela."""
@@ -629,8 +620,11 @@ async def vistas(client, _horas, pasta):
 
 
 async def grupos(client, _horas, pasta):
-    """Os grupos dos outros em que a conta já está e quais deixam divulgar (convites_nos_grupos), no grupos.md."""
-    lidos, sem_abrir = await convites_nos_grupos.ler_os_grupos(client, {chat_id for chat_id, _nome in conversas_do_rafael()})
+    """
+    Os grupos dos outros em que a conta já está e quais deixam divulgar, no grupos.md; a leitura fica também na tela
+    Convites nos Grupos do Rafael (convites_nos_grupos.ler_e_guardar).
+    """
+    lidos, sem_abrir = await convites_nos_grupos.ler_e_guardar(client)
     deixam = sum(convites_nos_grupos.situacao(grupo) == convites_nos_grupos.DEIXA for grupo in lidos)
     with open(os.path.join(pasta, "grupos.md"), "w", encoding="utf-8") as arquivo:
         arquivo.write(f"# Os grupos dos outros, os últimos {convites_nos_grupos.DIAS} dias (até {_agora():%d/%m %H:%M}): "

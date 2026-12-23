@@ -29,8 +29,9 @@ import db
 import json
 import links_shopee
 import registro_processos
+import servico_apify
 import videos
-from servico_apify import CHAVE_CONFERENCIA, CRIAR_A_CHAVE, chave_apify
+from servico_apify import CHAVE_CONFERENCIA, CRIAR_A_CHAVE, chave_apify, shopee_video_entrega
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
@@ -920,8 +921,6 @@ async def conferencia_semanal_loop():
 APIFY_ATOR = "natanielsantos~shopee-video-scraper"
 APIFY_EXECUTAR = f"https://api.apify.com/v2/acts/{APIFY_ATOR}/run-sync-get-dataset-items"
 TIMEOUT_APIFY_SEG = 150
-# Depois de uma recusa por falta de crédito, só tenta de novo um dia depois.
-ESPERA_SEM_CREDITO = timedelta(hours=24)
 # O aviso de crédito acabado sai no máximo uma vez a cada 20 dias (uma vez por mês).
 AVISO_SEM_CREDITO_A_CADA = timedelta(days=20)
 AVISO_SEM_CREDITO = ("⚠️ Baixador: o crédito grátis do mês na Apify acabou. Até ele renovar, os vídeos da "
@@ -968,17 +967,6 @@ def _registrar_apify(campo, agora=None):
     db.atualizar_config(CHAVE_CONFERENCIA, alterar)
 
 
-def _apify_parada(agora=None):
-    """Por que a Apify nem é chamada agora ("sem crédito na Apify" ou "a Apify recusou a chave", há menos de um dia); ou None."""
-    estado = db.ler_config(CHAVE_CONFERENCIA, {}) or {}
-    for marca, motivo in (("apify_sem_credito_em", "sem crédito na Apify"),
-                          ("apify_recusada_em", "a Apify recusou a chave")):
-        quando = estado.get(marca)
-        if quando and (agora or datetime.now()) - datetime.strptime(quando, "%Y-%m-%d %H:%M:%S") < ESPERA_SEM_CREDITO:
-            return motivo
-    return None
-
-
 async def _marcar_recusa(marca, marca_do_aviso, texto, a_cada, agora=None):
     """Anota a recusa da Apify (o crédito ou a chave) e avisa o Rafael, no máximo uma vez a cada `a_cada`."""
     agora = agora or datetime.now()
@@ -999,15 +987,6 @@ async def _marcar_recusa(marca, marca_do_aviso, texto, a_cada, agora=None):
             logger.warning(f"⚠️ Aviso da Apify não saiu: {type(e).__name__}")
 
 
-def shopee_video_entrega(agora=None):
-    """
-    O Baixador entrega hoje os vídeos da Shopee Vídeo? Sim sem o bloqueio dela ou, com ele, pela Apify, com a chave e o
-    crédito do mês.
-    """
-    bloqueada = (db.ler_config(CHAVE_CONFERENCIA, {}) or {}).get("situacao") == "bloqueado"
-    return not bloqueada or bool(chave_apify() and not _apify_parada(agora))
-
-
 def _recusa_por_credito(status, corpo):
     """
     A Apify recusou por falta de crédito ou de limite do plano? O "muitos pedidos" (429)
@@ -1026,7 +1005,7 @@ async def baixar_pela_apify(url, pasta, agora=None):
     chave = chave_apify()
     if not chave:
         return None, "sem a chave da Apify"
-    parada = _apify_parada(agora)
+    parada = servico_apify.parada(agora)
     if parada:
         return None, parada
     try:
@@ -1086,6 +1065,7 @@ async def baixar_da_shopee(url, url_pedido, pasta):
     if caminho_apify:
         logger.info("🛒 Vídeo da Shopee Vídeo entregue pelo serviço da Apify.")
         registro_processos.registrar("baixador", "Shopee pela Apify", "baixou", ok=True)
+        servico_apify.anotar_a_volta()
         return caminho_apify, None
     logger.info(f"🛒 A Apify não entregou o vídeo: {motivo}.")
     registro_processos.registrar("baixador", "Shopee pela Apify", "não baixou", motivo, ok=False)

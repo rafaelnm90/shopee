@@ -616,13 +616,13 @@ def test_nenhum_texto_promete_venda_nem_conta_engajamento_que_ninguem_mediu(bm, 
     pedidos.clear()
     respostas[:] = [PROMESSAS_DE_22_12[1]]
     reserva = bm.TEXTOS_SEM_PROMESSA["incentivo"]
-    assert rodar(bm._texto_conferido("x", bm._PROMESSA.search, reserva)) == reserva
-    assert not any(bm._PROMESSA.search(texto) for texto in bm.TEXTOS_SEM_PROMESSA.values())
+    assert rodar(bm._texto_conferido("x", bm.PROMESSA.search, reserva)) == reserva
+    assert not any(bm.PROMESSA.search(texto) for texto in bm.TEXTOS_SEM_PROMESSA.values())
     # O texto certo passa na 1ª vez, também o que fala de vender.
     for texto in ("💪 Vender todo dia começa postando todo dia. Bora?", "Bom dia! ☀️ Hoje é dia de postar com capricho."):
         pedidos.clear()
         respostas[:] = [texto]
-        assert rodar(bm._texto_conferido("x", bm._PROMESSA.search, reserva)) == texto and len(pedidos) == 1
+        assert rodar(bm._texto_conferido("x", bm.PROMESSA.search, reserva)) == texto and len(pedidos) == 1
 
 
 @pytest.mark.parametrize("tipo, no_pedido, no_texto", [
@@ -653,6 +653,35 @@ def test_cada_rotina_diz_a_ia_o_que_nao_prometer(bm, monkeypatch, tipo, no_pedid
     rodar(bm._disparar_mensagem(tipo, forcar=True))
     assert no_pedido in pedidos[0] and len(pedidos) == 2
     assert enviados and no_texto in enviados[0] and "automáticas" not in enviados[0]
+
+
+@pytest.mark.parametrize("voltou, tipo, da_a_noticia", [
+    (True, "promo_publico", True), (True, "promo_publico_viral", True), (True, "promo_viral", False),
+    (False, "promo_publico", False)])
+def test_na_semana_da_volta_do_baixador_o_convite_do_grupo_da_a_noticia(bm, monkeypatch, voltou, tipo, da_a_noticia):
+    # P452 3: quem saiu quando a Shopee bloqueou o Baixador só volta se souber que ele voltou.
+    from conftest import rodar
+    pedidos, enviados = [], []
+
+    async def ia(pedido):
+        pedidos.append(pedido)
+        return "📥 O robô do grupo voltou a baixar os vídeos da Shopee Vídeo!"
+
+    async def enviar(chat, texto, **_k):
+        enviados.append(texto)
+        return type("M", (), {"message_id": len(enviados)})()
+
+    async def sem_esperar(_segundos):
+        return None
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(bm.bot, "send_message", enviar, raising=False)
+    monkeypatch.setattr(bm.bot, "send_photo", lambda *_a, **_k: enviar(None, "foto"), raising=False)
+    monkeypatch.setattr(bm.asyncio, "sleep", sem_esperar)
+    monkeypatch.setattr(bm.random, "random", lambda: 0.99)          # fora do sorteio do modo prova
+    monkeypatch.setattr(bm.servico_apify, "voltou_ha_pouco", lambda: voltou)
+    rodar(bm._disparar_mensagem(tipo, forcar=True))
+    assert (bm.NOTICIA_DO_BAIXADOR in pedidos[0]) is da_a_noticia
+    assert any("voltou a baixar" in texto for texto in enviados)
 
 
 def test_os_convites_de_hoje_passam_sem_pedido_a_mais(bm, monkeypatch):
