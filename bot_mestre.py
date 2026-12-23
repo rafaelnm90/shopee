@@ -17844,7 +17844,8 @@ async def reenviar_painel_busca():
             try: await bot.delete_message(chat_id=BUSCA_GRUPO_ID, message_id=int(antiga))
             except Exception: pass
 
-        db.salvar_config("painel_busca_msg", {"id": msg.message_id, "versao": versao_do_painel_busca()})
+        db.salvar_config("painel_busca_msg", {"id": msg.message_id, "versao": versao_do_painel_busca(),
+                                              "em": datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M:%S")})
 
         try:
             await bot.pin_chat_message(chat_id=BUSCA_GRUPO_ID, message_id=msg.message_id,
@@ -17854,6 +17855,25 @@ async def reenviar_painel_busca():
 
         logger.info(f"📌 [Painel Busca] Painel recriado no fim do tópico (ID {msg.message_id}).")
         return True
+
+
+async def renovar_painel_busca_velho(agora=None):
+    """
+    Ao ligar e de hora em hora: recria o painel do buscador que já fez IDADE_RENOVAR_PAINEL. O Telegram apaga cada mensagem
+    da Central de Achadinhos com 4 dias (o Autoexcluir do grupo), e só uma busca nova trazia o painel de volta: sem buscas,
+    o tópico ficava vazio. Com 24 h, o anterior ainda pode ser apagado pelo bot. DECISOES.md, Buscador de produtos.
+    """
+    registro = db.ler_config("painel_busca_msg", {})
+    if not registro.get("id"):
+        return
+    try:
+        criado = datetime.strptime(registro.get("em") or "", "%Y-%m-%d %H:%M:%S").replace(tzinfo=fuso_horario)
+    except ValueError:
+        criado = None      # painel de antes da renovação: idade desconhecida, renova já
+    if criado and (agora or datetime.now(fuso_horario)) - criado < IDADE_RENOVAR_PAINEL:
+        return
+    renovado = await reenviar_painel_busca()
+    registro_processos.registrar("bot_mestre", "painel do buscador", "renovado" if renovado else "não saiu", ok=bool(renovado))
 
 
 def versao_do_painel_busca():
@@ -19443,6 +19463,10 @@ async def main():
     scheduler.add_job(renovar_botao_ofertas_velho, 'cron', minute=37, timezone=FUSO_STR, id='renovar_painel_ofertas',
                       replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
 
+    # O painel do Buscador, na Central de Achadinhos: renovado com 24 h, antes de o Autoexcluir do grupo o apagar.
+    scheduler.add_job(renovar_painel_busca_velho, 'cron', minute=43, timezone=FUSO_STR, id='renovar_painel_busca',
+                      replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
+
     # Backup diário do banco, sessões e .env (e um já, se o último estiver velho)
     scheduler.add_job(backup_diario, 'cron', hour=3, minute=40, timezone=FUSO_STR,
                       id='backup_diario', replace_existing=True)
@@ -19567,6 +19591,7 @@ async def main():
     await limpar_paineis_orfaos()
     await reenviar_botao_ofertas()
     await atualizar_texto_do_painel_busca()
+    await renovar_painel_busca_velho()
 
     await dp.start_polling(bot)
     # O polling só acaba quando o systemd para o bot: sai sem esperar as threads (sair_sem_esperar_as_threads).
