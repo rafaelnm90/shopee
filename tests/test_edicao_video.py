@@ -5015,11 +5015,20 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
 
     async def texto(prompt, imagens=None):
         pedidos.append(prompt)
+        # Os quadros do vídeo vão junto, na ordem: sem eles, a IA inventava o que não se vê ("não pinica").
+        assert not respostas or imagens == [(b"quadro 1", "image/jpeg"), (b"quadro 2", "image/jpeg")]
         return respostas.pop(0) if respostas else None
+
+    def quadros(arquivo, pasta, quantos=4, largura=360):
+        for numero in (2, 1):
+            with open(os.path.join(pasta, f"quadro_{numero}.jpg"), "wb") as saida:
+                saida.write(f"quadro {numero}".encode())
+        return 2
 
     monkeypatch.setattr(api_gemini, "analisar_video_gemini", analisar)
     monkeypatch.setattr(api_gemini, "gerar_texto_gemini", texto)
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda arquivo, timeout=30: 10.0)
+    monkeypatch.setattr(edicao_video.videos, "quadros", quadros)
 
     def frase(formula, *opcoes):
         pedidos.clear()
@@ -5113,7 +5122,7 @@ def test_as_amostras_dos_textos_mostram_cada_opcao_e_o_porque(monkeypatch, tmp_p
         return {"mostra": "enrola o bebê", "nome": "Manta", "gancho": "Uma manta muito macia para o bebê dormir"}
 
     monkeypatch.setattr(edicao_video, "_resposta_da_ia", responder)
-    monkeypatch.setattr(edicao_video, "opcoes_da_frase_do_comeco", lambda nome, dados, formula: (
+    monkeypatch.setattr(edicao_video, "opcoes_da_frase_do_comeco", lambda nome, dados, formula, video: (
         ["POV: você dorme a noite toda"] if formula else ["A manta ideal"]))
     monkeypatch.setattr(edicao_video, "AMOSTRAS_DOS_TEXTOS", 3)
     assert edicao_video.fazer_as_amostras_dos_textos() == 0

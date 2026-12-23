@@ -3103,10 +3103,14 @@ def _sem_promocao_nos_textos(textos, cupom=""):
 # A frase do começo é a que faz a pessoa parar de rolar o feed (P343 2). Pedida junto com os outros campos do vídeo, ela
 # saía fraca: nas amostras de 23/12, "Achei na Shopee o chinelo perfeito" e "Achei na Shopee a serra mármore", que
 # servem para qualquer produto ou só dizem o nome dele. Por isso, a IA que vê o vídeo diz os fatos ("mostra" e "dor",
-# _FATOS_NO_PROMPT), e a frase ganha uma pergunta só dela, sem o vídeo, com OPCOES_DA_FRASE opções, da melhor para a pior;
-# o servidor confere cada uma (por_que_a_frase_do_comeco_nao_serve) e fica com a primeira que serve. Sem nenhuma, vale a
-# da 1ª resposta. Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
-OPCOES_DA_FRASE = 6
+# _FATOS_NO_PROMPT), e a frase ganha uma pergunta só dela, com QUADROS_DA_FRASE quadros do vídeo (sem eles, ela inventava
+# o que não se vê: "não pinica", "não rasga") e OPCOES_DA_FRASE opções, da melhor para a pior; o servidor confere cada uma
+# (por_que_a_frase_do_comeco_nao_serve) e fica com a primeira que serve. Sem nenhuma, vale a da 1ª resposta. O tamanho
+# pedido é menor que o que cabe (TAMANHO_PEDIDO), porque a IA conta as letras por baixo: pedindo as 36, 14 das 36 opções
+# passavam. Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
+OPCOES_DA_FRASE = 8
+QUADROS_DA_FRASE = 5
+TAMANHO_PEDIDO = 30
 MAXIMO_DO_FATO = 300
 PROCESSO_DA_MELHOR_FRASE = "edição do vídeo: frase do começo escolhida"
 UMA_DAS_OPCOES, A_DA_PRIMEIRA_RESPOSTA = "uma das opções", "a da 1ª resposta"
@@ -3125,27 +3129,42 @@ PROMPT_DA_FRASE_DO_COMECO = (
     "O produto: {nome}\n"
     "O que o vídeo mostra: {mostra}\n"
     "O incômodo de quem procura este produto: {dor}\n"
+    "Vão junto alguns quadros do vídeo, na ordem.\n"
     "Escreva {quantas} frases diferentes entre si, {jeito}. Cada frase:\n"
     "- fala do que a pessoa ganha ou do incômodo que acaba, com as palavras que ela usaria com uma amiga;\n"
     "- só serve para este produto: nada de \"perfeito\", \"ideal\", \"incrível\", \"de verdade\", nem só o nome dele;\n"
     "- usa a palavra que todo mundo conhece, e não o nome técnico;\n"
-    "- só diz o que o vídeo mostra, sem prometer resultado;\n"
+    "- só diz o que dá para ver nos quadros: nada do que não se vê, como \"não machuca\", \"não rasga\", \"não esquenta\" ou "
+    "\"dura mais\";\n"
     "- se fala em voz alta sem travar;\n"
-    "- tem no máximo {maximo} caracteres, contando os espaços: conte cada uma antes de responder;\n"
+    "- é curta: de 3 a 6 palavras e no máximo {maximo} caracteres, contando os espaços;\n"
     "- não tem marca, preço, desconto, promoção, pressa (\"antes que acabe\"), emoji nem hashtag.\n"
     "Responda só com o JSON, da melhor para a pior: {{\"frases\": [\"...\", \"...\"]}}")
 _FRASES_DE_HOJE = ("de curiosidade ou de emoção (ex., para um mop: \"Nunca mais torci o pano na mão\"; para uma forma de "
                    "gelo: \"Olha como o gelo sai fácil\")")
 _FRASES_NA_FORMULA = (
     "cada uma começando exatamente por \"Achei na Shopee\" e o que ele faz, como um achado (ex., para um varal: \"Achei "
-    "na Shopee o varal que some\"), ou por \"POV: você\" e a pessoa com o incômodo resolvido (ex., para um mop: \"POV: "
-    "você não torce mais pano\")")
+    "na Shopee o varal que some\"), ou exatamente por \"POV: você\" e a pessoa com o incômodo resolvido (ex., para um "
+    "mop: \"POV: você não torce mais pano\")")
 
 
-def opcoes_da_frase_do_comeco(nome, dados, formula=False):
+def _quadros_para_a_ia(video, quantos=QUADROS_DA_FRASE):
+    """Alguns quadros do vídeo, na ordem, como a IA os recebe junto de um pedido de texto ([(bytes, tipo)]); [] sem ele."""
+    if not video:
+        return []
+    with tempfile.TemporaryDirectory() as pasta:
+        videos.quadros(video, pasta, quantos=quantos, largura=320)
+        imagens = []
+        for nome in sorted(os.listdir(pasta)):
+            with open(os.path.join(pasta, nome), "rb") as quadro:
+                imagens.append((quadro.read(), "image/jpeg"))
+    return imagens
+
+
+def opcoes_da_frase_do_comeco(nome, dados, formula=False, video=None):
     """
-    As opções da frase do começo que a IA escreve pelos fatos do vídeo (dados, a 1ª resposta dela: "mostra" e "dor"), da
-    melhor para a pior; [] sem os fatos ou sem a resposta. formula: na vez da fórmula da P390 1.
+    As opções da frase do começo que a IA escreve pelos fatos do vídeo (dados, a 1ª resposta dela: "mostra" e "dor") e
+    pelos quadros dele, da melhor para a pior; [] sem os fatos ou sem a resposta. formula: na vez da fórmula da P390 1.
     """
     import asyncio
     import json
@@ -3156,10 +3175,10 @@ def opcoes_da_frase_do_comeco(nome, dados, formula=False):
     if not mostra:
         return []
     pedido = PROMPT_DA_FRASE_DO_COMECO.format(
-        nome=nome, mostra=mostra, dor=dor or "(não se sabe)", quantas=OPCOES_DA_FRASE, maximo=MAXIMO_DO_GANCHO,
+        nome=nome, mostra=mostra, dor=dor or "(não se sabe)", quantas=OPCOES_DA_FRASE, maximo=TAMANHO_PEDIDO,
         jeito=_FRASES_NA_FORMULA if formula else _FRASES_DE_HOJE)
     try:
-        resposta = asyncio.run(api_gemini.gerar_texto_gemini(pedido))
+        resposta = asyncio.run(api_gemini.gerar_texto_gemini(pedido, imagens=_quadros_para_a_ia(video)))
         frases = json.loads(re.search(r"\{.*\}", resposta or "", re.S).group(0))["frases"]
         return [frase.strip() for frase in frases if isinstance(frase, str) and frase.strip()][:2 * OPCOES_DA_FRASE]
     except Exception:
@@ -3191,12 +3210,12 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=()):
     return ""
 
 
-def _com_a_melhor_frase(textos, dados, nome, formula=False, marcas=()):
+def _com_a_melhor_frase(textos, dados, nome, formula=False, marcas=(), video=None):
     """
     Troca a frase do começo de textos pela primeira opção que serve, das que a IA escreveu numa pergunta só dela; sem
     nenhuma, fica a da 1ª resposta. O registro diz só qual opção foi ou os porquês fixos. Muda textos e o devolve.
     """
-    opcoes = opcoes_da_frase_do_comeco(textos.get("nome") or nome, dados, formula)
+    opcoes = opcoes_da_frase_do_comeco(textos.get("nome") or nome, dados, formula, video)
     porques = []
     for numero, opcao in enumerate(opcoes, 1):
         porque = por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {textos.get('nome', '')}", formula, marcas)
@@ -3496,7 +3515,7 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         if olhado != MINIATURA_A_DIREITA:
             textos["lado_olhado"] = olhado
         marcas = marcas_do_produto(dados.get("marcas"))
-        textos = _com_a_melhor_frase(textos, dados, nome, bool(formula), marcas)
+        textos = _com_a_melhor_frase(textos, dados, nome, bool(formula), marcas, video)
         textos = _sem_marca_nos_textos(_com_a_frase_da_capa(str(dados.get("capa") or ""), textos, marcas), marcas)
         textos = _sem_promocao_nos_textos(textos, cupom)
         # Sem a miniatura, o canto dela não precisa da 2ª pergunta.
@@ -5582,7 +5601,7 @@ def fazer_as_amostras_dos_textos():
         nome, duracao, formula = produto[0], videos.duracao(arquivo), len(feitas) % 2 == 0
         dados = _resposta_da_ia(arquivo, prompt_dos_textos(nome, momentos=momentos_dos_textos(duracao), formula=formula))
         generico, comeco = str(dados.get("nome") or ""), time.monotonic()
-        opcoes = opcoes_da_frase_do_comeco(generico or nome, dados, formula)
+        opcoes = opcoes_da_frase_do_comeco(generico or nome, dados, formula, arquivo)
         marcas = marcas_do_produto(dados.get("marcas"))
         feitas.append({
             "produto": nome, "formula": formula, "segundos": round(time.monotonic() - comeco, 1),
