@@ -2204,6 +2204,8 @@ def test_a_ia_so_confirma_a_mesma_cor_da_foto(monkeypatch):
     for prompt in (ps.PROMPT_PRODUTO_COM_FOTO, ps.PROMPT_ITEM_DA_LISTA):
         assert "da mesma cor" in prompt and "outra cor" in prompt
     assert "podem ser outra variação" not in ps.PROMPT_PRODUTO_COM_FOTO
+    # A IA que faz vídeos troca a peça que muda o uso (a serra mármore de 23/12, com o disco de madeira).
+    assert "outra peça que muda o que ele faz" in ps.PROMPT_PRODUTO_COM_FOTO
 
 
 def test_anuncio_de_varias_cores_vale_pela_cor_do_video_em_todas_as_conferencias(monkeypatch):
