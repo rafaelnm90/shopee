@@ -118,6 +118,8 @@ def test_antes_da_hora_ou_com_o_dia_cheio_nada_entra(hora, na_fila):
 
 def test_desligado_nada_e_lido_nem_capturado(monkeypatch):
     # O PR que traz o módulo sobe com ele desligado: ligar é uma mudança à parte, depois da conferência dos canais.
+    # O Rafael ligou em 23/12/2026 ("P456 1"); o LIGADO em False continua sendo o jeito de parar tudo.
+    assert ca.LIGADO
     monkeypatch.setattr(ca, "LIGADO", False)
     _na_fila(0)
     ca._guardar(canais=[{"endereco": "a"}])
