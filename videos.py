@@ -761,6 +761,23 @@ def volume_do_som(caminho, timeout=120):
     return medido if medido is not None and math.isfinite(medido) else None
 
 
+# A marca que a ferramenta de IA grava dentro do vídeo que ela faz: a credencial C2PA, com o tipo da origem (Veo, Flow, Gemini,
+# Sora), e o rótulo AIGC das ferramentas da China. Ela não erra, mas some quando o vídeo passa por um editor ou é mandado pelo
+# celular: em 23/12/2026, 4 dos 122 vídeos da fila a tinham, e num deles a IA que olha a imagem disse "filmado, com certeza".
+CREDENCIAL_DE_IA = (b"c2pa", b"rainedAlgorithmicMedia")
+ROTULO_AIGC = (b"AIGC", b"ContentProducer")
+
+
+def marca_de_ia(caminho):
+    """O arquivo do vídeo traz a marca da ferramenta de IA que o fez? Sem o arquivo, não."""
+    try:
+        with open(caminho, "rb") as arquivo:
+            dados = arquivo.read()
+    except OSError:
+        return False
+    return any(all(parte in dados for parte in marca) for marca in (CREDENCIAL_DE_IA, ROTULO_AIGC))
+
+
 # Abaixo disto do começo ao fim, o vídeo é mudo: o silêncio digital fica em -100 e o chiado
 # mais baixo de uma gravação, perto de -60; fala e música passam de -40.
 VOLUME_DO_MUDO = -60.0

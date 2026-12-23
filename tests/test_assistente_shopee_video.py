@@ -1035,6 +1035,33 @@ def test_o_logo_por_cima_do_video_so_e_contado_uma_vez_por_video(monkeypatch):
         assert asv.ler_resposta('{"titulo": "Copo", %s}' % resposta)["logo"] == logo
 
 
+@pytest.mark.parametrize("no_arquivo, da_ia, feito, registro", [
+    (b"..jumb c2pa claim_generator_info digitalSourceType/trainedAlgorithmicMedia..", "false", True, "pela marca no arquivo"),
+    (b"..AIGC..{'Label':'1','ContentProducer':'x'}..", "true", True, "pela marca no arquivo"),
+    (b"..c2pa digitalSourceType/digitalCapture..", "false", False, "sem sinal"),           # a câmera também assina o arquivo
+    (b"..nada..", "true", True, "pelo que a IA viu")])
+def test_a_marca_de_ia_no_arquivo_vale_mais_que_o_que_a_ia_viu(monkeypatch, tmp_path, no_arquivo, da_ia, feito, registro):
+    # 23/12/2026: 4 dos 122 vídeos da fila traziam a marca, e a IA que olha a imagem deu como filmado um deles.
+    video = tmp_path / "v.mp4"
+    video.write_bytes(no_arquivo)
+
+    async def ia(_arquivo, _pedido, imagens=None):
+        return '{"titulo": "%s", "comentario": "Amei", "feito_por_ia": %s}' % ("Copo #copo " * 12, da_ia)
+    monkeypatch.setattr(asv.api_gemini, "analisar_video_gemini", ia)
+    textos = rodar(asv.textos_do_video(str(video), "Copo"))
+    assert textos["feito_por_ia"] is feito and bool(textos["sinal_ia"]) == (registro == "pela marca no arquivo")
+    assert consultar("SELECT COUNT(*), MAX(resultado), MAX(ok) FROM registro_processos WHERE processo = ?",
+                     asv.PROCESSO_DO_FEITO_POR_IA) == (1, registro, None)
+    import checkup
+    assert checkup.classificado("shopee_video", asv.PROCESSO_DO_FEITO_POR_IA)
+
+
+def test_sem_os_textos_ou_sem_o_arquivo_a_marca_de_ia_nao_atrapalha():
+    assert asv.com_a_marca_de_ia(None, "nao_existe.mp4") is None
+    textos = {"feito_por_ia": False, "sinal_ia": ""}
+    assert asv.com_a_marca_de_ia(textos, "nao_existe.mp4") == {"feito_por_ia": False, "sinal_ia": ""}
+
+
 def test_nenhum_editado_avisa_sem_mandar_nada(monkeypatch):
     conteudos, ias = [], []
     bot = _com_edicao(monkeypatch, conteudos, ias)
