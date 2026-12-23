@@ -105,6 +105,7 @@ import espera_do_claude
 import flow_shopee_video as flow
 import interacoes_shopee_video as interacoes
 import narracao_shopee_video as narracao
+import pack_de_videos
 import pedidos_do_canal
 import postador_shopee_video as ps
 import precos_vistos
@@ -11501,8 +11502,12 @@ def levar_ao_canal(rascunho, link_post):
     dos produtos: o robô deixa o pedido (pedidos_do_canal), e o bot_mestre põe na fila no
     padrão do canal. Sem o link do post, não vai, e o aviso diz (P63). Nada aqui desfaz
     nem segura o post. Decisões do Rafael (28/10, P62 a P64): DECISOES.md, Shopee Vídeo.
+    O vídeo do pack comprado não vai ao canal (pack_de_videos.so_do_rafael).
     """
     try:
+        if pack_de_videos.so_do_rafael(rascunho.get("id_video")):
+            registro_processos.registrar(REGISTRO, PROCESSO_DO_CANAL, "de fora - vídeo do pack")
+            return
         if not link_post:
             # Falha do robô (o caminho do Copiar link): o checkup cobra a que se repete.
             registro_processos.registrar(REGISTRO, PROCESSO_DO_CANAL, "de fora - sem o link do post", ok=False)

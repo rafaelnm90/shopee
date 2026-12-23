@@ -721,9 +721,9 @@ def test_a_escolha_que_demora_nao_segura_o_video(monkeypatch):
     _ofertas_da_fila(monkeypatch, {"novo": oferta, "velho": dict(oferta, item="2", preco=300.0)})
     certa = asv._ordenar_pelo_valor
 
-    async def lenta(fonte, agora):
+    async def lenta(*pedido):
         await asv.asyncio.sleep(5)
-        return await certa(fonte, agora)
+        return await certa(*pedido)
 
     monkeypatch.setattr(asv, "_ordenar_pelo_valor", lenta)
     monkeypatch.setattr(asv, "ESPERA_DA_ESCOLHA", 0.01)

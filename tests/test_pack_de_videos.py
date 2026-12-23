@@ -210,6 +210,7 @@ def test_o_video_do_pack_entra_na_escolha_da_shopee_video_uma_vez_so(monkeypatch
 
 def test_o_dia_do_viral_se_completa_com_um_de_cada_assunto_do_pack_e_dos_canais_abertos(monkeypatch):
     noite = AGORA.replace(hour=21, minute=10)
+    monkeypatch.setattr(pack, "PODE_REPASSAR", True)
     monkeypatch.setattr(ca, "META_DO_DIA", 5)
     monkeypatch.setattr(ca.random, "shuffle", lambda lista: None)
     db.salvar_config("fila_clonagem", {"fila": [{"id": "1", "data_captura": "2026-12-23 10:00:00"}]})
@@ -240,6 +241,7 @@ def test_o_dia_do_viral_se_completa_com_um_de_cada_assunto_do_pack_e_dos_canais_
 
 def test_sem_os_canais_abertos_o_dia_se_completa_so_com_o_pack(monkeypatch):
     noite = AGORA.replace(hour=21, minute=10)
+    monkeypatch.setattr(pack, "PODE_REPASSAR", True)
     monkeypatch.setattr(ca, "LIGADO", False)
     monkeypatch.setattr(ca, "META_DO_DIA", 1)
     db.salvar_config("fila_clonagem", {"fila": []})
@@ -255,6 +257,42 @@ def test_sem_os_canais_abertos_o_dia_se_completa_so_com_o_pack(monkeypatch):
     monkeypatch.setattr(ca, "procurar", nunca)
     rodar(ca.tarefa(None, nunca, noite, do_pack))
     assert ca.ler()["dias"]["2026-12-23"]["entraram"] == 1
+
+
+def test_sem_a_autorizacao_da_dona_o_video_do_pack_so_vai_ao_rafael(monkeypatch):
+    # O grupo diz que os vídeos são autorais da dona, com o uso autorizado para os alunos (lido em 23/12/2026): o Rafael pode
+    # postar; o Viral, o grupo dos amigos e o Canal Afiliados levam o vídeo a outras pessoas.
+    import assistente_shopee_video as assistente
+    import pedidos_do_canal
+    import robo_shopee_video as robo
+    noite = AGORA.replace(hour=21, minute=10)
+    os.makedirs("temp", exist_ok=True)
+    with open("temp/temp_clone_clone_1_1.mp4", "wb") as arquivo:
+        arquivo.write(b"do viral")
+    db.salvar_config("fila_clonagem", {"fila": [{"id": "clone_1_1", "caminho_video": "temp/temp_clone_clone_1_1.mp4",
+                                                 "link_original": "https://s.shopee.com.br/x", "data_captura": "2026-12-23 09:00:00"}]})
+    _guardado("pack_2_2")
+    pedidos = []
+    monkeypatch.setattr(pedidos_do_canal, "pedir", lambda *a, **k: pedidos.append(a))
+    monkeypatch.setattr(robo, "produtos_para_o_canal", lambda _r: [("Copo", "https://s.shopee.com.br/x")])
+    monkeypatch.setattr(robo, "numeros_dos_produtos", lambda _links: [])
+    monkeypatch.setattr(robo, "preco_para_o_canal", lambda _link: None)
+    rascunho = {"id": 1, "id_video": "viral:pack_2_2", "arquivo": "a.mp4", "produtos": ["Copo"]}
+
+    async def do_pack(_video):
+        return True
+    for autorizado, do_amigo, entraram in ((False, "viral:clone_1_1", 0), (True, "viral:pack_2_2", 1)):
+        monkeypatch.setattr(pack, "PODE_REPASSAR", autorizado)
+        assert assistente.proximo_video("viral")["id"] == "viral:pack_2_2"
+        assert assistente.proximo_video("viral", para_outro=True)["id"] == do_amigo
+        assert rodar(ca.completar(None, None, noite, do_pack)) == entraram
+        robo.levar_ao_canal(rascunho, "https://br.shp.ee/post")
+        assert len(pedidos) == entraram
+        robo.levar_ao_canal(dict(rascunho, id_video="viral:clone_1_1"), "https://br.shp.ee/post")
+        assert len(pedidos.copy()) == entraram + 1
+        pedidos.clear()
+        pack._guardar(lido_em="2026-12-23 14:00:00")
+        assert ("completam o dia do Viral" in pack.linha_do_painel()) is autorizado
 
 
 def test_o_video_do_pack_vai_a_fila_do_viral_como_uma_captura(bm):
