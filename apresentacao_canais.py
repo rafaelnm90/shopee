@@ -1,16 +1,20 @@
 """
-A apresentação dos canais do Rafael: o nome, que a busca do Telegram usa para mostrar o canal a quem procura, a descrição
-que a pessoa lê antes de entrar, com o que ela ganha ali, como usar e os outros dois lugares dele, e a mensagem fixada no alto
-do canal, "Comece por aqui", para quem acabou de entrar. O Telegram já mostra o link do próprio canal ao lado, e ele não entra
-no texto.
+A apresentação dos canais do Rafael: o nome, que a busca do Telegram usa para mostrar o canal a quem procura, a foto, que
+aparece ao lado dele, a descrição que a pessoa lê antes de entrar, com o que ela ganha ali, como usar e os outros dois lugares
+dele, e a mensagem fixada no alto do canal, "Comece por aqui", para quem acabou de entrar. O Telegram já mostra o link do
+próprio canal ao lado, e ele não entra no texto.
 
-Quem põe é o bot_mestre: o nome e a descrição ao ligar (por_a_apresentacao_dos_canais), uma vez por texto, e a mensagem
-fixada ao ligar e uma vez por dia (por_o_comeco_dos_canais). O de antes fica guardado no banco (chave apresentacao_canais), e
-o que o Rafael mudou, tirou ou fixou à mão fica como ele deixou. O nome e a descrição vão sem o nome da Shopee, que os termos
-do programa de afiliados não deixam na mídia do afiliado (item 2.3 a); os endereços são os de sempre. Os nomes são a escolha do
-Rafael na P454, e as descrições e a mensagem fixada, decisões do Claude pela P449 1: DECISOES.md, Canal principal.
+Quem põe é o bot_mestre: o nome, a descrição e a foto ao ligar (por_a_apresentacao_dos_canais), uma vez por texto e por
+arquivo, e a mensagem fixada ao ligar e uma vez por dia (por_o_comeco_dos_canais). O de antes fica guardado no banco (chaves
+apresentacao_canais e, as fotos, fotos_dos_canais), e o que o Rafael mudou, tirou ou fixou à mão fica como ele deixou. O nome,
+a foto e a descrição vão sem o nome e o logotipo da Shopee, que os termos do programa de afiliados não deixam na mídia do
+afiliado (item 2.3 a); os endereços são os de sempre. Os nomes são a escolha do Rafael na P454, e as fotos, as descrições e a
+mensagem fixada, decisões do Claude pela P449 1: DECISOES.md, Canal principal.
 """
+import base64
+import hashlib
 import logging
+import os
 from datetime import datetime, timedelta
 
 import db
@@ -54,6 +58,14 @@ NOMES = {
     "canal": "Vídeos Prontos para Afiliados | Acervo",
     "viral": "Vídeos Virais para Afiliados | Acervo Viral",
 }
+
+# A foto sai ao lado do nome na busca e na prévia de cada convite. As que estavam lá até 23/12/2026 traziam o nome antigo do
+# canal e o logotipo da Shopee, em letras que não se liam no tamanho da busca. O desenho é nosso
+# (.claude/scripts/gerar_fotos_dos_canais.js). Com ANTES no lugar do arquivo, volta a foto que estava lá.
+PASTA_DAS_FOTOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia")
+FOTOS = {"canal": "foto_do_canal.jpg", "viral": "foto_do_viral.jpg"}
+CHAVE_DAS_FOTOS = "fotos_dos_canais"
+ANTES = "antes"
 
 POSTA, MUDADA_A_MAO, RECUSADA = "posta", "mudada à mão, ficou como estava", "o Telegram recusou"
 
@@ -139,6 +151,57 @@ def _guardar(item, novo):
     def mudar(dados):
         dados[item] = novo
     db.atualizar_config(CHAVE, mudar)
+
+
+def _foto_para(lugar):
+    """Os bytes da foto que o lugar deve ter: a do arquivo de FOTOS ou, com ANTES, a que estava lá; None sem ela."""
+    if FOTOS[lugar] == ANTES:
+        antes = (db.ler_config(CHAVE_DAS_FOTOS, {}) or {}).get(lugar)
+        return base64.b64decode(antes) if antes else None
+    with open(os.path.join(PASTA_DAS_FOTOS, FOTOS[lugar]), "rb") as arquivo:
+        return arquivo.read()
+
+
+async def por_as_fotos(bot, lugares, agora=None):
+    """
+    Põe em cada canal ({nome do lugar: chat_id}) a foto de FOTOS, uma vez por arquivo, e devolve {lugar: estado}. A que estava
+    lá antes da 1ª nossa fica guardada no banco. A que o Rafael trocou à mão por cima da nossa não é trocada; o que o Telegram
+    recusou tenta de novo da próxima vez que o bot ligar.
+    """
+    from aiogram.types import BufferedInputFile
+    agora, estados = agora or datetime.now(fuso_horario), {}
+    for lugar in FOTOS:
+        chat, item = lugares.get(lugar), f"{lugar}:foto"
+        guardado = (db.ler_config(CHAVE, {}) or {}).get(item) or {}
+        foto = _foto_para(lugar) if chat else None
+        marca = hashlib.sha256(foto).hexdigest()[:16] if foto else None
+        if not foto or guardado.get("marca") == marca:
+            continue
+        minha = guardado.get("minha")
+        try:
+            no_ar = getattr(await bot.get_chat(chat), "photo", None)
+            if minha and getattr(no_ar, "big_file_unique_id", None) != minha:
+                estado = MUDADA_A_MAO
+            else:
+                if no_ar and not minha and lugar not in (db.ler_config(CHAVE_DAS_FOTOS, {}) or {}):
+                    antes = base64.b64encode((await bot.download(no_ar.big_file_id)).read()).decode()
+
+                    def guardar_a_de_antes(dados, lugar=lugar, antes=antes):
+                        dados.setdefault(lugar, antes)
+                    db.atualizar_config(CHAVE_DAS_FOTOS, guardar_a_de_antes)
+                await bot.set_chat_photo(chat, BufferedInputFile(foto, filename="foto.jpg"))
+                minha = getattr(getattr(await bot.get_chat(chat), "photo", None), "big_file_unique_id", None)
+                estado = POSTA
+        except Exception as e:
+            logger.error(f"❌ [Apresentação] A foto nova de {item} não entrou: {type(e).__name__}")
+            estados[lugar] = RECUSADA
+            registro_processos.registrar("bot_mestre", PROCESSO, RECUSADA, item, ok=False)
+            continue
+        _guardar(item, {"marca": marca, "minha": minha, "em": agora.strftime("%Y-%m-%d %H:%M"), "estado": estado})
+        estados[lugar] = estado
+        registro_processos.registrar("bot_mestre", PROCESSO, estado, item, ok=estado == POSTA or None)
+        logger.info(f"🖼️ [Apresentação] {item}: {estado}.")
+    return estados
 
 
 async def _por_no_alto(bot, chat, texto, teclado, antiga=None):

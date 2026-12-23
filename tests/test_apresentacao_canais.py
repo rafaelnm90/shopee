@@ -1,5 +1,8 @@
 """A apresentação dos canais (o nome e a descrição que a pessoa lê antes de entrar): entra uma vez, e o que o Rafael muda à
 mão fica."""
+import base64
+import io
+import os
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -106,8 +109,80 @@ def test_o_bot_poe_nos_tres_lugares_ao_ligar(bm, monkeypatch, grupo, esperado):
     async def aplicar(bot, lugares):
         pedidos.append(lugares)
     monkeypatch.setattr(ap, "aplicar", aplicar)
+    monkeypatch.setattr(ap, "por_as_fotos", aplicar)
     rodar(bm.por_a_apresentacao_dos_canais())
-    assert pedidos == [{"canal": bm.GRUPO_ID, "viral": bm.GRUPO_VIRAL_ID, "central": bm.BUSCA_GRUPO_ID, "publico": esperado}]
+    assert pedidos == [{"canal": bm.GRUPO_ID, "viral": bm.GRUPO_VIRAL_ID, "central": bm.BUSCA_GRUPO_ID, "publico": esperado},
+                       {"canal": bm.GRUPO_ID, "viral": bm.GRUPO_VIRAL_ID}]
+
+
+class _ComFotos:
+    """O bot com a foto de cada canal; cada foto nova ganha um id novo, como no Telegram."""
+
+    def __init__(self, recusa=False):
+        self.fotos, self.recusa, self.postas = {LUGARES["canal"]: b"dele 1", LUGARES["viral"]: b"dele 2"}, recusa, 0
+
+    async def get_chat(self, chat):
+        foto = self.fotos.get(chat)
+        return SimpleNamespace(photo=foto and SimpleNamespace(big_file_id=foto, big_file_unique_id=f"id de {foto!r}"))
+
+    async def download(self, ident):
+        return io.BytesIO(ident)
+
+    async def set_chat_photo(self, chat, foto):
+        if self.recusa:
+            raise RuntimeError("not enough rights")
+        self.fotos[chat], self.postas = foto.data, self.postas + 1
+
+
+def _da_pasta(lugar):
+    with open(os.path.join(ap.PASTA_DAS_FOTOS, ap.FOTOS[lugar]), "rb") as arquivo:
+        return arquivo.read()
+
+
+@pytest.mark.parametrize("lugar", sorted(ap.FOTOS))
+def test_a_foto_do_canal_e_quadrada_e_serve_ao_telegram(lugar):
+    from PIL import Image
+    foto = Image.open(os.path.join(ap.PASTA_DAS_FOTOS, ap.FOTOS[lugar]))
+    assert foto.format == "JPEG" and foto.width == foto.height >= 640
+
+
+def test_a_foto_nova_entra_uma_vez_guarda_a_de_antes_e_respeita_a_do_rafael(monkeypatch, tmp_path):
+    bot = _ComFotos()
+    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {"canal": ap.POSTA, "viral": ap.POSTA}
+    assert bot.fotos == {LUGARES[lugar]: _da_pasta(lugar) for lugar in ("canal", "viral")}
+    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {} and bot.postas == 2       # o próximo restart não mexe
+    # Uma foto nossa nova não tira a que o Rafael pôs por cima, e a de antes guardada continua a dele.
+    bot.fotos[LUGARES["viral"]] = b"a que o Rafael trocou"
+    for lugar in ap.FOTOS:
+        (tmp_path / ap.FOTOS[lugar]).write_bytes(f"nova do {lugar}".encode())
+    monkeypatch.setattr(ap, "PASTA_DAS_FOTOS", str(tmp_path))
+    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {"canal": ap.POSTA, "viral": ap.MUDADA_A_MAO}
+    assert bot.fotos == {LUGARES["canal"]: b"nova do canal", LUGARES["viral"]: b"a que o Rafael trocou"}
+    # "Volta": a foto que estava lá antes da 1ª nossa.
+    monkeypatch.setattr(ap, "FOTOS", {"canal": ap.ANTES})
+    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {"canal": ap.POSTA} and bot.fotos[LUGARES["canal"]] == b"dele 1"
+    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {}
+    assert _anotado() == [(ap.POSTA, "canal:foto", 1), (ap.POSTA, "viral:foto", 1), (ap.POSTA, "canal:foto", 1),
+                          (ap.MUDADA_A_MAO, "viral:foto", None), (ap.POSTA, "canal:foto", 1)]
+
+
+def test_a_foto_recusada_tenta_de_novo_e_a_de_antes_continua_guardada():
+    bot = _ComFotos(recusa=True)
+    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {"canal": ap.RECUSADA, "viral": ap.RECUSADA}
+    assert bot.fotos[LUGARES["canal"]] == b"dele 1" and (ap.RECUSADA, "canal:foto", 0) in _anotado()
+    bot.recusa = False
+    # A que entrou e não foi confirmada (a resposta do Telegram se perdeu) não vira a "de antes".
+    bot.fotos[LUGARES["canal"]] = b"a nossa, sem a confirmacao"
+    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {"canal": ap.POSTA, "viral": ap.POSTA}
+    antes = db.ler_config(ap.CHAVE_DAS_FOTOS, {})
+    assert {lugar: base64.b64decode(foto) for lugar, foto in antes.items()} == {"canal": b"dele 1", "viral": b"dele 2"}
+
+
+def test_o_canal_sem_foto_ganha_a_nossa_e_o_sem_endereco_fica_de_fora():
+    bot = _ComFotos()
+    bot.fotos.pop(LUGARES["canal"])
+    assert rodar(ap.por_as_fotos(bot, {"canal": LUGARES["canal"], "viral": None})) == {"canal": ap.POSTA}
+    assert db.ler_config(ap.CHAVE_DAS_FOTOS, {}) == {} and bot.fotos[LUGARES["viral"]] == b"dele 2"
 
 
 @pytest.mark.parametrize("lugar", sorted(ap.NOMES))

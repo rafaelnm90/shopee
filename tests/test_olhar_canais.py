@@ -117,6 +117,20 @@ def test_o_pacote_traz_as_mensagens_e_as_imagens_de_cada_canal(monkeypatch):
     assert pedido["estado"] == oc.PRONTO and pedido["contas"]["mensagens"] == 3
 
 
+def test_o_pacote_mostra_a_foto_de_cada_canal(monkeypatch):
+    # A foto do canal ficou com o nome antigo e a marca da Shopee depois da troca dos nomes (23/12), sem ninguém ver.
+    _cadastrar(("-100500", "Acervo Viral"), ("-100600", "Grupo Público"), ("-100700", "Sem foto"))
+    conta, pedidas = Conta({-100500: [], -100600: [], -100700: [], BOT: []}), []
+
+    async def foto(entidade, file=None):
+        pedidas.append(entidade.id)
+        return None if entidade.id == -100700 else _foto()
+    conta.download_profile_photo = foto
+    oc.pedir()
+    assert rodar(oc.atender(conta)) == oc.PRONTO
+    assert "fotos_dos_canais.jpg" in os.listdir(oc.PASTA) and sorted(pedidas) == [-100700, -100600, -100500]
+
+
 def test_o_claude_abre_o_pacote_sem_a_chave_da_ia(tmp_path):
     # No ambiente do Claude não há .env: um módulo que pede a chave ao ser importado impediria a leitura dos canais.
     raiz = os.path.dirname(os.path.abspath(oc.__file__))
