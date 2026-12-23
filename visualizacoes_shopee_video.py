@@ -14,10 +14,15 @@ curtidas do mesmo vídeo: o vídeo que começa a viralizar vai para os fixados d
 O checkup compara também as visualizações de cada formato do vídeo de IA com as dos outros vídeos de IA, como a
 propaganda de TV (escolha do Rafael de 21/11/2026, P269 1: comparar_os_formatos), e as dos vídeos sem fala com a
 narração por voz de IA com as dos sem ela (escolha do Rafael de 03/12/2026, P355 1: comparar_a_narracao).
+A grade inteira também fica guardada, um dia depois do outro (P457 1: guardar_a_grade): cada vídeo do Perfil, também os
+que o Rafael posta à mão, com as visualizações de cada leitura, só pela marca da capa e em números.
 """
+import json
 import statistics
 from collections import Counter
 from datetime import datetime, timedelta
+
+import db
 
 # A faixa do quadro, em fração da altura, que entra na marca: sem o selo "Fixado" e a
 # sacolinha, em cima, e sem o número de visualizações, embaixo, que muda todo dia.
@@ -124,6 +129,174 @@ def casar(quadros, procurados):
     return achados
 
 
+# --- A grade do Perfil, dia a dia (P457 1) ---
+
+# Escolha do Rafael (23/12/2026, "P457 1"): uma vez por dia, com a Saúde do Vídeo, também com o robô pausado pelo curso, o
+# robô lê o número de visualizações de cada vídeo da grade do Perfil. Só leitura. Cada vídeo fica numa linha, reconhecida
+# pela marca da capa: quando apareceu, as visualizações de cada dia e, quando a capa é a de um vídeo que o modo assistente
+# mandou ao Rafael, qual foi. É assim que se sabe o que ele postou sem o Postei ✅, o estilo que as pessoas mais veem e se
+# os vídeos voltam a aparecer para mais gente. DECISOES.md, Shopee Vídeo.
+DIAS_DA_GRADE = 60
+LEITURAS_DA_GRADE = 30
+# O vídeo que apareceu entre duas leituras foi ao ar no meio delas; com mais horas que isto entre as duas, a hora do post
+# ficaria longe demais da verdade para a comparação por idade, e o vídeo fica sem ela.
+HORAS_ENTRE_AS_LEITURAS = 36
+
+
+def _criar_a_tabela_da_grade(con):
+    con.execute("CREATE TABLE IF NOT EXISTS shopee_video_grade (id INTEGER PRIMARY KEY AUTOINCREMENT, marca TEXT, "
+                "no_ar_em TEXT, primeira TEXT, ultima TEXT, vistas TEXT, enviado TEXT)")
+
+
+def meio_do_intervalo(antes, depois):
+    """O momento no meio de duas leituras ("" sem uma delas ou com mais de HORAS_ENTRE_AS_LEITURAS entre as duas)."""
+    horas = _horas(depois, antes)
+    if horas is None or not 0 <= horas <= HORAS_ENTRE_AS_LEITURAS:
+        return ""
+    return (datetime.strptime(antes, FORMATO) + timedelta(hours=horas / 2)).strftime(FORMATO)
+
+
+def sem_repetir(quadros, vistos):
+    """
+    Os quadros [(marca, vistas, fixado)] de uma tela da grade que ainda não estavam em vistos, os das telas de antes:
+    depois da rolada, o mesmo vídeo volta com a capa parecida e o mesmo número. Sem a capa carregada ou sem o número, o
+    quadro fica de fora.
+    """
+    return [(marca, vistas, fixado) for marca, vistas, fixado in quadros if marca and vistas is not None
+            and not any(vistas == outras and diferenca(marca, outra) <= MARCA_PARECIDA for outra, outras, _f in vistos)]
+
+
+def _mais_parecido(marca, candidatos):
+    """O ident de [(ident, marca)] de marca mais parecida com esta, até MARCA_PARECIDA; None sem nenhum."""
+    perto = [(diferenca(marca, outra), i, ident) for i, (ident, outra) in enumerate(candidatos) if outra]
+    distancia, _i, ident = min(perto, default=(MARCA_PARECIDA + 1, 0, None))
+    return ident if distancia <= MARCA_PARECIDA else None
+
+
+def guardar_a_grade(quadros, enviados, momento):
+    """
+    A leitura do dia: quadros [(marca, vistas, fixado)] na ordem da grade, sem repetidos; enviados [(id_unico, marca da
+    capa)] dos vídeos mandados ao Rafael, do mais novo para o mais velho. Devolve {"videos", "novos", "dele"}: quantos
+    vídeos, quantos foram ao ar desde a leitura de antes (None na 1ª, em que todos já estavam lá) e {id_unico: (vistas,
+    no_ar_em)} dos que são vídeos mandados. Sem nada na tela, nada muda.
+
+    A grade vem do mais novo para o mais velho, depois dos fixados: o vídeo que nunca foi visto só é novo com um
+    conhecido embaixo dele. O do pé da leitura é um antigo que subiu (o Rafael apagou um vídeo, a tela mostrou uma linha
+    a mais), e o fixado pode ser de qualquer dia: os dois ficam sem a hora do post. A capa só é comparada com as dos
+    vídeos mandados na leitura em que o vídeo aparece, e nunca a do antigo que subiu, que seria outro vídeo parecido.
+    """
+    if not quadros:
+        return {"videos": 0, "novos": 0, "dele": {}}
+    with db.conexao() as con:
+        _criar_a_tabela_da_grade(con)
+        limite = (datetime.strptime(momento, FORMATO) - timedelta(days=DIAS_DA_GRADE)).strftime(FORMATO)
+        con.execute("DELETE FROM shopee_video_grade WHERE ultima < ?", (limite,))
+        linhas = con.execute("SELECT id, marca, vistas, enviado, no_ar_em FROM shopee_video_grade "
+                             "ORDER BY primeira DESC, id").fetchall()
+        anterior = con.execute("SELECT MAX(ultima) FROM shopee_video_grade").fetchone()[0]
+        guardados = {ident: (json.loads(vistas or "[]"), enviado or "", no_ar or "")
+                     for ident, _marca, vistas, enviado, no_ar in linhas}
+        livres, conhecidos = [(ident, marca) for ident, marca, *_resto in linhas], []
+        for marca, _vistas, _fixado in quadros:
+            conhecidos.append(_mais_parecido(marca, livres))
+            livres = [par for par in livres if par[0] != conhecidos[-1]]
+        ultimo_conhecido = max((i for i, ident in enumerate(conhecidos) if ident is not None), default=-1)
+        ligados = {enviado for _vistas, enviado, _no_ar in guardados.values() if enviado}
+        mandados = [(ident, marca) for ident, marca in enviados if ident not in ligados]
+        novos, dele = 0, {}
+        for i, ((marca, vistas, fixado), ident) in enumerate(zip(quadros, conhecidos)):
+            leituras, enviado, no_ar = guardados.get(ident, ([], "", ""))
+            if ident is None:
+                novo = not fixado and i < ultimo_conhecido
+                if novo:
+                    novos, no_ar = novos + 1, meio_do_intervalo(anterior, momento)
+                if novo or fixado or not anterior:
+                    enviado = _mais_parecido(marca, mandados) or ""
+                    mandados = [par for par in mandados if par[0] != enviado]
+                ident = con.execute("INSERT INTO shopee_video_grade (marca, no_ar_em, primeira) VALUES (?, ?, ?)",
+                                    (marca, no_ar, momento)).lastrowid
+            con.execute("UPDATE shopee_video_grade SET ultima = ?, vistas = ?, enviado = ? WHERE id = ?",
+                        (momento, json.dumps((leituras + [[momento, vistas]])[-LEITURAS_DA_GRADE:]), enviado, ident))
+            if enviado:
+                dele[enviado] = (vistas, no_ar)
+    return {"videos": len(quadros), "novos": novos if anterior else None, "dele": dele}
+
+
+def videos_da_grade(desde=""):
+    """
+    Os vídeos do Perfil que apareceram na grade depois da 1ª leitura, com a hora do post estimada (no_ar_em) de desde em
+    diante: [{"postado_em", "marca", "vistas", "enviado"}], do mais velho para o mais novo.
+    """
+    with db.conexao() as con:
+        _criar_a_tabela_da_grade(con)
+        return [{"postado_em": no_ar, "marca": marca, "vistas": json.loads(vistas or "[]"), "enviado": enviado or ""}
+                for no_ar, marca, vistas, enviado in con.execute(
+                    "SELECT no_ar_em, marca, vistas, enviado FROM shopee_video_grade WHERE COALESCE(no_ar_em, '') != '' "
+                    "AND no_ar_em >= ? ORDER BY no_ar_em, id", (desde,))]
+
+
+def ultima_leitura_da_grade():
+    """{"em", "videos", "novos", "dele"} da última leitura da grade guardada; None sem nenhuma."""
+    with db.conexao() as con:
+        _criar_a_tabela_da_grade(con)
+        em = con.execute("SELECT MAX(ultima) FROM shopee_video_grade").fetchone()[0]
+        if not em:
+            return None
+        videos, novos, dele = con.execute(
+            "SELECT COUNT(*), SUM(primeira = ultima AND COALESCE(no_ar_em, '') != ''), SUM(COALESCE(enviado, '') != '') "
+            "FROM shopee_video_grade WHERE ultima = ?", (em,)).fetchone()
+    return {"em": em, "videos": videos, "novos": novos or 0, "dele": dele or 0}
+
+
+def medianas_por_semana(videos):
+    """
+    Por semana do post (a segunda-feira, "AAAA-MM-DD"), os vídeos do Perfil e a mediana de visualizações em cada idade da
+    comparação: [(semana, quantos, {dias: (lidos, mediana ou None)})], da mais velha para a mais nova.
+    """
+    semanas = {}
+    for video in videos:
+        dia = datetime.strptime(video["postado_em"], FORMATO)
+        semanas.setdefault((dia - timedelta(days=dia.weekday())).strftime("%Y-%m-%d"), []).append(video)
+    return [(semana, len(grupo), _medianas(grupo)) for semana, grupo in sorted(semanas.items())]
+
+
+def _medianas(videos):
+    """{dias: (quantos com a leitura, mediana ou None)} das visualizações dos vídeos em cada idade da comparação."""
+    idades = {}
+    for dias in IDADES_DA_COMPARACAO:
+        numeros = [n for n in (vistas_com_a_idade(v["postado_em"], v.get("vistas"), dias) for v in videos) if n is not None]
+        idades[dias] = (len(numeros), statistics.median(numeros) if numeros else None)
+    return idades
+
+
+def medianas_por_estilo(videos):
+    """
+    Por estilo da edição, os vídeos do modo assistente que foram ao ar e a mediana de visualizações em cada idade:
+    [(estilo, quantos, {dias: (lidos, mediana ou None)})], do que tem mais vídeos para o que tem menos. videos:
+    [{"postado_em", "estilo", "vistas"}].
+    """
+    estilos = {}
+    for video in videos:
+        if video.get("estilo"):
+            estilos.setdefault(video["estilo"], []).append(video)
+    return [(estilo, len(grupo), _medianas(grupo))
+            for estilo, grupo in sorted(estilos.items(), key=lambda par: (-len(par[1]), par[0]))]
+
+
+def diferencas_por_estilo(videos):
+    """
+    Cada estilo da edição contra os vídeos dos outros estilos, só em %, para o checkup: [(estilo, quantos, {dias: a diferença
+    da mediana em % ou None sem as duas})], na ordem de medianas_por_estilo.
+    """
+    com_estilo, resultado = [v for v in videos if v.get("estilo")], []
+    for estilo, quantos, idades in medianas_por_estilo(com_estilo):
+        dos_outros = _medianas([v for v in com_estilo if v["estilo"] != estilo])
+        resultado.append((estilo, quantos, {
+            dias: round((dele - dos_outros[dias][1]) * 100 / dos_outros[dias][1])
+            if dele is not None and dos_outros[dias][1] else None for dias, (_lidos, dele) in idades.items()}))
+    return resultado
+
+
 def _horas(depois, antes):
     try:
         return (datetime.strptime(depois, FORMATO) - datetime.strptime(antes, FORMATO)).total_seconds() / 3600
@@ -164,12 +337,8 @@ def comparar(videos, desde=None, grupo=None):
     resultado = {"sem_marca": sum(1 for v in videos if not v.get("marca") and inicio
                                   and (v.get("postado_em") or "") >= inicio)}
     for nome, lista in grupos.items():
-        idades = {}
-        for dias in IDADES_DA_COMPARACAO:
-            numeros = [n for n in (vistas_com_a_idade(v["postado_em"], v.get("vistas"), dias) for v in lista)
-                       if n is not None]
-            idades[dias] = (len(numeros), statistics.median(numeros) if numeros else None)
-        resultado[nome] = {"videos": len(lista), "lidos": sum(1 for v in lista if v.get("vistas")), "idades": idades}
+        resultado[nome] = {"videos": len(lista), "lidos": sum(1 for v in lista if v.get("vistas")),
+                           "idades": _medianas(lista)}
     return resultado
 
 

@@ -832,17 +832,18 @@ SEMANAS_DOS_POSTS = 12
 TITULO_DOS_POSTS = "# Posts da Shopee Vídeo e vendas pelos vídeos, semana a semana"
 
 
-def texto_dos_posts(pedidos, robo, enviados, postados, agora):
+def texto_dos_posts(pedidos, robo, enviados, postados, agora, na_grade=()):
     """
     Cada semana, da mais antiga à de hoje: os posts do robô (robo), os vídeos que o modo assistente mandou (enviados), os
-    que o Rafael marcou com o Postei ✅ (postados) e as vendas pelos vídeos, até ontem. robo, enviados e postados: os
-    momentos "AAAA-MM-DD ..." de cada um.
+    que o Rafael marcou com o Postei ✅ (postados), os que ele postou sem marcar e a leitura do Perfil achou (na_grade,
+    P457 1) e as vendas pelos vídeos, até ontem. Todos são os momentos "AAAA-MM-DD ..." de cada um.
     """
     ontem = (agora - timedelta(days=1)).strftime("%Y-%m-%d")
     semanas = [(datetime.strptime(_semana_de(ontem), "%Y-%m-%d") - timedelta(weeks=n)).strftime("%Y-%m-%d")
                for n in range(SEMANAS_DOS_POSTS - 1, -1, -1)]
-    contas = {semana: {"robo": 0, "enviados": 0, "postados": 0, "unidades": 0, "comissao": 0.0} for semana in semanas}
-    for nome, momentos in (("robo", robo), ("enviados", enviados), ("postados", postados)):
+    contas = {semana: {"robo": 0, "enviados": 0, "postados": 0, "na_grade": 0, "unidades": 0, "comissao": 0.0}
+              for semana in semanas}
+    for nome, momentos in (("robo", robo), ("enviados", enviados), ("postados", postados), ("na_grade", na_grade)):
         for momento in momentos:
             if momento and momento[:10] <= ontem and _semana_de(momento) in contas:
                 contas[_semana_de(momento)][nome] += 1
@@ -855,13 +856,14 @@ def texto_dos_posts(pedidos, robo, enviados, postados, agora):
                 contas[_semana_de(data)]["unidades"] += int(item.get("qtd") or 1)
                 contas[_semana_de(data)]["comissao"] += float(item.get("comissao") or 0)
     linhas = [TITULO_DOS_POSTS, "",
-              "Os posts do robô e os vídeos do modo assistente (os mandados ao Rafael e os marcados com o Postei ✅; o "
-              "que ele postou sem marcar não aparece), com as vendas pelos vídeos da mesma semana, até ontem "
-              f"({ontem[8:10]}/{ontem[5:7]}).", ""]
+              "Os posts do robô e os vídeos do modo assistente (os mandados ao Rafael, os marcados com o Postei ✅ e, "
+              "desde 24/12/2026, os que ele postou sem marcar e a leitura do Perfil achou), com as vendas pelos vídeos da "
+              f"mesma semana, até ontem ({ontem[8:10]}/{ontem[5:7]}).", ""]
     return "\n".join(linhas + _tabela(
-        ("semana", "posts do robô", "mandados a ele", "marcados com Postei", "unidades vendidas", "comissão"),
-        [(f"{semana[8:10]}/{semana[5:7]}", c["robo"], c["enviados"], c["postados"], c["unidades"], _reais(c["comissao"]))
-         for semana, c in contas.items()])) + "\n"
+        ("semana", "posts do robô", "mandados a ele", "marcados com Postei", "postados sem marcar", "unidades vendidas",
+         "comissão"),
+        [(f"{semana[8:10]}/{semana[5:7]}", c["robo"], c["enviados"], c["postados"], c["na_grade"], c["unidades"],
+          _reais(c["comissao"])) for semana, c in contas.items()])) + "\n"
 
 
 # Os vídeos que o modo assistente manda ao Rafael, pela hora em que chegam: em quais ele mais posta (com o Motorola só no
@@ -909,12 +911,55 @@ def _parte_dos_posts(pedidos, agora):
         with db.conexao() as conexao:
             robo = [linha[0] for linha in conexao.execute(
                 "SELECT postado_em FROM shopee_video_rascunhos WHERE estado = 'postado'")]
-            envios = conexao.execute("SELECT enviado_em, postado_em FROM shopee_video_enviados WHERE status = 'enviado' "
-                                     "AND COALESCE(amigo, '') = ''").fetchall()
+            envios = conexao.execute("SELECT enviado_em, postado_em, no_ar_em FROM shopee_video_enviados "
+                                     "WHERE status = 'enviado' AND COALESCE(amigo, '') = ''").fetchall()
     except Exception as e:
         return f"{TITULO_DOS_POSTS}\n\nNão entrou: {type(e).__name__}.\n"
-    return (texto_dos_posts(pedidos, robo, [e[0] for e in envios], [e[1] for e in envios], agora)
-            + "\n" + texto_das_horas_do_envio(envios, agora))
+    return (texto_dos_posts(pedidos, robo, [e[0] for e in envios], [e[1] for e in envios], agora,
+                            [e[2] for e in envios if not e[1]])
+            + "\n" + texto_das_horas_do_envio([e[:2] for e in envios], agora))
+
+
+# As visualizações dos vídeos do Perfil, pela leitura de cada manhã (P457 1): se os vídeos voltam a aparecer para mais gente
+# (a queda de 03/11/2026, com as 4 punições do mesmo dia; os pontos zeram em 1º de janeiro) e que estilo da edição as
+# pessoas mais veem. Os números só saem aqui, no relatório cifrado; no checkup, em %. DECISOES.md, Shopee Vídeo.
+TITULO_DAS_VISUALIZACOES = "# Visualizações dos vídeos do Perfil (a leitura de cada manhã, P457 1)"
+
+
+def texto_das_visualizacoes(ultima, semanas, estilos):
+    """
+    ultima: a última leitura (visualizacoes_shopee_video.ultima_leitura_da_grade); semanas e estilos: as medianas por semana
+    do post e por estilo da edição (medianas_por_semana e medianas_por_estilo).
+    """
+    if not ultima:
+        return f"{TITULO_DAS_VISUALIZACOES}\n\nNenhuma leitura ainda.\n"
+
+    def linhas(partes, nome):
+        return [(nome(chave), quantos, *(f"{mediana:.0f} ({lidos} lidos)" if mediana is not None else "-"
+                                         for lidos, mediana in idades.values())) for chave, quantos, idades in partes]
+    texto = [TITULO_DAS_VISUALIZACOES, "",
+             f"A última leitura, em {ultima['em'][:16]}: {ultima['videos']} vídeo(s) na grade, {ultima['novos']} novo(s), "
+             f"{ultima['dele']} dos mandados a ele. A mediana é a de cada vídeo com 1 e com 3 dias no ar.", ""]
+    colunas = ("vídeos", "vistos em 1 dia", "vistos em 3 dias")
+    texto += _tabela(("semana do post", *colunas), linhas(semanas, lambda s: f"{s[8:10]}/{s[5:7]}")) if semanas else [
+        "Nenhum vídeo novo desde a 1ª leitura."]
+    texto += ["", "Por estilo da edição, os que o modo assistente mandou:", ""]
+    texto += _tabela(("estilo", *colunas), linhas(estilos, str)) if estilos else ["Nenhum achado no Perfil ainda."]
+    return "\n".join(texto) + "\n"
+
+
+def _parte_das_visualizacoes():
+    """O texto_das_visualizacoes pelo banco; o que der errado vira uma linha com o tipo do erro."""
+    import contextlib
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            import assistente_shopee_video
+            import visualizacoes_shopee_video as visualizacoes
+            return texto_das_visualizacoes(
+                visualizacoes.ultima_leitura_da_grade(), visualizacoes.medianas_por_semana(visualizacoes.videos_da_grade()),
+                visualizacoes.medianas_por_estilo(assistente_shopee_video.vistos_por_estilo()))
+    except Exception as e:
+        return f"{TITULO_DAS_VISUALIZACOES}\n\nNão entrou: {type(e).__name__}.\n"
 
 
 # O tamanho de cada canal com isca de cupons (a conferência de 14/12, da aula 30 do curso 7: os cliques que se perdem
@@ -1234,7 +1279,8 @@ def cifrado():
     texto = (relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos) + "\n"
              + _parte_do_em_uso(pedidos, agora) + "\n" + _parte_da_narracao(pedidos, agora) + "\n"
              + _parte_do_rosto(pedidos, agora) + "\n" + _parte_do_estilo(pedidos, agora) + "\n"
-             + _parte_dos_posts(pedidos, agora) + "\n" + _parte_do_tamanho(pedidos, agora) + "\n"
+             + _parte_dos_posts(pedidos, agora) + "\n" + _parte_das_visualizacoes() + "\n"
+             + _parte_do_tamanho(pedidos, agora) + "\n"
              + _parte_dos_campeoes(pedidos, agora) + "\n"
              + _parte_do_caminho(agora) + "\n" + _parte_da_atribuicao(agora) + "\n" + _parte_dos_numeros())
     return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")

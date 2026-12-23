@@ -366,9 +366,15 @@ def decidir_envio(config, agora=None):
 # sem a resposta dela, nos do grupo dos amigos e nos de antes (marca_do_em_uso, P374 1). rosto: do mesmo jeito, se o
 # rosto de alguém aparece no vídeo ("1") ou não ("0") (marca_do_rosto). estilo: a edição com que o vídeo foi ao Rafael,
 # um dos estilos do servidor, EDICAO_DO_CLAUDE ou AS_DUAS_VERSOES, para a comparação das vendas (vendas.texto_do_estilo).
-# capa: a marca da capa dele na grade do Perfil (visualizacoes_shopee_video.marca_do_video), para as visualizações
-# quando o robô voltar a ler a grade.
-COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao", "rosto", "estilo", "capa")
+# capa: a marca da capa dele na grade do Perfil (visualizacoes_shopee_video.marca_do_video), por onde a leitura de cada
+# manhã o acha entre os vídeos do Perfil (P457 1): no_ar_em, quando ele foi ao ar, pela 1ª leitura em que apareceu, e
+# vistas, as visualizações de cada dia ([[momento, número]]).
+COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao", "rosto", "estilo", "capa",
+                 "no_ar_em", "vistas")
+# Quando o Rafael postou o vídeo mandado: o Postei ✅ e, sem ele, a leitura da grade (P457 1).
+QUANDO_FOI_AO_AR = "COALESCE(NULLIF(postado_em, ''), NULLIF(no_ar_em, ''), '')"
+# Até quantos dias depois de mandado o vídeo ainda é procurado na grade.
+DIAS_PARA_ACHAR_NA_GRADE, LEITURAS_DO_VIDEO = 30, 30
 # A edição do vídeo mandado, além dos estilos do servidor: a do Claude no lugar dela, ou as duas antes do Postei ✅ (não
 # dá para saber qual ele postou).
 EDICAO_DO_CLAUDE, AS_DUAS_VERSOES = "claude", "as_duas"
@@ -593,11 +599,63 @@ def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", 
 
 
 def anotar_as_duas_versoes(id_unico):
-    """A 2ª versão do vídeo chegou ao Rafael antes do Postei ✅: não dá para saber qual das duas ele posta."""
+    """
+    A 2ª versão do vídeo chegou ao Rafael antes do Postei ✅: não dá para saber qual das duas ele posta. A capa é a mesma
+    nas duas, e o vídeo continua sendo achado na grade.
+    """
     with db.conexao() as con:
         _criar_tabela(con)
-        con.execute("UPDATE shopee_video_enviados SET estilo = ?, capa = '' WHERE id_unico = ? "
-                    "AND COALESCE(postado_em, '') = ''", (AS_DUAS_VERSOES, id_unico))
+        con.execute("UPDATE shopee_video_enviados SET estilo = ? WHERE id_unico = ? "
+                    f"AND {QUANDO_FOI_AO_AR} = ''", (AS_DUAS_VERSOES, id_unico))
+
+
+def para_achar_na_grade(agora=None):
+    """[(id_unico, marca da capa)] dos vídeos mandados ao Rafael nos últimos dias, do mais novo para o mais velho (P457 1)."""
+    desde = ((agora or datetime.now(fuso_horario)) - timedelta(days=DIAS_PARA_ACHAR_NA_GRADE)).strftime("%Y-%m-%d %H:%M:%S")
+    with db.conexao() as con:
+        _criar_tabela(con)
+        return con.execute("SELECT id_unico, capa FROM shopee_video_enviados WHERE status = 'enviado' "
+                           "AND COALESCE(amigo, '') = '' AND COALESCE(capa, '') != '' AND enviado_em >= ? "
+                           "ORDER BY enviado_em DESC", (desde,)).fetchall()
+
+
+def anotar_na_grade(achados, momento):
+    """
+    Os vídeos mandados que a leitura da grade achou no Perfil: {id_unico: (vistas, no_ar_em)} (visualizacoes.guardar_a_grade).
+    Cada um guarda as visualizações do dia e, na 1ª vez, quando foi ao ar: a hora da grade ou, sem ela (a 1ª leitura de
+    todas), o meio entre o envio e agora. Devolve quantos estavam sem o Postei ✅ e apareceram agora.
+    """
+    sem_postei = 0
+    with db.conexao() as con:
+        _criar_tabela(con)
+        for id_unico, (vistas, no_ar) in achados.items():
+            linha = con.execute("SELECT enviado_em, postado_em, no_ar_em, vistas FROM shopee_video_enviados "
+                                "WHERE id_unico = ?", (id_unico,)).fetchone()
+            if not linha:
+                continue
+            enviado_em, postado_em, ja_no_ar, leituras = linha
+            if not ja_no_ar:
+                sem_postei += not postado_em
+                # O vídeo nunca foi ao ar antes de chegar a ele.
+                ja_no_ar = max(no_ar or visualizacoes.meio_do_intervalo(enviado_em, momento) or enviado_em, enviado_em)
+            leituras = (json.loads(leituras or "[]") + [[momento, vistas]])[-LEITURAS_DO_VIDEO:]
+            con.execute("UPDATE shopee_video_enviados SET no_ar_em = ?, vistas = ? WHERE id_unico = ?",
+                        (ja_no_ar, json.dumps(leituras), id_unico))
+    return sem_postei
+
+
+def vistos_por_estilo(desde=""):
+    """
+    [{"postado_em", "estilo", "vistas"}] dos vídeos mandados ao Rafael que a leitura da grade achou no Perfil, postados de
+    desde em diante: as visualizações de cada estilo da edição (visualizacoes.medianas_por_estilo, P457 1).
+    """
+    with db.conexao() as con:
+        _criar_tabela(con)
+        return [{"postado_em": quando, "estilo": estilo or "", "vistas": json.loads(vistas or "[]")}
+                for quando, estilo, vistas in con.execute(
+                    f"SELECT {QUANDO_FOI_AO_AR}, estilo, vistas FROM shopee_video_enviados WHERE status = 'enviado' "
+                    f"AND COALESCE(amigo, '') = '' AND COALESCE(no_ar_em, '') != '' AND {QUANDO_FOI_AO_AR} >= ? "
+                    f"ORDER BY {QUANDO_FOI_AO_AR}", (desde,))]
 
 
 def fora_da_fonte_do_robo(con):
@@ -645,42 +703,43 @@ def _o_produto_volta(item, agora=None):
 
 def itens_postados(desde=""):
     """
-    Os números (itemId) dos produtos dos vídeos mandados que o Rafael marcou com Postei ✅ (P166 1); com desde
-    (AAAA-MM-DD HH:MM:SS), só os marcados dali em diante (os 7 dias da P307).
+    Os números (itemId) dos produtos dos vídeos mandados que o Rafael postou (P166 1): os marcados com Postei ✅ e os que
+    a leitura da grade achou no Perfil (P457 1); com desde (AAAA-MM-DD HH:MM:SS), só os postados dali em diante (os 7
+    dias da P307).
     """
     return [item for item, _quando in postei_com_a_hora(desde)]
 
 
 def postei_com_a_hora(desde=""):
     """
-    [(itemId, postado_em)] dos vídeos mandados que o Rafael marcou com Postei ✅ de desde em diante: os vídeos de cada
-    produto nos últimos dias, que o campeão conta (P323 1).
+    [(itemId, quando)] dos vídeos mandados que o Rafael postou de desde em diante, pelo Postei ✅ ou, sem ele, pela
+    leitura da grade (P457 1): os vídeos de cada produto nos últimos dias, que o campeão conta (P323 1).
     """
     with db.conexao() as con:
         _criar_tabela(con)
         return [(linha[0], linha[1]) for linha in con.execute(
-            "SELECT item, postado_em FROM shopee_video_enviados WHERE status = 'enviado' "
-            "AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' AND postado_em >= ?", (desde or "",))]
+            f"SELECT item, {QUANDO_FOI_AO_AR} FROM shopee_video_enviados WHERE status = 'enviado' "
+            f"AND {QUANDO_FOI_AO_AR} != '' AND COALESCE(item, '') != '' AND {QUANDO_FOI_AO_AR} >= ?", (desde or "",))]
 
 
 def postados_pelo_em_uso():
     """
-    [(dia do Postei ✅ AAAA-MM-DD, EM_USO ou PARADO, [itemId])] dos vídeos mandados ao Rafael que ele marcou com
-    Postei ✅ e que a IA anotou: a comparação das vendas dos dois tipos (vendas.texto_do_em_uso, P374 1). Só o produto
-    do vídeo: os links a mais não ficam guardados.
+    [(dia do post AAAA-MM-DD, EM_USO ou PARADO, [itemId])] dos vídeos mandados que o Rafael postou (o Postei ✅ ou a
+    leitura da grade, P457 1) e que a IA anotou: a comparação das vendas dos dois tipos (vendas.texto_do_em_uso, P374
+    1). Só o produto do vídeo: os links a mais não ficam guardados.
     """
     return _postados_pela_coluna("em_uso", (EM_USO, PARADO))
 
 
 def _postados_pela_coluna(coluna, valores):
-    """[(dia do Postei ✅, valor, [itemId])] dos vídeos do Rafael marcados com um dos valores da coluna."""
+    """[(dia do post, valor, [itemId])] dos vídeos que o Rafael postou, com um dos valores da coluna."""
     with db.conexao() as con:
         _criar_tabela(con)
         return [(linha[0][:10], linha[1], [linha[2]]) for linha in con.execute(
-            f"SELECT postado_em, {coluna}, item FROM shopee_video_enviados WHERE status = 'enviado' "
-            f"AND COALESCE(postado_em, '') != '' AND COALESCE(item, '') != '' "
+            f"SELECT {QUANDO_FOI_AO_AR}, {coluna}, item FROM shopee_video_enviados WHERE status = 'enviado' "
+            f"AND {QUANDO_FOI_AO_AR} != '' AND COALESCE(item, '') != '' "
             f"AND {coluna} IN ({', '.join('?' * len(valores))}) "
-            "AND COALESCE(amigo, '') = '' ORDER BY postado_em", valores)]
+            f"AND COALESCE(amigo, '') = '' ORDER BY {QUANDO_FOI_AO_AR}", valores)]
 
 
 def postados_pelo_rosto():

@@ -556,6 +556,7 @@ SEM_META = {
     ("shopee_video", "voltar no app"), ("shopee_video", "app travado"), ("shopee_video", "app reaberto"),
     ("shopee_video", "produto de loja de férias"), ("shopee_video", "comissão: "),
     ("shopee_video", "edição do vídeo: "), ("shopee_video", "visualizações na grade"),
+    ("shopee_video", "vídeos no Perfil"),
     ("shopee_video", "responder comentário"), ("shopee_video", "curtir comentário"),
     ("shopee_video", "enviar comentário"),
     ("shopee_video", "espaços livres: "),
@@ -1370,6 +1371,27 @@ def _linha_da_saude_no_curso(saude):
     if saude["tentada"]:
         return f"Saúde do Vídeo do dia no curso (P348 2): tentada às {saude['tentada']}, sem ler"
     return "Saúde do Vídeo do dia no curso (P348 2): ainda não lida hoje"
+
+
+def _linhas_do_perfil(agora=None):
+    """
+    A leitura das visualizações do Perfil (P457 1) no checkup: quantos vídeos, os novos e os mandados ao Rafael achados na
+    última, e cada estilo da edição contra os outros, só em %. Vazia sem nenhuma leitura.
+    """
+    ultima = visualizacoes_shopee_video.ultima_leitura_da_grade()
+    if not ultima:
+        return []
+    import assistente_shopee_video
+    linhas = [f"Vídeos no Perfil (P457 1): a última leitura em {ultima['em'][8:10]}/{ultima['em'][5:7]}, às "
+              f"{ultima['em'][11:16]}: {ultima['videos']} vídeo(s), {ultima['novos']} novo(s), {ultima['dele']} dos mandados "
+              "ao Rafael"]
+    desde = (_agora(agora) - timedelta(days=DIAS_DAS_METADES)).strftime("%Y-%m-%d %H:%M:%S")
+    for estilo, quantos, idades in visualizacoes_shopee_video.diferencas_por_estilo(
+            assistente_shopee_video.vistos_por_estilo(desde)):
+        linhas.append(f"   {estilo}: {quantos} vídeo(s)" + "".join(
+            f" | com {dias} dia(s): " + (f"{diferenca:+d}% contra os outros estilos" if diferenca is not None
+                                         else "sem comparação ainda") for dias, diferenca in idades.items()))
+    return linhas
 
 
 def robo_da_shopee_video(agora=None):
@@ -3240,6 +3262,8 @@ def main():
     print(f"Casos guardados para o checkup do Claude: {len(casos_robo.casos())}")
     if _linha_da_saude_no_curso(robo_sv.get("saude_no_curso")):
         print(_linha_da_saude_no_curso(robo_sv.get("saude_no_curso")))
+    for linha in _linhas_do_perfil():
+        print(linha)
     fora = robo_sv.get("celular_fora")
     print("Celular do robô: " + (f"sem conexão há {fora[0]} h (a última reconexão, às {fora[2]}, falhou: {fora[1]})"
                                  if fora else f"nenhuma queda de mais de "

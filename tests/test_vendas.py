@@ -586,10 +586,11 @@ def test_os_posts_de_cada_semana_ficam_ao_lado_das_vendas_pelos_videos():
                "d": {"data": "2026-12-16", "status": "CANCELLED", "itens": [video]}}
     texto = vendas.texto_dos_posts(
         pedidos, ["2026-12-14 10:00:00", "2026-12-20 23:00:00", "2025-01-01 10:00:00"],
-        ["2026-12-15 09:00:00", "2026-12-21 09:00:00", "2026-12-22 08:00:00"], [None, "2026-12-15 12:00:00"], agora)
+        ["2026-12-15 09:00:00", "2026-12-21 09:00:00", "2026-12-22 08:00:00"], [None, "2026-12-15 12:00:00"], agora,
+        ["2026-12-16 20:00:00", None])
     assert texto.startswith(vendas.TITULO_DOS_POSTS) and "até ontem (21/12)" in texto
-    assert "| 14/12 | 2 | 1 | 1 | 2 | R$ 5,00 |" in texto
-    assert "| 21/12 | 0 | 1 | 0 | 2 | R$ 5,00 |" in texto
+    assert "| 14/12 | 2 | 1 | 1 | 1 | 2 | R$ 5,00 |" in texto
+    assert "| 21/12 | 0 | 1 | 0 | 0 | 2 | R$ 5,00 |" in texto
     assert texto.count("\n| ") == vendas.SEMANAS_DOS_POSTS + 1                                # o cabeçalho e as semanas
 
 
@@ -598,14 +599,30 @@ def test_os_posts_de_cada_semana_saem_do_banco_sem_os_videos_dos_amigos():
     agora = datetime(2026, 12, 22, 9, 0, tzinfo=fuso_horario)
     assert "Não entrou: " in vendas._parte_dos_posts({}, agora)       # sem as tabelas, uma linha, e o resto sai
     inserir("CREATE TABLE IF NOT EXISTS shopee_video_rascunhos (estado TEXT, postado_em TEXT)")
-    inserir("CREATE TABLE IF NOT EXISTS shopee_video_enviados (status TEXT, enviado_em TEXT, postado_em TEXT, amigo TEXT)")
+    inserir("CREATE TABLE IF NOT EXISTS shopee_video_enviados (status TEXT, enviado_em TEXT, postado_em TEXT, amigo TEXT, "
+            "no_ar_em TEXT)")
     inserir("INSERT INTO shopee_video_rascunhos VALUES ('postado', '2026-12-15 10:00:00'), ('recusado', NULL)")
-    inserir("INSERT INTO shopee_video_enviados VALUES ('enviado', '2026-12-15 10:00:00', '2026-12-15 11:00:00', NULL), "
-            "('enviado', '2026-12-15 10:00:00', NULL, '42'), ('sem_edicao', '2026-12-15 10:00:00', NULL, '')")
+    # O marcado com o Postei ✅ que a leitura do Perfil também achou conta uma vez só (P457 1).
+    inserir("INSERT INTO shopee_video_enviados VALUES "
+            "('enviado', '2026-12-15 10:00:00', '2026-12-15 11:00:00', NULL, '2026-12-15 20:00:00'), "
+            "('enviado', '2026-12-15 10:00:00', NULL, '42', NULL), ('sem_edicao', '2026-12-15 10:00:00', NULL, '', NULL)")
     parte = vendas._parte_dos_posts({}, agora)
-    assert "| 14/12 | 1 | 1 | 1 | 0 | R$ 0,00 |" in parte
+    assert "| 14/12 | 1 | 1 | 1 | 0 | 0 | R$ 0,00 |" in parte
     # O vídeo de um amigo também fica fora da tabela das horas.
     assert vendas.TITULO_DAS_HORAS in parte and "| 8h às 11h | 1 | 1 | 100% | 60 min | 0 |" in parte
+
+
+def test_as_visualizacoes_do_perfil_saem_por_semana_e_por_estilo_no_relatorio():
+    # P457 1 (23/12/2026): se os vídeos voltam a aparecer para mais gente e que estilo as pessoas mais veem.
+    assert vendas.texto_das_visualizacoes(None, [], []) == f"{vendas.TITULO_DAS_VISUALIZACOES}\n\nNenhuma leitura ainda.\n"
+    ultima = {"em": "2026-12-28 08:10:00", "videos": 34, "novos": 2, "dele": 5}
+    texto = vendas.texto_das_visualizacoes(ultima, [("2026-12-21", 4, {1: (3, 40.0), 3: (2, 100.5)})],
+                                           [("zoeira", 2, {1: (2, 61), 3: (0, None)})])
+    assert "34 vídeo(s) na grade, 2 novo(s), 5 dos mandados a ele" in texto
+    assert "| 21/12 | 4 | 40 (3 lidos) | 100 (2 lidos) |" in texto and "| zoeira | 2 | 61 (2 lidos) | - |" in texto
+    so_a_primeira = vendas.texto_das_visualizacoes(ultima, [], [])
+    assert "Nenhum vídeo novo desde a 1ª leitura." in so_a_primeira and "Nenhum achado no Perfil ainda." in so_a_primeira
+    assert vendas._parte_das_visualizacoes() == f"{vendas.TITULO_DAS_VISUALIZACOES}\n\nNenhuma leitura ainda.\n"
 
 
 def test_a_hora_em_que_o_rafael_mais_posta_os_videos_que_recebe():

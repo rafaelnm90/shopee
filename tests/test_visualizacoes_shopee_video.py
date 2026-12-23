@@ -171,3 +171,47 @@ def test_a_marca_do_video_pronto_e_a_da_capa_dele_na_grade(monkeypatch):
     assert vsv.diferenca(marca, vsv.marca_da_capa(na_grade, (0, 0, 358, 477))) <= vsv.MARCA_PARECIDA
     monkeypatch.setattr(videos, "quadro_na_tela", lambda arquivo, segundos: None)
     assert vsv.marca_do_video("quebrado.mp4") == ""
+
+
+def _marcas(n):
+    """n marcas de capa bem diferentes umas das outras."""
+    return [vsv.marca_da_capa(_imagem(100 + i, (358, 470)), (0, 0, 358, 470)) for i in range(n)]
+
+
+def test_so_e_novo_o_video_com_um_conhecido_embaixo_dele():
+    # P457 1: a grade vem do mais novo para o mais velho. O Rafael apagar um vídeo faz subir um antigo, que nunca tinha
+    # sido lido: contado como novo, ele daria uma hora de post e um estilo errados.
+    a, b, c, d, novo, fixado, antigo = _marcas(7)
+    assert vsv.guardar_a_grade([], [], "2026-12-23 08:00:00") == {"videos": 0, "novos": 0, "dele": {}}
+    assert vsv.guardar_a_grade([(a, 10, False), (b, 20, False), (c, 30, False)], [("ja-no-ar", b)],
+                               "2026-12-23 08:00:00") == {"videos": 3, "novos": None, "dele": {"ja-no-ar": (20, "")}}
+    # b saiu (apagado), um fixado de antes apareceu em cima, um novo entrou e um antigo subiu no pé.
+    lida = vsv.guardar_a_grade([(fixado, 900, True), (novo, 5, False), (a, 11, False), (c, 31, False), (antigo, 50, False)],
+                               [("mandado", novo), ("parecido", antigo)], "2026-12-24 08:00:00")
+    assert lida == {"videos": 5, "novos": 1, "dele": {"mandado": (5, "2026-12-23 20:00:00")}}
+    assert [(v["postado_em"], v["enviado"]) for v in vsv.videos_da_grade()] == [("2026-12-23 20:00:00", "mandado")]
+    assert vsv.ultima_leitura_da_grade() == {"em": "2026-12-24 08:00:00", "videos": 5, "novos": 1, "dele": 1}
+    # Com dias sem leitura no meio, a hora do post seria um chute: o vídeo conta como novo, sem entrar na comparação.
+    lida = vsv.guardar_a_grade([(d, 1, False), (novo, 9, False)], [], "2026-12-27 08:00:00")
+    assert lida["novos"] == 1 and len(vsv.videos_da_grade()) == 1
+    # O que some da grade por mais de DIAS_DA_GRADE dias sai do banco.
+    vsv.guardar_a_grade([(novo, 9, False)], [], "2027-02-26 08:00:00")
+    assert vsv.videos_da_grade() == [] and vsv.ultima_leitura_da_grade()["videos"] == 1
+
+
+def test_a_tela_rolada_nao_conta_o_mesmo_video_duas_vezes():
+    a, b, c = _marcas(3)
+    quase = f"{int(a, 16) ^ 0b101:016x}"                               # a mesma capa, com 2 bits de ruído
+    assert vsv.sem_repetir([(quase, 10, False), (b, 20, False), (None, 5, False), (c, None, False)],
+                           [(a, 10, False)]) == [(b, 20, False)]
+    assert vsv.sem_repetir([(quase, 11, False)], [(a, 10, False)]) == [(quase, 11, False)]
+
+
+def test_as_visualizacoes_por_semana_e_por_estilo():
+    def video(dia, estilo, com_1, com_3=None):
+        vistas = [[f"2026-12-{dia + 1:02d} 10:00:00", com_1]] + ([[f"2026-12-{dia + 3:02d} 10:00:00", com_3]] if com_3 else [])
+        return {"postado_em": f"2026-12-{dia:02d} 10:00:00", "estilo": estilo, "vistas": vistas}
+    videos = [video(7, "zoeira", 30, 90), video(9, "zoeira", 50, 110), video(14, "normal", 10), video(15, "", 70)]
+    assert vsv.medianas_por_semana(videos) == [("2026-12-07", 2, {1: (2, 40), 3: (2, 100)}),
+                                               ("2026-12-14", 2, {1: (2, 40), 3: (0, None)})]
+    assert vsv.medianas_por_estilo(videos) == [("zoeira", 2, {1: (2, 40), 3: (2, 100)}), ("normal", 1, {1: (1, 10), 3: (0, None)})]

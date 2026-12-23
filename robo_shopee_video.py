@@ -3699,8 +3699,9 @@ def saude_do_dia_pendente(agora=None):
 
 
 # A Saúde do Vídeo com o robô pausado pelo curso o dia todo (P348 2, 30/11/2026: DECISOES.md, Shopee Vídeo): 1 vez por
-# dia, de manhã, a partir da HORA_DA_SAUDE_NO_CURSO, entre uma aula e outra (nenhuma aula é cortada). Só a Saúde, em uns
-# 3 a 5 min, e o celular volta ao curso: a punição nova é recorrida pelo robô, como antes do curso (o recurso que não
+# dia, de manhã, a partir da HORA_DA_SAUDE_NO_CURSO, entre uma aula e outra (nenhuma aula é cortada). A Saúde e, desde a
+# P457 1 (23/12/2026), as visualizações da grade do Perfil, em uns 5 a 7 min com a vitrine (P406 1), e o celular volta ao
+# curso: a punição nova é recorrida pelo robô, como antes do curso (o recurso que não
 # sai chega no privado com o texto, lembrar_apelacoes), e o vídeo do robô com o recurso recusado é apagado (alguns
 # minutos a mais, só quando há um). A leitura que não chega à Saúde (o celular fora, a tela apagada) é pedida de novo
 # depois de ESPERA_DA_SAUDE_NO_CURSO; a tentada no dia, também pelo Gerar Apelação ⚖️, vale pelo dia.
@@ -9656,6 +9657,10 @@ DIAS_DAS_VISUALIZACOES = 8
 DIAS_DA_COMPARACAO = 21
 LEITURAS_POR_VIDEO = 12
 ROLADAS_DA_GRADE = 6
+# Durante o curso (P457 1), a leitura vai junto da Saúde da manhã, em uns 2 min: menos telas, que bastam para os vídeos
+# que o Rafael posta à mão, os mais novos da grade.
+ROLADAS_NO_CURSO = 3
+PROCESSO_DA_GRADE = "vídeos no Perfil"
 # A capa do vídeo novo pode demorar a carregar na grade: até tantas tentativas, com a pausa entre elas.
 TENTATIVAS_DA_MARCA, PAUSA_DA_MARCA = 3, 4
 # Quadro cortado pela beirada da tela (mais baixo que isto do mais alto) fica para a próxima rolada.
@@ -9761,21 +9766,24 @@ def quadros_da_grade(xml):
     return [q for q in quadros if q["caixa"][3] - q["caixa"][1] >= altura * QUADRO_INTEIRO]
 
 
-def anotar_visualizacoes(d, agora=None):
+def anotar_visualizacoes(d, agora=None, no_curso=False):
     """
     No Perfil, acha na grade, pela marca, cada vídeo que o robô postou nos últimos
     DIAS_DAS_VISUALIZACOES dias e anota as visualizações dele no rascunho (vistas). Rola a
     grade até ROLADAS_DA_GRADE vezes, até achar todos ou chegar ao fim. Na primeira tela, anota
-    também as dos fixados (P300 1). Devolve (achados, procurados).
+    também as dos fixados (P300 1). Todos os vídeos lidos, também os que o Rafael postou à mão, ficam na grade do dia
+    (_guardar_a_grade_do_dia, P457 1). no_curso: a leitura junto da Saúde da manhã, com o robô pausado pelo curso, que
+    olha ROLADAS_NO_CURSO telas a mais mesmo sem nenhum post do robô. Devolve (achados, procurados).
     """
     limite = _momento(agora_br(agora) - timedelta(days=DIAS_DAS_VISUALIZACOES))
     procurados = sorted((r for r in listar("postado") if r.get("marca") and (r["postado_em"] or "") >= limite),
                         key=lambda r: (r["postado_em"], r["id"]), reverse=True)
-    if not procurados:
+    mandados = assistente.para_achar_na_grade(agora)
+    if not procurados and not mandados and not no_curso:
         return 0, 0
     ir_ao_perfil(d)
-    achados, vistos, anterior = {}, set(), None
-    for rolada in range(ROLADAS_DA_GRADE + 1):
+    achados, vistos, anterior, todos = {}, set(), None, []
+    for rolada in range((ROLADAS_NO_CURSO if no_curso else ROLADAS_DA_GRADE) + 1):
         if rolada:
             ps.rolar(d)
             pausa(4)
@@ -9795,12 +9803,16 @@ def anotar_visualizacoes(d, agora=None):
         # O quadro que já apareceu antes da rolada não conta de novo.
         novos = [q for q in quadros if q not in vistos]
         vistos.update(quadros)
+        todos += visualizacoes.sem_repetir([(marca, vistas, q["fixado"]) for (marca, vistas), q in zip(quadros, caixas)], todos)
         faltam = [(r["id"], r["marca"]) for r in procurados if r["id"] not in achados]
         achados.update(visualizacoes.casar(novos, faltam))
-        if len(achados) == len(procurados) or quadros == anterior:
+        if quadros == anterior or (procurados and not no_curso and len(achados) == len(procurados)):
             break
         anterior = quadros
     momento = _momento(agora)
+    _guardar_a_grade_do_dia(todos, mandados, momento)
+    if not procurados:
+        return 0, 0
     for rascunho in procurados:
         if rascunho["id"] in achados:
             leituras = (rascunho.get("vistas") or []) + [[momento, achados[rascunho["id"]]]]
@@ -9811,6 +9823,24 @@ def anotar_visualizacoes(d, agora=None):
         _guardar_caso(d, "visualizacoes", "nenhum achado", MOTIVO_DAS_VISUALIZACOES, agora=agora)
     registro_processos.registrar(REGISTRO, PROCESSO_DAS_VISUALIZACOES, "lidas", detalhe, ok=bool(achados))
     return len(achados), len(procurados)
+
+
+def _guardar_a_grade_do_dia(quadros, mandados, momento):
+    """
+    Os vídeos lidos na grade do Perfil, com as visualizações do dia, e os que o modo assistente mandou ao Rafael achados
+    entre eles pela capa (P457 1): é como se sabe o que ele postou sem o Postei ✅. Só números no registro. Erro aqui não
+    segura a leitura dos posts do robô.
+    """
+    try:
+        lida = visualizacoes.guardar_a_grade(quadros, mandados, momento)
+        sem_postei = assistente.anotar_na_grade(lida["dele"], momento)
+        novos = "a 1ª leitura" if lida["novos"] is None else f"{lida['novos']} novo(s)"
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_GRADE, "lidos" if quadros else "nenhum na tela",
+                                     f"{lida['videos']} vídeo(s), {novos}; {len(lida['dele'])} dos mandados a ele, "
+                                     f"{sem_postei} sem o Postei", ok=bool(quadros))
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] A grade do dia não ficou guardada: {type(e).__name__}")
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_GRADE, f"erro ({type(e).__name__})", ok=False)
 
 
 def _o_que_a_grade_mostrou(vistos, procurados):
@@ -9828,10 +9858,10 @@ def _o_que_a_grade_mostrou(vistos, procurados):
             + perto)
 
 
-def _anotar_visualizacoes_junto(d, agora=None):
-    """As visualizações lidas depois da Saúde do Vídeo: erro aqui não derruba a rodada."""
+def _anotar_visualizacoes_junto(d, agora=None, no_curso=False):
+    """As visualizações lidas depois da Saúde do Vídeo (no_curso, também com o robô pausado): erro aqui não derruba a rodada."""
     try:
-        achados, procurados = anotar_visualizacoes(d, agora)
+        achados, procurados = anotar_visualizacoes(d, agora, no_curso)
         if procurados:
             logger.info(f"📈 [Robô Shopee Vídeo] Visualizações: achei {achados} de {procurados} vídeo(s) na grade.")
     except (Parada, Verificacao) as e:
@@ -15232,7 +15262,8 @@ def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de
     A ação da rodada no celular, já dentro da trava, com o que fazer quando ela para.
     pedido=True: o Rafael pediu a Saúde do Vídeo pelo botão Gerar Apelação ⚖️ e espera a resposta.
     comeco: o time.monotonic() do começo da rodada (preparar_o_pedido). de: a origem do Preparar 1 Agora ⚡ (P243).
-    so_a_saude=True: a Saúde do dia no curso, sem as leituras de passagem (P348 2: o celular volta logo ao curso).
+    so_a_saude=True: a Saúde do dia no curso: das leituras de passagem, só as visualizações do Perfil (P348 2 e P457 1:
+    o celular volta logo ao curso).
     """
     # O rascunho entra no histórico pelo preparar_rascunho, que sabe qual vídeo tentou.
     produto = ", ".join((pegar(ident) or {}).get("produtos") or []) if ident else ""
@@ -15252,12 +15283,12 @@ def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de
                        f"{novas} nova(s)" + (" (cada uma com o aviso aqui: recorrida por mim ou, se não deu, com "
                                              "o texto para você colar)." if novas else ".")
                        + "\n\nTudo em Relatório Geral 📊 → Saúde da Shopee Vídeo 🩺.")
-            # De passagem, as visualizações dos vídeos na grade do Perfil (P76) e, uma vez por dia, o cupom do
-            # vídeo em Meus Cupons (P313 1), a lista dos mais vendidos da semana (P324 1) e as campanhas de
-            # afiliados (P359 1). Na Saúde do dia no curso,
-            # não: só a Saúde, e o celular volta ao curso (P348 2).
+            # De passagem, as visualizações dos vídeos na grade do Perfil (P76), também na Saúde do dia no curso, com
+            # os vídeos que o Rafael posta à mão (P457 1).
+            _anotar_visualizacoes_junto(d, agora, no_curso=so_a_saude)
+            # E, uma vez por dia, o cupom do vídeo em Meus Cupons (P313 1), a lista dos mais vendidos da semana (P324
+            # 1) e as campanhas de afiliados (P359 1). Na Saúde do dia no curso, não: o celular volta ao curso (P348 2).
             if not so_a_saude:
-                _anotar_visualizacoes_junto(d, agora)
                 _ler_o_cupom_do_dia_junto(d, agora)
                 _ler_os_mais_vendidos_junto(d, agora)
                 _ler_as_campanhas_junto(d, agora)
