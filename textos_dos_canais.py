@@ -1,0 +1,42 @@
+"""
+O que nenhum texto dos canais do Rafael diz: promessa de venda, de ganho ou de prazo, engajamento que ninguém mediu e
+"pede o link nos comentários", quando o link vai junto ou na mensagem de baixo.
+
+Em 22/12/2026, a IA das rotinas escrevia "o engajamento está absurdo" (com umas 12 visualizações por post), "vai gerar
+vendas automáticas todos os dias" e "economizei demais". Usado pelas rotinas e pelos convites do bot_mestre e pelos
+convites nos grupos dos outros (convites_nos_grupos).
+Decisão do Claude pela P449 1: DECISOES.md, Canal principal.
+"""
+import re
+
+REGRA_SEM_PROMESSA = (
+    " Não prometa vendas, ganhos nem prazo, e não fale de engajamento, visualizações ou crescimento que este pedido não diz.")
+REGRA_DO_CONVITE = (
+    " O link vai numa mensagem logo abaixo desta: nunca diga para pedir o link, comentar, chamar no privado ou olhar a bio "
+    "ou a descrição. Não invente experiência sua (que você comprou, economizou ou acabou de achar o canal)."
+    + REGRA_SEM_PROMESSA)
+LINK_NOUTRO_LUGAR = re.compile(
+    r"\bpe[çcd]\w*\s+(?:o|seu|teu|esse)\s+link|coment[aáe]\w*|\b(?:n[oa]|meu|teu|seu)\s+(?:privado|pv)\b|\bdirect\b|\bdm\b|\binbox\b|\bbio\b|"
+    r"descri[çc][ãa]o|economizei|comprei", re.IGNORECASE)
+PROMESSA = re.compile(
+    r"engajament|visualiza[çc]|para de crescer|vend\w* (?:muito )?(?:autom[áa]tic|garantid|cert)|vendas? todos os dias|"
+    r"renda extra|dinheiro f[áa]cil|ganh\w+ dinheiro|fi[cq]\w+ ric|\blucr|\bfatur", re.IGNORECASE)
+
+
+def erra(texto):
+    """O texto de um convite promete o que não é garantido ou manda procurar o link noutro lugar?"""
+    return LINK_NOUTRO_LUGAR.search(texto) or PROMESSA.search(texto)
+
+
+async def conferido(gerar, prompt, errado, reserva):
+    """
+    O texto da IA (gerar) sem o que errado(texto) acha: o errado é pedido de novo, uma vez; se vier igual, a frase
+    errada sai e, sem sobrar nada, vai a reserva. Sem a resposta da IA, vai a reserva.
+    """
+    texto = ""
+    for _ in range(2):
+        texto = await gerar(prompt) or ""
+        if texto and not errado(texto):
+            return texto
+    frases = [frase for frase in re.split(r"(?<=[.!?…])\s+", texto) if not errado(frase)]
+    return " ".join(frases) if len(re.findall(r"\w+", " ".join(frases))) >= 5 else reserva

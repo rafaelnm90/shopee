@@ -171,7 +171,7 @@ def test_o_painel_so_diz_que_a_shopee_funciona_quando_ela_funciona(monkeypatch):
     assert "Shopee" not in funcionam() and "TikTok" in funcionam()
     assert "a Shopee bloqueou o download" in dl.texto_do_painel(agora) and "{" not in dl.texto_do_painel(agora)
     # Pela Apify, com a chave e o crédito do mês, volta a funcionar; sem o crédito, não.
-    monkeypatch.setattr(dl, "chave_apify", lambda: "chave")
+    monkeypatch.setattr(dl.servico_apify, "chave_apify", lambda: "chave")
     assert "Shopee" in funcionam()
     dl.db.salvar_config(dl.CHAVE_CONFERENCIA, {"situacao": "bloqueado", "apify_sem_credito_em": "2026-12-22 19:00:00"})
     assert "Shopee" not in funcionam()

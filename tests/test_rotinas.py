@@ -616,13 +616,13 @@ def test_nenhum_texto_promete_venda_nem_conta_engajamento_que_ninguem_mediu(bm, 
     pedidos.clear()
     respostas[:] = [PROMESSAS_DE_22_12[1]]
     reserva = bm.TEXTOS_SEM_PROMESSA["incentivo"]
-    assert rodar(bm._texto_conferido("x", bm._PROMESSA.search, reserva)) == reserva
-    assert not any(bm._PROMESSA.search(texto) for texto in bm.TEXTOS_SEM_PROMESSA.values())
+    assert rodar(bm._texto_conferido("x", bm.PROMESSA.search, reserva)) == reserva
+    assert not any(bm.PROMESSA.search(texto) for texto in bm.TEXTOS_SEM_PROMESSA.values())
     # O texto certo passa na 1ª vez, também o que fala de vender.
     for texto in ("💪 Vender todo dia começa postando todo dia. Bora?", "Bom dia! ☀️ Hoje é dia de postar com capricho."):
         pedidos.clear()
         respostas[:] = [texto]
-        assert rodar(bm._texto_conferido("x", bm._PROMESSA.search, reserva)) == texto and len(pedidos) == 1
+        assert rodar(bm._texto_conferido("x", bm.PROMESSA.search, reserva)) == texto and len(pedidos) == 1
 
 
 @pytest.mark.parametrize("tipo, no_pedido, no_texto", [

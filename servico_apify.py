@@ -15,7 +15,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import db
 
@@ -24,6 +24,8 @@ CHAVE_CONFIG = "apify_chave"
 CHAVE_CONFERENCIA = "baixador_shopee_video"
 # As recusas da chave de antes (que fariam o Baixador esperar um dia com a nova já guardada) e os avisos delas ao Rafael.
 RECUSAS = ("apify_sem_credito_em", "apify_aviso_em", "apify_recusada_em", "apify_aviso_da_chave_em")
+# Depois de uma recusa (sem crédito ou a chave que não vale), só tenta de novo um dia depois.
+ESPERA_DA_RECUSA = timedelta(hours=24)
 LIMITES = "https://api.apify.com/v2/users/me/limits"
 # Onde o Rafael cria a conta e a chave.
 CRIAR_A_CONTA = "https://console.apify.com/sign-up"
@@ -53,6 +55,26 @@ def chave_apify():
 def guardada_em():
     """Quando a chave do bot foi guardada ("AAAA-MM-DD HH:MM"), ou "" sem ela."""
     return (db.ler_config(CHAVE_CONFIG, {}) or {}).get("guardada_em") or ""
+
+
+def parada(agora=None):
+    """Por que a Apify nem é chamada agora ("sem crédito na Apify" ou "a Apify recusou a chave", há menos de um dia); ou None."""
+    estado = db.ler_config(CHAVE_CONFERENCIA, {}) or {}
+    for marca, motivo in (("apify_sem_credito_em", "sem crédito na Apify"),
+                          ("apify_recusada_em", "a Apify recusou a chave")):
+        quando = estado.get(marca)
+        if quando and (agora or datetime.now()) - datetime.strptime(quando, "%Y-%m-%d %H:%M:%S") < ESPERA_DA_RECUSA:
+            return motivo
+    return None
+
+
+def shopee_video_entrega(agora=None):
+    """
+    O Baixador entrega hoje os vídeos da Shopee Vídeo? Sim sem o bloqueio dela ou, com ele, pela Apify, com a chave e o
+    crédito do mês. O painel do tópico e os convites nos grupos dizem a verdade por aqui.
+    """
+    bloqueada = (db.ler_config(CHAVE_CONFERENCIA, {}) or {}).get("situacao") == "bloqueado"
+    return not bloqueada or bool(chave_apify() and not parada(agora))
 
 
 def _sem_as_recusas(estado):
