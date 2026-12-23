@@ -3256,6 +3256,32 @@ async def por_a_apresentacao_dos_canais():
                                             "publico": None if publico == "Não definido" else publico})
 
 
+# A isca de cupons, o convite para um amigo e o endereço do canal nos botões da mensagem fixada (apresentacao_canais.COMECO).
+BOTOES_DO_COMECO = {"canal": ("isca_cupons", "link_grupo", LINK_GRUPO),
+                    "viral": ("isca_cupons_viral", "link_grupo_viral", LINK_GRUPO_VIRAL)}
+
+
+async def teclado_do_comeco(lugar):
+    """
+    Os botões da mensagem fixada do canal: mandar o canal para um amigo e, por último, os cupons de hoje, com o mesmo link
+    e as mesmas etiquetas da isca do canal. Sem o link guardado ou sem a conversão, vai sem o dos cupons.
+    """
+    tipo_da_isca, tipo_do_convite, endereco = BOTOES_DO_COMECO[lugar]
+    teclado = botoes_para_um_amigo(rotinas.PARA_UM_AMIGO[tipo_do_convite], endereco, telegram=True)
+    link = link_da_isca(tipo_da_isca)
+    convertido = await api_shopee.converter_link_shopee(
+        link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo_da_isca]], avisar_falha=False) if link else ""
+    if convertido and convertido != link:
+        teclado.inline_keyboard.append([InlineKeyboardButton(text="Cupons de hoje na Shopee 🎟️", url=convertido)])
+    return teclado
+
+
+async def por_o_comeco_dos_canais():
+    """Ao ligar e uma vez por dia, a mensagem "Comece por aqui" fixada no alto do Canal Afiliados e do Viral
+    (apresentacao_canais.fixar_o_comeco)."""
+    await apresentacao_canais.fixar_o_comeco(bot, {"canal": GRUPO_ID, "viral": GRUPO_VIRAL_ID}, teclado_do_comeco)
+
+
 def isca_pausada(tipo, dados_rotina):
     """As rotinas do canal da isca estão pausadas (a mesma pausa que segura a isca do dia)?"""
     canal = rotinas.canal_da_rotina(tipo)
@@ -17219,6 +17245,12 @@ async def limpar_aviso_fixacao(message: types.Message):
     try: await message.delete()
     except Exception: pass
 
+@dp.channel_post(F.pinned_message, F.chat.id.in_({GRUPO_ID, GRUPO_VIRAL_ID}))
+async def limpar_aviso_fixacao_no_canal(message: types.Message):
+    """O mesmo aviso, no Canal Afiliados e no Viral, da mensagem fixada "Comece por aqui"."""
+    try: await message.delete()
+    except Exception: pass
+
 @dp.message(Command("botao_ofertas"))
 async def gerar_botao_permanente(message: types.Message):
     """/botao_ofertas: recria o painel fixo de submissão e apaga o comando."""
@@ -19421,6 +19453,11 @@ async def main():
                       id='data_dupla_atrasada', replace_existing=True, misfire_grace_time=None)
     scheduler.add_job(por_a_apresentacao_dos_canais, 'date', run_date=datetime.now(fuso_horario) + timedelta(minutes=1),
                       id='apresentacao_dos_canais', replace_existing=True, misfire_grace_time=None)
+    # A mensagem fixada dos canais: ao ligar e, todo dia, a do Viral que está para vencer (o Autoexcluir de 7 dias).
+    scheduler.add_job(por_o_comeco_dos_canais, 'date', run_date=datetime.now(fuso_horario) + timedelta(minutes=2),
+                      id='comeco_dos_canais_ao_ligar', replace_existing=True, misfire_grace_time=None)
+    scheduler.add_job(por_o_comeco_dos_canais, 'cron', hour=10, minute=19, timezone=FUSO_STR,
+                      id='comeco_dos_canais', replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
     # Na véspera, o texto pronto para o WhatsApp do Rafael, no privado, logo depois dos avisos dos canais.
     scheduler.add_job(texto_da_vespera_para_o_whatsapp, 'cron', minute='5,35', timezone=FUSO_STR,
                       hour=f"{rotinas.HORA_DO_AVISO_DA_VESPERA}-{rotinas.HORA_DO_AVISO_DA_VESPERA + ultima_hora}",
