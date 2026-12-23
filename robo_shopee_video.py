@@ -12512,6 +12512,7 @@ def posts_em_numeros():
         posts.append({"postado_em": r["postado_em"], "segundos": assistente._numero(duracao) or None,
                       "leituras": r["vistas"] or [], "produto": (r["produtos"] or [""])[0], "valor": r["valor"],
                       "itens": len(_itens_que_o_post_vende(r)), "fonte": r["fonte"], "video_ia": bool(r["video_ia"]),
+                      "rotulo": bool(r["rotulo_ia"]),
                       **{campo: r[campo] for campo in ("em_uso", "rosto", "narracao", "abertura", "chamada", "letras")}})
     return posts
 
