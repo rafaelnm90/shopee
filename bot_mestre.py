@@ -57,7 +57,8 @@ import links_shopee  # achar links da Shopee do mesmo jeito em todos os robôs
 import legendas  # legenda dos posts e pedido de nome e hashtags à IA, iguais em todos os robôs
 from links_grupos import nome_clicavel  # nome do grupo como atalho para abri-lo
 from links_grupos import arroba as arroba_do_grupo
-from teclados import montar_teclado, teclado_com_cancelar, teclado_cancelar, teclado_aprovar_cancelar, teclado_janela_dia_todo
+from teclados import (montar_teclado, teclado_com_cancelar, teclado_cancelar, teclado_aprovar_cancelar, teclado_janela_dia_todo,
+                      botoes_para_um_amigo)
 import fila_espelhador  # a fila do Espelhador, no banco
 from motor_filas import calcular_horarios_distribuicao, aplicar_limite_diario_fila, ler_faixa_limite, sortear_teto_do_dia, faixa_de_config, recompactar_horarios
 
@@ -3011,6 +3012,7 @@ async def _disparar_mensagem(tipo, forcar=False):
         texto = await _texto_conferido(prompt + REGRA_SEM_PROMESSA, PROMESSA.search, TEXTOS_SEM_PROMESSA[tipo])
     else:
         texto = texto_da_isca or await gerar_mensagem_gemini(prompt)
+    botao = await botao_da_isca(tipo) if texto_da_isca else None
     
     logger.info(f"🚀 Preparando rotina ({tipo}) para o chat {chat_destino}.")
     
@@ -3042,7 +3044,7 @@ async def _disparar_mensagem(tipo, forcar=False):
             
             logger.info(f"📤 Disparando {tipo} para Thread: {thread_param if thread_param else 'Geral'}")
             msg_enviada = await com_espera_do_telegram(
-                lambda: bot.send_message(chat_destino, texto, message_thread_id=thread_param))
+                lambda: bot.send_message(chat_destino, texto, message_thread_id=thread_param, reply_markup=botao))
             registrar_lixeira(msg_enviada.message_id, chat_destino)
             # A origem é o tópico: no Público a mesma rotina vai a vários tópicos em seguida.
             registro_processos.registrar("bot_mestre", processo_rotina, "enviada", tipo, ok=True,
@@ -3051,11 +3053,13 @@ async def _disparar_mensagem(tipo, forcar=False):
             await asyncio.sleep(1)  # respiro antes do anexo
             
             # Links que acompanham cada tipo de rotina
-            if tipo == "link_grupo":
-                msg_link = await bot.send_message(chat_destino, f"👇 <b>Link de Convite:</b>\n{LINK_GRUPO}", parse_mode="HTML", message_thread_id=thread_param)
-                registrar_lixeira(msg_link.message_id, chat_destino)
-            elif tipo == "link_grupo_viral":
-                msg_link = await bot.send_message(chat_destino, f"👇 <b>Link de Convite:</b>\n{LINK_GRUPO_VIRAL}", parse_mode="HTML", message_thread_id=thread_param)
+            if tipo in rotinas.PARA_UM_AMIGO:
+                # O convite do próprio canal: o link, com os botões que abrem o WhatsApp e o Telegram com ele pronto.
+                link_do_canal = {"link_grupo": LINK_GRUPO, "link_grupo_viral": LINK_GRUPO_VIRAL}.get(tipo, LINK_GRUPO_PUBLICO)
+                msg_link = await bot.send_message(
+                    chat_destino, f"👇 <b>Mande para um amigo que também divulga:</b>\n{link_do_canal}", parse_mode="HTML",
+                    message_thread_id=thread_param,
+                    reply_markup=botoes_para_um_amigo(rotinas.PARA_UM_AMIGO[tipo], link_do_canal, telegram=True))
                 registrar_lixeira(msg_link.message_id, chat_destino)
             elif tipo in ["divulgar_gem", "divulgar_gem_viral"]:
                 msg_gem = await bot.send_message(chat_destino, "👇 <b>Acesse o Prompt Automatizado:</b>\nhttps://gemini.google.com/gem/1HtJMuknyMZ76utOu-i6c_xvc3vmQx7bT?usp=sharing", parse_mode="HTML", message_thread_id=thread_param)
@@ -3066,7 +3070,7 @@ async def _disparar_mensagem(tipo, forcar=False):
             elif tipo == "promo_principal" or tipo == "promo_principal_publico":
                 msg_princ = await bot.send_message(chat_destino, f"👇 <b>Acesse o Acervo Afiliados:</b>\n{LINK_GRUPO}", parse_mode="HTML", message_thread_id=thread_param)
                 registrar_lixeira(msg_princ.message_id, chat_destino)
-            elif tipo in ["promo_publico", "promo_publico_viral", "link_grupo_publico"]:
+            elif tipo in ["promo_publico", "promo_publico_viral"]:
                 msg_pub = await bot.send_message(chat_destino, f"👇 <b>Entre no Grupo Público de Afiliados:</b>\n{LINK_GRUPO_PUBLICO}", parse_mode="HTML", message_thread_id=thread_param) 
                 registrar_lixeira(msg_pub.message_id, chat_destino)
             elif tipo in ["promo_achadinhos", "promo_achadinhos_viral", "promo_achadinhos_publico"]:
@@ -3162,6 +3166,18 @@ async def texto_da_isca_de_cupons(tipo):
     texto = f"{rotinas.TEXTO_DA_ISCA}\n{convertido}"
     segunda_chance = await linha_da_segunda_chance(tipo)
     return (f"{texto}\n{segunda_chance}" if segunda_chance else texto), ""
+
+
+async def botao_da_isca(tipo, texto=rotinas.CUPONS_PARA_UM_AMIGO):
+    """
+    O Mandar no WhatsApp 💬 embaixo da isca de cupons do canal do tipo: o texto pronto e o mesmo link da página dos cupons,
+    com a etiqueta de quem veio por um amigo (rotinas.ETIQUETA_DO_AMIGO). None quando a conversão não sai: a isca vai
+    sem o botão.
+    """
+    link = link_da_isca(tipo)
+    convertido = await api_shopee.converter_link_shopee(
+        link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo], rotinas.ETIQUETA_DO_AMIGO], avisar_falha=False)
+    return botoes_para_um_amigo(texto, convertido) if convertido and convertido != link else None
 
 
 async def linha_da_segunda_chance(tipo):
@@ -3276,11 +3292,11 @@ async def avisos_da_data_dupla(agora=None):
             registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA,
                                          f"não saiu ({qual}: o link da página dos cupons não converteu)", tipo, ok=False)
             continue
-        enviados = 0
+        botao, enviados = await botao_da_isca(tipo, f"{texto}:"), 0
         for topico in topicos:
             try:
                 msg = await com_espera_do_telegram(lambda: bot.send_message(
-                    chat, f"{texto}\n{convertido}", message_thread_id=topico, disable_notification=sem_som))
+                    chat, f"{texto}\n{convertido}", message_thread_id=topico, disable_notification=sem_som, reply_markup=botao))
                 registrar_lixeira(msg.message_id, chat)
                 enviados += 1
             except Exception as e:
@@ -7785,7 +7801,8 @@ async def espelhar_no_feed_central(msg_original, legenda, destino_original, thre
             photo=file_id,
             caption=legenda,
             parse_mode="HTML",
-            message_thread_id=thread_espelho
+            message_thread_id=thread_espelho,
+            reply_markup=getattr(msg_original, "reply_markup", None)
         )
         logger.info(f"🪞 [Achadinhos] Espelhado no feed central (tópico {ESPELHO_ACHADINHOS_TOPICO}).")
     except Exception as e:
@@ -7828,7 +7845,8 @@ async def espelhar_achado_do_dia(msg_original, legenda, taxa_desconto, destino_o
             photo=file_id,
             caption=f"🔥 <b>ACHADO DO DIA · -{taxa}% OFF</b>\n\n{legenda}",
             parse_mode="HTML",
-            message_thread_id=thread_alvo
+            message_thread_id=thread_alvo,
+            reply_markup=getattr(msg_original, "reply_markup", None)
         )
         logger.info(f"🔥 [Achados] Oferta de -{taxa}% espelhada no tópico de achados.")
     except Exception as e:
@@ -8032,6 +8050,20 @@ def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios
         linhas += ["", *do_preco]
     linhas += ["", "🔗 <b>Confira a oferta aqui</b> 👇", link, "", "<i>⏳ Preço e estoque podem mudar.</i>"]
     return "\n".join(linhas)
+
+
+async def botao_do_achadinho(link_original, nicho, nome, preco, varios_precos=False):
+    """
+    O Mandar no WhatsApp 💬 embaixo do achadinho: o produto com o preço e o link dele, com a etiqueta de quem veio por um
+    amigo (rotinas.ETIQUETA_DO_AMIGO). None quando a conversão não sai: o achadinho vai sem o botão.
+    """
+    _antes, atual, _taxa = preco_de_por(preco, 0)
+    convertido = await converter_link_shopee(
+        link_original, [api_shopee.ETIQUETA_ACHADINHOS, nicho, rotinas.ETIQUETA_DO_AMIGO], avisar_falha=False)
+    if not convertido or convertido == link_original:
+        return None
+    por = f" {'a partir de' if varios_precos else 'por'} {formatar_brl(atual)}" if atual else ""
+    return botoes_para_um_amigo(f"{nome}{por} na Shopee:", convertido)
 
 
 PROCESSO_DA_ARTE = "achadinho: foto"
@@ -8352,6 +8384,7 @@ async def processar_garimpo_automatico(forcado=False):
                                          if numero == SEM_TOPICO_CERTO else "trocado pelo certo", ok=None)
             nome_nicho, destino, thread_id_nicho = certo.get("nome"), certo.get("destino"), certo.get("thread_id", "0")
         link_curto = await converter_link_shopee(link_original, [api_shopee.ETIQUETA_ACHADINHOS, nome_nicho])
+        botao = await botao_do_achadinho(link_original, nome_nicho, nome, preco, varios_precos)
         prova = legendas.prova_do_produto((item_escolhido.get("ratingStar"), item_escolhido.get("sales")))
         legenda_final = montar_legenda_achadinho(nome, preco, taxa_desconto, prova, link_curto, gancho, varios_precos,
                                                  menor_preco)
@@ -8373,7 +8406,8 @@ async def processar_garimpo_automatico(forcado=False):
                 if thread_id_nicho and str(thread_id_nicho) != "0":
                     thread_param = int(thread_id_nicho)
                     
-                msg_original = await bot.send_photo(chat_id=destino, photo=arquivo_img, caption=legenda_final, parse_mode="HTML", message_thread_id=thread_param)
+                msg_original = await bot.send_photo(chat_id=destino, photo=arquivo_img, caption=legenda_final, parse_mode="HTML",
+                                                    message_thread_id=thread_param, reply_markup=botao)
                 
                 registrar_achadinho_enviado(item_id, nome_nicho)
 

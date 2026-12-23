@@ -77,9 +77,11 @@ def test_na_vespera_as_19h_os_tres_lugares_recebem_o_aviso_com_som(bm, envio, co
     esperado = rotinas.TEXTO_DA_VESPERA.format(data="12.12") + "\n" + CONVERTIDO
     assert all(texto == esperado and sem_som is False for _c, texto, _t, sem_som in envio)
     assert "Amanhã é 12.12" in esperado
-    # O link de cada lugar leva as etiquetas da isca dele e a da data dupla.
+    # O link de cada lugar leva as etiquetas da isca dele e a da data dupla; o do Mandar no WhatsApp, a de quem veio
+    # por um amigo.
     assert sorted(etiquetas for _l, etiquetas in conversao.pedidos) == sorted(
-        [api_shopee.ETIQUETA_ISCA, lugar, rotinas.ETIQUETA_DA_DATA_DUPLA] for lugar in rotinas.LUGAR_DA_ISCA.values())
+        [api_shopee.ETIQUETA_ISCA, lugar, etiqueta] for lugar in rotinas.LUGAR_DA_ISCA.values()
+        for etiqueta in (rotinas.ETIQUETA_DA_DATA_DUPLA, rotinas.ETIQUETA_DO_AMIGO))
     assert all(link == PAGINA for link, _e in conversao.pedidos)
     assert sorted((l[2], l[3], l[4]) for l in _linhas(bm)) == sorted(
         ("enviado (vespera)", tipo, 1) for tipo in rotinas.LUGAR_DA_ISCA)

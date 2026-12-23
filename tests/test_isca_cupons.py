@@ -1,6 +1,7 @@
 """A isca de cupons (P327 2 e P334 1): 1 post por dia em cada canal com o link da página dos cupons convertido."""
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from urllib.parse import unquote
 
 import pytest
 
@@ -80,13 +81,68 @@ def test_isca_com_o_link_converte_com_a_marca_e_o_lugar_e_posta_o_texto_fixo(bm,
     _canal_aberto(bm, hoje)
     bm.db.salvar_config(rotinas.CHAVE_DA_ISCA, {"link": PAGINA})
     pedidos = _conversao(monkeypatch)
+    botoes = []
+    postar = bm.bot.send_message
+
+    async def com_botoes(chat, texto, **k):
+        botoes.append(k.get("reply_markup"))
+        return await postar(chat, texto, **k)
+    monkeypatch.setattr(bm.bot, "send_message", com_botoes)
     rodar(bm.disparar_mensagem("isca_cupons_viral"))
-    assert pedidos == [(PAGINA, ["isca", "viral"])]
+    # O link do post e o do Mandar no WhatsApp, que diz quem veio por um amigo.
+    assert pedidos == [(PAGINA, ["isca", "viral"]), (PAGINA, ["isca", "viral", "amigo"])]
+    (botao,), = botoes[0].inline_keyboard
+    assert botao.text == "Mandar no WhatsApp 💬"
+    assert unquote(botao.url) == f"https://wa.me/?text={rotinas.CUPONS_PARA_UM_AMIGO}\n{CONVERTIDO}"
     assert len(envio) == 1
     chat, texto = envio[0]
     assert chat == bm.GRUPO_VIRAL_ID
     assert texto == f"{rotinas.TEXTO_DA_ISCA}\n{CONVERTIDO}" and PAGINA not in texto
     assert bm.ler_config_rotina()["historico_diario"]["contagem"]["isca_cupons_viral"] == ["15:00"]
+
+
+def test_a_isca_sai_sem_o_botao_quando_so_o_link_do_amigo_nao_converte(bm, relogio, envio, monkeypatch):
+    relogio("15:00")
+    _canal_aberto(bm, datetime.now(bm.fuso_horario).strftime("%Y-%m-%d"))
+    bm.db.salvar_config(rotinas.CHAVE_DA_ISCA, {"link": PAGINA})
+
+    async def converter(link, sub_ids="geral", avisar_falha=True, **k):
+        assert avisar_falha is ("amigo" not in sub_ids)        # o link que não vai ao post não conta como sem conversão
+        return link if "amigo" in sub_ids else CONVERTIDO
+    monkeypatch.setattr(api_shopee, "converter_link_shopee", converter)
+    rodar(bm.disparar_mensagem("isca_cupons_viral"))
+    assert len(envio) == 1 and rodar(bm.botao_da_isca("isca_cupons_viral")) is None
+
+
+@pytest.mark.parametrize("tipo, link", [("link_grupo_viral", "LINK_GRUPO_VIRAL"), ("link_grupo_publico", "LINK_GRUPO_PUBLICO")])
+def test_o_convite_do_canal_abre_o_whatsapp_e_o_telegram_com_ele_pronto(bm, relogio, monkeypatch, tipo, link):
+    relogio("15:00")
+    _canal_aberto(bm, datetime.now(bm.fuso_horario).strftime("%Y-%m-%d"))
+    sub = bm.ler_submissao_config()
+    sub.update({"grupo_id": -1001, "topicos_rotina": []})
+    bm.salvar_submissao_config(sub)
+    enviados = []
+
+    async def send_message(chat, texto, **k):
+        enviados.append((texto, k.get("reply_markup")))
+        return SimpleNamespace(message_id=len(enviados))
+
+    async def texto_do_convite(prompt, reserva):
+        return "Chame um amigo!"
+
+    async def sem_espera(_segundos):
+        return None
+    monkeypatch.setattr(bm.bot, "send_message", send_message)
+    monkeypatch.setattr(bm, "texto_do_convite", texto_do_convite)
+    monkeypatch.setattr(bm.asyncio, "sleep", sem_espera)
+    monkeypatch.setattr(bm, "contar_videos_pendentes", lambda chat: 0)
+    rodar(bm.disparar_mensagem(tipo))
+    (convite, sem_botao), (do_link, botoes) = enviados
+    endereco = getattr(bm, link)
+    assert (convite, sem_botao) == ("Chame um amigo!", None) and endereco in do_link
+    (zap,), (telegram,) = botoes.inline_keyboard
+    assert unquote(zap.url) == f"https://wa.me/?text={rotinas.PARA_UM_AMIGO[tipo]}\n{endereco}"
+    assert unquote(telegram.url) == f"https://t.me/share/url?url={endereco}&text={rotinas.PARA_UM_AMIGO[tipo]}"
 
 
 def test_isca_cujo_link_nao_converte_nao_sai(bm, relogio, envio, monkeypatch):
@@ -371,7 +427,7 @@ def test_a_isca_leva_o_produto_nao_pago_de_ontem_com_o_link_da_segunda_chance(bm
     anuncio = "https://shopee.com.br/product/9/222"
     pedidos = _isca_do_viral(bm, relogio, monkeypatch, anuncio)
     rodar(bm.disparar_mensagem("isca_cupons_viral"))
-    assert pedidos == [(PAGINA, ["isca", "viral"]), (anuncio, ["chance", "viral"])]
+    assert pedidos == [(PAGINA, ["isca", "viral"]), (anuncio, ["chance", "viral"]), (PAGINA, ["isca", "viral", "amigo"])]
     assert len(envio) == 1
     assert envio[0][1] == (f"{rotinas.TEXTO_DA_ISCA}\n{CONVERTIDO}\n"
                            f"Ontem quase levaram: Garrafa térmica 🛒\n{CONVERTIDO}")
@@ -380,12 +436,12 @@ def test_a_isca_leva_o_produto_nao_pago_de_ontem_com_o_link_da_segunda_chance(bm
 def test_sem_o_link_do_produto_a_isca_sai_sem_a_segunda_chance(bm, relogio, envio, monkeypatch):
     pedidos = _isca_do_viral(bm, relogio, monkeypatch, None)
     rodar(bm.disparar_mensagem("isca_cupons_viral"))
-    assert pedidos == [(PAGINA, ["isca", "viral"])]
+    assert pedidos == [(PAGINA, ["isca", "viral"]), (PAGINA, ["isca", "viral", "amigo"])]
     assert envio[0][1] == f"{rotinas.TEXTO_DA_ISCA}\n{CONVERTIDO}"
 
 
 def test_a_isca_de_outro_canal_nao_leva_o_nao_pago_do_viral(bm, relogio, envio, monkeypatch):
     pedidos = _isca_do_viral(bm, relogio, monkeypatch, "https://shopee.com.br/product/9/222")
     rodar(bm.disparar_mensagem("isca_cupons"))
-    assert pedidos == [(PAGINA, ["isca", "canalafiliados"])]
+    assert pedidos == [(PAGINA, ["isca", "canalafiliados"]), (PAGINA, ["isca", "canalafiliados", "amigo"])]
     assert envio[0][1] == f"{rotinas.TEXTO_DA_ISCA}\n{CONVERTIDO}"
