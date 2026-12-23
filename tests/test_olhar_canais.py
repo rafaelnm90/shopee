@@ -398,7 +398,7 @@ def test_a_busca_diz_em_que_lugar_os_canais_dele_aparecem_e_os_parecidos(monkeyp
         async def __call__(self, pedido):
             pedidos.append(pedido)
             if isinstance(pedido, GetFullChannelRequest):
-                return N(full_chat=N(about="Vídeos  de graça\ntodo dia"))
+                return N(full_chat=N(about="Vídeos  de graça\ntodo dia", pinned_msg_id=77 if pedido.channel is dele else None))
             if isinstance(pedido, GetChannelRecommendationsRequest):
                 return types.messages.ChatsSlice(count=31, chats=[outro])
             if pedido.q == oc.BUSCAS[0]:
@@ -407,6 +407,10 @@ def test_a_busca_diz_em_que_lugar_os_canais_dele_aparecem_e_os_parecidos(monkeyp
             if pedido.q == oc.BUSCAS[1]:
                 return types.contacts.Found(my_results=[types.PeerChannel(5)], results=[types.PeerChannel(9)], chats=[outro, dele], users=[])
             raise ValueError("não deu")
+
+        async def get_messages(self, entidade, ids):
+            assert (entidade, ids) == (dele, 77)
+            return N(message="Comece por\naqui", date=datetime(2026, 12, 1, 12, 0))
 
     async def sem_esperar(_s):
         return None
@@ -417,8 +421,9 @@ def test_a_busca_diz_em_que_lugar_os_canais_dele_aparecem_e_os_parecidos(monkeyp
     assert f"| {oc.BUSCAS[0]} | Acervo em 3º | nenhum | 3 |" in texto
     assert f"| {oc.BUSCAS[1]} | nenhum | Acervo | 1 |" in texto            # a dona do canal o vê à parte
     assert "1. uma pessoa ou um bot\n2. Vídeos Prontos (@prontos), 544 membros, canal, fonte dos robôs\n3. Acervo (@acervo)" in texto
-    assert "## Acervo: Acervo (@acervo), 223 membros, canal\ndescrição: Vídeos de graça todo dia\nparecidos: 31\n- Vídeos Prontos" in texto
-    assert "## Grupo: Grupo, 93 membros, grupo\n" in texto and "parecidos: 0" in texto
+    assert ("## Acervo: Acervo (@acervo), 223 membros, canal\ndescrição: Vídeos de graça todo dia\nfixada: 01/12/2026, "
+            "Comece por aqui\nparecidos: 31\n- Vídeos Prontos") in texto
+    assert "## Grupo: Grupo, 93 membros, grupo\n" in texto and "fixada: nenhuma\nparecidos: 0" in texto
     # O Telegram só dá os parecidos de canal, e nada aqui escreve em lugar nenhum.
     assert sum(isinstance(p, GetChannelRecommendationsRequest) for p in pedidos) == 1
     assert {type(p) for p in pedidos} == {SearchRequest, GetFullChannelRequest, GetChannelRecommendationsRequest}
