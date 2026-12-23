@@ -8,8 +8,12 @@ barra teclado montado à mão.
 - teclado_com_cancelar(texto): um botão de confirmar ao lado do Cancelar ❌.
 - teclado_cancelar, teclado_aprovar_cancelar e teclado_janela_dia_todo: os que
   vários painéis usam iguais, para o texto de um botão mudar em todos.
+- botoes_para_um_amigo(texto, link): os botões embaixo de um post dos canais, para quem lê
+  mandar o link a um amigo com o texto pronto.
 """
-from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+from urllib.parse import quote
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 
 
 def montar_teclado(linhas):
@@ -25,3 +29,18 @@ def teclado_com_cancelar(texto_botao):
 teclado_cancelar = montar_teclado([[KeyboardButton(text="Cancelar ❌")]])
 teclado_aprovar_cancelar = teclado_com_cancelar("Aprovar ✅")
 teclado_janela_dia_todo = montar_teclado([[KeyboardButton(text="Dia Todo (24h) 🕛")], [KeyboardButton(text="Cancelar ❌")]])
+
+
+def botoes_para_um_amigo(texto, link, telegram=False):
+    """
+    O botão que abre o WhatsApp de quem lê com o texto e o link prontos, para ela escolher o amigo; com telegram=True,
+    também o que abre a escolha da conversa no Telegram. Nada é mandado sem a pessoa escolher para quem.
+    Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Canal principal.
+    """
+    pronto = quote(f"{texto}\n{link}", safe="")
+    linhas = [[InlineKeyboardButton(text="Mandar no WhatsApp 💬", url=f"https://wa.me/?text={pronto}")]]
+    if telegram:
+        linhas.append([InlineKeyboardButton(
+            text="Mandar no Telegram ✈️",
+            url=f"https://t.me/share/url?url={quote(link, safe='')}&text={quote(texto, safe='')}")])
+    return InlineKeyboardMarkup(inline_keyboard=linhas)

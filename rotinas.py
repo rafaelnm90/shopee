@@ -32,6 +32,16 @@ NOME_DO_LUGAR_DA_ISCA = {"isca_cupons": "Canal Afiliados", "isca_cupons_viral": 
                          "isca_cupons_publico": "Grupo Público"}
 CHAVE_DA_ISCA = "isca_cupons"
 TEXTO_DA_ISCA = "Cupons do dia na Shopee 🎟️ Pegue os seus antes de comprar"
+# O texto que vai pronto quando quem lê toca em Mandar no WhatsApp 💬 (ou no Telegram ✈️) embaixo do convite do próprio canal
+# e da isca de cupons (teclados.botoes_para_um_amigo): os amigos de quem já está no canal são quem mais entra e compra (as
+# aulas 307 e 308 do curso 25), e copiar o link à mão dava trabalho. O link da isca leva também a ETIQUETA_DO_AMIGO, para
+# as vendas dele aparecerem à parte. Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Canal principal.
+PARA_UM_AMIGO = {
+    "link_grupo": "Um canal de graça com vídeos de produtos da Shopee, para postar com o seu link de afiliado:",
+    "link_grupo_viral": "Um canal de graça com vídeos virais da Shopee, cada um com o link do produto:",
+    "link_grupo_publico": "Um grupo de graça para afiliados da Shopee, com baixador de vídeos e buscador de produtos:"}
+CUPONS_PARA_UM_AMIGO = "Os cupons do dia na Shopee 🎟️ É só tocar e pegar os seus:"
+ETIQUETA_DO_AMIGO = "amigo"
 # A segunda chance (P357 2 e P358 1): o post da isca de cupons do canal ganha a linha do produto do pedido de
 # ontem que ficou sem pagar e veio desse canal (vendas.produto_de_segunda_chance), com o link dele; sem pedido
 # assim, a isca sai como sempre. O nome do produto vai encurtado numa palavra inteira.

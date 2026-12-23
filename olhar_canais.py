@@ -10,7 +10,9 @@ o mesmo, só com o texto, nos grupos dos outros em que a conta dele já está (p
 dúvidas e as mudanças de regra da Shopee), com o que a IA separou; lá, nada é postado nem respondido. As vistas dizem
 quantas pessoas veem cada tipo de post dos canais dele, por hora e por dia, na última semana (toda segunda). Os grupos
 dizem em quais grupos dos outros as pessoas podem divulgar (convites_nos_grupos.py, P452 3). A busca diz em que lugar os
-canais dele aparecem quando alguém procura no Telegram, e quais canais o Telegram mostra como parecidos com os dele.
+canais dele aparecem quando alguém procura no Telegram, e quais canais o Telegram mostra como parecidos com os dele. As
+fontes dizem que canais e grupos dos outros, em que a conta já está, mandam vídeo com link da Shopee, e se os robôs já os
+capturam.
 
 Quem lê é a conta principal, dentro do divulgacao_canal: uma sessão do Telethon não pode estar em dois processos. O
 olhar_canais.yml deixa o pedido no banco (CHAVE), o laço da conta (loop_da_conta) o atende em poucos segundos, só
@@ -19,7 +21,8 @@ lendo, e o resultado fica em PASTA até o próximo. Usado por: divulgacao_canal 
 O repositório e os logs do Actions são públicos, e aqui há nomes e mensagens de pessoas: o pacote só sai cifrado, com
 a chave do registro_privado, e no log vão só as contagens.
 
-    python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas | grupos | busca   pede e espera ficar pronto (no servidor)
+    python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas | grupos | busca | fontes   pede e espera ficar pronto
+                                                             (no servidor)
     python3 olhar_canais.py cifrado                          o último pacote, cifrado (no servidor)
     python3 olhar_canais.py apagar                           apaga o último pacote (no servidor)
     python3 olhar_canais.py ler ARQUIVO PASTA                abre no scratchpad do Claude
@@ -55,7 +58,7 @@ ROBO = "divulgacao"
 PROCESSO = "olhar do Claude"
 CHAVE = "olhar_canais"
 PASTA = os.path.expanduser("~/shopee_video/olhar")
-OLHAR, RADAR, VISTAS, GRUPOS, BUSCA = "olhar", "radar", "vistas", "grupos", "busca"
+OLHAR, RADAR, VISTAS, GRUPOS, BUSCA, FONTES = "olhar", "radar", "vistas", "grupos", "busca", "fontes"
 PEDIDO, PRONTO, FALHOU = "pedido", "pronto", "falhou"
 
 PASTAS_DO_SISTEMA = ("/usr/local/bin", "/usr/bin", "/bin")
@@ -641,14 +644,15 @@ BUSCAS = ("vídeos shopee", "videos shopee", "vídeos para afiliados", "vídeos 
 RESULTADOS_DA_BUSCA, PRIMEIROS_DA_BUSCA = 50, 10
 
 
-def _linha_do_canal(canal):
-    """Um canal da busca numa linha: o nome, o endereço, os membros e o tipo."""
+def _linha_do_canal(canal, capturados=()):
+    """Um canal da busca numa linha: o nome, o endereço, os membros, o tipo e se os robôs já capturam os vídeos dele."""
     outros = [u.username for u in getattr(canal, "usernames", None) or [] if getattr(u, "active", False)]
     endereco, membros = getattr(canal, "username", None) or (outros[0] if outros else None), getattr(canal, "participants_count", None)
     if not getattr(canal, "title", None):
         return "uma pessoa ou um bot"
     return (canal.title + (f" (@{endereco})" if endereco else "") + (f", {membros} membros" if membros else "")
-            + (", canal" if getattr(canal, "broadcast", False) else ", grupo"))
+            + (", canal" if getattr(canal, "broadcast", False) else ", grupo")
+            + (", fonte dos robôs" if {f"-100{getattr(canal, 'id', '')}", f"@{(endereco or '').lower()}"} & set(capturados) else ""))
 
 
 async def _parecidos(client, chat_id, nome):
@@ -674,7 +678,7 @@ async def busca(client, _horas, pasta):
     """
     from telethon import utils as do_telethon
     from telethon.tl.functions.contacts import SearchRequest
-    meus = {int(chat_id): nome for chat_id, nome in conversas_do_rafael()}
+    meus, capturados = {int(chat_id): nome for chat_id, nome in conversas_do_rafael()}, convites_nos_grupos.fontes()
     contas, partes, resumo = {"buscas": 0, "aparece": 0, "sem_abrir": 0}, [], []
     for consulta in BUSCAS:
         try:
@@ -690,7 +694,7 @@ async def busca(client, _horas, pasta):
         contas["buscas"] += 1
         contas["aparece"] += bool(dele)
         resumo.append(f"| {consulta} | {', '.join(dele) or 'nenhum'} | {', '.join(a_parte) or 'nenhum'} | {len(todos)} |")
-        partes.append("\n".join([f"## {consulta}"] + [f"{posicao}. {_linha_do_canal(canais.get(ident))}"
+        partes.append("\n".join([f"## {consulta}"] + [f"{posicao}. {_linha_do_canal(canais.get(ident), capturados)}"
                                                       for posicao, ident in enumerate(todos[:PRIMEIROS_DA_BUSCA], 1)]) + "\n")
         await asyncio.sleep(2)
     for chat_id, nome in meus.items():
@@ -699,6 +703,53 @@ async def busca(client, _horas, pasta):
         arquivo.write("\n".join([f"# Os canais do Rafael na busca do Telegram ({_agora():%d/%m %H:%M})", "",
                                  "| o que a pessoa digita | na lista de todos | na lista da própria conta | resultados |",
                                  "|---|---|---|---|"] + resumo) + "\n\n" + "\n".join(partes))
+    return contas
+
+
+# As fontes de vídeo: os DIAS_DAS_FONTES últimos dias de cada conversa, até PRAZO_DAS_FONTES s de leitura no total (o
+# workflow espera LIMITE_DA_ESPERA).
+DIAS_DAS_FONTES, MENSAGENS_DAS_FONTES, PRAZO_DAS_FONTES, RESPIRO_DAS_FONTES = 7, 300, 330, 0.4
+
+
+async def fontes(client, _horas, pasta):
+    """
+    Quantos vídeos com link da Shopee cada canal e grupo dos outros em que a conta já está mandou na última semana, só
+    lendo, e se os robôs já os capturam: em 22/12/2026, só 8 dos 99 grupos do Espião tinham mandado vídeo no dia. Devolve
+    as contagens.
+    """
+    desde, fim = datetime.now(timezone.utc) - timedelta(days=DIAS_DAS_FONTES), time.monotonic() + PRAZO_DAS_FONTES
+    dele, capturados = {chat_id for chat_id, _nome in conversas_do_rafael()}, convites_nos_grupos.fontes()
+    contas, achadas = {"conversas": 0, "fontes_novas": 0, "sem_abrir": 0}, []
+    async for dialogo in client.iter_dialogs():
+        if time.monotonic() > fim or (dialogo.date and dialogo.date < desde and not dialogo.pinned):
+            break
+        if not (dialogo.is_group or dialogo.is_channel) or str(dialogo.id) in dele:
+            continue
+        videos_dela = com_link = 0
+        try:
+            async for mensagem in client.iter_messages(dialogo.entity, limit=MENSAGENS_DAS_FONTES):
+                if mensagem.date and mensagem.date < desde:
+                    break
+                if getattr(mensagem, "video", None):
+                    videos_dela += 1
+                    com_link += bool(links_shopee.extrair_link_shopee(mensagem))
+        except Exception:
+            contas["sem_abrir"] += 1
+            continue
+        contas["conversas"] += 1
+        if videos_dela:
+            endereco = (getattr(dialogo.entity, "username", None) or "").lower()
+            capturada = bool({str(dialogo.id), f"@{endereco}"} & capturados)
+            contas["fontes_novas"] += bool(com_link and not capturada)
+            achadas.append((com_link, videos_dela, capturada, f"{dialogo.name} ({dialogo.id}" + (f", @{endereco}" if endereco else "") + ")",
+                            getattr(dialogo.entity, "participants_count", None)))
+        await asyncio.sleep(RESPIRO_DAS_FONTES)
+    linhas = [f"| {nome} | {membros or '?'} | {com_link} | {quantos} | {'sim' if capturada else 'não'} |"
+              for com_link, quantos, capturada, nome, membros in sorted(achadas, key=lambda f: (f[0], f[1]), reverse=True)]
+    with open(os.path.join(pasta, "fontes.md"), "w", encoding="utf-8") as arquivo:
+        arquivo.write(f"# Quem manda vídeo com link da Shopee, os últimos {DIAS_DAS_FONTES} dias (até {_agora():%d/%m %H:%M})\n\n"
+                      "| canal ou grupo | membros | vídeos com link | vídeos | os robôs capturam |\n|---|---|---|---|---|\n"
+                      + "\n".join(linhas) + "\n")
     return contas
 
 
@@ -712,7 +763,8 @@ async def atender(client):
     os.makedirs(provisoria)
     tipo = pedido.get("tipo") or OLHAR
     try:
-        ler = {RADAR: radar, VISTAS: vistas, GRUPOS: grupos, BUSCA: busca}.get(tipo, olhar)
+        ler = {RADAR: radar, VISTAS: vistas, GRUPOS: grupos, BUSCA: busca,
+               FONTES: fontes}.get(tipo, olhar)
         contas = await ler(client, int(pedido.get("horas") or HORAS_PADRAO), provisoria)
     except Exception as erro:
         shutil.rmtree(provisoria, ignore_errors=True)
@@ -750,6 +802,7 @@ def contagens(contas):
     nomes = {"conversas": "conversa(s)", "mensagens": "mensagem(ns)", "posts": "post(s) com visualizações",
              "imagens": "folha(s) de imagens",
              "deixam": "em que as pessoas divulgam", "buscas": "busca(s)", "aparece": "em que um canal dele aparece",
+             "fontes_novas": "que manda(m) vídeo com link e os robôs não capturam",
              "suspeitas": "para olhar primeiro", "separadas": "separada(s) pela IA", "sem_ia": "lote(s) sem a IA",
              "sem_quadros": "vídeo(s) sem os quadros", "sem_abrir": "sem abrir"}
     return ", ".join(f"{contas[chave]} {nome}" for chave, nome in nomes.items() if chave in (contas or {}))
@@ -809,7 +862,7 @@ def _pedir_e_esperar(tipo, horas):
 
 
 def main(argumentos):
-    if argumentos and argumentos[0] in (OLHAR, RADAR, VISTAS, GRUPOS, BUSCA) and len(argumentos) <= 2:
+    if argumentos and argumentos[0] in (OLHAR, RADAR, VISTAS, GRUPOS, BUSCA, FONTES) and len(argumentos) <= 2:
         padrao = HORAS_DO_RADAR if argumentos[0] == RADAR else HORAS_PADRAO
         horas = argumentos[1] if len(argumentos) == 2 else ""
         return _pedir_e_esperar(argumentos[0], int(horas) if horas.isdigit() and int(horas) else padrao)

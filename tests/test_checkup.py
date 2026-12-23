@@ -1007,6 +1007,13 @@ def test_rotina_antiga_do_banco_nao_conta_e_a_que_falta_mostra_a_linha_do_tempo(
     assert r["Viral"]["linha_do_tempo"]["promo_principal"] == [
         ("09:05", "enviada"), ("13:05", "adiada (intercalação)"), ("15:05", "enviada"),
         ("19:05", "adiada (mesmo assunto em seguida)")]
+    # Com os horários marcados na grade do dia, dá para ver se ela se perdeu num reinício do bot (22/12).
+    grade = {"job_rotina_promo_principal_1": "2026-10-23 15:00:00", "job_rotina_promo_principal_0": "2026-10-23 09:00:00",
+             "job_rotina_promo_principal_publico_0": "2026-10-23 11:00:00"}
+    db.salvar_config("rotinas_horarios_do_dia", {"data": "2026-10-23", "horarios": grade})
+    assert checkup.marcados_da_rotina("promo_principal", AGORA) == ["09:00", "15:00"]
+    db.salvar_config("rotinas_horarios_do_dia", {"data": "2026-10-22", "horarios": grade})
+    assert checkup.marcados_da_rotina("promo_principal", AGORA) == []
 
 
 def test_rotina_adiada_ha_pouco_ainda_vai_sair_e_a_de_ontem_que_nao_saiu_e_cobrada():

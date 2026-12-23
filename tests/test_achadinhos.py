@@ -163,7 +163,7 @@ def test_o_garimpo_posta_com_o_nome_curto_a_prova_e_o_preco_de_entrada(bm, monke
         vistos["pedido"] = pedido
         return "💍 Cada joia no seu lugar\nPorta Joias Organizador"
 
-    async def converter(link, etiquetas):
+    async def converter(link, etiquetas, avisar_falha=True):
         return link
 
     def legenda(*partes):
@@ -192,13 +192,14 @@ def test_o_garimpo_posta_com_o_nome_curto_a_prova_e_o_preco_de_entrada(bm, monke
     ("0", [247], "ofertas")])           # nenhum combina: só o feed central, uma vez
 def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, topicos, etiqueta):
     from conftest import rodar
-    envios, etiquetas_do_link = [], []
+    envios, etiquetas_do_link, botoes = [], [], []
 
     class Foto:
         file_id = "foto"
 
     class Enviada:
         photo = [Foto()]
+        reply_markup = "o botão do post"
 
     async def ofertas(palavra, limite=40):
         return [{"itemId": 7, "productName": "Kit Farol Milha", "price": "30", "priceDiscountRate": 40, "ratingStar": "4.9",
@@ -207,12 +208,13 @@ def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, top
     async def ia(pedido):
         return f"🚗 Ilumine a estrada\nKit Farol Milha\n{resposta}"
 
-    async def converter(link, etiquetas):
+    async def converter(link, etiquetas, avisar_falha=True):
         etiquetas_do_link.append(etiquetas)
-        return link
+        return f"https://s.shopee.com.br/{len(etiquetas)}"
 
-    async def enviar(chat_id, photo, caption, parse_mode, message_thread_id):
+    async def enviar(chat_id, photo, caption, parse_mode, message_thread_id, reply_markup):
         envios.append((str(chat_id), message_thread_id))
+        botoes.append(reply_markup)
         return Enviada()
 
     async def sem_esperar(_s):
@@ -249,7 +251,21 @@ def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, top
     monkeypatch.setattr(bm.asyncio, "sleep", sem_esperar)
     rodar(bm.processar_garimpo_automatico(forcado=True))
     assert envios == [(grupo, topico) for topico in topicos]
-    assert etiquetas_do_link == [[bm.api_shopee.ETIQUETA_ACHADINHOS, etiqueta]]
+    # O link do post e o do Mandar no WhatsApp, que diz quem veio por um amigo; a cópia nas ofertas do dia leva o mesmo botão.
+    do_post = [bm.api_shopee.ETIQUETA_ACHADINHOS, etiqueta]
+    assert etiquetas_do_link == [do_post, do_post + [bm.rotinas.ETIQUETA_DO_AMIGO]]
+    from urllib.parse import unquote
+    pronto = unquote(botoes[0].inline_keyboard[0][0].url)
+    assert pronto == "https://wa.me/?text=Kit Farol Milha por R$ 30,00 na Shopee:\nhttps://s.shopee.com.br/3"
+    assert botoes[1:] == ["o botão do post"] * (len(topicos) - 1)
+
+
+def test_sem_a_conversao_o_achadinho_vai_sem_o_botao(bm, monkeypatch):
+    async def converter(link, etiquetas, avisar_falha=True):
+        assert avisar_falha is False         # o link que não vai ao post não conta como link sem conversão
+        return link
+    monkeypatch.setattr(bm, "converter_link_shopee", converter)
+    assert rodar(bm.botao_do_achadinho("https://shopee.com.br/x", "Casa", "Pote", 30)) is None
 
 
 def _foto(tamanho=(800, 800), cor=(30, 120, 200)):
