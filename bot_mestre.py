@@ -3173,13 +3173,19 @@ async def texto_da_isca_de_cupons(tipo):
 async def botao_da_isca(tipo, texto=rotinas.CUPONS_PARA_UM_AMIGO):
     """
     O Mandar no WhatsApp 💬 embaixo da isca de cupons do canal do tipo: o texto pronto e o mesmo link da página dos cupons,
-    com a etiqueta de quem veio por um amigo (rotinas.ETIQUETA_DO_AMIGO). None quando a conversão não sai: a isca vai
-    sem o botão.
+    com a etiqueta de quem veio por um amigo (rotinas.ETIQUETA_DO_AMIGO), e o convite da Central embaixo. None quando a
+    conversão não sai: a isca vai sem o botão.
     """
     link = link_da_isca(tipo)
     convertido = await api_shopee.converter_link_shopee(
         link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo], rotinas.ETIQUETA_DO_AMIGO], avisar_falha=False)
-    return botoes_para_um_amigo(texto, convertido) if convertido and convertido != link else None
+    return (botoes_para_um_amigo(texto, convertido, depois=convite_da_central()) if convertido and convertido != link
+            else None)
+
+
+def convite_da_central():
+    """O convite da Central de Achadinhos VIP que vai no WhatsApp embaixo da oferta ou dos cupons (rotinas.CONVITE_DA_CENTRAL)."""
+    return f"{rotinas.CONVITE_DA_CENTRAL}\n{LINK_CANAL_ACHADINHOS}"
 
 
 async def linha_da_segunda_chance(tipo):
@@ -8086,14 +8092,33 @@ def preco_de_cada_peca(nome, preco):
     return f"🧮 Sai a <b>{formatar_brl(math.ceil(round(preco * 100 / max(quantos), 4)) / 100)}</b> cada"
 
 
-def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios_precos=False, menor_preco=""):
+PROCESSO_DO_VIDEO = "achadinho: vídeo do produto"
+
+
+async def video_do_achadinho(item, nicho):
+    """
+    O link do vídeo do Rafael na Shopee Vídeo com o produto do achadinho (robo_shopee_video.video_do_produto), convertido
+    com a etiqueta dos Achadinhos e a do vídeo; "" sem o vídeo ou com a conversão que não sai. A prova em vídeo tira a
+    desconfiança do preço baixo e leva gente ao perfil dele. Decisão do Claude pela P449 1:
+    DECISOES.md, Grupo Público e Achadinhos.
+    """
+    link = robo_shopee_video.video_do_produto(item)
+    if not link:
+        return ""
+    convertido = await converter_link_shopee(link, [api_shopee.ETIQUETA_ACHADINHOS, nicho, "video"], avisar_falha=False)
+    certo = bool(convertido) and convertido != link
+    registro_processos.registrar("bot_mestre", PROCESSO_DO_VIDEO, "com o link" if certo else "link não converteu", ok=certo)
+    return convertido if certo else ""
+
+
+def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios_precos=False, menor_preco="", video=""):
     """
     A 1ª linha é o produto com o preço, porque a notificação do celular e a lista de conversas só mostram o começo do
     post; a chamada da IA (gancho) vem embaixo. Decisão do Claude pela P449 1: DECISOES.md, Grupo Público e Achadinhos.
     O preço é montado por código, nunca pela IA: o número sai sempre exato e o layout não quebra quando a IA falha.
     prova: a nota e os vendidos do anúncio (legendas.prova_do_produto). Com varios_precos (o preço muda com a cor ou o
     tamanho), o preço é "a partir de", sem o "De" de antes, que seria de outra opção. menor_preco: a frase do
-    precos_vistos, só quando o preço de agora é o menor que os robôs viram.
+    precos_vistos, só quando o preço de agora é o menor que os robôs viram. video: o link de video_do_achadinho.
     """
     # O sinal de menor num nome de anúncio ou na linha da IA quebraria o HTML, e o post não sairia.
     nome, gancho = html_escape(str(nome), quote=False), html_escape(gancho, quote=False) if gancho else gancho
@@ -8116,6 +8141,8 @@ def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios
         do_preco.append(menor_preco)
     if prova:
         do_preco.append(prova)
+    if video:
+        do_preco.append(f'🎬 <a href="{html_escape(video)}">Veja o produto em vídeo</a>')
     if do_preco:
         linhas += ["", *do_preco]
     linhas += ["", "🔗 <b>Confira a oferta aqui</b> 👇", link, "", "<i>⏳ Preço e estoque podem mudar.</i>"]
@@ -8125,7 +8152,8 @@ def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios
 async def botao_do_achadinho(link_original, nicho, nome, preco, varios_precos=False):
     """
     O Mandar no WhatsApp 💬 embaixo do achadinho: o produto com o preço e o link dele, com a etiqueta de quem veio por um
-    amigo (rotinas.ETIQUETA_DO_AMIGO). None quando a conversão não sai: o achadinho vai sem o botão.
+    amigo (rotinas.ETIQUETA_DO_AMIGO), e o convite da Central embaixo. None quando a conversão não sai: o achadinho vai
+    sem o botão.
     """
     _antes, atual, _taxa = preco_de_por(preco, 0)
     convertido = await converter_link_shopee(
@@ -8133,7 +8161,7 @@ async def botao_do_achadinho(link_original, nicho, nome, preco, varios_precos=Fa
     if not convertido or convertido == link_original:
         return None
     por = f" {'a partir de' if varios_precos else 'por'} {formatar_brl(atual)}" if atual else ""
-    return botoes_para_um_amigo(f"{nome}{por} na Shopee:", convertido)
+    return botoes_para_um_amigo(f"{nome}{por} na Shopee:", convertido, depois=convite_da_central())
 
 
 PROCESSO_DA_ARTE = "achadinho: foto"
@@ -8226,8 +8254,10 @@ async def textos_do_achadinho(anuncio, topicos=(), da_busca=1):
         f"O anúncio de um produto da Shopee tem este nome: {anuncio}\n\n"
         f"Responda em exatamente {3 if linha_do_topico else 2} linhas, sem aspas, sem número na frente e sem mais nada:\n"
         "Linha 1: uma chamada curta (no máximo 8 palavras) para um canal de ofertas do Telegram. Comece com um emoji "
-        "que combine com o produto. Foque no benefício ou no desejo que ele desperta, não no preço. Fale como gente, "
-        "sem palavra difícil. PROIBIDO citar qualquer valor, porcentagem, desconto ou prazo.\n"
+        "que combine com o produto. Foque no benefício ou no desejo que ele desperta, não no preço. Quando for algo de que a "
+        "pessoa costuma levar mais de um (roupa de cama, meia, pote, toalha), pode sugerir isso, como \"Leve um para cada "
+        "quarto\". Fale como gente, sem palavra difícil. PROIBIDO citar qualquer valor, porcentagem, desconto, frete ou "
+        "prazo.\n"
         "Linha 2: o nome do produto em até 45 letras, como quem compra procura: o que ele é e, quando o anúncio diz, a "
         "quantidade, o tamanho ou a cor. Só o que está no anúncio, sem marca, sem emoji e sem palavra de propaganda.\n"
         + linha_do_topico +
@@ -8465,7 +8495,7 @@ async def processar_garimpo_automatico(forcado=False):
         botao = await botao_do_achadinho(link_original, nome_nicho, nome, preco, varios_precos)
         prova = legendas.prova_do_produto((item_escolhido.get("ratingStar"), item_escolhido.get("sales")))
         legenda_final = montar_legenda_achadinho(nome, preco, taxa_desconto, prova, link_curto, gancho, varios_precos,
-                                                 menor_preco)
+                                                 menor_preco, await video_do_achadinho(item_id, nome_nicho))
         
         try:
             temp_img = f"temp/temp_achado_{item_id}.jpg"

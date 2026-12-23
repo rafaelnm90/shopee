@@ -41,6 +41,10 @@ PARA_UM_AMIGO = {
     "link_grupo_viral": "Um canal de graça com vídeos virais da Shopee, cada um com o link do produto:",
     "link_grupo_publico": "Um grupo de graça para afiliados da Shopee, com baixador de vídeos e lugar para postar os seus:"}
 CUPONS_PARA_UM_AMIGO = "Os cupons do dia na Shopee 🎟️ É só tocar e pegar os seus:"
+# Quem recebe de um amigo uma oferta dos Achadinhos ou os cupons é alguém que compra: embaixo do link vai também o convite
+# da Central de Achadinhos VIP, o grupo das ofertas, para ela não depender do amigo da próxima vez (aula 314 do curso 25).
+# Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Grupo Público e Achadinhos.
+CONVITE_DA_CENTRAL = "Todo dia tem mais ofertas garimpadas aqui:"
 ETIQUETA_DO_AMIGO = "amigo"
 # A segunda chance (P357 2 e P358 1): o post da isca de cupons do canal ganha a linha do produto do pedido de
 # ontem que ficou sem pagar e veio desse canal (vendas.produto_de_segunda_chance), com o link dele; sem pedido

@@ -93,7 +93,8 @@ def test_isca_com_o_link_converte_com_a_marca_e_o_lugar_e_posta_o_texto_fixo(bm,
     assert pedidos == [(PAGINA, ["isca", "viral"]), (PAGINA, ["isca", "viral", "amigo"])]
     (botao,), = botoes[0].inline_keyboard
     assert botao.text == "Mandar no WhatsApp 💬"
-    assert unquote(botao.url) == f"https://wa.me/?text={rotinas.CUPONS_PARA_UM_AMIGO}\n{CONVERTIDO}"
+    assert unquote(botao.url) == (f"https://wa.me/?text={rotinas.CUPONS_PARA_UM_AMIGO}\n{CONVERTIDO}\n\n"
+                                  f"{rotinas.CONVITE_DA_CENTRAL}\n{bm.LINK_CANAL_ACHADINHOS}")
     assert len(envio) == 1
     chat, texto = envio[0]
     assert chat == bm.GRUPO_VIRAL_ID
