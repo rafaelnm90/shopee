@@ -62,8 +62,8 @@ async def aplicar(bot, lugares, agora=None):
     """
     agora, estados = agora or datetime.now(fuso_horario), {}
     for lugar, chat in lugares.items():
-        for item, textos, campo, por in ((lugar, TEXTOS, "description", bot.set_chat_description),
-                                         (f"{lugar}:nome", NOMES, "title", bot.set_chat_title)):
+        for item, textos, campo, metodo in ((lugar, TEXTOS, "description", "set_chat_description"),
+                                            (f"{lugar}:nome", NOMES, "title", "set_chat_title")):
             texto, guardado = textos.get(lugar), (db.ler_config(CHAVE, {}) or {}).get(item) or {}
             if not texto or not chat or guardado.get("texto") == texto:
                 continue
@@ -73,7 +73,7 @@ async def aplicar(bot, lugares, agora=None):
                     estado = MUDADA_A_MAO
                 else:
                     if not _igual(no_ar, texto):
-                        await por(chat, texto)
+                        await getattr(bot, metodo)(chat, texto)
                     estado = POSTA
             except Exception as e:
                 logger.error(f"❌ [Apresentação] O texto novo de {item} não entrou: {type(e).__name__}")
