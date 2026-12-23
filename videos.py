@@ -585,6 +585,16 @@ def sem_som_nos_trechos(caminho, trechos, destino, espera=120):
     return ""
 
 
+def sem_o_som(caminho, destino, espera=120):
+    """Uma cópia do vídeo sem a trilha de som, em destino, com a imagem igual, sem recodificar; False quando não deu."""
+    try:
+        saida = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", caminho, "-map", "0:v:0", "-c", "copy",
+                                "-an", destino], capture_output=True, timeout=espera)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return saida.returncode == 0 and os.path.exists(destino) and os.path.getsize(destino) > 0
+
+
 def duracao(caminho, timeout=30):
     """A duração do vídeo em segundos, pelo ffprobe; 0 quando não dá para ler."""
     try:

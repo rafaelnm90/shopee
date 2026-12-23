@@ -7,6 +7,10 @@ junto da fila do Viral (assistente_shopee_video._candidatos, P458 2), sempre com
 Canal Afiliados e o grupo dos amigos), eles só vão com a autorização da dona do pack (PODE_REPASSAR); com ela, completam
 também o dia do Viral, junto dos canais abertos (canais_abertos.completar), um de cada assunto do grupo por vez.
 
+A dona pede que o vídeo do pack seja mudado antes de ir ao ar, porque milhares de alunos postam o mesmo e a Shopee pode
+tomá-lo por duplicado: o gancho, a capa, os textos e o estilo a nossa edição já põe, e a música é trocada pela nossa no vídeo
+em que ninguém fala (sem_a_musica_dele).
+
 A trava: o grupo que não deixa salvar o que posta, ou em que está escrito que é proibido repassar os vídeos, não é lido, e os
 guardados saem de uso (porque_nao_pode). As regras achadas ficam guardadas para o Claude ler (para_o_claude): ligar de novo
 um grupo que proíbe é uma pergunta ao Rafael.
@@ -30,7 +34,7 @@ import db
 import registro_processos
 from fuso import fuso_horario
 from links_shopee import extrair_link_shopee
-from videos import calcular_hash_video, verificar_e_otimizar_video
+from videos import calcular_hash_video, mudo, sem_o_som, verificar_e_otimizar_video
 
 logger = logging.getLogger("Pack_de_Videos")
 
@@ -44,17 +48,20 @@ GRUPO = "7a6004de"                # registro_processos.apelido do id do grupo
 PASTA = os.path.expanduser("~/shopee_video/pack")
 PROCESSO_DA_LEITURA = "pack: leitura do grupo"
 PROCESSO_DO_VIDEO = "pack: vídeo"
+PROCESSO_DA_MUSICA = "pack: música do vídeo"
 
 COMECO, LER_A_CADA = 4 * 60, 15 * 60          # s
 # Poucos por leitura: cada vídeo pequeno é refeito em 720p, e o servidor também edita os vídeos pedidos na hora.
 POR_LEITURA, MENSAGENS_POR_LEITURA = 5, 300
 PRIMEIRA_LEITURA = timedelta(hours=24)
 TENTATIVAS_POR_VIDEO = 3
-# O grupo manda uns 40 vídeos por dia: três dias dão uns 120, perto de 1 GB. "o servidor tbm não pode lotar viu!" (Rafael).
-DIAS_GUARDADOS, MAXIMO_GUARDADOS = 3, 150
+# O grupo se atualiza uma vez por semana, com uns 285 vídeos: ficam os da semana, até os 150 mais novos, uns 1,5 GB. "o
+# servidor tbm não pode lotar viu!" (Rafael).
+DIAS_GUARDADOS, MAXIMO_GUARDADOS = 8, 150
 MAIOR_VIDEO = 45 * 1024 * 1024    # o bot só envia até 50 MB
 DISCO_CHEIO = 70                  # %
 FORMATO = "%Y-%m-%d %H:%M:%S"
+ID_DO_PACK = re.compile(r"(?:^|[^a-z])pack_\d")
 
 REGRAS_A_CADA = timedelta(hours=24)
 PALAVRAS_DAS_REGRAS = ("proibido", "proibida", "repassar", "compartilhar", "revender", "pirataria")
@@ -106,9 +113,30 @@ def guardados():
     return [video for video in estado.get("videos") or [] if os.path.exists(video.get("caminho_video") or "")]
 
 
+def eh_do_pack(id_video):
+    """O id é de um vídeo do pack, sozinho, com a fonte na frente ("viral:pack_...") ou no caminho do Claude?"""
+    return bool(ID_DO_PACK.search(str(id_video or "")))
+
+
 def so_do_rafael(id_video):
-    """O vídeo é do pack (o id dele, com ou sem a fonte na frente) e não pode ir a outra pessoa (PODE_REPASSAR)?"""
-    return not PODE_REPASSAR and str(id_video or "").rsplit(":", 1)[-1].startswith("pack_")
+    """O vídeo é do pack e não pode ir a outra pessoa (PODE_REPASSAR)?"""
+    return not PODE_REPASSAR and eh_do_pack(id_video)
+
+
+def sem_a_musica_dele(id_video, arquivo, destino):
+    """
+    O vídeo do pack em que ninguém fala, sem o som dele, em destino: a edição põe a nossa música, ou a narração, como no
+    vídeo mudo. "" quando ele vai como veio: não é do pack, já é mudo, alguém fala nele ou não deu para ouvir.
+    """
+    if not eh_do_pack(id_video) or mudo(arquivo):
+        return ""
+    import narracao_shopee_video as narracao    # ele importa a edição, que importa quem usa este módulo
+    if not narracao.sem_fala(arquivo):
+        registro_processos.registrar("shopee_video", PROCESSO_DA_MUSICA, "com o som dele", "alguém fala nele ou não deu para ouvir")
+        return ""
+    trocada = sem_o_som(arquivo, destino)
+    registro_processos.registrar("shopee_video", PROCESSO_DA_MUSICA, "trocada" if trocada else "não deu para trocar", ok=trocada)
+    return destino if trocada else ""
 
 
 def para_o_viral():

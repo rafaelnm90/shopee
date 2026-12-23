@@ -84,6 +84,7 @@ from datetime import datetime, timedelta
 
 from cryptography.fernet import Fernet, InvalidToken
 
+import pack_de_videos
 import registro_processos
 import videos
 from fuso import fuso_horario
@@ -320,7 +321,7 @@ def guardar(ident, tipo, bruto, foto=None, dados=None, pronto_em=None, agora=Non
         pronto = _momento(pronto_em) if isinstance(pronto_em, str) else pronto_em
         conteudo = dict(dados or {}, id=str(ident), tipo=tipo,
                         pronto_em=(pronto or _agora(agora)).isoformat(), guardado_em=_agora(agora).isoformat(),
-                        pack_pode=pack_pode(agora))
+                        pack_pode=pack_pode(agora), trocar_a_musica=pack_de_videos.eh_do_pack(ident))
         with open(os.path.join(pasta, "dados.json"), "w", encoding="utf-8") as arquivo:
             json.dump(conteudo, arquivo, ensure_ascii=False, indent=1)
     except OSError as e:

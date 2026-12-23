@@ -1898,24 +1898,28 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     # Metade dos vídeos sem fala vai com a narração na voz de mulher, e a outra metade como antes, um e outro (P355 1).
     # O vídeo em que alguém fala por cima de uma música que abafa a fala vai com a fala separada; com alguém cantando,
     # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original. tem_musica: ele já
-    # leva a nossa música por baixo da narração, ou a dele, separada da fala, e nenhuma outra entra (P447 1).
-    som_refeito, tem_musica = None, False
+    # leva a nossa música por baixo da narração, ou a dele, separada da fala, e nenhuma outra entra (P447 1). O vídeo do
+    # pack em que ninguém fala entra sem a música dele (sem_musica), como um vídeo mudo (pack_de_videos).
+    original, som_refeito, sem_musica, tem_musica = video["arquivo"], None, "", False
     if (narrar or do_amigo) and not avisos:
+        sem_musica = pack_de_videos.sem_a_musica_dele(video.get("id"), original,
+                                                      os.path.splitext(destino)[0] + "_sem_a_musica.mp4")
+        original = sem_musica or original
         caminho = os.path.splitext(destino)[0] + "_narrado.mp4"
-        vez = narracao.narrar_para_postar(video["arquivo"], produto.get("nome", ""), caminho,
+        vez = narracao.narrar_para_postar(original, produto.get("nome", ""), caminho,
                                           **({"sorteada": True} if do_amigo else {}))
         if anotar is not None:
             anotar["narracao"] = vez
         if vez == narracao.COM_A_VOZ:
-            som_refeito, tem_musica = caminho, bool(estilo) and narracao.com_a_nossa_musica(video["arquivo"])
+            som_refeito, tem_musica = caminho, bool(estilo) and narracao.com_a_nossa_musica(original)
         elif not vez and not do_amigo:
             caminho = os.path.splitext(destino)[0] + "_separado.mp4"
-            if separacao.separar_para_postar(video["arquivo"], caminho) == separacao.SEPARADO:
+            if separacao.separar_para_postar(original, caminho) == separacao.SEPARADO:
                 som_refeito, tem_musica = caminho, True
     try:
         # Metade dos vídeos do Rafael abre com a frase na fórmula ("Achei na Shopee" ou "POV: você"), e a outra metade
         # com a de hoje, um e outro (P390 1); os do grupo dos amigos ficam de fora.
-        motivo, como, detalhe = edicao_video.editar_para_postar(som_refeito or video["arquivo"], foto, destino,
+        motivo, como, detalhe = edicao_video.editar_para_postar(som_refeito or original, foto, destino,
                                                                 produto.get("nome", ""), avisos=avisos,
                                                                 **({"cupom": cupom} if cupom else {}),
                                                                 **({"medir_a_abertura": True}
@@ -1924,9 +1928,9 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
                                                                 **({"estilo": estilo, "tem_musica": tem_musica}
                                                                    if estilo and not avisos else {}))
     finally:
-        if som_refeito:
+        for refeito in filter(None, (som_refeito, sem_musica)):
             try:
-                os.remove(som_refeito)
+                os.remove(refeito)
             except OSError:
                 pass
     # Com o Editor 1 o vídeo vai, mas conta como falha: o checkup mostra por que o Editor 2 não saiu.

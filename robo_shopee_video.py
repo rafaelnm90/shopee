@@ -8761,8 +8761,9 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
     cupom = cupom_do_video()
     # Metade dos vídeos sem fala vai com a narração na voz de mulher, e a outra metade como antes, um e outro (P355 1).
     # O vídeo em que alguém fala por cima de uma música que abafa a fala vai com a fala separada; com alguém cantando,
-    # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original.
-    som_refeito = None
+    # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original, ou o do pack em que
+    # ninguém fala, sem a música dele (pack_de_videos.sem_a_musica_dele), que vai como um vídeo mudo.
+    som_refeito, sem_musica = None, ""
     # O vídeo editado pelo Claude com a skill (o de IA, P420 1 e P421 1, e o da fonte do rascunho, P434 1): o corpo dele
     # vai com a capa, a seta, a miniatura e a chamada do fim por cima, como hoje (edicao_claude).
     corpo = video.get("corpo_da_skill") or ""
@@ -8771,15 +8772,18 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
     # Claude também: ele vai sem a voz de IA (P443 1), com o som e a manchete que o Claude deixou.
     medir = narrar and not alcool and not video.get("video_ia") and not corpo
     if medir:
+        sem_musica = pack_de_videos.sem_a_musica_dele(video.get("id"), video["arquivo"],
+                                                      os.path.splitext(copia)[0] + "_sem_a_musica.mp4")
+        som_refeito = sem_musica or None
         caminho = os.path.splitext(copia)[0] + "_narrado.mp4"
-        vez = narracao.narrar_para_postar(video["arquivo"], anuncio.get("nome", ""), caminho)
+        vez = narracao.narrar_para_postar(sem_musica or video["arquivo"], anuncio.get("nome", ""), caminho)
         if edicao is not None:
             edicao["narracao"] = vez
         if vez == narracao.COM_A_VOZ:
             som_refeito, rotulo_de_ia = caminho, True
         elif not vez:
             caminho = os.path.splitext(copia)[0] + "_separado.mp4"
-            if separacao.separar_para_postar(video["arquivo"], caminho) == separacao.SEPARADO:
+            if separacao.separar_para_postar(sem_musica or video["arquivo"], caminho) == separacao.SEPARADO:
                 som_refeito = caminho
 
     def editar(corpo_da_skill=""):
@@ -8813,10 +8817,10 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
             edicao["guardado"] = guardar_para_o_editar(copia, corpo or som_refeito or video["arquivo"],
                                                        anuncio.get("foto"), trocam, edicao.get("refazer"))
     finally:
-        if som_refeito:
+        for refeito in {som_refeito, sem_musica} - {None, ""}:
             # O Editar ✏️ fica com a ligação dele no disco ({id}_original.mp4).
             try:
-                os.remove(som_refeito)
+                os.remove(refeito)
             except OSError:
                 pass
     return como
