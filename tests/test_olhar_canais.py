@@ -566,3 +566,19 @@ def test_o_laco_segue_depois_de_um_erro(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         rodar(oc.loop_da_conta(None))
     assert len(vezes) == 2
+
+
+def test_na_conversa_com_o_bot_os_passos_vao_inteiros_e_os_lembretes_so_com_o_comeco():
+    # 23/12: o fim dos passos (o comentário para colar e o Rótulo de IA) ficava de fora do pacote.
+    from types import SimpleNamespace as N
+    passos, lembrete = "🎬 Postagem pronta " + "x" * 2500 + " fim dos passos", "🔔 Lembrete 4: " + "a mesma pergunta " * 80
+
+    def resumo(texto, **opcoes):
+        return oc.resumir(N(id=1, message=texto, date=None, reply_markup=None, reply_to=None, reactions=None), **opcoes)
+
+    inteiro = resumo(passos, no_privado=True)
+    assert inteiro["texto"].endswith("fim dos passos") and not inteiro["cortado"]
+    curto = resumo(lembrete, no_privado=True)
+    assert len(curto["texto"]) == oc.LETRAS_DO_LEMBRETE and curto["cortado"]
+    no_canal = resumo(passos)
+    assert len(no_canal["texto"]) == oc.LETRAS_DO_TEXTO and no_canal["cortado"]

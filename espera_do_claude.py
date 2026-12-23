@@ -193,13 +193,20 @@ async def _entregar_a_segunda_versao(ident, envio, vez, agora=None):
     """
     import assistente_shopee_video as assistente
     arquivo = await asyncio.to_thread(_com_o_claude, ident, envio) if vez == edicao_claude.EDITADO else ""
+    nota = edicao_claude.nao_deu(ident) or edicao_claude.aviso_do_claude(ident)
     if not arquivo:
+        if nota:
+            # A pessoa já tem o vídeo com a edição do robô: o que o Claude viu nele ainda chega antes de ela postar.
+            try:
+                await assistente.mandar_a_nota(bot_instance, envio, nota, admin_id=ADMIN_ID)
+            except Exception as e:
+                logger.warning(f"⚠️ [Edição do Claude] A nota não saiu: {type(e).__name__}")
         _tirar(ident)
         registro_processos.registrar(REGISTRO, PROCESSO, SEM_A_SEGUNDA_VERSAO, envio.get("tipo", ""), ok=None,
                                      agora=agora)
         return SEM_A_SEGUNDA_VERSAO
     try:
-        await assistente.entregar_a_segunda_versao(bot_instance, envio, arquivo, admin_id=ADMIN_ID)
+        await assistente.entregar_a_segunda_versao(bot_instance, envio, arquivo, admin_id=ADMIN_ID, nota=nota)
     except Exception as e:
         logger.warning(f"⚠️ [Edição do Claude] A 2ª versão não saiu: {type(e).__name__}")
         registro_processos.registrar(REGISTRO, PROCESSO, NAO_SAIU, type(e).__name__, ok=False, agora=agora)
@@ -270,8 +277,11 @@ async def _entregar(ident, envio, vez, agora=None):
         return NAO_SAIU
     # O estilo na legenda é o da edição do servidor: a do Claude tem o dela.
     levar = dict(envio, estilo="", do_claude=True) if como == COM_O_CLAUDE else envio
+    # O que o Claude viu no vídeo e a pessoa precisa saber antes de postar (P430 1), também quando ele não o editou.
+    nota = edicao_claude.nao_deu(ident) or edicao_claude.aviso_do_claude(ident)
     try:
-        await assistente.entregar_o_envio(bot_instance, ADMIN_ID, levar, arquivo, agora=agora)
+        await assistente.entregar_o_envio(bot_instance, ADMIN_ID, levar, arquivo, agora=agora,
+                                          aviso=assistente.nota_do_claude(nota))
     except Exception as e:
         logger.warning(f"⚠️ [Edição do Claude] O envio não saiu: {type(e).__name__}")
         registro_processos.registrar(REGISTRO, PROCESSO, NAO_SAIU, type(e).__name__, ok=False, agora=agora)
