@@ -64,6 +64,7 @@ import escolhas_da_edicao
 import espera_do_claude as espera
 import legendas
 import narracao_shopee_video as narracao
+import pack_de_videos
 import pedidos_do_canal
 import registro_processos
 import separacao_shopee_video as separacao
@@ -431,6 +432,9 @@ def _candidatos(fonte):
         # do Rafael): pegar de volta daria loop. Pedido do Rafael (30/10): DECISOES.md, Shopee Vídeo.
         fila = [item for item in fila if str(item.get("chat_origem")) != pedidos_do_canal.CANAL
                 and arquivo_do_proprio_clone(item)]
+        # Os do pack que o Rafael comprou entram na mesma escolha (P458 2); o que já foi à fila do Viral saiu da lista dele.
+        na_fila = {item.get("id") for item in fila}
+        fila += [video for video in pack_de_videos.guardados() if video.get("id") not in na_fila]
         fila = sorted(fila, key=lambda item: item.get("data_captura") or "", reverse=True)
         return [(f"viral:{item.get('id')}", item.get("caminho_video"), item.get("link_original"), "")
                 for item in fila]

@@ -59,6 +59,7 @@ import fila_espelhador
 import rotas_espelhador
 import rotas_sem_permissao  # a rota sem permissão no destino pausa depois de 7 dias (P384 1)
 import canais_abertos  # os canais abertos que completam o dia fraco do Viral, lidos sem entrar neles
+import pack_de_videos  # os vídeos do pack que o Rafael comprou (P458 2)
 import links_grupos  # atalhos dos grupos nos painéis
 import registro_processos  # cada processo, 3 dias, para o checkup do dia
 import conta_reserva  # a conta nova do Rafael se a principal for banida (P412 e P413)
@@ -520,6 +521,20 @@ async def capturar_do_canal_aberto(mensagem, canal):
     """A captura de um vídeo de canal aberto (canais_abertos), onde a conta não está e nenhum aviso de mensagem chega."""
     link_capturado = extrair_link_shopee(mensagem)
     return bool(link_capturado) and await capturar_o_video(mensagem, canal, link_capturado, mensagem.text or "")
+
+
+async def levar_do_pack_ao_viral(video):
+    """
+    Um vídeo guardado do pack (pack_de_videos) vai à fila do Viral, como uma captura, e sai da lista do pack. False quando o
+    link ou o arquivo já passou pelo Viral: ele continua só na escolha dos vídeos da Shopee Vídeo.
+    """
+    if verificar_e_registrar_espelho(video["link_original"], contexto="espiao") or verificar_e_registrar_hash(video["marca"]):
+        return False
+    salvar_na_fila_clonagem(video["caminho_video"], video["link_original"], chat_origem=video["chat_origem"],
+                            nome_origem=video["nome_origem"], msg_id=video["msg_id"], id_unico=video["id"])
+    pack_de_videos.tirar(video["id"])
+    registrar_historico_espiao(video["nome_origem"])
+    return True
 
 # ---------------- Espelhador ----------------
 def ler_espelhos_config():
@@ -1678,7 +1693,8 @@ async def main():
     asyncio.create_task(monitorar_topicos_submissao())
     asyncio.create_task(gravar_ultimas_mensagens_loop())
     asyncio.create_task(conferir_as_conversas_loop())
-    asyncio.create_task(canais_abertos.loop(client, capturar_do_canal_aberto))
+    asyncio.create_task(canais_abertos.loop(client, capturar_do_canal_aberto, levar_do_pack_ao_viral))
+    asyncio.create_task(pack_de_videos.loop(client))
 
     # A conta nova do Rafael se a principal dele for banida (P412 e P413): esta conta se anota (o id e o @, só no
     # banco) e entra pelos convites do preparo. Decisão do Rafael: DECISOES.md, Monitor, deploy e servidor.

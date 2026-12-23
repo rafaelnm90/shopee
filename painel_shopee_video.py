@@ -2509,7 +2509,7 @@ async def enviar_agora_handler(message: types.Message, state: FSMContext):
 EXPLICACAO_FONTES = (
     "🎞️ <b>De onde o robô puxa os vídeos?</b>\n\n"
     "• <b>Autorais 🎥</b>: feitos para afiliados repostarem (recomendado).\n"
-    "• <b>Viral (Espião) 🕵️</b>: vídeos de outros criadores; a Shopee não recomenda conteúdo "
+    "• <b>Viral (Espião) 🕵️</b>: vídeos de outros criadores, com os do pack que você comprou; a Shopee não recomenda conteúdo "
     "copiado (diretriz 7.2.1), e a IA pula os com marca d'água de outra plataforma.\n"
     "• <b>Canal Afiliados 📺</b>: os vídeos da fila do seu canal principal.\n"
     "• <b>Grupo Público 📬</b>: os vídeos enviados pelos membros.\n\n"
