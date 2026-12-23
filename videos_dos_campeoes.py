@@ -301,10 +301,10 @@ def _e_o_produto(video):
     return True if confere else False if motivo.startswith(ps.MOTIVO_OUTRO_PRODUTO) else None
 
 
-async def _olhar(post, campeao, link, agora):
-    """Baixa o vídeo do post e o guarda, com o link do anúncio do campeão, se é dele. Devolve o que aconteceu."""
+async def _olhar(post, campeao, oferta, agora):
+    """Baixa o vídeo do post e o guarda, com o link do anúncio do campeão (oferta), se é dele. Devolve o que aconteceu."""
     import assistente_shopee_video as assistente
-    do_pack = str(post.chat_id) == pack_de_videos.grupo_liberado()
+    link, do_pack = oferta["productLink"], str(post.chat_id) == pack_de_videos.grupo_liberado()
     # O "pack_" no id mantém as regras do pack: a música trocada e nunca a outra pessoa.
     ident = f"campeao_{'pack_' if do_pack else ''}{int(time.time())}_{random.randint(1000, 9999)}"
     os.makedirs(PASTA, exist_ok=True)
@@ -331,7 +331,7 @@ async def _olhar(post, campeao, link, agora):
         caminho = await verificar_e_otimizar_video(caminho)
         video = {"id": ident, "item": campeao["id"], "nome": campeao["nome"], "unidades": campeao["unidades"],
                  "comissao": campeao["comissao"], "caminho_video": caminho, "link_original": link, "marca": marca,
-                 "assinatura": assinatura, "chat_origem": str(post.chat_id),
+                 "assinatura": assinatura, "imagem": oferta.get("imageUrl") or "", "chat_origem": str(post.chat_id),
                  "nome_origem": getattr(getattr(post, "chat", None), "title", None) or "", "msg_id": post.id,
                  "data_captura": agora.strftime(FORMATO)}
         db.atualizar_config(CHAVE, lambda dados: dados.setdefault("videos", []).append(video))
@@ -367,7 +367,7 @@ async def procurar(client, agora=None):
         for post in posts[:OLHADOS_POR_CAMPEAO]:
             if lugares <= 0 or contas["guardados"] >= POR_DIA or contas["olhados"] >= OLHADOS_POR_DIA:
                 break
-            resultado = await _olhar(post, campeao, oferta["productLink"], agora)
+            resultado = await _olhar(post, campeao, oferta, agora)
             registro_processos.registrar("espiao", PROCESSO_DO_VIDEO, resultado, ok=True if resultado == GUARDADO else None)
             contas["olhados"] += 1
             sem_resposta = sem_resposta + 1 if resultado == SEM_RESPOSTA else 0

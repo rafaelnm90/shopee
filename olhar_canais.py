@@ -77,6 +77,8 @@ HORAS_PADRAO, HORAS_DO_RADAR, HORAS_MAXIMAS = 3, 24, 48
 MENSAGENS_POR_CONVERSA = 80
 LETRAS_DO_TEXTO = 1200
 QUADROS_POR_CONVERSA, QUADROS_POR_VIDEO = 3, 5
+# Os vídeos novos guardados para o Rafael postar: os dos campeões e os do pack.
+CAMPEOES_POR_OLHADA, DO_PACK_POR_OLHADA = 6, 4
 TAMANHO_DO_VIDEO = 25 * 1024 * 1024
 TAMANHO_DE_TODOS = 160 * 1024 * 1024
 CAPAS_POR_FOLHA, COLUNAS, LARGURA_DA_CAPA = 24, 8, 150
@@ -421,6 +423,45 @@ async def _quadros(client, mensagens, pasta, apelido, sobra):
     return folhas, gastos, sem_quadros
 
 
+async def _dos_guardados(pasta, desde):
+    """
+    As folhas dos vídeos guardados para o Rafael postar que entraram de desde (AAAA-MM-DD HH:MM:SS) em diante, uma por vídeo: os
+    dos campeões, com a foto do anúncio na frente para a conferência do produto, e os do pack. Só as que saíram.
+    """
+    def novos(guardados, quantos):
+        entraram = [v for v in guardados if (v.get("data_captura") or "") >= desde]
+        return sorted(entraram, key=lambda v: v["data_captura"], reverse=True)[:quantos]
+    folhas = []
+    for video in (novos(videos_dos_campeoes.por_usar(), CAMPEOES_POR_OLHADA)
+                  + novos(pack_de_videos.guardados(), DO_PACK_POR_OLHADA)):
+        temporaria = os.path.join(pasta, f"_{video['id']}")
+        os.makedirs(temporaria, exist_ok=True)
+        try:
+            if await asyncio.to_thread(videos.quadros, video["caminho_video"], temporaria, QUADROS_POR_VIDEO, LARGURA_DO_QUADRO):
+                imagens = [("o anúncio", await asyncio.to_thread(_foto_do_anuncio, video.get("imagem")))]
+                imagens += [(f"{i}/{QUADROS_POR_VIDEO}", os.path.join(temporaria, f"quadro_{i}.jpg"))
+                            for i in range(1, QUADROS_POR_VIDEO + 1)]
+                nome = f"{video['id']}.jpg"
+                if await asyncio.to_thread(_juntar, imagens, os.path.join(pasta, nome), LARGURA_DO_QUADRO, len(imagens)):
+                    folhas.append(nome)
+        except Exception as erro:
+            logger.warning(f"⚠️ [Olhar] Não consegui a folha de um vídeo guardado: {type(erro).__name__}")
+        finally:
+            shutil.rmtree(temporaria, ignore_errors=True)
+    return folhas
+
+
+def _foto_do_anuncio(endereco):
+    """A foto do anúncio (bytes), ou b"" sem ela: a folha sai só com os quadros."""
+    if not endereco:
+        return b""
+    import postador_shopee_video as ps
+    try:
+        return ps.baixar_foto(endereco) or b""
+    except Exception:
+        return b""
+
+
 # --- A leitura, na conta principal ---
 
 async def _mensagens(client, entidade, desde, quantas):
@@ -472,9 +513,12 @@ async def olhar(client, horas, pasta):
         contas["imagens"] += len(folhas)
         contas["suspeitas"] += len(suspeitas(resumos))
         contas["sem_quadros"] += sem_quadros
+    novos = await _dos_guardados(pasta, (_agora() - timedelta(hours=horas)).strftime(videos_dos_campeoes.FORMATO))
+    contas["imagens"] += len(novos)
+    dos_guardados = "Vídeos novos guardados para ele postar: " + ", ".join(novos) + "\n" if novos else ""
     with open(os.path.join(pasta, "canais.md"), "w", encoding="utf-8") as arquivo:
         arquivo.write(f"# Os canais e grupos do Rafael, as últimas {horas} h (até {_agora():%d/%m %H:%M})\n\n"
-                      + "\n".join(partes + [pack_de_videos.para_o_claude(), videos_dos_campeoes.para_o_claude()]))
+                      + "\n".join(partes + [pack_de_videos.para_o_claude(), videos_dos_campeoes.para_o_claude(), dos_guardados]))
     return contas
 
 

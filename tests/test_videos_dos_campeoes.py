@@ -39,7 +39,8 @@ def base(bm, monkeypatch):
     async def oferta(item):
         feito.ofertas.append(item)
         return None if item in feito.sem_anuncio else {
-            "itemId": item, "productLink": f"https://shopee.com.br/product/9/{item}", "priceMin": "100", "ratingStar": "4.9"}
+            "itemId": item, "productLink": f"https://shopee.com.br/product/9/{item}", "priceMin": "100", "ratingStar": "4.9",
+            "imageUrl": f"https://foto/{item}"}
 
     async def aberto(link):
         if link not in feito.levam:
@@ -139,6 +140,7 @@ def test_a_busca_guarda_o_video_do_campeao_com_o_link_do_anuncio_que_ja_vendeu()
         ("11", 3, "https://shopee.com.br/product/9/11")]
     assert contas == {"campeões": 2, "sem anúncio bom": 0, "já com vídeos": 0, "posts": 6, "olhados": 5, "guardados": 3}
     assert _registros() == ["guardado", "guardado", "repetido", "repetido", "guardado"]
+    assert [v["imagem"] for v in campeoes.guardados()] == ["https://foto/22", "https://foto/22", "https://foto/11"]
     do_pack, dos_grupos = campeoes.guardados()[:2]
     assert pack.so_do_rafael(f"viral:{do_pack['id']}") and not pack.eh_do_pack(dos_grupos["id"])
     assert campeoes.eh_de_campeao(f"viral:{do_pack['id']}") and campeoes.eh_de_campeao(dos_grupos["id"])
