@@ -1,6 +1,7 @@
 """
-O que nenhum texto dos canais do Rafael diz: promessa de venda, de ganho ou de prazo, engajamento que ninguém mediu e
-"pede o link nos comentários", quando o link vai junto ou na mensagem de baixo.
+O que nenhum texto dos canais do Rafael diz: promessa de venda, de ganho ou de prazo, engajamento que ninguém mediu, elogio
+que não é verdade ("conteúdo premium", "editado a dedo", "parceiro VIP") e "pede o link nos comentários", quando o link vai
+junto ou na mensagem de baixo.
 
 Em 22/12/2026, a IA das rotinas escrevia "o engajamento está absurdo" (com umas 12 visualizações por post), "vai gerar
 vendas automáticas todos os dias" e "economizei demais". Usado pelas rotinas e pelos convites do bot_mestre e pelos
@@ -21,11 +22,12 @@ LINK_NOUTRO_LUGAR = re.compile(
 PROMESSA = re.compile(
     r"engajament|visualiza[çc]|para de crescer|vend\w* (?:muito )?(?:autom[áa]tic|garantid|cert)|vendas? todos os dias|"
     r"renda extra|dinheiro f[áa]cil|ganh\w+ dinheiro|fi[cq]\w+ ric|\blucr|\bfatur", re.IGNORECASE)
+ELOGIO_FALSO = re.compile(r"\bpremium\b|\ba dedo\b|\bparceir\w+ vip\b|\bcanal vip\b", re.IGNORECASE)
 
 
 def erra(texto):
-    """O texto de um convite promete o que não é garantido ou manda procurar o link noutro lugar?"""
-    return LINK_NOUTRO_LUGAR.search(texto) or PROMESSA.search(texto)
+    """O texto de um convite promete o que não é garantido, elogia o que não é ou manda procurar o link noutro lugar?"""
+    return LINK_NOUTRO_LUGAR.search(texto) or PROMESSA.search(texto) or ELOGIO_FALSO.search(texto)
 
 
 async def conferido(gerar, prompt, errado, reserva):
