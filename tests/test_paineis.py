@@ -99,7 +99,8 @@ def test_o_painel_que_nao_da_para_editar_e_recriado(bm, monkeypatch):
     bm.db.salvar_config("painel_busca_msg", {"id": 55, "versao": "antiga"})
     rodar(bm.atualizar_texto_do_painel_busca())
     assert publicados == [200]
-    assert bm.db.ler_config("painel_busca_msg", {}) == {"id": 200, "versao": bm.versao_do_painel_busca()}
+    guardado = bm.db.ler_config("painel_busca_msg", {})
+    assert (guardado["id"], guardado["versao"]) == (200, bm.versao_do_painel_busca()) and guardado["em"]
 
 
 def test_o_painel_com_o_mesmo_texto_so_ganha_a_marca(bm, monkeypatch):
@@ -115,6 +116,23 @@ def test_sem_painel_publicado_ligar_nao_publica_nada(bm, monkeypatch):
     editados, publicados = _painel_busca_editavel(bm, monkeypatch)
     rodar(bm.atualizar_texto_do_painel_busca())
     assert editados == [] and publicados == []
+
+
+def test_o_painel_do_buscador_renova_com_24_h_antes_de_o_grupo_o_apagar(bm, monkeypatch):
+    # Em 23/12/2026, o tópico do Buscador estava vazio: o Autoexcluir do grupo apaga cada mensagem com 4 dias, e só uma
+    # busca nova trazia o painel de volta.
+    _editados, publicados = _painel_busca_editavel(bm, monkeypatch)
+    rodar(bm.renovar_painel_busca_velho())
+    assert publicados == []                                     # nenhum painel publicado ainda
+    bm.db.salvar_config("painel_busca_msg", {"id": 55, "versao": bm.versao_do_painel_busca()})
+    rodar(bm.renovar_painel_busca_velho())                      # o de antes da renovação volta ao ligar
+    assert publicados == [200]
+    criado = bm.datetime.strptime(bm.db.ler_config("painel_busca_msg", {})["em"], "%Y-%m-%d %H:%M:%S")
+    criado = criado.replace(tzinfo=bm.fuso_horario)
+    rodar(bm.renovar_painel_busca_velho(criado + bm.timedelta(hours=23)))
+    assert publicados == [200]
+    rodar(bm.renovar_painel_busca_velho(criado + bm.timedelta(hours=24)))
+    assert publicados == [200, 201] and bm.db.ler_config("painel_busca_msg", {})["id"] == 201
 
 
 def _painel_ofertas(bm, monkeypatch, recusa_apagar=False):

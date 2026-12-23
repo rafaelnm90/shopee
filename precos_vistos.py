@@ -4,7 +4,7 @@ ofertas da API de afiliado, o menor preço de cada produto em cada dia, por DIAS
 
 Quem grava é o api_shopee (anotar), em qualquer robô que busca ofertas; quem lê é o bot_mestre, nos Achadinhos (a oferta
 no menor preço vem primeiro na escolha, a que já esteve mais barata vem por último, e a frase vai no post) e nas
-respostas do Buscador do Grupo Público. No banco (tabela precos_vistos), só o número do produto, o dia e o preço.
+respostas do Buscador da Central de Achadinhos. No banco (tabela precos_vistos), só o número do produto, o dia e o preço.
 Aqui também fica a conta do preço que é de um acessório (preco_de_acessorio), a mesma em todos os robôs.
 Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Grupo Público e Achadinhos.
 """

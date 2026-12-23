@@ -38,7 +38,7 @@ NOMES_DOS_CANAIS = {
     "autorais": "Autorais",
     "espelhador": "Espelhador de canais",
     "achadinhos": "Achadinhos (garimpo de ofertas)",
-    "busca": "Buscador do Grupo Público",
+    "busca": "Buscador da Central de Achadinhos",
     "shopeevideo": "Shopee Vídeo (link aberto no celular do robô)",
     "canalafiliados": "Canal Afiliados (vídeos do robô da Shopee Vídeo)",
     "grupoamigos": "Grupo dos Amigos (links abertos pelos amigos)",

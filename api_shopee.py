@@ -787,7 +787,7 @@ async def preco_do_anuncio(link):
 async def dados_do_produto(link):
     """
     O nome, o preço (a faixa, de priceMin a priceMax), a nota, os vendidos e o desconto do anúncio a que o link
-    leva, pela API de afiliado, no formato das ofertas da busca: o Buscador do Grupo Público mostra o produto do
+    leva, pela API de afiliado, no formato das ofertas da busca: o Buscador da Central de Achadinhos mostra o produto do
     link que o membro colou (P375 1). O link curto vem já aberto (link_para_converter). None quando o link não
     leva a um produto ou a API não o acha ou não responde.
     """

@@ -23,6 +23,8 @@ CHAVE = "apresentacao_canais"
 PROCESSO = "apresentação dos canais"
 MAXIMO = 255   # o que o Telegram aceita na descrição de um canal ou grupo
 
+# O Buscador de produtos fica na Central de Achadinhos VIP, com as ofertas; no Grupo Público, o Baixador e os vídeos dos
+# membros.
 TEXTOS = {
     "canal": (
         "🎬 Vídeos prontos para afiliados, de graça. Toque no link do post para ver o produto, salve o vídeo e poste.\n\n"
@@ -36,10 +38,15 @@ TEXTOS = {
         "🤝 Grupo de afiliados: t.me/GrupoPublicoAfiliados\n\n"
         "Indique a um amigo que divulga."),
     "publico": (
-        "🤝 Grupo de afiliados, de graça. Peça um produto e receba as opções com o link, baixe vídeos do TikTok, Instagram "
-        "e Pinterest e poste os seus.\n\n"
+        "🤝 Grupo de afiliados, de graça. Baixe vídeos do TikTok, Instagram e Pinterest sem marca d'água e poste os seus.\n\n"
         "🎬 Vídeos prontos: t.me/shopee_video_afiliado\n"
-        "🔥 Vídeos em alta: t.me/acervo_viral_shopee"),
+        "🔥 Em alta: t.me/acervo_viral_shopee\n"
+        "🛍️ Buscador de produtos: t.me/centraldeachadinhosvip"),
+    "central": (
+        "🛍️ Ofertas garimpadas todo dia, só de anúncio com nota boa e muita gente que já comprou.\n\n"
+        "🔎 Quer um produto? Escreva o nome dele para o robô do Buscador e veja o mais barato, o mais bem avaliado e o de "
+        "maior desconto.\n\n"
+        "Convide quem ama uma promoção 💬"),
 }
 
 # A palavra "vídeos" é a que as pessoas digitam na busca (olhar_canais.BUSCAS); o fim é o nome que os membros já conhecem.
@@ -58,14 +65,15 @@ _COMO_USAR = (
     "2️⃣ <b>Pegue o seu link:</b> no app da Shopee, gere o seu link de afiliado desse produto.\n"
     "3️⃣ <b>Salve o vídeo:</b> abra o vídeo, toque nos três pontinhos e em Salvar.\n"
     "4️⃣ <b>Poste</b> o vídeo com o seu link.\n\n"
-    "🔎 Procura um produto? Use a busca do canal e escreva o nome dele: todo vídeo tem o nome do produto.")
+    "🔎 Procura o vídeo de um produto? Use a busca do canal e escreva o nome dele.")
 COMECO = {
     "canal": (
         "📌 <b>COMECE POR AQUI</b>\n\n"
         "Aqui saem vídeos prontos para quem é afiliado, de graça. Para usar:\n\n"
         f"{_COMO_USAR}\n\n"
         "🔥 Vídeos em alta, todo dia: t.me/acervo_viral_shopee\n"
-        "🤝 Dúvidas, produtos e baixador de vídeos: t.me/GrupoPublicoAfiliados\n\n"
+        "🤝 Grupo de afiliados e baixador de vídeos: t.me/GrupoPublicoAfiliados\n"
+        "🛍️ Ofertas do dia e buscador de produtos: t.me/centraldeachadinhosvip\n\n"
         "Conhece alguém que divulga? Mande o canal para essa pessoa 👇"),
     "viral": (
         "📌 <b>COMECE POR AQUI</b>\n\n"
@@ -73,7 +81,8 @@ COMECO = {
         f"{_COMO_USAR}\n\n"
         "⏳ Cada vídeo fica aqui 7 dias. Gostou de um? Salve logo.\n\n"
         "🎬 Vídeos prontos: t.me/shopee_video_afiliado\n"
-        "🤝 Dúvidas, produtos e baixador de vídeos: t.me/GrupoPublicoAfiliados\n\n"
+        "🤝 Grupo de afiliados e baixador de vídeos: t.me/GrupoPublicoAfiliados\n"
+        "🛍️ Ofertas do dia e buscador de produtos: t.me/centraldeachadinhosvip\n\n"
         "Conhece alguém que divulga? Mande o canal para essa pessoa 👇"),
 }
 # No Viral, o Autoexcluir do Telegram que o Rafael ligou em 16/10/2026 apaga cada post com 7 dias (DECISOES.md, Canal Viral):

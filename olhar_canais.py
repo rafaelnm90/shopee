@@ -644,7 +644,10 @@ async def grupos(client, _horas, pasta):
 # O que uma pessoa digita na busca do Telegram atrás do que os canais do Rafael têm; a sem acento é como muita gente escreve.
 BUSCAS = ("vídeos shopee", "videos shopee", "vídeos para afiliados", "vídeos para afiliados shopee", "vídeos prontos shopee",
           "vídeos virais shopee", "shopee vídeo", "afiliados shopee", "afiliado shopee", "achadinhos shopee", "achadinhos",
-          "ofertas shopee", "cupons shopee", "baixar vídeo shopee", "baixador de vídeos")
+          "ofertas shopee", "cupons shopee", "baixar vídeo shopee", "baixador de vídeos",
+          # As palavras dos nomes que os canais dele têm desde 23/12/2026 (P454 1): se nem elas os mostram, falta outra coisa.
+          "vídeos virais para afiliados", "vídeos prontos para afiliados", "vídeos virais", "vídeos prontos", "acervo viral",
+          "acervo de vídeos")
 RESULTADOS_DA_BUSCA, PRIMEIROS_DA_BUSCA = 50, 10
 
 
