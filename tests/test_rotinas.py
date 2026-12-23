@@ -688,7 +688,7 @@ def test_os_convites_de_hoje_passam_sem_pedido_a_mais(bm, monkeypatch):
     # Textos que saíram nos canais em 22/12: o "copia e cola" e o "canal privado" não são o link noutro lugar.
     from conftest import rodar
     for texto in ("🚀 O grupo está crescendo, mas precisamos de mais virais! Convide seus amigos afiliados.",
-                  "Conheça o Acervo Afiliados, nosso parceiro VIP! Lá eles liberam conteúdos premium. Confira!",
+                  "🛍️ Na Central de Achadinhos VIP saem ofertas garimpadas todos os dias. Vale a pena!",
                   "Vídeos prontos pra copiar e colar no nosso canal privado de virais 🔥",
                   "Equipe, otimizem o tempo! 🚀 Use nosso prompt automatizado de legendas no Gemini PRO."):
         vezes = []
@@ -698,6 +698,49 @@ def test_os_convites_de_hoje_passam_sem_pedido_a_mais(bm, monkeypatch):
             return texto
         monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
         assert rodar(bm.texto_do_convite("x")) == texto and len(vezes) == 1
+
+
+@pytest.mark.parametrize("texto", [
+    "Recomendo o VIP Afiliados: liberam conteúdos premium e editados a dedo para impulsionar suas divulgações.",
+    "Conheça o Acervo Afiliados, nosso parceiro VIP!", "Entre no nosso Canal VIP Oficial, com vídeos mastigados."])
+def test_o_elogio_que_nao_e_verdade_nao_sai_no_convite(bm, monkeypatch, texto):
+    # O 1º saiu no Viral em 23/12/2026, com o nome antigo do canal.
+    from conftest import rodar
+
+    async def ia(_pedido):
+        return texto
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    assert rodar(bm.texto_do_convite("x")) == bm.CONVITE_SEM_A_IA
+
+
+@pytest.mark.parametrize("tipo, nome", [
+    ("promo_principal", "Vídeos Prontos para Afiliados"), ("promo_principal_publico", "Vídeos Prontos para Afiliados"),
+    ("promo_viral", "Vídeos Virais para Afiliados"), ("promo_viral_publico", "Vídeos Virais para Afiliados")])
+def test_o_convite_diz_o_nome_do_canal_e_o_que_a_pessoa_acha_nele(bm, monkeypatch, tipo, nome):
+    import textos_dos_canais
+    from conftest import rodar
+    pedidos = []
+
+    async def ia(pedido):
+        pedidos.append(pedido)
+        return "Vem ver 👇"
+
+    async def enviar(*_a, **_k):
+        return type("M", (), {"message_id": 1})()
+
+    async def sem_esperar(_segundos):
+        return None
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(bm.bot, "send_message", enviar, raising=False)
+    monkeypatch.setattr(bm.bot, "send_photo", enviar, raising=False)
+    monkeypatch.setattr(bm.asyncio, "sleep", sem_esperar)
+    monkeypatch.setattr(bm.random, "random", lambda: 0.99)          # fora do sorteio do modo prova
+    bm.db.salvar_config("submissao_config", {"ativo": True, "grupo_id": "-1001"})
+    rodar(bm._disparar_mensagem(tipo, forcar=True))
+    assert nome in pedidos[0] and "cada um com o link do produto" in pedidos[0]
+    assert not textos_dos_canais.ELOGIO_FALSO.search(pedidos[0])
+    assert set(bm.NOMES_CANAIS_PROVA.values()) == {
+        "Grupo Público de Afiliados", "canal Vídeos Prontos para Afiliados", "canal Vídeos Virais para Afiliados"}
 
 
 def test_toda_rotina_com_o_link_na_mensagem_de_baixo_passa_pela_regra(bm):

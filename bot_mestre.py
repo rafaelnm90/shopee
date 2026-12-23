@@ -2333,8 +2333,8 @@ MAPA_PROVA_ROTINAS = {
 }
 NOMES_CANAIS_PROVA = {
     "publico": "Grupo Público de Afiliados",
-    "principal": "Canal Acervo Afiliados",
-    "viral": "Canal Acervo Viral",
+    "principal": "canal Vídeos Prontos para Afiliados",
+    "viral": "canal Vídeos Virais para Afiliados",
 }
 CHANCE_MODO_PROVA = 0.40  # 40% prova / 60% pedir
 NOTICIA_DO_BAIXADOR = ("o robô do grupo voltou a baixar os vídeos da Shopee Vídeo, sem marca d'água: é só colar o link no "
@@ -2949,9 +2949,11 @@ async def _disparar_mensagem(tipo, forcar=False):
     elif tipo in ["divulgar_gem", "divulgar_gem_viral"]:
         prompt = "Você atua como assistente. Convide a equipe a usar nosso prompt automatizado de legendas no Gemini PRO. Vá direto ao assunto, sem saudações. Use emojis. Máximo 150 caracteres."
     elif tipo == "promo_viral":
-        prompt = "Recomende o canal de um parceiro (fale na terceira pessoa). Diga que ele tem um Acervo Viral incrível estilo copia-e-cola. Seja natural. Máximo 150 caracteres. Sem links."
+        prompt = ("Convide para o nosso canal Vídeos Virais para Afiliados, o Acervo Viral: todo dia saem nele vídeos de produtos da Shopee, "
+                  "cada um com o link do produto. Fale como quem indica, sem elogio vazio. Máximo 150 caracteres. Sem links.")
     elif tipo == "promo_principal":
-        prompt = "Recomende um canal parceiro VIP (Vídeos Prontos para Afiliados). Diga que eles liberam conteúdos premium e editados a dedo. Seja humano. Máximo 150 caracteres. Sem links."
+        prompt = ("Convide para o nosso canal Vídeos Prontos para Afiliados: um acervo de vídeos de produtos da Shopee para baixar e postar, "
+                  "cada um com o link do produto. Fale como quem indica, sem elogio vazio. Máximo 150 caracteres. Sem links.")
     
     elif tipo in ["promo_achadinhos", "promo_achadinhos_viral"]:
         prompt = "Recomende nosso canal Central de Achadinhos VIP. Diga que lá saem ofertas e promoções de produtos garimpados todos os dias, com o link pronto para comprar. Fale como quem indica um achado, não como anúncio. Máximo 200 caracteres, use emojis, sem links."
@@ -2961,9 +2963,13 @@ async def _disparar_mensagem(tipo, forcar=False):
     elif tipo == "link_grupo_publico":
         prompt = "Atue como administrador do grupo público. Peça aos membros para convidarem mais amigos para a nossa comunidade aberta. Lembre-os que aqui todos os afiliados se ajudam postando vídeos e links, garantindo material infinito para todos divulgarem. Seja direto, máximo 200 caracteres, use emojis, sem links."
     elif tipo == "promo_principal_publico":
-        prompt = "Atue como moderador do grupo público. Recomende a galera a entrar no nosso Canal VIP Oficial (Vídeos Prontos para Afiliados), onde postamos vídeos premium mastigados. Máximo 150 caracteres, use emojis, sem links."
+        prompt = ("Atue como moderador do grupo público. Convide a galera para o nosso canal Vídeos Prontos para Afiliados: um acervo de "
+                  "vídeos de produtos da Shopee para baixar e postar, cada um com o link do produto. Máximo 150 caracteres, use emojis, "
+                  "sem links.")
     elif tipo == "promo_viral_publico":
-        prompt = "Atue como moderador do grupo público. Recomende nosso Acervo de Vídeos Virais para a galera copiar e colar as tendências do momento. Máximo 150 caracteres, use emojis, sem links."
+        prompt = ("Atue como moderador do grupo público. Convide a galera para o nosso canal Vídeos Virais para Afiliados, o Acervo Viral: "
+                  "todo dia saem nele vídeos de produtos da Shopee, cada um com o link do produto. Máximo 150 caracteres, use emojis, "
+                  "sem links.")
     elif tipo == "promo_achadinhos_publico":
         prompt = "Atue como moderador do grupo público. Recomende nossa Central de Achadinhos VIP, onde saem ofertas garimpadas todos os dias com o link pronto para comprar. Fale como quem indica um achado, não como anúncio. Máximo 200 caracteres, use emojis, sem links."
     elif tipo in ["isca_cupons", "isca_cupons_viral", "isca_cupons_publico"]:

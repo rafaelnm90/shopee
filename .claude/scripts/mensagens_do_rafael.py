@@ -33,6 +33,9 @@ NAO_SAO_DELE = ("<task-notification>", "<system-reminder>", "<agent-message", "[
 # A mensagem da fila chega ao histórico alguns milissegundos antes ou depois do registro dela.
 FOLGA_DA_ENTREGA = timedelta(seconds=5)
 LETRAS_POR_MENSAGEM = 600
+# O histórico passa de 4 GB, e as linhas de uma conferência estão no fim dele: a leitura anda para trás, um bloco por vez.
+BLOCO = 64 * 1024 * 1024
+MOMENTO_DA_LINHA = re.compile(rb'"timestamp":"(\d{4}-\d\d-\d\dT[\d:.]+)Z"')
 # O aviso do limite diz quando o crédito volta, na hora UTC: "resets 3:50pm (UTC)".
 VOLTA_DO_CREDITO = re.compile(r"resets (\d{1,2})(?::(\d{2}))?\s*(am|pm) \(UTC\)", re.I)
 
@@ -72,10 +75,29 @@ def chave(texto):
     return normal(texto)[:80]
 
 
+def comeco_da_leitura(arquivo, desde):
+    """O byte de onde ler o histórico: as linhas do bloco logo antes dele são todas anteriores a desde."""
+    limite = desde.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S").encode()
+    comeco = fim = arquivo.seek(0, os.SEEK_END)
+    while fim > 0:
+        fim = max(0, fim - BLOCO)
+        arquivo.seek(fim)
+        if fim:
+            arquivo.readline()              # o resto da linha que começa no bloco de trás, lida com ele
+        primeira = arquivo.tell()
+        if primeira < comeco:
+            momentos = MOMENTO_DA_LINHA.findall(arquivo.read(comeco - primeira))
+            if momentos and max(momentos) < limite:
+                break
+            comeco = primeira
+    return comeco
+
+
 def ler(caminho, desde):
     """As mensagens dele (momento, caminho, texto), as da fila (momento, texto) e as faltas de crédito."""
     mensagens, fila, sem_credito = [], [], []
-    with open(caminho, encoding="utf-8") as arquivo:
+    with open(caminho, "rb") as arquivo:
+        arquivo.seek(comeco_da_leitura(arquivo, desde - FOLGA_DA_ENTREGA))
         for linha in arquivo:
             try:
                 item = json.loads(linha)

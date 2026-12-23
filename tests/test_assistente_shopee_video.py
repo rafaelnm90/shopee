@@ -262,6 +262,18 @@ def test_link_de_video_nao_tem_produtos_na_api(monkeypatch):
 TEXTOS = {"violacao": False, "motivo": "", "titulo": "Copo <Térmico> 🧊 #copo", "comentario": "Gelado & bom #casa"}
 
 
+def test_o_video_feito_por_ia_lembra_do_rotulo_nos_passos():
+    # 23/12/2026: um vídeo de grupo feito por IA chegaria a ele sem dizer nada do rótulo, que a Shopee cobra (P8).
+    produtos = [{"nome": "Copo", "preco": 30.0, "comissao": 10.0}]
+    rotulo = "ligue o Rótulo de conteúdo gerado por IA"
+    assert rotulo not in asv.montar_mensagem(TEXTOS, produtos, "https://s")
+    de_ia = asv.montar_mensagem(dict(TEXTOS, feito_por_ia=True), produtos, "https://s")
+    assert "🤖 <b>Vídeo feito por IA:</b>" in de_ia and de_ia.count(rotulo) == 1
+    narrado = asv.montar_mensagem(dict(TEXTOS, feito_por_ia=True), produtos, "https://s", narrado=True)
+    assert "🎙️ <b>Narração por voz de IA:</b>" in narrado and narrado.count(rotulo) == 1
+    assert "🤖" in asv.montar_mensagem(dict(TEXTOS, feito_por_ia=True), produtos, "https://s", amigo="Ana")
+
+
 def test_mensagem_com_produto_tem_titulo_e_comentario_para_copiar():
     texto = asv.montar_mensagem(TEXTOS, [{"nome": "Copo & Tampa", "preco": 19.9, "comissao": 8.0}],
                                 "https://s.shopee.com.br/abc")

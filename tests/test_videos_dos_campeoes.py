@@ -6,6 +6,7 @@ from types import SimpleNamespace as N
 
 import pytest
 
+import api_gemini
 import assistente_shopee_video as asv
 import db
 import pack_de_videos as pack
@@ -25,7 +26,7 @@ def _pedido(item, nome, unidades, comissao, data="2026-12-10", tipo="Shopee Vide
 def base(bm, monkeypatch):
     """As vendas de três produtos, os grupos do Rafael e a IA, a API e o Telegram de mentira."""
     feito = N(respostas={}, buscas='{"buscas": ["chinelo", "chinelo", "sandália"]}', usadas=set(), sem_anuncio=set(), ofertas=[],
-              levam={}, presos=set())
+              levam={}, presos=set(), fotos=[], sem_foto=set())
 
     async def sem_esperar(_s):
         return None
@@ -33,7 +34,8 @@ def base(bm, monkeypatch):
     async def como_veio(caminho, *_a):
         return caminho
 
-    async def escreve(_prompt, _imagens=None):
+    async def escreve(_prompt, imagens=None):
+        feito.fotos.append(imagens)
         return feito.buscas
 
     async def oferta(item):
@@ -50,14 +52,22 @@ def base(bm, monkeypatch):
     def miolo(video):
         with open(video["arquivo"], encoding="utf-8") as arquivo:
             return arquivo.read()
+
+    async def confere(arquivo, _campeao, foto):
+        assert foto == b"foto"
+        return feito.respostas.get(miolo({"arquivo": arquivo}), True)
+
+    async def foto_do_anuncio(oferta):
+        return None if oferta["itemId"] in feito.sem_foto else b"foto"
     monkeypatch.setattr(campeoes.asyncio, "sleep", sem_esperar)
     monkeypatch.setattr(campeoes, "verificar_e_otimizar_video", como_veio)
-    monkeypatch.setattr(campeoes.api_gemini, "gerar_texto_gemini", escreve)
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", escreve)
     monkeypatch.setattr(campeoes.api_shopee, "oferta_do_item", oferta)
     monkeypatch.setattr(campeoes.api_shopee, "porcento_no_video", lambda _oferta: 10)
     monkeypatch.setattr(campeoes.api_shopee, "link_para_converter", aberto)
     monkeypatch.setattr(asv, "produtos_ja_postados", lambda agora=None: feito.presos)
-    monkeypatch.setattr(campeoes, "_e_o_produto", lambda video: feito.respostas.get(miolo(video), True))
+    monkeypatch.setattr(campeoes, "_e_o_produto", confere)
+    monkeypatch.setattr(campeoes, "_foto_do_anuncio", foto_do_anuncio)
     monkeypatch.setattr(asv, "_cabe_no_tempo", lambda arquivo: "comprido" not in miolo({"arquivo": arquivo}))
     monkeypatch.setattr(asv, "_assinatura_do", miolo)
     monkeypatch.setattr(asv, "_video_ja_usado", lambda assinatura: assinatura in feito.usadas)
@@ -118,6 +128,7 @@ def _guardado(ident, item="11", comissao=20.0, dia="2026-12-23", **campos):
         arquivo.write(ident)
     video = {"id": ident, "item": item, "nome": "Chinelo Adulto", "unidades": 5, "comissao": comissao, "caminho_video": caminho,
              "link_original": f"https://shopee.com.br/product/9/{item}", "marca": ident, "assinatura": ident,
+             "conferencia": campeoes.CONFERENCIA,
              "data_captura": f"{dia} 10:00:00", **campos}
     db.atualizar_config(campeoes.CHAVE, lambda dados: dados.setdefault("videos", []).append(video))
     return video
@@ -128,17 +139,19 @@ def test_campeao_e_o_que_vendeu_pelos_videos_dele_mais_de_uma_vez():
         ("Capacete Preto", 2, 78.0), ("Chinelo Adulto Confortável", 5, 20.0)]
 
 
-def test_a_busca_guarda_o_video_do_campeao_com_o_link_do_anuncio_que_ja_vendeu():
+def test_a_busca_guarda_o_video_do_campeao_com_o_link_do_anuncio_que_ja_vendeu(base):
     conta = _Conta(_Post(1, horas=1), _Post(2, PACK, horas=9), _Post(3, PELO_NOME, nome="Achados_Legais", horas=5),
                    _Post(4, MEU), _Post(5, PROIBIDO), _Post(6, -1009), _Post(7, link=False), _Post(8, protegido=True),
                    _Post(9, tamanho=pack.MAIOR_VIDEO + 1), _Post(10, texto="panela"))
     contas = rodar(campeoes.procurar(conta, AGORA))
+    assert base.fotos == [[(b"foto", "image/jpeg")]] * 2            # a IA escreve as buscas vendo a marca na foto
     assert conta.buscas[:4] == [(PACK, "chinelo"), (None, "chinelo"), (PACK, "sandália"), (None, "sandália")]
     # O do pack antes, depois o mais novo; o capacete, que rendeu mais, é o primeiro, e o vídeo dele não fica também no chinelo.
     assert [(v["item"], v["msg_id"], v["link_original"]) for v in campeoes.guardados()] == [
         ("22", 2, "https://shopee.com.br/product/9/22"), ("22", 1, "https://shopee.com.br/product/9/22"),
         ("11", 3, "https://shopee.com.br/product/9/11")]
-    assert contas == {"campeões": 2, "sem anúncio bom": 0, "já com vídeos": 0, "posts": 6, "olhados": 5, "guardados": 3}
+    assert contas == {"campeões": 2, "sem anúncio bom": 0, "sem a foto": 0, "já com vídeos": 0, "posts": 6, "olhados": 5,
+                      "guardados": 3}
     assert _registros() == ["guardado", "guardado", "repetido", "repetido", "guardado"]
     assert [v["imagem"] for v in campeoes.guardados()] == ["https://foto/22", "https://foto/22", "https://foto/11"]
     do_pack, dos_grupos = campeoes.guardados()[:2]
@@ -153,9 +166,22 @@ def test_a_busca_guarda_o_video_do_campeao_com_o_link_do_anuncio_que_ja_vendeu()
 def test_o_post_que_leva_ao_mesmo_anuncio_e_olhado_antes(base, monkeypatch):
     base.levam = {"https://s.shopee.com.br/p5": "22", "https://s.shopee.com.br/p6": "11"}
     conta = _Conta(*[_Post(n, horas=n) for n in range(1, 7)], _Post(9, PACK, horas=50))
-    assert [p.id for p in rodar(campeoes._posts(conta, {"id": "22", "nome": "Capacete"}, campeoes._liberados()))] == [5, 9, 1, 2, 3, 4, 6]
+    def posts(item, *da_conta):
+        campeao = {"id": item, "nome": "Chinelo"}
+        return [p.id for p in rodar(campeoes._posts(_Conta(*da_conta) if da_conta else conta, campeao, b"foto", campeoes._liberados()))]
+    assert posts("22") == [5, 9, 1, 2, 3, 4, 6]
     monkeypatch.setattr(campeoes, "LINKS_ABERTOS", 3)
-    assert [p.id for p in rodar(campeoes._posts(conta, {"id": "11", "nome": "Chinelo"}, campeoes._liberados()))] == [9, 1, 2, 3, 4, 5, 6]
+    assert posts("11") == [9, 1, 2, 3, 4, 5, 6]
+    # Os da busca mais certa, a da marca, vêm antes dos da busca geral, mesmo mais velhos e fora do pack.
+    base.buscas = '{"buscas": ["chinelo cartago", "chinelo"]}'
+    assert posts("33", _Post(1, horas=1), _Post(2, PACK, horas=2), _Post(3, texto="chinelo cartago", horas=90)) == [3, 2, 1]
+
+
+def test_o_campeao_sem_a_foto_do_anuncio_nao_e_procurado(base):
+    base.sem_foto = {"22"}
+    conta = _Conta(_Post(1))
+    contas = rodar(campeoes.procurar(conta, AGORA))
+    assert contas["sem a foto"] == 1 and contas["campeões"] == 1 and {v["item"] for v in campeoes.guardados()} == {"11"}
 
 
 def test_so_fica_o_video_do_produto_e_o_que_a_ia_nao_respondeu_volta(base):
@@ -190,11 +216,11 @@ def test_o_campeao_com_videos_por_usar_nao_e_procurado_e_o_dia_tem_limite(base, 
 def test_sem_a_ia_a_busca_e_a_primeira_palavra_do_nome_e_a_escrita_vale_para_sempre(base, resposta):
     campeao = {"id": "11", "nome": "2 Chinelos Adulto"}
     base.buscas = resposta
-    assert rodar(campeoes._buscas(campeao)) == ["Chinelos"]
+    assert rodar(campeoes._buscas(campeao, b"foto")) == ["Chinelos"]
     base.buscas = '{"buscas": ["chinelo  nuvem", "chinelo nuvem", "chinelo"]}'
-    assert rodar(campeoes._buscas(campeao)) == ["chinelo nuvem", "chinelo"]
+    assert rodar(campeoes._buscas(campeao, b"foto")) == ["chinelo nuvem", "chinelo"]
     base.buscas = '{"buscas": ["outra"]}'
-    assert rodar(campeoes._buscas(campeao)) == ["chinelo nuvem", "chinelo"]
+    assert rodar(campeoes._buscas(campeao, b"foto")) == ["chinelo nuvem", "chinelo"]
 
 
 def test_um_de_cada_campeao_vai_na_frente_da_fila_do_assistente(base, monkeypatch):
@@ -301,10 +327,54 @@ def test_o_anuncio_ruim_ou_que_paga_pouco_nao_e_procurado(monkeypatch):
         assert not campeoes._anuncio_serve(ruim)
 
 
-def test_a_conferencia_com_a_ia_separa_o_outro_produto_da_falta_de_resposta(monkeypatch):
+def test_a_ia_compara_o_video_com_a_foto_do_anuncio_e_nao_so_com_o_nome(monkeypatch):
+    # 23/12/2026: só com o nome ("chinelo", "capacete"), a IA aceitou sandálias de outras marcas e outro modelo de capacete.
+    monkeypatch.undo()
+    pedidos, respostas = [], []
+
+    async def ia(arquivo, prompt, imagens=None):
+        pedidos.append((arquivo, prompt, imagens))
+        return respostas[len(pedidos) - 1]
+    monkeypatch.setattr(api_gemini, "analisar_video_gemini", ia)
+
+    def conferir(*da_ia, foto=b"foto"):
+        pedidos.clear()
+        respostas[:] = da_ia
+        return rodar(campeoes._e_o_produto("v.mp4", {"nome": "Chinelo Confortável"}, foto))
+    sim, nao = '{"diferencas": "nenhuma", "confere": true}', '{"diferencas": "outra marca", "confere": false}'
+    assert conferir(sim, sim) is True and len(pedidos) == 2
+    arquivo, prompt, imagens = pedidos[0]
+    assert arquivo == "v.mp4" and imagens == [(b"foto", "image/jpeg", "A foto do anúncio")]
+    assert '"Chinelo Confortável"' in prompt and "da mesma marca e do mesmo modelo" in prompt and "{" not in prompt.split("ordem: ")[0]
+    assert conferir(nao) is False and conferir(sim, nao) is False
+    assert conferir(None) is None and conferir(sim, "não sei") is None and conferir('{"confere": "talvez"}') is None
+    assert conferir(sim, sim, foto=None) is None and not pedidos          # sem a foto, nada é confirmado
+
+
+def test_o_video_guardado_pela_conferencia_de_antes_sai_e_a_busca_roda_de_novo(monkeypatch):
+    _guardado("campeao_1", conferencia=None)
+    _guardado("campeao_2", conferencia=None)
+    asv.registrar("viral:campeao_2", "enviado", agora=AGORA, item="11")
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.update(dia="2026-12-23", vistos=["-1002:1:22"], buscas={"11": ["chinelo"]}))
+    assert campeoes.guardados() == [] and campeoes.na_frente(AGORA) == []
+    vistos = []
+
+    async def procura(_client, _agora):
+        vistos.append(campeoes.ler()["vistos"])
+        assert campeoes.ler()["buscas"] == {}
+    monkeypatch.setattr(campeoes, "procurar", procura)
+    assert rodar(campeoes.olhada(None, AGORA)) and vistos == [[]]
+    assert os.listdir(campeoes.PASTA) == ["campeao_2.mp4"]                 # a edição do já mandado ainda pode precisar dele
+    assert not rodar(campeoes.olhada(None, AGORA + timedelta(hours=1)))
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.update(vistos=["a"]))
+    assert rodar(campeoes.olhada(None, AGORA + timedelta(days=1))) and vistos == [[], ["a"]]
+
+
+def test_sem_a_foto_do_anuncio_nada_e_guardado(monkeypatch):
     import postador_shopee_video as ps
     monkeypatch.undo()
-    for resposta, esperado in (((True, "a IA confere"), True), ((False, f"{ps.MOTIVO_OUTRO_PRODUTO} (1ª vez)"), False),
-                               ((False, "a IA não respondeu"), None)):
-        monkeypatch.setattr(ps, "ia_confere_produto", lambda _video, _vistos, avisar, r=resposta: r)
-        assert campeoes._e_o_produto({"arquivo": "x"}) is esperado
+
+    def caiu(_endereco):
+        raise OSError("caiu")
+    monkeypatch.setattr(ps, "baixar_foto", caiu)
+    assert rodar(campeoes._foto_do_anuncio({"imageUrl": "https://foto"})) is None
