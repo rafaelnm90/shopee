@@ -1,4 +1,7 @@
 """motor_userbot.py: mensagem de canal a que a conta perdeu o acesso não vira erro no Espião nem no Espelhador."""
+from datetime import datetime, timedelta
+
+import pytest
 from telethon.errors import ChannelPrivateError
 
 import motor_userbot as mu
@@ -140,6 +143,19 @@ def test_cada_clone_baixa_num_arquivo_com_o_proprio_id(monkeypatch):
     fila = mu.ler_fila_clonagem()["fila"]
     assert pedidos == [f"temp/temp_clone_{item['id']}" for item in fila] and len(set(pedidos)) == 2
     assert [item["caminho_video"] for item in fila] == [f"temp/temp_clone_{item['id']}.mp4" for item in fila]
+
+
+@pytest.mark.parametrize("horas, repetido", [(0, True), (22, True), (23.9, True), (24.1, False)])
+def test_o_link_repetido_fica_de_fora_por_24_horas(horas, repetido):
+    # CI do PR #909 (22/12/2026), às 00:00:30: o corte saía do 'now' do SQLite, a hora de Londres, contra a gravação na hora
+    # de Brasília, e o link voltava depois de 21 h.
+    import time_machine
+    mu.garantir_tabela_registros_unicos()
+    comeco = datetime(2026, 12, 22, 9, 0, tzinfo=mu.fuso_horario)
+    with time_machine.travel(comeco, tick=False):
+        assert mu.verificar_e_registrar_espelho("https://s.shopee.com.br/um", contexto="espiao") is False
+    with time_machine.travel(comeco + timedelta(hours=horas), tick=False):
+        assert mu.verificar_e_registrar_espelho("https://s.shopee.com.br/um", contexto="espiao") is repetido
 
 
 def test_o_video_do_canal_aberto_entra_na_fila_como_o_das_fontes(monkeypatch):

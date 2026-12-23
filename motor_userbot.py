@@ -127,12 +127,15 @@ def verificar_e_registrar_espelho(link_shopee, contexto="global"):
     True se o link já foi visto neste contexto nas últimas 24 h. Se não foi,
     registra e devolve False. Em erro de banco devolve False (deixa passar).
     """
-    agora_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    agora = datetime.now()
+    agora_str = agora.strftime("%Y-%m-%d %H:%M:%S")
+    # O corte sai do mesmo relógio da gravação, o de Brasília: o 'now' do SQLite é a hora de Londres e encurtava as 24 h.
+    corte = (agora - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
     try:
         with db.conexao() as conexao:
             cursor = conexao.cursor()
         
-            cursor.execute("DELETE FROM registros_unicos WHERE tipo = 'espelho' AND contexto = ? AND datetime(data_registro) <= datetime('now', '-1 day')", (contexto,))
+            cursor.execute("DELETE FROM registros_unicos WHERE tipo = 'espelho' AND contexto = ? AND data_registro <= ?", (contexto, corte))
         
             cursor.execute("SELECT 1 FROM registros_unicos WHERE identificador = ? AND contexto = ? AND tipo = 'espelho'", (link_shopee, contexto))
             existe = cursor.fetchone()
