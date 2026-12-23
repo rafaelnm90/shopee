@@ -142,6 +142,46 @@ def test_cada_clone_baixa_num_arquivo_com_o_proprio_id(monkeypatch):
     assert [item["caminho_video"] for item in fila] == [f"temp/temp_clone_{item['id']}.mp4" for item in fila]
 
 
+def test_o_video_do_canal_aberto_entra_na_fila_como_o_das_fontes(monkeypatch):
+    # Os canais abertos completam o dia fraco do Viral (canais_abertos): a conta não está neles, e nenhum aviso de mensagem
+    # chega; o post lido passa pela mesma captura, com o repetido de fora.
+    import os
+    from types import SimpleNamespace
+    from conftest import inserir
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    os.makedirs("temp", exist_ok=True)
+    mu.garantir_tabela_registros_unicos()
+    baixados = []
+
+    class Mensagem:
+        id, video = 77, object()
+
+        def __init__(self, link):
+            self.text = f"olha o achado {link}"
+
+        async def download_media(self, file):
+            baixados.append(file)
+            with open(file + ".mp4", "wb") as f:
+                f.write(self.text.encode())
+            return file + ".mp4"
+
+    async def otimizar(caminho, *_a):
+        return caminho
+
+    monkeypatch.setattr(mu, "extrair_link_shopee", lambda m: next((p for p in m.text.split() if p.startswith("http")), None))
+    monkeypatch.setattr(mu, "verificar_e_otimizar_video", otimizar)
+    canal, link = SimpleNamespace(id=456, username="Abertos", title="Vídeos Abertos"), "https://s.shopee.com.br/um"
+    assert rodar(mu.capturar_do_canal_aberto(Mensagem(link), canal)) is True
+    assert rodar(mu.capturar_do_canal_aberto(Mensagem(link), canal)) is False      # o link das últimas 24 h
+    assert rodar(mu.capturar_do_canal_aberto(Mensagem("sem link"), canal)) is False
+    sem_video = Mensagem("https://s.shopee.com.br/dois")
+    sem_video.video = None
+    assert rodar(mu.capturar_do_canal_aberto(sem_video, canal)) is False
+    fila = mu.ler_fila_clonagem()["fila"]
+    assert [(i["chat_origem"], i["nome_origem"], i["msg_id"], i["link_original"]) for i in fila] == [
+        ("-100456", "Vídeos Abertos", 77, link)] and len(baixados) == 1
+
+
 def test_video_sem_link_de_um_grupo_vigiado_conta_no_registro(monkeypatch):
     # Checkup de 07/11/2026: o nº 5 do Espião e do Espelhador parou de mandar vídeo com link, mas a
     # última mensagem dele era de pouco antes; não dava para saber se ele ainda manda vídeo (com o
