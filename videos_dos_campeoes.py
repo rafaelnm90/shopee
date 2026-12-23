@@ -57,7 +57,7 @@ POR_CAMPEAO_NO_DIA, POR_DIA = 2, 6
 GUARDADOS_POR_CAMPEAO = 3
 SEM_RESPOSTA_SEGUIDAS = 2         # a IA sem cota: a busca segue amanhã
 VEZES_DA_IA = 2                   # só fica o vídeo confirmado em todas
-# O jeito de conferir o produto: com outro, os vídeos guardados pelo de antes saem, e a busca do dia roda de novo.
+# O jeito de procurar e de conferir o produto: com outro, os vídeos guardados pelo de antes saem, e a busca do dia roda de novo.
 CONFERENCIA = 2
 VISTOS_GUARDADOS = 800
 DIAS_GUARDADOS, DIAS_DO_USADO = 30, 2
@@ -74,10 +74,11 @@ NAO_BAIXOU, SEM_RESPOSTA = "não baixou", "sem resposta da IA"
 DE_NOVO = (NAO_BAIXOU, SEM_RESPOSTA)
 
 PROMPT_DAS_BUSCAS = (
-    'Este é o nome de um anúncio da Shopee: "{nome}".\n'
+    'Este é o nome de um anúncio da Shopee: "{nome}". A imagem é a foto dele.\n'
     "Vou procurar, na busca do Telegram, posts de canais de achadinhos com um vídeo deste mesmo produto. Escreva de 1 a 3 buscas "
-    "curtas, de 1 ou 2 palavras cada, com o nome que as pessoas dão a ele no dia a dia, da mais certa para a mais geral que "
-    "ainda seja deste tipo de produto. Sem marca, cor, medida nem quantidade.\n"
+    "curtas, de 1 a 3 palavras cada, da mais certa para a mais geral: primeiro, o nome comum do produto com a marca ou o modelo que "
+    "se lê no nome ou na foto, quando há (ex.: \"capacete fw3\"); depois, só o nome que as pessoas dão a ele no dia a dia. Sem cor, "
+    "medida nem quantidade.\n"
     'Responda só com um JSON: {{"buscas": ["..."]}}')
 # A busca acha pelo tipo de produto, e a maioria dos vídeos é de outra marca ou de outro modelo: a IA compara com a foto do
 # anúncio e descreve os dois antes de decidir. Só com o nome, ela aceitou, em 23/12/2026, sandálias de duas outras marcas e um
@@ -241,13 +242,19 @@ def faxina(agora=None):
 
 # --- A busca ---
 
-async def _buscas(campeao):
-    """O que procurar no Telegram para o produto: a IA escreve uma vez; sem ela, a 1ª palavra do nome do anúncio."""
+async def _buscas(campeao, foto):
+    """
+    O que procurar no Telegram para o produto, da busca mais certa para a mais geral: a IA escreve uma vez, vendo a foto do
+    anúncio (bytes); sem ela, a 1ª palavra do nome.
+    """
     prontas = (ler().get("buscas") or {}).get(campeao["id"])
     if prontas:
         return prontas
     from api_gemini import gerar_texto_gemini    # aqui dentro: o Claude abre o pacote do olhar sem a chave da IA
-    achado = re.search(r"\{.*\}", await gerar_texto_gemini(PROMPT_DAS_BUSCAS.format(nome=campeao["nome"])) or "", re.S)
+
+    from postador_shopee_video import tipo_da_foto
+    resposta = await gerar_texto_gemini(PROMPT_DAS_BUSCAS.format(nome=campeao["nome"]), [(foto, tipo_da_foto(foto))])
+    achado = re.search(r"\{.*\}", resposta or "", re.S)
     try:
         lista = json.loads(achado.group(0)).get("buscas") if achado else None
     except ValueError:
@@ -293,23 +300,25 @@ def _marca_do_post(mensagem, item):
     return f"{mensagem.chat_id}:{mensagem.id}:{item}"
 
 
-async def _posts(client, campeao, liberados):
+async def _posts(client, campeao, foto, liberados):
     """
     Os posts com vídeo que a busca do Telegram acha para o produto e que ainda não foram olhados: os que levam ao mesmo anúncio
-    antes, depois os do pack, porque vêm sem a marca de ninguém por cima, e, em cada parte, o mais novo primeiro.
+    antes, depois os da busca mais certa, com os do pack na frente, porque vêm sem a marca de ninguém por cima, e, em cada
+    parte, o mais novo primeiro.
     """
     from telethon.tl.types import InputMessagesFilterVideo
     vistos, do_pack, achados = set(ler().get("vistos") or []), pack_de_videos.grupo_liberado(), {}
     # Sem o grupo (None), a busca é em todas as conversas da conta.
     lugares = [int(do_pack), None] if do_pack else [None]
-    for busca in await _buscas(campeao):
+    for ordem, busca in enumerate(await _buscas(campeao, foto)):
         for onde in lugares:
             async for mensagem in client.iter_messages(onde, search=busca, filter=InputMessagesFilterVideo(), limit=RESULTADOS):
                 marca = _marca_do_post(mensagem, campeao["id"])
                 if marca not in vistos and _vale(mensagem, liberados):
-                    achados.setdefault(marca, mensagem)
+                    achados.setdefault(marca, (-ordem, mensagem))
             await asyncio.sleep(RESPIRO)
-    em_ordem = sorted(achados.values(), key=lambda m: (str(m.chat_id) == do_pack, m.date), reverse=True)
+    em_ordem = [post for _ordem, post in sorted(achados.values(), key=lambda a: (a[0], str(a[1].chat_id) == do_pack, a[1].date),
+                                                reverse=True)]
     mesmos = [post for post in em_ordem[:LINKS_ABERTOS] if await _item_do_post(post) == campeao["id"]]
     return mesmos + [post for post in em_ordem if post not in mesmos]
 
@@ -394,7 +403,7 @@ async def procurar(client, agora=None):
     Telegram acha, até os limites do dia. Devolve as contagens, que vão ao registro.
     """
     agora = agora or _agora()
-    contas = {"campeões": 0, "sem anúncio bom": 0, "já com vídeos": 0, "posts": 0, "olhados": 0, "guardados": 0}
+    contas = {"campeões": 0, "sem anúncio bom": 0, "sem a foto": 0, "já com vídeos": 0, "posts": 0, "olhados": 0, "guardados": 0}
     liberados, sem_resposta = _liberados(), 0
     for campeao in campeoes(agora):
         if contas["guardados"] >= POR_DIA or contas["olhados"] >= OLHADOS_POR_DIA or sem_resposta >= SEM_RESPOSTA_SEGUIDAS:
@@ -407,10 +416,13 @@ async def procurar(client, agora=None):
         if not _anuncio_serve(oferta):
             contas["sem anúncio bom"] += 1
             continue
+        foto = await _foto_do_anuncio(oferta)
+        if not foto:
+            contas["sem a foto"] += 1
+            continue
         contas["campeões"] += 1
-        posts = await _posts(client, campeao, liberados)
+        posts = await _posts(client, campeao, foto, liberados)
         contas["posts"] += len(posts)
-        foto = await _foto_do_anuncio(oferta) if posts else None
         for post in posts[:OLHADOS_POR_CAMPEAO]:
             if lugares <= 0 or contas["guardados"] >= POR_DIA or contas["olhados"] >= OLHADOS_POR_DIA:
                 break
@@ -443,7 +455,7 @@ async def olhada(client, agora=None):
             or pack_de_videos._disco_em_uso() >= pack_de_videos.DISCO_CHEIO):
         return False
     # Anotado antes: a busca que cai no meio não recomeça a cada olhada. Com a conferência nova, os olhados de antes voltam.
-    _guardar(dia=dia, conferencia=CONFERENCIA, vistos=(estado.get("vistos") or []) if do_jeito_de_agora else [])
+    _guardar(dia=dia, conferencia=CONFERENCIA, **({} if do_jeito_de_agora else {"vistos": [], "buscas": {}}))
     try:
         await procurar(client, agora)
     except Exception as erro:
