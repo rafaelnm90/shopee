@@ -1435,7 +1435,7 @@ def com_a_marca_de_ia(textos, arquivo):
     """
     if not textos:
         return textos
-    como = "pelo que a IA viu" if textos["feito_por_ia"] else "sem sinal"
+    como = "pelo que a IA viu" if textos.get("feito_por_ia") else "sem sinal"
     if videos.marca_de_ia(arquivo):
         como = "pela marca no arquivo"
         textos.update(feito_por_ia=True, sinal_ia=textos.get("sinal_ia") or SINAL_DO_ARQUIVO)
