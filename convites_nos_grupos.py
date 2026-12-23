@@ -216,6 +216,7 @@ FORMATO = "%Y-%m-%d %H:%M:%S"
 JANELA = (9, 21)                              # a hora em que um convite pode sair
 ESPERA_NO_GRUPO = timedelta(hours=23)         # 1 por dia em cada grupo, sem cair sempre na mesma hora
 ENTRE_UM_E_OUTRO = (50, 110)                  # minutos entre dois convites, em grupos diferentes
+COMECO_DO_DIA = 45                            # até quantos minutos depois da abertura da janela sai o 1º do dia
 POR_DIA, POR_DIA_NO_COMECO, COMECO = 8, 4, timedelta(days=7)
 APAGADOS_PARA_SAIR, FALHAS_PARA_SAIR = 2, 3
 PARADA_DO_SPAM, PARADAS_PARA_DESLIGAR = timedelta(days=7), 2
@@ -263,7 +264,7 @@ ASSUNTOS = {"baixador": _do_baixador, "vídeos": _dos_videos, "buscador": _do_bu
 
 def _vazio():
     return {"ligado": False, "ligado_em": "", "grupos": {}, "lido_em": "", "pedir_leitura": False, "proximo_em": "",
-            "dia": "", "enviados": 0, "parado_ate": "", "paradas": 0}
+            "dia": "", "enviados": 0, "dia_sorteado": "", "parado_ate": "", "paradas": 0}
 
 
 def ler():
@@ -373,6 +374,13 @@ def da_vez(estado, agora):
                if grupo.get("escolhido") and not grupo.get("fora")
                and (not grupo.get("ultimo_em") or agora - _quando(grupo["ultimo_em"]) >= ESPERA_NO_GRUPO)]
     return min(prontos)[1] if prontos else None
+
+
+def sortear_o_comeco(agora, sorte=random):
+    """O 1º convite do dia sai numa hora sorteada, uma vez por dia: às 9h em ponto, todo dia, só um robô manda."""
+    hoje = agora.strftime("%Y-%m-%d")
+    comeco = (agora + timedelta(minutes=sorte.randint(0, COMECO_DO_DIA))).strftime(FORMATO)
+    _mudar(lambda estado: estado.update(dia_sorteado=hoje, proximo_em=max(estado["proximo_em"], comeco)))
 
 
 def assunto_seguinte(de_antes):
@@ -533,7 +541,11 @@ async def loop_dos_convites(client, trava):
             agora = datetime.now()
             if hora_de_ler(ler(), agora):
                 await ler_e_guardar(client)
-            ident = da_vez(ler(), agora)
+            estado = ler()
+            if estado["ligado"] and agora.hour >= JANELA[0] and estado["dia_sorteado"] != agora.strftime("%Y-%m-%d"):
+                sortear_o_comeco(agora)
+                estado = ler()
+            ident = da_vez(estado, agora)
             if ident:
                 await convidar(client, trava, ident)
         except Exception as e:
