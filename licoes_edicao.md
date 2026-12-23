@@ -444,6 +444,12 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     (23/12). **Regra:** no pedido com `trocar_a_musica` no `dados.json`, a música dele nunca fica: sem fala, entra a nossa
     ou uma narração nossa; com alguém falando, a voz fica e a nossa música vai por baixo no lugar da dele, quando der para
     separar. O gancho é sempre outro que o do vídeo, e cada um leva cortes ou zooms de verdade, também no Normal.
+58. **A IA que fez o vídeo trocou uma peça do produto.** Na serra mármore do pack (23/12), o corpo é o do anúncio, mas o
+    disco do vídeo é o de dentes, de madeira, e o do anúncio, o de cortar piso: a conferência do servidor olha o produto
+    inteiro e aceitou. **Regra:** no vídeo feito por IA, comparar com a foto do anúncio também as peças que mudam o uso (o
+    disco, a lâmina, o bico, o plugue), e dizer a diferença a quem pediu, no `avisos.json`, junto do Rótulo de IA. Nesse
+    dia, dois avisos de vídeo chegaram no meio de uma hora de testes, e o primeiro passou do prazo: nos turnos longos, um
+    vigia em segundo plano olha o PR de avisos de minuto em minuto e me interrompe.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
