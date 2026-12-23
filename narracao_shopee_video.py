@@ -118,6 +118,8 @@ apareça.
 - Sem marca, nome de loja, personagem, time ou pessoa famosa: use o nome genérico do produto.
 - Sem exagero nem promessa (nada de "o melhor do mundo", "garantido" ou "milagroso").
 - Fala natural, de pessoa para pessoa, com frases curtas, e os números por extenso.
+- A palavra que todo mundo conhece no lugar do nome técnico, e o que mais importa a quem compra no lugar de como o
+produto é.
 - Sem emoji, hashtag, aspas, travessão ou lista: só o texto que o locutor vai ler.
 - Siga as diretrizes da Shopee Vídeo abaixo.
 

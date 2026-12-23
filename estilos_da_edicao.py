@@ -219,8 +219,16 @@ LIMITE_DO_TEXTO_CURTO = 34
 _REGRAS_DA_ZOEIRA = (
     "O tom é o dos memes brasileiros de internet: engraçado e leve, de quem se reconhece na situação. Conte uma "
     "historinha: o perrengue do dia a dia, o produto chegando e o arremate engraçado. ")
+# A historinha de quem comprou, e não o comercial: pedidos como num comercial, os textos do chinelo de 23/12 saíram
+# "Estilo que marca", "Detalhes de qualidade" e "Feito para durar", que servem para qualquer produto (curso 25, aula 318).
+# O 1º é a frase do começo que o robô já escolheu (edicao_video.opcoes_da_frase_do_comeco), quando cabe. Decisão do
+# Claude pela P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
 _REGRAS_DO_DINAMICO = (
-    "O tom é o de um comercial curto: cada texto diz, com verbo e energia, o que a imagem mostra naquele momento. ")
+    "O tom é o de uma amiga que comprou e está mostrando, com energia, numa historinha curta. O 1º texto é o que faz a "
+    "pessoa parar de rolar o feed: o incômodo que ela conhece ou a surpresa. Os do meio dizem, com verbo, o que ela ganha "
+    "com o que a imagem mostra naquele momento (ex.: \"Dobra inteiro e volta\", \"Cabe na gaveta cheia\"). O último é o "
+    "arremate. Cada texto só serve para este produto: nada de elogio que cabe em qualquer um (\"Estilo que marca\", "
+    "\"Detalhes de qualidade\", \"Feito para durar\"). ")
 _NUNCA = (
     "Nunca: preço, desconto, promoção, prazo, garantia, número que o vídeo não mostra, nome de marca, de linha ou de "
     "coleção (nem o que está escrito na embalagem ou no vídeo), promessa de saúde, palavrão, e piada com o corpo, a "
@@ -257,11 +265,12 @@ _PEDIDO_DO_LUGAR = (
     "segundos, \"topo\": 0 a 100, \"base\": 0 a 100}]; sem rosto, [].\n")
 
 
-def _pedido_sem_fala(estilo, nome, duracao, quantos):
+def _pedido_sem_fala(estilo, nome, duracao, quantos, frase=""):
     return (
         f"Você edita vídeos curtos de produto para o Brasil. Veja o vídeo ({duracao:.0f} s), do produto \"{nome}\". "
         f"Ninguém fala do produto nele, e ele vai no estilo {NOMES[estilo]}, com textos curtos na tela. "
-        + (_REGRAS_DA_ZOEIRA if estilo == ZOEIRA else _REGRAS_DO_DINAMICO) + _NUNCA
+        + (_REGRAS_DA_ZOEIRA if estilo == ZOEIRA else _REGRAS_DO_DINAMICO)
+        + (f"O 1º texto é esta frase, e os outros seguem dela: \"{frase}\". " if frase else "") + _NUNCA
         + "Só vale o que o vídeo mostra.\n\nResponda só com um JSON com estas chaves:\n"
         "- \"musica\": true se já há música tocando no vídeo; senão, false;\n"
         f"- \"textos\": {quantos} textos, um depois do outro, do começo ao fim do vídeo, cada um com 2 a 6 palavras "
@@ -312,7 +321,8 @@ def _rostos(bruto, duracao):
 
 
 PRECO_OU_PROMESSA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\boferta|\bfrete|\bgr[áa]tis\b|\bgarant|\bcura\b"
-                               r"|\bemagre|\bbarat", re.IGNORECASE)
+                               r"|\bemagre|\bbarat|\bdurar\b|\bdura (?:mais|muito)|\bpara sempre\b|\bpra sempre\b",
+                               re.IGNORECASE)
 
 
 def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS):
@@ -329,7 +339,8 @@ def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS):
         inicio = _numero(item.get("inicio"), 0, max(0.0, duracao - 1.2))
         texto = edicao_video._so_letras(str(item.get("texto") or ""), LIMITE_DO_TEXTO_CURTO)
         if inicio is None or not texto or PRECO_OU_PROMESSA.search(texto) or edicao_video.letras_fora_do_portugues(texto) \
-                or edicao_video.tem_marca(texto, do_produto):
+                or edicao_video.tem_marca(texto, do_produto) or edicao_video.fala_de_promocao(texto) \
+                or edicao_video.PALAVRAS_GENERICAS & set(edicao_video._sem_acento(texto)):
             continue
         achados.append({"inicio": round(inicio, 2), "texto": texto, "forte": str(item.get("forte") or ""),
                         "emoji": item.get("emoji") if item.get("emoji") in emojis else ""})
@@ -339,6 +350,35 @@ def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS):
         if not certos or texto["inicio"] - certos[-1]["inicio"] >= 1.1:
             certos.append(texto)
     return certos
+
+
+def _frase_do_comeco(estilo, textos):
+    """A frase do começo que o robô escolheu, para abrir o Dinâmico; "" na Zoeira, que conta a história dela, ou se não cabe."""
+    frase = (textos or {}).get("gancho") or ""
+    return frase if estilo == DINAMICO and len(frase) <= LIMITE_DO_TEXTO_CURTO else ""
+
+
+def _com_a_frase(frase, curtos):
+    """Os textos curtos com a frase do começo no lugar do 1º, com a palavra mais comprida dela em destaque."""
+    if frase and curtos:
+        curtos[0].update(texto=frase, forte=max((p for p in frase.split() if not _de_ligacao(p)), key=len, default=""))
+    return curtos
+
+
+def _revisados(curtos):
+    """
+    Os textos curtos com a ortografia revisada, como os outros textos da tela ("Flexivel e macio", numa amostra de
+    23/12); a palavra em destaque acompanha a revisão.
+    """
+    import edicao_video
+    antes = [texto["texto"].split() for texto in curtos]
+    edicao_video.revisar_lugares([(texto, "texto", LIMITE_DO_TEXTO_CURTO) for texto in curtos])
+    for texto, palavras in zip(curtos, antes):
+        depois = texto["texto"].split()
+        if depois != palavras and len(depois) == len(palavras):
+            fortes = _limpa(texto["forte"]).lower().split()
+            texto["forte"] = " ".join(nova for velha, nova in zip(palavras, depois) if _limpa(velha).lower() in fortes)
+    return curtos
 
 
 def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
@@ -357,8 +397,10 @@ def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
                             if isinstance(e, dict) and e.get("emoji") in permitidos and _indice(e.get("palavra"), total)]
         marcas["arremate"] = int(dados["arremate"]) if _indice(dados.get("arremate"), total) else None
     if not palavras or marcas.get("fala") == "conversa":
-        dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao)))
-        marcas["textos"] = _textos_curtos(dados.get("textos"), duracao, (textos or {}).get("marcas") or (), permitidos)
+        frase = _frase_do_comeco(estilo, textos)
+        dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao), frase))
+        marcas["textos"] = _revisados(_com_a_frase(frase, _textos_curtos(
+            dados.get("textos"), duracao, (textos or {}).get("marcas") or (), permitidos)))
         marcas["suspense"] = _numero(dados.get("suspense"), 1.5, max(1.5, duracao - 3.0))
     if isinstance(dados.get("musica"), bool):
         marcas["musica"] = dados["musica"]
@@ -1177,16 +1219,24 @@ def _uma_amostra(pedido, arquivo, foto, nome, destino):
     return motivo, como, pressa.resumo()
 
 
-def fazer_as_amostras():
+def _nome_da_amostra(amostra):
+    """"dinamico-sem-fala": como o quais do video_ia.yml pede só algumas das amostras."""
+    return f"{amostra[0]}-{'com' if amostra[1] else 'sem'}-fala"
+
+
+def fazer_as_amostras(quais=""):
     """
     No servidor: uma amostra de cada linha de AMOSTRAS, com vídeos da fonte do robô, nos casos do Claude (casos_robo),
     com o plano de cada uma, o vídeo como veio e, nas sem narração, o mesmo vídeo com a edição de sempre, sem o estilo
     (o antes e o depois que o Claude mostra ao Rafael). Nada é postado nem mandado a ninguém, e o log só tem números.
+    quais: só estas (_nome_da_amostra), separadas por vírgula; vazio, todas.
     """
     import casos_robo
     import edicao_video
     import narracao_shopee_video as narracao
-    faltam, feitas, olhados = list(AMOSTRAS), 0, 0
+    pedidas = {nome.strip() for nome in quais.split(",") if nome.strip()}
+    faltam, feitas, olhados = [a for a in AMOSTRAS if not pedidas or _nome_da_amostra(a) in pedidas], 0, 0
+    total = len(faltam)
     pasta = casos_robo.guardar(None, "estilos", "amostra", "os estilos da edição do servidor, para o Claude ver")
     if not pasta:
         print("O caso não abriu")
@@ -1233,14 +1283,14 @@ def fazer_as_amostras():
             _uma_amostra(("",) + pedido[1:], arquivo, foto, nome, os.path.join(pasta, f"{numero}_sem_estilo.mp4"))
         faltam.remove(pedido)
         feitas += 1
-    print(f"Amostras nos casos: {feitas} de {len(AMOSTRAS)} ({olhados} vídeo(s) olhado(s))")
+    print(f"Amostras nos casos: {feitas} de {total} ({olhados} vídeo(s) olhado(s))")
     return 0 if feitas else 1
 
 
 def main(argumentos):
-    if argumentos == ["amostras"]:
+    if argumentos[:1] == ["amostras"]:
         logging.disable(logging.CRITICAL)
-        return fazer_as_amostras()
+        return fazer_as_amostras(*argumentos[1:2])
     print(__doc__)
     return 2
 

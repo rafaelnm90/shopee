@@ -141,6 +141,41 @@ def test_o_texto_curto_com_a_marca_do_produto_nao_vai_para_a_tela(monkeypatch):
     assert len(ee.marcas_da_ia("v.mp4", ee.DINAMICO, "Kit Fada", [], 9.0)["textos"]) == 3
 
 
+def test_o_dinamico_abre_com_a_frase_do_comeco_e_nao_diz_o_que_serve_para_qualquer_um(monkeypatch):
+    # Amostra de 23/12, um chinelo: "Estilo que marca", "Detalhes de qualidade", "Feito para durar" e "Flexivel e macio",
+    # sem o acento, embora o robô já tivesse a frase do começo ("Meu pé cansou de chinelo duro").
+    import edicao_video
+    pedidos, revisar = [], []
+
+    def ia(video, pedido):
+        pedidos.append(pedido)
+        return {"musica": False, "textos": [
+            {"inicio": 0.0, "texto": "Estilo que marca", "forte": "Estilo", "emoji": "brilhos"},
+            {"inicio": 3.0, "texto": "Flexivel e macio", "forte": "Flexivel"},
+            {"inicio": 6.0, "texto": "Flexibilidade incrível"}, {"inicio": 8.0, "texto": "Feito para durar"},
+            {"inicio": 10.0, "texto": "Corra e garanta"}, {"inicio": 12.0, "texto": "Dobra inteiro e volta"}]}
+
+    def revisor(lugares):
+        revisar.extend(maximo for _onde, _chave, maximo in lugares)
+        for onde, chave, _maximo in lugares:
+            onde[chave] = onde[chave].replace("Flexivel", "Flexível")
+
+    monkeypatch.setattr(ee, "_perguntar", ia)
+    monkeypatch.setattr(edicao_video, "revisar_lugares", revisor)
+    frase = "Meu pé cansou de chinelo duro"
+    marcas = ee.marcas_da_ia("v.mp4", ee.DINAMICO, "Chinelo", [], 20.0, {"gancho": frase})
+    assert [(t["texto"], t["forte"]) for t in marcas["textos"]] == [
+        (frase, "chinelo"), ("Flexível e macio", "Flexível"), ("Dobra inteiro e volta", "")]
+    assert f'O 1º texto é esta frase, e os outros seguem dela: "{frase}"' in pedidos[0]
+    assert "Estilo que marca" in pedidos[0] and revisar == [ee.LIMITE_DO_TEXTO_CURTO] * 3
+    # A frase que não cabe no texto grande fica de fora, e a Zoeira conta a história dela.
+    comprida = "Achei na Shopee o chinelo que dobra inteiro"
+    assert len(comprida) > ee.LIMITE_DO_TEXTO_CURTO
+    for estilo, gancho in ((ee.DINAMICO, comprida), (ee.ZOEIRA, frase), (ee.DINAMICO, "")):
+        marcas = ee.marcas_da_ia("v.mp4", estilo, "Chinelo", [], 20.0, {"gancho": gancho})
+        assert marcas["textos"][0]["texto"] == "Estilo que marca" and "O 1º texto é esta frase" not in pedidos[-1]
+
+
 def test_os_pedidos_a_ia_dizem_as_regras(monkeypatch):
     pedido = ee._pedido_sem_fala(ee.ZOEIRA, "Mop", 12.0, 6)
     assert "nome de marca" in pedido and "corpo" in pedido and "sem mandar comprar" in pedido and "preço" in pedido
@@ -569,7 +604,7 @@ def test_as_amostras_rodam_no_modulo_que_a_edicao_usa(monkeypatch):
     # outra: as 12 edições saíram no estilo e foram apagadas como se não tivessem saído.
     import runpy
     import sys
-    monkeypatch.setattr(ee, "fazer_as_amostras", lambda: 7)
+    monkeypatch.setattr(ee, "fazer_as_amostras", lambda quais="": 7)
     monkeypatch.setattr(sys, "argv", ["estilos_da_edicao.py", "amostras"])
     monkeypatch.setattr(ee.logging, "disable", lambda nivel: None)
     with pytest.raises(SystemExit) as saida:
@@ -626,6 +661,11 @@ def test_as_amostras_saem_como_o_video_pedido_na_hora(monkeypatch, tmp_path, cap
     assert "Amostra 4: Zoeira, sem fala, com a narração, vídeo de 12 s" in log
     assert "(o estilo 21 s, 6 s da IA): no estilo; 0 pedido(s) à IA" in log and "Luminária" not in log
     assert "Amostras nos casos: 4 de 4" in log
+    # Só as pedidas: a que muda, sem gastar o servidor com as outras.
+    edicoes.clear()
+    assert ee.fazer_as_amostras("dinamico-sem-fala") == 0
+    assert edicoes == [("mudo1.mp4", ee.DINAMICO, False), ("mudo1.mp4", "", False)]
+    assert "Amostras nos casos: 1 de 1" in capsys.readouterr().out
 
 
 # --- As peças ---

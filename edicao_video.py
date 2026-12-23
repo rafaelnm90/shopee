@@ -27,9 +27,12 @@ Usado pelo robô automático (robo_shopee_video, na cópia do vídeo que vai ao 
 modo assistente (assistente_shopee_video, no vídeo que vai ao privado do Rafael) e pelo
 painel da Shopee Vídeo (os exemplos).
 """
+import concurrent.futures
+import contextvars
 import functools
 import math
 import os
+import sys
 import tempfile
 
 import assistente_shopee_video as assistente
@@ -1630,8 +1633,13 @@ LETRA_MENOR_DA_CHAMADA = 24
 MAXIMO_DO_NOME = 28
 MAXIMO_DA_VANTAGEM = 36
 MAXIMO_DA_CHAMADA = 32
-# A frase do começo (P343 2) cabe nas mesmas 2 linhas da vantagem, que ela substitui na tela.
-MAXIMO_DO_GANCHO = MAXIMO_DA_VANTAGEM
+# A frase do começo (P343 2) vai em 2 linhas até MAXIMO_EM_DUAS_LINHAS letras e, acima disso, em 3, do mesmo lado e na
+# mesma altura da miniatura (a caixa de 3 linhas acaba onde ela acaba, y 330): as frases que se falam de verdade têm de 38
+# a 46 letras ("Achei na Shopee a árvore que cabe na mesinha"), e em 36 a IA só conseguia as que descrevem o produto
+# (amostras de 23/12). Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
+MAXIMO_EM_DUAS_LINHAS = MAXIMO_DA_VANTAGEM
+LINHAS_DA_FRASE_LONGA = 3
+MAXIMO_DO_GANCHO = 46
 # A frase da capa com chamada: o nome do produto como o comprador procura na Shopee, que diz o
 # tipo e para que serve, em letra grande em até 2 linhas da capa (a frase longa encolhia a letra
 # até ficar difícil de ler na grade do perfil, P106; só a vantagem não dizia o que é o produto,
@@ -1753,6 +1761,16 @@ def abertura_dos_textos(textos, formula):
 _CHAMADA_NO_PROMPT = ("- \"chamada\": uma frase curta para o fim do vídeo, com palavras suas, chamando para o "
                       f"produto anexado aqui embaixo, até {MAXIMO_DA_CHAMADA} caracteres, sem mandar para fora da "
                       "Shopee;\n")
+# Como cada texto é escrito, com a fórmula e sem ela (as duas metades da P390 1 seguem as mesmas regras): a palavra que
+# todo mundo conhece no lugar da técnica (quem não sabe o que é um cueiro passa direto pelo vídeo dele), o que mais
+# importa a quem compra no lugar de como o produto é, a frase que se fala em voz alta sem travar e nada de pressa
+# inventada. Do curso 25, aula 318. Curta de propósito: nas amostras de 23/12, a regra comprida fez a IA passar do
+# tamanho em 5 textos de 6 vídeos. Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
+_JEITO_NO_PROMPT = (
+    "Como escrever cada texto: use a palavra que todo mundo conhece no lugar do nome técnico (ex.: \"pano de enrolar o "
+    "bebê\", e não \"cueiro\"); na vantagem, entre o que o vídeo mostra, fale do que mais importa a quem compra, e não "
+    "de como o produto é (ex.: \"Limpa o vidro sozinho\", e não \"Motor potente\"); leia cada frase em voz alta: a que "
+    "trava é reescrita; e nada de pressa inventada (\"antes que acabe\", \"últimas unidades\").\n")
 # Enquanto o cupom do vídeo vale (o frete grátis exclusivo para a compra feita pelo vídeo, sem valor mínimo, que o robô
 # lê uma vez por dia em Meus Cupons), a chamada fala dele, sem prometer mais do que ele diz. É a única exceção à regra
 # de não falar de promoção, e só na chamada. Escolha do Rafael (26/11/2026, P313 1): DECISOES.md, Shopee Vídeo.
@@ -1900,10 +1918,15 @@ _LEGENDAS_NO_PROMPT = (
 _FALAS_E_LUGAR_NO_PROMPT = (_FALAS_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA + _LUGAR_NO_PROMPT
                             + "{lugares_nos_momentos}" + _TEXTO_NO_VIDEO_NO_PROMPT + _POR_CIMA_NO_PROMPT
                             + _CANTO_NO_PROMPT + _LEGENDAS_NO_PROMPT)
+# Os fatos de que sai a frase do começo, pedida depois numa pergunta só dela (_com_a_melhor_frase).
+_FATOS_NO_PROMPT = (
+    "Diga primeiro os fatos: \"mostra\", o que o vídeo mostra o produto fazendo, sem elogio, em até 25 palavras, e "
+    "\"dor\", o incômodo do dia a dia de quem procura este produto, em até 15 palavras.\n")
 # Os textos do vídeo que vai ao ar: o original, sem cortes (as falas só importam nas versões).
 PROMPT_DOS_TEXTOS = (
     "Você vai ver um vídeo curto de um produto vendido na Shopee: {nome}.\n"
-    "Escreva cinco textos curtos para a tela e a capa do vídeo, em português do Brasil:\n"
+    + _FATOS_NO_PROMPT
+    + "Escreva cinco textos curtos para a tela e a capa do vídeo, em português do Brasil:\n"
     + _NOME_NO_PROMPT
     + "- \"vantagem\": uma vantagem do produto que o próprio vídeo mostra (ex.: \"Mantém gelado o dia todo\"), "
     f"até {MAXIMO_DA_VANTAGEM} caracteres;\n"
@@ -1911,12 +1934,12 @@ PROMPT_DOS_TEXTOS = (
     + _GANCHO_NO_PROMPT
     + _CHAMADA_NO_PROMPT
     + "{cupom_na_chamada}"
-    + _REGRAS_NO_PROMPT + _MARCAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _TEM_MUSICA_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA
+    + _JEITO_NO_PROMPT + _REGRAS_NO_PROMPT + _MARCAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _TEM_MUSICA_NO_PROMPT + _O_QUE_FOI_FILMADO_NAO_CONTA
     + _LUGAR_NO_PROMPT
     + "{lugares_nos_momentos}" + _TEXTO_NO_VIDEO_NO_PROMPT + _POR_CIMA_NO_PROMPT + _CANTO_NO_PROMPT
     + _LEGENDAS_NO_PROMPT
-    + "Responda só com o JSON: {{\"nome\": \"...\", \"vantagem\": \"...\", \"capa\": \"...\", \"gancho\": \"...\", "
-    "\"chamada\": \"...\", \"marcas\": [], "
+    + "Responda só com o JSON: {{\"mostra\": \"...\", \"dor\": \"...\", \"nome\": \"...\", \"vantagem\": \"...\", "
+    "\"capa\": \"...\", \"gancho\": \"...\", \"chamada\": \"...\", \"marcas\": [], "
     "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", \"tem_musica\": false, "
     "\"lugares\": [\"alto_esquerda\", \"meio\"], "
     "{chave_dos_momentos}"
@@ -2281,17 +2304,26 @@ def _revisar_ortografia(textos):
     das versões) e troca cada um pelo revisado quando a revisão mexeu só na ortografia. Sem
     resposta, os textos ficam como vieram. Muda textos e o devolve.
     """
+    lugares = [(textos, chave, MAXIMOS_DOS_TEXTOS[chave]) for chave in MAXIMOS_DOS_TEXTOS if textos.get(chave)]
+    lugares += [(versao, chave, MAXIMOS_DOS_TEXTOS[chave]) for versao in textos.get("versoes") or []
+                for chave in ("vantagem", "chamada") if versao.get(chave)]
+    revisar_lugares(lugares)
+    return textos
+
+
+def revisar_lugares(lugares):
+    """
+    A revisão da ortografia de uma lista de textos curtos [(onde fica, a chave, o maior tamanho)], numa chamada só à IA:
+    cada um é trocado no lugar dele quando ela mexeu só na ortografia. Também os textos dos estilos (estilos_da_edicao).
+    """
     import asyncio
     import json
     import re
 
     import api_gemini
-    lugares = [(textos, chave) for chave in MAXIMOS_DOS_TEXTOS if textos.get(chave)]
-    lugares += [(versao, chave) for versao in textos.get("versoes") or [] for chave in ("vantagem", "chamada")
-                if versao.get(chave)]
     if not lugares:
-        return textos
-    pedido = json.dumps({f"t{i}": lugar[chave] for i, (lugar, chave) in enumerate(lugares)}, ensure_ascii=False)
+        return
+    pedido = json.dumps({f"t{i}": lugar[chave] for i, (lugar, chave, _m) in enumerate(lugares)}, ensure_ascii=False)
     try:
         resposta = asyncio.run(api_gemini.gerar_texto_gemini(PROMPT_DA_REVISAO.format(textos=pedido)))
         achado = re.search(r"\{.*\}", resposta or "", re.S)
@@ -2300,16 +2332,15 @@ def _revisar_ortografia(textos):
         revisados = {}
     if not isinstance(revisados, dict) or not revisados:
         registro_processos.registrar("shopee_video", PROCESSO_DA_ORTOGRAFIA, "sem a revisão", "a IA não respondeu")
-        return textos
+        return
     corrigidos = 0
-    for i, (lugar, chave) in enumerate(lugares):
-        revisado = _so_ortografia(lugar[chave], str(revisados.get(f"t{i}") or ""), MAXIMOS_DOS_TEXTOS[chave])
+    for i, (lugar, chave, maximo) in enumerate(lugares):
+        revisado = _so_ortografia(lugar[chave], str(revisados.get(f"t{i}") or ""), maximo)
         if revisado:
             lugar[chave] = revisado
             corrigidos += 1
     registro_processos.registrar("shopee_video", PROCESSO_DA_ORTOGRAFIA, "revisada",
                                  f"{corrigidos} corrigido(s)" if corrigidos else "nada a corrigir", ok=True)
-    return textos
 
 
 def _resposta_da_ia(video, prompt):
@@ -2593,15 +2624,20 @@ def caixas_do_alto(textos, lado=MINIATURA_A_DIREITA):
         if texto is not None:
             escritos.append(str(texto or ""))
             fundos.append(FUNDO_DA_CHAMADA if n == len(partes) - 1 else manchete)
-    if not all(escritos) or len(set(escritos)) < len(escritos):
-        return [caixa_do_alto(lado)] * len(escritos)
     caixas = []
     for texto, fundo in zip(escritos, fundos):
+        if not texto:
+            continue
         imagem, x, y = _letreiro_no_lugar(texto, fundo, LUGAR_PADRAO, lado)
         largura, altura = _medidas_do_png(imagem)
         caixas.append((max(0, x - FOLGA_DA_CAIXA_DO_ALTO), max(0, y - FOLGA_DA_CAIXA_DO_ALTO),
                        min(TELA[0], x + largura + FOLGA_DA_CAIXA_DO_ALTO),
                        min(TELA[1], y + altura + FOLGA_DA_CAIXA_DO_ALTO)))
+    if not all(escritos) or len(set(escritos)) < len(escritos):
+        x1, y1, x2, y2 = caixa_do_alto(lado)
+        # Com a frase do começo em 3 linhas, o retângulo dos maiores desce até o pé dela.
+        pes = [caixa[3] for caixa, texto in zip(caixas, filter(None, escritos)) if len(texto) > MAXIMO_EM_DUAS_LINHAS]
+        return [(x1, y1, x2, max([y2, *pes]))] * len(escritos)
     return caixas
 
 
@@ -3014,11 +3050,12 @@ SEM_O_GANCHO_DA_IA = "a IA não deu a frase do começo"
 def _com_o_gancho(dados, textos):
     """
     Põe em textos a frase do começo da resposta da IA ("gancho", P343 2), limpa e com as letras do português; ""
-    quando ela respondeu sem a frase certa, e a parte do começo fica com o nome (partes_na_tela). Sem a resposta,
-    nada: o vídeo vai sem os textos, como antes.
+    quando ela respondeu sem a frase certa, e a parte do começo fica com o nome (partes_na_tela). A que passa do tamanho
+    não é cortada, como a da capa: pela metade, ela não diz nada. Sem a resposta, nada: o vídeo vai sem os textos.
     """
     if dados:
-        textos["gancho"] = _texto_certo(str(dados.get("gancho") or ""), MAXIMO_DO_GANCHO)
+        frase = _so_letras(str(dados.get("gancho") or ""), 10 ** 6)
+        textos["gancho"] = _texto_certo(frase, MAXIMO_DO_GANCHO) if len(frase) <= MAXIMO_DO_GANCHO else ""
     return textos
 
 
@@ -3048,6 +3085,189 @@ def comeca_pelo_produto(frase, nome):
     return any(_mesmo_comeco(primeira, palavra) for palavra in do_nome)
 
 
+# Nenhum texto nosso fala de preço, desconto ou promoção (P80), nem inventa pressa: o pedido já proíbe, e mesmo assim, nas
+# amostras de 23/12, uma chamada saiu com "com desconto" e outra com "antes que acabe". O servidor confere cada texto: a
+# vantagem e a frase do começo que falam disso ficam de fora, a chamada dá lugar à de reserva, e a frase da capa volta à
+# IA. Enquanto o cupom do vídeo vale, a chamada pode falar dele (P313 1), sem a pressa.
+PALAVRAS_DE_PROMOCAO = {
+    "desconto", "descontos", "promocao", "promocoes", "oferta", "ofertas", "off", "preco", "precos", "precinho", "barato",
+    "barata", "baratos", "baratas", "baratinho", "baratinha", "gratis", "reais"}
+PRESSA_INVENTADA = ("antes que acabe", "vai acabar", "esta acabando", "ta acabando", "ultima unidade", "ultimas unidades",
+                    "ultima chance", "ultimas pecas", "corra", "so hoje", "por tempo limitado")
+COM_PROMOCAO = "fala de preço, desconto ou pressa"
+CHAMADA_DE_RESERVA = "Toque no produto aqui embaixo"
+PROCESSO_DA_PROMOCAO = "edição do vídeo: promoção nos textos"
+SEM_PROMOCAO, PROMOCAO_TIRADA = "sem promoção", "com promoção, tirada"
+
+
+def fala_de_promocao(texto, com_cupom=False):
+    """O texto fala de preço, desconto ou promoção, ou inventa pressa? Com o cupom do vídeo, só a pressa conta."""
+    palavras = _sem_acento(texto)
+    junto = f" {' '.join(palavras)} "
+    if any(f" {pressa} " in junto for pressa in PRESSA_INVENTADA):
+        return True
+    return not com_cupom and ("R$" in (texto or "") or bool(PALAVRAS_DE_PROMOCAO & set(palavras)))
+
+
+def _sem_promocao_nos_textos(textos, cupom=""):
+    """Os nossos textos sem preço, desconto, promoção nem pressa inventada (fala_de_promocao). Muda textos e o devolve."""
+    onde = []
+    for chave, rotulo in (("vantagem", "a vantagem"), ("gancho", "a frase do começo"), ("chamada", "a chamada")):
+        if fala_de_promocao(textos.get(chave), com_cupom=bool(cupom) and chave == "chamada"):
+            textos[chave] = CHAMADA_DE_RESERVA if chave == "chamada" else ""
+            onde.append(rotulo)
+    registro_processos.registrar("shopee_video", PROCESSO_DA_PROMOCAO, PROMOCAO_TIRADA if onde else SEM_PROMOCAO,
+                                 ", ".join(onde), ok=True)
+    return textos
+
+
+# A frase do começo é a que faz a pessoa parar de rolar o feed (P343 2). Pedida junto com os outros campos do vídeo, ela
+# saía fraca: nas amostras de 23/12, "Achei na Shopee o chinelo perfeito" e "Achei na Shopee a serra mármore", que
+# servem para qualquer produto ou só dizem o nome dele. Por isso, a IA que vê o vídeo diz os fatos ("mostra" e "dor",
+# _FATOS_NO_PROMPT), e a frase ganha uma pergunta só dela, com QUADROS_DA_FRASE quadros do vídeo (sem eles, ela inventava
+# o que não se vê: "não pinica", "não rasga") e OPCOES_DA_FRASE opções, da melhor para a pior; o servidor confere cada uma
+# (por_que_a_frase_do_comeco_nao_serve) e fica com a primeira que serve. Sem nenhuma, vale a da 1ª resposta. O tamanho
+# pedido é menor que o que cabe (TAMANHO_PEDIDO), porque a IA conta as letras por baixo. Decisão do Claude pela P449 1
+# (23/12/2026): DECISOES.md, Shopee Vídeo.
+OPCOES_DA_FRASE = 8
+QUADROS_DA_FRASE = 5
+TAMANHO_PEDIDO = 40
+MAXIMO_DO_FATO = 300
+PROCESSO_DA_MELHOR_FRASE = "edição do vídeo: frase do começo escolhida"
+UMA_DAS_OPCOES, A_DA_PRIMEIRA_RESPOSTA = "uma das opções", "a da 1ª resposta"
+SEM_AS_OPCOES = "a IA não deu as opções"
+FRASE_LONGA = "longa demais"
+FORA_DA_FORMULA, FORMULA_FORA_DA_VEZ = "fora da fórmula", "na fórmula, fora da vez"
+SERVE_PARA_QUALQUER = "serve para qualquer produto"
+SO_O_NOME = "só diz o nome do produto"
+SO_DESCREVE = "só descreve o produto"
+PALAVRAS_GENERICAS = {"perfeito", "perfeita", "perfeitos", "perfeitas", "ideal", "ideais", "incrivel", "incriveis",
+                      "maravilhoso", "maravilhosa", "sensacional", "imperdivel", "top", "milagroso", "milagrosa"}
+SEM_PESO_NA_FRASE = {"achei", "na", "shopee", "pov", "voce", "este", "esta", "esse", "essa", "estes", "estas", "esses",
+                     "essas", "um", "uma", "novo", "nova", "olha", "veja", "conheca", "achou", "comprou", "encontrou",
+                     "tem", "usa", "muito", "bem", "mais"}
+# O que faz uma frase curta dizer algo ("o varal que some", "a serra sem pó"), mesmo com uma palavra só além do nome.
+LIGA_A_VANTAGEM = {"que", "sem", "nao", "nunca", "pra", "para", "ate", "sozinho", "sozinha"}
+PROMPT_DA_FRASE_DO_COMECO = (
+    "Você escreve a frase que aparece nos 3 primeiros segundos de um vídeo curto de produto da Shopee, para quem está "
+    "rolando o feed parar e assistir.\n"
+    "O produto: {nome}\n"
+    "O que o vídeo mostra: {mostra}\n"
+    "O incômodo de quem procura este produto: {dor}\n"
+    "Vão junto alguns quadros do vídeo, na ordem.\n"
+    "Escreva {quantas} frases diferentes entre si, {jeito}. Cada frase:\n"
+    "- é como uma pessoa conta para uma amiga: fala do que ela ganha, do que sente ou do incômodo que acaba. Descrever o "
+    "produto não serve, porque a imagem já mostra (não: \"Vestido de renda com babados\"; sim: \"Já sei com que roupa eu "
+    "vou na festa\");\n"
+    "- só serve para este produto: nada de \"perfeito\", \"ideal\", \"incrível\", \"de verdade\", nem só o nome dele;\n"
+    "- usa a palavra que todo mundo conhece, e não o nome técnico;\n"
+    "- não promete o que não dá para ver nos quadros, como \"não machuca\", \"não rasga\", \"não esquenta\" ou \"dura "
+    "mais\";\n"
+    "- se fala em voz alta sem travar;\n"
+    "- tem de 4 a 8 palavras e no máximo {maximo} caracteres, contando os espaços;\n"
+    "- não tem marca, preço, desconto, promoção, pressa (\"antes que acabe\"), emoji nem hashtag.\n"
+    "Responda só com o JSON, da melhor para a pior: {{\"frases\": [\"...\", \"...\"]}}")
+_FRASES_DE_HOJE = ("de curiosidade ou de emoção (ex., para um mop: \"Nunca mais torci o pano na mão\"; para uma forma de "
+                   "gelo: \"Olha como o gelo sai fácil\"; para um arranhador: \"Quem tem gato em casa vai entender\")")
+_FRASES_NA_FORMULA = (
+    "metade começando exatamente por \"Achei na Shopee\" e o que ele faz, como um achado (ex., para um varal: \"Achei na "
+    "Shopee o varal que some na parede\"), e metade começando exatamente por \"POV: você\" e a pessoa com o incômodo "
+    "resolvido (ex., para um mop: \"POV: você não torce mais o pano na mão\")")
+
+
+def _quadros_para_a_ia(video, quantos=QUADROS_DA_FRASE):
+    """Alguns quadros do vídeo, na ordem, como a IA os recebe junto de um pedido de texto ([(bytes, tipo)]); [] sem ele."""
+    if not video:
+        return []
+    with tempfile.TemporaryDirectory() as pasta:
+        videos.quadros(video, pasta, quantos=quantos, largura=320)
+        imagens = []
+        for nome in sorted(os.listdir(pasta)):
+            with open(os.path.join(pasta, nome), "rb") as quadro:
+                imagens.append((quadro.read(), "image/jpeg"))
+    return imagens
+
+
+def opcoes_da_frase_do_comeco(nome, dados, formula=False, video=None):
+    """
+    As opções da frase do começo que a IA escreve pelos fatos do vídeo (dados, a 1ª resposta dela: "mostra" e "dor") e
+    pelos quadros dele, da melhor para a pior; [] sem os fatos ou sem a resposta. formula: na vez da fórmula da P390 1.
+    """
+    import asyncio
+    import json
+    import re
+
+    import api_gemini
+    mostra, dor = (" ".join(str((dados or {}).get(chave) or "").split())[:MAXIMO_DO_FATO] for chave in ("mostra", "dor"))
+    if not mostra:
+        return []
+    pedido = PROMPT_DA_FRASE_DO_COMECO.format(
+        nome=nome, mostra=mostra, dor=dor or "(não se sabe)", quantas=OPCOES_DA_FRASE, maximo=TAMANHO_PEDIDO,
+        jeito=_FRASES_NA_FORMULA if formula else _FRASES_DE_HOJE)
+    try:
+        resposta = asyncio.run(api_gemini.gerar_texto_gemini(pedido, imagens=_quadros_para_a_ia(video)))
+        frases = json.loads(re.search(r"\{.*\}", resposta or "", re.S).group(0))["frases"]
+        return [frase.strip() for frase in frases if isinstance(frase, str) and frase.strip()][:2 * OPCOES_DA_FRASE]
+    except Exception:
+        return []
+
+
+def _frase_limpa(frase):
+    """A frase do começo só com as letras da fonte, sem o ponto do fim."""
+    return _so_letras(frase, 10 ** 6).rstrip(" .")
+
+
+def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=()):
+    """O porquê fixo de uma opção da frase do começo não servir; "" quando ela serve."""
+    limpa = _frase_limpa(frase)
+    palavras = _sem_acento(limpa)
+    if not palavras:
+        return SEM_FRASE
+    if len(limpa) > MAXIMO_DO_GANCHO:
+        return FRASE_LONGA
+    if letras_fora_do_portugues(limpa):
+        return LETRA_FORA
+    if na_formula(limpa) != bool(formula):
+        return FORA_DA_FORMULA if formula else FORMULA_FORA_DA_VEZ
+    if tem_marca(limpa, marcas or ()):
+        return COM_A_MARCA
+    if fala_de_promocao(frase):
+        return COM_PROMOCAO
+    if PALAVRAS_GENERICAS & set(palavras) or " de verdade" in " ".join(palavras):
+        return SERVE_PARA_QUALQUER
+    do_nome = [p for p in _sem_acento(nome) if p not in PALAVRAS_DE_LIGACAO]
+    com_peso = [p for p in palavras if p not in SEM_PESO_NA_FRASE and p not in PALAVRAS_DE_LIGACAO]
+    diz = [p for p in com_peso if not any(p == outra or _mesmo_comeco(p, outra) for outra in do_nome)]
+    if not diz:
+        return SO_O_NOME
+    # O achado é o produto: "Achei na Shopee a comidinha pronta", numa forma de gelo, promete outra coisa.
+    if palavras[:3] == ["achei", "na", "shopee"] and len(diz) == len(com_peso):
+        return SEM_O_PRODUTO
+    # A que começa pelo produto ("Vestido de renda com babados") ou só põe um adjetivo nele ("o chinelo macio") diz o que
+    # a imagem já mostra.
+    if not formula and comeca_pelo_produto(limpa, nome) or len(diz) < 2 and not LIGA_A_VANTAGEM & set(palavras):
+        return SO_DESCREVE
+    return ""
+
+
+def _com_a_melhor_frase(textos, opcoes, nome, formula=False, marcas=()):
+    """
+    Troca a frase do começo de textos pela primeira das opções (opcoes_da_frase_do_comeco) que serve; sem nenhuma, fica a
+    da 1ª resposta. O registro diz só qual opção foi ou os porquês fixos. Muda textos e o devolve.
+    """
+    porques = []
+    for numero, opcao in enumerate(opcoes, 1):
+        porque = por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {textos.get('nome', '')}", formula, marcas)
+        if not porque:
+            textos["gancho"] = _frase_limpa(opcao)
+            registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, UMA_DAS_OPCOES, f"a {numero}ª", ok=True)
+            return textos
+        porques.append(porque)
+    registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, A_DA_PRIMEIRA_RESPOSTA,
+                                 ", ".join(sorted(set(porques))) or SEM_AS_OPCOES, ok=None)
+    return textos
+
+
 # Nenhum texto nosso traz o nome de uma marca: a regra da Shopee e a do Rafael (P345 1). O pedido já proíbe, e mesmo
 # assim uma das capas das amostras de 22/12 saiu com a marca do kit. Por isso, a IA diz também as marcas que vê
 # (_MARCAS_NO_PROMPT), e o servidor confere cada texto com elas: a frase da capa que traz uma volta à IA e, se insistir,
@@ -3058,6 +3278,11 @@ PROCESSO_DA_MARCA = "edição do vídeo: marca nos textos"
 SEM_MARCA, MARCA_TIRADA, MARCAS_SEM_RESPOSTA = "sem marca", "com marca, tirada", "a IA não disse as marcas"
 MENOR_MARCA = 3                     # letras: menos que isso casaria com qualquer texto
 NUNCA_E_MARCA = {"shopee"}          # a chamada do fim fala dela
+# As marcas que o povo usa como nome da coisa: a IA que procura "a palavra que todo mundo conhece" escreveu "maquita" no
+# lugar de serra mármore (amostras de 23/12), e não a deu como marca. Contam em todo texto nosso.
+MARCAS_QUE_VIRARAM_NOME = [[marca] for marca in (
+    "maquita", "makita", "gilete", "gillette", "durex", "tupperware", "bombril", "xerox", "pirex", "havaiana",
+    "havaianas", "crocs", "stanley", "lego", "nike", "adidas", "iphone", "samsung")] + [["super", "bonder"]]
 # O que sobra do nome sem a marca e não diz o que é o produto ("Kit").
 SO_O_COLETIVO = {"kit", "conjunto", "combo", "jogo", "par", "caixa", "linha", "colecao", "produto", "item"}
 
@@ -3079,7 +3304,7 @@ def _lugares_da_marca(texto, marcas):
     """Quais palavras do texto (os lugares em texto.split()) são o nome de uma das marcas, sem acento nem maiúsculas."""
     pedacos = [(i, pedaco) for i, palavra in enumerate((texto or "").split()) for pedaco in _sem_acento(palavra)]
     achados = set()
-    for marca in marcas or ():
+    for marca in (*(marcas or ()), *MARCAS_QUE_VIRARAM_NOME):
         for n in range(len(pedacos) - len(marca) + 1):
             if [pedaco for _i, pedaco in pedacos[n:n + len(marca)]] == marca:
                 achados.update(i for i, _pedaco in pedacos[n:n + len(marca)])
@@ -3087,7 +3312,7 @@ def _lugares_da_marca(texto, marcas):
 
 
 def tem_marca(texto, marcas):
-    """O texto traz o nome de uma das marcas (marcas_do_produto)?"""
+    """O texto traz o nome de uma das marcas (marcas_do_produto) ou de uma que virou nome da coisa ("maquita")?"""
     return bool(_lugares_da_marca(texto, marcas))
 
 
@@ -3116,15 +3341,15 @@ def _sem_marca_nos_textos(textos, marcas):
     vantagem e a frase do começo que a trazem ficam de fora. As marcas vão em textos["marcas"], para os textos dos
     estilos (estilos_da_edicao). Muda textos e o devolve.
     """
-    if marcas is None:
-        registro_processos.registrar("shopee_video", PROCESSO_DA_MARCA, MARCAS_SEM_RESPOSTA, "", ok=None)
-        return textos
     onde = ["a capa"] if COM_A_MARCA in (textos.get("capa_de_novo"), textos.get("sem_a_capa")) else []
     for chave, rotulo in (("nome", "o nome"), ("vantagem", "a vantagem"), ("gancho", "a frase do começo"),
                           ("chamada", "a chamada")):
         if tem_marca(textos.get(chave), marcas):
             textos[chave] = sem_a_marca(textos[chave], marcas) if chave in ("nome", "chamada") else ""
             onde.append(rotulo)
+    if marcas is None:
+        registro_processos.registrar("shopee_video", PROCESSO_DA_MARCA, MARCAS_SEM_RESPOSTA, ", ".join(onde), ok=None)
+        return textos
     textos["marcas"] = marcas
     registro_processos.registrar("shopee_video", PROCESSO_DA_MARCA, MARCA_TIRADA if onde else SEM_MARCA,
                                  ", ".join(onde), ok=True)
@@ -3141,6 +3366,8 @@ def por_que_a_frase_nao_serve(frase, nome, marcas=()):
         return FORA_DAS_PALAVRAS
     if tem_marca(frase, marcas):
         return COM_A_MARCA
+    if fala_de_promocao(frase):
+        return COM_PROMOCAO
     if not comeca_pelo_produto(frase, nome):
         return SEM_O_PRODUTO
     return ""
@@ -3332,11 +3559,18 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         if olhado != MINIATURA_A_DIREITA:
             textos["lado_olhado"] = olhado
         marcas = marcas_do_produto(dados.get("marcas"))
+        # A pergunta da frase do começo corre ao lado das outras: o vídeo pedido na hora não espera por ela (P447 1).
+        ao_lado = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        opcoes = ao_lado.submit(contextvars.copy_context().run, opcoes_da_frase_do_comeco, textos.get("nome") or nome,
+                                dados, bool(formula), video)
+        ao_lado.shutdown(wait=False)
         textos = _sem_marca_nos_textos(_com_a_frase_da_capa(str(dados.get("capa") or ""), textos, marcas), marcas)
+        textos = _sem_promocao_nos_textos(textos, cupom)
         # Sem a miniatura, o canto dela não precisa da 2ª pergunta.
         if lado != SEM_MINIATURA:
             textos = _conferir_o_canto(video, textos, olhado)
         textos = _com_a_fala_certa(video, textos)
+        textos = _com_a_melhor_frase(textos, opcoes.result(), nome, bool(formula), marcas)
     textos = _revisar_ortografia(textos)
     if formula is not None and textos:
         textos["abertura"] = abertura_dos_textos(textos, formula)
@@ -4075,6 +4309,8 @@ def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA):
     if fundo == FUNDO_DA_CHAMADA:
         imagem = letreiro_da_chamada(texto, largura_maxima, linhas_maximas)
     elif fundo == VIDRO:
+        if lugar == "alto" and len(texto) > MAXIMO_EM_DUAS_LINHAS:
+            linhas_maximas = LINHAS_DA_FRASE_LONGA
         imagem = manchete_no_vidro(texto, largura_maxima, linhas_maximas)
     else:
         imagem = letreiro(texto, fundo, largura_maxima, linhas_maximas)
@@ -5038,7 +5274,7 @@ PROMPT_DAS_VERSOES = (
     f"vídeo, chamando para o produto anexado aqui embaixo, até {MAXIMO_DA_CHAMADA} caracteres, diferente em cada "
     "versão, sem mandar para fora da Shopee). Só ponha uma versão com um momento e uma vantagem que as outras "
     "não têm: se o vídeo mostra uma coisa só, uma versão só.\n"
-    + _REGRAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _FALAS_E_LUGAR_NO_PROMPT
+    + _JEITO_NO_PROMPT + _REGRAS_NO_PROMPT + _COR_NO_PROMPT + _MUSICA_NO_PROMPT + _FALAS_E_LUGAR_NO_PROMPT
     + "Responda só com o JSON: {{\"nome\": \"...\", \"vantagem\": \"...\", \"gancho\": \"...\", \"chamada\": \"...\", "
     "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", "
     "\"versoes\": [{{\"vantagem\": \"...\", "
@@ -5381,3 +5617,77 @@ def exemplo_capa():
         return "", exemplo
 
     return _exemplo("ids_capa", editar_um)
+
+
+# --- As amostras dos textos: a frase do começo da 1ª resposta e a da pergunta só dela, nos mesmos vídeos ---
+
+AMOSTRAS_DOS_TEXTOS = 6
+
+
+def fazer_as_amostras_dos_textos():
+    """
+    No servidor: os textos que a IA escreve para os próximos vídeos da fonte do robô, metade deles na fórmula da P390 1,
+    com cada opção da frase do começo e o porquê das que não servem, num caso do Claude (casos_robo), com uma folha de
+    quadros de cada vídeo. Nada é postado nem mandado a ninguém, e o log só tem números.
+    """
+    import json
+    import subprocess
+    import time
+
+    import casos_robo
+    import narracao_shopee_video as narracao
+    pasta = casos_robo.guardar(None, "textos", "amostra", "os textos da tela, para o Claude ver")
+    if not pasta:
+        print("O caso não abriu")
+        return 1
+    feitas = []
+    for _id, arquivo, link, _legenda in narracao._candidatos():
+        if len(feitas) >= AMOSTRAS_DOS_TEXTOS:
+            break
+        if not arquivo or not link or not os.path.exists(arquivo) or not arquivo.lower().endswith(".mp4"):
+            continue
+        produto = narracao._produto(link)
+        if not produto:
+            continue
+        nome, duracao, formula = produto[0], videos.duracao(arquivo), len(feitas) % 2 == 0
+        dados = _resposta_da_ia(arquivo, prompt_dos_textos(nome, momentos=momentos_dos_textos(duracao), formula=formula))
+        generico, comeco = str(dados.get("nome") or ""), time.monotonic()
+        opcoes = opcoes_da_frase_do_comeco(generico or nome, dados, formula, arquivo)
+        marcas = marcas_do_produto(dados.get("marcas"))
+        feitas.append({
+            "produto": nome, "formula": formula, "segundos": round(time.monotonic() - comeco, 1),
+            **{chave: str(dados.get(chave) or "") for chave in ("mostra", "dor", *MAXIMOS_DOS_TEXTOS)},
+            "opcoes": [[opcao, por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {generico}", formula, marcas)]
+                       for opcao in opcoes]})
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", arquivo, "-vf",
+                        f"fps={6 / max(duracao, 1):.4f},scale=200:-2,tile=6x1", "-frames:v", "1",
+                        os.path.join(pasta, f"textos_{len(feitas)}.jpg")], timeout=120)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2", "-i", arquivo, "-vf",
+                        f"{videos.FILTRO_720P},setsar=1", "-frames:v", "1",
+                        os.path.join(pasta, f"quadro_{len(feitas)}.jpg")], timeout=60)
+    with open(os.path.join(pasta, "textos.json"), "w", encoding="utf-8") as saida:
+        json.dump(feitas, saida, ensure_ascii=False, indent=1)
+    vieram = [amostra for amostra in feitas if amostra["nome"]]
+    longas = sum(len(amostra[chave]) > maximo for amostra in vieram for chave, maximo in MAXIMOS_DOS_TEXTOS.items())
+    print(f"Textos: {len(vieram)} de {len(feitas)} vídeo(s) com a resposta da IA, {longas} acima do tamanho")
+    opcoes = [porque for amostra in feitas for _opcao, porque in amostra["opcoes"]]
+    recusadas = {porque: opcoes.count(porque) for porque in opcoes if porque}
+    print(f"Frase do começo: {sum(any(not p for _o, p in a['opcoes']) for a in feitas)} de {len(feitas)} com uma opção que "
+          f"serve; {len(opcoes)} opções, recusadas: {recusadas or 'nenhuma'}; "
+          f"{max((a['segundos'] for a in feitas), default=0)} s a mais demorada")
+    return 0 if feitas else 1
+
+
+def main(argumentos):
+    import logging
+    if argumentos[:1] == ["textos-amostras"]:
+        logging.disable(logging.CRITICAL)
+        return fazer_as_amostras_dos_textos()
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    # Os outros módulos importam este pelo nome: as amostras rodam nele, e não numa 2ª cópia.
+    import edicao_video
+    sys.exit(edicao_video.main(sys.argv[1:]))

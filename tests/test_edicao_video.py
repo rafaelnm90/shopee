@@ -4981,18 +4981,209 @@ def test_a_vez_da_formula_anda_e_o_rascunho_anota_so_a_frase_que_apareceu(bm, mo
     assert edicao_video.tirar_a_vez_da_formula() == edicao_video.COM_A_FORMULA
 
 
+def test_os_textos_com_a_palavra_que_todo_mundo_conhece_e_o_que_importa_a_quem_compra():
+    # Curso 25, aula 318 (decisão pela P449 1, 23/12): as mesmas regras nas duas metades da frase do começo (a P390 1
+    # compara as fórmulas, e não o jeito de escrever), no exemplo com as versões e na narração por voz de IA.
+    import narracao_shopee_video as narracao
+    regra = edicao_video._JEITO_NO_PROMPT
+    pedidos = [edicao_video.prompt_dos_textos("Mop giratório", formula=formula) for formula in (False, True)]
+    for pedido in pedidos + [edicao_video.prompt_das_versoes("Mop giratório")]:
+        assert pedido.count(regra) == 1
+        # Antes das regras da Shopee Vídeo (sem marca, sem prometer o que o vídeo não mostra), que valem para tudo.
+        assert pedido.index(regra) < pedido.index("Regras da Shopee Vídeo")
+    for trecho in ("que todo mundo conhece", "em voz alta", "antes que acabe"):
+        assert trecho in regra
+    # As fórmulas ficam fora da regra comum, ou a metade de hoje copiaria o exemplo delas.
+    assert "Achei na Shopee" not in regra and "POV" not in regra
+    assert "que todo mundo conhece" in narracao.PROMPT_DO_ROTEIRO
+
+
+def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opcao(monkeypatch):
+    # Amostras de 23/12: pedida junto com os outros campos, a frase saía "Achei na Shopee o chinelo perfeito" ou "Achei
+    # na Shopee a serra mármore". Agora sai dos fatos do vídeo, e a que serve para qualquer produto não entra.
+    import json
+
+    import api_gemini
+    import registro_processos as rp
+    pedidos, respostas = [], []
+    video = {"mostra": "a mão empurra o fundo e o gelo solta inteiro", "dor": "o gelo gruda na forma", "marcas": ["Tal"],
+             "nome": "Forma de Gelo", "vantagem": "Solta fácil", "capa": "Forma de gelo com tampa", "chamada": "Veja aqui",
+             "gancho": "Achei na Shopee a forma ideal"}
+
+    async def analisar(arquivo, prompt, imagens=None):
+        return json.dumps(video)
+
+    async def texto(prompt, imagens=None):
+        pedidos.append(prompt)
+        # Os quadros do vídeo vão junto, na ordem: sem eles, a IA inventava o que não se vê ("não pinica").
+        assert not respostas or imagens == [(b"quadro 1", "image/jpeg"), (b"quadro 2", "image/jpeg")]
+        return respostas.pop(0) if respostas else None
+
+    def quadros(arquivo, pasta, quantos=4, largura=360):
+        for numero in (2, 1):
+            with open(os.path.join(pasta, f"quadro_{numero}.jpg"), "wb") as saida:
+                saida.write(f"quadro {numero}".encode())
+        return 2
+
+    monkeypatch.setattr(api_gemini, "analisar_video_gemini", analisar)
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", texto)
+    monkeypatch.setattr(edicao_video.videos, "duracao", lambda arquivo, timeout=30: 10.0)
+    monkeypatch.setattr(edicao_video.videos, "quadros", quadros)
+
+    def frase(formula, *opcoes):
+        pedidos.clear()
+        respostas[:] = [json.dumps({"frases": list(opcoes)})]
+        return edicao_video.textos_da_tela("v.mp4", "Forma de Gelo Tal 8 un", edicao_video.SEM_MINIATURA,
+                                           formula=formula)["gancho"]
+
+    assert frase(True, "Achei na Shopee a forma perfeita", "Achei na Shopee a forma de gelo", "O gelo solta fácil",
+                 "Achei na Shopee a forma que solta o gelo inteiro", "Achei na Shopee a forma da Tal que solta",
+                 "Achei na Shopee gelo com desconto", "POV: você solta o gelo inteiro") == "POV: você solta o gelo inteiro"
+    # A pergunta leva os fatos e o nome sem a marca, e pede as fórmulas só na vez delas.
+    assert "a mão empurra o fundo" in pedidos[0] and "o gelo gruda na forma" in pedidos[0] and "Tal" not in pedidos[0]
+    assert "Achei na Shopee" in pedidos[0]
+    assert frase(False, "Achei na Shopee a forma que solta", "Olha como o gelo sai fácil.") == "Olha como o gelo sai fácil"
+    assert "Achei na Shopee" not in pedidos[0] and "curiosidade ou de emoção" in pedidos[0]
+    # Nenhuma opção serve, ou a IA não responde: fica a da 1ª resposta.
+    assert frase(True, "Achei na Shopee a forma top") == "Achei na Shopee a forma ideal"
+    respostas[:] = ["sem json"]
+    assert edicao_video.textos_da_tela("v.mp4", "Forma", edicao_video.SEM_MINIATURA)["gancho"] == video["gancho"]
+    linhas = [(l[2], l[3], l[5]) for l in rp.contagem("2000-01-01 00:00:00") if l[1] == edicao_video.PROCESSO_DA_MELHOR_FRASE]
+    assert sorted(linhas) == [
+        ("a da 1ª resposta", "a IA não deu as opções", 1), ("a da 1ª resposta", "serve para qualquer produto", 1),
+        ("uma das opções", "a 2ª", 1), ("uma das opções", "a 7ª", 1)]
+    # Sem os fatos, a pergunta nem sai.
+    pedidos.clear()
+    assert edicao_video.opcoes_da_frase_do_comeco("Forma", {"dor": "gruda"}) == [] and not pedidos
+
+
+def test_por_que_uma_opcao_da_frase_do_comeco_nao_serve():
+    porque = edicao_video.por_que_a_frase_do_comeco_nao_serve
+    nome = "Serra Mármore Corta Piso"
+    assert porque("Achei na Shopee a serra mármore", nome, True) == "só diz o nome do produto"
+    assert porque("Achei na Shopee essa serra", nome, True) == "só diz o nome do produto"
+    # O que a imagem já mostra não prende ninguém: o nome com um adjetivo, ou a frase que começa pelo produto.
+    assert porque("Achei na Shopee a serra bonita", nome, True) == "só descreve o produto"
+    assert porque("POV: você comprou serra bonita", nome, True) == "só descreve o produto"
+    assert porque("Serra azul com cabo e proteção", nome) == "só descreve o produto"
+    for boa in ("Achei na Shopee a serra sem pó", "Achei na Shopee a serra que não trava",
+                "POV: você troca o piso sem quebradeira"):
+        assert porque(boa, nome, True) == "", boa
+    assert porque("Troquei o piso sem quebradeira", nome) == ""
+    assert porque("Potência de verdade", nome) == porque("A serra incrível", nome) == "serve para qualquer produto"
+    assert porque("Troquei tudo com desconto", nome) == "fala de preço, desconto ou pressa"
+    assert porque("Reformei a casa inteira sem quebradeira nem poeira", nome) == "longa demais"
+    assert porque("Troquei o piso sem pó", nome, True) == "fora da fórmula"
+    assert porque("POV: você troca o piso sem pó", nome) == "na fórmula, fora da vez"
+    assert porque("A Tal troca o piso sem pó", nome, marcas=[["tal"]]) == "com o nome de uma marca"
+    assert porque(" !? ", nome) == "sem frase"
+    # Amostras de 23/12: a marca que virou nome da coisa, também quando a IA não a dá como marca, e o achado que não é o
+    # produto (uma forma de gelo com "Achei na Shopee a comidinha pronta em minutos").
+    assert porque("Achei na Shopee a maquita que não trava", nome, True) == "com o nome de uma marca"
+    assert porque("Achei na Shopee a obra pronta em minutos", nome, True) == "sem dizer o que é o produto"
+    assert edicao_video.tem_marca("Chinelo Havaianas", []) and not edicao_video.tem_marca("Chinelo macio", None)
+    sem_as_marcas = edicao_video._sem_marca_nos_textos({"nome": "Chinelo Havaianas", "gancho": "O Crocs do verão"}, None)
+    assert sem_as_marcas == {"nome": "Chinelo", "gancho": ""}
+
+
+def test_a_frase_longa_do_comeco_vai_em_tres_linhas_sem_passar_do_pe_da_miniatura():
+    # Amostras de 23/12: em 36 letras, a IA só conseguia as frases que descrevem o produto; as que se falam de verdade
+    # têm de 38 a 46. A curta e a vantagem ficam como estavam, em até 2 linhas.
+    from PIL import Image
+    longa, curta = "Achei na Shopee a árvore que cabe na mesinha", "O fim do calor nas pernas"
+    assert len(curta) <= edicao_video.MAXIMO_EM_DUAS_LINHAS < len(longa) <= edicao_video.MAXIMO_DO_GANCHO
+    margem, medidas = edicao_video.MARGEM_DO_VIDRO, {}
+    for frase in (longa, curta):
+        imagem, x, y = edicao_video._letreiro_no_lugar(frase, edicao_video.VIDRO, "alto")
+        largura, altura = Image.open(io.BytesIO(imagem)).size
+        medidas[frase] = (x + largura - margem, y + altura - margem)
+    assert medidas[curta][1] < medidas[longa][1] <= 330 and medidas[longa][0] <= 470
+    assert edicao_video._letreiro_no_lugar(curta, edicao_video.VIDRO, "alto")[0] == edicao_video.manchete_no_vidro(curta, 340)
+    # A conferência do alto olha o retângulo dela; com um texto a menos, cada momento leva o maior dos retângulos.
+    textos = {"gancho": longa, "nome": "Árvore", "vantagem": "Cabe em qualquer canto", "chamada": "Toque no produto",
+              "manchetes": "vidro"}
+    do_alto = edicao_video.caixas_do_alto(textos)
+    assert do_alto[0][3] >= medidas[longa][1] > do_alto[1][3]
+    sem_a_chamada = edicao_video.caixas_do_alto(dict(textos, chamada=""))
+    assert len(sem_a_chamada) == 3 and len(set(sem_a_chamada)) == 1 and sem_a_chamada[0][3] == do_alto[0][3]
+
+
+def test_nenhum_texto_nosso_fala_de_desconto_nem_inventa_pressa(monkeypatch):
+    # Amostras de 23/12: "Garanta o seu com desconto na aba" e "Garante o seu antes que acabe", embora o pedido proíba
+    # (P80). A chamada dá lugar à de reserva; a vantagem e a frase do começo ficam de fora.
+    import registro_processos as rp
+    fala = edicao_video.fala_de_promocao
+    assert fala("Garanta o seu com desconto na aba") and fala("Garante o seu antes que acabe") and fala("Só R$ 20")
+    assert fala("Corra e garanta o seu") and not fala("Garanta o seu aqui embaixo") and not fala("100% algodão")
+    assert not fala("Tênis para quem corre") and not fala("") and not fala(None)
+    # O cupom do vídeo libera só a chamada, e nunca a pressa (P313 1).
+    assert fala("Frete grátis pelo vídeo") and not fala("Frete grátis pelo vídeo", com_cupom=True)
+    assert fala("Cupom só hoje", com_cupom=True)
+
+    def limpos(cupom="", **textos):
+        return edicao_video._sem_promocao_nos_textos(dict(textos), cupom)
+
+    assert limpos(chamada="Últimas unidades!", vantagem="Barato e bom", gancho="Olha o preço", nome="Copo") == {
+        "chamada": edicao_video.CHAMADA_DE_RESERVA, "vantagem": "", "gancho": "", "nome": "Copo"}
+    assert len(edicao_video.CHAMADA_DE_RESERVA) <= edicao_video.MAXIMO_DA_CHAMADA
+    assert limpos("o cupom de frete grátis", chamada="Frete grátis aqui", gancho="Frete grátis") == {
+        "chamada": "Frete grátis aqui", "gancho": ""}
+    linhas = [(l[2], l[3], l[5]) for l in rp.contagem("2000-01-01 00:00:00") if l[1] == edicao_video.PROCESSO_DA_PROMOCAO]
+    assert sorted(linhas) == [("com promoção, tirada", "a frase do começo", 1),
+                              ("com promoção, tirada", "a vantagem, a frase do começo, a chamada", 1)]
+    # A frase da capa que fala disso volta à IA, como a que traz a marca.
+    assert edicao_video.por_que_a_frase_nao_serve("Copo em promoção", "Copo Térmico") == edicao_video.COM_PROMOCAO
+
+
+def test_as_amostras_dos_textos_mostram_cada_opcao_e_o_porque(monkeypatch, tmp_path, capsys):
+    # Uma mudança nos textos é vista antes de ir ao ar: os próximos vídeos da fonte, metade na fórmula, no caso do Claude;
+    # no log, só números.
+    import json
+
+    import casos_robo
+    import narracao_shopee_video as narracao
+    pasta, fonte, pedidos = tmp_path / "caso", [], []
+    pasta.mkdir()
+    for numero in range(8):
+        (tmp_path / f"{numero}.mp4").write_bytes(b"video")
+        fonte.append((str(numero), str(tmp_path / f"{numero}.mp4"), "" if numero == 1 else "https://s.shopee.com.br/x", ""))
+    monkeypatch.setattr(casos_robo, "guardar", lambda *args, **opcoes: str(pasta))
+    monkeypatch.setattr(narracao, "_candidatos", lambda: fonte)
+    monkeypatch.setattr(narracao, "_produto", lambda link: ("Manta Segredo", b"foto", link))
+    monkeypatch.setattr(edicao_video.videos, "duracao", lambda arquivo: 12.0)
+    monkeypatch.setattr(subprocess, "run", lambda *args, **opcoes: None)
+
+    def responder(video, pedido):
+        pedidos.append((os.path.basename(video), "POV: você" in pedido))
+        return {"mostra": "enrola o bebê", "nome": "Manta", "gancho": "Uma manta muito macia para o seu bebê dormir a noite"}
+
+    monkeypatch.setattr(edicao_video, "_resposta_da_ia", responder)
+    monkeypatch.setattr(edicao_video, "opcoes_da_frase_do_comeco", lambda nome, dados, formula, video: (
+        ["POV: você dorme a noite toda"] if formula else ["A manta ideal"]))
+    monkeypatch.setattr(edicao_video, "AMOSTRAS_DOS_TEXTOS", 3)
+    assert edicao_video.fazer_as_amostras_dos_textos() == 0
+    assert pedidos == [("0.mp4", True), ("2.mp4", False), ("3.mp4", True)]
+    guardadas = json.loads((pasta / "textos.json").read_text(encoding="utf-8"))
+    assert [amostra["opcoes"] for amostra in guardadas] == [
+        [["POV: você dorme a noite toda", ""]], [["A manta ideal", "serve para qualquer produto"]],
+        [["POV: você dorme a noite toda", ""]]]
+    log = capsys.readouterr().out
+    assert "Textos: 3 de 3 vídeo(s) com a resposta da IA, 3 acima do tamanho" in log and "Segredo" not in log
+    assert "Frase do começo: 2 de 3 com uma opção que serve; 3 opções" in log and "'serve para qualquer produto': 1" in log
+
+
 def test_a_frase_do_comeco_entra_no_lugar_do_nome_e_da_vantagem():
     # Escolha do Rafael (30/11, P343 2), do curso: o vídeo abre com 1 frase de curiosidade ou emoção escrita pela
     # IA, no lugar do nome e da vantagem; a parte do meio fica sem texto, e a chamada continua no fim, como antes.
     for prompt in (edicao_video.PROMPT_DOS_TEXTOS, edicao_video.PROMPT_DAS_VERSOES):
         assert '"gancho"' in prompt and "curiosidade ou de emoção" in prompt
-    # A frase vem limpa e no tamanho; a que passa dele é cortada na última palavra inteira, e a que não veio fica
-    # vazia (o nome abre o vídeo). Sem a resposta da IA, nada muda.
+    # A frase vem limpa e no tamanho; a que passa dele não é cortada (pela metade, ela não diz nada), e, como a que não
+    # veio, fica vazia (o nome abre o vídeo). Sem a resposta da IA, nada muda.
     assert edicao_video._com_o_gancho({"gancho": "  Todo mundo pergunta onde comprei 😍 "}, {}) == {
         "gancho": "Todo mundo pergunta onde comprei"}
-    longa = edicao_video._com_o_gancho({"gancho": "Um detalhe simples que ninguém repara muda a sua manhã"}, {})
-    assert longa == {"gancho": "Um detalhe simples que ninguém"}
-    assert len(longa["gancho"]) <= edicao_video.MAXIMO_DO_GANCHO
+    longa = "Um detalhe simples que ninguém repara muda a sua manhã"
+    assert len(longa) > edicao_video.MAXIMO_DO_GANCHO
+    assert edicao_video._com_o_gancho({"gancho": longa}, {}) == {"gancho": ""}
     assert edicao_video._com_o_gancho({"nome": "Copo"}, {"nome": "Copo"}) == {"nome": "Copo", "gancho": ""}
     assert edicao_video._com_o_gancho(None, {}) == {}
     assert "gancho" in edicao_video.TEXTOS_GUARDADOS
