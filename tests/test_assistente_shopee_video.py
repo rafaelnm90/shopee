@@ -2535,7 +2535,35 @@ def test_a_2a_versao_do_rafael_vai_ao_privado_e_ao_pedido_dele_no_grupo(tmp_path
     # Sem o pedido no grupo, só o privado.
     bot = BotDoGrupo()
     rodar(asv.entregar_a_segunda_versao(bot, dict(envio, no_grupo=None), str(arquivo), admin_id=42))
-    assert [e["chat"] for e in bot.envios] == [42]
+    assert [e["chat"] for e in bot.envios] == [42] and "Nota do Claude" not in bot.envios[0]["conteudo"]
+
+
+def test_a_nota_do_claude_chega_a_quem_vai_postar(tmp_path):
+    # Em 23/12, na serra mármore feita por IA, o Claude escreveu que o disco do vídeo não era o do anúncio e lembrou do
+    # Rótulo de IA, e a 2ª versão chegou sem a nota.
+    arquivo = tmp_path / "final.mp4"
+    arquivo.write_bytes(b"editado")
+    nota, na_tela = "o disco do vídeo é o de madeira & não o de piso", "o disco do vídeo é o de madeira &amp; não o de piso"
+    do_rafael = {"tipo": asv.espera.DO_RAFAEL, "video_id": "meu", "passos": "passos", "registro": {},
+                 "no_grupo": {"grupo": -1001, "mencao": "@rafael_teste", "responder_a": 77}}
+    do_amigo = {"tipo": asv.espera.DO_AMIGO, "video_id": "dele", "passos": "passos", "registro": {}, "amigo": dict(AMIGO)}
+    bot = BotDoGrupo()
+    rodar(asv.entregar_a_segunda_versao(bot, do_rafael, str(arquivo), admin_id=42, nota=nota))
+    rodar(asv.entregar_a_segunda_versao(bot, do_amigo, str(arquivo), nota=nota))
+    assert len(bot.envios) == 3 and all(f"Nota do Claude:</b> {na_tela}" in e["conteudo"] for e in bot.envios)
+    assert all(len(e["conteudo"]) <= 1024 for e in bot.envios)
+    # Na edição que vai com os passos, a nota fecha a mensagem deles, também a do amigo.
+    for envio in (dict(do_rafael, no_grupo=None), do_amigo):
+        bot = BotDoGrupo()
+        rodar(asv.entregar_o_envio(bot, 42, envio, str(arquivo), _as("14:00"), aviso=asv.nota_do_claude(nota)))
+        assert any(na_tela in e["conteudo"] for e in bot.envios if e["tipo"] != "video")
+    assert asv.nota_do_claude("") == ""
+    # O vídeo que já foi e que o Claude não editou: a nota vai sozinha, onde o vídeo chegou.
+    bot = BotDoGrupo()
+    rodar(asv.mandar_a_nota(bot, do_rafael, nota, admin_id=42))
+    rodar(asv.mandar_a_nota(bot, do_amigo, nota))
+    assert [(e["chat"], e.get("responde_a")) for e in bot.envios] == [(42, None), (-1001, 55)]
+    assert all(na_tela in e["conteudo"] for e in bot.envios)
 
 
 def _na_hora(monkeypatch, estilos):

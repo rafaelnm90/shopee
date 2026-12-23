@@ -170,6 +170,15 @@ def test_resposta_so_fica_no_lugar_errado_com_o_comentario_de_cima_dela_na_tela(
     assert it.onde_ficou(comeco, 0, resposta) is None
 
 
+def test_o_emoji_que_sai_do_comentario_leva_as_marcas_invisiveis_dele():
+    # O comentário mandado ao Rafael em 23/12, 17h52, acabava num quadradinho: o carrinho saiu, e o seletor dele ficou.
+    simples = it.texto_simples
+    assert simples("Dá uma olhada no carrinho \U0001f6d2\ufe0f", 90) == "Dá uma olhada no carrinho"
+    assert simples("Amei \U0001f469\u200d\U0001f373 demais", 90) == "Amei demais"
+    # O emoji que fica (o coração) continua com o desenho colorido.
+    assert simples("Amei \u2764\ufe0f", 90) == "Amei \u2764\ufe0f"
+
+
 def test_texto_da_ia_sem_aspas_sem_emoji_que_a_tela_nao_le_e_no_limite():
     assert it.texto_simples('"Pronta pra arrasar 😍✨!"', 150) == "Pronta pra arrasar ✨!"
     assert len(it.texto_simples("palavra " * 40, 80)) <= 80

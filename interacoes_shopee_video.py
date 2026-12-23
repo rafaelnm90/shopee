@@ -1074,14 +1074,25 @@ def so_os_valores(texto, permitidos):
     return all(any(abs(valor - certo) < 0.005 for certo in certos) for valor in _valores_em_reais(texto))
 
 
+# O seletor do desenho colorido e a emenda dos emojis: não aparecem, só completam o emoji de antes.
+SO_COMPLETA_O_EMOJI = "\ufe0f\u200d"
+
+
 def texto_simples(texto, limite):
     """
     O texto da IA pronto para o campo: sem aspas, sem quebra de linha e sem emoji de fora
     do plano básico (o 😍 e o 👗 a leitura da tela devolve como "..", e o robô não
-    conseguiria conferir o que escreveu), cortado no limite numa palavra inteira.
+    conseguiria conferir o que escreveu), cortado no limite numa palavra inteira. O emoji
+    que sai leva junto as marcas invisíveis que o completam (SO_COMPLETA_O_EMOJI): sozinha,
+    uma delas vira um quadradinho no fim do comentário.
     """
-    texto = "".join(c for c in str(texto or "") if ord(c) <= 0xFFFF and c not in ASPAS)
-    texto = " ".join(texto.split())
+    certos = []
+    for c in str(texto or ""):
+        if ord(c) > 0xFFFF:
+            certos.append("")
+        elif c not in SO_COMPLETA_O_EMOJI or (certos and certos[-1].strip()):
+            certos.append("" if c in ASPAS else c)
+    texto = " ".join("".join(certos).split())
     if len(texto) > limite:
         texto = texto[:limite].rsplit(" ", 1)[0].rstrip(",;:-")
     return texto

@@ -140,7 +140,7 @@ def test_o_video_do_rafael_espera_10_min_e_vai_com_a_normal_e_a_do_claude_depois
     entregues = _entregas(monkeypatch)
     segundas = []
 
-    async def segunda(bot, envio, arquivo, admin_id=None):
+    async def segunda(bot, envio, arquivo, admin_id=None, nota=""):
         with open(arquivo, "rb") as conteudo:
             segundas.append((envio["video_id"], conteudo.read()))
 
@@ -287,9 +287,9 @@ def _segundas(monkeypatch):
     import assistente_shopee_video as assistente
     entregues = []
 
-    async def entregar(bot, envio, arquivo, admin_id=None):
+    async def entregar(bot, envio, arquivo, admin_id=None, nota=""):
         with open(arquivo, "rb") as conteudo:
-            entregues.append((envio["video_id"], conteudo.read()))
+            entregues.append((envio["video_id"], conteudo.read()) + ((nota,) if nota else ()))
 
     async def nao_pode(*a, **k):
         raise AssertionError("a 2ª versão não vai pelo envio de sempre")
@@ -318,6 +318,38 @@ def test_a_2a_versao_do_amigo_nao_guarda_a_reserva_e_vai_com_o_editado_do_claude
     _editado(ident)
     assert rodar(espera.tarefa(T0 + timedelta(minutes=20))) == {espera.COM_A_SEGUNDA_VERSAO: 1}
     assert entregues == [("viral:12", b"com o Claude")]
+    assert espera.ler() == {} and not edicao_claude.guardado(ident)
+
+
+@pytest.mark.parametrize("campo", ["aviso_do_claude", "nao_deu"])
+def test_a_nota_do_claude_vai_com_o_video_ou_sozinha(caminho, monkeypatch, campo):
+    # O avisos.json do pacote de volta: com o editado, a nota vai na legenda da 2ª versão; sem ele, numa mensagem só,
+    # porque a pessoa já tem o vídeo e ainda pode postar o que o Claude viu de errado.
+    import assistente_shopee_video as assistente
+    import edicao_video
+    ident, notas = _segunda_esperando(caminho), []
+    entregues = _segundas(monkeypatch)
+
+    def refazer(video, foto, destino, guardado, **kw):
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"com o Claude")
+        return "", "como"
+
+    async def so_a_nota(bot, envio, nota, admin_id=None):
+        notas.append((envio["video_id"], nota))
+
+    monkeypatch.setattr(edicao_video, "refazer_para_postar", refazer)
+    monkeypatch.setattr(assistente, "mandar_a_nota", so_a_nota)
+    if campo == "aviso_do_claude":
+        _editado(ident)
+    assert edicao_claude._anotar_o_aviso(ident, campo, "o disco é outro")
+    feito = rodar(espera.tarefa(T0 + timedelta(minutes=20)))
+    if campo == "aviso_do_claude":
+        assert feito == {espera.COM_A_SEGUNDA_VERSAO: 1} and not notas
+        assert entregues == [("viral:12", b"com o Claude", "o disco é outro")]
+    else:
+        assert feito == {espera.SEM_A_SEGUNDA_VERSAO: 1} and entregues == []
+        assert notas == [("viral:12", "o disco é outro")]
     assert espera.ler() == {} and not edicao_claude.guardado(ident)
 
 

@@ -1718,6 +1718,11 @@ AVISO_DA_SEGUNDA_VERSAO_DO_RAFAEL = ("\n✨ A edição do Claude passou de 10 mi
                                      "aqui depois, como a 2ª versão: poste a que preferir.")
 LEGENDA_DA_SEGUNDA_VERSAO_DO_RAFAEL = ("✨ A 2ª versão do seu vídeo, com a edição do Claude. Os passos são os mesmos da "
                                        "1ª: poste a que preferir.")
+# O que o Claude viu no vídeo e quem vai postar precisa saber (o avisos.json do pacote de volta, P430 1): no fim dos
+# passos ou da legenda da 2ª versão e, sem o editado, numa mensagem só. Em 23/12, na serra mármore feita por IA, ele
+# escreveu que o disco do vídeo não era o do anúncio, e a nota ficou só no servidor.
+NOTA_DO_CLAUDE = "\n⚠️ <b>Nota do Claude:</b> {nota}"
+NOTA_SEM_O_EDITADO = "⚠️ <b>Nota do Claude</b> sobre o vídeo que chegou aqui há pouco: {nota}"
 SEM_VIDEO_NO_ENVIO = "não há vídeo em "
 # O tempo de cada vídeo pedido na hora, do começo do preparo à entrega ("vídeos rápidos", de 2 a 4 min: P447 1), no
 # registro: o checkup mostra, e o que passa de TEMPO_DO_VIDEO_NA_HORA conta como falha.
@@ -2242,7 +2247,7 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
     from aiogram.types import FSInputFile
     registro = envio.get("registro") or {}
     if envio.get("tipo") == espera.DO_AMIGO:
-        await _mandar_ao_amigo(bot, envio["amigo"], arquivo, envio["passos"], estilo=envio.get("estilo") or "",
+        await _mandar_ao_amigo(bot, envio["amigo"], arquivo, envio["passos"] + aviso, estilo=envio.get("estilo") or "",
                                botoes=envio.get("botoes"))
         registrar(envio["video_id"], "enviado", "", agora, item=registro.get("item", ""),
                   amigo=registro.get("amigo", ""), assinatura=registro.get("assinatura", ""))
@@ -2267,23 +2272,42 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
     return MANDADO_NO_PRIVADO
 
 
-async def entregar_a_segunda_versao(bot, envio, arquivo, admin_id=None):
+def nota_do_claude(nota):
+    """A nota do Claude sobre o vídeo, em HTML, para o fim dos passos ou da legenda; "" sem ela."""
+    return NOTA_DO_CLAUDE.format(nota=html.escape(nota)) if nota else ""
+
+
+async def mandar_a_nota(bot, envio, nota, admin_id=None):
+    """
+    A nota do Claude sobre um vídeo que já foi com a edição do robô e que ele não editou: no privado do Rafael ou no
+    grupo, em resposta ao pedido do amigo.
+    """
+    texto = NOTA_SEM_O_EDITADO.format(nota=html.escape(nota))
+    if envio.get("tipo") == espera.DO_RAFAEL:
+        return await bot.send_message(admin_id, texto, parse_mode="HTML")
+    amigo = envio["amigo"]
+    return await bot.send_message(amigo["grupo"], texto, parse_mode="HTML",
+                                  reply_parameters=_em_resposta_a(amigo.get("responder_a")))
+
+
+async def entregar_a_segunda_versao(bot, envio, arquivo, admin_id=None, nota=""):
     """
     A 2ª versão do pedido do amigo, com a edição do Claude, no grupo, em resposta ao mesmo pedido (P438 1): só o vídeo,
     porque os passos são os da 1ª. A do vídeo do Rafael (P445 1) vai ao privado dele e, no pedido dele no grupo, ao
-    grupo, em resposta ao pedido. O registro dos mandados não muda (o vídeo já foi como enviado). A tarefa do
-    espera_do_claude chama.
+    grupo, em resposta ao pedido, com a nota do Claude na legenda, quando há. O registro dos mandados não muda (o vídeo
+    já foi como enviado). A tarefa do espera_do_claude chama.
     """
     from aiogram.types import FSInputFile
+    nota = nota_do_claude(nota)
     if envio.get("tipo") == espera.DO_RAFAEL:
-        await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True,
-                             caption=LEGENDA_DA_SEGUNDA_VERSAO_DO_RAFAEL, **await videos.para_o_telegram(arquivo))
+        await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True, parse_mode="HTML",
+                             caption=LEGENDA_DA_SEGUNDA_VERSAO_DO_RAFAEL + nota, **await videos.para_o_telegram(arquivo))
         anotar_as_duas_versoes(envio.get("video_id") or "")
         no_grupo = envio.get("no_grupo")
         if no_grupo:
             try:
                 await bot.send_video(no_grupo["grupo"], video=FSInputFile(arquivo), supports_streaming=True,
-                                     caption=LEGENDA_DA_SEGUNDA_VERSAO.format(mencao=no_grupo["mencao"]),
+                                     caption=LEGENDA_DA_SEGUNDA_VERSAO.format(mencao=no_grupo["mencao"]) + nota,
                                      parse_mode="HTML", reply_parameters=_em_resposta_a(no_grupo.get("responder_a")),
                                      **await videos.para_o_telegram(arquivo))
             except Exception as e:
@@ -2291,7 +2315,7 @@ async def entregar_a_segunda_versao(bot, envio, arquivo, admin_id=None):
         return MANDADO_NO_PRIVADO
     amigo = envio["amigo"]
     await bot.send_video(amigo["grupo"], video=FSInputFile(arquivo), supports_streaming=True,
-                         caption=LEGENDA_DA_SEGUNDA_VERSAO.format(mencao=amigo["mencao"]), parse_mode="HTML",
+                         caption=LEGENDA_DA_SEGUNDA_VERSAO.format(mencao=amigo["mencao"]) + nota, parse_mode="HTML",
                          reply_parameters=_em_resposta_a(amigo.get("responder_a")),
                          **await videos.para_o_telegram(arquivo))
     return MANDADO_AO_AMIGO

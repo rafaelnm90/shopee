@@ -199,13 +199,17 @@ VARIAS_CORES_NA_FOTO = ("Na foto com o produto em várias cores (as opções do 
 # Com a foto do anúncio (a da API de afiliado), a IA compara o item, não só o tipo: a
 # Shopee pune o "produto irrelevante" (24/10/2026) quando o anexado não é o do vídeo, e
 # outra cor não confirma. Pedidos do Rafael (P13 e P19): DECISOES.md, Shopee Vídeo.
+# A peça que muda o uso: a serra mármore de 23/12, num vídeo feito por IA, tinha o disco de dentes, de madeira, e o
+# anúncio, o de cortar piso. Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
 PROMPT_PRODUTO_COM_FOTO = """Você confere um vídeo de afiliado da Shopee antes de ele ir para a Shopee Vídeo.
 A imagem que vai junto com o vídeo é a foto do anúncio do produto do link: "{nome}".
 A Shopee pune quando o produto anexado não é o produto mostrado no vídeo.
 Assista ao vídeo inteiro, compare com a foto e diga se o vídeo mostra o mesmo produto do anúncio: \
 o mesmo item, da mesma cor e estampa da foto. \
-Outro produto do mesmo tipo com outro formato ou modelo, o mesmo produto em outra cor ou estampa, só \
-um acessório dele, ou um vídeo em que o produto da foto não aparece, não confere. """ + VARIAS_CORES_NA_FOTO + " " \
+Outro produto do mesmo tipo com outro formato ou modelo, o mesmo produto em outra cor ou estampa, o mesmo \
+corpo com outra peça que muda o que ele faz (o disco de uma serra, a lâmina, o bico: a IA que faz vídeos troca \
+essas peças), só um acessório dele, ou um vídeo em que o produto da foto não aparece, não confere. """ \
+    + VARIAS_CORES_NA_FOTO + " " \
     + SO_O_QUE_SE_VE + """
 Responda só com um JSON: {{"confere": true ou false, "motivo": "uma frase curta"}}"""
 # O anúncio de outra loja, na troca de loja e nos produtos a mais, vale quando é o mesmo

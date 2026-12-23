@@ -76,6 +76,9 @@ HORAS_PADRAO, HORAS_DO_RADAR, HORAS_MAXIMAS = 3, 24, 48
 # Os tetos de cada olhada: o pacote cabe na leitura do Claude, e a conta não pede demais ao Telegram.
 MENSAGENS_POR_CONVERSA = 80
 LETRAS_DO_TEXTO = 1200
+# Na conversa do Rafael com o bot, os passos de cada postagem vão inteiros (cortados em 1200, faltava o fim deles, com o
+# comentário e o Rótulo de IA: 23/12); os lembretes de hora em hora, que repetem a pergunta, só com o começo.
+LETRAS_NO_PRIVADO, LETRAS_DO_LEMBRETE = 4096, 160
 QUADROS_POR_CONVERSA, QUADROS_POR_VIDEO = 3, 5
 # Os vídeos novos guardados para o Rafael postar: os dos campeões e os do pack.
 CAMPEOES_POR_OLHADA, DO_PACK_POR_OLHADA = 6, 4
@@ -256,11 +259,14 @@ def resumir(mensagem, id_do_rafael=None, nomes_dos_topicos=None, no_privado=Fals
     texto = (getattr(mensagem, "message", None) or "").strip()
     if no_privado and (DADO_DE_ACESSO.search(texto.replace(CHAVE_DE_TELA, "")) or SO_UM_EMAIL.fullmatch(texto)):
         texto = FORA_DO_PACOTE
+    limite = LETRAS_DO_TEXTO
+    if no_privado:
+        limite = LETRAS_DO_LEMBRETE if texto.startswith("🔔 Lembrete") else LETRAS_NO_PRIVADO
     reacoes = getattr(getattr(mensagem, "reactions", None), "results", None) or []
     topico = _topico(mensagem)
     return {
         "id": mensagem.id, "hora": _hora(getattr(mensagem, "date", None)), "de": _de_quem(mensagem, id_do_rafael),
-        "texto": texto[:LETRAS_DO_TEXTO], "cortado": len(texto) > LETRAS_DO_TEXTO, "midia": _da_midia(mensagem),
+        "texto": texto[:limite], "cortado": len(texto) > limite, "midia": _da_midia(mensagem),
         "botoes": _dos_botoes(mensagem), "vistas": getattr(mensagem, "views", None),
         "reacoes": sum(getattr(r, "count", 0) or 0 for r in reacoes),
         "topico": (nomes_dos_topicos or {}).get(topico, f"tópico {topico}") if topico else "",

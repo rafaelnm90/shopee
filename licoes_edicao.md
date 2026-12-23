@@ -450,6 +450,9 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     disco, a lâmina, o bico, o plugue), e dizer a diferença a quem pediu, no `avisos.json`, junto do Rótulo de IA. Nesse
     dia, dois avisos de vídeo chegaram no meio de uma hora de testes, e o primeiro passou do prazo: nos turnos longos, um
     vigia em segundo plano olha o PR de avisos de minuto em minuto e me interrompe.
+    No mesmo vídeo, a legenda "Olha essa potência" ficou embaixo da seta do robô, que entra com 1,0 s do nosso tempo.
+    **Regra:** a folha da prova dos moldes desenha em vermelho o que o robô põe por cima (a miniatura, a seta e a
+    chamada), e nenhum texto nosso cruza um desses retângulos.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
