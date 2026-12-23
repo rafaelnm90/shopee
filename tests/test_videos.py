@@ -3,7 +3,10 @@ import ast
 import asyncio
 import glob
 import os
+import shutil
 import subprocess
+
+import pytest
 
 import videos
 from conftest import rodar
@@ -864,6 +867,8 @@ def test_todo_envio_de_video_do_disco_leva_as_medidas():
 
 
 def test_acha_a_imagem_sem_as_bordas_pretas_do_video(tmp_path):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("sem o ffmpeg nesta máquina")
     # O vídeo quadrado colado no meio de uma tela em pé, como muitos da fonte.
     caminho = str(tmp_path / "v.mp4")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=180x180:rate=10:duration=3",
