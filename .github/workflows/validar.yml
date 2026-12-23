@@ -8,6 +8,8 @@ on:
   workflow_call:
 
 jobs:
+  # Os 5 trabalhos começam juntos, cada um na sua máquina: com os 4 horários em fila, cada PR esperava uns 20 min, e o
+  # deploy, que repete tudo, mais 20.
   validar:
     runs-on: ubuntu-latest
     name: Checagem antes do deploy
@@ -39,14 +41,29 @@ jobs:
           python3 pool_contas.py autoteste
           python3 blacklist_captura.py autoteste
 
-      # Uma rodada vale por várias: a suíte roda 4 vezes, cada uma numa hora do dia
-      # (virada, manhã, meio-dia, fim do dia) e numa ordem sorteada. Pega bug que só
-      # aparece em certo horário e teste que depende de sobra de outro teste. A
-      # semente sai no fim de cada passagem: --ordem <semente> repete a mesma ordem.
-      - name: Testes (tests/) em 4 horários e ordem aleatória
-        run: |
-          for hora in 00:00:30 08:00 12:30 23:59:30; do
-            echo "::group::Testes às $hora"
-            python3 -m pytest tests -q -p no:cacheprovider --ordem aleatoria --relogio "$hora"
-            echo "::endgroup::"
-          done
+  # Uma rodada vale por várias: a suíte roda 4 vezes, cada uma numa hora do dia (virada, manhã, meio-dia, fim do dia) e
+  # numa ordem sorteada. Pega bug que só aparece em certo horário e teste que depende de sobra de outro teste. A semente
+  # sai no fim de cada passagem: --ordem <semente> repete a mesma ordem.
+  testes:
+    runs-on: ubuntu-latest
+    name: Testes às ${{ matrix.hora }}
+    strategy:
+      fail-fast: false      # um horário que falha não esconde o resultado dos outros
+      matrix:
+        hora: ['00:00:30', '08:00', '12:30', '23:59:30']
+
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v5
+
+      - name: Preparar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt pytest pyflakes "time-machine>=3,<4"
+
+      - name: Testes (tests/) neste horário, em ordem aleatória
+        run: python3 -m pytest tests -q -p no:cacheprovider --ordem aleatoria --relogio "${{ matrix.hora }}"
