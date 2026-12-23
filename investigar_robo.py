@@ -31,6 +31,7 @@ import api_shopee
 import assistente_shopee_video as assistente
 import db
 import estilos_da_edicao
+import pack_de_videos
 import videos
 
 PADRAO_PROXIMOS = 15
@@ -240,12 +241,28 @@ def forma_da_tela(caminho):
     return "faixas pretas da edição: quadrado ou deitado" if largura >= altura else "faixas pretas da edição: em pé, fora do 9:16"
 
 
+def _proximos_no_disco():
+    """[(id, arquivo)] dos próximos vídeos da fonte que ainda estão no disco."""
+    fonte = (db.ler_config("shopee_video", {}) or {}).get("fonte", assistente.FONTE_PADRAO)
+    return [(ident, arquivo) for ident, arquivo, link, _ in assistente.candidatos_nao_usados(fonte)
+            if link and arquivo and os.path.isfile(arquivo)]
+
+
 def telas_dos_proximos(quantos=VIDEOS_MEDIDOS):
     """{forma da tela: quantos} dos próximos vídeos da fonte que ainda estão no disco."""
-    fonte = (db.ler_config("shopee_video", {}) or {}).get("fonte", assistente.FONTE_PADRAO)
-    arquivos = [arquivo for _, arquivo, link, _ in assistente.candidatos_nao_usados(fonte)
-                if link and arquivo and os.path.isfile(arquivo)]
-    return Counter(forma_da_tela(arquivo) for arquivo in arquivos[:quantos])
+    return Counter(forma_da_tela(arquivo) for _ident, arquivo in _proximos_no_disco()[:quantos])
+
+
+async def tamanhos_dos_proximos():
+    """
+    {(de onde veio, o lado menor em pixels): quantos} dos vídeos da fonte que estão no disco: a edição sai em 720 (P369 1),
+    e só o vídeo que vem maior que isso ganharia nitidez em 1080.
+    """
+    contagem = Counter()
+    for ident, arquivo in _proximos_no_disco():
+        largura, altura = await videos.dimensoes(arquivo, timeout=20)
+        contagem["do pack" if pack_de_videos.eh_do_pack(ident) else "dos grupos", min(largura or 0, altura or 0)] += 1
+    return contagem
 
 
 async def investigar(quantos):
@@ -288,6 +305,9 @@ async def investigar(quantos):
     print(f"== A tela dos próximos {sum(telas.values())} vídeos da fonte")
     for forma, n in telas.most_common():
         print(f"   {n} × {forma}")
+    print("== O tamanho dos vídeos da fonte (o lado menor, em pixels)")
+    for (de_onde, lado), n in sorted((await tamanhos_dos_proximos()).items()):
+        print(f"   {n} × {lado or 'não abriu'} {de_onde}")
 
     print("== Contagem")
     for resultado, n in sorted(contagem.items()):

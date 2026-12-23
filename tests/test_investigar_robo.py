@@ -168,3 +168,18 @@ def test_conta_a_tela_dos_proximos_que_ainda_estao_no_disco(monkeypatch, tmp_pat
     monkeypatch.setattr(ir, "forma_da_tela", lambda caminho: "enche a tela" if caminho.endswith("a.mp4") else "quadrado")
     assert ir.telas_dos_proximos() == {"enche a tela": 1, "quadrado": 1}
     assert sum(ir.telas_dos_proximos(1).values()) == 1
+
+
+def test_conta_o_lado_menor_dos_videos_dos_grupos_e_do_pack(monkeypatch, tmp_path):
+    # A edição sai em 720 (P369 1): só o vídeo que vem maior ganharia nitidez em 1080.
+    medidas = {"a.mp4": (720, 1280), "b.mp4": (1080, 1920), "c.mp4": (1280, 720), "d.mp4": (None, None)}
+    for nome in medidas:
+        (tmp_path / nome).write_bytes(b"x")
+    candidatos = [("viral:clone_1", "a.mp4"), ("viral:pack_2_3", "b.mp4"), ("viral:clone_4", "c.mp4"), ("viral:pack_5_6", "d.mp4")]
+    monkeypatch.setattr(ir.assistente, "candidatos_nao_usados",
+                        lambda fonte: [(ident, str(tmp_path / nome), "l", None) for ident, nome in candidatos])
+
+    async def dimensoes(caminho, timeout=None):
+        return medidas[caminho.rsplit("/", 1)[1]]
+    monkeypatch.setattr(ir.videos, "dimensoes", dimensoes)
+    assert rodar(ir.tamanhos_dos_proximos()) == {("dos grupos", 720): 2, ("do pack", 1080): 1, ("do pack", 0): 1}
