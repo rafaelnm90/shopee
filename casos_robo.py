@@ -457,7 +457,7 @@ def cifrado():
 
 
 # O nome da pasta de um caso ("AAAAMMDD-HHMMSS-acao"): o que o apagar aceita como o último exportado.
-NOME_DO_CASO = re.compile(r"\d{8}-\d{6}-[a-z_]+")
+NOME_DO_CASO = re.compile(r"\d{8}-\d{6}-[a-z0-9_-]+")
 
 
 def ultimo():

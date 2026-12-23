@@ -350,6 +350,9 @@ def test_apagar_tira_so_os_casos_ate_o_mais_novo_da_exportacao(capsys):
     assert casos_robo.casos() == [novo]
     assert casos_robo.apagar(novo) == 1 and casos_robo.casos() == [] and not os.path.exists(casos_robo.PASTA)
     assert casos_robo.ultimo() == ""
+    # O nome com hífen ("feito-por-ia") também é de um caso: em 23/12, o apagar o recusou, e os casos lidos ficaram.
+    casos_robo.guardar(None, "feito-por-ia", "amostra", "x", agora=AGORA)
+    assert casos_robo.main(["apagar", casos_robo.ultimo()]) == 0 and casos_robo.casos() == []
     # Só o nome de um caso: outra coisa no lugar dele não apaga nada.
     casos_robo.guardar(None, "rascunho", "parou", "x", agora=AGORA)
     assert casos_robo.main(["apagar", "../outra"]) == 2 and len(casos_robo.casos()) == 1
