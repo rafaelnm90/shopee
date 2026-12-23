@@ -95,6 +95,7 @@ import mudancas_rafael  # as mudanças do Claude, com o antes e o depois, e o "v
 import edicao_claude  # a chamada do Claude na hora, pelo PR de avisos
 import propaganda_publico  # a propaganda dos outros sai do Grupo Público na hora
 import precos_vistos  # o menor preço de cada produto que os robôs viram em 30 dias
+import arte_do_achadinho  # a foto do Achadinho com o preço na faixa de baixo
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
@@ -8033,6 +8034,32 @@ def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios
     return "\n".join(linhas)
 
 
+PROCESSO_DA_ARTE = "achadinho: foto"
+
+
+async def por_o_preco_na_foto(caminho, preco, taxa, varios_precos=False):
+    """
+    A foto do achadinho com o preço na faixa de baixo (arte_do_achadinho), no mesmo arquivo. Sem o preço ou com a foto que
+    não abre, ela vai como veio: a arte nunca impede o post.
+    """
+    antes, atual, taxa = preco_de_por(preco, taxa)
+    if atual is None:
+        return
+    try:
+        with open(caminho, "rb") as arquivo:
+            foto = arquivo.read()
+        # No texto, o "De" de antes só vai com o preço de uma opção só, e com o desconto que aparece.
+        com_antes = formatar_brl(antes) if antes and not varios_precos and taxa >= arte_do_achadinho.DESCONTO_NA_FAIXA else ""
+        pronta = await asyncio.to_thread(arte_do_achadinho.montar, foto, formatar_brl(atual), com_antes, taxa, varios_precos)
+        with open(caminho, "wb") as arquivo:
+            arquivo.write(pronta)
+    except Exception as e:
+        logger.warning(f"⚠️ [Achadinhos] A foto vai sem o preço ({type(e).__name__}).")
+        registro_processos.registrar("bot_mestre", PROCESSO_DA_ARTE, "como veio", type(e).__name__)
+        return
+    registro_processos.registrar("bot_mestre", PROCESSO_DA_ARTE, "com o preço", ok=True)
+
+
 def _palavras_do_nome(nome):
     """
     (as palavras, os números) de um nome, para comparar: as palavras de 4 letras ou mais, sem acento e só pelo começo
@@ -8338,6 +8365,7 @@ async def processar_garimpo_automatico(forcado=False):
                             f.write(await resp.read())
                             
             if os.path.exists(temp_img):
+                await por_o_preco_na_foto(temp_img, preco, taxa_desconto, varios_precos)
                 arquivo_img = FSInputFile(temp_img)
                 
                 # Tópico do nicho (0 = chat raiz).
