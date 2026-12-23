@@ -1754,16 +1754,21 @@ def abertura_dos_textos(textos, formula):
 _CHAMADA_NO_PROMPT = ("- \"chamada\": uma frase curta para o fim do vídeo, com palavras suas, chamando para o "
                       f"produto anexado aqui embaixo, até {MAXIMO_DA_CHAMADA} caracteres, sem mandar para fora da "
                       "Shopee;\n")
-# Como cada frase é escrita, com a fórmula e sem ela (as duas metades da P390 1 seguem as mesmas regras): a palavra que
-# todo mundo conhece no lugar da técnica (quem não sabe o que é um cueiro passa direto pelo vídeo dele), o benefício que
-# mais importa a quem compra no lugar de como o produto é, e a frase que se fala em voz alta sem travar. Do curso 25,
-# aula 318. Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
+# Como cada frase é escrita, com a fórmula e sem ela (as duas metades da P390 1 seguem as mesmas regras): a IA diz antes,
+# na chave "dor", o incômodo de quem procura o produto e o que muda com ele, e as frases falam disso, e não de como o
+# produto é; a frase que serviria para qualquer produto não serve; a palavra que todo mundo conhece vai no lugar da
+# técnica; a frase se fala em voz alta sem travar; e nada de pressa inventada. Do curso 25, aula 318, com as amostras de
+# 23/12 (sem a "dor" e sem o que não serve, "o chinelo perfeito" virava "o chinelo ideal"). Decisão do Claude pela
+# P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
 _JEITO_NO_PROMPT = (
-    "Como escrever cada texto: use a palavra que todo mundo conhece no lugar do nome técnico (ex.: \"pano de enrolar o "
-    "bebê\", e não \"cueiro\"). Na frase do começo e na vantagem, entre o que o vídeo mostra, fale do que mais importa "
-    "a quem compra, o problema do dia a dia que o produto resolve, e não de como ele é (ex.: \"Limpa o vidro "
-    "sozinha\", e não \"Tem motor potente\"). Leia cada frase em voz alta antes de responder: a que trava, ou que "
-    "ninguém diria assim a uma amiga, é reescrita.\n")
+    "Como escrever cada texto: comece o JSON pela chave \"dor\", com o incômodo do dia a dia de quem procura este produto "
+    "e o que muda com ele, pelo que o vídeo mostra (ex.: \"o varal ocupa a área toda; este fecha na parede\"). A frase do "
+    "começo e a vantagem falam disso, do que importa a quem compra, e não de como o produto é (ex.: \"o varal que some na "
+    "parede\", e não \"o varal ideal\"). A frase que serviria para qualquer produto (\"perfeito\", \"ideal\", "
+    "\"incrível\", \"de verdade\") ou que só diz o nome dele não serve: diga o que este faz no vídeo. Use a "
+    "palavra que todo mundo conhece no lugar do nome técnico (ex.: \"pano de enrolar o bebê\", e não \"cueiro\"). Leia "
+    "cada frase em voz alta antes de responder: a que trava, ou que ninguém diria assim a uma amiga, é reescrita. Nada de "
+    "pressa inventada (\"antes que acabe\", \"últimas unidades\").\n")
 # Enquanto o cupom do vídeo vale (o frete grátis exclusivo para a compra feita pelo vídeo, sem valor mínimo, que o robô
 # lê uma vez por dia em Meus Cupons), a chamada fala dele, sem prometer mais do que ele diz. É a única exceção à regra
 # de não falar de promoção, e só na chamada. Escolha do Rafael (26/11/2026, P313 1): DECISOES.md, Shopee Vídeo.
@@ -5431,6 +5436,7 @@ def fazer_as_amostras_dos_textos(bloco="_JEITO_NO_PROMPT"):
         for jeito, pedido in (("antes", com_a_regra.replace(regra, "")), ("depois", com_a_regra)):
             dados = _resposta_da_ia(arquivo, pedido)
             amostra[jeito] = {chave: str(dados.get(chave) or "") for chave in MAXIMOS_DOS_TEXTOS}
+            amostra.setdefault("dor", "") if jeito == "antes" else amostra.update(dor=str(dados.get("dor") or ""))
         feitas.append(amostra)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", arquivo, "-vf",
                         f"fps={6 / max(duracao, 1):.4f},scale=200:-2,tile=6x1", "-frames:v", "1",

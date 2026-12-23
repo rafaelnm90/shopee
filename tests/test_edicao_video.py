@@ -4991,8 +4991,13 @@ def test_as_frases_com_a_palavra_que_todo_mundo_conhece_e_o_que_importa_a_quem_c
         assert pedido.count(regra) == 1
         # Antes das regras da Shopee Vídeo (sem marca, sem prometer o que o vídeo não mostra), que valem para tudo.
         assert pedido.index(regra) < pedido.index("Regras da Shopee Vídeo")
-    for trecho in ("que todo mundo conhece", "o problema do dia a dia que o produto resolve", "em voz alta"):
+    for trecho in ("que todo mundo conhece", "comece o JSON pela chave \"dor\"", "em voz alta", "serviria para qualquer produto",
+                   "antes que acabe"):
         assert trecho in regra
+    # As fórmulas ficam fora da regra comum, ou a metade de hoje copiaria o exemplo delas; e a "dor" fica só com a IA:
+    # não vira texto da tela.
+    assert "Achei na Shopee" not in regra and "POV" not in regra
+    assert "dor" not in edicao_video.MAXIMOS_DOS_TEXTOS
     assert "que todo mundo conhece" in narracao.PROMPT_DO_ROTEIRO
 
 
