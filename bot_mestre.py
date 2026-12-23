@@ -99,6 +99,7 @@ import precos_vistos  # o menor preço de cada produto que os robôs viram em 30
 import arte_do_achadinho  # a foto do Achadinho com o preço na faixa de baixo
 import apresentacao_canais  # a descrição dos canais: o que a pessoa ganha, antes de entrar
 import canais_abertos  # os canais abertos que completam o dia fraco do Viral
+import pack_de_videos  # os vídeos do pack que o Rafael comprou (P458 2)
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
@@ -12781,7 +12782,7 @@ async def menu_grupos_vigiados(message: types.Message, state: FSMContext):
         display_destino = "<i>Não definido</i>"
         
     texto += f"🎯 <b>Canal de Destino:</b> {display_destino}\n\n"
-    texto += canais_abertos.linha_do_painel()
+    texto += canais_abertos.linha_do_painel() + pack_de_videos.linha_do_painel()
     texto += "📥 <b>Na Escuta:</b>\n"
     
     mensagens_para_enviar = []

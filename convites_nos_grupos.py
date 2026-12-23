@@ -71,10 +71,11 @@ def _alvo(texto):
 
 
 def fontes():
-    """Os grupos de que os robôs capturam vídeos: os do Espião, as origens do Espelhador, dos Autorais e dos parceiros."""
+    """Os grupos de que os robôs capturam vídeos: os do Espião, o do pack, as origens do Espelhador, dos Autorais e dos parceiros."""
     import rotas_espelhador
     alvos = list((db.ler_config("alvos_espiao", {}) or {}).get("alvos", []))
     alvos.append((db.ler_config("autorais_config", {}) or {}).get("origem"))
+    alvos.append((db.ler_config("pack_de_videos", {}) or {}).get("grupo"))
     for rota in rotas_espelhador.ler().get("rotas", []):
         alvos += rota.get("origens") or []
     try:

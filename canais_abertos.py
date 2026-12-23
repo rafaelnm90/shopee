@@ -1,5 +1,5 @@
 """
-Os canais abertos que completam o dia do Acervo Viral, lidos sem entrar em nenhum.
+Os canais abertos que completam o dia do Acervo Viral, lidos sem entrar em nenhum, junto do pack que o Rafael comprou.
 
 O Espião só recebe as mensagens novas de onde a conta está, e poucas fontes da lista dele ainda mandam vídeo com link: num
 dia fraco, o Viral do dia seguinte sai com um terço dos posts de sempre. Por isso, toda noite, quando a captura do dia
@@ -8,13 +8,15 @@ ficou abaixo de META_DO_DIA, o robô pega dos canais abertos de vídeos para afi
 
 Os canais saem da busca do próprio Telegram (BUSCAS), uma vez por semana: ficam os que mandaram MINIMO_NA_SEMANA vídeos com
 link ou mais, fora os da lista e da lista negra do Espião, os em que a conta está, os do Rafael e os que proíbem salvar o
-que postam. No banco (chave espiao_canais_abertos), os canais e quantos vídeos entraram em cada dia.
+que postam. Os vídeos do pack (pack_de_videos, P458 2) entram na mesma volta, um de cada assunto do grupo dele por vez. No
+banco (chave espiao_canais_abertos), os canais e quantos vídeos entraram em cada dia.
 
 Usado por: motor_userbot, com a conta que lê e a mesma captura das fontes da lista (o link repetido em 24 h e o vídeo
-repetido ficam de fora). Ligado (LIGADO) pela resposta do Rafael (23/12/2026, "P456 1"); com False, nada é lido nem
-capturado. Decisão do Rafael: DECISOES.md, Canal Viral.
+repetido ficam de fora). Ligado (LIGADO) pela resposta do Rafael (23/12/2026, "P456 1"); com False, nenhum canal aberto é
+lido nem capturado, e o dia se completa só com o pack. Decisão do Rafael: DECISOES.md, Canal Viral.
 """
 import asyncio
+import functools
 import logging
 import random
 import time
@@ -22,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 
 import convites_nos_grupos
 import db
+import pack_de_videos
 import registro_processos
 from fuso import fuso_horario
 from links_shopee import extrair_link_shopee
@@ -72,7 +75,9 @@ def linha_do_painel():
         return ""
     dias = guardado.get("dias") or {}
     ultimo = max(dias, default=None)
-    feito = (f" O último: {datetime.strptime(ultimo, '%Y-%m-%d'):%d/%m}, com {dias[ultimo]['entraram']} vídeo(s)." if ultimo else "")
+    do_pack = f" ({dias[ultimo]['do_pack']} do pack)" if ultimo and dias[ultimo].get("do_pack") else ""
+    feito = (f" O último: {datetime.strptime(ultimo, '%Y-%m-%d'):%d/%m}, com {dias[ultimo]['entraram']} vídeo(s){do_pack}."
+             if ultimo else "")
     return (f"🌐 <b>Canais abertos:</b> {len(guardado['canais'])}, lidos sem entrar neles. No dia com menos de {META_DO_DIA} vídeos, "
             f"o robô completa com os mais vistos deles.{feito}\n\n")
 
@@ -158,14 +163,16 @@ async def _os_mais_vistos(client, canal, desde):
     return sorted(achados, key=lambda a: -(getattr(a[0], "views", None) or 0))
 
 
-async def completar(client, capturar, agora=None):
+async def completar(client, capturar, agora=None, do_pack=None):
     """
-    Pega dos canais abertos os vídeos que faltam para o dia de sempre, o mais visto de cada canal primeiro, depois o 2º de
-    cada um. capturar(mensagem, canal) é a captura do Espião: True quando o vídeo entrou na fila. Devolve quantos entraram.
+    Pega dos canais abertos e do pack os vídeos que faltam para o dia de sempre: o mais visto de cada canal e o mais novo de
+    cada assunto do pack primeiro, depois o 2º de cada um. capturar(mensagem, canal) é a captura do Espião, e do_pack(video),
+    a ida do vídeo guardado à fila: True quando ele entrou. Devolve quantos entraram.
     """
     agora, fim = agora or _agora(), time.monotonic() + PRAZO_DO_DIA
-    faltam, canais = dia_por_completar(agora), list(ler().get("canais") or [])
-    if not faltam or not canais:
+    faltam, canais = dia_por_completar(agora), list(ler().get("canais") or []) if LIGADO else []
+    assuntos = pack_de_videos.por_assunto() if do_pack else []
+    if not faltam or not (canais or assuntos):
         return 0
     random.shuffle(canais)
     desde, por_canal = datetime.now(timezone.utc) - timedelta(days=1), []
@@ -175,29 +182,40 @@ async def completar(client, capturar, agora=None):
         except Exception as erro:
             logger.debug(f"🌐 [Canais abertos] Um canal não abriu: {type(erro).__name__}")
         await asyncio.sleep(RESPIRO)
-    entraram = 0
-    for vez in range(max(map(len, por_canal), default=0)):
-        for achados in por_canal:
-            if vez < len(achados) and entraram < faltam and time.monotonic() < fim:
+    # Cada canal e cada assunto do pack é uma lista de vídeos por pegar: (é do pack?, a chamada que o põe na fila).
+    listas = [[(False, functools.partial(capturar, *achado)) for achado in achados] for achados in por_canal]
+    listas += [[(True, functools.partial(do_pack, video)) for video in videos] for videos in assuntos]
+    random.shuffle(listas)
+    entraram = vindos_do_pack = 0
+    for vez in range(max(map(len, listas), default=0)):
+        for lista in listas:
+            if vez < len(lista) and entraram < faltam and time.monotonic() < fim:
                 try:
-                    entraram += bool(await capturar(*achados[vez]))
+                    entrou = bool(await lista[vez][1]())
                 except Exception as erro:
+                    entrou = False
                     logger.warning(f"⚠️ [Canais abertos] Um vídeo não entrou: {type(erro).__name__}")
+                entraram += entrou
+                vindos_do_pack += entrou and lista[vez][0]
     limite = (agora - timedelta(days=DIAS_GUARDADOS)).strftime("%Y-%m-%d")
     dias = {dia: contas for dia, contas in (ler().get("dias") or {}).items() if dia >= limite}
-    _guardar(dias={**dias, agora.strftime("%Y-%m-%d"): {"faltavam": faltam, "entraram": entraram, "canais": len(por_canal)}})
+    contas = {"faltavam": faltam, "entraram": entraram, "canais": len(por_canal)}
+    if vindos_do_pack:
+        contas["do_pack"] = vindos_do_pack
+    _guardar(dias={**dias, agora.strftime("%Y-%m-%d"): contas})
     registro_processos.registrar("espiao", PROCESSO_DO_DIA, "completado" if entraram else "nada entrou",
-                                 f"{entraram} de {faltam}, de {len(por_canal)} canal(is)", ok=bool(entraram))
+                                 f"{entraram} de {faltam}, de {len(por_canal)} canal(is)"
+                                 + (f"; {vindos_do_pack} do pack" if vindos_do_pack else ""), ok=bool(entraram))
     logger.info(f"🌐 [Canais abertos] Dia fraco: entraram {entraram} de {faltam} vídeo(s).")
     return entraram
 
 
-async def tarefa(client, capturar, agora=None):
-    """Uma olhada: a busca da semana, se venceu, e o dia que ficou fraco, na hora dele. Desligado, nada é lido nem capturado."""
-    if not LIGADO:
+async def tarefa(client, capturar, agora=None, do_pack=None):
+    """Uma olhada: a busca da semana, se venceu, e o dia que ficou fraco, na hora dele. Desligado, nenhum canal é lido."""
+    if not LIGADO and not do_pack:
         return
     agora = agora or _agora()
-    if busca_devida(agora):
+    if LIGADO and busca_devida(agora):
         try:
             await procurar(client, agora)
         except Exception as erro:
@@ -205,13 +223,13 @@ async def tarefa(client, capturar, agora=None):
             registro_processos.registrar("espiao", PROCESSO_DA_BUSCA, "falhou", type(erro).__name__, ok=False)
             logger.warning(f"⚠️ [Canais abertos] A busca não terminou: {type(erro).__name__}")
     if dia_por_completar(agora):
-        await completar(client, capturar, agora)
+        await completar(client, capturar, agora, do_pack)
 
 
-async def loop(client, capturar):
+async def loop(client, capturar, do_pack=None):
     while True:
         await asyncio.sleep(OLHADA_A_CADA)
         try:
-            await tarefa(client, capturar)
+            await tarefa(client, capturar, do_pack=do_pack)
         except Exception as erro:
             logger.warning(f"⚠️ [Canais abertos] A olhada não terminou: {type(erro).__name__}")
