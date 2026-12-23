@@ -343,6 +343,55 @@ def test_o_log_publico_so_tem_contagens(capsys, monkeypatch):
     assert capsys.readouterr().out == "Pronto: 5 conversa(s), 40 mensagem(ns)\n" * 2
 
 
+def _canal(ident, titulo, membros, endereco=None, canal=True):
+    from telethon.tl import types
+    return types.Channel(id=ident, title=titulo, photo=types.ChatPhotoEmpty(), date=datetime.now(timezone.utc),
+                         username=endereco, participants_count=membros, broadcast=canal, megagroup=not canal)
+
+
+def test_a_busca_diz_em_que_lugar_os_canais_dele_aparecem_e_os_parecidos(monkeypatch):
+    from telethon.tl import types
+    from telethon.tl.functions.channels import GetChannelRecommendationsRequest, GetFullChannelRequest
+    from telethon.tl.functions.contacts import SearchRequest
+    _cadastrar(("-1000000000005", "Acervo"), ("-1000000000006", "Grupo"))
+    outro, dele = _canal(9, "Vídeos Prontos", 544, "prontos"), _canal(5, "Acervo", 223, "acervo")
+    pedidos = []
+
+    class Buscadora:
+        async def get_entity(self, chat_id):
+            return dele if chat_id == -1000000000005 else _canal(6, "Grupo", 93, canal=False)
+
+        async def __call__(self, pedido):
+            pedidos.append(pedido)
+            if isinstance(pedido, GetFullChannelRequest):
+                return N(full_chat=N(about="Vídeos  de graça\ntodo dia"))
+            if isinstance(pedido, GetChannelRecommendationsRequest):
+                return types.messages.ChatsSlice(count=31, chats=[outro])
+            if pedido.q == oc.BUSCAS[0]:
+                return types.contacts.Found(my_results=[], results=[types.PeerUser(3), types.PeerChannel(9), types.PeerChannel(5)],
+                                            chats=[outro, dele], users=[])
+            if pedido.q == oc.BUSCAS[1]:
+                return types.contacts.Found(my_results=[types.PeerChannel(5)], results=[types.PeerChannel(9)], chats=[outro, dele], users=[])
+            raise ValueError("não deu")
+
+    async def sem_esperar(_s):
+        return None
+    monkeypatch.setattr(oc.asyncio, "sleep", sem_esperar)
+    oc.pedir(oc.BUSCA)
+    assert rodar(oc.atender(Buscadora())) == oc.PRONTO
+    texto = open(os.path.join(oc.PASTA, "busca.md"), encoding="utf-8").read()
+    assert f"| {oc.BUSCAS[0]} | Acervo em 3º | nenhum | 3 |" in texto
+    assert f"| {oc.BUSCAS[1]} | nenhum | Acervo | 1 |" in texto            # a dona do canal o vê à parte
+    assert "1. uma pessoa ou um bot\n2. Vídeos Prontos (@prontos), 544 membros, canal\n3. Acervo (@acervo)" in texto
+    assert "## Acervo: Acervo (@acervo), 223 membros, canal\ndescrição: Vídeos de graça todo dia\nparecidos: 31\n- Vídeos Prontos" in texto
+    assert "## Grupo: Grupo, 93 membros, grupo\n" in texto and "parecidos: 0" in texto
+    # O Telegram só dá os parecidos de canal, e nada aqui escreve em lugar nenhum.
+    assert sum(isinstance(p, GetChannelRecommendationsRequest) for p in pedidos) == 1
+    assert {type(p) for p in pedidos} == {SearchRequest, GetFullChannelRequest, GetChannelRecommendationsRequest}
+    contas = oc.contagens({"buscas": 2, "aparece": 1, "sem_abrir": 13})
+    assert contas == "2 busca(s), 1 em que um canal dele aparece, 13 sem abrir"
+
+
 def test_o_divulgacao_canal_atende_o_olhar():
     with open(os.path.join(os.path.dirname(oc.__file__), "divulgacao_canal.py"), encoding="utf-8") as arquivo:
         assert "olhar_canais.loop_da_conta(client)" in arquivo.read()

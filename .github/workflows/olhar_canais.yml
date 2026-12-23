@@ -7,6 +7,7 @@ name: Olhar os canais e grupos (cifrado)
 #   radar   só o texto das conversas dos grupos dos outros em que a conta dele já está;
 #   vistas  quantas pessoas veem cada tipo de post dos canais dele, por hora e por dia, na última semana;
 #   grupos  em quais grupos dos outros as pessoas podem divulgar (P452 3), só lendo;
+#   busca   em que lugar os canais dele aparecem na busca do Telegram, e os canais parecidos com os dele;
 #   apagar  depois de lido: apaga o pacote no servidor e o ramo.
 #
 # O repositório e os logs do Actions são públicos: o arquivo só abre com a chave do servidor, e aqui
@@ -17,7 +18,7 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [olhar, radar, vistas, grupos, apagar]
+        options: [olhar, radar, vistas, grupos, busca, apagar]
         default: olhar
       horas:
         description: "Quantas horas para trás (vazio: 3 no olhar, 24 no radar; no máximo 48)"
