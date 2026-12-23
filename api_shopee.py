@@ -626,6 +626,20 @@ async def link_do_item(item):
     return no.get("productLink") or None
 
 
+async def oferta_do_item(item):
+    """
+    A oferta (os CAMPOS_DA_OFERTA, como na busca) do produto de id item, sem a loja. None quando a API não acha o produto,
+    não responde ou devolve outro (o id é conferido). Usado pelo achadinho do que já vendeu.
+    """
+    if not str(item or "").isdigit():
+        return None
+    _, no = await _consultar_um_produto(None, item, CAMPOS_DA_OFERTA)
+    if not no or str(no.get("itemId") or "") != str(item):
+        return None
+    _anotar_os_precos([no])
+    return no
+
+
 async def anuncio_do_item(item):
     """
     {"link", "nome"} do anúncio do produto de id item (o productLink e o productName da API de afiliado), sem a loja.

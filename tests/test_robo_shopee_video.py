@@ -1758,6 +1758,9 @@ def test_troca_so_com_anuncio_de_nota_e_vendidos(monkeypatch):
     fora = {}
     assert [c["item"] for c in robo.candidatos_da_troca(original, ofertas, fora)] == ["5"]
     assert fora == {"sem nota ou vendidos": 3}
+    # O menor preço de um acessório puxaria a faixa para baixo, e o produto do link sairia dela sem motivo.
+    com_acessorio = dict(_oferta(FOLHAS + " Loja E", 0.20, 6, preco=2.9), priceMax="19.90")
+    assert [c["item"] for c in robo.candidatos_da_troca(original, [com_acessorio, ofertas[3]])] == ["5"]
     assert robo.anuncio_bom(4.5, 100) and not robo.anuncio_bom(4.49, 5000) and not robo.anuncio_bom(5.0, 99)
     # Só os sem histórico na busca: fica o do link, e o registro diz por quê.
     _busca_de_comissao(monkeypatch, ofertas[:3], confirma=("https://s.shopee.com.br/2",))

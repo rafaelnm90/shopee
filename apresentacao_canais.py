@@ -1,15 +1,17 @@
 """
-A apresentação dos canais do Rafael: o nome, que a busca do Telegram usa para mostrar o canal a quem procura, e a descrição
-que a pessoa lê antes de entrar, com o que ela ganha ali, como usar e os outros dois lugares dele. O Telegram já mostra o link
-do próprio canal ao lado, e ele não entra no texto.
+A apresentação dos canais do Rafael: o nome, que a busca do Telegram usa para mostrar o canal a quem procura, a descrição
+que a pessoa lê antes de entrar, com o que ela ganha ali, como usar e os outros dois lugares dele, e a mensagem fixada no alto
+do canal, "Comece por aqui", para quem acabou de entrar. O Telegram já mostra o link do próprio canal ao lado, e ele não entra
+no texto.
 
-Quem põe é o bot_mestre, ao ligar (por_a_apresentacao_dos_canais), uma vez por texto: o de antes fica guardado no banco
-(chave apresentacao_canais), e o que o Rafael mudou à mão depois fica como ele deixou. Sem o nome da Shopee, que os termos do
-programa de afiliados não deixam na mídia do afiliado (item 2.3 a); os endereços são os de sempre. Os nomes são a escolha do
-Rafael na P454, e as descrições, uma decisão do Claude pela P449 1: DECISOES.md, Canal principal.
+Quem põe é o bot_mestre: o nome e a descrição ao ligar (por_a_apresentacao_dos_canais), uma vez por texto, e a mensagem
+fixada ao ligar e uma vez por dia (por_o_comeco_dos_canais). O de antes fica guardado no banco (chave apresentacao_canais), e
+o que o Rafael mudou, tirou ou fixou à mão fica como ele deixou. O nome e a descrição vão sem o nome da Shopee, que os termos
+do programa de afiliados não deixam na mídia do afiliado (item 2.3 a); os endereços são os de sempre. Os nomes são a escolha do
+Rafael na P454, e as descrições e a mensagem fixada, decisões do Claude pela P449 1: DECISOES.md, Canal principal.
 """
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import db
 import registro_processos
@@ -47,6 +49,38 @@ NOMES = {
 }
 
 POSTA, MUDADA_A_MAO, RECUSADA = "posta", "mudada à mão, ficou como estava", "o Telegram recusou"
+
+# A mensagem fixada no alto do canal: quem acaba de entrar só via o último vídeo, sem saber como usar. A aula 309 do curso 25
+# ensina a deixar uma fixada com o que sai ali, como usar e o convite para uma amiga.
+PROCESSO_DO_COMECO = "mensagem fixada dos canais"
+_COMO_USAR = (
+    "1️⃣ <b>Veja o produto:</b> toque no link do post.\n"
+    "2️⃣ <b>Pegue o seu link:</b> no app da Shopee, gere o seu link de afiliado desse produto.\n"
+    "3️⃣ <b>Salve o vídeo:</b> abra o vídeo, toque nos três pontinhos e em Salvar.\n"
+    "4️⃣ <b>Poste</b> o vídeo com o seu link.\n\n"
+    "🔎 Procura um produto? Use a busca do canal e escreva o nome dele: todo vídeo tem o nome do produto.")
+COMECO = {
+    "canal": (
+        "📌 <b>COMECE POR AQUI</b>\n\n"
+        "Aqui saem vídeos prontos para quem é afiliado, de graça. Para usar:\n\n"
+        f"{_COMO_USAR}\n\n"
+        "🔥 Vídeos em alta, todo dia: t.me/acervo_viral_shopee\n"
+        "🤝 Dúvidas, produtos e baixador de vídeos: t.me/GrupoPublicoAfiliados\n\n"
+        "Conhece alguém que divulga? Mande o canal para essa pessoa 👇"),
+    "viral": (
+        "📌 <b>COMECE POR AQUI</b>\n\n"
+        "Aqui saem vídeos em alta para quem é afiliado, de graça, todo dia. Para usar:\n\n"
+        f"{_COMO_USAR}\n\n"
+        "⏳ Cada vídeo fica aqui 7 dias. Gostou de um? Salve logo.\n\n"
+        "🎬 Vídeos prontos: t.me/shopee_video_afiliado\n"
+        "🤝 Dúvidas, produtos e baixador de vídeos: t.me/GrupoPublicoAfiliados\n\n"
+        "Conhece alguém que divulga? Mande o canal para essa pessoa 👇"),
+}
+# No Viral, o Autoexcluir do Telegram que o Rafael ligou em 16/10/2026 apaga cada post com 7 dias (DECISOES.md, Canal Viral):
+# a mensagem fixada dá lugar a uma nova antes disso.
+RENOVA_COM = {"viral": timedelta(days=6)}
+FIXADA, RENOVADA, ACERTADA = "fixada", "renovada", "texto novo"
+OUTRA_FIXADA, TIRADA_A_MAO = "outra mensagem está fixada", "tirada à mão, ficou como estava"
 
 
 def _igual(um, outro):
@@ -89,4 +123,76 @@ async def aplicar(bot, lugares, agora=None):
             estados[item] = estado
             registro_processos.registrar("bot_mestre", PROCESSO, estado, item, ok=estado == POSTA or None)
             logger.info(f"📇 [Apresentação] {item}: {estado}.")
+    return estados
+
+
+def _guardar(item, novo):
+    def mudar(dados):
+        dados[item] = novo
+    db.atualizar_config(CHAVE, mudar)
+
+
+async def _por_no_alto(bot, chat, texto, teclado, antiga=None):
+    """
+    Manda a mensagem sem notificar ninguém, fixa e solta a antiga. Devolve o id da nova. A que não deu para fixar sai do
+    canal, para não ficar um post solto, e o erro segue para quem chamou.
+    """
+    nova = await bot.send_message(chat, texto, parse_mode="HTML", reply_markup=teclado, disable_web_page_preview=True,
+                                  disable_notification=True)
+    try:
+        await bot.pin_chat_message(chat_id=chat, message_id=nova.message_id, disable_notification=True)
+    except Exception:
+        await bot.delete_message(chat_id=chat, message_id=nova.message_id)
+        raise
+    if antiga:
+        try:
+            await bot.unpin_chat_message(chat_id=chat, message_id=antiga)
+        except Exception as e:
+            logger.info(f"📌 [Apresentação] A fixada de antes já não estava lá: {type(e).__name__}")
+    return nova.message_id
+
+
+async def fixar_o_comeco(bot, lugares, teclado_de, agora=None):
+    """
+    Deixa a mensagem COMECO de cada canal ({nome do lugar: chat_id}) fixada no alto dele, com os botões que o teclado_de(lugar)
+    dá, e devolve {lugar: estado} do que mudou. O texto novo entra na mesma mensagem, e a do Viral é trocada antes de o
+    Autoexcluir apagar. Com outra mensagem fixada (a do Rafael), nada é posto; a que ele tirou não volta mais.
+    """
+    agora, estados = agora or datetime.now(fuso_horario), {}
+    for lugar, texto in COMECO.items():
+        chat, item = lugares.get(lugar), f"{lugar}:comeco"
+        guardado = (db.ler_config(CHAVE, {}) or {}).get(item) or {}
+        if not chat or guardado.get("estado") == TIRADA_A_MAO:
+            continue
+        minha = guardado.get("mensagem")
+        idade = agora - datetime.strptime(guardado["em"], "%Y-%m-%d %H:%M").replace(tzinfo=agora.tzinfo) if minha else None
+        velha = bool(minha) and lugar in RENOVA_COM and idade >= RENOVA_COM[lugar]
+        novo = dict(guardado)
+        try:
+            no_alto = getattr(await bot.get_chat(chat), "pinned_message", None)
+            no_alto = getattr(no_alto, "message_id", None)
+            if no_alto and no_alto != minha:
+                estado = OUTRA_FIXADA
+            elif minha and not no_alto and not velha:
+                estado = TIRADA_A_MAO
+            elif not minha or velha:
+                novo.update(mensagem=await _por_no_alto(bot, chat, texto, await teclado_de(lugar), minha), texto=texto,
+                            em=agora.strftime("%Y-%m-%d %H:%M"))
+                estado = RENOVADA if minha else FIXADA
+            elif guardado.get("texto") != texto:
+                await bot.edit_message_text(texto, chat_id=chat, message_id=minha, parse_mode="HTML",
+                                            reply_markup=await teclado_de(lugar), disable_web_page_preview=True)
+                novo["texto"], estado = texto, ACERTADA
+            else:
+                continue
+        except Exception as e:
+            logger.error(f"❌ [Apresentação] A mensagem fixada de {item} não entrou: {type(e).__name__}")
+            estado = RECUSADA
+        if estado == guardado.get("estado") and novo == guardado:
+            continue   # a mesma recusa ou a mesma outra fixada de ontem: já está no registro
+        _guardar(item, dict(novo, estado=estado))
+        estados[lugar] = estado
+        registro_processos.registrar("bot_mestre", PROCESSO_DO_COMECO, estado, lugar,
+                                     ok=False if estado == RECUSADA else None if estado in (OUTRA_FIXADA, TIRADA_A_MAO) else True)
+        logger.info(f"📌 [Apresentação] {item}: {estado}.")
     return estados

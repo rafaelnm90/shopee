@@ -150,6 +150,24 @@ def test_so_o_anuncio_bom_entra_e_sem_ele_outra_palavra_do_nicho_e_tentada(bm, m
     assert len(buscas) == bm.PALAVRAS_POR_GARIMPO
 
 
+def test_o_preco_de_um_acessorio_nao_vira_achadinho_nem_o_mais_barato_do_buscador(bm, monkeypatch):
+    # Aula 309 do curso 25: há anúncio cujo menor preço é o da meia, e a foto é a do sapato. O post "a partir de" engana.
+    from conftest import rodar
+    sapato = dict(_oferta(1, 80), productName="Sapato", priceMin="9.90", priceMax="189.90")
+    tenis = dict(_oferta(2, 20), productName="Tênis", priceMin="59.90", priceMax="79.90")
+
+    async def buscar(palavra, limite=40):
+        return [sapato, tenis]
+    monkeypatch.setattr(bm, "buscar_ofertas_shopee", buscar)
+    monkeypatch.setattr(bm, "achadinho_ja_enviado", lambda item: False)
+    assert rodar(bm.escolher_achadinho(["calçado"])) == (tenis, "calçado")
+    escolhas, menor, maior = bm.escolher_destaques([sapato, tenis])
+    assert "MAIS BARATO" in escolhas[0][0] and escolhas[0][1] is tenis and (menor, maior) == (59.9, 59.9)
+    # Só ele na busca: a resposta não fica vazia, e a linha dele mostra a faixa inteira do preço.
+    escolhas, menor, _maior = bm.escolher_destaques([sapato])
+    assert escolhas[0][1] is sapato and menor == 9.9 and "R$ 9,90 a R$ 189,90" in bm.detalhes_da_oferta(sapato)
+
+
 def test_o_garimpo_posta_com_o_nome_curto_a_prova_e_o_preco_de_entrada(bm, monkeypatch):
     from conftest import rodar
     vistos = {}
@@ -258,6 +276,90 @@ def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, top
     pronto = unquote(botoes[0].inline_keyboard[0][0].url)
     assert pronto == "https://wa.me/?text=Kit Farol Milha por R$ 30,00 na Shopee:\nhttps://s.shopee.com.br/3"
     assert botoes[1:] == ["o botão do post"] * (len(topicos) - 1)
+
+
+def _venda(item, qtd, dias=2, tipo="Shopee Video", status="PENDING"):
+    from datetime import datetime, timedelta
+
+    from fuso import fuso_horario
+    return {"data": (datetime.now(fuso_horario) - timedelta(days=dias)).strftime("%Y-%m-%d"), "status": status,
+            "itens": [{"id": str(item), "nome": "Produto", "qtd": qtd, "comissao": 1.0, "tipo": tipo}]}
+
+
+def test_uma_vez_por_dia_o_achadinho_e_o_que_ja_vendeu_pelos_videos(bm, monkeypatch):
+    # Aula 309 do curso 25: olhar o que vendeu e postar esse produto no grupo.
+    bm.salvar_banco_pedidos({"a": _venda(1, 9), "b": _venda(2, 7), "c": _venda(3, 5), "d": _venda(4, 3), "e": _venda(5, 2),
+                             "de outro link": _venda(6, 50, tipo="Social Media"), "velho": _venda(7, 50, dias=45),
+                             "cancelado": _venda(8, 50, status="CANCELLED")})
+    na_api = {"2": dict(_oferta(2, 0), nota="ruim", ratingStar="4.1"), "3": None,
+              "4": dict(_oferta(4, 0), priceMin="5", priceMax="90"), "5": _oferta(5, 0)}
+    pedidos = []
+
+    async def da_api(item):
+        pedidos.append(item)
+        return na_api[item]
+    monkeypatch.setattr(bm.api_shopee, "oferta_do_item", da_api)
+    monkeypatch.setattr(bm, "achadinho_ja_enviado", lambda item: item == "1")
+    # O já postado, o sem a nota, o que saiu do ar e o do preço de um acessório ficam de fora.
+    assert rodar(bm.achadinho_do_que_vendeu())["itemId"] == 5 and pedidos == ["2", "3", "4", "5"]
+    # No mesmo dia, os outros ciclos seguem pela busca; no dia seguinte, ele volta a olhar.
+    assert rodar(bm.achadinho_do_que_vendeu()) is None and len(pedidos) == 4
+    from datetime import datetime, timedelta
+    assert rodar(bm.achadinho_do_que_vendeu(datetime.now(bm.fuso_horario) + timedelta(days=1)))["itemId"] == 5
+
+
+@pytest.mark.parametrize("resposta, topicos", [("2", [4, 247]), ("", [247])])
+def test_o_que_ja_vendeu_vai_ao_topico_da_ia_ou_so_as_ofertas_do_dia(bm, monkeypatch, resposta, topicos):
+    envios, pedidos = [], []
+
+    async def do_que_vendeu():
+        return {"itemId": 7, "productName": "Kit Farol Milha", "price": "30", "priceDiscountRate": 0, "ratingStar": "4.9",
+                "sales": 887, "imageUrl": "https://cf.shopee.com.br/x", "productLink": "https://shopee.com.br/x"}
+
+    async def ia(pedido):
+        pedidos.append(pedido)
+        return f"🚗 Ilumine a estrada\nKit Farol Milha\n{resposta}"
+
+    async def converter(link, etiquetas, avisar_falha=True):
+        return "https://s.shopee.com.br/1"
+
+    async def enviar(chat_id, message_thread_id, caption, **_dados):
+        envios.append((message_thread_id, caption))
+        return type("Enviada", (), {"photo": [type("Foto", (), {"file_id": "f"})()], "reply_markup": None})()
+
+    async def sem_esperar(_s):
+        return None
+
+    class Resposta:
+        status = 200
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+        async def read(self):
+            return b"foto"
+
+        def get(self, _url):
+            return Resposta()
+    grupo = bm.ESPELHO_ACHADINHOS_DESTINO
+    monkeypatch.setattr(bm, "ler_achadinhos_config", lambda: {"nichos": [
+        {"nome": "Celular", "destino": grupo, "thread_id": "9", "keywords": ["led"]},
+        {"nome": "Casa", "destino": grupo, "thread_id": "4", "keywords": ["pote"]}]})
+    monkeypatch.setattr(bm, "sortear_nichos_organico", lambda nichos, config: nichos[:1])
+    monkeypatch.setattr(bm, "achadinho_do_que_vendeu", do_que_vendeu)
+    monkeypatch.setattr(bm, "registrar_achadinho_enviado", lambda item, nicho: None)
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(bm, "converter_link_shopee", converter)
+    monkeypatch.setattr(bm.aiohttp, "ClientSession", Resposta)
+    monkeypatch.setattr(type(bm.bot), "send_photo", lambda _bot, **dados: enviar(**dados))
+    monkeypatch.setattr(bm.asyncio, "sleep", sem_esperar)
+    rodar(bm.processar_garimpo_automatico(forcado=True))
+    # O tópico da busca (9) não é palpite, porque não houve busca, e o post não diz que ele já vendeu.
+    assert [topico for topico, _legenda in envios] == topicos and "A busca o achou" not in pedidos[0]
+    assert "vendeu" not in envios[0][1] and "OFF" not in envios[0][1] and "por <b>R$" in envios[0][1]
 
 
 def test_sem_a_conversao_o_achadinho_vai_sem_o_botao(bm, monkeypatch):

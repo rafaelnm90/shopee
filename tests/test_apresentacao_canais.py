@@ -1,5 +1,6 @@
 """A apresentação dos canais (o nome e a descrição que a pessoa lê antes de entrar): entra uma vez, e o que o Rafael muda à
 mão fica."""
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -141,3 +142,135 @@ def test_o_nome_recusado_tenta_de_novo_sem_segurar_a_descricao():
 def test_sem_o_grupo_publico_os_outros_dois_entram():
     bot = _Bot()
     assert rodar(ap.aplicar(bot, dict(LUGARES, publico=None))) == {"canal": ap.POSTA, "viral": ap.POSTA}
+
+
+# --- A mensagem fixada "Comece por aqui" ---
+
+DIA = datetime(2026, 12, 23, 10, 19)
+DOIS = {"canal": LUGARES["canal"], "viral": LUGARES["viral"]}
+
+
+class _BotDoAlto:
+    """O bot com as mensagens de cada canal e a fixada no alto; recusa a fixação nos de "recusados"."""
+
+    def __init__(self, recusados=()):
+        self.mensagens, self.no_alto, self.recusados, self.sem_som, self.numero = {}, {}, set(recusados), [], 100
+
+    async def get_chat(self, chat):
+        fixada = self.no_alto.get(chat)
+        return SimpleNamespace(pinned_message=SimpleNamespace(message_id=fixada) if fixada else None)
+
+    async def send_message(self, chat, texto, parse_mode, reply_markup, disable_web_page_preview, disable_notification):
+        self.numero += 1
+        self.mensagens[(chat, self.numero)] = (texto, reply_markup)
+        self.sem_som.append(disable_notification)
+        return SimpleNamespace(message_id=self.numero)
+
+    async def pin_chat_message(self, chat_id, message_id, disable_notification):
+        if chat_id in self.recusados:
+            raise RuntimeError("not enough rights")
+        self.no_alto[chat_id] = message_id
+        self.sem_som.append(disable_notification)
+
+    async def unpin_chat_message(self, chat_id, message_id):
+        self.sem_som.append(("solta", message_id))
+
+    async def delete_message(self, chat_id, message_id):
+        del self.mensagens[(chat_id, message_id)]
+
+    async def edit_message_text(self, texto, chat_id, message_id, parse_mode, reply_markup, disable_web_page_preview):
+        self.mensagens[(chat_id, message_id)] = (texto, reply_markup)
+
+
+async def _botoes(lugar):
+    return f"botões do {lugar}"
+
+
+def _fixar(bot, dias=0):
+    return rodar(ap.fixar_o_comeco(bot, DOIS, _botoes, agora=DIA + timedelta(days=dias)))
+
+
+@pytest.mark.parametrize("lugar", sorted(ap.COMECO))
+def test_o_comeco_diz_como_usar_e_para_onde_ir(lugar):
+    texto = ap.COMECO[lugar]
+    assert texto.startswith("📌 <b>COMECE POR AQUI</b>") and texto.count("<b>") == texto.count("</b>")
+    assert "t.me/GrupoPublicoAfiliados" in texto and len(texto) < 1200
+    # Só o Viral apaga os vídeos com 7 dias, e só ele diz isso.
+    assert ("7 dias" in texto) is (lugar == "viral")
+
+
+def test_o_comeco_entra_fixado_sem_som_e_uma_vez():
+    bot = _BotDoAlto()
+    assert _fixar(bot) == {"canal": ap.FIXADA, "viral": ap.FIXADA}
+    assert bot.mensagens == {(LUGARES["canal"], 101): (ap.COMECO["canal"], "botões do canal"),
+                             (LUGARES["viral"], 102): (ap.COMECO["viral"], "botões do viral")}
+    assert bot.no_alto == {LUGARES["canal"]: 101, LUGARES["viral"]: 102} and bot.sem_som == [True] * 4
+    assert _fixar(bot) == {} and _fixar(bot, dias=5) == {} and len(bot.mensagens) == 2
+
+
+def test_so_o_do_viral_e_trocado_antes_do_autoexcluir():
+    bot = _BotDoAlto()
+    _fixar(bot)
+    assert _fixar(bot, dias=6) == {"viral": ap.RENOVADA}
+    assert bot.no_alto == {LUGARES["canal"]: 101, LUGARES["viral"]: 103} and bot.sem_som[-1] == ("solta", 102)
+    # O bot ficou desligado e o Telegram já apagou a dele: entra outra, sem achar que o Rafael a tirou.
+    del bot.no_alto[LUGARES["viral"]]
+    assert _fixar(bot, dias=14) == {"viral": ap.RENOVADA} and bot.no_alto[LUGARES["viral"]] == 104
+
+
+def test_a_mensagem_fixada_do_rafael_fica_e_a_que_ele_tirou_nao_volta():
+    bot = _BotDoAlto()
+    bot.no_alto[LUGARES["canal"]] = 7
+    assert _fixar(bot) == {"canal": ap.OUTRA_FIXADA, "viral": ap.FIXADA}
+    assert _fixar(bot, dias=1) == {} and bot.no_alto[LUGARES["canal"]] == 7
+    del bot.no_alto[LUGARES["canal"]]
+    assert _fixar(bot, dias=2) == {"canal": ap.FIXADA}
+    bot.no_alto.clear()
+    assert _fixar(bot, dias=3) == {"canal": ap.TIRADA_A_MAO, "viral": ap.TIRADA_A_MAO}
+    assert _fixar(bot, dias=30) == {} and bot.no_alto == {}
+
+
+def test_o_texto_novo_entra_na_mesma_mensagem(monkeypatch):
+    bot = _BotDoAlto()
+    _fixar(bot)
+    monkeypatch.setattr(ap, "COMECO", {"canal": "Texto 2", "viral": ap.COMECO["viral"]})
+    assert _fixar(bot, dias=1) == {"canal": ap.ACERTADA}
+    assert bot.mensagens[(LUGARES["canal"], 101)][0] == "Texto 2" and len(bot.mensagens) == 2
+    assert _fixar(bot, dias=2) == {}
+
+
+def test_a_que_nao_deu_para_fixar_sai_do_canal_e_tenta_de_novo_depois():
+    bot = _BotDoAlto(recusados={LUGARES["canal"]})
+    assert _fixar(bot) == {"canal": ap.RECUSADA, "viral": ap.FIXADA}
+    assert [chat for chat, _id in bot.mensagens] == [LUGARES["viral"]]
+    assert _fixar(bot, dias=1) == {}             # a mesma recusa não enche o registro
+    bot.recusados.clear()
+    assert _fixar(bot, dias=2) == {"canal": ap.FIXADA}
+
+
+@pytest.mark.parametrize("link, convertido, quantos", [
+    ("https://s.shopee.com.br/cupons", "https://s.shopee.com.br/meu", 3),
+    ("https://s.shopee.com.br/cupons", "https://s.shopee.com.br/cupons", 2),     # não converteu: vai sem o botão
+    ("", "", 2)])
+def test_os_botoes_do_comeco(bm, monkeypatch, link, convertido, quantos):
+    pedidos = []
+
+    async def converter(original, etiquetas, avisar_falha=True):
+        pedidos.append((original, etiquetas))
+        return convertido
+    monkeypatch.setattr(bm.api_shopee, "converter_link_shopee", converter)
+    monkeypatch.setattr(bm, "link_da_isca", lambda tipo: link)
+    botoes = [linha[0] for linha in rodar(bm.teclado_do_comeco("viral")).inline_keyboard]
+    assert len(botoes) == quantos and "WhatsApp" in botoes[0].text and "acervo_viral_shopee" in botoes[0].url
+    if quantos == 3:
+        assert botoes[-1].url == convertido and pedidos == [(link, [bm.api_shopee.ETIQUETA_ISCA, "viral"])]
+
+
+def test_o_bot_fixa_o_comeco_nos_dois_canais(bm, monkeypatch):
+    pedidos = []
+
+    async def fixar(_bot, lugares, teclado_de):
+        pedidos.append((lugares, teclado_de))
+    monkeypatch.setattr(ap, "fixar_o_comeco", fixar)
+    rodar(bm.por_o_comeco_dos_canais())
+    assert pedidos == [({"canal": bm.GRUPO_ID, "viral": bm.GRUPO_VIRAL_ID}, bm.teclado_do_comeco)]

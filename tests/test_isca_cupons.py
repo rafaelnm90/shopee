@@ -407,6 +407,9 @@ def test_o_link_do_item_confere_o_id_que_a_api_devolve(monkeypatch):
     assert rodar(api_shopee.link_do_item("555")) is None
     assert rodar(api_shopee.link_do_item("abc")) is None
     assert pedidos == [None, None, None, None]
+    # A oferta inteira, para o achadinho do que já vendeu, confere o id do mesmo jeito.
+    assert rodar(api_shopee.oferta_do_item(222))["itemId"] == 222 and "priceMax" in api_shopee.CAMPOS_DA_OFERTA
+    assert [rodar(api_shopee.oferta_do_item(item)) for item in ("333", "444", "555", "abc", None)] == [None] * 5
 
 
 def _isca_do_viral(bm, relogio, monkeypatch, link_do_item):

@@ -3256,6 +3256,32 @@ async def por_a_apresentacao_dos_canais():
                                             "publico": None if publico == "Não definido" else publico})
 
 
+# A isca de cupons, o convite para um amigo e o endereço do canal nos botões da mensagem fixada (apresentacao_canais.COMECO).
+BOTOES_DO_COMECO = {"canal": ("isca_cupons", "link_grupo", LINK_GRUPO),
+                    "viral": ("isca_cupons_viral", "link_grupo_viral", LINK_GRUPO_VIRAL)}
+
+
+async def teclado_do_comeco(lugar):
+    """
+    Os botões da mensagem fixada do canal: mandar o canal para um amigo e, por último, os cupons de hoje, com o mesmo link
+    e as mesmas etiquetas da isca do canal. Sem o link guardado ou sem a conversão, vai sem o dos cupons.
+    """
+    tipo_da_isca, tipo_do_convite, endereco = BOTOES_DO_COMECO[lugar]
+    teclado = botoes_para_um_amigo(rotinas.PARA_UM_AMIGO[tipo_do_convite], endereco, telegram=True)
+    link = link_da_isca(tipo_da_isca)
+    convertido = await api_shopee.converter_link_shopee(
+        link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo_da_isca]], avisar_falha=False) if link else ""
+    if convertido and convertido != link:
+        teclado.inline_keyboard.append([InlineKeyboardButton(text="Cupons de hoje na Shopee 🎟️", url=convertido)])
+    return teclado
+
+
+async def por_o_comeco_dos_canais():
+    """Ao ligar e uma vez por dia, a mensagem "Comece por aqui" fixada no alto do Canal Afiliados e do Viral
+    (apresentacao_canais.fixar_o_comeco)."""
+    await apresentacao_canais.fixar_o_comeco(bot, {"canal": GRUPO_ID, "viral": GRUPO_VIRAL_ID}, teclado_do_comeco)
+
+
 def isca_pausada(tipo, dados_rotina):
     """As rotinas do canal da isca estão pausadas (a mesma pausa que segura a isca do dia)?"""
     canal = rotinas.canal_da_rotina(tipo)
@@ -7987,10 +8013,11 @@ def preco_de_por(preco, taxa):
 
 async def escolher_achadinho(palavras):
     """
-    (a oferta, a palavra da busca) da vez de um nicho: inédita, com o DESCONTO_DO_ACHADINHO e de anúncio com a nota e
-    os vendidos da prova_do_produto; entre elas, a que está no menor preço que os robôs já viram, depois a de maior
-    desconto, e por último a que já esteve mais barata (precos_vistos: o desconto de um preço que subiu antes). Sem
-    nenhuma na palavra sorteada, tenta outras do nicho, até PALAVRAS_POR_GARIMPO. (None, a última palavra) quando não há.
+    (a oferta, a palavra da busca) da vez de um nicho: inédita, com o DESCONTO_DO_ACHADINHO, de anúncio com a nota e
+    os vendidos da prova_do_produto e sem o preço de um acessório (precos_vistos.preco_de_acessorio); entre elas, a que
+    está no menor preço que os robôs já viram, depois a de maior desconto, e por último a que já esteve mais barata
+    (precos_vistos: o desconto de um preço que subiu antes). Sem nenhuma na palavra sorteada, tenta outras do nicho, até
+    PALAVRAS_POR_GARIMPO. (None, a última palavra) quando não há.
     """
     palavra = ""
     for palavra in random.sample(palavras, min(len(palavras), PALAVRAS_POR_GARIMPO)):
@@ -8000,10 +8027,43 @@ async def escolher_achadinho(palavras):
                                          int(oferta.get("priceDiscountRate") or 0)), reverse=True)
         for oferta in ofertas:
             if (int(oferta.get("priceDiscountRate") or 0) >= DESCONTO_DO_ACHADINHO
+                    and not precos_vistos.preco_de_acessorio(oferta)
                     and legendas.prova_do_produto((oferta.get("ratingStar"), oferta.get("sales")))
                     and not achadinho_ja_enviado(str(oferta.get("itemId")))):
                 return oferta, palavra
     return None, palavra
+
+
+# Uma vez por dia, o achadinho é um produto que já vendeu pelos vídeos do Rafael na Shopee Vídeo, escolhido pelas vendas, e
+# não pela busca. O post é igual aos outros e não diz isso: o que vende para ele não vai à vista dos outros afiliados.
+# Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Grupo Público e Achadinhos.
+DIAS_DO_QUE_VENDEU, CONSULTAS_DO_QUE_VENDEU = 30, 5
+PROCESSO_DO_QUE_VENDEU = "achadinho: o que já vendeu"
+
+
+async def achadinho_do_que_vendeu(agora=None):
+    """
+    A oferta do produto que mais vendeu pelos vídeos da Shopee Vídeo nos últimos DIAS_DO_QUE_VENDEU dias e que ainda não
+    virou achadinho, com as mesmas regras dos outros (a nota, os vendidos e o preço que não é de um acessório), uma vez por
+    dia (a chave vendeu_em da config). None sem nenhum: o ciclo segue pela busca do nicho.
+    """
+    agora = agora or datetime.now(fuso_horario)
+    hoje, config = agora.strftime("%Y-%m-%d"), ler_achadinhos_config()
+    if config.get("vendeu_em") == hoje:
+        return None
+    config["vendeu_em"] = hoje
+    salvar_achadinhos_config(config)
+    desde = (agora - timedelta(days=DIAS_DO_QUE_VENDEU)).strftime("%Y-%m-%d")
+    vendidos = vendas.vendidos_pelos_videos(ler_banco_pedidos(), desde)
+    na_ordem = [item for item in sorted(vendidos, key=lambda item: (-vendidos[item], item)) if not achadinho_ja_enviado(item)]
+    for item in na_ordem[:CONSULTAS_DO_QUE_VENDEU]:
+        oferta = await api_shopee.oferta_do_item(item)
+        if (oferta and legendas.prova_do_produto((oferta.get("ratingStar"), oferta.get("sales")))
+                and not precos_vistos.preco_de_acessorio(oferta)):
+            registro_processos.registrar("bot_mestre", PROCESSO_DO_QUE_VENDEU, "oferta achada", ok=True)
+            return oferta
+    registro_processos.registrar("bot_mestre", PROCESSO_DO_QUE_VENDEU, "nenhum bom" if na_ordem else "nenhum novo")
+    return None
 
 
 # O preço de cada peça de um kit no post, com a quantidade que o nome do produto diz. Decisão do Claude pela P449 1:
@@ -8131,13 +8191,17 @@ PROCESSO_DO_TOPICO = "achadinho: tópico"
 
 
 def _pedido_do_topico(topicos, da_busca):
-    """A 3ª linha do pedido à IA: o número do tópico do produto, com o da busca (da_busca, de 1 em diante) de palpite."""
+    """
+    A 3ª linha do pedido à IA: o número do tópico do produto, com o da busca (da_busca, de 1 em diante) de palpite; None no
+    produto que não veio de uma busca (achadinho_do_que_vendeu).
+    """
     if len(topicos) < 2:
         return ""
     lista = "; ".join(f"{numero} = {nome}" for numero, nome in enumerate(topicos, 1))
+    palpite = (f" A busca o achou para o {da_busca}: só mude quando ele claramente não é desse assunto (um farol de carro não "
+               "é acessório de celular).") if da_busca else ""
     return (f"Linha 3: só um número, o do tópico do canal em que quem quer esse produto o procuraria: {lista}; ou "
-            f"{SEM_TOPICO_CERTO}, quando ele não combina com nenhum. A busca o achou para o {da_busca}: só mude quando ele "
-            "claramente não é desse assunto (um farol de carro não é acessório de celular).\n")
+            f"{SEM_TOPICO_CERTO}, quando ele não combina com nenhum.{palpite}\n")
 
 
 def nicho_do_produto(numero, nicho, vizinhos):
@@ -8363,13 +8427,15 @@ async def processar_garimpo_automatico(forcado=False):
         if not keywords or not destino:
             continue
             
-        item_escolhido, keyword_sorteada = await escolher_achadinho(keywords)
+        do_que_vendeu = await achadinho_do_que_vendeu()
+        item_escolhido, keyword_sorteada = (do_que_vendeu, "") if do_que_vendeu else await escolher_achadinho(keywords)
         if not item_escolhido:
             logger.info(f"⏭️ [Achadinhos] '{nome_nicho}': nenhum produto inédito, bom e com {DESCONTO_DO_ACHADINHO}% de "
                         f"desconto (a última busca: '{keyword_sorteada}'). Poupando a vitrine.")
             registro_processos.registrar("bot_mestre", "achadinho: escolha", "nenhuma oferta boa")
             continue
-        logger.info(f"🔎 [Achadinhos] '{nome_nicho}': oferta achada em '{keyword_sorteada}'.")
+        logger.info(f"🔎 [Achadinhos] '{nome_nicho}': oferta achada "
+                    + ("entre os produtos que já venderam." if do_que_vendeu else f"em '{keyword_sorteada}'."))
         menor_preco = precos_vistos.frase(item_escolhido)
         registro_processos.registrar("bot_mestre", "achadinho: escolha", "oferta achada",
                                      "no menor preço que os robôs viram" if menor_preco else "", ok=True)
@@ -8386,12 +8452,14 @@ async def processar_garimpo_automatico(forcado=False):
         vizinhos = [n for n in nichos if n.get("nome") and str(n.get("destino")) == str(destino)]
         gancho, nome, numero = await textos_do_achadinho(
             limpar_nome_produto(item_escolhido.get("productName")), [n["nome"] for n in vizinhos],
-            vizinhos.index(nicho) + 1 if nicho in vizinhos else 1)
-        certo = nicho_do_produto(numero, nicho, vizinhos)
+            None if do_que_vendeu else vizinhos.index(nicho) + 1 if nicho in vizinhos else 1)
+        # O que já vendeu não veio da busca do nicho: sem a resposta da IA, vai só ao feed central.
+        certo = nicho_do_produto(SEM_TOPICO_CERTO if do_que_vendeu and numero is None else numero, nicho, vizinhos)
         if certo is not nicho:
-            logger.info(f"🧭 [Achadinhos] O produto achado em '{nome_nicho}' combina mais com '{certo.get('nome')}'.")
-            registro_processos.registrar("bot_mestre", PROCESSO_DO_TOPICO, "sem tópico certo: só nas ofertas do dia"
-                                         if numero == SEM_TOPICO_CERTO else "trocado pelo certo", ok=None)
+            if not do_que_vendeu:
+                logger.info(f"🧭 [Achadinhos] O produto achado em '{nome_nicho}' combina mais com '{certo.get('nome')}'.")
+                registro_processos.registrar("bot_mestre", PROCESSO_DO_TOPICO, "sem tópico certo: só nas ofertas do dia"
+                                             if numero == SEM_TOPICO_CERTO else "trocado pelo certo", ok=None)
             nome_nicho, destino, thread_id_nicho = certo.get("nome"), certo.get("destino"), certo.get("thread_id", "0")
         link_curto = await converter_link_shopee(link_original, [api_shopee.ETIQUETA_ACHADINHOS, nome_nicho])
         botao = await botao_do_achadinho(link_original, nome_nicho, nome, preco, varios_precos)
@@ -17217,6 +17285,12 @@ async def limpar_aviso_fixacao(message: types.Message):
     try: await message.delete()
     except Exception: pass
 
+@dp.channel_post(F.pinned_message, F.chat.id.in_({GRUPO_ID, GRUPO_VIRAL_ID}))
+async def limpar_aviso_fixacao_no_canal(message: types.Message):
+    """O mesmo aviso, no Canal Afiliados e no Viral, da mensagem fixada "Comece por aqui"."""
+    try: await message.delete()
+    except Exception: pass
+
 @dp.message(Command("botao_ofertas"))
 async def gerar_botao_permanente(message: types.Message):
     """/botao_ofertas: recria o painel fixo de submissão e apaga o comando."""
@@ -17614,21 +17688,23 @@ def escolher_destaques(ofertas):
 
     escolhas, usados = [], set()
 
-    def pegar(rotulo, chave, reverso=True):
-        candidatos = [o for o in validos if str(o.get("itemId")) not in usados]
+    def pegar(rotulo, chave, reverso=True, entre=validos):
+        candidatos = [o for o in entre if str(o.get("itemId")) not in usados]
         if not candidatos:
             return
         melhor = sorted(candidatos, key=chave, reverse=reverso)[0]
         usados.add(str(melhor.get("itemId")))
         escolhas.append((rotulo, melhor))
 
-    pegar("💰 <b>MAIS BARATO</b>", lambda o: _preco_num(o), reverso=False)
+    # O anúncio que só é barato por causa de um acessório (a meia no anúncio do sapato) não é o mais barato.
+    do_produto = [o for o in validos if not precos_vistos.preco_de_acessorio(o)] or validos
+    pegar("💰 <b>MAIS BARATO</b>", lambda o: _preco_num(o), reverso=False, entre=do_produto)
     # 'sales' só existe se a query do api_shopee.py pedir. Sem ele o critério
     # continua funcionando, só perde o desempate por volume de vendas.
     pegar("⭐ <b>MELHOR AVALIADO</b>", lambda o: (float(o.get("ratingStar") or 0), int(o.get("sales") or 0)))
     pegar("🔥 <b>MAIOR DESCONTO</b>", lambda o: int(o.get("priceDiscountRate") or 0))
 
-    precos = [_preco_num(o) for o in validos]
+    precos = [_preco_num(o) for o in do_produto]
     return escolhas, min(precos), max(precos)
 
 
@@ -19417,6 +19493,11 @@ async def main():
                       id='data_dupla_atrasada', replace_existing=True, misfire_grace_time=None)
     scheduler.add_job(por_a_apresentacao_dos_canais, 'date', run_date=datetime.now(fuso_horario) + timedelta(minutes=1),
                       id='apresentacao_dos_canais', replace_existing=True, misfire_grace_time=None)
+    # A mensagem fixada dos canais: ao ligar e, todo dia, a do Viral que está para vencer (o Autoexcluir de 7 dias).
+    scheduler.add_job(por_o_comeco_dos_canais, 'date', run_date=datetime.now(fuso_horario) + timedelta(minutes=2),
+                      id='comeco_dos_canais_ao_ligar', replace_existing=True, misfire_grace_time=None)
+    scheduler.add_job(por_o_comeco_dos_canais, 'cron', hour=10, minute=19, timezone=FUSO_STR,
+                      id='comeco_dos_canais', replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
     # Na véspera, o texto pronto para o WhatsApp do Rafael, no privado, logo depois dos avisos dos canais.
     scheduler.add_job(texto_da_vespera_para_o_whatsapp, 'cron', minute='5,35', timezone=FUSO_STR,
                       hour=f"{rotinas.HORA_DO_AVISO_DA_VESPERA}-{rotinas.HORA_DO_AVISO_DA_VESPERA + ultima_hora}",

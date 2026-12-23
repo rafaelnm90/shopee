@@ -5,6 +5,7 @@ ofertas da API de afiliado, o menor preço de cada produto em cada dia, por DIAS
 Quem grava é o api_shopee (anotar), em qualquer robô que busca ofertas; quem lê é o bot_mestre, nos Achadinhos (a oferta
 no menor preço vem primeiro na escolha, a que já esteve mais barata vem por último, e a frase vai no post) e nas
 respostas do Buscador do Grupo Público. No banco (tabela precos_vistos), só o número do produto, o dia e o preço.
+Aqui também fica a conta do preço que é de um acessório (preco_de_acessorio), a mesma em todos os robôs.
 Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Grupo Público e Achadinhos.
 """
 import logging
@@ -22,6 +23,10 @@ DIAS_VISTOS, DIAS_DE_HISTORIA, QUEDA_MINIMA = 3, 7, 0.03
 # O que já esteve mais barato que hoje, além desta folga, perde a vez para os outros.
 JA_FOI_MAIS_BARATO = 0.10
 MENOR_PRECO, SEM_NOVIDADE, MAIS_CARO_QUE_ANTES = 2, 1, 0
+# O anúncio em que o preço mais alto passa de tantas vezes o mais baixo: o mais baixo é de um acessório ou de outra peça (a
+# meia no anúncio do sapato), e não do produto da foto. Decisão do Claude pela P449 1 (23/12/2026), da aula 309 do curso 25:
+# DECISOES.md, Grupo Público e Achadinhos.
+VEZES_DO_ACESSORIO = 3
 
 _limpo_no_dia = None
 
@@ -38,6 +43,19 @@ def preco_de_entrada(oferta):
     except (TypeError, ValueError):
         return None
     return preco if preco > 0 else None
+
+
+def preco_de_acessorio(oferta):
+    """
+    O menor preço do anúncio é de um acessório, e não do produto da foto? Nele, "a partir de R$ 9,90" engana, e "o mais
+    barato" também: fica fora dos Achadinhos, do Mais Barato do Buscador, dos carrosséis e da troca de loja da Shopee Vídeo.
+    """
+    minimo = preco_de_entrada(oferta)
+    try:
+        maximo = float(str(oferta.get("priceMax")).replace(",", "."))
+    except (TypeError, ValueError):
+        return False
+    return bool(minimo) and maximo > minimo * VEZES_DO_ACESSORIO
 
 
 def anotar(ofertas, agora=None):
