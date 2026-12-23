@@ -1065,6 +1065,7 @@ async def baixar_da_shopee(url, url_pedido, pasta):
     if caminho_apify:
         logger.info("🛒 Vídeo da Shopee Vídeo entregue pelo serviço da Apify.")
         registro_processos.registrar("baixador", "Shopee pela Apify", "baixou", ok=True)
+        servico_apify.anotar_a_volta()
         return caminho_apify, None
     logger.info(f"🛒 A Apify não entregou o vídeo: {motivo}.")
     registro_processos.registrar("baixador", "Shopee pela Apify", "não baixou", motivo, ok=False)

@@ -98,6 +98,7 @@ import precos_vistos  # o menor preço de cada produto que os robôs viram em 30
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
+import servico_apify  # o Baixador entrega os vídeos da Shopee Vídeo? (a chave da Apify, P452 3)
 import textos_dos_canais  # o que nenhum texto dos canais promete nem manda fazer
 from textos_dos_canais import PROMESSA, REGRA_DO_CONVITE, REGRA_SEM_PROMESSA
 import tendencia_shopee_video  # a medição da P135: os sinais de tendência dos vídeos da fonte do robô
@@ -2331,6 +2332,8 @@ NOMES_CANAIS_PROVA = {
     "viral": "Canal Acervo Viral",
 }
 CHANCE_MODO_PROVA = 0.40  # 40% prova / 60% pedir
+NOTICIA_DO_BAIXADOR = ("o robô do grupo voltou a baixar os vídeos da Shopee Vídeo, sem marca d'água: é só colar o link no "
+                       "tópico do Baixador")
 
 # Pisos do downloader. Abaixo disso o número não impressiona e a escada segue
 # para os fatos de canal. Suba conforme o bot for crescendo.
@@ -2982,8 +2985,10 @@ async def _disparar_mensagem(tipo, forcar=False):
     # Modo prova: em CHANCE_MODO_PROVA dos disparos, troca o convite por um dado real.
     # Sem número digno, mantém o convite.
     canal_prova, reserva = MAPA_PROVA_ROTINAS.get(tipo), CONVITE_SEM_A_IA
-    if canal_prova and random.random() < CHANCE_MODO_PROVA:
-        fato = gerar_fato_prova(canal_prova)
+    # A volta do Baixador à Shopee Vídeo é a notícia do convite do Grupo Público na primeira semana (P452 3).
+    noticia = canal_prova == "publico" and servico_apify.voltou_ha_pouco()
+    if canal_prova and (noticia or random.random() < CHANCE_MODO_PROVA):
+        fato = NOTICIA_DO_BAIXADOR if noticia else gerar_fato_prova(canal_prova)
         if fato:
             nome_canal = NOMES_CANAIS_PROVA.get(canal_prova, "nosso canal")
             reserva = f"📊 {nome_canal}: {fato}."
