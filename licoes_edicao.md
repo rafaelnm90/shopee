@@ -454,6 +454,13 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     **Regra:** a folha da prova dos moldes desenha em vermelho o que o robô põe por cima (a miniatura, a seta e a
     chamada), e nenhum texto nosso cruza um desses retângulos.
 
+59. **A piada em cima da fala, na Zoeira com voz, em 9 min e meio.** Na air fryer de visor (23/12, às 21h49), a fala dela
+    ficou inteira em letra de meme, palavra por palavra, e a piada entrou à parte, menor e embaixo do produto, no trecho em que
+    a mão aponta o visor vazio ("Cadê a batata?"). A prova mostrou dois erros, acertados antes do render: o emoji dos olhos caiu
+    em cima da 1ª palavra da linha, e a última palavra de uma frase ("sua") tinha menos de 0,1 s na tela. **Regra:** o emoji vai
+    do lado da linha mais curta do bloco, com a folga medida na prova; e o bloco só sai 0,2 s ou mais depois da última palavra
+    dele, mesmo que a frase seguinte já tenha começado. Com o vigia e o molde, o vídeo do horário sai dentro dos 10 min.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
