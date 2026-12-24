@@ -89,6 +89,13 @@ def test_toda_busca_de_ofertas_guarda_os_precos(monkeypatch):
     monkeypatch.setattr(precos_vistos, "anotar", guardados.append)
     assert rodar(api_shopee.buscar_ofertas_shopee("tapete", app_id="1", app_secret="2")) == [_oferta()]
     assert guardados == [[_oferta()]]
+    # O de capacidade falsa sai ali também: nenhum robô o recomenda (o pen drive de 2 TB da Central, em 23/12/2026).
+    falso = _oferta(productName="Pen Drive 2TB", priceMax="70")
+    monkeypatch.setattr(Resposta, "json", lambda self: _resposta([falso, _oferta()]))
+
+    async def _resposta(nodes):
+        return {"data": {"productOfferV2": {"nodes": nodes}}}
+    assert rodar(api_shopee.buscar_ofertas_shopee("pen drive", app_id="1", app_secret="2")) == [_oferta()]
 
 
 def test_o_achadinho_de_menor_preco_vem_antes_do_maior_desconto_e_o_que_encareceu_por_ultimo(bm, pv, monkeypatch):
@@ -129,3 +136,30 @@ def test_a_frase_vai_embaixo_do_preco_no_achadinho_e_no_buscador(bm, monkeypatch
     ("30", "30", False), ("30", None, False), (None, "90", False), ("30", "x", False)])
 def test_o_menor_preco_que_e_de_um_acessorio(pv, minimo, maximo, esperado):
     assert pv.preco_de_acessorio({"priceMin": minimo, "priceMax": maximo}) is esperado
+
+
+@pytest.mark.parametrize("nome, maximo, falsa", [
+    # O da Central de Achadinhos, em 23/12/2026: 2 TB por, no máximo, uns R$ 70.
+    ("flash pen drive 2tb 1tb 512gb 256g 128g 64g 32g 16g 8g 4g", "70.00", True),
+    ("Cartão de Memória Micro SD 1TB Classe 10", "39.90", True), ("Pendrive 512GB USB 3.0", "45", True),
+    ("HD Externo SSD 16TB Portátil USB 3.1", "129.90", True), ("Pen-Drive 1 TB Metal", "119.99", True),
+    # Os de verdade, pelo preço de cada um.
+    ("Pen Drive 64GB", "29.90", False), ("Pendrive 256GB USB 3.2", "89.90", False),
+    ("Kit 5 Cartões de Memória 32g", "79.90", False), ("SSD 1TB NVMe", "389.00", False), ("HD Externo 4TB", "649.00", False),
+    ("Pen Drive 1TB USB 3.2", "459.00", False),
+    # O power bank de 50.000 mAh por R$ 40 também não existe; o de 20.000 de verdade passa de uns R$ 60.
+    ("Power Bank 50000mAh Turbo", "39.90", True), ("Carregador Portátil 30.000mAh", "59.90", True),
+    ("Power Bank 20000mah 22.5w", "99.90", False), ("Powerbank 10000mAh", "19.90", False),
+    # A capacidade que o produto aceita, e não a que ele tem; e o que não guarda arquivo nenhum.
+    ("Case para HD Externo 2.5 até 4TB", "34.90", False), ("Leitor de Cartão de Memória 1TB", "19.90", False),
+    ("Capa Celular 512GB", "19.90", False), ("Porta Cartão de Memória 300g", "9.90", False)])
+def test_o_pen_drive_de_capacidade_falsa(pv, nome, maximo, falsa):
+    # Um pen drive de 2 TB por R$ 25 tem uns poucos GB, e os arquivos de quem comprou somem.
+    assert pv.capacidade_falsa({"productName": nome, "priceMin": "9.90", "priceMax": maximo}) is falsa
+
+
+def test_sem_o_preco_mais_alto_so_a_capacidade_unica_da_para_julgar(pv):
+    assert pv.capacidade_falsa({"productName": "Pen Drive 1TB", "price": "35"}) is True
+    assert pv.capacidade_falsa({"productName": "Pen Drive 32GB 64GB 512GB", "price": "35"}) is False
+    assert pv.capacidade_falsa({"productName": "Pen Drive 1TB"}) is False and pv.capacidade_falsa(None) is False
+

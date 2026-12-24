@@ -2378,6 +2378,14 @@ def test_produto_da_api_e_a_mensagem_dizem_a_comissao_do_video(monkeypatch):
     assert "Copo: R$ 18,00, comissão 1,5%" in asv.montar_mensagem(TEXTOS, [produto], "https://s.shopee.com.br/abc")
 
 
+def test_o_video_do_pen_drive_de_capacidade_falsa_fica_sem_produto(monkeypatch):
+    # 23/12/2026: 2 TB por R$ 70 não existe. O vídeo dele fica de lado como o de link que não diz o produto.
+    _sessao_da_api(monkeypatch, [{"productName": "Pen Drive 2TB", "priceMin": "25", "priceMax": "70", "commissionRate": "0.1"}])
+    assert rodar(asv._consultar_produto("11", "22")) is None
+    _sessao_da_api(monkeypatch, [{"productName": "Pen Drive 64GB", "priceMin": "25", "priceMax": "30", "commissionRate": "0.1"}])
+    assert rodar(asv._consultar_produto("11", "23"))["nome"] == "Pen Drive 64GB"
+
+
 def test_o_produto_da_api_pede_a_parte_do_vendedor(monkeypatch):
     # P297 1: a consulta pede a parte da Shopee e a do vendedor (a sonda de 24/11/2026 achou as duas em todos os
     # produtos), e a comissão do vídeo sai delas: 2% da Shopee e 5% do vendedor (7% na API) pagam 6,5% no vídeo.
