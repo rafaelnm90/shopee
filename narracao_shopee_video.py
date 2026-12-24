@@ -649,7 +649,7 @@ def medir_a_voz():
     for arquivo, rotulo in ((modelo, "de agora"), (leve, "leve")):
         if not os.path.exists(arquivo):
             continue
-        for fios, juntas in ((0, 1), (2, 2), (1, 4), (2, 4), (0, 1)):
+        for fios, juntas in ((1, 4), (2, 2), (2, 3), (2, 4), (0, 1)):
             opcoes = rt.SessionOptions()
             opcoes.intra_op_num_threads = fios
             t = time.monotonic()
@@ -657,8 +657,8 @@ def medir_a_voz():
             abrir = time.monotonic() - t
             fonemas = [kokoro.tokenizer.phonemize(frase, IDIOMA) for frase in frases]
 
-            def ler(fonema, k=kokoro):
-                return k.create(fonema, voice="pf_dora", speed=1.0, lang=IDIOMA, is_phonemes=True)
+            def ler(fonema, k=kokoro, voz=kokoro.get_voice_style("pf_dora")):
+                return k.create(fonema, voice=voz, speed=1.0, lang=IDIOMA, is_phonemes=True)
             t = time.monotonic()
             with ThreadPoolExecutor(juntas) as grupo:
                 sons = list(grupo.map(ler, fonemas))
