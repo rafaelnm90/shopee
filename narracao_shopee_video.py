@@ -76,6 +76,9 @@ MINIMO_DE_PALAVRAS, MAXIMO_DE_PALAVRAS = 8, 90
 # é pedida de novo, uma vez, com a conta do que faltou.
 PARTE_DA_FALA, PARTE_QUE_SERVE = 0.85, 0.7
 PALAVRAS_DA_FRASE, MINIMO_DE_FRASES = 11, 4
+# A fala que vem com mais que isto do que cabe perde as últimas frases antes da chamada (em 24/12/2026, 117 palavras onde
+# cabiam 90); até aí, a voz só lê um pouco mais rápido.
+FOLGA_DAS_PALAVRAS = 1.1
 # Sobrando mais de SOBRA_QUE_ESPALHA segundos, a voz se espalha pelo vídeo: uma pausa entre as frases, de PAUSA_DA_VOZ a
 # PAUSA_MAXIMA, e a última, a chamada, nos últimos segundos.
 SOBRA_QUE_ESPALHA, PAUSA_DA_VOZ, PAUSA_MAXIMA = 3.0, 0.35, 2.2
@@ -108,51 +111,57 @@ SEM_A_FALA_DA_IA = "a IA não escreveu a fala"
 FALA_QUE_NAO_CABE = "a fala não coube no vídeo"
 MISTURA_QUE_FALHOU = "a mistura da voz com o som falhou"
 
+# A IA que escrevia a fala corrida repetia a imagem ("a palmilha tem ranhuras", nas amostras de 24/12/2026). Ela agora escreve,
+# de cada coisa, primeiro o que a imagem mostra e só depois o que a amiga diz daquilo, e a voz lê só essa parte; a chamada do
+# fim é sempre a CHAMADA_DA_VOZ, posta pelo servidor.
 PROMPT_DO_ROTEIRO = """Escreva o que uma voz fala por cima de um vídeo curto de achadinho da Shopee, em português do Brasil.
 Ninguém fala no vídeo: veja-o inteiro antes de escrever.
 
 O produto: {nome}
-O vídeo tem {segundos} segundos, e a fala vai do começo ao fim dele: {frases} frases, de umas {por_frase} palavras cada (ao
-todo, de {minimo} a {palavras} palavras, contadas).
+O vídeo tem {segundos} segundos. São {frases} frases, de umas {por_frase} palavras cada (ao todo, de {minimo} a {palavras}
+palavras, contadas).
 
-Quem fala mostra um achado para uma amiga, numa conversa: palavras simples, "você", "pra", frases curtas, do jeito que a
-gente fala em casa. Não é locutor de comercial.
+Quem fala é uma amiga que mostra um achado para a outra, numa conversa: palavras simples, "você", "pra", "olha", do jeito que
+a gente fala em casa. Não é comercial nem descrição de anúncio.
 
-A fala segue esta ordem, como um texto corrido, sem títulos nem números:
-1. gancho: uma frase curta com uma cena que a amiga vive e em que este produto ajuda (uma pergunta ou uma situação do dia a
-dia);
-2. problema: o que incomoda nessa cena, sem exagerar;
-3. solução: as outras frases, cada uma com uma coisa diferente que o vídeo mostra, na ordem em que aparece. A amiga já está
-vendo a imagem: diga o que aquilo muda para ela, e não como o produto é. De um organizador de gaveta, em vez de "ele tem
-seis divisórias", diga "cada coisa fica no seu canto, e você acha de primeira";
-4. chamada: termine com "Toque no produto aqui embaixo."
+As frases, na ordem:
+1. "cena", o gancho: uma cena que a outra vive e em que este produto ajuda, no jeito de "Sabe aquela gaveta que você abre e já
+desiste?" ou "Quem nunca ficou caçando a tampa do pote?";
+2. "incomodo", o problema: o que chateia nessa cena, sem exagerar e sem dizer "o problema é";
+3. "partes", a solução: as outras {partes} frases. Para cada coisa diferente que o vídeo mostra, na ordem em que aparece,
+escreva em "mostra" o que está na imagem e, em "fala", o que a amiga diz daquilo: o que muda para a outra, que já está vendo a
+imagem. Assim:
+- "mostra": "seis divisórias"; "fala": "Cada coisa fica no seu canto, e você acha de primeira.";
+- "mostra": "a tampa da garrafa vira copo"; "fala": "Nem copo precisa levar, a tampa já resolve.";
+- "mostra": "as hastes do varal dobram"; "fala": "Secou a roupa, é só fechar e guardar atrás da porta."
 
-Regras:
+Regras das frases:
 - Só o que o vídeo e o nome do produto mostram: nada de medida, material, resultado ou garantia que não apareça.
 - Nada de saúde nem de bem-estar (aliviar, massagear, relaxar o corpo, melhorar a postura ou o sono), nem que o produto
 dura, não estraga ou não machuca: o vídeo não prova.
 - Sem preço, desconto, frete, cupom ou promoção.
 - Sem marca, nome de loja, personagem, time ou pessoa famosa, e sem falar do símbolo ou do logotipo que aparece nele: use o
 nome genérico do produto.
-- Sem palavra de comercial: garante, proporciona, ideal, perfeito, incrível, qualidade, praticidade, versátil, acabamento,
-sofisticado, indispensável.
+- Sem palavra de comercial: garante, proporciona, possui, oferece, ideal, perfeito, incrível, qualidade, praticidade,
+versátil, acabamento, sofisticado, indispensável, toque especial.
 - Não diga que comprou, usou ou testou o produto.
 - Os números por extenso, e a palavra que todo mundo conhece no lugar do nome técnico.
-- Sem emoji, hashtag, aspas, travessão ou lista: só o texto que a voz vai ler.
+- Cada frase com o ponto no fim, sem emoji, hashtag, aspas, travessão ou lista. A chamada para tocar no produto vem depois,
+pronta: não a escreva.
 - Siga as diretrizes da Shopee Vídeo abaixo.
 
 Diretrizes da Shopee Vídeo:
 {diretrizes}
 
-Responda só com a fala."""
+Responda só com um JSON: {{"cena": "...", "incomodo": "...", "partes": [{{"mostra": "...", "fala": "..."}}]}}"""
 
 # O fim do pedido quando a fala de antes veio curta demais para o vídeo.
 PEDIDO_DE_NOVO = """
 
 Você já escreveu esta fala, e ela ficou curta: são {escritas} palavras, e o vídeo ficaria uns {faltam} segundos sem voz.
 "{curta}"
-Escreva a fala inteira de novo, com {frases} frases: ponha mais frases no meio, cada uma com uma coisa diferente que o vídeo
-mostra ou com um momento do dia a dia em que o produto ajuda, sem repetir e sem inventar nada."""
+Escreva a fala inteira de novo, com {frases} frases: ponha mais "partes", cada uma com uma coisa diferente que o vídeo mostra
+ou com um momento do dia a dia em que o produto ajuda, sem repetir e sem inventar nada."""
 
 # O fim do pedido quando a fala de antes trouxe frases que a voz não diz (frases_que_nao_servem).
 PEDIDO_SEM_AS_FRASES = """
@@ -175,6 +184,7 @@ FALA_DA_MARCA = "fala da marca ou do símbolo dela"
 FALA_DE_PRECO = "fala de preço, desconto ou pressa"
 DIZ_QUE_COMPROU = "diz que comprou ou usou"
 TOM_DE_COMERCIAL = "tem palavra de comercial"
+SO_DESCREVE = "só descreve o que a imagem já mostra"
 PROIBIDAS = (PROMETE_SAUDE, PROMETE_DEMAIS, FALA_DA_MARCA, FALA_DE_PRECO, DIZ_QUE_COMPROU)
 _CORPO = r"(?:o|os|a|as|seu|sua|seus|suas) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna|mente)"
 _NAO_DIZ = (
@@ -185,7 +195,8 @@ _NAO_DIZ = (
     (PROMETE_DEMAIS, re.compile(
         r"\bgarant\w*|\bdurar[áa]?\b|\bdura (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
         r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
-        r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|machuca)r?\b", re.I)),
+        r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|deforma|machuca)r?\b"
+        r"|\bsem (?:quebrar|rasgar|estragar|enferrujar|desbotar|deformar|machucar)\b", re.I)),
     (FALA_DA_MARCA, re.compile(
         r"\b(?:da|de|pela) marca\b|\b(?:a|uma) marca\b(?! d)|\bmarca (?:famosa|conhecida|registrada|original)\b|\blogotipo\w*"
         r"|\blogomarca\w*|\b(?:o|com|seu|pelo|do) logo\b|\bs[íi]mbolo\b|\borigina(?:l|is)\b|\baut[êe]ntic\w*|\bgrife\b", re.I)),
@@ -194,10 +205,17 @@ _NAO_DIZ = (
     (TOM_DE_COMERCIAL, re.compile(
         r"\bproporcion\w*|\bidea(?:l|is)\b|\bperfeit\w*|\bincr[íi]ve(?:l|is)\b|\bqualidade\b|\bpraticidade\b|\bvers[áa]te(?:l|is)\b"
         r"|\bvers[áa]til\b|\bversatilidade\b|\bacabamento\b|\bsofistica\w*|\bindispens[áa]ve(?:l|is)\b|\bessencia(?:l|is)\b"
-        r"|\bimperd[íi]ve(?:l|is)\b|\bmaravilhos\w*|\bsensaciona(?:l|is)\b|\brevolucion\w*|\bexcelentes?\b|\bn[ãa]o pode faltar\b",
-        re.I)),
+        r"|\bimperd[íi]ve(?:l|is)\b|\bmaravilhos\w*|\bsensaciona(?:l|is)\b|\brevolucion\w*|\bexcelentes?\b|\bn[ãa]o pode faltar\b"
+        r"|\bpossu(?:i|em)\b|\boferece\w*|\bapresenta\w*|\bconta com\b|\btoque especial\b|\bo problema [ée]\b", re.I)),
 )
+# "A palmilha tem ranhuras que firmam o passo": começa pelo produto ou por uma parte dele, diz o que ele tem ou é, e não fala
+# com a amiga. "Ele tem bolso, cabe até o seu celular" fala.
+_DESCREVE = re.compile(r"^(?:est[ea]s?|ess[ea]s?|[oa]s?|el[ea]s?) (?:[\w-]+ ){0,5}(?:tem|t[êe]m|traz|trazem|vem|v[êe]m|[ée]|s[ãa]o) ", re.I)
+_COM_A_AMIGA = re.compile(r"\b(?:voc[êe]s?|seus?|suas?|pra|d[áa]|cabem?|gente|nem|olha)\b", re.I)
 CHAMADA_DA_VOZ = "Toque no produto aqui embaixo."
+# A chamada que a IA escreve mesmo assim sai, para não ser dita duas vezes.
+_CHAMADA_DA_IA = re.compile(r"\b(?:toque|toca|clique|clica) (?:aqui )?(?:n[oa] |em )?(?:produto|carrinho|sacol\w+|tela|bot[ãa]o|link)",
+                            re.I)
 # O que o nome do produto diz que ele faz, pelo começo da palavra: com ela no nome, a voz pode dizer também.
 DO_NOME_PODE = ("massag", "relax", "postur", "ortoped")
 PROCESSO_DA_FALA = "edição do vídeo: fala da narração"
@@ -209,16 +227,18 @@ _EMOJIS = re.compile("[☀-➿\U0001f000-\U0001faff️‍]")
 
 
 def limpar_a_fala(texto):
-    """A fala da IA só com o que o locutor lê: numa linha, sem as marcas das partes, aspas, emojis e hashtags."""
-    if not texto:
-        return ""
-    linhas = (_MARCAS_DAS_PARTES.sub("", linha).strip() for linha in str(texto).splitlines())
-    texto = " ".join(linha for linha in linhas if linha)
-    texto = re.sub(r"#\w+", "", texto)
-    texto = _EMOJIS.sub("", texto)
-    texto = re.sub(r"[\"“”*_~`]", "", texto)
-    texto = re.sub(r"\s*[—–]\s*", ", ", texto)
-    return re.sub(r"\s+", " ", texto).strip(" ,")
+    """
+    A fala da IA só com o que a voz lê: numa linha, sem as marcas das partes, aspas, emojis e hashtags, e com o ponto no fim de
+    cada linha (sem ele, a voz lê tudo de um fôlego: uma das falas de 24/12/2026 veio com uma frase por linha, sem nenhum).
+    """
+    linhas = []
+    for linha in str(texto or "").splitlines():
+        linha = _EMOJIS.sub("", re.sub(r"#\w+", "", _MARCAS_DAS_PARTES.sub("", linha)))
+        linha = re.sub(r"\s*[—–]\s*", ", ", re.sub(r"[\"“”*_~`]", "", linha))
+        linha = re.sub(r"\s+", " ", linha).strip(" ,;")
+        if linha:
+            linhas.append(linha if linha[-1] in ".!?…" else linha + ".")
+    return " ".join(linhas)
 
 
 def contar_palavras(texto):
@@ -240,7 +260,7 @@ def por_que_a_voz_nao_diz(frase, nome=""):
         for achado in padrao.finditer(frase or ""):
             if not (pode and edicao_video._sem_acento(achado.group())[0].startswith(pode)):
                 return porque
-    return ""
+    return SO_DESCREVE if _DESCREVE.search(frase or "") and not _COM_A_AMIGA.search(frase) else ""
 
 
 def frases_que_nao_servem(fala, nome=""):
@@ -457,6 +477,34 @@ def sem_fala(arquivo):
     return palavras is not None and len(palavras) <= PALAVRAS_DE_RUIDO
 
 
+def frases_da_resposta(resposta):
+    """
+    As frases da fala, na ordem, da resposta da IA (o JSON do PROMPT_DO_ROTEIRO), com a CHAMADA_DA_VOZ no fim; [] sem o que
+    ler. O texto corrido, sem o JSON, também vale; o JSON pela metade, não, porque a voz leria as chaves.
+    """
+    import edicao_video
+    dados = edicao_video._json_do_texto(resposta or "")
+    if isinstance(dados, dict) and dados:
+        partes = dados.get("partes") if isinstance(dados.get("partes"), list) else []
+        brutas = [dados.get("cena"), dados.get("incomodo"), *(p.get("fala") if isinstance(p, dict) else p for p in partes)]
+        frases = [limpa for limpa in (limpar_a_fala(frase) for frase in brutas) if limpa]
+    elif "{" in (resposta or ""):
+        return []
+    else:
+        frases = frases_da_fala(limpar_a_fala(resposta))
+    while frases and _CHAMADA_DA_IA.search(frases[-1]):
+        frases.pop()
+    return [*frases, CHAMADA_DA_VOZ] if frases else []
+
+
+def _na_medida(frases, palavras):
+    """As frases sem as que passam de `palavras` palavras (com a FOLGA_DAS_PALAVRAS): saem as de antes da chamada."""
+    frases = list(frases)
+    while len(frases) > MINIMO_DE_FRASES and contar_palavras(" ".join(frases)) > palavras * FOLGA_DAS_PALAVRAS:
+        del frases[-2]
+    return frases
+
+
 def roteiro(video, nome, duracao, palavras, curta="", erradas=()):
     """
     A fala que a IA escreve vendo o vídeo, com no máximo `palavras` palavras; "" sem a resposta. Com curta (a fala que ela
@@ -465,22 +513,25 @@ def roteiro(video, nome, duracao, palavras, curta="", erradas=()):
     """
     import api_gemini
     import assistente_shopee_video as assistente
-    frases, minimo = frases_que_cabem(palavras), max(MINIMO_DE_PALAVRAS, int(palavras * PARTE_DA_FALA))
+    # A chamada do fim é do servidor: a IA escreve as outras.
+    frases, minimo = frases_que_cabem(palavras) - 1, max(MINIMO_DE_PALAVRAS, int(palavras * PARTE_DA_FALA))
+    da_ia = max(MINIMO_DE_PALAVRAS, palavras - contar_palavras(CHAMADA_DA_VOZ))
+    minimo = min(minimo, da_ia)
     pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)), frases=frases,
-                                      por_frase=max(4, round(palavras / frases)), palavras=palavras, minimo=minimo,
-                                      diretrizes=assistente.ler_diretrizes())
+                                      partes=frases - 2, por_frase=max(4, round(da_ia / frases)), palavras=da_ia,
+                                      minimo=minimo, diretrizes=assistente.ler_diretrizes())
     if curta:
         escritas = contar_palavras(curta)
         pedido += PEDIDO_DE_NOVO.format(escritas=escritas, curta=curta, frases=frases,
                                         faltam=max(1, round((palavras - escritas) / PALAVRAS_POR_SEGUNDO)))
     if erradas:
         pedido += PEDIDO_SEM_AS_FRASES.format(erradas="\n".join(f'- "{frase}" ({porque})' for frase, porque in erradas),
-                                              frases=frases, minimo=minimo, palavras=palavras)
+                                              frases=frases, minimo=minimo, palavras=da_ia)
     try:
         resposta = asyncio.run(api_gemini.analisar_video_gemini(video, pedido))
     except Exception:
         resposta = None
-    return limpar_a_fala(resposta or "")
+    return " ".join(_na_medida(frases_da_resposta(resposta), palavras))
 
 
 def _nota_da_fala(fala, nome, palavras):
