@@ -353,58 +353,24 @@ def test_curtir_abre_a_pagina_completa_pelo_nome_e_curte(monkeypatch, capsys):
     assert "produto curtido" in saida and "Vestido" not in saida
 
 
-class PaginaQueDesce(AparelhoDaPagina):
-    """A página completa em telas: cada arrasto mostra a seguinte, e a última não anda mais."""
+def test_o_passo_destaque_conta_como_o_robo_e_guarda_a_tela_de_cada_um(monkeypatch, capsys):
+    # P461 1 (24/12/2026): só olhando; no log, só os números.
+    import robo_shopee_video as robo
+    pedidos, casos = [], []
 
-    def __init__(self, *telas):
-        super().__init__()
-        self.telas, self.onde = telas, 0
-
-    def dump_hierarchy(self):
-        return self.tela if not self.toques else self.telas[self.onde]
-
-    def swipe(self, *pontos):
-        super().swipe(*pontos)
-        self.onde = min(self.onde + 1, len(self.telas) - 1)
-
-
-def _tela_com(texto):
-    return (f'<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]"><node text="{texto}" '
-            'class="android.widget.TextView" bounds="[40,1190][1010,1245]" /></node></hierarchy>')
-
-
-def test_o_mapa_dos_videos_em_destaque_so_desce_a_pagina_e_guarda_as_telas(monkeypatch, capsys):
-    # P461 1 (24/12/2026): só olhando. O único toque é o do nome, que abre a página completa.
-    _autorais()
-    _produto_do_link(monkeypatch, VESTIDO)
-    casos = []
+    def contar(_d, _config, limite, depois_de_cada):
+        pedidos.append(limite)
+        depois_de_cada(1, "3 (40 s)")
+        return "vídeos em destaque: 3 (40 s)"
+    monkeypatch.setattr(robo, "contar_os_destaques", contar)
     monkeypatch.setattr(ps.casos_robo, "guardar", lambda _d, _acao, _resultado, motivo, passo="": casos.append((passo, motivo)) or "p")
-    aparelho = PaginaQueDesce(TELA_PRODUTO, _tela_com("Avaliações"), _tela_com("Vídeos em Destaque"), _tela_com("Descrição"))
-    assert ps.explorar("destaque:1", aparelho)
-    assert aparelho.toques == [(525, 1217)] and not aparelho.teclas
-    assert casos == [("destaque", "produto 1, tela 1"), ("destaque", "produto 1, tela 3")]
-    saida = capsys.readouterr().out
-    assert "produto 1: 5 tela(s), a palavra vídeo na(s) 3" in saida and "Vestido" not in saida
-    assert not ps.explorar("destaque:9", aparelho) and "destaque:N, com N de 1 a 4" in capsys.readouterr().out
-
-
-def test_o_mapa_espalha_os_produtos_do_menos_ao_mais_vendido_e_diz_a_pagina_que_nao_abriu(monkeypatch, capsys):
-    vendidos = {f"https://s.shopee.com.br/p{n}": n * 10 for n in range(9)}
-    monkeypatch.setattr(ps.assistente, "candidatos_nao_usados", lambda _fonte: [
-        (str(n), "a.mp4", link, "") for n, link in enumerate(vendidos)] + [("x", "a.mp4", "", ""), ("y", "a.mp4", "de vídeo", "")])
-
-    async def produtos_do_link(link):
-        return ([{"nome": f"Produto {link[-1]}", "vendas": vendidos[link]}] if link in vendidos else []), ""
-    monkeypatch.setattr(ps.assistente, "produtos_do_link", produtos_do_link)
-    assert [nome for _link, nome in ps._produtos_do_mapa(3)] == ["Produto 0", "Produto 4", "Produto 8"]
-    assert len(ps._produtos_do_mapa(1)) == 1 and len(ps._produtos_do_mapa(20)) == 9
-    monkeypatch.setattr(ps, "abrir_link", lambda _d, _link: "produto")
-    monkeypatch.setattr(ps.casos_robo, "guardar", lambda *_a, **_k: "p")
     aparelho = AparelhoDaPagina()
-    assert ps.explorar("destaque", aparelho) and not aparelho.toques
-    assert "produto 2: o nome do produto do vídeo não está na página" in capsys.readouterr().out
-    monkeypatch.setattr(ps.assistente, "candidatos_nao_usados", lambda _fonte: [])
-    assert not ps.explorar("destaque", aparelho)
+    assert ps.explorar("destaque:2", aparelho) and ps.explorar("destaque", aparelho) and not aparelho.toques
+    assert pedidos == [2, robo.DESTAQUES_POR_RODADA]
+    assert casos[0] == ("destaque", "produto 1: 3 (40 s)")
+    assert "vídeos em destaque: 3 (40 s)" in capsys.readouterr().out
+    assert not ps.explorar("destaque:9", aparelho) and not ps.explorar("destaque:x", aparelho)
+    assert f"destaque:N, com N de 1 a {ps.MAXIMO_DE_DESTAQUES}" in capsys.readouterr().out
 
 
 class Coracao(AparelhoDaPagina):

@@ -811,6 +811,11 @@ explorar faz a vez com até N produtos.
      a edição aberta: o voltar sai da página, e ela abre de novo na edição. Desde a P137 (02/11),
      a limpeza das 4h tira tudo daqui depois da lista de afiliado. Falta ver a lista vazia: o robô
      a reconhece pela falta do Editar e da seleção.
+   - Vídeos em Destaque na página completa do produto (Motorola, 24/12/2026, P461 1): uns 4 arrastos abaixo do nome,
+     depois das avaliações e antes da loja (**Ver loja** e Da Mesma Loja): o título com uma seta para a direita (que abre
+     outra tela, ainda não vista) e um `HorizontalScrollView` com um cartão de 403 px por vídeo, a cada 424 px, cada um
+     com o player `rn_vod_player_view_with_texture` e, embaixo, a legenda (a do post ou a avaliação de quem comprou),
+     que falta em alguns. Só os cartões à vista vêm na leitura. O robô conta arrastando para o lado, sem tocar em nada.
    - Página do produto presa no esqueleto (ícone de presente e barras cinzas, ids
      `ll_head_root` e `iv_head_image`), até abrindo à mão: era a verificação das 04:27
      de 18/10/2026, que expirou sem resposta. Forçar a parada da Shopee faz a
