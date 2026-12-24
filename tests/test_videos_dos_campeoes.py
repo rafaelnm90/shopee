@@ -26,7 +26,7 @@ def _pedido(item, nome, unidades, comissao, data="2026-12-10", tipo="Shopee Vide
 def base(bm, monkeypatch):
     """As vendas de três produtos, os grupos do Rafael e a IA, a API e o Telegram de mentira."""
     feito = N(respostas={}, buscas='{"buscas": ["chinelo", "chinelo", "sandália"]}', usadas=set(), sem_anuncio=set(), ofertas=[],
-              levam={}, presos=set(), fotos=[], sem_foto=set())
+              levam={}, nomes={}, presos=set(), fotos=[], sem_foto=set())
 
     async def sem_esperar(_s):
         return None
@@ -49,6 +49,9 @@ def base(bm, monkeypatch):
             raise ConnectionError("caiu")
         return f"https://shopee.com.br/product/8/{feito.levam[link]}"
 
+    async def anuncio(item):
+        return {"link": "x", "nome": feito.nomes[item]} if item in feito.nomes else None
+
     def miolo(video):
         with open(video["arquivo"], encoding="utf-8") as arquivo:
             return arquivo.read()
@@ -65,6 +68,7 @@ def base(bm, monkeypatch):
     monkeypatch.setattr(campeoes.api_shopee, "oferta_do_item", oferta)
     monkeypatch.setattr(campeoes.api_shopee, "porcento_no_video", lambda _oferta: 10)
     monkeypatch.setattr(campeoes.api_shopee, "link_para_converter", aberto)
+    monkeypatch.setattr(campeoes.api_shopee, "anuncio_do_item", anuncio)
     monkeypatch.setattr(asv, "produtos_ja_postados", lambda agora=None: feito.presos)
     monkeypatch.setattr(campeoes, "_e_o_produto", confere)
     monkeypatch.setattr(campeoes, "_foto_do_anuncio", foto_do_anuncio)
@@ -150,8 +154,8 @@ def test_a_busca_guarda_o_video_do_campeao_com_o_link_do_anuncio_que_ja_vendeu(b
     assert [(v["item"], v["msg_id"], v["link_original"]) for v in campeoes.guardados()] == [
         ("22", 2, "https://shopee.com.br/product/9/22"), ("22", 1, "https://shopee.com.br/product/9/22"),
         ("11", 3, "https://shopee.com.br/product/9/11")]
-    assert contas == {"campeões": 2, "sem anúncio bom": 0, "sem a foto": 0, "já com vídeos": 0, "posts": 6, "olhados": 5,
-                      "guardados": 3}
+    assert contas == {"campeões": 2, "sem anúncio bom": 0, "sem a foto": 0, "já com vídeos": 0, "posts": 6,
+                      "de outro anúncio": 0, "olhados": 5, "guardados": 3}
     assert _registros() == ["guardado", "guardado", "repetido", "repetido", "guardado"]
     assert [v["imagem"] for v in campeoes.guardados()] == ["https://foto/22", "https://foto/22", "https://foto/11"]
     do_pack, dos_grupos = campeoes.guardados()[:2]
@@ -168,13 +172,52 @@ def test_o_post_que_leva_ao_mesmo_anuncio_e_olhado_antes(base, monkeypatch):
     conta = _Conta(*[_Post(n, horas=n) for n in range(1, 7)], _Post(9, PACK, horas=50))
     def posts(item, *da_conta):
         campeao = {"id": item, "nome": "Chinelo"}
-        return [p.id for p in rodar(campeoes._posts(_Conta(*da_conta) if da_conta else conta, campeao, b"foto", campeoes._liberados()))]
+        olhar, de_outro = rodar(campeoes._posts(_Conta(*da_conta) if da_conta else conta, campeao, b"foto", campeoes._liberados()))
+        assert de_outro == []           # sem o nome do anúncio, nenhum fica de fora
+        return [p.id for p in olhar]
     assert posts("22") == [5, 9, 1, 2, 3, 4, 6]
     monkeypatch.setattr(campeoes, "LINKS_ABERTOS", 3)
     assert posts("11") == [9, 1, 2, 3, 4, 5, 6]
     # Os da busca mais certa, a da marca, vêm antes dos da busca geral, mesmo mais velhos e fora do pack.
     base.buscas = '{"buscas": ["chinelo cartago", "chinelo"]}'
     assert posts("33", _Post(1, horas=1), _Post(2, PACK, horas=2), _Post(3, texto="chinelo cartago", horas=90)) == [3, 2, 1]
+
+
+CAPACETE = "Capacete Fw3 GT2 C/Narigueira Alta + Viseira Fumê ou Ebf Dragon"
+CHINELO = "Chinelo Adulto Masculino Confortável Leve e Antiderrapante"
+
+
+@pytest.mark.parametrize("nome, outro, serve", [
+    (CAPACETE, "Capacete FW3 GT2 Fosco Viseira Fumê com Narigueira", True), (CAPACETE, "CAPACETE EBF DRAGON VISEIRA FUME", True),
+    (CAPACETE, "Capacete Moto Aberto Liberty Viseira Cristal", False), (CAPACETE, "Capacete Bike Adulto", False),
+    (CHINELO, "Chinelo Masculino Confortavel Antiderrapante", True), (CHINELO, "Chinelo Feminino Slide Nuvem", False),
+    ("Kit Teclado e Mouse Gamer RGB Semi Mecânico 98 Teclas", "Kit Teclado Mouse Gamer Semi Mecanico 98 teclas Led", True),
+    ("Kit Teclado e Mouse Gamer RGB Semi Mecânico 98 Teclas", "Mouse Sem Fio Recarregável", False),
+    (CAPACETE, "", False), ("", "Chinelo", False)])
+def test_o_nome_do_outro_anuncio_diz_se_pode_ser_o_mesmo_produto(nome, outro, serve):
+    # A palavra do tipo do produto quase todos os achados têm: ela não conta.
+    tipo = frozenset({"capacete", "chinelo"})
+    assert (campeoes._parecido(nome, outro, tipo) >= campeoes.PARECIDO) is serve
+
+
+def test_a_ia_olha_antes_o_video_de_anuncio_parecido_e_nao_olha_o_de_outro_produto(base):
+    # 23 e 24/12/2026: só pela ordem da busca, a IA olhou 32 vídeos, quase todos de outra marca, e um só era do campeão.
+    db.salvar_config("banco_pedidos", {"b": _pedido("22", CAPACETE, 2, 78.0)})
+    base.buscas = '{"buscas": ["capacete"]}'
+    base.levam = {f"https://s.shopee.com.br/p{n}": str(100 + n) for n in range(1, 7)} | {"https://s.shopee.com.br/p9": "22"}
+    base.nomes = {"101": "Capacete Moto Aberto Liberty Viseira", "102": "Capacete Bike Adulto", "103": "Capacete Moto San Marino",
+                  "104": "CAPACETE EBF DRAGON VISEIRA FUME", "105": "Capacete FW3 GT2 Viseira Fumê Narigueira Dragon"}
+    base.respostas = {f"vídeo {n}": False for n in range(20)}
+    # O 6 leva a um produto que a API não acha; o 7, a um vídeo.
+    conta = _Conta(*[_Post(n, texto="capacete", horas=n) for n in range(1, 8)], _Post(9, texto="capacete", horas=99))
+    campeao = campeoes.campeoes(AGORA)[0]
+    olhar, de_outro = rodar(campeoes._posts(conta, campeao, b"foto", campeoes._liberados()))
+    assert [p.id for p in olhar] == [9, 5, 4, 6, 7] and [p.id for p in de_outro] == [1, 2, 3]
+    contas = rodar(campeoes.procurar(conta, AGORA))
+    assert contas["posts"] == 8 and contas["de outro anúncio"] == 3 and contas["olhados"] == campeoes.OLHADOS_POR_CAMPEAO
+    # Na vez seguinte, os de outro produto não gastam nem o link, e os mais velhos têm a vez.
+    olhar, de_outro = rodar(campeoes._posts(conta, campeao, b"foto", campeoes._liberados()))
+    assert [p.id for p in olhar] == [7] and not de_outro
 
 
 def test_o_campeao_sem_a_foto_do_anuncio_nao_e_procurado(base):

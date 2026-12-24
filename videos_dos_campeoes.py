@@ -23,6 +23,8 @@ import os
 import random
 import re
 import time
+import unicodedata
+from collections import Counter
 from datetime import datetime, timedelta
 
 import api_shopee
@@ -49,7 +51,11 @@ COMECO, OLHADA_A_CADA = 8 * 60, 30 * 60       # s
 HORA_DA_BUSCA = 3
 DIAS_DAS_VENDAS, MINIMO_DE_UNIDADES, CAMPEOES = 90, 2, 10
 BUSCAS_POR_CAMPEAO, RESULTADOS = 3, 60
-LINKS_ABERTOS = 12                # dos primeiros posts de cada campeão, para achar os que trazem o mesmo anúncio
+# Dos primeiros posts de cada campeão, para ver a que anúncio cada um leva: a IA olha antes o do mesmo anúncio e o de nome
+# parecido, e não olha o que é claramente de outro produto. Só pela ordem da busca, em 23 e 24/12/2026, ela olhou 32 vídeos,
+# e um só era do campeão.
+LINKS_ABERTOS, LINKS_JUNTOS = 30, 3
+PARECIDO = 0.35                   # quanto das palavras do nome do campeão o outro anúncio também tem (_parecido)
 RESPIRO = 2.0                     # s entre uma busca no Telegram e outra
 # Cada vídeo olhado são dois pedidos à IA com o vídeo: poucos por dia, para não tirar a vez dos vídeos que ele pede.
 OLHADOS_POR_CAMPEAO, OLHADOS_POR_DIA = 4, 16
@@ -59,7 +65,7 @@ SEM_RESPOSTA_SEGUIDAS = 2         # a IA sem cota: a busca segue amanhã
 VEZES_DA_IA = 2                   # só fica o vídeo confirmado em todas
 # O jeito de procurar e de conferir o produto: com outro, os vídeos guardados pelo de antes saem, e a busca do dia roda de novo.
 CONFERENCIA = 2
-VISTOS_GUARDADOS = 800
+VISTOS_GUARDADOS = 2000
 DIAS_GUARDADOS, DIAS_DO_USADO = 30, 2
 # A escolha olha os 10 primeiros da fila com oferta: sobram lugares para os vídeos novos dos grupos.
 NA_FRENTE = 4
@@ -300,11 +306,68 @@ def _marca_do_post(mensagem, item):
     return f"{mensagem.chat_id}:{mensagem.id}:{item}"
 
 
+# As palavras que quase todo anúncio tem e não dizem qual é o produto.
+_VAZIAS = {"com", "sem", "para", "kit", "novo", "nova", "original", "oferta", "envio", "frete", "gratis", "unidade", "unidades",
+           "peca", "pecas", "cor", "cores", "pronta", "entrega", "promocao"}
+
+
+def _palavras(nome):
+    sem_acento = unicodedata.normalize("NFKD", str(nome or "").lower()).encode("ascii", "ignore").decode()
+    return {palavra for palavra in re.findall(r"[a-z0-9]{3,}", sem_acento) if palavra not in _VAZIAS}
+
+
+def _parecido(nome, outro, de_quase_todos=frozenset()):
+    """
+    Quanto das palavras que dizem qual é o produto o outro anúncio também tem, de 0 a 1: as do nome do campeão, sem as que quase
+    todo anúncio achado tem ("capacete"), porque o tipo do produto a busca já garantiu.
+    """
+    dele = (_palavras(nome) - de_quase_todos) or _palavras(nome)
+    return len(dele & _palavras(outro)) / len(dele) if dele else 0.0
+
+
+async def _anuncios(posts):
+    """[(o número, o nome)] do anúncio a que o link de cada post leva; vazios quando ele não leva a um ou a API não o acha."""
+    vez, nomes = asyncio.Semaphore(LINKS_JUNTOS), {}
+
+    async def um(post):
+        async with vez:
+            item = await _item_do_post(post)
+            if item and item not in nomes:
+                nomes[item] = ((await api_shopee.anuncio_do_item(item)) or {}).get("nome") or ""
+        return item, nomes.get(item, "")
+
+    return await asyncio.gather(*(um(post) for post in posts))
+
+
+async def _pelo_anuncio(posts, campeao):
+    """
+    (os que vale olhar, os de outro produto) entre os posts, pelo anúncio a que os LINKS_ABERTOS primeiros levam: o do mesmo
+    anúncio, depois os de nome parecido, o mais parecido antes, e, por último, os que não dizem o anúncio (o link de um vídeo).
+    """
+    abertos = list(zip(posts, await _anuncios(posts[:LINKS_ABERTOS])))
+    nomes = [nome for _post, (item, nome) in abertos if nome and item != campeao["id"]]
+    vezes = Counter(palavra for nome in nomes for palavra in _palavras(nome))
+    de_quase_todos = {palavra for palavra, quantas in vezes.items() if len(nomes) >= 4 and quantas > len(nomes) / 2}
+    mesmos, parecidos, sem_anuncio, outros = [], [], [], []
+    for post, (item, nome) in abertos:
+        quanto = _parecido(campeao["nome"], nome, de_quase_todos)
+        if item == campeao["id"]:
+            mesmos.append(post)
+        elif not nome:
+            sem_anuncio.append(post)
+        elif quanto >= PARECIDO:
+            parecidos.append((quanto, post))
+        else:
+            outros.append(post)
+    parecidos = [post for _quanto, post in sorted(parecidos, key=lambda par: -par[0])]
+    return mesmos + parecidos + sem_anuncio + posts[LINKS_ABERTOS:], outros
+
+
 async def _posts(client, campeao, foto, liberados):
     """
-    Os posts com vídeo que a busca do Telegram acha para o produto e que ainda não foram olhados: os que levam ao mesmo anúncio
-    antes, depois os da busca mais certa, com os do pack na frente, porque vêm sem a marca de ninguém por cima, e, em cada
-    parte, o mais novo primeiro.
+    (os que vale olhar, os de outro produto) entre os posts com vídeo que a busca do Telegram acha para o produto e que ainda
+    não foram olhados: os da busca mais certa antes, com os do pack na frente, porque vêm sem a marca de ninguém por cima, e, em
+    cada parte, o mais novo primeiro; e, por cima dessa ordem, a do anúncio de cada um (_pelo_anuncio).
     """
     from telethon.tl.types import InputMessagesFilterVideo
     vistos, do_pack, achados = set(ler().get("vistos") or []), pack_de_videos.grupo_liberado(), {}
@@ -319,8 +382,7 @@ async def _posts(client, campeao, foto, liberados):
             await asyncio.sleep(RESPIRO)
     em_ordem = [post for _ordem, post in sorted(achados.values(), key=lambda a: (a[0], str(a[1].chat_id) == do_pack, a[1].date),
                                                 reverse=True)]
-    mesmos = [post for post in em_ordem[:LINKS_ABERTOS] if await _item_do_post(post) == campeao["id"]]
-    return mesmos + [post for post in em_ordem if post not in mesmos]
+    return await _pelo_anuncio(em_ordem, campeao)
 
 
 async def _e_o_produto(arquivo, campeao, foto):
@@ -385,8 +447,8 @@ async def _olhar(post, campeao, oferta, foto, agora):
             return OUTRO_PRODUTO if confere is False else SEM_RESPOSTA
         caminho = await verificar_e_otimizar_video(caminho)
         video = {"id": ident, "item": campeao["id"], "nome": campeao["nome"], "unidades": campeao["unidades"],
-                 "comissao": campeao["comissao"], "conferencia": CONFERENCIA, "caminho_video": caminho, "link_original": link, "marca": marca,
-                 "assinatura": assinatura, "imagem": oferta.get("imageUrl") or "", "chat_origem": str(post.chat_id),
+                 "comissao": campeao["comissao"], "conferencia": CONFERENCIA, "caminho_video": caminho, "link_original": link,
+                 "marca": marca, "assinatura": assinatura, "imagem": oferta.get("imageUrl") or "", "chat_origem": str(post.chat_id),
                  "nome_origem": getattr(getattr(post, "chat", None), "title", None) or "", "msg_id": post.id,
                  "data_captura": agora.strftime(FORMATO)}
         db.atualizar_config(CHAVE, lambda dados: dados.setdefault("videos", []).append(video))
@@ -406,6 +468,13 @@ def _na_ordem_da_busca(lista, procurados):
     return sorted(lista, key=lambda campeao: procurados.get(campeao["id"], ""))
 
 
+def _ja_vistos(posts, campeao):
+    """Os posts que não voltam a ser olhados para este campeão."""
+    marcas = [_marca_do_post(post, campeao["id"]) for post in posts]
+    if marcas:
+        db.atualizar_config(CHAVE, lambda dados: dados.update(vistos=[*(dados.get("vistos") or []), *marcas][-VISTOS_GUARDADOS:]))
+
+
 def _procurado(campeao, lista, agora):
     """Anota quando este campeão foi procurado; os que saíram da lista saem daqui."""
     ficam = {outro["id"] for outro in lista}
@@ -421,7 +490,8 @@ async def procurar(client, agora=None):
     ao registro.
     """
     agora = agora or _agora()
-    contas = {"campeões": 0, "sem anúncio bom": 0, "sem a foto": 0, "já com vídeos": 0, "posts": 0, "olhados": 0, "guardados": 0}
+    contas = {"campeões": 0, "sem anúncio bom": 0, "sem a foto": 0, "já com vídeos": 0, "posts": 0, "de outro anúncio": 0,
+              "olhados": 0, "guardados": 0}
     liberados, sem_resposta, lista = _liberados(), 0, campeoes(agora)
     for campeao in _na_ordem_da_busca(lista, ler().get("procurados") or {}):
         if contas["guardados"] >= POR_DIA or contas["olhados"] >= OLHADOS_POR_DIA or sem_resposta >= SEM_RESPOSTA_SEGUIDAS:
@@ -440,8 +510,11 @@ async def procurar(client, agora=None):
             contas["sem a foto"] += 1
             continue
         contas["campeões"] += 1
-        posts = await _posts(client, campeao, foto, liberados)
-        contas["posts"] += len(posts)
+        posts, de_outro = await _posts(client, campeao, foto, liberados)
+        contas["posts"] += len(posts) + len(de_outro)
+        contas["de outro anúncio"] += len(de_outro)
+        # O link de outro produto não é aberto de novo: a próxima vez deste campeão chega aos posts mais velhos.
+        _ja_vistos(de_outro, campeao)
         for post in posts[:OLHADOS_POR_CAMPEAO]:
             if lugares <= 0 or contas["guardados"] >= POR_DIA or contas["olhados"] >= OLHADOS_POR_DIA:
                 break
@@ -450,9 +523,7 @@ async def procurar(client, agora=None):
             contas["olhados"] += 1
             sem_resposta = sem_resposta + 1 if resultado == SEM_RESPOSTA else 0
             if resultado not in DE_NOVO:
-                visto = _marca_do_post(post, campeao["id"])
-                db.atualizar_config(CHAVE, lambda dados: dados.update(
-                    vistos=[*(dados.get("vistos") or []), visto][-VISTOS_GUARDADOS:]))
+                _ja_vistos([post], campeao)
             if resultado == GUARDADO:
                 contas["guardados"] += 1
                 lugares -= 1
