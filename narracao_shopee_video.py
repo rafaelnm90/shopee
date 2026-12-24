@@ -121,12 +121,12 @@ O produto: {nome}
 O vídeo tem {segundos} segundos. São {frases} frases, de umas {por_frase} palavras cada (ao todo, de {minimo} a {palavras}
 palavras, contadas).
 
-Quem fala é uma amiga que mostra um achado para a outra, numa conversa: palavras simples, "você", "pra", "olha", do jeito que
-a gente fala em casa. Não é comercial nem descrição de anúncio.
+Quem fala é uma amiga que mostra um achado para a outra, numa conversa: palavras simples, "você", "pra", do jeito que a gente
+fala em casa. Não é comercial nem descrição de anúncio.
 
 As frases, na ordem:
-1. "cena", o gancho: uma cena que a outra vive e em que este produto ajuda, no jeito de "Sabe aquela gaveta que você abre e já
-desiste?" ou "Quem nunca ficou caçando a tampa do pote?";
+1. "cena", o gancho: uma cena que a outra vive e em que este produto ajuda. Comece no jeito de "{abertura}", com a cena deste
+produto;
 2. "incomodo", o problema: o que chateia nessa cena, sem exagerar e sem dizer "o problema é";
 3. "partes", a solução: as outras {partes} frases. Para cada coisa diferente que o vídeo mostra, na ordem em que aparece,
 escreva em "mostra" o que está na imagem e, em "fala", o que a amiga diz daquilo: o que muda para a outra, que já está vendo a
@@ -146,14 +146,26 @@ nome genérico do produto.
 versátil, acabamento, sofisticado, indispensável, toque especial.
 - Não diga que comprou, usou ou testou o produto.
 - Os números por extenso, e a palavra que todo mundo conhece no lugar do nome técnico.
-- Cada frase com o ponto no fim, sem emoji, hashtag, aspas, travessão ou lista. A chamada para tocar no produto vem depois,
-pronta: não a escreva.
+- Cada frase inteira, com o verbo e o ponto no fim, sem emoji, hashtag, aspas, travessão ou lista, e cada uma começando de um
+jeito. A chamada para tocar no produto vem depois, pronta: não a escreva.
 - Siga as diretrizes da Shopee Vídeo abaixo.
 
 Diretrizes da Shopee Vídeo:
 {diretrizes}
 
 Responda só com um JSON: {{"cena": "...", "incomodo": "...", "partes": [{{"mostra": "...", "fala": "..."}}]}}"""
+
+# O jeito de abrir a fala, um por vídeo, sorteado pelo servidor e nunca o do vídeo anterior: com o mesmo exemplo em todos os
+# pedidos, as quatro falas das amostras de 24/12/2026 começaram com "Sabe aquele".
+ABERTURAS_DA_VOZ = (
+    "Sabe aquela gaveta que você abre e já desiste?",
+    "Quem nunca ficou caçando a tampa do pote?",
+    "Toda vez que chove, a roupa fica espalhada pela casa.",
+    "Olha o que eu achei pra gaveta bagunçada.",
+    "Se a sua pia vive cheia de esponja molhada, espia só.",
+    "Eu não sabia que dava pra guardar pote desse jeito.",
+    "Imagina chegar em casa e a gaveta já estar arrumada.",
+)
 
 # O fim do pedido quando a fala de antes veio curta demais para o vídeo.
 PEDIDO_DE_NOVO = """
@@ -196,7 +208,7 @@ _NAO_DIZ = (
         r"\bgarant\w*|\bdurar[áa]?\b|\bdura (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
         r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
         r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|deforma|machuca)r?\b"
-        r"|\bsem (?:quebrar|rasgar|estragar|enferrujar|desbotar|deformar|machucar)\b", re.I)),
+        r"|\bsem (?:quebrar|rasgar|estragar|enferrujar|desbotar|deformar|machucar)\b|\bn[ãa]o (?:\w+ ){0,4}escorreg\w*", re.I)),
     (FALA_DA_MARCA, re.compile(
         r"\b(?:da|de|pela) marca\b|\b(?:a|uma) marca\b(?! d)|\bmarca (?:famosa|conhecida|registrada|original)\b|\blogotipo\w*"
         r"|\blogomarca\w*|\b(?:o|com|seu|pelo|do) logo\b|\bs[íi]mbolo\b|\borigina(?:l|is)\b|\baut[êe]ntic\w*|\bgrife\b", re.I)),
@@ -209,13 +221,16 @@ _NAO_DIZ = (
         r"|\bpossu(?:i|em)\b|\boferece\w*|\bapresenta\w*|\bconta com\b|\btoque especial\b|\bo problema [ée]\b", re.I)),
 )
 # "A palmilha tem ranhuras que firmam o passo": começa pelo produto ou por uma parte dele, diz o que ele tem ou é, e não fala
-# com a amiga. "Ele tem bolso, cabe até o seu celular" fala.
-_DESCREVE = re.compile(r"^(?:est[ea]s?|ess[ea]s?|[oa]s?|el[ea]s?) (?:[\w-]+ ){0,5}(?:tem|t[êe]m|traz|trazem|vem|v[êe]m|[ée]|s[ãa]o) ", re.I)
+# com a amiga. "Ele tem bolso, cabe até o seu celular" fala, e "O chato é quando aperta" não é do produto.
+_DESCREVE = re.compile(r"^(?:est[ea]s?|ess[ea]s?|[oa]s?|el[ea]s?) (?!chato|ruim|pior|dif[íi]cil|legal|bom|melhor|mais|jeito)"
+                       r"(?:[\w-]+ ){0,5}(?:tem|t[êe]m|traz|trazem|vem|v[êe]m|[ée]|s[ãa]o) ", re.I)
 _COM_A_AMIGA = re.compile(r"\b(?:voc[êe]s?|seus?|suas?|pra|d[áa]|cabem?|gente|nem|olha)\b", re.I)
 CHAMADA_DA_VOZ = "Toque no produto aqui embaixo."
 # A chamada que a IA escreve mesmo assim sai, para não ser dita duas vezes.
 _CHAMADA_DA_IA = re.compile(r"\b(?:toque|toca|clique|clica) (?:aqui )?(?:n[oa] |em )?(?:produto|carrinho|sacol\w+|tela|bot[ãa]o|link)",
                             re.I)
+# Uma frase só que soa mal não vale os segundos de mais um pedido à IA; a partir destas, vale.
+FRASES_SEM_GRACA = 2
 # O que o nome do produto diz que ele faz, pelo começo da palavra: com ela no nome, a voz pode dizer também.
 DO_NOME_PODE = ("massag", "relax", "postur", "ortoped")
 PROCESSO_DA_FALA = "edição do vídeo: fala da narração"
@@ -505,11 +520,20 @@ def _na_medida(frases, palavras):
     return frases
 
 
-def roteiro(video, nome, duracao, palavras, curta="", erradas=()):
+def abertura_da_vez():
+    """O jeito de abrir a fala deste vídeo: sorteado entre as ABERTURAS_DA_VOZ, nunca o do vídeo anterior."""
+    def sortear(dados):
+        dados["abertura"] = random.choice([abertura for abertura in ABERTURAS_DA_VOZ if abertura != dados.get("abertura")])
+        return dados["abertura"]
+    return db.atualizar_config(CHAVE_DA_VEZ, sortear) or random.choice(ABERTURAS_DA_VOZ)
+
+
+def roteiro(video, nome, duracao, palavras, curta="", erradas=(), abertura=""):
     """
-    A fala que a IA escreve vendo o vídeo, com no máximo `palavras` palavras; "" sem a resposta. Com curta (a fala que ela
-    escreveu antes, curta demais para o vídeo), o pedido vai com ela e a conta do que faltou; com erradas (as frases da fala
-    de antes que não servem: frases_que_nao_servem), com cada uma e o porquê.
+    A fala que a IA escreve vendo o vídeo, com no máximo `palavras` palavras, começando no jeito de abertura (sem ela, o da
+    vez: abertura_da_vez); "" sem a resposta. Com curta (a fala que ela escreveu antes, curta demais para o vídeo), o pedido
+    vai com ela e a conta do que faltou; com erradas (as frases da fala de antes que não servem: frases_que_nao_servem), com
+    cada uma e o porquê.
     """
     import api_gemini
     import assistente_shopee_video as assistente
@@ -519,7 +543,8 @@ def roteiro(video, nome, duracao, palavras, curta="", erradas=()):
     minimo = min(minimo, da_ia)
     pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)), frases=frases,
                                       partes=frases - 2, por_frase=max(4, round(da_ia / frases)), palavras=da_ia,
-                                      minimo=minimo, diretrizes=assistente.ler_diretrizes())
+                                      minimo=minimo, abertura=abertura or abertura_da_vez(),
+                                      diretrizes=assistente.ler_diretrizes())
     if curta:
         escritas = contar_palavras(curta)
         pedido += PEDIDO_DE_NOVO.format(escritas=escritas, curta=curta, frases=frases,
@@ -547,20 +572,22 @@ def _nota_da_fala(fala, nome, palavras):
 def roteiro_do_tamanho(video, nome, duracao, palavras):
     """
     A fala da IA (roteiro) do tamanho do vídeo e só com o que a voz pode dizer: a que vem com menos de PARTE_QUE_SERVE das
-    `palavras` que cabem, ou com uma frase que não serve (frases_que_nao_servem), é pedida de novo, uma vez; fica a melhor
-    das duas (_nota_da_fala), sem as frases proibidas que ainda trouxer. O registro diz só os porquês fixos.
+    `palavras` que cabem, com uma frase das PROIBIDAS ou com FRASES_SEM_GRACA que só soam mal é pedida de novo, uma vez, com
+    as frases erradas; fica a melhor das duas (_nota_da_fala), sem as proibidas que ainda trouxer. O registro diz só os
+    porquês fixos.
     """
-    fala = roteiro(video, nome, duracao, palavras)
+    abertura = abertura_da_vez()
+    fala = roteiro(video, nome, duracao, palavras, abertura=abertura)
     escritas = contar_palavras(fala)
     if escritas < MINIMO_DE_PALAVRAS:
         return fala
     pedir = {"curta": fala} if escritas < palavras * PARTE_QUE_SERVE else {}
     erradas = frases_que_nao_servem(fala, nome)
-    if erradas:
+    if erradas and (pedir or len(erradas) >= FRASES_SEM_GRACA or any(porque in PROIBIDAS for _, porque in erradas)):
         pedir["erradas"] = erradas
     escolhida = fala
     if pedir:
-        escolhida = max((fala, roteiro(video, nome, duracao, palavras, **pedir)),
+        escolhida = max((fala, roteiro(video, nome, duracao, palavras, abertura=abertura, **pedir)),
                         key=lambda escrita: _nota_da_fala(escrita, nome, palavras))
     limpa = sem_as_proibidas(escolhida, nome)
     como = FALA_CORTADA if limpa != escolhida else FALA_CERTA if escolhida == fala else FALA_REFEITA

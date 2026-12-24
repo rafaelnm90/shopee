@@ -102,6 +102,7 @@ def test_a_voz_nao_promete_nao_fala_da_marca_e_nao_diz_que_comprou():
                           ("Tudo isso por vinte reais.", narracao.FALA_DE_PRECO),
                           ("Eu comprei e uso todo dia.", narracao.DIZ_QUE_COMPROU),
                           ("Ele dobra sem deformar.", narracao.PROMETE_DEMAIS),
+                          ("O solado não deixa o pé escorregar.", narracao.PROMETE_DEMAIS),
                           ("Ele proporciona conforto.", narracao.TOM_DE_COMERCIAL),
                           ("A palmilha tem ranhuras que firmam o passo.", narracao.SO_DESCREVE),
                           ("As tiras são largas e trazem detalhes modernos.", narracao.SO_DESCREVE)):
@@ -109,7 +110,8 @@ def test_a_voz_nao_promete_nao_fala_da_marca_e_nao_diz_que_comprou():
     for frase in ("Sabe aquela gaveta que você abre e já desiste?", "Logo de manhã, o café sai quentinho.",
                   "Dá pra arrumar tudo sem dor de cabeça.", "Durante a chuva, a roupa seca dentro de casa.",
                   "Não marca a roupa por baixo.", "Pra relaxar no sofá no fim do dia.", "Por fora, a casca é dura.",
-                  "Cabe até o celular.", "Ele tem bolso, dá pra levar até o seu celular.", "Toque no produto aqui embaixo."):
+                  "Cabe até o celular.", "Ele tem bolso, dá pra levar até o seu celular.", "Toque no produto aqui embaixo.",
+                  "O chato é quando o chinelo aperta o pé ou escorrega no chão molhado."):
         assert narracao.por_que_a_voz_nao_diz(frase, "Chinelo slide") == "", frase
     # O que o produto faz, pelo nome dele, a voz pode dizer; a promessa por cima disso, não.
     assert narracao.por_que_a_voz_nao_diz("Ele massageia o pescoço.", "Massageador de pescoço") == ""
@@ -196,9 +198,14 @@ def test_a_fala_mais_curta_do_video_tambem_passa_sem_a_promessa(monkeypatch, tmp
 
 def test_entre_duas_falas_que_enchem_o_video_vai_a_de_menos_tom_de_comercial(monkeypatch):
     _da_fala(monkeypatch)
-    pior = CONVERSA.replace("Esse aqui calça", "Com qualidade e praticidade, esse aqui calça")
+    pior = CONVERSA.replace("Esse aqui calça", "Com qualidade e praticidade, esse aqui calça").replace(
+        "O pé fica preso o dia todo.", "O solado é largo e tem ranhuras.")
     pedidos = _com_respostas(monkeypatch, [pior, CONVERSA])
     assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30) == CONVERSA and len(pedidos) == 2
+    # Uma frase só que soa mal não pede outra fala: cada pedido à IA custa uns segundos.
+    quase = CONVERSA.replace("Esse aqui calça", "Com praticidade, esse aqui calça")
+    pedidos = _com_respostas(monkeypatch, [quase])
+    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30) == quase and len(pedidos) == 1
     # A 2ª que vem curta demais não toma o lugar da 1ª só por não ter palavra de comercial.
     _com_respostas(monkeypatch, [pior, "O pé fica preso o dia todo. Toque no produto aqui embaixo."])
     assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30) == pior
@@ -234,7 +241,7 @@ def test_escolhe_so_videos_sem_fala_com_o_produto(monkeypatch, tmp_path):
 def test_a_fala_longa_demais_volta_para_a_ia_mais_curta(monkeypatch, tmp_path):
     pedidos = []
 
-    def roteiro(video, nome, duracao, palavras, curta=""):
+    def roteiro(video, nome, duracao, palavras, **_):
         pedidos.append(palavras)
         return " ".join(["palavra"] * (30 if len(pedidos) == 1 else 12))
 
@@ -739,3 +746,16 @@ def test_as_vozes_do_google_sem_modelo_de_voz_sem_cota_ou_com_a_chave_errada(mon
     monkeypatch.setattr(api_gemini, "cliente_da_gratis", lambda: sem_cota)
     assert narracao.vozes_para_o_claude(texto, chave) == (0, "nenhuma fala gravada")
     assert json.loads((pasta / "vozes.json").read_text(encoding="utf-8"))["falas"] == {"f1": {"voz": "Kore", "erro": "cota"}}
+
+
+def test_cada_fala_abre_de_um_jeito_e_nunca_no_do_video_anterior(monkeypatch):
+    # Com o mesmo exemplo em todo pedido, as quatro falas das amostras de 24/12/2026 começaram com "Sabe aquele".
+    vezes = [narracao.abertura_da_vez() for _ in range(40)]
+    assert len(set(vezes)) > 3 and all(uma != outra for uma, outra in zip(vezes, vezes[1:]))
+    # A 2ª fala do mesmo vídeo abre no mesmo jeito da 1ª, e a vez da voz não muda com o sorteio.
+    _da_fala(monkeypatch)
+    pedidos = _com_respostas(monkeypatch, [COMERCIAL, CONVERSA])
+    narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30)
+    usadas = [[abertura for abertura in narracao.ABERTURAS_DA_VOZ if abertura in pedido] for pedido in pedidos]
+    assert len(usadas[0]) == 1 and usadas[0] == usadas[1]
+    assert narracao.tirar_a_vez() == narracao.COM_A_VOZ
