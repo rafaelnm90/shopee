@@ -1236,7 +1236,7 @@ def test_a_aula_de_mais_de_quatro_horas_cabe_no_gravador(bm, tmp_path):
     celular = AulaNoCelular(lambda: tempo[0], dura=dura, volume=2)
     feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=dura)
     assert feito == (True, True, "o vídeo parou")
-    assert f"--time-limit={dura + cursos_robo.FOLGA_DO_GRAVADOR}" in gravadores[0].comando
+    assert f"--time-limit={dura + cursos_robo.FOLGA_DO_LIMITE}" in gravadores[0].comando
 
 
 def test_o_gravador_que_para_nos_ultimos_segundos_fecha_a_aula_inteira(bm, tmp_path):
