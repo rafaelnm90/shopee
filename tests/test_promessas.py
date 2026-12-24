@@ -14,7 +14,9 @@ def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
                           ("Dura o dia todo", promessas.PROMETE_DEMAIS),
                           ("Garante o sono do bebê", promessas.PROMETE_DEMAIS),
                           ("Não escorrega nem no molhado", promessas.PROMETE_DEMAIS),
-                          ("Dobra sem deformar", promessas.PROMETE_DEMAIS)):
+                          ("Dobra sem deformar", promessas.PROMETE_DEMAIS),
+                          ("Dá pra dobrar o chinelo sem medo de estragar", promessas.PROMETE_DEMAIS),
+                          ("A base fixa bem até em piso molhado", promessas.PROMETE_DEMAIS)):
         assert promessas.promessa(texto) == porque, texto
     for texto in ("Já sei com que roupa eu vou na festa", "Garanta o seu aqui embaixo", "Arruma tudo sem dor de cabeça",
                   "Seca até o chão molhado", "Durante a chuva, a roupa seca", "Conforto o dia todo", "", None):
