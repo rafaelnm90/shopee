@@ -9726,6 +9726,10 @@ ROLADAS_DA_GRADE = 6
 # Durante o curso (P457 1), a leitura vai junto da Saúde da manhã, em uns 2 min: menos telas, que bastam para os vídeos
 # que o Rafael posta à mão, os mais novos da grade.
 ROLADAS_NO_CURSO = 3
+# Uma vez por mês, fora do curso, a leitura vai até o fim da grade: os vídeos que o Rafael postou à mão antes do robô, os
+# que mais venderam, ao lado dos posts do robô (visualizacoes.grade_na_ordem). DECISOES.md, Shopee Vídeo.
+ROLADAS_DA_GRADE_INTEIRA = 60
+DIAS_ENTRE_AS_GRADES_INTEIRAS = 28
 PROCESSO_DA_GRADE = "vídeos no Perfil"
 # A capa do vídeo novo pode demorar a carregar na grade: até tantas tentativas, com a pausa entre elas.
 TENTATIVAS_DA_MARCA, PAUSA_DA_MARCA = 3, 4
@@ -9832,6 +9836,12 @@ def quadros_da_grade(xml):
     return [q for q in quadros if q["caixa"][3] - q["caixa"][1] >= altura * QUADRO_INTEIRO]
 
 
+def grade_inteira_pendente(agora=None):
+    """A leitura até o fim da grade passou de DIAS_ENTRE_AS_GRADES_INTEIRAS dias, ou nunca foi feita?"""
+    limite = _momento(agora_br(agora) - timedelta(days=DIAS_ENTRE_AS_GRADES_INTEIRAS))
+    return (ler_estado().get("grade_inteira_em") or "") < limite
+
+
 def anotar_visualizacoes(d, agora=None, no_curso=False):
     """
     No Perfil, acha na grade, pela marca, cada vídeo que o robô postou nos últimos
@@ -9839,7 +9849,8 @@ def anotar_visualizacoes(d, agora=None, no_curso=False):
     grade até ROLADAS_DA_GRADE vezes, até achar todos ou chegar ao fim. Na primeira tela, anota
     também as dos fixados (P300 1). Todos os vídeos lidos, também os que o Rafael postou à mão, ficam na grade do dia
     (_guardar_a_grade_do_dia, P457 1). no_curso: a leitura junto da Saúde da manhã, com o robô pausado pelo curso, que
-    olha ROLADAS_NO_CURSO telas a mais mesmo sem nenhum post do robô. Devolve (achados, procurados).
+    olha ROLADAS_NO_CURSO telas a mais mesmo sem nenhum post do robô. Fora do curso, uma vez por mês, vai até o fim da
+    grade (grade_inteira_pendente). Devolve (achados, procurados).
     """
     limite = _momento(agora_br(agora) - timedelta(days=DIAS_DAS_VISUALIZACOES))
     procurados = sorted((r for r in listar("postado") if r.get("marca") and (r["postado_em"] or "") >= limite),
@@ -9847,9 +9858,11 @@ def anotar_visualizacoes(d, agora=None, no_curso=False):
     mandados = assistente.para_achar_na_grade(agora)
     if not procurados and not mandados and not no_curso:
         return 0, 0
+    inteira = not no_curso and grade_inteira_pendente(agora)
     ir_ao_perfil(d)
     achados, vistos, anterior, todos = {}, set(), None, []
-    for rolada in range((ROLADAS_NO_CURSO if no_curso else ROLADAS_DA_GRADE) + 1):
+    roladas = ROLADAS_NO_CURSO if no_curso else ROLADAS_DA_GRADE_INTEIRA if inteira else ROLADAS_DA_GRADE
+    for rolada in range(roladas + 1):
         if rolada:
             ps.rolar(d)
             pausa(4)
@@ -9872,11 +9885,13 @@ def anotar_visualizacoes(d, agora=None, no_curso=False):
         todos += visualizacoes.sem_repetir([(marca, vistas, q["fixado"]) for (marca, vistas), q in zip(quadros, caixas)], todos)
         faltam = [(r["id"], r["marca"]) for r in procurados if r["id"] not in achados]
         achados.update(visualizacoes.casar(novos, faltam))
-        if quadros == anterior or (procurados and not no_curso and len(achados) == len(procurados)):
+        if quadros == anterior or (procurados and not no_curso and not inteira and len(achados) == len(procurados)):
             break
         anterior = quadros
     momento = _momento(agora)
     _guardar_a_grade_do_dia(todos, mandados, momento)
+    if inteira and todos:
+        gravar_estado(grade_inteira_em=momento)
     if not procurados:
         return 0, 0
     for rascunho in procurados:
@@ -12515,6 +12530,11 @@ def posts_em_numeros():
                       "rotulo": bool(r["rotulo_ia"]),
                       **{campo: r[campo] for campo in ("em_uso", "rosto", "narracao", "abertura", "chamada", "letras")}})
     return posts
+
+
+def marcas_dos_posts():
+    """[(quando foi ao ar, a marca da capa)] dos posts do robô, para achá-los na grade (visualizacoes.grade_na_ordem)."""
+    return [(r["postado_em"], r["marca"]) for r in listar("postado") if r["postado_em"] and r["marca"]]
 
 
 def posts_pelo_rosto():
