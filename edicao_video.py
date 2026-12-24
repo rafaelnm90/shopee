@@ -42,6 +42,7 @@ import assistente_shopee_video as assistente
 import cena_da_frase
 import db
 import postador_shopee_video as ps
+import promessas
 import registro_processos
 import texto_do_criador
 import videos
@@ -3173,6 +3174,25 @@ def a_fala_ja_chama(textos):
     return any(re.search(CHAMADA_NA_FALA, str(legenda[2]), re.I) for legenda in (textos or {}).get("legendas") or ())
 
 
+PROCESSO_DA_PROMESSA = "edição do vídeo: promessa nos textos"
+SEM_PROMESSA, PROMESSA_TIRADA = "sem promessa", "com promessa, tirada"
+
+
+def _sem_promessa_nos_textos(textos, nome):
+    """
+    Os nossos textos sem a vantagem e a frase do começo que prometem saúde ou o que o vídeo não mostra (promessas.promessa):
+    a frase "Meu pé não cansa o dia todo" abriu a amostra de um chinelo em 24/12/2026. Muda textos e o devolve.
+    """
+    onde = []
+    for chave, rotulo in (("vantagem", "a vantagem"), ("gancho", "a frase do começo")):
+        if promessas.promessa(textos.get(chave), nome):
+            textos[chave] = ""
+            onde.append(rotulo)
+    registro_processos.registrar("shopee_video", PROCESSO_DA_PROMESSA, PROMESSA_TIRADA if onde else SEM_PROMESSA,
+                                 ", ".join(onde), ok=True)
+    return textos
+
+
 def _sem_promocao_nos_textos(textos, cupom=""):
     """
     Os nossos textos sem preço, desconto, promoção nem pressa inventada (fala_de_promocao), e a chamada sem mandar para
@@ -3318,6 +3338,8 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=()):
         return COM_PROMOCAO
     if _COPIA.search(limpa):
         return PARECE_COPIA
+    if promessas.promessa(limpa, nome):
+        return promessas.promessa(limpa, nome)
     if PALAVRAS_GENERICAS & set(palavras) or " de verdade" in " ".join(palavras):
         return SERVE_PARA_QUALQUER
     do_nome = [p for p in _sem_acento(nome) if p not in PALAVRAS_DE_LIGACAO]
@@ -3453,6 +3475,8 @@ def por_que_a_frase_nao_serve(frase, nome, marcas=()):
         return COM_A_MARCA
     if fala_de_promocao(frase):
         return COM_PROMOCAO
+    if promessas.promessa(frase, nome):
+        return promessas.promessa(frase, nome)
     if not comeca_pelo_produto(frase, nome):
         return SEM_O_PRODUTO
     return ""
@@ -3669,7 +3693,7 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
                                 dados, bool(formula), video)
         ao_lado.shutdown(wait=False)
         textos = _sem_marca_nos_textos(_com_a_frase_da_capa(str(dados.get("capa") or ""), textos, marcas), marcas)
-        textos = _sem_promocao_nos_textos(textos, cupom)
+        textos = _sem_promessa_nos_textos(_sem_promocao_nos_textos(textos, cupom), nome)
         # Sem a miniatura, o canto dela não precisa da 2ª pergunta.
         if lado != SEM_MINIATURA:
             textos = _conferir_o_canto(video, textos, olhado)

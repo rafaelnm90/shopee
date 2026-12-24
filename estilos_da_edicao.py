@@ -40,6 +40,7 @@ import tempfile
 import time
 
 import db
+import promessas
 import registro_processos
 import videos
 
@@ -341,17 +342,15 @@ def _rostos(bruto, duracao):
     return achados
 
 
-PRECO_OU_PROMESSA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\boferta|\bfrete|\bgr[áa]tis\b|\bgarant|\bcura\b"
-                               r"|\bemagre|\bbarat|\bdurar\b|\bdura (?:mais|muito)|\bpara sempre\b|\bpra sempre\b"
-                               r"|\balivi|\b(?:sem|tira a|acaba com a|chega de) dor\b",
-                               re.IGNORECASE)
+# As promessas ficam no promessas.py.
+PRECO_OU_COMPRA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\boferta|\bfrete|\bgr[áa]tis\b|\bgarant|\bbarat", re.IGNORECASE)
 
 
-def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS):
+def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS, nome=""):
     """
-    [{"inicio", "texto", "forte", "emoji"}] do vídeo sem fala, só os certos: em português, sem preço, promessa nem o nome
-    de uma marca (do_produto: as que a IA viu, edicao_video.marcas_do_produto) e com tempo para ler (o seguinte só começa
-    MINIMO_PARA_LER depois). Até a 1ª resposta errada não derruba as outras.
+    [{"inicio", "texto", "forte", "emoji"}] do vídeo sem fala, só os certos: em português, sem preço, promessa (nome é o do
+    produto: promessas.promessa) nem o nome de uma marca (do_produto: as que a IA viu, edicao_video.marcas_do_produto) e com
+    tempo para ler (o seguinte só começa MINIMO_PARA_LER depois). Até a 1ª resposta errada não derruba as outras.
     """
     import edicao_video
     achados = []
@@ -360,8 +359,9 @@ def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS):
             continue
         inicio = _numero(item.get("inicio"), 0, max(0.0, duracao - 1.2))
         texto = edicao_video._so_letras(str(item.get("texto") or ""), LIMITE_DO_TEXTO_CURTO)
-        if inicio is None or not texto or PRECO_OU_PROMESSA.search(texto) or edicao_video.letras_fora_do_portugues(texto) \
+        if inicio is None or not texto or PRECO_OU_COMPRA.search(texto) or edicao_video.letras_fora_do_portugues(texto) \
                 or edicao_video.tem_marca(texto, do_produto) or edicao_video.fala_de_promocao(texto) \
+                or promessas.promessa(texto, nome) \
                 or edicao_video.PALAVRAS_GENERICAS & set(edicao_video._sem_acento(texto)):
             continue
         achados.append({"inicio": round(inicio, 2), "texto": texto, "forte": str(item.get("forte") or ""),
@@ -442,7 +442,7 @@ def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
         frase = (textos or {}).get("gancho") or "" if na_cena else _frase_do_comeco(estilo, textos)
         dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao), frase, na_cena))
         marcas["textos"] = _revisados(_com_a_frase("" if na_cena else frase, _textos_curtos(
-            dados.get("textos"), duracao, (textos or {}).get("marcas") or (), permitidos)))
+            dados.get("textos"), duracao, (textos or {}).get("marcas") or (), permitidos, nome)))
         marcas["suspense"] = _numero(dados.get("suspense"), 1.5, max(1.5, duracao - 3.0))
     if isinstance(dados.get("musica"), bool):
         marcas["musica"] = dados["musica"]

@@ -49,7 +49,8 @@ name: Vídeo de IA (Shopee Vídeo)
 # código dele numa cópia à parte (.ensaio, apagada no fim), com o .env e o banco de sempre: o Claude vê as amostras do
 # que ainda não foi ao ar, e os robôs seguem com o código da main.
 # "textos-amostras" pede à IA os textos da tela dos próximos vídeos da fonte, com cada opção da frase do começo e o
-# porquê das recusadas (edicao_video.fazer_as_amostras_dos_textos), do mesmo jeito: nos casos, com o código do ramo.
+# porquê das recusadas, e a fala da narração dos vídeos sem fala (edicao_video.fazer_as_amostras_dos_textos), do mesmo
+# jeito: nos casos, com o código do ramo.
 # "conferencia-amostras" faz a conferência do produto (a IA compara o vídeo com a foto do anúncio) nos próximos vídeos da
 # fonte (postador_shopee_video.amostras_da_conferencia), do mesmo jeito: nos casos, com o código do ramo.
 # "vozes-para-o-claude" grava, com a voz do Google e só pela chave grátis do servidor, as falas que o Claude escreveu
