@@ -3632,6 +3632,9 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         textos[CHAVE_DAS_MANCHETES] = MANCHETES_NO_VIDRO
         if dados.get("cena") in cena_da_frase.CENAS:
             textos["cena"] = dados["cena"]
+        onde = cena_da_frase.produto_no_comeco(dados.get("produto_em"))
+        if onde:
+            textos["produto_em"] = onde
         if olhado != MINIATURA_A_DIREITA:
             textos["lado_olhado"] = olhado
         marcas = marcas_do_produto(dados.get("marcas"))
@@ -4874,10 +4877,10 @@ def _a_cena_da_frase(video, som, textos, produto, cor, pasta, musica="", mudo=Fa
     import estilos_da_edicao
     try:
         frase = textos["gancho"]
-        cena = qual if qual in cena_da_frase.CENAS else cena_da_frase.escolher(textos, produto)
+        onde = videos.na_tela(video, *textos["produto_em"]) if textos.get("produto_em") else (plano or {}).get("produto_no_comeco")
+        cena = qual if qual in cena_da_frase.CENAS else cena_da_frase.escolher(textos, produto, onde=onde)
         duracao = cena_da_frase.tempos(frase, cena)[1]
         quadro = estilos_da_edicao.primeiro_quadro(plano, pasta) if plano else videos.quadro_na_tela(video, 0, do_hd=True)
-        onde = (plano or {}).get("produto_no_comeco")
         base = None if mudo else _musica_da_cena(video, som, textos, musica, plano, duracao)
         feita = cena_da_frase.fazer(quadro, frase, cena, pasta, cor=cor, centro=onde, base=base)
     except Exception as e:
@@ -4988,6 +4991,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # A música de fundo no vídeo sem som (P55) e no de som baixo demais em que ninguém fala (P237 1): a fala que a IA
     # ouviu evita perguntar ao reconhecimento de voz.
     som = {}
+    if not corpo_da_skill:
+        # A borda preta fina que o vídeo já traz sai em toda a edição (videos.tela_720p).
+        videos.recorte_da_tela(video)
     # A cor do produto no lugar do laranja e do preto (P159 2); o registro conta cada uma.
     cor = cor_do_produto(textos.get("cor"))
     # A frase do começo abre sozinha na tela, antes do vídeo, com a imagem que se revela quando ela acaba (P463 1:
@@ -5016,6 +5022,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # O que falta no som do vídeo: a música, baixinha, quando ele não tem nenhuma (P447 1).
     com_musica, baixinha = _com_a_musica_baixinha(video, textos, destino) \
         if estilo and textos and not avisos and not corpo and not musica else ("", "")
+    if com_musica:
+        videos.mesmo_recorte(video, com_musica)
     if estilo and anotar is not None:
         anotar["estilo"] = estilo if nome_do_estilo else ESTILO_NORMAL
     # A 2ª cor do produto, para o fio e a faixa da capa quando a principal some no fundo da foto (P173).
@@ -5235,7 +5243,7 @@ def _anotar_a_abertura(anotar, formula, abertura):
 # capa, que vai à parte.
 TEXTOS_GUARDADOS = ("nome", "vantagem", "chamada", "lugar", "texto_no_video", "canto_ocupado", "por_cima",
                     "lado_olhado", "legendas", "legenda_no_video", "cor", "cor_2", "lugares", "outro_canto_ocupado",
-                    "lugares_nos_momentos", "gancho", CHAVE_DAS_MANCHETES)
+                    "lugares_nos_momentos", "gancho", "produto_em", CHAVE_DAS_MANCHETES)
 
 
 def textos_para_guardar(textos):
@@ -5295,6 +5303,8 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     # O rascunho do corpo editado pelo Claude (edicao_claude): o vídeo guardado é o corpo, com a legenda e os textos da
     # skill; por cima, como no rascunho, só a capa, a seta, a miniatura e a chamada do fim.
     da_skill = bool((guardado or {}).get("da_skill"))
+    if not da_skill:
+        videos.recorte_da_tela(video)
     legendas = []
     if escolhas["legenda"] and not da_skill:
         legendas = legendas_no_tempo(video, legendas_da_fala(textos)[0])[0]

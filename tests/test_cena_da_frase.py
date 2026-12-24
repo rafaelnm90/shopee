@@ -114,12 +114,55 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         com_a_frase = cena.no_tempo(revela - 0.05).astype(int)
         # A imagem fica escondida, e a parte forte da frase, dourada, no meio da tela.
         assert com_a_frase[1100:1240, 40:680].mean() < 0.62 * inteiro[1100:1240, 40:680].mean(), nome
-        r, g, b = (com_a_frase[430:640, 60:660, k] for k in range(3))
+        # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou.
+        alto = slice(190, 430) if nome == "holofote" else slice(430, 640)
+        r, g, b = (com_a_frase[alto, 60:660, k] for k in range(3))
         dourado = (r > 215) & (g > 180) & (r - b > 45)
         assert dourado.mean() > 0.02, nome
         # No último quadro, a frase já saiu, e ele é o 1º quadro do vídeo: um emenda no outro.
         ultimo = cena.no_tempo(duracao - 1 / videos.QUADROS_POR_SEGUNDO).astype(int)
         assert numpy.abs(ultimo - inteiro).mean() < 6, (nome, numpy.abs(ultimo - inteiro).mean())
+
+
+def _desenho(tmp_path, nome, **mais):
+    pytest.importorskip("cv2")
+    import desenho_da_cena
+    caminho = tmp_path / "quadro.png"
+    caminho.write_bytes(_quadro())
+    revela, duracao = cena_da_frase.tempos(FRASE, nome)
+    plano = {"quadro": str(caminho), "cena": nome, "cor": None, "centro": None, "frase": cena_da_frase.partes_da_frase(FRASE),
+             "revela": revela, "duracao": duracao}
+    return desenho_da_cena.Cena(dict(plano, **mais)), revela
+
+
+def test_o_holofote_so_vai_com_o_produto_num_lugar_que_a_luz_alcanca(banco, tmp_path):
+    # Na amostra de 24/12/2026, sem saber onde o produto estava, a luz achou a mão da pessoa.
+    assert cena_da_frase.a_luz_alcanca([367, 614])
+    assert not any(cena_da_frase.a_luz_alcanca(onde) for onde in (None, [367, 420], [367, 1000], [20, 700]))
+    for _ in range(12):
+        assert cena_da_frase.escolher({"cena": "holofote", "gancho": FRASE}, "Chaveiro") != "holofote"
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    assert cena_da_frase.escolher({"cena": "holofote", "gancho": FRASE}, "Chaveiro", onde=[367, 614]) == "holofote"
+    # O que a IA diz do lugar dele, e a resposta torta, que não vale.
+    assert cena_da_frase.produto_no_comeco({"x": 51, "y": "48"}) == [51.0, 48.0]
+    for bruto in (None, [51, 48], {"x": 51}, {"x": 510, "y": 480}, {"x": "meio", "y": 3}):
+        assert cena_da_frase.produto_no_comeco(bruto) is None
+    assert '"produto_em"' in edicao_video.prompt_dos_textos("Chaveiro")
+    # A luz fica no produto, e o resto do quadro, no escuro.
+    cena, revela = _desenho(tmp_path, "holofote", centro=[360, 700])
+    quadro = cena.no_tempo(revela - 0.05).astype(int)
+    assert quadro[660:740, 320:400, 0].mean() > 90 and quadro[1100:1200, 560:700].mean() < 45
+
+
+def test_o_fio_da_cortina_se_apaga_atras_das_letras(tmp_path):
+    cena, revela = _desenho(tmp_path, "cortina")
+    meio = int((cena.frase.de + cena.frase.ate) / 2)
+    apagado = cena._atras_da_frase(1.2)
+    assert apagado[meio] > 0.85 and apagado[80] == apagado[1200] == 0
+    # Antes de a frase entrar e depois de ela sair, ele brilha inteiro.
+    assert cena._atras_da_frase(0.0)[meio] == 0 and cena._atras_da_frase(revela + 0.4)[meio] == 0
+    fio = cena.no_tempo(0.02)[40:120, 340:380].astype(int)
+    assert ((fio[..., 0] > 130) & (fio[..., 0] - fio[..., 2] > 40)).mean() > 0.03
 
 
 def _comando(**mais):

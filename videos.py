@@ -104,13 +104,93 @@ def imagem_sem_as_bordas(caminho, timeout=120):
             max(q[0] + q[2] for q in achados), max(q[1] + q[3] for q in achados))
 
 
+# A borda preta fina de cada lado que já vem em alguns vídeos (uns 5 px, comum nos feitos por IA) aparecia no vídeo pronto
+# e, com o zoom dos estilos, aparecia e sumia (a amostra da garrafa, 22/12/2026): ela sai, e a imagem enche a tela. A larga
+# é do enquadramento do próprio vídeo e fica.
+BORDA_FINA = 0.04                   # da largura ou da altura, de cada lado
+PERTO_DA_TELA = 0.06                # quanto a imagem pode fugir do 9:16 para encher a tela sem perder nada que se note
+RECORTES_LEMBRADOS = 20
+_recortes = OrderedDict()           # a marca do arquivo -> o recorte dele, medido uma vez só
+_trava_dos_recortes = threading.Lock()
+
+
+def _lembrar_o_recorte(caminho, recorte):
+    marca = marca_do_arquivo(caminho)
+    if marca is not None:
+        with _trava_dos_recortes:
+            _recortes[marca] = recorte
+            while len(_recortes) > RECORTES_LEMBRADOS:
+                _recortes.popitem(last=False)
+
+
+def recorte_lembrado(caminho):
+    """O recorte_da_tela já medido deste arquivo; None quando ninguém o mediu."""
+    marca = marca_do_arquivo(caminho)
+    with _trava_dos_recortes:
+        return _recortes.get(marca) if marca is not None else None
+
+
+def mesmo_recorte(de, para):
+    """O arquivo `para` tem a mesma imagem de `de` (só o som mudou): o recorte vale para os dois."""
+    recorte = recorte_lembrado(de)
+    if recorte is not None:
+        _lembrar_o_recorte(para, recorte)
+
+
+def _medir_o_recorte(caminho):
+    medidas = imagem_sem_as_bordas(caminho)
+    if not medidas:
+        return ""
+    largura, altura, x, y, ate_x, ate_y = medidas
+    bordas = (x / largura, (largura - ate_x) / largura, y / altura, (altura - ate_y) / altura)
+    if not all(0 <= borda <= BORDA_FINA for borda in bordas):
+        return ""
+    # Do lado que tem a borda, mais 2 px: a compressão deixa a beira dela cinza.
+    x, y = x + 2 * bool(x), y + 2 * bool(y)
+    ate_x, ate_y = ate_x - 2 * (ate_x < largura), ate_y - 2 * (ate_y < altura)
+    if abs((ate_x - x) / (ate_y - y) * 16 / 9 - 1) > PERTO_DA_TELA:
+        return ""
+    return f"{ate_x - x}:{ate_y - y}:{x}:{y}"
+
+
+def recorte_da_tela(caminho):
+    """
+    "largura:altura:x:y" da imagem do vídeo sem a borda preta fina, para ela encher a tela; "" quando ele vai como veio: com
+    faixa preta larga, longe do 9:16 ou sem a medida. O mesmo arquivo, sem mudar, é medido uma vez só, e a edição (tela_720p)
+    usa a medida.
+    """
+    recorte = recorte_lembrado(caminho)
+    if recorte is None:
+        recorte = _medir_o_recorte(caminho)
+        _lembrar_o_recorte(caminho, recorte)
+    return recorte
+
+
+def tela_720p(caminho):
+    """O filtro que põe este vídeo em 720x1280: sem a borda preta fina, quando ela foi medida (recorte_da_tela), ou inteiro."""
+    recorte = recorte_lembrado(caminho)
+    return f"crop={recorte},{ENCHE_A_TELA_720P}" if recorte else FILTRO_720P
+
+
+def na_tela(caminho, x, y):
+    """O ponto do quadro do vídeo (x e y de 0 a 100) em px de 720x1280, como ele fica na edição (tela_720p); None sem as medidas."""
+    largura, altura = medidas_na_tela(caminho) or (0, 0)
+    if not largura or not altura:
+        return None
+    recorte = recorte_lembrado(caminho)
+    da_largura, da_altura, de_x, de_y = map(int, recorte.split(":")) if recorte else (largura, altura, 0, 0)
+    vezes = (max if recorte else min)(720 / da_largura, 1280 / da_altura)
+    return [round((x / 100 * largura - de_x) * vezes + (720 - da_largura * vezes) / 2),
+            round((y / 100 * altura - de_y) * vezes + (1280 - da_altura * vezes) / 2)]
+
+
 def quadro_na_tela(caminho, segundos, timeout=60, do_hd=False):
     """
-    O quadro do vídeo nesse segundo como ele fica na edição (720x1280, no fundo preto: FILTRO_720P), em PNG
+    O quadro do vídeo nesse segundo como ele fica na edição (720x1280, no fundo preto: tela_720p), em PNG
     (bytes); None quando não sai. do_hd: com as cores lidas na tabela do HD, como o arquivo editado sai marcado, para o que
     é desenhado por cima dele emendar no vídeo sem a cor pular (cena_da_frase).
     """
-    tela = f"{FILTRO_720P},setsar=1" + (",scale=in_color_matrix=bt709:in_range=tv,format=rgb24" if do_hd else "")
+    tela = f"{tela_720p(caminho)},setsar=1" + (",scale=in_color_matrix=bt709:in_range=tv,format=rgb24" if do_hd else "")
     try:
         feito = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, segundos):.2f}", "-i", caminho,
                                 "-frames:v", "1", "-vf", tela, "-f", "image2pipe",
@@ -225,7 +305,8 @@ QUADROS_POR_SEGUNDO = 30
 NA_TABELA_DO_HD = "scale=out_color_matrix=bt709:out_range=tv"
 ETIQUETA_DAS_CORES = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
                       "-color_range", "tv"]
-_TELA = f"{FILTRO_720P},setsar=1,fps={QUADROS_POR_SEGUNDO}"
+_NO_RITMO = f",setsar=1,fps={QUADROS_POR_SEGUNDO}"
+_TELA = f"{FILTRO_720P}{_NO_RITMO}"
 # O vídeo da edição: em 720x1280, no fundo preto, no mesmo ritmo de quadros.
 TELA_DA_EDICAO = f"{_TELA},format=yuv420p"
 # Cada imagem em tela cheia (a capa, a foto) do mesmo jeito, passando pela cor de verdade (RGB; a
@@ -344,7 +425,7 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
     # do perfil, e o número de visualizações, em letras brancas, só se lê no escuro.
     # Escolha do Rafael (29/10, P72): DECISOES.md, Shopee Vídeo.
     filtro = f"[0:v]{TELA_DA_IMAGEM}[{'primeiro' if capa_do_resto else 'foto'}];"
-    filtro += f"[1:v]{TELA_DA_EDICAO}[{'so_o_corpo' if cena else 'corpo'}];"
+    filtro += f"[1:v]{tela_720p(video)}{_NO_RITMO},format=yuv420p[{'so_o_corpo' if cena else 'corpo'}];"
     # A miniatura entrega o corpo do vídeo em [comfoto]; com a moldura, em [semmoldura], e a
     # moldura entra por cima dele, lá no fim, saindo em [comfoto].
     fim = "semmoldura" if moldura else "comfoto"

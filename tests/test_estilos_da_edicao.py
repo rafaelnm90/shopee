@@ -610,7 +610,7 @@ def test_a_borda_preta_fina_sai_e_a_faixa_larga_fica(tmp_path, lados, recorte):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=gray:s={360 - 2 * lados}x640:r=30:d=2",
                     "-vf", f"pad=360:640:{lados}:0:color=black", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p",
                     caminho], check=True)
-    achado = ee.recorte_da_tela(caminho)
+    achado = videos.recorte_da_tela(caminho)
     assert achado == recorte
     quadro = next(iter(desenho.quadros_do_video({"video": caminho, "recorte": achado}, 0, 1)))
     assert quadro.shape == (1280, 720, 3)
@@ -619,13 +619,13 @@ def test_a_borda_preta_fina_sai_e_a_faixa_larga_fica(tmp_path, lados, recorte):
 
 def test_o_video_sem_as_medidas_vai_como_veio(monkeypatch):
     monkeypatch.setattr(videos, "medidas_na_tela", lambda v: None)
-    assert ee.recorte_da_tela("v.mp4") == ""
+    assert videos.recorte_da_tela("v.mp4") == ""
     monkeypatch.setattr(videos, "medidas_na_tela", lambda v: (720, 1280))
 
     def sem_ffmpeg(*a, **k):
         raise OSError("sem ffmpeg")
-    monkeypatch.setattr(ee.subprocess, "run", sem_ffmpeg)
-    assert ee.recorte_da_tela("v.mp4") == ""
+    monkeypatch.setattr(videos.subprocess, "run", sem_ffmpeg)
+    assert videos.recorte_da_tela("v.mp4") == ""
 
 
 def brilhos(caminho, x=20, y=1200):
@@ -789,3 +789,23 @@ def test_as_letras_tem_os_acentos_do_portugues_e_os_emojis_existem():
             assert fonte.getmask(c).getbbox() and bytes(fonte.getmask(c)) != bytes(fonte.getmask("\uffff")), (arquivo, c)
     assert len(ee.EMOJIS) >= 100 and {"sol", "olhos", "fogo", "rindo"} <= set(ee.EMOJIS)
     assert os.path.exists(os.path.join(ee.PASTA, "LICENCAS.md"))
+
+
+def test_o_texto_que_so_descreve_a_imagem_sai_do_dinamico():
+    # O chinelo de 24/12/2026, com uma cor em cada corte: "Azul vivo muito lindo", "Mostra a sola inteira".
+    def texto(inicio, frase, verbo):
+        return {"inicio": inicio, "texto": frase, "verbo": verbo, "forte": "", "emoji": ""}
+    vindos = [texto(0, "Dobra e não racha", "Dobra"), texto(3, "Azul vivo muito lindo", ""), texto(6, "Seca logo depois", "seca"),
+              texto(9, "Cabe na mochila", "Cabe"), texto(12, "Verde militar bem fosco", "é"), texto(15, "Fica pronto pra praia", "Fica")]
+    certos = ee._textos_curtos(vindos, 20.0)
+    assert [t["texto"] for t in certos] == ["Dobra e não racha", "Seca logo depois", "Cabe na mochila", "Fica pronto pra praia"]
+    assert all("verbo" not in t for t in certos)
+    # Com quase todos sem verbo, o vídeo não fica vazio: vão todos, como na resposta sem o campo.
+    assert len(ee._textos_curtos([texto(t, "Verde militar bem fosco", "") for t in (0, 3, 6, 9, 12)], 20.0)) == 5
+    assert len(ee._textos_curtos([{"inicio": t, "texto": "Verde bem fosco"} for t in (0, 3, 6)], 20.0)) == 3
+    pedido = ee._pedido_sem_fala(ee.DINAMICO, "Chinelo", 20.0, 6)
+    assert '"verbo"' in pedido and '"verbo"' not in ee._pedido_sem_fala(ee.ZOEIRA, "Chinelo", 20.0, 6)
+    # O texto que fica sozinho depois de um descartado sai da tela, sem esperar o seguinte.
+    blocos = ee._tempos_dos_textos(certos, 20.0)
+    na_tela, _lugares = ee.textos_no_lugar(blocos, ee.DINAMICO, ee.LETRAS[ee.DINAMICO][0], {}, 20.0)
+    assert na_tela[0]["fim"] <= ee.O_CURTO_FICA + 0.1

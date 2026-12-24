@@ -38,13 +38,16 @@ NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a im
          HOLOFOTE: "o holofote", CORTE: "a lâmina de luz"}
 SEM_A_CENA = "sem a cena"
 
-# O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos).
+# O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos, com as chaves dobradas do
+# format).
 NO_PROMPT = ("- \"cena\": como a imagem se revela quando a frase do começo acaba, a que mais combina com o que a frase diz e com "
              "o produto: \"cortina\" (uma cortina de teatro na cor do produto: roupa, calçado, bolsa, beleza, o que se exibe), "
              "\"luz\" (a luz acende: eletrônico, cozinha, o que acende, mostra ou surpreende), \"embacado\" (o vidro embaçado fica "
              "nítido: limpeza, banho, bebida, o que era confuso e fica claro), \"holofote\" (a roda de luz acha o produto no "
              "escuro: um objeto só, um detalhe, um achado) ou \"corte\" (uma lâmina de luz corta a tela em duas: o que corta, "
-             "abre, separa ou acaba com um problema);\n")
+             "abre, separa ou acaba com um problema);\n"
+             "- \"produto_em\": onde está o centro do produto no 1º quadro do vídeo: {{\"x\": de 0 a 100, \"y\": de 0 a 100}} "
+             "(x: 0 é a esquerda; y: 0 é o alto), ou null se ele não aparece nesse quadro;\n")
 # Sem a escolha da IA, pelo nome do produto e pela frase.
 _PELAS_PALAVRAS = (
     (CORTE, r"\b(?:cort\w+|faca|facas|tesoura|serra|lâmina|fatiador|ralador|abridor|aparador|barbeador|nunca mais|chega de|adeus)\b"),
@@ -74,11 +77,15 @@ def _nota_do_corte(meio, forte):
     letras = _letras(forte)
     nota = -abs(letras - LETRAS_IDEAIS_DA_FORTE) * (0.55 if letras > LETRAS_IDEAIS_DA_FORTE else 0.8)
     comeca = forte[0].lower()
-    nota -= 5 if comeca in ("que", "e") else 2.5 if comeca in _LIGACOES else 1.5 if comeca in _ARTIGOS else 0
+    # "sem esfregar" é forte já no "sem"; as outras palavras de ligação no começo da parte dourada a enfraquecem.
+    nota -= 5 if comeca in ("que", "e") else 0 if comeca == "sem" else 2.5 if comeca in _LIGACOES | {"mais"} \
+        else 1.5 if comeca in _ARTIGOS else 0
     if meio:
         acaba = meio[-1].lower()
         nota -= 9 if len(meio) == 1 and len(meio[0]) <= 3 else 0
-        nota -= 5 if acaba in _ARTIGOS else 2.5 if acaba in ("de", "mais", "sem", "muito", "super") else 0
+        # "e" e "que" podem fechar a linha de cima, pedindo a de baixo; "de", "pra" e "com" vão com o que vem depois.
+        nota -= 5 if acaba in _ARTIGOS else 4 if acaba in _LIGACOES - {"e", "que"} | {"mais", "muito", "super"} else 0
+        nota -= 3 if acaba in ("não", "nunca") else 0
         nota += 1.5 if acaba == "que" else 0
         nota -= max(0, _letras(meio) - 2 * LETRAS_DE_UMA_LINHA) * 2
     else:
@@ -151,20 +158,39 @@ def por_que_nao(textos, duracao, segundos_da_capa):
     return ""
 
 
+# O holofote só serve com o produto num lugar em que a luz o ilumina inteiro, embaixo da frase e longe do que o app cobre
+# (px de 720x1280); sem saber onde ele está, a luz achava a mão da pessoa (amostra de 24/12/2026).
+ONDE_A_LUZ_ALCANCA = ((90, 630), (580, 900))
+
+
+def produto_no_comeco(bruto):
+    """[x, y] do produto no 1º quadro (de 0 a 100, do quadro do vídeo), da resposta da IA; None sem ela."""
+    try:
+        x, y = float(bruto["x"]), float(bruto["y"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return [round(x, 1), round(y, 1)] if 0 <= x <= 100 and 0 <= y <= 100 else None
+
+
+def a_luz_alcanca(onde):
+    """O holofote ilumina o produto neste ponto (px de 720x1280)?"""
+    return bool(onde) and all(de <= ponto <= ate for ponto, (de, ate) in zip(onde, ONDE_A_LUZ_ALCANCA))
+
+
 def pelas_palavras(nome, frase):
     """A cena que combina pelas palavras do produto e da frase; "" sem nenhuma."""
     texto = f"{nome or ''} {frase or ''}"
     return next((cena for cena, padrao in _PELAS_PALAVRAS if re.search(padrao, texto, re.I)), "")
 
 
-def escolher(textos, nome="", sorte=random):
+def escolher(textos, nome="", sorte=random, onde=None):
     """
     A cena do vídeo: a que a IA escolheu (textos["cena"]), a das palavras dele ou uma sorteada, nesta ordem, e nunca a do
-    vídeo anterior.
+    vídeo anterior. onde: o produto no 1º quadro (px); sem ele num lugar que a luz alcança, o holofote fica de fora.
     """
-    outras = list(CENAS)
+    outras = [cena for cena in CENAS if cena != HOLOFOTE or a_luz_alcanca(onde)]
     sorte.shuffle(outras)
-    ordem = [c for c in ((textos or {}).get("cena"), pelas_palavras(nome, (textos or {}).get("gancho"))) if c in CENAS] + outras
+    ordem = [c for c in ((textos or {}).get("cena"), pelas_palavras(nome, (textos or {}).get("gancho"))) if c in outras] + outras
 
     def andar(dados):
         cena = next(c for c in ordem if c != dados.get("ultima"))

@@ -41,6 +41,7 @@ CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE:
 SERIFA = "PlayfairDisplay-Italic.ttf"
 MIUDA = "Montserrat-SemiBold.ttf"
 MEIO_DA_FRASE = 522                     # o centro dela na altura: 41% da tela, longe da seta e do que o app cobre
+MEIO_NO_ALTO = 292                      # o dela no holofote, para o produto ficar com a luz: onde a capa pôs o título
 LARGURA_DA_FRASE = 604
 LETRA_DA_FORTE, MENOR_DA_FORTE = 100, 58
 LETRA_DO_MEIO, MENOR_DO_MEIO = 55, 42
@@ -108,7 +109,7 @@ def _ouro(largura, altura, p):
 class Frase:
     """As partes da frase, já desenhadas, com o lugar de cada uma; no_quadro as põe no quadro, no tempo t."""
 
-    def __init__(self, frase, revela):
+    def __init__(self, frase, revela, meio=MEIO_DA_FRASE):
         self.revela = revela
         linhas = [linha for linha in frase.get("linhas") or () if linha]
         forte = frase["forte"]
@@ -117,7 +118,8 @@ class Frase:
         # As alturas, de cima para baixo: a linha miúda, o fio, o meio e a parte forte.
         altura_de_cima = (LETRA_DE_CIMA + 14) if frase.get("cima") else 0
         altura = altura_de_cima + 12 + len(linhas) * do_meio * 1.12 + tamanho * 1.10
-        y = MEIO_DA_FRASE - altura / 2
+        y = meio - altura / 2
+        self.de, self.ate = y, y + altura           # a faixa da tela que ela ocupa
         self.partes = []
         suaves = ((1.6, 1, 0.6), (9, 3, 0.65))
         if frase.get("cima"):
@@ -146,9 +148,17 @@ class Frase:
         p = min(max((t - inicio - atraso) / dura, 0.0), 1.0)
         return 1 - (1 - p) ** 3.2
 
+    def _some(self, t):
+        """De 1 a 0: a frase vai embora logo depois de a imagem começar a se revelar."""
+        return 1.0 if t < self.revela + 0.12 else max(0.0, 1 - (t - self.revela - 0.12) / SAIDA_DA_FRASE)
+
+    def a_vista(self, t):
+        """De 0 a 1: quanto dela está na tela (o fio da cortina se apaga atrás das letras)."""
+        return self._entrada("meio", t) * self._some(t)
+
     def no_quadro(self, quadro, t, fica=False):
         """fica: a frase não some sozinha (na cena do corte, ela vai embora com as duas metades da tela)."""
-        some = 1.0 if fica or t < self.revela + 0.12 else max(0.0, 1 - (t - self.revela - 0.12) / SAIDA_DA_FRASE)
+        some = 1.0 if fica else self._some(t)
         if some <= 0:
             return
         sobe = -15 * (1 - some)
@@ -213,40 +223,49 @@ def _tom_da_cortina(cor):
     return cor * (min(max(float(cor.max()), 118.0), 158.0) / max(float(cor.max()), 1.0))
 
 
-def _meia_cortina(larguras, t, lado, tom):
-    """A metade da esquerda (lado 1) ou da direita (-1), com as dobras apertadas quando ela se abre: (cor, alfa, sombra)."""
+def _meia_cortina(larguras, t, lado, tom, atras_da_frase=None):
+    """
+    A metade da esquerda (lado 1) ou da direita (-1), com as dobras apertadas quando ela se abre: (cor, alfa, sombra).
+    atras_da_frase: por linha, quanto do galão se apaga atrás das letras (de 0 a 1).
+    """
     meio = LARGURA // 2
     yy, xx = np.mgrid[0:ALTURA, 0:meio + 60].astype(np.float32)
     w = np.maximum(larguras[:, None], 1.0)
     u = xx / w
     fase = 0.0 if lado == 1 else 1.7
-    balanco = 0.10 * np.sin(yy / 173 + t * 1.4 + fase) * (yy / ALTURA)
-    a = 2 * np.pi * (6.5 * u + balanco) + 0.55 * np.sin(yy / 347 + 3.1 * u + fase)
-    altura = np.sin(a) + 0.38 * np.sin(2.0 * a + 0.9 + 0.5 * np.sin(yy / 467)) + 0.16 * np.sin(5.3 * a + yy / 600)
-    luz = np.clip(0.5 + altura / 2.9, 0, 1)
+    # Dobras de larguras diferentes, macias e com um pouco de balanço no pé: iguais e finas, o marrom parecia ripa de madeira.
+    balanco = 0.16 * np.sin(yy / 173 + t * 1.4 + fase) * (yy / ALTURA)
+    torto = u + 0.035 * np.sin(10.68 * u + fase) + 0.018 * np.sin(19.48 * u + 0.6 + fase)
+    a = 2 * np.pi * (5.0 * torto + balanco) + 0.75 * np.sin(yy / 347 + 3.1 * u + fase)
+    altura = np.sin(a) + 0.34 * np.sin(2.0 * a + 0.9 + 0.5 * np.sin(yy / 467)) + 0.05 * np.sin(5.3 * a + yy / 600)
+    luz = np.clip(0.5 + altura / 2.7, 0, 1)
     aperto = np.clip(1.25 - 0.45 * (w / meio), 0.8, 1.25)
-    cor = tom * (0.10 + 0.95 * (luz ** (1.9 * aperto))[..., None]) + np.array([255, 190, 170], np.float32) * (
-        0.26 * np.clip(luz - 0.72, 0, 1) / 0.28)[..., None] ** 2 * 1.6
+    brilho = np.minimum(tom * 1.5, 255) * 0.5 + np.array([255, 205, 190], np.float32) * 0.5
+    cor = (tom * (0.12 + 0.92 * luz ** (1.55 * aperto))[..., None]
+           + brilho * (0.34 * (np.clip(luz - 0.66, 0, 1) / 0.34) ** 2.2)[..., None])
     # O foco de teatro no meio, e o alto e o pé mais escuros.
     x_na_tela = xx if lado == 1 else LARGURA - 1 - xx
     foco = 0.42 + 0.78 * np.exp(-(((x_na_tela - LARGURA / 2) / 373) ** 2 + ((yy - 553) / 507) ** 2))
     cor = cor * foco[..., None]
     # O galão dourado na beirada de dentro.
     beira = w - xx
-    galao = np.clip(1 - np.abs(beira - 10) / 5.7, 0, 1)[..., None]
+    galao = np.clip(1 - np.abs(beira - 10) / 5.7, 0, 1)
+    if atras_da_frase is not None:
+        galao = galao * (1 - atras_da_frase[:, None])
+    galao = galao[..., None]
     ouro = np.array([246, 204, 122], np.float32) * (0.62 + 0.38 * np.sin(yy / 3.7))[..., None] * np.clip(foco + 0.25, 0, 1.1)[..., None]
     cor = cor * (1 - galao) + ouro * galao
     return np.clip(cor, 0, 255), np.clip(beira + 0.5, 0, 1), np.where(beira < 0, 0.62 * np.exp(beira / 23), 0.0)
 
 
-def _com_a_cortina(imagem, t, p, tom):
+def _com_a_cortina(imagem, t, p, tom, atras_da_frase=None):
     y = np.linspace(0, 1, ALTURA, dtype=np.float32)
     # O pé vem um pouco atrás do alto, como pano de verdade.
     aberta = np.clip(p - 0.16 * math.sin(math.pi * p) * y ** 1.4, 0, 1)
     larguras = (LARGURA / 2 + 9) * (1 - aberta * 1.06)
     f = imagem.astype(np.float32)
     for lado in (1, -1):
-        cor, alfa, sombra = _meia_cortina(larguras, t, lado, tom)
+        cor, alfa, sombra = _meia_cortina(larguras, t, lado, tom, atras_da_frase)
         # A sombra some junto com a largura dela: sem isso, ela cortava seco no último quadro.
         alfa, sombra = alfa * (larguras[:, None] > 0), sombra * np.clip(larguras[:, None] / 60, 0, 1)
         quantas = cor.shape[1]
@@ -275,11 +294,10 @@ def _no_holofote(imagem, t, revela, p, centro):
     """O escuro com a roda de luz que anda até o produto e, na revelação, cresce até a tela inteira."""
     xx, yy = _grade()
     cx, cy = centro
-    cy = min(max(cy, 800), 930)                 # embaixo da frase, enquanto ela está na tela
     anda = base.suave((t - 0.15) / max(0.2, revela - 0.30))
     x = 150 + (cx - 150) * anda + 26 * math.sin(anda * math.pi) * (1 if cx > 360 else -1)
-    y = 960 + (cy - 960) * anda
-    raio = 118 + 26 * anda + 1500 * base.suave(p) ** 1.6
+    y = 1010 + (cy - 1010) * anda
+    raio = 124 + 56 * anda + 1500 * base.suave(p) ** 1.6
     dentro = np.clip((raio + 46 - np.hypot(xx - x, yy - y)) / 92, 0, 1)
     dentro = (dentro * dentro * (3 - 2 * dentro))[..., None]
     f = imagem.astype(np.float32)
@@ -343,8 +361,15 @@ class Cena:
     def __init__(self, plano):
         self.cena, self.revela, self.duracao = plano["cena"], float(plano["revela"]), float(plano["duracao"])
         self.quadro = np.asarray(Image.open(plano["quadro"]).convert("RGB").resize((LARGURA, ALTURA)))
-        self.tom, self.centro = _tom_da_cortina(plano.get("cor")), plano.get("centro") or (LARGURA / 2, 860)
-        self.frase = Frase(plano["frase"], self.revela)
+        self.tom, self.centro = _tom_da_cortina(plano.get("cor")), plano.get("centro") or (LARGURA / 2, 700)
+        # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar.
+        self.frase = Frase(plano["frase"], self.revela, MEIO_NO_ALTO if self.cena == HOLOFOTE else MEIO_DA_FRASE)
+
+    def _atras_da_frase(self, t):
+        """Por linha da tela, quanto do galão da cortina se apaga atrás das letras, com as pontas macias."""
+        y = np.arange(ALTURA, dtype=np.float32)
+        dentro = np.clip((y - self.frase.de + 34) / 40, 0, 1) * np.clip((self.frase.ate + 34 - y) / 40, 0, 1)
+        return 0.92 * dentro * self.frase.a_vista(t)
 
     def no_tempo(self, t):
         p = min(max((t - self.revela) / REVELACAO[self.cena], 0.0), 1.0)
@@ -358,7 +383,7 @@ class Cena:
             luz = _luz_no_tempo(p)
             pronta = _no_escuro(imagem) * max(0.0, 1 - luz) + imagem.astype(np.float32) * luz
         elif self.cena == CORTINA:
-            pronta = _com_a_cortina(imagem, t, base.suave(p), self.tom)
+            pronta = _com_a_cortina(imagem, t, base.suave(p), self.tom, self._atras_da_frase(t))
         elif self.cena == EMBACADO:
             pronta = _embacada(imagem, p)
         elif self.cena == HOLOFOTE:
