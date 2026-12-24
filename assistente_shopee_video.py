@@ -66,6 +66,7 @@ import legendas
 import narracao_shopee_video as narracao
 import pack_de_videos
 import pedidos_do_canal
+import precos_vistos
 import registro_processos
 import separacao_shopee_video as separacao
 import videos
@@ -982,6 +983,10 @@ async def _consultar_produto(loja, item):
     if not nos:
         return None
     no = nos[0]
+    if precos_vistos.capacidade_falsa(no):
+        # O vídeo do pen drive de capacidade falsa fica de lado, como o de link que não diz o produto.
+        logger.info("🚫 [Shopee Vídeo] O produto do link é de capacidade falsa pelo preço: fica de lado.")
+        return None
     # Os vendidos e a nota do anúncio pesam na escolha do vídeo do robô (P308 1).
     return {"nome": no.get("productName") or "", "preco": _numero(no.get("priceMin")),
             "comissao": api_shopee.porcento_no_video(no), "imagem": no.get("imageUrl") or "",

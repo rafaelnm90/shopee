@@ -5,10 +5,12 @@ ofertas da API de afiliado, o menor preço de cada produto em cada dia, por DIAS
 Quem grava é o api_shopee (anotar), em qualquer robô que busca ofertas; quem lê é o bot_mestre, nos Achadinhos (a oferta
 no menor preço vem primeiro na escolha, a que já esteve mais barata vem por último, e a frase vai no post) e nas
 respostas do Buscador da Central de Achadinhos. No banco (tabela precos_vistos), só o número do produto, o dia e o preço.
-Aqui também fica a conta do preço que é de um acessório (preco_de_acessorio), a mesma em todos os robôs.
+Aqui também ficam duas contas, as mesmas em todos os robôs: a do preço que é de um acessório (preco_de_acessorio) e a do
+pen drive, cartão, HD ou power bank de capacidade falsa (capacidade_falsa), que o api_shopee já tira de toda busca de ofertas.
 Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Grupo Público e Achadinhos.
 """
 import logging
+import re
 from datetime import datetime, timedelta
 
 import db
@@ -27,6 +29,22 @@ MENOR_PRECO, SEM_NOVIDADE, MAIS_CARO_QUE_ANTES = 2, 1, 0
 # meia no anúncio do sapato), e não do produto da foto. Decisão do Claude pela P449 1 (23/12/2026), da aula 309 do curso 25:
 # DECISOES.md, Grupo Público e Achadinhos.
 VEZES_DO_ACESSORIO = 3
+# O pen drive de 1 ou 2 TB por uns R$ 25 (o da Central, em 23/12/2026, às 20h25) é um golpe conhecido: ele mostra a capacidade
+# no computador, mas tem uns poucos GB, e os arquivos somem. A capacidade é falsa quando o preço mais alto do anúncio, o da
+# maior capacidade, dá menos que isto por GB: o de verdade custa de 3 a 10 vezes mais. O HD é mais barato por GB que o pen
+# drive e o cartão. A case, o adaptador e o leitor dizem a capacidade que aceitam, e não a que têm. No power bank, o mesmo
+# com os mAh, de MAH_GRANDE em diante. Decisão do Claude pela P449 1: DECISOES.md, Grupo Público e Achadinhos.
+MINIMO_POR_GB, MINIMO_POR_GB_DO_HD = 0.12, 0.06
+MINIMO_POR_MIL_MAH, MAH_GRANDE = 2.2, 20
+_GUARDA_ARQUIVOS = re.compile(r"\bpen ?-?drives?\b|\bflash ?drives?\b|\bu ?disk\b|\bcart(?:ão|ao|ões|oes) de mem[óo]ria\b|"
+                              r"\bmemory cards?\b|\bmicro ?-?sd\b|\bsd ?card\b", re.IGNORECASE)
+_HD = re.compile(r"\b(?:hd|hds|ssd|hdd|disco r[íi]gido)\b", re.IGNORECASE)
+_SO_ACEITA = re.compile(r"\b(?:cases?|gavetas?|adaptador(?:es)?|leitor(?:es)?|docks?|capas?|estojos?|cabos?|hubs?|"
+                        r"conversor(?:es)?|enclosure|suporta|at[ée]) ", re.IGNORECASE)
+_CAPACIDADE = re.compile(r"(?<![\d.,])(\d{1,4})\s?(tb|t|gb|g)\b", re.IGNORECASE)
+_GB_POSSIVEIS = {2 ** n for n in range(2, 11)} | {240, 480, 500, 960, 1000}
+_POWER_BANK = re.compile(r"\bpower ?-?banks?\b|\bcarregador(?:es)? port[áa]te?i[ls]\b|\bbaterias? externas?\b", re.IGNORECASE)
+_MIL_MAH = re.compile(r"(?<!\d)(\d{2,3})[.,]?000\s?mah\b", re.IGNORECASE)
 
 _limpo_no_dia = None
 
@@ -56,6 +74,35 @@ def preco_de_acessorio(oferta):
     except (TypeError, ValueError):
         return False
     return bool(minimo) and maximo > minimo * VEZES_DO_ACESSORIO
+
+
+def _capacidades(nome):
+    """(as capacidades que o nome diz ter, em GB ou em mil mAh, e o menor preço de verdade de cada unidade); ((), 0) sem elas."""
+    if _POWER_BANK.search(nome):
+        return {int(mil) for mil in _MIL_MAH.findall(nome) if int(mil) >= MAH_GRANDE}, MINIMO_POR_MIL_MAH
+    flash = _GUARDA_ARQUIVOS.search(nome)
+    if not (flash or _HD.search(nome)) or _SO_ACEITA.search(nome):
+        return set(), 0
+    # O "g" solto também é de grama: só as capacidades que existem contam.
+    return ({int(numero) * 1000 if unidade.lower().startswith("t") else int(numero)
+             for numero, unidade in _CAPACIDADE.findall(nome)
+             if unidade.lower().startswith("t") or int(numero) in _GB_POSSIVEIS},
+            MINIMO_POR_GB if flash else MINIMO_POR_GB_DO_HD)
+
+
+def capacidade_falsa(oferta):
+    """
+    O anúncio (productName, priceMax ou price) é de um pen drive, cartão, HD ou power bank de uma capacidade que não existe
+    por esse preço? Sem o preço mais alto, só o nome de uma capacidade só dá para julgar: o "a partir de" é o da menor.
+    """
+    capacidades, minimo = _capacidades(str((oferta or {}).get("productName") or ""))
+    if not capacidades:
+        return False
+    try:
+        maior = float(str(oferta.get("priceMax")).replace(",", "."))
+    except (TypeError, ValueError):
+        maior = preco_de_entrada(oferta) if len(capacidades) == 1 else None
+    return bool(maior) and maior < max(capacidades) * minimo
 
 
 def anotar(ofertas, agora=None):

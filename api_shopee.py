@@ -545,7 +545,8 @@ async def _pedir_ofertas(payload, app_id, app_secret, negada_levanta, com_a_prox
                 _registrar_nova_tentativa(tentativa)
             lista = dados.get("data", {}).get("productOfferV2", {})
             _anotar_os_precos(lista.get("nodes"))
-            return devolver(lista.get("nodes", []), bool((lista.get("pageInfo") or {}).get("hasNextPage")))
+            return devolver(_sem_capacidade_falsa(lista.get("nodes") or []),
+                            bool((lista.get("pageInfo") or {}).get("hasNextPage")))
         except BuscaNegada:
             raise
         except Exception as e:
@@ -562,6 +563,16 @@ def _anotar_os_precos(ofertas):
         precos_vistos.anotar(ofertas)
     except Exception as e:
         logger.error(f"❌ [API Shopee] Não guardou os preços da busca: {type(e).__name__}")
+
+
+def _sem_capacidade_falsa(ofertas):
+    """As ofertas sem o pen drive, o cartão e o HD de capacidade falsa (precos_vistos.capacidade_falsa), em todo robô."""
+    try:
+        import precos_vistos
+        return [oferta for oferta in ofertas if not precos_vistos.capacidade_falsa(oferta)]
+    except Exception as e:
+        logger.error(f"❌ [API Shopee] Não olhei a capacidade dos anúncios: {type(e).__name__}")
+        return ofertas
 
 
 def _registrar_nova_tentativa(tentativa):
