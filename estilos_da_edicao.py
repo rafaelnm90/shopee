@@ -1422,9 +1422,6 @@ def fazer_as_amostras(quais=""):
 def main(argumentos):
     if argumentos[:1] == ["amostras"]:
         logging.disable(logging.CRITICAL)
-        if argumentos[1:2] == ["medir-voz"]:
-            import narracao_shopee_video
-            return narracao_shopee_video.medir_a_voz()
         return fazer_as_amostras(*argumentos[1:2])
     print(__doc__)
     return 2
