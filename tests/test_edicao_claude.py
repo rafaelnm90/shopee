@@ -510,6 +510,27 @@ def test_o_que_o_claude_nao_pode_fazer_volta_com_o_porque(tmp_path, chave):
     assert all("marca" not in str(linha) and "música" not in str(linha) for linha in linhas)
 
 
+def test_o_claude_tira_a_chamada_do_robo_do_video_em_que_a_voz_ja_a_faz(tmp_path, chave):
+    # Pedido do Rafael (23/12/2026, 22h11): no vídeo da air fryer, a caixa vermelha dizia o mesmo que a voz e a legenda.
+    for nome in ("fonte_a", "fonte_b"):
+        edicao_claude.guardar(nome, edicao_claude.VIDEO_DA_FONTE, _bruto(tmp_path, f"{nome}.mp4"), agora=AGORA)
+    editados = tmp_path / "volta"
+    editados.mkdir()
+    for nome in ("fonte_a", "fonte_b"):
+        _video(editados / f"{nome}.mp4")
+    (editados / "opcoes.json").write_text(json.dumps({
+        "fonte_a": {"sem_a_chamada": True, "outra": 1}, "fonte_b": {"sem_a_chamada": "sim"}, "../fora": {}}), encoding="utf-8")
+    volta, nomes, _avisos = edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))
+    assert nomes == ["fonte_a", "fonte_b"]
+    assert edicao_claude.receber(volta, agora=AGORA)["recebidos"] == 2
+    assert edicao_claude.sem_a_chamada("fonte_a") and not edicao_claude.sem_a_chamada("fonte_b")
+    assert not edicao_claude.sem_a_chamada("ninguem_espera")
+    # Devolvido de novo sem a escolha, o vídeo volta a ter a chamada.
+    (editados / "opcoes.json").unlink()
+    edicao_claude.receber(edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))[0], agora=AGORA)
+    assert not edicao_claude.sem_a_chamada("fonte_a")
+
+
 def test_o_video_de_ia_do_robo_nao_acaba_pelo_aviso_e_segue_com_o_prazo(tmp_path, chave):
     edicao_claude.guardar("ia:2026-12-20", edicao_claude.VIDEO_DE_IA, _bruto(tmp_path), pronto_em=AGORA, agora=AGORA)
     editados = tmp_path / "volta"

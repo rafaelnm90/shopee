@@ -5340,7 +5340,8 @@ def video_de_ia_para_o_rascunho(evitar=(), ja_postados=None, agora=None, esperar
     corpo = edicao_claude.editado(atual["id_video"]) if vez == edicao_claude.EDITADO else ""
     return {"id": atual["id_video"], "arquivo": atual["arquivo"], "link": atual["link"], "nome": atual["nome"],
             "de_video": False, "item_do_link": atual.get("item", ""), "valor": atual.get("valor"), "video_ia": atual,
-            "vez_do_claude": vez, **({"corpo_da_skill": corpo} if corpo else {})}
+            "vez_do_claude": vez, **({"corpo_da_skill": corpo} if corpo else {}),
+            **({"sem_a_chamada": True} if corpo and edicao_claude.sem_a_chamada(atual["id_video"]) else {})}
 
 
 def _vez_do_claude(atual, agora=None):
@@ -5541,6 +5542,8 @@ def do_separado(evitar=(), nao_voltam=(), agora=None):
     video.update(separado=True, vez_do_claude=vez)
     if vez == edicao_claude.EDITADO:
         video["corpo_da_skill"] = edicao_claude.editado(atual["ident"])
+        if edicao_claude.sem_a_chamada(atual["ident"]):
+            video["sem_a_chamada"] = True
     return video
 
 
@@ -8854,7 +8857,9 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
                                                **({"musica_no_lugar": True} if unboxing else {}),
                                                **({"cupom": cupom} if cupom else {}),
                                                **({"medir_a_abertura": True} if medir else {}),
-                                               **({"corpo_da_skill": corpo_da_skill} if corpo_da_skill else {}))
+                                               **({"corpo_da_skill": corpo_da_skill} if corpo_da_skill else {}),
+                                               **({"sem_a_chamada": True} if corpo_da_skill and video.get("sem_a_chamada")
+                                                  else {}))
     try:
         motivo, como, detalhe = editar(corpo)
         if motivo and corpo:

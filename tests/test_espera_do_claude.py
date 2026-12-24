@@ -131,6 +131,35 @@ def test_o_envio_vai_com_a_edicao_do_claude_por_baixo_da_capa_e_da_seta(caminho,
     assert not edicao_claude.guardado(ident) and not edicao_claude.editado(ident)
 
 
+def test_o_claude_recebe_o_que_o_robo_poe_por_cima_e_pode_tirar_a_chamada(caminho, monkeypatch):
+    # Pedido do Rafael (23/12/2026, 22h11): o Claude monta o vídeo como ele sai e o assiste antes de devolver; e a
+    # caixa vermelha do robô não entra no vídeo em que a voz já faz a chamada.
+    import edicao_video
+    textos = {"gancho": "Achei na Shopee", "chamada": "Garante já a sua"}
+    envio = dict(ENVIO, refazer={"textos": textos, "musica": "musica_1", "escolhas": {"moldura": False}})
+    bruto, normal = _arquivo(caminho, "original.mp4"), _arquivo(caminho, "normal.mp4", b"edicao normal")
+    assert espera.esperar(envio, bruto, normal, b"foto", {"nome": "Air fryer"}, agora=T0)
+    ident = espera.ident_do("viral:9")
+    pasta = edicao_claude._pasta(ident)
+    assert edicao_claude._ler_dados(pasta)["por_cima"] == envio["refazer"]
+    _entregas(monkeypatch)
+    refeitos = []
+
+    def refazer(video, foto, destino, guardado, **kw):
+        refeitos.append(guardado["textos"])
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"com o Claude")
+        return "", "como"
+
+    monkeypatch.setattr(edicao_video, "refazer_para_postar", refazer)
+    _editado(ident)
+    assert edicao_claude._anotar_o_aviso(ident, "opcoes", {edicao_claude.SEM_A_CHAMADA: True})
+    assert espera._com_o_claude(ident, espera.ler()[ident])
+    assert edicao_claude._anotar_o_aviso(ident, "opcoes", {})
+    assert espera._com_o_claude(ident, espera.ler()[ident])
+    assert refeitos == [dict(textos, chamada=""), textos]
+
+
 def test_o_video_do_rafael_espera_10_min_e_vai_com_a_normal_e_a_do_claude_depois(caminho, monkeypatch):
     # P445 1 (21/12/2026): passou de 10 min sem a edição do Claude, a do robô vai na hora, com o aviso nos passos, e o
     # envio fica esperando só a 2ª versão, sem a reserva; com o editado, a do Claude vai depois, como a 2ª versão.

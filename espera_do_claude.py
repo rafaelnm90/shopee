@@ -114,7 +114,8 @@ def esperar(envio, bruto, normal, foto=None, dados=None, agora=None):
     """
     Deixa o envio esperando o Claude: a edição normal (normal) de reserva na pasta do envio, o vídeo como veio (bruto)
     e a foto do anúncio no caminho do Claude, com os dados da edição (dados: a vez da narração, a frase do começo, o
-    nome do produto), e o envio no banco (envio: "tipo", "video_id" e o que a mensagem leva). True quando ficou
+    nome do produto; e, em por_cima, o que a edição normal põe em cima do corpo dele, para ele ver o vídeo como sai antes
+    de devolver), e o envio no banco (envio: "tipo", "video_id" e o que a mensagem leva). True quando ficou
     esperando; False quando não deu (o vídeo vai com a edição normal, como antes). O envio da 2ª versão (SEGUNDA_VERSAO,
     P438 1) não guarda a reserva: a edição normal já foi.
     """
@@ -132,7 +133,8 @@ def esperar(envio, bruto, normal, foto=None, dados=None, agora=None):
         shutil.rmtree(pasta, ignore_errors=True)
         return False
     if not edicao_claude.guardar(ident, edicao_claude.VIDEO_DA_FONTE, bruto, foto,
-                                 dict(dados or {}, quem=envio.get("tipo")), agora=agora):
+                                 dict(dados or {}, quem=envio.get("tipo"), por_cima=envio.get("refazer") or {}),
+                                 agora=agora):
         shutil.rmtree(pasta, ignore_errors=True)
         registro_processos.registrar(REGISTRO, PROCESSO, SEM_ESPERAR, "o vídeo não foi guardado", ok=False,
                                      agora=agora)
@@ -162,7 +164,8 @@ def _tirar(ident):
 def _com_o_claude(ident, envio):
     """
     O vídeo com a edição do Claude por baixo e, por cima, a capa, a seta, a miniatura e a chamada do fim da edição
-    normal, sem perguntar de novo à IA (o que ela guardou, "refazer"). "" quando não saiu: vai a edição normal.
+    normal, sem perguntar de novo à IA (o que ela guardou, "refazer"); a chamada fica de fora quando o Claude pediu, no
+    vídeo em que a voz já a faz (edicao_claude.sem_a_chamada). "" quando não saiu: vai a edição normal.
     """
     import edicao_video
     corpo, foto = edicao_claude.editado(ident), edicao_claude.foto(ident)
@@ -172,6 +175,8 @@ def _com_o_claude(ident, envio):
     destino = os.path.join(_pasta(ident), EDITADO)
     # O corpo do Claude já tem o som dele (a fala, a música ou a narração): a música da edição normal não vai.
     guardado = dict(guardado, da_skill=True, musica="")
+    if edicao_claude.sem_a_chamada(ident):
+        guardado["textos"] = dict(guardado.get("textos") or {}, chamada="")
     with open(foto, "rb") as arquivo:
         imagem = arquivo.read()
     try:

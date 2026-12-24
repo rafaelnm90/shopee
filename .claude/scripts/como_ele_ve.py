@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""
+O vídeo como o Rafael vai ver (pedido dele, 23/12/2026, 22h11: "vc vai abrir o vídeo e assistir o vídeo seu com olhar
+crítico"; DECISOES.md, Trabalho com o Claude).
+
+O Claude edita só o corpo do vídeo: a capa, a miniatura, a seta e a chamada vermelha vão por cima dele no servidor
+(espera_do_claude). Na air fryer de 23/12, o corpo visto sozinho parecia certo, e o vídeo pronto saiu com um texto em
+cima do outro. Este programa monta aqui o vídeo pronto, com o que o robô vai pôr por cima (o por_cima do dados.json do
+pacote), e faz as folhas para assistir do começo ao fim, em tamanho que dá para ler. É esse vídeo que se confere antes
+de devolver, nunca o corpo sozinho. Ferramenta do Claude, fora dos robôs.
+
+    python3 .claude/scripts/como_ele_ve.py CORPO.mp4 PASTA_DO_VIDEO SAIDA.mp4 [--sem-a-chamada] [--capa "Frase"]
+
+PASTA_DO_VIDEO: a do vídeo no pacote aberto, com o dados.json e a foto.jpg. --sem-a-chamada: sem a caixa vermelha (o
+mesmo do opcoes.json que volta com o editado). --capa: a frase da capa, quando o dados.json não traz o por_cima (o vídeo
+de IA do robô, cujos textos o servidor só escreve depois).
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+os.environ.setdefault("GEMINI_API_KEY", "x")        # os módulos do robô a pedem ao abrir; aqui ninguém chama a IA
+os.environ.setdefault("BOT_TOKEN", "1:a")
+
+QUADROS_POR_SEGUNDO, LARGURA, COLUNAS, LINHAS = 6, 360, 6, 2
+
+
+def o_que_vai_por_cima(dados, capa="", sem_a_chamada=False):
+    """O "refazer" do edicao_video para este vídeo, como o espera_do_claude o usa no servidor."""
+    guardado = dict(dados.get("por_cima") or {})
+    if not guardado:
+        guardado = {"textos": {"capa": capa, "gancho": "", "nome": capa, "vantagem": "", "chamada": "", "manchetes": 1,
+                               "lugares": {}},
+                    "frase": capa, "avisos": False, "segundos_da_foto": 1.5, "escolhas": {"moldura": False}}
+    guardado.update(da_skill=True, musica="")
+    if sem_a_chamada:
+        guardado["textos"] = dict(guardado.get("textos") or {}, chamada="")
+    return guardado
+
+
+def folhas(video, prefixo):
+    """As folhas do vídeo inteiro, 12 quadros em cada uma, com o segundo de cada quadro."""
+    for velha in glob.glob(f"{glob.escape(prefixo)}_ver_*.jpg"):
+        os.remove(velha)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf",
+                    f"fps={QUADROS_POR_SEGUNDO},scale={LARGURA}:-2,drawtext=text='%{{pts\\:flt}}':x=6:y=6:fontsize=24:"
+                    f"fontcolor=yellow:box=1:boxcolor=black,tile={COLUNAS}x{LINHAS}:padding=6", "-q:v", "3",
+                    f"{prefixo}_ver_%02d.jpg"], check=True)
+    return sorted(glob.glob(f"{glob.escape(prefixo)}_ver_*.jpg"))
+
+
+def volume(video):
+    """(LUFS, pico em dBFS) do vídeo pronto, em texto; vazios sem som."""
+    dito = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", video, "-af", "ebur128=peak=true", "-f", "null", "-"],
+                          capture_output=True, text=True).stderr
+    achados = [re.findall(padrao, dito) for padrao in (r"I:\s+(-?[\d.]+) LUFS", r"Peak:\s+(-?[\d.]+) dBFS")]
+    return tuple(lista[-1] if lista else "" for lista in achados)
+
+
+def main():
+    leitor = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    leitor.add_argument("corpo")
+    leitor.add_argument("pasta")
+    leitor.add_argument("saida")
+    leitor.add_argument("--sem-a-chamada", action="store_true")
+    leitor.add_argument("--capa", default="")
+    pedido = leitor.parse_args()
+    import edicao_video
+    import videos
+    with open(os.path.join(pedido.pasta, "dados.json"), encoding="utf-8") as arquivo:
+        dados = json.load(arquivo)
+    with open(os.path.join(pedido.pasta, "foto.jpg"), "rb") as arquivo:
+        foto = arquivo.read()
+    guardado = o_que_vai_por_cima(dados, pedido.capa, pedido.sem_a_chamada)
+    motivo, como = edicao_video.refazer_para_postar(pedido.corpo, foto, pedido.saida, guardado)
+    if motivo:
+        print(f"❌ Não saiu com o que o robô põe por cima: {motivo}. No servidor, iria a edição normal.")
+        return 1
+    alto, pico = volume(pedido.saida)
+    print(f"✅ {como}; {videos.duracao(pedido.saida):.1f} s; {alto or 'sem som'} LUFS, pico {pico or '-'} dBFS.")
+    print(f"A chamada do robô: {(guardado.get('textos') or {}).get('chamada') or 'nenhuma'}")
+    for folha in folhas(pedido.saida, os.path.splitext(pedido.saida)[0]):
+        print(folha)
+    print("Assistir a todas as folhas, do começo ao fim, antes de devolver.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

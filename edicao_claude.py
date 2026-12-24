@@ -40,6 +40,12 @@ Claude não pode fazer volta no avisos.json do pacote de volta ({nome: porquê})
 do robô segue com o prazo de 24 h). O texto vai só aos dados do vídeo no servidor e a quem pediu, nunca ao registro nem
 ao log.
 
+O vídeo como ele sai (pedido do Rafael, 23/12/2026, 22h11: uma legenda minha saiu por cima da outra): o dados.json do
+vídeo da fonte traz em por_cima o que o robô põe em cima do corpo do Claude (a capa, a miniatura, a seta e a chamada),
+para o Claude montar aqui o vídeo final e assisti-lo inteiro antes de devolver (.claude/scripts/como_ele_ve.py). E o
+opcoes.json do pacote de volta ({nome: {"sem_a_chamada": true}}) tira a chamada vermelha do vídeo em que a voz já faz a
+chamada, para não haver duas falando ao mesmo tempo (sem_a_chamada).
+
 A espera (LIGADA) está ligada desde o teste de ponta a ponta de 20/12/2026 (P424 1): desligada, os vídeos vão com a
 edição de hoje, sem esperar.
 
@@ -62,6 +68,7 @@ Quem usa:
 - robo_shopee_video: vez, editado e largar (o vídeo de IA do dia);
 - editor_pelo_bot: guardar, editado e largar (o vídeo que o Rafael manda ao bot), e comecado_em, nao_deu e
   aviso_do_claude (os avisos a quem mandou, P430 1);
+- espera_do_claude: o vídeo da fonte do modo assistente, com sem_a_chamada;
 - edicao_claude.yml: contar, cifrado, receber - (o pacote do Claude na entrada padrão), comecei NUMERO, teste e
   amostra;
 - chave_chamar_claude.yml: testar-chamada, depois de gravar a chave no .env;
@@ -182,6 +189,9 @@ EXPORTACOES_GUARDADAS = 10
 MAXIMO_DO_AVISO = 500
 ARQUIVO_DA_EXPORTACAO = "exportacao.txt"
 ARQUIVO_DOS_AVISOS = "avisos.json"
+# O que o Claude escolhe do que o robô põe por cima do corpo dele: só SEM_A_CHAMADA, a caixa vermelha do fim.
+ARQUIVO_DAS_OPCOES = "opcoes.json"
+SEM_A_CHAMADA = "sem_a_chamada"
 
 # O nome da pasta de cada vídeo: só letras, números, hífen e sublinhado (o id do vídeo de IA, "ia:2026-12-19", vira
 # "ia_2026-12-19"); o que volta do Claude passa pela mesma régua.
@@ -575,6 +585,12 @@ def aviso_do_claude(ident):
     return str(_ler_dados(_pasta(ident)).get("aviso_do_claude") or "") if guardado(ident) else ""
 
 
+def sem_a_chamada(ident):
+    """O Claude pediu este vídeo sem a chamada vermelha do robô: a voz (ou o corpo dele) já faz a chamada."""
+    opcoes = _ler_dados(_pasta(ident)).get("opcoes") if guardado(ident) else None
+    return bool(isinstance(opcoes, dict) and opcoes.get(SEM_A_CHAMADA))
+
+
 def cifrado(agora=None):
     """O pacote dos que esperam, cifrado com a chave do servidor (a do registro_privado); "" sem nenhum."""
     import registro_privado   # aqui dentro: o robô não precisa dele para guardar
@@ -639,6 +655,22 @@ def _avisos_do_pacote(arquivo_zip):
             if NOME_DO_VIDEO.fullmatch(str(nome)) and isinstance(texto, str) and texto.strip()}
 
 
+def _opcoes_certas(opcoes):
+    """{nome: {"sem_a_chamada": True}} do opcoes.json, só com os nomes e as escolhas que existem."""
+    if not isinstance(opcoes, dict):
+        return {}
+    return {str(nome): {SEM_A_CHAMADA: True} for nome, quais in opcoes.items()
+            if NOME_DO_VIDEO.fullmatch(str(nome)) and isinstance(quais, dict) and quais.get(SEM_A_CHAMADA) is True}
+
+
+def _opcoes_do_pacote(arquivo_zip):
+    """O opcoes.json do pacote de volta (_opcoes_certas); {} sem ele."""
+    try:
+        return _opcoes_certas(json.loads(arquivo_zip.read(ARQUIVO_DAS_OPCOES).decode("utf-8")))
+    except (KeyError, ValueError, UnicodeDecodeError):
+        return {}
+
+
 def _anotar_o_aviso(ident, campo, texto):
     pasta = _pasta(ident)
     dados = _ler_dados(pasta)
@@ -657,7 +689,8 @@ def receber(texto_cifrado, agora=None):
     O pacote do Claude (cifrado com a chave do servidor): cada <nome>.mp4 de um vídeo que espera, conferido, vai à
     PASTA_DOS_EDITADOS. O que ninguém espera e o que não serve ficam de fora. O avisos.json (P430 1): o aviso de um
     vídeo que voltou editado vai com ele (anotado antes de o editado entrar, para o bot nunca o mandar sem o aviso); o
-    de um vídeo sem o editado é o que o Claude não pôde fazer, e o pedido acaba com o porquê. Os mudanca_*.mp4 são o
+    de um vídeo sem o editado é o que o Claude não pôde fazer, e o pedido acaba com o porquê. O opcoes.json diz o que do
+    robô não vai por cima de cada editado (sem_a_chamada). Os mudanca_*.mp4 são o
     antes e o depois de uma mudança do Claude (P449 1). Devolve {"recebidos", "recusados", "sem_quem_espere", "nao_deu"}
     (só contagens).
     """
@@ -667,7 +700,7 @@ def receber(texto_cifrado, agora=None):
     os.makedirs(PASTA_DOS_EDITADOS, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=PASTA_DOS_EDITADOS) as temporaria, \
             zipfile.ZipFile(io.BytesIO(dados)) as arquivo_zip:
-        avisos = _avisos_do_pacote(arquivo_zip)
+        avisos, opcoes = _avisos_do_pacote(arquivo_zip), _opcoes_do_pacote(arquivo_zip)
         com_o_video = {os.path.basename(item.filename)[:-4] for item in arquivo_zip.infolist()
                        if not item.is_dir() and item.filename.endswith(".mp4")}
         for ident, texto in avisos.items():
@@ -707,6 +740,8 @@ def receber(texto_cifrado, agora=None):
                 continue
             if ident in avisos:
                 _anotar_o_aviso(ident, "aviso_do_claude", avisos[ident])
+            # Sempre: o editado de novo, sem a escolha, volta a ter a chamada do robô.
+            _anotar_o_aviso(ident, "opcoes", opcoes.get(ident, {}))
             os.replace(provisorio, _editado(ident))
             contagem["recebidos"] += 1
             registro_processos.registrar(REGISTRO, PROCESSO_DA_VOLTA, VEIO_EDITADO, tipo, ok=True, agora=agora)
@@ -856,8 +891,9 @@ def abrir(texto_cifrado, valor_chave, destino):
 
 def cifrar_editados(pasta, valor_chave):
     """
-    Os <nome>.mp4 da pasta (os editados pelo Claude) e o avisos.json dela ({nome: porquê}: o que não deu para fazer, com
-    ou sem o editado, P430 1) num zip cifrado com a chave. Devolve (texto, nomes dos editados, nomes dos avisos).
+    Os <nome>.mp4 da pasta (os editados pelo Claude), o avisos.json dela ({nome: porquê}: o que não deu para fazer, com
+    ou sem o editado, P430 1) e o opcoes.json (sem_a_chamada) num zip cifrado com a chave. Devolve (texto, nomes dos
+    editados, nomes dos avisos).
     """
     nomes = sorted(arquivo[:-4] for arquivo in os.listdir(pasta)
                    if arquivo.endswith(".mp4") and NOME_DO_VIDEO.fullmatch(arquivo[:-4]))
@@ -867,12 +903,18 @@ def cifrar_editados(pasta, valor_chave):
             lidos = json.load(arquivo)
         avisos = {str(nome): str(texto) for nome, texto in (lidos if isinstance(lidos, dict) else {}).items()
                   if NOME_DO_VIDEO.fullmatch(str(nome)) and str(texto).strip()}
+    opcoes = {}
+    if os.path.isfile(os.path.join(pasta, ARQUIVO_DAS_OPCOES)):
+        with open(os.path.join(pasta, ARQUIVO_DAS_OPCOES), encoding="utf-8") as arquivo:
+            opcoes = _opcoes_certas(json.load(arquivo))
     memoria = io.BytesIO()
     with zipfile.ZipFile(memoria, "w", zipfile.ZIP_STORED) as arquivo_zip:
         for nome in nomes:
             arquivo_zip.write(os.path.join(pasta, f"{nome}.mp4"), f"{nome}.mp4")
         if avisos:
             arquivo_zip.writestr(ARQUIVO_DOS_AVISOS, json.dumps(avisos, ensure_ascii=False))
+        if opcoes:
+            arquivo_zip.writestr(ARQUIVO_DAS_OPCOES, json.dumps(opcoes))
     return (Fernet(valor_chave.strip().encode("ascii")).encrypt(memoria.getvalue()).decode("ascii"), nomes,
             sorted(avisos))
 

@@ -6009,6 +6009,13 @@ def test_o_corpo_editado_pelo_claude_leva_so_a_capa_a_seta_a_miniatura_e_a_chama
                                                     anotado["refazer"], legenda=True)
     assert motivo == "" and como.endswith(edicao_video.COM_A_EDICAO_DO_CLAUDE)
     assert pedidos == [("corpo.mp4", None, None, "Toque no produto", None, [], True)]
+    # Com a chamada já na voz, o Claude pede o vídeo sem a do robô, e o Editar ✏️ também a deixa de fora (23/12/2026).
+    pedidos.clear()
+    sem = {}
+    edicao_video.editar_para_postar("bruto.mp4", b"foto", str(tmp_path / "r4.mp4"), "Climatizador", anotar=sem,
+                                    corpo_da_skill="corpo.mp4", sem_a_chamada=True)
+    edicao_video.refazer_para_postar("corpo.mp4", b"foto", str(tmp_path / "r5.mp4"), sem["refazer"])
+    assert [pedido[:4] for pedido in pedidos] == [("corpo.mp4", None, None, "")] * 2
     # Sem o corpo, o de sempre: a frase do começo e a legenda da fala, no bruto.
     pedidos.clear()
     edicao_video.editar_para_postar("bruto.mp4", b"foto", str(tmp_path / "r3.mp4"), "Climatizador",

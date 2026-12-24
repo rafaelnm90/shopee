@@ -454,12 +454,23 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     **Regra:** a folha da prova dos moldes desenha em vermelho o que o robô põe por cima (a miniatura, a seta e a
     chamada), e nenhum texto nosso cruza um desses retângulos.
 
-59. **A piada em cima da fala, na Zoeira com voz, em 9 min e meio.** Na air fryer de visor (23/12, às 21h49), a fala dela
-    ficou inteira em letra de meme, palavra por palavra, e a piada entrou à parte, menor e embaixo do produto, no trecho em que
-    a mão aponta o visor vazio ("Cadê a batata?"). A prova mostrou dois erros, acertados antes do render: o emoji dos olhos caiu
-    em cima da 1ª palavra da linha, e a última palavra de uma frase ("sua") tinha menos de 0,1 s na tela. **Regra:** o emoji vai
-    do lado da linha mais curta do bloco, com a folga medida na prova; e o bloco só sai 0,2 s ou mais depois da última palavra
-    dele, mesmo que a frase seguinte já tenha começado. Com o vigia e o molde, o vídeo do horário sai dentro dos 10 min.
+59. **A air fryer saiu com um texto em cima do outro, e eu tinha aprovado (23/12, 21h49).** A frase do começo e a legenda
+    da fala entravam juntas no meio da tela, por cima do visor; a piada ("Cadê a batata?") entrava embaixo da fala; e a chamada
+    vermelha do robô dizia "garante já a sua" no mesmo segundo em que a voz dizia "garanta a sua". O Rafael viu na hora:
+    "Ficou legenda sobrelocada em cima de outra legenda". **Regra:** um texto nosso de cada vez. A frase do começo vai sozinha,
+    com a música, no alto, ao lado da miniatura, e a voz começa depois dela (o vídeo segura o 1º quadro uns 2 s, com a câmera
+    chegando); no vídeo com voz, a graça é um emoji, um som ou o zoom, nunca um segundo texto; a legenda da fala vai numa linha
+    só, a palavra forte em outra cor, com uns 40 px (em 1920) entre ela e a plaquinha da seta; o emoji, do lado da linha, com a
+    folga medida; o bloco sai 0,2 s ou mais depois da última palavra dele, sem passar por cima do seguinte; e a chamada do robô
+    fica de fora quando a voz já a faz (o `opcoes.json` com `sem_a_chamada`).
+60. **Só vale o vídeo como o Rafael o recebe.** Naquele dia, olhei o meu corpo numa folha pequena, com 2 quadros por segundo,
+    antes de o robô pôr a capa, a seta e a chamada, e depois vi o final em 5 quadros e o dei como certo. **Regra:** com o corpo
+    pronto, o `.claude/scripts/como_ele_ve.py` monta o vídeo final (o `por_cima` do `dados.json`), e eu assisto a todas as
+    folhas, 6 quadros por segundo, procurando o defeito, e não a confirmação: dois textos juntos; letra encostando em outra, na
+    miniatura, na seta ou na borda; acento comido; texto por cima do detalhe do produto; palavra rápida demais; chamada
+    repetida; peça do robô que ele desligou no painel; e o fim torto (a fonte que já começa a mudar de cena: cortar antes e
+    segurar o último quadro bom). A fala do vídeo pronto é transcrita de novo e conferida com os tempos da legenda. Os moldes
+    recusam sozinhos os textos que se encostam (`nucleo.validar`), e o que mudou no último minuto é visto de novo inteiro.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

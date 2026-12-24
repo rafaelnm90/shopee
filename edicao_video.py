@@ -4785,7 +4785,7 @@ def _largar_o_corpo(arquivo):
 
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
-                       corpo_da_skill=None, estilo="", tem_musica=False):
+                       corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -4830,8 +4830,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     medição); a vez da fórmula que não sai volta. Com o corpo_da_skill (o vídeo de IA editado pelo Claude com a skill
     de edição do curso, P420 1 e P421 1: edicao_claude), a IA vê o vídeo como veio (video), e a edição vai no corpo,
     que já tem a legenda e os textos da skill: por cima dele vão só a capa, a seta, a miniatura e a chamada do fim,
-    sem a legenda da fala, a frase do começo e a música de fundo; o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️
-    refaz do mesmo jeito ("da_skill" no que ele guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo. Com um estilo
+    sem a legenda da fala, a frase do começo e a música de fundo (e, com sem_a_chamada, sem a chamada: a voz já a faz, e
+    o Claude pediu); o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️ refaz do mesmo jeito ("da_skill" no que ele
+    guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo. Com um estilo
     (estilos_da_edicao: a Zoeira ou o Dinâmico), o servidor faz o corpo nele, com a legenda, a música e os sons, e por
     cima vão as mesmas peças; o vídeo que não serve para o estilo vai com a edição de sempre. Nela, com um estilo pedido
     (também o Normal), o vídeo sem música nenhuma ganha a nossa, baixinha (P447 1), e anotar recebe em "estilo" o que
@@ -4855,6 +4856,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                             **({"formula": formula} if formula is not None else {})) if produto else {}
     if textos and tem_musica:
         textos["tem_musica"] = textos["musica_certa"] = True
+    if corpo_da_skill and sem_a_chamada and textos:
+        textos["chamada"] = ""
     vez_da_frase = textos.get("abertura", "")
     # A música de fundo no vídeo sem som (P55) e no de som baixo demais em que ninguém fala (P237 1): a fala que a IA
     # ouviu evita perguntar ao reconhecimento de voz.
