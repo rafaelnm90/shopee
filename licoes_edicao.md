@@ -523,7 +523,9 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
 64. **Texto certo na hora certa ainda pode ser fraco (24/12, 16h30).** Nas amostras do robô, a IA que escreve olhando a imagem do
     momento acertou a cor e a hora, mas escreveu "Lave com ele", "Segurar firme" e "Hidrate a mecha". **Regra**, para os textos do
     robô e para os meus: a linha é uma frase que se diz em voz alta ("O notebook entra e sobra espaço"), e as linhas, em
-    sequência, contam uma historinha; o momento em que não há nada para dizer fica sem texto.
+    sequência, contam uma historinha; o momento em que não há nada para dizer fica sem texto. Pedir à IA duas historinhas
+    inteiras e ficar com a melhor deu textos bem melhores do que pedir três opções de cada linha: soltas, elas não se continuam
+    ("Tem ciclo até para o tênis", "O cesto de inox é gigante", "Minha manta cinza cabe inteira").
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

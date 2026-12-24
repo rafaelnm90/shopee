@@ -17,9 +17,10 @@ PROMETE_SAUDE = "promete saúde ou bem-estar"
 PROMETE_NO_CORPO = "promete resultado no corpo"
 PROMETE_DEMAIS = "promete o que o vídeo não mostra"
 
-_CORPO = r"(?:o|os|a|as|seu|sua|seus|suas) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna|mente|pele)"
+_CORPO = (r"(?:o|os|a|as|(?:a |o )?(?:seu|sua|meu|minha)s?) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna"
+          r"|mente|pele)")
 _PELOS = r"(?:cabelos?|fios?|barba|unhas?|c[íi]lios|sobrancelhas?)"
-_FORMAS = r"(?:(?:o|os|a|as|seu|sua|meu|minha) )?(?:corpo|busto|bumbum|cintura|barriga|seios?|silhueta|quadril|gl[úu]teos?)"
+_FORMAS = r"(?:(?:o|os|a|as|no|na|ao|seu|sua|meu|minha) )?(?:corpo|busto|bumbum|cintura|barriga|seios?|silhueta|quadril|gl[úu]teos?)"
 _PROMESSAS = (
     (PROMETE_SAUDE, re.compile(
         r"\balivi\w*|\bcura(?:r|m)?\b|\bemagre\w*|\bdor(?:es)?\b(?! de cabe[çc]a)|\bbem[- ]estar\b|\bcircula[çc][ãa]o\b(?! d[eo] ar)"
@@ -42,9 +43,10 @@ _PROMESSAS = (
         r"\bgarant(?!a [oa]s? s|a j[áa]|ir [oa]s? s)\w*|\bdurar[áa]?\b"
         r"|\bduram? (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
         r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
-        r"|\baguentam? (?:o tranco|tudo|qualquer|pancadas?|anos)\b"
+        r"|\baguentam? (?:o tranco|tudo|qualquer|pancadas?|anos|at[ée] (?!\d))"
         r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|deforma|machuca"
-        r"|mancha|encolhe|aperta)r?\b|\bn[ãa]o (?:vai )?marca[mr]? " + _CORPO + r"\b"
+        r"|mancha|encolhe|aperta)[mr]?\b|\b(?:n[ãa]o (?:vai )?|nem |nunca (?:mais )?|nada |nenhum\w* (?:\w+ )?)marc(?:a|am|ar|ou) "
+        + _CORPO + r"\b|\b(?:sem|nem|nunca|nada|nenhum\w*) (?:\w+ ){0,2}(?:machuc|apert)(?:a|am|ar|ou)\b(?! (?:\w+ )?bot)"
         r"|\bsem (?:\w+ ){0,4}(?:quebrar|rasgar|estragar|enferrujar|desbotar|deformar|machucar)\b(?! a cabe[çc]a)"
         r"|\b(?:sem|n[ãa]o|nem|evit\w+|nada de|chega de|adeus) (?:\w+ ){0,6}escorreg\w*"
         r"|\b(?:sem|evit\w+|nada de|chega de|adeus) (?:\w+ ){0,4}(?:quedas?|tombos?|acidentes?|cair)\b"

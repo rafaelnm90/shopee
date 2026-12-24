@@ -230,7 +230,8 @@ def porque_nao_serve(video, textos, duracao):
 
 # --- As marcas da IA ---
 
-LIMITE_DO_TEXTO_CURTO = 34
+LIMITE_DO_TEXTO_CURTO = 34              # o que o pedido diz à IA; a que passa um pouco ainda cabe em 3 linhas, com tempo de ler
+MAXIMO_DO_TEXTO_CURTO, TEMPO_DO_COMPRIDO = 42, 2.2          # letras; s na tela para o que passa do LIMITE_DO_TEXTO_CURTO
 _REGRAS_DA_ZOEIRA = (
     "O tom é o dos memes brasileiros de internet: engraçado e leve, de quem se reconhece na situação. Conte uma "
     "historinha: o perrengue do dia a dia, o produto chegando e o arremate engraçado. ")
@@ -368,6 +369,14 @@ PRECO_OU_COMPRA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\boferta
 SEM_PROVA = re.compile(r"\bbrindes?\b|\boficia(?:l|is)\b|\borigina(?:l|is)\b|\baut[êe]ntic\w+|\bleg[íi]tim\w+", re.IGNORECASE)
 
 
+def _comprido(texto, tempo=TEMPO_DO_COMPRIDO):
+    """
+    O texto curto não cabe na tela, ou não dá para ler em tempo segundos? Ele sai inteiro: cortado, na amostra das 17h02 de
+    24/12/2026, virou "Pus tanta alça que pareço" e "O verso esconde todos os meus".
+    """
+    return len(texto) > (MAXIMO_DO_TEXTO_CURTO if tempo >= TEMPO_DO_COMPRIDO else LIMITE_DO_TEXTO_CURTO)
+
+
 def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS, nome=""):
     """
     [{"inicio", "texto", "forte", "emoji"}] do vídeo sem fala, só os certos: em português, sem preço, promessa (nome é o do
@@ -380,8 +389,8 @@ def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS, nome=""):
         if not isinstance(item, dict):
             continue
         inicio = _numero(item.get("inicio"), 0, max(0.0, duracao - 1.2))
-        texto = edicao_video._so_letras(str(item.get("texto") or ""), LIMITE_DO_TEXTO_CURTO)
-        if inicio is None or not texto or PRECO_OU_COMPRA.search(texto) or SEM_PROVA.search(texto) \
+        texto = edicao_video._so_letras(str(item.get("texto") or ""), 200)
+        if inicio is None or not texto or _comprido(texto) or PRECO_OU_COMPRA.search(texto) or SEM_PROVA.search(texto) \
                 or edicao_video.letras_fora_do_portugues(texto) \
                 or edicao_video.tem_marca(texto, do_produto) or edicao_video.fala_de_promocao(texto) \
                 or promessas.promessa(texto, nome) \
@@ -633,16 +642,18 @@ PROMPT_DOS_MOMENTOS = (
     "Cada linha diz {o_que_diz}. Ela continua a de antes: a 1ª abre a história, as do meio contam o que a pessoa foi descobrindo, e a "
     "última é o arremate, sem mandar comprar. Leia a versão inteira em voz alta: tem de soar como uma pessoa contando, e não como a "
     "etiqueta do produto. É uma frase com verbo e com os artigos, de 3 a 7 palavras (até {limite} letras), em português certo e sem "
-    "emoji. Só vale o que está em \"na_imagem\" do mesmo número: nem a cor, nem a parte, nem a ação de outro. Nunca uma ordem "
-    "(\"Lave com ele\", \"Abra para ver\"), um verbo solto (\"Segurar firme\"), a descrição da imagem ou do que a mão faz, que a "
-    "pessoa já está vendo (\"A sola mostra detalhes\", \"Segurei a alça\"), a etiqueta que serve para todo produto igual (\"A tampa "
-    "abre fácil\", \"As alças são macias\", \"O kit completo resolve\") nem o elogio (\"Super macio\", \"A qualidade surpreende\"). "
-    "Sem nada de novo para contar num momento, \"texto\": \"\": a imagem sozinha vale mais que uma linha que serve para tudo.\n"
+    "emoji. Só vale o que está em \"na_imagem\" do mesmo número: nem a cor, nem a parte, nem a ação de outro, nem dizer que cabe "
+    "ou que serve o que não aparece ali (o notebook que ninguém pôs na mochila). Nunca uma ordem (\"Lave com ele\", \"Abra para "
+    "ver\"), um verbo solto (\"Segurar firme\"), a descrição da imagem ou do que a mão faz, que a pessoa já está vendo (\"A sola "
+    "mostra detalhes\", \"Segurei a alça\"), a etiqueta que serve para todo produto igual (\"A tampa abre fácil\", \"As alças são "
+    "macias\", \"O kit completo resolve\") nem o elogio (\"Super macio\", \"A qualidade surpreende\"). Sem nada de novo para contar "
+    "num momento, \"texto\": \"\": a imagem sozinha vale mais que uma linha que serve para tudo.\n"
     "\"verbo\" é a palavra da linha que é o verbo; \"forte\", a que fica maior; \"emoji\", um destes nomes, só quando mostra a "
     "própria coisa que a linha diz, ou \"\": {emojis}.")
 SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
     "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido", "verbo solto")
 DE_OUTRA_COR, REPETE_A_IDEIA, E_ETIQUETA = "de outra cor", "repete", "etiqueta"
+COMPRIDO, SEM_O_FIM = "comprido demais", "sem o fim"
 OUTRA_VERSAO, SERVIA = "outra versão", "servia"
 SEM_A_RESPOSTA, SEM_OS_QUADROS = "sem a resposta da IA", "sem os quadros"
 
@@ -679,6 +690,8 @@ def _porque_o_texto_sai(texto, verbo, na_imagem, estilo, ditos):
     """O porquê fixo de o texto de um momento não ir para a tela, além dos do _textos_curtos; "" quando ele serve."""
     import edicao_video
     palavras, verbos = edicao_video._sem_acento(texto), edicao_video._sem_acento(verbo)
+    if palavras[-1] in edicao_video.PALAVRAS_DE_LIGACAO or palavras[-1] in ("meu", "meus", "minha", "minhas", "todo", "todos", "ate"):
+        return SEM_O_FIM
     if any(len(_ideias(exemplo) & _ideias(texto)) >= 3 for historinha in EXEMPLO_DOS_MOMENTOS[estilo] for _vista, exemplo in historinha):
         return E_O_EXEMPLO
     if palavras[0] in verbos and re.search(r"[aeio]r$", palavras[0]):
@@ -712,7 +725,9 @@ def _linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_prod
     for numero, (inicio, fim) in enumerate(momentos, 1):
         linha = linhas.get(str(numero)) or {}
         texto, porque, serve = str(linha.get("texto") or "").strip(), SEM_O_QUE_DIZER, []
-        if texto:
+        if _comprido(texto, fim - inicio):
+            porque = COMPRIDO
+        elif texto:
             serve = _textos_curtos([{"inicio": inicio, "fim": fim, "texto": texto, "forte": linha.get("forte"),
                                      "emoji": linha.get("emoji")}], duracao, do_produto, emojis, nome)
             porque = _porque_o_texto_sai(serve[0]["texto"], str(linha.get("verbo") or ""), vistas.get(str(numero), ""), estilo,
@@ -783,7 +798,7 @@ def _revisados(curtos):
     """
     import edicao_video
     antes = [texto["texto"].split() for texto in curtos]
-    edicao_video.revisar_lugares([(texto, "texto", LIMITE_DO_TEXTO_CURTO) for texto in curtos])
+    edicao_video.revisar_lugares([(texto, "texto", MAXIMO_DO_TEXTO_CURTO) for texto in curtos])
     for texto, palavras in zip(curtos, antes):
         depois = texto["texto"].split()
         if depois != palavras and len(depois) == len(palavras):

@@ -168,7 +168,7 @@ def test_o_dinamico_abre_com_a_frase_do_comeco_e_nao_diz_o_que_serve_para_qualqu
     assert [(t["texto"], t["forte"]) for t in marcas["textos"]] == [
         (frase, "chinelo"), ("Flexível e macio", "Flexível"), ("Dobra inteiro e volta", "")]
     assert f'O 1º texto é esta frase, e os outros seguem dela: "{frase}"' in pedidos[0]
-    assert "Estilo que marca" in pedidos[0] and revisar == [ee.LIMITE_DO_TEXTO_CURTO] * 3
+    assert "Estilo que marca" in pedidos[0] and revisar == [ee.MAXIMO_DO_TEXTO_CURTO] * 3
     # A frase que não cabe no texto grande fica de fora, e a Zoeira conta a história dela.
     comprida = "Achei na Shopee o chinelo que dobra inteiro"
     assert len(comprida) > ee.LIMITE_DO_TEXTO_CURTO
@@ -1021,6 +1021,29 @@ def test_a_etiqueta_so_volta_quando_quase_nada_sobra(conferencia, monkeypatch):
     assert [t["texto"] for t in textos] == ["A tampa abre fácil", "Esse já mora na minha bolsa"]
     assert conferencia.anotados[-1][2] == "2 texto(s) em 4 momento(s), da versão 1 de 1; 2 etiqueta, 1 etiqueta de volta"
     assert len(ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Pote", 12.0)) == 4
+
+
+def test_a_linha_comprida_ou_sem_o_fim_nao_vai_pela_metade(conferencia, monkeypatch):
+    # A amostra das 17h02 de 24/12/2026: a que passava das 34 letras era cortada, e saiu "Pus tanta alça que pareço".
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0, 9.0, 10.5])
+    conferencia.resposta = _resposta([
+        _momento(1, "a alça", "Pus tanta alça que pareço um cabide de loja antiga", "Pus"),
+        _momento(2, "o fundo", "Parece que fiz compras para o ano inteiro", "Parece"),
+        _momento(3, "o verso", "O verso esconde todos os meus", "esconde"), _momento(4, "a tampa", "Essa até o vizinho veio ver", "veio"),
+        _momento(5, "o pote", "Esse já mora no armário da minha mãe", "mora")])
+    diario = []
+    textos = ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Pote", 13.0, diario=diario)
+    assert [t["texto"] for t in textos] == ["Parece que fiz compras para o ano inteiro", "Essa até o vizinho veio ver",
+                                            "Esse já mora no armário da minha mãe"]
+    assert [linha[-1] for linha in diario] == [ee.COMPRIDO, "", ee.SEM_O_FIM, "", ""]
+    # Na cena curta não dá tempo de ler a que passa do que o pedido diz.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 5.0, 8.0, 10.5])
+    assert len(ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Pote", 13.0)) == 2
+    # A comprida que ainda serve cabe em 3 linhas, com a letra grande.
+    for estilo in (ee.ZOEIRA, ee.DINAMICO):
+        for letra in ee.LETRAS[estilo]:
+            linhas = _na_tela(estilo, letra, "Parece que fiz compras para o ano inteiro", {3})
+            assert len(linhas) <= 3 and min(tam for _y, tam, _t in linhas) >= 52, (estilo, linhas)
 
 
 @pytest.mark.parametrize("texto, etiqueta", [
