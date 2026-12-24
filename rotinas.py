@@ -62,6 +62,12 @@ HORA_DO_AVISO_DA_VESPERA = 19
 JANELA_DO_AVISO_ATRASADO_H = 2
 TEXTO_DA_VESPERA = "Amanhã é {data} na Shopee 🎟️ Os cupons saem hoje à noite: pegue os seus aqui"
 TEXTO_DO_DIA_DUPLO = "Começou o {data} na Shopee 🎟️ Pegue os seus cupons aqui"
+# Três dias antes, ao meio-dia, o lembrete do carrinho: a pessoa monta a compra com calma, e o clique dela vale por 7 dias,
+# até a data (aula 326 do curso 25). Só o que é certo, sem número que a Shopee não disse. Decisão do Claude pela P449 1
+# (24/12/2026): DECISOES.md, Canal principal.
+DIAS_DO_LEMBRETE, HORA_DO_LEMBRETE = 3, 12
+TEXTO_DO_LEMBRETE = ("Faltam 3 dias para o {data} na Shopee 🛒 Já vá pondo no carrinho o que você quer: os cupons da data saem "
+                     "na noite de {vespera}. Os de hoje estão aqui")
 ETIQUETA_DA_DATA_DUPLA = "datadupla"
 # Na véspera, o Rafael também recebe no privado um texto pronto para colar no status do WhatsApp dele e nos grupos em que
 # já está (bot_mestre.texto_da_vespera_para_o_whatsapp): só o cupom, como uma indicação, com a etiqueta própria, que
