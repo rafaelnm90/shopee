@@ -493,11 +493,11 @@ def _momentos_na_tela(curtos, duracao):
     return momentos
 
 
-def ver_as_imagens(video, momentos, duracao, pedido):
+def ver_as_imagens(video, momentos, duracao, pedido, cru=None):
     """
     O que a IA responde de cada momento do vídeo ([(início, fim)], em segundos), vendo os QUADROS_DE_CADA_TEXTO dele numa imagem
     com o número (1 em diante): {"1": resposta}. {} sem a resposta dela e None sem os quadros. Também a narração
-    (narracao_shopee_video._com_a_imagem).
+    (narracao_shopee_video._com_a_imagem). cru: a lista que recebe o texto da resposta como veio, para as amostras.
     """
     import edicao_video
     cada = len(QUADROS_DE_CADA_TEXTO)
@@ -506,7 +506,10 @@ def ver_as_imagens(video, momentos, duracao, pedido):
     if not quadros:
         return None
     imagens = [(_imagem_do_texto(quadros[i * cada:(i + 1) * cada], i + 1), "image/jpeg") for i in range(len(momentos))]
-    respostas = (edicao_video._json_das_fotos(pedido, imagens) or {}).get("textos")
+    resposta = edicao_video._resposta_das_fotos(pedido, imagens)
+    if cru is not None:
+        cru.append(resposta)
+    respostas = (edicao_video._json_do_texto(resposta) or {}).get("textos")
     return {str(r["numero"]): r for r in respostas if isinstance(r, dict) and str(r.get("numero")) in
             {str(i) for i in range(1, len(momentos) + 1)}} if isinstance(respostas, list) else {}
 
@@ -526,7 +529,7 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
                                PROMPT_DA_IMAGEM.format(nome=nome, textos=lista, limite=LIMITE_DO_TEXTO_CURTO))
     if not respostas:
         registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, SEM_A_CONFERENCIA,
-                                     "sem os quadros" if respostas is None else "sem a resposta da IA", ok=None)
+                                     SEM_OS_QUADROS if respostas is None else SEM_A_RESPOSTA, ok=None)
         return curtos
     certos, trocados, tirados = [], 0, 0
     for numero, texto in enumerate(olhados, 1):
@@ -575,33 +578,40 @@ _TOM_DOS_MOMENTOS = {
     ZOEIRA: _REGRAS_DA_ZOEIRA,
     DINAMICO: "O tom é o de uma amiga que comprou e está mostrando, com energia, como quem manda um áudio. "}
 _O_QUE_O_TEXTO_DIZ = {
-    ZOEIRA: "a graça de quem se reconhece na situação que essa imagem lembra, sem descrevê-la",
-    DINAMICO: (
-        "o que a pessoa ganha com o que aparece ali, com verbo e com os artigos, como se fala. Quando a mão faz algo, o que isso "
-        "resolve (\"Fecha com uma mão só\"); num detalhe, para que ele serve (\"O bolso guarda a chave\"); quando só muda a cor ou o "
-        "modelo, com o que combina ou de quem é a cara (\"A verde é a cara da praia\"). São exemplos de outros produtos: não copie "
-        "nenhum. Nunca descreva a imagem, que a pessoa já está vendo (\"A sola mostra detalhes\", \"Azul vivo muito lindo\"), nem "
-        "elogie com o que cabe em qualquer produto (\"Estilo que marca\")")}
-EXEMPLOS_DOS_MOMENTOS = ("Fecha com uma mão só", "O bolso guarda a chave", "A verde é a cara da praia")
+    ZOEIRA: "a graça de quem se reconhece na situação que essa imagem lembra",
+    DINAMICO: "o que muda no dia a dia de quem compra, pelo que aparece ali: a mão que faz algo mostra o que isso resolve; um detalhe, "
+              "para que ele serve; outra cor ou outro modelo, com o que combina ou de quem é a cara"}
+# Uma historinha inteira de outro produto ensina mais que a regra: sem ela, na amostra das 16h30 de 24/12/2026, saíram ordens
+# secas ("Lave com ele", "Hidrate a mecha") e infinitivos ("Segurar firme").
+EXEMPLO_DOS_MOMENTOS = {
+    ZOEIRA: (("um balde e um pano no chão", "Domingo, 8 da manhã, eu e o balde"), ("a mão gira o esfregão no balde", "Ele torce, eu só assisto"),
+             ("o esfregão embaixo do sofá", "Achei até a meia perdida"), ("o chão da sala limpo", "Minha mãe pediu o link")),
+    DINAMICO: (("a mochila fechada", "Eu saía com duas bolsas"), ("a mão abre o bolso da frente", "Agora a chave tem lugar certo"),
+               ("o notebook entra na mochila", "O notebook entra e sobra espaço"), ("a mochila verde", "A verde é a cara da praia"))}
 PROMPT_DOS_MOMENTOS = (
     "Você edita vídeos curtos de produto para o Brasil. As imagens são de um vídeo do produto \"{nome}\", na ordem em que passam. "
     "Cada uma tem um número em cima e mostra dois instantes do mesmo momento. Ninguém fala do produto no vídeo: ele vai no estilo "
     "{estilo}, com um texto curto na tela em cada momento, e os textos, um depois do outro, contam uma historinha. {tom}{frase}"
-    + _NUNCA + "\n\nResponda só com um JSON. Primeiro, \"historia\": em uma frase, quem compra isto, o que incomoda essa pessoa no "
-    "dia a dia e o que muda com o produto. Depois, \"textos\", com um item para cada número, na ordem:\n"
+    + _NUNCA + "\n\nUm exemplo do jeito, com outro produto (não copie nenhum texto dele): {exemplo}.\n\n"
+    "Responda só com um JSON. Primeiro, \"historia\": em uma frase, quem compra isto, o que incomoda essa pessoa no dia a dia e o que "
+    "muda com o produto. Depois, \"textos\", com um item para cada número, na ordem:\n"
     "- \"numero\": o da imagem;\n"
-    "- \"na_imagem\": o que se vê nela: a cor do produto, a parte dele que aparece (por cima, por baixo, de lado, por dentro) e o "
-    "que a mão ou a pessoa faz;\n"
-    "- \"texto\": a linha da historinha para esse momento, de 2 a 6 palavras (até {limite} letras), em português certo e sem emoji: "
-    "{o_que_diz}. Só vale o que está em \"na_imagem\" desse número: nem a cor, nem a parte, nem a ação de outro. Sem nada de novo "
-    "para dizer, \"\": a imagem sozinha vale mais que um texto que serve para qualquer produto;\n"
+    "- \"na_imagem\": o que se vê nela, sem aspas: a cor do produto, a parte dele que aparece (por cima, por baixo, de lado, por "
+    "dentro) e o que a mão ou a pessoa faz;\n"
+    "- \"texto\": a linha da historinha para esse momento: {o_que_diz}. É uma frase que se diz em voz alta, com verbo e com os "
+    "artigos, de 3 a 7 palavras (até {limite} letras), em português certo e sem emoji. Nunca uma ordem (\"Lave com ele\", \"Abra para "
+    "ver\"), nem um verbo solto (\"Segurar firme\", \"Guardar tudo\"), nem a descrição da imagem, que a pessoa já está vendo (\"A sola "
+    "mostra detalhes\"), nem o elogio que cabe em qualquer produto (\"Super macio\", \"Estilo que marca\"). Só vale o que está em "
+    "\"na_imagem\" desse número: nem a cor, nem a parte, nem a ação de outro. Sem nada de novo para dizer, \"\": a imagem sozinha vale "
+    "mais que um texto que serve para qualquer produto;\n"
     "- \"verbo\": a palavra do texto que é o verbo, ou \"\";\n"
     "- \"forte\": a palavra do texto que fica maior;\n"
     "- \"emoji\": um destes nomes, só quando mostra a própria coisa que o texto diz, ou \"\": {emojis}.\n"
     "O último texto é o arremate da historinha, sem mandar comprar.")
-SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO = (
-    "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido")
+SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
+    "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido", "verbo solto")
 DE_OUTRA_COR, REPETE_A_IDEIA = "de outra cor", "repete"
+SEM_A_RESPOSTA, SEM_OS_QUADROS = "sem a resposta da IA", "sem os quadros"
 
 
 def momentos_do_video(video, duracao, estilo, desde=0.0):
@@ -635,10 +645,12 @@ def _ideias(texto):
 def _porque_o_texto_sai(texto, verbo, na_imagem, estilo, ditos):
     """O porquê fixo de o texto de um momento não ir para a tela, além dos do _textos_curtos; "" quando ele serve."""
     import edicao_video
-    palavras = edicao_video._sem_acento(texto)
-    if any(palavras == edicao_video._sem_acento(exemplo) for exemplo in EXEMPLOS_DOS_MOMENTOS):
+    palavras, verbos = edicao_video._sem_acento(texto), edicao_video._sem_acento(verbo)
+    if any(len(_ideias(exemplo) & _ideias(texto)) >= 3 for _vista, exemplo in EXEMPLO_DOS_MOMENTOS[estilo]):
         return E_O_EXEMPLO
-    if SO_DESCREVEM & set(palavras) or estilo == DINAMICO and not set(edicao_video._sem_acento(verbo)) & set(palavras):
+    if palavras[0] in verbos and re.search(r"[aeio]r$", palavras[0]):
+        return VERBO_SOLTO
+    if SO_DESCREVEM & set(palavras) or estilo == DINAMICO and not set(verbos) & set(palavras):
         return DESCREVE
     if ELOGIO_VAZIO.search(texto):
         return E_ELOGIO
@@ -659,11 +671,15 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     momentos = momentos_do_video(video, duracao, estilo, DEPOIS_DA_CENA if na_cena else A_FRASE_ABRE if frase else 0.0)
     if not momentos:
         return None
+    cru = []
     depois_da_frase = f"Antes deles, a pessoa lê esta frase: \"{frase}\". Os textos seguem dela, sem repeti-la. " if frase else ""
     respostas = ver_as_imagens(video, momentos, duracao, PROMPT_DOS_MOMENTOS.format(
         nome=nome, estilo=NOMES[estilo], tom=_TOM_DOS_MOMENTOS[estilo], frase=depois_da_frase, limite=LIMITE_DO_TEXTO_CURTO,
-        o_que_diz=_O_QUE_O_TEXTO_DIZ[estilo], emojis=", ".join(emojis)))
+        o_que_diz=_O_QUE_O_TEXTO_DIZ[estilo], emojis=", ".join(emojis),
+        exemplo="; ".join(f"{vista}: \"{texto}\"" for vista, texto in EXEMPLO_DOS_MOMENTOS[estilo])), cru)
     if not respostas:
+        if diario is not None:
+            diario.append([0, 0.0, 0.0, " ".join(cru)[:1500], "", SEM_A_RESPOSTA if respostas is not None else SEM_OS_QUADROS])
         return None
     certos, porques = [], []
     for numero, (inicio, fim) in enumerate(momentos, 1):

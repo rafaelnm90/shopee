@@ -1410,15 +1410,28 @@ def _resposta_das_fotos(prompt, imagens):
 
 
 def _json_do_texto(texto):
-    """O JSON (dict) do texto da IA, ou None quando ele não traz um que sirva."""
+    """
+    O JSON (dict) do texto da IA, ou None quando ele não traz um que sirva. A vírgula a mais no fim de uma lista e a quebra de linha
+    dentro de um texto não o derrubam; de uma lista "textos" com um item quebrado, ficam os outros.
+    """
     import json
     import re
     achado = re.search(r"\{.*\}", texto or "", re.S)
+    if not achado:
+        return None
+    limpo = re.sub(r",(\s*[\]}])", r"\1", achado.group(0))
     try:
-        dados = json.loads(achado.group(0)) if achado else None
+        dados = json.loads(limpo, strict=False)
+        return dados if isinstance(dados, dict) else None
     except ValueError:
-        dados = None
-    return dados if isinstance(dados, dict) else None
+        pass
+    itens = []
+    for item in re.findall(r"\{[^{}]*\}", limpo[limpo.find('"textos"'):]) if '"textos"' in limpo else []:
+        try:
+            itens.append(json.loads(item, strict=False))
+        except ValueError:
+            continue
+    return {"textos": itens} if itens else None
 
 
 def _json_das_fotos(prompt, imagens):

@@ -5269,6 +5269,17 @@ def test_as_amostras_dos_textos_mostram_cada_opcao_e_o_porque(monkeypatch, tmp_p
     assert "Frase do começo: 2 de 3 com uma opção que serve; 3 opções" in log and "'serve para qualquer produto': 1" in log
 
 
+def test_a_resposta_da_ia_com_um_erro_de_escrita_ainda_se_le():
+    # Na amostra das 16h30 de 24/12/2026, 5 de 11 respostas com os textos dos momentos não abriram.
+    ler = edicao_video._json_do_texto
+    assert ler('```json\n{"a": 1, "lista": [1, 2,],}\n```') == {"a": 1, "lista": [1, 2]}
+    assert ler('{"texto": "duas\nlinhas"}') == {"texto": "duas\nlinhas"}
+    quebrada = '{"historia": "x", "textos": [{"numero": 1, "texto": "Cabe tudo"}, {"numero": 2, "texto": "a "caixa" azul"}]}'
+    assert ler(quebrada) == {"textos": [{"numero": 1, "texto": "Cabe tudo"}]}
+    for texto in ("", None, "não sei", "[1, 2]", '{"a": "b" "c"}'):
+        assert ler(texto) is None
+
+
 def test_a_frase_do_comeco_entra_no_lugar_do_nome_e_da_vantagem():
     # Escolha do Rafael (30/11, P343 2), do curso: o vídeo abre com 1 frase de curiosidade ou emoção escrita pela
     # IA, no lugar do nome e da vantagem; a parte do meio fica sem texto, e a chamada continua no fim, como antes.
