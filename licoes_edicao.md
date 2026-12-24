@@ -548,6 +548,24 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     0,25 s nos 5 primeiros segundos do vídeo pronto; a música que começa baixinha tem o começo trocado pelo trecho parecido de
     mais adiante, até a primeira batida (no meu molde, `capa.py musica`; no robô, `videos.emenda_da_musica`). E o fade de
     entrada com 0 segundo vira 1 s no ffmpeg: usar 0,002.
+68. **O livro com a legenda do criador no pé da tela (24/12, 20h, e o borrão que o Rafael viu às 20h39).** A abertura é a capa dura
+    do próprio livro, na cor dele, com a frase em dourado e uma moeda em relevo, que é o assunto: a capa vira, três folhas passam
+    e o vídeo aparece atrás delas; no fim, as folhas voltam, a capa fecha, e a chamada fica nela (`livro`, no `elegante.py`). O
+    erro: a legenda do criador, no pé da tela, fica embaixo do cartão do produto do app, e eu a apaguei para pôr a nossa ao lado
+    da seta, refazendo o pedaço do livro que ela cobria. Parado, ficou perfeito; com o livro mexendo rápido, virou um borrão
+    escuro. Eu vi umas manchas nas folhas e deixei passar, porque "o cartão do app cobre". Ele viu no Telegram e parou o vídeo
+    bem ali. **Regras**:
+    - nunca apagar nada da imagem do criador e refazer por cima. A legenda dele no pé da tela some embaixo de uma peça do próprio
+      vídeo, inteira e parada: um rodapé no material da abertura (no livro, o couro da capa com o fio dourado: `rodape`), do alto
+      da legenda dele até o pé;
+    - a mancha vista na folha é defeito, mesmo num lugar que o app cobre: o Rafael vê o vídeo inteiro no Telegram, antes de postar;
+    - a folha de 0,17 em 0,17 s não mostra o que dura três quadros: em todo trecho em que algo foi tirado ou refeito, ver quadro a
+      quadro as partes em que a imagem mexe rápido;
+    - quando a voz lê uma frase que está escrita no produto, um contorno dourado se desenha em volta dela e anda com a mão
+      (`contorno`), no lugar de um texto por cima repetindo a frase;
+    - quem fala rápido enche a legenda de blocos de menos de meio segundo, e o molde os recusa: juntar dois curtos num só ou
+      passar uma palavra para o bloco do lado, com a última palavra de cada um 0,22 s ou mais na tela;
+    - a palavra em que o reconhecimento de voz fica em dúvida está escrita na legenda do próprio criador: conferir nela.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
