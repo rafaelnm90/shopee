@@ -526,6 +526,18 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     sequência, contam uma historinha; o momento em que não há nada para dizer fica sem texto. Pedir à IA duas historinhas
     inteiras e ficar com a melhor deu textos bem melhores do que pedir três opções de cada linha: soltas, elas não se continuam
     ("Tem ciclo até para o tênis", "O cesto de inox é gigante", "Minha manta cinza cabe inteira").
+65. **A mochila de "você leva tudo arrumado pra aula" (24/12, 17h55).** A abertura é uma parte do próprio produto: o tecido da
+    mochila com o zíper na cor dele; a frase fica em cima do tecido, o cursor corre no fim dela, a tela se abre no vídeo, e,
+    no último texto, o zíper fecha ("Fechou o zíper, partiu aula!"). O vídeo começa e termina com a mesma peça (`ziper`, no
+    `elegante.py`). **Regra**: o que abre e fecha no produto (o zíper da bolsa e do casaco, a tampa, a gaveta, a porta) abre e
+    fecha o vídeo. Do resto do vídeo, que só tem música:
+    - os textos dizem o que a mão está fazendo, no instante em que ela faz, na parede vazia do alto, à esquerda da
+      miniatura: "O estojo já vem junto", "Cada lápis no seu elástico", "Vira a folha e cabe mais";
+    - o que eu só vi nas folhas: o "fantasma" da mão em quatro trechos. A câmera lenta inventa os quadros do meio; no trecho
+      em velocidade normal, o tempo do corpo e o do bruto têm de cair, os dois, em múltiplos de 1/30 s, e nenhum é inventado;
+    - o traço dourado preso à imagem acaba no corte: um quadro a mais, e ele fica solto na cena seguinte;
+    - uns 7% de cada lado da tela somem em alguns celulares: texto só entre x 75 e x 1005 (de 1080);
+    - o texto do fim não encosta na miniatura, que volta para o canto dela nessa hora.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
