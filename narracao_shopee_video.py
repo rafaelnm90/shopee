@@ -146,7 +146,7 @@ Comece a "cena" no jeito em que a do exemplo começa, com a cena deste produto, 
 Regras das frases:
 - Só o que o vídeo e o nome do produto mostram: nada de medida, material, resultado ou garantia que não apareça.
 - Nada de saúde nem de bem-estar (aliviar, massagear, relaxar o corpo, melhorar a postura ou o sono), nem que o produto
-dura, não estraga ou não machuca: o vídeo não prova.
+dura, é seguro, não escorrega, não estraga ou não machuca, mesmo que o nome dele diga: o vídeo não prova.
 - Sem preço, desconto, frete, cupom ou promoção.
 - Sem marca, nome de loja, personagem, time ou pessoa famosa, e sem falar do símbolo ou do logotipo que aparece nele: use o
 nome genérico do produto.

@@ -25,9 +25,10 @@ _PROMESSAS = (
         r"|\bdura (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
         r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
         r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|deforma|machuca)r?\b"
-        r"|\bsem (?:medo de |risco de )?(?:quebrar|rasgar|estragar|enferrujar|desbotar|deformar|machucar|escorregar)\b"
-        r"|\bn[ãa]o (?:\w+ ){0,4}escorreg\w*"
-        r"|\bevit\w+ (?:\w+ ){0,3}(?:escorreg|queda|acidente|tombo)\w*|\b(?:com|mais|total) seguran[çc]a\b"
+        r"|\bsem (?:\w+ ){0,4}(?:quebrar|rasgar|estragar|enferrujar|desbotar|deformar|machucar)\b(?! a cabe[çc]a)"
+        r"|\b(?:sem|n[ãa]o|nem|evit\w+|nada de|chega de|adeus) (?:\w+ ){0,6}escorreg\w*"
+        r"|\b(?:sem|evit\w+|nada de|chega de|adeus) (?:\w+ ){0,4}(?:quedas?|tombos?|acidentes?|cair)\b"
+        r"|\b(?:com|mais|total) seguran[çc]a\b|\b(?:e|mais|bem|super|muito|t[ãa]o) segur[oa]s?\b"
         r"|\b(?:mesmo|nem|at[ée] (?:em|n[oa]s?|com)) (?:\w+ ){0,6}(?:molhad|[úu]mid)\w*", re.I)),
 )
 # O que o produto faz, quando o nome dele diz: o "massageador de pescoço" pode dizer que massageia; que alivia a dor, não.
