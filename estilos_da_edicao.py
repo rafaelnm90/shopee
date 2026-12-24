@@ -248,8 +248,8 @@ _REGRAS_DO_DINAMICO = (
     "\"Tampa não vaza\"). ")
 _NUNCA = (
     "Nunca: preço, desconto, promoção, prazo, garantia, número que o vídeo não mostra, nome de marca, de linha ou de "
-    "coleção (nem o que está escrito na embalagem ou no vídeo), promessa de saúde, palavrão, e piada com o corpo, a "
-    "aparência, a idade, a profissão ou qualquer grupo de pessoas. ")
+    "coleção (nem o que está escrito na embalagem ou no vídeo), promessa de saúde (aliviar dor ou cansaço, massagear, "
+    "relaxar o corpo), palavrão, e piada com o corpo, a aparência, a idade, a profissão ou qualquer grupo de pessoas. ")
 
 
 def emojis_do_produto(nome):
@@ -697,10 +697,21 @@ def _meio(bloco):
     return edicao_video._ponto_de_corte([p["texto"] for p in bloco])
 
 
+def _do_criador(por_cima):
+    """[(início, fim, topo, base)], em px, do que o criador pôs por cima do vídeo na coluna dos nossos textos."""
+    esquerda, direita = MEIO - LARGURA_DOS_TEXTOS / 2, MEIO + LARGURA_DOS_TEXTOS / 2
+    return [(c[4], c[5], c[2] * 12.8, c[3] * 12.8) for c in por_cima or ()
+            if len(c) >= 6 and c[0] * 7.2 < direita and c[1] * 7.2 > esquerda]
+
+
+FOLGA_DO_CRIADOR = 12                   # px entre o nosso texto e o do criador
+
+
 def _centro_do_bloco(inicio, fim, altura, estilo, marcas):
     """
     O centro do bloco, sempre na faixa dos textos (TOPO a PE) e fora dos rostos. Na Zoeira, o texto fica no alto da
     faixa, com o emoji embaixo dele; no Dinâmico, no lugar de CENTROS mais longe do detalhe do produto naquele tempo.
+    Com o texto do criador ali naquele tempo (marcas["do_criador"]), o lugar é o que não encosta nele; None quando não há.
     """
     rostos = [(topo, base) for t0, t1, topo, base in marcas.get("rostos") or () if t0 < fim and t1 > inicio]
     no_alto, embaixo = TOPO + 6 + altura / 2, PE - altura / 2
@@ -712,9 +723,16 @@ def _centro_do_bloco(inicio, fim, altura, estilo, marcas):
         possiveis = [min(max(c, no_alto), embaixo) for c in CENTROS]
         longe = lambda centro: min(min((abs(centro - y) for y in ys), default=0), 160) - abs(centro - CENTROS[1]) * 0.3
 
-    def no_rosto(centro):
-        return sum(max(0, min(centro + altura / 2, base) - max(centro - altura / 2, topo)) for topo, base in rostos)
-    return round(min(possiveis, key=lambda centro: (no_rosto(centro), -longe(centro))))
+    def coberto(centro, faixas):
+        return sum(max(0, min(centro + altura / 2, base) - max(centro - altura / 2, topo)) for topo, base in faixas)
+    criador = [(topo - FOLGA_DO_CRIADOR, base + FOLGA_DO_CRIADOR) for t0, t1, topo, base in marcas.get("do_criador") or ()
+               if t0 < fim and t1 > inicio]
+    if criador:
+        # Também logo acima e logo abaixo do texto dele, dentro da faixa.
+        possiveis = list(possiveis) + [c for topo, base in criador for c in (topo - altura / 2, base + altura / 2)
+                                       if no_alto <= c <= embaixo]
+    melhor = min(possiveis, key=lambda centro: (round(coberto(centro, criador)), coberto(centro, rostos), -longe(centro)))
+    return None if coberto(melhor, criador) >= 1 else round(melhor)
 
 
 def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
@@ -735,6 +753,8 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
         linhas = _linhas_do_meme(bloco, letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, letra)
         alturas, altura = _alturas_das_linhas(linhas, letra, estilo)
         centro = _centro_do_bloco(inicio, fim, altura, estilo, marcas)
+        if centro is None:
+            continue                    # o texto do criador ocupa o lugar todo: o nosso não entra por cima dele
         # A legenda que pula de lugar a cada frase cansa: só muda quando a mudança é grande.
         if estilo == DINAMICO and centro_de_antes is not None and abs(centro - centro_de_antes) < 70 \
                 and TOPO + altura / 2 <= centro_de_antes <= PE - altura / 2:
@@ -1044,7 +1064,10 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     suspense = None
     if estilo == ZOEIRA and not fala_do_produto and marcas.get("suspense"):
         suspense = _lugar_do_suspense(marcas["suspense"], blocos, duracao)
+    marcas = dict(marcas, do_criador=_do_criador(textos.get("por_cima")))
     na_tela, lugares = textos_no_lugar(blocos, estilo, letra, marcas, duracao)
+    if not na_tela:
+        return None
     if suspense is not None:
         for texto, (inicio, _fim, _pe, _bloco) in zip(na_tela, lugares):
             if inicio < suspense < texto["fim"]:

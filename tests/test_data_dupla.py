@@ -87,6 +87,20 @@ def test_na_vespera_as_19h_os_tres_lugares_recebem_o_aviso_com_som(bm, envio, co
         ("enviado (vespera)", tipo, 1) for tipo in rotinas.LUGAR_DA_ISCA)
 
 
+def test_tres_dias_antes_sai_o_lembrete_do_carrinho(bm, envio, conversao, lugares):
+    # Pela aula 326 do curso 25 (24/12/2026): quem monta o carrinho antes compra na data, e o clique vale 7 dias.
+    momento = datetime(2026, 12, 29, 12, 0, tzinfo=bm.fuso_horario)
+    rodar(bm.avisos_da_data_dupla(momento))
+    assert len(envio) == 4 and all(sem_som is False for _c, _t, _topico, sem_som in envio)
+    texto = envio[0][1]
+    assert "Faltam 3 dias para o 1.1" in texto and "na noite de 31/12" in texto and texto.endswith(CONVERTIDO)
+    # Uma vez por lugar, e nada fora da hora nem nos outros dias.
+    for dia, hora in ((29, 12), (29, 13), (29, 15), (28, 12), (30, 12)):
+        rodar(bm.avisos_da_data_dupla(datetime(2026, 12, dia, hora, 30, tzinfo=bm.fuso_horario)))
+    assert len(envio) == 4
+    assert {l[2] for l in _linhas(bm)} == {"enviado (lembrete)"}
+
+
 def test_a_0h_da_data_o_post_sai_sem_notificacao(bm, envio, conversao, lugares):
     rodar(bm.avisos_da_data_dupla(_instante(bm, 12, 12, 0)))
     assert len(envio) == 4

@@ -3229,10 +3229,15 @@ PROCESSO_DA_DATA_DUPLA = "data dupla: aviso dos cupons"
 
 def aviso_da_data_dupla_devido(agora):
     """
-    (qual, data, texto, sem_som) do aviso da data dupla que cabe agora, ou None (P377 1): na véspera, da hora do aviso
-    até a janela do atrasado, o aviso da noite dos cupons; no dia, da 0h até a janela, o post sem notificação.
+    (qual, data, texto, sem_som) do aviso da data dupla que cabe agora, ou None (P377 1): três dias antes, o lembrete do
+    carrinho; na véspera, da hora do aviso até a janela do atrasado, o aviso da noite dos cupons; no dia, da 0h até a janela,
+    o post sem notificação.
     """
     janela = rotinas.JANELA_DO_AVISO_ATRASADO_H
+    a_seguinte = rotinas.data_dupla(agora.date() + timedelta(days=rotinas.DIAS_DO_LEMBRETE))
+    if a_seguinte and rotinas.HORA_DO_LEMBRETE <= agora.hour < rotinas.HORA_DO_LEMBRETE + janela:
+        vespera = agora.date() + timedelta(days=rotinas.DIAS_DO_LEMBRETE - 1)
+        return "lembrete", a_seguinte, rotinas.TEXTO_DO_LEMBRETE.format(data=a_seguinte, vespera=vespera.strftime("%d/%m")), False
     amanha = rotinas.data_dupla(agora.date() + timedelta(days=1))
     if amanha and rotinas.HORA_DO_AVISO_DA_VESPERA <= agora.hour < rotinas.HORA_DO_AVISO_DA_VESPERA + janela:
         return "vespera", amanha, rotinas.TEXTO_DA_VESPERA.format(data=amanha), False
@@ -3312,7 +3317,8 @@ async def avisos_da_data_dupla(agora=None):
     """
     Os avisos das datas duplas (P377 1; decisão do Rafael: DECISOES.md, Canal principal): na véspera de cada data
     dupla (1.1 a 12.12), às 19h, a isca de cupons de cada lugar (o Canal Afiliados, o Viral e o Grupo Público) sai
-    com o aviso da noite dos cupons; à 0h da data, um post sem notificação, com o mesmo link. O link é o da isca do
+    com o aviso da noite dos cupons; à 0h da data, um post sem notificação, com o mesmo link; e, três dias antes, ao
+    meio-dia, o lembrete do carrinho (rotinas.TEXTO_DO_LEMBRETE, 24/12/2026). O link é o da isca do
     lugar (Link dos Cupons 🔗), convertido com as etiquetas dela e a da data dupla; sem o link, sem a conversão ou
     com as rotinas do lugar pausadas, ali não sai. Cada aviso sai uma vez por lugar; o que o bot desligado perdeu
     ainda sai até a janela do atrasado.
@@ -19565,13 +19571,17 @@ async def main():
     scheduler.add_job(tirar_a_foto_que_faltou, 'date', run_date=datetime.now(fuso_horario) + timedelta(minutes=1),
                       id='metricas_que_faltaram', replace_existing=True, misfire_grace_time=None)
 
-    # Os avisos das datas duplas (P377 1): a véspera às 19h e o post sem som à 0h da data. Na janela do atrasado, a
-    # cada 30 min, sai o que ainda não saiu (a conversão ou o Telegram que falhou); ao ligar, o que o bot desligado
-    # perdeu. Cada aviso sai uma vez por lugar.
+    # Os avisos das datas duplas (P377 1): o lembrete três dias antes, a véspera às 19h e o post sem som à 0h da data. Na
+    # janela do atrasado, a cada 30 min, sai o que ainda não saiu (a conversão ou o Telegram que falhou); ao ligar, o que
+    # o bot desligado perdeu. Cada aviso sai uma vez por lugar.
     ultima_hora = rotinas.JANELA_DO_AVISO_ATRASADO_H - 1
     scheduler.add_job(avisos_da_data_dupla, 'cron', minute='0,30', timezone=FUSO_STR,
                       hour=f"{rotinas.HORA_DO_AVISO_DA_VESPERA}-{rotinas.HORA_DO_AVISO_DA_VESPERA + ultima_hora}",
                       id='data_dupla_vespera', replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA,
+                      coalesce=True)
+    scheduler.add_job(avisos_da_data_dupla, 'cron', minute='0,30', timezone=FUSO_STR,
+                      hour=f"{rotinas.HORA_DO_LEMBRETE}-{rotinas.HORA_DO_LEMBRETE + ultima_hora}",
+                      id='data_dupla_lembrete', replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA,
                       coalesce=True)
     scheduler.add_job(avisos_da_data_dupla, 'cron', hour=f"0-{ultima_hora}", minute='0,30', timezone=FUSO_STR,
                       id='data_dupla_dia', replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA,

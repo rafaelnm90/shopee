@@ -1,0 +1,214 @@
+"""
+O texto que o criador pôs por cima do próprio vídeo, achado no servidor pelo leitor (o tesseract, de graça, o mesmo das
+aulas), sem depender só da IA.
+
+A IA diz o que o criador pôs por cima (edicao_video, "por_cima"), mas deixa passar o texto pequeno ou rápido: na amostra do
+forno (24/12/2026), a nossa legenda caiu em cima do "Forninho" dos primeiros segundos. Aqui, o vídeo é olhado 2 vezes por
+segundo, e a palavra que fica parada na tela enquanto a imagem anda é texto posto por cima; a que está impressa no produto ou
+na caixa anda com ela e não conta. O que a IA não viu entra na mesma lista (juntar), e os nossos textos já fogem dela.
+Quem usa é o edicao_video.textos_da_tela, ao lado da pergunta à IA, sem somar tempo. Decisão do Claude pela P449 1
+(24/12/2026): DECISOES.md, Shopee Vídeo.
+"""
+import difflib
+import logging
+import os
+import re
+import shutil
+import subprocess
+import time
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
+
+import registro_processos
+
+logger = logging.getLogger(__name__)
+
+LIGADO = True
+PROCESSO = "edição do vídeo: texto do criador pelo leitor"
+A_MAIS, NADA_A_MAIS, SEM_LEITOR = "achou o que a IA não viu", "nada a mais", "sem o leitor"
+
+LARGURA = 720                           # px do quadro lido
+POR_SEGUNDO = 2
+SEGUNDOS_LIDOS = 61                     # a Shopee Vídeo aceita até 1 minuto
+LINGUA = "por"
+CONFIANCA, LETRAS = 55, 3               # a certeza mínima do leitor e o tamanho mínimo da palavra
+MAIS_ALTA = 130                         # px: letra maior que isso é o próprio produto ou o cenário
+CLARO = 240                             # a letra branca sobre qualquer fundo se lê só com o que é quase branco
+LEITORES, ESPERA = 2, 25.0              # leituras ao mesmo tempo e s no total: o que não deu para ler fica de fora
+PARADA = (14, 5)                        # px, na largura e na altura, que a palavra parada ainda pode variar
+PARECIDA = 0.72
+ANDOU = 4.0                             # quanto a imagem mudou (0 a 255, em média) desde que a palavra apareceu para ter andado
+# O texto que fica quase o vídeo todo (a marca d'água, um título fixo) a IA vê; na câmera parada, ele também pode ser o rótulo
+# do produto, e a nossa legenda sumiria à toa: o leitor só acrescenta o que passa.
+PASSA_EM_S, PASSA_NA_PARTE = 8.0, 0.5
+
+
+def _limpa(texto):
+    texto = unicodedata.normalize("NFD", texto.lower())
+    return re.sub(r"[^a-z0-9]", "", "".join(c for c in texto if not unicodedata.combining(c)))
+
+
+def palavras_do_tsv(tsv):
+    """[(palavra limpa, x1, y1, x2, y2)] da saída do leitor, só as que se leem com certeza."""
+    achadas = []
+    for linha in (tsv or "").splitlines()[1:]:
+        campos = linha.split("\t")
+        if len(campos) < 12:
+            continue
+        try:
+            x, y, largura, altura, certeza = *map(int, campos[6:10]), float(campos[10])
+        except ValueError:
+            continue
+        palavra = _limpa(campos[11])
+        if certeza >= CONFIANCA and sum(c.isalpha() for c in palavra) >= LETRAS and altura <= MAIS_ALTA:
+            achadas.append((palavra, x, y, x + largura, y + altura))
+    return achadas
+
+
+def _ler(quadro, limite):
+    """As palavras de um quadro (numpy, tons de cinza): lido como é e só com o que é quase branco."""
+    import numpy
+    achadas = []
+    for imagem in (quadro, numpy.where(quadro >= CLARO, 0, 255).astype(numpy.uint8)):
+        if time.monotonic() > limite:
+            break
+        altura, largura = imagem.shape
+        try:
+            feito = subprocess.run(["nice", "-n", "8", "tesseract", "stdin", "stdout", "-l", LINGUA, "--psm", "11", "tsv"],
+                                   input=b"P5 %d %d 255\n" % (largura, altura) + imagem.tobytes(), capture_output=True,
+                                   timeout=max(1.0, limite - time.monotonic()), env=dict(os.environ, OMP_THREAD_LIMIT="1"))
+        except (OSError, subprocess.SubprocessError):
+            break
+        achadas += palavras_do_tsv(feito.stdout.decode("utf-8", "replace"))
+    return achadas
+
+
+def _quadros(video, espera):
+    """Os quadros do vídeo em tons de cinza, POR_SEGUNDO por segundo, com LARGURA px (numpy); [] sem dar para abrir."""
+    import numpy
+
+    import videos
+    largura, altura = videos.medidas_na_tela(video) or (0, 0)
+    if not largura or not altura:
+        return []
+    altura = round(altura * LARGURA / largura / 2) * 2
+    try:
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-t", str(SEGUNDOS_LIDOS), "-i", video, "-vf",
+                                f"fps={POR_SEGUNDO},scale={LARGURA}:{altura}", "-pix_fmt", "gray", "-f", "rawvideo", "-"],
+                               capture_output=True, timeout=espera)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    quantos = len(feito.stdout) // (LARGURA * altura)
+    return list(numpy.frombuffer(feito.stdout[:quantos * LARGURA * altura], numpy.uint8).reshape(quantos, altura, LARGURA))
+
+
+def _mesma(a, b):
+    """A mesma palavra, parada no mesmo lugar (a lida com uma letra trocada conta: "forninho" e "forminho")."""
+    return (abs(a[2] - b[2]) <= PARADA[1] and abs((a[1] + a[3]) - (b[1] + b[3])) <= 2 * PARADA[0]
+            and (a[0] == b[0] or difflib.SequenceMatcher(None, a[0], b[0]).ratio() >= PARECIDA))
+
+
+def paradas(lidas, mudou):
+    """
+    [(x1, y1, x2, y2, primeiro quadro, último quadro, palavras)]: as palavras paradas na tela, em quadros seguidos, desde que
+    apareceram, com a imagem andando nesse tempo (mudou(a, b): quanto ela mudou do quadro a ao b), já juntas as que ficam
+    perto e quase o mesmo tempo.
+    """
+    trilhas = []
+    for k, palavras in enumerate(lidas):
+        for palavra in palavras:
+            dona = next((t for t in trilhas if t["ultimo"] in (k - 1, k) and _mesma(palavra, t["comeco"])), None)
+            if dona is None:
+                trilhas.append({"comeco": palavra, "nome": palavra[0], "caixa": palavra[1:], "primeiro": k, "ultimo": k})
+                continue
+            caixa = dona["caixa"]
+            dona.update(ultimo=k, nome=max(palavra[0], dona["nome"], key=len),
+                        caixa=(min(caixa[0], palavra[1]), min(caixa[1], palavra[2]), max(caixa[2], palavra[3]), max(caixa[3], palavra[4])))
+    juntas = []
+    for t in trilhas:
+        de, ate = t["primeiro"], t["ultimo"]
+        if ate == de or max(mudou(de, k) for k in range(de + 1, ate + 1)) < ANDOU:
+            continue
+        x1, y1, x2, y2 = t["caixa"]
+        for j in juntas:
+            perto = max(y2 - y1, j[3] - j[1]) * 1.3
+            if min(ate, j[5]) - max(de, j[4]) >= 0.5 * max(ate - de, j[5] - j[4]) and max(y1, j[1]) - min(y2, j[3]) <= perto \
+                    and max(x1, j[0]) - min(x2, j[2]) <= 2 * perto:
+                j[:6] = [min(j[0], x1), min(j[1], y1), max(j[2], x2), max(j[3], y2), min(j[4], de), max(j[5], ate)]
+                j[6].append(t["nome"])
+                break
+        else:
+            juntas.append([x1, y1, x2, y2, de, ate, [t["nome"]]])
+    return [tuple(j) for j in juntas]
+
+
+def achar(video):
+    """
+    [{"caixa": (esquerda, direita, topo, base, início, fim), "palavras", "passa"}] do texto posto por cima do vídeo: a caixa em
+    % do vídeo e em segundos, como a lista da IA (edicao_video._por_cima_do_video), com a folga do contorno e do enfeite;
+    passa: ele não fica o vídeo todo. None sem o leitor ou sem dar para ler.
+    """
+    if not LIGADO or not shutil.which("tesseract"):
+        return None
+    comeco = time.monotonic()
+    limite = comeco + ESPERA
+    quadros = _quadros(video, ESPERA)
+    if len(quadros) < 2:
+        return None
+    altura = quadros[0].shape[0]
+    pequenos = [quadro[::8, ::8].astype(float) for quadro in quadros]
+    with ThreadPoolExecutor(LEITORES) as leitores:
+        lidas = list(leitores.map(lambda quadro: _ler(quadro, limite), quadros))
+    achados = []
+    for x1, y1, x2, y2, primeiro, ultimo, palavras in paradas(lidas, lambda a, b: float(abs(pequenos[b] - pequenos[a]).mean())):
+        folga = min(40, (y2 - y1) * 0.5)
+        achados.append({"caixa": (round(max(0, x1 - folga) / LARGURA * 100, 1), round(min(LARGURA, x2 + folga) / LARGURA * 100, 1),
+                                  round(max(0, y1 - folga) / altura * 100, 1), round(min(altura, y2 + folga) / altura * 100, 1),
+                                  round(max(0.0, primeiro / POR_SEGUNDO - 0.4), 2), round(ultimo / POR_SEGUNDO + 0.45, 2)),
+                        "palavras": palavras,
+                        "passa": (ultimo - primeiro) / POR_SEGUNDO <= max(PASSA_EM_S, PASSA_NA_PARTE * len(quadros) / POR_SEGUNDO)})
+    logger.info(f"🔤 [Texto do criador] {len(quadros)} quadros em {time.monotonic() - comeco:.0f} s: {len(achados)} achado(s).")
+    return achados
+
+
+def _ja_vista(caixa, da_ia):
+    """A IA já deu esta coisa: a caixa dela cobre a maior parte desta, no lugar e no tempo."""
+    for outra in da_ia or ():
+        no_tempo = min(caixa[5], outra[5]) - max(caixa[4], outra[4]) if len(outra) >= 6 else caixa[5] - caixa[4]
+        largura = min(caixa[1], outra[1]) - max(caixa[0], outra[0])
+        altura = min(caixa[3], outra[3]) - max(caixa[2], outra[2])
+        if no_tempo >= 0.6 * (caixa[5] - caixa[4]) and largura > 0 and altura > 0 \
+                and largura * altura >= 0.6 * (caixa[1] - caixa[0]) * (caixa[3] - caixa[2]):
+            return True
+    return False
+
+
+# O criador já escreveu a fala na tela: tantas palavras diferentes do texto dele, e esta parte delas, estão na fala.
+PALAVRAS_DA_FALA, PARTE_DA_FALA = 5, 0.6
+
+
+def e_a_fala(achados, legendas):
+    """O texto do criador é a legenda da própria fala? (as palavras dele que quem fala também diz)"""
+    ditas = {_limpa(palavra) for _inicio, _fim, texto, *_resto in legendas or () for palavra in texto.split()}
+    escritas = {palavra for achado in achados for palavra in achado["palavras"] if len(palavra) >= 4}
+    return len(escritas & ditas) >= PALAVRAS_DA_FALA and len(escritas & ditas) >= PARTE_DA_FALA * len(escritas)
+
+
+def juntar(textos, achados):
+    """
+    Os textos da IA com o que só o leitor viu: cada caixa nova na lista "por_cima" e, quando o texto é a fala já escrita,
+    "legenda_no_video". O registro conta quantas vezes o leitor viu o que a IA não viu.
+    """
+    if achados is None:
+        if LIGADO:
+            registro_processos.registrar("shopee_video", PROCESSO, SEM_LEITOR, "", ok=None)
+        return textos
+    novas = [achado["caixa"] for achado in achados if achado.get("passa", True) and not _ja_vista(achado["caixa"], textos.get("por_cima"))]
+    escrita = not textos.get("legenda_no_video") and e_a_fala(achados, textos.get("legendas"))
+    if novas:
+        textos["por_cima"] = list(textos.get("por_cima") or ()) + novas
+    if escrita:
+        textos["legenda_no_video"] = True
+    registro_processos.registrar("shopee_video", PROCESSO, A_MAIS if novas or escrita else NADA_A_MAIS,
+                                 f"{len(novas)} de {len(achados)} trecho(s)" + (", a fala já escrita" if escrita else ""), ok=None)
+    return textos
