@@ -508,6 +508,22 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o silêncio se reparte entre as frases, e nenhum trecho passa de uns 5 s sem ninguém falar;
     - para conferir, as folhas com o segundo escrito em cada quadro ao lado da fala transcrita com os tempos, frase por
       frase; e a legenda também: uma palavra que o som não confirmou apareceu sozinha 8 s antes da hora.
+63. **O chinelo de "Cansado de amarrar tênis pra sair?" (24/12, 16h08).** A abertura mostra o incômodo da frase e o desfaz: um laço
+    de cadarço atravessa a tela no escuro, as pontas são puxadas, o nó cede com um estalo no fim da frase, e a luz acende no
+    chinelo (`cadarco`, no `elegante.py`). Vale para outras frases de incômodo: a coisa que atrapalha tampa o produto e vai
+    embora sozinha. Do resto do vídeo:
+    - muitas cores: cada uma dita no corte dela, com a palavra na cor, e, antes, uma sequência rápida de quatro delas em
+      "combinar com tudo". O corte de cada uma cai uns 0,05 s antes da palavra;
+    - a voz não descreve: "esse você calça em pé, com a mão cheia de sacola", "nada daquela borracha lisa", "dobra inteiro e
+      volta", com a dobra e a volta no tempo das palavras (o trecho partido em três velocidades);
+    - o que eu só vi nas folhas: "VAI" e "PRODUTO" ficaram menos de 0,2 s na tela, como última palavra do bloco (o molde agora
+      recusa: `nucleo.palavras_que_piscam`; a palavra curta vai para o bloco de antes ou de depois), e um fantasma da cena de
+      antes no começo de um corte: a troca do bruto era em fusão. Antes de escolher o corte perto de uma troca, ver os quadros
+      com contraste (`eq=contrast=1.6`).
+64. **Texto certo na hora certa ainda pode ser fraco (24/12, 16h30).** Nas amostras do robô, a IA que escreve olhando a imagem do
+    momento acertou a cor e a hora, mas escreveu "Lave com ele", "Segurar firme" e "Hidrate a mecha". **Regra**, para os textos do
+    robô e para os meus: a linha é uma frase que se diz em voz alta ("O notebook entra e sobra espaço"), e as linhas, em
+    sequência, contam uma historinha; o momento em que não há nada para dizer fica sem texto.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

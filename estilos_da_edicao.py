@@ -584,7 +584,8 @@ _O_QUE_O_TEXTO_DIZ = {
 # Uma historinha inteira de outro produto ensina mais que a regra: sem ela, na amostra das 16h30 de 24/12/2026, saíram ordens
 # secas ("Lave com ele", "Hidrate a mecha") e infinitivos ("Segurar firme").
 EXEMPLO_DOS_MOMENTOS = {
-    ZOEIRA: (("um balde e um pano no chão", "Domingo, 8 da manhã, eu e o balde"), ("a mão gira o esfregão no balde", "Ele torce, eu só assisto"),
+    ZOEIRA: (("um balde e um pano no chão", "Domingo, 8 da manhã, eu e o balde"),
+             ("a mão gira o esfregão no balde", "Ele torce, eu só assisto"),
              ("o esfregão embaixo do sofá", "Achei até a meia perdida"), ("o chão da sala limpo", "Minha mãe pediu o link")),
     DINAMICO: (("a mochila fechada", "Eu saía com duas bolsas"), ("a mão abre o bolso da frente", "Agora a chave tem lugar certo"),
                ("o notebook entra na mochila", "O notebook entra e sobra espaço"), ("a mochila verde", "A verde é a cara da praia"))}
