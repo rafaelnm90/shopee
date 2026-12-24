@@ -504,7 +504,7 @@ def _proximos_videos(fonte=FONTE_PADRAO, pular=(), para_outro=False):
 # grupo dos amigos continua recebendo o próximo da fila. O registro diz a posição e as contagens, nunca o produto.
 # Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
 PROCESSO_DA_ESCOLHA = "assistente: escolha do vídeo"
-O_QUE_PAGA_MAIS, O_MAIS_NOVO = "o de maior valor pelas vendas", "o mais novo"
+O_QUE_PAGA_MAIS, O_MAIS_NOVO, O_CAMPEAO_DO_DIA = "o de maior valor pelas vendas", "o mais novo", "o campeão do dia"
 CONSULTAS_JUNTAS = 5
 ESPERA_DA_ESCOLHA = 40              # s
 # O link de vídeo, o sem oferta e o de produto postado há menos de 7 dias não servem agora: a escolha passa por eles, até
@@ -563,16 +563,17 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
         return []
     pagam, _epoca = await asyncio.to_thread(
         robo.com_os_bonus, [opcao for opcao in opcoes if opcao["valor"] >= robo.MINIMO_POR_VENDA], agora)
-    ordem = robo.na_ordem_da_escolha(pagam) + robo.na_ordem_da_escolha(
+    # Um por dia, o vídeo do produto que já vendeu pelos vídeos dele ganha a escolha (videos_dos_campeoes.com_o_do_dia).
+    ordem = videos_dos_campeoes.com_o_do_dia(robo.na_ordem_da_escolha(pagam), agora) + robo.na_ordem_da_escolha(
         [opcao for opcao in opcoes if opcao["valor"] < robo.MINIMO_POR_VENDA])
     primeiro = ordem[0]
     registro_processos.registrar(
-        "shopee_video", PROCESSO_DA_ESCOLHA, O_QUE_PAGA_MAIS,
+        "shopee_video", PROCESSO_DA_ESCOLHA, O_CAMPEAO_DO_DIA if primeiro.get("do_dia") else O_QUE_PAGA_MAIS,
         f"o {primeiro['posicao']}º de {olhados} olhado(s); {len(opcoes)} com oferta, {len(opcoes) - len(pagam)} abaixo "
         f"do mínimo; vale {robo.peso_dos_vendidos(primeiro['vendas'])}x"
         + ("" if primeiro["nota"] >= robo.NOTA_DA_ESCOLHA else ", sem nota boa"), ok=True)
     return [dict(opcao["video"], escolha=dict(
-        {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "cupom", "campeao")},
+        {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "cupom", "campeao", "do_dia")},
         entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA,
         ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]))) for opcao in ordem]
 
@@ -583,12 +584,14 @@ def linha_da_escolha(escolha):
         return ""
     vendas = f"{int(escolha.get('vendas') or 0):,}".replace(",", ".")
     nota = f", nota {escolha['nota']:.1f}".replace(".", ",") if escolha.get("nota") else ""
-    motivo = ("Entre os próximos {entre} vídeos, nenhum paga bem; este é o que paga mais" if escolha.get("pouco")
-              else "Escolhido entre os próximos {entre} vídeos por pagar e vender mais").format(entre=escolha["entre"])
+    do_dia = escolha.get("do_dia") and escolha.get("ja_vendeu")
+    motivo = (f"Vídeo novo de um produto que já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if do_dia
+              else f"Entre os próximos {escolha['entre']} vídeos, nenhum paga bem; este é o que paga mais" if escolha.get("pouco")
+              else f"Escolhido entre os próximos {escolha['entre']} vídeos por pagar e vender mais")
     a_mais = [f"combina com a data que vem aí ({escolha['epoca']})" if escolha.get("epoca") else "",
               "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else "",
               "dá para usar o cupom do vídeo" if escolha.get("cupom") else "",
-              f"já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if escolha.get("ja_vendeu")
+              "" if do_dia else f"já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if escolha.get("ja_vendeu")
               else "já vendeu pelos seus vídeos nesta semana" if escolha.get("campeao") else ""]
     a_mais = " e ".join(frase for frase in a_mais if frase)
     return (f"💰 {motivo}: uns {_reais(escolha.get('valor') or 0)} por venda, {vendas} vendidos{nota}."

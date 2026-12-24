@@ -337,6 +337,70 @@ def test_a_mensagem_diz_quanto_o_campeao_ja_vendeu():
     assert "nesta semana" in asv.linha_da_escolha(dict(escolha, ja_vendeu=0))
 
 
+def _opcao(ident, valor):
+    return {"video": {"id": ident}, "valor": valor, "pontos": valor}
+
+
+def test_um_por_dia_o_video_do_campeao_ganha_a_escolha():
+    # 23/12/2026: a air fryer, R$ 26 por venda e nenhuma pelos vídeos dele, foi no lugar do chinelo que já vendeu 304.
+    _guardado("campeao_1", "11", 20.0)
+    _guardado("campeao_2", "22", 78.0)
+    ordem = [_opcao("viral:9", 26.0), _opcao("viral:campeao_1", 4.0), _opcao("viral:campeao_2", 3.0), _opcao("viral:8", 2.5)]
+    hoje = campeoes.com_o_do_dia(ordem, AGORA)
+    assert [o["video"]["id"] for o in hoje] == ["viral:campeao_2", "viral:9", "viral:campeao_1", "viral:8"]
+    assert hoje[0]["do_dia"] and not any(o.get("do_dia") for o in hoje[1:]) and "do_dia" not in ordem[2]
+    assert campeoes.com_o_do_dia([ordem[0], ordem[3]], AGORA) == [ordem[0], ordem[3]] and campeoes.com_o_do_dia([], AGORA) == []
+    # Um já foi hoje, mesmo trocado por outro: os outros do dia seguem o que paga e vende mais. Amanhã, um de novo.
+    asv.registrar("viral:campeao_2", "trocado", agora=AGORA - timedelta(hours=3), item="22")
+    assert campeoes.com_o_do_dia(ordem, AGORA) == ordem
+    assert campeoes.com_o_do_dia(ordem, AGORA + timedelta(days=1))[0]["video"]["id"] == "viral:campeao_2"
+
+
+def test_o_campeao_que_o_robo_ja_usou_hoje_tambem_conta_e_o_erro_nao_segura_a_escolha(monkeypatch):
+    _guardado("campeao_1")
+    ordem = [_opcao("viral:9", 26.0), _opcao("viral:campeao_1", 4.0)]
+    inserir("CREATE TABLE IF NOT EXISTS shopee_video_rascunhos (id_video TEXT, criado_em TEXT)")
+    inserir("INSERT INTO shopee_video_rascunhos (id_video, criado_em) VALUES ('viral:campeao_7', ?)", f"{AGORA:%Y-%m-%d} 08:00:00")
+    assert campeoes.com_o_do_dia(ordem, AGORA) == ordem
+
+    def cai(_agora):
+        raise RuntimeError("banco")
+    monkeypatch.setattr(campeoes, "_um_ja_foi_hoje", cai)
+    assert campeoes.com_o_do_dia(ordem, AGORA) == ordem
+
+
+def test_o_rafael_recebe_o_do_campeao_antes_e_depois_o_que_paga_mais(tmp_path, monkeypatch):
+    novo = tmp_path / "temp_clone_1.mp4"
+    novo.write_bytes(b"x")
+    db.salvar_config("fila_clonagem", {"fila": [{"id": "1", "caminho_video": str(novo), "link_original": "https://s.shopee.com.br/air",
+                                                 "data_captura": "2026-12-23 15:00:00", "chat_origem": "-1002"}]})
+    _guardado("campeao_1", "11", 20.0)
+    ofertas = {"air": {"item": "99", "preco": 332.99, "comissao": 8.0, "vendas": 277, "nota": 4.9},
+               "11": {"item": "11", "preco": 29.9, "comissao": 13.5, "vendas": 9269, "nota": 4.8}}
+
+    async def produtos_do_link(link):
+        return [dict(ofertas[link.rsplit("/", 1)[-1]], nome="Produto")], link
+    monkeypatch.setattr(asv, "produtos_do_link", produtos_do_link)
+    asv._ofertas_vistas.clear()
+    ordem = rodar(asv._ordenar_pelo_valor("viral", AGORA))
+    assert [v["id"] for v in ordem] == ["viral:campeao_1", "viral:1"]
+    assert "já vendeu 5 unidades pelos seus vídeos: uns R$ 4,04 por venda" in asv.linha_da_escolha(ordem[0]["escolha"])
+    assert "Escolhido entre os próximos 2 vídeos" in asv.linha_da_escolha(ordem[1]["escolha"])
+    asv.registrar("viral:campeao_9", "enviado", agora=AGORA, item="77")
+    assert [v["id"] for v in rodar(asv._ordenar_pelo_valor("viral", AGORA))] == ["viral:1", "viral:campeao_1"]
+    with db.conexao() as con:
+        rotulos = [linha[0] for linha in con.execute("SELECT resultado FROM registro_processos WHERE processo = ? ORDER BY rowid",
+                                                     (asv.PROCESSO_DA_ESCOLHA,))]
+    assert rotulos == [asv.O_CAMPEAO_DO_DIA, asv.O_QUE_PAGA_MAIS]
+
+
+def test_a_mensagem_do_campeao_do_dia_diz_por_que_ele_veio():
+    escolha = {"entre": 10, "valor": 4.04, "vendas": 9269, "nota": 4.8, "campeao": True, "ja_vendeu": 304, "do_dia": True}
+    assert asv.linha_da_escolha(escolha) == ("💰 Vídeo novo de um produto que já vendeu 304 unidades pelos seus vídeos: uns R$ 4,04 "
+                                             "por venda, 9.269 vendidos, nota 4,8.\n")
+    assert "Também combina com a data que vem aí (Natal)." in asv.linha_da_escolha(dict(escolha, epoca="Natal"))
+
+
 def test_a_faxina_tira_o_velho_o_usado_e_o_que_sobrou():
     _guardado("campeao_velho", dia="2026-11-20")
     _guardado("campeao_usado")

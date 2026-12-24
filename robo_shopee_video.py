@@ -114,6 +114,7 @@ import separacao_shopee_video as separacao
 import tendencia_shopee_video as tendencia
 import vendas
 import videos
+import videos_dos_campeoes
 import visualizacoes_shopee_video as visualizacoes
 import vitrine_shopee_video as vv
 from api_shopee import eh_video, link_para_converter
@@ -3991,8 +3992,10 @@ def de_onde_veio_o_video(video, fonte):
         vendas, nota = video.get("vendas") or 0, video.get("nota") or 0
         epoca = frase_do_bonus(video.get("epoca"), video.get("mais_vendido"), "P310 1", video.get("cupom"),
                                video.get("campeao"))
-        return (f"Vídeo: o de maior valor pelas vendas entre os próximos {VIDEOS_NA_ESCOLHA} de {nome_da_fonte} ainda "
-                f"não usados: {assistente._reais(video['valor'])} por venda, {_milhar(vendas)} vendidos (vale "
+        do_dia = ("Vídeo: um novo de um produto que já vendeu pelos seus vídeos, o campeão do dia" if video.get("do_dia") else
+                  f"Vídeo: o de maior valor pelas vendas entre os próximos {VIDEOS_NA_ESCOLHA} de {nome_da_fonte} ainda "
+                  "não usados")
+        return (f"{do_dia}: {assistente._reais(video['valor'])} por venda, {_milhar(vendas)} vendidos (vale "
                 f"{peso_dos_vendidos(vendas)}x) e {_a_nota(nota)} (P194 1 e P308 1).{epoca}")
     return f"Vídeo: o mais novo de {nome_da_fonte} ainda não usado."
 
@@ -4412,13 +4415,14 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
                                      f"{len(abaixo)} de {len(candidatos)}", ok=None)
         return None, f"os próximos {len(candidatos)} vídeos da fonte pagam menos que o mínimo por venda"
     melhores, epoca = com_os_bonus(melhores, agora)
-    escolhido = na_ordem_da_escolha(melhores)[0]
+    # Um por dia, o vídeo do produto que já vendeu pelos vídeos do Rafael ganha a escolha (videos_dos_campeoes).
+    escolhido = videos_dos_campeoes.com_o_do_dia(na_ordem_da_escolha(melhores), agora)[0]
     da_epoca = sum(1 for melhor in melhores if melhor["epoca"])
     da_lista = sum(1 for melhor in melhores if melhor["mais_vendido"])
     do_cupom = sum(1 for melhor in melhores if melhor["cupom"])
     passados = sum(1 for melhor in melhores if melhor.get("passou"))
     registro_processos.registrar(REGISTRO, PROCESSO_DA_ESCOLHA,
-                                 "o de maior valor pelos vendidos"
+                                 ("o campeão do dia" if escolhido.get("do_dia") else "o de maior valor pelos vendidos")
                                  + ("" if escolhido["nota"] >= NOTA_DA_ESCOLHA else ", sem nota boa")
                                  + (", da época" if escolhido["epoca"] else "")
                                  + (", dos mais vendidos" if escolhido["mais_vendido"] else "")
@@ -4432,9 +4436,9 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
                                  + (f"; mínimo do cupom: {do_cupom} de {len(melhores)}" if do_cupom else "")
                                  + ("; campeão de volta" if escolhido["item"] in de_volta else ""),
                                  ok=True)
-    return dict(escolhido["video"], **{campo: escolhido[campo]
+    return dict(escolhido["video"], **{campo: escolhido.get(campo)
                                        for campo in ("valor", "vendas", "nota", "posicao", "epoca",
-                                                     "mais_vendido", "cupom", "campeao")}), ""
+                                                     "mais_vendido", "cupom", "campeao", "do_dia")}), ""
 
 
 # O Preparar 1 Agora ⚡ que cai num vídeo com problema próprio (em análise na Shopee, a foto do
