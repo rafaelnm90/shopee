@@ -1380,8 +1380,10 @@ def test_os_passos_vem_com_os_botoes_de_abrir_e_de_copiar(monkeypatch):
     bot = BotComBotao()
     assert rodar(asv.preparar_e_enviar(bot, 42, _as("14:00"))) == asv.MANDADO_NO_PRIVADO
     botoes, passos = _rotulos(bot.botoes[0]), bot.mensagens[0][1]
-    assert list(botoes) == ["❤️ Abrir o produto", "📋 Copiar o título", "🏷️ Copiar o nome do produto",
+    assert list(botoes) == ["❤️ Abrir o produto", "Mandar outro ⏭️", "📋 Copiar o título", "🏷️ Copiar o nome do produto",
                             "💬 Copiar o comentário", "Postei ✅"]
+    # A dica da estratégia que ele mandou em 16/12, com o botão que traz outro vídeo no lugar.
+    assert passos.index("toque no coração") < passos.index("Vídeos em Destaque") < passos.index("3️⃣")
     assert f"🔗 {botoes['❤️ Abrir o produto']}\n" in passos and "Os botões embaixo" in passos
     assert botoes["📋 Copiar o título"] == TEXTOS["titulo"]
     assert botoes["🏷️ Copiar o nome do produto"] == "Garrafa que Mantém Gelado 🧊"
@@ -1399,7 +1401,8 @@ def test_no_grupo_os_botoes_levam_o_link_do_grupo_e_nao_tem_o_postei(monkeypatch
     assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:00"))) == asv.MANDADO_AO_AMIGO
     video, passos = bot.envios
     botoes = _rotulos(passos["botoes"])
-    assert video["botoes"] is None and "Postei ✅" not in botoes
+    assert video["botoes"] is None and "Postei ✅" not in botoes and "Mandar outro ⏭️" not in botoes
+    assert "Vídeos em Destaque" not in passos["conteudo"]
     assert botoes["❤️ Abrir o produto"] == "https://s.shopee.com.br/grupoamigos-abc"
     assert botoes["📋 Copiar o título"] == TEXTOS["titulo"]
 
