@@ -84,9 +84,9 @@ def test_a_legenda_da_amostra_cabe_no_telegram():
 
 def test_o_pedido_a_ia_traz_as_regras_da_fala():
     pedido = narracao.PROMPT_DO_ROTEIRO
-    for regra in ("Sem preço", "Sem marca", "de {minimo} a {palavras}", "{diretrizes}", "gancho", "problema", "solução",
-                  "chamada", "uma amiga", "Nada de saúde", "símbolo", "Sem palavra de comercial", "Não diga que comprou",
-                  '"mostra"', '"fala"'):
+    for regra in ("Sem preço", "Sem marca", "{partes} partes", "{diretrizes}", "gancho", "problema", "solução", "chamada",
+                  "uma amiga", "Nada de saúde", "símbolo", "Sem palavra de comercial", "Não diga que comprou", '"mostra"',
+                  '"muda"', '"fala"', "{exemplo}"):
         assert regra in pedido
 
 
@@ -105,7 +105,11 @@ def test_a_voz_nao_promete_nao_fala_da_marca_e_nao_diz_que_comprou():
                           ("O solado não deixa o pé escorregar.", narracao.PROMETE_DEMAIS),
                           ("Ele proporciona conforto.", narracao.TOM_DE_COMERCIAL),
                           ("A palmilha tem ranhuras que firmam o passo.", narracao.SO_DESCREVE),
-                          ("As tiras são largas e trazem detalhes modernos.", narracao.SO_DESCREVE)):
+                          ("As tiras são largas e trazem detalhes modernos.", narracao.SO_DESCREVE),
+                          ("Na parte de cima aparecem os botões.", narracao.SO_DESCREVE),
+                          ("A lateral traz o nome escrito em destaque.", narracao.FALA_DA_MARCA),
+                          ("Na frente ficam o ano e o nome gravados.", narracao.FALA_DA_MARCA),
+                          ("Ajuda a evitar escorregões.", narracao.PROMETE_DEMAIS)):
         assert narracao.por_que_a_voz_nao_diz(frase, "Chinelo slide") == porque, frase
     for frase in ("Sabe aquela gaveta em que você nunca acha nada?", "Logo de manhã, o café sai quentinho.",
                   "Dá pra arrumar tudo sem dor de cabeça.", "Durante a chuva, a roupa seca dentro de casa.",
@@ -119,26 +123,48 @@ def test_a_voz_nao_promete_nao_fala_da_marca_e_nao_diz_que_comprou():
     assert narracao.por_que_a_voz_nao_diz("Ele dura muito.", "Capa durável") == narracao.PROMETE_DEMAIS
 
 
-def test_a_frase_proibida_sai_e_a_fala_termina_na_chamada():
-    fala = "Seu pé vive apertado? Ele massageia e garante bem-estar. A sola é macia. Garanta já o seu."
-    assert narracao.sem_as_proibidas(fala, "Chinelo") == "Seu pé vive apertado? A sola é macia. Toque no produto aqui embaixo."
-    certa = "Seu pé vive apertado? A sola é macia. Toque no produto aqui embaixo."
-    assert narracao.sem_as_proibidas(certa, "Chinelo") == certa
-    # A com tom de comercial só soa mal: ela não sai. E, sem nada a dizer além da chamada, não há fala.
-    assert "praticidade" in narracao.sem_as_proibidas("Ele traz praticidade. Alivia o cansaço. Toque no produto.", "Chinelo")
-    assert narracao.sem_as_proibidas("Garante bem-estar. Garanta já o seu.", "Chinelo") == ""
-    assert narracao.sem_as_proibidas("", "Chinelo") == ""
+CENA, INCOMODO = "Sabe quando você chega e quer tirar o sapato na hora?", "O pé fica preso o dia todo."
+BOAS = ["Esse aqui calça num segundo, sem abaixar.", "Molhou no quintal, é só sacudir.", "Vai com a bermuda e com o pijama.",
+        "Dá pra levar na mochila da academia."]
+CHAMADA = "Toque no produto aqui embaixo."
+
+
+def test_a_fala_e_montada_so_com_as_frases_que_servem_e_termina_na_chamada():
+    partes = ["Ele massageia e garante bem-estar.", BOAS[0], "Tem o símbolo da marca na lateral.", "O solado é largo.", BOAS[1]]
+    fala = narracao.montar_a_fala((CENA, INCOMODO, partes), "Chinelo", 40)
+    assert fala == " ".join((CENA, INCOMODO, BOAS[0], BOAS[1], CHAMADA))
+    # A que só descreve vai quando faltam outras para encher o vídeo; a promessa e a marca, nunca.
+    fala = narracao.montar_a_fala((CENA, INCOMODO, partes), "Chinelo", 60)
+    assert fala == " ".join((CENA, INCOMODO, BOAS[0], "O solado é largo.", BOAS[1], CHAMADA))
+    # A cena com promessa sai; e sem nenhuma parte que sirva, não há fala.
+    assert narracao.montar_a_fala(("Vive com dor nos pés?", INCOMODO, BOAS), "Chinelo", 60).startswith(INCOMODO)
+    assert narracao.montar_a_fala((CENA, INCOMODO, partes[:1]), "Chinelo", 60) == ""
+    assert narracao.montar_a_fala(("", "", []), "Chinelo", 60) == ""
+
+
+def test_a_fala_cabe_no_video_e_primeiro_vao_as_frases_que_falam_com_a_amiga():
+    # Em 24/12/2026, a IA escreveu 117 palavras onde cabiam 90.
+    partes = [f"Na cozinha, no quarto e até na sala, ele resolve {numero}." for numero in range(9)] + BOAS
+    fala = narracao.montar_a_fala((CENA, INCOMODO, partes), "Chinelo", 60)
+    assert narracao.contar_palavras(fala) <= 66 and BOAS[3] in fala and "resolve 8" not in fala and fala.endswith(CHAMADA)
+    # No vídeo curto, sai o incômodo e, se nem assim cabe uma parte, a cena.
+    assert narracao.montar_a_fala((CENA, INCOMODO, BOAS), "Chinelo", 24) == " ".join((CENA, BOAS[3], CHAMADA))
+    assert narracao.montar_a_fala((CENA, INCOMODO, BOAS), "Chinelo", 11) == " ".join((BOAS[3], CHAMADA))
 
 
 def _com_respostas(monkeypatch, respostas):
     """A IA responde o que está em respostas, um por pedido; devolve os pedidos."""
+    import json
+
     import api_gemini
     import assistente_shopee_video
     pedidos = []
 
     async def analisar(video, pedido, imagens=None):
         pedidos.append(pedido)
-        return respostas[len(pedidos) - 1]
+        resposta = respostas[len(pedidos) - 1]
+        return resposta if resposta is None or isinstance(resposta, str) else json.dumps(
+            {"cena": CENA, "incomodo": INCOMODO, "partes": [{"mostra": "a imagem", "fala": fala} for fala in resposta]})
 
     monkeypatch.setattr(api_gemini, "analisar_video_gemini", analisar)
     monkeypatch.setattr(assistente_shopee_video, "ler_diretrizes", lambda: "as diretrizes")
@@ -152,63 +178,37 @@ def _da_fala(monkeypatch):
     return anotados
 
 
-CONVERSA = ("Sabe quando você chega em casa e quer tirar o sapato na hora? O pé fica preso o dia todo. Esse aqui calça num "
-            "segundo, sem abaixar. Toque no produto aqui embaixo.")
-COMERCIAL = ("Seus pés vivem cansados? Ele massageia e garante bem-estar. Tem o símbolo da marca na lateral. Esse aqui calça num "
-             "segundo, sem abaixar. Toque no produto aqui embaixo.")
+RUINS = ["Ele massageia e garante bem-estar.", "Tem o símbolo da marca na lateral.", "O solado é largo."]
 
 
-def test_a_fala_com_promessa_e_pedida_de_novo_com_as_frases_erradas(monkeypatch):
-    pedidos, anotados = _com_respostas(monkeypatch, [COMERCIAL, CONVERSA]), _da_fala(monkeypatch)
-    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30) == CONVERSA
-    assert len(pedidos) == 2 and "não servem" not in pedidos[0]
-    assert '- "Ele massageia e garante bem-estar." (promete saúde ou bem-estar)' in pedidos[1]
-    assert '- "Tem o símbolo da marca na lateral." (fala da marca ou do símbolo dela)' in pedidos[1]
-    assert "ficou curta" not in pedidos[1] and "calça num" not in pedidos[1].split("não servem")[1]
-    # O registro só traz os porquês fixos, nunca a fala.
-    assert anotados == [(narracao.PROCESSO_DA_FALA, narracao.FALA_REFEITA,
-                         "fala da marca ou do símbolo dela, promete saúde ou bem-estar", True)]
-
-
-def test_a_promessa_que_volta_sai_da_fala_e_a_fala_certa_nao_e_pedida_de_novo(monkeypatch):
+def test_a_fala_curta_e_pedida_de_novo_com_o_que_faltou_e_as_frases_erradas(monkeypatch):
     anotados = _da_fala(monkeypatch)
-    pedidos = _com_respostas(monkeypatch, [COMERCIAL, None])
-    fala = narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30)
-    assert fala == ("Seus pés vivem cansados? Esse aqui calça num segundo, sem abaixar. Toque no produto aqui embaixo.")
-    assert len(pedidos) == 2 and anotados[-1][1] == narracao.FALA_CORTADA and anotados[-1][3] is None
-    pedidos = _com_respostas(monkeypatch, [CONVERSA])
-    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30) == CONVERSA
-    assert len(pedidos) == 1 and anotados[-1] == (narracao.PROCESSO_DA_FALA, narracao.FALA_CERTA, "", True)
+    pedidos = _com_respostas(monkeypatch, [[*RUINS, BOAS[0]], BOAS])
+    fala = narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 20.0, 50)
+    assert fala == " ".join((CENA, INCOMODO, *BOAS, CHAMADA)) and len(pedidos) == 2
+    # O 1º pedido leva partes a mais do que cabem; o 2º, quantas palavras serviram e o porquê das outras.
+    assert "5 partes, cada uma" in pedidos[0] and "ficou curta" not in pedidos[0]
+    assert "a fala ficou curta: servem 30 palavras, e cabem 50." in pedidos[1]
+    assert '- "Ele massageia e garante bem-estar." (promete saúde ou bem-estar)' in pedidos[1]
+    assert '- "O solado é largo." (só descreve o que a imagem já mostra)' in pedidos[1] and BOAS[0] not in pedidos[1]
+    # O registro só traz números e os porquês fixos, nunca a fala.
+    assert anotados == [(narracao.PROCESSO_DA_FALA, narracao.FALA_REFEITA, "6 de 6 frases servem: fala da marca ou do símbolo "
+                         "dela, promete saúde ou bem-estar, só descreve o que a imagem já mostra", True)]
 
 
-def test_a_fala_mais_curta_do_video_tambem_passa_sem_a_promessa(monkeypatch, tmp_path):
-    # A 1ª não coube no vídeo; a 2ª, mais curta, ainda trouxe uma promessa, que sai antes de a voz ler.
-    anotados, lidas = _da_fala(monkeypatch), []
-
-    def falar(kokoro, texto, voz, destino, velocidade=1.0):
-        lidas.append(texto)
-        return 60.0 if len(lidas) == 1 else 6.0
-
-    monkeypatch.setattr(narracao, "falar", falar)
-    _com_respostas(monkeypatch, [CONVERSA, COMERCIAL])
-    fala, gravadas, porque = narracao._falas_que_cabem(None, [("mulher", "pf_dora")], "v.mp4", "Chinelo", 12.0, str(tmp_path))
-    assert porque == "" and len(gravadas) == 1 and lidas == [CONVERSA, fala]
-    assert "bem-estar" not in fala and fala.endswith("Toque no produto aqui embaixo.") and anotados[0][1] == narracao.FALA_CERTA
-
-
-def test_entre_duas_falas_que_enchem_o_video_vai_a_de_menos_tom_de_comercial(monkeypatch):
-    _da_fala(monkeypatch)
-    pior = CONVERSA.replace("Esse aqui calça", "Com qualidade e praticidade, esse aqui calça").replace(
-        "O pé fica preso o dia todo.", "O solado é largo e tem ranhuras.")
-    pedidos = _com_respostas(monkeypatch, [pior, CONVERSA])
-    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30) == CONVERSA and len(pedidos) == 2
-    # Uma frase só que soa mal não pede outra fala: cada pedido à IA custa uns segundos.
-    quase = CONVERSA.replace("Esse aqui calça", "Com praticidade, esse aqui calça")
-    pedidos = _com_respostas(monkeypatch, [quase])
-    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30) == quase and len(pedidos) == 1
-    # A 2ª que vem curta demais não toma o lugar da 1ª só por não ter palavra de comercial.
-    _com_respostas(monkeypatch, [pior, "O pé fica preso o dia todo. Toque no produto aqui embaixo."])
-    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30) == pior
+def test_com_frases_que_bastam_a_ia_nao_e_chamada_de_novo(monkeypatch):
+    anotados = _da_fala(monkeypatch)
+    pedidos = _com_respostas(monkeypatch, [[*RUINS, *BOAS]])
+    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 20.0, 50) == " ".join((CENA, INCOMODO, *BOAS, CHAMADA))
+    assert len(pedidos) == 1 and anotados[-1][1] == narracao.FALA_ESCOLHIDA and anotados[-1][2].startswith("6 de 9 frases")
+    pedidos = _com_respostas(monkeypatch, [BOAS])
+    narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 20.0, 50)
+    assert len(pedidos) == 1 and anotados[-1] == (narracao.PROCESSO_DA_FALA, narracao.FALA_CERTA, "6 de 6 frases servem", True)
+    # A 2ª resposta pior não toma o lugar da 1ª, e a IA fora do ar não é chamada de novo.
+    pedidos = _com_respostas(monkeypatch, [BOAS[:1], None])
+    assert BOAS[0] in narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 20.0, 50) and len(pedidos) == 2
+    pedidos = _com_respostas(monkeypatch, [None])
+    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 20.0, 50) == "" and len(pedidos) == 1
 
 
 def test_o_wav_tem_a_duracao_do_som(tmp_path):
@@ -238,81 +238,38 @@ def test_escolhe_so_videos_sem_fala_com_o_produto(monkeypatch, tmp_path):
     assert [arquivo for arquivo, _duracao, _produto in escolhidos] == [arquivos[0]]
 
 
-def test_a_fala_longa_demais_volta_para_a_ia_mais_curta(monkeypatch, tmp_path):
+def test_a_fala_longa_demais_perde_frases_sem_outro_pedido_a_ia(monkeypatch, tmp_path):
     pedidos = []
 
-    def roteiro(video, nome, duracao, palavras, **_):
+    def escrever(video, nome, duracao, palavras):
         pedidos.append(palavras)
-        return " ".join(["palavra"] * (30 if len(pedidos) == 1 else 12))
+        return CENA, INCOMODO, BOAS
 
     def falar(kokoro, texto, voz, destino, velocidade=1.0):
         open(destino, "wb").write(b"w")
-        return len(texto.split()) * 0.5 / velocidade
+        return len(texto.split()) * 0.55 / velocidade
 
-    monkeypatch.setattr(narracao, "roteiro", roteiro)
+    monkeypatch.setattr(narracao, "escrever_a_fala", escrever)
     monkeypatch.setattr(narracao, "falar", falar)
     fala, gravadas, porque = narracao._falas_que_cabem(None, [("mulher", "pf_dora"), ("homem", "pm_alex")], "v.mp4",
-                                                       "Nome", 10.0, str(tmp_path))
-    assert len(pedidos) == 2 and pedidos[1] < pedidos[0] and porque == ""
-    assert len(fala.split()) == 12
-    assert [(rotulo, round(segundos, 1)) for rotulo, _wav, segundos, _v in gravadas] == [("mulher", 6.0),
-                                                                                            ("homem", 6.0)]
-    assert all(os.path.exists(wav) for _rotulo, wav, _segundos, _v in gravadas)
-
-
-def test_a_fala_curta_demais_e_pedida_de_novo_com_a_conta_do_que_faltou(monkeypatch):
-    # Na amostra de 23/12 (23h), a IA escreveu 46 palavras no pedido de "76 a 90", e a voz acabou aos 17 s de 40 s.
-    import api_gemini
-    import assistente_shopee_video
-    pedidos, respostas = [], []
-
-    async def analisar(video, pedido, imagens=None):
-        pedidos.append(pedido)
-        return respostas[len(pedidos) - 1]
-
-    monkeypatch.setattr(api_gemini, "analisar_video_gemini", analisar)
-    monkeypatch.setattr(assistente_shopee_video, "ler_diretrizes", lambda: "as diretrizes")
-    palavras = narracao.palavras_que_cabem(38.9)
-    chamada = ". " + narracao.CHAMADA_DA_VOZ
-    respostas[:] = [" ".join(["curta"] * 41), " ".join(["inteira"] * 79)]
-    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 38.9, palavras) == " ".join(["inteira"] * 79) + chamada
-    # O pedido diz quantas frases são (a da chamada é do servidor), e o 2º, quantas palavras vieram e quanto o vídeo
-    # ficaria sem voz.
-    assert "7 frases, de umas 12 palavras cada" in pedidos[0] and "ficou curta" not in pedidos[0]
-    assert "ficou curta: são 46 palavras" in pedidos[1] and "uns 16 segundos sem voz" in pedidos[1]
-    # A 2ª que vem mais curta (ou não vem) não toma o lugar da 1ª, e a do tamanho certo não é pedida de novo.
-    pedidos.clear()
-    respostas[:] = [" ".join(["curta"] * 46), None]
-    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 38.9, palavras) == " ".join(["curta"] * 46) + chamada
-    pedidos.clear()
-    respostas[:] = [" ".join(["certa"] * 80)]
-    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 38.9, palavras) == " ".join(["certa"] * 80) + chamada
-    assert len(pedidos) == 1
+                                                       "Chinelo", 16.0, str(tmp_path))
+    assert len(pedidos) == 1 and porque == "" and fala == " ".join((CENA, INCOMODO, BOAS[3], CHAMADA))
+    assert [rotulo for rotulo, _wav, _segundos, _v in gravadas] == ["mulher", "homem"]
+    assert all(os.path.exists(wav) and segundos <= 15.0 for _rotulo, wav, segundos, _v in gravadas)
 
 
 def test_a_ia_separa_o_que_a_imagem_mostra_do_que_a_amiga_diz():
-    # A voz lê só a "fala" de cada parte, com a chamada do servidor no fim, e nunca as chaves do JSON.
+    # A voz lê só a "fala" de cada parte, sem a chamada que a IA escreve mesmo assim, e nunca as chaves do JSON.
     resposta = ('```json\n{"cena": "Sabe aquela gaveta que você abre e já desiste?", "incomodo": "Tudo misturado", "partes": ['
-                '{"mostra": "seis divisórias", "fala": "Cada coisa fica no seu canto."}, {"mostra": "encaixe"}, '
-                '{"mostra": "a mão puxa", "fala": "Clique no produto e leve."}]}\n```')
-    assert narracao.frases_da_resposta(resposta) == [
-        "Sabe aquela gaveta que você abre e já desiste?", "Tudo misturado.", "Cada coisa fica no seu canto.",
-        "Toque no produto aqui embaixo."]
+                '{"mostra": "seis divisórias", "muda": "acha rápido", "fala": "Cada coisa fica no seu canto."}, '
+                '{"mostra": "encaixe"}, {"mostra": "a mão puxa", "fala": "Clique no produto e leve."}]}\n```')
+    assert narracao.frases_da_resposta(resposta) == (
+        "Sabe aquela gaveta que você abre e já desiste?", "Tudo misturado.", ["Cada coisa fica no seu canto."])
     # O JSON pela metade não vira fala; o texto corrido, sim; e a decoração com "um toque na sala" não é a chamada.
-    assert narracao.frases_da_resposta('{"cena": "Sabe aquela gaveta') == []
-    assert narracao.frases_da_resposta("Que frio! Dá um toque na sala.") == [
-        "Que frio!", "Dá um toque na sala.", "Toque no produto aqui embaixo."]
-    assert narracao.frases_da_resposta(None) == [] and narracao.frases_da_resposta('{"partes": []}') == []
-
-
-def test_a_fala_comprida_demais_perde_as_ultimas_frases_e_nunca_a_chamada():
-    # Em 24/12/2026, a IA escreveu 117 palavras onde cabiam 90.
-    frases = [f"Frase {numero} " + "palavra " * 9 + "fim." for numero in range(9)] + [narracao.CHAMADA_DA_VOZ]
-    ficam = narracao._na_medida(frases, 90)
-    assert ficam[:-1] == frases[:len(ficam) - 1] and ficam[-1] == narracao.CHAMADA_DA_VOZ
-    # Cabem 99 (as 90 e a folga): 7 frases de 12 palavras e a chamada, de 5.
-    assert len(ficam) == 8 and narracao.contar_palavras(" ".join(ficam)) == 7 * 12 + 5
-    assert narracao._na_medida(frases[:3], 5) == frases[:3]
+    assert narracao.frases_da_resposta('{"cena": "Sabe aquela gaveta') == ("", "", [])
+    assert narracao.frases_da_resposta("Que frio! A sala fica vazia. Dá um toque na sala. Toque no produto.") == (
+        "Que frio!", "A sala fica vazia.", ["Dá um toque na sala."])
+    assert narracao.frases_da_resposta(None) == ("", "", []) == narracao.frases_da_resposta('{"partes": "x"}')
 
 
 class _KokoroDeMentira:
@@ -356,7 +313,8 @@ def test_a_legenda_da_voz_espalhada_vai_no_tempo_de_cada_frase(monkeypatch, tmp_
         return True
 
     monkeypatch.setattr(narracao, "_kokoro", _KokoroDeMentira)
-    monkeypatch.setattr(narracao, "roteiro", lambda *a, **k: fala)
+    monkeypatch.setattr(narracao, "escrever_a_fala", lambda *a, **k: ("Cansado de chinelo pesado?", "", [
+        "Este aqui é leve e macio."]))
     monkeypatch.setattr(narracao, "misturar_para_postar", misturar)
     assert narracao.narrar_para_postar(video, "Chinelo", destino) == narracao.COM_A_VOZ
     legendas = narracao.legendas_do_roteiro(destino)
@@ -757,15 +715,16 @@ def test_cada_fala_segue_um_exemplo_sorteado_e_nunca_o_do_video_anterior(monkeyp
     assert narracao.por_que_a_voz_nao_diz("Secou tudo é só enrolar e guardar na gaveta", "Escorredor") == narracao.COPIA_O_EXEMPLO
     # Nenhuma frase dos exemplos tem o que a voz não diz, e todas seguem o pedido.
     for _produto, cena, incomodo, partes in narracao.EXEMPLOS_DA_VOZ:
-        for frase in (cena, incomodo, *(fala for _mostra, fala in partes)):
+        assert all(len(parte) == 3 for parte in partes)
+        for frase in (cena, incomodo, *(parte[-1] for parte in partes)):
             monkeypatch.setattr(narracao, "_frases_dos_exemplos", set)
             assert narracao.por_que_a_voz_nao_diz(frase) == "", frase
             assert 4 <= narracao.contar_palavras(frase) <= 16 and frase[-1] in ".?", frase
             monkeypatch.undo()
     # A 2ª fala do mesmo vídeo segue o exemplo da 1ª, e a vez da voz não muda com o sorteio.
     _da_fala(monkeypatch)
-    pedidos = _com_respostas(monkeypatch, [COMERCIAL, CONVERSA])
-    narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30)
+    pedidos = _com_respostas(monkeypatch, [RUINS, BOAS])
+    narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 20.0, 50)
     usados = [[exemplo[0] for exemplo in narracao.EXEMPLOS_DA_VOZ if exemplo[1] in pedido] for pedido in pedidos]
     assert len(usados[0]) == 1 and usados[0] == usados[1] and usados[0][0] in pedidos[0]
     assert narracao.tirar_a_vez() == narracao.COM_A_VOZ
