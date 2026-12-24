@@ -65,12 +65,16 @@ def palavras_do_tsv(tsv):
     return achadas
 
 
-def _ler(quadro, limite):
-    """As palavras de um quadro (numpy, tons de cinza): lido como é e só com o que é quase branco."""
+def _ler(quadro, limite, conta):
+    """
+    As palavras de um quadro (numpy, tons de cinza): lido como é e só com o que é quase branco. conta soma as leituras, os
+    erros do leitor e as palavras, para o registro dizer se ele leu mesmo.
+    """
     import numpy
     achadas = []
     for imagem in (quadro, numpy.where(quadro >= CLARO, 0, 255).astype(numpy.uint8)):
         if time.monotonic() > limite:
+            conta["sem_tempo"] += 1
             break
         altura, largura = imagem.shape
         try:
@@ -78,8 +82,13 @@ def _ler(quadro, limite):
                                    input=b"P5 %d %d 255\n" % (largura, altura) + imagem.tobytes(), capture_output=True,
                                    timeout=max(1.0, limite - time.monotonic()), env=dict(os.environ, OMP_THREAD_LIMIT="1"))
         except (OSError, subprocess.SubprocessError):
+            conta["erros"] += 1
             break
-        achadas += palavras_do_tsv(feito.stdout.decode("utf-8", "replace"))
+        conta["leituras"] += 1
+        conta["erros"] += feito.returncode != 0
+        novas = palavras_do_tsv(feito.stdout.decode("utf-8", "replace"))
+        conta["palavras"] += len(novas)
+        achadas += novas
     return achadas
 
 
@@ -142,11 +151,17 @@ def paradas(lidas, mudou):
     return [tuple(j) for j in juntas]
 
 
+class Achados(list):
+    """O que o leitor achou, com a conta do que ele leu (só números, para o registro)."""
+
+    conta = ""
+
+
 def achar(video):
     """
     [{"caixa": (esquerda, direita, topo, base, início, fim), "palavras", "passa"}] do texto posto por cima do vídeo: a caixa em
     % do vídeo e em segundos, como a lista da IA (edicao_video._por_cima_do_video), com a folga do contorno e do enfeite;
-    passa: ele não fica o vídeo todo. None sem o leitor ou sem dar para ler.
+    passa: ele não fica o vídeo todo. None sem o leitor ou sem dar para ler. A conta diz se ele leu mesmo (Achados).
     """
     if not LIGADO or not shutil.which("tesseract"):
         return None
@@ -157,9 +172,10 @@ def achar(video):
         return None
     altura = quadros[0].shape[0]
     pequenos = [quadro[::8, ::8].astype(float) for quadro in quadros]
+    conta = {"leituras": 0, "erros": 0, "sem_tempo": 0, "palavras": 0}
     with ThreadPoolExecutor(LEITORES) as leitores:
-        lidas = list(leitores.map(lambda quadro: _ler(quadro, limite), quadros))
-    achados = []
+        lidas = list(leitores.map(lambda quadro: _ler(quadro, limite, conta), quadros))
+    achados = Achados()
     for x1, y1, x2, y2, primeiro, ultimo, palavras in paradas(lidas, lambda a, b: float(abs(pequenos[b] - pequenos[a]).mean())):
         folga = min(40, (y2 - y1) * 0.5)
         achados.append({"caixa": (round(max(0, x1 - folga) / LARGURA * 100, 1), round(min(LARGURA, x2 + folga) / LARGURA * 100, 1),
@@ -167,7 +183,9 @@ def achar(video):
                                   round(max(0.0, primeiro / POR_SEGUNDO - 0.4), 2), round(ultimo / POR_SEGUNDO + 0.45, 2)),
                         "palavras": palavras,
                         "passa": (ultimo - primeiro) / POR_SEGUNDO <= max(PASSA_EM_S, PASSA_NA_PARTE * len(quadros) / POR_SEGUNDO)})
-    logger.info(f"🔤 [Texto do criador] {len(quadros)} quadros em {time.monotonic() - comeco:.0f} s: {len(achados)} achado(s).")
+    achados.conta = (f"{len(quadros)} quadros, {conta['leituras']} leitura(s), {conta['erros']} com erro, {conta['sem_tempo']} "
+                     f"sem tempo, {conta['palavras']} palavra(s), {time.monotonic() - comeco:.0f} s")
+    logger.info(f"🔤 [Texto do criador] {achados.conta}: {len(achados)} achado(s).")
     return achados
 
 
@@ -210,5 +228,6 @@ def juntar(textos, achados):
     if escrita:
         textos["legenda_no_video"] = True
     registro_processos.registrar("shopee_video", PROCESSO, A_MAIS if novas or escrita else NADA_A_MAIS,
-                                 f"{len(novas)} de {len(achados)} trecho(s)" + (", a fala já escrita" if escrita else ""), ok=None)
+                                 f"{len(novas)} de {len(achados)} trecho(s)" + (", a fala já escrita" if escrita else "")
+                                 + (f"; {achados.conta}" if getattr(achados, "conta", "") else ""), ok=None)
     return textos

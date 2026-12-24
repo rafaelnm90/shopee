@@ -5913,6 +5913,8 @@ def fazer_as_amostras_dos_textos():
             **{chave: str(dados.get(chave) or "") for chave in ("mostra", "dor", *MAXIMOS_DOS_TEXTOS)},
             "opcoes": [[opcao, por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {generico}", formula, marcas)]
                        for opcao in opcoes]})
+        do_criador = texto_do_criador.achar(arquivo)
+        feitas[-1]["leitor"] = {"conta": getattr(do_criador, "conta", "sem o leitor"), "achados": do_criador}
         if narracao.DURACAO_MINIMA <= duracao <= narracao.DURACAO_MAXIMA and narracao.sem_fala(arquivo):
             comeco = time.monotonic()
             fala = narracao.roteiro_do_tamanho(arquivo, nome, duracao, narracao.palavras_que_cabem(duracao))
@@ -5932,6 +5934,8 @@ def fazer_as_amostras_dos_textos():
     print(f"Frase do começo: {sum(any(not p for _o, p in a['opcoes']) for a in feitas)} de {len(feitas)} com uma opção que "
           f"serve; {len(opcoes)} opções, recusadas: {recusadas or 'nenhuma'}; "
           f"{max((a['segundos'] for a in feitas), default=0)} s a mais demorada")
+    for amostra in feitas:
+        print(f"Leitor do texto do criador: {len(amostra['leitor']['achados'] or [])} achado(s); {amostra['leitor']['conta']}")
     vozes = [amostra["voz"] for amostra in feitas if "voz" in amostra]
     print(f"Fala da narração: {sum(bool(voz['fala']) for voz in vozes)} de {len(vozes)} vídeo(s) sem fala; "
           f"{sum(len(voz['comercial']) for voz in vozes)} frase(s) com tom de comercial")
