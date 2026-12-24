@@ -14,6 +14,12 @@ from conftest import consultar, inserir, na_tela_menor
 
 
 @pytest.fixture(autouse=True)
+def _foto_do_comeco_sem_som(monkeypatch):
+    # O som da foto do começo (24/12/2026) pede o vídeo de verdade: ele tem os testes dele no test_cena_da_frase.
+    monkeypatch.setattr(edicao_video, "_som_da_foto", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
 def _revisao_sem_resposta(monkeypatch):
     # Os textos da tela passam pela revisão da ortografia, uma chamada de texto à IA: nos testes
     # ela fica sem resposta, como sem rede, e o teste que a confere põe a sua.

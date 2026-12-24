@@ -148,19 +148,21 @@ def test_o_claude_recebe_o_que_o_robo_poe_por_cima_e_pode_tirar_a_chamada(caminh
     def refazer(video, foto, destino, guardado, **kw):
         refeitos.append(guardado["textos"])
         escolhas.append(guardado["escolhas"])
+        sons.append(guardado.get("som_da_capa"))
         with open(destino, "wb") as arquivo:
             arquivo.write(b"com o Claude")
         return "", "como"
 
     monkeypatch.setattr(edicao_video, "refazer_para_postar", refazer)
-    escolhas = []
+    escolhas, sons = [], []
     _editado(ident)
-    assert edicao_claude._anotar_o_aviso(ident, "opcoes", {edicao_claude.SEM_A_CHAMADA: True, "miniatura_em": 2.0})
+    assert edicao_claude._anotar_o_aviso(ident, "opcoes", {edicao_claude.SEM_A_CHAMADA: True, "miniatura_em": 2.0,
+                                                           edicao_claude.SOM_DA_CAPA: True})
     assert espera._com_o_claude(ident, espera.ler()[ident])
     assert edicao_claude._anotar_o_aviso(ident, "opcoes", {})
     assert espera._com_o_claude(ident, espera.ler()[ident])
     assert refeitos == [dict(textos, chamada=""), textos]
-    assert escolhas == [{"moldura": False, "miniatura_em": 2.0}, {"moldura": False}]
+    assert escolhas == [{"moldura": False, "miniatura_em": 2.0}, {"moldura": False}] and sons == [True, None]
 
 
 def test_o_video_do_rafael_espera_10_min_e_vai_com_a_normal_e_a_do_claude_depois(caminho, monkeypatch):

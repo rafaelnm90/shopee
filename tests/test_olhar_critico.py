@@ -44,6 +44,15 @@ def test_o_video_bom_passa_e_o_estragado_nao(tmp_path, bom):
     assert olhar.defeitos(mudo, bom) == [olhar.MUDO]
 
 
+def test_o_comeco_em_silencio_e_defeito_mas_nao_pede_outra_edicao(tmp_path, bom):
+    comeca_mudo = str(tmp_path / "comeca_mudo.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", bom, "-c:v", "copy", "-af", "volume=0:enable='lt(t,1.5)'", comeca_mudo],
+                   check=True)
+    assert olhar.defeitos(comeca_mudo, bom) == [olhar.COMECO_MUDO]
+    assert not olhar.pedem_outra_edicao([]) and not olhar.pedem_outra_edicao([olhar.COMECO_MUDO])
+    assert olhar.pedem_outra_edicao([olhar.COMECO_MUDO, olhar.PRETO])
+
+
 def test_a_imagem_congelada_e_a_duracao_errada(tmp_path, bom):
     parado = _video(tmp_path / "parado.mp4", segundos=1, filtro="tpad=stop_mode=clone:stop_duration=3")
     com_som = str(tmp_path / "parado_com_som.mp4")

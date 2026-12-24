@@ -1533,7 +1533,8 @@ def _faixa_da_capa(capa, faixa, lados=None):
 
 
 def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-           rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, cena=None, letreiros=()):
+           rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, cena=None, letreiros=(),
+           som_da_abertura=None):
     """
     O vídeo editado com a foto (bytes) em destino: "" quando deu certo, ou o motivo fixo.
     Com avisos=True (bebida alcoólica), a capa com os avisos abre o vídeo no lugar da foto;
@@ -1557,7 +1558,9 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
     o Editar ✏️ de um rascunho usa o tempo com que ele foi feito, P221 1). A seta entra aos
     ENTRADA_DA_MAOZINHA s do vídeo, com o cartão do app, aparecendo em SURGIR_DA_MAOZINHA (P239 1). A cena da frase do
     começo (cena_da_frase.fazer), quando vem, vai entre a foto e o vídeo. Os letreiros [(imagem, início, fim, x, y)] (os
-    textos do Editor 2) vão por cima do vídeo, por baixo da miniatura e da seta, nos segundos dele, na mesma gravação.
+    textos do Editor 2) vão por cima do vídeo, por baixo da miniatura e da seta, nos segundos dele, na mesma gravação. O
+    som_da_abertura (_som_da_foto ou videos.NO_CORPO) vai por baixo da foto do começo; sem ele, ela vai em silêncio, menos com
+    a música, que toca desde ela, e com a cena, que traz o dela.
     """
     escolhas = escolhas_certas(escolhas)
     lado = escolhas["miniatura"]
@@ -1602,7 +1605,8 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
                                        espera_da_seta=max(0.0, ENTRADA_DA_MAOZINHA - segundos),
                                        surgir_da_seta=SURGIR_DA_MAOZINHA,
                                        espera_da_miniatura=escolhas.get(MINIATURA_EM, 0.0),
-                                       **({"cena": cena} if cena else {}), **({"letreiros": letreiros} if letreiros else {}))
+                                       **({"cena": cena} if cena else {}), **({"letreiros": letreiros} if letreiros else {}),
+                                       **({"som_da_abertura": som_da_abertura} if som_da_abertura else {}))
 
 
 def largura_da_miniatura(miniatura):
@@ -4798,7 +4802,7 @@ def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, p
 
 def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None, avisos=False, musica=None,
              capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False, cor=None, escolhas=None,
-             lugares=None, por_cima=(), nos_momentos=None, segundos=None, vidro=False, cena=None):
+             lugares=None, por_cima=(), nos_momentos=None, segundos=None, vidro=False, cena=None, som_da_abertura=None):
     """
     O Editor 2 em destino: o vídeo original, inteiro, na ordem e na velocidade dele, com os
     textos da tela por cima, e depois o Editor 1 (com avisos=True, a capa dos avisos da bebida
@@ -4818,7 +4822,7 @@ def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None,
     (por_cima, com o tempo) ou o produto ou um rosto (fora dos lugares livres do momento dele, nos_momentos:
     lugares_nos_momentos; sem eles, dos livres na maior parte do vídeo, lugares: lugares_dos_textos) não
     aparece (P220 1, _letreiros). A foto abre o vídeo por segundos (sem eles, SEGUNDOS_DA_FOTO, P221 1), e a cena da
-    frase do começo, quando vem (P463 1: cena_da_frase), vai depois dela.
+    frase do começo, quando vem (P463 1: cena_da_frase), vai depois dela; o som_da_abertura, por baixo da foto (editar).
     Devolve (motivo, resumo {original, lugar, textos, legendas}): motivo "" quando deu certo.
     """
     original = videos.duracao(video)
@@ -4826,13 +4830,14 @@ def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None,
         return "o vídeo não abre", {}
     return _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamada, _lugar(lugar), avisos,
                                  musica, capa, miniatura, outras_fotos, legendas, rotulo_de_ia, cor, escolhas,
-                                 lugares, por_cima, nos_momentos, segundos, vidro, **({"cena": cena} if cena else {}))
+                                 lugares, por_cima, nos_momentos, segundos, vidro, **({"cena": cena} if cena else {}),
+                                 **({"som_da_abertura": som_da_abertura} if som_da_abertura else {}))
 
 
 def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamada, lugar, avisos=False,
                           musica=None, capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False,
                           cor=None, escolhas=None, lugares=None, por_cima=(), nos_momentos=None, segundos=None,
-                          vidro=False, cena=None):
+                          vidro=False, cena=None, som_da_abertura=None):
     """
     O Editor 2 em destino, com a duração do vídeo já medida (editar_2_e_versoes usa no 1º vídeo). nome, vantagem
     e chamada são os textos das 3 partes do vídeo, como no editar_2 (P442 1: a frase do começo, a vantagem e a
@@ -4863,7 +4868,8 @@ def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamad
     # O vídeo inteiro, na velocidade dele: só os textos entram por cima, na mesma gravação da capa e da seta.
     return (editar(video, foto, destino, avisos, musica, capa, miniatura, outras_fotos, rotulo_de_ia, cor=cor,
                    escolhas=escolhas, por_cima=por_cima, anotar=resumo, segundos=segundos,
-                   **({"cena": cena} if cena else {}), **({"letreiros": letreiros} if letreiros else {})), resumo)
+                   **({"cena": cena} if cena else {}), **({"letreiros": letreiros} if letreiros else {}),
+                   **({"som_da_abertura": som_da_abertura} if som_da_abertura else {})), resumo)
 
 
 # Como saiu o vídeo que vai ao ar, para o registro (textos fixos: o checkup conta por eles).
@@ -5001,10 +5007,11 @@ def _com_a_musica_baixinha(video, textos, destino):
 
 def _musica_da_cena(video, som, textos, musica, plano, duracao):
     """
-    A música que toca por baixo da cena da frase, abafada até a imagem se revelar (cena_da_frase.fazer, base): a nossa que já
-    vai no vídeo, no trecho logo antes do dele, para uma emendar na outra; a do próprio vídeo, do começo, quando ninguém fala
-    ali; ou uma nossa, que some quando a voz entra. None no vídeo mudo, em que a nossa música já toca do começo ao fim.
-    som: o vídeo como vai ao ar, com o som dele; musica: a nossa que vai nele por baixo da fala; duracao: a da cena.
+    A música que toca por baixo da foto do começo e da cena da frase, abafada até a imagem se revelar (cena_da_frase.fazer e
+    som_da_foto, base): a nossa que já vai no vídeo, no trecho logo antes do dele, para uma emendar na outra; a do próprio
+    vídeo, do começo, quando ninguém fala ali; ou uma nossa, que some quando a voz entra. None no vídeo mudo, em que a nossa
+    música já toca do começo ao fim. som: o vídeo como vai ao ar, com o som dele; musica: a nossa que vai nele por baixo da
+    fala; duracao: a da foto com a cena.
     """
     import estilos_da_edicao
     do_plano = ((plano or {}).get("som") or {}).get("musica") or {}
@@ -5022,12 +5029,13 @@ def _musica_da_cena(video, som, textos, musica, plano, duracao):
     return {"arquivo": escolhida, "de": videos.comeco_da_parte_cheia(escolhida), "ganho_db": 0.0, "some": True}
 
 
-def _a_cena_da_frase(video, som, textos, produto, cor, pasta, musica="", mudo=False, plano=None, qual=""):
+def _a_cena_da_frase(video, som, textos, produto, cor, pasta, musica="", mudo=False, plano=None, qual="", da_foto=None):
     """
     A cena da frase do começo do vídeo (cena_da_frase.fazer), na pasta; None, com o porquê no registro, quando ela não sai, e
     a frase volta ao lugar dela, por cima do vídeo. som: o vídeo como vai ao ar, com o som dele; musica: a nossa que vai nele
     por baixo da fala; mudo: a nossa toca do começo ao fim dele, e a cena leva só o som da revelação; plano: o do estilo,
-    quando o corpo é dele; qual: a cena já escolhida (o Editar ✏️).
+    quando o corpo é dele; qual: a cena já escolhida (o Editar ✏️); da_foto: os segundos da foto do começo, que o som dela
+    cobre também (sem eles, SEGUNDOS_DA_FOTO).
     """
     import estilos_da_edicao
     try:
@@ -5036,13 +5044,42 @@ def _a_cena_da_frase(video, som, textos, produto, cor, pasta, musica="", mudo=Fa
         cena = qual if qual in cena_da_frase.CENAS else cena_da_frase.escolher(textos, produto, onde=onde)
         duracao = cena_da_frase.tempos(frase, cena)[1]
         quadro = estilos_da_edicao.primeiro_quadro(plano, pasta) if plano else videos.quadro_na_tela(video, 0, do_arquivo=True)
-        base = None if mudo else _musica_da_cena(video, som, textos, musica, plano, duracao)
-        feita = cena_da_frase.fazer(quadro, frase, cena, pasta, cor=cor, centro=onde, base=base)
+        da_foto = 0.0 if mudo else SEGUNDOS_DA_FOTO if da_foto is None else da_foto
+        base = None if mudo else _musica_da_cena(video, som, textos, musica, plano, da_foto + duracao)
+        feita = cena_da_frase.fazer(quadro, frase, cena, pasta, cor=cor, centro=onde, base=base, da_foto=da_foto if base else 0.0)
     except Exception as e:
         logger.warning(f"⚠️ [Edição] A cena da frase deu erro: {type(e).__name__}")
         feita = cena_da_frase.SEM_O_DESENHO
     cena_da_frase.registrar(feita)
     return feita if isinstance(feita, dict) else None
+
+
+# A foto do começo ia em silêncio em todo vídeo com som próprio: 1,5 s parado e mudo, bem onde quem rola a tela decide se fica
+# (medido em 24/12/2026, nos vídeos do robô e nos do Claude). Agora a música começa com ela e abre quando o vídeo entra, como na
+# cena da frase (P463 1). Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+PROCESSO_DO_SOM_DA_FOTO = "edição do vídeo: som na foto do começo"
+COM_A_CENA, SEM_SOM_NA_FOTO = "com a cena da frase", "a foto em silêncio"
+
+
+def _som_da_foto(video, som, textos, pasta, musica="", plano=None, segundos=None):
+    """
+    O som da foto do começo no vídeo que vai sem a cena da frase (cena_da_frase.som_da_foto): o arquivo, na pasta, ou None,
+    com o registro. O que os parâmetros dizem: _a_cena_da_frase.
+    """
+    segundos = SEGUNDOS_DA_FOTO if segundos is None else segundos
+    try:
+        base = _musica_da_cena(video, som, textos, musica, plano, segundos)
+        if base and base.get("some"):
+            # Uma música que só existe ali e dá lugar à voz: nada nela "abre", e abafada ela só soaria longe.
+            base["aberta"] = True
+        feito = cena_da_frase.som_da_foto(segundos, pasta, base)
+    except Exception as e:
+        logger.warning(f"⚠️ [Edição] O som da foto do começo deu erro: {type(e).__name__}")
+        base, feito = None, None
+    registro_processos.registrar("shopee_video", PROCESSO_DO_SOM_DA_FOTO,
+                                 SEM_SOM_NA_FOTO if not feito else "uma nossa, até a voz entrar" if base.get("some")
+                                 else "a do próprio vídeo" if base["arquivo"] == som else "a que segue no vídeo", ok=bool(feito))
+    return feito
 
 
 def segundos_a_mais(pronto):
@@ -5109,7 +5146,8 @@ def _conferir_o_alto_ao_lado(video, textos, canto, produto):
 
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
-                       corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0):
+                       corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0,
+                       som_da_capa=False):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -5155,7 +5193,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     de edição do curso, P420 1 e P421 1: edicao_claude), a IA vê o vídeo como veio (video), e a edição vai no corpo,
     que já tem a legenda e os textos da skill: por cima dele vão só a capa, a seta, a miniatura e a chamada do fim,
     sem a legenda da fala, a frase do começo e a música de fundo (e, com sem_a_chamada, sem a chamada: a voz já a faz, e
-    o Claude pediu; com miniatura_em, a miniatura só entra nesse segundo dele, MINIATURA_EM); o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️ refaz do mesmo jeito ("da_skill" no que ele
+    o Claude pediu; com miniatura_em, a miniatura só entra nesse segundo dele, MINIATURA_EM; com som_da_capa, o som dele já
+    traz, no começo, o da foto do começo); o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️ refaz do mesmo jeito ("da_skill" no que ele
     guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo. Com um estilo
     (estilos_da_edicao: a Zoeira ou o Dinâmico), o servidor faz o corpo nele, com a legenda, a música e os sons, e por
     cima vão as mesmas peças; o vídeo que não serve para o estilo vai com a edição de sempre. Nela, com um estilo pedido
@@ -5343,6 +5382,11 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         cena = _a_cena_da_frase(video, corpo or com_musica or video, textos, produto, cor, pasta_da_cena, baixinha,
                                 bool(musica), plano)
         etapas.feita("cena")
+    # A foto do começo com som (_som_da_foto): o da cena já a cobre, e a nossa música, quando é o som do vídeo, também.
+    som_da_abertura = videos.NO_CORPO if corpo_da_skill and som_da_capa else None
+    if textos and not cena and not musica and not corpo_da_skill:
+        pasta_da_cena = pasta_da_cena or tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
+        som_da_abertura = _som_da_foto(video, corpo or com_musica or video, textos, pasta_da_cena, baixinha, plano)
     if o_alto:
         o_alto()
         etapas.feita("lugares")
@@ -5353,6 +5397,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                              "musica": musica_da_vez[0] if musica_da_vez else "", "avisos": bool(avisos),
                              "rotulo_de_ia": bool(rotulo_de_ia), "escolhas": escolhas,
                              "segundos_da_foto": SEGUNDOS_DA_FOTO, **({"da_skill": True} if corpo else {}),
+                             **({"som_da_capa": True} if som_da_abertura == videos.NO_CORPO else {}),
                              **({"cor_da_capa": list(cor_da_faixa(foto, na_capa, segunda))}
                                 if capa and textos.get("cor") in SEM_COR else {}),
                              **({"cena": cena["cena"]} if cena else {})}
@@ -5374,7 +5419,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                                     escolhas=escolhas, lugares=lugares_dos_textos(textos, canto),
                                     por_cima=textos.get("por_cima", ()),
                                     nos_momentos=lugares_nos_momentos(textos, canto),
-                                    vidro=manchetes_no_vidro(textos), **({"cena": cena} if cena else {}))
+                                    vidro=manchetes_no_vidro(textos), **({"cena": cena} if cena else {}),
+                                    **({"som_da_abertura": som_da_abertura} if som_da_abertura else {}))
     except Exception as e:
         # O erro no meio do Editor 2 também deixa o vídeo ir com o Editor 1.
         motivo_2, resumo = f"erro ({type(e).__name__})", {}
@@ -5423,7 +5469,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     sob = {}
     motivo_1 = editar(corpo or com_musica or video, foto, destino, avisos, musica, abertura, miniatura, outras_fotos,
                       rotulo_de_ia, cor=cor, escolhas=escolhas, por_cima=textos.get("por_cima", ()), anotar=sob,
-                      **({"cena": cena} if cena else {}))
+                      **({"cena": cena} if cena else {}), **({"som_da_abertura": som_da_abertura} if som_da_abertura else {}))
     if not motivo_1:
         _registrar_o_que_sumiu(sob.get("sob_o_criador"))
         _registrar_o_volume(sob.get("volume"))
@@ -5536,9 +5582,15 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     comeco, meio, fim = partes_na_tela(textos)
     # A cena da frase do rascunho, a mesma, refeita (P463 1); o corpo editado pelo Claude já traz a dele.
     cena, pasta_da_cena = None, ""
+    segundos = (guardado or {}).get("segundos_da_foto") or SEGUNDOS_DA_FOTO_SEM_ANOTACAO
     if (guardado or {}).get("cena") and textos.get("gancho") and not da_skill and not avisos:
         pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
-        cena = _a_cena_da_frase(video, video, textos, "", cor, pasta_da_cena, mudo=bool(musica), qual=guardado["cena"])
+        cena = _a_cena_da_frase(video, video, textos, "", cor, pasta_da_cena, mudo=bool(musica), qual=guardado["cena"],
+                                da_foto=segundos)
+    som_da_abertura = videos.NO_CORPO if da_skill and guardado.get("som_da_capa") else None
+    if textos and not cena and not musica and not da_skill:
+        pasta_da_cena = pasta_da_cena or tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
+        som_da_abertura = _som_da_foto(video, video, textos, pasta_da_cena, segundos=segundos)
     if cena:
         comeco = None
     if da_skill:
@@ -5548,8 +5600,8 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
                               bool((guardado or {}).get("rotulo_de_ia")), cor=cor, escolhas=escolhas,
                               lugares=lugares_dos_textos(textos, canto), por_cima=textos.get("por_cima", ()),
                               nos_momentos=lugares_nos_momentos(textos, canto),
-                              segundos=(guardado or {}).get("segundos_da_foto") or SEGUNDOS_DA_FOTO_SEM_ANOTACAO,
-                              vidro=manchetes_no_vidro(textos), **({"cena": cena} if cena else {}))
+                              segundos=segundos, vidro=manchetes_no_vidro(textos), **({"cena": cena} if cena else {}),
+                              **({"som_da_abertura": som_da_abertura} if som_da_abertura else {}))
     _largar_a_cena(pasta_da_cena)
     if motivo:
         return motivo, ""

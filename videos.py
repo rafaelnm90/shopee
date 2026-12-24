@@ -402,6 +402,9 @@ def abafar_ate(desde, entrada, saida):
             f"[{marca}_c][{marca}_d]amix=inputs=2:normalize=0:duration=first{saida}")
 
 
+# O som da abertura (a foto do começo e a cena da frase) que já vem no começo do som do próprio vídeo: o corpo que o Claude
+# edita (edicao_claude, som_da_capa).
+NO_CORPO = "no corpo"
 SURGIR_DA_MINIATURA = 0.25          # s, na que espera a frase do começo sair (espera_da_miniatura)
 # O vídeo comprido e agitado em 1080x1920 pode passar do que o bot consegue mandar (50 MB): a taxa máxima o segura neste
 # tamanho. No curto, ela passa longe do que o vídeo usa e não vai.
@@ -443,7 +446,8 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
                              centro_seta=None, pulso_da_seta=(0, 1), capa=None, musica=None, total=0.0,
                              outras=(), troca=0.0, capa_do_resto=None, moldura=None, espera_da_moldura=0.0,
                              passagem=0.0, sem_seta=(), sem_moldura=(), ganho=0.0, espera_da_seta=0.0,
-                             surgir_da_seta=0.0, espera_da_miniatura=0.0, cena=None, taxa=0, letreiros=()):
+                             surgir_da_seta=0.0, espera_da_miniatura=0.0, cena=None, taxa=0, letreiros=(),
+                             som_da_abertura=None):
     """
     O ffmpeg da edição: a foto em tela cheia (fundo preto) por `segundos`, ou a `capa` no
     lugar dela, quando vier (uma imagem já montada, como a da bebida alcoólica com os
@@ -454,8 +458,9 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
     com o centro em `centro_seta`, `espera_da_seta` segundos depois da foto (a animação começa
     ali), aparecendo aos poucos em `surgir_da_seta` segundos, até o fim; `pulso_da_seta` =
     (primeiro quadro, quantos quadros) é o trecho do fim da animação que se repete até o fim do
-    vídeo. O som do vídeo começa depois da foto, que vai em silêncio;
-    vídeo sem som sai sem som. Com a `musica` (caminho de um arquivo de áudio), ela é o som do
+    vídeo. O som do vídeo começa depois da foto; por baixo dela (e da cena) vai o `som_da_abertura` (um arquivo, que pode
+    passar um pouco para dentro do vídeo, ou NO_CORPO, quando o som do próprio vídeo já traz o dela no começo), e, sem ele,
+    ela vai em silêncio; vídeo sem som sai sem som. Com a `musica` (caminho de um arquivo de áudio), ela é o som do
     vídeo inteiro, foto incluída (`total` segundos), em laço se o vídeo for mais longo,
     entrando e saindo devagar; o som do vídeo não entra. Com as `outras` (caminhos de outras
     fotos do produto, na ordem), a miniatura troca entre a `foto` e cada uma delas, uma volta
@@ -477,6 +482,9 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
     _letreiros_por_cima) vão por cima do corpo, por baixo da miniatura, nos segundos dele.
     """
     na_cena = float(cena["segundos"]) if cena else 0.0
+    if cena and cena.get("desde_a_foto"):
+        som_da_abertura = cena["som"]
+    som_da_abertura = som_da_abertura if com_audio and not musica else None
     if cena:
         # A seta e a moldura contam o tempo desde a abertura, e o que é do corpo começa depois da cena.
         sem_seta, sem_moldura = ([(a + na_cena, b + na_cena) for a, b in trechos] for trechos in (sem_seta, sem_moldura))
@@ -499,7 +507,7 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
             # As outras fotos entram por último na lista: os números das outras entradas não mudam.
             # Cada foto cabe no quadrado da miniatura, sem esticar: a de outra loja que não é
             # quadrada não passa do canto que é conferido livre do que o criador pôs na tela.
-            primeira = 3 + (1 if seta else 0) + (1 if musica or com_audio else 0)
+            primeira = 3 + (1 if seta else 0) + (1 if musica or com_audio and som_da_abertura != NO_CORPO else 0)
             indices = [2] + list(range(primeira, primeira + len(outras)))
             anterior = "corpo"
             for n, indice in enumerate(indices):
@@ -551,6 +559,16 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
                 f";[abrindo][da_cena]amix=inputs=2:normalize=0:duration=first,alimiter=limit={PICO_DO_SOM}:level=disabled[a]"
                 if cena.get("som") else ";[abrindo]anull[a]")
         saida += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
+    elif som_da_abertura == NO_CORPO:
+        filtro += f";[1:a]aresample=44100,aformat=channel_layouts=stereo{_ajuste_do_som(ganho)}[a]"
+        saida += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
+    elif som_da_abertura:
+        entradas += ["-i", som_da_abertura]
+        espera = round((segundos + na_cena) * 1000)
+        filtro += (f";[{4 if seta else 3}:a]aresample=44100,aformat=channel_layouts=stereo[abre];"
+                   f"[1:a]aresample=44100,aformat=channel_layouts=stereo{_ajuste_do_som(ganho)},adelay={espera}|{espera}[som];"
+                   f"[abre][som]amix=inputs=2:normalize=0:duration=longest,alimiter=limit={PICO_DO_SOM}:level=disabled[a]")
+        saida += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
     elif com_audio:
         silencio = 4 if seta else 3
         calado = segundos if not cena or cena.get("som") else segundos + na_cena
@@ -581,7 +599,7 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
         indice = entradas.count("-i")
         entradas += ["-i", cena["video"]]
         filtro += f";[{indice}:v]{TELA_DA_EDICAO}[cena];[cena][so_o_corpo]concat=n=2:v=1:a=0[corpo]"
-        if cena.get("som") and (musica or com_audio):
+        if cena.get("som") and (musica or com_audio and not som_da_abertura):
             entradas += ["-i", cena["som"]]
             espera = round(segundos * 1000)
             filtro += (f";[{indice + 1}:a]aresample=44100,aformat=channel_layouts=stereo"
@@ -601,7 +619,7 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
                          centro_seta=None, espera=300, pulso_da_seta=(0, 1), capa=None, musica=None, outras=(),
                          moldura=None, espera_da_moldura=0.0, passagem=0.0, sem_seta=(),
                          sem_moldura=(), ganho=0.0, espera_da_seta=0.0, surgir_da_seta=0.0, espera_da_miniatura=0.0,
-                         cena=None, letreiros=()):
+                         cena=None, letreiros=(), som_da_abertura=None):
     """
     Grava em destino o vídeo com a foto (bytes) no começo e em miniatura por cima, e a seta
     (caminho de uma animação APNG com fundo transparente), se vier. Com a `capa` (bytes de
@@ -618,7 +636,8 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
     `sem_moldura` (P218 1). Com o `ganho` (dB), o som do vídeo
     sobe ou desce esse tanto, sem estourar (P222 1). A `cena` da frase do começo (cena_da_frase.fazer) vai entre a
     abertura e o vídeo. Os `letreiros` (imagem PNG em bytes, parada ou animada, início, fim, x, y) vão por cima do vídeo,
-    nos segundos dele. Devolve "" quando
+    nos segundos dele. O `som_da_abertura` vai por baixo da foto e da cena, no vídeo que tem som (comando_foto_e_miniatura).
+    Devolve "" quando
     deu certo, ou o motivo fixo de não ter dado (o destino não fica pela metade).
     """
     if not foto:
@@ -671,7 +690,7 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
                                            caminhos_das_outras if troca else (), troca, caminho_do_resto,
                                            caminho_da_moldura, espera_da_moldura, passagem, sem_seta,
                                            sem_moldura, ganho, espera_da_seta, surgir_da_seta, espera_da_miniatura, cena,
-                                           taxa_que_cabe(inteiro), _gravar_os_letreiros(letreiros, pasta))
+                                           taxa_que_cabe(inteiro), _gravar_os_letreiros(letreiros, pasta), som_da_abertura)
         try:
             feito = subprocess.run(comando, capture_output=True, timeout=espera)
         except subprocess.TimeoutExpired:

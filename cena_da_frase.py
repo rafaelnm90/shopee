@@ -238,15 +238,17 @@ PASTA_DOS_SONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia
 SONS = {LUZ: ("clique", 0.01, 0.62), CORTINA: ("pano", 0.16, 0.50), EMBACADO: ("sopro", 0.10, 0.42),
         HOLOFOTE: ("sopro", 0.10, 0.42), CORTE: ("lamina", 0.0, 0.60)}
 SOME_NA_FALA = 0.40                     # s: a música que só existe na cena some quando a voz do vídeo entra
+# Sem a cena, a foto do começo leva só a música, e o vídeo entra com este som.
+SEM_CENA, SOM_DO_VIDEO_ENTRANDO, ABRE_ANTES_DO_VIDEO = "", ("sopro", 0.10, 0.30), 0.10
 
 
 def _comando_do_som(cena, revela, duracao, destino, base=None):
     """
     O ffmpeg do som da cena, já no volume em que ele vai: só o som da revelação ou, com a base ({"arquivo", "de", "ganho_db",
-    "ate_db", "some"}), a música por baixo, abafada até a revelação. ate_db: o volume com que ela segue no vídeo; some: ela
-    acaba junto com a cena.
+    "ate_db", "some", "aberta"}), a música por baixo, abafada até a revelação. ate_db: o volume com que ela segue no vídeo;
+    some: ela acaba junto com a cena; aberta: ela não vai abafada.
     """
-    nome, antes, volume = SONS[cena]
+    nome, antes, volume = SONS.get(cena, SOM_DO_VIDEO_ENTRANDO)
     atraso = round(max(0.0, revela - antes) * 1000)
     preparo = "aresample=44100,aformat=channel_layouts=stereo"
     entradas = ["-i", os.path.join(PASTA_DOS_SONS, f"{nome}.flac")]
@@ -261,7 +263,8 @@ def _comando_do_som(cena, revela, duracao, destino, base=None):
         elif abs(segue) > 0.5:
             filtro += (f",volume=eval=frame:volume='pow(10\\,{segue:.2f}*min(1\\,max(0\\,(t-{revela:.3f})/"
                        f"{max(0.1, duracao - revela):.3f}))/20)'")
-        filtros += [filtro + "[musica]", videos.abafar_ate(revela, "[musica]", "[base]")]
+        filtros += [filtro + "[base]"] if base.get("aberta") else [filtro + "[musica]",
+                                                                   videos.abafar_ate(revela, "[musica]", "[base]")]
         vozes += "[base]"
     filtros.append(f"{vozes}amix=inputs={2 if base else 1}:normalize=0:duration=longest,apad=whole_dur={duracao:.3f},"
                    f"atrim=0:{duracao:.3f},alimiter=limit={videos.PICO_DO_SOM}:level=disabled[som]")
@@ -279,6 +282,17 @@ def fazer_o_som(cena, revela, duracao, destino, base=None):
         except (OSError, subprocess.SubprocessError):
             pass
     return False
+
+
+def som_da_foto(segundos, pasta, base):
+    """
+    O som da foto do começo no vídeo que vai sem a cena: a música da base, que abre quando o vídeo entra (_comando_do_som).
+    Devolve o arquivo, na pasta, ou None sem a base ou sem o som.
+    """
+    destino = os.path.join(pasta, "foto.wav")
+    if not base or not fazer_o_som(SEM_CENA, segundos - ABRE_ANTES_DO_VIDEO, segundos, destino, base):
+        return None
+    return destino
 
 
 # --- A cena ---
@@ -304,11 +318,12 @@ def desenhar(plano, destino, espera=LIMITE_DO_DESENHO):
     return ""
 
 
-def fazer(quadro, frase, cena, pasta, cor=None, centro=None, base=None):
+def fazer(quadro, frase, cena, pasta, cor=None, centro=None, base=None, da_foto=0.0):
     """
     A cena pronta na pasta, para o videos.com_foto_e_miniatura: {"video", "som", "segundos", "revela", "cena", "frase"}, ou o
     porquê fixo (texto) de ela não sair. quadro: o 1º quadro do vídeo na tela (PNG); cor: a do produto (RGB); centro: onde o
-    produto está (px de 720x1280); base: a música da cena (_comando_do_som).
+    produto está (px de 720x1280); base: a música da cena (_comando_do_som); da_foto: os segundos da foto do começo, que o som
+    da cena cobre também, antes dela ("desde_a_foto").
     """
     if not quadro_serve(quadro):
         return QUADRO_RUIM
@@ -321,8 +336,9 @@ def fazer(quadro, frase, cena, pasta, cor=None, centro=None, base=None):
                        "frase": partes_da_frase(frase), "revela": revela, "duracao": duracao}, video)
     if porque:
         return porque
-    return {"video": video, "som": som if fazer_o_som(cena, revela, duracao, som, base) else None, "segundos": duracao,
-            "revela": revela, "cena": cena, "frase": frase}
+    feito = fazer_o_som(cena, da_foto + revela, da_foto + duracao, som, base)
+    return {"video": video, "som": som if feito else None, "segundos": duracao, "revela": revela, "cena": cena, "frase": frase,
+            "desde_a_foto": bool(feito and da_foto)}
 
 
 def registrar(cena):

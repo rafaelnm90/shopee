@@ -2,11 +2,11 @@
 A conferência do vídeo pronto (pedido do Rafael, 23/12/2026, 22h11: "qro q vc valide as coisas q vc faz. Ou seja vc vai
 abrir o vídeo e assistir o vídeo seu com olhar crítico"; DECISOES.md, Trabalho com o Claude).
 
-O vídeo que o robô edita sozinho vai a quem pediu sem passar pelos olhos do Claude. Aqui ele é aberto e medido do começo
-ao fim antes de ir, já com a capa, a miniatura, a seta e a chamada (defeitos): quadro preto no meio, imagem parada que no
-original se mexe, vídeo sem som, som estourado, tamanho e duração errados. O que já vem no vídeo de origem (uma passagem em
-preto, um trecho parado) não conta. O texto por cima de texto é conta exata, feita no plano, antes do desenho
-(estilos_da_edicao.defeitos_do_plano).
+O vídeo que o robô edita sozinho vai a quem pediu sem passar pelos olhos do Claude. Aqui ele é aberto e medido do
+começo ao fim antes de ir, já com a capa, a miniatura, a seta e a chamada (defeitos): quadro preto no meio, imagem
+parada que no original se mexe, vídeo sem som ou que começa em silêncio, som estourado, tamanho e duração errados. O
+que já vem no vídeo de origem (uma passagem em preto, um trecho parado) não conta. O texto por cima de texto é conta
+exata, feita no plano, antes do desenho (estilos_da_edicao.defeitos_do_plano).
 
 A IA ficou de fora: na prova de 23/12/2026, com dez vídeos, ela não viu a legenda por cima da outra no vídeo que o Rafael
 apontou, acusou uma frase que só estava entrando e levou até 2 minutos num deles.
@@ -27,6 +27,8 @@ PROCESSO = "edição do vídeo: conferência do pronto"
 SEM_DEFEITO, REFEITO, COM_DEFEITO = "sem defeito", "refeito na edição normal", "com defeito"
 PRETO, PARADO, MUDO = "quadro preto no meio", "imagem parada", "sem som"
 ESTOURADO, TAMANHO, DURACAO = "som estourado", "tamanho errado", "duração errada"
+# O vídeo tem som e começa sem ele: quem rola a tela decide ali se fica (até 24/12/2026, a foto do começo ia sempre muda).
+COMECO_MUDO, COMECO, SILENCIO = "começo sem som", 1.0, -60.0        # s do começo e o pico dele, em dBFS
 
 TELA = videos.TELA_DO_ARQUIVO
 # O que conta: um preto de 0,1 s; 1,5 s a mais de imagem parada que no original; um pico acima do que o AAC passa sozinho.
@@ -70,6 +72,22 @@ def medir(video, espera=180):
             "pico": float(picos[-1]) if picos else None, "duracao": duracao, "tamanho": videos.tamanho_do_quadro(video)}
 
 
+def comeco_mudo(video, espera=60):
+    """O vídeo, que tem som, começa em silêncio? False também quando não deu para medir."""
+    try:
+        dito = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-t", str(COMECO), "-i", video, "-vn", "-af", "volumedetect",
+                               "-f", "null", "-"], capture_output=True, text=True, timeout=espera).stderr or ""
+    except (OSError, subprocess.SubprocessError):
+        return False
+    pico = re.search(r"max_volume:\s*(-?[\d.]+) dB", dito)
+    return bool(pico) and float(pico.group(1)) < SILENCIO
+
+
+def pedem_outra_edicao(achados):
+    """Algum destes defeitos sai refazendo o vídeo na edição Normal? O começo sem som sairia igual nela."""
+    return any(achado != COMECO_MUDO for achado in achados)
+
+
 def _em_pe(tamanho):
     largura, altura = tamanho
     return bool(largura and altura) and abs(largura / altura - PROPORCAO) <= FOLGA_DA_PROPORCAO
@@ -96,6 +114,8 @@ def defeitos(video, original="", abertura=0.0):
         achados.append(PARADO)
     if videos.mudo(video):
         achados.append(MUDO)
+    elif comeco_mudo(video):
+        achados.append(COMECO_MUDO)
     if pronto["pico"] is not None and pronto["pico"] > PICO_MAXIMO:
         achados.append(ESTOURADO)
     if antes and abs(pronto["duracao"] - abertura - antes["duracao"]) > FOLGA_DA_DURACAO:

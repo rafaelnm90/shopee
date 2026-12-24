@@ -10,11 +10,12 @@ pacote), e faz as folhas para assistir do começo ao fim, em tamanho que dá par
 de devolver, nunca o corpo sozinho. Ferramenta do Claude, fora dos robôs.
 
     python3 .claude/scripts/como_ele_ve.py CORPO.mp4 PASTA_DO_VIDEO SAIDA.mp4 [--sem-a-chamada] [--miniatura-em 2.0]
-        [--capa "Frase"] [--cor preto]
+        [--capa "Frase"] [--cor preto] [--som-da-capa]
 
 PASTA_DO_VIDEO: a do vídeo no pacote aberto, com o dados.json e a foto.jpg. --sem-a-chamada: sem a caixa vermelha (o
 mesmo do opcoes.json que volta com o editado). --miniatura-em: a miniatura só entra nesse segundo do corpo (o miniatura_em
-do opcoes.json), com a frase do começo de ponta a ponta. --capa e --cor: a frase da capa e a cor do produto, quando o
+do opcoes.json), com a frase do começo de ponta a ponta. --som-da-capa: o som do corpo já traz, no começo, os 1,5 s da
+capa (o som_da_capa do opcoes.json); sem ele, a capa vai em silêncio. --capa e --cor: a frase da capa e a cor do produto, quando o
 dados.json não traz o por_cima (o vídeo de IA do robô, cujos textos o servidor só escreve depois).
 """
 import argparse
@@ -32,7 +33,7 @@ os.environ.setdefault("BOT_TOKEN", "1:a")
 QUADROS_POR_SEGUNDO, LARGURA, COLUNAS, LINHAS = 6, 360, 6, 2
 
 
-def o_que_vai_por_cima(dados, capa="", sem_a_chamada=False, miniatura_em=0.0, cor=""):
+def o_que_vai_por_cima(dados, capa="", sem_a_chamada=False, miniatura_em=0.0, cor="", som_da_capa=False):
     """O "refazer" do edicao_video para este vídeo, como o espera_do_claude o usa no servidor."""
     guardado = dict(dados.get("por_cima") or {})
     if not guardado:
@@ -46,6 +47,8 @@ def o_que_vai_por_cima(dados, capa="", sem_a_chamada=False, miniatura_em=0.0, co
         guardado["textos"] = dict(guardado.get("textos") or {}, chamada="")
     if miniatura_em:
         guardado["escolhas"] = dict(guardado.get("escolhas") or {}, miniatura_em=miniatura_em)
+    if som_da_capa:
+        guardado["som_da_capa"] = True
     return guardado
 
 
@@ -75,6 +78,7 @@ def main():
     leitor.add_argument("saida")
     leitor.add_argument("--sem-a-chamada", action="store_true")
     leitor.add_argument("--miniatura-em", type=float, default=0.0)
+    leitor.add_argument("--som-da-capa", action="store_true")
     leitor.add_argument("--capa", default="")
     leitor.add_argument("--cor", default="")
     pedido = leitor.parse_args()
@@ -84,7 +88,8 @@ def main():
         dados = json.load(arquivo)
     with open(os.path.join(pedido.pasta, "foto.jpg"), "rb") as arquivo:
         foto = arquivo.read()
-    guardado = o_que_vai_por_cima(dados, pedido.capa, pedido.sem_a_chamada, pedido.miniatura_em, pedido.cor)
+    guardado = o_que_vai_por_cima(dados, pedido.capa, pedido.sem_a_chamada, pedido.miniatura_em, pedido.cor,
+                                  pedido.som_da_capa)
     if pedido.cor in edicao_video.SEM_COR and not guardado.get("cor_da_capa"):
         # O produto sem cor: a capa na cor viva da foto, como o servidor a faz.
         guardado["cor_da_capa"] = list(edicao_video.cor_da_faixa(foto, *edicao_video.cores_da_capa(guardado["textos"], foto)))
