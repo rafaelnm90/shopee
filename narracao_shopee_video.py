@@ -151,8 +151,9 @@ Comece a "cena" no jeito em que a do exemplo começa, com a cena deste produto, 
 
 Regras das frases:
 - Só o que o vídeo e o nome do produto mostram: nada de medida, material, resultado ou garantia que não apareça.
-- Nada de saúde nem de bem-estar (aliviar, massagear, relaxar o corpo, melhorar a postura ou o sono), nem que o produto
-dura, é seguro, não escorrega, não estraga ou não machuca, mesmo que o nome dele diga: o vídeo não prova.
+- Nada de saúde nem de bem-estar (aliviar, massagear, relaxar o corpo, melhorar a postura ou o sono), nem resultado no corpo
+(o cabelo que para de cair ou cresce, a pele que clareia, o peso que some), nem que o produto dura, é seguro, não escorrega,
+não estraga ou não machuca, mesmo que o nome dele diga: o vídeo não prova.
 - Sem preço, desconto, frete, cupom ou promoção.
 - Sem marca, nome de loja, personagem, time ou pessoa famosa, e sem falar do símbolo ou do logotipo que aparece nele: use o
 nome genérico do produto.
@@ -237,7 +238,7 @@ DIZ_QUE_COMPROU = "diz que comprou ou usou"
 TOM_DE_COMERCIAL = "tem palavra de comercial"
 SO_DESCREVE = "só descreve o que a imagem já mostra"
 COPIA_O_EXEMPLO = "copia o exemplo do pedido"
-PROIBIDAS = (promessas.PROMETE_SAUDE, promessas.PROMETE_DEMAIS, FALA_DA_MARCA, FALA_DE_PRECO, DIZ_QUE_COMPROU, COPIA_O_EXEMPLO)
+PROIBIDAS = (promessas.PROMETE_SAUDE, promessas.PROMETE_NO_CORPO, promessas.PROMETE_DEMAIS, FALA_DA_MARCA, FALA_DE_PRECO, DIZ_QUE_COMPROU, COPIA_O_EXEMPLO)
 _NAO_DIZ = (
     (FALA_DA_MARCA, re.compile(
         r"\b(?:da|de|pela) marca\b|\b(?:a|uma) marca\b(?! d)|\bmarca (?:famosa|conhecida|registrada|original)\b|\blogotipo\w*"
@@ -833,7 +834,20 @@ def escrever_a_fala(video, nome, duracao, palavras):
     registro_processos.registrar("shopee_video", PROCESSO_DA_FALA, como,
                                  f"{todas - len(_que_nao_servem(escrita, nome))} de {todas} frases servem"
                                  + (f": {porques}" if porques else ""), ok=True)
-    return escrita
+    return _revisada(escrita)
+
+
+def _revisada(escrita):
+    """
+    A escrita (frases_da_resposta) com a ortografia e a concordância revisadas, como os textos da tela: a voz de uma amostra de
+    24/12/2026 disse "os fios caem no pente e parecem que nunca passam daquele tamanho".
+    """
+    import edicao_video
+    cena, incomodo, partes = escrita
+    frases = [{"fala": frase} for frase in (cena, incomodo, *(parte.fala for parte in partes))]
+    edicao_video.revisar_lugares([(frase, "fala", len(frase["fala"]) + 12) for frase in frases if frase["fala"]])
+    cena, incomodo, *faladas = (frase["fala"] for frase in frases)
+    return cena, incomodo, [parte._replace(fala=fala) for parte, fala in zip(partes, faladas)]
 
 
 def roteiro_do_tamanho(video, nome, duracao, palavras):

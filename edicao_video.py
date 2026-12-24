@@ -2378,9 +2378,10 @@ def _texto_certo(texto, maximo):
 # letras do português (o acento que falta, a letra trocada), que a conferência das letras não vê.
 # Pedido do Rafael em 30/10: DECISOES.md, Shopee Vídeo.
 PROMPT_DA_REVISAO = (
-    "Revise a ortografia e a acentuação destes textos curtos em português do Brasil, que vão na tela de um "
-    "vídeo. Corrija só letras, acentos e palavras escritas errado: não mude o sentido, não troque palavra "
-    "certa, não acrescente nem tire nada. Responda só com o mesmo JSON, as mesmas chaves e os textos "
+    "Revise a ortografia, a acentuação e a concordância destes textos curtos em português do Brasil, que vão na tela ou na "
+    "voz de um vídeo. Corrija só letras, acentos, palavras escritas errado e o plural ou o singular trocado (ex.: \"os fios "
+    "parecem que nunca crescem\" vira \"os fios parece que nunca crescem\"): não mude o sentido, o jeito de falar nem o \"pra\", "
+    "não troque palavra certa, não acrescente nem tire nada. Responda só com o mesmo JSON, as mesmas chaves e os textos "
     "revisados:\n{textos}")
 # A revisão que muda mais que a ortografia (outra frase, palavra a mais ou a menos, texto cortado)
 # não vale: fica o texto como a IA o deu.
@@ -3334,7 +3335,8 @@ PROMPT_DA_FRASE_DO_COMECO = (
     "- só serve para este produto: nada de \"perfeito\", \"ideal\", \"incrível\", \"de verdade\", nem só o nome dele;\n"
     "- usa a palavra que todo mundo conhece, e não o nome técnico;\n"
     "- não promete o que não dá para ver nos quadros, como \"não machuca\", \"não escorrega\", \"não cansa\", \"não rasga\", "
-    "\"é seguro\", \"não esquenta\" ou \"dura mais\";\n"
+    "\"é seguro\", \"não esquenta\" ou \"dura mais\", nem resultado no corpo de quem usa (\"meu cabelo parou de cair\", "
+    "\"minha pele clareou\");\n"
     "- não aumenta o que o vídeo diz: se ele fala em menos óleo, a frase não diz sem óleo;\n"
     "- se fala em voz alta sem travar;\n"
     "- tem de 4 a 8 palavras e no máximo {maximo} caracteres, contando os espaços;\n"

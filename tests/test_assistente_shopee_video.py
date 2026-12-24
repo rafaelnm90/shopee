@@ -463,6 +463,33 @@ def test_titulo_curto_pede_de_novo_e_fica_com_o_mais_longo(monkeypatch):
     assert len(rodar(asv.textos_do_video("v.mp4"))["titulo"]) == 120
 
 
+TAGS_DO_CABELO = "#cabelo #cuidadoscapilares #kitcapilar"
+TITULO_COMPRIDO = "Kit completo para cuidar do cabelo em casa, com shampoo, máscara e tônico na mesma caixa. "
+
+
+def test_titulo_que_promete_e_pedido_de_novo(monkeypatch):
+    # O vídeo de um kit de cabelo, na amostra de 24/12/2026: "Meu cabelo parou de cair no banho" na tela. O título é o texto do post.
+    def com(titulo):
+        return dict(_com_titulo(0), titulo=titulo)
+    promete = com(f"{TITULO_COMPRIDO}Faz o cabelo crescer! {TAGS_DO_CABELO}")
+    serve = com(f"{TITULO_COMPRIDO}Olha que caixa linda! {TAGS_DO_CABELO}")
+    assert asv.tamanho_no_app(promete["titulo"]) >= asv.TITULO_MIN
+    chamadas = _respostas(monkeypatch, promete, serve)
+    assert rodar(asv.textos_do_video("v.mp4", "Kit Capilar"))["titulo"] == serve["titulo"] and len(chamadas) == 2
+    # Prometendo de novo, a frase da promessa sai, e o resto do título fica.
+    _respostas(monkeypatch, promete, promete)
+    assert rodar(asv.textos_do_video("v.mp4", "Kit Capilar"))["titulo"] == f"{TITULO_COMPRIDO}{TAGS_DO_CABELO}"
+    # O que o produto faz pelo nome dele não é promessa: vai na 1ª.
+    chamadas = _respostas(monkeypatch, com("Massageador de pescoço que massageia de verdade " + "a" * asv.TITULO_MIN))
+    rodar(asv.textos_do_video("v.mp4", "Massageador de Pescoço"))
+    assert len(chamadas) == 1
+    with asv.db.conexao() as con:
+        anotados = [linha[0] for linha in con.execute("SELECT resultado FROM registro_processos WHERE processo = ? ORDER BY rowid",
+                                                      (asv.PROCESSO_DA_PROMESSA_NO_TITULO,))]
+    assert anotados == ["outro título", "a frase da promessa saiu"]
+    assert asv.sem_a_promessa(f"Faz o cabelo crescer {TAGS_DO_CABELO}") == f"Faz o cabelo crescer {TAGS_DO_CABELO}"
+
+
 def test_titulo_curto_com_violacao_na_segunda_resposta_pula(monkeypatch):
     _respostas(monkeypatch, _com_titulo(115), _com_titulo(100, violacao=True, motivo="marca"))
     assert rodar(asv.textos_do_video("v.mp4"))["violacao"] is True

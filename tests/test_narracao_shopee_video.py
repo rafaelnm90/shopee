@@ -7,6 +7,7 @@ import wave
 
 import pytest
 
+import edicao_video
 import narracao_shopee_video as narracao
 import promessas
 import registro_processos
@@ -217,8 +218,10 @@ def _com_respostas(monkeypatch, respostas):
     return pedidos
 
 
-def _da_fala(monkeypatch):
+def _da_fala(monkeypatch, revisar=lambda lugares: None):
+    """O que vai ao registro; revisar: a revisão da IA, aqui sem mexer em nada."""
     anotados = []
+    monkeypatch.setattr(edicao_video, "revisar_lugares", revisar)
     monkeypatch.setattr(registro_processos, "registrar", lambda robo, processo, resultado, detalhe="", ok=True, **_:
                         anotados.append((processo, resultado, detalhe, ok)))
     return anotados
@@ -263,6 +266,27 @@ def test_no_trecho_em_que_ninguem_fala_a_ia_conta_o_que_aparece_ali(monkeypatch)
     pedidos = _com_respostas(monkeypatch, [resposta(*comeco, *fim)])
     narracao.escrever_a_fala("v.mp4", "Chinelo", 38.9, 90)
     assert len(pedidos) == 1
+
+
+def test_a_fala_passa_pela_revisao_antes_da_voz(monkeypatch):
+    # A amostra de 24/12/2026: "Os fios caem no pente e parecem que nunca passam daquele tamanho".
+    vistos = []
+
+    def revisar(lugares):
+        for frase, chave, maximo in lugares:
+            vistos.append(frase[chave])
+            assert maximo > len(frase[chave])
+            frase[chave] = frase[chave].replace("parecem que", "parece que")
+    _da_fala(monkeypatch, revisar)
+    errada = "Eles parecem que nunca passam daquele tamanho."
+    _com_respostas(monkeypatch, [[errada, *BOAS]])
+    fala = narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 24.0, 55)
+    assert "Eles parece que nunca passam daquele tamanho." in fala and errada not in fala
+    assert vistos == [CENA, INCOMODO, errada, *BOAS]
+    # Sem o incômodo, a revisão não recebe a frase vazia, e a hora de cada parte fica.
+    partes = [narracao.Parte("Elas parecem que somem.", 3.0, 5.0)]
+    assert narracao._revisada((CENA, "", partes)) == (CENA, "", [narracao.Parte("Elas parece que somem.", 3.0, 5.0)])
+    assert vistos[-2:] == [CENA, "Elas parecem que somem."]
 
 
 def test_com_frases_que_bastam_a_ia_nao_e_chamada_de_novo(monkeypatch):

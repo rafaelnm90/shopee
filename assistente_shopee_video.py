@@ -68,6 +68,7 @@ import narracao_shopee_video as narracao
 import pack_de_videos
 import pedidos_do_canal
 import precos_vistos
+import promessas
 import registro_processos
 import separacao_shopee_video as separacao
 import videos
@@ -252,6 +253,7 @@ PROCESSO_DO_PRECO_NO_GRUPO = "cupom do vídeo: preço no comentário do grupo do
 # Pedido do Rafael (vídeo de 26/11/2026, 20:07): DECISOES.md, Shopee Vídeo.
 PROCESSO_DO_COMENTARIO = "assistente: comentário para colar"
 PROCESSO_DO_TITULO = "título da IA: o produto do anúncio"
+PROCESSO_DA_PROMESSA_NO_TITULO = "título da IA: promessa"
 
 
 # --- Quando mandar ---
@@ -1591,7 +1593,8 @@ async def _pedir_os_textos(arquivo, nome_produto="", cupom="", anuncio=""):
     vez com as regras em palavras leves (TROCAS_LEVES), e os textos dizem "regras_leves".
     Título abaixo de TITULO_MIN: pede mais uma vez e fica com o título mais longo; se
     continuar curto, vai assim mesmo, e a mensagem mostra o tamanho para o Rafael completar
-    se quiser. Violação na segunda resposta também vale. Com o cupom (o cupom do vídeo que vale agora), o
+    se quiser. O que promete (promessas.promessa) também é pedido de novo e, prometendo outra vez,
+    perde a frase da promessa. Violação na segunda resposta também vale. Com o cupom (o cupom do vídeo que vale agora), o
     comentário fala dele, em todos os pedidos (P314 1); com o anuncio (o nome do anúncio do produto), o título bate com
     ele (ANUNCIO_NO_TITULO).
     Decisões do Rafael (P28 e o título curto): DECISOES.md, Shopee Vídeo.
@@ -1612,17 +1615,37 @@ async def _pedir_os_textos(arquivo, nome_produto="", cupom="", anuncio=""):
         ULTIMA_RECUSA = recusa
     if textos and textos.get("logo") is not None:
         registro_processos.registrar("shopee_video", PROCESSO_DO_LOGO, LOGOS_POR_CIMA[textos["logo"]], ok=None)
-    if not textos or textos["violacao"] or not textos["titulo"] or tamanho_no_app(textos["titulo"]) >= TITULO_MIN:
+    if not textos or textos["violacao"] or not textos["titulo"]:
         return textos
-    logger.info(f"🔁 [Shopee Vídeo] Título com {tamanho_no_app(textos['titulo'])} caracteres "
-                f"(mínimo {TITULO_MIN}); pedindo de novo à IA.")
+    produto = anuncio or nome_produto
+    promete = bool(promessas.promessa(textos["titulo"], produto))
+    if tamanho_no_app(textos["titulo"]) >= TITULO_MIN and not promete:
+        return textos
+    logger.info(f"🔁 [Shopee Vídeo] Título com {tamanho_no_app(textos['titulo'])} caracteres (mínimo {TITULO_MIN})"
+                f"{' e uma promessa' if promete else ''}; pedindo de novo à IA.")
     outra = await gerar_textos(arquivo, nome_produto, leves=leves, **extra)
     if outra and leves:
         outra["regras_leves"] = True
-    if outra and outra["titulo"] and (outra["violacao"]
-                                      or tamanho_no_app(outra["titulo"]) > tamanho_no_app(textos["titulo"])):
-        return outra
+    if outra and outra["titulo"]:
+        ainda = bool(promessas.promessa(outra["titulo"], produto))
+        if outra["violacao"] or (promete and not ainda) or (
+                promete == ainda and tamanho_no_app(outra["titulo"]) > tamanho_no_app(textos["titulo"])):
+            textos = outra
+    if promete:
+        antes = textos["titulo"]
+        textos["titulo"] = sem_a_promessa(antes, produto)
+        registro_processos.registrar(
+            "shopee_video", PROCESSO_DA_PROMESSA_NO_TITULO,
+            "a promessa ficou" if promessas.promessa(textos["titulo"], produto) else
+            "outro título" if textos["titulo"] == antes else "a frase da promessa saiu", ok=None)
     return textos
+
+
+def sem_a_promessa(titulo, produto=""):
+    """O título sem as frases que prometem (promessas.promessa); quando só sobrariam as hashtags, ele fica como veio."""
+    partes = re.split(r"(?<=[.!?])\s+|\s+(?=#)", titulo)
+    certas = [parte for parte in partes if not promessas.promessa(parte, produto)]
+    return " ".join(certas) if any(not parte.startswith("#") for parte in certas) else titulo
 
 
 # --- O nome de cada produto no vídeo (P265 1) ---
