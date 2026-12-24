@@ -138,6 +138,13 @@ def test_seta_vermelha_pulsa_para_baixo_acima_do_cartao():
     assert all(len([p for p in caixa if vermelho(p)]) > 3000 and len([p for p in caixa if branco(p)]) > 600
                for caixa in topo)
     assert all(caixa == topo[0] for caixa in topo)
+    # O contorno branco vai inteiro em volta da caixa, também em cima, onde a margem o cortava (visto em 23/12/2026).
+    lados = {"cima": [vistos[0].getpixel((largura // 2, y)) for y in range(altura)],
+             "esquerda": [vistos[0].getpixel((x, 20)) for x in range(largura)],
+             "direita": [vistos[0].getpixel((x, 20)) for x in range(largura - 1, -1, -1)]}
+    for lado, pontos in lados.items():
+        primeiro = next(n for n, p in enumerate(pontos) if vermelho(p))
+        assert len([p for p in pontos[max(0, primeiro - 6):primeiro] if branco(p)]) >= 2, lado
     # O contorno branco, o fundo transparente, nada escuro e opaco e a margem sem nada.
     pixels = [vistos[0].getpixel((x, y)) for x in range(largura) for y in range(altura)]
     assert len([p for p in pixels if p[3] == 0]) > len(pixels) * 0.4
@@ -6002,6 +6009,13 @@ def test_o_corpo_editado_pelo_claude_leva_so_a_capa_a_seta_a_miniatura_e_a_chama
                                                     anotado["refazer"], legenda=True)
     assert motivo == "" and como.endswith(edicao_video.COM_A_EDICAO_DO_CLAUDE)
     assert pedidos == [("corpo.mp4", None, None, "Toque no produto", None, [], True)]
+    # Com a chamada já na voz, o Claude pede o vídeo sem a do robô, e o Editar ✏️ também a deixa de fora (23/12/2026).
+    pedidos.clear()
+    sem = {}
+    edicao_video.editar_para_postar("bruto.mp4", b"foto", str(tmp_path / "r4.mp4"), "Climatizador", anotar=sem,
+                                    corpo_da_skill="corpo.mp4", sem_a_chamada=True)
+    edicao_video.refazer_para_postar("corpo.mp4", b"foto", str(tmp_path / "r5.mp4"), sem["refazer"])
+    assert [pedido[:4] for pedido in pedidos] == [("corpo.mp4", None, None, "")] * 2
     # Sem o corpo, o de sempre: a frase do começo e a legenda da fala, no bruto.
     pedidos.clear()
     edicao_video.editar_para_postar("bruto.mp4", b"foto", str(tmp_path / "r3.mp4"), "Climatizador",

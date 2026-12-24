@@ -14008,13 +14008,14 @@ def test_rascunho_usa_o_separado_com_o_corpo_do_claude_e_o_solta_depois(fonte_co
     robo._separar_junto(config, momento("2026-10-22 09:00"))
     ident = robo.separado()["ident"]
     corpo = _editado_pelo_claude(ident)
+    assert robo.edicao_claude._anotar_o_aviso(ident, "opcoes", {robo.edicao_claude.SEM_A_CHAMADA: True})
     vistos = _preparar_que_anota(monkeypatch)
     vezes = []
     monkeypatch.setattr(robo.edicao_claude, "anotar_a_vez", lambda vez, agora=None, tipo=None: vezes.append((vez, tipo)))
     assert robo.preparar_rascunho(Intocavel(), config, momento("2026-10-22 10:00")) == "rascunho salvo"
     # Só a escolha da separação: o rascunho usou o separado.
     assert fonte_com_o_claude == [False]
-    assert vistos[0]["id"] == "autorais:1" and vistos[0]["corpo_da_skill"] == corpo
+    assert vistos[0]["id"] == "autorais:1" and vistos[0]["corpo_da_skill"] == corpo and vistos[0]["sem_a_chamada"]
     assert vistos[0]["vez_do_claude"] == robo.edicao_claude.EDITADO and vistos[0]["separado"]
     # O separado saiu da chave e do caminho do Claude; o vídeo fica com a reserva do rascunho.
     assert robo.separado() == {} and not robo.edicao_claude.guardado(ident) and not os.path.exists(corpo)
@@ -14097,7 +14098,11 @@ def test_rascunho_da_fonte_com_o_corpo_do_claude_vai_sem_a_narracao_e_fora_das_m
     robo.copiar_para_o_rascunho(video, "autorais", str(tmp_path / "r.mp4"), [VESTIDO], edicao=edicao, narrar=True)
     nome, opcoes = opcoes_vistas[0]
     assert nome == "bruto.mp4" and opcoes["corpo_da_skill"] == str(corpo)
-    assert "medir_a_abertura" not in opcoes and "narracao" not in edicao
+    assert "medir_a_abertura" not in opcoes and "narracao" not in edicao and "sem_a_chamada" not in opcoes
+    # O que o Claude pediu para o corpo dele: sem a chamada vermelha, no vídeo em que a voz já a faz (23/12/2026).
+    robo.copiar_para_o_rascunho(dict(video, sem_a_chamada=True), "autorais", str(tmp_path / "r.mp4"), [VESTIDO],
+                                edicao={}, narrar=True)
+    assert opcoes_vistas[1][1]["sem_a_chamada"] is True
 
 
 def test_posts_pela_narracao_so_os_sem_fala_da_medicao_e_sem_o_video_de_ia():
