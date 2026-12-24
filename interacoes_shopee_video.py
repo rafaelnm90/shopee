@@ -1160,6 +1160,15 @@ PROMPT_DA_REVISAO = (
     "comentário, sem aspas:\n{texto}")
 PARECIDO_NA_REVISAO = 0.8
 PROCESSO_DA_REVISAO = "comentário: revisão do português"
+# "Corre pegar a sua" passou pela revisão da IA em 24/12/2026, no vídeo das 18h33: o certo é "Corre pra pegar a sua".
+_SEM_O_PRA = re.compile(r"\b(corre)\s+(?=(?:pegar|garantir|comprar|ver|conferir|aproveitar|buscar|olhar|escolher|levar|pedir)\b)",
+                        re.IGNORECASE)
+
+
+def com_o_pra(texto):
+    """O comentário com o "pra" que falta entre o corre e o verbo; o que passaria do tamanho fica como está."""
+    certo = _SEM_O_PRA.sub(r"\1 pra ", texto)
+    return certo if len(certo) <= TAMANHO_DO_PROPRIO else texto
 
 
 def _so_o_portugues(antes, depois):
@@ -1187,7 +1196,7 @@ async def revisar(texto):
     certo = _so_o_portugues(texto, texto_simples(resposta, TAMANHO_DO_PROPRIO) if resposta else "")
     registro_processos.registrar("shopee_video", PROCESSO_DA_REVISAO, "corrigido" if certo else "sem erro" if resposta
                                  else "sem a revisão", ok=True if resposta else None)
-    return certo or texto
+    return com_o_pra(certo or texto)
 
 
 async def gerar_proprio(*args, **kwargs):

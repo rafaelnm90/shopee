@@ -113,6 +113,8 @@ def test_a_contagem_vale_uma_semana_e_o_que_nao_deu_para_contar_um_dia():
     destaques.anotar("v4", "", None, hoje)
     assert destaques.contagens(hoje) == {"11": 3, "22": 6} and destaques.quantos_tem(11, hoje) == 3
     assert [destaques.lugar(n) for n in (0, 5, 6, None)] == [0, 0, 2, 1]
+    # O lugar na página que quase ninguém abre não vale nada; o de mais de 5 continua por último.
+    assert [destaques.lugar(2, vendidos) for vendidos in (0, 9, 10, None)] == [1, 1, 0, 0] and destaques.lugar(6, 0) == 2
     fila = [(f"v{n}", f"link{n}") for n in range(1, 6)]
     assert destaques.por_contar(fila, hoje) == [("v5", "link5")]
     assert destaques.por_contar(fila, hoje + timedelta(days=2)) == [("v3", "link3"), ("v5", "link5")]
@@ -136,6 +138,9 @@ def test_os_passos_do_rafael_dizem_quantos_videos_a_pagina_ja_tem():
         assert "já vendeu pelos seus vídeos: poste" in dica(escolha) and assistente.BOTAO_OUTRO not in dica(escolha)
     linha = assistente.linha_da_escolha({"entre": 10, "valor": 3, "vendas": 200, "nota": 4.8, "destaques": 2})
     assert "porque o produto ainda tem lugar nos Vídeos em Destaque" in linha
+    # Em 24/12/2026, às 18h33, a mochila de 0 vendidos ganhou a vez pelo lugar na página.
+    linha = assistente.linha_da_escolha({"entre": 10, "valor": 31, "vendas": 0, "nota": 4.9, "destaques": 2})
+    assert "por pagar e vender mais" in linha and "sem venda recente no anúncio, nota 4,9" in linha and "0 vendidos" not in linha
 
 
 def test_o_envio_guarda_a_contagem_para_a_medicao():

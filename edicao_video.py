@@ -5005,11 +5005,16 @@ def _com_a_musica_baixinha(video, textos, destino):
     return ("", "") if porque else (arquivo, musica)
 
 
+PROCESSO_DA_EMENDA = "edição do vídeo: começo da música dele"
+COMECO_COBERTO, EMENDADA, SEM_EMENDA = "o começo baixinho coberto", "emendada na abertura", "sem trecho parecido"
+
+
 def _musica_da_cena(video, som, textos, musica, plano, duracao):
     """
     A música que toca por baixo da foto do começo e da cena da frase, abafada até a imagem se revelar (cena_da_frase.fazer e
     som_da_foto, base): a nossa que já vai no vídeo, no trecho logo antes do dele, para uma emendar na outra; a do próprio
-    vídeo, do começo, quando ninguém fala ali; ou uma nossa, que some quando a voz entra. None no vídeo mudo, em que a nossa
+    vídeo, quando ninguém fala ali (sem fala nenhuma, no trecho que emenda na primeira batida dela: videos.emenda_da_musica);
+    ou uma nossa, que some quando a voz entra. None no vídeo mudo, em que a nossa
     música já toca do começo ao fim. som: o vídeo como vai ao ar, com o som dele; musica: a nossa que vai nele por baixo da
     fala; duracao: a da foto com a cena.
     """
@@ -5024,7 +5029,15 @@ def _musica_da_cena(video, som, textos, musica, plano, duracao):
         return None
     falas = [trecho[0] for trecho in textos.get("legendas") or textos.get("falas") or ()]
     if textos.get("tem_musica") and min(falas, default=duracao) >= duracao:
-        return {"arquivo": som, "de": 0.0, "ganho_db": ganho_do_som(videos.volume_do_som(som))}
+        base = {"arquivo": som, "de": 0.0, "ganho_db": ganho_do_som(videos.volume_do_som(som))}
+        if falas:
+            return base
+        batida, base["de"], parecido = videos.emenda_da_musica(som, duracao)
+        base["passa"] = batida
+        registro_processos.registrar(
+            "shopee_video", PROCESSO_DA_EMENDA, COMECO_COBERTO if batida else
+            EMENDADA if parecido >= videos.SEMELHANCA_DA_EMENDA else SEM_EMENDA, f"{batida:.1f} s, {parecido:.1f}")
+        return base
     escolhida = _caminho(musicas_de_fundo(video, escolhida=textos.get("musica"), forcar=True)[0])
     return {"arquivo": escolhida, "de": videos.comeco_da_parte_cheia(escolhida), "ganho_db": 0.0, "some": True}
 

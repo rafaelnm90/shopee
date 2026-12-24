@@ -14168,6 +14168,10 @@ def test_o_produto_com_lugar_vem_antes_na_escolha_do_robo(monkeypatch, avisos):
     opcoes = [{"nota": nota, "pontos": 1, "posicao": n, "destaques": {1: 6, 2: 2}.get(n)}
               for n, (_vendas, nota) in _videos_ruins.items()]
     assert [opcao["posicao"] for opcao in robo.na_ordem_da_escolha(opcoes)] == [0, 1, 2]
+    # O anúncio que quase ninguém compra não ganha a vez pelo lugar na página (a mochila de 0 vendidos, 24/12/2026).
+    opcoes = [{"nota": 4.9, "pontos": pontos, "posicao": n, "destaques": 2 if n else None, "vendas": vendas}
+              for n, (pontos, vendas) in enumerate(((20, 900), (9, 0), (3, 10)))]
+    assert [opcao["posicao"] for opcao in robo.na_ordem_da_escolha(opcoes)] == [2, 0, 1]
     assert robo.frase_dos_destaques(None) == "" and "mais de 5" in robo.frase_dos_destaques(6)
     assert "ainda não tem nenhum" in robo.frase_dos_destaques(0)
 

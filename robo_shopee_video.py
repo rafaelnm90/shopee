@@ -4462,12 +4462,17 @@ def com_os_bonus(opcoes, agora=None):
 def na_ordem_da_escolha(opcoes):
     """
     As opções da que ganha à última: a nota abaixo de NOTA_DA_ESCOLHA só depois das de nota boa (P308 1); o produto com
-    até 5 Vídeos em Destaque na página, onde o do Rafael tem lugar, antes do que ainda não foi contado, e o de mais que
-    isso por último (a estratégia de 16/12/2026: destaques_shopee_video.lugar); e a de maior valor pelas vendas antes; no
-    empate, a mais nova da fonte.
+    até 5 Vídeos em Destaque na página, onde o do Rafael tem lugar, antes do que ainda não foi contado (ou que quase ninguém
+    compra), e o de mais que isso por último (a estratégia de 16/12/2026: destaques_shopee_video.lugar); e a de maior valor
+    pelas vendas antes; no empate, a mais nova da fonte.
     """
-    return sorted(opcoes, key=lambda opcao: (opcao["nota"] < NOTA_DA_ESCOLHA, destaques.lugar(opcao.get("destaques")),
+    return sorted(opcoes, key=lambda opcao: (opcao["nota"] < NOTA_DA_ESCOLHA, lugar_na_escolha(opcao),
                                              -opcao["pontos"], opcao["posicao"]))
+
+
+def lugar_na_escolha(opcao):
+    """O lugar do vídeo dele na página do produto desta opção (destaques_shopee_video.lugar), pelos vendidos do anúncio."""
+    return destaques.lugar(opcao.get("destaques"), opcao.get("vendas") or 0)
 
 
 def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=()):
@@ -4519,7 +4524,7 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
     do_cupom = sum(1 for melhor in melhores if melhor["cupom"])
     passados = sum(1 for melhor in melhores if melhor.get("passou"))
     contados = sum(1 for melhor in melhores if melhor["destaques"] is not None)
-    com_lugar = sum(1 for melhor in melhores if destaques.lugar(melhor["destaques"]) == destaques.COM_LUGAR)
+    com_lugar = sum(1 for melhor in melhores if lugar_na_escolha(melhor) == destaques.COM_LUGAR)
     registro_processos.registrar(REGISTRO, PROCESSO_DA_ESCOLHA,
                                  ("o campeão do dia" if escolhido.get("do_dia") else "o de maior valor pelos vendidos")
                                  + ("" if escolhido["nota"] >= NOTA_DA_ESCOLHA else ", sem nota boa")

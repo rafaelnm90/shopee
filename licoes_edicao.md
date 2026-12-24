@@ -543,6 +543,11 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     começo, a mesma música do vídeo, abafada como na frase, desde o primeiro instante, e o `opcoes.json` leva `som_da_capa`;
     conferir com o `como_ele_ve.py --som-da-capa` (o vídeo pronto começa com som, e a legenda continua no tempo da fala).
     Medir o que não se ouve: eu vejo o vídeo pelas folhas, e o silêncio não aparece nelas.
+67. **O buraco depois da capa (24/12, 18h47).** Com o som na capa, a mochila ficou com a música alta por 1,5 s, 1 s quase
+    muda e a música de volta: a do vídeo começava baixinha (o fim da frase de antes). **Regra**: medir o volume de 0,25 em
+    0,25 s nos 5 primeiros segundos do vídeo pronto; a música que começa baixinha tem o começo trocado pelo trecho parecido de
+    mais adiante, até a primeira batida (no meu molde, `capa.py musica`; no robô, `videos.emenda_da_musica`). E o fade de
+    entrada com 0 segundo vira 1 s no ffmpeg: usar 0,002.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

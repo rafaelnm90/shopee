@@ -2163,6 +2163,20 @@ def test_o_comentario_do_proprio_video_passa_pela_revisao(monkeypatch):
     assert respostas == []
 
 
+def test_o_corre_pegar_ganha_o_pra_que_a_revisao_da_ia_deixou_passar(monkeypatch):
+    import api_gemini
+
+    async def ia(pedido):
+        return pedido.rsplit("\n", 1)[1]           # a IA disse que estava certo
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", ia)
+    veio = "Essa mochila já vem com estojo! Corre pegar a sua nos produtos do vídeo"
+    assert asyncio.run(REVISAR(veio)) == "Essa mochila já vem com estojo! Corre pra pegar a sua nos produtos do vídeo"
+    for certo in ("Corre pra garantir o seu!", "Corre que acaba", "Corre lá ver", "Corre, pega o seu!", "Recorre pegar"):
+        assert it.com_o_pra(certo) == certo
+    comprido = "Corre ver " + "a" * (it.TAMANHO_DO_PROPRIO - 10)
+    assert it.com_o_pra(comprido) == comprido and it.com_o_pra("corre ver esse aqui") == "corre pra ver esse aqui"
+
+
 def test_sem_a_resposta_da_revisao_o_comentario_vai_como_a_ia_escreveu(monkeypatch):
     import api_gemini
 

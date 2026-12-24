@@ -20,6 +20,9 @@ from fuso import fuso_horario
 CHAVE = "shopee_video_destaques"
 POUCOS = 5                          # até tantos, o vídeo dele tem lugar
 CONTA_ATE = POUCOS + 1              # com mais um que isso, a conta já diz o que importa
+# O lugar na página só vale se alguém passa por ela: o anúncio que quase ninguém compra não ganha a vez por ele. Dos produtos
+# que já venderam pelos vídeos do Rafael, o de menos vendidos no anúncio tinha 13 (24/12/2026). DECISOES.md, Shopee Vídeo.
+VENDIDOS_PARA_O_LUGAR = 10
 DIAS_DA_CONTAGEM = 7                # a página muda: depois disso, conta de novo
 HORAS_SEM_CONTAGEM = 24             # o que não deu para contar (ou paga pouco) volta a ser olhado depois disso
 COM_LUGAR, SEM_SABER, SEM_LUGAR = 0, 1, 2
@@ -216,9 +219,14 @@ def quantos_tem(item, agora=None):
     return contagens(agora).get(str(item or ""))
 
 
-def lugar(quantos):
-    """COM_LUGAR com até POUCOS vídeos em destaque, SEM_LUGAR com mais, SEM_SABER sem a contagem."""
-    return SEM_SABER if quantos is None else COM_LUGAR if quantos <= POUCOS else SEM_LUGAR
+def lugar(quantos, vendidos=None):
+    """
+    COM_LUGAR com até POUCOS vídeos em destaque, SEM_LUGAR com mais, SEM_SABER sem a contagem ou, com os vendidos do anúncio,
+    no lugar que não vale nada: o do produto com menos de VENDIDOS_PARA_O_LUGAR.
+    """
+    if quantos is None or quantos <= POUCOS and vendidos is not None and vendidos < VENDIDOS_PARA_O_LUGAR:
+        return SEM_SABER
+    return COM_LUGAR if quantos <= POUCOS else SEM_LUGAR
 
 
 def por_contar(videos, agora=None):

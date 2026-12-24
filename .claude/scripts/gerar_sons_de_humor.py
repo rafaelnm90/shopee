@@ -3,7 +3,7 @@
 Os sons das edições, feitos do zero (síntese), sem direitos de ninguém (P435 1): os de comédia (o "tan tan taaan", o
 arranhão de disco, o boing, o apito subindo e descendo, os grilos, o "tum-dum-tsss" e a caixa registradora) e os das
 passagens e dos textos (o pop, o whoosh e o impacto) e os da cena da frase do começo (o clique da luz, o pano da cortina, o
-sopro e a lâmina), em WAV mono de 48 kHz, com o pico em 0,89. O Claude os usa nas edições do scratchpad, e a
+sopro, a lâmina e a caixa que se abre), em WAV mono de 48 kHz, com o pico em 0,89. O Claude os usa nas edições do scratchpad, e a
 midia/estilos/sons guarda os que o servidor usa (estilos_da_edicao.py e cena_da_frase.py), em FLAC; nenhum robô importa
 este arquivo.
 
@@ -229,8 +229,25 @@ def lamina():
     y[a:a + len(fim)] += fim[: len(y) - a] * 0.5
     return y
 
+# 15) a caixa de presente: o lacre de papel que se parte, o papelão que se dobra e um brilho leve
+def caixa():
+    d = 1.25; t = t_(d); n = len(t)
+    rasgo = fft_filtro(rng.standard_normal(n), 1500, 8500) * np.interp(t, [0, 0.012, 0.10, 0.17, 0.20], [0, 1, 0.7, 0.35, 0])
+    rasgo *= 0.35 + 0.65 * np.repeat(rng.random(n // 150 + 1), 150)[:n] ** 1.6
+    dobra = fft_filtro(rng.standard_normal(n), 180, 1500) * np.interp(t, [0.10, 0.34, 0.62, 0.95], [0, 1, 0.55, 0])
+    range_ = np.zeros(n)
+    for q in np.sort(rng.uniform(0.16, 0.62, 13)):
+        a = int(q * R); k = np.arange(min(int(0.030 * R), n - a)) / R
+        range_[a:a + len(k)] += ((np.sin(2 * np.pi * rng.uniform(260, 620) * k) + 0.6 * rng.standard_normal(len(k)))
+                                 * np.exp(-k / 0.006) * rng.uniform(0.3, 1))
+    ar = fft_filtro(rng.standard_normal(n), 500, 2600) * np.interp(t, [0.22, 0.52, 0.85, d], [0, 0.8, 0.25, 0])
+    brilho = sum(np.sin(2 * np.pi * f * t + i) * np.exp(-np.clip(t - 0.14 - 0.045 * i, 0, None) / 0.30) * (t > 0.14 + 0.045 * i)
+                 for i, f in enumerate((1568, 1976, 2349, 2960)))
+    partes = ((0.62, rasgo), (0.60, dobra), (0.26, range_), (0.30, ar), (0.075, brilho))
+    return sum(quanto * parte / np.abs(parte).max() for quanto, parte in partes) * np.interp(t, [0, d - 0.1, d], [1, 1, 0])
+
 for nome, fn in (("pop", pop), ("whoosh", whoosh), ("impacto", impacto), ("sting", sting), ("scratch", scratch), ("boing", boing), ("apito_sobe", apito_sobe),
                  ("apito_desce", apito_desce), ("grilos", grilos), ("badumtss", badumtss), ("kaching", kaching),
-                 ("clique", clique), ("pano", pano), ("sopro", sopro), ("lamina", lamina)):
+                 ("clique", clique), ("pano", pano), ("sopro", sopro), ("lamina", lamina), ("caixa", caixa)):
     salvar(nome, fn())
     print("ok", nome)
