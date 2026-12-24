@@ -214,6 +214,7 @@ As regras de PR, CI, merge e avisos estão no `CLAUDE.md`, em "Como trabalhamos"
   - depois dela, a câmera chega no que a voz diz, com traços e ícones finos dourados e o brilho do próprio produto; a legenda da fala continua a de hoje;
   - os três estilos continuam: na Zoeira e no Dinâmico, muda a frase do começo; o Normal passa a ter essa cara inteira.
   Vale nos vídeos que o Claude edita e, com as amostras vistas antes, nos que o servidor edita sozinho.
+- **24/12/2026 (2h40 a 3h), aberturas novas à vontade:** vendo o 3º vídeo no padrão (o cortador de filme plástico: a tela coberta pelo filme, que a lâmina corta junto com a frase), o Rafael perguntou **"Mas como vc faria essas aberturas sem usar vc? Isso já está na edição padrão do robô?"** e escreveu: **"A medida que vc for vendo os videos e decidir outras aberturas tbm , pode ficar a vontade, a medida que for passando os dias e vc analisando os vídeos vc tem total liberdade de ir criando novos viu, se assim preferir"**. **Regra:** o Claude cria aberturas novas quando achar melhor, sem perguntar antes, vendo os vídeos de cada dia; a que serve para vários produtos entra também na lista do robô, que faz as dele sozinho, no servidor, sem o Claude e sem custo.
 
 ## Canal principal
 

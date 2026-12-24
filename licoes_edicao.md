@@ -478,7 +478,9 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       dourada, em serifa, com um brilho que passa. Uma linha entra depois da outra, em 1 s, e a frase inteira fica 1 s parada;
     - a abertura mostra o que a parte forte diz, e no quadro em que ela acaba a coisa acontece: a air fryer que "deixa ver
       tudo" acende, o vestido que "rouba a cena" sai de trás da cortina. Uma ideia por produto, nunca a do vídeo anterior
-      (a garrafa que desembaça, o organizador que arruma a bagunça, o tênis que sai da sombra, o cheiro que vira fumaça);
+      (a garrafa que desembaça, o organizador que arruma a bagunça, o tênis que sai da sombra, o cheiro que vira fumaça). No
+      cortador de filme ("não embola"), a tela veio coberta pelo próprio filme, com a frase impressa nele, e a lâmina cortou
+      os dois: a frase que vai embora com a cena é ainda melhor do que a que só some;
     - a música vai abafada até ali e abre no mesmo quadro, com o som da coisa (o clique da luz, o pano da cortina);
     - a frase fica sozinha: a voz e a legenda esperam por ela, e a miniatura também (`miniatura_em` no `opcoes.json`);
     - depois, a câmera chega no que a voz diz, e só entram traços e ícones finos dourados, no vazio ao lado do produto;
@@ -486,7 +488,10 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     O que quase passou: no escuro, o visor aceso precisa do brilho próprio, senão some; o brilho no tecido multiplica a cor da
     peça (somar branco faz mancha) e fica só nela; a sombra da cortina some junto com a largura dela, senão corta seco no
     último quadro; o ícone nunca encosta na manga nem na mão; e a foto do anúncio com faixas brancas dos lados estraga a capa.
-    O molde é o `elegante.py`, com os planos da air fryer e do vestido.
+    E, antes de escolher o enquadramento, olhar onde cai a seta do robô (de 54% a 65% da altura, à esquerda): no cortador, ela
+    cobria o começo do corte, e a cena subiu 17% para o corte ficar inteiro acima dela, com a legenda na mesa vazia. A cena
+    curta para a fala ganha câmera lenta com o movimento calculado (`tempos`, no molde), sem o fantasma da mistura de quadros.
+    O molde é o `elegante.py`, com os planos da air fryer, do vestido e do cortador.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
