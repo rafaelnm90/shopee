@@ -101,7 +101,7 @@ SURGIR_DA_MAOZINHA = 0.15
 # O que se vê da seta no vídeo de 720x1280 (x1, y1, x2, y2: com a caixa, o contorno e a sombra, em todos
 # os quadros do arquivo, sem a margem transparente; o tests/test_edicao_video.py confere no arquivo), sem a
 # subida do Rótulo de IA: o lugar dela que o que o criador pôs por cima não pode cruzar (P218 1).
-CAIXA_DAS_SETINHAS = (69, 691, 234, 829)
+CAIXA_DAS_SETINHAS = (69, 691, 234, 831)
 # O que o app da Shopee mostra do vídeo de 720x1280 num celular de tela 20:9, medido no
 # celular do Rafael (vídeo de 28/10, P71): ele enche a tela e corta uns 47 px de cada lado
 # (fica visível de x 47 a 673), a barra de busca do alto vai até y 140 e o cartão do produto

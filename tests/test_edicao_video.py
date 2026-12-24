@@ -138,6 +138,13 @@ def test_seta_vermelha_pulsa_para_baixo_acima_do_cartao():
     assert all(len([p for p in caixa if vermelho(p)]) > 3000 and len([p for p in caixa if branco(p)]) > 600
                for caixa in topo)
     assert all(caixa == topo[0] for caixa in topo)
+    # O contorno branco vai inteiro em volta da caixa, também em cima, onde a margem o cortava (visto em 23/12/2026).
+    lados = {"cima": [vistos[0].getpixel((largura // 2, y)) for y in range(altura)],
+             "esquerda": [vistos[0].getpixel((x, 20)) for x in range(largura)],
+             "direita": [vistos[0].getpixel((x, 20)) for x in range(largura - 1, -1, -1)]}
+    for lado, pontos in lados.items():
+        primeiro = next(n for n, p in enumerate(pontos) if vermelho(p))
+        assert len([p for p in pontos[max(0, primeiro - 6):primeiro] if branco(p)]) >= 2, lado
     # O contorno branco, o fundo transparente, nada escuro e opaco e a margem sem nada.
     pixels = [vistos[0].getpixel((x, y)) for x in range(largura) for y in range(altura)]
     assert len([p for p in pixels if p[3] == 0]) > len(pixels) * 0.4

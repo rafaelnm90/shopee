@@ -72,8 +72,9 @@ DURACAO_DO_ESTILO = (5.0, 75.0)
 LIMITE_DO_DESENHO = 420             # s, com o servidor ocupado; passou disso, a edição normal
 
 # O lugar dos textos, em px do vídeo de 720x1280: abaixo da miniatura e da caixa da chamada do robô, que vão até uns
-# 26% da altura, e acima da seta (edicao_video.CAIXA_DAS_SETINHAS) (lição 47 do licoes_edicao.md).
-TOPO, PE = 372, 684
+# 26% da altura, e acima da plaquinha da seta (edicao_video.CAIXA_DAS_SETINHAS), com folga: o texto colado nela parece
+# um texto só (lições 47 e 60 do licoes_edicao.md).
+TOPO, PE = 372, 672
 LARGURA_DOS_TEXTOS = 600
 MEIO = 360
 CENTROS = (478, 528, 578)           # o centro do bloco, do mais alto ao mais baixo; o do meio, na falta de motivo
@@ -111,7 +112,10 @@ COMECA_NA_LIGACAO = 0.2             # o desconto do bloco que começa em "com", 
 PAUSA_QUE_SEPARA = 0.45             # s sem fala: o bloco seguinte começa outro
 FICA_DEPOIS_DA_FALA = 0.45          # s que o bloco fica na pausa, para dar tempo de ler
 ADIANTA = 0.05                      # a palavra aparece um tiquinho antes de ser dita
-MINIMO_DO_BLOCO = 0.45
+# O bloco com menos que isto na tela não dá para ler: as palavras ditas depressa vão juntas no mesmo (RAPIDO_DEMAIS no
+# custo). O texto nunca fica além do começo do seguinte: um de cada vez na tela. Pedido do Rafael (23/12/2026, 22h11):
+# DECISOES.md, Shopee Vídeo.
+MINIMO_DO_BLOCO, RAPIDO_DEMAIS = 0.45, 2.5
 
 # O ritmo de cada estilo.
 CAMERA_ATE = 1.05
@@ -485,6 +489,8 @@ def _custo_do_bloco(palavras, ultimo_da_fala, letras):
     if ultimo_da_fala:
         return custo
     fim = palavras[-1]
+    if fim["fim"] + fim["pausa"] - palavras[0]["t"] < MINIMO_DO_BLOCO:
+        custo += RAPIDO_DEMAIS
     if _fim_de_frase(fim["texto"]) or fim["pausa"] > PAUSA_QUE_SEPARA:
         return custo - 1.0
     if fim["texto"][-1:] in ",;:":
@@ -651,7 +657,7 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
         fim = min(seguinte, max(bloco[-1]["fim"] + FICA_DEPOIS_DA_FALA, inicio + 0.9)) if bloco[0].get("numero") is not None \
             else seguinte
         if fim - inicio < MINIMO_DO_BLOCO:
-            fim = min(duracao, inicio + MINIMO_DO_BLOCO)
+            fim = min(seguinte, duracao, inicio + MINIMO_DO_BLOCO)
         linhas = _linhas_do_meme(bloco, letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, letra)
         alturas = [linha["tam"] * (1.16 if estilo == ZOEIRA else 1.10) for linha in linhas]
         altura = sum(alturas)

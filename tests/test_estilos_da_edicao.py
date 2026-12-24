@@ -231,6 +231,32 @@ def test_as_palavras_aparecem_quando_sao_ditas_e_todas(som_do_video):
     assert fins == sorted(fins) and fins[-1] <= 9.0
 
 
+def _de_uma_fala(estilo, frase, passo, letra=0):
+    """[(entrada, saída, palavras)] dos textos de uma fala, com uma palavra a cada passo segundos."""
+    ditas = [{"texto": palavra, "t": round(i * passo, 2), "fim": round((i + 0.9) * passo, 2)}
+             for i, palavra in enumerate(frase.split())]
+    blocos = ee.blocos_da_fala(ditas, {i for i in range(len(ditas)) if i % 4 == 2}, ee.LETRAS_DO_BLOCO[estilo])
+    textos, _lugares = ee.textos_no_lugar(blocos, estilo, ee.LETRAS[estilo][letra], {}, ditas[-1]["fim"] + 0.6)
+    return [(min(p["t"] for linha in texto["linhas"] for p in linha["palavras"]), texto["fim"],
+             [p["texto"] for linha in texto["linhas"] for p in linha["palavras"]]) for texto in textos]
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+@pytest.mark.parametrize("passo", [0.12, 0.18, 0.3])
+def test_um_texto_de_cada_vez_na_tela_tambem_na_fala_rapida(estilo, passo):
+    # Pedido do Rafael (23/12/2026, 22h11: "Ficou legenda sobrelocada em cima de outra legenda"): na fala rápida, o
+    # mínimo na tela segurava um bloco por cima do seguinte, por até 0,25 s.
+    frase = ("olha só que coisa linda essa bolsa aqui é grande por dentro cabe tudo e ainda tem um bolso com zíper pra "
+             "guardar o celular ela é de couro bem macio e a alça regula do jeito que você quiser")
+    for letra in range(len(ee.LETRAS[estilo])):
+        textos = _de_uma_fala(estilo, frase, passo, letra)
+        assert [p.lower() for _de, _ate, palavras in textos for p in palavras] == frase.split()
+        for (_de, ate, este), (de, _ate, seguinte) in zip(textos, textos[1:]):
+            assert ate <= de + 0.001, (este, seguinte)
+        # As palavras ditas depressa vão juntas: nenhum bloco passa rápido demais para ler.
+        assert not [t for t in textos[:-1] if t[1] - t[0] < 0.35]
+
+
 def test_a_palavra_forte_contrasta_com_o_produto():
     # A palavra azul sumia no frasco azul (22/12/2026).
     for _ in range(20):
