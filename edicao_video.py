@@ -38,7 +38,6 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
 
 import assistente_shopee_video as assistente
 import cena_da_frase
@@ -4990,22 +4989,6 @@ def _largar_o_corpo(arquivo):
 PROCESSO_DAS_ETAPAS = "edição do vídeo: tempo das etapas"
 
 
-class _Etapas:
-    """O cronômetro das partes da edição: feita(nome) fecha a de agora e começa a seguinte."""
-
-    def __init__(self):
-        self.partes, self.desde = [], time.monotonic()
-
-    def feita(self, nome):
-        agora = time.monotonic()
-        self.partes.append((nome, agora - self.desde))
-        self.desde = agora
-
-    def registrar(self, estilo, duracao):
-        registro_processos.registrar("shopee_video", PROCESSO_DAS_ETAPAS, estilo, f"vídeo de {duracao:.0f} s: " + ", ".join(
-            f"{nome} {segundos:.0f} s" for nome, segundos in self.partes), ok=None)
-
-
 def _adiantar_as_medidas(video):
     """
     As medidas do vídeo que a edição usa depois dos textos da IA (a borda preta, o volume e a fala), feitas enquanto ela
@@ -5090,13 +5073,14 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     formula = None
     if medir_a_abertura and METADE_COM_A_FORMULA and produto:
         formula = tirar_a_vez_da_formula() == COM_A_FORMULA
-    etapas = _Etapas()
+    etapas = registro_processos.Etapas()
     esperar_as_medidas = _adiantar_as_medidas(video) if produto and not corpo_da_skill else None
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
                             **({"formula": formula} if formula is not None else {})) if produto else {}
+    etapas.feita("textos")
     if esperar_as_medidas:
         esperar_as_medidas()
-    etapas.feita("textos")
+        etapas.feita("som")
     if textos and tem_musica:
         textos["tem_musica"] = textos["musica_certa"] = True
     if corpo_da_skill and sem_a_chamada and textos:
@@ -5280,7 +5264,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         motivo_2, resumo = f"erro ({type(e).__name__})", {}
     if not motivo_2:
         etapas.feita("montagem")
-        etapas.registrar(nome_do_estilo or ("com a edição do Claude" if corpo_da_skill else "Normal"), videos.duracao(video))
+        registro_processos.registrar(
+            "shopee_video", PROCESSO_DAS_ETAPAS, nome_do_estilo or ("com a edição do Claude" if corpo_da_skill else "Normal"),
+            f"vídeo de {videos.duracao(video):.0f} s: {etapas.texto()}", ok=None)
         postas = resumo.get("legendas", 0)
         # Com as palavras e os segundos de fala, o checkup vê se a IA resume a fala (poucas palavras
         # por segundo): a legenda é a fala inteira (pedido do Rafael, 02/11).

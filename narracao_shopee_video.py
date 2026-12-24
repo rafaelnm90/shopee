@@ -28,6 +28,7 @@ import asyncio
 import importlib.util
 import json
 import logging
+import math
 import os
 import random
 import re
@@ -112,6 +113,8 @@ CHAVE_DA_VEZ = "shopee_video_narracao"
 COM_A_VOZ, SO_A_MUSICA = "voz", "musica"
 # O registro de cada vídeo sem fala que vai ao ar (textos fixos: o checkup conta por eles).
 PROCESSO_DA_NARRACAO = "edição do vídeo: narração por voz de IA"
+# Quanto cada parte da narração levou: o vídeo pedido na hora espera por ela (P447 1).
+PROCESSO_DAS_ETAPAS_DA_VOZ = "edição do vídeo: tempo da narração"
 NARRADO, NA_VEZ_DA_MUSICA, SEM_A_NARRACAO = "com a voz", "na vez da música", "a voz falhou"
 POR_SORTEIO = "por sorteio (grupo dos amigos)"
 SEM_A_VOZ_NO_SERVIDOR = "a voz não está instalada no servidor"
@@ -441,8 +444,13 @@ def velocidade_que_cabe(segundos_da_fala, duracao):
         return 1.0
     if cabe <= 0:
         return None
-    velocidade = round(segundos_da_fala / cabe + 0.01, 2)
+    velocidade = _no_degrau(segundos_da_fala / cabe)
     return velocidade if velocidade <= VELOCIDADE_MAXIMA else None
+
+
+def _no_degrau(velocidade):
+    """A velocidade no degrau de cima (de 0,05 em 0,05): as contas da voz inteira e da espalhada caem na mesma leitura."""
+    return round(math.ceil(velocidade * 20 - 1e-6) / 20, 2)
 
 
 def vozes_do_brasil(disponiveis):
@@ -509,10 +517,29 @@ def musica_da_amostra(numero):
 
 # --- O que roda no servidor ---
 
+class _UmaVezSo:
+    """
+    O Kokoro que lê cada frase uma vez só em cada velocidade: a conta de se a fala cabe, a voz inteira e a espalhada pelo
+    vídeo usam a mesma leitura. No servidor, a voz é a parte mais demorada do vídeo pedido na hora (24/12/2026).
+    """
+
+    def __init__(self, kokoro):
+        self.kokoro, self.lidas = kokoro, {}
+
+    def get_voices(self):
+        return self.kokoro.get_voices()
+
+    def create(self, texto, voice, speed=1.0, lang=IDIOMA):
+        pedido = (texto, voice, round(speed, 2), lang)
+        if pedido not in self.lidas:
+            self.lidas[pedido] = self.kokoro.create(texto, voice=voice, speed=speed, lang=lang)
+        return self.lidas[pedido]
+
+
 def _kokoro():
     from kokoro_onnx import Kokoro
     modelo, vozes = (os.path.join(PASTA_DA_VOZ, nome) for nome in ARQUIVOS_DO_MODELO)
-    return Kokoro(modelo, vozes)
+    return _UmaVezSo(Kokoro(modelo, vozes))
 
 
 def gravar_wav(amostras, taxa, destino):
@@ -528,8 +555,14 @@ def gravar_wav(amostras, taxa, destino):
 
 
 def falar(kokoro, texto, voz, destino, velocidade=1.0):
-    amostras, taxa = kokoro.create(texto, voice=voz, speed=velocidade, lang=IDIOMA)
-    return gravar_wav(amostras, taxa, destino)
+    """O texto lido frase por frase, com PAUSA_DA_VOZ entre elas, em destino; devolve os segundos."""
+    import numpy
+    inteiro, taxa = [], 0
+    for frase in frases_da_fala(texto):
+        amostras, taxa = kokoro.create(frase, voice=voz, speed=velocidade, lang=IDIOMA)
+        inteiro += [numpy.zeros(int(PAUSA_DA_VOZ * taxa), dtype="float32")] if inteiro else []
+        inteiro.append(numpy.asarray(amostras, dtype="float32"))
+    return gravar_wav(numpy.concatenate(inteiro), taxa, destino)
 
 
 def _quando_comecam(tempos, alvos, cabe, limites=None):
@@ -584,7 +617,7 @@ def espalhar_a_voz(kokoro, fala, voz, destino, duracao):
         if comecos:
             break
         livre = cabe - PAUSA_DA_VOZ * (len(frases) - 1)
-        velocidade = round(sum(tempos) / livre + 0.01, 2) if livre > 0 else VELOCIDADE_MAXIMA + 1
+        velocidade = _no_degrau(sum(tempos) / livre) if livre > 0 else VELOCIDADE_MAXIMA + 1
         if velocidade > VELOCIDADE_MAXIMA:
             return None
     if not comecos:
@@ -811,7 +844,7 @@ def escolher_videos():
     return escolhidos
 
 
-def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta):
+def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta, etapas=None):
     """
     (fala, [(rótulo, wav, segundos, velocidade)], "") das vozes que cabem no vídeo: a fala da IA, em [Parte]; se nem na
     VELOCIDADE_MAXIMA ela cabe, a mesma com menos frases (1 vez). (None, [], porquê) sem a fala: SEM_A_FALA_DA_IA ou
@@ -819,6 +852,8 @@ def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta):
     """
     palavras = palavras_que_cabem(duracao)
     escrita = escrever_a_fala(video, nome, duracao, palavras)
+    if etapas:
+        etapas.feita("fala da IA")
     for _tentativa in range(2):
         fala = montar_a_fala(escrita, nome, palavras, duracao)
         lida = texto_da_fala(fala)
@@ -952,6 +987,7 @@ def legendas_do_roteiro(video):
 
 def _narrar(video, nome, duracao, mudo, destino, pasta):
     """(porquê, detalhe): "" e os números da fala com o vídeo narrado em destino; senão, o porquê fixo e ""."""
+    etapas = registro_processos.Etapas()
     try:
         kokoro = _kokoro()
         vozes = [(rotulo, voz) for rotulo, voz in vozes_do_brasil(kokoro.get_voices()) if rotulo == VOZ_DOS_POSTS]
@@ -959,7 +995,8 @@ def _narrar(video, nome, duracao, mudo, destino, pasta):
         return SEM_A_VOZ_NO_SERVIDOR, ""
     if not vozes:
         return SEM_A_VOZ_NO_SERVIDOR, ""
-    fala, gravadas, porque = _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta)
+    etapas.feita("abrir a voz")
+    fala, gravadas, porque = _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta, etapas)
     if not fala:
         return porque, ""
     _rotulo, wav, segundos, velocidade = gravadas[0]
@@ -967,10 +1004,16 @@ def _narrar(video, nome, duracao, mudo, destino, pasta):
     espalhada = (espalhar_a_voz(kokoro, fala, vozes[0][1], wav, duracao)
                  if na_hora or tempo_para_a_voz(duracao) - segundos > SOBRA_QUE_ESPALHA else None)
     fim_da_voz, tempos = espalhada or (segundos, None)
+    etapas.feita("voz")
     if not misturar_para_postar(video, wav, destino, duracao, mudo):
         return MISTURA_QUE_FALHOU, ""
     lida = texto_da_fala(fala)
     guardar_o_roteiro(destino, lida, fim_da_voz, tempos)
+    # O tempo de cada palavra da nossa voz, ouvido enquanto a IA escreve os textos da edição: o texto já se sabe, e o modelo
+    # leve basta numa voz limpa.
+    threading.Thread(target=videos.palavras_faladas, args=(destino, videos.MODELO_DA_FALA_LIMPA), daemon=True).start()
+    etapas.feita("mistura")
+    registro_processos.registrar("shopee_video", PROCESSO_DAS_ETAPAS_DA_VOZ, NARRADO, etapas.texto(), ok=None)
     return "", (f"{contar_palavras(lida)} palavra(s) em {segundos:.0f} s de fala, num vídeo de {duracao:.0f} s, "
                 f"velocidade {velocidade:.2f}" + (", cada frase na hora da imagem" if tempos and na_hora else
                                                  ", com pausas até o fim do vídeo" if tempos else ""))

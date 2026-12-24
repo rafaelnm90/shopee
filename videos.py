@@ -1062,6 +1062,7 @@ def mudo(caminho, timeout=120):
 # do Rafael das 19:29 de 02/11, o tempo da IA adiantou as legendas até 2 s da fala). O modelo vem do
 # huggingface.co na primeira vez e fica no cache do servidor.
 MODELO_DA_FALA = "small"
+MODELO_DA_FALA_LIMPA = "base"           # a voz de IA nossa, sem barulho por cima, com o texto já sabido (narracao_shopee_video)
 # A fala ouvida de cada arquivo fica guardada enquanto ele não muda (o caminho, o tamanho, a hora da última mudança e
 # o inode): a narração, a separação da voz e a edição perguntam pelo mesmo vídeo, e cada vez do reconhecimento de voz
 # leva segundos de CPU. Só as últimas FALAS_GUARDADAS, e só o que foi ouvido (o None tenta de novo na vez seguinte).
@@ -1079,12 +1080,12 @@ def marca_do_arquivo(caminho):
     return os.path.realpath(caminho), estado.st_size, estado.st_mtime_ns, estado.st_ino
 
 
-def palavras_faladas(caminho):
+def palavras_faladas(caminho, modelo=MODELO_DA_FALA):
     """
     [(início, fim, palavra)] da fala em português do vídeo, em segundos desde o começo dele, na ordem;
     [] sem fala. None quando não dá para ouvir (sem o reconhecimento de voz instalado, sem o modelo,
     vídeo que não abre): quem chama fica com o tempo que tinha. O mesmo arquivo, sem mudar, é ouvido uma
-    vez só (_falas_ouvidas).
+    vez só (_falas_ouvidas), pelo modelo de quem perguntou primeiro.
     """
     if not os.path.exists(caminho):
         return None
@@ -1094,7 +1095,7 @@ def palavras_faladas(caminho):
             if marca is not None and marca in _falas_ouvidas:
                 _falas_ouvidas.move_to_end(marca)
                 return list(_falas_ouvidas[marca])
-        palavras = _ouvir_as_palavras(caminho)
+        palavras = _ouvir_as_palavras(caminho, modelo)
         if palavras is not None and marca is not None:
             with _trava_das_falas:
                 _falas_ouvidas[marca] = tuple(palavras)
@@ -1104,14 +1105,14 @@ def palavras_faladas(caminho):
         return palavras
 
 
-def _ouvir_as_palavras(caminho):
+def _ouvir_as_palavras(caminho, modelo):
     try:
         from faster_whisper import WhisperModel
     except ImportError:
         return None
     try:
-        modelo = WhisperModel(MODELO_DA_FALA, device="cpu", compute_type="int8")
-        trechos, _info = modelo.transcribe(caminho, language="pt", vad_filter=True, word_timestamps=True)
+        ouvinte = WhisperModel(modelo, device="cpu", compute_type="int8")
+        trechos, _info = ouvinte.transcribe(caminho, language="pt", vad_filter=True, word_timestamps=True)
         return [(float(palavra.start), float(palavra.end), palavra.word.strip())
                 for trecho in trechos for palavra in (trecho.words or []) if palavra.word.strip()]
     except Exception as e:

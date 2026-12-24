@@ -23,6 +23,7 @@ import functools
 import hashlib
 import logging
 import re
+import time
 from datetime import datetime, timedelta
 
 import db
@@ -52,6 +53,22 @@ def apelido(origem):
 
 def _limpo(texto):
     return re.sub(r"-?\d{5,}", "#", str(texto or ""))[:TAMANHO_DO_DETALHE]
+
+
+class Etapas:
+    """O cronômetro das partes de um trabalho longo: feita(nome) fecha a de agora e começa a seguinte."""
+
+    def __init__(self):
+        self.partes, self.desde = [], time.monotonic()
+
+    def feita(self, nome):
+        agora = time.monotonic()
+        self.partes.append((nome, agora - self.desde))
+        self.desde = agora
+
+    def texto(self):
+        """"textos 31 s, estilo 60 s": o detalhe do registro."""
+        return ", ".join(f"{nome} {segundos:.0f} s" for nome, segundos in self.partes)
 
 
 def registrar(robo, processo, resultado, detalhe="", ok=None, agora=None, origem=None):

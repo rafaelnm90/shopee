@@ -2819,7 +2819,7 @@ def test_na_hora_sem_os_textos_escritos_junto_a_ia_e_pedida_de_novo(monkeypatch)
         vezes.append(arquivo)
         if len(vezes) == 1:
             # O prazo da pressa acaba no meio: o título, sem o qual o vídeo não vai, ganha mais tempo.
-            asv.api_gemini._pressa.get().fim = 0
+            asv.api_gemini._pressa.get().prazo = 0
             raise RuntimeError("sem resposta")
         assert asv.api_gemini._pressa.get().resta() > 60
         return TEXTOS

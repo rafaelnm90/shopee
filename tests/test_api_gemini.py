@@ -484,7 +484,7 @@ def test_com_pressa_cada_modelo_tem_menos_tempo_e_nunca_alem_do_prazo(video_no_g
     with ia.com_pressa() as pressa:
         assert rodar(ia.gerar_texto_gemini("p")) == "ok"
         assert rodar(ia.analisar_video_gemini("v.mp4", "p")) == "ok"
-        pressa.fim = time.monotonic() + 20.5
+        pressa.prazo = 20.5
         assert rodar(ia.gerar_texto_gemini("p")) == "ok"
     assert rodar(ia.gerar_texto_gemini("p")) == "ok"
     limites = [config.http_options.timeout / 1000 for config in video_no_gemini.configs]
@@ -502,11 +502,37 @@ def test_passado_o_prazo_o_pedido_nem_sai_e_o_titulo_ganha_mais_tempo(video_no_g
         ia.mais_tempo()
         assert rodar(ia.analisar_video_gemini("v.mp4", "p")) == "ok"
         # O prazo que ainda está longe não encurta.
-        pressa.fim = time.monotonic() + 1000
+        pressa.prazo = 1000
         ia.mais_tempo()
         assert pressa.resta() > 900
     ia.mais_tempo()                          # sem pressa, nada muda
     assert rodar(ia.gerar_texto_gemini("p")) == "ok"
+
+
+def test_o_prazo_conta_so_a_espera_pela_ia_e_nao_o_trabalho_do_servidor(gemini, com_pressa, monkeypatch):
+    # Na amostra de 24/12, a voz e a edição gastavam o prazo inteiro, e os pedidos do estilo (as palavras fortes, os
+    # emojis) nem saíam. Dois pedidos ao mesmo tempo contam uma vez só.
+    relogio = [1000.0]
+    monkeypatch.setattr(ia.time, "monotonic", lambda: relogio[0])
+    with ia.com_pressa(prazo=100) as pressa:
+        relogio[0] += 500                   # o servidor trabalhando
+        assert pressa.resta() == 100
+        with pressa.pedindo():
+            relogio[0] += 10
+            assert pressa.resta() == 90
+            with pressa.pedindo():
+                relogio[0] += 5
+            relogio[0] += 5
+        relogio[0] += 300
+        assert pressa.gasto() == 20 and pressa.resta() == 80
+        assert not ia._sem_tempo()
+        with ia._no_relogio_da_pressa():
+            relogio[0] += 75
+        assert ia._sem_tempo()
+        ia.mais_tempo(60)
+        assert pressa.resta() == 60
+    with ia._no_relogio_da_pressa():
+        pass                                # sem pressa, nada muda
 
 
 def test_o_modelo_lento_vai_para_o_fim_da_fila_so_dos_pedidos_com_pressa(gemini, com_pressa, monkeypatch):
@@ -557,7 +583,7 @@ def test_o_video_que_nao_acaba_de_processar_nao_passa_do_prazo(video_no_gemini, 
     apagados = []
     monkeypatch.setattr(ia.client_genai, "files", SimpleNamespace(
         upload=lambda file: preso, get=lambda name: preso, delete=lambda name: apagados.append(name)))
-    monkeypatch.setattr(ia.time, "sleep", lambda s: setattr(pressa, "fim", time.monotonic()))
+    monkeypatch.setattr(ia.time, "sleep", lambda s: setattr(pressa, "prazo", 0))
     with ia.com_pressa() as pressa:
         assert rodar(ia.analisar_video_gemini("v.mp4", "p")) is None
     assert ia.SEM_TEMPO in ia.ULTIMO_ERRO_IA and apagados == ["files/2"] and video_no_gemini.conteudos == []
