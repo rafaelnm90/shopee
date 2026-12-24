@@ -122,6 +122,7 @@ import db
 import legendas
 import registro_processos
 import links_shopee
+import videos
 from api_shopee import eh_video, link_para_converter, tipo_de_link
 from fuso import fuso_horario
 
@@ -3857,7 +3858,53 @@ def codigo_de_saida(resultado):
     return 1 if resultado is None else 0
 
 
+# As amostras da conferência do produto (video_ia.yml, "conferencia-amostras"): antes de mudar o pedido dela, o Claude vê
+# o que a IA responde nos próximos vídeos da fonte, também com o código de um ramo.
+AMOSTRAS_DA_CONFERENCIA = 10
+
+
+def amostras_da_conferencia(maximo=AMOSTRAS_DA_CONFERENCIA):
+    """
+    No servidor: a conferência do produto (ia_confere_produto) nos próximos vídeos da fonte do robô, num caso do Claude
+    (casos_robo) com uma folha de quadros de cada vídeo, a foto do anúncio e o que a IA viu. Nada muda na fila nem vai a
+    ninguém, e o log só tem números.
+    """
+    fonte = (db.ler_config("shopee_video", {}) or {}).get("fonte") or assistente.FONTE_PADRAO
+    pasta = casos_robo.guardar(None, "conferencia", "amostra", "a conferência do produto, para o Claude ver")
+    if not pasta:
+        print("O caso não abriu")
+        return 1
+    feitas = []
+    for _id, arquivo, link, _legenda in assistente.candidatos_nao_usados(fonte):
+        if len(feitas) >= maximo:
+            break
+        if not arquivo or not link or not os.path.exists(arquivo) or not arquivo.lower().endswith(".mp4"):
+            continue
+        video = {"arquivo": arquivo, "link": link}
+        anuncio = anuncio_do_produto(video)
+        if not anuncio.get("foto"):
+            continue
+        vistos, numero = [], len(feitas) + 1
+        confere, motivo = ia_confere_produto(video, vistos, avisar=False)
+        feitas.append({"produto": anuncio.get("nome"), "confere": confere, "motivo": motivo, "vistos": vistos})
+        videos.folha_de_quadros(arquivo, os.path.join(pasta, f"video_{numero}.jpg"))
+        with open(os.path.join(pasta, f"anuncio_{numero}.jpg"), "wb") as saida:
+            saida.write(anuncio["foto"])
+    with open(os.path.join(pasta, "conferencia.json"), "w", encoding="utf-8") as saida:
+        json.dump(feitas, saida, ensure_ascii=False, indent=1)
+    outros = sum(amostra["motivo"].startswith(MOTIVO_OUTRO_PRODUTO) for amostra in feitas)
+    conferem = sum(amostra["confere"] for amostra in feitas)
+    print(f"Conferência: {conferem} de {len(feitas)} vídeo(s) com o produto do anúncio, {outros} com outro produto, "
+          f"{len(feitas) - conferem - outros} sem resposta")
+    return 0 if feitas else 1
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["conferencia-amostras"]:
+        logging.disable(logging.CRITICAL)
+        # Os outros módulos importam este pelo nome: as amostras rodam nele, e não numa 2ª cópia.
+        import postador_shopee_video
+        sys.exit(postador_shopee_video.amostras_da_conferencia())
     if len(sys.argv) >= 2 and sys.argv[1] == "--explorar":
         no_celular = sys.argv[2:3] == ["--celular"]
         passos = " ".join(sys.argv[3:] if no_celular else sys.argv[2:])

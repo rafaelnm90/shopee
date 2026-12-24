@@ -5673,9 +5673,7 @@ def fazer_as_amostras_dos_textos():
             **{chave: str(dados.get(chave) or "") for chave in ("mostra", "dor", *MAXIMOS_DOS_TEXTOS)},
             "opcoes": [[opcao, por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {generico}", formula, marcas)]
                        for opcao in opcoes]})
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", arquivo, "-vf",
-                        f"fps={6 / max(duracao, 1):.4f},scale=200:-2,tile=6x1", "-frames:v", "1",
-                        os.path.join(pasta, f"textos_{len(feitas)}.jpg")], timeout=120)
+        videos.folha_de_quadros(arquivo, os.path.join(pasta, f"textos_{len(feitas)}.jpg"))
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2", "-i", arquivo, "-vf",
                         f"{videos.FILTRO_720P},setsar=1", "-frames:v", "1",
                         os.path.join(pasta, f"quadro_{len(feitas)}.jpg")], timeout=60)

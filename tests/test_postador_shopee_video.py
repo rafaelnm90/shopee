@@ -1,4 +1,5 @@
 """Exploração das telas do app da Shopee (postador_shopee_video): forma da tela sem os dados da conta, toques e passos."""
+import json
 import logging
 import os
 
@@ -3621,3 +3622,40 @@ def test_ajudante_que_nao_instala_guarda_a_tela_e_tira_so_a_janela_da_instalacao
     assert not ok and len(casos) == 1
     assert d.teclas == (["back"] if voltar else [])
     assert frase.endswith("pela tecla voltar") is voltar
+
+
+# --- As amostras da conferência do produto (video_ia.yml, "conferencia-amostras") ---
+
+def test_as_amostras_da_conferencia_mostram_o_que_a_ia_viu_em_cada_video(monkeypatch, tmp_path, capsys):
+    # A mudança no pedido da conferência é vista antes de ir ao ar: os próximos vídeos da fonte, com a foto do anúncio e
+    # o que a IA viu em cada um, no caso do Claude; no log, só números.
+    pasta, fonte = tmp_path / "caso", []
+    pasta.mkdir()
+    for numero in range(6):
+        (tmp_path / f"{numero}.mp4").write_bytes(b"video")
+        fonte.append((str(numero), str(tmp_path / f"{numero}.mp4"),
+                      "" if numero == 1 else f"https://s.shopee.com.br/{numero}", ""))
+    monkeypatch.setattr(ps.casos_robo, "guardar", lambda *args, **opcoes: str(pasta))
+    monkeypatch.setattr(ps.assistente, "candidatos_nao_usados", lambda qual: fonte)
+    monkeypatch.setattr(ps, "anuncio_do_produto", lambda video: (
+        {} if video["link"].endswith("/2") else {"foto": b"foto", "nome": "Manta Segredo"}))
+    folhas = []
+    monkeypatch.setattr(ps.videos, "folha_de_quadros", lambda arquivo, destino: folhas.append(os.path.basename(destino)))
+    respostas = {"0": (True, "a IA confere 2 vezes"), "3": (False, f"{ps.MOTIVO_OUTRO_PRODUTO} (1ª vez)"),
+                 "4": (False, "a IA não respondeu à conferência (1ª vez): parado")}
+
+    def conferir(video, vistos, avisar=True):
+        assert avisar is False
+        vistos.append("a manta azul")
+        return respostas[video["link"][-1]]
+
+    monkeypatch.setattr(ps, "ia_confere_produto", conferir)
+    # O sem link e o sem a foto do anúncio ficam de fora, e a conta para no máximo.
+    assert ps.amostras_da_conferencia(maximo=3) == 0
+    guardadas = json.loads((pasta / "conferencia.json").read_text(encoding="utf-8"))
+    assert [(amostra["confere"], amostra["vistos"]) for amostra in guardadas] == [
+        (True, ["a manta azul"]), (False, ["a manta azul"]), (False, ["a manta azul"])]
+    assert folhas == ["video_1.jpg", "video_2.jpg", "video_3.jpg"]
+    assert (pasta / "anuncio_3.jpg").read_bytes() == b"foto"
+    log = capsys.readouterr().out
+    assert "1 de 3 vídeo(s) com o produto do anúncio, 1 com outro produto, 1 sem resposta" in log and "Segredo" not in log

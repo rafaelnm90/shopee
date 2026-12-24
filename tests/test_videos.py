@@ -280,6 +280,12 @@ def test_folhas_de_quadros_espalhados_para_o_claude(tmp_path):
     with Image.open(pasta / "folha_01.jpg") as folha:
         assert folha.size[0] >= 5 * 80
     assert videos.folhas_de_quadros(str(tmp_path / "nao_existe.mp4"), str(pasta)) == 0
+    # A folha das amostras: uma imagem só, com os quadros espalhados pelo vídeo inteiro.
+    folha_unica = tmp_path / "amostra.jpg"
+    assert videos.folha_de_quadros(str(video), str(folha_unica), quantos=4, largura=80) is True
+    with Image.open(folha_unica) as folha:
+        assert folha.size == (4 * 80, 60)
+    assert videos.folha_de_quadros(str(tmp_path / "nao_existe.mp4"), str(tmp_path / "outra.jpg")) is False
 
 
 def test_abertura_do_exemplo_com_a_passagem_de_uma_capa_para_a_outra(tmp_path):

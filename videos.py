@@ -894,6 +894,23 @@ def folhas_de_quadros(caminho, pasta, maximo=40, largura=360, por_folha=5, timeo
     return len([nome for nome in os.listdir(pasta) if re.fullmatch(r"folha_\d+\.jpg", nome)])
 
 
+def folha_de_quadros(caminho, destino, quantos=6, largura=200, timeout=120):
+    """
+    Uma folha só (destino, JPG) com quantos quadros do vídeo lado a lado, espalhados do começo ao fim, para o Claude ver
+    as amostras. True quando ela saiu; vídeo que não abre dá False, sem erro.
+    """
+    segundos = duracao(caminho)
+    if segundos <= 0:
+        return False
+    try:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", caminho, "-vf",
+                        f"fps={quantos / max(segundos, 1):.4f},scale={largura}:-2,tile={quantos}x1", "-frames:v", "1",
+                        destino], capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return os.path.exists(destino)
+
+
 def tamanho_do_quadro(caminho, timeout=30):
     """(largura, altura) do vídeo pelo ffprobe, sem o asyncio do dimensoes; (None, None) se não der para ler."""
     try:
