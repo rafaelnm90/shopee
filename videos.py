@@ -1105,6 +1105,15 @@ def palavras_faladas(caminho, modelo=MODELO_DA_FALA):
         return palavras
 
 
+# O reconhecimento de voz começa a palavra de depois de uma pausa no fim da palavra anterior: na amostra de 24/12/2026, o "A" de
+# "A sujeira sai fácil" ficou 1,8 s sozinho na tela. A que dura mais do que se leva para dizê-la começa mais perto do fim dela.
+MAIS_LONGA_S, MAIS_LONGA_POR_LETRA_S = 0.5, 0.1
+
+
+def _sem_a_pausa(inicio, fim, palavra):
+    return max(inicio, fim - MAIS_LONGA_S - MAIS_LONGA_POR_LETRA_S * len(palavra)), fim, palavra
+
+
 def _ouvir_as_palavras(caminho, modelo):
     try:
         from faster_whisper import WhisperModel
@@ -1113,7 +1122,7 @@ def _ouvir_as_palavras(caminho, modelo):
     try:
         ouvinte = WhisperModel(modelo, device="cpu", compute_type="int8")
         trechos, _info = ouvinte.transcribe(caminho, language="pt", vad_filter=True, word_timestamps=True)
-        return [(float(palavra.start), float(palavra.end), palavra.word.strip())
+        return [_sem_a_pausa(float(palavra.start), float(palavra.end), palavra.word.strip())
                 for trecho in trechos for palavra in (trecho.words or []) if palavra.word.strip()]
     except Exception as e:
         logger.warning(f"⚠️ [Vídeos] O reconhecimento de voz não ouviu o vídeo: {type(e).__name__}")

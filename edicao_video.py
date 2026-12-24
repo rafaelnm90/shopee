@@ -3275,6 +3275,7 @@ PROMPT_DA_FRASE_DO_COMECO = (
     "- usa a palavra que todo mundo conhece, e não o nome técnico;\n"
     "- não promete o que não dá para ver nos quadros, como \"não machuca\", \"não escorrega\", \"não cansa\", \"não rasga\", "
     "\"é seguro\", \"não esquenta\" ou \"dura mais\";\n"
+    "- não aumenta o que o vídeo diz: se ele fala em menos óleo, a frase não diz sem óleo;\n"
     "- se fala em voz alta sem travar;\n"
     "- tem de 4 a 8 palavras e no máximo {maximo} caracteres, contando os espaços;\n"
     "- não tem marca, preço, desconto, promoção, pressa (\"antes que acabe\"), emoji nem hashtag.\n"

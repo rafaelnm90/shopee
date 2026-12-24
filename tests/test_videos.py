@@ -1031,3 +1031,13 @@ def test_os_textos_entram_na_mesma_gravacao_da_capa(tmp_path):
         r, _g, b = cor_em(segundo, x, y)
         assert b > 200 and r < 60, (segundo, x, y)
     assert abs(videos.duracao(destino) - 4.0) < 0.1
+
+
+def test_a_palavra_de_depois_da_pausa_nao_fica_sozinha_na_tela():
+    # Na amostra de 24/12, o "A" de "A sujeira sai fácil" entrava 1,8 s antes do resto: o reconhecimento de voz conta a
+    # pausa como parte da palavra seguinte.
+    inicio, fim, palavra = videos._sem_a_pausa(24.63, 26.39, "A")
+    assert (fim, palavra) == (26.39, "A") and round(fim - inicio, 2) == 0.6
+    # A que dura o que se leva para dizê-la fica como veio, também a comprida e a arrastada um pouco.
+    for palavra, segundos in (("sujeira", 0.9), ("a", 0.1), ("muito", 1.0), ("impermeabilizante", 1.6)):
+        assert videos._sem_a_pausa(10.0, 10.0 + segundos, palavra) == (10.0, 10.0 + segundos, palavra)
