@@ -331,6 +331,12 @@ LINHA_DO_CORTE = ((-40.0, 940.0), (760.0, 266.0))
 LAMINA = 0.28                           # s que ela leva para atravessar a tela; as metades começam a sair um pouco antes
 
 
+def _reta(a, b, k):
+    """a * x + b * y + k em cada ponto do vídeo, com x e y na tela menor: a borda do corte sai lisa no tamanho do vídeo."""
+    x, y = (np.arange(lado, dtype=np.float32) / E for lado in (LARGURA, ALTURA))
+    return (a * x)[None, :] + (b * y + k)[:, None]
+
+
 def _cortada(imagem, tapa, t, revela):
     """A tela escura com a frase (tapa) cortada em duas pela lâmina, com as metades saindo e a cena acesa entre elas."""
     lamina = base.suave((t - revela) / LAMINA)
@@ -356,17 +362,20 @@ def _cortada(imagem, tapa, t, revela):
             de_y = meio_y + s * (meio_x + nx * vai) - c * (meio_y + ny * vai)
             sx, sy = c * xx + s * yy + de_x, -s * xx + c * yy + de_y
             do_corte = ((sx - x0) * nx + (sy - y0) * ny) * sinal
-            alfa = np.clip(do_corte - 4, 0, 1)
+            # O mesmo, em cada ponto do vídeo: a borda e o fio dela não ficam com degraus.
+            na_borda = _reta((c * nx - s * ny) * sinal, (s * nx + c * ny) * sinal,
+                             ((de_x - x0) * nx + (de_y - y0) * ny) * sinal)
+            alfa = np.clip((na_borda - 4) * E, 0, 1)
             metade = cv2.warpAffine(tapa, np.float32([[c, s, E * de_x], [-s, c, E * de_y]]), (LARGURA, ALTURA),
                                     flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REFLECT)
-            pedacos += metade.astype(np.float32) * _aumentada(alfa)[..., None]
+            pedacos += metade.astype(np.float32) * alfa[..., None]
             cobre = np.maximum(cobre, alfa)
-            fio = np.exp(-((do_corte - 6) / 3.4) ** 2) + 0.30 * np.exp(-np.clip(do_corte, 0, None) / 30) * (do_corte > 0)
+            fio = np.exp(-((na_borda - 6) / 3.4) ** 2) + 0.30 * np.exp(-np.clip(na_borda, 0, None) / 30)
             beira = np.maximum(beira, fio * alfa)
             sombra = np.maximum(sombra, np.exp(-np.clip(-do_corte, 0, None) / 27) * (do_corte <= 0))
-        atras = _aumentada((1 - 0.5 * sombra * min(1.0, (1 - abre) * 3)) * (1 - cobre))
+        atras = _aumentada(1 - 0.5 * sombra * min(1.0, (1 - abre) * 3)) * (1 - cobre)
         pronta = imagem.astype(np.float32) * atras[..., None] + pedacos
-        pronta += _aumentada(beira * min(1.0, (1 - abre) * 2.5))[..., None] * np.array([150, 132, 98], np.float32)
+        pronta += (beira * min(1.0, (1 - abre) * 2.5))[..., None] * np.array([150, 132, 98], np.float32)
     if abre < 0.34:
         # A ponta de luz que corre pela linha e o risco dourado que ela deixa.
         ponta = -40 + (comprimento + 110) * lamina
