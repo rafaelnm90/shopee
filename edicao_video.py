@@ -4108,10 +4108,12 @@ def _pedacos_da_palavra(palavra):
     return [p for p in ("".join(c for c in parte if c.isalnum()) for parte in simples.split("-")) if p]
 
 
-def _preencher_os_tempos(tempos):
+def _preencher_os_tempos(tempos, de_qual=None):
     """
     Dá tempo às palavras que o áudio não reconheceu (None em tempos, [(início, fim)] na ordem): entre as
-    vizinhas achadas, repartido igual; antes da 1ª e depois da última, SEGUNDOS_POR_PALAVRA cada uma.
+    vizinhas achadas, repartido igual; antes da 1ª e depois da última, SEGUNDOS_POR_PALAVRA cada uma. Com
+    de_qual (a legenda de cada palavra) e um silêncio entre as vizinhas, a palavra fica junto da legenda dela:
+    numa amostra de 24/12/2026, o "Toque" da chamada apareceu 8 s antes, colado no fim da frase anterior.
     """
     n = 0
     while n < len(tempos):
@@ -4128,8 +4130,18 @@ def _preencher_os_tempos(tempos):
             antes = max(0.0, depois - quantas * SEGUNDOS_POR_PALAVRA)
         if depois is None or depois < antes:
             depois = antes + quantas * SEGUNDOS_POR_PALAVRA
-        passo = (depois - antes) / quantas
+        if de_qual and n and fim_da_falta < len(tempos) and depois - antes > 2 * quantas * SEGUNDOS_POR_PALAVRA \
+                and de_qual[n - 1] != de_qual[fim_da_falta]:
+            while n < fim_da_falta and de_qual[n] == de_qual[n - 1]:
+                tempos[n] = (antes, antes + SEGUNDOS_POR_PALAVRA)
+                antes, n = antes + SEGUNDOS_POR_PALAVRA, n + 1
+            ultima = fim_da_falta - 1
+            while ultima >= n and de_qual[ultima] == de_qual[fim_da_falta]:
+                tempos[ultima] = (depois - SEGUNDOS_POR_PALAVRA, depois)
+                depois, ultima = depois - SEGUNDOS_POR_PALAVRA, ultima - 1
+            quantas = ultima + 1 - n
         for j in range(quantas):
+            passo = (depois - antes) / quantas
             tempos[n + j] = (antes + j * passo, antes + (j + 1) * passo)
         n = fim_da_falta
 
@@ -4158,7 +4170,7 @@ def legendas_no_tempo_da_fala(legendas, palavras):
     achadas = sum(1 for tempo in tempos if tempo is not None)
     if not da_ia or achadas < PARTE_ACHADA_NO_AUDIO * len(da_ia):
         return None, achadas, len(da_ia)
-    _preencher_os_tempos(tempos)
+    _preencher_os_tempos(tempos, [i for i, _palavra in da_ia])
     no_tempo, k = [], 0
     for _inicio, _fim, texto in legendas:
         deste = tempos[k:k + len(texto.split())]

@@ -102,6 +102,7 @@ def test_a_voz_nao_promete_nao_fala_da_marca_e_nao_diz_que_comprou():
                           ("Você caminha com segurança mesmo no piso úmido.", promessas.PROMETE_DEMAIS),
                           ("Tudo isso por vinte reais.", narracao.FALA_DE_PRECO),
                           ("Eu comprei e uso todo dia.", narracao.DIZ_QUE_COMPROU),
+                          ("Uso direto quando vou na padaria.", narracao.DIZ_QUE_COMPROU),
                           ("Ele dobra sem deformar.", promessas.PROMETE_DEMAIS),
                           ("O solado não deixa o pé escorregar.", promessas.PROMETE_DEMAIS),
                           ("Ele proporciona conforto.", narracao.TOM_DE_COMERCIAL),
@@ -178,16 +179,18 @@ def test_cada_frase_e_dita_com_a_imagem_dela_na_tela():
 
 
 def test_a_voz_espera_a_imagem_de_cada_frase():
-    # A cena no começo, o incômodo logo depois, cada parte na hora dela e a chamada no fim do vídeo.
-    assert narracao._quando_comecam([4, 3, 2, 2, 2], [None, None, 9.0, 16.0, None], 30) == [0.0, 4.35, 9.0, 14.85, 28]
-    # A imagem que já passou não deixa buraco, e a que demora não deixa mais que a ESPERA_MAXIMA de silêncio.
-    assert narracao._quando_comecam([4, 3, 2, 2], [None, None, 5.0, None], 30) == [0.0, 4.35, 7.7, 28]
-    assert narracao._quando_comecam([4, 2, 2], [None, 20.0, None], 30)[1] == 4.35 + narracao.ESPERA_MAXIMA
-    # Ninguém fala por cima da chamada, e sem lugar para todas não há o que espalhar.
-    assert narracao._quando_comecam([4, 5, 2], [None, 20.0, None], 13) == [0.0, 5.65, 11]
+    # A cena no começo, o incômodo logo depois, cada parte com a imagem dela na tela e a chamada no fim do vídeo.
+    comecos = narracao._quando_comecam([4, 3, 2, 2, 2], [None, None, 9.0, 16.0, None], 30, [None, None, 10.0, 18.0, None])
+    assert comecos[0] == 0 and comecos[1] >= 4.35 and 9 <= comecos[2] <= 10 and 14.8 <= comecos[3] <= 18 and comecos[4] == 28
+    # A que demora não deixa mais que a ESPERA_MAXIMA de silêncio, ninguém fala por cima da chamada, e sem lugar para todas
+    # não há o que espalhar.
+    assert narracao._quando_comecam([4, 2, 2], [None, 20.0, None], 30)[1] == 4 + narracao.PAUSA_MAXIMA + narracao.ESPERA_MAXIMA
+    assert narracao._quando_comecam([4, 5, 2], [None, 20.0, None], 13)[1:] == [5.65, 11]
     assert narracao._quando_comecam([4, 5, 2], [None, 20.0, None], 11) is None
-    # Sem as horas, pausas iguais, como antes.
+    # Sem as horas, pausas iguais; e com elas o silêncio que sobra também se reparte: na amostra de 24/12/2026, 7 s dele
+    # ficaram todos antes da chamada.
     assert narracao._quando_comecam([2, 2, 2], [None] * 3, 8) == [0.0, 3.0, 6]
+    assert narracao._quando_comecam([4, 3, 3, 2], [None, None, 1.0, None], 18, [None, None, 2.0, None]) == [0.0, 6.0, 11.0, 16]
 
 
 def test_o_segundo_que_a_ia_da_em_qualquer_formato():

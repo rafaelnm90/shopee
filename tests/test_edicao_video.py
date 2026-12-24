@@ -3708,6 +3708,22 @@ def test_palavras_que_faltam_ficam_entre_as_vizinhas():
     assert tempos == [(0.7, 1.0), (1.0, 1.5), (1.5, 2.25), (2.25, 3.0), (3.0, 3.5), (3.5, 3.8)]
 
 
+def test_a_palavra_que_o_som_nao_confirma_fica_junto_da_legenda_dela():
+    # Na amostra narrada de 24/12/2026, o som não confirmou o "Toque" da chamada, e ele apareceu sozinho 8 s antes, colado no
+    # fim da frase anterior, do outro lado do silêncio.
+    legendas = [(0.0, 2.0, "O calor aperta de vez."), (9.0, 10.5, "Toque no produto.")]
+    ouvidas = [(0.0, 0.2, "o"), (0.2, 0.6, "calor"), (0.6, 1.0, "aperta"), (1.0, 1.2, "de"), (9.3, 9.5, "no"), (9.5, 10.0, "produto")]
+    no_tempo, achadas, total = edicao_video.legendas_no_tempo_da_fala(legendas, ouvidas)
+    assert (achadas, total) == (6, 8)
+    # O "vez" fica logo depois do "de", e o "Toque", logo antes do "no".
+    assert no_tempo[0][:2] == (0.0, 1.8) and no_tempo[0][3][-1] == (1.2, 1.5)
+    assert no_tempo[1][0] == 9.0 and no_tempo[1][3][0] == (9.0, 9.3)
+    # Sem um silêncio no meio, como antes: repartido igual entre as vizinhas.
+    tempos = [(0.0, 0.5), None, (0.9, 1.2)]
+    edicao_video._preencher_os_tempos(tempos, [0, 1, 1])
+    assert tempos == [(0.0, 0.5), (0.5, 0.9), (0.9, 1.2)]
+
+
 def test_a_legenda_longa_divide_quando_a_palavra_e_dita():
     palavras = [f"palavra{n}" for n in range(24)]
     tempos = [(1.0 + n * 0.5, 1.4 + n * 0.5) for n in range(24)]

@@ -235,7 +235,8 @@ _NAO_DIZ = (
         r"|\blogomarca\w*|\b(?:o|com|seu|pelo|do) logo\b|\bs[íi]mbolo\b|\borigina(?:l|is)\b|\baut[êe]ntic\w*|\bgrife\b"
         r"|\bnome (?:\w+ ){0,2}(?:escrit|gravad|estampad|destaque)\w*", re.I)),
     (DIZ_QUE_COMPROU, re.compile(
-        r"\b(?:comprei|testei|usei|experimentei)\b|\b(?:o meu|a minha) (?:j[áa] )?chegou\b|\bchegou (?:o meu|a minha)\b", re.I)),
+        r"\b(?:comprei|testei|usei|experimentei)\b|\b(?:o meu|a minha) (?:j[áa] )?chegou\b|\bchegou (?:o meu|a minha)\b"
+        r"|^uso\b|\beu uso\b|\buso (?:direto|sempre|tod[oa]|muito)\b", re.I)),
     (TOM_DE_COMERCIAL, re.compile(
         r"\bproporcion\w*|\bidea(?:l|is)\b|\bperfeit\w*|\bincr[íi]ve(?:l|is)\b|\bqualidade\b|\bpraticidade\b|\bvers[áa]te(?:l|is)\b"
         r"|\bvers[áa]til\b|\bversatilidade\b|\bacabamento\b|\bsofistica\w*|\bindispens[áa]ve(?:l|is)\b|\bessencia(?:l|is)\b"
@@ -494,25 +495,33 @@ def falar(kokoro, texto, voz, destino, velocidade=1.0):
     return gravar_wav(amostras, taxa, destino)
 
 
-def _quando_comecam(tempos, alvos, cabe):
+def _quando_comecam(tempos, alvos, cabe, limites=None):
     """
-    O segundo em que cada frase começa, desde o começo da voz, com tempos (quanto cada uma leva) e alvos (a hora da imagem de
-    cada uma; None sem ela): a 1ª no 0, a última, a chamada, no fim (cabe), e as outras na hora delas, uma depois da outra,
-    com no máximo ESPERA_MAXIMA de silêncio antes. Sem nenhuma hora, pausas iguais, de até PAUSA_MAXIMA. None quando não cabem.
+    O segundo em que cada frase começa, desde o começo da voz, com tempos (quanto cada uma leva), alvos (a hora em que a imagem
+    de cada uma aparece) e limites (até quando ela pode começar com a imagem ainda na tela), None sem a hora: a 1ª no 0, a
+    última, a chamada, no fim (cabe), e as outras na hora delas, uma depois da outra, com no máximo ESPERA_MAXIMA de silêncio
+    antes. A pausa entre elas é a maior, até PAUSA_MAXIMA, que não tira nenhuma da hora dela, para o silêncio que sobra não ficar
+    todo antes da chamada. None quando não cabem.
     """
+    limites = limites or [None] * len(tempos)
     ultimos = [cabe - tempos[-1]]
     for tempo in reversed(tempos[:-1]):
         ultimos.insert(0, ultimos[0] - PAUSA_DA_VOZ - tempo)
     if ultimos[0] < 0:
         return None
-    na_hora = any(alvo is not None for alvo in alvos)
-    pausa = PAUSA_DA_VOZ if na_hora else min((cabe - sum(tempos)) / (len(tempos) - 1), PAUSA_MAXIMA)
-    comecos = [0.0]
-    for i in range(1, len(tempos) - 1):
-        livre = comecos[-1] + tempos[i - 1] + pausa
-        alvo = livre if alvos[i] is None else min(max(livre, alvos[i]), livre + ESPERA_MAXIMA)
-        comecos.append(round(min(alvo, ultimos[i]), 3))
-    return [*comecos, round(ultimos[-1], 3)]
+
+    def com_a_pausa(pausa):
+        comecos = [0.0]
+        for i in range(1, len(tempos) - 1):
+            livre = comecos[-1] + tempos[i - 1] + pausa
+            alvo = livre if alvos[i] is None else min(max(livre, alvos[i]), livre + ESPERA_MAXIMA)
+            comecos.append(round(min(alvo, ultimos[i]), 3))
+        return [*comecos, round(ultimos[-1], 3)]
+
+    igual = max(PAUSA_DA_VOZ, min((cabe - sum(tempos)) / (len(tempos) - 1), PAUSA_MAXIMA))
+    tentativas = [com_a_pausa(igual - (igual - PAUSA_DA_VOZ) * passo / 10) for passo in range(11)]
+    return min(tentativas, key=lambda comecos: sum(limite is not None and comeco > limite
+                                                   for comeco, limite in zip(comecos, limites)))
 
 
 def espalhar_a_voz(kokoro, fala, voz, destino, duracao):
@@ -523,11 +532,12 @@ def espalhar_a_voz(kokoro, fala, voz, destino, duracao):
     antes, lida de uma vez.
     """
     import numpy
-    cabe, frases, alvos = tempo_para_a_voz(duracao), [], []
+    cabe, frases, alvos, limites = tempo_para_a_voz(duracao), [], [], []
     for parte in fala:
         ditas = frases_da_fala(parte.fala)
         frases += ditas
         alvos += [None if parte.de is None else parte.de - COMECO_DA_VOZ - ADIANTA, *[None] * (len(ditas) - 1)][:len(ditas)]
+        limites += [None if parte.ate is None else parte.ate - COMECO_DA_VOZ - A_VISTA, *[None] * (len(ditas) - 1)][:len(ditas)]
     if len(frases) < 2:
         return None
     velocidade = 1.0
@@ -537,7 +547,7 @@ def espalhar_a_voz(kokoro, fala, voz, destino, duracao):
             amostras, taxa = kokoro.create(frase, voice=voz, speed=velocidade, lang=IDIOMA)
             sons.append(numpy.asarray(amostras, dtype="float32"))
         tempos = [len(som) / float(taxa) for som in sons]
-        comecos = _quando_comecam(tempos, alvos, cabe)
+        comecos = _quando_comecam(tempos, alvos, cabe, limites)
         if comecos:
             break
         livre = cabe - PAUSA_DA_VOZ * (len(frases) - 1)
