@@ -25,6 +25,7 @@ _PROMESSAS = (
         r"\bgarant(?!a [oa]s? s|a j[áa]|ir [oa]s? s)\w*|\bdurar[áa]?\b"
         r"|\bduram? (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
         r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
+        r"|\baguentam? (?:o tranco|tudo|qualquer|pancadas?|anos)\b"
         r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|deforma|machuca)r?\b"
         r"|\bsem (?:\w+ ){0,4}(?:quebrar|rasgar|estragar|enferrujar|desbotar|deformar|machucar)\b(?! a cabe[çc]a)"
         r"|\b(?:sem|n[ãa]o|nem|evit\w+|nada de|chega de|adeus) (?:\w+ ){0,6}escorreg\w*"

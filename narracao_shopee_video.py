@@ -132,7 +132,7 @@ PROMPT_DO_ROTEIRO = """Escreva o que uma voz fala por cima de um vídeo curto de
 Ninguém fala no vídeo: veja-o inteiro antes de escrever.
 
 O produto: {nome}
-O vídeo tem {segundos} segundos.
+O vídeo tem {segundos} segundos.{trocas}
 
 Quem fala é uma amiga que mostra um achado para a outra, numa conversa: palavras simples, "você", "pra", do jeito que a gente
 fala em casa. Não é comercial nem descrição de anúncio.
@@ -770,10 +770,13 @@ def pedir_a_fala(video, nome, duracao, palavras, exemplo, antes=None):
     """
     import api_gemini
     import assistente_shopee_video as assistente
+    import estilos_da_edicao
+    trocas = estilos_da_edicao.pedido_das_trocas(video, duracao, "Use esses segundos em \"de\" e \"ate\".")
     # Além das partes, a fala tem a cena, o incômodo e a chamada.
     partes = max(1, frases_que_cabem(palavras) - 3) + PARTES_A_MAIS
     pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)), partes=partes,
                                       por_frase=PALAVRAS_DA_FRASE, produto_do_exemplo=exemplo[0], exemplo=exemplo[1],
+                                      trocas=f" {trocas}" if trocas else "",
                                       diretrizes=assistente.ler_diretrizes())
     if antes:
         boa = montar_a_fala(antes, nome, palavras, duracao, so_as_boas=True)

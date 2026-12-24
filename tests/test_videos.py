@@ -1041,3 +1041,18 @@ def test_a_palavra_de_depois_da_pausa_nao_fica_sozinha_na_tela():
     # A que dura o que se leva para dizê-la fica como veio, também a comprida e a arrastada um pouco.
     for palavra, segundos in (("sujeira", 0.9), ("a", 0.1), ("muito", 1.0), ("impermeabilizante", 1.6)):
         assert videos._sem_a_pausa(10.0, 10.0 + segundos, palavra) == (10.0, 10.0 + segundos, palavra)
+
+
+def test_as_trocas_de_cena_do_video(tmp_path):
+    # O corte seco e a troca de cor no meio do vídeo; o arquivo que não abre não tem nenhuma.
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        return
+    video = str(tmp_path / "v.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=white:size=320x568:rate=30:duration=2", "-f", "lavfi",
+                    "-i", "color=c=black:size=320x568:rate=30:duration=1.5", "-f", "lavfi", "-i",
+                    "color=c=yellow:size=320x568:rate=30:duration=2", "-filter_complex", "[0][1][2]concat=n=3:v=1:a=0",
+                    "-pix_fmt", "yuv420p", video], check=True)
+    assert videos.cortes(video) == [2.0, 3.5]
+    assert videos.cortes(str(tmp_path / "nao_existe.mp4")) == []

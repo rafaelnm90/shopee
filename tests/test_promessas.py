@@ -22,6 +22,7 @@ def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
                           ("Suba a escada sem risco de cair", promessas.PROMETE_DEMAIS),
                           ("Dá segurança para andar no chão molhado da área de serviço", promessas.PROMETE_DEMAIS),
                           ("Traz segurança na hora do banho", promessas.PROMETE_DEMAIS),
+                          ("A sola aguenta o tranco", promessas.PROMETE_DEMAIS),
                           ("Cílios de boneca que duram o dia todo", promessas.PROMETE_DEMAIS),
                           ("Pisa tranquila no chão molhado", promessas.PROMETE_DEMAIS),
                           ("Comida sequinha sem uma gota de óleo", promessas.PROMETE_DEMAIS)):
@@ -29,7 +30,7 @@ def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
     for texto in ("Já sei com que roupa eu vou na festa", "Garanta o seu aqui embaixo", "Arruma tudo sem dor de cabeça",
                   "Seca até o chão molhado", "Durante a chuva, a roupa seca", "Conforto o dia todo", "", None,
                   "O chinelo velho escorrega no piso molhado", "Monta sem quebrar a cabeça", "Troca o piso sem quebradeira",
-                  "Segura firme o celular", "Vem com a trava de segurança para o armário", "Prepare com menos óleo",
+                  "Segura firme o celular", "Vem com a trava de segurança para o armário", "Prepare com menos óleo", "Aguenta 20 kg na parede",
                   "A alça segura a bolsa no ombro"):
         assert promessas.promessa(texto) == "", texto
 

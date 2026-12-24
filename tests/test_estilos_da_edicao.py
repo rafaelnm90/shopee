@@ -202,7 +202,7 @@ def som_do_video(monkeypatch):
     monkeypatch.setattr(ee, "fundo_das_pausas", lambda v, p: estado["fundo"])
     monkeypatch.setattr(ee, "sem_nada_por_baixo", lambda v, p: estado["vazio"])
     monkeypatch.setattr(ee, "_voz_irregular", lambda v, p: estado["irregular"])
-    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d: [])
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, *a: [])
     return estado
 
 
@@ -373,7 +373,7 @@ def test_o_suspense_so_entra_num_vao_sem_texto():
 
 
 def test_no_dinamico_cada_cena_tem_a_sua_passagem_e_a_troca_cai_no_corte_do_video(som_do_video, monkeypatch):
-    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d: [3.05])
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, *a: [3.05])
     p = plano(ee.DINAMICO)
     cenas, passagens = p["cenas"], p["passagens"]
     assert cenas[0]["t"] == 0 and cenas[-1]["fim"] == 9.0 and [c["t"] for c in cenas[1:]] == [c["fim"] for c in cenas[:-1]]
@@ -810,3 +810,34 @@ def test_o_texto_que_so_descreve_a_imagem_sai_do_dinamico():
     blocos = ee._tempos_dos_textos(certos, 20.0)
     na_tela, _lugares = ee.textos_no_lugar(blocos, ee.DINAMICO, ee.LETRAS[ee.DINAMICO][0], {}, 20.0)
     assert na_tela[0]["fim"] <= ee.O_CURTO_FICA + 0.1
+
+
+def test_o_texto_do_video_sem_fala_acompanha_a_imagem(monkeypatch):
+    # Na amostra de 24/12/2026, "O preto combina com tudo" ficou na tela 2 s depois de o chinelo azul entrar.
+    def texto(inicio, frase, **mais):
+        return {"inicio": inicio, "texto": frase, "forte": "", "emoji": "", **mais}
+    cortes = [2.87, 6.6, 11.4, 19.83]
+    certos = ee._na_troca([texto(0.0, "Cansou de chinelo duro"), texto(3.0, "Olha essa maciez toda", fim=6.4),
+                           texto(9.0, "O preto combina com tudo"), texto(19.6, "Dobra inteiro com facilidade", fim=19.9),
+                           texto(23.0, "A tira macia no pé")], cortes)
+    assert [(t["inicio"], t.get("fim")) for t in certos] == [
+        (0.0, 2.87),                    # sem o fim da IA, acaba no corte
+        (2.87, 6.4),                    # perto da troca, começa nela; o fim é o da IA
+        (9.0, 11.4),
+        (19.83, 21.65),                 # o fim que não dá tempo de ler espera a leitura
+        (23.0, None)]                   # sem corte depois, fica como antes
+    blocos = ee._tempos_dos_textos(certos, 38.9)
+    na_tela, _lugares = ee.textos_no_lugar(blocos, ee.DINAMICO, ee.LETRAS[ee.DINAMICO][0], {}, 38.9)
+    assert [t["fim"] for t in na_tela][2] == 11.4 and na_tela[-1]["fim"] <= 23.0 + ee.O_CURTO_FICA + 0.1
+    # A IA recebe as trocas medidas; o vídeo sem nenhuma, ou o tremido que dá dezenas delas, vai sem a linha.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: cortes)
+    linha = ee.pedido_das_trocas("v.mp4", 38.9, "Use esses segundos.")
+    assert linha == "As trocas de cena do vídeo, medidas: 2.9, 6.6, 11.4, 19.8 s. Use esses segundos."
+    assert linha in ee._pedido_sem_fala(ee.DINAMICO, "Chinelo", 38.9, 8, trocas=linha)
+    for muitas in ([], [float(t) for t in range(ee.MAXIMO_DE_TROCAS + 1)]):
+        monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: muitas)
+        assert ee.pedido_das_trocas("v.mp4", 38.9, "Use esses segundos.") == ""
+    # O fim que a IA deu entra com o texto; o que vem antes do começo, não.
+    vindos = ee._textos_curtos([{"inicio": 1, "fim": 4.2, "texto": "Cabe na mochila"},
+                                {"inicio": 6, "fim": 5, "texto": "Seca logo depois"}], 20.0)
+    assert [t.get("fim") for t in vindos] == [4.2, None]
