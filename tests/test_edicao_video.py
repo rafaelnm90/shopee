@@ -6017,7 +6017,7 @@ def test_no_estilo_com_a_fala_ja_chamando_a_caixa_vermelha_fica_de_fora(monkeypa
     monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *_, **__: {
         "gancho": "Você precisa ver isso", "chamada": "Toque no produto", "lugar": "alto", "falas": [],
         "legendas": [(0.5, 2.0, fala[0])]})
-    monkeypatch.setattr(edicao_video, "_corpo_do_estilo", lambda *a: ("estilo.mp4", "Zoeira"))
+    monkeypatch.setattr(edicao_video, "_corpo_do_estilo", lambda *a: ("estilo.mp4", "Zoeira", None))
     pedidos = []
 
     def editar_2(video, foto, destino, nome="", vantagem="", chamada="", *resto, **opcoes):
