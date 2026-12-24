@@ -1470,16 +1470,27 @@ def sem_hashtag_repetida(titulo):
 # o acento certo. A que é outra palavra sem o acento (pratica, publico, lá) fica de fora; as hashtags seguem sem acento, como
 # as pessoas digitam. Decisão do Claude pela P449 1 (24/12/2026): DECISOES.md, Shopee Vídeo.
 COM_ACENTO = {_sem_acento(palavra): palavra for palavra in (
-    "acrílica acrílicas acrílico acrílicos água ajustável ajustáveis algodão alumínio antiaderência armário armários "
-    "automática automáticas automático automáticos áudio bebê bebês básica básicas básico básicos blusão calça calças "
-    "calçado calçados câmera câmeras cerâmica chapéu chapéus clássica clássico colchão cosméticos criança crianças "
-    "decoração decorações dobrável dobráveis eletrônico eletrônicos elétrica elétricas elétrico elétricos fogão giratória "
-    "giratórias giratório giratórios higiênico iluminação impermeável impermeáveis inoxidável inoxidáveis lâmpada lâmpadas "
-    "lençol lençóis luminária luminárias macacão maiô maiôs máquina máquinas magnética magnéticas magnético magnéticos "
-    "mármore móveis óculos organização ortopédica ortopédico ortopédicos plástica plástico plásticos portátil portáteis "
-    "pressão proteção recarregável recarregáveis relógio relógios resistência retrátil retráteis reutilizável reutilizáveis "
-    "sandália sandálias sofá sofás sutiã sutiãs tábua tábuas tênis térmica térmicas térmico térmicos universitário "
-    "utilitário vídeo xícara xícaras").split()
+    "acessório acessórios aço acrílica acrílicas acrílico acrílicos açúcar acústica acústico água ajustáveis ajustável algodão "
+    "alumínio anéis antiaderência armário armários áudio automação automática automáticas automático automáticos avião balança "
+    "balanças balcão básica básicas básico básicos bebê bebês biquíni biquínis blusão botão botões braço braços cabeça cabeças "
+    "cadarço cadarços cães café cafés calça calçado calçados calção calças calções calendário calendários câmera câmeras caminhão cão "
+    "cápsula cápsulas cartão cartões cerâmica chapéu chapéus cílios clássica clássico colchão coleção coleções cômoda cômodas "
+    "compatíveis compatível conexão confortáveis confortável coração corações cordão cosméticos criança crianças crochê decoração "
+    "decorações descartáveis descartável diversão dobráveis dobrável ecológica ecológicas ecológico ecológicos edição edições "
+    "educação elástica elásticas elástico elásticos elétrica elétricas elétrico elétricos eletrônico eletrônicos escritório "
+    "escritórios espaçosa espaçosas espaçoso espaçosos espátula espátulas essência essências estação estável extensão fáceis fácil "
+    "finanças fixação flexíveis flexível fogão função funções giratória giratórias giratório giratórios hermética herméticas "
+    "hermético herméticos hidratação hidráulica hidráulico higiênico hipoalergênica hipoalergênicas hipoalergênico hipoalergênicos "
+    "iluminação impermeáveis impermeável inoxidáveis inoxidável laço laços lâmina lâminas lâmpada lâmpadas lápis laváveis lavável "
+    "lenço lençóis lençol lenços líquido luminária luminárias macacão maçaneta maçanetas macramê mãe mães mágica mágicas mágico "
+    "mágicos magnética magnéticas magnético magnéticos maiô maiôs mão mãos máquina máquinas mármore máscara máscaras metálica "
+    "metálicas metálico metálicos móveis não óculos óleo óleos opção opções orgânica orgânicas orgânico orgânicos organização "
+    "ortopédica ortopédico ortopédicos ótima ótimo pão película películas pincéis plástica plástico plásticos portáteis portátil "
+    "precisão pressão proteção rápida rápidas rápido rápidos recarregáveis recarregável refeição refeições reforçada reforçadas "
+    "reforçado reforçados régua réguas relógio relógios removíveis removível resistência retráteis retrátil reutilizáveis "
+    "reutilizável rímel roupão roupões sandália sandálias sapatênis sintética sintéticas sintético sintéticos sofá sofás sucção sutiã "
+    "sutiãs tábua tábuas também tática tático televisão tênis térmica térmicas térmico térmicos trança tranças tricô única único "
+    "universitário utilitário vácuo válvula válvulas vedação ventilação versão vídeo visão você xícara xícaras").split()
     if _sem_acento(palavra) != palavra}
 
 
