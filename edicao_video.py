@@ -37,6 +37,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 
 import assistente_shopee_video as assistente
 import cena_da_frase
@@ -360,6 +361,8 @@ def vale_para(fonte):
 # em letras brancas, no fundo preto da foto do começo (onde o número de visualizações da
 # grade se lê, P72). Fica no meio da tela, longe das bordas que a grade da Shopee corta na
 # miniatura. Escolhas do Rafael (26/10, P43; 29/10, P72): DECISOES.md, Shopee Vídeo.
+# Os lugares e os tamanhos daqui são todos os da tela de 720x1280, a TELA; o desenho sai no tamanho do arquivo, 1080x1920
+# (videos.px): a escolha do Rafael de 24/12/2026, P464 3: DECISOES.md, Shopee Vídeo.
 TELA = (720, 1280)
 AREA_DA_FOTO = (60, 740)        # de cima a baixo, em y
 AREA_DOS_AVISOS = (790, 1090)
@@ -377,21 +380,21 @@ def capa_com_avisos(foto):
         imagem = Image.open(io.BytesIO(foto)).convert("RGB")
     except Exception:
         return None
-    largura, altura = TELA
-    capa = Image.new("RGB", TELA, "black")
-    topo, base = AREA_DA_FOTO
+    largura = videos.TELA_DO_ARQUIVO[0]
+    capa = Image.new("RGB", videos.TELA_DO_ARQUIVO, "black")
+    topo, base = (videos.px(y) for y in AREA_DA_FOTO)
     escala = min(largura / imagem.width, (base - topo) / imagem.height)
     imagem = imagem.resize((max(1, round(imagem.width * escala)), max(1, round(imagem.height * escala))))
     capa.paste(imagem, ((largura - imagem.width) // 2, topo + (base - topo - imagem.height) // 2))
 
     desenho = ImageDraw.Draw(capa)
     fonte_ttf = os.path.join(matplotlib.get_data_path(), "fonts", "ttf", "DejaVuSans-Bold.ttf")
-    cima, baixo = AREA_DOS_AVISOS
+    cima, baixo = (videos.px(y) for y in AREA_DOS_AVISOS)
     # A maior letra em que o aviso mais comprido cabe na largura, com a margem.
     for tamanho in range(MAIOR_LETRA, 12, -2):
-        fonte = ImageFont.truetype(fonte_ttf, tamanho)
+        fonte = ImageFont.truetype(fonte_ttf, videos.px(tamanho))
         if max(desenho.textlength(aviso, font=fonte) for aviso in assistente.AVISOS_DE_ALCOOL) \
-                <= largura - 2 * MARGEM_DOS_AVISOS:
+                <= largura - 2 * videos.px(MARGEM_DOS_AVISOS):
             break
     passo = (baixo - cima) / len(assistente.AVISOS_DE_ALCOOL)
     for i, aviso in enumerate(assistente.AVISOS_DE_ALCOOL):
@@ -402,7 +405,7 @@ def capa_com_avisos(foto):
 
 
 # A capa com chamada: a foto do anúncio do mesmo tamanho da capa sem texto (a foto quadrada
-# ocupa a largura toda, no meio da tela, como no FILTRO_720P do começo do vídeo) e, por cima do
+# ocupa a largura toda, no meio da tela, como no FILTRO_DA_EDICAO do começo do vídeo) e, por cima do
 # pé da foto, uma faixa com a frase da capa (no laranja da Shopee com letras brancas, ou na cor do
 # produto, P159 2; a frase curta que a IA escreve para ela, P106; sem marca, sem preço e sem
 # promoção, regras 9, 13 e 14).
@@ -733,9 +736,10 @@ def _quebra_da_grade(chamada, fonte_ttf, largura, altura):
 
 
 def _letras_da_grade(chamada, fonte_ttf, cor_da_letra, largura, altura):
-    """As letras da frase da capa da grade (_letras_apertadas) na letra e nas linhas de _quebra_da_grade."""
+    """As letras da frase da capa da grade (_letras_apertadas), no tamanho do arquivo, na letra e nas linhas de _quebra_da_grade."""
+    from PIL import ImageFont
     quebra = _quebra_da_grade(chamada, fonte_ttf, largura, altura)
-    return _letras_apertadas(quebra[1], quebra[0], cor_da_letra) if quebra else None
+    return _letras_apertadas(quebra[1], ImageFont.truetype(fonte_ttf, videos.px(quebra[0].size)), cor_da_letra) if quebra else None
 
 
 def com_moldura(imagem, escala=1.0, cor=None):
@@ -818,7 +822,7 @@ def _foto_que_tampa_esticando(foto, largura, altura):
     esticada = imagem.resize(tamanho, Image.LANCZOS)
     if tamanho == (largura, altura):
         return esticada
-    fundo = ImageOps.fit(imagem, (largura, altura)).filter(ImageFilter.GaussianBlur(DESFOQUE_DO_FUNDO))
+    fundo = ImageOps.fit(imagem, (largura, altura)).filter(ImageFilter.GaussianBlur(DESFOQUE_DO_FUNDO * largura / TELA[0]))
     # A foto no meio do desfocado, com ele por igual dos dois lados. Pedido do Rafael (11/11, P206 1):
     # DECISOES.md, Shopee Vídeo.
     fundo.paste(esticada, ((largura - tamanho[0]) // 2, (altura - tamanho[1]) // 2))
@@ -895,12 +899,13 @@ def sem_faixas_brancas(foto):
 def miniatura_com_moldura(foto, largura=LARGURA_DA_MINIATURA, cor=None):
     """
     A foto (bytes) da miniatura com a moldura (ESCALA_NA_MINIATURA da grossura da foto do
-    começo; na cor do produto, quando vem, P159 2), num quadrado de largura px com o fundo
+    começo; na cor do produto, quando vem, P159 2), num quadrado de largura px (os do arquivo: videos.px) com o fundo
     transparente (PNG, bytes): a moldura fica dentro do lugar de sempre da miniatura. None com a
     foto que não abre.
     """
     from PIL import Image
-    escala = ESCALA_NA_MINIATURA * largura / LARGURA_DA_MINIATURA
+    escala = videos.ESCALA * ESCALA_NA_MINIATURA * largura / LARGURA_DA_MINIATURA
+    largura = videos.px(largura)
     total = sum(max(1, round(grossura * escala)) for _cor, grossura in CAMADAS_DA_MOLDURA)
     imagem = _foto_que_cabe(foto, max(1, largura - 2 * total))
     if not imagem:
@@ -921,7 +926,7 @@ def _png(imagem):
 @functools.lru_cache(maxsize=8)
 def moldura_do_cartao(rotulo_de_ia=False, cor=None):
     """
-    A moldura em volta do cartão do produto (PNG, bytes, 720x1280, transparente fora dela), no vermelho do
+    A moldura em volta do cartão do produto (PNG, bytes, do tamanho do arquivo, transparente fora dela), no vermelho do
     destaque ou na cor (RGB) escolhida no painel (cor_do_destaque, P192 1). Com rotulo_de_ia=True,
     SUBIDA_COM_O_ROTULO_DE_IA mais alta, como o cartão do app. Os cantos são arredondados como os do
     cartão, desenhados 4 vezes maiores e reduzidos, para a borda não ficar serrilhada.
@@ -931,9 +936,9 @@ def moldura_do_cartao(rotulo_de_ia=False, cor=None):
     subida = SUBIDA_COM_O_ROTULO_DE_IA if rotulo_de_ia else 0
     y1, y2 = y1 - subida, y2 - subida
     fora = FOLGA_DO_CARTAO + GROSSURA_DA_MOLDURA_DO_CARTAO
-    caixa = (x1 - fora, y1 - fora, x2 + fora, y2 + fora)
-    vezes = 4
-    largura, altura = (caixa[2] - caixa[0]) * vezes, (caixa[3] - caixa[1]) * vezes
+    caixa = tuple(videos.px(medida) for medida in (x1 - fora, y1 - fora, x2 + fora, y2 + fora))
+    vezes = 4 * videos.ESCALA
+    largura, altura = (caixa[2] - caixa[0]) * 4, (caixa[3] - caixa[1]) * 4
     mascara = Image.new("L", (largura, altura), 0)
     desenho = ImageDraw.Draw(mascara)
     desenho.rounded_rectangle((0, 0, largura - 1, altura - 1), (RAIO_DO_CARTAO + fora) * vezes, fill=255)
@@ -942,15 +947,15 @@ def moldura_do_cartao(rotulo_de_ia=False, cor=None):
                               (RAIO_DO_CARTAO + FOLGA_DO_CARTAO) * vezes, fill=0)
     anel = Image.new("RGBA", (caixa[2] - caixa[0], caixa[3] - caixa[1]), tuple(cor or VERMELHO_DO_DESTAQUE)[:3] + (255,))
     anel.putalpha(mascara.resize(anel.size, Image.LANCZOS))
-    tela = Image.new("RGBA", TELA, (0, 0, 0, 0))
+    tela = Image.new("RGBA", videos.TELA_DO_ARQUIVO, (0, 0, 0, 0))
     tela.paste(anel, caixa[:2])
     return _png(tela)
 
 
 def foto_em_tela_cheia(foto):
     """
-    A abertura do vídeo sem capa (PNG, bytes, 720x1280): a foto do anúncio (bytes) no maior
-    tamanho que cabe na tela, no meio, no fundo preto, sem moldura, como o FILTRO_720P do
+    A abertura do vídeo sem capa (PNG, bytes, do tamanho do arquivo): a foto do anúncio (bytes) no maior
+    tamanho que cabe na tela, no meio, no fundo preto, sem moldura, como o FILTRO_DA_EDICAO do
     videos.py faz com a foto (escolha do Rafael, P119). Ela vai montada à parte porque o ffmpeg
     recebe a foto da miniatura já com a moldura (P115). None com a foto que não abre.
     """
@@ -961,10 +966,10 @@ def foto_em_tela_cheia(foto):
         imagem = Image.open(io.BytesIO(foto or b"")).convert("RGB")
     except Exception:
         return None
-    largura, altura = TELA
+    largura, altura = videos.TELA_DO_ARQUIVO
     escala = min(largura / imagem.width, altura / imagem.height)
     imagem = imagem.resize((max(1, round(imagem.width * escala)), max(1, round(imagem.height * escala))))
-    tela = Image.new("RGB", TELA, "black")
+    tela = Image.new("RGB", videos.TELA_DO_ARQUIVO, "black")
     tela.paste(imagem, ((largura - imagem.width) // 2, (altura - imagem.height) // 2))
     return _png(tela)
 
@@ -1099,19 +1104,19 @@ CURVA_DO_ESCURO = 0.9
 def _cor_em_volta_da_foto(desenho, cor, esquerda, direita, inicio):
     """
     O vão da capa do vídeo aberto, de esquerda a direita, do pé da faixa de cima ao pé da tela: a cor até inicio (o
-    lado da foto e o fio) e, dali, escurecendo até ESCURO_NO_PE dela.
+    lado da foto e o fio) e, dali, escurecendo até ESCURO_NO_PE dela. As três medidas, em px do arquivo.
     """
     escura = tuple(round(canal * ESCURO_NO_PE) for canal in cor)
-    desenho.rectangle((esquerda, PE_DA_FAIXA_DE_CIMA, direita - 1, inicio - 1), fill=tuple(cor))
-    altura = max(1, TELA[1] - 1 - inicio)
-    for y in range(inicio, TELA[1]):
+    desenho.rectangle((esquerda, videos.px(PE_DA_FAIXA_DE_CIMA), direita - 1, inicio - 1), fill=tuple(cor))
+    altura = max(1, videos.TELA_DO_ARQUIVO[1] - 1 - inicio)
+    for y in range(inicio, videos.TELA_DO_ARQUIVO[1]):
         parte = ((y - inicio) / altura) ** CURVA_DO_ESCURO
         desenho.line((esquerda, y, direita - 1, y), fill=tuple(round(a + (b - a) * parte) for a, b in zip(cor, escura)))
 
 
 def capa_com_chamada(foto, chamada, no_video=False, cor=None, segunda=None):
     """
-    A capa com chamada (PNG, bytes, 720x1280): a faixa de cima, do alto do quadro até
+    A capa com chamada (PNG, bytes, do tamanho do arquivo): a faixa de cima, do alto do quadro até
     PE_DA_FAIXA_DE_CIMA, com a frase, e a foto do anúncio (bytes) logo abaixo dela (P188 2). A frase
     fica no mesmo lugar nas duas capas (lugar_das_letras_na_grade), na maior letra que cabe, até um
     teto harmônico, em duas linhas ou numa (_letras_da_grade; print do Rafael de 07/11, 02:49). Na da
@@ -1136,7 +1141,7 @@ def capa_com_chamada(foto, chamada, no_video=False, cor=None, segunda=None):
     if not chamada:
         return None
     foto = sem_faixas_brancas(foto)
-    x1, cima, x2, baixo = lugar_da_foto(no_video)
+    x1, cima, x2, baixo = (videos.px(medida) for medida in lugar_da_foto(no_video))
     if no_video:
         imagem = _foto_que_cabe(foto, x2 - x1, baixo - cima)
     else:
@@ -1153,22 +1158,23 @@ def capa_com_chamada(foto, chamada, no_video=False, cor=None, segunda=None):
                               y2_das_letras - y1_das_letras)
     if not letras:
         return None
-    esquerda, direita = lados_da_capa(no_video)
-    capa = Image.new("RGB", TELA, "black")
+    esquerda, direita = (videos.px(x) for x in lados_da_capa(no_video))
+    faixa = videos.px(PE_DA_FAIXA_DE_CIMA)
+    capa = Image.new("RGB", videos.TELA_DO_ARQUIVO, "black")
     desenho = ImageDraw.Draw(capa)
     if no_video:
         # O vão em volta da foto, na cor, e do fio para baixo escurecendo até o pé da tela (P303 1); o fio logo
         # abaixo do pé da foto (P189 B) fica dentro da cor.
-        _cor_em_volta_da_foto(desenho, cor, esquerda, direita, cima + imagem.height + FIO_DA_CAPA)
+        _cor_em_volta_da_foto(desenho, cor, esquerda, direita, cima + imagem.height + videos.px(FIO_DA_CAPA))
     # A faixa de cima, com a frase no meio do retângulo dela: igual nas duas capas.
-    desenho.rectangle((esquerda, 0, direita - 1, PE_DA_FAIXA_DE_CIMA - 1), fill=cor)
-    capa.paste(letras, (round((x1_das_letras + x2_das_letras - letras.width) / 2),
-                        round((y1_das_letras + y2_das_letras - letras.height) / 2)), letras)
+    desenho.rectangle((esquerda, 0, direita - 1, faixa - 1), fill=cor)
+    capa.paste(letras, (round((videos.px(x1_das_letras + x2_das_letras) - letras.width) / 2),
+                        round((videos.px(y1_das_letras + y2_das_letras) - letras.height) / 2)), letras)
     # A foto logo abaixo da faixa, no meio da largura do lugar dela.
     capa.paste(imagem, (x1 + (x2 - x1 - imagem.width) // 2, cima))
     if not no_video:
         # O fio de baixo: a cor vai do pé da foto ao fim do quadro, e a grade mostra só FIO_NA_GRADE dela (P196 1).
-        desenho.rectangle((esquerda, baixo, direita - 1, TELA[1] - 1), fill=cor)
+        desenho.rectangle((esquerda, baixo, direita - 1, videos.TELA_DO_ARQUIVO[1] - 1), fill=cor)
     return _png(capa)
 
 
@@ -1438,20 +1444,25 @@ def recorte_da_grade(capa):
 
 
 def _faixa_da_capa(capa, faixa, lados=None):
-    """A faixa da capa (PNG, bytes) de y cima a baixo, entre os lados (em x; sem eles, na largura toda), em PNG."""
+    """
+    A faixa da capa (PNG, bytes) de y cima a baixo, entre os lados (em x; sem eles, na largura toda), em PNG. As medidas são
+    as da TELA; a capa, do tamanho que vier.
+    """
     import io
 
     from PIL import Image
     with Image.open(io.BytesIO(capa)) as imagem:
+        vezes = imagem.width / TELA[0]
         cima, baixo = faixa
-        esquerda, direita = lados or (0, imagem.width)
+        esquerda, direita = lados or (0, TELA[0])
         saida = io.BytesIO()
-        imagem.crop((esquerda, cima, direita, baixo)).save(saida, format="PNG")
+        pedaco = (math.floor(medida * vezes + 0.5) for medida in (esquerda, cima, direita, baixo))
+        imagem.crop(tuple(pedaco)).save(saida, format="PNG")
     return saida.getvalue()
 
 
 def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-           rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, cena=None):
+           rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, cena=None, letreiros=()):
     """
     O vídeo editado com a foto (bytes) em destino: "" quando deu certo, ou o motivo fixo.
     Com avisos=True (bebida alcoólica), a capa com os avisos abre o vídeo no lugar da foto;
@@ -1474,7 +1485,8 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
     medido (LUFS) e o ganho (dB). A foto (ou a capa) abre o vídeo por segundos (sem eles, SEGUNDOS_DA_FOTO;
     o Editar ✏️ de um rascunho usa o tempo com que ele foi feito, P221 1). A seta entra aos
     ENTRADA_DA_MAOZINHA s do vídeo, com o cartão do app, aparecendo em SURGIR_DA_MAOZINHA (P239 1). A cena da frase do
-    começo (cena_da_frase.fazer), quando vem, vai entre a foto e o vídeo.
+    começo (cena_da_frase.fazer), quando vem, vai entre a foto e o vídeo. Os letreiros [(imagem, início, fim, x, y)] (os
+    textos do Editor 2) vão por cima do vídeo, por baixo da miniatura e da seta, nos segundos dele, na mesma gravação.
     """
     escolhas = escolhas_certas(escolhas)
     lado = escolhas["miniatura"]
@@ -1519,7 +1531,7 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
                                        espera_da_seta=max(0.0, ENTRADA_DA_MAOZINHA - segundos),
                                        surgir_da_seta=SURGIR_DA_MAOZINHA,
                                        espera_da_miniatura=escolhas.get(MINIATURA_EM, 0.0),
-                                       **({"cena": cena} if cena else {}))
+                                       **({"cena": cena} if cena else {}), **({"letreiros": letreiros} if letreiros else {}))
 
 
 def largura_da_miniatura(miniatura):
@@ -2104,7 +2116,7 @@ def letreiro(texto, fundo=FUNDO_DOS_TEXTOS, largura_maxima=None, linhas_maximas=
     brancas ou pretas, as de mais contraste com o fundo (letra_que_contrasta: na caixa na cor do
     produto, P159 2), em até linhas_maximas linhas de até largura_maxima (padrão:
     LARGURA_DOS_TEXTOS), com a letra de LETRA_DOS_TEXTOS, que desce até a `menor` (padrão: a menor
-    de LETRA_DOS_TEXTOS).
+    de LETRA_DOS_TEXTOS). As medidas são as da TELA, e a imagem sai no tamanho do arquivo (videos.px).
     """
     import io
 
@@ -2132,14 +2144,15 @@ def letreiro(texto, fundo=FUNDO_DOS_TEXTOS, largura_maxima=None, linhas_maximas=
                 linhas = _linhas_da_manchete([p for p in texto.split(" ") if p], lambda t: rascunho.textlength(t, font=fonte),
                                              limite, linhas_maximas) or linhas
             break
-    altura_da_linha = round(tamanho * 1.25)
-    largura = round(max(rascunho.textlength(t, font=fonte) for t in linhas)) + 2 * BORDA_DOS_TEXTOS[0]
-    altura = altura_da_linha * len(linhas) + 2 * BORDA_DOS_TEXTOS[1]
+    dos_lados, em_cima = (videos.px(borda) for borda in BORDA_DOS_TEXTOS)
+    altura_da_linha, fonte = videos.px(tamanho * 1.25), ImageFont.truetype(fonte_ttf, videos.px(tamanho))
+    largura = round(max(rascunho.textlength(t, font=fonte) for t in linhas)) + 2 * dos_lados
+    altura = altura_da_linha * len(linhas) + 2 * em_cima
     imagem = Image.new("RGBA", (largura, altura), (0, 0, 0, 0))
     desenho = ImageDraw.Draw(imagem)
-    desenho.rounded_rectangle((0, 0, largura - 1, altura - 1), radius=22, fill=fundo)
+    desenho.rounded_rectangle((0, 0, largura - 1, altura - 1), radius=videos.px(22), fill=fundo)
     for i, texto_da_linha in enumerate(linhas):
-        desenho.text((largura / 2, BORDA_DOS_TEXTOS[1] + altura_da_linha * (i + 0.5)), texto_da_linha, font=fonte,
+        desenho.text((largura / 2, em_cima + altura_da_linha * (i + 0.5)), texto_da_linha, font=fonte,
                      fill=letra_que_contrasta(fundo), anchor="mm")
     saida = io.BytesIO()
     imagem.save(saida, format="PNG")
@@ -2196,7 +2209,8 @@ def manchete_no_vidro(texto, largura_maxima=None, linhas_maximas=2):
     A manchete (PNG com fundo transparente, bytes): as letras brancas no vidro escuro (VIDRO, P442 1), em até
     linhas_maximas linhas de até largura_maxima (padrão: LARGURA_DOS_TEXTOS), as de largura mais parecida
     (_linhas_da_manchete), no meio da caixa, com a letra de LETRA_DA_MANCHETE. O PNG tem MARGEM_DO_VIDRO em volta
-    da caixa, para a sombra (_letreiro_no_lugar põe a caixa no lugar da de antes).
+    da caixa, para a sombra (_letreiro_no_lugar põe a caixa no lugar da de antes). As medidas são as da TELA, e a imagem
+    sai no tamanho do arquivo (videos.px).
     """
     import io
 
@@ -2215,20 +2229,21 @@ def manchete_no_vidro(texto, largura_maxima=None, linhas_maximas=2):
         # Nem na menor letra cabe: a linha mais comprida passa um pouco do limite, como na caixa de antes.
         linhas = _linhas_da_manchete(palavras, lambda t: rascunho.textlength(t, font=fonte), float("inf"),
                                      linhas_maximas) or [" ".join(palavras)]
-    passo = round(tamanho * 1.25)
-    largura = round(max(rascunho.textlength(linha, font=fonte) for linha in linhas)) + 2 * FOLGA_DO_VIDRO[0]
-    altura = passo * len(linhas) + 2 * FOLGA_DO_VIDRO[1]
-    m = MARGEM_DO_VIDRO
+    px = videos.px
+    passo, fonte = px(tamanho * 1.25), ImageFont.truetype(FONTE_DA_MANCHETE, px(tamanho))
+    dos_lados, em_cima, m = px(FOLGA_DO_VIDRO[0]), px(FOLGA_DO_VIDRO[1]), px(MARGEM_DO_VIDRO)
+    largura = round(max(rascunho.textlength(linha, font=fonte) for linha in linhas)) + 2 * dos_lados
+    altura = passo * len(linhas) + 2 * em_cima
     vidro = Image.new("RGBA", (largura + 2 * m, altura + 2 * m), (0, 0, 0, 0))
-    ImageDraw.Draw(vidro).rounded_rectangle((m, m, m + largura, m + altura), radius=20, fill=FUNDO_DO_VIDRO,
-                                            outline=ARO_DO_VIDRO, width=2)
-    imagem = _com_sombra(vidro, 10, (0, 4), 110)
+    ImageDraw.Draw(vidro).rounded_rectangle((m, m, m + largura, m + altura), radius=px(20), fill=FUNDO_DO_VIDRO,
+                                            outline=ARO_DO_VIDRO, width=px(2))
+    imagem = _com_sombra(vidro, px(10), (0, px(4)), 110)
     letras = Image.new("RGBA", imagem.size, (0, 0, 0, 0))
     desenho = ImageDraw.Draw(letras)
     for i, linha in enumerate(linhas):
-        desenho.text((m + largura / 2, m + FOLGA_DO_VIDRO[1] + passo * (i + 0.5)), linha, font=fonte,
+        desenho.text((m + largura / 2, m + em_cima + passo * (i + 0.5)), linha, font=fonte,
                      fill=(255, 255, 255, 255), anchor="mm")
-    imagem.alpha_composite(_com_sombra(letras, 4, (0, 2), 150))
+    imagem.alpha_composite(_com_sombra(letras, px(4), (0, px(2)), 150))
     saida = io.BytesIO()
     imagem.save(saida, format="PNG")
     return saida.getvalue()
@@ -3260,6 +3275,7 @@ PROMPT_DA_FRASE_DO_COMECO = (
     "- usa a palavra que todo mundo conhece, e não o nome técnico;\n"
     "- não promete o que não dá para ver nos quadros, como \"não machuca\", \"não escorrega\", \"não cansa\", \"não rasga\", "
     "\"é seguro\", \"não esquenta\" ou \"dura mais\";\n"
+    "- não aumenta o que o vídeo diz: se ele fala em menos óleo, a frase não diz sem óleo;\n"
     "- se fala em voz alta sem travar;\n"
     "- tem de 4 a 8 palavras e no máximo {maximo} caracteres, contando os espaços;\n"
     "- não tem marca, preço, desconto, promoção, pressa (\"antes que acabe\"), emoji nem hashtag.\n"
@@ -4250,16 +4266,16 @@ def _fonte_da_legenda(tamanho):
     return ImageFont.truetype(os.path.join(matplotlib.get_data_path(), "fonts", "ttf", "DejaVuSans-Bold.ttf"), tamanho)
 
 
-def _medida_da_linha(linha, fonte):
+def _medida_da_linha(linha, fonte, vezes=1):
     """
     (esquerda, largura) da linha da legenda nesta letra, antes de estreitar: onde o contorno começa, a partir
-    do começo do texto, e a largura com o contorno e a sombra.
+    do começo do texto, e a largura com o contorno e a sombra. vezes: quantas vezes maior que a da TELA é a letra.
     """
     from PIL import Image, ImageDraw
     rascunho = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     esquerda, _topo, direita, _pe = rascunho.textbbox((0, 0), linha, font=fonte, anchor="ls",
-                                                      stroke_width=CONTORNO_DA_LEGENDA + 1)
-    return esquerda, direita - esquerda + SOMBRA_DA_LEGENDA[0] + 2
+                                                      stroke_width=math.ceil((CONTORNO_DA_LEGENDA + 1) * vezes))
+    return esquerda, direita - esquerda + math.ceil((SOMBRA_DA_LEGENDA[0] + 2) * vezes)
 
 
 def letra_e_linhas_da_legenda(texto):
@@ -4294,20 +4310,22 @@ def legenda_da_fala(texto):
     (ESTREITA_DA_LEGENDA), branco com contorno preto e a sombra, sem caixa, com as linhas centralizadas, na
     letra e nas linhas de letra_e_linhas_da_legenda. None quando nem a menor letra cabe (o trecho é dividido
     antes); a palavra sozinha que não cabe nem na menor vai encolhida até caber, para nenhuma palavra ficar
-    de fora. Escolha do Rafael (12/11, P214 1): DECISOES.md, Shopee Vídeo.
+    de fora. As medidas são as da TELA, e a imagem sai no tamanho do arquivo (videos.px). Escolha do Rafael (12/11, P214
+    1): DECISOES.md, Shopee Vídeo.
     """
     from PIL import Image, ImageDraw
     achada = letra_e_linhas_da_legenda(texto)
     if not achada:
         return None
     tamanho, linhas = achada
-    fonte = _fonte_da_legenda(tamanho)
-    livre = DIREITA_DA_LEGENDA - ESQUERDA_DA_LEGENDA
-    medidas = [_medida_da_linha(linha, fonte) for linha in linhas]
+    px = videos.px
+    fonte, contorno = _fonte_da_legenda(px(tamanho)), px(CONTORNO_DA_LEGENDA)
+    livre = math.floor((DIREITA_DA_LEGENDA - ESQUERDA_DA_LEGENDA) * videos.ESCALA)
+    medidas = [_medida_da_linha(linha, fonte, videos.ESCALA) for linha in linhas]
     acima, abaixo = fonte.getmetrics()
-    folga = CONTORNO_DA_LEGENDA + 2
-    dx, dy = SOMBRA_DA_LEGENDA
-    passo = round(tamanho * ENTRE_AS_LINHAS)
+    folga = px(CONTORNO_DA_LEGENDA + 2)
+    dx, dy = (px(anda) for anda in SOMBRA_DA_LEGENDA)
+    passo = px(tamanho * ENTRE_AS_LINHAS)
     largura = max(larga for _esquerda, larga in medidas)
     altura = 2 * folga + acima + abaixo + passo * (len(linhas) - 1) + dy
     imagem = Image.new("RGBA", (largura, altura), (0, 0, 0, 0))
@@ -4315,9 +4333,8 @@ def legenda_da_fala(texto):
     for i, (linha, (esquerda, larga)) in enumerate(zip(linhas, medidas)):
         comeco = ((largura - larga) // 2 + 1 - esquerda, folga + acima + passo * i)
         desenho.text((comeco[0] + dx, comeco[1] + dy), linha, font=fonte, fill=COR_DA_SOMBRA, anchor="ls",
-                     stroke_width=CONTORNO_DA_LEGENDA + 1, stroke_fill=COR_DA_SOMBRA)
-        desenho.text(comeco, linha, font=fonte, fill="white", anchor="ls", stroke_width=CONTORNO_DA_LEGENDA,
-                     stroke_fill="black")
+                     stroke_width=contorno + 1, stroke_fill=COR_DA_SOMBRA)
+        desenho.text(comeco, linha, font=fonte, fill="white", anchor="ls", stroke_width=contorno, stroke_fill="black")
     escala = min(1.0, livre / (largura * ESTREITA_DA_LEGENDA))
     imagem = imagem.resize((max(1, round(largura * ESTREITA_DA_LEGENDA * escala)), max(1, round(altura * escala))),
                            Image.LANCZOS)
@@ -4406,8 +4423,8 @@ def letreiros_da_fala(legendas, duracao, subida=0):
 
 
 def _medidas_do_png(imagem):
-    """(largura, altura) do PNG, que estão no cabeçalho dele (bytes 16 a 24)."""
-    return int.from_bytes(imagem[16:20], "big"), int.from_bytes(imagem[20:24], "big")
+    """(largura, altura) do PNG de um letreiro nas medidas da TELA (ele vem no tamanho do arquivo), do cabeçalho dele (bytes 16 a 24)."""
+    return tuple(math.ceil(int.from_bytes(imagem[i:i + 4], "big") / videos.ESCALA) for i in (16, 20))
 
 
 def horarios_dos_textos(textos, duracao):
@@ -4620,8 +4637,8 @@ def com_pulinho(letreiro):
     O letreiro (imagem PNG, início, fim, x, y) de uma caixa do alto com o pulinho (P240 1), como (APNG, início,
     fim, x, y): os quadros da entrada (ENTRADA_DAS_CAIXAS), a caixa parada e os quadros da saída
     (SAIDA_DAS_CAIXAS), no ritmo de quadros do vídeo, numa tela com folga para a caixa que passa do tamanho dela.
-    x e y andam a folga, e a caixa parada fica no mesmo lugar, igual à de antes. Na janela curta, a entrada e a
-    saída encolhem juntas, e a caixa fica parada um pouco no meio.
+    x e y (nas medidas da TELA) andam a folga, e a caixa parada fica no mesmo lugar, igual à de antes. Na janela curta, a
+    entrada e a saída encolhem juntas, e a caixa fica parada um pouco no meio.
     """
     import io
 
@@ -4655,7 +4672,7 @@ def com_pulinho(letreiro):
     saida_png = io.BytesIO()
     quadros[0].save(saida_png, format="PNG", save_all=True, append_images=quadros[1:], duration=duracoes, loop=1,
                     disposal=1, blend=0)
-    return saida_png.getvalue(), inicio, fim, x - folga[0], y - folga[1]
+    return saida_png.getvalue(), inicio, fim, x - folga[0] / videos.ESCALA, y - folga[1] / videos.ESCALA
 
 
 def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, por_cima=(), anotar=None,
@@ -4746,7 +4763,6 @@ def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamad
     por_cima e nos_momentos, P220 1), e resumo["nao_entraram"] diz quantos e por quê; as setinhas e a moldura
     somem enquanto o que o criador pôs passa pelo lugar delas, e resumo["sob_o_criador"] diz quando (P218 1).
     """
-    com_a_cena = {"cena": cena} if cena else {}
     escolhas = escolhas_certas(escolhas)
     caixa = VIDRO if vidro else caixa_dos_textos(cor)
     fora = {}
@@ -4765,17 +4781,10 @@ def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamad
         resumo["nao_entraram"] = fora
     if sem_fala:
         resumo["sob_o_criador"] = {"legenda": sem_fala}
-    if not letreiros:
-        return (editar(video, foto, destino, avisos, musica, capa, miniatura, outras_fotos, rotulo_de_ia, cor=cor,
-                       escolhas=escolhas, por_cima=por_cima, anotar=resumo, segundos=segundos, **com_a_cena), resumo)
-    with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino))) as pasta:
-        corpo = os.path.join(pasta, "com_textos.mp4")
-        # O vídeo inteiro numa parte só, na velocidade dele: só os textos entram por cima.
-        motivo = videos.com_cortes_e_ritmo(video, [(0.0, original, 1.0)], corpo, letreiros, ESPERA_MAXIMA)
-        if motivo:
-            return motivo, resumo
-        return (editar(corpo, foto, destino, avisos, musica, capa, miniatura, outras_fotos, rotulo_de_ia, cor=cor,
-                       escolhas=escolhas, por_cima=por_cima, anotar=resumo, segundos=segundos, **com_a_cena), resumo)
+    # O vídeo inteiro, na velocidade dele: só os textos entram por cima, na mesma gravação da capa e da seta.
+    return (editar(video, foto, destino, avisos, musica, capa, miniatura, outras_fotos, rotulo_de_ia, cor=cor,
+                   escolhas=escolhas, por_cima=por_cima, anotar=resumo, segundos=segundos,
+                   **({"cena": cena} if cena else {}), **({"letreiros": letreiros} if letreiros else {})), resumo)
 
 
 # Como saiu o vídeo que vai ao ar, para o registro (textos fixos: o checkup conta por eles).
@@ -4947,7 +4956,7 @@ def _a_cena_da_frase(video, som, textos, produto, cor, pasta, musica="", mudo=Fa
         onde = videos.na_tela(video, *textos["produto_em"]) if textos.get("produto_em") else (plano or {}).get("produto_no_comeco")
         cena = qual if qual in cena_da_frase.CENAS else cena_da_frase.escolher(textos, produto, onde=onde)
         duracao = cena_da_frase.tempos(frase, cena)[1]
-        quadro = estilos_da_edicao.primeiro_quadro(plano, pasta) if plano else videos.quadro_na_tela(video, 0, do_hd=True)
+        quadro = estilos_da_edicao.primeiro_quadro(plano, pasta) if plano else videos.quadro_na_tela(video, 0, do_arquivo=True)
         base = None if mudo else _musica_da_cena(video, som, textos, musica, plano, duracao)
         feita = cena_da_frase.fazer(quadro, frase, cena, pasta, cor=cor, centro=onde, base=base)
     except Exception as e:
@@ -4975,6 +4984,23 @@ def _largar_o_corpo(arquivo):
             os.remove(arquivo)
         except OSError:
             pass
+
+
+# Quanto tempo cada parte da edição levou, em cada vídeo que vai ao ar: onde o vídeo pedido na hora gasta o dele (P447 1).
+PROCESSO_DAS_ETAPAS = "edição do vídeo: tempo das etapas"
+
+
+def _adiantar_as_medidas(video):
+    """
+    As medidas do vídeo que a edição usa depois dos textos da IA (a borda preta, o volume e a fala), feitas enquanto ela
+    responde: o videos.py guarda cada uma. Devolve o que espera o fim delas.
+    """
+    def medir():
+        for medida in (videos.recorte_da_tela, videos.mudo, videos.volume_do_som, videos.palavras_faladas):
+            medida(video)
+    ao_lado = threading.Thread(target=medir, daemon=True)
+    ao_lado.start()
+    return ao_lado.join
 
 
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
@@ -5048,8 +5074,14 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     formula = None
     if medir_a_abertura and METADE_COM_A_FORMULA and produto:
         formula = tirar_a_vez_da_formula() == COM_A_FORMULA
+    etapas = registro_processos.Etapas()
+    esperar_as_medidas = _adiantar_as_medidas(video) if produto and not corpo_da_skill else None
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
                             **({"formula": formula} if formula is not None else {})) if produto else {}
+    etapas.feita("textos")
+    if esperar_as_medidas:
+        esperar_as_medidas()
+        etapas.feita("som")
     if textos and tem_musica:
         textos["tem_musica"] = textos["musica_certa"] = True
     if corpo_da_skill and sem_a_chamada and textos:
@@ -5059,7 +5091,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # ouviu evita perguntar ao reconhecimento de voz.
     som = {}
     if not corpo_da_skill:
-        # A borda preta fina que o vídeo já traz sai em toda a edição (videos.tela_720p).
+        # A borda preta fina que o vídeo já traz sai em toda a edição (videos.tela_da_edicao).
         videos.recorte_da_tela(video)
     # A cor do produto no lugar do laranja e do preto (P159 2); o registro conta cada uma.
     cor = cor_do_produto(textos.get("cor"))
@@ -5080,6 +5112,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                 textos["chamada"] = ""
                 registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM, NA_VOZ, "", ok=None)
             escolhas = dict(escolhas, legenda=False)
+        etapas.feita("estilo")
     # O corpo pronto vai com o som dele: o que o Claude deixou (o do Flow como veio, lição 12 do licoes_edicao.md) ou o
     # do estilo.
     musica_da_vez = None if corpo else musicas_de_fundo(
@@ -5200,12 +5233,14 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                              "musica": musica_da_vez[0] if musica_da_vez else "", "avisos": bool(avisos),
                              "rotulo_de_ia": bool(rotulo_de_ia), "escolhas": escolhas,
                              "segundos_da_foto": SEGUNDOS_DA_FOTO, **({"da_skill": True} if corpo else {})}
+    etapas.feita("capa e lugares")
     if vai_a_cena:
         pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
         cena = _a_cena_da_frase(video, corpo or com_musica or video, textos, produto, cor, pasta_da_cena, baixinha,
                                 bool(musica), plano)
         if anotar is not None and cena:
             anotar["refazer"]["cena"] = cena["cena"]
+        etapas.feita("cena")
     if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR and (cena or not corpo):
         # Quantos vídeos abrem com a frase do começo e quantos com o nome no lugar dela (P343 2).
         registro_processos.registrar("shopee_video", PROCESSO_DO_GANCHO,
@@ -5229,6 +5264,10 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         # O erro no meio do Editor 2 também deixa o vídeo ir com o Editor 1.
         motivo_2, resumo = f"erro ({type(e).__name__})", {}
     if not motivo_2:
+        etapas.feita("montagem")
+        registro_processos.registrar(
+            "shopee_video", PROCESSO_DAS_ETAPAS, nome_do_estilo or ("com a edição do Claude" if corpo_da_skill else "Normal"),
+            f"vídeo de {videos.duracao(video):.0f} s: {etapas.texto()}", ok=None)
         postas = resumo.get("legendas", 0)
         # Com as palavras e os segundos de fala, o checkup vê se a IA resume a fala (poucas palavras
         # por segundo): a legenda é a fala inteira (pedido do Rafael, 02/11).

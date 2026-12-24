@@ -8281,7 +8281,8 @@ async def textos_do_achadinho(anuncio, topicos=(), da_busca=1):
         "pessoa costuma levar mais de um (roupa de cama, meia, pote, toalha), pode sugerir isso, como \"Leve um para cada "
         "quarto\". Fale como gente, sem palavra difícil. PROIBIDO citar qualquer valor, porcentagem, desconto, frete ou "
         f"prazo. Hoje é {rotinas.epoca_do_ano(datetime.now(fuso_horario))}: nada de outra época do ano (a aula nas férias, o frio no "
-        "calor).\n"
+        "calor). A data é só para não errar: não cite as férias nem a estação, a não ser que o produto seja mesmo dela (a boia, "
+        "o biquíni, o ventilador).\n"
         "Linha 2: o nome do produto em até 45 letras, como quem compra procura: o que ele é e, quando o anúncio diz, a "
         "quantidade, o tamanho ou a cor. Só o que está no anúncio, sem marca, sem emoji e sem palavra de propaganda.\n"
         + linha_do_topico +

@@ -197,8 +197,9 @@ ESPERA_MODELO_LENTO_S = 15 * 60
 # lento do Google segurava cada pergunta por até LIMITE_DA_RESPOSTA_S, e o vídeo subia de novo a cada uma. Com pressa,
 # cada modelo tem LIMITE_COM_PRESSA_S para responder. O que passa disso, ou responde depois de LENTO_COM_PRESSA_S, vai
 # para o fim da fila dos pedidos com pressa por ESPERA_MODELO_LENTO_S; os outros robôs, que podem esperar, seguem com a
-# cascata de sempre. Passado o PRAZO_DA_PRESSA_S, nenhum pedido sai: quem pergunta segue sem a resposta, como quando a
-# IA falha.
+# cascata de sempre. Passado o PRAZO_DA_PRESSA_S de espera pela IA, nenhum pedido sai: quem pergunta segue sem a resposta,
+# como quando a IA falha. O trabalho do servidor não gasta o prazo: na amostra de 24/12/2026, a voz e a edição o gastavam
+# inteiro, e a Zoeira saía sem as palavras fortes e os emojis, que a IA nem chegava a escolher.
 LIMITE_COM_PRESSA_S = 45
 LENTO_COM_PRESSA_S = 25
 PRAZO_DA_PRESSA_S = 150
@@ -212,13 +213,34 @@ class _Pressa:
     """Um vídeo pedido na hora: o prazo dos pedidos dele à IA, o vídeo já no Google e a conta dos pedidos."""
 
     def __init__(self, prazo):
-        self.fim = time.monotonic() + prazo
+        self.prazo = prazo
         self.pedidos, self.segundos, self.mais_lento, self.sem_tempo = 0, 0.0, 0.0, 0
         self._trava, self._travas, self._no_google = threading.Lock(), {}, {}
+        self._gasto, self._pedindo, self._desde = 0.0, 0, 0.0
+
+    def gasto(self):
+        """Os segundos em que o vídeo esperou a IA, com um pedido ou vários ao mesmo tempo."""
+        with self._trava:
+            return self._gasto + (time.monotonic() - self._desde if self._pedindo else 0.0)
 
     def resta(self):
-        """Os segundos que faltam para o prazo."""
-        return self.fim - time.monotonic()
+        """Os segundos que faltam para o prazo: só a espera pela IA conta, e não o trabalho do servidor entre um pedido e outro."""
+        return self.prazo - self.gasto()
+
+    @contextlib.contextmanager
+    def pedindo(self):
+        """O relógio do prazo anda enquanto há um pedido à IA aberto."""
+        with self._trava:
+            if not self._pedindo:
+                self._desde = time.monotonic()
+            self._pedindo += 1
+        try:
+            yield
+        finally:
+            with self._trava:
+                self._pedindo -= 1
+                if not self._pedindo:
+                    self._gasto += time.monotonic() - self._desde
 
     def anotar(self, segundos):
         with self._trava:
@@ -270,7 +292,13 @@ def mais_tempo(segundos=2 * LIMITE_COM_PRESSA_S):
     """Mais prazo para o pedido sem o qual o vídeo pedido na hora não vai (o título). Sem pressa, nada muda."""
     pressa = _pressa.get()
     if pressa is not None:
-        pressa.fim = max(pressa.fim, time.monotonic() + segundos)
+        pressa.prazo = max(pressa.prazo, pressa.gasto() + segundos)
+
+
+def _no_relogio_da_pressa():
+    """O bloco de um pedido à IA, que conta no prazo do vídeo pedido na hora; sem pressa, nada muda."""
+    pressa = _pressa.get()
+    return pressa.pedindo() if pressa is not None else contextlib.nullcontext()
 
 
 def _sem_tempo():
@@ -562,6 +590,11 @@ async def gerar_texto_gemini(prompt, imagens=None):
     if imagens:
         from google.genai import types
         conteudo = [*(types.Part.from_bytes(data=dados, mime_type=tipo) for dados, tipo in imagens), prompt]
+    with _no_relogio_da_pressa():
+        return await _texto_da_cascata(conteudo)
+
+
+async def _texto_da_cascata(conteudo):
     for chave, cliente, modelos in _vez_das_chaves():
         for modelo_nome in modelos:
             if _sem_tempo():
@@ -775,8 +808,8 @@ async def analisar_video_gemini(caminho_video, prompt, imagens=None):
         raise Exception(mensagem)
 
     try:
-        resultado = await asyncio.to_thread(processar_ia)
-        return resultado
+        with _no_relogio_da_pressa():
+            return await asyncio.to_thread(processar_ia)
     except ConteudoBloqueado as e:
         # Quem pediu põe o vídeo de lado: aviso, não erro do robô.
         mensagem, ULTIMA_RECUSA = e.args

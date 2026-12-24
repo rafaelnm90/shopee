@@ -10,7 +10,7 @@ import pytest
 import db
 import edicao_video
 import videos
-from conftest import consultar, inserir
+from conftest import consultar, inserir, na_tela_menor
 
 
 @pytest.fixture(autouse=True)
@@ -66,14 +66,14 @@ def test_edita_com_a_foto_no_comeco_a_miniatura_no_canto_e_a_seta(monkeypatch, t
         assert arquivo.read() == b"editado"
     ffmpeg = comandos[-1]
     filtro = ffmpeg[ffmpeg.index("-filter_complex") + 1]
-    assert "720:1280" in filtro
-    largura, (mx, my) = edicao_video.LARGURA_DA_MINIATURA, edicao_video.CENTRO_DA_MINIATURA
+    assert "1080:1920" in filtro and "720:1280" not in filtro        # o arquivo sai em 1080x1920 (P464 3)
+    largura, mx, my = (videos.px(medida) for medida in (edicao_video.LARGURA_DA_MINIATURA, *edicao_video.CENTRO_DA_MINIATURA))
     assert f"-t {edicao_video.SEGUNDOS_DA_FOTO}" in " ".join(ffmpeg) and f"scale={largura}:-2" in filtro
     assert f"overlay=x={mx}-w/2:y={my}-h/2:shortest=1" in filtro
     # A mãozinha entra só no vídeo, aos 2,5 s, junto com o cartão do app, aparecendo aos poucos e com a volta dela
     # começando ali (P239 1), e a volta (os 25 quadros do arquivo) se repete até o fim.
     assert _mao_no_filtro() in filtro
-    cx, cy = edicao_video.CENTRO_DA_SETA
+    cx, cy = (videos.px(medida) for medida in edicao_video.CENTRO_DA_SETA)
     assert f"[comfoto][seta]overlay=x={cx}-w/2:y={cy}-h/2:shortest=1,format=yuv420p[editado]" in filtro
     assert "[foto][editado]concat=n=2:v=1:a=0[v]" in filtro
     entradas = [ffmpeg[i + 1] for i, parte in enumerate(ffmpeg) if parte == "-i"]
@@ -103,7 +103,7 @@ def test_edita_com_a_foto_no_comeco_a_miniatura_no_canto_e_a_seta(monkeypatch, t
 def _mao_no_filtro():
     """A entrada da mãozinha no ffmpeg (P239 1): aos ENTRADA_DA_MAOZINHA s do vídeo, depois da foto da abertura."""
     espera = edicao_video.ENTRADA_DA_MAOZINHA - edicao_video.SEGUNDOS_DA_FOTO
-    return (f"[3:v]loop=loop=-1:size=25:start=0,{videos.POR_CIMA},setpts=PTS+{espera:.3f}/TB,"
+    return (f"[3:v]{videos.POR_CIMA},loop=loop=-1:size=25:start=0,setpts=PTS+{espera:.3f}/TB,"
             f"fade=t=in:st={espera:.3f}:d={edicao_video.SURGIR_DA_MAOZINHA:.3f}:alpha=1[seta]")
 
 
@@ -130,14 +130,15 @@ def test_seta_vermelha_pulsa_para_baixo_acima_do_cartao():
     # branco e a sombra leve (P127), num fundo transparente.
     from PIL import Image
     with Image.open(edicao_video.SETA) as arquivo:
-        assert arquivo.format == "PNG" and arquivo.mode == "RGBA" and arquivo.size == edicao_video.TAMANHO_DA_SETA
+        assert arquivo.format == "PNG" and arquivo.mode == "RGBA"
+        assert arquivo.size == tuple(videos.px(lado) for lado in edicao_video.TAMANHO_DA_SETA)
         inicio, quadros = edicao_video.PULSO_DA_SETA
         assert (inicio, quadros) == (0, arquivo.n_frames) and arquivo.info.get("duration") == 40   # 25 por segundo
         assert quadros == 25
         vistos = []
         for n in range(arquivo.n_frames):
             arquivo.seek(n)
-            vistos.append(arquivo.convert("RGBA").copy())
+            vistos.append(na_tela_menor(arquivo.convert("RGBA")))
     largura, altura = vistos[0].size
 
     def vermelho(p):
@@ -179,10 +180,7 @@ def test_moldura_do_cartao_fica_em_volta_do_cartao_do_produto(monkeypatch):
     # mostra embaixo, no lugar em que ele aparece no celular dele, abaixo da seta e da legenda da
     # fala, acima da linha do Ver Produtos e dentro do que o app mostra do vídeo aberto; no vermelho
     # do destaque (03/11, P140 2).
-    import io
-
-    from PIL import Image
-    imagem = Image.open(io.BytesIO(edicao_video.moldura_do_cartao()))
+    imagem = na_tela_menor(edicao_video.moldura_do_cartao())
     assert imagem.mode == "RGBA" and imagem.size == edicao_video.TELA
     x1, y1, x2, y2 = edicao_video.CARTAO_DO_PRODUTO
     folga, grossura = edicao_video.FOLGA_DO_CARTAO, edicao_video.GROSSURA_DA_MOLDURA_DO_CARTAO
@@ -202,7 +200,7 @@ def test_moldura_do_cartao_fica_em_volta_do_cartao_do_produto(monkeypatch):
     assert edicao_video.PE_DA_LEGENDA < caixa[1] and caixa[3] <= 1115
     # Na cor escolhida no painel (P192 1), no mesmo lugar.
     azul = edicao_video.CORES_DO_DESTAQUE["azul"]
-    na_cor = Image.open(io.BytesIO(edicao_video.moldura_do_cartao(cor=azul)))
+    na_cor = na_tela_menor(edicao_video.moldura_do_cartao(cor=azul))
     assert na_cor.getchannel("A").getbbox() == caixa
     pixel = na_cor.getpixel((x1 - folga - grossura // 2, meio_y))
     assert pixel[3] > 200 and sum(abs(a - b) for a, b in zip(pixel[:3], azul)) < 30
@@ -213,13 +211,10 @@ def test_com_o_rotulo_de_ia_a_moldura_as_setinhas_e_a_legenda_sobem_com_o_cartao
     # "Identificado como conteúdo gerado por IA" e o cartão do produto sobe uns 40 px no vídeo; a
     # moldura ficava no lugar de sempre, embaixo do cartão ("ele tem que subir a moldura nesses
     # casos"). Ela sobe junto, com as setinhas e a legenda da fala, no mesmo lugar em relação ao cartão.
-    import io
-
-    from PIL import Image
     subida = edicao_video.SUBIDA_COM_O_ROTULO_DE_IA
     assert 30 <= subida <= 50
-    de_sempre = Image.open(io.BytesIO(edicao_video.moldura_do_cartao())).getchannel("A").getbbox()
-    com_rotulo = Image.open(io.BytesIO(edicao_video.moldura_do_cartao(True))).getchannel("A").getbbox()
+    de_sempre = na_tela_menor(edicao_video.moldura_do_cartao()).getchannel("A").getbbox()
+    com_rotulo = na_tela_menor(edicao_video.moldura_do_cartao(True)).getchannel("A").getbbox()
     assert com_rotulo == (de_sempre[0], de_sempre[1] - subida, de_sempre[2], de_sempre[3] - subida)
     # A edição: as setinhas e a moldura sobem; sem o rótulo, ficam onde estavam.
     pedidos = []
@@ -241,15 +236,10 @@ def test_com_o_rotulo_de_ia_a_moldura_as_setinhas_e_a_legenda_sobem_com_o_cartao
     # O Editor 2 leva o rótulo até a legenda e a edição.
     vistos = []
 
-    def com_cortes_e_ritmo(video, trechos, destino, letreiros=(), espera=300):
-        vistos.append([y for *_, y in letreiros][-1])
-        return ""
-
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
-        vistos.append(rotulo_de_ia)
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
+        vistos.extend([[y for *_, y in letreiros][-1], rotulo_de_ia])
         return ""
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo", com_cortes_e_ritmo)
     monkeypatch.setattr(edicao_video, "editar", editar)
     edicao_video._editor_2_no_original("v.mp4", b"foto", destino, 10.0, "", "", "", "alto", legendas=legenda,
                                        rotulo_de_ia=True)
@@ -281,13 +271,12 @@ def test_edicao_de_verdade_tem_a_seta_sem_fundo_ate_o_fim(tmp_path):
                     "-frames:v", "1", str(foto)], check=True)
     destino = tmp_path / "editado.mp4"
     assert edicao_video.editar(str(video), foto.read_bytes(), str(destino)) == ""
-    from PIL import Image
 
     def onde_fica_a_seta(segundo):
         quadro = tmp_path / f"quadro_{segundo}.ppm"
         subprocess.run(["ffmpeg", "-v", "error", "-ss", str(segundo), "-i", str(destino), "-frames:v", "1",
                         str(quadro)], check=True)
-        with Image.open(quadro) as imagem:
+        with na_tela_menor(quadro) as imagem:
             tela = imagem.convert("RGB")
         assert tela.size == (720, 1280)
         cx, cy = edicao_video.CENTRO_DA_SETA
@@ -308,7 +297,7 @@ def test_edicao_de_verdade_tem_a_seta_sem_fundo_ate_o_fim(tmp_path):
         quadro = tmp_path / f"moldura_{segundo}.ppm"
         subprocess.run(["ffmpeg", "-v", "error", "-ss", str(segundo), "-i", str(destino), "-frames:v", "1",
                         str(quadro)], check=True)
-        with Image.open(quadro) as imagem:
+        with na_tela_menor(quadro) as imagem:
             tela = imagem.convert("RGB")
         x1, y1, _x2, y2 = edicao_video.CARTAO_DO_PRODUTO
         x = x1 - edicao_video.FOLGA_DO_CARTAO - edicao_video.GROSSURA_DA_MOLDURA_DO_CARTAO // 2
@@ -330,10 +319,7 @@ def test_edicao_de_verdade_tem_a_seta_sem_fundo_ate_o_fim(tmp_path):
 def test_foto_do_comeco_e_capa_dos_avisos_no_fundo_preto(tmp_path):
     # Escolha do Rafael (29/10, P72): o app usa o primeiro quadro como capa na grade do perfil,
     # e o número de visualizações, em letras brancas, some num fundo branco.
-    import io
-
-    from PIL import Image
-    capa = Image.open(io.BytesIO(edicao_video.capa_com_avisos(_foto_jpg()))).convert("RGB")
+    capa = na_tela_menor(edicao_video.capa_com_avisos(_foto_jpg())).convert("RGB")
     # O alto e o pé da capa, fora da foto e dos avisos: onde a grade põe o número.
     assert max(capa.getpixel((360, 20))) < 20 and max(capa.getpixel((360, 1250))) < 20
     if not shutil.which("ffmpeg"):
@@ -348,7 +334,7 @@ def test_foto_do_comeco_e_capa_dos_avisos_no_fundo_preto(tmp_path):
     quadro = tmp_path / "quadro.ppm"
     subprocess.run(["ffmpeg", "-v", "error", "-ss", "0.5", "-i", str(destino), "-frames:v", "1", str(quadro)],
                    check=True)
-    with Image.open(quadro) as imagem:
+    with na_tela_menor(quadro) as imagem:
         tela = imagem.convert("RGB")
     # A foto quadrada fica no meio da tela; acima e abaixo dela, o fundo preto.
     assert max(tela.getpixel((360, 60))) < 30 and max(tela.getpixel((360, 1220))) < 30
@@ -367,10 +353,7 @@ def _foto_jpg():
 
 def test_capa_da_bebida_alcoolica_tem_a_foto_e_os_tres_avisos(monkeypatch, tmp_path):
     # Escolha do Rafael (26/10, P43): os avisos da Shopee na capa, que é o começo do vídeo.
-    import io
-
-    from PIL import Image
-    capa = Image.open(io.BytesIO(edicao_video.capa_com_avisos(_foto_jpg()))).convert("RGB")
+    capa = na_tela_menor(edicao_video.capa_com_avisos(_foto_jpg())).convert("RGB")
     assert capa.size == edicao_video.TELA
     meio = (edicao_video.AREA_DA_FOTO[0] + edicao_video.AREA_DA_FOTO[1]) // 2
     assert capa.getpixel((360, meio)) == (200, 120, 40) or max(abs(a - b) for a, b in zip(
@@ -402,13 +385,12 @@ def test_edicao_de_verdade_da_bebida_alcoolica_abre_com_os_avisos(tmp_path):
                     str(video)], check=True)
     destino = tmp_path / "editado.mp4"
     assert edicao_video.editar(str(video), _foto_jpg(), str(destino), avisos=True) == ""
-    from PIL import Image
 
     def faixa_escura(segundo):
         quadro = tmp_path / f"quadro_{segundo}.ppm"
         subprocess.run(["ffmpeg", "-v", "error", "-ss", str(segundo), "-i", str(destino), "-frames:v", "1",
                         str(quadro)], check=True)
-        with Image.open(quadro) as imagem:
+        with na_tela_menor(quadro) as imagem:
             tela = imagem.convert("RGB")
         cima, baixo = edicao_video.AREA_DOS_AVISOS
         pontos = [tela.getpixel((x, y)) for x in range(0, 720, 8) for y in range(cima + 10, baixo - 10, 8)]
@@ -473,7 +455,7 @@ def test_editar_iguala_o_volume_do_som_e_o_registro_conta(monkeypatch, tmp_path)
     volumes = [{"medido": -26.0, "ganho": 10.0}, {"medido": -9.0, "ganho": -7.0}, {"medido": -15.6, "ganho": 0.0}]
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         if anotar is not None:
             anotar["volume"] = volumes.pop(0)
         return ""
@@ -482,8 +464,7 @@ def test_editar_iguala_o_volume_do_som_e_o_registro_conta(monkeypatch, tmp_path)
     destino = str(tmp_path / "rascunho.mp4")
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Bolsa")[0] == ""
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Bolsa")[0] == ""
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo",
-                        lambda video, trechos, destino, letreiros=(), espera=300: "o ffmpeg falhou")
+    _o_editor_2_nao_sai(monkeypatch)
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Bolsa")[1] == edicao_video.SO_COM_O_EDITOR_1
     registro = rp.sequencia("shopee_video", edicao_video.PROCESSO_DO_VOLUME, "2000-01-01 00:00:00")
     assert [(r[2], r[3]) for r in registro] == [
@@ -703,11 +684,9 @@ def test_chamada_para_o_produto_no_lugar_do_preco(monkeypatch):
     assert textos["chamada"] == "Toque no produto aqui embaixo" and len(textos["chamada"]) <= edicao_video.MAXIMO_DA_CHAMADA
     assert "\"chamada\"" in pedidos[0] and "aqui embaixo" in pedidos[0] and "fora da Shopee" in pedidos[0]
     assert "sem preço, desconto" in pedidos[0] and not hasattr(edicao_video, "texto_do_preco")
-    import io
 
-    from PIL import Image
-    with Image.open(io.BytesIO(edicao_video.letreiro(textos["chamada"], edicao_video.FUNDO_DA_CHAMADA,
-                                                     edicao_video.LUGARES_DOS_TEXTOS["alto"][2]))) as imagem:
+    with na_tela_menor(edicao_video.letreiro(textos["chamada"], edicao_video.FUNDO_DA_CHAMADA,
+                                                     edicao_video.LUGARES_DOS_TEXTOS["alto"][2])) as imagem:
         # Dentro da caixa do alto, com o fundo transparente em volta e o vermelho do destaque.
         assert imagem.mode == "RGBA" and imagem.width <= 720 and imagem.getpixel((0, 0))[3] == 0
         vermelho, verde, _azul, opaco = imagem.getpixel((imagem.width // 2, 8))
@@ -719,9 +698,6 @@ def test_chamada_vai_vermelha_e_em_caixa_alta_nas_mesmas_linhas():
     # produto, chamava pouco a atenção no laranja; vai numa caixa vermelha, com o texto em CAIXA
     # ALTA, e cabe nas mesmas 2 linhas da caixa do alto (a letra desce um pouco mais que a dos
     # outros textos, porque a maiúscula é mais larga).
-    import io
-
-    from PIL import Image
     assert edicao_video.FUNDO_DA_CHAMADA[:3] == edicao_video.VERMELHO_DO_DESTAQUE
     assert edicao_video.LARANJA_DA_SHOPEE != edicao_video.VERMELHO_DO_DESTAQUE
     _x, _topo, largura, linhas = edicao_video.LUGARES_DOS_TEXTOS["alto"]
@@ -730,7 +706,7 @@ def test_chamada_vai_vermelha_e_em_caixa_alta_nas_mesmas_linhas():
     assert caixa == edicao_video.letreiro(chamada.upper(), edicao_video.FUNDO_DA_CHAMADA, largura, linhas,
                                           edicao_video.LETRA_MENOR_DA_CHAMADA)
     assert caixa != edicao_video.letreiro(chamada, edicao_video.FUNDO_DA_CHAMADA, largura, linhas)
-    with Image.open(io.BytesIO(caixa)) as imagem:
+    with na_tela_menor(caixa) as imagem:
         menor = edicao_video.LETRA_MENOR_DA_CHAMADA
         # 2 linhas: a margem de 18 px em cima e embaixo e a altura de cada linha (1,25 da letra).
         assert imagem.height <= 2 * round(edicao_video.LETRA_DOS_TEXTOS[0] * 1.25) + 36
@@ -791,13 +767,12 @@ def test_editor_2_de_verdade_e_o_video_original_sem_cortes_com_os_textos(tmp_pat
     assert abs(edicao_video.videos.duracao(str(destino)) - (15 + edicao_video.SEGUNDOS_DA_FOTO)) < 0.3
     assert edicao_video.videos.tem_audio(str(destino))
     assert resumo["textos"] == ["Copo Térmico", "Toque no produto aqui embaixo"]
-    from PIL import Image
 
     def ponto(segundo, onde):
         quadro = tmp_path / f"quadro_{segundo}.ppm"
         subprocess.run(["ffmpeg", "-v", "error", "-ss", str(segundo), "-i", str(destino), "-frames:v", "1",
                         str(quadro)], check=True)
-        with Image.open(quadro) as imagem:
+        with na_tela_menor(quadro) as imagem:
             return imagem.convert("RGB").getpixel(onde)
 
     caixa = (360, edicao_video.LUGARES_DOS_TEXTOS["meio"][1] + 6)
@@ -965,14 +940,11 @@ def test_volume_do_som_por_janela(tmp_path):
 def test_texto_da_tela_menor_cabe_ao_lado_da_miniatura():
     # Escolha do Rafael (P46, 27/10): a caixa grande cobria o produto; agora uns 7% da tela, e
     # no alto ela cabe à esquerda da miniatura, com folga.
-    import io
-
-    from PIL import Image
     for texto in ("Confortável e cheio de estilo", "Cintura alta e ótima modelagem", "Aparador Buffet Retrô",
                   "Mantém a bebida gelada por 24 horas", "Toque no produto aqui embaixo"):
         for lugar, (x, topo, largura, linhas) in edicao_video.LUGARES_DOS_TEXTOS.items():
-            with Image.open(io.BytesIO(edicao_video.letreiro(texto, largura_maxima=largura,
-                                                             linhas_maximas=linhas))) as imagem:
+            with na_tela_menor(edicao_video.letreiro(texto, largura_maxima=largura,
+                                                             linhas_maximas=linhas)) as imagem:
                 assert imagem.width * imagem.height <= 0.08 * 720 * 1280, (texto, lugar)
                 if lugar == "alto":
                     comeco_da_miniatura = edicao_video.CANTO_DA_MINIATURA[0] - edicao_video.LARGURA_DA_MINIATURA
@@ -989,15 +961,13 @@ def test_seta_e_textos_dentro_do_que_o_app_mostra():
     # vídeo e a barra de busca cobria o alto da caixa do texto: os textos ficam dentro do que o app
     # mostra, abaixo da busca. A seta vermelha fica acima do cartão do produto, sem encostar nele: o cartão é do
     # app e muda de tamanho e de lugar em cada celular (P365 1, 05/12/2026).
-    import io
-
     from PIL import Image, ImageSequence
     esquerda, direita = edicao_video.VISIVEL_NO_APP
     with Image.open(edicao_video.SETA) as seta:
-        caixas = [q.convert("RGBA").getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()
-                  for q in ImageSequence.Iterator(seta)]
-        largura, altura = seta.size
-        quadros = [q.convert("RGBA").tobytes() for q in ImageSequence.Iterator(seta)]
+        volta = [na_tela_menor(q.convert("RGBA")) for q in ImageSequence.Iterator(seta)]
+    caixas = [q.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox() for q in volta]
+    largura, altura = volta[0].size
+    quadros = [q.tobytes() for q in volta]
     # O pé da seta é o pé do vermelho dela (o contorno branco fica em volta), no ponto mais baixo da volta.
     vermelhos = [max((n // 4 // largura for n in range(0, len(q), 4)
                       if q[n + 3] > 200 and q[n] > 200 and q[n + 1] < 60 and q[n + 2] < 60), default=0)
@@ -1009,8 +979,8 @@ def test_seta_e_textos_dentro_do_que_o_app_mostra():
     for texto in ("Óculos de Sol Hexagonal", "Mantém a bebida gelada por 24 horas", "Design elegante e moderno",
                   "Toque no produto aqui embaixo"):
         for lugar, (x, topo, largura_maxima, linhas) in edicao_video.LUGARES_DOS_TEXTOS.items():
-            with Image.open(io.BytesIO(edicao_video.letreiro(texto, largura_maxima=largura_maxima,
-                                                             linhas_maximas=linhas))) as imagem:
+            with na_tela_menor(edicao_video.letreiro(texto, largura_maxima=largura_maxima,
+                                                             linhas_maximas=linhas)) as imagem:
                 inicio = (720 - imagem.width) // 2 if x is None else (720 + x - imagem.width if x < 0 else x)
                 assert esquerda + 10 <= inicio and inicio + imagem.width <= direita - 10, (texto, lugar)
                 assert topo >= edicao_video.FIM_DA_BARRA_DE_BUSCA + 5, lugar
@@ -1021,21 +991,12 @@ def test_editor_2_nos_lados_e_sem_lugar_livre_sem_texto(monkeypatch, tmp_path):
     # o meio cobriria o conjunto. A IA ganha os lados e, sem lugar livre, o vídeo vai sem texto.
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, timeout=30: 12.0)
     monkeypatch.setattr(edicao_video.videos, "movimento", lambda video, por_segundo=10, timeout=120: [5.0] * 120)
-    monkeypatch.setattr(edicao_video, "editar",
-                        lambda video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True,
-                               outras_fotos=(), rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(),
-                               anotar=None, segundos=None: "")
-    montados = []
-
-    def com_cortes_e_ritmo(video, trechos, destino, letreiros=(), espera=300):
-        montados.append(list(letreiros))
-        return ""
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo", com_cortes_e_ritmo)
+    montados = _textos_montados(monkeypatch)
     destino = str(tmp_path / "r.mp4")
 
     motivo, resumo = edicao_video.editar_2("v.mp4", b"foto", destino, "Conjunto Corset e Saia", "Modelo elegante",
                                            "Confira no produto abaixo", lugar="nenhum")
-    # Sem texto, o vídeo vai direto ao Editor 1, sem passar pelo ffmpeg dos textos.
+    # Sem texto, o vídeo vai como no Editor 1.
     assert motivo == "" and montados == [] and resumo["textos"] == [] and resumo["lugar"] == "nenhum"
 
     # O lugar das caixas, sem o pulinho da entrada e da saída (P240 1), que tem os testes dele.
@@ -1049,7 +1010,7 @@ def test_editor_2_nos_lados_e_sem_lugar_livre_sem_texto(monkeypatch, tmp_path):
                           lugar="direita")
     for imagem, _, _, x, topo in montados[-1]:
         # Encostado na direita: a caixa termina à mesma distância da borda que a da esquerda.
-        assert topo == 400 and x + int.from_bytes(imagem[16:20], "big") == 720 - margem
+        assert topo == 400 and x + _medidas(imagem)[0] == 720 - margem
 
 
 def test_texto_da_ia_comprido_nao_termina_em_palavra_de_ligacao():
@@ -1146,6 +1107,25 @@ def test_versoes_da_ia(monkeypatch):
     assert edicao_video.textos_das_versoes("v.mp4", "Bolsa") == {}
 
 
+def _textos_montados(monkeypatch):
+    """Os letreiros [(imagem, início, fim, x, y)] que a montagem recebeu, uma lista por vídeo com algum."""
+    montados = []
+
+    def editar(*partes, letreiros=(), **campos):
+        if letreiros:
+            montados.append(list(letreiros))
+        return ""
+    monkeypatch.setattr(edicao_video, "editar", editar)
+    return montados
+
+
+def _o_editor_2_nao_sai(monkeypatch):
+    """A montagem com os textos por cima falha, e a do Editor 1 (sem eles) segue como estava."""
+    de_antes = edicao_video.editar
+    monkeypatch.setattr(edicao_video, "editar", lambda *partes, letreiros=(), **campos: (
+        "o ffmpeg falhou" if letreiros else de_antes(*partes, **campos)))
+
+
 def _versoes_de_mentira(monkeypatch, musicas=None):
     """
     Vídeo de 12 s com 4 s acelerados no meio, e o que o ffmpeg e o Editor 1 receberam (em
@@ -1162,8 +1142,11 @@ def _versoes_de_mentira(monkeypatch, musicas=None):
         return ""
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         editados.append((os.path.basename(video), os.path.basename(destino)))
+        if letreiros:
+            # O vídeo inteiro, com os textos na mesma gravação da capa.
+            montados.append(([(0.0, 12.0, 1.0)], len(letreiros)))
         if musicas is not None:
             musicas.append(os.path.basename(musica) if musica else None)
         return ""
@@ -1299,7 +1282,7 @@ def test_o_que_vai_ao_ar_e_o_completo_do_editor_2_com_as_legendas(monkeypatch, t
     assert pedidos == ["Bolsa Palha Marca X"]
     # O vídeo original inteiro, sem cortes nem mudança de velocidade (pedido do Rafael, 28/10).
     assert montados == [([(0.0, 12.0, 1.0)], 3)]
-    assert editados == [("com_textos.mp4", "rascunho.mp4")]
+    assert editados == [("v.mp4", "rascunho.mp4")]
     # Sem lugar livre do produto e do rosto (P47), o alto, lugar fixo dos textos (P220 1), também não está: o
     # Editor 2 vai sem os textos, e o registro diz por quê.
     _textos_da_tela(monkeypatch, {"nome": "Bolsa de Palha", "vantagem": "Leve", "falas": [], "lugar": "nenhum"})
@@ -1323,8 +1306,7 @@ def test_sem_o_editor_2_o_que_vai_ao_ar_e_o_editor_1(monkeypatch, tmp_path):
     # miniatura e seta, sem legendas), e o detalhe diz por quê.
     montados, editados = _versoes_de_mentira(monkeypatch)
     _textos_da_tela(monkeypatch, {"nome": "Bolsa", "vantagem": "Leve", "falas": [], "lugar": "alto"})
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo",
-                        lambda video, trechos, destino, letreiros=(), espera=300: "o ffmpeg falhou")
+    _o_editor_2_nao_sai(monkeypatch)
     destino = str(tmp_path / "rascunho.mp4")
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Bolsa") == (
         "", edicao_video.SO_COM_O_EDITOR_1, "o Editor 2 não saiu: o ffmpeg falhou")
@@ -1354,15 +1336,14 @@ def test_bebida_alcoolica_vai_ao_ar_com_os_avisos_no_editor_2_e_no_editor_1(monk
     avisos = []
 
     def editar(video, foto, destino, com_avisos=False, musica=None, capa=None, miniatura=True,
-               outras_fotos=(), rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               outras_fotos=(), rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         avisos.append(com_avisos)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
     destino = str(tmp_path / "r.mp4")
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Vinho", avisos=True)[1] == (
         edicao_video.COM_LEGENDAS + edicao_video.COM_OS_AVISOS)
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo",
-                        lambda video, trechos, destino, letreiros=(), espera=300: "o ffmpeg falhou")
+    _o_editor_2_nao_sai(monkeypatch)
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Vinho", avisos=True)[1] == (
         edicao_video.SO_COM_O_EDITOR_1 + edicao_video.COM_OS_AVISOS)
     assert avisos == [True, True]
@@ -1525,7 +1506,6 @@ def test_remontar_pode_trocar_a_ordem_dos_trechos(tmp_path):
     # Os Editores 3 e 4 abrem cada versão com um momento do meio do vídeo: o ffmpeg monta na ordem da lista.
     if not shutil.which("ffmpeg"):
         return
-    from PIL import Image
     video = tmp_path / "v.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:size=360x640:rate=30:duration=2",
                     "-f", "lavfi", "-i", "color=c=green:size=360x640:rate=30:duration=2",
@@ -1537,7 +1517,7 @@ def test_remontar_pode_trocar_a_ordem_dos_trechos(tmp_path):
         quadro = tmp_path / f"q_{segundo}.ppm"
         subprocess.run(["ffmpeg", "-v", "error", "-ss", str(segundo), "-i", str(destino), "-frames:v", "1",
                         str(quadro)], check=True)
-        with Image.open(quadro) as imagem:
+        with na_tela_menor(quadro) as imagem:
             return imagem.convert("RGB").getpixel((360, 640))
     vermelho, verde, _ = cor(0.5)
     assert verde > 100 and vermelho < 80
@@ -1571,7 +1551,7 @@ def test_legendas_seguidas_nao_ficam_juntas_no_quadro_da_troca(tmp_path):
         saida = tmp_path / f"q{numero}.png"
         subprocess.run(["ffmpeg", "-v", "error", "-i", str(destino), "-vf", f"select=eq(n\\,{numero})",
                         "-frames:v", "1", str(saida)], check=True)
-        with Image.open(saida) as imagem:
+        with na_tela_menor(saida) as imagem:
             return imagem.convert("RGB")
     antes, troca = quadro(29), quadro(30)                 # 30 quadros por segundo: o 30 é o de 1,0 s
     assert antes.getpixel((130, 130))[0] > 180 and antes.getpixel((330, 130))[2] < 180
@@ -1580,7 +1560,7 @@ def test_legendas_seguidas_nao_ficam_juntas_no_quadro_da_troca(tmp_path):
 def _caixa_vermelha(largura=300, altura=100):
     from PIL import Image
     saida = io.BytesIO()
-    Image.new("RGBA", (largura, altura), (230, 20, 20, 255)).save(saida, "PNG")
+    Image.new("RGBA", (videos.px(largura), videos.px(altura)), (230, 20, 20, 255)).save(saida, "PNG")
     return saida.getvalue()
 
 
@@ -1591,7 +1571,7 @@ def _quadros_do_pulinho(apng):
     with Image.open(io.BytesIO(apng)) as imagem:
         for numero in range(imagem.n_frames):
             imagem.seek(numero)
-            rgba = imagem.convert("RGBA")
+            rgba = na_tela_menor(imagem.convert("RGBA"))
             quadros.append((imagem.info["duration"], rgba.getchannel("A").getbbox(),
                             rgba.getpixel((rgba.width // 2, rgba.height // 2))[3]))
     return quadros
@@ -1610,7 +1590,7 @@ def test_caixa_do_alto_entra_com_o_pulinho_e_sai_sumindo():
     parada = duracoes.index(max(duracoes))
     # A caixa parada fica no mesmo lugar e do mesmo tamanho de antes.
     esquerda, topo, direita, baixo = quadros[parada][1]
-    assert (x + esquerda, y + topo, direita - esquerda, baixo - topo) == (200, 300, 300, 100)
+    assert (x + esquerda, y + topo, direita - esquerda, baixo - topo) == pytest.approx((200, 300, 300, 100), abs=1)
     assert quadros[parada][2] == 255
     entrada, saida = quadros[:parada], quadros[parada + 1:]
     larguras = [caixa[2] - caixa[0] if caixa else 0 for _, caixa, _ in entrada]
@@ -1634,18 +1614,12 @@ def test_pulinho_na_janela_curta_cabe_nela():
 def test_editor_2_poe_o_pulinho_so_nas_caixas_do_alto(monkeypatch, tmp_path):
     # P240 1: o nome, a vantagem e a chamada entram com o pulinho; a legenda da fala, embaixo, fica parada.
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, timeout=30: 12.0)
-    monkeypatch.setattr(edicao_video, "editar", lambda *a, **k: "")
-    montados = []
-
-    def com_cortes_e_ritmo(video, trechos, destino, letreiros=(), espera=300):
-        montados.extend(letreiros)
-        return ""
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo", com_cortes_e_ritmo)
+    montados = _textos_montados(monkeypatch)
     motivo, resumo = edicao_video.editar_2("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Copo Térmico",
                                            "Mantém gelado o dia todo", "Garanta o seu aqui embaixo", lugar="alto",
                                            legendas=[(1.0, 3.0, "Olha que lindo esse copo")])
     assert motivo == "" and len(resumo["textos"]) == 3 and resumo["legendas"] == 1
-    animados = [videos.animada(imagem) for imagem, *_ in montados]
+    animados = [videos.animada(imagem) for imagem, *_ in montados[0]]
     assert animados == [True, True, True, False]
 
 
@@ -1654,7 +1628,6 @@ def test_caixa_com_pulinho_no_video_de_verdade(tmp_path):
     # a caixa inteira no lugar dela; depois do fim, nada.
     if not shutil.which("ffmpeg"):
         return
-    from PIL import Image
     video = tmp_path / "v.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=black:size=720x1280:rate=30:duration=3",
                     "-pix_fmt", "yuv420p", str(video)], check=True)
@@ -1666,7 +1639,7 @@ def test_caixa_com_pulinho_no_video_de_verdade(tmp_path):
         saida = tmp_path / f"q{numero}.png"
         subprocess.run(["ffmpeg", "-v", "error", "-i", str(destino), "-vf", f"select=eq(n\\,{numero})",
                         "-frames:v", "1", str(saida)], check=True)
-        with Image.open(saida) as imagem:
+        with na_tela_menor(saida) as imagem:
             return imagem.convert("RGB").getchannel("R").point(lambda v: 255 if v > 60 else 0).getbbox()
     assert vermelho(28) is None                                   # 0,93 s
     esquerda, topo, direita, baixo = vermelho(32)                 # 1,07 s: nascendo, menor
@@ -1928,10 +1901,7 @@ def test_edicao_de_verdade_do_video_sem_som_sai_com_a_musica(tmp_path):
 # --- A capa com chamada (escolha do Rafael, 29/10, P76) ---
 
 def _capa(chamada):
-    import io
-
-    from PIL import Image
-    return Image.open(io.BytesIO(edicao_video.capa_com_chamada(_foto_jpg(), chamada))).convert("RGB")
+    return na_tela_menor(edicao_video.capa_com_chamada(_foto_jpg(), chamada)).convert("RGB")
 
 
 def _claros(imagem, caixa, passo=4):
@@ -2001,12 +1971,9 @@ def test_capa_da_grade_so_com_o_fio_fino_embaixo_e_o_numero_em_cima_da_foto():
     # meia a grossura da P196 1, pelo print de 14/11 às 09:34, P226 3); no lugar do número de
     # visualizações, a foto, como nos outros posts; e a foto quadrada tampa o lugar perdendo menos de 1%
     # de cada lado, sem esticar.
-    import io
-
-    from PIL import Image
     alto, _pe_da_grade = edicao_video.GRADE_NO_CELULAR
     capa_png = edicao_video.capa_com_chamada(_foto_jpg(), "Organize sua cozinha")
-    grade = Image.open(io.BytesIO(edicao_video.recorte_da_grade(capa_png))).convert("RGB")
+    grade = na_tela_menor(edicao_video.recorte_da_grade(capa_png)).convert("RGB")
     laranja = edicao_video.LARANJA_DA_SHOPEE
     linhas_na_cor = [y for y in range(edicao_video.PE_DA_FAIXA_DE_CIMA - alto, grade.height)
                      if all(_cor_de(grade, (x, y), laranja) for x in (0, 360, 719))]
@@ -2037,8 +2004,8 @@ def test_capa_da_grade_sem_preto_com_a_faixa_e_o_fio_em_qualquer_foto():
     marrom = (124, 84, 56)
     _x1, cima, _x2, baixo = edicao_video.lugar_da_foto()
     for tamanho in ((800, 800), (800, 600), (600, 800), (1200, 500)):
-        capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(foto(*tamanho), "Potes para biscoitos",
-                                                                   cor=marrom))).convert("RGB")
+        capa = na_tela_menor(edicao_video.capa_com_chamada(foto(*tamanho), "Potes para biscoitos",
+                                                                   cor=marrom)).convert("RGB")
         # Nada no preto do fundo, no quadro todo.
         assert not any(max(capa.getpixel((x, y))) < 30 for x in range(0, 720, 2) for y in range(0, 1280, 2)), tamanho
         # A faixa e o fio nas beiradas do quadro, e a foto entre eles.
@@ -2073,15 +2040,12 @@ def test_frase_da_grade_em_letra_harmonica_nem_enorme_nem_pequena():
     # harmônico [...] Mas tbm não deixe muito pequeno". A letra vai até LETRAS_NA_GRADE, maior que a de
     # uma linha de antes (84, P171) e menor que a que enchia a faixa; na faixa de cima (P188 2), as
     # duas linhas cabem no retângulo da frase, no meio dele.
-    import io
-
-    from PIL import Image
     esquerda, cima, direita, baixo = edicao_video.lugar_das_letras_na_grade()
     fonte, linhas = edicao_video._quebra_da_grade("Bolsa espaçosa", _fonte_da_capa(), direita - esquerda, baixo - cima)
     assert linhas == ["Bolsa", "espaçosa"] and fonte.size == edicao_video.LETRAS_NA_GRADE[0]
     assert 84 < edicao_video.LETRAS_NA_GRADE[0] < 120
-    capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(_foto_jpg(), "Bolsa espaçosa",
-                                                               cor=(205, 93, 132)))).convert("RGB")
+    capa = na_tela_menor(edicao_video.capa_com_chamada(_foto_jpg(), "Bolsa espaçosa",
+                                                               cor=(205, 93, 132))).convert("RGB")
     ys = [y for x in range(esquerda, direita) for y in range(cima, baixo) if min(capa.getpixel((x, y))) > 200]
     altura = max(ys) - min(ys) + 1
     assert 0.8 * (baixo - cima) < altura <= baixo - cima
@@ -2121,6 +2085,8 @@ def test_foto_quase_quadrada_tampa_e_a_outra_fica_inteira():
     tampada = edicao_video._foto_que_tampa(saida.getvalue(), 720, 728)
     brancos = [x for x in range(720) if min(tampada.getpixel((x, 364))) > 200]
     assert abs((min(brancos) + max(brancos)) / 2 - 359.5) <= 2
+
+
 def test_capa_da_grade_com_a_foto_que_nao_e_quadrada_estica_ate_15_e_o_resto_fica_desfocado():
     # P169 1 (vídeo do Rafael das 23:29 de 06/11): a foto que não é quase do formato do lugar (com o
     # fio fino embaixo, P196 1, o lugar é quase quadrado) estica só até 15% na direção em que falta e,
@@ -2140,15 +2106,17 @@ def test_capa_da_grade_com_a_foto_que_nao_e_quadrada_estica_ate_15_e_o_resto_fic
         imagem.save(saida, "PNG")
         return saida.getvalue(), imagem
 
-    x1, cima, x2, baixo = edicao_video.lugar_da_foto()
-    alto, pe_da_grade = edicao_video.GRADE_NO_CELULAR
+    # Ponto a ponto, no tamanho do arquivo.
+    x1, cima, x2, baixo = (videos.px(medida) for medida in edicao_video.lugar_da_foto())
+    alto, pe_da_grade = (videos.px(medida) for medida in edicao_video.GRADE_NO_CELULAR)
     largura, altura = x2 - x1, baixo - cima
-    assert (x1, x2) == (0, edicao_video.TELA[0]) and alto < cima < baixo < pe_da_grade
+    ponta, pe = videos.TELA_DO_ARQUIVO
+    assert (x1, x2) == (0, ponta) and alto < cima < baixo < pe_da_grade
     for tamanho in ((800, 560), (1000, 800), (600, 800)):
         foto, imagem = listrada(*tamanho)
         capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(foto, "Leve"))).convert("RGB")
         # Nada de preto no que a grade mostra.
-        assert not any(max(capa.getpixel((x, y))) < 20 for x in range(0, 720, 3)
+        assert not any(max(capa.getpixel((x, y))) < 20 for x in range(0, ponta, 3)
                        for y in range(alto, pe_da_grade, 3)), tamanho
         escala = min(largura / imagem.width, altura / imagem.height)
         esticada = (round(min(largura, imagem.width * escala * 1.15)), round(min(altura, imagem.height * escala * 1.15)))
@@ -2162,10 +2130,10 @@ def test_capa_da_grade_com_a_foto_que_nao_e_quadrada_estica_ate_15_e_o_resto_fic
         # O resto, a própria foto desfocada, dos dois lados dela, por igual (no máximo 1 px de diferença):
         # as listras se misturam, sem o laranja nem o azul puros.
         if esticada[0] == largura:
-            fora = ((0, cima, 720, y), (0, y + esticada[1], 720, baixo))
+            fora = ((0, cima, ponta, y), (0, y + esticada[1], ponta, baixo))
             sobras = (y - cima, baixo - y - esticada[1])
         else:
-            fora = ((0, cima, x, baixo), (x + esticada[0], cima, 720, baixo))
+            fora = ((0, cima, x, baixo), (x + esticada[0], cima, ponta, baixo))
             sobras = (x, largura - x - esticada[0])
         assert min(sobras) > 0 and abs(sobras[0] - sobras[1]) <= 1, (tamanho, sobras)
         for x1_fora, y1_fora, x2_fora, y2_fora in fora:
@@ -2176,9 +2144,11 @@ def test_capa_da_grade_com_a_foto_que_nao_e_quadrada_estica_ate_15_e_o_resto_fic
     foto, imagem = listrada(880, 800)
     assert edicao_video._foto_que_tampa(foto, largura, altura) is None
     capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(foto, "Leve"))).convert("RGB")
-    assert capa.crop((0, cima, 720, baixo)).tobytes() == imagem.resize((largura, altura), Image.LANCZOS).tobytes()
-    assert _cor_de(capa, (360, cima - 1), edicao_video.LARANJA_DA_SHOPEE)
-    assert _cor_de(capa, (3, 1279), edicao_video.LARANJA_DA_SHOPEE)
+    assert capa.crop((0, cima, ponta, baixo)).tobytes() == imagem.resize((largura, altura), Image.LANCZOS).tobytes()
+    assert _cor_de(capa, (ponta // 2, cima - 1), edicao_video.LARANJA_DA_SHOPEE)
+    assert _cor_de(capa, (3, pe - 1), edicao_video.LARANJA_DA_SHOPEE)
+
+
 def _listrada(largura, altura):
     """Uma foto sem branco nenhum (listras laranja e azuis), de largura x altura px."""
     from PIL import Image
@@ -2226,11 +2196,11 @@ def test_foto_colada_num_quadrado_branco_perde_as_faixas_brancas_nas_capas():
         return [y for y in range(y1, y2, 2) if all(min(capa.getpixel((x, y))) > 235 for x in range(x1, x2, 8))]
     # Na grade, nenhuma linha branca no lugar da foto (antes, as faixas iam de uma beirada à outra).
     x1, cima, x2, baixo = edicao_video.lugar_da_foto()
-    grade = Image.open(io.BytesIO(edicao_video.capa_com_chamada(com_faixas, "Mesa e cadeiras"))).convert("RGB")
+    grade = na_tela_menor(edicao_video.capa_com_chamada(com_faixas, "Mesa e cadeiras")).convert("RGB")
     assert not linhas_brancas(grade, x1, x2, cima, baixo)
     # No vídeo aberto, a foto inteira logo abaixo da faixa de cima, sem o branco em cima dela.
     esquerda, direita = edicao_video.VISIVEL_NO_APP
-    aberto = Image.open(io.BytesIO(edicao_video.capa_com_chamada(com_faixas, "Mesa e cadeiras", no_video=True)))
+    aberto = na_tela_menor(edicao_video.capa_com_chamada(com_faixas, "Mesa e cadeiras", no_video=True))
     assert not linhas_brancas(aberto.convert("RGB"), esquerda + 4, direita - 4, cima, cima + 400)
     # A cor da faixa olha a foto como ela fica na capa: a faixa branca (o produto branco) não some mais
     # nas faixas brancas de enchimento, que saíram.
@@ -2314,14 +2284,14 @@ def test_foto_em_tela_cheia_como_o_ffmpeg_punha_antes_da_moldura():
         Image.new("RGB", (largura, altura), (200, 120, 40)).save(saida, "JPEG")
         return saida.getvalue()
 
-    quadrada = Image.open(io.BytesIO(edicao_video.foto_em_tela_cheia(foto(200, 200)))).convert("RGB")
+    quadrada = na_tela_menor(edicao_video.foto_em_tela_cheia(foto(200, 200))).convert("RGB")
     assert quadrada.size == edicao_video.TELA
     x1, y1, x2, y2 = edicao_video.FOTO_DA_CAPA
     for ponto in [(x1 + 1, y1 + 1), (x2 - 2, y1 + 1), (x1 + 1, y2 - 2), (x2 - 2, y2 - 2), (x1 + 3, 640)]:
         assert _cor_de(quadrada, ponto, (200, 120, 40)), ponto
     assert _pretos(quadrada, (0, 0, 720, y1)) and _pretos(quadrada, (0, y2, 720, 1280))
     # A de pé (3:4) vai de um lado ao outro e mais alta, como o ffmpeg a punha.
-    de_pe = Image.open(io.BytesIO(edicao_video.foto_em_tela_cheia(foto(600, 800)))).convert("RGB")
+    de_pe = na_tela_menor(edicao_video.foto_em_tela_cheia(foto(600, 800))).convert("RGB")
     assert _cor_de(de_pe, (2, 170), (200, 120, 40)) and _cor_de(de_pe, (717, 1109), (200, 120, 40))
     assert _pretos(de_pe, (0, 0, 720, 158)) and _pretos(de_pe, (0, 1122, 720, 1280))
     assert edicao_video.foto_em_tela_cheia(b"nao e imagem") is None
@@ -2332,7 +2302,6 @@ def test_edicao_de_verdade_abre_com_a_foto_sem_a_moldura_da_miniatura(tmp_path):
     # mas os 2 primeiros segundos mostram a foto do anúncio grande, sem a moldura (P119).
     if not shutil.which("ffmpeg"):
         return
-    from PIL import Image
     video, foto = tmp_path / "v.mp4", tmp_path / "foto.jpg"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0xf0e0c0:size=360x640:rate=30:duration=4",
                     str(video)], check=True)
@@ -2342,7 +2311,7 @@ def test_edicao_de_verdade_abre_com_a_foto_sem_a_moldura_da_miniatura(tmp_path):
     assert edicao_video.editar(str(video), foto.read_bytes(), str(destino)) == ""
     quadro = tmp_path / "quadro.ppm"
     subprocess.run(["ffmpeg", "-v", "error", "-ss", "1", "-i", str(destino), "-frames:v", "1", str(quadro)], check=True)
-    with Image.open(quadro) as imagem:
+    with na_tela_menor(quadro) as imagem:
         tela = imagem.convert("RGB")
     x1, y1, x2, y2 = edicao_video.FOTO_DA_CAPA
     # As pontas e as bordas da foto são da foto: nada do laranja da moldura nem dos cantos dela.
@@ -2356,14 +2325,11 @@ def test_frase_da_capa_fica_dentro_do_que_o_app_mostra_do_video_aberto():
     # "C" e o "l" de "Caimento impecável" ficavam cortados nas pontas da faixa. A frase fica dentro do
     # que o app mostra do vídeo aberto, com a margem. Escolha do Rafael (10/11, P189 B): ela é a mesma
     # nas duas capas e fica no mesmo lugar, para não se mexer ao abrir o vídeo.
-    import io
-
-    from PIL import Image
     esquerda, direita = edicao_video.VISIVEL_NO_APP
     folga = edicao_video.MARGEM_DA_FAIXA // 2
     pe = edicao_video.PE_DA_FAIXA_DE_CIMA
     for frase in ("Caimento impecável", "Organize sua cozinha", "Acaba com a bagunça da cozinha"):
-        capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(_foto_jpg(), frase, no_video=True))).convert("RGB")
+        capa = na_tela_menor(edicao_video.capa_com_chamada(_foto_jpg(), frase, no_video=True)).convert("RGB")
         assert _claros(capa, (esquerda + folga, 0, direita - folga, pe), passo=2) > 50, frase
         assert _claros(capa, (0, 0, esquerda + folga, 1280), passo=1) == 0, frase
         assert _claros(capa, (direita - folga, 0, 720, 1280), passo=1) == 0, frase
@@ -2376,11 +2342,8 @@ def test_capa_do_video_aberto_com_a_faixa_de_cima_e_a_foto_inteira_logo_abaixo()
     # inteira (P160 2). Escolha do Rafael (10/11, P189 B): a mesma faixa de cima da capa da grade,
     # com a frase parada ao abrir o vídeo, e a foto inteira logo abaixo dela, com o fio embaixo da
     # foto, acima do cartão do produto que o app põe por cima do vídeo.
-    import io
-
-    from PIL import Image
-    capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(_foto_jpg(), "Organize sua cozinha",
-                                                               no_video=True))).convert("RGB")
+    capa = na_tela_menor(edicao_video.capa_com_chamada(_foto_jpg(), "Organize sua cozinha",
+                                                               no_video=True)).convert("RGB")
     assert capa.size == edicao_video.TELA
     esquerda, direita = edicao_video.VISIVEL_NO_APP
     assert edicao_video.lados_da_capa(True) == (esquerda, direita) and edicao_video.lados_da_capa() == (0, 720)
@@ -2410,25 +2373,22 @@ def test_capa_do_video_aberto_com_a_faixa_de_cima_e_a_foto_inteira_logo_abaixo()
     # A frase só na faixa de cima.
     assert _claros(capa, (esquerda, 0, direita, cima)) > 50 and _claros(capa, (0, cima, 720, 1280)) == 0
     # O exemplo do painel mostra o que o app mostra do vídeo aberto: a faixa de um lado ao outro.
-    recorte = Image.open(io.BytesIO(edicao_video.recorte_do_video_aberto(
-        edicao_video.capa_com_chamada(_foto_jpg(), "Organize sua cozinha", no_video=True)))).convert("RGB")
-    assert recorte.size == (direita - esquerda, 1280)
+    recorte = na_tela_menor(edicao_video.recorte_do_video_aberto(
+        edicao_video.capa_com_chamada(_foto_jpg(), "Organize sua cozinha", no_video=True))).convert("RGB")
+    assert abs(recorte.width - (direita - esquerda)) <= 1 and recorte.height == 1280
     assert _cor_de(recorte, (0, 0), edicao_video.LARANJA_DA_SHOPEE)
     assert _cor_de(recorte, (recorte.width - 1, 0), edicao_video.LARANJA_DA_SHOPEE)
 def test_video_aberto_com_a_cor_do_produto_em_volta_da_foto_escurecendo_ate_embaixo():
     # Escolha do Rafael (26/11, P303 1, do vídeo dele das 07:12): o vão preto embaixo e dos lados da foto, no começo
     # do vídeo aberto, vai na cor do produto, escurecendo até o pé da tela, onde o app escreve o @ da loja e o título
     # em branco; fora do que o app mostra, o preto continua (por ele, a grade diz qual das capas mostra).
-    import io
-
-    from PIL import Image
     esquerda, direita = edicao_video.VISIVEL_NO_APP
     x1, cima, x2, baixo = edicao_video.lugar_da_foto(True)
     pe = cima + min(x2 - x1, baixo - cima) + edicao_video.FIO_DA_CAPA
     for nome in ("bege", "azul", "branco", "rosa", "amarelo"):
         cor = edicao_video.cor_da_faixa(_foto_jpg(), edicao_video.CORES_DO_PRODUTO[nome])
-        capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(_foto_jpg(), "Leve", no_video=True,
-                                                                   cor=cor))).convert("RGB")
+        capa = na_tela_menor(edicao_video.capa_com_chamada(_foto_jpg(), "Leve", no_video=True,
+                                                                   cor=cor)).convert("RGB")
         assert _pretos(capa, (0, 0, esquerda, 1280), passo=3) and _pretos(capa, (direita, 0, 720, 1280), passo=3), nome
         # Dos lados da foto e no começo do vão embaixo, a cor inteira.
         assert _cor_de(capa, (esquerda + 3, cima + 100), cor) and _cor_de(capa, (direita - 3, pe - 3), cor), nome
@@ -2453,7 +2413,7 @@ def test_faixa_nos_lados_diz_qual_capa_a_grade_mostrou():
         tela = Image.new("RGB", (1080, 2400), (240, 240, 240))
         esquerda, direita = edicao_video.LADOS_NA_GRADE
         cima, baixo = edicao_video.VISIVEL_NA_GRADE
-        capa = Image.open(io.BytesIO(capa_png)).convert("RGB").crop((esquerda, cima, direita, baixo))
+        capa = na_tela_menor(capa_png).convert("RGB").crop((esquerda, cima, direita, baixo))
         tela.paste(capa.resize((caixa[2] - caixa[0], caixa[3] - caixa[1])), caixa[:2])
         return tela
 
@@ -2490,7 +2450,6 @@ def test_abertura_de_verdade_tem_a_capa_da_grade_so_no_1o_quadro(tmp_path, monke
     # app usa como capa da grade, tem a faixa de uma beirada à outra do vídeo; do 2º em diante, a do
     # vídeo aberto (preto onde a outra é laranja). Com a passagem, que vale nos vídeos (P178 1), o
     # teste seguinte.
-    from PIL import Image
     if not shutil.which("ffmpeg"):
         return
     monkeypatch.setattr(edicao_video, "PASSAGEM_NOS_VIDEOS", False)
@@ -2505,7 +2464,7 @@ def test_abertura_de_verdade_tem_a_capa_da_grade_so_no_1o_quadro(tmp_path, monke
         saida = tmp_path / f"q{numero}.png"
         subprocess.run(["ffmpeg", "-v", "error", "-i", str(destino), "-vf", f"select=eq(n\\,{numero})",
                         "-frames:v", "1", str(saida)], check=True)
-        with Image.open(saida) as imagem:
+        with na_tela_menor(saida) as imagem:
             return imagem.convert("RGB")
 
     ponto = (edicao_video.VISIVEL_NO_APP[0] // 2, (edicao_video.PE_DA_FOTO_NA_GRADE + edicao_video.TELA[1]) // 2)
@@ -2519,7 +2478,6 @@ def test_abertura_de_verdade_com_a_passagem_suave_entre_as_capas(tmp_path):
     # Escolha do Rafael (07/11, P175 1): o 1º quadro continua a capa da grade, inteira, e ela se desfaz
     # na do vídeo aberto em PASSAGEM_DA_CAPA segundos, sem o pulo de um quadro para o outro. Ele viu o
     # exemplo e a passagem vale também nos vídeos que vão ao ar (08/11, P178 1).
-    from PIL import Image
     if not shutil.which("ffmpeg"):
         return
     assert edicao_video.PASSAGEM_NOS_VIDEOS
@@ -2534,7 +2492,7 @@ def test_abertura_de_verdade_com_a_passagem_suave_entre_as_capas(tmp_path):
         saida = tmp_path / f"q{numero}.png"
         subprocess.run(["ffmpeg", "-v", "error", "-i", str(destino), "-vf", f"select=eq(n\\,{numero})",
                         "-frames:v", "1", str(saida)], check=True)
-        with Image.open(saida) as imagem:
+        with na_tela_menor(saida) as imagem:
             return imagem.convert("RGB")
 
     # No ponto em que a capa da grade tem a cor do fio e a do vídeo aberto tem o preto do fundo.
@@ -2548,9 +2506,6 @@ def test_abertura_de_verdade_com_a_passagem_suave_entre_as_capas(tmp_path):
 
 
 def test_frase_da_capa_vai_numa_linha_a_comprida_em_duas_e_sem_frase_nao_ha_capa():
-    import io
-
-    from PIL import Image
     esquerda, cima_das_letras, direita, pe_das_letras = edicao_video.lugar_das_letras_na_grade()
     largura, altura = direita - esquerda, pe_das_letras - cima_das_letras
     # A frase de uma palavra vai numa linha só, na letra do teto.
@@ -2585,10 +2540,10 @@ def test_frase_da_capa_vai_numa_linha_a_comprida_em_duas_e_sem_frase_nao_ha_capa
     # O exemplo do painel mostra também o pedaço que a grade do celular do Rafael mostra, com a
     # largura toda: a foto, a faixa e o fio vão até as bordas, sem preto nenhum (P168).
     capa_png = edicao_video.capa_com_chamada(_foto_jpg(), "Leve")
-    recorte = Image.open(io.BytesIO(edicao_video.recorte_da_grade(capa_png))).convert("RGB")
+    recorte = na_tela_menor(edicao_video.recorte_da_grade(capa_png)).convert("RGB")
     alto, baixo = edicao_video.GRADE_NO_CELULAR
     assert recorte.size == (720, baixo - alto) and recorte.width * 4 == recorte.height * 3
-    capa = Image.open(io.BytesIO(capa_png)).convert("RGB")
+    capa = na_tela_menor(capa_png).convert("RGB")
     assert recorte.tobytes() == capa.crop((0, alto, 720, baixo)).tobytes()
     fio = edicao_video.PE_DA_FOTO_NA_GRADE - alto
     for x in (0, recorte.width - 1):
@@ -2603,7 +2558,7 @@ def test_capa_com_chamada_so_vai_ao_ar_ligada_e_nunca_na_bebida_alcoolica(monkey
     capas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         capas.append(capa)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -2648,7 +2603,7 @@ def test_capa_com_a_frase_abre_o_video_no_robo_e_no_assistente(monkeypatch, tmp_
     aberturas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         aberturas.append(capa)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -2683,7 +2638,7 @@ def test_faixa_laranja_acha_a_faixa_da_capa_no_print_e_nao_acha_sem_ela():
     assert abs(medida[0] - (267 + cima * escala)) <= 2 and abs(medida[1] - (267 + baixo * escala)) <= 2
     assert abs(medida[2] - (61 + esquerda * escala)) <= 2 and abs(medida[3] - (61 + direita * escala)) <= 2
     # A foto sem a faixa (a capa de sempre) não tem faixa nenhuma.
-    assert edicao_video.faixa_laranja(Image.open(io.BytesIO(edicao_video.foto_em_tela_cheia(_foto_jpg())))) is None
+    assert edicao_video.faixa_laranja(na_tela_menor(edicao_video.foto_em_tela_cheia(_foto_jpg()))) is None
 def test_faixa_laranja_mede_a_faixa_inteira_com_letras_grossas_e_cortadas_nas_pontas():
     # No print do celular, as linhas do meio das letras têm mais branco (e a borda borrada delas)
     # que laranja, e a medida pegaria só o pedaço da faixa acima das letras; com a faixa maior que
@@ -2712,10 +2667,10 @@ def test_faixa_laranja_pequena_em_cima_de_uma_moldura_laranja_no_print_do_celula
     # mesma linha, esticaria as pontas dela: a medida acha a faixa inteira, no tamanho dela.
     from PIL import Image, ImageDraw
     quadro, meio = (61, 267, 1018, 1969), (540, 1118)
-    capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(_foto_jpg(), "Madeira maciça"))).convert("RGB")
+    capa = na_tela_menor(edicao_video.capa_com_chamada(_foto_jpg(), "Madeira maciça")).convert("RGB")
     # O fundo: uma foto com os lados da moldura laranja por dentro (P115), nas mesmas linhas da
     # faixa, separados dela por outras cores.
-    fundo = Image.open(io.BytesIO(edicao_video.foto_em_tela_cheia(_foto_jpg()))).convert("RGB")
+    fundo = na_tela_menor(edicao_video.foto_em_tela_cheia(_foto_jpg())).convert("RGB")
     x1, y1, x2, y2 = edicao_video.FOTO_DA_CAPA
     desenho = ImageDraw.Draw(fundo)
     desenho.rectangle((x1 + 40, y1 + 40, x1 + 53, y2 - 41), fill=edicao_video.LARANJA_DA_SHOPEE)
@@ -2744,7 +2699,7 @@ def test_capa_com_chamada_vai_em_todos_os_videos(monkeypatch, tmp_path):
     capas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         capas.append(capa is not None)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -3042,7 +2997,6 @@ def test_sem_a_miniatura_o_canto_mostra_o_proprio_video(tmp_path):
                     str(video)], check=True)
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0x3060a0:size=200x200",
                     "-frames:v", "1", str(foto)], check=True)
-    from PIL import Image
     # Escolha do Rafael (29/10, P97): a miniatura menor fica no mesmo canto de cima à direita;
     # a ponta de baixo à esquerda da de sempre volta a mostrar o próprio vídeo.
     (cx, cy), lado = edicao_video.CANTO_DA_MINIATURA, edicao_video.LARGURA_DA_MINIATURA
@@ -3054,7 +3008,7 @@ def test_sem_a_miniatura_o_canto_mostra_o_proprio_video(tmp_path):
         quadro = tmp_path / f"quadro_{miniatura}.ppm"
         subprocess.run(["ffmpeg", "-v", "error", "-ss", "3", "-i", str(destino), "-frames:v", "1", str(quadro)],
                        check=True)
-        with Image.open(quadro) as imagem:
+        with na_tela_menor(quadro) as imagem:
             for ponto, azul in zip((edicao_video.CENTRO_DA_MINIATURA, dentro_do_canto, ponta_de_baixo), azuis):
                 r, g, b = imagem.convert("RGB").getpixel(ponto)
                 assert (b > r + 60) == azul, (miniatura, ponto)
@@ -3064,9 +3018,6 @@ def test_miniatura_vai_com_a_moldura_e_a_foto_do_comeco_como_antes(monkeypatch, 
     # Pedido do Rafael (vídeo das 15:35 de 01/11, P115): a moldura laranja com os cantos
     # arredondados em volta da miniatura, dentro do lugar de sempre dela. A foto do começo volta a
     # ser como antes, sem a moldura (vídeo das 22:01 de 01/11, P119).
-    import io
-
-    from PIL import Image
     pedidos, molduras = [], []
 
     def com_foto_e_miniatura(video, foto, destino, segundos, largura, centro, *args, outras=(), **opcoes):
@@ -3081,7 +3032,7 @@ def test_miniatura_vai_com_a_moldura_e_a_foto_do_comeco_como_antes(monkeypatch, 
     assert molduras[-1] == edicao_video.moldura_do_cartao() and molduras[-1][:8] == b"\x89PNG\r\n\x1a\n"
     assert (largura, centro) == (edicao_video.LARGURA_DA_MINIATURA, edicao_video.CENTRO_DA_MINIATURA)
     for miniatura in [foto] + outras:
-        imagem = Image.open(io.BytesIO(miniatura))
+        imagem = na_tela_menor(miniatura)
         assert imagem.mode == "RGBA" and imagem.size == (largura, largura)
         # Os cantos transparentes, a moldura laranja na borda e a foto no meio.
         assert imagem.getpixel((0, 0))[3] == 0 and imagem.getpixel((largura - 1, largura - 1))[3] == 0
@@ -3093,7 +3044,7 @@ def test_miniatura_vai_com_a_moldura_e_a_foto_do_comeco_como_antes(monkeypatch, 
     # A miniatura menor (P97) leva a moldura do tamanho dela; sem a miniatura (P81), a foto vai
     # como veio; a foto que não abre também (o ffmpeg diz o motivo).
     assert edicao_video.editar("v.mp4", _foto_jpg(), destino, miniatura=120) == ""
-    assert Image.open(io.BytesIO(pedidos[-1][0])).size == (120, 120)
+    assert na_tela_menor(pedidos[-1][0]).size == (120, 120)
     assert edicao_video.editar("v.mp4", _foto_jpg(), destino, miniatura=False) == ""
     assert pedidos[-1][0] == _foto_jpg()
     assert edicao_video.editar("v.mp4", b"nao abre", destino) == ""
@@ -3127,11 +3078,11 @@ def test_a_miniatura_troca_entre_todas_as_fotos_uma_volta_so(monkeypatch, tmp_pa
     # A moldura do cartão do produto (P128) entra por último: as outras entradas não mudam de número.
     assert len(entradas) == 8 and entradas[3] == edicao_video.SETA and entradas[7].endswith("moldura.png")
     assert entradas[5].endswith("outra_0.jpg") and entradas[6].endswith("outra_1.jpg")
-    lado = edicao_video.LARGURA_DA_MINIATURA
+    lado = videos.px(edicao_video.LARGURA_DA_MINIATURA)
     quadrado = (f"scale={lado}:{lado}:force_original_aspect_ratio=decrease,format=rgba,"
                 f"pad={lado}:{lado}:(ow-iw)/2:(oh-ih)/2:color=black@0")
     assert all(f"[{entrada}:v]{quadrado},{videos.POR_CIMA}[mini{n}]" in filtro for n, entrada in enumerate((2, 5, 6)))
-    mx, my = edicao_video.CENTRO_DA_MINIATURA
+    mx, my = (videos.px(medida) for medida in edicao_video.CENTRO_DA_MINIATURA)
     lugar = f"overlay=x={mx}-w/2:y={my}-h/2:shortest=1"
     assert f"[corpo][mini0]{lugar}:enable='lt(t,3.000)'[mini0_no_corpo]" in filtro
     assert f"[mini0_no_corpo][mini1]{lugar}:enable='gte(t,3.000)*lt(t,6.000)'[mini1_no_corpo]" in filtro
@@ -3153,13 +3104,13 @@ def test_a_miniatura_troca_entre_todas_as_fotos_uma_volta_so(monkeypatch, tmp_pa
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda caminho: 0.0)
     assert edicao_video.editar("video.mp4", b"foto", destino, outras_fotos=[b"bola"]) == ""
     ffmpeg = comandos[-1]
-    assert f"[2:v]scale={lado}:-2,{videos.POR_CIMA}[mini]" in ffmpeg[ffmpeg.index("-filter_complex") + 1] and ffmpeg.count("-i") == 6
+    assert f"[2:v]scale={lado}:-2,{videos.POR_CIMA},{videos.REPETIR}[mini]" in ffmpeg[ffmpeg.index("-filter_complex") + 1] and ffmpeg.count("-i") == 6
     # No que vai ao ar, o registro diz; sem a nossa miniatura, não.
     _versoes_de_mentira(monkeypatch)
     pedidas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         pedidas.append(list(outras_fotos))
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -3191,13 +3142,12 @@ def test_a_miniatura_de_verdade_mostra_cada_foto_uma_vez_pelo_mesmo_tempo(tmp_pa
     destino = tmp_path / "editado.mp4"
     assert edicao_video.editar(str(video), fotos["azul"].read_bytes(), str(destino),
                                outras_fotos=[fotos["vermelha"].read_bytes(), fotos["verde"].read_bytes()]) == ""
-    from PIL import Image
 
     def cor(segundo, ponto=edicao_video.CENTRO_DA_MINIATURA):
         quadro = tmp_path / f"quadro_{segundo}.ppm"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(segundo), "-i", str(destino), "-frames:v", "1",
                         str(quadro)], check=True)
-        with Image.open(quadro) as imagem:
+        with na_tela_menor(quadro) as imagem:
             r, g, b = imagem.convert("RGB").getpixel(ponto)
         if min(r, g, b) > 150:
             return "fundo"
@@ -3218,7 +3168,7 @@ def test_sem_a_nossa_miniatura_quando_o_criador_ja_pos_coisa_no_canto(monkeypatc
     miniaturas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         miniaturas.append(miniatura)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -3236,8 +3186,7 @@ def test_sem_a_nossa_miniatura_quando_o_criador_ja_pos_coisa_no_canto(monkeypatc
                                                                                   "Cortina")[1]
         assert miniaturas == [edicao_video.LARGURA_DA_MINIATURA]
     # Sem o Editor 2, o Editor 1 também vai sem ela.
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo",
-                        lambda video, trechos, destino, letreiros=(), espera=300: "o ffmpeg falhou")
+    _o_editor_2_nao_sai(monkeypatch)
     _textos_da_tela(monkeypatch, ocupado)
     miniaturas.clear()
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Cortina")[1] == (
@@ -3289,7 +3238,7 @@ def test_canto_so_com_o_que_foi_filmado_nao_tira_a_miniatura(monkeypatch, tmp_pa
     miniaturas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         miniaturas.append(miniatura)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -3334,7 +3283,7 @@ def test_a_miniatura_sai_quando_a_legenda_do_criador_passa_por_ela(monkeypatch, 
     miniaturas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         miniaturas.append(miniatura)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -3403,7 +3352,7 @@ def test_a_miniatura_diminui_para_caber_acima_do_que_o_criador_pos(monkeypatch, 
     miniaturas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         miniaturas.append(miniatura)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -3521,14 +3470,14 @@ def test_o_registro_diz_por_que_a_miniatura_ficou_menor_ou_de_fora(monkeypatch, 
 # --- As legendas da fala (escolha do Rafael, 01/11, P118) ---
 
 def _medidas(imagem):
-    """(largura, altura) do PNG pelo cabeçalho."""
-    return int.from_bytes(imagem[16:20], "big"), int.from_bytes(imagem[20:24], "big")
+    """(largura, altura) do PNG de um letreiro, nas medidas da tela de 720x1280."""
+    return edicao_video._medidas_do_png(imagem)
 
 
 def test_a_seta_tem_o_tamanho_que_a_legenda_usa():
     from PIL import Image
     with Image.open(edicao_video.SETA) as seta:
-        assert seta.size == edicao_video.TAMANHO_DA_SETA
+        assert seta.size == tuple(videos.px(lado) for lado in edicao_video.TAMANHO_DA_SETA)
 
 
 def test_legenda_da_fala_fica_logo_acima_do_cartao_a_direita_da_mao():
@@ -3638,10 +3587,7 @@ def test_a_legenda_vai_embaixo_em_caixa_alta_na_letra_grossa_estreitada_com_a_so
     # Escolha do Rafael (12/11, P214 1): a legenda da fala embaixo, ao lado das setinhas, com a letra da que
     # ficou em teste no meio da tela: em CAIXA ALTA, grossa e estreitada, branca com o contorno preto e a
     # sombra ("mais pra frente"), de 34 a 28 px, em até 2 linhas, sempre na mesma altura.
-    import io
-
     import numpy
-    from PIL import Image
     assert edicao_video.LETRA_DA_LEGENDA == (34, 28) and edicao_video.LINHAS_DA_LEGENDA == 2
     # Em CAIXA ALTA: a fala como foi dita dá a mesma legenda que ela em maiúsculas.
     imagem = edicao_video.legenda_da_fala("Olha que lindo")
@@ -3651,7 +3597,7 @@ def test_a_legenda_vai_embaixo_em_caixa_alta_na_letra_grossa_estreitada_com_a_so
     normal = edicao_video._medida_da_linha("OLHA QUE LINDO", edicao_video._fonte_da_legenda(34))[1]
     assert _medidas(imagem)[0] == round(normal * edicao_video.ESTREITA_DA_LEGENDA) < normal
     # Branca com o contorno preto e a sombra (preto semitransparente à direita e embaixo das letras).
-    pixels = numpy.asarray(Image.open(io.BytesIO(imagem)).convert("RGBA")).reshape(-1, 4).astype(int)
+    pixels = numpy.asarray(na_tela_menor(imagem).convert("RGBA")).reshape(-1, 4).astype(int)
     cor, alfa = pixels[:, :3], pixels[:, 3]
     brancos = int(((alfa > 240) & (cor.min(axis=1) > 230)).sum())
     pretos = int(((alfa > 240) & (cor.max(axis=1) < 30)).sum())
@@ -4347,14 +4293,11 @@ def test_produto_de_varias_cores_vai_na_cor_que_mais_aparece_nele():
 
 
 def test_capa_com_a_cor_do_produto_nas_faixas_com_a_letra_que_contrasta():
-    import io
-
-    from PIL import Image
     _x1, cima, _x2, baixo = edicao_video.lugar_da_foto()
     for nome, letra_branca in (("azul", True), ("amarelo", False), ("branco", False)):
         cor = edicao_video.CORES_DO_PRODUTO[nome]
-        capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(_foto_jpg(), "Organize sua cozinha",
-                                                                   cor=cor))).convert("RGB")
+        capa = na_tela_menor(edicao_video.capa_com_chamada(_foto_jpg(), "Organize sua cozinha",
+                                                                   cor=cor)).convert("RGB")
         for ponto in [(360, 0), (0, 0), (719, cima - 1), (0, baixo), (719, baixo + 5)]:
             assert _cor_de(capa, ponto, cor), (nome, ponto)
         # Na grade, o fio de baixo vai do pé da foto até o fim do quadro na mesma cor, também nas claras
@@ -4367,19 +4310,16 @@ def test_capa_com_a_cor_do_produto_nas_faixas_com_a_letra_que_contrasta():
         pretos = sum(1 for p in pontos if max(p) < 50)
         assert (brancos > 50 and pretos == 0) if letra_branca else (pretos > 50 and brancos == 0), nome
 def test_caixa_do_nome_e_moldura_da_miniatura_na_cor_do_produto():
-    import io
-
-    from PIL import Image
     azul, amarelo = edicao_video.CORES_DO_PRODUTO["azul"], edicao_video.CORES_DO_PRODUTO["amarelo"]
     assert edicao_video.caixa_dos_textos() == edicao_video.FUNDO_DOS_TEXTOS
     assert edicao_video.caixa_dos_textos(azul) == azul + (edicao_video.ALFA_DA_CAIXA_DA_COR,)
     import numpy
-    caixa = Image.open(io.BytesIO(edicao_video.letreiro("Copo Térmico", edicao_video.caixa_dos_textos(amarelo))))
+    caixa = na_tela_menor(edicao_video.letreiro("Copo Térmico", edicao_video.caixa_dos_textos(amarelo)))
     pontos = numpy.asarray(caixa.convert("RGBA")).reshape(-1, 4)
     pontos = pontos[pontos[:, 3] > 200, :3]
     assert (pontos.max(axis=1) < 50).any() and not (pontos.min(axis=1) > 220).any()
     largura = edicao_video.LARGURA_DA_MINIATURA
-    miniatura = Image.open(io.BytesIO(edicao_video.miniatura_com_moldura(_foto_jpg(), cor=azul))).convert("RGB")
+    miniatura = na_tela_menor(edicao_video.miniatura_com_moldura(_foto_jpg(), cor=azul)).convert("RGB")
     assert _cor_de(miniatura, (largura // 2, 2), azul)
     assert _cor_de(miniatura, (largura // 2, largura // 2), (200, 120, 40))
 
@@ -4423,8 +4363,6 @@ def test_video_que_vai_ao_ar_leva_a_cor_do_produto_e_o_registro_conta(monkeypatc
 def test_faixa_da_capa_na_cor_do_produto_e_achada_no_print():
     # O post confere a faixa da capa na cor que o rascunho guardou (marcar_o_post): azul com a letra
     # branca, amarelo com a preta e o grafite do preto, no fundo preto da capa.
-    import io
-
     from PIL import Image
     caixa = (100, 300, 454, 772)
 
@@ -4432,14 +4370,14 @@ def test_faixa_da_capa_na_cor_do_produto_e_achada_no_print():
         tela = Image.new("RGB", (1080, 2400), (240, 240, 240))
         esquerda, direita = edicao_video.LADOS_NA_GRADE
         cima, baixo = edicao_video.VISIVEL_NA_GRADE
-        capa = Image.open(io.BytesIO(capa_png)).convert("RGB").crop((esquerda, cima, direita, baixo))
+        capa = na_tela_menor(capa_png).convert("RGB").crop((esquerda, cima, direita, baixo))
         tela.paste(capa.resize((caixa[2] - caixa[0], caixa[3] - caixa[1])), caixa[:2])
         return tela
 
     for nome in ("azul", "amarelo", "preto", "branco"):
         cor = edicao_video.CORES_DO_PRODUTO[nome]
         png = edicao_video.capa_com_chamada(_foto_jpg(), "Organize sua cozinha", cor=cor)
-        capa = Image.open(io.BytesIO(png)).convert("RGB")
+        capa = na_tela_menor(png).convert("RGB")
         assert edicao_video.faixa_laranja(capa, cor=cor) == (0, edicao_video.PE_DA_FAIXA_DE_CIMA, 0,
                                                              edicao_video.TELA[0]), nome
         # Pelo laranja de sempre, ela não é achada.
@@ -4481,9 +4419,6 @@ def test_faixa_que_some_no_fundo_da_foto_vai_na_2a_cor_do_produto():
     # o post confere a faixa nela. Sem a 2ª cor, ou com ela sumindo também, vai um tom mais escuro da
     # cor (no branco, um cinza-claro) e, no fundo escuro, um mais claro (P174 3). Na foto que não é da
     # cor da faixa, ela continua na do produto.
-    import io
-
-    from PIL import Image
     branco, azul = edicao_video.CORES_DO_PRODUTO["branco"], edicao_video.CORES_DO_PRODUTO["azul"]
     preto, laranja = edicao_video.CORES_DO_PRODUTO["preto"], edicao_video.LARANJA_DA_SHOPEE
     escuro = (60, 50, 40)
@@ -4521,8 +4456,8 @@ def test_faixa_que_some_no_fundo_da_foto_vai_na_2a_cor_do_produto():
 
     frase = "Creme para cachos"
     _x1, cima, _x2, baixo = edicao_video.lugar_da_foto()
-    capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(fundo_branco, frase, cor=branco,
-                                                               segunda=azul))).convert("RGB")
+    capa = na_tela_menor(edicao_video.capa_com_chamada(fundo_branco, frase, cor=branco,
+                                                               segunda=azul)).convert("RGB")
     for ponto in [(360, 0), (0, cima - 1), (719, cima - 1), (0, baixo), (719, baixo + 5), (3, 1279)]:
         assert _cor_de(capa, ponto, azul), ponto
     pontos = [capa.getpixel((x, y)) for x in range(0, 720, 2) for y in range(0, cima, 2)]
@@ -4532,8 +4467,8 @@ def test_faixa_que_some_no_fundo_da_foto_vai_na_2a_cor_do_produto():
                                                                                                 azul)))
     assert edicao_video.faixa_laranja(capa, cor=cor_guardada) == (0, cima, 0, edicao_video.TELA[0])
     # A do vídeo aberto vai na mesma cor: a faixa de cima e o fio logo abaixo da foto.
-    no_video = Image.open(io.BytesIO(edicao_video.capa_com_chamada(fundo_branco, frase, no_video=True, cor=branco,
-                                                                   segunda=azul))).convert("RGB")
+    no_video = na_tela_menor(edicao_video.capa_com_chamada(fundo_branco, frase, no_video=True, cor=branco,
+                                                                   segunda=azul)).convert("RGB")
     esquerda, direita = edicao_video.VISIVEL_NO_APP
     assert _cor_de(no_video, (esquerda + 2, 3), azul) and _cor_de(no_video, (direita - 2, cima - 3), azul)
     # O fio logo abaixo da foto (quadrada) fica dentro do vão em volta dela, na mesma cor, que escurece até o pé da
@@ -4545,20 +4480,20 @@ def test_faixa_que_some_no_fundo_da_foto_vai_na_2a_cor_do_produto():
     assert _cor_de(no_video, (360, 1279), tuple(round(canal * edicao_video.ESCURO_NO_PE) for canal in azul))
     # Sem a 2ª cor, o cinza-claro (o tom mais escuro do branco), com a letra preta, e o post o confere
     # pelo #rrggbb que o rascunho guarda; no fundo laranja, um laranja mais claro, nas duas.
-    capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(fundo_branco, frase, cor=branco))).convert("RGB")
+    capa = na_tela_menor(edicao_video.capa_com_chamada(fundo_branco, frase, cor=branco)).convert("RGB")
     assert _cor_de(capa, (360, 0), cinza_claro) and _cor_de(capa, (3, 1279), cinza_claro)
     pontos = [capa.getpixel((x, y)) for x in range(0, 720, 2) for y in range(0, cima, 2)]
     assert sum(1 for p in pontos if max(p) < 50) > 50 and not any(min(p) > 250 for p in pontos)
     assert edicao_video.faixa_laranja(capa, cor=edicao_video.cor_guardada(edicao_video.nome_da_cor(cinza_claro))) == (
         0, cima, 0, edicao_video.TELA[0])
-    capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(fundo_laranja, "Bolsa espaçosa"))).convert("RGB")
+    capa = na_tela_menor(edicao_video.capa_com_chamada(fundo_laranja, "Bolsa espaçosa")).convert("RGB")
     assert all(_cor_de(capa, ponto, laranja_claro) for ponto in [(360, 0), (3, 1279), (719, baixo)])
-    no_video = Image.open(io.BytesIO(edicao_video.capa_com_chamada(fundo_laranja, "Bolsa espaçosa",
-                                                                   no_video=True))).convert("RGB")
+    no_video = na_tela_menor(edicao_video.capa_com_chamada(fundo_laranja, "Bolsa espaçosa",
+                                                                   no_video=True)).convert("RGB")
     assert _cor_de(no_video, (esquerda + 2, 3), laranja_claro)
     # Na foto que não é da cor da faixa, a faixa branca continua.
-    capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(fundo_laranja, frase, cor=branco,
-                                                               segunda=azul))).convert("RGB")
+    capa = na_tela_menor(edicao_video.capa_com_chamada(fundo_laranja, frase, cor=branco,
+                                                               segunda=azul)).convert("RGB")
     assert _cor_de(capa, (3, 1279), branco) and _cor_de(capa, (360, 0), branco)
 
 
@@ -4624,9 +4559,6 @@ def test_frase_acaba_antes_da_sacolinha_e_dos_icones_do_app():
     # duas capas, e a faixa continua de um lado ao outro. Escolha do Rafael (10/11, P198 1): no print
     # das 14:47, a frase ficava 86 px à esquerda do meio no vídeo aberto; o retângulo dela fica no meio
     # do que o vídeo aberto mostra (o meio da grade também), ainda antes da sacolinha e dos ícones.
-    import io
-
-    from PIL import Image
     esquerda, direita = edicao_video.VISIVEL_NO_APP
     x1, _cima, x2, _baixo = edicao_video.lugar_das_letras_na_grade()
     fim = min(edicao_video.SACOLINHA_DA_GRADE[0], edicao_video.ICONES_NO_VIDEO_ABERTO) - edicao_video.MARGEM_DA_FAIXA
@@ -4635,8 +4567,8 @@ def test_frase_acaba_antes_da_sacolinha_e_dos_icones_do_app():
     pe = edicao_video.PE_DA_FAIXA_DE_CIMA
     for frase in ("Almofada respirável", "Almofada ortopédica respirável"):
         for no_video in (True, False):
-            capa = Image.open(io.BytesIO(edicao_video.capa_com_chamada(_foto_jpg(), frase,
-                                                                       no_video=no_video))).convert("RGB")
+            capa = na_tela_menor(edicao_video.capa_com_chamada(_foto_jpg(), frase,
+                                                                       no_video=no_video)).convert("RGB")
             letras = [x for x in range(0, 720) for y in range(0, pe, 2) if min(capa.getpixel((x, y))) > 200]
             assert letras and max(letras) <= fim and min(letras) >= x1 - 1, (frase, no_video)
             assert abs((min(letras) + max(letras)) / 2 - (x1 + x2 - 1) / 2) <= 3, (frase, no_video)
@@ -4707,7 +4639,7 @@ def test_miniatura_a_esquerda_leva_os_textos_do_alto_para_a_direita_e_a_ia_olha_
     letreiros, _textos = edicao_video._letreiros([("Bolsa de Palha", edicao_video.FUNDO_DOS_TEXTOS)], "alto", 10.0,
                                                  edicao_video.MINIATURA_A_ESQUERDA)
     imagem, _inicio, _fim, x, topo = letreiros[0]
-    largura_do_texto = int.from_bytes(imagem[16:20], "big")
+    largura_do_texto = _medidas(imagem)[0]
     margem, topo_do_alto = edicao_video.LUGARES_DOS_TEXTOS["alto"][:2]
     assert x + largura_do_texto == edicao_video.TELA[0] - margem and topo == topo_do_alto
     centro_x, _ = edicao_video.centro_da_miniatura(edicao_video.LARGURA_DA_MINIATURA, edicao_video.MINIATURA_A_ESQUERDA)
@@ -5146,13 +5078,12 @@ def test_por_que_uma_opcao_da_frase_do_comeco_nao_serve():
 def test_a_frase_longa_do_comeco_vai_em_tres_linhas_sem_passar_do_pe_da_miniatura():
     # Amostras de 23/12: em 36 letras, a IA só conseguia as frases que descrevem o produto; as que se falam de verdade
     # têm de 38 a 46. A curta e a vantagem ficam como estavam, em até 2 linhas.
-    from PIL import Image
     longa, curta = "Achei na Shopee a árvore que cabe na mesinha", "O fim do calor nas pernas"
     assert len(curta) <= edicao_video.MAXIMO_EM_DUAS_LINHAS < len(longa) <= edicao_video.MAXIMO_DO_GANCHO
     margem, medidas = edicao_video.MARGEM_DO_VIDRO, {}
     for frase in (longa, curta):
         imagem, x, y = edicao_video._letreiro_no_lugar(frase, edicao_video.VIDRO, "alto")
-        largura, altura = Image.open(io.BytesIO(imagem)).size
+        largura, altura = na_tela_menor(imagem).size
         medidas[frase] = (x + largura - margem, y + altura - margem)
     assert medidas[curta][1] < medidas[longa][1] <= 330 and medidas[longa][0] <= 470
     assert edicao_video._letreiro_no_lugar(curta, edicao_video.VIDRO, "alto")[0] == edicao_video.manchete_no_vidro(curta, 340)
@@ -5282,7 +5213,6 @@ def test_as_manchetes_vao_no_vidro_com_a_vantagem_no_meio():
     # Escolha do Rafael (21/12/2026, P439, P441 e P442 1): a frase do começo e a vantagem, no meio do vídeo, vão no
     # vidro escuro, com as palavras distribuídas como na caixa de antes (duas linhas parecidas, do mesmo tamanho); a
     # chamada continua na caixa vermelha. Os rascunhos de antes, no Editar ✏️, ficam como saíram.
-    from PIL import Image
     textos = {"gancho": "O fim do calor nas pernas", "nome": "Bermuda", "vantagem": "Tecido de seda gelada que refresca",
               "chamada": "Toque no produto e garanta o seu", "manchetes": "vidro"}
     assert edicao_video.manchetes_no_vidro(textos) and "manchetes" in edicao_video.TEXTOS_GUARDADOS
@@ -5309,7 +5239,7 @@ def test_as_manchetes_vao_no_vidro_com_a_vantagem_no_meio():
                                                               edicao_video.FUNDO_DOS_TEXTOS, "alto")
     margem = edicao_video.MARGEM_DO_VIDRO
     assert (x + margem, y + margem) == (x_antes, y_antes)
-    vidro = Image.open(io.BytesIO(imagem)).convert("RGBA")
+    vidro = na_tela_menor(imagem).convert("RGBA")
     largura, altura = vidro.size
     meio_da_caixa = vidro.getpixel((margem + 6, altura // 2))
     assert 100 <= meio_da_caixa[3] <= 200 and max(meio_da_caixa[:3]) < 40
@@ -5332,10 +5262,9 @@ def test_o_editor_2_poe_a_frase_e_a_vantagem_no_vidro_e_a_chamada_na_caixa_verme
     # chamada, vermelha; sem ele, as caixas de antes.
     from PIL import Image
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, timeout=30: 12.0)
-    monkeypatch.setattr(edicao_video, "editar", lambda *a, **k: "")
     fundos = []
 
-    def com_cortes_e_ritmo(video, trechos, destino, letreiros=(), espera=300):
+    def editar(*partes, letreiros=(), **campos):
         for imagem, *_ in letreiros:
             quadros = Image.open(io.BytesIO(imagem))
             quadros.seek(getattr(quadros, "n_frames", 1) // 2)
@@ -5343,7 +5272,7 @@ def test_o_editor_2_poe_a_frase_e_a_vantagem_no_vidro_e_a_chamada_na_caixa_verme
             # Um ponto da caixa antes das letras, que ficam no meio dela.
             fundos.append(caixa.getpixel((int(caixa.width * 0.1), caixa.height // 2)))
         return ""
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo", com_cortes_e_ritmo)
+    monkeypatch.setattr(edicao_video, "editar", editar)
     for vidro in (True, False):
         fundos.clear()
         motivo, resumo = edicao_video.editar_2("v.mp4", b"foto", str(tmp_path / "r.mp4"), "O fim do calor nas pernas",
@@ -5499,10 +5428,10 @@ def test_caixa_das_setinhas_e_o_que_se_ve_delas_no_arquivo():
     # em todos os quadros da cascata, com o contorno e a sombra.
     from PIL import Image, ImageSequence
     caixa = None
+    largura, altura = edicao_video.TAMANHO_DA_SETA
     with Image.open(edicao_video.SETA) as seta:
-        largura, altura = seta.size
         for quadro in ImageSequence.Iterator(seta):
-            dela = quadro.convert("RGBA").getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()
+            dela = na_tela_menor(quadro.convert("RGBA")).getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()
             if dela:
                 caixa = dela if caixa is None else (min(caixa[0], dela[0]), min(caixa[1], dela[1]),
                                                      max(caixa[2], dela[2]), max(caixa[3], dela[3]))
@@ -5557,7 +5486,7 @@ def test_setinhas_e_moldura_somem_so_enquanto_o_que_o_criador_pos_passa_por_elas
                                              espera_da_moldura=1.5, sem_seta=[(1.7, 9.3)],
                                              sem_moldura=[(3.7, 6.3), (8.0, 9.0)])
     filtro = ffmpeg[ffmpeg.index("-filter_complex") + 1]
-    assert ("[comfoto][seta]overlay=x=142-w/2:y=796-h/2:shortest=1:enable='not(between(t,1.700,9.300))',"
+    assert ("[comfoto][seta]overlay=x=213-w/2:y=1194-h/2:shortest=1:enable='not(between(t,1.700,9.300))',"
             "format=yuv420p[editado]") in filtro
     assert ("[semmoldura][moldura]overlay=0:0:shortest=1:enable='gte(t,1.500)*not(between(t,3.700,6.300)"
             "+between(t,8.000,9.000))'[comfoto]") in filtro
@@ -5568,7 +5497,6 @@ def test_setinhas_somem_de_verdade_so_no_trecho_do_criador(tmp_path):
     # dela e volta depois; o tempo conta do fim da abertura, e a mão só entra com o cartão do app (P239 1).
     if not shutil.which("ffmpeg"):
         return
-    from PIL import Image
     video, foto = tmp_path / "v.mp4", tmp_path / "foto.jpg"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0xf0e0c0:size=360x640:rate=30:duration=6",
                     str(video)], check=True)
@@ -5582,7 +5510,7 @@ def test_setinhas_somem_de_verdade_so_no_trecho_do_criador(tmp_path):
         quadro = tmp_path / "quadro.png"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(edicao_video.SEGUNDOS_DA_FOTO + segundo), "-i",
                         str(destino), "-frames:v", "1", str(quadro)], check=True)
-        with Image.open(quadro) as imagem:
+        with na_tela_menor(quadro) as imagem:
             tela = imagem.convert("RGB")
         x1, y1, x2, y2 = edicao_video.CAIXA_DAS_SETINHAS
         return sum(1 for x in range(x1, x2, 3) for y in range(y1, y2, 3)
@@ -5618,7 +5546,7 @@ def test_o_que_vai_ao_ar_tira_as_setinhas_sob_o_criador_e_o_registro_conta(monke
     assert pedidos[-1] == ([], []) and len(rp.sequencia("shopee_video", edicao_video.PROCESSO_SOB_O_CRIADOR,
                                                         "2000-01-01 00:00:00")) == 1
     # Com o Editor 2 que não sai, o Editor 1 de reserva também tira a moldura sob a legenda do criador.
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo", lambda *a, **k: "o ffmpeg falhou")
+    _o_editor_2_nao_sai(monkeypatch)
     _textos_da_tela(monkeypatch, dict(base, por_cima=[LEGENDA_SOBRE_A_MOLDURA]))
     assert edicao_video.editar_para_postar("v.mp4", _foto_jpg(), destino, "Creme")[1].startswith(
         edicao_video.SO_COM_O_EDITOR_1)
@@ -5945,6 +5873,9 @@ def test_quadros_do_momento_de_verdade_com_o_retangulo(tmp_path):
     png = edicao_video.videos.quadro_na_tela(str(video), 1.0)
     with Image.open(io.BytesIO(png)) as quadro:
         assert quadro.size == edicao_video.TELA
+    # O que é desenhado por cima dele sai no tamanho do arquivo.
+    with Image.open(io.BytesIO(edicao_video.videos.quadro_na_tela(str(video), 1.0, do_arquivo=True))) as quadro:
+        assert quadro.size == videos.TELA_DO_ARQUIVO
     caixa = edicao_video.caixa_do_alto()
     with Image.open(io.BytesIO(edicao_video._quadros_do_momento(str(video), 0.0, 3.0, caixa))) as folha:
         folha = folha.convert("RGB")

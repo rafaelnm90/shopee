@@ -180,11 +180,12 @@ def sem_reconhecimento_de_voz(monkeypatch):
             raise RuntimeError("os testes não baixam o modelo de voz")
 
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=SemModelo))
-    # A fala que um teste ouviu não passa ao seguinte (videos.palavras_faladas guarda a de cada arquivo).
+    # A fala que um teste ouviu e as medidas do som não passam ao seguinte (o videos.py guarda as de cada arquivo).
     from collections import OrderedDict
 
     import videos
     monkeypatch.setattr(videos, "_falas_ouvidas", OrderedDict())
+    monkeypatch.setattr(videos, "_medidas", OrderedDict())
 
 
 @pytest.fixture(autouse=True)
@@ -392,6 +393,20 @@ def Msg():
 @pytest.fixture
 def Est():
     return Estado
+
+
+def na_tela_menor(imagem):
+    """
+    A imagem da edição (os bytes, o caminho ou a do PIL) no PIL, na tela de 720x1280 em que os lugares são pensados: o
+    arquivo sai em 1080x1920 (videos.ESCALA).
+    """
+    import io
+
+    from PIL import Image
+
+    import videos
+    aberta = imagem if isinstance(imagem, Image.Image) else Image.open(io.BytesIO(imagem) if isinstance(imagem, bytes) else imagem)
+    return aberta.resize(tuple(round(lado / videos.ESCALA) for lado in aberta.size), Image.BOX)
 
 
 def rodar(coro):

@@ -613,7 +613,7 @@ def test_a_borda_preta_fina_sai_e_a_faixa_larga_fica(tmp_path, lados, recorte):
     achado = videos.recorte_da_tela(caminho)
     assert achado == recorte
     quadro = next(iter(desenho.quadros_do_video({"video": caminho, "recorte": achado}, 0, 1)))
-    assert quadro.shape == (1280, 720, 3)
+    assert quadro.shape == (1920, 1080, 3)
     assert (quadro[600, :4].mean() > 100 and quadro[600, -4:].mean() > 100) == bool(recorte)
 
 
@@ -647,7 +647,7 @@ def test_o_video_desenhado_anda_do_comeco_ao_fim_e_tem_a_mesma_duracao(video, tm
     porque, plano = ee.corpo(video, estilo, "Luminária", textos, destino,
                              musica=os.path.join(edicao_video.PASTA_DA_MIDIA, "musica_calma.m4a"), cor=(200, 30, 40))
     assert porque == "" and plano["estilo"] == estilo
-    assert videos.medidas_na_tela(destino) == (720, 1280) and abs(videos.duracao(destino) - videos.duracao(video)) < 0.1
+    assert videos.medidas_na_tela(destino) == (1080, 1920) and abs(videos.duracao(destino) - videos.duracao(video)) < 0.1
     vistos = brilhos(destino)
     assert abs(len(vistos) - 180) <= 2
     parados = sum(1 for a, b in zip(vistos[::10], vistos[10::10]) if b <= a)

@@ -8415,6 +8415,8 @@ def test_o_ajudante_liga_numa_unidade_propria_so_com_gravacao_esperando(bm, monk
     criar = pedidos[-1]
     assert criar[:3] == ["sudo", "-n", "systemd-run"] and "--unit=curso-ajudante" in criar
     assert "--property=Nice=10" in criar and criar[-1] == "ajudante" and criar[-2].endswith("cursos_robo.py")
+    # A leitura dá a vez dos núcleos à edição dos vídeos.
+    assert f"--property=CPUWeight={cursos_robo.PESO_DO_AJUDANTE}" in criar and cursos_robo.PESO_DO_AJUDANTE < 100
     assert f"--property=RuntimeMaxSec={cursos_robo.TEMPO_DO_AJUDANTE}" in criar
     assert "--property=SyslogIdentifier=curso_ajudante" in criar
     # Já rodando, não liga outra (o nome da unidade é um só).

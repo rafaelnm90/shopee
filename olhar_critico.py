@@ -28,7 +28,7 @@ SEM_DEFEITO, REFEITO, COM_DEFEITO = "sem defeito", "refeito na edição normal",
 PRETO, PARADO, MUDO = "quadro preto no meio", "imagem parada", "sem som"
 ESTOURADO, TAMANHO, DURACAO = "som estourado", "tamanho errado", "duração errada"
 
-TELA = (720, 1280)
+TELA = videos.TELA_DO_ARQUIVO
 # O que conta: um preto de 0,1 s; 1,5 s a mais de imagem parada que no original; um pico acima do que o AAC passa sozinho.
 PRETO_DE, PARADO_A_MAIS, PICO_MAXIMO = 0.1, 1.5, 1.0
 FIM_ESCURO = 0.4                    # s do fim: a edição escurece ali

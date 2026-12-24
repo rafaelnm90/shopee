@@ -12,7 +12,7 @@ from xml.sax.saxutils import escape
 import pytest
 
 import robo_shopee_video as robo
-from conftest import consultar, inserir
+from conftest import consultar, inserir, na_tela_menor
 from fuso import fuso_horario
 
 VESTIDO = "Vestido Infantil Estampado Gatinho Para Meninas de 4 a 14 Anos"
@@ -10368,7 +10368,7 @@ def test_post_com_a_capa_com_a_frase_diz_se_a_faixa_chegou_a_grade():
 
     def grade(capa_png):
         tela = Image.new("RGB", (1080, 2400), (240, 240, 240))
-        capa = Image.open(io.BytesIO(capa_png)).convert("RGB").crop((0, 196, 720, 1116))
+        capa = na_tela_menor(capa_png).convert("RGB").crop((0, 196, 720, 1116))
         tela.paste(capa.resize((LARGURA_DO_QUADRO, ALTURA_DO_QUADRO)), caixa[:2])
         return type("Celular", (), {"screenshot": lambda self, caminho=None: tela})()
 
@@ -10396,7 +10396,7 @@ def test_post_diz_se_a_grade_usou_o_1o_quadro_com_a_faixa_de_lado_a_lado():
         tela = Image.new("RGB", (1080, 2400), (240, 240, 240))
         esquerda, direita = ev.LADOS_NA_GRADE
         cima, baixo = ev.VISIVEL_NA_GRADE
-        capa = Image.open(io.BytesIO(capa_png)).convert("RGB").crop((esquerda, cima, direita, baixo))
+        capa = na_tela_menor(capa_png).convert("RGB").crop((esquerda, cima, direita, baixo))
         tela.paste(capa.resize((LARGURA_DO_QUADRO, ALTURA_DO_QUADRO)), caixa[:2])
         return type("Celular", (), {"screenshot": lambda self, caminho=None: tela})()
 
@@ -10422,7 +10422,7 @@ def test_post_confere_a_faixa_da_capa_na_cor_do_produto():
         tela = Image.new("RGB", (1080, 2400), (240, 240, 240))
         esquerda, direita = ev.LADOS_NA_GRADE
         cima, baixo = ev.VISIVEL_NA_GRADE
-        capa = Image.open(io.BytesIO(capa_png)).convert("RGB").crop((esquerda, cima, direita, baixo))
+        capa = na_tela_menor(capa_png).convert("RGB").crop((esquerda, cima, direita, baixo))
         tela.paste(capa.resize((LARGURA_DO_QUADRO, ALTURA_DO_QUADRO)), caixa[:2])
         return type("Celular", (), {"screenshot": lambda self, caminho=None: tela})()
 
@@ -10454,7 +10454,7 @@ def test_post_acha_a_faixa_na_miniatura_comprimida_com_a_frase_em_duas_linhas():
 
     def comprimida(capa_png):
         # A miniatura da grade: a capa em metade do tamanho do quadro, em JPEG fraco, esticada no quadro.
-        quadro = Image.open(io.BytesIO(capa_png)).convert("RGB").crop(
+        quadro = na_tela_menor(capa_png).convert("RGB").crop(
             (0, ev.GRADE_NO_CELULAR[0], ev.TELA[0], ev.GRADE_NO_CELULAR[1]))
         miniatura = io.BytesIO()
         quadro.resize((LARGURA_DO_QUADRO // 2, ALTURA_DO_QUADRO // 2)).save(miniatura, "JPEG", quality=20)
@@ -10491,7 +10491,7 @@ def test_post_sem_a_faixa_olha_de_novo_e_guarda_o_caso(monkeypatch):
         imagem = Image.new("RGB", (1080, 2400), (240, 240, 240))
         esquerda, direita = ev.LADOS_NA_GRADE
         cima, baixo = ev.VISIVEL_NA_GRADE
-        capa = Image.open(io.BytesIO(capa_png)).convert("RGB").crop((esquerda, cima, direita, baixo))
+        capa = na_tela_menor(capa_png).convert("RGB").crop((esquerda, cima, direita, baixo))
         imagem.paste(capa.resize((LARGURA_DO_QUADRO, ALTURA_DO_QUADRO)), caixa[:2])
         return imagem
 
@@ -10541,7 +10541,7 @@ def test_post_anota_a_que_distancia_da_cor_da_edicao_a_faixa_chegou():
         quadro = Image.new("RGB", (1080, 2400), (240, 240, 240))
         esquerda, direita = ev.LADOS_NA_GRADE
         cima, baixo = ev.VISIVEL_NA_GRADE
-        capa = Image.open(io.BytesIO(capa_png)).convert("RGB").crop((esquerda, cima, direita, baixo))
+        capa = na_tela_menor(capa_png).convert("RGB").crop((esquerda, cima, direita, baixo))
         quadro.paste(capa.resize((LARGURA_DO_QUADRO, ALTURA_DO_QUADRO)), caixa[:2])
         return type("Celular", (), {"screenshot": lambda self, caminho=None: quadro})()
 
@@ -10567,7 +10567,7 @@ def test_post_confere_a_faixa_no_tom_que_o_rascunho_guardou():
     caixa = (722, 1210, 722 + LARGURA_DO_QUADRO, 1210 + ALTURA_DO_QUADRO)
     ev = robo.edicao_video
     tom = (176, 176, 176)
-    capa = Image.open(io.BytesIO(ev.capa_com_chamada(_foto_do_anuncio(), "Alivia a dor", cor=tom))).convert("RGB")
+    capa = na_tela_menor(ev.capa_com_chamada(_foto_do_anuncio(), "Alivia a dor", cor=tom)).convert("RGB")
     esquerda, direita = ev.LADOS_NA_GRADE
     cima, baixo = ev.VISIVEL_NA_GRADE
     tela = Image.new("RGB", (1080, 2400), (240, 240, 240))
@@ -10591,7 +10591,7 @@ def test_post_acha_a_faixa_que_desce_ate_embaixo_com_o_numero_por_cima():
     x1, y1, x2, y2 = ev.NUMERO_DA_GRADE
 
     def grade(capa_png):
-        capa = Image.open(io.BytesIO(capa_png)).convert("RGB").crop((0, alto, 720, baixo))
+        capa = na_tela_menor(capa_png).convert("RGB").crop((0, alto, 720, baixo))
         desenho = ImageDraw.Draw(capa)
         desenho.polygon([(x1, y1 - alto + 8), (x1, y2 - alto - 8), (x1 + 34, (y1 + y2) // 2 - alto)],
                         outline=(255, 255, 255), width=5)

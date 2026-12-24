@@ -343,17 +343,17 @@ def test_a_ia_separa_o_que_a_imagem_mostra_do_que_a_amiga_diz():
 
 
 class _KokoroDeMentira:
-    """Uma voz de mentira: 0,3 s de som por palavra, a 100 amostras por segundo."""
+    """Uma voz de mentira: 0,3 s de som por palavra (por_palavra, em amostras), a 100 amostras por segundo."""
 
-    def __init__(self, vozes=("pf_dora",)):
-        self.vozes, self.lidas = list(vozes), []
+    def __init__(self, vozes=("pf_dora",), por_palavra=30):
+        self.vozes, self.lidas, self.por_palavra = list(vozes), [], por_palavra
 
     def get_voices(self):
         return self.vozes
 
     def create(self, texto, voice, speed, lang):
         self.lidas.append(texto)
-        return [0.5] * int(len(texto.split()) * 30 / speed), 100
+        return [0.5] * int(len(texto.split()) * self.por_palavra / speed), 100
 
 
 def test_a_voz_curta_se_espalha_ate_o_fim_do_video(monkeypatch, tmp_path):
@@ -380,6 +380,25 @@ def test_a_voz_curta_se_espalha_ate_o_fim_do_video(monkeypatch, tmp_path):
     assert tempos[-1][1] <= 4.95 and all(b[0] > a[1] for a, b in zip(tempos, tempos[1:]))
 
 
+def test_a_voz_le_cada_frase_uma_vez_so_em_cada_velocidade(monkeypatch, tmp_path):
+    # A voz é a parte mais demorada do vídeo pedido na hora: a conta de se ela cabe, a voz inteira e a espalhada pelo vídeo
+    # usam a mesma leitura; a que não cabe é lida de novo uma vez, na velocidade em que ela cabe.
+    frases = ["Cansado de chinelo pesado?", "Este aqui é leve e macio.", "E calça bem rapidinho.", CHAMADA]
+    monkeypatch.setattr(narracao, "escrever_a_fala", lambda *a, **k: (frases[0], "", [Parte(" ".join(frases[1:3]))]))
+    monkeypatch.setattr(narracao, "misturar_para_postar", lambda *a: True)
+    for duracao, por_palavra, leituras in ((20.0, 30, 1), (9.0, 40, 2)):
+        de_mentira = _KokoroDeMentira(por_palavra=por_palavra)
+        monkeypatch.setattr(narracao, "_kokoro", lambda: narracao._UmaVezSo(de_mentira))
+        porque, detalhe = narracao._narrar("v.mp4", "Chinelo", duracao, True, str(tmp_path / "n.mp4"), str(tmp_path))
+        assert porque == "" and sorted(de_mentira.lidas) == sorted(frases * leituras), detalhe
+    # A pausa entre as frases entra na voz inteira.
+    kokoro = _KokoroDeMentira()
+    um = narracao.falar(kokoro, frases[0], "pf_dora", str(tmp_path / "1.wav"))
+    dois = narracao.falar(kokoro, " ".join(frases[1:3]), "pf_dora", str(tmp_path / "2.wav"))
+    todas = narracao.falar(kokoro, " ".join(frases[:3]), "pf_dora", str(tmp_path / "3.wav"))
+    assert round(todas - um - dois, 2) == narracao.PAUSA_DA_VOZ
+
+
 def test_a_legenda_da_voz_espalhada_vai_no_tempo_de_cada_frase(monkeypatch, tmp_path):
     video = _video_sem_fala(monkeypatch, tmp_path, duracao=20.0)
     destino = str(tmp_path / "narrado.mp4")
@@ -398,7 +417,7 @@ def test_a_legenda_da_voz_espalhada_vai_no_tempo_de_cada_frase(monkeypatch, tmp_
     assert [frase for _i, _f, frase in legendas] == narracao.frases_da_fala(fala)
     assert legendas[0] == (0.4, 1.6, "Cansado de chinelo pesado?")
     assert legendas[1][0] == round(1.6 + narracao.PAUSA_MAXIMA, 2) and legendas[2][1] == 19.4
-    assert _registros() == [(narracao.NARRADO, "15 palavra(s) em 4 s de fala, num vídeo de 20 s, velocidade 1.00, com "
+    assert _registros() == [(narracao.NARRADO, "15 palavra(s) em 5 s de fala, num vídeo de 20 s, velocidade 1.00, com "
                              "pausas até o fim do vídeo", 1)]
 
 
@@ -587,7 +606,7 @@ class _Kokoro:
 def test_so_a_voz_de_mulher_narra_o_video_que_vai_ao_ar(monkeypatch, tmp_path):
     vozes_pedidas = []
 
-    def falas(kokoro, vozes, video, nome, duracao, pasta):
+    def falas(kokoro, vozes, video, nome, duracao, pasta, etapas=None):
         vozes_pedidas.append(vozes)
         return [Parte("uma fala " * 6)], [("mulher", "f.wav", 8.4, 1.05)], ""
 
