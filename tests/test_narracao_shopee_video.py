@@ -143,7 +143,7 @@ def _montada(escrita, palavras, duracao=60.0):
 
 def test_a_fala_e_montada_so_com_as_frases_que_servem_e_termina_na_chamada():
     partes = ["Ele massageia e garante bem-estar.", BOAS[0], "Tem o símbolo da marca na lateral.", "O solado é largo.", BOAS[1]]
-    assert _montada(_escrita(partes), 40) == " ".join((CENA, INCOMODO, BOAS[0], BOAS[1], CHAMADA))
+    assert _montada(_escrita(partes), 40, 18.0) == " ".join((CENA, INCOMODO, BOAS[0], BOAS[1], CHAMADA))
     # A que só descreve vai quando faltam outras para encher o vídeo; a promessa e a marca, nunca.
     assert _montada(_escrita(partes), 70) == " ".join((CENA, INCOMODO, BOAS[0], "O solado é largo.", BOAS[1], CHAMADA))
     # A cena com promessa sai; e sem nenhuma parte que sirva, não há fala.
@@ -240,6 +240,29 @@ def test_a_fala_curta_e_pedida_de_novo_com_o_que_faltou_e_as_frases_erradas(monk
     # O registro só traz números e os porquês fixos, nunca a fala.
     assert anotados == [(narracao.PROCESSO_DA_FALA, narracao.FALA_REFEITA, "6 de 6 frases servem: fala da marca ou do símbolo "
                          "dela, promete saúde ou bem-estar, só descreve o que a imagem já mostra", True)]
+
+
+def test_no_trecho_em_que_ninguem_fala_a_ia_conta_o_que_aparece_ali(monkeypatch):
+    # Na amostra de 24/12/2026, a voz parou aos 26 s e só voltou na chamada, aos 39.
+    import json
+
+    def resposta(*partes):
+        return json.dumps({"cena": CENA, "incomodo": INCOMODO,
+                           "partes": [{"de": de, "ate": ate, "fala": fala} for fala, de, ate in partes]})
+
+    _da_fala(monkeypatch)
+    comeco = [(BOAS[0], 7, 11), (BOAS[1], 11, 14), (BOAS[2], 14, 18), ("Na escada, ele segura no degrau.", 18, 21)]
+    fim = [("Dobra inteiro na mão, de tão molinho.", 26, 30), ("A sola vai do quintal pra rua.", 31, 35)]
+    pedidos = _com_respostas(monkeypatch, [resposta(*comeco), resposta(("Outra frase do começo.", 8, 12), *fim)])
+    fala = narracao.montar_a_fala(narracao.escrever_a_fala("v.mp4", "Chinelo", 38.9, 90), "Chinelo", 90, 38.9)
+    # Da 2ª resposta entram só as partes do trecho calado, na hora delas; a do começo repetiria a 1ª.
+    assert [parte.fala for parte in fala] == [CENA, INCOMODO, *(parte[0] for parte in (*comeco, *fim)), CHAMADA]
+    assert len(pedidos) == 2 and "Ninguém fala do segundo " in pedidos[1] and " ao 37: conte" in pedidos[1]
+    assert narracao.silencios(fala, 38.9) == []
+    # A fala sem um silêncio longo não é pedida de novo.
+    pedidos = _com_respostas(monkeypatch, [resposta(*comeco, *fim)])
+    narracao.escrever_a_fala("v.mp4", "Chinelo", 38.9, 90)
+    assert len(pedidos) == 1
 
 
 def test_com_frases_que_bastam_a_ia_nao_e_chamada_de_novo(monkeypatch):
