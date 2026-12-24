@@ -3,8 +3,8 @@ O grupo dos amigos da Shopee Vídeo: um grupo do Telegram em que os amigos do Ra
 na Shopee Vídeo deles, como os do modo assistente (um vídeo da Fonte dos Vídeos do painel, editado como os do
 assistente, com o título, os produtos e o comentário). O Rafael manda /amigos no grupo, e o bot fixa a mensagem com o
 botão Quero um vídeo 🎬. Cada toque é um pedido, sem perguntas, numa fila, atendido um de cada vez, na ordem; o vídeo
-vai no grupo, em resposta à mensagem do pedido, assim que o servidor o edita, num estilo sorteado, e a edição do
-Claude pode chegar depois, como a 2ª versão (P447 1). Só pede quem o Rafael liberou: quem toca sem estar liberado
+vai no grupo, em resposta à mensagem do pedido, assim que o servidor o edita, num estilo sorteado (P447 1; a 2ª versão,
+com a edição do Claude, é só dos pedidos do Rafael, 24/12/2026). Só pede quem o Rafael liberou: quem toca sem estar liberado
 recebe o aviso no grupo, e o Rafael recebe o nome no privado, com o Liberar ✅. O Rafael sempre pode pedir: o vídeo
 dele é preparado como o Enviar 1 Agora 📤 e vai ao privado, com o Postei ✅, e ao grupo (P281 1). A mensagem do pedido
 diz em quanto tempo o vídeo fica pronto (minutos_estimados, com os pedidos do Rafael e os dos amigos estimados à
@@ -96,8 +96,7 @@ TEXTO_DO_BOTAO = (
     "título, o produto e o comentário. Ele chega aqui no grupo, em resposta ao seu pedido, com os passos. Cada toque é "
     "um vídeo, e os pedidos são feitos um de cada vez, na ordem.")
 # O pedido é um toque só, sem perguntas (P447 1, no lugar do painel de escolhas da P440 1): o vídeo vai assim que fica
-# pronto, com a edição do servidor num estilo sorteado, e a do Claude pode vir depois, como a 2ª versão. O botão de um
-# painel de antes, ainda no grupo, explica.
+# pronto, com a edição do servidor num estilo sorteado. O botão de um painel de antes, ainda no grupo, explica.
 AGORA_E_UM_TOQUE = f"Agora é um toque só, sem escolhas: toque em {BOTAO_QUERO} e o vídeo já vem pronto."
 SEM_VIDEO = "😕 {mencao}, agora não tenho vídeo novo para você. Toque de novo mais tarde."
 NAO_SAIU = "😕 {mencao}, deu um erro e não consegui preparar o seu vídeo agora. Toque de novo mais tarde."
@@ -532,7 +531,7 @@ async def _atender(config, pedido):
     Prepara e manda o vídeo do pedido. Um envio de cada vez com o assistente do Rafael (o mesmo cadeado do painel):
     os dois pegariam o mesmo vídeo da fonte. O pedido do Rafael é como o Enviar 1 Agora 📤 (as regras do assistente
     dele): o vídeo vai ao privado, com o Postei ✅, e o mesmo vídeo ao grupo, em resposta ao pedido (P281 1). Os dois
-    vão na hora, com a edição do servidor, e a do Claude vem depois, como a 2ª versão (P438 1 e P447 1).
+    vão na hora, com a edição do servidor, e, no do Rafael, a do Claude vem depois, como a 2ª versão (P447 1).
     """
     if not pedido.get("mensagem"):
         # O pedido entra na fila antes de a mensagem de espera sair: a volta do agendador que cai no meio espera por ela,
@@ -668,7 +667,8 @@ def texto_do_painel(config, agora=None):
         "como os do assistente. Nenhum vídeo vai a duas pessoas (nem a você), e o produto que um amigo já recebeu não "
         "volta para ele. O vídeo vem na hora, sem perguntas: o servidor edita num estilo sorteado (o normal, com humor "
         "ou o dinâmico) e põe só o que falta nele (a legenda, a música baixinha e, em metade dos sem fala, a narração "
-        "por voz de IA). A edição do Claude pode chegar depois, como a 2ª versão. O seu robô e o assistente continuam "
+        "por voz de IA). Nos seus pedidos, a edição do Claude pode chegar depois, como a 2ª versão; nos dos amigos, vai "
+        "só a do servidor. O seu robô e o assistente continuam "
         "como estão. Você também pode pedir pelo botão, sem se liberar: o seu vídeo é preparado como o Enviar 1 Agora 📤 e vai ao seu privado, com o Postei ✅, e ao "
         "grupo. A mensagem de cada pedido diz em quanto tempo o vídeo fica pronto. O link do produto nos passos do "
         "grupo é o seu link de afiliado: a compra de quem o abre, nos 7 dias da Shopee, dá a comissão a você.\n\n"

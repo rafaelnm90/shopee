@@ -157,12 +157,12 @@ def test_um_cobre_o_outro_robo_ativo_deixa_o_assistente_em_espera(bm, monkeypatc
     sv = _painel(bm)
     pedidos = []
 
-    async def preparar(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False):
+    async def preparar(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False, horario=None):
         pedidos.append(fonte)
         return "postagem mandada no seu privado"
 
     monkeypatch.setattr(sv.assistente, "preparar_e_enviar", preparar)
-    monkeypatch.setattr(sv.assistente, "decidir_envio", lambda config: not config["pausado"])
+    monkeypatch.setattr(sv.assistente, "decidir_envio", lambda config, adianto: not config["pausado"])
     sv.alterar_config(pausado=False, robo_pausado=False)
     rodar(sv.verificar_envio())
     assert pedidos == []
@@ -1366,7 +1366,7 @@ def test_enviar_agora_manda_mesmo_pausado(bm, Msg, Est, monkeypatch):
     sv = _painel(bm)
     pedidos = []
 
-    async def preparar(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False):
+    async def preparar(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False, horario=None):
         pedidos.append((admin_id, fonte, na_hora))
         return "postagem mandada no seu privado"
 
@@ -1381,10 +1381,10 @@ def test_enviar_agora_manda_mesmo_pausado(bm, Msg, Est, monkeypatch):
 def test_enviar_agora_diz_por_que_nao_mandou(bm, Msg, Est, monkeypatch):
     sv = _painel(bm)
 
-    async def sem_video(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False):
+    async def sem_video(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False, horario=None):
         return "não há vídeo em Autorais 🎥 para mandar (a fila está vazia ou sem arquivos)"
 
-    async def quebra(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False):
+    async def quebra(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False, horario=None):
         raise RuntimeError("segredo")
 
     monkeypatch.setattr(sv.assistente, "preparar_e_enviar", sem_video)
@@ -1401,17 +1401,17 @@ def test_agendador_so_manda_quando_chega_a_hora_e_nao_pausado(bm, monkeypatch):
     sv = _painel(bm)
     pedidos = []
 
-    async def preparar(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False):
+    async def preparar(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False, horario=None):
         pedidos.append((fonte, na_hora))
         return "postagem mandada no seu privado"
 
     monkeypatch.setattr(sv.assistente, "preparar_e_enviar", preparar)
-    monkeypatch.setattr(sv.assistente, "decidir_envio", lambda config: not config["pausado"])
+    monkeypatch.setattr(sv.assistente, "decidir_envio", lambda config, adianto: not config["pausado"])
     rodar(sv.verificar_envio())
     assert pedidos == []                                                   # começa pausado
     sv.alterar_config(pausado=False, fonte="viral")
     rodar(sv.verificar_envio())
-    # O envio do horário espera a edição do Claude até 10 min (P445 1), como antes da P447 1.
+    # O envio do horário espera a edição do Claude (P445 1), preparado antes da hora marcada.
     assert pedidos == [("viral", False)]
 
 
@@ -1666,7 +1666,7 @@ def test_conta_suspensa_deixa_os_dois_em_espera_e_o_fim_avisa_no_privado(bm, mon
     monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", False)  # o Dia Todo de depois do curso (P296 1)
     pedidos, rodadas, enviados = [], [], []
 
-    async def preparar(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False):
+    async def preparar(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False, horario=None):
         pedidos.append(fonte)
         return "postagem mandada no seu privado"
 
@@ -1678,7 +1678,7 @@ def test_conta_suspensa_deixa_os_dois_em_espera_e_o_fim_avisa_no_privado(bm, mon
             enviados.append(texto)
 
     monkeypatch.setattr(sv.assistente, "preparar_e_enviar", preparar)
-    monkeypatch.setattr(sv.assistente, "decidir_envio", lambda config: not config["pausado"])
+    monkeypatch.setattr(sv.assistente, "decidir_envio", lambda config, adianto: not config["pausado"])
     monkeypatch.setattr(sv, "rodar_robo", rodar_robo)
     monkeypatch.setattr(sv, "bot_instance", Bot())
     fim = datetime.now(fuso_horario) + timedelta(days=2)
@@ -1963,6 +1963,16 @@ def test_a_saude_do_dia_no_curso_espera_o_fim_da_aula_e_a_vez_seguinte_liga_depo
     monkeypatch.setattr(sv.robo, "saude_no_curso_pendente", lambda config, agora=None: False)
     sv.cursos_robo.pedir_entre_as_aulas()
     assert not rodar(vigiar()) and not sv.cursos_robo.pedido_entre_as_aulas() and len(rodadas) == 1
+    # O pedido do explorar do Claude (entre-aulas) fica enquanto ele usa o celular, também com a Saúde pendente, e o que
+    # passou do prazo sai (24/12/2026).
+    agora = sv.cursos_robo._agora()
+    sv.cursos_robo.pedir_entre_as_aulas(agora, quem=sv.cursos_robo.DO_EXPLORAR)
+    assert not rodar(sv.saude_do_dia_no_curso(agora)) and sv.cursos_robo.pedido_entre_as_aulas()
+    monkeypatch.setattr(sv.robo, "saude_no_curso_pendente", lambda config, agora=None: True)
+    assert not rodar(sv.saude_do_dia_no_curso(agora)) and len(rodadas) == 1 and sv.cursos_robo.pedido_do_explorar(agora)
+    monkeypatch.setattr(sv.robo, "saude_no_curso_pendente", lambda config, agora=None: False)
+    depois = agora + sv.timedelta(seconds=sv.cursos_robo.PEDIDO_DO_EXPLORAR_VALE + 60)
+    assert not rodar(sv.saude_do_dia_no_curso(depois)) and not sv.cursos_robo.pedido_entre_as_aulas()
 
 
 def test_a_rodada_dos_15_min_liga_a_gravacao_do_curso(bm, monkeypatch):
@@ -2326,7 +2336,7 @@ def test_assistente_sabe_quando_cobre_o_robo_sem_o_celular(bm, monkeypatch):
     sv = _painel(bm)
     pedidos = []
 
-    async def preparar(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False):
+    async def preparar(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False, horario=None):
         pedidos.append(cobrindo)
         return "postagem mandada no seu privado"
 
@@ -2401,7 +2411,7 @@ def test_mandar_outro_deixa_o_video_de_lado_e_prepara_outro_na_hora(bm, Msg, mon
     sv = _painel(bm)
     pedidos, desistidos = [], []
 
-    async def preparar(_bot, _admin, fonte=None, cobrindo=False, na_hora=False):
+    async def preparar(_bot, _admin, fonte=None, cobrindo=False, na_hora=False, horario=None):
         pedidos.append((fonte, na_hora))
         return sv.assistente.MANDADO_NO_PRIVADO if len(pedidos) == 1 else "nenhum vídeo novo na fonte"
     monkeypatch.setattr(sv.assistente, "preparar_e_enviar", preparar)

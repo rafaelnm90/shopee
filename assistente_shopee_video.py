@@ -337,25 +337,39 @@ def estado_do_dia(config, agora=None):
     return estado
 
 
-def vencidos(estado, agora=None):
-    """Quantos horários do plano já passaram."""
-    hora = (agora or datetime.now(fuso_horario)).strftime("%H:%M")
+def vencidos(estado, agora=None, adianto=timedelta(0)):
+    """Quantos horários do plano já passaram (ou estão a menos de adianto)."""
+    agora = agora or datetime.now(fuso_horario)
+    ate = agora + adianto
+    hora = ate.strftime("%H:%M") if ate.date() == agora.date() else "24:00"
     return sum(1 for h in estado["horarios"] if h <= hora)
 
 
-def decidir_envio(config, agora=None):
+def adianto_do_claude(fonte):
     """
-    True se é hora de mandar um vídeo agora. Marca o horário como feito antes de
-    mandar: se o envio falhar, aquele horário fica perdido em vez de repetir em laço.
-    Vários horários vencidos de uma vez (robô fora do ar) contam como um só.
+    Quanto antes do horário o vídeo automático do Rafael é preparado: o bastante para ele chegar na hora já com a edição
+    do Claude (espera_do_claude.ADIANTO); nada quando o Claude não pode ser chamado ou a edição está desligada.
     """
+    return espera.ADIANTO if _edicao_ligada(fonte) and espera.pode_esperar() else timedelta(0)
+
+
+def decidir_envio(config, agora=None, adianto=timedelta(0)):
+    """
+    O horário (datetime) do vídeo a preparar agora, se é a hora dele ou falta menos de adianto; None sem nenhum. Marca o
+    horário como feito antes de mandar: se o envio falhar, aquele horário fica perdido em vez de repetir em laço.
+    Vários horários vencidos de uma vez (robô fora do ar) contam como um só, o último.
+    """
+    agora = agora or datetime.now(fuso_horario)
     estado = estado_do_dia(config, agora)
-    passados = vencidos(estado, agora)
+    passados = vencidos(estado, agora, adianto)
     if passados <= estado["feitos"]:
-        return False
+        return None
     estado["feitos"] = passados
     db.salvar_config(CHAVE_DIA, estado)
-    return not config["pausado"]
+    if config["pausado"]:
+        return None
+    hora, minuto = estado["horarios"][passados - 1].split(":")
+    return agora.replace(hour=int(hora), minute=int(minuto), second=0, microsecond=0)
 
 
 # --- Qual vídeo ---
@@ -1849,10 +1863,8 @@ ESPERANDO_O_CLAUDE = "vídeo preparado, esperando a edição do Claude"
 # O status do vídeo que espera o Claude no registro dos mandados: ele não volta à fonte e conta como mandado ao amigo e
 # como vídeo já usado enquanto espera; entregue, vira "enviado".
 STATUS_ESPERANDO = "esperando_o_claude"
-# O pedido do amigo não espera o Claude (P438 1): o vídeo vai na hora, com a edição do robô, e a do Claude chega depois,
-# como a 2ª versão, em resposta ao mesmo pedido. Escolha do Rafael: DECISOES.md, Trabalho com o Claude.
-AVISO_DA_SEGUNDA_VERSAO = ("\n✨ Uma 2ª versão, com a edição do Claude, pode chegar aqui daqui a pouco, em resposta ao "
-                           "seu pedido: poste a que preferir.")
+# A 2ª versão do pedido do Rafael no grupo dos amigos (P447 1), com a edição do Claude, em resposta ao mesmo pedido. O amigo
+# recebe só a edição do servidor (24/12/2026). DECISOES.md, Trabalho com o Claude.
 LEGENDA_DA_SEGUNDA_VERSAO = ("✨ {mencao}, a 2ª versão do seu vídeo, com a edição do Claude. Os passos são os mesmos "
                              "da 1ª: poste a que preferir.")
 # O vídeo do Rafael pedido na hora (o Enviar 1 Agora 📤 e o Quero um vídeo 🎬 dele, P447 1): a edição do servidor vai assim
@@ -1918,7 +1930,7 @@ async def _o_que_a_ia_escreveu(tarefa):
 
 
 async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobrindo=False, no_grupo=None,
-                            na_hora=False):
+                            na_hora=False, horario=None):
     """
     Prepara o próximo vídeo e manda no privado. Devolve o que aconteceu, numa frase,
     para o log e para o botão Enviar 1 Agora. cobrindo=True: o robô está pausado sozinho, sem o
@@ -1926,7 +1938,8 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
     "responder_a"}): o pedido do Rafael no grupo dos amigos, e o mesmo vídeo vai também ao grupo (P281 1). na_hora
     (o Enviar 1 Agora 📤; o pedido no grupo é sempre na hora, P447 1): o vídeo vai assim que fica pronto, com a edição
     do servidor num estilo sorteado, e a do Claude vem depois, como a 2ª versão; sem ele (o envio do horário), o vídeo
-    espera a edição do Claude (P434 1 e P445 1), com a do servidor, também num estilo sorteado, de reserva.
+    espera a edição do Claude (P434 1 e P445 1), com a do servidor, também num estilo sorteado, de reserva. horario: a
+    hora em que ele chega ao Rafael, preparado antes dela (decidir_envio).
     """
     na_hora = na_hora or bool(no_grupo)
     pular, tentativas, medida = set(), 0, {"comeco": time.monotonic(), "videos": 0}
@@ -1940,7 +1953,7 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
         try:
             with tempfile.TemporaryDirectory() as pasta, _pressa(na_hora, medida):
                 resultado = await _preparar_e_enviar(bot, admin_id, video, agora, fonte, pasta, cobrindo,
-                                                     no_grupo=no_grupo, na_hora=na_hora, medida=medida)
+                                                     no_grupo=no_grupo, na_hora=na_hora, medida=medida, horario=horario)
         except Exception as e:
             # Vídeo que dá erro (ex.: o Telegram recusa o arquivo) é pulado: sem isso, ele
             # voltaria em todo horário e travaria a fila.
@@ -2149,12 +2162,12 @@ def _edicao_ligada(fonte):
 
 
 async def _preparar_e_enviar(bot, admin_id, video, agora, fonte=FONTE_PADRAO, pasta=None, cobrindo=False, amigo=None,
-                             no_grupo=None, na_hora=False, medida=None):
+                             no_grupo=None, na_hora=False, medida=None, horario=None):
     """_preparar_o_video, que larga no fim o que ficou correndo junto com a edição de um vídeo que não foi."""
     correndo = []
     try:
         return await _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo, amigo, no_grupo, na_hora,
-                                       medida, correndo)
+                                       medida, correndo, horario)
     finally:
         for tarefa in correndo:
             tarefa.cancel()
@@ -2203,12 +2216,13 @@ async def _titulo_e_comentario(video, produtos, cupom, agora, com_o_cupom):
 
 
 async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo, amigo, no_grupo, na_hora, medida,
-                            correndo):
+                            correndo, horario=None):
     """
     Prepara o vídeo e manda no privado do Rafael (admin_id) ou, com amigo (preparar_para_o_amigo), no grupo dos
     amigos. Com no_grupo (o pedido do Rafael no grupo), vai ao privado e o mesmo vídeo ao grupo. O servidor edita num
     estilo sorteado; o do amigo e o pedido na hora (na_hora) vão com essa edição, sem esperar o Claude (P447 1), e, no do
-    horário, ela é a reserva. medida recebe em "edicao" os segundos dela, e correndo, as tarefas que vão junto com ela.
+    horário, ela é a reserva, e ele chega no horario (a hora marcada). medida recebe em "edicao" os segundos dela, e
+    correndo, as tarefas que vão junto com ela.
     Devolve a frase fixa do que aconteceu.
     """
     from aiogram.types import FSInputFile
@@ -2345,19 +2359,9 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         passos = montar_mensagem(textos, produtos, do_grupo, mudo, nomes=nomes, amigo=amigo["mencao"],
                                  mais=mais_do_grupo, narrado=narrado, conferencia=conferencia)
         botoes = o_que_os_botoes_levam(textos, produtos, do_grupo, nomes)
-        # O vídeo vai na hora, com a edição do robô, e a do Claude fica esperando para ir depois, como a 2ª versão, em
-        # resposta ao mesmo pedido (P438 1: espera_do_claude.SEGUNDA_VERSAO).
-        estilo = vez_da_narracao.get("estilo") or ""
-        envio = {"tipo": espera.DO_AMIGO, "video_id": video["id"], "amigo": dict(amigo), "tom": amigo.get("tom") or "",
-                 "escolhas": dict(amigo.get("escolhas") or {}), "estilo": estilo, espera.SEGUNDA_VERSAO: True}
-        segunda = await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=True)
-        try:
-            await _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=segunda, estilo=estilo, botoes=botoes)
-        except Exception:
-            if segunda:
-                # Sem a 1ª versão no grupo, a 2ª não vai sozinha.
-                await asyncio.to_thread(espera.desistir, video["id"])
-            raise
+        # O vídeo do amigo vai só com a edição do servidor: a do Claude é dos vídeos automáticos do Rafael ("apenas para
+        # mim", 24/12/2026, no lugar da 2ª versão da P438 1). DECISOES.md, Trabalho com o Claude.
+        await _mandar_ao_amigo(bot, amigo, arquivo, passos, estilo=vez_da_narracao.get("estilo") or "", botoes=botoes)
         registrar(video["id"], "enviado", "", agora, item=item, amigo=dono, assinatura=assinatura)
         return MANDADO_AO_AMIGO
     passos = montar_mensagem(textos, produtos, link, mudo, cobrindo, nomes,
@@ -2396,6 +2400,8 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
                 await asyncio.to_thread(espera.desistir, video["id"])
             raise
         return MANDADO_NO_PRIVADO
+    if horario:
+        envio["entregar_em"] = horario.isoformat()
     if await _esperar_o_claude(envio, video, arquivo, textos, vez_da_narracao, fonte, pasta, narrar=True):
         registrar(video["id"], STATUS_ESPERANDO, "", agora, cobrindo=cobrindo, item=item, assinatura=assinatura,
                   em_uso=marca_do_em_uso(textos), narracao=vez_da_narracao.get("narracao") or "",
@@ -2519,6 +2525,9 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
     if envio.get(espera.SEGUNDA_VERSAO):
         # Quem pediu já tem o vídeo com a edição do servidor: a do Claude vai como a 2ª versão (P438 1 e P447 1).
         dados[espera.SEGUNDA_VERSAO] = True
+    if envio.get("entregar_em"):
+        # A hora em que o vídeo automático chega ao Rafael: até ela, o Claude ainda pode abrir o pacote.
+        dados["entregar_em"] = envio["entregar_em"]
     if envio.get("estilo"):
         # A do Claude vai de preferência noutro estilo; a do horário também pode virar a 2ª versão (P445 1).
         dados["estilo_da_primeira"] = envio["estilo"]
@@ -2563,17 +2572,15 @@ def _em_resposta_a(mensagem_id):
     return ReplyParameters(message_id=mensagem_id, allow_sending_without_reply=True) if mensagem_id else None
 
 
-async def _mandar_ao_amigo(bot, amigo, arquivo, passos, segunda_versao=False, estilo="", botoes=None):
+async def _mandar_ao_amigo(bot, amigo, arquivo, passos, estilo="", botoes=None):
     """
     O vídeo no grupo dos amigos, em resposta à mensagem do pedido (P272 2), e os passos em resposta ao vídeo: com
-    outros pedidos na fila, cada um fica junto do seu. segunda_versao: a do Claude está esperando para ir depois, e a
-    legenda avisa (P438 1). estilo: o da edição do servidor, na legenda (P447 1). botoes: os dos passos, sem o Postei ✅
-    (botoes_da_postagem).
+    outros pedidos na fila, cada um fica junto do seu. estilo: o da edição do servidor, na legenda (P447 1). botoes: os
+    dos passos, sem o Postei ✅ (botoes_da_postagem).
     """
     from aiogram.types import FSInputFile
     legenda = (f"🎬 {amigo['mencao']}, o seu vídeo para a Shopee Vídeo{_no_estilo(estilo)}. Os passos vêm em resposta a "
-               "ele, logo abaixo."
-               + (AVISO_DA_SEGUNDA_VERSAO if segunda_versao else ""))
+               "ele, logo abaixo.")
     enviado = await bot.send_video(amigo["grupo"], video=FSInputFile(arquivo), supports_streaming=True,
                                    caption=legenda, parse_mode="HTML",
                                    reply_parameters=_em_resposta_a(amigo.get("responder_a")),

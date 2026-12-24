@@ -426,7 +426,8 @@ def vez(ident, agora=None):
     A vez do vídeo no caminho do Claude: EDITADO (o editado voltou), ESPERANDO (dentro do prazo), PASSOU_DO_PRAZO
     (ESPERA_MAXIMA depois de pronto, sem o editado: vai com a edição de hoje, P422 1) ou FORA_DO_CAMINHO (não foi
     guardado para o Claude). O vídeo da fonte (P434 1) passa do prazo ESPERA_SEM_COMECAR depois de pronto sem o Claude
-    abrir o pacote, ESPERA_DEPOIS_DO_COMECO depois de aberto sem o editado, ou com o porquê de não dar (nao_deu).
+    abrir o pacote (o que tem hora marcada para chegar, até ela), ESPERA_DEPOIS_DO_COMECO depois de aberto sem o
+    editado, ou com o porquê de não dar (nao_deu).
     """
     if editado(ident):
         return EDITADO
@@ -442,7 +443,10 @@ def vez(ident, agora=None):
             return PASSOU_DO_PRAZO
         if comecado is not None:
             return PASSOU_DO_PRAZO if _agora(agora) - comecado >= ESPERA_DEPOIS_DO_COMECO else ESPERANDO
-        return PASSOU_DO_PRAZO if _agora(agora) - pronto >= ESPERA_SEM_COMECAR else ESPERANDO
+        # O vídeo automático do Rafael vem antes do horário dele (entregar_em) e espera o Claude abrir o pacote até lá.
+        horario = _momento(dados.get("entregar_em"))
+        limite = max(pronto + ESPERA_SEM_COMECAR, horario) if horario else pronto + ESPERA_SEM_COMECAR
+        return PASSOU_DO_PRAZO if _agora(agora) >= limite else ESPERANDO
     if _agora(agora) - pronto >= ESPERA_MAXIMA:
         return PASSOU_DO_PRAZO
     return ESPERANDO
