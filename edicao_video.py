@@ -43,6 +43,7 @@ import cena_da_frase
 import db
 import postador_shopee_video as ps
 import registro_processos
+import texto_do_criador
 import videos
 
 logger = logging.getLogger(__name__)
@@ -3614,6 +3615,15 @@ def lado_olhado(lado):
     return MINIATURA_A_ESQUERDA if lado == MINIATURA_A_ESQUERDA else MINIATURA_A_DIREITA
 
 
+def _o_que_o_leitor_achou(achados):
+    """O texto_do_criador.achar que correu ao lado da IA; None quando ele falhou ou passou do tempo."""
+    try:
+        return achados.result(timeout=texto_do_criador.ESPERA)
+    except Exception as e:
+        logger.warning(f"⚠️ [Edição] O leitor do texto do criador falhou: {type(e).__name__}")
+        return None
+
+
 def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None):
     """
     {"nome", "vantagem", "capa", "chamada", "lugares", "lugares_nos_momentos", "texto_no_video", "parte_com_texto",
@@ -3628,6 +3638,10 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
     olhado = lado_olhado(lado)
     duracao = videos.duracao(video)
     momentos = momentos_dos_textos(duracao)
+    # O leitor do servidor procura o texto do criador enquanto a IA responde (texto_do_criador).
+    leitor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    achados = leitor.submit(texto_do_criador.achar, video)
+    leitor.shutdown(wait=False)
     dados = _resposta_da_ia(video, prompt_dos_textos(nome, olhado, momentos, cupom, formula=bool(formula)))
     if cupom and dados:
         usou = ps.fala_do_cupom(dados.get("chamada"))
@@ -3638,6 +3652,7 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         dados, _nome_lugar_e_falas(dados, _duracao_dos_trechos(duracao, dados), momentos)))
     # Só este pedido traz a frase da capa; sem resposta da IA, não há o que pedir de novo.
     if dados:
+        textos = texto_do_criador.juntar(textos, _o_que_o_leitor_achou(achados))
         # A IA disse os lugares dos 3 momentos (a frase, a vantagem e a chamada): as manchetes vão no vidro (P442 1).
         textos[CHAVE_DAS_MANCHETES] = MANCHETES_NO_VIDRO
         if dados.get("cena") in cena_da_frase.CENAS:

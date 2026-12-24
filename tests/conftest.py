@@ -231,6 +231,13 @@ def curso_so_de_madrugada(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def sem_o_leitor_de_texto(monkeypatch):
+    """O leitor do texto do criador (texto_do_criador, o tesseract) fica desligado: só os testes dele o ligam."""
+    import texto_do_criador
+    monkeypatch.setattr(texto_do_criador, "LIGADO", False)
+
+
+@pytest.fixture(autouse=True)
 def sem_ia_de_verdade(monkeypatch):
     """
     Os testes rodam sem rede: o pedido que chega ao cliente do Google (o teste que não pôs a sua IA de mentira) falha
