@@ -3221,7 +3221,7 @@ def separar_passos(texto):
                   "escrever", "pagina-inicial",
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
-                  "midia", "curso", "mais-vendidos", "campanhas", "ajudante", "vitrine"}
+                  "midia", "curso", "mais-vendidos", "campanhas", "ajudante", "vitrine", "destaque"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -3334,6 +3334,79 @@ def campanhas_no_explorar(d):
         return False, "a página abriu, mas nenhuma campanha foi lida"
     return True, f"lista lida: {lidas} campanha(s); {avisadas} nova(s) avisada(s); {inscritas} inscrita(s)"
 
+
+# O mapa dos Vídeos em Destaque: a página do produto mostra os primeiros vídeos dele, e só com poucos ali o vídeo do Rafael
+# aparece para quem compra (a estratégia de 16/12/2026). Para o robô aprender a contar, o passo destaque abre a página de
+# alguns produtos dos próximos vídeos da fonte, do que menos vendeu ao que mais vendeu, e desce por ela sem tocar em mais
+# nada; o Claude vê as telas pelos casos. Resposta do Rafael (24/12/2026, P461 1): DECISOES.md, Shopee Vídeo.
+PRODUTOS_NO_MAPA, MAXIMO_NO_MAPA, CANDIDATOS_DO_MAPA = 2, 4, 25
+TELAS_DO_PRODUTO = 16
+CASOS_POR_PRODUTO = 6
+FALA_DE_VIDEO = re.compile(r"\bv[ií]deos?\b", re.IGNORECASE)
+
+
+def _produtos_do_mapa(quantos):
+    """[(link, nome)] de produtos diferentes dos próximos vídeos da fonte, do menos vendido ao mais vendido, espalhados."""
+    fonte = (db.ler_config(CHAVE_PAINEL, {}) or {}).get("fonte", assistente.FONTE_PADRAO)
+    achados = {}
+    for _id, _arquivo, link, _legenda in assistente.candidatos_nao_usados(fonte)[:CANDIDATOS_DO_MAPA]:
+        produtos, _destino = asyncio.run(assistente.produtos_do_link(link)) if link else ([], "")
+        if produtos and produtos[0].get("nome"):
+            achados.setdefault(produtos[0]["nome"], (produtos[0].get("vendas") or 0, link))
+    em_ordem = sorted((vendas, link, nome) for nome, (vendas, link) in achados.items())
+    if len(em_ordem) > quantos:
+        em_ordem = [em_ordem[posicao * (len(em_ordem) - 1) // max(1, quantos - 1)] for posicao in range(quantos)]
+    return [(link, nome) for _vendas, link, nome in em_ordem]
+
+
+def _descer_o_produto(d, numero):
+    """
+    Desce a página completa do produto, sem tocar em nada, até ela não andar mais ou TELAS_DO_PRODUTO telas. Cada tela em que
+    um texto fala de vídeo vai aos casos, com a primeira e a última. Devolve (as telas vistas, as que falam de vídeo).
+    """
+    antes, com_video, guardadas = "", [], 0
+    for tela_da_vez in range(1, TELAS_DO_PRODUTO + 1):
+        tela = d.dump_hierarchy()
+        if eh_verificacao(tela) or tela == antes:
+            break
+        fala = any(FALA_DE_VIDEO.search(f"{el['texto']} {el['descricao']}") for el in elementos(tela))
+        com_video += [tela_da_vez] if fala else []
+        if (fala or tela_da_vez in (1, TELAS_DO_PRODUTO)) and guardadas < CASOS_POR_PRODUTO:
+            guardadas += bool(casos_robo.guardar(d, "explorar", "tela", f"produto {numero}, tela {tela_da_vez}", passo="destaque"))
+        antes = tela
+        rolar(d)
+        time.sleep(SEGUNDOS_DEPOIS_DO_PASSO)
+    return tela_da_vez, com_video
+
+
+def destaque_no_explorar(d, argumento=""):
+    """
+    O passo destaque:N do explorar (P461 1), só olhando: a página completa de até N produtos (_produtos_do_mapa), sem curtir,
+    descida tela a tela (_descer_o_produto). No log, só os números.
+    """
+    try:
+        quantos = int(argumento or PRODUTOS_NO_MAPA)
+    except ValueError:
+        quantos = 0
+    if not 1 <= quantos <= MAXIMO_NO_MAPA:
+        return False, f"destaque:N, com N de 1 a {MAXIMO_NO_MAPA}"
+    inicio, linhas = time.monotonic(), []
+    for numero, (link, nome) in enumerate(_produtos_do_mapa(quantos), 1):
+        cursos_robo.anotar_o_sinal()
+        abrir_link(d, link)
+        time.sleep(SEGUNDOS_DA_PAGINA)
+        ok, resultado, _tela = abrir_pagina_completa(d, {"link": link, "produto": nome})
+        if not ok:
+            casos_robo.guardar(d, "explorar", "tela", f"produto {numero}: {resultado}", passo="destaque")
+            linhas.append(f"produto {numero}: {resultado}")
+            continue
+        telas, com_video = _descer_o_produto(d, numero)
+        linhas.append(f"produto {numero}: {telas} tela(s), a palavra vídeo na(s) {', '.join(map(str, com_video)) or 'nenhuma'}")
+    if not linhas:
+        return False, "nenhum dos próximos vídeos da fonte leva a um produto"
+    return True, f"{'; '.join(linhas)} ({time.monotonic() - inicio:.0f} s, as telas nos casos)"
+
+
 def app_do_abrir(argumento):
     """O app do passo abrir ou entrar: "curso:N" (o curso N da lista dos guardados para depois) conta como o curso."""
     return argumento.lower().split(":", 1)[0].strip()
@@ -3442,6 +3515,8 @@ def fazer_passo(d, nome, argumento):
         return campanhas_no_explorar(d)
     if nome == "vitrine":
         return vitrine_no_explorar(d, argumento)
+    if nome == "destaque":
+        return destaque_no_explorar(d, argumento)
     if nome == "ajudante":
         # O ajudante do celular (P383 1): ajudante:instalar e ajudante:testar (celular_robo).
         if argumento == "testar":

@@ -7,8 +7,9 @@ o do pack), sem escrever nada neles. O vídeo achado só fica guardado quando a 
 com o link desse anúncio, que é o que já vendeu.
 
 Um vídeo de cada campeão vai na frente da fila em que o robô e o modo assistente escolhem o próximo
-(assistente_shopee_video._candidatos). A escolha continua a mesma: o que paga e vende mais, sem repetir o produto antes da hora
-(P307 e P323 1) nem o mesmo vídeo. Eles são só do Rafael: o grupo dos amigos não os recebe.
+(assistente_shopee_video._candidatos), e um por dia, o do que mais rendeu, ganha a escolha (com_o_do_dia). A dos outros continua a
+mesma: o que paga e vende mais, sem repetir o produto antes da hora (P307 e P323 1) nem o mesmo vídeo. Eles são só do Rafael: o
+grupo dos amigos não os recebe.
 
 No banco (chave videos_dos_campeoes), as buscas de cada campeão, os posts já olhados e os vídeos guardados. No registro, só
 contagens: os nomes dos produtos ficam no banco e no pacote cifrado do Claude (para_o_claude).
@@ -214,6 +215,42 @@ def _na_frente(agora):
         if video["item"] not in esperam:
             de_cada.setdefault(video["item"], video)
     return sorted(de_cada.values(), key=lambda video: -(video.get("comissao") or 0))[:NA_FRENTE]
+
+
+# Pelo que o anúncio paga e vende no geral, o produto caro que nunca vendeu pelos vídeos do Rafael passava na frente do que já
+# vendeu: em 23/12/2026, uma air fryer de R$ 26 por venda foi no lugar do chinelo com 304 unidades vendidas pelos vídeos dele.
+# Um por dia: os outros vídeos do dia seguem a escolha de sempre (P194 1 e P308 1), e o produto novo continua tendo a vez.
+# Decisão do Claude pela P449 1 (24/12/2026): DECISOES.md, Shopee Vídeo.
+def _um_ja_foi_hoje(agora):
+    """O Rafael já recebeu, ou o robô já usou, um vídeo de campeão hoje (também o que ele trocou por outro)?"""
+    hoje = (agora or _agora()).strftime("%Y-%m-%d")
+    with db.conexao() as conexao:
+        for consulta in ("SELECT id_unico FROM shopee_video_enviados WHERE enviado_em >= ?",
+                         "SELECT id_video FROM shopee_video_rascunhos WHERE criado_em >= ?"):
+            try:
+                if any(eh_de_campeao(ident) for (ident,) in conexao.execute(consulta, (hoje,))):
+                    return True
+            except Exception:
+                pass    # o robô ou o assistente ainda não criou a tabela dele
+    return False
+
+
+def com_o_do_dia(ordem, agora=None):
+    """
+    As opções da escolha (robo_shopee_video.na_ordem_da_escolha, da que ganha à última) com o vídeo do campeão que mais rendeu
+    na frente, e "do_dia" nele, quando nenhum foi hoje. Um erro aqui nunca segura a escolha: ela segue como veio.
+    """
+    try:
+        render = {video["id"]: video.get("comissao") or 0 for video in guardados()}
+        deles = [(rendeu, opcao) for opcao in ordem for ident, rendeu in render.items()
+                 if str(opcao["video"]["id"]).endswith(ident)]
+        if not deles or _um_ja_foi_hoje(agora):
+            return ordem
+    except Exception as erro:
+        logger.warning(f"⚠️ [Campeões] A escolha segue sem o do dia: {type(erro).__name__}")
+        return ordem
+    primeiro = max(deles, key=lambda par: par[0])[1]
+    return [dict(primeiro, do_dia=True)] + [opcao for opcao in ordem if opcao is not primeiro]
 
 
 def faxina(agora=None):
