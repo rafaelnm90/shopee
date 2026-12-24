@@ -2,9 +2,10 @@
 """
 Os sons das edições, feitos do zero (síntese), sem direitos de ninguém (P435 1): os de comédia (o "tan tan taaan", o
 arranhão de disco, o boing, o apito subindo e descendo, os grilos, o "tum-dum-tsss" e a caixa registradora) e os das
-passagens e dos textos (o pop, o whoosh e o impacto), em WAV mono de 48 kHz, com o pico em 0,89. O Claude os usa nas
-edições do scratchpad, e a midia/estilos/sons guarda os que os estilos do servidor usam (estilos_da_edicao.py), em
-FLAC; nenhum robô importa este arquivo.
+passagens e dos textos (o pop, o whoosh e o impacto) e os da cena da frase do começo (o clique da luz, o pano da cortina, o
+sopro e a lâmina), em WAV mono de 48 kHz, com o pico em 0,89. O Claude os usa nas edições do scratchpad, e a
+midia/estilos/sons guarda os que o servidor usa (estilos_da_edicao.py e cena_da_frase.py), em FLAC; nenhum robô importa
+este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_de_humor.py PASTA
 """
@@ -186,7 +187,50 @@ def impacto():
     s += 0.5 * fft_filtro(rng.standard_normal(len(t)), 200, 3200) * np.exp(-t / 0.035)
     return reverb(s * env(len(t), 0.002, 0.15), 0.5, 0.18)
 
+# 11) clique do interruptor: dois estalos secos com o corpo da caixinha e um grave curto, da luz que chega
+def clique():
+    d = 0.42; t = t_(d); x = np.zeros(len(t))
+    for t0, amp in ((0.0, 0.7), (0.026, 1.0)):
+        a = int(t0 * R); tt = t[: len(t) - a]
+        x[a:] += amp * (fft_filtro(rng.standard_normal(len(tt)), 1400, 9000) * np.exp(-tt / 0.0045)
+                        + 0.55 * np.sin(2 * np.pi * 1150 * tt) * np.exp(-tt / 0.010) + 0.35 * np.sin(2 * np.pi * 430 * tt) * np.exp(-tt / 0.016))
+    x += 0.35 * np.sin(2 * np.pi * np.cumsum(58 + 40 * np.exp(-t * 22)) / R) * np.exp(-t / 0.10)
+    return x * env(len(t), 0.0005, 0.06)
+
+# 12) o pano da cortina que abre: um sopro grave e macio, com o roçar das dobras
+def pano():
+    d = 0.95; t = t_(d); n = len(t)
+    ruido = rng.standard_normal(n)
+    volume = np.interp(t / d, [0, 0.35, 0.62, 1], [0, 1, 0.75, 0]) ** 1.5
+    x = fft_filtro(ruido, 180, 1500) + 0.35 * fft_filtro(ruido, 1500, 5200) * (0.6 + 0.4 * np.sin(2 * np.pi * np.cumsum(9 + 7 * t / d) / R))
+    return x * volume
+
+# 13) sopro: a imagem que clareia, do escuro ao aberto
+def sopro():
+    d = 0.80; t = t_(d); n = len(t)
+    ruido = rng.standard_normal(n); x = np.zeros(n)
+    centros = np.geomspace(300, 5200, 9)
+    pos = np.interp(t / d, [0, 0.55, 1], [0, 7.2, 8])
+    for i, fc in enumerate(centros):
+        x += fft_filtro(ruido, fc / 1.4, fc * 1.4) * np.exp(-((pos - i) / 1.3) ** 2)
+    return x * np.interp(t / d, [0, 0.45, 1], [0, 1, 0]) ** 1.6
+
+# 14) a lâmina de luz: o chiado que sobe com o trilho por baixo, e o estalo seco no fim
+def lamina():
+    d = 0.36; t = t_(d); r = rng.standard_normal(len(t)); x = np.zeros(len(t))
+    centros = np.geomspace(1700, 7800, 8); pos = (t / d) ** 0.8 * 7
+    for i, c in enumerate(centros):
+        x += fft_filtro(r, c / 1.3, c * 1.3) * np.exp(-((pos - i) / 1.0) ** 2)
+    x *= 0.62 + 0.38 * (np.sin(2 * np.pi * np.cumsum(95 + 130 * t / d) / R) > 0.2)
+    x *= np.interp(t / d, [0, 0.08, 0.85, 1], [0, 0.55, 1, 0]) ** 1.2
+    tt = t_(0.16)
+    fim = fft_filtro(rng.standard_normal(len(tt)), 1800, 9000) * np.exp(-tt / 0.012) * 1.5 + 0.8 * np.sin(2 * np.pi * 240 * tt) * np.exp(-tt / 0.02)
+    y = np.concatenate([x / np.abs(x).max(), np.zeros(int(0.14 * R))]); a = int(0.335 * R)
+    y[a:a + len(fim)] += fim[: len(y) - a] * 0.5
+    return y
+
 for nome, fn in (("pop", pop), ("whoosh", whoosh), ("impacto", impacto), ("sting", sting), ("scratch", scratch), ("boing", boing), ("apito_sobe", apito_sobe),
-                 ("apito_desce", apito_desce), ("grilos", grilos), ("badumtss", badumtss), ("kaching", kaching)):
+                 ("apito_desce", apito_desce), ("grilos", grilos), ("badumtss", badumtss), ("kaching", kaching),
+                 ("clique", clique), ("pano", pano), ("sopro", sopro), ("lamina", lamina)):
     salvar(nome, fn())
     print("ok", nome)

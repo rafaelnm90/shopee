@@ -277,12 +277,14 @@ _PEDIDO_DO_LUGAR = (
     "segundos, \"topo\": 0 a 100, \"base\": 0 a 100}]; sem rosto, [].\n")
 
 
-def _pedido_sem_fala(estilo, nome, duracao, quantos, frase=""):
+def _pedido_sem_fala(estilo, nome, duracao, quantos, frase="", na_cena=False):
     return (
         f"Você edita vídeos curtos de produto para o Brasil. Veja o vídeo ({duracao:.0f} s), do produto \"{nome}\". "
         f"Ninguém fala do produto nele, e ele vai no estilo {NOMES[estilo]}, com textos curtos na tela. "
         + (_REGRAS_DA_ZOEIRA if estilo == ZOEIRA else _REGRAS_DO_DINAMICO)
-        + (f"O 1º texto é esta frase, e os outros seguem dela: \"{frase}\". " if frase else "") + _NUNCA
+        + (f"Antes do vídeo, esta frase abre sozinha na tela: \"{frase}\". Os textos seguem dela, sem repeti-la. "
+           if frase and na_cena else
+           f"O 1º texto é esta frase, e os outros seguem dela: \"{frase}\". " if frase else "") + _NUNCA
         + "Só vale o que o vídeo mostra.\n\nResponda só com um JSON com estas chaves:\n"
         "- \"musica\": true se já há música tocando no vídeo; senão, false;\n"
         f"- \"textos\": {quantos} textos, um depois do outro, do começo ao fim do vídeo, cada um com 2 a 6 palavras "
@@ -409,9 +411,11 @@ def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
                             if isinstance(e, dict) and e.get("emoji") in permitidos and _indice(e.get("palavra"), total)]
         marcas["arremate"] = int(dados["arremate"]) if _indice(dados.get("arremate"), total) else None
     if not palavras or marcas.get("fala") == "conversa":
-        frase = _frase_do_comeco(estilo, textos)
-        dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao), frase))
-        marcas["textos"] = _revisados(_com_a_frase(frase, _textos_curtos(
+        # Com a frase na cena de antes do vídeo (cena_da_frase), os textos seguem dela, nos dois estilos.
+        na_cena = bool((textos or {}).get("frase_na_cena"))
+        frase = (textos or {}).get("gancho") or "" if na_cena else _frase_do_comeco(estilo, textos)
+        dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao), frase, na_cena))
+        marcas["textos"] = _revisados(_com_a_frase("" if na_cena else frase, _textos_curtos(
             dados.get("textos"), duracao, (textos or {}).get("marcas") or (), permitidos)))
         marcas["suspense"] = _numero(dados.get("suspense"), 1.5, max(1.5, duracao - 3.0))
     if isinstance(dados.get("musica"), bool):
@@ -1011,8 +1015,9 @@ def musica_por_baixo(video, palavras, musica, destino):
 # --- O plano ---
 
 def _textos_de_reserva(textos, duracao):
-    """Sem os textos curtos da IA: a frase do começo e a vantagem que o robô já tem do vídeo."""
-    frases = [t for t in (textos.get("gancho") or textos.get("nome"), textos.get("vantagem")) if t]
+    """Sem os textos curtos da IA: a frase do começo (se ela não abriu sozinha na cena) e a vantagem que o robô já tem."""
+    comeco = textos.get("nome") if textos.get("frase_na_cena") else textos.get("gancho") or textos.get("nome")
+    frases = [t for t in (comeco, textos.get("vantagem")) if t]
     parte = duracao / 3                 # o fim é da chamada do robô
     return [{"inicio": round(k * parte + 0.1, 2), "texto": frase, "forte": max(frase.split(), key=len), "emoji": ""}
             for k, frase in enumerate(frases)]
@@ -1059,6 +1064,9 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     else:
         efeitos = _montar_o_dinamico(plano, blocos, cortes_do_video(video, duracao), marcas, duracao, arremate, sorte)
     plano["som"] = som_do_plano(video, marcas, palavras, com_musica, musica, efeitos, duracao)
+    # Onde o produto está no 1º quadro, para o holofote da cena da frase (cena_da_frase).
+    x, y = _produto_em(marcas, 0.0)
+    plano["produto_no_comeco"] = [round(x), round(y)]
     return plano
 
 
@@ -1211,6 +1219,17 @@ def desenhar(plano, destino, espera=LIMITE_DO_DESENHO):
         logger.warning(f"⚠️ [Estilos] O desenho falhou: {(erro or ['sem motivo'])[-1][:200]}")
         return SEM_O_DESENHO
     return ""
+
+
+def primeiro_quadro(plano, pasta):
+    """O 1º quadro do vídeo do plano, sem nenhum texto nem emoji nosso, em PNG (bytes): o que está atrás da cena da frase."""
+    limpo, caminho = dict(plano, textos=[], emojis=[]), os.path.join(pasta, "plano_do_quadro.json")
+    with open(caminho, "w", encoding="utf-8") as arquivo:
+        json.dump(limpo, arquivo, ensure_ascii=False)
+    programa = os.path.join(os.path.dirname(os.path.abspath(__file__)), "desenho_dos_estilos.py")
+    subprocess.run([sys.executable, programa, caminho, pasta, "0"], capture_output=True, timeout=60, check=True)
+    with open(os.path.join(pasta, "q_00.00.png"), "rb") as arquivo:
+        return arquivo.read()
 
 
 def juntar_o_som(mudo, plano, destino, espera=180):

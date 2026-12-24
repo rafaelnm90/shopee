@@ -1,0 +1,320 @@
+"""
+A cena da frase do começo dos vídeos que o servidor edita sozinho, sem o Claude (P463 1, 24/12/2026).
+
+Depois da capa, uns 2 segundos com a frase sozinha na tela, em letra dourada com serifa, e, atrás dela, o 1º quadro do
+vídeo escondido, que se revela quando ela acaba: a luz acende, a cortina na cor do produto abre, a imagem desembaça, o
+holofote acha o produto ou a lâmina de luz corta a tela (desenho_da_cena.CENAS). A música vai abafada e abre no mesmo
+instante, com o som da coisa. O vídeo começa logo depois, inteiro, e a miniatura entra com ele. O padrão que o Rafael
+aprovou em três vídeos do Claude: DECISOES.md, Trabalho com o Claude.
+
+Vale nos três estilos (Normal, Zoeira e Dinâmico). Quem usa é o edicao_video, que põe a cena entre a capa e o vídeo
+(videos.com_foto_e_miniatura, cena). Sem a frase, com o texto do próprio criador na tela, sem o tempo que a Shopee Vídeo
+aceita ou com um 1º quadro escuro ou liso, o vídeo vai como antes, com a frase no lugar dela. O desenho sai num processo à
+parte (desenho_da_cena.py). Aqui ficam a escolha da cena, a frase em partes, o som e o registro.
+"""
+import json
+import logging
+import os
+import random
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+from collections import OrderedDict
+
+import db
+import registro_processos
+import videos
+
+logger = logging.getLogger(__name__)
+
+LIGADA = True
+CHAVE = "cena_da_frase"                 # a cena do último vídeo, para a seguinte ser outra
+PROCESSO = "edição do vídeo: cena da frase"
+LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE = "luz", "cortina", "embacado", "holofote", "corte"
+CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE)
+NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a imagem que desembaça",
+         HOLOFOTE: "o holofote", CORTE: "a lâmina de luz"}
+SEM_A_CENA = "sem a cena"
+
+# O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos).
+NO_PROMPT = ("- \"cena\": como a imagem se revela quando a frase do começo acaba, a que mais combina com o que a frase diz e com "
+             "o produto: \"cortina\" (uma cortina de teatro na cor do produto: roupa, calçado, bolsa, beleza, o que se exibe), "
+             "\"luz\" (a luz acende: eletrônico, cozinha, o que acende, mostra ou surpreende), \"embacado\" (o vidro embaçado fica "
+             "nítido: limpeza, banho, bebida, o que era confuso e fica claro), \"holofote\" (a roda de luz acha o produto no "
+             "escuro: um objeto só, um detalhe, um achado) ou \"corte\" (uma lâmina de luz corta a tela em duas: o que corta, "
+             "abre, separa ou acaba com um problema);\n")
+# Sem a escolha da IA, pelo nome do produto e pela frase.
+_PELAS_PALAVRAS = (
+    (CORTE, r"\b(?:cort\w+|faca|facas|tesoura|serra|lâmina|fatiador|ralador|abridor|aparador|barbeador|nunca mais|chega de|adeus)\b"),
+    (CORTINA, r"\b(?:vestido|blusa|camis\w+|calça|saia|short|bermuda|conjunto|macacão|biqu[ií]ni|maiô|tênis|sand[aá]lia|rasteirinha|"
+              r"chinelo|sapato|bota|bolsa|mochila|colar|brinco|rel[oó]gio|óculos|batom|perfume|maquiagem|esmalte|cílios)\b"),
+    (EMBACADO, r"\b(?:limp\w+|mop|rodo|esponja|sab[ãa]o|detergente|banho|banheiro|chuveiro|toalha|garrafa|copo|squeeze|espelho|vidro|"
+               r"janela|box|desembaç\w+|umidificador|climatizador|ventilador)\b"),
+    (LUZ, r"\b(?:lumin[aá]ria|l[aâ]mpada|led|abajur|lanterna|pisca\w*|refletor|fritadeira|air ?fryer|forno|panela|cafeteira|mixer|"
+          r"liquidificador|caixa de som|fone|carregador|smart\w*|árvore|natal)\b"),
+)
+
+# --- A frase em partes ---
+
+_ABERTURAS_FIXAS = ((r"^achei na shopee[,:]?\s+", "Achei na Shopee"), (r"^pov\s*[:,-]?\s+", "POV"))
+_ARTIGOS = {"o", "a", "os", "as", "um", "uma", "esse", "essa", "este", "esta", "meu", "minha", "seu", "sua", "no", "na", "do", "da"}
+_LIGACOES = {"de", "que", "e", "com", "pra", "para", "por", "em", "no", "na", "do", "da", "dos", "das", "nos", "nas", "sem", "ao", "à", "pro"}
+LETRAS_IDEAIS_DA_FORTE, MAXIMO_DA_FORTE = 12, 20
+LETRAS_DE_UMA_LINHA = 25
+
+
+def _letras(palavras):
+    return len(" ".join(palavras))
+
+
+def _nota_do_corte(meio, forte):
+    """Quanto o corte da frase em meio e parte forte é bom: a parte forte curta e inteira, e o meio que pede por ela."""
+    letras = _letras(forte)
+    nota = -abs(letras - LETRAS_IDEAIS_DA_FORTE) * (0.55 if letras > LETRAS_IDEAIS_DA_FORTE else 0.8)
+    comeca = forte[0].lower()
+    nota -= 5 if comeca in ("que", "e") else 2.5 if comeca in _LIGACOES else 1.5 if comeca in _ARTIGOS else 0
+    if meio:
+        acaba = meio[-1].lower()
+        nota -= 9 if len(meio) == 1 and len(meio[0]) <= 3 else 0
+        nota -= 5 if acaba in _ARTIGOS else 2.5 if acaba in ("de", "mais", "sem", "muito", "super") else 0
+        nota += 1.5 if acaba == "que" else 0
+        nota -= max(0, _letras(meio) - 2 * LETRAS_DE_UMA_LINHA) * 2
+    else:
+        nota += 2 if letras <= 18 else -1.5     # a frase curta vai inteira em dourado
+    return nota
+
+
+def _em_linhas(palavras):
+    """O meio em até 2 linhas parecidas, sem acabar a de cima num artigo."""
+    if not palavras or _letras(palavras) <= LETRAS_DE_UMA_LINHA:
+        return [" ".join(palavras)] if palavras else []
+    cortes = range(1, len(palavras))
+    k = min(cortes, key=lambda i: abs(_letras(palavras[:i]) - _letras(palavras[i:])) + (6 if palavras[i - 1].lower() in _ARTIGOS else 0))
+    return [" ".join(palavras[:k]), " ".join(palavras[k:])]
+
+
+def partes_da_frase(frase):
+    """
+    {"cima", "linhas", "forte"} da frase do começo: "Achei na Shopee" (ou "POV") pequeno em cima, o meio em até 2 linhas e a
+    parte forte, as últimas palavras, grande e dourada. None com a frase vazia.
+    """
+    resto, cima = " ".join(str(frase or "").split()), ""
+    for padrao, rotulo in _ABERTURAS_FIXAS:
+        achado = re.match(padrao, resto, re.I)
+        if achado and resto[achado.end():]:
+            cima, resto = rotulo, resto[achado.end():]
+            break
+    palavras = resto.split()
+    if not palavras:
+        return None
+    # A parte forte sempre no fim, onde a imagem se revela.
+    cortes = [k for k in range(len(palavras)) if _letras(palavras[k:]) <= MAXIMO_DA_FORTE] or [len(palavras) - 1]
+    k = max(cortes, key=lambda i: (_nota_do_corte(palavras[:i], palavras[i:]), -i))
+    return {"cima": cima, "linhas": _em_linhas(palavras[:k]), "forte": " ".join(palavras[k:])}
+
+
+# --- A escolha e o tempo ---
+
+# Quanto a frase fica antes de a imagem se revelar: a do molde e, na mais comprida, mais um pouco para dar tempo de ler.
+FICA, FICA_NO_MAXIMO, LETRAS_NO_MOLDE, POR_LETRA = 1.45, 2.05, 40, 0.025
+REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66}     # as do desenho_da_cena
+SOBRA = 0.05
+SEM_FRASE, TEXTO_DO_CRIADOR = "a IA não deu a frase do começo", "o vídeo já tem o texto do criador"
+LONGO_DEMAIS = "passaria do tempo que a Shopee Vídeo aceita"
+QUADRO_RUIM = "o 1º quadro é escuro ou liso demais"
+SEM_O_DESENHO, DESENHO_LENTO = "o desenho não saiu", "o desenho passou do tempo"
+FALHAS = (SEM_O_DESENHO, DESENHO_LENTO)
+LIMITE_DO_DESENHO = 90                  # s, com o servidor ocupado; o normal são uns 10
+
+
+def tempos(frase, cena):
+    """(o segundo em que a imagem se revela, a duração da cena)."""
+    revela = min(FICA_NO_MAXIMO, FICA + max(0, len(frase) - LETRAS_NO_MOLDE) * POR_LETRA)
+    # Em quadros inteiros, para o vídeo entrar no quadro seguinte ao último da cena.
+    duracao = round((revela + REVELACAO[cena] + SOBRA) * videos.QUADROS_POR_SEGUNDO) / videos.QUADROS_POR_SEGUNDO
+    return round(revela, 3), round(duracao, 3)
+
+
+def por_que_nao(textos, duracao, segundos_da_capa):
+    """O porquê fixo de o vídeo ir sem a cena, só pelos textos e pelo tempo dele; "" quando ela cabe."""
+    import edicao_video
+    if edicao_video.lugar_dos_textos(textos) == edicao_video.SEM_LUGAR or (textos or {}).get("texto_no_video"):
+        return TEXTO_DO_CRIADOR
+    frase = (textos or {}).get("gancho") or ""
+    if not partes_da_frase(frase):
+        return SEM_FRASE
+    mais_longa = max(tempos(frase, cena)[1] for cena in CENAS)
+    if not duracao or segundos_da_capa + mais_longa + duracao > videos.TEMPO_NA_SHOPEE_VIDEO[1]:
+        return LONGO_DEMAIS
+    return ""
+
+
+def pelas_palavras(nome, frase):
+    """A cena que combina pelas palavras do produto e da frase; "" sem nenhuma."""
+    texto = f"{nome or ''} {frase or ''}"
+    return next((cena for cena, padrao in _PELAS_PALAVRAS if re.search(padrao, texto, re.I)), "")
+
+
+def escolher(textos, nome="", sorte=random):
+    """
+    A cena do vídeo: a que a IA escolheu (textos["cena"]), a das palavras dele ou uma sorteada, nesta ordem, e nunca a do
+    vídeo anterior.
+    """
+    outras = list(CENAS)
+    sorte.shuffle(outras)
+    ordem = [c for c in ((textos or {}).get("cena"), pelas_palavras(nome, (textos or {}).get("gancho"))) if c in CENAS] + outras
+
+    def andar(dados):
+        cena = next(c for c in ordem if c != dados.get("ultima"))
+        dados["ultima"] = cena
+        return cena
+    try:
+        return db.atualizar_config(CHAVE, andar) or ordem[0]
+    except Exception as e:
+        logger.warning(f"⚠️ [Cena da frase] A última cena não foi lida: {type(e).__name__}")
+        return ordem[0]
+
+
+def quadro_serve(png):
+    """O 1º quadro mostra alguma coisa? (nem preto, nem de uma cor só: o vídeo que abre com um fade)"""
+    import io
+
+    from PIL import Image, ImageStat
+    try:
+        imagem = Image.open(io.BytesIO(png or b"")).convert("L").crop((72, 128, 648, 1152))
+    except Exception:
+        return False
+    medida = ImageStat.Stat(imagem)
+    return medida.mean[0] >= 22 and medida.stddev[0] >= 9
+
+
+# --- O som ---
+
+PASTA_DOS_SONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia", "estilos", "sons")
+# O som da revelação de cada cena: (o arquivo, quanto antes dela ele começa, o volume). Fica uns 6 dB abaixo da música.
+SONS = {LUZ: ("clique", 0.01, 0.62), CORTINA: ("pano", 0.16, 0.50), EMBACADO: ("sopro", 0.10, 0.42),
+        HOLOFOTE: ("sopro", 0.10, 0.42), CORTE: ("lamina", 0.0, 0.60)}
+SOME_NA_FALA = 0.40                     # s: a música que só existe na cena some quando a voz do vídeo entra
+
+
+def _comando_do_som(cena, revela, duracao, destino, base=None):
+    """
+    O ffmpeg do som da cena, já no volume em que ele vai: só o som da revelação ou, com a base ({"arquivo", "de", "ganho_db",
+    "ate_db", "some"}), a música por baixo, abafada até a revelação. ate_db: o volume com que ela segue no vídeo; some: ela
+    acaba junto com a cena.
+    """
+    nome, antes, volume = SONS[cena]
+    atraso = round(max(0.0, revela - antes) * 1000)
+    preparo = "aresample=44100,aformat=channel_layouts=stereo"
+    entradas = ["-i", os.path.join(PASTA_DOS_SONS, f"{nome}.flac")]
+    filtros, vozes = [f"[0:a]{preparo},volume={volume},adelay={atraso}|{atraso}[efeito]"], "[efeito]"
+    if base:
+        entradas += ["-i", base["arquivo"]]
+        segue = float(base.get("ate_db", base["ganho_db"])) - float(base["ganho_db"])
+        filtro = (f"[1:a]{preparo},atrim=start={max(0.0, base['de']):.3f},asetpts=PTS-STARTPTS,aloop=loop=-1:size=2000000000,"
+                  f"atrim=0:{duracao:.3f},asetpts=PTS-STARTPTS,volume={base['ganho_db']:.2f}dB,afade=t=in:d=0.12")
+        if base.get("some"):
+            filtro += f",afade=t=out:st={max(0.0, duracao - SOME_NA_FALA):.3f}:d={SOME_NA_FALA}"
+        elif abs(segue) > 0.5:
+            filtro += (f",volume=eval=frame:volume='pow(10\\,{segue:.2f}*min(1\\,max(0\\,(t-{revela:.3f})/"
+                       f"{max(0.1, duracao - revela):.3f}))/20)'")
+        filtros += [filtro + "[musica]", videos.abafar_ate(revela, "[musica]", "[base]")]
+        vozes += "[base]"
+    filtros.append(f"{vozes}amix=inputs={2 if base else 1}:normalize=0:duration=longest,apad=whole_dur={duracao:.3f},"
+                   f"atrim=0:{duracao:.3f},alimiter=limit={videos.PICO_DO_SOM}:level=disabled[som]")
+    return (["ffmpeg", "-v", "error", "-y"] + entradas + ["-filter_complex", ";".join(filtros), "-map", "[som]", "-ar", "44100",
+            "-c:a", "pcm_s16le", destino])
+
+
+def fazer_o_som(cena, revela, duracao, destino, base=None):
+    """O som da cena (_comando_do_som) em destino; False quando não saiu, e ela vai muda."""
+    for tentativa in ([base, None] if base else [None]):
+        try:
+            feito = subprocess.run(_comando_do_som(cena, revela, duracao, destino, tentativa), capture_output=True, timeout=60)
+            if not feito.returncode and os.path.exists(destino):
+                return True
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return False
+
+
+# --- A cena ---
+
+def desenhar(plano, destino, espera=LIMITE_DO_DESENHO):
+    """A cena do plano, sem som, em destino, num processo à parte (desenho_da_cena.py). Devolve "" ou o porquê fixo."""
+    programa = os.path.join(os.path.dirname(os.path.abspath(__file__)), "desenho_da_cena.py")
+    caminho = destino + ".json"
+    with open(caminho, "w", encoding="utf-8") as arquivo:
+        json.dump(plano, arquivo, ensure_ascii=False)
+    try:
+        feito = subprocess.run(["nice", "-n", "5", sys.executable, programa, caminho, destino], capture_output=True, timeout=espera)
+    except subprocess.TimeoutExpired:
+        return DESENHO_LENTO
+    except OSError:
+        return SEM_O_DESENHO
+    finally:
+        os.remove(caminho)
+    if feito.returncode or not os.path.exists(destino):
+        erro = (feito.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+        logger.warning(f"⚠️ [Cena da frase] O desenho falhou: {(erro or ['sem motivo'])[-1][:200]}")
+        return SEM_O_DESENHO
+    return ""
+
+
+def fazer(quadro, frase, cena, pasta, cor=None, centro=None, base=None):
+    """
+    A cena pronta na pasta, para o videos.com_foto_e_miniatura: {"video", "som", "segundos", "revela", "cena", "frase"}, ou o
+    porquê fixo (texto) de ela não sair. quadro: o 1º quadro do vídeo na tela (PNG); cor: a do produto (RGB); centro: onde o
+    produto está (px de 720x1280); base: a música da cena (_comando_do_som).
+    """
+    if not quadro_serve(quadro):
+        return QUADRO_RUIM
+    revela, duracao = tempos(frase, cena)
+    caminho = os.path.join(pasta, "cena_quadro.png")
+    with open(caminho, "wb") as arquivo:
+        arquivo.write(quadro)
+    video, som = os.path.join(pasta, "cena.mp4"), os.path.join(pasta, "cena.wav")
+    porque = desenhar({"quadro": caminho, "cena": cena, "cor": list(cor) if cor else None, "centro": list(centro) if centro else None,
+                       "frase": partes_da_frase(frase), "revela": revela, "duracao": duracao}, video)
+    if porque:
+        return porque
+    return {"video": video, "som": som if fazer_o_som(cena, revela, duracao, som, base) else None, "segundos": duracao,
+            "revela": revela, "cena": cena, "frase": frase}
+
+
+def registrar(cena):
+    """O registro da cena que saiu, ou do porquê (texto fixo) de o vídeo ir sem ela."""
+    if isinstance(cena, dict):
+        registro_processos.registrar("shopee_video", PROCESSO, NOMES[cena["cena"]], f"{cena['segundos']:.1f} s", ok=True)
+    else:
+        registro_processos.registrar("shopee_video", PROCESSO, SEM_A_CENA, cena, ok=False if cena in FALHAS else None)
+
+
+# Quantos segundos a cena pôs em cada vídeo pronto, para a conferência dele (olhar_critico) não tomar a cena por defeito.
+VIDEOS_LEMBRADOS = 20
+_com_a_cena = OrderedDict()
+_trava = threading.Lock()
+
+
+def lembrar(video, segundos):
+    marca = videos.marca_do_arquivo(video)
+    if marca is None:
+        return
+    with _trava:
+        _com_a_cena[marca] = segundos
+        while len(_com_a_cena) > VIDEOS_LEMBRADOS:
+            _com_a_cena.popitem(last=False)
+
+
+def segundos_no(video):
+    """Quantos segundos a cena pôs neste vídeo pronto; 0 no que foi sem ela."""
+    marca = videos.marca_do_arquivo(video)
+    with _trava:
+        return _com_a_cena.get(marca, 0.0) if marca is not None else 0.0
+
+
+def pasta_da_cena(destino):
+    """Uma pasta temporária ao lado do destino, para a cena de um vídeo."""
+    return tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino)))
