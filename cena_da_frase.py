@@ -184,11 +184,25 @@ def pelas_palavras(nome, frase):
     return next((cena for cena, padrao in _PELAS_PALAVRAS if re.search(padrao, texto, re.I)), "")
 
 
+# O texto do próprio criador no 1º quadro, atrás da frase: com a luz ou o embaçado, ele aparece embaixo dela (o "Forninho" atrás
+# do "no forno novo", numa amostra de 24/12/2026). A cortina tapa o quadro inteiro até a frase acabar.
+LUGAR_DA_FRASE, NO_COMECO = (24.0, 64.0), 0.6          # % da altura do vídeo e s
+
+
+def do_criador_no_comeco(textos):
+    """O criador pôs um texto no 1º quadro, no lugar da frase? (por_cima, da IA e do leitor: texto_do_criador)"""
+    return any(len(caixa) >= 6 and caixa[4] <= NO_COMECO and min(caixa[3], LUGAR_DA_FRASE[1]) > max(caixa[2], LUGAR_DA_FRASE[0])
+               for caixa in (textos or {}).get("por_cima") or ())
+
+
 def escolher(textos, nome="", sorte=random, onde=None):
     """
     A cena do vídeo: a que a IA escolheu (textos["cena"]), a das palavras dele ou uma sorteada, nesta ordem, e nunca a do
-    vídeo anterior. onde: o produto no 1º quadro (px); sem ele num lugar que a luz alcança, o holofote fica de fora.
+    vídeo anterior. onde: o produto no 1º quadro (px); sem ele num lugar que a luz alcança, o holofote fica de fora. Com o
+    texto do criador atrás da frase (do_criador_no_comeco), sempre a cortina.
     """
+    if do_criador_no_comeco(textos):
+        return CORTINA
     outras = [cena for cena in CENAS if cena != HOLOFOTE or a_luz_alcanca(onde)]
     sorte.shuffle(outras)
     ordem = [c for c in ((textos or {}).get("cena"), pelas_palavras(nome, (textos or {}).get("gancho"))) if c in outras] + outras
