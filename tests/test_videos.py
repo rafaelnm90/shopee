@@ -5,6 +5,7 @@ import glob
 import os
 import shutil
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -311,7 +312,9 @@ def test_abertura_do_exemplo_com_a_passagem_de_uma_capa_para_a_outra(tmp_path):
     def vermelho(numero):
         saida = subprocess.run(["ffmpeg", "-v", "error", "-i", destino, "-vf", f"select=eq(n\\,{numero})",
                                 "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"], capture_output=True).stdout
-        return Image.open(io.BytesIO(saida)).convert("RGB").getpixel((360, 640))[0]
+        aberta = Image.open(io.BytesIO(saida)).convert("RGB")
+        assert aberta.size == videos.TELA_DO_ARQUIVO
+        return aberta.getpixel((540, 960))[0]
 
     assert vermelho(0) > 200 and 60 < vermelho(5) < 190 and vermelho(12) < 40 and vermelho(50) < 40
     assert videos.abertura_com_passagem(b"nao e imagem", png((0, 0, 0)), destino) == "a capa não é uma imagem que abre"
@@ -334,7 +337,7 @@ def test_a_miniatura_espera_a_frase_do_comeco_sair():
     base = dict(foto="f.jpg", video="v.mp4", destino="d.mp4", segundos=1.5, miniatura=180, centro=(576, 128), com_audio=False)
     filtro = lambda comando: comando[comando.index("-filter_complex") + 1]
     de_sempre = filtro(videos.comando_foto_e_miniatura(**base))
-    assert "[corpo][mini]overlay=x=576-w/2:y=128-h/2:shortest=1[comfoto]" in de_sempre and "gte(t," not in de_sempre
+    assert "[corpo][mini]overlay=x=864-w/2:y=192-h/2:shortest=1[comfoto]" in de_sempre and "gte(t," not in de_sempre
     depois = filtro(videos.comando_foto_e_miniatura(**base, espera_da_miniatura=2.0))
     assert "shortest=1:enable='gte(t,2.000)'[comfoto]" in depois and "fade=t=in:st=2.000:d=0.25:alpha=1[mini]" in depois
     # Com a miniatura que troca de foto, a 1ª entra na hora dela e as outras seguem na vez.
@@ -374,15 +377,38 @@ def test_cada_imagem_entra_na_tabela_do_hd_e_o_video_do_criador_fica_como_veio()
     assert remontado[-len(videos.ETIQUETA_DAS_CORES) - 3:-3] == videos.ETIQUETA_DAS_CORES
 
 
+def test_a_edicao_sai_em_1080_e_o_video_comprido_cabe_no_que_o_bot_manda(monkeypatch, tmp_path):
+    # Escolha do Rafael (24/12/2026, P464 3): os lugares são pensados em 720x1280, e o arquivo sai em 1080x1920.
+    assert [videos.px(medida) for medida in (0, 47, 180, 368, 720, 1280)] == [0, 71, 270, 552, 1080, 1920]
+    # O vídeo de 15 s cabe de sobra e vai sem limite; o de 1 minuto leva a taxa máxima, e o arquivo fica abaixo de 50 MB.
+    assert videos.taxa_que_cabe(15) == 0
+    taxa = videos.taxa_que_cabe(62)
+    assert 5000 < taxa < 6500 and (taxa + 128) * 1000 / 8 * 62 < 47 * 1024 * 1024
+    base = dict(foto="f.jpg", video="v.mp4", destino="d.mp4", segundos=1.5, miniatura=180, centro=(576, 128), com_audio=False)
+    assert "-maxrate" not in videos.comando_foto_e_miniatura(**base)
+    comando = videos.comando_foto_e_miniatura(**base, taxa=taxa)
+    assert comando[comando.index("-maxrate") + 1] == f"{taxa}k" and comando[comando.index("-bufsize") + 1] == f"{2 * taxa}k"
+    # A duração conta a capa, a cena da frase e o vídeo.
+    pedidos = []
+    monkeypatch.setattr(videos, "duracao", lambda caminho, timeout=30: 56.5)
+    monkeypatch.setattr(videos, "imagem_abre", lambda caminho: True)
+    monkeypatch.setattr(videos, "tem_audio", lambda caminho: False)
+    monkeypatch.setattr(videos, "taxa_que_cabe", lambda segundos: pedidos.append(segundos) or 0)
+    monkeypatch.setattr(videos.subprocess, "run", lambda comando, **k: SimpleNamespace(returncode=1))
+    assert videos.com_foto_e_miniatura("v.mp4", b"foto", str(tmp_path / "d.mp4"), 1.5,
+                                       cena={"video": "c.mp4", "som": "", "segundos": 2.0, "revela": 1.5}).startswith("o ffmpeg")
+    assert pedidos == [60.0]
+
+
 def test_cortes_e_ritmo_com_zoom_aproxima_o_trecho_em_9_por_16():
     # O corte do parado do vídeo de IA (P255 1): o trecho depois de cada corte entra com um zoom leve, para o pulo
-    # parecer de propósito. Cada trecho já vai a 720x1280 antes da emenda, e o recorte do zoom fica em 9:16 exato.
-    assert videos.recorte_do_zoom(1.08) == "crop=666:1184,scale=720:1280,setsar=1"
+    # parecer de propósito. Cada trecho já vai a 1080x1920 antes da emenda, e o recorte do zoom fica em 9:16 exato.
+    zoom = "crop=990:1760,scale=1080:1920:flags=lanczos,setsar=1"
+    assert videos.recorte_do_zoom(1.08) == zoom
     comando = videos.comando_cortes_e_ritmo("v.mp4", [(0, 3.59, 1.0, 1.0), (8.37, 13.29, 1.0, 1.08)], "d.mp4", True)
     filtro = comando[comando.index("-filter_complex") + 1]
-    assert f"setpts=(PTS-STARTPTS)/1,{videos.FILTRO_720P},setsar=1[c0]" in filtro
-    assert (f"setpts=(PTS-STARTPTS)/1,{videos.FILTRO_720P},setsar=1,crop=666:1184,scale=720:1280,setsar=1[c1]"
-            in filtro)
+    assert f"setpts=(PTS-STARTPTS)/1,{videos.FILTRO_DA_EDICAO},setsar=1[c0]" in filtro
+    assert f"setpts=(PTS-STARTPTS)/1,{videos.FILTRO_DA_EDICAO},setsar=1,{zoom}[c1]" in filtro
     assert "concat=n=2:v=1:a=1" in filtro
     # Sem zoom em nenhum trecho, o comando é o de sempre (o do Editor 2).
     sem_zoom = videos.comando_cortes_e_ritmo("v.mp4", [(0, 2, 1.0)], "d.mp4", False)
@@ -424,7 +450,8 @@ def test_cores_das_imagens_no_video_como_o_celular_le(tmp_path):
         saida = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(segundo), "-i", video, "-vf",
                                 "scale=in_color_matrix=bt709:out_color_matrix=bt709,format=rgb24", "-frames:v", "1",
                                 "-f", "image2pipe", "-vcodec", "png", "-"], capture_output=True, check=True).stdout
-        return Image.open(io.BytesIO(saida)).convert("RGB")
+        # O editado sai em 1080x1920, e os lugares são pensados em 720x1280.
+        return Image.open(io.BytesIO(saida)).convert("RGB").resize((720, 1280), Image.BOX)
 
     def perto(cor, esperada, folga=6):
         return all(abs(a - b) <= folga for a, b in zip(cor, esperada))
@@ -435,8 +462,8 @@ def test_cores_das_imagens_no_video_como_o_celular_le(tmp_path):
                     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", criador], check=True)
     capa = Image.new("RGB", (720, 1280), (0, 0, 0))
     ImageDraw.Draw(capa).rectangle([0, 0, 719, 299], fill=rosa)
-    moldura = Image.new("RGBA", (720, 1280), (0, 0, 0, 0))
-    ImageDraw.Draw(moldura).rectangle([100, 900, 620, 1100], outline=vermelho + (255,), width=20)
+    moldura = Image.new("RGBA", videos.TELA_DO_ARQUIVO, (0, 0, 0, 0))
+    ImageDraw.Draw(moldura).rectangle([videos.px(lado) for lado in (100, 900, 620, 1100)], outline=vermelho + (255,), width=30)
     destino = str(tmp_path / "editado.mp4")
     assert videos.com_foto_e_miniatura(criador, imagem(Image.new("RGB", (400, 400), rosa), "JPEG"), destino,
                                        segundos=1, capa=imagem(capa), moldura=imagem(moldura)) == ""
@@ -912,6 +939,7 @@ def test_a_borda_preta_fina_do_video_sai_na_edicao_normal(tmp_path):
     assert videos.tela_720p(caminho) == videos.FILTRO_720P and videos.recorte_lembrado(caminho) is None
     recorte = videos.recorte_da_tela(caminho)
     assert recorte and videos.tela_720p(caminho) == f"crop={recorte},{videos.ENCHE_A_TELA_720P}"
+    assert videos.tela_da_edicao(caminho) == f"crop={recorte},{videos.ENCHE_A_TELA_DA_EDICAO}"
     foto = io.BytesIO()
     Image.new("RGB", (400, 400), (200, 90, 90)).save(foto, "JPEG")
     assert videos.com_foto_e_miniatura(caminho, foto.getvalue(), pronto, segundos=1) == ""

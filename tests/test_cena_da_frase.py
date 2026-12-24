@@ -15,9 +15,19 @@ import edicao_video
 import estilos_da_edicao
 import olhar_critico
 import videos
+from conftest import na_tela_menor
 
 SEM_FFMPEG = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
 FRASE = "Achei na Shopee o vestido que rouba a cena"
+
+
+def _no_tempo(cena, t):
+    """O quadro da cena nesse segundo (numpy), na tela de 720x1280."""
+    import numpy
+    from PIL import Image
+    desenhado = cena.no_tempo(t)
+    assert desenhado.shape == (1920, 1080, 3)       # a cena sai no tamanho do vídeo
+    return numpy.asarray(na_tela_menor(Image.fromarray(desenhado))).astype(int)
 
 
 def _quadro(cor=(200, 150, 110)):
@@ -116,7 +126,7 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         revela, duracao = cena_da_frase.tempos(FRASE, nome)
         cena = desenho_da_cena.Cena({"quadro": str(caminho), "cena": nome, "cor": [120, 24, 48], "centro": None,
                                      "frase": cena_da_frase.partes_da_frase(FRASE), "revela": revela, "duracao": duracao})
-        com_a_frase = cena.no_tempo(revela - 0.05).astype(int)
+        com_a_frase = _no_tempo(cena, revela - 0.05)
         # A imagem fica escondida, e a parte forte da frase, dourada, no meio da tela.
         assert com_a_frase[1100:1240, 40:680].mean() < 0.62 * inteiro[1100:1240, 40:680].mean(), nome
         # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou.
@@ -125,7 +135,7 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         dourado = (r > 215) & (g > 180) & (r - b > 45)
         assert dourado.mean() > 0.02, nome
         # No último quadro, a frase já saiu, e ele é o 1º quadro do vídeo: um emenda no outro.
-        ultimo = cena.no_tempo(duracao - 1 / videos.QUADROS_POR_SEGUNDO).astype(int)
+        ultimo = _no_tempo(cena, duracao - 1 / videos.QUADROS_POR_SEGUNDO)
         assert numpy.abs(ultimo - inteiro).mean() < 6, (nome, numpy.abs(ultimo - inteiro).mean())
 
 
@@ -155,7 +165,7 @@ def test_o_holofote_so_vai_com_o_produto_num_lugar_que_a_luz_alcanca(banco, tmp_
     assert '"produto_em"' in edicao_video.prompt_dos_textos("Chaveiro")
     # A luz fica no produto, e o resto do quadro, no escuro.
     cena, revela = _desenho(tmp_path, "holofote", centro=[360, 700])
-    quadro = cena.no_tempo(revela - 0.05).astype(int)
+    quadro = _no_tempo(cena, revela - 0.05)
     assert quadro[660:740, 320:400, 0].mean() > 90 and quadro[1100:1200, 560:700].mean() < 45
 
 
@@ -166,7 +176,7 @@ def test_o_fio_da_cortina_se_apaga_atras_das_letras(tmp_path):
     assert apagado[meio] > 0.85 and apagado[80] == apagado[1200] == 0
     # Antes de a frase entrar e depois de ela sair, ele brilha inteiro.
     assert cena._atras_da_frase(0.0)[meio] == 0 and cena._atras_da_frase(revela + 0.4)[meio] == 0
-    fio = cena.no_tempo(0.02)[40:120, 340:380].astype(int)
+    fio = _no_tempo(cena, 0.02)[40:120, 340:380]
     assert ((fio[..., 0] > 130) & (fio[..., 0] - fio[..., 2] > 40)).mean() > 0.03
 
 
@@ -219,7 +229,7 @@ def test_o_video_sai_com_a_cena_no_tempo_certo_e_com_o_som_dela(tmp_path):
     pytest.importorskip("cv2")
     video = _video(tmp_path / "v.mp4")
     base = {"arquivo": video, "de": 0.0, "ganho_db": 0.0}
-    cena = cena_da_frase.fazer(videos.quadro_na_tela(video, 0, do_hd=True), FRASE, "luz", str(tmp_path), base=base)
+    cena = cena_da_frase.fazer(videos.quadro_na_tela(video, 0, do_arquivo=True), FRASE, "luz", str(tmp_path), base=base)
     assert isinstance(cena, dict), cena
     assert videos.duracao(cena["video"]) == pytest.approx(cena["segundos"], abs=0.05) and os.path.getsize(cena["som"]) > 1000
     destino = str(tmp_path / "d.mp4")

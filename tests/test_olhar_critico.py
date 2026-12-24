@@ -16,7 +16,7 @@ pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg
 SOM = "sine=frequency=440:sample_rate=44100"
 
 
-def _video(destino, segundos=4, filtro="null", som=True, tamanho="720x1280"):
+def _video(destino, segundos=4, filtro="null", som=True, tamanho="1080x1920"):
     """Um vídeo que se mexe o tempo todo (o testsrc2), com o filtro por cima."""
     entradas = ["-f", "lavfi", "-i", f"testsrc2=size={tamanho}:rate=15:duration={segundos}"]
     if som:
@@ -54,7 +54,7 @@ def test_a_imagem_congelada_e_a_duracao_errada(tmp_path, bom):
     assert olhar.defeitos(com_som, bom, abertura=3.0) == [olhar.DURACAO]
     curto = _video(tmp_path / "curto.mp4", segundos=2)
     assert olhar.defeitos(curto, bom) == [olhar.DURACAO]
-    deitado = _video(tmp_path / "deitado.mp4", tamanho="1280x720")
+    deitado = _video(tmp_path / "deitado.mp4", tamanho="1920x1080")
     assert olhar.TAMANHO in olhar.defeitos(deitado, bom)
 
 

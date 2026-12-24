@@ -394,6 +394,20 @@ def Est():
     return Estado
 
 
+def na_tela_menor(imagem):
+    """
+    A imagem da edição (os bytes, o caminho ou a do PIL) no PIL, na tela de 720x1280 em que os lugares são pensados: o
+    arquivo sai em 1080x1920 (videos.ESCALA).
+    """
+    import io
+
+    from PIL import Image
+
+    import videos
+    aberta = imagem if isinstance(imagem, Image.Image) else Image.open(io.BytesIO(imagem) if isinstance(imagem, bytes) else imagem)
+    return aberta.resize(tuple(round(lado / videos.ESCALA) for lado in aberta.size), Image.BOX)
+
+
 def rodar(coro):
     """asyncio.run com nome curto."""
     return asyncio.run(coro)
