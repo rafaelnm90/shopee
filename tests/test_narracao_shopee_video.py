@@ -116,7 +116,7 @@ def test_escolhe_so_videos_sem_fala_com_o_produto(monkeypatch, tmp_path):
 def test_a_fala_longa_demais_volta_para_a_ia_mais_curta(monkeypatch, tmp_path):
     pedidos = []
 
-    def roteiro(video, nome, duracao, palavras):
+    def roteiro(video, nome, duracao, palavras, curta=""):
         pedidos.append(palavras)
         return " ".join(["palavra"] * (30 if len(pedidos) == 1 else 12))
 
@@ -133,6 +133,86 @@ def test_a_fala_longa_demais_volta_para_a_ia_mais_curta(monkeypatch, tmp_path):
     assert [(rotulo, round(segundos, 1)) for rotulo, _wav, segundos, _v in gravadas] == [("mulher", 6.0),
                                                                                             ("homem", 6.0)]
     assert all(os.path.exists(wav) for _rotulo, wav, _segundos, _v in gravadas)
+
+
+def test_a_fala_curta_demais_e_pedida_de_novo_com_a_conta_do_que_faltou(monkeypatch):
+    # Na amostra de 23/12 (23h), a IA escreveu 46 palavras no pedido de "76 a 90", e a voz acabou aos 17 s de 40 s.
+    import api_gemini
+    import assistente_shopee_video
+    pedidos, respostas = [], []
+
+    async def analisar(video, pedido, imagens=None):
+        pedidos.append(pedido)
+        return respostas[len(pedidos) - 1]
+
+    monkeypatch.setattr(api_gemini, "analisar_video_gemini", analisar)
+    monkeypatch.setattr(assistente_shopee_video, "ler_diretrizes", lambda: "as diretrizes")
+    palavras = narracao.palavras_que_cabem(38.9)
+    respostas[:] = [" ".join(["curta"] * 46), " ".join(["inteira"] * 84)]
+    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 38.9, palavras) == " ".join(["inteira"] * 84)
+    # O pedido diz quantas frases são, e o 2º, quantas palavras vieram e quanto o vídeo ficaria sem voz.
+    assert "8 frases, de umas 11 palavras cada" in pedidos[0] and "ficou curta" not in pedidos[0]
+    assert "ficou curta: são 46 palavras" in pedidos[1] and "uns 16 segundos sem voz" in pedidos[1]
+    # A 2ª que vem mais curta (ou não vem) não toma o lugar da 1ª, e a do tamanho certo não é pedida de novo.
+    pedidos.clear()
+    respostas[:] = [" ".join(["curta"] * 46), None]
+    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 38.9, palavras) == " ".join(["curta"] * 46)
+    pedidos.clear()
+    respostas[:] = [" ".join(["certa"] * 80)]
+    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 38.9, palavras) == " ".join(["certa"] * 80)
+    assert len(pedidos) == 1
+
+
+class _KokoroDeMentira:
+    """Uma voz de mentira: 0,3 s de som por palavra, a 100 amostras por segundo."""
+
+    def __init__(self, vozes=("pf_dora",)):
+        self.vozes, self.lidas = list(vozes), []
+
+    def get_voices(self):
+        return self.vozes
+
+    def create(self, texto, voice, speed, lang):
+        self.lidas.append(texto)
+        return [0.5] * int(len(texto.split()) * 30 / speed), 100
+
+
+def test_a_voz_curta_se_espalha_ate_o_fim_do_video(monkeypatch, tmp_path):
+    fala = "Cansado de chinelo pesado? Este aqui é leve e macio. Não escorrega em casa. Toque no produto aqui embaixo."
+    kokoro = _KokoroDeMentira()
+    segundos, tempos = narracao.espalhar_a_voz(kokoro, fala, "pf_dora", str(tmp_path / "v.wav"), 20.0)
+    assert kokoro.lidas == narracao.frases_da_fala(fala) and len(tempos) == 4
+    pausas = [round(b[0] - a[1], 2) for a, b in zip(tempos, tempos[1:])]
+    # As pausas do meio não passam do máximo, e a chamada acaba onde a voz pode acabar.
+    assert pausas[:2] == [narracao.PAUSA_MAXIMA] * 2 and pausas[2] >= narracao.PAUSA_MAXIMA
+    assert round(tempos[-1][1], 1) == round(narracao.tempo_para_a_voz(20.0), 1) == round(segundos, 1)
+    # Com pouca sobra, a pausa é a que cabe; sem sobra para as pausas ou com uma frase só, fica a voz de antes.
+    voz = sum(fim - comeco for comeco, fim in tempos)
+    _segundos, tempos = narracao.espalhar_a_voz(kokoro, fala, "pf_dora", str(tmp_path / "v.wav"), voz + 1.0 + 3.0)
+    assert [round(b[0] - a[1], 1) for a, b in zip(tempos, tempos[1:])] == [1.0, 1.0, 1.0]
+    assert narracao.espalhar_a_voz(kokoro, fala, "pf_dora", str(tmp_path / "v.wav"), voz + 1.0) is None
+    assert narracao.espalhar_a_voz(kokoro, "Uma frase só.", "pf_dora", str(tmp_path / "v.wav"), 20.0) is None
+
+
+def test_a_legenda_da_voz_espalhada_vai_no_tempo_de_cada_frase(monkeypatch, tmp_path):
+    video = _video_sem_fala(monkeypatch, tmp_path, duracao=20.0)
+    destino = str(tmp_path / "narrado.mp4")
+    fala = "Cansado de chinelo pesado? Este aqui é leve e macio. Toque no produto aqui embaixo."
+
+    def misturar(video, wav, destino, duracao, mudo):
+        open(destino, "wb").write(b"narrado")
+        return True
+
+    monkeypatch.setattr(narracao, "_kokoro", _KokoroDeMentira)
+    monkeypatch.setattr(narracao, "roteiro", lambda *a, **k: fala)
+    monkeypatch.setattr(narracao, "misturar_para_postar", misturar)
+    assert narracao.narrar_para_postar(video, "Chinelo", destino) == narracao.COM_A_VOZ
+    legendas = narracao.legendas_do_roteiro(destino)
+    assert [frase for _i, _f, frase in legendas] == narracao.frases_da_fala(fala)
+    assert legendas[0] == (0.4, 1.6, "Cansado de chinelo pesado?")
+    assert legendas[1][0] == round(1.6 + narracao.PAUSA_MAXIMA, 2) and legendas[2][1] == 19.4
+    assert _registros() == [(narracao.NARRADO, "15 palavra(s) em 4 s de fala, num vídeo de 20 s, velocidade 1.00, com "
+                             "pausas até o fim do vídeo", 1)]
 
 
 def test_sem_acao_conhecida_mostra_o_uso():
