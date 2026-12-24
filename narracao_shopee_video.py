@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-A narração por voz de IA nos vídeos sem fala da Shopee Vídeo: uma fala curta que a IA escreve vendo o vídeo (gancho,
-problema, solução e chamada, só com o que o vídeo e o nome do produto mostram, sem marca nem preço), narrada por uma
-voz grátis feita no próprio servidor (o Kokoro, de código aberto), com a música ou o som do vídeo baixinho por baixo,
-e editada como os vídeos de sempre (o Editor 2, com a legenda da fala).
+A narração por voz de IA nos vídeos sem fala da Shopee Vídeo: uma fala curta, de quem mostra um achado para uma amiga, que a
+IA escreve vendo o vídeo (gancho, problema, solução e chamada, só com o que o vídeo e o nome do produto mostram) e o servidor
+monta só com as frases que servem, sem marca, preço nem promessa (montar_a_fala), narrada por uma voz grátis feita no
+próprio servidor (o Kokoro, de código aberto), com a música ou o som do vídeo baixinho por baixo, e editada como os vídeos
+de sempre (o Editor 2, com a legenda da fala).
 
 As amostras da P353 1 (resposta do Rafael em 01/12/2026): 3 vídeos sem fala da Fonte dos Vídeos do robô, cada um na
 voz de mulher e na de homem, só no privado do Rafael (fazer_as_amostras).
@@ -25,6 +26,7 @@ Decisão do Rafael (P447 1): DECISOES.md, Trabalho com o Claude.
 """
 import asyncio
 import importlib.util
+import json
 import logging
 import os
 import random
@@ -36,9 +38,10 @@ import threading
 import time
 import urllib.request
 import wave
-from collections import OrderedDict
+from collections import OrderedDict, namedtuple
 
 import db
+import promessas
 import registro_processos
 import videos
 
@@ -70,15 +73,23 @@ PALAVRAS_POR_SEGUNDO = 2.7
 COMECO_DA_VOZ = 0.4
 SOBRA_NO_FIM = 0.6
 MINIMO_DE_PALAVRAS, MAXIMO_DE_PALAVRAS = 8, 90
-# A fala enche o vídeo: a IA recebe também o mínimo, esta parte do que cabe, e quantas frases são, de umas
-# PALAVRAS_DA_FRASE cada: ela conta frases melhor do que palavras (numa amostra de 23/12/2026, com "de 76 a 90 palavras" no
-# pedido, vieram 46, e a voz acabou aos 17 s de um vídeo de 40 s). A que ainda vem com menos de PARTE_QUE_SERVE do que cabe
-# é pedida de novo, uma vez, com a conta do que faltou.
-PARTE_DA_FALA, PARTE_QUE_SERVE = 0.85, 0.7
-PALAVRAS_DA_FRASE, MINIMO_DE_FRASES = 11, 4
+# A fala enche o vídeo: a IA escreve a cena, o incômodo e PARTES_A_MAIS partes além das que cabem, e o servidor escolhe as que
+# servem (montar_a_fala). Servindo menos de PARTE_QUE_SERVE das palavras que cabem, ela é pedida de novo, uma vez. A IA conta
+# frases melhor do que palavras: numa amostra de 23/12/2026, com "de 76 a 90 palavras" no pedido, vieram 46, e a voz acabou
+# aos 17 s de um vídeo de 40 s; em 24/12/2026, vieram 117. A voz lê até a FOLGA_DAS_PALAVRAS, um pouco mais rápido.
+PARTE_QUE_SERVE, FOLGA_DAS_PALAVRAS = 0.6, 1.1
+PALAVRAS_DA_FRASE, MINIMO_DE_FRASES, PARTES_A_MAIS = 11, 4, 3
 # Sobrando mais de SOBRA_QUE_ESPALHA segundos, a voz se espalha pelo vídeo: uma pausa entre as frases, de PAUSA_DA_VOZ a
 # PAUSA_MAXIMA, e a última, a chamada, nos últimos segundos.
 SOBRA_QUE_ESPALHA, PAUSA_DA_VOZ, PAUSA_MAXIMA = 3.0, 0.35, 2.2
+# Cada parte da fala sai na hora em que aquilo aparece no vídeo (em 24/12/2026, a voz disse "essa cor marrom" com o chinelo azul
+# na tela): começa até ADIANTA segundos antes de aparecer, com no máximo ESPERA_MAXIMA de silêncio antes dela. A que aponta
+# para a tela (uma cor, "aqui") fica de fora quando só caberia com menos de A_VISTA segundos dela ainda na tela ou mais de
+# CEDO_DEMAIS antes.
+ADIANTA, ESPERA_MAXIMA, A_VISTA, CEDO_DEMAIS = 0.2, 3.5, 1.5, 1.0
+# Mais que isto sem ninguém falar, a IA é chamada de novo para contar o que aparece ali: numa amostra de 24/12/2026, a voz parou
+# aos 26 s e só voltou na chamada, aos 39.
+SILENCIO_MAXIMO = 5.0
 # A fala que passa um pouco do vídeo é lida mais rápido, até isto; passando, a IA escreve uma mais curta (1 vez).
 VELOCIDADE_MAXIMA = 1.2
 # A voz no volume das nossas músicas (edicao_video.VOLUME_DAS_MUSICAS) e o fundo (a música ou o som do vídeo) bem
@@ -108,43 +119,152 @@ SEM_A_FALA_DA_IA = "a IA não escreveu a fala"
 FALA_QUE_NAO_CABE = "a fala não coube no vídeo"
 MISTURA_QUE_FALHOU = "a mistura da voz com o som falhou"
 
-PROMPT_DO_ROTEIRO = """Você é o locutor de vídeos curtos de achadinhos da Shopee, em português do Brasil.
-Veja o vídeo (ninguém fala nele) e escreva a fala de um locutor que vai narrar por cima dele.
+# A IA que escrevia a fala corrida repetia a imagem ("a palmilha tem ranhuras", nas amostras de 24/12/2026). Agora, de cada
+# coisa, ela escreve o que a imagem mostra, no que aquilo ajuda e só então o que a amiga diz, e a voz lê só essa parte; a
+# chamada do fim é sempre a CHAMADA_DA_VOZ, posta pelo servidor.
+PROMPT_DO_ROTEIRO = """Escreva o que uma voz fala por cima de um vídeo curto de achadinho da Shopee, em português do Brasil.
+Ninguém fala no vídeo: veja-o inteiro antes de escrever.
 
 O produto: {nome}
-O vídeo tem {segundos} segundos, e a fala vai do começo ao fim dele: {frases} frases, de umas {por_frase} palavras cada (ao
-todo, de {minimo} a {palavras} palavras, contadas).
+O vídeo tem {segundos} segundos.
 
-A fala segue esta ordem, como um texto corrido, sem títulos nem números:
-1. gancho: uma frase curta que prende quem está rolando o feed (uma pergunta ou uma situação do dia a dia);
-2. problema: o incômodo do dia a dia que o produto resolve;
-3. solução: as outras frases, cada uma com uma coisa diferente que o vídeo mostra do produto, na ordem em que aparece;
-4. chamada: termine com "Toque no produto aqui embaixo."
+Quem fala é uma amiga que mostra um achado para a outra, numa conversa: palavras simples, "você", "pra", do jeito que a gente
+fala em casa. Não é comercial nem descrição de anúncio.
 
-Regras:
-- Só o que o vídeo e o nome do produto mostram: nada de medida, material, duração, resultado ou garantia que não
-apareça.
+Escreva frases curtas, de umas {por_frase} palavras cada:
+1. "cena", o gancho: uma cena que a outra vive e em que este produto ajuda;
+2. "incomodo", o problema: o que chateia nessa cena, sem exagerar e sem dizer "o problema é";
+3. "partes", a solução: {partes} partes, cada uma de uma coisa diferente que o vídeo mostra, na ordem em que aparece, do começo
+ao fim dele. Em cada uma, nesta ordem: em "de" e "ate", de que segundo a que segundo do vídeo aquilo fica na tela; em "mostra",
+o que está na imagem; em "muda", no que aquilo ajuda a outra no dia dela; e, em "fala", o que a amiga diz nessa hora. A outra já
+está vendo a imagem: a "fala" conta o que muda, e nunca descreve. Nada de "tem", "traz", "mostra" ou "aparece" na "fala".
+
+Um exemplo do jeito de falar, de outro produto ({produto_do_exemplo}):
+{exemplo}
+Comece a "cena" no jeito em que a do exemplo começa, com a cena deste produto, e não repita nenhuma frase dele.
+
+Regras das frases:
+- Só o que o vídeo e o nome do produto mostram: nada de medida, material, resultado ou garantia que não apareça.
+- Nada de saúde nem de bem-estar (aliviar, massagear, relaxar o corpo, melhorar a postura ou o sono), nem que o produto
+dura, não estraga ou não machuca: o vídeo não prova.
 - Sem preço, desconto, frete, cupom ou promoção.
-- Sem marca, nome de loja, personagem, time ou pessoa famosa: use o nome genérico do produto.
-- Sem exagero nem promessa (nada de "o melhor do mundo", "garantido" ou "milagroso").
-- Fala natural, de pessoa para pessoa, com frases curtas, e os números por extenso.
-- A palavra que todo mundo conhece no lugar do nome técnico, e o que mais importa a quem compra no lugar de como o
-produto é.
-- Sem emoji, hashtag, aspas, travessão ou lista: só o texto que o locutor vai ler.
+- Sem marca, nome de loja, personagem, time ou pessoa famosa, e sem falar do símbolo ou do logotipo que aparece nele: use o
+nome genérico do produto.
+- Sem palavra de comercial: garante, proporciona, possui, oferece, ideal, perfeito, incrível, qualidade, praticidade,
+versátil, acabamento, sofisticado, indispensável, toque especial.
+- Não diga que comprou, usou ou testou o produto.
+- Os números por extenso, e a palavra que todo mundo conhece no lugar do nome técnico.
+- Cada frase inteira, com o verbo e o ponto no fim, sem emoji, hashtag, aspas, travessão ou lista, e cada uma começando de um
+jeito. A chamada para tocar no produto vem depois, pronta: não a escreva.
 - Siga as diretrizes da Shopee Vídeo abaixo.
 
 Diretrizes da Shopee Vídeo:
 {diretrizes}
 
-Responda só com a fala."""
+Responda só com um JSON:
+{{"cena": "...", "incomodo": "...", "partes": [{{"de": 0, "ate": 0, "mostra": "...", "muda": "...", "fala": "..."}}]}}"""
 
-# O fim do pedido quando a fala de antes veio curta demais para o vídeo.
+# O jeito de falar, num exemplo inteiro por pedido: só com as regras, a fala saía como anúncio ("a palmilha texturizada acomoda
+# bem os pés a cada passo dado"). O servidor sorteia o exemplo, nunca o do vídeo anterior nem o de um produto parecido com o
+# do vídeo: com o mesmo em todo pedido, as quatro falas das amostras de 24/12/2026 começaram com "Sabe aquele".
+# (o produto, a cena, o incômodo, ((o que a imagem mostra, no que ajuda, o que a amiga diz), ...))
+EXEMPLOS_DA_VOZ = (
+    ("um organizador de gaveta", "Sabe aquela gaveta que você abre e já desiste?",
+     "Você procura a colher e acha o abridor, o pregador e até a vela de aniversário.",
+     (("seis divisórias", "acha a colher sem procurar", "Aqui cada coisa fica no seu canto, e você acha de primeira."),
+      ("a mão muda uma divisória de lugar", "guarda o que é comprido",
+       "Dá pra mudar o tamanho dos espaços, então cabe até a concha."),
+      ("a gaveta fecha", "não emperra mais", "E a gaveta volta a fechar, sem ninguém empurrar com o joelho."))),
+    ("um escorredor de louça que abre em cima da pia", "Toda vez que você lava a louça, falta lugar pra secar.",
+     "Aí o prato fica empilhado no pano, pingando na pia inteira.",
+     (("as barras abrem por cima da cuba", "a pia não fica molhada",
+       "Esse abre em cima da própria pia, e a água já cai no ralo."),
+      ("uma mão põe pratos, copos e folhas", "resolve mais de uma coisa",
+       "Vai o prato, vai o copo e ainda a salada que você acabou de lavar."),
+      ("ele é enrolado e guardado", "não ocupa lugar", "Secou tudo, é só enrolar e guardar na gaveta."))),
+    ("uma luz sem fio com sensor", "Quem nunca bateu o dedinho na quina da cama de madrugada?",
+     "Você não quer acender a luz do quarto e acordar todo mundo.",
+     (("a luz acende quando a mão passa", "não procura o interruptor no escuro",
+       "Essa acende sozinha quando você passa e apaga quando você sai."),
+      ("ela é colada na parede", "não precisa de eletricista", "É só colar na parede, sem furo e sem fio aparecendo."),
+      ("ela ilumina o armário", "acha a roupa cedo", "No armário, então, acabou a caça à blusa no escuro."))),
+    ("uma escova que tira pelo de sofá", "Se você tem bichinho em casa, já sabe como fica o sofá.",
+     "A visita senta e levanta com a calça cheia de pelo.",
+     (("a escova passa no sofá", "limpa rápido", "Passa uma vez, e olha o tanto de pelo que vem."),
+      ("um botão solta o pelo", "não suja a mão", "Depois é só apertar aqui, que ela solta tudo no lixo."),
+      ("ela limpa a cama e o carro", "uma só resolve a casa toda", "Vai no sofá, na cama e até no banco do carro."))),
+    ("uma garrafa de água com as horas marcadas", "Olha o que eu achei pra quem esquece de beber água.",
+     "O copo fica longe, e, quando você lembra, já é de noite.",
+     (("as horas marcadas na garrafa", "sabe se está bebendo pouco",
+       "Você bate o olho e já sabe quanto falta beber até o almoço."),
+      ("o canudo na tampa", "bebe sem parar o que faz", "Pelo canudo, dá pra beber até com a mão ocupada."),
+      ("a alça", "leva pra todo lado", "E, com essa alça, ela vai pendurada na bolsa."))),
+    ("um varal de chão com rodinhas", "Imagina lavar a roupa, começar a chover e não ter onde pendurar.",
+     "Vira camiseta na cadeira, meia no box e toalha na porta.",
+     (("as abas abrem dos dois lados", "pendura roupa grande", "Com as duas abas abertas, sobra lugar até pro lençol."),
+      ("ele anda nas rodinhas", "muda de lugar sem carregar", "Abriu o sol, você empurra ele até a janela."),
+      ("ele fica fechado atrás da porta", "não atrapalha a passagem", "Secou, é só fechar, que ele some atrás da porta."))),
+    ("um jogo de potes que encaixam", "Eu não sabia que dava pra guardar pote desse jeito.",
+     "Em casa, a tampa sempre some bem na hora de guardar a comida.",
+     (("um pote entra no outro", "libera o armário", "Um entra dentro do outro, e sobra espaço no armário."),
+      ("a tampa fecha com quatro travas", "fecha sem força", "A tampa fecha dos quatro lados, e você ouve o clique."),
+      ("os potes na geladeira", "acha a comida sem abrir nada",
+       "Na geladeira, você acha a sobra do almoço sem abrir um por um."))),
+)
+
+# O fim do pedido quando, da fala de antes, serve menos do que o vídeo pede (escrever_a_fala).
 PEDIDO_DE_NOVO = """
 
-Você já escreveu esta fala, e ela ficou curta: são {escritas} palavras, e o vídeo ficaria uns {faltam} segundos sem voz.
-"{curta}"
-Escreva a fala inteira de novo, com {frases} frases: ponha mais frases no meio, cada uma com uma coisa diferente que o vídeo
-mostra ou com um momento do dia a dia em que o produto ajuda, sem repetir e sem inventar nada."""
+Você já escreveu uma vez, e a fala ficou curta: servem {servem} palavras, e cabem {palavras}.{silencios}{erradas}
+Escreva tudo de novo, com {partes} partes diferentes: cada "fala" conta o que muda no dia da outra, ou um momento em que o
+produto ajuda, sem descrever a imagem, sem repetir e sem inventar nada."""
+
+# --- O que a voz não diz ---
+# O pedido já proíbe, e mesmo assim a narração de uma amostra de 24/12/2026 disse que o chinelo "massageia e garante bem-estar",
+# que ele "vai durar" e que tem "o símbolo da marca na lateral". O servidor confere cada frase: as das PROIBIDAS nunca vão, e a
+# que só soa mal (o tom de comercial, a que descreve) só vai quando faltam outras. As promessas ficam no promessas.py, que os
+# outros textos do vídeo também usam.
+# Decisão do Claude pela P449 1 (24/12/2026): DECISOES.md, Shopee Vídeo.
+FALA_DA_MARCA = "fala da marca ou do símbolo dela"
+FALA_DE_PRECO = "fala de preço, desconto ou pressa"
+DIZ_QUE_COMPROU = "diz que comprou ou usou"
+TOM_DE_COMERCIAL = "tem palavra de comercial"
+SO_DESCREVE = "só descreve o que a imagem já mostra"
+COPIA_O_EXEMPLO = "copia o exemplo do pedido"
+PROIBIDAS = (promessas.PROMETE_SAUDE, promessas.PROMETE_DEMAIS, FALA_DA_MARCA, FALA_DE_PRECO, DIZ_QUE_COMPROU, COPIA_O_EXEMPLO)
+_NAO_DIZ = (
+    (FALA_DA_MARCA, re.compile(
+        r"\b(?:da|de|pela) marca\b|\b(?:a|uma) marca\b(?! d)|\bmarca (?:famosa|conhecida|registrada|original)\b|\blogotipo\w*"
+        r"|\blogomarca\w*|\b(?:o|com|seu|pelo|do) logo\b|\bs[íi]mbolo\b|\borigina(?:l|is)\b|\baut[êe]ntic\w*|\bgrife\b"
+        r"|\bnome (?:\w+ ){0,2}(?:escrit|gravad|estampad|destaque)\w*", re.I)),
+    (DIZ_QUE_COMPROU, re.compile(
+        r"\b(?:comprei|testei|usei|experimentei)\b|\b(?:o meu|a minha) (?:j[áa] )?chegou\b|\bchegou (?:o meu|a minha)\b"
+        r"|^uso\b|\beu uso\b|\buso (?:direto|sempre|tod[oa]|muito)\b", re.I)),
+    (TOM_DE_COMERCIAL, re.compile(
+        r"\bproporcion\w*|\bidea(?:l|is)\b|\bperfeit\w*|\bincr[íi]ve(?:l|is)\b|\bqualidade\b|\bpraticidade\b|\bvers[áa]te(?:l|is)\b"
+        r"|\bvers[áa]til\b|\bversatilidade\b|\bacabamento\b|\bsofistica\w*|\bindispens[áa]ve(?:l|is)\b|\bessencia(?:l|is)\b"
+        r"|\bimperd[íi]ve(?:l|is)\b|\bmaravilhos\w*|\bsensaciona(?:l|is)\b|\brevolucion\w*|\bexcelentes?\b|\bn[ãa]o pode faltar\b"
+        r"|\bpossu(?:i|em)\b|\boferece\w*|\bapresenta\w*|\bconta com\b|\btoque especial\b|\bo problema [ée]\b", re.I)),
+)
+# "A palmilha tem ranhuras que firmam o passo", "Na frente aparecem as luzes": diz o que o produto tem ou é, ou o que se vê, e não
+# fala com a amiga. "Ele tem bolso, cabe até o seu celular" fala, e "O chato é quando aperta" não é do produto.
+_DESCREVE = re.compile(r"^(?:est[ea]s?|ess[ea]s?|[oa]s?|el[ea]s?) (?!chato|ruim|pior|dif[íi]cil|legal|bom|melhor|mais|jeito)"
+                       r"(?:[\w-]+ ){0,5}(?:tem|t[êe]m|vem|v[êe]m|é|s[ãa]o) |\b(?:traz|trazem|mostra|mostram|aparecem?|exibem?)\b",
+                       re.I)
+_COM_A_AMIGA = re.compile(r"\b(?:voc[êe]s?|seus?|suas?|pra|d[áa]|cabem?|gente|nem|olha)\b", re.I)
+CHAMADA_DA_VOZ = "Toque no produto aqui embaixo."
+# A chamada que a IA escreve mesmo assim sai, para não ser dita duas vezes.
+_CHAMADA_DA_IA = re.compile(r"\b(?:toque|toca|clique|clica) (?:aqui )?(?:n[oa] |em )?(?:produto|carrinho|sacol\w+|tela|bot[ãa]o|link)"
+                            r"|\bgarant(?:a|e|ir) (?:j[áa] )?[oa]s? s(?:eu|ua)s?\b", re.I)
+# A frase que aponta para o que está na tela naquela hora: dita com outra coisa na tela, ela mente.
+_APONTA = re.compile(r"\b(?:aqui|ali|ness[ea]s?|nest[ea]s?|cor(?:es)?|bran[cq]\w+|pret\w+|azu\w+|verd(?:es?|inh\w+)|vermelh\w+"
+                     r"|marro\w+|amarel\w+|cinz\w+|ros(?:as?|inhas?|ad\w+|[ée])|beges?|laranjas?|lil[áa]s|rox\w+|dourad\w+|pratead\w+)\b",
+                     re.I)
+
+# Uma parte da fala: o que a voz diz e de que segundo a que segundo aquilo fica na tela (None sem a resposta da IA).
+Parte = namedtuple("Parte", "fala de ate", defaults=(None, None))
+PROCESSO_DA_FALA = "edição do vídeo: fala da narração"
+FALA_CERTA, FALA_ESCOLHIDA, FALA_REFEITA = "todas servem", "sem as que não servem", "pedida de novo"
 
 _MARCAS_DAS_PARTES = re.compile(r"^\s*(?:(?:\d+\s*[.)-]|[-*•])\s*)?(?:(?:gancho|problema|solu[çc][ãa]o|chamada)\s*:\s*)?",
                                 re.I)
@@ -152,16 +272,18 @@ _EMOJIS = re.compile("[☀-➿\U0001f000-\U0001faff️‍]")
 
 
 def limpar_a_fala(texto):
-    """A fala da IA só com o que o locutor lê: numa linha, sem as marcas das partes, aspas, emojis e hashtags."""
-    if not texto:
-        return ""
-    linhas = (_MARCAS_DAS_PARTES.sub("", linha).strip() for linha in str(texto).splitlines())
-    texto = " ".join(linha for linha in linhas if linha)
-    texto = re.sub(r"#\w+", "", texto)
-    texto = _EMOJIS.sub("", texto)
-    texto = re.sub(r"[\"“”*_~`]", "", texto)
-    texto = re.sub(r"\s*[—–]\s*", ", ", texto)
-    return re.sub(r"\s+", " ", texto).strip(" ,")
+    """
+    A fala da IA só com o que a voz lê: numa linha, sem as marcas das partes, aspas, emojis e hashtags, e com o ponto no fim de
+    cada linha (sem ele, a voz lê tudo de um fôlego: uma das falas de 24/12/2026 veio com uma frase por linha, sem nenhum).
+    """
+    linhas = []
+    for linha in str(texto or "").splitlines():
+        linha = _EMOJIS.sub("", re.sub(r"#\w+", "", _MARCAS_DAS_PARTES.sub("", linha)))
+        linha = re.sub(r"\s*[—–]\s*", ", ", re.sub(r"[\"“”*_~`]", "", linha))
+        linha = re.sub(r"\s+", " ", linha).strip(" ,;")
+        if linha:
+            linhas.append(linha if linha[-1] in ".!?…" else linha + ".")
+    return " ".join(linhas)
 
 
 def contar_palavras(texto):
@@ -171,6 +293,126 @@ def contar_palavras(texto):
 def frases_da_fala(texto):
     """A fala frase por frase (o que acaba em ponto, exclamação, interrogação ou reticências)."""
     return [frase for frase in re.split(r"(?<=[.!?…])\s+", texto or "") if frase]
+
+
+def _frases_dos_exemplos():
+    """As frases dos EXEMPLOS_DA_VOZ, sem acento nem pontuação: a fala do vídeo nunca é uma delas."""
+    import edicao_video
+    return {" ".join(edicao_video._sem_acento(frase)) for _produto_dele, cena, incomodo, partes in EXEMPLOS_DA_VOZ
+            for frase in (cena, incomodo, *(parte[-1] for parte in partes))}
+
+
+def por_que_a_voz_nao_diz(frase, nome=""):
+    """O porquê fixo de a voz não dizer a frase (as PROIBIDAS primeiro) ou ""."""
+    import edicao_video
+    porque = promessas.promessa(frase, nome)
+    if porque:
+        return porque
+    if edicao_video.fala_de_promocao(frase):
+        return FALA_DE_PRECO
+    if " ".join(edicao_video._sem_acento(frase)) in _frases_dos_exemplos():
+        return COPIA_O_EXEMPLO
+    for porque, padrao in _NAO_DIZ:
+        if padrao.search(frase or ""):
+            return porque
+    return SO_DESCREVE if _DESCREVE.search(frase or "") and not _COM_A_AMIGA.search(frase) else ""
+
+
+def frases_que_nao_servem(fala, nome=""):
+    """[(frase, porquê)] das frases da fala que a voz não diz (por_que_a_voz_nao_diz)."""
+    conferidas = ((frase, por_que_a_voz_nao_diz(frase, nome)) for frase in frases_da_fala(fala))
+    return [(frase, porque) for frase, porque in conferidas if porque]
+
+
+def _na_hora(abre, partes, palavras, duracao):
+    """
+    As partes que a voz diz no vídeo de `duracao` s, depois das frases de abre e antes da chamada, em até `palavras` palavras:
+    cada uma na hora em que aquilo está na tela (de, ate) ou, sem a hora, uma depois da outra. Ficam de fora a que não cabe
+    mais, a que aponta para o que já saiu da tela ou ainda não chegou (_APONTA) e a que começa como outra já dita.
+    """
+    def leva(frase):
+        return contar_palavras(frase) / PALAVRAS_POR_SEGUNDO + PAUSA_DA_VOZ
+
+    agora = COMECO_DA_VOZ + sum(leva(frase) for frase in abre)
+    fim = COMECO_DA_VOZ + tempo_para_a_voz(duracao) - leva(CHAMADA_DA_VOZ)
+    sobram = palavras * FOLGA_DAS_PALAVRAS - contar_palavras(" ".join((*abre, CHAMADA_DA_VOZ)))
+    ditas, comecos = [], {tuple(frase.casefold().split()[:2]) for frase in abre}
+    for parte in partes:
+        comeca = max(agora, min(max(agora, (parte.de or 0.0) - ADIANTA), fim - leva(parte.fala)))
+        cedo = parte.de is not None and comeca < parte.de - CEDO_DEMAIS
+        tarde = parte.ate is not None and comeca > parte.ate - A_VISTA
+        jeito = tuple(parte.fala.casefold().split()[:2])
+        if (cedo or tarde) and _APONTA.search(parte.fala) or jeito in comecos or contar_palavras(parte.fala) > sobram \
+                or comeca + leva(parte.fala) > fim + PAUSA_DA_VOZ:
+            continue
+        ditas.append(parte)
+        comecos.add(jeito)
+        sobram -= contar_palavras(parte.fala)
+        agora = comeca + leva(parte.fala)
+    return ditas
+
+
+def montar_a_fala(escrita, nome, palavras, duracao, so_as_boas=False):
+    """
+    A fala do vídeo de `duracao` s, com até `palavras` palavras (e a FOLGA_DAS_PALAVRAS), em [Parte], das frases que a IA
+    escreveu (escrita: frases_da_resposta), na ordem delas e com a CHAMADA_DA_VOZ no fim: a cena, o incômodo e as partes que
+    servem, cada uma na hora dela (_na_hora). As que só soam mal entram quando as boas não bastam (_basta; menos com
+    so_as_boas); as PROIBIDAS, nunca. No vídeo curto, em que não caberia nenhuma parte, saem o incômodo e, depois, a cena. []
+    sem uma parte que sirva.
+    """
+    cena, incomodo, partes = escrita
+    conferidas = [(parte, por_que_a_voz_nao_diz(parte.fala, nome)) for parte in partes]
+    boas = [parte for parte, porque in conferidas if not porque]
+    todas = [parte for parte, porque in conferidas if porque not in PROIBIDAS]
+    for abre in ([cena, incomodo], [cena], []):
+        abre = [frase for frase in abre if frase and por_que_a_voz_nao_diz(frase, nome) not in PROIBIDAS]
+        faladas = [Parte(frase) for frase in abre]
+        fala = [*faladas, *_na_hora(abre, boas, palavras, duracao), Parte(CHAMADA_DA_VOZ)]
+        if not so_as_boas and not _basta(fala, palavras, duracao):
+            outra = [*faladas, *_na_hora(abre, todas, palavras, duracao), Parte(CHAMADA_DA_VOZ)]
+            fala = max(fala, outra, key=lambda uma: _quanto_enche(uma, duracao))
+        if len(fala) > len(abre) + 1:
+            return fala
+    return []
+
+
+def texto_da_fala(fala):
+    """O texto que a voz lê, de uma fala montada (montar_a_fala)."""
+    return " ".join(parte.fala for parte in fala)
+
+
+def _frases_e_horas(fala):
+    """(frases, alvos, limites) da fala montada, para _quando_comecam: a parte de duas frases só tem hora na 1ª."""
+    frases, alvos, limites = [], [], []
+    for parte in fala:
+        for n, frase in enumerate(frases_da_fala(parte.fala)):
+            frases.append(frase)
+            alvos.append(None if n or parte.de is None else parte.de - COMECO_DA_VOZ - ADIANTA)
+            limites.append(None if n or parte.ate is None else parte.ate - COMECO_DA_VOZ - A_VISTA)
+    return frases, alvos, limites
+
+
+def silencios(fala, duracao):
+    """[(início, fim)], em segundos do vídeo, dos trechos de mais de SILENCIO_MAXIMO em que a fala montada não diz nada."""
+    frases, alvos, limites = _frases_e_horas(fala)
+    if len(frases) < 2:
+        return []
+    tempos = [contar_palavras(frase) / PALAVRAS_POR_SEGUNDO for frase in frases]
+    comecos = _quando_comecam(tempos, alvos, tempo_para_a_voz(duracao), limites) or []
+    vaos = [(COMECO_DA_VOZ + comeco + tempo, COMECO_DA_VOZ + seguinte)
+            for comeco, tempo, seguinte in zip(comecos, tempos, comecos[1:])]
+    return [(inicio, fim) for inicio, fim in vaos if fim - inicio > SILENCIO_MAXIMO]
+
+
+def _quanto_enche(fala, duracao):
+    """A nota para escolher entre duas falas: as palavras dela, menos as que caberiam nos silêncios longos."""
+    calada = sum(fim - inicio - SILENCIO_MAXIMO for inicio, fim in silencios(fala, duracao))
+    return contar_palavras(texto_da_fala(fala)) - calada * PALAVRAS_POR_SEGUNDO
+
+
+def _basta(fala, palavras, duracao):
+    """A fala enche o vídeo: PARTE_QUE_SERVE das `palavras` que cabem, sem um silêncio longo."""
+    return contar_palavras(texto_da_fala(fala)) >= palavras * PARTE_QUE_SERVE and not silencios(fala, duracao)
 
 
 def frases_que_cabem(palavras):
@@ -290,36 +532,68 @@ def falar(kokoro, texto, voz, destino, velocidade=1.0):
     return gravar_wav(amostras, taxa, destino)
 
 
+def _quando_comecam(tempos, alvos, cabe, limites=None):
+    """
+    O segundo em que cada frase começa, desde o começo da voz, com tempos (quanto cada uma leva), alvos (a hora em que a imagem
+    de cada uma aparece) e limites (até quando ela pode começar com a imagem ainda na tela), None sem a hora: a 1ª no 0, a
+    última, a chamada, no fim (cabe), e as outras na hora delas, uma depois da outra, com no máximo ESPERA_MAXIMA de silêncio
+    antes. A pausa entre elas é a maior, até PAUSA_MAXIMA, que não tira nenhuma da hora dela, para o silêncio que sobra não ficar
+    todo antes da chamada. None quando não cabem.
+    """
+    limites = limites or [None] * len(tempos)
+    ultimos = [cabe - tempos[-1]]
+    for tempo in reversed(tempos[:-1]):
+        ultimos.insert(0, ultimos[0] - PAUSA_DA_VOZ - tempo)
+    if ultimos[0] < 0:
+        return None
+
+    def com_a_pausa(pausa):
+        comecos = [0.0]
+        for i in range(1, len(tempos) - 1):
+            livre = comecos[-1] + tempos[i - 1] + pausa
+            alvo = livre if alvos[i] is None else min(max(livre, alvos[i]), livre + ESPERA_MAXIMA)
+            comecos.append(round(min(alvo, ultimos[i]), 3))
+        return [*comecos, round(ultimos[-1], 3)]
+
+    igual = max(PAUSA_DA_VOZ, min((cabe - sum(tempos)) / (len(tempos) - 1), PAUSA_MAXIMA))
+    tentativas = [com_a_pausa(igual - (igual - PAUSA_DA_VOZ) * passo / 10) for passo in range(11)]
+    return min(tentativas, key=lambda comecos: sum(limite is not None and comeco > limite
+                                                   for comeco, limite in zip(comecos, limites)))
+
+
 def espalhar_a_voz(kokoro, fala, voz, destino, duracao):
     """
-    A fala curta para o vídeo, lida frase por frase, com uma pausa entre elas e a última, a chamada, no fim do vídeo:
-    (segundos até o fim da voz, [(início, fim) de cada frase, desde o começo da voz]). None quando não há o que espalhar
-    (uma frase só, ou sem tempo para as pausas): fica a voz de antes, lida de uma vez.
+    A fala (de montar_a_fala) lida frase por frase, cada uma na hora do que ela diz (_quando_comecam), e a última, a chamada,
+    no fim do vídeo, um pouco mais rápido quando não cabe (até VELOCIDADE_MAXIMA): (segundos até o fim da voz, [(início, fim)
+    de cada frase, desde o começo da voz]). None quando não há o que espalhar (uma frase só, ou sem tempo): fica a voz de
+    antes, lida de uma vez.
     """
     import numpy
-    frases, cabe = frases_da_fala(fala), tempo_para_a_voz(duracao)
+    cabe = tempo_para_a_voz(duracao)
+    frases, alvos, limites = _frases_e_horas(fala)
     if len(frases) < 2:
         return None
-    sons, taxa = [], 0
-    for frase in frases:
-        amostras, taxa = kokoro.create(frase, voice=voz, speed=1.0, lang=IDIOMA)
-        sons.append(numpy.asarray(amostras, dtype="float32"))
-    tempos_de_cada = [len(som) / float(taxa) for som in sons]
-    pausa = (cabe - sum(tempos_de_cada)) / (len(sons) - 1)
-    if pausa < PAUSA_DA_VOZ:
+    velocidade = 1.0
+    for _vez in range(2):
+        sons, taxa = [], 0
+        for frase in frases:
+            amostras, taxa = kokoro.create(frase, voice=voz, speed=velocidade, lang=IDIOMA)
+            sons.append(numpy.asarray(amostras, dtype="float32"))
+        tempos = [len(som) / float(taxa) for som in sons]
+        comecos = _quando_comecam(tempos, alvos, cabe, limites)
+        if comecos:
+            break
+        livre = cabe - PAUSA_DA_VOZ * (len(frases) - 1)
+        velocidade = round(sum(tempos) / livre + 0.01, 2) if livre > 0 else VELOCIDADE_MAXIMA + 1
+        if velocidade > VELOCIDADE_MAXIMA:
+            return None
+    if not comecos:
         return None
-    pausa, inicio, tempos = min(pausa, PAUSA_MAXIMA), 0.0, []
-    for tempo in tempos_de_cada:
-        tempos.append((inicio, inicio + tempo))
-        inicio += tempo + pausa
-    chamada = max(tempos[-1][0], cabe - tempos_de_cada[-1])
-    tempos[-1] = (chamada, chamada + tempos_de_cada[-1])
-    inteiro = numpy.zeros(max(int(round(comeco * taxa)) + len(som) for som, (comeco, _fim) in zip(sons, tempos)),
-                          dtype="float32")
-    for som, (comeco, _fim) in zip(sons, tempos):
+    inteiro = numpy.zeros(max(int(round(comeco * taxa)) + len(som) for som, comeco in zip(sons, comecos)), dtype="float32")
+    for som, comeco in zip(sons, comecos):
         posicao = int(round(comeco * taxa))
         inteiro[posicao:posicao + len(som)] = som
-    return gravar_wav(inteiro, taxa, destino), tempos
+    return gravar_wav(inteiro, taxa, destino), [(comeco, comeco + tempo) for comeco, tempo in zip(comecos, tempos)]
 
 
 def instalar():
@@ -367,41 +641,134 @@ def sem_fala(arquivo):
     return palavras is not None and len(palavras) <= PALAVRAS_DE_RUIDO
 
 
-def roteiro(video, nome, duracao, palavras, curta=""):
+def frases_da_resposta(resposta):
     """
-    A fala que a IA escreve vendo o vídeo, com no máximo `palavras` palavras; "" sem a resposta. Com curta (a fala que ela
-    escreveu antes, curta demais para o vídeo), o pedido vai com ela e a conta do que faltou.
+    (cena, incômodo, [Parte]) da resposta da IA (o JSON do PROMPT_DO_ROTEIRO), cada frase limpa e sem a chamada
+    que ela escreve mesmo assim; ("", "", []) sem o que ler. O texto corrido também vale, na mesma ordem; o JSON pela metade,
+    não, porque a voz leria as chaves.
+    """
+    import edicao_video
+    dados = edicao_video._json_do_texto(resposta or "")
+    if dados:
+        brutas = dados.get("partes") if isinstance(dados.get("partes"), list) else []
+        brutas = [bruta if isinstance(bruta, dict) else {"fala": bruta} for bruta in brutas]
+        partes = [Parte(_sem_a_chamada(bruta.get("fala")), _segundo(bruta.get("de")), _segundo(bruta.get("ate")))
+                  for bruta in brutas]
+        cena, incomodo = _sem_a_chamada(dados.get("cena")), _sem_a_chamada(dados.get("incomodo"))
+    else:
+        corrido = limpar_a_fala(None if "{" in (resposta or "") else resposta)
+        cena, incomodo, *resto = [*map(_sem_a_chamada, frases_da_fala(corrido)), "", ""]
+        partes = [Parte(frase) for frase in resto]
+    return cena, incomodo, [parte for parte in partes if parte.fala]
+
+
+def _sem_a_chamada(frase):
+    """A frase da IA limpa; "" quando ela é a chamada, que é do servidor."""
+    limpa = limpar_a_fala(frase)
+    return "" if _CHAMADA_DA_IA.search(limpa) else limpa
+
+
+def _segundo(valor):
+    """O segundo do vídeo que a IA deu (12, "12s" ou "0:12"), ou None."""
+    achado = re.fullmatch(r"\s*(?:(\d+):)?(\d+(?:[.,]\d+)?)\s*s?\s*", str(valor if valor is not None else ""))
+    return int(achado.group(1) or 0) * 60 + float(achado.group(2).replace(",", ".")) if achado else None
+
+
+def exemplo_da_vez(nome=""):
+    """
+    O exemplo do jeito de falar no pedido deste vídeo: (o produto dele, o JSON), sorteado entre os EXEMPLOS_DA_VOZ, nunca o do
+    vídeo anterior nem o de um produto parecido com o do vídeo (nome), que a IA copiaria.
+    """
+    import edicao_video
+    raizes = {palavra[:6] for palavra in edicao_video._sem_acento(nome) if len(palavra) >= 4}
+    servem = [exemplo for exemplo in EXEMPLOS_DA_VOZ
+              if not raizes & {palavra[:6] for palavra in edicao_video._sem_acento(exemplo[0]) if len(palavra) >= 4}]
+
+    def sortear(dados):
+        novos = [exemplo[0] for exemplo in servem or EXEMPLOS_DA_VOZ if exemplo[0] != dados.get("exemplo")]
+        dados["exemplo"] = random.choice(novos)
+        return dados["exemplo"]
+
+    escolhido = db.atualizar_config(CHAVE_DA_VEZ, sortear) or random.choice(servem or EXEMPLOS_DA_VOZ)[0]
+    produto, cena, incomodo, partes = next(exemplo for exemplo in EXEMPLOS_DA_VOZ if exemplo[0] == escolhido)
+    return produto, json.dumps({"cena": cena, "incomodo": incomodo,
+                                "partes": [{"de": 8 + 5 * i, "ate": 13 + 5 * i, **dict(zip(("mostra", "muda", "fala"), parte))}
+                                           for i, parte in enumerate(partes)]}, ensure_ascii=False)
+
+
+def pedir_a_fala(video, nome, duracao, palavras, exemplo, antes=None):
+    """
+    As frases que a IA escreve vendo o vídeo (frases_da_resposta), no jeito do exemplo (exemplo_da_vez), para uma fala de até
+    `palavras` palavras. Com antes (as que ela escreveu e que não bastaram), o pedido diz quanto falta e as que não servem.
     """
     import api_gemini
     import assistente_shopee_video as assistente
-    frases = frases_que_cabem(palavras)
-    pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)), frases=frases,
-                                      por_frase=max(4, round(palavras / frases)), palavras=palavras,
-                                      minimo=max(MINIMO_DE_PALAVRAS, int(palavras * PARTE_DA_FALA)),
+    # Além das partes, a fala tem a cena, o incômodo e a chamada.
+    partes = max(1, frases_que_cabem(palavras) - 3) + PARTES_A_MAIS
+    pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)), partes=partes,
+                                      por_frase=PALAVRAS_DA_FRASE, produto_do_exemplo=exemplo[0], exemplo=exemplo[1],
                                       diretrizes=assistente.ler_diretrizes())
-    if curta:
-        escritas = contar_palavras(curta)
-        pedido += PEDIDO_DE_NOVO.format(escritas=escritas, curta=curta, frases=frases,
-                                        faltam=max(1, round((palavras - escritas) / PALAVRAS_POR_SEGUNDO)))
+    if antes:
+        boa = montar_a_fala(antes, nome, palavras, duracao, so_as_boas=True)
+        erradas = "".join(f'\n- "{frase}" ({porque})' for frase, porque in _que_nao_servem(antes, nome))
+        calada = "".join(f" Ninguém fala do segundo {inicio:.0f} ao {fim:.0f}: conte também o que aparece ali."
+                         for inicio, fim in silencios(boa, duracao))
+        pedido += PEDIDO_DE_NOVO.format(servem=contar_palavras(texto_da_fala(boa)), palavras=palavras, partes=partes,
+                                        silencios=calada, erradas="\nEstas frases não servem:" + erradas if erradas else "")
     try:
         resposta = asyncio.run(api_gemini.analisar_video_gemini(video, pedido))
     except Exception:
         resposta = None
-    return limpar_a_fala(resposta or "")
+    return frases_da_resposta(resposta)
+
+
+def _que_nao_servem(escrita, nome):
+    """[(frase, porquê)] das frases da escrita (frases_da_resposta) que a voz não diz."""
+    cena, incomodo, partes = escrita
+    conferidas = ((frase, por_que_a_voz_nao_diz(frase, nome)) for frase in (cena, incomodo, *(parte.fala for parte in partes)))
+    return [(frase, porque) for frase, porque in conferidas if porque]
+
+
+def _completada(escrita, outra, vaos):
+    """A escrita com as partes da outra que aparecem nos vãos em que ela não falava (silencios), na ordem do vídeo."""
+    cena, incomodo, partes = escrita
+    novas = [parte for parte in outra[2] if parte.de is not None and any(inicio - 1 <= parte.de < fim for inicio, fim in vaos)]
+    juntas = sorted((*partes, *novas), key=lambda parte: parte.de if parte.de is not None else -1.0)
+    return cena, incomodo, juntas
+
+
+def escrever_a_fala(video, nome, duracao, palavras):
+    """
+    As frases da narração do vídeo (frases_da_resposta), para montar_a_fala: a IA as escreve e, quando as que servem não
+    bastam (_basta), escreve de novo, uma vez, sabendo quais não servem e em que trecho ninguém fala; fica o que enche mais o
+    vídeo: a 1ª, a 2ª ou a 1ª completada com a 2ª nesses trechos. O registro diz só quantas servem e os porquês fixos.
+    """
+    def montada(frases):
+        return montar_a_fala(frases, nome, palavras, duracao, so_as_boas=True)
+
+    exemplo = exemplo_da_vez(nome)
+    escrita = pedir_a_fala(video, nome, duracao, palavras, exemplo)
+    if not escrita[2]:
+        return escrita
+    erradas, como, boa = _que_nao_servem(escrita, nome), FALA_CERTA, montada(escrita)
+    if not _basta(boa, palavras, duracao):
+        como = FALA_REFEITA
+        outra = pedir_a_fala(video, nome, duracao, palavras, exemplo, antes=escrita)
+        escrita = max(escrita, outra, _completada(escrita, outra, silencios(boa, duracao)),
+                      key=lambda frases: _quanto_enche(montada(frases), duracao))
+    elif erradas:
+        como = FALA_ESCOLHIDA
+    todas = sum(map(bool, escrita[:2])) + len(escrita[2])
+    porques = ", ".join(sorted({porque for _frase, porque in erradas}))
+    registro_processos.registrar("shopee_video", PROCESSO_DA_FALA, como,
+                                 f"{todas - len(_que_nao_servem(escrita, nome))} de {todas} frases servem"
+                                 + (f": {porques}" if porques else ""), ok=True)
+    return escrita
 
 
 def roteiro_do_tamanho(video, nome, duracao, palavras):
-    """
-    A fala da IA (roteiro) do tamanho do vídeo: a que vem com menos de PARTE_QUE_SERVE das `palavras` que cabem é pedida
-    de novo, uma vez, e fica a mais comprida das duas.
-    """
-    fala = roteiro(video, nome, duracao, palavras)
-    escritas = contar_palavras(fala)
-    if MINIMO_DE_PALAVRAS <= escritas < palavras * PARTE_QUE_SERVE:
-        outra = roteiro(video, nome, duracao, palavras, curta=fala)
-        if contar_palavras(outra) > escritas:
-            return outra
-    return fala
+    """O texto da narração do vídeo, de até `palavras` palavras (escrever_a_fala e montar_a_fala)."""
+    return texto_da_fala(montar_a_fala(escrever_a_fala(video, nome, duracao, palavras), nome, palavras, duracao))
 
 
 def _candidatos():
@@ -446,35 +813,33 @@ def escolher_videos():
 
 def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta):
     """
-    (fala, [(rótulo, wav, segundos, velocidade)], "") das vozes que cabem no vídeo: a fala da IA; se nem na
-    VELOCIDADE_MAXIMA ela cabe, uma mais curta (1 vez). (None, [], porquê) sem a fala: SEM_A_FALA_DA_IA ou
+    (fala, [(rótulo, wav, segundos, velocidade)], "") das vozes que cabem no vídeo: a fala da IA, em [Parte]; se nem na
+    VELOCIDADE_MAXIMA ela cabe, a mesma com menos frases (1 vez). (None, [], porquê) sem a fala: SEM_A_FALA_DA_IA ou
     FALA_QUE_NAO_CABE.
     """
     palavras = palavras_que_cabem(duracao)
-    for tentativa in range(2):
-        # A curta é pedida de novo só na 1ª vez: a 2ª é a de uma fala que não coube, que já pede menos palavras.
-        if tentativa:
-            fala = roteiro(video, nome, duracao, palavras)
-        else:
-            fala = roteiro_do_tamanho(video, nome, duracao, palavras)
-        if contar_palavras(fala) < MINIMO_DE_PALAVRAS:
+    escrita = escrever_a_fala(video, nome, duracao, palavras)
+    for _tentativa in range(2):
+        fala = montar_a_fala(escrita, nome, palavras, duracao)
+        lida = texto_da_fala(fala)
+        if contar_palavras(lida) < MINIMO_DE_PALAVRAS:
             return None, [], SEM_A_FALA_DA_IA
         gravadas, mais_longa = [], 0.0
         for rotulo, voz in vozes:
             wav = os.path.join(pasta, f"{rotulo}.wav")
-            segundos = falar(kokoro, fala, voz, wav)
+            segundos = falar(kokoro, lida, voz, wav)
             velocidade = velocidade_que_cabe(segundos, duracao)
             mais_longa = max(mais_longa, segundos)
             if velocidade is None:
                 break
             if velocidade != 1.0:
-                segundos = falar(kokoro, fala, voz, wav, velocidade)
+                segundos = falar(kokoro, lida, voz, wav, velocidade)
             gravadas.append((rotulo, wav, segundos, velocidade))
         else:
             return fala, gravadas, ""
-        # A fala não coube nem lida mais rápido: a IA escreve uma mais curta, na medida do que coube.
+        # A fala não coube nem lida mais rápido: vai com menos frases, na medida do que coube.
         cabe = tempo_para_a_voz(duracao) * VELOCIDADE_MAXIMA
-        palavras = max(MINIMO_DE_PALAVRAS, int(contar_palavras(fala) * cabe / max(mais_longa, 0.1) * 0.9))
+        palavras = max(MINIMO_DE_PALAVRAS, int(contar_palavras(lida) * cabe / max(mais_longa, 0.1) * 0.9))
     return None, [], FALA_QUE_NAO_CABE
 
 
@@ -598,14 +963,17 @@ def _narrar(video, nome, duracao, mudo, destino, pasta):
     if not fala:
         return porque, ""
     _rotulo, wav, segundos, velocidade = gravadas[0]
+    na_hora = any(parte.de is not None for parte in fala)
     espalhada = (espalhar_a_voz(kokoro, fala, vozes[0][1], wav, duracao)
-                 if tempo_para_a_voz(duracao) - segundos > SOBRA_QUE_ESPALHA else None)
+                 if na_hora or tempo_para_a_voz(duracao) - segundos > SOBRA_QUE_ESPALHA else None)
     fim_da_voz, tempos = espalhada or (segundos, None)
     if not misturar_para_postar(video, wav, destino, duracao, mudo):
         return MISTURA_QUE_FALHOU, ""
-    guardar_o_roteiro(destino, fala, fim_da_voz, tempos)
-    return "", (f"{contar_palavras(fala)} palavra(s) em {segundos:.0f} s de fala, num vídeo de {duracao:.0f} s, "
-                f"velocidade {velocidade:.2f}" + (", com pausas até o fim do vídeo" if tempos else ""))
+    lida = texto_da_fala(fala)
+    guardar_o_roteiro(destino, lida, fim_da_voz, tempos)
+    return "", (f"{contar_palavras(lida)} palavra(s) em {segundos:.0f} s de fala, num vídeo de {duracao:.0f} s, "
+                f"velocidade {velocidade:.2f}" + (", cada frase na hora da imagem" if tempos and na_hora else
+                                                 ", com pausas até o fim do vídeo" if tempos else ""))
 
 
 def narrar_para_postar(video, nome, destino, sorteada=False):
@@ -692,7 +1060,7 @@ def fazer_as_amostras():
                     continue
                 motivo, _como, _detalhe = edicao_video.editar_para_postar(narrado, foto, editado, nome)
                 final = editado if not motivo and os.path.exists(editado) else narrado
-                legenda = legenda_da_amostra(numero, len(escolhidos), rotulo, fala, nome, link)
+                legenda = legenda_da_amostra(numero, len(escolhidos), rotulo, texto_da_fala(fala), nome, link)
                 foi = avisar_rafael.mandar_video(final, legenda)
                 mandados += bool(foi)
                 partes.append(f"{rotulo}: {segundos:.1f} s, velocidade {velocidade:.2f}, "

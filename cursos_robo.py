@@ -7355,11 +7355,13 @@ class OlhoNaAula:
 
 
 # A aula aberta no Chrome, gravada do começo ao fim. A cada OLHADA_DA_AULA s, a gravação renova o sinal ao robô e
-# confere o gravador, o pedido do celular, a hora e o vídeo. O gravador grava até AULA_MAIS_LONGA de uma vez (a
-# madrugada acaba antes); o que não está gravando ESPERA_DO_GRAVADOR s depois de ligar não grava (sem o som, o
-# --require-audio o para logo).
+# confere o gravador, o pedido do celular, a hora e o vídeo. O gravador grava até AULA_MAIS_LONGA de uma vez ou, com a
+# duração da lista, até ela e mais a FOLGA_DO_LIMITE, o que for maior: em 24/12/2026, a aula 328 do curso 25 tinha 4 h e
+# 8 s, o gravador parou nas 4 h, e a aula inteira foi embora por 10 s. O que não está gravando ESPERA_DO_GRAVADOR s depois
+# de ligar não grava (sem o som, o --require-audio o para logo).
 OLHADA_DA_AULA = 3
 AULA_MAIS_LONGA = 4 * 60 * 60
+FOLGA_DO_LIMITE = 30 * 60
 ESPERA_DO_GRAVADOR = 5
 NAO_TOCOU = "a aula não começou a tocar"
 # Com a duração da lista das aulas: o vídeo que já começou adiantado (o site lembra onde a pessoa parou) ou que parou
@@ -7508,7 +7510,8 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
     volta antes de o gravador parar. O robô que pede o celular, a madrugada que acaba (3h45) e o gravador que cai
     param a aula, que fica pela metade (P295 1: ela volta depois, do início). Devolve (aberta, inteira, motivo fixo):
     aberta diz se a página da aula abriu; na aula sem vídeo, (True, False, SEM_VIDEO). maximo: o tempo máximo da
-    gravação, em segundos (o teste de dia grava menos que a noite). duracao: a da lista das aulas, em segundos; com ela,
+    gravação, em segundos (o teste de dia grava menos que a noite; o da noite cresce com a aula, FOLGA_DO_LIMITE).
+    duracao: a da lista das aulas, em segundos; com ela, o gravador que para nos últimos segundos fecha a aula inteira,
     o vídeo que parou antes do fim fica pela metade, e o que não começou do início (o site lembra onde a aula parou)
     volta ao começo por reiniciar(d) (voltar_ao_comeco), uma vez, com a gravação começada de novo (_gravar_de_novo);
     antes disso, o que para sozinho no meio é mandado tocar de novo, na mesma gravação (RETOMADAS_DO_VIDEO);
@@ -7528,6 +7531,8 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
     relogio = relogio or time.monotonic
     madrugada = madrugada or _madrugada_agora
     olho_do_video = olho_do_video or OlhoNaAula
+    if duracao and maximo >= AULA_MAIS_LONGA:
+        maximo = max(maximo, int(duracao) + FOLGA_DO_LIMITE)
     inicio = _texto(_agora())
     anotar_o_sinal()
     deitada = False
@@ -7570,7 +7575,8 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
             pausa(OLHADA_DA_AULA)
             anotar_o_sinal()
             if not gravacao.rodando():
-                return True, False, "o gravador parou no meio"
+                no_fim = bool(duracao) and olho.maior + FOLGA_DO_FIM >= duracao
+                return True, no_fim, "o gravador parou no fim da aula" if no_fim else "o gravador parou no meio"
             if parada_pedida():
                 return True, False, PARADA_POR_SINAL
             if pediram_o_celular(inicio):

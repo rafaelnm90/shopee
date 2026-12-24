@@ -3708,6 +3708,22 @@ def test_palavras_que_faltam_ficam_entre_as_vizinhas():
     assert tempos == [(0.7, 1.0), (1.0, 1.5), (1.5, 2.25), (2.25, 3.0), (3.0, 3.5), (3.5, 3.8)]
 
 
+def test_a_palavra_que_o_som_nao_confirma_fica_junto_da_legenda_dela():
+    # Na amostra narrada de 24/12/2026, o som não confirmou o "Toque" da chamada, e ele apareceu sozinho 8 s antes, colado no
+    # fim da frase anterior, do outro lado do silêncio.
+    legendas = [(0.0, 2.0, "O calor aperta de vez."), (9.0, 10.5, "Toque no produto.")]
+    ouvidas = [(0.0, 0.2, "o"), (0.2, 0.6, "calor"), (0.6, 1.0, "aperta"), (1.0, 1.2, "de"), (9.3, 9.5, "no"), (9.5, 10.0, "produto")]
+    no_tempo, achadas, total = edicao_video.legendas_no_tempo_da_fala(legendas, ouvidas)
+    assert (achadas, total) == (6, 8)
+    # O "vez" fica logo depois do "de", e o "Toque", logo antes do "no".
+    assert no_tempo[0][:2] == (0.0, 1.8) and no_tempo[0][3][-1] == (1.2, 1.5)
+    assert no_tempo[1][0] == 9.0 and no_tempo[1][3][0] == (9.0, 9.3)
+    # Sem um silêncio no meio, como antes: repartido igual entre as vizinhas.
+    tempos = [(0.0, 0.5), None, (0.9, 1.2)]
+    edicao_video._preencher_os_tempos(tempos, [0, 1, 1])
+    assert tempos == [(0.0, 0.5), (0.5, 0.9), (0.9, 1.2)]
+
+
 def test_a_legenda_longa_divide_quando_a_palavra_e_dita():
     palavras = [f"palavra{n}" for n in range(24)]
     tempos = [(1.0 + n * 0.5, 1.4 + n * 0.5) for n in range(24)]
@@ -5202,6 +5218,10 @@ def test_as_amostras_dos_textos_mostram_cada_opcao_e_o_porque(monkeypatch, tmp_p
     monkeypatch.setattr(edicao_video, "opcoes_da_frase_do_comeco", lambda nome, dados, formula, video: (
         ["POV: você dorme a noite toda"] if formula else ["A manta ideal"]))
     monkeypatch.setattr(edicao_video, "AMOSTRAS_DOS_TEXTOS", 3)
+    # Do vídeo sem fala, vai também o que a narração por voz de IA diria.
+    monkeypatch.setattr(narracao, "sem_fala", lambda arquivo: arquivo.endswith("2.mp4"))
+    monkeypatch.setattr(narracao, "roteiro_do_tamanho", lambda video, nome, duracao, palavras: (
+        "Que frio na madrugada! Ela traz praticidade. Toque no produto aqui embaixo."))
     assert edicao_video.fazer_as_amostras_dos_textos() == 0
     assert pedidos == [("0.mp4", True), ("2.mp4", False), ("3.mp4", True)]
     guardadas = json.loads((pasta / "textos.json").read_text(encoding="utf-8"))
@@ -5209,6 +5229,9 @@ def test_as_amostras_dos_textos_mostram_cada_opcao_e_o_porque(monkeypatch, tmp_p
         [["POV: você dorme a noite toda", ""]], [["A manta ideal", "serve para qualquer produto"]],
         [["POV: você dorme a noite toda", ""]]]
     log = capsys.readouterr().out
+    assert ["voz" in amostra for amostra in guardadas] == [False, True, False]
+    assert guardadas[1]["voz"]["comercial"] == ["Ela traz praticidade."] and guardadas[1]["voz"]["duracao"] == 12.0
+    assert "Fala da narração: 1 de 1 vídeo(s) sem fala; 1 frase(s) com tom de comercial" in log and "madrugada" not in log
     assert "Textos: 3 de 3 vídeo(s) com a resposta da IA, 3 acima do tamanho" in log and "Segredo" not in log
     assert "Frase do começo: 2 de 3 com uma opção que serve; 3 opções" in log and "'serve para qualquer produto': 1" in log
 

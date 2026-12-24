@@ -42,6 +42,7 @@ import assistente_shopee_video as assistente
 import cena_da_frase
 import db
 import postador_shopee_video as ps
+import promessas
 import registro_processos
 import texto_do_criador
 import videos
@@ -3173,6 +3174,25 @@ def a_fala_ja_chama(textos):
     return any(re.search(CHAMADA_NA_FALA, str(legenda[2]), re.I) for legenda in (textos or {}).get("legendas") or ())
 
 
+PROCESSO_DA_PROMESSA = "edição do vídeo: promessa nos textos"
+SEM_PROMESSA, PROMESSA_TIRADA = "sem promessa", "com promessa, tirada"
+
+
+def _sem_promessa_nos_textos(textos, nome):
+    """
+    Os nossos textos sem a vantagem e a frase do começo que prometem saúde ou o que o vídeo não mostra (promessas.promessa):
+    a frase "Meu pé não cansa o dia todo" abriu a amostra de um chinelo em 24/12/2026. Muda textos e o devolve.
+    """
+    onde = []
+    for chave, rotulo in (("vantagem", "a vantagem"), ("gancho", "a frase do começo")):
+        if promessas.promessa(textos.get(chave), nome):
+            textos[chave] = ""
+            onde.append(rotulo)
+    registro_processos.registrar("shopee_video", PROCESSO_DA_PROMESSA, PROMESSA_TIRADA if onde else SEM_PROMESSA,
+                                 ", ".join(onde), ok=True)
+    return textos
+
+
 def _sem_promocao_nos_textos(textos, cupom=""):
     """
     Os nossos textos sem preço, desconto, promoção nem pressa inventada (fala_de_promocao), e a chamada sem mandar para
@@ -3318,6 +3338,8 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=()):
         return COM_PROMOCAO
     if _COPIA.search(limpa):
         return PARECE_COPIA
+    if promessas.promessa(limpa, nome):
+        return promessas.promessa(limpa, nome)
     if PALAVRAS_GENERICAS & set(palavras) or " de verdade" in " ".join(palavras):
         return SERVE_PARA_QUALQUER
     do_nome = [p for p in _sem_acento(nome) if p not in PALAVRAS_DE_LIGACAO]
@@ -3453,6 +3475,8 @@ def por_que_a_frase_nao_serve(frase, nome, marcas=()):
         return COM_A_MARCA
     if fala_de_promocao(frase):
         return COM_PROMOCAO
+    if promessas.promessa(frase, nome):
+        return promessas.promessa(frase, nome)
     if not comeca_pelo_produto(frase, nome):
         return SEM_O_PRODUTO
     return ""
@@ -3669,7 +3693,7 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
                                 dados, bool(formula), video)
         ao_lado.shutdown(wait=False)
         textos = _sem_marca_nos_textos(_com_a_frase_da_capa(str(dados.get("capa") or ""), textos, marcas), marcas)
-        textos = _sem_promocao_nos_textos(textos, cupom)
+        textos = _sem_promessa_nos_textos(_sem_promocao_nos_textos(textos, cupom), nome)
         # Sem a miniatura, o canto dela não precisa da 2ª pergunta.
         if lado != SEM_MINIATURA:
             textos = _conferir_o_canto(video, textos, olhado)
@@ -4084,10 +4108,12 @@ def _pedacos_da_palavra(palavra):
     return [p for p in ("".join(c for c in parte if c.isalnum()) for parte in simples.split("-")) if p]
 
 
-def _preencher_os_tempos(tempos):
+def _preencher_os_tempos(tempos, de_qual=None):
     """
     Dá tempo às palavras que o áudio não reconheceu (None em tempos, [(início, fim)] na ordem): entre as
-    vizinhas achadas, repartido igual; antes da 1ª e depois da última, SEGUNDOS_POR_PALAVRA cada uma.
+    vizinhas achadas, repartido igual; antes da 1ª e depois da última, SEGUNDOS_POR_PALAVRA cada uma. Com
+    de_qual (a legenda de cada palavra) e um silêncio entre as vizinhas, a palavra fica junto da legenda dela:
+    numa amostra de 24/12/2026, o "Toque" da chamada apareceu 8 s antes, colado no fim da frase anterior.
     """
     n = 0
     while n < len(tempos):
@@ -4104,8 +4130,18 @@ def _preencher_os_tempos(tempos):
             antes = max(0.0, depois - quantas * SEGUNDOS_POR_PALAVRA)
         if depois is None or depois < antes:
             depois = antes + quantas * SEGUNDOS_POR_PALAVRA
-        passo = (depois - antes) / quantas
+        if de_qual and n and fim_da_falta < len(tempos) and depois - antes > 2 * quantas * SEGUNDOS_POR_PALAVRA \
+                and de_qual[n - 1] != de_qual[fim_da_falta]:
+            while n < fim_da_falta and de_qual[n] == de_qual[n - 1]:
+                tempos[n] = (antes, antes + SEGUNDOS_POR_PALAVRA)
+                antes, n = antes + SEGUNDOS_POR_PALAVRA, n + 1
+            ultima = fim_da_falta - 1
+            while ultima >= n and de_qual[ultima] == de_qual[fim_da_falta]:
+                tempos[ultima] = (depois - SEGUNDOS_POR_PALAVRA, depois)
+                depois, ultima = depois - SEGUNDOS_POR_PALAVRA, ultima - 1
+            quantas = ultima + 1 - n
         for j in range(quantas):
+            passo = (depois - antes) / quantas
             tempos[n + j] = (antes + j * passo, antes + (j + 1) * passo)
         n = fim_da_falta
 
@@ -4134,7 +4170,7 @@ def legendas_no_tempo_da_fala(legendas, palavras):
     achadas = sum(1 for tempo in tempos if tempo is not None)
     if not da_ia or achadas < PARTE_ACHADA_NO_AUDIO * len(da_ia):
         return None, achadas, len(da_ia)
-    _preencher_os_tempos(tempos)
+    _preencher_os_tempos(tempos, [i for i, _palavra in da_ia])
     no_tempo, k = [], 0
     for _inicio, _fim, texto in legendas:
         deste = tempos[k:k + len(texto.split())]
@@ -5844,8 +5880,9 @@ AMOSTRAS_DOS_TEXTOS = 6
 def fazer_as_amostras_dos_textos():
     """
     No servidor: os textos que a IA escreve para os próximos vídeos da fonte do robô, metade deles na fórmula da P390 1,
-    com cada opção da frase do começo e o porquê das que não servem, num caso do Claude (casos_robo), com uma folha de
-    quadros de cada vídeo. Nada é postado nem mandado a ninguém, e o log só tem números.
+    com cada opção da frase do começo e o porquê das que não servem, e a fala da narração dos vídeos sem fala
+    (narracao_shopee_video.roteiro_do_tamanho), num caso do Claude (casos_robo), com uma folha de quadros de cada vídeo.
+    Nada é postado nem mandado a ninguém, e o log só tem números.
     """
     import json
     import subprocess
@@ -5876,6 +5913,11 @@ def fazer_as_amostras_dos_textos():
             **{chave: str(dados.get(chave) or "") for chave in ("mostra", "dor", *MAXIMOS_DOS_TEXTOS)},
             "opcoes": [[opcao, por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {generico}", formula, marcas)]
                        for opcao in opcoes]})
+        if narracao.DURACAO_MINIMA <= duracao <= narracao.DURACAO_MAXIMA and narracao.sem_fala(arquivo):
+            comeco = time.monotonic()
+            fala = narracao.roteiro_do_tamanho(arquivo, nome, duracao, narracao.palavras_que_cabem(duracao))
+            feitas[-1]["voz"] = {"fala": fala, "duracao": round(duracao, 1), "segundos": round(time.monotonic() - comeco, 1),
+                                 "comercial": [frase for frase, _porque in narracao.frases_que_nao_servem(fala, nome)]}
         videos.folha_de_quadros(arquivo, os.path.join(pasta, f"textos_{len(feitas)}.jpg"))
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2", "-i", arquivo, "-vf",
                         f"{videos.FILTRO_720P},setsar=1", "-frames:v", "1",
@@ -5890,6 +5932,9 @@ def fazer_as_amostras_dos_textos():
     print(f"Frase do começo: {sum(any(not p for _o, p in a['opcoes']) for a in feitas)} de {len(feitas)} com uma opção que "
           f"serve; {len(opcoes)} opções, recusadas: {recusadas or 'nenhuma'}; "
           f"{max((a['segundos'] for a in feitas), default=0)} s a mais demorada")
+    vozes = [amostra["voz"] for amostra in feitas if "voz" in amostra]
+    print(f"Fala da narração: {sum(bool(voz['fala']) for voz in vozes)} de {len(vozes)} vídeo(s) sem fala; "
+          f"{sum(len(voz['comercial']) for voz in vozes)} frase(s) com tom de comercial")
     return 0 if feitas else 1
 
 

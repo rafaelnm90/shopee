@@ -1228,6 +1228,30 @@ def test_gravador_que_cai_no_meio_pausa_a_aula_e_devolve_o_volume(bm, tmp_path):
     assert celular.eventos == ["volume 8", "abriu gravando", "play", "pausa", "volume 2"]
 
 
+def test_a_aula_de_mais_de_quatro_horas_cabe_no_gravador(bm, tmp_path):
+    # Em 24/12/2026, a aula 328 do curso 25 tinha 4 h e 8 s, e o gravador, com o limite de 4 h, parou 10 s antes do fim: a
+    # aula ficou pela metade, e a vez começou as 4 h de novo.
+    dura = cursos_robo.AULA_MAIS_LONGA + 8
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=dura, volume=2)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=dura)
+    assert feito == (True, True, "o vídeo parou")
+    assert f"--time-limit={dura + cursos_robo.FOLGA_DO_LIMITE}" in gravadores[0].comando
+
+
+def test_o_gravador_que_para_nos_ultimos_segundos_fecha_a_aula_inteira(bm, tmp_path):
+    for parado_aos, inteira, motivo in ((592, True, "o gravador parou no fim da aula"), (560, False, "o gravador parou no meio")):
+        tempo = [0.0]
+        celular = AulaNoCelular(lambda: tempo[0], dura=600, volume=2)
+
+        def quando(agora, gravadores):
+            if gravadores and celular.comeco is not None and agora - celular.comeco >= parado_aos:
+                gravadores[-1].vivo = False
+
+        feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, quando, duracao=600)
+        assert feito == (True, inteira, motivo)
+
+
 def test_o_teste_de_dia_grava_no_maximo_dez_minutos(bm, tmp_path):
     # A noite grava até AULA_MAIS_LONGA de uma vez; o teste de dia (curso:gravar:N), até GRAVACAO_DO_TESTE.
     tempo = [0.0]
