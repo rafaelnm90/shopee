@@ -796,7 +796,8 @@ def test_o_texto_que_so_descreve_a_imagem_sai_do_dinamico():
     def texto(inicio, frase, verbo):
         return {"inicio": inicio, "texto": frase, "verbo": verbo, "forte": "", "emoji": ""}
     vindos = [texto(0, "Dobra e não racha", "Dobra"), texto(3, "Azul vivo muito lindo", ""), texto(6, "Seca logo depois", "seca"),
-              texto(9, "Cabe na mochila", "Cabe"), texto(12, "Verde militar bem fosco", "é"), texto(15, "Fica pronto pra praia", "Fica")]
+              texto(9, "Cabe na mochila", "Cabe"), texto(12, "Verde militar bem fosco", "é"), texto(15, "Fica pronto pra praia", "Fica"),
+              texto(17, "Mostra sola resistente", "Mostra"), texto(18.5, "Alivia qualquer cansaço", "Alivia")]
     certos = ee._textos_curtos(vindos, 20.0)
     assert [t["texto"] for t in certos] == ["Dobra e não racha", "Seca logo depois", "Cabe na mochila", "Fica pronto pra praia"]
     assert all("verbo" not in t for t in certos)

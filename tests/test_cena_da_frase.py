@@ -48,6 +48,11 @@ def test_a_frase_vai_em_partes_com_a_mais_forte_no_fim():
     assert partes("POV: você não torce mais pano")["cima"] == "POV"
     comprida = partes("Olha como esse vestido valoriza a silhueta!")
     assert len(comprida["linhas"]) == 2 and comprida["forte"] == "a silhueta!"
+    assert partes("Cansou de chinelo duro que machuca?")["linhas"] == ["Cansou de chinelo", "duro que"]
+    # A linha de cima não acaba em "de", e o "sem" e o "não" vão com o que negam.
+    assert partes("Quem passa o dia de chinelo ama")["forte"] == "de chinelo ama"
+    assert partes("Fure e rompa sem sofrer na obra")["forte"] == "sem sofrer na obra"
+    assert partes("POV: você não torce mais pano")["forte"] == "não torce mais pano"
     # A curta vai inteira em dourado, e nada se perde nem fica um artigo sozinho no meio.
     assert partes("Achei na Shopee a serra mármore") == {"cima": "Achei na Shopee", "linhas": [], "forte": "a serra mármore"}
     for frase in (FRASE, "Um detalhe simples muda a manhã", "Fure e rompa sem sofrer na obra", "Dá vontade de comer a caixa inteira",

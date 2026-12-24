@@ -2125,6 +2125,10 @@ def letreiro(texto, fundo=FUNDO_DOS_TEXTOS, largura_maxima=None, linhas_maximas=
                 linha = palavra
         linhas.append(linha)
         if len(linhas) <= linhas_maximas and all(rascunho.textlength(t, font=fonte) <= limite for t in linhas):
+            if _palavrinha_sozinha(linhas):
+                # "GARANTA JÁ O / SEU": as linhas parecidas, que cabem na mesma letra, no lugar das cheias.
+                linhas = _linhas_da_manchete([p for p in texto.split(" ") if p], lambda t: rascunho.textlength(t, font=fonte),
+                                             limite, linhas_maximas) or linhas
             break
     altura_da_linha = round(tamanho * 1.25)
     largura = round(max(rascunho.textlength(t, font=fonte) for t in linhas)) + 2 * BORDA_DOS_TEXTOS[0]
@@ -2138,6 +2142,12 @@ def letreiro(texto, fundo=FUNDO_DOS_TEXTOS, largura_maxima=None, linhas_maximas=
     saida = io.BytesIO()
     imagem.save(saida, format="PNG")
     return saida.getvalue()
+
+
+def _palavrinha_sozinha(linhas):
+    """A última linha ficou só com uma palavra curta, ou outra acabou numa palavra de ligação."""
+    return len(linhas) > 1 and (" " not in linhas[-1].strip() and len(linhas[-1].strip(" ,.!?")) <= 4
+                                or _ligacao_no_fim_da_linha(linhas))
 
 
 def _linhas_da_manchete(palavras, medir, limite, linhas_maximas):
@@ -4152,7 +4162,9 @@ def _linhas_da_legenda(texto, cabe):
     for i in range(1, len(palavras)):
         primeira, segunda = " ".join(palavras[:i]), " ".join(palavras[i:])
         if cabe(primeira) and cabe(segunda):
+            # A 2ª linha só com "DE" ("COM APARÊNCIA / DE", amostra de 24/12/2026) é pior que a 1ª acabar nela.
             nota = (int(palavras[i - 1].lower().strip(",.-:") in PALAVRAS_DE_LIGACAO)
+                    + 2 * int(segunda.lower().strip(",.-:") in PALAVRAS_DE_LIGACAO)
                     - int(palavras[i - 1][-1:] in ",;:.!?"))
             quebras.append((nota, -i, [primeira, segunda]))
     if quebras and LINHAS_DA_LEGENDA >= 2:
@@ -4171,8 +4183,12 @@ def _linhas_da_legenda(texto, cabe):
 
 
 def _ligacao_no_fim_da_linha(linhas):
-    """Alguma linha, menos a última, termina em palavra de ligação ("com esse kit de / banho de verniz")."""
-    return any(linha.split()[-1].lower().strip(",.-:") in PALAVRAS_DE_LIGACAO for linha in linhas[:-1] if linha)
+    """
+    Alguma linha, menos a última, termina em palavra de ligação ("com esse kit de / banho de verniz"), ou a última é só uma
+    ("com aparência / de").
+    """
+    return any(linha.split()[-1].lower().strip(",.-:") in PALAVRAS_DE_LIGACAO for linha in linhas[:-1] if linha) \
+        or len(linhas) > 1 and linhas[-1].lower().strip(" ,.-:") in PALAVRAS_DE_LIGACAO
 
 
 @functools.lru_cache(maxsize=16)

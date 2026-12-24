@@ -243,8 +243,9 @@ _REGRAS_DO_DINAMICO = (
     "com o que a imagem mostra naquele momento (ex.: \"Dobra inteiro e volta\", \"Cabe na gaveta cheia\"). O último é o "
     "arremate. Cada texto só serve para este produto: nada de elogio que cabe em qualquer um (\"Estilo que marca\", "
     "\"Detalhes de qualidade\", \"Feito para durar\"), nem de descrever a imagem, que a pessoa já está vendo (\"Azul vivo "
-    "muito lindo\", \"Mostra a sola inteira\"). Com várias cores ou modelos no vídeo, diga o que cada um muda para ela "
-    "(\"O azul levanta a bermuda lisa\"). Todo texto tem um verbo. ")
+    "muito lindo\", \"Mostra a sola inteira\"). Com várias cores ou modelos no vídeo, diga com o que cada um combina ou "
+    "quem vai gostar dele. Todo texto tem um verbo e se lê como se fala, com os artigos (\"A tampa não vaza\", e não "
+    "\"Tampa não vaza\"). ")
 _NUNCA = (
     "Nunca: preço, desconto, promoção, prazo, garantia, número que o vídeo não mostra, nome de marca, de linha ou de "
     "coleção (nem o que está escrito na embalagem ou no vídeo), promessa de saúde, palavrão, e piada com o corpo, a "
@@ -341,7 +342,8 @@ def _rostos(bruto, duracao):
 
 
 PRECO_OU_PROMESSA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\boferta|\bfrete|\bgr[áa]tis\b|\bgarant|\bcura\b"
-                               r"|\bemagre|\bbarat|\bdurar\b|\bdura (?:mais|muito)|\bpara sempre\b|\bpra sempre\b",
+                               r"|\bemagre|\bbarat|\bdurar\b|\bdura (?:mais|muito)|\bpara sempre\b|\bpra sempre\b"
+                               r"|\balivi|\b(?:sem|tira a|acaba com a|chega de) dor\b",
                                re.IGNORECASE)
 
 
@@ -375,16 +377,17 @@ def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS):
 
 
 MINIMO_DE_TEXTOS = 4                    # menos que isso, o vídeo fica vazio: os sem verbo ficam
+SO_DESCREVEM = {"mostra", "mostram", "aparece", "aparecem", "exibe"}
 
 
 def _com_verbo(textos):
     """
-    Os textos sem os que só descrevem a imagem: os em que a palavra que a IA apontou como verbo não está no texto. Se
-    sobram menos de MINIMO_DE_TEXTOS, ou se a IA não apontou nenhum, vão todos.
+    Os textos sem os que só descrevem a imagem: os em que a palavra que a IA apontou como verbo não está no texto ou é uma
+    das SO_DESCREVEM ("Mostra sola resistente"). Se sobram menos de MINIMO_DE_TEXTOS, ou se a IA não apontou nenhum, vão todos.
     """
     import edicao_video
     certos = [texto for texto in textos if "verbo" not in texto or
-              set(edicao_video._sem_acento(texto["verbo"])) & set(edicao_video._sem_acento(texto["texto"]))]
+              (set(edicao_video._sem_acento(texto["verbo"])) - SO_DESCREVEM) & set(edicao_video._sem_acento(texto["texto"]))]
     return [{chave: valor for chave, valor in texto.items() if chave != "verbo"}
             for texto in (certos if len(certos) >= min(MINIMO_DE_TEXTOS, len(textos)) else textos)]
 

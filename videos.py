@@ -1459,12 +1459,12 @@ def comando_cortes_e_ritmo(video, trechos, destino, com_audio, letreiros=()):
     if com_audio:
         filtro += f"[0:a]asplit={quantos}" + "".join(f"[a{i}]" for i in range(quantos)) + ";"
     zooms = [trecho[3] if len(trecho) > 3 else 1.0 for trecho in trechos]
-    juntar = ""
+    com_zoom, juntar = any(zoom > 1 for zoom in zooms), ""
     for i, trecho in enumerate(trechos):
         inicio, fim, velocidade = trecho[:3]
         tamanho = ""
-        if any(zoom > 1 for zoom in zooms):
-            tamanho = f",{FILTRO_720P},setsar=1" + (f",{recorte_do_zoom(zooms[i])}" if zooms[i] > 1 else "")
+        if com_zoom:
+            tamanho = f",{tela_720p(video)},setsar=1" + (f",{recorte_do_zoom(zooms[i])}" if zooms[i] > 1 else "")
         filtro += (f"[v{i}]trim=start={inicio:.3f}:end={fim:.3f},"
                    f"setpts=(PTS-STARTPTS)/{velocidade:g}{tamanho}[c{i}];")
         juntar += f"[c{i}]"
@@ -1475,7 +1475,8 @@ def comando_cortes_e_ritmo(video, trechos, destino, com_audio, letreiros=()):
                        f"afade=t=out:st={max(0.0, fica - EMENDA_DO_SOM):.3f}:d={EMENDA_DO_SOM}[b{i}];")
             juntar += f"[b{i}]"
     filtro += f"{juntar}concat=n={quantos}:v=1:a={1 if com_audio else 0}[corpo]" + ("[som]" if com_audio else "") + ";"
-    filtro += f"[corpo]fps={QUADROS_POR_SEGUNDO},{FILTRO_720P},setsar=1,format=yuv420p[t0]"
+    filtro += (f"[corpo]fps={QUADROS_POR_SEGUNDO},{FILTRO_720P if com_zoom else tela_720p(video)},setsar=1,"
+               "format=yuv420p[t0]")
     entradas = ["-i", video]
     for i, (imagem, inicio, fim, x, y) in enumerate(letreiros):
         entradas += ["-i", imagem]

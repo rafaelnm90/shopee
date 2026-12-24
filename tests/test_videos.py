@@ -915,7 +915,10 @@ def test_a_borda_preta_fina_do_video_sai_na_edicao_normal(tmp_path):
     foto = io.BytesIO()
     Image.new("RGB", (400, 400), (200, 90, 90)).save(foto, "JPEG")
     assert videos.com_foto_e_miniatura(caminho, foto.getvalue(), pronto, segundos=1) == ""
-    for arquivo, segundo in ((caminho, 1.0), (pronto, 2.0)):
+    # Com os textos na tela, o Normal passa antes pela remontagem.
+    com_textos = str(tmp_path / "com_textos.mp4")
+    assert videos.com_cortes_e_ritmo(caminho, [(0.0, 2.0, 1.0)], com_textos) == ""
+    for arquivo, segundo in ((caminho, 1.0), (pronto, 2.0), (com_textos, 1.0)):
         quadro = Image.open(io.BytesIO(videos.quadro_na_tela(arquivo, segundo))).convert("L")
         assert quadro.size == (720, 1280) and min(quadro.getpixel((x, 900)) for x in (0, 2, 717, 719)) > 90, arquivo
     # A mesma imagem com outro som leva o mesmo recorte, sem medir de novo.
