@@ -587,8 +587,8 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
     ordem = videos_dos_campeoes.com_o_do_dia(robo.na_ordem_da_escolha(pagam), agora) + robo.na_ordem_da_escolha(
         [opcao for opcao in opcoes if opcao["valor"] < robo.MINIMO_POR_VENDA])
     primeiro = ordem[0]
-    contados = [opcao["destaques"] for opcao in pagam if opcao["destaques"] is not None]
-    com_lugar = sum(1 for quantos in contados if destaques.lugar(quantos) == destaques.COM_LUGAR)
+    contados = [opcao for opcao in pagam if opcao["destaques"] is not None]
+    com_lugar = sum(1 for opcao in contados if robo.lugar_na_escolha(opcao) == destaques.COM_LUGAR)
     registro_processos.registrar(
         "shopee_video", PROCESSO_DA_ESCOLHA, O_CAMPEAO_DO_DIA if primeiro.get("do_dia") else O_QUE_PAGA_MAIS,
         f"o {primeiro['posicao']}º de {olhados} olhado(s); {len(opcoes)} com oferta, {len(opcoes) - len(pagam)} abaixo "
@@ -607,13 +607,14 @@ def linha_da_escolha(escolha):
     """A linha dos passos que diz por que este vídeo veio antes dos outros; "" no que veio só por ser o mais novo."""
     if not escolha or (escolha.get("entre") or 0) < 2:
         return ""
-    vendas = f"{int(escolha.get('vendas') or 0):,}".replace(",", ".")
+    vendas = int(escolha.get("vendas") or 0)
+    vendidos = f"{vendas:,} vendidos".replace(",", ".") if vendas else "sem venda recente no anúncio"
     nota = f", nota {escolha['nota']:.1f}".replace(".", ",") if escolha.get("nota") else ""
     do_dia = escolha.get("do_dia") and escolha.get("ja_vendeu")
     motivo = (f"Vídeo novo de um produto que já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if do_dia
               else f"Entre os próximos {escolha['entre']} vídeos, nenhum paga bem; este é o que paga mais" if escolha.get("pouco")
               else (f"Escolhido entre os próximos {escolha['entre']} vídeos porque o produto ainda tem lugar nos Vídeos em "
-                    "Destaque") if destaques.lugar(escolha.get("destaques")) == destaques.COM_LUGAR
+                    "Destaque") if destaques.lugar(escolha.get("destaques"), vendas) == destaques.COM_LUGAR
               else f"Escolhido entre os próximos {escolha['entre']} vídeos por pagar e vender mais")
     a_mais = [f"combina com a data que vem aí ({escolha['epoca']})" if escolha.get("epoca") else "",
               "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else "",
@@ -622,7 +623,7 @@ def linha_da_escolha(escolha):
               "" if do_dia else f"já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if escolha.get("ja_vendeu")
               else "já vendeu pelos seus vídeos nesta semana" if escolha.get("campeao") else ""]
     a_mais = " e ".join(frase for frase in a_mais if frase)
-    return (f"💰 {motivo}: uns {_reais(escolha.get('valor') or 0)} por venda, {vendas} vendidos{nota}."
+    return (f"💰 {motivo}: uns {_reais(escolha.get('valor') or 0)} por venda, {vendidos}{nota}."
             + (f" Também {a_mais}." if a_mais else "") + "\n")
 
 
