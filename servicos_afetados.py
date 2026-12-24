@@ -36,7 +36,8 @@ PASTAS_SEM_EFEITO = ("tests/", ".github/", ".claude/", "ajudante_celular/")
 # Lidos a cada uso (a seta da edição dos vídeos): o robô pega o arquivo novo sem reiniciar.
 PASTAS_LIDAS_NA_HORA = ("midia/",)
 # Os scripts que só rodam à mão ou na mudança de servidor (mudar_servidor.py).
-ARQUIVOS_SEM_EFEITO = {".gitignore", "servicos_linux/instalar_servicos.sh", "servicos_linux/instalar_servidor.sh"}
+ARQUIVOS_SEM_EFEITO = {".gitignore", "servicos_linux/instalar_servicos.sh", "servicos_linux/instalar_servidor.sh",
+                       "servicos_linux/needrestart_shopee.conf"}
 
 
 @functools.lru_cache(maxsize=None)
