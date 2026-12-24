@@ -78,6 +78,48 @@ TEXTO_DO_WHATSAPP = ("Amanhã é {data} na Shopee, e os cupons saem hoje à noit
 ETIQUETA_DO_WHATSAPP = "whatsapp"
 
 
+# O dia de festa no Bom Dia e na Boa Noite do Canal Afiliados: no Natal, no Ano Novo, na Páscoa, no Dia das Mães e no Dia dos
+# Pais, a mensagem do horário de sempre deseja a festa, no lugar de falar de trabalho; a Boa Noite da véspera de Natal e a do
+# último dia do ano também. Nenhum post a mais: só o texto muda. Decisão do Claude pela P449 1 (24/12/2026): DECISOES.md,
+# Canal principal.
+DESEJO_DA_FESTA = {"Natal": "Feliz Natal", "Ano Novo": "Feliz Ano Novo", "Páscoa": "Feliz Páscoa",
+                   "Dia das Mães": "Feliz Dia das Mães", "Dia dos Pais": "Feliz Dia dos Pais"}
+VESPERA_DA_FESTA = {"Natal": "a véspera de Natal", "Ano Novo": "o último dia do ano"}
+PEDIDO_DA_FESTA = ("Hoje é {quando}. Crie uma mensagem de {saudacao} que comece por \"{desejo}\" e deseje um dia feliz a quem lê e "
+                   "à família, com carinho, como quem escreve a um amigo. Não fale de trabalho, de vendas, de metas nem de links, e "
+                   "não prometa nada. Use emojis.")
+
+
+def festa_do_dia(tipo, hoje, datas):
+    """
+    (o pedido à IA, o texto pronto sem ela) da rotina ("bom_dia" ou "boa_noite") num dia de festa, ou None nos outros dias.
+    datas: [(data, nome)] do comércio (robo_shopee_video.datas_do_comercio) deste ano e do próximo.
+    """
+    saudacao = {"bom_dia": "bom dia", "boa_noite": "boa noite"}.get(tipo)
+    for data, nome in datas:
+        faltam = (data - hoje).days
+        da_vespera = faltam == 1 and tipo == "boa_noite" and nome in VESPERA_DA_FESTA
+        if not saudacao or nome not in DESEJO_DA_FESTA or not (faltam == 0 or da_vespera):
+            continue
+        desejo = DESEJO_DA_FESTA[nome]
+        return (PEDIDO_DA_FESTA.format(quando=VESPERA_DA_FESTA[nome] if da_vespera else nome, saudacao=saudacao, desejo=desejo),
+                f"🧡 {desejo} para você e a sua família! {saudacao.capitalize()}!")
+    return None
+
+
+def epoca_do_ano(hoje):
+    """
+    "24/12, no verão, com as escolas de férias": o dia e a época do ano no Brasil, para um texto da IA não falar de uma coisa
+    de outra época (em 23/12/2026, a chamada de um tênis infantil dizia "prontos pra aula").
+    """
+    dia = (hoje.month, hoje.day)
+    estacao = ("no verão" if dia >= (12, 21) or dia < (3, 20) else "no outono" if dia < (6, 21)
+               else "no inverno" if dia < (9, 22) else "na primavera")
+    escolas = (", com as escolas de férias" if dia >= (12, 15) or hoje.month == 7 else
+               ", com as escolas de férias até a volta às aulas, em fevereiro" if hoje.month == 1 else "")
+    return f"{hoje:%d/%m}, {estacao}{escolas}"
+
+
 def data_dupla(dia):
     """O nome da data dupla ("12.12") quando o dia (um date) é uma delas, dia igual ao mês; senão None."""
     return f"{dia.day}.{dia.month}" if dia.day == dia.month else None

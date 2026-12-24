@@ -496,6 +496,18 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     a frase longe dele (sem isso, ela iluminou a mão); o fio ou a costura que passa por trás das letras se apaga ali; o
     tecido só parece tecido com dobras largas e desiguais (as finas e iguais, em marrom, viram ripa de madeira); e o texto da
     tela nunca descreve o que a pessoa já está vendo ("Azul vivo muito lindo"): diz o que aquilo muda para ela.
+62. **A voz falava do marrom com o azul na tela, e prometia (24/12, 4h).** Nos vídeos que o robô narra sozinho, a voz disse
+    "essa cor marrom" com o chinelo azul na tela, "massageia e garante bem-estar" e "caminha com segurança". **Regra**, também
+    nas narrações que eu escrevo:
+    - antes de escrever, a lista do que aparece, de que segundo a que segundo: cada frase entra na hora do que ela diz, e a
+      que aponta para a tela (uma cor, "aqui", "essa tira") nunca sai com outra coisa na tela;
+    - a fala é de uma amiga mostrando um achado: a cena que a pessoa vive, o que incomoda e, de cada coisa, o que muda para
+      ela, e não o que a imagem já mostra ("cada coisa fica no seu canto", e não "tem seis divisórias");
+    - nunca que dura, não estraga, não machuca, não cansa, não escorrega ou é seguro, nem quando o nome do anúncio diz
+      (`promessas.py`), nem "comprei" ou "uso": quem fala é uma voz de IA;
+    - o silêncio se reparte entre as frases, e nenhum trecho passa de uns 5 s sem ninguém falar;
+    - para conferir, as folhas com o segundo escrito em cada quadro ao lado da fala transcrita com os tempos, frase por
+      frase; e a legenda também: uma palavra que o som não confirmou apareceu sozinha 8 s antes da hora.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

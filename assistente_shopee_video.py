@@ -1332,7 +1332,7 @@ def ler_resposta(texto):
             "rosto": rosto if isinstance(rosto, bool) else None,
             "logo": logo if isinstance(logo, str) and logo in LOGOS_POR_CIMA else None,
             "titulo": titulo_com_avisos(titulo) if alcool and titulo.strip()
-            else encaixar_titulo(sem_hashtag_repetida(titulo)),
+            else encaixar_titulo(sem_hashtag_repetida(com_os_acentos(titulo))),
             "comentario": str(dados.get("comentario") or "").strip()}
 
 
@@ -1403,6 +1403,42 @@ def sem_hashtag_repetida(titulo):
     return " ".join(palavras)
 
 
+# As palavras de produto que a IA às vezes escreve sem o acento no nome do título ("Fritadeira Eletrica", em 23/12/2026), com
+# o acento certo. A que é outra palavra sem o acento (pratica, publico, lá) fica de fora; as hashtags seguem sem acento, como
+# as pessoas digitam. Decisão do Claude pela P449 1 (24/12/2026): DECISOES.md, Shopee Vídeo.
+COM_ACENTO = {_sem_acento(palavra): palavra for palavra in (
+    "acrílica acrílicas acrílico acrílicos água ajustável ajustáveis algodão alumínio antiaderência armário armários "
+    "automática automáticas automático automáticos áudio bebê bebês básica básicas básico básicos blusão calça calças "
+    "calçado calçados câmera câmeras cerâmica chapéu chapéus clássica clássico colchão cosméticos criança crianças "
+    "decoração decorações dobrável dobráveis eletrônico eletrônicos elétrica elétricas elétrico elétricos fogão giratória "
+    "giratórias giratório giratórios higiênico iluminação impermeável impermeáveis inoxidável inoxidáveis lâmpada lâmpadas "
+    "lençol lençóis luminária luminárias macacão maiô maiôs máquina máquinas magnética magnéticas magnético magnéticos "
+    "mármore móveis óculos organização ortopédica ortopédico ortopédicos plástica plástico plásticos portátil portáteis "
+    "pressão proteção recarregável recarregáveis relógio relógios resistência retrátil retráteis reutilizável reutilizáveis "
+    "sandália sandálias sofá sofás sutiã sutiãs tábua tábuas tênis térmica térmicas térmico térmicos universitário "
+    "utilitário vídeo xícara xícaras").split()
+    if _sem_acento(palavra) != palavra}
+
+
+def com_os_acentos(titulo, anuncio=""):
+    """
+    O título com o acento que faltou nas palavras do nome do produto: as de COM_ACENTO e as de 4 letras ou mais que o anúncio
+    escreve com ele. As hashtags ficam como vieram.
+    """
+    certas = {_sem_acento(palavra): palavra for palavra in re.findall(r"[^\W\d_]{4,}", str(anuncio or "").lower())
+              if _sem_acento(palavra) != palavra}
+    certas.update(COM_ACENTO)
+
+    def com_acento(achada):
+        palavra = achada.group()
+        certa = certas.get(palavra.lower())
+        if not certa:
+            return palavra
+        return certa.upper() if palavra.isupper() else certa.capitalize() if palavra[0].isupper() else certa
+    return " ".join(palavra if palavra.startswith("#") else re.sub(r"[^\W\d_]+", com_acento, palavra)
+                    for palavra in str(titulo or "").split())
+
+
 # O comprimento da roupa: um exclui o outro, e a IA o vê errado no vídeo (a barra fora do quadro). O da manga, do cabo ou
 # da alça não é o da roupa.
 _COMPRIMENTOS = ("longo", "midi", "curto", "mini")
@@ -1471,6 +1507,7 @@ async def gerar_textos(arquivo, nome_produto="", leves=False, cupom="", anuncio=
     textos = ler_resposta(await api_gemini.analisar_video_gemini(arquivo, montar_prompt(nome_produto, leves, cupom,
                                                                                        anuncio)))
     if textos and anuncio:
+        textos["titulo"] = com_os_acentos(textos["titulo"], anuncio)
         certo = encaixar_titulo(com_o_comprimento_do_anuncio(textos["titulo"], anuncio))
         if certo != textos["titulo"]:
             registro_processos.registrar("shopee_video", PROCESSO_DO_TITULO, "comprimento trocado pelo do anúncio", ok=True)

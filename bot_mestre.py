@@ -2917,8 +2917,14 @@ async def _disparar_mensagem(tipo, forcar=False):
         "Entregue APENAS o texto da mensagem, sem introduções e sem aspas."
     )
 
+    # Num dia de festa, o Bom Dia e a Boa Noite desejam a festa (rotinas.festa_do_dia).
+    festa = rotinas.festa_do_dia(tipo, agora_tz.date(), [data for ano in (agora_tz.year, agora_tz.year + 1)
+                                                         for data in robo_shopee_video.datas_do_comercio(ano)])
+
     # Prompts da IA
-    if tipo == "bom_dia":
+    if festa:
+        prompt = f"{contexto_afiliado} {festa[0]}"
+    elif tipo == "bom_dia":
         if contar_videos_pendentes(chat_destino) > 0:
             prompt = f"{contexto_afiliado} Crie uma mensagem de bom dia motivadora avisando que os vídeos de hoje estão prontos. Use emojis."
         else:
@@ -3000,7 +3006,8 @@ async def _disparar_mensagem(tipo, forcar=False):
     if tipo.startswith(ROTINAS_COM_O_LINK_EMBAIXO):
         texto = await texto_do_convite(prompt, reserva)
     elif tipo in TEXTOS_SEM_PROMESSA:
-        texto = await _texto_conferido(prompt + REGRA_SEM_PROMESSA, PROMESSA.search, TEXTOS_SEM_PROMESSA[tipo])
+        texto = await _texto_conferido(prompt + REGRA_SEM_PROMESSA, PROMESSA.search,
+                                       festa[1] if festa else TEXTOS_SEM_PROMESSA[tipo])
     else:
         texto = texto_da_isca or await gerar_mensagem_gemini(prompt)
     botao = await botao_da_isca(tipo) if texto_da_isca else None
@@ -8273,7 +8280,8 @@ async def textos_do_achadinho(anuncio, topicos=(), da_busca=1):
         "que combine com o produto. Foque no benefício ou no desejo que ele desperta, não no preço. Quando for algo de que a "
         "pessoa costuma levar mais de um (roupa de cama, meia, pote, toalha), pode sugerir isso, como \"Leve um para cada "
         "quarto\". Fale como gente, sem palavra difícil. PROIBIDO citar qualquer valor, porcentagem, desconto, frete ou "
-        "prazo.\n"
+        f"prazo. Hoje é {rotinas.epoca_do_ano(datetime.now(fuso_horario))}: nada de outra época do ano (a aula nas férias, o frio no "
+        "calor).\n"
         "Linha 2: o nome do produto em até 45 letras, como quem compra procura: o que ele é e, quando o anúncio diz, a "
         "quantidade, o tamanho ou a cor. Só o que está no anúncio, sem marca, sem emoji e sem palavra de propaganda.\n"
         + linha_do_topico +

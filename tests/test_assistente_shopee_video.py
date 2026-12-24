@@ -341,6 +341,25 @@ def test_o_comprimento_da_roupa_no_titulo_e_o_do_anuncio(titulo, anuncio, certo)
 
 def test_hashtag_repetida_sai_do_titulo():
     assert asv.sem_hashtag_repetida("Copo 🥤 #copo #Copo #térmico #termico #copos") == "Copo 🥤 #copo #térmico #copos"
+
+
+@pytest.mark.parametrize("titulo, anuncio, certo", [
+    # 23/12/2026: o título da air fryer foi com "Eletrica".
+    ("Fritadeira Eletrica Digital 🍳 #airfryer #eletrica", "", "Fritadeira Elétrica Digital 🍳 #airfryer #eletrica"),
+    ("SANDALIA com No e oculos, da marmore 👡 #sandalia", "", "SANDÁLIA com No e óculos, da mármore 👡 #sandalia"),
+    # O anúncio ensina a palavra que a lista não tem; a curta (e, para, no) nunca muda por causa dele.
+    ("Pinca de Sobrancelha e Espelho #pinca", "Pinça de Sobrancelha é Aço", "Pinça de Sobrancelha e Espelho #pinca"),
+    ("Pratica e Bonita, a la carte", "Kit Lã", "Pratica e Bonita, a la carte"),
+    ("Relógio Térmico 🕰️ #relogio", "Relogio", "Relógio Térmico 🕰️ #relogio"), ("", "x", ""), (None, "", "")])
+def test_o_nome_do_titulo_vai_com_o_acento(titulo, anuncio, certo):
+    assert asv.com_os_acentos(titulo, anuncio) == certo
+
+
+def test_o_titulo_que_a_ia_escreve_ja_vem_com_o_acento_e_do_mesmo_tamanho():
+    textos = asv.ler_resposta('{"titulo": "Caixa Termica Portatil 🥤 #caixatermica #cooler", "comentario": "Leve já"}')
+    assert textos["titulo"] == "Caixa Térmica Portátil 🥤 #caixatermica #cooler"
+    assert all(asv._sem_acento(certa) == sem and certa != sem and certa == asv.unicodedata.normalize("NFC", certa)
+               and len(certa) == len(sem) for sem, certa in asv.COM_ACENTO.items())
     assert asv.ler_resposta('{"titulo": "Copo #copo #copo"}')["titulo"] == "Copo #copo"
 
 

@@ -1637,6 +1637,16 @@ def test_historico_do_robo_mostra_as_tentativas_e_o_resumo_das_22h(bm, Msg, Est,
     assert enviados and "Resumo do Robô" in enviados[0][1] and "curtir o produto: 1×" in enviados[0][1]
 
 
+def test_o_resumo_das_22h_nao_vai_no_dia_em_que_o_robo_so_leu_a_saude(bm):
+    # Pausado pelo curso, o robô só lê a Saúde do Vídeo de manhã: o resumo chegava toda noite sem nada para contar.
+    robo = _painel(bm).robo
+    assert robo.texto_resumo() is None
+    robo.registrar_tentativa("saude", "saúde lida")
+    assert robo.texto_resumo() is None
+    robo.registrar_tentativa("rascunho", "pulado", "o nome do produto do vídeo não está na página: nada tocado", "Copo")
+    assert "1 saúde lida" in robo.texto_resumo() and "1 pulado" in robo.texto_resumo()
+
+
 def test_fila_de_rascunhos_mostra_a_lista_no_menu_do_robo(bm, Msg, Est):
     # Pedido do Rafael (25/10): ver os rascunhos esperando aprovação e os aprovados.
     sv, est = _painel(bm), Est()

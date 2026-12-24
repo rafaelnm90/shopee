@@ -1743,9 +1743,12 @@ def texto_da_fila(config=None, agora=None):
 
 
 def texto_resumo(agora=None):
-    """O resumo das 22h: o que o robô fez nas últimas 24 h e onde parou. None sem nenhuma tentativa."""
+    """
+    O resumo das 22h: o que o robô fez nas últimas 24 h e onde parou. None sem nenhuma tentativa e no dia em que ele só leu a
+    Saúde do Vídeo (a pausa do curso) e nada espera a aprovação: não há o que contar.
+    """
     lista = _ultimas_24h(agora)
-    if not lista:
+    if not lista or (all(t["resultado"] == "saúde lida" for t in lista) and not esperando_aprovacao()):
         return None
     problemas = {}
     for t in lista:

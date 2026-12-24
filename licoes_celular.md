@@ -207,6 +207,14 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    gravação ligada: a tecla de mídia e, na vez seguinte, o play do player mandam o vídeo seguir do ponto em que parou
    (`cursos_robo.RETOMADAS_DO_VIDEO`, o registro "vídeo parado no meio, mandado tocar de novo"). **Regra:** o que
    para sozinho no meio de um trabalho longo é retomado do ponto em que parou antes de ser jogado fora.
+34. **A gravação de 4 h perdida duas vezes na mesma manhã (24/12).** A aula 328 do curso 25 dura 4 h 08 s. Às 5h15, o
+   gravador parou no limite fixo de 4 h, 10 s antes do fim, e a gravação inteira foi descartada; e, às 6h37, a
+   atualização automática do Ubuntu reiniciou a unidade da gravação com 38 min gravados (na véspera, às 6h43, também).
+   Resolvido com o limite do gravador pela duração da aula na lista mais 30 min (`FOLGA_DO_LIMITE`), com o gravador que
+   para nos últimos 20 s valendo como a aula inteira, e com as unidades da gravação, do robô e do ajudante fora do
+   reinício do Ubuntu (`servicos_linux/needrestart_shopee.conf`). **Regra:** todo limite fixo de tempo é comparado com o
+   maior trabalho da lista antes de ele começar; e o trabalho longo do servidor fica fora do que o reinicia sozinho (a
+   atualização do Ubuntu, das 6h às 7h, e o deploy), porque a unidade temporária que morre não volta.
 
 ## O que deu certo e vale repetir
 
