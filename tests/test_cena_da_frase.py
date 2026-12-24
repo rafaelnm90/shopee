@@ -312,3 +312,14 @@ def test_a_ia_escolhe_a_cena_com_os_textos():
     assert "\"cena\": como a imagem se revela" in pedido and "\"cena\": \"...\"" in pedido
     for cena in cena_da_frase.CENAS:
         assert f"\"{cena}\"" in pedido, cena
+
+
+def test_com_o_texto_do_criador_atras_da_frase_a_cortina_tapa_tudo():
+    # Na amostra do forno, de 24/12/2026, o "Forninho" do criador aparecia no escuro, atrás do "no forno novo".
+    forninho = (28.7, 72.2, 44.8, 60.9, 0.0, 1.45)
+    textos = {"gancho": "Meu bolo agora cresce inteiro no forno novo", "cena": cena_da_frase.LUZ, "por_cima": [forninho]}
+    assert all(cena_da_frase.escolher(textos, "Forno") == cena_da_frase.CORTINA for _ in range(3))
+    # Longe da frase (no pé da tela), depois do começo ou sem o tempo, ele não muda a cena.
+    for caixa in ((28.7, 72.2, 80.0, 90.0, 0.0, 1.45), (28.7, 72.2, 44.8, 60.9, 3.0, 5.0), (28.7, 72.2, 44.8, 60.9)):
+        assert not cena_da_frase.do_criador_no_comeco({"por_cima": [caixa]})
+    assert not cena_da_frase.do_criador_no_comeco({}) and not cena_da_frase.do_criador_no_comeco(None)
