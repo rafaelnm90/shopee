@@ -281,11 +281,14 @@ def _fora_dos_trechos(trechos):
     return "not(" + "+".join(f"between(t,{inicio:.3f},{fim:.3f})" for inicio, fim in trechos) + ")"
 
 
+SURGIR_DA_MINIATURA = 0.25          # s, na que espera a frase do começo sair (espera_da_miniatura)
+
+
 def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, com_audio, seta=None,
                              centro_seta=None, pulso_da_seta=(0, 1), capa=None, musica=None, total=0.0,
                              outras=(), troca=0.0, capa_do_resto=None, moldura=None, espera_da_moldura=0.0,
                              passagem=0.0, sem_seta=(), sem_moldura=(), ganho=0.0, espera_da_seta=0.0,
-                             surgir_da_seta=0.0):
+                             surgir_da_seta=0.0, espera_da_miniatura=0.0):
     """
     O ffmpeg da edição: a foto em tela cheia (fundo preto) por `segundos`, ou a `capa` no
     lugar dela, quando vier (uma imagem já montada, como a da bebida alcoólica com os
@@ -310,7 +313,8 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
     somem nos trechos de `sem_seta` e de `sem_moldura` ([(início, fim)], em segundos do corpo do
     vídeo, depois da abertura): o tempo em que o criador pôs alguma coisa no lugar delas (P218 1).
     Com o `ganho` (dB), o som do vídeo sobe ou desce esse tanto, sem estourar (_ajuste_do_som, P222 1);
-    a música, quando vem, já está no volume certo.
+    a música, quando vem, já está no volume certo. Com a `espera_da_miniatura` (segundos do corpo do vídeo), ela só entra
+    ali, aparecendo em SURGIR_DA_MINIATURA: o alto fica livre para a frase do começo, de ponta a ponta.
     """
     # A foto vai no fundo preto do FILTRO_720P: o app usa o primeiro quadro como capa na grade
     # do perfil, e o número de visualizações, em letras brancas, só se lê no escuro.
@@ -321,6 +325,8 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
     fim = "semmoldura" if moldura else "comfoto"
     if miniatura:
         lugar = f"x={centro[0]}-w/2:y={centro[1]}-h/2:shortest=1"
+        desde = f"gte(t,{espera_da_miniatura:.3f})" if espera_da_miniatura > 0 else ""
+        surgir = f",fade=t=in:st={espera_da_miniatura:.3f}:d={SURGIR_DA_MINIATURA}:alpha=1" if desde else ""
         if outras:
             # As outras fotos entram por último na lista: os números das outras entradas não mudam.
             # Cada foto cabe no quadrado da miniatura, sem esticar: a de outra loja que não é
@@ -332,14 +338,16 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
                 ultima = n == len(indices) - 1
                 janela = (f"lt(t,{troca:.3f})" if n == 0 else f"gte(t,{n * troca:.3f})" if ultima
                           else f"gte(t,{n * troca:.3f})*lt(t,{(n + 1) * troca:.3f})")
+                janela = f"{desde}*{janela}" if desde else janela
                 rotulo = fim if ultima else f"mini{n}_no_corpo"
                 filtro += (f"[{indice}:v]scale={miniatura}:{miniatura}:force_original_aspect_ratio=decrease,"
                            f"format=rgba,pad={miniatura}:{miniatura}:(ow-iw)/2:(oh-ih)/2:color=black@0,"
-                           f"{POR_CIMA}[mini{n}];"
+                           f"{POR_CIMA}{surgir if n == 0 else ''}[mini{n}];"
                            f"[{anterior}][mini{n}]overlay={lugar}:enable='{janela}'[{rotulo}];")
                 anterior = rotulo
         else:
-            filtro += f"[2:v]scale={miniatura}:-2,{POR_CIMA}[mini];[corpo][mini]overlay={lugar}[{fim}];"
+            quando = f":enable='{desde}'" if desde else ""
+            filtro += f"[2:v]scale={miniatura}:-2,{POR_CIMA}{surgir}[mini];[corpo][mini]overlay={lugar}{quando}[{fim}];"
     else:
         # A entrada da foto em laço continua na lista (os números das outras não mudam), sem uso.
         filtro += f"[corpo]null[{fim}];"
@@ -398,7 +406,7 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
 def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro=(576, 128), seta=None,
                          centro_seta=None, espera=300, pulso_da_seta=(0, 1), capa=None, musica=None, outras=(),
                          moldura=None, espera_da_moldura=0.0, passagem=0.0, sem_seta=(),
-                         sem_moldura=(), ganho=0.0, espera_da_seta=0.0, surgir_da_seta=0.0):
+                         sem_moldura=(), ganho=0.0, espera_da_seta=0.0, surgir_da_seta=0.0, espera_da_miniatura=0.0):
     """
     Grava em destino o vídeo com a foto (bytes) no começo e em miniatura por cima, e a seta
     (caminho de uma animação APNG com fundo transparente), se vier. Com a `capa` (bytes de
@@ -410,8 +418,9 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
     igual entre elas; a outra que não abre fica de fora, sem derrubar a edição. Com a `moldura`
     (bytes de uma imagem do tamanho da tela, transparente fora dela), ela vai por cima do vídeo
     `espera_da_moldura` segundos depois da abertura; a que não abre fica de fora. A seta entra
-    `espera_da_seta` segundos depois da abertura, aparecendo em `surgir_da_seta` (P239 1). A seta e a moldura
-    somem nos trechos de `sem_seta` e de `sem_moldura` (P218 1). Com o `ganho` (dB), o som do vídeo
+    `espera_da_seta` segundos depois da abertura, aparecendo em `surgir_da_seta` (P239 1), e a miniatura,
+    `espera_da_miniatura` segundos depois dela. A seta e a moldura somem nos trechos de `sem_seta` e de
+    `sem_moldura` (P218 1). Com o `ganho` (dB), o som do vídeo
     sobe ou desce esse tanto, sem estourar (P222 1). Devolve "" quando
     deu certo, ou o motivo fixo de não ter dado (o destino não fica pela metade).
     """
@@ -463,7 +472,7 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
                                            musica if total > segundos else None, total,
                                            caminhos_das_outras if troca else (), troca, caminho_do_resto,
                                            caminho_da_moldura, espera_da_moldura, passagem, sem_seta,
-                                           sem_moldura, ganho, espera_da_seta, surgir_da_seta)
+                                           sem_moldura, ganho, espera_da_seta, surgir_da_seta, espera_da_miniatura)
         try:
             feito = subprocess.run(comando, capture_output=True, timeout=espera)
         except subprocess.TimeoutExpired:

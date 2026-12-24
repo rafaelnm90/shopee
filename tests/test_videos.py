@@ -329,6 +329,20 @@ def test_passagem_entre_as_capas_so_com_o_tempo_dela():
     assert "fade=t=in:st=0.0167:d=0.300:alpha=1" in filtro and "gte(n,1)" not in filtro
 
 
+def test_a_miniatura_espera_a_frase_do_comeco_sair():
+    # 24/12/2026: com a frase do começo de ponta a ponta no alto, a miniatura entra só depois dela.
+    base = dict(foto="f.jpg", video="v.mp4", destino="d.mp4", segundos=1.5, miniatura=180, centro=(576, 128), com_audio=False)
+    filtro = lambda comando: comando[comando.index("-filter_complex") + 1]
+    de_sempre = filtro(videos.comando_foto_e_miniatura(**base))
+    assert "[corpo][mini]overlay=x=576-w/2:y=128-h/2:shortest=1[comfoto]" in de_sempre and "gte(t," not in de_sempre
+    depois = filtro(videos.comando_foto_e_miniatura(**base, espera_da_miniatura=2.0))
+    assert "shortest=1:enable='gte(t,2.000)'[comfoto]" in depois and "fade=t=in:st=2.000:d=0.25:alpha=1[mini]" in depois
+    # Com a miniatura que troca de foto, a 1ª entra na hora dela e as outras seguem na vez.
+    trocando = filtro(videos.comando_foto_e_miniatura(**base, espera_da_miniatura=2.0, outras=("g.jpg",), troca=5.0))
+    assert "enable='gte(t,2.000)*lt(t,5.000)'" in trocando and "enable='gte(t,2.000)*gte(t,5.000)'" in trocando
+    assert trocando.count("fade=t=in:st=2.000") == 1
+
+
 
 # --- As cores no celular (P204 1) ---
 

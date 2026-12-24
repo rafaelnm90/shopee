@@ -524,6 +524,11 @@ ESCOLHAS_PADRAO = {"miniatura": MINIATURA_A_DIREITA, "legenda": True, "setinhas"
                    "cor": "vermelho"}
 
 
+# Em quantos segundos do corpo do vídeo a miniatura entra, só quando a edição pede (o opcoes.json do Claude): a frase do
+# começo de ponta a ponta fica com o alto só para ela, e a miniatura entra quando ela sai.
+MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "miniatura_em", 6.0
+
+
 def escolhas_certas(escolhas):
     """As escolhas da edição com o padrão no que falta ou não vale (ESCOLHAS_PADRAO); None é o padrão."""
     certas = dict(ESCOLHAS_PADRAO)
@@ -536,6 +541,9 @@ def escolhas_certas(escolhas):
             certas[chave] = escolhas[chave]
     if escolhas.get("cor") in CORES_DO_DESTAQUE:
         certas["cor"] = escolhas["cor"]
+    espera = escolhas.get(MINIATURA_EM)
+    if isinstance(espera, (int, float)) and not isinstance(espera, bool) and 0 < espera <= MINIATURA_NO_MAXIMO_EM:
+        certas[MINIATURA_EM] = round(float(espera), 2)
     return certas
 
 
@@ -1501,7 +1509,8 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
                                        passagem=PASSAGEM_DA_CAPA if PASSAGEM_NOS_VIDEOS else 0.0,
                                        sem_seta=sem_seta, sem_moldura=sem_moldura, ganho=ganho,
                                        espera_da_seta=max(0.0, ENTRADA_DA_MAOZINHA - segundos),
-                                       surgir_da_seta=SURGIR_DA_MAOZINHA)
+                                       surgir_da_seta=SURGIR_DA_MAOZINHA,
+                                       espera_da_miniatura=escolhas.get(MINIATURA_EM, 0.0))
 
 
 def largura_da_miniatura(miniatura):
@@ -4829,7 +4838,7 @@ def _largar_o_corpo(arquivo):
 
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
-                       corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False):
+                       corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -4875,7 +4884,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     de edição do curso, P420 1 e P421 1: edicao_claude), a IA vê o vídeo como veio (video), e a edição vai no corpo,
     que já tem a legenda e os textos da skill: por cima dele vão só a capa, a seta, a miniatura e a chamada do fim,
     sem a legenda da fala, a frase do começo e a música de fundo (e, com sem_a_chamada, sem a chamada: a voz já a faz, e
-    o Claude pediu); o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️ refaz do mesmo jeito ("da_skill" no que ele
+    o Claude pediu; com miniatura_em, a miniatura só entra nesse segundo dele, MINIATURA_EM); o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️ refaz do mesmo jeito ("da_skill" no que ele
     guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo. Com um estilo
     (estilos_da_edicao: a Zoeira ou o Dinâmico), o servidor faz o corpo nele, com a legenda, a música e os sons, e por
     cima vão as mesmas peças; o vídeo que não serve para o estilo vai com a edição de sempre. Nela, com um estilo pedido
@@ -4886,6 +4895,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     escolhas = escolhas_certas(escolhas_do_painel() if escolhas is None else escolhas)
     if musica_no_lugar or corpo_da_skill:
         escolhas = dict(escolhas, legenda=False)
+    if corpo_da_skill and miniatura_em:
+        escolhas = escolhas_certas(dict(escolhas, **{MINIATURA_EM: miniatura_em}))
     lado = escolhas["miniatura"]
     if not foto:
         # Sem a foto do anúncio nenhum dos dois sai: o motivo é o do Editor 1, sem gastar a IA.

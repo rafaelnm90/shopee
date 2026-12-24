@@ -165,7 +165,8 @@ def _com_o_claude(ident, envio):
     """
     O vídeo com a edição do Claude por baixo e, por cima, a capa, a seta, a miniatura e a chamada do fim da edição
     normal, sem perguntar de novo à IA (o que ela guardou, "refazer"); a chamada fica de fora quando o Claude pediu, no
-    vídeo em que a voz já a faz (edicao_claude.sem_a_chamada). "" quando não saiu: vai a edição normal.
+    vídeo em que a voz já a faz (edicao_claude.sem_a_chamada), e a miniatura entra no segundo que ele pediu, depois da
+    frase do começo dele (edicao_claude.miniatura_em). "" quando não saiu: vai a edição normal.
     """
     import edicao_video
     corpo, foto = edicao_claude.editado(ident), edicao_claude.foto(ident)
@@ -177,6 +178,9 @@ def _com_o_claude(ident, envio):
     guardado = dict(guardado, da_skill=True, musica="")
     if edicao_claude.sem_a_chamada(ident):
         guardado["textos"] = dict(guardado.get("textos") or {}, chamada="")
+    if edicao_claude.miniatura_em(ident):
+        guardado["escolhas"] = dict(guardado.get("escolhas") or {},
+                                    **{edicao_video.MINIATURA_EM: edicao_claude.miniatura_em(ident)})
     with open(foto, "rb") as arquivo:
         imagem = arquivo.read()
     try:

@@ -5341,7 +5341,14 @@ def video_de_ia_para_o_rascunho(evitar=(), ja_postados=None, agora=None, esperar
     return {"id": atual["id_video"], "arquivo": atual["arquivo"], "link": atual["link"], "nome": atual["nome"],
             "de_video": False, "item_do_link": atual.get("item", ""), "valor": atual.get("valor"), "video_ia": atual,
             "vez_do_claude": vez, **({"corpo_da_skill": corpo} if corpo else {}),
-            **({"sem_a_chamada": True} if corpo and edicao_claude.sem_a_chamada(atual["id_video"]) else {})}
+            **(_escolhas_do_claude(atual["id_video"]) if corpo else {})}
+
+
+def _escolhas_do_claude(ident):
+    """O que o Claude pediu do que vai por cima do corpo dele: sem a chamada, a miniatura mais tarde (opcoes.json)."""
+    espera = edicao_claude.miniatura_em(ident)
+    return {**({"sem_a_chamada": True} if edicao_claude.sem_a_chamada(ident) else {}),
+            **({"miniatura_em": espera} if espera else {})}
 
 
 def _vez_do_claude(atual, agora=None):
@@ -5542,8 +5549,7 @@ def do_separado(evitar=(), nao_voltam=(), agora=None):
     video.update(separado=True, vez_do_claude=vez)
     if vez == edicao_claude.EDITADO:
         video["corpo_da_skill"] = edicao_claude.editado(atual["ident"])
-        if edicao_claude.sem_a_chamada(atual["ident"]):
-            video["sem_a_chamada"] = True
+        video.update(_escolhas_do_claude(atual["ident"]))
     return video
 
 
@@ -8858,8 +8864,8 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
                                                **({"cupom": cupom} if cupom else {}),
                                                **({"medir_a_abertura": True} if medir else {}),
                                                **({"corpo_da_skill": corpo_da_skill} if corpo_da_skill else {}),
-                                               **({"sem_a_chamada": True} if corpo_da_skill and video.get("sem_a_chamada")
-                                                  else {}))
+                                               **({chave: video[chave] for chave in ("sem_a_chamada", "miniatura_em")
+                                                   if video.get(chave)} if corpo_da_skill else {}))
     try:
         motivo, como, detalhe = editar(corpo)
         if motivo and corpo:
