@@ -219,9 +219,10 @@ def _com_respostas(monkeypatch, respostas):
 
 
 def _da_fala(monkeypatch, revisar=lambda lugares: None):
-    """O que vai ao registro; revisar: a revisão da IA, aqui sem mexer em nada."""
+    """O que vai ao registro; revisar: a revisão da IA, aqui sem mexer em nada, como a conferência com a imagem."""
     anotados = []
     monkeypatch.setattr(edicao_video, "revisar_lugares", revisar)
+    monkeypatch.setattr(narracao, "_com_a_imagem", lambda video, nome, escrita, duracao: escrita)
     monkeypatch.setattr(registro_processos, "registrar", lambda robo, processo, resultado, detalhe="", ok=True, **_:
                         anotados.append((processo, resultado, detalhe, ok)))
     return anotados
@@ -287,6 +288,44 @@ def test_a_fala_passa_pela_revisao_antes_da_voz(monkeypatch):
     partes = [narracao.Parte("Elas parecem que somem.", 3.0, 5.0)]
     assert narracao._revisada((CENA, "", partes)) == (CENA, "", [narracao.Parte("Elas parece que somem.", 3.0, 5.0)])
     assert vistos[-2:] == [CENA, "Elas parecem que somem."]
+
+
+def test_a_voz_nao_fala_do_que_nao_esta_na_tela(monkeypatch):
+    # A amostra das 15h11 de 24/12/2026: "Tem esse tônico para borrifar" com o shampoo e a máscara na tela.
+    import estilos_da_edicao
+    anotados, vistos, respostas = [], [], {}
+    monkeypatch.setattr(registro_processos, "registrar", lambda robo, processo, resultado, detalhe="", ok=True, **_:
+                        anotados.append((processo, resultado, detalhe)))
+    monkeypatch.setattr(estilos_da_edicao, "ver_as_imagens",
+                        lambda video, momentos, duracao, pedido: vistos.append((momentos, pedido)) or respostas.get("ia"))
+    Parte = narracao.Parte
+    tonico, mascara = Parte("Esse tônico você borrifa depois do banho.", 8, 12), Parte("Dá pra deixar no banho e enxaguar.", 12, 16)
+    caixa, solta = Parte("Vem tudo na mesma caixa.", 16, 19), Parte("Cabe na prateleira do box.")
+    ruim = Parte("O frasco grande dura meses.", 3, 6)
+    escrita = (CENA, INCOMODO, [ruim, tonico, mascara, caixa, solta])
+    respostas["ia"] = {"1": {"combina": False, "outra": "Ele cresce o cabelo."},
+                       "2": {"combina": False, "so_ali": True, "outra": "O shampoo você deixa agir enquanto canta no banho."},
+                       "3": {"combina": True, "so_ali": True}, "4": {"combina": True, "so_ali": False}}
+    cena, incomodo, partes = narracao._com_a_imagem("v.mp4", "Kit", escrita, 20.0)
+    # A nova que promete não entra; a sem hora e as que combinam ficam, e a hora de cada uma também.
+    assert (cena, incomodo) == (CENA, INCOMODO) and partes == [
+        Parte("O shampoo você deixa agir enquanto canta no banho.", 8, 12, True), mascara._replace(so_ali=True), caixa, solta]
+    assert vistos[0][0] == [(3, 6), (8, 12), (12, 16), (16, 19)] and '2. "Esse tônico você borrifa' in vistos[0][1]
+    assert "prateleira" not in vistos[0][1]
+    assert anotados == [(narracao.PROCESSO_DA_IMAGEM, "conferida", "1 trocada(s) e 1 tirada(s) de 4")]
+    for sem, porque in (({}, "sem a resposta da IA"), (None, "sem os quadros")):
+        respostas["ia"] = sem
+        assert narracao._com_a_imagem("v.mp4", "Kit", escrita, 20.0) == escrita
+        assert anotados[-1] == (narracao.PROCESSO_DA_IMAGEM, "sem a conferência", porque)
+    assert narracao._com_a_imagem("v.mp4", "Kit", (CENA, "", [solta]), 20.0) == (CENA, "", [solta]) and len(vistos) == 3
+
+
+def test_a_parte_que_so_vale_com_aquilo_na_tela_nao_e_dita_depois():
+    # O tônico saiu da tela aos 5 s, e a voz só chegaria nele aos 9.
+    tonico = narracao.Parte("Esse você borrifa depois do banho.", 3, 5)
+    seguinte = narracao.Parte("Depois é só deixar agir.", 9, 13)
+    assert narracao._na_hora([CENA, INCOMODO], [tonico, seguinte], 60, 30.0) == [tonico, seguinte]
+    assert narracao._na_hora([CENA, INCOMODO], [tonico._replace(so_ali=True), seguinte], 60, 30.0) == [seguinte]
 
 
 def test_com_frases_que_bastam_a_ia_nao_e_chamada_de_novo(monkeypatch):

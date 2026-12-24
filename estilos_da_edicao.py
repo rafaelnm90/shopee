@@ -488,6 +488,24 @@ def _momentos_na_tela(curtos, duracao):
     return momentos
 
 
+def ver_as_imagens(video, momentos, duracao, pedido):
+    """
+    O que a IA responde de cada momento do vídeo ([(início, fim)], em segundos), vendo os QUADROS_DE_CADA_TEXTO dele numa imagem
+    com o número (1 em diante): {"1": resposta}. {} sem a resposta dela e None sem os quadros. Também a narração
+    (narracao_shopee_video._com_a_imagem).
+    """
+    import edicao_video
+    cada = len(QUADROS_DE_CADA_TEXTO)
+    quadros = videos.quadros_dos_tempos(video, [min(inicio + (fim - inicio) * parte, duracao - 0.1)
+                                                for inicio, fim in momentos for parte in QUADROS_DE_CADA_TEXTO])
+    if not quadros:
+        return None
+    imagens = [(_imagem_do_texto(quadros[i * cada:(i + 1) * cada], i + 1), "image/jpeg") for i in range(len(momentos))]
+    respostas = (edicao_video._json_das_fotos(pedido, imagens) or {}).get("textos")
+    return {str(r["numero"]): r for r in respostas if isinstance(r, dict) and str(r.get("numero")) in
+            {str(i) for i in range(1, len(momentos) + 1)}} if isinstance(respostas, list) else {}
+
+
 def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False):
     """
     Os textos curtos do vídeo sem fala conferidos com os quadros do momento de cada um: o que a imagem não mostra dá lugar ao
@@ -495,24 +513,15 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
     o 1º é a frase do começo, já escolhida. Sem os quadros ou sem a resposta da IA, ficam todos como vieram; sobrando menos de
     2, nenhum: o errado não vai para a tela.
     """
-    import edicao_video
     olhados = curtos[1:] if fixo else curtos
     if not olhados:
         return curtos
-    tempos = [min(inicio + (fim - inicio) * parte, duracao - 0.1) for inicio, fim in _momentos_na_tela(olhados, duracao)
-              for parte in QUADROS_DE_CADA_TEXTO]
-    quadros, cada = videos.quadros_dos_tempos(video, tempos), len(QUADROS_DE_CADA_TEXTO)
-    dados = {}
-    if quadros:
-        imagens = [(_imagem_do_texto(quadros[i * cada:(i + 1) * cada], i + 1), "image/jpeg") for i in range(len(olhados))]
-        lista = "\n".join(f"{i}. \"{texto['texto']}\"" for i, texto in enumerate(olhados, 1))
-        dados = edicao_video._json_das_fotos(PROMPT_DA_IMAGEM.format(nome=nome, textos=lista, limite=LIMITE_DO_TEXTO_CURTO),
-                                             imagens) or {}
-    respostas = {str(r.get("numero")): r for r in dados.get("textos") or [] if isinstance(r, dict)} \
-        if isinstance(dados.get("textos"), list) else {}
-    if not any(str(i) in respostas for i in range(1, len(olhados) + 1)):
+    lista = "\n".join(f"{i}. \"{texto['texto']}\"" for i, texto in enumerate(olhados, 1))
+    respostas = ver_as_imagens(video, _momentos_na_tela(olhados, duracao), duracao,
+                               PROMPT_DA_IMAGEM.format(nome=nome, textos=lista, limite=LIMITE_DO_TEXTO_CURTO))
+    if not respostas:
         registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, SEM_A_CONFERENCIA,
-                                     "sem a resposta da IA" if quadros else "sem os quadros", ok=None)
+                                     "sem os quadros" if respostas is None else "sem a resposta da IA", ok=None)
         return curtos
     certos, trocados, tirados = [], 0, 0
     for numero, texto in enumerate(olhados, 1):

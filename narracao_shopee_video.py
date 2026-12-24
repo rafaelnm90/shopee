@@ -238,7 +238,8 @@ DIZ_QUE_COMPROU = "diz que comprou ou usou"
 TOM_DE_COMERCIAL = "tem palavra de comercial"
 SO_DESCREVE = "só descreve o que a imagem já mostra"
 COPIA_O_EXEMPLO = "copia o exemplo do pedido"
-PROIBIDAS = (promessas.PROMETE_SAUDE, promessas.PROMETE_NO_CORPO, promessas.PROMETE_DEMAIS, FALA_DA_MARCA, FALA_DE_PRECO, DIZ_QUE_COMPROU, COPIA_O_EXEMPLO)
+PROIBIDAS = (promessas.PROMETE_SAUDE, promessas.PROMETE_NO_CORPO, promessas.PROMETE_DEMAIS, FALA_DA_MARCA, FALA_DE_PRECO,
+             DIZ_QUE_COMPROU, COPIA_O_EXEMPLO)
 _NAO_DIZ = (
     (FALA_DA_MARCA, re.compile(
         r"\b(?:da|de|pela) marca\b|\b(?:a|uma) marca\b(?! d)|\bmarca (?:famosa|conhecida|registrada|original)\b|\blogotipo\w*"
@@ -268,8 +269,9 @@ _APONTA = re.compile(r"\b(?:aqui|ali|ness[ea]s?|nest[ea]s?|cor(?:es)?|bran[cq]\w
                      r"|marro\w+|amarel\w+|cinz\w+|ros(?:as?|inhas?|ad\w+|[ée])|beges?|laranjas?|lil[áa]s|rox\w+|dourad\w+|pratead\w+)\b",
                      re.I)
 
-# Uma parte da fala: o que a voz diz e de que segundo a que segundo aquilo fica na tela (None sem a resposta da IA).
-Parte = namedtuple("Parte", "fala de ate", defaults=(None, None))
+# Uma parte da fala: o que a voz diz, de que segundo a que segundo aquilo fica na tela (None sem a resposta da IA) e se ela só faz
+# sentido com aquilo na tela (_com_a_imagem), como a que aponta (_APONTA).
+Parte = namedtuple("Parte", "fala de ate so_ali", defaults=(None, None, False))
 PROCESSO_DA_FALA = "edição do vídeo: fala da narração"
 FALA_CERTA, FALA_ESCOLHIDA, FALA_REFEITA = "todas servem", "sem as que não servem", "pedida de novo"
 
@@ -335,7 +337,7 @@ def _na_hora(abre, partes, palavras, duracao):
     """
     As partes que a voz diz no vídeo de `duracao` s, depois das frases de abre e antes da chamada, em até `palavras` palavras:
     cada uma na hora em que aquilo está na tela (de, ate) ou, sem a hora, uma depois da outra. Ficam de fora a que não cabe
-    mais, a que aponta para o que já saiu da tela ou ainda não chegou (_APONTA) e a que começa como outra já dita.
+    mais, a que fala do que já saiu da tela ou ainda não chegou (so_ali ou _APONTA) e a que começa como outra já dita.
     """
     def leva(frase):
         return contar_palavras(frase) / PALAVRAS_POR_SEGUNDO + PAUSA_DA_VOZ
@@ -349,7 +351,7 @@ def _na_hora(abre, partes, palavras, duracao):
         cedo = parte.de is not None and comeca < parte.de - CEDO_DEMAIS
         tarde = parte.ate is not None and comeca > parte.ate - A_VISTA
         jeito = tuple(parte.fala.casefold().split()[:2])
-        if (cedo or tarde) and _APONTA.search(parte.fala) or jeito in comecos or contar_palavras(parte.fala) > sobram \
+        if (cedo or tarde) and (parte.so_ali or _APONTA.search(parte.fala)) or jeito in comecos or contar_palavras(parte.fala) > sobram \
                 or comeca + leva(parte.fala) > fim + PAUSA_DA_VOZ:
             continue
         ditas.append(parte)
@@ -834,7 +836,61 @@ def escrever_a_fala(video, nome, duracao, palavras):
     registro_processos.registrar("shopee_video", PROCESSO_DA_FALA, como,
                                  f"{todas - len(_que_nao_servem(escrita, nome))} de {todas} frases servem"
                                  + (f": {porques}" if porques else ""), ok=True)
-    return _revisada(escrita)
+    return _revisada(_com_a_imagem(video, nome, escrita, duracao))
+
+
+# A IA erra a hora do que ela viu: numa amostra de 24/12/2026, a voz disse "Tem esse tônico para borrifar" com o shampoo e a
+# máscara na tela. Com os quadros da hora de cada parte, numerados como os dos textos (estilos_da_edicao), ela diz o que vê, se a
+# frase combina e se ela só vale com aquilo na tela. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+PROCESSO_DA_IMAGEM = "edição do vídeo: fala conferida com a imagem"
+PROMPT_DA_IMAGEM = (
+    "As imagens são de um vídeo do produto \"{nome}\", narrado por uma amiga que mostra um achado para a outra. Cada uma tem um "
+    "número em cima e mostra dois momentos seguidos, enquanto ela diz a frase daquele número. As frases:\n{frases}\n\n"
+    "Faça um número de cada vez. Primeiro, em \"na_imagem\", diga o que se vê na imagem dele: o item, a cor, a parte do produto e "
+    "o que a mão ou a pessoa faz. Só depois compare com a frase. \"combina\": false quando ela fala de um item, uma cor, uma parte "
+    "ou uma ação que não está em \"na_imagem\"; true quando está, e também quando fala do produto inteiro ou do dia a dia. "
+    "\"so_ali\": true quando ela só faz sentido com aquilo na tela (fala de um item do kit, de uma cor ou de um movimento); false "
+    "quando serve em qualquer hora do vídeo. Quando \"combina\" for false, escreva em \"outra\" a frase certa para essa imagem, do "
+    "mesmo tamanho e no mesmo jeito de falar, que conte no que aquilo ajuda a outra no dia dela, sem descrever a imagem e sem "
+    "prometer saúde, resultado no corpo ou que o produto dura; sem preço nem marca.\n\nResponda só com um JSON: {{\"textos\": "
+    "[{{\"numero\": 1, \"na_imagem\": \"...\", \"combina\": true ou false, \"so_ali\": true ou false, \"outra\": \"\"}}]}}, com um item "
+    "para cada número.")
+
+
+def _com_a_imagem(video, nome, escrita, duracao):
+    """
+    A escrita (frases_da_resposta) com as partes que têm hora conferidas com a imagem dela: a que não combina dá lugar à que a
+    IA escreve do que aparece ali ou, quando a nova não serve (por_que_a_voz_nao_diz), sai. Sem os quadros ou sem a resposta,
+    todas ficam como vieram.
+    """
+    import estilos_da_edicao
+    cena, incomodo, partes = escrita
+    com_hora = [parte for parte in partes if parte.de is not None and parte.ate is not None and parte.de < parte.ate <= duracao + 1]
+    if not com_hora:
+        return escrita
+    frases = "\n".join(f'{i}. "{parte.fala}"' for i, parte in enumerate(com_hora, 1))
+    respostas = estilos_da_edicao.ver_as_imagens(video, [(parte.de, parte.ate) for parte in com_hora], duracao,
+                                                 PROMPT_DA_IMAGEM.format(nome=nome or "o produto do vídeo", frases=frases))
+    if not respostas:
+        registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, "sem a conferência",
+                                     "sem os quadros" if respostas is None else "sem a resposta da IA", ok=None)
+        return escrita
+    certas, trocadas, tiradas = [], 0, 0
+    for parte in partes:
+        resposta = respostas.get(str(com_hora.index(parte) + 1)) or {} if parte in com_hora else {}
+        parte = parte._replace(so_ali=resposta.get("so_ali") is True)
+        if resposta.get("combina") is not False:
+            certas.append(parte)
+            continue
+        outra = _sem_a_chamada(resposta.get("outra"))
+        if outra and not por_que_a_voz_nao_diz(outra, nome) and outra not in (feita.fala for feita in (*partes, *certas)):
+            certas.append(parte._replace(fala=outra, so_ali=True))
+            trocadas += 1
+        else:
+            tiradas += 1
+    registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, "conferida",
+                                 f"{trocadas} trocada(s) e {tiradas} tirada(s) de {len(com_hora)}", ok=None)
+    return cena, incomodo, certas
 
 
 def _revisada(escrita):
