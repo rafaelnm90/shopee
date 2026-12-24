@@ -107,7 +107,7 @@ def test_a_voz_nao_promete_nao_fala_da_marca_e_nao_diz_que_comprou():
                           ("A palmilha tem ranhuras que firmam o passo.", narracao.SO_DESCREVE),
                           ("As tiras são largas e trazem detalhes modernos.", narracao.SO_DESCREVE)):
         assert narracao.por_que_a_voz_nao_diz(frase, "Chinelo slide") == porque, frase
-    for frase in ("Sabe aquela gaveta que você abre e já desiste?", "Logo de manhã, o café sai quentinho.",
+    for frase in ("Sabe aquela gaveta em que você nunca acha nada?", "Logo de manhã, o café sai quentinho.",
                   "Dá pra arrumar tudo sem dor de cabeça.", "Durante a chuva, a roupa seca dentro de casa.",
                   "Não marca a roupa por baixo.", "Pra relaxar no sofá no fim do dia.", "Por fora, a casca é dura.",
                   "Cabe até o celular.", "Ele tem bolso, dá pra levar até o seu celular.", "Toque no produto aqui embaixo.",
@@ -748,14 +748,24 @@ def test_as_vozes_do_google_sem_modelo_de_voz_sem_cota_ou_com_a_chave_errada(mon
     assert json.loads((pasta / "vozes.json").read_text(encoding="utf-8"))["falas"] == {"f1": {"voz": "Kore", "erro": "cota"}}
 
 
-def test_cada_fala_abre_de_um_jeito_e_nunca_no_do_video_anterior(monkeypatch):
+def test_cada_fala_segue_um_exemplo_sorteado_e_nunca_o_do_video_anterior(monkeypatch):
     # Com o mesmo exemplo em todo pedido, as quatro falas das amostras de 24/12/2026 começaram com "Sabe aquele".
-    vezes = [narracao.abertura_da_vez() for _ in range(40)]
-    assert len(set(vezes)) > 3 and all(uma != outra for uma, outra in zip(vezes, vezes[1:]))
-    # A 2ª fala do mesmo vídeo abre no mesmo jeito da 1ª, e a vez da voz não muda com o sorteio.
+    vezes = [narracao.exemplo_da_vez("Chinelo slide")[0] for _ in range(40)]
+    assert len(set(vezes)) > 3 and all(um != outro for um, outro in zip(vezes, vezes[1:]))
+    # O do mesmo produto do vídeo fica de fora: a IA copiaria.
+    assert all("varal" not in narracao.exemplo_da_vez("Varal de Chão Dobrável")[0] for _ in range(30))
+    assert narracao.por_que_a_voz_nao_diz("Secou tudo é só enrolar e guardar na gaveta", "Escorredor") == narracao.COPIA_O_EXEMPLO
+    # Nenhuma frase dos exemplos tem o que a voz não diz, e todas seguem o pedido.
+    for _produto, cena, incomodo, partes in narracao.EXEMPLOS_DA_VOZ:
+        for frase in (cena, incomodo, *(fala for _mostra, fala in partes)):
+            monkeypatch.setattr(narracao, "_frases_dos_exemplos", set)
+            assert narracao.por_que_a_voz_nao_diz(frase) == "", frase
+            assert 4 <= narracao.contar_palavras(frase) <= 16 and frase[-1] in ".?", frase
+            monkeypatch.undo()
+    # A 2ª fala do mesmo vídeo segue o exemplo da 1ª, e a vez da voz não muda com o sorteio.
     _da_fala(monkeypatch)
     pedidos = _com_respostas(monkeypatch, [COMERCIAL, CONVERSA])
     narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30)
-    usadas = [[abertura for abertura in narracao.ABERTURAS_DA_VOZ if abertura in pedido] for pedido in pedidos]
-    assert len(usadas[0]) == 1 and usadas[0] == usadas[1]
+    usados = [[exemplo[0] for exemplo in narracao.EXEMPLOS_DA_VOZ if exemplo[1] in pedido] for pedido in pedidos]
+    assert len(usados[0]) == 1 and usados[0] == usados[1] and usados[0][0] in pedidos[0]
     assert narracao.tirar_a_vez() == narracao.COM_A_VOZ
