@@ -14,7 +14,9 @@ O caminho de um vídeo (corpo):
    cada momento, se já há música e, no vídeo em que ninguém fala do produto, os textos curtos. Sem a resposta dela, os
    textos que o robô já tem.
 3. O plano (plano_do_video): cada texto, emoji, chegada da câmera, passagem e som, com o tempo e o lugar, só em números.
-4. O desenho, num processo à parte (desenho_dos_estilos), e o som por cima (juntar_o_som).
+4. A conta do plano (defeitos_do_plano): dois textos juntos, letra encostando em letra ou texto fora do lugar mandam o
+   vídeo para a edição normal, antes de desenhar. Depois, o desenho, num processo à parte (desenho_dos_estilos), e o som
+   por cima (juntar_o_som).
 5. Por cima do corpo, a capa, a miniatura, a seta e a chamada do robô (edicao_video.editar_para_postar).
 
 Nada entra duas vezes: a música só no vídeo sem música, e baixa por baixo da voz; a legenda é a da fala que o robô já
@@ -100,6 +102,11 @@ PRETO = (0, 0, 0)
 # O tamanho das letras (px em 720x1280): a palavra forte, as outras do bloco e o bloco sem palavra forte.
 TAMANHOS = {ZOEIRA: (100, 60, 78), DINAMICO: (88, 88, 88)}
 MENOR_LETRA = 40
+# De uma linha à seguinte, em vezes o tamanho da letra; o contorno, do mesmo jeito (o do desenho_dos_estilos); a folga,
+# em px, entre o que se vê de uma linha e da outra; e a letra do Dinâmico em que a frase comprida passa a três linhas.
+ESPACO_DA_LINHA = {ZOEIRA: 1.16, DINAMICO: 1.10}
+CONTORNO_POR_TAMANHO, ENTRE_AS_LINHAS = 0.085, 2
+LETRA_EM_TRES_LINHAS = 70
 LETRAS_DO_BLOCO, PALAVRAS_DO_BLOCO = {ZOEIRA: 24, DINAMICO: 22}, 5
 LETRAS_IDEAIS = 15
 # Além das de ligação, as palavras que ficam penduradas no fim de um bloco: pedem a seguinte.
@@ -256,7 +263,8 @@ def _pedido_com_fala(estilo, nome, palavras, duracao):
         "- \"musica\": true se já há música tocando no vídeo, mesmo baixinha por baixo da fala; senão, false;\n"
         f"- \"fortes\": os números das palavras que carregam a ideia (o produto, a vantagem, um número, uma emoção), no "
         f"máximo {max(2, len(palavras) // 4)}, nunca uma palavra de ligação;\n"
-        "- \"emojis\": de 2 a 6 momentos, espalhados, em que um emoji combina com a palavra dita: "
+        "- \"emojis\": até 6 momentos, espalhados, em que um emoji mostra a própria coisa que a palavra diz (o bolo em "
+        "\"receitas\", o relógio em \"minutos\"); na dúvida, sem ele (a ampulheta em \"organização\" não diz nada): "
         "[{\"palavra\": número, \"emoji\": nome}], só com estes nomes: " + ", ".join(emojis_do_produto(nome)) + ";\n"
         "- \"arremate\": o número da palavra mais forte do vídeo inteiro;\n"
         + _PEDIDO_DO_LUGAR)
@@ -552,12 +560,28 @@ def _tempos_dos_textos(textos, duracao):
     return blocos
 
 
-def _largura(texto, letra, tamanho):
+def _fonte(letra, tamanho):
     from PIL import ImageFont
     fonte = ImageFont.truetype(os.path.join(PASTA, "letras", letra["arquivo"]), int(tamanho))
     if letra.get("variacao"):
         fonte.set_variation_by_name(letra["variacao"])
-    return fonte.getlength(texto)
+    return fonte
+
+
+def _largura(texto, letra, tamanho):
+    return _fonte(letra, tamanho).getlength(texto)
+
+
+def _tinta(texto, letra, tamanho):
+    """
+    (alto, pé) do que se vê da linha, com o contorno, em px a partir do centro dela (o y do desenho): o acento da
+    maiúscula sobe bem acima das outras letras, e a cedilha desce.
+    """
+    fonte = _fonte(letra, tamanho)
+    meio = sum(fonte.getmetrics()) / 2
+    _x1, alto, _x2, pe = fonte.getbbox(texto)
+    contorno = max(3, round(tamanho * CONTORNO_POR_TAMANHO))
+    return alto - meio - contorno, pe - meio + contorno
 
 
 def _que_cabe(texto, letra, tamanho, largura=LARGURA_DOS_TEXTOS):
@@ -588,8 +612,28 @@ def _linhas_do_meme(bloco, letra):
     return linhas
 
 
+def _alturas_das_linhas(linhas, letra, estilo):
+    """
+    ([o centro de cada linha, do alto do bloco], altura do bloco): o espaço de sempre entre as linhas (ESPACO_DA_LINHA) e
+    o que faltar para o acento de uma não entrar na de cima ("OLHA QUE" com "MÓVEL" embaixo, amostra de 23/12/2026).
+    """
+    centros, y, pe_de_antes = [], 0.0, None
+    for linha in linhas:
+        alto = linha["tam"] * ESPACO_DA_LINHA[estilo]
+        alto_da_tinta, pe = _tinta(_frase(linha["palavras"], letra), letra, linha["tam"])
+        if pe_de_antes is not None:
+            y += max(0.0, pe_de_antes + ENTRE_AS_LINHAS - (y + alto / 2 + alto_da_tinta))
+        centros.append(y + alto / 2)
+        pe_de_antes = y + alto / 2 + pe
+        y += alto
+    return centros, y
+
+
 def _linhas_da_legenda(bloco, letra):
-    """As linhas do bloco no Dinâmico: todas do mesmo tamanho, quebradas onde a frase cabe, até três."""
+    """
+    As linhas do bloco no Dinâmico: todas do mesmo tamanho, quebradas onde a frase cabe, em até duas; a frase que só
+    caberia em duas com a letra pequena vai em três, com a letra ainda grande (LETRA_EM_TRES_LINHAS).
+    """
     tamanho = TAMANHOS[DINAMICO][0]
     while True:
         linhas, atual = [], []
@@ -600,7 +644,7 @@ def _linhas_da_legenda(bloco, letra):
             atual.append(palavra)
         linhas.append(atual)
         cabe = all(_largura(_frase(linha, letra), letra, tamanho) <= LARGURA_DOS_TEXTOS for linha in linhas)
-        if (cabe and len(linhas) <= 2) or tamanho <= 56:
+        if (cabe and (len(linhas) <= 2 or (len(linhas) == 3 and tamanho <= LETRA_EM_TRES_LINHAS))) or tamanho <= 56:
             return [{"tam": _que_cabe(_frase(linha, letra), letra, tamanho), "palavras": linha} for linha in linhas]
         tamanho -= 6
 
@@ -659,23 +703,21 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
         if fim - inicio < MINIMO_DO_BLOCO:
             fim = min(seguinte, duracao, inicio + MINIMO_DO_BLOCO)
         linhas = _linhas_do_meme(bloco, letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, letra)
-        alturas = [linha["tam"] * (1.16 if estilo == ZOEIRA else 1.10) for linha in linhas]
-        altura = sum(alturas)
+        alturas, altura = _alturas_das_linhas(linhas, letra, estilo)
         centro = _centro_do_bloco(inicio, fim, altura, estilo, marcas)
         # A legenda que pula de lugar a cada frase cansa: só muda quando a mudança é grande.
         if estilo == DINAMICO and centro_de_antes is not None and abs(centro - centro_de_antes) < 70 \
                 and TOPO + altura / 2 <= centro_de_antes <= PE - altura / 2:
             centro = centro_de_antes
         centro_de_antes = centro
-        y = centro - altura / 2
+        alto_do_bloco = centro - altura / 2
         prontas = []
-        for linha, alto in zip(linhas, alturas):
-            prontas.append({"tam": linha["tam"], "y": round(y + alto / 2),
+        for linha, meio in zip(linhas, alturas):
+            prontas.append({"tam": linha["tam"], "y": round(alto_do_bloco + meio),
                             "palavras": [{"texto": _na_letra(p, letra), "t": round(max(0.0, p["t"] - ADIANTA), 2),
                                           "forte": bool(p["forte"])} for p in linha["palavras"]]})
-            y += alto
         textos.append({"fim": round(fim, 2), "linhas": prontas})
-        lugares.append((round(inicio, 2), round(fim, 2), round(y), bloco))
+        lugares.append((round(inicio, 2), round(fim, 2), round(alto_do_bloco + altura), bloco))
     return textos, lugares
 
 
@@ -1109,6 +1151,46 @@ JA_HA_ALGO_TOCANDO = "já há algo tocando por baixo da fala"
 FALHAS_DO_ESTILO = (SEM_O_DESENHO, DESENHO_LENTO, DESENHO_FECHADO, SEM_O_SOM)
 
 
+# O que a conta do plano acha antes de desenhar (defeitos_do_plano): com um deles, vai a edição normal.
+DOIS_TEXTOS, LINHA_NA_OUTRA = "dois textos ao mesmo tempo", "uma linha encostada na outra"
+FORA_DO_LUGAR, RAPIDO, EMOJI_NO_TEXTO = "texto fora do lugar dele", "texto rápido demais", "emoji por cima do texto"
+DEFEITOS_DO_PLANO = (DOIS_TEXTOS, LINHA_NA_OUTRA, FORA_DO_LUGAR, RAPIDO, EMOJI_NO_TEXTO)
+RAPIDO_PARA_LER = 0.12              # s: nem um piscar
+
+
+def defeitos_do_plano(plano):
+    """
+    Os defeitos que os números do plano já mostram, sem desenhar; [] sem nenhum: dois textos juntos, uma linha encostada
+    na outra (o acento), texto fora da faixa livre (TOPO a PE) ou do que o app mostra, texto que mal aparece e emoji por
+    cima de palavra. Pedido do Rafael (23/12/2026, 22h11): DECISOES.md, Trabalho com o Claude.
+    """
+    letra, textos, achados = plano["letra"], plano["textos"], set()
+    entradas = [min(p["t"] for linha in texto["linhas"] for p in linha["palavras"]) for texto in textos]
+    caixas = []
+    for texto, entrada, seguinte in zip(textos, entradas, entradas[1:] + [plano["duracao"] + 9]):
+        if texto["fim"] > seguinte + 0.02:
+            achados.add(DOIS_TEXTOS)
+        if texto["fim"] - entrada < RAPIDO_PARA_LER:
+            achados.add(RAPIDO)
+        pe_de_antes = None
+        for linha in texto["linhas"]:
+            frase = " ".join(palavra["texto"] for palavra in linha["palavras"])
+            alto, pe = (linha["y"] + valor for valor in _tinta(frase, letra, linha["tam"]))
+            meia = _largura(frase, letra, linha["tam"]) / 2 + linha["tam"] * CONTORNO_POR_TAMANHO
+            if pe_de_antes is not None and alto < pe_de_antes - 1.5:
+                achados.add(LINHA_NA_OUTRA)
+            if alto < TOPO - 20 or pe > PE + 8 or meia > LARGURA_DOS_TEXTOS / 2 + 12:
+                achados.add(FORA_DO_LUGAR)
+            pe_de_antes = pe
+        caixas.append((entrada, texto["fim"], pe_de_antes))
+    for emoji in plano.get("emojis") or ():
+        alto = emoji["y"] - emoji["tam"] / 2
+        if any(de < emoji["fim"] and ate > emoji["t"] and pe is not None and alto < pe - emoji["tam"] * 0.12
+               for de, ate, pe in caixas):
+            achados.add(EMOJI_NO_TEXTO)
+    return [defeito for defeito in DEFEITOS_DO_PLANO if defeito in achados]
+
+
 def desenhar(plano, destino, espera=LIMITE_DO_DESENHO):
     """O vídeo do plano, sem som, em destino, num processo à parte. Devolve "" ou o porquê fixo."""
     programa = os.path.join(os.path.dirname(os.path.abspath(__file__)), "desenho_dos_estilos.py")
@@ -1181,7 +1263,7 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
         plano = plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas,
                                com_legenda=escolhas.get("legenda", True), com_musica=escolhas.get("musica", True),
                                musica=musica, cor=cor)
-        porque = "" if plano else "nenhum texto para o estilo"
+        porque = ", ".join(defeitos_do_plano(plano)) if plano else "nenhum texto para o estilo"
     if not porque:
         with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino))) as pasta:
             mudo, pronto = os.path.join(pasta, "mudo.mp4"), os.path.join(pasta, "pronto.mp4")
@@ -1190,10 +1272,12 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
                 os.replace(pronto, destino)
     gasto = time.monotonic() - comeco
     ULTIMO.update(porque=porque, marcas=marcas, plano=plano, segundos=gasto, na_ia=na_ia)
+    # O defeito no plano conta como falha: o checkup o mostra, para o Claude ver por que o plano saiu assim.
+    falhou = porque in FALHAS_DO_ESTILO or porque.split(", ")[0] in DEFEITOS_DO_PLANO
     registro_processos.registrar("shopee_video", PROCESSO, NOMES[estilo] if not porque else
-                                 NAO_SAIU if porque in FALHAS_DO_ESTILO else NORMAL_NO_LUGAR,
+                                 NAO_SAIU if falhou else NORMAL_NO_LUGAR,
                                  porque or f"{duracao:.0f} s de vídeo em {gasto:.0f} s, {na_ia:.0f} s da IA",
-                                 ok=not porque or (False if porque in FALHAS_DO_ESTILO else None))
+                                 ok=not porque or (False if falhou else None))
     return porque, plano
 
 

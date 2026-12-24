@@ -9,11 +9,13 @@ cima do outro. Este programa monta aqui o vídeo pronto, com o que o robô vai p
 pacote), e faz as folhas para assistir do começo ao fim, em tamanho que dá para ler. É esse vídeo que se confere antes
 de devolver, nunca o corpo sozinho. Ferramenta do Claude, fora dos robôs.
 
-    python3 .claude/scripts/como_ele_ve.py CORPO.mp4 PASTA_DO_VIDEO SAIDA.mp4 [--sem-a-chamada] [--capa "Frase"]
+    python3 .claude/scripts/como_ele_ve.py CORPO.mp4 PASTA_DO_VIDEO SAIDA.mp4 [--sem-a-chamada] [--miniatura-em 2.0]
+        [--capa "Frase"] [--cor preto]
 
 PASTA_DO_VIDEO: a do vídeo no pacote aberto, com o dados.json e a foto.jpg. --sem-a-chamada: sem a caixa vermelha (o
-mesmo do opcoes.json que volta com o editado). --capa: a frase da capa, quando o dados.json não traz o por_cima (o vídeo
-de IA do robô, cujos textos o servidor só escreve depois).
+mesmo do opcoes.json que volta com o editado). --miniatura-em: a miniatura só entra nesse segundo do corpo (o miniatura_em
+do opcoes.json), com a frase do começo de ponta a ponta. --capa e --cor: a frase da capa e a cor do produto, quando o
+dados.json não traz o por_cima (o vídeo de IA do robô, cujos textos o servidor só escreve depois).
 """
 import argparse
 import glob
@@ -30,16 +32,20 @@ os.environ.setdefault("BOT_TOKEN", "1:a")
 QUADROS_POR_SEGUNDO, LARGURA, COLUNAS, LINHAS = 6, 360, 6, 2
 
 
-def o_que_vai_por_cima(dados, capa="", sem_a_chamada=False):
+def o_que_vai_por_cima(dados, capa="", sem_a_chamada=False, miniatura_em=0.0, cor=""):
     """O "refazer" do edicao_video para este vídeo, como o espera_do_claude o usa no servidor."""
     guardado = dict(dados.get("por_cima") or {})
     if not guardado:
         guardado = {"textos": {"capa": capa, "gancho": "", "nome": capa, "vantagem": "", "chamada": "", "manchetes": 1,
                                "lugares": {}},
                     "frase": capa, "avisos": False, "segundos_da_foto": 1.5, "escolhas": {"moldura": False}}
+        if cor:
+            guardado["textos"]["cor"] = cor
     guardado.update(da_skill=True, musica="")
     if sem_a_chamada:
         guardado["textos"] = dict(guardado.get("textos") or {}, chamada="")
+    if miniatura_em:
+        guardado["escolhas"] = dict(guardado.get("escolhas") or {}, miniatura_em=miniatura_em)
     return guardado
 
 
@@ -68,7 +74,9 @@ def main():
     leitor.add_argument("pasta")
     leitor.add_argument("saida")
     leitor.add_argument("--sem-a-chamada", action="store_true")
+    leitor.add_argument("--miniatura-em", type=float, default=0.0)
     leitor.add_argument("--capa", default="")
+    leitor.add_argument("--cor", default="")
     pedido = leitor.parse_args()
     import edicao_video
     import videos
@@ -76,7 +84,7 @@ def main():
         dados = json.load(arquivo)
     with open(os.path.join(pedido.pasta, "foto.jpg"), "rb") as arquivo:
         foto = arquivo.read()
-    guardado = o_que_vai_por_cima(dados, pedido.capa, pedido.sem_a_chamada)
+    guardado = o_que_vai_por_cima(dados, pedido.capa, pedido.sem_a_chamada, pedido.miniatura_em, pedido.cor)
     motivo, como = edicao_video.refazer_para_postar(pedido.corpo, foto, pedido.saida, guardado)
     if motivo:
         print(f"❌ Não saiu com o que o robô põe por cima: {motivo}. No servidor, iria a edição normal.")

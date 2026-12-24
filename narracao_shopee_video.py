@@ -64,12 +64,21 @@ DURACAO_MINIMA, DURACAO_MAXIMA = 6.0, 45.0
 # O reconhecimento de voz que ouve até isto num vídeo sem fala ouviu ruído, não alguém falando.
 PALAVRAS_DE_RUIDO = 2
 
-# O tamanho da fala: o locutor lê umas 2,3 palavras por segundo; a voz começa um pouco depois do começo e acaba
+# O tamanho da fala: a voz lê umas 2,7 a 3 palavras por segundo (medido em 23/12/2026); ela começa um pouco depois do começo e acaba
 # antes do fim do vídeo.
-PALAVRAS_POR_SEGUNDO = 2.3
+PALAVRAS_POR_SEGUNDO = 2.7
 COMECO_DA_VOZ = 0.4
 SOBRA_NO_FIM = 0.6
-MINIMO_DE_PALAVRAS, MAXIMO_DE_PALAVRAS = 8, 60
+MINIMO_DE_PALAVRAS, MAXIMO_DE_PALAVRAS = 8, 90
+# A fala enche o vídeo: a IA recebe também o mínimo, esta parte do que cabe, e quantas frases são, de umas
+# PALAVRAS_DA_FRASE cada: ela conta frases melhor do que palavras (numa amostra de 23/12/2026, com "de 76 a 90 palavras" no
+# pedido, vieram 46, e a voz acabou aos 17 s de um vídeo de 40 s). A que ainda vem com menos de PARTE_QUE_SERVE do que cabe
+# é pedida de novo, uma vez, com a conta do que faltou.
+PARTE_DA_FALA, PARTE_QUE_SERVE = 0.85, 0.7
+PALAVRAS_DA_FRASE, MINIMO_DE_FRASES = 11, 4
+# Sobrando mais de SOBRA_QUE_ESPALHA segundos, a voz se espalha pelo vídeo: uma pausa entre as frases, de PAUSA_DA_VOZ a
+# PAUSA_MAXIMA, e a última, a chamada, nos últimos segundos.
+SOBRA_QUE_ESPALHA, PAUSA_DA_VOZ, PAUSA_MAXIMA = 3.0, 0.35, 2.2
 # A fala que passa um pouco do vídeo é lida mais rápido, até isto; passando, a IA escreve uma mais curta (1 vez).
 VELOCIDADE_MAXIMA = 1.2
 # A voz no volume das nossas músicas (edicao_video.VOLUME_DAS_MUSICAS) e o fundo (a música ou o som do vídeo) bem
@@ -103,12 +112,13 @@ PROMPT_DO_ROTEIRO = """Você é o locutor de vídeos curtos de achadinhos da Sho
 Veja o vídeo (ninguém fala nele) e escreva a fala de um locutor que vai narrar por cima dele.
 
 O produto: {nome}
-O vídeo tem {segundos} segundos, e a fala tem de caber nele: no máximo {palavras} palavras.
+O vídeo tem {segundos} segundos, e a fala vai do começo ao fim dele: {frases} frases, de umas {por_frase} palavras cada (ao
+todo, de {minimo} a {palavras} palavras, contadas).
 
 A fala segue esta ordem, como um texto corrido, sem títulos nem números:
 1. gancho: uma frase curta que prende quem está rolando o feed (uma pergunta ou uma situação do dia a dia);
 2. problema: o incômodo do dia a dia que o produto resolve;
-3. solução: o produto e o que o vídeo mostra dele;
+3. solução: as outras frases, cada uma com uma coisa diferente que o vídeo mostra do produto, na ordem em que aparece;
 4. chamada: termine com "Toque no produto aqui embaixo."
 
 Regras:
@@ -127,6 +137,14 @@ Diretrizes da Shopee Vídeo:
 {diretrizes}
 
 Responda só com a fala."""
+
+# O fim do pedido quando a fala de antes veio curta demais para o vídeo.
+PEDIDO_DE_NOVO = """
+
+Você já escreveu esta fala, e ela ficou curta: são {escritas} palavras, e o vídeo ficaria uns {faltam} segundos sem voz.
+"{curta}"
+Escreva a fala inteira de novo, com {frases} frases: ponha mais frases no meio, cada uma com uma coisa diferente que o vídeo
+mostra ou com um momento do dia a dia em que o produto ajuda, sem repetir e sem inventar nada."""
 
 _MARCAS_DAS_PARTES = re.compile(r"^\s*(?:(?:\d+\s*[.)-]|[-*•])\s*)?(?:(?:gancho|problema|solu[çc][ãa]o|chamada)\s*:\s*)?",
                                 re.I)
@@ -148,6 +166,16 @@ def limpar_a_fala(texto):
 
 def contar_palavras(texto):
     return len((texto or "").split())
+
+
+def frases_da_fala(texto):
+    """A fala frase por frase (o que acaba em ponto, exclamação, interrogação ou reticências)."""
+    return [frase for frase in re.split(r"(?<=[.!?…])\s+", texto or "") if frase]
+
+
+def frases_que_cabem(palavras):
+    """Em quantas frases a IA escreve a fala de `palavras` palavras."""
+    return max(MINIMO_DE_FRASES, round(palavras / PALAVRAS_DA_FRASE))
 
 
 def palavras_que_cabem(duracao):
@@ -262,6 +290,38 @@ def falar(kokoro, texto, voz, destino, velocidade=1.0):
     return gravar_wav(amostras, taxa, destino)
 
 
+def espalhar_a_voz(kokoro, fala, voz, destino, duracao):
+    """
+    A fala curta para o vídeo, lida frase por frase, com uma pausa entre elas e a última, a chamada, no fim do vídeo:
+    (segundos até o fim da voz, [(início, fim) de cada frase, desde o começo da voz]). None quando não há o que espalhar
+    (uma frase só, ou sem tempo para as pausas): fica a voz de antes, lida de uma vez.
+    """
+    import numpy
+    frases, cabe = frases_da_fala(fala), tempo_para_a_voz(duracao)
+    if len(frases) < 2:
+        return None
+    sons, taxa = [], 0
+    for frase in frases:
+        amostras, taxa = kokoro.create(frase, voice=voz, speed=1.0, lang=IDIOMA)
+        sons.append(numpy.asarray(amostras, dtype="float32"))
+    tempos_de_cada = [len(som) / float(taxa) for som in sons]
+    pausa = (cabe - sum(tempos_de_cada)) / (len(sons) - 1)
+    if pausa < PAUSA_DA_VOZ:
+        return None
+    pausa, inicio, tempos = min(pausa, PAUSA_MAXIMA), 0.0, []
+    for tempo in tempos_de_cada:
+        tempos.append((inicio, inicio + tempo))
+        inicio += tempo + pausa
+    chamada = max(tempos[-1][0], cabe - tempos_de_cada[-1])
+    tempos[-1] = (chamada, chamada + tempos_de_cada[-1])
+    inteiro = numpy.zeros(max(int(round(comeco * taxa)) + len(som) for som, (comeco, _fim) in zip(sons, tempos)),
+                          dtype="float32")
+    for som, (comeco, _fim) in zip(sons, tempos):
+        posicao = int(round(comeco * taxa))
+        inteiro[posicao:posicao + len(som)] = som
+    return gravar_wav(inteiro, taxa, destino), tempos
+
+
 def instalar():
     """O pacote kokoro-onnx no venv e o modelo em PASTA_DA_VOZ, só o que falta; no fim, cada voz fala uma frase."""
     if importlib.util.find_spec("kokoro_onnx"):
@@ -307,17 +367,41 @@ def sem_fala(arquivo):
     return palavras is not None and len(palavras) <= PALAVRAS_DE_RUIDO
 
 
-def roteiro(video, nome, duracao, palavras):
-    """A fala que a IA escreve vendo o vídeo, com no máximo `palavras` palavras; "" sem a resposta."""
+def roteiro(video, nome, duracao, palavras, curta=""):
+    """
+    A fala que a IA escreve vendo o vídeo, com no máximo `palavras` palavras; "" sem a resposta. Com curta (a fala que ela
+    escreveu antes, curta demais para o vídeo), o pedido vai com ela e a conta do que faltou.
+    """
     import api_gemini
     import assistente_shopee_video as assistente
-    pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)),
-                                      palavras=palavras, diretrizes=assistente.ler_diretrizes())
+    frases = frases_que_cabem(palavras)
+    pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)), frases=frases,
+                                      por_frase=max(4, round(palavras / frases)), palavras=palavras,
+                                      minimo=max(MINIMO_DE_PALAVRAS, int(palavras * PARTE_DA_FALA)),
+                                      diretrizes=assistente.ler_diretrizes())
+    if curta:
+        escritas = contar_palavras(curta)
+        pedido += PEDIDO_DE_NOVO.format(escritas=escritas, curta=curta, frases=frases,
+                                        faltam=max(1, round((palavras - escritas) / PALAVRAS_POR_SEGUNDO)))
     try:
         resposta = asyncio.run(api_gemini.analisar_video_gemini(video, pedido))
     except Exception:
         resposta = None
     return limpar_a_fala(resposta or "")
+
+
+def roteiro_do_tamanho(video, nome, duracao, palavras):
+    """
+    A fala da IA (roteiro) do tamanho do vídeo: a que vem com menos de PARTE_QUE_SERVE das `palavras` que cabem é pedida
+    de novo, uma vez, e fica a mais comprida das duas.
+    """
+    fala = roteiro(video, nome, duracao, palavras)
+    escritas = contar_palavras(fala)
+    if MINIMO_DE_PALAVRAS <= escritas < palavras * PARTE_QUE_SERVE:
+        outra = roteiro(video, nome, duracao, palavras, curta=fala)
+        if contar_palavras(outra) > escritas:
+            return outra
+    return fala
 
 
 def _candidatos():
@@ -367,8 +451,12 @@ def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta):
     FALA_QUE_NAO_CABE.
     """
     palavras = palavras_que_cabem(duracao)
-    for _tentativa in range(2):
-        fala = roteiro(video, nome, duracao, palavras)
+    for tentativa in range(2):
+        # A curta é pedida de novo só na 1ª vez: a 2ª é a de uma fala que não coube, que já pede menos palavras.
+        if tentativa:
+            fala = roteiro(video, nome, duracao, palavras)
+        else:
+            fala = roteiro_do_tamanho(video, nome, duracao, palavras)
         if contar_palavras(fala) < MINIMO_DE_PALAVRAS:
             return None, [], SEM_A_FALA_DA_IA
         gravadas, mais_longa = [], 0.0
@@ -461,26 +549,33 @@ _roteiros = OrderedDict()
 _trava_dos_roteiros = threading.Lock()
 
 
-def guardar_o_roteiro(narrado, fala, segundos):
-    """Guarda o que a voz leu (fala) e em quantos segundos no vídeo narrado, para legendas_do_roteiro."""
+def guardar_o_roteiro(narrado, fala, segundos, tempos=None):
+    """
+    Guarda o que a voz leu (fala) e em quantos segundos no vídeo narrado, para legendas_do_roteiro; com tempos, o
+    (início, fim) de cada frase da voz espalhada (espalhar_a_voz).
+    """
     marca = videos.marca_do_arquivo(narrado)
     if marca is None or not fala:
         return
     with _trava_dos_roteiros:
-        _roteiros[marca] = (fala, segundos)
+        _roteiros[marca] = (fala, segundos, tuple(tempos or ()))
         while len(_roteiros) > ROTEIROS_GUARDADOS:
             _roteiros.popitem(last=False)
 
 
 def legendas_do_roteiro(video):
     """
-    [(início, fim, frase)] da nossa narração neste vídeo, uma por frase, com o tempo repartido pelas letras (a edição
-    acerta cada palavra pelo som); [] no vídeo que não foi narrado aqui.
+    [(início, fim, frase)] da nossa narração neste vídeo, uma por frase: a voz espalhada, no tempo de cada uma; a lida de
+    uma vez, com o tempo repartido pelas letras (a edição acerta cada palavra pelo som). [] no vídeo que não foi narrado
+    aqui.
     """
     marca = videos.marca_do_arquivo(video)
     with _trava_dos_roteiros:
-        fala, segundos = _roteiros.get(marca, ("", 0.0)) if marca is not None else ("", 0.0)
-    frases = [frase for frase in re.split(r"(?<=[.!?…])\s+", fala) if frase]
+        fala, segundos, tempos = _roteiros.get(marca, ("", 0.0, ())) if marca is not None else ("", 0.0, ())
+    frases = frases_da_fala(fala)
+    if frases and len(tempos) == len(frases):
+        return [(round(COMECO_DA_VOZ + comeco, 2), round(COMECO_DA_VOZ + fim, 2), frase)
+                for (comeco, fim), frase in zip(tempos, frases)]
     letras = sum(len(frase) for frase in frases)
     legendas, inicio = [], COMECO_DA_VOZ
     for frase in frases:
@@ -503,11 +598,14 @@ def _narrar(video, nome, duracao, mudo, destino, pasta):
     if not fala:
         return porque, ""
     _rotulo, wav, segundos, velocidade = gravadas[0]
+    espalhada = (espalhar_a_voz(kokoro, fala, vozes[0][1], wav, duracao)
+                 if tempo_para_a_voz(duracao) - segundos > SOBRA_QUE_ESPALHA else None)
+    fim_da_voz, tempos = espalhada or (segundos, None)
     if not misturar_para_postar(video, wav, destino, duracao, mudo):
         return MISTURA_QUE_FALHOU, ""
-    guardar_o_roteiro(destino, fala, segundos)
+    guardar_o_roteiro(destino, fala, fim_da_voz, tempos)
     return "", (f"{contar_palavras(fala)} palavra(s) em {segundos:.0f} s de fala, num vídeo de {duracao:.0f} s, "
-                f"velocidade {velocidade:.2f}")
+                f"velocidade {velocidade:.2f}" + (", com pausas até o fim do vídeo" if tempos else ""))
 
 
 def narrar_para_postar(video, nome, destino, sorteada=False):

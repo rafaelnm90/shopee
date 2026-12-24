@@ -524,6 +524,11 @@ ESCOLHAS_PADRAO = {"miniatura": MINIATURA_A_DIREITA, "legenda": True, "setinhas"
                    "cor": "vermelho"}
 
 
+# Em quantos segundos do corpo do vídeo a miniatura entra, só quando a edição pede (o opcoes.json do Claude): a frase do
+# começo de ponta a ponta fica com o alto só para ela, e a miniatura entra quando ela sai.
+MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "miniatura_em", 6.0
+
+
 def escolhas_certas(escolhas):
     """As escolhas da edição com o padrão no que falta ou não vale (ESCOLHAS_PADRAO); None é o padrão."""
     certas = dict(ESCOLHAS_PADRAO)
@@ -536,6 +541,9 @@ def escolhas_certas(escolhas):
             certas[chave] = escolhas[chave]
     if escolhas.get("cor") in CORES_DO_DESTAQUE:
         certas["cor"] = escolhas["cor"]
+    espera = escolhas.get(MINIATURA_EM)
+    if isinstance(espera, (int, float)) and not isinstance(espera, bool) and 0 < espera <= MINIATURA_NO_MAXIMO_EM:
+        certas[MINIATURA_EM] = round(float(espera), 2)
     return certas
 
 
@@ -622,7 +630,9 @@ DESFOQUE_DO_FUNDO = 24                          # o raio do desfoque da foto atr
 BRANCO_DA_FAIXA = 240                           # cada uma das três cores a partir disso (o JPEG suja o branco)
 LINHA_DA_FAIXA_BRANCA = 0.98                    # da linha: a linha da faixa, quase toda branca
 FAIXA_BRANCA_MINIMA = 0.03                      # da altura da foto: cada uma das duas faixas
-BORDA_RETA = 0.10                               # no máximo isso de branco nas linhas logo depois da faixa
+# No máximo isso de branco nas linhas logo depois da faixa: uma janela clara encostada na borda da foto passa (17% na foto de
+# um vestido, em 24/12/2026, que ficou com as faixas dos lados na capa).
+BORDA_RETA = 0.30
 TIRA_DA_FOTO_NOS_LADOS = 0.05                   # da largura: as tiras dos lados da foto entre as faixas
 BRANCO_NOS_LADOS = 0.5                          # no máximo isso de branco nessas tiras
 PROCESSO_DAS_FAIXAS_BRANCAS = "edição do vídeo: faixas brancas da foto"
@@ -1499,7 +1509,8 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
                                        passagem=PASSAGEM_DA_CAPA if PASSAGEM_NOS_VIDEOS else 0.0,
                                        sem_seta=sem_seta, sem_moldura=sem_moldura, ganho=ganho,
                                        espera_da_seta=max(0.0, ENTRADA_DA_MAOZINHA - segundos),
-                                       surgir_da_seta=SURGIR_DA_MAOZINHA)
+                                       surgir_da_seta=SURGIR_DA_MAOZINHA,
+                                       espera_da_miniatura=escolhas.get(MINIATURA_EM, 0.0))
 
 
 def largura_da_miniatura(miniatura):
@@ -1761,7 +1772,8 @@ def abertura_dos_textos(textos, formula):
     return FRASE_DE_HOJE
 _CHAMADA_NO_PROMPT = ("- \"chamada\": uma frase curta para o fim do vídeo, com palavras suas, chamando para o "
                       f"produto anexado aqui embaixo, até {MAXIMO_DA_CHAMADA} caracteres, sem mandar para fora da "
-                      "Shopee;\n")
+                      "Shopee; quem vê compra tocando no produto, e a loja não é nossa: nunca escreva link, bio, site, "
+                      "loja ou lojinha;\n")
 # Como cada texto é escrito, com a fórmula e sem ela (as duas metades da P390 1 seguem as mesmas regras): a palavra que
 # todo mundo conhece no lugar da técnica (quem não sabe o que é um cueiro passa direto pelo vídeo dele), o que mais
 # importa a quem compra no lugar de como o produto é, a frase que se fala em voz alta sem travar e nada de pressa
@@ -3097,6 +3109,12 @@ PRESSA_INVENTADA = ("antes que acabe", "vai acabar", "esta acabando", "ta acaban
                     "ultima chance", "ultimas pecas", "corra", "so hoje", "por tempo limitado")
 COM_PROMOCAO = "fala de preço, desconto ou pressa"
 CHAMADA_DE_RESERVA = "Toque no produto aqui embaixo"
+# A chamada que manda para um lugar que não existe na Shopee Vídeo, ou diz que a loja é nossa: nas amostras de
+# 23/12/2026, "Garanta já o seu no link" e "Garanta o seu na nossa lojinha". Lá, a pessoa compra tocando no produto. O
+# pedaço errado sai ("Garanta já o seu"), e a que não fica inteira sem ele dá lugar à de reserva.
+_FORA_DO_VIDEO = r"(?:links?|bio|sites?|loj(?:a|as|inha|inhas)|direct|inbox|stories|perfil)"
+_ONDE_NAO_EXISTE = (r"[\s,]+(?:(?:aqui|l[aá]|clicando|clique|acesse|pelo|pela|no|na|nos|nas|do|da|nosso|nossa|meu|minha)\s+)+"
+                    + _FORA_DO_VIDEO + r"\b.*$")
 PROCESSO_DA_PROMOCAO = "edição do vídeo: promoção nos textos"
 SEM_PROMOCAO, PROMOCAO_TIRADA = "sem promoção", "com promoção, tirada"
 
@@ -3110,9 +3128,44 @@ def fala_de_promocao(texto, com_cupom=False):
     return not com_cupom and ("R$" in (texto or "") or bool(PALAVRAS_DE_PROMOCAO & set(palavras)))
 
 
+def chamada_no_lugar_certo(chamada):
+    """A chamada sem "no link", "na bio" ou "na nossa lojinha"; a de reserva quando não sobra uma frase inteira."""
+    import re
+    texto = " ".join(str(chamada or "").split())
+    if not re.search(rf"\b{_FORA_DO_VIDEO}\b", texto, re.I):
+        return texto
+    resto = re.sub(_ONDE_NAO_EXISTE, "", texto, flags=re.I).rstrip(" ,;:-")
+    certo = len(resto.split()) >= 3 and not re.search(rf"\b{_FORA_DO_VIDEO}\b", resto, re.I)
+    return resto + (texto[-1] if texto[-1:] in "!?" and resto[-1:] not in "!?" else "") if certo else CHAMADA_DE_RESERVA
+
+
+# Nos estilos do servidor, a legenda da fala vai grande no meio da tela: com a pessoa (ou a nossa narração) já chamando para o
+# produto, a caixa vermelha do fim dizia a mesma coisa ao mesmo tempo ("clica no carrinho abaixo" na legenda e "toque no
+# produto aqui embaixo" na caixa, na amostra de 24/12/2026). A chamada fica só na voz, com a seta de sempre.
+CHAMADA_NA_FALA = (r"\b(?:cli(?:ca|que|car)|to(?:ca|que|car) (?:no|na|aqui|em)|garant(?:a|e|ir) (?:j[aá] )?[oa]s? s(?:eu|ua)s?|"
+                   r"carrinho|sacolinha|link|compr(?:e|a) (?:agora|j[aá]|aqui|[oa] s(?:eu|ua))|"
+                   r"pe(?:ga|gue) (?:j[aá] )?[oa] s(?:eu|ua))\b")
+PROCESSO_DA_CHAMADA_DO_FIM = "edição do vídeo: chamada do fim"
+NA_VOZ = "só na voz, que já chama"
+
+
+def a_fala_ja_chama(textos):
+    """Alguém no vídeo (ou a nossa narração) já chama para o produto? (as legendas da fala)"""
+    import re
+    return any(re.search(CHAMADA_NA_FALA, str(legenda[2]), re.I) for legenda in (textos or {}).get("legendas") or ())
+
+
 def _sem_promocao_nos_textos(textos, cupom=""):
-    """Os nossos textos sem preço, desconto, promoção nem pressa inventada (fala_de_promocao). Muda textos e o devolve."""
+    """
+    Os nossos textos sem preço, desconto, promoção nem pressa inventada (fala_de_promocao), e a chamada sem mandar para
+    um lugar que não existe no vídeo (chamada_no_lugar_certo). Muda textos e o devolve.
+    """
     onde = []
+    if textos.get("chamada"):
+        certa = chamada_no_lugar_certo(textos["chamada"])
+        if certa != " ".join(textos["chamada"].split()):
+            textos["chamada"] = certa
+            onde.append("o lugar na chamada")
     for chave, rotulo in (("vantagem", "a vantagem"), ("gancho", "a frase do começo"), ("chamada", "a chamada")):
         if fala_de_promocao(textos.get(chave), com_cupom=bool(cupom) and chave == "chamada"):
             textos[chave] = CHAMADA_DE_RESERVA if chave == "chamada" else ""
@@ -4785,7 +4838,7 @@ def _largar_o_corpo(arquivo):
 
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
-                       corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False):
+                       corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -4831,7 +4884,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     de edição do curso, P420 1 e P421 1: edicao_claude), a IA vê o vídeo como veio (video), e a edição vai no corpo,
     que já tem a legenda e os textos da skill: por cima dele vão só a capa, a seta, a miniatura e a chamada do fim,
     sem a legenda da fala, a frase do começo e a música de fundo (e, com sem_a_chamada, sem a chamada: a voz já a faz, e
-    o Claude pediu); o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️ refaz do mesmo jeito ("da_skill" no que ele
+    o Claude pediu; com miniatura_em, a miniatura só entra nesse segundo dele, MINIATURA_EM); o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️ refaz do mesmo jeito ("da_skill" no que ele
     guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo. Com um estilo
     (estilos_da_edicao: a Zoeira ou o Dinâmico), o servidor faz o corpo nele, com a legenda, a música e os sons, e por
     cima vão as mesmas peças; o vídeo que não serve para o estilo vai com a edição de sempre. Nela, com um estilo pedido
@@ -4842,6 +4895,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     escolhas = escolhas_certas(escolhas_do_painel() if escolhas is None else escolhas)
     if musica_no_lugar or corpo_da_skill:
         escolhas = dict(escolhas, legenda=False)
+    if corpo_da_skill and miniatura_em:
+        escolhas = escolhas_certas(dict(escolhas, **{MINIATURA_EM: miniatura_em}))
     lado = escolhas["miniatura"]
     if not foto:
         # Sem a foto do anúncio nenhum dos dois sai: o motivo é o do Editor 1, sem gastar a IA.
@@ -4869,6 +4924,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     if estilo and textos and not avisos and not corpo_da_skill and not musica_no_lugar:
         corpo, nome_do_estilo = _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor)
         if corpo:
+            if escolhas["legenda"] and textos.get("chamada") and a_fala_ja_chama(textos):
+                textos["chamada"] = ""
+                registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM, NA_VOZ, "", ok=None)
             escolhas = dict(escolhas, legenda=False)
     # O corpo pronto vai com o som dele: o que o Claude deixou (o do Flow como veio, lição 12 do licoes_edicao.md) ou o
     # do estilo.

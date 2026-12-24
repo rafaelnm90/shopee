@@ -43,8 +43,9 @@ ao log.
 O vídeo como ele sai (pedido do Rafael, 23/12/2026, 22h11: uma legenda minha saiu por cima da outra): o dados.json do
 vídeo da fonte traz em por_cima o que o robô põe em cima do corpo do Claude (a capa, a miniatura, a seta e a chamada),
 para o Claude montar aqui o vídeo final e assisti-lo inteiro antes de devolver (.claude/scripts/como_ele_ve.py). E o
-opcoes.json do pacote de volta ({nome: {"sem_a_chamada": true}}) tira a chamada vermelha do vídeo em que a voz já faz a
-chamada, para não haver duas falando ao mesmo tempo (sem_a_chamada).
+opcoes.json do pacote de volta ({nome: {"sem_a_chamada": true, "miniatura_em": 2.0}}) tira a chamada vermelha do vídeo em
+que a voz já faz a chamada, para não haver duas falando ao mesmo tempo (sem_a_chamada), e deixa a miniatura para depois
+da frase do começo, que assim vai de ponta a ponta no alto (miniatura_em, em segundos do corpo; 24/12/2026).
 
 A espera (LIGADA) está ligada desde o teste de ponta a ponta de 20/12/2026 (P424 1): desligada, os vídeos vão com a
 edição de hoje, sem esperar.
@@ -68,7 +69,7 @@ Quem usa:
 - robo_shopee_video: vez, editado e largar (o vídeo de IA do dia);
 - editor_pelo_bot: guardar, editado e largar (o vídeo que o Rafael manda ao bot), e comecado_em, nao_deu e
   aviso_do_claude (os avisos a quem mandou, P430 1);
-- espera_do_claude: o vídeo da fonte do modo assistente, com sem_a_chamada;
+- espera_do_claude: o vídeo da fonte do modo assistente, com sem_a_chamada e miniatura_em;
 - edicao_claude.yml: contar, cifrado, receber - (o pacote do Claude na entrada padrão), comecei NUMERO, teste e
   amostra;
 - chave_chamar_claude.yml: testar-chamada, depois de gravar a chave no .env;
@@ -189,9 +190,10 @@ EXPORTACOES_GUARDADAS = 10
 MAXIMO_DO_AVISO = 500
 ARQUIVO_DA_EXPORTACAO = "exportacao.txt"
 ARQUIVO_DOS_AVISOS = "avisos.json"
-# O que o Claude escolhe do que o robô põe por cima do corpo dele: só SEM_A_CHAMADA, a caixa vermelha do fim.
+# O que o Claude escolhe do que o robô põe por cima do corpo dele: SEM_A_CHAMADA, a caixa vermelha do fim, e MINIATURA_EM,
+# o segundo do corpo em que a miniatura entra (até MINIATURA_NO_MAXIMO_EM; edicao_video.MINIATURA_EM).
 ARQUIVO_DAS_OPCOES = "opcoes.json"
-SEM_A_CHAMADA = "sem_a_chamada"
+SEM_A_CHAMADA, MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "sem_a_chamada", "miniatura_em", 6.0
 
 # O nome da pasta de cada vídeo: só letras, números, hífen e sublinhado (o id do vídeo de IA, "ia:2026-12-19", vira
 # "ia_2026-12-19"); o que volta do Claude passa pela mesma régua.
@@ -585,10 +587,19 @@ def aviso_do_claude(ident):
     return str(_ler_dados(_pasta(ident)).get("aviso_do_claude") or "") if guardado(ident) else ""
 
 
+def _opcoes_do_editado(ident):
+    opcoes = _ler_dados(_pasta(ident)).get("opcoes") if guardado(ident) else None
+    return opcoes if isinstance(opcoes, dict) else {}
+
+
 def sem_a_chamada(ident):
     """O Claude pediu este vídeo sem a chamada vermelha do robô: a voz (ou o corpo dele) já faz a chamada."""
-    opcoes = _ler_dados(_pasta(ident)).get("opcoes") if guardado(ident) else None
-    return bool(isinstance(opcoes, dict) and opcoes.get(SEM_A_CHAMADA))
+    return bool(_opcoes_do_editado(ident).get(SEM_A_CHAMADA))
+
+
+def miniatura_em(ident):
+    """O segundo do corpo em que o Claude pediu a miniatura, depois da frase do começo dele; 0.0, desde o começo."""
+    return float(_opcoes_do_editado(ident).get(MINIATURA_EM) or 0.0)
 
 
 def cifrado(agora=None):
@@ -656,11 +667,18 @@ def _avisos_do_pacote(arquivo_zip):
 
 
 def _opcoes_certas(opcoes):
-    """{nome: {"sem_a_chamada": True}} do opcoes.json, só com os nomes e as escolhas que existem."""
-    if not isinstance(opcoes, dict):
-        return {}
-    return {str(nome): {SEM_A_CHAMADA: True} for nome, quais in opcoes.items()
-            if NOME_DO_VIDEO.fullmatch(str(nome)) and isinstance(quais, dict) and quais.get(SEM_A_CHAMADA) is True}
+    """{nome: {"sem_a_chamada": True, "miniatura_em": 2.0}} do opcoes.json, só com os nomes e as escolhas que existem."""
+    certas = {}
+    for nome, quais in (opcoes.items() if isinstance(opcoes, dict) else ()):
+        if not NOME_DO_VIDEO.fullmatch(str(nome)) or not isinstance(quais, dict):
+            continue
+        espera = quais.get(MINIATURA_EM)
+        certa = {**({SEM_A_CHAMADA: True} if quais.get(SEM_A_CHAMADA) is True else {}),
+                 **({MINIATURA_EM: round(float(espera), 2)} if isinstance(espera, (int, float))
+                    and not isinstance(espera, bool) and 0 < espera <= MINIATURA_NO_MAXIMO_EM else {})}
+        if certa:
+            certas[str(nome)] = certa
+    return certas
 
 
 def _opcoes_do_pacote(arquivo_zip):
@@ -892,7 +910,7 @@ def abrir(texto_cifrado, valor_chave, destino):
 def cifrar_editados(pasta, valor_chave):
     """
     Os <nome>.mp4 da pasta (os editados pelo Claude), o avisos.json dela ({nome: porquê}: o que não deu para fazer, com
-    ou sem o editado, P430 1) e o opcoes.json (sem_a_chamada) num zip cifrado com a chave. Devolve (texto, nomes dos
+    ou sem o editado, P430 1) e o opcoes.json (sem_a_chamada, miniatura_em) num zip cifrado com a chave. Devolve (texto, nomes dos
     editados, nomes dos avisos).
     """
     nomes = sorted(arquivo[:-4] for arquivo in os.listdir(pasta)

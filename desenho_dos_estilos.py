@@ -201,7 +201,9 @@ def palavra(texto, tamanho, arquivo, variacao, de_cima, de_baixo, contorno, gros
     letra = fonte(arquivo, tamanho, variacao)
     sobe, desce = letra.getmetrics()
     largura = int(math.ceil(letra.getlength(texto)))
-    folga = 26
+    # Nas letras de quadrinho, o acento da maiúscula sobe acima do alto da fonte, e saía cortado (23/12/2026).
+    _x1, alto, _x2, pe = letra.getbbox(texto)
+    folga = 26 + int(math.ceil(max(0, -alto, pe - (sobe + desce))))
     w, h = largura + 2 * folga, sobe + desce + 2 * folga
     corpo = Image.new("L", (w, h), 0)
     ImageDraw.Draw(corpo).text((folga, folga), texto, font=letra, fill=255)

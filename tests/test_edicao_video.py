@@ -107,6 +107,22 @@ def _mao_no_filtro():
             f"fade=t=in:st={espera:.3f}:d={edicao_video.SURGIR_DA_MAOZINHA:.3f}:alpha=1[seta]")
 
 
+@pytest.mark.parametrize("escrita, certa", [
+    ("Garanta já o seu no link", "Garanta já o seu"), ("Garanta o seu na nossa lojinha", "Garanta o seu"),
+    ("Clique no link da bio!", "Toque no produto aqui embaixo"), ("Peça já pelo link!", "Toque no produto aqui embaixo"),
+    ("Leve o seu clicando no link abaixo", "Leve o seu"), ("Link na bio", "Toque no produto aqui embaixo"),
+    ("Garanta o seu na Shopee", "Garanta o seu na Shopee"), ("Toque no produto e leve o seu", "Toque no produto e leve o seu"),
+    ("Frete grátis pelo vídeo", "Frete grátis pelo vídeo"), ("Leve um para o seu perfil de casa", None)])
+def test_a_chamada_nao_manda_para_link_nem_diz_que_a_loja_e_nossa(escrita, certa):
+    # Olhar crítico de 23/12/2026: na Shopee Vídeo não há link, e a loja não é do Rafael.
+    pronta = edicao_video.chamada_no_lugar_certo(escrita)
+    if certa is not None:
+        assert pronta == certa
+    assert 0 < len(pronta) <= max(len(escrita), len(edicao_video.CHAMADA_DE_RESERVA))
+    textos = edicao_video._sem_promocao_nos_textos({"chamada": escrita, "vantagem": "Não amassa"}, cupom="frete grátis")
+    assert textos["chamada"] == pronta and textos["vantagem"] == "Não amassa"
+
+
 def test_seta_vermelha_pulsa_para_baixo_acima_do_cartao():
     # Escolha do Rafael (05/12/2026, P365 1): no lugar da mãozinha amarela, a seta vermelha bem chamativa, com
     # "TOQUE NO PRODUTO" numa caixa vermelha em cima, pulsando para baixo uma vez por segundo, acima do cartão do
@@ -2246,6 +2262,15 @@ def test_foto_com_uma_coluna_branca_na_beirada_tambem_perde_as_faixas_brancas():
     foto.paste((255, 255, 255), (990, 0, 1000, 680))
     onde, caixa = edicao_video.faixas_brancas(_colada_no_branco(foto, (0, 160)))
     assert onde == edicao_video.FAIXAS_EM_CIMA_E_EMBAIXO and abs(caixa[1] - 160) <= 2 and abs(caixa[3] - 840) <= 2
+
+
+def test_foto_com_uma_janela_clara_encostada_na_borda_tambem_perde_as_faixas_brancas():
+    # A foto em pé de um vestido (24/12), com uma janela clara encostada na borda da direita: 17% das linhas logo antes da
+    # faixa eram brancas, e a capa saiu com as duas faixas brancas dos lados.
+    foto = _listrada(600, 1000)
+    foto.paste((255, 255, 255), (560, 100, 600, 280))
+    onde, caixa = edicao_video.faixas_brancas(_colada_no_branco(foto, (200, 0)))
+    assert onde == edicao_video.FAIXAS_DOS_LADOS and abs(caixa[0] - 200) <= 2 and abs(caixa[2] - 800) <= 2, caixa
 
 
 def test_edicao_anota_as_faixas_brancas_tiradas_da_foto(monkeypatch, tmp_path):
@@ -5978,6 +6003,43 @@ def test_o_que_vai_ao_ar_tira_o_texto_que_os_quadros_veem_no_rosto(monkeypatch, 
     assert all("alto_esquerda" not in livres for _i, _f, livres in guardado["textos"]["lugares_nos_momentos"])
 
 
+def test_no_estilo_com_a_fala_ja_chamando_a_caixa_vermelha_fica_de_fora(monkeypatch, tmp_path):
+    # Na amostra de 24/12, a legenda dizia "clica no carrinho abaixo" e, ao mesmo tempo, a caixa vermelha dizia "toque no
+    # produto aqui embaixo": duas chamadas juntas.
+    for frase in ("Clica no carrinho abaixo", "toque no produto aqui embaixo", "e garanta já o seu", "compre agora",
+                  "pega o seu", "corre no link"):
+        assert edicao_video.a_fala_ja_chama({"legendas": [(0.0, 1.0, "olha"), (5.0, 6.0, frase)]}), frase
+    for frase in ("um tecido de toque macio", "vale a compra", "eu garanto que é bom", "ela pega o ônibus"):
+        assert not edicao_video.a_fala_ja_chama({"legendas": [(5.0, 6.0, frase)]}), frase
+    assert not edicao_video.a_fala_ja_chama({}) and not edicao_video.a_fala_ja_chama(None)
+    _versoes_de_mentira(monkeypatch)
+    fala = ["clica no carrinho abaixo"]
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *_, **__: {
+        "gancho": "Você precisa ver isso", "chamada": "Toque no produto", "lugar": "alto", "falas": [],
+        "legendas": [(0.5, 2.0, fala[0])]})
+    monkeypatch.setattr(edicao_video, "_corpo_do_estilo", lambda *a: ("estilo.mp4", "Zoeira"))
+    pedidos = []
+
+    def editar_2(video, foto, destino, nome="", vantagem="", chamada="", *resto, **opcoes):
+        pedidos.append((video, chamada))
+        return "", {"textos": [], "legendas": 0}
+
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    monkeypatch.setattr(edicao_video, "_largar_o_corpo", lambda corpo: None)
+    anotado = {}
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Recamier", anotar=anotado, estilo="zoeira")
+    # O Editar ✏️ também a deixa de fora.
+    assert pedidos == [("estilo.mp4", "")] and anotado["refazer"]["textos"].get("chamada", "") == ""
+    # A fala que só mostra o produto fica com a caixa de sempre; sem a legenda na tela (desligada no painel), também.
+    pedidos.clear()
+    fala[0] = "olha que móvel maravilhoso"
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r2.mp4"), "Recamier", estilo="zoeira")
+    fala[0] = "clica no carrinho abaixo"
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r3.mp4"), "Recamier", estilo="zoeira",
+                                    escolhas={"legenda": False})
+    assert pedidos == [("estilo.mp4", "Toque no produto")] * 2
+
+
 def test_o_corpo_editado_pelo_claude_leva_so_a_capa_a_seta_a_miniatura_e_a_chamada(monkeypatch, tmp_path):
     # P420 1 e P421 1: o vídeo de IA editado pelo Claude com a skill de edição do curso já tem a legenda e os textos
     # dela. Por cima vão só a capa, a seta, a miniatura e a chamada do fim, como hoje; a IA vê o vídeo como veio, e o
@@ -6016,6 +6078,14 @@ def test_o_corpo_editado_pelo_claude_leva_so_a_capa_a_seta_a_miniatura_e_a_chama
                                     corpo_da_skill="corpo.mp4", sem_a_chamada=True)
     edicao_video.refazer_para_postar("corpo.mp4", b"foto", str(tmp_path / "r5.mp4"), sem["refazer"])
     assert [pedido[:4] for pedido in pedidos] == [("corpo.mp4", None, None, "")] * 2
+    # A miniatura que só entra depois da frase do começo do Claude (24/12/2026), também no Editar ✏️.
+    depois = {}
+    edicao_video.editar_para_postar("bruto.mp4", b"foto", str(tmp_path / "r6.mp4"), "Climatizador", anotar=depois,
+                                    corpo_da_skill="corpo.mp4", miniatura_em=2.0)
+    assert depois["refazer"]["escolhas"][edicao_video.MINIATURA_EM] == 2.0
+    assert edicao_video.escolhas_certas({"miniatura_em": 2})["miniatura_em"] == 2.0
+    for errado in (0, -1, 60, True, "2"):
+        assert "miniatura_em" not in edicao_video.escolhas_certas({"miniatura_em": errado})
     # Sem o corpo, o de sempre: a frase do começo e a legenda da fala, no bruto.
     pedidos.clear()
     edicao_video.editar_para_postar("bruto.mp4", b"foto", str(tmp_path / "r3.mp4"), "Climatizador",

@@ -257,6 +257,88 @@ def test_um_texto_de_cada_vez_na_tela_tambem_na_fala_rapida(estilo, passo):
         assert not [t for t in textos[:-1] if t[1] - t[0] < 0.35]
 
 
+def _na_tela(estilo, letra, frase, fortes=()):
+    """As linhas de uma frase no lugar delas: [(y do centro, tamanho, texto)]."""
+    bloco = [{"texto": palavra, "t": round(i * 0.3, 2), "fim": round(i * 0.3 + 0.28, 2), "forte": i in fortes,
+              "numero": i, "pausa": 1.0} for i, palavra in enumerate(frase.split())]
+    textos, _lugares = ee.textos_no_lugar([bloco], estilo, letra, {}, 3.0)
+    return [(linha["y"], linha["tam"], " ".join(p["texto"] for p in linha["palavras"])) for linha in textos[0]["linhas"]]
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+@pytest.mark.parametrize("frase, fortes", [("olha que móvel", {2}), ("para a família?", {2}), ("de bancada prático", {2}),
+                                           ("o quarto com aparência", ()), ("a jogada é órgão", {3}),
+                                           ("solução para você já", {3})])
+def test_o_acento_de_uma_linha_nao_entra_na_de_cima(estilo, frase, fortes):
+    # Olhar crítico de 23/12/2026: em "OLHA QUE / MÓVEL", o acento do "Ó" saía por cima da linha de cima.
+    for letra in ee.LETRAS[estilo]:
+        linhas = _na_tela(estilo, letra, frase, fortes)
+        for (y1, tam1, texto1), (y2, tam2, texto2) in zip(linhas, linhas[1:]):
+            pe, alto = y1 + ee._tinta(texto1, letra, tam1)[1], y2 + ee._tinta(texto2, letra, tam2)[0]
+            assert alto >= pe - 0.5, (letra["arquivo"], texto1, texto2, pe, alto)
+        # O bloco continua na faixa livre do app.
+        assert linhas[0][0] - linhas[0][1] * 0.6 >= ee.TOPO and linhas[-1][0] + linhas[-1][1] * 0.5 <= ee.PE
+
+
+def test_a_conta_do_plano_acha_o_defeito_antes_de_desenhar(som_do_video):
+    # Pedido do Rafael (23/12/2026, 22h11): nenhum plano nosso tem defeito, e cada defeito é achado pelos números.
+    import copy
+    for estilo in (ee.ZOEIRA, ee.DINAMICO):
+        for letra in ee.LETRAS[estilo]:
+            bom = plano(estilo, letra=letra)
+            assert ee.defeitos_do_plano(bom) == [], (estilo, letra["arquivo"])
+
+            def com(muda):
+                ruim = copy.deepcopy(bom)
+                muda(ruim)
+                return ee.defeitos_do_plano(ruim)
+            assert ee.DOIS_TEXTOS in com(lambda p: p["textos"][0].update(fim=p["textos"][0]["fim"] + 0.4))
+            assert ee.FORA_DO_LUGAR in com(lambda p: p["textos"][1]["linhas"][-1].update(y=690))
+            assert ee.FORA_DO_LUGAR in com(lambda p: p["textos"][1]["linhas"][0]["palavras"].append(
+                {"texto": "comprida demais para caber", "t": 9.0, "forte": False}))
+            assert com(lambda p: p["textos"][0].update(fim=0.05)) == [ee.RAPIDO]
+            duas = next(i for i, t in enumerate(bom["textos"]) if len(t["linhas"]) > 1)
+            assert ee.LINHA_NA_OUTRA in com(lambda p: p["textos"][duas]["linhas"][1].update(
+                y=p["textos"][duas]["linhas"][0]["y"] + 20))
+            meio = bom["textos"][duas]["linhas"][0]
+            assert ee.EMOJI_NO_TEXTO in com(lambda p: p.update(emojis=[
+                {"nome": "fogo", "t": bom["textos"][duas]["fim"] - 0.3, "fim": bom["textos"][duas]["fim"], "x": 360,
+                 "y": meio["y"], "tam": 112}]))
+
+
+def test_o_plano_com_defeito_vai_com_a_edicao_normal_e_conta_como_falha(som_do_video, monkeypatch, tmp_path):
+    import db
+    monkeypatch.setattr(ee, "porque_nao_serve", lambda *a: "")
+    monkeypatch.setattr(ee, "marcas_da_ia", lambda *a, **k: {"textos": []})
+    monkeypatch.setattr(ee, "plano_do_video", lambda *a, **k: {"com": "defeito"})
+    monkeypatch.setattr(ee, "defeitos_do_plano", lambda p: [ee.DOIS_TEXTOS, ee.RAPIDO])
+    monkeypatch.setattr(ee, "desenhar", lambda *a, **k: pytest.fail("não desenha o plano com defeito"))
+    monkeypatch.setattr(edicao_video, "legendas_no_tempo", lambda v, legendas: (legendas, "", ""))
+    porque, _plano = ee.corpo("v.mp4", ee.ZOEIRA, "Copo", {}, str(tmp_path / "s.mp4"))
+    assert porque == f"{ee.DOIS_TEXTOS}, {ee.RAPIDO}"
+    with db.conexao() as conexao:
+        assert tuple(conexao.execute("SELECT resultado, ok FROM registro_processos WHERE processo = ?",
+                                     (ee.PROCESSO,)).fetchone()) == (ee.NAO_SAIU, 0)
+
+
+def test_o_acento_da_letra_de_quadrinho_nao_sai_cortado():
+    import desenho_dos_estilos as desenho
+    for letra in ee.LETRAS[ee.ZOEIRA] + ee.LETRAS[ee.DINAMICO]:
+        for texto in ("ÓRGÃO", "ÊXITO", "AÇAÍ", "PRAÇA"):
+            imagem = desenho.palavra(texto, 100, letra["arquivo"], letra.get("variacao", ""), (255, 255, 255),
+                                     (255, 255, 255), (0, 0, 0), 8)[0]
+            bordas = (imagem[0, :, 3], imagem[-1, :, 3], imagem[:, 0, 3], imagem[:, -1, 3])
+            assert max(int(borda.max()) for borda in bordas) < 40, (letra["arquivo"], texto)
+
+
+def test_a_frase_comprida_do_dinamico_vai_em_tres_linhas_com_a_letra_grande():
+    # Amostra de 23/12/2026: "Acabamento caprichado em relevo" saiu em duas linhas, com a letra pequena.
+    for letra in ee.LETRAS[ee.DINAMICO]:
+        linhas = _na_tela(ee.DINAMICO, letra, "Acabamento caprichado em relevo", {3})
+        assert len(linhas) <= 3 and min(tam for _y, tam, _t in linhas) >= 64, linhas
+        assert len(_na_tela(ee.DINAMICO, letra, "Leveza que o pé quer", {0})) == 2
+
+
 def test_a_palavra_forte_contrasta_com_o_produto():
     # A palavra azul sumia no frasco azul (22/12/2026).
     for _ in range(20):

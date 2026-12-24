@@ -93,8 +93,8 @@ Cada lição: o que deu errado, como foi corrigido e a regra para as próximas.
 Pedido do Rafael de 19/12 (P420 1): uma manchete no começo do vídeo, dizendo do que ele trata, em letras bonitas. Com
 o OK dele (P423 1), ela vai aos vídeos de IA do robô no vidro escuro: o nome do produto em letra grossa e a vantagem
 em itálico, sem marca.
-Desde a P431 1 (20/12), ela segue o estilo de cada vídeo, como o resto da edição: as cores da paleta e as letras
-que combinam com ele, nunca o estilo do vídeo anterior. O lugar e o tempo das lições 13 a 15 continuam valendo.
+Desde a P463 1 (24/12), a letra é sempre a dourada com serifa, e o que muda com o produto é a abertura do vídeo (lição
+61, no fim).
 
 13. **A manchete encostou na legenda e, depois do corte, no rosto.** Nas 1ªs fotos da amostra do climatizador, o
     painel da manchete tocava a legenda da skill logo abaixo, e, depois do 1º corte de câmera (o close), ficaria em
@@ -471,6 +471,27 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     repetida; peça do robô que ele desligou no painel; e o fim torto (a fonte que já começa a mudar de cena: cortar antes e
     segurar o último quadro bom). A fala do vídeo pronto é transcrita de novo e conferida com os tempos da legenda. Os moldes
     recusam sozinhos os textos que se encostam (`nucleo.validar`), e o que mudou no último minuto é visto de novo inteiro.
+61. **A frase do começo com a cara da legenda da fala (24/12, 1h24).** Em letra grossa, branca e no mesmo lugar, o Rafael
+    confundia uma com a outra. O cartão claro e as seis letras novas por cima do mesmo vídeo não resolveram ("Ainda não"): o
+    que ele aprovou foi o vídeo refeito do zero, com a imagem contando a frase. **Regra (P463 1):**
+    - a letra: "ACHEI NA SHOPEE" pequeno e espaçado, um fio dourado, o meio inclinado e branco e a parte forte grande,
+      dourada, em serifa, com um brilho que passa. Uma linha entra depois da outra, em 1 s, e a frase inteira fica 1 s parada;
+    - a abertura mostra o que a parte forte diz, e no quadro em que ela acaba a coisa acontece: a air fryer que "deixa ver
+      tudo" acende, o vestido que "rouba a cena" sai de trás da cortina. Uma ideia por produto, nunca a do vídeo anterior
+      (a garrafa que desembaça, o organizador que arruma a bagunça, o tênis que sai da sombra, o cheiro que vira fumaça). No
+      cortador de filme ("não embola"), a tela veio coberta pelo próprio filme, com a frase impressa nele, e a lâmina cortou
+      os dois: a frase que vai embora com a cena é ainda melhor do que a que só some;
+    - a música vai abafada até ali e abre no mesmo quadro, com o som da coisa (o clique da luz, o pano da cortina);
+    - a frase fica sozinha: a voz e a legenda esperam por ela, e a miniatura também (`miniatura_em` no `opcoes.json`);
+    - depois, a câmera chega no que a voz diz, e só entram traços e ícones finos dourados, no vazio ao lado do produto;
+    - o fim volta ao começo (a luz apaga, a cortina fecha), para o vídeo emendar quando repete.
+    O que quase passou: no escuro, o visor aceso precisa do brilho próprio, senão some; o brilho no tecido multiplica a cor da
+    peça (somar branco faz mancha) e fica só nela; a sombra da cortina some junto com a largura dela, senão corta seco no
+    último quadro; o ícone nunca encosta na manga nem na mão; e a foto do anúncio com faixas brancas dos lados estraga a capa.
+    E, antes de escolher o enquadramento, olhar onde cai a seta do robô (de 54% a 65% da altura, à esquerda): no cortador, ela
+    cobria o começo do corte, e a cena subiu 17% para o corte ficar inteiro acima dela, com a legenda na mesa vazia. A cena
+    curta para a fala ganha câmera lenta com o movimento calculado (`tempos`, no molde), sem o fantasma da mistura de quadros.
+    O molde é o `elegante.py`, com os planos da air fryer, do vestido e do cortador.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
