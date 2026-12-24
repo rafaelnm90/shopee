@@ -237,11 +237,14 @@ def test_explorar_entre_as_aulas_espera_a_aula_acabar_e_devolve_o_celular_ao_cur
     assert ps.explorar("entre-aulas; abrir; tocar:Eu", celular=True) is True
     assert voltas == [True] * 3 and feitos == [("abrir; tocar:Eu", True)]
     assert not ps.cursos_robo.pedido_entre_as_aulas() and "esperando a aula acabar" in capsys.readouterr().out
+    assert ps.cursos_robo.explorar_ha_pouco()
+    ps.cursos_robo._anotar(explorar_acabou_em="")
     # A aula que não acaba a tempo: nada é tocado, e o pedido sai.
     monkeypatch.setattr(ps.time, "sleep", lambda _segundos: ps.cursos_robo.anotar_o_sinal())
     ps.cursos_robo.anotar_o_sinal()
     assert ps.explorar("entre-aulas; abrir", celular=True) is None and len(feitos) == 1
     assert not ps.cursos_robo.pedido_entre_as_aulas() and "a aula não acabou a tempo" in capsys.readouterr().out
+    assert not ps.cursos_robo.explorar_ha_pouco()
     # Fora do Horário do Robô, como sempre, nem espera.
     monkeypatch.setattr(ps, "no_horario_das_rodadas", lambda agora=None: False)
     assert ps.explorar("entre-aulas; abrir", celular=True) is None and not ps.cursos_robo.pedido_entre_as_aulas()
@@ -3561,7 +3564,56 @@ def test_explorar_liga_o_menu_nos_passos_do_curso_e_desliga_nos_da_shopee(monkey
     ps.menu_do_explorar(object(), [("abrir", "curso"), ("tela", "")])
     ps.menu_do_explorar(object(), [("abrir", "chrome"), ("curso", "lista:4")])
     ps.menu_do_explorar(object(), [("abrir", ""), ("tocar", "Eu")])
-    assert feitos == ["ligar", "ligar", "desligar"]
+    ps.menu_do_explorar(object(), [("afiliado", "report/click_report"), ("caso", "cliques")])
+    assert feitos == ["ligar", "ligar", "desligar", "ligar"]
+
+
+class CelularNoChrome:
+    """O Chrome com uma página do site do afiliado: guarda os comandos e os toques."""
+    def __init__(self, *textos):
+        self.comandos, self.toques = [], []
+        nos = "".join(f'<node package="com.android.chrome" class="android.widget.Button" text="{texto}" resource-id="" '
+                      f'bounds="[0,{100 * i}][400,{100 * i + 80}]" clickable="true"/>' for i, texto in enumerate(textos))
+        self.tela = f"<hierarchy>{nos}</hierarchy>"
+
+    def shell(self, comando):
+        self.comandos.append(comando)
+
+    def dump_hierarchy(self):
+        return self.tela
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+
+
+def test_o_site_do_afiliado_abre_na_guia_do_robo_so_pelo_caminho_da_pagina():
+    # Pedidos do Rafael (24/12/2026, das 19h47 às 20h37): o Claude entra no site do afiliado, pelo Google do Motorola, e
+    # olha tudo quando precisar. A página abre sempre na mesma guia (cada olhada deixava mais uma), e só a do site.
+    assert ps.separar_passos("entre-aulas; afiliado:report/click_report"[13:]) == [("afiliado", "report/click_report")]
+    aparelho = CelularNoChrome("Relatório de cliques")
+    assert ps.fazer_passo(aparelho, "afiliado", "report/click_report") == (True, "site do afiliado aberto no Chrome")
+    comando = aparelho.comandos[0]
+    assert comando[comando.index("-d") + 1] == "https://affiliate.shopee.com.br/report/click_report"
+    assert comando[comando.index("-p") + 1] == "com.android.chrome"
+    assert comando[-3:] == ["--es", "com.android.browser.application_id", ps.cursos_robo.ABA_DO_ROBO]
+    for torto in ("https://outro.com/x", "report?x=1", "../shopee", "report/click report", "report//cliques; rm"):
+        ok, resultado = ps.fazer_passo(aparelho, "afiliado", torto)
+        assert not ok and "só o caminho" in resultado, torto
+    assert len(aparelho.comandos) == 1
+
+
+@pytest.mark.parametrize("botao", ["Editar", "Salvar", "Enviar", "Sacar", "Solicitar saque", "Excluir"])
+def test_num_site_o_explorar_so_olha(botao):
+    # O combinado com o Rafael (24/12/2026): no site do afiliado, só olhar; nunca os dados do pagamento, a conta do banco,
+    # o saque ou o cadastro. O Editar vermelho fica fixo no pé da página do cadastro, onde um toque por ponto cairia.
+    aparelho = CelularNoChrome("Informações da empresa", botao)
+    assert ps.fazer_passo(aparelho, "tocar", botao) == (False, ps.RECUSA_DO_AFILIADO)
+    assert ps.fazer_passo(aparelho, "xy", "200,140") == (False, ps.RECUSA_DO_AFILIADO)
+    assert aparelho.toques == []
+    assert ps.fazer_passo(aparelho, "tocar", "Informações da empresa")[0] and aparelho.toques == [(200, 40)]
+    # No app da Shopee, os mesmos nomes seguem as regras deles (o Editar ✏️ do rascunho é do robô).
+    aparelho.tela = aparelho.tela.replace("com.android.chrome", ps.PACOTE)
+    assert ps.fazer_passo(aparelho, "tocar", botao)[0]
 
 
 def test_o_menu_do_explorar_so_depois_do_celular_mudo(de_madrugada, monkeypatch):

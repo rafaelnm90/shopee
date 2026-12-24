@@ -7044,17 +7044,35 @@ def gravando(agora=None):
 # Trabalho com o Claude). A vez que para por uma falha, ou que não gravou nada, espera a volta de sempre, para a
 # parada não se repetir a cada minuto. O aviso vale VEZ_SEGUINTE_VALE s depois do fim da vez.
 VEZ_SEGUINTE_VALE = 30 * 60
+# O explorar do Claude entre duas aulas solta o celular e muitas vezes volta logo, com os passos seguintes: a vez do curso
+# espera ESPERA_DEPOIS_DO_EXPLORAR s dele e começa sozinha. Em 24/12/2026, às 20h41, acabou o último de nove explorar
+# seguidos, e o celular ficou 11 min parado, até a volta do agendador do robô.
+ESPERA_DEPOIS_DO_EXPLORAR = 5 * 60
+
+
+def anotar_o_fim_do_explorar(agora=None):
+    """O explorar do Claude entre as aulas soltou o celular agora: a vez seguinte do curso conta o tempo daqui."""
+    _anotar(explorar_acabou_em=_texto(_agora(agora)))
+
+
+def explorar_ha_pouco(agora=None):
+    """O explorar do Claude entre as aulas soltou o celular há menos de ESPERA_DEPOIS_DO_EXPLORAR s?"""
+    fim = estado_da_noite().get("explorar_acabou_em") or ""
+    return fim > _texto(_agora(agora) - timedelta(seconds=ESPERA_DEPOIS_DO_EXPLORAR))
 
 
 def vez_seguinte_logo(agora=None):
     """
     A vez de antes acabou só porque a aula seguinte não cabia no resto dela, porque o código dela mudou no disco
-    (CODIGO_NOVO) ou porque o robô pediu o celular entre as aulas (ENTRE_AS_AULAS), há menos de VEZ_SEGUINTE_VALE s?
+    (CODIGO_NOVO) ou porque o robô pediu o celular entre as aulas (ENTRE_AS_AULAS), há menos de VEZ_SEGUINTE_VALE s, ou o
+    explorar do Claude entre as aulas já soltou o celular e nenhuma vez começou depois dele?
     """
+    if not curso_o_dia_todo() or explorar_ha_pouco(agora):
+        return False
     estado = estado_da_noite()
-    fim = estado.get("fim_da_vez") or ""
-    return (curso_o_dia_todo() and bool(estado.get("seguinte_logo")) and bool(fim)
-            and fim >= _texto(_agora(agora) - timedelta(seconds=VEZ_SEGUINTE_VALE)))
+    desde = _texto(_agora(agora) - timedelta(seconds=VEZ_SEGUINTE_VALE))
+    return ((estado.get("explorar_acabou_em") or "") >= desde
+            or bool(estado.get("seguinte_logo")) and (estado.get("fim_da_vez") or "") >= desde)
 
 
 # A vez é um processo só, de até TEMPO_DA_VEZ, e segue com o código que carregou ao começar: o deploy troca os arquivos
@@ -8369,9 +8387,10 @@ def pode_comecar_a_noite(agora=None):
     O painel liga a unidade da noite? Só com o curso em andamento, na madrugada, com o disco abaixo do limite e alguma
     aula por gravar, com as regravações da P379 1 postas na fila quando não sobra aula nova (a unidade confere tudo de
     novo), algum vídeo do YouTube das aulas por gravar (video_por_gravar) ou alguma aula dos cursos da plataforma nova
-    (P403 1), e nunca com o celular pedido entre as aulas (P348 2): a vez seguinte espera a leitura do robô.
+    (P403 1), e nunca com o celular pedido entre as aulas (P348 2): a vez seguinte espera a leitura do robô, e a do
+    explorar do Claude, também uns minutos depois dela (explorar_ha_pouco).
     """
-    return (CURSO_EM_ANDAMENTO and not pedido_entre_as_aulas()
+    return (CURSO_EM_ANDAMENTO and not pedido_entre_as_aulas() and not explorar_ha_pouco(agora)
             and na_madrugada(db.ler_config("shopee_video", {}) or {}, agora)
             and disco_usado() < LIMITE_DO_DISCO
             and (video_por_gravar() is not None or aula_por_gravar() is not None
@@ -8701,7 +8720,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
     if not CURSO_EM_ANDAMENTO:
         return "sem curso por gravar"
     # Começada esta vez, o painel para de ligar outra (vez_seguinte_logo).
-    _anotar(seguinte_logo=False)
+    _anotar(seguinte_logo=False, explorar_acabou_em="")
     os.makedirs(PASTA_DAS_GRAVACOES, exist_ok=True)
     # Só uma vez grava por vez: o vídeo sem o .json, parado, é de uma vez que caiu no meio da aula (a aula voltou a
     # ficar por gravar e sai inteira depois). A falha aqui não para a vez.
