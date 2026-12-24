@@ -50,6 +50,9 @@ _PROMESSAS = (
         r"|\b(?:e|mais|bem|super|muito|t[ãa]o) segur[oa]s?\b"
         r"|\b(?:anda|pisa|caminha)\w* (?:\w+ ){0,4}(?:molhad|[úu]mid|escorregadi)\w*"
         r"|\b(?:sem|nem) (?:uma|nenhuma) gota\b|\bzero (?:[óo]leo|gordura)\b"
+        r"|\bcor(?:es)? firmes?\b|\bcor(?:es)? (?:\w+ ){0,3}n[ãa]o (?:sai|saem|some|somem|solta|soltam)\b(?! d[ae] )"
+        r"|\bn[ãa]o solta (?:a )?(?:cor|tinta)\b"
+        r"|\bsola (?:\w+ ){0,2}gruda\w*|\bgrud\w+ no ch[ãa]o\b"
         r"|\b(?:mesmo|nem|at[ée] (?:em|n[oa]s?|com)) (?:\w+ ){0,6}(?:molhad|[úu]mid)\w*", re.I)),
 )
 # O que o produto faz, quando o nome dele diz: o "massageador de pescoço" pode dizer que massageia, a "calcinha sem marcar",

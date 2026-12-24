@@ -916,6 +916,85 @@ def test_sem_a_resposta_da_ia_os_textos_ficam_e_os_errados_nao_voltam(conferenci
     assert conferencia.anotados[-1] == (ee.PROCESSO_DA_IMAGEM, ee.SEM_A_CONFERENCIA, "sem os quadros")
 
 
+def _momento(numero, vista, texto, verbo="", **mais):
+    return {"numero": numero, "na_imagem": vista, "texto": texto, "verbo": verbo, "forte": "", "emoji": "", **mais}
+
+
+def test_o_video_e_partido_nos_momentos_dele(monkeypatch):
+    # O chinelo de 24/12/2026: uma cor em cada cena, uma passagem de 0,6 s e a cena comprida no fim.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [2.87, 6.6, 8.9, 11.4, 12.0, 16.0])
+    momentos = ee.momentos_do_video("v.mp4", 24.0, ee.DINAMICO)
+    assert momentos == [(0.0, 2.87), (2.87, 6.6), (6.6, 8.9), (8.9, 11.4), (12.0, 16.0), (16.0, 20.0), (20.0, 24.0)]
+    # Com a frase abrindo o vídeo, o 1º momento começa depois dela, e o que sobra curto fica sem texto.
+    assert ee.momentos_do_video("v.mp4", 24.0, ee.DINAMICO, ee.A_FRASE_ABRE)[0] == (2.87, 6.6)
+    # Nunca mais que MAXIMO_DE_MOMENTOS: os da cena única ficam mais compridos, e, no clipe, só os maiores.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [])
+    momentos = ee.momentos_do_video("v.mp4", 60.0, ee.ZOEIRA)
+    assert len(momentos) <= ee.MAXIMO_DE_MOMENTOS and momentos[0][0] == 0.0 and momentos[-1][1] == 60.0
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [t * 1.5 for t in range(1, 20)])
+    momentos = ee.momentos_do_video("v.mp4", 30.0, ee.DINAMICO)
+    assert len(momentos) == ee.MAXIMO_DE_MOMENTOS and momentos == sorted(momentos)
+
+
+def test_o_texto_sai_da_imagem_do_momento_dele(conferencia, monkeypatch):
+    # A amostra das 15h43 de 24/12/2026: "A sola mostra detalhes", com a palmilha na tela, e "A cor firme não sai".
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [float(t) for t in range(3, 30, 3)])
+    conferencia.resposta = {"historia": "...", "textos": [
+        _momento(1, "chinelo branco de cima", "Esse eu calço em pé", "calço", forte="calço"),
+        _momento(2, "chinelo preto com azul", "O branco vai com tudo", "vai"),
+        _momento(3, "chinelo caramelo", "O caramelo pede uma calça jeans", "pede", emoji="fogo"),
+        _momento(4, "chinelo azul", "A cor firme não sai", "sai"),
+        _momento(5, "a palmilha marrom", "A sola mostra detalhes", "mostra"),
+        _momento(6, "chinelo verde", "Verde bem fosco", ""),
+        _momento(7, "a mão dobra o chinelo", "Dobra inteiro na mão", "Dobra"),
+        _momento(8, "a mão dobra o chinelo", "O chinelo dobra inteiro", "dobra"),
+        _momento(9, "o par inteiro", "", ""),
+        _momento(10, "a chave no bolso", "O bolso guarda a chave", "guarda")]}
+    diario = []
+    textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Chinelo", 30.0, "Cansou de amarrar o tênis?", True, diario=diario)
+    assert [(t["inicio"], t["fim"], t["texto"]) for t in textos] == [
+        (0.5, 3.0, "Esse eu calço em pé"), (6.0, 9.0, "O caramelo pede uma calça jeans"), (18.0, 21.0, "Dobra inteiro na mão")]
+    assert [linha[-1] for linha in diario] == ["", ee.DE_OUTRA_COR, "", ee.NAO_SERVE, ee.DESCREVE, ee.DESCREVE, "",
+                                               ee.REPETE_A_IDEIA, ee.SEM_O_QUE_DIZER, ee.E_O_EXEMPLO]
+    pedido, imagens = conferencia.pedidos[0]
+    assert len(imagens) == 10 and '"Cansou de amarrar o tênis?"' in pedido and "historia" in pedido
+    assert conferencia.anotados == [(ee.PROCESSO_DOS_MOMENTOS, ee.DINAMICO,
+                                     "3 texto(s) em 10 momento(s); 1 de outra cor, 1 não serve, 1 o exemplo do pedido, 1 repete, "
+                                     "1 sem o que dizer, 2 só descreve")]
+
+
+def test_a_frase_que_abre_o_video_e_o_1o_texto(conferencia, monkeypatch):
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [4.0, 8.0])
+    conferencia.resposta = {"textos": [_momento(1, "a mochila aberta", "Cabe o notebook dentro", "Cabe"),
+                                       _momento(2, "o zíper", "Fecha sem travar nada", "Fecha")]}
+    textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Mochila", 8.0, "Chega de mochila pequena")
+    assert [(t["inicio"], t["texto"]) for t in textos] == [
+        (0.0, "Chega de mochila pequena"), (2.4, "Cabe o notebook dentro"), (4.0, "Fecha sem travar nada")]
+    assert textos[0]["forte"] == "mochila" and textos[0]["fim"] == ee.A_FRASE_ABRE
+    # Na Zoeira, o texto não precisa de verbo; quase nenhum servindo, o robô usa os que já tem.
+    conferencia.resposta = {"textos": [_momento(1, "a mochila aberta", "Eu às 7 da manhã"), _momento(2, "o zíper", "Minha mochila antiga")]}
+    assert len(ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Mochila", 8.0)) == 2
+    conferencia.resposta = {"textos": [_momento(1, "a mochila", "Mochila linda", "é"), _momento(2, "o zíper", "")]}
+    assert ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Mochila", 8.0, "Chega de mochila pequena") == []
+
+
+def test_sem_as_imagens_valem_os_textos_que_a_ia_escreve_pelo_video(conferencia, monkeypatch):
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [])
+    pelo_video = [_curto(0, "Esse eu levo na mala", verbo="levo"), _curto(5, "Dobra inteiro e volta", verbo="Dobra")]
+    monkeypatch.setattr(ee, "_perguntar", lambda video, pedido: {"textos": pelo_video, "musica": True})
+    monkeypatch.setattr(edicao_video, "revisar_lugares", lambda lugares: None)
+    conferencia.resposta = {}
+    assert ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Chinelo", 10.0) is None
+    marcas = ee.marcas_da_ia("v.mp4", ee.DINAMICO, "Chinelo", [], 10.0)
+    assert [t["texto"] for t in marcas["textos"]] == ["Esse eu levo na mala", "Dobra inteiro e volta"] and marcas["musica"]
+    conferencia.resposta = {"textos": [_momento(1, "o chinelo na mala", "Vai na mala sem peso", "Vai"),
+                                       _momento(2, "a mão dobra", "Enrola na palma da mão", "Enrola")]}
+    marcas = ee.marcas_da_ia("v.mp4", ee.DINAMICO, "Chinelo", [], 10.0)
+    assert [t["texto"] for t in marcas["textos"]] == ["Vai na mala sem peso", "Enrola na palma da mão"]
+    monkeypatch.setattr(videos, "quadros_dos_tempos", lambda video, tempos: [])
+    assert ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Chinelo", 10.0) is None
+
+
 def test_cada_imagem_leva_o_numero_dela():
     import io
 

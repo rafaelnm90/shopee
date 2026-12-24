@@ -6021,8 +6021,9 @@ AMOSTRAS_DOS_TEXTOS = 6
 def fazer_as_amostras_dos_textos():
     """
     No servidor: os textos que a IA escreve para os próximos vídeos da fonte do robô, metade deles na fórmula da P390 1,
-    com cada opção da frase do começo e o porquê das que não servem, e a fala da narração dos vídeos sem fala
-    (narracao_shopee_video.roteiro_do_tamanho), num caso do Claude (casos_robo), com uma folha de quadros de cada vídeo.
+    com cada opção da frase do começo e o porquê das que não servem, e, nos vídeos sem fala, a fala da narração
+    (narracao_shopee_video.roteiro_do_tamanho) e os textos curtos dos estilos (estilos_da_edicao.textos_dos_momentos), num caso do
+    Claude (casos_robo), com uma folha de quadros de cada vídeo.
     Nada é postado nem mandado a ninguém, e o log só tem números.
     """
     import json
@@ -6030,6 +6031,7 @@ def fazer_as_amostras_dos_textos():
     import time
 
     import casos_robo
+    import estilos_da_edicao
     import narracao_shopee_video as narracao
     pasta = casos_robo.guardar(None, "textos", "amostra", "os textos da tela, para o Claude ver")
     if not pasta:
@@ -6061,6 +6063,14 @@ def fazer_as_amostras_dos_textos():
             fala = narracao.roteiro_do_tamanho(arquivo, nome, duracao, narracao.palavras_que_cabem(duracao))
             feitas[-1]["voz"] = {"fala": fala, "duracao": round(duracao, 1), "segundos": round(time.monotonic() - comeco, 1),
                                  "comercial": [frase for frase, _porque in narracao.frases_que_nao_servem(fala, nome)]}
+            # Os textos curtos dos dois estilos, com o que a IA viu em cada momento e o porquê de cada um que não vai para a tela.
+            feitas[-1]["estilos"] = {}
+            for estilo in (estilos_da_edicao.DINAMICO, estilos_da_edicao.ZOEIRA):
+                diario, comeco = [], time.monotonic()
+                estilos_da_edicao.textos_dos_momentos(
+                    arquivo, estilo, nome, duracao, next((o for o, porque in feitas[-1]["opcoes"] if not porque), ""), True,
+                    marcas or (), estilos_da_edicao.emojis_do_produto(nome), diario)
+                feitas[-1]["estilos"][estilo] = {"momentos": diario, "segundos": round(time.monotonic() - comeco, 1)}
         videos.folha_de_quadros(arquivo, os.path.join(pasta, f"textos_{len(feitas)}.jpg"))
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2", "-i", arquivo, "-vf",
                         f"{videos.FILTRO_720P},setsar=1", "-frames:v", "1",
@@ -6080,6 +6090,11 @@ def fazer_as_amostras_dos_textos():
     vozes = [amostra["voz"] for amostra in feitas if "voz" in amostra]
     print(f"Fala da narração: {sum(bool(voz['fala']) for voz in vozes)} de {len(vozes)} vídeo(s) sem fala; "
           f"{sum(len(voz['comercial']) for voz in vozes)} frase(s) com tom de comercial")
+    for amostra in feitas:
+        for estilo, dito in amostra.get("estilos", {}).items():
+            fora = [porque for *_resto, porque in dito["momentos"] if porque]
+            print(f"Textos curtos, {estilo}: {len(dito['momentos']) - len(fora)} em {len(dito['momentos'])} momento(s), "
+                  f"{dito['segundos']} s; fora: {', '.join(sorted(fora)) or 'nenhum'}")
     return 0 if feitas else 1
 
 

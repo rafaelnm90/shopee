@@ -27,14 +27,17 @@ def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
                           ("Pisa tranquila no chão molhado", promessas.PROMETE_DEMAIS),
                           ("Comida sequinha sem uma gota de óleo", promessas.PROMETE_DEMAIS),
                           ("O branco não mancha", promessas.PROMETE_DEMAIS), ("Não aperta o pé", promessas.PROMETE_DEMAIS),
-                          ("Achei o chinelo que não marca os pés", promessas.PROMETE_DEMAIS)):
+                          ("Achei o chinelo que não marca os pés", promessas.PROMETE_DEMAIS),
+                          ("A cor firme não sai", promessas.PROMETE_DEMAIS), ("A cor do tecido não solta", promessas.PROMETE_DEMAIS),
+                          ("Tem sola que gruda", promessas.PROMETE_DEMAIS)):
         assert promessas.promessa(texto) == porque, texto
     for texto in ("Já sei com que roupa eu vou na festa", "Garanta o seu aqui embaixo", "Arruma tudo sem dor de cabeça",
                   "Seca até o chão molhado", "Durante a chuva, a roupa seca", "Conforto o dia todo", "", None,
                   "O chinelo velho escorrega no piso molhado", "Monta sem quebrar a cabeça", "Troca o piso sem quebradeira",
-                  "Segura firme o celular", "Vem com a trava de segurança para o armário", "Prepare com menos óleo", "Aguenta 20 kg na parede",
+                  "Segura firme o celular", "Vem com a trava de segurança para o armário", "Prepare com menos óleo",
+                  "Aguenta 20 kg na parede",
                   "A alça segura a bolsa no ombro", "Tira a mancha do sofá", "Aperta o botão e pronto", "Não amassa na mala",
-                  "Não marca a roupa por baixo"):
+                  "Não marca a roupa por baixo", "A cor que não sai de moda", "O pó gruda no pano", "Uma cor para cada roupa"):
         assert promessas.promessa(texto) == "", texto
 
 
