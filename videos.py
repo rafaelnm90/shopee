@@ -104,14 +104,96 @@ def imagem_sem_as_bordas(caminho, timeout=120):
             max(q[0] + q[2] for q in achados), max(q[1] + q[3] for q in achados))
 
 
-def quadro_na_tela(caminho, segundos, timeout=60):
+# A borda preta fina de cada lado que já vem em alguns vídeos (uns 5 px, comum nos feitos por IA) aparecia no vídeo pronto
+# e, com o zoom dos estilos, aparecia e sumia (a amostra da garrafa, 22/12/2026): ela sai, e a imagem enche a tela. A larga
+# é do enquadramento do próprio vídeo e fica.
+BORDA_FINA = 0.04                   # da largura ou da altura, de cada lado
+PERTO_DA_TELA = 0.06                # quanto a imagem pode fugir do 9:16 para encher a tela sem perder nada que se note
+RECORTES_LEMBRADOS = 20
+_recortes = OrderedDict()           # a marca do arquivo -> o recorte dele, medido uma vez só
+_trava_dos_recortes = threading.Lock()
+
+
+def _lembrar_o_recorte(caminho, recorte):
+    marca = marca_do_arquivo(caminho)
+    if marca is not None:
+        with _trava_dos_recortes:
+            _recortes[marca] = recorte
+            while len(_recortes) > RECORTES_LEMBRADOS:
+                _recortes.popitem(last=False)
+
+
+def recorte_lembrado(caminho):
+    """O recorte_da_tela já medido deste arquivo; None quando ninguém o mediu."""
+    marca = marca_do_arquivo(caminho)
+    with _trava_dos_recortes:
+        return _recortes.get(marca) if marca is not None else None
+
+
+def mesmo_recorte(de, para):
+    """O arquivo `para` tem a mesma imagem de `de` (só o som mudou): o recorte vale para os dois."""
+    recorte = recorte_lembrado(de)
+    if recorte is not None:
+        _lembrar_o_recorte(para, recorte)
+
+
+def _medir_o_recorte(caminho):
+    medidas = imagem_sem_as_bordas(caminho)
+    if not medidas:
+        return ""
+    largura, altura, x, y, ate_x, ate_y = medidas
+    bordas = (x / largura, (largura - ate_x) / largura, y / altura, (altura - ate_y) / altura)
+    if not all(0 <= borda <= BORDA_FINA for borda in bordas):
+        return ""
+    # Do lado que tem a borda, mais 2 px: a compressão deixa a beira dela cinza.
+    x, y = x + 2 * bool(x), y + 2 * bool(y)
+    ate_x, ate_y = ate_x - 2 * (ate_x < largura), ate_y - 2 * (ate_y < altura)
+    if abs((ate_x - x) / (ate_y - y) * 16 / 9 - 1) > PERTO_DA_TELA:
+        return ""
+    return f"{ate_x - x}:{ate_y - y}:{x}:{y}"
+
+
+def recorte_da_tela(caminho):
     """
-    O quadro do vídeo nesse segundo como ele fica na edição (720x1280, no fundo preto: FILTRO_720P), em PNG
-    (bytes); None quando não sai.
+    "largura:altura:x:y" da imagem do vídeo sem a borda preta fina, para ela encher a tela; "" quando ele vai como veio: com
+    faixa preta larga, longe do 9:16 ou sem a medida. O mesmo arquivo, sem mudar, é medido uma vez só, e a edição (tela_720p)
+    usa a medida.
     """
+    recorte = recorte_lembrado(caminho)
+    if recorte is None:
+        recorte = _medir_o_recorte(caminho)
+        _lembrar_o_recorte(caminho, recorte)
+    return recorte
+
+
+def tela_720p(caminho):
+    """O filtro que põe este vídeo em 720x1280: sem a borda preta fina, quando ela foi medida (recorte_da_tela), ou inteiro."""
+    recorte = recorte_lembrado(caminho)
+    return f"crop={recorte},{ENCHE_A_TELA_720P}" if recorte else FILTRO_720P
+
+
+def na_tela(caminho, x, y):
+    """O ponto do quadro do vídeo (x e y de 0 a 100) em px de 720x1280, como ele fica na edição (tela_720p); None sem as medidas."""
+    largura, altura = medidas_na_tela(caminho) or (0, 0)
+    if not largura or not altura:
+        return None
+    recorte = recorte_lembrado(caminho)
+    da_largura, da_altura, de_x, de_y = map(int, recorte.split(":")) if recorte else (largura, altura, 0, 0)
+    vezes = (max if recorte else min)(720 / da_largura, 1280 / da_altura)
+    return [round((x / 100 * largura - de_x) * vezes + (720 - da_largura * vezes) / 2),
+            round((y / 100 * altura - de_y) * vezes + (1280 - da_altura * vezes) / 2)]
+
+
+def quadro_na_tela(caminho, segundos, timeout=60, do_hd=False):
+    """
+    O quadro do vídeo nesse segundo como ele fica na edição (720x1280, no fundo preto: tela_720p), em PNG
+    (bytes); None quando não sai. do_hd: com as cores lidas na tabela do HD, como o arquivo editado sai marcado, para o que
+    é desenhado por cima dele emendar no vídeo sem a cor pular (cena_da_frase).
+    """
+    tela = f"{tela_720p(caminho)},setsar=1" + (",scale=in_color_matrix=bt709:in_range=tv,format=rgb24" if do_hd else "")
     try:
         feito = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, segundos):.2f}", "-i", caminho,
-                                "-frames:v", "1", "-vf", f"{FILTRO_720P},setsar=1", "-f", "image2pipe",
+                                "-frames:v", "1", "-vf", tela, "-f", "image2pipe",
                                 "-vcodec", "png", "-"], capture_output=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -223,7 +305,8 @@ QUADROS_POR_SEGUNDO = 30
 NA_TABELA_DO_HD = "scale=out_color_matrix=bt709:out_range=tv"
 ETIQUETA_DAS_CORES = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
                       "-color_range", "tv"]
-_TELA = f"{FILTRO_720P},setsar=1,fps={QUADROS_POR_SEGUNDO}"
+_NO_RITMO = f",setsar=1,fps={QUADROS_POR_SEGUNDO}"
+_TELA = f"{FILTRO_720P}{_NO_RITMO}"
 # O vídeo da edição: em 720x1280, no fundo preto, no mesmo ritmo de quadros.
 TELA_DA_EDICAO = f"{_TELA},format=yuv420p"
 # Cada imagem em tela cheia (a capa, a foto) do mesmo jeito, passando pela cor de verdade (RGB; a
@@ -281,6 +364,21 @@ def _fora_dos_trechos(trechos):
     return "not(" + "+".join(f"between(t,{inicio:.3f},{fim:.3f})" for inicio, fim in trechos) + ")"
 
 
+# A música que "abre": até um instante, só os graves dela, como de trás de uma porta; dali em diante, inteira (a cena da
+# frase do começo, cena_da_frase.py).
+CORTE_DO_ABAFADO, VOLUME_DO_ABAFADO = 480, 1.25         # Hz e vezes
+ABRIR_EM = 0.14                                         # s
+
+
+def abafar_ate(desde, entrada, saida):
+    """Os filtros que levam o som da entrada ("[a]") à saída ("[b]"): abafado até o segundo desde e aberto depois."""
+    aberto, marca = f"min(1\\,max(0\\,(t-{desde:.3f})/{ABRIR_EM}))", saida.strip("[]")
+    return (f"{entrada}asplit=2[{marca}_a][{marca}_b];[{marca}_a]volume=eval=frame:volume='{aberto}'[{marca}_c];"
+            f"[{marca}_b]lowpass=f={CORTE_DO_ABAFADO},lowpass=f={CORTE_DO_ABAFADO},"
+            f"volume=eval=frame:volume='{VOLUME_DO_ABAFADO}*(1-{aberto})'[{marca}_d];"
+            f"[{marca}_c][{marca}_d]amix=inputs=2:normalize=0:duration=first{saida}")
+
+
 SURGIR_DA_MINIATURA = 0.25          # s, na que espera a frase do começo sair (espera_da_miniatura)
 
 
@@ -288,7 +386,7 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
                              centro_seta=None, pulso_da_seta=(0, 1), capa=None, musica=None, total=0.0,
                              outras=(), troca=0.0, capa_do_resto=None, moldura=None, espera_da_moldura=0.0,
                              passagem=0.0, sem_seta=(), sem_moldura=(), ganho=0.0, espera_da_seta=0.0,
-                             surgir_da_seta=0.0, espera_da_miniatura=0.0):
+                             surgir_da_seta=0.0, espera_da_miniatura=0.0, cena=None):
     """
     O ffmpeg da edição: a foto em tela cheia (fundo preto) por `segundos`, ou a `capa` no
     lugar dela, quando vier (uma imagem já montada, como a da bebida alcoólica com os
@@ -314,12 +412,20 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
     vídeo, depois da abertura): o tempo em que o criador pôs alguma coisa no lugar delas (P218 1).
     Com o `ganho` (dB), o som do vídeo sobe ou desce esse tanto, sem estourar (_ajuste_do_som, P222 1);
     a música, quando vem, já está no volume certo. Com a `espera_da_miniatura` (segundos do corpo do vídeo), ela só entra
-    ali, aparecendo em SURGIR_DA_MINIATURA: o alto fica livre para a frase do começo, de ponta a ponta.
+    ali, aparecendo em SURGIR_DA_MINIATURA: o alto fica livre para a frase do começo, de ponta a ponta. Com a `cena`
+    ({"video", "som", "segundos", "revela"}, a cena da frase do começo: cena_da_frase.fazer), ela vai entre a abertura e o
+    corpo, com o som dela, e a miniatura espera o fim dela; com a `musica`, a música vai abafada até ela se revelar.
     """
+    na_cena = float(cena["segundos"]) if cena else 0.0
+    if cena:
+        # A seta e a moldura contam o tempo desde a abertura, e o que é do corpo começa depois da cena.
+        sem_seta, sem_moldura = ([(a + na_cena, b + na_cena) for a, b in trechos] for trechos in (sem_seta, sem_moldura))
+        espera_da_miniatura = max(espera_da_miniatura, na_cena)
     # A foto vai no fundo preto do FILTRO_720P: o app usa o primeiro quadro como capa na grade
     # do perfil, e o número de visualizações, em letras brancas, só se lê no escuro.
     # Escolha do Rafael (29/10, P72): DECISOES.md, Shopee Vídeo.
-    filtro = f"[0:v]{TELA_DA_IMAGEM}[{'primeiro' if capa_do_resto else 'foto'}];[1:v]{TELA_DA_EDICAO}[corpo];"
+    filtro = f"[0:v]{TELA_DA_IMAGEM}[{'primeiro' if capa_do_resto else 'foto'}];"
+    filtro += f"[1:v]{tela_720p(video)}{_NO_RITMO},format=yuv420p[{'so_o_corpo' if cena else 'corpo'}];"
     # A miniatura entrega o corpo do vídeo em [comfoto]; com a moldura, em [semmoldura], e a
     # moldura entra por cima dele, lá no fim, saindo em [comfoto].
     fim = "semmoldura" if moldura else "comfoto"
@@ -336,8 +442,8 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
             anterior = "corpo"
             for n, indice in enumerate(indices):
                 ultima = n == len(indices) - 1
-                janela = (f"lt(t,{troca:.3f})" if n == 0 else f"gte(t,{n * troca:.3f})" if ultima
-                          else f"gte(t,{n * troca:.3f})*lt(t,{(n + 1) * troca:.3f})")
+                de, ate = na_cena + n * troca, na_cena + (n + 1) * troca
+                janela = f"lt(t,{ate:.3f})" if n == 0 else f"gte(t,{de:.3f})" if ultima else f"gte(t,{de:.3f})*lt(t,{ate:.3f})"
                 janela = f"{desde}*{janela}" if desde else janela
                 rotulo = fim if ultima else f"mini{n}_no_corpo"
                 filtro += (f"[{indice}:v]scale={miniatura}:{miniatura}:force_original_aspect_ratio=decrease,"
@@ -373,13 +479,20 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
         filtro += (f";[{4 if seta else 3}:a]aresample=44100,aformat=channel_layouts=stereo,"
                    f"atrim=start={comeco_da_parte_cheia(musica):g},asetpts=PTS-STARTPTS,aloop=loop=-1:size=2000000000,"
                    f"atrim=0:{total:.3f},asetpts=PTS-STARTPTS,afade=t=in:d={ENTRADA_DA_MUSICA},"
-                   f"afade=t=out:st={max(0.0, total - SAIDA_DA_MUSICA):.3f}:d={SAIDA_DA_MUSICA}[a]")
+                   f"afade=t=out:st={max(0.0, total - SAIDA_DA_MUSICA):.3f}:d={SAIDA_DA_MUSICA}{'[inteira]' if cena else '[a]'}")
+        if cena:
+            # A música vai abafada na capa e na cena, e abre no instante em que a imagem se revela.
+            filtro += ";" + abafar_ate(segundos + float(cena["revela"]), "[inteira]", "[abrindo]") + (
+                f";[abrindo][da_cena]amix=inputs=2:normalize=0:duration=first,alimiter=limit={PICO_DO_SOM}:level=disabled[a]"
+                if cena.get("som") else ";[abrindo]anull[a]")
         saida += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
     elif com_audio:
         silencio = 4 if seta else 3
-        entradas += ["-f", "lavfi", "-t", str(segundos), "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
+        calado = segundos if not cena or cena.get("som") else segundos + na_cena
+        entradas += ["-f", "lavfi", "-t", str(calado), "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
+        partes = [f"[{silencio}:a]"] + (["[da_cena]"] if cena and cena.get("som") else []) + ["[som]"]
         filtro += (f";[1:a]aresample=44100,aformat=channel_layouts=stereo{_ajuste_do_som(ganho)}[som];"
-                   f"[{silencio}:a][som]concat=n=2:v=0:a=1[a]")
+                   f"{''.join(partes)}concat=n={len(partes)}:v=0:a=1[a]")
         saida += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
     if miniatura:
         for outra in outras:
@@ -398,6 +511,16 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
         quando = f":enable='{'*'.join(condicoes)}'" if condicoes else ""
         filtro += (f";[{indice}:v]{POR_CIMA}[moldura];[semmoldura][moldura]overlay=0:0:shortest=1{quando}"
                    "[comfoto]")
+    if cena:
+        # As entradas dela vão por último, para os números das outras não mudarem.
+        indice = entradas.count("-i")
+        entradas += ["-i", cena["video"]]
+        filtro += f";[{indice}:v]{TELA_DA_EDICAO}[cena];[cena][so_o_corpo]concat=n=2:v=1:a=0[corpo]"
+        if cena.get("som") and (musica or com_audio):
+            entradas += ["-i", cena["som"]]
+            espera = round(segundos * 1000)
+            filtro += (f";[{indice + 1}:a]aresample=44100,aformat=channel_layouts=stereo"
+                       + (f",adelay={espera}|{espera}" if musica else "") + "[da_cena]")
     return (["ffmpeg", "-v", "error", "-y"] + entradas + ["-filter_complex", filtro] + saida
             + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", *ETIQUETA_DAS_CORES, "-movflags", "+faststart",
                destino])
@@ -406,7 +529,8 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
 def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro=(576, 128), seta=None,
                          centro_seta=None, espera=300, pulso_da_seta=(0, 1), capa=None, musica=None, outras=(),
                          moldura=None, espera_da_moldura=0.0, passagem=0.0, sem_seta=(),
-                         sem_moldura=(), ganho=0.0, espera_da_seta=0.0, surgir_da_seta=0.0, espera_da_miniatura=0.0):
+                         sem_moldura=(), ganho=0.0, espera_da_seta=0.0, surgir_da_seta=0.0, espera_da_miniatura=0.0,
+                         cena=None):
     """
     Grava em destino o vídeo com a foto (bytes) no começo e em miniatura por cima, e a seta
     (caminho de uma animação APNG com fundo transparente), se vier. Com a `capa` (bytes de
@@ -421,7 +545,8 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
     `espera_da_seta` segundos depois da abertura, aparecendo em `surgir_da_seta` (P239 1), e a miniatura,
     `espera_da_miniatura` segundos depois dela. A seta e a moldura somem nos trechos de `sem_seta` e de
     `sem_moldura` (P218 1). Com o `ganho` (dB), o som do vídeo
-    sobe ou desce esse tanto, sem estourar (P222 1). Devolve "" quando
+    sobe ou desce esse tanto, sem estourar (P222 1). A `cena` da frase do começo (cena_da_frase.fazer) vai entre a
+    abertura e o vídeo. Devolve "" quando
     deu certo, ou o motivo fixo de não ter dado (o destino não fica pela metade).
     """
     if not foto:
@@ -464,7 +589,7 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
                 caminhos_das_outras.append(caminho)
         temporario = os.path.join(pasta, "editado.mp4")
         corpo = duracao(video) if musica or caminhos_das_outras else 0.0
-        total = segundos + corpo if musica else 0.0
+        total = segundos + (float(cena["segundos"]) if cena else 0.0) + corpo if musica else 0.0
         # Cada foto da miniatura fica o mesmo tempo; sem a duração do vídeo, a miniatura não troca.
         troca = corpo / (1 + len(caminhos_das_outras)) if caminhos_das_outras else 0.0
         comando = comando_foto_e_miniatura(caminho_da_foto, video, temporario, segundos, miniatura, centro,
@@ -472,7 +597,7 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
                                            musica if total > segundos else None, total,
                                            caminhos_das_outras if troca else (), troca, caminho_do_resto,
                                            caminho_da_moldura, espera_da_moldura, passagem, sem_seta,
-                                           sem_moldura, ganho, espera_da_seta, surgir_da_seta, espera_da_miniatura)
+                                           sem_moldura, ganho, espera_da_seta, surgir_da_seta, espera_da_miniatura, cena)
         try:
             feito = subprocess.run(comando, capture_output=True, timeout=espera)
         except subprocess.TimeoutExpired:
@@ -1334,12 +1459,12 @@ def comando_cortes_e_ritmo(video, trechos, destino, com_audio, letreiros=()):
     if com_audio:
         filtro += f"[0:a]asplit={quantos}" + "".join(f"[a{i}]" for i in range(quantos)) + ";"
     zooms = [trecho[3] if len(trecho) > 3 else 1.0 for trecho in trechos]
-    juntar = ""
+    com_zoom, juntar = any(zoom > 1 for zoom in zooms), ""
     for i, trecho in enumerate(trechos):
         inicio, fim, velocidade = trecho[:3]
         tamanho = ""
-        if any(zoom > 1 for zoom in zooms):
-            tamanho = f",{FILTRO_720P},setsar=1" + (f",{recorte_do_zoom(zooms[i])}" if zooms[i] > 1 else "")
+        if com_zoom:
+            tamanho = f",{tela_720p(video)},setsar=1" + (f",{recorte_do_zoom(zooms[i])}" if zooms[i] > 1 else "")
         filtro += (f"[v{i}]trim=start={inicio:.3f}:end={fim:.3f},"
                    f"setpts=(PTS-STARTPTS)/{velocidade:g}{tamanho}[c{i}];")
         juntar += f"[c{i}]"
@@ -1350,7 +1475,8 @@ def comando_cortes_e_ritmo(video, trechos, destino, com_audio, letreiros=()):
                        f"afade=t=out:st={max(0.0, fica - EMENDA_DO_SOM):.3f}:d={EMENDA_DO_SOM}[b{i}];")
             juntar += f"[b{i}]"
     filtro += f"{juntar}concat=n={quantos}:v=1:a={1 if com_audio else 0}[corpo]" + ("[som]" if com_audio else "") + ";"
-    filtro += f"[corpo]fps={QUADROS_POR_SEGUNDO},{FILTRO_720P},setsar=1,format=yuv420p[t0]"
+    filtro += (f"[corpo]fps={QUADROS_POR_SEGUNDO},{FILTRO_720P if com_zoom else tela_720p(video)},setsar=1,"
+               "format=yuv420p[t0]")
     entradas = ["-i", video]
     for i, (imagem, inicio, fim, x, y) in enumerate(letreiros):
         entradas += ["-i", imagem]

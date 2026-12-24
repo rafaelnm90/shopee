@@ -1,0 +1,314 @@
+"""
+A cena da frase do começo dos vídeos que o servidor edita sozinho (cena_da_frase e desenho_da_cena): a frase em partes, a
+escolha da cena, os cinco desenhos, o som e o lugar dela entre a capa e o vídeo. Pedido do Rafael de 24/12/2026, P463 1.
+"""
+import io
+import os
+import shutil
+import subprocess
+
+import pytest
+
+import cena_da_frase
+import db
+import edicao_video
+import estilos_da_edicao
+import olhar_critico
+import videos
+
+SEM_FFMPEG = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+FRASE = "Achei na Shopee o vestido que rouba a cena"
+
+
+def _quadro(cor=(200, 150, 110)):
+    """Um 1º quadro claro, com um produto no meio."""
+    from PIL import Image, ImageDraw
+    imagem = Image.new("RGB", (720, 1280), cor)
+    desenho = ImageDraw.Draw(imagem)
+    for y in range(0, 1280, 80):
+        desenho.rectangle((0, y, 720, y + 36), fill=(236, 228, 214))
+    desenho.rectangle((210, 520, 510, 1000), fill=(120, 24, 48))
+    saida = io.BytesIO()
+    imagem.save(saida, "PNG")
+    return saida.getvalue()
+
+
+@pytest.fixture
+def banco():
+    with db.conexao() as conexao:
+        conexao.execute("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+
+
+def test_a_frase_vai_em_partes_com_a_mais_forte_no_fim():
+    partes = cena_da_frase.partes_da_frase
+    assert partes(FRASE) == {"cima": "Achei na Shopee", "linhas": ["o vestido que"], "forte": "rouba a cena"}
+    assert partes("Achei na Shopee a air fryer que deixa ver tudo")["forte"] == "deixa ver tudo"
+    assert partes("Chega de protetor que fica melado") == {"cima": "", "linhas": ["Chega de protetor que"], "forte": "fica melado"}
+    # A do "POV: você..." leva só o POV em cima; a comprida, o meio em duas linhas.
+    assert partes("POV: você não torce mais pano")["cima"] == "POV"
+    comprida = partes("Olha como esse vestido valoriza a silhueta!")
+    assert len(comprida["linhas"]) == 2 and comprida["forte"] == "a silhueta!"
+    assert partes("Cansou de chinelo duro que machuca?")["linhas"] == ["Cansou de chinelo", "duro que"]
+    # A linha de cima não acaba em "de", e o "sem" e o "não" vão com o que negam.
+    assert partes("Quem passa o dia de chinelo ama")["forte"] == "de chinelo ama"
+    assert partes("Fure e rompa sem sofrer na obra")["forte"] == "sem sofrer na obra"
+    assert partes("POV: você não torce mais pano")["forte"] == "não torce mais pano"
+    # A curta vai inteira em dourado, e nada se perde nem fica um artigo sozinho no meio.
+    assert partes("Achei na Shopee a serra mármore") == {"cima": "Achei na Shopee", "linhas": [], "forte": "a serra mármore"}
+    for frase in (FRASE, "Um detalhe simples muda a manhã", "Fure e rompa sem sofrer na obra", "Dá vontade de comer a caixa inteira",
+                  "Procurando a bermuda ideal para a praia?", "Quem mora de aluguel precisa disso", "Achei na Shopee",
+                  "Olha a variedade de estampas desse kit", "Lindo!"):
+        partida = partes(frase)
+        juntas = " ".join([partida["cima"]] + partida["linhas"] + [partida["forte"]]).split()
+        assert juntas == frase.split() and len(partida["forte"]) <= cena_da_frase.MAXIMO_DA_FORTE, partida
+        assert all(len(linha) > 3 for linha in partida["linhas"]), partida
+    assert partes("") is None and partes(None) is None
+
+
+def test_a_cena_e_a_da_ia_ou_a_das_palavras_e_nunca_a_do_video_anterior(banco):
+    assert cena_da_frase.escolher({"cena": "luz", "gancho": FRASE}, "Air fryer") == "luz"
+    # A mesma escolha no vídeo seguinte dá lugar à que combina com o produto; o vestido, à cortina.
+    assert cena_da_frase.escolher({"cena": "luz", "gancho": FRASE}, "Vestido longo") == "cortina"
+    assert cena_da_frase.escolher({"cena": "inventada", "gancho": FRASE}, "Vestido longo") != "cortina"
+    for nome, cena in (("Cortador de filme", "corte"), ("Mop giratório", "embacado"), ("Luminária de mesa", "luz"),
+                       ("Tênis feminino", "cortina"), ("Chaveiro", "")):
+        assert cena_da_frase.pelas_palavras(nome, "Olha isso") == cena, nome
+    ultimas = [cena_da_frase.escolher({"cena": "holofote"}, "Chaveiro") for _ in range(12)]
+    assert all(a != b for a, b in zip(ultimas, ultimas[1:])) and set(ultimas) <= set(cena_da_frase.CENAS)
+
+
+def test_por_que_o_video_vai_sem_a_cena():
+    porque = cena_da_frase.por_que_nao
+    textos = {"gancho": FRASE, "lugar": "alto"}
+    assert porque(textos, 20.0, 1.5) == ""
+    assert porque(dict(textos, gancho=""), 20.0, 1.5) == cena_da_frase.SEM_FRASE
+    assert porque(dict(textos, texto_no_video=True), 20.0, 1.5) == cena_da_frase.TEXTO_DO_CRIADOR
+    # A Shopee Vídeo aceita até 1 minuto, com a capa e a cena.
+    assert porque(textos, 58.0, 1.5) == cena_da_frase.LONGO_DEMAIS
+    # O vídeo que abre num fade ou numa cor só não tem o que revelar.
+    from PIL import Image
+    preto = io.BytesIO()
+    Image.new("RGB", (720, 1280), (4, 4, 4)).save(preto, "PNG")
+    assert not cena_da_frase.quadro_serve(preto.getvalue()) and not cena_da_frase.quadro_serve(b"nada")
+    assert cena_da_frase.quadro_serve(_quadro())
+
+
+def test_a_frase_comprida_fica_mais_tempo_e_a_cena_acaba_num_quadro_inteiro():
+    curta, longa = cena_da_frase.tempos(FRASE, "luz"), cena_da_frase.tempos("Achei na Shopee o cortador de filme que não embola", "luz")
+    assert curta[0] == pytest.approx(1.5, abs=0.06) and longa[0] > curta[0] and longa[0] <= cena_da_frase.FICA_NO_MAXIMO
+    for cena in cena_da_frase.CENAS:
+        revela, duracao = cena_da_frase.tempos(FRASE, cena)
+        assert abs(duracao * videos.QUADROS_POR_SEGUNDO - round(duracao * videos.QUADROS_POR_SEGUNDO)) < 0.05
+        assert duracao >= revela + cena_da_frase.REVELACAO[cena]
+
+
+def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    from PIL import Image
+
+    import desenho_da_cena
+    assert desenho_da_cena.CENAS == cena_da_frase.CENAS and desenho_da_cena.REVELACAO == cena_da_frase.REVELACAO
+    caminho = tmp_path / "quadro.png"
+    caminho.write_bytes(_quadro())
+    inteiro = numpy.asarray(Image.open(caminho).convert("RGB")).astype(int)
+    for nome in cena_da_frase.CENAS:
+        revela, duracao = cena_da_frase.tempos(FRASE, nome)
+        cena = desenho_da_cena.Cena({"quadro": str(caminho), "cena": nome, "cor": [120, 24, 48], "centro": None,
+                                     "frase": cena_da_frase.partes_da_frase(FRASE), "revela": revela, "duracao": duracao})
+        com_a_frase = cena.no_tempo(revela - 0.05).astype(int)
+        # A imagem fica escondida, e a parte forte da frase, dourada, no meio da tela.
+        assert com_a_frase[1100:1240, 40:680].mean() < 0.62 * inteiro[1100:1240, 40:680].mean(), nome
+        # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou.
+        alto = slice(190, 430) if nome == "holofote" else slice(430, 640)
+        r, g, b = (com_a_frase[alto, 60:660, k] for k in range(3))
+        dourado = (r > 215) & (g > 180) & (r - b > 45)
+        assert dourado.mean() > 0.02, nome
+        # No último quadro, a frase já saiu, e ele é o 1º quadro do vídeo: um emenda no outro.
+        ultimo = cena.no_tempo(duracao - 1 / videos.QUADROS_POR_SEGUNDO).astype(int)
+        assert numpy.abs(ultimo - inteiro).mean() < 6, (nome, numpy.abs(ultimo - inteiro).mean())
+
+
+def _desenho(tmp_path, nome, **mais):
+    pytest.importorskip("cv2")
+    import desenho_da_cena
+    caminho = tmp_path / "quadro.png"
+    caminho.write_bytes(_quadro())
+    revela, duracao = cena_da_frase.tempos(FRASE, nome)
+    plano = {"quadro": str(caminho), "cena": nome, "cor": None, "centro": None, "frase": cena_da_frase.partes_da_frase(FRASE),
+             "revela": revela, "duracao": duracao}
+    return desenho_da_cena.Cena(dict(plano, **mais)), revela
+
+
+def test_o_holofote_so_vai_com_o_produto_num_lugar_que_a_luz_alcanca(banco, tmp_path):
+    # Na amostra de 24/12/2026, sem saber onde o produto estava, a luz achou a mão da pessoa.
+    assert cena_da_frase.a_luz_alcanca([367, 614])
+    assert not any(cena_da_frase.a_luz_alcanca(onde) for onde in (None, [367, 420], [367, 1000], [20, 700]))
+    for _ in range(12):
+        assert cena_da_frase.escolher({"cena": "holofote", "gancho": FRASE}, "Chaveiro") != "holofote"
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    assert cena_da_frase.escolher({"cena": "holofote", "gancho": FRASE}, "Chaveiro", onde=[367, 614]) == "holofote"
+    # O que a IA diz do lugar dele, e a resposta torta, que não vale.
+    assert cena_da_frase.produto_no_comeco({"x": 51, "y": "48"}) == [51.0, 48.0]
+    for bruto in (None, [51, 48], {"x": 51}, {"x": 510, "y": 480}, {"x": "meio", "y": 3}):
+        assert cena_da_frase.produto_no_comeco(bruto) is None
+    assert '"produto_em"' in edicao_video.prompt_dos_textos("Chaveiro")
+    # A luz fica no produto, e o resto do quadro, no escuro.
+    cena, revela = _desenho(tmp_path, "holofote", centro=[360, 700])
+    quadro = cena.no_tempo(revela - 0.05).astype(int)
+    assert quadro[660:740, 320:400, 0].mean() > 90 and quadro[1100:1200, 560:700].mean() < 45
+
+
+def test_o_fio_da_cortina_se_apaga_atras_das_letras(tmp_path):
+    cena, revela = _desenho(tmp_path, "cortina")
+    meio = int((cena.frase.de + cena.frase.ate) / 2)
+    apagado = cena._atras_da_frase(1.2)
+    assert apagado[meio] > 0.85 and apagado[80] == apagado[1200] == 0
+    # Antes de a frase entrar e depois de ela sair, ele brilha inteiro.
+    assert cena._atras_da_frase(0.0)[meio] == 0 and cena._atras_da_frase(revela + 0.4)[meio] == 0
+    fio = cena.no_tempo(0.02)[40:120, 340:380].astype(int)
+    assert ((fio[..., 0] > 130) & (fio[..., 0] - fio[..., 2] > 40)).mean() > 0.03
+
+
+def _comando(**mais):
+    base = dict(foto="f.jpg", video="v.mp4", destino="d.mp4", segundos=1.5, miniatura=180, centro=(576, 128), com_audio=True,
+                seta="s.apng", centro_seta=(100, 900))
+    comando = videos.comando_foto_e_miniatura(**dict(base, **mais))
+    return comando, comando[comando.index("-filter_complex") + 1]
+
+
+CENA = {"video": "cena.mp4", "som": "cena.wav", "segundos": 2.0, "revela": 1.5}
+
+
+def test_a_cena_vai_entre_a_capa_e_o_video_e_o_que_e_do_video_espera_por_ela():
+    comando, filtro = _comando(cena=CENA, sem_seta=[(3.0, 4.0)], outras=("g.jpg",), troca=5.0)
+    assert "[cena][so_o_corpo]concat=n=2:v=1:a=0[corpo]" in filtro
+    entradas = [comando[i + 1] for i, x in enumerate(comando) if x == "-i"]
+    assert entradas[-2:] == ["cena.mp4", "cena.wav"] and f"[{len(entradas) - 2}:v]" in filtro and f"[{len(entradas) - 1}:a]" in filtro
+    # A capa em silêncio, o som da cena e o do vídeo, um depois do outro.
+    assert "[4:a][da_cena][som]concat=n=3:v=0:a=1[a]" in filtro
+    # A miniatura e as trocas dela, e o que o criador pôs por cima, contam do começo do vídeo.
+    assert "gte(t,2.000)*lt(t,7.000)" in filtro and "gte(t,7.000)" in filtro and "between(t,5.000,6.000)" in filtro
+    # Sem a cena, nada disso.
+    _sem, filtro = _comando(sem_seta=[(3.0, 4.0)])
+    assert "so_o_corpo" not in filtro and "da_cena" not in filtro and "between(t,3.000,4.000)" in filtro
+
+
+def test_a_musica_do_video_mudo_vai_abafada_ate_a_imagem_se_revelar():
+    _c, filtro = _comando(cena=CENA, com_audio=False, musica="musica_calma.m4a", total=20.0)
+    assert "lowpass=f=480" in filtro and "(t-3.000)" in filtro and "adelay=1500|1500[da_cena]" in filtro
+    assert "[abrindo][da_cena]amix" in filtro
+    # A cena que ficou sem o som dela não cala a música.
+    _c, filtro = _comando(cena=dict(CENA, som=None), com_audio=False, musica="musica_calma.m4a", total=20.0)
+    assert "[abrindo]anull[a]" in filtro
+    comando, filtro = _comando(cena=dict(CENA, som=None))
+    assert "[4:a][som]concat=n=2:v=0:a=1[a]" in filtro and comando[comando.index("lavfi") + 2] == "3.5"
+
+
+def _video(destino, segundos=3, som=True):
+    entradas = ["-f", "lavfi", "-i", f"testsrc2=size=720x1280:rate=30:duration={segundos}"]
+    if som:
+        entradas += ["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=44100:duration={segundos}"]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *entradas, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    str(destino)], check=True)
+    return str(destino)
+
+
+@SEM_FFMPEG
+def test_o_video_sai_com_a_cena_no_tempo_certo_e_com_o_som_dela(tmp_path):
+    pytest.importorskip("cv2")
+    video = _video(tmp_path / "v.mp4")
+    base = {"arquivo": video, "de": 0.0, "ganho_db": 0.0}
+    cena = cena_da_frase.fazer(videos.quadro_na_tela(video, 0, do_hd=True), FRASE, "luz", str(tmp_path), base=base)
+    assert isinstance(cena, dict), cena
+    assert videos.duracao(cena["video"]) == pytest.approx(cena["segundos"], abs=0.05) and os.path.getsize(cena["som"]) > 1000
+    destino = str(tmp_path / "d.mp4")
+    assert videos.com_foto_e_miniatura(video, _quadro(), destino, 1.5, cena=cena) == ""
+    assert videos.duracao(destino) == pytest.approx(1.5 + cena["segundos"] + 3, abs=0.15) and not videos.mudo(destino)
+    # O escuro da cena é de propósito: a conferência do vídeo pronto não o toma por defeito.
+    assert olhar_critico.PRETO not in olhar_critico.defeitos(destino, video, 1.5 + cena["segundos"])
+
+
+def _de_mentira(monkeypatch, cena):
+    """O editar_para_postar sem o ffmpeg nem a IA: devolve o que o Editor 2 recebeu."""
+    recebidos = []
+    monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, timeout=30: 12.0)
+    monkeypatch.setattr(edicao_video.videos, "mudo", lambda video: False)
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *a, **k: {
+        "nome": "Vestido", "vantagem": "Com fenda", "gancho": FRASE, "chamada": "Garanta o seu", "lugar": "alto", "falas": [],
+        edicao_video.CHAVE_DAS_MANCHETES: edicao_video.MANCHETES_NO_VIDRO})
+    monkeypatch.setattr(edicao_video, "conferir_o_alto", lambda *a, **k: (0, 0, None))
+    monkeypatch.setattr(edicao_video, "musicas_de_fundo", lambda *a, **k: [None])
+    monkeypatch.setattr(edicao_video, "_a_cena_da_frase", lambda *a, **k: cena)
+
+    def editar_2(video, foto, destino, nome="", vantagem="", chamada="", *resto, **opcoes):
+        recebidos.append((nome, vantagem, chamada, opcoes.get("cena")))
+        return "", {"textos": [texto for texto in (nome, vantagem, chamada) if texto], "legendas": 0}
+
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    return recebidos
+
+
+def test_com_a_cena_a_frase_nao_se_repete_por_cima_do_video_e_o_editar_a_refaz(monkeypatch, tmp_path, banco):
+    cena = dict(CENA, cena="cortina", frase=FRASE)
+    recebidos, anotado = _de_mentira(monkeypatch, cena), {}
+    destino = tmp_path / "r.mp4"
+    destino.write_bytes(b"video")
+    motivo, _como, _detalhe = edicao_video.editar_para_postar("v.mp4", b"foto", str(destino), "Vestido", anotar=anotado)
+    assert not motivo and recebidos == [(None, "Com fenda", "Garanta o seu", cena)]
+    assert anotado["refazer"]["cena"] == "cortina" and edicao_video.segundos_a_mais(str(destino)) == 3.5
+    # O Editar ✏️ do rascunho refaz a mesma cena; o corpo editado pelo Claude já traz a dele.
+    assert edicao_video.refazer_para_postar("v.mp4", b"foto", str(destino), anotado["refazer"])[0] == ""
+    assert recebidos[-1][0] is None and recebidos[-1][3] == cena
+    edicao_video.refazer_para_postar("corpo.mp4", b"foto", str(destino), dict(anotado["refazer"], da_skill=True))
+    assert recebidos[-1][3] is None
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(destino), "Vestido", corpo_da_skill="corpo.mp4")
+    assert recebidos[-1][3] is None
+    assert [p for p in os.listdir(tmp_path) if p.startswith("tmp")] == []
+
+
+def test_sem_a_cena_a_frase_volta_para_cima_do_video(monkeypatch, tmp_path, banco):
+    recebidos, anotado = _de_mentira(monkeypatch, None), {}
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Vestido", anotar=anotado)
+    assert recebidos == [(FRASE, "Com fenda", "Garanta o seu", None)] and "cena" not in anotado["refazer"]
+
+
+def test_os_textos_do_estilo_seguem_da_frase_que_ja_abriu_sozinha(monkeypatch):
+    pedidos = []
+
+    def perguntar(video, pedido):
+        pedidos.append(pedido)
+        return {"textos": [{"inicio": 0.2, "texto": "Olha esse laço", "forte": "laço"}]}
+    monkeypatch.setattr(estilos_da_edicao, "_perguntar", perguntar)
+    monkeypatch.setattr(edicao_video, "revisar_lugares", lambda lugares: None)
+    for estilo in (estilos_da_edicao.ZOEIRA, estilos_da_edicao.DINAMICO):
+        marcas = estilos_da_edicao.marcas_da_ia("v.mp4", estilo, "Sandália", [], 12.0,
+                                                {"gancho": "Sua casa vai entender", "frase_na_cena": True})
+        assert "Antes do vídeo, esta frase abre sozinha na tela: \"Sua casa vai entender\"" in pedidos[-1]
+        assert marcas["textos"][0]["texto"] == "Olha esse laço"
+    # Sem a cena, o Dinâmico abre com a frase, como antes.
+    marcas = estilos_da_edicao.marcas_da_ia("v.mp4", estilos_da_edicao.DINAMICO, "Sandália", [], 12.0, {"gancho": "Sua casa vai entender"})
+    assert "O 1º texto é esta frase" in pedidos[-1] and marcas["textos"][0]["texto"] == "Sua casa vai entender"
+
+
+def test_a_musica_da_cena_emenda_na_do_video(monkeypatch):
+    som_do_plano = {"som": {"musica": {"arquivo": "musica_calma.m4a", "de": 6.154, "ganho_db": -2.0}}}
+    base = edicao_video._musica_da_cena("v.mp4", "corpo.mp4", {}, "", som_do_plano, 2.0)
+    assert base["de"] == pytest.approx(4.154) and base["ate_db"] == -2.0 and not base.get("some")
+    monkeypatch.setattr(videos, "mudo", lambda video: False)
+    monkeypatch.setattr(videos, "volume_do_som", lambda video: -22.0)
+    # Com a música do criador e ninguém falando no começo, a dele, do começo; com a voz logo ali, uma nossa, que some.
+    dele = edicao_video._musica_da_cena("v.mp4", "v.mp4", {"tem_musica": True, "legendas": [(5.0, 6.0, "oi")]}, "", None, 2.0)
+    assert dele["arquivo"] == "v.mp4" and dele["ganho_db"] == 6.0
+    monkeypatch.setattr(edicao_video, "musicas_de_fundo", lambda *a, **k: [("calma", "musica_calma.m4a")])
+    nossa = edicao_video._musica_da_cena("v.mp4", "v.mp4", {"tem_musica": True, "legendas": [(0.3, 2.0, "oi")]}, "", None, 2.0)
+    assert nossa["arquivo"] == "musica_calma.m4a" and nossa["some"]
+    monkeypatch.setattr(videos, "mudo", lambda video: True)
+    assert edicao_video._musica_da_cena("v.mp4", "v.mp4", {}, "", None, 2.0) is None
+
+
+def test_a_ia_escolhe_a_cena_com_os_textos():
+    pedido = edicao_video.prompt_dos_textos("Vestido")
+    assert "\"cena\": como a imagem se revela" in pedido and "\"cena\": \"...\"" in pedido
+    for cena in cena_da_frase.CENAS:
+        assert f"\"{cena}\"" in pedido, cena

@@ -78,7 +78,8 @@ def _em_pe(tamanho):
 def defeitos(video, original="", abertura=0.0):
     """
     Os rótulos dos defeitos do vídeo pronto (video); [] sem nenhum. original: o vídeo como veio, para o que já é dele não
-    contar; abertura: os segundos da capa, que o pronto tem a mais. Sem conseguir medir, [] (o vídeo segue como antes).
+    contar; abertura: os segundos da capa e da cena da frase (cena_da_frase), que o pronto tem a mais e em que o escuro é
+    de propósito. Sem conseguir medir, [] (o vídeo segue como antes).
     """
     pronto = medir(video)
     if not pronto:
@@ -87,7 +88,7 @@ def defeitos(video, original="", abertura=0.0):
     achados = []
     if tuple(pronto["tamanho"]) != TELA:
         achados.append(TAMANHO)
-    no_meio = [trecho for trecho in pronto["preto"] if trecho[0] < pronto["duracao"] - FIM_ESCURO]
+    no_meio = [trecho for trecho in pronto["preto"] if trecho[0] < pronto["duracao"] - FIM_ESCURO and trecho[1] > abertura + 0.1]
     if len(no_meio) > len((antes or {}).get("preto") or ()):
         achados.append(PRETO)
     # Fora do quadro em pé, a faixa do pé é a barra da edição, parada sempre.

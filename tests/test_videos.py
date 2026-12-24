@@ -897,3 +897,42 @@ def test_acha_a_imagem_sem_as_bordas_pretas_do_video(tmp_path):
     assert (largura, altura) == (180, 320) and x <= 2 and ate_x >= 178
     assert abs(y - 70) <= 4 and abs(ate_y - 250) <= 4
     assert videos.imagem_sem_as_bordas(str(tmp_path / "nada.mp4")) is None
+
+
+def test_a_borda_preta_fina_do_video_sai_na_edicao_normal(tmp_path):
+    # Na amostra do chinelo (24/12/2026), o vídeo da fonte trazia uns 4 px pretos do lado, e eles iam ao vídeo pronto.
+    if not shutil.which("ffmpeg"):
+        pytest.skip("sem ffmpeg")
+    import io
+
+    from PIL import Image
+    caminho, pronto = str(tmp_path / "borda.mp4"), str(tmp_path / "pronto.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=352x640:r=30:d=2", "-vf",
+                    "pad=360:640:4:0:color=black", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", caminho], check=True)
+    assert videos.tela_720p(caminho) == videos.FILTRO_720P and videos.recorte_lembrado(caminho) is None
+    recorte = videos.recorte_da_tela(caminho)
+    assert recorte and videos.tela_720p(caminho) == f"crop={recorte},{videos.ENCHE_A_TELA_720P}"
+    foto = io.BytesIO()
+    Image.new("RGB", (400, 400), (200, 90, 90)).save(foto, "JPEG")
+    assert videos.com_foto_e_miniatura(caminho, foto.getvalue(), pronto, segundos=1) == ""
+    # Com os textos na tela, o Normal passa antes pela remontagem.
+    com_textos = str(tmp_path / "com_textos.mp4")
+    assert videos.com_cortes_e_ritmo(caminho, [(0.0, 2.0, 1.0)], com_textos) == ""
+    for arquivo, segundo in ((caminho, 1.0), (pronto, 2.0), (com_textos, 1.0)):
+        quadro = Image.open(io.BytesIO(videos.quadro_na_tela(arquivo, segundo))).convert("L")
+        assert quadro.size == (720, 1280) and min(quadro.getpixel((x, 900)) for x in (0, 2, 717, 719)) > 90, arquivo
+    # A mesma imagem com outro som leva o mesmo recorte, sem medir de novo.
+    copia = str(tmp_path / "copia.mp4")
+    shutil.copy(caminho, copia)
+    videos.mesmo_recorte(caminho, copia)
+    assert videos.recorte_lembrado(copia) == recorte
+
+
+def test_o_ponto_do_video_na_tela(monkeypatch):
+    # O vídeo em pé enche a tela; o quadrado fica no meio dela, com as faixas pretas em cima e embaixo.
+    monkeypatch.setattr(videos, "medidas_na_tela", lambda caminho: (360, 640))
+    assert videos.na_tela("v.mp4", 50, 48) == [360, 614]
+    monkeypatch.setattr(videos, "medidas_na_tela", lambda caminho: (500, 500))
+    assert videos.na_tela("v.mp4", 0, 0) == [0, 280] and videos.na_tela("v.mp4", 100, 100) == [720, 1000]
+    monkeypatch.setattr(videos, "medidas_na_tela", lambda caminho: (0, 0))
+    assert videos.na_tela("v.mp4", 50, 50) is None

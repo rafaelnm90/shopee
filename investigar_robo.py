@@ -30,7 +30,6 @@ from datetime import timedelta
 import api_shopee
 import assistente_shopee_video as assistente
 import db
-import estilos_da_edicao
 import pack_de_videos
 import videos
 
@@ -233,7 +232,7 @@ def forma_da_tela(caminho):
     largura, altura, x, y, ate_x, ate_y = medidas
 
     def cheia(l, a):
-        return a > 0 and abs(l / a * 16 / 9 - 1) <= estilos_da_edicao.PERTO_DA_TELA
+        return a > 0 and abs(l / a * 16 / 9 - 1) <= videos.PERTO_DA_TELA
     if cheia(ate_x - x, ate_y - y):
         return "enche a tela"
     if cheia(largura, altura):

@@ -492,6 +492,10 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     cobria o começo do corte, e a cena subiu 17% para o corte ficar inteiro acima dela, com a legenda na mesa vazia. A cena
     curta para a fala ganha câmera lenta com o movimento calculado (`tempos`, no molde), sem o fantasma da mistura de quadros.
     O molde é o `elegante.py`, com os planos da air fryer, do vestido e do cortador.
+    Das amostras das aberturas do robô (24/12, 3h), que valem também aqui: a luz do holofote precisa do lugar do produto, com
+    a frase longe dele (sem isso, ela iluminou a mão); o fio ou a costura que passa por trás das letras se apaga ali; o
+    tecido só parece tecido com dobras largas e desiguais (as finas e iguais, em marrom, viram ripa de madeira); e o texto da
+    tela nunca descreve o que a pessoa já está vendo ("Azul vivo muito lindo"): diz o que aquilo muda para ela.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

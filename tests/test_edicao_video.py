@@ -6017,7 +6017,7 @@ def test_no_estilo_com_a_fala_ja_chamando_a_caixa_vermelha_fica_de_fora(monkeypa
     monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *_, **__: {
         "gancho": "Você precisa ver isso", "chamada": "Toque no produto", "lugar": "alto", "falas": [],
         "legendas": [(0.5, 2.0, fala[0])]})
-    monkeypatch.setattr(edicao_video, "_corpo_do_estilo", lambda *a: ("estilo.mp4", "Zoeira"))
+    monkeypatch.setattr(edicao_video, "_corpo_do_estilo", lambda *a: ("estilo.mp4", "Zoeira", None))
     pedidos = []
 
     def editar_2(video, foto, destino, nome="", vantagem="", chamada="", *resto, **opcoes):
@@ -6091,3 +6091,13 @@ def test_o_corpo_editado_pelo_claude_leva_so_a_capa_a_seta_a_miniatura_e_a_chama
     edicao_video.editar_para_postar("bruto.mp4", b"foto", str(tmp_path / "r3.mp4"), "Climatizador",
                                     rotulo_de_ia=True)
     assert pedidos[0][:4] == ("bruto.mp4", "Você precisa ver isso", None, "Toque no produto")
+
+
+def test_nenhuma_palavrinha_fica_sozinha_na_linha():
+    # As amostras de 24/12/2026: "GARANTA JÁ O / SEU" na chamada e "COM APARÊNCIA / DE" na legenda da fala.
+    assert edicao_video._palavrinha_sozinha(["GARANTA JÁ O", "SEU"]) and not edicao_video._palavrinha_sozinha(["GARANTA JÁ", "O SEU"])
+    assert not edicao_video._palavrinha_sozinha(["GARANTA"]) and not edicao_video._palavrinha_sozinha(["TOQUE NO", "PRODUTO"][1:])
+    assert edicao_video._linhas_da_manchete("GARANTA JÁ O SEU".split(), len, 12, 2)[-1] != "SEU"
+    tamanho, linhas = edicao_video.letra_e_linhas_da_legenda("com aparência de")
+    assert linhas[-1] != "DE" and " ".join(linhas) == "COM APARÊNCIA DE"
+    assert edicao_video._linhas_da_legenda("COM APARÊNCIA DE", lambda linha: len(linha) <= 13)[0] == ["COM", "APARÊNCIA DE"]

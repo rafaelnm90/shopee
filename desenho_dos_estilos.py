@@ -341,7 +341,7 @@ class Desenho:
 # --- O vídeo ---
 
 def _filtro(plano):
-    # A imagem sem a borda preta fina enche a tela (estilos_da_edicao.recorte_da_tela).
+    # A imagem sem a borda preta fina enche a tela (videos.recorte_da_tela).
     tela = f"crop={plano['recorte']},{videos.ENCHE_A_TELA_720P}" if plano.get("recorte") else videos.FILTRO_720P
     return f"fps={QUADROS},{tela},setsar=1" + (f",{LUZ_DE_CINEMA}" if plano.get("cenas") else "")
 

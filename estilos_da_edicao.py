@@ -123,6 +123,7 @@ ADIANTA = 0.05                      # a palavra aparece um tiquinho antes de ser
 # custo). O texto nunca fica além do começo do seguinte: um de cada vez na tela. Pedido do Rafael (23/12/2026, 22h11):
 # DECISOES.md, Shopee Vídeo.
 MINIMO_DO_BLOCO, RAPIDO_DEMAIS = 0.45, 2.5
+O_CURTO_FICA = 4.5                  # s: o texto curto do vídeo sem fala sai, mesmo sem outro depois dele
 
 # O ritmo de cada estilo.
 CAMERA_ATE = 1.05
@@ -232,14 +233,19 @@ _REGRAS_DA_ZOEIRA = (
     "historinha: o perrengue do dia a dia, o produto chegando e o arremate engraçado. ")
 # A historinha de quem comprou, e não o comercial: pedidos como num comercial, os textos do chinelo de 23/12 saíram
 # "Estilo que marca", "Detalhes de qualidade" e "Feito para durar", que servem para qualquer produto (curso 25, aula 318).
-# O 1º é a frase do começo que o robô já escolheu (edicao_video.opcoes_da_frase_do_comeco), quando cabe. Decisão do
-# Claude pela P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
+# O 1º é a frase do começo que o robô já escolheu (edicao_video.opcoes_da_frase_do_comeco), quando cabe. Nem o inventário
+# do que se vê: no chinelo de 24/12, com uma cor em cada corte, saíram "Azul vivo muito lindo" e "Mostra a sola inteira".
+# O verbo que a IA aponta em cada texto é conferido (_com_verbo). Decisão do Claude pela P449 1 (23 e 24/12/2026):
+# DECISOES.md, Shopee Vídeo.
 _REGRAS_DO_DINAMICO = (
     "O tom é o de uma amiga que comprou e está mostrando, com energia, numa historinha curta. O 1º texto é o que faz a "
     "pessoa parar de rolar o feed: o incômodo que ela conhece ou a surpresa. Os do meio dizem, com verbo, o que ela ganha "
     "com o que a imagem mostra naquele momento (ex.: \"Dobra inteiro e volta\", \"Cabe na gaveta cheia\"). O último é o "
     "arremate. Cada texto só serve para este produto: nada de elogio que cabe em qualquer um (\"Estilo que marca\", "
-    "\"Detalhes de qualidade\", \"Feito para durar\"). ")
+    "\"Detalhes de qualidade\", \"Feito para durar\"), nem de descrever a imagem, que a pessoa já está vendo (\"Azul vivo "
+    "muito lindo\", \"Mostra a sola inteira\"). Com várias cores ou modelos no vídeo, diga com o que cada um combina ou "
+    "quem vai gostar dele. Todo texto tem um verbo e se lê como se fala, com os artigos (\"A tampa não vaza\", e não "
+    "\"Tampa não vaza\"). ")
 _NUNCA = (
     "Nunca: preço, desconto, promoção, prazo, garantia, número que o vídeo não mostra, nome de marca, de linha ou de "
     "coleção (nem o que está escrito na embalagem ou no vídeo), promessa de saúde, palavrão, e piada com o corpo, a "
@@ -277,17 +283,20 @@ _PEDIDO_DO_LUGAR = (
     "segundos, \"topo\": 0 a 100, \"base\": 0 a 100}]; sem rosto, [].\n")
 
 
-def _pedido_sem_fala(estilo, nome, duracao, quantos, frase=""):
+def _pedido_sem_fala(estilo, nome, duracao, quantos, frase="", na_cena=False):
     return (
         f"Você edita vídeos curtos de produto para o Brasil. Veja o vídeo ({duracao:.0f} s), do produto \"{nome}\". "
         f"Ninguém fala do produto nele, e ele vai no estilo {NOMES[estilo]}, com textos curtos na tela. "
         + (_REGRAS_DA_ZOEIRA if estilo == ZOEIRA else _REGRAS_DO_DINAMICO)
-        + (f"O 1º texto é esta frase, e os outros seguem dela: \"{frase}\". " if frase else "") + _NUNCA
+        + (f"Antes do vídeo, esta frase abre sozinha na tela: \"{frase}\". Os textos seguem dela, sem repeti-la. "
+           if frase and na_cena else
+           f"O 1º texto é esta frase, e os outros seguem dela: \"{frase}\". " if frase else "") + _NUNCA
         + "Só vale o que o vídeo mostra.\n\nResponda só com um JSON com estas chaves:\n"
         "- \"musica\": true se já há música tocando no vídeo; senão, false;\n"
         f"- \"textos\": {quantos} textos, um depois do outro, do começo ao fim do vídeo, cada um com 2 a 6 palavras "
         f"(até {LIMITE_DO_TEXTO_CURTO} letras), em português certo, sem emoji: [{{\"inicio\": segundos, \"texto\": "
-        "\"...\", \"forte\": a palavra do texto que fica maior, \"emoji\": um dos nomes abaixo, quando combina, ou \"\"}}]; "
+        "\"...\", " + ("\"verbo\": a palavra do texto que é o verbo, " if estilo == DINAMICO else "")
+        + "\"forte\": a palavra do texto que fica maior, \"emoji\": um dos nomes abaixo, quando combina, ou \"\"}]; "
         "o último é o arremate, sem mandar comprar;\n"
         "- os nomes dos emojis: " + ", ".join(emojis_do_produto(nome)) + ";\n"
         "- \"suspense\": o segundo em que o detalhe mais curioso do produto aparece de perto, ou null;\n"
@@ -333,7 +342,8 @@ def _rostos(bruto, duracao):
 
 
 PRECO_OU_PROMESSA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\boferta|\bfrete|\bgr[áa]tis\b|\bgarant|\bcura\b"
-                               r"|\bemagre|\bbarat|\bdurar\b|\bdura (?:mais|muito)|\bpara sempre\b|\bpra sempre\b",
+                               r"|\bemagre|\bbarat|\bdurar\b|\bdura (?:mais|muito)|\bpara sempre\b|\bpra sempre\b"
+                               r"|\balivi|\b(?:sem|tira a|acaba com a|chega de) dor\b",
                                re.IGNORECASE)
 
 
@@ -356,12 +366,30 @@ def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS):
             continue
         achados.append({"inicio": round(inicio, 2), "texto": texto, "forte": str(item.get("forte") or ""),
                         "emoji": item.get("emoji") if item.get("emoji") in emojis else ""})
-    achados.sort(key=lambda t: t["inicio"])
+        if "verbo" in item:
+            achados[-1]["verbo"] = str(item["verbo"] or "")
+    achados = _com_verbo(sorted(achados, key=lambda t: t["inicio"]))
     certos = []
     for texto in achados:
         if not certos or texto["inicio"] - certos[-1]["inicio"] >= 1.1:
             certos.append(texto)
     return certos
+
+
+MINIMO_DE_TEXTOS = 4                    # menos que isso, o vídeo fica vazio: os sem verbo ficam
+SO_DESCREVEM = {"mostra", "mostram", "aparece", "aparecem", "exibe"}
+
+
+def _com_verbo(textos):
+    """
+    Os textos sem os que só descrevem a imagem: os em que a palavra que a IA apontou como verbo não está no texto ou é uma
+    das SO_DESCREVEM ("Mostra sola resistente"). Se sobram menos de MINIMO_DE_TEXTOS, ou se a IA não apontou nenhum, vão todos.
+    """
+    import edicao_video
+    certos = [texto for texto in textos if "verbo" not in texto or
+              (set(edicao_video._sem_acento(texto["verbo"])) - SO_DESCREVEM) & set(edicao_video._sem_acento(texto["texto"]))]
+    return [{chave: valor for chave, valor in texto.items() if chave != "verbo"}
+            for texto in (certos if len(certos) >= min(MINIMO_DE_TEXTOS, len(textos)) else textos)]
 
 
 def _frase_do_comeco(estilo, textos):
@@ -409,9 +437,11 @@ def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
                             if isinstance(e, dict) and e.get("emoji") in permitidos and _indice(e.get("palavra"), total)]
         marcas["arremate"] = int(dados["arremate"]) if _indice(dados.get("arremate"), total) else None
     if not palavras or marcas.get("fala") == "conversa":
-        frase = _frase_do_comeco(estilo, textos)
-        dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao), frase))
-        marcas["textos"] = _revisados(_com_a_frase(frase, _textos_curtos(
+        # Com a frase na cena de antes do vídeo (cena_da_frase), os textos seguem dela, nos dois estilos.
+        na_cena = bool((textos or {}).get("frase_na_cena"))
+        frase = (textos or {}).get("gancho") or "" if na_cena else _frase_do_comeco(estilo, textos)
+        dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao), frase, na_cena))
+        marcas["textos"] = _revisados(_com_a_frase("" if na_cena else frase, _textos_curtos(
             dados.get("textos"), duracao, (textos or {}).get("marcas") or (), permitidos)))
         marcas["suspense"] = _numero(dados.get("suspense"), 1.5, max(1.5, duracao - 3.0))
     if isinstance(dados.get("musica"), bool):
@@ -699,7 +729,7 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
         seguinte = blocos[k + 1][0]["t"] - ADIANTA if k + 1 < len(blocos) else duracao
         # O último bloco (e o de antes de uma pausa) fica mais um pouco, para dar tempo de ler.
         fim = min(seguinte, max(bloco[-1]["fim"] + FICA_DEPOIS_DA_FALA, inicio + 0.9)) if bloco[0].get("numero") is not None \
-            else seguinte
+            else min(seguinte, inicio + O_CURTO_FICA)
         if fim - inicio < MINIMO_DO_BLOCO:
             fim = min(seguinte, duracao, inicio + MINIMO_DO_BLOCO)
         linhas = _linhas_do_meme(bloco, letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, letra)
@@ -796,33 +826,6 @@ def cortes_do_video(video, duracao, limiar=0.30):
         if 0.3 < t < duracao - 0.3 and (not cortes or t - cortes[-1] > 0.25):
             cortes.append(round(t, 2))
     return cortes
-
-
-# A borda preta fina de cada lado que já vem em alguns vídeos (uns 5 px, comum nos feitos por IA) aparecia e sumia com o
-# zoom dos estilos (a amostra da garrafa, 22/12/2026): ela sai, e a imagem enche a tela. A larga é do enquadramento do
-# próprio vídeo e fica.
-BORDA_FINA = 0.04                   # da largura ou da altura, de cada lado
-PERTO_DA_TELA = 0.06                # quanto a imagem pode fugir do 9:16 para encher a tela sem perder nada que se note
-
-
-def recorte_da_tela(video):
-    """
-    "largura:altura:x:y" da imagem do vídeo sem a borda preta fina, para ela encher a tela do estilo; "" quando ele vai
-    como veio: com faixa preta larga, longe do 9:16 ou sem a medida.
-    """
-    medidas = videos.imagem_sem_as_bordas(video)
-    if not medidas:
-        return ""
-    largura, altura, x, y, ate_x, ate_y = medidas
-    bordas = (x / largura, (largura - ate_x) / largura, y / altura, (altura - ate_y) / altura)
-    if not all(0 <= borda <= BORDA_FINA for borda in bordas):
-        return ""
-    # Do lado que tem a borda, mais 2 px: a compressão deixa a beira dela cinza.
-    x, y = x + 2 * bool(x), y + 2 * bool(y)
-    ate_x, ate_y = ate_x - 2 * (ate_x < largura), ate_y - 2 * (ate_y < altura)
-    if abs((ate_x - x) / (ate_y - y) * 16 / 9 - 1) > PERTO_DA_TELA:
-        return ""
-    return f"{ate_x - x}:{ate_y - y}:{x}:{y}"
 
 
 def cenas_do_dinamico(blocos, cortes, marcas, duracao, sorte=random):
@@ -1011,8 +1014,9 @@ def musica_por_baixo(video, palavras, musica, destino):
 # --- O plano ---
 
 def _textos_de_reserva(textos, duracao):
-    """Sem os textos curtos da IA: a frase do começo e a vantagem que o robô já tem do vídeo."""
-    frases = [t for t in (textos.get("gancho") or textos.get("nome"), textos.get("vantagem")) if t]
+    """Sem os textos curtos da IA: a frase do começo (se ela não abriu sozinha na cena) e a vantagem que o robô já tem."""
+    comeco = textos.get("nome") if textos.get("frase_na_cena") else textos.get("gancho") or textos.get("nome")
+    frases = [t for t in (comeco, textos.get("vantagem")) if t]
     parte = duracao / 3                 # o fim é da chamada do robô
     return [{"inicio": round(k * parte + 0.1, 2), "texto": frase, "forte": max(frase.split(), key=len), "emoji": ""}
             for k, frase in enumerate(frases)]
@@ -1049,7 +1053,7 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
                    for a, b, pe, bloco in lugares]
     emojis = emojis_no_lugar(lugares, marcas, duracao)
     arremate = _hora_do_arremate(marcas, palavras, blocos)
-    plano = {"video": os.path.abspath(video), "recorte": recorte_da_tela(video), "duracao": round(duracao, 3),
+    plano = {"video": os.path.abspath(video), "recorte": videos.recorte_da_tela(video), "duracao": round(duracao, 3),
              "estilo": estilo, "letra": letra, "textos": na_tela, "emojis": emojis}
     if estilo == ZOEIRA:
         efeitos = _montar_a_zoeira(plano, blocos, lugares, marcas, duracao, arremate, suspense, fala_do_produto)
@@ -1059,6 +1063,8 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     else:
         efeitos = _montar_o_dinamico(plano, blocos, cortes_do_video(video, duracao), marcas, duracao, arremate, sorte)
     plano["som"] = som_do_plano(video, marcas, palavras, com_musica, musica, efeitos, duracao)
+    # Onde o produto está no 1º quadro, para o holofote da cena da frase (cena_da_frase).
+    plano["produto_no_comeco"] = [round(v) for v in _produto_em(marcas, 0.0)] if marcas.get("produto") else None
     return plano
 
 
@@ -1211,6 +1217,17 @@ def desenhar(plano, destino, espera=LIMITE_DO_DESENHO):
         logger.warning(f"⚠️ [Estilos] O desenho falhou: {(erro or ['sem motivo'])[-1][:200]}")
         return SEM_O_DESENHO
     return ""
+
+
+def primeiro_quadro(plano, pasta):
+    """O 1º quadro do vídeo do plano, sem nenhum texto nem emoji nosso, em PNG (bytes): o que está atrás da cena da frase."""
+    limpo, caminho = dict(plano, textos=[], emojis=[]), os.path.join(pasta, "plano_do_quadro.json")
+    with open(caminho, "w", encoding="utf-8") as arquivo:
+        json.dump(limpo, arquivo, ensure_ascii=False)
+    programa = os.path.join(os.path.dirname(os.path.abspath(__file__)), "desenho_dos_estilos.py")
+    subprocess.run([sys.executable, programa, caminho, pasta, "0"], capture_output=True, timeout=60, check=True)
+    with open(os.path.join(pasta, "q_00.00.png"), "rb") as arquivo:
+        return arquivo.read()
 
 
 def juntar_o_som(mudo, plano, destino, espera=180):
