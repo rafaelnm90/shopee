@@ -498,6 +498,33 @@ async def ofertas_em_alta_shopee(paginas=PAGINAS_EM_ALTA, app_id=None, app_secre
     return ofertas
 
 
+async def loja_pelo_nome(nome):
+    """
+    O número da loja com este nome, igual ao do app, pela API de afiliado: 0 quando ela não acha nenhuma e None quando não
+    responde. Usado pelas lojas das Ofertas Exclusivas (ofertas_exclusivas), que o app mostra só pelo nome.
+    """
+    def simples(texto):
+        return " ".join(str(texto or "").split()).casefold()
+
+    dados = await _consultar(f"query {{ shopOfferV2(keyword: {json.dumps(nome, ensure_ascii=False)}, limit: 10) "
+                             "{ nodes { shopId shopName } } }")
+    if dados is None:
+        return None
+    achadas = (dados.get("shopOfferV2") or {}).get("nodes") or []
+    return next((int(loja["shopId"]) for loja in achadas if simples(loja.get("shopName")) == simples(nome)), 0)
+
+
+async def ofertas_da_loja(loja):
+    """
+    Os produtos com comissão do vendedor da loja (o número dela), até OFERTAS_POR_PAGINA, os mais vendidos primeiro, com os
+    CAMPOS_DA_OFERTA; lista vazia em qualquer erro. Sem o isAMSOffer, a API deu erro de sistema em metade das lojas (a sonda de
+    24/12/2026).
+    """
+    consulta = (f"query {{ productOfferV2(shopId: {int(loja)}, isAMSOffer: true, sortType: 2, limit: {OFERTAS_POR_PAGINA}) "
+                f"{{ nodes {{ {CAMPOS_DA_OFERTA} }} }} }}")
+    return await _pedir_ofertas({"query": consulta}, None, None, False)
+
+
 async def _pedir_ofertas(payload, app_id, app_secret, negada_levanta, com_a_proxima=False):
     """
     O pedido de produtos (productOfferV2) à API de afiliado, com as novas tentativas no erro de sistema da

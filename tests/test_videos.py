@@ -1056,3 +1056,20 @@ def test_as_trocas_de_cena_do_video(tmp_path):
                     "-pix_fmt", "yuv420p", video], check=True)
     assert videos.cortes(video) == [2.0, 3.5]
     assert videos.cortes(str(tmp_path / "nao_existe.mp4")) == []
+
+
+def test_varios_quadros_do_video_numa_passada_so(tmp_path):
+    # O quadro de cada tempo, na ordem, com a largura pedida; o vídeo que não abre, ou o tempo depois do fim, não dá nenhum.
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        return
+    video = str(tmp_path / "v.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=white:size=320x568:rate=30:duration=2", "-f", "lavfi",
+                    "-i", "color=c=black:size=320x568:rate=30:duration=1.5", "-filter_complex", "[0][1]concat=n=2:v=1:a=0",
+                    "-pix_fmt", "yuv420p", video], check=True)
+    vistos = videos.quadros_dos_tempos(video, [2.5, 0.0, 1.9, 2.1, 1.95], largura=120)
+    assert [imagem.size for imagem in vistos] == [(120, 212)] * 5
+    assert [imagem.getpixel((60, 100))[0] > 128 for imagem in vistos] == [True, True, True, False, False]
+    assert videos.quadros_dos_tempos(video, [1.0, 9.0]) == [] and videos.quadros_dos_tempos(video, []) == []
+    assert videos.quadros_dos_tempos(str(tmp_path / "nao_existe.mp4"), [1.0]) == []

@@ -2876,9 +2876,9 @@ def test_capa_com_a_marca_volta_a_ia_e_vai_com_o_que_o_produto_e(monkeypatch):
     pedidos = _ia_dos_textos(monkeypatch, json.dumps({
         "nome": "Kit Cabelo Fada Marca Tal", "vantagem": "Fortalece os fios", "capa": "Kit Fada Marca Tal",
         "gancho": "Meu cabelo mudou", "chamada": "Garanta o seu kit da Marca Tal!", "marcas": ["Marca Tal", "Fada"]}),
-        ["Kit para crescer cabelo"])
+        ["Kit completo para cabelo"])
     textos = edicao_video.textos_da_tela("v.mp4", "Kit Cabelo Fada Marca Tal 4 itens")
-    assert textos["capa"] == "Kit para crescer cabelo" and textos["capa_de_novo"] == edicao_video.COM_A_MARCA
+    assert textos["capa"] == "Kit completo para cabelo" and textos["capa_de_novo"] == edicao_video.COM_A_MARCA
     # O pedido diz qual nome não entra; o do nome e o da chamada saem, e o resto do texto fica.
     assert '"Kit Fada Marca Tal" traz o nome de uma marca (marca tal, fada)' in pedidos[0]
     assert (textos["nome"], textos["chamada"], textos["vantagem"], textos["gancho"]) == (

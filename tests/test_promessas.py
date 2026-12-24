@@ -38,6 +38,23 @@ def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
         assert promessas.promessa(texto) == "", texto
 
 
+def test_resultado_no_corpo_de_quem_usa_e_promessa():
+    # A amostra das 15h11 de 24/12/2026, com o vídeo de um kit de cabelo: a frase do começo e a capa.
+    for texto in ("Meu cabelo parou de cair no banho", "Kit para crescer cabelo", "O cabelo não cai mais", "Chega de queda de cabelo",
+                  "Os fios caem no pente", "Os fios crescem mais rápido", "Barba que cresce cheia", "Tônico para o crescimento dos cílios",
+                  "Clareia a pele em casa", "Clareou as axilas", "Dentes mais brancos", "Some com as manchas do rosto",
+                  "Acaba com as espinhas", "Adeus olheiras", "Perdi 5 quilos", "Seca barriga", "Queima a gordura toda", "Barriga chapada",
+                  "Aumenta a imunidade", "Baixa o colesterol"):
+        assert promessas.promessa(texto) == promessas.PROMETE_NO_CORPO, texto
+    for texto in ("O cabelo não cai no rosto", "Prende o cabelo todo", "Shampoo, máscara e tônico num kit só", "Cheiro de cravo da Índia",
+                  "Seca 8 quilos de roupa", "Um kit inteiro pro meu cabelo", "Tira a gordura do fogão", "A planta cresce na sala",
+                  "O quarto fica mais claro", "Queima devagar e perfuma", "O fio não embola", "Esconde os fios da TV"):
+        assert promessas.promessa(texto) == "", texto
+    assert promessas.promessa("Tira o cravo de primeira", "Removedor de Cravos Elétrico") == ""
+    # O nome do produto não libera o resultado: quem vê o vídeo não tem como conferir.
+    assert promessas.promessa("Faz o cabelo crescer", "Tônico do Crescimento Capilar") == promessas.PROMETE_NO_CORPO
+
+
 def test_o_que_o_produto_faz_pelo_nome_dele_nao_e_promessa():
     assert promessas.promessa("Ele massageia o pescoço", "Massageador de Pescoço Elétrico") == ""
     assert promessas.promessa("Alinha a postura", "Corretor Postural") == ""

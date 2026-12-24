@@ -106,6 +106,7 @@ import espera_do_claude
 import flow_shopee_video as flow
 import interacoes_shopee_video as interacoes
 import narracao_shopee_video as narracao
+import ofertas_exclusivas
 import pack_de_videos
 import pedidos_do_canal
 import postador_shopee_video as ps
@@ -4002,13 +4003,15 @@ def de_onde_veio_o_video(video, fonte):
                 f"{flow.legenda_da_producao(video['video_ia'])}")
     if video.get("valor") is not None:
         vendas, nota = video.get("vendas") or 0, video.get("nota") or 0
+        exclusiva = (" É de uma loja das suas Ofertas Exclusivas, com a comissão maior."
+                     if videos_dos_campeoes.das_exclusivas(video.get("id")) else "")
         epoca = frase_do_bonus(video.get("epoca"), video.get("mais_vendido"), "P310 1", video.get("cupom"),
                                video.get("campeao"))
         do_dia = ("Vídeo: um novo de um produto que já vendeu pelos seus vídeos, o campeão do dia" if video.get("do_dia") else
                   f"Vídeo: o de maior valor pelas vendas entre os próximos {VIDEOS_NA_ESCOLHA} de {nome_da_fonte} ainda "
                   "não usados")
         return (f"{do_dia}: {assistente._reais(video['valor'])} por venda, {_milhar(vendas)} vendidos (vale "
-                f"{peso_dos_vendidos(vendas)}x) e {_a_nota(nota)} (P194 1 e P308 1).{epoca}"
+                f"{peso_dos_vendidos(vendas)}x) e {_a_nota(nota)} (P194 1 e P308 1).{epoca}{exclusiva}"
                 + frase_dos_destaques(video.get("destaques")))
     return f"Vídeo: o mais novo de {nome_da_fonte} ainda não usado."
 
@@ -10964,6 +10967,87 @@ def _ler_as_campanhas_junto(d, agora=None):
                                      agora=agora)
 
 
+# --- As Ofertas Exclusivas (pedido do Rafael de 24/12/2026) ---
+# De 3 em 3 dias, de passagem depois da vitrine (na pausa do curso, junto com a Saúde da manhã, P348 2), o robô lê em Eu →
+# Criadores & Afiliados → Oferta → Ofertas Exclusivas quais lojas convidaram a conta com uma comissão maior: a API de afiliado
+# paga essa comissão, mas não diz as lojas. Só lendo: nunca o Salvar nem um produto. O resto é do ofertas_exclusivas.
+# DECISOES.md, Shopee Vídeo.
+PROCESSO_DAS_EXCLUSIVAS = "ofertas exclusivas: leitura das lojas"
+ESPERA_DAS_EXCLUSIVAS = 15
+ROLADAS_NAS_EXCLUSIVAS = 25
+# Sem nada novo depois de tantas roladas seguidas, a lista acabou (a tela seguinte pode ainda estar carregando).
+SEM_NOVAS_NAS_EXCLUSIVAS = 2
+MOTIVO_SEM_AS_EXCLUSIVAS = "a página das ofertas exclusivas não apareceu na tela"
+
+
+def abrir_as_exclusivas(d):
+    """A página Ofertas Exclusivas aberta pela aba Oferta da área de afiliado, com as lojas carregadas. Parada sem ela."""
+    ir_ao_inicio(d)
+    seguir(d, CAMINHO_DA_AREA_DE_AFILIADO)
+    tocar(d, "Oferta", 4)
+    for _ in range(3):
+        if tem(tela(d), "Ofertas Exclusivas"):
+            break
+        ps.rolar(d, para_cima=True)
+        pausa(2)
+    tocar(d, "Ofertas Exclusivas", 6)
+    aberta = False
+    for _ in range(ESPERA_DAS_EXCLUSIVAS // 3 + 1):
+        lista = ps.elementos(tela(d))
+        aberta = ofertas_exclusivas.na_pagina(lista)
+        if aberta and ofertas_exclusivas.lojas_na_tela(lista):
+            return
+        pausa(3)
+    if not aberta:
+        raise Parada(MOTIVO_SEM_AS_EXCLUSIVAS)
+
+
+def ler_as_exclusivas(d, agora=None, tentativa_do_dia=True):
+    """
+    A leitura das lojas das Ofertas Exclusivas, da primeira à última, rolando a página. A tentativa conta como a do dia mesmo
+    quando para; a do passo do explorar (tentativa_do_dia=False) só conta quando lê a lista. Devolve quantas lojas leu; sem
+    nenhuma, as de antes ficam.
+    """
+    momento = agora_br(agora)
+    if tentativa_do_dia:
+        ofertas_exclusivas.anotar_a_tentativa(momento)
+    abrir_as_exclusivas(d)
+    lidas, sem_novas = {}, 0
+    for _ in range(ROLADAS_NAS_EXCLUSIVAS):
+        lista = ps.elementos(tela(d))
+        if not ofertas_exclusivas.na_pagina(lista):
+            raise Parada(MOTIVO_SEM_AS_EXCLUSIVAS)
+        sem_novas = 0 if ofertas_exclusivas.juntar(lidas, ofertas_exclusivas.lojas_na_tela(lista)) else sem_novas + 1
+        if sem_novas >= SEM_NOVAS_NAS_EXCLUSIVAS:
+            break
+        ps.rolar(d)
+        pausa(2)
+    if lidas:
+        ofertas_exclusivas.guardar(lidas, momento)
+    registro_processos.registrar(REGISTRO, PROCESSO_DAS_EXCLUSIVAS, "lida" if lidas else "sem loja na lista",
+                                 f"{len(lidas)} loja(s), {len(ofertas_exclusivas.lojas(momento))} com o convite valendo",
+                                 ok=True if lidas else None, agora=momento)
+    voltar(d, "Eu")
+    return len(lidas)
+
+
+def _ler_as_exclusivas_junto(d, agora=None):
+    """A leitura das Ofertas Exclusivas quando chega a vez dela, depois da vitrine; o erro não derruba a rodada."""
+    if not ofertas_exclusivas.pendente(agora_br(agora)):
+        return
+    try:
+        ler_as_exclusivas(d, agora)
+    except (Parada, Verificacao) as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Não li as ofertas exclusivas: {ps.mascarar(getattr(e, 'motivo', ''))}")
+        registro_processos.registrar(REGISTRO, PROCESSO_DAS_EXCLUSIVAS, "parou",
+                                     getattr(e, "motivo", "") or "a Verificação na tela", ok=False, agora=agora)
+        if isinstance(e, Verificacao):
+            raise
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Erro ao ler as ofertas exclusivas: {type(e).__name__}")
+        registro_processos.registrar(REGISTRO, PROCESSO_DAS_EXCLUSIVAS, f"erro ({type(e).__name__})", ok=False, agora=agora)
+
+
 # --- A vitrine do afiliado (P406 1) ---
 # Uma vez por dia, de passagem depois das leituras da Saúde do Vídeo (na pausa do curso, junto com a Saúde da manhã,
 # P348 2), o robô mantém a Vitrine do Afiliado da conta (Eu → Criadores & Afiliados → Conta → Vitrine do Afiliado →
@@ -15518,6 +15602,8 @@ def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de
                 _ler_as_campanhas_junto(d, agora)
             # A vitrine do afiliado, uma vez por dia, também na Saúde do dia no curso (P406 1).
             _atualizar_a_vitrine_junto(d, agora, no_curso=so_a_saude)
+            # E, de 3 em 3 dias, as lojas das Ofertas Exclusivas, também na Saúde do dia no curso (menos de 1 min).
+            _ler_as_exclusivas_junto(d, agora)
             return resultado
         if acao == "descurtir":
             # A lista só fica limpa se este descurtir chegar ao fim (P27).

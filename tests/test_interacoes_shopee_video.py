@@ -1316,6 +1316,22 @@ def test_comentario_do_proprio_video_pede_de_novo_quando_repete_e_vai_sem_hashta
     assert asyncio.run(it.gerar_proprio("Vestido", TITULO_DO_POST, ja)) is None   # repetido nas duas vezes
 
 
+def test_o_comentario_no_proprio_video_nao_promete(monkeypatch):
+    # O título e os textos do vídeo já passavam pela conferência (promessas), e o comentário do Rafael, não.
+    respostas = iter(["Meu cabelo parou de cair com esse kit!", "Esse kit vem completo, corre no produto do vídeo"])
+
+    async def pedir(_prompt, _maximo):
+        return next(respostas)
+
+    async def como_veio(texto):
+        return texto
+    monkeypatch.setattr(it, "_pedir", pedir)
+    monkeypatch.setattr(it, "revisar", como_veio)
+    assert asyncio.run(it.gerar_proprio("Kit Capilar", TITULO_DO_POST, [])) == "Esse kit vem completo, corre no produto do vídeo"
+    respostas = iter(["Massageia o pescoço no sofá, olha no produto do vídeo"])
+    assert asyncio.run(it.gerar_proprio("Massageador de Pescoço", TITULO_DO_POST, [])).startswith("Massageia o pescoço")
+
+
 def test_depois_do_post_curte_o_video_comenta_e_curte_o_comentario(avisos, ia_do_proprio, pelo_link):
     ident = _postado()
     app = CelularDoPost(comentarios=[TITULO_DO_POST])                     # a legenda do vídeo, com o selo

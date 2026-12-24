@@ -68,6 +68,7 @@ import narracao_shopee_video as narracao
 import pack_de_videos
 import pedidos_do_canal
 import precos_vistos
+import promessas
 import registro_processos
 import separacao_shopee_video as separacao
 import videos
@@ -252,6 +253,7 @@ PROCESSO_DO_PRECO_NO_GRUPO = "cupom do vídeo: preço no comentário do grupo do
 # Pedido do Rafael (vídeo de 26/11/2026, 20:07): DECISOES.md, Shopee Vídeo.
 PROCESSO_DO_COMENTARIO = "assistente: comentário para colar"
 PROCESSO_DO_TITULO = "título da IA: o produto do anúncio"
+PROCESSO_DA_PROMESSA_NO_TITULO = "título da IA: promessa"
 
 
 # --- Quando mandar ---
@@ -494,8 +496,8 @@ def _proximos_videos(fonte=FONTE_PADRAO, pular=(), para_outro=False):
     e não foi mandado, fora o arquivo que o robô já levou ao Canal Afiliados (o loop), do mais
     novo para o mais velho. pular: os ids que quem chama já olhou e deixou para outra pessoa (o
     produto que o amigo já recebeu, amigos_shopee_video) ou passou sem contar nas tentativas
-    (SEM_CUSTO, P318 1). para_outro: o vídeo vai (também) a outra pessoa, no grupo dos amigos, e o do pack e o
-    de um campeão, que são só para o Rafael postar, ficam de fora (pack_de_videos.so_do_rafael e videos_dos_campeoes).
+    (SEM_CUSTO, P318 1). para_outro: o vídeo vai (também) a outra pessoa, no grupo dos amigos, e o do pack, o de um
+    campeão e o das ofertas exclusivas, que são só para o Rafael postar, ficam de fora (pack_de_videos e videos_dos_campeoes).
     """
     try:
         candidatos = _candidatos(fonte if fonte in FONTES else FONTE_PADRAO)
@@ -508,7 +510,7 @@ def _proximos_videos(fonte=FONTE_PADRAO, pular=(), para_outro=False):
     for id_unico, arquivo, link, legenda in candidatos:
         if (id_unico in mandados or id_unico in pular or not arquivo or not link or not os.path.exists(arquivo)
                 or arquivo.lower().endswith(EXTENSOES_DE_IMAGEM) or pedidos_do_canal.ja_foi_ao_canal(arquivo)
-                or (para_outro and (pack_de_videos.so_do_rafael(id_unico) or videos_dos_campeoes.eh_de_campeao(id_unico)))):
+                or (para_outro and (pack_de_videos.so_do_rafael(id_unico) or videos_dos_campeoes.so_do_rafael(id_unico)))):
             continue
         yield {"id": id_unico, "arquivo": arquivo, "link": link, "nome": legendas.nome_da_legenda(legenda)}
 
@@ -595,7 +597,8 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
         {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "cupom", "campeao", "do_dia",
                                                "destaques")},
         entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA,
-        ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]))) for opcao in ordem]
+        ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]),
+        exclusiva=videos_dos_campeoes.das_exclusivas(opcao["video"]["id"]))) for opcao in ordem]
 
 
 def linha_da_escolha(escolha):
@@ -613,6 +616,7 @@ def linha_da_escolha(escolha):
     a_mais = [f"combina com a data que vem aí ({escolha['epoca']})" if escolha.get("epoca") else "",
               "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else "",
               "dá para usar o cupom do vídeo" if escolha.get("cupom") else "",
+              "é de uma loja das suas Ofertas Exclusivas, com a comissão maior" if escolha.get("exclusiva") else "",
               "" if do_dia else f"já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if escolha.get("ja_vendeu")
               else "já vendeu pelos seus vídeos nesta semana" if escolha.get("campeao") else ""]
     a_mais = " e ".join(frase for frase in a_mais if frase)
@@ -1589,7 +1593,8 @@ async def _pedir_os_textos(arquivo, nome_produto="", cupom="", anuncio=""):
     vez com as regras em palavras leves (TROCAS_LEVES), e os textos dizem "regras_leves".
     Título abaixo de TITULO_MIN: pede mais uma vez e fica com o título mais longo; se
     continuar curto, vai assim mesmo, e a mensagem mostra o tamanho para o Rafael completar
-    se quiser. Violação na segunda resposta também vale. Com o cupom (o cupom do vídeo que vale agora), o
+    se quiser. O que promete (promessas.promessa) também é pedido de novo e, prometendo outra vez,
+    perde a frase da promessa. Violação na segunda resposta também vale. Com o cupom (o cupom do vídeo que vale agora), o
     comentário fala dele, em todos os pedidos (P314 1); com o anuncio (o nome do anúncio do produto), o título bate com
     ele (ANUNCIO_NO_TITULO).
     Decisões do Rafael (P28 e o título curto): DECISOES.md, Shopee Vídeo.
@@ -1610,17 +1615,37 @@ async def _pedir_os_textos(arquivo, nome_produto="", cupom="", anuncio=""):
         ULTIMA_RECUSA = recusa
     if textos and textos.get("logo") is not None:
         registro_processos.registrar("shopee_video", PROCESSO_DO_LOGO, LOGOS_POR_CIMA[textos["logo"]], ok=None)
-    if not textos or textos["violacao"] or not textos["titulo"] or tamanho_no_app(textos["titulo"]) >= TITULO_MIN:
+    if not textos or textos["violacao"] or not textos["titulo"]:
         return textos
-    logger.info(f"🔁 [Shopee Vídeo] Título com {tamanho_no_app(textos['titulo'])} caracteres "
-                f"(mínimo {TITULO_MIN}); pedindo de novo à IA.")
+    produto = anuncio or nome_produto
+    promete = bool(promessas.promessa(textos["titulo"], produto))
+    if tamanho_no_app(textos["titulo"]) >= TITULO_MIN and not promete:
+        return textos
+    logger.info(f"🔁 [Shopee Vídeo] Título com {tamanho_no_app(textos['titulo'])} caracteres (mínimo {TITULO_MIN})"
+                f"{' e uma promessa' if promete else ''}; pedindo de novo à IA.")
     outra = await gerar_textos(arquivo, nome_produto, leves=leves, **extra)
     if outra and leves:
         outra["regras_leves"] = True
-    if outra and outra["titulo"] and (outra["violacao"]
-                                      or tamanho_no_app(outra["titulo"]) > tamanho_no_app(textos["titulo"])):
-        return outra
+    if outra and outra["titulo"]:
+        ainda = bool(promessas.promessa(outra["titulo"], produto))
+        if outra["violacao"] or (promete and not ainda) or (
+                promete == ainda and tamanho_no_app(outra["titulo"]) > tamanho_no_app(textos["titulo"])):
+            textos = outra
+    if promete:
+        antes = textos["titulo"]
+        textos["titulo"] = sem_a_promessa(antes, produto)
+        registro_processos.registrar(
+            "shopee_video", PROCESSO_DA_PROMESSA_NO_TITULO,
+            "a promessa ficou" if promessas.promessa(textos["titulo"], produto) else
+            "outro título" if textos["titulo"] == antes else "a frase da promessa saiu", ok=None)
     return textos
+
+
+def sem_a_promessa(titulo, produto=""):
+    """O título sem as frases que prometem (promessas.promessa); quando só sobrariam as hashtags, ele fica como veio."""
+    partes = re.split(r"(?<=[.!?])\s+|\s+(?=#)", titulo)
+    certas = [parte for parte in partes if not promessas.promessa(parte, produto)]
+    return " ".join(certas) if any(not parte.startswith("#") for parte in certas) else titulo
 
 
 # --- O nome de cada produto no vídeo (P265 1) ---

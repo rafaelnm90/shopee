@@ -29,6 +29,7 @@ from datetime import datetime, timedelta
 
 import db
 import postador_shopee_video as ps
+import promessas
 import registro_processos
 from fuso import fuso_horario
 
@@ -1207,30 +1208,32 @@ async def _escrever_o_proprio(produto="", titulo="", anteriores=(), cupom="", cu
     comentário sem o preço (nunca com outro valor em reais). Com o cupom restrito pelas Condições (cupom_restrito, o
     texto dele para a IA: P360 1), o comentário fala dele sem valor nenhum em reais (CUPOM_RESTRITO_NO_PROPRIO). Com o
     produto abaixo do mínimo mais a folga (cupom_sem_o_preco e valores_do_cupom, os valores dele: P388 1), o comentário
-    fala do cupom sem o preço com ele, só com os valores do cupom (CUPOM_SEM_O_PRECO_NO_PROPRIO).
+    fala do cupom sem o preço com ele, só com os valores do cupom (CUPOM_SEM_O_PRECO_NO_PROPRIO). O que promete saúde,
+    resultado no corpo ou que o produto dura (promessas.promessa) também volta à IA.
     """
+    def gerar(pedido, serve=lambda texto: True):
+        return _gerar_proprio(pedido, anteriores, lambda texto: serve(texto) and not promessas.promessa(texto, produto))
+
     prompt = PROMPT_PROPRIO.format(produto=produto or "—", titulo=titulo or "—",
                                    anteriores="; ".join(anteriores) or "nenhum", limite=TAMANHO_DO_PROPRIO)
     if cupom:
         prompt += CUPOM_NO_PROPRIO.format(cupom=cupom)
     if cupom_com_o_preco and preco:
-        texto = await _gerar_proprio(prompt + PRECO_NO_PROPRIO.format(cupom_com_o_preco=cupom_com_o_preco,
-                                                                      preco=preco),
-                                     anteriores, lambda texto: com_o_preco_certo(texto, preco))
+        texto = await gerar(prompt + PRECO_NO_PROPRIO.format(cupom_com_o_preco=cupom_com_o_preco, preco=preco),
+                            lambda texto: com_o_preco_certo(texto, preco))
         if texto:
             return texto
     if cupom_restrito:
-        texto = await _gerar_proprio(prompt + CUPOM_RESTRITO_NO_PROPRIO.format(cupom_restrito=cupom_restrito),
-                                     anteriores, sem_valor_em_reais)
+        texto = await gerar(prompt + CUPOM_RESTRITO_NO_PROPRIO.format(cupom_restrito=cupom_restrito), sem_valor_em_reais)
         if texto:
             return texto
     if cupom_sem_o_preco:
-        texto = await _gerar_proprio(prompt + CUPOM_SEM_O_PRECO_NO_PROPRIO.format(
+        texto = await gerar(prompt + CUPOM_SEM_O_PRECO_NO_PROPRIO.format(
             cupom_sem_o_preco=cupom_sem_o_preco, valores=" e ".join(valores_do_cupom)),
-            anteriores, lambda texto: so_os_valores(texto, valores_do_cupom))
+            lambda texto: so_os_valores(texto, valores_do_cupom))
         if texto:
             return texto
-    return await _gerar_proprio(prompt, anteriores, lambda texto: True)
+    return await gerar(prompt)
 
 
 async def _gerar_proprio(prompt, anteriores, serve):

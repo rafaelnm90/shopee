@@ -3619,6 +3619,20 @@ def test_passo_das_campanhas_no_explorar_so_no_horario_do_robo(de_madrugada):
         "de madrugada, só os passos do Chrome do curso (o passo campanhas não)")
 
 
+def test_passo_das_exclusivas_no_explorar_le_como_o_robo(monkeypatch):
+    import robo_shopee_video as robo
+    pedidos = []
+    monkeypatch.setattr(robo, "ler_as_exclusivas", lambda d, tentativa_do_dia: pedidos.append(tentativa_do_dia) or 6)
+    assert ps.separar_passos("abrir; exclusivas") == [("abrir", ""), ("exclusivas", "")]
+    assert ps.fazer_passo(None, "exclusivas", "") == (True, "6 loja(s) lida(s)") and pedidos == [False]
+
+    def parou(_d, tentativa_do_dia):
+        raise robo.Parada(robo.MOTIVO_SEM_AS_EXCLUSIVAS)
+    monkeypatch.setattr(robo, "ler_as_exclusivas", parou)
+    assert ps.fazer_passo(None, "exclusivas", "") == (False, robo.MOTIVO_SEM_AS_EXCLUSIVAS)
+    assert ps.recusa_da_madrugada([("exclusivas", "")])
+
+
 class CelularDoPlayProtect:
     """O celular com uma janela na tela: guarda onde o explorar tocou."""
 

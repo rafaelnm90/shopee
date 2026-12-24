@@ -154,7 +154,7 @@ def test_a_busca_guarda_o_video_do_campeao_com_o_link_do_anuncio_que_ja_vendeu(b
     assert [(v["item"], v["msg_id"], v["link_original"]) for v in campeoes.guardados()] == [
         ("22", 2, "https://shopee.com.br/product/9/22"), ("22", 1, "https://shopee.com.br/product/9/22"),
         ("11", 3, "https://shopee.com.br/product/9/11")]
-    assert contas == {"campeões": 2, "sem anúncio bom": 0, "sem a foto": 0, "já com vídeos": 0, "posts": 6,
+    assert contas == {"produtos": 2, "sem anúncio bom": 0, "sem a foto": 0, "já com vídeos": 0, "posts": 6,
                       "de outro anúncio": 0, "olhados": 5, "guardados": 3}
     assert _registros() == ["guardado", "guardado", "repetido", "repetido", "guardado"]
     assert [v["imagem"] for v in campeoes.guardados()] == ["https://foto/22", "https://foto/22", "https://foto/11"]
@@ -224,7 +224,7 @@ def test_o_campeao_sem_a_foto_do_anuncio_nao_e_procurado(base):
     base.sem_foto = {"22"}
     conta = _Conta(_Post(1))
     contas = rodar(campeoes.procurar(conta, AGORA))
-    assert contas["sem a foto"] == 1 and contas["campeões"] == 1 and {v["item"] for v in campeoes.guardados()} == {"11"}
+    assert contas["sem a foto"] == 1 and contas["produtos"] == 1 and {v["item"] for v in campeoes.guardados()} == {"11"}
 
 
 def test_so_fica_o_video_do_produto_e_o_que_a_ia_nao_respondeu_volta(base):
@@ -337,6 +337,63 @@ def test_a_mensagem_diz_quanto_o_campeao_ja_vendeu():
     assert "nesta semana" in asv.linha_da_escolha(dict(escolha, ja_vendeu=0))
 
 
+def _das_lojas(monkeypatch, *itens):
+    """Os produtos das ofertas exclusivas da busca do dia: [(id, nome, valor por venda)]."""
+    async def produtos(_agora):
+        return [{"id": item, "nome": nome, "loja": "Loja do Tênis", "porcento": 16.5, "valor": valor} for item, nome, valor in itens]
+    monkeypatch.setattr(campeoes.ofertas_exclusivas, "produtos_para_a_busca", produtos)
+
+
+def test_os_produtos_das_ofertas_exclusivas_tem_a_vez_deles_na_busca(base, monkeypatch):
+    # Pedido do Rafael de 24/12/2026: usar as ofertas exclusivas da conta dele quando houver o vídeo.
+    monkeypatch.setattr(campeoes, "OLHADOS_POR_DIA", 1)
+    monkeypatch.setattr(campeoes, "GUARDADOS_DAS_LOJAS", 1)
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.update(buscas={"22": ["capacete"], "71": ["tênis"]}))
+    base.respostas = {"vídeo 1": False}
+    # O 22 já é um campeão: não entra duas vezes.
+    _das_lojas(monkeypatch, ("71", "Tênis Casual", 32.66), ("22", "Capacete Preto", 50.0))
+    contas = rodar(campeoes.procurar(_Conta(_Post(1, texto="capacete"), _Post(2, PACK, texto="tênis")), AGORA))
+    # Os campeões gastam os vídeos do dia deles, e os das lojas têm os deles.
+    assert contas["olhados"] == 1 and contas["produtos"] == 1
+    guardado = campeoes.guardados()[-1]
+    assert guardado["item"] == "71" and guardado["loja"] == "Loja do Tênis" and guardado["link_original"].endswith("/71")
+    ident = f"viral:{guardado['id']}"
+    assert ident.startswith("viral:exclusiva_pack_") and pack.so_do_rafael(ident)
+    assert campeoes.das_exclusivas(ident) and campeoes.so_do_rafael(ident) and not campeoes.eh_de_campeao(ident)
+    assert campeoes.ja_vendeu(ident) == 0
+    assert _registros(campeoes.PROCESSO_DAS_LOJAS) == ["feita"] and campeoes.ler()["contas_das_lojas"]["guardados"] == 1
+    assert "Tênis" not in str(consultar("SELECT GROUP_CONCAT(resultado || COALESCE(detalhe, '')) FROM registro_processos"))
+    # No dia seguinte, sem a API, os campeões são procurados do mesmo jeito.
+
+    async def caiu(_agora):
+        raise ConnectionError("caiu")
+    monkeypatch.setattr(campeoes.ofertas_exclusivas, "produtos_para_a_busca", caiu)
+    assert rodar(campeoes.procurar(_Conta(_Post(3)), AGORA + timedelta(days=1)))["olhados"] == 1
+    assert _registros(campeoes.PROCESSO_DAS_LOJAS) == ["feita", "sem os produtos"]
+
+
+def test_a_busca_das_lojas_espera_quando_a_ia_nao_responde(base, monkeypatch):
+    base.respostas = {f"vídeo {n}": None for n in range(9)}
+    _das_lojas(monkeypatch, ("71", "Tênis Casual", 32.66))
+    rodar(campeoes.procurar(_Conta(*[_Post(n, horas=n) for n in range(4)]), AGORA))
+    assert _registros(campeoes.PROCESSO_DAS_LOJAS) == [] and base.ofertas == ["22"]
+
+
+def test_o_video_das_ofertas_exclusivas_vai_depois_dos_campeoes_e_nunca_e_o_do_dia(monkeypatch):
+    monkeypatch.setattr(campeoes, "LOJAS_NA_FRENTE", 1)
+    _guardado("exclusiva_1", "71", 32.66, loja="Loja do Tênis")
+    _guardado("exclusiva_2", "72", 40.0, loja="Loja do Tênis")
+    _guardado("campeao_1", "11", 20.0)
+    assert [v["id"] for v in campeoes.na_frente(AGORA)] == ["campeao_1", "exclusiva_2"]
+    ordem = [_opcao("viral:exclusiva_2", 40.0), _opcao("viral:campeao_1", 4.0)]
+    assert [o["video"]["id"] for o in campeoes.com_o_do_dia(ordem, AGORA)] == ["viral:campeao_1", "viral:exclusiva_2"]
+    # O dele que já foi hoje não tira a vez do campeão do dia.
+    asv.registrar("viral:exclusiva_1", "enviado", agora=AGORA - timedelta(hours=1), item="71")
+    assert campeoes.com_o_do_dia(ordem, AGORA)[0]["video"]["id"] == "viral:campeao_1"
+    # O amigo não o recebe: a comissão maior é só da conta do Rafael.
+    assert [v["id"] for v in asv._proximos_videos("viral", para_outro=True)] == []
+
+
 def _opcao(ident, valor):
     return {"video": {"id": ident}, "valor": valor, "pontos": valor}
 
@@ -440,6 +497,12 @@ def test_o_painel_e_o_pacote_do_claude_mostram_os_campeoes():
     texto = campeoes.para_o_claude()
     assert "- Capacete Preto | 2 vendidas | buscas: chinelo, sandália | por usar: 1 (um na frente da fila)" in texto
     assert "- Chinelo Adulto Confortável | 5 vendidas | buscas: chinelo, sandália | por usar: 0\n" in texto
+    db.salvar_config(campeoes.ofertas_exclusivas.CHAVE, {
+        "lojas": [{"nome": "Loja do Tênis", "comissao": 16.5, "ate": "", "ativa": True}], "lido_em": "2026-12-24 08:10:00",
+        "produtos": [{"id": "71", "nome": "Tênis Casual", "loja": "Loja do Tênis", "porcento": 16.5, "valor": 32.66}]})
+    texto = campeoes.para_o_claude()
+    assert "## As ofertas exclusivas: 1 loja(s), a tela lida em 2026-12-24 08:10:00" in texto
+    assert "- Tênis Casual | Loja do Tênis, 16.5%, R$ 32.66 por venda | buscas: nenhuma | por usar: 0" in texto
 
 
 def test_o_grupo_do_pack_so_vale_com_ele_liberado(monkeypatch):

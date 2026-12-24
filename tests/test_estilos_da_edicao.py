@@ -4,6 +4,7 @@ import os
 import random
 import shutil
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -841,3 +842,97 @@ def test_o_texto_do_video_sem_fala_acompanha_a_imagem(monkeypatch):
     vindos = ee._textos_curtos([{"inicio": 1, "fim": 4.2, "texto": "Cabe na mochila"},
                                 {"inicio": 6, "fim": 5, "texto": "Seca logo depois"}], 20.0)
     assert [t.get("fim") for t in vindos] == [4.2, None]
+
+
+@pytest.fixture
+def conferencia(monkeypatch):
+    """A IA que confere os textos com a imagem: o que ela responde, o que recebeu e o que foi ao registro."""
+    from PIL import Image
+    feito = SimpleNamespace(anotados=[], pedidos=[], resposta={}, tempos=[])
+    monkeypatch.setattr(ee.registro_processos, "registrar", lambda robo, processo, resultado, detalhe="", ok=True, **_:
+                        feito.anotados.append((processo, resultado, detalhe)))
+    monkeypatch.setattr(videos, "quadros_dos_tempos",
+                        lambda video, tempos: feito.tempos.append(tempos) or [Image.new("RGB", (240, 426)) for _ in tempos])
+    monkeypatch.setattr(edicao_video, "_json_das_fotos",
+                        lambda pedido, imagens: feito.pedidos.append((pedido, imagens)) or feito.resposta)
+    return feito
+
+
+def _curto(inicio, frase, **mais):
+    return {"inicio": inicio, "texto": frase, "forte": "", "emoji": "", **mais}
+
+
+def test_o_texto_que_a_imagem_nao_mostra_da_lugar_a_outro(conferencia):
+    # Na amostra de 24/12/2026, "Dobra inteiro e volta" entrou 13 s antes de alguém dobrar o chinelo. A IA vê os quadros do
+    # momento de cada texto, diz qual não bate e escreve outro; o que não serve sai, e a frase do começo não é conferida.
+    curtos = [_curto(0.0, "Achei o meu chinelo"), _curto(3.0, "O preto combina", fim=6.0), _curto(6.0, "Dobra inteiro e volta"),
+              _curto(12.0, "Pisa macio na calçada"), _curto(16.0, "Cabe na mochila")]
+    # As respostas valem pelo número, em qualquer ordem, e a que falta deixa o texto como veio.
+    conferencia.resposta = {"textos": [
+        {"numero": 3, "na_imagem": "a sola de perto", "combina": False, "outro": "Alivia o cansaço"},
+        {"numero": "2", "na_imagem": "a tira marrom", "combina": False, "outro": "A tira marrom é larga", "forte": "larga"},
+        {"numero": 1, "na_imagem": "o chinelo preto", "combina": True}]}
+    prontos = ee._que_a_imagem_mostra("v.mp4", "Chinelo", curtos, 20.0, fixo=True)
+    assert [(t["inicio"], t["texto"], t["forte"], t.get("fim")) for t in prontos] == [
+        (0.0, "Achei o meu chinelo", "", None), (3.0, "O preto combina", "", 6.0),
+        (6.0, "A tira marrom é larga", "larga", None), (16.0, "Cabe na mochila", "", None)]
+    # Dois quadros de cada texto conferido, no tempo em que ele fica na tela (o "Dobra", até O_CURTO_FICA, e não até o seguinte).
+    assert [round(t, 2) for t in conferencia.tempos[0]] == [4.05, 5.4, 7.58, 9.6, 13.4, 15.2, 17.4, 19.2]
+    pedido, imagens = conferencia.pedidos[0]
+    assert '1. "O preto combina"' in pedido and "Achei o meu chinelo" not in pedido and len(imagens) == 4
+    assert conferencia.anotados == [(ee.PROCESSO_DA_IMAGEM, ee.COM_A_IMAGEM, "1 trocado(s) e 1 tirado(s) de 4")]
+
+
+def test_a_cor_que_a_ia_viu_vale_mais_que_o_veredito_dela(conferencia):
+    # A amostra das 15h11 de 24/12/2026: "O chinelo branco estiloso" em cima do chinelo preto, com a conferência ligada.
+    curtos = [_curto(0.0, "Passos leves todo dia"), _curto(3.0, "O branco combina com tudo"), _curto(6.0, "O marrom é um charme"),
+              _curto(9.0, "Esse azul eu quero"), _curto(12.0, "O cinza vai com jeans")]
+    conferencia.resposta = {"textos": [
+        {"numero": 1, "na_imagem": "chinelo branco", "combina": True},
+        {"numero": 2, "na_imagem": "chinelo preto com azul", "combina": True, "outro": "O preto combina com tudo", "forte": "preto"},
+        {"numero": 3, "na_imagem": "chinelo caramelo", "combina": True},
+        {"numero": 4, "na_imagem": "chinelo verde", "combina": False, "outro": "O chinelo verde estiloso"},
+        {"numero": 5, "na_imagem": "chinelo verde", "combina": False, "outro": "O preto combina com tudo"}]}
+    prontos = ee._que_a_imagem_mostra("v.mp4", "Chinelo", curtos, 15.0)
+    # O elogio que cabe em qualquer produto, o repetido e o de outra cor não entram.
+    assert [t["texto"] for t in prontos] == ["Passos leves todo dia", "O preto combina com tudo", "O marrom é um charme"]
+    for texto, na_imagem, outra in [("O branco", "tênis cinza claro", False), ("O preto", "bolsa azul-marinho", True),
+                                    ("Creme sem peso", "pote rosa", False), ("Leve e macio", "chinelo preto", False),
+                                    ("A versão preta", "", False)]:
+        assert ee._outra_cor(texto, na_imagem) is outra
+
+
+def test_sem_a_resposta_da_ia_os_textos_ficam_e_os_errados_nao_voltam(conferencia, monkeypatch):
+    curtos = [_curto(0.0, "Pisa macio na calçada"), _curto(4.0, "Dobra inteiro e volta"), _curto(8.0, "Cabe na mochila")]
+    for resposta in ({}, {"textos": "x"}, {"textos": [{"combina": False}]}, {"textos": [{"numero": 9, "combina": False}]}):
+        conferencia.resposta = resposta
+        assert ee._que_a_imagem_mostra("v.mp4", "Chinelo", curtos, 12.0) == curtos
+        assert conferencia.anotados[-1] == (ee.PROCESSO_DA_IMAGEM, ee.SEM_A_CONFERENCIA, "sem a resposta da IA")
+    # Sobrando menos de dois, nenhum vai para a tela: o robô usa os textos que ele já tem.
+    conferencia.resposta = {"textos": [{"numero": n, "combina": n == 1} for n in (1, 2, 3)]}
+    assert ee._que_a_imagem_mostra("v.mp4", "Chinelo", curtos, 12.0) == []
+    monkeypatch.setattr(videos, "quadros_dos_tempos", lambda video, tempos: [])
+    assert ee._que_a_imagem_mostra("v.mp4", "Chinelo", curtos, 12.0) == curtos
+    assert conferencia.anotados[-1] == (ee.PROCESSO_DA_IMAGEM, ee.SEM_A_CONFERENCIA, "sem os quadros")
+
+
+def test_cada_imagem_leva_o_numero_dela():
+    import io
+
+    from PIL import Image
+    quadro = Image.new("RGB", (240, 426), (200, 30, 30))
+    imagens = [Image.open(io.BytesIO(ee._imagem_do_texto([quadro] * 2, numero))) for numero in (1, 11)]
+    assert [imagem.size for imagem in imagens] == [(486, 472)] * 2
+    escuros = [sum(ponto < 90 for ponto in imagem.convert("L").crop((0, 0, 486, 46)).tobytes()) for imagem in imagens]
+    assert 200 < escuros[0] < escuros[1]                # o número está escrito na faixa branca, e o quadro começa embaixo dela
+    vermelho, verde, _azul = imagens[0].getpixel((120, 60))
+    assert vermelho > 150 > verde
+
+
+@pytest.mark.parametrize("texto, repete", [
+    ("O pé pedia maciez", True), ("Um chinelo bem macio", True), ("O chinelo dobra inteiro", False), ("Passos leves todo dia", False)])
+def test_o_texto_nao_repete_a_frase_que_abriu_o_video(texto, repete):
+    # A amostra das 15h11 de 24/12/2026 abriu com a frase e, no texto seguinte, disse a mesma coisa.
+    curtos = [_curto(0.0, texto), _curto(3.0, "Cabe na mochila"), _curto(6.0, "Vai do sofá ao mercado")]
+    ficam = ee._sem_repetir_a_frase("Achei o chinelo macio que meu pé pedia", curtos)
+    assert (curtos[0] not in ficam) is repete and ficam[-2:] == curtos[1:]

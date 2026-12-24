@@ -1,26 +1,41 @@
 """
 O que nenhum texto nosso dos vídeos da Shopee Vídeo promete, porque quem assiste não tem como conferir: saúde e bem-estar
-("massageia", "alivia o cansaço", "meu pé não cansa") e que o produto dura, não estraga, não machuca ou não escorrega.
+("massageia", "alivia o cansaço", "meu pé não cansa"), resultado no corpo de quem usa ("meu cabelo parou de cair", "clareia a
+pele") e que o produto dura, não estraga, não machuca ou não escorrega.
 
 Usado pela frase do começo, pela vantagem e pela frase da capa (edicao_video), pelos textos da Zoeira e do Dinâmico
 (estilos_da_edicao), pela narração por voz de IA (narracao_shopee_video) e pela chamada dos Achadinhos (bot_mestre). Os
 pedidos à IA já proíbem, e mesmo assim, nas amostras de 24/12/2026, a frase do começo disse "Meu pé não cansa o dia todo", e
-a voz, que o chinelo "massageia e garante bem-estar". A regra da Shopee está no diretrizes_shopee_video.md: do produto de
+a voz, que o chinelo "massageia e garante bem-estar"; na das 15h11, o kit de cabelo abriu com "Meu cabelo parou de cair no
+banho", com "Kit para crescer cabelo" na capa. A regra da Shopee está no diretrizes_shopee_video.md: do produto de
 saúde, só o que ele comprovadamente faz, e nada que o vídeo não mostra. Decisão do Claude pela P449 1 (24/12/2026):
 DECISOES.md, Shopee Vídeo.
 """
 import re
 
 PROMETE_SAUDE = "promete saúde ou bem-estar"
+PROMETE_NO_CORPO = "promete resultado no corpo"
 PROMETE_DEMAIS = "promete o que o vídeo não mostra"
 
 _CORPO = r"(?:o|os|a|as|seu|sua|seus|suas) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna|mente|pele)"
+_PELOS = r"(?:cabelos?|fios?|barba|unhas?|c[íi]lios|sobrancelhas?)"
 _PROMESSAS = (
     (PROMETE_SAUDE, re.compile(
         r"\balivi\w*|\bcura(?:r|m)?\b|\bemagre\w*|\bdor(?:es)?\b(?! de cabe[çc]a)|\bbem[- ]estar\b|\bcircula[çc][ãa]o\b(?! d[eo] ar)"
         r"|\bansiedade\b|\bins[ôo]nia\b|\bterap[êe]utic\w*|\bmedicinal\b|\brejuvenesc\w*|\b(?:rugas?|celulites?|estrias?|acnes?)\b"
         r"|\bn[ãa]o (?:\w+ ){0,2}cansa[mr]?\b|\bsem cansa(?:r|[çc]o)\b"
         r"|\bmassag\w*|\bpostura\b|\bortop[ée]dic\w*|\brelaxa(?:r|m|ndo)? " + _CORPO, re.I)),
+    (PROMETE_NO_CORPO, re.compile(
+        r"\bpar(?:a|am|ou|aram|ar) de cair\b|\bqueda (?:capilar|(?:de|do|dos|da) " + _PELOS + r")\b|\bantiqueda\b"
+        r"|\bcabelos? (?:\w+ ){0,4}(?:cair|cai|caem|caindo|caiu|ca[íi]am?)\b(?! (?:\w+ )?(?:rosto|olhos?|cara|testa|ombros?)\b)"
+        r"|\bfios? (?:\w+ ){0,3}(?:cair|cai|caem|caindo) (?:\w+ )?(?:pente|escova|banho|ralo|travesseiro)\b"
+        r"|\bcresc\w+ (?:\w+ ){0,3}" + _PELOS + r"\b|\b" + _PELOS + r" (?:\w+ ){0,4}cresc\w+|\bcrescimento capilar\b"
+        r"|\bclare(?:ia|iam|ar|ou|ando) (?:\w+ ){0,2}(?:pele|manchas?|axilas?|virilha|dentes?|rosto)\b"
+        r"|\bdentes (?:mais )?branc\w+|\bmanchas? (?:da|na|do|no) (?:pele|rosto)\b"
+        r"|\b(?:espinhas?|cravos?|olheiras?|melasma)\b(?! da [íi]ndia)"
+        r"|\bperd\w+ (?:\w+ ){0,2}(?:peso|barriga|medidas|quilos?)\b|\bsec\w+ (?:a )?barriga\b"
+        r"|\bqueim\w+ (?:\w+ ){0,2}(?:gordur\w+|calorias?)\b|\bbarriga (?:chapada|negativa|sequinha)\b"
+        r"|\bimunidade\b|\bcolesterol\b|\bdiabet\w*|\bpress[ãa]o alta\b|\bdetox\b", re.I)),
     (PROMETE_DEMAIS, re.compile(
         r"\bgarant(?!a [oa]s? s|a j[áa]|ir [oa]s? s)\w*|\bdurar[áa]?\b"
         r"|\bduram? (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
@@ -37,9 +52,9 @@ _PROMESSAS = (
         r"|\b(?:sem|nem) (?:uma|nenhuma) gota\b|\bzero (?:[óo]leo|gordura)\b"
         r"|\b(?:mesmo|nem|at[ée] (?:em|n[oa]s?|com)) (?:\w+ ){0,6}(?:molhad|[úu]mid)\w*", re.I)),
 )
-# O que o produto faz, quando o nome dele diz: o "massageador de pescoço" pode dizer que massageia, e a "calcinha sem
-# marcar", que não marca o corpo; que alivia a dor, não.
-_O_QUE_ELE_FAZ = re.compile(r"\b(massag|relax|postur|ortop[ée]d)|\b(?:n[ãa]o|sem) (manch|marc|apert|encolh)", re.I)
+# O que o produto faz, quando o nome dele diz: o "massageador de pescoço" pode dizer que massageia, a "calcinha sem marcar",
+# que não marca o corpo, e o "removedor de cravos", que tira o cravo; que alivia a dor ou que faz o cabelo crescer, nunca.
+_O_QUE_ELE_FAZ = re.compile(r"\b(massag|relax|postur|ortop[ée]d|crav|espinh|olheir)|\b(?:n[ãa]o|sem) (manch|marc|apert|encolh)", re.I)
 
 
 def _faz(texto):
@@ -47,7 +62,7 @@ def _faz(texto):
 
 
 def promessa(texto, nome=""):
-    """O porquê fixo (PROMETE_SAUDE ou PROMETE_DEMAIS) do texto que promete; "" quando ele serve. nome: o do produto."""
+    """O porquê fixo (PROMETE_SAUDE, PROMETE_NO_CORPO ou PROMETE_DEMAIS) do texto que promete; "" quando serve. nome: o do produto."""
     pode = _faz(nome)
     for porque, padrao in _PROMESSAS:
         if any(not _faz(achado.group()) & pode for achado in padrao.finditer(texto or "")):
