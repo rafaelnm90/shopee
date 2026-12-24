@@ -148,6 +148,8 @@ SEM_CONFERIR = ("⚠️ <b>Confira o produto antes de postar:</b> agora não con
                 "diferente vira punição.\n")
 SEM_TEXTO_DA_IA = "a IA não gerou o texto; o vídeo foi pulado"
 VIOLACAO = "vídeo pulado por possível violação das diretrizes"
+# O logo de uma loja, o @ de quem gravou ou a marca de outro app por cima do vídeo dos outros (LOGOS_POR_CIMA, logo_que_tira).
+COM_LOGO = "vídeo de lado: tem por cima o logo de uma loja, o @ de outra pessoa ou a marca de outro app"
 
 PROMPT = """Atue como um especialista em Growth Hacking e Marketing para Shopee. Analise \
 detalhadamente o vídeo (produto, estilo e público-alvo) e gere o texto para postar na Shopee Vídeo.
@@ -1411,11 +1413,19 @@ COM_ROSTO, SEM_ROSTO = "1", "0"
 
 # O logo de uma loja, o @ do criador ou a marca d'água de outro app por cima do vídeo, que a IA anota no mesmo pedido
 # ("logo" do PROMPT): a Shopee não recomenda vídeo de terceiros e proíbe a marca d'água de outro app, e o vídeo de
-# 22/12/2026, às 18h52, tinha o logo de uma loja o tempo todo. Só medindo, no registro: com os números, o Claude decide se
-# eles ficam de lado. DECISOES.md, Shopee Vídeo.
+# 22/12/2026, às 18h52, tinha o logo de uma loja o tempo todo. Eles ficam de lado, e quase não fazem falta (no dia seguinte, 13
+# de 13 vídeos vieram sem nada por cima); nas fontes do próprio Rafael, o @ pode ser o dele. Decisão do Claude pela P449 1
+# (24/12/2026): DECISOES.md, Shopee Vídeo.
 LOGOS_POR_CIMA = {"": "sem logo", "loja": "logo ou nome de loja", "criador": "@ ou nome do criador",
                   "app": "marca d'água de outro app"}
 PROCESSO_DO_LOGO = "vídeo da fonte: logo por cima"
+
+
+def logo_que_tira(textos, fonte):
+    """O que o vídeo dos outros tem por cima e o deixa de fora ("logo ou nome de loja"), ou "" (também nas fontes dele)."""
+    logo = (textos or {}).get("logo") or ""
+    return LOGOS_POR_CIMA[logo] if logo and fonte not in apelacoes.FONTES_PROPRIAS else ""
+
 
 # O vídeo feito por IA pede o Rótulo de conteúdo gerado por IA (P8). Quem diz é a IA que escreve o título ("feito_por_ia" do
 # PROMPT) e, desde 23/12/2026, também a marca que a ferramenta grava no arquivo (videos.marca_de_ia): os vídeos de IA de
@@ -1988,12 +1998,11 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
         # As frases do resultado são fixas (_preparar_e_enviar).
         registro_processos.registrar("shopee_video", "assistente: envio", resultado,
                                      ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO,
-                                                              FORA_DO_TEMPO, OUTRO_PRODUTO)
+                                                              FORA_DO_TEMPO, OUTRO_PRODUTO, COM_LOGO)
                                      else resultado in (MANDADO_NO_PRIVADO, ESPERANDO_O_CLAUDE))
         if na_hora and resultado == MANDADO_NO_PRIVADO:
             _anotar_o_tempo(medida)
-        if resultado not in (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO,
-                             FORA_DO_TEMPO, OUTRO_PRODUTO):
+        if resultado not in (*DE_LADO, JA_POSTADO):
             return resultado
         if no_grupo and resultado in SEM_CUSTO:
             # O pedido do Rafael no grupo passa pelo vídeo que fica de lado sem gastar a IA nem a edição sem contar nas
@@ -2026,7 +2035,7 @@ PASSADOS_POR_PEDIDO = 30
 # O que fica de lado pelo próprio vídeo: o próximo vai no lugar, no mesmo pedido. A IA sem resposta para o pedido
 # (o próximo vídeo também ficaria sem o texto, e cada um que passa sai da fonte).
 DE_LADO = (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, VIOLACAO, JA_COM_OUTRO, MESMO_VIDEO, FORA_DO_TEMPO,
-           OUTRO_PRODUTO)
+           OUTRO_PRODUTO, COM_LOGO)
 
 
 async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PADRAO):
@@ -2054,7 +2063,7 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
         if resultado != JA_RECEBIDO:
             registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, resultado,
                                          ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, MESMO_VIDEO,
-                                                                  FORA_DO_TEMPO, OUTRO_PRODUTO)
+                                                                  FORA_DO_TEMPO, OUTRO_PRODUTO, COM_LOGO)
                                          else resultado == MANDADO_AO_AMIGO)
         if resultado == MANDADO_AO_AMIGO:
             _anotar_o_tempo(medida)
@@ -2338,6 +2347,10 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
                                f"possível violação das diretrizes: {html.escape(textos['motivo'] or 'sem motivo')}",
                                parse_mode="HTML")
         return VIOLACAO
+    logo = logo_que_tira(textos, fonte)
+    if logo:
+        registrar(video["id"], "logo_por_cima", logo, agora, amigo=dono)
+        return COM_LOGO
     # Bebida alcoólica em espera (P111): fica de lado, e vai o próximo vídeo.
     if bebida_em_espera(textos):
         registrar(video["id"], "bebida_em_espera", MOTIVO_BEBIDA_EM_ESPERA, agora, amigo=dono)

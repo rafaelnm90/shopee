@@ -8681,6 +8681,11 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
         avisar(f"⚠️ Robô da Shopee Vídeo: pulei o vídeo. A IA viu possível violação das diretrizes: "
                f"{textos['motivo'] or 'sem motivo'}")
         raise Parada("a IA viu violação das diretrizes", do_video=True)
+    # O logo de uma loja, o @ de outra pessoa ou a marca de outro app por cima do vídeo da fonte (assistente.logo_que_tira);
+    # o vídeo de IA do dia é do próprio robô.
+    logo = "" if video.get("video_ia") else assistente.logo_que_tira(textos, fonte)
+    if logo:
+        raise Parada(f"o vídeo tem por cima: {logo}", do_video=True)
     # Bebida alcoólica em espera enquanto a página oficial das diretrizes a proíbe: fica de lado
     # antes dos produtos a mais e da edição. Escolha do Rafael (31/10, P111): DECISOES.md,
     # Shopee Vídeo.

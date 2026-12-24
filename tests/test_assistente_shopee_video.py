@@ -613,9 +613,50 @@ def test_envio_manda_video_e_mensagem_e_registra(monkeypatch):
 def test_violacao_pula_o_video_e_diz_o_motivo(monkeypatch):
     _preparar(monkeypatch, {**TEXTOS, "violacao": True, "motivo": "marca d'água do TikTok"})
     bot = Bot()
-    assert "violação" in rodar(asv.preparar_e_enviar(bot, 42))
-    assert bot.videos == [] and "marca d&#x27;água do TikTok" in bot.mensagens[0][1]
+    assert "não há vídeo" in rodar(asv.preparar_e_enviar(bot, 42))
+    assert bot.videos == [] and "violação" in bot.mensagens[0][1] and "marca d&#x27;água do TikTok" in bot.mensagens[0][1]
     assert asv.proximo_video() is None and asv.enviados_hoje() == 0
+
+
+@pytest.mark.parametrize("logo", ["loja", "criador", "app"])
+def test_o_video_com_o_logo_de_outro_por_cima_fica_de_lado_e_vai_o_proximo(monkeypatch, logo):
+    # 24/12/2026: com 8 pontos na conta, uma punição a mais deixa o Rafael 7 dias sem postar.
+    _preparar(monkeypatch, TEXTOS)
+    respostas = {"com_logo.mp4": {**TEXTOS, "logo": logo}}
+
+    async def gerar(arquivo, nome="", leves=False, **_k):
+        return dict(respostas.get(os.path.basename(arquivo), TEXTOS))
+    monkeypatch.setattr(asv, "gerar_textos", gerar)
+    _fila(("limpo", LEGENDA, "archive/limpo.mp4", "2026-12-02 09:00"),
+          ("logo", LEGENDA, "archive/com_logo.mp4", "2026-12-02 11:00"))
+    bot = Bot()
+    monkeypatch.setattr(asv.apelacoes, "FONTES_PROPRIAS", ())
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
+    assert [nome for _para, nome in bot.videos] == ["limpo.mp4"] and len(bot.mensagens) == 1
+    assert consultar("SELECT status, motivo FROM shopee_video_enviados WHERE id_unico = 'logo'") == (
+        "logo_por_cima", asv.LOGOS_POR_CIMA[logo])
+    assert consultar("SELECT COUNT(*), MAX(ok) FROM registro_processos WHERE processo = 'assistente: envio' "
+                     "AND resultado = ?", asv.COM_LOGO) == (1, None)
+
+
+def test_nos_videos_do_proprio_rafael_o_logo_por_cima_pode_ser_o_dele():
+    assert asv.logo_que_tira({"logo": "criador"}, "autorais") == "" == asv.logo_que_tira({"logo": ""}, "viral")
+    assert asv.logo_que_tira(None, "viral") == "" == asv.logo_que_tira({"logo": None}, "viral")
+    assert asv.logo_que_tira({"logo": "criador"}, "viral") == "@ ou nome do criador"
+
+
+def test_depois_da_violacao_vai_o_proximo_video_no_mesmo_horario(monkeypatch):
+    # Antes, o horário acabava no aviso da violação, e o Rafael ficava sem vídeo nele.
+    _preparar(monkeypatch, TEXTOS)
+
+    async def gerar(arquivo, nome="", leves=False, **_k):
+        return {**TEXTOS, "violacao": os.path.basename(arquivo) == "ruim.mp4", "motivo": "arma"}
+    monkeypatch.setattr(asv, "gerar_textos", gerar)
+    _fila(("bom", LEGENDA, "archive/bom.mp4", "2026-12-02 09:00"), ("ruim", LEGENDA, "archive/ruim.mp4", "2026-12-02 11:00"))
+    bot = Bot()
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
+    assert [nome for _para, nome in bot.videos] == ["bom.mp4"]
+    assert "violação" in bot.mensagens[0][1] and "Postagem pronta" in bot.mensagens[1][1]
 
 
 def test_ia_sem_resposta_pula_o_video_sem_mandar(monkeypatch):
@@ -2927,7 +2968,7 @@ def test_o_video_na_hora_que_nao_vai_larga_o_que_corria_junto(monkeypatch):
     monkeypatch.setattr(asv, "links_a_mais", links_a_mais)
     monkeypatch.setattr(asv, "textos_do_video", textos_do_video)
     _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"))
-    assert rodar(um_pedido()) == asv.VIOLACAO and largados == ["novo"]
+    assert "não há vídeo" in rodar(um_pedido()) and largados == ["novo"]
 
 
 def test_sem_os_estilos_ligados_o_video_na_hora_vai_com_a_edicao_normal(monkeypatch):

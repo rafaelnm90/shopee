@@ -2999,6 +2999,20 @@ def test_violacao_com_o_titulo_vazio_pula_o_video_na_hora(monkeypatch, avisos):
     assert robo.listar("pulado") and any("possível violação" in aviso and "lingerie" in aviso for aviso in avisos)
 
 
+@pytest.mark.parametrize("do_rafael, pula", [((), True), (("autorais",), False)])
+def test_o_robo_deixa_de_lado_o_video_dos_outros_com_logo_por_cima(monkeypatch, avisos, do_rafael, pula):
+    _fonte(monkeypatch)
+    monkeypatch.setattr(robo.assistente.apelacoes, "FONTES_PROPRIAS", do_rafael)
+
+    async def textos(arquivo, nome, **_k):
+        return {"violacao": False, "motivo": "", "titulo": TITULO, "comentario": "Amei! #achadinhos", "logo": "loja"}
+
+    monkeypatch.setattr(robo.assistente, "textos_do_video", textos)
+    resultado = robo.rodada(preparar=True, d=AppDeMentira(), agora=momento("2026-10-22 23:59"))
+    assert ("o vídeo tem por cima: logo ou nome de loja" in resultado) is pula
+    assert bool(robo.listar("pulado")) is pula
+
+
 def test_ia_sem_o_json_ou_sem_o_titulo_anota_qual_dos_dois(monkeypatch, avisos):
     # Sem erro do Google, o registro diz se a IA respondeu sem o JSON ou com o JSON sem o título.
     from conftest import consultar
