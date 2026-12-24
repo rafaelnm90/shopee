@@ -37,6 +37,8 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
+import time
 
 import assistente_shopee_video as assistente
 import cena_da_frase
@@ -1461,7 +1463,7 @@ def _faixa_da_capa(capa, faixa, lados=None):
 
 
 def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-           rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, cena=None):
+           rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, cena=None, letreiros=()):
     """
     O vídeo editado com a foto (bytes) em destino: "" quando deu certo, ou o motivo fixo.
     Com avisos=True (bebida alcoólica), a capa com os avisos abre o vídeo no lugar da foto;
@@ -1484,7 +1486,8 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
     medido (LUFS) e o ganho (dB). A foto (ou a capa) abre o vídeo por segundos (sem eles, SEGUNDOS_DA_FOTO;
     o Editar ✏️ de um rascunho usa o tempo com que ele foi feito, P221 1). A seta entra aos
     ENTRADA_DA_MAOZINHA s do vídeo, com o cartão do app, aparecendo em SURGIR_DA_MAOZINHA (P239 1). A cena da frase do
-    começo (cena_da_frase.fazer), quando vem, vai entre a foto e o vídeo.
+    começo (cena_da_frase.fazer), quando vem, vai entre a foto e o vídeo. Os letreiros [(imagem, início, fim, x, y)] (os
+    textos do Editor 2) vão por cima do vídeo, por baixo da miniatura e da seta, nos segundos dele, na mesma gravação.
     """
     escolhas = escolhas_certas(escolhas)
     lado = escolhas["miniatura"]
@@ -1529,7 +1532,7 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
                                        espera_da_seta=max(0.0, ENTRADA_DA_MAOZINHA - segundos),
                                        surgir_da_seta=SURGIR_DA_MAOZINHA,
                                        espera_da_miniatura=escolhas.get(MINIATURA_EM, 0.0),
-                                       **({"cena": cena} if cena else {}))
+                                       **({"cena": cena} if cena else {}), **({"letreiros": letreiros} if letreiros else {}))
 
 
 def largura_da_miniatura(miniatura):
@@ -4760,7 +4763,6 @@ def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamad
     por_cima e nos_momentos, P220 1), e resumo["nao_entraram"] diz quantos e por quê; as setinhas e a moldura
     somem enquanto o que o criador pôs passa pelo lugar delas, e resumo["sob_o_criador"] diz quando (P218 1).
     """
-    com_a_cena = {"cena": cena} if cena else {}
     escolhas = escolhas_certas(escolhas)
     caixa = VIDRO if vidro else caixa_dos_textos(cor)
     fora = {}
@@ -4779,17 +4781,10 @@ def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamad
         resumo["nao_entraram"] = fora
     if sem_fala:
         resumo["sob_o_criador"] = {"legenda": sem_fala}
-    if not letreiros:
-        return (editar(video, foto, destino, avisos, musica, capa, miniatura, outras_fotos, rotulo_de_ia, cor=cor,
-                       escolhas=escolhas, por_cima=por_cima, anotar=resumo, segundos=segundos, **com_a_cena), resumo)
-    with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino))) as pasta:
-        corpo = os.path.join(pasta, "com_textos.mp4")
-        # O vídeo inteiro numa parte só, na velocidade dele: só os textos entram por cima.
-        motivo = videos.com_cortes_e_ritmo(video, [(0.0, original, 1.0)], corpo, letreiros, ESPERA_MAXIMA)
-        if motivo:
-            return motivo, resumo
-        return (editar(corpo, foto, destino, avisos, musica, capa, miniatura, outras_fotos, rotulo_de_ia, cor=cor,
-                       escolhas=escolhas, por_cima=por_cima, anotar=resumo, segundos=segundos, **com_a_cena), resumo)
+    # O vídeo inteiro, na velocidade dele: só os textos entram por cima, na mesma gravação da capa e da seta.
+    return (editar(video, foto, destino, avisos, musica, capa, miniatura, outras_fotos, rotulo_de_ia, cor=cor,
+                   escolhas=escolhas, por_cima=por_cima, anotar=resumo, segundos=segundos,
+                   **({"cena": cena} if cena else {}), **({"letreiros": letreiros} if letreiros else {})), resumo)
 
 
 # Como saiu o vídeo que vai ao ar, para o registro (textos fixos: o checkup conta por eles).
@@ -4991,6 +4986,39 @@ def _largar_o_corpo(arquivo):
             pass
 
 
+# Quanto tempo cada parte da edição levou, em cada vídeo que vai ao ar: onde o vídeo pedido na hora gasta o dele (P447 1).
+PROCESSO_DAS_ETAPAS = "edição do vídeo: tempo das etapas"
+
+
+class _Etapas:
+    """O cronômetro das partes da edição: feita(nome) fecha a de agora e começa a seguinte."""
+
+    def __init__(self):
+        self.partes, self.desde = [], time.monotonic()
+
+    def feita(self, nome):
+        agora = time.monotonic()
+        self.partes.append((nome, agora - self.desde))
+        self.desde = agora
+
+    def registrar(self, estilo, duracao):
+        registro_processos.registrar("shopee_video", PROCESSO_DAS_ETAPAS, estilo, f"vídeo de {duracao:.0f} s: " + ", ".join(
+            f"{nome} {segundos:.0f} s" for nome, segundos in self.partes), ok=None)
+
+
+def _adiantar_as_medidas(video):
+    """
+    As medidas do vídeo que a edição usa depois dos textos da IA (a borda preta, o volume e a fala), feitas enquanto ela
+    responde: o videos.py guarda cada uma. Devolve o que espera o fim delas.
+    """
+    def medir():
+        for medida in (videos.recorte_da_tela, videos.mudo, videos.volume_do_som, videos.palavras_faladas):
+            medida(video)
+    ao_lado = threading.Thread(target=medir, daemon=True)
+    ao_lado.start()
+    return ao_lado.join
+
+
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
                        corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0):
@@ -5062,8 +5090,13 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     formula = None
     if medir_a_abertura and METADE_COM_A_FORMULA and produto:
         formula = tirar_a_vez_da_formula() == COM_A_FORMULA
+    etapas = _Etapas()
+    esperar_as_medidas = _adiantar_as_medidas(video) if produto and not corpo_da_skill else None
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
                             **({"formula": formula} if formula is not None else {})) if produto else {}
+    if esperar_as_medidas:
+        esperar_as_medidas()
+    etapas.feita("textos")
     if textos and tem_musica:
         textos["tem_musica"] = textos["musica_certa"] = True
     if corpo_da_skill and sem_a_chamada and textos:
@@ -5094,6 +5127,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                 textos["chamada"] = ""
                 registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM, NA_VOZ, "", ok=None)
             escolhas = dict(escolhas, legenda=False)
+        etapas.feita("estilo")
     # O corpo pronto vai com o som dele: o que o Claude deixou (o do Flow como veio, lição 12 do licoes_edicao.md) ou o
     # do estilo.
     musica_da_vez = None if corpo else musicas_de_fundo(
@@ -5214,12 +5248,14 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                              "musica": musica_da_vez[0] if musica_da_vez else "", "avisos": bool(avisos),
                              "rotulo_de_ia": bool(rotulo_de_ia), "escolhas": escolhas,
                              "segundos_da_foto": SEGUNDOS_DA_FOTO, **({"da_skill": True} if corpo else {})}
+    etapas.feita("capa e lugares")
     if vai_a_cena:
         pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
         cena = _a_cena_da_frase(video, corpo or com_musica or video, textos, produto, cor, pasta_da_cena, baixinha,
                                 bool(musica), plano)
         if anotar is not None and cena:
             anotar["refazer"]["cena"] = cena["cena"]
+        etapas.feita("cena")
     if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR and (cena or not corpo):
         # Quantos vídeos abrem com a frase do começo e quantos com o nome no lugar dela (P343 2).
         registro_processos.registrar("shopee_video", PROCESSO_DO_GANCHO,
@@ -5243,6 +5279,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         # O erro no meio do Editor 2 também deixa o vídeo ir com o Editor 1.
         motivo_2, resumo = f"erro ({type(e).__name__})", {}
     if not motivo_2:
+        etapas.feita("montagem")
+        etapas.registrar(nome_do_estilo or ("com a edição do Claude" if corpo_da_skill else "Normal"), videos.duracao(video))
         postas = resumo.get("legendas", 0)
         # Com as palavras e os segundos de fala, o checkup vê se a IA resume a fala (poucas palavras
         # por segundo): a legenda é a fala inteira (pedido do Rafael, 02/11).

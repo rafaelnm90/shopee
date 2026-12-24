@@ -205,12 +205,24 @@ def _na_menor(imagem):
     return cv2.resize(imagem, MENOR, interpolation=cv2.INTER_AREA)
 
 
-def _aumentada(imagem):
-    """Da tela menor para o tamanho do vídeo."""
-    return cv2.resize(imagem, (LARGURA, ALTURA), interpolation=cv2.INTER_LINEAR)
+def _aumentada(imagem, perto=1.0, na_menor=False):
+    """
+    Da tela menor para o tamanho do vídeo (na_menor: nela mesma), com a câmera `perto` do meio dela (base.aproximar), numa
+    conta só.
+    """
+    para = MENOR if na_menor else (LARGURA, ALTURA)
+    if perto == 1.0:
+        return imagem if na_menor else cv2.resize(imagem, para, interpolation=cv2.INTER_LINEAR)
+    vezes = perto * para[0] / MENOR[0]
+    # O meio de cada ponto da tela menor vai ao meio dos pontos dele no vídeo.
+    desvio = [para[k] / 2 - vezes * MENOR[k] / 2 + (vezes - 1) / 2 for k in range(2)]
+    return cv2.warpAffine(imagem, np.float32([[vezes, 0, desvio[0]], [0, vezes, desvio[1]]]), para, flags=cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_REFLECT)
 
 
 FRIO = np.array([0.80, 0.90, 1.10], np.float32)
+# Quanto da luz fica na imagem ainda escondida, em cada cena que apaga a tela.
+ESCURIDAO = {LUZ: 0.17, HOLOFOTE: 0.12, CORTE: 0.20}
 
 
 def _luz_no_tempo(p):
@@ -220,7 +232,7 @@ def _luz_no_tempo(p):
     return base.suave(p / 0.72) * (1 + 0.10 * math.sin(math.pi * min(1.0, max(0.0, (p - 0.45) / 0.55))))
 
 
-def _no_escuro(quadro, quanto=0.17):
+def _no_escuro(quadro, quanto):
     """O quadro (na tela menor) no escuro, um pouco frio, com o que nele brilha com cor (um visor, um led) ainda aceso."""
     f = quadro.astype(np.float32)
     maior, menor = f.max(axis=2), f.min(axis=2)
@@ -240,14 +252,14 @@ def _tom_da_cortina(cor):
     return cor * (min(max(float(cor.max()), 118.0), 158.0) / max(float(cor.max()), 1.0))
 
 
-def _meia_cortina(larguras, t, lado, tom, atras_da_frase=None):
+def _o_pano(larguras, t, lado, tom):
     """
-    A metade da esquerda (lado 1) ou da direita (-1), com as dobras apertadas quando ela se abre: (cor, alfa, sombra), na
-    tela menor. atras_da_frase: por linha, quanto do galão se apaga atrás das letras (de 0 a 1).
+    (a cor do pano de uma das metades, sem o galão, e a luz do foco nele), na tela menor. As dobras são largas e macias: a
+    conta é feita de 2 em 2 pontos e aumentada, em um quarto do tempo.
     """
     meio = MENOR[0] // 2
-    yy, xx = np.mgrid[0:MENOR[1], 0:meio + 60].astype(np.float32)
-    w = np.maximum(larguras[:, None], 1.0)
+    yy, xx = np.mgrid[0:MENOR[1]:2, 0:meio + 60:2].astype(np.float32) + 0.5
+    w = np.maximum((larguras[::2, None] + larguras[1::2, None]) / 2, 1.0)
     u = xx / w
     fase = 0.0 if lado == 1 else 1.7
     # Dobras de larguras diferentes, macias e com um pouco de balanço no pé: iguais e finas, o marrom parecia ripa de madeira.
@@ -263,16 +275,27 @@ def _meia_cortina(larguras, t, lado, tom, atras_da_frase=None):
     # O foco de teatro no meio, e o alto e o pé mais escuros.
     x_na_tela = xx if lado == 1 else MENOR[0] - 1 - xx
     foco = 0.42 + 0.78 * np.exp(-(((x_na_tela - MEIO[0]) / 373) ** 2 + ((yy - 553) / 507) ** 2))
-    cor = cor * foco[..., None]
-    # O galão dourado na beirada de dentro.
-    beira = w - xx
-    galao = np.clip(1 - np.abs(beira - 10) / 5.7, 0, 1)
+    inteira = (meio + 60, MENOR[1])
+    return cv2.resize(cor * foco[..., None], inteira), cv2.resize(foco, inteira)
+
+
+def _meia_cortina(larguras, t, lado, tom, atras_da_frase=None):
+    """
+    A metade da esquerda (lado 1) ou da direita (-1), com as dobras apertadas quando ela se abre: (cor, alfa, sombra), na
+    tela menor. atras_da_frase: por linha, quanto do galão se apaga atrás das letras (de 0 a 1).
+    """
+    cor, foco = _o_pano(larguras, t, lado, tom)
+    beira = np.maximum(larguras[:, None], 1.0) - np.arange(cor.shape[1], dtype=np.float32)[None, :]
+    # O galão dourado na beirada de dentro, só nas colunas por onde ele passa.
+    faixa = slice(max(0, int(larguras.min()) - 17), max(1, int(math.ceil(max(larguras.max(), 1.0))) - 3))
+    galao = np.clip(1 - np.abs(beira[:, faixa] - 10) / 5.7, 0, 1)
     if atras_da_frase is not None:
         galao = galao * (1 - atras_da_frase[:, None])
     galao = galao[..., None]
-    ouro = np.array([246, 204, 122], np.float32) * (0.62 + 0.38 * np.sin(yy / 3.7))[..., None] * np.clip(foco + 0.25, 0, 1.1)[..., None]
-    cor = cor * (1 - galao) + ouro * galao
-    return np.clip(cor, 0, 255), np.clip(beira + 0.5, 0, 1), np.where(beira < 0, 0.62 * np.exp(beira / 23), 0.0)
+    fios = 0.62 + 0.38 * np.sin(np.arange(MENOR[1], dtype=np.float32) / 3.7)
+    ouro = np.array([246, 204, 122], np.float32) * (fios[:, None] * np.clip(foco[:, faixa] + 0.25, 0, 1.1))[..., None]
+    cor[:, faixa] = cor[:, faixa] * (1 - galao) + ouro * galao
+    return np.clip(cor, 0, 255), np.clip(beira + 0.5, 0, 1), np.where(beira < 0, 0.62 * np.exp(np.minimum(beira, 0) / 23), 0.0)
 
 
 def _com_a_cortina(imagem, t, p, tom, atras_da_frase=None):
@@ -293,7 +316,9 @@ def _com_a_cortina(imagem, t, p, tom, atras_da_frase=None):
         passa = (1 - sombra) * (1 - alfa)
         a_vista[:, fatia] *= passa
         pano[:, fatia] = pano[:, fatia] * passa[..., None] + cor * alfa[..., None]
-    return imagem.astype(np.float32) * _aumentada(a_vista)[..., None] + _aumentada(pano)
+    pano = _aumentada(pano)
+    # Fechada, ela cobre a imagem toda.
+    return pano if p <= 0 else imagem.astype(np.float32) * _aumentada(a_vista)[..., None] + pano
 
 
 def _embacada(imagem, p):
@@ -312,8 +337,11 @@ def _embacada(imagem, p):
     return f * luz + np.array([26, 32, 38], np.float32) * (1 - base.suave(p)) * 0.55
 
 
-def _no_holofote(imagem, t, revela, p, centro):
-    """O escuro com a roda de luz que anda até o produto e, na revelação, cresce até a tela inteira."""
+def _no_holofote(imagem, no_escuro, t, revela, p, centro):
+    """
+    O escuro (a imagem no_escuro, na tela menor) com a roda de luz que anda até o produto e, na revelação, cresce até a tela
+    inteira.
+    """
     xx, yy = _grade()
     cx, cy = centro
     anda = base.suave((t - 0.15) / max(0.2, revela - 0.30))
@@ -322,8 +350,8 @@ def _no_holofote(imagem, t, revela, p, centro):
     raio = 124 + 56 * anda + 1500 * base.suave(p) ** 1.6
     dentro = np.clip((raio + 46 - np.hypot(xx - x, yy - y)) / 92, 0, 1)
     dentro = dentro * dentro * (3 - 2 * dentro)
-    escuro = _no_escuro(_na_menor(imagem), 0.12) * (1 - dentro)[..., None]
-    return _aumentada(escuro) + imagem.astype(np.float32) * _aumentada(dentro * (0.86 + 0.14 * base.suave(p)))[..., None]
+    acesa = imagem.astype(np.float32) * _aumentada(dentro * (0.86 + 0.14 * base.suave(p)))[..., None]
+    return _aumentada(no_escuro * (1 - dentro)[..., None]) + acesa
 
 
 # O corte: a linha vai de baixo, à esquerda, ao alto, à direita, passando pelo meio da frase.
@@ -396,6 +424,9 @@ class Cena:
         self.cena, self.revela, self.duracao = plano["cena"], float(plano["revela"]), float(plano["duracao"])
         self.quadro = np.asarray(Image.open(plano["quadro"]).convert("RGB").resize((LARGURA, ALTURA)))
         self.tom, self.centro = _tom_da_cortina(plano.get("cor")), plano.get("centro") or (MEIO[0], 700)
+        # A imagem no escuro, feita uma vez: a cada quadro, só a câmera chega perto dela.
+        escura = ESCURIDAO.get(self.cena)
+        self.no_escuro = _no_escuro(_na_menor(self.quadro), escura) if escura else None
         # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar.
         self.frase = Frase(plano["frase"], self.revela, MEIO_NO_ALTO if self.cena == HOLOFOTE else MEIO_DA_FRASE)
 
@@ -415,15 +446,15 @@ class Cena:
             pronta = imagem.astype(np.float32)
         elif self.cena == LUZ:
             luz = _luz_no_tempo(p)
-            pronta = _aumentada(_no_escuro(_na_menor(imagem)) * max(0.0, 1 - luz)) + imagem.astype(np.float32) * luz
+            pronta = _aumentada(self.no_escuro, perto) * max(0.0, 1 - luz) + imagem.astype(np.float32) * luz
         elif self.cena == CORTINA:
             pronta = _com_a_cortina(imagem, t, base.suave(p), self.tom, self._atras_da_frase(t))
         elif self.cena == EMBACADO:
             pronta = _embacada(imagem, p)
         elif self.cena == HOLOFOTE:
-            pronta = _no_holofote(imagem, t, self.revela, p, self.centro)
+            pronta = _no_holofote(imagem, _aumentada(self.no_escuro, perto, na_menor=True), t, self.revela, p, self.centro)
         else:
-            tapa = _aumentada(np.clip(_no_escuro(_na_menor(imagem), 0.20), 0, 255).astype(np.uint8))
+            tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)
             self.frase.no_quadro(tapa, t, fica=True)
             pronta = _cortada(imagem, tapa, t, self.revela)
         quadro = np.clip(pronta, 0, 255).astype(np.uint8)

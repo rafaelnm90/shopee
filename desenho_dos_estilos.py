@@ -35,9 +35,9 @@ QUADROS = videos.QUADROS_POR_SEGUNDO
 PASTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia", "estilos")
 # Três pedaços ao mesmo tempo: o servidor tem 4 núcleos, e um fica para os robôs.
 PARTES = 3
-MINIMO_POR_PARTE = 30               # quadros: o vídeo curto vai em menos pedaços
+MINIMO_POR_PARTE = 15               # quadros: o bem curto vai em menos pedaços
 # Qualidade alta: por cima deste vídeo ainda passa a edição do robô (a capa, a seta e a miniatura).
-GRAVACAO = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", *videos.ETIQUETA_DAS_CORES]
+GRAVACAO = [*videos.GRAVACAO_NO_MEIO, "-pix_fmt", "yuv420p", *videos.ETIQUETA_DAS_CORES]
 # A luz de cinema do Dinâmico, bem de leve: um pouco mais de contraste, as sombras um pouco frias e as altas um pouco
 # quentes. Vai na leitura do vídeo, pelo ffmpeg, porque no quadro inteiro em Python custaria mais que o resto.
 LUZ_DE_CINEMA = "eq=contrast=1.06,colorbalance=rs=-0.02:bs=0.03:rh=0.03:bh=-0.03"
@@ -69,13 +69,13 @@ def aproximar(imagem, vezes, x=None, y=None, dx=0.0, dy=0.0):
     if abs(vezes - 1) < 1e-4 and not dx and not dy:
         return imagem
     matriz = np.float32([[vezes, 0, (1 - vezes) * x + dx], [0, vezes, (1 - vezes) * y + dy]])
-    return cv2.warpAffine(imagem, matriz, (LARGURA, ALTURA), flags=cv2.INTER_CUBIC if vezes > 1.02 else cv2.INTER_LINEAR,
-                          borderMode=cv2.BORDER_REFLECT)
+    # No tamanho do vídeo, a ampliação cúbica leva 5 vezes o tempo da linear e, com a nitidez por cima, não muda o que se vê.
+    return cv2.warpAffine(imagem, matriz, (LARGURA, ALTURA), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 
 
 def com_nitidez(imagem, quanto=0.3):
     """Um realce leve, que devolve ao quadro aproximado o que a ampliação tira."""
-    return cv2.addWeighted(imagem, 1 + quanto, cv2.GaussianBlur(imagem, (0, 0), 1.2 * E), -quanto, 0)
+    return cv2.addWeighted(imagem, 1 + quanto, cv2.GaussianBlur(imagem, (7, 7), 1.2 * E), -quanto, 0)
 
 
 TREMOR = ((8, -6), (-7, 5), (4, -3), (-2, 1), (0, 0))
@@ -343,18 +343,19 @@ class Desenho:
 
 # --- O vídeo ---
 
-def _filtro(plano):
+def _filtro(plano, de, ate):
+    """O filtro dos quadros de a até do vídeo (sem o último): só eles são ampliados, e a luz vai antes, no tamanho do arquivo dele."""
     # A imagem sem a borda preta fina enche a tela (videos.recorte_da_tela).
     tela = f"crop={plano['recorte']},{videos.ENCHE_A_TELA_DA_EDICAO}" if plano.get("recorte") else videos.FILTRO_DA_EDICAO
-    return f"fps={QUADROS},{tela},setsar=1" + (f",{LUZ_DE_CINEMA}" if plano.get("cenas") else "")
+    # O setpts leva o pedaço ao tempo zero: sem ele, o ffmpeg enche o começo repetindo o 1º quadro, e a imagem congela.
+    return (f"fps={QUADROS},trim=start_frame={de}:end_frame={ate},setpts=PTS-STARTPTS,"
+            + (f"{LUZ_DE_CINEMA}," if plano.get("cenas") else "") + f"{tela},setsar=1")
 
 
 def quadros_do_video(plano, de, ate):
     """Os quadros de a até (sem o último) do vídeo a QUADROS por segundo, um por vez, em RGB."""
-    # O setpts leva o pedaço ao tempo zero: sem ele, o ffmpeg enche o começo repetindo o 1º quadro, e a imagem congela.
-    comando = ["ffmpeg", "-v", "error", "-i", plano["video"], "-an", "-vf",
-               f"{_filtro(plano)},trim=start_frame={de}:end_frame={ate},setpts=PTS-STARTPTS", "-frames:v", str(ate - de),
-               "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    comando = ["ffmpeg", "-v", "error", "-i", plano["video"], "-an", "-vf", _filtro(plano, de, ate),
+               "-frames:v", str(ate - de), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     tamanho = LARGURA * ALTURA * 3
     leitor = subprocess.Popen(comando, stdout=subprocess.PIPE)
     ultimo = None

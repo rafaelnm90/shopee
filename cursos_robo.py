@@ -8398,11 +8398,13 @@ def _aula_da_plataforma_nova():
 # leitura passou de 2 h depois do fim da gravação, e a vez seguinte esperava por ela com o celular parado. A fila é a
 # pasta das gravações: o .json ao lado do vídeo, escrito no fim da gravação, diz que ele está pronto para ler. A
 # unidade vive até TEMPO_DO_AJUDANTE e não começa outra leitura depois de LEITURAS_ATE (a aula lida pela metade
-# voltaria do início); a seguinte continua de onde ela parou. Com o mesmo peso de antes: uma leitura por vez, com a
-# prioridade baixa da gravação (Nice 10), e a gravação para com o disco acima de LIMITE_DO_DISCO.
+# voltaria do início); a seguinte continua de onde ela parou. Uma leitura por vez, com a prioridade baixa da gravação
+# (Nice 10) e o PESO_DO_AJUDANTE: ela pode esperar, e o vídeo que alguém pediu na hora, não (24/12/2026: com uma leitura ao
+# lado, a edição de um vídeo levou mais que o dobro do tempo). A gravação para com o disco acima de LIMITE_DO_DISCO.
 UNIDADE_DO_AJUDANTE = "curso-ajudante"
 TEMPO_DO_AJUDANTE = 24 * 3600
 LEITURAS_ATE = 12 * 3600
+PESO_DO_AJUDANTE = 10           # o dos robôs é 100: com os dois querendo os núcleos, uns 90% ficam com eles
 
 
 def gravacoes_esperando():
@@ -8514,7 +8516,8 @@ def ligar_o_ajudante(rodar=None):
     ligou = rodar([
         "sudo", "-n", "systemd-run", f"--unit={UNIDADE_DO_AJUDANTE}", "--collect", "--quiet", f"--uid={os.getuid()}",
         f"--working-directory={pasta}", f"--property=RuntimeMaxSec={TEMPO_DO_AJUDANTE}", "--property=Nice=10",
-        f"--property=SyslogIdentifier={NOME_DO_AJUDANTE_NO_LOG}", "--setenv=PYTHONUNBUFFERED=1", sys.executable,
+        f"--property=CPUWeight={PESO_DO_AJUDANTE}", f"--property=SyslogIdentifier={NOME_DO_AJUDANTE_NO_LOG}",
+        "--setenv=PYTHONUNBUFFERED=1", sys.executable,
         os.path.join(pasta, "cursos_robo.py"), "ajudante"]) == 0
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DO_AJUDANTE, "ligado" if ligou else "não ligou",
                                  ok=ligou)

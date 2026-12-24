@@ -964,3 +964,70 @@ def test_o_ponto_do_video_na_tela(monkeypatch):
     assert videos.na_tela("v.mp4", 0, 0) == [0, 280] and videos.na_tela("v.mp4", 100, 100) == [720, 1000]
     monkeypatch.setattr(videos, "medidas_na_tela", lambda caminho: (0, 0))
     assert videos.na_tela("v.mp4", 50, 50) is None
+
+
+def test_cada_medida_do_mesmo_video_e_feita_uma_vez_so_ate_ele_mudar(monkeypatch, tmp_path):
+    # P447 1: a música, a narração e a montagem perguntam pelo mesmo vídeo; a conta é feita uma vez, também com duas
+    # perguntas ao mesmo tempo, e o arquivo que muda é medido de novo. O que não deu para medir é tentado de novo.
+    import threading
+    medidos, liberado = [], threading.Event()
+
+    def medir(caminho, prazo):
+        medidos.append(caminho)
+        liberado.wait(5)
+        return None if len(medidos) == 1 else -20.0
+    monkeypatch.setattr(videos, "_medir_o_volume", medir)
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"video")
+    liberado.set()
+    assert videos.volume_do_som(str(video)) is None and videos.volume_do_som(str(video)) == -20.0
+    assert videos.volume_do_som(str(video)) == -20.0 and len(medidos) == 2
+    video.write_bytes(b"video mudado")
+    liberado.clear()
+    ditos = []
+    juntos = [threading.Thread(target=lambda: ditos.append(videos.volume_do_som(str(video)))) for _ in range(3)]
+    for fio in juntos:
+        fio.start()
+    liberado.set()
+    for fio in juntos:
+        fio.join(10)
+    assert ditos == [-20.0] * 3 and len(medidos) == 3
+    # Sem o arquivo, nada fica guardado.
+    assert videos.volume_do_som(str(tmp_path / "nao_existe.mp4")) == -20.0 and len(medidos) == 4
+    assert not videos._travas_dos_arquivos
+
+
+def test_os_textos_entram_na_mesma_gravacao_da_capa(tmp_path):
+    # P464 3 (1080): o vídeo é gravado uma vez só. O texto vai no corpo, nos segundos dele, por baixo da miniatura, e o que
+    # vem antes (a foto do começo) fica sem ele.
+    import io
+    import shutil
+    import subprocess
+
+    from PIL import Image
+    if not shutil.which("ffmpeg"):
+        return
+
+    def imagem(cor, lado):
+        saida = io.BytesIO()
+        Image.new("RGBA", lado, cor).save(saida, "PNG")
+        return saida.getvalue()
+    video, destino = str(tmp_path / "v.mp4"), str(tmp_path / "d.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:size=720x1280:rate=30:duration=3",
+                    "-pix_fmt", "yuv420p", video], check=True)
+    letreiro = (imagem((255, 0, 0, 255), (300, 150)), 1.0, 2.0, 100, 600)
+    assert videos.com_foto_e_miniatura(video, imagem((0, 0, 0, 255), (400, 400)), destino, segundos=1, miniatura=0,
+                                       letreiros=[letreiro]) == ""
+
+    def cor_em(segundo, x, y):
+        quadro = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(segundo), "-i", destino, "-frames:v", "1", "-f",
+                                 "image2pipe", "-c:v", "png", "-"], capture_output=True, check=True).stdout
+        return Image.open(io.BytesIO(quadro)).convert("RGB").getpixel((x, y))
+    # O canto de cima à esquerda em (100, 600) da tela de 720x1280 é o (150, 900) do vídeo em 1080x1920.
+    assert videos.medidas_na_tela(destino) == videos.TELA_DO_ARQUIVO
+    vermelho = cor_em(2.5, 160, 910)
+    assert vermelho[0] > 200 and vermelho[2] < 60
+    for segundo, x, y in ((1.5, 160, 910), (3.5, 160, 910), (2.5, 140, 910), (2.5, 160, 890)):
+        r, _g, b = cor_em(segundo, x, y)
+        assert b > 200 and r < 60, (segundo, x, y)
+    assert abs(videos.duracao(destino) - 4.0) < 0.1

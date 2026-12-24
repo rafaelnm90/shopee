@@ -21,6 +21,7 @@ Um lugar só para que um ajuste no tratamento valha para todos os canais
 """
 import asyncio
 import hashlib
+import contextlib
 import json
 import logging
 import math
@@ -334,6 +335,8 @@ TELA_DA_EDICAO = f"{_TELA},format=yuv420p"
 TELA_DA_IMAGEM = f"format=rgb24,{_TELA},{NA_TABELA_DO_HD},format=yuv420p"
 # Cada imagem por cima do vídeo (a miniatura, a seta, a moldura, os textos), com a transparência dela.
 POR_CIMA = f"format=rgba,{NA_TABELA_DO_HD},format=yuva420p"
+# A imagem parada, repetida até o fim do vídeo depois de pronta (a entrada dela, sem o -loop).
+REPETIR = "loop=loop=-1:size=1"
 # A música de fundo entra e sai devagar, em segundos.
 ENTRADA_DA_MUSICA = 0.3
 SAIDA_DA_MUSICA = 1.5
@@ -413,11 +416,34 @@ def taxa_que_cabe(segundos):
     return taxa if taxa < TAXA_SEM_LIMITE else 0
 
 
+def _letreiros_por_cima(letreiros, primeira, entra, sai):
+    """
+    (as entradas, o filtro) que põem os letreiros [(imagem, início, fim, x, y)] por cima do vídeo do rótulo `entra`, um a um,
+    saindo em `sai`: cada imagem (PNG com fundo transparente, já no tamanho do arquivo; a terminada em .apng, animada desde
+    o início dela) com o canto de cima à esquerda em (x, y) (px de 720x1280), nesses segundos dele. `primeira`: o número da
+    entrada do 1º letreiro.
+    """
+    entradas, partes, anterior = [], [], entra
+    for i, (imagem, inicio, fim, x, y) in enumerate(letreiros):
+        entradas += ["-i", imagem]
+        # O letreiro animado (APNG: as caixas do alto, com o pulinho da P240 1) começa a animação na hora em que
+        # entra; o parado vale o vídeo todo.
+        atraso = f",setpts=PTS+{inicio:.3f}/TB" if imagem.endswith(".apng") else ""
+        seguinte = sai if i == len(letreiros) - 1 else f"t{i + 1}"
+        # Do início até antes do fim: o letreiro que acaba quando o seguinte começa (as legendas da
+        # fala) não fica junto com ele no quadro da troca, um por cima do outro.
+        partes.append(f"[{primeira + i}:v]{POR_CIMA}{atraso}[letreiro{i}];"
+                      f"[{anterior}][letreiro{i}]overlay=x={px(x)}:y={px(y)}:enable='gte(t,{inicio:.2f})*lt(t,{fim:.2f})',"
+                      f"format=yuv420p[{seguinte}]")
+        anterior = seguinte
+    return entradas, ";".join(partes)
+
+
 def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, com_audio, seta=None,
                              centro_seta=None, pulso_da_seta=(0, 1), capa=None, musica=None, total=0.0,
                              outras=(), troca=0.0, capa_do_resto=None, moldura=None, espera_da_moldura=0.0,
                              passagem=0.0, sem_seta=(), sem_moldura=(), ganho=0.0, espera_da_seta=0.0,
-                             surgir_da_seta=0.0, espera_da_miniatura=0.0, cena=None, taxa=0):
+                             surgir_da_seta=0.0, espera_da_miniatura=0.0, cena=None, taxa=0, letreiros=()):
     """
     O ffmpeg da edição: a foto em tela cheia (fundo preto) por `segundos`, ou a `capa` no
     lugar dela, quando vier (uma imagem já montada, como a da bebida alcoólica com os
@@ -447,7 +473,8 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
     ali, aparecendo em SURGIR_DA_MINIATURA: o alto fica livre para a frase do começo, de ponta a ponta. Com a `cena`
     ({"video", "som", "segundos", "revela"}, a cena da frase do começo: cena_da_frase.fazer), ela vai entre a abertura e o
     corpo, com o som dela, e a miniatura espera o fim dela; com a `musica`, a música vai abafada até ela se revelar. A `taxa`
-    (kbit/s, taxa_que_cabe) é a máxima do vídeo; 0, sem limite.
+    (kbit/s, taxa_que_cabe) é a máxima do vídeo; 0, sem limite. Os `letreiros` ([(imagem, início, fim, x, y)]:
+    _letreiros_por_cima) vão por cima do corpo, por baixo da miniatura, nos segundos dele.
     """
     na_cena = float(cena["segundos"]) if cena else 0.0
     if cena:
@@ -458,7 +485,8 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
     # do perfil, e o número de visualizações, em letras brancas, só se lê no escuro.
     # Escolha do Rafael (29/10, P72): DECISOES.md, Shopee Vídeo.
     filtro = f"[0:v]{TELA_DA_IMAGEM}[{'primeiro' if capa_do_resto else 'foto'}];"
-    filtro += f"[1:v]{tela_da_edicao(video)}{_NO_RITMO},format=yuv420p[{'so_o_corpo' if cena else 'corpo'}];"
+    do_corpo = "so_o_corpo" if cena else "corpo"
+    filtro += f"[1:v]{tela_da_edicao(video)}{_NO_RITMO},format=yuv420p[{'t0' if letreiros else do_corpo}];"
     # A miniatura entrega o corpo do vídeo em [comfoto]; com a moldura, em [semmoldura], e a
     # moldura entra por cima dele, lá no fim, saindo em [comfoto].
     fim = "semmoldura" if moldura else "comfoto"
@@ -487,11 +515,14 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
                 anterior = rotulo
         else:
             quando = f":enable='{desde}'" if desde else ""
-            filtro += f"[2:v]scale={miniatura}:-2,{POR_CIMA}{surgir}[mini];[corpo][mini]overlay={lugar}{quando}[{fim}];"
+            # A imagem entra uma vez, e o filtro a repete já pronta: lida de novo a cada quadro, ela pesava na edição.
+            filtro += (f"[2:v]scale={miniatura}:-2,{POR_CIMA},{REPETIR}{surgir}[mini];"
+                       f"[corpo][mini]overlay={lugar}{quando}[{fim}];")
     else:
         # A entrada da foto em laço continua na lista (os números das outras não mudam), sem uso.
         filtro += f"[corpo]null[{fim}];"
-    entradas = ["-loop", "1", "-t", str(segundos), "-i", capa or foto, "-i", video, "-loop", "1", "-i", foto]
+    entradas = ["-loop", "1", "-t", str(segundos), "-i", capa or foto, "-i", video,
+                *(["-loop", "1"] if outras and miniatura else []), "-i", foto]
     if seta:
         inicio, quadros = pulso_da_seta
         entradas += ["-i", seta]
@@ -499,7 +530,7 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
         # está até o primeiro quadro dela.
         atraso = f",setpts=PTS+{espera_da_seta:.3f}/TB" if espera_da_seta > 0 else ""
         surgir = f",fade=t=in:st={espera_da_seta:.3f}:d={surgir_da_seta:.3f}:alpha=1" if surgir_da_seta > 0 else ""
-        filtro += (f"[3:v]loop=loop=-1:size={quadros}:start={inicio},{POR_CIMA}{atraso}{surgir}[seta];"
+        filtro += (f"[3:v]{POR_CIMA},loop=loop=-1:size={quadros}:start={inicio}{atraso}{surgir}[seta];"
                    f"[comfoto][seta]overlay=x={px(centro_seta[0])}-w/2:y={px(centro_seta[1])}-h/2:shortest=1"
                    + (f":enable='{_fora_dos_trechos(sem_seta)}'" if sem_seta else "") + ","
                    "format=yuv420p[editado];"
@@ -555,6 +586,11 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
             espera = round(segundos * 1000)
             filtro += (f";[{indice + 1}:a]aresample=44100,aformat=channel_layouts=stereo"
                        + (f",adelay={espera}|{espera}" if musica else "") + "[da_cena]")
+    if letreiros:
+        # Também por último.
+        dos_letreiros, por_cima = _letreiros_por_cima(letreiros, entradas.count("-i"), "t0", do_corpo)
+        entradas += dos_letreiros
+        filtro += ";" + por_cima
     limite = ["-maxrate", f"{taxa}k", "-bufsize", f"{2 * taxa}k"] if taxa else []
     return (["ffmpeg", "-v", "error", "-y"] + entradas + ["-filter_complex", filtro] + saida
             + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", *limite, *ETIQUETA_DAS_CORES, "-movflags", "+faststart",
@@ -565,7 +601,7 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
                          centro_seta=None, espera=300, pulso_da_seta=(0, 1), capa=None, musica=None, outras=(),
                          moldura=None, espera_da_moldura=0.0, passagem=0.0, sem_seta=(),
                          sem_moldura=(), ganho=0.0, espera_da_seta=0.0, surgir_da_seta=0.0, espera_da_miniatura=0.0,
-                         cena=None):
+                         cena=None, letreiros=()):
     """
     Grava em destino o vídeo com a foto (bytes) no começo e em miniatura por cima, e a seta
     (caminho de uma animação APNG com fundo transparente), se vier. Com a `capa` (bytes de
@@ -581,7 +617,8 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
     `espera_da_miniatura` segundos depois dela. A seta e a moldura somem nos trechos de `sem_seta` e de
     `sem_moldura` (P218 1). Com o `ganho` (dB), o som do vídeo
     sobe ou desce esse tanto, sem estourar (P222 1). A `cena` da frase do começo (cena_da_frase.fazer) vai entre a
-    abertura e o vídeo. Devolve "" quando
+    abertura e o vídeo. Os `letreiros` (imagem PNG em bytes, parada ou animada, início, fim, x, y) vão por cima do vídeo,
+    nos segundos dele. Devolve "" quando
     deu certo, ou o motivo fixo de não ter dado (o destino não fica pela metade).
     """
     if not foto:
@@ -634,7 +671,7 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
                                            caminhos_das_outras if troca else (), troca, caminho_do_resto,
                                            caminho_da_moldura, espera_da_moldura, passagem, sem_seta,
                                            sem_moldura, ganho, espera_da_seta, surgir_da_seta, espera_da_miniatura, cena,
-                                           taxa_que_cabe(inteiro))
+                                           taxa_que_cabe(inteiro), _gravar_os_letreiros(letreiros, pasta))
         try:
             feito = subprocess.run(comando, capture_output=True, timeout=espera)
         except subprocess.TimeoutExpired:
@@ -911,11 +948,64 @@ def som_por_janela(caminho, janela=0.5, timeout=120):
     return volumes
 
 
+# O que já foi medido de cada arquivo (o volume do som, o som por janela), enquanto ele não muda: a música, a narração e a
+# montagem perguntam pelo mesmo vídeo, e o vídeo pedido na hora não espera a mesma conta duas vezes (P447 1). Só as últimas
+# MEDIDAS_GUARDADAS, e só a que deu certo.
+MEDIDAS_GUARDADAS = 24
+_medidas = OrderedDict()
+_travas_dos_arquivos = {}
+_trava_das_medidas = threading.Lock()
+
+
+@contextlib.contextmanager
+def _um_por_vez(chave):
+    """Quem pede a mesma medida do mesmo arquivo ao mesmo tempo espera a de quem chegou antes, em vez de medir de novo."""
+    with _trava_das_medidas:
+        trava, quantos = _travas_dos_arquivos.get(chave, (None, 0))
+        trava = trava or threading.Lock()
+        _travas_dos_arquivos[chave] = (trava, quantos + 1)
+    try:
+        with trava:
+            yield
+    finally:
+        with _trava_das_medidas:
+            trava, quantos = _travas_dos_arquivos[chave]
+            if quantos > 1:
+                _travas_dos_arquivos[chave] = (trava, quantos - 1)
+            else:
+                del _travas_dos_arquivos[chave]
+
+
+def _medida_uma_vez(nome, caminho, medir):
+    """O que medir() diz do arquivo, guardado enquanto ele não muda (marca_do_arquivo); o None é medido de novo."""
+    marca = marca_do_arquivo(caminho)
+    if marca is None:
+        return medir()
+    chave = (nome, marca)
+    with _um_por_vez(chave):
+        with _trava_das_medidas:
+            if chave in _medidas:
+                _medidas.move_to_end(chave)
+                return _medidas[chave]
+        medida = medir()
+        if medida is not None:
+            with _trava_das_medidas:
+                _medidas[chave] = medida
+                while len(_medidas) > MEDIDAS_GUARDADAS:
+                    _medidas.popitem(last=False)
+        return medida
+
+
 def volume_do_som(caminho, timeout=120):
     """
     O volume do som do vídeo em LUFS (a medida das redes, EBU R128, do começo ao fim), pelo loudnorm do
-    ffmpeg; None sem a trilha de áudio, no silêncio ou quando não dá para medir (P222 1).
+    ffmpeg; None sem a trilha de áudio, no silêncio ou quando não dá para medir (P222 1). O mesmo arquivo, sem mudar, é
+    medido uma vez só.
     """
+    return _medida_uma_vez("volume", caminho, lambda: _medir_o_volume(caminho, timeout))
+
+
+def _medir_o_volume(caminho, timeout):
     try:
         feito = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", caminho, "-vn", "-af",
                                 "loudnorm=print_format=json", "-f", "null", "-"], capture_output=True, timeout=timeout)
@@ -963,7 +1053,7 @@ def mudo(caminho, timeout=120):
         return False
     if not tem_audio(caminho):
         return True
-    volumes = som_por_janela(caminho, timeout=timeout)
+    volumes = _medida_uma_vez("janelas", caminho, lambda: som_por_janela(caminho, timeout=timeout) or None)
     return bool(volumes) and max(volumes) <= VOLUME_DO_MUDO
 
 
@@ -999,10 +1089,22 @@ def palavras_faladas(caminho):
     if not os.path.exists(caminho):
         return None
     marca = marca_do_arquivo(caminho)
-    with _trava_das_falas:
-        if marca is not None and marca in _falas_ouvidas:
-            _falas_ouvidas.move_to_end(marca)
-            return list(_falas_ouvidas[marca])
+    with _um_por_vez(("fala", marca)):
+        with _trava_das_falas:
+            if marca is not None and marca in _falas_ouvidas:
+                _falas_ouvidas.move_to_end(marca)
+                return list(_falas_ouvidas[marca])
+        palavras = _ouvir_as_palavras(caminho)
+        if palavras is not None and marca is not None:
+            with _trava_das_falas:
+                _falas_ouvidas[marca] = tuple(palavras)
+                _falas_ouvidas.move_to_end(marca)
+                while len(_falas_ouvidas) > FALAS_GUARDADAS:
+                    _falas_ouvidas.popitem(last=False)
+        return palavras
+
+
+def _ouvir_as_palavras(caminho):
     try:
         from faster_whisper import WhisperModel
     except ImportError:
@@ -1010,18 +1112,11 @@ def palavras_faladas(caminho):
     try:
         modelo = WhisperModel(MODELO_DA_FALA, device="cpu", compute_type="int8")
         trechos, _info = modelo.transcribe(caminho, language="pt", vad_filter=True, word_timestamps=True)
-        palavras = [(float(palavra.start), float(palavra.end), palavra.word.strip())
-                    for trecho in trechos for palavra in (trecho.words or []) if palavra.word.strip()]
+        return [(float(palavra.start), float(palavra.end), palavra.word.strip())
+                for trecho in trechos for palavra in (trecho.words or []) if palavra.word.strip()]
     except Exception as e:
         logger.warning(f"⚠️ [Vídeos] O reconhecimento de voz não ouviu o vídeo: {type(e).__name__}")
         return None
-    if marca is not None:
-        with _trava_das_falas:
-            _falas_ouvidas[marca] = tuple(palavras)
-            _falas_ouvidas.move_to_end(marca)
-            while len(_falas_ouvidas) > FALAS_GUARDADAS:
-                _falas_ouvidas.popitem(last=False)
-    return palavras
 
 
 def fala_em_trechos(caminho):
@@ -1471,6 +1566,8 @@ def folhas_das_fotos(fotos, pasta):
 
 # Na emenda de dois trechos, o som entra e sai em 30 ms, sem estalo.
 EMENDA_DO_SOM = 0.03
+# O vídeo que ainda passa por outra edição: qualidade alta e gravação mais rápida, com o arquivo maior, que sai logo.
+GRAVACAO_NO_MEIO = ["-c:v", "libx264", "-preset", "superfast", "-crf", "17"]
 
 
 def recorte_do_zoom(zoom):
@@ -1486,11 +1583,9 @@ def comando_cortes_e_ritmo(video, trechos, destino, com_audio, letreiros=()):
     """
     O ffmpeg do vídeo remontado: trechos = [(início, fim, velocidade)], cada pedaço do vídeo
     original na ordem da lista (que pode trocar a ordem do original), na velocidade dele (o som acompanha, sem mudar o tom; o que não está
-    em nenhum trecho sai). Sai em 1080x1920. letreiros = [(imagem, início, fim, x, y)]: cada
-    imagem (PNG com fundo transparente, já no tamanho do arquivo; a terminada em .apng, animada desde o início) por cima,
-    com o canto de cima à esquerda em (x, y) (px de 720x1280), nesses segundos do vídeo já remontado. O trecho com um 4º
-    número maior que 1 (o zoom) entra aproximado por ele (recorte_do_zoom); com algum assim, cada trecho já vai a 1080x1920
-    antes da emenda.
+    em nenhum trecho sai). Sai em 1080x1920, com os letreiros [(imagem, início, fim, x, y)] por cima, nos segundos do vídeo
+    já remontado (_letreiros_por_cima). O trecho com um 4º número maior que 1 (o zoom) entra aproximado por ele
+    (recorte_do_zoom); com algum assim, cada trecho já vai a 1080x1920 antes da emenda.
     """
     quantos = len(trechos)
     filtro = f"[0:v]split={quantos}" + "".join(f"[v{i}]" for i in range(quantos)) + ";"
@@ -1515,30 +1610,32 @@ def comando_cortes_e_ritmo(video, trechos, destino, com_audio, letreiros=()):
     filtro += f"{juntar}concat=n={quantos}:v=1:a={1 if com_audio else 0}[corpo]" + ("[som]" if com_audio else "") + ";"
     filtro += (f"[corpo]fps={QUADROS_POR_SEGUNDO},{FILTRO_DA_EDICAO if com_zoom else tela_da_edicao(video)},setsar=1,"
                "format=yuv420p[t0]")
-    entradas = ["-i", video]
-    for i, (imagem, inicio, fim, x, y) in enumerate(letreiros):
-        entradas += ["-i", imagem]
-        # O letreiro animado (APNG: as caixas do alto, com o pulinho da P240 1) começa a animação na hora em que
-        # entra; o parado vale o vídeo todo.
-        atraso = f",setpts=PTS+{inicio:.3f}/TB" if imagem.endswith(".apng") else ""
-        # Do início até antes do fim: o letreiro que acaba quando o seguinte começa (as legendas da
-        # fala) não fica junto com ele no quadro da troca, um por cima do outro.
-        filtro += (f";[{i + 1}:v]{POR_CIMA}{atraso}[letreiro{i}];"
-                   f"[t{i}][letreiro{i}]overlay=x={px(x)}:y={px(y)}:enable='gte(t,{inicio:.2f})*lt(t,{fim:.2f})',"
-                   f"format=yuv420p[t{i + 1}]")
+    dos_letreiros, por_cima = _letreiros_por_cima(letreiros, 1, "t0", f"t{len(letreiros)}")
+    entradas = ["-i", video] + dos_letreiros
+    filtro += f";{por_cima}" if por_cima else ""
     saida = ["-map", f"[t{len(letreiros)}]"]
     if com_audio:
         saida += ["-map", "[som]", "-c:a", "aac", "-b:a", "128k"]
     # Qualidade alta aqui: o vídeo remontado ainda passa pela edição do Editor 1 depois.
     return (["ffmpeg", "-v", "error", "-y"] + entradas + ["-filter_complex", filtro] + saida
-            + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", *ETIQUETA_DAS_CORES, "-movflags", "+faststart",
-               destino])
+            + [*GRAVACAO_NO_MEIO, *ETIQUETA_DAS_CORES, "-movflags", "+faststart", destino])
 
 
 def animada(imagem):
     """Se a imagem PNG (bytes) é animada (APNG: o pedaço acTL vem antes do primeiro IDAT)."""
     dados = imagem.find(b"IDAT")
     return b"acTL" in imagem[:dados if dados > 0 else len(imagem)]
+
+
+def _gravar_os_letreiros(letreiros, pasta):
+    """Os letreiros com a imagem (bytes) gravada na pasta, para o ffmpeg: [(caminho, início, fim, x, y)]."""
+    gravados = []
+    for i, (imagem, inicio, fim, x, y) in enumerate(letreiros):
+        caminho = os.path.join(pasta, f"letreiro_{i}.{'apng' if animada(imagem) else 'png'}")
+        with open(caminho, "wb") as arquivo:
+            arquivo.write(imagem)
+        gravados.append((caminho, inicio, fim, x, y))
+    return gravados
 
 
 def com_cortes_e_ritmo(video, trechos, destino, letreiros=(), espera=300):
@@ -1550,14 +1647,8 @@ def com_cortes_e_ritmo(video, trechos, destino, letreiros=(), espera=300):
     if not trechos:
         return "o vídeo não tem nenhum trecho para montar"
     with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino))) as pasta:
-        imagens = []
-        for i, (imagem, inicio, fim, x, y) in enumerate(letreiros):
-            caminho = os.path.join(pasta, f"letreiro_{i}.{'apng' if animada(imagem) else 'png'}")
-            with open(caminho, "wb") as arquivo:
-                arquivo.write(imagem)
-            imagens.append((caminho, inicio, fim, x, y))
         temporario = os.path.join(pasta, "remontado.mp4")
-        comando = comando_cortes_e_ritmo(video, trechos, temporario, tem_audio(video), imagens)
+        comando = comando_cortes_e_ritmo(video, trechos, temporario, tem_audio(video), _gravar_os_letreiros(letreiros, pasta))
         try:
             feito = subprocess.run(comando, capture_output=True, timeout=espera)
         except subprocess.TimeoutExpired:

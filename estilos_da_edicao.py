@@ -1396,10 +1396,12 @@ def fazer_as_amostras(quais=""):
         ULTIMO.clear()
         motivo, como, conta = _uma_amostra(pedido, arquivo, foto, nome, destino)
         porque = ULTIMO.get("porque", "a edição não chegou ao estilo")
+        das_etapas = registro_processos.sequencia("shopee_video", edicao_video.PROCESSO_DAS_ETAPAS, "2000-01-01 00:00:00")
         print(f"Amostra {numero}: {NOMES[pedido[0]]}, {'com' if com_fala else 'sem'} fala"
               f"{', com a narração' if pedido[2] else ''}, vídeo de {duracao:.0f} s, "
               f"{time.monotonic() - comeco:.0f} s de trabalho (o estilo {ULTIMO.get('segundos', 0):.0f} s, "
-              f"{ULTIMO.get('na_ia', 0):.0f} s da IA): {porque or 'no estilo'}{f'; {motivo}' if motivo else ''}; {conta}")
+              f"{ULTIMO.get('na_ia', 0):.0f} s da IA): {porque or 'no estilo'}{f'; {motivo}' if motivo else ''}; {conta}"
+              + (f"; {das_etapas[-1][3]}" if das_etapas else ""))
         with open(os.path.join(pasta, f"{numero}.json"), "w", encoding="utf-8") as saida:
             json.dump({"nome": nome, "estilo": pedido[0], "como": como, "conta": conta, **ULTIMO}, saida,
                       ensure_ascii=False, indent=1, default=list)

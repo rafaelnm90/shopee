@@ -103,7 +103,7 @@ def test_edita_com_a_foto_no_comeco_a_miniatura_no_canto_e_a_seta(monkeypatch, t
 def _mao_no_filtro():
     """A entrada da mãozinha no ffmpeg (P239 1): aos ENTRADA_DA_MAOZINHA s do vídeo, depois da foto da abertura."""
     espera = edicao_video.ENTRADA_DA_MAOZINHA - edicao_video.SEGUNDOS_DA_FOTO
-    return (f"[3:v]loop=loop=-1:size=25:start=0,{videos.POR_CIMA},setpts=PTS+{espera:.3f}/TB,"
+    return (f"[3:v]{videos.POR_CIMA},loop=loop=-1:size=25:start=0,setpts=PTS+{espera:.3f}/TB,"
             f"fade=t=in:st={espera:.3f}:d={edicao_video.SURGIR_DA_MAOZINHA:.3f}:alpha=1[seta]")
 
 
@@ -236,15 +236,10 @@ def test_com_o_rotulo_de_ia_a_moldura_as_setinhas_e_a_legenda_sobem_com_o_cartao
     # O Editor 2 leva o rótulo até a legenda e a edição.
     vistos = []
 
-    def com_cortes_e_ritmo(video, trechos, destino, letreiros=(), espera=300):
-        vistos.append([y for *_, y in letreiros][-1])
-        return ""
-
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
-        vistos.append(rotulo_de_ia)
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
+        vistos.extend([[y for *_, y in letreiros][-1], rotulo_de_ia])
         return ""
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo", com_cortes_e_ritmo)
     monkeypatch.setattr(edicao_video, "editar", editar)
     edicao_video._editor_2_no_original("v.mp4", b"foto", destino, 10.0, "", "", "", "alto", legendas=legenda,
                                        rotulo_de_ia=True)
@@ -460,7 +455,7 @@ def test_editar_iguala_o_volume_do_som_e_o_registro_conta(monkeypatch, tmp_path)
     volumes = [{"medido": -26.0, "ganho": 10.0}, {"medido": -9.0, "ganho": -7.0}, {"medido": -15.6, "ganho": 0.0}]
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         if anotar is not None:
             anotar["volume"] = volumes.pop(0)
         return ""
@@ -469,8 +464,7 @@ def test_editar_iguala_o_volume_do_som_e_o_registro_conta(monkeypatch, tmp_path)
     destino = str(tmp_path / "rascunho.mp4")
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Bolsa")[0] == ""
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Bolsa")[0] == ""
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo",
-                        lambda video, trechos, destino, letreiros=(), espera=300: "o ffmpeg falhou")
+    _o_editor_2_nao_sai(monkeypatch)
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Bolsa")[1] == edicao_video.SO_COM_O_EDITOR_1
     registro = rp.sequencia("shopee_video", edicao_video.PROCESSO_DO_VOLUME, "2000-01-01 00:00:00")
     assert [(r[2], r[3]) for r in registro] == [
@@ -997,21 +991,12 @@ def test_editor_2_nos_lados_e_sem_lugar_livre_sem_texto(monkeypatch, tmp_path):
     # o meio cobriria o conjunto. A IA ganha os lados e, sem lugar livre, o vídeo vai sem texto.
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, timeout=30: 12.0)
     monkeypatch.setattr(edicao_video.videos, "movimento", lambda video, por_segundo=10, timeout=120: [5.0] * 120)
-    monkeypatch.setattr(edicao_video, "editar",
-                        lambda video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True,
-                               outras_fotos=(), rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(),
-                               anotar=None, segundos=None: "")
-    montados = []
-
-    def com_cortes_e_ritmo(video, trechos, destino, letreiros=(), espera=300):
-        montados.append(list(letreiros))
-        return ""
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo", com_cortes_e_ritmo)
+    montados = _textos_montados(monkeypatch)
     destino = str(tmp_path / "r.mp4")
 
     motivo, resumo = edicao_video.editar_2("v.mp4", b"foto", destino, "Conjunto Corset e Saia", "Modelo elegante",
                                            "Confira no produto abaixo", lugar="nenhum")
-    # Sem texto, o vídeo vai direto ao Editor 1, sem passar pelo ffmpeg dos textos.
+    # Sem texto, o vídeo vai como no Editor 1.
     assert motivo == "" and montados == [] and resumo["textos"] == [] and resumo["lugar"] == "nenhum"
 
     # O lugar das caixas, sem o pulinho da entrada e da saída (P240 1), que tem os testes dele.
@@ -1122,6 +1107,25 @@ def test_versoes_da_ia(monkeypatch):
     assert edicao_video.textos_das_versoes("v.mp4", "Bolsa") == {}
 
 
+def _textos_montados(monkeypatch):
+    """Os letreiros [(imagem, início, fim, x, y)] que a montagem recebeu, uma lista por vídeo com algum."""
+    montados = []
+
+    def editar(*partes, letreiros=(), **campos):
+        if letreiros:
+            montados.append(list(letreiros))
+        return ""
+    monkeypatch.setattr(edicao_video, "editar", editar)
+    return montados
+
+
+def _o_editor_2_nao_sai(monkeypatch):
+    """A montagem com os textos por cima falha, e a do Editor 1 (sem eles) segue como estava."""
+    de_antes = edicao_video.editar
+    monkeypatch.setattr(edicao_video, "editar", lambda *partes, letreiros=(), **campos: (
+        "o ffmpeg falhou" if letreiros else de_antes(*partes, **campos)))
+
+
 def _versoes_de_mentira(monkeypatch, musicas=None):
     """
     Vídeo de 12 s com 4 s acelerados no meio, e o que o ffmpeg e o Editor 1 receberam (em
@@ -1138,8 +1142,11 @@ def _versoes_de_mentira(monkeypatch, musicas=None):
         return ""
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         editados.append((os.path.basename(video), os.path.basename(destino)))
+        if letreiros:
+            # O vídeo inteiro, com os textos na mesma gravação da capa.
+            montados.append(([(0.0, 12.0, 1.0)], len(letreiros)))
         if musicas is not None:
             musicas.append(os.path.basename(musica) if musica else None)
         return ""
@@ -1275,7 +1282,7 @@ def test_o_que_vai_ao_ar_e_o_completo_do_editor_2_com_as_legendas(monkeypatch, t
     assert pedidos == ["Bolsa Palha Marca X"]
     # O vídeo original inteiro, sem cortes nem mudança de velocidade (pedido do Rafael, 28/10).
     assert montados == [([(0.0, 12.0, 1.0)], 3)]
-    assert editados == [("com_textos.mp4", "rascunho.mp4")]
+    assert editados == [("v.mp4", "rascunho.mp4")]
     # Sem lugar livre do produto e do rosto (P47), o alto, lugar fixo dos textos (P220 1), também não está: o
     # Editor 2 vai sem os textos, e o registro diz por quê.
     _textos_da_tela(monkeypatch, {"nome": "Bolsa de Palha", "vantagem": "Leve", "falas": [], "lugar": "nenhum"})
@@ -1299,8 +1306,7 @@ def test_sem_o_editor_2_o_que_vai_ao_ar_e_o_editor_1(monkeypatch, tmp_path):
     # miniatura e seta, sem legendas), e o detalhe diz por quê.
     montados, editados = _versoes_de_mentira(monkeypatch)
     _textos_da_tela(monkeypatch, {"nome": "Bolsa", "vantagem": "Leve", "falas": [], "lugar": "alto"})
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo",
-                        lambda video, trechos, destino, letreiros=(), espera=300: "o ffmpeg falhou")
+    _o_editor_2_nao_sai(monkeypatch)
     destino = str(tmp_path / "rascunho.mp4")
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Bolsa") == (
         "", edicao_video.SO_COM_O_EDITOR_1, "o Editor 2 não saiu: o ffmpeg falhou")
@@ -1330,15 +1336,14 @@ def test_bebida_alcoolica_vai_ao_ar_com_os_avisos_no_editor_2_e_no_editor_1(monk
     avisos = []
 
     def editar(video, foto, destino, com_avisos=False, musica=None, capa=None, miniatura=True,
-               outras_fotos=(), rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               outras_fotos=(), rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         avisos.append(com_avisos)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
     destino = str(tmp_path / "r.mp4")
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Vinho", avisos=True)[1] == (
         edicao_video.COM_LEGENDAS + edicao_video.COM_OS_AVISOS)
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo",
-                        lambda video, trechos, destino, letreiros=(), espera=300: "o ffmpeg falhou")
+    _o_editor_2_nao_sai(monkeypatch)
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Vinho", avisos=True)[1] == (
         edicao_video.SO_COM_O_EDITOR_1 + edicao_video.COM_OS_AVISOS)
     assert avisos == [True, True]
@@ -1609,18 +1614,12 @@ def test_pulinho_na_janela_curta_cabe_nela():
 def test_editor_2_poe_o_pulinho_so_nas_caixas_do_alto(monkeypatch, tmp_path):
     # P240 1: o nome, a vantagem e a chamada entram com o pulinho; a legenda da fala, embaixo, fica parada.
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, timeout=30: 12.0)
-    monkeypatch.setattr(edicao_video, "editar", lambda *a, **k: "")
-    montados = []
-
-    def com_cortes_e_ritmo(video, trechos, destino, letreiros=(), espera=300):
-        montados.extend(letreiros)
-        return ""
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo", com_cortes_e_ritmo)
+    montados = _textos_montados(monkeypatch)
     motivo, resumo = edicao_video.editar_2("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Copo Térmico",
                                            "Mantém gelado o dia todo", "Garanta o seu aqui embaixo", lugar="alto",
                                            legendas=[(1.0, 3.0, "Olha que lindo esse copo")])
     assert motivo == "" and len(resumo["textos"]) == 3 and resumo["legendas"] == 1
-    animados = [videos.animada(imagem) for imagem, *_ in montados]
+    animados = [videos.animada(imagem) for imagem, *_ in montados[0]]
     assert animados == [True, True, True, False]
 
 
@@ -2559,7 +2558,7 @@ def test_capa_com_chamada_so_vai_ao_ar_ligada_e_nunca_na_bebida_alcoolica(monkey
     capas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         capas.append(capa)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -2604,7 +2603,7 @@ def test_capa_com_a_frase_abre_o_video_no_robo_e_no_assistente(monkeypatch, tmp_
     aberturas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         aberturas.append(capa)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -2700,7 +2699,7 @@ def test_capa_com_chamada_vai_em_todos_os_videos(monkeypatch, tmp_path):
     capas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         capas.append(capa is not None)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -3105,13 +3104,13 @@ def test_a_miniatura_troca_entre_todas_as_fotos_uma_volta_so(monkeypatch, tmp_pa
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda caminho: 0.0)
     assert edicao_video.editar("video.mp4", b"foto", destino, outras_fotos=[b"bola"]) == ""
     ffmpeg = comandos[-1]
-    assert f"[2:v]scale={lado}:-2,{videos.POR_CIMA}[mini]" in ffmpeg[ffmpeg.index("-filter_complex") + 1] and ffmpeg.count("-i") == 6
+    assert f"[2:v]scale={lado}:-2,{videos.POR_CIMA},{videos.REPETIR}[mini]" in ffmpeg[ffmpeg.index("-filter_complex") + 1] and ffmpeg.count("-i") == 6
     # No que vai ao ar, o registro diz; sem a nossa miniatura, não.
     _versoes_de_mentira(monkeypatch)
     pedidas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         pedidas.append(list(outras_fotos))
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -3169,7 +3168,7 @@ def test_sem_a_nossa_miniatura_quando_o_criador_ja_pos_coisa_no_canto(monkeypatc
     miniaturas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         miniaturas.append(miniatura)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -3187,8 +3186,7 @@ def test_sem_a_nossa_miniatura_quando_o_criador_ja_pos_coisa_no_canto(monkeypatc
                                                                                   "Cortina")[1]
         assert miniaturas == [edicao_video.LARGURA_DA_MINIATURA]
     # Sem o Editor 2, o Editor 1 também vai sem ela.
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo",
-                        lambda video, trechos, destino, letreiros=(), espera=300: "o ffmpeg falhou")
+    _o_editor_2_nao_sai(monkeypatch)
     _textos_da_tela(monkeypatch, ocupado)
     miniaturas.clear()
     assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Cortina")[1] == (
@@ -3240,7 +3238,7 @@ def test_canto_so_com_o_que_foi_filmado_nao_tira_a_miniatura(monkeypatch, tmp_pa
     miniaturas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         miniaturas.append(miniatura)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -3285,7 +3283,7 @@ def test_a_miniatura_sai_quando_a_legenda_do_criador_passa_por_ela(monkeypatch, 
     miniaturas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         miniaturas.append(miniatura)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -3354,7 +3352,7 @@ def test_a_miniatura_diminui_para_caber_acima_do_que_o_criador_pos(monkeypatch, 
     miniaturas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
-               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None):
+               rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
         miniaturas.append(miniatura)
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
@@ -5264,10 +5262,9 @@ def test_o_editor_2_poe_a_frase_e_a_vantagem_no_vidro_e_a_chamada_na_caixa_verme
     # chamada, vermelha; sem ele, as caixas de antes.
     from PIL import Image
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, timeout=30: 12.0)
-    monkeypatch.setattr(edicao_video, "editar", lambda *a, **k: "")
     fundos = []
 
-    def com_cortes_e_ritmo(video, trechos, destino, letreiros=(), espera=300):
+    def editar(*partes, letreiros=(), **campos):
         for imagem, *_ in letreiros:
             quadros = Image.open(io.BytesIO(imagem))
             quadros.seek(getattr(quadros, "n_frames", 1) // 2)
@@ -5275,7 +5272,7 @@ def test_o_editor_2_poe_a_frase_e_a_vantagem_no_vidro_e_a_chamada_na_caixa_verme
             # Um ponto da caixa antes das letras, que ficam no meio dela.
             fundos.append(caixa.getpixel((int(caixa.width * 0.1), caixa.height // 2)))
         return ""
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo", com_cortes_e_ritmo)
+    monkeypatch.setattr(edicao_video, "editar", editar)
     for vidro in (True, False):
         fundos.clear()
         motivo, resumo = edicao_video.editar_2("v.mp4", b"foto", str(tmp_path / "r.mp4"), "O fim do calor nas pernas",
@@ -5549,7 +5546,7 @@ def test_o_que_vai_ao_ar_tira_as_setinhas_sob_o_criador_e_o_registro_conta(monke
     assert pedidos[-1] == ([], []) and len(rp.sequencia("shopee_video", edicao_video.PROCESSO_SOB_O_CRIADOR,
                                                         "2000-01-01 00:00:00")) == 1
     # Com o Editor 2 que não sai, o Editor 1 de reserva também tira a moldura sob a legenda do criador.
-    monkeypatch.setattr(edicao_video.videos, "com_cortes_e_ritmo", lambda *a, **k: "o ffmpeg falhou")
+    _o_editor_2_nao_sai(monkeypatch)
     _textos_da_tela(monkeypatch, dict(base, por_cima=[LEGENDA_SOBRE_A_MOLDURA]))
     assert edicao_video.editar_para_postar("v.mp4", _foto_jpg(), destino, "Creme")[1].startswith(
         edicao_video.SO_COM_O_EDITOR_1)
