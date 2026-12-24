@@ -33,7 +33,8 @@ def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
                   "Seca até o chão molhado", "Durante a chuva, a roupa seca", "Conforto o dia todo", "", None,
                   "O chinelo velho escorrega no piso molhado", "Monta sem quebrar a cabeça", "Troca o piso sem quebradeira",
                   "Segura firme o celular", "Vem com a trava de segurança para o armário", "Prepare com menos óleo", "Aguenta 20 kg na parede",
-                  "A alça segura a bolsa no ombro", "Tira a mancha do sofá", "Aperta o botão e pronto", "Não amassa na mala"):
+                  "A alça segura a bolsa no ombro", "Tira a mancha do sofá", "Aperta o botão e pronto", "Não amassa na mala",
+                  "Não marca a roupa por baixo"):
         assert promessas.promessa(texto) == "", texto
 
 
@@ -41,7 +42,7 @@ def test_o_que_o_produto_faz_pelo_nome_dele_nao_e_promessa():
     assert promessas.promessa("Ele massageia o pescoço", "Massageador de Pescoço Elétrico") == ""
     assert promessas.promessa("Alinha a postura", "Corretor Postural") == ""
     assert promessas.promessa("O travesseiro ortopédico", "Travesseiro Ortopédico") == ""
-    assert promessas.promessa("Não marca na roupa", "Calcinha Sem Marcar") == ""
+    assert promessas.promessa("Não marca o corpo", "Calcinha Sem Marcar") == ""
     # A promessa por cima do que ele faz continua sendo uma.
     assert promessas.promessa("Massageia e alivia a dor", "Massageador de Pescoço") == promessas.PROMETE_SAUDE
     assert promessas.promessa("Massageia os pés", "Chinelo Slide") == promessas.PROMETE_SAUDE

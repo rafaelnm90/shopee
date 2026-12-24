@@ -14,7 +14,7 @@ import re
 PROMETE_SAUDE = "promete saúde ou bem-estar"
 PROMETE_DEMAIS = "promete o que o vídeo não mostra"
 
-_CORPO = r"(?:o|os|a|as|seu|sua|seus|suas) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna|mente)"
+_CORPO = r"(?:o|os|a|as|seu|sua|seus|suas) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna|mente|pele)"
 _PROMESSAS = (
     (PROMETE_SAUDE, re.compile(
         r"\balivi\w*|\bcura(?:r|m)?\b|\bemagre\w*|\bdor(?:es)?\b(?! de cabe[çc]a)|\bbem[- ]estar\b|\bcircula[çc][ãa]o\b(?! d[eo] ar)"
@@ -27,7 +27,7 @@ _PROMESSAS = (
         r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
         r"|\baguentam? (?:o tranco|tudo|qualquer|pancadas?|anos)\b"
         r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|deforma|machuca"
-        r"|mancha|encolhe|aperta|marca)r?\b"
+        r"|mancha|encolhe|aperta)r?\b|\bn[ãa]o (?:vai )?marca[mr]? " + _CORPO + r"\b"
         r"|\bsem (?:\w+ ){0,4}(?:quebrar|rasgar|estragar|enferrujar|desbotar|deformar|machucar)\b(?! a cabe[çc]a)"
         r"|\b(?:sem|n[ãa]o|nem|evit\w+|nada de|chega de|adeus) (?:\w+ ){0,6}escorreg\w*"
         r"|\b(?:sem|evit\w+|nada de|chega de|adeus) (?:\w+ ){0,4}(?:quedas?|tombos?|acidentes?|cair)\b"
@@ -38,8 +38,8 @@ _PROMESSAS = (
         r"|\b(?:mesmo|nem|at[ée] (?:em|n[oa]s?|com)) (?:\w+ ){0,6}(?:molhad|[úu]mid)\w*", re.I)),
 )
 # O que o produto faz, quando o nome dele diz: o "massageador de pescoço" pode dizer que massageia, e a "calcinha sem
-# marcar", que não marca; que alivia a dor, não.
-_O_QUE_ELE_FAZ = re.compile(r"\b(massag|relax|postur|ortop[ée]d)|\b(?:n[ãa]o|sem) (manch|marca|apert|encolh)", re.I)
+# marcar", que não marca o corpo; que alivia a dor, não.
+_O_QUE_ELE_FAZ = re.compile(r"\b(massag|relax|postur|ortop[ée]d)|\b(?:n[ãa]o|sem) (manch|marc|apert|encolh)", re.I)
 
 
 def _faz(texto):
