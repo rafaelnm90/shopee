@@ -43,9 +43,10 @@ ao log.
 O vídeo como ele sai (pedido do Rafael, 23/12/2026, 22h11: uma legenda minha saiu por cima da outra): o dados.json do
 vídeo da fonte traz em por_cima o que o robô põe em cima do corpo do Claude (a capa, a miniatura, a seta e a chamada),
 para o Claude montar aqui o vídeo final e assisti-lo inteiro antes de devolver (.claude/scripts/como_ele_ve.py). E o
-opcoes.json do pacote de volta ({nome: {"sem_a_chamada": true, "miniatura_em": 2.0}}) tira a chamada vermelha do vídeo em
+opcoes.json do pacote de volta ({nome: {"sem_a_chamada": true, "miniatura_em": 2.0, "som_da_capa": true}}) tira a chamada vermelha do vídeo em
 que a voz já faz a chamada, para não haver duas falando ao mesmo tempo (sem_a_chamada), e deixa a miniatura para depois
-da frase do começo, que assim vai de ponta a ponta no alto (miniatura_em, em segundos do corpo; 24/12/2026).
+da frase do começo, que assim vai de ponta a ponta no alto (miniatura_em, em segundos do corpo; 24/12/2026). Com som_da_capa,
+o som do corpo começa SEGUNDOS_DA_FOTO antes da imagem dele: é o som da capa, que senão vai em silêncio (24/12/2026).
 
 A espera (LIGADA) está ligada desde o teste de ponta a ponta de 20/12/2026 (P424 1): desligada, os vídeos vão com a
 edição de hoje, sem esperar.
@@ -194,6 +195,7 @@ ARQUIVO_DOS_AVISOS = "avisos.json"
 # o segundo do corpo em que a miniatura entra (até MINIATURA_NO_MAXIMO_EM; edicao_video.MINIATURA_EM).
 ARQUIVO_DAS_OPCOES = "opcoes.json"
 SEM_A_CHAMADA, MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "sem_a_chamada", "miniatura_em", 6.0
+SOM_DA_CAPA = "som_da_capa"         # o som do corpo já traz, no começo, o da capa (edicao_video, som_da_abertura)
 
 # O nome da pasta de cada vídeo: só letras, números, hífen e sublinhado (o id do vídeo de IA, "ia:2026-12-19", vira
 # "ia_2026-12-19"); o que volta do Claude passa pela mesma régua.
@@ -606,6 +608,11 @@ def miniatura_em(ident):
     return float(_opcoes_do_editado(ident).get(MINIATURA_EM) or 0.0)
 
 
+def som_da_capa(ident):
+    """O som do corpo do Claude começa na capa, os segundos da foto do começo antes da imagem dele."""
+    return bool(_opcoes_do_editado(ident).get(SOM_DA_CAPA))
+
+
 def cifrado(agora=None):
     """O pacote dos que esperam, cifrado com a chave do servidor (a do registro_privado); "" sem nenhum."""
     import registro_privado   # aqui dentro: o robô não precisa dele para guardar
@@ -677,7 +684,7 @@ def _opcoes_certas(opcoes):
         if not NOME_DO_VIDEO.fullmatch(str(nome)) or not isinstance(quais, dict):
             continue
         espera = quais.get(MINIATURA_EM)
-        certa = {**({SEM_A_CHAMADA: True} if quais.get(SEM_A_CHAMADA) is True else {}),
+        certa = {**{escolha: True for escolha in (SEM_A_CHAMADA, SOM_DA_CAPA) if quais.get(escolha) is True},
                  **({MINIATURA_EM: round(float(espera), 2)} if isinstance(espera, (int, float))
                     and not isinstance(espera, bool) and 0 < espera <= MINIATURA_NO_MAXIMO_EM else {})}
         if certa:

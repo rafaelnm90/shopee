@@ -519,8 +519,8 @@ def test_o_claude_tira_a_chamada_do_robo_do_video_em_que_a_voz_ja_a_faz(tmp_path
     for nome in ("fonte_a", "fonte_b"):
         _video(editados / f"{nome}.mp4")
     (editados / "opcoes.json").write_text(json.dumps({
-        "fonte_a": {"sem_a_chamada": True, "miniatura_em": 2, "outra": 1},
-        "fonte_b": {"sem_a_chamada": "sim", "miniatura_em": 60}, "../fora": {}}), encoding="utf-8")
+        "fonte_a": {"sem_a_chamada": True, "miniatura_em": 2, "outra": 1, "som_da_capa": True},
+        "fonte_b": {"sem_a_chamada": "sim", "miniatura_em": 60, "som_da_capa": 1}, "../fora": {}}), encoding="utf-8")
     volta, nomes, _avisos = edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))
     assert nomes == ["fonte_a", "fonte_b"]
     assert edicao_claude.receber(volta, agora=AGORA)["recebidos"] == 2
@@ -528,6 +528,7 @@ def test_o_claude_tira_a_chamada_do_robo_do_video_em_que_a_voz_ja_a_faz(tmp_path
     assert not edicao_claude.sem_a_chamada("ninguem_espera")
     # A miniatura que espera a frase do começo (24/12/2026); o tempo que não existe não vale.
     assert edicao_claude.miniatura_em("fonte_a") == 2.0
+    assert edicao_claude.som_da_capa("fonte_a") and not edicao_claude.som_da_capa("fonte_b")
     assert edicao_claude.miniatura_em("fonte_b") == edicao_claude.miniatura_em("ninguem_espera") == 0.0
     # Devolvido de novo sem a escolha, o vídeo volta a ter a chamada.
     (editados / "opcoes.json").unlink()

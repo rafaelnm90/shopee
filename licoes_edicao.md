@@ -538,6 +538,11 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o traço dourado preso à imagem acaba no corte: um quadro a mais, e ele fica solto na cena seguinte;
     - uns 7% de cada lado da tela somem em alguns celulares: texto só entre x 75 e x 1005 (de 1080);
     - o texto do fim não encosta na miniatura, que volta para o canto dela nessa hora.
+66. **O vídeo começava mudo (24/12, 18h30).** Medindo o começo dos vídeos prontos, os 1,5 s da capa iam em silêncio total em todos
+    os que têm som próprio, também nos meus: o corpo só começa depois dela. **Regra**: o som do corpo sai com 1,5 s a mais no
+    começo, a mesma música do vídeo, abafada como na frase, desde o primeiro instante, e o `opcoes.json` leva `som_da_capa`;
+    conferir com o `como_ele_ve.py --som-da-capa` (o vídeo pronto começa com som, e a legenda continua no tempo da fala).
+    Medir o que não se ouve: eu vejo o vídeo pelas folhas, e o silêncio não aparece nelas.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

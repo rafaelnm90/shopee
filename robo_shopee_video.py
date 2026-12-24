@@ -5452,9 +5452,10 @@ def video_de_ia_para_o_rascunho(evitar=(), ja_postados=None, agora=None, esperar
 
 
 def _escolhas_do_claude(ident):
-    """O que o Claude pediu do que vai por cima do corpo dele: sem a chamada, a miniatura mais tarde (opcoes.json)."""
+    """O que o Claude pediu do que vai por cima do corpo dele, e o som dele já com o da capa (opcoes.json)."""
     espera = edicao_claude.miniatura_em(ident)
     return {**({"sem_a_chamada": True} if edicao_claude.sem_a_chamada(ident) else {}),
+            **({"som_da_capa": True} if edicao_claude.som_da_capa(ident) else {}),
             **({"miniatura_em": espera} if espera else {})}
 
 
@@ -8979,7 +8980,8 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
                                                **({"cupom": cupom} if cupom else {}),
                                                **({"medir_a_abertura": True} if medir else {}),
                                                **({"corpo_da_skill": corpo_da_skill} if corpo_da_skill else {}),
-                                               **({chave: video[chave] for chave in ("sem_a_chamada", "miniatura_em")
+                                               **({chave: video[chave] for chave in ("sem_a_chamada", "miniatura_em",
+                                                                                     "som_da_capa")
                                                    if video.get(chave)} if corpo_da_skill else {}))
     try:
         motivo, como, detalhe = editar(corpo)

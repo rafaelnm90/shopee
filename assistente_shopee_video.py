@@ -2098,7 +2098,7 @@ def _conferir_o_pronto(pronto, original, feito, estilo, editar):
     import olhar_critico
     try:
         achados = olhar_critico.defeitos(pronto, original, edicao_video.segundos_a_mais(pronto))
-        if achados and estilo in (estilos_da_edicao.ZOEIRA, estilos_da_edicao.DINAMICO):
+        if olhar_critico.pedem_outra_edicao(achados) and estilo in (estilos_da_edicao.ZOEIRA, estilos_da_edicao.DINAMICO):
             olhar_critico.anotar(achados, refeito=True)
             de_novo = editar(estilos_da_edicao.NORMAL)
             if de_novo[0]:

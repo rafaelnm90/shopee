@@ -239,6 +239,88 @@ def test_o_video_sai_com_a_cena_no_tempo_certo_e_com_o_som_dela(tmp_path):
     assert olhar_critico.PRETO not in olhar_critico.defeitos(destino, video, 1.5 + cena["segundos"])
 
 
+def _comeco_mudo(video, segundos=1.0):
+    """O começo do vídeo pronto está em silêncio?"""
+    dito = subprocess.run(["ffmpeg", "-hide_banner", "-t", str(segundos), "-i", video, "-vn", "-af", "volumedetect", "-f", "null",
+                           "-"], capture_output=True, text=True).stderr
+    return float(dito.split("max_volume:")[1].split("dB")[0]) < -60
+
+
+# Até 24/12/2026, a foto do começo ia em silêncio em todo vídeo com som próprio: 1,5 s parado e mudo.
+def test_o_som_da_cena_cobre_tambem_a_foto_do_comeco():
+    comando, filtro = _comando(cena=dict(CENA, desde_a_foto=True))
+    assert "anullsrc" not in " ".join(comando) and "da_cena" not in filtro
+    assert comando.count("cena.wav") == 1 and "[abre][som]amix=inputs=2" in filtro and "adelay=3500|3500[som]" in filtro
+    # Sem a cena, o som da foto; e o corpo do Claude, que já traz o dela no começo do som dele.
+    comando, filtro = _comando(som_da_abertura="foto.wav", outras=("g.jpg",), troca=5.0)
+    assert "[4:a]" in filtro and "adelay=1500|1500[som]" in filtro and "[5:v]scale" in filtro and "foto.wav" in comando
+    comando, filtro = _comando(som_da_abertura=videos.NO_CORPO, outras=("g.jpg",), troca=5.0)
+    assert "[1:a]aresample=44100,aformat=channel_layouts=stereo[a]" in filtro and "adelay" not in filtro
+    assert "[4:v]scale" in filtro and "anullsrc" not in " ".join(comando)
+    # O vídeo mudo e o da nossa música do começo ao fim não mudam.
+    assert "abre" not in _comando(som_da_abertura="foto.wav", com_audio=False)[1]
+    assert "abre" not in _comando(som_da_abertura="foto.wav", musica="musica_calma.m4a", total=20.0)[1]
+
+
+@SEM_FFMPEG
+def test_a_foto_do_comeco_sai_com_som_e_o_do_video_no_tempo_dele(tmp_path):
+    video, destino = _video(tmp_path / "v.mp4"), str(tmp_path / "d.mp4")
+    assert videos.com_foto_e_miniatura(video, _quadro(), destino, 1.5) == "" and _comeco_mudo(destino)
+    for base in ({"arquivo": video, "de": 0.0, "ganho_db": 0.0}, {"arquivo": video, "de": 0.0, "ganho_db": 0.0, "some": True, "aberta": True}):
+        som = cena_da_frase.som_da_foto(1.5, str(tmp_path), base)
+        assert videos.com_foto_e_miniatura(video, _quadro(), destino, 1.5, som_da_abertura=som) == "" and not _comeco_mudo(destino)
+        assert videos.duracao(destino) == pytest.approx(4.5, abs=0.1)
+    assert cena_da_frase.som_da_foto(1.5, str(tmp_path), None) is None
+
+
+def test_a_edicao_escolhe_o_som_da_foto_do_comeco(monkeypatch, tmp_path, banco):
+    recebidos, pedidos = [], []
+    _de_mentira(monkeypatch, None)
+
+    def editar_2(*resto, **opcoes):
+        recebidos.append(opcoes.get("som_da_abertura"))
+        return "", {"textos": [], "legendas": 0}
+
+    def som_da_foto(video, som, textos, pasta, musica="", plano=None, segundos=None):
+        pedidos.append((som, segundos))
+        return "foto.wav"
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    monkeypatch.setattr(edicao_video, "_som_da_foto", som_da_foto)
+    destino, anotado = str(tmp_path / "r.mp4"), {}
+    edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Vestido", anotar=anotado)
+    edicao_video.refazer_para_postar("v.mp4", b"foto", destino, anotado["refazer"])
+    assert recebidos == ["foto.wav"] * 2 and pedidos == [("v.mp4", None), ("v.mp4", 1.5)]
+    # O corpo do Claude só leva o som na capa quando ele o pôs lá.
+    edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Vestido", corpo_da_skill="c.mp4")
+    edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Vestido", corpo_da_skill="c.mp4", som_da_capa=True, anotar=anotado)
+    edicao_video.refazer_para_postar("c.mp4", b"foto", destino, anotado["refazer"])
+    assert recebidos[2:] == [None, videos.NO_CORPO, videos.NO_CORPO]
+    # A cena já cobre a foto, e a nossa música, quando é o som do vídeo, toca desde ela.
+    monkeypatch.setattr(edicao_video, "_a_cena_da_frase", lambda *a, **k: dict(CENA, cena="luz", frase=FRASE))
+    edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Vestido")
+    monkeypatch.setattr(edicao_video, "_a_cena_da_frase", lambda *a, **k: None)
+    monkeypatch.setattr(edicao_video, "musicas_de_fundo", lambda *a, **k: [("calma", "musica_calma.m4a")])
+    edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Vestido")
+    assert recebidos[5:] == [None, None] and len(pedidos) == 2
+    assert [p for p in os.listdir(tmp_path) if p.startswith("tmp")] == []
+
+
+@pytest.mark.parametrize("base, aberta, anotado", [
+    ({"arquivo": "v.mp4", "de": 0.0, "ganho_db": 0.0}, False, "a do próprio vídeo"),
+    ({"arquivo": "musica_calma.m4a", "de": 4.6, "ganho_db": 0.0}, False, "a que segue no vídeo"),
+    ({"arquivo": "musica_calma.m4a", "de": 6.1, "ganho_db": 0.0, "some": True}, True, "uma nossa, até a voz entrar"),
+    (None, None, edicao_video.SEM_SOM_NA_FOTO)])
+def test_o_registro_diz_de_onde_veio_o_som_da_foto(monkeypatch, banco, base, aberta, anotado):
+    recebidas = []
+    monkeypatch.setattr(edicao_video, "_musica_da_cena", lambda *a: base)
+    monkeypatch.setattr(cena_da_frase, "som_da_foto", lambda segundos, pasta, base: recebidas.append(base) or (base and "foto.wav"))
+    feito = edicao_video._som_da_foto("v.mp4", "v.mp4", {}, "pasta")
+    assert feito == ("foto.wav" if base else None) and (recebidas[0] or {}).get("aberta") in ((True,) if aberta else (None,))
+    with db.conexao() as con:
+        assert con.execute("SELECT resultado FROM registro_processos WHERE processo = ?",
+                           (edicao_video.PROCESSO_DO_SOM_DA_FOTO,)).fetchall() == [(anotado,)]
+
+
 def _de_mentira(monkeypatch, cena):
     """O editar_para_postar sem o ffmpeg nem a IA: devolve o que o Editor 2 recebeu."""
     recebidos = []
