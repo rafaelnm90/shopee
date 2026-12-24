@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-A narração por voz de IA nos vídeos sem fala da Shopee Vídeo: uma fala curta que a IA escreve vendo o vídeo (gancho,
-problema, solução e chamada, só com o que o vídeo e o nome do produto mostram, sem marca nem preço), narrada por uma
-voz grátis feita no próprio servidor (o Kokoro, de código aberto), com a música ou o som do vídeo baixinho por baixo,
-e editada como os vídeos de sempre (o Editor 2, com a legenda da fala).
+A narração por voz de IA nos vídeos sem fala da Shopee Vídeo: uma fala curta, de quem mostra um achado para uma amiga, que a
+IA escreve vendo o vídeo (gancho, problema, solução e chamada, só com o que o vídeo e o nome do produto mostram) e o servidor
+monta só com as frases que servem, sem marca, preço nem promessa (montar_a_fala), narrada por uma voz grátis feita no
+próprio servidor (o Kokoro, de código aberto), com a música ou o som do vídeo baixinho por baixo, e editada como os vídeos
+de sempre (o Editor 2, com a legenda da fala).
 
 As amostras da P353 1 (resposta do Rafael em 01/12/2026): 3 vídeos sem fala da Fonte dos Vídeos do robô, cada um na
 voz de mulher e na de homem, só no privado do Rafael (fazer_as_amostras).
