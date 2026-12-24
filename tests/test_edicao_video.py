@@ -107,6 +107,22 @@ def _mao_no_filtro():
             f"fade=t=in:st={espera:.3f}:d={edicao_video.SURGIR_DA_MAOZINHA:.3f}:alpha=1[seta]")
 
 
+@pytest.mark.parametrize("escrita, certa", [
+    ("Garanta já o seu no link", "Garanta já o seu"), ("Garanta o seu na nossa lojinha", "Garanta o seu"),
+    ("Clique no link da bio!", "Toque no produto aqui embaixo"), ("Peça já pelo link!", "Toque no produto aqui embaixo"),
+    ("Leve o seu clicando no link abaixo", "Leve o seu"), ("Link na bio", "Toque no produto aqui embaixo"),
+    ("Garanta o seu na Shopee", "Garanta o seu na Shopee"), ("Toque no produto e leve o seu", "Toque no produto e leve o seu"),
+    ("Frete grátis pelo vídeo", "Frete grátis pelo vídeo"), ("Leve um para o seu perfil de casa", None)])
+def test_a_chamada_nao_manda_para_link_nem_diz_que_a_loja_e_nossa(escrita, certa):
+    # Olhar crítico de 23/12/2026: na Shopee Vídeo não há link, e a loja não é do Rafael.
+    pronta = edicao_video.chamada_no_lugar_certo(escrita)
+    if certa is not None:
+        assert pronta == certa
+    assert 0 < len(pronta) <= max(len(escrita), len(edicao_video.CHAMADA_DE_RESERVA))
+    textos = edicao_video._sem_promocao_nos_textos({"chamada": escrita, "vantagem": "Não amassa"}, cupom="frete grátis")
+    assert textos["chamada"] == pronta and textos["vantagem"] == "Não amassa"
+
+
 def test_seta_vermelha_pulsa_para_baixo_acima_do_cartao():
     # Escolha do Rafael (05/12/2026, P365 1): no lugar da mãozinha amarela, a seta vermelha bem chamativa, com
     # "TOQUE NO PRODUTO" numa caixa vermelha em cima, pulsando para baixo uma vez por segundo, acima do cartão do

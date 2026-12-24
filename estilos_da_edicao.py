@@ -100,6 +100,11 @@ PRETO = (0, 0, 0)
 # O tamanho das letras (px em 720x1280): a palavra forte, as outras do bloco e o bloco sem palavra forte.
 TAMANHOS = {ZOEIRA: (100, 60, 78), DINAMICO: (88, 88, 88)}
 MENOR_LETRA = 40
+# De uma linha à seguinte, em vezes o tamanho da letra; o contorno, do mesmo jeito (o do desenho_dos_estilos); a folga,
+# em px, entre o que se vê de uma linha e da outra; e a letra do Dinâmico em que a frase comprida passa a três linhas.
+ESPACO_DA_LINHA = {ZOEIRA: 1.16, DINAMICO: 1.10}
+CONTORNO_POR_TAMANHO, ENTRE_AS_LINHAS = 0.085, 2
+LETRA_EM_TRES_LINHAS = 70
 LETRAS_DO_BLOCO, PALAVRAS_DO_BLOCO = {ZOEIRA: 24, DINAMICO: 22}, 5
 LETRAS_IDEAIS = 15
 # Além das de ligação, as palavras que ficam penduradas no fim de um bloco: pedem a seguinte.
@@ -256,7 +261,8 @@ def _pedido_com_fala(estilo, nome, palavras, duracao):
         "- \"musica\": true se já há música tocando no vídeo, mesmo baixinha por baixo da fala; senão, false;\n"
         f"- \"fortes\": os números das palavras que carregam a ideia (o produto, a vantagem, um número, uma emoção), no "
         f"máximo {max(2, len(palavras) // 4)}, nunca uma palavra de ligação;\n"
-        "- \"emojis\": de 2 a 6 momentos, espalhados, em que um emoji combina com a palavra dita: "
+        "- \"emojis\": até 6 momentos, espalhados, em que um emoji mostra a própria coisa que a palavra diz (o bolo em "
+        "\"receitas\", o relógio em \"minutos\"); na dúvida, sem ele (a ampulheta em \"organização\" não diz nada): "
         "[{\"palavra\": número, \"emoji\": nome}], só com estes nomes: " + ", ".join(emojis_do_produto(nome)) + ";\n"
         "- \"arremate\": o número da palavra mais forte do vídeo inteiro;\n"
         + _PEDIDO_DO_LUGAR)
@@ -552,12 +558,28 @@ def _tempos_dos_textos(textos, duracao):
     return blocos
 
 
-def _largura(texto, letra, tamanho):
+def _fonte(letra, tamanho):
     from PIL import ImageFont
     fonte = ImageFont.truetype(os.path.join(PASTA, "letras", letra["arquivo"]), int(tamanho))
     if letra.get("variacao"):
         fonte.set_variation_by_name(letra["variacao"])
-    return fonte.getlength(texto)
+    return fonte
+
+
+def _largura(texto, letra, tamanho):
+    return _fonte(letra, tamanho).getlength(texto)
+
+
+def _tinta(texto, letra, tamanho):
+    """
+    (alto, pé) do que se vê da linha, com o contorno, em px a partir do centro dela (o y do desenho): o acento da
+    maiúscula sobe bem acima das outras letras, e a cedilha desce.
+    """
+    fonte = _fonte(letra, tamanho)
+    meio = sum(fonte.getmetrics()) / 2
+    _x1, alto, _x2, pe = fonte.getbbox(texto)
+    contorno = max(3, round(tamanho * CONTORNO_POR_TAMANHO))
+    return alto - meio - contorno, pe - meio + contorno
 
 
 def _que_cabe(texto, letra, tamanho, largura=LARGURA_DOS_TEXTOS):
@@ -588,8 +610,28 @@ def _linhas_do_meme(bloco, letra):
     return linhas
 
 
+def _alturas_das_linhas(linhas, letra, estilo):
+    """
+    ([o centro de cada linha, do alto do bloco], altura do bloco): o espaço de sempre entre as linhas (ESPACO_DA_LINHA) e
+    o que faltar para o acento de uma não entrar na de cima ("OLHA QUE" com "MÓVEL" embaixo, amostra de 23/12/2026).
+    """
+    centros, y, pe_de_antes = [], 0.0, None
+    for linha in linhas:
+        alto = linha["tam"] * ESPACO_DA_LINHA[estilo]
+        alto_da_tinta, pe = _tinta(_frase(linha["palavras"], letra), letra, linha["tam"])
+        if pe_de_antes is not None:
+            y += max(0.0, pe_de_antes + ENTRE_AS_LINHAS - (y + alto / 2 + alto_da_tinta))
+        centros.append(y + alto / 2)
+        pe_de_antes = y + alto / 2 + pe
+        y += alto
+    return centros, y
+
+
 def _linhas_da_legenda(bloco, letra):
-    """As linhas do bloco no Dinâmico: todas do mesmo tamanho, quebradas onde a frase cabe, até três."""
+    """
+    As linhas do bloco no Dinâmico: todas do mesmo tamanho, quebradas onde a frase cabe, em até duas; a frase que só
+    caberia em duas com a letra pequena vai em três, com a letra ainda grande (LETRA_EM_TRES_LINHAS).
+    """
     tamanho = TAMANHOS[DINAMICO][0]
     while True:
         linhas, atual = [], []
@@ -600,7 +642,7 @@ def _linhas_da_legenda(bloco, letra):
             atual.append(palavra)
         linhas.append(atual)
         cabe = all(_largura(_frase(linha, letra), letra, tamanho) <= LARGURA_DOS_TEXTOS for linha in linhas)
-        if (cabe and len(linhas) <= 2) or tamanho <= 56:
+        if (cabe and (len(linhas) <= 2 or (len(linhas) == 3 and tamanho <= LETRA_EM_TRES_LINHAS))) or tamanho <= 56:
             return [{"tam": _que_cabe(_frase(linha, letra), letra, tamanho), "palavras": linha} for linha in linhas]
         tamanho -= 6
 
@@ -659,23 +701,21 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
         if fim - inicio < MINIMO_DO_BLOCO:
             fim = min(seguinte, duracao, inicio + MINIMO_DO_BLOCO)
         linhas = _linhas_do_meme(bloco, letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, letra)
-        alturas = [linha["tam"] * (1.16 if estilo == ZOEIRA else 1.10) for linha in linhas]
-        altura = sum(alturas)
+        alturas, altura = _alturas_das_linhas(linhas, letra, estilo)
         centro = _centro_do_bloco(inicio, fim, altura, estilo, marcas)
         # A legenda que pula de lugar a cada frase cansa: só muda quando a mudança é grande.
         if estilo == DINAMICO and centro_de_antes is not None and abs(centro - centro_de_antes) < 70 \
                 and TOPO + altura / 2 <= centro_de_antes <= PE - altura / 2:
             centro = centro_de_antes
         centro_de_antes = centro
-        y = centro - altura / 2
+        alto_do_bloco = centro - altura / 2
         prontas = []
-        for linha, alto in zip(linhas, alturas):
-            prontas.append({"tam": linha["tam"], "y": round(y + alto / 2),
+        for linha, meio in zip(linhas, alturas):
+            prontas.append({"tam": linha["tam"], "y": round(alto_do_bloco + meio),
                             "palavras": [{"texto": _na_letra(p, letra), "t": round(max(0.0, p["t"] - ADIANTA), 2),
                                           "forte": bool(p["forte"])} for p in linha["palavras"]]})
-            y += alto
         textos.append({"fim": round(fim, 2), "linhas": prontas})
-        lugares.append((round(inicio, 2), round(fim, 2), round(y), bloco))
+        lugares.append((round(inicio, 2), round(fim, 2), round(alto_do_bloco + altura), bloco))
     return textos, lugares
 
 

@@ -257,6 +257,47 @@ def test_um_texto_de_cada_vez_na_tela_tambem_na_fala_rapida(estilo, passo):
         assert not [t for t in textos[:-1] if t[1] - t[0] < 0.35]
 
 
+def _na_tela(estilo, letra, frase, fortes=()):
+    """As linhas de uma frase no lugar delas: [(y do centro, tamanho, texto)]."""
+    bloco = [{"texto": palavra, "t": round(i * 0.3, 2), "fim": round(i * 0.3 + 0.28, 2), "forte": i in fortes,
+              "numero": i, "pausa": 1.0} for i, palavra in enumerate(frase.split())]
+    textos, _lugares = ee.textos_no_lugar([bloco], estilo, letra, {}, 3.0)
+    return [(linha["y"], linha["tam"], " ".join(p["texto"] for p in linha["palavras"])) for linha in textos[0]["linhas"]]
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+@pytest.mark.parametrize("frase, fortes", [("olha que móvel", {2}), ("para a família?", {2}), ("de bancada prático", {2}),
+                                           ("o quarto com aparência", ()), ("a jogada é órgão", {3}),
+                                           ("solução para você já", {3})])
+def test_o_acento_de_uma_linha_nao_entra_na_de_cima(estilo, frase, fortes):
+    # Olhar crítico de 23/12/2026: em "OLHA QUE / MÓVEL", o acento do "Ó" saía por cima da linha de cima.
+    for letra in ee.LETRAS[estilo]:
+        linhas = _na_tela(estilo, letra, frase, fortes)
+        for (y1, tam1, texto1), (y2, tam2, texto2) in zip(linhas, linhas[1:]):
+            pe, alto = y1 + ee._tinta(texto1, letra, tam1)[1], y2 + ee._tinta(texto2, letra, tam2)[0]
+            assert alto >= pe - 0.5, (letra["arquivo"], texto1, texto2, pe, alto)
+        # O bloco continua na faixa livre do app.
+        assert linhas[0][0] - linhas[0][1] * 0.6 >= ee.TOPO and linhas[-1][0] + linhas[-1][1] * 0.5 <= ee.PE
+
+
+def test_o_acento_da_letra_de_quadrinho_nao_sai_cortado():
+    import desenho_dos_estilos as desenho
+    for letra in ee.LETRAS[ee.ZOEIRA] + ee.LETRAS[ee.DINAMICO]:
+        for texto in ("ÓRGÃO", "ÊXITO", "AÇAÍ", "PRAÇA"):
+            imagem = desenho.palavra(texto, 100, letra["arquivo"], letra.get("variacao", ""), (255, 255, 255),
+                                     (255, 255, 255), (0, 0, 0), 8)[0]
+            bordas = (imagem[0, :, 3], imagem[-1, :, 3], imagem[:, 0, 3], imagem[:, -1, 3])
+            assert max(int(borda.max()) for borda in bordas) < 40, (letra["arquivo"], texto)
+
+
+def test_a_frase_comprida_do_dinamico_vai_em_tres_linhas_com_a_letra_grande():
+    # Amostra de 23/12/2026: "Acabamento caprichado em relevo" saiu em duas linhas, com a letra pequena.
+    for letra in ee.LETRAS[ee.DINAMICO]:
+        linhas = _na_tela(ee.DINAMICO, letra, "Acabamento caprichado em relevo", {3})
+        assert len(linhas) <= 3 and min(tam for _y, tam, _t in linhas) >= 64, linhas
+        assert len(_na_tela(ee.DINAMICO, letra, "Leveza que o pé quer", {0})) == 2
+
+
 def test_a_palavra_forte_contrasta_com_o_produto():
     # A palavra azul sumia no frasco azul (22/12/2026).
     for _ in range(20):

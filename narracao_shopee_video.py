@@ -64,12 +64,15 @@ DURACAO_MINIMA, DURACAO_MAXIMA = 6.0, 45.0
 # O reconhecimento de voz que ouve até isto num vídeo sem fala ouviu ruído, não alguém falando.
 PALAVRAS_DE_RUIDO = 2
 
-# O tamanho da fala: o locutor lê umas 2,3 palavras por segundo; a voz começa um pouco depois do começo e acaba
+# O tamanho da fala: a voz lê umas 2,7 a 3 palavras por segundo (medido em 23/12/2026); ela começa um pouco depois do começo e acaba
 # antes do fim do vídeo.
-PALAVRAS_POR_SEGUNDO = 2.3
+PALAVRAS_POR_SEGUNDO = 2.7
 COMECO_DA_VOZ = 0.4
 SOBRA_NO_FIM = 0.6
-MINIMO_DE_PALAVRAS, MAXIMO_DE_PALAVRAS = 8, 60
+MINIMO_DE_PALAVRAS, MAXIMO_DE_PALAVRAS = 8, 90
+# A fala enche o vídeo: a IA recebe também o mínimo, esta parte do que cabe. Numa amostra de 23/12/2026, ela acabou aos 17
+# s de um vídeo de 27 s, e os 10 s do fim ficaram sem voz nem texto.
+PARTE_DA_FALA = 0.85
 # A fala que passa um pouco do vídeo é lida mais rápido, até isto; passando, a IA escreve uma mais curta (1 vez).
 VELOCIDADE_MAXIMA = 1.2
 # A voz no volume das nossas músicas (edicao_video.VOLUME_DAS_MUSICAS) e o fundo (a música ou o som do vídeo) bem
@@ -103,7 +106,7 @@ PROMPT_DO_ROTEIRO = """Você é o locutor de vídeos curtos de achadinhos da Sho
 Veja o vídeo (ninguém fala nele) e escreva a fala de um locutor que vai narrar por cima dele.
 
 O produto: {nome}
-O vídeo tem {segundos} segundos, e a fala tem de caber nele: no máximo {palavras} palavras.
+O vídeo tem {segundos} segundos, e a fala vai do começo ao fim dele: de {minimo} a {palavras} palavras, contadas.
 
 A fala segue esta ordem, como um texto corrido, sem títulos nem números:
 1. gancho: uma frase curta que prende quem está rolando o feed (uma pergunta ou uma situação do dia a dia);
@@ -312,7 +315,8 @@ def roteiro(video, nome, duracao, palavras):
     import api_gemini
     import assistente_shopee_video as assistente
     pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)),
-                                      palavras=palavras, diretrizes=assistente.ler_diretrizes())
+                                      palavras=palavras, minimo=max(MINIMO_DE_PALAVRAS, int(palavras * PARTE_DA_FALA)),
+                                      diretrizes=assistente.ler_diretrizes())
     try:
         resposta = asyncio.run(api_gemini.analisar_video_gemini(video, pedido))
     except Exception:

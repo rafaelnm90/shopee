@@ -27,7 +27,7 @@ def test_a_fala_da_ia_fica_so_com_o_que_o_locutor_le():
 
 
 def test_o_tamanho_da_fala_cabe_no_video():
-    assert narracao.palavras_que_cabem(10) == 20
+    assert narracao.palavras_que_cabem(10) == 24
     assert narracao.palavras_que_cabem(2) == narracao.MINIMO_DE_PALAVRAS
     assert narracao.palavras_que_cabem(300) == narracao.MAXIMO_DE_PALAVRAS
 

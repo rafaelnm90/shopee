@@ -1761,7 +1761,8 @@ def abertura_dos_textos(textos, formula):
     return FRASE_DE_HOJE
 _CHAMADA_NO_PROMPT = ("- \"chamada\": uma frase curta para o fim do vídeo, com palavras suas, chamando para o "
                       f"produto anexado aqui embaixo, até {MAXIMO_DA_CHAMADA} caracteres, sem mandar para fora da "
-                      "Shopee;\n")
+                      "Shopee; quem vê compra tocando no produto, e a loja não é nossa: nunca escreva link, bio, site, "
+                      "loja ou lojinha;\n")
 # Como cada texto é escrito, com a fórmula e sem ela (as duas metades da P390 1 seguem as mesmas regras): a palavra que
 # todo mundo conhece no lugar da técnica (quem não sabe o que é um cueiro passa direto pelo vídeo dele), o que mais
 # importa a quem compra no lugar de como o produto é, a frase que se fala em voz alta sem travar e nada de pressa
@@ -3097,6 +3098,12 @@ PRESSA_INVENTADA = ("antes que acabe", "vai acabar", "esta acabando", "ta acaban
                     "ultima chance", "ultimas pecas", "corra", "so hoje", "por tempo limitado")
 COM_PROMOCAO = "fala de preço, desconto ou pressa"
 CHAMADA_DE_RESERVA = "Toque no produto aqui embaixo"
+# A chamada que manda para um lugar que não existe na Shopee Vídeo, ou diz que a loja é nossa: nas amostras de
+# 23/12/2026, "Garanta já o seu no link" e "Garanta o seu na nossa lojinha". Lá, a pessoa compra tocando no produto. O
+# pedaço errado sai ("Garanta já o seu"), e a que não fica inteira sem ele dá lugar à de reserva.
+_FORA_DO_VIDEO = r"(?:links?|bio|sites?|loj(?:a|as|inha|inhas)|direct|inbox|stories|perfil)"
+_ONDE_NAO_EXISTE = (r"[\s,]+(?:(?:aqui|l[aá]|clicando|clique|acesse|pelo|pela|no|na|nos|nas|do|da|nosso|nossa|meu|minha)\s+)+"
+                    + _FORA_DO_VIDEO + r"\b.*$")
 PROCESSO_DA_PROMOCAO = "edição do vídeo: promoção nos textos"
 SEM_PROMOCAO, PROMOCAO_TIRADA = "sem promoção", "com promoção, tirada"
 
@@ -3110,9 +3117,28 @@ def fala_de_promocao(texto, com_cupom=False):
     return not com_cupom and ("R$" in (texto or "") or bool(PALAVRAS_DE_PROMOCAO & set(palavras)))
 
 
+def chamada_no_lugar_certo(chamada):
+    """A chamada sem "no link", "na bio" ou "na nossa lojinha"; a de reserva quando não sobra uma frase inteira."""
+    import re
+    texto = " ".join(str(chamada or "").split())
+    if not re.search(rf"\b{_FORA_DO_VIDEO}\b", texto, re.I):
+        return texto
+    resto = re.sub(_ONDE_NAO_EXISTE, "", texto, flags=re.I).rstrip(" ,;:-")
+    certo = len(resto.split()) >= 3 and not re.search(rf"\b{_FORA_DO_VIDEO}\b", resto, re.I)
+    return resto + (texto[-1] if texto[-1:] in "!?" and resto[-1:] not in "!?" else "") if certo else CHAMADA_DE_RESERVA
+
+
 def _sem_promocao_nos_textos(textos, cupom=""):
-    """Os nossos textos sem preço, desconto, promoção nem pressa inventada (fala_de_promocao). Muda textos e o devolve."""
+    """
+    Os nossos textos sem preço, desconto, promoção nem pressa inventada (fala_de_promocao), e a chamada sem mandar para
+    um lugar que não existe no vídeo (chamada_no_lugar_certo). Muda textos e o devolve.
+    """
     onde = []
+    if textos.get("chamada"):
+        certa = chamada_no_lugar_certo(textos["chamada"])
+        if certa != " ".join(textos["chamada"].split()):
+            textos["chamada"] = certa
+            onde.append("o lugar na chamada")
     for chave, rotulo in (("vantagem", "a vantagem"), ("gancho", "a frase do começo"), ("chamada", "a chamada")):
         if fala_de_promocao(textos.get(chave), com_cupom=bool(cupom) and chave == "chamada"):
             textos[chave] = CHAMADA_DE_RESERVA if chave == "chamada" else ""
