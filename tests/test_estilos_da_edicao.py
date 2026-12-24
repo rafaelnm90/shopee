@@ -967,7 +967,7 @@ def test_a_historinha_do_pedido_nao_vira_texto_do_video(conferencia, monkeypatch
     # A IA copia o exemplo que recebe: "Dobra inteiro e volta" era um deles e saiu no vídeo do chinelo.
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0])
     for estilo in (ee.ZOEIRA, ee.DINAMICO):
-        exemplos = [texto for _vista, texto in ee.EXEMPLO_DOS_MOMENTOS[estilo]]
+        exemplos = [texto for historinha in ee.EXEMPLO_DOS_MOMENTOS[estilo] for _vista, texto in historinha]
         assert all(len(texto) <= ee.LIMITE_DO_TEXTO_CURTO and not ee.promessas.promessa(texto) for texto in exemplos)
         conferencia.resposta = {"textos": [_momento(1, "a bolsa", exemplos[1], "tem"), _momento(2, "a alça", "Cabe até o casaco", "Cabe"),
                                            _momento(3, "a bolsa", "Vai comigo pra todo lado", "Vai")]}
@@ -975,6 +975,50 @@ def test_a_historinha_do_pedido_nao_vira_texto_do_video(conferencia, monkeypatch
         textos = ee.textos_dos_momentos("v.mp4", estilo, "Bolsa", 9.0, diario=diario)
         assert [t["texto"] for t in textos] == ["Cabe até o casaco", "Vai comigo pra todo lado"] and diario[0][-1] == ee.E_O_EXEMPLO
         assert exemplos[0] in conferencia.pedidos[-1][0]
+
+
+def _jeitos(numero, vista, *textos):
+    return {"numero": numero, "na_imagem": vista, "emoji": "", "jeitos": [
+        {"texto": texto, "verbo": verbo, "forte": texto.split()[-1]} for texto, verbo in textos]}
+
+
+def test_de_tres_jeitos_fica_o_que_soa_como_gente_falando(conferencia, monkeypatch):
+    # A amostra das 16h41 de 24/12/2026: com um texto só por momento, o Dinâmico do kit de cabelo saiu "A tampa abre fácil", "O
+    # borrifador espalha bem" e "O kit completo resolve".
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0, 9.0])
+    conferencia.resposta = {"textos": [
+        _jeitos("IMAGEM 1", "a caixa", ("A tampa abre fácil", "abre"), ("Chegou tudo na mesma caixa", "Chegou"), ("Abri na hora", "Abri")),
+        _jeitos("IMAGEM 2", "o frasco", ("O borrifador espalha bem", "espalha"), ("Veio um de brinde", "Veio")),
+        _jeitos(3, "o shampoo", ("Esse eu deixo no box", "deixo")),
+        _jeitos(4, "o kit", ("O kit completo resolve", "resolve"), ("A qualidade surpreende", "surpreende"))]}
+    diario = []
+    textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Kit de cabelo", 12.0, diario=diario)
+    assert [(t["inicio"], t["texto"], t["forte"]) for t in textos] == [
+        (0.0, "Chegou tudo na mesma caixa", "caixa"), (6.0, "Esse eu deixo no box", "box")]
+    assert [(linha[0], linha[-1]) for linha in diario] == [
+        (1, ee.E_ETIQUETA), (1, ""), (1, ee.TAMBEM_SERVIA), (2, ee.E_ETIQUETA), (2, ee.NAO_SERVE), (3, ""), (4, ee.E_ETIQUETA),
+        (4, ee.E_ELOGIO)]
+    assert conferencia.anotados[-1][2] == "2 texto(s) em 4 momento(s); 2 etiqueta"
+
+
+def test_a_etiqueta_so_volta_quando_quase_nada_sobra(conferencia, monkeypatch):
+    # O vídeo sem texto nenhum por muito tempo perde mais que a etiqueta; na Zoeira ela não conta, a graça tem outra forma.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0, 9.0])
+    momentos = [_jeitos(1, "a tampa", ("A tampa abre fácil", "abre")), _jeitos(2, "a alça", ("A alça ajusta bem", "ajusta")),
+                _jeitos(3, "o pote", ("O pote fecha bem", "fecha")), _jeitos(4, "o pote na bolsa", ("Esse já mora na minha bolsa", "mora"))]
+    conferencia.resposta = {"textos": momentos}
+    textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Pote", 12.0)
+    assert [t["texto"] for t in textos] == ["A tampa abre fácil", "Esse já mora na minha bolsa"]
+    assert conferencia.anotados[-1][2] == "2 texto(s) em 4 momento(s); 2 etiqueta, 1 etiqueta de volta"
+    assert len(ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Pote", 12.0)) == 4
+
+
+@pytest.mark.parametrize("texto, etiqueta", [
+    ("A tampa abre fácil", True), ("O shampoo limpa suave", True), ("Os bolsos ajudam muito", True), ("O kit completo resolve", True),
+    ("O sachê rende muito", True), ("A salada da semana já está pronta", False), ("Agora acho a chave na hora", False),
+    ("O estojo vem junto", False), ("A verde eu levo pra praia", False), ("Aqui em casa rende muito", False)])
+def test_a_etiqueta_de_prateleira(texto, etiqueta):
+    assert bool(ee.ETIQUETA.search(texto)) is etiqueta
 
 
 def test_a_resposta_que_nao_se_le_vai_como_veio_para_a_amostra(conferencia, monkeypatch):

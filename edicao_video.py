@@ -1425,12 +1425,16 @@ def _json_do_texto(texto):
         return dados if isinstance(dados, dict) else None
     except ValueError:
         pass
-    itens = []
-    for item in re.findall(r"\{[^{}]*\}", limpo[limpo.find('"textos"'):]) if '"textos"' in limpo else []:
+    itens, ate, leitor = [], limpo.find('"textos"'), json.JSONDecoder(strict=False)
+    while 0 <= ate < len(limpo):
+        ate = limpo.find("{", ate)
+        if ate < 0:
+            break
         try:
-            itens.append(json.loads(item, strict=False))
+            item, ate = leitor.raw_decode(limpo, ate)
+            itens.append(item)
         except ValueError:
-            continue
+            ate += 1
     return {"textos": itens} if itens else None
 
 
@@ -6105,9 +6109,10 @@ def fazer_as_amostras_dos_textos():
           f"{sum(len(voz['comercial']) for voz in vozes)} frase(s) com tom de comercial")
     for amostra in feitas:
         for estilo, dito in amostra.get("estilos", {}).items():
-            fora = [porque for *_resto, porque in dito["momentos"] if porque]
-            print(f"Textos curtos, {estilo}: {len(dito['momentos']) - len(fora)} em {len(dito['momentos'])} momento(s), "
-                  f"{dito['segundos']} s; fora: {', '.join(sorted(fora)) or 'nenhum'}")
+            fora = [porque for *_resto, porque in dito["momentos"] if porque and porque != estilos_da_edicao.TAMBEM_SERVIA]
+            print(f"Textos curtos, {estilo}: {sum(not porque for *_resto, porque in dito['momentos'])} em "
+                  f"{len({linha[0] for linha in dito['momentos']})} momento(s), {dito['segundos']} s; jeitos fora: "
+                  f"{', '.join(sorted(fora)) or 'nenhum'}")
     return 0 if feitas else 1
 
 

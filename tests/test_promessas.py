@@ -53,6 +53,13 @@ def test_resultado_no_corpo_de_quem_usa_e_promessa():
                   "Seca 8 quilos de roupa", "Um kit inteiro pro meu cabelo", "Tira a gordura do fogão", "A planta cresce na sala",
                   "O quarto fica mais claro", "Queima devagar e perfuma", "O fio não embola", "Esconde os fios da TV"):
         assert promessas.promessa(texto) == "", texto
+    # O corpo mais fino ou mais firme também, na amostra das 16h41 de 24/12/2026, com um conjunto de calcinha e sutiã.
+    for texto in ("A cintura alta firma o corpo", "O bojo molda o busto naturalmente", "Modela a cintura", "Levanta bumbum",
+                  "Afina a barriga"):
+        assert promessas.promessa(texto) == promessas.PROMETE_NO_CORPO, texto
+    for texto in ("Firma a prateleira na parede", "Levanta a tampa e pronto", "O modelo azul veste bem", "A cinta abraça a cintura"):
+        assert promessas.promessa(texto) == "", texto
+    assert promessas.promessa("Modela a cintura", "Cinta Modeladora") == "" != promessas.promessa("Modela a cintura", "Modelo Novo")
     assert promessas.promessa("Tira o cravo de primeira", "Removedor de Cravos Elétrico") == ""
     # O nome do produto não libera o resultado: quem vê o vídeo não tem como conferir.
     assert promessas.promessa("Faz o cabelo crescer", "Tônico do Crescimento Capilar") == promessas.PROMETE_NO_CORPO

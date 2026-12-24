@@ -19,6 +19,7 @@ PROMETE_DEMAIS = "promete o que o vídeo não mostra"
 
 _CORPO = r"(?:o|os|a|as|seu|sua|seus|suas) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna|mente|pele)"
 _PELOS = r"(?:cabelos?|fios?|barba|unhas?|c[íi]lios|sobrancelhas?)"
+_FORMAS = r"(?:(?:o|os|a|as|seu|sua|meu|minha) )?(?:corpo|busto|bumbum|cintura|barriga|seios?|silhueta|quadril|gl[úu]teos?)"
 _PROMESSAS = (
     (PROMETE_SAUDE, re.compile(
         r"\balivi\w*|\bcura(?:r|m)?\b|\bemagre\w*|\bdor(?:es)?\b(?! de cabe[çc]a)|\bbem[- ]estar\b|\bcircula[çc][ãa]o\b(?! d[eo] ar)"
@@ -35,6 +36,7 @@ _PROMESSAS = (
         r"|\b(?:espinhas?|cravos?|olheiras?|melasma)\b(?! da [íi]ndia)"
         r"|\bperd\w+ (?:\w+ ){0,2}(?:peso|barriga|medidas|quilos?)\b|\bsec\w+ (?:a )?barriga\b"
         r"|\bqueim\w+ (?:\w+ ){0,2}(?:gordur\w+|calorias?)\b|\bbarriga (?:chapada|negativa|sequinha)\b"
+        r"|\b(?:firm|model|mold|afin|empin|levant)(?:a|am|ou|aram|ar) (?:bem )?" + _FORMAS + r"\b"
         r"|\bimunidade\b|\bcolesterol\b|\bdiabet\w*|\bpress[ãa]o alta\b|\bdetox\b", re.I)),
     (PROMETE_DEMAIS, re.compile(
         r"\bgarant(?!a [oa]s? s|a j[áa]|ir [oa]s? s)\w*|\bdurar[áa]?\b"
@@ -56,8 +58,10 @@ _PROMESSAS = (
         r"|\b(?:mesmo|nem|at[ée] (?:em|n[oa]s?|com)) (?:\w+ ){0,6}(?:molhad|[úu]mid)\w*", re.I)),
 )
 # O que o produto faz, quando o nome dele diz: o "massageador de pescoço" pode dizer que massageia, a "calcinha sem marcar",
-# que não marca o corpo, e o "removedor de cravos", que tira o cravo; que alivia a dor ou que faz o cabelo crescer, nunca.
-_O_QUE_ELE_FAZ = re.compile(r"\b(massag|relax|postur|ortop[ée]d|crav|espinh|olheir)|\b(?:n[ãa]o|sem) (manch|marc|apert|encolh)", re.I)
+# que não marca o corpo, o "removedor de cravos", que tira o cravo, e a "cinta modeladora", que modela; que alivia a dor ou que
+# faz o cabelo crescer, nunca.
+_O_QUE_ELE_FAZ = re.compile(r"\b(massag|relax|postur|ortop[ée]d|crav|espinh|olheir|model(?=a))"
+                            r"|\b(?:n[ãa]o|sem) (manch|marc|apert|encolh)", re.I)
 
 
 def _faz(texto):

@@ -5276,6 +5276,8 @@ def test_a_resposta_da_ia_com_um_erro_de_escrita_ainda_se_le():
     assert ler('{"texto": "duas\nlinhas"}') == {"texto": "duas\nlinhas"}
     quebrada = '{"historia": "x", "textos": [{"numero": 1, "texto": "Cabe tudo"}, {"numero": 2, "texto": "a "caixa" azul"}]}'
     assert ler(quebrada) == {"textos": [{"numero": 1, "texto": "Cabe tudo"}]}
+    dentro = '{"textos": [{"numero": 1, "jeitos": [{"texto": "Cabe tudo"}]}, {"numero": 2, "jeitos": [{"texto": "a "caixa""}]}]}'
+    assert ler(dentro) == {"textos": [{"numero": 1, "jeitos": [{"texto": "Cabe tudo"}]}]}
     for texto in ("", None, "não sei", "[1, 2]", '{"a": "b" "c"}'):
         assert ler(texto) is None
 

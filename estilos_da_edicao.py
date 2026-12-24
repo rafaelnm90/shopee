@@ -364,6 +364,8 @@ def _rostos(bruto, duracao):
 
 # As promessas ficam no promessas.py.
 PRECO_OU_COMPRA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\boferta|\bfrete|\bgr[áa]tis\b|\bgarant|\bbarat", re.IGNORECASE)
+# O que o vídeo não tem como provar: a amostra das 16h41 de 24/12/2026 disse "Veio o sachê de brinde" e "Vem com etiqueta oficial".
+SEM_PROVA = re.compile(r"\bbrindes?\b|\boficia(?:l|is)\b|\borigina(?:l|is)\b|\baut[êe]ntic\w+|\bleg[íi]tim\w+", re.IGNORECASE)
 
 
 def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS, nome=""):
@@ -379,7 +381,8 @@ def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS, nome=""):
             continue
         inicio = _numero(item.get("inicio"), 0, max(0.0, duracao - 1.2))
         texto = edicao_video._so_letras(str(item.get("texto") or ""), LIMITE_DO_TEXTO_CURTO)
-        if inicio is None or not texto or PRECO_OU_COMPRA.search(texto) or edicao_video.letras_fora_do_portugues(texto) \
+        if inicio is None or not texto or PRECO_OU_COMPRA.search(texto) or SEM_PROVA.search(texto) \
+                or edicao_video.letras_fora_do_portugues(texto) \
                 or edicao_video.tem_marca(texto, do_produto) or edicao_video.fala_de_promocao(texto) \
                 or promessas.promessa(texto, nome) \
                 or edicao_video.PALAVRAS_GENERICAS & set(edicao_video._sem_acento(texto)):
@@ -448,7 +451,8 @@ PROMPT_DA_IMAGEM = (
     "com um item para cada número.")
 PROCESSO_DA_IMAGEM = "edição do vídeo: textos conferidos com a imagem"
 COM_A_IMAGEM, SEM_A_CONFERENCIA = "conferidos", "sem a conferência"
-ELOGIO_VAZIO = re.compile(r"\b(?:bonit|lind|estilos|maravilhos|incr[ií]ve|perfeit)\w*|\btop\b", re.IGNORECASE)
+ELOGIO_VAZIO = re.compile(r"\b(?:bonit|lind|estilos|maravilhos|incr[ií]ve|perfeit|surpreend|impression|encant|conquist)\w*"
+                          r"|\btop\b|\bqualidade\b", re.IGNORECASE)
 # As cores que a IA chama de mais de um jeito contam como a mesma (o marrom ela também diz que é caramelo). Fora as que são
 # também outra coisa: o creme, o vinho, a laranja, o gelo.
 CORES = tuple(re.compile(rf"\b(?:{nomes})\b") for nomes in (
@@ -510,8 +514,12 @@ def ver_as_imagens(video, momentos, duracao, pedido, cru=None):
     if cru is not None:
         cru.append(resposta)
     respostas = (edicao_video._json_do_texto(resposta) or {}).get("textos")
-    return {str(r["numero"]): r for r in respostas if isinstance(r, dict) and str(r.get("numero")) in
-            {str(i) for i in range(1, len(momentos) + 1)}} if isinstance(respostas, list) else {}
+    certas = {}
+    for item in respostas if isinstance(respostas, list) else []:
+        numero = re.search(r"\d+", str(item.get("numero"))) if isinstance(item, dict) else None      # também "IMAGEM 3"
+        if numero and 1 <= int(numero.group()) <= len(momentos):
+            certas[str(int(numero.group()))] = item
+    return certas
 
 
 def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False):
@@ -576,42 +584,50 @@ MINIMO_DOS_MOMENTOS = 2
 PROCESSO_DOS_MOMENTOS = "edição do vídeo: textos dos momentos"
 _TOM_DOS_MOMENTOS = {
     ZOEIRA: _REGRAS_DA_ZOEIRA,
-    DINAMICO: "O tom é o de uma amiga que comprou e está mostrando, com energia, como quem manda um áudio. "}
+    DINAMICO: "O tom é o de uma amiga que comprou e conta para a outra num áudio, com energia, na primeira pessoa (eu, meu, minha, "
+              "aqui em casa): como era antes, o que ela descobriu usando e como ficou. "}
 _O_QUE_O_TEXTO_DIZ = {
     ZOEIRA: "a graça de quem se reconhece na situação que essa imagem lembra",
-    DINAMICO: "o que muda no dia a dia de quem compra, pelo que aparece ali: a mão que faz algo mostra o que isso resolve; um detalhe, "
-              "para que ele serve; outra cor ou outro modelo, com o que combina ou de quem é a cara"}
+    DINAMICO: "o que ela contaria enquanto essa imagem passa: a mão que faz algo, o que isso resolveu para ela; um detalhe, para que "
+              "ele serve no dia dela; outra cor ou outro modelo, com o que ela usa ou para quem daria"}
 # Uma historinha inteira de outro produto ensina mais que a regra: sem ela, na amostra das 16h30 de 24/12/2026, saíram ordens
 # secas ("Lave com ele", "Hidrate a mecha") e infinitivos ("Segurar firme").
 EXEMPLO_DOS_MOMENTOS = {
-    ZOEIRA: (("um balde e um pano no chão", "Domingo, 8 da manhã, eu e o balde"),
-             ("a mão gira o esfregão no balde", "Ele torce, eu só assisto"),
-             ("o esfregão embaixo do sofá", "Achei até a meia perdida"), ("o chão da sala limpo", "Minha mãe pediu o link")),
-    DINAMICO: (("a mochila fechada", "Eu saía com duas bolsas"), ("a mão abre o bolso da frente", "Agora a chave tem lugar certo"),
-               ("o notebook entra na mochila", "O notebook entra e sobra espaço"), ("a mochila verde", "A verde é a cara da praia"))}
+    ZOEIRA: ((("um balde e um pano no chão", "Domingo, 8 da manhã, eu e o balde"),
+              ("a mão gira o esfregão no balde", "Ele torce, eu só assisto"),
+              ("o esfregão embaixo do sofá", "Achei até a meia perdida"), ("o chão da sala limpo", "Minha mãe pediu o link")),),
+    DINAMICO: ((("a mochila fechada", "Eu saía com duas bolsas"), ("a mão abre o bolso da frente", "Agora acho a chave na hora"),
+                ("o notebook entra na mochila", "Meu notebook coube e sobrou espaço"), ("a mochila verde", "A verde eu levo pra praia")),
+               (("a cenoura no cortador", "Eu levava meia hora nisso"), ("a mão desce a tampa", "Hoje é uma apertada e pronto"),
+                ("a caixa cheia de cubinhos", "A salada da semana já está pronta"), ("a peça na pia", "Lavo na torneira e guardo")))}
+# Três jeitos de cada linha, e o servidor fica com o 1º que serve: com um só, na amostra das 16h41 de 24/12/2026, o Dinâmico do
+# kit de cabelo saiu "A tampa abre fácil", "O borrifador espalha bem" e "O kit completo resolve", etiquetas de prateleira.
+JEITOS_DE_CADA_TEXTO = 3
+ETIQUETA = re.compile(r"^(?:o|a|os|as)\s+(?:\S+\s+){1,3}(?:(?:bem|f[áa]cil|muito|suave|demais|melhor|sempre)|resolve|resolvem|ajuda"
+                      r"|ajudam|compensa|compensam|funciona|funcionam)\W*$", re.IGNORECASE)
 PROMPT_DOS_MOMENTOS = (
     "Você edita vídeos curtos de produto para o Brasil. As imagens são de um vídeo do produto \"{nome}\", na ordem em que passam. "
     "Cada uma tem um número em cima e mostra dois instantes do mesmo momento. Ninguém fala do produto no vídeo: ele vai no estilo "
     "{estilo}, com um texto curto na tela em cada momento, e os textos, um depois do outro, contam uma historinha. {tom}{frase}"
-    + _NUNCA + "\n\nUm exemplo do jeito, com outro produto (não copie nenhum texto dele): {exemplo}.\n\n"
-    "Responda só com um JSON. Primeiro, \"historia\": em uma frase, quem compra isto, o que incomoda essa pessoa no dia a dia e o que "
-    "muda com o produto. Depois, \"textos\", com um item para cada número, na ordem:\n"
-    "- \"numero\": o da imagem;\n"
+    + _NUNCA + "\n\nO jeito, em outros produtos (não copie nenhum texto daqui):\n{exemplo}\n\n"
+    "Responda só com um JSON. Primeiro, \"historia\": em até 3 frases curtas, o que quem comprou este produto contaria para uma "
+    "amiga: o que incomodava, o que descobriu usando e como ficou. Depois, \"textos\", com um item para cada número, na ordem:\n"
+    "- \"numero\": o da imagem, só o número;\n"
     "- \"na_imagem\": o que se vê nela, sem aspas: a cor do produto, a parte dele que aparece (por cima, por baixo, de lado, por "
     "dentro) e o que a mão ou a pessoa faz;\n"
-    "- \"texto\": a linha da historinha para esse momento: {o_que_diz}. É uma frase que se diz em voz alta, com verbo e com os "
-    "artigos, de 3 a 7 palavras (até {limite} letras), em português certo e sem emoji. Nunca uma ordem (\"Lave com ele\", \"Abra para "
-    "ver\"), nem um verbo solto (\"Segurar firme\", \"Guardar tudo\"), nem a descrição da imagem, que a pessoa já está vendo (\"A sola "
-    "mostra detalhes\"), nem o elogio que cabe em qualquer produto (\"Super macio\", \"Estilo que marca\"). Só vale o que está em "
-    "\"na_imagem\" desse número: nem a cor, nem a parte, nem a ação de outro. Sem nada de novo para dizer, \"\": a imagem sozinha vale "
-    "mais que um texto que serve para qualquer produto;\n"
-    "- \"verbo\": a palavra do texto que é o verbo, ou \"\";\n"
-    "- \"forte\": a palavra do texto que fica maior;\n"
+    "- \"jeitos\": " + str(JEITOS_DE_CADA_TEXTO) + " jeitos bem diferentes de dizer a linha da historinha para esse momento, o "
+    "melhor primeiro: {o_que_diz}. Cada um com \"texto\", \"verbo\" (a palavra do texto que é o verbo) e \"forte\" (a palavra dele "
+    "que fica maior). O texto é uma frase que se diz em voz alta, com verbo e com os artigos, de 3 a 7 palavras (até {limite} "
+    "letras), em português certo e sem emoji. Nunca uma ordem (\"Lave com ele\", \"Abra para ver\"), um verbo solto (\"Segurar "
+    "firme\"), a descrição da imagem, que a pessoa já está vendo (\"A sola mostra detalhes\"), a etiqueta que serve para todo "
+    "produto igual (\"A tampa abre fácil\", \"As alças são macias\", \"O kit completo resolve\") nem o elogio (\"Super macio\", "
+    "\"A qualidade surpreende\"). Só vale o que está em \"na_imagem\" desse número: nem a cor, nem a parte, nem a ação de outro. "
+    "Sem nada de novo para dizer, a lista vazia: a imagem sozinha vale mais que um texto que serve para qualquer produto;\n"
     "- \"emoji\": um destes nomes, só quando mostra a própria coisa que o texto diz, ou \"\": {emojis}.\n"
     "O último texto é o arremate da historinha, sem mandar comprar.")
 SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
     "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido", "verbo solto")
-DE_OUTRA_COR, REPETE_A_IDEIA = "de outra cor", "repete"
+DE_OUTRA_COR, REPETE_A_IDEIA, E_ETIQUETA, TAMBEM_SERVIA = "de outra cor", "repete", "etiqueta", "também servia"
 SEM_A_RESPOSTA, SEM_OS_QUADROS = "sem a resposta da IA", "sem os quadros"
 
 
@@ -647,7 +663,7 @@ def _porque_o_texto_sai(texto, verbo, na_imagem, estilo, ditos):
     """O porquê fixo de o texto de um momento não ir para a tela, além dos do _textos_curtos; "" quando ele serve."""
     import edicao_video
     palavras, verbos = edicao_video._sem_acento(texto), edicao_video._sem_acento(verbo)
-    if any(len(_ideias(exemplo) & _ideias(texto)) >= 3 for _vista, exemplo in EXEMPLO_DOS_MOMENTOS[estilo]):
+    if any(len(_ideias(exemplo) & _ideias(texto)) >= 3 for historinha in EXEMPLO_DOS_MOMENTOS[estilo] for _vista, exemplo in historinha):
         return E_O_EXEMPLO
     if palavras[0] in verbos and re.search(r"[aeio]r$", palavras[0]):
         return VERBO_SOLTO
@@ -659,15 +675,16 @@ def _porque_o_texto_sai(texto, verbo, na_imagem, estilo, ditos):
         return DE_OUTRA_COR
     if any(len(_ideias(dito) & _ideias(texto)) >= 2 or _ideias(dito) == _ideias(texto) for dito in ditos):
         return REPETE_A_IDEIA
-    return ""
+    return E_ETIQUETA if estilo == DINAMICO and ETIQUETA.search(texto) else ""
 
 
 def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, do_produto=(), emojis=EMOJIS, diario=None):
     """
     Os textos curtos do vídeo sem fala, escritos pela IA com a imagem de cada momento (momentos_do_video) na mão, no jeito do
-    _textos_curtos; None sem os quadros ou sem a resposta dela, e [] quando quase nenhum serve. frase: a do começo, que abre o vídeo
-    ou, com na_cena, já passou sozinha antes dele. diario: a lista que recebe [número, início, fim, na_imagem, texto, porquê] de
-    cada momento, para as amostras (edicao_video.fazer_as_amostras_dos_textos).
+    _textos_curtos; None sem os quadros ou sem a resposta dela, e [] quando quase nenhum serve. De cada momento, ela manda
+    JEITOS_DE_CADA_TEXTO, e fica o 1º que serve; a ETIQUETA só volta quando sobra menos da metade dos momentos com texto. frase: a
+    do começo, que abre o vídeo ou, com na_cena, já passou sozinha antes dele. diario: a lista que recebe [número, início, fim,
+    na_imagem, texto, porquê] de cada jeito, para as amostras (edicao_video.fazer_as_amostras_dos_textos).
     """
     momentos = momentos_do_video(video, duracao, estilo, DEPOIS_DA_CENA if na_cena else A_FRASE_ABRE if frase else 0.0)
     if not momentos:
@@ -677,27 +694,40 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     respostas = ver_as_imagens(video, momentos, duracao, PROMPT_DOS_MOMENTOS.format(
         nome=nome, estilo=NOMES[estilo], tom=_TOM_DOS_MOMENTOS[estilo], frase=depois_da_frase, limite=LIMITE_DO_TEXTO_CURTO,
         o_que_diz=_O_QUE_O_TEXTO_DIZ[estilo], emojis=", ".join(emojis),
-        exemplo="; ".join(f"{vista}: \"{texto}\"" for vista, texto in EXEMPLO_DOS_MOMENTOS[estilo])), cru)
+        exemplo="\n".join("- " + "; ".join(f"{vista}: \"{texto}\"" for vista, texto in historinha)
+                          for historinha in EXEMPLO_DOS_MOMENTOS[estilo])), cru)
+    diario = [] if diario is None else diario
     if not respostas:
-        if diario is not None:
-            diario.append([0, 0.0, 0.0, " ".join(cru)[:1500], "", SEM_A_RESPOSTA if respostas is not None else SEM_OS_QUADROS])
+        diario.append([0, 0.0, 0.0, " ".join(cru)[:1500], "", SEM_A_RESPOSTA if respostas is not None else SEM_OS_QUADROS])
         return None
-    certos, porques = [], []
+    certos, etiquetas, porques = [], [], []
     for numero, (inicio, fim) in enumerate(momentos, 1):
         resposta = respostas.get(str(numero)) or {}
-        texto, vista = str(resposta.get("texto") or "").strip(), str(resposta.get("na_imagem") or "")
-        porque, serve = SEM_O_QUE_DIZER, []
-        if texto:
-            serve = _textos_curtos([{"inicio": inicio, "fim": fim, "texto": texto, "forte": resposta.get("forte"),
+        vista, ditos = str(resposta.get("na_imagem") or ""), [frase] * bool(frase) + [certo["texto"] for certo in certos]
+        jeitos = resposta["jeitos"] if isinstance(resposta.get("jeitos"), list) else [resposta]
+        escolhido, saiu = None, ""
+        for jeito in [j for j in jeitos if isinstance(j, dict) and str(j.get("texto") or "").strip()][:JEITOS_DE_CADA_TEXTO]:
+            serve = _textos_curtos([{"inicio": inicio, "fim": fim, "texto": jeito["texto"], "forte": jeito.get("forte"),
                                      "emoji": resposta.get("emoji")}], duracao, do_produto, emojis, nome)
-            porque = _porque_o_texto_sai(serve[0]["texto"], str(resposta.get("verbo") or ""), vista, estilo,
-                                         [frase] * bool(frase) + [certo["texto"] for certo in certos]) if serve else NAO_SERVE
-        if not porque:
-            certos.append(serve[0])
+            porque = _porque_o_texto_sai(serve[0]["texto"], str(jeito.get("verbo") or ""), vista, estilo, ditos) if serve else NAO_SERVE
+            if porque == E_ETIQUETA:
+                etiquetas.append((serve[0], str(jeito.get("verbo") or ""), vista))
+            diario.append([numero, inicio, fim, vista, str(jeito["texto"]).strip(), porque or TAMBEM_SERVIA * bool(escolhido)])
+            escolhido, saiu = escolhido or (None if porque else serve[0]), saiu or porque
+        if escolhido:
+            certos.append(escolhido)
         else:
-            porques.append(porque)
-        if diario is not None:
-            diario.append([numero, inicio, fim, vista, texto, porque])
+            porques.append(saiu or SEM_O_QUE_DIZER)
+            if not saiu:
+                diario.append([numero, inicio, fim, vista, "", SEM_O_QUE_DIZER])
+    for etiqueta, verbo, vista in etiquetas:
+        if 2 * len(certos) >= len(momentos):
+            break
+        if etiqueta["inicio"] not in {certo["inicio"] for certo in certos} and _porque_o_texto_sai(
+                etiqueta["texto"], verbo, vista, estilo, [certo["texto"] for certo in certos]) == E_ETIQUETA:
+            certos.append(etiqueta)
+            porques[porques.index(E_ETIQUETA) if E_ETIQUETA in porques else 0] = f"{E_ETIQUETA} de volta"
+    certos.sort(key=lambda certo: certo["inicio"])
     contados = ", ".join(f"{porques.count(porque)} {porque}" for porque in sorted(set(porques)))
     registro_processos.registrar("shopee_video", PROCESSO_DOS_MOMENTOS, f"{estilo}",
                                  f"{len(certos)} texto(s) em {len(momentos)} momento(s)" + (f"; {contados}" if contados else ""),
