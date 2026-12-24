@@ -348,7 +348,7 @@ ESTILOS_LEMBRADOS = 4
 REGRAS_DA_FOTO = (
     "- serve: false quando a foto não mostra o produto inteiro e com clareza (colagem de várias "
     "fotos, tabela de medidas, mais texto que produto, só a embalagem fechada) ou quando o produto "
-    "é proibido nas diretrizes da Shopee Vídeo{bebida}; motivo: o porquê, em poucas palavras.\n"
+    "é proibido nas diretrizes da Shopee Vídeo{proibidos}; motivo: o porquê, em poucas palavras.\n"
     "- muda_na_ia: true quando o produto tem o que a IA de vídeo costuma mudar ao recriá-lo pela foto, e o "
     "vídeo sairia com outro produto: tela (TV, celular, tablet, monitor, relógio ou outro aparelho com visor), "
     "marca, logotipo ou letras no corpo do produto, ou muitos botões e peças pequenas.\n"
@@ -772,7 +772,8 @@ MUDA_NA_IA = "muda na IA de vídeo"
 # sai em linha_da_boca.
 PEDIDO_DA_CONFERENCIA = (
     "Este vídeo foi feito por IA a partir da foto do anúncio que vai junto (a imagem). Compare o "
-    "produto do vídeo com o da foto: forma, cor, material, detalhes e o que vem junto. Veja se algum "
+    "produto do vídeo com o da foto: forma, cor, material, detalhes e o que vem junto. "
+    + ps.DETALHES_QUE_A_IA_MUDA + " Veja se algum "
     "plano mostra, sozinho ou em destaque, outro produto, comida ou bebida que não está na foto, como se "
     "fosse ele o vendido (móveis, enfeites e o cenário ao fundo não contam), e se alguém na tela mexe a "
     "boca sem combinar com a voz que se ouve: a voz é de outro gênero, de outra idade ou de outro porte "
@@ -1202,7 +1203,7 @@ def pedido_para_o_anuncio(link, nome, foto, evitar="", longo=False, fala_inteira
     else:
         pedido = PEDIDO_DA_IA
     resposta = ler_resposta(asyncio.run(api_gemini.gerar_texto_gemini(
-        pedido.format(nome=nome, evitar=evitar, bebida=TRECHO_DA_BEBIDA if assistente.BEBIDA_EM_ESPERA else ""),
+        pedido.format(nome=nome, evitar=evitar, proibidos=trecho_dos_proibidos()),
         imagens=[(foto, "image/jpeg")])), longo=longo and not curto, unboxing=unboxing, maos_e_voz=maos, curto=curto,
         propaganda=propaganda)
     if not resposta:
@@ -1223,6 +1224,15 @@ def pedido_para_o_anuncio(link, nome, foto, evitar="", longo=False, fala_inteira
     if da_producao and longo:
         escolhido.update(duracao_pedida=duracao, motivo_da_duracao=motivo_da_duracao)
     return escolhido, True
+
+
+def trecho_dos_proibidos():
+    """
+    O que as diretrizes proíbem vender, para a IA deixar o produto de lado antes de gastar o crédito: a lista da Shopee
+    Vídeo (assistente.produtos_proibidos) e, enquanto espera a regra nova, a bebida alcoólica (P111).
+    """
+    lista = assistente.produtos_proibidos()
+    return (f" ({lista})" if lista else "") + (TRECHO_DA_BEBIDA if assistente.BEBIDA_EM_ESPERA else "")
 
 
 def pedido_para_o_produto(link, evitar=""):
@@ -3770,7 +3780,8 @@ PEDIDO_DA_IMAGEM_DA_PROPAGANDA = (
 )
 PEDIDO_DA_CONFERENCIA_DA_IMAGEM = (
     "A 1ª imagem foi feita por IA para a primeira cena de um vídeo de venda. A 2ª é a foto do anúncio do produto e a "
-    "3ª é a foto do personagem. Compare só o que se vê nas imagens. Responda só com um JSON, sem mais nada: "
+    "3ª é a foto do personagem. Compare só o que se vê nas imagens. " + ps.DETALHES_QUE_A_IA_MUDA +
+    " Responda só com um JSON, sem mais nada: "
     "{\"mesmo_produto\": true ou false (o produto da 1ª é o mesmo da 2ª: forma, cores, logotipo e letras), "
     "\"mesma_pessoa\": true ou false (a pessoa da 1ª é a mesma da 3ª: rosto, cabelo e tom de pele), "
     "\"diferencas\": \"em português, curto, o que mudou no produto ou na pessoa; vazio se nada\", "
@@ -3792,7 +3803,8 @@ PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA = (
 # sorteada (sem a foto dela para comparar).
 PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA = (
     "A 1ª imagem foi feita por IA para a primeira cena de um vídeo de venda. A 2ª é a foto do anúncio do produto. A "
-    "pessoa pedida: {pessoa}. Compare só o que se vê nas imagens. Responda só com um JSON, sem mais nada: "
+    "pessoa pedida: {pessoa}. Compare só o que se vê nas imagens. " + ps.DETALHES_QUE_A_IA_MUDA +
+    " Responda só com um JSON, sem mais nada: "
     "{{\"mesmo_produto\": true ou false (o produto da 1ª é o mesmo da 2ª: forma, cores, logotipo e letras), "
     "\"mesma_pessoa\": true ou false (a 1ª tem uma pessoa só, que combina com a pedida: o sexo, a idade aproximada, a "
     "pele e o cabelo), "

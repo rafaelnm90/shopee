@@ -1205,6 +1205,10 @@ def test_conferencia_marca_a_boca_que_nao_combina_com_a_voz_e_nao_a_pessoa_que_f
     # frase. O Rafael: o problema não é ela falar, é a voz não combinar com ela e a boca mexer só numa parte da fala;
     # falando a frase inteira, com uma voz que combina com ela, faria sentido manter.
     pedido = flow.PEDIDO_DA_CONFERENCIA
+    # O produto do vídeo e o da imagem são olhados detalhe por detalhe, pela lista da Central de Ajuda (23/12/2026).
+    for conferencia in (pedido, flow.PEDIDO_DA_CONFERENCIA_DA_IMAGEM,
+                        flow.PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA.format(pessoa="uma mulher de uns 40 anos")):
+        assert flow.ps.DETALHES_QUE_A_IA_MUDA in conferencia
     assert "a voz é de outro gênero, de outra idade ou de outro porte" in pedido
     assert "a boca mexe só numa parte da fala e fica fechada no resto" in pedido
     assert "quem fala a frase inteira, com uma voz que combina com ele, não conta" in pedido
@@ -1302,9 +1306,11 @@ def test_legenda_da_producao_e_bebida_em_espera_no_pedido(monkeypatch):
     monkeypatch.setattr(flow.assistente, "BEBIDA_EM_ESPERA", True)
     assert flow.pedido_para_o_produto("https://s.shopee.com.br/vinho") is None
     assert flow.TRECHO_DA_BEBIDA in pedidos[0]
+    # Os produtos proibidos na Shopee Vídeo vão junto, pela lista das diretrizes, também com a bebida liberada.
+    assert "planta de verdade" in pedidos[0] and "canivete" in pedidos[0]
     monkeypatch.setattr(flow.assistente, "BEBIDA_EM_ESPERA", False)
     flow.pedido_para_o_produto("https://s.shopee.com.br/vinho")
-    assert flow.TRECHO_DA_BEBIDA not in pedidos[1]
+    assert flow.TRECHO_DA_BEBIDA not in pedidos[1] and "canivete" in pedidos[1]
 
 
 def test_pedido_pelo_anuncio_diz_se_a_foto_serve(monkeypatch):
@@ -1805,7 +1811,7 @@ def test_pedido_de_16_s_pede_acoes_simples_no_mesmo_lugar_e_fala_curta():
     # Escolha do Rafael (17/11, P248 1): na 1ª amostra, a tampa ficou grudada na alça, a pessoa foi a outro fogão com
     # uma panqueca do nada e voltou, o rosto mudou, e a fala saiu embolada e cortada. O pedido à IA não manda mais
     # abrir, cozinhar ou mostrar "em uso", deixa os 16 s no mesmo lugar e encurta a fala.
-    pedido = flow.PEDIDO_DO_VENDEDOR.format(nome="Jogo de Panelas", evitar="", bebida="")
+    pedido = flow.PEDIDO_DO_VENDEDOR.format(nome="Jogo de Panelas", evitar="", proibidos="")
     for trecho in ("só segura o produto, vira devagar e aponta", "sem abrir, fechar, desmontar", "cozinhar",
                    "no mesmo lugar, com o mesmo fundo e o mesmo enquadramento", "câmera parada", "sem corte",
                    "sem aparecer comida, objeto ou pessoa nova", "o vídeo já começa lá",
@@ -2192,7 +2198,7 @@ def test_pedido_de_16_s_com_a_fala_inteira_fala_o_tempo_todo_e_a_amostra_de_ante
     # parada no resto, porque o pedido mandava terminar a fala antes dos 6 s e depois ficar calada. A amostra pede a
     # fala do começo ao fim de cada parte (desde a P262, o vídeo de IA do dia também); a amostra de 16 s de antes
     # (P246 1) continua com o pedido dela.
-    falando = flow.PEDIDO_DO_VENDEDOR_FALANDO.format(nome="Loção Hidratante", evitar="", bebida="")
+    falando = flow.PEDIDO_DO_VENDEDOR_FALANDO.format(nome="Loção Hidratante", evitar="", proibidos="")
     for trecho in (f"2 frases curtas com até {flow.PALAVRAS_DA_FALA_INTEIRA} palavras",
                    "do 1º segundo até por volta dos 7 segundos", "sem ficar calada no meio",
                    "fala sem parar até perto do fim", "só segura o produto, vira devagar e aponta", "câmera parada",
@@ -2200,7 +2206,7 @@ def test_pedido_de_16_s_com_a_fala_inteira_fala_o_tempo_todo_e_a_amostra_de_ante
         assert trecho in falando, trecho
     assert flow.PALAVRAS_DA_FALA_INTEIRA == 14
     assert "depois, calada" not in falando and "terminando antes dos 6 segundos" not in falando
-    do_dia = flow.PEDIDO_DO_VENDEDOR.format(nome="Loção Hidratante", evitar="", bebida="")
+    do_dia = flow.PEDIDO_DO_VENDEDOR.format(nome="Loção Hidratante", evitar="", proibidos="")
     assert "depois, calada" in do_dia and "terminando antes dos 6 segundos" in do_dia
     pedidos = []
 
@@ -2325,7 +2331,7 @@ def test_pedido_das_maos_e_voz_tem_so_as_maos_a_voz_e_nenhuma_loja_lotada(monkey
     # Escolha do Rafael (20/11, P261 1): o formato do vídeo que ele mandou, "foco mais no produto em si": só as mãos,
     # a câmera sempre no produto, o uso mais simples com o resultado à vista e uma voz contando do começo ao fim. A
     # cena da loja lotada do vídeo dele fica de fora (inventada, com placa de preço).
-    maos = flow.PEDIDO_DAS_MAOS_E_VOZ.format(nome="Umidificador com Essências", evitar="", bebida="")
+    maos = flow.PEDIDO_DAS_MAOS_E_VOZ.format(nome="Umidificador com Essências", evitar="", proibidos="")
     for trecho in ("só as mãos aparecem, sem rosto", "voice-over narration", "no one speaks on camera",
                    f"2 frases curtas com até {flow.PALAVRAS_DA_FALA_INTEIRA} palavras ao todo",
                    "do 1º segundo até por volta dos 7 segundos", "um uso só, o mais simples do produto",
@@ -2408,7 +2414,7 @@ def test_pedido_da_propaganda_de_tv_tem_os_planos_de_comercial_e_o_locutor_sem_n
     # Escolha do Rafael (21/11, P268 1): o vídeo de IA com cara de propaganda de TV, de 8 s, "não com cara de IA, de
     # Shopee": o produto em planos de comercial, com luz de estúdio, e um locutor em off; ninguém fala para a câmera.
     # Desde a P278 1 (22/11), o locutor fala até 10 palavras, com calma, até por volta dos 6 s, como na amostra nº 11.
-    tv = flow.PEDIDO_DA_PROPAGANDA.format(nome="Luminária de Mesa", evitar="", bebida="")
+    tv = flow.PEDIDO_DA_PROPAGANDA.format(nome="Luminária de Mesa", evitar="", proibidos="")
     for trecho in ("cara de propaganda de TV de verdade", "2 ou 3 planos de cinema", "locutor profissional",
                    "fala em off", "ninguém fala na tela", "premium TV commercial", "no one speaks on camera",
                    "no text, no logo", f"2 frases curtas com até {flow.PALAVRAS_DO_LOCUTOR_CURTO} palavras ao todo",

@@ -1162,6 +1162,16 @@ def ler_diretrizes(leves=False):
     return texto
 
 
+def produtos_proibidos():
+    """
+    A lista dos produtos proibidos na Shopee Vídeo, da seção dela no resumo das diretrizes, numa linha só: para quem
+    escolhe o produto antes de ter o vídeo (o vídeo de IA, no flow_shopee_video). "" sem ela.
+    """
+    secao = re.search(r"^## Produtos proibidos na Shopee Vídeo\n(.*?)(?=^## )", ler_diretrizes(), re.M | re.S)
+    itens = re.findall(r"^- \*\*[^*]+\*\* (.*?)(?=^- |\Z)", secao.group(1) if secao else "", re.M | re.S)
+    return "; ".join(" ".join(item.split()).rstrip(".") for item in itens)
+
+
 def montar_prompt(nome_produto="", leves=False, cupom="", anuncio=""):
     """
     O pedido do título e do comentário, com o nome e as hashtags do título nas palavras da busca (BUSCA_NO_TITULO,

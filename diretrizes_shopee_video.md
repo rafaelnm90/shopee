@@ -4,8 +4,12 @@ Resumo, com palavras nossas, das "Diretrizes da Comunidade Shopee Vídeo" da Cen
 da Shopee (lidas na página oficial em 31/10/2026; a primeira versão veio da página de
 15/03/2026 da Central de Ajuda do Afiliado, enviada pelo Rafael em 05/10/2026), da página
 "Shopee Vídeo: O que muda com a Política de Relevância de Produto?" (Central de Ajuda →
-Impulsione Comissões → Shopee Vídeo, enviada pelo Rafael em vídeo em 31/10/2026) e do e-mail
-da Shopee de 26/10/2026 (bebida alcoólica e airsoft, na seção própria abaixo). O robô da
+Impulsione Comissões → Shopee Vídeo, enviada pelo Rafael em vídeo em 31/10/2026), do e-mail
+da Shopee de 26/10/2026 (bebida alcoólica e airsoft, na seção própria abaixo) e, lidos em
+23/12/2026 na Central de Ajuda do Afiliado, a "Política de Produtos Proibidos e Restritos na
+Shopee Video" (a lista está na seção própria abaixo), "Cuidados na geração de vídeos com
+Inteligência Artificial" e "Shopee Video e Shopee Live: entenda as regras de propriedade
+intelectual". O robô da
 Shopee Vídeo segue estas regras sempre, e a IA recebe este arquivo junto com cada vídeo: se
 ela achar violação no vídeo ou no texto que gerou, o vídeo não é postado. Quando a Shopee
 mudar as diretrizes, atualize este arquivo (o Claude confere a página oficial toda segunda).
@@ -34,14 +38,17 @@ atividade ilegal e risco à segurança das pessoas.
    posto só para aumentar a comissão é "irrelevante". Com mais da metade dos
    produtos do vídeo irrelevantes, o vídeo é excluído e a conta ganha 1 ponto na
    Saúde; com menos, só os links irrelevantes saem. Vídeos antigos também podem
-   ser revistos.
+   ser revistos. No vídeo feito ou editado por IA, um detalhe pequeno trocado já
+   deixa o produto irrelevante: o tom da cor, o lugar da marca, a estampa, o
+   formato de uma parte, as costuras, os botões e zíperes, a textura ou a
+   quantidade de peças.
 3. **Suicídio, automutilação e atos perigosos.** Nada que ensine ou incentive
    se ferir, distúrbio alimentar (dieta extrema, perda de peso rápida,
    jejum), desafio perigoso, uso inseguro de ferramenta, máquina, veículo ou
    produto químico, mexer em equipamento de segurança.
-4. **Itens ilegais e regulamentados.** Produto proibido ou que exige licença
-   (medicamento, produto veterinário, bateria, produto oftalmológico,
-   suplemento...), promessa milagrosa, cigarro e tabaco, dados pessoais de
+4. **Itens ilegais e regulamentados.** Produto da lista de proibidos (seção
+   abaixo) ou que exige licença (medicamento, produto veterinário, bateria,
+   produto oftalmológico, suplemento...), promessa milagrosa, cigarro e tabaco, dados pessoais de
    outras pessoas ou print de conversa sem autorização, golpe e ganho fácil,
    crime, violência, exploração de pessoas, promoção ou cupom falso. Bebida
    alcoólica e airsoft têm regra própria, na seção abaixo. Produto de saúde
@@ -62,7 +69,9 @@ atividade ilegal e risco à segurança das pessoas.
 7. **Marcas e direitos autorais.** Produto falsificado ou réplica; nome, logo
    ou slogan de marca em qualquer lugar, inclusive título e hashtags (use o
    nome genérico: "Copo Térmico", não a marca); fingir ser a loja oficial da
-   marca; vídeo, foto ou música de terceiros sem licença; imagem oficial de
+   marca; vídeo, foto ou música de terceiros sem licença, mesmo editados; cena
+   de filme, série, programa, show ou jogo; logo de time de futebol; imagem de
+   IA que representa uma pessoa de verdade sem a permissão dela; imagem oficial de
    marca. Vídeo copiado de outro usuário ou plataforma sem transformação de
    verdade não é recomendado, e marca d'água de outra plataforma (TikTok,
    YouTube Shorts, Snack Video) é proibida, como logo ou tela de outro app usado
@@ -86,6 +95,40 @@ atividade ilegal e risco à segurança das pessoas.
     aposta, empréstimo, sorteio.
 15. **Comportamento.** Pessoa deitada na cama ou no sofá, ambiente íntimo,
     gestos provocativos, distração (telefone, comer, dormir).
+
+## Produtos proibidos na Shopee Vídeo
+
+O vídeo que vende um produto desta lista viola a regra 4, mesmo que a loja o tenha à venda na
+Shopee. Vale para o produto vendido no vídeo, e não para o que aparece em volta dele (a planta
+de verdade no vaso à venda, a faca de quem cozinha). O que só lembra um deles pode ir (a planta
+artificial, a armadilha de luz para mosquito, a faca de cozinha comum).
+
+- **Comida e natureza:** comida fresca, caseira ou sem embalagem lacrada; leite e queijo sem
+  pasteurizar; planta de verdade, muda, bulbo, galho, folha ou flor; adubo caseiro; animal vivo;
+  armadilha para bicho silvestre e item de briga de animais.
+- **Saúde:** remédio, também o de venda livre e o fitoterápico, e embalagem que imita remédio;
+  suplemento para emagrecer, hormônio e estimulante sexual; lente de contato; aparelho auditivo;
+  teste de doença; anestésico, injetável e produto de uso só de profissional; clareador de dente
+  com mais de 3% de peróxido; minoxidil.
+- **Beleza:** cosmético ou perfume usado, de amostra, "tester", fracionado ou "similar"; pomada
+  de cabelo proibida pela ANVISA.
+- **Fogo e química:** isqueiro, fósforo e acendedor; maçarico com gás; combustível; pólvora,
+  bombinha e fogos; extintor; veneno e inseticida; produto de limpeza ou removedor de ferrugem
+  corrosivo; tinta spray com mais de 500 g; acetona com mais de 1 litro.
+- **Armas:** arma de fogo, peça ou acessório dela; brinquedo ou réplica que parece arma de
+  verdade; arma de choque e spray de pimenta; soco inglês, bastão e nunchaku; estilingue, arco e
+  besta; canivete e lâmina que dobra, recolhe ou se esconde; faca com mais de 30 cm de corte;
+  colete à prova de balas; linha com cerol.
+- **Espionagem e fraude:** câmera ou gravador escondidos; bloqueador de sinal; clonador de chave
+  de carro ou de portão; aparelho que libera canal pago; programa pirata; item que esconde a
+  placa ou muda a quilometragem do carro; dinheiro, moeda ou metal precioso; documento, farda e
+  emblema de polícia.
+- **Fumo:** tudo do cigarro, do cigarro eletrônico, do cachimbo, do narguilé e da seda.
+- **Digital, serviço e sorte:** livro ou curso digital, programa sem mídia física, ingresso,
+  vale, cupom à venda e serviço; aposta; caixa misteriosa ou item surpresa.
+- **Usados e outros:** pneu, peça de segurança de carro e peça de celular usados; bateria de
+  carro e de moto; promoção de chupeta, bico ou mamadeira para bebê de até 12 meses; brinquedo
+  erótico com demonstração; símbolo de ódio ou de regime militar.
 
 ## Bebida alcoólica e airsoft
 

@@ -197,6 +197,18 @@ VARIAS_CORES_NA_FOTO = ("Na foto com o produto em várias cores (as opções do 
                         "vale a cor do vídeo: se a cor do produto no vídeo (ou as cores, quando o vídeo mostra mais de "
                         "uma) está entre as da foto, é a mesma cor, e não outra cor nem variação; se não está, é outra "
                         "cor.")
+# A IA que faz ou edita vídeos muda detalhes do produto sem ninguém pedir, e a Shopee dá como Produto Irrelevante também o
+# vídeo com um detalhe pequeno trocado. A lista é a da Central de Ajuda do Afiliado ("Cuidados na geração de vídeos com
+# Inteligência Artificial - Relevância do produto", lida em 23/12/2026). A luz e a câmera ficam de fora: mudam o jeito de
+# ver o produto, e não ele. Vai em toda conferência com a foto do anúncio, também nas do Flow. Decisão do Claude pela
+# P449 1 (23/12/2026): DECISOES.md, Shopee Vídeo.
+DETALHES_QUE_A_IA_MUDA = (
+    "A IA que faz ou edita vídeos muda detalhes do produto sem ninguém pedir, e a Shopee pune também por um detalhe "
+    "pequeno. Confira um por um, no que aparece: o tom da cor; a estampa e os desenhos; o lugar do logotipo e das "
+    "letras; o formato e a proporção de cada parte (alças, cabos, pés, tampas); os botões, os zíperes e as outras "
+    "peças, quantas são e onde ficam; as costuras e o acabamento; a textura e o material. Um desses trocado já é "
+    "outro produto. O que muda só pela luz, pelo ângulo, pelo foco ou pela qualidade da filmagem não conta, nem o "
+    "que não aparece.")
 # Com a foto do anúncio (a da API de afiliado), a IA compara o item, não só o tipo: a
 # Shopee pune o "produto irrelevante" (24/10/2026) quando o anexado não é o do vídeo, e
 # outra cor não confirma. Pedidos do Rafael (P13 e P19): DECISOES.md, Shopee Vídeo.
@@ -210,9 +222,10 @@ o mesmo item, da mesma cor e estampa da foto. \
 Outro produto do mesmo tipo com outro formato ou modelo, o mesmo produto em outra cor ou estampa, o mesmo \
 corpo com outra peça que muda o que ele faz (o disco de uma serra, a lâmina, o bico: a IA que faz vídeos troca \
 essas peças), só um acessório dele, ou um vídeo em que o produto da foto não aparece, não confere. """ \
+    + DETALHES_QUE_A_IA_MUDA + " " \
     + VARIAS_CORES_NA_FOTO + " " \
     + SO_O_QUE_SE_VE + """
-Responda só com um JSON: {{"confere": true ou false, "motivo": "uma frase curta"}}"""
+Responda só com um JSON: {{"confere": true ou false, "motivo": "uma frase curta, com o detalhe que mudou, se algum"}}"""
 # O anúncio de outra loja, na troca de loja e nos produtos a mais, vale quando é o mesmo
 # produto do vídeo, mesmo com outra foto de capa (cada loja usa a sua): a capa do anúncio do
 # post vai junto só para mostrar à IA qual é o produto do post. O Rafael confere no álbum das
@@ -3865,9 +3878,10 @@ AMOSTRAS_DA_CONFERENCIA = 10
 
 def amostras_da_conferencia(maximo=AMOSTRAS_DA_CONFERENCIA):
     """
-    No servidor: a conferência do produto (ia_confere_produto) nos próximos vídeos da fonte do robô, num caso do Claude
-    (casos_robo) com uma folha de quadros de cada vídeo, a foto do anúncio e o que a IA viu. Nada muda na fila nem vai a
-    ninguém, e o log só tem números.
+    No servidor: a conferência do produto (ia_confere_produto) e a das diretrizes (com o título,
+    assistente.textos_do_video) nos próximos vídeos da fonte do robô, num caso do Claude (casos_robo) com uma folha de
+    quadros de cada vídeo, a foto do anúncio e o que a IA viu. Nada muda na fila nem vai a ninguém, e o log só tem
+    números.
     """
     fonte = (db.ler_config("shopee_video", {}) or {}).get("fonte") or assistente.FONTE_PADRAO
     pasta = casos_robo.guardar(None, "conferencia", "amostra", "a conferência do produto, para o Claude ver")
@@ -3886,7 +3900,9 @@ def amostras_da_conferencia(maximo=AMOSTRAS_DA_CONFERENCIA):
             continue
         vistos, numero = [], len(feitas) + 1
         confere, motivo = ia_confere_produto(video, vistos, avisar=False)
-        feitas.append({"produto": anuncio.get("nome"), "confere": confere, "motivo": motivo, "vistos": vistos})
+        textos = asyncio.run(assistente.textos_do_video(arquivo, anuncio.get("nome") or "")) or {}
+        feitas.append({"produto": anuncio.get("nome"), "confere": confere, "motivo": motivo, "vistos": vistos,
+                       "titulo": textos.get("titulo"), "violacao": textos["motivo"] if textos.get("violacao") else ""})
         videos.folha_de_quadros(arquivo, os.path.join(pasta, f"video_{numero}.jpg"))
         with open(os.path.join(pasta, f"anuncio_{numero}.jpg"), "wb") as saida:
             saida.write(anuncio["foto"])
@@ -3895,7 +3911,8 @@ def amostras_da_conferencia(maximo=AMOSTRAS_DA_CONFERENCIA):
     outros = sum(amostra["motivo"].startswith(MOTIVO_OUTRO_PRODUTO) for amostra in feitas)
     conferem = sum(amostra["confere"] for amostra in feitas)
     print(f"Conferência: {conferem} de {len(feitas)} vídeo(s) com o produto do anúncio, {outros} com outro produto, "
-          f"{len(feitas) - conferem - outros} sem resposta")
+          f"{len(feitas) - conferem - outros} sem resposta; "
+          f"{sum(bool(amostra['violacao']) for amostra in feitas)} contra as diretrizes")
     return 0 if feitas else 1
 
 
