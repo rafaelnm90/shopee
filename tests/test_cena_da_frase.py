@@ -273,6 +273,58 @@ def test_a_foto_do_comeco_sai_com_som_e_o_do_video_no_tempo_dele(tmp_path):
     assert cena_da_frase.som_da_foto(1.5, str(tmp_path), None) is None
 
 
+def _com_musica(destino, baixinho=0.0, voltas=4, notas=(262, 330, 392, 523, 440, 349, 294, 494), parecida=True):
+    """Um vídeo com uma música de 4 s que se repete, com o começo `baixinho` (s) uns 30 dB abaixo dela."""
+    import numpy
+    taxa, rng = 44100, numpy.random.default_rng(7)
+    tempo = numpy.arange(int(taxa * 0.5)) / taxa
+    volta = lambda alturas: numpy.concatenate([numpy.sin(2 * numpy.pi * f * tempo) * numpy.exp(-3 * tempo) for f in alturas])
+    som = numpy.concatenate([volta(notas) if parecida else volta(rng.integers(200, 1800, 8)) for _ in range(voltas)]) * 0.4
+    som[:int(taxa * baixinho)] *= 0.03
+    arquivo = str(destino) + ".raw"
+    (som * 32767).astype(numpy.int16).tofile(arquivo)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=size=360x640:rate=30:duration={len(som) / taxa}",
+                    "-f", "s16le", "-ar", str(taxa), "-ac", "1", "-i", arquivo, "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", str(destino)], check=True)
+    return str(destino)
+
+
+# Em 24/12/2026, a música do vídeo que começava baixinha deixava um buraco bem quando a imagem se abria.
+@SEM_FFMPEG
+def test_a_abertura_emenda_na_primeira_batida_da_musica_do_video(tmp_path):
+    def fora_do_compasso(de):
+        """Quanto o fim do som da abertura cai longe de um ponto igual ao do começo do vídeo: a música tem uma volta de 4 s."""
+        return min((de + 1.5) % 4, 4 - (de + 1.5) % 4)
+    batida, de, parecido = videos.emenda_da_musica(_com_musica(tmp_path / "a.mp4", baixinho=1.0), 1.5)
+    assert batida == pytest.approx(1.0, abs=0.06) and parecido > 0.9 and fora_do_compasso(de) < 0.03
+    # A que já começa no volume dela emenda no próprio começo, e a sem volta parecida toca da batida em diante.
+    batida, de, parecido = videos.emenda_da_musica(_com_musica(tmp_path / "b.mp4"), 1.5)
+    assert batida == 0.0 and parecido > 0.9 and fora_do_compasso(de) < 0.03
+    batida, de, parecido = videos.emenda_da_musica(_com_musica(tmp_path / "c.mp4", baixinho=1.0, voltas=2, parecida=False), 1.5)
+    assert batida == pytest.approx(1.0, abs=0.06) and de == batida and parecido < videos.SEMELHANCA_DA_EMENDA
+    # O vídeo sem som, o curto demais e o que não abre ficam como estavam.
+    assert videos.emenda_da_musica(_video(tmp_path / "d.mp4", som=False), 1.5) == (0.0, 0.0, 0.0)
+    assert videos.emenda_da_musica(_video(tmp_path / "e.mp4"), 1.5) == (0.0, 0.0, 0.0)
+    assert videos.emenda_da_musica(str(tmp_path / "nao_ha.mp4"), 1.5) == (0.0, 0.0, 0.0)
+
+
+@SEM_FFMPEG
+def test_o_comeco_baixinho_da_musica_nao_deixa_buraco_no_video(tmp_path):
+    video, destino = _com_musica(tmp_path / "v.mp4", baixinho=1.0), str(tmp_path / "d.mp4")
+
+    def niveis(base):
+        som = cena_da_frase.som_da_foto(1.5, str(tmp_path), base)
+        assert videos.com_foto_e_miniatura(video, _quadro(), destino, 1.5, som_da_abertura=som) == ""
+        return videos.duracao(som), videos.som_por_janela(destino, 0.5)
+    antes, buraco = niveis({"arquivo": video, "de": 0.0, "ganho_db": 0.0})
+    batida, de, _parecido = videos.emenda_da_musica(video, 1.5)
+    depois, corrido = niveis({"arquivo": video, "de": de, "ganho_db": 0.0, "passa": batida})
+    # Os 2 s do meio: o fim da foto e o primeiro segundo do vídeo, que era o começo baixinho da música.
+    assert max(buraco[3:5]) < -40 and min(corrido[:9]) > -32
+    assert antes == pytest.approx(1.5, abs=0.02) and depois == pytest.approx(1.5 + batida, abs=0.02)
+    assert corrido[6:12] == pytest.approx(buraco[6:12], abs=0.5)        # da batida em diante, o vídeo é o mesmo
+
+
 def test_a_edicao_escolhe_o_som_da_foto_do_comeco(monkeypatch, tmp_path, banco):
     recebidos, pedidos = [], []
     _de_mentira(monkeypatch, None)
@@ -392,11 +444,25 @@ def test_a_musica_da_cena_emenda_na_do_video(monkeypatch):
     # Com a música do criador e ninguém falando no começo, a dele, do começo; com a voz logo ali, uma nossa, que some.
     dele = edicao_video._musica_da_cena("v.mp4", "v.mp4", {"tem_musica": True, "legendas": [(5.0, 6.0, "oi")]}, "", None, 2.0)
     assert dele["arquivo"] == "v.mp4" and dele["ganho_db"] == 6.0
+    assert dele["de"] == 0.0 and "passa" not in dele
     monkeypatch.setattr(edicao_video, "musicas_de_fundo", lambda *a, **k: [("calma", "musica_calma.m4a")])
     nossa = edicao_video._musica_da_cena("v.mp4", "v.mp4", {"tem_musica": True, "legendas": [(0.3, 2.0, "oi")]}, "", None, 2.0)
     assert nossa["arquivo"] == "musica_calma.m4a" and nossa["some"]
     monkeypatch.setattr(videos, "mudo", lambda video: True)
     assert edicao_video._musica_da_cena("v.mp4", "v.mp4", {}, "", None, 2.0) is None
+
+
+@pytest.mark.parametrize("emenda, anotado", [((1.05, 21.9, 0.8), edicao_video.COMECO_COBERTO), ((0.0, 9.2, 0.7), edicao_video.EMENDADA),
+                                              ((0.0, 0.0, 0.1), edicao_video.SEM_EMENDA)])
+def test_sem_ninguem_falando_a_musica_do_video_emenda_na_batida(monkeypatch, banco, emenda, anotado):
+    monkeypatch.setattr(videos, "mudo", lambda video: False)
+    monkeypatch.setattr(videos, "volume_do_som", lambda video: -16.0)
+    monkeypatch.setattr(videos, "emenda_da_musica", lambda som, antes: emenda if (som, antes) == ("corpo.mp4", 3.8) else None)
+    base = edicao_video._musica_da_cena("v.mp4", "corpo.mp4", {"tem_musica": True}, "", None, 3.8)
+    assert (base["arquivo"], base["de"], base["passa"]) == ("corpo.mp4", emenda[1], emenda[0])
+    with db.conexao() as con:
+        assert con.execute("SELECT resultado FROM registro_processos WHERE processo = ?",
+                           (edicao_video.PROCESSO_DA_EMENDA,)).fetchall() == [(anotado,)]
 
 
 def test_a_ia_escolhe_a_cena_com_os_textos():

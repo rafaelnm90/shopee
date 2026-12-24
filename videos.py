@@ -967,6 +967,62 @@ def som_por_janela(caminho, janela=0.5, timeout=120):
     return volumes
 
 
+# A música do próprio vídeo na abertura (a foto do começo e a cena da frase): o vídeo começa do zero depois dela, e a música
+# que começa baixinha (um fade, o fim da frase de antes) deixava um buraco bem quando a imagem se revela (visto em 24/12/2026).
+# O som da abertura sai do trecho dela que emenda na primeira batida, e toca até ela. DECISOES.md, Shopee Vídeo.
+TAXA_DA_EMENDA, PASSO_DA_EMENDA = 8000, 0.05
+QUEDA_DO_COMECO = 8.0               # dB abaixo do volume dela: isso é o começo baixinho
+COMECO_MAIS_LONGO = 2.5             # s: mais que isso não é um começo baixinho, é o vídeo que começa quieto
+TRECHO_DA_EMENDA = 2.0              # s da música comparados com o resto dela
+SEMELHANCA_DA_EMENDA = 0.35         # de 0 a 1
+
+
+def emenda_da_musica(caminho, antes, timeout=60):
+    """
+    Onde a abertura de `antes` segundos emenda na música do vídeo: (a primeira batida, em segundos do vídeo, 0 na que já começa
+    no volume dela; o segundo da música em que o som da abertura começa, para acabar nessa batida; a semelhança do trecho com o
+    começo). Sem um trecho parecido, a música da abertura é a da batida em diante. (0.0, 0.0, 0.0) no vídeo que não dá para
+    medir. O mesmo arquivo é medido uma vez só.
+    """
+    return _medida_uma_vez(f"emenda de {antes:.2f}", caminho, lambda: _achar_a_emenda(caminho, antes, timeout)) or (0.0, 0.0, 0.0)
+
+
+def _achar_a_emenda(caminho, antes, timeout):
+    import numpy
+    try:
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vn", "-t", "90", "-ac", "1", "-ar", str(TAXA_DA_EMENDA),
+                                "-f", "s16le", "-"], capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if feito.returncode != 0:
+        return None
+    som = numpy.frombuffer(feito.stdout[:len(feito.stdout) // 2 * 2], dtype=numpy.int16).astype(numpy.float64) / 32768
+    passo = int(TAXA_DA_EMENDA * PASSO_DA_EMENDA)
+    if len(som) < TAXA_DA_EMENDA * 4:
+        return 0.0, 0.0, 0.0
+    potencia = (som[:len(som) // passo * passo].reshape(-1, passo) ** 2).mean(axis=1) + 1e-12
+    alvo = float(numpy.median(potencia[:int(12 / PASSO_DA_EMENDA)])) * 10 ** (-QUEDA_DO_COMECO / 10)
+    batida, meio_segundo = 0.0, int(0.5 / PASSO_DA_EMENDA)
+    if potencia[:meio_segundo // 2].mean() < alvo:
+        cheios = (k for k in range(1, int(COMECO_MAIS_LONGO / PASSO_DA_EMENDA))
+                  if potencia[k] >= alvo and potencia[k:k + meio_segundo].mean() >= alvo)
+        batida = next(cheios, 0) * PASSO_DA_EMENDA
+    # A correlação do trecho que começa na batida com o resto da música, dividida pela energia dos dois.
+    molde = som[int(batida * TAXA_DA_EMENDA):int((batida + TRECHO_DA_EMENDA) * TAXA_DA_EMENDA)]
+    primeiro = int((antes + batida) * TAXA_DA_EMENDA)
+    if len(som) - len(molde) <= primeiro:
+        return batida, batida, 0.0
+    tamanho = 1 << int(numpy.ceil(numpy.log2(len(som) + len(molde))))
+    cruzada = numpy.fft.irfft(numpy.fft.rfft(som, tamanho) * numpy.conj(numpy.fft.rfft(molde, tamanho)), tamanho)
+    soma = numpy.concatenate([[0.0], numpy.cumsum(som ** 2)])
+    energia = numpy.sqrt(numpy.maximum(soma[len(molde):] - soma[:-len(molde)], 1e-9)) * max(float(numpy.linalg.norm(molde)), 1e-9)
+    parecido = cruzada[:len(energia)] / energia
+    onde = primeiro + int(numpy.argmax(parecido[primeiro:]))
+    if parecido[onde] < SEMELHANCA_DA_EMENDA:
+        return batida, batida, float(parecido[onde])
+    return batida, onde / TAXA_DA_EMENDA - batida - antes, float(parecido[onde])
+
+
 # O que já foi medido de cada arquivo (o volume do som, as trocas de cena), enquanto ele não muda: a música, a narração e a
 # montagem perguntam pelo mesmo vídeo, e o vídeo pedido na hora não espera a mesma conta duas vezes (P447 1). Só as últimas
 # MEDIDAS_GUARDADAS, e só a que deu certo.
