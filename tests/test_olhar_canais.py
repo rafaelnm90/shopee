@@ -596,3 +596,38 @@ def test_na_conversa_com_o_bot_os_passos_vao_inteiros_e_os_lembretes_so_com_o_co
     assert len(curto["texto"]) == oc.LETRAS_DO_LEMBRETE and curto["cortado"]
     no_canal = resumo(passos)
     assert len(no_canal["texto"]) == oc.LETRAS_DO_TEXTO and no_canal["cortado"]
+
+
+def test_os_vendidos_trazem_os_videos_dos_produtos_que_venderam(monkeypatch):
+    # 24/12/2026: em 30 dias, quase toda a comissão veio de três vídeos dele de março e abril. O Claude os vê para saber por quê.
+    monkeypatch.setattr(oc.videos_dos_campeoes, "campeoes", lambda: [
+        {"id": "1", "nome": "Chinelo Adulto Leve", "unidades": 304, "comissao": 1087.0},
+        {"id": "2", "nome": "Placa Pix Acrílico", "unidades": 36, "comissao": 23.2}])
+    oc.db.salvar_config(oc.videos_dos_campeoes.CHAVE, {"buscas": {"1": ["chinelo dedo"]}})
+    monkeypatch.setattr(oc, "conversas_do_rafael", lambda: [("-100500", "Acervo"), ("-100600", "Grupo")])
+    dia = 24 * 60
+    antigo, visto, outro = (_msg(7, "Vídeo 12 | Chinelo de dedo", dia * 200, video=True, views=90),
+                            _msg(40, "Chinelo de novo", dia * 90, video=True, views=300),
+                            _msg(80, "Chinelo de agora", dia, video=True, views=20))
+    procuras = []
+
+    class Dele(Conta):
+        async def iter_messages(self, entidade, limit=None, search=None, filter=None):
+            procuras.append((entidade, search))
+            if entidade == -100500 and search == "Placa":
+                raise ValueError("sem acesso")
+            for m in [outro, visto, antigo] if (entidade, search) == (-100500, "chinelo dedo") else []:
+                yield m
+    conta = Dele({})
+    oc.pedir(oc.VENDIDOS)
+    assert rodar(oc.atender(conta)) == oc.PRONTO
+    texto = open(os.path.join(oc.PASTA, "vendidos.md"), encoding="utf-8").read()
+    # O mais antigo e o mais visto vêm com o arquivo; todos os posts, com a data, as visualizações e o texto, do mais antigo ao novo.
+    assert conta.baixados == [7, 40] and sorted(n for n in os.listdir(oc.PASTA) if n.endswith(".mp4")) == ["01_40.mp4", "01_7.mp4"]
+    assert texto.index("Vídeo 12") < texto.index("Chinelo de novo") < texto.index("Chinelo de agora")
+    assert "| 300 visualização(ões) | 12 s | 01_40.mp4 |" in texto and "304 unidade(s)" in texto
+    assert "## 2. Placa Pix Acrílico" in texto and "não abriu (ValueError)" in texto
+    # Sem a busca escrita pela IA, valem as primeiras palavras do nome.
+    assert procuras == [(-100500, "chinelo dedo"), (-100600, "chinelo dedo"), (-100500, "Placa")]
+    assert oc.contagens({"buscas": 2, "posts": 3, "videos": 2, "sem_abrir": 1}) == (
+        "3 post(s) com visualizações, 2 busca(s), 2 vídeo(s) no pacote, 1 sem abrir")
