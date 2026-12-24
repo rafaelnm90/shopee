@@ -732,6 +732,35 @@ Salvar, e tira pela lixeira o que sumiu da Shopee (`robo_shopee_video.atualizar_
 Nunca o **Compartilhe para Ganhar** (o caminho do vídeo do Rafael), nem o **Selecionar Produto**. O passo `vitrine:N` do
 explorar faz a vez com até N produtos.
 
+## A página do afiliado inteira (mapeada em 24/12/2026, pedido do Rafael das 11h20)
+
+O caminho: **Eu** → **Criadores & Afiliados**, com as abas **Oferta**, **Conversão**, **Renda** e **Conta** embaixo. Tudo
+visto só lendo, entre duas aulas do curso, em 10 min (os passos do explorar, com o `entre-aulas` na frente):
+
+- **Oferta:** no alto, **Sua Performance** do dia anterior (Cliques, Pedidos e Comissão Estimada; o toque abre a Insights);
+  embaixo, **Campanhas**, **Minhas Amostras**, **Ofertas Exclusivas**, **Meus favoritos** e **Aumento de Comissão**; um
+  carrossel de avisos da Shopee (vale ler: em 24/12, o da nota fiscal de 2027); **Lojas Populares** e **Mais Vendidos**; e a
+  lista **Recomendação**, por categoria, com os filtros **Amostra Reembolsável** e **Comissão da Marca**;
+- **Insights** (o toque no Sua Performance): as abas **Todos**, **Shopee Video** e **Mídia Sociais**, o período (**Ontem**,
+  **Últimos 7 dias**, **Últimos 30 dias**, Personalizado), as **Métricas Principais** (Cliques, Pedidos, Itens vendidos,
+  Vendas, Comissão Est. e Compradores, cada uma com a mudança em %), a **Tendência de Vendas** por hora, a **Performance do
+  Produto**, o **Detalhamento da Comissão** e o **Verificar Convites**, com os convites dos vendedores. A API de afiliado não dá
+  os cliques: só esta tela;
+- **Ofertas Exclusivas:** um cartão por loja que convidou a conta, com a nota, os seguidores, o selo **Comissão Extra**, 4
+  produtos com a taxa de cada um ("Comissão 16,5%", já com o 1,5% da Shopee), **Ativa** e a validade; os filtros são
+  **Ordenar por**, **Status** e **Salvo**, e o relógio no alto abre o histórico. O **Salvar** de cada cartão não é tocado;
+- **Aumento de Comissão:** "Total Substituído", o Histórico e as abas **Meus favoritos**, **Shopee Lives** e **Minha
+  Coleção**; sem produto para trocar, diz para voltar em um dia;
+- **Minhas Amostras:** as Amostras Reembolsáveis, por situação (Solicitadas, Critérios Pendentes, Reembolsadas);
+- **Lojas Populares:** a loja, a nota e a "Comissão de até", com os filtros Categoria, Tipo de Loja e Avaliação da Loja;
+- **Conversão:** os pedidos por situação (Não pago, Pendente, Concluído, Cancelado); **Renda:** as Comissões Validadas por dia
+  e o Histórico de Pagamento (na 1ª abertura, uma janela explica o pagamento: sai rolando ou pelo Entendido);
+- **Conta:** Minhas Amostras, **Vitrine do Afiliado** (acima), Perfil em Shopee Vídeo, Link de Conversão, Indique um Amigo e
+  Central de Ajuda.
+
+Os **Vídeos em Destaque** da página do produto (`destaque:3`) foram contados no Motorola na mesma passada: uns 60 s por
+produto, com a lista chegando ao fim nos três (P461 1).
+
 ## Para voltar
 
 1. **Conta:** testar com um **perfil reserva**, nunca com a conta principal, até
