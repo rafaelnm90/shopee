@@ -2264,6 +2264,15 @@ def test_foto_com_uma_coluna_branca_na_beirada_tambem_perde_as_faixas_brancas():
     assert onde == edicao_video.FAIXAS_EM_CIMA_E_EMBAIXO and abs(caixa[1] - 160) <= 2 and abs(caixa[3] - 840) <= 2
 
 
+def test_foto_com_uma_janela_clara_encostada_na_borda_tambem_perde_as_faixas_brancas():
+    # A foto em pé de um vestido (24/12), com uma janela clara encostada na borda da direita: 17% das linhas logo antes da
+    # faixa eram brancas, e a capa saiu com as duas faixas brancas dos lados.
+    foto = _listrada(600, 1000)
+    foto.paste((255, 255, 255), (560, 100, 600, 280))
+    onde, caixa = edicao_video.faixas_brancas(_colada_no_branco(foto, (200, 0)))
+    assert onde == edicao_video.FAIXAS_DOS_LADOS and abs(caixa[0] - 200) <= 2 and abs(caixa[2] - 800) <= 2, caixa
+
+
 def test_edicao_anota_as_faixas_brancas_tiradas_da_foto(monkeypatch, tmp_path):
     # O registro conta as fotos que perdem as faixas brancas antes das capas (P206 1 e P207 1), para o
     # checkup mostrar; a foto sem as faixas não anota nada.

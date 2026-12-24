@@ -622,7 +622,9 @@ DESFOQUE_DO_FUNDO = 24                          # o raio do desfoque da foto atr
 BRANCO_DA_FAIXA = 240                           # cada uma das três cores a partir disso (o JPEG suja o branco)
 LINHA_DA_FAIXA_BRANCA = 0.98                    # da linha: a linha da faixa, quase toda branca
 FAIXA_BRANCA_MINIMA = 0.03                      # da altura da foto: cada uma das duas faixas
-BORDA_RETA = 0.10                               # no máximo isso de branco nas linhas logo depois da faixa
+# No máximo isso de branco nas linhas logo depois da faixa: uma janela clara encostada na borda da foto passa (17% na foto de
+# um vestido, em 24/12/2026, que ficou com as faixas dos lados na capa).
+BORDA_RETA = 0.30
 TIRA_DA_FOTO_NOS_LADOS = 0.05                   # da largura: as tiras dos lados da foto entre as faixas
 BRANCO_NOS_LADOS = 0.5                          # no máximo isso de branco nessas tiras
 PROCESSO_DAS_FAIXAS_BRANCAS = "edição do vídeo: faixas brancas da foto"
