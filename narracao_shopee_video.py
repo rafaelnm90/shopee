@@ -25,6 +25,7 @@ Decisões do Rafael (P353 1 e P355 1): DECISOES.md, Shopee Vídeo.
 Decisão do Rafael (P447 1): DECISOES.md, Trabalho com o Claude.
 """
 import asyncio
+import concurrent.futures
 import importlib.util
 import json
 import logging
@@ -45,6 +46,8 @@ import db
 import promessas
 import registro_processos
 import videos
+
+logger = logging.getLogger(__name__)
 
 PASTA = os.path.join(os.path.expanduser("~"), "shopee_video", "narracao")
 PASTA_DA_VOZ = os.path.join(os.path.expanduser("~"), "shopee_video", "voz")
@@ -129,7 +132,7 @@ PROMPT_DO_ROTEIRO = """Escreva o que uma voz fala por cima de um vídeo curto de
 Ninguém fala no vídeo: veja-o inteiro antes de escrever.
 
 O produto: {nome}
-O vídeo tem {segundos} segundos.
+O vídeo tem {segundos} segundos.{trocas}
 
 Quem fala é uma amiga que mostra um achado para a outra, numa conversa: palavras simples, "você", "pra", do jeito que a gente
 fala em casa. Não é comercial nem descrição de anúncio.
@@ -517,6 +520,11 @@ def musica_da_amostra(numero):
 
 # --- O que roda no servidor ---
 
+# Duas frases ao mesmo tempo, com dois núcleos cada uma: no servidor, 20 s de voz saem em 15 s, e não em 29, como com uma
+# frase por vez nos quatro núcleos (medido em 24/12/2026).
+FRASES_POR_VEZ, NUCLEOS_POR_FRASE = 2, 2
+
+
 class _UmaVezSo:
     """
     O Kokoro que lê cada frase uma vez só em cada velocidade: a conta de se a fala cabe, a voz inteira e a espalhada pelo
@@ -535,11 +543,40 @@ class _UmaVezSo:
             self.lidas[pedido] = self.kokoro.create(texto, voice=voice, speed=speed, lang=lang)
         return self.lidas[pedido]
 
+    def ler_juntas(self, frases, voice, speed=1.0, lang=IDIOMA):
+        """As frases que faltam, FRASES_POR_VEZ ao mesmo tempo; a que falhar assim é lida no create, na vez dela."""
+        faltam = [frase for frase in dict.fromkeys(frases) if (frase, voice, round(speed, 2), lang) not in self.lidas]
+        if len(faltam) < 2:
+            return
+        try:
+            # Os fonemas saem um de cada vez, porque a biblioteca deles não aceita dois pedidos juntos, e a voz é aberta antes.
+            voz = self.kokoro.get_voice_style(voice)
+            fonemas = [self.kokoro.tokenizer.phonemize(frase, lang) for frase in faltam]
+            with concurrent.futures.ThreadPoolExecutor(FRASES_POR_VEZ) as grupo:
+                sons = list(grupo.map(lambda fonema: self.kokoro.create(fonema, voice=voz, speed=speed, lang=lang,
+                                                                        is_phonemes=True), fonemas))
+        except Exception as e:
+            logger.warning(f"⚠️ [Narração] As frases vão uma por vez: {type(e).__name__}")
+            return
+        for frase, som in zip(faltam, sons):
+            self.lidas[(frase, voice, round(speed, 2), lang)] = som
+
 
 def _kokoro():
+    import onnxruntime
     from kokoro_onnx import Kokoro
     modelo, vozes = (os.path.join(PASTA_DA_VOZ, nome) for nome in ARQUIVOS_DO_MODELO)
-    return _UmaVezSo(Kokoro(modelo, vozes))
+    opcoes = onnxruntime.SessionOptions()
+    opcoes.intra_op_num_threads = NUCLEOS_POR_FRASE
+    sessao = onnxruntime.InferenceSession(modelo, opcoes, providers=["CPUExecutionProvider"])
+    return _UmaVezSo(Kokoro.from_session(sessao, vozes))
+
+
+def _ler_as_frases(kokoro, frases, voz, velocidade):
+    """[(amostras, taxa)] de cada frase, na ordem."""
+    if hasattr(kokoro, "ler_juntas"):
+        kokoro.ler_juntas(frases, voz, velocidade)
+    return [kokoro.create(frase, voice=voz, speed=velocidade, lang=IDIOMA) for frase in frases]
 
 
 def gravar_wav(amostras, taxa, destino):
@@ -558,8 +595,7 @@ def falar(kokoro, texto, voz, destino, velocidade=1.0):
     """O texto lido frase por frase, com PAUSA_DA_VOZ entre elas, em destino; devolve os segundos."""
     import numpy
     inteiro, taxa = [], 0
-    for frase in frases_da_fala(texto):
-        amostras, taxa = kokoro.create(frase, voice=voz, speed=velocidade, lang=IDIOMA)
+    for amostras, taxa in _ler_as_frases(kokoro, frases_da_fala(texto), voz, velocidade):
         inteiro += [numpy.zeros(int(PAUSA_DA_VOZ * taxa), dtype="float32")] if inteiro else []
         inteiro.append(numpy.asarray(amostras, dtype="float32"))
     return gravar_wav(numpy.concatenate(inteiro), taxa, destino)
@@ -608,10 +644,8 @@ def espalhar_a_voz(kokoro, fala, voz, destino, duracao):
         return None
     velocidade = 1.0
     for _vez in range(2):
-        sons, taxa = [], 0
-        for frase in frases:
-            amostras, taxa = kokoro.create(frase, voice=voz, speed=velocidade, lang=IDIOMA)
-            sons.append(numpy.asarray(amostras, dtype="float32"))
+        lidas = _ler_as_frases(kokoro, frases, voz, velocidade)
+        sons, taxa = [numpy.asarray(amostras, dtype="float32") for amostras, _taxa in lidas], lidas[-1][1]
         tempos = [len(som) / float(taxa) for som in sons]
         comecos = _quando_comecam(tempos, alvos, cabe, limites)
         if comecos:
@@ -736,10 +770,13 @@ def pedir_a_fala(video, nome, duracao, palavras, exemplo, antes=None):
     """
     import api_gemini
     import assistente_shopee_video as assistente
+    import estilos_da_edicao
+    trocas = estilos_da_edicao.pedido_das_trocas(video, duracao, "Use esses segundos em \"de\" e \"ate\".")
     # Além das partes, a fala tem a cena, o incômodo e a chamada.
     partes = max(1, frases_que_cabem(palavras) - 3) + PARTES_A_MAIS
     pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)), partes=partes,
                                       por_frase=PALAVRAS_DA_FRASE, produto_do_exemplo=exemplo[0], exemplo=exemplo[1],
+                                      trocas=f" {trocas}" if trocas else "",
                                       diretrizes=assistente.ler_diretrizes())
     if antes:
         boa = montar_a_fala(antes, nome, palavras, duracao, so_as_boas=True)

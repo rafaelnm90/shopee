@@ -96,6 +96,7 @@ import mudancas_rafael  # as mudanças do Claude, com o antes e o depois, e o "v
 import edicao_claude  # a chamada do Claude na hora, pelo PR de avisos
 import propaganda_publico  # a propaganda dos outros sai do Grupo Público na hora
 import precos_vistos  # o menor preço de cada produto que os robôs viram em 30 dias
+import promessas  # o que nenhum texto nosso promete, também a chamada do Achadinho
 import arte_do_achadinho  # a foto do Achadinho com o preço na faixa de baixo
 import apresentacao_canais  # a descrição dos canais: o que a pessoa ganha, antes de entrar
 import canais_abertos  # os canais abertos que completam o dia fraco do Viral
@@ -8282,7 +8283,7 @@ async def textos_do_achadinho(anuncio, topicos=(), da_busca=1):
         "quarto\". Fale como gente, sem palavra difícil. PROIBIDO citar qualquer valor, porcentagem, desconto, frete ou "
         f"prazo. Hoje é {rotinas.epoca_do_ano(datetime.now(fuso_horario))}: nada de outra época do ano (a aula nas férias, o frio no "
         "calor). A data é só para não errar: não cite as férias nem a estação, a não ser que o produto seja mesmo dela (a boia, "
-        "o biquíni, o ventilador).\n"
+        "o biquíni, o ventilador). Não prometa saúde, nem que dura, não estraga ou não machuca.\n"
         "Linha 2: o nome do produto em até 45 letras, como quem compra procura: o que ele é e, quando o anúncio diz, a "
         "quantidade, o tamanho ou a cor. Só o que está no anúncio, sem marca, sem emoji e sem palavra de propaganda.\n"
         + linha_do_topico +
@@ -8293,7 +8294,8 @@ async def textos_do_achadinho(anuncio, topicos=(), da_busca=1):
     # O "Linha 1:" que a IA às vezes repete não vai ao post.
     linhas = [re.sub(r"^(?:linha\s*[123]\s*[:.)-]|[12][.)](?=\s*\D))\s*", "", linha.strip(), flags=re.IGNORECASE).strip('"')
               for linha in str(texto_gerado or "").splitlines() if linha.strip()]
-    gancho = linhas[0] if linhas and len(linhas[0]) <= 60 else random.choice(ABERTURAS_ACHADINHO)
+    serve = linhas and len(linhas[0]) <= 60 and not promessas.promessa(linhas[0], anuncio)
+    gancho = linhas[0] if serve else random.choice(ABERTURAS_ACHADINHO)
     numero = re.match(r"\d+", linhas[2]) if linha_do_topico and len(linhas) > 2 else None
     return gancho, nome_do_achadinho(linhas[1] if len(linhas) > 1 else "", anuncio), int(numero.group()) if numero else None
 

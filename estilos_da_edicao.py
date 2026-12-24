@@ -284,7 +284,20 @@ _PEDIDO_DO_LUGAR = (
     "segundos, \"topo\": 0 a 100, \"base\": 0 a 100}]; sem rosto, [].\n")
 
 
-def _pedido_sem_fala(estilo, nome, duracao, quantos, frase="", na_cena=False):
+# Para o texto acompanhar a imagem no vídeo sem fala, a IA recebe as trocas de cena medidas, também as passagens rápidas: de
+# cabeça, ela erra até 2 s, e "O preto combina com tudo" ficou na tela com o chinelo azul (amostra de 24/12/2026).
+TROCA_PARA_O_TEXTO, MAXIMO_DE_TROCAS = 0.20, 20
+
+
+def pedido_das_trocas(video, duracao, uso):
+    """A linha do pedido à IA com os segundos em que o vídeo troca de cena (uso: o que fazer com eles); "" sem nenhuma."""
+    trocas = cortes_do_video(video, duracao, TROCA_PARA_O_TEXTO)
+    if not trocas or len(trocas) > MAXIMO_DE_TROCAS:
+        return ""
+    return f"As trocas de cena do vídeo, medidas: {', '.join(f'{t:.1f}' for t in trocas)} s. {uso}"
+
+
+def _pedido_sem_fala(estilo, nome, duracao, quantos, frase="", na_cena=False, trocas=""):
     return (
         f"Você edita vídeos curtos de produto para o Brasil. Veja o vídeo ({duracao:.0f} s), do produto \"{nome}\". "
         f"Ninguém fala do produto nele, e ele vai no estilo {NOMES[estilo]}, com textos curtos na tela. "
@@ -295,7 +308,10 @@ def _pedido_sem_fala(estilo, nome, duracao, quantos, frase="", na_cena=False):
         + "Só vale o que o vídeo mostra.\n\nResponda só com um JSON com estas chaves:\n"
         "- \"musica\": true se já há música tocando no vídeo; senão, false;\n"
         f"- \"textos\": {quantos} textos, um depois do outro, do começo ao fim do vídeo, cada um com 2 a 6 palavras "
-        f"(até {LIMITE_DO_TEXTO_CURTO} letras), em português certo, sem emoji: [{{\"inicio\": segundos, \"texto\": "
+        f"(até {LIMITE_DO_TEXTO_CURTO} letras), em português certo, sem emoji. Cada texto começa quando aparece na imagem o "
+        "que ele diz e acaba antes de isso sair dela: o que fala da cor preta só fica na tela com o preto à vista. "
+        + (f"{trocas} " if trocas else "")
+        + "[{\"inicio\": segundos, com uma casa decimal, \"fim\": segundos, \"texto\": "
         "\"...\", " + ("\"verbo\": a palavra do texto que é o verbo, " if estilo == DINAMICO else "")
         + "\"forte\": a palavra do texto que fica maior, \"emoji\": um dos nomes abaixo, quando combina, ou \"\"}]; "
         "o último é o arremate, sem mandar comprar;\n"
@@ -366,6 +382,9 @@ def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS, nome=""):
             continue
         achados.append({"inicio": round(inicio, 2), "texto": texto, "forte": str(item.get("forte") or ""),
                         "emoji": item.get("emoji") if item.get("emoji") in emojis else ""})
+        fim = _numero(item.get("fim"), 0, duracao)
+        if fim is not None and fim > inicio:
+            achados[-1]["fim"] = round(fim, 2)
         if "verbo" in item:
             achados[-1]["verbo"] = str(item["verbo"] or "")
     achados = _com_verbo(sorted(achados, key=lambda t: t["inicio"]))
@@ -440,7 +459,9 @@ def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
         # Com a frase na cena de antes do vídeo (cena_da_frase), os textos seguem dela, nos dois estilos.
         na_cena = bool((textos or {}).get("frase_na_cena"))
         frase = (textos or {}).get("gancho") or "" if na_cena else _frase_do_comeco(estilo, textos)
-        dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao), frase, na_cena))
+        trocas = pedido_das_trocas(video, duracao, "Use esses segundos para começar e acabar os textos.")
+        dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao), frase, na_cena,
+                                                   trocas))
         marcas["textos"] = _revisados(_com_a_frase("" if na_cena else frase, _textos_curtos(
             dados.get("textos"), duracao, (textos or {}).get("marcas") or (), permitidos, nome)))
         marcas["suspense"] = _numero(dados.get("suspense"), 1.5, max(1.5, duracao - 3.0))
@@ -575,8 +596,32 @@ def _no_maximo_um_destaque(bloco):
     return [dict(p, forte=i in junto) for i, p in enumerate(bloco)]
 
 
+# Quanto tempo o texto curto fica na tela para dar tempo de ler, mesmo com a imagem dele já saindo.
+LE_EM_S, LE_CADA_PALAVRA_S = 0.7, 0.28
+PERTO_DA_TROCA = 0.4                    # s: a hora da IA a menos disto de uma troca de cena vale como a da troca
+
+
+def _na_troca(textos, cortes):
+    """
+    Os textos curtos na hora da imagem: o que a IA pôs perto de uma troca de cena começa nela, e o que veio sem o fim dele
+    ("fim") acaba no 1º corte depois do tempo de ler, porque a cena seguinte já mostra outra coisa.
+    """
+    certos = []
+    for texto in textos:
+        perto = min(cortes, key=lambda t: abs(t - texto["inicio"]), default=None)
+        inicio = perto if perto is not None and texto["inicio"] > 0 and abs(perto - texto["inicio"]) <= PERTO_DA_TROCA \
+            else texto["inicio"]
+        de_ler = inicio + LE_EM_S + LE_CADA_PALAVRA_S * len(texto["texto"].split())
+        fim = texto.get("fim") or next((t for t in cortes if t >= de_ler), None)
+        certos.append(dict(texto, inicio=inicio, **({"fim": round(max(fim, de_ler), 2)} if fim else {})))
+    return [texto for k, texto in enumerate(certos) if not k or texto["inicio"] > certos[k - 1]["inicio"]]
+
+
 def _tempos_dos_textos(textos, duracao):
-    """Os textos curtos em blocos com o tempo de cada palavra: a 1ª na hora do texto e as outras logo depois."""
+    """
+    Os textos curtos em blocos com o tempo de cada palavra: a 1ª na hora do texto e as outras logo depois. A 1ª leva o "ate",
+    o segundo em que a imagem do que ele diz sai da tela, quando se sabe.
+    """
     blocos = []
     for k, texto in enumerate(textos):
         fim = textos[k + 1]["inicio"] if k + 1 < len(textos) else duracao
@@ -587,6 +632,8 @@ def _tempos_dos_textos(textos, duracao):
                         "fim": round(texto["inicio"] + 0.1 + (i + 1) * passo, 2),
                         "forte": _limpa(parte).lower() in forte, "emoji": texto["emoji"] if i == len(partes) - 1 else ""}
                        for i, parte in enumerate(partes)])
+        if texto.get("fim"):
+            blocos[-1][0]["ate"] = texto["fim"]
     return blocos
 
 
@@ -747,7 +794,7 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
         seguinte = blocos[k + 1][0]["t"] - ADIANTA if k + 1 < len(blocos) else duracao
         # O último bloco (e o de antes de uma pausa) fica mais um pouco, para dar tempo de ler.
         fim = min(seguinte, max(bloco[-1]["fim"] + FICA_DEPOIS_DA_FALA, inicio + 0.9)) if bloco[0].get("numero") is not None \
-            else min(seguinte, inicio + O_CURTO_FICA)
+            else min(seguinte, inicio + O_CURTO_FICA, bloco[0].get("ate", duracao))
         if fim - inicio < MINIMO_DO_BLOCO:
             fim = min(seguinte, duracao, inicio + MINIMO_DO_BLOCO)
         linhas = _linhas_do_meme(bloco, letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, letra)
@@ -834,18 +881,7 @@ def _chegadas(blocos, marcas, duracao):
 
 def cortes_do_video(video, duracao, limiar=0.30):
     """Os segundos em que o próprio vídeo corta de uma cena para outra (as passagens caem neles: lição 9)."""
-    try:
-        saida = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", video, "-an", "-vf",
-                                f"scale=160:-2,select='gt(scene,{limiar})',showinfo", "-f", "null", "-"],
-                               capture_output=True, text=True, timeout=120).stderr
-    except (OSError, subprocess.SubprocessError):
-        return []
-    cortes = []
-    for achado in re.finditer(r"pts_time:([\d.]+)", saida):
-        t = float(achado.group(1))
-        if 0.3 < t < duracao - 0.3 and (not cortes or t - cortes[-1] > 0.25):
-            cortes.append(round(t, 2))
-    return cortes
+    return [t for t in videos.cortes(video, limiar) if 0.3 < t < duracao - 0.3]
 
 
 def cenas_do_dinamico(blocos, cortes, marcas, duracao, sorte=random):
@@ -1058,7 +1094,7 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
         blocos = blocos_da_fala(palavras, marcas.get("fortes") or set(), LETRAS_DO_BLOCO[estilo])
     else:
         curtos = marcas.get("textos") or ([] if fala_do_produto else _textos_de_reserva(textos, duracao))
-        blocos = _tempos_dos_textos(curtos, duracao)
+        blocos = _tempos_dos_textos(_na_troca(curtos, cortes_do_video(video, duracao)), duracao)
     if not blocos:
         return None
     suspense = None

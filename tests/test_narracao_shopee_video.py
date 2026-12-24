@@ -399,6 +399,49 @@ def test_a_voz_le_cada_frase_uma_vez_so_em_cada_velocidade(monkeypatch, tmp_path
     assert round(todas - um - dois, 2) == narracao.PAUSA_DA_VOZ
 
 
+def test_as_frases_sao_lidas_duas_por_vez_com_os_fonemas_um_de_cada_vez():
+    # A biblioteca dos fonemas não aceita dois pedidos juntos, e a voz (o arquivo delas é um zip) é aberta uma vez, antes.
+    import threading
+    juntas, agora, trava, encontro = [], [0], threading.Lock(), threading.Barrier(narracao.FRASES_POR_VEZ)
+
+    class Kokoro:
+        def __init__(self):
+            self.tokenizer, self.fonemas, self.pedidos = self, [], []
+
+        def phonemize(self, frase, lang):
+            assert threading.current_thread() is threading.main_thread()
+            self.fonemas.append(frase)
+            return f"/{frase}/"
+
+        def get_voice_style(self, nome):
+            return f"estilo de {nome}"
+
+        def create(self, texto, voice, speed, lang, is_phonemes=False):
+            self.pedidos.append((texto, voice, is_phonemes))
+            if not is_phonemes:
+                return [1.0] * 10, 100
+            with trava:
+                agora[0] += 1
+                juntas.append(agora[0])
+            encontro.wait(5)
+            with trava:
+                agora[0] -= 1
+            return [0.5] * 20, 100
+
+    kokoro = Kokoro()
+    voz = narracao._UmaVezSo(kokoro)
+    frases = ["um.", "dois.", "três.", "quatro.", "um."]
+    sons = narracao._ler_as_frases(voz, frases, "pf_dora", 1.0)
+    assert [len(som) for som, _taxa in sons] == [20] * 5 and max(juntas) == narracao.FRASES_POR_VEZ
+    assert kokoro.fonemas == frases[:4]
+    assert sorted(kokoro.pedidos) == sorted((f"/{frase}/", "estilo de pf_dora", True) for frase in frases[:4])
+    # Lidas, elas não são lidas de novo; e a leitura junta que falha dá lugar à de uma por vez.
+    narracao._ler_as_frases(voz, frases, "pf_dora", 1.0)
+    assert len(kokoro.pedidos) == 4
+    kokoro.get_voice_style = None
+    assert [len(som) for som, _taxa in narracao._ler_as_frases(voz, frases[:2], "pf_dora", 1.1)] == [10, 10]
+
+
 def test_a_legenda_da_voz_espalhada_vai_no_tempo_de_cada_frase(monkeypatch, tmp_path):
     video = _video_sem_fala(monkeypatch, tmp_path, duracao=20.0)
     destino = str(tmp_path / "narrado.mp4")

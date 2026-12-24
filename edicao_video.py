@@ -488,6 +488,18 @@ NO_LUGAR_DA_QUE_SOME = (LARANJA_DA_SHOPEE, CORES_DO_PRODUTO["preto"])
 PROCESSO_DA_FAIXA_QUE_SOME = "edição do vídeo: faixa que some na foto"
 A_2A_COR, SEM_A_2A_COR, A_2A_COR_SOME_TAMBEM = "a 2ª cor do produto", "sem a 2ª cor", "a 2ª cor some também"
 TOM_MAIS_ESCURO, TOM_MAIS_CLARO = "um tom mais escuro", "um tom mais claro"
+# No produto branco, cinza ou preto (SEM_COR), a faixa na cor dele saía cinza, e a capa se apagava na grade: o fio e a
+# faixa das duas capas vão na cor viva que mais aparece na foto do anúncio (cor_viva). Um ponto da foto tem cor viva com
+# esta saturação e este brilho (PONTO_COM_COR), e a foto, com PARTE_COM_COR deles ou mais, fora a pele, que pesa só
+# PESO_DA_PELE: a pele de quem mostra o produto não é a cor dele. O tom é o da própria foto, com pelo menos esta
+# saturação e este brilho (TOM_VIVO), porque a média dos pontos sai apagada. Na foto sem cor viva, vai a 2ª cor do
+# produto, quando ela tem cor, ou o laranja da Shopee, como no vídeo sem a cor da IA. A moldura da miniatura continua na
+# cor do produto. Escolha do Rafael (24/12, P465 1): DECISOES.md, Shopee Vídeo.
+SEM_COR = ("preto", "grafite", "cinza", "prata", "cinza-claro", "branco")
+PONTO_COM_COR, TOM_VIVO = (0.42, 0.35), (0.62, 0.66)
+PARTE_COM_COR, PESO_DA_PELE = 0.02, 0.25
+PROCESSO_DA_CAPA_SEM_COR = "edição do vídeo: capa do produto sem cor"
+A_COR_VIVA, O_LARANJA = "a cor viva da foto", "o laranja da Shopee"
 
 
 def cor_do_produto(nome):
@@ -1053,6 +1065,48 @@ def cor_da_faixa(foto, cor=None, segunda=None):
         return cor
     outras = ([tuple(segunda)] if segunda else []) + tons_da_cor(cor) + list(NO_LUGAR_DA_QUE_SOME)
     return next((outra for outra in outras if outra != cor and not _some_na_foto(imagem, outra)), cor)
+
+
+def cor_viva(foto):
+    """
+    A cor viva (RGB) que mais aparece na foto do anúncio (bytes), num tom vivo tirado dela (P465 1): a faixa de matiz
+    com mais cor, contando menos a pele; None na foto quase sem cor ou que não abre.
+    """
+    import colorsys
+    import io
+    import numpy
+    from PIL import Image
+    try:
+        imagem = Image.open(io.BytesIO(foto)).convert("RGB").resize((160, 160))
+    except Exception:
+        return None
+    pontos = numpy.asarray(imagem, dtype=numpy.float32).reshape(-1, 3)
+    matiz, saturacao, brilho = (numpy.asarray(canal, dtype=numpy.float32).reshape(-1) / 255 for canal in
+                                imagem.convert("HSV").split())
+    com_cor = (saturacao >= PONTO_COM_COR[0]) & (brilho >= PONTO_COM_COR[1])
+    pele = ((matiz < 0.075) | (matiz > 0.97)) & (saturacao < 0.65)
+    if float((com_cor & ~pele).mean()) < PARTE_COM_COR:
+        return None
+    peso = numpy.where(com_cor, saturacao * brilho * numpy.where(pele, PESO_DA_PELE, 1.0), 0.0)
+    por_matiz = numpy.histogram(matiz, bins=24, range=(0, 1), weights=peso)[0]
+    maior = int(numpy.argmax(por_matiz + (numpy.roll(por_matiz, 1) + numpy.roll(por_matiz, -1)) / 2))
+    perto = numpy.abs((matiz - (maior + 0.5) / 24 + 0.5) % 1 - 0.5) < 1 / 16
+    tom = numpy.average(pontos, axis=0, weights=numpy.where(perto, peso, 0.0)) / 255
+    matiz, saturacao, brilho = colorsys.rgb_to_hsv(*(float(canal) for canal in tom))
+    return tuple(round(255 * canal) for canal in colorsys.hsv_to_rgb(matiz, max(saturacao, TOM_VIVO[0]),
+                                                                     max(brilho, TOM_VIVO[1])))
+
+
+def cores_da_capa(textos, foto):
+    """
+    (cor, 2ª cor) do fio e da faixa da capa, em RGB ou None: as do produto que a IA disse nos textos ou, no produto sem
+    cor (SEM_COR), a cor viva da foto do anúncio e, sem ela, a 2ª dele quando tem cor (P465 1); None, o laranja da Shopee.
+    """
+    cor, segunda = cor_do_produto(textos.get("cor")), cor_da_segunda(textos.get("cor_2"))
+    if textos.get("cor") not in SEM_COR:
+        return cor, segunda
+    segunda = None if textos.get("cor_2") in SEM_COR else segunda
+    return cor_viva(foto) or segunda, segunda
 
 
 def nome_da_cor(cor):
@@ -2260,7 +2314,8 @@ def letreiro_da_chamada(texto, largura_maxima=None, linhas_maximas=2):
 
 # Palavra que não pode fechar o texto cortado: "amarração na" fica "amarração".
 PALAVRAS_DE_LIGACAO = {"a", "o", "as", "os", "ao", "aos", "à", "às", "e", "ou", "de", "da", "do", "das", "dos",
-                       "em", "na", "no", "nas", "nos", "com", "sem", "para", "pra", "por", "um", "uma", "que"}
+                       "em", "na", "no", "nas", "nos", "com", "sem", "para", "pra", "por", "um", "uma", "que", "nossa",
+                       "nosso", "nossas", "nossos", "pelo", "pela"}
 
 
 def _so_letras(texto, maximo):
@@ -3082,7 +3137,12 @@ def canto_da_miniatura(video, textos, lado=MINIATURA_A_DIREITA):
 def _vantagem_e_chamada(dados, textos):
     """Põe em textos a vantagem e a chamada da resposta da IA, só as que vieram certas."""
     for chave, maximo in (("vantagem", MAXIMO_DA_VANTAGEM), ("chamada", MAXIMO_DA_CHAMADA)):
-        limpo = _texto_certo(str(dados.get(chave) or ""), maximo)
+        bruto = str(dados.get(chave) or "")
+        if chave == "chamada":
+            # O lugar que não existe sai antes do corte pelo tamanho: cortada antes, "Garanta já o seu na nossa lojinha"
+            # ia para a tela como "Garanta já o seu na nossa" (amostra de 24/12/2026).
+            bruto = chamada_no_lugar_certo(_so_letras(bruto, 10 ** 6))
+        limpo = _texto_certo(bruto, maximo)
         if limpo:
             textos[chave] = limpo
     return textos
@@ -5003,6 +5063,31 @@ def _adiantar_as_medidas(video):
     return ao_lado.join
 
 
+def _conferir_o_alto_ao_lado(video, textos, canto, produto):
+    """
+    O alto dos textos em cada momento é conferido nos quadros, com o retângulo do texto daquele momento desenhado
+    (conferir_o_alto), também onde a 1ª resposta da IA o deu como livre, enquanto o servidor desenha o vídeo (P447 1). Devolve
+    o que espera a resposta, põe em textos os lugares já conferidos, que o Editar ✏️ guarda, e anota no registro o que a 2ª
+    pergunta viu e em quantos momentos ela discordou da 1ª; None sem texto nosso no alto.
+    """
+    if lugar_dos_textos(textos) == SEM_LUGAR or not tem_texto_na_tela(textos):
+        return None
+    # Numa cópia: o desenho lê os textos ao mesmo tempo.
+    dele = dict(textos)
+    fio = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    feita = fio.submit(contextvars.copy_context().run, conferir_o_alto, video, dele, canto, produto)
+    fio.shutdown(wait=False)
+
+    def esperar():
+        conferidos, livres, discordou = feita.result()
+        if "lugares_nos_momentos" in dele:
+            textos["lugares_nos_momentos"] = dele["lugares_nos_momentos"]
+        if conferidos:
+            resultado, detalhe = resultado_do_alto(conferidos, livres, discordou)
+            registro_processos.registrar("shopee_video", PROCESSO_DO_ALTO, resultado, detalhe, ok=None)
+    return esperar
+
+
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
                        corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0):
@@ -5103,15 +5188,28 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         vai_a_cena = not sem_a_cena
         if sem_a_cena:
             cena_da_frase.registrar(sem_a_cena)
+    # Sem a nossa miniatura quando o criador já pôs coisa no canto dela (P81); menor quando a
+    # coisa dele fica logo abaixo do canto (P97); no outro canto de cima, quando ele está livre (P213 1),
+    # e aí os nossos textos do alto vão para o lado oposto ao dela. Sem ela também quando o Rafael a
+    # desliga no painel, que diz o canto dela (P192 1).
+    canto = canto_da_miniatura(video, textos, lado)
+    # Num corpo já editado, por cima vai só a chamada do fim, e a voz que já a faz a tira.
+    com_estilo = bool(estilo and textos and not avisos and not corpo_da_skill and not musica_no_lugar)
+    sem_a_nossa_chamada = com_estilo and escolhas["legenda"] and textos.get("chamada") and a_fala_ja_chama(textos)
+    o_alto = None if sem_a_nossa_chamada or corpo_da_skill and not textos.get("chamada") \
+        else _conferir_o_alto_ao_lado(video, textos, canto, produto)
     # O corpo já editado: o do Claude ou, com um estilo, o que o servidor faz agora.
     corpo, nome_do_estilo, plano = corpo_da_skill, "", None
-    if estilo and textos and not avisos and not corpo_da_skill and not musica_no_lugar:
+    if com_estilo:
         corpo, nome_do_estilo, plano = _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor, vai_a_cena)
         if corpo:
-            if escolhas["legenda"] and textos.get("chamada") and a_fala_ja_chama(textos):
+            if sem_a_nossa_chamada:
                 textos["chamada"] = ""
                 registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM, NA_VOZ, "", ok=None)
             escolhas = dict(escolhas, legenda=False)
+        elif sem_a_nossa_chamada:
+            # O estilo que não saiu dá lugar à edição de sempre, com os nossos textos no alto.
+            o_alto = _conferir_o_alto_ao_lado(video, textos, canto, produto)
         etapas.feita("estilo")
     # O corpo pronto vai com o som dele: o que o Claude deixou (o do Flow como veio, lição 12 do licoes_edicao.md) ou o
     # do estilo.
@@ -5126,8 +5224,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         videos.mesmo_recorte(video, com_musica)
     if estilo and anotar is not None:
         anotar["estilo"] = estilo if nome_do_estilo else ESTILO_NORMAL
-    # A 2ª cor do produto, para o fio e a faixa da capa quando a principal some no fundo da foto (P173).
-    segunda = cor_da_segunda(textos.get("cor_2"))
+    # O fio e a faixa da capa: a cor do produto ou, no produto sem cor, a cor viva da foto (P465 1), e a 2ª cor, para
+    # quando a principal some no fundo da foto (P173).
+    na_capa, segunda = cores_da_capa(textos, foto)
     if textos:
         registro_processos.registrar("shopee_video", PROCESSO_DA_COR, textos.get("cor") if cor else COM_AS_CORES_DE_SEMPRE,
                                      "" if cor else (textos.get("cor") or "a IA não disse a cor"), ok=None)
@@ -5165,9 +5264,15 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         faixas = faixas_brancas(foto)
         if faixas:
             registro_processos.registrar("shopee_video", PROCESSO_DAS_FAIXAS_BRANCAS, faixas[0], "", ok=None)
-        capa = _capa_da_vez(foto, frase, cor=cor, segunda=segunda)
-        faixa = cor_da_faixa(foto, cor, segunda) if capa else None
-        if faixa and faixa != (cor or LARANJA_DA_SHOPEE):
+        capa = _capa_da_vez(foto, frase, cor=na_capa, segunda=segunda)
+        faixa = cor_da_faixa(foto, na_capa, segunda) if capa else None
+        if faixa and textos.get("cor") in SEM_COR:
+            registro_processos.registrar("shopee_video", PROCESSO_DA_CAPA_SEM_COR,
+                                         O_LARANJA if not na_capa else A_2A_COR if na_capa == segunda else A_COR_VIVA,
+                                         textos["cor"], ok=None)
+            if anotar is not None:
+                anotar["cor"] = nome_da_cor(faixa)
+        if faixa and faixa != (na_capa or LARANJA_DA_SHOPEE):
             # A faixa que some no fundo da foto vai na 2ª cor do produto (P173) ou, sem ela, num tom
             # da cor (P174 3): o registro conta de onde veio a cor, e o robô confere no post a faixa
             # na cor em que ela saiu.
@@ -5176,7 +5281,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                 resultado, detalhe = A_2A_COR, nome or "laranja"
             else:
                 detalhe = A_2A_COR_SOME_TAMBEM if segunda else SEM_A_2A_COR
-                resultado = ((TOM_MAIS_ESCURO if sum(faixa) < sum(cor or LARANJA_DA_SHOPEE) else TOM_MAIS_CLARO)
+                resultado = ((TOM_MAIS_ESCURO if sum(faixa) < sum(na_capa or LARANJA_DA_SHOPEE) else TOM_MAIS_CLARO)
                              if nome.startswith("#") else nome or "laranja")
             registro_processos.registrar("shopee_video", PROCESSO_DA_FAIXA_QUE_SOME, resultado, detalhe, ok=None)
             if anotar is not None:
@@ -5185,14 +5290,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     if capa:
         # O 1º quadro, que o app usa como capa da grade, vai com a capa da grade; o resto da
         # abertura, com a do vídeo aberto (P129). Sem esta, a da grade fica na abertura toda.
-        no_video = _capa_da_vez(foto, frase, no_video=True, cor=cor, segunda=segunda)
+        no_video = _capa_da_vez(foto, frase, no_video=True, cor=na_capa, segunda=segunda)
         if no_video:
             abertura = (capa, no_video)
-    # Sem a nossa miniatura quando o criador já pôs coisa no canto dela (P81); menor quando a
-    # coisa dele fica logo abaixo do canto (P97); no outro canto de cima, quando ele está livre (P213 1),
-    # e aí os nossos textos do alto vão para o lado oposto ao dela. Sem ela também quando o Rafael a
-    # desliga no painel, que diz o canto dela (P192 1).
-    canto = canto_da_miniatura(video, textos, lado)
     if canto != lado:
         registro_processos.registrar("shopee_video", PROCESSO_DO_CANTO, MINIATURA_NO_OUTRO_CANTO,
                                      f"o do painel: {por_que_a_miniatura(textos, lado)}", ok=True)
@@ -5208,14 +5308,6 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     avisado = _avisado(avisos, bool(capa), musica, miniatura, outras_fotos, escolhas, cor, lado)
     if corpo:
         avisado += COM_O_ESTILO.format(estilo=nome_do_estilo) if nome_do_estilo else COM_A_EDICAO_DO_CLAUDE
-    # O alto dos textos em cada momento é conferido nos quadros, com o retângulo do texto daquele momento desenhado
-    # (conferir_o_alto), também onde a 1ª resposta da IA o deu como livre; o registro conta o que a 2ª pergunta viu
-    # e em quantos momentos ela discordou da 1ª. O Editar ✏️ guarda os lugares já conferidos.
-    if lugar_dos_textos(textos) != SEM_LUGAR and tem_texto_na_tela(textos):
-        conferidos, livres, discordou = conferir_o_alto(video, textos, canto, produto)
-        if conferidos:
-            resultado, detalhe = resultado_do_alto(conferidos, livres, discordou)
-            registro_processos.registrar("shopee_video", PROCESSO_DO_ALTO, resultado, detalhe, ok=None)
     # As legendas da fala (P118): só o que alguém fala, num vídeo que ainda não a tem escrita na tela,
     # no tempo do áudio, palavra por palavra; nenhuma com ela desligada no painel (P192 1).
     if not escolhas["legenda"]:
@@ -5226,21 +5318,25 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     if tempo_das_legendas:
         registro_processos.registrar("shopee_video", PROCESSO_DO_TEMPO_DAS_LEGENDAS, tempo_das_legendas,
                                      detalhe_do_tempo, ok=tempo_das_legendas == PELO_AUDIO)
+    etapas.feita("capa")
+    if vai_a_cena:
+        pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
+        cena = _a_cena_da_frase(video, corpo or com_musica or video, textos, produto, cor, pasta_da_cena, baixinha,
+                                bool(musica), plano)
+        etapas.feita("cena")
+    if o_alto:
+        o_alto()
+        etapas.feita("lugares")
     if anotar is not None:
         # O que o Editar ✏️ do rascunho precisa para refazer a edição sem perguntar de novo à IA (P192 1).
         # O tempo da foto do começo também: o Editar ✏️ a refaz com ele, e a medição da P221 1 separa os posts.
         anotar["refazer"] = {"textos": textos_para_guardar(textos), "frase": frase if capa else "",
                              "musica": musica_da_vez[0] if musica_da_vez else "", "avisos": bool(avisos),
                              "rotulo_de_ia": bool(rotulo_de_ia), "escolhas": escolhas,
-                             "segundos_da_foto": SEGUNDOS_DA_FOTO, **({"da_skill": True} if corpo else {})}
-    etapas.feita("capa e lugares")
-    if vai_a_cena:
-        pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
-        cena = _a_cena_da_frase(video, corpo or com_musica or video, textos, produto, cor, pasta_da_cena, baixinha,
-                                bool(musica), plano)
-        if anotar is not None and cena:
-            anotar["refazer"]["cena"] = cena["cena"]
-        etapas.feita("cena")
+                             "segundos_da_foto": SEGUNDOS_DA_FOTO, **({"da_skill": True} if corpo else {}),
+                             **({"cor_da_capa": list(cor_da_faixa(foto, na_capa, segunda))}
+                                if capa and textos.get("cor") in SEM_COR else {}),
+                             **({"cena": cena["cena"]} if cena else {})}
     if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR and (cena or not corpo):
         # Quantos vídeos abrem com a frase do começo e quantos com o nome no lugar dela (P343 2).
         registro_processos.registrar("shopee_video", PROCESSO_DO_GANCHO,
@@ -5395,14 +5491,18 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
         escolhas["legenda"] = bool(legenda)
     textos = _textos_guardados((guardado or {}).get("textos"))
     cor, segunda = cor_do_produto(textos.get("cor")), cor_da_segunda(textos.get("cor_2"))
+    na_capa = cor
+    if (guardado or {}).get("cor_da_capa"):
+        # A faixa do produto sem cor, na cor em que ela saiu (P465 1); o rascunho de antes, na do produto.
+        na_capa, segunda = tuple(guardado["cor_da_capa"]), None
     musica = dict(MUSICAS).get((guardado or {}).get("musica") or "")
     musica = os.path.join(PASTA_DA_MIDIA, musica) if musica else None
     avisos, frase = bool((guardado or {}).get("avisos")), (guardado or {}).get("frase") or ""
     abertura = None
     if frase and not avisos:
         # A mesma capa com a frase (P125), refeita com a foto e a cor do rascunho.
-        capa = _capa_da_vez(foto, frase, cor=cor, segunda=segunda)
-        no_video = _capa_da_vez(foto, frase, no_video=True, cor=cor, segunda=segunda) if capa else None
+        capa = _capa_da_vez(foto, frase, cor=na_capa, segunda=segunda)
+        no_video = _capa_da_vez(foto, frase, no_video=True, cor=na_capa, segunda=segunda) if capa else None
         abertura = (capa, no_video) if capa and no_video else capa
     canto = escolhas["miniatura"]
     miniatura = miniatura_no_video(textos, canto)
@@ -5894,8 +5994,8 @@ def exemplo_capa():
         frase = frase_da_capa(textos)
         if not frase:
             return "a IA não escreveu a frase da capa, o nome nem a vantagem do produto deste vídeo", None
-        # A foto do anúncio inteira (P181 2) e a cor do produto, como no vídeo que vai ao ar (P159 2).
-        cor, segunda = cor_do_produto(textos.get("cor")), cor_da_segunda(textos.get("cor_2"))
+        # A foto do anúncio inteira (P181 2) e a cor da capa, como no vídeo que vai ao ar (P159 2 e P465 1).
+        cor, segunda = cores_da_capa(textos, foto)
         capa = capa_com_chamada(foto, frase, cor=cor, segunda=segunda)
         if not capa:
             return "a capa com a chamada não saiu", None

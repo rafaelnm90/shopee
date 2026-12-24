@@ -85,6 +85,9 @@ def main():
     with open(os.path.join(pedido.pasta, "foto.jpg"), "rb") as arquivo:
         foto = arquivo.read()
     guardado = o_que_vai_por_cima(dados, pedido.capa, pedido.sem_a_chamada, pedido.miniatura_em, pedido.cor)
+    if pedido.cor in edicao_video.SEM_COR and not guardado.get("cor_da_capa"):
+        # O produto sem cor: a capa na cor viva da foto, como o servidor a faz.
+        guardado["cor_da_capa"] = list(edicao_video.cor_da_faixa(foto, *edicao_video.cores_da_capa(guardado["textos"], foto)))
     motivo, como = edicao_video.refazer_para_postar(pedido.corpo, foto, pedido.saida, guardado)
     if motivo:
         print(f"❌ Não saiu com o que o robô põe por cima: {motivo}. No servidor, iria a edição normal.")

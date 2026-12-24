@@ -948,7 +948,7 @@ def som_por_janela(caminho, janela=0.5, timeout=120):
     return volumes
 
 
-# O que já foi medido de cada arquivo (o volume do som, o som por janela), enquanto ele não muda: a música, a narração e a
+# O que já foi medido de cada arquivo (o volume do som, as trocas de cena), enquanto ele não muda: a música, a narração e a
 # montagem perguntam pelo mesmo vídeo, e o vídeo pedido na hora não espera a mesma conta duas vezes (P447 1). Só as últimas
 # MEDIDAS_GUARDADAS, e só a que deu certo.
 MEDIDAS_GUARDADAS = 24
@@ -1020,6 +1020,39 @@ def _medir_o_volume(caminho, timeout):
     except (ValueError, TypeError, AttributeError):
         return None
     return medido if medido is not None and math.isfinite(medido) else None
+
+
+# A nota do ffmpeg para quanto a imagem mudou de um quadro ao outro (0 a 1): o corte seco passa de 0,3; a passagem rápida de uma
+# cena a outra fica perto de 0,2, e a câmera que anda, abaixo disso.
+MENOR_TROCA, TROCA_JUNTA_S = 0.18, 0.25
+
+
+def cortes(caminho, limiar=0.30, timeout=120):
+    """
+    Os segundos em que o próprio vídeo troca de cena, com a nota da mudança acima do limiar, na ordem: das trocas a menos de
+    TROCA_JUNTA_S uma da outra, a mais forte. [] sem nenhuma ou quando ele não abre. O mesmo arquivo é medido uma vez só.
+    """
+    notas = _medida_uma_vez("trocas de cena", caminho, lambda: _notas_das_trocas(caminho, timeout)) or ()
+    juntas = []
+    for t, nota in notas:
+        if nota <= limiar:
+            continue
+        if juntas and t - juntas[-1][0] <= TROCA_JUNTA_S:
+            juntas[-1] = max(juntas[-1], (t, nota), key=lambda troca: troca[1])
+        else:
+            juntas.append((t, nota))
+    return [t for t, _nota in juntas]
+
+
+def _notas_das_trocas(caminho, timeout):
+    try:
+        saida = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", caminho, "-an", "-vf",
+                                f"scale=160:-2,select='gt(scene,{MENOR_TROCA})',metadata=print:key=lavfi.scene_score",
+                                "-f", "null", "-"], capture_output=True, text=True, timeout=timeout).stderr
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return [(round(float(t), 2), float(nota))
+            for t, nota in re.findall(r"pts_time:([\d.]+)[^\n]*\n[^\n]*lavfi\.scene_score=([\d.]+)", saida or "")]
 
 
 # A marca que a ferramenta de IA grava dentro do vídeo que ela faz: a credencial C2PA, com o tipo da origem (Veo, Flow, Gemini,
