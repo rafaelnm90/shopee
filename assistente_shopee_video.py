@@ -494,8 +494,8 @@ def _proximos_videos(fonte=FONTE_PADRAO, pular=(), para_outro=False):
     e não foi mandado, fora o arquivo que o robô já levou ao Canal Afiliados (o loop), do mais
     novo para o mais velho. pular: os ids que quem chama já olhou e deixou para outra pessoa (o
     produto que o amigo já recebeu, amigos_shopee_video) ou passou sem contar nas tentativas
-    (SEM_CUSTO, P318 1). para_outro: o vídeo vai (também) a outra pessoa, no grupo dos amigos, e o do pack e o
-    de um campeão, que são só para o Rafael postar, ficam de fora (pack_de_videos.so_do_rafael e videos_dos_campeoes).
+    (SEM_CUSTO, P318 1). para_outro: o vídeo vai (também) a outra pessoa, no grupo dos amigos, e o do pack, o de um
+    campeão e o das ofertas exclusivas, que são só para o Rafael postar, ficam de fora (pack_de_videos e videos_dos_campeoes).
     """
     try:
         candidatos = _candidatos(fonte if fonte in FONTES else FONTE_PADRAO)
@@ -508,7 +508,7 @@ def _proximos_videos(fonte=FONTE_PADRAO, pular=(), para_outro=False):
     for id_unico, arquivo, link, legenda in candidatos:
         if (id_unico in mandados or id_unico in pular or not arquivo or not link or not os.path.exists(arquivo)
                 or arquivo.lower().endswith(EXTENSOES_DE_IMAGEM) or pedidos_do_canal.ja_foi_ao_canal(arquivo)
-                or (para_outro and (pack_de_videos.so_do_rafael(id_unico) or videos_dos_campeoes.eh_de_campeao(id_unico)))):
+                or (para_outro and (pack_de_videos.so_do_rafael(id_unico) or videos_dos_campeoes.so_do_rafael(id_unico)))):
             continue
         yield {"id": id_unico, "arquivo": arquivo, "link": link, "nome": legendas.nome_da_legenda(legenda)}
 
@@ -595,7 +595,8 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
         {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "cupom", "campeao", "do_dia",
                                                "destaques")},
         entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA,
-        ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]))) for opcao in ordem]
+        ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]),
+        exclusiva=videos_dos_campeoes.das_exclusivas(opcao["video"]["id"]))) for opcao in ordem]
 
 
 def linha_da_escolha(escolha):
@@ -613,6 +614,7 @@ def linha_da_escolha(escolha):
     a_mais = [f"combina com a data que vem aí ({escolha['epoca']})" if escolha.get("epoca") else "",
               "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else "",
               "dá para usar o cupom do vídeo" if escolha.get("cupom") else "",
+              "é de uma loja das suas Ofertas Exclusivas, com a comissão maior" if escolha.get("exclusiva") else "",
               "" if do_dia else f"já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if escolha.get("ja_vendeu")
               else "já vendeu pelos seus vídeos nesta semana" if escolha.get("campeao") else ""]
     a_mais = " e ".join(frase for frase in a_mais if frase)

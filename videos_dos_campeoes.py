@@ -11,6 +11,9 @@ Um vídeo de cada campeão vai na frente da fila em que o robô e o modo assiste
 mesma: o que paga e vende mais, sem repetir o produto antes da hora (P307 e P323 1) nem o mesmo vídeo. Eles são só do Rafael: o
 grupo dos amigos não os recebe.
 
+Do mesmo jeito, e com limites próprios, entram os vídeos dos produtos das lojas que convidaram a conta dele com uma comissão maior
+(ofertas_exclusivas): vão perto do começo da fila, e a escolha decide se algum ganha dos outros.
+
 No banco (chave videos_dos_campeoes), as buscas de cada campeão, os posts já olhados e os vídeos guardados. No registro, só
 contagens: os nomes dos produtos ficam no banco e no pacote cifrado do Claude (para_o_claude).
 
@@ -31,6 +34,7 @@ from datetime import datetime, timedelta
 import api_shopee
 import convites_nos_grupos
 import db
+import ofertas_exclusivas
 import pack_de_videos
 import registro_processos
 import vendas
@@ -46,6 +50,7 @@ LIGADO = True
 PASTA = os.path.expanduser("~/shopee_video/campeoes")
 PROCESSO_DA_BUSCA = "campeões: busca de vídeos"
 PROCESSO_DO_VIDEO = "campeões: vídeo"
+PROCESSO_DAS_LOJAS = "campeões: busca das ofertas exclusivas"
 
 COMECO, OLHADA_A_CADA = 8 * 60, 30 * 60       # s
 # A cota grátis da IA vira às 4h ou às 5h de Brasília: a busca usa o que sobrou dela, antes do 1º vídeo do dia.
@@ -73,6 +78,10 @@ NA_FRENTE = 4
 ESPERA_DO_PRODUTO = timedelta(days=2)         # entre um vídeo e outro do mesmo campeão mandados ao Rafael
 FORMATO = "%Y-%m-%d %H:%M:%S"
 ID_DE_CAMPEAO = re.compile(r"(?:^|[^a-z])campeao_")
+# Os produtos das lojas que convidaram a conta dele: poucos, e vídeo do mesmo produto é mais raro. Os limites são à parte para
+# eles terem a vez, porque os campeões gastam sempre os do dia.
+OLHADOS_DAS_LOJAS, GUARDADOS_DAS_LOJAS, LOJAS_NA_FRENTE = 6, 2, 2
+ID_DE_EXCLUSIVA = re.compile(r"(?:^|[^a-z])exclusiva_")
 
 GUARDADO, OUTRO_PRODUTO = "guardado", "outro produto no vídeo"
 REPETIDO, JA_USADO, FORA_DO_TEMPO = "repetido", "já usado", "fora do tempo da Shopee Vídeo"
@@ -164,6 +173,16 @@ def eh_de_campeao(id_video):
     return bool(ID_DE_CAMPEAO.search(str(id_video or "")))
 
 
+def das_exclusivas(id_video):
+    """O id é de um vídeo achado para o produto de uma loja das Ofertas Exclusivas, sozinho ou com a fonte na frente?"""
+    return bool(ID_DE_EXCLUSIVA.search(str(id_video or "")))
+
+
+def so_do_rafael(id_video):
+    """O vídeo foi achado aqui para o Rafael postar, e não vai a outra pessoa?"""
+    return eh_de_campeao(id_video) or das_exclusivas(id_video)
+
+
 def ja_vendeu(id_video):
     """Quantas unidades do produto do vídeo os vídeos do Rafael já venderam (os últimos DIAS_DAS_VENDAS dias); 0 fora daqui."""
     if not eh_de_campeao(id_video):
@@ -192,9 +211,10 @@ def por_usar():
 
 def na_frente(agora=None):
     """
-    Os vídeos que vão na frente da fila da escolha: um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, sem o
-    produto que ainda não volta (P307 e P323 1) nem o de que o Rafael recebeu um vídeo há menos de ESPERA_DO_PRODUTO: o vídeo
-    escolhido antes da hora seria descartado de vez. Um erro aqui nunca segura a fila: ela segue sem os campeões.
+    Os vídeos que vão na frente da fila da escolha: um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, e depois
+    um de cada produto das ofertas exclusivas, dos LOJAS_NA_FRENTE que mais pagam por venda; sem o produto que ainda não volta
+    (P307 e P323 1) nem o de que o Rafael recebeu um vídeo há menos de ESPERA_DO_PRODUTO: o vídeo escolhido antes da hora seria
+    descartado de vez. Um erro aqui nunca segura a fila: ela segue sem eles.
     """
     try:
         return _na_frente(agora)
@@ -214,7 +234,9 @@ def _na_frente(agora):
     for video in disponiveis:
         if video["item"] not in esperam:
             de_cada.setdefault(video["item"], video)
-    return sorted(de_cada.values(), key=lambda video: -(video.get("comissao") or 0))[:NA_FRENTE]
+    em_ordem = sorted(de_cada.values(), key=lambda video: -(video.get("comissao") or 0))
+    return ([video for video in em_ordem if not video.get("loja")][:NA_FRENTE]
+            + [video for video in em_ordem if video.get("loja")][:LOJAS_NA_FRENTE])
 
 
 # Pelo que o anúncio paga e vende no geral, o produto caro que nunca vendeu pelos vídeos do Rafael passava na frente do que já
@@ -241,7 +263,7 @@ def com_o_do_dia(ordem, agora=None):
     na frente, e "do_dia" nele, quando nenhum foi hoje. Um erro aqui nunca segura a escolha: ela segue como veio.
     """
     try:
-        render = {video["id"]: video.get("comissao") or 0 for video in guardados()}
+        render = {video["id"]: video.get("comissao") or 0 for video in guardados() if not video.get("loja")}
         deles = [(rendeu, opcao) for opcao in ordem for ident, rendeu in render.items()
                  if str(opcao["video"]["id"]).endswith(ident)]
         if not deles or _um_ja_foi_hoje(agora):
@@ -456,11 +478,12 @@ async def _foto_do_anuncio(oferta):
 
 
 async def _olhar(post, campeao, oferta, foto, agora):
-    """Baixa o vídeo do post e o guarda, com o link do anúncio do campeão (oferta), se é o da foto. Devolve o que aconteceu."""
+    """Baixa o vídeo do post e o guarda, com o link do anúncio (oferta), se é o produto da foto. Devolve o que aconteceu."""
     import assistente_shopee_video as assistente
     link, do_pack = oferta["productLink"], str(post.chat_id) == pack_de_videos.grupo_liberado()
     # O "pack_" no id mantém as regras do pack: a música trocada e nunca a outra pessoa.
-    ident = f"campeao_{'pack_' if do_pack else ''}{int(time.time())}_{random.randint(1000, 9999)}"
+    ident = (f"{'exclusiva' if campeao.get('loja') else 'campeao'}_{'pack_' if do_pack else ''}{int(time.time())}_"
+             f"{random.randint(1000, 9999)}")
     os.makedirs(PASTA, exist_ok=True)
     try:
         caminho = await post.download_media(file=os.path.join(PASTA, ident))
@@ -487,7 +510,7 @@ async def _olhar(post, campeao, oferta, foto, agora):
                  "comissao": campeao["comissao"], "conferencia": CONFERENCIA, "caminho_video": caminho, "link_original": link,
                  "marca": marca, "assinatura": assinatura, "imagem": oferta.get("imageUrl") or "", "chat_origem": str(post.chat_id),
                  "nome_origem": getattr(getattr(post, "chat", None), "title", None) or "", "msg_id": post.id,
-                 "data_captura": agora.strftime(FORMATO)}
+                 "data_captura": agora.strftime(FORMATO), **({"loja": campeao["loja"]} if campeao.get("loja") else {})}
         db.atualizar_config(CHAVE, lambda dados: dados.setdefault("videos", []).append(video))
         ficou = True
         return GUARDADO
@@ -512,32 +535,30 @@ def _ja_vistos(posts, campeao):
         db.atualizar_config(CHAVE, lambda dados: dados.update(vistos=[*(dados.get("vistos") or []), *marcas][-VISTOS_GUARDADOS:]))
 
 
-def _procurado(campeao, lista, agora):
-    """Anota quando este campeão foi procurado; os que saíram da lista saem daqui."""
-    ficam = {outro["id"] for outro in lista}
+def _procurado(campeao, ficam, agora):
+    """Anota quando este produto foi procurado; os que não estão mais entre os da busca (ficam, os ids) saem daqui."""
     db.atualizar_config(CHAVE, lambda dados: dados.update(procurados={
         **{item: quando for item, quando in (dados.get("procurados") or {}).items() if item in ficam},
         campeao["id"]: agora.strftime(FORMATO)}))
 
 
-async def procurar(client, agora=None):
+async def _procurar(client, lista, ficam, agora, olhados, guardados):
     """
-    A busca do dia: para cada campeão com o anúncio bom e menos de GUARDADOS_POR_CAMPEAO vídeos por usar, os posts que o
-    Telegram acha, até os limites do dia, revezando entre os campeões (_na_ordem_da_busca). Devolve as contagens, que vão
-    ao registro.
+    Os posts que o Telegram acha para cada produto da lista com o anúncio bom e menos de GUARDADOS_POR_CAMPEAO vídeos por usar,
+    até tantos olhados pela IA e tantos guardados, revezando entre os produtos (_na_ordem_da_busca). ficam: os ids de todos os
+    da busca do dia. Devolve (as contagens, a IA segue respondendo?).
     """
-    agora = agora or _agora()
-    contas = {"campeões": 0, "sem anúncio bom": 0, "sem a foto": 0, "já com vídeos": 0, "posts": 0, "de outro anúncio": 0,
+    contas = {"produtos": 0, "sem anúncio bom": 0, "sem a foto": 0, "já com vídeos": 0, "posts": 0, "de outro anúncio": 0,
               "olhados": 0, "guardados": 0}
-    liberados, sem_resposta, lista = _liberados(), 0, campeoes(agora)
+    liberados, sem_resposta = _liberados(), 0
     for campeao in _na_ordem_da_busca(lista, ler().get("procurados") or {}):
-        if contas["guardados"] >= POR_DIA or contas["olhados"] >= OLHADOS_POR_DIA or sem_resposta >= SEM_RESPOSTA_SEGUIDAS:
+        if contas["guardados"] >= guardados or contas["olhados"] >= olhados or sem_resposta >= SEM_RESPOSTA_SEGUIDAS:
             break
         lugares = min(POR_CAMPEAO_NO_DIA, GUARDADOS_POR_CAMPEAO - sum(v["item"] == campeao["id"] for v in por_usar()))
         if lugares <= 0:
             contas["já com vídeos"] += 1
             continue
-        _procurado(campeao, lista, agora)
+        _procurado(campeao, ficam, agora)
         oferta = await api_shopee.oferta_do_item(campeao["id"])
         if not _anuncio_serve(oferta):
             contas["sem anúncio bom"] += 1
@@ -546,17 +567,19 @@ async def procurar(client, agora=None):
         if not foto:
             contas["sem a foto"] += 1
             continue
-        contas["campeões"] += 1
+        contas["produtos"] += 1
         posts, de_outro = await _posts(client, campeao, foto, liberados)
         contas["posts"] += len(posts) + len(de_outro)
         contas["de outro anúncio"] += len(de_outro)
         # O link de outro produto não é aberto de novo: a próxima vez deste campeão chega aos posts mais velhos.
         _ja_vistos(de_outro, campeao)
         for post in posts[:OLHADOS_POR_CAMPEAO]:
-            if lugares <= 0 or contas["guardados"] >= POR_DIA or contas["olhados"] >= OLHADOS_POR_DIA:
+            if lugares <= 0 or contas["guardados"] >= guardados or contas["olhados"] >= olhados:
                 break
             resultado = await _olhar(post, campeao, oferta, foto, agora)
-            registro_processos.registrar("espiao", PROCESSO_DO_VIDEO, resultado, ok=True if resultado == GUARDADO else None)
+            registro_processos.registrar("espiao", PROCESSO_DO_VIDEO, resultado,
+                                         "das ofertas exclusivas" if campeao.get("loja") else "",
+                                         ok=True if resultado == GUARDADO else None)
             contas["olhados"] += 1
             sem_resposta = sem_resposta + 1 if resultado == SEM_RESPOSTA else 0
             if resultado not in DE_NOVO:
@@ -566,9 +589,35 @@ async def procurar(client, agora=None):
                 lugares -= 1
             if sem_resposta >= SEM_RESPOSTA_SEGUIDAS:
                 break
+    return contas, sem_resposta < SEM_RESPOSTA_SEGUIDAS
+
+
+def _em_palavras(contas):
+    return ", ".join(f"{quantos} {nome}" for nome, quantos in contas.items())
+
+
+async def procurar(client, agora=None):
+    """
+    A busca do dia: os campeões e, com a IA ainda respondendo, os produtos das lojas que convidaram a conta dele. Devolve as
+    contagens dos campeões; as duas vão ao registro.
+    """
+    agora = agora or _agora()
+    os_campeoes, das_lojas = campeoes(agora), []
+    ids = {campeao["id"] for campeao in os_campeoes}
+    try:
+        das_lojas = [dict(produto, unidades=0, comissao=produto["valor"])
+                     for produto in await ofertas_exclusivas.produtos_para_a_busca(agora) if produto["id"] not in ids]
+    except Exception as erro:
+        registro_processos.registrar("espiao", PROCESSO_DAS_LOJAS, "sem os produtos", type(erro).__name__, ok=False)
+        logger.warning(f"⚠️ [Campeões] Sem os produtos das ofertas exclusivas: {type(erro).__name__}")
+    ficam = ids | {produto["id"] for produto in das_lojas}
+    contas, a_ia_responde = await _procurar(client, os_campeoes, ficam, agora, OLHADOS_POR_DIA, POR_DIA)
     _guardar(contas=contas, feita_em=agora.strftime(FORMATO))
-    registro_processos.registrar("espiao", PROCESSO_DA_BUSCA, "feita", ", ".join(f"{n} {nome}" for nome, n in contas.items()),
-                                 ok=True)
+    registro_processos.registrar("espiao", PROCESSO_DA_BUSCA, "feita", _em_palavras(contas), ok=True)
+    if das_lojas and a_ia_responde:
+        das_exclusivas_de_hoje, _ = await _procurar(client, das_lojas, ficam, agora, OLHADOS_DAS_LOJAS, GUARDADOS_DAS_LOJAS)
+        _guardar(contas_das_lojas=das_exclusivas_de_hoje)
+        registro_processos.registrar("espiao", PROCESSO_DAS_LOJAS, "feita", _em_palavras(das_exclusivas_de_hoje), ok=True)
     return contas
 
 
@@ -605,25 +654,44 @@ async def loop(client):
 # --- O que aparece ---
 
 def linha_do_painel():
-    """O que a Fonte dos Vídeos diz dos campeões; vazio enquanto a 1ª busca não terminou."""
-    if not LIGADO or not ler().get("feita_em"):
+    """O que a Fonte dos Vídeos diz dos campeões e das ofertas exclusivas; vazio enquanto não há o que dizer."""
+    if not LIGADO:
         return ""
-    quantos = len(por_usar())
-    return (f"\n\n🏆 <b>Campeões:</b> {quantos} vídeo(s) novo(s) dos produtos que já venderam pelos seus vídeos, achados nos "
-            "grupos em que você está. Eles vão na frente da fila.")
+    livres, lojas, linhas = por_usar(), ofertas_exclusivas.lojas(), []
+    das_lojas = sum(1 for video in livres if video.get("loja"))
+    if ler().get("feita_em"):
+        linhas.append(f"🏆 <b>Campeões:</b> {len(livres) - das_lojas} vídeo(s) novo(s) dos produtos que já venderam pelos seus "
+                      "vídeos, achados nos grupos em que você está. Eles vão na frente da fila.")
+    if lojas:
+        convite = "1 loja convidou você" if len(lojas) == 1 else f"{len(lojas)} lojas convidaram você"
+        maior = f"{lojas[0]['comissao']:.1f}".replace(".", ",")
+        linhas.append(f"🤝 <b>Ofertas Exclusivas:</b> {convite}, com até {maior}% de comissão. Procuro vídeos dos produtos delas "
+                      f"todo dia: {das_lojas} na fila.")
+    return "".join(f"\n\n{linha}" for linha in linhas)
 
 
 def para_o_claude():
-    """Os campeões, o que foi procurado e o que ficou guardado, para o olho do Claude (o pacote só sai cifrado)."""
+    """
+    Os campeões e os produtos das ofertas exclusivas, o que foi procurado e o que ficou guardado, para o olho do Claude (o
+    pacote só sai cifrado).
+    """
     estado = ler()
     if not estado.get("feita_em"):
         return ""
     livres, na_vez = por_usar(), {video["id"] for video in na_frente()}
-    linhas = [f"## Os campeões, a busca de {estado['feita_em']}: "
-              + ", ".join(f"{n} {nome}" for nome, n in (estado.get("contas") or {}).items())]
-    for campeao in campeoes():
-        dele = [video for video in livres if video["item"] == campeao["id"]]
-        linhas.append(f"- {campeao['nome'][:70]} | {campeao['unidades']} vendidas | buscas: "
-                      f"{', '.join((estado.get('buscas') or {}).get(campeao['id']) or []) or 'nenhuma'} | por usar: {len(dele)}"
-                      + (" (um na frente da fila)" if any(video["id"] in na_vez for video in dele) else ""))
+
+    def linha(produto, sobre):
+        dele = [video for video in livres if video["item"] == produto["id"]]
+        return (f"- {produto['nome'][:70]} | {sobre} | buscas: "
+                f"{', '.join((estado.get('buscas') or {}).get(produto['id']) or []) or 'nenhuma'} | por usar: {len(dele)}"
+                + (" (um na frente da fila)" if any(video["id"] in na_vez for video in dele) else ""))
+
+    linhas = [f"## Os campeões, a busca de {estado['feita_em']}: {_em_palavras(estado.get('contas') or {})}"]
+    linhas += [linha(campeao, f"{campeao['unidades']} vendidas") for campeao in campeoes()]
+    exclusivas = ofertas_exclusivas.ler()
+    if exclusivas.get("lojas"):
+        linhas.append(f"\n## As ofertas exclusivas: {len(ofertas_exclusivas.lojas())} loja(s), a tela lida em "
+                      f"{exclusivas.get('lido_em') or 'nenhum dia'}; {_em_palavras(estado.get('contas_das_lojas') or {})}")
+        linhas += [linha(produto, f"{produto['loja']}, {produto['porcento']}%, R$ {produto['valor']:.2f} por venda")
+                   for produto in exclusivas.get("produtos") or []]
     return "\n".join(linhas) + "\n"

@@ -452,7 +452,7 @@ def test_robo_agora_mostra_as_paradas_das_leituras_que_nao_viram_tentativa():
     import registro_processos
     import robo_shopee_video as robo
     assert checkup.PROCESSOS_FORA_DAS_TENTATIVAS == (robo.PROCESSO_DA_VITRINE, robo.PROCESSO_DOS_MAIS_VENDIDOS,
-                                                     robo.PROCESSO_DAS_CAMPANHAS)
+                                                     robo.PROCESSO_DAS_CAMPANHAS, robo.PROCESSO_DAS_EXCLUSIVAS)
     registro_processos.registrar("shopee_video", robo.PROCESSO_DA_VITRINE, "parou", "um motivo do código", ok=False,
                                  agora=AGORA - timedelta(hours=5))
     registro_processos.registrar("shopee_video", robo.PROCESSO_DA_VITRINE, "atualizada", "", ok=True,

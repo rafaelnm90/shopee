@@ -3221,7 +3221,7 @@ def separar_passos(texto):
                   "escrever", "pagina-inicial",
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
-                  "midia", "curso", "mais-vendidos", "campanhas", "ajudante", "vitrine", "destaque"}
+                  "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "ajudante", "vitrine", "destaque"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -3333,6 +3333,21 @@ def campanhas_no_explorar(d):
     if not lidas:
         return False, "a página abriu, mas nenhuma campanha foi lida"
     return True, f"lista lida: {lidas} campanha(s); {avisadas} nova(s) avisada(s); {inscritas} inscrita(s)"
+
+
+def exclusivas_no_explorar(d):
+    """
+    O passo exclusivas do explorar: as lojas das Ofertas Exclusivas lidas como o robô lê de 3 em 3 dias
+    (robo_shopee_video.ler_as_exclusivas), para conferir de dia. No log, só os números e os motivos fixos do código.
+    """
+    import robo_shopee_video as robo   # o robô importa este módulo: só aqui, na hora do passo
+    try:
+        lidas = robo.ler_as_exclusivas(d, tentativa_do_dia=False)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
+    except robo.Parada as e:
+        return False, str(e)
+    return bool(lidas), f"{lidas} loja(s) lida(s)"
 
 
 # O passo destaque:N do explorar conta, na hora, os Vídeos em Destaque de até N produtos dos próximos vídeos da fonte, como o
@@ -3460,6 +3475,8 @@ def fazer_passo(d, nome, argumento):
         return mais_vendidos_no_explorar(d)
     if nome == "campanhas":
         return campanhas_no_explorar(d)
+    if nome == "exclusivas":
+        return exclusivas_no_explorar(d)
     if nome == "vitrine":
         return vitrine_no_explorar(d, argumento)
     if nome == "destaque":

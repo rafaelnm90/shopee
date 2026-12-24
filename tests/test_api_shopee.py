@@ -8,8 +8,9 @@ import inventario
 import rotas_espelhador
 from conftest import consultar, rodar
 
-# A consulta de um anúncio de verdade: o conftest a troca pela sem rede em todo teste.
+# As consultas de verdade: o conftest as troca pelas sem rede em todo teste.
 CONSULTAR_UM_PRODUTO = api_shopee._consultar_um_produto
+CONSULTAR = api_shopee._consultar
 
 
 @pytest.fixture(autouse=True)
@@ -100,7 +101,7 @@ class _Resposta:
     async def __aexit__(self, *a):
         return False
 
-    async def json(self):
+    async def json(self, content_type=None):
         return self._corpo
 
 
@@ -154,6 +155,23 @@ def test_converter_manda_o_produto_para_a_api_e_nao_a_categoria(monkeypatch):
     monkeypatch.setattr(api_shopee, "SHOPEE_APP_SECRET", "2")
     assert rodar(api_shopee.converter_link_shopee(CURTO, "espiao")) == "https://s.shopee.com.br/novo"
     assert sessao.postados[0]["variables"]["originUrl"] == PRODUTO
+
+
+def test_loja_das_ofertas_exclusivas_achada_pelo_nome_e_os_produtos_dela(monkeypatch):
+    # A tela do app mostra só o nome da loja; na API, a de nome parecido não serve.
+    sessao = _Sessao(corpo_post={"data": {"shopOfferV2": {"nodes": [{"shopId": 5, "shopName": "Loja do Tênis Oficial"},
+                                                                 {"shopId": 7, "shopName": " LOJA  do Tênis "}]}}})
+    monkeypatch.setattr(api_shopee.aiohttp, "ClientSession", sessao)
+    monkeypatch.setattr(api_shopee, "_consultar", CONSULTAR)
+    monkeypatch.setattr(api_shopee, "SHOPEE_APP_ID", "1")
+    monkeypatch.setattr(api_shopee, "SHOPEE_APP_SECRET", "2")
+    assert rodar(api_shopee.loja_pelo_nome('Loja do Tênis')) == 7 and rodar(api_shopee.loja_pelo_nome('Loja "X"')) == 0
+    assert 'shopOfferV2(keyword: "Loja \\"X\\"", limit: 10)' in sessao.postados[1]["query"]
+    sessao.corpo_post = {"errors": [{"message": "x"}]}
+    assert rodar(api_shopee.loja_pelo_nome("Loja do Tênis")) is None        # sem resposta não é o mesmo que sem a loja
+    sessao.corpo_post = {"data": {"productOfferV2": {"nodes": [{"itemId": 1, "productName": "Tênis", "priceMin": "90"}]}}}
+    assert [oferta["itemId"] for oferta in rodar(api_shopee.ofertas_da_loja(7))] == [1]
+    assert "productOfferV2(shopId: 7, isAMSOffer: true, sortType: 2, limit: 50)" in sessao.postados[-1]["query"]
 
 
 def test_inventario_mostra_so_o_tipo_de_cada_salto(bm, monkeypatch, capsys):
