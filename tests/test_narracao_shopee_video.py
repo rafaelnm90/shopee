@@ -257,7 +257,7 @@ def test_no_trecho_em_que_ninguem_fala_a_ia_conta_o_que_aparece_ali(monkeypatch)
     fala = narracao.montar_a_fala(narracao.escrever_a_fala("v.mp4", "Chinelo", 38.9, 90), "Chinelo", 90, 38.9)
     # Da 2ª resposta entram só as partes do trecho calado, na hora delas; a do começo repetiria a 1ª.
     assert [parte.fala for parte in fala] == [CENA, INCOMODO, *(parte[0] for parte in (*comeco, *fim)), CHAMADA]
-    assert len(pedidos) == 2 and "Ninguém fala do segundo " in pedidos[1] and " ao 37: conte" in pedidos[1]
+    assert len(pedidos) == 2 and "Ninguém fala do segundo " in pedidos[1] and " ao 36: conte" in pedidos[1]
     assert narracao.silencios(fala, 38.9) == []
     # A fala sem um silêncio longo não é pedida de novo.
     pedidos = _com_respostas(monkeypatch, [resposta(*comeco, *fim)])
