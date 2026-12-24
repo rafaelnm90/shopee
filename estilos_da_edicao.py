@@ -248,8 +248,8 @@ _REGRAS_DO_DINAMICO = (
     "\"Tampa não vaza\"). ")
 _NUNCA = (
     "Nunca: preço, desconto, promoção, prazo, garantia, número que o vídeo não mostra, nome de marca, de linha ou de "
-    "coleção (nem o que está escrito na embalagem ou no vídeo), promessa de saúde, palavrão, e piada com o corpo, a "
-    "aparência, a idade, a profissão ou qualquer grupo de pessoas. ")
+    "coleção (nem o que está escrito na embalagem ou no vídeo), promessa de saúde (aliviar dor ou cansaço, massagear, "
+    "relaxar o corpo), palavrão, e piada com o corpo, a aparência, a idade, a profissão ou qualquer grupo de pessoas. ")
 
 
 def emojis_do_produto(nome):
