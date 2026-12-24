@@ -3128,6 +3128,22 @@ def chamada_no_lugar_certo(chamada):
     return resto + (texto[-1] if texto[-1:] in "!?" and resto[-1:] not in "!?" else "") if certo else CHAMADA_DE_RESERVA
 
 
+# Nos estilos do servidor, a legenda da fala vai grande no meio da tela: com a pessoa (ou a nossa narração) já chamando para o
+# produto, a caixa vermelha do fim dizia a mesma coisa ao mesmo tempo ("clica no carrinho abaixo" na legenda e "toque no
+# produto aqui embaixo" na caixa, na amostra de 24/12/2026). A chamada fica só na voz, com a seta de sempre.
+CHAMADA_NA_FALA = (r"\b(?:cli(?:ca|que|car)|to(?:ca|que|car) (?:no|na|aqui|em)|garant(?:a|e|ir) (?:j[aá] )?[oa]s? s(?:eu|ua)s?|"
+                   r"carrinho|sacolinha|link|compr(?:e|a) (?:agora|j[aá]|aqui|[oa] s(?:eu|ua))|"
+                   r"pe(?:ga|gue) (?:j[aá] )?[oa] s(?:eu|ua))\b")
+PROCESSO_DA_CHAMADA_DO_FIM = "edição do vídeo: chamada do fim"
+NA_VOZ = "só na voz, que já chama"
+
+
+def a_fala_ja_chama(textos):
+    """Alguém no vídeo (ou a nossa narração) já chama para o produto? (as legendas da fala)"""
+    import re
+    return any(re.search(CHAMADA_NA_FALA, str(legenda[2]), re.I) for legenda in (textos or {}).get("legendas") or ())
+
+
 def _sem_promocao_nos_textos(textos, cupom=""):
     """
     Os nossos textos sem preço, desconto, promoção nem pressa inventada (fala_de_promocao), e a chamada sem mandar para
@@ -4895,6 +4911,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     if estilo and textos and not avisos and not corpo_da_skill and not musica_no_lugar:
         corpo, nome_do_estilo = _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor)
         if corpo:
+            if escolhas["legenda"] and textos.get("chamada") and a_fala_ja_chama(textos):
+                textos["chamada"] = ""
+                registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM, NA_VOZ, "", ok=None)
             escolhas = dict(escolhas, legenda=False)
     # O corpo pronto vai com o som dele: o que o Claude deixou (o do Flow como veio, lição 12 do licoes_edicao.md) ou o
     # do estilo.

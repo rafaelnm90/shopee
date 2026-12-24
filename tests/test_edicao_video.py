@@ -5994,6 +5994,43 @@ def test_o_que_vai_ao_ar_tira_o_texto_que_os_quadros_veem_no_rosto(monkeypatch, 
     assert all("alto_esquerda" not in livres for _i, _f, livres in guardado["textos"]["lugares_nos_momentos"])
 
 
+def test_no_estilo_com_a_fala_ja_chamando_a_caixa_vermelha_fica_de_fora(monkeypatch, tmp_path):
+    # Na amostra de 24/12, a legenda dizia "clica no carrinho abaixo" e, ao mesmo tempo, a caixa vermelha dizia "toque no
+    # produto aqui embaixo": duas chamadas juntas.
+    for frase in ("Clica no carrinho abaixo", "toque no produto aqui embaixo", "e garanta já o seu", "compre agora",
+                  "pega o seu", "corre no link"):
+        assert edicao_video.a_fala_ja_chama({"legendas": [(0.0, 1.0, "olha"), (5.0, 6.0, frase)]}), frase
+    for frase in ("um tecido de toque macio", "vale a compra", "eu garanto que é bom", "ela pega o ônibus"):
+        assert not edicao_video.a_fala_ja_chama({"legendas": [(5.0, 6.0, frase)]}), frase
+    assert not edicao_video.a_fala_ja_chama({}) and not edicao_video.a_fala_ja_chama(None)
+    _versoes_de_mentira(monkeypatch)
+    fala = ["clica no carrinho abaixo"]
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *_, **__: {
+        "gancho": "Você precisa ver isso", "chamada": "Toque no produto", "lugar": "alto", "falas": [],
+        "legendas": [(0.5, 2.0, fala[0])]})
+    monkeypatch.setattr(edicao_video, "_corpo_do_estilo", lambda *a: ("estilo.mp4", "Zoeira"))
+    pedidos = []
+
+    def editar_2(video, foto, destino, nome="", vantagem="", chamada="", *resto, **opcoes):
+        pedidos.append((video, chamada))
+        return "", {"textos": [], "legendas": 0}
+
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    monkeypatch.setattr(edicao_video, "_largar_o_corpo", lambda corpo: None)
+    anotado = {}
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Recamier", anotar=anotado, estilo="zoeira")
+    # O Editar ✏️ também a deixa de fora.
+    assert pedidos == [("estilo.mp4", "")] and anotado["refazer"]["textos"].get("chamada", "") == ""
+    # A fala que só mostra o produto fica com a caixa de sempre; sem a legenda na tela (desligada no painel), também.
+    pedidos.clear()
+    fala[0] = "olha que móvel maravilhoso"
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r2.mp4"), "Recamier", estilo="zoeira")
+    fala[0] = "clica no carrinho abaixo"
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r3.mp4"), "Recamier", estilo="zoeira",
+                                    escolhas={"legenda": False})
+    assert pedidos == [("estilo.mp4", "Toque no produto")] * 2
+
+
 def test_o_corpo_editado_pelo_claude_leva_so_a_capa_a_seta_a_miniatura_e_a_chamada(monkeypatch, tmp_path):
     # P420 1 e P421 1: o vídeo de IA editado pelo Claude com a skill de edição do curso já tem a legenda e os textos
     # dela. Por cima vão só a capa, a seta, a miniatura e a chamada do fim, como hoje; a IA vê o vídeo como veio, e o
