@@ -3633,6 +3633,22 @@ def test_passo_das_exclusivas_no_explorar_le_como_o_robo(monkeypatch):
     assert ps.recusa_da_madrugada([("exclusivas", "")])
 
 
+def test_passo_da_grade_no_explorar_le_ate_o_fim(monkeypatch):
+    import robo_shopee_video as robo
+    import visualizacoes_shopee_video as visualizacoes
+    pedidos = []
+    monkeypatch.setattr(robo, "anotar_visualizacoes", lambda d, inteira: pedidos.append(inteira))
+    monkeypatch.setattr(visualizacoes, "ultima_leitura_da_grade", lambda: {"videos": 312})
+    assert ps.separar_passos("entre-aulas; abrir; grade"[13:]) == [("abrir", ""), ("grade", "")]
+    assert ps.fazer_passo(None, "grade", "") == (True, "312 vídeo(s) lido(s) na grade") and pedidos == [True]
+
+    def parou(d, inteira):
+        raise robo.Parada("o Perfil não abriu")
+    monkeypatch.setattr(robo, "anotar_visualizacoes", parou)
+    assert ps.fazer_passo(None, "grade", "") == (False, "o Perfil não abriu")
+    assert ps.recusa_da_madrugada([("grade", "")])
+
+
 class CelularDoPlayProtect:
     """O celular com uma janela na tela: guarda onde o explorar tocou."""
 

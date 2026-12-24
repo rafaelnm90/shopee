@@ -10343,6 +10343,10 @@ def test_uma_vez_por_mes_fora_do_curso_a_leitura_vai_ate_o_fim_da_grade(monkeypa
     robo.anotar_visualizacoes(app, momento("2026-12-31 08:00"))
     assert app.roladas == 0 and not robo.grade_inteira_pendente(momento("2027-01-26 08:00"))
     assert robo.grade_inteira_pendente(momento("2027-01-28 08:00"))
+    # A pedido do Claude (o passo grade do explorar), vai até o fim mesmo sem nenhum post dos últimos dias.
+    app = AppDaGrade(list(telas))
+    assert robo.anotar_visualizacoes(app, momento("2027-01-20 08:00"), inteira=True) == (0, 0) and app.roladas >= 2
+    assert not robo.grade_inteira_pendente(momento("2027-02-10 08:00"))
 
 
 def test_sem_video_com_marca_nao_abre_o_perfil(monkeypatch):
