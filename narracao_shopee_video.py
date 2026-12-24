@@ -629,6 +629,47 @@ def espalhar_a_voz(kokoro, fala, voz, destino, duracao):
     return gravar_wav(inteiro, taxa, destino), [(comeco, comeco + tempo) for comeco, tempo in zip(comecos, tempos)]
 
 
+def medir_a_voz():
+    """TEMPORÁRIO: quanto a voz leva no servidor, com vários jeitos de dividir os núcleos. Só números."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import onnxruntime as rt
+    from kokoro_onnx import Kokoro
+    modelo, vozes = (os.path.join(PASTA_DA_VOZ, nome) for nome in ARQUIVOS_DO_MODELO)
+    leve = os.path.join(PASTA_DA_VOZ, "teste.int8.onnx")
+    try:
+        urllib.request.urlretrieve(ENDERECO_DO_MODELO + "kokoro-v1.0.int8.onnx", leve)
+    except Exception as e:
+        print(f"o modelo leve não veio ({type(e).__name__})")
+    frases = ["Sabe quando você abre a gaveta e não acha nada?", "Fica tudo misturado, um em cima do outro.",
+              "Olha o que eu achei para arrumar isso de vez.", "Cada coisa fica no cantinho dela, separada.",
+              "Dá para encaixar do jeito que você quiser.", "E sai da gaveta inteira na hora de limpar.",
+              "Aqui em casa, a cozinha ficou outra.", "Toque no produto aqui embaixo."]
+    print(f"onnxruntime {rt.__version__}, carga {os.getloadavg()[0]:.1f}, núcleos {os.cpu_count()}")
+    for arquivo, rotulo in ((modelo, "de agora"), (leve, "leve")):
+        if not os.path.exists(arquivo):
+            continue
+        for fios, juntas in ((0, 1), (2, 2), (1, 4), (2, 4), (0, 1)):
+            opcoes = rt.SessionOptions()
+            opcoes.intra_op_num_threads = fios
+            t = time.monotonic()
+            kokoro = Kokoro.from_session(rt.InferenceSession(arquivo, opcoes, providers=["CPUExecutionProvider"]), vozes)
+            abrir = time.monotonic() - t
+            fonemas = [kokoro.tokenizer.phonemize(frase, IDIOMA) for frase in frases]
+
+            def ler(fonema, k=kokoro):
+                return k.create(fonema, voice="pf_dora", speed=1.0, lang=IDIOMA, is_phonemes=True)
+            t = time.monotonic()
+            with ThreadPoolExecutor(juntas) as grupo:
+                sons = list(grupo.map(ler, fonemas))
+            segundos = sum(len(som) / taxa for som, taxa in sons)
+            print(f"modelo {rotulo}: {fios or 'todos os'} fio(s), {juntas} frase(s) por vez: {time.monotonic() - t:.1f} s para "
+                  f"{segundos:.1f} s de voz (abrir {abrir:.1f} s), carga {os.getloadavg()[0]:.1f}")
+    if os.path.exists(leve):
+        os.remove(leve)
+    return 0
+
+
 def instalar():
     """O pacote kokoro-onnx no venv e o modelo em PASTA_DA_VOZ, só o que falta; no fim, cada voz fala uma frase."""
     if importlib.util.find_spec("kokoro_onnx"):
