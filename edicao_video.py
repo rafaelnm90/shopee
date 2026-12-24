@@ -5003,6 +5003,31 @@ def _adiantar_as_medidas(video):
     return ao_lado.join
 
 
+def _conferir_o_alto_ao_lado(video, textos, canto, produto):
+    """
+    O alto dos textos em cada momento é conferido nos quadros, com o retângulo do texto daquele momento desenhado
+    (conferir_o_alto), também onde a 1ª resposta da IA o deu como livre, enquanto o servidor desenha o vídeo (P447 1). Devolve
+    o que espera a resposta, põe em textos os lugares já conferidos, que o Editar ✏️ guarda, e anota no registro o que a 2ª
+    pergunta viu e em quantos momentos ela discordou da 1ª; None sem texto nosso no alto.
+    """
+    if lugar_dos_textos(textos) == SEM_LUGAR or not tem_texto_na_tela(textos):
+        return None
+    # Numa cópia: o desenho lê os textos ao mesmo tempo.
+    dele = dict(textos)
+    fio = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    feita = fio.submit(contextvars.copy_context().run, conferir_o_alto, video, dele, canto, produto)
+    fio.shutdown(wait=False)
+
+    def esperar():
+        conferidos, livres, discordou = feita.result()
+        if "lugares_nos_momentos" in dele:
+            textos["lugares_nos_momentos"] = dele["lugares_nos_momentos"]
+        if conferidos:
+            resultado, detalhe = resultado_do_alto(conferidos, livres, discordou)
+            registro_processos.registrar("shopee_video", PROCESSO_DO_ALTO, resultado, detalhe, ok=None)
+    return esperar
+
+
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
                        corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0):
@@ -5103,15 +5128,28 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         vai_a_cena = not sem_a_cena
         if sem_a_cena:
             cena_da_frase.registrar(sem_a_cena)
+    # Sem a nossa miniatura quando o criador já pôs coisa no canto dela (P81); menor quando a
+    # coisa dele fica logo abaixo do canto (P97); no outro canto de cima, quando ele está livre (P213 1),
+    # e aí os nossos textos do alto vão para o lado oposto ao dela. Sem ela também quando o Rafael a
+    # desliga no painel, que diz o canto dela (P192 1).
+    canto = canto_da_miniatura(video, textos, lado)
+    # Num corpo já editado, por cima vai só a chamada do fim, e a voz que já a faz a tira.
+    com_estilo = bool(estilo and textos and not avisos and not corpo_da_skill and not musica_no_lugar)
+    sem_a_nossa_chamada = com_estilo and escolhas["legenda"] and textos.get("chamada") and a_fala_ja_chama(textos)
+    o_alto = None if sem_a_nossa_chamada or corpo_da_skill and not textos.get("chamada") \
+        else _conferir_o_alto_ao_lado(video, textos, canto, produto)
     # O corpo já editado: o do Claude ou, com um estilo, o que o servidor faz agora.
     corpo, nome_do_estilo, plano = corpo_da_skill, "", None
-    if estilo and textos and not avisos and not corpo_da_skill and not musica_no_lugar:
+    if com_estilo:
         corpo, nome_do_estilo, plano = _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor, vai_a_cena)
         if corpo:
-            if escolhas["legenda"] and textos.get("chamada") and a_fala_ja_chama(textos):
+            if sem_a_nossa_chamada:
                 textos["chamada"] = ""
                 registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM, NA_VOZ, "", ok=None)
             escolhas = dict(escolhas, legenda=False)
+        elif sem_a_nossa_chamada:
+            # O estilo que não saiu dá lugar à edição de sempre, com os nossos textos no alto.
+            o_alto = _conferir_o_alto_ao_lado(video, textos, canto, produto)
         etapas.feita("estilo")
     # O corpo pronto vai com o som dele: o que o Claude deixou (o do Flow como veio, lição 12 do licoes_edicao.md) ou o
     # do estilo.
@@ -5188,11 +5226,6 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         no_video = _capa_da_vez(foto, frase, no_video=True, cor=cor, segunda=segunda)
         if no_video:
             abertura = (capa, no_video)
-    # Sem a nossa miniatura quando o criador já pôs coisa no canto dela (P81); menor quando a
-    # coisa dele fica logo abaixo do canto (P97); no outro canto de cima, quando ele está livre (P213 1),
-    # e aí os nossos textos do alto vão para o lado oposto ao dela. Sem ela também quando o Rafael a
-    # desliga no painel, que diz o canto dela (P192 1).
-    canto = canto_da_miniatura(video, textos, lado)
     if canto != lado:
         registro_processos.registrar("shopee_video", PROCESSO_DO_CANTO, MINIATURA_NO_OUTRO_CANTO,
                                      f"o do painel: {por_que_a_miniatura(textos, lado)}", ok=True)
@@ -5208,14 +5241,6 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     avisado = _avisado(avisos, bool(capa), musica, miniatura, outras_fotos, escolhas, cor, lado)
     if corpo:
         avisado += COM_O_ESTILO.format(estilo=nome_do_estilo) if nome_do_estilo else COM_A_EDICAO_DO_CLAUDE
-    # O alto dos textos em cada momento é conferido nos quadros, com o retângulo do texto daquele momento desenhado
-    # (conferir_o_alto), também onde a 1ª resposta da IA o deu como livre; o registro conta o que a 2ª pergunta viu
-    # e em quantos momentos ela discordou da 1ª. O Editar ✏️ guarda os lugares já conferidos.
-    if lugar_dos_textos(textos) != SEM_LUGAR and tem_texto_na_tela(textos):
-        conferidos, livres, discordou = conferir_o_alto(video, textos, canto, produto)
-        if conferidos:
-            resultado, detalhe = resultado_do_alto(conferidos, livres, discordou)
-            registro_processos.registrar("shopee_video", PROCESSO_DO_ALTO, resultado, detalhe, ok=None)
     # As legendas da fala (P118): só o que alguém fala, num vídeo que ainda não a tem escrita na tela,
     # no tempo do áudio, palavra por palavra; nenhuma com ela desligada no painel (P192 1).
     if not escolhas["legenda"]:
@@ -5226,21 +5251,23 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     if tempo_das_legendas:
         registro_processos.registrar("shopee_video", PROCESSO_DO_TEMPO_DAS_LEGENDAS, tempo_das_legendas,
                                      detalhe_do_tempo, ok=tempo_das_legendas == PELO_AUDIO)
+    etapas.feita("capa")
+    if vai_a_cena:
+        pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
+        cena = _a_cena_da_frase(video, corpo or com_musica or video, textos, produto, cor, pasta_da_cena, baixinha,
+                                bool(musica), plano)
+        etapas.feita("cena")
+    if o_alto:
+        o_alto()
+        etapas.feita("lugares")
     if anotar is not None:
         # O que o Editar ✏️ do rascunho precisa para refazer a edição sem perguntar de novo à IA (P192 1).
         # O tempo da foto do começo também: o Editar ✏️ a refaz com ele, e a medição da P221 1 separa os posts.
         anotar["refazer"] = {"textos": textos_para_guardar(textos), "frase": frase if capa else "",
                              "musica": musica_da_vez[0] if musica_da_vez else "", "avisos": bool(avisos),
                              "rotulo_de_ia": bool(rotulo_de_ia), "escolhas": escolhas,
-                             "segundos_da_foto": SEGUNDOS_DA_FOTO, **({"da_skill": True} if corpo else {})}
-    etapas.feita("capa e lugares")
-    if vai_a_cena:
-        pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
-        cena = _a_cena_da_frase(video, corpo or com_musica or video, textos, produto, cor, pasta_da_cena, baixinha,
-                                bool(musica), plano)
-        if anotar is not None and cena:
-            anotar["refazer"]["cena"] = cena["cena"]
-        etapas.feita("cena")
+                             "segundos_da_foto": SEGUNDOS_DA_FOTO, **({"da_skill": True} if corpo else {}),
+                             **({"cena": cena["cena"]} if cena else {})}
     if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR and (cena or not corpo):
         # Quantos vídeos abrem com a frase do começo e quantos com o nome no lugar dela (P343 2).
         registro_processos.registrar("shopee_video", PROCESSO_DO_GANCHO,

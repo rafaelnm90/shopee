@@ -98,6 +98,17 @@ def test_a_ia_da_a_chamada_e_o_nome_no_mesmo_pedido(bm, monkeypatch):
     assert gancho in bm.ABERTURAS_ACHADINHO and nome.startswith("Conjunto De Relógios Femininos") and topico is None
 
 
+def test_a_chamada_que_promete_da_lugar_a_uma_abertura_pronta(bm, monkeypatch):
+    # 24/12/2026: o rímel saiu com "Cílios de boneca que duram o dia todo". O nome curto da IA continua valendo.
+    from conftest import rodar
+
+    async def ia(_pedido):
+        return "👁️ Cílios de boneca que duram o dia todo\nRímel Preto à Prova d'Água"
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    gancho, nome, _topico = rodar(bm.textos_do_achadinho("Rimel Preto A Prova D'agua Volume 7D"))
+    assert gancho in bm.ABERTURAS_ACHADINHO and nome == "Rímel Preto à Prova d'Água"
+
+
 @pytest.mark.parametrize("terceira, numero", [("2", 2), ("Linha 3: 1", 1), ("1.", 1), ("0", 0), ("3 = Pets", 3), ("Pets", None)])
 def test_a_ia_diz_no_mesmo_pedido_o_topico_do_produto(bm, monkeypatch, terceira, numero):
     from conftest import rodar

@@ -3,10 +3,11 @@ O que nenhum texto nosso dos vídeos da Shopee Vídeo promete, porque quem assis
 ("massageia", "alivia o cansaço", "meu pé não cansa") e que o produto dura, não estraga, não machuca ou não escorrega.
 
 Usado pela frase do começo, pela vantagem e pela frase da capa (edicao_video), pelos textos da Zoeira e do Dinâmico
-(estilos_da_edicao) e pela narração por voz de IA (narracao_shopee_video). Os pedidos à IA já proíbem, e mesmo assim, nas
-amostras de 24/12/2026, a frase do começo disse "Meu pé não cansa o dia todo", e a voz, que o chinelo "massageia e garante
-bem-estar". A regra da Shopee está no diretrizes_shopee_video.md: do produto de saúde, só o que ele comprovadamente faz, e
-nada que o vídeo não mostra. Decisão do Claude pela P449 1 (24/12/2026): DECISOES.md, Shopee Vídeo.
+(estilos_da_edicao), pela narração por voz de IA (narracao_shopee_video) e pela chamada dos Achadinhos (bot_mestre). Os
+pedidos à IA já proíbem, e mesmo assim, nas amostras de 24/12/2026, a frase do começo disse "Meu pé não cansa o dia todo", e
+a voz, que o chinelo "massageia e garante bem-estar". A regra da Shopee está no diretrizes_shopee_video.md: do produto de
+saúde, só o que ele comprovadamente faz, e nada que o vídeo não mostra. Decisão do Claude pela P449 1 (24/12/2026):
+DECISOES.md, Shopee Vídeo.
 """
 import re
 
@@ -22,7 +23,7 @@ _PROMESSAS = (
         r"|\bmassag\w*|\bpostura\b|\bortop[ée]dic\w*|\brelaxa(?:r|m|ndo)? " + _CORPO, re.I)),
     (PROMETE_DEMAIS, re.compile(
         r"\bgarant(?!a [oa]s? s|a j[áa]|ir [oa]s? s)\w*|\bdurar[áa]?\b"
-        r"|\bdura (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
+        r"|\bduram? (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
         r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
         r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|deforma|machuca)r?\b"
         r"|\bsem (?:\w+ ){0,4}(?:quebrar|rasgar|estragar|enferrujar|desbotar|deformar|machucar)\b(?! a cabe[çc]a)"
