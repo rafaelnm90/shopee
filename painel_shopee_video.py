@@ -110,14 +110,15 @@ def cobrindo_o_robo(config):
     return bool(config["robo_pausado"]) and config.get("robo_pausa_motivo") == robo.MOTIVO_DA_DESCONEXAO
 
 
-async def enviar_um(fonte, na_hora=False):
+async def enviar_um(fonte, na_hora=False, horario=None):
     """
     Prepara e manda uma postagem (vídeo da fonte) no privado; na_hora (o Enviar 1 Agora 📤), já com a edição do servidor,
-    sem esperar a do Claude (P447 1). Devolve o que aconteceu, numa frase.
+    sem esperar a do Claude (P447 1); horario: a hora em que o vídeo automático chega, com a edição do Claude quando ela
+    ficar pronta (espera_do_claude.ADIANTO). Devolve o que aconteceu, numa frase.
     """
     async with _envio:
         try:
-            return await assistente.preparar_e_enviar(bot_instance, ADMIN_ID, fonte=fonte,
+            return await assistente.preparar_e_enviar(bot_instance, ADMIN_ID, fonte=fonte, horario=horario,
                                                       cobrindo=cobrindo_o_robo(ler_config()), na_hora=na_hora)
         except Exception as e:
             logger.error(f"❌ [Shopee Vídeo] Erro ao preparar a postagem: {type(e).__name__}: {e}")
@@ -135,12 +136,17 @@ def assistente_em_espera(config):
 
 
 async def verificar_envio():
-    """Volta do agendador: manda um vídeo se um horário do plano de hoje já passou."""
+    """
+    Volta do agendador: prepara um vídeo se um horário do plano de hoje já passou ou, com o Claude podendo editar, está a
+    menos de espera_do_claude.ADIANTO.
+    """
     config = ler_config()
     efetivo = {**config, "pausado": config["pausado"] or assistente_em_espera(config)}
-    if _envio.locked() or not assistente.decidir_envio(efetivo):
+    if _envio.locked():
         return
-    logger.info(f"🎬 [Shopee Vídeo] {await enviar_um(config['fonte'])}.")
+    horario = assistente.decidir_envio(efetivo, adianto=assistente.adianto_do_claude(config["fonte"]))
+    if horario:
+        logger.info(f"🎬 [Shopee Vídeo] {await enviar_um(config['fonte'], horario=horario)}.")
 
 
 # Uma rodada do robô de cada vez: o agendador e o Testar Caminho tocariam juntos no celular.
@@ -257,8 +263,11 @@ async def saude_do_dia_no_curso(agora=None):
     if _saude_no_curso is not None and not _saude_no_curso.done():
         return False
     if not robo.saude_no_curso_pendente(ler_config(), agora):
-        if cursos_robo.pedido_entre_as_aulas():
+        if cursos_robo.pedido_entre_as_aulas() and not cursos_robo.pedido_do_explorar(agora):
             cursos_robo.soltar_o_pedido_entre_as_aulas()
+        return False
+    if cursos_robo.pedido_do_explorar(agora):
+        # O Claude está com o celular ou na vez dele: a Saúde vem na folga seguinte.
         return False
     novo = not cursos_robo.pedido_entre_as_aulas()
     cursos_robo.pedir_entre_as_aulas(agora)
@@ -1556,7 +1565,8 @@ def texto_assistente(config, agora=None):
     return (
         "📲 <b>Modo Assistente</b>\n"
         "Prepara cada postagem (vídeo, título, produtos e comentário) e manda aqui no seu privado, para "
-        "você postar pelo seu celular. Trabalha quando o robô automático está pausado.\n\n"
+        "você postar pelo seu celular. Trabalha quando o robô automático está pausado. Cada vídeo é preparado 1 hora "
+        "antes do horário, para o Claude editar, e chega na hora; sem o Claude, vai com a edição do robô.\n\n"
         f"Status: {status}\n"
         f"📦 Vídeos por dia: <b>{rotulo_faixa(piso, topo)}</b>{hoje}\n"
         f"{pontos}"

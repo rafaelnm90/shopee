@@ -3690,6 +3690,8 @@ def explorar(texto, d=None, celular=False):
     """
     logging.disable(logging.CRITICAL)
     try:
+        if celular and d is None and _pede_entre_as_aulas(texto):
+            return _explorar_entre_as_aulas(texto.split(";", 1)[1] if ";" in texto else "")
         if celular and d is None:
             # A gravação do curso solta o celular, como para o robô. O explorar que não vai mexer no celular (fora do
             # Horário do Robô, sem ser só o Chrome do curso) não para a aula. A vez da gravação só atende o pedido
@@ -3722,6 +3724,38 @@ def explorar(texto, d=None, celular=False):
         return _explorar(texto, d, celular)
     finally:
         logging.disable(logging.NOTSET)
+
+
+# O passo entre-aulas, antes dos outros: o explorar espera a aula que grava acabar inteira, até ESPERA_ENTRE_AULAS s, e a
+# vez do curso só volta depois dele (cursos_robo.pedir_entre_as_aulas). Sem ele, o explorar pede o celular na hora, e a
+# aula é gravada de novo. O job do GitHub dá 45 min ao servidor: a espera deixa tempo para os passos.
+PASSO_ENTRE_AULAS = "entre-aulas"
+ESPERA_ENTRE_AULAS = 28 * 60
+
+
+def _pede_entre_as_aulas(texto):
+    return str(texto or "").split(";", 1)[0].strip().lower() == PASSO_ENTRE_AULAS
+
+
+def _explorar_entre_as_aulas(passos):
+    """Os passos na folga entre uma aula e outra, sem cortar nenhuma; None quando a aula não acabou a tempo."""
+    recusa = None if no_horario_das_rodadas() else recusa_da_madrugada(_passos_ou_nada(passos))
+    if recusa:
+        return _recusar_fora_do_horario(recusa)
+    cursos_robo.pedir_entre_as_aulas(quem=cursos_robo.DO_EXPLORAR)
+    try:
+        for tentativa in range(ESPERA_ENTRE_AULAS // PAUSA_DA_ESPERA + 1):
+            if not cursos_robo.gravando():
+                with celular_robo.trava() as livre:
+                    if livre:
+                        return _explorar(passos, None, True)
+            elif tentativa == 0:
+                print(f"celular: esperando a aula acabar (até {ESPERA_ENTRE_AULAS // 60} min)")
+            time.sleep(PAUSA_DA_ESPERA)
+        print("celular: a aula não acabou a tempo; nada foi tocado")
+        return None
+    finally:
+        cursos_robo.soltar_o_pedido_entre_as_aulas()
 
 
 def menu_do_explorar(d, passos):

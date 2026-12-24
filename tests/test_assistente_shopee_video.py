@@ -3,7 +3,7 @@ import html
 import json
 import os
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -96,21 +96,41 @@ def test_o_registro_diz_como_os_horarios_do_dia_foram_feitos():
 def test_manda_um_por_horario_vencido_e_nunca_dois_de_uma_vez():
     primeiro, segundo = asv.planejar(CONFIG, "2026-10-05")[:2]
     antes = f"{primeiro[:2]}:{int(primeiro[3:]) - 1:02d}" if primeiro[3:] != "00" else "13:00"
-    assert asv.decidir_envio(CONFIG, _as(antes)) is False
-    assert asv.decidir_envio(CONFIG, _as(primeiro)) is True
-    assert asv.decidir_envio(CONFIG, _as(primeiro)) is False                # o mesmo horário não repete
-    assert asv.decidir_envio(CONFIG, _as("23:00")) is True                   # quatro vencidos: um envio só
-    assert asv.decidir_envio(CONFIG, _as("23:30")) is False
+    assert asv.decidir_envio(CONFIG, _as(antes)) is None
+    assert asv.decidir_envio(CONFIG, _as(primeiro)) == _as(primeiro)
+    assert asv.decidir_envio(CONFIG, _as(primeiro)) is None                 # o mesmo horário não repete
+    ultimo = asv.planejar(CONFIG, "2026-10-05")[-1]
+    assert asv.decidir_envio(CONFIG, _as("23:00")) == _as(ultimo)            # quatro vencidos: um envio só, o último
+    assert asv.decidir_envio(CONFIG, _as("23:30")) is None
     assert segundo > primeiro
+
+
+def test_o_video_automatico_e_preparado_1_hora_antes_para_a_edicao_do_claude(monkeypatch):
+    # Mensagem do Rafael de 24/12/2026: os vídeos automáticos dele com a edição do Claude quando houver crédito. Com o
+    # Claude podendo ser chamado, o vídeo é preparado 1 hora antes do horário; sem ele, na hora, como antes.
+    import db
+    hora = asv.espera.ADIANTO
+    primeiro = _as(asv.planejar(CONFIG, "2026-10-05")[0])
+    assert asv.decidir_envio(CONFIG, primeiro - hora - timedelta(minutes=1), adianto=hora) is None
+    assert asv.decidir_envio(CONFIG, primeiro - hora, adianto=hora) == primeiro
+    assert asv.decidir_envio(CONFIG, primeiro, adianto=hora) is None         # preparado antes, não repete na hora
+    # Perto da meia-noite, a hora que falta passa do dia: os horários de hoje já estão todos vencidos.
+    ultimo = _as(asv.planejar(CONFIG, "2026-10-05")[-1])
+    assert asv.decidir_envio(CONFIG, _as("23:30"), adianto=hora) == ultimo
+    db.salvar_config("shopee_video", {"edicao_ligada": True})
+    monkeypatch.setattr(asv.espera, "pode_esperar", lambda: True)
+    assert asv.adianto_do_claude("autorais") == hora
+    monkeypatch.setattr(asv.espera, "pode_esperar", lambda: False)
+    assert not asv.adianto_do_claude("autorais")
 
 
 def test_pausado_pula_os_horarios_e_retomar_nao_solta_tudo():
     pausado = {**CONFIG, "pausado": True}
-    assert asv.decidir_envio(pausado, _as("21:00")) is False
-    assert asv.decidir_envio(CONFIG, _as("21:00")) is False                  # retomou: nada acumulado
+    assert asv.decidir_envio(pausado, _as("21:00")) is None
+    assert asv.decidir_envio(CONFIG, _as("21:00")) is None                   # retomou: nada acumulado
     ultimo = asv.planejar(CONFIG, "2026-10-05")[-1]
     if ultimo > "21:00":
-        assert asv.decidir_envio(CONFIG, _as(ultimo)) is True
+        assert asv.decidir_envio(CONFIG, _as(ultimo)) == _as(ultimo)
 
 
 def test_dia_novo_tem_plano_novo():
@@ -2485,10 +2505,9 @@ def test_sem_a_espera_o_video_do_rafael_sai_na_hora_como_antes(monkeypatch):
     assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = 'novo'") == ("enviado",)
 
 
-def test_o_video_do_amigo_sai_na_hora_e_a_edicao_do_claude_fica_para_a_2a_versao(monkeypatch):
-    # Escolha do Rafael (21/12/2026, P438 1): o pedido do amigo não espera o Claude. O vídeo vai na hora, com a edição
-    # do robô, em resposta ao pedido, com o aviso de que a 2ª versão, a do Claude, pode chegar; a edição do Claude fica
-    # esperando como a 2ª versão.
+def test_o_video_do_amigo_vai_so_com_a_edicao_do_servidor(monkeypatch):
+    # Mensagem do Rafael de 24/12/2026 ("Mas apenas para mim"): a edição do Claude é dos vídeos automáticos dele. O pedido
+    # do amigo vai na hora, com a edição do servidor, sem a 2ª versão da P438 1.
     import db
     import postador_shopee_video as ps
     _preparar_do_amigo(monkeypatch)
@@ -2500,54 +2519,12 @@ def test_o_video_do_amigo_sai_na_hora_e_a_edicao_do_claude_fica_para_a_2a_versao
     assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:00"))) == asv.MANDADO_AO_AMIGO
     video, passos = bot.envios
     assert video["tipo"] == "video" and video["chat"] == -1001 and video["responde_a"] == 55
-    assert "@ana_teste" in video["conteudo"] and "2ª versão" in video["conteudo"]
+    assert "@ana_teste" in video["conteudo"] and "2ª versão" not in video["conteudo"] and esperados == []
     assert passos["responde_a"] == video["id"]
-    envio, _bruto, normal, _foto, dados = esperados[0]
-    assert envio["tipo"] == asv.espera.DO_AMIGO and envio["amigo"]["id"] == 7
-    assert envio[asv.espera.SEGUNDA_VERSAO] is True and dados[asv.espera.SEGUNDA_VERSAO] is True
-    assert dados["narracao"] == "" and normal == b"editado com foto"
-    # O vídeo já foi: o registro fica como enviado, e o produto conta como do amigo.
+    # O registro fica como enviado, e o produto conta como do amigo.
     assert consultar("SELECT status, amigo, item FROM shopee_video_enviados WHERE id_unico = 'novo'") == (
         "enviado", "7", "11")
     assert "11" in asv.itens_do_amigo(7)
-    # Sem o tom (o pedido de antes dos botões), o Claude fica com o modo sorteado da P435 1.
-    assert "tom" not in dados
-
-
-def test_sem_a_espera_o_video_do_amigo_vai_sem_o_aviso_da_2a_versao(monkeypatch):
-    # Sem o Claude para a 2ª versão (a chave da chamada ou a espera desligada), o vídeo vai como antes da P434 1.
-    import db
-    import postador_shopee_video as ps
-    _preparar_do_amigo(monkeypatch)
-    db.salvar_config("shopee_video", {"edicao_ligada": True})
-    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
-    esperados = []
-    _que_espera(monkeypatch, esperados)
-    monkeypatch.setattr(asv.espera, "pode_esperar", lambda: False)
-    bot = BotDoGrupo()
-    assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:00"))) == asv.MANDADO_AO_AMIGO
-    video, _passos = bot.envios
-    assert "2ª versão" not in video["conteudo"] and esperados == []
-
-
-def test_o_video_do_amigo_que_nao_sai_tira_a_2a_versao_da_espera(monkeypatch):
-    # Sem a 1ª versão no grupo (o Telegram recusou o vídeo), a 2ª não vai sozinha depois.
-    import db
-    import postador_shopee_video as ps
-    _preparar_do_amigo(monkeypatch)
-    db.salvar_config("shopee_video", {"edicao_ligada": True})
-    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
-    esperados, desistidos = [], []
-    _que_espera(monkeypatch, esperados)
-    monkeypatch.setattr(asv.espera, "desistir", desistidos.append)
-
-    class BotQueFalha(BotDoGrupo):
-        async def send_video(self, chat_id, video, **kw):
-            raise RuntimeError("telegram fora")
-
-    with pytest.raises(RuntimeError):
-        rodar(asv.preparar_para_o_amigo(BotQueFalha(), 42, AMIGO, _as("14:00")))
-    assert len(esperados) == 1 and desistidos == [esperados[0][0]["video_id"]]
 
 
 def test_a_2a_versao_vai_ao_grupo_em_resposta_ao_pedido_sem_mudar_o_registro(tmp_path):
@@ -2727,7 +2704,7 @@ def test_o_pedido_do_rafael_no_grupo_e_o_do_amigo_vao_na_hora_no_estilo(monkeypa
     bot = BotDoGrupo()
     assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:05"))) == asv.MANDADO_AO_AMIGO
     assert "no estilo Dinâmico" in bot.envios[0]["conteudo"] and estilos == ["dinamico", "dinamico"]
-    assert esperados[1][4]["estilo_da_primeira"] == "dinamico"
+    assert len(esperados) == 1 and esperados[0][4]["estilo_da_primeira"] == "dinamico"      # só o do Rafael espera a 2ª
 
 
 @pytest.mark.parametrize("vez, mudo, separado, tem", [
@@ -2943,9 +2920,9 @@ def test_o_tom_escolhido_no_grupo_vai_ao_claude_com_o_video(monkeypatch):
     monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
     esperados = []
     _que_espera(monkeypatch, esperados)
-    amigo = dict(AMIGO, tom="zoeira", escolhas={"legenda": False, "narracao": True, "musica": True, "fala": False,
-                                                 "tom": "zoeira"})
-    assert rodar(asv.preparar_para_o_amigo(BotDoGrupo(), 42, amigo, _as("14:00"))) == asv.MANDADO_AO_AMIGO
+    rafael = {"id": 42, "mencao": "@rafa_teste", "grupo": -1001, "responder_a": 77, "tom": "zoeira",
+              "escolhas": {"legenda": False, "narracao": True, "musica": True, "fala": False, "tom": "zoeira"}}
+    assert rodar(asv.preparar_e_enviar(BotDoGrupo(), 42, _as("14:00"), no_grupo=rafael)) == asv.MANDADO_NO_PRIVADO
     envio, _bruto, _normal, _foto, dados = esperados[0]
     assert envio["tom"] == "zoeira" and dados["tom"] == "zoeira"
     # As escolhas do painel (P440 1) vão ao Claude, só com o que serve à edição.

@@ -84,9 +84,9 @@ ENVIO = {"tipo": espera.DO_RAFAEL, "video_id": "viral:9", "passos": "passos", "r
          "refazer": {"textos": {"gancho": "Achei na Shopee"}, "musica": "musica_1", "escolhas": {}}}
 
 
-def _esperando(caminho):
+def _esperando(caminho, dados=None):
     bruto, normal = _arquivo(caminho, "original.mp4"), _arquivo(caminho, "normal.mp4", b"edicao normal")
-    assert espera.esperar(dict(ENVIO), bruto, normal, b"foto", {"nome": "Garrafa", "narracao": ""}, agora=T0)
+    assert espera.esperar(dict(ENVIO), bruto, normal, b"foto", {"nome": "Garrafa", "narracao": "", **(dados or {})}, agora=T0)
     return espera.ident_do("viral:9")
 
 
@@ -212,6 +212,53 @@ def test_com_o_editado_antes_dos_10_min_vai_so_a_do_claude(caminho, monkeypatch)
     _editado(ident)
     assert rodar(espera.tarefa(T0 + timedelta(minutes=8))) == {espera.COM_O_CLAUDE: 1}
     assert entregues == [("viral:9", b"com o Claude")] and espera.ler() == {}
+
+
+def test_o_video_com_hora_marcada_chega_na_hora_com_a_edicao_do_claude(caminho, monkeypatch):
+    # Mensagem do Rafael de 24/12/2026: preparado 1 hora antes, o vídeo automático chega no horário já com a edição do
+    # Claude. O editado antes da hora espera por ela; sem o Claude abrir o pacote até a hora, vai a edição do robô.
+    import edicao_video
+    hora = T0 + espera.ADIANTO
+    monkeypatch.setitem(ENVIO, "entregar_em", hora.isoformat())
+    ident = _esperando(caminho)
+    entregues = _entregas(monkeypatch)
+
+    def refazer(video, foto, destino, guardado, **kw):
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"com o Claude")
+        return "", "como"
+
+    monkeypatch.setattr(edicao_video, "refazer_para_postar", refazer)
+    _editado(ident)
+    assert rodar(espera.tarefa(hora - timedelta(minutes=1))) == {} and entregues == []
+    assert rodar(espera.tarefa(hora)) == {espera.COM_O_CLAUDE: 1}
+    assert entregues == [("viral:9", b"com o Claude")] and espera.ler() == {}
+
+
+def test_com_hora_marcada_o_claude_tem_ate_ela_para_abrir_o_pacote(caminho, monkeypatch):
+    hora = T0 + espera.ADIANTO
+    monkeypatch.setitem(ENVIO, "entregar_em", hora.isoformat())
+    ident = _esperando(caminho, dados={"entregar_em": hora.isoformat()})
+    entregues = _entregas(monkeypatch)
+    # Os 30 min sem abrir o pacote não valem para ele: até a hora, o Claude ainda pode começar.
+    assert edicao_claude.vez(ident, T0 + timedelta(minutes=45)) == edicao_claude.ESPERANDO
+    assert rodar(espera.tarefa(T0 + timedelta(minutes=45))) == {}
+    # Aberto aos 50 min, na hora ele ainda edita: a do robô vai 10 min depois dela, com o aviso (P445 1).
+    numero = "20261221-105000"
+    dados = edicao_claude._ler_dados(edicao_claude._pasta(ident))
+    edicao_claude._gravar_dados(edicao_claude._pasta(ident), dict(dados, exportacoes=[numero]))
+    assert edicao_claude.comecar(numero, T0 + timedelta(minutes=50)) == 1
+    assert rodar(espera.tarefa(hora + timedelta(minutes=9))) == {} and entregues == []
+    assert rodar(espera.tarefa(hora + timedelta(minutes=10))) == {espera.COM_A_NORMAL_ANTES: 1} and len(entregues) == 1
+
+
+def test_sem_o_claude_abrir_o_pacote_a_edicao_do_robo_vai_na_hora_marcada(caminho, monkeypatch):
+    hora = T0 + espera.ADIANTO
+    monkeypatch.setitem(ENVIO, "entregar_em", hora.isoformat())
+    _esperando(caminho, dados={"entregar_em": hora.isoformat()})
+    entregues = _entregas(monkeypatch)
+    assert rodar(espera.tarefa(hora - timedelta(minutes=1))) == {}
+    assert rodar(espera.tarefa(hora)) == {espera.COM_A_NORMAL: 1} and entregues[0][1] == b"edicao normal"
 
 
 def test_a_legenda_diz_o_estilo_so_com_a_edicao_do_servidor(caminho, monkeypatch):

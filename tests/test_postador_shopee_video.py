@@ -218,6 +218,35 @@ def test_explorar_pede_o_celular_a_vez_do_curso_que_comeca_enquanto_ele_espera(m
     assert liberados == ["explorar"] and pedidos == ["explorar", "explorar"]
 
 
+def test_explorar_entre_as_aulas_espera_a_aula_acabar_e_devolve_o_celular_ao_curso(monkeypatch, capsys):
+    # 24/12/2026: às 5h46, o explorar cortou uma aula de 4 h no começo. Com o entre-aulas na frente dos passos, ele espera
+    # a aula acabar inteira, a vez seguinte só começa depois dele, e nada é pedido à aula que grava.
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    voltas, feitos = [], []
+
+    def pausa(_segundos):
+        voltas.append(ps.cursos_robo.pedido_do_explorar())
+        if len(voltas) == 3:
+            ps.cursos_robo.soltar_o_sinal()
+    monkeypatch.setattr(ps.time, "sleep", pausa)
+    monkeypatch.setattr(ps, "no_horario_das_rodadas", lambda agora=None: True)
+    monkeypatch.setattr(ps.cursos_robo, "pedir_o_celular", lambda *_a, **_k: pytest.fail("a aula seria cortada"))
+    monkeypatch.setattr(ps, "_explorar", lambda texto, d, celular: feitos.append(
+        (texto.strip(), ps.cursos_robo.pedido_do_explorar())) or True)
+    ps.cursos_robo.anotar_o_sinal()
+    assert ps.explorar("entre-aulas; abrir; tocar:Eu", celular=True) is True
+    assert voltas == [True] * 3 and feitos == [("abrir; tocar:Eu", True)]
+    assert not ps.cursos_robo.pedido_entre_as_aulas() and "esperando a aula acabar" in capsys.readouterr().out
+    # A aula que não acaba a tempo: nada é tocado, e o pedido sai.
+    monkeypatch.setattr(ps.time, "sleep", lambda _segundos: ps.cursos_robo.anotar_o_sinal())
+    ps.cursos_robo.anotar_o_sinal()
+    assert ps.explorar("entre-aulas; abrir", celular=True) is None and len(feitos) == 1
+    assert not ps.cursos_robo.pedido_entre_as_aulas() and "a aula não acabou a tempo" in capsys.readouterr().out
+    # Fora do Horário do Robô, como sempre, nem espera.
+    monkeypatch.setattr(ps, "no_horario_das_rodadas", lambda agora=None: False)
+    assert ps.explorar("entre-aulas; abrir", celular=True) is None and not ps.cursos_robo.pedido_entre_as_aulas()
+
+
 def test_explorar_no_celular_solta_o_celular_quando_o_robo_pede(monkeypatch, capsys):
     # 24/11/2026: os explorar seguidos das 10:20 às 10:46 seguraram um post aprovado por 34 min. No celular, o explorar
     # renova o sinal a cada passo, como a gravação do curso, e para antes do passo seguinte quando o robô pede.

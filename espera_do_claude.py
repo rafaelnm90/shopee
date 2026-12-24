@@ -13,14 +13,17 @@ edição normal fez (edicao_video.refazer_para_postar, sem perguntar de novo à 
 o pacote, 2 h depois de aberto sem o editado, ou o porquê de não dar), manda a edição normal. Mandado, o envio sai do
 banco e do disco, e o vídeo sai do caminho do Claude.
 
-O vídeo pedido na hora não espera: o Quero um vídeo 🎬 do grupo dos amigos (o de um amigo, P438 1, e o do Rafael) e o
-Enviar 1 Agora 📤 (P447 1) vão com a edição do servidor, num estilo sorteado, e o envio fica aqui como a 2ª versão
-(SEGUNDA_VERSAO), sem a reserva: com o editado do Claude, ele vai em resposta ao mesmo pedido (e ao privado do Rafael, no
-dele), e quem pediu posta o que preferir; sem o Claude a tempo, nada mais vai, porque o vídeo já foi.
+O vídeo que o Rafael pede na hora não espera: o Quero um vídeo 🎬 dele e o Enviar 1 Agora 📤 (P447 1) vão com a edição do
+servidor, num estilo sorteado, e o envio fica aqui como a 2ª versão (SEGUNDA_VERSAO), sem a reserva: com o editado do
+Claude, ele vai em resposta ao mesmo pedido e ao privado dele, que posta o que preferir; sem o Claude a tempo, nada mais
+vai, porque o vídeo já foi.
 
-O vídeo do horário espera a edição do Claude por ESPERA_DO_RAFAEL (10 min, P445 1): passou disso sem o editado, a edição
-normal vai na hora, como a 1ª versão, com o aviso de que a do Claude chega depois, e o envio fica esperando só a 2ª
-versão, como o pedido na hora (_entregar_a_primeira_versao).
+O vídeo automático do Rafael (o do horário) é preparado ADIANTO antes da hora dele, para chegar na hora já com a edição do
+Claude (mensagem dele de 24/12/2026: "pode ser editado via Claude qndo tiver crédito"): pronto antes, espera a hora
+(entregar_em); na hora, sem o Claude ter aberto o pacote, vai a edição normal; com ele no meio da edição, ela ainda
+espera ESPERA_DO_RAFAEL (10 min, P445 1), e, passou disso, a normal vai como a 1ª versão, com o aviso de que a do Claude
+chega depois, e o envio fica esperando só a 2ª versão, como o pedido na hora (_entregar_a_primeira_versao). O pedido do
+amigo vai só com a edição do servidor, sem a 2ª versão.
 
 Só espera quem pode ser chamado na hora (a chave da chamada da P426 1): sem ela, o Claude não acorda, e o vídeo vai
 com a edição normal, como antes. A bebida alcoólica, com a capa dos avisos (P43), também vai com a edição normal.
@@ -51,8 +54,11 @@ RESERVA = "normal.mp4"
 EDITADO = "com_o_claude.mp4"
 # O envio que fica mais que isto (a tarefa parada, o caminho do Claude perdido) vai com a edição normal.
 ESPERA_MAXIMA = timedelta(hours=6)
-# O vídeo do horário espera a edição do Claude no máximo isto (P445 1, 21/12/2026: "Eu gostaria de vídeo rápido"):
-# passou, vai a edição normal, e a do Claude chega depois, como a 2ª versão. DECISOES.md, Trabalho com o Claude.
+# O vídeo do horário é preparado este tanto antes dele, para o Claude editar com calma e ele chegar na hora (24/12/2026).
+# DECISOES.md, Trabalho com o Claude.
+ADIANTO = timedelta(minutes=60)
+# Depois da hora, a edição do Claude que está no meio espera no máximo isto (P445 1, 21/12/2026: "Eu gostaria de vídeo
+# rápido"): passou, vai a edição normal, e a do Claude chega depois, como a 2ª versão. DECISOES.md, Trabalho com o Claude.
 ESPERA_DO_RAFAEL = timedelta(minutes=10)
 
 # Quem pediu: o Rafael (o privado, com o Postei ✅, e o grupo, no pedido dele lá) ou um amigo do grupo.
@@ -92,6 +98,15 @@ def _agora(agora=None):
 def pode_esperar():
     """O vídeo pode esperar o Claude? Só com a skill em todas as edições ligada e a chamada na hora pronta (P426 1)."""
     return bool(edicao_claude.LIGADA and edicao_claude.TODAS_AS_EDICOES and edicao_claude._chave_da_chamada())
+
+
+def _momento(texto):
+    """O momento guardado em texto (ISO, no horário de Brasília); None sem ele."""
+    try:
+        quando = datetime.fromisoformat(texto or "")
+    except (TypeError, ValueError):
+        return None
+    return quando if quando.tzinfo else quando.replace(tzinfo=fuso_horario)
 
 
 def ler():
@@ -321,17 +336,21 @@ async def tarefa(agora=None):
         idade = None
         try:
             vez = edicao_claude.vez(ident, agora)
-            criado = datetime.fromisoformat(envio.get("criado_em") or "")
-            if criado.tzinfo is None:
-                criado = criado.replace(tzinfo=fuso_horario)
-            idade = _agora(agora) - criado
+            criado = _momento(envio.get("criado_em"))
+            if criado is None:
+                raise ValueError("envio sem a hora")
+            # O vídeo com hora marcada conta a espera da hora dele; antes dela, nem o editado sai.
+            horario = None if envio.get(SEGUNDA_VERSAO) else _momento(envio.get("entregar_em"))
+            if horario and _agora(agora) < horario:
+                continue
+            idade = _agora(agora) - (horario or criado)
             velho = idade >= ESPERA_MAXIMA
         except (TypeError, ValueError):
             vez, velho = edicao_claude.PASSOU_DO_PRAZO, True
         if vez == edicao_claude.ESPERANDO and not velho:
             if (envio.get("tipo") == DO_RAFAEL and not envio.get(SEGUNDA_VERSAO) and idade is not None
                     and idade >= ESPERA_DO_RAFAEL):
-                # P445 1: a edição do Claude passou de 10 min; vai a normal, e a do Claude chega depois.
+                # P445 1: a edição do Claude passou de 10 min da hora; vai a normal, e a do Claude chega depois.
                 resultado = await _entregar_a_primeira_versao(ident, envio, agora)
                 feitos[resultado] = feitos.get(resultado, 0) + 1
             continue
