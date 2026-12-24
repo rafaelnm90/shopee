@@ -123,6 +123,16 @@ def test_a_chamada_nao_manda_para_link_nem_diz_que_a_loja_e_nossa(escrita, certa
     assert textos["chamada"] == pronta and textos["vantagem"] == "Não amassa"
 
 
+def test_a_chamada_cortada_pelo_tamanho_nao_fica_com_a_frase_pela_metade():
+    # Amostra de 24/12/2026: "Garanta já o seu na nossa lojinha" tem uma letra a mais que o tamanho e foi cortada antes
+    # de o lugar que não existe sair: a caixa vermelha disse "GARANTA JÁ O SEU NA NOSSA".
+    assert edicao_video._vantagem_e_chamada({"chamada": "Garanta já o seu na nossa lojinha"}, {}) == {
+        "chamada": "Garanta já o seu"}
+    assert edicao_video._vantagem_e_chamada({"chamada": "Toque no produto e leve o seu chinelo"}, {}) == {
+        "chamada": "Toque no produto e leve o seu"}
+    assert edicao_video._so_letras("Garanta já o seu na nossa vitrine", 32) == "Garanta já o seu"
+
+
 def test_seta_vermelha_pulsa_para_baixo_acima_do_cartao():
     # Escolha do Rafael (05/12/2026, P365 1): no lugar da mãozinha amarela, a seta vermelha bem chamativa, com
     # "TOQUE NO PRODUTO" numa caixa vermelha em cima, pulsando para baixo uma vez por segundo, acima do cartão do
@@ -4497,6 +4507,90 @@ def test_faixa_que_some_no_fundo_da_foto_vai_na_2a_cor_do_produto():
     assert _cor_de(capa, (3, 1279), branco) and _cor_de(capa, (360, 0), branco)
 
 
+def _foto_do_anuncio(fundo, objeto=None, lugar=(100, 100, 700, 700)):
+    """Uma foto de anúncio de 800x800 no fundo, com um objeto da cor dada no lugar (JPEG, bytes)."""
+    import io
+    from PIL import Image, ImageDraw
+    imagem = Image.new("RGB", (800, 800), fundo)
+    if objeto:
+        ImageDraw.Draw(imagem).rectangle(lugar, fill=objeto)
+    arquivo = io.BytesIO()
+    imagem.save(arquivo, "JPEG", quality=92)
+    return arquivo.getvalue()
+
+
+def test_a_capa_do_produto_sem_cor_vai_na_cor_viva_da_foto():
+    # P465 1: no produto branco, cinza ou preto, a faixa na cor dele saía cinza, e a capa se apagava na grade. Ela vai na
+    # cor viva que mais aparece na foto do anúncio (a tábua dourada do cortador branco); nos produtos coloridos, nada muda.
+    cores = edicao_video.CORES_DO_PRODUTO
+    tabua = _foto_do_anuncio((214, 162, 84), (245, 245, 245), (200, 200, 600, 500))
+    for nome in edicao_video.SEM_COR:
+        cor, segunda = edicao_video.cores_da_capa({"cor": nome, "cor_2": "cinza"}, tabua)
+        assert _perto(cor, (214, 162, 84), 24) and segunda is None, nome
+    assert edicao_video.cores_da_capa({"cor": "azul", "cor_2": "branco"}, tabua) == (cores["azul"], cores["branco"])
+    assert edicao_video.cores_da_capa({"cor": "bege"}, tabua) == (cores["bege"], None)
+    # O vermelho e o vídeo sem a cor da IA continuam no laranja de sempre.
+    assert edicao_video.cores_da_capa({"cor": "vermelho"}, tabua) == edicao_video.cores_da_capa({}, tabua) == (None, None)
+
+
+def test_a_cor_viva_sai_da_foto_num_tom_vivo_e_sem_a_pele():
+    viva = edicao_video.cor_viva
+    # A madeira apagada pelas sombras vai num tom vivo dela; o azul da caixa de som preta, no azul.
+    import colorsys
+    matiz, saturacao, brilho = colorsys.rgb_to_hsv(*(canal / 255 for canal in viva(_foto_do_anuncio((250, 250, 250),
+                                                                                                    (138, 108, 69)))))
+    assert abs(matiz - 34 / 360) < 0.02 and saturacao >= 0.6 and brilho >= 0.65
+    assert _perto(viva(_foto_do_anuncio((250, 250, 250), (0, 100, 200), (300, 300, 500, 500))), (0, 100, 200), 24)
+    # Sem cor viva (o forno preto no fundo branco), só com a pele de quem mostra ou sem abrir, nenhuma.
+    assert viva(_foto_do_anuncio((250, 250, 250), (30, 30, 30))) is None
+    assert viva(_foto_do_anuncio((250, 250, 250), (198, 134, 100))) is None
+    assert viva(b"") is None
+    # Aí vai a 2ª cor do produto, quando ela tem cor, ou o laranja da Shopee.
+    forno = _foto_do_anuncio((250, 250, 250), (30, 30, 30))
+    assert edicao_video.cores_da_capa({"cor": "preto", "cor_2": "rosa"}, forno)[0] == edicao_video.CORES_DO_PRODUTO["rosa"]
+    assert edicao_video.cores_da_capa({"cor": "preto", "cor_2": "prata"}, forno) == (None, None)
+
+
+def _perto(cor, outra, folga):
+    return cor is not None and sum(abs(a - b) for a, b in zip(cor, outra)) <= folga
+
+
+def test_o_rascunho_guarda_a_cor_viva_da_capa_e_o_editar_a_refaz(monkeypatch, tmp_path):
+    # P465 1: a capa das duas aberturas vai na cor viva, a moldura da miniatura continua na cor do produto, o post confere a
+    # faixa na cor em que ela saiu, e o Editar ✏️ a refaz igual; o rascunho de antes continua na cor do produto.
+    _versoes_de_mentira(monkeypatch)
+    monkeypatch.setattr(edicao_video, "letras_da_foto", lambda foto: edicao_video.SEM_LETRAS)
+    capas, editores = [], []
+    monkeypatch.setattr(edicao_video, "capa_com_chamada",
+                        lambda foto, frase, no_video=False, cor=None, segunda=None: capas.append(cor) or b"capa")
+
+    def editar_2(video, foto, destino, *_args, cor=None, **_opcoes):
+        editores.append(cor)
+        return "", {"textos": ["x"], "legendas": 0}
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    db.salvar_config("shopee_video", {edicao_video.CHAVE_DA_CAPA: True})
+    _textos_da_tela(monkeypatch, {"nome": "Cortador de Filme", "vantagem": "Corta reto", "capa": "Cortador de filme",
+                                  "lugar": "alto", "cor": "branco", "cor_2": "cinza"})
+    foto = _foto_do_anuncio((60, 60, 60), (214, 162, 84))
+    anotado = {}
+    edicao_video.editar_para_postar("v.mp4", foto, str(tmp_path / "r.mp4"), "Cortador", anotar=anotado)
+    guardado, viva = anotado["refazer"], tuple(anotado["refazer"]["cor_da_capa"])
+    branco = edicao_video.CORES_DO_PRODUTO["branco"]
+    assert _perto(viva, (214, 162, 84), 24) and capas == [viva, viva] and editores == [branco]
+    assert anotado["cor"] == "#%02x%02x%02x" % viva and edicao_video.cor_guardada(anotado["cor"]) == viva
+    linhas = edicao_video.registro_processos.sequencia("shopee_video", edicao_video.PROCESSO_DA_CAPA_SEM_COR,
+                                                       "2000-01-01 00:00:00")
+    assert [(r[2], r[3]) for r in linhas] == [(edicao_video.A_COR_VIVA, "branco")]
+    capas.clear()
+    assert edicao_video.refazer_para_postar("v.mp4", foto, str(tmp_path / "s.mp4"), guardado)[0] == ""
+    assert capas == [viva, viva] and editores[-1] == branco
+    capas.clear()
+    del guardado["cor_da_capa"]
+    edicao_video.refazer_para_postar("v.mp4", foto, str(tmp_path / "s.mp4"), guardado)
+    assert capas == [branco, branco]
+
+
 def test_ia_diz_a_2a_cor_do_produto():
     # P173: a IA diz também a 2ª cor que mais se destaca no produto, da mesma lista, diferente da
     # principal; o "colorido" e o nome fora da lista ficam de fora.
@@ -4510,13 +4604,13 @@ def test_ia_diz_a_2a_cor_do_produto():
 
 
 def test_video_com_a_faixa_que_some_na_foto_guarda_a_cor_em_que_ela_saiu(monkeypatch, tmp_path):
-    # P173 e P174 3: com o fio e a faixa na 2ª cor do produto (ou, sem ela, num tom mais escuro) no lugar do branco que
+    # P173 e P174 3: com o fio e a faixa na 2ª cor do produto (ou, sem ela, num tom mais escuro) no lugar do creme que
     # sumia na foto, o rascunho guarda a cor em que a faixa saiu (o robô confere a faixa no post nela)
     # e o registro conta; a capa recebe a cor do produto e a 2ª (e troca só o fio e a faixa), e a caixa
     # do nome e da vantagem e a moldura da miniatura continuam na cor do produto.
     _versoes_de_mentira(monkeypatch)
     textos = {"nome": "Creme de Cabelo", "vantagem": "Cachos definidos", "capa": "Creme para cachos", "lugar": "alto",
-              "cor": "branco"}
+              "cor": "creme"}
     monkeypatch.setattr(edicao_video, "letras_da_foto", lambda foto: edicao_video.SEM_LETRAS)
     capas, editores = [], []
     monkeypatch.setattr(edicao_video, "capa_com_chamada",
@@ -4531,11 +4625,11 @@ def test_video_com_a_faixa_que_some_na_foto_guarda_a_cor_em_que_ela_saiu(monkeyp
     monkeypatch.setattr(edicao_video, "editar_2", editar_2)
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
     db.salvar_config("shopee_video", {edicao_video.CHAVE_DA_CAPA: True})
-    branco, azul = edicao_video.CORES_DO_PRODUTO["branco"], edicao_video.CORES_DO_PRODUTO["azul"]
-    pe_azul = _foto_branca(lambda d: d.rectangle((0, 700, 399, 799), fill=azul))
-    for foto, segunda, guardada in ((_foto_de_fundo((250, 250, 250)), "azul", "azul"),
-                                    (_foto_de_fundo((250, 250, 250)), None, "#b0b0b0"), (pe_azul, "azul", "#b0b0b0"),
-                                    (_foto_jpg(), "azul", "branco")):
+    creme, azul = edicao_video.CORES_DO_PRODUTO["creme"], edicao_video.CORES_DO_PRODUTO["azul"]
+    fundo_creme = _foto_de_fundo(creme)
+    pe_azul = _foto_do_anuncio(creme, azul, (0, 700, 399, 799))
+    for foto, segunda, guardada in ((fundo_creme, "azul", "azul"), (fundo_creme, None, "#ada490"),
+                                    (pe_azul, "azul", "#ada490"), (_foto_jpg(), "azul", "creme")):
         _textos_da_tela(monkeypatch, dict(textos, cor_2=segunda) if segunda else textos)
         capas.clear()
         editores.clear()
@@ -4543,7 +4637,7 @@ def test_video_com_a_faixa_que_some_na_foto_guarda_a_cor_em_que_ela_saiu(monkeyp
         edicao_video.editar_para_postar("v.mp4", foto, str(tmp_path / "r.mp4"), "Creme de Cabelo", anotar=anotado)
         anotado.pop("refazer")
         tom = azul if segunda else None
-        assert (capas, editores, anotado) == ([(branco, tom), (branco, tom)], [branco],
+        assert (capas, editores, anotado) == ([(creme, tom), (creme, tom)], [creme],
                                               {"cor": guardada, "letras": "0"}), guardada
     linhas = edicao_video.registro_processos.sequencia("shopee_video", edicao_video.PROCESSO_DA_FAIXA_QUE_SOME,
                                                        "2000-01-01 00:00:00")

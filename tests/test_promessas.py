@@ -25,13 +25,15 @@ def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
                           ("A sola aguenta o tranco", promessas.PROMETE_DEMAIS),
                           ("Cílios de boneca que duram o dia todo", promessas.PROMETE_DEMAIS),
                           ("Pisa tranquila no chão molhado", promessas.PROMETE_DEMAIS),
-                          ("Comida sequinha sem uma gota de óleo", promessas.PROMETE_DEMAIS)):
+                          ("Comida sequinha sem uma gota de óleo", promessas.PROMETE_DEMAIS),
+                          ("O branco não mancha", promessas.PROMETE_DEMAIS), ("Não aperta o pé", promessas.PROMETE_DEMAIS),
+                          ("Achei o chinelo que não marca os pés", promessas.PROMETE_DEMAIS)):
         assert promessas.promessa(texto) == porque, texto
     for texto in ("Já sei com que roupa eu vou na festa", "Garanta o seu aqui embaixo", "Arruma tudo sem dor de cabeça",
                   "Seca até o chão molhado", "Durante a chuva, a roupa seca", "Conforto o dia todo", "", None,
                   "O chinelo velho escorrega no piso molhado", "Monta sem quebrar a cabeça", "Troca o piso sem quebradeira",
                   "Segura firme o celular", "Vem com a trava de segurança para o armário", "Prepare com menos óleo", "Aguenta 20 kg na parede",
-                  "A alça segura a bolsa no ombro"):
+                  "A alça segura a bolsa no ombro", "Tira a mancha do sofá", "Aperta o botão e pronto", "Não amassa na mala"):
         assert promessas.promessa(texto) == "", texto
 
 
@@ -39,6 +41,7 @@ def test_o_que_o_produto_faz_pelo_nome_dele_nao_e_promessa():
     assert promessas.promessa("Ele massageia o pescoço", "Massageador de Pescoço Elétrico") == ""
     assert promessas.promessa("Alinha a postura", "Corretor Postural") == ""
     assert promessas.promessa("O travesseiro ortopédico", "Travesseiro Ortopédico") == ""
+    assert promessas.promessa("Não marca na roupa", "Calcinha Sem Marcar") == ""
     # A promessa por cima do que ele faz continua sendo uma.
     assert promessas.promessa("Massageia e alivia a dor", "Massageador de Pescoço") == promessas.PROMETE_SAUDE
     assert promessas.promessa("Massageia os pés", "Chinelo Slide") == promessas.PROMETE_SAUDE

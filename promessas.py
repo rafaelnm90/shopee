@@ -26,7 +26,8 @@ _PROMESSAS = (
         r"|\bduram? (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
         r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
         r"|\baguentam? (?:o tranco|tudo|qualquer|pancadas?|anos)\b"
-        r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|deforma|machuca)r?\b"
+        r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|deforma|machuca"
+        r"|mancha|encolhe|aperta|marca)r?\b"
         r"|\bsem (?:\w+ ){0,4}(?:quebrar|rasgar|estragar|enferrujar|desbotar|deformar|machucar)\b(?! a cabe[çc]a)"
         r"|\b(?:sem|n[ãa]o|nem|evit\w+|nada de|chega de|adeus) (?:\w+ ){0,6}escorreg\w*"
         r"|\b(?:sem|evit\w+|nada de|chega de|adeus) (?:\w+ ){0,4}(?:quedas?|tombos?|acidentes?|cair)\b"
@@ -36,12 +37,13 @@ _PROMESSAS = (
         r"|\b(?:sem|nem) (?:uma|nenhuma) gota\b|\bzero (?:[óo]leo|gordura)\b"
         r"|\b(?:mesmo|nem|at[ée] (?:em|n[oa]s?|com)) (?:\w+ ){0,6}(?:molhad|[úu]mid)\w*", re.I)),
 )
-# O que o produto faz, quando o nome dele diz: o "massageador de pescoço" pode dizer que massageia; que alivia a dor, não.
-_O_QUE_ELE_FAZ = re.compile(r"\b(massag|relax|postur|ortop[ée]d)", re.I)
+# O que o produto faz, quando o nome dele diz: o "massageador de pescoço" pode dizer que massageia, e a "calcinha sem
+# marcar", que não marca; que alivia a dor, não.
+_O_QUE_ELE_FAZ = re.compile(r"\b(massag|relax|postur|ortop[ée]d)|\b(?:n[ãa]o|sem) (manch|marca|apert|encolh)", re.I)
 
 
 def _faz(texto):
-    return {achado.group(1).lower().replace("é", "e") for achado in _O_QUE_ELE_FAZ.finditer(texto or "")}
+    return {(achado.group(1) or achado.group(2)).lower().replace("é", "e") for achado in _O_QUE_ELE_FAZ.finditer(texto or "")}
 
 
 def promessa(texto, nome=""):
