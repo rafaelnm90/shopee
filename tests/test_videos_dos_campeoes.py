@@ -307,6 +307,20 @@ def test_um_de_cada_campeao_vai_na_frente_da_fila_do_assistente(base, monkeypatc
     assert campeoes.na_frente(AGORA) == []
 
 
+def test_com_os_pontos_da_suspensao_o_campeao_espera_eles_zerarem(monkeypatch):
+    # 24/12/2026: com 8 pontos, o vídeo novo aparece para menos da metade das pessoas de antes, e eles zeram em 01/01.
+    monkeypatch.setattr(campeoes, "LOJAS_NA_FRENTE", 1)
+    _guardado("campeao_1", "11", 20.0)
+    _guardado("exclusiva_1", "71", 32.66, loja="Loja do Tênis")
+    fim_do_ano = datetime(2026, 12, 24, 19, 0, tzinfo=campeoes.fuso_horario)
+    assert [v["id"] for v in campeoes.na_frente(fim_do_ano)] == ["campeao_1", "exclusiva_1"]
+    db.salvar_config(campeoes.apelacoes.CHAVE_DA_SAUDE, {"saude_pontos": 8, "saude_lida_em": "2026-12-24 08:00:00"})
+    assert [v["id"] for v in campeoes.na_frente(fim_do_ano)] == ["exclusiva_1"]
+    # Longe do dia em que zeram, ele não espera; no dia 1º, volta sozinho, sem outra leitura da Saúde.
+    assert [v["id"] for v in campeoes.na_frente(fim_do_ano - timedelta(days=10))] == ["campeao_1", "exclusiva_1"]
+    assert "campeao_1" in [v["id"] for v in campeoes.na_frente(datetime(2027, 1, 1, 0, 5, tzinfo=campeoes.fuso_horario))]
+
+
 def test_o_amigo_nao_recebe_o_video_do_campeao(tmp_path):
     novo = tmp_path / "temp_clone_1.mp4"
     novo.write_bytes(b"x")
@@ -490,10 +504,15 @@ def test_a_busca_roda_uma_vez_por_dia_e_a_que_cai_espera_o_dia_seguinte(monkeypa
     assert not rodar(campeoes.olhada(None, AGORA + timedelta(days=2)))
 
 
-def test_o_painel_e_o_pacote_do_claude_mostram_os_campeoes():
+def test_o_painel_e_o_pacote_do_claude_mostram_os_campeoes(monkeypatch):
     assert campeoes.para_o_claude() == ""
     rodar(campeoes.procurar(_Conta(_Post(1)), datetime.now(campeoes.fuso_horario)))
     assert "🏆 <b>Campeões:</b> 1 vídeo(s) novo(s)" in campeoes.linha_do_painel()
+    assert "Eles vão na frente da fila." in campeoes.linha_do_painel()
+    with monkeypatch.context() as com_pontos:
+        com_pontos.setattr(campeoes.apelacoes, "falta_pouco_para_zerar", lambda agora=None: True)
+        com_pontos.setattr(campeoes.apelacoes, "quando_zeram", lambda agora=None: "01/01")
+        assert "Eles esperam o dia 01/01" in campeoes.linha_do_painel()
     texto = campeoes.para_o_claude()
     assert "- Capacete Preto | 2 vendidas | buscas: chinelo, sandália | por usar: 1 (um na frente da fila)" in texto
     assert "- Chinelo Adulto Confortável | 5 vendidas | buscas: chinelo, sandália | por usar: 0\n" in texto
