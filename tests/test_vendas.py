@@ -625,6 +625,20 @@ def test_as_visualizacoes_do_perfil_saem_por_semana_e_por_estilo_no_relatorio():
     assert vendas._parte_das_visualizacoes() == f"{vendas.TITULO_DAS_VISUALIZACOES}\n\nNenhuma leitura ainda.\n"
 
 
+def test_a_grade_do_perfil_sai_na_ordem_no_relatorio():
+    # 23/12/2026: os vídeos que o Rafael postou à mão, também os de antes do robô, ao lado dos do robô.
+    assert vendas.texto_da_grade([]) == ""
+    video = {"em": "2026-12-24 08:10:00", "fixado": False, "postado_em": ""}
+    texto = vendas.texto_da_grade([
+        dict(video, posicao=0, vistas=3400, fixado=True, de_quem="à mão"),
+        dict(video, posicao=1, vistas=35, de_quem="robô", postado_em="2026-11-25 10:00:00"),
+        dict(video, posicao=2, vistas=45, de_quem="robô", postado_em="2026-11-24 10:00:00"),
+        dict(video, posicao=3, vistas=None, de_quem="à mão")])
+    assert "| fixado, à mão | 1 | 3400 | 3400 |" in texto and "| robô | 2 | 40 | 45 |" in texto
+    assert "\n1;3400;à mão;1;;2026-12-24\n2;35;robô;0;2026-11-25 10:00;2026-12-24\n" in texto
+    assert "\n4;;à mão;0;;2026-12-24\n" in texto
+
+
 def test_a_hora_em_que_o_rafael_mais_posta_os_videos_que_recebe():
     # 22/12/2026: com o celular só no curso (P448 3), quem posta é o Rafael, e só uma parte dos mandados vira post. A
     # tabela mostra em que horas eles viram, para o assistente mandar nelas.

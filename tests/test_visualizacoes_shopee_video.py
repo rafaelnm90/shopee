@@ -199,6 +199,24 @@ def test_so_e_novo_o_video_com_um_conhecido_embaixo_dele():
     assert vsv.videos_da_grade() == [] and vsv.ultima_leitura_da_grade()["videos"] == 1
 
 
+def test_a_grade_na_ordem_diz_de_quem_e_cada_video():
+    # 23/12/2026: os posts do robô ficam em umas 35 visualizações, e quem vendeu foram vídeos que o Rafael postou à mão.
+    # A grade na ordem põe os dois lado a lado, também os de antes do robô, que não têm a hora do post.
+    fixado, novo, do_robo, mesma_capa, antigo = _marcas(5)
+    quadros = [(fixado, 3400, True), (novo, 12, False), (do_robo, 35, False), (mesma_capa, 40, False), (mesma_capa, 41, False),
+               (antigo, 5200, False)]
+    vsv.guardar_a_grade(quadros[2:], [], "2026-12-23 08:00:00")
+    vsv.guardar_a_grade(quadros[:2] + quadros[2:4], [("viral:a", novo)], "2026-12-24 08:00:00")
+    posts = [("2026-11-20 10:00:00", mesma_capa), ("2026-11-25 10:00:00", do_robo), ("2026-11-22 10:00:00", mesma_capa),
+             ("", novo), ("2026-11-27 10:00:00", None)]
+    grade = vsv.grade_na_ordem(posts)
+    assert [(v["vistas"], v["de_quem"], v["postado_em"][:10], v["fixado"]) for v in grade] == [
+        (3400, vsv.DE_OUTRO, "", True), (12, vsv.DO_ASSISTENTE, "2026-12-23", False), (35, vsv.DO_ROBO, "2026-11-25", False),
+        # O que a leitura de 24/12 não alcançou fica no lugar em que estava, com o número da véspera.
+        (41, vsv.DO_ROBO, "2026-11-22", False), (40, vsv.DO_ROBO, "2026-11-20", False), (5200, vsv.DE_OUTRO, "", False)]
+    assert grade[-1]["em"] == "2026-12-23 08:00:00" and vsv.grade_na_ordem([])[2]["de_quem"] == vsv.DE_OUTRO
+
+
 def test_a_tela_rolada_nao_conta_o_mesmo_video_duas_vezes():
     a, b, c = _marcas(3)
     quase = f"{int(a, 16) ^ 0b101:016x}"                               # a mesma capa, com 2 bits de ruído

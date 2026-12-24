@@ -146,6 +146,11 @@ HORAS_ENTRE_AS_LEITURAS = 36
 def _criar_a_tabela_da_grade(con):
     con.execute("CREATE TABLE IF NOT EXISTS shopee_video_grade (id INTEGER PRIMARY KEY AUTOINCREMENT, marca TEXT, "
                 "no_ar_em TEXT, primeira TEXT, ultima TEXT, vistas TEXT, enviado TEXT)")
+    # O lugar na grade e o selo de fixado, na última leitura em que o vídeo apareceu (grade_na_ordem).
+    existentes = {linha[1] for linha in con.execute("PRAGMA table_info(shopee_video_grade)")}
+    for coluna in ("posicao", "fixado"):
+        if coluna not in existentes:
+            con.execute(f"ALTER TABLE shopee_video_grade ADD COLUMN {coluna} INTEGER")
 
 
 def meio_do_intervalo(antes, depois):
@@ -215,8 +220,9 @@ def guardar_a_grade(quadros, enviados, momento):
                     mandados = [par for par in mandados if par[0] != enviado]
                 ident = con.execute("INSERT INTO shopee_video_grade (marca, no_ar_em, primeira) VALUES (?, ?, ?)",
                                     (marca, no_ar, momento)).lastrowid
-            con.execute("UPDATE shopee_video_grade SET ultima = ?, vistas = ?, enviado = ? WHERE id = ?",
-                        (momento, json.dumps((leituras + [[momento, vistas]])[-LEITURAS_DA_GRADE:]), enviado, ident))
+            con.execute("UPDATE shopee_video_grade SET ultima = ?, vistas = ?, enviado = ?, posicao = ?, fixado = ? "
+                        "WHERE id = ?", (momento, json.dumps((leituras + [[momento, vistas]])[-LEITURAS_DA_GRADE:]),
+                                         enviado, i, int(bool(fixado)), ident))
             if enviado:
                 dele[enviado] = (vistas, no_ar)
     return {"videos": len(quadros), "novos": novos if anterior else None, "dele": dele}
@@ -246,6 +252,31 @@ def ultima_leitura_da_grade():
             "SELECT COUNT(*), SUM(primeira = ultima AND COALESCE(no_ar_em, '') != ''), SUM(COALESCE(enviado, '') != '') "
             "FROM shopee_video_grade WHERE ultima = ?", (em,)).fetchone()
     return {"em": em, "videos": videos, "novos": novos or 0, "dele": dele or 0}
+
+
+DO_ROBO, DO_ASSISTENTE, DE_OUTRO = "robô", "mandado a ele", "à mão"
+
+
+def grade_na_ordem(posts):
+    """
+    Todos os vídeos já lidos no Perfil, na ordem da grade (os fixados e, depois, do mais novo para o mais velho), para ver
+    de uma vez os que o Rafael postou à mão ao lado dos do robô, também os de antes dele: [{"posicao", "vistas" (as da
+    última leitura do vídeo), "em" (quando), "fixado", "de_quem", "postado_em" ("" sem saber)}]. posts: [(postado_em,
+    marca)] dos posts do robô.
+    """
+    with db.conexao() as con:
+        _criar_a_tabela_da_grade(con)
+        linhas = con.execute("SELECT marca, posicao, fixado, vistas, enviado, no_ar_em, ultima FROM shopee_video_grade "
+                             "WHERE posicao IS NOT NULL ORDER BY posicao, ultima DESC").fetchall()
+    # Os posts vão do mais novo para o mais velho, como a grade: com a mesma capa, casam nessa ordem.
+    livres, grade = sorted(((quando, marca) for quando, marca in posts if quando and marca), reverse=True), []
+    for marca, posicao, fixado, vistas, enviado, no_ar, ultima in linhas:
+        do_robo = _mais_parecido(marca, livres)
+        livres = [par for par in livres if par[0] != do_robo]
+        grade.append({"posicao": posicao, "vistas": (json.loads(vistas or "[]") or [[None, None]])[-1][1], "em": ultima,
+                      "fixado": bool(fixado), "postado_em": do_robo or no_ar or "",
+                      "de_quem": DO_ROBO if do_robo else DO_ASSISTENTE if enviado else DE_OUTRO})
+    return grade
 
 
 def medianas_por_semana(videos):

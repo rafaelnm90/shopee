@@ -12,6 +12,7 @@ tendência dos vídeos da fonte e a dos vídeos com o produto em uso e parado, d
 cifrado com a chave do registro_privado: "python3 vendas.py cifrado" no servidor, que o workflow
 vendas.yml grava no ramo vendas-cifradas.
 """
+import statistics
 import sys
 from datetime import datetime, timedelta
 
@@ -948,16 +949,39 @@ def texto_das_visualizacoes(ultima, semanas, estilos):
     return "\n".join(texto) + "\n"
 
 
+def texto_da_grade(grade):
+    """
+    A grade do Perfil na ordem (visualizacoes_shopee_video.grade_na_ordem): a mediana dos vídeos de cada um (os do robô, os
+    que o modo assistente mandou e os postados à mão, os de antes do robô entre eles) e, um por linha, cada vídeo.
+    """
+    if not grade:
+        return ""
+    grupos = {}
+    for video in grade:
+        if video["vistas"] is not None:
+            grupos.setdefault(("fixado, " if video["fixado"] else "") + video["de_quem"], []).append(video["vistas"])
+    texto = ["", "A grade na ordem, os mais novos primeiro, com o número da última leitura de cada vídeo:", ""]
+    texto += _tabela(("de quem", "vídeos", "mediana", "o mais visto"),
+                     [(quem, len(vistas), f"{statistics.median(vistas):.0f}", max(vistas))
+                      for quem, vistas in sorted(grupos.items())])
+    texto += ["", "lugar;vistas;de_quem;fixado;no_ar_em;lido_em"]
+    texto += [f"{v['posicao'] + 1};{'' if v['vistas'] is None else v['vistas']};{v['de_quem']};{int(v['fixado'])};"
+              f"{v['postado_em'][:16]};{v['em'][:10]}" for v in grade]
+    return "\n".join(texto) + "\n"
+
+
 def _parte_das_visualizacoes():
-    """O texto_das_visualizacoes pelo banco; o que der errado vira uma linha com o tipo do erro."""
+    """O texto_das_visualizacoes e o texto_da_grade pelo banco; o que der errado vira uma linha com o tipo do erro."""
     import contextlib
     try:
         with contextlib.redirect_stdout(sys.stderr):
             import assistente_shopee_video
+            import robo_shopee_video
             import visualizacoes_shopee_video as visualizacoes
             return texto_das_visualizacoes(
                 visualizacoes.ultima_leitura_da_grade(), visualizacoes.medianas_por_semana(visualizacoes.videos_da_grade()),
-                visualizacoes.medianas_por_estilo(assistente_shopee_video.vistos_por_estilo()))
+                visualizacoes.medianas_por_estilo(assistente_shopee_video.vistos_por_estilo())) + texto_da_grade(
+                    visualizacoes.grade_na_ordem(robo_shopee_video.marcas_dos_posts()))
     except Exception as e:
         return f"{TITULO_DAS_VISUALIZACOES}\n\nNão entrou: {type(e).__name__}.\n"
 

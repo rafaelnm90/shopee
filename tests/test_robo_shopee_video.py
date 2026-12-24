@@ -10207,6 +10207,7 @@ def test_visualizacoes_achadas_pela_marca_na_grade_rolando_ate_o_fim(monkeypatch
     # capa, e o número de cada um fica no rascunho; o que não é do robô fica de fora.
     monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: None)
     agora = momento("2026-10-30 09:00")
+    robo.gravar_estado(grade_inteira_em="2026-10-20 09:00:00")   # a leitura até o fim da grade não é hoje
     r1 = _rascunho("postado", postado_em="2026-10-23 10:00:00", marca=_marca(16))
     r2 = _rascunho("postado", postado_em="2026-10-27 10:00:00", marca=_marca(13))
     # Dois posts com a mesma foto de capa: casam na ordem da grade (o mais novo vem antes).
@@ -10311,6 +10312,32 @@ def test_no_curso_a_grade_guarda_os_videos_que_o_rafael_postou_a_mao(monkeypatch
                      "vistas": [["2026-12-24 08:10:00", 12], ["2026-12-25 08:10:00", 90]]}
     # O vídeo do pé da tela (9) é um antigo que subiu, e não um novo.
     assert [v["enviado"] for v in vsv.videos_da_grade()] == ["viral:b"]
+
+
+def test_uma_vez_por_mes_fora_do_curso_a_leitura_vai_ate_o_fim_da_grade(monkeypatch):
+    # 23/12/2026: os vídeos que mais venderam são os que o Rafael postou à mão antes do robô, no fim da grade, aonde a
+    # leitura de cada dia não chega. Uma vez por mês, com o celular livre, ela vai até lá.
+    monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: None)
+    tela = lambda *sementes: _tela_da_grade([(361 * i, 1210, semente, [vistas]) for i, (semente, vistas) in enumerate(sementes)])
+    telas = [tela((11, "57")), tela((12, "3,4 mil")), tela((13, "980"))]
+    post = _rascunho("postado", postado_em="2026-12-29 10:00:00", marca=_marca(11))
+    # Durante o curso, só as telas de sempre, sem contar como a leitura inteira.
+    monkeypatch.setattr(robo, "ROLADAS_NO_CURSO", 1)
+    app = AppDaGrade(list(telas))
+    robo.anotar_visualizacoes(app, momento("2026-12-28 08:00"), no_curso=True)
+    assert app.roladas == 1 and robo.grade_inteira_pendente(momento("2026-12-28 08:00"))
+    # De volta, a 1ª leitura segue depois de achar o post do robô, até a grade acabar.
+    app = AppDaGrade(list(telas))
+    assert robo.anotar_visualizacoes(app, momento("2026-12-30 08:00")) == (1, 1)
+    assert app.roladas >= 2 and robo.pegar(post)["vistas"][-1] == ["2026-12-30 08:00:00", 57]
+    grade = robo.visualizacoes.grade_na_ordem(robo.marcas_dos_posts())
+    assert [(v["vistas"], v["de_quem"]) for v in grade] == [
+        (57, robo.visualizacoes.DO_ROBO), (3400, robo.visualizacoes.DE_OUTRO), (980, robo.visualizacoes.DE_OUTRO)]
+    # No dia seguinte, a de sempre: para no post achado; e a inteira volta no mês seguinte.
+    app = AppDaGrade(list(telas))
+    robo.anotar_visualizacoes(app, momento("2026-12-31 08:00"))
+    assert app.roladas == 0 and not robo.grade_inteira_pendente(momento("2027-01-26 08:00"))
+    assert robo.grade_inteira_pendente(momento("2027-01-28 08:00"))
 
 
 def test_sem_video_com_marca_nao_abre_o_perfil(monkeypatch):
