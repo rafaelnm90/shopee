@@ -82,8 +82,120 @@ def test_a_legenda_da_amostra_cabe_no_telegram():
 def test_o_pedido_a_ia_traz_as_regras_da_fala():
     pedido = narracao.PROMPT_DO_ROTEIRO
     for regra in ("Sem preço", "Sem marca", "Toque no produto aqui embaixo.", "{palavras} palavras",
-                  "{diretrizes}", "gancho", "problema", "solução", "chamada"):
+                  "{diretrizes}", "gancho", "problema", "solução", "chamada", "uma amiga", "Nada de saúde", "símbolo",
+                  "Sem palavra de comercial", "Não diga que comprou"):
         assert regra in pedido
+
+
+def test_a_voz_nao_promete_nao_fala_da_marca_e_nao_diz_que_comprou():
+    # As três primeiras saíram na narração de uma amostra do servidor, em 24/12/2026.
+    for frase, porque in (("Um chinelo com textura que massageia e garante bem-estar.", narracao.PROMETE_SAUDE),
+                          ("Tem o símbolo da marca na lateral.", narracao.FALA_DA_MARCA),
+                          ("E vai durar no uso diário.", narracao.PROMETE_DEMAIS),
+                          ("Chega de dor nas costas!", narracao.PROMETE_SAUDE),
+                          ("Relaxa os pés depois do trabalho.", narracao.PROMETE_SAUDE),
+                          ("Não rasga nem com o uso.", narracao.PROMETE_DEMAIS),
+                          ("Garanta já o seu.", narracao.PROMETE_DEMAIS),
+                          ("Tudo isso por vinte reais.", narracao.FALA_DE_PRECO),
+                          ("Eu comprei e uso todo dia.", narracao.DIZ_QUE_COMPROU),
+                          ("Ele proporciona conforto.", narracao.TOM_DE_COMERCIAL)):
+        assert narracao.por_que_a_voz_nao_diz(frase, "Chinelo slide") == porque, frase
+    for frase in ("Sabe aquela gaveta que você abre e já desiste?", "Logo de manhã, o café sai quentinho.",
+                  "Dá pra arrumar tudo sem dor de cabeça.", "Durante a chuva, a roupa seca dentro de casa.",
+                  "Não marca a roupa por baixo.", "Pra relaxar no sofá no fim do dia.", "A casca é dura, e o miolo, macio.",
+                  "A circulação de ar é boa.", "Toque no produto aqui embaixo."):
+        assert narracao.por_que_a_voz_nao_diz(frase, "Chinelo slide") == "", frase
+    # O que o produto faz, pelo nome dele, a voz pode dizer; a promessa por cima disso, não.
+    assert narracao.por_que_a_voz_nao_diz("Ele massageia o pescoço.", "Massageador de pescoço") == ""
+    assert narracao.por_que_a_voz_nao_diz("Ele massageia e alivia a dor.", "Massageador") == narracao.PROMETE_SAUDE
+    assert narracao.por_que_a_voz_nao_diz("Ele dura muito.", "Capa durável") == narracao.PROMETE_DEMAIS
+
+
+def test_a_frase_proibida_sai_e_a_fala_termina_na_chamada():
+    fala = "Seu pé vive apertado? Ele massageia e garante bem-estar. A sola é macia. Garanta já o seu."
+    assert narracao.sem_as_proibidas(fala, "Chinelo") == "Seu pé vive apertado? A sola é macia. Toque no produto aqui embaixo."
+    certa = "Seu pé vive apertado? A sola é macia. Toque no produto aqui embaixo."
+    assert narracao.sem_as_proibidas(certa, "Chinelo") == certa
+    # A com tom de comercial só soa mal: ela não sai. E, sem nada a dizer além da chamada, não há fala.
+    assert "praticidade" in narracao.sem_as_proibidas("Ele traz praticidade. Alivia o cansaço. Toque no produto.", "Chinelo")
+    assert narracao.sem_as_proibidas("Garante bem-estar. Garanta já o seu.", "Chinelo") == ""
+    assert narracao.sem_as_proibidas("", "Chinelo") == ""
+
+
+def _com_respostas(monkeypatch, respostas):
+    """A IA responde o que está em respostas, um por pedido; devolve os pedidos."""
+    import api_gemini
+    import assistente_shopee_video
+    pedidos = []
+
+    async def analisar(video, pedido, imagens=None):
+        pedidos.append(pedido)
+        return respostas[len(pedidos) - 1]
+
+    monkeypatch.setattr(api_gemini, "analisar_video_gemini", analisar)
+    monkeypatch.setattr(assistente_shopee_video, "ler_diretrizes", lambda: "as diretrizes")
+    return pedidos
+
+
+def _da_fala(monkeypatch):
+    anotados = []
+    monkeypatch.setattr(registro_processos, "registrar", lambda robo, processo, resultado, detalhe="", ok=True, **_:
+                        anotados.append((processo, resultado, detalhe, ok)))
+    return anotados
+
+
+CONVERSA = ("Sabe quando você chega em casa e quer tirar o sapato na hora? O pé fica preso o dia todo. Esse aqui calça num "
+            "segundo, sem abaixar. Toque no produto aqui embaixo.")
+COMERCIAL = ("Seus pés vivem cansados? Ele massageia e garante bem-estar. Tem o símbolo da marca na lateral. Esse aqui calça num "
+             "segundo, sem abaixar. Toque no produto aqui embaixo.")
+
+
+def test_a_fala_com_promessa_e_pedida_de_novo_com_as_frases_erradas(monkeypatch):
+    pedidos, anotados = _com_respostas(monkeypatch, [COMERCIAL, CONVERSA]), _da_fala(monkeypatch)
+    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30) == CONVERSA
+    assert len(pedidos) == 2 and "não servem" not in pedidos[0]
+    assert '- "Ele massageia e garante bem-estar." (promete saúde ou bem-estar)' in pedidos[1]
+    assert '- "Tem o símbolo da marca na lateral." (fala da marca ou do símbolo dela)' in pedidos[1]
+    assert "ficou curta" not in pedidos[1] and "calça num" not in pedidos[1].split("não servem")[1]
+    # O registro só traz os porquês fixos, nunca a fala.
+    assert anotados == [(narracao.PROCESSO_DA_FALA, narracao.FALA_REFEITA,
+                         "fala da marca ou do símbolo dela, promete saúde ou bem-estar", True)]
+
+
+def test_a_promessa_que_volta_sai_da_fala_e_a_fala_certa_nao_e_pedida_de_novo(monkeypatch):
+    anotados = _da_fala(monkeypatch)
+    pedidos = _com_respostas(monkeypatch, [COMERCIAL, None])
+    fala = narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30)
+    assert fala == ("Seus pés vivem cansados? Esse aqui calça num segundo, sem abaixar. Toque no produto aqui embaixo.")
+    assert len(pedidos) == 2 and anotados[-1][1] == narracao.FALA_CORTADA and anotados[-1][3] is None
+    pedidos = _com_respostas(monkeypatch, [CONVERSA])
+    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30) == CONVERSA
+    assert len(pedidos) == 1 and anotados[-1] == (narracao.PROCESSO_DA_FALA, narracao.FALA_CERTA, "", True)
+
+
+def test_a_fala_mais_curta_do_video_tambem_passa_sem_a_promessa(monkeypatch, tmp_path):
+    # A 1ª não coube no vídeo; a 2ª, mais curta, ainda trouxe uma promessa, que sai antes de a voz ler.
+    anotados, lidas = _da_fala(monkeypatch), []
+
+    def falar(kokoro, texto, voz, destino, velocidade=1.0):
+        lidas.append(texto)
+        return 60.0 if len(lidas) == 1 else 6.0
+
+    monkeypatch.setattr(narracao, "falar", falar)
+    _com_respostas(monkeypatch, [CONVERSA, COMERCIAL])
+    fala, gravadas, porque = narracao._falas_que_cabem(None, [("mulher", "pf_dora")], "v.mp4", "Chinelo", 12.0, str(tmp_path))
+    assert porque == "" and len(gravadas) == 1 and lidas == [CONVERSA, fala]
+    assert "bem-estar" not in fala and fala.endswith("Toque no produto aqui embaixo.") and anotados[0][1] == narracao.FALA_CERTA
+
+
+def test_entre_duas_falas_que_enchem_o_video_vai_a_de_menos_tom_de_comercial(monkeypatch):
+    _da_fala(monkeypatch)
+    pior = CONVERSA.replace("Esse aqui calça", "Com qualidade e praticidade, esse aqui calça")
+    pedidos = _com_respostas(monkeypatch, [pior, CONVERSA])
+    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30) == CONVERSA and len(pedidos) == 2
+    # A 2ª que vem curta demais não toma o lugar da 1ª só por não ter palavra de comercial.
+    _com_respostas(monkeypatch, [pior, "O pé fica preso o dia todo. Toque no produto aqui embaixo."])
+    assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 12.0, 30) == pior
 
 
 def test_o_wav_tem_a_duracao_do_som(tmp_path):

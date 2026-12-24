@@ -108,29 +108,37 @@ SEM_A_FALA_DA_IA = "a IA não escreveu a fala"
 FALA_QUE_NAO_CABE = "a fala não coube no vídeo"
 MISTURA_QUE_FALHOU = "a mistura da voz com o som falhou"
 
-PROMPT_DO_ROTEIRO = """Você é o locutor de vídeos curtos de achadinhos da Shopee, em português do Brasil.
-Veja o vídeo (ninguém fala nele) e escreva a fala de um locutor que vai narrar por cima dele.
+PROMPT_DO_ROTEIRO = """Escreva o que uma voz fala por cima de um vídeo curto de achadinho da Shopee, em português do Brasil.
+Ninguém fala no vídeo: veja-o inteiro antes de escrever.
 
 O produto: {nome}
 O vídeo tem {segundos} segundos, e a fala vai do começo ao fim dele: {frases} frases, de umas {por_frase} palavras cada (ao
 todo, de {minimo} a {palavras} palavras, contadas).
 
+Quem fala mostra um achado para uma amiga, numa conversa: palavras simples, "você", "pra", frases curtas, do jeito que a
+gente fala em casa. Não é locutor de comercial.
+
 A fala segue esta ordem, como um texto corrido, sem títulos nem números:
-1. gancho: uma frase curta que prende quem está rolando o feed (uma pergunta ou uma situação do dia a dia);
-2. problema: o incômodo do dia a dia que o produto resolve;
-3. solução: as outras frases, cada uma com uma coisa diferente que o vídeo mostra do produto, na ordem em que aparece;
+1. gancho: uma frase curta com uma cena que a amiga vive e em que este produto ajuda (uma pergunta ou uma situação do dia a
+dia);
+2. problema: o que incomoda nessa cena, sem exagerar;
+3. solução: as outras frases, cada uma com uma coisa diferente que o vídeo mostra, na ordem em que aparece. A amiga já está
+vendo a imagem: diga o que aquilo muda para ela, e não como o produto é. De um organizador de gaveta, em vez de "ele tem
+seis divisórias", diga "cada coisa fica no seu canto, e você acha de primeira";
 4. chamada: termine com "Toque no produto aqui embaixo."
 
 Regras:
-- Só o que o vídeo e o nome do produto mostram: nada de medida, material, duração, resultado ou garantia que não
-apareça.
+- Só o que o vídeo e o nome do produto mostram: nada de medida, material, resultado ou garantia que não apareça.
+- Nada de saúde nem de bem-estar (aliviar, massagear, relaxar o corpo, melhorar a postura ou o sono), nem que o produto
+dura, não estraga ou não machuca: o vídeo não prova.
 - Sem preço, desconto, frete, cupom ou promoção.
-- Sem marca, nome de loja, personagem, time ou pessoa famosa: use o nome genérico do produto.
-- Sem exagero nem promessa (nada de "o melhor do mundo", "garantido" ou "milagroso").
-- Fala natural, de pessoa para pessoa, com frases curtas, e os números por extenso.
-- A palavra que todo mundo conhece no lugar do nome técnico, e o que mais importa a quem compra no lugar de como o
-produto é.
-- Sem emoji, hashtag, aspas, travessão ou lista: só o texto que o locutor vai ler.
+- Sem marca, nome de loja, personagem, time ou pessoa famosa, e sem falar do símbolo ou do logotipo que aparece nele: use o
+nome genérico do produto.
+- Sem palavra de comercial: garante, proporciona, ideal, perfeito, incrível, qualidade, praticidade, versátil, acabamento,
+sofisticado, indispensável.
+- Não diga que comprou, usou ou testou o produto.
+- Os números por extenso, e a palavra que todo mundo conhece no lugar do nome técnico.
+- Sem emoji, hashtag, aspas, travessão ou lista: só o texto que a voz vai ler.
 - Siga as diretrizes da Shopee Vídeo abaixo.
 
 Diretrizes da Shopee Vídeo:
@@ -145,6 +153,55 @@ Você já escreveu esta fala, e ela ficou curta: são {escritas} palavras, e o v
 "{curta}"
 Escreva a fala inteira de novo, com {frases} frases: ponha mais frases no meio, cada uma com uma coisa diferente que o vídeo
 mostra ou com um momento do dia a dia em que o produto ajuda, sem repetir e sem inventar nada."""
+
+# O fim do pedido quando a fala de antes trouxe frases que a voz não diz (frases_que_nao_servem).
+PEDIDO_SEM_AS_FRASES = """
+
+Na fala que você escreveu antes, estas frases não servem:
+{erradas}
+Escreva a fala inteira de novo, com {frases} frases e de {minimo} a {palavras} palavras. No lugar delas, conte outra coisa que
+o vídeo mostra, do jeito que a gente fala com uma amiga."""
+
+# --- O que a voz não diz ---
+# O pedido já proíbe, e mesmo assim a narração de uma amostra de 24/12/2026 disse que o chinelo "massageia e garante bem-estar",
+# que ele "vai durar" e que tem "o símbolo da marca na lateral". O servidor confere cada frase: com uma que não serve, a fala
+# é pedida de novo, uma vez, com as erradas e o porquê; na que ainda vier, as PROIBIDAS saem, e a com tom de comercial, que
+# só soa mal, fica. O "massageador de pescoço" pode dizer que massageia, porque é o que ele faz (DO_NOME_PODE); que alivia
+# a dor, não.
+# Decisão do Claude pela P449 1 (24/12/2026): DECISOES.md, Shopee Vídeo.
+PROMETE_SAUDE = "promete saúde ou bem-estar"
+PROMETE_DEMAIS = "promete o que o vídeo não mostra"
+FALA_DA_MARCA = "fala da marca ou do símbolo dela"
+FALA_DE_PRECO = "fala de preço, desconto ou pressa"
+DIZ_QUE_COMPROU = "diz que comprou ou usou"
+TOM_DE_COMERCIAL = "tem palavra de comercial"
+PROIBIDAS = (PROMETE_SAUDE, PROMETE_DEMAIS, FALA_DA_MARCA, FALA_DE_PRECO, DIZ_QUE_COMPROU)
+_CORPO = r"(?:o|os|a|as|seu|sua|seus|suas) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna|mente)"
+_NAO_DIZ = (
+    (PROMETE_SAUDE, re.compile(
+        r"\balivi\w*|\bcura(?:r|m)?\b|\bemagre\w*|\bdor(?:es)?\b(?! de cabe[çc]a)|\bbem[- ]estar\b|\bcircula[çc][ãa]o\b(?! d[eo] ar)"
+        r"|\bansiedade\b|\bins[ôo]nia\b|\bterap[êe]utic\w*|\bmedicinal\b|\brejuvenesc\w*|\b(?:rugas?|celulites?|estrias?|acnes?)\b"
+        r"|\bmassag\w*|\bpostura\b|\bortop[ée]dic\w*|\brelaxa(?:r|m|ndo)? " + _CORPO, re.I)),
+    (PROMETE_DEMAIS, re.compile(
+        r"\bgarant\w*|\bdurar[áa]?\b|\bdura (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
+        r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
+        r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|machuca)r?\b", re.I)),
+    (FALA_DA_MARCA, re.compile(
+        r"\b(?:da|de|pela) marca\b|\b(?:a|uma) marca\b(?! d)|\bmarca (?:famosa|conhecida|registrada|original)\b|\blogotipo\w*"
+        r"|\blogomarca\w*|\b(?:o|com|seu|pelo|do) logo\b|\bs[íi]mbolo\b|\borigina(?:l|is)\b|\baut[êe]ntic\w*|\bgrife\b", re.I)),
+    (DIZ_QUE_COMPROU, re.compile(
+        r"\b(?:comprei|testei|usei|experimentei)\b|\b(?:o meu|a minha) (?:j[áa] )?chegou\b|\bchegou (?:o meu|a minha)\b", re.I)),
+    (TOM_DE_COMERCIAL, re.compile(
+        r"\bproporcion\w*|\bidea(?:l|is)\b|\bperfeit\w*|\bincr[íi]ve(?:l|is)\b|\bqualidade\b|\bpraticidade\b|\bvers[áa]te(?:l|is)\b"
+        r"|\bvers[áa]til\b|\bversatilidade\b|\bacabamento\b|\bsofistica\w*|\bindispens[áa]ve(?:l|is)\b|\bessencia(?:l|is)\b"
+        r"|\bimperd[íi]ve(?:l|is)\b|\bmaravilhos\w*|\bsensaciona(?:l|is)\b|\brevolucion\w*|\bexcelentes?\b|\bn[ãa]o pode faltar\b",
+        re.I)),
+)
+CHAMADA_DA_VOZ = "Toque no produto aqui embaixo."
+# O que o nome do produto diz que ele faz, pelo começo da palavra: com ela no nome, a voz pode dizer também.
+DO_NOME_PODE = ("massag", "relax", "postur", "ortoped")
+PROCESSO_DA_FALA = "edição do vídeo: fala da narração"
+FALA_CERTA, FALA_REFEITA, FALA_CORTADA = "nada a trocar", "escrita de novo", "com frase tirada"
 
 _MARCAS_DAS_PARTES = re.compile(r"^\s*(?:(?:\d+\s*[.)-]|[-*•])\s*)?(?:(?:gancho|problema|solu[çc][ãa]o|chamada)\s*:\s*)?",
                                 re.I)
@@ -171,6 +228,39 @@ def contar_palavras(texto):
 def frases_da_fala(texto):
     """A fala frase por frase (o que acaba em ponto, exclamação, interrogação ou reticências)."""
     return [frase for frase in re.split(r"(?<=[.!?…])\s+", texto or "") if frase]
+
+
+def por_que_a_voz_nao_diz(frase, nome=""):
+    """O porquê fixo de a voz não dizer a frase (as PROIBIDAS primeiro) ou ""; o que o produto faz, pelo nome dele, pode."""
+    import edicao_video
+    pode = tuple(raiz for raiz in DO_NOME_PODE if any(palavra.startswith(raiz) for palavra in edicao_video._sem_acento(nome)))
+    if edicao_video.fala_de_promocao(frase):
+        return FALA_DE_PRECO
+    for porque, padrao in _NAO_DIZ:
+        for achado in padrao.finditer(frase or ""):
+            if not (pode and edicao_video._sem_acento(achado.group())[0].startswith(pode)):
+                return porque
+    return ""
+
+
+def frases_que_nao_servem(fala, nome=""):
+    """[(frase, porquê)] das frases da fala que a voz não diz (por_que_a_voz_nao_diz)."""
+    conferidas = ((frase, por_que_a_voz_nao_diz(frase, nome)) for frase in frases_da_fala(fala))
+    return [(frase, porque) for frase, porque in conferidas if porque]
+
+
+def sem_as_proibidas(fala, nome=""):
+    """
+    A fala sem as frases das PROIBIDAS, sempre terminando na chamada (a CHAMADA_DA_VOZ no lugar da última que saiu); "" quando
+    só sobraria ela.
+    """
+    frases = frases_da_fala(fala)
+    ficam = [frase for frase in frases if por_que_a_voz_nao_diz(frase, nome) not in PROIBIDAS]
+    if len(ficam) == len(frases):
+        return fala
+    if frases[-1] not in ficam:
+        ficam.append(CHAMADA_DA_VOZ)
+    return " ".join(ficam) if len(ficam) > 1 else ""
 
 
 def frases_que_cabem(palavras):
@@ -367,22 +457,25 @@ def sem_fala(arquivo):
     return palavras is not None and len(palavras) <= PALAVRAS_DE_RUIDO
 
 
-def roteiro(video, nome, duracao, palavras, curta=""):
+def roteiro(video, nome, duracao, palavras, curta="", erradas=()):
     """
     A fala que a IA escreve vendo o vídeo, com no máximo `palavras` palavras; "" sem a resposta. Com curta (a fala que ela
-    escreveu antes, curta demais para o vídeo), o pedido vai com ela e a conta do que faltou.
+    escreveu antes, curta demais para o vídeo), o pedido vai com ela e a conta do que faltou; com erradas (as frases da fala
+    de antes que não servem: frases_que_nao_servem), com cada uma e o porquê.
     """
     import api_gemini
     import assistente_shopee_video as assistente
-    frases = frases_que_cabem(palavras)
+    frases, minimo = frases_que_cabem(palavras), max(MINIMO_DE_PALAVRAS, int(palavras * PARTE_DA_FALA))
     pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)), frases=frases,
-                                      por_frase=max(4, round(palavras / frases)), palavras=palavras,
-                                      minimo=max(MINIMO_DE_PALAVRAS, int(palavras * PARTE_DA_FALA)),
+                                      por_frase=max(4, round(palavras / frases)), palavras=palavras, minimo=minimo,
                                       diretrizes=assistente.ler_diretrizes())
     if curta:
         escritas = contar_palavras(curta)
         pedido += PEDIDO_DE_NOVO.format(escritas=escritas, curta=curta, frases=frases,
                                         faltam=max(1, round((palavras - escritas) / PALAVRAS_POR_SEGUNDO)))
+    if erradas:
+        pedido += PEDIDO_SEM_AS_FRASES.format(erradas="\n".join(f'- "{frase}" ({porque})' for frase, porque in erradas),
+                                              frases=frases, minimo=minimo, palavras=palavras)
     try:
         resposta = asyncio.run(api_gemini.analisar_video_gemini(video, pedido))
     except Exception:
@@ -390,18 +483,40 @@ def roteiro(video, nome, duracao, palavras, curta=""):
     return limpar_a_fala(resposta or "")
 
 
+def _nota_da_fala(fala, nome, palavras):
+    """
+    A nota para escolher entre duas falas: quanto do vídeo ela enche, já sem as frases proibidas (até PARTE_QUE_SERVE, que
+    basta); no empate, a de menos frases com tom de comercial; e, por fim, a mais comprida.
+    """
+    limpa = sem_as_proibidas(fala, nome)
+    tamanho = contar_palavras(limpa)
+    return min(tamanho, palavras * PARTE_QUE_SERVE), -len(frases_que_nao_servem(limpa, nome)), tamanho
+
+
 def roteiro_do_tamanho(video, nome, duracao, palavras):
     """
-    A fala da IA (roteiro) do tamanho do vídeo: a que vem com menos de PARTE_QUE_SERVE das `palavras` que cabem é pedida
-    de novo, uma vez, e fica a mais comprida das duas.
+    A fala da IA (roteiro) do tamanho do vídeo e só com o que a voz pode dizer: a que vem com menos de PARTE_QUE_SERVE das
+    `palavras` que cabem, ou com uma frase que não serve (frases_que_nao_servem), é pedida de novo, uma vez; fica a melhor
+    das duas (_nota_da_fala), sem as frases proibidas que ainda trouxer. O registro diz só os porquês fixos.
     """
     fala = roteiro(video, nome, duracao, palavras)
     escritas = contar_palavras(fala)
-    if MINIMO_DE_PALAVRAS <= escritas < palavras * PARTE_QUE_SERVE:
-        outra = roteiro(video, nome, duracao, palavras, curta=fala)
-        if contar_palavras(outra) > escritas:
-            return outra
-    return fala
+    if escritas < MINIMO_DE_PALAVRAS:
+        return fala
+    pedir = {"curta": fala} if escritas < palavras * PARTE_QUE_SERVE else {}
+    erradas = frases_que_nao_servem(fala, nome)
+    if erradas:
+        pedir["erradas"] = erradas
+    escolhida = fala
+    if pedir:
+        escolhida = max((fala, roteiro(video, nome, duracao, palavras, **pedir)),
+                        key=lambda escrita: _nota_da_fala(escrita, nome, palavras))
+    limpa = sem_as_proibidas(escolhida, nome)
+    como = FALA_CORTADA if limpa != escolhida else FALA_CERTA if escolhida == fala else FALA_REFEITA
+    porques = {porque for _frase, porque in (*erradas, *frases_que_nao_servem(escolhida, nome))}
+    registro_processos.registrar("shopee_video", PROCESSO_DA_FALA, como, ", ".join(sorted(porques)),
+                                 ok=None if como == FALA_CORTADA else True)
+    return limpa
 
 
 def _candidatos():
@@ -454,7 +569,7 @@ def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta):
     for tentativa in range(2):
         # A curta é pedida de novo só na 1ª vez: a 2ª é a de uma fala que não coube, que já pede menos palavras.
         if tentativa:
-            fala = roteiro(video, nome, duracao, palavras)
+            fala = sem_as_proibidas(roteiro(video, nome, duracao, palavras), nome)
         else:
             fala = roteiro_do_tamanho(video, nome, duracao, palavras)
         if contar_palavras(fala) < MINIMO_DE_PALAVRAS:

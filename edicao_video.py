@@ -5844,8 +5844,9 @@ AMOSTRAS_DOS_TEXTOS = 6
 def fazer_as_amostras_dos_textos():
     """
     No servidor: os textos que a IA escreve para os próximos vídeos da fonte do robô, metade deles na fórmula da P390 1,
-    com cada opção da frase do começo e o porquê das que não servem, num caso do Claude (casos_robo), com uma folha de
-    quadros de cada vídeo. Nada é postado nem mandado a ninguém, e o log só tem números.
+    com cada opção da frase do começo e o porquê das que não servem, e a fala da narração dos vídeos sem fala
+    (narracao_shopee_video.roteiro_do_tamanho), num caso do Claude (casos_robo), com uma folha de quadros de cada vídeo.
+    Nada é postado nem mandado a ninguém, e o log só tem números.
     """
     import json
     import subprocess
@@ -5876,6 +5877,11 @@ def fazer_as_amostras_dos_textos():
             **{chave: str(dados.get(chave) or "") for chave in ("mostra", "dor", *MAXIMOS_DOS_TEXTOS)},
             "opcoes": [[opcao, por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {generico}", formula, marcas)]
                        for opcao in opcoes]})
+        if narracao.DURACAO_MINIMA <= duracao <= narracao.DURACAO_MAXIMA and narracao.sem_fala(arquivo):
+            comeco = time.monotonic()
+            fala = narracao.roteiro_do_tamanho(arquivo, nome, duracao, narracao.palavras_que_cabem(duracao))
+            feitas[-1]["voz"] = {"fala": fala, "duracao": round(duracao, 1), "segundos": round(time.monotonic() - comeco, 1),
+                                 "comercial": [frase for frase, _porque in narracao.frases_que_nao_servem(fala, nome)]}
         videos.folha_de_quadros(arquivo, os.path.join(pasta, f"textos_{len(feitas)}.jpg"))
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2", "-i", arquivo, "-vf",
                         f"{videos.FILTRO_720P},setsar=1", "-frames:v", "1",
@@ -5890,6 +5896,9 @@ def fazer_as_amostras_dos_textos():
     print(f"Frase do começo: {sum(any(not p for _o, p in a['opcoes']) for a in feitas)} de {len(feitas)} com uma opção que "
           f"serve; {len(opcoes)} opções, recusadas: {recusadas or 'nenhuma'}; "
           f"{max((a['segundos'] for a in feitas), default=0)} s a mais demorada")
+    vozes = [amostra["voz"] for amostra in feitas if "voz" in amostra]
+    print(f"Fala da narração: {sum(bool(voz['fala']) for voz in vozes)} de {len(vozes)} vídeo(s) sem fala; "
+          f"{sum(len(voz['comercial']) for voz in vozes)} frase(s) com tom de comercial")
     return 0 if feitas else 1
 
 
