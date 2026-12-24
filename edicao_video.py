@@ -6109,10 +6109,9 @@ def fazer_as_amostras_dos_textos():
           f"{sum(len(voz['comercial']) for voz in vozes)} frase(s) com tom de comercial")
     for amostra in feitas:
         for estilo, dito in amostra.get("estilos", {}).items():
-            fora = [porque for *_resto, porque in dito["momentos"] if porque and porque != estilos_da_edicao.TAMBEM_SERVIA]
-            print(f"Textos curtos, {estilo}: {sum(not porque for *_resto, porque in dito['momentos'])} em "
-                  f"{len({linha[0] for linha in dito['momentos']})} momento(s), {dito['segundos']} s; jeitos fora: "
-                  f"{', '.join(sorted(fora)) or 'nenhum'}")
+            da_versao = [porque for *_resto, porque in dito["momentos"] if not porque.startswith(estilos_da_edicao.OUTRA_VERSAO)]
+            print(f"Textos curtos, {estilo}: {da_versao.count('')} em {len(da_versao)} momento(s), {dito['segundos']} s; fora: "
+                  f"{', '.join(sorted(filter(None, da_versao))) or 'nenhum'}")
     return 0 if feitas else 1
 
 
