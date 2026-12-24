@@ -32,6 +32,7 @@ import contextvars
 import functools
 import math
 import os
+import re
 import sys
 import tempfile
 
@@ -3141,6 +3142,11 @@ FORA_DA_FORMULA, FORMULA_FORA_DA_VEZ = "fora da fórmula", "na fórmula, fora da
 SERVE_PARA_QUALQUER = "serve para qualquer produto"
 SO_O_NOME = "só diz o nome do produto"
 SO_DESCREVE = "só descreve o produto"
+# "Relógio igualzinho ao caro" (amostra de 23/12) diz que o produto é cópia de outro, e a Shopee pune a cópia como contrafeito.
+PARECE_COPIA = "parece cópia de outro produto"
+_COPIA = re.compile(r"\b(?:igual(?:zinh[oa])?s?|id[êe]ntic[oa]s?|parecid[oa]s?|a cara) (?:a|à|ao|aos|às|com|d[oae])\b.*"
+                    r"\b(?:car[oa]s?|marcas?|famos[oa]s?|originais|original|importad[oa]s?|grife)\b|\br[ée]plica|\bimita|\bprimeira linha\b",
+                    re.IGNORECASE)
 PALAVRAS_GENERICAS = {"perfeito", "perfeita", "perfeitos", "perfeitas", "ideal", "ideais", "incrivel", "incriveis",
                       "maravilhoso", "maravilhosa", "sensacional", "imperdivel", "top", "milagroso", "milagrosa"}
 SEM_PESO_NA_FRASE = {"achei", "na", "shopee", "pov", "voce", "este", "esta", "esse", "essa", "estes", "estas", "esses",
@@ -3239,6 +3245,8 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=()):
         return COM_A_MARCA
     if fala_de_promocao(frase):
         return COM_PROMOCAO
+    if _COPIA.search(limpa):
+        return PARECE_COPIA
     if PALAVRAS_GENERICAS & set(palavras) or " de verdade" in " ".join(palavras):
         return SERVE_PARA_QUALQUER
     do_nome = [p for p in _sem_acento(nome) if p not in PALAVRAS_DE_LIGACAO]
@@ -3287,7 +3295,7 @@ NUNCA_E_MARCA = {"shopee"}          # a chamada do fim fala dela
 # As marcas que o povo usa como nome da coisa: a IA que procura "a palavra que todo mundo conhece" escreveu "maquita" no
 # lugar de serra mármore (amostras de 23/12), e não a deu como marca. Contam em todo texto nosso.
 MARCAS_QUE_VIRARAM_NOME = [[marca] for marca in (
-    "maquita", "makita", "gilete", "gillette", "durex", "tupperware", "bombril", "xerox", "pirex", "havaiana",
+    "maquita", "makita", "babyliss", "gilete", "gillette", "durex", "tupperware", "bombril", "xerox", "pirex", "havaiana",
     "havaianas", "crocs", "stanley", "lego", "nike", "adidas", "iphone", "samsung")] + [["super", "bonder"]]
 # O que sobra do nome sem a marca e não diz o que é o produto ("Kit").
 SO_O_COLETIVO = {"kit", "conjunto", "combo", "jogo", "par", "caixa", "linha", "colecao", "produto", "item"}
@@ -5665,9 +5673,7 @@ def fazer_as_amostras_dos_textos():
             **{chave: str(dados.get(chave) or "") for chave in ("mostra", "dor", *MAXIMOS_DOS_TEXTOS)},
             "opcoes": [[opcao, por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {generico}", formula, marcas)]
                        for opcao in opcoes]})
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", arquivo, "-vf",
-                        f"fps={6 / max(duracao, 1):.4f},scale=200:-2,tile=6x1", "-frames:v", "1",
-                        os.path.join(pasta, f"textos_{len(feitas)}.jpg")], timeout=120)
+        videos.folha_de_quadros(arquivo, os.path.join(pasta, f"textos_{len(feitas)}.jpg"))
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2", "-i", arquivo, "-vf",
                         f"{videos.FILTRO_720P},setsar=1", "-frames:v", "1",
                         os.path.join(pasta, f"quadro_{len(feitas)}.jpg")], timeout=60)

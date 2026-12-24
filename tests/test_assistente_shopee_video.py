@@ -497,6 +497,19 @@ def test_regras_em_palavras_leves_sao_as_mesmas_sem_as_palavras_fortes():
     assert normal in asv.montar_prompt()
 
 
+def test_a_lista_dos_produtos_proibidos_vai_no_pedido_do_titulo_e_a_quem_escolhe_o_produto():
+    # A Política de Produtos Proibidos e Restritos na Shopee Video (Central de Ajuda do Afiliado, lida em 23/12/2026):
+    # a IA que vê cada vídeo recebe a lista nas diretrizes, e a escolha do produto do vídeo de IA, numa linha só.
+    pedido, lista = " ".join(asv.montar_prompt().split()), asv.produtos_proibidos()
+    for produto in ("planta de verdade", "isqueiro", "canivete", "câmera ou gravador escondidos", "lente de contato",
+                    "remédio, também o de venda livre", "caixa misteriosa", "livro ou curso digital"):
+        assert produto in pedido and produto in lista
+    # Só o produto vendido conta, e o que só lembra um deles pode ir.
+    assert "Vale para o produto vendido no vídeo, e não para o que aparece em volta dele" in pedido
+    assert "O que só lembra um deles pode ir (a planta artificial" in pedido
+    assert "\n" not in lista and "**" not in lista and ".;" not in lista and lista.count(";") > 20
+
+
 # --- Envio ---
 
 class Bot:

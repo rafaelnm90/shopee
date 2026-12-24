@@ -1,4 +1,5 @@
 """Exploração das telas do app da Shopee (postador_shopee_video): forma da tela sem os dados da conta, toques e passos."""
+import json
 import logging
 import os
 
@@ -2208,6 +2209,19 @@ def test_a_ia_so_confirma_a_mesma_cor_da_foto(monkeypatch):
     assert "outra peça que muda o que ele faz" in ps.PROMPT_PRODUTO_COM_FOTO
 
 
+def test_a_conferencia_com_a_foto_olha_os_detalhes_que_a_ia_muda():
+    # A Central de Ajuda do Afiliado (lida em 23/12/2026) diz o que a IA que faz vídeos muda no produto sem ninguém
+    # pedir, e que um detalhe pequeno já faz dele "Produto irrelevante": a conferência olha a lista, um por um, e a luz e
+    # a câmera, que mudam o jeito de ver o produto, não contam.
+    lista = ps.DETALHES_QUE_A_IA_MUDA
+    for detalhe in ("o tom da cor", "a estampa", "o lugar do logotipo", "a proporção de cada parte", "alças", "os botões",
+                    "os zíperes", "quantas são e onde ficam", "as costuras e o acabamento", "a textura e o material"):
+        assert detalhe in lista
+    assert "pela luz, pelo ângulo, pelo foco ou pela qualidade da filmagem não conta" in lista
+    # O pedido leva o nome do produto pelo format: a lista não tem chave que o quebre.
+    assert lista in ps.PROMPT_PRODUTO_COM_FOTO.format(nome="Manta")
+
+
 def test_anuncio_de_varias_cores_vale_pela_cor_do_video_em_todas_as_conferencias(monkeypatch):
     # Escolha do Rafael (12/11, P209 1): num vídeo de 12/11, a IA deu como outra cor o anúncio que a
     # criadora vinculou, vendido em várias cores com as do vídeo entre elas, e o vídeo foi pulado. A
@@ -3621,3 +3635,49 @@ def test_ajudante_que_nao_instala_guarda_a_tela_e_tira_so_a_janela_da_instalacao
     assert not ok and len(casos) == 1
     assert d.teclas == (["back"] if voltar else [])
     assert frase.endswith("pela tecla voltar") is voltar
+
+
+# --- As amostras da conferência do produto (video_ia.yml, "conferencia-amostras") ---
+
+def test_as_amostras_da_conferencia_mostram_o_que_a_ia_viu_em_cada_video(monkeypatch, tmp_path, capsys):
+    # A mudança no pedido da conferência é vista antes de ir ao ar: os próximos vídeos da fonte, com a foto do anúncio e
+    # o que a IA viu em cada um, no caso do Claude; no log, só números.
+    pasta, fonte = tmp_path / "caso", []
+    pasta.mkdir()
+    for numero in range(6):
+        (tmp_path / f"{numero}.mp4").write_bytes(b"video")
+        fonte.append((str(numero), str(tmp_path / f"{numero}.mp4"),
+                      "" if numero == 1 else f"https://s.shopee.com.br/{numero}", ""))
+    monkeypatch.setattr(ps.casos_robo, "guardar", lambda *args, **opcoes: str(pasta))
+    monkeypatch.setattr(ps.assistente, "candidatos_nao_usados", lambda qual: fonte)
+    monkeypatch.setattr(ps, "anuncio_do_produto", lambda video: (
+        {} if video["link"].endswith("/2") else {"foto": b"foto", "nome": "Manta Segredo"}))
+    folhas = []
+    monkeypatch.setattr(ps.videos, "folha_de_quadros", lambda arquivo, destino: folhas.append(os.path.basename(destino)))
+    respostas = {"0": (True, "a IA confere 2 vezes"), "3": (False, f"{ps.MOTIVO_OUTRO_PRODUTO} (1ª vez)"),
+                 "4": (False, "a IA não respondeu à conferência (1ª vez): parado")}
+
+    def conferir(video, vistos, avisar=True):
+        assert avisar is False
+        vistos.append("a manta azul")
+        return respostas[video["link"][-1]]
+
+    async def textos(arquivo, nome=""):
+        # O 2º fica contra as diretrizes, e o 3º, sem a resposta da IA.
+        numero = os.path.basename(arquivo)[0]
+        return {"0": {"titulo": "Manta", "violacao": False, "motivo": ""},
+                "3": {"titulo": "", "violacao": True, "motivo": "produto proibido"}}.get(numero)
+
+    monkeypatch.setattr(ps, "ia_confere_produto", conferir)
+    monkeypatch.setattr(ps.assistente, "textos_do_video", textos)
+    # O sem link e o sem a foto do anúncio ficam de fora, e a conta para no máximo.
+    assert ps.amostras_da_conferencia(maximo=3) == 0
+    guardadas = json.loads((pasta / "conferencia.json").read_text(encoding="utf-8"))
+    assert [(amostra["confere"], amostra["vistos"]) for amostra in guardadas] == [
+        (True, ["a manta azul"]), (False, ["a manta azul"]), (False, ["a manta azul"])]
+    assert folhas == ["video_1.jpg", "video_2.jpg", "video_3.jpg"]
+    assert (pasta / "anuncio_3.jpg").read_bytes() == b"foto"
+    log = capsys.readouterr().out
+    assert [amostra["violacao"] for amostra in guardadas] == ["", "produto proibido", ""]
+    assert "1 de 3 vídeo(s) com o produto do anúncio, 1 com outro produto, 1 sem resposta; 1 contra as diretrizes" in log
+    assert "Segredo" not in log

@@ -5084,6 +5084,12 @@ def test_por_que_uma_opcao_da_frase_do_comeco_nao_serve():
     # produto (uma forma de gelo com "Achei na Shopee a comidinha pronta em minutos").
     assert porque("Achei na Shopee a maquita que não trava", nome, True) == "com o nome de uma marca"
     assert porque("Achei na Shopee a obra pronta em minutos", nome, True) == "sem dizer o que é o produto"
+    assert porque("POV: você faz cachos com o babyliss", "Modelador de Cachos", True) == "com o nome de uma marca"
+    # "Relógio igualzinho ao caro na Shopee" (amostra de 23/12): a cópia de outro produto é contrafeito para a Shopee.
+    for copia in ("Relógio igualzinho ao caro na Shopee", "Parece bolsa idêntica à de grife", "Imita o famoso e dura",
+                  "Réplica que ninguém percebe"):
+        assert porque(copia, "Relógio Digital") == "parece cópia de outro produto", copia
+    assert porque("Igual à comida da minha vó", "Panela") == ""
     assert edicao_video.tem_marca("Chinelo Havaianas", []) and not edicao_video.tem_marca("Chinelo macio", None)
     sem_as_marcas = edicao_video._sem_marca_nos_textos({"nome": "Chinelo Havaianas", "gancho": "O Crocs do verão"}, None)
     assert sem_as_marcas == {"nome": "Chinelo", "gancho": ""}
