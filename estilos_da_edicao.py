@@ -14,7 +14,9 @@ O caminho de um vídeo (corpo):
    cada momento, se já há música e, no vídeo em que ninguém fala do produto, os textos curtos. Sem a resposta dela, os
    textos que o robô já tem.
 3. O plano (plano_do_video): cada texto, emoji, chegada da câmera, passagem e som, com o tempo e o lugar, só em números.
-4. O desenho, num processo à parte (desenho_dos_estilos), e o som por cima (juntar_o_som).
+4. A conta do plano (defeitos_do_plano): dois textos juntos, letra encostando em letra ou texto fora do lugar mandam o
+   vídeo para a edição normal, antes de desenhar. Depois, o desenho, num processo à parte (desenho_dos_estilos), e o som
+   por cima (juntar_o_som).
 5. Por cima do corpo, a capa, a miniatura, a seta e a chamada do robô (edicao_video.editar_para_postar).
 
 Nada entra duas vezes: a música só no vídeo sem música, e baixa por baixo da voz; a legenda é a da fala que o robô já
@@ -1149,6 +1151,46 @@ JA_HA_ALGO_TOCANDO = "já há algo tocando por baixo da fala"
 FALHAS_DO_ESTILO = (SEM_O_DESENHO, DESENHO_LENTO, DESENHO_FECHADO, SEM_O_SOM)
 
 
+# O que a conta do plano acha antes de desenhar (defeitos_do_plano): com um deles, vai a edição normal.
+DOIS_TEXTOS, LINHA_NA_OUTRA = "dois textos ao mesmo tempo", "uma linha encostada na outra"
+FORA_DO_LUGAR, RAPIDO, EMOJI_NO_TEXTO = "texto fora do lugar dele", "texto rápido demais", "emoji por cima do texto"
+DEFEITOS_DO_PLANO = (DOIS_TEXTOS, LINHA_NA_OUTRA, FORA_DO_LUGAR, RAPIDO, EMOJI_NO_TEXTO)
+RAPIDO_PARA_LER = 0.12              # s: nem um piscar
+
+
+def defeitos_do_plano(plano):
+    """
+    Os defeitos que os números do plano já mostram, sem desenhar; [] sem nenhum: dois textos juntos, uma linha encostada
+    na outra (o acento), texto fora da faixa livre (TOPO a PE) ou do que o app mostra, texto que mal aparece e emoji por
+    cima de palavra. Pedido do Rafael (23/12/2026, 22h11): DECISOES.md, Trabalho com o Claude.
+    """
+    letra, textos, achados = plano["letra"], plano["textos"], set()
+    entradas = [min(p["t"] for linha in texto["linhas"] for p in linha["palavras"]) for texto in textos]
+    caixas = []
+    for texto, entrada, seguinte in zip(textos, entradas, entradas[1:] + [plano["duracao"] + 9]):
+        if texto["fim"] > seguinte + 0.02:
+            achados.add(DOIS_TEXTOS)
+        if texto["fim"] - entrada < RAPIDO_PARA_LER:
+            achados.add(RAPIDO)
+        pe_de_antes = None
+        for linha in texto["linhas"]:
+            frase = " ".join(palavra["texto"] for palavra in linha["palavras"])
+            alto, pe = (linha["y"] + valor for valor in _tinta(frase, letra, linha["tam"]))
+            meia = _largura(frase, letra, linha["tam"]) / 2 + linha["tam"] * CONTORNO_POR_TAMANHO
+            if pe_de_antes is not None and alto < pe_de_antes - 1.5:
+                achados.add(LINHA_NA_OUTRA)
+            if alto < TOPO - 20 or pe > PE + 8 or meia > LARGURA_DOS_TEXTOS / 2 + 12:
+                achados.add(FORA_DO_LUGAR)
+            pe_de_antes = pe
+        caixas.append((entrada, texto["fim"], pe_de_antes))
+    for emoji in plano.get("emojis") or ():
+        alto = emoji["y"] - emoji["tam"] / 2
+        if any(de < emoji["fim"] and ate > emoji["t"] and pe is not None and alto < pe - emoji["tam"] * 0.12
+               for de, ate, pe in caixas):
+            achados.add(EMOJI_NO_TEXTO)
+    return [defeito for defeito in DEFEITOS_DO_PLANO if defeito in achados]
+
+
 def desenhar(plano, destino, espera=LIMITE_DO_DESENHO):
     """O vídeo do plano, sem som, em destino, num processo à parte. Devolve "" ou o porquê fixo."""
     programa = os.path.join(os.path.dirname(os.path.abspath(__file__)), "desenho_dos_estilos.py")
@@ -1221,7 +1263,7 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
         plano = plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas,
                                com_legenda=escolhas.get("legenda", True), com_musica=escolhas.get("musica", True),
                                musica=musica, cor=cor)
-        porque = "" if plano else "nenhum texto para o estilo"
+        porque = ", ".join(defeitos_do_plano(plano)) if plano else "nenhum texto para o estilo"
     if not porque:
         with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino))) as pasta:
             mudo, pronto = os.path.join(pasta, "mudo.mp4"), os.path.join(pasta, "pronto.mp4")
@@ -1230,10 +1272,12 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
                 os.replace(pronto, destino)
     gasto = time.monotonic() - comeco
     ULTIMO.update(porque=porque, marcas=marcas, plano=plano, segundos=gasto, na_ia=na_ia)
+    # O defeito no plano conta como falha: o checkup o mostra, para o Claude ver por que o plano saiu assim.
+    falhou = porque in FALHAS_DO_ESTILO or porque.split(", ")[0] in DEFEITOS_DO_PLANO
     registro_processos.registrar("shopee_video", PROCESSO, NOMES[estilo] if not porque else
-                                 NAO_SAIU if porque in FALHAS_DO_ESTILO else NORMAL_NO_LUGAR,
+                                 NAO_SAIU if falhou else NORMAL_NO_LUGAR,
                                  porque or f"{duracao:.0f} s de vídeo em {gasto:.0f} s, {na_ia:.0f} s da IA",
-                                 ok=not porque or (False if porque in FALHAS_DO_ESTILO else None))
+                                 ok=not porque or (False if falhou else None))
     return porque, plano
 
 

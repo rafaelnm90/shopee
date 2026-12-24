@@ -280,6 +280,47 @@ def test_o_acento_de_uma_linha_nao_entra_na_de_cima(estilo, frase, fortes):
         assert linhas[0][0] - linhas[0][1] * 0.6 >= ee.TOPO and linhas[-1][0] + linhas[-1][1] * 0.5 <= ee.PE
 
 
+def test_a_conta_do_plano_acha_o_defeito_antes_de_desenhar(som_do_video):
+    # Pedido do Rafael (23/12/2026, 22h11): nenhum plano nosso tem defeito, e cada defeito é achado pelos números.
+    import copy
+    for estilo in (ee.ZOEIRA, ee.DINAMICO):
+        for letra in ee.LETRAS[estilo]:
+            bom = plano(estilo, letra=letra)
+            assert ee.defeitos_do_plano(bom) == [], (estilo, letra["arquivo"])
+
+            def com(muda):
+                ruim = copy.deepcopy(bom)
+                muda(ruim)
+                return ee.defeitos_do_plano(ruim)
+            assert ee.DOIS_TEXTOS in com(lambda p: p["textos"][0].update(fim=p["textos"][0]["fim"] + 0.4))
+            assert ee.FORA_DO_LUGAR in com(lambda p: p["textos"][1]["linhas"][-1].update(y=690))
+            assert ee.FORA_DO_LUGAR in com(lambda p: p["textos"][1]["linhas"][0]["palavras"].append(
+                {"texto": "comprida demais para caber", "t": 9.0, "forte": False}))
+            assert com(lambda p: p["textos"][0].update(fim=0.05)) == [ee.RAPIDO]
+            duas = next(i for i, t in enumerate(bom["textos"]) if len(t["linhas"]) > 1)
+            assert ee.LINHA_NA_OUTRA in com(lambda p: p["textos"][duas]["linhas"][1].update(
+                y=p["textos"][duas]["linhas"][0]["y"] + 20))
+            meio = bom["textos"][duas]["linhas"][0]
+            assert ee.EMOJI_NO_TEXTO in com(lambda p: p.update(emojis=[
+                {"nome": "fogo", "t": bom["textos"][duas]["fim"] - 0.3, "fim": bom["textos"][duas]["fim"], "x": 360,
+                 "y": meio["y"], "tam": 112}]))
+
+
+def test_o_plano_com_defeito_vai_com_a_edicao_normal_e_conta_como_falha(som_do_video, monkeypatch, tmp_path):
+    import db
+    monkeypatch.setattr(ee, "porque_nao_serve", lambda *a: "")
+    monkeypatch.setattr(ee, "marcas_da_ia", lambda *a, **k: {"textos": []})
+    monkeypatch.setattr(ee, "plano_do_video", lambda *a, **k: {"com": "defeito"})
+    monkeypatch.setattr(ee, "defeitos_do_plano", lambda p: [ee.DOIS_TEXTOS, ee.RAPIDO])
+    monkeypatch.setattr(ee, "desenhar", lambda *a, **k: pytest.fail("não desenha o plano com defeito"))
+    monkeypatch.setattr(edicao_video, "legendas_no_tempo", lambda v, legendas: (legendas, "", ""))
+    porque, _plano = ee.corpo("v.mp4", ee.ZOEIRA, "Copo", {}, str(tmp_path / "s.mp4"))
+    assert porque == f"{ee.DOIS_TEXTOS}, {ee.RAPIDO}"
+    with db.conexao() as conexao:
+        assert tuple(conexao.execute("SELECT resultado, ok FROM registro_processos WHERE processo = ?",
+                                     (ee.PROCESSO,)).fetchone()) == (ee.NAO_SAIU, 0)
+
+
 def test_o_acento_da_letra_de_quadrinho_nao_sai_cortado():
     import desenho_dos_estilos as desenho
     for letra in ee.LETRAS[ee.ZOEIRA] + ee.LETRAS[ee.DINAMICO]:

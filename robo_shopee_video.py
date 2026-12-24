@@ -8875,6 +8875,7 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
                                      motivo or detalhe, ok=not motivo and not so_com_o_editor_1)
         if motivo:
             raise Parada(f"{MOTIVO_SEM_EDICAO} ({motivo})", do_video=motivo.startswith("a foto do anúncio"))
+        _conferir_o_pronto(copia, "" if corpo else som_refeito or video["arquivo"])
         if miniatura is not None and anuncio.get("foto") and edicao_video.SEM_A_MINIATURA not in como:
             miniatura["fotos"] = [anuncio["foto"]] + list(trocam)
         if edicao is not None:
@@ -8890,6 +8891,19 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
             except OSError:
                 pass
     return como
+
+
+def _conferir_o_pronto(copia, original):
+    """
+    O vídeo editado do rascunho medido do começo ao fim (olhar_critico): o defeito vai ao registro, e o checkup o mostra
+    ao Claude; o rascunho segue para o OK do Rafael. original: o vídeo como veio, ou "" com o corpo do Claude, que pode
+    ter outra duração. Pedido do Rafael (23/12/2026, 22h11): DECISOES.md, Trabalho com o Claude.
+    """
+    import olhar_critico
+    try:
+        olhar_critico.anotar(olhar_critico.defeitos(copia, original, edicao_video.SEGUNDOS_DA_FOTO))
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] A conferência do vídeo pronto deu erro: {type(e).__name__}")
 
 
 def segundos_da_foto(edicao):

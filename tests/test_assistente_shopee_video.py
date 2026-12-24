@@ -2735,6 +2735,46 @@ def test_a_edicao_na_hora_sabe_quando_o_video_ja_leva_musica(monkeypatch, vez, m
     assert "tem_musica" not in recebidos[1] and "estilo" not in recebidos[1]
 
 
+def test_o_video_com_defeito_num_estilo_e_refeito_na_edicao_normal(monkeypatch):
+    # Pedido do Rafael (23/12/2026, 22h11): o vídeo pronto é medido do começo ao fim antes de ir.
+    import edicao_video
+    import olhar_critico
+    import postador_shopee_video as ps
+    import registro_processos as rp
+    edicoes, achados = [], []
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
+    monkeypatch.setattr(edicao_video, "editar_para_postar", lambda *a, **k: edicoes.append(k.get("estilo")) or (
+        "", f"editado ({k.get('estilo')})", ""))
+    medidos = []
+    monkeypatch.setattr(olhar_critico, "defeitos", lambda pronto, original, abertura: medidos.append(
+        (pronto, original, abertura)) or achados.pop(0))
+    produtos = [{"nome": "Garrafa", "imagem": "https://cf.shopee.com.br/g"}]
+
+    def registros():
+        return [(l[2], l[3]) for l in rp.contagem("2000-01-01 00:00:00") if l[1] == olhar_critico.PROCESSO]
+    # Sem defeito, vai o do estilo.
+    achados[:] = [[]]
+    assert asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", estilo="zoeira") == "" and edicoes == ["zoeira"]
+    assert medidos == [("b.mp4", "a.mp4", edicao_video.SEGUNDOS_DA_FOTO)]
+    # Com defeito no estilo, a edição Normal vai no lugar dele, medida também.
+    edicoes.clear()
+    achados[:] = [[olhar_critico.PRETO], []]
+    assert asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", estilo="dinamico") == ""
+    assert edicoes == ["dinamico", "normal"] and not achados
+    assert (olhar_critico.REFEITO, olhar_critico.PRETO) in registros()
+    assert consultar("SELECT resultado FROM registro_processos WHERE processo = ? ORDER BY rowid DESC",
+                     "edição do vídeo: assistente")[0] == "editado (normal)"
+    # Com defeito também na Normal, o vídeo vai, e o registro o conta como falha.
+    edicoes.clear()
+    achados[:] = [[olhar_critico.MUDO]]
+    assert asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", estilo="normal") == "" and edicoes == ["normal"]
+    assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ? ORDER BY rowid DESC",
+                     olhar_critico.PROCESSO) == (olhar_critico.COM_DEFEITO, olhar_critico.MUDO, 0)
+    # A conferência que dá erro não segura o vídeo.
+    monkeypatch.setattr(olhar_critico, "defeitos", lambda *a: 1 / 0)
+    assert asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", estilo="zoeira") == ""
+
+
 def test_na_hora_a_ia_escreve_enquanto_o_servidor_edita_e_o_tempo_fica_no_registro(monkeypatch):
     # P447 1: o título e a edição andam juntos no pedido na hora (de 1 a 2 min a menos); no envio do horário, a IA só é
     # gasta com o vídeo editado. O tempo de cada pedido na hora fica no registro, para o checkup.

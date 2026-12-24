@@ -1968,6 +1968,30 @@ def _estilo_da_vez(tom=""):
     return estilos_da_edicao.estilo_da_vez(tom) if estilos_da_edicao.LIGADO else ""
 
 
+def _conferir_o_pronto(pronto, original, feito, estilo, editar):
+    """
+    O vídeo editado é medido do começo ao fim antes de ir (olhar_critico): com defeito num estilo, ele é refeito na edição
+    Normal (editar), uma vez; com defeito também nela, vai assim mesmo, e o registro o mostra como falha, para o Claude
+    ver. feito: o (motivo, como, detalhe) da edição, que volta igual ou é o da refeita. Pedido do Rafael (23/12/2026,
+    22h11): DECISOES.md, Trabalho com o Claude.
+    """
+    import edicao_video
+    import estilos_da_edicao
+    import olhar_critico
+    try:
+        achados = olhar_critico.defeitos(pronto, original, edicao_video.SEGUNDOS_DA_FOTO)
+        if achados and estilo in (estilos_da_edicao.ZOEIRA, estilos_da_edicao.DINAMICO):
+            olhar_critico.anotar(achados, refeito=True)
+            de_novo = editar(estilos_da_edicao.NORMAL)
+            if de_novo[0]:
+                return de_novo
+            feito, achados = de_novo, olhar_critico.defeitos(pronto, original, edicao_video.SEGUNDOS_DA_FOTO)
+        olhar_critico.anotar(achados)
+    except Exception as e:
+        logger.warning(f"⚠️ [Shopee Vídeo] A conferência do vídeo pronto deu erro: {type(e).__name__}")
+    return feito
+
+
 def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anotar=None, estilo="", do_amigo=False):
     """
     O vídeo editado em destino, com o Editor 2 (ou o Editor 1, se ele não sai) e a foto do
@@ -2015,17 +2039,20 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
             caminho = os.path.splitext(destino)[0] + "_separado.mp4"
             if separacao.separar_para_postar(original, caminho) == separacao.SEPARADO:
                 som_refeito, tem_musica = caminho, True
-    try:
+
+    def editar(estilo):
         # Metade dos vídeos do Rafael abre com a frase na fórmula ("Achei na Shopee" ou "POV: você"), e a outra metade
         # com a de hoje, um e outro (P390 1); os do grupo dos amigos ficam de fora.
-        motivo, como, detalhe = edicao_video.editar_para_postar(som_refeito or original, foto, destino,
-                                                                produto.get("nome", ""), avisos=avisos,
-                                                                **({"cupom": cupom} if cupom else {}),
-                                                                **({"medir_a_abertura": True}
-                                                                   if narrar and not avisos else {}),
-                                                                **({"anotar": anotar} if anotar is not None else {}),
-                                                                **({"estilo": estilo, "tem_musica": tem_musica}
-                                                                   if estilo and not avisos else {}))
+        return edicao_video.editar_para_postar(som_refeito or original, foto, destino, produto.get("nome", ""),
+                                               avisos=avisos, **({"cupom": cupom} if cupom else {}),
+                                               **({"medir_a_abertura": True} if narrar and not avisos else {}),
+                                               **({"anotar": anotar} if anotar is not None else {}),
+                                               **({"estilo": estilo, "tem_musica": tem_musica}
+                                                  if estilo and not avisos else {}))
+    try:
+        motivo, como, detalhe = editar(estilo)
+        if not motivo:
+            motivo, como, detalhe = _conferir_o_pronto(destino, original, (motivo, como, detalhe), estilo, editar)
     finally:
         for refeito in filter(None, (som_refeito, sem_musica)):
             try:

@@ -187,6 +187,12 @@ def _com_o_claude(ident, envio):
         logger.warning("⚠️ [Edição do Claude] O editado não saiu com a capa e a seta: vai a edição normal.")
         edicao_claude.anotar_o_corpo_sem_a_edicao()
         return ""
+    try:
+        # O pronto é medido antes de ir; com defeito, ele vai (o Claude já o assistiu), e o checkup mostra o que achou.
+        import olhar_critico
+        olhar_critico.anotar(olhar_critico.defeitos(destino))
+    except Exception as e:
+        logger.warning(f"⚠️ [Edição do Claude] A conferência do vídeo pronto deu erro: {type(e).__name__}")
     return destino
 
 
