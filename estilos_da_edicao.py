@@ -424,6 +424,79 @@ def _com_a_frase(frase, curtos):
     return curtos
 
 
+# A IA também erra a hora do texto por muito: "Dobra inteiro e volta" entrou 13 s antes de alguém dobrar o chinelo (amostra
+# de 24/12/2026). Com os quadros do momento de cada texto na mão, ela diz qual não bate e escreve outro, do que aparece ali.
+QUADROS_DE_CADA_TEXTO = (0.35, 0.8)     # as partes do tempo do texto em que a imagem é olhada
+PROMPT_DA_IMAGEM = (
+    "Cada imagem mostra dois momentos seguidos de um vídeo do produto \"{nome}\", enquanto um texto está na tela. Os textos, "
+    "na ordem das imagens:\n{textos}\n\nPara cada texto, olhe só a imagem dele. \"combina\": false quando ele fala de algo que "
+    "se veria (uma cor, uma parte, uma ação, um lugar) e a imagem mostra outra coisa ou não mostra isso; true quando aparece, e "
+    "também na frase de opinião ou de sentimento, que não descreve a imagem. Quando for false, escreva em \"outro\" um texto "
+    "novo, no mesmo tom, do que aparece naquela imagem: 2 a 6 palavras, até {limite} letras, em português certo, sem emoji, e em "
+    "\"forte\" a palavra dele que fica maior. " + _NUNCA + "\n\nResponda só com um JSON: {{\"textos\": [{{\"combina\": true ou "
+    "false, \"outro\": \"\", \"forte\": \"\"}}]}}, com um item para cada texto, na ordem.")
+PROCESSO_DA_IMAGEM = "edição do vídeo: textos conferidos com a imagem"
+COM_A_IMAGEM, SEM_A_CONFERENCIA = "conferidos", "sem a conferência"
+
+
+def _imagem_do_texto(quadros):
+    """Os quadros do momento de um texto lado a lado (JPEG, bytes)."""
+    import io
+    from PIL import Image
+    folha = Image.new("RGB", (sum(q.width for q in quadros) + 6 * (len(quadros) - 1), quadros[0].height))
+    x = 0
+    for quadro in quadros:
+        folha.paste(quadro, (x, 0))
+        x += quadro.width + 6
+    saida = io.BytesIO()
+    folha.save(saida, "JPEG", quality=80)
+    return saida.getvalue()
+
+
+def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False):
+    """
+    Os textos curtos do vídeo sem fala conferidos com os quadros do momento de cada um: o que a imagem não mostra dá lugar ao
+    que a IA escreve do que aparece ali, ou sai quando o novo não serve (_textos_curtos). fixo: o 1º é a frase do começo, já
+    escolhida. Sem os quadros ou sem a resposta da IA, ou quando sobrariam menos de 2, ficam todos como vieram.
+    """
+    import edicao_video
+    olhados = curtos[1:] if fixo else curtos
+    if not olhados:
+        return curtos
+    tempos = []
+    for texto, seguinte in zip(olhados, olhados[1:] + [{"inicio": duracao}]):
+        fim = max(min(texto.get("fim") or seguinte["inicio"], seguinte["inicio"]), texto["inicio"] + 0.6)
+        tempos += [min(texto["inicio"] + (fim - texto["inicio"]) * parte, duracao - 0.1) for parte in QUADROS_DE_CADA_TEXTO]
+    quadros, cada = videos.quadros_dos_tempos(video, tempos), len(QUADROS_DE_CADA_TEXTO)
+    dados = {}
+    if quadros:
+        imagens = [(_imagem_do_texto(quadros[i:i + cada]), "image/jpeg") for i in range(0, len(quadros), cada)]
+        lista = "\n".join(f"{i}. \"{texto['texto']}\"" for i, texto in enumerate(olhados, 1))
+        dados = edicao_video._json_das_fotos(PROMPT_DA_IMAGEM.format(nome=nome, textos=lista, limite=LIMITE_DO_TEXTO_CURTO),
+                                             imagens) or {}
+    respostas = dados.get("textos")
+    if not isinstance(respostas, list) or len(respostas) != len(olhados) or not all(isinstance(r, dict) for r in respostas):
+        registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, SEM_A_CONFERENCIA,
+                                     "sem a resposta da IA" if quadros else "sem os quadros", ok=None)
+        return curtos
+    certos, trocados, tirados = [], 0, 0
+    for texto, resposta in zip(olhados, respostas):
+        if resposta.get("combina") is not False:
+            certos.append(texto)
+            continue
+        novo = _textos_curtos([{"inicio": texto["inicio"], "texto": resposta.get("outro"), "forte": resposta.get("forte")}],
+                              duracao, do_produto, nome=nome)
+        if novo and all(novo[0]["texto"].lower() != outro["texto"].lower() for outro in curtos):
+            certos.append(dict(novo[0], **({"fim": texto["fim"]} if texto.get("fim") else {})))
+            trocados += 1
+        else:
+            tirados += 1
+    registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, COM_A_IMAGEM,
+                                 f"{trocados} trocado(s) e {tirados} tirado(s) de {len(olhados)}", ok=None)
+    prontos = curtos[:1] * bool(fixo) + certos
+    return prontos if len(prontos) >= 2 else curtos
+
+
 def _revisados(curtos):
     """
     Os textos curtos com a ortografia revisada, como os outros textos da tela ("Flexivel e macio", numa amostra de
@@ -462,8 +535,9 @@ def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
         trocas = pedido_das_trocas(video, duracao, "Use esses segundos para começar e acabar os textos.")
         dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao), frase, na_cena,
                                                    trocas))
-        marcas["textos"] = _revisados(_com_a_frase("" if na_cena else frase, _textos_curtos(
-            dados.get("textos"), duracao, (textos or {}).get("marcas") or (), permitidos, nome)))
+        do_produto, abre = (textos or {}).get("marcas") or (), "" if na_cena else frase
+        curtos = _com_a_frase(abre, _textos_curtos(dados.get("textos"), duracao, do_produto, permitidos, nome))
+        marcas["textos"] = _revisados(_que_a_imagem_mostra(video, nome, curtos, duracao, do_produto, fixo=bool(abre)))
         marcas["suspense"] = _numero(dados.get("suspense"), 1.5, max(1.5, duracao - 3.0))
     if isinstance(dados.get("musica"), bool):
         marcas["musica"] = dados["musica"]

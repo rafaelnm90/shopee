@@ -841,3 +841,39 @@ def test_o_texto_do_video_sem_fala_acompanha_a_imagem(monkeypatch):
     vindos = ee._textos_curtos([{"inicio": 1, "fim": 4.2, "texto": "Cabe na mochila"},
                                 {"inicio": 6, "fim": 5, "texto": "Seca logo depois"}], 20.0)
     assert [t.get("fim") for t in vindos] == [4.2, None]
+
+
+def test_o_texto_que_a_imagem_nao_mostra_da_lugar_a_outro(monkeypatch):
+    # Na amostra de 24/12/2026, "Dobra inteiro e volta" entrou 13 s antes de alguém dobrar o chinelo. A IA vê os quadros do
+    # momento de cada texto, diz qual não bate e escreve outro; o que não serve sai, e a frase do começo não é conferida.
+    from PIL import Image
+    anotados, pedidos, respostas = [], [], []
+    monkeypatch.setattr(ee.registro_processos, "registrar",
+                        lambda robo, processo, resultado, detalhe="", ok=True, **_: anotados.append((processo, resultado, detalhe)))
+    vistos = []
+    monkeypatch.setattr(videos, "quadros_dos_tempos",
+                        lambda video, tempos: vistos.append(tempos) or [Image.new("RGB", (24, 42)) for _ in tempos])
+    monkeypatch.setattr(edicao_video, "_json_das_fotos",
+                        lambda pedido, imagens: pedidos.append((pedido, len(imagens))) or respostas[0])
+
+    def texto(inicio, frase, **mais):
+        return {"inicio": inicio, "texto": frase, "forte": "", "emoji": "", **mais}
+    curtos = [texto(0.0, "Achei o meu chinelo"), texto(3.0, "O preto combina", fim=6.0), texto(6.0, "Dobra inteiro e volta"),
+              texto(12.0, "Pisa macio na calçada"), texto(16.0, "Cabe na mochila")]
+    combina, trocado = {"combina": True}, {"combina": False, "outro": "A tira marrom é larga", "forte": "larga"}
+    respostas[:] = [{"textos": [combina, trocado, {"combina": False, "outro": "Alivia o cansaço"}, combina]}]
+    prontos = ee._que_a_imagem_mostra("v.mp4", "Chinelo", curtos, 20.0, fixo=True)
+    assert [(t["inicio"], t["texto"], t["forte"], t.get("fim")) for t in prontos] == [
+        (0.0, "Achei o meu chinelo", "", None), (3.0, "O preto combina", "", 6.0),
+        (6.0, "A tira marrom é larga", "larga", None), (16.0, "Cabe na mochila", "", None)]
+    # Dois quadros de cada texto conferido, dentro do tempo dele.
+    assert vistos == [[4.05, 5.4, 8.1, 10.8, 13.4, 15.2, 17.4, 19.2]] and pedidos[0][1] == 4
+    assert '1. "O preto combina"' in pedidos[0][0] and "Achei o meu chinelo" not in pedidos[0][0]
+    assert anotados == [(ee.PROCESSO_DA_IMAGEM, ee.COM_A_IMAGEM, "1 trocado(s) e 1 tirado(s) de 4")]
+    # A resposta torta, a falta dos quadros ou a que tiraria quase tudo deixam os textos como vieram.
+    for resposta in ({}, {"textos": [combina]}, {"textos": [{"combina": False}] * 5}):
+        respostas[:] = [resposta]
+        assert ee._que_a_imagem_mostra("v.mp4", "Chinelo", curtos, 20.0) == curtos
+    monkeypatch.setattr(videos, "quadros_dos_tempos", lambda video, tempos: [])
+    assert ee._que_a_imagem_mostra("v.mp4", "Chinelo", curtos, 20.0) == curtos
+    assert anotados[-1] == (ee.PROCESSO_DA_IMAGEM, ee.SEM_A_CONFERENCIA, "sem os quadros")

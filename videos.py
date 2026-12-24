@@ -1220,6 +1220,31 @@ def folha_de_quadros(caminho, destino, quantos=6, largura=200, timeout=120):
     return os.path.exists(destino)
 
 
+def quadros_dos_tempos(caminho, tempos, largura=240, timeout=120):
+    """
+    [imagem do PIL, RGB]: o quadro do vídeo em cada um dos tempos (segundos, em ordem crescente), com essa largura, lidos numa
+    passada só do vídeo; [] quando falta algum ou o vídeo não abre.
+    """
+    from PIL import Image
+    tempos = sorted(round(max(0.0, tempo), 3) for tempo in tempos)
+    do_quadro = tamanho_do_quadro(caminho)
+    if not tempos or not do_quadro[0]:
+        return []
+    altura = _par(do_quadro[1] * largura / do_quadro[0])
+    # De cada tempo, o 1º quadro a partir dele: o que vem depois do último escolhido antes do tempo.
+    escolha = "+".join(f"gte(t,{tempo})*(isnan(prev_selected_t)+lt(prev_selected_t,{tempo}))" for tempo in tempos)
+    try:
+        bruto = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vf", f"select='{escolha}',scale={largura}:{altura}",
+                                "-fps_mode", "vfr", "-an", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                               capture_output=True, timeout=timeout).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    cada = largura * altura * 3
+    if len(bruto) != cada * len(tempos):
+        return []
+    return [Image.frombytes("RGB", (largura, altura), bruto[i * cada:(i + 1) * cada]) for i in range(len(tempos))]
+
+
 def tamanho_do_quadro(caminho, timeout=30):
     """(largura, altura) do vídeo pelo ffprobe, sem o asyncio do dimensoes; (None, None) se não der para ler."""
     try:
