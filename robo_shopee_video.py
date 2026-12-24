@@ -8681,6 +8681,11 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
         avisar(f"⚠️ Robô da Shopee Vídeo: pulei o vídeo. A IA viu possível violação das diretrizes: "
                f"{textos['motivo'] or 'sem motivo'}")
         raise Parada("a IA viu violação das diretrizes", do_video=True)
+    # O logo de uma loja, o @ de outra pessoa ou a marca de outro app por cima do vídeo da fonte (assistente.logo_que_tira);
+    # o vídeo de IA do dia é do próprio robô.
+    logo = "" if video.get("video_ia") else assistente.logo_que_tira(textos, fonte)
+    if logo:
+        raise Parada(f"o vídeo tem por cima: {logo}", do_video=True)
     # Bebida alcoólica em espera enquanto a página oficial das diretrizes a proíbe: fica de lado
     # antes dos produtos a mais e da edição. Escolha do Rafael (31/10, P111): DECISOES.md,
     # Shopee Vídeo.
@@ -9977,7 +9982,7 @@ def grade_inteira_pendente(agora=None):
     return (ler_estado().get("grade_inteira_em") or "") < limite
 
 
-def anotar_visualizacoes(d, agora=None, no_curso=False):
+def anotar_visualizacoes(d, agora=None, no_curso=False, inteira=None):
     """
     No Perfil, acha na grade, pela marca, cada vídeo que o robô postou nos últimos
     DIAS_DAS_VISUALIZACOES dias e anota as visualizações dele no rascunho (vistas). Rola a
@@ -9985,15 +9990,16 @@ def anotar_visualizacoes(d, agora=None, no_curso=False):
     também as dos fixados (P300 1). Todos os vídeos lidos, também os que o Rafael postou à mão, ficam na grade do dia
     (_guardar_a_grade_do_dia, P457 1). no_curso: a leitura junto da Saúde da manhã, com o robô pausado pelo curso, que
     olha ROLADAS_NO_CURSO telas a mais mesmo sem nenhum post do robô. Fora do curso, uma vez por mês, vai até o fim da
-    grade (grade_inteira_pendente). Devolve (achados, procurados).
+    grade (grade_inteira_pendente), e também com inteira=True, o passo grade do explorar. Devolve (achados, procurados).
     """
     limite = _momento(agora_br(agora) - timedelta(days=DIAS_DAS_VISUALIZACOES))
     procurados = sorted((r for r in listar("postado") if r.get("marca") and (r["postado_em"] or "") >= limite),
                         key=lambda r: (r["postado_em"], r["id"]), reverse=True)
     mandados = assistente.para_achar_na_grade(agora)
-    if not procurados and not mandados and not no_curso:
+    if not procurados and not mandados and not no_curso and not inteira:
         return 0, 0
-    inteira = not no_curso and grade_inteira_pendente(agora)
+    if inteira is None:
+        inteira = not no_curso and grade_inteira_pendente(agora)
     ir_ao_perfil(d)
     achados, vistos, anterior, todos = {}, set(), None, []
     roladas = ROLADAS_NO_CURSO if no_curso else ROLADAS_DA_GRADE_INTEIRA if inteira else ROLADAS_DA_GRADE

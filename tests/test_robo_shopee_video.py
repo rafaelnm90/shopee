@@ -2999,6 +2999,20 @@ def test_violacao_com_o_titulo_vazio_pula_o_video_na_hora(monkeypatch, avisos):
     assert robo.listar("pulado") and any("possível violação" in aviso and "lingerie" in aviso for aviso in avisos)
 
 
+@pytest.mark.parametrize("do_rafael, pula", [((), True), (("autorais",), False)])
+def test_o_robo_deixa_de_lado_o_video_dos_outros_com_logo_por_cima(monkeypatch, avisos, do_rafael, pula):
+    _fonte(monkeypatch)
+    monkeypatch.setattr(robo.assistente.apelacoes, "FONTES_PROPRIAS", do_rafael)
+
+    async def textos(arquivo, nome, **_k):
+        return {"violacao": False, "motivo": "", "titulo": TITULO, "comentario": "Amei! #achadinhos", "logo": "loja"}
+
+    monkeypatch.setattr(robo.assistente, "textos_do_video", textos)
+    resultado = robo.rodada(preparar=True, d=AppDeMentira(), agora=momento("2026-10-22 23:59"))
+    assert ("o vídeo tem por cima: logo ou nome de loja" in resultado) is pula
+    assert bool(robo.listar("pulado")) is pula
+
+
 def test_ia_sem_o_json_ou_sem_o_titulo_anota_qual_dos_dois(monkeypatch, avisos):
     # Sem erro do Google, o registro diz se a IA respondeu sem o JSON ou com o JSON sem o título.
     from conftest import consultar
@@ -10343,6 +10357,10 @@ def test_uma_vez_por_mes_fora_do_curso_a_leitura_vai_ate_o_fim_da_grade(monkeypa
     robo.anotar_visualizacoes(app, momento("2026-12-31 08:00"))
     assert app.roladas == 0 and not robo.grade_inteira_pendente(momento("2027-01-26 08:00"))
     assert robo.grade_inteira_pendente(momento("2027-01-28 08:00"))
+    # A pedido do Claude (o passo grade do explorar), vai até o fim mesmo sem nenhum post dos últimos dias.
+    app = AppDaGrade(list(telas))
+    assert robo.anotar_visualizacoes(app, momento("2027-01-20 08:00"), inteira=True) == (0, 0) and app.roladas >= 2
+    assert not robo.grade_inteira_pendente(momento("2027-02-10 08:00"))
 
 
 def test_sem_video_com_marca_nao_abre_o_perfil(monkeypatch):

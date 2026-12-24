@@ -3221,7 +3221,8 @@ def separar_passos(texto):
                   "escrever", "pagina-inicial",
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
-                  "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "ajudante", "vitrine", "destaque"}
+                  "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "ajudante", "vitrine", "destaque",
+                  "grade"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -3348,6 +3349,24 @@ def exclusivas_no_explorar(d):
     except robo.Parada as e:
         return False, str(e)
     return bool(lidas), f"{lidas} loja(s) lida(s)"
+
+
+def grade_no_explorar(d):
+    """
+    O passo grade do explorar: a grade do Perfil lida até o fim, com as visualizações de cada vídeo, como o robô lê uma vez por mês
+    fora do curso (robo_shopee_video.anotar_visualizacoes), para comparar os vídeos de agora com os de meses atrás. Só rola; no
+    log, só quantos vídeos.
+    """
+    import robo_shopee_video as robo   # o robô importa este módulo: só aqui, na hora do passo
+    import visualizacoes_shopee_video as visualizacoes
+    try:
+        robo.anotar_visualizacoes(d, inteira=True)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
+    except robo.Parada as e:
+        return False, str(e)
+    lida = visualizacoes.ultima_leitura_da_grade()
+    return bool(lida), f"{lida['videos'] if lida else 0} vídeo(s) lido(s) na grade"
 
 
 # O passo destaque:N do explorar conta, na hora, os Vídeos em Destaque de até N produtos dos próximos vídeos da fonte, como o
@@ -3477,6 +3496,8 @@ def fazer_passo(d, nome, argumento):
         return campanhas_no_explorar(d)
     if nome == "exclusivas":
         return exclusivas_no_explorar(d)
+    if nome == "grade":
+        return grade_no_explorar(d)
     if nome == "vitrine":
         return vitrine_no_explorar(d, argumento)
     if nome == "destaque":

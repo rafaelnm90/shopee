@@ -31,6 +31,7 @@ import unicodedata
 from collections import Counter
 from datetime import datetime, timedelta
 
+import apelacoes_shopee_video as apelacoes
 import api_shopee
 import convites_nos_grupos
 import db
@@ -209,6 +210,10 @@ def por_usar():
                   key=lambda video: video.get("data_captura") or "", reverse=True)
 
 
+# Desde as punições de 03/11/2026, o vídeo novo do Rafael aparece para menos da metade das pessoas de antes, e os que vendem são
+# os postados antes delas: com a conta nos pontos da suspensão e poucos dias para eles zerarem, os campeões guardados esperam o
+# dia 1º, porque o mesmo vídeo nunca volta. Os outros vídeos seguem. Decisão do Claude pela P449 1 (24/12/2026): DECISOES.md,
+# Shopee Vídeo.
 def na_frente(agora=None):
     """
     Os vídeos que vão na frente da fila da escolha: um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, e depois
@@ -235,7 +240,8 @@ def _na_frente(agora):
         if video["item"] not in esperam:
             de_cada.setdefault(video["item"], video)
     em_ordem = sorted(de_cada.values(), key=lambda video: -(video.get("comissao") or 0))
-    return ([video for video in em_ordem if not video.get("loja")][:NA_FRENTE]
+    quantos = 0 if apelacoes.falta_pouco_para_zerar(agora or _agora()) else NA_FRENTE
+    return ([video for video in em_ordem if not video.get("loja")][:quantos]
             + [video for video in em_ordem if video.get("loja")][:LOJAS_NA_FRENTE])
 
 
@@ -660,8 +666,10 @@ def linha_do_painel():
     livres, lojas, linhas = por_usar(), ofertas_exclusivas.lojas(), []
     das_lojas = sum(1 for video in livres if video.get("loja"))
     if ler().get("feita_em"):
+        vez = (f"Eles esperam o dia {apelacoes.quando_zeram()}, quando os pontos da sua conta zeram e os vídeos novos voltam a "
+               "aparecer para mais gente." if apelacoes.falta_pouco_para_zerar() else "Eles vão na frente da fila.")
         linhas.append(f"🏆 <b>Campeões:</b> {len(livres) - das_lojas} vídeo(s) novo(s) dos produtos que já venderam pelos seus "
-                      "vídeos, achados nos grupos em que você está. Eles vão na frente da fila.")
+                      f"vídeos, achados nos grupos em que você está. {vez}")
     if lojas:
         convite = "1 loja convidou você" if len(lojas) == 1 else f"{len(lojas)} lojas convidaram você"
         maior = f"{lojas[0]['comissao']:.1f}".replace(".", ",")

@@ -17,8 +17,10 @@ PROMETE_SAUDE = "promete saúde ou bem-estar"
 PROMETE_NO_CORPO = "promete resultado no corpo"
 PROMETE_DEMAIS = "promete o que o vídeo não mostra"
 
-_CORPO = r"(?:o|os|a|as|seu|sua|seus|suas) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna|mente|pele)"
+_CORPO = (r"(?:o|os|a|as|(?:a |o )?(?:seu|sua|meu|minha)s?) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna"
+          r"|mente|pele)")
 _PELOS = r"(?:cabelos?|fios?|barba|unhas?|c[íi]lios|sobrancelhas?)"
+_FORMAS = r"(?:(?:o|os|a|as|no|na|ao|seu|sua|meu|minha) )?(?:corpo|busto|bumbum|cintura|barriga|seios?|silhueta|quadril|gl[úu]teos?)"
 _PROMESSAS = (
     (PROMETE_SAUDE, re.compile(
         r"\balivi\w*|\bcura(?:r|m)?\b|\bemagre\w*|\bdor(?:es)?\b(?! de cabe[çc]a)|\bbem[- ]estar\b|\bcircula[çc][ãa]o\b(?! d[eo] ar)"
@@ -35,14 +37,16 @@ _PROMESSAS = (
         r"|\b(?:espinhas?|cravos?|olheiras?|melasma)\b(?! da [íi]ndia)"
         r"|\bperd\w+ (?:\w+ ){0,2}(?:peso|barriga|medidas|quilos?)\b|\bsec\w+ (?:a )?barriga\b"
         r"|\bqueim\w+ (?:\w+ ){0,2}(?:gordur\w+|calorias?)\b|\bbarriga (?:chapada|negativa|sequinha)\b"
+        r"|\b(?:firm|model|mold|afin|empin|levant)(?:a|am|ou|aram|ar) (?:bem )?" + _FORMAS + r"\b"
         r"|\bimunidade\b|\bcolesterol\b|\bdiabet\w*|\bpress[ãa]o alta\b|\bdetox\b", re.I)),
     (PROMETE_DEMAIS, re.compile(
         r"\bgarant(?!a [oa]s? s|a j[áa]|ir [oa]s? s)\w*|\bdurar[áa]?\b"
         r"|\bduram? (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
         r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
-        r"|\baguentam? (?:o tranco|tudo|qualquer|pancadas?|anos)\b"
+        r"|\baguentam? (?:o tranco|tudo|qualquer|pancadas?|anos|at[ée] (?!\d))"
         r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|deforma|machuca"
-        r"|mancha|encolhe|aperta)r?\b|\bn[ãa]o (?:vai )?marca[mr]? " + _CORPO + r"\b"
+        r"|mancha|encolhe|aperta)[mr]?\b|\b(?:n[ãa]o (?:vai )?|nem |nunca (?:mais )?|nada |nenhum\w* (?:\w+ )?)marc(?:a|am|ar|ou) "
+        + _CORPO + r"\b|\b(?:sem|nem|nunca|nada|nenhum\w*) (?:\w+ ){0,2}(?:machuc|apert)(?:a|am|ar|ou)\b(?! (?:\w+ )?bot)"
         r"|\bsem (?:\w+ ){0,4}(?:quebrar|rasgar|estragar|enferrujar|desbotar|deformar|machucar)\b(?! a cabe[çc]a)"
         r"|\b(?:sem|n[ãa]o|nem|evit\w+|nada de|chega de|adeus) (?:\w+ ){0,6}escorreg\w*"
         r"|\b(?:sem|evit\w+|nada de|chega de|adeus) (?:\w+ ){0,4}(?:quedas?|tombos?|acidentes?|cair)\b"
@@ -50,11 +54,16 @@ _PROMESSAS = (
         r"|\b(?:e|mais|bem|super|muito|t[ãa]o) segur[oa]s?\b"
         r"|\b(?:anda|pisa|caminha)\w* (?:\w+ ){0,4}(?:molhad|[úu]mid|escorregadi)\w*"
         r"|\b(?:sem|nem) (?:uma|nenhuma) gota\b|\bzero (?:[óo]leo|gordura)\b"
+        r"|\bcor(?:es)? firmes?\b|\bcor(?:es)? (?:\w+ ){0,3}n[ãa]o (?:sai|saem|some|somem|solta|soltam)\b(?! d[ae] )"
+        r"|\bn[ãa]o solta (?:a )?(?:cor|tinta)\b"
+        r"|\bsola (?:\w+ ){0,2}gruda\w*|\bgrud\w+ no ch[ãa]o\b"
         r"|\b(?:mesmo|nem|at[ée] (?:em|n[oa]s?|com)) (?:\w+ ){0,6}(?:molhad|[úu]mid)\w*", re.I)),
 )
 # O que o produto faz, quando o nome dele diz: o "massageador de pescoço" pode dizer que massageia, a "calcinha sem marcar",
-# que não marca o corpo, e o "removedor de cravos", que tira o cravo; que alivia a dor ou que faz o cabelo crescer, nunca.
-_O_QUE_ELE_FAZ = re.compile(r"\b(massag|relax|postur|ortop[ée]d|crav|espinh|olheir)|\b(?:n[ãa]o|sem) (manch|marc|apert|encolh)", re.I)
+# que não marca o corpo, o "removedor de cravos", que tira o cravo, e a "cinta modeladora", que modela; que alivia a dor ou que
+# faz o cabelo crescer, nunca.
+_O_QUE_ELE_FAZ = re.compile(r"\b(massag|relax|postur|ortop[ée]d|crav|espinh|olheir|model(?=a))"
+                            r"|\b(?:n[ãa]o|sem) (manch|marc|apert|encolh)", re.I)
 
 
 def _faz(texto):

@@ -5223,6 +5223,7 @@ def test_as_amostras_dos_textos_mostram_cada_opcao_e_o_porque(monkeypatch, tmp_p
     import json
 
     import casos_robo
+    import estilos_da_edicao
     import narracao_shopee_video as narracao
     pasta, fonte, pedidos = tmp_path / "caso", [], []
     pasta.mkdir()
@@ -5247,6 +5248,11 @@ def test_as_amostras_dos_textos_mostram_cada_opcao_e_o_porque(monkeypatch, tmp_p
     monkeypatch.setattr(narracao, "sem_fala", lambda arquivo: arquivo.endswith("2.mp4"))
     monkeypatch.setattr(narracao, "roteiro_do_tamanho", lambda video, nome, duracao, palavras: (
         "Que frio na madrugada! Ela traz praticidade. Toque no produto aqui embaixo."))
+
+    def dos_momentos(video, estilo, nome, duracao, frase, na_cena, marcas, emojis, diario):
+        assert na_cena and frase == ""          # a opção desse vídeo não serve
+        diario.extend([[1, 0.5, 4.0, "a manta aberta", "Segredo guardado", ""], [2, 4.0, 8.0, "a manta", "", "sem o que dizer"]])
+    monkeypatch.setattr(estilos_da_edicao, "textos_dos_momentos", dos_momentos)
     assert edicao_video.fazer_as_amostras_dos_textos() == 0
     assert pedidos == [("0.mp4", True), ("2.mp4", False), ("3.mp4", True)]
     guardadas = json.loads((pasta / "textos.json").read_text(encoding="utf-8"))
@@ -5257,8 +5263,23 @@ def test_as_amostras_dos_textos_mostram_cada_opcao_e_o_porque(monkeypatch, tmp_p
     assert ["voz" in amostra for amostra in guardadas] == [False, True, False]
     assert guardadas[1]["voz"]["comercial"] == ["Ela traz praticidade."] and guardadas[1]["voz"]["duracao"] == 12.0
     assert "Fala da narração: 1 de 1 vídeo(s) sem fala; 1 frase(s) com tom de comercial" in log and "madrugada" not in log
+    assert guardadas[1]["estilos"]["zoeira"]["momentos"][0][3] == "a manta aberta" and "estilos" not in guardadas[0]
+    assert "Textos curtos, dinamico: 1 em 2 momento(s)" in log and "fora: sem o que dizer" in log
     assert "Textos: 3 de 3 vídeo(s) com a resposta da IA, 3 acima do tamanho" in log and "Segredo" not in log
     assert "Frase do começo: 2 de 3 com uma opção que serve; 3 opções" in log and "'serve para qualquer produto': 1" in log
+
+
+def test_a_resposta_da_ia_com_um_erro_de_escrita_ainda_se_le():
+    # Na amostra das 16h30 de 24/12/2026, 5 de 11 respostas com os textos dos momentos não abriram.
+    ler = edicao_video._json_do_texto
+    assert ler('```json\n{"a": 1, "lista": [1, 2,],}\n```') == {"a": 1, "lista": [1, 2]}
+    assert ler('{"texto": "duas\nlinhas"}') == {"texto": "duas\nlinhas"}
+    quebrada = '{"historia": "x", "textos": [{"numero": 1, "texto": "Cabe tudo"}, {"numero": 2, "texto": "a "caixa" azul"}]}'
+    assert ler(quebrada) == {"textos": [{"numero": 1, "texto": "Cabe tudo"}]}
+    dentro = '{"textos": [{"numero": 1, "jeitos": [{"texto": "Cabe tudo"}]}, {"numero": 2, "jeitos": [{"texto": "a "caixa""}]}]}'
+    assert ler(dentro) == {"textos": [{"numero": 1, "jeitos": [{"texto": "Cabe tudo"}]}]}
+    for texto in ("", None, "não sei", "[1, 2]", '{"a": "b" "c"}'):
+        assert ler(texto) is None
 
 
 def test_a_frase_do_comeco_entra_no_lugar_do_nome_e_da_vantagem():

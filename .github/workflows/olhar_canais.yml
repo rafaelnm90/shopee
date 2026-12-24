@@ -10,6 +10,7 @@ name: Olhar os canais e grupos (cifrado)
 #   busca   em que lugar os canais dele aparecem na busca do Telegram, e os canais parecidos com os dele;
 #   fontes  quem manda vídeo com link da Shopee, dos canais e grupos em que a conta já está, e se os robôs capturam;
 #   fontes-fora  o que acontece com cada grupo da lista do Espião, e os canais abertos fora dela que mandam vídeo com link;
+#   vendidos  os vídeos dos canais dele que são dos produtos que mais venderam pela Shopee Vídeo;
 #   apagar  depois de lido: apaga o pacote no servidor e o ramo.
 #
 # O repositório e os logs do Actions são públicos: o arquivo só abre com a chave do servidor, e aqui
@@ -20,7 +21,7 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [olhar, radar, vistas, grupos, busca, fontes, fontes-fora, apagar]
+        options: [olhar, radar, vistas, grupos, busca, fontes, fontes-fora, vendidos, apagar]
         default: olhar
       horas:
         description: "Quantas horas para trás (vazio: 3 no olhar, 24 no radar; no máximo 48)"

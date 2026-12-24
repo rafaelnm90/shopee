@@ -13,7 +13,8 @@ dizem em quais grupos dos outros as pessoas podem divulgar (convites_nos_grupos.
 canais dele aparecem quando alguém procura no Telegram, e quais canais o Telegram mostra como parecidos com os dele. As
 fontes dizem que canais e grupos dos outros, em que a conta já está, mandam vídeo com link da Shopee, e se os robôs já os
 capturam. As fontes de fora dizem o que acontece com cada grupo da lista do Espião e que canais abertos, dos que a busca do
-Telegram mostra, mandam vídeo com link, lidos sem entrar em nenhum.
+Telegram mostra, mandam vídeo com link, lidos sem entrar em nenhum. Os vendidos trazem os vídeos dos canais dele que são dos
+produtos que mais venderam pela Shopee Vídeo, para o Claude ver o que os fez vender.
 
 Quem lê é a conta principal, dentro do divulgacao_canal: uma sessão do Telethon não pode estar em dois processos. O
 olhar_canais.yml deixa o pedido no banco (CHAVE), o laço da conta (loop_da_conta) o atende em poucos segundos, só
@@ -22,7 +23,7 @@ lendo, e o resultado fica em PASTA até o próximo. Usado por: divulgacao_canal 
 O repositório e os logs do Actions são públicos, e aqui há nomes e mensagens de pessoas: o pacote só sai cifrado, com
 a chave do registro_privado, e no log vão só as contagens.
 
-    python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas | grupos | busca | fontes | fontes-fora
+    python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas | grupos | busca | fontes | fontes-fora | vendidos
                                                              pede e espera ficar pronto (no servidor)
     python3 olhar_canais.py cifrado                          o último pacote, cifrado (no servidor)
     python3 olhar_canais.py apagar                           apaga o último pacote (no servidor)
@@ -62,8 +63,8 @@ PROCESSO = "olhar do Claude"
 CHAVE = "olhar_canais"
 PASTA = os.path.expanduser("~/shopee_video/olhar")
 OLHAR, RADAR, VISTAS, GRUPOS, BUSCA, FONTES = "olhar", "radar", "vistas", "grupos", "busca", "fontes"
-FONTES_DE_FORA = "fontes-fora"
-TIPOS = (OLHAR, RADAR, VISTAS, GRUPOS, BUSCA, FONTES, FONTES_DE_FORA)
+FONTES_DE_FORA, VENDIDOS = "fontes-fora", "vendidos"
+TIPOS = (OLHAR, RADAR, VISTAS, GRUPOS, BUSCA, FONTES, FONTES_DE_FORA, VENDIDOS)
 PEDIDO, PRONTO, FALHOU = "pedido", "pronto", "falhou"
 
 PASTAS_DO_SISTEMA = ("/usr/local/bin", "/usr/bin", "/bin")
@@ -934,6 +935,66 @@ async def fontes_de_fora(client, _horas, pasta):
     return contas
 
 
+# Dos produtos que mais venderam pelos vídeos dele, quantos olhar, e quantos vídeos trazer de cada um: o mais antigo (na conta
+# dele, o que vende é vídeo de meses atrás) e o mais visto.
+VENDIDOS_OLHADOS, POSTS_POR_VENDIDO, VIDEOS_POR_VENDIDO = 8, 30, 2
+TAMANHO_DOS_VENDIDOS = 36 * 1024 * 1024        # cifrado, o pacote cresce um terço, e o GitHub reclama acima de 50 MB
+
+
+async def _posts_do_vendido(client, campeao, conversas):
+    """[(nome da conversa, mensagem)] dos posts com vídeo do produto nos canais e grupos do Rafael, do mais antigo ao mais novo."""
+    from telethon.tl.types import InputMessagesFilterVideo
+    procuras = (videos_dos_campeoes.ler().get("buscas") or {}).get(campeao["id"]) or re.findall(
+        r"[^\W\d_]{4,}", campeao["nome"])[:2]
+    achados = {}
+    for chat_id, nome in conversas:
+        for procura in procuras:
+            async for m in client.iter_messages(int(chat_id), search=procura, filter=InputMessagesFilterVideo(),
+                                                limit=POSTS_POR_VENDIDO):
+                achados.setdefault((chat_id, m.id), (nome, m))
+    return sorted(achados.values(), key=lambda par: par[1].date)
+
+
+async def vendidos(client, _horas, pasta):
+    """
+    Os vídeos dos canais do Rafael que são dos produtos que mais venderam pela Shopee Vídeo (videos_dos_campeoes.campeoes), no
+    vendidos.md: de cada produto, a linha de todo post achado (a data, as visualizações, a duração e o texto) e o arquivo dos
+    VIDEOS_POR_VENDIDO. Só lê.
+    """
+    conversas, partes, sobra = conversas_do_rafael(), [], TAMANHO_DOS_VENDIDOS
+    contas = {"buscas": 0, "posts": 0, "videos": 0, "sem_abrir": 0}
+    for i, campeao in enumerate(videos_dos_campeoes.campeoes()[:VENDIDOS_OLHADOS], 1):
+        linhas = [f"## {i}. {campeao['nome']}", f"{campeao['unidades']} unidade(s) e R$ {campeao['comissao']:.2f} de comissão em "
+                  f"{videos_dos_campeoes.DIAS_DAS_VENDAS} dias"]
+        contas["buscas"] += 1
+        try:
+            posts = await _posts_do_vendido(client, campeao, conversas)
+        except Exception as erro:
+            contas["sem_abrir"] += 1
+            partes.append("\n".join(linhas + [f"não abriu ({type(erro).__name__})"]))
+            continue
+        contas["posts"] += len(posts)
+        escolhidos = [m for _nome, m in posts[:1]] + sorted(
+            (m for _nome, m in posts[1:]), key=lambda m: -(getattr(m, "views", None) or 0))[:VIDEOS_POR_VENDIDO - 1]
+        for nome, m in posts:
+            arquivo, tamanho = "", getattr(getattr(m, "file", None), "size", None) or 0
+            if any(m is escolhido for escolhido in escolhidos) and 0 < tamanho <= min(sobra, TAMANHO_DO_VIDEO):
+                destino = f"{i:02d}_{m.id}.mp4"
+                try:
+                    if await client.download_media(m, file=os.path.join(pasta, destino)):
+                        arquivo, sobra = f" | {destino}", sobra - tamanho
+                        contas["videos"] += 1
+                except Exception as erro:
+                    logger.warning(f"⚠️ [Olhar] Não consegui um vídeo dos vendidos: {type(erro).__name__}")
+            texto = " ".join((getattr(m, "message", None) or "").split())[:200]
+            linhas.append(f"- {m.date:%d/%m/%Y %H:%M} UTC | {nome} | {getattr(m, 'views', None) or 0} visualização(ões) | "
+                          f"{round(getattr(getattr(m, 'file', None), 'duration', None) or 0)} s{arquivo} | {texto}")
+        partes.append("\n".join(linhas))
+    with open(os.path.join(pasta, "vendidos.md"), "w", encoding="utf-8") as arquivo:
+        arquivo.write(f"# Os vídeos dos produtos que mais venderam (até {_agora():%d/%m %H:%M})\n\n" + "\n\n".join(partes) + "\n")
+    return contas
+
+
 async def atender(client):
     """Atende o pedido que espera, se houver um. Devolve o estado dele, ou None sem pedido."""
     pedido = _pedido_da_vez()
@@ -945,7 +1006,7 @@ async def atender(client):
     tipo = pedido.get("tipo") or OLHAR
     try:
         ler = {RADAR: radar, VISTAS: vistas, GRUPOS: grupos, BUSCA: busca,
-               FONTES: fontes, FONTES_DE_FORA: fontes_de_fora}.get(tipo, olhar)
+               FONTES: fontes, FONTES_DE_FORA: fontes_de_fora, VENDIDOS: vendidos}.get(tipo, olhar)
         contas = await ler(client, int(pedido.get("horas") or HORAS_PADRAO), provisoria)
     except Exception as erro:
         shutil.rmtree(provisoria, ignore_errors=True)
@@ -983,6 +1044,7 @@ def contagens(contas):
     nomes = {"conversas": "conversa(s)", "mensagens": "mensagem(ns)", "posts": "post(s) com visualizações",
              "imagens": "folha(s) de imagens",
              "deixam": "em que as pessoas divulgam", "buscas": "busca(s)", "aparece": "em que um canal dele aparece",
+             "videos": "vídeo(s) no pacote",
              "fontes_novas": "que manda(m) vídeo com link e os robôs não capturam",
              "fontes_da_lista": "grupo(s) na lista do Espião", "mandam": "que manda(m) vídeo com link",
              "de_fora": "em que a conta não está", "abertos": "canal(is) aberto(s) fora da lista com vídeo com link",

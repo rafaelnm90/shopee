@@ -1,7 +1,10 @@
 """apelacoes_shopee_video.py: cada punição da Shopee Vídeo ganha o texto do recurso e é lembrada de hora em hora até o Rafael decidir."""
 from datetime import datetime, timedelta
 
+import pytest
+
 import apelacoes_shopee_video as ap
+import db
 from conftest import rodar
 from fuso import fuso_horario
 
@@ -235,6 +238,14 @@ def test_pontos_zeram_no_comeco_de_cada_trimestre():
     assert "nenhum post" in ap.rotulo_dos_pontos(12, novembro)
     assert "até <b>6 por dia</b> (fica <b>2 a 3</b>)" in ap.rotulo_dos_pontos(7, novembro, 8, 12)
     assert "até <b>2 por dia</b> (fica <b>2</b>)" in ap.rotulo_dos_pontos(9, novembro, 8, 12)
+
+
+@pytest.mark.parametrize("dia, pontos, falta", [("2026-12-24", 8, True), ("2026-12-22", 6, True), ("2026-12-21", 8, False),
+                                                ("2026-12-24", 5, False), ("2027-01-01", 8, False), ("2026-06-25", 9, True)])
+def test_falta_pouco_para_os_pontos_zerarem(bm, dia, pontos, falta):
+    quando = datetime.strptime(dia, "%Y-%m-%d").replace(hour=12, tzinfo=fuso_horario)
+    db.salvar_config(ap.CHAVE_DA_SAUDE, {"saude_pontos": pontos, "saude_lida_em": f"{min(dia, '2026-12-31')} 08:00:00"})
+    assert ap.falta_pouco_para_zerar(quando) is falta
 
 
 def test_medicao_separa_os_posts_com_o_produto_achado_pela_ia():

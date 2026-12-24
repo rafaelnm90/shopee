@@ -76,6 +76,8 @@ PONTOS_DA_SUSPENSAO = 6
 # (None = para sempre). Os pontos zeram no começo de cada trimestre (MESES_DO_TRIMESTRE).
 BANIMENTOS = ((15, None), (12, 30), (9, 7), (6, 3))
 MESES_DO_TRIMESTRE = (1, 4, 7, 10)
+# A quantos dias de os pontos zerarem o que é mais forte passa a esperar (falta_pouco_para_zerar).
+DIAS_ATE_ZERAR = 10
 # A escada dos posts por dia pelos pontos (P144 e P145, escolhas do Rafael em 03/11/2026):
 # de 0 a 3 pontos, a faixa do painel; acima, (a partir de quantos pontos, a parte da faixa do
 # painel, o teto por dia). A parte é sempre da faixa que o Rafael pôs no painel, não do teto do
@@ -122,10 +124,16 @@ def inicio_do_trimestre(agora=None):
     return agora.replace(month=mes, day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
+def _proximo_trimestre(agora=None):
+    """O começo do trimestre seguinte: a hora em que os pontos zeram de novo."""
+    inicio = inicio_do_trimestre(agora)
+    mes = inicio.month + 3
+    return inicio.replace(year=inicio.year + (mes > 12), month=(mes - 1) % 12 + 1)
+
+
 def quando_zeram(agora=None):
     """O dia em que os pontos zeram de novo ("01/01"): o começo do trimestre seguinte."""
-    mes = inicio_do_trimestre(agora).month + 3
-    return f"01/{(mes - 1) % 12 + 1:02d}"
+    return _proximo_trimestre(agora).strftime("%d/%m")
 
 
 def pontos_de_agora(estado=None, agora=None):
@@ -143,6 +151,16 @@ def pontos_de_agora(estado=None, agora=None):
     if lida[:10] < inicio_do_trimestre(agora).strftime("%Y-%m-%d"):
         return 0
     return pontos
+
+
+def falta_pouco_para_zerar(agora=None):
+    """
+    A conta está com os pontos da suspensão (o Nível 0 na hora, artigo 224365 da Central de Ajuda), e eles zeram em até
+    DIAS_ATE_ZERAR dias: o vídeo mais forte rende mais depois do que agora (videos_dos_campeoes).
+    """
+    agora = agora or datetime.now(fuso_horario)
+    return (_proximo_trimestre(agora) - agora <= timedelta(days=DIAS_ATE_ZERAR)
+            and pontos_de_agora(agora=agora) >= PONTOS_DA_SUSPENSAO)
 
 
 def degrau_dos_pontos(pontos):

@@ -27,14 +27,22 @@ def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
                           ("Pisa tranquila no chão molhado", promessas.PROMETE_DEMAIS),
                           ("Comida sequinha sem uma gota de óleo", promessas.PROMETE_DEMAIS),
                           ("O branco não mancha", promessas.PROMETE_DEMAIS), ("Não aperta o pé", promessas.PROMETE_DEMAIS),
-                          ("Achei o chinelo que não marca os pés", promessas.PROMETE_DEMAIS)):
+                          ("Achei o chinelo que não marca os pés", promessas.PROMETE_DEMAIS),
+                          ("A cor firme não sai", promessas.PROMETE_DEMAIS), ("A cor do tecido não solta", promessas.PROMETE_DEMAIS),
+                          ("Tem sola que gruda", promessas.PROMETE_DEMAIS),
+                          # As da amostra das 17h02 de 24/12/2026.
+                          ("O tecido estica sem apertar nada", promessas.PROMETE_DEMAIS),
+                          ("As alças não machucam os ombros", promessas.PROMETE_DEMAIS),
+                          ("Nenhum elástico marca a minha pele", promessas.PROMETE_DEMAIS),
+                          ("O fundo aguenta até tijolo", promessas.PROMETE_DEMAIS)):
         assert promessas.promessa(texto) == porque, texto
     for texto in ("Já sei com que roupa eu vou na festa", "Garanta o seu aqui embaixo", "Arruma tudo sem dor de cabeça",
                   "Seca até o chão molhado", "Durante a chuva, a roupa seca", "Conforto o dia todo", "", None,
                   "O chinelo velho escorrega no piso molhado", "Monta sem quebrar a cabeça", "Troca o piso sem quebradeira",
-                  "Segura firme o celular", "Vem com a trava de segurança para o armário", "Prepare com menos óleo", "Aguenta 20 kg na parede",
+                  "Segura firme o celular", "Vem com a trava de segurança para o armário", "Prepare com menos óleo",
+                  "Aguenta 20 kg na parede", "Aguenta até 20 kg", "Liga sem apertar o botão", "Marca a página do livro",
                   "A alça segura a bolsa no ombro", "Tira a mancha do sofá", "Aperta o botão e pronto", "Não amassa na mala",
-                  "Não marca a roupa por baixo"):
+                  "Não marca a roupa por baixo", "A cor que não sai de moda", "O pó gruda no pano", "Uma cor para cada roupa"):
         assert promessas.promessa(texto) == "", texto
 
 
@@ -50,6 +58,13 @@ def test_resultado_no_corpo_de_quem_usa_e_promessa():
                   "Seca 8 quilos de roupa", "Um kit inteiro pro meu cabelo", "Tira a gordura do fogão", "A planta cresce na sala",
                   "O quarto fica mais claro", "Queima devagar e perfuma", "O fio não embola", "Esconde os fios da TV"):
         assert promessas.promessa(texto) == "", texto
+    # O corpo mais fino ou mais firme também, na amostra das 16h41 de 24/12/2026, com um conjunto de calcinha e sutiã.
+    for texto in ("A cintura alta firma o corpo", "O bojo molda bem no corpo", "Modela a cintura", "Levanta bumbum",
+                  "Afina a barriga"):
+        assert promessas.promessa(texto) == promessas.PROMETE_NO_CORPO, texto
+    for texto in ("Firma a prateleira na parede", "Levanta a tampa e pronto", "O modelo azul veste bem", "A cinta abraça a cintura"):
+        assert promessas.promessa(texto) == "", texto
+    assert promessas.promessa("Modela a cintura", "Cinta Modeladora") == "" != promessas.promessa("Modela a cintura", "Modelo Novo")
     assert promessas.promessa("Tira o cravo de primeira", "Removedor de Cravos Elétrico") == ""
     # O nome do produto não libera o resultado: quem vê o vídeo não tem como conferir.
     assert promessas.promessa("Faz o cabelo crescer", "Tônico do Crescimento Capilar") == promessas.PROMETE_NO_CORPO
