@@ -53,6 +53,10 @@ jobs:
             
             # Recarrega as configurações do sistema caso algum .service tenha sido alterado no GitHub
             sudo systemctl daemon-reload
+            # A atualização automática do Ubuntu não reinicia a gravação de uma aula nem a rodada do robô no meio (24/12/2026).
+            if [ -d /etc/needrestart/conf.d ]; then
+              sudo install -m 644 servicos_linux/needrestart_shopee.conf /etc/needrestart/conf.d/50-shopee.conf
+            fi
             
             # Reinicia só os robôs cujo código mudou (o arquivo deles ou um módulo que
             # importam): cada reinício derruba os painéis abertos e refaz a grade do

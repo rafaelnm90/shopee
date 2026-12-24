@@ -35,4 +35,8 @@ for arquivo in "$PASTA"/servicos_linux/*.service; do
   sudo -n ln -sfn "$arquivo" "/etc/systemd/system/$nome"
 done
 sudo -n systemctl daemon-reload
+# A atualização automática do Ubuntu não reinicia a gravação de uma aula nem a rodada do robô no meio.
+if [ -d /etc/needrestart/conf.d ]; then
+  sudo -n install -m 644 "$PASTA/servicos_linux/needrestart_shopee.conf" /etc/needrestart/conf.d/50-shopee.conf
+fi
 echo "serviços: $(ls "$PASTA"/servicos_linux/*.service | wc -l) vinculados, ainda desligados"
