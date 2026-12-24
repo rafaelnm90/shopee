@@ -4,8 +4,8 @@ O desenho da cena da frase do começo (cena_da_frase.py), quadro a quadro, num p
 A frase vai sozinha, em letra com serifa: "Achei na Shopee" pequeno e espaçado, um fio dourado, o meio inclinado e branco e
 a parte forte grande, dourada, com um brilho que passa por ela. Atrás dela, o 1º quadro do vídeo escondido de um destes
 jeitos, que se revela quando ela acaba: a luz que acende, a cortina na cor do produto que abre, a imagem embaçada que fica
-nítida, o holofote que acha o produto e se abre ou a lâmina de luz que corta a tela, e a frase junto, em duas. O último
-quadro é o 1º do vídeo, para um emendar no outro.
+nítida, o holofote que acha o produto e se abre, a lâmina de luz que corta a tela, e a frase junto, em duas, ou a caixa de
+presente com o lacre dourado, que se parte, e as abas se abrem. O último quadro é o 1º do vídeo, para um emendar no outro.
 
 O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro":
 [x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s}. Os tempos e os tamanhos são os do
@@ -33,12 +33,12 @@ import videos
 LARGURA, ALTURA, QUADROS, E = base.LARGURA, base.ALTURA, base.QUADROS, base.E
 MEIO = base.MEIO
 MENOR = (round(2 * MEIO[0]), round(2 * MEIO[1]))        # a tela menor, 720x1280 (largura, altura)
-LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE = "luz", "cortina", "embacado", "holofote", "corte"
-CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE)
+LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA = "luz", "cortina", "embacado", "holofote", "corte", "caixa"
+CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA)
 # Quanto dura a revelação de cada uma, em segundos.
-REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66}
+REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
-CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05}
+CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05}
 
 # --- A frase ---
 
@@ -46,6 +46,7 @@ SERIFA = "PlayfairDisplay-Italic.ttf"
 MIUDA = "Montserrat-SemiBold.ttf"
 MEIO_DA_FRASE = 522                     # o centro dela na altura: 41% da tela, longe da seta e do que o app cobre
 MEIO_NO_ALTO = 292                      # o dela no holofote, para o produto ficar com a luz: onde a capa pôs o título
+MEIO_NA_CAIXA = 330                     # o dela na caixa: no meio da aba de cima, longe do lacre
 LARGURA_DA_FRASE = 604
 LETRA_DA_FORTE, MENOR_DA_FORTE = 100, 58
 LETRA_DO_MEIO, MENOR_DO_MEIO = 55, 42
@@ -419,6 +420,127 @@ def _cortada(imagem, tapa, t, revela):
     return pronta
 
 
+# --- A caixa de presente ---
+
+JUNCAO = 706                            # onde as duas abas se encontram: embaixo da frase
+RAIO_DO_LACRE = 70
+OLHO_DA_CAIXA = 1733                    # do olho até a caixa: a perspectiva das abas
+CEDE = 0.14                             # a parte da revelação em que o lacre se parte e a luz sai pela fresta
+ABRE_ATE = math.radians(97)             # aí, as abas já saíram da tela
+
+
+def _metal(brilho):
+    """O dourado do fio e do lacre: do bronze (0) ao quase branco (1)."""
+    b = np.clip(brilho, 0, 1)[..., None]
+    bronze, ouro, claro = (np.array(cor, np.float32) for cor in ((116, 78, 26), (226, 178, 92), (255, 243, 208)))
+    return np.where(b < 0.6, bronze + (ouro - bronze) * (b / 0.6), ouro + (claro - ouro) * ((b - 0.6) / 0.4))
+
+
+def _estrela(xx, yy):
+    """O relevo do lacre, de 0 a 1, nos pontos à volta do meio dele: uma estrela de 5 pontas."""
+    lado = xx.shape[0]
+    mascara = np.zeros((lado * 4, lado * 4), np.uint8)
+    angulos = np.arange(10) * math.pi / 5 - math.pi / 2
+    raios = E * np.where(np.arange(10) % 2 == 0, 35, 15)
+    pontos = np.stack([raios * np.cos(angulos), raios * np.sin(angulos) + 2], 1) + lado / 2
+    cv2.fillPoly(mascara, [np.round(pontos * 4).astype(np.int32)], 255, cv2.LINE_AA)
+    return cv2.resize(mascara, (lado, lado), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+
+
+def _a_tampa(cor):
+    """A caixa fechada, vista de cima, no tamanho do vídeo: escura, puxada para a cor do produto, com o fio e o lacre dourados."""
+    base_ = np.array((21, 19, 23), np.float32) + np.array(cor or (96, 74, 84), np.float32) * 0.15
+    sorte = np.random.default_rng(11)
+    grao = cv2.GaussianBlur(sorte.standard_normal((ALTURA, LARGURA)).astype(np.float32), (0, 0), 0.8)
+    fibra = cv2.GaussianBlur(sorte.standard_normal((ALTURA, LARGURA)).astype(np.float32), (0, 0), sigmaX=9, sigmaY=0.7)
+    x, y = np.arange(LARGURA, dtype=np.float32)[None, :], np.arange(ALTURA, dtype=np.float32)[:, None]
+    luz = 1 + 0.055 * grao / grao.std() + 0.045 * fibra / fibra.std()
+    luz = luz * (1.42 - 0.80 * np.clip(np.hypot((x - 360) / 1500, (y - 420) / 2100), 0, 1))
+    juncao = videos.px(JUNCAO)
+    d = y - juncao
+    # A sombra entre as duas abas e o fio claro da espessura do papelão na borda de cada uma.
+    luz = luz * (1 - 0.72 * np.exp(-(d / 5.5) ** 2))
+    tampa = base_ * luz[..., None] + (34 * (np.exp(-((d + 9) / 1.7) ** 2) + np.exp(-((d - 9) / 1.7) ** 2)))[..., None]
+    margem = videos.px(31)
+    for cima, baixo in ((margem, juncao - videos.px(39)), (juncao + videos.px(39), ALTURA - margem)):
+        fora = np.maximum(np.maximum(margem - x, x - (LARGURA - margem)), np.maximum(cima - y, y - baixo))
+        fio = 0.9 * np.exp(-(fora / 1.7) ** 2)[..., None]
+        tampa = tampa * (1 - fio) + _metal(0.52 + 0.30 * np.sin(x / 210 + y / 330)) * fio
+    lado = videos.px(RAIO_DO_LACRE) + 48
+    de_x, de_y = LARGURA // 2 - lado, juncao - lado
+    parte = tampa[de_y:de_y + 2 * lado, de_x:de_x + 2 * lado]
+    yy, xx = np.mgrid[-lado:lado, -lado:lado].astype(np.float32)
+    raio, angulo = np.hypot(xx, yy), np.arctan2(yy, xx)
+    parte *= (1 - 0.62 * np.clip(1.6 * np.clip(1 - np.hypot(xx - 5, yy - 9) / (lado - 14), 0, 1) ** 0.8, 0, 1))[..., None]
+    cheio = np.clip(E * RAIO_DO_LACRE + 4.5 * np.cos(angulo * 28) - raio, 0, 1)
+    aro = E * (RAIO_DO_LACRE - 13)
+    brilho = 0.56 + 0.20 * np.cos(2 * angulo + 0.9) + 0.10 * np.cos(5 * angulo - 0.6) - 0.13 * (xx + yy) / 150
+    brilho += 0.20 * np.exp(-((raio - aro) / 2.6) ** 2) - 0.24 * np.exp(-((raio - aro + 6) / 2.6) ** 2)
+    alto = cv2.GaussianBlur(_estrela(xx, yy), (0, 0), 2.2)
+    brilho += 0.10 * alto + 0.34 * (cv2.Sobel(alto, cv2.CV_32F, 1, 0, ksize=3) + cv2.Sobel(alto, cv2.CV_32F, 0, 1, ksize=3))
+    parte[:] = parte * (1 - cheio[..., None]) + _metal(brilho) * cheio[..., None]
+    parte *= (1 - 0.5 * np.exp(-(yy / 1.6) ** 2) * (raio < E * RAIO_DO_LACRE))[..., None]       # o picote dele, na junção
+    return np.clip(tampa, 0, 255).astype(np.uint8)
+
+
+@lru_cache(None)
+def _fagulhas():
+    """As que sobem da fresta: (x, atraso, vida, quanto sobe, quanto vai para o lado, tamanho), em px do vídeo e partes da revelação."""
+    sorte = np.random.default_rng(3)
+    return [(sorte.uniform(90, LARGURA - 90), sorte.uniform(0.10, 0.62), sorte.uniform(0.35, 0.6), sorte.uniform(180, 560),
+             sorte.uniform(-60, 60), sorte.uniform(1.6, 3.8)) for _ in range(46)]
+
+
+def _com_a_caixa(imagem, tampa, p):
+    """O vídeo por baixo da caixa (tampa, já com a frase): o lacre cede, a luz sai pela fresta e as abas giram para fora."""
+    if p <= 0:
+        return tampa.astype(np.float32)
+    juncao, gira = videos.px(JUNCAO), max(0.0, (p - CEDE) / (1 - CEDE))
+    angulo = ABRE_ATE * (gira ** 1.5 * (1 - gira) + base.suave(gira) * gira) + math.radians(1.6) * min(p / CEDE, 1.0)
+    pronta = imagem.astype(np.float32) * (0.42 + 0.58 * min(1.0, gira * 1.25) ** 0.8)
+    olho, meio = E * OLHO_DA_CAIXA, ALTURA / 2
+    abas, tapa = [], np.zeros((ALTURA, LARGURA), np.uint8)
+    for cima in (True, False):
+        comprida = juncao if cima else ALTURA - juncao
+
+        def na_tela(x, da_dobra):
+            """O ponto da aba a esta distância da dobra dela, visto de frente."""
+            perto = olho / (olho - da_dobra * math.sin(angulo))
+            y = da_dobra * math.cos(angulo) if cima else ALTURA - da_dobra * math.cos(angulo)
+            return [LARGURA / 2 + (x - LARGURA / 2) * perto, meio + (y - meio) * perto]
+        dobra, borda = (0, comprida) if cima else (comprida, 0)
+        de = np.float32([[0, dobra], [LARGURA, dobra], [LARGURA, borda], [0, borda]])
+        para = np.float32([na_tela(0, 0), na_tela(LARGURA, 0), na_tela(LARGURA, comprida), na_tela(0, comprida)])
+        aba = tampa[:juncao] if cima else tampa[juncao:]
+        aba = cv2.warpPerspective(np.dstack([aba, np.full(aba.shape[:2], 255, np.uint8)]), cv2.getPerspectiveTransform(de, para),
+                                  (LARGURA, ALTURA), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+        abas.append((aba, 1 - (0.50 if cima else 0.62) * math.sin(angulo)))
+        tapa = np.maximum(tapa, aba[..., 3])
+    sombra = cv2.GaussianBlur(cv2.resize(tapa, (LARGURA // 4, ALTURA // 4), interpolation=cv2.INTER_AREA), (0, 0), 14)
+    pronta *= (1 - 0.58 * np.clip(cv2.resize(sombra, (LARGURA, ALTURA)).astype(np.float32) * (1.2 / 255), 0, 1))[..., None]
+    for aba, claro in abas:
+        alfa = aba[..., 3:].astype(np.float32) / 255
+        pronta = pronta * (1 - alfa) + aba[..., :3].astype(np.float32) * (claro * alfa)
+    brilha = min(p / 0.16, 1.0) * max(0.0, 1 - max(0.0, gira - 0.10) / 0.62)
+    if brilha > 0.01:
+        # A linha de luz é só da fresta; com a caixa aberta, fica o clarão largo, que some.
+        longe = np.abs(np.arange(ALTURA, dtype=np.float32) - juncao)
+        fresta = (np.exp(-(longe / (5 + 30 * gira)) ** 2) * max(0.0, 1 - gira / 0.30) + 0.46 * np.exp(-longe / (70 + 460 * gira)))
+        ao_lado = 1 - 0.35 * np.abs(np.arange(LARGURA, dtype=np.float32) / (LARGURA / 2) - 1)
+        pronta += (fresta[:, None] * ao_lado[None, :] * brilha)[..., None] * np.array([255, 214, 140], np.float32)
+    ponto = np.arange(25, dtype=np.float32) - 12
+    for x, atraso, vida, sobe, para_o_lado, tamanho in _fagulhas():
+        q = (p - atraso) / vida
+        if 0 < q < 1:
+            x, y = x + para_o_lado * q, juncao + 30 - sobe * (1 - (1 - q) ** 2)
+            de_x, de_y = int(x) - 12, int(y) - 12
+            if 0 <= de_x < LARGURA - 25 and 0 <= de_y < ALTURA - 25:
+                gota = np.exp(-((ponto[None, :] - x % 1) ** 2 + (ponto[:, None] - y % 1) ** 2) / (2 * tamanho ** 2))
+                pronta[de_y:de_y + 25, de_x:de_x + 25] += (gota * 0.85 * math.sin(math.pi * q) ** 0.7)[..., None] * np.array(
+                    [255, 222, 150], np.float32)
+    return pronta
+
+
 class Cena:
     def __init__(self, plano):
         self.cena, self.revela, self.duracao = plano["cena"], float(plano["revela"]), float(plano["duracao"])
@@ -427,8 +549,9 @@ class Cena:
         # A imagem no escuro, feita uma vez: a cada quadro, só a câmera chega perto dela.
         escura = ESCURIDAO.get(self.cena)
         self.no_escuro = _no_escuro(_na_menor(self.quadro), escura) if escura else None
-        # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar.
-        self.frase = Frase(plano["frase"], self.revela, MEIO_NO_ALTO if self.cena == HOLOFOTE else MEIO_DA_FRASE)
+        self.tampa = _a_tampa(plano.get("cor")) if self.cena == CAIXA else None
+        # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar. Na caixa, o do lacre.
+        self.frase = Frase(plano["frase"], self.revela, {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA}.get(self.cena, MEIO_DA_FRASE))
 
     def _atras_da_frase(self, t):
         """Por linha da tela menor, quanto do galão da cortina se apaga atrás das letras, com as pontas macias."""
@@ -453,12 +576,17 @@ class Cena:
             pronta = _embacada(imagem, p)
         elif self.cena == HOLOFOTE:
             pronta = _no_holofote(imagem, _aumentada(self.no_escuro, perto, na_menor=True), t, self.revela, p, self.centro)
+        elif self.cena == CAIXA:
+            # A frase vai impressa na aba de cima e se abre com ela.
+            tampa = self.tampa.copy()
+            self.frase.no_quadro(tampa, t, fica=True)
+            pronta = _com_a_caixa(imagem, tampa, p)
         else:
             tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)
             self.frase.no_quadro(tapa, t, fica=True)
             pronta = _cortada(imagem, tapa, t, self.revela)
         quadro = np.clip(pronta, 0, 255).astype(np.uint8)
-        if self.cena != CORTE:
+        if self.cena not in (CORTE, CAIXA):
             self.frase.no_quadro(quadro, t)
         return quadro
 

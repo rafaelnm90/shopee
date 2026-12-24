@@ -1,6 +1,6 @@
 """
 A cena da frase do começo dos vídeos que o servidor edita sozinho (cena_da_frase e desenho_da_cena): a frase em partes, a
-escolha da cena, os cinco desenhos, o som e o lugar dela entre a capa e o vídeo. Pedido do Rafael de 24/12/2026, P463 1.
+escolha da cena, os seis desenhos, o som e o lugar dela entre a capa e o vídeo. Pedido do Rafael de 24/12/2026, P463 1.
 """
 import io
 import os
@@ -129,8 +129,8 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         com_a_frase = _no_tempo(cena, revela - 0.05)
         # A imagem fica escondida, e a parte forte da frase, dourada, no meio da tela.
         assert com_a_frase[1100:1240, 40:680].mean() < 0.62 * inteiro[1100:1240, 40:680].mean(), nome
-        # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou.
-        alto = slice(190, 430) if nome == "holofote" else slice(430, 640)
+        # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa, com o lacre.
+        alto = slice(190, 430) if nome in ("holofote", "caixa") else slice(430, 640)
         r, g, b = (com_a_frase[alto, 60:660, k] for k in range(3))
         dourado = (r > 215) & (g > 180) & (r - b > 45)
         assert dourado.mean() > 0.02, nome
@@ -167,6 +167,23 @@ def test_o_holofote_so_vai_com_o_produto_num_lugar_que_a_luz_alcanca(banco, tmp_
     cena, revela = _desenho(tmp_path, "holofote", centro=[360, 700])
     quadro = _no_tempo(cena, revela - 0.05)
     assert quadro[660:740, 320:400, 0].mean() > 90 and quadro[1100:1200, 560:700].mean() < 45
+
+
+def test_a_caixa_tem_a_frase_na_aba_de_cima_e_o_lacre_na_juncao(tmp_path):
+    import desenho_da_cena as desenho
+    comprida = "Achei na Shopee o cortador de filme que não embola nunca"
+    cena, revela = _desenho(tmp_path, "caixa", cor=[30, 60, 200], frase=cena_da_frase.partes_da_frase(comprida))
+    # A frase mais comprida cabe inteira na aba de cima, longe do lacre e do fio do alto.
+    assert 60 < cena.frase.de < cena.frase.ate < desenho.JUNCAO - desenho.RAIO_DO_LACRE - 20
+    fechada = _no_tempo(cena, 0.9 * revela)
+    lacre = fechada[desenho.JUNCAO - 40:desenho.JUNCAO + 40, 320:400]
+    assert lacre[..., 0].mean() > 150 and (lacre[..., 0] - lacre[..., 2]).mean() > 60
+    # O papelão escuro puxa para a cor do produto, e a imagem não aparece antes da hora.
+    papelao = fechada[1000:1200, 100:620].reshape(-1, 3).mean(axis=0)
+    assert papelao[2] > papelao[0] + 10 and papelao.max() < 70
+    # No meio da abertura, o vídeo aparece na fresta, entre as abas que ainda tapam o alto e o pé da tela.
+    abrindo = _no_tempo(cena, revela + 0.5 * cena_da_frase.REVELACAO["caixa"])
+    assert abrindo[desenho.JUNCAO - 60:desenho.JUNCAO + 60, 60:200].mean() > 60 and abrindo[1200:1270, 60:660].mean() < 60
 
 
 def test_o_fio_da_cortina_se_apaga_atras_das_letras(tmp_path):
@@ -472,11 +489,12 @@ def test_a_ia_escolhe_a_cena_com_os_textos():
         assert f"\"{cena}\"" in pedido, cena
 
 
-def test_com_o_texto_do_criador_atras_da_frase_a_cortina_tapa_tudo():
+def test_com_o_texto_do_criador_atras_da_frase_a_cortina_ou_a_caixa_tapa_tudo(banco):
     # Na amostra do forno, de 24/12/2026, o "Forninho" do criador aparecia no escuro, atrás do "no forno novo".
     forninho = (28.7, 72.2, 44.8, 60.9, 0.0, 1.45)
     textos = {"gancho": "Meu bolo agora cresce inteiro no forno novo", "cena": cena_da_frase.LUZ, "por_cima": [forninho]}
-    assert all(cena_da_frase.escolher(textos, "Forno") == cena_da_frase.CORTINA for _ in range(3))
+    cenas = [cena_da_frase.escolher(textos, "Forno") for _ in range(4)]
+    assert set(cenas) == {cena_da_frase.CORTINA, cena_da_frase.CAIXA} and all(a != b for a, b in zip(cenas, cenas[1:]))
     # Longe da frase (no pé da tela), depois do começo ou sem o tempo, ele não muda a cena.
     for caixa in ((28.7, 72.2, 80.0, 90.0, 0.0, 1.45), (28.7, 72.2, 44.8, 60.9, 3.0, 5.0), (28.7, 72.2, 44.8, 60.9)):
         assert not cena_da_frase.do_criador_no_comeco({"por_cima": [caixa]})

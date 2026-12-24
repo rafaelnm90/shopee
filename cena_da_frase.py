@@ -3,9 +3,9 @@ A cena da frase do começo dos vídeos que o servidor edita sozinho, sem o Claud
 
 Depois da capa, uns 2 segundos com a frase sozinha na tela, em letra dourada com serifa, e, atrás dela, o 1º quadro do
 vídeo escondido, que se revela quando ela acaba: a luz acende, a cortina na cor do produto abre, a imagem desembaça, o
-holofote acha o produto ou a lâmina de luz corta a tela (desenho_da_cena.CENAS). A música vai abafada e abre no mesmo
-instante, com o som da coisa. O vídeo começa logo depois, inteiro, e a miniatura entra com ele. O padrão que o Rafael
-aprovou em três vídeos do Claude: DECISOES.md, Trabalho com o Claude.
+holofote acha o produto, a lâmina de luz corta a tela ou a caixa de presente se abre (desenho_da_cena.CENAS). A música vai
+abafada e abre no mesmo instante, com o som da coisa. O vídeo começa logo depois, inteiro, e a miniatura entra com ele. O
+padrão que o Rafael aprovou em três vídeos do Claude: DECISOES.md, Trabalho com o Claude.
 
 Vale nos três estilos (Normal, Zoeira e Dinâmico). Quem usa é o edicao_video, que põe a cena entre a capa e o vídeo
 (videos.com_foto_e_miniatura, cena). Sem a frase, com o texto do próprio criador na tela, sem o tempo que a Shopee Vídeo
@@ -32,10 +32,10 @@ logger = logging.getLogger(__name__)
 LIGADA = True
 CHAVE = "cena_da_frase"                 # a cena do último vídeo, para a seguinte ser outra
 PROCESSO = "edição do vídeo: cena da frase"
-LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE = "luz", "cortina", "embacado", "holofote", "corte"
-CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE)
+LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA = "luz", "cortina", "embacado", "holofote", "corte", "caixa"
+CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA)
 NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a imagem que desembaça",
-         HOLOFOTE: "o holofote", CORTE: "a lâmina de luz"}
+         HOLOFOTE: "o holofote", CORTE: "a lâmina de luz", CAIXA: "a caixa que se abre"}
 SEM_A_CENA = "sem a cena"
 
 # O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos, com as chaves dobradas do
@@ -44,8 +44,9 @@ NO_PROMPT = ("- \"cena\": como a imagem se revela quando a frase do começo acab
              "o produto: \"cortina\" (uma cortina de teatro na cor do produto: roupa, calçado, bolsa, beleza, o que se exibe), "
              "\"luz\" (a luz acende: eletrônico, cozinha, o que acende, mostra ou surpreende), \"embacado\" (o vidro embaçado fica "
              "nítido: limpeza, banho, bebida, o que era confuso e fica claro), \"holofote\" (a roda de luz acha o produto no "
-             "escuro: um objeto só, um detalhe, um achado) ou \"corte\" (uma lâmina de luz corta a tela em duas: o que corta, "
-             "abre, separa ou acaba com um problema);\n"
+             "escuro: um objeto só, um detalhe, um achado), \"corte\" (uma lâmina de luz corta a tela em duas: o que corta, "
+             "abre, separa ou acaba com um problema) ou \"caixa\" (uma caixa de presente com um lacre dourado se abre: kit, jogo, "
+             "brinquedo, presente, o que chega em casa, uma surpresa);\n"
              "- \"produto_em\": onde está o centro do produto no 1º quadro do vídeo: {{\"x\": de 0 a 100, \"y\": de 0 a 100}} "
              "(x: 0 é a esquerda; y: 0 é o alto), ou null se ele não aparece nesse quadro;\n")
 # Sem a escolha da IA, pelo nome do produto e pela frase.
@@ -57,6 +58,7 @@ _PELAS_PALAVRAS = (
                r"janela|box|desembaç\w+|umidificador|climatizador|ventilador)\b"),
     (LUZ, r"\b(?:lumin[aá]ria|l[aâ]mpada|led|abajur|lanterna|pisca\w*|refletor|fritadeira|air ?fryer|forno|panela|cafeteira|mixer|"
           r"liquidificador|caixa de som|fone|carregador|smart\w*|árvore|natal)\b"),
+    (CAIXA, r"\b(?:kit|jogo|presente\w*|brinquedo\w*|bonec[ao]|pel[uú]cia|quebra-cabeça|estojo|cesta|surpresa)\b"),
 )
 
 # --- A frase em partes ---
@@ -127,7 +129,7 @@ def partes_da_frase(frase):
 
 # Quanto a frase fica antes de a imagem se revelar: a do molde e, na mais comprida, mais um pouco para dar tempo de ler.
 FICA, FICA_NO_MAXIMO, LETRAS_NO_MOLDE, POR_LETRA = 1.45, 2.05, 40, 0.025
-REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66}     # as do desenho_da_cena
+REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90}     # as do desenho_da_cena
 SOBRA = 0.05
 SEM_FRASE, TEXTO_DO_CRIADOR = "a IA não deu a frase do começo", "o vídeo já tem o texto do criador"
 LONGO_DEMAIS = "passaria do tempo que a Shopee Vídeo aceita"
@@ -185,7 +187,7 @@ def pelas_palavras(nome, frase):
 
 
 # O texto do próprio criador no 1º quadro, atrás da frase: com a luz ou o embaçado, ele aparece embaixo dela (o "Forninho" atrás
-# do "no forno novo", numa amostra de 24/12/2026). A cortina tapa o quadro inteiro até a frase acabar.
+# do "no forno novo", numa amostra de 24/12/2026). A cortina e a caixa tapam o quadro inteiro até a frase acabar.
 LUGAR_DA_FRASE, NO_COMECO = (24.0, 64.0), 0.6          # % da altura do vídeo e s
 
 
@@ -199,11 +201,10 @@ def escolher(textos, nome="", sorte=random, onde=None):
     """
     A cena do vídeo: a que a IA escolheu (textos["cena"]), a das palavras dele ou uma sorteada, nesta ordem, e nunca a do
     vídeo anterior. onde: o produto no 1º quadro (px); sem ele num lugar que a luz alcança, o holofote fica de fora. Com o
-    texto do criador atrás da frase (do_criador_no_comeco), sempre a cortina.
+    texto do criador atrás da frase (do_criador_no_comeco), só a cortina e a caixa.
     """
-    if do_criador_no_comeco(textos):
-        return CORTINA
-    outras = [cena for cena in CENAS if cena != HOLOFOTE or a_luz_alcanca(onde)]
+    tapam = do_criador_no_comeco(textos)
+    outras = [cena for cena in CENAS if (cena in (CORTINA, CAIXA) if tapam else cena != HOLOFOTE or a_luz_alcanca(onde))]
     sorte.shuffle(outras)
     ordem = [c for c in ((textos or {}).get("cena"), pelas_palavras(nome, (textos or {}).get("gancho"))) if c in outras] + outras
 
@@ -236,7 +237,7 @@ def quadro_serve(png):
 PASTA_DOS_SONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia", "estilos", "sons")
 # O som da revelação de cada cena: (o arquivo, quanto antes dela ele começa, o volume). Fica uns 6 dB abaixo da música.
 SONS = {LUZ: ("clique", 0.01, 0.62), CORTINA: ("pano", 0.16, 0.50), EMBACADO: ("sopro", 0.10, 0.42),
-        HOLOFOTE: ("sopro", 0.10, 0.42), CORTE: ("lamina", 0.0, 0.60)}
+        HOLOFOTE: ("sopro", 0.10, 0.42), CORTE: ("lamina", 0.0, 0.60), CAIXA: ("caixa", 0.0, 0.62)}
 SOME_NA_FALA = 0.40                     # s: a música que só existe na cena some quando a voz do vídeo entra
 FIM_NA_BATIDA = 0.03                    # s: a do próprio vídeo acaba na batida em que ele continua
 # Sem a cena, a foto do começo leva só a música, e o vídeo entra com este som.
