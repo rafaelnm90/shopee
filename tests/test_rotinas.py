@@ -1,6 +1,6 @@
 """rotinas.py e as rotinas de texto do bot_mestre: só as que o código conhece são agendadas e disparadas."""
 import inspect
-from datetime import datetime
+from datetime import date, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -49,6 +49,7 @@ def test_chave_antiga_do_banco_nao_quebra_nem_entra_no_historico(bm, relogio, mo
 def test_o_bom_dia_so_fala_de_videos_prontos_com_video_marcado_para_hoje(bm, relogio, monkeypatch, na_fila):
     # O Bom Dia do canal principal dizia "os vídeos de hoje estão prontos" também no dia sem nenhum vídeo na fila.
     relogio("07:10")
+    monkeypatch.setattr(rotinas, "festa_do_dia", lambda *_a: None)   # num dia de festa, o pedido é outro (abaixo)
     _config(bm, "2000-01-01")
     pedidos, enviadas = [], []
 
@@ -68,6 +69,68 @@ def test_o_bom_dia_so_fala_de_videos_prontos_com_video_marcado_para_hoje(bm, rel
     assert enviadas == [(bm.GRUPO_ID, "Bom dia! ☀️")]
     assert ("os vídeos de hoje estão prontos" in pedidos[0]) is (na_fila > 0)
     assert ("Não diga que há vídeos prontos" in pedidos[0]) is (na_fila == 0)
+
+
+def _datas(ano):
+    import robo_shopee_video as robo
+    return [data for um in (ano, ano + 1) for data in robo.datas_do_comercio(um)]
+
+
+@pytest.mark.parametrize("tipo, dia, comeco", [
+    ("bom_dia", date(2026, 12, 25), "Hoje é Natal. Crie uma mensagem de bom dia que comece por \"Feliz Natal\""),
+    ("boa_noite", date(2026, 12, 24), "Hoje é a véspera de Natal. Crie uma mensagem de boa noite que comece por \"Feliz Natal\""),
+    ("boa_noite", date(2026, 12, 25), "Hoje é Natal."), ("boa_noite", date(2026, 12, 31), "Hoje é o último dia do ano."),
+    ("bom_dia", date(2027, 1, 1), "Hoje é Ano Novo."), ("bom_dia", date(2027, 3, 28), "Hoje é Páscoa."),
+    ("bom_dia", date(2027, 5, 9), "Hoje é Dia das Mães."), ("boa_noite", date(2027, 8, 8), "Hoje é Dia dos Pais."),
+    # A manhã da véspera, o dia comum, a data que não se deseja (o Dia do Consumidor, o Halloween) e as outras rotinas.
+    ("bom_dia", date(2026, 12, 24), None), ("bom_dia", date(2026, 12, 26), None), ("boa_noite", date(2027, 5, 8), None),
+    ("bom_dia", date(2027, 10, 31), None), ("incentivo", date(2026, 12, 25), None)])
+def test_no_dia_de_festa_o_bom_dia_e_a_boa_noite_desejam_a_festa(tipo, dia, comeco):
+    festa = rotinas.festa_do_dia(tipo, dia, _datas(dia.year))
+    if comeco is None:
+        assert festa is None
+        return
+    assert festa[0].startswith(comeco) and "Não fale de trabalho" in festa[0]
+    assert festa[1].startswith("🧡 Feliz ") and festa[1].endswith("Bom dia!" if tipo == "bom_dia" else "Boa noite!")
+
+
+@pytest.mark.parametrize("tipo, quando, respostas, enviada", [
+    ("bom_dia", "2026-12-25 07:10", ["Feliz Natal! 🎄 Um dia lindo para você e a sua família."],
+     "Feliz Natal! 🎄 Um dia lindo para você e a sua família."),
+    # Sem a IA, vai o texto pronto da festa, e não o de todo dia, que fala dos posts.
+    ("bom_dia", "2026-12-25 07:10", [None, None], "🧡 Feliz Natal para você e a sua família! Bom dia!"),
+    ("boa_noite", "2026-12-31 21:40", [None, None], "🧡 Feliz Ano Novo para você e a sua família! Boa noite!")])
+def test_a_mensagem_da_festa_sai_no_lugar_da_de_sempre(bm, monkeypatch, tipo, quando, respostas, enviada):
+    import time_machine
+    pedidos, enviadas = [], []
+
+    async def gerar(prompt):
+        pedidos.append(prompt)
+        return respostas[min(len(pedidos), len(respostas)) - 1]
+
+    async def enviar(chat, texto, **_k):
+        enviadas.append((chat, texto))
+        return SimpleNamespace(message_id=1)
+    monkeypatch.setattr(bm, "gerar_mensagem_gemini", gerar)
+    monkeypatch.setattr(bm, "contar_videos_pendentes", lambda chat: 3)
+    monkeypatch.setattr(bm, "bot", SimpleNamespace(send_message=enviar))
+    monkeypatch.setattr(bm, "registrar_lixeira", lambda *_a: None)
+    monkeypatch.setattr(bm.asyncio, "sleep", _sem_espera)
+    with time_machine.travel(datetime.strptime(quando, "%Y-%m-%d %H:%M").replace(tzinfo=bm.fuso_horario), tick=True):
+        _config(bm, "2000-01-01")
+        rodar(bm.disparar_mensagem(tipo))
+    assert enviadas == [(bm.GRUPO_ID, enviada)]
+    assert "vídeos" not in pedidos[0] and "links para amanhã" not in pedidos[0] and "Feliz " in pedidos[0]
+
+
+@pytest.mark.parametrize("dia, epoca", [
+    (date(2026, 12, 23), "23/12, no verão, com as escolas de férias"), (date(2026, 12, 14), "14/12, na primavera"),
+    (date(2027, 1, 12), "12/01, no verão, com as escolas de férias até a volta às aulas, em fevereiro"),
+    (date(2027, 2, 5), "05/02, no verão"), (date(2027, 3, 20), "20/03, no outono"), (date(2027, 7, 9),
+                                                                                     "09/07, no inverno, com as escolas de férias"),
+    (date(2027, 9, 22), "22/09, na primavera")])
+def test_a_epoca_do_ano_no_brasil(dia, epoca):
+    assert rotinas.epoca_do_ano(dia) == epoca
 
 
 def test_chave_antiga_do_banco_nao_ganha_horario(bm, relogio):

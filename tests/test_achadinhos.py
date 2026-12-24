@@ -86,6 +86,8 @@ def test_a_ia_da_a_chamada_e_o_nome_no_mesmo_pedido(bm, monkeypatch):
     assert rodar(bm.textos_do_achadinho(ANUNCIO)) == ("⌚ O kit perfeito pra cada look do dia",
                                                       "Kit com 6 Relógios Femininos de Quartzo", None)
     assert len(pedidos) == 1 and ANUNCIO in pedidos[0] and "Linha 3" not in pedidos[0]
+    # 23/12/2026: a chamada de um tênis infantil dizia "prontos pra aula" nas férias da escola.
+    assert f"Hoje é {bm.rotinas.epoca_do_ano(bm.datetime.now(bm.fuso_horario))}: nada de outra época do ano" in pedidos[0]
 
     async def sem_ia(_pedido):
         return None
