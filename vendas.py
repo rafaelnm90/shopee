@@ -1238,14 +1238,14 @@ def texto_dos_posts_em_numeros(posts):
     """Os posts do robô (robo_shopee_video.posts_em_numeros) em CSV, com as visualizações 1, 3 e 7 dias depois e a última."""
     import visualizacoes_shopee_video as visualizacoes
     linhas = [TITULO_DOS_NUMEROS, "", "momento;segundos;" + ";".join(f"vistas_{d}d" for d in IDADES_DOS_NUMEROS)
-              + ";ultima;valor;itens;fonte;ia;rotulo_ia;em_uso;rosto;narracao;abertura;chamada;letras;produto"]
+              + ";ultima;valor;itens;fonte;ia;rotulo_ia;em_uso;rosto;narracao;abertura;chamada;letras;destaques;produto"]
     for post in posts:
         leituras = post["leituras"] or []
         campos = [(post["postado_em"] or "")[:16], post["segundos"],
                   *(visualizacoes.vistas_com_a_idade(post["postado_em"], leituras, dias) for dias in IDADES_DOS_NUMEROS),
                   leituras[-1][1] if leituras else None, post["valor"], post["itens"], post["fonte"],
                   int(post["video_ia"]), int(post["rotulo"]),
-                  *(post[c] for c in ("em_uso", "rosto", "narracao", "abertura", "chamada", "letras")),
+                  *(post.get(c) for c in ("em_uso", "rosto", "narracao", "abertura", "chamada", "letras", "destaques")),
                   str(post["produto"] or "")[:60]]
         linhas.append(";".join("" if campo is None else str(campo).replace(";", ",").replace("\n", " ") for campo in campos))
     return "\n".join(linhas) + "\n"

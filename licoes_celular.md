@@ -215,6 +215,13 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    reinício do Ubuntu (`servicos_linux/needrestart_shopee.conf`). **Regra:** todo limite fixo de tempo é comparado com o
    maior trabalho da lista antes de ele começar; e o trabalho longo do servidor fica fora do que o reinicia sozinho (a
    atualização do Ubuntu, das 6h às 7h, e o deploy), porque a unidade temporária que morre não volta.
+35. **Contar o que está num carrossel (24/12).** A página do produto mostra os Vídeos em Destaque num carrossel: a leitura
+   da tela só traz os cartões à vista, cortados na borda, alguns sem texto nenhum e às vezes dois com a mesma legenda.
+   Resolvido pela posição: cada arrasto anda menos que um cartão, com o dedo parado no fim, e a posição diz quanto ele
+   andou e qual cartão é o último (`destaques_shopee_video.contar_no_carrossel`). O cartão cortado na esquerda conta pela
+   direita dele. **Regra:** em lista que rola para o lado, o arrasto é menor que um item; assim, a posição sozinha
+   identifica cada um, sem depender do texto. E a parte da página que carrega por último é esperada antes de dizer que
+   ela não existe.
 
 ## O que deu certo e vale repetir
 

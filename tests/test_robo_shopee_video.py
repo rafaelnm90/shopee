@@ -3093,6 +3093,7 @@ def test_mesmo_video_3_vezes_depois_outro_ate_3_videos_e_espera_o_proximo_horari
     # Pedido do Rafael (23/10): tenta o mesmo vídeo; sem dar certo, outro vídeo, para o dia
     # ter os rascunhos do plano; depois de 3 vídeos, para até o próximo horário.
     _fonte(monkeypatch)
+    monkeypatch.setattr(robo, "destaques_por_contar", lambda *_a: [])
     for numero in range(2, 5):
         inserir("INSERT INTO fila_autorais VALUES (?, ?, ?, ?)", f"a{numero}", "archive/vestido.mp4",
                 f"Vestido 👗\n{LINK}", f"2026-10-22 0{numero}:00:00")
@@ -3426,6 +3427,7 @@ def test_horario_novo_tira_a_repeticao_do_anterior_e_o_que_deu_certo_nao_repete(
 
 def test_verificacao_e_preparar_1_agora_nao_repetem(monkeypatch, avisos):
     _fonte(monkeypatch)
+    monkeypatch.setattr(robo, "destaques_por_contar", lambda *_a: [])
     ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
     agora = momento("2026-10-22 23:59")
     monkeypatch.setattr(robo.av, "abrir_tela", lambda **kwargs: None)
@@ -14120,3 +14122,75 @@ def test_posts_pela_narracao_so_os_sem_fala_da_medicao_e_sem_o_video_de_ia():
         robo.atualizar(rascunho, estado="postado", postado_em="2026-10-23 10:00:00", narracao=vez,
                        itens=[{"item": ident[-1], "a_mais": False}], **({"video_ia": video_ia} if video_ia else {}))
     assert sorted(robo.posts_pela_narracao()) == [("2026-10-23", "musica", ["2"]), ("2026-10-23", "voz", ["1"])]
+
+
+# --- Os Vídeos em Destaque da página do produto (P461 1) ---
+
+def test_o_produto_com_lugar_vem_antes_na_escolha_do_robo(monkeypatch, avisos):
+    # A estratégia de 16/12/2026: só vale postar em produto com até 5 Vídeos em Destaque. O v1 paga mais, mas já tem
+    # mais de 5; o v2 tem lugar; o v0 e o a1 ainda não foram contados.
+    _fonte(monkeypatch)
+    _videos_com_valor(monkeypatch, [6.0, 30.0, 3.0], anuncios={0: (5000, 4.9), 1: (5000, 4.9), 2: (200, 4.8)})
+    config, hoje = {**robo.PADRAO, "fonte": "autorais"}, momento("2026-10-22 12:00")
+    assert robo.escolher_o_video(config, robo.evitar_hoje(config, hoje), hoje)[0]["id"] == "v1"
+    robo.destaques.anotar("v1", "91", 6, hoje)
+    assert robo.escolher_o_video(config, robo.evitar_hoje(config, hoje), hoje)[0]["id"] == "v0"
+    robo.destaques.anotar("v2", "92", 2, hoje)
+    video, _ = robo.escolher_o_video(config, robo.evitar_hoje(config, hoje), hoje)
+    assert (video["id"], video["destaques"]) == ("v2", 2)
+    assert "com lugar nos destaques: 1 de 2 contado(s)" in consultar(
+        "SELECT detalhe FROM registro_processos WHERE processo = ? ORDER BY id DESC", robo.PROCESSO_DA_ESCOLHA)[0]
+    assert "tem 2 vídeo(s) em destaque: há lugar para este" in robo.de_onde_veio_o_video(video, "autorais")
+    # A nota abaixo de 4,5 continua só entrando sem outra, com lugar ou não (P308 1).
+    _videos_ruins = {0: (5000, 4.9), 1: (5000, 4.9), 2: (200, 4.0)}
+    monkeypatch.undo()
+    opcoes = [{"nota": nota, "pontos": 1, "posicao": n, "destaques": {1: 6, 2: 2}.get(n)}
+              for n, (_vendas, nota) in _videos_ruins.items()]
+    assert [opcao["posicao"] for opcao in robo.na_ordem_da_escolha(opcoes)] == [0, 1, 2]
+    assert robo.frase_dos_destaques(None) == "" and "mais de 5" in robo.frase_dos_destaques(6)
+    assert "ainda não tem nenhum" in robo.frase_dos_destaques(0)
+
+
+def test_nas_folgas_o_robo_conta_os_produtos_dos_proximos_videos(monkeypatch, avisos):
+    _fonte(monkeypatch)
+    _videos_com_valor(monkeypatch, [6.0, 1.0, 3.0, 4.0, 5.0], anuncios={0: (5000, 4.9)})
+    config, hoje = {**robo.PADRAO, "fonte": "autorais"}, momento("2026-10-22 12:00")
+    abertos, contagens = [], iter([(3, ""), (None, "não achei os Vídeos em Destaque nem a loja na página"), (6, ""), (0, "")])
+    monkeypatch.setattr(robo, "ir_ao_inicio", lambda _d: None)
+    monkeypatch.setattr(robo, "tela", lambda _d: "")
+    monkeypatch.setattr(robo, "_esperar_a_pagina_do_produto", lambda _d, a_mais=False: a_mais)
+    monkeypatch.setattr(robo.ps, "abrir_link", lambda _d, link: abertos.append(link[-1]))
+    monkeypatch.setattr(robo.destaques, "contar_na_pagina", lambda _d, video: next(contagens))
+    assert [ident for ident, _link in robo.destaques_por_contar(config, hoje)] == ["v0", "v1", "v2", "v3", "v4", "a1"]
+    vistos = []
+    resultado = robo.contar_os_destaques(None, config, hoje, depois_de_cada=lambda n, feito: vistos.append((n, feito[:9])))
+    # O v1 paga menos que o mínimo por venda e nem abre; os 4 da vez ficam guardados, também o que não deu para contar.
+    assert abertos == ["0", "2", "3", "4"] and [n for n, _feito in vistos] == [1, 2, 3, 4]
+    assert robo.destaques.contagens(hoje) == {"90": 3, "93": 6, "94": 0}
+    assert resultado.startswith("vídeos em destaque: 3 (") and "mais de 5 (" in resultado and VESTIDO not in resultado
+    assert consultar("SELECT COUNT(*) FROM registro_processos WHERE processo = ?", robo.PROCESSO_DOS_DESTAQUES) == (4,)
+    assert [ident for ident, _link in robo.destaques_por_contar(config, hoje)] == ["a1"]
+    # A tela da Verificação para a rodada, sem guardar nada do produto.
+    monkeypatch.setattr(robo.destaques, "contar_na_pagina", lambda _d, video: (2, ""))
+
+    def verificacao(_d):
+        raise robo.Verificacao
+    monkeypatch.setattr(robo, "tela", verificacao)
+    with pytest.raises(robo.Verificacao):
+        robo.contar_os_destaques(None, config, hoje)
+    assert robo.destaques.quantos_tem("2", hoje) is None
+
+
+def test_a_contagem_e_a_ultima_coisa_da_rodada(monkeypatch, avisos):
+    _fonte(monkeypatch)
+    config, hoje = {**robo.PADRAO, "fonte": "autorais"}, momento("2026-10-22 12:00")
+    for pendente in ("na_hora_do_descurtir", "treino_da_semana_pendente", "limpeza_fora_da_hora_pendente",
+                     "saude_do_dia_pendente", "saude_pedida_pelo_recurso", "video_de_ia_pendente", "consumir_horarios",
+                     "repetir_o_que_falhou", "respostas_pendentes", "post_antigo_pendente", "live_pendente"):
+        monkeypatch.setattr(robo, pendente, lambda *_a, **_k: False)
+    monkeypatch.setattr(robo, "feed_pendente", lambda *_a: True)
+    assert robo.o_que_fazer(config, hoje) == ("feed", None)
+    monkeypatch.setattr(robo, "feed_pendente", lambda *_a: False)
+    assert robo.o_que_fazer(config, hoje) == ("destaques", None)
+    robo.destaques.anotar("a1", "2", 1, hoje)
+    assert robo.o_que_fazer(config, hoje) is None

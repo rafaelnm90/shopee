@@ -99,6 +99,7 @@ import casos_robo
 import celular_robo
 import cursos_robo
 import db
+import destaques_shopee_video as destaques
 import edicao_claude
 import edicao_video
 import espera_do_claude
@@ -1086,7 +1087,7 @@ COLUNAS = ("id", "id_video", "criado_em", "estado", "arquivo", "print", "link", 
            "falhas_ao_postar", "outras_capas", "recusadas", "outra_cor", "tirar", "trocado", "comentarios_proprios",
            "achado", "cor", "itens_do_video", "busca_do_link", "postar_agora_em", "letras", "valor", "edicao",
            "nova_versao", "versao_de", "no_app_em", "segundos_da_foto", "video_ia", "aprovado_por", "anuncios",
-           "assinatura", "narracao", "em_uso", "abertura", "rosto")
+           "assinatura", "narracao", "em_uso", "abertura", "rosto", "destaques")
 # Colunas que vieram depois da tabela: entram nas tabelas antigas sem perder nada.
 # rotulo_ia: vazio = o rótulo de IA desligado; com texto = ligado, e o texto é o que a IA viu.
 # mais_produtos: os produtos anexados além do do link (P59), [{nome, link, endereco}], na ordem do post.
@@ -1159,12 +1160,14 @@ COLUNAS = ("id", "id_video", "criado_em", "estado", "arquivo", "print", "link", 
 # você") ou "hoje" (com a frase de curiosidade ou emoção de hoje); vazia no vídeo que ficou fora da medição (o de IA, a
 # frase fora da fórmula ou que não apareceu) e nos de antes. O checkup compara as visualizações pelos dois
 # (visualizacoes_shopee_video.comparar_a_abertura).
+# destaques: quantos vídeos em destaque a página do produto do link tinha na escolha (destaques_shopee_video); vazia sem a
+# contagem. Para comparar as vendas do produto com lugar com as dos outros.
 COLUNAS_NOVAS = ("fonte", "conferencia", "rotulo_ia", "mais_produtos", "itens", "capas", "chamada", "marca", "vistas",
                  "links_dos_produtos", "falhas_ao_postar", "outras_capas", "recusadas", "outra_cor", "tirar",
                  "trocado", "comentarios_proprios", "achado", "cor", "itens_do_video", "busca_do_link",
                  "postar_agora_em", "letras", "valor", "edicao", "nova_versao", "versao_de", "no_app_em",
                  "segundos_da_foto", "video_ia", "aprovado_por", "anuncios", "assinatura", "narracao", "em_uso",
-                 "abertura", "rosto")
+                 "abertura", "rosto", "destaques")
 
 
 def _criar_tabela(con):
@@ -1573,7 +1576,7 @@ NOMES_DAS_ACOES = {"rascunho": "Rascunho", "postar": "Postagem", "apagar": "Apag
                    "treino": "Testar Caminho", "rodada": "Rodada", "saude": "Saúde do Vídeo",
                    "responder": "Resposta a comentário", "feed": "Feed (Para você)",
                    "comentar_post": "Comentário no post", "post_antigo": "Comentário em post antigo",
-                   "live": "Mensagem em live",
+                   "live": "Mensagem em live", "destaques": "Vídeos em Destaque dos produtos",
                    "descurtir": "Limpeza dos favoritos (4h)", "video_ia": "Vídeo de IA do dia (Flow)"}
 # Como o resultado aparece para o Rafael no resumo das 22h e no Histórico (no banco fica o
 # resultado de sempre, que o checkup conta). Pedido do Rafael (25/10): DECISOES.md, Shopee Vídeo.
@@ -1924,7 +1927,8 @@ def o_que_fazer(config, agora=None):
     (um vídeo do feed, espalhados pelo dia, P152),
     ("comentar_post", id) (o comentário de depois do post que volta, ou o link do post que não
     saiu e é buscado de novo, link_do_post_pendente), ("post_antigo", id) (o
-    comentário do dia num post antigo) ou None. Sem hora marcada: cada uma sai na 1ª rodada em que
+    comentário do dia num post antigo), ("destaques", None) (nas folgas, os Vídeos em Destaque dos produtos dos
+    próximos vídeos, destaques_por_contar) ou None. Sem hora marcada: cada uma sai na 1ª rodada em que
     pode, e a seguinte vem na rodada depois (P161 1). Gasta o horário do plano, ou uma tentativa a
     mais do rascunho que falhou, quando escolhe um rascunho.
     """
@@ -1994,6 +1998,9 @@ def o_que_fazer(config, agora=None):
         return "live", None
     if feed_pendente(agora):
         return "feed", None
+    # Sem mais nada a fazer, a contagem dos Vídeos em Destaque que a escolha do próximo vídeo olha.
+    if postar and destaques_por_contar(config, agora):
+        return "destaques", None
     return None
 
 
@@ -3884,13 +3891,12 @@ def avisar_video(caminho, legenda):
 
 # --- Preparar um rascunho ---
 
-def _videos_da_fonte(config, evitar=(), agora=None):
+def _candidatos_da_fonte(config, evitar=(), agora=None):
     """
-    Os vídeos da Fonte dos Vídeos do painel que nem o assistente mandou nem o robô usou
-    (ids_usados), com link de produto ou de vídeo (Ver Produtos; "de_video" no dicionário),
-    fora os de evitar (os que esgotaram as tentativas hoje e os que pagam menos que o mínimo,
-    evitar_hoje) e o arquivo que o robô já levou ao Canal Afiliados, que volta pelo Viral (o
-    loop; pedido do Rafael, 30/10: DECISOES.md, Shopee Vídeo), do mais novo para o mais velho.
+    (id, arquivo, link, legenda) de cada vídeo da Fonte dos Vídeos do painel que nem o assistente mandou nem o robô usou
+    (ids_usados), fora os de evitar (os que esgotaram as tentativas hoje e os que pagam menos que o mínimo,
+    evitar_hoje) e o arquivo que o robô já levou ao Canal Afiliados, que volta pelo Viral (o loop; pedido do Rafael,
+    30/10: DECISOES.md, Shopee Vídeo), do mais novo para o mais velho, sem abrir o link.
     O que o assistente ou um amigo só pulou sem o produto do link continua aqui
     (assistente.fora_da_fonte_do_robo).
     """
@@ -3904,6 +3910,12 @@ def _videos_da_fonte(config, evitar=(), agora=None):
                 or not os.path.exists(arquivo) or arquivo.lower().endswith(assistente.EXTENSOES_DE_IMAGEM)
                 or pedidos_do_canal.ja_foi_ao_canal(arquivo)):
             continue
+        yield id_video, arquivo, link, legenda
+
+
+def _videos_da_fonte(config, evitar=(), agora=None):
+    """Os vídeos da fonte (_candidatos_da_fonte), com o link de produto ou de vídeo (Ver Produtos; "de_video")."""
+    for id_video, arquivo, link, legenda in _candidatos_da_fonte(config, evitar, agora):
         yield {"id": id_video, "arquivo": os.path.abspath(arquivo), "link": link, "nome": nome_da_legenda(legenda),
                "de_video": eh_video(asyncio.run(link_para_converter(link)))}
 
@@ -3996,8 +4008,18 @@ def de_onde_veio_o_video(video, fonte):
                   f"Vídeo: o de maior valor pelas vendas entre os próximos {VIDEOS_NA_ESCOLHA} de {nome_da_fonte} ainda "
                   "não usados")
         return (f"{do_dia}: {assistente._reais(video['valor'])} por venda, {_milhar(vendas)} vendidos (vale "
-                f"{peso_dos_vendidos(vendas)}x) e {_a_nota(nota)} (P194 1 e P308 1).{epoca}")
+                f"{peso_dos_vendidos(vendas)}x) e {_a_nota(nota)} (P194 1 e P308 1).{epoca}"
+                + frase_dos_destaques(video.get("destaques")))
     return f"Vídeo: o mais novo de {nome_da_fonte} ainda não usado."
+
+
+def frase_dos_destaques(quantos):
+    """Quantos vídeos em destaque a página do produto já tem, para o aviso do rascunho; "" sem a contagem."""
+    if quantos is None:
+        return ""
+    return (f" A página do produto já tem mais de {destaques.POUCOS} vídeos em destaque." if quantos > destaques.POUCOS else
+            f" A página do produto tem {quantos} vídeo(s) em destaque: há lugar para este."
+            if quantos else " A página do produto ainda não tem nenhum vídeo em destaque: há lugar para este.")
 
 
 def _milhar(numero):
@@ -4324,6 +4346,73 @@ def marcar_os_mais_vendidos(produtos, agora=None):
         produto.get("nome") or "", assistente._numero(produto.get("preco")), lista)) for produto in produtos]
 
 
+# Os Vídeos em Destaque da página de cada produto (destaques_shopee_video): no vídeo da estratégia que o Rafael mandou em
+# 16/12/2026, é ali que quem vai comprar vê o vídeo, e só vale postar em produto com até 5. O robô conta, nas folgas do
+# celular, os produtos dos próximos vídeos da fonte, e a na_ordem_da_escolha põe os que têm lugar na frente. Até
+# DESTAQUES_POR_RODADA páginas por rodada, e nenhuma começa depois de SEGUNDOS_DOS_DESTAQUES. O registro, só números.
+# Resposta do Rafael à P461 (24/12/2026): DECISOES.md, Shopee Vídeo.
+PROCESSO_DOS_DESTAQUES = "vídeos em destaque"
+DESTAQUES_POR_RODADA, SEGUNDOS_DOS_DESTAQUES = 4, 240
+
+
+def destaques_por_contar(config, agora=None):
+    """
+    Os próximos vídeos da fonte ([(id, link)]) com o produto ainda sem contagem, sem abrir link nem usar o celular. Um
+    erro aqui não para a rodada, que olha isto por último: a contagem fica para outra.
+    """
+    try:
+        proximos = itertools.islice(_candidatos_da_fonte(config, evitar_hoje(config, agora), agora), VIDEOS_NA_ESCOLHA)
+        return destaques.por_contar([(ident, link) for ident, _arquivo, link, _legenda in proximos], agora)
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Vídeos em Destaque: a fonte não foi lida: {type(e).__name__}")
+        return []
+
+
+def contar_os_destaques(d, config, agora=None, limite=DESTAQUES_POR_RODADA, depois_de_cada=None):
+    """
+    Conta os Vídeos em Destaque dos produtos que faltam (destaques_por_contar), até `limite` páginas nesta vez, e guarda
+    cada um. O vídeo sem oferta e o que paga menos que o mínimo por venda não entram na escolha: ficam olhados, sem abrir
+    a página. A página que não dá para contar fica para o dia seguinte e não para os outros. depois_de_cada(número, o
+    que deu): a tela de cada um para os casos, no explorar. Devolve o que aconteceu, só em números.
+    """
+    comeco, vistos, partes = time.monotonic(), 0, []
+    for ident, link in destaques_por_contar(config, agora):
+        if vistos >= limite or time.monotonic() - comeco > SEGUNDOS_DOS_DESTAQUES:
+            break
+        produto = _produto_do_link_do_video({"link": link}) or {}
+        item, nome = str(produto.get("item") or ""), produto.get("nome") or ""
+        if item and destaques.quantos_tem(item, agora) is not None:
+            destaques.anotar(ident, item, agora=agora, contado=False)
+            continue
+        if not item or not nome or para_a_escolha({}, produto, 0)["valor"] < MINIMO_POR_VENDA:
+            destaques.anotar(ident, item, None, agora)
+            continue
+        vistos += 1
+        inicio = time.monotonic()
+        # Como na curtida do produto (_curtir_os_produtos): o app no início, o link aberto e a página conferida.
+        ir_ao_inicio(d)
+        ps.limpar_aviso_rapido(d)
+        ps.abrir_link(d, link)
+        quantos, porque = None, "a página do produto não abriu"
+        if _esperar_a_pagina_do_produto(d, a_mais=True):
+            try:
+                quantos, porque = destaques.contar_na_pagina(d, {"link": link, "produto": nome})
+            except Exception as e:
+                logger.warning(f"⚠️ [Robô Shopee Vídeo] Vídeos em Destaque não contados: {type(e).__name__}")
+                porque = f"erro ({type(e).__name__})"
+        # Na Verificação da Shopee, a rodada para aqui (tela).
+        tela(d)
+        destaques.anotar(ident, item, quantos, agora)
+        passou = quantos is not None and quantos > destaques.POUCOS
+        partes.append((f"mais de {destaques.POUCOS}" if passou else str(quantos) if quantos is not None else porque)
+                      + f" ({time.monotonic() - inicio:.0f} s)")
+        registro_processos.registrar(REGISTRO, PROCESSO_DOS_DESTAQUES, "não contado" if quantos is None else "contado",
+                                     partes[-1], ok=quantos is not None, agora=agora)
+        if depois_de_cada:
+            depois_de_cada(vistos, partes[-1])
+    return f"vídeos em destaque: {'; '.join(partes) or 'nenhum produto a contar'}"
+
+
 def _produto_do_link_do_video(video):
     """O produto do link do vídeo pela API de afiliado ({nome, preco, comissao, item}), ou None sem a oferta."""
     produtos, _ = asyncio.run(assistente.produtos_do_link(video["link"]))
@@ -4348,10 +4437,12 @@ def com_os_bonus(opcoes, agora=None):
     1), do que está na lista dos mais vendidos da semana (P324 1), do que custa o mínimo do cupom do vídeo com valor e
     mínimo (P338 1) e do que já vendeu pelos vídeos do Rafael nos últimos 7 dias, sem somar nenhum deles
     (bonus_da_escolha); o que só serve para uma festa que passou há pouco conta PESO_DEPOIS_DA_FESTA do que vale, com
-    "passou". Com uma só, nada muda.
+    "passou". Com uma só, nada muda. E "destaques", quantos vídeos em destaque a página do produto tem (None sem a
+    contagem), que a na_ordem_da_escolha olha.
     """
-    epoca = None
-    opcoes = marcar_os_campeoes(marcar_o_cupom(marcar_os_mais_vendidos(opcoes, agora), agora), agora)
+    epoca, contados = None, destaques.contagens(agora)
+    opcoes = [dict(opcao, destaques=contados.get(opcao["item"])) for opcao in
+              marcar_os_campeoes(marcar_o_cupom(marcar_os_mais_vendidos(opcoes, agora), agora), agora)]
     if len(opcoes) > 1:
         com_nome = [o for o in opcoes if o["item"] and o["nome"]]
         combinam, epoca = combinam_com_a_epoca(com_nome, agora)
@@ -4367,10 +4458,13 @@ def com_os_bonus(opcoes, agora=None):
 
 def na_ordem_da_escolha(opcoes):
     """
-    As opções da que ganha à última: a nota abaixo de NOTA_DA_ESCOLHA só depois das de nota boa (P308 1), e a de maior
-    valor pelas vendas antes; no empate, a mais nova da fonte.
+    As opções da que ganha à última: a nota abaixo de NOTA_DA_ESCOLHA só depois das de nota boa (P308 1); o produto com
+    até 5 Vídeos em Destaque na página, onde o do Rafael tem lugar, antes do que ainda não foi contado, e o de mais que
+    isso por último (a estratégia de 16/12/2026: destaques_shopee_video.lugar); e a de maior valor pelas vendas antes; no
+    empate, a mais nova da fonte.
     """
-    return sorted(opcoes, key=lambda opcao: (opcao["nota"] < NOTA_DA_ESCOLHA, -opcao["pontos"], opcao["posicao"]))
+    return sorted(opcoes, key=lambda opcao: (opcao["nota"] < NOTA_DA_ESCOLHA, destaques.lugar(opcao.get("destaques")),
+                                             -opcao["pontos"], opcao["posicao"]))
 
 
 def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=()):
@@ -4421,6 +4515,8 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
     da_lista = sum(1 for melhor in melhores if melhor["mais_vendido"])
     do_cupom = sum(1 for melhor in melhores if melhor["cupom"])
     passados = sum(1 for melhor in melhores if melhor.get("passou"))
+    contados = sum(1 for melhor in melhores if melhor["destaques"] is not None)
+    com_lugar = sum(1 for melhor in melhores if destaques.lugar(melhor["destaques"]) == destaques.COM_LUGAR)
     registro_processos.registrar(REGISTRO, PROCESSO_DA_ESCOLHA,
                                  ("o campeão do dia" if escolhido.get("do_dia") else "o de maior valor pelos vendidos")
                                  + ("" if escolhido["nota"] >= NOTA_DA_ESCOLHA else ", sem nota boa")
@@ -4434,11 +4530,12 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
                                  + (f"; da festa que passou: {passados} de {len(melhores)}" if passados else "")
                                  + (f"; mais vendidos: {da_lista} de {len(melhores)}" if da_lista else "")
                                  + (f"; mínimo do cupom: {do_cupom} de {len(melhores)}" if do_cupom else "")
+                                 + (f"; com lugar nos destaques: {com_lugar} de {contados} contado(s)" if contados else "")
                                  + ("; campeão de volta" if escolhido["item"] in de_volta else ""),
                                  ok=True)
     return dict(escolhido["video"], **{campo: escolhido.get(campo)
                                        for campo in ("valor", "vendas", "nota", "posicao", "epoca",
-                                                     "mais_vendido", "cupom", "campeao", "do_dia")}), ""
+                                                     "mais_vendido", "cupom", "campeao", "do_dia", "destaques")}), ""
 
 
 # O Preparar 1 Agora ⚡ que cai num vídeo com problema próprio (em análise na Shopee, a foto do
@@ -5398,7 +5495,7 @@ SEM_NARRACAO_PARA_O_CLAUDE = "nenhuma"
 ESPERA_SEM_VIDEO_PARA_O_CLAUDE = timedelta(minutes=30)
 # Os campos do vídeo da fonte que o separado guarda no banco: só o que o preparar_rascunho usa.
 CAMPOS_DO_SEPARADO = ("id", "arquivo", "link", "nome", "de_video", "valor", "vendas", "nota", "posicao", "epoca",
-                      "mais_vendido", "cupom", "campeao", "assinatura", "item_do_link")
+                      "mais_vendido", "cupom", "campeao", "do_dia", "destaques", "assinatura", "item_do_link")
 
 
 def ident_da_fonte(id_video):
@@ -5720,6 +5817,9 @@ def preparar_rascunho(d, config, agora=None, de=None):
     if video.get("valor") is not None:
         # O que o produto do link paga por venda, para a medição da escolha (P194 1).
         atualizar(ident, valor=f"{video['valor']:.2f}")
+    if video.get("destaques") is not None:
+        # Quantos vídeos em destaque a página dele tinha, para a medição da estratégia de 16/12/2026.
+        atualizar(ident, destaques=str(video["destaques"]))
     if video.get("video_ia"):
         # O que o Flow fez fica no rascunho: o texto dele e a medição das punições dizem que é vídeo de IA (P232 1).
         atualizar(ident, video_ia=resumo_do_video_de_ia(video["video_ia"]))
@@ -12560,7 +12660,8 @@ def posts_em_numeros():
                       "leituras": r["vistas"] or [], "produto": (r["produtos"] or [""])[0], "valor": r["valor"],
                       "itens": len(_itens_que_o_post_vende(r)), "fonte": r["fonte"], "video_ia": bool(r["video_ia"]),
                       "rotulo": bool(r["rotulo_ia"]),
-                      **{campo: r[campo] for campo in ("em_uso", "rosto", "narracao", "abertura", "chamada", "letras")}})
+                      **{campo: r[campo] for campo in ("em_uso", "rosto", "narracao", "abertura", "chamada", "letras",
+                                                       "destaques")}})
     return posts
 
 
@@ -15439,6 +15540,8 @@ def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de
             return interagir_no_feed(d, agora)
         if acao == "live":
             return comentar_numa_live(d, agora)
+        if acao == "destaques":
+            return contar_os_destaques(d, config, agora)
         if acao in ("comentar_post", "post_antigo"):
             rascunho = pegar(ident)
             if acao == "comentar_post" and rascunho and not rascunho["link_post"] and rascunho["busca_do_link"]:

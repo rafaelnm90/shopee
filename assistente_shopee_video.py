@@ -59,6 +59,7 @@ import api_gemini
 import api_shopee
 import apelacoes_shopee_video as apelacoes
 import db
+import destaques_shopee_video as destaques
 import edicao_claude
 import escolhas_da_edicao
 import espera_do_claude as espera
@@ -371,9 +372,10 @@ def decidir_envio(config, agora=None):
 # um dos estilos do servidor, EDICAO_DO_CLAUDE ou AS_DUAS_VERSOES, para a comparação das vendas (vendas.texto_do_estilo).
 # capa: a marca da capa dele na grade do Perfil (visualizacoes_shopee_video.marca_do_video), por onde a leitura de cada
 # manhã o acha entre os vídeos do Perfil (P457 1): no_ar_em, quando ele foi ao ar, pela 1ª leitura em que apareceu, e
-# vistas, as visualizações de cada dia ([[momento, número]]).
+# vistas, as visualizações de cada dia ([[momento, número]]). destaques: quantos vídeos em destaque a página do produto já
+# tinha na escolha (destaques_shopee_video); vazia sem a contagem.
 COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao", "rosto", "estilo", "capa",
-                 "no_ar_em", "vistas", "trocado_em")
+                 "no_ar_em", "vistas", "trocado_em", "destaques")
 # Quando o Rafael postou o vídeo mandado: o Postei ✅ e, sem ele, a leitura da grade (P457 1).
 QUANDO_FOI_AO_AR = "COALESCE(NULLIF(postado_em, ''), NULLIF(no_ar_em, ''), '')"
 # Até quantos dias depois de mandado o vídeo ainda é procurado na grade.
@@ -567,13 +569,17 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
     ordem = videos_dos_campeoes.com_o_do_dia(robo.na_ordem_da_escolha(pagam), agora) + robo.na_ordem_da_escolha(
         [opcao for opcao in opcoes if opcao["valor"] < robo.MINIMO_POR_VENDA])
     primeiro = ordem[0]
+    contados = [opcao["destaques"] for opcao in pagam if opcao["destaques"] is not None]
+    com_lugar = sum(1 for quantos in contados if destaques.lugar(quantos) == destaques.COM_LUGAR)
     registro_processos.registrar(
         "shopee_video", PROCESSO_DA_ESCOLHA, O_CAMPEAO_DO_DIA if primeiro.get("do_dia") else O_QUE_PAGA_MAIS,
         f"o {primeiro['posicao']}º de {olhados} olhado(s); {len(opcoes)} com oferta, {len(opcoes) - len(pagam)} abaixo "
         f"do mínimo; vale {robo.peso_dos_vendidos(primeiro['vendas'])}x"
-        + ("" if primeiro["nota"] >= robo.NOTA_DA_ESCOLHA else ", sem nota boa"), ok=True)
+        + ("" if primeiro["nota"] >= robo.NOTA_DA_ESCOLHA else ", sem nota boa")
+        + (f"; com lugar nos destaques: {com_lugar} de {len(contados)} contado(s)" if contados else ""), ok=True)
     return [dict(opcao["video"], escolha=dict(
-        {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "cupom", "campeao", "do_dia")},
+        {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "cupom", "campeao", "do_dia",
+                                               "destaques")},
         entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA,
         ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]))) for opcao in ordem]
 
@@ -587,6 +593,8 @@ def linha_da_escolha(escolha):
     do_dia = escolha.get("do_dia") and escolha.get("ja_vendeu")
     motivo = (f"Vídeo novo de um produto que já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if do_dia
               else f"Entre os próximos {escolha['entre']} vídeos, nenhum paga bem; este é o que paga mais" if escolha.get("pouco")
+              else (f"Escolhido entre os próximos {escolha['entre']} vídeos porque o produto ainda tem lugar nos Vídeos em "
+                    "Destaque") if destaques.lugar(escolha.get("destaques")) == destaques.COM_LUGAR
               else f"Escolhido entre os próximos {escolha['entre']} vídeos por pagar e vender mais")
     a_mais = [f"combina com a data que vem aí ({escolha['epoca']})" if escolha.get("epoca") else "",
               "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else "",
@@ -599,17 +607,18 @@ def linha_da_escolha(escolha):
 
 
 def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura="", em_uso="",
-              narracao="", rosto="", estilo="", capa=""):
+              narracao="", rosto="", estilo="", capa="", contagem=""):
     # narracao: no vídeo sem fala, a vez dele na medição da voz (P355 1): "voz", "musica" ou "", para a comparação das
-    # vendas dos dois (vendas.texto_da_narracao, P443 1).
+    # vendas dos dois (vendas.texto_da_narracao, P443 1). contagem: a dos vídeos em destaque do produto (coluna destaques).
     momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
     with db.conexao() as con:
         _criar_tabela(con)
         con.execute("INSERT OR REPLACE INTO shopee_video_enviados (id_unico, enviado_em, status, motivo, cobrindo, "
-                    "item, amigo, assinatura, em_uso, narracao, rosto, estilo, capa) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "item, amigo, assinatura, em_uso, narracao, rosto, estilo, capa, destaques) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (id_unico, momento, status, motivo, "1" if cobrindo else "", item, str(amigo or ""),
-                     assinatura or "", em_uso or "", narracao or "", rosto or "", estilo or "", capa or ""))
+                     assinatura or "", em_uso or "", narracao or "", rosto or "", estilo or "", capa or "",
+                     "" if contagem is None else str(contagem)))
 
 
 def anotar_as_duas_versoes(id_unico):
@@ -809,13 +818,35 @@ BOTAO_POSTEI = "Postei ✅"
 MARCADO, JA_MARCADO, NAO_ACHADO = "marcado", "já marcado", "não achado"
 # A página do produto mostra os primeiros vídeos dele em Vídeos em Destaque, e é ali que o comprador os vê: no vídeo da
 # estratégia que o Rafael mandou em 16/12/2026 ("qro sem dúvidas implementar isso"), só vale postar em produto com até 5.
-# Enquanto o robô não conta sozinho, no celular, quem olha é o Rafael, ao favoritar, e o Mandar outro ⏭️ (trocar) traz
-# outro vídeo na hora no lugar do que ele não vai postar. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+# O robô conta nas folgas do celular (destaques_shopee_video, P461 1), e os passos dizem quantos são; sem a contagem, quem
+# olha é o Rafael, ao favoritar, e o Mandar outro ⏭️ (trocar) traz outro vídeo na hora no lugar do que ele não vai postar.
+# Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
 CALLBACK_OUTRO = "sv_outro:"
 BOTAO_OUTRO = "Mandar outro ⏭️"
 DICA_DO_DESTAQUE = (
     "\n👀 Na página do produto, desça até <b>Vídeos em Destaque</b>: com até 5 vídeos, o seu pode aparecer para quem vai "
     f"comprar. Com mais que isso, quase ninguém o vê: toque em <b>{BOTAO_OUTRO}</b>.")
+
+
+def dica_do_destaque(escolha):
+    """
+    A linha do passo de favoritar sobre os Vídeos em Destaque da página do produto: quantos o robô contou ou, sem a
+    contagem, o pedido para o Rafael olhar (DICA_DO_DESTAQUE). O produto que já vendeu pelos vídeos dele vai com qualquer
+    número: a venda já mostrou que o vídeo dele chega a quem compra.
+    """
+    escolha = escolha or {}
+    quantos = escolha.get("destaques")
+    if escolha.get("ja_vendeu") or escolha.get("campeao"):
+        return ("\n👀 Este produto já vendeu pelos seus vídeos: poste mesmo que a página dele já mostre mais de "
+                f"{destaques.POUCOS} vídeos em <b>Vídeos em Destaque</b>.")
+    if quantos is None:
+        return DICA_DO_DESTAQUE
+    if destaques.lugar(quantos) == destaques.SEM_LUGAR:
+        return (f"\n👀 Contei mais de {destaques.POUCOS} vídeos em <b>Vídeos em Destaque</b> na página do produto, e quase "
+                f"ninguém chega a ver o seu ali. Se preferir outro produto, toque em <b>{BOTAO_OUTRO}</b>.")
+    ali = ("ainda não há nenhum" if not quantos else "há só 1" if quantos == 1 else f"são só {quantos}")
+    return (f"\n👀 Contei na página do produto: {ali} em <b>Vídeos em Destaque</b>, e o seu pode aparecer ali para quem vai "
+            "comprar.")
 
 
 def chave_do_envio(id_unico):
@@ -1754,7 +1785,7 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
         adicionar = "Adicionar Produto → Minhas Curtidas → os produtos, na ordem da lista → Postar."
     elif len(produtos) == 1:
         favoritar = (f"2️⃣ <b>Favorite o produto</b> ❤️\n{_linha_do_produto(produtos[0])}\n"
-                     f"🔗 {html.escape(link)}\nAbra, toque no coração e volte aqui." + ("" if amigo else DICA_DO_DESTAQUE))
+                     f"🔗 {html.escape(link)}\nAbra, toque no coração e volte aqui." + ("" if amigo else dica_do_destaque(escolha)))
         adicionar = "Adicionar Produto → Minhas Curtidas → o produto → Postar."
     elif produtos:
         linhas = [f"{i}. {_linha_do_produto(p)}" for i, p in enumerate(produtos, 1)]
@@ -2351,7 +2382,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
              "estilo": vez_da_narracao.get("estilo") or "",
              "registro": {"cobrindo": bool(cobrindo), "item": item, "assinatura": assinatura,
                           "em_uso": marca_do_em_uso(textos), "narracao": vez_da_narracao.get("narracao") or "",
-                          "rosto": marca_do_rosto(textos)}}
+                          "rosto": marca_do_rosto(textos), "contagem": (video.get("escolha") or {}).get("destaques")}}
     if na_hora:
         # O vídeo pedido na hora vai já, com a edição do servidor, e a do Claude fica esperando para vir depois, como a
         # 2ª versão, no privado e no pedido dele no grupo (P447 1).
@@ -2404,6 +2435,7 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
     registrar(envio["video_id"], "enviado", "", agora, cobrindo=registro.get("cobrindo", False),
               item=registro.get("item", ""), assinatura=registro.get("assinatura", ""),
               em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""), rosto=registro.get("rosto", ""),
+              contagem=registro.get("contagem"),
               estilo=EDICAO_DO_CLAUDE if envio.get("do_claude") else envio.get("estilo") or edicao_claude.TOM_NORMAL,
               capa=await asyncio.to_thread(visualizacoes.marca_do_video, arquivo))
     if envio.get("no_grupo") and envio.get("passos_do_grupo"):

@@ -49,6 +49,7 @@ import conta_reserva
 import convites_nos_grupos
 import cursos_robo
 import db
+import destaques_shopee_video
 import edicao_claude
 import inventario
 import links_shopee
@@ -535,7 +536,7 @@ SEM_META = {
     ("shopee_video", "anexar o produto"), ("shopee_video", "sinais do app no anexar"),
     ("shopee_video", "nome do produto no vídeo"), ("shopee_video", "cupom do produto"),
     ("shopee_video", "cupom do vídeo: "), ("shopee_video", "mais vendidos: "), ("shopee_video", "campanhas: "),
-    ("shopee_video", "vitrine do afiliado"),
+    ("shopee_video", "vitrine do afiliado"), ("shopee_video", "vídeos em destaque"),
     ("shopee_video", "assistente: envio"), ("shopee_video", "assistente: links a mais"),
     ("shopee_video", "assistente: escolha do vídeo"), ("shopee_video", "assistente: horários do dia"),
     ("shopee_video", "comentário: revisão do português"),
@@ -3306,6 +3307,9 @@ def main():
     print(_linha_do_pedido_em_json(pedido_do_video_de_ia_da_shopee_video(agora)))
     print(_linha_da_abertura(abertura_da_shopee_video(agora)))
     print(_linha_dos_horarios(horarios_da_shopee_video(agora)))
+    contados = destaques_shopee_video.resumo(agora)
+    print(f"Vídeos em Destaque na página dos produtos, contados na semana: {contados['contados']} | com lugar (até "
+          f"{destaques_shopee_video.POUCOS}): {contados['com_lugar']} | sem nenhum: {contados['sem_nenhum']}")
     for linha in _linhas_dos_lugares_da_ia(lugares_da_ia_nos_rascunhos(agora)):
         print(linha)
 
