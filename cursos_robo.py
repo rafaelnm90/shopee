@@ -7153,10 +7153,25 @@ def liberar_para_o_robo(quem="robô", espera=ESPERA_PELO_CELULAR, pausa=time.sle
 ENTRE_AS_AULAS = "o robô pediu o celular entre as aulas (a Saúde do Vídeo do dia)"
 
 
-def pedir_entre_as_aulas(agora=None):
-    """O painel quer o celular para o robô entre uma aula e outra: a vez que grava para antes da aula seguinte."""
-    if not pedido_entre_as_aulas():
-        _anotar(entre_as_aulas_em=_texto(_agora(agora)))
+# O explorar do Claude pede do mesmo jeito (o passo entre-aulas, 24/12/2026): o vigia do painel, que solta o pedido sem a
+# Saúde pendente, não solta o dele por PEDIDO_DO_EXPLORAR_VALE s, para nenhuma vez começar no meio do olhar.
+DO_EXPLORAR, PEDIDO_DO_EXPLORAR_VALE = "explorar", 50 * 60
+
+
+def pedir_entre_as_aulas(agora=None, quem=""):
+    """
+    O painel (ou o explorar, em quem) quer o celular para o robô entre uma aula e outra: a vez que grava para antes da
+    aula seguinte.
+    """
+    if quem or not pedido_entre_as_aulas():
+        _anotar(entre_as_aulas_em=_texto(_agora(agora)), entre_as_aulas_por=quem)
+
+
+def pedido_do_explorar(agora=None):
+    """O pedido entre as aulas de agora é o do explorar, e ainda vale?"""
+    estado = estado_da_noite()
+    return (estado.get("entre_as_aulas_por") == DO_EXPLORAR and (estado.get("entre_as_aulas_em") or "")
+            >= _texto(_agora(agora) - timedelta(seconds=PEDIDO_DO_EXPLORAR_VALE)))
 
 
 def pedido_entre_as_aulas():
@@ -7165,8 +7180,8 @@ def pedido_entre_as_aulas():
 
 
 def soltar_o_pedido_entre_as_aulas():
-    """Lida a Saúde (ou sem a leitura pendente), o celular volta ao curso."""
-    _anotar(entre_as_aulas_em="")
+    """Lida a Saúde (ou sem a leitura pendente), ou acabado o explorar, o celular volta ao curso."""
+    _anotar(entre_as_aulas_em="", entre_as_aulas_por="")
 
 
 def subir_o_volume(d):
