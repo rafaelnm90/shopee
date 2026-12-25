@@ -149,6 +149,32 @@ def desce(d=1.5):
     return x * (1 + .25 * np.sin(2 * np.pi * 6 * t)) / 1.25
 
 
+def trim():
+    """O telefone tocando, macio: dois toques curtos, com as duas campainhas se revezando."""
+    n = int(1.25 * R)
+    x = np.zeros(n)
+    for toque in (0, .46):
+        for i in range(8):
+            f, em = (783.99, 987.77)[i % 2], toque + i * .042
+            t = _t(.42)
+            b = (np.sin(2 * np.pi * f * t) + .30 * np.sin(2 * np.pi * f * 2.76 * t) * np.exp(-t * 22)) * np.exp(-t * 11) * _some(len(t), .002, .08)
+            j = int(em * R)
+            x[j:j + len(b)] += b[:n - j] * (.7 + .3 * np.sin(np.pi * (i + 1) / 9))
+    return x / np.abs(x).max()
+
+
+def tecla_do_telefone(grave, agudo):
+    """O som da tecla do telefone: os mesmos dois tons do aparelho de verdade, de leve."""
+    t = _t(.19)
+    return (np.sin(2 * np.pi * grave * t) + .8 * np.sin(2 * np.pi * agudo * t)) / 1.8 * _some(len(t), .008, .05)
+
+
+def tuu():
+    """O "tuu" de quem liga e espera atender (425 Hz, o do telefone brasileiro)."""
+    t = _t(.75)
+    return np.sin(2 * np.pi * 425 * t) * _some(len(t), .03, .08)
+
+
 # nome: (o som, o pico na mistura; a voz tem pico perto de 0,5)
 SONS = {
     "apaga": (apaga(), .30), "acende": (acende(), .22), "tique": (tique(), .10), "pisca": (pisca(), .13), "pegada": (pegada(), .30),
@@ -157,5 +183,7 @@ SONS = {
     "sobe": (sobe(), .11), "arrasta": (_sopro(1.1, 700, 1500, .35, 31), .085), "abre": (_sopro(.4, 600, 2400, .4, 41), .13),
     "vira": (_sopro(.32, 700, 2600, .5, 51), .14), "risca": (_sopro(.38, 2600, 3600, .5, 61), .10),
     "cresce": (_notas([(392, 0, .5, .8), (493.88, .13, .5, .9), (587.33, .26, .7, 1)]), .20), "festa": (festa(), .24),
+    "trim": (trim(), .20), "tuu": (tuu(), .07), "tom1": (tecla_do_telefone(697, 1209), .09), "tom2": (tecla_do_telefone(697, 1336), .09),
+    "tom3": (tecla_do_telefone(697, 1477), .09), "tom4": (tecla_do_telefone(770, 1209), .09),
     "tecla": (tecla(), .10), "passo": (_notas([(293.66, 0, .5, 1), (587.33, .11, .8, .8)]), .24),
 }

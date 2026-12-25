@@ -29,17 +29,6 @@ function relogio(pai, lado, { cor = AMARELO, fundo = 'rgba(255,255,255,.16)', de
 const minutos = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /* O rosto dormindo no celular apagado. */
 const dorme = (e, larg) => { const r = desenho(e, 'sleeping-face', larg); return r; };
-/* Um aplicativo como na tela do celular: o desenho num quadradinho e o nome embaixo. */
-function aplicativo(pai, lado, desenhar, nome = '', tam = 0) {
-  const e = el(pai, 'peca', '', { width: lado + 'px', height: lado + 'px' });
-  const q = el(e, '', '', { position: 'absolute', inset: 0, borderRadius: lado * .3 + 'px', background: '#fff', boxShadow: '0 22px 50px rgba(0,0,0,.28)', display: 'flex', alignItems: 'center', justifyContent: 'center' });
-  desenhar(q);
-  if (nome) el(e, '', nome, { position: 'absolute', left: '50%', top: lado * 1.12 + 'px', transform: 'translateX(-50%)', whiteSpace: 'nowrap', fontSize: tam + 'px' });
-  return e;
-}
-/* A linha de uma lista de configurações, para mostrar o nome em outro celular. */
-const linhaLisa = (larg, alto = 40) => `<i style="display:block;width:${larg}px;height:${alto}px;border-radius:20px;background:#D9DCE6"></i>`;
-
 /* A capa no YouTube: o problema em poucas palavras enormes e o celular dormindo. */
 function capa(e) {
   Object.assign(e.style, { background: 'radial-gradient(circle at 74% 46%,#3565C4,#12295A 46%,#081633)' });
@@ -384,26 +373,8 @@ function montar() {
       const prox = toques.find(x => t < x + .16) || toques[3], [gx, gy] = f.ponto(560, 1250), p = aperto(t, prox); m.por(gx + 60 * (1 - p), gy + 70 * (1 - p), { o: sv(en(t, me + .5, me + .9)), aperto: p, tam: 330 }); m.ondas(gx, gy, t, toques.filter(x => t >= x).pop() ?? 1e9, 1.3);
     };
   });
-  cena('f6', F('f6').de - .12, 'teal', 'sobe', .5, (e) => {
-    const c = el(e, 'cartao', '', { width: '1560px', height: '290px', justifyContent: 'flex-start', padding: '0 60px', gap: '44px', fontSize: '96px', fontWeight: 600 });
-    img(c, 'ic/older-person.svg', { width: '190px' }); const x = el(c, '', ''), frase = 'O mais difícil é…', ini = diz('f6', 'que') - .1, fim = diz('f6', 'voce') + .2;
-    const s1 = seta(e, { alto: 330 }), p = diz('f6', 'embaixo') - .35; som(F('f6').de, 'pop', .9); som(p, 'pop', .8); som(ini, 'tecla', .8);
-    return t => {
-      const s = salto(t, F('f6').de), k = en(t, ini, fim); lugar(c, 960, 270, { s: s.s, o: s.o });
-      x.innerHTML = frase.slice(0, Math.round(frase.length * k)) + `<span style="opacity:${(t * 2 % 1) < .55 ? 1 : 0};color:#0E9A97">|</span>`;
-      const u = salto(t, p); lugar(s1, 960, 640 + 34 * Math.abs(Math.sin(t * 4.2)), { s: u.s, o: u.o, g: 180 });
-    };
-  });
-  cena('f7', F('f7').de - .12, 'amarelo', 'circulo', .55, (e) => {
-    const tart = desenho(e, 'turtle', 560), mao = desenho(e, 'waving-hand-medium-light-skin-tone', 250), cor = [0, 1, 2, 3, 4].map(() => desenho(e, 'red-heart', 130));
-    const w = titulo(e, [['Até', diz('f7', 'ate') - .05], ['o', diz('f7', 'o') - .05], ['próximo!', diz('f7', 'proximo') - .05, { cor: TERRA }]], 160, 640, 210, 1600, { color: NOITE, justifyContent: 'center' });
-    som(F('f7').de, 'pop', 1); som(diz('f7', 'proximo') - .05, 'sino', .8);
-    return t => {
-      const s = salto(t, F('f7').de - .05, 1e9, .55), a = diz('f7', 'ate') - .1, q = salto(t, a); w.em(t);
-      lugar(tart, 900, 350 + 8 * Math.sin(t * 4), { s: s.s, o: s.o, g: 2.5 * Math.sin(t * 4), extra: 'scaleX(-1)' }); lugar(mao, 1330, 250, { s: q.s, o: q.o, g: 20 * Math.sin((t - a) * 9) });
-      cor.forEach((c, i) => { const d = t - F('f7').de - .35 - i * .3, k = en(d, 0, 2.4); lugar(c, [430, 1560, 600, 1660, 1200][i] + 30 * Math.sin(d * 3 + i), 540 - 430 * k, { s: mix(.4, 1, sai(k)), o: d > 0 ? Math.min(1, d * 4) * (1 - sv(en(k, .6, 1))) : 0, g: 12 * Math.sin(d * 3 + i) }); });
-    };
-  });
+  comentario('f6', 'O mais difícil é…', 'older-person', diz('f6', 'que') - .1, diz('f6', 'voce') + .2, diz('f6', 'embaixo') - .35);
+  despedida('f7');
   return [['b1', 'c1', 'd1', 'e1'], 'f1'];
 }
 /* Onde ficam as opções na página do tempo limite: a altura do meio de cada linha. */
