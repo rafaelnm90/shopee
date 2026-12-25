@@ -186,6 +186,34 @@ def test_o_antes_e_o_depois_de_uma_mudanca_vem_no_pacote_de_volta(tmp_path, chav
     assert sorted(os.listdir(pasta)) == ["mudanca_4_antes.mp4", "mudanca_4_depois.mp4"]
 
 
+def test_o_recorte_feito_a_mao_vem_no_pacote_de_volta(tmp_path, chave, monkeypatch, capsys):
+    # A foto do campeão que o servidor não consegue recortar sozinho: o Claude recorta à mão e manda as três partes.
+    import comercial_da_foto
+    chegaram = {}
+
+    def guardar(item, partes):
+        chegaram[item] = partes
+        return item == "11111"
+    monkeypatch.setattr(comercial_da_foto, "guardar_o_recorte", guardar)
+    monkeypatch.setenv("REGISTRO_ADMINS_CHAVE", chave.decode("ascii"))
+    editados = tmp_path / "editados"
+    editados.mkdir()
+    for item in ("11111", "22222"):
+        for parte in ("png", "jpg", "json"):
+            (editados / f"recorte_{item}.{parte}").write_bytes(f"{item} {parte}".encode())
+    volta = tmp_path / "editados.zip.cifrado"
+    assert edicao_claude.main(["cifrar", str(editados), str(volta)]) == 0
+    saida = capsys.readouterr().out
+    assert "0 editado(s) e 0 aviso(s), mais 2 recorte(s) de campeão, cifrado(s)" in saida and "11111" not in saida
+    contagem = edicao_claude.receber(volta.read_text(encoding="ascii"), agora=AGORA)
+    assert contagem == {"recebidos": 1, "recusados": 1, "sem_quem_espere": 0, "nao_deu": 0, "opcoes": 0}
+    assert chegaram["11111"] == {"png": b"11111 png", "jpg": b"11111 jpg", "json": b"11111 json"}
+    # Sem uma das partes, o pacote nem é feito.
+    (editados / "recorte_22222.jpg").unlink()
+    assert edicao_claude.main(["cifrar", str(editados), str(volta)]) == 1
+    assert "falta uma das partes de um recorte" in capsys.readouterr().out
+
+
 def test_o_pacote_de_ida_cabe_no_limite_e_o_resto_vai_na_proxima(tmp_path, monkeypatch):
     monkeypatch.setattr(edicao_claude, "MAXIMO_DO_PACOTE", 30)
     edicao_claude.guardar("ia:1", edicao_claude.VIDEO_DE_IA, _bruto(tmp_path, "a.mp4", b"x" * 20),
