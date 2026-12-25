@@ -71,6 +71,7 @@ export async function fiscalizar(pagina, nome) {
     const raiz = [...document.querySelectorAll("#porta, #ficha")].find((el) => !el.hidden) || document.getElementById("casca");
     const rolo = raiz.id === "casca" ? document.scrollingElement : raiz;
     if (rolo.scrollWidth > rolo.clientWidth) achadas.add(`rola para o lado: ${rolo.scrollWidth} em ${rolo.clientWidth}`);
+    if (raiz.id !== "casca" && getComputedStyle(document.documentElement).overflowY !== "hidden") achadas.add("a página de trás rola junto");
     const visivel = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !el.closest(".so-leitor, [aria-hidden=true]");
     const quem = (el) => `${el.tagName.toLowerCase()}.${el.className} "${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 30)}"`;
     const andador = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);

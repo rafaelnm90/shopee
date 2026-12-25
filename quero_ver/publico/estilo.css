@@ -34,7 +34,9 @@
 [hidden] { display: none !important; }
 
 html { background: var(--chao); -webkit-text-size-adjust: 100%; }
+/* Com a ficha ou a porta abertas por cima, a página de trás fica parada. */
 html.com-ficha { overflow: hidden; }
+html:has(#porta:not([hidden])) { overflow: hidden; }
 
 body {
   margin: 0;
