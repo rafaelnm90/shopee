@@ -1,7 +1,7 @@
 """O post do Achadinhos: o nome do anúncio limpo e a legenda que o Telegram aceita."""
 import pytest
 
-from conftest import rodar
+from conftest import consultar, rodar
 
 
 @pytest.mark.parametrize("anuncio, limpo", [
@@ -325,6 +325,28 @@ def test_uma_vez_por_dia_o_achadinho_e_o_que_ja_vendeu_pelos_videos(bm, monkeypa
     assert rodar(bm.achadinho_do_que_vendeu()) is None and len(pedidos) == 4
     from datetime import datetime, timedelta
     assert rodar(bm.achadinho_do_que_vendeu(datetime.now(bm.fuso_horario) + timedelta(days=1)))["itemId"] == 5
+
+
+def test_uma_vez_por_dia_o_achadinho_e_de_uma_loja_das_ofertas_exclusivas(bm, monkeypatch):
+    # Pedido do Rafael de 24/12/2026: as ofertas que pagam mais à conta dele. O que já tem vídeo dele vem antes, com o link dele.
+    produtos = [{"id": "2"}, {"id": "3"}, {"id": "4"}]
+    na_api, pedidos = {"2": _oferta(2, 0), "3": dict(_oferta(3, 0), ratingStar="4.1"), "4": _oferta(4, 0)}, []
+
+    async def da_api(item):
+        pedidos.append(item)
+        return na_api[item]
+    monkeypatch.setattr(bm.api_shopee, "oferta_do_item", da_api)
+    monkeypatch.setattr(bm.ofertas_exclusivas, "ler", lambda: {"produtos": produtos})
+    monkeypatch.setattr(bm.robo_shopee_video, "video_do_produto", lambda item: "https://sv/3" if item == "3" else "")
+    monkeypatch.setattr(bm, "achadinho_ja_enviado", lambda item: item == "2")
+    from datetime import datetime, timedelta
+    hoje = datetime.now(bm.fuso_horario)
+    assert rodar(bm.achadinho_da_exclusiva(hoje))["itemId"] == 4 and pedidos == ["3", "4"]
+    assert rodar(bm.achadinho_da_exclusiva(hoje)) is None and len(pedidos) == 2      # um por dia
+    produtos.clear()
+    assert rodar(bm.achadinho_da_exclusiva(hoje + timedelta(days=1))) is None and len(pedidos) == 2
+    assert consultar("SELECT GROUP_CONCAT(resultado) FROM registro_processos WHERE processo = ?", bm.PROCESSO_DA_EXCLUSIVA) == (
+        "oferta achada,nenhum novo",)
 
 
 def test_uma_vez_por_dia_o_achadinho_e_de_um_produto_da_proxima_data(bm, monkeypatch):
