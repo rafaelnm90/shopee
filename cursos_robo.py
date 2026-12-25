@@ -9071,7 +9071,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                         if pediram_o_celular(inicio):
                             return "o robô pediu o celular"
                         return "" if _madrugada_agora() else "a madrugada acabou"
-                    tipo_novo = lista_do_curso(posicao)[numero - 1].get("tipo") if nova else None
+                    tipo_novo = nova.tipo_da(lista_do_curso(posicao)[numero - 1]) if nova else None
                     if nova and tipo_novo in (nova.PUBLICACAO, nova.DOCUMENTO):
                         # A publicação de texto e o documento (o e-book, com o PDF inteiro) da plataforma nova, guardados
                         # como as aulas sem vídeo.
