@@ -90,6 +90,8 @@ CENTROS = (478, 528, 578)           # o centro do bloco, do mais alto ao mais ba
 # do Rafael de 25/12/2026: DECISOES.md, Shopee Vídeo.
 TOPO_NO_COMERCIAL, PE_NO_COMERCIAL, LETRA_NO_COMERCIAL = 144, 330, 0.8
 PERTO_NO_COMERCIAL, LETRA_MINIMA_NO_COMERCIAL = 1.04, 50
+# px entre os textos e ela, porque o contorno da letra passa um pouco da medida; e a menor letra ali, para a palavra comprida caber.
+FOLGA_DA_MINIATURA, MENOR_AO_LADO_DELA = 14, 28
 PARTE_COBERTA_PELO_CRIADOR = 0.35   # do tempo: com o criador nesse lugar mais que isso, a edição normal
 
 # As letras de cada estilo (todas livres: midia/estilos/LICENCAS.md). maiusculas: a palavra inteira em CAIXA ALTA.
@@ -1120,7 +1122,8 @@ def _coluna(letra):
 def _que_cabe(texto, letra, tamanho):
     """O maior tamanho de letra, até o pedido, em que o texto cabe na coluna (_coluna)."""
     medida = _largura(texto, letra, 100) or 1
-    return max(MENOR_LETRA, min(tamanho, math.floor(100 * _coluna(letra) / medida)))
+    menor = MENOR_AO_LADO_DELA if letra.get("coluna") else MENOR_LETRA
+    return max(menor, min(tamanho, math.floor(100 * _coluna(letra) / medida)))
 
 
 def _tamanhos(letra, estilo):
@@ -1600,6 +1603,8 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     if textos.get("da_foto"):
         import edicao_video
         esquerda, _topo, direita, _base = edicao_video.caixa_do_alto(textos["da_foto"])
+        esquerda += FOLGA_DA_MINIATURA if textos["da_foto"] == edicao_video.MINIATURA_A_ESQUERDA else 0
+        direita -= FOLGA_DA_MINIATURA if textos["da_foto"] == edicao_video.MINIATURA_A_DIREITA else 0
         letra.update(no_comercial=True, coluna=direita - esquerda)
         chamada = _hora_da_chamada(duracao) if textos.get("chamada") else None
         marcas = dict(marcas, da_foto=True, alto_ate=duracao + 1 if chamada is None else chamada,

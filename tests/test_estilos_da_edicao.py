@@ -282,7 +282,7 @@ def test_no_comercial_da_foto_os_textos_vao_no_alto_e_nao_no_produto(som_do_vide
         for linha in linhas:
             meia = ee._largura(" ".join(w["texto"] for w in linha["palavras"]), p["letra"], linha["tam"]) / 2 \
                 + linha["tam"] * ee.CONTORNO_POR_TAMANHO
-            assert edicao_video.VISIVEL_NO_APP[0] <= linha["x"] - meia and linha["x"] + meia <= da_miniatura
+            assert edicao_video.VISIVEL_NO_APP[0] <= linha["x"] - meia and linha["x"] + meia <= da_miniatura - 8
         frases = [" ".join(w["texto"] for w in linha["palavras"]) for linha in linhas]
         tintas = [[linha["y"] + v for v in ee._tinta(frase, p["letra"], linha["tam"])] for linha, frase in zip(linhas, frases)]
         # O acento da maiúscula não entra na barra de busca do app, nem a cedilha no produto.
@@ -305,7 +305,22 @@ def test_com_a_chamada_vermelha_no_alto_o_texto_do_comercial_desce(som_do_video)
     # No alto, ao lado da miniatura; embaixo, no meio da tela.
     assert all(("x" in linha) == (texto["fim"] <= chamada) for texto in p["textos"] for linha in texto["linhas"])
     do_outro_lado = plano(ee.DINAMICO, textos={"da_foto": edicao_video.MINIATURA_A_ESQUERDA})
-    assert {linha["x"] for texto in do_outro_lado["textos"] for linha in texto["linhas"]} == {451}
+    assert {linha["x"] for texto in do_outro_lado["textos"] for linha in texto["linhas"]} == {458}
+
+
+@pytest.mark.parametrize("lado", [edicao_video.MINIATURA_A_DIREITA, edicao_video.MINIATURA_A_ESQUERDA])
+def test_nem_a_palavra_mais_comprida_encosta_na_miniatura(som_do_video, lado):
+    for letra in ee.LETRAS[ee.DINAMICO]:
+        p = plano(ee.DINAMICO, "Superantiderrapante extraconfortavelmente impermeabilizado", {"fortes": {0}, "arremate": None},
+                  letra=letra, textos={"da_foto": lado})
+        assert len(p["textos"]) >= 2
+        meia_dela = edicao_video.LARGURA_DA_MINIATURA / 2
+        x = edicao_video.centro_da_miniatura(edicao_video.LARGURA_DA_MINIATURA, lado)[0]
+        for texto in p["textos"]:
+            for linha in texto["linhas"]:
+                meia = ee._largura(" ".join(w["texto"] for w in linha["palavras"]), p["letra"], linha["tam"]) / 2 \
+                    + linha["tam"] * ee.CONTORNO_POR_TAMANHO
+                assert abs(linha["x"] - x) >= meia + meia_dela + 8, (letra["arquivo"], linha["tam"])
 
 
 @pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
