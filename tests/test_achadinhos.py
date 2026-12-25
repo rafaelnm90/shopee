@@ -327,13 +327,37 @@ def test_uma_vez_por_dia_o_achadinho_e_o_que_ja_vendeu_pelos_videos(bm, monkeypa
     assert rodar(bm.achadinho_do_que_vendeu(datetime.now(bm.fuso_horario) + timedelta(days=1)))["itemId"] == 5
 
 
+def test_uma_vez_por_dia_o_achadinho_e_de_um_produto_da_proxima_data(bm, monkeypatch):
+    # De 30 a 3 dias antes da data, como na escolha dos vídeos: em janeiro, a mochila e o estojo da Volta às Aulas.
+    from datetime import datetime
+    buscas = []
+
+    async def buscar(palavra, limite):
+        buscas.append(palavra)
+        return [_oferta(5, 30)] if palavra == "estojo escolar" else []
+    monkeypatch.setattr(bm, "buscar_ofertas_shopee", buscar)
+    monkeypatch.setattr(bm.random, "sample", lambda lista, quantos: list(lista)[:quantos])
+
+    def dia(texto):
+        return rodar(bm.achadinho_da_epoca(datetime.strptime(texto, "%Y-%m-%d %H").replace(tzinfo=bm.fuso_horario)))
+    assert dia("2026-12-31 10") is None and buscas == []                 # a Volta às Aulas ainda a 32 dias
+    assert dia("2027-01-05 10")["itemId"] == 5 and buscas == ["mochila escolar", "estojo escolar"]
+    assert dia("2027-01-05 15") is None and len(buscas) == 2             # os outros do dia seguem pela busca do nicho
+    assert dia("2027-01-06 10")["itemId"] == 5
+    assert dia("2027-02-05 10") is None and "fantasia carnaval" in buscas
+
+
 @pytest.mark.parametrize("resposta, topicos", [("2", [4, 247]), ("", [247])])
-def test_o_que_ja_vendeu_vai_ao_topico_da_ia_ou_so_as_ofertas_do_dia(bm, monkeypatch, resposta, topicos):
+@pytest.mark.parametrize("da_epoca", [False, True])
+def test_o_que_ja_vendeu_e_o_da_epoca_vao_ao_topico_da_ia_ou_so_as_ofertas_do_dia(bm, monkeypatch, resposta, topicos, da_epoca):
     envios, pedidos = [], []
 
     async def do_que_vendeu():
         return {"itemId": 7, "productName": "Kit Farol Milha", "price": "30", "priceDiscountRate": 0, "ratingStar": "4.9",
                 "sales": 887, "imageUrl": "https://cf.shopee.com.br/x", "productLink": "https://shopee.com.br/x"}
+
+    async def nenhum():
+        return None
 
     async def ia(pedido):
         pedidos.append(pedido)
@@ -368,7 +392,8 @@ def test_o_que_ja_vendeu_vai_ao_topico_da_ia_ou_so_as_ofertas_do_dia(bm, monkeyp
         {"nome": "Celular", "destino": grupo, "thread_id": "9", "keywords": ["led"]},
         {"nome": "Casa", "destino": grupo, "thread_id": "4", "keywords": ["pote"]}]})
     monkeypatch.setattr(bm, "sortear_nichos_organico", lambda nichos, config: nichos[:1])
-    monkeypatch.setattr(bm, "achadinho_do_que_vendeu", do_que_vendeu)
+    monkeypatch.setattr(bm, "achadinho_do_que_vendeu", nenhum if da_epoca else do_que_vendeu)
+    monkeypatch.setattr(bm, "achadinho_da_epoca", do_que_vendeu if da_epoca else nenhum)
     monkeypatch.setattr(bm, "registrar_achadinho_enviado", lambda item, nicho: None)
     monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
     monkeypatch.setattr(bm, "converter_link_shopee", converter)

@@ -1,0 +1,236 @@
+"""Os vídeos dos produtos da próxima data do comércio (videos_da_epoca): a busca do dia, a vez na fila e a saída quando a data passa."""
+import os
+from datetime import datetime, timedelta
+from types import SimpleNamespace as N
+
+import pytest
+
+import assistente_shopee_video as asv
+import db
+import epocas
+import pack_de_videos as pack
+import robo_shopee_video as robo
+import videos_da_epoca as da_epoca
+import videos_dos_campeoes as campeoes
+from conftest import consultar, inserir, rodar
+
+AGORA = datetime(2027, 1, 5, 4, 0, tzinfo=campeoes.fuso_horario)       # a Volta às Aulas a 27 dias, o Carnaval a 35
+PACK, VIGIADO, MEU = -1001, -1002, -1005
+DE_JANEIRO = ("Volta às Aulas", "Carnaval")
+
+
+@pytest.fixture(autouse=True)
+def base(bm, monkeypatch):
+    """Os grupos do Rafael, a API, a IA e o Telegram de mentira: cada post leva ao produto de número igual ao dele."""
+    feito = N(ofertas={}, fora=set(), combinam=None, perguntas=[], usadas=set(), presos=set())
+
+    async def sem_esperar(_s):
+        return None
+
+    async def como_veio(caminho, *_a):
+        return caminho
+
+    async def aberto(link):
+        numero = link.rsplit("p", 1)[-1]
+        if numero in feito.fora:
+            raise ConnectionError("caiu")
+        return f"https://shopee.com.br/product/8/{numero}"
+
+    async def oferta(item):
+        return feito.ofertas.get(item, _oferta(item))
+
+    def pergunta(produtos, data, nome, chave, agora=None):
+        feito.perguntas.append((nome, [p["item"] for p in produtos]))
+        return {} if feito.combinam is None else {p["item"]: p["item"] in feito.combinam for p in produtos}
+
+    def miolo(video):
+        with open(video["arquivo"], encoding="utf-8") as arquivo:
+            return arquivo.read()
+
+    async def nunca(*_a):
+        raise AssertionError("a IA não olha o vídeo na busca da época")
+    monkeypatch.setattr(da_epoca.asyncio, "sleep", sem_esperar)
+    monkeypatch.setattr(campeoes, "verificar_e_otimizar_video", como_veio)
+    monkeypatch.setattr(campeoes, "_e_o_produto", nunca)
+    monkeypatch.setattr(campeoes.api_shopee, "link_para_converter", aberto)
+    monkeypatch.setattr(campeoes.api_shopee, "oferta_do_item", oferta)
+    monkeypatch.setattr(campeoes.api_shopee, "porcento_no_video", lambda _oferta: 10)
+    monkeypatch.setattr(robo, "combinam_com_a_data", pergunta)
+    monkeypatch.setattr(asv, "produtos_ja_postados", lambda agora=None: feito.presos)
+    monkeypatch.setattr(asv, "_cabe_no_tempo", lambda arquivo: True)
+    monkeypatch.setattr(asv, "_assinatura_do", miolo)
+    monkeypatch.setattr(asv, "_video_ja_usado", lambda assinatura: assinatura in feito.usadas)
+    monkeypatch.setattr(pack, "_disco_em_uso", lambda: 25)
+    db.salvar_config(pack.CHAVE, {"grupo": str(PACK)})
+    db.salvar_config("alvos_espiao", {"alvos": [str(VIGIADO), str(MEU)], "blacklist": []})
+    inserir("CREATE TABLE IF NOT EXISTS admins_grupos (chat_id TEXT, chat_nome TEXT)")
+    inserir("INSERT INTO admins_grupos (chat_id, chat_nome) VALUES (?, 'O meu canal')", str(MEU))
+    return feito
+
+
+def _oferta(item, preco="50", nota="4.9", vendas=500, maximo=None):
+    return {"itemId": item, "productLink": f"https://shopee.com.br/product/9/{item}", "productName": f"Mochila {item}",
+            "priceMin": preco, "priceMax": maximo or preco, "ratingStar": nota, "sales": vendas, "imageUrl": "https://foto"}
+
+
+class _Post:
+    def __init__(self, ident, texto="mochila", grupo=VIGIADO, dias=20, link=True):
+        self.id, self.chat_id = ident, grupo
+        self.message = self.text = self.raw_text = f"{texto} https://s.shopee.com.br/p{ident}" if link else texto
+        self.chat, self.video, self.file = N(title="Achados", username=None, noforwards=False), object(), N(size=1000)
+        self.entities = self.reply_markup = self.media = self.buttons = self.reply_to = None
+        self.noforwards, self.date = False, AGORA - timedelta(days=dias)
+
+    async def download_media(self, file):
+        with open(file + ".mp4", "w", encoding="utf-8") as arquivo:
+            arquivo.write(f"vídeo {self.id}")
+        return file + ".mp4"
+
+
+class _Conta:
+    """A conta que procura; como o Telegram, só devolve o que é de antes da data pedida."""
+
+    def __init__(self, *posts):
+        self.posts, self.buscas = posts, []
+
+    async def iter_messages(self, onde, search, filter, limit, offset_date):
+        assert onde is None and type(filter).__name__ == "InputMessagesFilterVideo" and limit == campeoes.RESULTADOS
+        self.buscas.append(search)
+        for post in self.posts:
+            if search in post.text and post.date < offset_date:
+                yield post
+
+
+def _registros(processo=da_epoca.PROCESSO):
+    with db.conexao() as con:
+        return con.execute("SELECT resultado, detalhe FROM registro_processos WHERE processo = ? ORDER BY rowid", (processo,)).fetchall()
+
+
+def test_a_busca_guarda_o_video_do_produto_da_data_com_o_link_do_anuncio(base):
+    base.combinam = {"1", "3", "5"}
+    base.ofertas = {"3": _oferta("3", preco="90", vendas=5000)}
+    conta = _Conta(_Post(1), _Post(2), _Post(3, "estojo", PACK), _Post(4, dias=3), _Post(5, "fantasia"), _Post(6, grupo=MEU),
+                   _Post(7, link=False), _Post(8, "panela"))
+    assert rodar(da_epoca.do_dia(conta, AGORA))
+    assert conta.buscas == epocas.nas_legendas("Volta às Aulas") + epocas.nas_legendas("Carnaval")
+    # O desta semana (4) o Espião já trouxe. O que mais vale na escolha entra antes.
+    assert [(v["item"], v["epoca"], v["ate"], v["comissao"]) for v in campeoes.guardados()] == [
+        ("3", "Volta às Aulas", "2027-01-29", 27.0), ("1", "Volta às Aulas", "2027-01-29", 10.0), ("5", "Carnaval", "2027-02-06", 10.0)]
+    assert base.perguntas == [("Volta às Aulas", ["3", "1", "2"]), ("Carnaval", ["5"])]
+    do_pack, do_grupo = campeoes.guardados()[:2]
+    assert do_pack["link_original"].endswith("/product/9/3") and pack.so_do_rafael(f"viral:{do_pack['id']}")
+    ident = f"viral:{do_grupo['id']}"
+    assert ident.startswith("viral:epoca_") and campeoes.so_do_rafael(ident) and not pack.eh_do_pack(ident)
+    assert not campeoes.eh_de_campeao(ident) and campeoes.ja_vendeu(ident) == 0
+    assert _registros() == [
+        ("feita", "Volta às Aulas: 3 posts, 3 links, 3 anúncio bom, 2 da data, 2 guardados, 2 por usar"),
+        ("feita", "Carnaval: 1 posts, 1 links, 1 anúncio bom, 1 da data, 1 guardados, 1 por usar")]
+    assert "Mochila" not in str(consultar("SELECT GROUP_CONCAT(resultado || COALESCE(detalhe, '')) FROM registro_processos"))
+
+
+def test_so_entra_o_anuncio_bom_que_paga_o_minimo_e_ainda_volta(base):
+    base.combinam = {str(n) for n in range(1, 10)}
+    base.ofertas = {"1": _oferta("1", nota="4.2"), "2": _oferta("2", vendas=20), "3": _oferta("3", preco="9"), "4": None,
+                    "5": _oferta("5", preco="20", maximo="90")}
+    base.fora, base.presos, base.usadas = {"6"}, {"7"}, {"vídeo 8"}
+    rodar(da_epoca._de_uma_data(_Conta(*[_Post(n) for n in range(1, 10)]), *epocas.epocas_da_busca(AGORA)[0], campeoes._liberados(), AGORA))
+    assert [v["item"] for v in campeoes.guardados()] == ["9"] and base.perguntas == [("Volta às Aulas", ["8", "9"])]
+    assert _registros(da_epoca.PROCESSO_DO_VIDEO) == [("já usado", "Volta às Aulas"), ("guardado", "Volta às Aulas")]
+
+
+def test_o_post_ja_olhado_nao_gasta_o_link_de_novo_e_sem_a_ia_os_bons_voltam(base):
+    data, nome = epocas.epocas_da_busca(AGORA)[0]
+    conta = _Conta(_Post(1), _Post(2, dias=30))
+    base.ofertas = {"2": None}
+
+    def um_dia():
+        return rodar(da_epoca._de_uma_data(conta, data, nome, campeoes._liberados(), AGORA))
+    assert um_dia()["da data"] == 0 and not campeoes.guardados()            # a IA não respondeu
+    base.combinam = {"1"}
+    assert um_dia() == {"posts": 1, "links": 1, "anúncio bom": 1, "da data": 1, "guardados": 1, "por usar": 1}
+    assert um_dia()["posts"] == 0
+
+
+def test_o_limite_do_dia_e_o_dos_guardados(base, monkeypatch):
+    base.combinam = {str(n) for n in range(40)}
+    data, nome = epocas.epocas_da_busca(AGORA)[0]
+    conta = _Conta(*[_Post(n, dias=10 + n) for n in range(1, 30)])
+    vezes = [rodar(da_epoca._de_uma_data(conta, data, nome, campeoes._liberados(), AGORA + timedelta(hours=n))) for n in range(4)]
+    assert [vez["guardados"] for vez in vezes] == [da_epoca.POR_DIA, da_epoca.POR_DIA, 0, 0]
+    assert vezes[-1]["por usar"] == da_epoca.GUARDADOS and vezes[-1]["links"] == 0
+    assert len({v["item"] for v in campeoes.guardados()}) == da_epoca.GUARDADOS                # um vídeo por produto
+
+
+def test_a_busca_roda_uma_vez_por_dia_e_uma_data_que_cai_nao_segura_a_outra(base, monkeypatch):
+    base.combinam = {"5"}
+
+    async def dos_campeoes(_client, _agora):
+        return None
+    monkeypatch.setattr(campeoes, "procurar", dos_campeoes)
+
+    class Cai(_Conta):
+        async def iter_messages(self, onde, search, **resto):
+            if search == "mochila":
+                raise ConnectionError("caiu")
+            async for post in super().iter_messages(onde, search, **resto):
+                yield post
+    conta = Cai(_Post(5, "fantasia"))
+    assert not rodar(campeoes.olhada(conta, AGORA.replace(hour=campeoes.HORA_DA_BUSCA - 1)))
+    assert rodar(campeoes.olhada(conta, AGORA)) and not rodar(campeoes.olhada(conta, AGORA + timedelta(hours=1)))
+    assert [resultado for resultado, _detalhe in _registros()] == ["não terminou", "feita"]
+    assert [v["epoca"] for v in campeoes.guardados()] == ["Carnaval"]
+    # Longe de qualquer data, nada é procurado.
+    assert not rodar(da_epoca.do_dia(conta, datetime(2027, 7, 1, 4, 0, tzinfo=campeoes.fuso_horario).replace(month=11, day=5)))
+
+
+def _guardado(ident, item, epoca=None, comissao=10.0, dia="2027-01-05", **campos):
+    os.makedirs(campeoes.PASTA, exist_ok=True)
+    caminho = os.path.join(campeoes.PASTA, f"{ident}.mp4")
+    with open(caminho, "w", encoding="utf-8") as arquivo:
+        arquivo.write(ident)
+    video = {"id": ident, "item": item, "nome": "Mochila", "unidades": 0, "comissao": comissao, "caminho_video": caminho,
+             "link_original": f"https://shopee.com.br/product/9/{item}", "marca": ident, "assinatura": ident,
+             "conferencia": campeoes.CONFERENCIA, "data_captura": f"{dia} 04:00:00", **({"epoca": epoca} if epoca else {}), **campos}
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.setdefault("videos", []).append(video))
+
+
+def test_os_da_data_que_a_escolha_prefere_vao_na_frente_e_os_da_outra_esperam():
+    for n, (epoca, vale) in enumerate([("Volta às Aulas", 5.0), ("Volta às Aulas", 9.0), ("Volta às Aulas", 7.0), ("Carnaval", 50.0)]):
+        _guardado(f"epoca_{n}", str(n), epoca, vale)
+    for n in range(5):
+        _guardado(f"campeao_{n}", f"1{n}", comissao=20.0 - n)
+        _guardado(f"exclusiva_{n}", f"2{n}", comissao=30.0 - n, loja="Loja")
+    na_fila = [v["id"] for v in campeoes.na_frente(AGORA)]
+    assert na_fila == ["epoca_1", "epoca_2", "campeao_0", "campeao_1", "campeao_2", "campeao_3", "exclusiva_0"]
+    assert len(na_fila) == campeoes.NO_COMECO
+    # Antes de 02/01, a preferência ainda não é da Volta às Aulas; em 30/01, já é do Carnaval.
+    assert "epoca_1" not in [v["id"] for v in campeoes.na_frente(datetime(2026, 12, 31, 9, 0, tzinfo=campeoes.fuso_horario))]
+    assert campeoes.na_frente(datetime(2027, 1, 30, 9, 0, tzinfo=campeoes.fuso_horario))[0]["id"] == "epoca_3"
+    # O campeão do dia é sempre um que já vendeu.
+    ordem = [{"video": {"id": f"viral:{ident}"}} for ident in ("epoca_3", "campeao_4")]
+    assert campeoes.com_o_do_dia(ordem, AGORA)[0]["video"]["id"] == "viral:campeao_4"
+
+
+def test_o_video_da_epoca_sai_quando_a_preferencia_acaba():
+    _guardado("epoca_1", "1", "Volta às Aulas", ate="2027-01-29")
+    _guardado("epoca_2", "2", "Volta às Aulas", ate="2027-01-29")
+    _guardado("campeao_1", "3")
+    campeoes.faxina(datetime(2027, 1, 29, 23, 0, tzinfo=campeoes.fuso_horario))
+    assert len(campeoes.guardados()) == 3
+    asv.registrar("viral:epoca_2", "enviado", agora=datetime(2027, 1, 29, 12, 0), item="2")
+    campeoes.faxina(datetime(2027, 1, 30, 0, 5, tzinfo=campeoes.fuso_horario))
+    assert [v["id"] for v in campeoes.guardados()] == ["epoca_2", "campeao_1"]          # a edição ainda pode precisar do usado
+
+
+def test_o_painel_e_o_pacote_do_claude_dizem_as_datas(base):
+    assert da_epoca.linha_do_painel([], AGORA) == ""
+    base.combinam = {"1"}
+    rodar(da_epoca.do_dia(_Conta(_Post(1)), AGORA))
+    assert da_epoca.linha_do_painel(campeoes.por_usar(), AGORA) == (
+        "📅 <b>Datas que vêm aí:</b> procuro vídeos dos produtos delas todo dia: Volta às Aulas (01/02), 1 na fila, para postar de "
+        "02/01 a 29/01; Carnaval (09/02), 0 na fila, para postar de 10/01 a 06/02.")
+    texto = "\n".join(da_epoca.para_o_claude(campeoes.por_usar()))
+    assert "## A época: Volta às Aulas: 1 posts, 1 links" in texto and "- Mochila 1 | Volta às Aulas | vale 10.00 na escolha" in texto
+    # Os da época não contam como campeões na Fonte dos Vídeos.
+    campeoes._guardar(feita_em="2027-01-05 03:10:00")
+    assert "🏆 <b>Campeões:</b> 0 vídeo(s)" in campeoes.linha_do_painel()

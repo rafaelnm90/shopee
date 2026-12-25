@@ -3583,26 +3583,8 @@ def test_escolha_pesa_os_vendidos_e_a_nota_do_anuncio(monkeypatch, avisos):
                      robo.PROCESSO_DA_ESCOLHA) == ("o de maior valor pelos vendidos, sem nota boa",)
 
 
-def test_datas_do_comercio_e_a_proxima_epoca():
-    # Escolha do Rafael (26/11/2026, P310 1): as datas do comércio com produtos próprios, com as que mudam de dia (a
-    # Páscoa, o Carnaval, o Dia das Mães e o dos Pais), e a próxima, de 3 a 30 dias.
-    from datetime import date
-    datas = {nome: data for data, nome in robo.datas_do_comercio(2026)}
-    assert datas["Páscoa"] == date(2026, 4, 5) and datas["Carnaval"] == date(2026, 2, 17)
-    assert datas["Dia das Mães"] == date(2026, 5, 10) and datas["Dia dos Pais"] == date(2026, 8, 9)
-    assert datas["Volta às Aulas"] == date(2026, 2, 2) and datas["Natal"] == date(2026, 12, 25)
-    assert robo._pascoa(2027) == date(2027, 3, 28) and robo._pascoa(2028) == date(2028, 4, 16)
-    assert robo.proxima_epoca(momento("2026-11-26 12:00")) == (date(2026, 12, 25), "Natal")
-    assert robo.proxima_epoca(momento("2026-11-20 12:00")) is None              # o Natal a 35 dias
-    assert robo.proxima_epoca(momento("2026-12-25 12:00")) == (date(2027, 1, 1), "Ano Novo")
-    # Escolha do Rafael (23/12/2026, P460 2): a preferência para 3 dias antes da data (o último dia do Natal é 22/12),
-    # porque mais perto quem compra já recebe depois, e a data seguinte entra no lugar.
-    assert robo.proxima_epoca(momento("2026-12-22 23:59")) == (date(2026, 12, 25), "Natal")
-    assert robo.proxima_epoca(momento("2026-12-23 00:00")) == (date(2027, 1, 1), "Ano Novo")
-    assert robo.proxima_epoca(momento("2026-12-29 12:00")) == (date(2027, 1, 1), "Ano Novo")
-    assert robo.proxima_epoca(momento("2026-12-30 12:00")) is None               # a Volta às Aulas a 33 dias
-    assert robo.proxima_epoca(momento("2027-01-02 12:00")) == (date(2027, 2, 1), "Volta às Aulas")
-    # A resposta da IA só vale com a lista inteira, na ordem.
+def test_a_resposta_da_epoca_so_vale_com_a_lista_inteira():
+    # As datas e os prazos ficam no epocas.py (tests/test_epocas.py).
     assert robo.ler_a_epoca('ok [{"n": 2, "combina": true}, {"n": 1, "combina": false}]', 2) == [False, True]
     assert robo.ler_a_epoca('[{"n": 1, "combina": true}]', 2) is None and robo.ler_a_epoca(None, 1) is None
     assert robo.ler_a_epoca("sem json", 1) is None
@@ -3611,12 +3593,6 @@ def test_datas_do_comercio_e_a_proxima_epoca():
 def test_o_produto_que_so_serve_para_a_festa_que_passou_vai_para_o_fim_da_fila(monkeypatch, avisos):
     # Junto da P460 2 (23/12/2026): os vídeos de Natal seguem na fonte por uns 8 dias, e em 27/12 ninguém compra um
     # pisca-pisca. Do dia da festa até 15 dias depois, ele só vai sem outro melhor; a Volta às Aulas não entra.
-    from datetime import date
-    festas = robo.festas_que_passaram
-    assert festas(momento("2026-12-24 12:00")) == [] and festas(momento("2027-01-17 12:00")) == []
-    assert festas(momento("2026-12-25 00:01")) == [(date(2026, 12, 25), "Natal")]
-    assert festas(momento("2027-01-03 12:00")) == [(date(2026, 12, 25), "Natal"), (date(2027, 1, 1), "Ano Novo")]
-    assert festas(momento("2027-02-03 12:00")) == []
     _fonte(monkeypatch)
     _videos_com_valor(monkeypatch, [5.0, 3.0], anuncios={0: (50, 4.8), 1: (50, 4.8)})
     pedidos, respostas = [], {"ia": True}

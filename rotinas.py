@@ -93,7 +93,7 @@ PEDIDO_DA_FESTA = ("Hoje é {quando}. Crie uma mensagem de {saudacao} que comece
 def festa_do_dia(tipo, hoje, datas):
     """
     (o pedido à IA, o texto pronto sem ela) da rotina ("bom_dia" ou "boa_noite") num dia de festa, ou None nos outros dias.
-    datas: [(data, nome)] do comércio (robo_shopee_video.datas_do_comercio) deste ano e do próximo.
+    datas: [(data, nome)] do comércio (epocas.datas_do_comercio) deste ano e do próximo.
     """
     saudacao = {"bom_dia": "bom dia", "boa_noite": "boa noite"}.get(tipo)
     for data, nome in datas:
