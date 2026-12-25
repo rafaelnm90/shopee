@@ -3292,8 +3292,9 @@ BOTOES_DO_COMECO = {"canal": ("isca_cupons", "link_grupo", LINK_GRUPO),
 
 async def teclado_do_comeco(lugar):
     """
-    Os botões da mensagem fixada do canal: mandar o canal para um amigo e, por último, os cupons de hoje, com o mesmo link
-    e as mesmas etiquetas da isca do canal. Sem o link guardado ou sem a conversão, vai sem o dos cupons.
+    Os botões da mensagem fixada do canal: mandar o canal para um amigo, os cupons de hoje, com o mesmo link e as mesmas
+    etiquetas da isca do canal, e, por último, o cadastro de afiliado pelo convite do Rafael. Sem o link guardado, ou sem a
+    conversão dos cupons, vai sem aquele botão.
     """
     tipo_da_isca, tipo_do_convite, endereco = BOTOES_DO_COMECO[lugar]
     teclado = botoes_para_um_amigo(rotinas.PARA_UM_AMIGO[tipo_do_convite], endereco, telegram=True)
@@ -3302,6 +3303,9 @@ async def teclado_do_comeco(lugar):
         link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo_da_isca]], avisar_falha=False) if link else ""
     if convertido and convertido != link:
         teclado.inline_keyboard.append([InlineKeyboardButton(text="Cupons de hoje na Shopee 🎟️", url=convertido)])
+    if apresentacao_canais.link_da_indicacao():
+        teclado.inline_keyboard.append([InlineKeyboardButton(text=apresentacao_canais.BOTAO_DA_INDICACAO,
+                                                             url=apresentacao_canais.link_da_indicacao())])
     return teclado
 
 
