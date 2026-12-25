@@ -39,5 +39,5 @@ Teste, como o vídeo: nada foi postado (DECISOES.md, Tutoriais do celular no You
 **Etiquetas:** como tirar propaganda do celular, propaganda na tela do celular, anúncio no celular, tirar anúncio do celular, vírus no
 celular, desinstalar aplicativo, Play Protect, celular para idosos.
 
-**Na postagem:** não é feito para crianças; categoria Instruções e estilo; português do Brasil; e, no dia, conferir a regra do
-YouTube para a voz feita por IA (o aviso de conteúdo sintético).
+**Na postagem:** não é feito para crianças; categoria Instruções e estilo; português do Brasil; e o aviso de conteúdo feito por IA,
+como diz o `LEIA.md`.

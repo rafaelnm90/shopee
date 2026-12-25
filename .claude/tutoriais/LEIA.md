@@ -51,6 +51,12 @@ Até o Rafael dizer que o canal está pronto, cada vídeo é teste e só aparece
 dele de 25/12/2026, 11:25): a capa, o título, a descrição, a postagem, a resposta a cada comentário e a análise dos vídeos postados
 (quem clicou, até onde assistiu e o que perguntou), que volta para o `ANALISE.md` e para a ordem do `ASSUNTOS.md`.
 
+- **Só o Rafael pode fazer:** criar o canal, confirmar o telefone dele em youtube.com/verify (sem isso, o YouTube não aceita capa
+  própria: support.google.com/youtube/answer/72431) e ligar o canal a esta conversa.
+- **O aviso de conteúdo feito por IA:** o YouTube o pede no que parece real (uma pessoa, um lugar, um acontecimento) e o dispensa no
+  desenho e na IA que só ajuda a produzir (blog.youtube/intl/pt-br/news-and-events/conteudo-alterado). A narração por voz de IA não
+  aparece em nenhuma das duas listas. Conferir a página no dia da 1ª postagem e, na dúvida, marcar.
+
 O `voz.cifrado` e o `telas.cifrado` de cada vídeo têm a voz e as telas (`python3 motor/pacote.py V abrir` as devolve). Abertas,
 nunca vão ao repositório: o `.gitignore` barra. E os `.cifrado` ficam só no ramo: pesam, e saem antes de qualquer merge.
 
