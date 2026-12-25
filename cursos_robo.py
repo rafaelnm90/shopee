@@ -5148,7 +5148,7 @@ def _guardar_a_foto_da_causa(d, caminho):
         pass
 
 
-def _baixar_de_novo(d, endereco, tela, pausa, info, foto_da_janela):
+def _baixar_de_novo(d, endereco, tela, pausa, info, foto_da_janela, e_a_aula=pagina_da_aula_pronta):
     """
     O link de um arquivo que o Chrome já baixou antes: a janela "Baixar o arquivo novamente?" respondida pelo Baixar
     (_responder_o_baixar_de_novo), com a foto dela em foto_da_janela, e o arquivo esperado até
@@ -5161,7 +5161,7 @@ def _baixar_de_novo(d, endereco, tela, pausa, info, foto_da_janela):
     for vez in range(VEZES_DO_BAIXAR_DE_NOVO):
         if vez:
             _saida(d, ["am", "start", "-a", "android.intent.action.VIEW", "-d", endereco, "-p", PACOTE_DO_CHROME])
-            tela, app = _pagina_do_link_pronta(d, pausa)
+            tela, app = _pagina_do_link_pronta(d, pausa, e_a_aula)
             if app != PACOTE_DO_CHROME or not janela_do_baixar_de_novo(tela):
                 return tela, app, None
         if not vez:
@@ -5203,11 +5203,11 @@ def _tirar_as_folhas_do_link(d, tela, pausa, info):
     return tela
 
 
-def _pagina_do_link_pronta(d, pausa):
+def _pagina_do_link_pronta(d, pausa, e_a_aula=pagina_da_aula_pronta):
     """
-    Espera a página do link: outro app na frente, ou o Chrome com uma página que não é a da aula (sem as abas do curso)
-    e que parou de mudar, o mesmo texto em duas leituras seguidas, depois de ESPERA_MINIMA_DO_LINK s. O site que abre
-    com uma tela de carregamento troca de texto alguns segundos depois de aparecer; a página sem texto nenhum (um
+    Espera a página do link: outro app na frente, ou o Chrome com uma página que não é a da aula (e_a_aula; sem as abas do
+    curso) e que parou de mudar, o mesmo texto em duas leituras seguidas, depois de ESPERA_MINIMA_DO_LINK s. O site que
+    abre com uma tela de carregamento troca de texto alguns segundos depois de aparecer; a página sem texto nenhum (um
     desenho) espera até ESPERA_DO_LINK s. Uma janela do Chrome por cima (respondida depois) e o link que só baixou um
     arquivo (_link_virou_download) não esperam. (a tela, o app).
     """
@@ -5219,7 +5219,7 @@ def _pagina_do_link_pronta(d, pausa):
             break
         if folha_do_chrome_na_tela(tela) or _link_virou_download(d, tela):
             break
-        if pagina_da_aula_pronta(tela) or pagina_em_branco(tela):
+        if e_a_aula(tela) or pagina_em_branco(tela):
             antes = None
             continue
         agora = textos_da_pagina(tela)
@@ -5229,22 +5229,22 @@ def _pagina_do_link_pronta(d, pausa):
     return tela, app
 
 
-def _voltar_da_pagina_do_link(d, pausa):
+def _voltar_da_pagina_do_link(d, pausa, e_a_aula=pagina_da_aula_pronta):
     """
     A aula de volta na frente: a tecla voltar fecha a guia do link (ou sai do app que ele abriu), até VOLTAS_DO_LINK
-    vezes, conferindo a tela a cada uma, e o Chrome volta à frente. True com a página da aula (as abas do curso).
+    vezes, conferindo a tela a cada uma, e o Chrome volta à frente. True com a página da aula (e_a_aula; as abas do curso).
     """
     for _ in range(VOLTAS_DO_LINK):
         d.press("back")
         pausa(ESPERA_DO_CHROME)
         if app_da_frente(d) != PACOTE_DO_CHROME:
             trazer_o_chrome(d, pausa)
-        if app_da_frente(d) == PACOTE_DO_CHROME and pagina_da_aula_pronta(d.dump_hierarchy()):
+        if app_da_frente(d) == PACOTE_DO_CHROME and e_a_aula(d.dump_hierarchy()):
             return True
     return False
 
 
-def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
+def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
     """
     A página do link aberta numa guia nova do Chrome, pelo Android (o endereço nunca é escrito na barra da aula), e
     guardada para o Claude: as telas (link_NN_tela_MM.jpg) e os textos (link_NN.txt), rolando até TELAS_DO_LINK telas;
@@ -5254,12 +5254,14 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
     (_ler_o_mapa_que_chegou, P306 1); nada é escrito (pedido do Rafael de 26/11/2026:
     nunca dados de cartão ou pessoais, nunca a compra). O link que abre outro app (o Telegram, o YouTube) fica com uma
     tela dele, sem rolar e sem toque. O que tocar é pausado, e o arquivo que o link baixar vem ao servidor, como o
-    documento da aula.
+    documento da aula. e_a_aula diz se uma tela é a da aula, para onde o robô volta: sem ele, a da plataforma de antes.
     {"telas", "linhas", "pela_foto", "app", "avisos", "fechados", "mapa", "documento", "voltou", "problema"}:
     pela_foto, as telas sem texto à leitura da tela, lidas na foto (MARCA_DA_FOTO); fechados, os rótulos tocados nos
     avisos; mapa, o que o mapa mental deu (None sem ele); propaganda_por_cima, só com a propaganda do app por cima do
     mapa, sem o Continuar (PROPAGANDA_POR_CIMA).
     """
+    pronta = e_a_aula or pagina_da_aula_pronta
+    na_frente = e_a_aula or aula_na_frente
     info = {"telas": 0, "linhas": 0, "pela_foto": 0, "app": "", "avisos": 0, "fechados": [], "mapa": None,
             "documento": None, "voltou": False, "problema": "", "folhas": 0, "baixou": False, "de_novo": False,
             "respostas_de_novo": [], "nao_veio": False}
@@ -5267,22 +5269,22 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
     foto_da_frente = os.path.join(pasta, f"link_{numero:02d}_frente.jpg")
     marcar_antes_de_baixar(d)
     _saida(d, ["am", "start", "-a", "android.intent.action.VIEW", "-d", endereco, "-p", PACOTE_DO_CHROME])
-    tela, app = _pagina_do_link_pronta(d, pausa)
+    tela, app = _pagina_do_link_pronta(d, pausa, pronta)
     if app == PACOTE_DO_CHROME and janela_do_baixar_de_novo(tela):
-        tela, app, chegando = _baixar_de_novo(d, endereco, tela, pausa, info, foto_da_janela)
+        tela, app, chegando = _baixar_de_novo(d, endereco, tela, pausa, info, foto_da_janela, pronta)
         # Respondida a janela sem o arquivo chegar, a tela da frente não é a página do link (NAO_VEIO).
         info["nao_veio"] = info["de_novo"] and chegando is False
         if app == PACOTE_DO_CHROME:
-            tela, app = _pagina_do_link_pronta(d, pausa)
+            tela, app = _pagina_do_link_pronta(d, pausa, pronta)
     if app == PACOTE_DO_CHROME and janela_do_abrir_pdf(tela) and _responder_o_abrir_pdf(d, tela, pausa):
         # O link que baixa um PDF: a janela respondida como o Rafael escolheu (P346 2), e o documento que o Chrome abre
         # é a página lida; a volta à aula fecha a guia dele com a do link.
-        tela, app = _pagina_do_link_pronta(d, pausa)
+        tela, app = _pagina_do_link_pronta(d, pausa, pronta)
     if app == PACOTE_DO_CHROME:
         tela = _tirar_as_folhas_do_link(d, tela, pausa, info)
         if info["folhas"]:
             # Sem a janela por cima, a página do link ainda pode estar carregando.
-            tela, app = _pagina_do_link_pronta(d, pausa)
+            tela, app = _pagina_do_link_pronta(d, pausa, pronta)
     if app == PACOTE_DO_CHROME:
         info["baixou"] = _link_virou_download(d, tela)
         if not info["baixou"] and not info["nao_veio"] and lista_de_transferencias(tela):
@@ -5296,7 +5298,7 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
             # O que fez o link parecer um download: a forma do que estava na pasta e o que estava na frente, com a
             # foto da tela, que só fica se nada chegar (ARQUIVOS_ANOTADOS).
             info["arquivos_vistos"] = formas_dos_arquivos(_arquivos_depois_da_marca(d))
-            info["pagina_web"], info["aula_na_frente"] = not _sem_a_pagina_web(tela), aula_na_frente(tela)
+            info["pagina_web"], info["aula_na_frente"] = not _sem_a_pagina_web(tela), na_frente(tela)
             _guardar_a_foto_da_causa(d, foto_da_frente)
     info["app"] = "chrome" if app == PACOTE_DO_CHROME else "outro app"
     desenhado = app == PACOTE_DO_CHROME and bool(DOCUMENTO_DESENHADO.match(endereco))
@@ -5381,12 +5383,12 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
         saida.write(endereco + "\n\n" + "\n".join([f"[{marca}]"] if marca else textos) + "\n")
     info["linhas"] = len(textos)
     if ((info["baixou"] or info["nao_veio"]) and app_da_frente(d) == PACOTE_DO_CHROME
-            and aula_na_frente(d.dump_hierarchy())):
+            and na_frente(d.dump_hierarchy())):
         # O link que só baixou (ou cujo arquivo não veio) e deixou a aula na frente: a tecla voltar voltaria a página
         # da aula.
         info["voltou"] = True
     else:
-        info["voltou"] = _voltar_da_pagina_do_link(d, pausa)
+        info["voltou"] = _voltar_da_pagina_do_link(d, pausa, pronta)
     if not info["voltou"] and not info["problema"]:
         info["problema"] = NAO_VOLTOU
     return info
@@ -5555,7 +5557,7 @@ def _anotar_o_link_ja_lido(pasta, numero, endereco, lido):
                     "aula.\n")
 
 
-def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False):
+def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=None):
     """
     Cada endereço achado na aula aberto uma vez (abrir_o_link), na ordem da página, até LINKS_POR_AULA; o que não é
     uma página da internet (um e-mail, um telefone) só fica anotado. A aula que não volta depois de um link não para os
@@ -5581,7 +5583,7 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False):
             item["ja_lido"] = lidos[marca_do_link(endereco)]
             _anotar_o_link_ja_lido(pasta, len(resultado) + 1, endereco, item["ja_lido"])
         else:
-            item.update(abrir_o_link(d, endereco, pasta, len(resultado) + 1, pausa, vigiar))
+            item.update(abrir_o_link(d, endereco, pasta, len(resultado) + 1, pausa, vigiar, e_a_aula))
         resultado.append(item)
         if item.get("problema") in PARADAS_DA_AULA:
             return resultado, item["problema"]
@@ -9003,7 +9005,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                         # A publicação de texto e o documento (o e-book, com o PDF inteiro) da plataforma nova, guardados
                         # como as aulas sem vídeo.
                         guardar = nova.guardar_a_publicacao if tipo_novo == nova.PUBLICACAO else nova.guardar_o_documento
-                        pasta, info = guardar(d, posicao, numero, pausa)
+                        pasta, info = guardar(d, posicao, numero, pausa, vigiar=vigiar)
                         aberta_na_gravacao = bool(pasta)
                         guardada, fim = bool(pasta), (SEM_VIDEO if pasta else info["problema"])
                         aberta = None
@@ -9011,7 +9013,8 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                         # A aula da plataforma nova: aberta antes, muda e sem o gravador (o vídeo de lá não começa
                         # sozinho), e gravada como as outras; depois, o celular fica mudo de novo.
                         destino = os.path.join(PASTA_DAS_GRAVACOES, f"{_agora():%Y%m%d-%H%M%S}.mkv")
-                        aberta_na_gravacao, inteira, fim = nova.gravar_a_aula_da_vez(d, posicao, numero, destino, pausa)
+                        aberta_na_gravacao, inteira, fim = nova.gravar_a_aula_da_vez(d, posicao, numero, destino, pausa,
+                                                                                     vigiar=vigiar)
                         calar_o_celular(d)
                         aberta = None
                     elif video:

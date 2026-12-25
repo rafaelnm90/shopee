@@ -1859,7 +1859,7 @@ def sair_da_tela_cheia(d, pausa):
     return not (cheia or deitada)
 
 
-def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, **outros):
+def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, vigiar=None, **outros):
     """
     A aula `indice` do curso novo gravada do começo ao fim, como as do curso de antes (cursos_robo.gravar_a_aula): aberta
     antes, com o celular mudo e o gravador desligado (o vídeo da plataforma não começa sozinho: mapa de 19/12/2026),
@@ -1868,8 +1868,8 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, **outros):
     onde parou, sem a capa, a aula é conferida pela duração exata antes do play e, depois dele, com os botões do player
     escondidos e nada na tela que diga a aula (nada_diz_a_aula), vale a conferência de antes. A publicação vai por
     guardar_a_publicacao e o documento por guardar_o_documento (o noite() os manda para lá), e o conteúdo de outro tipo
-    para a vez, até o caminho dele existir (CONTEUDO_SEM_CAMINHO). Devolve (aberta, inteira, motivo fixo), como
-    gravar_a_aula; outros vai a ela (madrugada, maximo).
+    para a vez, até o caminho dele existir (CONTEUDO_SEM_CAMINHO). vigiar() diz o porquê de parar a leitura dos links da
+    página. Devolve (aberta, inteira, motivo fixo), como gravar_a_aula; outros vai a ela (madrugada, maximo).
     """
     import time
     pausa = pausa or time.sleep
@@ -1886,7 +1886,7 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, **outros):
     exata = duracao_no_player(xml)
     anotar_a_aula_aberta(numero, indice, endereco_na_barra(xml), exata)
     aula = cursos_robo.lista_do_curso(numero)[indice - 1]
-    if not _texto_do_video_antes_do_play(d, numero, indice, aula, pausa):
+    if not _texto_do_video_antes_do_play(d, numero, indice, aula, pausa, vigiar):
         return False, False, SAIU_NA_LEITURA_DO_TEXTO
     deitada = False
     if cursos_robo.VIDEO_DEITADO:
@@ -2141,8 +2141,18 @@ TELAS_DA_PUBLICACAO = 40
 SEM_O_TEXTO = "a página da publicação não mostrou texto"
 LINK = re.compile(r"https?://\S+")
 CONVITE_DE_GRUPO = re.compile(r"^https?://(?:t\.me|telegram\.me|chat\.whatsapp\.com)/", re.I)
-NAO_ABERTO = " (só anotado: a leitura dos links da plataforma nova ainda não foi feita)"
 CONVITE_NAO_ABERTO = " (convite de grupo: nunca aberto)"
+# Os links do texto da aula, também os que só têm nome ("... CLIQUE AQUI"), que levam ao que ela pede: o livro, a planilha,
+# o site. A leitura só via o endereço escrito por extenso, e nenhum era aberto. Pedido do Rafael, vendo no celular a aula que
+# manda ler um livro (25/12/2026, às 16h13): "ela pede pra ler o livro , eu acredito q ela disponibilizou, pode ler o livro"
+# (DECISOES.md, Trabalho com o Claude). Cada um é aberto como na plataforma de antes, só para ver (cursos_robo.abrir_o_link),
+# antes do play. Nunca são abertos os que pedem algo à conta dele (o convite de grupo, a conversa do WhatsApp e o formulário)
+# nem outra aula da própria plataforma.
+CONVERSA_DO_WHATSAPP = re.compile(r"^https?://(?:wa\.me|(?:api|web)\.whatsapp\.com)/", re.I)
+FORMULARIO = re.compile(r"^https?://(?:forms\.gle|docs\.google\.com/forms)/", re.I)
+NUNCA_ABERTOS = ((CONVITE_DE_GRUPO, CONVITE_NAO_ABERTO), (CONVERSA_DO_WHATSAPP, " (conversa do WhatsApp: nunca aberta)"),
+                 (FORMULARIO, " (formulário: nunca aberto)"))
+OUTRA_AULA_DO_SITE = " (outra aula da plataforma: não aberta)"
 CLASSES_SEM_TEXTO = ("Button", "ToggleButton", "Image", "EditText")
 
 
@@ -2183,11 +2193,71 @@ def links_da_publicacao(xml):
     return links
 
 
-def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None):
+def links_com_nome(xml):
+    """
+    Os links do texto da aula à vista e livres para o dedo, [(texto, centro)], na ordem da página: o nó clicável com a
+    descrição, como na plataforma de antes, abaixo do cabeçalho e até a lista dos módulos. Ficam de fora o caminho no alto
+    da página, o Anterior e o Próximo, o que tem o endereço por extenso (links_da_publicacao) e o cortado no pé da tela.
+    """
+    nos = _nos_da_pagina(xml)
+    perfil = _no_do_perfil(xml)
+    comeco = perfil["caixa"][3] if perfil else 0
+    fim = min((m["caixa"][1] for m in modulos_na_tela(xml)), default=max((no["caixa"][3] for no in nos), default=0))
+    links = []
+    for no in nos:
+        texto, centro = " ".join(no["descricao"].split()), _centro(no["caixa"])
+        if (cursos_robo._e_link(no) and not LINK.search(texto) and not FIXO_DA_PAGINA.fullmatch(texto)
+                and comeco < centro[1] < fim - FOLGA_DA_BORDA and ponto_livre(xml, centro)):
+            links.append((texto, centro))
+    return links
+
+
+def aula_na_frente(xml):
+    """
+    Uma aula da plataforma na frente, em qualquer altura da página: o player, o Próximo conteúdo, a lista dos módulos ou o
+    endereço de uma aula na barra do Chrome (para onde o robô volta depois de cada link).
+    """
+    return bool(pagina_do_player(xml) or modulos_na_tela(xml) or botao_com_texto(xml, PROXIMO_CONTEUDO)
+                or endereco_na_barra(xml))
+
+
+def porque_nao_abrir(endereco):
+    """O porquê de o link ficar só anotado (NUNCA_ABERTOS, a outra aula do site), ou ""."""
+    if CAMINHO_DA_AULA.fullmatch(cursos_robo._sem_o_https(endereco or "")):
+        return OUTRA_AULA_DO_SITE
+    return next((porque for forma, porque in NUNCA_ABERTOS if forma.match(endereco or "")), "")
+
+
+def _abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento):
+    """
+    Cada link da aula aberto, só para ver (cursos_robo._abrir_os_links), com o que cada um deu no links.json e a memória dos
+    já lidos; os que nunca se abrem ficam de fora. (os abertos, o porquê de parar no meio ou "").
+    """
+    import json
+    import os
+    a_abrir = [(texto, endereco) for texto, endereco in links if not porque_nao_abrir(endereco)]
+    abertos, porque = cursos_robo._abrir_os_links(d, pasta, a_abrir, pausa, vigiar or (lambda: ""), memoria=True,
+                                                  e_a_aula=aula_na_frente)
+    if abertos:
+        with open(os.path.join(pasta, "links.json"), "w", encoding="utf-8") as saida:
+            json.dump(abertos, saida, ensure_ascii=False, indent=1)
+        cursos_robo.guardar_os_links_lidos(pasta, numero, indice, momento)
+    return abertos, porque
+
+
+def _numeros_dos_links(links, abertos):
+    """Os links da aula em números, para o aula.json e o registro."""
+    return {"links": len(links),
+            "links_abertos": sum(1 for item in abertos if item.get("telas") or (item.get("documento") or {}).get("nome")),
+            "links_ja_lidos": sum(1 for item in abertos if item.get("ja_lido")),
+            "links_sem_endereco": sum(1 for _texto, endereco in links if not endereco)}
+
+
+def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None, vigiar=None):
     """
     A publicação `indice` do curso novo aberta (ir_para_a_aula) e guardada na pasta das aulas, como as aulas sem vídeo:
-    uma foto de cada tela (tela_NN.jpg), do alto até a lista dos módulos, o texto na ordem com os links anotados
-    (texto.txt) e o aula.json só de números. (pasta, aula.json) ou (None, {"problema": o porquê}): a pasta pela
+    uma foto de cada tela (tela_NN.jpg), do alto até a lista dos módulos, o texto na ordem (texto.txt), o que cada link
+    abriu (link_NN.txt) e o aula.json só de números. (pasta, aula.json) ou (None, {"problema": o porquê}): a pasta pela
     metade sai.
     """
     import json
@@ -2202,16 +2272,17 @@ def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None):
     pasta = _pasta_da_aula(numero, indice, momento)
     try:
         textos, links, telas, _parou = _ler_a_pagina(d, pasta, pausa)
+        abertos, porque = _abrir_os_links_da_aula(d, pasta, links if textos else [], pausa, vigiar, numero, indice, momento)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
         raise
-    if not textos:
+    if not textos or porque:
         shutil.rmtree(pasta, ignore_errors=True)
-        return None, {"problema": SEM_O_TEXTO}
-    _escrever_o_texto(pasta, textos, links)
+        return None, {"problema": porque or SEM_O_TEXTO}
+    _escrever_o_texto(pasta, textos, links, abertos)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
-            "tipo": cursos_robo.SEM_VIDEO, "problema": "", "telas": telas, "linhas": len(textos), "links": len(links),
-            "links_abertos": 0}
+            "tipo": cursos_robo.SEM_VIDEO, "problema": "", "telas": telas, "linhas": len(textos),
+            **_numeros_dos_links(links, abertos)}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     return pasta, info
@@ -2236,12 +2307,13 @@ def texto_embaixo_do_video(textos, nome):
             and _normal(linha) != _normal(nome)]
 
 
-def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None, guardar_sempre=False):
+def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None, guardar_sempre=False, vigiar=None):
     """
-    O texto embaixo do vídeo da aula já aberta, guardado na pasta das aulas (texto.txt, os links só anotados e uma foto
+    O texto embaixo do vídeo da aula já aberta, guardado na pasta das aulas (texto.txt, o que cada link abriu e uma foto
     de cada tela). (pasta, aula.json) ou, quando a página não tem texto além do que toda página tem, (None, o que foi
     lido): só números e onde a leitura parou, para o registro. Com guardar_sempre, a página sem texto também fica, com
-    tudo o que foi lido nela e "sem_texto" no aula.json.
+    tudo o que foi lido nela e "sem_texto" no aula.json. O pedido do celular no meio dos links (vigiar) deixa os que faltam
+    para a vez seguinte da aula, que lê a página de novo: a gravação para logo no começo dela.
     """
     import json
     import os
@@ -2262,30 +2334,32 @@ def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None, gu
         shutil.rmtree(pasta, ignore_errors=True)
         return None, lido
     textos = da_pagina if sem_texto else textos
-    _escrever_o_texto(pasta, textos, links)
+    abertos, _porque = _abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento)
+    _escrever_o_texto(pasta, textos, links, abertos)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
             "tipo": cursos_robo.PAGINA_DA_VIDEOAULA, "problema": "", "sem_texto": sem_texto, "linhas": len(textos),
-            "links": len(links), "links_abertos": 0, **lido}
+            **_numeros_dos_links(links, abertos), **lido}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     return pasta, info
 
 
-def _texto_do_video_antes_do_play(d, numero, indice, aula, pausa):
+def _texto_do_video_antes_do_play(d, numero, indice, aula, pausa, vigiar=None):
     """
-    Lê o texto embaixo do vídeo e deixa a página de volta no player. True para seguir à gravação: o texto que não veio
-    nunca custa a aula; False só quando a página não voltou à aula, nem abrindo de novo.
+    Lê o texto embaixo do vídeo, com os links dele, e deixa a página de volta no player. True para seguir à gravação: o texto
+    que não veio nunca custa a aula; False só quando a página não voltou à aula, nem abrindo de novo.
     """
     qual = cursos_robo.qual_aula(numero, indice)
     try:
         # A aula que o Claude mandou refazer deixa a página inteira mesmo sem texto, as fotos e tudo o que foi lido: é
         # como ele vê se o texto que a aula diz ter embaixo do vídeo existe (a 25:138 e a 25:140, em 22/12/2026).
         pasta, info = guardar_o_texto_do_video(d, numero, indice, aula.get("nome"), pausa,
-                                               guardar_sempre=bool(aula.get(cursos_robo.MANDADA_REFAZER)))
+                                               guardar_sempre=bool(aula.get(cursos_robo.MANDADA_REFAZER)), vigiar=vigiar)
         if pasta and not info["sem_texto"]:
+            lidos = f" ({info['links_abertos']} aberto(s), {info['links_ja_lidos']} já lido(s))" if info["links"] else ""
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página guardada",
-                                         f"{qual}: {info['linhas']} linha(s) e {info['links']} link(s) embaixo do vídeo",
-                                         ok=True)
+                                         f"{qual}: {info['linhas']} linha(s) e {info['links']} link(s) embaixo do vídeo"
+                                         f"{lidos}", ok=True)
         else:
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, SEM_TEXTO_EMBAIXO,
                                          f"{qual}: {info['telas']} tela(s), {info['lidas']} linha(s), até "
@@ -2308,17 +2382,30 @@ def _pasta_da_aula(numero, indice, momento):
 def _ler_a_pagina(d, pasta, pausa):
     """
     A página da aula lida do lugar em que está até a lista dos módulos ou o fim (a rolagem que não muda a tela): uma
-    foto de cada tela (tela_NN.jpg) e o texto na ordem, com os links. (textos, links, telas, onde a leitura parou).
+    foto de cada tela (tela_NN.jpg) e o texto na ordem, com os links, [(texto, endereço)]: o escrito por extenso e o que só
+    tem nome, com o endereço pelo menu do Chrome, com o dedo segurado nele, como na plataforma de antes ("" quando o menu não
+    abre). (textos, links, telas, onde a leitura parou).
     """
     import os
-    textos, links, telas, antes, parou = [], [], 0, None, NO_LIMITE_DE_TELAS
+    textos, links, telas, antes, parou, toques = [], [], 0, None, NO_LIMITE_DE_TELAS, 0
     for _ in range(TELAS_DA_PUBLICACAO):
         xml = d.dump_hierarchy()
         textos = cursos_robo.juntar_os_textos(textos, textos_da_publicacao(xml))
-        links += [link for link in links_da_publicacao(xml) if link not in links]
+        links += [(link, link) for link in links_da_publicacao(xml) if (link, link) not in links]
         telas += 1
         cursos_robo.guardar_a_tela(d, os.path.join(pasta, f"tela_{telas:02d}.jpg"))
         retrato = _retrato(xml)
+        # Na tela que não andou, os links já foram segurados.
+        com_nome = links_com_nome(xml) if retrato != antes else []
+        for texto, ponto in com_nome:
+            # O mesmo nome pode levar a outros endereços: o repetido na tela é segurado de novo, e sai pelo endereço.
+            unico = sum(1 for outro, _ponto in com_nome if outro == texto) == 1
+            if toques >= cursos_robo.TOQUES_LONGOS_POR_AULA or (unico and any(lido == texto for lido, _end in links)):
+                continue
+            toques += 1
+            achado = (texto, cursos_robo.endereco_do_link(d, ponto, pausa))
+            if achado not in links:
+                links.append(achado)
         if modulos_na_tela(xml) or retrato == antes:
             # A lista dos módulos é o fim do texto da publicação; a página que não andou, o fim da página.
             parou = NA_LISTA_DOS_MODULOS if modulos_na_tela(xml) else NO_FIM_DA_PAGINA
@@ -2328,14 +2415,18 @@ def _ler_a_pagina(d, pasta, pausa):
     return textos, links, telas, parou
 
 
-def _escrever_o_texto(pasta, textos, links):
-    """O texto.txt da aula: as linhas na ordem e os links, só anotados (o convite de grupo nunca é aberto)."""
+def _escrever_o_texto(pasta, textos, links, abertos=()):
+    """O texto.txt da aula: as linhas na ordem e os links, com o que cada um abriu ou o porquê de não ser aberto."""
     import os
     with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8") as saida:
         saida.write("\n".join(textos) + "\n")
         if links:
-            saida.write("\nLinks da página:\n" + "".join(
-                f"- {link}{CONVITE_NAO_ABERTO if CONVITE_DE_GRUPO.match(link) else NAO_ABERTO}\n" for link in links))
+            saida.write("\nLinks da página (as telas de cada um em link_NN_tela_MM.jpg, os textos em link_NN.txt):\n")
+        for texto, endereco in links:
+            item = next((item for item in abertos if item["endereco"] == endereco), None)
+            deu = f"; {cursos_robo.resumo_do_link(item)}" if item else porque_nao_abrir(endereco)
+            nome = "" if texto == endereco else f"{texto}: "
+            saida.write(f"- {nome}{endereco or '(sem o endereço)'}{deu}\n")
 
 
 # --- O documento (o e-book, "Páginas" na lista), guardado com o PDF inteiro ---
@@ -2488,11 +2579,12 @@ def abrir_o_documento(d, numero, indice, pausa):
     return True, ""
 
 
-def guardar_o_documento(d, numero, indice, pausa=None, agora=None):
+def guardar_o_documento(d, numero, indice, pausa=None, agora=None, vigiar=None):
     """
     O documento `indice` do curso novo (o e-book) guardado na pasta das aulas, como as aulas sem vídeo: o PDF inteiro
-    (documento_1.pdf), pelo botão do leitor do site; as telas e o texto da página, como a publicação; e o aula.json só de
-    números, com as páginas do leitor. (pasta, aula.json) ou (None, {"problema": o porquê}): a pasta pela metade sai.
+    (documento_1.pdf), pelo botão do leitor do site; as telas, o texto e os links da página, como a publicação, e os links
+    de dentro do PDF; e o aula.json só de números, com as páginas do leitor. (pasta, aula.json) ou (None, {"problema": o
+    porquê}): a pasta pela metade sai.
     """
     import json
     import os
@@ -2527,13 +2619,21 @@ def guardar_o_documento(d, numero, indice, pausa=None, agora=None):
             return None, {"problema": DOCUMENTO_NAO_VOLTOU}
         subir_ao_alto(d, pausa)
         textos, links, telas, _parou = _ler_a_pagina(d, pasta, pausa)
+        if nome:
+            links += [(f"{cursos_robo.ROTULO_DO_LINK_DO_DOCUMENTO} {vez}", endereco) for vez, endereco in
+                      enumerate(cursos_robo.links_do_documento(os.path.join(pasta, nome)), 1)
+                      if cursos_robo.endereco_de_site(endereco) and endereco not in [end for _texto, end in links]]
+        abertos, parada = _abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
         raise
-    _escrever_o_texto(pasta, textos or [SEM_O_TEXTO], links)
+    if parada:
+        shutil.rmtree(pasta, ignore_errors=True)
+        return None, {"problema": parada}
+    _escrever_o_texto(pasta, textos or [SEM_O_TEXTO], links, abertos)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
-            "tipo": cursos_robo.SEM_VIDEO, "problema": "", "telas": telas, "linhas": len(textos), "links": len(links),
-            "links_abertos": 0,
+            "tipo": cursos_robo.SEM_VIDEO, "problema": "", "telas": telas, "linhas": len(textos),
+            **_numeros_dos_links(links, abertos),
             # O PDF grande demais para o pacote fica só anotado, como na aula sem vídeo de antes: a aula não volta à
             # fila a cada vez, e o Claude vê o tamanho no registro.
             "documento": ({"nome": nome, "bytes": tamanho, "aberto": ""} if nome

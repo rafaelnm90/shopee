@@ -4274,7 +4274,7 @@ def test_o_link_que_nao_e_pagina_da_internet_so_fica_anotado(bm, monkeypatch, tm
 def test_o_mesmo_endereco_achado_duas_vezes_abre_uma_vez_so(monkeypatch, tmp_path):
     # O mesmo link visto em duas telas seguidas é lido duas vezes, mas a página dele abre uma vez só, pelo endereço.
     abertos = []
-    monkeypatch.setattr(cursos_robo, "abrir_o_link", lambda d, endereco, pasta, numero, pausa, vigiar: abertos.append(
+    monkeypatch.setattr(cursos_robo, "abrir_o_link", lambda d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None: abertos.append(
         (endereco, numero)) or {"telas": 1})
     achados = [("Assista aqui", "https://videos.exemplo.com/1"), ("Assista aqui", "https://videos.exemplo.com/1"),
                ("Assista aqui", "https://videos.exemplo.com/2"), ("Sem endereço", "")]
