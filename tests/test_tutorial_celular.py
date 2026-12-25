@@ -403,8 +403,13 @@ def test_a_filmagem_e_a_foto_vao_num_caso_e_o_apagar_so_tira_os_do_tutorial(liga
                                                 "tela_1.mkv"]
     passos = json.load(open(os.path.join(pasta_do_caso, "passos.json"), encoding="utf-8"))
     assert [p["filme"] for p in passos["passos"]] == ["tela_1.mkv", "tela_1.mkv", "tela_1.mkv", ""]
-    assert tc.apagar() == 1
-    assert casos_robo.casos() == [os.path.basename(outro)]
+    # Só sai o que o Claude diz que leu: as vozes prontas depois da exportação ficam, e o caso dos outros também.
+    outro = os.path.basename(outro)
+    novo = meu[:-len("tutorial")] + "9-tutorial"
+    os.makedirs(os.path.join(casos_robo.PASTA, novo))
+    assert tc.apagar("x") == 0
+    assert tc.apagar(f"{meu}\n{outro}") == 1
+    assert sorted(casos_robo.casos()) == sorted([outro, novo])
 
 
 def test_o_log_publico_nao_tem_o_que_esta_escrito_na_tela(ligado, capsys):

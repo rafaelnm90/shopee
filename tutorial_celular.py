@@ -15,12 +15,12 @@ O que ele nunca faz:
   falha, e um relógio solto no próprio celular (script_da_volta) os devolve sozinho se a ligação cair no meio.
 
 A filmagem, os prints e as vozes ficam num caso do casos_robo ("-tutorial" no nome), que o casos_robo.yml leva cifrado ao
-Claude, como as outras telas do celular; lidos, o "apagar" tira do servidor só os deste módulo. O log do Actions é
-público: nele só entram o nome de cada passo e números.
+Claude, como as outras telas do celular; lidos, o "apagar" tira do servidor os deste módulo que ele disser pelo nome. O
+log do Actions é público: nele só entram o nome de cada passo e números.
 
 Uso, no servidor: python3 tutorial_celular.py passos < PASSOS        (os passos separados por ";")
                   python3 tutorial_celular.py vozes < FALAS_CIFRADAS (narracao_shopee_video.py cifrar-falas)
-                  python3 tutorial_celular.py apagar
+                  python3 tutorial_celular.py apagar < NOMES_DOS_CASOS_LIDOS
 """
 import json
 import logging
@@ -714,12 +714,16 @@ def guardar_no_caso(o_que, pasta=None):
     return len(nomes)
 
 
-def apagar():
-    """Tira do servidor só os casos deste módulo, depois de o Claude os ler. Quantos saíram."""
-    meus = [nome for nome in casos_robo.casos() if nome.rstrip("+").endswith("-" + ACAO_DO_CASO)]
+def apagar(pedido):
+    """
+    Tira do servidor os casos deste módulo que o Claude já leu, pelos nomes do pedido. O que ficou pronto depois da
+    exportação (as vozes que saíam junto da gravação) não está nele e fica para a próxima. Quantos saíram.
+    """
+    lidos = set(pedido.split())
+    meus = [nome for nome in casos_robo.casos() if nome in lidos and nome.rstrip("+").endswith("-" + ACAO_DO_CASO)]
     for nome in meus:
         shutil.rmtree(os.path.join(casos_robo.PASTA, nome), ignore_errors=True)
-    dizer(f"casos do tutorial apagados: {len(meus)} (ficam {len(casos_robo.casos())} de outros)")
+    dizer(f"casos do tutorial apagados: {len(meus)} (ficam {len(casos_robo.casos())})")
     return len(meus)
 
 
@@ -737,7 +741,7 @@ def main(argumentos):
     # Os módulos que ele usa logam endereços e nomes, e o log do Actions é público.
     logging.disable(logging.CRITICAL)
     if argumentos == ["apagar"]:
-        apagar()
+        apagar(sys.stdin.read())
         return 0
     limpar_as_sobras()
     pedido, certo = sys.stdin.read(), False
