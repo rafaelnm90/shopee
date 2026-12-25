@@ -3712,6 +3712,30 @@ def test_passo_da_grade_no_explorar_le_ate_o_fim(monkeypatch):
     monkeypatch.setattr(robo, "anotar_visualizacoes", parou)
     assert ps.fazer_passo(None, "grade", "") == (False, "o Perfil não abriu")
     assert ps.recusa_da_madrugada([("grade", "")])
+    # Com a conta dos vídeos com e sem produto (25/12/2026), o log a diz, só em números.
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    monkeypatch.setattr(robo, "anotar_visualizacoes", lambda d, inteira: None)
+    visualizacoes.guardar_a_conta_dos_produtos({0: (False, True), 1: (True, True), 3: (True, False)}, "2026-12-25 19:00:00")
+    assert ps.fazer_passo(None, "grade", "") == (True, "312 vídeo(s) lido(s) na grade; 2 com produto e 1 sem, dos 4 do Perfil "
+                                                       "(1 fixado(s) sem)")
+
+
+def test_passo_do_perfil_no_explorar_abre_videos_ao_acaso(monkeypatch):
+    # Pedido do Rafael (25/12/2026, 18h04): de tempo em tempo, vídeos aleatórios do Perfil, vistos dentro do app.
+    import robo_shopee_video as robo
+    pedidos = []
+    monkeypatch.setattr(robo, "olhar_videos_do_perfil", lambda d, quantos: pedidos.append(quantos) or [
+        {"produto": True, "rotulo_de_ia": True}, {"produto": False, "rotulo_de_ia": True}])
+    assert ps.separar_passos("abrir; perfil:2") == [("abrir", ""), ("perfil", "2")]
+    assert ps.fazer_passo(None, "perfil", "2") == (True, "2 vídeo(s) aberto(s): 1 com produto, 2 com o Rótulo de IA")
+    assert ps.fazer_passo(None, "perfil", "")[0] and pedidos == [2, robo.VIDEOS_PARA_OLHAR]
+    assert not ps.fazer_passo(None, "perfil", "9")[0] and not ps.fazer_passo(None, "perfil", "todos")[0]
+    assert ps.recusa_da_madrugada([("perfil", "2")])
+
+    def parou(d, quantos):
+        raise robo.Parada("o vídeo da grade não abriu")
+    monkeypatch.setattr(robo, "olhar_videos_do_perfil", parou)
+    assert ps.fazer_passo(None, "perfil", "") == (False, "o vídeo da grade não abriu")
 
 
 class CelularDoPlayProtect:

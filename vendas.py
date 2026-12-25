@@ -965,9 +965,11 @@ def texto_da_grade(grade):
     texto += _tabela(("de quem", "vídeos", "mediana", "o mais visto"),
                      [(quem, len(vistas), f"{statistics.median(vistas):.0f}", max(vistas))
                       for quem, vistas in sorted(grupos.items())])
-    texto += ["", "lugar;vistas;de_quem;fixado;no_ar_em;lido_em"]
+    # O produto: 1 com a sacolinha na capa, 0 sem ela (com o dia em que sumiu, quando o robô viu) e vazio sem saber.
+    texto += ["", "lugar;vistas;de_quem;fixado;no_ar_em;lido_em;produto;sem_produto_desde"]
     texto += [f"{v['posicao'] + 1};{'' if v['vistas'] is None else v['vistas']};{v['de_quem']};{int(v['fixado'])};"
-              f"{v['postado_em'][:16]};{v['em'][:10]}" for v in grade]
+              f"{v['postado_em'][:16]};{v['em'][:10]};{'' if v.get('produto') is None else int(v['produto'])};"
+              f"{(v.get('sem_produto_desde') or '')[:10]}" for v in grade]
     return "\n".join(texto) + "\n"
 
 

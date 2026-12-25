@@ -22,6 +22,9 @@ Passos, separados por ponto e vírgula:
                      (ex.: afiliado:report/click_report), só para olhar: o que edita, salva ou saca é recusado
     cliques          lê o relatório de cliques desse site, como o robô uma vez por semana (cliques:arquivo guarda uma
                      cópia num caso; cliques:dd/mm/aaaa-dd/mm/aaaa lê os dias desse período, até ontem)
+    grade            lê a grade do Perfil até o fim, só rolando: as visualizações de cada vídeo e quantos têm produto (a
+                     sacolinha no canto da capa) e quantos não têm
+    perfil:N         abre N vídeos do Perfil, ao acaso, só olhando, e guarda num caso os prints de cada um dentro do app
     treino           faz o caminho do robô até a tela final, sem salvar nem postar, e guarda num caso a tela que a
                      Shopee mudou (sem contar como o treino da semana nem avisar o Rafael)
     tocar:TEXTO      toca no botão com esse texto ou descrição (tocar:@id pelo id); no Google Flow, o
@@ -3274,7 +3277,7 @@ def separar_passos(texto):
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
                   "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "ajudante", "vitrine", "destaque",
-                  "grade", "afiliado", "cliques", "treino"}
+                  "grade", "perfil", "afiliado", "cliques", "treino"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -3455,8 +3458,32 @@ def grade_no_explorar(d):
         return False, "a Verificação da Shopee na tela"
     except robo.Parada as e:
         return False, str(e)
-    lida = visualizacoes.ultima_leitura_da_grade()
-    return bool(lida), f"{lida['videos'] if lida else 0} vídeo(s) lido(s) na grade"
+    lida, produtos = visualizacoes.ultima_leitura_da_grade(), visualizacoes.conta_dos_produtos()
+    conta = (f"; {produtos['com']} com produto e {produtos['sem']} sem, dos {produtos['videos']} do Perfil "
+             f"({produtos['fixados_sem']} fixado(s) sem)" if produtos else "")
+    return bool(lida), f"{lida['videos'] if lida else 0} vídeo(s) lido(s) na grade{conta}"
+
+
+MAXIMO_DO_PERFIL = 6
+
+
+def perfil_no_explorar(d, argumento=""):
+    """
+    O passo perfil:N: abre N vídeos do Perfil ao acaso, só olhando, e guarda num caso os prints de cada um dentro do app
+    (robo_shopee_video.olhar_videos_do_perfil). No log, só os números.
+    """
+    import robo_shopee_video as robo
+    quantos = int(argumento) if argumento.isdigit() else 0 if argumento else robo.VIDEOS_PARA_OLHAR
+    if not 1 <= quantos <= MAXIMO_DO_PERFIL:
+        return False, f"perfil:N, com N de 1 a {MAXIMO_DO_PERFIL}"
+    try:
+        olhados = robo.olhar_videos_do_perfil(d, quantos)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
+    except robo.Parada as e:
+        return False, str(e)
+    return True, (f"{len(olhados)} vídeo(s) aberto(s): {sum(v['produto'] for v in olhados)} com produto, "
+                  f"{sum(v['rotulo_de_ia'] for v in olhados)} com o Rótulo de IA")
 
 
 # O passo destaque:N do explorar conta, na hora, os Vídeos em Destaque de até N produtos dos próximos vídeos da fonte, como o
@@ -3598,6 +3625,8 @@ def fazer_passo(d, nome, argumento):
         return cliques_no_explorar(d, argumento)
     if nome == "grade":
         return grade_no_explorar(d)
+    if nome == "perfil":
+        return perfil_no_explorar(d, argumento)
     if nome == "vitrine":
         return vitrine_no_explorar(d, argumento)
     if nome == "destaque":

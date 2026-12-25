@@ -148,9 +148,10 @@ def _criar_a_tabela_da_grade(con):
                 "no_ar_em TEXT, primeira TEXT, ultima TEXT, vistas TEXT, enviado TEXT)")
     # O lugar na grade e o selo de fixado, na última leitura em que o vídeo apareceu (grade_na_ordem).
     existentes = {linha[1] for linha in con.execute("PRAGMA table_info(shopee_video_grade)")}
-    for coluna in ("posicao", "fixado"):
+    # E a sacolinha da capa, a do vídeo com produto, com o dia em que ela sumiu.
+    for coluna, tipo in (("posicao", "INTEGER"), ("fixado", "INTEGER"), ("produto", "INTEGER"), ("sem_produto_desde", "TEXT")):
         if coluna not in existentes:
-            con.execute(f"ALTER TABLE shopee_video_grade ADD COLUMN {coluna} INTEGER")
+            con.execute(f"ALTER TABLE shopee_video_grade ADD COLUMN {coluna} {tipo}")
 
 
 def meio_do_intervalo(antes, depois):
@@ -163,12 +164,12 @@ def meio_do_intervalo(antes, depois):
 
 def sem_repetir(quadros, vistos):
     """
-    Os quadros [(marca, vistas, fixado)] de uma tela da grade que ainda não estavam em vistos, os das telas de antes:
+    Os quadros [(marca, vistas, fixado, produto)] de uma tela da grade que ainda não estavam em vistos, os das telas de antes:
     depois da rolada, o mesmo vídeo volta com a capa parecida e o mesmo número. Sem a capa carregada ou sem o número, o
-    quadro fica de fora.
+    quadro fica de fora. O produto pode faltar.
     """
-    return [(marca, vistas, fixado) for marca, vistas, fixado in quadros if marca and vistas is not None
-            and not any(vistas == outras and diferenca(marca, outra) <= MARCA_PARECIDA for outra, outras, _f in vistos)]
+    return [quadro for quadro in quadros if quadro[0] and quadro[1] is not None
+            and not any(quadro[1] == outro[1] and diferenca(quadro[0], outro[0]) <= MARCA_PARECIDA for outro in vistos)]
 
 
 def _mais_parecido(marca, candidatos):
@@ -180,7 +181,8 @@ def _mais_parecido(marca, candidatos):
 
 def guardar_a_grade(quadros, enviados, momento):
     """
-    A leitura do dia: quadros [(marca, vistas, fixado)] na ordem da grade, sem repetidos; enviados [(id_unico, marca da
+    A leitura do dia: quadros [(marca, vistas, fixado, produto)] na ordem da grade, sem repetidos (o produto pode faltar: se a capa
+    tem a sacolinha); enviados [(id_unico, marca da
     capa)] dos vídeos mandados ao Rafael, do mais novo para o mais velho. Devolve {"videos", "novos", "dele"}: quantos
     vídeos, quantos foram ao ar desde a leitura de antes (None na 1ª, em que todos já estavam lá) e {id_unico: (vistas,
     no_ar_em)} dos que são vídeos mandados. Sem nada na tela, nada muda.
@@ -202,14 +204,14 @@ def guardar_a_grade(quadros, enviados, momento):
         guardados = {ident: (json.loads(vistas or "[]"), enviado or "", no_ar or "")
                      for ident, _marca, vistas, enviado, no_ar in linhas}
         livres, conhecidos = [(ident, marca) for ident, marca, *_resto in linhas], []
-        for marca, _vistas, _fixado in quadros:
+        for marca, *_resto in quadros:
             conhecidos.append(_mais_parecido(marca, livres))
             livres = [par for par in livres if par[0] != conhecidos[-1]]
         ultimo_conhecido = max((i for i, ident in enumerate(conhecidos) if ident is not None), default=-1)
         ligados = {enviado for _vistas, enviado, _no_ar in guardados.values() if enviado}
         mandados = [(ident, marca) for ident, marca in enviados if ident not in ligados]
         novos, dele = 0, {}
-        for i, ((marca, vistas, fixado), ident) in enumerate(zip(quadros, conhecidos)):
+        for i, ((marca, vistas, fixado, *resto), ident) in enumerate(zip(quadros, conhecidos)):
             leituras, enviado, no_ar = guardados.get(ident, ([], "", ""))
             if ident is None:
                 novo = not fixado and i < ultimo_conhecido
@@ -223,6 +225,11 @@ def guardar_a_grade(quadros, enviados, momento):
             con.execute("UPDATE shopee_video_grade SET ultima = ?, vistas = ?, enviado = ?, posicao = ?, fixado = ? "
                         "WHERE id = ?", (momento, json.dumps((leituras + [[momento, vistas]])[-LEITURAS_DA_GRADE:]),
                                          enviado, i, int(bool(fixado)), ident))
+            if resto and resto[0] is not None:
+                # O que tinha produto e perdeu guarda o dia; o que voltou a ter deixa de contar.
+                con.execute("UPDATE shopee_video_grade SET sem_produto_desde = CASE WHEN ? THEN NULL WHEN produto = 1 THEN ? "
+                            "ELSE sem_produto_desde END, produto = ? WHERE id = ?",
+                            (int(bool(resto[0])), momento, int(bool(resto[0])), ident))
             if enviado:
                 dele[enviado] = (vistas, no_ar)
     return {"videos": len(quadros), "novos": novos if anterior else None, "dele": dele}
@@ -239,6 +246,28 @@ def videos_da_grade(desde=""):
                 for no_ar, marca, vistas, enviado in con.execute(
                     "SELECT no_ar_em, marca, vistas, enviado FROM shopee_video_grade WHERE COALESCE(no_ar_em, '') != '' "
                     "AND no_ar_em >= ? ORDER BY no_ar_em, id", (desde,))]
+
+
+# Quantos vídeos do Perfil têm produto e quantos não têm, na última leitura que foi até o fim da grade (mensagem do Rafael de
+# 25/12/2026, 18h03: a Shopee tira o anúncio que acabou, e o vídeo fica sem nada para vender). A conta é pelo lugar de cada vídeo na
+# grade, que o app dá: vale também para a capa que não carregou. Só números. DECISOES.md, Shopee Vídeo.
+CHAVE_DOS_PRODUTOS = "shopee_video_com_produto"
+
+
+def guardar_a_conta_dos_produtos(vistos, momento):
+    """vistos: {o lugar na grade: (se a capa tem a sacolinha, se é fixado)}. Sem nenhum, a conta de antes fica."""
+    if not vistos:
+        return
+    com = sum(1 for produto, _fixado in vistos.values() if produto)
+    # O lugar mais alto diz quantos há: o que falta entre os lidos não apareceu inteiro em nenhuma tela.
+    db.salvar_config(CHAVE_DOS_PRODUTOS, {"em": momento, "videos": max(vistos) + 1, "lidos": len(vistos), "com": com,
+                                          "sem": len(vistos) - com,
+                                          "fixados_sem": sum(1 for produto, fixado in vistos.values() if fixado and not produto)})
+
+
+def conta_dos_produtos():
+    """{"em", "videos", "lidos", "com", "sem", "fixados_sem"} da última leitura até o fim da grade; None sem nenhuma."""
+    return db.ler_config(CHAVE_DOS_PRODUTOS, None) or None
 
 
 def ultima_leitura_da_grade():
@@ -261,20 +290,21 @@ def grade_na_ordem(posts):
     """
     Todos os vídeos já lidos no Perfil, na ordem da grade (os fixados e, depois, do mais novo para o mais velho), para ver
     de uma vez os que o Rafael postou à mão ao lado dos do robô, também os de antes dele: [{"posicao", "vistas" (as da
-    última leitura do vídeo), "em" (quando), "fixado", "de_quem", "postado_em" ("" sem saber)}]. posts: [(postado_em,
-    marca)] dos posts do robô.
+    última leitura do vídeo), "em" (quando), "fixado", "de_quem", "postado_em" ("" sem saber), "produto" (None sem saber) e
+    "sem_produto_desde" (o dia em que ele perdeu a sacolinha, ou "")}]. posts: [(postado_em, marca)] dos posts do robô.
     """
     with db.conexao() as con:
         _criar_a_tabela_da_grade(con)
-        linhas = con.execute("SELECT marca, posicao, fixado, vistas, enviado, no_ar_em, ultima FROM shopee_video_grade "
-                             "WHERE posicao IS NOT NULL ORDER BY posicao, ultima DESC").fetchall()
+        linhas = con.execute("SELECT marca, posicao, fixado, vistas, enviado, no_ar_em, ultima, produto, sem_produto_desde "
+                             "FROM shopee_video_grade WHERE posicao IS NOT NULL ORDER BY posicao, ultima DESC").fetchall()
     # Os posts vão do mais novo para o mais velho, como a grade: com a mesma capa, casam nessa ordem.
     livres, grade = sorted(((quando, marca) for quando, marca in posts if quando and marca), reverse=True), []
-    for marca, posicao, fixado, vistas, enviado, no_ar, ultima in linhas:
+    for marca, posicao, fixado, vistas, enviado, no_ar, ultima, produto, sem_desde in linhas:
         do_robo = _mais_parecido(marca, livres)
         livres = [par for par in livres if par[0] != do_robo]
         grade.append({"posicao": posicao, "vistas": (json.loads(vistas or "[]") or [[None, None]])[-1][1], "em": ultima,
                       "fixado": bool(fixado), "postado_em": do_robo or no_ar or "",
+                      "produto": None if produto is None else bool(produto), "sem_produto_desde": sem_desde or "",
                       "de_quem": DO_ROBO if do_robo else DO_ASSISTENTE if enviado else DE_OUTRO})
     return grade
 
