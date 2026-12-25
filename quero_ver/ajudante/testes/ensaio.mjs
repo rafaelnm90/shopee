@@ -1,0 +1,271 @@
+/**
+ * O caminho inteiro do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar,
+ * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, reiniciar e desligar. Quem liga os dois
+ * e abre as portas entre eles é o quero_ver_ajudante.yml.
+ *
+ * Uso: node ensaio.mjs CELULAR TV AJUDANTE.apk, os dois primeiros pelo nome que o adb lhes dá.
+ */
+
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { abrirCasa } from "../../testes/casa.mjs";
+import { SENHA, primeiraVez } from "../../testes/celular.mjs";
+
+const { _android } = createRequire(import.meta.url)("playwright");
+const [, , CELULAR, TV, APK] = process.argv;
+const PORTA = 8787;
+const AJUDANTE = "quero.ver.ajudante";
+const comecou = Date.now();
+const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
+const dizer = (...o) => console.log(`[${Math.round((Date.now() - comecou) / 1000)}s]`, ...o);
+
+/** Um dos dois aparelhos, comandado pelo adb. */
+function aparelho(nome) {
+  const adb = (...args) => execFileSync("adb", ["-s", nome, ...args], { maxBuffer: 64e6, timeout: 60_000 });
+  const shell = (comando) => adb("shell", comando).toString().trim();
+  /** O que está escrito na tela, com o lugar de cada coisa: [{texto, classe, x, y, marcado}]. */
+  function tela() {
+    try {
+      const xml = shell("uiautomator dump /sdcard/tela.xml > /dev/null 2>&1; cat /sdcard/tela.xml; rm -f /sdcard/tela.xml");
+      return [...xml.matchAll(/<node [^>]*>/g)].map(([no]) => {
+        const de = (campo) => (no.match(new RegExp(` ${campo}="([^"]*)"`))?.[1] || "").replaceAll("&#10;", " ").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+        const [a, b, c, d] = de("bounds").match(/\d+/g).map(Number);
+        return { texto: de("text") || de("content-desc"), classe: de("class").split(".").at(-1), x: Math.round((a + c) / 2), y: Math.round((b + d) / 2), marcado: de("checked") === "true" };
+      });
+    } catch {
+      // A tela que está mudando não se deixa ler: fica para a próxima vez.
+      return [];
+    }
+  }
+  const escrito = () => tela().map((no) => no.texto).filter(Boolean).join(" | ").slice(0, 900);
+  const serve = (oQue) => (no) => (oQue instanceof RegExp ? oQue.test(no.texto) : no.texto.includes(oQue));
+  /** Espera aparecer `oQue`, um pedaço do texto ou uma expressão, e devolve o lugar. */
+  async function achar(oQue, segundos = 40) {
+    for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(700)) {
+      const no = tela().find(serve(oQue));
+      if (no) return no;
+    }
+    throw new Error(`${nome}: não apareceu ${oQue}`);
+  }
+  const tocarEm = async ({ x, y }) => (shell(`input tap ${x} ${y}`), esperar(1500));
+  const tocar = async (oQue, segundos) => tocarEm(await achar(oQue, segundos));
+  /** A tela vai pequena para o registro, que é o único lugar de onde se pode vê-la depois. */
+  function foto(titulo) {
+    const pequena = execFileSync("convert", ["png:-", "-resize", "360x", "-quality", "45", "jpg:-"], { input: adb("exec-out", "screencap", "-p"), maxBuffer: 64e6 });
+    console.log(`FOTO ${titulo.replace(/[^\p{L}\d]+/gu, "_")} ${pequena.toString("base64")}`);
+  }
+  return { nome, adb, shell, tela, escrito, achar, tocar, tocarEm, foto };
+}
+
+const celular = aparelho(CELULAR);
+const tv = aparelho(TV);
+let falhas = 0;
+function conferir(oQue, certo, ...mais) {
+  if (!certo) falhas++;
+  dizer(certo ? "certo:" : "ERRADO:", oQue, ...mais);
+}
+/** Espera a `funcao` dar algo que valha, olhando de 3 em 3 segundos. */
+async function ate(oQue, funcao, segundos) {
+  let deu;
+  for (const fim = Date.now() + segundos * 1000; !deu && Date.now() < fim; deu || (await esperar(3000))) deu = await funcao();
+  conferir(oQue, Boolean(deu), deu || `(nada em ${segundos} s)`);
+  return deu;
+}
+/** Os avisos do ajudante que estão no celular, "título: texto". */
+const avisos = () => celular.shell("dumpsys notification --noredact").split(/NotificationRecord\(/).slice(1).filter((r) => r.includes(`pkg=${AJUDANTE}`))
+  .map((r) => [r.match(/android\.title=\w+ \((.*)\)/)?.[1], r.match(/android\.text=\w+ \((.*)\)/)?.[1]].join(": "));
+const temAviso = (qual) => () => avisos().find((a) => qual.test(a));
+
+const casa = await abrirCasa({ porta: PORTA, aplicativo: { corpo: readFileSync(APK), versao: 1 } });
+// Um filme de seis minutos: 80% dele dá para esperar.
+casa.mundo.mudar[438631] = { 6: 6 };
+const tunel = () => celular.adb("reverse", `tcp:${PORTA}`, `tcp:${PORTA}`);
+let cookie = "";
+/** O que o dono pergunta ao servidor sem passar pelo Chrome. */
+async function dono(metodo, caminho, corpo) {
+  const pedir = (c, m, o) => fetch(`${casa.endereco}/api/${c}`, { method: m, headers: { "content-type": "application/json", cookie }, body: o && JSON.stringify(o) });
+  if (!cookie) cookie = (await pedir("entrar", "POST", { senha: SENHA })).headers.get("set-cookie").split(";")[0];
+  return (await pedir(caminho, metodo, corpo)).json();
+}
+const ajudante = async () => (await dono("GET", "ajudante")).ligados[0];
+const naLista = async (id) => (await dono("POST", "trocar", { desde: 0, mudancas: [] })).itens.find((i) => i.id === `titulos/${id}`)?.dados;
+
+/** Passa pelas telas do celular até o aplicativo estar instalado, como a pessoa faria. */
+async function instalar() {
+  const passos = [
+    [/^(Fazer (o )?download mesmo assim|Baixar mesmo assim|Fazer download)$/i],
+    [/^Configurações$/i],
+    [/^Permitir (desta|dessa) fonte$/i, async (no) => {
+      const chave = celular.tela().find((n) => n.classe === "Switch");
+      if (!chave?.marcado) await celular.tocarEm(chave || no);
+      celular.shell("input keyevent BACK");
+    }],
+    [/^(Instalar|Continuar)$/i],
+    [/^Abrir$/i],
+  ];
+  let antes = "";
+  for (const fim = Date.now() + 120_000; Date.now() < fim; await esperar(1500)) {
+    if (celular.shell(`pm path ${AJUDANTE} || true`)) return true;
+    const tela = celular.tela();
+    const escrito = tela.map((no) => no.texto).filter(Boolean).join(" | ").slice(0, 700);
+    if (escrito !== antes) {
+      dizer("instalando:", escrito);
+      celular.foto("instalando");
+    }
+    antes = escrito;
+    for (const [qual, fazer = celular.tocarEm] of passos) {
+      const no = tela.find((n) => qual.test(n.texto));
+      if (!no) continue;
+      await fazer(no);
+      break;
+    }
+  }
+  return false;
+}
+
+try {
+  tunel();
+  dizer("Android", celular.shell("getprop ro.build.version.release"), "e", tv.shell("getprop ro.build.version.release"), "|", celular.shell("getprop persist.sys.locale"));
+  dizer("Chrome", celular.shell("dumpsys package com.android.chrome | grep -m1 versionName"), "|", celular.shell("ip -4 addr show wlan0 | grep inet || true"));
+  tv.adb("install", "-r", "tocador.apk");
+
+  /* O Quero Ver no Chrome do celular. */
+  const ligado = (await _android.devices()).find((d) => d.serial() === CELULAR);
+  const contexto = await ligado.launchBrowser();
+  const pagina = contexto.pages()[0] || (await contexto.newPage());
+  pagina.setDefaultTimeout(30_000);
+  const botao = (nome, onde = pagina) => onde.getByRole("button", { name: nome, exact: typeof nome === "string" });
+  const elo = (nome) => pagina.getByRole("link", { name: nome, exact: typeof nome === "string" });
+  const chromeNaFrente = async () => (celular.shell("am start -n com.android.chrome/com.google.android.apps.chrome.Main"), esperar(2500));
+  await pagina.goto(casa.endereco);
+  await primeiraVez({ pagina, botao });
+  await pagina.getByRole("searchbox").fill("Duna");
+  await botao("Pôr Duna na lista").click();
+  await botao("Limpar a busca").click();
+  await elo("Ajustes").click();
+  await elo("Baixar o ajudante").scrollIntoViewIfNeeded();
+  celular.foto("ajustes");
+
+  /* Baixar e instalar. */
+  await elo("Baixar o ajudante").click();
+  await esperar(5000);
+  if (!(await instalar())) {
+    conferir("instalou pelo Chrome", false, celular.shell("ls -la /sdcard/Download"));
+    celular.adb("install", "-r", APK);
+  }
+  dizer("instalado:", celular.escrito());
+  celular.foto("instalado");
+
+  /* Ligar: o convite, a TV, o código e as permissões. */
+  await chromeNaFrente();
+  await botao("Ligar o ajudante").click();
+  await celular.achar("Eu marco sozinho o que você vê na TV");
+  celular.foto("ligar");
+  await celular.tocar(/^Ligar$/);
+  await celular.achar(/^(Achei a sua TV|Qual é a sua TV\?)$/, 90);
+  celular.foto("achou a TV");
+  const [daTv] = celular.tela().filter((no) => no.classe === "Button");
+  dizer("a TV:", daTv.texto);
+  await celular.tocarEm(daTv);
+  await celular.achar("Digite o código da TV");
+  const { texto: codigo } = await tv.achar(/^[0-9A-F]( ?[0-9A-F]){5}$/i);
+  tv.foto("codigo na TV");
+  // Primeiro um código errado, e depois o certo.
+  const errado = codigo.replaceAll(" ", "").replace(/.$/, (n) => (n === "0" ? "1" : "0"));
+  celular.shell(`input text ${errado}`);
+  await celular.tocar(/^Pronto$/);
+  await celular.achar("Não é esse código");
+  celular.foto("codigo errado");
+  celular.shell(`input text ${codigo.replaceAll(" ", "")}`);
+  await celular.tocar(/^Pronto$/);
+  await celular.achar("Faltam duas permissões");
+  await celular.tocar(/^Permitir$/);
+  dizer("permissão:", celular.escrito());
+  celular.foto("permissao dos avisos");
+  await celular.tocar(/^Permitir$/);
+  dizer("permissão:", celular.escrito());
+  celular.foto("permissao da bateria");
+  await celular.tocar(/^Permitir$/);
+  await celular.achar("Tudo ligado");
+  await esperar(4000);
+  dizer("pronto:", celular.escrito());
+  celular.foto("tudo ligado");
+  dizer("no servidor:", JSON.stringify(await ajudante()));
+
+  /* O Vou ver na TV. */
+  await chromeNaFrente();
+  await pagina.getByText("(este celular)").waitFor();
+  celular.foto("ajustes ligado");
+  await botao("Voltar").click();
+  await elo(/^Duna,/).click();
+  await botao("Vou ver na TV").click();
+  await esperar(1500);
+  conferir("o Chrome segue na frente", /chrome/.test(celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity")), celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity"));
+  await ate("o ajudante começou", temAviso(/^Duna na TV: Esperando a TV entrar/), 40);
+  tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Duna --ei posicao 0 --ei duracao 360");
+  await ate("contando", temAviso(/^Duna na TV: .*Marco sozinho daqui a/), 90);
+  await pagina.locator("#ficha .contando").getByText("Marco sozinho daqui a").waitFor({ timeout: 45_000 });
+  celular.foto("ficha contando");
+
+  /* O celular bloqueado e parado, como quem o largou no sofá. */
+  celular.shell("input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle enable all > /dev/null; dumpsys deviceidle force-idle");
+  dizer("dormindo:", celular.shell("dumpsys deviceidle get deep; dumpsys power | grep -m1 mWakefulness="));
+  await ate("marcou sozinho", temAviso(/^Duna foi para Já vi:/), 420);
+  dizer("ainda dormindo:", celular.shell("dumpsys deviceidle get deep"));
+  conferir("está em Já vi", (await naLista("filme-438631")).estado === "visto");
+  conferir("o aviso fixo saiu", !avisos().some((a) => / na TV: /.test(a)), avisos().join(" | "));
+  celular.shell("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar expand-notifications");
+  await esperar(2500);
+  dizer("avisos:", celular.escrito());
+  celular.foto("avisos");
+  await celular.tocar(/^Desfazer$/);
+  await ate("desfez", async () => (await naLista("filme-438631")).estado === "quero", 20);
+  conferir("o aviso saiu com o Desfazer", !avisos().some((a) => /Já vi/.test(a)));
+  celular.shell("cmd statusbar collapse");
+
+  /* A TV que se apaga, e o Parar no aviso. */
+  tv.shell("input keyevent HOME");
+  await chromeNaFrente();
+  await botao("Vou ver na TV").click();
+  await ate("começou de novo", temAviso(/^Duna na TV:/), 40);
+  tv.shell("input keyevent SLEEP");
+  await ate("sabe que a TV apagou", async () => (await dono("GET", "ajudante")).naTv?.texto, 80);
+  celular.shell("cmd statusbar expand-notifications");
+  await esperar(2000);
+  await celular.tocar(/^Parar$/);
+  await ate("parou", () => !avisos().some((a) => / na TV: /.test(a)), 30);
+  celular.shell("cmd statusbar collapse");
+  tv.shell("input keyevent WAKEUP");
+
+  /* Reiniciado, o celular volta a olhar sem ninguém abrir nada. */
+  const { noticia } = await ajudante();
+  await contexto.close().catch(() => {});
+  celular.adb("reboot");
+  await esperar(20_000);
+  celular.adb("wait-for-device");
+  await ate("reiniciou", () => celular.shell("getprop sys.boot_completed") === "1", 240);
+  tunel();
+  tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --ei posicao 0 --ei duracao 3000");
+  await ate("olhou sozinho depois de reiniciar", async () => (await ajudante()).noticia > noticia, 240);
+
+  /* Desligar pelo aplicativo. */
+  celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; am start -n ${AJUDANTE}/.Tela`);
+  await celular.achar("Tudo ligado", 60);
+  celular.shell("input swipe 500 1500 500 500");
+  await celular.tocar(/^Desligar o ajudante$/);
+  await celular.achar("Falta ligar ao Quero Ver");
+  celular.foto("desligado");
+  await ate("o servidor sabe que desligou", async () => !(await ajudante()), 15);
+} catch (erro) {
+  falhas++;
+  dizer("PAROU:", erro.stack);
+  dizer("no celular:", celular.escrito());
+  dizer("na TV:", tv.escrito());
+  dizer("avisos:", avisos().join(" | "));
+  celular.foto("celular parou");
+  tv.foto("tv parou");
+}
+dizer("registro do ajudante:\n" + celular.shell("logcat -d -s QueroVer:V AndroidRuntime:E | tail -60"));
+dizer(falhas ? `${falhas} falhas` : "tudo certo");
+process.exit(falhas ? 1 : 0);

@@ -15,6 +15,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  celular-e-tv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      IMAGEM_DO_CELULAR: system-images;android-35;google_apis;x86_64
+      IMAGEM_DA_TV: system-images;android-33;android-tv;x86
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ligar um celular e uma Google TV emulados
+        run: |
+          set -eu
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get install -y -qq libpulse0 imagemagick > /dev/null 2>&1
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$IMAGEM_DO_CELULAR" "$IMAGEM_DA_TV" emulator platform-tools > instalou.txt 2>&1 || tail -20 instalou.txt
+          df -h / | tail -1; free -m | head -2
+          "$ANDROID_HOME/platform-tools/adb" start-server
+          bash quero_ver/ajudante/testes/emulador.sh tv "$IMAGEM_DA_TV" tv_1080p 5554 -memory 2560 -cores 2 & TV=$!
+          bash quero_ver/ajudante/testes/emulador.sh celular "$IMAGEM_DO_CELULAR" pixel_7 5556 -memory 4096 -cores 2 -change-locale pt-BR & CELULAR=$!
+          wait $TV; wait $CELULAR
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Abrir as portas da TV para o celular e montar o ajudante
+        run: |
+          set -eu
+          # O celular emulado vê esta máquina como 10.0.2.2, e as portas dela levam à TV.
+          adb -s emulator-5554 forward tcp:6467 tcp:6467
+          adb -s emulator-5554 forward tcp:8009 tcp:8009
+          # A dos comandos atende pelo endereço de rede da TV, e não pelo de dentro dela.
+          adb -s emulator-5554 emu redir add tcp:6466:6466
+          bash quero_ver/ajudante/montar.sh quero_ver/ajudante/testes/tocador tocador.apk 2>&1 | tail -3
+          bash quero_ver/ajudante/montar.sh quero_ver/ajudante ajudante.apk 2>&1 | tail -3
+          mkdir -p "$HOME/pw" && cd "$HOME/pw" && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --silent playwright@1.63.0
+          echo "NODE_PATH=$HOME/pw/node_modules" >> "$GITHUB_ENV"
+          sleep 30
+      - name: O caminho inteiro, de baixar a desligar
+        run: node quero_ver/ajudante/testes/ensaio.mjs emulator-5556 emulator-5554 ajudante.apk
+
   google-tv:
     runs-on: ubuntu-latest
     timeout-minutes: 25

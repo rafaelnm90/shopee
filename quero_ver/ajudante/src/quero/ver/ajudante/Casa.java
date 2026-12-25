@@ -26,9 +26,9 @@ final class Casa {
 
     private Casa() {}
 
-    /** Troca o convite pelo passe do ajudante. */
-    static String ligar(String casa, String convite, String nome) throws IOException, JSONException {
-        return pedir(casa, "", "ligar", new JSONObject().put("convite", convite).put("nome", nome)).getString("passe");
+    /** Troca o convite pelo passe do ajudante. O `antigo` é o de quem já estava ligado, que deixa de valer; vazio é ninguém. */
+    static String ligar(String casa, String antigo, String convite, String nome) throws IOException, JSONException {
+        return pedir(casa, antigo, "ligar", new JSONObject().put("convite", convite).put("nome", nome)).getString("passe");
     }
 
     static JSONObject pedir(String casa, String passe, String oQue, JSONObject corpo) throws IOException, JSONException {

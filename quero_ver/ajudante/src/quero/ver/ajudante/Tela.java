@@ -114,7 +114,7 @@ public final class Tela extends Activity {
             int desta = ocupar("Ligando ao Quero Ver…", null);
             String codigo = convite.getQueryParameter("convite");
             trabalhar(() -> {
-                String passe = Casa.ligar(casa, codigo, Build.MANUFACTURER.substring(0, 1).toUpperCase(Locale.ROOT) + Build.MANUFACTURER.substring(1) + " " + Build.MODEL);
+                String passe = Casa.ligar(casa, casa.equals(guardado.casa()) ? guardado.passe() : "", codigo, Build.MANUFACTURER.substring(0, 1).toUpperCase(Locale.ROOT) + Build.MANUFACTURER.substring(1) + " " + Build.MODEL);
                 guardado.ligar(casa, passe);
                 convite = null;
                 naTela(desta, this::continuar);
@@ -266,10 +266,17 @@ public final class Tela extends Activity {
             guardado.esquecerTv();
             continuar();
         });
-        leve("Desligar o ajudante", () -> {
-            guardado.desligar();
-            continuar();
-        });
+        leve("Desligar o ajudante", this::desligar);
+    }
+
+    /** Desliga na hora, também sem internet; o Quero Ver fica sabendo se der. */
+    private void desligar() {
+        String casa = guardado.casa();
+        String passe = guardado.passe();
+        guardado.desligar();
+        if (Olheiro.olhando) Olheiro.acordar(this);
+        trabalhar(() -> Casa.pedir(casa, passe, "sair", new JSONObject()), falhou -> {});
+        continuar();
     }
 
     /** Mostra o que a TV está contando agora, e de novo de tempo em tempo, enquanto a pessoa está nesta tela. */
