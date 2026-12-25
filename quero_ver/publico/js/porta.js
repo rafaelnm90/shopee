@@ -67,7 +67,7 @@ export function criarPorta(raiz) {
     chave() {
       return passo((pronto) => [
         h("h2", null, "Ligue a busca de filmes e séries"),
-        h("p", { class: "apoio" }, "Os dados vêm do TMDB, um site grátis. Ele pede uma chave, que você cria e põe aqui uma vez só."),
+        h("p", { class: "apoio" }, "Os dados vêm do TMDB, um site grátis que pede uma chave. É só desta vez: ela fica guardada no app e vale também nos outros celulares."),
         formularioDaChave(() => pronto(true)),
         h("button", { type: "button", class: "botao", onclick: () => pronto(false) }, "Fazer isso depois"),
       ]);

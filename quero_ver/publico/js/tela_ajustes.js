@@ -16,9 +16,9 @@ export function formularioDaChave(aoGuardar) {
   const botao = h("button", { type: "submit", class: "botao forte" }, "Conferir e guardar");
   return h("div", { class: "chave" },
     h("ol", { class: "passos" },
-      h("li", null, eloDeFora("https://www.themoviedb.org/signup", "elo", "Crie a conta grátis no TMDB"), " e confirme pelo e-mail que eles mandam."),
-      h("li", null, "Com a conta aberta, entre na ", eloDeFora("https://www.themoviedb.org/settings/api", "elo", "página da chave"), " e peça uma de uso pessoal."),
-      h("li", null, "Copie a \"Chave da API\" ou o \"Token de Leitura da API\" e cole aqui.")),
+      h("li", null, eloDeFora("https://www.themoviedb.org/signup", "elo", "Crie a conta grátis no TMDB"), " e confirme pelo e-mail que eles mandam. Se já tem conta, vá para o 2."),
+      h("li", null, "Entre na ", eloDeFora("https://www.themoviedb.org/settings/api", "elo", "página da chave"), ". Se ainda não tem uma, peça a de uso pessoal."),
+      h("li", null, "Copie a \"Chave da API\", a mais curta da página, e cole aqui.")),
     h("form", {
       class: "formulario",
       onsubmit: async (evento) => {
