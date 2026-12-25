@@ -1981,6 +1981,29 @@ def test_a_saude_do_dia_no_curso_espera_o_fim_da_aula_e_a_vez_seguinte_liga_depo
     assert not rodar(sv.saude_do_dia_no_curso(depois)) and not sv.cursos_robo.pedido_entre_as_aulas()
 
 
+def test_a_saude_do_dia_que_perde_o_celular_para_o_explorar_volta_na_folga_seguinte(bm, monkeypatch):
+    # 25/12, 8h47: o explorar do Claude e a leitura da manhã saíram na mesma folga; a leitura ficou sem o celular, contou como falha,
+    # só voltaria 1 h depois e ainda tirava o pedido do explorar.
+    from conftest import consultar
+    sv = _painel(bm)
+    monkeypatch.setattr(sv, "_saude_no_curso", None)
+    ligadas = []
+
+    async def rodar_robo(*_argumentos):
+        sv.cursos_robo.pedir_entre_as_aulas(quem=sv.cursos_robo.DO_EXPLORAR)
+
+    async def ligar():
+        ligadas.append(True)
+
+    monkeypatch.setattr(sv, "rodar_robo", rodar_robo)
+    monkeypatch.setattr(sv, "ligar_a_noite_do_curso", ligar)
+    sv.robo.anotar_a_saude_no_curso()
+    rodar(sv._ler_a_saude_e_voltar_ao_curso())
+    assert sv.cursos_robo.pedido_do_explorar() and not ligadas and not sv.robo.ler_estado()["saude_no_curso_em"]
+    assert consultar("SELECT resultado, ok FROM registro_processos WHERE processo = ? ORDER BY id DESC LIMIT 1",
+                     sv.PROCESSO_DA_SAUDE_NO_CURSO) == ("o celular com o explorar", None)
+
+
 def test_a_rodada_dos_15_min_liga_a_gravacao_do_curso(bm, monkeypatch):
     sv = _painel(bm)
     ligadas = []

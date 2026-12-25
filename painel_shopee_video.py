@@ -292,8 +292,16 @@ async def _ler_a_saude_e_voltar_ao_curso():
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] A rodada da Saúde do dia no curso falhou: {type(e).__name__}")
     finally:
-        cursos_robo.soltar_o_pedido_entre_as_aulas()
+        # O pedido do explorar do Claude, feito na mesma folga, fica até ele acabar.
+        do_explorar = cursos_robo.pedido_do_explorar()
+        if not do_explorar:
+            cursos_robo.soltar_o_pedido_entre_as_aulas()
     lida = (robo.ler_estado().get("saude_lida_em") or "") > antes
+    if do_explorar and not lida:
+        # Ele pegou o celular antes: a leitura vem na folga seguinte, sem esperar a hora da que falhou.
+        robo.soltar_a_saude_no_curso()
+        registro_processos.registrar("shopee_video", PROCESSO_DA_SAUDE_NO_CURSO, "o celular com o explorar", ok=None)
+        return
     registro_processos.registrar("shopee_video", PROCESSO_DA_SAUDE_NO_CURSO, "lida" if lida else "não lida",
                                  ok=lida)
     try:

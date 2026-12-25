@@ -3760,6 +3760,11 @@ def anotar_a_saude_no_curso(agora=None):
     gravar_estado(saude_no_curso_em=_momento(agora))
 
 
+def soltar_a_saude_no_curso():
+    """A leitura do curso não chegou ao celular, que já estava com o explorar do Claude: ela volta a valer na folga seguinte."""
+    gravar_estado(saude_no_curso_em="")
+
+
 def saude_pedida_pelo_recurso(agora=None):
     """
     O Rafael tocou em Já recorri numa punição e o resultado ainda não saiu: a Saúde é
