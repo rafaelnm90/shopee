@@ -20,11 +20,11 @@ BLOCOS = {
         ("c3", "A bolinha está|na ponta esquerda?|O celular está mudo.", 0.8),
         ("c4", "Arraste a bolinha|para a direita,|até o fim.", 2.4),
         ("c5", "Ele toca um pouquinho,|só para você ouvir.", 1.0),
-        ("c6", "No Samsung,|entre antes em Volume.", 1.0),
+        ("c6", "No Samsung,|entre antes em Volume.", 1.4),
         ("c7", "Os botões do lado|quase sempre mudam|só o som dos vídeos.", 0.9),
     ],
     "passo3": [
-        ("d1", "Passo três.|Arraste o dedo|do alto da tela para baixo.", 2.1),
+        ("d1", "Passo três.|Arraste o dedo|do alto da tela para baixo.", 2.7),
         ("d2", "Procure este desenho:|um círculo|com um tracinho.", 0.7),
         ("d3", "É o Não perturbe.|Aceso, ele deixa|o celular mudo.", 0.7),
         ("d4", "Está aceso?|Toque nele,|e ele apaga.", 2.2),

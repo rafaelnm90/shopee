@@ -148,7 +148,7 @@ function montar() {
     const sobe = seta(e, { alto: 400 }), selo = el(e, 'peca', '1 vez<br>só!', { width: '330px', height: '330px', borderRadius: '50%', background: AMARELO, color: NOITE, fontSize: '104px', lineHeight: '1', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 24px 60px rgba(0,0,0,.35)' });
     som(diz('b3', 'sua') - .05, 'pop', .8); som(ini, 'arrasta', 1); som(diz('b3', 'tudo') - .05, 'pop', 1); som(tq, 'toc', 1.1); som(diz('b4', 'uma') - .05, 'pop', .9); som(ab, 'abre', .9);
     return (t, c) => {
-      f.camera(camera(t, [[c.de - .2, { x: 780, y: 492, px: 540, py: 1260, l: 352, ry: 24, rx: 5, rz: -4 }], [ar - .1, { l: 398, ry: 4, rx: 0, rz: 0 }], [fim + .05, {}], [fim + .95, { py: 860, y: 480, l: 660, x: 900, ry: 0 }], [z, { l: 690, ry: -3 }],
+      f.camera(camera(t, [[c.de - .2, { x: 780, y: 492, px: 540, py: 1260, l: 352, ry: 24, rx: 5, rz: -4 }], [ar - .1, { l: 398, ry: 4, rx: 0, rz: 0 }], [fim + .05, {}], [fim + .95, { py: 860, y: 480, l: 625, x: 880, ry: 0 }], [z, { l: 645, ry: -3 }],
         [z + 1.05, { x: 940, y: 430, px: 540, py: 815, l: 1500, ry: 0 }, z], [ab - .1, { l: 1580 }], [ab + .75, { x: 960, y: 470, px: 540, py: 800, l: 760 }]]));
       const k = io(en(t, ini + .05, fim)); gv.style.transform = `translateY(${2520 * (1 - k)}px)`;
       const [mx, my] = f.ponto(560, mix(2330, 700, k)), [gx, gy] = f.ponto(560, 830), chega = io(en(t, diz('b3', 'dedo') - .5, ini - .05)), chega2 = io(en(t, z + .7, tq - .12));
@@ -206,7 +206,7 @@ function montar() {
     const n = diz('d1', 'tres') + .65, z = Math.max(n + .7, diz('d1', 'toque') - .2), tq = diz('d1', 'limite') + .75, ab = F('d1').ate + .55;
     som(n, 'sopro', .5); som(tq, 'toc', 1.1); som(ab, 'abre', .9);
     return t => {
-      f.camera(camera(t, [[n - .1, { x: 960, y: 2250, px: 540, py: 1000, l: 760, rx: 10 }], [n + .7, { y: 470, rx: 0 }], [z + 1, { x: 980, y: 430, py: 1502, l: 1480 }, z], [ab - .05, { l: 1540 }], [ab + .7, { x: 960, l: 760, y: 470, py: 1150 }]]));
+      f.camera(camera(t, [[n - .1, { x: 960, y: 2250, px: 540, py: 1000, l: 760, rx: 10 }], [n + .7, { y: 470, rx: 0 }], [z + 1, { x: 980, y: 430, py: 1502, l: 1480 }, z], [ab - .05, { l: 1540 }], [ab + .7, { x: 960, l: 760, y: 470, py: MEIO_DAS_OPCOES }]]));
       const [gx, gy] = f.ponto(700, 1510), k = io(en(t, tq - .95, tq - .12)), larga = 130 * io(en(t, tq + .35, tq + .85));
       m.por(mix(gx + 420, gx, k) + larga, mix(gy + 420, gy, k) + larga, { o: Math.min(sv(en(t, tq - .95, tq - .6)), 1 - sv(en(t, ab - .1, ab + .15))), aperto: aperto(t, tq), tam: 330 });
       m.ondas(gx, gy, t, tq, 1.5);
@@ -249,7 +249,7 @@ function montar() {
     som(diz('d4', 'achou') - .05, 'pop', .8); q.forEach(x => som(x, 'papel', 1));
     return t => {
       w.em(t, diz('d4', 'procure') - .15);
-      b.forEach((x, i) => { const s = salto(t, q[i], 1e9, .5); lugar(x, i ? 1310 : 440, i ? 520 : 470, { s: s.s, o: s.o, g: (i ? 3 : -5) + 1.4 * Math.sin(t * 2.4 + i) }); });
+      b.forEach((x, i) => { const s = salto(t, q[i], 1e9, .5); lugar(x, i ? 1322 : 424, i ? 520 : 470, { s: s.s, o: s.o, g: (i ? 3 : -5) + 1.4 * Math.sin(t * 2.4 + i) }); });
       const s = salto(t, diz('d4', 'procure') - .05), k = io(en(t, q[1] - .55, q[1] + .15)); lugar(lupa, mix(960, 2180, k) + 12 * Math.sin(t * 4), mix(700, 760, k) + 10 * Math.cos(t * 4), { s: s.s, o: s.o });   // sai da tela: nada por cima da palavra
     };
   });
@@ -342,29 +342,29 @@ function montar() {
     };
   });
   cena('f4', F('f4').de - .12, 'marinho', 'sobe', .5, (e) => {
-    const quando = [diz('f4', 'engrenagem'), diz('f4', 'tela'), diz('f4', 'tempo'), diz('f4', 'cinco')].map(x => x - .1), nomes = ['Engrenagem', 'Tela', 'Tempo limite<br>da tela', '5 minutos'];
+    const quando = [diz('f4', 'engrenagem'), diz('f4', 'tela'), diz('f4', 'tempo'), diz('f4', 'cinco')].map(x => x - .1), nomes = ['Engrenagem', 'Tela', 'Tempo<br>limite<br>da tela', '5 minutos'];
     const c = nomes.map((n, i) => {
       const x = el(e, 'peca', '', { width: '430px', height: '700px', borderRadius: '48px', background: `linear-gradient(160deg, ${COR[PASSOS[i]][0]}, ${COR[PASSOS[i]][1]})`, boxShadow: '0 30px 70px rgba(0,0,0,.4)', border: '6px solid rgba(255,255,255,.22)' });
       el(x, '', i + 1 + '', { position: 'absolute', left: '50%', top: '34px', width: '128px', height: '128px', marginLeft: '-64px', borderRadius: '50%', background: '#fff', color: COR[PASSOS[i]][0], fontSize: '96px', lineHeight: '122px', textAlign: 'center' });
-      el(x, '', n, { position: 'absolute', left: 0, right: 0, bottom: i === 2 ? '50px' : '88px', textAlign: 'center', fontSize: ['60px', '84px', '64px', '78px'][i], lineHeight: '1.06' });
-      if (i === 1) el(x, '', 'Samsung: Visor', { position: 'absolute', left: 0, right: 0, bottom: '40px', textAlign: 'center', fontSize: '42px', fontWeight: 600 });
+      el(x, '', n, { position: 'absolute', left: 0, right: 0, bottom: ['88px', '108px', '34px', '88px'][i], textAlign: 'center', fontSize: ['62px', '88px', '66px', '78px'][i], lineHeight: '1.06' });
+      if (i === 1) el(x, '', 'Samsung: Visor', { position: 'absolute', left: 0, right: 0, bottom: '40px', textAlign: 'center', fontSize: '50px', fontWeight: 600 });
       return x;
     });
-    const g = engrenagem(c[0], 220, { bola: 'rgba(255,255,255,.16)', sombra: false }); Object.assign(g.style, { left: '99px', top: '216px' });
+    const g = engrenagem(c[0], 220, { bola: 'rgba(255,255,255,.16)', sombra: false }), vagas = vagasDoResumo(e, c[0], quando); Object.assign(g.style, { left: '99px', top: '216px' });
     const figura = (i, h, css) => el(c[i], '', h, { position: 'absolute', left: 0, right: 0, top: '196px', height: '250px', display: 'flex', alignItems: 'center', justifyContent: 'center', ...css });
     figura(1, '<svg viewBox="0 0 24 24" width="220" fill="#fff"><path d="M20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12 20 8.69zM12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6c3.31 0 6 2.69 6 6s-2.69 6-6 6z"/></svg>');
     figura(2, '<img src="ic/stopwatch.svg" width="230">'); figura(3, `<span style="font-size:300px;color:${AMARELO}">5</span>`);
     quando.forEach(q => som(q, 'pop', 1)); som(quando[3] + .3, 'sino', .6);
     const w = titulo(e, [['Vamos', diz('f4', 'vamos') - .05], ['|'], ['repetir?', diz('f4', 'repetir') - .05, { cor: AMARELO }]], 160, 220, 250, 1600, { justifyContent: 'center' }); som(diz('f4', 'repetir') - .05, 'pop', .8);
-    return t => { w.em(t, quando[0] - .3); c.forEach((x, i) => { const s = salto(t, quando[i], 1e9, .5), p = aparece(t, quando[i], quando[i] + .9, .25, .5); lugar(x, 285 + 450 * i, 420, { s: s.s * (.96 + .05 * p), o: s.o, g: (1 - Math.min(1, s.o)) * 8 }); if (!i) g.girar(t * 26); }); };
+    return t => { w.em(t, quando[0] - .32); vagas(t); c.forEach((x, i) => { const s = salto(t, quando[i], 1e9, .5), p = aparece(t, quando[i], quando[i] + .9, .25, .5); lugar(x, 285 + 450 * i, 420, { s: s.s * (.96 + .05 * p), o: s.o, g: (1 - Math.min(1, s.o)) * 8 }); if (!i) g.girar(t * 26); }); };
   });
   cena('f5', F('f5').de - .12, 'roxo', 'chicote', .5, (e) => {
-    const joia = desenho(e, 'thumbs-up', 460), aj = F('f5').de + .02, me = diz('f5', 'mande') - .1, f = new Fone(e), m = new Mao(e), cara = desenho(e, 'old-man-medium-skin-tone', 430), bravo = desenho(e, 'speech-balloon', 1); f.desenho('receita', RECEITA);
+    const me = diz('f5', 'mande') - .1, ajuda = teAjudou(e, 'f5', me + .1), f = new Fone(e), m = new Mao(e), cara = desenho(e, 'old-man-medium-skin-tone', 430), bravo = desenho(e, 'speech-balloon', 1); f.desenho('receita', RECEITA);
     const env = el(e, 'cartao', '<svg viewBox="0 0 24 24" width="120" fill="#4420B8"><path d="M8 5v14l11-7z"/></svg>', { width: '230px', height: '166px', borderRadius: '38px' });
     const toques = [0, 1, 2, 3].map(i => mix(diz('f5', 'tocando') - .15, disse('f5', 'apagar') - .25, i / 3)), chega = me + .75;
-    som(aj, 'pop', .9); som(me, 'sobe', .8); som(chega, 'pop', 1); toques.forEach(x => som(x, 'toc', .9));
+    som(me, 'sobe', .8); som(chega, 'pop', 1); toques.forEach(x => som(x, 'toc', .9));
     return (t, c) => {
-      const j = salto(t, aj, me + .1, .5); lugar(joia, 960, 440, { s: j.s, o: j.o, g: 6 * Math.sin(t * 5) });
+      ajuda(t);
       const v = io(en(t, me - .1, me + .6)); f.camera({ x: mix(2500, 1330, v), y: 520, px: 540, py: 1130, l: 620, ry: -12, rz: 2 });
       const k = io(en(t, me, chega)), s = salto(t, me + .35, 1e9, .5); lugar(cara, 520, 440 + 4 * Math.sin(t * 4), { s: s.s, o: s.o, g: 4 + 3 * Math.sin(t * 3) });
       lugar(env, mix(-160, 520, k), mix(820, 330, k) - 160 * Math.sin(Math.PI * k), { o: k > 0 && k < 1 ? 1 : 0, g: -16 + 24 * k });
@@ -378,4 +378,4 @@ function montar() {
   return [['b1', 'c1', 'd1', 'e1'], 'f1'];
 }
 /* Onde ficam as opções na página do tempo limite: a altura do meio de cada linha. */
-const OPCOES = [788, 958, 1128, 1298, 1468, 1638, 1808], MEIO_DAS_OPCOES = 1180;
+const OPCOES = [666, 818, 970, 1122, 1274, 1426, 1578], MEIO_DAS_OPCOES = 1045;

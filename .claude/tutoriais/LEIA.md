@@ -5,7 +5,8 @@ próximo assunto sai do `ASSUNTOS.md`, e nada vai ao YouTube antes do OK do Rafa
 nenhum robô lê esta pasta.
 
 - `motor/`: o que todos os vídeos usam (o celular desenhado, a mão, a lupa, a legenda, as passagens, os sons, a mistura) e, no
-  `pecas.js`, o que se repete de um para o outro (a ligação chegando, o painel do alto, o comentário e a despedida).
+  `pecas.js`, o que se repete de um para o outro (a ligação chegando, o painel do alto, os lugares dos cartões do resumo, o "Te
+  ajudou?", o comentário e a despedida).
 - `tela-apaga/`, `nao-toca/` e os próximos: uma pasta por vídeo, só com o que é dele (o roteiro, as cenas e os tempos).
 - `letra/`: o 1º vídeo, de antes do motor, com as peças dele junto (o `LEIA.md` de lá diz como refazer).
 
@@ -18,8 +19,9 @@ Aqui nesta pasta, com `V` = a pasta do vídeo (o `celular.sh` roda na raiz do re
 2. A voz: `.claude/tutoriais/motor/celular.sh vozes .claude/tutoriais/V`. Só a chave grátis, poucos pedidos por dia: o roteiro
    lido em voz alta antes.
 3. As telas: os passos do `tutorial_celular.py` num arquivo e `.claude/tutoriais/motor/celular.sh passos ARQUIVO PASTA`, das
-   4h em diante. O que aparece na tela é dele: os avisos do alto e os apps saem antes de virar `V/telas/*.png`
-   (`motor/telas.py`), e a tela com dado pessoal é desenhada (`Fone.desenho`).
+   4h em diante (a vez que pega uma aula comprida não toca em nada e se repete sozinha, até 3 vezes). O que aparece na tela é
+   dele: os avisos do alto e os apps saem antes de virar `V/telas/*.png` (`motor/telas.py`), e a tela com dado pessoal é
+   desenhada (`Fone.desenho`). As cenas feitas antes da foto mudam de medida com ela (T22).
 4. `python3 motor/tempo.py V`: corta a voz e escreve o `V/tempo.json`, o tempo de cada palavra. Sem a voz, ele estima, e as
    cenas já podem ser feitas.
 5. `V/cenas.js`: uma `cena(...)` por frase, no tempo das palavras (`diz('d3', 'luz')`). Para ver um instante:
@@ -36,7 +38,8 @@ node motor/render.js V V/saida/mudo.mp4 && python3 motor/mistura.py V V/som.wav
 ffmpeg -v error -y -i V/saida/mudo.mp4 -i V/som.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -movflags +faststart V/saida/pronto.mp4
 ```
 
-9. Visto inteiro (as folhas pequenas e 3 quadros grandes de cada frase, T9), com o som medido, ele vai ao Rafael na conversa.
+9. Visto inteiro (as folhas pequenas e 3 quadros grandes de cada frase, T9, contando quanto tempo cada texto fica, T21), com o
+   som medido, ele vai ao Rafael na conversa.
 10. `python3 motor/pacote.py V guardar`, a lição nova no `licoes_edicao.md` (T…) e o assunto marcado no `ASSUNTOS.md`.
 
 O `voz.cifrado` e o `telas.cifrado` de cada vídeo têm a voz e as telas (`python3 motor/pacote.py V abrir` as devolve). Abertas,

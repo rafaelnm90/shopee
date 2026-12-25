@@ -640,3 +640,13 @@ T19. **O toque do telefone em cima da voz.** O sinal da ligação tocava junto c
 T20. **O barulhinho quase da altura da palavra.** Medidos os dois vídeos, 56 e 58 palavras tinham um som da edição por cima, e no
     "Toque em..." ele passava da voz. Quem ouve pouco perde justo essa palavra. **Regra:** embaixo de cada palavra, o som da
     edição fica 10 dB abaixo da voz; a mistura baixa sozinha e diz se sobrou alguma (`motor/mistura.py`).
+T21. **O aviso que passava rápido demais (25/12, os vídeos 2 e 3 vistos inteiros).** A 2ª página do Samsung ficava meio segundo na
+    tela, o "Não achou? Arraste de novo!", 1 s, e o comentário escrito letra por letra só acabava quando a cena já saía.
+    Medida e foto não mostram isso, só o vídeo andando. **Regra:** o que se tem de ler fica inteiro na tela por 1,5 s ou mais;
+    não cabendo na fala, a pausa da frase cresce no roteiro; e o texto que se escreve sozinho acaba com a última palavra da voz.
+T22. **A página desenhada no lugar da de verdade.** As cenas ficaram prontas antes da gravação, com a página desenhada no lugar. Com
+    a foto do celular, o destaque de "5 minutos" caiu em "10 minutos", e a régua do volume, fora do anel. **Regra:** chegada a
+    foto, os lugares saem do .xml dela (o `bounds` de cada linha), e cada cena que a usa ganha uma foto antes do render.
+T23. **O final cheio de um e o vazio do outro.** Vistos um depois do outro, o resumo e o "te ajudou" do vídeo 2 tinham menos coisa
+    na tela que os do 3. **Regra:** o que todo vídeo tem mora no `motor/pecas.js` (`vagasDoResumo`, `teAjudou`, `comentario`,
+    `despedida`), e a melhora feita num vídeo vale para os seguintes.

@@ -111,6 +111,18 @@ function despedida(k) {
     };
   });
 }
+/* Os lugares tracejados dos cartões do resumo, para a tela não ficar vazia à espera deles. `quando`: a hora de cada
+   cartão; `antes`, a peça que fica por cima. Devolve a função que os põe no lugar em cada instante. */
+function vagasDoResumo(e, antes, quando) {
+  const v = quando.map((_, i) => { const x = el(e, 'peca', i + 1 + '', { width: '420px', height: '690px', borderRadius: '48px', border: '6px dashed rgba(255,255,255,.17)', color: 'rgba(255,255,255,.17)', fontSize: '260px', lineHeight: '620px', textAlign: 'center' }); e.insertBefore(x, antes); return x; });
+  return t => v.forEach((x, i) => { const s = salto(t, quando[0] - .2 + .05 * i, 1e9, .4); lugar(x, 285 + 450 * i, 420, { s: s.s, o: s.o * (1 - sv(en(t, quando[i], quando[i] + .2))) }); });
+}
+/* O joinha com "Te ajudou?" embaixo, no pedido de mandar o vídeo para alguém: da frase `k` até o instante `ate`. */
+function teAjudou(e, k, ate) {
+  const joia = desenho(e, 'thumbs-up', 460), a = F(k).de + .02, b = diz(k, 'ajudou') - .05, w = titulo(e, [['Te', diz(k, 'te') - .05], ['ajudou?', b, { cor: AMARELO }]], 160, 610, 190, 1600, { justifyContent: 'center' });
+  som(a, 'pop', .9); som(b, 'pop', .8);
+  return t => { const j = salto(t, a, ate, .5); lugar(joia, 960, 350, { s: j.s * .92, o: j.o, g: 6 * Math.sin(t * 5) }); w.em(t, ate); };
+}
 /* O papel picado da comemoração, a partir do instante `a`. */
 function papelPicado(e, a, quantos = 90) {
   const c = [...Array(quantos)].map((_, i) => { const r = n => (Math.sin(i * 127.1 + n * 311.7) * 43758.5453 % 1 + 1) % 1; return { e: el(e, 'peca', '', { width: 18 + 16 * r(1) + 'px', height: 30 + 18 * r(2) + 'px', background: ['#FFD43B', '#FF7A59', '#5AC8FA', '#fff', '#B48CFF'][i % 5], borderRadius: '5px' }), x: 1920 * r(3), v: 420 + 380 * r(4), a: r(5), g: 200 + 500 * r(6) }; });
