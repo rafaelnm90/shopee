@@ -39,6 +39,7 @@ from datetime import datetime, timedelta
 
 from PIL import Image, ImageChops, ImageStat
 
+import codigo_do_email
 import db
 import registro_processos
 import videos
@@ -98,6 +99,7 @@ PACOTE_DO_CHROME = "com.android.chrome"
 ABA_DO_ROBO = "cursos_robo"
 # O site leva alguns segundos para entrar: a página de login é conferida de 2 em 2 s, até 20 s.
 ESPERA_DO_LOGIN = 20
+ESPERA_DA_TELA_DO_CODIGO = 8        # s: a página do código abre um pouco depois da senha
 PASSO_DA_ESPERA = 2
 
 # O som chega ao servidor no volume de mídia do celular (P291 1): o robô o lê e o muda pelo adb, sem tocar
@@ -697,18 +699,20 @@ def campo_em_foco(xml):
 # e-mail", "Continuar com WhatsApp" ou "Continuar com SMS"), a 2ª só o campo do e-mail e o Continuar, e a senha vem
 # numa tela seguinte. O robô só escolhe a entrada pelo e-mail, nunca o WhatsApp, o SMS, o Google ou outro login de
 # fora, nem o "Crie sua conta"; escreve o e-mail guardado, segue pelo Enter ou pelo botão da etapa (o rótulo inteiro,
-# nunca um "Continuar com ...") e escreve a senha guardada só no campo de senha. A tela que pede um código mandado por
-# e-mail ou SMS para o login para tudo, sem nada escrito: o código só o Rafael tem (DECISOES.md, Trabalho com o Claude).
+# nunca um "Continuar com ...") e escreve a senha guardada só no campo de senha.
 ETAPAS_DO_LOGIN = 4
 ESPERA_DA_ETAPA = 4
 ESCOLHAS_DO_EMAIL = ("continuar com e-mail", "continuar com email", "entrar com e-mail", "entrar com email")
 BOTOES_DA_ETAPA = ("continuar", "proximo", "avancar", "entrar", "acessar")
 PISTAS_DO_EMAIL = ("mail", "login", "usuario", "username")
 PALAVRAS_DO_CODIGO = ("codigo", "code", "token")
-PEDIU_O_CODIGO = "o site pediu um código para entrar (fica com o Rafael)"
-# O site que manda um código por e-mail e também deixa entrar com a senha, num botão embaixo dele (o do curso guardado 3,
-# em 25/12/2026): o robô vai pela senha guardada, e o código não é lido nem escrito ("Acho melhor pela senha tbm", o Rafael,
-# no mesmo dia; DECISOES.md, Trabalho com o Claude). O teclado, que o site abre no código, cobre o botão: fecha antes.
+PEDIU_O_CODIGO = "o site pediu um código para entrar"
+PISTAS_DO_ENVIO = ("enviamos", "enviado", "mail", "digitos")
+BOTOES_DO_CODIGO = ("verificar", "confirmar", "validar", "enviar codigo") + BOTOES_DA_ETAPA
+# O código que o site manda por e-mail: o robô o lê no Gmail do próprio celular, só o e-mail dele, e o escreve no campo
+# (codigo_do_email), como o Rafael liberou em 25/12/2026 ("vc mesmo ver o código q eles mandam"). O site que também deixa entrar
+# com a senha, num botão embaixo do código (o do curso guardado 3), vai pela senha guardada ("Acho melhor pela senha tbm", ele,
+# no mesmo dia). DECISOES.md, Trabalho com o Claude. O teclado, que o site abre no código, cobre o botão: fecha antes.
 ROTULOS_DA_SENHA = ("entrar com senha", "entrar com a senha", "usar senha", "usar a senha", "usar minha senha")
 PACOTE_DO_TECLADO = ".inputmethod."
 ESPERA_DA_SENHA = 12
@@ -1013,7 +1017,7 @@ def botao_da_senha(xml):
 def _da_senha_no_lugar_do_codigo(d, pausa, tela):
     """
     Da tela do código à da senha, pelo botão dela: o aviso de cookies e o teclado, que o cobrem, saem antes. True com a
-    página da senha na tela; False sem o botão (o código fica com o Rafael).
+    página da senha na tela; False sem o botão (vai o código do e-mail).
     """
     if _teclado_aberto(tela):
         d.press("back")
@@ -1038,10 +1042,73 @@ def _pede_o_codigo(tela):
     return bool(etapa) and etapa[0] == "codigo"
 
 
-def _entrou(d, pausa, botao):
+def campo_do_codigo(xml):
+    """(o centro do campo do código, o do botão que o confere ou None) na tela que pede o código; None nas outras."""
+    if not _pede_o_codigo(xml):
+        return None
+    nos = [(no, _centro_do_no(no)) for no in ET.fromstring(xml).iter("node")
+           if not no.get("resource-id", "").startswith(ID_DO_CHROME)]
+    campo = next((centro for no, centro in nos if centro and no.get("class", "").endswith("EditText")), None)
+    botao = next((centro for no, centro in nos if centro and no.get("clickable") == "true"
+                  and _texto_normal(no.get("text") or no.get("content-desc") or "") in BOTOES_DO_CODIGO), None)
+    return (campo, botao) if campo else None
+
+
+def _com_o_codigo_do_email(d, escrever, pausa, desde):
     """
-    Depois da senha: o Enter e, se a página continuar no login, o botão da etapa. O código pedido depois da senha
-    também para tudo. (ok, o que dizer no log).
+    A tela do código, com o que o site mandou por e-mail depois de desde (a hora do login), lido no Gmail do celular
+    (codigo_do_email). Escrito só com o cursor no campo dele, e nunca no log nem no banco. (ok, o que dizer no log).
+    """
+    codigo, onde = codigo_do_email.ler(d, desde, pausa)
+    trazer_o_chrome(d, pausa)
+    registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "código do e-mail" if codigo else "sem o código do e-mail",
+                                 onde, ok=None)
+    if not codigo:
+        return False, f"{PEDIU_O_CODIGO}, e {onde}"
+    lugares = campo_do_codigo(_fechar_a_folha_do_chrome(d, pausa))
+    if not lugares:
+        return False, "a tela do código saiu antes de o robô escrever"
+    d.click(*lugares[0])
+    pausa(1)
+    if campo_em_foco(_fechar_a_folha_do_chrome(d, pausa)) is not False:
+        return False, "o cursor não ficou no campo do código"
+    escrever(d, codigo)
+    d.press("enter")
+    for volta in range(ESPERA_DO_LOGIN // PASSO_DA_ESPERA):
+        pausa(PASSO_DA_ESPERA)
+        tela = _fechar_a_folha_do_chrome(d, pausa)
+        if not _pede_o_codigo(tela):
+            return True, "login feito, com o código do e-mail"
+        if volta == 1:
+            # O Enter não bastou: o botão, com o teclado, que o cobre, fechado.
+            if _teclado_aberto(tela):
+                d.press("back")
+                pausa(1)
+                tela = d.dump_hierarchy()
+            lugares = campo_do_codigo(tela)
+            if lugares and lugares[1]:
+                d.click(*lugares[1])
+    return False, "o código do e-mail não passou"
+
+
+def _pediu_o_codigo_depois(d, pausa):
+    """
+    O site pede o código logo depois da senha, numa página que demora a abrir? Só com a frase que diz para onde ele foi: a
+    página do curso também pode ter um campo (a busca) e a palavra código no nome de uma aula.
+    """
+    for _ in range(ESPERA_DA_TELA_DO_CODIGO // PASSO_DA_ESPERA):
+        tela = d.dump_hierarchy()
+        frases = [_texto_normal(texto) for texto in re.findall(r'(?:text|content-desc)="([^"]*)"', tela or "")]
+        if _pede_o_codigo(tela) and any("codigo" in frase and any(pista in frase for pista in PISTAS_DO_ENVIO) for frase in frases):
+            return True
+        pausa(PASSO_DA_ESPERA)
+    return False
+
+
+def _entrou(d, escrever, pausa, botao, desde):
+    """
+    Depois da senha: o Enter e, se a página continuar no login, o botão da etapa; e o código que o site pede depois da
+    senha, pelo e-mail (_com_o_codigo_do_email). (ok, o que dizer no log).
     """
     d.press("enter")
     saiu, tela = _saiu_do_login(d, pausa, em_etapas=True)
@@ -1049,7 +1116,7 @@ def _entrou(d, pausa, botao):
         d.click(*botao)
         saiu, tela = _saiu_do_login(d, pausa, em_etapas=True)
     if not saiu and _pede_o_codigo(tela):
-        return False, PEDIU_O_CODIGO
+        return _com_o_codigo_do_email(d, escrever, pausa, desde)
     if not saiu:
         return False, "o login não passou (a página de login continua)"
     # A janela de salvar a senha, que o Chrome abre depois do login, sai sem escolher nada.
@@ -1060,8 +1127,8 @@ def _entrou(d, pausa, botao):
 def _entrar_em_etapas(d, escrever, achar, pausa, acesso, tela):
     """
     O login em etapas (ETAPAS_DO_LOGIN): a escolha do e-mail, o e-mail e o Continuar, e a senha. Na tela que pede um
-    código, a entrada pela senha, quando o site a oferece (ROTULOS_DA_SENHA); sem ela, para tudo, sem nada escrito. (ok,
-    o que dizer no log). A tela em que o login parou fica nos casos, para o Claude ver o porquê (casos_robo, cifrada no
+    código, a entrada pela senha, quando o site a oferece (ROTULOS_DA_SENHA); sem ela, o código do e-mail. (ok, o que
+    dizer no log). A tela em que o login parou fica nos casos, para o Claude ver o porquê (casos_robo, cifrada no
     exportar).
     """
     ok, porque = _as_etapas_do_login(d, escrever, achar, pausa, acesso, tela)
@@ -1072,25 +1139,25 @@ def _entrar_em_etapas(d, escrever, achar, pausa, acesso, tela):
 
 def _as_etapas_do_login(d, escrever, achar, pausa, acesso, tela):
     """Cada etapa do login em etapas, uma tela por vez (_entrar_em_etapas). (ok, o que dizer no log)."""
-    email_escrito = False
+    email_escrito, desde = False, datetime.now(fuso_horario)
     for _ in range(ETAPAS_DO_LOGIN):
         juntos = campos_do_login(tela)
         if email_escrito and juntos:
             # O e-mail ficou na tela, com a senha embaixo: só a senha.
             ok, porque = _escrever_no_campo(d, escrever, pausa, lambda t: (campos_do_login(t) or (None, None))[1],
                                             True, acesso["senha"])
-            return _entrou(d, pausa, None) if ok else (False, porque)
+            return _entrou(d, escrever, pausa, None, desde) if ok else (False, porque)
         etapa = etapa_do_login(tela)
         if not etapa:
             return False, "o login em etapas parou numa tela que não é de login"
         if etapa[0] == "codigo":
             if not _da_senha_no_lugar_do_codigo(d, pausa, tela):
-                return False, PEDIU_O_CODIGO
+                return _com_o_codigo_do_email(d, escrever, pausa, desde)
             # A página da senha pede os dois campos de novo, com o do e-mail vazio.
             return _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso)
         if etapa[0] == "senha":
             ok, porque = _escrever_no_campo(d, escrever, pausa, _campo_da_etapa("senha"), True, acesso["senha"])
-            return _entrou(d, pausa, etapa[2]) if ok else (False, porque)
+            return _entrou(d, escrever, pausa, etapa[2], desde) if ok else (False, porque)
         if etapa[0] == "escolha":
             d.click(*etapa[1])
         else:
@@ -1143,8 +1210,10 @@ def entrar_no_curso(d, escrever, achar, pausa=time.sleep, numero=None):
 def _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso):
     """
     O login com o e-mail e a senha na mesma tela (entrar_no_curso). A senha escondida pelo teclado é achada pelo Tab
-    (TECLA_TAB), e só é escrita com o cursor conferido num campo de senha. (ok, o que dizer no log).
+    (TECLA_TAB), e só é escrita com o cursor conferido num campo de senha. O site que ainda pede um código o recebe do e-mail
+    (_com_o_codigo_do_email). (ok, o que dizer no log).
     """
+    desde = datetime.now(fuso_horario)
     for indice, valor in enumerate((acesso["email"], acesso["senha"])):
         # O toque no campo pode abrir a janela do gerenciador de senhas do Chrome, que cobre a página: ela é fechada,
         # e o campo é tocado de novo quando o cursor não ficou nele (o robô escreve o login guardado, conferido).
@@ -1178,6 +1247,8 @@ def _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso):
         return False, "o login não passou (a página de login continua)"
     # A janela de salvar a senha, que o Chrome abre depois do login, sai sem escolher nada.
     _fechar_a_folha_do_chrome(d, pausa)
+    if _pediu_o_codigo_depois(d, pausa):
+        return _com_o_codigo_do_email(d, escrever, pausa, desde)
     return True, "login feito"
 
 

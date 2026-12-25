@@ -689,10 +689,12 @@ def test_o_site_que_pede_o_codigo_deixa_entrar_com_a_senha(bm, monkeypatch):
     assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE} and celular.tela == "dentro"
     assert celular.teclas == ["enter", "back", cursos_robo.TECLA_TAB, "enter"] and casos == []
     assert (539, 2308) in celular.toques and (540, 1798) in celular.toques
-    # Nada é escrito nos quadradinhos do código, e o site sem o botão da senha para como antes, com a tela nos casos.
+    # No site sem o botão da senha, vai o código do e-mail; sem ele, nada é escrito nos quadradinhos, e a tela fica nos casos.
+    monkeypatch.setattr(cursos_robo.codigo_do_email, "ler", lambda *_a: ("", "sem o e-mail"))
+    monkeypatch.setattr(cursos_robo, "trazer_o_chrome", lambda *_a: "")
     celular = LoginComCodigoOuSenha(com_a_senha=False)
     assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
-        False, cursos_robo.PEDIU_O_CODIGO)
+        False, f"{cursos_robo.PEDIU_O_CODIGO}, e sem o e-mail")
     assert celular.tela == "codigo" and celular.campos == {"email": "", "senha": ""} and len(casos) == 1
 
 
@@ -700,25 +702,25 @@ def test_entrar_no_curso_em_etapas_para_no_codigo_sem_escrever_a_senha(bm, monke
     _guardar_a_lista({"nome": "Curso", "link": "https://plataforma.exemplo", "login": EMAIL_DO_TESTE,
                       "senha": SENHA_DO_TESTE})
     # A tela em que o login parou vai aos casos, para o Claude ver o porquê.
-    casos = []
+    casos, sem_o_email = [], f"{cursos_robo.PEDIU_O_CODIGO}, e sem o e-mail"
     monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, motivo, resultado, passo: casos.append(
         (motivo, resultado, passo)))
+    monkeypatch.setattr(cursos_robo.codigo_do_email, "ler", lambda *_a: ("", "sem o e-mail"))
+    monkeypatch.setattr(cursos_robo, "trazer_o_chrome", lambda *_a: "")
     escrever = lambda d, texto: d.escrever(texto)
     nada = lambda tela, alvo: None
     celular = LoginEmEtapas(pede_codigo=True)
-    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
-        False, cursos_robo.PEDIU_O_CODIGO)
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (False, sem_o_email)
     assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": ""} and celular.tela == "codigo"
-    assert casos == [(cursos_robo.PEDIU_O_CODIGO, "login não feito", "entrar no curso")]
+    assert casos == [(sem_o_email, "login não feito", "entrar no curso")]
     # O site que pede o e-mail de novo também para, sem a senha escrita.
     celular = LoginEmEtapas(volta_ao_email=True)
     assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
         False, "o site pediu o e-mail de novo")
     assert celular.campos["senha"] == ""
-    # O código pedido depois da senha também para tudo, sem tocar em mais nada na tela dele.
+    # O código pedido depois da senha, sem o e-mail dele: nada mais é tocado na tela.
     celular = LoginEmEtapas(codigo_depois_da_senha=True)
-    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
-        False, cursos_robo.PEDIU_O_CODIGO)
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (False, sem_o_email)
     tela_do_codigo = celular.teclas.index("enter", celular.teclas.index("enter") + 1)
     assert celular.tela == "codigo" and celular.teclas[tela_do_codigo + 1:] == []
     assert celular.toques[-1] == (540, 961)
