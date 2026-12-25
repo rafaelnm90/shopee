@@ -7651,7 +7651,10 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                 # O fim que a sessão de mídia não mostrou: inteira com o vídeo lido até o fim, pela metade sem ele.
                 return True, olho.maior + FOLGA_DO_FIM >= duracao, passou_da_duracao(midia, olho.maior, duracao)
             if fim and fim != "carregando demais" and duracao and olho.maior + FOLGA_DO_FIM < duracao:
-                return True, False, f"{ANTES_DO_FIM} (em {olho.maior} s de {duracao} s)"
+                # O porquê e onde o vídeo está agora: em 25/12/2026, a aula 348 do curso 25 parou aos 42 min de 58 sem dizer se ele
+                # parou mesmo ou voltou atrás (a página recarregada), e cada caso tem outro conserto.
+                onde = f", e ele está em {midia['posicao']} s" if midia else ", e o Chrome está sem vídeo"
+                return True, False, f"{ANTES_DO_FIM} (em {olho.maior} s de {duracao} s): {fim}{onde}"
             if fim:
                 return True, fim != "carregando demais", fim
     finally:

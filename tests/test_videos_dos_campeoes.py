@@ -643,3 +643,39 @@ def test_sem_a_foto_do_anuncio_nada_e_guardado(monkeypatch):
         raise OSError("caiu")
     monkeypatch.setattr(ps, "baixar_foto", caiu)
     assert rodar(campeoes._foto_do_anuncio({"imageUrl": "https://foto"})) is None
+
+
+# --- O vídeo de um produto que ele pede pelo link (video_do_produto) ---
+
+DO_PEDIDO = {"item": "88", "nome": "Chinelo do link", "valor": 7.5}
+
+
+def test_o_produto_pedido_ganha_o_video_que_ja_existe_nos_grupos(base):
+    # Pedido do Rafael de 25/12/2026, 3h40: antes de fazer um vídeo, vale o que alguém já gravou do mesmo produto.
+    base.respostas = {"vídeo 1": False}
+    conta = _Conta(_Post(1, horas=1), _Post(2, horas=2), _Post(3, horas=3), _Post(4, grupo=PROIBIDO))
+    video = rodar(campeoes.procurar_um(conta, DO_PEDIDO, AGORA))
+    assert video["id"].startswith("pedido_") and video["item"] == "88" and video["link_original"].endswith("/product/9/88")
+    assert open(video["caminho_video"], encoding="utf-8").read() == "vídeo 2"
+    # Ele vai só ao pedido: não entra na fila dos horários nem conta como o de um campeão, e ninguém mais o recebe.
+    assert campeoes.na_frente(AGORA) == [] and not campeoes.eh_de_campeao(video["id"]) and campeoes.so_do_rafael(f"viral:{video['id']}")
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?", campeoes.PROCESSO_DO_PEDIDO) == (
+        campeoes.GUARDADO, "3 post(s), 0 de outro anúncio; 1 outro produto no vídeo, 1 guardado")
+    # O mesmo produto pedido de novo, antes de o vídeo ser usado, volta na hora, sem outra busca.
+    buscas = len(conta.buscas)
+    assert rodar(campeoes.procurar_um(conta, DO_PEDIDO, AGORA))["id"] == video["id"] and len(conta.buscas) == buscas
+
+
+def test_sem_video_nos_grupos_o_pedido_nao_ganha_um_errado(base):
+    base.respostas = {f"vídeo {n}": False for n in range(1, 9)}
+    conta = _Conta(*[_Post(n, horas=n) for n in range(1, 9)])
+    assert rodar(campeoes.procurar_um(conta, DO_PEDIDO, AGORA)) is None and not campeoes.por_usar()
+    detalhe = consultar("SELECT detalhe FROM registro_processos WHERE processo = ?", campeoes.PROCESSO_DO_PEDIDO)[0]
+    assert detalhe.endswith(f"{campeoes.OLHADOS_DO_PEDIDO} outro produto no vídeo")
+    # A IA sem cota para a busca, e, sem a foto do anúncio, ela nem começa.
+    base.respostas = {f"vídeo {n}": None for n in range(1, 9)}
+    assert rodar(campeoes.procurar_um(conta, dict(DO_PEDIDO, item="89"), AGORA)) is None
+    detalhe = consultar("SELECT detalhe FROM registro_processos WHERE processo = ? ORDER BY rowid DESC", campeoes.PROCESSO_DO_PEDIDO)[0]
+    assert detalhe.endswith(f"{campeoes.SEM_RESPOSTA_SEGUIDAS} sem resposta da IA")
+    base.sem_foto = {"90"}
+    assert rodar(campeoes.procurar_um(conta, dict(DO_PEDIDO, item="90"), AGORA)) is None

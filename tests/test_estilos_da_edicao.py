@@ -890,16 +890,27 @@ def test_o_texto_do_video_sem_fala_acompanha_a_imagem(monkeypatch):
 
 @pytest.fixture
 def conferencia(monkeypatch):
-    """A IA que confere os textos com a imagem: o que ela responde, o que recebeu e o que foi ao registro."""
+    """
+    A IA que escreve e a que confere os textos com a imagem: o que ela responde ("resposta"; "depois", à conferência dos textos
+    dos momentos, que sem ela ficam como vieram), o que recebeu e o que foi ao registro.
+    """
     from PIL import Image
-    feito = SimpleNamespace(anotados=[], pedidos=[], resposta={}, tempos=[])
+    feito = SimpleNamespace(anotados=[], pedidos=[], resposta={}, depois=None, tempos=[])
+
+    def responde(pedido, imagens):
+        feito.pedidos.append((pedido, imagens))
+        return json.dumps(feito.depois if feito.depois is not None and "historinhas" not in pedido else feito.resposta)
     monkeypatch.setattr(ee.registro_processos, "registrar", lambda robo, processo, resultado, detalhe="", ok=True, **_:
                         feito.anotados.append((processo, resultado, detalhe)))
     monkeypatch.setattr(videos, "quadros_dos_tempos",
                         lambda video, tempos: feito.tempos.append(tempos) or [Image.new("RGB", (240, 426)) for _ in tempos])
-    monkeypatch.setattr(edicao_video, "_resposta_das_fotos",
-                        lambda pedido, imagens: feito.pedidos.append((pedido, imagens)) or json.dumps(feito.resposta))
+    monkeypatch.setattr(edicao_video, "_resposta_das_fotos", responde)
     return feito
+
+
+def _dos_momentos(conferencia):
+    """O que o registro diz de cada historinha escrita, sem a conferência que vem depois dela."""
+    return [detalhe for processo, _resultado, detalhe in conferencia.anotados if processo == ee.PROCESSO_DOS_MOMENTOS]
 
 
 def _curto(inicio, frase, **mais):
@@ -920,8 +931,9 @@ def test_o_texto_que_a_imagem_nao_mostra_da_lugar_a_outro(conferencia):
     assert [(t["inicio"], t["texto"], t["forte"], t.get("fim")) for t in prontos] == [
         (0.0, "Achei o meu chinelo", "", None), (3.0, "O preto combina", "", 6.0),
         (6.0, "A tira marrom é larga", "larga", None), (16.0, "Cabe na mochila", "", None)]
-    # Dois quadros de cada texto conferido, no tempo em que ele fica na tela (o "Dobra", até O_CURTO_FICA, e não até o seguinte).
-    assert [round(t, 2) for t in conferencia.tempos[0]] == [4.05, 5.4, 7.58, 9.6, 13.4, 15.2, 17.4, 19.2]
+    # Dois quadros de cada texto conferido, um logo que ele entra, no tempo em que ele fica na tela (o "Dobra", até O_CURTO_FICA, e
+    # não até o seguinte).
+    assert [round(t, 2) for t in conferencia.tempos[0]] == [3.3, 4.8, 6.45, 8.7, 12.4, 14.4, 16.4, 18.4]
     pedido, imagens = conferencia.pedidos[0]
     assert '1. "O preto combina"' in pedido and "Achei o meu chinelo" not in pedido and len(imagens) == 4
     assert conferencia.anotados == [(ee.PROCESSO_DA_IMAGEM, ee.COM_A_IMAGEM, "1 trocado(s) e 1 tirado(s) de 4")]
@@ -965,9 +977,13 @@ def _momento(numero, vista, texto, verbo="", **mais):
 
 
 def _resposta(*versoes):
-    """A resposta da IA ao PROMPT_DOS_MOMENTOS: o que ela viu em cada imagem e as versões da historinha, listas de _momento."""
+    """
+    A resposta da IA ao PROMPT_DOS_MOMENTOS: o que ela viu em cada imagem (igual nos três instantes, ou um de cada vez, numa tupla)
+    e as versões da historinha, listas de _momento.
+    """
     vistas = {linha["numero"]: linha["na_imagem"] for versao in versoes for linha in versao}
-    return {"imagens": [{"numero": numero, "na_imagem": vista} for numero, vista in vistas.items()], "historinhas": [
+    vistas = {numero: (vista, "igual", "igual") if isinstance(vista, str) else vista for numero, vista in vistas.items()}
+    return {"imagens": [{"numero": numero, **dict(zip("abc", vista))} for numero, vista in vistas.items()], "historinhas": [
         {"ideia": "...", "textos": [{k: v for k, v in linha.items() if k != "na_imagem"} for linha in versao]} for versao in versoes]}
 
 
@@ -1009,9 +1025,55 @@ def test_o_texto_sai_da_imagem_do_momento_dele(conferencia, monkeypatch):
                                                ee.REPETE_A_IDEIA, ee.SEM_O_QUE_DIZER, ee.VERBO_SOLTO]
     pedido, imagens = conferencia.pedidos[0]
     assert len(imagens) == 10 and '"Cansou de amarrar o tênis?"' in pedido and "historinhas" in pedido
-    assert conferencia.anotados == [(ee.PROCESSO_DOS_MOMENTOS, ee.DINAMICO,
-                                     "3 texto(s) em 10 momento(s), da versão 1 de 1; 1 de outra cor, 1 não serve, 1 repete, "
-                                     "1 sem o que dizer, 2 só descreve, 1 verbo solto")]
+    assert conferencia.anotados[0] == (ee.PROCESSO_DOS_MOMENTOS, ee.DINAMICO,
+                                       "3 texto(s) em 10 momento(s), da versão 1 de 1; 1 de outra cor, 1 não serve, 1 repete, "
+                                       "1 sem o que dizer, 2 só descreve, 1 verbo solto")
+
+
+def test_a_linha_so_entra_quando_a_imagem_ja_mostra_o_que_ela_diz(conferencia, monkeypatch):
+    # O porta-joias de 25/12/2026: "Coloquei as correntes nos ganchinhos" ficou 3 s na tela com a caixa ainda vazia.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [4.0, 8.0, 12.0, 14.0])
+    conferencia.resposta = _resposta([
+        _momento(1, ("a caixa fechada", "a mão abre a caixa", "igual"), "Agora cabe tudo num lugar só", "cabe", desde="A"),
+        _momento(2, ("a caixa vazia", "as correntes nos ganchos", "igual"), "Pendurei as três correntes ali", "Pendurei", desde="B"),
+        _momento(3, ("os anéis", "igual", "a caixa na bolsa"), "Ela vai comigo na bolsa", "vai", desde="C"),
+        _momento(4, ("a caixa rosa", "igual", "a caixa verde"), "Essa minha irmã já pediu", "pediu", desde="b"),
+        _momento(5, ("a caixa rosa", "a caixa verde", "igual"), "A verde eu dei pra minha mãe", "dei", desde="A")])
+    diario = []
+    textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Porta-joias", 18.0, "Cansei de perder brinco", True, diario=diario)
+    assert [(t["inicio"], t["fim"], t["texto"]) for t in textos] == [
+        (0.5, 4.0, "Agora cabe tudo num lugar só"), (5.8, 8.0, "Pendurei as três correntes ali"),
+        # O texto que diz a cor espera a cor, mesmo com a IA dizendo que ela já está à vista.
+        (15.8, 18.0, "A verde eu dei pra minha mãe")]
+    # O que só aparece no fim do momento, ou no meio de um curto, não dá tempo de ler: a linha não entra adiantada.
+    assert [linha[-1] for linha in diario] == ["", "", ee.APARECE_TARDE, ee.APARECE_TARDE, ""]
+    assert diario[1][3] == "A: a caixa vazia; B: as correntes nos ganchos; C: as correntes nos ganchos"
+    assert _dos_momentos(conferencia)[0].endswith("; 2 aparece tarde, 2 espera(m) a imagem")
+    # Os três instantes de cada momento, com a letra de cada um em cima do quadro.
+    assert [round(t, 2) for t in conferencia.tempos[0][:6]] == [0.78, 2.08, 3.37, 4.32, 5.8, 7.28]
+    pedido, imagens = conferencia.pedidos[0]
+    assert '"desde"' in pedido and "A, B e C" in pedido and len(imagens) == 5
+
+
+def test_o_que_nenhum_instante_mostra_nao_vai_para_a_tela(conferencia, monkeypatch):
+    # O mesmo porta-joias: nos três instantes a caixa estava vazia, e a IA falou das correntes que só entram na cena seguinte. A que
+    # ela mesma diz que não aparece sai, e a que passa é olhada de novo, já com a imagem de quando ela está na tela.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [4.0, 8.0])
+    conferencia.resposta = _resposta([
+        _momento(1, "a caixa fechada", "Essa vai comigo na bolsa", "vai"),
+        _momento(2, "a caixa vazia", "Coloquei as correntes nela", "Coloquei"),
+        _momento(3, "as correntes nos ganchos", "Agora acho tudo de primeira", "acho", desde="")])
+    conferencia.depois = {"textos": [
+        {"numero": 1, "na_imagem": "a caixa fechada", "combina": True},
+        {"numero": 2, "na_imagem": "a caixa vazia", "combina": False, "outro": "Tem lugar pra cada anel", "forte": "lugar"}]}
+    diario = []
+    textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Porta-joias", 12.0, diario=diario)
+    assert [(t["inicio"], t["texto"]) for t in textos] == [(0.0, "Essa vai comigo na bolsa"), (4.0, "Tem lugar pra cada anel")]
+    assert [linha[-1] for linha in diario] == ["", "", ee.NAO_APARECE]
+    assert conferencia.anotados[-1] == (ee.PROCESSO_DA_IMAGEM, ee.COM_A_IMAGEM, "1 trocado(s) e 0 tirado(s) de 2")
+    # A frase que abre o vídeo já foi escolhida e não passa pela conferência.
+    textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Porta-joias", 12.0, "Cansei de perder brinco")
+    assert textos[0]["texto"] == "Cansei de perder brinco" and '"Cansei de perder brinco"' not in conferencia.pedidos[-1][0]
 
 
 def test_a_edicao_normal_leva_a_historinha_sem_a_frase_do_comeco(conferencia, monkeypatch):
@@ -1046,7 +1108,7 @@ def test_a_historinha_do_pedido_nao_vira_texto_do_video(conferencia, monkeypatch
         diario = []
         textos = ee.textos_dos_momentos("v.mp4", estilo, "Bolsa", 9.0, diario=diario)
         assert [t["texto"] for t in textos] == ["Cabe até o casaco", "Vai comigo pra todo lado"] and diario[0][-1] == ee.E_O_EXEMPLO
-        assert exemplos[0] in conferencia.pedidos[-1][0]
+        assert exemplos[0] in [pedido for pedido, _imagens in conferencia.pedidos if "historinhas" in pedido][-1]
 
 
 def test_das_duas_historinhas_fica_a_que_soa_como_gente_contando(conferencia, monkeypatch):
@@ -1068,7 +1130,7 @@ def test_das_duas_historinhas_fica_a_que_soa_como_gente_contando(conferencia, mo
     assert textos[0]["forte"] == "caixa"
     assert [linha[-1] for linha in diario] == [f"{ee.OUTRA_VERSAO}: {porque}" for porque in (
         ee.E_ETIQUETA, ee.NAO_SERVE, ee.SERVIA, ee.E_ETIQUETA)] + ["", "", ee.E_ELOGIO, ""]
-    assert conferencia.anotados[-1][2] == "3 texto(s) em 4 momento(s), da versão 2 de 2; 1 elogio vazio"
+    assert _dos_momentos(conferencia)[-1] == "3 texto(s) em 4 momento(s), da versão 2 de 2; 1 elogio vazio"
     # Na resposta com um erro de escrita no meio, as linhas que se leem ainda valem.
     inteira = json.dumps(_resposta(contada, etiquetas), ensure_ascii=False)
     monkeypatch.setattr(edicao_video, "_resposta_das_fotos", lambda pedido, imagens: inteira.replace("Chegou tudo", 'Chegou "tudo"', 1))
@@ -1084,7 +1146,7 @@ def test_a_etiqueta_so_volta_quando_quase_nada_sobra(conferencia, monkeypatch):
         _momento(3, "o pote", "O pote fecha bem", "fecha"), _momento(4, "o pote na bolsa", "Esse já mora na minha bolsa", "mora")])
     textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Pote", 12.0)
     assert [t["texto"] for t in textos] == ["A tampa abre fácil", "Esse já mora na minha bolsa"]
-    assert conferencia.anotados[-1][2] == "2 texto(s) em 4 momento(s), da versão 1 de 1; 2 etiqueta, 1 etiqueta de volta"
+    assert _dos_momentos(conferencia)[-1] == "2 texto(s) em 4 momento(s), da versão 1 de 1; 2 etiqueta, 1 etiqueta de volta"
     assert len(ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Pote", 12.0)) == 4
 
 
@@ -1170,6 +1232,13 @@ def test_cada_imagem_leva_o_numero_dela():
     assert 200 < escuros[0] < escuros[1]                # o número está escrito na faixa branca, e o quadro começa embaixo dela
     vermelho, verde, _azul = imagens[0].getpixel((120, 60))
     assert vermelho > 150 > verde
+    # Com as letras, cada quadro leva a dele no canto direito da faixa, em cima dele.
+    com_letras = Image.open(io.BytesIO(ee._imagem_do_texto([quadro] * 3, 2, tuple(ee.INSTANTES)))).convert("L")
+    sem_letras = Image.open(io.BytesIO(ee._imagem_do_texto([quadro] * 3, 2))).convert("L")
+    for i in range(3):
+        canto = (246 * i + 200, 0, 246 * i + 240, 46)
+        escuros = [sum(ponto < 90 for ponto in folha.crop(canto).tobytes()) for folha in (com_letras, sem_letras)]
+        assert escuros[0] > 60 and escuros[1] < 20, i
 
 
 @pytest.mark.parametrize("texto, repete", [

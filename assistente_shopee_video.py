@@ -605,12 +605,19 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
 
 
 def linha_da_escolha(escolha):
-    """A linha dos passos que diz por que este vídeo veio antes dos outros; "" no que veio só por ser o mais novo."""
-    if not escolha or (escolha.get("entre") or 0) < 2:
+    """
+    A linha dos passos que diz por que este vídeo veio antes dos outros, ou, no do produto que o Rafael pediu ("pedido"), de onde ele
+    veio; "" no que veio só por ser o mais novo.
+    """
+    if not escolha or (escolha.get("entre") or 0) < 2 and not escolha.get("pedido"):
         return ""
     vendas = int(escolha.get("vendas") or 0)
     vendidos = f"{vendas:,} vendidos".replace(",", ".") if vendas else "sem venda recente no anúncio"
     nota = f", nota {escolha['nota']:.1f}".replace(".", ",") if escolha.get("nota") else ""
+    if escolha.get("pedido"):
+        return (f"🙋 O produto que você pediu: uns {_reais(escolha.get('valor') or 0)} por venda, {vendidos}{nota}. "
+                + (f"Não achei vídeo dele nos grupos: eu fiz este comercial com a foto {escolha['da_foto']}." if escolha.get("da_foto")
+                   else "Achei este vídeo dele nos grupos.") + "\n")
     do_dia = escolha.get("do_dia") and escolha.get("ja_vendeu")
     motivo = (f"Vídeo novo de um produto que já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if do_dia
               else f"Entre os próximos {escolha['entre']} vídeos, nenhum paga bem; este é o que paga mais" if escolha.get("pouco")
@@ -2029,11 +2036,34 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
             "não foi ao ar nos últimos 7 dias, e nunca um vídeo já usado); tento de novo no próximo horário")
 
 
+async def enviar_este(bot, admin_id, guardado, pedido, agora=None, fonte=FONTE_PADRAO):
+    """
+    Prepara e manda na hora, no privado do Rafael, o vídeo (guardado: videos_dos_campeoes) do produto que ele pediu pelo link
+    (pedido: video_do_produto), como o Enviar 1 Agora 📤. Devolve a frase fixa do que aconteceu (_preparar_e_enviar).
+    """
+    import video_do_produto
+    da_foto = {video_do_produto.COM_A_FOTO_DELE: "que você mandou", video_do_produto.COM_A_DO_ANUNCIO: "do anúncio"}
+    video = {"id": guardado["id"], "arquivo": guardado["caminho_video"], "link": guardado["link_original"], "nome": guardado["nome"],
+             "pedido": True, "escolha": {**{campo: pedido.get(campo) for campo in ("valor", "vendas", "nota")}, "pedido": True,
+                                         "da_foto": da_foto.get(pedido.get("jeito"), "do anúncio") if guardado.get("comercial") else ""}}
+    medida = {"comeco": time.monotonic(), "videos": 1}
+    try:
+        with tempfile.TemporaryDirectory() as pasta, _pressa(True, medida):
+            resultado = await _preparar_e_enviar(bot, admin_id, video, agora, fonte, pasta, na_hora=True, medida=medida)
+    except Exception as e:
+        registrar(video["id"], "erro", type(e).__name__, agora)
+        registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO_DELE, "erro", type(e).__name__, ok=False)
+        raise
+    registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO_DELE, resultado, ok=resultado == MANDADO_NO_PRIVADO or None)
+    return resultado
+
+
 # O grupo dos amigos (amigos_shopee_video.py): cada vídeo vai a uma pessoa só, no grupo, em resposta ao pedido dela,
 # e fica no mesmo registro dos vídeos mandados (nem o assistente nem o robô o pegam de novo). O produto que o amigo já
 # recebeu não volta para ele: o vídeo fica na fonte para os outros, e o produto pode ir a outra pessoa (P271 2).
 # Escolhas do Rafael (21 e 22/11, P271 2 a P277 1): DECISOES.md, Shopee Vídeo.
 PROCESSO_DO_AMIGO = "grupo dos amigos: envio"
+PROCESSO_DO_PEDIDO_DELE = "assistente: vídeo do produto pedido"
 JA_RECEBIDO = "vídeo deixado para os outros: o amigo já recebeu este produto"
 MANDADO_AO_AMIGO = "vídeo mandado no grupo dos amigos"
 SEM_VIDEO_PARA_O_AMIGO = "sem vídeo na fonte para o amigo"
@@ -2289,9 +2319,9 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         # O produto que o amigo já recebeu fica para os outros: o vídeo não é anotado e continua na fonte (P271 2).
         if item and item in itens_do_amigo(dono):
             return JA_RECEBIDO
-    elif item and not _o_produto_volta(item, agora):
+    elif item and not video.get("pedido") and not _o_produto_volta(item, agora):
         # O produto postado nos últimos 7 dias fica de lado antes da edição e da IA, menos o campeão que volta antes
-        # (P167 1, P307 e P323 1); o registro diz onde ele estava, como no robô.
+        # (P167 1, P307 e P323 1) e o que o Rafael pediu pelo link (enviar_este); o registro diz onde ele estava, como no robô.
         registrar(video["id"], "ja_postado", JA_POSTADO, agora, item=item)
         return JA_POSTADO
     # O vídeo que o robô ou o assistente já usou não volta, nem noutro arquivo, para ninguém (P307).

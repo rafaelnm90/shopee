@@ -8,6 +8,8 @@ o tecido e a camurça), porque o comercial a mostra de perto. A cor e as letras 
 
     python3 recorte_da_foto.py FOTO SAIDA.png       grava o produto com transparência e imprime as medidas dele, em JSON; a foto que
                                                     não serve volta só com o "motivo"
+    python3 recorte_da_foto.py FOTO SAIDA.png --qualquer-fundo      a foto que o Rafael mandou: o fundo pode ser outro
+    python3 recorte_da_foto.py cortar FOTO SAIDA.jpg Y1,X1,Y2,X2    só o pedaço da foto com o produto (de 0 a 1000), para o print
     python3 recorte_da_foto.py instalar             baixa o modelo, se falta, e o testa
 """
 import json
@@ -32,6 +34,7 @@ PEDACO, FOLGA = 256, 16                 # px: a foto passa por ela em pedaços, 
 BEIRADA, PARTE_LISA, DIFERENCA, CLARO = 0.03, 0.93, 14, 205
 # O produto que serve: quanto da foto ele ocupa, o menor lado dela (px) e em quantos pedaços soltos ele pode vir.
 AREA_MINIMA, LADO_MENOR, PEDACOS = 0.05, 600, 2
+LADO_DO_PRINT, FOLGA_DO_PRINT = 350, 0.04       # o pedaço cortado de um print pode ser menor (px), com esta folga em volta do produto
 FUNDO, PEQUENO, CORTADO, SOLTO = "o fundo da foto não é liso", "produto pequeno na foto", "produto cortado na foto", "produto em pedaços"
 
 
@@ -133,9 +136,9 @@ def medidas(alfa):
             "pedacos": int(sum(1 for k in range(1, quantos) if dados[k, cv2.CC_STAT_AREA] > 0.004 * dentro.size))}
 
 
-def por_que_nao_serve(do_produto, foto):
+def por_que_nao_serve(do_produto, foto, lado_menor=LADO_MENOR):
     """Por que o recorte não dá um comercial, pelas medidas dele; "" quando dá."""
-    if do_produto["area"] < AREA_MINIMA or min(foto.shape[:2]) < LADO_MENOR:
+    if do_produto["area"] < AREA_MINIMA or min(foto.shape[:2]) < lado_menor:
         return PEQUENO
     if do_produto["encosta"]:
         return CORTADO
@@ -155,19 +158,34 @@ def cores(foto, alfa):
     return [[*(int(v) for v in centros[k][::-1].round()), round(float(partes[k]), 3)] for k in np.argsort(-partes)]
 
 
-def recortar(caminho, saida):
+def cortar(caminho, saida, caixa):
+    """Só o pedaço da foto da caixa [y1, x1, y2, x2] (de 0 a 1000), com uma folga em volta, em saida. False quando não há o que cortar."""
+    foto = cv2.imread(caminho, cv2.IMREAD_COLOR)
+    if foto is None:
+        return False
+    altura, largura = foto.shape[:2]
+    y1, x1, y2, x2 = (min(1000, max(0, valor)) / 1000 for valor in caixa)
+    folga = FOLGA_DO_PRINT * max(y2 - y1, x2 - x1)
+    linhas = slice(max(0, int((y1 - folga) * altura)), min(altura, int((y2 + folga) * altura)))
+    colunas = slice(max(0, int((x1 - folga) * largura)), min(largura, int((x2 + folga) * largura)))
+    pedaco = foto[linhas, colunas]
+    return min(pedaco.shape[:2]) >= 50 and bool(cv2.imwrite(saida, pedaco, [cv2.IMWRITE_JPEG_QUALITY, 97]))
+
+
+def recortar(caminho, saida, qualquer_fundo=False):
     """
     O produto da foto em saida (PNG com transparência), com VEZES o tamanho dela. Devolve as medidas e as cores dele, ou só o "motivo"
-    quando a foto não serve: no meio de um cenário, por exemplo, o recorte deixa pedaço de fora.
+    quando a foto não serve: no meio de um cenário, por exemplo, o recorte deixa pedaço de fora. qualquer_fundo: a foto que o Rafael
+    mandou, que ele escolheu, vai de qualquer jeito, e a prova diz se o recorte ficou bom.
     """
     foto = cv2.imread(caminho, cv2.IMREAD_COLOR)
     if foto is None:
         return {"erro": "a foto não abre"}
-    if not fundo_liso(foto):
+    if not qualquer_fundo and not fundo_liso(foto):
         return {"motivo": FUNDO}
     alfa = contorno(foto)
     do_produto = medidas(alfa)
-    motivo = por_que_nao_serve(do_produto, foto)
+    motivo = por_que_nao_serve(do_produto, foto, LADO_DO_PRINT if qualquer_fundo else LADO_MENOR)
     if motivo:
         return {"motivo": motivo}
     feito = dict(do_produto, foto=[foto.shape[1], foto.shape[0]], cores=cores(foto, alfa))
@@ -194,10 +212,12 @@ def instalar():
 def main(argumentos):
     if argumentos == ["instalar"]:
         return instalar()
-    if len(argumentos) != 2:
+    if len(argumentos) == 4 and argumentos[0] == "cortar":
+        return 0 if cortar(argumentos[1], argumentos[2], [float(valor) for valor in argumentos[3].split(",")]) else 1
+    if len(argumentos) not in (2, 3) or argumentos[2:] not in ([], ["--qualquer-fundo"]):
         print(__doc__)
         return 2
-    print(json.dumps(recortar(argumentos[0], argumentos[1])))
+    print(json.dumps(recortar(argumentos[0], argumentos[1], bool(argumentos[2:]))))
     return 0
 
 

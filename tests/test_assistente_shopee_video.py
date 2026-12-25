@@ -3,6 +3,7 @@ import html
 import json
 import os
 import re
+import tempfile
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -3031,3 +3032,66 @@ def test_postados_pela_narracao_so_os_marcados_da_medicao_e_sem_os_dos_amigos():
             asv.marcar_postado(asv.chave_do_envio(ident), agora)
     assert sorted(asv.postados_pela_narracao()) == [("2026-11-08", "musica", ["na_musica"]),
                                                     ("2026-11-08", "voz", ["com_voz"])]
+
+
+# --- O vídeo do produto que o Rafael pediu pelo link (video_do_produto) ---
+
+def _do_pedido(**campos):
+    with open("archive/pedido.mp4", "wb") as arquivo:
+        arquivo.write(b"video")
+    return dict({"id": "pedido_1", "caminho_video": "archive/pedido.mp4", "link_original": "https://shopee.com.br/product/9/77",
+                 "nome": "Garrafa"}, **campos)
+
+
+def test_o_video_do_produto_pedido_vai_na_hora_mesmo_com_o_produto_postado_ha_pouco(monkeypatch):
+    # Pedido do Rafael de 25/12/2026, 3h40: ele escolhe o produto, então a espera de 7 dias do produto não vale; o mesmo vídeo de
+    # novo, sim, porque a Shopee não entrega o repetido (P307).
+    import video_do_produto as vp
+    conteudos, ias, esperados, estilos = [], [], [], []
+    bot = _com_edicao(monkeypatch, conteudos, ias)
+    _que_espera(monkeypatch, esperados)
+    _na_hora(monkeypatch, estilos)
+    monkeypatch.setattr(asv, "_o_produto_volta", lambda item, agora=None: False)
+    pedido = {"item": "77", "valor": 12.5, "vendas": 1400, "nota": 4.9, "jeito": vp.NOS_GRUPOS}
+    assert rodar(asv.enviar_este(bot, 42, _do_pedido(), pedido)) == asv.MANDADO_NO_PRIVADO
+    passos = bot.mensagens[-1][1]
+    assert "O produto que você pediu: uns R$ 12,50 por venda, 1.400 vendidos, nota 4,9. Achei este vídeo dele nos grupos." in passos
+    assert conteudos == [b"editado no estilo"] and estilos == ["dinamico"]
+    assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = 'pedido_1'") == ("enviado",)
+    assert consultar("SELECT resultado, ok FROM registro_processos WHERE processo = ?", asv.PROCESSO_DO_PEDIDO_DELE) == (
+        asv.MANDADO_NO_PRIVADO, 1)
+    # Na fila dos horários, a espera de 7 dias segue valendo para o mesmo produto.
+    monkeypatch.setattr(asv, "_assinatura_do", lambda video: "outra")
+    with tempfile.TemporaryDirectory() as pasta:
+        video = {"id": "fila", "arquivo": "archive/pedido.mp4", "link": "https://shopee.com.br/product/9/77", "nome": "Garrafa"}
+
+        async def com_o_item(link):
+            return [{"nome": "Garrafa", "preco": 19.9, "comissao": 8.0, "imagem": "https://cf.shopee.com.br/g", "item": "77"}], link
+        monkeypatch.setattr(asv, "produtos_do_link", com_o_item)
+        assert rodar(asv._preparar_e_enviar(bot, 42, video, None, pasta=pasta, na_hora=True)) == asv.JA_POSTADO
+
+
+@pytest.mark.parametrize("jeito, comercial, frase", [
+    ("COM_A_DO_ANUNCIO", True, "eu fiz este comercial com a foto do anúncio"),
+    ("COM_A_FOTO_DELE", True, "eu fiz este comercial com a foto que você mandou"), ("NOS_GRUPOS", False, "Achei este vídeo dele")])
+def test_os_passos_dizem_de_onde_veio_o_video_pedido(monkeypatch, jeito, comercial, frase):
+    import video_do_produto as vp
+    vistos = []
+
+    async def preparar(bot, admin_id, video, *_a, **_k):
+        vistos.append(video)
+        return asv.SEM_EDICAO
+    monkeypatch.setattr(asv, "_preparar_e_enviar", preparar)
+    guardado = _do_pedido(**({"comercial": True} if comercial else {}))
+    assert rodar(asv.enviar_este(None, 42, guardado, {"valor": 3.0, "vendas": 0, "nota": 0, "jeito": getattr(vp, jeito)})) == asv.SEM_EDICAO
+    linha = asv.linha_da_escolha(vistos[0]["escolha"])
+    assert frase in linha and "sem venda recente no anúncio" in linha and vistos[0]["pedido"] is True
+
+
+def test_o_erro_no_video_pedido_fica_no_registro(monkeypatch):
+    async def quebra(*_a, **_k):
+        raise RuntimeError("telegram fora")
+    monkeypatch.setattr(asv, "_preparar_e_enviar", quebra)
+    with pytest.raises(RuntimeError):
+        rodar(asv.enviar_este(None, 42, _do_pedido(), {}))
+    assert consultar("SELECT resultado, ok FROM registro_processos WHERE processo = ?", asv.PROCESSO_DO_PEDIDO_DELE) == ("erro", 0)

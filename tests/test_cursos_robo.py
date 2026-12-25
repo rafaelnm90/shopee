@@ -1374,7 +1374,7 @@ def test_o_video_conferido_pela_duracao_da_lista_do_inicio_ao_fim(bm, tmp_path):
     cursos_robo._anotar(volume_antes=None)
     feito, _, _ = _gravar_a_aula(AulaNoCelular(lambda: tempo[0], dura=300, volume=2), tmp_path, tempo, duracao=600)
     assert feito[:2] == (True, False) and feito[2].startswith(cursos_robo.ANTES_DO_FIM)
-    assert feito[2].endswith("s de 600 s)") and cursos_robo.no_video_pela_metade(feito[2])
+    assert feito[2].endswith("s de 600 s): outro vídeo começou, e ele está em 3 s") and cursos_robo.no_video_pela_metade(feito[2])
     tempo = [0.0]
     cursos_robo._anotar(volume_antes=None)
     feito, _, _ = _gravar_a_aula(AulaNoCelular(lambda: tempo[0], dura=590, volume=2), tmp_path, tempo, duracao=600)
