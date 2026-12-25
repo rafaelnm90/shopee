@@ -129,9 +129,9 @@ function secaoDoAjudante() {
 
   const comoPor = () => /Android/.test(navigator.userAgent)
     ? h("ol", { class: "passos" },
-      h("li", null, "Baixe o aplicativo. Quando terminar, toque em Abrir.", baixar("Baixar o ajudante", "botao forte")),
-      h("li", null, "Na primeira vez, o celular pergunta se o Chrome pode instalar aplicativos: permita, volte e toque em Instalar."),
-      h("li", null, "Com a TV ligada e o celular no mesmo Wi-Fi que ela, ligue o ajudante. Ele mostra o resto.", botao("Ligar o ajudante", ligarAjudante, "botao forte")))
+      h("li", null, "Baixe o aplicativo. O Chrome avisa que ele pode ser nocivo, como avisa de todo aplicativo de fora da loja: siga em frente e, no fim, toque em Abrir.", baixar("Baixar o ajudante", "botao forte")),
+      h("li", null, "Na primeira vez, o celular pede para você permitir que o Chrome instale aplicativos. Permita e toque em Instalar. É normal o Quero Ver se fechar nessa hora."),
+      h("li", null, "Com a TV ligada e o celular no mesmo Wi-Fi que ela, volte aqui e ligue o ajudante. Ele mostra o resto.", botao("Ligar o ajudante", ligarAjudante, "botao forte")))
     : h("p", { class: "apoio" }, "Ele só existe para Android: abra o Quero Ver num celular Android para pôr o ajudante nele.");
 
   const linha = (a, daqui) => h("div", { class: "ajudante" },
