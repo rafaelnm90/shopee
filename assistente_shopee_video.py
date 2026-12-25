@@ -393,7 +393,7 @@ def decidir_envio(config, agora=None, adianto=timedelta(0)):
 # vistas, as visualizações de cada dia ([[momento, número]]). destaques: quantos vídeos em destaque a página do produto já
 # tinha na escolha (destaques_shopee_video); vazia sem a contagem.
 COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao", "rosto", "estilo", "capa",
-                 "no_ar_em", "vistas", "trocado_em", "destaques")
+                 "no_ar_em", "vistas", "trocado_em", "destaques", "reenviado_em")
 # Quando o Rafael postou o vídeo mandado: o Postei ✅ e, sem ele, a leitura da grade (P457 1).
 QUANDO_FOI_AO_AR = "COALESCE(NULLIF(postado_em, ''), NULLIF(no_ar_em, ''), '')"
 # Até quantos dias depois de mandado o vídeo ainda é procurado na grade.
@@ -607,8 +607,14 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
 def linha_da_escolha(escolha):
     """
     A linha dos passos que diz por que este vídeo veio antes dos outros, ou, no do produto que o Rafael pediu ("pedido"; "do_claude", o
-    porquê do que o Claude escolheu), de onde ele veio; "" no que veio só por ser o mais novo.
+    porquê do que o Claude escolheu), de onde ele veio, ou, no que voltou em Não Postados 📼 ("de_volta"), quando ele chegou antes; ""
+    no que veio só por ser o mais novo.
     """
+    if escolha and escolha.get("de_volta"):
+        paga = (f" Hoje paga uns {_reais(escolha['valor'])} por venda" + (f", {int(escolha['vendas']):,} vendidos".replace(",", ".")
+                                                                          if escolha.get("vendas") else "")
+                + (f", nota {escolha['nota']:.1f}".replace(".", ",") if escolha.get("nota") else "") + ".") if escolha.get("valor") else ""
+        return f"🔁 Te mandei este vídeo em {escolha['de_volta']}, e você ainda não postou.{paga}\n"
     comercial = (f"Não há vídeo {'novo dele' if escolha and escolha.get('ja_vendeu') else 'deste produto'} nos grupos: eu fiz este "
                  "comercial com a foto do anúncio.")
     if not escolha or (escolha.get("entre") or 0) < 2 and not escolha.get("pedido"):
@@ -668,13 +674,41 @@ def anotar_as_duas_versoes(id_unico):
 
 
 def para_achar_na_grade(agora=None):
-    """[(id_unico, marca da capa)] dos vídeos mandados ao Rafael nos últimos dias, do mais novo para o mais velho (P457 1)."""
+    """
+    [(id_unico, marca da capa)] dos vídeos mandados ao Rafael nos últimos dias, do mais novo para o mais velho (P457 1); o que
+    voltou ao privado (nao_postados) conta do dia da volta.
+    """
     desde = ((agora or datetime.now(fuso_horario)) - timedelta(days=DIAS_PARA_ACHAR_NA_GRADE)).strftime("%Y-%m-%d %H:%M:%S")
     with db.conexao() as con:
         _criar_tabela(con)
         return con.execute("SELECT id_unico, capa FROM shopee_video_enviados WHERE status = 'enviado' "
-                           "AND COALESCE(amigo, '') = '' AND COALESCE(capa, '') != '' AND enviado_em >= ? "
-                           "ORDER BY enviado_em DESC", (desde,)).fetchall()
+                           "AND COALESCE(amigo, '') = '' AND COALESCE(capa, '') != '' "
+                           "AND MAX(enviado_em, COALESCE(reenviado_em, '')) >= ? "
+                           "ORDER BY MAX(enviado_em, COALESCE(reenviado_em, '')) DESC", (desde,)).fetchall()
+
+
+def sem_postei(desde=""):
+    """
+    [(id_unico, chave do botão, enviado_em, item)] dos vídeos mandados ao Rafael de desde em diante que ele não marcou com o
+    Postei ✅, que a leitura do Perfil não achou e que ele não trocou por outro: os que voltam em Não Postados 📼.
+    """
+    with db.conexao() as con:
+        _criar_tabela(con)
+        return [(id_unico, chave_do_envio(id_unico), enviado_em, item or "") for id_unico, enviado_em, item in con.execute(
+            "SELECT id_unico, enviado_em, item FROM shopee_video_enviados WHERE status = 'enviado' AND COALESCE(amigo, '') = '' "
+            f"AND COALESCE(trocado_em, '') = '' AND {QUANDO_FOI_AO_AR} = '' AND enviado_em >= ? ORDER BY enviado_em", (desde,))]
+
+
+def anotar_o_reenvio(id_unico, capa, agora=None):
+    """
+    O vídeo voltou ao privado do Rafael (nao_postados), com a marca da capa dele: é por ela que a leitura do Perfil acha o que
+    ele postar sem tocar no Postei ✅.
+    """
+    momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
+    with db.conexao() as con:
+        _criar_tabela(con)
+        con.execute("UPDATE shopee_video_enviados SET reenviado_em = ?, capa = COALESCE(NULLIF(?, ''), capa) WHERE id_unico = ?",
+                    (momento, capa or "", id_unico))
 
 
 def anotar_na_grade(achados, momento):
@@ -899,11 +933,12 @@ def o_que_os_botoes_levam(textos, produtos, link, nomes):
             "nome": (nomes or {}).get(produtos[0].get("nome"), "") if produtos else ""}
 
 
-def botoes_da_postagem(botoes, id_unico=""):
+def botoes_da_postagem(botoes, id_unico="", no_lugar_do_outro=None):
     """
     Os botões embaixo dos passos, na ordem de usar: abrir o produto para favoritar, com id_unico (o privado do Rafael) o
     Mandar outro ⏭️, copiar o título, o nome no vídeo e o comentário com um toque e, com id_unico, o Postei ✅. botoes:
-    o_que_os_botoes_levam; o envio guardado sem eles vai só com o Postei. None sem nenhum.
+    o_que_os_botoes_levam; o envio guardado sem eles vai só com o Postei. no_lugar_do_outro: o botão que vai no lugar do Mandar
+    outro ⏭️ no vídeo que voltou (nao_postados). None sem nenhum.
     Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
     """
     from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
@@ -914,8 +949,8 @@ def botoes_da_postagem(botoes, id_unico=""):
         return [InlineKeyboardButton(text=rotulo, copy_text=CopyTextButton(text=texto))] if (
             0 < len(texto) <= MAXIMO_DO_COPIAR) else []
 
-    outro = [InlineKeyboardButton(text=BOTAO_OUTRO, callback_data=f"{CALLBACK_OUTRO}{chave_do_envio(id_unico)}")
-             ] if id_unico and botoes.get("link") else []
+    outro = [no_lugar_do_outro or InlineKeyboardButton(
+        text=BOTAO_OUTRO, callback_data=f"{CALLBACK_OUTRO}{chave_do_envio(id_unico)}")] if id_unico and botoes.get("link") else []
     linhas = [[InlineKeyboardButton(text="❤️ Abrir o produto", url=botoes["link"])] if botoes.get("link") else [], outro,
               copiar("📋 Copiar o título", "titulo"), copiar("🏷️ Copiar o nome do produto", "nome"),
               copiar("💬 Copiar o comentário", "comentario")]

@@ -36,6 +36,7 @@ import moderacao_publico  # a verificação semanal das mensagens do Grupo Públ
 import conta_reserva  # a conta nova do Rafael se a principal for banida (P412 e P413)
 import editor_pelo_bot  # o vídeo grande que o Rafael manda ao bot, baixado pela conta dele (P428 1)
 import olhar_canais  # o olho do Claude nos canais e grupos do Rafael, só lendo (pedido de 21/12)
+import nao_postados  # os vídeos mandados que o Rafael ainda não postou, achados na conversa dele com o bot
 import convites_nos_grupos  # 1 convite leve por dia nos grupos que o Rafael marcar (P452 3)
 
 # Importar fuso já trava o processo no horário de Brasília.
@@ -654,6 +655,10 @@ async def main():
     # O olho do Claude nos canais e grupos do Rafael (pedido dele de 21/12/2026): esta conta lê, só lendo, o que o
     # olhar_canais.yml pede. Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
     asyncio.create_task(olhar_canais.loop_da_conta(client))
+
+    # Os vídeos que o bot já mandou ao Rafael e ele ainda não postou (Não Postados 📼): só esta conta relê a conversa.
+    # Pedido do Rafael (25/12/2026): DECISOES.md, Shopee Vídeo.
+    asyncio.create_task(nao_postados.loop_da_conta(client))
 
     # Os convites leves nos grupos dos outros que o Rafael marcar na tela Convites nos Grupos (P452 3).
     # Decisão do Rafael: DECISOES.md, Divulgação.

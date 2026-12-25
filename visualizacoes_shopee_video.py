@@ -279,6 +279,40 @@ def grade_na_ordem(posts):
     return grade
 
 
+# Um post do robô com a capa de um vídeo que ele postou à mão engana uma vez; três, não.
+POSTS_DE_ANTES = 3
+
+
+def achar_o_postado(id_unico, marca, desde, posts):
+    """
+    O vídeo do Perfil com esta capa que o Rafael postou à mão de desde em diante, para os mandados de antes de a grade ser lida
+    (24/12/2026), que não têm a marca guardada: {"vistas", "no_ar", "em"}, já ligado a id_unico; None sem nenhum. posts: [(postado_em,
+    marca)] dos posts do robô, que dizem até onde a grade é de desde em diante: com POSTS_DE_ANTES de antes, o resto dela é mais velho.
+    """
+    if not marca:
+        return None
+    livres = sorted(((quando, outra) for quando, outra in posts if quando and outra), reverse=True)
+    dele, de_antes = [], 0
+    with db.conexao() as con:
+        _criar_a_tabela_da_grade(con)
+        linhas = con.execute("SELECT id, marca, vistas, enviado, no_ar_em, ultima FROM shopee_video_grade "
+                             "WHERE posicao IS NOT NULL AND COALESCE(fixado, 0) = 0 ORDER BY posicao, ultima DESC").fetchall()
+        for ident, outra, vistas, enviado, no_ar, ultima in linhas:
+            do_robo = _mais_parecido(outra, livres)
+            livres = [par for par in livres if par[0] != do_robo]
+            de_antes += bool(do_robo and do_robo < desde)
+            if de_antes == POSTS_DE_ANTES:
+                break
+            if not do_robo and not enviado:
+                dele.append((ident, outra, {"vistas": (json.loads(vistas or "[]") or [[None, None]])[-1][1], "no_ar": no_ar or "",
+                                            "em": ultima}))
+        achado = _mais_parecido(marca, [(ident, outra) for ident, outra, _leitura in dele])
+        if achado is None:
+            return None
+        con.execute("UPDATE shopee_video_grade SET enviado = ? WHERE id = ?", (id_unico, achado))
+    return next(leitura for ident, _outra, leitura in dele if ident == achado)
+
+
 def medianas_por_semana(videos):
     """
     Por semana do post (a segunda-feira, "AAAA-MM-DD"), os vídeos do Perfil e a mediana de visualizações em cada idade da
