@@ -281,6 +281,17 @@ def test_de_madrugada_e_com_a_tela_aberta_nada_e_tocado(relogio, monkeypatch, pa
     assert not cursos_robo.pedido_entre_as_aulas()
 
 
+def test_a_espera_que_chega_na_madrugada_nao_toca_no_celular(relogio, monkeypatch, pasta):
+    monkeypatch.setattr(av, "tela_aberta", lambda: False)
+    relogio("23:30")
+    monkeypatch.setattr(cursos_robo, "gravando", lambda agora=None: relogio("23:55") or True)
+    assert tc.entre_as_aulas(lambda: pytest.fail("não devia começar"), pausa=lambda s: None) is None
+    assert not cursos_robo.pedido_entre_as_aulas()
+    # Às 23:55 a vez de até 10 min já entraria na madrugada: nem pede o celular.
+    monkeypatch.setattr(cursos_robo, "gravando", lambda agora=None: pytest.fail("nem devia olhar"))
+    assert tc.entre_as_aulas(lambda: pytest.fail("não devia começar"), pausa=lambda s: None) is None
+
+
 def test_a_filmagem_e_a_foto_vao_num_caso_e_o_apagar_so_tira_os_do_tutorial(ligado, monkeypatch):
     class Scrcpy:
         def __init__(self, comando, **_):

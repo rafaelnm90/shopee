@@ -32,12 +32,14 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta
 
 import android_virtual as av
 import casos_robo
 import celular_robo
 import cursos_robo
 import postador_shopee_video as ps
+from fuso import fuso_horario
 
 PASTA = os.path.join(av.PASTA_TRABALHO, "tutorial")
 PASTA_DA_VEZ = os.path.join(PASTA, "vez")
@@ -521,13 +523,20 @@ def no_celular(passos, conectar=None, pausa=time.sleep):
             pass
 
 
+def cabe_no_horario(agora=None):
+    """Se a vez inteira cabe no horário em que as Configurações podem ser abertas (a madrugada é só do curso)."""
+    agora = agora or datetime.now(fuso_horario)
+    fim = agora + timedelta(seconds=PRAZO_DA_VEZ)
+    return ps.no_horario_das_rodadas(agora) and ps.no_horario_das_rodadas(fim)
+
+
 def entre_as_aulas(a_vez, espera=ESPERA_ENTRE_AULAS, pausa=time.sleep):
     """
     Espera a aula que grava acabar inteira e faz, com a trava do celular na mão, como o explorar do Claude
     (postador_shopee_video._explorar_entre_as_aulas). None quando nem começou. O pedido só é solto se ainda é este: o
     explorar da outra conversa, que pediu depois, continua com o dele.
     """
-    if not ps.no_horario_das_rodadas():
+    if not cabe_no_horario():
         inicio, fim = ps.horario_das_rodadas()
         dizer(f"celular: fora do horário ({inicio}h às {fim}h de Brasília); nada foi tocado")
         return None
@@ -539,6 +548,9 @@ def entre_as_aulas(a_vez, espera=ESPERA_ENTRE_AULAS, pausa=time.sleep):
     usou = False
     try:
         for tentativa in range(espera // PAUSA_DA_ESPERA + 1):
+            if not cabe_no_horario():
+                dizer("celular: a madrugada do curso chegou antes da vez; nada foi tocado")
+                return None
             if not cursos_robo.gravando():
                 with celular_robo.trava() as livre:
                     if livre:
