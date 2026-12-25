@@ -475,15 +475,15 @@ def test_o_comercial_do_dia_vem_depois_das_buscas(monkeypatch):
 def test_a_mensagem_diz_que_o_video_e_um_comercial_feito_por_mim():
     import robo_shopee_video as robo
     escolha = {"entre": 10, "valor": 32.66, "vendas": 121, "nota": 4.9, "exclusiva": True, "comercial": True}
-    assert asv.linha_da_escolha(escolha).endswith(
-        "com a comissão maior. Não há vídeo deste produto nos grupos: eu fiz este comercial com a foto do anúncio.\n")
+    assert "montei com a foto do anúncio, sem o Flow, porque não há vídeo deste produto" in asv.linha_de_onde_veio("viral:comercial_1_2",
+                                                                                                                  escolha)
     video = {"id": "viral:comercial_1_2", "valor": 32.66, "vendas": 121, "nota": 4.9}
-    assert "eu fiz este comercial com a foto do anúncio" in robo.de_onde_veio_o_video(video, "viral")
-    assert "comercial" not in robo.de_onde_veio_o_video(dict(video, id="viral:campeao_1_2"), "viral")
+    assert "montei este com a foto do anúncio, sem o Flow" in robo.de_onde_veio_o_video(video, "viral")
+    assert "com a foto" not in robo.de_onde_veio_o_video(dict(video, id="viral:campeao_1_2"), "viral")
     # O do campeão não diz que não há vídeo dele: há os que já venderam.
-    do_campeao = "Não há vídeo novo dele nos grupos: eu fiz este comercial com a foto do anúncio."
-    assert do_campeao in robo.de_onde_veio_o_video(dict(video, id="viral:campeao_comercial_1_2"), "viral")
-    assert do_campeao in asv.linha_da_escolha(dict(escolha, exclusiva=False, do_dia=True, ja_vendeu=304))
+    assert "Não há vídeo novo dele nos grupos" in robo.de_onde_veio_o_video(dict(video, id="viral:campeao_comercial_1_2"), "viral")
+    assert "não há vídeo novo dele nos grupos" in asv.linha_de_onde_veio(
+        "viral:campeao_comercial_1_2", dict(escolha, exclusiva=False, do_dia=True, ja_vendeu=304))
 
 
 def _opcao(ident, valor):

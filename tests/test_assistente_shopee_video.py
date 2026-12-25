@@ -848,9 +848,22 @@ def test_quando_nenhum_paga_bem_vai_o_que_paga_mais_e_os_passos_dizem():
         "nota 4,8. Também já vendeu pelos seus vídeos nesta semana.\n")
     # Sem comparação (o único da fila ou o mais novo por falta de oferta), nenhuma linha.
     assert asv.linha_da_escolha(None) == asv.linha_da_escolha(dict(escolha, entre=1)) == ""
-    # O comercial que eu fiz diz o que é também quando ele é o único da fila.
-    assert asv.linha_da_escolha({"entre": 1, "comercial": True}) == (
-        "🎬 Não há vídeo deste produto nos grupos: eu fiz este comercial com a foto do anúncio.\n")
+
+
+def test_a_mensagem_diz_de_onde_o_video_veio():
+    # 25/12/2026, 19h08: "Eu te perguntei pq esse do chineloq eu mandei foi gerado lá né? Mas não era no estilo de vídeo q o meu prompt
+    # entregava". O chinelo tinha sido montado com a foto do anúncio, e a mensagem que voltou dos não postados não dizia.
+    da_foto = "📍 <b>De onde veio:</b> montei com a foto {}, sem o Flow, porque não há vídeo {} nos grupos.\n"
+    assert asv.linha_de_onde_veio("viral:comercial_1_2") == da_foto.format("do anúncio", "deste produto")
+    assert asv.linha_de_onde_veio("viral:campeao_comercial_1", {"ja_vendeu": 304}) == da_foto.format("do anúncio", "novo dele")
+    assert asv.linha_de_onde_veio("pedido_1", {"da_foto": "que você mandou"}) == da_foto.format("que você mandou", "deste produto")
+    for ident, onde in (("viral:clone_1", "dos grupos"), ("viral:pack_12", "do pack de vídeos"), ("autorais:3", "dos seus Autorais"),
+                        ("principal:4", "do Canal Afiliados"), ("publico:5", "do Grupo Público"), ("viral:campeao_7", "dos grupos")):
+        assert asv.linha_de_onde_veio(ident) == f"📍 <b>De onde veio:</b> {onde}, com a nossa edição.\n"
+    # Só no privado, logo embaixo do título; no grupo dos amigos, não.
+    passos = asv.montar_mensagem(TEXTOS, [], "https://s.shopee.com.br/abc", id_unico="viral:comercial_1_2")
+    assert passos.split("\n")[1] == da_foto.format("do anúncio", "deste produto").strip()
+    assert "De onde veio" not in asv.montar_mensagem(TEXTOS, [], "https://s.shopee.com.br/abc", id_unico="viral:1", amigo="Ana")
 
 
 def test_a_escolha_que_demora_nao_segura_o_video(monkeypatch):
@@ -3062,7 +3075,8 @@ def test_o_video_do_produto_pedido_vai_na_hora_mesmo_com_o_produto_postado_ha_po
     pedido = {"item": "77", "valor": 12.5, "vendas": 1400, "nota": 4.9, "jeito": vp.NOS_GRUPOS}
     assert rodar(asv.enviar_este(bot, 42, _do_pedido(), pedido)) == asv.MANDADO_NO_PRIVADO
     passos = bot.mensagens[-1][1]
-    assert "O produto que você pediu: uns R$ 12,50 por venda, 1.400 vendidos, nota 4,9. Achei este vídeo dele nos grupos." in passos
+    assert "O produto que você pediu: uns R$ 12,50 por venda, 1.400 vendidos, nota 4,9.\n" in passos
+    assert "📍 <b>De onde veio:</b> dos grupos, com a nossa edição.\n" in passos
     assert conteudos == [b"editado no estilo"] and estilos == ["dinamico"]
     assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = 'pedido_1'") == ("enviado",)
     assert consultar("SELECT resultado, ok FROM registro_processos WHERE processo = ?", asv.PROCESSO_DO_PEDIDO_DELE) == (
@@ -3079,8 +3093,8 @@ def test_o_video_do_produto_pedido_vai_na_hora_mesmo_com_o_produto_postado_ha_po
 
 
 @pytest.mark.parametrize("jeito, comercial, frase", [
-    ("COM_A_DO_ANUNCIO", True, "eu fiz este comercial com a foto do anúncio"),
-    ("COM_A_FOTO_DELE", True, "eu fiz este comercial com a foto que você mandou"), ("NOS_GRUPOS", False, "Achei este vídeo dele")])
+    ("COM_A_DO_ANUNCIO", True, "montei com a foto do anúncio, sem o Flow"),
+    ("COM_A_FOTO_DELE", True, "montei com a foto que você mandou, sem o Flow"), ("NOS_GRUPOS", False, "dos grupos, com a nossa edição")])
 def test_os_passos_dizem_de_onde_veio_o_video_pedido(monkeypatch, jeito, comercial, frase):
     import video_do_produto as vp
     vistos = []
@@ -3091,8 +3105,8 @@ def test_os_passos_dizem_de_onde_veio_o_video_pedido(monkeypatch, jeito, comerci
     monkeypatch.setattr(asv, "_preparar_e_enviar", preparar)
     guardado = _do_pedido(**({"comercial": True} if comercial else {}))
     assert rodar(asv.enviar_este(None, 42, guardado, {"valor": 3.0, "vendas": 0, "nota": 0, "jeito": getattr(vp, jeito)})) == asv.SEM_EDICAO
-    linha = asv.linha_da_escolha(vistos[0]["escolha"])
-    assert frase in linha and "sem venda recente no anúncio" in linha and vistos[0]["pedido"] is True
+    assert frase in asv.linha_de_onde_veio(vistos[0]["id"], vistos[0]["escolha"])
+    assert "sem venda recente no anúncio" in asv.linha_da_escolha(vistos[0]["escolha"]) and vistos[0]["pedido"] is True
 
 
 def test_o_produto_que_o_claude_escolheu_diz_o_porque(monkeypatch):
@@ -3106,8 +3120,7 @@ def test_o_produto_que_o_claude_escolheu_diz_o_porque(monkeypatch):
     pedido = {"valor": 13.8, "vendas": 900, "nota": 4.9, "jeito": "", "do_claude": "vende <muito> e não tem vídeo"}
     rodar(asv.enviar_este(None, 42, _do_pedido(comercial=True), pedido))
     assert asv.linha_da_escolha(vistos[0]["escolha"]) == (
-        "🎬 Escolhi este produto: vende &lt;muito&gt; e não tem vídeo. Uns R$ 13,80 por venda, 900 vendidos, nota 4,9. Não achei "
-        "vídeo dele nos grupos: eu fiz este comercial com a foto do anúncio.\n")
+        "🎬 Escolhi este produto: vende &lt;muito&gt; e não tem vídeo. Uns R$ 13,80 por venda, 900 vendidos, nota 4,9.\n")
 
 
 def test_o_erro_no_video_pedido_fica_no_registro(monkeypatch):

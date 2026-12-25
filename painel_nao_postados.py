@@ -288,7 +288,7 @@ def os_passos(video, agora=None):
                "nota": hoje.get("nota"), "destaques": hoje.get("destaques"),
                "ja_vendeu": videos_dos_campeoes.ja_vendeu(video["id_unico"])}
     texto = assistente.montar_mensagem(textos, produtos, passos["link"], passos.get("mudo"), nomes=nomes,
-                                       narrado=passos.get("narrado"), escolha=escolha)
+                                       narrado=passos.get("narrado"), escolha=escolha, id_unico=video["id_unico"])
     de_lado = InlineKeyboardButton(text=BOTAO_DE_LADO, callback_data=f"{CALLBACK_DE_LADO}{video['chave']}")
     botoes = assistente.botoes_da_postagem(assistente.o_que_os_botoes_levam(textos, produtos, passos["link"], nomes),
                                            video["id_unico"], no_lugar_do_outro=de_lado)
