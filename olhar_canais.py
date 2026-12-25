@@ -2,19 +2,19 @@
 O olho do Claude nos canais e grupos do Rafael (pedido dele de 21/12/2026: "Eu gostaria q fosse regra vc visualizar
 tudo q está acontecendo no robô, ver os processos e resultados para verificar erros e possíveis melhoras").
 
-O checkup diz quantos posts saíram; aqui o Claude vê os posts como quem está no canal: o texto de cada mensagem das
-últimas horas, os botões, as visualizações, a capa dos vídeos e os quadros dos mais novos. Vale para todo canal e
-grupo em que o Rafael é dono ou administrador (a lista do registro_admins, que acha sozinha os que ele criar depois)
-e para a conversa dele com o bot, onde chegam os vídeos e os avisos, sem as mensagens com dado de acesso. O radar faz
-o mesmo, só com o texto, nos grupos dos outros em que a conta dele já está (pedido das 18:16: as conversas, as
-dúvidas e as mudanças de regra da Shopee), com o que a IA separou; lá, nada é postado nem respondido. As vistas dizem
-quantas pessoas veem cada tipo de post dos canais dele, por hora e por dia, na última semana (toda segunda). Os grupos
-dizem em quais grupos dos outros as pessoas podem divulgar (convites_nos_grupos.py, P452 3). A busca diz em que lugar os
-canais dele aparecem quando alguém procura no Telegram, e quais canais o Telegram mostra como parecidos com os dele. As
-fontes dizem que canais e grupos dos outros, em que a conta já está, mandam vídeo com link da Shopee, e se os robôs já os
-capturam. As fontes de fora dizem o que acontece com cada grupo da lista do Espião e que canais abertos, dos que a busca do
-Telegram mostra, mandam vídeo com link, lidos sem entrar em nenhum. Os vendidos trazem os vídeos dos canais dele que são dos
-produtos que mais venderam pela Shopee Vídeo, para o Claude ver o que os fez vender.
+O checkup diz quantos posts saíram; aqui o Claude vê os posts como quem está no canal: o texto de cada mensagem das últimas
+horas, os botões, as visualizações, a capa dos vídeos, os quadros dos mais novos e as mensagens fixadas, que o bot muda no
+lugar. Vale para todo canal e grupo em que o Rafael é dono ou administrador (a lista do registro_admins, que acha sozinha os que
+ele criar depois) e para a conversa dele com o bot, onde chegam os vídeos e os avisos, sem as mensagens com dado de acesso. O
+radar faz o mesmo, só com o texto, nos grupos dos outros em que a conta dele já está (pedido das 18:16: as conversas, as dúvidas
+e as mudanças de regra da Shopee), com o que a IA separou; lá, nada é postado nem respondido. As vistas dizem quantas pessoas
+veem cada tipo de post dos canais dele, por hora e por dia, na última semana (toda segunda). Os grupos dizem em quais grupos dos
+outros as pessoas podem divulgar (convites_nos_grupos.py, P452 3). A busca diz em que lugar os canais dele aparecem quando
+alguém procura no Telegram, e quais canais o Telegram mostra como parecidos com os dele. As fontes dizem que canais e grupos dos
+outros, em que a conta já está, mandam vídeo com link da Shopee, e se os robôs já os capturam. As fontes de fora dizem o que
+acontece com cada grupo da lista do Espião e que canais abertos, dos que a busca do Telegram mostra, mandam vídeo com link,
+lidos sem entrar em nenhum. Os vendidos trazem os vídeos dos canais dele que são dos produtos que mais venderam pela Shopee
+Vídeo, para o Claude ver o que os fez vender.
 
 Quem lê é a conta principal, dentro do divulgacao_canal: uma sessão do Telethon não pode estar em dois processos. O
 olhar_canais.yml deixa o pedido no banco (CHAVE), o laço da conta (loop_da_conta) o atende em poucos segundos, só
@@ -76,6 +76,7 @@ HORAS_PADRAO, HORAS_DO_RADAR, HORAS_MAXIMAS = 3, 24, 48
 
 # Os tetos de cada olhada: o pacote cabe na leitura do Claude, e a conta não pede demais ao Telegram.
 MENSAGENS_POR_CONVERSA = 80
+FIXADAS_POR_CONVERSA, LETRAS_DA_FIXADA = 8, 500
 LETRAS_DO_TEXTO = 1200
 # Na conversa do Rafael com o bot, os passos de cada postagem vão inteiros (cortados em 1200, faltava o fim deles, com o
 # comentário e o Rótulo de IA: 23/12); os lembretes de hora em hora, que repetem a pergunta, só com o começo.
@@ -329,10 +330,10 @@ async def _membros(client, entidade):
         return getattr(entidade, "participants_count", None)
 
 
-def em_texto(nome, resumos, membros=None, folhas=(), inteiros=()):
+def em_texto(nome, resumos, membros=None, folhas=(), inteiros=(), fixadas=()):
     """
-    A conversa no canais.md: os vídeos inteiros (_inteiro), o que salta aos olhos primeiro e as mensagens, da mais velha para a
-    mais nova.
+    A conversa no canais.md: os vídeos inteiros (_inteiro), o que salta aos olhos primeiro, as mensagens, da mais velha para a
+    mais nova, e as fixadas de antes (_fixadas).
     """
     linhas = [f"## {nome}" + (f" ({membros} membros)" if membros else "") + f": {len(resumos)} mensagem(ns)"]
     if folhas:
@@ -353,6 +354,11 @@ def em_texto(nome, resumos, membros=None, folhas=(), inteiros=()):
             linhas.append(r["texto"] + (" [cortado]" if r["cortado"] else ""))
         if r["botoes"]:
             linhas.append(f"botões: {r['botoes']}")
+    for r in fixadas:
+        mudada = f" (mudada {r['mudada']})" if r["mudada"] else ""
+        linhas.append("\n" + " | ".join([f"Fixada: #{r['id']} {r['hora']}{mudada}"] + ([r["topico"]] if r["topico"] else [])))
+        linhas += [r["texto"][:LETRAS_DA_FIXADA]] if r["texto"] else []
+        linhas += [f"botões: {r['botoes']}"] if r["botoes"] else []
     return "\n".join(linhas) + "\n"
 
 
@@ -550,6 +556,20 @@ async def _mensagens(client, entidade, desde, quantas):
     return lista
 
 
+async def _fixadas(client, entidade, ja_vistas):
+    """
+    As mensagens fixadas do canal ou grupo que não estão entre as das últimas horas: o "Comece por aqui" e os painéis do Buscador e
+    do Baixador. O bot os muda no lugar, e a mudança nunca aparece como mensagem nova.
+    """
+    from telethon.tl.types import InputMessagesFilterPinned
+    try:
+        return [m async for m in client.iter_messages(entidade, limit=FIXADAS_POR_CONVERSA, filter=InputMessagesFilterPinned)
+                if m.id not in ja_vistas]
+    except Exception as erro:       # a conversa sem as fixadas não perde as mensagens dela
+        logger.info(f"Olhar: as fixadas de uma conversa não vieram ({type(erro).__name__}).")
+        return []
+
+
 async def olhar(client, horas, pasta):
     """
     O pacote do olhar em pasta: o canais.md e as folhas. Uma conversa que não abre fica anotada e não derruba as
@@ -586,7 +606,10 @@ async def olhar(client, horas, pasta):
             dos_videos, gastos, sem_quadros = await _quadros(client, visiveis, pasta, apelido, sobra)
             sobra -= gastos
             folhas += dos_videos
-        partes.append(em_texto(f"{apelido}. {nome}", resumos, await _membros(client, entidade), folhas, inteiros))
+        presas = [] if no_privado else await _fixadas(client, entidade, {m.id for m in mensagens})
+        presas = [{**resumir(m, getattr(eu, "id", None), topicos),
+                   "mudada": _hora(m.edit_date) if getattr(m, "edit_date", None) else ""} for m in presas]
+        partes.append(em_texto(f"{apelido}. {nome}", resumos, await _membros(client, entidade), folhas, inteiros, presas))
         contas["conversas"] += 1
         contas["mensagens"] += len(resumos)
         contas["imagens"] += len(folhas) + len(inteiros)

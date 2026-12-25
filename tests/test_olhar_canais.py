@@ -48,8 +48,8 @@ def _msg(ident, texto="", minutos=5, quem=None, video=False, **mais):
 class Conta:
     """A conta principal do Telegram, com as conversas numa tabela."""
 
-    def __init__(self, conversas, quebradas=()):
-        self.conversas, self.quebradas, self.baixados = conversas, set(quebradas), []
+    def __init__(self, conversas, quebradas=(), fixadas=None):
+        self.conversas, self.quebradas, self.baixados, self.fixadas = conversas, set(quebradas), [], fixadas or {}
 
     async def get_me(self):
         return N(id=RAFAEL)
@@ -59,8 +59,8 @@ class Conta:
             raise ValueError("sem acesso")
         return N(id=chat_id, participants_count=223)
 
-    async def iter_messages(self, entidade, limit=None):
-        for m in self.conversas.get(entidade.id, [])[:limit]:
+    async def iter_messages(self, entidade, limit=None, filter=None):
+        for m in (self.fixadas if filter else self.conversas).get(entidade.id, [])[:limit]:
             yield m
 
     async def iter_dialogs(self):
@@ -115,6 +115,35 @@ def test_o_pacote_traz_as_mensagens_e_as_imagens_de_cada_canal(monkeypatch):
     assert not [nome for nome in os.listdir(oc.PASTA) if nome.startswith("_")]      # o vídeo baixado não fica
     pedido = oc.esperar(numero)
     assert pedido["estado"] == oc.PRONTO and pedido["contas"]["mensagens"] == 3
+
+
+def test_o_pacote_mostra_as_fixadas_que_o_bot_muda_no_lugar():
+    # O painel do Buscador ganhou o convite do 1.1 em 25/12, e o olhar não o mostrava: ele é mudado no lugar, sem mensagem nova.
+    _cadastrar(("-100500", "Central"),)
+    mudada = datetime.now(timezone.utc)
+    painel = _msg(40, "🔎 Buscador\nO 1.1 está chegando" + "." * 900, minutos=60 * 24 * 9)
+    painel.edit_date = mudada
+    conta = Conta({-100500: [_msg(90, "oferta de agora")], BOT: []},
+                  fixadas={-100500: [_msg(90, "oferta de agora"), painel], BOT: [painel]})
+    oc.pedir()
+    assert rodar(oc.atender(conta)) == oc.PRONTO
+    texto = _canais_md()
+    assert f"(mudada {oc._hora(mudada)})" in texto and "O 1.1 está chegando" in texto
+    assert texto.count("Fixada: #") == 1 and texto.count("oferta de agora") == 1       # a que já está nas mensagens não repete
+    assert "." * (oc.LETRAS_DA_FIXADA + 1) not in texto
+
+
+def test_a_conversa_sem_as_fixadas_traz_as_mensagens():
+    class SemFixadas(Conta):
+        async def iter_messages(self, entidade, limit=None, filter=None):
+            if filter:
+                raise ValueError("sem permissão")
+            async for m in Conta.iter_messages(self, entidade, limit):
+                yield m
+    _cadastrar(("-100500", "Central"),)
+    oc.pedir()
+    assert rodar(oc.atender(SemFixadas({-100500: [_msg(90, "oferta de agora")], BOT: []}))) == oc.PRONTO
+    assert "oferta de agora" in _canais_md() and "Fixada" not in _canais_md()
 
 
 def test_o_pacote_mostra_a_foto_de_cada_canal(monkeypatch):
