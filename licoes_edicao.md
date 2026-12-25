@@ -666,6 +666,17 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       eram os grãos de poeira da luz na frente do chinelo preto, que saíram do desenho;
     - a seta do robô fica de 98 a 342 px da esquerda e de 1037 a 1235 px do alto (de 1080 por 1920): no enquadramento de perto, a
       etiqueta e o detalhe que o texto cita ficam fora desse retângulo.
+75. **A base desenhada de novo para caber os textos (25/12, 15h15).** O vídeo das 16h11 era o comercial que o servidor fez de madrugada
+    com a foto de um tênis, antes da regra do canto da miniatura: o produto ficava no meio da tela, embaixo dos textos. Como a base é
+    desenho nosso, refiz só ela com o enquadramento novo (uns 7 minutos, enquanto eu fazia o plano, a abertura e o som), e nada precisou
+    ser espremido. **Regras**:
+    - no vídeo com `comercial_` no nome, olhar antes de tudo onde o produto cai na tela: se ele passa dos 500 px do alto, desenhar a
+      base de novo, em vez de encolher os textos;
+    - a abertura mostra o momento que a pessoa vive com aquele produto: a tampa da caixa que sobe, o papel de seda que sai para os lados
+      e o tênis atrás dele, no mesmo instante em que a música abre;
+    - as trocas de cena caem no tempo da música, uma a cada compasso, e cada texto só entra na cena que mostra o que ele diz (a costura
+      no detalhe da costura, o solado no detalhe do solado);
+    - o texto claro com sombra serve para a parede escura, e o escuro, para a clara: escolher pelo quadro, e não pelo molde.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

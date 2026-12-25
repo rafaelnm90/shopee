@@ -289,6 +289,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    escrito na escolha, com as aulas dele embaixo, e a leitura da tela ainda dizia o nome do módulo anterior, por mais de 20 s. O robô
    só aceitava o nome novo. Agora ele aceita também as aulas, que já eram outras (`por_o_modulo`). **Regra:** para saber se a página
    trocou, conferir por duas coisas diferentes dela, e não só pelo rótulo do botão que acabou de ser tocado.
+44. **O campo que o teclado esconde some da leitura (25/12).** Às 15h17, o login de um site novo parou logo depois do e-mail: o
+   teclado cobriu o campo da senha, e a leitura da tela não traz o que está embaixo dele. O robô entendeu que a página tinha mudado.
+   Agora, com o cursor no e-mail e a senha fora da leitura, ele aperta o Tab, confere que o cursor caiu num campo de senha e só então
+   escreve; e a tela em que um login para vai aos casos. **Regra:** antes de dizer que a página mudou, lembrar do teclado aberto: o
+   que ele cobre não aparece na leitura, e o Tab leva ao campo seguinte sem precisar vê-lo.
 
 ## O que deu certo e vale repetir
 

@@ -344,11 +344,14 @@ class PaginaDeLogin:
     e-mail no campo de e-mail e a senha no de senha.
     """
 
-    def __init__(self, entra_pelo_enter=True, senha_sem_cursor=False, preenchimento=False):
+    def __init__(self, entra_pelo_enter=True, senha_sem_cursor=False, preenchimento=False, teclado_cobre=False,
+                 recusa=False):
         self.foco, self.teclado, self.entrou = None, False, False
         self.campos = {"email": "", "senha": ""}
         self.toques, self.teclas = [], []
         self.entra_pelo_enter, self.senha_sem_cursor = entra_pelo_enter, senha_sem_cursor
+        # Como no curso guardado 2, em 25/12/2026: a página não sobe com o teclado, e só o campo com o cursor fica à vista.
+        self.teclado_cobre, self.recusa = teclado_cobre, recusa
         # A janela do gerenciador de senhas do Chrome (23/11/2026): abre no 1º toque num campo, cobre a página e sai
         # pela tecla voltar, sem deixar o cursor no campo.
         self.preenchimento, self.folha, self.folha_fechada = preenchimento, False, False
@@ -369,7 +372,8 @@ class PaginaDeLogin:
         nos = "".join(
             f'<node class="android.widget.EditText" text="" password="{str(nome == "senha").lower()}" '
             f'focused="{str(self.foco == nome).lower()}" bounds="[{x1},{y1}][{x2},{y2}]" />'
-            for nome, (x1, y1, x2, y2) in self._caixas().items())
+            for nome, (x1, y1, x2, y2) in self._caixas().items()
+            if not (self.teclado_cobre and self.teclado) or nome == self.foco)
         return (f'<hierarchy>{nos}<node class="android.widget.Button" text="Entrar" '
                 'bounds="[42,1800][1039,1900]" /></hierarchy>')
 
@@ -390,7 +394,10 @@ class PaginaDeLogin:
         if tecla == "back" and self.folha:
             self.folha, self.folha_fechada = False, True
             return
-        certo = self.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE}
+        if tecla == cursos_robo.TECLA_TAB:
+            self.foco = self.foco if self.senha_sem_cursor else "senha"
+            return
+        certo = self.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE} and not self.recusa
         self.entrou = tecla == "enter" and certo and self.entra_pelo_enter
 
 
@@ -444,6 +451,32 @@ def test_entrar_no_curso_nunca_escreve_a_senha_fora_do_campo_de_senha(bm):
         False, "o cursor não ficou no campo certo do login")
     # O cursor ficou no e-mail: a senha não foi escrita em lugar nenhum, e nada foi enviado.
     assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": ""} and celular.teclas == []
+
+
+def test_a_senha_embaixo_do_teclado_e_achada_pelo_tab(bm, monkeypatch):
+    # 25/12/2026, às 15h17: no curso guardado 2, o teclado aberto pelo e-mail cobriu a senha, o campo saiu da leitura da
+    # tela, e o login parou ("a página de login mudou no meio").
+    _guardar_a_lista({"nome": "Curso", "link": "https://plataforma.exemplo", "login": EMAIL_DO_TESTE,
+                      "senha": SENHA_DO_TESTE})
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, motivo, resultado, passo: casos.append(
+        (motivo, resultado, passo)))
+    escrever = lambda d, texto: d.escrever(texto)
+    nada = lambda tela, alvo: None
+    celular = PaginaDeLogin(teclado_cobre=True)
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (True, "login feito")
+    assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE} and casos == []
+    assert celular.teclas == [cursos_robo.TECLA_TAB, "enter"] and celular.toques == [(540, 1430)]
+    # O Tab que não chega à senha: nada é escrito fora do campo dela, e a tela fica nos casos.
+    celular = PaginaDeLogin(teclado_cobre=True, senha_sem_cursor=True)
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
+        False, "o cursor não ficou no campo certo do login")
+    assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": ""} and "enter" not in celular.teclas
+    assert casos == [("o cursor não ficou no campo certo do login", "login não feito", "entrar no curso")]
+    # A senha recusada, só com o campo dela à vista: a página ainda é a do login.
+    celular = PaginaDeLogin(teclado_cobre=True, recusa=True)
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
+        False, "o login não passou (a página de login continua)")
 
 
 # O login em etapas, na forma das telas do curso guardado 1 no Motorola (13/12/2026, às 20:09), com o endereço inventado.
