@@ -30,6 +30,7 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 ## O que ele não gosta
 
 - Um texto em cima do outro, ou dois textos nossos ao mesmo tempo (23/12).
+- Texto cortado: qualquer coisa por cima da letra, como a foto pequena do canto ("o texto ficou cortado", 25/12, 10h25).
 - O vídeo que acaba com a animação do começo de trás para a frente (25/12, 10h25).
 - Mancha, borrão ou pedaço refeito que se nota: ele pausa o vídeo e olha o quadro (24/12).
 - Cara de IA: desenho pronto com degradê, lupa, casinha e coração (24/12).
@@ -46,6 +47,8 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - O que atrapalha na imagem pode sair, e, quando dá, fica melhor do que era (24/12, 21h11).
 - A ideia melhor do Claude pode ir sem perguntar, com o antes e o depois à vista (22/12 e 24/12).
 - A pergunta dele não é ordem de parar: ele quer entender, e muitas vezes concorda (24/12, 21h08).
+- Ele percebe o vídeo que não foi visto por inteiro como chegou a ele ("vc revisou esse vídeo? acredito q não", 25/12, 10h25): abrir o que
+  está no privado dele, e não só o arquivo de casa.
 - A amostra que mostra só um detalhe parece uma versão do vídeo do dia: dizer nela que não é para postar (25/12).
 - O pedido dele costuma ser um detalhe a mais num vídeo que já está bom ("oq vc está fazendo já é uns 90%", 24/12, 23h07): fazer o
   detalhe sem mexer no resto.

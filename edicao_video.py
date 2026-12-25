@@ -3235,6 +3235,31 @@ def miniatura_no_video(textos, lado=MINIATURA_A_DIREITA):
     return largura if largura >= MENOR_MINIATURA else 0
 
 
+# O vídeo que o Claude editou já traz os textos dele, e a miniatura vai por cima. No do chinelo, ela tapou o fim de todos, e o Rafael
+# recebeu "o texto cortado" (25/12/2026, 10h25): antes de pô-la, o servidor lê as letras do canto dela. DECISOES.md, Shopee Vídeo.
+PROCESSO_DAS_LETRAS_NO_CANTO = "edição do vídeo: letras no canto da miniatura"
+FORA_PELAS_LETRAS, SEM_LETRAS_NO_CANTO, SEM_LER_O_CANTO = "a miniatura ficou de fora", "canto livre", "sem o leitor"
+LETRAS_NO_CANTO = 1.0                   # s: menos que isso é uma leitura solta
+
+
+def _miniatura_do_corpo(corpo, escolhas):
+    """
+    As escolhas da edição do corpo que o Claude editou, sem a miniatura quando ela taparia letras dele (os textos, ou as impressas
+    no produto) na hora em que está na tela (texto_do_criador.no_lugar), com o registro.
+    """
+    lado = escolhas["miniatura"]
+    if lado == SEM_MINIATURA:
+        return escolhas
+    (x, y), meia, (largura, altura) = centro_da_miniatura(LARGURA_DA_MINIATURA, lado), LARGURA_DA_MINIATURA / 2, TELA
+    canto = ((x - meia) / largura * 100, (x + meia) / largura * 100, (y - meia) / altura * 100, (y + meia) / altura * 100)
+    segundos = texto_do_criador.no_lugar(corpo, canto, escolhas.get(MINIATURA_EM) or 0.0)
+    fora = segundos is not None and segundos >= LETRAS_NO_CANTO
+    registro_processos.registrar("shopee_video", PROCESSO_DAS_LETRAS_NO_CANTO,
+                                 SEM_LER_O_CANTO if segundos is None else FORA_PELAS_LETRAS if fora else SEM_LETRAS_NO_CANTO,
+                                 f"{segundos:.1f} s com letras" if segundos else "", ok=None)
+    return dict(escolhas, miniatura=SEM_MINIATURA) if fora else escolhas
+
+
 # Por que a nossa miniatura não vai inteira num vídeo: o canto ocupado sem a IA dizer onde (P81)
 # ou a coisa do criador no alto que passa por ela (P97). O registro separa os dois, para o
 # checkup mostrar qual tira a miniatura dos rascunhos.
@@ -5586,6 +5611,12 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # e aí os nossos textos do alto vão para o lado oposto ao dela. Sem ela também quando o Rafael a
     # desliga no painel, que diz o canto dela (P192 1).
     canto = canto_da_miniatura(video, textos, lado)
+    if corpo_da_skill:
+        # Também no outro canto, que a IA viu livre no vídeo original, e não no editado.
+        do_corpo = _miniatura_do_corpo(corpo_da_skill, dict(escolhas, miniatura=canto))
+        if do_corpo["miniatura"] == SEM_MINIATURA:
+            canto = lado = SEM_MINIATURA
+            escolhas = do_corpo
     # Num corpo já editado, por cima vai só a chamada do fim, e a voz que já a faz a tira.
     com_estilo = bool(estilo and textos and not avisos and not corpo_da_skill and not musica_no_lugar)
     sem_a_nossa_chamada = com_estilo and escolhas["legenda"] and textos.get("chamada") and a_fala_ja_chama(textos)
@@ -5895,8 +5926,13 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     (motivo, como): motivo "" quando saiu.
     """
     escolhas = escolhas_certas((guardado or {}).get("escolhas"))
+    # O corpo editado pelo Claude (edicao_claude) ou por um estilo: o vídeo guardado já traz a legenda e os textos dele; por
+    # cima, como no rascunho, só a capa, a seta, a miniatura e a chamada do fim.
+    da_skill = bool((guardado or {}).get("da_skill"))
     if lado in LADOS_DA_MINIATURA:
         escolhas["miniatura"] = lado
+    elif da_skill:
+        escolhas = _miniatura_do_corpo(video, escolhas)
     if legenda is not None:
         escolhas["legenda"] = bool(legenda)
     textos = _textos_guardados((guardado or {}).get("textos"))
@@ -5922,9 +5958,6 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     if canto != escolhas_certas((guardado or {}).get("escolhas"))["miniatura"]:
         momentos = [{chave: valor for chave, valor in momento.items() if chave != "livre"} for momento in momentos]
     miniatura = miniatura_no_video(textos, canto)
-    # O rascunho do corpo editado pelo Claude (edicao_claude): o vídeo guardado é o corpo, com a legenda e os textos da
-    # skill; por cima, como no rascunho, só a capa, a seta, a miniatura e a chamada do fim.
-    da_skill = bool((guardado or {}).get("da_skill"))
     if not da_skill:
         videos.recorte_da_tela(video)
     legendas = []

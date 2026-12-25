@@ -6352,6 +6352,50 @@ def test_o_comercial_da_foto_vai_sem_a_miniatura_e_com_os_textos_no_alto(monkeyp
     assert [lado for _largura, lado in pedidos] == [sem, direita, sem, direita] and pedidos[0][0] == pedidos[2][0] == 0
 
 
+def test_a_miniatura_nunca_tapa_as_letras_do_video_que_o_claude_editou(monkeypatch, tmp_path):
+    # O chinelo de 25/12/2026, 10h25: o Claude pediu o vídeo sem a miniatura, o pedido se perdeu no caminho, e ela tapou o fim de
+    # todos os textos dele. "Pq o texto ficou cortado", escreveu o Rafael.
+    _versoes_de_mentira(monkeypatch)
+    no_canto, lidos, pedidos, anotados = [9.5], [], [], []
+    direita, esquerda, sem = edicao_video.MINIATURA_A_DIREITA, edicao_video.MINIATURA_A_ESQUERDA, edicao_video.SEM_MINIATURA
+    monkeypatch.setattr(edicao_video.texto_do_criador, "no_lugar",
+                        lambda video, caixa, desde: lidos.append((video, tuple(round(lado) for lado in caixa), desde)) or no_canto[0])
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *_, **__: {"chamada": "Toque no produto", "lugar": "alto", "falas": []})
+    monkeypatch.setattr(edicao_video.registro_processos, "registrar", lambda _r, processo, resultado, detalhe="", **_o: anotados.append(
+        (resultado, detalhe)) if processo == edicao_video.PROCESSO_DAS_LETRAS_NO_CANTO else None)
+
+    def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None, avisos=False, musica=None, capa=None,
+                 miniatura=True, *resto, escolhas=None, **opcoes):
+        pedidos.append((miniatura, escolhas["miniatura"]))
+        return "", {"textos": [], "legendas": 0}
+
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+
+    def editar(**opcoes):
+        anotado = {}
+        edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Chinelo", anotar=anotado, **opcoes)
+        return anotado["refazer"]
+
+    guardado = editar(corpo_da_skill="corpo.mp4")
+    assert pedidos == [(0, sem)] and guardado["escolhas"]["miniatura"] == sem
+    assert lidos == [("corpo.mp4", (66, 91, 12, 26), 0.0)] and anotados == [("a miniatura ficou de fora", "9.5 s com letras")]
+    # O vídeo do modo assistente volta do Claude pelo refazer; no Editar ✏️, o lado que o Rafael escolhe vale.
+    do_envio = dict(guardado, escolhas=dict(guardado["escolhas"], miniatura=esquerda))
+    edicao_video.refazer_para_postar("corpo.mp4", b"foto", str(tmp_path / "r2.mp4"), do_envio)
+    assert pedidos[-1] == (0, sem) and lidos[-1] == ("corpo.mp4", (9, 34, 12, 26), 0.0)
+    edicao_video.refazer_para_postar("corpo.mp4", b"foto", str(tmp_path / "r3.mp4"), do_envio, lado=direita)
+    assert pedidos[-1] == (edicao_video.LARGURA_DA_MINIATURA, direita) and len(lidos) == 2
+    # Com o canto livre depois da hora em que ela entra, ou sem o leitor, ela vai como sempre.
+    for letras, resultado in ((0.5, "canto livre"), (0, "canto livre"), (None, "sem o leitor")):
+        no_canto[0] = letras
+        editar(corpo_da_skill="corpo.mp4", miniatura_em=2.5)
+        assert pedidos[-1] == (edicao_video.LARGURA_DA_MINIATURA, direita) and lidos[-1][2] == 2.5 and anotados[-1][0] == resultado
+    # No vídeo que o servidor edita, o lugar dos textos já foge dela: nada é lido.
+    quantos, no_canto[0] = len(lidos), 9.5
+    editar()
+    assert len(lidos) == quantos and pedidos[-1][1] == direita
+
+
 def test_sem_a_miniatura_os_textos_do_alto_vao_no_meio():
     # Ao lado da miniatura, eles vão à esquerda; sem ela, ficavam num canto, com o resto do alto vazio.
     largura, sem = edicao_video.TELA[0], edicao_video.SEM_MINIATURA
