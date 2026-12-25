@@ -5,8 +5,8 @@ O pedido vai à fila do video_do_produto, que o motor_userbot atende (um vídeo 
 foto do anúncio). Junto com o link, ele pode mandar uma foto ou o print do produto, e o comercial sai com ela. A tarefa daqui manda
 o que ficou pronto, pelo caminho do Enviar 1 Agora 📤, ou diz por que não deu, com o botão de mandar outra foto.
 
-O Claude também pede um, com o porquê da escolha (avisar.yml, acao=video-do-produto: painel_video_do_produto.py pedir, com o link
-cifrado por rotinas.py cifrar): o que não der sai da fila sem mensagem, porque o Rafael não pediu.
+O Claude também pede um, com o porquê da escolha (avisar.yml, acao=video-do-produto: painel_video_do_produto.py pedir, com o link ou
+o começo do nome cifrado por rotinas.py cifrar): o que não der sai da fila sem mensagem, porque o Rafael não pediu.
 
 Usado por: bot_mestre (router incluído depois do painel_shopee_video) e avisar.yml. Pedido do Rafael (25/12/2026): DECISOES.md,
 Shopee Vídeo.
@@ -27,6 +27,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 import api_shopee
 import assistente_shopee_video as assistente
 import links_shopee
+import ofertas_exclusivas
 import painel_shopee_video as painel
 import video_do_produto
 import videos_dos_campeoes
@@ -231,21 +232,39 @@ async def _dizer_que_nao_deu(pedido):
 
 # --- O produto que o Claude escolhe (avisar.yml) ---
 
+async def _link_do_nome(nome):
+    """
+    O link do produto das Ofertas Exclusivas ou dos que mais venderam pelos vídeos cujo nome começa assim: são os que o olhar do Claude
+    mostra, sem o link. "" sem nenhum.
+    """
+    comeco = " ".join(nome.split()).casefold()
+    conhecidos = (ofertas_exclusivas.ler().get("produtos") or []) + videos_dos_campeoes.campeoes()
+    achado = next((produto for produto in conhecidos if " ".join(produto["nome"].split()).casefold().startswith(comeco)), None)
+    return (achado.get("link") or await api_shopee.link_do_item(achado["id"]) or "") if achado else ""
+
+
+async def _o_que_o_claude_pediu(dados):
+    """O produto do link ("link") ou o do começo do nome ("nome") e o aviso, como _o_produto."""
+    link = dados.get("link") or await _link_do_nome(dados["nome"])
+    return await _o_produto(link) if link else (None, SEM_O_LINK)
+
+
 def main(argumentos):
     if len(argumentos) != 2 or argumentos[0] != "pedir":
-        print("uso: painel_video_do_produto.py pedir TEXTO_CIFRADO (rotinas.py cifrar, o JSON com link e porque)")
+        print("uso: painel_video_do_produto.py pedir TEXTO_CIFRADO (rotinas.py cifrar, o JSON com link ou nome e porque)")
         return 2
     from cryptography.fernet import Fernet, InvalidToken
 
     import registro_privado
     try:
         dados = json.loads(Fernet(registro_privado.chave()).decrypt(argumentos[1].strip().encode()))
-        produto, aviso = asyncio.run(_o_produto(dados["link"]))
+        produto, aviso = asyncio.run(_o_que_o_claude_pediu(dados))
     except (InvalidToken, ValueError, KeyError) as erro:
-        print(f"❌ Falhou: o texto cifrado não abriu ou veio sem o link ({type(erro).__name__})")
+        print(f"❌ Falhou: o texto cifrado não abriu ou veio sem o link e sem o nome ({type(erro).__name__})")
         return 1
     if not produto:
-        print("❌ Falhou: " + ("o link é de um vídeo" if aviso == LINK_DE_VIDEO else "a API não deu os dados do produto"))
+        print("❌ Falhou: " + {LINK_DE_VIDEO: "o link é de um vídeo", SEM_O_LINK: "nenhum produto guardado com esse nome"}.get(
+            aviso, "a API não deu os dados do produto"))
         return 1
     video_do_produto.pedir(produto, do_claude=(dados.get("porque") or "ele paga bem").strip().rstrip("."))
     print(f"✅ Pedido na fila; antes dele, {len(video_do_produto.pedidos(video_do_produto.NA_FILA, video_do_produto.FAZENDO)) - 1}")

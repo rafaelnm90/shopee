@@ -36,8 +36,8 @@ name: Avisar o Rafael
 #               "dados" (rotinas.py cifrar, o JSON com "link"): entra na mensagem fixada dos canais
 #               (apresentacao_canais.py); o log diz só se foi guardado.
 #   video-do-produto um produto que o Claude escolheu, para o Rafael receber o vídeo dele (o caminho do Vídeo de um
-#               Produto 🎬), cifrado em "dados" (rotinas.py cifrar, o JSON com "link" e "porque"); o log diz só se entrou
-#               na fila.
+#               Produto 🎬), cifrado em "dados" (rotinas.py cifrar, o JSON com "porque" e "link" ou, no produto das
+#               Ofertas Exclusivas ou dos que mais venderam, "nome", o começo do nome); o log diz só se entrou na fila.
 #   convites    liga ou para os convites nos grupos dos outros (convites_nos_grupos.py, P452 3), com a
 #               resposta do Rafael: "dados" = ligar (marca os grupos que deixam divulgar) ou parar; o
 #               log mostra só quantos grupos.

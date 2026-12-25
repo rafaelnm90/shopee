@@ -301,6 +301,18 @@ def test_o_claude_poe_um_produto_na_fila_e_so_o_que_deu_certo_aparece(base, monk
         assert vp.pedidos() == [] and base.mensagens == []
     base.destino = "https://sv.shopee.com.br/share-video/abc"
     assert pedir(link=LINK) == (1, "❌ Falhou: o link é de um vídeo\n")
-    base.destino, base.produto = TENIS["link"], None
+    # O produto das Ofertas Exclusivas e o que mais vendeu saem pelo começo do nome, o que o olhar do Claude mostra.
+    base.destino, links = TENIS["link"], []
+    monkeypatch.setattr(tela.ofertas_exclusivas, "ler", lambda: {"produtos": [{"id": "5", "nome": "Farol  de Bicicleta USB", "link": LINK}]})
+    monkeypatch.setattr(videos_dos_campeoes, "campeoes", lambda: [{"id": "6", "nome": "Chinelo leve"}, {"id": "7", "nome": "Sumido"}])
+
+    async def link_do_item(item):
+        links.append(item)
+        return LINK if item == "6" else None
+    monkeypatch.setattr(tela.api_shopee, "link_do_item", link_do_item)
+    assert pedir(nome="farol de bicicleta")[0] == pedir(nome="Chinelo")[0] == 0 and links == ["6"]
+    assert pedir(nome="Sumido")[0] == 1 and "nenhum produto guardado" in pedir(nome="Outro")[1]
+    vp.tirar(vp.pedidos()[0]["id"])
+    base.produto = None
     assert pedir(link=LINK)[0] == 1 and pedir(porque="x")[0] == 1 and tela.main(["pedir", "abc"]) == 1 and tela.main([]) == 2
     assert vp.pedidos() == []
