@@ -577,10 +577,13 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       passar uma palavra para o bloco do lado, com a última palavra de cada um 0,22 s ou mais na tela;
     - a palavra em que o reconhecimento de voz fica em dúvida está escrita na legenda do próprio criador: conferir nela.
 
-69. **O contorno dourado se desenhava em silêncio (24/12, 23h01).** O Rafael pediu um som baixo que imitasse o risco. A 1ª versão, um
-    chiado de feltro feito do zero, ele gostou, mas preferiu um lápis escrevendo. Um chiado contínuo não soa como lápis: o que faz o
-    lápis são os risquinhos curtos, uns 12 por segundo, cada um nascendo rápido e sumindo antes do seguinte. Com os risquinhos bem
-    colados, virou chiado de novo. **Regras**:
+69. **O contorno dourado se desenhava em silêncio (24/12, 23h01).** O Rafael pediu um som baixo que imitasse o risco, e foram três
+    versões. A 1ª, um chiado de feltro feito do zero: ele gostou, mas queria um lápis. A 2ª, um lápis de verdade escrevendo, em
+    risquinhos curtos: "parece q está escrevendo e não fazendo um traço igual foi no vídeo". A 3ª, o mesmo lápis em dois traços
+    longos, um para cada lado comprido da linha. **Regras**:
+    - antes de escolher o som, dizer o gesto em voz alta: a linha se **traça** (um som contínuo), a palavra se **escreve** (risquinhos,
+      uns 12 por segundo, cada um sumindo antes do seguinte), o carimbo **bate**, a folha **vira**;
+    - o traço longo sai de pedacinhos de 36 ms da gravação, emendados, os agudos quando a linha corre e os surdos nas curvas;
     - o som de uma coisa conhecida sai de uma gravação de verdade, quando há uma livre: os pacotes `@fastmotion/sfx` (320 efeitos,
       CC0) e `game-sound-effects` (909, CC0) do npm têm lápis, giz, papel, caixa, moeda e porta; o feito do zero fica para o resto;
     - o som segue o que se vê: começa com a linha, fica mais forte quando ela corre, anda de um lado ao outro com ela e acaba junto;
