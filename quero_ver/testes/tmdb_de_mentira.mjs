@@ -41,6 +41,9 @@ const SO_NA_BUSCA = [
   [604, "movie", "Matrix Reloaded", "The Matrix Reloaded", "2003-05-15", [28, 878], 138, 7.1, [1899], [2], "14"],
   [605, "movie", "Matrix Revolutions", "The Matrix Revolutions", "2003-11-05", [28, 878], 129, 6.7, [], [2, 3], "14"],
   [624860, "movie", "Matrix Resurrections", "The Matrix Resurrections", "2021-12-16", [28, 878], 148, 5.7, [8], [2], "14"],
+  // Inventados: nunca vão estar entre as páginas que o app sabe de cor.
+  [900001, "movie", "O Farol Achado", "O Farol Achado", "2020-01-10", [18], 100, 7.0, [1899], [], "12"],
+  [900002, "movie", "O Farol Sumido", "O Farol Sumido", "2020-02-10", [18], 100, 7.0, [1899], [], "12"],
 ];
 
 /** As sequências, fora da ordem, como o TMDB às vezes manda, e com uma parte que ainda não estreou. */
@@ -50,6 +53,7 @@ const POR_VIR = { id: 9, title: "Uma parte que ainda não estreou", release_date
 /** O item do Wikidata de cada título é o número do TMDB com um Q na frente. */
 const NO_WIKIDATA = {
   Q27205: { P8298: "movie/11111111-2222-3333-4444-555555555555" },
+  Q900001: { P8298: "movie/99999999-2222-3333-4444-555555555555" },
   Q70523: { P1874: "80100172" },
   Q95396: { P9751: "umc.cmc.mentira0serie0ruptura" },
   Q1396: { P1874: "isto não é um número" },

@@ -5,21 +5,19 @@
  */
 
 import { normalizar } from "./base.js";
+import { procuradorDe } from "./titulo.js";
 
 const PASTA = new URL("../capas/", import.meta.url);
 /** A lista da pessoa não espera mais que isto pelas capas. */
 const ESPERA = 3000;
 
-/** "filme|duna" → as obras com esse nome: {tipo, nomes: [o do Brasil, o original], ano, arquivo}. */
-const obras = new Map();
+/** Quantas obras a pasta tem, e quem procura um título entre elas: cada uma é {tipo, nomes: [o do Brasil, o original], ano, arquivo}. */
+let quantas = 0;
+let acharObra = () => null;
 
-export function conhecerCapas(lista) {
-  obras.clear();
-  for (const obra of lista)
-    for (const nome of new Set(obra.nomes.map(normalizar))) {
-      const chave = `${obra.tipo}|${nome}`;
-      obras.set(chave, [...(obras.get(chave) || []), obra]);
-    }
+export function conhecerCapas(obras) {
+  quantas = obras.length;
+  acharObra = procuradorDe(obras);
 }
 
 export async function lerCapas() {
@@ -31,15 +29,7 @@ export async function lerCapas() {
   }
 }
 
-export const temOriginais = () => obras.size > 0;
-
-function acharObra(t) {
-  for (const nome of [t.titulo, t.original]) {
-    const obra = nome && obras.get(`${t.tipo}|${normalizar(nome)}`)?.find((o) => !t.ano || Math.abs(o.ano - t.ano) <= 1);
-    if (obra) return obra;
-  }
-  return null;
-}
+export const temOriginais = () => quantas > 0;
 
 /** O endereço da capa original deste título, ou null. */
 export function capaOriginal(t) {

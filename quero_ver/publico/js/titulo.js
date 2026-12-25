@@ -90,6 +90,26 @@ export function mesmaObra(a, b) {
 }
 
 /**
+ * Quem procura um título entre obras já conhecidas ({tipo, ano, nomes}): vale a do mesmo tipo, com um dos nomes e o ano,
+ * com um de folga. As refilmagens têm o mesmo nome: sem o ano, só serve quando uma obra só se chama assim.
+ */
+export function procuradorDe(obras) {
+  const porNome = new Map();
+  for (const obra of obras)
+    for (const nome of new Set(obra.nomes.map(normalizar))) {
+      const chave = `${obra.tipo}|${nome}`;
+      porNome.set(chave, [...(porNome.get(chave) || []), obra]);
+    }
+  return (t) => {
+    for (const nome of [t.original, t.titulo].filter(Boolean)) {
+      const servem = (porNome.get(`${t.tipo}|${normalizar(nome)}`) || []).filter((obra) => !t.ano || Math.abs(obra.ano - t.ano) <= 1);
+      if (servem.length === 1) return servem[0];
+    }
+    return null;
+  };
+}
+
+/**
  * Sem repetir a obra, que pode ter vindo com outro nome em outra pesquisa: fica a primeira, que ganha o onde da repetida
  * quando não tem o dela.
  */

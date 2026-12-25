@@ -307,7 +307,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo("Sortear").click();
     await pagina.getByText("Sua lista está vazia").waitFor();
     await elo("Minha lista").click();
-    await porNaLista(c, "Duna", "Dark", "Succession");
+    await porNaLista(c, "A Origem", "Dark", "Succession");
     await elo("Sortear").click();
     await pagina.getByText("3 títulos no sorteio").waitFor();
     await botao("Sortear").click();
@@ -315,7 +315,7 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.ok(await pagina.locator(".comando button").isDisabled());
     await botao("Sortear outro").waitFor();
     const nome = await pagina.locator(".letreiro:visible h1").getAttribute("aria-label");
-    assert.ok(["Duna", "Dark", "Succession"].includes(nome), nome);
+    assert.ok(["A Origem", "Dark", "Succession"].includes(nome), nome);
     assert.equal(await pagina.locator(".escolhido").getAttribute("href"), await elo("Ver a ficha").getAttribute("href"));
     // O escolhido para bem no meio da moldura.
     const [quadro, fita] = await Promise.all([".escolhido", ".fita"].map((s) => pagina.locator(s).boundingBox()));
@@ -337,13 +337,13 @@ describe("no celular", { concurrency: 4 }, () => {
     await pagina.locator("[aria-label=Sorteio]").getByLabel("Tipo").selectOption({ label: "Filmes" });
     await pagina.getByText("1 título no sorteio").waitFor();
     await botao("Sortear").click();
-    await pagina.getByRole("heading", { name: "Duna", exact: true }).waitFor();
+    await pagina.getByRole("heading", { name: "A Origem", exact: true }).waitFor();
 
     await botao("Dos catálogos").click();
     await botao("Sortear").click();
     await elo("Ver a ficha").waitFor();
     const achado = await pagina.locator(".letreiro:visible h1").getAttribute("aria-label");
-    assert.notEqual(achado, "Duna");
+    assert.notEqual(achado, "A Origem", "o que já está na lista não sai dos catálogos");
     assert.match(await c.letreiro(), /Filme · \dh\d\d · (Netflix|HBO Max)$/);
     await c.fechar();
   });
@@ -410,7 +410,7 @@ describe("no celular", { concurrency: 4 }, () => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;
     await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
-    await porNaLista(c, "Duna", "A Origem", "Barbie", "Parasita", "Hereditário");
+    await porNaLista(c, "Duna", "O Farol Achado", "O Farol Sumido", "Parasita", "Hereditário");
     const naFicha = async (nome) => {
       await elo(new RegExp(`^${nome},`), pagina.getByRole("list", { name: "Para ver" })).click();
       await pagina.locator("#ficha").getByRole("heading", { name: nome, exact: true }).waitFor();
@@ -419,13 +419,13 @@ describe("no celular", { concurrency: 4 }, () => {
     await naFicha("Duna");
     assert.equal(await elo("Abrir Duna em HBO Max").getAttribute("href"), "https://play.hbomax.com/movie/e7dc7b3a-a494-4ef1-8107-f4308aa6bbf7", "a conferida");
     await botao("Voltar").click();
-    await naFicha("A Origem");
-    await pagina.locator('.onde a[href="https://play.hbomax.com/movie/11111111-2222-3333-4444-555555555555"]').waitFor();
+    await naFicha("O Farol Achado");
+    await pagina.locator('.onde a[href="https://play.hbomax.com/movie/99999999-2222-3333-4444-555555555555"]').waitFor();
     assert.match(await linha("HBO Max").innerText(), /Você assina\s+Abrir/, "com a página certa, não há o que explicar");
     await botao("Voltar").click();
-    await naFicha("Barbie");
+    await naFicha("O Farol Sumido");
     await linha("HBO Max").getByText("Você assina · abre na tela inicial").waitFor();
-    assert.equal(await elo("Abrir Barbie em HBO Max").getAttribute("href"), "https://play.hbomax.com/");
+    assert.equal(await elo("Abrir O Farol Sumido em HBO Max").getAttribute("href"), "https://play.hbomax.com/");
     await c.fiscalizar("ficha sem a página do título");
     await botao("Voltar").click();
     await naFicha("Parasita");

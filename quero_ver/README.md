@@ -80,6 +80,12 @@ A pasta `capas/` fica só no artifact, porque o repositório é público e os ca
 {"tipo": "filme", "nomes": ["Duna", "Dune"], "ano": 2021, "arquivo": "filme-dune-2021.jpg"}
 ```
 
+## De onde tirar dado novo
+
+O site do TMDB (`www.themoviedb.org`) fecha as páginas dele aos robôs de IA, e o da HBO Max recusa a leitura automática
+(vistos em 25/12/2026). Então capa, nome e ano novos saem da API oficial do TMDB, com a chave do Rafael, e nunca das páginas
+do site; e o fim do endereço de um título, no `paginas.js`, da pesquisa na web ou do próprio endereço, copiado por alguém.
+
 ## Publicar na Cloudflare
 
 `npm run publicar`, ou ligar o repositório em Workers & Pages e deixar a Cloudflare publicar a cada mudança. O banco D1 é

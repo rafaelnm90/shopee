@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { ErroDaFonte } from "../publico/js/base.js";
 import { fichasProntas, fonteClaude, juntarOnde, tituloDoClaude } from "../publico/js/claude.js";
 import { GENEROS, nomesDosGeneros, numerosDoGenero } from "../publico/js/generos.js";
-import { paginaConferida } from "../publico/js/paginas.js";
+import { conferidas, paginaConferida } from "../publico/js/paginas.js";
 import { SERVICOS, caminhoNoServico, dadosDoServico, doServico, exemploDaPagina, noServico, paginaNoServico, semRepetir, servicoPeloNome } from "../publico/js/servicos.js";
 import { fonteTmdb, ondeNoBrasil } from "../publico/js/tmdb.js";
 import { responderTmdb, responderWikidata } from "./tmdb_de_mentira.mjs";
@@ -96,6 +96,29 @@ test("as páginas conferidas valem para o nome em português e para o original, 
   assert.equal(paginaConferida(hbo, { tipo: "serie", titulo: "Duna" }), null);
   assert.equal(paginaConferida(servicoPeloNome("Globoplay"), { tipo: "filme", titulo: "Duna" }), null);
   assert.equal(paginaConferida(servicoPeloNome("HBO Max Amazon Channel"), { tipo: "filme", titulo: "Conclave" }), null, "o canal do Prime Video não abre na HBO Max");
+});
+
+test("o ano separa a refilmagem da obra com o mesmo nome", () => {
+  const hbo = servicoPeloNome("HBO Max");
+  const pagina = (titulo, ano, tipo = "filme") => paginaConferida(hbo, { tipo, titulo, ano });
+  assert.equal(pagina("Duna", 1984), null, "a Duna de 1984 não abre na de 2021");
+  assert.ok(pagina("Duna", 2021));
+  assert.equal(pagina("Superman", 1978), null);
+  assert.equal(paginaConferida(hbo, { tipo: "serie", titulo: "The Office", ano: 2001 }), null, "a série inglesa não é a americana");
+  assert.notEqual(pagina("Batman", 1989), pagina("Batman", 2022));
+  assert.ok(pagina("Batman", 1989) && pagina("Batman", 2022));
+  assert.equal(pagina("Batman"), null, "sem o ano, não dá para saber qual dos dois é");
+  assert.ok(pagina("Coringa"), "sem o ano, serve quando uma obra só tem o nome");
+  assert.equal(pagina("Coringa", 2020), pagina("Coringa", 2019), "o ano pode vir com um de diferença");
+});
+
+test("toda página conferida é do streaming dela e abre pelo ano com qualquer um dos nomes", () => {
+  assert.ok(conferidas.length > 200);
+  assert.equal(new Set(conferidas.map((o) => o.endereco)).size, conferidas.length, "nenhuma página é de duas obras");
+  for (const { s, tipo, ano, nomes, endereco } of conferidas) {
+    assert.ok(ano >= 1900 && ano <= 2100 && nomes.length, endereco);
+    for (const titulo of nomes) assert.equal(paginaConferida({ s }, { tipo, titulo, ano }), endereco, `${titulo} (${ano})`);
+  }
 });
 
 test("cada gênero do app tem número no TMDB, e cada número volta com o nome dele", () => {
