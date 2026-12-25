@@ -28,6 +28,7 @@ import hashlib
 import db
 import json
 import links_shopee
+import envios_em_curso
 import registro_processos
 import servico_apify
 import videos
@@ -54,6 +55,9 @@ TOKEN = os.getenv("TELEGRAM_TOKEN_DOWNLOADER")
 bot = Bot(token=TOKEN)
 dp = Dispatcher(storage=MemoryStorage())
 router = Router()
+# Na parada do robô, o vídeo que está subindo para o membro termina de ir (esperar_os_envios_em_curso).
+envios_a_caminho = envios_em_curso.EnviosEmCurso()
+bot.session.middleware(envios_a_caminho)
 
 # Grupo Público para Afiliados, tópico "Downloader Videos": definidos junto da
 # faxina do tópico, que roda no divulgacao_canal.
@@ -1704,6 +1708,19 @@ async def comando_painel_downloader(message: types.Message):
     await reenviar_painel_downloader()
     try: await message.delete()
     except Exception: pass
+
+PROCESSO_DA_PARADA = "parada do robô"
+
+
+@dp.shutdown()
+async def esperar_os_envios_em_curso():
+    """O systemd parou o robô: o vídeo que está subindo termina de ir antes de a conexão fechar (envios_em_curso)."""
+    havia, segundos, ficaram = await envios_a_caminho.esperar()
+    if havia:
+        resultado, detalhe = envios_em_curso.em_palavras(havia, segundos, ficaram)
+        logger.info(f"🛬 Parada do Baixador: {resultado} ({detalhe}).")
+        registro_processos.registrar("baixador", PROCESSO_DA_PARADA, resultado, detalhe, ok=not ficaram)
+
 
 async def main():
     """Sobe o bot e as rotinas de fundo (atualização do yt-dlp, faxina do tópico, conferência da Shopee Vídeo, painel)."""

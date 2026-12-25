@@ -103,6 +103,7 @@ import apresentacao_canais  # a descrição dos canais: o que a pessoa ganha, an
 import canais_abertos  # os canais abertos que completam o dia fraco do Viral
 import pack_de_videos  # os vídeos do pack que o Rafael comprou (P458 2)
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
+import envios_em_curso  # na parada do bot, o vídeo que está subindo termina de ir
 import epocas  # as datas do comércio: a festa do Bom Dia e o achadinho da época
 import ofertas_exclusivas  # as lojas que pagam mais à conta dele: o achadinho do dia
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
@@ -4286,6 +4287,9 @@ class TruncarMensagemLongaMiddleware:
 
 
 bot.session.middleware(TruncarMensagemLongaMiddleware())
+# Por último: conta o pedido já como ele vai, para a parada do bot esperar por ele (esperar_os_envios_em_curso).
+envios_a_caminho = envios_em_curso.EnviosEmCurso()
+bot.session.middleware(envios_a_caminho)
 
 # Ordem: o bloqueio de quem não é admin roda antes do cronômetro de inatividade.
 dp.message.middleware(BloqueioAdminMiddleware())
@@ -19539,6 +19543,24 @@ async def comando_status(message: types.Message, state: FSMContext):
 
 
 # --- main(): agenda os jobs e sobe o bot (fica no fim do arquivo) ---
+PROCESSO_DA_PARADA = "parada do robô"
+
+
+@dp.shutdown()
+async def esperar_os_envios_em_curso():
+    """
+    O systemd parou o bot (deploy ou reinício): nenhum job novo começa, e o vídeo que está subindo termina de ir antes de o aiogram
+    fechar a conexão (envios_em_curso). Cortado no meio, ele já podia estar no canal, e a fila o mandava de novo.
+    """
+    if scheduler.running:
+        scheduler.pause()
+    havia, segundos, ficaram = await envios_a_caminho.esperar()
+    if havia:
+        resultado, detalhe = envios_em_curso.em_palavras(havia, segundos, ficaram)
+        logger.info(f"🛬 Parada do bot: {resultado} ({detalhe}).")
+        registro_processos.registrar("bot_mestre", PROCESSO_DA_PARADA, resultado, detalhe, ok=not ficaram)
+
+
 def sair_sem_esperar_as_threads():
     """
     O fim do bot depois que o systemd o para (deploy ou reinício): sai na hora, sem esperar as threads que ainda
