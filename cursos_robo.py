@@ -1054,12 +1054,12 @@ def campo_do_codigo(xml):
     return (campo, botao) if campo else None
 
 
-def _com_o_codigo_do_email(d, escrever, pausa, desde):
+def _com_o_codigo_do_email(d, escrever, pausa, desde, login):
     """
     A tela do código, com o que o site mandou por e-mail depois de desde (a hora do login), lido no Gmail do celular
     (codigo_do_email). Escrito só com o cursor no campo dele, e nunca no log nem no banco. (ok, o que dizer no log).
     """
-    codigo, onde = codigo_do_email.ler(d, desde, pausa)
+    codigo, onde = codigo_do_email.ler(d, desde, pausa, login=login)
     trazer_o_chrome(d, pausa)
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "código do e-mail" if codigo else "sem o código do e-mail",
                                  onde, ok=None)
@@ -1105,7 +1105,7 @@ def _pediu_o_codigo_depois(d, pausa):
     return False
 
 
-def _entrou(d, escrever, pausa, botao, desde):
+def _entrou(d, escrever, pausa, botao, desde, login):
     """
     Depois da senha: o Enter e, se a página continuar no login, o botão da etapa; e o código que o site pede depois da
     senha, pelo e-mail (_com_o_codigo_do_email). (ok, o que dizer no log).
@@ -1116,7 +1116,7 @@ def _entrou(d, escrever, pausa, botao, desde):
         d.click(*botao)
         saiu, tela = _saiu_do_login(d, pausa, em_etapas=True)
     if not saiu and _pede_o_codigo(tela):
-        return _com_o_codigo_do_email(d, escrever, pausa, desde)
+        return _com_o_codigo_do_email(d, escrever, pausa, desde, login)
     if not saiu:
         return False, "o login não passou (a página de login continua)"
     # A janela de salvar a senha, que o Chrome abre depois do login, sai sem escolher nada.
@@ -1146,18 +1146,18 @@ def _as_etapas_do_login(d, escrever, achar, pausa, acesso, tela):
             # O e-mail ficou na tela, com a senha embaixo: só a senha.
             ok, porque = _escrever_no_campo(d, escrever, pausa, lambda t: (campos_do_login(t) or (None, None))[1],
                                             True, acesso["senha"])
-            return _entrou(d, escrever, pausa, None, desde) if ok else (False, porque)
+            return _entrou(d, escrever, pausa, None, desde, acesso["email"]) if ok else (False, porque)
         etapa = etapa_do_login(tela)
         if not etapa:
             return False, "o login em etapas parou numa tela que não é de login"
         if etapa[0] == "codigo":
             if not _da_senha_no_lugar_do_codigo(d, pausa, tela):
-                return _com_o_codigo_do_email(d, escrever, pausa, desde)
+                return _com_o_codigo_do_email(d, escrever, pausa, desde, acesso["email"])
             # A página da senha pede os dois campos de novo, com o do e-mail vazio.
             return _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso)
         if etapa[0] == "senha":
             ok, porque = _escrever_no_campo(d, escrever, pausa, _campo_da_etapa("senha"), True, acesso["senha"])
-            return _entrou(d, escrever, pausa, etapa[2], desde) if ok else (False, porque)
+            return _entrou(d, escrever, pausa, etapa[2], desde, acesso["email"]) if ok else (False, porque)
         if etapa[0] == "escolha":
             d.click(*etapa[1])
         else:
@@ -1252,7 +1252,7 @@ def _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso):
     # A janela de salvar a senha, que o Chrome abre depois do login, sai sem escolher nada.
     _fechar_a_folha_do_chrome(d, pausa)
     if _pediu_o_codigo_depois(d, pausa):
-        return _com_o_codigo_do_email(d, escrever, pausa, desde)
+        return _com_o_codigo_do_email(d, escrever, pausa, desde, acesso["email"])
     return True, "login feito"
 
 

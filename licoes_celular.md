@@ -332,6 +332,17 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    de uns 5 min. **Regra:** antes de um caminho longo, ver o print da tela de onde ele sai; o que é desenho, sem texto, só aparece na
    árvore crua (`ET.fromstring`), porque `elementos` deixa de fora o que não tem texto, descrição, id nem toque.
 
+52. **O e-mail que chegou e não estava na caixa de entrada (25/12).** Às 16h33 e às 17h15, o robô esperou 2 min pelo código de um site no
+   Gmail e disse só "o e-mail do código não chegou". O Gmail abre na aba Principal, e o e-mail pode ter ido para outra aba ou para o spam;
+   ou a conta do Gmail pode ser outra. Agora, depois de 30 s, ele procura pela busca do próprio Gmail, em todas as abas, e, sem achar, diz
+   quantas linhas leu, quantas são de depois do login, quantas falam de um código e se a conta é a do login, tudo em números. **Regra:**
+   "não achei" sem dizer onde se procurou e o que havia lá não ensina nada; e a caixa de entrada não é a conta inteira.
+
+53. **O meio do botão que estava embaixo de outra coisa (25/12).** Às 18h46, para fechar o menu de um site, o passo tocou no meio do
+   "Close menu", que ocupa a tela inteira por trás dele. O meio caía em cima de um item do menu, e o site abriu a comunidade dos alunos.
+   Os toques seguintes, pelo lugar, foram parar nela, e a volta inteira se perdeu. **Regra:** nó que cobre a tela toda não se toca no
+   meio: toca-se na parte dele que ninguém cobre; e, melhor que fechar o menu, é não o abrir quando a página de trás já é a certa.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

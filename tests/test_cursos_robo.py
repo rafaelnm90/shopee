@@ -702,7 +702,7 @@ def test_o_site_que_pede_o_codigo_deixa_entrar_com_a_senha(bm, monkeypatch):
     assert celular.teclas == ["enter", "back", cursos_robo.TECLA_TAB, "enter"] and casos == []
     assert (539, 2308) in celular.toques and (540, 1798) in celular.toques
     # No site sem o botão da senha, vai o código do e-mail; sem ele, nada é escrito nos quadradinhos, e a tela fica nos casos.
-    monkeypatch.setattr(cursos_robo.codigo_do_email, "ler", lambda *_a: ("", "sem o e-mail"))
+    monkeypatch.setattr(cursos_robo.codigo_do_email, "ler", lambda *_a, **_k: ("", "sem o e-mail"))
     monkeypatch.setattr(cursos_robo, "trazer_o_chrome", lambda *_a: "")
     celular = LoginComCodigoOuSenha(com_a_senha=False)
     assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
@@ -717,7 +717,7 @@ def test_entrar_no_curso_em_etapas_para_no_codigo_sem_escrever_a_senha(bm, monke
     casos, sem_o_email = [], f"{cursos_robo.PEDIU_O_CODIGO}, e sem o e-mail"
     monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, motivo, resultado, passo: casos.append(
         (motivo, resultado, passo)))
-    monkeypatch.setattr(cursos_robo.codigo_do_email, "ler", lambda *_a: ("", "sem o e-mail"))
+    monkeypatch.setattr(cursos_robo.codigo_do_email, "ler", lambda *_a, **_k: ("", "sem o e-mail"))
     monkeypatch.setattr(cursos_robo, "trazer_o_chrome", lambda *_a: "")
     escrever = lambda d, texto: d.escrever(texto)
     nada = lambda tela, alvo: None
