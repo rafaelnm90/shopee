@@ -1015,6 +1015,9 @@ describe("no celular", { concurrency: 4 }, () => {
     }, UM_DIA);
     await pagina.reload();
     await pagina.getByText("Chegou no que você assina: Estreia do Mês que Vem (HBO Max)").waitFor();
+    await elo(/^Estreia do Mês que Vem,/).click();
+    await ficha.getByText(/^Chegou na HBO Max em \d\d\/\d\d\.$/).waitFor();
+    await botao("Voltar").click();
     await elo(/^Estreia da Semana,/).click();
     await doJustWatch.waitFor();
     assert.equal(await ficha.getByText("Acabou de estrear").count(), 0);
