@@ -159,6 +159,7 @@ TAMANHO_DA_SETA = (202, 160)        # o arquivo da seta, com a margem (o tests/t
 PE_DA_LEGENDA = 866
 ESQUERDA_DA_LEGENDA = CAIXA_DAS_SETINHAS[2] + 11   # à direita da seta, onde sempre esteve
 COLUNA_DOS_ICONES = 586
+ALTO_DOS_ICONES = 705               # a foto do perfil, no vídeo com o Rótulo de IA (print do Rafael, 25/12/2026)
 DIREITA_DA_LEGENDA = COLUNA_DOS_ICONES - 12
 LETRA_DA_LEGENDA = (34, 28)         # a maior e a menor
 LINHAS_DA_LEGENDA = 2
