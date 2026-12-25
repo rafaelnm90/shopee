@@ -415,6 +415,11 @@ def test_a_amostra_vai_so_aos_casos_e_o_log_diz_so_os_numeros(base, capsys):
     assert comercial.main([]) == 2
 
 
+def test_cada_amostra_e_de_um_produto(base, capsys):
+    assert comercial.main(["amostra", "2"]) == 0 and "Comerciais: 2 nos casos" in capsys.readouterr().out
+    assert [item for tipo, item in base["pedidos"] if tipo == "foto"] == ["20", "30"]
+
+
 def test_o_robo_segue_o_programa_que_nao_termina(monkeypatch):
     def trava(*_a, **_k):
         raise comercial.subprocess.TimeoutExpired("x", 1)

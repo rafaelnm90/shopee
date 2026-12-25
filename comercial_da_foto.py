@@ -535,13 +535,15 @@ async def fazer(produto, destino, ultimos=(), foto_dele="", insistir=False):
     return FEITO, list(dict.fromkeys(tomada["cenario"] for tomada in plano["tomadas"]))
 
 
-async def fazer_um(destino, agora=None, ultimos=(), so_campeoes=False):
+async def fazer_um(destino, agora=None, ultimos=(), so_campeoes=False, menos=()):
     """
-    O comercial do primeiro candidato que serve: (o produto ou None, os cenários, [(produto, resultado) de cada foto olhada]). Para
-    com FOTOS_POR_DIA fotos, com PELA_IA vistas por ela ou, no meio, sem a resposta dela ou sem o desenho.
+    O comercial do primeiro candidato que serve, sem os itens de menos: (o produto ou None, os cenários, [(produto, resultado) de cada
+    foto olhada]). Para com FOTOS_POR_DIA fotos, com PELA_IA vistas por ela ou, no meio, sem a resposta dela ou sem o desenho.
     """
     olhados, pela_ia = [], 0
     async for produto in candidatos(agora, so_campeoes):
+        if produto["item"] in menos:
+            continue
         resultado, cenarios = await fazer(produto, destino, ultimos)
         olhados.append((produto, resultado))
         if resultado == FEITO:
@@ -687,12 +689,13 @@ def fotos_para_o_claude():
 
 
 async def _fazer_as_amostras(quantas):
-    """Até quantas comerciais dos primeiros candidatos que servem, nos casos, sem entrar na fila. Diz só os números de cada uma."""
+    """Até quantas comerciais dos primeiros candidatos que servem, um de cada, nos casos, sem entrar na fila. Diz só os números."""
     pasta = casos_robo.guardar(None, "comerciais", "amostra", "comerciais feitos com a foto do anúncio, para o Claude")
     feitos, todos, ultimos = 0, [], ()
     for numero in range(1, quantas + 1):
         comeco = time.monotonic()
-        produto, ultimos, olhados = await fazer_um(os.path.join(pasta, f"comercial_{numero:02d}.mp4"), None, ultimos)
+        vistos = {olhado["item"] for olhado in todos}
+        produto, ultimos, olhados = await fazer_um(os.path.join(pasta, f"comercial_{numero:02d}.mp4"), None, ultimos, menos=vistos)
         print(f"Comercial {numero}: {contas_dos_olhados(olhados)}; em {time.monotonic() - comeco:.0f} s", flush=True)
         todos += [dict(olhado, resultado=resultado) for olhado, resultado in olhados]
         feitos += produto is not None
