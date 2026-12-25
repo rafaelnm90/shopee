@@ -4,3 +4,4 @@
 !*.png
 node_modules/
 .wrangler/
+.publicar/

@@ -40,6 +40,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
 ## Onde fica cada coisa
 
 - `servidor/index.js`: o Worker. Guarda a lista, confere a senha e pergunta ao TMDB com a chave, que nunca vai ao celular.
+- `servidor/arquivos.js`: entrega os arquivos de `publico/`, que vão dentro do Worker, e diz de que sites a página pode puxar algo.
 - `publico/app.js`: o arranque, a escolha entre os dois jeitos de abrir e as rotas.
 - `publico/js/`:
   - `nucleo.js`: a lista na memória e o que acontece quando se mexe nela. As telas só falam com ele.
@@ -55,7 +56,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `pecas.js`, `capa.js` e `streamings.js`: o que as telas dividem, como o letreiro, a prateleira e a caixinha.
   - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
 - `publico/sw.js`: o funcionamento sem internet.
-- `ferramentas/`: o carimbo da versão, a pasta da versão do Claude e os ícones.
+- `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a pasta da versão do Claude e os ícones.
 
 ## Mexer e conferir
 
@@ -94,8 +95,8 @@ Nesse dia, o `paginas.js` tinha 221 páginas, 208 delas da HBO Max.
 Fica numa conta grátis só dele. O Claude publica pelo ambiente "Quero Ver (app de filmes)": é nele que estão a chave da
 conta, que o proxy põe nos pedidos sem ninguém ver, e o endereço do app, na lista dos sites liberados.
 
-- `npm run publicar` manda os arquivos e o servidor. O banco D1 é criado sozinho na primeira vez, e o número dele, que o
-  wrangler escreve no `wrangler.jsonc`, não precisa ir para o repositório.
+- `npm run publicar` manda o servidor com os arquivos dentro. O banco D1 é criado sozinho na primeira vez, e o número dele,
+  que o wrangler escreve no `wrangler.jsonc`, não precisa ir para o repositório.
 - O convite: antes de alguém criar a senha, o app não tem dono. Por isso o Worker tem o segredo `CONVITE` (32 letras e
   números, de 0 a 9 e de a a f, por `wrangler deploy --secrets-file`), e a senha só nasce pelo link `/#convite-<segredo>`.
   Depois dela, o convite não abre mais nada, e o celular novo entra só com a senha.

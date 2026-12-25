@@ -1,6 +1,6 @@
 /**
- * O servidor do Quero Ver, um Worker da Cloudflare. Faz três coisas, todas em /api (o resto são os arquivos do app, da
- * pasta publico/):
+ * O servidor do Quero Ver, um Worker da Cloudflare. Faz três coisas, todas em /api (o resto do endereço são os arquivos do
+ * app, que o arquivos.js entrega):
  *
  * - guarda a lista na internet, para ela voltar inteira num celular novo ou resetado (POST /api/trocar);
  * - confere quem entra: o app tem um dono só, que cria a senha na primeira vez (/api/comecar, /api/entrar, /api/senha), e,
@@ -9,6 +9,8 @@
  *
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
  */
+
+import { entregar } from "./arquivos.js";
 
 const TMDB = "https://api.themoviedb.org/3";
 
@@ -240,10 +242,10 @@ async function atender(pedido, ambiente) {
   throw new Recusa(404, "sumiu");
 }
 
-export default {
+/** O Worker inteiro, com os arquivos do app; quem os põe é o ferramentas/empacotar.mjs. */
+export const montar = (arquivos) => ({
   async fetch(pedido, ambiente) {
-    const { pathname } = new URL(pedido.url);
-    if (!pathname.startsWith("/api/")) return ambiente.ARQUIVOS.fetch(pedido);
+    if (!new URL(pedido.url).pathname.startsWith("/api/")) return entregar(arquivos, pedido);
     try {
       return await atender(pedido, ambiente);
     } catch (erro) {
@@ -252,4 +254,4 @@ export default {
       return responder({ erro: "fora" }, 500);
     }
   },
-};
+});

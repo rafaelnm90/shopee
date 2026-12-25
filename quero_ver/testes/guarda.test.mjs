@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { guardaDaNuvem, guardaDoClaude } from "../publico/js/guarda.js";
-import servidor from "../servidor/index.js";
+import { montar } from "../servidor/index.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 
 globalThis.window ??= { addEventListener() {} };
@@ -17,6 +17,7 @@ const loja = () => {
 /** O servidor de verdade com um banco de mentira, já com a senha criada; cada celular entra com o próprio passe. */
 async function nuvem() {
   const ambiente = { BANCO: bancoDeMentira() };
+  const servidor = montar({});
   const pedir = (caminho, corpo, cookie = "") => servidor.fetch(new Request(`https://app.exemplo/api/${caminho}`, { method: "POST", headers: { cookie }, body: JSON.stringify(corpo) }), ambiente);
   await pedir("comecar", { senha: "pipoca doce" });
   const rede = { fora: false };

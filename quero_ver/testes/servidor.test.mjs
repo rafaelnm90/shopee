@@ -1,18 +1,21 @@
 /** O servidor: quem entra, a lista que volta inteira num celular novo e as perguntas ao TMDB. */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
-import servidor from "../servidor/index.js";
+import { arquivosDoApp } from "../ferramentas/empacotar.mjs";
+import { montar } from "../servidor/index.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 
 const CASA = "https://app.exemplo";
 const CHAVE = "chave-de-mentira-para-o-teste";
+const servidor = montar(arquivosDoApp());
 let ambiente;
 let perguntas;
 const fetchDeVerdade = globalThis.fetch;
 
 beforeEach(() => {
-  ambiente = { BANCO: bancoDeMentira(), ARQUIVOS: { fetch: async () => new Response("arquivo do app") } };
+  ambiente = { BANCO: bancoDeMentira() };
   perguntas = [];
   globalThis.fetch = async (endereco, opcoes) => {
     const url = new URL(endereco);
@@ -185,10 +188,34 @@ test("o servidor não vira ponte para outros caminhos do TMDB", async () => {
   assert.equal(perguntas.length, antes);
 });
 
-test("pedido torto é recusado, e o resto do endereço são os arquivos do app", async () => {
+test("pedido torto é recusado", async () => {
   const dono = aparelho();
   await dono("POST", "/api/comecar", { senha: "pipoca doce" });
   for (const mudancas of [[{ id: "outra/coisa", dados: {}, mudou: 1 }], [{ id: "titulos/a b", dados: {}, mudou: 1 }], [{ id: "titulos/a", dados: [], mudou: 1 }], [{ id: "titulos/a", dados: {}, mudou: "1" }], "nada"])
     assert.equal((await dono("POST", "/api/trocar", { desde: 0, mudancas })).status, 400);
-  assert.equal((await dono("GET", "/index.html")).dados, "arquivo do app");
+});
+
+test("os arquivos do app saem daqui mesmo, cada um com o seu tipo e só com o que a página pode abrir", async () => {
+  const pedir = (caminho, opcoes) => servidor.fetch(new Request(CASA + caminho, opcoes), ambiente);
+  for (const [caminho, tipo] of [["/", "text/html"], ["/app.js", "text/javascript"], ["/estilo.css", "text/css"], ["/fontes/neon.woff2", "font/woff2"], ["/icones/icone-192.png", "image/png"], ["/manifest.webmanifest", "application/manifest+json"]]) {
+    const resposta = await pedir(caminho);
+    assert.equal(resposta.status, 200, caminho);
+    assert.ok(resposta.headers.get("content-type").startsWith(tipo), caminho);
+    assert.match(resposta.headers.get("content-security-policy"), /default-src 'none'; script-src 'self'/);
+    assert.equal(resposta.headers.get("x-content-type-options"), "nosniff");
+    assert.deepEqual(Buffer.from(await resposta.arrayBuffer()), readFileSync(new URL(`../publico${caminho === "/" ? "/index.html" : caminho}`, import.meta.url)), caminho);
+  }
+  const marca = (await pedir("/app.js")).headers.get("etag");
+  const denovo = await pedir("/app.js", { headers: { "if-none-match": `W/${marca}` } });
+  assert.deepEqual([denovo.status, await denovo.text()], [304, ""]);
+  assert.equal((await pedir("/app.js", { headers: { "if-none-match": '"outra"' } })).status, 200);
+  for (const nada of ["/servidor/index.js", "/wrangler.jsonc", "/__proto__", "/constructor", "/js/", "/api"]) assert.equal((await pedir(nada)).status, 404, nada);
+  assert.equal((await pedir("/", { method: "POST" })).status, 405);
+});
+
+test("tudo o que o celular guarda para abrir sem internet existe no pacote", () => {
+  const lista = readFileSync(new URL("../publico/sw.js", import.meta.url), "utf8").match(/^const ARQUIVOS = (\[[\s\S]*?\]);$/m)[1];
+  const guardados = JSON.parse(lista.replace(/,\s*\]$/, "]"));
+  assert.ok(guardados.length > 20);
+  assert.deepEqual(guardados.filter((g) => !Object.hasOwn(arquivosDoApp(), g)), []);
 });

@@ -3,32 +3,18 @@
  * de mentira e o TMDB de mentira. Para abrir à mão no navegador: node testes/casa.mjs
  */
 
-import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import servidor from "../servidor/index.js";
+import { arquivosDoApp } from "../ferramentas/empacotar.mjs";
+import { montar } from "../servidor/index.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 import { responderTmdb } from "./tmdb_de_mentira.mjs";
-
-const PUBLICO = fileURLToPath(new URL("../publico/", import.meta.url));
-const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
-
-async function arquivo(pedido) {
-  const { pathname } = new URL(pedido.url);
-  const caminho = normalize(join(PUBLICO, pathname === "/" ? "index.html" : pathname));
-  if (!caminho.startsWith(PUBLICO)) return new Response("", { status: 404 });
-  try {
-    return new Response(await readFile(caminho), { headers: { "content-type": TIPOS[extname(caminho)] || "application/octet-stream" } });
-  } catch {
-    return new Response("", { status: 404 });
-  }
-}
 
 /** Sobe a casa. `mundo.mudar` troca um título do TMDB no meio do teste; `mundo.fora` tira a internet do celular. */
 export async function abrirCasa({ porta = 0, convite } = {}) {
   const mundo = { mudar: {}, fora: false, pedidos: [] };
-  const ambiente = { BANCO: bancoDeMentira(), ARQUIVOS: { fetch: arquivo }, CONVITE: convite };
+  const ambiente = { BANCO: bancoDeMentira(), CONVITE: convite };
+  const servidor = montar(arquivosDoApp());
   const http = createServer(async (req, res) => {
     const url = new URL(req.url, `http://localhost:${http.address().port}`);
     mundo.pedidos.push(`${req.method} ${url.pathname}${url.search}`);
