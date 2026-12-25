@@ -16,6 +16,9 @@ const { _android } = createRequire(import.meta.url)("playwright");
 const [, , CELULAR, TV, APK] = process.argv;
 const PORTA = 8787;
 const AJUDANTE = "quero.ver.ajudante";
+/** A parte da tela do Chrome em que um toque cai na página, sem a barra do endereço em cima nem as abas do app embaixo. */
+const ALTO = 330;
+const BAIXO = 1980;
 const comecou = Date.now();
 const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
 const dizer = (...o) => console.log(`[${Math.round((Date.now() - comecou) / 1000)}s]`, ...o);
@@ -50,12 +53,24 @@ function aparelho(nome) {
   }
   const tocarEm = async ({ x, y }) => (shell(`input tap ${x} ${y}`), esperar(1500));
   const tocar = async (oQue, segundos) => tocarEm(await achar(oQue, segundos));
+  /** Rola a página do Chrome até `oQue` ficar livre, e devolve o lugar. */
+  async function rolarAte(oQue, segundos = 90) {
+    for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(1200)) {
+      const nos = tela();
+      const no = nos.find(serve(oQue));
+      if (no && no.y > ALTO && no.y < BAIXO) return no;
+      // O Chrome leva um tempo para contar o que há dentro da página, e até lá só a barra dele aparece.
+      if (nos.some((n) => n.texto === "Minha lista")) shell(no && no.y <= ALTO ? "input swipe 540 900 540 1500 500" : "input swipe 540 1500 540 900 500");
+    }
+    throw new Error(`${nome}: a página não tem ${oQue}`);
+  }
+  const tocarNaPagina = async (oQue, segundos) => tocarEm(await rolarAte(oQue, segundos));
   /** A tela vai pequena para o registro, que é o único lugar de onde se pode vê-la depois. */
   function foto(titulo) {
     const pequena = execFileSync("convert", ["png:-", "-resize", "360x", "-quality", "45", "jpg:-"], { input: adb("exec-out", "screencap", "-p"), maxBuffer: 64e6 });
     console.log(`FOTO ${titulo.replace(/[^\p{L}\d]+/gu, "_")} ${pequena.toString("base64")}`);
   }
-  return { nome, adb, shell, tela, escrito, achar, tocar, tocarEm, foto };
+  return { nome, adb, shell, tela, escrito, achar, tocar, tocarEm, rolarAte, tocarNaPagina, foto };
 }
 
 const celular = aparelho(CELULAR);
@@ -147,21 +162,14 @@ try {
   dizer("Chrome", celular.shell("dumpsys package com.android.chrome | grep -m1 versionName"), "|", celular.shell("ip -4 addr show wlan0 | grep inet || true"));
   tv.adb("install", "-r", "tocador.apk");
 
-  /* O Quero Ver no Chrome do celular. */
-  const ligado = (await _android.devices()).find((d) => d.serial() === CELULAR);
-  let contexto, pagina;
-  async function abrirOQueroVer(tela = "") {
-    contexto = await ligado.launchBrowser();
-    pagina = contexto.pages()[0] || (await contexto.newPage());
-    pagina.setDefaultTimeout(30_000);
-    await pagina.goto(casa.endereco + tela);
-  }
+  /* O Quero Ver no Chrome do celular. O Playwright só o deixa pronto: com ele, a página se acha sempre à vista, e não perceberia a volta de outro aplicativo. */
+  await estrearOChrome();
+  const contexto = await (await _android.devices()).find((d) => d.serial() === CELULAR).launchBrowser();
+  const pagina = contexto.pages()[0] || (await contexto.newPage());
+  pagina.setDefaultTimeout(30_000);
+  await pagina.goto(casa.endereco);
   const botao = (nome) => pagina.getByRole("button", { name: nome, exact: typeof nome === "string" });
   const elo = (nome) => pagina.getByRole("link", { name: nome, exact: typeof nome === "string" });
-  /** O toque que chama o ajudante: a página não muda, e não há o que esperar dela. */
-  const chamar = (nome) => botao(nome).click({ noWaitAfter: true });
-  await estrearOChrome();
-  await abrirOQueroVer();
   await primeiraVez({ pagina, botao });
   await pagina.getByRole("searchbox").fill("Duna");
   await botao("Pôr Duna na lista").click();
@@ -178,12 +186,15 @@ try {
     conferir("instalou pelo Chrome", false, celular.shell("ls -la /sdcard/Download"));
     celular.adb("install", "-r", APK);
   }
+  await contexto.close().catch(() => {});
+  await celular.achar(/^App instalado/, 20).catch(() => {});
   dizer("instalado:", celular.escrito());
   celular.foto("instalado");
+  await celular.tocar(/^Concluído$/, 5).catch(() => {});
 
-  /* Ligar: o convite, a TV, o código e as permissões. O Chrome, que o Android fechou, abre de novo com a mesma lista. */
-  await abrirOQueroVer("/#ajustes");
-  await chamar("Ligar o ajudante");
+  /* Ligar: o convite, a TV, o código e as permissões. O Chrome, que o Android fechou, abre de novo na mesma página. */
+  await chromeNaFrente();
+  await celular.tocarNaPagina(/^Ligar o ajudante$/);
   await celular.achar("Eu marco sozinho o que você vê na TV");
   celular.foto("ligar");
   await celular.tocar(/^Ligar$/);
@@ -218,19 +229,24 @@ try {
   dizer("no servidor:", JSON.stringify(await ajudante()));
 
   /* O Vou ver na TV. */
-  await chromeNaFrente();
-  await pagina.getByText("(este celular)").waitFor();
+  await celular.tocar(/^Voltar ao Quero Ver$/);
+  await esperar(3000);
+  await celular.rolarAte("(este celular)");
   celular.foto("ajustes ligado");
-  await botao("Voltar").click();
-  await elo(/^Duna,/).click();
-  await chamar("Vou ver na TV");
-  await esperar(1500);
+  await celular.tocar(/^Minha lista$/);
+  await celular.tocarNaPagina(/^Duna,/);
+  await celular.tocarNaPagina(/^Vou ver na TV$/);
+  await esperar(2500);
   conferir("o Chrome segue na frente", /chrome/.test(celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity")), celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity"));
   await ate("o ajudante começou", temAviso(/^Duna na TV: Esperando a TV entrar/), 40);
   tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Duna --ei posicao 0 --ei duracao 360");
   await ate("contando", temAviso(/^Duna na TV: .*Marco sozinho daqui a/), 90);
-  await pagina.locator("#ficha .contando").getByText("Marco sozinho daqui a").waitFor({ timeout: 45_000 });
+  await celular.achar("Marco sozinho daqui a", 60);
   celular.foto("ficha contando");
+  celular.shell("cmd statusbar expand-notifications");
+  await esperar(2000);
+  celular.foto("aviso fixo");
+  celular.shell("cmd statusbar collapse");
 
   /* O celular bloqueado e parado, como quem o largou no sofá. */
   celular.shell("input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle enable all > /dev/null; dumpsys deviceidle force-idle");
@@ -251,7 +267,7 @@ try {
   /* A TV que se apaga, e o Parar no aviso. */
   tv.shell("input keyevent HOME");
   await chromeNaFrente();
-  await chamar("Vou ver na TV");
+  await celular.tocarNaPagina(/^Vou ver na TV$/);
   await ate("começou de novo", temAviso(/^Duna na TV:/), 40);
   tv.shell("input keyevent SLEEP");
   await ate("sabe que a TV apagou", async () => (await dono("GET", "ajudante")).naTv?.texto, 80);
@@ -264,7 +280,6 @@ try {
 
   /* Reiniciado, o celular volta a olhar sem ninguém abrir nada. */
   const { noticia } = await ajudante();
-  await contexto.close().catch(() => {});
   celular.adb("reboot");
   await esperar(20_000);
   celular.adb("wait-for-device");
