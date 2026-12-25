@@ -3,7 +3,7 @@
  * página; com o Claude, ele monta uma parte do catálogo quando a pessoa pede, e o que montou fica guardado.
  */
 
-import { h, normalizar, plural, quando } from "./base.js";
+import { ErroDaFonte, h, normalizar, plural, quando } from "./base.js";
 import { GENEROS } from "./generos.js";
 import { estado, lista } from "./nucleo.js";
 import { cartaoDoCatalogo, explicar, grade, letreiro, nomeDoRecorte, quadrosVazios, recado, segmentos, seletor, semFonte } from "./pecas.js";
@@ -183,7 +183,9 @@ export function criarTelaCatalogos() {
         },
       });
       if (minha !== vez) return;
-      itens = juntar(novos);
+      const juntos = juntar(novos);
+      if (juntos.length === antes.length) throw new ErroDaFonte("nada-novo");
+      itens = juntos;
       montadoEm = Date.now();
       estado.guarda.salvarCatalogo(chave(), { itens, em: montadoEm });
       carregando = montando = false;

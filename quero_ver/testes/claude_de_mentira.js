@@ -5,7 +5,7 @@
  */
 
 (() => {
-  const mentira = (window.mentira = { pedidos: [], erro: null, demora: 30, semBanco: false, semPesquisa: false });
+  const mentira = (window.mentira = { pedidos: [], erro: null, razao: undefined, resposta: null, demora: 30, semBanco: false, semPesquisa: false });
   const ler = () => JSON.parse(localStorage.getItem("banco-de-mentira") || "{}");
   const ouvintes = new Set();
   const gravar = (dados) => {
@@ -63,11 +63,11 @@
       const busca = pedido.match(/instrução para você:?\)?:?\n(.+)\n/)?.[1] || "";
       const limpo = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
       const quais = pedido.includes("Monte uma parte do catálogo") ? FICHAS : FICHAS.filter((f) => limpo(busca).includes(limpo(f.titulo)) || limpo(f.titulo).includes(limpo(busca.replace(/"/g, ""))));
-      const texto = JSON.stringify({ titulos: quais });
+      const texto = JSON.stringify(mentira.resposta || { titulos: quais });
       for (let i = 0; i < texto.length; i += 700) {
         await new Promise((pronto) => setTimeout(pronto, mentira.demora));
         if (signal?.aborted) throw Object.assign(new Error("parado"), { code: "cancelled", text: texto.slice(0, i) });
-        if (mentira.erro) throw Object.assign(new Error("de mentira"), { code: mentira.erro, text: texto.slice(0, i) });
+        if (mentira.erro) throw Object.assign(new Error("de mentira"), { code: mentira.erro, reason: mentira.razao, text: texto.slice(0, i) });
         onText?.({ text: texto.slice(0, i + 700), delta: texto.slice(i, i + 700) });
       }
       return JSON.parse(texto);

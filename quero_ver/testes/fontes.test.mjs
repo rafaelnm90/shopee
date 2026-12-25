@@ -149,11 +149,16 @@ test("a pesquisa do Claude: o que chegou antes da queda vale, e cada erro vira u
     throw Object.assign(new Error(""), { code: "rate_limited", text: '{"titulos":[{"titulo":"Duna"},{"titulo":"Da' });
   });
   assert.equal((await caiu.buscar("d")).length, 1);
-  for (const [code, motivo] of [["rate_limited", "limite"], ["not_granted", "permissao"], ["cancelled", "parou"], ["invalid_json", "fora"]]) {
+  for (const [code, motivo, reason] of [
+    ["rate_limited", "devagar"], ["rate_limited", "limite", "usage_limit"], ["not_granted", "permissao"], ["sampling_disabled", "sem-claude"],
+    ["cancelled", "parou"], ["invalid_json", "estranha"], ["upstream_error", "fora"], ["codigo_novo", "fora"],
+  ]) {
     const fonte = await com(async () => {
-      throw Object.assign(new Error(""), { code });
+      throw { code, reason };
     });
     await assert.rejects(fonte.buscar("d"), { motivo });
   }
+  assert.deepEqual((await (await com(async () => [{ titulo: "Duna" }])).buscar("duna")).map((t) => t.titulo), ["Duna"], "a lista solta também serve");
+  await assert.rejects((await com(async () => ({ outra: 1 }))).buscar("d"), { motivo: "estranha" });
   await assert.rejects((await com(async () => ({ titulos: [] }))).detalhar({ titulo: "X", tipo: "filme" }), { motivo: "sumiu" });
 });

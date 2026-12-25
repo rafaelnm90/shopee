@@ -82,13 +82,21 @@ export function fichasProntas(texto) {
   return prontas;
 }
 
+/** Por que o Claude não respondeu, no motivo que a tela explica. O que não está aqui é queda passageira. */
 const MOTIVOS = {
-  not_granted: "permissao",
-  sampling_disabled: "permissao",
-  session_expired: "permissao",
-  rate_limited: "limite",
   cancelled: "parou",
+  not_granted: "permissao",
+  sampling_disabled: "sem-claude",
+  capability_disabled: "sem-claude",
+  capability_removed: "sem-claude",
+  not_declared: "sem-claude",
+  session_expired: "sessao",
+  rate_limited: "devagar",
+  refused: "estranha",
+  empty_completion: "estranha",
+  invalid_json: "estranha",
 };
+const motivoDo = (erro) => (erro?.reason === "usage_limit" ? "limite" : MOTIVOS[erro?.code] || "fora");
 
 const nomesDosServicos = SERVICOS.map((s) => s.nome).join(", ");
 
@@ -156,12 +164,14 @@ export async function fonteClaude(sample) {
           quantas = prontas.length;
         },
       });
-      return conferir(resposta?.titulos);
+      const fichas = Array.isArray(resposta) ? resposta : resposta?.titulos;
+      if (!Array.isArray(fichas)) throw { code: "invalid_json" };
+      return conferir(fichas);
     } catch (erro) {
       // Parada no meio (pela pessoa, pelo limite ou pela rede): o que já tinha chegado inteiro vale.
       const chegaram = conferir(fichasProntas(erro?.text || texto));
       if (chegaram.length) return chegaram;
-      throw new ErroDaFonte(sinal?.aborted ? "parou" : MOTIVOS[erro?.code] || "fora");
+      throw new ErroDaFonte(motivoDo(erro));
     }
   }
 

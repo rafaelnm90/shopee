@@ -1,7 +1,7 @@
 /** A porta: o que aparece antes do app, na primeira vez ou num celular novo. A senha, a chave do TMDB e os streamings. */
 
 import { h } from "./base.js";
-import { salvarAjustes } from "./nucleo.js";
+import { estado, salvarAjustes } from "./nucleo.js";
 import { explicar, letreiro } from "./pecas.js";
 import { pedirAoServidor } from "./servidor.js";
 import { escolhaDeStreamings } from "./streamings.js";
@@ -74,7 +74,8 @@ export function criarPorta(raiz) {
 
     streamings() {
       return passo("O que você assina?", (pronto) => {
-        let escolha = { meus: [], nomes: {} };
+        // Quem toca em Pronto sem mexer em nada fica com o que já estava aceso.
+        let escolha = { meus: estado.ajustes.meus, nomes: estado.ajustes.nomes || {} };
         return [
           h("h2", null, "Acenda os streamings que você assina"),
           h("p", { class: "apoio" }, "Os catálogos abrem por eles, e a lista mostra o que você já pode ver. Dá para mudar depois, nos ajustes."),

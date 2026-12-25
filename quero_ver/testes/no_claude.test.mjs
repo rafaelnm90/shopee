@@ -85,11 +85,46 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await pagina.getByText(/títulos? até agora/).waitFor();
     await botao("Parar").click();
     await pagina.getByRole("list", { name: "Títulos do catálogo" }).getByRole("link").first().waitFor();
-    await mandar(pagina, { erro: "rate_limited", demora: 5 });
-    await botao("Netflix").count();
+    await mandar(pagina, { erro: "rate_limited", razao: "usage_limit", demora: 5 });
     await botao("HBO Max").click();
     await botao("Montar o catálogo").click();
     await pagina.getByText("O limite do Claude acabou por agora.").waitFor();
+    await mandar(pagina, { erro: null, resposta: { titulos: [] } });
+    await botao("Montar o catálogo").click();
+    await pagina.getByText("O Claude não trouxe nenhum título novo desta vez.").waitFor();
+    await mandar(pagina, { resposta: { recado: "sem lista" } });
+    await botao("Montar o catálogo").click();
+    await pagina.getByText("O Claude não conseguiu montar a resposta desta vez.").waitFor();
+    await c.fechar();
+  });
+
+  test("trazer mais títulos sem nada novo, ou montar de novo sem resposta, não apaga o catálogo que já estava lá", async () => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    await escolherStreamings(c, ["Netflix"]);
+    await elo("Catálogos").click();
+    await botao("Montar o catálogo").click();
+    await botao("Trazer mais títulos").click();
+    await pagina.getByText("O Claude não trouxe nenhum título novo desta vez.").waitFor();
+    const antes = await c.cartazes("Títulos do catálogo");
+    await mandar(pagina, { resposta: { titulos: [] } });
+    await botao("Montar de novo").click();
+    await pagina.getByText("O Claude não trouxe nenhum título novo desta vez.").waitFor();
+    assert.deepEqual(await c.cartazes("Títulos do catálogo"), antes);
+    await pagina.reload();
+    await botao("Trazer mais títulos").waitFor();
+    assert.deepEqual(await c.cartazes("Títulos do catálogo"), antes, "o guardado é o de antes");
+    await c.fechar();
+  });
+
+  test("tocar em Pronto sem mexer em nada mantém os streamings que já estavam acesos", async () => {
+    const c = await abrir();
+    const { pagina, botao } = c;
+    await pagina.evaluate(() => localStorage.setItem("banco-de-mentira", JSON.stringify({ "ajustes/geral": { meus: ["netflix", "mubi"] } })));
+    await pagina.reload();
+    await escolherStreamings(c, []);
+    await pagina.goto(`${casa.endereco}/#ajustes`);
+    assert.deepEqual([await botao("Netflix").getAttribute("aria-pressed"), await botao("MUBI").getAttribute("aria-pressed"), await botao("Disney+").getAttribute("aria-pressed")], ["true", "true", "false"]);
     await c.fechar();
   });
 
