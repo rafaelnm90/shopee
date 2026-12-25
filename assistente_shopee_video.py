@@ -2109,13 +2109,15 @@ def _conferir_o_pronto(pronto, original, feito, estilo, editar):
     import estilos_da_edicao
     import olhar_critico
     try:
-        achados = olhar_critico.defeitos(pronto, original, edicao_video.segundos_a_mais(pronto))
+        achados = olhar_critico.defeitos(pronto, original, edicao_video.segundos_a_mais(pronto),
+                                          edicao_video.segundos_no_fim(pronto))
         if olhar_critico.pedem_outra_edicao(achados) and estilo in (estilos_da_edicao.ZOEIRA, estilos_da_edicao.DINAMICO):
             olhar_critico.anotar(achados, refeito=True)
             de_novo = editar(estilos_da_edicao.NORMAL)
             if de_novo[0]:
                 return de_novo
-            feito, achados = de_novo, olhar_critico.defeitos(pronto, original, edicao_video.segundos_a_mais(pronto))
+            feito, achados = de_novo, olhar_critico.defeitos(pronto, original, edicao_video.segundos_a_mais(pronto),
+                                          edicao_video.segundos_no_fim(pronto))
         olhar_critico.anotar(achados)
     except Exception as e:
         logger.warning(f"⚠️ [Shopee Vídeo] A conferência do vídeo pronto deu erro: {type(e).__name__}")

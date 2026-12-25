@@ -8,6 +8,9 @@ e, nas mochilas, bolsas e estojos, o zíper corre no tecido na cor do produto (d
 abafada e abre no mesmo instante, com o som da coisa. O vídeo começa logo depois, inteiro, e a miniatura entra com ele. O
 padrão que o Rafael aprovou em três vídeos do Claude: DECISOES.md, Trabalho com o Claude.
 
+O vídeo fecha com a mesma cena de trás para a frente (o fecho: a cortina fecha, o zíper corre de volta, a luz apaga), e, com a tela
+fechada, a chamada para tocar no produto, na mesma letra.
+
 Vale nos três estilos (Normal, Zoeira e Dinâmico). Quem usa é o edicao_video, que põe a cena entre a capa e o vídeo
 (videos.com_foto_e_miniatura, cena). Sem a frase, com o texto do próprio criador na tela, sem o tempo que a Shopee Vídeo
 aceita ou com um 1º quadro escuro ou liso, o vídeo vai como antes, com a frase no lugar dela. O desenho sai num processo à
@@ -274,7 +277,6 @@ PASTA_DOS_SONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia
 SONS = {LUZ: ("clique", 0.01, 0.62), CORTINA: ("pano", 0.16, 0.50), EMBACADO: ("sopro", 0.10, 0.42),
         HOLOFOTE: ("sopro", 0.10, 0.42), CORTE: ("lamina", 0.0, 0.60), CAIXA: ("caixa", 0.0, 0.46), LIVRO: ("livro", 0.0, 0.44),
         ZIPER: ("ziper", 0.0, 0.42)}
-SOME_NA_FALA = 0.40                     # s: a música que só existe na cena some quando a voz do vídeo entra
 FIM_NA_BATIDA = 0.03                    # s: a do próprio vídeo acaba na batida em que ele continua
 # Sem a cena, a foto do começo leva só a música, e o vídeo entra com este som.
 SEM_CENA, SOM_DO_VIDEO_ENTRANDO, ABRE_ANTES_DO_VIDEO = "", ("sopro", 0.10, 0.30), 0.10
@@ -283,9 +285,8 @@ SEM_CENA, SOM_DO_VIDEO_ENTRANDO, ABRE_ANTES_DO_VIDEO = "", ("sopro", 0.10, 0.30)
 def _comando_do_som(cena, revela, duracao, destino, base=None):
     """
     O ffmpeg do som da cena, já no volume em que ele vai: só o som da revelação ou, com a base ({"arquivo", "de", "ganho_db",
-    "ate_db", "some", "aberta", "passa"}), a música por baixo, abafada até a revelação. ate_db: o volume com que ela segue no
-    vídeo; some: ela acaba junto com a cena; aberta: ela não vai abafada; passa: os segundos em que ela segue vídeo adentro, por
-    cima do começo baixinho da música dele (videos.emenda_da_musica).
+    "ate_db", "passa"}), a música por baixo, abafada até a revelação. ate_db: o volume com que ela segue no vídeo; passa: os
+    segundos em que ela segue vídeo adentro, por cima do começo baixinho da música dele (videos.emenda_da_musica).
     """
     nome, antes, volume = SONS.get(cena, SOM_DO_VIDEO_ENTRANDO)
     atraso = round(max(0.0, revela - antes) * 1000)
@@ -298,15 +299,12 @@ def _comando_do_som(cena, revela, duracao, destino, base=None):
         segue = float(base.get("ate_db", base["ganho_db"])) - float(base["ganho_db"])
         filtro = (f"[1:a]{preparo},atrim=start={max(0.0, base['de']):.3f},asetpts=PTS-STARTPTS,aloop=loop=-1:size=2000000000,"
                   f"atrim=0:{inteiro:.3f},asetpts=PTS-STARTPTS,volume={base['ganho_db']:.2f}dB,afade=t=in:d=0.12")
-        if base.get("some"):
-            filtro += f",afade=t=out:st={max(0.0, duracao - SOME_NA_FALA):.3f}:d={SOME_NA_FALA}"
-        elif "passa" in base:
+        if "passa" in base:
             filtro += f",afade=t=out:st={inteiro - FIM_NA_BATIDA:.3f}:d={FIM_NA_BATIDA}"
         elif abs(segue) > 0.5:
             filtro += (f",volume=eval=frame:volume='pow(10\\,{segue:.2f}*min(1\\,max(0\\,(t-{revela:.3f})/"
                        f"{max(0.1, duracao - revela):.3f}))/20)'")
-        filtros += [filtro + "[base]"] if base.get("aberta") else [filtro + "[musica]",
-                                                                   videos.abafar_ate(revela, "[musica]", "[base]")]
+        filtros += [filtro + "[musica]", videos.abafar_ate(revela, "[musica]", "[base]")]
         vozes += "[base]"
     filtros.append(f"{vozes}amix=inputs={2 if base else 1}:normalize=0:duration=longest,apad=whole_dur={inteiro:.3f},"
                    f"atrim=0:{inteiro:.3f},alimiter=limit={videos.PICO_DO_SOM}:level=disabled[som]")
@@ -316,14 +314,16 @@ def _comando_do_som(cena, revela, duracao, destino, base=None):
 
 def fazer_o_som(cena, revela, duracao, destino, base=None):
     """O som da cena (_comando_do_som) em destino; False quando não saiu, e ela vai muda."""
-    for tentativa in ([base, None] if base else [None]):
-        try:
-            feito = subprocess.run(_comando_do_som(cena, revela, duracao, destino, tentativa), capture_output=True, timeout=60)
-            if not feito.returncode and os.path.exists(destino):
-                return True
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return False
+    return any(_rodar(_comando_do_som(cena, revela, duracao, destino, tentativa), destino)
+               for tentativa in ([base, None] if base else [None]))
+
+
+def _rodar(comando, destino):
+    """O comando do ffmpeg deixou o arquivo em destino?"""
+    try:
+        return not subprocess.run(comando, capture_output=True, timeout=60).returncode and os.path.exists(destino)
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def som_da_foto(segundos, pasta, base):
@@ -335,6 +335,84 @@ def som_da_foto(segundos, pasta, base):
     if not base or not fazer_o_som(SEM_CENA, segundos - ABRE_ANTES_DO_VIDEO, segundos, destino, base):
         return None
     return destino
+
+
+# --- O fecho ---
+
+# O vídeo da mochila de que o Rafael gostou (25/12/2026, 0h29) fecha como abre: o zíper corre de volta e, no tecido, a chamada na
+# letra da frase. Vai depois do vídeo inteiro, sem cobrir nada dele, e a chamada em vermelho dos últimos segundos fica (P442 1).
+# Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+FECHO_LIGADO = True
+PROCESSO_DO_FECHO = "edição do vídeo: fecho da cena"
+FRASE_DO_FECHO = {"cima": "Gostou?", "linhas": ["Toca no produto"], "forte": "aqui embaixo"}
+# Sem saber onde o produto está no último quadro, o holofote dá lugar à luz que apaga.
+NO_FECHO = {HOLOFOTE: LUZ}
+RITMO_DO_FECHO, LER_O_FECHO = 0.8, 1.6          # quanto da revelação a tela leva para fechar, e os s da chamada na tela
+FIM_RUIM = "o último quadro é escuro ou liso demais"
+SOME_NO_FIM = 0.7                       # s: a música vai embora com o vídeo
+
+
+def tempos_do_fecho(cena):
+    """(a cena que fecha, em quantos segundos a tela fecha, a duração do fecho)."""
+    cena = NO_FECHO.get(cena, cena)
+    fecha = round(REVELACAO[cena] * RITMO_DO_FECHO, 3)
+    return cena, fecha, round(round((fecha + LER_O_FECHO) * videos.QUADROS_POR_SEGUNDO) / videos.QUADROS_POR_SEGUNDO, 3)
+
+
+def _comando_do_som_do_fecho(cena, duracao, destino, base=None):
+    """
+    O ffmpeg do som do fecho: o da cena e, com a base ({"arquivo", "de", "ganho_db", "antes", "anda"}), a música que segue por
+    ele: a do arquivo de `de` em diante, em volta, `anda` segundos adiante. Ela começa `antes` segundos antes do fecho, subindo
+    enquanto a do vídeo desce.
+    """
+    nome, _antes, volume = SONS[cena]
+    antes = float(base["antes"]) if base else 0.0
+    inteiro, preparo = antes + duracao, "aresample=44100,aformat=channel_layouts=stereo"
+    entradas = ["-i", os.path.join(PASTA_DOS_SONS, f"{nome}.flac")]
+    filtros = [f"[0:a]{preparo},volume={volume},adelay={round(antes * 1000)}|{round(antes * 1000)}[efeito]"]
+    if base:
+        entradas += ["-i", base["arquivo"]]
+        anda = max(0.0, float(base.get("anda", 0.0)))
+        filtros.append(f"[1:a]{preparo},atrim=start={max(0.0, base['de']):.3f},asetpts=PTS-STARTPTS,aloop=loop=-1:size=2000000000,"
+                       f"atrim={anda:.3f}:{anda + inteiro:.3f},asetpts=PTS-STARTPTS,volume={base['ganho_db']:.2f}dB,"
+                       f"afade=t=in:d={max(0.02, antes):.3f},afade=t=out:st={inteiro - SOME_NO_FIM:.3f}:d={SOME_NO_FIM}[musica]")
+    filtros.append(f"[efeito]{'[musica]' if base else ''}amix=inputs={2 if base else 1}:normalize=0:duration=longest,"
+                   f"apad=whole_dur={inteiro:.3f},atrim=0:{inteiro:.3f},afade=t=out:st={inteiro - 0.1:.3f}:d=0.1,"
+                   f"alimiter=limit={videos.PICO_DO_SOM}:level=disabled[som]")
+    return (["ffmpeg", "-v", "error", "-y"] + entradas + ["-filter_complex", ";".join(filtros), "-map", "[som]", "-ar", "44100",
+            "-c:a", "pcm_s16le", destino])
+
+
+def fazer_o_fecho(quadro, cena, pasta, cor=None, base=None):
+    """
+    O fecho pronto na pasta, para o videos.com_foto_e_miniatura: {"video", "som", "segundos", "antes", "cena"}, ou o porquê fixo
+    (texto) de ele não sair. quadro: o último quadro do vídeo na tela (PNG); cena: a do começo dele; base: a música que segue
+    (_comando_do_som_do_fecho).
+    """
+    if not quadro_serve(quadro):
+        return FIM_RUIM
+    cena, fecha, duracao = tempos_do_fecho(cena)
+    caminho = os.path.join(pasta, "fecho_quadro.png")
+    with open(caminho, "wb") as arquivo:
+        arquivo.write(quadro)
+    video, som = os.path.join(pasta, "fecho.mp4"), os.path.join(pasta, "fecho.wav")
+    porque = desenhar({"quadro": caminho, "cena": cena, "cor": list(cor) if cor else None, "frase": FRASE_DO_FECHO, "fecho": True,
+                       "revela": fecha, "duracao": duracao}, video)
+    if porque:
+        return porque
+    for tentativa in ([base, None] if base else [None]):
+        if _rodar(_comando_do_som_do_fecho(cena, duracao, som, tentativa), som):
+            return {"video": video, "som": som, "segundos": duracao, "cena": cena,
+                    "antes": float(tentativa["antes"]) if tentativa else 0.0}
+    return {"video": video, "som": None, "segundos": duracao, "cena": cena, "antes": 0.0}
+
+
+def registrar_o_fecho(fecho):
+    """O registro do fecho que saiu, ou do porquê (texto fixo) de o vídeo acabar sem ele."""
+    if isinstance(fecho, dict):
+        registro_processos.registrar("shopee_video", PROCESSO_DO_FECHO, NOMES[fecho["cena"]], f"{fecho['segundos']:.1f} s", ok=True)
+    else:
+        registro_processos.registrar("shopee_video", PROCESSO_DO_FECHO, "sem o fecho", fecho, ok=False if fecho in FALHAS else None)
 
 
 # --- A cena ---
@@ -391,27 +469,37 @@ def registrar(cena):
         registro_processos.registrar("shopee_video", PROCESSO, SEM_A_CENA, cena, ok=False if cena in FALHAS else None)
 
 
-# Quantos segundos a cena pôs em cada vídeo pronto, para a conferência dele (olhar_critico) não tomar a cena por defeito.
+# Quantos segundos a cena e o fecho puseram em cada vídeo pronto, para a conferência dele (olhar_critico) não os tomar por
+# defeito.
 VIDEOS_LEMBRADOS = 20
 _com_a_cena = OrderedDict()
 _trava = threading.Lock()
 
 
-def lembrar(video, segundos):
+def lembrar(video, segundos, do_fecho=0.0):
     marca = videos.marca_do_arquivo(video)
     if marca is None:
         return
     with _trava:
-        _com_a_cena[marca] = segundos
+        _com_a_cena[marca] = (segundos, do_fecho)
         while len(_com_a_cena) > VIDEOS_LEMBRADOS:
             _com_a_cena.popitem(last=False)
 
 
-def segundos_no(video):
-    """Quantos segundos a cena pôs neste vídeo pronto; 0 no que foi sem ela."""
+def _lembrados(video):
     marca = videos.marca_do_arquivo(video)
     with _trava:
-        return _com_a_cena.get(marca, 0.0) if marca is not None else 0.0
+        return _com_a_cena.get(marca, (0.0, 0.0)) if marca is not None else (0.0, 0.0)
+
+
+def segundos_no(video):
+    """Quantos segundos a cena pôs neste vídeo pronto; 0 no que foi sem ela."""
+    return _lembrados(video)[0]
+
+
+def do_fecho_no(video):
+    """Quantos segundos o fecho pôs no fim deste vídeo pronto; 0 no que foi sem ele."""
+    return _lembrados(video)[1]
 
 
 def pasta_da_cena(destino):

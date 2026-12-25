@@ -206,20 +206,25 @@ def na_tela(caminho, x, y):
 
 def quadro_na_tela(caminho, segundos, timeout=60, do_arquivo=False):
     """
-    O quadro do vídeo nesse segundo como ele fica na edição, no fundo preto, em 720x1280 (tela_720p: para a IA e as contas),
-    em PNG (bytes); None quando não sai. do_arquivo: no tamanho do arquivo da edição e com as cores lidas na tabela do HD,
-    como ele sai marcado, para o que é desenhado por cima emendar no vídeo sem o quadro mudar (cena_da_frase).
+    O quadro do vídeo nesse segundo (None: o último dele) como ele fica na edição, no fundo preto, em 720x1280 (tela_720p: para
+    a IA e as contas), em PNG (bytes); None quando não sai. do_arquivo: no tamanho do arquivo da edição e com as cores lidas na
+    tabela do HD, como ele sai marcado, para o que é desenhado por cima emendar no vídeo sem o quadro mudar (cena_da_frase).
     """
     tela = (f"{tela_da_edicao(caminho)},setsar=1,scale=in_color_matrix=bt709:in_range=tv,format=rgb24" if do_arquivo
             else f"{tela_720p(caminho)},setsar=1")
-    try:
-        feito = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, segundos):.2f}", "-i", caminho,
-                                "-frames:v", "1", "-vf", tela, "-f", "image2pipe",
-                                "-vcodec", "png", "-"], capture_output=True, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    saida = getattr(feito, "stdout", b"") or b""
-    return saida if getattr(feito, "returncode", 1) == 0 and saida.startswith(b"\x89PNG") else None
+    # O último: o fim lido de trás para a frente. O som pode passar um pouco da imagem, e aí o trecho lido é maior.
+    lugares = [["-ss", f"{max(0.0, segundos):.2f}"]] if segundos is not None else [["-sseof", "-0.5"], ["-sseof", "-2"]]
+    for lugar in lugares:
+        try:
+            feito = subprocess.run(["ffmpeg", "-v", "error", *lugar, "-i", caminho, "-frames:v", "1", "-vf",
+                                    tela if segundos is not None else f"reverse,{tela}", "-f", "image2pipe",
+                                    "-vcodec", "png", "-"], capture_output=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        saida = getattr(feito, "stdout", b"") or b""
+        if getattr(feito, "returncode", 1) == 0 and saida.startswith(b"\x89PNG"):
+            return saida
+    return None
 
 
 def quadros(caminho, pasta, quantos=4, largura=360, timeout=20):
@@ -340,6 +345,7 @@ REPETIR = "loop=loop=-1:size=1"
 # A música de fundo entra e sai devagar, em segundos.
 ENTRADA_DA_MUSICA = 0.3
 SAIDA_DA_MUSICA = 1.5
+FIM_SEM_ESTALO = 0.03
 # Onde cada música do robô fica cheia, em segundos, sempre no começo de um compasso: antes disso ela só se anuncia, uns
 # 10 dB mais baixa, e o vídeo de 10 a 15 s acabava dentro da introdução. A música começa nela em toda edição.
 MUSICA_CHEIA = {"musica_aconchegante.m4a": 22.857, "musica_animada.m4a": 8.136, "musica_calma.m4a": 6.154,
@@ -447,7 +453,7 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
                              outras=(), troca=0.0, capa_do_resto=None, moldura=None, espera_da_moldura=0.0,
                              passagem=0.0, sem_seta=(), sem_moldura=(), ganho=0.0, espera_da_seta=0.0,
                              surgir_da_seta=0.0, espera_da_miniatura=0.0, cena=None, taxa=0, letreiros=(),
-                             som_da_abertura=None):
+                             som_da_abertura=None, corpo=0.0):
     """
     O ffmpeg da edição: a foto em tela cheia (fundo preto) por `segundos`, ou a `capa` no
     lugar dela, quando vier (uma imagem já montada, como a da bebida alcoólica com os
@@ -477,11 +483,13 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
     a música, quando vem, já está no volume certo. Com a `espera_da_miniatura` (segundos do corpo do vídeo), ela só entra
     ali, aparecendo em SURGIR_DA_MINIATURA: o alto fica livre para a frase do começo, de ponta a ponta. Com a `cena`
     ({"video", "som", "segundos", "revela"}, a cena da frase do começo: cena_da_frase.fazer), ela vai entre a abertura e o
-    corpo, com o som dela, e a miniatura espera o fim dela; com a `musica`, a música vai abafada até ela se revelar. A `taxa`
+    corpo, com o som dela, e a miniatura espera o fim dela; com a `musica`, a música vai abafada até ela se revelar. O "fecho"
+    dela ({"video", "som", "segundos", "antes"}, a mesma cena de trás para a frente: cena_da_frase.fazer_o_fecho) vai depois do
+    corpo, de `corpo` segundos, com a miniatura e a seta por cima, e o som dele começa `antes` segundos antes dele. A `taxa`
     (kbit/s, taxa_que_cabe) é a máxima do vídeo; 0, sem limite. Os `letreiros` ([(imagem, início, fim, x, y)]:
     _letreiros_por_cima) vão por cima do corpo, por baixo da miniatura, nos segundos dele.
     """
-    na_cena = float(cena["segundos"]) if cena else 0.0
+    na_cena, fecho = float(cena["segundos"]) if cena else 0.0, (cena or {}).get("fecho")
     if cena and cena.get("desde_a_foto"):
         som_da_abertura = cena["som"]
     som_da_abertura = som_da_abertura if com_audio and not musica else None
@@ -546,6 +554,8 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
     else:
         filtro += "[foto][comfoto]concat=n=2:v=1:a=0[v]"
     saida = ["-map", "[v]"]
+    # Com o fecho depois dele, o som do vídeo não acaba num corte seco, que estala.
+    acaba = f",atrim=0:{corpo:.3f},afade=t=out:st={max(0.0, corpo - FIM_SEM_ESTALO):.3f}:d={FIM_SEM_ESTALO}" if fecho and corpo else ""
     if musica:
         entradas += ["-i", musica]
         # Da parte cheia dela, em volta no vídeo mais longo que ela.
@@ -560,13 +570,13 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
                 if cena.get("som") else ";[abrindo]anull[a]")
         saida += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
     elif som_da_abertura == NO_CORPO:
-        filtro += f";[1:a]aresample=44100,aformat=channel_layouts=stereo{_ajuste_do_som(ganho)}[a]"
+        filtro += f";[1:a]aresample=44100,aformat=channel_layouts=stereo{_ajuste_do_som(ganho)}{acaba}[a]"
         saida += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
     elif som_da_abertura:
         entradas += ["-i", som_da_abertura]
         espera = round((segundos + na_cena) * 1000)
         filtro += (f";[{4 if seta else 3}:a]aresample=44100,aformat=channel_layouts=stereo[abre];"
-                   f"[1:a]aresample=44100,aformat=channel_layouts=stereo{_ajuste_do_som(ganho)},adelay={espera}|{espera}[som];"
+                   f"[1:a]aresample=44100,aformat=channel_layouts=stereo{_ajuste_do_som(ganho)}{acaba},adelay={espera}|{espera}[som];"
                    f"[abre][som]amix=inputs=2:normalize=0:duration=longest,alimiter=limit={PICO_DO_SOM}:level=disabled[a]")
         saida += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
     elif com_audio:
@@ -574,7 +584,7 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
         calado = segundos if not cena or cena.get("som") else segundos + na_cena
         entradas += ["-f", "lavfi", "-t", str(calado), "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
         partes = [f"[{silencio}:a]"] + (["[da_cena]"] if cena and cena.get("som") else []) + ["[som]"]
-        filtro += (f";[1:a]aresample=44100,aformat=channel_layouts=stereo{_ajuste_do_som(ganho)}[som];"
+        filtro += (f";[1:a]aresample=44100,aformat=channel_layouts=stereo{_ajuste_do_som(ganho)}{acaba}[som];"
                    f"{''.join(partes)}concat=n={len(partes)}:v=0:a=1[a]")
         saida += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
     if miniatura:
@@ -598,12 +608,23 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
         # As entradas dela vão por último, para os números das outras não mudarem.
         indice = entradas.count("-i")
         entradas += ["-i", cena["video"]]
-        filtro += f";[{indice}:v]{TELA_DA_EDICAO}[cena];[cena][so_o_corpo]concat=n=2:v=1:a=0[corpo]"
+        filtro += (f";[{indice}:v]{TELA_DA_EDICAO}[cena];[cena][so_o_corpo]{'[fecho]' if fecho else ''}"
+                   f"concat=n={3 if fecho else 2}:v=1:a=0[corpo]")
         if cena.get("som") and (musica or com_audio and not som_da_abertura):
             entradas += ["-i", cena["som"]]
             espera = round(segundos * 1000)
             filtro += (f";[{indice + 1}:a]aresample=44100,aformat=channel_layouts=stereo"
                        + (f",adelay={espera}|{espera}" if musica else "") + "[da_cena]")
+    if fecho:
+        indice = entradas.count("-i")
+        entradas += ["-i", fecho["video"]]
+        filtro += f";[{indice}:v]{TELA_DA_EDICAO}[fecho]"
+        if fecho.get("som") and "[a]" in saida:
+            entradas += ["-i", fecho["som"]]
+            espera = max(0, round((segundos + na_cena + corpo - float(fecho.get("antes", 0.0))) * 1000))
+            filtro = filtro.replace("[a]", "[sem_o_fecho]") + (
+                f";[{indice + 1}:a]aresample=44100,aformat=channel_layouts=stereo,adelay={espera}|{espera}[do_fecho];"
+                f"[sem_o_fecho][do_fecho]amix=inputs=2:normalize=0:duration=longest,alimiter=limit={PICO_DO_SOM}:level=disabled[a]")
     if letreiros:
         # Também por último.
         dos_letreiros, por_cima = _letreiros_por_cima(letreiros, entradas.count("-i"), "t0", do_corpo)
@@ -635,10 +656,10 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
     `espera_da_miniatura` segundos depois dela. A seta e a moldura somem nos trechos de `sem_seta` e de
     `sem_moldura` (P218 1). Com o `ganho` (dB), o som do vídeo
     sobe ou desce esse tanto, sem estourar (P222 1). A `cena` da frase do começo (cena_da_frase.fazer) vai entre a
-    abertura e o vídeo. Os `letreiros` (imagem PNG em bytes, parada ou animada, início, fim, x, y) vão por cima do vídeo,
-    nos segundos dele. O `som_da_abertura` vai por baixo da foto e da cena, no vídeo que tem som (comando_foto_e_miniatura).
-    Devolve "" quando
-    deu certo, ou o motivo fixo de não ter dado (o destino não fica pela metade).
+    abertura e o vídeo, e o "fecho" dela (fazer_o_fecho), depois dele. Os `letreiros` (imagem PNG em bytes, parada ou animada,
+    início, fim, x, y) vão por cima do vídeo, nos segundos dele. O `som_da_abertura` vai por baixo da foto e da cena, no
+    vídeo que tem som (comando_foto_e_miniatura). Devolve "" quando deu certo, ou o motivo fixo de não ter dado (o
+    destino não fica pela metade).
     """
     if not foto:
         return "a foto do anúncio não veio"
@@ -680,7 +701,7 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
                 caminhos_das_outras.append(caminho)
         temporario = os.path.join(pasta, "editado.mp4")
         corpo = duracao(video)
-        inteiro = segundos + (float(cena["segundos"]) if cena else 0.0) + corpo
+        inteiro = segundos + sum(float(peca["segundos"]) for peca in (cena, (cena or {}).get("fecho")) if peca) + corpo
         total = inteiro if musica else 0.0
         # Cada foto da miniatura fica o mesmo tempo; sem a duração do vídeo, a miniatura não troca.
         troca = corpo / (1 + len(caminhos_das_outras)) if caminhos_das_outras else 0.0
@@ -690,7 +711,7 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
                                            caminhos_das_outras if troca else (), troca, caminho_do_resto,
                                            caminho_da_moldura, espera_da_moldura, passagem, sem_seta,
                                            sem_moldura, ganho, espera_da_seta, surgir_da_seta, espera_da_miniatura, cena,
-                                           taxa_que_cabe(inteiro), _gravar_os_letreiros(letreiros, pasta), som_da_abertura)
+                                           taxa_que_cabe(inteiro), _gravar_os_letreiros(letreiros, pasta), som_da_abertura, corpo)
         try:
             feito = subprocess.run(comando, capture_output=True, timeout=espera)
         except subprocess.TimeoutExpired:
@@ -984,10 +1005,21 @@ def emenda_da_musica(caminho, antes, timeout=60):
     começo). Sem um trecho parecido, a música da abertura é a da batida em diante. (0.0, 0.0, 0.0) no vídeo que não dá para
     medir. O mesmo arquivo é medido uma vez só.
     """
-    return _medida_uma_vez(f"emenda de {antes:.2f}", caminho, lambda: _achar_a_emenda(caminho, antes, timeout)) or (0.0, 0.0, 0.0)
+    return medida_uma_vez(f"emenda de {antes:.2f}", caminho, lambda: _achar_a_emenda(caminho, antes, timeout)) or (0.0, 0.0, 0.0)
 
 
-def _achar_a_emenda(caminho, antes, timeout):
+def continuacao_da_musica(caminho, depois, timeout=60):
+    """
+    Como a música do vídeo segue depois do fim dele, por mais `depois` segundos, para o fecho da cena (cena_da_frase): (o segundo
+    dela em que a continuação começa, a semelhança do trecho com o fim, quantos segundos antes do fim do vídeo ela entra: o que a
+    música leva para sumir ali). Sem um trecho parecido, o começo dela. None na que já tinha acabado (FIM_MAIS_LONGO) e no vídeo
+    que não dá para medir. O mesmo arquivo é medido uma vez só.
+    """
+    return medida_uma_vez(f"continuação de {depois:.2f}", caminho, lambda: _achar_a_continuacao(caminho, depois, timeout))
+
+
+def _som_da_emenda(caminho, timeout):
+    """O som do vídeo (os primeiros 90 s) em números, de -1 a 1, na TAXA_DA_EMENDA; None quando ele não abre."""
     import numpy
     try:
         feito = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vn", "-t", "90", "-ac", "1", "-ar", str(TAXA_DA_EMENDA),
@@ -996,7 +1028,52 @@ def _achar_a_emenda(caminho, antes, timeout):
         return None
     if feito.returncode != 0:
         return None
-    som = numpy.frombuffer(feito.stdout[:len(feito.stdout) // 2 * 2], dtype=numpy.int16).astype(numpy.float64) / 32768
+    return numpy.frombuffer(feito.stdout[:len(feito.stdout) // 2 * 2], dtype=numpy.int16).astype(numpy.float64) / 32768
+
+
+def _onde_se_parece(som, molde, de, ate=None):
+    """(onde, a semelhança, de 0 a 1) do trecho de som mais parecido com o molde que começa entre de e ate (em amostras)."""
+    import numpy
+    # A correlação do molde com o som inteiro, dividida pela energia dos dois.
+    tamanho = 1 << int(numpy.ceil(numpy.log2(len(som) + len(molde))))
+    cruzada = numpy.fft.irfft(numpy.fft.rfft(som, tamanho) * numpy.conj(numpy.fft.rfft(molde, tamanho)), tamanho)
+    soma = numpy.concatenate([[0.0], numpy.cumsum(som ** 2)])
+    energia = numpy.sqrt(numpy.maximum(soma[len(molde):] - soma[:-len(molde)], 1e-9)) * max(float(numpy.linalg.norm(molde)), 1e-9)
+    parecido = (cruzada[:len(energia)] / energia)[de:ate]
+    onde = int(numpy.argmax(parecido))
+    return de + onde, float(parecido[onde])
+
+
+FIM_MAIS_LONGO = 1.2                # s: a música que some por mais que isso já tinha acabado
+
+
+def _achar_a_continuacao(caminho, depois, timeout):
+    import numpy
+    som = _som_da_emenda(caminho, timeout)
+    passo = int(TAXA_DA_EMENDA * PASSO_DA_EMENDA)
+    if som is None or len(som) < TAXA_DA_EMENDA * 4:
+        return None
+    som = som[:len(som) // passo * passo]
+    potencia = (som.reshape(-1, passo) ** 2).mean(axis=1) + 1e-12
+    alvo = float(numpy.median(potencia[-int(12 / PASSO_DA_EMENDA):])) * 10 ** (-QUEDA_DO_COMECO / 10)
+    cheios = numpy.nonzero(potencia >= alvo)[0]
+    some = (len(potencia) - 1 - int(cheios[-1])) * PASSO_DA_EMENDA
+    if some > FIM_MAIS_LONGO:
+        return None
+    # O trecho parecido com o fim cheio dela, com música bastante depois dele.
+    ate, trecho = len(som) - int(some * TAXA_DA_EMENDA), int(TRECHO_DA_EMENDA * TAXA_DA_EMENDA)
+    ultimo = ate - trecho - int((some + depois) * TAXA_DA_EMENDA)
+    if ultimo <= 0:
+        return 0.0, 0.0, some
+    onde, parecido = _onde_se_parece(som, som[ate - trecho:ate], 0, ultimo)
+    return ((onde + trecho) / TAXA_DA_EMENDA if parecido >= SEMELHANCA_DA_EMENDA else 0.0), parecido, some
+
+
+def _achar_a_emenda(caminho, antes, timeout):
+    import numpy
+    som = _som_da_emenda(caminho, timeout)
+    if som is None:
+        return None
     passo = int(TAXA_DA_EMENDA * PASSO_DA_EMENDA)
     if len(som) < TAXA_DA_EMENDA * 4:
         return 0.0, 0.0, 0.0
@@ -1007,20 +1084,66 @@ def _achar_a_emenda(caminho, antes, timeout):
         cheios = (k for k in range(1, int(COMECO_MAIS_LONGO / PASSO_DA_EMENDA))
                   if potencia[k] >= alvo and potencia[k:k + meio_segundo].mean() >= alvo)
         batida = next(cheios, 0) * PASSO_DA_EMENDA
-    # A correlação do trecho que começa na batida com o resto da música, dividida pela energia dos dois.
     molde = som[int(batida * TAXA_DA_EMENDA):int((batida + TRECHO_DA_EMENDA) * TAXA_DA_EMENDA)]
     primeiro = int((antes + batida) * TAXA_DA_EMENDA)
     if len(som) - len(molde) <= primeiro:
         return batida, batida, 0.0
-    tamanho = 1 << int(numpy.ceil(numpy.log2(len(som) + len(molde))))
-    cruzada = numpy.fft.irfft(numpy.fft.rfft(som, tamanho) * numpy.conj(numpy.fft.rfft(molde, tamanho)), tamanho)
-    soma = numpy.concatenate([[0.0], numpy.cumsum(som ** 2)])
-    energia = numpy.sqrt(numpy.maximum(soma[len(molde):] - soma[:-len(molde)], 1e-9)) * max(float(numpy.linalg.norm(molde)), 1e-9)
-    parecido = cruzada[:len(energia)] / energia
-    onde = primeiro + int(numpy.argmax(parecido[primeiro:]))
-    if parecido[onde] < SEMELHANCA_DA_EMENDA:
-        return batida, batida, float(parecido[onde])
-    return batida, onde / TAXA_DA_EMENDA - batida - antes, float(parecido[onde])
+    onde, parecido = _onde_se_parece(som, molde, primeiro)
+    if parecido < SEMELHANCA_DA_EMENDA:
+        return batida, batida, parecido
+    return batida, onde / TAXA_DA_EMENDA - batida - antes, parecido
+
+
+# Música ou só barulho? A música tem batida (a energia que sobe sempre no mesmo passo) ou notas (os picos do som que ficam no
+# mesmo lugar). Medido em 25/12/2026 em 90 sons: as nossas 11, os vídeos da fonte, inteiros e sem a voz, misturas de voz e música
+# e barulhos simulados. Sem música, a batida vai até 0,17 e as notas até 0,8; só o motor, que tem notas e não tem batida, engana.
+BATIDA_DE_MUSICA, NOTAS_DE_MUSICA = 0.24, 1.3
+TAXA_DA_BATIDA, JANELA_DA_BATIDA, PASSO_DA_BATIDA = 11025, 1024, 256        # amostras por segundo, e as da conta
+ENTRE_AS_BATIDAS, QUADROS_DE_UMA_NOTA = (0.28, 1.2), 8                      # s; 8 quadros são uns 0,25 s
+
+
+def batida_e_notas(caminho, timeout=60):
+    """(quanto a batida se repete, de 0 a 1; quantas notas duram, em média) do som do arquivo; (0.0, 0.0) sem dar para medir."""
+    return medida_uma_vez("batida e notas", caminho, lambda: _medir_a_batida(caminho, timeout)) or (0.0, 0.0)
+
+
+def tem_batida(caminho):
+    """O som do arquivo tem a batida de uma música? A que não tem pode ser uma música calma ou só barulho."""
+    return batida_e_notas(caminho)[0] >= BATIDA_DE_MUSICA
+
+
+def soa_como_musica(caminho):
+    """O som do arquivo tem batida ou notas de música? O barulho da cena e a voz sozinha não têm."""
+    return tem_batida(caminho) or batida_e_notas(caminho)[1] >= NOTAS_DE_MUSICA
+
+
+def _medir_a_batida(caminho, timeout):
+    import numpy
+    try:
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vn", "-t", "30", "-ac", "1", "-ar", str(TAXA_DA_BATIDA),
+                                "-f", "s16le", "-"], capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    som = numpy.frombuffer(feito.stdout[:len(feito.stdout) // 2 * 2], dtype=numpy.int16).astype(numpy.float64)
+    if feito.returncode != 0 or len(som) < TAXA_DA_BATIDA * 4:
+        return None
+    volume = float(numpy.sqrt((som ** 2).mean()))
+    if volume < 1.0:
+        return 0.0, 0.0
+    som *= 0.1 / volume
+    janela, passo = JANELA_DA_BATIDA, PASSO_DA_BATIDA
+    quadros = numpy.stack([som[i:i + janela] for i in range(0, len(som) - janela, passo)]) * numpy.hanning(janela)
+    espectro = numpy.abs(numpy.fft.rfft(quadros, axis=1))
+    sobe = numpy.maximum(0.0, numpy.diff(numpy.log1p(1000 * espectro), axis=0)).sum(axis=1)
+    sobe -= sobe.mean()
+    repete = numpy.correlate(sobe, sobe, "full")[len(sobe) - 1:]
+    de, ate = (int(segundos * TAXA_DA_BATIDA / passo) for segundos in ENTRE_AS_BATIDAS)
+    # Uma nota é um pico do espectro, a menos de 20 dB do mais alto, no mesmo lugar por QUADROS_DE_UMA_NOTA seguidos.
+    meio = espectro[:, 1:-1]
+    pico = ((meio > espectro[:, :-2]) & (meio > espectro[:, 2:])
+            & (meio > 0.1 * espectro.max(axis=1, keepdims=True)))
+    ficam = numpy.logical_and.reduce([pico[k:len(pico) - QUADROS_DE_UMA_NOTA + 1 + k] for k in range(QUADROS_DE_UMA_NOTA)])
+    return float(repete[de:ate].max() / max(float(repete[0]), 1e-9)), float(ficam.sum(axis=1).mean())
 
 
 # O que já foi medido de cada arquivo (o volume do som, as trocas de cena), enquanto ele não muda: a música, a narração e a
@@ -1051,7 +1174,7 @@ def _um_por_vez(chave):
                 del _travas_dos_arquivos[chave]
 
 
-def _medida_uma_vez(nome, caminho, medir):
+def medida_uma_vez(nome, caminho, medir):
     """O que medir() diz do arquivo, guardado enquanto ele não muda (marca_do_arquivo); o None é medido de novo."""
     marca = marca_do_arquivo(caminho)
     if marca is None:
@@ -1077,7 +1200,7 @@ def volume_do_som(caminho, timeout=120):
     ffmpeg; None sem a trilha de áudio, no silêncio ou quando não dá para medir (P222 1). O mesmo arquivo, sem mudar, é
     medido uma vez só.
     """
-    return _medida_uma_vez("volume", caminho, lambda: _medir_o_volume(caminho, timeout))
+    return medida_uma_vez("volume", caminho, lambda: _medir_o_volume(caminho, timeout))
 
 
 def _medir_o_volume(caminho, timeout):
@@ -1107,7 +1230,7 @@ def cortes(caminho, limiar=0.30, timeout=120):
     Os segundos em que o próprio vídeo troca de cena, com a nota da mudança acima do limiar, na ordem: das trocas a menos de
     TROCA_JUNTA_S uma da outra, a mais forte. [] sem nenhuma ou quando ele não abre. O mesmo arquivo é medido uma vez só.
     """
-    notas = _medida_uma_vez("trocas de cena", caminho, lambda: _notas_das_trocas(caminho, timeout)) or ()
+    notas = medida_uma_vez("trocas de cena", caminho, lambda: _notas_das_trocas(caminho, timeout)) or ()
     juntas = []
     for t, nota in notas:
         if nota <= limiar:
@@ -1161,7 +1284,7 @@ def mudo(caminho, timeout=120):
         return False
     if not tem_audio(caminho):
         return True
-    volumes = _medida_uma_vez("janelas", caminho, lambda: som_por_janela(caminho, timeout=timeout) or None)
+    volumes = medida_uma_vez("janelas", caminho, lambda: som_por_janela(caminho, timeout=timeout) or None)
     return bool(volumes) and max(volumes) <= VOLUME_DO_MUDO
 
 

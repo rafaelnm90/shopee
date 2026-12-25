@@ -243,3 +243,66 @@ def test_a_legenda_da_amostra_diz_o_antes_e_o_depois():
 
 def test_a_acao_desconhecida_mostra_a_ajuda():
     assert sep.main(["outra"]) == 2
+
+
+# --- A música do vídeo sem a voz, para a abertura (25/12/2026) ---
+
+def _tom(segundos, volume=0.2):
+    t = np.arange(int(segundos * sep.TAXA)) / sep.TAXA
+    return np.stack([volume * np.sin(2 * np.pi * 330 * t)] * 2).astype(np.float32)
+
+
+def test_a_musica_sem_a_voz_vale_quando_e_musica_e_o_video_e_separado_uma_vez_so(monkeypatch, tmp_path):
+    video = str(tmp_path / "v.mp4")
+    open(video, "wb").write(b"v")
+    volume, musica, separados = -30.0, True, []
+    monkeypatch.setattr(sep, "ler_o_som", lambda caminho: _tom(20.0))
+    monkeypatch.setattr(sep, "_modelo", lambda: "o modelo")
+    monkeypatch.setattr(sep, "separar", lambda som, prever: separados.append((som.shape[1] / sep.TAXA, prever)) or (som * 0, som))
+    monkeypatch.setattr(sep.videos, "volume_do_som", lambda caminho: volume)
+    monkeypatch.setattr(sep.videos, "soa_como_musica", lambda caminho: musica)
+    monkeypatch.setattr(sep.videos, "tem_batida", lambda caminho: True)
+    som, medido, batida = sep.so_a_musica(video)
+    assert som.startswith(b"RIFF") and medido == -30.0 and batida
+    assert sep.so_a_musica(video)[0] == som and separados == [(sep.SEGUNDOS_DA_MUSICA, "o modelo")]
+    # A baixa demais e o que não é música não valem; nem eles são medidos de novo.
+    for volume, musica in ((-50.0, True), (-30.0, False), (None, True)):
+        video = str(tmp_path / f"{volume}{musica}.mp4")
+        open(video, "wb").write(b"v")
+        assert sep.so_a_musica(video) is None and sep.so_a_musica(video) is None
+    assert len(separados) == 4
+
+
+def test_sem_o_modelo_ou_sem_o_som_nao_ha_musica_para_a_abertura(monkeypatch):
+    monkeypatch.setattr(sep, "ler_o_som", lambda caminho: None)
+    assert sep.so_a_musica("v.mp4") is None
+
+    def sem_modelo():
+        raise FileNotFoundError
+    monkeypatch.setattr(sep, "ler_o_som", lambda caminho: _tom(5.0))
+    monkeypatch.setattr(sep, "_modelo", sem_modelo)
+    assert sep.so_a_musica("v.mp4") is None
+    # A separação que falha no meio também não segura o vídeo.
+    monkeypatch.setattr(sep, "_modelo", lambda: "o modelo")
+    monkeypatch.setattr(sep, "separar", lambda som, prever: 1 / 0)
+    assert sep.so_a_musica("v.mp4") is None
+
+
+def test_a_separacao_do_envio_serve_tambem_para_a_abertura(monkeypatch, tmp_path):
+    # Nos rascunhos do robô e no assistente, o vídeo com fala já foi separado: a abertura não o separa de novo.
+    video, destino = str(tmp_path / "v.mp4"), str(tmp_path / "d.mp4")
+    open(video, "wb").write(b"v")
+    lidos = []
+
+    def ler(caminho):
+        lidos.append(os.path.basename(caminho))
+        return _tom(19.0)
+    monkeypatch.setattr(sep, "ler_o_som", ler)
+    monkeypatch.setattr(sep, "_modelo", lambda: "o modelo")
+    monkeypatch.setattr(sep, "separar", lambda som, prever: (som, som * 0.5))
+    monkeypatch.setattr(sep.videos, "volume_do_som", lambda caminho: -16.0 if "voz" in caminho else -30.0)
+    monkeypatch.setattr(sep.videos, "soa_como_musica", lambda caminho: True)
+    monkeypatch.setattr(sep.videos, "tem_batida", lambda caminho: False)
+    assert sep._separar(video, destino, str(tmp_path))[0] == sep.SEM_ABAFAR and lidos == ["v.mp4", "musica.wav"]
+    som, medido, batida = sep.so_a_musica(video)
+    assert som.startswith(b"RIFF") and medido == -30.0 and not batida and lidos == ["v.mp4", "musica.wav"]

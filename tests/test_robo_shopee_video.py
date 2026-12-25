@@ -14100,7 +14100,7 @@ def test_rascunho_da_fonte_com_o_corpo_do_claude_vai_sem_a_narracao_e_fora_das_m
     assert "medir_a_abertura" not in opcoes and "narracao" not in edicao and "sem_a_chamada" not in opcoes
     # O vídeo pronto é medido antes do rascunho, e o que sai com defeito vai ao registro (23/12/2026, 22h11).
     import olhar_critico
-    monkeypatch.setattr(olhar_critico, "defeitos", lambda pronto, original, abertura: [olhar_critico.MUDO]
+    monkeypatch.setattr(olhar_critico, "defeitos", lambda pronto, original, abertura, fecho: [olhar_critico.MUDO]
                         if os.path.exists(pronto) or original == "" else [])
     # O que o Claude pediu para o corpo dele: sem a chamada vermelha, no vídeo em que a voz já a faz (23/12/2026).
     robo.copiar_para_o_rascunho(dict(video, sem_a_chamada=True, miniatura_em=2.0, som_da_capa=True), "autorais",

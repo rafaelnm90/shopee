@@ -9,8 +9,12 @@ presente com o lacre dourado, que se parte, e as abas se abrem, ou, nos livros e
 atrás dela, e, nas mochilas, bolsas e estojos, o tecido na cor do produto com o zíper dourado que corre e abre a tela. O último
 quadro é o 1º do vídeo, para um emendar no outro.
 
-O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro":
-[x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s}. Os tempos e os tamanhos são os do
+O fecho do vídeo é a mesma cena de trás para a frente, por cima do último quadro dele: a luz apaga, a cortina fecha, o zíper
+corre de volta, e, com a tela fechada, a frase entra e fica.
+
+O plano (JSON): {"quadro": o PNG do 1º quadro (no fecho, o do último), no tamanho do vídeo, "cena": uma de CENAS, "cor":
+[r, g, b], "centro": [x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s, "fecho": true só no
+fecho, e aí "revela" é quanto a tela leva para fechar}. Os tempos e os tamanhos são os do
 molde que o Rafael aprovou (24/12/2026, P463 1): DECISOES.md, Trabalho com o Claude. As medidas são as da tela de
 720x1280 e viram px do vídeo na hora de desenhar (E): a frase sai nítida no tamanho do vídeo, e o que é macio (as
 dobras da cortina, a luz do holofote, o escuro) é feito na tela menor e aumentado, sem diferença e em menos da metade do
@@ -123,8 +127,8 @@ class Frase:
     contas do lugar são na tela menor, e de e ate (a faixa que ela ocupa) também.
     """
 
-    def __init__(self, frase, revela, meio=MEIO_DA_FRASE, larga=LARGURA_DA_FRASE):
-        self.revela = revela
+    def __init__(self, frase, revela, meio=MEIO_DA_FRASE, larga=LARGURA_DA_FRASE, fica=False):
+        self.revela, self.fica = revela, fica           # fica: ela não some depois de revela (o fecho)
         linhas = [linha for linha in frase.get("linhas") or () if linha]
         forte = frase["forte"]
         tamanho = _que_cabe(forte, SERIFA, 700, LETRA_DA_FORTE, MENOR_DA_FORTE, larga)
@@ -164,7 +168,7 @@ class Frase:
 
     def _some(self, t):
         """De 1 a 0: a frase vai embora logo depois de a imagem começar a se revelar."""
-        return 1.0 if t < self.revela + 0.12 else max(0.0, 1 - (t - self.revela - 0.12) / SAIDA_DA_FRASE)
+        return 1.0 if self.fica or t < self.revela + 0.12 else max(0.0, 1 - (t - self.revela - 0.12) / SAIDA_DA_FRASE)
 
     def a_vista(self, t):
         """De 0 a 1: quanto dela está na tela (o fio da cortina se apaga atrás das letras)."""
@@ -781,16 +785,27 @@ def _com_o_ziper(imagem, panos, t, p, por_quadro):
         pronta = pronta * (1 - cobre[..., None]) + cor * cobre[..., None]
     pronta = np.clip(pronta, 0, 255).astype(np.uint8)
     if x < LARGURA + 120:
-        # O puxador fica para trás na corrida e balança um pouco parado.
-        anda = x - _corrida(max(0.0, p - por_quadro))[0]
-        graus = -min(anda * 1.1, 52) if anda >= 1 else 6 * math.sin(t * 5)
+        # O puxador fica para trás de para onde o cursor corre, e balança um pouco com ele parado.
+        anda = x - _corrida(min(max(0.0, p - por_quadro), 1.0))[0]
+        graus = -math.copysign(min(abs(anda) * 1.1, 52), anda) if abs(anda) >= 1 else 6 * math.sin(t * 5)
         base.colar(pronta, _o_cursor(int(round(graus / 4)) * 4), x - 210, linha - 210)
     return pronta.astype(np.float32)
+
+
+# No fecho, a cena anda para trás a partir do fim dela: no tempo REVELA_NO_FECHO, a tela está toda fechada, e a frase, que
+# começa a entrar um pouco antes, brilha uma vez e fica. Nele, a miniatura está na tela, no alto: a frase da caixa e a do zíper
+# ficam embaixo dela.
+REVELA_NO_FECHO, ENTRA_ANTES, BRILHA_EM = 1.45, 0.12, 1.25
+MEIO_NO_FECHO = {CAIXA: 455, ZIPER: 426}
 
 
 class Cena:
     def __init__(self, plano):
         self.cena, self.revela, self.duracao = plano["cena"], float(plano["revela"]), float(plano["duracao"])
+        # O fecho fecha a tela em `fecha` segundos; dentro dela, o tempo é o da cena de abrir.
+        self.fecha = self.revela if plano.get("fecho") else 0.0
+        if self.fecha:
+            self.revela, self.duracao = REVELA_NO_FECHO, REVELA_NO_FECHO + REVELACAO[self.cena]
         self.quadro = np.asarray(Image.open(plano["quadro"]).convert("RGB").resize((LARGURA, ALTURA)))
         self.tom, self.centro = _tom_da_cortina(plano.get("cor")), plano.get("centro") or (MEIO[0], 700)
         # A imagem no escuro, feita uma vez: a cada quadro, só a câmera chega perto dela.
@@ -800,7 +815,9 @@ class Cena:
         # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar. Na caixa e no livro, o do
         # selo dourado; no tecido, o do zíper.
         meio = {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA, LIVRO: MEIO_NO_LIVRO, ZIPER: MEIO_NO_ZIPER}.get(self.cena, MEIO_DA_FRASE)
-        self.frase = Frase(plano["frase"], self.revela, meio, LARGURA_NO_LIVRO if self.cena == LIVRO else LARGURA_DA_FRASE)
+        meio = MEIO_NO_FECHO.get(self.cena, meio) if self.fecha else meio
+        self.frase = Frase(plano["frase"], BRILHA_EM if self.fecha else self.revela, meio,
+                           LARGURA_NO_LIVRO if self.cena == LIVRO else LARGURA_DA_FRASE, fica=bool(self.fecha))
 
     def _atras_da_frase(self, t):
         """Por linha da tela menor, quanto do galão da cortina se apaga atrás das letras, com as pontas macias."""
@@ -809,6 +826,14 @@ class Cena:
         return 0.92 * dentro * self.frase.a_vista(t)
 
     def no_tempo(self, t):
+        if not self.fecha:
+            return self._em(t, t)
+        falta = (self.fecha - t) / self.fecha           # de 1 (a tela aberta) a 0 (fechada), e daí para baixo
+        na_cena = self.revela + falta * REVELACAO[self.cena] if falta > 0 else max(0.0, self.revela - (t - self.fecha))
+        return self._em(na_cena, t - self.fecha + ENTRA_ANTES)
+
+    def _em(self, t, da_frase):
+        """O quadro da cena no tempo t, com a frase no tempo da_frase: são o mesmo na cena de abrir."""
         p = min(max((t - self.revela) / REVELACAO[self.cena], 0.0), 1.0)
         # A câmera chega perto devagar e termina a volta junto com a revelação.
         longe = CAMERA_LONGE[self.cena] - 1
@@ -820,7 +845,7 @@ class Cena:
             luz = _luz_no_tempo(p)
             pronta = _aumentada(self.no_escuro, perto) * max(0.0, 1 - luz) + imagem.astype(np.float32) * luz
         elif self.cena == CORTINA:
-            pronta = _com_a_cortina(imagem, t, base.suave(p), self.tom, self._atras_da_frase(t))
+            pronta = _com_a_cortina(imagem, t, base.suave(p), self.tom, self._atras_da_frase(da_frase))
         elif self.cena == EMBACADO:
             pronta = _embacada(imagem, p)
         elif self.cena == HOLOFOTE:
@@ -828,27 +853,28 @@ class Cena:
         elif self.cena == CAIXA:
             # A frase vai impressa na aba de cima e se abre com ela.
             tampa = self.tampa.copy()
-            self.frase.no_quadro(tampa, t, fica=True)
+            self.frase.no_quadro(tampa, da_frase, fica=True)
             pronta = _com_a_caixa(imagem, tampa, p)
         elif self.cena == LIVRO:
             # A frase vai gravada na capa, no meio dela, que a lombada empurra para a direita.
             desvio = round(E * LOMBADA / 2)
             capa = np.roll(self.tampa, -desvio, axis=1)
-            self.frase.no_quadro(capa, t, fica=True)
+            self.frase.no_quadro(capa, da_frase, fica=True)
             pronta = _com_o_livro(imagem, np.roll(capa, desvio, axis=1), p)
         elif self.cena == ZIPER:
             # A frase vai bordada na parte de cima do tecido e sobe com ela.
             (cima, cobre), de_baixo = self.tampa
             cima = cima.copy()
-            self.frase.no_quadro(cima, t, fica=True)
-            pronta = _com_o_ziper(imagem, ((cima, cobre), de_baixo), t, p, 1 / QUADROS / REVELACAO[ZIPER])
+            self.frase.no_quadro(cima, da_frase, fica=True)
+            por_quadro = -1 / QUADROS / self.fecha if self.fecha else 1 / QUADROS / REVELACAO[ZIPER]
+            pronta = _com_o_ziper(imagem, ((cima, cobre), de_baixo), t, p, por_quadro)
         else:
             tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)
-            self.frase.no_quadro(tapa, t, fica=True)
+            self.frase.no_quadro(tapa, da_frase, fica=True)
             pronta = _cortada(imagem, tapa, t, self.revela)
         quadro = np.clip(pronta, 0, 255).astype(np.uint8)
         if self.cena not in (CORTE, CAIXA, LIVRO, ZIPER):
-            self.frase.no_quadro(quadro, t)
+            self.frase.no_quadro(quadro, da_frase)
         return quadro
 
 

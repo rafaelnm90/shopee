@@ -590,6 +590,17 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - embaixo da fala, uns 10 dB abaixo dela no trecho, na faixa em que a voz tem pouco som (de 2 a 7 kHz), e a fala transcrita de
       novo tem de sair igual, palavra por palavra.
 
+70. **A abertura com uma música e o vídeo com outra (25/12, 1h54).** Na amostra do porta-joias, uma das nossas tocava na capa e na
+    frase, sumia, e a do vídeo entrava depois de um buraco: "dá um choque de quebra de ritmo". **Regras**:
+    - uma música só, da capa ao fim. A do vídeo em que ninguém fala abre no trecho dela igual ao da emenda
+      (`videos.emenda_da_musica`); a do vídeo com fala sai de baixo da voz (`separacao_shopee_video.so_a_musica`); a nossa, posta no
+      vídeo sem música, começa já na capa;
+    - o vídeo com fala e sem música que leva só o som da cena na abertura está certo; outra música ali, não;
+    - no "tem música?" da IA não se confia sozinho: ela disse que não num vídeo com a música bem alta. A batida do som responde
+      (`videos.tem_batida`);
+    - antes de mandar, comparar o som dos primeiros segundos com o do vídeo de origem e o das 11 músicas, e olhar o volume de 0,1 em
+      0,1 s na hora em que o produto aparece: nenhum buraco ali.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
