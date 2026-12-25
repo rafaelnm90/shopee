@@ -606,16 +606,19 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
 
 def linha_da_escolha(escolha):
     """
-    A linha dos passos que diz por que este vídeo veio antes dos outros, ou, no do produto que o Rafael pediu ("pedido"), de onde ele
-    veio; "" no que veio só por ser o mais novo.
+    A linha dos passos que diz por que este vídeo veio antes dos outros, ou, no do produto que o Rafael pediu ("pedido"; "do_claude", o
+    porquê do que o Claude escolheu), de onde ele veio; "" no que veio só por ser o mais novo.
     """
+    comercial = "Não há vídeo deste produto nos grupos: eu fiz este comercial com a foto do anúncio."
     if not escolha or (escolha.get("entre") or 0) < 2 and not escolha.get("pedido"):
-        return ""
+        return f"🎬 {comercial}\n" if escolha and escolha.get("comercial") else ""
     vendas = int(escolha.get("vendas") or 0)
     vendidos = f"{vendas:,} vendidos".replace(",", ".") if vendas else "sem venda recente no anúncio"
     nota = f", nota {escolha['nota']:.1f}".replace(".", ",") if escolha.get("nota") else ""
     if escolha.get("pedido"):
-        return (f"🙋 O produto que você pediu: uns {_reais(escolha.get('valor') or 0)} por venda, {vendidos}{nota}. "
+        quem = (f"🎬 Escolhi este produto: {html.escape(escolha['do_claude'])}. Uns" if escolha.get("do_claude")
+                else "🙋 O produto que você pediu: uns")
+        return (f"{quem} {_reais(escolha.get('valor') or 0)} por venda, {vendidos}{nota}. "
                 + (f"Não achei vídeo dele nos grupos: eu fiz este comercial com a foto {escolha['da_foto']}." if escolha.get("da_foto")
                    else "Achei este vídeo dele nos grupos.") + "\n")
     do_dia = escolha.get("do_dia") and escolha.get("ja_vendeu")
@@ -633,7 +636,7 @@ def linha_da_escolha(escolha):
     a_mais = " e ".join(frase for frase in a_mais if frase)
     return (f"💰 {motivo}: uns {_reais(escolha.get('valor') or 0)} por venda, {vendidos}{nota}."
             + (f" Também {a_mais}." if a_mais else "")
-            + (" Não há vídeo deste produto nos grupos: eu fiz este comercial com a foto do anúncio." if escolha.get("comercial") else "")
+            + (f" {comercial}" if escolha.get("comercial") else "")
             + "\n")
 
 
@@ -2045,6 +2048,7 @@ async def enviar_este(bot, admin_id, guardado, pedido, agora=None, fonte=FONTE_P
     da_foto = {video_do_produto.COM_A_FOTO_DELE: "que você mandou", video_do_produto.COM_A_DO_ANUNCIO: "do anúncio"}
     video = {"id": guardado["id"], "arquivo": guardado["caminho_video"], "link": guardado["link_original"], "nome": guardado["nome"],
              "pedido": True, "escolha": {**{campo: pedido.get(campo) for campo in ("valor", "vendas", "nota")}, "pedido": True,
+                                         "do_claude": pedido.get("do_claude") or "",
                                          "da_foto": da_foto.get(pedido.get("jeito"), "do anúncio") if guardado.get("comercial") else ""}}
     medida = {"comeco": time.monotonic(), "videos": 1}
     try:

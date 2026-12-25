@@ -848,6 +848,9 @@ def test_quando_nenhum_paga_bem_vai_o_que_paga_mais_e_os_passos_dizem():
         "nota 4,8. Também já vendeu pelos seus vídeos nesta semana.\n")
     # Sem comparação (o único da fila ou o mais novo por falta de oferta), nenhuma linha.
     assert asv.linha_da_escolha(None) == asv.linha_da_escolha(dict(escolha, entre=1)) == ""
+    # O comercial que eu fiz diz o que é também quando ele é o único da fila.
+    assert asv.linha_da_escolha({"entre": 1, "comercial": True}) == (
+        "🎬 Não há vídeo deste produto nos grupos: eu fiz este comercial com a foto do anúncio.\n")
 
 
 def test_a_escolha_que_demora_nao_segura_o_video(monkeypatch):
@@ -3086,6 +3089,21 @@ def test_os_passos_dizem_de_onde_veio_o_video_pedido(monkeypatch, jeito, comerci
     assert rodar(asv.enviar_este(None, 42, guardado, {"valor": 3.0, "vendas": 0, "nota": 0, "jeito": getattr(vp, jeito)})) == asv.SEM_EDICAO
     linha = asv.linha_da_escolha(vistos[0]["escolha"])
     assert frase in linha and "sem venda recente no anúncio" in linha and vistos[0]["pedido"] is True
+
+
+def test_o_produto_que_o_claude_escolheu_diz_o_porque(monkeypatch):
+    # Pelo avisar.yml (acao=video-do-produto): a linha não diz que foi ele quem pediu, e o porquê vai escapado no HTML.
+    vistos = []
+
+    async def preparar(bot, admin_id, video, *_a, **_k):
+        vistos.append(video)
+        return asv.SEM_EDICAO
+    monkeypatch.setattr(asv, "_preparar_e_enviar", preparar)
+    pedido = {"valor": 13.8, "vendas": 900, "nota": 4.9, "jeito": "", "do_claude": "vende <muito> e não tem vídeo"}
+    rodar(asv.enviar_este(None, 42, _do_pedido(comercial=True), pedido))
+    assert asv.linha_da_escolha(vistos[0]["escolha"]) == (
+        "🎬 Escolhi este produto: vende &lt;muito&gt; e não tem vídeo. Uns R$ 13,80 por venda, 900 vendidos, nota 4,9. Não achei "
+        "vídeo dele nos grupos: eu fiz este comercial com a foto do anúncio.\n")
 
 
 def test_o_erro_no_video_pedido_fica_no_registro(monkeypatch):
