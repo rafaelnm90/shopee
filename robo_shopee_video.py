@@ -89,6 +89,7 @@ import time
 import unicodedata
 from collections import namedtuple
 from datetime import datetime, timedelta
+from xml.etree import ElementTree as ET
 
 import android_virtual as av
 import apelacoes_shopee_video as apelacoes
@@ -9856,10 +9857,11 @@ ROLADAS_DA_GRADE = 6
 # Durante o curso (P457 1), a leitura vai junto da Saúde da manhã, em uns 2 min: menos telas, que bastam para os vídeos
 # que o Rafael posta à mão, os mais novos da grade.
 ROLADAS_NO_CURSO = 3
-# Uma vez por mês, fora do curso, a leitura vai até o fim da grade: os vídeos que o Rafael postou à mão antes do robô, os
-# que mais venderam, ao lado dos posts do robô (visualizacoes.grade_na_ordem). DECISOES.md, Shopee Vídeo.
+# Uma vez por semana, fora do curso, a leitura vai até o fim da grade: os vídeos que o Rafael postou à mão antes do robô, os
+# que mais venderam, ao lado dos posts do robô (visualizacoes.grade_na_ordem), e quantos estão sem produto, porque a Shopee tira
+# o anúncio que acabou (mensagem dele de 25/12/2026, 18h03). DECISOES.md, Shopee Vídeo.
 ROLADAS_DA_GRADE_INTEIRA = 60
-DIAS_ENTRE_AS_GRADES_INTEIRAS = 28
+DIAS_ENTRE_AS_GRADES_INTEIRAS = 7
 PROCESSO_DA_GRADE = "vídeos no Perfil"
 # A capa do vídeo novo pode demorar a carregar na grade: até tantas tentativas, com a pausa entre elas.
 TENTATIVAS_DA_MARCA, PAUSA_DA_MARCA = 3, 4
@@ -9946,13 +9948,33 @@ def marcar_o_post(d, ident, caixa):
     return None
 
 
+# O vídeo com produto tem uma sacolinha no canto de cima, à direita, da capa na grade; o sem produto, não (as telas do Motorola,
+# 25/12/2026). Ela é um desenho pequeno e quadrado, sem texto: só a árvore crua da tela a mostra.
+LADO_DA_SACOLINHA = (40, 100)
+_NUMERO_NA_GRADE = re.compile(r"\bvideo (\d+)$")
+
+
+def _sacolinhas(xml):
+    """O centro de cada desenho pequeno e quadrado da tela: as sacolinhas da grade estão entre eles."""
+    try:
+        nos = ET.fromstring(xml).iter("node")
+    except (ET.ParseError, TypeError):
+        return []
+    menor, maior = LADO_DA_SACOLINHA
+    caixas = [ps._limites(no) for no in nos if no.get("class", "").endswith("ImageView")]
+    return [((x1 + x2) // 2, (y1 + y2) // 2) for x1, y1, x2, y2 in filter(None, caixas)
+            if menor <= x2 - x1 <= maior and menor <= y2 - y1 <= maior]
+
+
 def quadros_da_grade(xml):
     """
     Os vídeos da grade do Perfil que estão inteiros na tela, na ordem dela, sem o quadro
-    "Rascunhos: N": [{"caixa", "fixado", "vistas"}], vistas o número embaixo do quadro (None
-    quando ele não aparece).
+    "Rascunhos: N": [{"caixa", "fixado", "vistas", "produto", "numero"}], vistas o número embaixo do quadro (None
+    quando ele não aparece), produto se a capa tem a sacolinha e numero o lugar do vídeo na grade inteira, que o app dá
+    (None sem ele).
     """
     textos = [el for el in (ps.elementos(xml) if xml else []) if el["texto"].strip()]
+    sacolinhas = _sacolinhas(xml)
     quadros = []
     for quadro in quadros_da_lista(xml):
         dentro = [el for el in textos if ps._dentro(ps._centro(el), quadro["caixa"])]
@@ -9960,8 +9982,12 @@ def quadros_da_grade(xml):
             continue
         numeros = [interacoes.contagem(el["texto"]) for el in dentro if ps._normal(el["texto"]) != "fixado"]
         numeros = [n for n in numeros if n is not None]
+        x1, y1, x2, y2 = quadro["caixa"]
+        canto = (x2 - (x2 - x1) * 0.34, y1, x2, y1 + (y2 - y1) * 0.25)
+        lugar = _NUMERO_NA_GRADE.search(quadro["descricao"] or "")
         quadros.append({"caixa": quadro["caixa"], "fixado": any(ps._normal(el["texto"]) == "fixado" for el in dentro),
-                        "vistas": numeros[-1] if numeros else None})
+                        "vistas": numeros[-1] if numeros else None, "produto": any(ps._dentro(s, canto) for s in sacolinhas),
+                        "numero": int(lugar.group(1)) if lugar else None})
     altura = max((q["caixa"][3] - q["caixa"][1] for q in quadros), default=0)
     return [q for q in quadros if q["caixa"][3] - q["caixa"][1] >= altura * QUADRO_INTEIRO]
 
@@ -9979,7 +10005,7 @@ def anotar_visualizacoes(d, agora=None, no_curso=False, inteira=None):
     grade até ROLADAS_DA_GRADE vezes, até achar todos ou chegar ao fim. Na primeira tela, anota
     também as dos fixados (P300 1). Todos os vídeos lidos, também os que o Rafael postou à mão, ficam na grade do dia
     (_guardar_a_grade_do_dia, P457 1). no_curso: a leitura junto da Saúde da manhã, com o robô pausado pelo curso, que
-    olha ROLADAS_NO_CURSO telas a mais mesmo sem nenhum post do robô. Fora do curso, uma vez por mês, vai até o fim da
+    olha ROLADAS_NO_CURSO telas a mais mesmo sem nenhum post do robô. Fora do curso, uma vez por semana, vai até o fim da
     grade (grade_inteira_pendente), e também com inteira=True, o passo grade do explorar. Devolve (achados, procurados).
     """
     limite = _momento(agora_br(agora) - timedelta(days=DIAS_DAS_VISUALIZACOES))
@@ -9991,7 +10017,7 @@ def anotar_visualizacoes(d, agora=None, no_curso=False, inteira=None):
     if inteira is None:
         inteira = not no_curso and grade_inteira_pendente(agora)
     ir_ao_perfil(d)
-    achados, vistos, anterior, todos = {}, set(), None, []
+    achados, vistos, anterior, todos, com_produto = {}, set(), None, [], {}
     roladas = ROLADAS_NO_CURSO if no_curso else ROLADAS_DA_GRADE_INTEIRA if inteira else ROLADAS_DA_GRADE
     for rolada in range(roladas + 1):
         if rolada:
@@ -10013,7 +10039,9 @@ def anotar_visualizacoes(d, agora=None, no_curso=False, inteira=None):
         # O quadro que já apareceu antes da rolada não conta de novo.
         novos = [q for q in quadros if q not in vistos]
         vistos.update(quadros)
-        todos += visualizacoes.sem_repetir([(marca, vistas, q["fixado"]) for (marca, vistas), q in zip(quadros, caixas)], todos)
+        todos += visualizacoes.sem_repetir([(marca, vistas, q["fixado"], q["produto"])
+                                            for (marca, vistas), q in zip(quadros, caixas)], todos)
+        com_produto.update({q["numero"]: (q["produto"], q["fixado"]) for q in caixas if q["numero"] is not None})
         faltam = [(r["id"], r["marca"]) for r in procurados if r["id"] not in achados]
         achados.update(visualizacoes.casar(novos, faltam))
         if quadros == anterior or (procurados and not no_curso and not inteira and len(achados) == len(procurados)):
@@ -10021,6 +10049,8 @@ def anotar_visualizacoes(d, agora=None, no_curso=False, inteira=None):
         anterior = quadros
     momento = _momento(agora)
     _guardar_a_grade_do_dia(todos, mandados, momento)
+    if inteira:
+        visualizacoes.guardar_a_conta_dos_produtos(com_produto, momento)
     if inteira and todos:
         gravar_estado(grade_inteira_em=momento)
     if not procurados:
@@ -10035,6 +10065,82 @@ def anotar_visualizacoes(d, agora=None, no_curso=False, inteira=None):
         _guardar_caso(d, "visualizacoes", "nenhum achado", MOTIVO_DAS_VISUALIZACOES, agora=agora)
     registro_processos.registrar(REGISTRO, PROCESSO_DAS_VISUALIZACOES, "lidas", detalhe, ok=bool(achados))
     return len(achados), len(procurados)
+
+
+# De tempo em tempo, os vídeos do Perfil abertos dentro do app, como quem o visita vê: "Eu gostaria q de tempo em tempo vc tbm
+# verifique alguns vídeos aleatórios que estão sendo postados no meu perfil" (o Rafael, 25/12/2026, 18h04). O 1º é um dos mais novos,
+# e os outros, mais para baixo, ao acaso. Só olha: o único toque é na capa, para abrir. As folhas vão num caso, para o Claude ver a
+# legenda e os textos por baixo dos ícones, da busca e do cartão do produto. DECISOES.md, Shopee Vídeo.
+VIDEOS_PARA_OLHAR = 3
+PRINTS_DO_VIDEO = (1.5, 2.5, 3.0, 3.5)      # a espera antes de cada print do vídeo aberto (s)
+TELAS_ENTRE_OS_VIDEOS = (2, 8)
+ROTULO_DE_IA_NO_VIDEO = "identificado como conteúdo gerado por ia"
+
+
+def _abrir_um_da_grade(d, sorteio, do_comeco):
+    """Toca na capa de um vídeo da tela da grade, ao acaso (do_comeco: um dos mais novos, fora os fixados). Devolve o quadro."""
+    quadros = [q for q in quadros_da_grade(tela(d)) if not (do_comeco and q["fixado"])]
+    if not quadros:
+        raise Parada("a grade do Perfil não apareceu")
+    quadro = sorteio.choice(quadros)
+    ponto = ps._centro(quadro)
+    if ps.proibido_no_ponto(tela(d), *ponto):
+        raise Parada("há um botão proibido em cima da capa do vídeo")
+    d.click(*ponto)
+    pausa(3)
+    return quadro
+
+
+def _o_video_aberto(xml):
+    """O que a tela do vídeo aberto diz dele: {"produto", "comentarios", "rotulo_de_ia"}; None sem o player."""
+    lista = ps.elementos(xml)
+    if not any(el["id"].startswith("rn_vod_player_view") for el in lista):
+        return None
+    balao = next((el for el in lista if el["descricao"].startswith("click video comment")), None)
+    numeros = [interacoes.contagem(el["texto"]) for el in lista if balao and el["texto"] and ps._dentro(ps._centro(el), balao["caixa"])]
+    return {"produto": any(el["descricao"].endswith("video product icon") for el in lista),
+            "comentarios": next((n for n in numeros if n is not None), 0),
+            "rotulo_de_ia": any(ps._normal(el["texto"]).startswith(ROTULO_DE_IA_NO_VIDEO) for el in lista)}
+
+
+def olhar_videos_do_perfil(d, quantos=VIDEOS_PARA_OLHAR, sorteio=random):
+    """
+    Abre alguns vídeos do Perfil dentro do app e guarda num caso, de cada um, os prints em alguns momentos e o que a tela diz: as
+    visualizações, se tem o produto, os comentários e o Rótulo de IA. Devolve [o que cada um mostrou].
+    """
+    from PIL import Image
+    ir_ao_perfil(d)
+    olhados, folhas = [], []
+    for i in range(quantos):
+        if i:
+            for _ in range(sorteio.randint(*TELAS_ENTRE_OS_VIDEOS)):
+                ps.rolar(d)
+                pausa(1.5)
+            pausa(2)
+        quadro = _abrir_um_da_grade(d, sorteio, do_comeco=not i)
+        visto = _o_video_aberto(tela(d))
+        if visto is None:
+            raise Parada("o vídeo da grade não abriu")
+        prints = []
+        for espera in PRINTS_DO_VIDEO:
+            pausa(espera)
+            print_ = d.screenshot().convert("RGB")
+            prints.append(print_.resize((540, round(print_.height * 540 / print_.width))))
+        folha = Image.new("RGB", (sum(p.width for p in prints), max(p.height for p in prints)))
+        for lugar, print_ in enumerate(prints):
+            folha.paste(print_, (sum(p.width for p in prints[:lugar]), 0))
+        folhas.append(folha)
+        olhados.append(dict(visto, numero=quadro["numero"], vistas=quadro["vistas"], fixado=quadro["fixado"],
+                            sacolinha=quadro["produto"]))
+        d.press("back")
+        pausa(3)
+    pasta = casos_robo.guardar(None, "perfil", "para olhar", "vídeos do Perfil abertos no app, para o Claude ver", passo="perfil")
+    if pasta:
+        for numero, folha in enumerate(folhas, 1):
+            folha.save(os.path.join(pasta, f"video_{numero}.jpg"), quality=85)
+        with open(os.path.join(pasta, "videos.json"), "w", encoding="utf-8") as arquivo:
+            json.dump(olhados, arquivo, ensure_ascii=False, indent=1)
+    return olhados
 
 
 def _guardar_a_grade_do_dia(quadros, mandados, momento):

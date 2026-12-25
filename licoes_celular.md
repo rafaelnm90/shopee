@@ -326,6 +326,12 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    "Ver mais" no fim da lista. Agora ele abre os dois e anota "X de Y". **Regra:** quando a página diz quantos há, a leitura confere a conta
    e anota os dois números; e o botão que não muda de nome é conferido pelo que apareceu embaixo dele, nunca pelo nome.
 
+51. **O que a tela já mostra pronto (25/12).** Para contar os vídeos do Perfil sem produto, a primeira ideia foi abrir os 446, um a um,
+   em pedaços de 10 min. Antes de escrever o código, abri quatro e olhei o print da grade: a capa do vídeo com produto tem uma sacolinha
+   no canto, e a árvore da tela a traz como um desenho sem texto, junto do número do lugar de cada vídeo. A conta inteira sai numa rolada
+   de uns 5 min. **Regra:** antes de um caminho longo, ver o print da tela de onde ele sai; o que é desenho, sem texto, só aparece na
+   árvore crua (`ET.fromstring`), porque `elementos` deixa de fora o que não tem texto, descrição, id nem toque.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

@@ -1391,6 +1391,11 @@ def _linhas_do_perfil(agora=None):
     linhas = [f"Vídeos no Perfil (P457 1): a última leitura em {ultima['em'][8:10]}/{ultima['em'][5:7]}, às "
               f"{ultima['em'][11:16]}: {ultima['videos']} vídeo(s), {ultima['novos']} novo(s), {ultima['dele']} dos mandados "
               "ao Rafael"]
+    produtos = visualizacoes_shopee_video.conta_dos_produtos()
+    if produtos:
+        linhas.append(f"   com produto na capa (a leitura até o fim, de {produtos['em'][8:10]}/{produtos['em'][5:7]}): "
+                      f"{produtos['com']}; sem produto: {produtos['sem']}, {produtos['fixados_sem']} deles fixado(s); "
+                      f"{produtos['videos']} vídeo(s) no Perfil")
     desde = (_agora(agora) - timedelta(days=DIAS_DAS_METADES)).strftime("%Y-%m-%d %H:%M:%S")
     for estilo, quantos, idades in visualizacoes_shopee_video.diferencas_por_estilo(
             assistente_shopee_video.vistos_por_estilo(desde)):

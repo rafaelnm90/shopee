@@ -163,13 +163,20 @@ sabe do app, o que falta mapear e como o robô trabalha. As decisões ficam no
     ou, nos maiores, com letra, como "1,2 mil") e, nos fixados, o texto "Fixado" em cima à
     esquerda (~9% da altura). A grade não diz qual vídeo é qual: o robô reconhece os dele
     pela marca da capa (`visualizacoes_shopee_video`), guardada no post, e lê os números uma
-    vez por dia, rolando a grade (medição da capa com chamada, P76);
+    vez por dia, rolando a grade (medição da capa com chamada, P76). **A sacolinha (25/12/2026):** a capa do vídeo com
+    produto tem um desenho de ~63x63 no canto de cima, à direita, sem texto nem descrição; a do sem produto, não. O N da
+    descrição é o lugar do vídeo na grade inteira, a partir do 0, também nos fixados;
   - **lista de rascunhos:** o texto de aviso no alto, os quadros (o 1º em ~179,658, com a
     data embaixo) e Selecionar (~933,173). Em Selecionar, o alto vira Cancelar e embaixo
     aparece **"Excluir (N)"** (~539,2312); o toque no quadro o marca. Excluir abre
     **"Excluir vídeos selecionados?"** com Cancelar (~329,1312) e **Confirmar**
     (~751,1312). Depois de confirmar, a lista fica vazia e o quadro some do Perfil. O
     robô só confirma com "Excluir (1)";
+  - **o próprio vídeo aberto pela grade (25/12/2026):** o toque na capa abre o player; rolar passa ao vídeo seguinte da
+    grade, e o voltar volta a ela no mesmo lugar. O cartão do produto é o `product tip panel`, a barra dele tem a
+    descrição "click video product icon" (o vídeo sem produto não tem nenhum dos dois), o balão, "click video
+    comment_icon", com o número dentro, e o aviso de IA é o texto "Identificado como conteúdo gerado por IA.". No lugar do
+    compartilhar fica o **Promover** (proibido);
   - **link do post:** o vídeo no Perfil abre o player (`NativePlayerActivity`); o ícone de
     compartilhar fica na coluna da direita (~1001,1985, sem texto, só a descrição) e abre
     a folha com os apps e, embaixo, **Promover** (nunca tocado), **Copiar link** (~360,2251),

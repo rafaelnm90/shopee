@@ -10325,7 +10325,7 @@ def test_visualizacoes_achadas_pela_marca_na_grade_rolando_ate_o_fim(monkeypatch
     # capa, e o número de cada um fica no rascunho; o que não é do robô fica de fora.
     monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: None)
     agora = momento("2026-10-30 09:00")
-    robo.gravar_estado(grade_inteira_em="2026-10-20 09:00:00")   # a leitura até o fim da grade não é hoje
+    robo.gravar_estado(grade_inteira_em="2026-10-28 09:00:00")   # a leitura até o fim da grade não é hoje
     r1 = _rascunho("postado", postado_em="2026-10-23 10:00:00", marca=_marca(16))
     r2 = _rascunho("postado", postado_em="2026-10-27 10:00:00", marca=_marca(13))
     # Dois posts com a mesma foto de capa: casam na ordem da grade (o mais novo vem antes).
@@ -10432,9 +10432,9 @@ def test_no_curso_a_grade_guarda_os_videos_que_o_rafael_postou_a_mao(monkeypatch
     assert [v["enviado"] for v in vsv.videos_da_grade()] == ["viral:b"]
 
 
-def test_uma_vez_por_mes_fora_do_curso_a_leitura_vai_ate_o_fim_da_grade(monkeypatch):
+def test_uma_vez_por_semana_fora_do_curso_a_leitura_vai_ate_o_fim_da_grade(monkeypatch):
     # 23/12/2026: os vídeos que mais venderam são os que o Rafael postou à mão antes do robô, no fim da grade, aonde a
-    # leitura de cada dia não chega. Uma vez por mês, com o celular livre, ela vai até lá.
+    # leitura de cada dia não chega. Uma vez por semana, com o celular livre, ela vai até lá.
     monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: None)
     tela = lambda *sementes: _tela_da_grade([(361 * i, 1210, semente, [vistas]) for i, (semente, vistas) in enumerate(sementes)])
     telas = [tela((11, "57")), tela((12, "3,4 mil")), tela((13, "980"))]
@@ -10451,15 +10451,105 @@ def test_uma_vez_por_mes_fora_do_curso_a_leitura_vai_ate_o_fim_da_grade(monkeypa
     grade = robo.visualizacoes.grade_na_ordem(robo.marcas_dos_posts())
     assert [(v["vistas"], v["de_quem"]) for v in grade] == [
         (57, robo.visualizacoes.DO_ROBO), (3400, robo.visualizacoes.DE_OUTRO), (980, robo.visualizacoes.DE_OUTRO)]
-    # No dia seguinte, a de sempre: para no post achado; e a inteira volta no mês seguinte.
+    # No dia seguinte, a de sempre: para no post achado; e a inteira volta na semana seguinte.
     app = AppDaGrade(list(telas))
     robo.anotar_visualizacoes(app, momento("2026-12-31 08:00"))
-    assert app.roladas == 0 and not robo.grade_inteira_pendente(momento("2027-01-26 08:00"))
-    assert robo.grade_inteira_pendente(momento("2027-01-28 08:00"))
+    assert app.roladas == 0 and not robo.grade_inteira_pendente(momento("2027-01-05 08:00"))
+    assert robo.grade_inteira_pendente(momento("2027-01-07 08:00"))
     # A pedido do Claude (o passo grade do explorar), vai até o fim mesmo sem nenhum post dos últimos dias.
     app = AppDaGrade(list(telas))
     assert robo.anotar_visualizacoes(app, momento("2027-01-20 08:00"), inteira=True) == (0, 0) and app.roladas >= 2
-    assert not robo.grade_inteira_pendente(momento("2027-02-10 08:00"))
+    assert not robo.grade_inteira_pendente(momento("2027-01-26 08:00"))
+
+
+def _grade_com_sacolinhas(quadros, y0=1210):
+    """
+    (xml, print) da grade como o app a mostra desde 25/12/2026: quadros [(número, semente, vistas, com produto, fixado)], o quadro com
+    o número do vídeo na descrição, o desenho do play embaixo e, no vídeo com produto, a sacolinha no canto de cima.
+    """
+    from PIL import Image
+    imagem, nos = Image.new("RGB", (1080, 2400), "black"), []
+    for lugar, (numero, semente, vistas, produto, fixado) in enumerate(quadros):
+        x, y = 361 * (lugar % 3), y0 + 478 * (lugar // 3)
+        capa = _capa_de_mentira(semente) if semente is not None else Image.new("RGB", (LARGURA_DO_QUADRO, ALTURA_DO_QUADRO), "gray")
+        imagem.paste(capa, (x, y))
+        desenho = lambda caixa: _no(caixa=caixa, clicavel=False, classe="android.widget.ImageView")
+        filhos = desenho((x, y, x + 358, y + 470)) + desenho((x + 16, y + 420, x + 47, y + 452))
+        filhos += _no(vistas, caixa=(x + 53, y + 414, x + 343, y + 457), clicavel=False)
+        filhos += _no("Fixado", caixa=(x + 20, y + 16, x + 120, y + 60), clicavel=False) if fixado else ""
+        filhos += desenho((x + 285, y + 11, x + 348, y + 74)) if produto else ""
+        nos.append(_no(caixa=(x, y, x + 358, y + 470), filhos=filhos, desc=f"click video {numero}"))
+    return _xml(*nos), imagem
+
+
+def test_a_leitura_inteira_conta_os_videos_com_e_sem_produto(monkeypatch):
+    # Pergunta do Rafael (25/12/2026, 18h03): quantos vídeos do Perfil têm produto e quantos não têm. A capa do vídeo com produto traz
+    # uma sacolinha; a que não carregou conta igual, porque a conta é pelo lugar que o app dá a cada vídeo.
+    monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: None)
+    vsv, dia = robo.visualizacoes, momento("2026-12-25 19:00")
+    primeira = _grade_com_sacolinhas([(0, 21, "6mil", False, True), (1, 22, "245,7mil", True, True), (2, 23, "290,2mil", True, True),
+                                      (3, 24, "2", True, False), (4, 25, "44", False, False), (5, None, "7", True, False)])
+    segunda = _grade_com_sacolinhas([(3, 24, "2", True, False), (4, 25, "44", False, False), (5, None, "7", True, False),
+                                     (6, 26, "18", True, False), (7, 27, "90", False, False), (8, 28, "11", True, False)])
+    assert [(q["numero"], q["produto"], q["fixado"]) for q in robo.quadros_da_grade(primeira[0])][:2] == [(0, False, True), (1, True, True)]
+    robo.anotar_visualizacoes(AppDaGrade([primeira, segunda]), dia, inteira=True)
+    conta = vsv.conta_dos_produtos()
+    assert conta == {"em": "2026-12-25 19:00:00", "videos": 9, "lidos": 9, "com": 6, "sem": 3, "fixados_sem": 1}
+    sem = [(v["vistas"], v["sem_produto_desde"]) for v in vsv.grade_na_ordem([]) if v["produto"] is False]
+    assert sem == [(6000, ""), (44, ""), (90, "")]
+    # Na leitura seguinte, a sacolinha de um sumiu: o robô guarda o dia. A leitura do curso, que não vai até o fim, não muda a conta.
+    depois = _grade_com_sacolinhas([(0, 21, "6mil", False, True), (1, 22, "246mil", True, True), (2, 23, "290,2mil", True, True),
+                                    (3, 24, "9", False, False), (4, 25, "50", True, False)])
+    robo.anotar_visualizacoes(AppDaGrade([depois]), momento("2026-12-26 08:10"), no_curso=True)
+    grade = {v["vistas"]: (v["produto"], v["sem_produto_desde"]) for v in vsv.grade_na_ordem([])}
+    assert grade[9] == (False, "2026-12-26 08:10:00") and grade[50] == (True, "") and vsv.conta_dos_produtos() == conta
+
+
+class AppDoPerfilAberto(AppDaGrade):
+    """A grade do Perfil, em que o toque numa capa abre o vídeo e o voltar volta a ela."""
+
+    def __init__(self, telas, video):
+        super().__init__(telas)
+        self.video, self.aberto, self.toques = video, False, []
+
+    def dump_hierarchy(self):
+        return self.video if self.aberto else super().dump_hierarchy()
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        self.aberto = True
+
+    def press(self, tecla):
+        assert tecla == "back" and self.aberto
+        self.aberto = False
+
+
+def test_olhar_videos_do_perfil_abre_ao_acaso_e_guarda_as_folhas(monkeypatch):
+    # "Eu gostaria q de tempo em tempo vc tbm verifique alguns vídeos aleatórios" (o Rafael, 25/12/2026, 18h04).
+    monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: None)
+    grade = _grade_com_sacolinhas([(0, 21, "6mil", False, True), (1, 22, "245,7mil", True, True), (2, 23, "290,2mil", True, True),
+                                   (3, 24, "2", True, False), (4, 25, "44", True, False), (5, 26, "7", True, False)])
+    video = _xml(_no(ident="rn_vod_player_view_with_surface", caixa=(0, 0, 1080, 2265)),
+                 _no(desc="click video product icon", caixa=(35, 1933, 817, 2009)),
+                 _no(desc="click video comment_icon", caixa=(955, 1725, 1050, 1893),
+                     filhos=_no("3", caixa=(993, 1856, 1011, 1893), clicavel=False)),
+                 _no("Identificado como conteúdo gerado por IA.", caixa=(88, 2181, 756, 2223), clicavel=False),
+                 _no("Promover", caixa=(932, 2040, 1071, 2077), clicavel=False))
+    app = AppDoPerfilAberto([grade], video)
+    olhados = robo.olhar_videos_do_perfil(app, 3, sorteio=random.Random(4))
+    assert len(olhados) == len(app.toques) == 3 and not app.aberto and app.roladas >= 4
+    assert olhados[0]["numero"] >= 3 and not olhados[0]["fixado"]          # o 1º é um dos mais novos
+    assert all((v["produto"], v["comentarios"], v["rotulo_de_ia"]) == (True, 3, True) for v in olhados)
+    # Só a capa é tocada, longe da sacolinha e do play.
+    assert all(any(q["caixa"][0] < x < q["caixa"][2] and abs(y - (q["caixa"][1] + q["caixa"][3]) / 2) < 2
+                   for q in robo.quadros_da_grade(grade[0])) for x, y in app.toques)
+    (caso,) = os.listdir(robo.casos_robo.PASTA)
+    assert caso.endswith("-perfil") and {"video_1.jpg", "video_3.jpg", "videos.json"} <= set(os.listdir(
+        os.path.join(robo.casos_robo.PASTA, caso)))
+    # O toque que não abre o vídeo para a olhada.
+    parado = AppDoPerfilAberto([grade], _xml(_no("Tente de novo")))
+    with pytest.raises(robo.Parada, match="não abriu"):
+        robo.olhar_videos_do_perfil(parado, 1)
 
 
 def test_sem_video_com_marca_nao_abre_o_perfil(monkeypatch):
