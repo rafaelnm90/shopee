@@ -20,6 +20,8 @@ public final class Despertar extends BroadcastReceiver {
     private static final String HORA = "quero.ver.ajudante.HORA";
     /** De quanto em quanto tempo ele dá uma olhada sozinho, em segundos, se o servidor não disser outra coisa. */
     static final int SOZINHO = 15 * 60;
+    /** O celular que acabou de ligar ainda vai entrar no Wi-Fi. */
+    private static final int DEPOIS_DE_LIGAR = 60;
 
     /** Marca a próxima olhada, no lugar da que estivesse marcada. O Android pode atrasá-la uns minutos com o celular parado. */
     static void marcar(Context contexto, int segundos) {
@@ -33,6 +35,7 @@ public final class Despertar extends BroadcastReceiver {
         new Thread(() -> {
             try {
                 if (BOTAO.equals(pedido.getAction())) tocou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment());
+                else if (Intent.ACTION_BOOT_COMPLETED.equals(pedido.getAction())) marcar(contexto, DEPOIS_DE_LIGAR);
                 else olharSozinho(contexto);
             } finally {
                 ainda.finish();

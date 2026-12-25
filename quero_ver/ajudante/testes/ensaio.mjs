@@ -93,15 +93,15 @@ const naLista = async (id) => (await dono("POST", "trocar", { desde: 0, mudancas
 
 const chromeNaFrente = async () => (celular.shell("am start -n com.android.chrome/com.google.android.apps.chrome.Main"), esperar(2500));
 
-/** As portas que o Chrome abre a quem programa. O nome delas muda com o jeito como ele foi aberto. */
-const portasDoChrome = () => [...new Set(celular.shell("cat /proc/net/unix").match(/[^\s@]*devtools_remote\S*/g))];
+/** A porta que o Chrome abre a quem programa. O nome dela muda com o jeito como ele foi aberto; as de outros aplicativos acabam com um número. */
+const portaDoChrome = () => celular.shell("cat /proc/net/unix").match(/[^\s@]*devtools_remote$/m)?.[0];
 
 /**
- * Roda `funcao` dentro da página do Quero Ver aberta no celular, por uma dessas portas. A leitura da tela do Android às vezes só
+ * Roda `funcao` dentro da página do Quero Ver aberta no celular, por essa porta. A leitura da tela do Android às vezes só
  * enxerga a barra do Chrome, e com o Playwright a página se acharia sempre à vista.
  */
 async function naPagina(funcao, ...args) {
-  celular.adb("forward", `tcp:${PORTA_DO_CHROME}`, `localabstract:${portasDoChrome().at(-1)}`);
+  celular.adb("forward", `tcp:${PORTA_DO_CHROME}`, `localabstract:${portaDoChrome()}`);
   const abas = await (await fetch(`http://127.0.0.1:${PORTA_DO_CHROME}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
   const linha = new WebSocket(abas.find((a) => a.type === "page" && a.url.startsWith(casa.endereco)).webSocketDebuggerUrl);
   try {
@@ -139,6 +139,17 @@ async function ligarOWifi() {
   const endereco = () => celular.shell("ip -4 addr show wlan0 | grep -o 'inet [0-9.]*' || true");
   for (const fim = Date.now() + 90_000; !endereco() && Date.now() < fim; await esperar(8000)) celular.shell("svc wifi enable; cmd wifi connect-network AndroidWifi open || true");
   return endereco();
+}
+
+/** Toca num botão de um aviso. Na gaveta, só o primeiro aviso mostra os botões: os outros se abrem puxando para baixo. */
+async function tocarNoAviso(aviso, qual) {
+  celular.shell("cmd statusbar expand-notifications");
+  await esperar(2500);
+  const { x, y } = await celular.achar(aviso);
+  dizer("avisos:", celular.escrito());
+  celular.foto("avisos");
+  if (!celular.tela().some((no) => qual.test(no.texto))) celular.shell(`input swipe ${x} ${y} ${x} ${y + 500} 300`);
+  await celular.tocar(qual, 20);
 }
 
 /** O Chrome novo em folha faz as perguntas dele antes de mostrar a primeira página. Os avisos, quem já o usa já respondeu. */
@@ -274,7 +285,7 @@ try {
   await ate("o ajudante começou", temAviso(/^Duna na TV: Esperando a TV entrar/), 40);
   tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Duna --ei posicao 0 --ei duracao 360");
   await ate("contando", temAviso(/^Duna na TV: .*Marco sozinho daqui a/), 90);
-  dizer("na ficha:", (await acharNaPagina(/\d min de 6 min\. Marco sozinho daqui a/)).texto);
+  dizer("na ficha:", (await acharNaPagina(/\d min de 6 min\. Marco sozinho daqui a/, 150)).texto);
   celular.foto("ficha contando");
   celular.shell("cmd statusbar expand-notifications");
   await esperar(2000);
@@ -288,11 +299,8 @@ try {
   dizer("ainda dormindo:", celular.shell("dumpsys deviceidle get deep"));
   conferir("está em Já vi", (await naLista("filme-438631")).estado === "visto");
   conferir("o aviso fixo saiu", !avisos().some((a) => / na TV: /.test(a)), avisos().join(" | "));
-  celular.shell("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar expand-notifications");
-  await esperar(2500);
-  dizer("avisos:", celular.escrito());
-  celular.foto("avisos");
-  await celular.tocar(/^Desfazer$/);
+  celular.shell("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard");
+  await tocarNoAviso("Duna foi para Já vi", /^Desfazer$/);
   await ate("desfez", async () => (await naLista("filme-438631")).estado === "quero", 20);
   conferir("o aviso saiu com o Desfazer", !avisos().some((a) => /Já vi/.test(a)));
   celular.shell("cmd statusbar collapse");
@@ -304,9 +312,7 @@ try {
   await ate("começou de novo", temAviso(/^Duna na TV:/), 40);
   tv.shell("input keyevent SLEEP");
   await ate("sabe que a TV apagou", async () => (await dono("GET", "ajudante")).naTv?.texto, 80);
-  celular.shell("cmd statusbar expand-notifications");
-  await esperar(2000);
-  await celular.tocar(/^Parar$/);
+  await tocarNoAviso("Duna na TV", /^Parar$/);
   await ate("parou", () => !avisos().some((a) => / na TV: /.test(a)), 30);
   celular.shell("cmd statusbar collapse");
   tv.shell("input keyevent WAKEUP");
@@ -318,6 +324,7 @@ try {
   celular.adb("wait-for-device");
   await ate("reiniciou", () => celular.shell("getprop sys.boot_completed") === "1", 240);
   tunel();
+  dizer("no Wi-Fi:", await ligarOWifi());
   tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --ei posicao 0 --ei duracao 3000");
   await ate("olhou sozinho depois de reiniciar", async () => (await ajudante()).noticia > noticia, 240);
 
@@ -333,7 +340,7 @@ try {
   falhas++;
   dizer("PAROU:", erro.stack);
   dizer("no celular:", celular.escrito());
-  dizer("na página:", portasDoChrome().join(" "), await naPagina(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900)).catch((e) => `${e} ${e.cause}`));
+  dizer("na página:", portaDoChrome(), await naPagina(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900)).catch((e) => `${e} ${e.cause}`));
   dizer("na TV:", tv.escrito());
   dizer("avisos:", avisos().join(" | "));
   celular.foto("celular parou");
