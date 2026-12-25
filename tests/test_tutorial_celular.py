@@ -1,0 +1,322 @@
+"""
+O gravador dos tutoriais do celular (tutorial_celular.py): a letra sempre volta ao tamanho de antes, o toque só nas
+Configurações e na tela inicial, a vez pedida entre as aulas do curso e o pacote cifrado.
+"""
+import json
+import os
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+from cryptography.fernet import Fernet
+
+import android_virtual as av
+import celular_robo
+import cursos_robo
+import db
+import postador_shopee_video as ps
+import tutorial_celular as tc
+
+INICIO = "com.motorola.launcher3"
+
+
+def no(texto="", classe="TextView", caixa=(0, 0, 100, 100), clicavel=False, ident="", desc="",
+       pacote=tc.PACOTE_DAS_CONFIGURACOES):
+    x1, y1, x2, y2 = caixa
+    return (f'<node text="{texto}" content-desc="{desc}" resource-id="{ident}" class="android.widget.{classe}" '
+            f'clickable="{str(clicavel).lower()}" package="{pacote}" bounds="[{x1},{y1}][{x2},{y2}]" '
+            'visible-to-user="true" />')
+
+
+def tela(*nos):
+    return "<hierarchy>" + "".join(nos) + "</hierarchy>"
+
+
+class Celular:
+    """Um celular de mentira: a letra, o app da frente e as telas, uma para cada leitura (a última se repete)."""
+
+    def __init__(self, telas=None, frente=tc.PACOTE_DAS_CONFIGURACOES, letra="1.0"):
+        self.telas, self.frente, self.letra = list(telas or [tela()]), frente, letra
+        self.toques, self.arrastos, self.teclas, self.comandos, self.fechados = [], [], [], [], []
+        self.serial = "10.0.0.1:5555"
+
+    def shell(self, partes):
+        self.comandos.append(list(partes))
+        if partes[:4] == ["settings", "get", "system", "font_scale"]:
+            return SimpleNamespace(output=f"{self.letra}\n")
+        if partes[:4] == ["settings", "put", "system", "font_scale"]:
+            self.letra = partes[4]
+        if partes[:3] == ["cmd", "package", "resolve-activity"]:
+            return SimpleNamespace(output=f"priority=0\n{INICIO}/.Launcher\n")
+        if partes[:1] == ["getprop"]:
+            return SimpleNamespace(output="12\n")
+        return SimpleNamespace(output="")
+
+    def window_size(self):
+        return 1080, 2520
+
+    def app_current(self):
+        return {"package": self.frente, "activity": ".Tela"}
+
+    def dump_hierarchy(self):
+        return self.telas.pop(0) if len(self.telas) > 1 else self.telas[0]
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+
+    def swipe(self, *args):
+        self.arrastos.append(args)
+
+    def press(self, tecla):
+        self.teclas.append(tecla)
+
+    def app_stop(self, pacote):
+        self.fechados.append(pacote)
+
+
+@pytest.fixture
+def pasta(tmp_path, monkeypatch):
+    with db.conexao() as conexao:
+        conexao.execute("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    base = str(tmp_path / "tutorial")
+    monkeypatch.setattr(tc, "PASTA", base)
+    monkeypatch.setattr(tc, "PASTA_DA_VEZ", os.path.join(base, "vez"))
+    monkeypatch.setattr(tc, "PACOTE", os.path.join(base, "pacote.cifrado"))
+    monkeypatch.setattr(tc, "LETRA_DE_ANTES", os.path.join(base, "letra_de_antes.txt"))
+    return base
+
+
+@pytest.fixture
+def ligado(monkeypatch, pasta):
+    """O celular conectado, com a tela acesa; o adb do servidor anota os comandos."""
+    adb = []
+    monkeypatch.setattr(celular_robo, "conectado", lambda: True)
+    monkeypatch.setattr(celular_robo, "tela_acesa", lambda: True)
+    monkeypatch.setattr(celular_robo, "endereco", lambda: "10.0.0.1:5555")
+    monkeypatch.setattr(celular_robo, "deixar_a_tela_em_pe", lambda d: celular_robo.JA_EM_PE)
+    monkeypatch.setattr(celular_robo, "esconder_as_notificacoes", lambda d: celular_robo.JA_ESCONDIDAS)
+    monkeypatch.setattr(celular_robo, "desligar_o_menu", lambda d: "")
+    monkeypatch.setattr(av, "_rodar", lambda *partes, timeout=0: adb.append(partes) or (0, ""))
+    return adb
+
+
+def rodar(d, texto):
+    return tc.no_celular(tc.separar(texto), conectar=lambda: d, pausa=lambda s: None)
+
+
+def test_o_passo_desconhecido_para_antes_de_tudo():
+    with pytest.raises(ValueError):
+        tc.separar("inicio; comprar:tudo")
+    assert tc.separar("inicio; tocar?:Tela|Visor;; foto:a") == [
+        ("inicio", "", False), ("tocar", "Tela|Visor", True), ("foto", "a", False)]
+
+
+def test_a_letra_volta_no_fim_e_o_relogio_do_celular_sai(ligado):
+    d = Celular(letra="1.15")
+    assert rodar(d, "letra:1.3; esperar:1") is True
+    assert d.letra == "1.15"
+    assert not os.path.exists(tc.LETRA_DE_ANTES)
+    armado = [c for c in ligado if "nohup" in c[-1]]
+    assert len(armado) == 1 and "font_scale 1.15" in armado[0][-1]
+    marca = armado[0][-1].split()[1]
+    assert ["rm", "-f", marca] in d.comandos
+
+
+@pytest.mark.parametrize("erro", [RuntimeError, SystemExit])
+def test_a_letra_volta_quando_a_vez_quebra_no_meio(ligado, monkeypatch, erro):
+    d = Celular()
+
+    def quebra(self, _):
+        assert self.d.letra == "1.3"
+        raise erro("caiu")
+    monkeypatch.setattr(tc.Vez, "_rolar", quebra)
+    if erro is SystemExit:
+        with pytest.raises(SystemExit):
+            rodar(d, "letra:1.3; rolar:baixo")
+    else:
+        assert rodar(d, "letra:1.3; rolar:baixo") is False
+    assert d.letra == "1.0"
+
+
+def test_sem_a_ligacao_no_fim_o_relogio_e_o_arquivo_ficam(ligado):
+    d = Celular()
+    assert tc.guardar_letra(d, d.serial, "/data/local/tmp/m") == "1.0"
+    d.letra = "1.3"
+
+    def caiu(partes):
+        raise ConnectionError
+    d.shell = caiu
+    assert tc.devolver_letra(d, "1.0", "/data/local/tmp/m", pausa=lambda s: None) is False
+    assert open(tc.LETRA_DE_ANTES, encoding="utf-8").read() == "1.0"
+
+
+def test_a_vez_seguinte_devolve_a_letra_que_a_anterior_deixou(ligado):
+    os.makedirs(tc.PASTA)
+    with open(tc.LETRA_DE_ANTES, "w", encoding="utf-8") as arquivo:
+        arquivo.write("1.0")
+    d = Celular(letra="1.3")
+    assert rodar(d, "esperar:1") is True
+    assert d.letra == "1.0"
+
+
+def test_sem_ler_a_letra_nada_e_tocado(ligado):
+    d = Celular(telas=[tela(no("Tela"))])
+    d.shell = lambda partes: SimpleNamespace(output=None)
+    assert rodar(d, "tocar:Tela") is False
+    assert d.toques == []
+
+
+def test_o_relogio_do_celular_devolve_a_letra_so_com_a_marca(tmp_path, monkeypatch):
+    # O script de verdade, no sh daqui, com um "settings" que anota.
+    monkeypatch.setattr(tc, "RELOGIO_DO_CELULAR", 2)
+    monkeypatch.setattr(tc, "VOLTA_DO_RELOGIO", 1)
+    anotado = tmp_path / "anotado"
+    (tmp_path / "settings").write_text(f'#!/bin/sh\necho "$@" >> {anotado}\n')
+    os.chmod(tmp_path / "settings", 0o755)
+    ambiente = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}")
+    marca = tmp_path / "marca"
+    script = tc.script_da_volta("1.0", marca)
+    assert "'" not in script
+    marca.write_text("")
+    subprocess.run(["sh", "-c", script], env=ambiente, timeout=20, check=True)
+    assert anotado.read_text() == "put system font_scale 1.0\n" and not marca.exists()
+    anotado.unlink()
+    subprocess.run(["sh", "-c", script], env=ambiente, timeout=20, check=True)
+    assert not anotado.exists()
+
+
+def test_a_letra_fora_da_faixa_nunca_vai_ao_celular():
+    d = Celular()
+    for valor in ("9", "0.1", "abc", "1.0; reboot"):
+        assert tc.por_letra(d, valor) is False
+    assert d.letra == "1.0"
+    assert tc.letra_valida("null") == "1.0" and tc.letra_valida("") == "1.0"
+
+
+def test_o_toque_e_pelo_nome_inteiro_e_so_nas_configuracoes(ligado):
+    telas = [tela(no("Tela de bloqueio", caixa=(100, 400, 500, 460)),
+                  no("", "LinearLayout", (0, 600, 1080, 780), clicavel=True),
+                  no("Tela", caixa=(100, 640, 300, 700)))]
+    d = Celular(telas)
+    assert rodar(d, "tocar:Tela") is True
+    assert d.toques == [(200, 670)]
+    anotado = json.load(open(os.path.join(tc.PASTA_DA_VEZ, "passos.json"), encoding="utf-8"))["passos"][0]
+    assert anotado["linha"] == [0, 600, 1080, 780] and anotado["rotulo"] == "Tela"
+
+    outro = Celular(telas, frente="com.shopee.br")
+    assert rodar(outro, "tocar:Tela") is False
+    assert outro.toques == [] and outro.arrastos == []
+    assert rodar(Celular(telas, frente=INICIO), "tocar:Tela") is True
+
+
+def test_o_opcional_que_nao_esta_na_tela_segue_e_o_outro_para(ligado):
+    d = Celular([tela(no("Tela"))])
+    assert rodar(d, "tocar?:Visor; tocar:Tela") is True
+    assert len(d.toques) == 1
+    d = Celular([tela(no("Tela"))])
+    assert rodar(d, "tocar:Visor; tocar:Tela") is False
+    assert d.toques == []
+
+
+def test_achar_rola_ate_o_botao_ficar_no_meio(ligado):
+    longe = tela(no("Som", caixa=(0, 900, 1080, 1000)))
+    embaixo = tela(no("Tela", caixa=(0, 2300, 1080, 2400)))
+    meio = tela(no("Tela", caixa=(0, 1300, 1080, 1400)))
+    d = Celular([longe, embaixo, meio])
+    assert rodar(d, "achar:Tela") is True
+    assert len(d.arrastos) == 2
+    d = Celular([longe])
+    assert rodar(d, "achar:Tela") is False
+    assert len(d.arrastos) == 1
+
+
+def test_a_regua_vai_de_uma_parte_a_outra(ligado):
+    d = Celular([tela(no("", "SeekBar", (100, 2000, 980, 2080)))])
+    assert rodar(d, "regua:33>100") is True
+    de, y, ate, y2, segundos = d.arrastos[0]
+    assert 100 < de < ate < 980 and y == y2 == 2040
+    assert rodar(d, "regua:100") is False
+
+
+def test_o_robo_que_pede_o_celular_para_a_vez(ligado, monkeypatch):
+    d = Celular([tela(no("Tela"))])
+    monkeypatch.setattr(cursos_robo, "pediram_o_celular", lambda desde, menos_de="": True)
+    assert rodar(d, "tocar:Tela") is False
+    assert d.toques == [] and d.letra == "1.0"
+
+
+def test_entre_as_aulas_espera_a_gravacao_e_solta_o_celular(relogio, monkeypatch, pasta):
+    relogio("15:00")
+    monkeypatch.setattr(av, "tela_aberta", lambda: False)
+    vezes = iter([True, True, False])
+    monkeypatch.setattr(cursos_robo, "gravando", lambda agora=None: next(vezes))
+    visto = []
+
+    def fazer():
+        visto.append(cursos_robo.pedido_entre_as_aulas())
+        return True
+    assert tc.entre_as_aulas(fazer, pausa=lambda s: None) is True
+    assert visto == [True]
+    assert not cursos_robo.pedido_entre_as_aulas() and cursos_robo.explorar_ha_pouco()
+
+
+def test_entre_as_aulas_nao_solta_o_pedido_de_outro(relogio, monkeypatch, pasta):
+    relogio("15:00")
+    monkeypatch.setattr(av, "tela_aberta", lambda: False)
+    monkeypatch.setattr(cursos_robo, "gravando", lambda agora=None: False)
+
+    def fazer():
+        cursos_robo._anotar(entre_as_aulas_em="2099-01-01 00:00:00", entre_as_aulas_por=cursos_robo.DO_EXPLORAR)
+        return True
+    assert tc.entre_as_aulas(fazer, pausa=lambda s: None) is True
+    assert cursos_robo.pedido_entre_as_aulas()
+
+
+def test_de_madrugada_e_com_a_tela_aberta_nada_e_tocado(relogio, monkeypatch, pasta):
+    relogio("02:00")
+    monkeypatch.setattr(av, "tela_aberta", lambda: False)
+    assert tc.entre_as_aulas(lambda: pytest.fail("não devia começar"), pausa=lambda s: None) is None
+    monkeypatch.setattr(ps, "no_horario_das_rodadas", lambda agora=None: True)
+    monkeypatch.setattr(av, "tela_aberta", lambda: True)
+    assert tc.entre_as_aulas(lambda: pytest.fail("não devia começar"), pausa=lambda s: None) is None
+    assert not cursos_robo.pedido_entre_as_aulas()
+
+
+def test_a_filmagem_e_a_foto_vao_no_pacote_cifrado(ligado, monkeypatch, tmp_path):
+    class Scrcpy:
+        def __init__(self, comando, **_):
+            assert "--no-control" in comando and "--no-audio" in comando
+            destino = next(p for p in comando if p.startswith("--record=")).split("=", 1)[1]
+            with open(destino, "wb") as arquivo:
+                arquivo.write(b"filme")
+            self.vivo = True
+
+        def poll(self):
+            return None if self.vivo else 0
+
+        def send_signal(self, _):
+            self.vivo = False
+
+        def wait(self, timeout=None):
+            return 0
+    monkeypatch.setattr(subprocess, "Popen", Scrcpy)
+    monkeypatch.setattr(av, "_rodar_bytes", lambda *p, timeout=0: (0, b"\x89PNG....", b""))
+    d = Celular([tela(no("Tela"))])
+    vez = tc.Vez
+    monkeypatch.setattr(tc, "Vez", lambda d, alvo, pasta, pausa: vez(d, alvo, pasta, pausa=pausa, abrir=Scrcpy))
+    assert rodar(d, "gravar; tocar:Tela; foto:config; parar") is True
+    chave = Fernet.generate_key()
+    assert tc.empacotar(tc.PASTA_DA_VEZ, tc.PACOTE, chave) == 4
+    assert not os.path.exists(tc.PASTA_DA_VEZ)
+    assert b"Tela" not in open(tc.PACOTE, "rb").read()
+    nomes = tc.ler(tc.PACOTE, str(tmp_path / "aberto"), chave)
+    assert sorted(nomes) == ["01_config.png", "01_config.xml", "passos.json", "tela_1.mkv"]
+    passos = json.load(open(tmp_path / "aberto" / "passos.json", encoding="utf-8"))
+    assert [p["filme"] for p in passos["passos"]] == ["tela_1.mkv", "tela_1.mkv", "tela_1.mkv", ""]
+
+
+def test_o_log_publico_nao_tem_o_que_esta_escrito_na_tela(ligado, capsys):
+    d = Celular([tela(no("Fulano de Tal", caixa=(0, 0, 500, 100)), no("Tela", caixa=(0, 600, 500, 700)))])
+    rodar(d, "tocar:Tela; tocar?:Fulano; achar?:Fulano")
+    saida = capsys.readouterr().out
+    assert "Fulano" not in saida and "10.0.0.1" not in saida

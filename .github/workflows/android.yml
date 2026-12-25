@@ -1,4 +1,5 @@
 name: Android virtual (Shopee Vídeo)
+run-name: ${{ startsWith(inputs.acao, 'tutorial') && 'Tutorial do celular (YouTube)' || 'Android virtual (Shopee Vídeo)' }}
 
 # O Android virtual onde o robô da Shopee Vídeo opera o app (android_virtual.py).
 # Só roda à mão. Ações:
@@ -27,7 +28,15 @@ name: Android virtual (Shopee Vídeo)
 #   instalar-ajudante constrói aqui o ajudante do celular (ajudante_celular/, o
 #                   app que liga a Depuração por Wi-Fi depois de o celular
 #                   reiniciar, P383 1), manda ao servidor e o instala e testa
-#                   pelo explorar (ajudante:instalar; ajudante:testar).
+#                   pelo explorar (ajudante:instalar; ajudante:testar);
+#   tutorial        os passos de um vídeo tutorial no celular guardado, com a tela
+#                   filmada (tutorial_celular.py), entre uma aula do curso e outra;
+#                   a letra do celular volta ao tamanho de antes no fim;
+#   tutorial-vozes  as falas do tutorial na voz do Google, só pela chave grátis;
+#                   "passos" leva as falas cifradas (narracao_shopee_video.py
+#                   cifrar-falas). Os dois rodam com o código do ramo disparado, numa
+#                   cópia à parte apagada no fim, e o resultado sai cifrado, num
+#                   artefato de 1 dia: nada do celular aparece no log.
 #
 # O repositório é público, e os logs do Actions também: o android_virtual.py
 # imprime só estados e números, nunca o link da tela, e o explorar mostra só a
@@ -38,10 +47,10 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [estado, preparar, instalar-loja, instalar-shopee, tela, explorar, explorar-celular, desligar, apagar, tailscale, instalar-gravador, instalar-ajudante]
+        options: [estado, preparar, instalar-loja, instalar-shopee, tela, explorar, explorar-celular, desligar, apagar, tailscale, instalar-gravador, instalar-ajudante, tutorial, tutorial-vozes]
         default: estado
       passos:
-        description: "Só no explorar: passos separados por ; (ex.: abrir; tocar:Eu)"
+        description: "Só no explorar e no tutorial: passos separados por ; (ex.: abrir; tocar:Eu)"
         type: string
         default: "tela"
 
@@ -50,6 +59,7 @@ permissions:
 
 jobs:
   android:
+    if: ${{ !startsWith(inputs.acao, 'tutorial') }}
     runs-on: ubuntu-latest
     # O explorar espera até 15 min o robô soltar o celular (ESPERA_DO_CELULAR), e a lista de um curso longo leva uns
     # 12 min: os dois juntos passavam dos 25 min (24/11/2026).
@@ -94,3 +104,48 @@ jobs:
             else
               venv/bin/python3 android_virtual.py ${{ inputs.acao != 'estado' && format('--{0}', inputs.acao) || '' }}
             fi
+
+  tutorial:
+    if: ${{ startsWith(inputs.acao, 'tutorial') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Baixar o código do ramo
+        uses: actions/checkout@v5
+
+      - name: Tutorial no servidor
+        env:
+          HOST: ${{ secrets.ORACLE_HOST }}
+          USUARIO: ${{ secrets.ORACLE_USER }}
+          CHAVE_SSH: ${{ secrets.ORACLE_SSH_KEY }}
+          PASSOS: ${{ inputs.passos }}
+          O_QUE: ${{ inputs.acao == 'tutorial-vozes' && 'vozes' || 'passos' }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$CHAVE_SSH" > ~/.ssh/servidor
+          chmod 600 ~/.ssh/servidor
+          servidor() {
+            ssh -i ~/.ssh/servidor -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null \
+              -o LogLevel=ERROR -o ServerAliveInterval=30 -o ServerAliveCountMax=6 "$USUARIO@$HOST" "$1"
+          }
+          # O código do ramo vai numa cópia à parte, dentro da pasta do projeto (o .env é achado subindo as pastas), sem
+          # mexer no git do servidor.
+          git archive HEAD -- ':(glob)*.py' \
+            | servidor 'rm -rf ~/shopee/.ensaio-tutorial && mkdir ~/shopee/.ensaio-tutorial && tar -x -C ~/shopee/.ensaio-tutorial'
+          CERTO=0
+          printf '%s' "$PASSOS" \
+            | servidor "cd ~/shopee && nice -n 5 venv/bin/python3 .ensaio-tutorial/tutorial_celular.py $O_QUE" || CERTO=$?
+          servidor 'cat ~/shopee_video/tutorial/pacote.cifrado 2>/dev/null || true' > pacote.cifrado
+          [ -s pacote.cifrado ] || rm -f pacote.cifrado
+          servidor 'rm -rf ~/shopee/.ensaio-tutorial ~/shopee_video/tutorial/pacote.cifrado ~/shopee_video/tutorial/vez'
+          exit "$CERTO"
+
+      - name: Guardar o pacote cifrado por 1 dia
+        if: ${{ always() && hashFiles('pacote.cifrado') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tutorial-cifrado
+          path: pacote.cifrado
+          retention-days: 1
+          compression-level: 0

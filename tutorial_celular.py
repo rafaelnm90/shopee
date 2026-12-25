@@ -1,0 +1,696 @@
+"""
+O celular do robô fazendo o passo a passo de um vídeo tutorial para quem tem dificuldade com o celular (pedido do
+Rafael, 24/12/2026: DECISOES.md, Tutoriais do celular no YouTube). O Claude escreve os passos, o celular guardado os
+faz devagar, com a tela filmada, e cada toque fica anotado com o tempo, o lugar e a caixa do botão, para a edição pôr
+o círculo, o zoom e a pausa no lugar certo. A voz do vídeo também sai daqui, pela chave grátis do Google.
+
+Quem usa: só o Claude, pelo android.yml ("tutorial" e "tutorial-vozes"). Nada disto roda sozinho no servidor.
+
+O que ele nunca faz:
+- tocar fora do app de Configurações e da tela inicial (APPS_DO_TUTORIAL e o app de início do celular);
+- cortar uma aula do curso ou uma rodada do robô: ele pede o celular entre uma aula e outra, como o explorar, e cede
+  o celular ao robô no passo seguinte;
+- deixar o celular diferente: o tamanho da letra volta ao de antes no fim, também na falha, e um relógio solto no
+  próprio celular (script_da_volta) o devolve sozinho se a ligação cair no meio.
+
+A filmagem, os prints e as telas vão num pacote cifrado (a chave do registro_privado) que o workflow leva a um
+artefato de 1 dia e apaga do servidor. O log do Actions é público: nele só entram o nome de cada passo e números.
+
+Uso: python3 tutorial_celular.py passos < PASSOS       (no servidor; os passos separados por ";")
+     python3 tutorial_celular.py vozes < FALAS_CIFRADAS (no servidor; cifradas com narracao_shopee_video.py cifrar-falas)
+     python3 tutorial_celular.py ler ARQUIVO PASTA      (no ambiente do Claude)
+"""
+import io
+import json
+import logging
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+import zipfile
+
+import android_virtual as av
+import celular_robo
+import cursos_robo
+import postador_shopee_video as ps
+
+PASTA = os.path.join(av.PASTA_TRABALHO, "tutorial")
+PASTA_DA_VEZ = os.path.join(PASTA, "vez")
+PACOTE = os.path.join(PASTA, "pacote.cifrado")
+# O tamanho da letra de antes, guardado enquanto o tutorial mexe nele: a vez que morre sem devolver deixa o arquivo, e a
+# seguinte o devolve antes de tudo.
+LETRA_DE_ANTES = os.path.join(PASTA, "letra_de_antes.txt")
+
+PACOTE_DAS_CONFIGURACOES = "com.android.settings"
+APPS_DO_TUTORIAL = {PACOTE_DAS_CONFIGURACOES}
+# As páginas do app de Configurações que o passo config:PÁGINA abre direto, só para o Claude olhar.
+PAGINAS = {"": "android.settings.SETTINGS", "tela": "android.settings.DISPLAY_SETTINGS",
+           "acessibilidade": "android.settings.ACCESSIBILITY_SETTINGS",
+           "texto": "android.settings.TEXT_READING_SETTINGS"}
+
+CONHECIDOS = {"inicio", "voltar", "apps", "config", "fechar", "tocar", "achar", "rolar", "regua", "esperar", "foto",
+              "gravar", "parar", "letra"}
+# O passo com "?" no nome (tocar?:Tela) que não acha o botão não para a vez: serve para mapear.
+OPCIONAL = "?"
+
+# A letra do Android, em vezes o tamanho normal: fora disto, nada é posto no celular.
+MENOR_LETRA, MAIOR_LETRA = 0.8, 2.0
+LETRA_NORMAL = "1.0"
+CONFIG_DA_LETRA = "font_scale"
+
+ESPERA_ENTRE_AULAS = 28 * 60
+PAUSA_DA_ESPERA = 10
+# Quanto a vez inteira pode levar com o celular, e quanto o relógio solto nele espera antes de devolver a letra sozinho
+# (sempre mais que a vez, para nunca mexer no meio dela).
+PRAZO_DA_VEZ = 10 * 60
+RELOGIO_DO_CELULAR = 15 * 60
+VOLTA_DO_RELOGIO = 10
+
+# A filmagem do tutorial: a tela inteira, com mais quadros que a das aulas (a rolagem tem de sair lisa).
+TAXA_DO_VIDEO = "10M"
+QUADROS_POR_SEGUNDO = 60
+ESPERA_DO_GRAVADOR = 4
+# A parte da tela em que o botão achado fica à vontade, longe das bordas.
+FAIXA_DO_MEIO = (0.18, 0.80)
+ROLAGENS_NO_MAXIMO = 10
+SEGUNDOS_DEPOIS = {"tocar": 2.0, "achar": 1.0, "rolar": 1.2, "voltar": 1.5, "inicio": 1.5, "apps": 1.8,
+                   "config": 2.0, "regua": 2.0, "letra": 2.0}
+
+
+def dizer(texto):
+    """Uma linha no log público (só passos e números). A ligação com o GitHub que caiu não para a volta da letra."""
+    try:
+        print(texto, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
+def separar(texto):
+    """[(nome, argumento, opcional)] dos passos; o desconhecido vira ValueError antes de qualquer toque."""
+    passos = []
+    for pedaco in re.split(r"[;\n]", texto or ""):
+        pedaco = pedaco.strip()
+        if not pedaco:
+            continue
+        nome, _, argumento = pedaco.partition(":")
+        nome = nome.strip().lower()
+        opcional = nome.endswith(OPCIONAL)
+        nome = nome.rstrip(OPCIONAL)
+        if nome not in CONHECIDOS:
+            raise ValueError(f"passo desconhecido: {nome}")
+        passos.append((nome, argumento.strip(), opcional))
+    return passos
+
+
+# --- O tamanho da letra do celular ---
+
+def letra_valida(valor):
+    """O tamanho da letra em texto, se é um número da faixa; o vazio e o "null" do Android são o normal; None no resto."""
+    texto = (valor or "").strip()
+    if texto in ("", "null"):
+        return LETRA_NORMAL
+    try:
+        numero = float(texto)
+    except ValueError:
+        return None
+    return texto if MENOR_LETRA <= numero <= MAIOR_LETRA else None
+
+
+def ler_letra(d):
+    """O tamanho da letra de agora no celular; None sem a resposta do Android."""
+    saida = celular_robo._no_celular(d, ["settings", "get", "system", CONFIG_DA_LETRA])
+    return None if saida is None else letra_valida(saida)
+
+
+def por_letra(d, valor):
+    """Põe o tamanho da letra e confere pela leitura de novo."""
+    valor = letra_valida(valor)
+    if valor is None:
+        return False
+    celular_robo._no_celular(d, ["settings", "put", "system", CONFIG_DA_LETRA, valor])
+    agora = ler_letra(d)
+    return agora is not None and abs(float(agora) - float(valor)) < 0.001
+
+
+def script_da_volta(letra, marca):
+    """
+    O relógio solto no celular: enquanto a marca existe, espera até RELOGIO_DO_CELULAR s; com ela ainda lá no fim, a vez
+    morreu sem devolver a letra, e o próprio celular a devolve. Sem aspas simples: vai dentro delas.
+    """
+    voltas = RELOGIO_DO_CELULAR // VOLTA_DO_RELOGIO
+    return (f"i=0; while [ $i -lt {voltas} ] && [ -f {marca} ]; do sleep {VOLTA_DO_RELOGIO}; i=$((i+1)); done; "
+            f"if [ -f {marca} ]; then settings put system {CONFIG_DA_LETRA} {letra}; rm -f {marca}; fi")
+
+
+def guardar_letra(d, alvo, marca):
+    """
+    Antes de tudo: devolve a letra que uma vez anterior deixou mudada, guarda a de agora no servidor e liga o relógio do
+    celular. A letra de antes, ou None (e nada é feito) sem a leitura.
+    """
+    os.makedirs(PASTA, exist_ok=True)
+    if os.path.exists(LETRA_DE_ANTES):
+        with open(LETRA_DE_ANTES, encoding="utf-8") as arquivo:
+            esquecida = letra_valida(arquivo.read()) or LETRA_NORMAL
+        if not por_letra(d, esquecida):
+            return None
+        dizer("letra: a de uma vez anterior voltou ao tamanho de antes")
+    antes = ler_letra(d)
+    if antes is None:
+        return None
+    with open(LETRA_DE_ANTES, "w", encoding="utf-8") as arquivo:
+        arquivo.write(antes)
+    ligado = av._rodar("adb", "-s", alvo, "shell",
+                       f"touch {marca} && nohup sh -c '{script_da_volta(antes, marca)}' > /dev/null 2>&1 &", timeout=15)
+    return antes if av._ok(ligado) else None
+
+
+def devolver_letra(d, antes, marca, tentativas=6, pausa=time.sleep):
+    """
+    A letra de volta ao tamanho de antes, com novas tentativas se a ligação caiu. Só com ela conferida o relógio do
+    celular é desligado e o arquivo do servidor sai; sem isso, os dois ficam, e um deles a devolve depois.
+    """
+    for tentativa in range(tentativas):
+        if tentativa:
+            pausa(5)
+            celular_robo.conectado()
+        try:
+            if por_letra(d, antes):
+                celular_robo._no_celular(d, ["rm", "-f", marca])
+                if os.path.exists(LETRA_DE_ANTES):
+                    os.remove(LETRA_DE_ANTES)
+                return True
+        except Exception:
+            continue
+    return False
+
+
+# --- A filmagem ---
+
+def comando_do_gravador(alvo, segundos, destino):
+    """O scrcpy da tela inteira, sem som, sem janela e sem tocar no celular."""
+    return ["scrcpy", "-s", alvo, "--no-window", "--no-playback", "--no-control", "--no-audio",
+            f"--record={destino}", "--record-format=mkv", f"--time-limit={int(segundos)}",
+            f"--max-fps={QUADROS_POR_SEGUNDO}", f"--video-bit-rate={TAXA_DO_VIDEO}"]
+
+
+class Filmagem:
+    """O scrcpy gravando enquanto os passos são feitos. Para com o Ctrl+C dele, que fecha o arquivo direito."""
+
+    def __init__(self, alvo, destino, segundos=PRAZO_DA_VEZ, abrir=subprocess.Popen, relogio=time.monotonic):
+        ambiente = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
+        self.destino = destino
+        self.comeco = relogio()
+        self.processo = abrir(comando_do_gravador(alvo, segundos, destino), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, env=ambiente)
+
+    def rodando(self):
+        return self.processo.poll() is None
+
+    def parar(self, espera=30):
+        """Fecha a gravação. True com o arquivo guardado."""
+        if self.rodando():
+            self.processo.send_signal(signal.SIGINT)
+            try:
+                self.processo.wait(timeout=espera)
+            except subprocess.TimeoutExpired:
+                self.processo.kill()
+                self.processo.wait(timeout=10)
+        return os.path.exists(self.destino) and os.path.getsize(self.destino) > 0
+
+
+# --- O que está na tela ---
+
+def _igual(a, b):
+    return " ".join((a or "").split()).casefold() == " ".join((b or "").split()).casefold()
+
+
+def achar_na_tela(xml, rotulos):
+    """
+    O 1º elemento da tela com um destes nomes, pelo texto ou pela descrição exatos, ou pelo id ("@seek_bar"), na ordem
+    em que vêm; None sem nenhum. Nunca por pedaço do nome: "Tela" não pode cair em "Tela de bloqueio".
+    """
+    lista = ps.elementos(xml)
+    for rotulo in rotulos:
+        for el in lista:
+            if rotulo.startswith("@"):
+                if el["id"] == rotulo[1:]:
+                    return el
+            elif _igual(el["texto"], rotulo) or _igual(el["descricao"], rotulo):
+                return el
+    return None
+
+
+def linha_do_elemento(xml, el):
+    """A caixa da linha inteira que recebe o toque: a menor área de toque que contém o elemento; sem ela, a dele."""
+    x1, y1, x2, y2 = el["caixa"]
+    de_toque = [outro["caixa"] for outro in ps.elementos(xml) if outro["clicavel"]
+                and outro["caixa"][0] <= x1 and outro["caixa"][1] <= y1
+                and outro["caixa"][2] >= x2 and outro["caixa"][3] >= y2]
+    return min(de_toque, key=lambda c: (c[2] - c[0]) * (c[3] - c[1])) if de_toque else el["caixa"]
+
+
+def regua_na_tela(xml):
+    """A caixa da régua (a SeekBar) da tela; None sem ela. Ela pode vir sem nome e sem id, que o elementos deixa de fora."""
+    try:
+        raiz = ET.fromstring(xml)
+    except ET.ParseError:
+        return None
+    return next((ps._limites(no) for no in raiz.iter("node")
+                 if no.get("class", "").endswith("SeekBar") and ps._limites(no)), None)
+
+
+def app_de_inicio(d):
+    """O pacote da tela inicial do celular; "" sem a leitura."""
+    saida = celular_robo._no_celular(d, ["cmd", "package", "resolve-activity", "--brief", "-a",
+                                         "android.intent.action.MAIN", "-c", "android.intent.category.HOME"]) or ""
+    achados = re.findall(r"^([\w.]+)/[\w.$]+\s*$", saida, re.MULTILINE)
+    return achados[-1] if achados else ""
+
+
+class Vez:
+    """Uma vez do tutorial no celular: os passos, a filmagem e a anotação de cada um (passos.json)."""
+
+    def __init__(self, d, alvo, pasta, pausa=time.sleep, relogio=time.monotonic, abrir=subprocess.Popen):
+        self.d, self.alvo, self.pasta = d, alvo, pasta
+        self.pausa, self.relogio, self.abrir = pausa, relogio, abrir
+        self.comeco = relogio()
+        self.filme, self.filmes, self.anotados, self.fotos = None, [], [], 0
+        self.permitidos = APPS_DO_TUTORIAL | ({app_de_inicio(d)} - {""})
+        self.tamanho = d.window_size()
+
+    # O tempo de cada coisa, em segundos desde que o gravador ligou; sem ele, desde o começo da vez.
+    def _tempo(self):
+        return round(self.relogio() - (self.filme.comeco if self.filme else self.comeco), 3)
+
+    def _na_frente(self):
+        return cursos_robo.app_da_frente(self.d)
+
+    def _pode_tocar(self):
+        return self._na_frente() in self.permitidos
+
+    def fazer(self, nome, argumento):
+        """(deu certo, o que dizer no log, a anotação para a edição)"""
+        feito = getattr(self, "_" + nome)(argumento)
+        return feito if len(feito) == 3 else (*feito, {})
+
+    def _inicio(self, _):
+        self.d.press("home")
+        return True, "tela inicial"
+
+    def _voltar(self, _):
+        if not self._pode_tocar():
+            return False, "outro app na frente; nada foi tocado"
+        self.d.press("back")
+        return True, "voltar"
+
+    def _fechar(self, _):
+        self.d.app_stop(PACOTE_DAS_CONFIGURACOES)
+        return True, "Configurações fechadas"
+
+    def _config(self, argumento):
+        acao = PAGINAS.get(argumento.lower())
+        if not acao:
+            return False, "página que o tutorial não conhece"
+        saida = celular_robo._no_celular(self.d, ["am", "start", "-W", "-a", acao]) or ""
+        return "Error" not in saida, "página das Configurações aberta" if "Error" not in saida else "a página não abriu"
+
+    def _apps(self, _):
+        if not self._pode_tocar():
+            return False, "outro app na frente; nada foi tocado"
+        largura, altura = self.tamanho
+        t = self._tempo()
+        self.d.swipe(largura // 2, int(altura * 0.80), largura // 2, int(altura * 0.30), 0.25)
+        return True, "lista de aplicativos", {"t": t, "de": [largura // 2, int(altura * 0.80)],
+                                              "ate": [largura // 2, int(altura * 0.30)]}
+
+    def _tocar(self, argumento):
+        if not self._pode_tocar():
+            return False, "outro app na frente; nada foi tocado"
+        xml = self.d.dump_hierarchy()
+        el = achar_na_tela(xml, argumento.split("|"))
+        if not el:
+            return False, "não está na tela"
+        x1, y1, x2, y2 = el["caixa"]
+        x, y = (x1 + x2) // 2, (y1 + y2) // 2
+        linha = linha_do_elemento(xml, el)
+        t = self._tempo()
+        self.d.click(x, y)
+        return True, "tocado", {"t": t, "ponto": [x, y], "caixa": list(el["caixa"]), "linha": list(linha),
+                                "rotulo": el["texto"] or el["descricao"] or el["id"]}
+
+    def _rolar(self, argumento):
+        if not self._pode_tocar():
+            return False, "outro app na frente; nada foi tocado"
+        largura, altura = self.tamanho
+        de, ate = (0.35, 0.65) if argumento.lower() == "cima" else (0.70, 0.40)
+        t = self._tempo()
+        self.d.swipe(largura // 2, int(altura * de), largura // 2, int(altura * ate), 0.8)
+        return True, "rolado", {"t": t, "de": [largura // 2, int(altura * de)], "ate": [largura // 2, int(altura * ate)]}
+
+    def _achar(self, argumento):
+        """Rola devagar até o botão ficar inteiro no meio da tela."""
+        altura = self.tamanho[1]
+        rolagens, anterior = [], None
+        for _ in range(ROLAGENS_NO_MAXIMO + 1):
+            xml = self.d.dump_hierarchy()
+            el = achar_na_tela(xml, argumento.split("|"))
+            if el:
+                meio = (el["caixa"][1] + el["caixa"][3]) / 2 / altura
+                if FAIXA_DO_MEIO[0] <= meio <= FAIXA_DO_MEIO[1] or xml == anterior:
+                    return True, f"à vista depois de {len(rolagens)} rolagem(ns)", {
+                        "rolagens": rolagens, "caixa": list(el["caixa"]), "linha": list(linha_do_elemento(xml, el))}
+            if xml == anterior:
+                return False, f"não apareceu até o fim da lista ({len(rolagens)} rolagem(ns))"
+            anterior = xml
+            sentido = "cima" if el and meio < FAIXA_DO_MEIO[0] else "baixo"
+            ok, motivo, *anotado = self._rolar(sentido)
+            if not ok:
+                return False, motivo
+            rolagens.append(anotado[0])
+            self.pausa(1.2)
+        return False, f"não apareceu em {ROLAGENS_NO_MAXIMO} rolagens"
+
+    def _regua(self, argumento):
+        """
+        A bolinha da régua da letra, arrastada até uma parte dela, em % (regua:100 é o fim), devagar, como um dedo faria.
+        O começo do arrasto é o lugar da bolinha agora, pelo argumento "DE>ATE" (regua:33>100).
+        """
+        if not self._pode_tocar():
+            return False, "outro app na frente; nada foi tocado"
+        partes = re.fullmatch(r"(\d{1,3})>(\d{1,3})", argumento.replace(" ", ""))
+        if not partes or not all(0 <= int(p) <= 100 for p in partes.groups()):
+            return False, "regua pede DE>ATE em % (ex.: regua:33>100)"
+        caixa = regua_na_tela(self.d.dump_hierarchy())
+        if not caixa:
+            return False, "sem a régua na tela"
+        x1, y1, x2, y2 = caixa
+        # A bolinha não chega às bordas da caixa: o Android deixa metade dela de folga de cada lado.
+        folga = min((y2 - y1) // 2, (x2 - x1) // 10)
+        de, ate = (x1 + folga + (x2 - x1 - 2 * folga) * int(p) // 100 for p in partes.groups())
+        y, t = (y1 + y2) // 2, self._tempo()
+        self.d.swipe(de, y, ate, y, 1.0)
+        return True, "arrastada", {"t": t, "de": [de, y], "ate": [ate, y], "caixa": list(caixa)}
+
+    def _letra(self, argumento):
+        """O tamanho da letra posto direto, sem tocar na tela (para comparar o antes e o depois)."""
+        return (True, "posta") if por_letra(self.d, argumento) else (False, "a letra não ficou no tamanho pedido")
+
+    def _esperar(self, argumento):
+        segundos = min(20.0, float(argumento or 1))
+        self.pausa(segundos)
+        return True, f"{segundos:g} s"
+
+    def _foto(self, argumento):
+        """O print no tamanho original e a tela em XML; só pelos arquivos do pacote cifrado."""
+        self.fotos += 1
+        nome = f"{self.fotos:02d}_" + (re.sub(r"[^a-z0-9-]", "", argumento.lower()) or "tela")
+        r = av._rodar_bytes("adb", "-s", self.alvo, "exec-out", "screencap", "-p", timeout=30)
+        if not r or r[0] != 0 or not r[1].startswith(b"\x89PNG"):
+            return False, "o print não saiu"
+        with open(os.path.join(self.pasta, nome + ".png"), "wb") as arquivo:
+            arquivo.write(r[1])
+        with open(os.path.join(self.pasta, nome + ".xml"), "w", encoding="utf-8") as arquivo:
+            arquivo.write(self.d.dump_hierarchy())
+        return True, "guardada", {"t": self._tempo(), "arquivo": nome}
+
+    def _gravar(self, _):
+        if self.filme and self.filme.rodando():
+            return False, "já está filmando"
+        nome = f"tela_{len(self.filmes) + 1}.mkv"
+        self.filme = Filmagem(self.alvo, os.path.join(self.pasta, nome), abrir=self.abrir, relogio=self.relogio)
+        self.filmes.append(nome)
+        self.pausa(ESPERA_DO_GRAVADOR)
+        return self.filme.rodando(), "filmando" if self.filme.rodando() else "o gravador não ficou ligado"
+
+    def _parar(self, _):
+        if not self.filme:
+            return False, "nada estava sendo filmado"
+        ok = self.filme.parar()
+        self.filme = None
+        return ok, "filmagem guardada" if ok else "a filmagem não saiu"
+
+    def dados(self):
+        """O que o Claude precisa saber do celular: o Android, o modelo, a tela e a letra."""
+        def prop(nome):
+            return (celular_robo._no_celular(self.d, ["getprop", nome]) or "").strip()
+        return {"modelo": prop("ro.product.model"), "android": prop("ro.build.version.release"),
+                "lingua": prop("persist.sys.locale") or prop("ro.product.locale"), "tela": list(self.tamanho),
+                "densidade": (celular_robo._no_celular(self.d, ["wm", "density"]) or "").strip(),
+                "letra": ler_letra(self.d)}
+
+    def rodar(self, passos):
+        """Faz os passos na ordem; para no que falhar (menos o opcional), no prazo e quando o robô pede o celular."""
+        inicio = cursos_robo.agora_em_texto()
+        fim = self.relogio() + PRAZO_DA_VEZ
+        feitos, inteiro = 0, True
+        dados = self.dados()
+        dizer(f"celular: Android {re.sub(r'[^0-9.]', '', dados['android']) or '?'}, tela de "
+              f"{self.tamanho[0]}x{self.tamanho[1]}")
+        try:
+            for numero, (nome, argumento, opcional) in enumerate(passos, 1):
+                if cursos_robo.pediram_o_celular(inicio, menos_de=cursos_robo.DO_EXPLORAR):
+                    dizer(f"passo {numero}: {nome} → o robô pediu o celular; parei aqui")
+                    inteiro = False
+                    break
+                if self.relogio() > fim:
+                    dizer(f"passo {numero}: {nome} → passou do prazo da vez; parei aqui")
+                    inteiro = False
+                    break
+                cursos_robo.anotar_o_sinal()
+                antes = self._tempo()
+                try:
+                    ok, frase, anotado = self.fazer(nome, argumento)
+                except Exception as e:
+                    ok, frase, anotado = False, f"erro ({type(e).__name__})", {}
+                self.anotados.append({"passo": numero, "nome": nome, "argumento": argumento, "ok": ok, "frase": frase,
+                                      "filme": self.filmes[-1] if self.filme else "", "antes": antes,
+                                      "depois": self._tempo(), **anotado})
+                dizer(f"passo {numero}: {nome} → {frase}")
+                if not ok and not opcional:
+                    inteiro = False
+                    break
+                feitos += 1
+                self.pausa(SEGUNDOS_DEPOIS.get(nome, 0.3))
+        finally:
+            if self.filme:
+                self.filme.parar()
+                self.filme = None
+            with open(os.path.join(self.pasta, "passos.json"), "w", encoding="utf-8") as arquivo:
+                json.dump({"celular": dados, "filmes": self.filmes, "passos": self.anotados}, arquivo,
+                          ensure_ascii=False, indent=1)
+        dizer(f"passos feitos: {feitos} de {len(passos)}")
+        return inteiro
+
+
+def no_celular(passos, conectar=None, pausa=time.sleep):
+    """Os passos no celular, com a letra guardada antes e devolvida no fim. True se todos deram certo."""
+    if not celular_robo.conectado():
+        dizer("celular: desconectado; nada foi tocado")
+        return False
+    if celular_robo.tela_acesa() is False:
+        dizer("celular: a tela está apagada; nada foi tocado")
+        return False
+    d = conectar() if conectar else ps.conectar(celular=True)
+    alvo = celular_robo.endereco()
+    celular_robo.deixar_a_tela_em_pe(d)
+    celular_robo.esconder_as_notificacoes(d)
+    # O Menu de acessibilidade do curso põe um botão por cima da tela: sai antes, e a vez do curso o liga de novo.
+    celular_robo.desligar_o_menu(d)
+    marca = f"/data/local/tmp/tutorial_letra_{int(time.time())}"
+    antes = guardar_letra(d, alvo, marca)
+    if antes is None:
+        dizer("letra: não deu para guardar o tamanho de antes; nada foi tocado")
+        return False
+    shutil.rmtree(PASTA_DA_VEZ, ignore_errors=True)
+    os.makedirs(PASTA_DA_VEZ, exist_ok=True)
+    try:
+        return Vez(d, alvo, PASTA_DA_VEZ, pausa=pausa).rodar(passos)
+    finally:
+        voltou = devolver_letra(d, antes, marca, pausa=pausa)
+        dizer("letra: no tamanho de antes" if voltou else
+              "letra: NÃO voltou agora; o relógio do próprio celular a devolve em até 15 min")
+        try:
+            d.app_stop(PACOTE_DAS_CONFIGURACOES)
+            d.press("home")
+        except Exception:
+            pass
+
+
+def entre_as_aulas(fazer, espera=ESPERA_ENTRE_AULAS, pausa=time.sleep):
+    """
+    Espera a aula que grava acabar inteira e faz, com a trava do celular na mão, como o explorar do Claude
+    (postador_shopee_video._explorar_entre_as_aulas). None quando nem começou. O pedido só é solto se ainda é este: o
+    explorar da outra conversa, que pediu depois, continua com o dele.
+    """
+    if not ps.no_horario_das_rodadas():
+        inicio, fim = ps.horario_das_rodadas()
+        dizer(f"celular: fora do horário ({inicio}h às {fim}h de Brasília); nada foi tocado")
+        return None
+    if av.tela_aberta():
+        dizer("celular: a tela dele está aberta no privado do Rafael; nada foi tocado")
+        return None
+    cursos_robo.pedir_entre_as_aulas(quem=cursos_robo.DO_EXPLORAR)
+    meu = cursos_robo.estado_da_noite().get("entre_as_aulas_em")
+    usou = False
+    try:
+        for tentativa in range(espera // PAUSA_DA_ESPERA + 1):
+            if not cursos_robo.gravando():
+                with celular_robo.trava() as livre:
+                    if livre:
+                        usou = True
+                        try:
+                            return fazer()
+                        finally:
+                            cursos_robo.soltar_o_sinal()
+            if tentativa == 0:
+                dizer(f"celular: em uso; esperando a vez (até {espera // 60} min)")
+            pausa(PAUSA_DA_ESPERA)
+        dizer("celular: não ficou livre a tempo; nada foi tocado")
+        return None
+    finally:
+        if cursos_robo.estado_da_noite().get("entre_as_aulas_em") == meu:
+            cursos_robo.soltar_o_pedido_entre_as_aulas()
+        if usou:
+            cursos_robo.anotar_o_fim_do_explorar()
+
+
+# --- As vozes ---
+
+def gravar_vozes(texto_cifrado, valor_chave=None, pausa=time.sleep):
+    """
+    As falas cifradas do Claude na voz do Google, só pela chave grátis (narracao_shopee_video), cada uma num WAV, com o
+    tempo de cada palavra ouvida de volta (videos.palavras_faladas), para a edição saber quando a voz diz o quê.
+    """
+    from cryptography.fernet import Fernet
+
+    import api_gemini
+    import narracao_shopee_video as narracao
+    import registro_privado
+    import videos
+    try:
+        dados = json.loads(Fernet(valor_chave or registro_privado.chave()).decrypt(
+            texto_cifrado.strip().encode("ascii")).decode("utf-8"))
+    except Exception:
+        dizer("vozes: o pedido não abriu")
+        return False
+    falas = narracao.falas_validas(dados)
+    cliente = api_gemini.cliente_da_gratis() if falas else None
+    if not falas or cliente is None:
+        dizer("vozes: nenhuma fala válida" if not falas else "vozes: sem a chave grátis")
+        return False
+    modelo = narracao.modelo_de_voz(cliente)
+    if not modelo:
+        dizer("vozes: a chave grátis não tem modelo de voz")
+        return False
+    shutil.rmtree(PASTA_DA_VEZ, ignore_errors=True)
+    os.makedirs(PASTA_DA_VEZ, exist_ok=True)
+    feitas = {}
+    for numero, (nome, texto, voz, jeito) in enumerate(falas):
+        if numero:
+            pausa(narracao.ESPERA_ENTRE_AS_FALAS)
+        destino = os.path.join(PASTA_DA_VEZ, f"{nome}.wav")
+        for tentativa in range(2):
+            try:
+                segundos = narracao.falar_pelo_google(cliente, modelo, texto, voz, jeito, destino)
+                feitas[nome] = {"voz": voz, "texto": texto, "segundos": round(segundos, 3)}
+                break
+            except Exception as e:
+                feitas[nome] = {"voz": voz, "texto": texto, "erro": narracao._cota(e)}
+                if feitas[nome]["erro"] != "cota" or tentativa:
+                    break
+                pausa(narracao.ESPERA_DA_COTA)
+        dizer(f"fala {numero + 1}: {feitas[nome].get('segundos', feitas[nome].get('erro'))}")
+    for nome, fala in feitas.items():
+        if "segundos" in fala:
+            fala["palavras"] = videos.palavras_faladas(os.path.join(PASTA_DA_VEZ, f"{nome}.wav")) or []
+    with open(os.path.join(PASTA_DA_VEZ, "vozes.json"), "w", encoding="utf-8") as arquivo:
+        json.dump({"modelo": modelo, "falas": feitas}, arquivo, ensure_ascii=False, indent=1)
+    gravadas = sum(1 for fala in feitas.values() if "segundos" in fala)
+    dizer(f"vozes: {gravadas} de {len(falas)} fala(s), modelo {modelo}")
+    return gravadas == len(falas)
+
+
+# --- O pacote cifrado ---
+
+def empacotar(pasta=PASTA_DA_VEZ, destino=PACOTE, valor_chave=None):
+    """A pasta da vez num zip cifrado com a chave do servidor; a pasta aberta sai. Quantos arquivos foram."""
+    from cryptography.fernet import Fernet
+
+    import registro_privado
+    nomes = sorted(os.listdir(pasta)) if os.path.isdir(pasta) else []
+    if not nomes:
+        return 0
+    memoria = io.BytesIO()
+    with zipfile.ZipFile(memoria, "w", zipfile.ZIP_STORED) as pacote:
+        for nome in nomes:
+            pacote.write(os.path.join(pasta, nome), nome)
+    with open(destino, "wb") as arquivo:
+        arquivo.write(Fernet(valor_chave or registro_privado.chave()).encrypt(memoria.getvalue()))
+    shutil.rmtree(pasta, ignore_errors=True)
+    dizer(f"pacote cifrado: {len(nomes)} arquivo(s), {os.path.getsize(destino) / 1e6:.1f} MB")
+    return len(nomes)
+
+
+def ler(arquivo, pasta, valor_chave):
+    """No ambiente do Claude: abre o pacote numa pasta (só nomes simples, nunca um caminho). Os nomes."""
+    from cryptography.fernet import Fernet
+    with open(arquivo, "rb") as entrada:
+        aberto = Fernet(valor_chave).decrypt(entrada.read())
+    os.makedirs(pasta, exist_ok=True)
+    nomes = []
+    with zipfile.ZipFile(io.BytesIO(aberto)) as pacote:
+        for nome in pacote.namelist():
+            if re.fullmatch(r"[\w.-]+", nome) and not nome.startswith("."):
+                with open(os.path.join(pasta, nome), "wb") as saida:
+                    saida.write(pacote.read(nome))
+                nomes.append(nome)
+    return nomes
+
+
+def _parar_direito(_sinal, _quadro):
+    # Parado de fora (o prazo do GitHub, a ligação que caiu): a saída passa pelos finally, que devolvem a letra.
+    raise SystemExit(3)
+
+
+def main(argumentos):
+    if len(argumentos) == 3 and argumentos[0] == "ler":
+        import registro_privado
+        valor = os.environ.get(registro_privado.VARIAVEL_CHAVE, "")
+        if not valor:
+            print(f"Falta a variável {registro_privado.VARIAVEL_CHAVE} no ambiente do Claude.")
+            return 1
+        print("\n".join(ler(argumentos[1], argumentos[2], valor.strip().encode("ascii"))))
+        return 0
+    if argumentos not in (["passos"], ["vozes"]):
+        print(__doc__)
+        return 2
+    for sinal in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sinal, _parar_direito)
+    # Os módulos que ele usa logam endereços e nomes, e o log do Actions é público.
+    logging.disable(logging.CRITICAL)
+    pedido = sys.stdin.read()
+    try:
+        if argumentos == ["vozes"]:
+            certo = gravar_vozes(pedido)
+        else:
+            try:
+                passos = separar(pedido)
+            except ValueError as e:
+                dizer(str(e))
+                return 1
+            if not passos:
+                dizer("nenhum passo")
+                return 1
+            certo = entre_as_aulas(lambda: no_celular(passos))
+    finally:
+        empacotar()
+        logging.disable(logging.NOTSET)
+    return 0 if certo else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
