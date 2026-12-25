@@ -8357,7 +8357,9 @@ async def textos_do_achadinho(anuncio, topicos=(), da_busca=1):
         "quarto\". Fale como gente, sem palavra difícil. PROIBIDO citar qualquer valor, porcentagem, desconto, frete ou "
         f"prazo. Hoje é {rotinas.epoca_do_ano(datetime.now(fuso_horario))}: nada de outra época do ano (a aula nas férias, o frio no "
         "calor). A data é só para não errar: não cite as férias nem a estação, a não ser que o produto seja mesmo dela (a boia, "
-        "o biquíni, o ventilador). Não prometa saúde, nem que dura, não estraga ou não machuca.\n"
+        "o biquíni, o ventilador). Não prometa saúde, nem que dura, não estraga ou não machuca, nem o resultado no corpo de quem "
+        "usa: no produto de cabelo ou de pele, fale do momento de usar (\"Aquele cuidado antes de dormir\"), e não do que ele "
+        "faria (o cabelo mais forte, a pele sem manchas).\n"
         "Linha 2: o nome do produto em até 45 letras, como quem compra procura: o que ele é e, quando o anúncio diz, a "
         "quantidade, o tamanho ou a cor. Só o que está no anúncio, sem marca, sem emoji e sem palavra de propaganda.\n"
         + linha_do_topico +

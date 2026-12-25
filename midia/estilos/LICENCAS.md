@@ -14,7 +14,8 @@ Tudo aqui é livre para uso comercial. Usado por `estilos_da_edicao.py`, `desenh
 | `letras/PlayfairDisplay-Italic.ttf` | a letra Playfair Display, inclinada (a frase do começo) | The Playfair Display Project Authors (clauseggers/Playfair-Display) | SIL Open Font License 1.1 |
 | `letras/Montserrat-SemiBold.ttf` | a letra Montserrat, só no peso 600 e com as letras do latim | The Montserrat Project Authors (JulietaUla/Montserrat) | SIL Open Font License 1.1 |
 | `emojis/*.png` | os emojis Noto, do Google | googlefonts/noto-emoji, pelo pacote `@iconify-json/noto` | Apache License 2.0 |
-| `sons/*.flac` | os sons | feitos por nós, do zero (`.claude/scripts/gerar_sons_de_humor.py`) | nossos |
+| `sons/persiana.flac` e `sons/azulejo.flac` | os sons de duas aberturas | montados por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com pancadas dos pacotes do Kenney (kenney.nl), pelo `game-sound-effects` do npm | CC0 1.0 |
+| `sons/*.flac` (os outros) | os sons | feitos por nós, do zero (`.claude/scripts/gerar_sons_de_humor.py`) | nossos |
 
 Os textos das licenças: `letras/OFL.txt` (SIL Open Font License 1.1) e `APACHE-2.0.txt` (Apache License 2.0). Os emojis
 foram desenhados em PNG de 176 px e reduzidos a 256 cores; as letras não foram mudadas, a não ser a

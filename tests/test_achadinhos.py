@@ -98,15 +98,21 @@ def test_a_ia_da_a_chamada_e_o_nome_no_mesmo_pedido(bm, monkeypatch):
     assert gancho in bm.ABERTURAS_ACHADINHO and nome.startswith("Conjunto De Relógios Femininos") and topico is None
 
 
-def test_a_chamada_que_promete_da_lugar_a_uma_abertura_pronta(bm, monkeypatch):
-    # 24/12/2026: o rímel saiu com "Cílios de boneca que duram o dia todo". O nome curto da IA continua valendo.
+@pytest.mark.parametrize("chamada, anuncio, curto", [
+    # 24/12/2026: o rímel saiu com esta chamada; em 25/12, às 12h21, o sérum, com a de baixo.
+    ("👁️ Cílios de boneca que duram o dia todo", "Rimel Preto A Prova D'agua Volume 7D", "Rímel Preto à Prova d'Água"),
+    ("🌙 Acorde com o cabelo mais forte e cheio", "Sérum Noturno Crescimento Capilar 100ml", "Sérum Noturno Capilar 100 ml")])
+def test_a_chamada_que_promete_da_lugar_a_uma_abertura_pronta(bm, monkeypatch, chamada, anuncio, curto):
     from conftest import rodar
+    pedidos = []
 
-    async def ia(_pedido):
-        return "👁️ Cílios de boneca que duram o dia todo\nRímel Preto à Prova d'Água"
+    async def ia(pedido):
+        pedidos.append(pedido)
+        return f"{chamada}\n{curto}"
     monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
-    gancho, nome, _topico = rodar(bm.textos_do_achadinho("Rimel Preto A Prova D'agua Volume 7D"))
-    assert gancho in bm.ABERTURAS_ACHADINHO and nome == "Rímel Preto à Prova d'Água"
+    gancho, nome, _topico = rodar(bm.textos_do_achadinho(anuncio))
+    assert gancho in bm.ABERTURAS_ACHADINHO and nome == curto       # o nome curto da IA continua valendo
+    assert "fale do momento de usar" in pedidos[0]
 
 
 @pytest.mark.parametrize("terceira, numero", [("2", 2), ("Linha 3: 1", 1), ("1.", 1), ("0", 0), ("3 = Pets", 3), ("Pets", None)])

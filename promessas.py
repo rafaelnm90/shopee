@@ -20,6 +20,7 @@ PROMETE_DEMAIS = "promete o que o vídeo não mostra"
 _CORPO = (r"(?:o|os|a|as|(?:a |o )?(?:seu|sua|meu|minha)s?) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna"
           r"|mente|pele)")
 _PELOS = r"(?:cabelos?|fios?|barba|unhas?|c[íi]lios|sobrancelhas?)"
+_SEM_O_FIO = r"(?:cabelos?|barba|unhas?|c[íi]lios|sobrancelhas?)"          # o "fio mais longo" é o do aparelho
 _FORMAS = r"(?:(?:o|os|a|as|no|na|ao|seu|sua|meu|minha) )?(?:corpo|busto|bumbum|cintura|barriga|seios?|silhueta|quadril|gl[úu]teos?)"
 _PROMESSAS = (
     (PROMETE_SAUDE, re.compile(
@@ -32,6 +33,9 @@ _PROMESSAS = (
         r"|\bcabelos? (?:\w+ ){0,4}(?:cair|cai|caem|caindo|caiu|ca[íi]am?)\b(?! (?:\w+ )?(?:rosto|olhos?|cara|testa|ombros?)\b)"
         r"|\bfios? (?:\w+ ){0,3}(?:cair|cai|caem|caindo) (?:\w+ )?(?:pente|escova|banho|ralo|travesseiro)\b"
         r"|\bcresc\w+ (?:\w+ ){0,3}" + _PELOS + r"\b|\b" + _PELOS + r" (?:\w+ ){0,4}cresc\w+|\bcrescimento capilar\b"
+        r"|\bfortalec\w+ (?:\w+ ){0,3}" + _PELOS + r"\b|\b" + _SEM_O_FIO + r" (?:\w+ ){0,2}(?:fortes?|fortalecid\w+|saud[áa]ve(?:l|is))\b"
+        r"|\b" + _SEM_O_FIO + r" (?:\w+ ){0,3}mais (?:\w+ e )?(?:chei|gross|volumos|encorpad|comprid|long)[oa]s?\b"
+        r"|\b(?:pele|rosto) (?:\w+ ){0,3}(?:sem (?:manchas?|marcas?|poros)|mais (?:\w+ e )?(?:firme|jovem|nov[oa]|clar[oa]|uniforme|fin[oa]))\b"
         r"|\bclare(?:ia|iam|ar|ou|ando) (?:\w+ ){0,2}(?:pele|manchas?|axilas?|virilha|dentes?|rosto)\b"
         r"|\bdentes (?:mais )?branc\w+|\bmanchas? (?:da|na|do|no) (?:pele|rosto)\b"
         r"|\b(?:espinhas?|cravos?|olheiras?|melasma)\b(?! da [íi]ndia)"

@@ -58,6 +58,14 @@ def test_resultado_no_corpo_de_quem_usa_e_promessa():
                   "Seca 8 quilos de roupa", "Um kit inteiro pro meu cabelo", "Tira a gordura do fogão", "A planta cresce na sala",
                   "O quarto fica mais claro", "Queima devagar e perfuma", "O fio não embola", "Esconde os fios da TV"):
         assert promessas.promessa(texto) == "", texto
+    # A chamada do achadinho das 12h21 de 25/12/2026, um sérum para o cabelo.
+    for texto in ("Acorde com o cabelo mais forte e cheio", "Cabelo forte e saudável em casa", "Fortalece os fios", "Seus cílios mais longos",
+                  "Pele lisinha e sem manchas", "O rosto mais firme e jovem", "Unhas bem mais fortes"):
+        assert promessas.promessa(texto) == promessas.PROMETE_NO_CORPO, texto
+    for texto in ("Deixe a barba sempre bem alinhada e pronta", "Prende até o cabelo cheio", "Seca o cabelo grosso", "Um cheiro forte no cabelo não",
+                  "Prende bem forte", "O rosto fica fresquinho", "A pele fica cheirosa", "Fio mais longo, alcança a tomada",
+                  "O fio é forte e não embola"):
+        assert promessas.promessa(texto) == "", texto
     # O corpo mais fino ou mais firme também, na amostra das 16h41 de 24/12/2026, com um conjunto de calcinha e sutiã.
     for texto in ("A cintura alta firma o corpo", "O bojo molda bem no corpo", "Modela a cintura", "Levanta bumbum",
                   "Afina a barriga"):

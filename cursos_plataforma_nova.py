@@ -1566,13 +1566,17 @@ def por_o_modulo(d, nomes, indice, pausa, de_antes=()):
     else:
         return SEM_O_MODULO
 
+    def outras_aulas(tela):
+        return any(aula["nome"] not in de_antes for aula in linhas_dos_conteudos(tela))
+
     def aberto(tela):
+        # O nome da escolha às vezes fica o do módulo de antes na leitura da tela, com o novo escrito nela e as aulas dele embaixo.
         escolhido = modulo_da_escolha(tela)
-        return bool(escolhido) and _normal(escolhido[0]) == _normal(nomes[indice])
+        return bool(escolhido) and (_normal(escolhido[0]) == _normal(nomes[indice]) or bool(de_antes) and outras_aulas(tela))
     if not _esperar(d, pausa, aberto)[0]:
         return SEM_O_MODULO
-    # O nome muda antes das aulas: elas valem quando não são mais as do módulo de antes.
-    _esperar(d, pausa, lambda tela: any(aula["nome"] not in de_antes for aula in linhas_dos_conteudos(tela)), espera=ESPERA_DO_MODULO)
+    # Quando é o nome que muda antes, as aulas valem quando não são mais as do módulo de antes.
+    _esperar(d, pausa, outras_aulas, espera=ESPERA_DO_MODULO)
     pausa(cursos_robo.PASSO_DA_ESPERA)
     return ""
 

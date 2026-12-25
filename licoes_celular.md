@@ -285,6 +285,10 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    do pé, e a opção embaixo delas não é tocada; e o nome do módulo muda antes das aulas, que só valem quando não são mais as do módulo de
    antes. **Regra:** a página sem o que o programa procura quase sempre leva a outra que tem; antes de decifrar a difícil, abrir um item dela
    e olhar a seguinte. E o arrasto lento do explorar em cima de um cartão ou de um texto vira toque longo: começar o dedo num vão da página.
+43. **A leitura da tela com o nome de antes (25/12).** Às 15h24, a 2ª aula do curso dos cartões não abriu: o módulo tocado estava
+   escrito na escolha, com as aulas dele embaixo, e a leitura da tela ainda dizia o nome do módulo anterior, por mais de 20 s. O robô
+   só aceitava o nome novo. Agora ele aceita também as aulas, que já eram outras (`por_o_modulo`). **Regra:** para saber se a página
+   trocou, conferir por duas coisas diferentes dela, e não só pelo rótulo do botão que acabou de ser tocado.
 
 ## O que deu certo e vale repetir
 

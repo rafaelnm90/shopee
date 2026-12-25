@@ -2898,7 +2898,7 @@ def test_capa_com_a_marca_volta_a_ia_e_vai_com_o_que_o_produto_e(monkeypatch):
     # marca" (P345 1): a IA diz também as marcas que vê, e o servidor confere.
     import json
     pedidos = _ia_dos_textos(monkeypatch, json.dumps({
-        "nome": "Kit Cabelo Fada Marca Tal", "vantagem": "Fortalece os fios", "capa": "Kit Fada Marca Tal",
+        "nome": "Kit Cabelo Fada Marca Tal", "vantagem": "Quatro itens num kit só", "capa": "Kit Fada Marca Tal",
         "gancho": "Meu cabelo mudou", "chamada": "Garanta o seu kit da Marca Tal!", "marcas": ["Marca Tal", "Fada"]}),
         ["Kit completo para cabelo"])
     textos = edicao_video.textos_da_tela("v.mp4", "Kit Cabelo Fada Marca Tal 4 itens")
@@ -2906,7 +2906,7 @@ def test_capa_com_a_marca_volta_a_ia_e_vai_com_o_que_o_produto_e(monkeypatch):
     # O pedido diz qual nome não entra; o do nome e o da chamada saem, e o resto do texto fica.
     assert '"Kit Fada Marca Tal" traz o nome de uma marca (marca tal, fada)' in pedidos[0]
     assert (textos["nome"], textos["chamada"], textos["vantagem"], textos["gancho"]) == (
-        "Kit Cabelo", "Garanta o seu kit", "Fortalece os fios", "Meu cabelo mudou")
+        "Kit Cabelo", "Garanta o seu kit", "Quatro itens num kit só", "Meu cabelo mudou")
     assert _registro_da_marca() == [(edicao_video.MARCA_TIRADA, "a capa, o nome, a chamada")]
     # Com a marca também na 2ª vez, vai o nome sem ela.
     _ia_dos_textos(monkeypatch, json.dumps({
