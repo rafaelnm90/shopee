@@ -261,7 +261,7 @@ function montar() {
     return t => {
       w.em(t, diz('d4', 'procure') - .15);
       b.forEach((x, i) => { const s = salto(t, q[i], 1e9, .5); lugar(x, i ? 1310 : 440, i ? 520 : 470, { s: s.s, o: s.o, g: (i ? 3 : -5) + 1.4 * Math.sin(t * 2.4 + i) }); });
-      const s = salto(t, diz('d4', 'procure') - .05), k = io(en(t, q[1] - .5, q[1] + .1)); lugar(lupa, mix(960, 1800, k) + 12 * Math.sin(t * 4), mix(700, 770, k) + 10 * Math.cos(t * 4), { s: s.s, o: s.o });
+      const s = salto(t, diz('d4', 'procure') - .05), k = io(en(t, q[1] - .55, q[1] + .15)); lugar(lupa, mix(960, 2180, k) + 12 * Math.sin(t * 4), mix(700, 760, k) + 10 * Math.cos(t * 4), { s: s.s, o: s.o });   // sai da tela: nada por cima da palavra
     };
   });
 

@@ -610,4 +610,20 @@ T8. **A cota da voz não era a do dia.** O modelo de voz da chave grátis recuso
 T9. **A palavra repetida que a folha pequena escondeu (25/12).** Na versão calma, a lupa do "Toque em Tela" parava um pouco acima
     da linha dela, e a palavra Tela ficava escrita duas vezes, na lupa e na lista logo abaixo. Nas folhas de quadros de 320 px
     não se via, e o vídeo já tinha ido ao Rafael. **Regra:** a lupa sempre em cima da própria linha; e, antes de mandar, além do
-    vídeo inteiro em folhas pequenas, 3 quadros grandes de cada frase (`.claude/tutoriais/letra/olhar_grande.py`).
+    vídeo inteiro em folhas pequenas, 3 quadros grandes de cada frase (`.claude/tutoriais/motor/olhar_grande.py`).
+T10. **O 30 que parecia "3Ø" (25/12, o vídeo da tela que apaga).** A letra dos tutoriais só tem o zero com um risco no meio, bom
+    para código e ruim para quem lê o tempo da tela. **Regra:** número na tela com o zero liso (`motor/zero_liso.py`; a
+    página já usa).
+T11. **A etiqueta do passo por cima do celular.** Ela mora no canto de cima à esquerda, e o celular desse lado perdia o alto da
+    tela. **Regra:** o canto (500 x 170 px) é dela: o celular fica mais para a direita ou mais para baixo, e nada para ler
+    passa por ali.
+T12. **O vazio antes da palavra.** Na frase "O nome dela é Configurar", nada aparecia até a palavra: 1 s de fundo azul. O mesmo
+    com o papelzinho do "procure a palavra Tela" e com o cartão do Samsung. **Regra:** a peça entra com a frase, e o que a
+    voz ainda vai dizer é escrito nela na hora; enquanto espera, o cartão vazio pisca o tracinho de quem vai escrever.
+T13. **O texto maior que o cartão.** "Duração da luz de fundo" e "Suspensão" passavam da borda, e a lupa tampava a palavra que a
+    pessoa tem de ler. **Regra:** foto no fim de cada frase, com o texto inteiro escrito, antes do rascunho; e nenhum
+    desenho por cima da palavra.
+T14. **O mostrador transparente em cima da receita.** O tempo por cima de outro texto não se lia. **Regra:** número por cima de
+    uma tela, só com o fundo inteiro.
+T15. **O acorde final fora da hora.** O fim da música caía 1 s antes do fim do vídeo. A mistura agora conta a música do fim para
+    o começo, e o último acorde soa logo depois da última palavra (`motor/mistura.py`).
