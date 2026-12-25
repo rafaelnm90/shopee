@@ -52,7 +52,9 @@ MEIO_NO_ALTO = 292                      # o dela no holofote, para o produto fic
 MEIO_NA_CAIXA = 330                     # o dela na caixa: no meio da aba de cima, longe do lacre
 MEIO_NO_LIVRO = 455                     # o dela na capa do livro: em cima do selo dourado
 MEIO_NO_ZIPER = 328                     # o dela no tecido: em cima do zíper
-LARGURA_DA_FRASE, LARGURA_NO_LIVRO = 604, 528           # a do livro é a de dentro da moldura
+# De 70 a 650 px dos 720: o app corta 47 px de cada lado (edicao_video.VISIVEL_NO_APP), e a letra não encosta na beira da tela.
+# A do livro é a de dentro da moldura.
+LARGURA_DA_FRASE, LARGURA_NO_LIVRO = 580, 528
 LETRA_DA_FORTE, MENOR_DA_FORTE = 100, 58
 LETRA_DO_MEIO, MENOR_DO_MEIO = 55, 42
 LETRA_DE_CIMA = 21

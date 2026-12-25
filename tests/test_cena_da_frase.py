@@ -160,6 +160,19 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         assert numpy.abs(ultimo - inteiro).mean() < 6, (nome, numpy.abs(ultimo - inteiro).mean())
 
 
+@pytest.mark.parametrize("frase", ["Achei na Shopee o chinelo que me espera na porta do box", "POV: você e o bebê dormiram à noite toda",
+                                   "Achei na Shopee o organizador que arruma a gaveta"])
+def test_a_frase_fica_longe_das_beiras_que_o_app_corta(frase):
+    # 25/12: a parte dourada ia quase até a beira do que o app mostra (edicao_video.VISIVEL_NO_APP).
+    pytest.importorskip("cv2")
+    import desenho_da_cena
+    escrita = desenho_da_cena.Frase(cena_da_frase.partes_da_frase(frase), revela=2.0)
+    esquerda, _alto, direita, _pe = escrita.mascara_forte.getbbox()
+    sobra = (desenho_da_cena.LARGURA - escrita.mascara_forte.size[0]) / 2
+    visivel = [videos.px(x) for x in edicao_video.VISIVEL_NO_APP]
+    assert esquerda + sobra >= visivel[0] + 25 and direita + sobra <= visivel[1] - 25
+
+
 def _desenho(tmp_path, nome, **mais):
     pytest.importorskip("cv2")
     import desenho_da_cena
