@@ -13331,8 +13331,10 @@ def _o_que_o_fixar_diz(candidato, link, saiu, no_lugar_vazio=False, vendidos=Non
 
 
 def _qual(saiu):
-    """Como o fixado que saiu é chamado: o que menos vendeu (P317 1), o que menos cresceu (P300 1) ou o de menos
-    visualizações."""
+    """Como o fixado que saiu é chamado: o que está sem produto, o que menos vendeu (P317 1), o que menos cresceu
+    (P300 1) ou o de menos visualizações."""
+    if saiu.get("sem_produto"):
+        return "sem produto"
     if saiu.get("pelas_vendas"):
         return "que menos vendeu"
     return "que menos cresceu" if saiu.get("ritmo") is not None else "de menos visualizações"
@@ -13340,6 +13342,8 @@ def _qual(saiu):
 
 def _linha_do_que_saiu(saiu):
     """A linha do aviso com o fixado que saiu e o link dele."""
+    if saiu.get("sem_produto"):
+        return f"\n📤 Saiu dos fixados (a Shopee tirou o anúncio, e ele estava sem produto): {saiu['link'] or SEM_O_LINK}"
     if saiu.get("pelas_vendas"):
         return (f"\n📤 Saiu dos fixados (o que menos vendeu nos últimos {DIAS_DAS_VENDAS_DOS_FIXADOS} dias: "
                 f"{_unidades(saiu['vendidos'])}): {saiu['link'] or SEM_O_LINK}")
@@ -13637,7 +13641,8 @@ def _ritmo_do_fixado(notas, marca, vistas, agora=None):
 def _o_que_esfriou(fixados, marcas, agora=None, curtidas=None, vendidos=None):
     """
     O fixado que sai na troca (P300 1), entre os que mostram o número na grade: (quadro, ritmo, porque), ritmo o
-    {"ritmo", "dias"} dele. vendidos (as unidades de cada fixado, na ordem deles, P317 1): sai o que menos vendeu, e
+    {"ritmo", "dias"} dele. O que está sem produto (a capa sem a sacolinha: a Shopee tirou o anúncio) sai antes dos que
+    têm um. vendidos (as unidades de cada fixado, na ordem deles, P317 1): sai o que menos vendeu, e
     o resto vale no empate. Sai o de menor ritmo (_ritmo_do_fixado); no empate, o de menos curtidas no coração
     (curtidas: as de cada fixado, na ordem deles, lidas em _entre_os_fixados; sem o número de algum, não desempatam) e
     depois o de menos visualizações. O fixado sem o ritmo (o recém-fixado) fica. Sem o ritmo de nenhum, sai o de menos
@@ -13655,13 +13660,16 @@ def _o_que_esfriou(fixados, marcas, agora=None, curtidas=None, vendidos=None):
     if not lidos:
         return None, None, ""
     antes = ""
+    # Quem abre o fixado sem produto não tem o que comprar. Decisão do Claude (25/12/2026, P449 1): DECISOES.md, Shopee Vídeo.
+    sem_produto = [f for f in lidos if f["quadro"].get("produto") is False]
+    if 0 < len(sem_produto) < len(lidos):
+        lidos, antes = sem_produto, "o que está sem produto"
     menos = min(f["vendidos"] for f in lidos)
     if any(f["vendidos"] > menos for f in lidos):
-        lidos, antes = [f for f in lidos if f["vendidos"] == menos], "o que menos vendeu"
-        if len(lidos) == 1:
-            alvo = lidos[0]
-            return alvo["quadro"], ({"ritmo": alvo["ritmo"], "dias": alvo["dias"]}
-                                    if alvo["ritmo"] is not None else None), antes
+        lidos, antes = [f for f in lidos if f["vendidos"] == menos], (antes + ", " if antes else "") + "o que menos vendeu"
+    if antes and len(lidos) == 1:
+        alvo = lidos[0]
+        return alvo["quadro"], ({"ritmo": alvo["ritmo"], "dias": alvo["dias"]} if alvo["ritmo"] is not None else None), antes
     no_empate = (antes + "; no empate, ") if antes else ""
     com_ritmo = [f for f in lidos if f["ritmo"] is not None]
     if not com_ritmo:
@@ -13683,8 +13691,9 @@ def _desfixar_o_que_esfriou(d, fixados, agora, curtidas=None, posts=None):
     Tira dos fixados o que esfriou (_o_que_esfriou, P300 1), pelas capas na tela da grade: abre o vídeo, confere o
     Desfixar na folha do compartilhar, copia o link, toca no Desfixar e confere com a folha aberta de novo (o Fixar no
     lugar). posts (vendidos_dos_posts, P317 1): sai o que menos vendeu, e o resto vale no empate. Devolve {"link",
-    "vistas", "ritmo", "dias", "vendidos", "pelas_vendas"}, o ritmo None quando saiu o de menos visualizações e
-    pelas_vendas True quando outro fixado vendeu mais que ele. O que saiu fica guardado (_anotar_o_tirado): ele volta
+    "vistas", "ritmo", "dias", "vendidos", "pelas_vendas", "sem_produto"}, o ritmo None quando saiu o de menos
+    visualizações, pelas_vendas True quando outro fixado vendeu mais que ele e sem_produto True quando ele saiu por estar
+    sem produto. O que saiu fica guardado (_anotar_o_tirado): ele volta
     no lugar vazio sem vídeo curtido para ele (P299 1).
     """
     marcas = _marcas_dos_fixados(d, fixados)
@@ -13714,7 +13723,7 @@ def _desfixar_o_que_esfriou(d, fixados, agora, curtidas=None, posts=None):
     _anotar_o_tirado(link, marcas[fixados.index(alvo)], agora)
     registro_processos.registrar(REGISTRO, PROCESSO_DO_FIXAR, "desfixado", porque, ok=True, agora=agora)
     return {"link": link, "vistas": alvo["vistas"], **(ritmo or {"ritmo": None, "dias": 0}), "vendidos": dele,
-            "pelas_vendas": pelas_vendas}
+            "pelas_vendas": pelas_vendas, "sem_produto": porque.startswith("o que está sem produto")}
 
 
 def _mesmo_video(legenda, outra):

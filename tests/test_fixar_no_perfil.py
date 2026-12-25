@@ -1281,6 +1281,31 @@ def test_sai_o_fixado_que_menos_vendeu_e_no_empate_o_que_menos_cresceu():
     assert alvo is fixados[2] and porque == "o que menos cresceu"
 
 
+def test_o_fixado_sem_produto_sai_antes_dos_outros():
+    # 25/12/2026: o 1º fixado do Perfil estava sem produto (a Shopee tirou o anúncio dele), no lugar mais visto. Ele sai antes dos que
+    # têm produto, também quando cresceu mais ou vendeu o mesmo que eles.
+    dez_dias = AGORA - timedelta(days=10)
+    _notas((MARCAS[0], 230000, dez_dias), (MARCAS[1], 263500, dez_dias), (MARCAS[2], 900, dez_dias))
+    fixados = [dict(f, produto=produto) for f, produto in zip(_fixados(235200, 263800, 1000), (False, True, True))]
+    for vendidos in (None, [0, 1, 2], [3, 1, 2]):
+        alvo, ritmo, porque = robo._o_que_esfriou(fixados, list(MARCAS), AGORA, vendidos=vendidos)
+        assert alvo is fixados[0] and ritmo == {"ritmo": 520, "dias": 10} and porque == "o que está sem produto"
+    # Com dois sem produto, a regra de sempre entre eles; com os três, ou sem a sacolinha lida, a de sempre entre todos.
+    dois = [dict(f, produto=produto) for f, produto in zip(fixados, (False, False, True))]
+    alvo, _ritmo, porque = robo._o_que_esfriou(dois, list(MARCAS), AGORA)
+    assert alvo is dois[1] and porque == "o que está sem produto; no empate, o que menos cresceu"
+    alvo, _ritmo, porque = robo._o_que_esfriou(dois, list(MARCAS), AGORA, vendidos=[0, 1, 0])
+    assert alvo is dois[0] and porque == "o que está sem produto, o que menos vendeu"
+    for produto in (False, None):
+        todos = [dict(f, produto=produto) for f in fixados]
+        assert robo._o_que_esfriou(todos, list(MARCAS), AGORA)[2] == "o que menos cresceu"
+    saiu = {"link": "https://s.shopee.com.br/T1", "vistas": 6000, "ritmo": 520, "dias": 10, "vendidos": 0, "pelas_vendas": True,
+            "sem_produto": True}
+    _resultado, porque, aviso, feito = robo._o_que_o_fixar_diz(None, "https://s.shopee.com.br/A", saiu, vendidos=2)
+    assert porque == "pelas vendas: no lugar do fixado sem produto" and feito == "troquei o fixado sem produto pelo vídeo que mais vendeu"
+    assert "📤 Saiu dos fixados (a Shopee tirou o anúncio, e ele estava sem produto): https://s.shopee.com.br/T1" in aviso
+
+
 def test_post_que_mais_vendeu_ja_fixado_sem_a_capa_guardada_sai_da_conta_por_um_dia(avisos, comentarios, monkeypatch):
     # P317 1: o post do T2 ficou sem a capa guardada, e a grade não o reconhece entre os fixados: ele abre pelo link, a
     # folha mostra o Desfixar, e ele sai da entrada pelas vendas por um dia, sem tocar em nada.
