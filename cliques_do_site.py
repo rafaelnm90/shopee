@@ -54,6 +54,8 @@ SEM_O_LOGIN = "o site do afiliado pediu o login"
 SEM_O_ARQUIVO = "o arquivo do Exportar não ficou pronto"
 SEM_AS_COLUNAS = "o arquivo dos cliques veio com outras colunas"
 SEM_O_PERIODO = "o período não entrou no relatório de cliques"
+# Os arquivos que este programa já trouxe: numa leitura logo depois da outra, o da primeira ainda parece o de agora.
+_JA_TRAZIDOS = set()
 
 DATA_E_HORA = re.compile(r"(?:(\d{4})-(\d{2})-(\d{2})|(\d{2})/(\d{2})/(\d{4}))[ T](\d{2}):\d{2}")
 DA_SHOPEE_VIDEO = "shopeevideo"
@@ -188,19 +190,20 @@ def _dias_do_periodo(periodo):
 
 def escolher_o_periodo(d, pausa, periodo):
     """
-    O período do relatório (as duas datas, dd/mm/aaaa), escrito nos campos dele tecla por tecla, e o Pesquisar. Só o filtro da
-    página muda, até ela ser aberta de novo.
+    O período do relatório (as duas datas, dd/mm/aaaa), escrito tecla por tecla, e o Pesquisar. Só o filtro da página muda, até
+    ela ser aberta de novo. O toque num dos campos abre o calendário do site por cima deles, sempre com o cursor na data do começo:
+    as duas vão na mesma abertura, com o Tab entre uma e outra, e o Enter o fecha.
     """
-    for numero, data in enumerate(periodo):
-        campos = _datas(_tela(d))
-        if len(campos) != 2:
-            raise SemOsCliques(SEM_O_PERIODO)
-        _tocar(d, campos[numero])
-        pausa(2)
+    campos = _datas(_tela(d))
+    if len(campos) != 2:
+        raise SemOsCliques(SEM_O_PERIODO)
+    _tocar(d, campos[0])
+    pausa(3)
+    for data, tecla in zip(periodo, ("KEYCODE_TAB", "KEYCODE_ENTER")):
         d.shell(["input", "keyevent", "KEYCODE_MOVE_END"] + ["KEYCODE_DEL"] * len("dd/mm/aaaa"))
         d.shell(["input", "text", data])
         pausa(1)
-        d.shell(["input", "keyevent", "KEYCODE_ENTER"])
+        d.shell(["input", "keyevent", tecla])
         pausa(2)
     lista = _tela(d)
     botao = _com(lista, PESQUISAR)
@@ -233,13 +236,14 @@ def baixar(d, pasta, agora=None, pausa=None, periodo=()):
 
     def o_de_agora(lista):
         return next((arquivo for arquivo in exportados(lista) if arquivo["em"] >= comeco - FOLGA_DO_RELOGIO
-                     and arquivo["pronto"] and arquivo["icone"]), None)
+                     and arquivo["em"] not in _JA_TRAZIDOS and arquivo["pronto"] and arquivo["icone"]), None)
     arquivo = _esperar(d, pausa, o_de_agora, ESPERA_DO_ARQUIVO // 2)
     if not arquivo:
         _abrir(d, EXPORTADOS)
         arquivo = _esperar(d, pausa, o_de_agora, ESPERA_DO_ARQUIVO // 2)
     if not arquivo:
         raise SemOsCliques(SEM_O_ARQUIVO)
+    _JA_TRAZIDOS.add(arquivo["em"])
     cursos_robo.marcar_antes_de_baixar(d)
     _tocar(d, arquivo["icone"])
     nome, _tamanho, porque = cursos_robo.trazer_o_baixado(d, pasta, pausa=pausa)

@@ -251,6 +251,12 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    seguidas (`LEITURAS_DA_VOLTA`). E a parada antes do fim diz agora por que parou e onde o vídeo está. **Regra:** uma leitura só do
    celular nunca joga fora um trabalho longo; o que faz parar é visto duas vezes.
 
+39. **O calendário do site abre sempre com o cursor na data do começo (25/12).** Às 8h47, o período do relatório de cliques não
+   entrou: a 1ª data foi escrita e fechada com o Enter; o toque no campo da 2ª abriu o calendário de novo, com o cursor na 1ª, e a
+   data do fim foi parar no começo. Resolvido: as duas na mesma abertura, com o Tab entre uma e outra e o Enter no fim. **Regra:** no
+   campo que abre uma janela por cima, o que se escreve vai para onde o cursor está nela, não para o campo tocado; conferir os dois
+   valores na página antes de seguir (foi o que impediu um relatório errado de ser guardado).
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

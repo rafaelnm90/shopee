@@ -27,6 +27,7 @@ import logging
 import os
 import random
 import re
+import tempfile
 import time
 import unicodedata
 from collections import Counter
@@ -43,7 +44,7 @@ import vendas
 from fuso import fuso_horario
 from links_shopee import extrair_link_shopee
 from registro_admins import conversas_do_rafael
-from videos import calcular_hash_video, mesmo_video, verificar_e_otimizar_video
+from videos import calcular_hash_video, mesmo_video, quadros, verificar_e_otimizar_video
 
 logger = logging.getLogger("Videos_dos_Campeoes")
 
@@ -93,7 +94,7 @@ ID_DE_COMERCIAL = re.compile(r"(?:^|[^a-z])comercial_")
 # O vídeo do produto que o Rafael pediu pelo link: fica fora da fila, porque vai direto ao pedido dele.
 ID_DE_PEDIDO = re.compile(r"(?:^|[^a-z])pedido_")
 PROCESSO_DO_PEDIDO = "campeões: busca do produto pedido"
-OLHADOS_DO_PEDIDO, DE_CADA_VEZ = 6, 2       # quantos a IA olha, e quantos ao mesmo tempo: ele está esperando
+OLHADOS_DO_PEDIDO, DE_CADA_VEZ = 6, 3       # quantos a IA olha, e quantos ao mesmo tempo: ele está esperando
 
 GUARDADO, OUTRO_PRODUTO = "guardado", "outro produto no vídeo"
 REPETIDO, JA_USADO, FORA_DO_TEMPO = "repetido", "já usado", "fora do tempo da Shopee Vídeo"
@@ -123,6 +124,21 @@ PROMPT_DO_PRODUTO = (
     'Responda só com um JSON, nesta ordem: {{"produto_do_video": "a marca, o formato e o desenho do produto do vídeo", '
     '"produto_do_anuncio": "o mesmo, do produto da foto", "diferencas": "o que um tem de diferente do outro", '
     '"confere": true ou false}}')
+
+
+# Antes do vídeo inteiro, que demora a subir e a ser visto, a IA olha só alguns quadros dele: o que mostra claramente outro produto,
+# que é a maioria, para aqui.
+QUADROS_DA_OLHADA, LARGURA_DO_QUADRO = 6, 400
+# Um em cada quatro dos que param ali vai também ao vídeo inteiro, para o registro contar se os quadros acertam (na busca do dia:
+# quem pediu um vídeo não espera por isso).
+PROCESSO_DOS_QUADROS = "campeões: olhada nos quadros"
+QUADROS_CERTOS, QUADROS_ERRADOS, CONFERE_OS_QUADROS = "acertou", "errou", 0.25
+PROMPT_DA_OLHADA = (
+    'A 1ª imagem é a foto do anúncio de "{nome}", na Shopee. As outras são quadros de um vídeo, do começo ao fim. O vídeo pode ser '
+    "desse mesmo produto? true quando algum quadro mostra um do mesmo tipo com o formato, o desenho e a cor de um da foto, também de "
+    "longe ou por um pedaço. false só quando dá para ver que o do vídeo é outro, ou quando nenhum quadro mostra um desse tipo. Na "
+    'dúvida, true. Responda só com um JSON: {{"produto_do_video": "o que os quadros mostram, em poucas palavras", "pode_ser": true ou '
+    "false}}")
 
 
 def _agora():
@@ -482,27 +498,58 @@ async def _posts(client, campeao, foto, liberados):
     return await _pelo_anuncio(em_ordem, campeao)
 
 
+def _alguns_quadros(arquivo):
+    """Os QUADROS_DA_OLHADA do vídeo (bytes), do começo ao fim; [] quando ele não abre."""
+    with tempfile.TemporaryDirectory() as pasta:
+        quantos, feitos = quadros(arquivo, pasta, QUADROS_DA_OLHADA, LARGURA_DO_QUADRO), []
+        for n in range(1, QUADROS_DA_OLHADA + 1 if quantos else 1):
+            caminho = os.path.join(pasta, f"quadro_{n}.jpg")
+            if os.path.exists(caminho):
+                with open(caminho, "rb") as quadro:
+                    feitos.append(quadro.read())
+    return feitos
+
+
+async def _pode_ser(arquivo, campeao, foto):
+    """O vídeo pode ser do produto da foto, só pelos quadros dele? False só com a certeza da IA de que é outro."""
+    from api_gemini import gerar_texto_gemini
+
+    import postador_shopee_video as ps
+    do_video = await asyncio.to_thread(_alguns_quadros, arquivo)
+    if not do_video:
+        return True
+    dados = ps._json_da_ia(await gerar_texto_gemini(PROMPT_DA_OLHADA.format(nome=campeao["nome"]),
+                                                    [(foto, ps.tipo_da_foto(foto))] + [(quadro, "image/jpeg") for quadro in do_video]))
+    return not (isinstance(dados, dict) and dados.get("pode_ser") is False)
+
+
 async def _e_o_produto(arquivo, campeao, foto):
     """
-    A IA vê no vídeo o produto da foto do anúncio (bytes), nas VEZES_DA_IA vezes? True, False (é outro) ou None: sem a foto ou
-    sem a resposta dela, nada é guardado.
+    A IA vê no vídeo o produto da foto do anúncio (bytes), nas VEZES_DA_IA vezes? True, False (é outro, já pelos quadros dele ou pelo
+    vídeo inteiro) ou None: sem a foto ou sem a resposta dela, nada é guardado.
     """
     from api_gemini import analisar_video_gemini
 
     import postador_shopee_video as ps
     if not foto:
         return None
+    pelos_quadros = await _pode_ser(arquivo, campeao, foto)
+    if not pelos_quadros and (campeao.get("pedido") or random.random() >= CONFERE_OS_QUADROS):
+        return False
     prompt = PROMPT_DO_PRODUTO.format(nome=campeao["nome"], outra_medida=ps.OUTRA_MEDIDA, outra_versao=ps.OUTRA_VERSAO,
                                       detalhes=ps.DETALHES_QUE_SE_VEEM, varias_cores=ps.VARIAS_CORES_NA_FOTO,
                                       so_o_que_se_ve=ps.SO_O_QUE_SE_VE)
     imagens = [(foto, ps.tipo_da_foto(foto), "A foto do anúncio")]
+    confere = True
     for _vez in range(VEZES_DA_IA):
         dados = ps._json_da_ia(await analisar_video_gemini(arquivo, prompt, imagens=imagens))
-        if not isinstance(dados, dict) or not isinstance(dados.get("confere"), bool):
-            return None
-        if not dados["confere"]:
-            return False
-    return True
+        confere = dados.get("confere") if isinstance(dados, dict) and isinstance(dados.get("confere"), bool) else None
+        if not confere:
+            break
+    if not pelos_quadros and confere is not None:
+        registro_processos.registrar("espiao", PROCESSO_DOS_QUADROS, QUADROS_ERRADOS if confere else QUADROS_CERTOS, "",
+                                     ok=not confere)
+    return confere
 
 
 async def _foto_do_anuncio(oferta):
@@ -668,35 +715,49 @@ async def procurar_um(client, produto, agora=None):
     """
     Um vídeo do produto que o Rafael pediu ({"item", "nome", "valor"}: video_do_produto): o que já está guardado aqui ou o 1º que a
     busca acha nos grupos e a IA confirma com a foto do anúncio, com até OLHADOS_DO_PEDIDO olhados. Devolve o vídeo guardado, ou None.
+    A busca que quem pediu interrompe, por demorar, também diz no registro até onde foi.
     """
     agora, item, olhados = agora or _agora(), str(produto["item"]), []
+    comeco, no_telegram = time.monotonic(), None
 
-    def guardado():
-        return next((video for video in por_usar() if str(video["item"]) == item), None)
+    def ate_onde():
+        contados = ", ".join(f"{quantos} {nome}" for nome, quantos in Counter(olhados).items())
+        return (f"{no_telegram}" if no_telegram else "procurando no Telegram") + (f"; {contados}" if contados else "")
+
+    def guardado(post=None):
+        """O vídeo do produto por usar; com o post, o que saiu dele."""
+        return next((video for video in por_usar() if str(video["item"]) == item and (post is None or (
+            video["chat_origem"], video["msg_id"]) == (str(post.chat_id), post.id))), None)
 
     ja, porque = guardado(), ""
     if ja:
         registro_processos.registrar("espiao", PROCESSO_DO_PEDIDO, "já estava guardado", ok=True)
         return ja
+    achado = None                       # o post do vídeo: entre os que a IA confirma ao mesmo tempo, o 1º na ordem
     oferta = await api_shopee.oferta_do_item(item)
     foto = await _foto_do_anuncio(oferta) if (oferta or {}).get("productLink") else None
     if foto:
         campeao = {"id": item, "nome": produto["nome"], "unidades": 0, "comissao": round(produto.get("valor") or 0, 2), "pedido": True}
-        posts, de_outro = await _posts(client, campeao, foto, _liberados())
-        _ja_vistos(de_outro, campeao)
-        for i in range(0, min(OLHADOS_DO_PEDIDO, len(posts)), DE_CADA_VEZ):
-            da_vez = posts[i:i + DE_CADA_VEZ]
-            feitos = await asyncio.gather(*(_olhar(post, campeao, oferta, foto, agora) for post in da_vez))
-            olhados += feitos
-            _ja_vistos([post for post, feito in zip(da_vez, feitos) if feito not in DE_NOVO], campeao)
-            if GUARDADO in feitos or feitos == [SEM_RESPOSTA] * len(feitos):
-                break
-        contados = ", ".join(f"{quantos} {nome}" for nome, quantos in Counter(olhados).items())
-        porque = f"{len(posts) + len(de_outro)} post(s), {len(de_outro)} de outro anúncio" + (f"; {contados}" if contados else "")
-    achou = GUARDADO in olhados
-    registro_processos.registrar("espiao", PROCESSO_DO_PEDIDO, GUARDADO if achou else "nenhum", porque or "sem a foto do anúncio",
-                                 ok=True if achou else None)
-    return guardado() if achou else None
+        try:
+            posts, de_outro = await _posts(client, campeao, foto, _liberados())
+            no_telegram = (f"{len(posts) + len(de_outro)} post(s), {len(de_outro)} de outro anúncio, em "
+                           f"{time.monotonic() - comeco:.0f} s")
+            _ja_vistos(de_outro, campeao)
+            for i in range(0, min(OLHADOS_DO_PEDIDO, len(posts)), DE_CADA_VEZ):
+                da_vez = posts[i:i + DE_CADA_VEZ]
+                feitos = await asyncio.gather(*(_olhar(post, campeao, oferta, foto, agora) for post in da_vez))
+                olhados += feitos
+                _ja_vistos([post for post, feito in zip(da_vez, feitos) if feito not in DE_NOVO], campeao)
+                achado = next((post for post, feito in zip(da_vez, feitos) if feito == GUARDADO), None)
+                if achado or feitos == [SEM_RESPOSTA] * len(feitos):
+                    break
+        except asyncio.CancelledError:
+            registro_processos.registrar("espiao", PROCESSO_DO_PEDIDO, "interrompida", ate_onde(), ok=False)
+            raise
+        porque = ate_onde()
+    registro_processos.registrar("espiao", PROCESSO_DO_PEDIDO, GUARDADO if achado else "nenhum", porque or "sem a foto do anúncio",
+                                 ok=True if achado else None)
+    return guardado(achado) if achado else None
 
 
 async def olhada(client, agora=None):

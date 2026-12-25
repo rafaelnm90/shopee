@@ -3847,24 +3847,7 @@ def _explorar_entre_as_aulas(passos):
     recusa = None if no_horario_das_rodadas() else recusa_da_madrugada(_passos_ou_nada(passos))
     if recusa:
         return _recusar_fora_do_horario(recusa)
-    cursos_robo.pedir_entre_as_aulas(quem=cursos_robo.DO_EXPLORAR)
-    usou = False
-    try:
-        for tentativa in range(ESPERA_ENTRE_AULAS // PAUSA_DA_ESPERA + 1):
-            if not cursos_robo.gravando():
-                with celular_robo.trava() as livre:
-                    if livre:
-                        usou = True
-                        return _explorar(passos, None, True)
-            elif tentativa == 0:
-                print(f"celular: esperando a aula acabar (até {ESPERA_ENTRE_AULAS // 60} min)")
-            time.sleep(PAUSA_DA_ESPERA)
-        print("celular: a aula não acabou a tempo; nada foi tocado")
-        return None
-    finally:
-        cursos_robo.soltar_o_pedido_entre_as_aulas()
-        if usou:
-            cursos_robo.anotar_o_fim_do_explorar()
+    return cursos_robo.entre_as_aulas(lambda: _explorar(passos, None, True), ESPERA_ENTRE_AULAS, PAUSA_DA_ESPERA)
 
 
 def menu_do_explorar(d, passos):

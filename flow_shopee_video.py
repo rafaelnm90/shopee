@@ -55,7 +55,9 @@ a IA que escolhe o formato (agora também o mãos e voz) escolhe 8 s, um Gerar s
 o silêncio de mais de 1 s ou mantém o vídeo inteiro (decidir_o_silencio). Desde a P269 3 (21/11/2026), todo vídeo de
 IA do dia e do De IA ✨ é a propaganda de TV da amostra, de 8 s, pela foto do anúncio e inteira, sem o corte do
 silêncio (SO_A_PROPAGANDA_NA_PRODUCAO); os outros formatos ficam só nas amostras, e o checkup compara as visualizações
-da propaganda com as dos vídeos de IA dos formatos de antes. A amostra da propaganda com um dos personagens (P270 1,
+da propaganda com as dos vídeos de IA dos formatos de antes. A amostra pelo storyboard (25/12/2026; --tv --storyboard),
+o jeito do Reel que o Rafael mandou: uma imagem com as cenas e, dela, o vídeo (storyboard_do_flow.py); com --entre-aulas,
+ela espera a folga entre uma aula do curso e outra. A amostra da propaganda com um dos personagens (P270 1,
 21/11/2026; --tv --personagem), o teste que o Rafael pediu antes do robô: a IA escolhe o personagem pelo produto, o
 modo Imagem faz a imagem dele com o produto no quadro de um comercial (imagem_da_amostra), e o comercial sai dela,
 com o personagem usando o produto sem falar e o locutor em off (PEDIDO_DA_PROPAGANDA_PELA_IMAGEM). Desde a P278 1
@@ -82,6 +84,7 @@ vídeo, no privado.
     python3 flow_shopee_video.py amostra --tv       # a de 8 s com cara de propaganda de TV, com o locutor (P268 1)
     python3 flow_shopee_video.py amostra --tv --personagem  # a propaganda com um dos personagens (P270 1)
     python3 flow_shopee_video.py amostra --tv --pessoa  # a propaganda com uma pessoa nova, sorteada (P433 1)
+    python3 flow_shopee_video.py amostra --tv --storyboard --entre-aulas  # pela imagem com as cenas (25/12/2026)
     python3 flow_shopee_video.py amostra --tv --como-hoje  # a propaganda como o robô faz hoje (P385 1)
     python3 flow_shopee_video.py amostra --tv --json  # o mesmo produto da anterior, com o pedido em JSON (P385 1)
     python3 flow_shopee_video.py personagens          # as fotos dos personagens que faltam (P250 1 e P258 1)
@@ -122,6 +125,7 @@ import celular_robo
 import cursos_robo
 import db
 import postador_shopee_video as ps
+import storyboard_do_flow
 import videos
 from fuso import fuso_horario
 
@@ -4543,6 +4547,9 @@ def linha_do_personagem(atual):
     personagem; "" sem a imagem tentada.
     """
     imagem = atual.get("imagem") or {}
+    if imagem.get("storyboard"):
+        return (f"🎞️ Storyboard: {imagem['storyboard']} cenas numa imagem só, feita no modo Imagem do Flow, sem crédito"
+                + (f", com uma pessoa sorteada: {imagem['pessoa']}" if imagem.get("pessoa") else ""))
     if imagem.get("estado") == "feita" and imagem.get("personagem") == PESSOA_SORTEADA:
         return (f"👤 Pessoa sorteada: {imagem.get('pessoa') or '?'} (o vídeo saiu da imagem dela com o produto, feita "
                 "no modo Imagem do Flow, sem crédito)")
@@ -4598,7 +4605,10 @@ def legenda_da_amostra(atual, conferencia, fala_ouvida=None, corte=None, com_fal
     propaganda = atual.get("formato") == ESTILO_DA_PROPAGANDA
     if propaganda:
         com_personagem = atual.get("com_personagem")
-        if atual.get("em_json"):
+        if atual.get("com_storyboard"):
+            titulo = (f"🎬 Amostra nº {atual.get('numero', 1)}: o ensaio do Reel que você mandou, misturado ao nosso "
+                      "roteiro: uma imagem com as cenas e, dela, o vídeo de 8 s")
+        elif atual.get("em_json"):
             titulo = (f"🎬 Amostra nº {atual.get('numero', 1)}: o mesmo produto da nº {atual.get('mesmo_de')}, com o "
                       "pedido em JSON, com as cenas por segundo (P385 1)")
         elif atual.get("como_hoje"):
@@ -4660,7 +4670,9 @@ def legenda_da_amostra(atual, conferencia, fala_ouvida=None, corte=None, com_fal
     if propaganda:
         # A amostra da propaganda de TV (P268 1) é só para ver; desde a P269 3, a propaganda é o formato de todo
         # vídeo de IA do robô, e desde a P278 1, com um dos personagens ou só com o produto.
-        if atual.get("em_json"):
+        if atual.get("com_storyboard"):
+            linhas.append("Nada foi postado: é só para você ver. O robô só passa a fazer assim com a sua resposta.")
+        elif atual.get("em_json"):
             linhas.append(f"Nada foi postado: compare com a nº {atual.get('mesmo_de')}, a de hoje, que veio antes. O "
                           "robô só muda com a sua resposta.")
         elif atual.get("como_hoje"):
@@ -4772,6 +4784,14 @@ def mandar_a_amostra():
     except Exception:
         foto = False
     print("Amostra: foto e link do anúncio mandados" if foto else "Amostra: a foto do anúncio não foi ao privado")
+    if atual.get("com_storyboard"):
+        try:
+            cenas = avisar_rafael.mandar_foto(atual["foto_do_video"], (
+                f"🎞️ O storyboard da amostra nº {atual.get('numero', 1)}: as cenas que o Flow seguiu, da esquerda para a "
+                "direita e de cima para baixo"))
+        except Exception:
+            cenas = False
+        print("Amostra: storyboard mandado" if cenas else "Amostra: o storyboard não foi ao privado")
     return 0
 
 
@@ -4816,7 +4836,7 @@ def _amostra_em_json_da_anterior(anterior):
 
 
 def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_e_voz=False, tv=False,
-            personagem=False, como_hoje=False, em_json=False, pessoa=False):
+            personagem=False, como_hoje=False, em_json=False, pessoa=False, storyboard=False, entre_as_aulas=False):
     """
     A próxima amostra do vídeo de IA (P236 1): escolhe o produto como a produção, gera no MODELO_DA_PRODUCAO, baixa
     e manda no privado do Rafael. A que já foi gerada só é baixada e mandada (nunca dois Gerar para a mesma amostra).
@@ -4830,13 +4850,16 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
     hoje (P278 1), com a IA escolhendo pelo produto se ela mostra um personagem ou só o produto (P385 1). em_json (só
     com tv): o mesmo produto e a mesma imagem da amostra anterior da propaganda, com o pedido dela reescrito em JSON,
     com as cenas por segundo (P385 1). pessoa (só com tv): a propaganda começa pela imagem de uma pessoa nova,
-    sorteada, como o robô faz desde a P433 1; sem a imagem, nada é gerado. 0 deu certo, 1 parou. Só rótulos fixos e
-    números no log.
+    sorteada, como o robô faz desde a P433 1; sem a imagem, nada é gerado. storyboard (só com tv): o vídeo sai de uma
+    imagem com as cenas de um ensaio do produto, como no Reel que o Rafael mandou (storyboard_do_flow.py); sem ela,
+    nada é gerado. entre_as_aulas: o celular é usado na folga entre uma aula do curso e outra, sem cortar nenhuma. 0
+    deu certo, 1 parou. Só rótulos fixos e números no log.
     """
     fala_inteira = fala_inteira and longa
     maos_e_voz = maos_e_voz and longa and not fala_inteira
     tv = tv and not (longa or mesmo)
     personagem = personagem and tv
+    storyboard = storyboard and tv
     pessoa = pessoa and tv and not personagem
     como_hoje = como_hoje and tv and not (personagem or pessoa)
     em_json = em_json and tv and not (personagem or como_hoje or pessoa)
@@ -4872,6 +4895,12 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
                 print("Amostra: sem a amostra anterior ou sem o pedido novo da IA para o mesmo produto; "
                       "nada foi tocado")
                 return 1
+        elif storyboard:
+            escolhido = storyboard_do_flow.escolher(amostras_feitas())
+            if not escolhido:
+                print("Amostra: nenhum produto serviu agora para o storyboard; nada foi tocado")
+                return 1
+            origem = escolhido["origem"]
         else:
             # Só aqui: o robô importa este módulo, e a escolha é a dele (P234 1).
             import robo_shopee_video as robo
@@ -4912,6 +4941,7 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
             atual.update(formato=ESTILO_DA_PROPAGANDA, fala=escolhido.get("fala", ""),
                          **({"com_personagem": True} if personagem or pessoa else {}),
                          **({"pessoa_sorteada": True} if pessoa else {}),
+                         **({"com_storyboard": True} if storyboard else {}),
                          **({"como_hoje": True} if como_hoje else {}))
             guardar(amostra=atual)
         else:
@@ -4925,10 +4955,15 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
               + ("; no formato mãos e voz (P261 1)" if maos_e_voz else "")
               + ("; com cara de propaganda de TV (P268 1)" if tv else "")
               + ("; com um personagem (P270 1)" if personagem else "")
+              + ("; pelo storyboard" if storyboard else "")
               + ("; como o robô faz hoje, com ou sem personagem (P385 1)" if como_hoje else ""))
     if not celular_robo.conectado():
         print("celular: desconectado; conecte pelo bot (Shopee Vídeo 🎬 → Celular do Robô 📱)")
         return 1
+    if entre_as_aulas:
+        codigo = cursos_robo.entre_as_aulas(lambda: _amostra_no_celular(atual, sem_gerar, so_baixar), ps.ESPERA_ENTRE_AULAS,
+                                            ps.PAUSA_DA_ESPERA)
+        return 1 if codigo is None else mandar_a_amostra() if codigo == 0 and not sem_gerar else codigo
     # A gravação do curso de madrugada solta o celular, como para o robô (pedido de 22/11/2026).
     cursos_robo.liberar_para_o_robo("flow")
     tentativas = ps.ESPERA_DO_CELULAR // ps.PAUSA_DA_ESPERA + 1
@@ -4967,6 +5002,11 @@ def _amostra_no_celular(atual, sem_gerar, so_baixar):
                 # A amostra é para ver a propaganda com um personagem (P270 1): sem a imagem dele, nada é gerado, e a
                 # próxima amostra escolhe outro produto.
                 print("Amostra: sem a imagem do personagem; nada foi gerado")
+                return 1
+        if atual.get("com_storyboard") and not (so_baixar or atual.get("foto_do_video")):
+            atual = storyboard_do_flow.na_amostra(d, atual)
+            if not atual.get("foto_do_video"):
+                print("Amostra: sem o storyboard; nada foi gerado")
                 return 1
         if atual.get("como_hoje") and not (sem_gerar or so_baixar or atual.get("imagem")):
             # Como na propaganda do robô (P278 1): a IA escolhe pelo produto se ela mostra um personagem; sem a imagem
@@ -5139,16 +5179,16 @@ def main(argumentos):
     # O formato mãos e voz (P261 1) é só da amostra de 16 s e tem a voz dele: nem sem o --longa, nem com a fala inteira.
     # A propaganda de TV (P268 1) é a de 8 s, com o locutor dela: sozinha, só com o --sem-gerar.
     # As duas da P385 1 também são só da propaganda, uma de cada vez e sem o personagem forçado.
-    variantes_da_tv = {"--personagem", "--como-hoje", "--json", "--pessoa"}
+    variantes_da_tv = {"--personagem", "--como-hoje", "--json", "--pessoa", "--storyboard"}
     sem_jeito = (("--maos-e-voz" in opcoes and ("--longa" not in opcoes or "--fala-inteira" in opcoes))
-                 or ("--tv" in opcoes and not opcoes <= {"--tv", "--sem-gerar"} | variantes_da_tv)
+                 or ("--tv" in opcoes and not opcoes <= {"--tv", "--sem-gerar", "--entre-aulas"} | variantes_da_tv)
                  or (opcoes & variantes_da_tv and "--tv" not in opcoes)
                  or len(opcoes & variantes_da_tv) > 1)
     if argumentos and not sem_jeito and ((argumentos[0] == "teste" and opcoes <= {"--sem-gerar"})
                                          or (argumentos[0] == "amostra"
                                              and opcoes <= {"--sem-gerar", "--longa", "--mesmo", "--fala-inteira",
                                                             "--maos-e-voz", "--tv", "--personagem", "--como-hoje",
-                                                            "--json", "--pessoa"})):
+                                                            "--json", "--pessoa", "--storyboard", "--entre-aulas"})):
         # Os módulos logam nomes e links; aqui o log é público, e o resultado sai pelos prints.
         logging.disable(logging.CRITICAL)
         try:
@@ -5158,7 +5198,8 @@ def main(argumentos):
                            fala_inteira="--fala-inteira" in opcoes, maos_e_voz="--maos-e-voz" in opcoes,
                            tv="--tv" in opcoes, personagem="--personagem" in opcoes,
                            como_hoje="--como-hoje" in opcoes, em_json="--json" in opcoes,
-                           pessoa="--pessoa" in opcoes)
+                           pessoa="--pessoa" in opcoes, storyboard="--storyboard" in opcoes,
+                           entre_as_aulas="--entre-aulas" in opcoes)
         except Exception as e:
             # Só o tipo: a mensagem de um erro inesperado pode trazer o nome do arquivo do vídeo.
             print(f"Flow: erro inesperado ({type(e).__name__})")

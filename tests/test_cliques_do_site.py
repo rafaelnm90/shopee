@@ -46,7 +46,13 @@ class Celular:
             self.pagina, self.menu = comando[5].replace(ps.SITE_DO_AFILIADO, ""), False
         elif comando[:2] == ["input", "keyevent"] and self.campo is not None and not self.mudo_ao_teclado:
             for tecla in comando[2:]:
-                self.datas[self.campo] = self.datas[self.campo][:-1] if tecla == "KEYCODE_DEL" else self.datas[self.campo]
+                if tecla == "KEYCODE_DEL":
+                    self.datas[self.campo] = self.datas[self.campo][:-1]
+                elif tecla == "KEYCODE_TAB":
+                    self.campo = 1
+                elif tecla == "KEYCODE_ENTER":
+                    self.campo = None
+                    break
         elif comando[:2] == ["input", "text"] and self.campo is not None and not self.mudo_ao_teclado:
             self.datas[self.campo] += comando[2]
         elif comando[0] == "find":
@@ -87,7 +93,7 @@ class Celular:
         elif (x, y) == (1017, 193):
             self.menu = True
         elif self.pagina == cliques.RELATORIO and y == 454:
-            self.campo = int(x > 290)
+            self.campo = 0          # o calendário abre sempre com o cursor na data do começo, seja qual for o campo tocado
         elif self.pagina == cliques.RELATORIO and (x, y) == (1028, 507):
             self.pesquisado = tuple(self.datas)
         elif self.pagina == cliques.RELATORIO and (x, y) == (1034, 585):
@@ -109,11 +115,14 @@ class Celular:
 def no_celular(monkeypatch):
     """O Chrome na frente e o Menu de acessibilidade têm os testes deles; no servidor, a tabela das configurações já existe."""
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    monkeypatch.setattr(cliques, "_JA_TRAZIDOS", set())
     monkeypatch.setattr(cliques, "_chrome_pronto", lambda d, pausa: None)
     monkeypatch.setattr(cliques.time, "sleep", lambda s: None)
 
 
-def _ler(celular, **opcoes):
+def _ler(celular, logo_depois=False, **opcoes):
+    if not logo_depois:
+        cliques._JA_TRAZIDOS.clear()
     return cliques.ler(celular, AGORA, pausa=lambda s: None, **opcoes)
 
 
@@ -198,8 +207,11 @@ def test_o_explorar_guarda_o_arquivo_num_caso_so_quando_pedido(monkeypatch, tmp_
     monkeypatch.setattr(cliques, "_agora", lambda agora=None: agora or AGORA)
     assert ps.separar_passos("cliques") == [("cliques", "")]
     assert ps.fazer_passo(Celular(), "cliques", "") == (True, "5 clique(s) lido(s)") and not os.listdir(caso)
+    cliques._JA_TRAZIDOS.clear()
     assert ps.fazer_passo(Celular(), "cliques", "arquivo")[0] and os.listdir(caso) == ["cliques.csv"] and feitos
+    cliques._JA_TRAZIDOS.clear()
     assert ps.fazer_passo(Celular(login=True), "cliques", "") == (False, cliques.SEM_O_LOGIN)
+    cliques._JA_TRAZIDOS.clear()
     assert not ps.fazer_passo(Celular(), "cliques", "todos")[0]
 
 
@@ -232,6 +244,9 @@ def test_o_erro_da_leitura_fica_no_registro_e_a_rodada_segue(monkeypatch):
 def test_o_periodo_escrito_nos_campos_traz_os_dias_de_antes():
     celular, periodo = Celular(), ("01/12/2026", "27/12/2026")
     assert _ler(celular, periodo=periodo) == 5 and celular.pesquisado == periodo
+    # Logo depois, outro período: o arquivo da leitura de antes não vale como o de agora.
+    with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_ARQUIVO):
+        _ler(celular, logo_depois=True, periodo=periodo)
     # Os dias que não são do período: o relatório saiu sem ele, e nada é guardado.
     with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_PERIODO):
         _ler(Celular(), periodo=("22/12/2026", "27/12/2026"))
