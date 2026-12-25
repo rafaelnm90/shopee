@@ -759,6 +759,11 @@ visto só lendo, entre duas aulas do curso, em 10 min (os passos do explorar, co
   Central de Ajuda. O **Indique um Amigo** (visto em 24/12, às 23:27) mostra só o link e o código de indicação da conta, cada um com
   o copiar ao lado, e o **Indique Agora** embaixo, que abre o compartilhar e não é tocado.
 
+O **site do afiliado** (affiliate.shopee.com.br, no Chrome do Motorola, 24/12) tem o que o app não tem: o Relatório de cliques, o
+de vendas e a situação do cadastro. No celular, os relatórios abrem o app; com o **Para computador** do menu do Chrome, abrem no
+site. O **Exportar** (1034,585) leva à **Gestão de exportação**, com um cartão por arquivo (o nome com a data e a hora, "Gerado" e o
+ícone de baixar), e o robô faz esse caminho uma vez por semana (`cliques_do_site.py`).
+
 Os **Vídeos em Destaque** da página do produto (`destaque:3`) foram contados no Motorola na mesma passada: uns 60 s por
 produto, com a lista chegando ao fim nos três (P461 1).
 

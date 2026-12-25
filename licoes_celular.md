@@ -234,7 +234,10 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    À noite, das 21h48 às 22h09, a página dos relatórios pulou para dentro do app da Shopee três vezes, logo ao abrir, e o menu
    do Chrome não estava mais na tela. O cadastro não pula: com ele aberto, o ⋮ e o "Para computador", o site inteiro passou à
    versão de computador, os relatórios abriram e a tabela veio com todas as colunas. **Regra:** no site que pula para o app,
-   pedir a versão de computador numa página que não pula, e só depois ir à que se quer.
+   pedir a versão de computador numa página que não pula, e só depois ir à que se quer. A versão de computador fica ligada na
+   guia: às 23h37, o relatório abriu direto, e um toque a mais no "Para computador" a teria desligado. **Regra:** antes de tocar
+   numa chave, ler se ela já está ligada. O Exportar leva à Gestão de exportação, com os arquivos de todos os dias, o mais novo
+   em cima, e o de baixar é um ícone no fim da linha: achar o arquivo pela hora no nome, nunca pelo lugar na lista.
 37. **Ver, pensar e tocar em exploradas seguidas (24/12).** Nove exploradas curtas, uma atrás da outra, cada uma com a foto da
    tela vista antes da seguinte, abriram o site em 13 min, sem nenhum toque às cegas. O preço: a vez do curso ficou 11 min
    parada depois da última, até a volta do agendador. Agora ela volta sozinha 5 min depois

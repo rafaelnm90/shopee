@@ -119,6 +119,7 @@ import assistente_shopee_video as assistente
 import avisar_rafael
 import casos_robo
 import celular_robo
+import cliques_do_site
 import cursos_robo
 import db
 import legendas
@@ -3252,7 +3253,7 @@ def separar_passos(texto):
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
                   "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "ajudante", "vitrine", "destaque",
-                  "grade", "afiliado"}
+                  "grade", "afiliado", "cliques"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -3379,6 +3380,26 @@ def exclusivas_no_explorar(d):
     except robo.Parada as e:
         return False, str(e)
     return bool(lidas), f"{lidas} loja(s) lida(s)"
+
+
+def cliques_no_explorar(d, argumento=""):
+    """
+    O passo cliques do explorar: o relatório de cliques do site do afiliado lido como o robô lê uma vez por semana
+    (cliques_do_site.ler). Com cliques:arquivo, uma cópia do arquivo vai num caso, para o Claude ver as colunas. No log, só quantos
+    cliques e os motivos fixos do código.
+    """
+    if argumento not in ("", "arquivo"):
+        return False, "cliques, ou cliques:arquivo para guardar uma cópia do arquivo num caso"
+    pasta = casos_robo.guardar(d, "explorar", "tela", "cliques do site", passo="cliques") if argumento else ""
+
+    def esperar(segundos):
+        cursos_robo.anotar_o_sinal()   # a leitura passa do tempo que o sinal do celular vale
+        time.sleep(segundos)
+    try:
+        lidos = cliques_do_site.ler(d, tentativa_do_dia=False, pausa=esperar, copiar_para=pasta or "")
+    except cliques_do_site.SemOsCliques as e:
+        return False, str(e)
+    return bool(lidos), f"{lidos} clique(s) lido(s)"
 
 
 def grade_no_explorar(d):
@@ -3532,6 +3553,8 @@ def fazer_passo(d, nome, argumento):
         return campanhas_no_explorar(d)
     if nome == "exclusivas":
         return exclusivas_no_explorar(d)
+    if nome == "cliques":
+        return cliques_no_explorar(d, argumento)
     if nome == "grade":
         return grade_no_explorar(d)
     if nome == "vitrine":
@@ -3842,7 +3865,7 @@ def menu_do_explorar(d, passos):
     ele, o Chrome 158 não mostra a página à leitura da tela), e desligado nos outros, antes da Shopee. Só o estado vai
     ao log.
     """
-    do_curso = any(nome in ("curso", "afiliado") or (nome == "abrir" and app_do_abrir(argumento) in APPS_DA_MADRUGADA)
+    do_curso = any(nome in ("curso", "afiliado", "cliques") or (nome == "abrir" and app_do_abrir(argumento) in APPS_DA_MADRUGADA)
                    for nome, argumento in passos)
     feito = cursos_robo.menu_do_curso(d) if do_curso else celular_robo.desligar_o_menu(d)
     if feito and feito != celular_robo.MENU_JA_LIGADO:

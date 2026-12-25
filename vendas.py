@@ -1286,12 +1286,21 @@ def _parte_dos_numeros():
         return f"{TITULO_DOS_NUMEROS}\n\nNão entrou: {type(e).__name__}.\n"
 
 
+def _parte_dos_cliques(pedidos, agora):
+    """Os cliques nos links dele por lugar e por hora, do site do afiliado (cliques_do_site); o erro não derruba o relatório."""
+    try:
+        import cliques_do_site
+        return cliques_do_site.texto(pedidos, agora)
+    except Exception as e:
+        return f"## Cliques (relatório do site do afiliado)\n\nNão entrou: {type(e).__name__}.\n"
+
+
 def cifrado():
     """
     O relatório privado (as vendas, a comparação da tendência da P135, a dos vídeos com o produto em uso e parado, da
     P374 1, os posts de cada semana ao lado das vendas, o tamanho dos canais, os campeões com o anúncio de hoje, por
-    onde a compra chegou, as vendas diretas e indiretas, os posts do robô em números e as punições), cifrado com a chave
-    do registro_privado, a que o Claude tem no ambiente. Só o texto cifrado sai do servidor.
+    onde a compra chegou, as vendas diretas e indiretas, os cliques, os posts do robô em números e as punições), cifrado com
+    a chave do registro_privado, a que o Claude tem no ambiente. Só o texto cifrado sai do servidor.
     """
     from cryptography.fernet import Fernet
 
@@ -1307,7 +1316,8 @@ def cifrado():
              + _parte_dos_posts(pedidos, agora) + "\n" + _parte_das_visualizacoes() + "\n"
              + _parte_do_tamanho(pedidos, agora) + "\n"
              + _parte_dos_campeoes(pedidos, agora) + "\n"
-             + _parte_do_caminho(agora) + "\n" + _parte_da_atribuicao(agora) + "\n" + _parte_dos_numeros())
+             + _parte_do_caminho(agora) + "\n" + _parte_da_atribuicao(agora) + "\n"
+             + _parte_dos_cliques(pedidos, agora) + "\n" + _parte_dos_numeros())
     return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
 
 
