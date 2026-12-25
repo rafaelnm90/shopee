@@ -432,6 +432,31 @@ _FALA_SEM_EMBOLAR = (
     "prompt (e a continuação, quando tem) pede em inglês a dicção clara: clear Brazilian Portuguese diction, every "
     "word pronounced clearly."
 )
+# O locutor da propaganda falava como um comercial de perfume ("Sinta a leveza de cada momento. Descubra a nova
+# coleção.", 25/12/2026): quem ouve não sabe o que é nem por que comprar, e coleção não havia. A fala diz o que é e a
+# vantagem que se vê, como as outras do robô (a voz, a frase do começo); a que vem com uma frase destas é pedida de
+# novo, uma vez (fala_vazia).
+_FALA_QUE_DIZ_ALGO = (
+    " A fala diz o que é o produto, com o nome que as pessoas usam, e uma vantagem concreta que se vê nele (por exemplo: "
+    "\"Vestido soltinho, de alcinha, para o calor. Garanta o seu.\"), sem frase vazia de comercial: nada de \"descubra\", "
+    "\"sinta\", \"nova coleção\", \"cada momento\", \"experiência\", \"sofisticação\", \"transforme\" ou \"eleve\"."
+)
+FRASES_VAZIAS = re.compile(
+    r"\b(descubra|sinta|experimente a sensa|nov[ao]s? cole[cç]|cada momento|experi[eê]ncia|sofistica|transforme|eleve|"
+    r"desperte|essência d|puro conforto|puro luxo|o toque d)", re.I)
+
+
+DE_NOVO_SEM_FRASE_VAZIA = (
+    "\n\nA sua fala de antes era vazia, a de um comercial qualquer. Escreva outra, que diga o que é o produto e uma vantagem que se "
+    "vê, sem \"descubra\", \"sinta\", \"nova coleção\" nem outra frase dessas, e mude o prompt junto."
+)
+
+
+def fala_vazia(fala):
+    """A fala do locutor é a de um comercial qualquer, sem dizer o que é o produto (FRASES_VAZIAS)?"""
+    return bool(FRASES_VAZIAS.search(str(fala or "")))
+
+
 # O pedido acima diz à IA para pôr a dicção clara no prompt; quando ela esquece, o servidor põe no fim do prompt e da
 # continuação do vídeo com fala (com_a_diccao). O unboxing, sem fala, fica sem.
 DICCAO_CLARA = "Clear Brazilian Portuguese diction, every word pronounced clearly."
@@ -442,7 +467,12 @@ LETRAS_DO_PROMPT = 1000
 # Natal, 27/11/2026) e mexe a boca de quem está em cena enquanto o locutor fala, como se a voz fosse dela. As frases
 # vão fixas no fim do prompt, em inglês, pelo servidor, mesmo que a IA que escreve o pedido as esqueça
 # (prompt_da_propaganda); a da boca, só com alguém em cena (o personagem, P278 1).
-PLANOS_DO_PRODUTO = "Every shot features the product from the photo, and the final hero shot is that same product."
+PLANOS_DO_PRODUTO = ("Every shot features the exact same product from the photo, always held, worn or resting on a surface, never "
+                     "floating in the air, and the final hero shot is that same product.")
+# A roupa, o calçado e o acessório (veste, em quem_usa_o_produto): na propaganda do vestido que o Rafael mostrou
+# (25/12/2026), ele apareceu na mão de um homem, no cabide e solto no ar, e com outro decote em cada plano.
+PLANOS_NO_CORPO = ("Every shot shows the person wearing the exact same item from the photo, with identical neckline, straps, sleeves, "
+                   "length, print and color in every shot; it is never shown on a hanger, held in hands, empty or floating.")
 # O pedido em JSON (P385 1, 12/12/2026): a aula 287 do curso 7 ensina a mandar o pedido do vídeo à IA em JSON, a
 # "linguagem de máquina", com as cenas separadas por segundo, e diz que o vídeo sai melhor. Para o Rafael comparar, a
 # amostra da propaganda como o robô faz hoje (amostra --tv --como-hoje) e, logo depois, a do mesmo produto e da mesma
@@ -735,7 +765,10 @@ PEDIDO_DA_PROPAGANDA = (
     "(acender, apoiar, passar, segurar), sem abrir, montar, desmontar, encaixar, despejar ou trocar peça; e não "
     "aparece outro produto nem objeto que se confunda com ele. Todo plano mostra o produto da foto, e o plano final é "
     "ele mesmo: nenhum plano só de cenário, de comida, de bebida ou de outro objeto, nem outra coisa da época no lugar "
-    "dele. Responda só com um JSON, sem nada antes ou depois:\n"
+    "dele. O produto está sempre apoiado, na mão ou no corpo, nunca solto no ar. A roupa, o calçado e o acessório aparecem "
+    "no corpo de quem usa, em todos os planos, também no final (uma mulher no vestido, um homem na bermuda masculina), de "
+    "costas, de lado ou do pescoço para baixo, e nunca no cabide, na mão ou sozinhos. Responda só com um JSON, sem nada "
+    "antes ou depois:\n"
     '{{"serve": true ou false, "muda_na_ia": true ou false, "letras_no_produto": "...", "marca": "...", '
     '"motivo": "...", "prompt": "...", "fala": "...", '
     '"cena": "..."}}\n'
@@ -753,7 +786,7 @@ PEDIDO_DA_PROPAGANDA = (
     "music under the voice, no subtitles, no text, no logo.\n"
     "- fala: tudo o que o locutor fala, em português, como vai sair no vídeo.\n"
     "- cena: uma frase em português que descreve os planos do comercial, para o Rafael.\n"
-    + _FALA_SEM_EMBOLAR +
+    + _FALA_SEM_EMBOLAR + _FALA_QUE_DIZ_ALGO +
     " A fala vai sem marca, sem preço, sem dizer que vai acabar e sem prometer o que o produto não faz. Sem texto na "
     "tela, sem legenda, sem logotipo novo e sem outros produtos; nada perigoso, nojento ou com criança."
 )
@@ -769,7 +802,8 @@ MUDA_NA_IA = "muda na IA de vídeo"
 # plano (o vídeo com ele é descartado, como o de outro produto, P245 1 e P247 1) e a boca de quem está em cena que não
 # combina com a voz: a voz de outro gênero, idade ou porte, ou a boca que mexe só numa parte da fala. Quem fala a frase
 # inteira com uma voz que combina com ele não conta (o Rafael, 27/11/2026: DECISOES.md, Shopee Vídeo). O aviso dela
-# sai em linha_da_boca.
+# sai em linha_da_boca. Desde a propaganda do vestido (25/12/2026), ela olha também se o produto é o mesmo de um plano
+# para o outro, se algo fica solto no ar e se quem aparece é quem usaria o produto (erro_da_cena).
 PEDIDO_DA_CONFERENCIA = (
     "Este vídeo foi feito por IA a partir da foto do anúncio que vai junto (a imagem). Compare o "
     "produto do vídeo com o da foto: forma, cor, material, detalhes e o que vem junto. "
@@ -778,7 +812,11 @@ PEDIDO_DA_CONFERENCIA = (
     "fosse ele o vendido (móveis, enfeites e o cenário ao fundo não contam), e se alguém na tela mexe a "
     "boca sem combinar com a voz que se ouve: a voz é de outro gênero, de outra idade ou de outro porte "
     "que o de quem mexe a boca, ou a boca mexe só numa parte da fala e fica fechada no resto (quem fala a "
-    "frase inteira, com uma voz que combina com ele, não conta). Veja também o que denuncia a IA no "
+    "frase inteira, com uma voz que combina com ele, não conta). Compare o produto de um plano com o do outro, detalhe "
+    "por detalhe (na roupa, o decote, a alça, a manga, o comprimento, a estampa e a cor; nos outros, a forma, as partes e "
+    "a cor); veja se em algum plano ele, ou o cabide dele, fica solto no ar, sem ninguém segurar e sem se apoiar em nada; "
+    "e se a pessoa que aparece é quem usaria este produto (um homem com um vestido ou uma mulher com a bermuda masculina "
+    "não são; no produto que serve para qualquer um, sempre é). Veja também o que denuncia a IA no "
     "vídeo: mãos ou pés estranhos, objetos que se deformam ou mudam de um quadro para outro, letras sem "
     "sentido e, se o vídeo tem fala, a fala que não está em português do Brasil, que sai cortada ou que "
     "não acompanha a boca de quem fala. Ouça também se a voz fala alguma marca, nome de fabricante ou de "
@@ -786,6 +824,7 @@ PEDIDO_DA_CONFERENCIA = (
     '{"mesmo_produto": true ou false, "diferencas": "o que muda no produto, em até 200 letras; vazio '
     'se nada", "outro_produto": true ou false, "qual_outro": "o outro produto, a comida ou a bebida que '
     'aparece, em até 80 letras; vazio se nada", "boca_nao_combina_com_a_voz": true ou false, '
+    '"muda_entre_os_planos": true ou false, "solto_no_ar": true ou false, "pessoa_errada": true ou false, '
     '"marca_falada": "a marca, o fabricante ou a loja que a voz fala, como se ouve; vazio se nenhuma", '
     '"defeitos": "o que parece falso ou estranho no vídeo, em até 200 letras; vazio se nada"}'
 )
@@ -849,16 +888,16 @@ def com_a_diccao(texto):
     return f"{texto[:LETRAS_DO_PROMPT - len(DICCAO_CLARA) - 1].rstrip()} {DICCAO_CLARA}"
 
 
-def prompt_da_propaganda(texto, com_pessoa=False):
+def prompt_da_propaganda(texto, com_pessoa=False, no_corpo=False):
     """
-    O prompt da propaganda de TV (P269 3) com as frases fixas do fim: PLANOS_DO_PRODUTO e, com alguém em cena (o
-    personagem, P278 1), BOCA_FECHADA; depois, a dicção clara (com_a_diccao), tudo dentro das LETRAS_DO_PROMPT. O
-    vazio fica vazio, e a frase que o prompt já tem não se repete.
+    O prompt da propaganda de TV (P269 3) com as frases fixas do fim: PLANOS_DO_PRODUTO (no que se veste, no_corpo,
+    PLANOS_NO_CORPO) e, com alguém em cena (o personagem, P278 1), BOCA_FECHADA; depois, a dicção clara (com_a_diccao),
+    tudo dentro das LETRAS_DO_PROMPT. O vazio fica vazio, e a frase que o prompt já tem não se repete.
     """
     texto = " ".join(str(texto or "").split())
     if not texto:
         return texto
-    fixas = " ".join(frase for frase in (PLANOS_DO_PRODUTO, BOCA_FECHADA if com_pessoa else "")
+    fixas = " ".join(frase for frase in (PLANOS_NO_CORPO if no_corpo else PLANOS_DO_PRODUTO, BOCA_FECHADA if com_pessoa else "")
                      if frase and frase not in texto)
     if fixas:
         texto = f"{texto[:LETRAS_DO_PROMPT - len(fixas) - len(DICCAO_CLARA) - 2].rstrip()} {fixas}"
@@ -2157,10 +2196,12 @@ def puxar(d, remoto, local, o_que="o vídeo"):
 
 def ler_conferencia(texto):
     """
-    {"mesmo", "diferencas", "outro", "qual_outro", "boca", "marca_falada", "defeitos"} da resposta da IA: "mesmo" (o
-    produto é o da foto), "outro" (outro produto, comida ou bebida sozinho ou em destaque num plano) e "boca" (a boca
-    de quem está em cena não combina com a voz: a voz não parece a dele, ou a boca mexe só numa parte da fala) são
-    True, False ou None (None: não deu para ler); "marca_falada" é a marca que a IA ouviu a voz falar, ou "" (P444 1).
+    {"mesmo", "diferencas", "outro", "qual_outro", "boca", "muda", "solto", "pessoa_errada", "marca_falada",
+    "defeitos"} da resposta da IA: "mesmo" (o produto é o da foto), "outro" (outro produto, comida ou bebida sozinho ou
+    em destaque num plano), "boca" (a boca de quem está em cena não combina com a voz: a voz não parece a dele, ou a
+    boca mexe só numa parte da fala), "muda" (o produto muda de um plano para o outro), "solto" (ele fica no ar, sem
+    nada segurando) e "pessoa_errada" (quem aparece não usaria o produto) são True, False ou None (None: não deu para
+    ler); "marca_falada" é a marca que a IA ouviu a voz falar, ou "" (P444 1).
     """
     achado = re.search(r"\{.*\}", texto or "", re.S)
     try:
@@ -2168,8 +2209,8 @@ def ler_conferencia(texto):
     except ValueError:
         dados = None
     if not isinstance(dados, dict):
-        return {"mesmo": None, "diferencas": "", "outro": None, "qual_outro": "", "boca": None, "marca_falada": "",
-                "defeitos": ""}
+        return {"mesmo": None, "diferencas": "", "outro": None, "qual_outro": "", "boca": None, "muda": None, "solto": None,
+                "pessoa_errada": None, "marca_falada": "", "defeitos": ""}
 
     def sim_ou_nao(campo):
         valor = dados.get(campo)
@@ -2180,6 +2221,8 @@ def ler_conferencia(texto):
             "outro": sim_ou_nao("outro_produto"),
             "qual_outro": " ".join(str(dados.get("qual_outro") or "").split())[:80],
             "boca": sim_ou_nao("boca_nao_combina_com_a_voz"),
+            "muda": sim_ou_nao("muda_entre_os_planos"), "solto": sim_ou_nao("solto_no_ar"),
+            "pessoa_errada": sim_ou_nao("pessoa_errada"),
             "marca_falada": _texto_de_verdade(dados.get("marca_falada"))[:40],
             "defeitos": " ".join(str(dados.get("defeitos") or "").split())[:200]}
 
@@ -2191,6 +2234,23 @@ def com_outro_produto(conferencia):
     """
     conferencia = conferencia or {}
     return conferencia.get("mesmo") is False or conferencia.get("outro") is True
+
+
+# O que descarta a propaganda, além do outro produto e da boca: (o campo da conferência, o rótulo do registro e a frase
+# do aviso). Pedido do Rafael (25/12/2026), com a propaganda do vestido: DECISOES.md, Shopee Vídeo.
+ERROS_DA_CENA = (
+    ("pessoa_errada", "a IA viu a pessoa errada", "saiu com uma pessoa que não é quem usa o produto"),
+    ("muda", "a IA viu o produto mudar", "saiu com o produto diferente de uma cena para a outra"),
+    ("solto", "a IA viu o produto solto no ar", "saiu com o produto solto no ar, sem nada segurando"),
+)
+
+
+def erro_da_cena(atual, conferencia=None):
+    """(o rótulo, a frase do aviso) do erro de cena que descarta a propaganda de TV (ERROS_DA_CENA), ou None sem erro."""
+    conferencia = atual.get("conferencia") if conferencia is None else conferencia
+    if atual.get("formato") != ESTILO_DA_PROPAGANDA:
+        return None
+    return next(((rotulo, frase) for campo, rotulo, frase in ERROS_DA_CENA if (conferencia or {}).get(campo) is True), None)
 
 
 def texto_da_conferencia(conferencia):
@@ -3079,8 +3139,8 @@ def conferir_a_producao():
     """
     A conferência da IA do vídeo do dia com a foto do anúncio (conferir_o_video): "pronto" ou, com outro
     produto no vídeo (o produto mudou ou outro aparece sozinho ou em destaque, com_outro_produto) ou com a boca que não
-    combina com a voz na propaganda (boca_fora_da_voz, P316 1), "descartado" (nunca
-    vira rascunho). No pronto com fala (o de 16 s e o de 8 s da P262), o servidor
+    combina com a voz na propaganda (boca_fora_da_voz, P316 1), ou com um erro de cena nela (erro_da_cena), "descartado"
+    (nunca vira rascunho). No pronto com fala (o de 16 s e o de 8 s da P262), o servidor
     ouve a fala e a compara com a pedida (conferir_a_fala, "fala_conferida"): a embolada ou cortada não descarta o
     vídeo; o aviso vai no rascunho, para o Rafael decidir na aprovação (P248 1 e P247 1). Antes, a marca que o locutor
     falou fica muda (calar_a_marca, "marca_na_fala", P444 1). Com as mesmas palavras
@@ -3089,7 +3149,8 @@ def conferir_a_producao():
     """
     atual = producao()
     conferencia = conferir_o_video(atual["arquivo"], atual["foto"])
-    estado = "descartado" if com_outro_produto(conferencia) or boca_fora_da_voz(atual, conferencia) else "pronto"
+    ruim = com_outro_produto(conferencia) or boca_fora_da_voz(atual, conferencia) or erro_da_cena(atual, conferencia)
+    estado = "descartado" if ruim else "pronto"
     extra = {}
     if estado == "pronto" and (atual.get("longa") or atual.get("curta")) and atual.get("fala"):
         ouvidas = videos.palavras_faladas(atual["arquivo"])
@@ -3359,14 +3420,15 @@ JEITOS = (("sério", "a serious expression"), ("alegre", "a cheerful smile"), ("
           ("confiante", "a confident look"))
 
 
-def sortear_a_pessoa(aleatorio=None):
+def sortear_a_pessoa(aleatorio=None, sexo=""):
     """
     A pessoa sorteada da propaganda (P433 1): {"sexo", "idade", "corpo", "pele", "cabelo", "aparencia", "jeito"} em
     português, a "descricao" (o texto em português, para o aviso, o rascunho e o pedido do vídeo) e o "ingles" (para o
-    pedido da imagem). O cabelo grisalho só a partir de IDADE_DO_GRISALHO; a cabeça raspada vem sem a cor.
+    pedido da imagem). O cabelo grisalho só a partir de IDADE_DO_GRISALHO; a cabeça raspada vem sem a cor. sexo: o de quem
+    usa o produto (quem_usa_o_produto); sem ele, também é sorteado.
     """
     sorte = aleatorio or random.SystemRandom()
-    sexo = sorte.choice(("homem", "mulher"))
+    sexo = sexo if sexo in SEXOS_EM_INGLES else sorte.choice(("homem", "mulher"))
     feminino = sexo == "mulher"
     idade, anos = sorte.choice(IDADES)
     corpo = sorte.choice(CORPOS)
@@ -3389,6 +3451,77 @@ def sortear_a_pessoa(aleatorio=None):
     pessoa["ingles"] = (f"a {anos}-year-old Brazilian {SEXOS_EM_INGLES[sexo]} with {pele[1]}, {cabelo_en}, "
                         f"{corpo[2]}, {aparencia[2]} and {jeito[1]}")
     return pessoa
+
+
+# Quem usa o produto, decidido antes do sorteio: com o sexo no cara ou coroa, um homem apareceu mostrando um vestido no
+# cabide. O nome do anúncio diz primeiro (as palavras abaixo), e a IA, que vê a foto, no resto; o que serve para os dois
+# continua sorteado, e o de bebê e de criança vai só com o produto, porque criança não aparece. O resto da pessoa (a
+# idade, o corpo, a pele, o cabelo) é sempre sorteado, como na P433 1. Pedido do Rafael (25/12/2026): DECISOES.md,
+# Shopee Vídeo.
+MULHER, HOMEM, QUALQUER_UM = "mulher", "homem", "qualquer"
+DE_CRIANCA = re.compile(r"\b(infantil|infantis|bebes?|baby|criancas?|crianca|meninas?|meninos?|kids?|juvenil|recem[ -]nascid[oa]|"
+                        r"escolar)\b")
+DE_MULHER = re.compile(r"\b(feminin[oa]s?|mulher(es)?|vestidos?|saias?|sutia|sutias|calcinhas?|lingerie|camisola|biquinis?|maios?|"
+                       r"cropped|croppeds|sapatilhas?|rasteirinhas?|scarpin|salto alto|gestantes?|amamentacao|batom|batons)\b")
+DE_HOMEM = re.compile(r"\b(masculin[oa]s?|homem|homens|cuecas?|sungas?|gravatas?|barbeador|barbear|barba)\b")
+PEDIDO_DE_QUEM_USA = (
+    "Você monta a primeira cena de um comercial de TV que vende o produto da foto ({nome}). Olhe o produto e pense em "
+    "quem compra e quem usa. Responda só com um JSON, sem mais nada: "
+    "{{\"quem\": \"...\", \"veste\": true ou false, \"acao\": \"...\", \"cena\": \"...\"}}\n"
+    "- quem: \"mulher\" (o que é feito para ela: vestido, saia, lingerie, maquiagem, calçado e roupa de modelagem "
+    "feminina), \"homem\" (o que é feito para ele: cueca, bermuda e calçado masculinos, o de barbear), \"qualquer\" (o "
+    "que serve para os dois: casa, cozinha, ferramenta, papelaria, eletrônico, esporte) ou \"nenhum\" (o de bebê e de "
+    "criança, que não aparece no vídeo, e o produto que se vende pela beleza dele, brilha sozinho na tela ou ficaria "
+    "estranho na mão de alguém).\n"
+    "- veste: true no que se veste, se calça ou se usa no corpo (roupa, calçado, bolsa, mochila, joia, relógio, óculos, "
+    "boné); false no resto.\n"
+    "- acao: em inglês, começando por um verbo no gerúndio, o que a pessoa faz. Com veste, ela já está com ele no corpo, do "
+    "jeito que se usa, num gesto simples que mostra o caimento (\"wearing the dress, turning slowly so the skirt "
+    "moves\"), nunca com ele na mão nem no cabide. Sem veste, ela usa o produto num gesto simples e natural, com ele "
+    "inteiro e bem à vista, na mão ou apoiado.\n"
+    "- cena: em inglês, um lugar bonito, com cara de comercial, onde este produto é mesmo usado.\n"
+    "Com \"nenhum\", deixe a acao e a cena vazias."
+)
+NO_CORPO = re.compile(r"\b(wear|wears|wearing|dressed|carrying .* on (his|her|their))\b", re.I)
+
+
+def sexo_pelo_nome(nome):
+    """
+    MULHER ou HOMEM quando o nome do anúncio diz para quem é o produto, NENHUM_PERSONAGEM no de bebê ou de criança e "" quando ele
+    não diz ou serve para os dois ("masculino e feminino", "unissex").
+    """
+    texto = unicodedata.normalize("NFKD", str(nome or "")).encode("ascii", "ignore").decode().lower()
+    if DE_CRIANCA.search(texto):
+        return NENHUM_PERSONAGEM
+    dela, dele = bool(DE_MULHER.search(texto)), bool(DE_HOMEM.search(texto))
+    return MULHER if dela and not dele else HOMEM if dele and not dela else ""
+
+
+def quem_usa_o_produto(nome, foto, so_o_produto=False):
+    """
+    Quem aparece na propaganda e o que faz com o produto, pela IA, com a foto do anúncio: {"quem" (MULHER, HOMEM ou
+    QUALQUER_UM), "veste", "acao", "cena"}, ou {"quem": NENHUM_PERSONAGEM} no que vai só com o produto (so_o_produto). O
+    nome do anúncio que diz para quem ele é vale mais que a IA. None sem a resposta dela.
+    """
+    try:
+        texto = asyncio.run(api_gemini.gerar_texto_gemini(PEDIDO_DE_QUEM_USA.format(nome=nome), imagens=[(foto, "image/jpeg")]))
+    except Exception:
+        texto = None
+    dados = ps._json_da_ia(texto)
+    if not isinstance(dados, dict):
+        return None
+    quem, do_nome = str(dados.get("quem") or "").strip().lower(), sexo_pelo_nome(nome)
+    if quem.startswith(NENHUM_PERSONAGEM) or do_nome == NENHUM_PERSONAGEM:
+        return {"quem": NENHUM_PERSONAGEM} if so_o_produto else None
+    quem = do_nome or next((opcao for opcao in (MULHER, HOMEM, QUALQUER_UM) if quem.startswith(opcao)), "")
+    acao, cena = (" ".join(str(dados.get(campo) or "").split()) for campo in ("acao", "cena"))
+    if not quem or not acao or not cena:
+        return None
+    veste = dados.get("veste") is True
+    if veste and not NO_CORPO.search(acao):
+        # A IA às vezes ainda põe a roupa na mão: no corpo, sempre.
+        acao = "wearing the product the way it is meant to be worn, turning slowly to show how it fits"
+    return {"quem": quem, "veste": veste, "acao": acao[:200].rstrip(" ,."), "cena": cena[:120].rstrip(" ,.")}
 
 
 # O modo Imagem (mapeado no celular do robô em 18/11 e 19/11/2026): Criar → Imagem → o texto → o modelo da imagem
@@ -3796,9 +3929,11 @@ PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA = (
     "commercial shot on a cinema camera: {pessoa}, {acao}, {cena}, cinematic lighting, rich colors, shallow depth "
     "of field. The person is invented, looks like a real person and does not resemble anyone famous. The product "
     "must look exactly like in the reference image: same shape, colors, materials, logos, text and proportions, "
-    "whole and clearly visible. Only this one person and this one product, nobody else. No collage, no split "
+    "whole and clearly visible{no_corpo}. Only this one person and this one product, nobody else. No collage, no split "
     "screen, no white background, no text, no captions and no watermark."
 )
+IMAGEM_NO_CORPO = (", worn on the body the way it is meant to be worn, full body in frame, never held in the hands and never on a "
+                   "hanger")
 # A conferência da imagem da pessoa sorteada: o produto, como a do personagem fixo, e uma pessoa só, que combina com a
 # sorteada (sem a foto dela para comparar).
 PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA = (
@@ -3807,11 +3942,12 @@ PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA = (
     " Responda só com um JSON, sem mais nada: "
     "{{\"mesmo_produto\": true ou false (o produto da 1ª é o mesmo da 2ª: forma, cores, logotipo e letras), "
     "\"mesma_pessoa\": true ou false (a 1ª tem uma pessoa só, que combina com a pedida: o sexo, a idade aproximada, a "
-    "pele e o cabelo), "
+    "pele e o cabelo{no_corpo}), "
     "\"diferencas\": \"em português, curto, o que mudou no produto ou o que não combina na pessoa; vazio se nada\", "
     "\"defeitos\": \"em português, curto, defeitos visíveis, como mãos, dedos, rosto ou letras estranhas; vazio se "
     "nada\"}}"
 )
+CONFERE_NO_CORPO = ", e ela está vestida com o produto, do jeito que se usa, e não com ele na mão ou no cabide"
 ROTULOS_DA_PESSOA_SORTEADA = {True: "a pessoa combina com a sorteada", False: "a pessoa não combina com a sorteada",
                               None: "a pessoa sem resposta"}
 
@@ -3882,13 +4018,14 @@ def escolher_o_personagem(nome, foto, personagens, formato=None, so_o_produto=Fa
     return escolha
 
 
-def conferir_a_imagem(imagem, foto, foto_do_personagem, pessoa=""):
+def conferir_a_imagem(imagem, foto, foto_do_personagem, pessoa="", no_corpo=False):
     """
     A conferência da IA da imagem de teste: {"mesmo", "pessoa", "diferencas", "defeitos"} (None: sem resposta). Sem a
-    foto do personagem (foto_do_personagem None), a da pessoa sorteada (P433 1): a pessoa confere com a descrição dela.
+    foto do personagem (foto_do_personagem None), a da pessoa sorteada (P433 1): a pessoa confere com a descrição dela e,
+    no que se veste (no_corpo), está com ele no corpo.
     """
     pedido = (PEDIDO_DA_CONFERENCIA_DA_IMAGEM if foto_do_personagem
-              else PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA.format(pessoa=pessoa))
+              else PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA.format(pessoa=pessoa, no_corpo=CONFERE_NO_CORPO if no_corpo else ""))
     try:
         imagens = []
         for caminho in (imagem, foto) + ((foto_do_personagem,) if foto_do_personagem else ()):
@@ -4128,13 +4265,13 @@ PEDIDO_DA_PROPAGANDA_PELA_IMAGEM = (
     "planos de cinema ligados por cortes limpos, com luz de comercial, cores ricas, fundo desfocado e a câmera se "
     "movendo devagar (aproximação lenta, giro em volta ou travelling). A pessoa da imagem é a atriz ou o ator do "
     "comercial: usa o produto num gesto só, o mais simples (segurar, apoiar, passar, usar como na imagem), sorri e "
-    "pode olhar para o produto ou para a câmera, mas não fala; no fim, o produto sozinho no centro do quadro, como o "
-    "plano final de um comercial. Por cima, um locutor profissional, brasileiro, com voz firme e calorosa, fala em off "
+    "pode olhar para o produto ou para a câmera, mas não fala; {fim}. Por cima, um locutor profissional, brasileiro, com "
+    "voz firme e calorosa, fala em off "
     "(ninguém fala na tela), com uma trilha suave de comercial por baixo. A IA de vídeo inventa coisas quando a cena "
     "pede demais; por isso, a mesma pessoa da imagem em todos os planos (mesmo rosto, cabelo, tom de pele e roupa), o "
     "produto idêntico ao da foto em todos os planos, sem mudar de forma, cor, tamanho ou estado, sem abrir, montar, "
     "desmontar, encaixar, despejar ou trocar peça, e não aparece outra pessoa, outro produto nem objeto que se "
-    "confunda com ele. Todo plano mostra o produto da foto, com a pessoa ou sozinho, e o plano final é ele mesmo: "
+    "confunda com ele. Todo plano mostra o produto da foto{em_cada_plano}, e nada fica solto no ar: "
     "nenhum plano só de cenário, de comida, de bebida ou de outro objeto, nem outra coisa da época no lugar dele. A "
     "pessoa fica de boca fechada, num sorriso de lábios fechados, do começo ao fim, porque a voz é só a do locutor, "
     "e o rosto dela não aparece em close. Responda só com um JSON, sem nada antes ou depois:\n"
@@ -4152,10 +4289,18 @@ PEDIDO_DA_PROPAGANDA_PELA_IMAGEM = (
     "subtle commercial music under the voice, no subtitles, no text, no logo.\n"
     "- fala: tudo o que o locutor fala, em português, como vai sair no vídeo.\n"
     "- cena: uma frase em português que descreve os planos do comercial, para o Rafael.\n"
-    + _FALA_SEM_EMBOLAR +
+    + _FALA_SEM_EMBOLAR + _FALA_QUE_DIZ_ALGO +
     " A fala vai sem marca, sem preço, sem dizer que vai acabar e sem prometer o que o produto não faz. Sem texto na "
     "tela, sem legenda, sem logotipo novo e sem outros produtos; nada perigoso, nojento ou com criança."
 )
+# O plano final e o que cada plano mostra na propaganda pela imagem: no que se veste, a pessoa com ele no corpo até o fim (a
+# roupa sozinha saía no cabide, solta no ar); no resto, o produto sozinho, apoiado.
+FIM_DO_PRODUTO = ("no fim, o produto sozinho no centro do quadro, apoiado numa superfície, como o plano final de um comercial")
+FIM_NO_CORPO = ("no fim, a mesma pessoa de corpo inteiro com ele no corpo, andando devagar ou parada, como o plano final de um "
+                "comercial de moda, com o caimento bem à vista")
+CADA_PLANO_DO_PRODUTO = ", com a pessoa ou sozinho, e o plano final é ele mesmo"
+CADA_PLANO_NO_CORPO = (" no corpo da pessoa, com o mesmo decote, alça, manga, comprimento, estampa e cor em todos, e nunca no cabide, "
+                       "na mão ou vazio")
 # A comédia de 16 s (P251 1): na 1ª parte, a situação engraçada, com a graça vinda do jeito do personagem diante do
 # produto e da fala, só com movimentos pequenos; na 2ª, o mesmo personagem, convencido, mostrando o produto e vendendo.
 PEDIDO_DA_COMEDIA_PELA_IMAGEM = _COMECO_PELA_IMAGEM + (
@@ -4199,13 +4344,15 @@ def elenco_do_formato(formato, aprovadas=None):
     return [p for p in PERSONAGENS if p["chave"] in aprovadas and p["chave"] not in SO_NA_COMEDIA]
 
 
-def pedido_pela_imagem(nome, imagem, foto, chave, comedia=False, curto=False, propaganda=False, quem=""):
+def pedido_pela_imagem(nome, imagem, foto, chave, comedia=False, curto=False, propaganda=False, quem="", no_corpo=False):
     """
     O pedido do vídeo de 16 s pela imagem do personagem com o produto (P260 1), com a foto do anúncio junto: {"estilo",
     "prompt", "continuacao", "fala", "cena"}, no vendedor ou na comédia (P251 1); None sem a resposta da IA ou sem uma
     das partes (o prompt, a continuação ou a fala). curto: o de 8 s do vendedor (P262), sem a continuação.
     propaganda: a propaganda de TV de 8 s com o personagem sem falar e o locutor em off (P270 1), sem a continuação.
     quem: quem está na imagem, quando não é um personagem fixo (a pessoa sorteada da P433 1, pela descrição dela).
+    no_corpo: o produto que se veste, que a pessoa leva no corpo do começo ao fim (PLANOS_NO_CORPO). Na propaganda, a
+    fala vazia (fala_vazia) é pedida de novo, uma vez.
     """
     curto = curto or propaganda
     p = personagem(chave) or {"nome": chave, "resumo": ""}
@@ -4223,17 +4370,19 @@ def pedido_pela_imagem(nome, imagem, foto, chave, comedia=False, curto=False, pr
         imagens.append((dados, "image/jpeg"))
     pedido = (PEDIDO_DA_PROPAGANDA_PELA_IMAGEM if propaganda else PEDIDO_DA_COMEDIA_PELA_IMAGEM if comedia
               else PEDIDO_DO_VENDEDOR_PELA_IMAGEM_CURTO if curto else PEDIDO_DO_VENDEDOR_PELA_IMAGEM)
-    try:
-        texto = asyncio.run(api_gemini.gerar_texto_gemini(
-            pedido.format(nome=nome, quem=quem), imagens=imagens))
-    except Exception:
-        texto = None
-    achado = re.search(r"\{.*\}", texto or "", re.S)
-    try:
-        resposta = json.loads(achado.group(0)) if achado else None
-    except ValueError:
-        resposta = None
-    if not isinstance(resposta, dict):
+    planos = ({"fim": FIM_NO_CORPO if no_corpo else FIM_DO_PRODUTO,
+               "em_cada_plano": CADA_PLANO_NO_CORPO if no_corpo else CADA_PLANO_DO_PRODUTO} if propaganda else {})
+    pedido, resposta = pedido.format(nome=nome, quem=quem, **planos), None
+    for vez in range(2 if propaganda else 1):
+        try:
+            texto = asyncio.run(api_gemini.gerar_texto_gemini(pedido + (DE_NOVO_SEM_FRASE_VAZIA if vez else ""), imagens=imagens))
+        except Exception:
+            texto = None
+        nova = ps._json_da_ia(texto)
+        resposta = nova if isinstance(nova, dict) else resposta
+        if not resposta or not fala_vazia(resposta.get("fala")):
+            break
+    if not resposta:
         return None
     partes = {campo: " ".join(str(resposta.get(campo) or "").split())
               for campo in ("prompt", "continuacao", "fala", "cena")}
@@ -4241,7 +4390,7 @@ def pedido_pela_imagem(nome, imagem, foto, chave, comedia=False, curto=False, pr
         return None
     estilo = ESTILO_DA_PROPAGANDA if propaganda else ESTILO_DA_COMEDIA if comedia else ESTILO_DO_VENDEDOR
     escrito = {"estilo": estilo,
-               "prompt": (prompt_da_propaganda(partes["prompt"], com_pessoa=True) if propaganda
+               "prompt": (prompt_da_propaganda(partes["prompt"], com_pessoa=True, no_corpo=no_corpo) if propaganda
                           else com_a_diccao(partes["prompt"])),
                "fala": partes["fala"][:400], "cena": partes["cena"][:300]}
     if not curto:
@@ -4304,27 +4453,27 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
 
     def sem(motivo, chave="", conferencia=None):
         return _sem_a_imagem(motivo, chave, conferencia, guardar_no, ler, quem, pela_foto)
-    pessoa = sortear_a_pessoa() if sorteada else None
-    if pessoa:
-        aprovadas = {}
-        elenco = [{"chave": PESSOA_SORTEADA, "nome": "a pessoa sorteada", "resumo": pessoa["descricao"]}]
-    else:
-        aprovadas = fotos_aprovadas()
-        elenco = elenco_do_formato(formato, aprovadas)
-        if not elenco:
-            return sem(SEM_FOTO_APROVADA)
+    aprovadas = {} if sorteada else fotos_aprovadas()
+    elenco = [] if sorteada else elenco_do_formato(formato, aprovadas)
+    if not elenco and not sorteada:
+        return sem(SEM_FOTO_APROVADA)
     try:
         with open(atual["foto"], "rb") as arquivo:
             foto = jpeg_sem_metadados(arquivo.read())
     except OSError:
         foto = None
-    escolha = (escolher_o_personagem(atual.get("nome", ""), foto, elenco, formato, so_o_produto=so_o_produto)
-               if foto else None)
+    # A pessoa nova é sorteada depois de saber quem usa o produto (o sexo) e se ele vai no corpo; o personagem fixo, a IA
+    # escolhe entre os do elenco.
+    escolha = None
+    if foto:
+        escolha = (quem_usa_o_produto(atual.get("nome", ""), foto, so_o_produto) if sorteada else
+                   escolher_o_personagem(atual.get("nome", ""), foto, elenco, formato, so_o_produto=so_o_produto))
     if not escolha:
-        return sem("a IA não escolheu o personagem")
-    if escolha["personagem"] == NENHUM_PERSONAGEM:
+        return sem("a IA não disse quem usa o produto" if sorteada else "a IA não escolheu o personagem")
+    if NENHUM_PERSONAGEM in (escolha.get("personagem"), escolha.get("quem")):
         return sem(SO_O_PRODUTO)
-    chave = escolha["personagem"]
+    pessoa = sortear_a_pessoa(sexo="" if escolha["quem"] == QUALQUER_UM else escolha["quem"]) if sorteada else None
+    chave, no_corpo = PESSOA_SORTEADA if pessoa else escolha["personagem"], bool(pessoa and escolha["veste"])
     try:
         if pessoa:
             # A única referência do modo Imagem é a foto do anúncio; a pessoa vem pela descrição (P433 1).
@@ -4342,8 +4491,8 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
         arquivo.write(referencia)
     imagem = os.path.join(PASTA, f"{prefixo}_imagem.jpg")
     if pessoa:
-        prompt = PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA.format(pessoa=pessoa["ingles"], acao=escolha["acao"],
-                                                           cena=escolha["cena"])
+        prompt = PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA.format(pessoa=pessoa["ingles"], acao=escolha["acao"], cena=escolha["cena"],
+                                                           no_corpo=IMAGEM_NO_CORPO if no_corpo else "")
     else:
         prompt = (PEDIDO_DA_IMAGEM_DA_PROPAGANDA if propaganda else PEDIDO_DA_IMAGEM_COM_O_PRODUTO).format(
             acao=escolha["acao"], cena=escolha["cena"])
@@ -4361,7 +4510,7 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
             feitas += 1
             gerar_a_imagem(d, prompt, imagem, com_foto=True)
             conferencia = conferir_a_imagem(imagem, atual["foto"], None if pessoa else aprovadas[chave],
-                                            pessoa=pessoa["descricao"] if pessoa else "")
+                                            pessoa=pessoa["descricao"] if pessoa else "", no_corpo=no_corpo)
             vale = conferencia["mesmo"] is True and conferencia["pessoa"] is True
             rotulos = ROTULOS_DA_PESSOA_SORTEADA if pessoa else ROTULOS_DA_PESSOA
             print(f"{quem}: imagem {feitas} feita; a IA conferiu: {ROTULOS_DA_CONFERENCIA[conferencia['mesmo']]}"
@@ -4377,7 +4526,7 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
         return sem(f"a IA não confirmou o produto e a pessoa em {feitas} imagens", chave, conferencia)
     pedido = pedido_pela_imagem(atual.get("nome", ""), imagem, atual["foto"], chave, formato == ESTILO_DA_COMEDIA,
                                 curto=bool(atual.get("curta")), propaganda=propaganda,
-                                quem=f"a pessoa da imagem ({pessoa['descricao']})" if pessoa else "")
+                                quem=f"a pessoa da imagem ({pessoa['descricao']})" if pessoa else "", no_corpo=no_corpo)
     if not pedido:
         return sem("a IA não escreveu o pedido do vídeo pela imagem", chave, conferencia)
     descrita = {"pessoa": pessoa["descricao"]} if pessoa else {}

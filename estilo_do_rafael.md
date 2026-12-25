@@ -32,6 +32,7 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - Mancha, borrão ou pedaço refeito que se nota: ele pausa o vídeo e olha o quadro (24/12).
 - Cara de IA: desenho pronto com degradê, lupa, casinha e coração (24/12).
 - Fala embolada, voz de um gênero e pessoa de outro, boca que não bate com a voz (17/11 e 21/12).
+- Quem não usaria o produto mostrando ele: o vestido é com uma mulher, e vestido, não no cabide (25/12).
 - Som que cobre a fala, ou um efeito alto e estranho (19/12).
 - Trocar de música no meio do vídeo: "dá um choque de quebra de ritmo" (25/12).
 - Som na seta "TOQUE NO PRODUTO": ela é muda ("eu não gostei do som da seta", 25/12).

@@ -12054,6 +12054,23 @@ def test_propaganda_com_a_boca_que_nao_combina_com_a_voz_nao_vira_rascunho(monke
     assert ("descartado", "a IA viu a boca fora da voz") in registro
 
 
+def test_propaganda_com_a_pessoa_errada_nao_vira_rascunho_e_o_aviso_diz_por_que(monkeypatch, avisos, tmp_path):
+    # 25/12/2026: a propaganda de um vestido na mão de um homem, que o Rafael achou errada.
+    _fonte(monkeypatch)
+    ativar(fonte="autorais")
+    propaganda = robo.flow.ESTILO_DA_PROPAGANDA
+    _flow_que_baixa(monkeypatch, tmp_path,
+                    extra={"formato": propaganda, "estilo": propaganda, "duracao_pedida": 8, "fala": "Vestido soltinho. Garanta o seu!"},
+                    conferencia={"mesmo": True, "diferencas": "", "outro": False, "qual_outro": "", "boca": False, "muda": True,
+                                 "solto": True, "pessoa_errada": True, "defeitos": ""})
+    resultado = robo.fazer_o_video_de_ia(Intocavel(), robo.ler_config(), momento("2026-10-22 08:05"))
+    assert resultado == "vídeo de IA: a IA viu a pessoa errada no vídeo; não vira rascunho"
+    assert robo.flow.producao()["estado"] == "descartado" and robo.flow.video_pronto() is None
+    i = next(i for i, a in enumerate(avisos) if isinstance(a, str) and "uma pessoa que não é quem usa o produto" in a)
+    assert avisos[i + 1] == ("video", robo.LEGENDA_DO_DESCARTADO)
+    assert ("descartado", "a IA viu a pessoa errada") in _registro_do_video_de_ia()
+
+
 def test_video_de_ia_parado_no_flow_antes_e_depois_do_gerar(monkeypatch, avisos, tmp_path):
     _fonte(monkeypatch)
     ativar(fonte="autorais")

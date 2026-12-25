@@ -775,10 +775,11 @@ def test_envio_recusado_fica_para_o_proximo_teste(celular, monkeypatch, capsys):
 
 def test_conferencia_e_legenda():
     assert flow.ler_conferencia('ok {"mesmo_produto": false, "diferencas": "a  tampa\\nmudou", "defeitos": ""}') == \
-        {"mesmo": False, "diferencas": "a tampa mudou", "outro": None, "qual_outro": "", "boca": None,
-         "marca_falada": "", "defeitos": ""}
+        {"mesmo": False, "diferencas": "a tampa mudou", "outro": None, "qual_outro": "", "boca": None, "muda": None,
+         "solto": None, "pessoa_errada": None, "marca_falada": "", "defeitos": ""}
     assert flow.ler_conferencia("sem json") == {"mesmo": None, "diferencas": "", "outro": None, "qual_outro": "",
-                                                "boca": None, "marca_falada": "", "defeitos": ""}
+                                                "boca": None, "muda": None, "solto": None, "pessoa_errada": None,
+                                                "marca_falada": "", "defeitos": ""}
     assert flow.ler_conferencia('{"mesmo_produto": "sim"}')["mesmo"] is None
     teste = {"nome": "Copo Térmico Inox", "cena": "O copo na bancada.", "estilo": "fala"}
     diferente = flow.legenda_do_video(teste, "Omni 1.1 Flash", 12, {"mesmo": False, "diferencas": "a tampa mudou",
@@ -1207,7 +1208,8 @@ def test_conferencia_marca_a_boca_que_nao_combina_com_a_voz_e_nao_a_pessoa_que_f
     pedido = flow.PEDIDO_DA_CONFERENCIA
     # O produto do vídeo e o da imagem são olhados detalhe por detalhe, pela lista da Central de Ajuda (23/12/2026).
     for conferencia in (pedido, flow.PEDIDO_DA_CONFERENCIA_DA_IMAGEM,
-                        flow.PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA.format(pessoa="uma mulher de uns 40 anos")):
+                        flow.PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA.format(pessoa="uma mulher de uns 40 anos",
+                                                                              no_corpo="")):
         assert flow.ps.DETALHES_QUE_A_IA_MUDA in conferencia
     assert "a voz é de outro gênero, de outra idade ou de outro porte" in pedido
     assert "a boca mexe só numa parte da fala e fica fechada no resto" in pedido
@@ -2572,12 +2574,12 @@ def test_amostra_da_propaganda_com_a_pessoa_sorteada_vai_so_ao_privado(celular, 
     # P433 1: a amostra da propaganda com uma pessoa nova, sorteada, como o robô faz desde então, sem as fotos
     # aprovadas dos personagens (nenhuma aqui); só no privado, e a legenda diz quem foi sorteada.
     escolhas = _escolha_da_propaganda(monkeypatch)
-    escolha = '{"personagem": "pessoa_sorteada", "acao": "holding the lamp", "cena": "in a cozy living room"}'
+    escolha = '{"quem": "qualquer", "veste": false, "acao": "holding the lamp", "cena": "in a cozy living room"}'
     _ia_da_imagem(monkeypatch, [escolha, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
     galeria = _galeria(monkeypatch)
     _duracoes(monkeypatch, celular, estendida=8)
     monkeypatch.setattr(flow.videos, "palavras_faladas", lambda caminho: FALA_DO_LOCUTOR_OUVIDA)
-    monkeypatch.setattr(flow, "sortear_a_pessoa", lambda aleatorio=None: dict(PESSOA_DO_TESTE))
+    monkeypatch.setattr(flow, "sortear_a_pessoa", lambda aleatorio=None, sexo="": dict(PESSOA_DO_TESTE))
     assert flow.main(["amostra", "--tv", "--pessoa"]) == 0
     assert escolhas == [([], True, False, True)]
     assert celular.fotos_das_imagens == [True] and celular.geracoes == 1
@@ -3448,6 +3450,7 @@ def _escolhido_da_propaganda(**extra):
 
 
 SO_O_PRODUTO_NA_PROPAGANDA = '{"personagem": "nenhum", "acao": "", "cena": ""}'
+NINGUEM_NA_PROPAGANDA = '{"quem": "nenhum", "veste": false, "acao": "", "cena": ""}'
 
 
 def test_producao_da_propaganda_so_com_o_produto_gera_uma_vez_pela_foto_e_fica_inteira(celular, monkeypatch, tmp_path,
@@ -3457,7 +3460,7 @@ def test_producao_da_propaganda_so_com_o_produto_gera_uma_vez_pela_foto_e_fica_i
     # do Claude pela P262). Desde a P278 1 (22/11), a IA escolhe pelo produto se ela mostra um personagem: quando
     # quer só o produto, nenhuma imagem é feita, e o vídeo sai pela foto do anúncio.
     _aprovadas(tmp_path, "vovo")
-    pedidos = _ia_da_imagem(monkeypatch, [SO_O_PRODUTO_NA_PROPAGANDA])
+    pedidos = _ia_da_imagem(monkeypatch, [NINGUEM_NA_PROPAGANDA])
     monkeypatch.setattr(flow.videos, "duracao", lambda caminho, timeout=30: 8.0)
     montagens = _corte_falso(monkeypatch)
     estilos = flow.estilos_recentes()
@@ -3468,8 +3471,8 @@ def test_producao_da_propaganda_so_com_o_produto_gera_uma_vez_pela_foto_e_fica_i
     assert atual["custo"] == 24 and flow.estilos_recentes() == estilos
     assert flow.pede_a_imagem(atual)
     assert flow.producao_no_celular(celular, atual) is True
-    # A escolha do personagem da propaganda do robô pode dizer que o comercial fica melhor só com o produto.
-    assert flow.TRECHO_DO_SO_O_PRODUTO in pedidos[0][0] and celular.fotos_das_imagens == []
+    # Quem usa o produto pode ser ninguém: o comercial fica melhor só com ele.
+    assert '"nenhum"' in pedidos[0][0] and celular.fotos_das_imagens == []
     assert celular.geracoes == 1 and celular.extensoes == 0 and celular.toques_proibidos == []
     assert celular.texto == "Premium TV commercial of the exact tumbler."
     atual = flow.producao()
@@ -3549,21 +3552,23 @@ def test_producao_da_propaganda_sorteia_uma_pessoa_nova_pela_descricao(celular, 
     # sem as fotos aprovadas dos personagens (nenhuma aqui): a imagem sai da foto do anúncio (a única referência do
     # modo Imagem) e da descrição dela, a conferência olha o produto e se a pessoa combina com a sorteada, e o pedido
     # do vídeo fala da pessoa da imagem.
-    escolha = '{"personagem": "pessoa_sorteada", "acao": "holding the lamp", "cena": "in a cozy living room"}'
+    escolha = '{"quem": "qualquer", "veste": false, "acao": "holding the lamp", "cena": "in a cozy living room"}'
     pedidos = _ia_da_imagem(monkeypatch, [escolha, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
     galeria = _galeria(monkeypatch)
     monkeypatch.setattr(flow.videos, "duracao", lambda caminho, timeout=30: 8.0)
-    monkeypatch.setattr(flow, "sortear_a_pessoa", lambda aleatorio=None: dict(PESSOA_DO_TESTE))
+    monkeypatch.setattr(flow, "sortear_a_pessoa", lambda aleatorio=None, sexo="": dict(PESSOA_DO_TESTE))
     flow.guardar(vez_do_pedido=flow.PEDIDO_DE_HOJE)
     atual = flow.comecar_producao("2026-11-22", _escolhido_da_propaganda(), 1)
     assert flow.producao_no_celular(celular, atual) is True
     na_escolha, na_conferencia, pela_imagem = pedidos
-    assert PESSOA_DO_TESTE["descricao"] in na_escolha[0] and flow.TRECHO_DO_SO_O_PRODUTO in na_escolha[0]
+    # Quem usa o produto vem antes do sorteio (25/12/2026): a IA ainda não sabe quem vai aparecer.
+    assert na_escolha[0] == flow.PEDIDO_DE_QUEM_USA.format(nome=atual["nome"]) and na_escolha[1] == 1
     # A conferência vê só a imagem feita e a foto do anúncio, com a pessoa pedida no texto.
     assert f"A pessoa pedida: {PESSOA_DO_TESTE['descricao']}." in na_conferencia[0] and na_conferencia[1] == 2
     assert f"a pessoa da imagem ({PESSOA_DO_TESTE['descricao']})" in pela_imagem[0]
     assert celular.textos_das_imagens == [flow.PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA.format(
-        pessoa=PESSOA_DO_TESTE["ingles"], acao="holding the lamp", cena="in a cozy living room")]
+        pessoa=PESSOA_DO_TESTE["ingles"], acao="holding the lamp", cena="in a cozy living room", no_corpo="")]
+    assert flow.FIM_DO_PRODUTO in pela_imagem[0] and flow.PLANOS_DO_PRODUTO in celular.texto
     # A referência na galeria é a própria foto do anúncio, sem a foto de um personagem ao lado.
     referencia = next(foto for foto in galeria if foto.endswith("producao_2026-11-22_referencia.jpg"))
     with open(atual["foto"], "rb") as arquivo:
@@ -3593,6 +3598,112 @@ def test_pessoa_sorteada_de_todo_tipo_com_o_grisalho_so_depois_dos_45():
     raspadas = [p for p in pessoas if p["cabelo"] == flow.RASPADA[0]]
     assert raspadas and all(flow.RASPADA[1] in p["ingles"] for p in raspadas)
     assert all(p["descricao"].startswith(p["sexo"]) and p["ingles"].startswith("a ") for p in pessoas)
+
+
+VESTIDO = "Vestido Longo de Alcinha com Fenda Moda Praia Verão"
+VESTINDO = "wearing the long dress, walking slowly by the sea"
+NA_PRAIA = "on a sunny beach deck"
+
+
+def _quem_usa(quem="qualquer", veste=True, acao=VESTINDO, cena=NA_PRAIA):
+    return json.dumps({"quem": quem, "veste": veste, "acao": acao, "cena": cena})
+
+
+def test_no_vestido_quem_aparece_e_uma_mulher_com_ele_no_corpo_ate_o_fim(celular, monkeypatch):
+    # O Rafael (25/12/2026), com a propaganda de um vestido na mão de um homem: "se é um vestido quem deveria estar no
+    # vídeo era uma mulher, vc não concorda?". O sexo saía no sorteio, sem olhar o produto; e o vestido ainda mudava de
+    # decote entre os planos e acabava no cabide, solto no ar.
+    pedidos = _ia_da_imagem(monkeypatch, [_quem_usa(), IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
+    _galeria(monkeypatch)
+    monkeypatch.setattr(flow.videos, "duracao", lambda caminho, timeout=30: 8.0)
+    sorteios, sortear = [], flow.sortear_a_pessoa
+
+    def anotar(aleatorio=None, sexo=""):
+        sorteios.append(sexo)
+        return sortear(aleatorio, sexo)
+    monkeypatch.setattr(flow, "sortear_a_pessoa", anotar)
+    flow.guardar(vez_do_pedido=flow.PEDIDO_DE_HOJE)
+    atual = flow.comecar_producao("2026-12-30", dict(_escolhido_da_propaganda(), nome=VESTIDO), 1)
+    assert flow.producao_no_celular(celular, atual) is True
+    assert sorteios == [flow.MULHER] and flow.producao()["imagem"]["pessoa"].startswith("mulher")
+    (imagem,), pelo_video = celular.textos_das_imagens, pedidos[2][0]
+    assert VESTINDO in imagem and flow.IMAGEM_NO_CORPO in imagem and "Brazilian woman" in imagem
+    assert flow.CONFERE_NO_CORPO in pedidos[1][0]
+    assert flow.FIM_NO_CORPO in pelo_video and flow.CADA_PLANO_NO_CORPO in pelo_video and flow.FIM_DO_PRODUTO not in pelo_video
+    assert flow.PLANOS_NO_CORPO in celular.texto and flow.PLANOS_DO_PRODUTO not in celular.texto
+
+
+@pytest.mark.parametrize("nome, quem", [
+    (VESTIDO, "mulher"), ("Kit 3 Calcinhas de Algodão", "mulher"), ("Tênis Casual Feminino", "mulher"), ("Kit 10 Cuecas Boxer", "homem"),
+    ("Bermuda Masculina Tactel", "homem"), ("Tênis Masculino e Feminino Unissex", ""), ("Luminária de Mesa", ""),
+    ("Vestido Infantil Festa Menina", "nenhum"), ("Mochila Escolar", "nenhum"), ("Body Recém-Nascido", "nenhum"), ("Bolsa Maternidade", ""), ("Air Fryer 5 Litros", ""), ("Mulherão Caneca", "")])
+def test_o_nome_do_anuncio_diz_para_quem_ele_e(nome, quem):
+    assert flow.sexo_pelo_nome(nome) == quem
+
+
+def test_quem_usa_o_produto_pela_ia_quando_o_nome_nao_diz(monkeypatch):
+    respostas = [_quem_usa("Homem"), _quem_usa("homem", acao="holding the shirt on a hanger"), _quem_usa("qualquer", False, "using the lamp"),
+                 _quem_usa("nenhum"), _quem_usa("nenhum"), _quem_usa("alguém"), _quem_usa("mulher", acao=""), "não sei"]
+    _ia_da_imagem(monkeypatch, respostas)
+
+    def quem_usa(nome="Camisa Polo", **campos):
+        return flow.quem_usa_o_produto(nome, _jpeg(), **campos)
+    assert quem_usa() == {"quem": "homem", "veste": True, "acao": VESTINDO, "cena": NA_PRAIA}
+    # A roupa na mão ou no cabide vira a roupa no corpo.
+    assert "holding" not in quem_usa()["acao"] and quem_usa("Luminária")["quem"] == flow.QUALQUER_UM
+    # Só com o produto: na propaganda do robô; na amostra com pessoa, não vale.
+    assert quem_usa(so_o_produto=True) == {"quem": flow.NENHUM_PERSONAGEM} and quem_usa() is None
+    assert quem_usa() is None and quem_usa() is None and quem_usa() is None
+
+
+def test_o_de_crianca_vai_so_com_o_produto(monkeypatch):
+    # Criança não aparece nos vídeos: nem com a IA pedindo uma mulher.
+    _ia_da_imagem(monkeypatch, [_quem_usa("mulher"), _quem_usa("mulher")])
+    assert flow.quem_usa_o_produto("Macacão de Bebê", _jpeg(), so_o_produto=True) == {"quem": flow.NENHUM_PERSONAGEM}
+    assert flow.quem_usa_o_produto("Macacão de Bebê", _jpeg()) is None
+
+
+def test_o_sorteio_com_o_sexo_certo_continua_de_todo_tipo_de_gente():
+    import random
+    sorte = random.Random(3)
+    pessoas = [flow.sortear_a_pessoa(sorte, flow.MULHER) for _ in range(300)]
+    assert {p["sexo"] for p in pessoas} == {"mulher"} and len({p["idade"] for p in pessoas}) == len(flow.IDADES)
+    assert {p["corpo"] for p in pessoas} == {corpo[1] for corpo in flow.CORPOS}
+
+
+def test_a_fala_vazia_de_comercial_e_pedida_de_novo(monkeypatch, tmp_path):
+    # A fala da propaganda do vestido (25/12/2026): quem ouve não sabe o que é, e coleção não havia.
+    vazia = "Sinta a leveza de cada momento e sinta o toque do puro conforto. Descubra a nova coleção."
+    assert flow.fala_vazia(vazia) and not flow.fala_vazia("Vestido soltinho, de alcinha, para o calor. Garanta o seu.")
+    imagem = tmp_path / "imagem.jpg"
+    imagem.write_bytes(_jpeg())
+
+    def pedir(*falas):
+        pedidos = _ia_da_imagem(monkeypatch, [fala and json.dumps({"prompt": "TV commercial.", "fala": fala, "cena": "c"}) for fala in falas])
+        feito = flow.pedido_pela_imagem(VESTIDO, str(imagem), str(imagem), flow.PESSOA_SORTEADA, propaganda=True, quem="a pessoa")
+        return feito["fala"], len(pedidos), pedidos[-1][0]
+    boa = "Vestido soltinho, de alcinha. Garanta o seu."
+    assert pedir(boa)[:2] == (boa, 1)
+    fala, quantos, ultimo = pedir(vazia, boa)
+    assert (fala, quantos) == (boa, 2) and ultimo.endswith(flow.DE_NOVO_SEM_FRASE_VAZIA)
+    # Uma vez só: o vídeo não para por causa da fala, e sem a 2ª resposta vai a 1ª.
+    assert pedir(vazia, vazia, boa)[:2] == (vazia, 2) and pedir(vazia, None)[:2] == (vazia, 2)
+
+
+@pytest.mark.parametrize("campo", ["pessoa_errada", "muda_entre_os_planos", "solto_no_ar"])
+def test_o_erro_de_cena_descarta_a_propaganda(monkeypatch, campo):
+    conferencia = flow.ler_conferencia(json.dumps({"mesmo_produto": True, "outro_produto": False, campo: True}))
+    propaganda = {"formato": flow.ESTILO_DA_PROPAGANDA, "conferencia": conferencia}
+    rotulo, frase = flow.erro_da_cena(propaganda)
+    assert rotulo.startswith("a IA viu ") and frase.startswith("saiu com ")
+    assert flow.erro_da_cena(dict(propaganda, formato=flow.ESTILO_DO_VENDEDOR)) is None
+    assert flow.erro_da_cena(propaganda, flow.ler_conferencia('{"mesmo_produto": true}')) is None
+    assert f'"{campo}": true ou false' in flow.PEDIDO_DA_CONFERENCIA
+    guardado = {}
+    monkeypatch.setattr(flow, "producao", lambda: dict(propaganda, arquivo="v.mp4", foto="f.jpg"))
+    monkeypatch.setattr(flow, "conferir_o_video", lambda video, foto: conferencia)
+    monkeypatch.setattr(flow, "guardar_producao", lambda **campos: guardado.update(campos))
+    assert flow.conferir_a_producao() == "descartado" == guardado["estado"]
 
 
 def test_so_o_produto_na_escolha_do_personagem_vale_so_na_propaganda_do_robo(monkeypatch):

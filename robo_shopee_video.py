@@ -5173,6 +5173,10 @@ def fazer_o_video_de_ia(d, config, agora=None, do_botao=False):
             # num plano (o plano final de um comercial com outra coisa da época): descartado como o de outro produto.
             visto, como = "a IA viu mais um produto", ("mostra outro produto além do anúncio, num plano sozinho ou em "
                                                        "destaque, pela conferência da IA com a foto do anúncio")
+        elif flow.erro_da_cena(atual):
+            # A pessoa que não usaria o produto, ele diferente de uma cena para a outra ou solto no ar (25/12/2026).
+            visto, como = flow.erro_da_cena(atual)
+            como += ", pela conferência da IA"
         else:
             # A propaganda com a boca de quem aparece sem combinar com a voz do locutor (P316 1).
             visto, como = "a IA viu a boca fora da voz", ("saiu com a boca de quem aparece sem combinar com a voz, "
