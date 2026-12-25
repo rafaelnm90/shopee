@@ -23,6 +23,7 @@ jobs:
       matrix:
         imagem: ["system-images;android-34;google-tv;x86", "system-images;android-36;google-tv;x86_64", "system-images;android-33;android-tv;x86"]
     steps:
+      - uses: actions/checkout@v4
       - name: Ligar uma Google TV emulada e ver o que ela conta pela rede
         run: |
           set +e -u
@@ -31,15 +32,19 @@ jobs:
           sleep 2; ls -l /dev/kvm; free -m | head -2; df -h / | tail -1
           SDK="$ANDROID_HOME"; GER="$SDK/cmdline-tools/latest/bin"; ADB="$SDK/platform-tools/adb"
           IMG="${{ matrix.imagem }}"
-          yes | "$GER/sdkmanager" "$IMG" emulator platform-tools > instalou.txt 2>&1; tail -3 instalou.txt
-          "$SDK/emulator/emulator" -version | head -2
-          echo no | "$GER/avdmanager" create avd -n tv -k "$IMG" -d tv_1080p 2>&1 | tail -3
-          export ANDROID_AVD_HOME="$HOME/.android/avd"; ls -la "$ANDROID_AVD_HOME" || find / -name "tv.ini" 2>/dev/null
+          sudo apt-get install -y -qq libpulse0 > /dev/null 2>&1
+          yes | "$GER/sdkmanager" "$IMG" emulator platform-tools > instalou.txt 2>&1
+          # Sem dizer a pasta, um programa guarda a TV numa e o outro a procura noutra.
+          export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$GER/avdmanager" create avd -n tv -k "$IMG" -d tv_1080p > criou.txt 2>&1; ls "$ANDROID_AVD_HOME" || cat criou.txt
           "$ADB" start-server
           nohup "$SDK/emulator/emulator" -avd tv -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 > emulador.txt 2>&1 &
-          timeout 240 "$ADB" wait-for-device; echo "apareceu: $?"
-          "$ADB" devices; tail -40 emulador.txt
-          for i in $(seq 1 80); do [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
+          TV=$!
+          for i in $(seq 1 120); do
+            [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            kill -0 $TV 2>/dev/null || { tail -40 emulador.txt; exit 1; }
+            sleep 3
+          done
           echo "ligou: $("$ADB" shell getprop sys.boot_completed) android $("$ADB" shell getprop ro.build.version.release)"
           sleep 40
           echo "== pacotes"; "$ADB" shell pm list packages | grep -iE "remote|cast|shell|tv|gms" | sort
@@ -72,7 +77,22 @@ jobs:
           PY
           timeout 90 python3 par.py "$ADB" || true
           "$ADB" exec-out screencap -p > tela.png; ls -la tela.png
-          tail -5 emulador.txt
+          echo "== o ajudante"
+          curl -sSo json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          mkdir -p classes && javac --release 17 -cp json.jar -d classes quero_ver/ajudante/src/quero/ver/ajudante/tv/*.java quero_ver/ajudante/testes/Olhar.java
+          java -cp classes:json.jar quero.ver.ajudante.tv.Olhar olhar google 127.0.0.1 2>&1 | head -8
+          mkfifo codigo
+          java -cp classes:json.jar quero.ver.ajudante.tv.Olhar ligar google 127.0.0.1 < codigo 2>&1 | head -12 &
+          exec 3> codigo; sleep 8
+          "$ADB" shell uiautomator dump /sdcard/t.xml > /dev/null; "$ADB" shell cat /sdcard/t.xml > tela.xml; grep -oE 'text="[^"]+"' tela.xml
+          echo 000000 >&3; sleep 1
+          grep -oE 'text="[0-9A-Fa-f ]{6,12}"' tela.xml | head -1 | tr -cd '0-9A-F' >&3; echo >&3; sleep 4; exec 3>&-
+          for app in "" com.android.tv.settings com.google.android.youtube.tv; do
+            [ -n "$app" ] && "$ADB" shell monkey -p "$app" 1 > /dev/null 2>&1 && sleep 6
+            java -cp classes:json.jar quero.ver.ajudante.tv.Olhar olhar google 127.0.0.1 2>&1 | head -8
+          done
+          "$ADB" shell input keyevent SLEEP; sleep 4
+          java -cp classes:json.jar quero.ver.ajudante.tv.Olhar olhar google 127.0.0.1 2>&1 | head -8
       - uses: actions/upload-artifact@v4
         if: always()
         with:
