@@ -49,6 +49,9 @@ public final class Tela extends Activity {
     private Uri convite;
     private boolean pediuPermissoes;
     private boolean saiu;
+    /** Se foi o Quero Ver que a abriu, e a pessoa não saiu dela desde então: para voltar a ele, basta sair da frente. */
+    private boolean chamada;
+    private boolean nasInformacoes;
 
     @Override protected void onCreate(Bundle antes) {
         super.onCreate(antes);
@@ -80,11 +83,18 @@ public final class Tela extends Activity {
         super.onPause();
     }
 
+    @Override protected void onStop() {
+        chamada &= nasInformacoes;
+        nasInformacoes = false;
+        super.onStop();
+    }
+
     private void chegou(Intent pedido) {
         Uri endereco = pedido.getData();
         // Reaberta pelos aplicativos recentes, ela traz de novo o pedido antigo: aquele convite já foi usado.
         boolean deNovo = (pedido.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
-        convite = endereco != null && !deNovo && casaDe(endereco) != null ? endereco : null;
+        chamada = endereco != null && !deNovo;
+        convite = chamada && casaDe(endereco) != null ? endereco : null;
         continuar();
     }
 
@@ -261,7 +271,9 @@ public final class Tela extends Activity {
             texto("Seu celular é um Xiaomi, que fecha os aplicativos que não conhece. Nas informações do ajudante, ligue o Início automático e, em Economia de bateria, escolha Sem restrições.");
             leve("Abrir as informações do ajudante", this::informacoes);
         }
-        botao("Voltar ao Quero Ver", () -> abrir(guardado.casa()));
+        botao("Voltar ao Quero Ver", () -> {
+            if (!chamada || !moveTaskToBack(true)) abrir(guardado.casa());
+        });
         leve("Trocar de TV", () -> {
             guardado.esquecerTv();
             continuar();
@@ -298,6 +310,7 @@ public final class Tela extends Activity {
     }
 
     private void informacoes() {
+        nasInformacoes = true;
         startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
     }
 
