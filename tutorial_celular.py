@@ -42,7 +42,9 @@ import postador_shopee_video as ps
 from fuso import fuso_horario
 
 PASTA = os.path.join(av.PASTA_TRABALHO, "tutorial")
-PASTA_DA_VEZ = os.path.join(PASTA, "vez")
+# Uma pasta para cada vez: as vozes podem sair enquanto o celular é gravado.
+PASTA_DA_VEZ = os.path.join(PASTA, f"vez_{os.getpid()}")
+DIAS_DA_SOBRA = 1
 ACAO_DO_CASO = "tutorial"
 # O tamanho da letra de antes, guardado enquanto o tutorial mexe nele: a vez que morre sem devolver deixa o arquivo, e a
 # seguinte o devolve antes de tudo.
@@ -685,6 +687,14 @@ def gravar_vozes(texto_cifrado, valor_chave=None, pausa=time.sleep):
 
 # --- O que vai ao Claude ---
 
+def limpar_as_sobras():
+    """A pasta da vez que morreu no meio (o processo derrubado) sai depois de um dia."""
+    for nome in os.listdir(PASTA) if os.path.isdir(PASTA) else []:
+        caminho = os.path.join(PASTA, nome)
+        if nome.startswith("vez_") and time.time() - os.path.getmtime(caminho) > DIAS_DA_SOBRA * 86400:
+            shutil.rmtree(caminho, ignore_errors=True)
+
+
 def guardar_no_caso(o_que, pasta=None):
     """A pasta da vez vira um caso do casos_robo, que o casos_robo.yml exporta cifrado. Quantos arquivos foram."""
     pasta = pasta or PASTA_DA_VEZ
@@ -729,6 +739,7 @@ def main(argumentos):
     if argumentos == ["apagar"]:
         apagar()
         return 0
+    limpar_as_sobras()
     pedido, certo = sys.stdin.read(), False
     try:
         if argumentos == ["vozes"]:

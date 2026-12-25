@@ -131,12 +131,13 @@ jobs:
             ssh -i ~/.ssh/servidor -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null \
               -o LogLevel=ERROR -o ServerAliveInterval=30 -o ServerAliveCountMax=6 "$USUARIO@$HOST" "$1"
           }
+          PASTA=".ensaio-tutorial-$GITHUB_RUN_ID"
           # O código do ramo vai numa cópia à parte, dentro da pasta do projeto (o .env é achado subindo as pastas), sem
           # mexer no git do servidor.
           git archive HEAD -- ':(glob)*.py' \
-            | servidor 'rm -rf ~/shopee/.ensaio-tutorial && mkdir ~/shopee/.ensaio-tutorial && tar -x -C ~/shopee/.ensaio-tutorial'
+            | servidor "mkdir ~/shopee/$PASTA && tar -x -C ~/shopee/$PASTA"
           CERTO=0
           printf '%s' "$PASSOS" \
-            | servidor "cd ~/shopee && nice -n 5 venv/bin/python3 .ensaio-tutorial/tutorial_celular.py $O_QUE" || CERTO=$?
-          servidor 'rm -rf ~/shopee/.ensaio-tutorial'
+            | servidor "cd ~/shopee && nice -n 5 venv/bin/python3 $PASTA/tutorial_celular.py $O_QUE" || CERTO=$?
+          servidor "rm -rf ~/shopee/$PASTA"
           exit "$CERTO"

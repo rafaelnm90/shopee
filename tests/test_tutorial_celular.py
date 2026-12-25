@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -131,6 +132,15 @@ def test_a_letra_volta_no_fim_e_o_relogio_do_celular_sai(ligado):
     marca = re.search(r"touch (\S+);", armado[0][-1]).group(1)
     assert armado[0][-1].startswith(f"rm -f {tc.MARCAS_DO_RELOGIO}*;") and marca.startswith(tc.MARCAS_DO_RELOGIO)
     assert ["rm", "-f", marca] in d.comandos
+
+
+def test_a_sobra_de_uma_vez_que_morreu_sai_depois_de_um_dia(pasta):
+    for nome, dias in (("vez_1", 2), ("vez_2", 0)):
+        os.makedirs(os.path.join(pasta, nome))
+        quando = time.time() - dias * 86400
+        os.utime(os.path.join(pasta, nome), (quando, quando))
+    tc.limpar_as_sobras()
+    assert os.listdir(pasta) == ["vez_2"]
 
 
 def test_o_tema_volta_com_a_letra(ligado, monkeypatch):
