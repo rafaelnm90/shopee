@@ -529,6 +529,20 @@ def test_com_a_cena_a_frase_nao_se_repete_por_cima_do_video_e_o_editar_a_refaz(m
     assert [p for p in os.listdir(tmp_path) if p.startswith("tmp")] == []
 
 
+def test_a_cena_e_so_do_comeco_e_o_video_acaba_no_produto(monkeypatch, tmp_path, banco):
+    # Pedido do Rafael (25/12/2026, 10h25): "Eu gosto da animação de entrada apenas para a entrada a finalização eu não estou
+    # gostando". O rascunho feito quando o vídeo fechava com ela, refeito no Editar ✏️, também acaba no último quadro dele.
+    cena = dict(CENA, cena="cortina", frase=FRASE)
+    recebidos, anotado = _de_mentira(monkeypatch, cena), {}
+    destino = tmp_path / "r.mp4"
+    destino.write_bytes(b"video")
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(destino), "Vestido", anotar=anotado)
+    assert "fecho" not in anotado["refazer"]
+    edicao_video.refazer_para_postar("v.mp4", b"foto", str(destino), dict(anotado["refazer"], fecho=True))
+    # A chamada vermelha dos últimos segundos continua por cima dele (P442 1).
+    assert recebidos[-1] == (None, "Com fenda", "Garanta o seu", cena) and "fecho" not in recebidos[-1][3]
+
+
 def test_sem_a_cena_a_frase_volta_para_cima_do_video(monkeypatch, tmp_path, banco):
     recebidos, anotado = _de_mentira(monkeypatch, None), {}
     edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Vestido", anotar=anotado)

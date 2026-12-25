@@ -5351,62 +5351,11 @@ def _a_cena_da_frase(video, textos, produto, cor, pasta, musica="", mudo=False, 
         da_foto = 0.0 if mudo else SEGUNDOS_DA_FOTO if da_foto is None else da_foto
         base = None if mudo else _musica_da_cena(video, textos, musica, plano, da_foto + duracao, pasta)
         feita = cena_da_frase.fazer(quadro, frase, cena, pasta, cor=cor, centro=onde, base=base, da_foto=da_foto if base else 0.0)
-        if isinstance(feita, dict):
-            feita["musica"] = base          # o fecho segue com a mesma (_musica_do_fecho)
     except Exception as e:
         logger.warning(f"⚠️ [Edição] A cena da frase deu erro: {type(e).__name__}")
         feita = cena_da_frase.SEM_O_DESENHO
     cena_da_frase.registrar(feita)
     return feita if isinstance(feita, dict) else None
-
-
-def _musica_do_fecho(video, textos, musica, plano, corpo, da_cena=None):
-    """
-    A música que segue pelo fecho da cena (cena_da_frase.fazer_o_fecho, base), a mesma do vídeo: a nossa que já vai nele, do ponto
-    em que ele acaba, uma subindo enquanto a outra desce; a do próprio vídeo, no trecho parecido com o fim dela
-    (videos.continuacao_da_musica); ou, com alguém falando, a dele sem a voz, que já tocou na cena (da_cena, _musica_da_cena). None
-    sem música que siga. Os outros parâmetros: _musica_da_cena; corpo: os segundos do vídeo.
-    """
-    import estilos_da_edicao
-    do_plano = ((plano or {}).get("som") or {}).get("musica") or {}
-    nossa = do_plano.get("arquivo") or musica
-    if nossa:
-        return {"arquivo": nossa, "de": do_plano.get("de", videos.comeco_da_parte_cheia(nossa)), "anda": corpo - MUSICA_CRUZA,
-                "ganho_db": do_plano.get("ganho_db", estilos_da_edicao.MUSICA_COM_VOZ), "antes": MUSICA_CRUZA}
-    if _tem_fala(textos):
-        return {"arquivo": da_cena["arquivo"], "de": 0.0, "ganho_db": da_cena["ganho_db"], "antes": MUSICA_CRUZA / 2} \
-            if da_cena else None
-    segue = videos.continuacao_da_musica(video, cena_da_frase.LER_O_FECHO + 1.0)
-    return segue and {"arquivo": video, "de": segue[0], "ganho_db": ganho_do_som(videos.volume_do_som(video)), "antes": segue[2]}
-
-
-# A nossa música desce no meio segundo do fim do corpo (estilos_da_edicao.comando_do_som): a do fecho sobe no mesmo tempo.
-MUSICA_CRUZA = 0.5
-
-
-def _por_o_fecho(cena, video, pronto, textos, cor, pasta, musica="", mudo=False, plano=None, segundos=None):
-    """
-    Põe em cena["fecho"] o fecho do vídeo (cena_da_frase.fazer_o_fecho), quando ele cabe no tempo da Shopee Vídeo: a cena da
-    frase do começo de trás para a frente, por cima do último quadro. Sem ela, ou se ele não sai, o vídeo acaba como veio, e o
-    registro diz o porquê. pronto: o corpo do vídeo como vai ao ar; segundos: os da foto do começo; os outros parâmetros são os de
-    _a_cena_da_frase.
-    """
-    if not cena or not cena_da_frase.FECHO_LIGADO:
-        return
-    try:
-        corpo = videos.duracao(pronto)
-        inteiro = (SEGUNDOS_DA_FOTO if segundos is None else segundos) + cena["segundos"] + corpo
-        if not corpo or inteiro + cena_da_frase.tempos_do_fecho(cena["cena"])[2] > videos.TEMPO_NA_SHOPEE_VIDEO[1]:
-            feito = cena_da_frase.LONGO_DEMAIS
-        else:
-            base = None if mudo else _musica_do_fecho(video, textos, musica, plano, corpo, cena.get("musica"))
-            feito = cena_da_frase.fazer_o_fecho(videos.quadro_na_tela(pronto, None, do_arquivo=True), cena["cena"], pasta, cor, base)
-    except Exception as e:
-        logger.warning(f"⚠️ [Edição] O fecho da cena deu erro: {type(e).__name__}")
-        feito = cena_da_frase.SEM_O_DESENHO
-    cena_da_frase.registrar_o_fecho(feito)
-    if isinstance(feito, dict):
-        cena["fecho"] = feito
 
 
 # A foto do começo ia em silêncio em todo vídeo com som próprio: 1,5 s parado e mudo, bem onde quem rola a tela decide se fica
@@ -5433,19 +5382,9 @@ def _som_da_foto(video, textos, pasta, musica="", plano=None, segundos=None):
     return feito
 
 
-def segundos_da_cena(cena):
-    """(os segundos da cena da frase, os do fecho dela) no vídeo editado; 0 no que não foi."""
-    return (cena["segundos"], (cena.get("fecho") or {}).get("segundos", 0.0)) if cena else (0.0, 0.0)
-
-
 def segundos_a_mais(pronto):
     """Quantos segundos a edição pôs antes do vídeo neste vídeo pronto: a foto do começo e a cena da frase, quando foi com ela."""
     return SEGUNDOS_DA_FOTO + cena_da_frase.segundos_no(pronto)
-
-
-def segundos_no_fim(pronto):
-    """Quantos segundos o fecho da cena pôs depois do vídeo neste vídeo pronto; 0 no que foi sem ele."""
-    return cena_da_frase.do_fecho_no(pronto)
 
 
 def _largar_a_cena(pasta):
@@ -5785,8 +5724,6 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
         cena = _a_cena_da_frase(video, textos, produto, cor, pasta_da_cena, baixinha, bool(musica), plano)
         etapas.feita("cena")
-        _por_o_fecho(cena, video, corpo or com_musica or video, textos, cor, pasta_da_cena, baixinha, bool(musica), plano)
-        etapas.feita("fecho")
     # A foto do começo com som (_som_da_foto): o da cena já a cobre, e a nossa música, quando é o som do vídeo, também.
     som_da_abertura = videos.NO_CORPO if corpo_da_skill and som_da_capa else None
     if textos and not cena and not musica and not corpo_da_skill:
@@ -5806,7 +5743,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                              **({"cor_da_capa": list(cor_da_faixa(foto, na_capa, segunda))}
                                 if capa and pela_foto else {}),
                              **({"baixinha": a_baixinha[0]} if a_baixinha else {}),
-                             **({"cena": cena["cena"], "fecho": bool(cena.get("fecho"))} if cena else {})}
+                             **({"cena": cena["cena"]} if cena else {})}
     if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR and (cena or not corpo):
         # Quantos vídeos abrem com a frase do começo e quantos com o nome no lugar dela (P343 2).
         registro_processos.registrar("shopee_video", PROCESSO_DO_GANCHO,
@@ -5872,8 +5809,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         _anotar_a_abertura(anotar, formula, vez_da_frase if cena or comeco in (resumo.get("textos") or ()) else "")
         _largar_o_corpo(corpo if nome_do_estilo else com_musica)
         _largar_a_cena(pasta_da_cena)
-        antes, depois = segundos_da_cena(cena)
-        cena_da_frase.lembrar(destino, antes, depois)
+        cena_da_frase.lembrar(destino, cena["segundos"] if cena else 0.0)
         return "", (COM_LEGENDAS if resumo.get("textos") else SEM_LEGENDAS_NA_TELA) + avisado, detalhe
     sob = {}
     motivo_1 = editar(corpo or com_musica or video, foto, destino, avisos, musica, abertura, miniatura, outras_fotos,
@@ -5884,8 +5820,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         _registrar_o_volume(sob.get("volume"))
         _registrar_o_baixinho(som.get("baixinho"))
         _registrar_a_musica(som.get("musica"))
-        antes, depois = segundos_da_cena(cena)
-        cena_da_frase.lembrar(destino, antes, depois)
+        cena_da_frase.lembrar(destino, cena["segundos"] if cena else 0.0)
     # O Editor 1 vai sem os textos da tela: sem a cena, a frase do começo não aparece, e o vídeo fica de fora da medição.
     _anotar_a_abertura(anotar, formula, vez_da_frase if cena else "")
     _largar_o_corpo(corpo if nome_do_estilo else com_musica)
@@ -6007,8 +5942,6 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
         pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
         cena = _a_cena_da_frase(video, textos, "", cor, pasta_da_cena, baixinha, mudo=bool(musica), qual=guardado["cena"],
                                 da_foto=segundos)
-        if guardado.get("fecho"):
-            _por_o_fecho(cena, video, com_som, textos, cor, pasta_da_cena, baixinha, mudo=bool(musica), segundos=segundos)
     som_da_abertura = videos.NO_CORPO if da_skill and guardado.get("som_da_capa") else None
     if textos and not cena and not musica and not da_skill:
         pasta_da_cena = pasta_da_cena or tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))

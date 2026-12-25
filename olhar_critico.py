@@ -93,11 +93,11 @@ def _em_pe(tamanho):
     return bool(largura and altura) and abs(largura / altura - PROPORCAO) <= FOLGA_DA_PROPORCAO
 
 
-def defeitos(video, original="", abertura=0.0, fecho=0.0):
+def defeitos(video, original="", abertura=0.0):
     """
     Os rótulos dos defeitos do vídeo pronto (video); [] sem nenhum. original: o vídeo como veio, para o que já é dele não
     contar; abertura: os segundos da capa e da cena da frase (cena_da_frase), que o pronto tem a mais e em que o escuro é
-    de propósito; fecho: os do fecho dela, no fim, do mesmo jeito. Sem conseguir medir, [] (o vídeo segue como antes).
+    de propósito. Sem conseguir medir, [] (o vídeo segue como antes).
     """
     pronto = medir(video)
     if not pronto:
@@ -106,11 +106,11 @@ def defeitos(video, original="", abertura=0.0, fecho=0.0):
     achados = []
     if tuple(pronto["tamanho"]) != TELA:
         achados.append(TAMANHO)
-    no_meio = [trecho for trecho in pronto["preto"] if trecho[0] < pronto["duracao"] - FIM_ESCURO - fecho and trecho[1] > abertura + 0.1]
+    no_meio = [trecho for trecho in pronto["preto"] if trecho[0] < pronto["duracao"] - FIM_ESCURO and trecho[1] > abertura + 0.1]
     if len(no_meio) > len((antes or {}).get("preto") or ()):
         achados.append(PRETO)
     # Fora do quadro em pé, a faixa do pé é a barra da edição, parada sempre.
-    if antes and _em_pe(antes["tamanho"]) and pronto["parado"] - abertura - fecho > antes["parado"] + PARADO_A_MAIS:
+    if antes and _em_pe(antes["tamanho"]) and pronto["parado"] - abertura > antes["parado"] + PARADO_A_MAIS:
         achados.append(PARADO)
     if videos.mudo(video):
         achados.append(MUDO)
@@ -118,7 +118,7 @@ def defeitos(video, original="", abertura=0.0, fecho=0.0):
         achados.append(COMECO_MUDO)
     if pronto["pico"] is not None and pronto["pico"] > PICO_MAXIMO:
         achados.append(ESTOURADO)
-    if antes and abs(pronto["duracao"] - abertura - fecho - antes["duracao"]) > FOLGA_DA_DURACAO:
+    if antes and abs(pronto["duracao"] - abertura - antes["duracao"]) > FOLGA_DA_DURACAO:
         achados.append(DURACAO)
     return achados
 

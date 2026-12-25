@@ -9000,8 +9000,7 @@ def _conferir_o_pronto(copia, original):
     """
     import olhar_critico
     try:
-        olhar_critico.anotar(olhar_critico.defeitos(copia, original, edicao_video.segundos_a_mais(copia),
-                                                    edicao_video.segundos_no_fim(copia)))
+        olhar_critico.anotar(olhar_critico.defeitos(copia, original, edicao_video.segundos_a_mais(copia)))
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] A conferência do vídeo pronto deu erro: {type(e).__name__}")
 

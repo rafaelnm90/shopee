@@ -6,9 +6,10 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 
 ## O que ele gosta
 
-- **O vídeo inteiro com começo, meio e fim do mesmo conceito:** entre a edição da mochila (22 s: o tecido e o zíper dela abrem a tela, um
-  texto curto no momento de cada coisa, e o zíper fecha no fim) e a edição simples do robô (12 s), ficou com a primeira (25/12). O fim é
-  a abertura de trás para a frente, com a chamada para o produto na mesma letra.
+- **O vídeo inteiro no mesmo conceito, com a abertura feita do produto:** entre a edição da mochila (22 s: o tecido e o zíper dela abrem
+  a tela, e um texto curto no momento de cada coisa) e a edição simples do robô (12 s), ficou com a primeira (25/12). A animação é só do
+  começo: o vídeo acaba no produto, inteiro e à vista, com a chamada junto dele ("eu gosto da animação de entrada apenas para a entrada",
+  25/12, 10h25).
 - **A frase do começo elegante e sozinha:** serifa dourada com brilho, nunca com a cara da legenda da fala. A imagem mostra o que ela
   diz (a cortina que abre, o filme que a lâmina corta, a capa do livro que vira), e a abertura muda de um vídeo para o outro (24/12).
   Cada uma só onde faz sentido: o zíper, no que fecha com zíper; no resto, outra que combine com o produto (25/12).
@@ -29,6 +30,7 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 ## O que ele não gosta
 
 - Um texto em cima do outro, ou dois textos nossos ao mesmo tempo (23/12).
+- O vídeo que acaba com a animação do começo de trás para a frente (25/12, 10h25).
 - Mancha, borrão ou pedaço refeito que se nota: ele pausa o vídeo e olha o quadro (24/12).
 - Cara de IA: desenho pronto com degradê, lupa, casinha e coração (24/12).
 - Fala embolada, voz de um gênero e pessoa de outro, boca que não bate com a voz (17/11 e 21/12).
