@@ -211,8 +211,9 @@ def test_o_nome_do_outro_anuncio_diz_se_pode_ser_o_mesmo_produto(nome, outro, se
     assert (campeoes._parecido(nome, outro, tipo) >= campeoes.PARECIDO) is serve
 
 
-def test_a_ia_olha_antes_o_video_de_anuncio_parecido_e_nao_olha_o_de_outro_produto(base):
+def test_a_ia_olha_antes_o_video_de_anuncio_parecido_e_nao_olha_o_de_outro_produto(base, monkeypatch):
     # 23 e 24/12/2026: só pela ordem da busca, a IA olhou 32 vídeos, quase todos de outra marca, e um só era do campeão.
+    monkeypatch.setattr(campeoes, "OLHADOS_POR_CAMPEAO", 4)
     db.salvar_config("banco_pedidos", {"b": _pedido("22", CAPACETE, 2, 78.0)})
     base.buscas = '{"buscas": ["capacete"]}'
     base.levam = {f"https://s.shopee.com.br/p{n}": str(100 + n) for n in range(1, 7)} | {"https://s.shopee.com.br/p9": "22"}

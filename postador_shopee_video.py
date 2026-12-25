@@ -21,7 +21,7 @@ Passos, separados por ponto e vírgula:
     afiliado:PÁGINA  abre no Chrome uma página do site do afiliado, em que a conta do Google do Rafael já entrou
                      (ex.: afiliado:report/click_report), só para olhar: o que edita, salva ou saca é recusado
     cliques          lê o relatório de cliques desse site, como o robô uma vez por semana (cliques:arquivo guarda uma
-                     cópia num caso; cliques:dd/mm/aaaa-dd/mm/aaaa lê os dias desse período)
+                     cópia num caso; cliques:dd/mm/aaaa-dd/mm/aaaa lê os dias desse período, até ontem)
     treino           faz o caminho do robô até a tela final, sem salvar nem postar, e guarda num caso a tela que a
                      Shopee mudou (sem contar como o treino da semana nem avisar o Rafael)
     tocar:TEXTO      toca no botão com esse texto ou descrição (tocar:@id pelo id); no Google Flow, o
