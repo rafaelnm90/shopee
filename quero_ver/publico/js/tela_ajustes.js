@@ -18,7 +18,7 @@ export function formularioDaChave(aoGuardar) {
     h("ol", { class: "passos" },
       h("li", null, eloDeFora("https://www.themoviedb.org/signup", "elo", "Crie a conta grátis no TMDB"), " e confirme pelo e-mail que eles mandam."),
       h("li", null, "Com a conta aberta, entre na ", eloDeFora("https://www.themoviedb.org/settings/api", "elo", "página da chave"), " e peça uma de uso pessoal."),
-      h("li", null, "Copie a \"Chave da API\" e cole aqui.")),
+      h("li", null, "Copie a \"Chave da API\" ou o \"Token de Leitura da API\" e cole aqui.")),
     h("form", {
       class: "formulario",
       onsubmit: async (evento) => {

@@ -25,8 +25,8 @@ export function criarPorta(raiz) {
     aberta: () => !raiz.hidden,
     fechar: () => (raiz.hidden = true),
 
-    /** `nova`: a pessoa cria a senha; senão, entra com a que já tem. Devolve true quando a senha já existia. */
-    senha({ nova }) {
+    /** `nova`: a pessoa cria a senha, com o convite do link; senão, entra com a que já tem. */
+    senha({ nova, convite }) {
       return passo((pronto) => {
         const campo = h("input", { type: "password", id: "senha", autocomplete: nova ? "new-password" : "current-password", minlength: nova ? 6 : null, maxlength: 200, required: true });
         const mostrar = h("input", { type: "checkbox", id: "mostrar-senha", onchange: () => (campo.type = mostrar.checked ? "text" : "password") });
@@ -44,7 +44,7 @@ export function criarPorta(raiz) {
               botao.disabled = true;
               resposta.textContent = "";
               try {
-                await pedirAoServidor("POST", nova ? "comecar" : "entrar", { corpo: { senha: campo.value } });
+                await pedirAoServidor("POST", nova ? "comecar" : "entrar", { corpo: { senha: campo.value, convite } });
                 pronto();
               } catch (erro) {
                 resposta.textContent = explicar(erro);

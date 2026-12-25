@@ -1,7 +1,8 @@
 {
   // O app na Cloudflare: os arquivos de publico/ e o servidor que guarda a lista. O banco é criado na primeira publicação.
+  // O nome é o começo do endereço, app.<nome da conta>.workers.dev: a conta tem só este app.
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "quero-ver",
+  "name": "app",
   "main": "servidor/index.js",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "publico", "binding": "ARQUIVOS" },

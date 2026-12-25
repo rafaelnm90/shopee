@@ -30,6 +30,7 @@ const EXPLICACOES = {
   senha: "Senha errada.",
   "senha-curta": "A senha precisa de pelo menos 6 letras ou números.",
   "ja-tem": "Este app já tem senha. Entre com ela.",
+  convite: "Este app ainda não tem dono. Para criar a sua senha, abra pelo link de convite que você recebeu.",
   espera: "Muitas senhas erradas. Espere 15 minutos.",
 };
 

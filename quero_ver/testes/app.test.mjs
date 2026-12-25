@@ -6,13 +6,14 @@ import { abrirCasa } from "./casa.mjs";
 import { CHAVE, SENHA, abrirCelular, chromium, primeiraVez } from "./celular.mjs";
 
 const UM_DIA = 86_400_000;
+const CONVITE = "0123456789abcdef0123456789abcdef";
 let navegador;
 before(async () => (navegador = await chromium.launch()));
 after(() => navegador.close());
 
 /** Um teste com a própria casa: nada de um passa para o outro. */
-const naCasa = (nome, funcao) => test(nome, async () => {
-  const casa = await abrirCasa();
+const naCasa = (nome, funcao, opcoesDaCasa) => test(nome, async () => {
+  const casa = await abrirCasa(opcoesDaCasa);
   try {
     await funcao(casa, (opcoes) => abrirCelular(navegador, casa, opcoes));
   } finally {
@@ -299,6 +300,28 @@ describe("no celular", { concurrency: 4 }, () => {
     for (const s of sobras) assert.ok(s.lombada >= 4 && s.capa >= 0, JSON.stringify(s));
     await c.fechar();
   });
+
+  naCasa("a primeira senha só sai pelo link de convite, e o celular seguinte entra só com ela", async (casa, abrir) => {
+    const semLink = await abrir();
+    await semLink.pagina.getByText("abra pelo link de convite que você recebeu").waitFor();
+    assert.equal(await semLink.pagina.getByLabel("Senha", { exact: true }).count(), 0);
+    await semLink.fiscalizar("sem o convite");
+    await semLink.fechar();
+
+    const dono = await abrir({ noCaminho: `/#convite-${CONVITE}` });
+    await primeiraVez(dono);
+    await dono.pagina.getByText("Sua prateleira está vazia").waitFor();
+    assert.equal(new URL(dono.pagina.url()).hash, "", "o convite sai do endereço");
+    await porNaLista(dono, "Duna");
+    await tudoSalvo(dono.pagina);
+    await dono.fechar();
+
+    const novo = await abrir();
+    await novo.pagina.getByLabel("Senha", { exact: true }).fill(SENHA);
+    await novo.botao("Entrar").click();
+    assert.deepEqual(await novo.cartazes("Para ver"), ["Duna"]);
+    await novo.fechar();
+  }, { convite: CONVITE });
 
   naCasa("o sorteio tira da lista, respeita os filtros e passa por todos antes de repetir", async (casa, abrir) => {
     const c = await abrir({ movimento: true });

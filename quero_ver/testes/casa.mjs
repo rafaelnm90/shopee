@@ -26,9 +26,9 @@ async function arquivo(pedido) {
 }
 
 /** Sobe a casa. `mundo.mudar` troca um título do TMDB no meio do teste; `mundo.fora` tira a internet do celular. */
-export async function abrirCasa({ porta = 0 } = {}) {
+export async function abrirCasa({ porta = 0, convite } = {}) {
   const mundo = { mudar: {}, fora: false, pedidos: [] };
-  const ambiente = { BANCO: bancoDeMentira(), ARQUIVOS: { fetch: arquivo } };
+  const ambiente = { BANCO: bancoDeMentira(), ARQUIVOS: { fetch: arquivo }, CONVITE: convite };
   const http = createServer(async (req, res) => {
     const url = new URL(req.url, `http://localhost:${http.address().port}`);
     mundo.pedidos.push(`${req.method} ${url.pathname}${url.search}`);

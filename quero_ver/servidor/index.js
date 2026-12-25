@@ -3,7 +3,8 @@
  * pasta publico/):
  *
  * - guarda a lista na internet, para ela voltar inteira num celular novo ou resetado (POST /api/trocar);
- * - confere quem entra: o app tem um dono só, que cria a senha na primeira vez (/api/comecar, /api/entrar, /api/senha);
+ * - confere quem entra: o app tem um dono só, que cria a senha na primeira vez (/api/comecar, /api/entrar, /api/senha), e,
+ *   com um CONVITE nos segredos do Worker, só pelo link que o traz: sem isso, a senha seria de quem achasse o endereço antes;
  * - pergunta ao TMDB no lugar do celular, para a chave nunca sair daqui (GET /api/tmdb/..., PUT /api/chave).
  *
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
@@ -203,11 +204,13 @@ async function atender(pedido, ambiente) {
   switch (`${pedido.method} ${url.pathname}`) {
     case "GET /api/estado": {
       const gaveta = segredos(banco);
-      return responder({ app: "quero-ver", temSenha: Boolean(await gaveta.ler("senha")), temChave: Boolean(await gaveta.ler("tmdb")) });
+      const temSenha = Boolean(await gaveta.ler("senha"));
+      return responder({ app: "quero-ver", temSenha, temChave: Boolean(await gaveta.ler("tmdb")), pedeConvite: !temSenha && Boolean(ambiente.CONVITE) });
     }
     case "POST /api/comecar": {
-      const senha = senhaDo((await corpoDo(pedido)).senha);
-      if (!(await segredos(banco).criar("senha", await senhaNova(senha)))) throw new Recusa(409, "ja-tem");
+      const { senha, convite } = await corpoDo(pedido);
+      if (ambiente.CONVITE && !iguais(String(convite), ambiente.CONVITE)) throw new Recusa(403, "convite");
+      if (!(await segredos(banco).criar("senha", await senhaNova(senhaDo(senha))))) throw new Recusa(409, "ja-tem");
       return comPasse(banco);
     }
     case "POST /api/entrar":

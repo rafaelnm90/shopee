@@ -45,7 +45,7 @@ const titulo = (id, nome, mudou) => ({ id: `titulos/${id}`, dados: { titulo: nom
 
 test("celular resetado: entra com a senha e a lista volta inteira", async () => {
   const antigo = aparelho();
-  assert.deepEqual((await antigo("GET", "/api/estado")).dados, { app: "quero-ver", temSenha: false, temChave: false });
+  assert.deepEqual((await antigo("GET", "/api/estado")).dados, { app: "quero-ver", temSenha: false, temChave: false, pedeConvite: false });
   assert.equal((await antigo("POST", "/api/comecar", { senha: "pipoca doce" })).status, 200);
   const ida = await antigo("POST", "/api/trocar", {
     desde: 0,
@@ -60,6 +60,23 @@ test("celular resetado: entra com a senha e a lista volta inteira", async () => 
   assert.deepEqual(volta.dados.itens.map((i) => i.id), ["titulos/filme-1", "titulos/serie-2", "ajustes/geral"]);
   assert.deepEqual(volta.dados.itens[2].dados, { meus: ["netflix"] });
   assert.equal(volta.dados.temMais, false);
+});
+
+test("com convite, só cria a senha quem tem o link; depois dela, o convite não abre mais nada", async () => {
+  ambiente.CONVITE = "0123456789abcdef0123456789abcdef";
+  const estranho = aparelho();
+  assert.equal((await estranho("GET", "/api/estado")).dados.pedeConvite, true);
+  for (const convite of [undefined, null, "", "0123456789abcdef0123456789abcdee", ambiente.CONVITE.toUpperCase(), [ambiente.CONVITE, "x"], { a: 1 }]) {
+    const recusado = await estranho("POST", "/api/comecar", { senha: "tomei para mim", convite });
+    assert.deepEqual([recusado.status, recusado.dados, recusado.cookie], [403, { erro: "convite" }, null]);
+  }
+  const dono = aparelho();
+  assert.equal((await dono("POST", "/api/comecar", { senha: "curta", convite: ambiente.CONVITE })).status, 400);
+  assert.equal((await dono("POST", "/api/comecar", { senha: "pipoca doce", convite: ambiente.CONVITE })).status, 200);
+  assert.equal((await dono("GET", "/api/estado")).dados.pedeConvite, false);
+  assert.equal((await estranho("POST", "/api/comecar", { senha: "tomei para mim", convite: ambiente.CONVITE })).status, 409);
+  const novo = aparelho();
+  assert.equal((await novo("POST", "/api/entrar", { senha: "pipoca doce" })).status, 200, "no celular novo, basta a senha");
 });
 
 test("a mudança mais nova vale, e o que foi tirado chega como tirado", async () => {

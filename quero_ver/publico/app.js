@@ -8,7 +8,7 @@
  * de baixo.
  */
 
-import { avisar, h, icone } from "./js/base.js";
+import { ErroDaFonte, avisar, h, icone } from "./js/base.js";
 import { fonteClaude } from "./js/claude.js";
 import { criarFicha } from "./js/ficha.js";
 import { guardaDaNuvem, guardaDoClaude } from "./js/guarda.js";
@@ -157,6 +157,9 @@ function ligarTmdb(tem) {
   if (tem !== (estado.fonte !== null) || estado.procurandoFonte) ligarFonte(tem ? fonteTmdb() : null);
 }
 
+/** O convite do link da primeira vez: sem ele, o servidor não deixa ninguém criar a senha. */
+const convite = () => location.hash.match(/^#convite-([0-9a-f]{32})$/)?.[1];
+
 /** Da primeira vez ou no celular novo: senha, chave e streamings. Com a lista já no celular, abre direto. */
 async function abrirPorta() {
   if (abrindo) return;
@@ -165,14 +168,16 @@ async function abrirPorta() {
     let servidor = null;
     while (!servidor) {
       try {
-        servidor = await pedirAoServidor("GET", "estado");
+        const resposta = await pedirAoServidor("GET", "estado");
+        if (resposta.pedeConvite && !convite()) throw new ErroDaFonte("convite");
+        servidor = resposta;
       } catch (erro) {
         if (guarda.temDados()) return;
         await porta.tentarDeNovo(explicar(erro));
       }
     }
     if (!guarda.temDados() || guarda.nuvem().situacao === "entrar") {
-      await porta.senha({ nova: !servidor.temSenha });
+      await porta.senha({ nova: !servidor.temSenha, convite: convite() });
       navigator.storage?.persist?.();
       await guarda.recomecar();
       while (!estado.confirmado) {
@@ -180,6 +185,7 @@ async function abrirPorta() {
         await guarda.sincronizar();
       }
     }
+    if (convite()) history.replaceState(null, "", location.pathname + location.search);
     ligarTmdb(servidor.temChave);
     if (!servidor.temChave && !estado.ajustes.comecou && (await porta.chave())) ligarTmdb(true);
     if (!estado.ajustes.comecou) await porta.streamings();

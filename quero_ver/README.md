@@ -34,6 +34,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 25/12/2026: "não tem lupa para pesquisar o filme e série dentro de casa streaming nem no aplicativo como um todo
   pesquisando em todos os streamings". Por isso há duas: a da tela inicial procura em todos, e a dos catálogos, no streaming
   escolhido, com o que está nos outros logo embaixo.
+- 25/12/2026: "Pode colocar na Cloudflare, na conta grátis separada", depois de perguntar se o app não ocuparia o espaço de
+  outro projeto dele. Cada conta da Cloudflare tem os próprios limites, então um não encosta no outro.
 
 ## Onde fica cada coisa
 
@@ -89,7 +91,12 @@ Nesse dia, o `paginas.js` tinha 221 páginas, 208 delas da HBO Max.
 
 ## Publicar na Cloudflare
 
-`npm run publicar`, ou ligar o repositório em Workers & Pages e deixar a Cloudflare publicar a cada mudança. O banco D1 é
-criado sozinho na primeira vez. Depois de publicar, abrir logo o endereço e criar a senha: ela é de quem chegar primeiro.
+Fica numa conta grátis só dele. O Claude publica pelo ambiente "Quero Ver (app de filmes)": é nele que estão a chave da
+conta, que o proxy põe nos pedidos sem ninguém ver, e o endereço do app, na lista dos sites liberados.
 
-A chave do TMDB é grátis e entra pela própria tela do app, na primeira vez ou nos ajustes. Nunca no código.
+- `npm run publicar` manda os arquivos e o servidor. O banco D1 é criado sozinho na primeira vez, e o número dele, que o
+  wrangler escreve no `wrangler.jsonc`, não precisa ir para o repositório.
+- O convite: antes de alguém criar a senha, o app não tem dono. Por isso o Worker tem o segredo `CONVITE` (32 letras e
+  números, de 0 a 9 e de a a f, por `wrangler deploy --secrets-file`), e a senha só nasce pelo link `/#convite-<segredo>`.
+  Depois dela, o convite não abre mais nada, e o celular novo entra só com a senha.
+- A chave do TMDB é grátis e entra pela própria tela do app, na primeira vez ou nos ajustes. Nunca no código.
