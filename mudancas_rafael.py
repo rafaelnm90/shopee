@@ -252,7 +252,8 @@ def _mandar_os_anexos(numero, dados):
         nome = os.path.basename(str(videos.get(quando) or ""))
         caminho = os.path.join(PASTA_DOS_VIDEOS, nome)
         if nome and os.path.isfile(caminho):
-            avisar_rafael.mandar_video(caminho, f"🔧 Mudança {numero}: o {rotulo}.")
+            # A amostra de um som, com 12 s, já passou por outra versão do vídeo do dia (mensagem do Rafael de 25/12, 0h29).
+            avisar_rafael.mandar_video(caminho, f"🔧 Mudança {numero}: o {rotulo}. É só uma amostra, não é para postar.")
             os.remove(caminho)
 
 

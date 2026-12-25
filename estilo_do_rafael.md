@@ -6,6 +6,8 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 
 ## O que ele gosta
 
+- **O vídeo inteiro com começo, meio e fim do mesmo conceito:** entre a edição da mochila (22 s: o tecido e o zíper dela abrem a tela, um
+  texto curto no momento de cada coisa, e o zíper fecha no fim) e a edição simples do robô (12 s), ficou com a primeira (25/12).
 - **A frase do começo elegante e sozinha:** serifa dourada com brilho, nunca com a cara da legenda da fala. A imagem mostra o que ela
   diz (a cortina que abre, o filme que a lâmina corta, a capa do livro que vira), e a abertura muda de um vídeo para o outro (24/12).
 - **O som do que se vê:** o que se move ou se desenha na tela ganha o som dele, parecido com o de verdade e baixinho, embaixo da fala.
@@ -35,5 +37,6 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - O que atrapalha na imagem pode sair, e, quando dá, fica melhor do que era (24/12, 21h11).
 - A ideia melhor do Claude pode ir sem perguntar, com o antes e o depois à vista (22/12 e 24/12).
 - A pergunta dele não é ordem de parar: ele quer entender, e muitas vezes concorda (24/12, 21h08).
+- A amostra que mostra só um detalhe parece uma versão do vídeo do dia: dizer nela que não é para postar (25/12).
 - O pedido dele costuma ser um detalhe a mais num vídeo que já está bom ("oq vc está fazendo já é uns 90%", 24/12, 23h07): fazer o
   detalhe sem mexer no resto.
