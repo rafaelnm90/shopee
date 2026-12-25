@@ -521,7 +521,7 @@ def no_celular(passos, conectar=None, pausa=time.sleep):
             pass
 
 
-def entre_as_aulas(fazer, espera=ESPERA_ENTRE_AULAS, pausa=time.sleep):
+def entre_as_aulas(a_vez, espera=ESPERA_ENTRE_AULAS, pausa=time.sleep):
     """
     Espera a aula que grava acabar inteira e faz, com a trava do celular na mão, como o explorar do Claude
     (postador_shopee_video._explorar_entre_as_aulas). None quando nem começou. O pedido só é solto se ainda é este: o
@@ -544,7 +544,7 @@ def entre_as_aulas(fazer, espera=ESPERA_ENTRE_AULAS, pausa=time.sleep):
                     if livre:
                         usou = True
                         try:
-                            return fazer()
+                            return a_vez()
                         finally:
                             cursos_robo.soltar_o_sinal()
             if tentativa == 0:
