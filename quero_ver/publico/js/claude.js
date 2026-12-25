@@ -7,6 +7,7 @@
 import { ErroDaFonte, hoje, idDoNome } from "./base.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
 import { NOMES_DOS_GENEROS } from "./generos.js";
+import { nomeNoBrasil } from "./originais.js";
 import { SERVICOS, exemploDaPagina, paginaNoServico, semRepetir, servicoPeloNome } from "./servicos.js";
 import { mesmaObra } from "./titulo.js";
 
@@ -39,16 +40,18 @@ const comoAnteriores = (valor, deste) =>
 
 /** Uma ficha escrita pelo Claude no formato do app; null quando falta o nome. `comOnde` falso: ele nem foi perguntado sobre isso. */
 export function tituloDoClaude(bruto, { completo = false, comOnde = true, em = Date.now() } = {}) {
-  const titulo = comoTexto(bruto?.titulo, 120);
-  if (!titulo) return null;
+  const escrito = comoTexto(bruto?.titulo, 120);
+  if (!escrito) return null;
+  const original = comoTexto(bruto.original, 120);
   const ano = comoNumero(bruto.ano, 1880, 2100);
   const tipo = /s[eé]rie/i.test(bruto.tipo) ? "serie" : "filme";
+  const titulo = nomeNoBrasil({ tipo, titulo: escrito, original, ano });
   const id = idDoClaude(titulo, tipo, ano);
   return {
     id,
     tipo,
     titulo,
-    original: comoTexto(bruto.original, 120),
+    original,
     ano,
     sinopse: comoTexto(bruto.sinopse, 900),
     nota: comoNumero(bruto.nota, 0.1, 10),
@@ -118,8 +121,10 @@ Pesquise na web antes de responder: o que está em cada streaming no Brasil muda
 Só diga que um título está num serviço se a pesquisa mostrar; sem isso, deixe a lista vazia.
 Nomes dos serviços, quando for um destes: ${nomesDosServicos}.`;
 
+const NOME_DAQUI = "o nome com que saiu no Brasil, e nunca o de Portugal; na dúvida, o original";
+
 /** Os campos das fichas, cada pedido com os que precisa: o que ele não usa só faria a pessoa esperar mais. */
-const QUAL_OBRA = `"titulo": "o nome com que saiu no Brasil, como os streamings daqui mostram",
+const QUAL_OBRA = `"titulo": "${NOME_DAQUI}",
   "original": "o nome original",
   "ano": ano da estreia, em número,
   "tipo": "filme" ou "serie"`;
@@ -136,7 +141,7 @@ const ONDE_ESTA = `"assinatura": [os streamings que têm o título na assinatura
   "gratis": [onde dá para ver de graça],
   "aluguel": [onde dá para alugar ou comprar],
   "link": "a página do título no JustWatch Brasil ou no próprio streaming"`;
-const ANTES = `"antes": [no filme que é continuação, os que saíram antes na mesma série de filmes, do primeiro ao último, cada um como {"titulo": "o nome no Brasil", "ano": 1999}; nos outros, lista vazia]`;
+const ANTES = `"antes": [no filme que é continuação, os que saíram antes na mesma série de filmes, do primeiro ao último, cada um como {"titulo": "${NOME_DAQUI}", "ano": 1999}; nos outros, lista vazia]`;
 
 const FICHA_INTEIRA = `{
   ${QUAL_OBRA},
@@ -310,7 +315,7 @@ ${FICHA_INTEIRA}`, { ...opcoes, completo: true });
 ${numerados(quais)}
 
 Diga quais são continuação de outro filme e que filmes saíram antes na mesma série de filmes, do primeiro ao último. Refilmagem e nova versão da mesma história não são continuação.
-Responda só com este JSON, só com os que são continuação: {"sequencias": [{"numero": o número dele nessa lista, "antes": [{"titulo": "o nome no Brasil", "ano": 1999}]}]}. Sem nenhum, a lista vem vazia.`, { signal: sinal });
+Responda só com este JSON, só com os que são continuação: {"sequencias": [{"numero": o número dele nessa lista, "antes": [{"titulo": "${NOME_DAQUI}", "ano": 1999}]}]}. Sem nenhum, a lista vem vazia.`, { signal: sinal });
       return new Map([...quais.map((t) => [t.id, []]), ...respostas.map(([t, { antes }]) => [t.id, comoAnteriores(antes, t.id)])]);
     },
 

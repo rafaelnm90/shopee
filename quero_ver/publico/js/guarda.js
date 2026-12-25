@@ -10,6 +10,7 @@
  * O aoChegar recebe {titulos, ajustes, confirmado}: sem a confirmação, uma lista vazia pode ser só a internet demorando.
  */
 
+import { nomeNoBrasil } from "./originais.js";
 import { pedirAoServidor } from "./servidor.js";
 
 const NO_CELULAR = "quero-ver:";
@@ -242,7 +243,8 @@ export function guardaDoClaude(db, { sorte = Math.random, pausa = (ms) => new Pr
     salvarAjustes: (novos) => mudar(AJUSTES, novos),
 
     async lerCatalogos() {
-      catalogos ??= db.collection("catalogos").get().then((s) => new Map(s.docs.map((d) => [d.id, d.data()])));
+      const comNomes = (catalogo) => ({ ...catalogo, itens: (catalogo.itens || []).filter((t) => t?.titulo).map((t) => ({ ...t, titulo: nomeNoBrasil(t) })) });
+      catalogos ??= db.collection("catalogos").get().then((s) => new Map(s.docs.map((d) => [d.id, comNomes(d.data())])));
       try {
         return await catalogos;
       } catch (erro) {

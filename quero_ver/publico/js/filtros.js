@@ -2,6 +2,7 @@
 
 import { normalizar } from "./base.js";
 import { semRepetir } from "./servicos.js";
+import { semOsDe, semRepetirObra } from "./titulo.js";
 
 /** O que está em cada streaming muda todo mês: depois disso, o achado de uma pesquisa do Claude não vale para outra. */
 const VALIDADE_DO_ACHADO = 31 * 24 * 60 * 60 * 1000;
@@ -74,11 +75,9 @@ const itensDo = (catalogo) => (Array.isArray(catalogo?.itens) ? catalogo.itens :
 
 /** Tudo o que as pesquisas do Claude já acharam e ainda vale, do mais novo ao mais antigo. `guardados`: Map de chave para {itens, em}. */
 export function achadosDeAntes(guardados, agora = Date.now()) {
-  const vistos = new Set();
-  return [...guardados.values()]
+  return semRepetirObra([...guardados.values()]
     .sort((a, b) => (b?.em || 0) - (a?.em || 0))
-    .flatMap((catalogo) => itensDo(catalogo).filter((t) => agora - (t.ondeEm || catalogo.em || 0) < VALIDADE_DO_ACHADO))
-    .filter((t) => !vistos.has(t.id) && vistos.add(t.id));
+    .flatMap((catalogo) => itensDo(catalogo).filter((t) => agora - (t.ondeEm || catalogo.em || 0) < VALIDADE_DO_ACHADO)));
 }
 
 /**
@@ -87,10 +86,8 @@ export function achadosDeAntes(guardados, agora = Date.now()) {
  */
 export function jaAchados(guardados, chave, { ids = [], tipo = "", genero = "" }, agora = Date.now()) {
   const daqui = itensDo(guardados.get(chave));
-  const daChave = new Set(daqui.map((t) => t.id));
-  const deFora = filtrar(achadosDeAntes(guardados, agora), { tipo, genero })
-    .filter((t) => !daChave.has(t.id) && (ids.length ? estaNosMeus(t, ids) : ondeVer(t).length));
-  return { daqui, deFora };
+  const servem = filtrar(achadosDeAntes(guardados, agora), { tipo, genero }).filter((t) => (ids.length ? estaNosMeus(t, ids) : ondeVer(t).length));
+  return { daqui, deFora: semOsDe(servem, daqui) };
 }
 
 /** Os que têm o texto no nome, do mais parecido ao menos: o nome igual, o que começa com ele e o que tem ele no meio. */

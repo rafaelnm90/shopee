@@ -181,7 +181,8 @@ export function adicionarAMao({ titulo, tipo, ano, duracao, servico }) {
 /** Junta a ficha nova com o que é da pessoa (estado, datas) e nota o streaming dela em que o título acabou de chegar. */
 export function juntarFicha(antes, ficha, meus, agora = Date.now()) {
   const doAntes = new Set(ondeVer(antes).map((s) => s.s));
-  const chegou = antes.ondeEm ? ondeVer(ficha, meus).find((s) => meus.includes(s.s) && !doAntes.has(s.s)) : null;
+  // Entre duas respostas do Claude, o streaming a mais quase nunca é novidade: a segunda pesquisa só achou mais.
+  const chegou = antes.ondeEm && !estado.noClaude ? ondeVer(ficha, meus).find((s) => meus.includes(s.s) && !doAntes.has(s.s)) : null;
   const { parecidos, ...campos } = ficha;
   return {
     ...antes,
@@ -362,7 +363,7 @@ export async function acharPaginas(titulos) {
 /** As páginas do que a pessoa quer ver, para já estarem prontas quando ela escolher. */
 export const acharPaginasDaLista = () => acharPaginas(lista().filter((t) => t.estado === "quero"));
 
-export const novidadeDe = (t, agora = Date.now()) => (t.chegou && agora - t.chegou.em < DIAS_DA_NOVIDADE * UM_DIA ? t.chegou : null);
+export const novidadeDe = (t, agora = Date.now()) => (!estado.noClaude && t.chegou && agora - t.chegou.em < DIAS_DA_NOVIDADE * UM_DIA ? t.chegou : null);
 
 export function salvarAjustes(campos) {
   estado.ajustes = { ...estado.ajustes, ...campos };

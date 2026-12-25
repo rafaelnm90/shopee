@@ -181,14 +181,15 @@ test("dentro do Claude: guarda no banco do artifact, tenta de novo na falha pass
 
 test("os catálogos: dentro do Claude, os de antes e os de agora ficam à mão; no celular, somem com a saída da pessoa", async () => {
   const db = bancoDoClaude();
-  db.dados.set("catalogos/netflix-tudo-todos", { itens: [1], em: 5 });
+  const [dark, duna] = [{ id: "claude-dark-2017", titulo: "Dark" }, { id: "claude-duna-2021", titulo: "Duna" }];
+  db.dados.set("catalogos/netflix-tudo-todos", { itens: [dark], em: 5 });
   const guarda = guardaDoClaude(db, { pausa: async () => {} });
   guarda.abrir({ aoChegar() {}, aoFalhar() {} });
-  assert.deepEqual([...await guarda.lerCatalogos()], [["netflix-tudo-todos", { itens: [1], em: 5 }]]);
-  guarda.salvarCatalogo("hbomax-tudo-todos", { itens: [2], em: 6 });
+  assert.deepEqual([...await guarda.lerCatalogos()], [["netflix-tudo-todos", { itens: [dark], em: 5 }]]);
+  guarda.salvarCatalogo("hbomax-tudo-todos", { itens: [duna], em: 6 });
   await folga();
   assert.deepEqual([...(await guarda.lerCatalogos()).keys()], ["netflix-tudo-todos", "hbomax-tudo-todos"]);
-  assert.deepEqual(db.dados.get("catalogos/hbomax-tudo-todos"), { itens: [2], em: 6 });
+  assert.deepEqual(db.dados.get("catalogos/hbomax-tudo-todos"), { itens: [duna], em: 6 });
 
   const a = await (await nuvem()).celular();
   assert.equal((await a.guarda.lerCatalogos()).size, 0);

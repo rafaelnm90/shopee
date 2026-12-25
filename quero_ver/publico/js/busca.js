@@ -11,7 +11,7 @@ import { achadosDeAntes, filtrar, lugarDo, porNomeParecido } from "./filtros.js"
 import { adicionarAMao, estado, lista, naLista, procurarNaLupa, saberOnde, vendoOnde } from "./nucleo.js";
 import { conhecidos, explicar, grade, lembrar, linhaDeResultado, segmentos, semFonte } from "./pecas.js";
 import { SERVICOS, dadosDoServico } from "./servicos.js";
-import { mesmaObra } from "./titulo.js";
+import { semRepetirObra } from "./titulo.js";
 
 const MENOR_BUSCA = 2;
 const PAUSA_DE_QUEM_DIGITA = 350;
@@ -25,17 +25,6 @@ const VALIDADE_DO_ONDE = 60 * 60 * 1000;
 /** Onde a guarda deixa o que a busca do Claude achou, ao lado dos catálogos dele, e quantos títulos cabem ali. */
 const GAVETA = "busca";
 const NA_GAVETA = 100;
-
-/** Sem repetir a obra: fica a primeira, que ganha o onde da repetida quando não tem o dela. */
-function semRepetirObra(titulos) {
-  const unicos = [];
-  for (const t of titulos) {
-    const i = unicos.findIndex((u) => u.id === t.id || mesmaObra(u, t));
-    if (i < 0) unicos.push(t);
-    else if (!unicos[i].onde && t.onde) unicos[i] = { ...unicos[i], onde: t.onde, ondeEm: t.ondeEm };
-  }
-  return unicos;
-}
 
 /** O onde de um título no TMDB, que pede uma pergunta para cada um; null quando ela não responde. */
 async function perguntarOnde(t, sinal) {

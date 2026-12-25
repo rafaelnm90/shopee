@@ -10,6 +10,7 @@ import { jaAchados, ordenar, porGosto } from "./filtros.js";
 import { estado, lista, naLista } from "./nucleo.js";
 import { caixinhasVazias, cartaoDoCatalogo, convite, explicar, prateleira } from "./pecas.js";
 import { dadosDoServico } from "./servicos.js";
+import { semRepetirObra } from "./titulo.js";
 
 const NA_PRATELEIRA = 20;
 const UM_DIA = 24 * 60 * 60 * 1000;
@@ -106,7 +107,7 @@ export function criarSugestoes() {
     pedido = new AbortController();
     desenhar();
     try {
-      const juntar = (novos) => [...novos, ...antes.filter((t) => !novos.some((n) => n.id === t.id))];
+      const juntar = (novos) => semRepetirObra([...novos, ...antes]);
       const novos = await estado.fonte.sugerir({ titulos: recentes(), servicos: meus().map((id) => dadosDoServico(id, estado.ajustes.nomes?.[id]).nome) }, {
         sinal: pedido.signal,
         aoChegar(parciais) {

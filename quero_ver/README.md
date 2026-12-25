@@ -8,7 +8,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 | | Instalado no celular | Dentro do Claude |
 |---|---|---|
 | Onde fica | num Worker da Cloudflare, aberto pelo Chrome e instalado na tela inicial | um artifact privado |
-| De onde vêm os dados | TMDB, com pôster, trailer e o onde assistir do JustWatch | o Claude pesquisa na internet, só quando se pede |
+| De onde vêm os dados | TMDB, com trailer e o onde assistir do JustWatch | o Claude pesquisa na internet, só quando se pede |
+| As capas | as originais, do TMDB | as originais que foram junto com o app; nas outras, uma desenhada |
 | Onde a lista fica guardada | no celular e no banco D1 da Cloudflare, atrás de uma senha | no banco do artifact, na conta do Claude |
 | Sem internet | abre e deixa mexer na lista; manda depois sozinho | não abre |
 
@@ -20,6 +21,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   também na internet: no celular novo ou resetado, a senha traz tudo de volta.
 - 24/12/2026: "Mas toda vez q for montar catálogo demora esse tempo? Aí não fica legal". Por isso, dentro do Claude, o que
   ele já achou aparece na hora em qualquer filtro em que sirva, e só um toque da pessoa pede outra pesquisa.
+- 24/12/2026: "a capa não é a capa original, teria como melhorar esses pontos?" Dentro do Claude a página não mostra imagem
+  de outro site; por isso as capas originais vão junto com o app, na pasta `capas/`.
 - 24/12/2026: "Eu estava pensando em algo mais ou menos assim", com o vídeo de um app de locadora. Por isso o visual:
   parede azul, letreiro de neon, caixinhas com lombada e etiqueta em prateleiras de madeira, a posição embaixo de cada
   prateleira, a "Você também pode gostar" e o recado do rodapé.
@@ -48,6 +51,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `tela_*.js`, `ficha.js`, `porta.js`: as telas. A inicial (`tela_lista.js`) junta a lupa, as prateleiras e as sugestões
     (`sugestoes.js`); a lista inteira, com os filtros, é a estante (`tela_estante.js`).
   - `pecas.js`, `capa.js` e `streamings.js`: o que as telas dividem, como o letreiro, a prateleira e a caixinha.
+  - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
 - `publico/sw.js`: o funcionamento sem internet.
 - `ferramentas/`: o carimbo da versão, a pasta da versão do Claude e os ícones.
 
@@ -68,6 +72,13 @@ No `npm run ver`, a chave do TMDB é `chave-de-mentira-para-o-teste`.
 arquivos que mudaram e manter as permissões dele: `db` (a lista), `sample` com `webSearch` (a pesquisa) e `ui` com
 `claims: "all"` (sem a barra do Claude em cima do app). O banco não muda com a página: a lista de quem já usa continua lá,
 então os campos guardados (`publico/js/titulo.js`) nunca mudam de nome.
+
+A pasta `capas/` fica só no artifact, porque o repositório é público e os cartazes têm dono. Para pôr outra capa: o arquivo
+(o cartaz do TMDB em português, no tamanho `w342`) e, no `capas/lista.json`, uma linha assim, com o nome do Brasil na frente:
+
+```json
+{"tipo": "filme", "nomes": ["Duna", "Dune"], "ano": 2021, "arquivo": "filme-dune-2021.jpg"}
+```
 
 ## Publicar na Cloudflare
 

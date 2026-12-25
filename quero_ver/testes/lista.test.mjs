@@ -5,7 +5,8 @@ import { beforeEach, test } from "node:test";
 import { ErroDaFonte, duracao, idDoNome, linhaCurta } from "../publico/js/base.js";
 import { achadosDeAntes, cartazesDaFita, contar, filtrar, jaAchados, lugarDo, oQueTemNaLista, ondeVer, ordenar, porGosto, porNomeParecido, porVerNaOrdem, sortear } from "../publico/js/filtros.js";
 import * as nucleo from "../publico/js/nucleo.js";
-import { mesmaObra, tituloConferido } from "../publico/js/titulo.js";
+import { capaOriginal, conhecerCapas, nomeNoBrasil } from "../publico/js/originais.js";
+import { mesmaObra, semOsDe, semRepetirObra, tituloConferido } from "../publico/js/titulo.js";
 
 const { estado } = nucleo;
 const UM_DIA = 86_400_000;
@@ -80,6 +81,52 @@ test("o título que chega num streaming da pessoa é notado; o que já estava l�
   assert.equal(junta(["hbomax", "netflix"], ["hbomax"]), undefined);
   assert.equal(junta(["hbomax", "netflix"], []), undefined);
   assert.equal(nucleo.juntarFicha({ ...antes, ondeEm: undefined }, { ...duna, onde: em("netflix") }, ["netflix"]).chegou, undefined, "na primeira conferência nada é novidade");
+});
+
+test("dentro do Claude nada é anunciado como chegado: a pesquisa que achou mais um streaming não é notícia", () => {
+  estado.noClaude = true;
+  try {
+    const antes = { ...duna, estado: "quero", ondeEm: 1, onde: em("hbomax") };
+    assert.equal(nucleo.juntarFicha(antes, { ...duna, onde: em("hbomax", "netflix") }, ["netflix"], 500).chegou, undefined);
+    assert.equal(nucleo.novidadeDe({ ...antes, chegou: { s: "netflix", em: 500 } }, 600), null, "nem o que uma versão de antes do app anotou");
+  } finally {
+    estado.noClaude = false;
+  }
+  assert.deepEqual(nucleo.novidadeDe({ ...duna, chegou: { s: "netflix", em: 500 } }, 600), { s: "netflix", em: 500 });
+});
+
+test("a capa original casa pelo tipo, por um dos nomes e pelo ano, com um de folga", () => {
+  conhecerCapas([
+    { tipo: "filme", nomes: ["Uma Batalha Após a Outra", "One Battle After Another"], ano: 2025, arquivo: "batalha.jpg" },
+    { tipo: "filme", nomes: ["Duna", "Dune"], ano: 1984, arquivo: "duna-1984.jpg" },
+    { tipo: "filme", nomes: ["Duna", "Dune"], ano: 2021, arquivo: "duna-2021.jpg" },
+    { tipo: "serie", nomes: ["O Escritório", "The Office"], ano: 2005, arquivo: "office.jpg" },
+  ]);
+  const capa = (t) => capaOriginal(t)?.split("/capas/")[1] ?? null;
+  assert.equal(capa(duna), "duna-2021.jpg");
+  assert.equal(capa({ ...duna, ano: 1985 }), "duna-1984.jpg");
+  assert.equal(capa({ ...duna, ano: 1999 }), null);
+  assert.equal(capa({ ...duna, tipo: "serie" }), null);
+  assert.equal(capa({ tipo: "filme", titulo: "uma batalha apos a outra" }), "batalha.jpg", "sem o ano, vale o nome");
+  assert.equal(capa({ tipo: "serie", titulo: "The Office: Vida de Escritório", original: "The Office", ano: 2005 }), "office.jpg");
+  const batalha = { tipo: "filme", titulo: "Batalha Atrás de Batalha", original: "One Battle After Another", ano: 2025 };
+  assert.equal(capa(batalha), "batalha.jpg");
+  assert.equal(nomeNoBrasil(batalha), "Uma Batalha Após a Outra");
+  assert.equal(nomeNoBrasil({ ...batalha, titulo: "One Battle After Another" }), "One Battle After Another", "o nome original também vale");
+  assert.equal(nomeNoBrasil(dark), "Dark");
+  conhecerCapas([]);
+  assert.equal(capa(duna), null);
+});
+
+test("a mesma obra com outro nome aparece uma vez só, com o onde de quem o tem", () => {
+  const batalha = { id: "claude-a", tipo: "filme", titulo: "Uma Batalha Após a Outra", original: "One Battle After Another", ano: 2025 };
+  const outra = { ...batalha, id: "claude-b", titulo: "Batalha Atrás de Batalha", ano: 2026, onde: em("hbomax"), ondeEm: 7 };
+  assert.deepEqual(semRepetirObra([batalha, duna, outra]), [{ ...batalha, onde: em("hbomax"), ondeEm: 7 }, duna]);
+  assert.deepEqual(semRepetirObra([duna, { ...duna, id: "filme-9", tmdb: 9 }, { ...duna, id: "serie-9", tmdb: 9, tipo: "serie" }]).length, 3, "outro número do TMDB ou outro tipo é outra obra");
+  assert.deepEqual(semOsDe([outra, dark, dark], [batalha]).map((t) => t.id), [dark.id]);
+  const agora = 100 * UM_DIA;
+  const guardados = new Map([["a", { em: agora, itens: [batalha] }], ["b", { em: agora - 1, itens: [outra, dark] }]]);
+  assert.deepEqual(jaAchados(guardados, "a", { ids: ["hbomax", "netflix"] }, agora).deFora.map((t) => t.id), [dark.id]);
 });
 
 test("a ficha nova troca o onde assistir inteiro, guarda o que é da pessoa e não apaga o que veio vazio", () => {

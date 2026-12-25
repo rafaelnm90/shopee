@@ -88,3 +88,27 @@ export function mesmaObra(a, b) {
   const nomes = (t) => [t.titulo, t.original].filter(Boolean).map(normalizar);
   return nomes(a).some((n) => nomes(b).includes(n)) && (!a.ano || !b.ano || Math.abs(a.ano - b.ano) <= 1);
 }
+
+/**
+ * Sem repetir a obra, que pode ter vindo com outro nome em outra pesquisa: fica a primeira, que ganha o onde da repetida
+ * quando não tem o dela.
+ */
+export function semRepetirObra(titulos) {
+  const unicos = [];
+  /** De cada id e de cada nome, os lugares em `unicos`: comparar todos com todos travaria o celular nas listas grandes. */
+  const lugares = new Map();
+  for (const t of titulos) {
+    const chaves = [t.id, ...[t.titulo, t.original].filter(Boolean).map((nome) => `${t.tipo}|${normalizar(nome)}`)];
+    let lugar = chaves.flatMap((chave) => lugares.get(chave) || []).find((i) => unicos[i].id === t.id || mesmaObra(unicos[i], t));
+    if (lugar === undefined) lugar = unicos.push(t) - 1;
+    else if (!unicos[lugar].onde && t.onde) unicos[lugar] = { ...unicos[lugar], onde: t.onde, ondeEm: t.ondeEm };
+    for (const chave of chaves) lugares.set(chave, [...(lugares.get(chave) || []), lugar]);
+  }
+  return unicos;
+}
+
+/** Os `novos` que ainda não estão entre `estes`, nem com outro nome. */
+export function semOsDe(novos, estes) {
+  const ids = new Set(estes.map((t) => t.id));
+  return semRepetirObra([...estes, ...novos]).filter((t) => !ids.has(t.id));
+}

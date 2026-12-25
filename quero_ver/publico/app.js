@@ -13,6 +13,7 @@ import { fonteClaude } from "./js/claude.js";
 import { criarFicha } from "./js/ficha.js";
 import { guardaDaNuvem, guardaDoClaude } from "./js/guarda.js";
 import { acharPaginasDaLista, conferirOnde, estado, ligarFonte, ligarGuarda, ouvir, procurarOQueFalta } from "./js/nucleo.js";
+import { lerCapas } from "./js/originais.js";
 import { explicar } from "./js/pecas.js";
 import { criarPorta } from "./js/porta.js";
 import { pedirAoServidor } from "./js/servidor.js";
@@ -230,8 +231,8 @@ async function iniciarNoClaude() {
   window.claude.hot?.snapshot?.(() => ({ buscas: comBusca.map((nome) => telas[nome].digitado()) }));
   window.claude.hot?.ready?.((antes) => comBusca.forEach((nome, i) => antes?.buscas?.[i] && telas[nome].procurarPor(antes.buscas[i])));
   const demora = setTimeout(() => avisar("Está demorando para abrir a sua lista. Confira a internet."), 10_000);
-  window.claude.use("sample").then(async (sample) => ligarFonte(sample ? await fonteClaude(sample) : null)).catch(() => ligarFonte(null));
-  const db = await window.claude.use("db").catch(() => null);
+  const fonte = window.claude.use("sample").then((sample) => (sample ? fonteClaude(sample) : null)).catch(() => null);
+  const [db] = await Promise.all([window.claude.use("db").catch(() => null), lerCapas()]);
   if (!db) {
     clearTimeout(demora);
     return porta.tentarDeNovo("O Claude não deixou abrir a sua lista aqui. Feche e abra o app de novo.").then(() => location.reload());
@@ -248,6 +249,8 @@ async function iniciarNoClaude() {
     procurarOQueFalta();
   });
   ligarGuarda(guardaDoClaude(db), { aoFalhar: (motivo) => avisar(explicar(motivo)) });
+  // Só depois da guarda: assim que a fonte chega, as telas leem o que ela já tinha achado.
+  ligarFonte(await fonte);
 }
 
 seguirRota();

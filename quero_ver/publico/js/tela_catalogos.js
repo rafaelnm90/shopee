@@ -11,6 +11,7 @@ import { GENEROS } from "./generos.js";
 import { estado, lista } from "./nucleo.js";
 import { caixinhasVazias, cartaoDoCatalogo, explicar, grade, letreiro, nomeDoRecorte, recado, segmentos, seletor, semFonte } from "./pecas.js";
 import { SERVICOS, dadosDoServico, doServico, noServico } from "./servicos.js";
+import { semOsDe } from "./titulo.js";
 
 const ORDENS = [["alta", "Em alta"], ["nota", "Melhor nota"], ["novos", "Mais novos"]];
 /** Os streamings que ficam no trilho; os outros, dezenas deles, vão no seletor do fim. */
@@ -189,7 +190,6 @@ export function criarTelaCatalogos() {
     const antes = doZero ? [] : itens;
     carregando = montando = true;
     const meu = (pedido = new AbortController());
-    const sem = (titulos, estes) => titulos.filter((t) => !estes.some((e) => e.id === t.id));
     let chegaram = 0;
     desenharPe();
     try {
@@ -201,20 +201,20 @@ export function criarTelaCatalogos() {
         aoChegar(parciais) {
           if (minha !== vez) return;
           chegaram = parciais.length;
-          grid.mostrar([...antes, ...sem(parciais, antes)]);
+          grid.mostrar([...antes, ...semOsDe(parciais, antes)]);
           desenharPe(null, chegaram);
         },
       });
-      const ineditos = sem(novos, antes);
+      const ineditos = semOsDe(novos, antes);
       // O catálogo montado de novo só toma o lugar do antigo quando vem inteiro.
       const ficam = doZero && !meu.signal.aborted ? [] : jaTinha;
-      const agora = { itens: [...ficam, ...sem(ineditos, ficam)].slice(0, LIMITE_DO_GUARDADO), em: Date.now() };
+      const agora = { itens: [...ficam, ...semOsDe(ineditos, ficam)].slice(0, LIMITE_DO_GUARDADO), em: Date.now() };
       // O que veio antes de a pessoa passar para outro streaming também fica guardado: já gastou do limite dela.
       if (ineditos.length) estado.guarda.salvarCatalogo(daEscolha, agora);
       if (minha !== vez) return;
       if (!ineditos.length) throw new ErroDaFonte("nada-novo");
       daqui = agora.itens;
-      itens = doZero ? [...daqui, ...sem(deFora, daqui)] : [...antes, ...ineditos];
+      itens = doZero ? [...daqui, ...semOsDe(deFora, daqui)] : [...antes, ...ineditos];
       montadoEm = agora.em;
       carregando = montando = false;
       grid.mostrar(itens);

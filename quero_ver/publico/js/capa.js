@@ -1,11 +1,12 @@
 /**
  * A caixinha de cada título, como as da locadora: a lombada com o nome, a etiqueta de filme ou série e a capa. A capa é o
- * pôster do TMDB ou, sem ele (cadastro à mão, busca pelo Claude, sem internet), uma desenhada aqui. Ela segue os cartazes
- * de tipo de madeira: cada linha do título cresce até encher a largura, em cima de um desenho do gênero (a lua com dentes
- * do terror, o planeta da ficção científica).
+ * pôster do TMDB, a original que veio com o app ou, sem elas (cadastro à mão, busca pelo Claude, sem internet), uma
+ * desenhada aqui. A desenhada segue os cartazes de tipo de madeira: cada linha do título cresce até encher a largura, em
+ * cima de um desenho do gênero (a lua com dentes do terror, o planeta da ficção científica).
  */
 
 import { h, nomeDoTipo, normalizar } from "./base.js";
+import { capaOriginal } from "./originais.js";
 
 export const IMAGENS = "https://image.tmdb.org/t/p/";
 
@@ -173,12 +174,13 @@ function capaDesenhada(t) {
   );
 }
 
-/** O pôster do título. Sem pôster, ou quando a imagem não abre, a capa desenhada fica no lugar. */
+/** A capa original do título. Sem ela, ou quando a imagem não abre, a desenhada fica no lugar. */
 export function cartaz(t, tamanho = "w342") {
-  if (!t.poster) return capaDesenhada(t);
-  const imagem = h("img", { alt: "", loading: "lazy", decoding: "async", crossorigin: "anonymous" });
+  const original = t.poster ? `${IMAGENS}${tamanho}${t.poster}` : capaOriginal(t);
+  if (!original) return capaDesenhada(t);
+  const imagem = h("img", { alt: "", loading: "lazy", decoding: "async", crossorigin: t.poster && "anonymous" });
   imagem.addEventListener("error", () => imagem.replaceWith(capaDesenhada(t)), { once: true });
-  imagem.src = `${IMAGENS}${tamanho}${t.poster}`;
+  imagem.src = original;
   return imagem;
 }
 

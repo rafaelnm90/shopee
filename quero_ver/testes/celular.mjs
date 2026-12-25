@@ -16,8 +16,11 @@ function cartaz(rota) {
   return rota.fulfill({ contentType: "image/svg+xml", headers: { "access-control-allow-origin": "*" }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="342" height="513"><rect width="342" height="513" fill="hsl(${(numero * 47) % 360} 45% 38%)"/></svg>` });
 }
 
-/** Cada celular tem a própria memória: um novo é como o de antes resetado. `erros` junta o que a página reclamou. */
-export async function abrirCelular(navegador, casa, { tela = [393, 852], claude = false, semInternet = false, movimento = false, noCaminho = "/" } = {}) {
+/**
+ * Cada celular tem a própria memória: um novo é como o de antes resetado. `erros` junta o que a página reclamou. `capas`
+ * é a lista das capas originais que vão com a versão do Claude; sem ela, a pasta não existe.
+ */
+export async function abrirCelular(navegador, casa, { tela = [393, 852], claude = false, capas = null, semInternet = false, movimento = false, noCaminho = "/" } = {}) {
   const contexto = await navegador.newContext({
     viewport: { width: tela[0], height: tela[1] }, isMobile: tela[0] < 700, hasTouch: tela[0] < 700, locale: "pt-BR", timezoneId: "America/Sao_Paulo",
     reducedMotion: movimento ? "no-preference" : "reduce", serviceWorkers: semInternet ? "allow" : "block", permissions: ["clipboard-read", "clipboard-write"],
@@ -31,6 +34,7 @@ export async function abrirCelular(navegador, casa, { tela = [393, 852], claude 
   if (claude) {
     await contexto.addInitScript({ path: CLAUDE });
     await contexto.route((url) => url.origin !== casa.endereco || url.pathname.startsWith("/api/"), (rota) => (erros.push(`dentro do Claude, pediu ${rota.request().url()}`), rota.abort()));
+    if (capas) await contexto.route("**/capas/*", (rota) => (rota.request().url().endsWith("/lista.json") ? rota.fulfill({ json: capas }) : /sumiu/.test(rota.request().url()) ? rota.fulfill({ status: 404 }) : cartaz(rota)));
   }
   const pagina = await contexto.newPage();
   pagina.setDefaultTimeout(8000);
@@ -106,8 +110,8 @@ export async function fiscalizar(pagina, nome) {
       // O meio e o meio de cada lado: um botão com só um pedaço coberto também está errado.
       for (const [x, y] of [[meioX, meioY], [meioX, c.top + 4], [meioX, c.bottom - 4], [c.left + 4, meioY], [c.right - 4, meioY]]) {
         const emCima = document.elementFromPoint(x, y);
-        // O que passa por baixo do cabeçalho grudado no alto aparece rolando; o Limpar mora dentro do campo da busca.
-        if (emCima && !el.contains(emCima) && !emCima.contains(el) && !emCima.closest("label")?.contains(el) && !emCima.closest("#aviso, .cabeceira")) achadas.add(`tampado por ${quem(emCima)}: ${quem(el)}`);
+        // O que passa por baixo do que fica grudado no alto aparece rolando; o Limpar mora dentro do campo da busca.
+        if (emCima && !el.contains(emCima) && !emCima.contains(el) && !emCima.closest("label")?.contains(el) && !emCima.closest("#aviso, .cabeceira, .ficha-voltar")) achadas.add(`tampado por ${quem(emCima)}: ${quem(el)}`);
       }
     }
     rolo.scrollTop = antes;

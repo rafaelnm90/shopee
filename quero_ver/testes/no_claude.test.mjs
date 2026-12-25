@@ -143,6 +143,57 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  test("as capas originais que vão com o app aparecem em todas as telas, e o nome de Portugal vira o do Brasil", async () => {
+    const c = await abrir({ capas: [
+      { tipo: "filme", nomes: ["Uma Batalha Após a Outra", "One Battle After Another"], ano: 2025, arquivo: "filme-1.jpg" },
+      { tipo: "serie", nomes: ["Dark"], ano: 2017, arquivo: "serie-2.jpg" },
+      { tipo: "filme", nomes: ["Duna", "Dune"], ano: 2021, arquivo: "sumiu-3.jpg" },
+    ] });
+    const { pagina, botao, elo } = c;
+    const agora = Date.now();
+    // O que já estava guardado antes de as capas existirem, com o nome que a pesquisa trouxe.
+    const naNetflix = { assinatura: [{ s: "netflix", nome: "Netflix" }] };
+    await pagina.evaluate(([ajustes, titulos, itens]) => localStorage.setItem("banco-de-mentira", JSON.stringify({ "ajustes/geral": ajustes, ...titulos, "catalogos/netflix-tudo-todos": { itens, em: Date.now() } })), [
+      { meus: ["netflix"], nomes: {}, comecou: true },
+      { "titulos/claude-dark-serie-2017": { id: "claude-dark-serie-2017", tipo: "serie", titulo: "Dark", ano: 2017, estado: "quero", adicionado: 1, completo: true, ondeEm: agora, onde: naNetflix, chegou: { s: "netflix", em: agora } } },
+      [
+        { id: "claude-batalha-atras-de-batalha-2025", tipo: "filme", titulo: "Batalha Atrás de Batalha", original: "One Battle After Another", ano: 2025, onde: naNetflix },
+        { id: "claude-1917-2019", tipo: "filme", titulo: "1917", ano: 2019, onde: naNetflix },
+      ],
+    ]);
+    await pagina.reload();
+    /** O arquivo da capa original que a caixinha mostra, ou "desenhada". */
+    const capa = (nome, onde) => elo(new RegExp(`^${nome},`), onde).evaluate((el) => el.querySelector("img")?.src.split("/capas/")[1] || (el.querySelector(".capa") && "desenhada"));
+    assert.equal(await capa("Dark", pagina.getByRole("list", { name: "Para ver" })), "serie-2.jpg");
+    assert.equal(await pagina.getByText(/chegou/i).count(), 0, "o streaming a mais de uma pesquisa não é notícia");
+
+    await elo("Catálogos").click();
+    const noCatalogo = pagina.getByRole("list", { name: "Títulos do catálogo" });
+    assert.equal(await capa("Uma Batalha Após a Outra", noCatalogo), "filme-1.jpg");
+    assert.equal(await capa("1917", noCatalogo), "desenhada", "a obra que não veio com o app segue com a capa desenhada");
+    await botao("Pôr Uma Batalha Após a Outra na lista").click();
+
+    // O nome de Portugal numa pesquisa nova é a mesma obra: não vira outra caixinha.
+    await mandar(pagina, { resposta: { titulos: [
+      { titulo: "Batalha Atrás de Batalha", original: "One Battle After Another", ano: 2025, tipo: "filme", assinatura: ["Netflix"] },
+      { titulo: "Duna", original: "Dune", ano: 2021, tipo: "filme", assinatura: ["Netflix"] },
+    ] } });
+    await botao("Trazer mais títulos").click();
+    await botao("Pôr Duna na lista").waitFor();
+    assert.deepEqual((await c.cartazes("Títulos do catálogo")).sort(), ["1917", "Duna", "Uma Batalha Após a Outra"]);
+    // O arquivo da capa dela não abre: a desenhada fica no lugar.
+    await noCatalogo.getByRole("link", { name: /^Duna,/ }).locator(".capa").waitFor();
+    await mandar(pagina, { resposta: null });
+
+    await elo(/^Uma Batalha Após a Outra,/, noCatalogo).click();
+    await pagina.locator("#ficha img[src$='/capas/filme-1.jpg']").first().waitFor();
+    await c.fiscalizar("ficha com a capa original");
+    await pagina.goto(`${casa.endereco}/#ajustes`);
+    await pagina.getByText("As capas originais vêm do").waitFor();
+    await c.fiscalizar("ajustes com as capas");
+    await c.fechar();
+  });
+
   test("as sugestões: na hora, o que o Claude já achou; no toque, uma leva escolhida para a pessoa", async () => {
     const c = await abrir();
     const { pagina, botao, elo } = c;
