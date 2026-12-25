@@ -667,6 +667,8 @@ class CelularDoVolume:
                  rotacao=None, gira=True, globais=None):
         self.volume, self.maximo, self.midia, self.muda, self.responde = volume, maximo, midia, muda, responde
         self.pausa_funciona, self.comandos = pausa_funciona, []
+        # O relógio do celular; "0.00": as posições destas sessões de mentira já são as de agora.
+        self.horas = "0.00 0.00\n"
         # A rotação da tela (P301 2): {configuração: valor}; None, o celular não responde a ela. gira=False: o
         # Android não muda a rotação pedida.
         self.rotacao, self.gira = (dict(rotacao) if rotacao is not None else None), gira
@@ -700,6 +702,8 @@ class CelularDoVolume:
                          f"[V] volume is {self.volume} in range [0..{self.maximo}]\n")
         elif partes[:2] == ["dumpsys", "media_session"]:
             saida = self.midia
+        elif partes == ["cat", "/proc/uptime"]:
+            saida = self.horas
         elif partes == ["input", "keyevent", "KEYCODE_MEDIA_PAUSE"] and self.pausa_funciona:
             self.midia = self.midia.replace("state=PLAYING(3)", "state=PAUSED(2)").replace("state=3,", "state=2,")
         return types.SimpleNamespace(output=saida, exit_code=0)
@@ -998,9 +1002,36 @@ def test_fim_da_aula_pela_sessao_de_midia():
     assert olho.olhar({"estado": "carregando", "posicao": 610}, 660) is None
     assert olho.olhar({"estado": "carregando", "posicao": 610}, 700) is None
     assert olho.olhar({"estado": "carregando", "posicao": 610}, 780) == "carregando demais"
-    # O vídeo que volta ao começo é outro (a aula seguinte, que o site começa sozinho).
-    assert olho.olhar({"estado": "tocando", "posicao": 2}, 790) == "outro vídeo começou"
+    # O vídeo que volta ao começo é outro (a aula seguinte, que o site começa sozinho), visto em duas olhadas seguidas.
+    assert olho.olhar({"estado": "tocando", "posicao": 2}, 790) is None
+    assert olho.olhar({"estado": "tocando", "posicao": 5}, 793) == "outro vídeo começou"
     assert cursos_robo.OlhoNaAula().olhar(None, 10) is None
+
+
+def test_uma_leitura_fora_do_lugar_nao_para_a_aula():
+    # Em 25/12/2026, a aula 348 do curso 25 parou aos 42 min de 58, com o vídeo tocando e já adiante da maior posição lida: uma
+    # leitura só, fora do lugar, valia como outro vídeo, e 42 min de gravação voltaram do zero.
+    olho = cursos_robo.OlhoNaAula(duracao=3493)
+    assert olho.olhar({"estado": "tocando", "posicao": 2523}, 2530) is None
+    assert olho.olhar({"estado": "tocando", "posicao": 4}, 2533) is None
+    assert olho.olhar({"estado": "tocando", "posicao": 2529}, 2536) is None and olho.maior == 2529
+    # A volta seguinte, muito depois, começa a contar de novo; e a leitura sem as horas do celular nem conta.
+    assert olho.olhar({"estado": "tocando", "posicao": 4}, 2800) is None
+    for segundos in (2803, 2806, 2809):
+        assert olho.olhar({"estado": "tocando", "posicao": 4, "sem_hora": True}, segundos) is None
+    assert olho.olhar({"estado": "tocando", "posicao": 2802}, 2812) is None and olho.maior == 2802
+
+
+def test_a_posicao_sem_as_horas_do_celular_vem_marcada():
+    # Tocando, a sessão de mídia guarda a posição de quando o vídeo começou a tocar: sem as horas, ela não serve.
+    celular = CelularDoVolume(midia=DUMP_DA_MIDIA)
+    celular.horas = ""
+    assert cursos_robo.midia_do_chrome(celular) == {"estado": "tocando", "posicao": 40, "sem_hora": True}
+    assert celular.comandos.count(["cat", "/proc/uptime"]) == 2
+    celular.horas = "20.003 9.0\n"
+    assert cursos_robo.midia_do_chrome(celular) == {"estado": "tocando", "posicao": 60}
+    celular.midia, celular.horas = DUMP_DA_MIDIA.replace("state=PLAYING(3), position=40311", "state=2, position=7000"), ""
+    assert cursos_robo.midia_do_chrome(celular) == {"estado": "pausado", "posicao": 5}
 
 
 def test_a_aula_curta_que_o_site_emenda_na_seguinte_acaba_no_fim_dela():
@@ -1009,7 +1040,8 @@ def test_a_aula_curta_que_o_site_emenda_na_seguinte_acaba_no_fim_dela():
     olho = cursos_robo.OlhoNaAula(duracao=24)
     for segundos, posicao in ((3, 2), (9, 8), (15, 14), (21, 20), (24, 23)):
         assert olho.olhar({"estado": "tocando", "posicao": posicao}, segundos) is None
-    assert olho.olhar({"estado": "tocando", "posicao": 1}, 27) == "outro vídeo começou"
+    assert olho.olhar({"estado": "tocando", "posicao": 1}, 27) is None
+    assert olho.olhar({"estado": "tocando", "posicao": 4}, 30) == "outro vídeo começou"
     # Sem a duração, como antes: a volta curta não é outro vídeo.
     sem = cursos_robo.OlhoNaAula()
     for segundos, posicao in ((3, 2), (24, 23)):
@@ -1374,7 +1406,7 @@ def test_o_video_conferido_pela_duracao_da_lista_do_inicio_ao_fim(bm, tmp_path):
     cursos_robo._anotar(volume_antes=None)
     feito, _, _ = _gravar_a_aula(AulaNoCelular(lambda: tempo[0], dura=300, volume=2), tmp_path, tempo, duracao=600)
     assert feito[:2] == (True, False) and feito[2].startswith(cursos_robo.ANTES_DO_FIM)
-    assert feito[2].endswith("s de 600 s): outro vídeo começou, e ele está em 3 s") and cursos_robo.no_video_pela_metade(feito[2])
+    assert feito[2].endswith("s de 600 s): outro vídeo começou, e ele está em 6 s") and cursos_robo.no_video_pela_metade(feito[2])
     tempo = [0.0]
     cursos_robo._anotar(volume_antes=None)
     feito, _, _ = _gravar_a_aula(AulaNoCelular(lambda: tempo[0], dura=590, volume=2), tmp_path, tempo, duracao=600)
@@ -9768,13 +9800,15 @@ def test_o_olho_do_youtube_ve_o_short_em_laco_e_o_video_seguinte():
     for segundos, posicao in ((3, 1), (9, 7), (15, 13), (21, 19)):
         assert short.olhar({"estado": "tocando", "posicao": posicao}, segundos) is None
     # O Short de 20 s recomeça sozinho: a volta até o começo é o fim, mesmo sem a duração.
-    assert short.olhar({"estado": "tocando", "posicao": 2}, 24) == "outro vídeo começou"
+    assert short.olhar({"estado": "tocando", "posicao": 2}, 24) is None
+    assert short.olhar({"estado": "tocando", "posicao": 5}, 27) == "outro vídeo começou"
     # No meio do vídeo longo, a volta pequena do carregamento não conta, nem a que não chega ao começo.
     longo = cursos_robo.OlhoNoYoutube()
     for segundos, posicao in ((3, 300), (6, 303), (9, 299), (12, 280)):
         assert longo.olhar({"estado": "tocando", "posicao": posicao}, segundos) is None
     # O seguinte, da reprodução automática, começa do zero: é o fim.
-    assert longo.olhar({"estado": "tocando", "posicao": 1}, 15) == "outro vídeo começou"
+    assert longo.olhar({"estado": "tocando", "posicao": 1}, 15) is None
+    assert longo.olhar({"estado": "tocando", "posicao": 4}, 18) == "outro vídeo começou"
 
 
 class ShortNoCelular(AulaNoCelular):

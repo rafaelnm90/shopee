@@ -545,9 +545,20 @@ def relogio_do_celular(d):
 
 
 def midia_do_chrome(d):
-    """O estado do vídeo no Chrome do celular agora (estado_da_midia); None sem vídeo nele."""
+    """
+    O estado do vídeo no Chrome do celular agora (estado_da_midia); None sem vídeo nele. "sem_hora": tocando, e o celular não disse
+    as horas nem na 2ª vez; a posição é então a de quando ele começou a tocar, como se o vídeo tivesse voltado ao começo.
+    """
     texto = _saida(d, ["dumpsys", "media_session"])
-    return estado_da_midia(texto, relogio_do_celular(d)) if texto else None
+    if not texto:
+        return None
+    relogio = relogio_do_celular(d)
+    if relogio is None:
+        relogio = relogio_do_celular(d)
+    midia = estado_da_midia(texto, relogio)
+    if midia and relogio is None and midia["estado"] == ESTADOS_DA_MIDIA[TOCANDO]:
+        midia["sem_hora"] = True
+    return midia
 
 
 def volume_no_explorar(d, argumento):
@@ -7318,6 +7329,10 @@ class GravacaoEmFundo:
 PARADO_NO_FIM = 15
 CARREGANDO_DEMAIS = 120
 VOLTA_DE_OUTRO = 30
+# A volta só vale em LEITURAS_DA_VOLTA olhadas seguidas, e a leitura sem as horas do celular (midia_do_chrome) não conta: em
+# 25/12/2026, a aula 348 do curso 25 parou aos 42 min de 58 com o vídeo tocando e já 5 s adiante da maior posição lida, por uma
+# leitura só fora do lugar, e a gravação voltou do zero.
+LEITURAS_DA_VOLTA = 2
 # A aula curta (mais curta que VOLTA_DE_OUTRO) que o site emenda na seguinte: com a duração da lista, o vídeo que, perto
 # do fim dela (FOLGA_DO_FIM), volta mais que VOLTA_PERTO_DO_FIM s até o começo (até COMECO_DE_OUTRO s) também é outro.
 # Em 18/12/2026, a aula 54 do curso 2 (24 s) gravou também a 55 inteira e o começo da 56 (457 s). A volta pequena da
@@ -7342,6 +7357,7 @@ class OlhoNaAula:
         self.tocou, self.maior, self.parado_desde, self.primeira = False, 0, None, None
         self.duracao = duracao
         self.preso_desde = None
+        self.voltas = 0
 
     def _preso_no_fim(self, posicao, andou, segundos):
         """O vídeo "tocando" que não anda no fim dele (NO_FIM_DA_SESSAO) por PARADO_NO_FIM s parou; None até lá."""
@@ -7364,8 +7380,13 @@ class OlhoNaAula:
         motivo fixo do fim ("o vídeo parou", "carregando demais", "outro vídeo começou").
         """
         if midia and midia["estado"] == "tocando":
+            if midia.get("sem_hora"):       # toca, e a posição desta leitura não vale
+                self.parado_desde = None
+                return None
             if self.tocou and self._outro_video(midia["posicao"]):
-                return "outro vídeo começou"
+                self.voltas += 1
+                return "outro vídeo começou" if self.voltas >= LEITURAS_DA_VOLTA else None
+            self.voltas = 0
             if self.primeira is None:
                 self.primeira = midia["posicao"]
             andou = not self.tocou or midia["posicao"] > self.maior

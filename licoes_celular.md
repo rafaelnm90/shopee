@@ -243,6 +243,14 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    parada depois da última, até a volta do agendador. Agora ela volta sozinha 5 min depois
    (`cursos_robo.ESPERA_DEPOIS_DO_EXPLORAR`).
 
+38. **Uma leitura fora do lugar jogou fora 42 minutos de aula (25/12).** Às 5h35, a gravação da aula 348 do curso 25 parou em 2523 s de
+   3493 s. O caso guardado mostra o vídeo tocando, em 2528 s, na hora da nossa própria pausa: ele não tinha parado nem voltado. A
+   sessão de mídia do Android guarda a posição de quando o vídeo começou a tocar, e a de agora sai da conta com o relógio do celular
+   (`/proc/uptime`); na leitura em que o relógio não vem, a posição volta ao começo, e isso valia como "outro vídeo começou" na
+   mesma hora. Resolvido: o relógio é pedido de novo, a leitura sem ele não conta (`sem_hora`), e a volta só vale em duas olhadas
+   seguidas (`LEITURAS_DA_VOLTA`). E a parada antes do fim diz agora por que parou e onde o vídeo está. **Regra:** uma leitura só do
+   celular nunca joga fora um trabalho longo; o que faz parar é visto duas vezes.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando
