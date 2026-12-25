@@ -89,7 +89,7 @@ def test_o_painel_com_o_texto_de_antes_e_editado_no_lugar_ao_ligar(bm, monkeypat
     editados, publicados = _painel_busca_editavel(bm, monkeypatch)
     bm.db.salvar_config("painel_busca_msg", {"id": 55})
     rodar(bm.atualizar_texto_do_painel_busca())
-    assert editados == [(55, bm.TEXTO_PAINEL_BUSCA)] and publicados == []
+    assert editados == [(55, bm.texto_do_painel_busca())] and publicados == []
     assert bm.db.ler_config("painel_busca_msg", {}) == {"id": 55, "versao": bm.versao_do_painel_busca()}
     # Com o texto já em dia, ligar de novo não mexe no painel.
     rodar(bm.atualizar_texto_do_painel_busca())

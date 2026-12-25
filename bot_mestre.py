@@ -100,6 +100,7 @@ import precos_vistos  # o menor preço de cada produto que os robôs viram em 30
 import promessas  # o que nenhum texto nosso promete, também a chamada do Achadinho
 import arte_do_achadinho  # a foto do Achadinho com o preço na faixa de baixo
 import apresentacao_canais  # a descrição dos canais: o que a pessoa ganha, antes de entrar
+import avisos_de_preco  # o Me avise se baixar 🔔 do Buscador da Central de Achadinhos
 import canais_abertos  # os canais abertos que completam o dia fraco do Viral
 import pack_de_videos  # os vídeos do pack que o Rafael comprou (P458 2)
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
@@ -600,6 +601,8 @@ painel_video_do_produto.configurar_dependencias(bot, scheduler)
 
 dp.include_router(amigos_shopee_video.router)
 amigos_shopee_video.configurar_dependencias(bot, scheduler, ADMIN_ID)
+
+dp.include_router(avisos_de_preco.router)
 
 dp.include_router(painel_convites.router)
 painel_convites.configurar_dependencias(bot, ADMIN_ID)
@@ -4187,6 +4190,10 @@ class BloqueioAdminMiddleware(BaseMiddleware):
         # Via verde do editor pelo bot no grupo dos amigos (P429 3): o vídeo solto, o toque no Editar ✂️ / Não e a
         # resposta a um editado de lá; quem pode, o editor_pelo_bot confere.
         if chat and chat.type != "private" and editor_pelo_bot.via_verde(event, is_callback):
+            is_submissao = True
+
+        # Via verde do Buscador: o toque de qualquer pessoa no Me avise se baixar 🔔, só no grupo dele.
+        if avisos_de_preco.via_verde(event, is_callback, BUSCA_GRUPO_ID):
             is_submissao = True
 
         # Quem não é o admin só passa pela via verde.
@@ -17922,8 +17929,11 @@ async def responder_link_colado(message, link_colado):
             logger.warning(f"⚠️ [Busca] Link colado sem conversão ({api_shopee.tipo_de_link(destino)}).")
             return False
         dados = await api_shopee.dados_do_produto(destino)
-        await procurando.edit_text(texto_do_link_colado(convertido, dados), parse_mode="HTML",
-                                   disable_web_page_preview=True)
+        # O id do produto vem do link aberto: com ele, o preço dá para acompanhar (avisos_de_preco).
+        produto = api_shopee.produto_do_link(destino)
+        await procurando.edit_text(texto_do_link_colado(convertido, dados), parse_mode="HTML", disable_web_page_preview=True,
+                                   reply_markup=botao_do_aviso(procurando.message_id, [dict(dados, itemId=produto.rsplit("/", 1)[-1])]
+                                                               if dados and produto else []))
         logger.info(f"✅ [Busca] Link colado entregue ({api_shopee.tipo_de_link(destino)}).")
         return True
     except Exception as e:
@@ -17941,6 +17951,18 @@ async def responder_link_colado(message, link_colado):
         return False
 
 
+def botao_do_aviso(mensagem, ofertas):
+    """O Me avise se baixar 🔔 embaixo da resposta do Buscador, com os produtos dela guardados; None quando nenhum dá para acompanhar."""
+    return avisos_de_preco.teclado() if avisos_de_preco.guardar_resposta(mensagem, avisos_de_preco.itens_das(ofertas)) else None
+
+
+async def conferir_avisos_de_preco(agora=None):
+    """O preço dos produtos de quem tocou no Me avise se baixar 🔔: de manhã, à noite e, nas datas duplas, logo depois da 0h, sem som."""
+    agora = agora or datetime.now(fuso_horario)
+    if avisos_de_preco.e_hora(agora):
+        await avisos_de_preco.conferir(bot, BUSCA_GRUPO_ID, detalhes_da_oferta, agora, sem_som=agora.hour == 0)
+
+
 # A linha do link colado (P376 1): o membro que já achou o produto no app sabe que pode colar o link
 # (responder_link_colado, P375 1). Decisão do Rafael: DECISOES.md, Buscador de produtos.
 TEXTO_PAINEL_BUSCA = (
@@ -17954,6 +17976,8 @@ TEXTO_PAINEL_BUSCA = (
     "💰 <b>Mais barato</b> — para gastar pouco\n"
     "⭐ <b>Melhor avaliado</b> — para não errar\n"
     "🔥 <b>Maior desconto</b> — a pechincha da busca\n\n"
+    "🔔 <b>Não tem pressa?</b> Embaixo da resposta, toque em <b>Me avise se baixar</b>: eu confiro o preço todo dia, "
+    f"por {avisos_de_preco.DIAS_DO_AVISO} dias, e te marco aqui quando ele cair.\n\n"
     "Mostro preço, nota, quantidade vendida e a faixa de preço das opções que separei.\n"
     "Quando o produto tem variação, aparece a faixa (ex: R$ 18,98 a R$ 23,98) — "
     "assim você não se surpreende ao abrir o link.\n\n"
@@ -17961,6 +17985,21 @@ TEXTO_PAINEL_BUSCA = (
     "<i>Busco no catálogo da Shopee. Não é comparação com outras lojas — "
     "é a melhor seleção dentro do que a Shopee tem para o seu termo.</i>"
 )
+
+# Nos dias antes de cada data dupla (1.1 a 12.12), o painel começa pelo convite a pedir já o que se quer comprar. É o mesmo
+# painel, editado no lugar: nenhuma mensagem a mais no grupo.
+DIAS_DO_CONVITE_DA_DATA = 7
+CONVITE_DA_DATA = ("🛒 <b>O {data} está chegando.</b> Escreva já o que você quer comprar e toque em <b>Me avise se baixar 🔔</b>: se o "
+                   "preço cair, eu te marco aqui.\n\n")
+
+
+def texto_do_painel_busca(agora=None):
+    """O texto do painel do Buscador, com o convite da data dupla nos DIAS_DO_CONVITE_DA_DATA dias antes dela."""
+    hoje = (agora or datetime.now(fuso_horario)).date()
+    datas = (rotinas.data_dupla(hoje + timedelta(days=dias)) for dias in range(1, DIAS_DO_CONVITE_DA_DATA + 1))
+    data = next((data for data in datas if data), None)
+    return (CONVITE_DA_DATA.format(data=data) if data else "") + TEXTO_PAINEL_BUSCA
+
 
 # O painel do buscador fica sempre como a última mensagem do tópico (mesmo esquema
 # do painel de submissão).
@@ -17977,7 +18016,7 @@ async def reenviar_painel_busca():
 
         try:
             msg = await bot.send_message(
-                chat_id=BUSCA_GRUPO_ID, text=TEXTO_PAINEL_BUSCA, parse_mode="HTML",
+                chat_id=BUSCA_GRUPO_ID, text=texto_do_painel_busca(), parse_mode="HTML",
                 message_thread_id=thread_param, disable_web_page_preview=True,
                 disable_notification=True
             )
@@ -18019,6 +18058,7 @@ async def renovar_painel_busca_velho(agora=None):
     except ValueError:
         criado = None      # painel de antes da renovação: idade desconhecida, renova já
     if criado and (agora or datetime.now(fuso_horario)) - criado < IDADE_RENOVAR_PAINEL:
+        await atualizar_texto_do_painel_busca()     # o convite da data dupla entra e sai no lugar
         return
     renovado = await reenviar_painel_busca()
     registro_processos.registrar("bot_mestre", "painel do buscador", "renovado" if renovado else "não saiu", ok=bool(renovado))
@@ -18026,7 +18066,7 @@ async def renovar_painel_busca_velho(agora=None):
 
 def versao_do_painel_busca():
     """A marca do texto do painel (12 letras do SHA-1): muda quando o texto muda no código."""
-    return hashlib.sha1(TEXTO_PAINEL_BUSCA.encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha1(texto_do_painel_busca().encode("utf-8")).hexdigest()[:12]
 
 
 async def atualizar_texto_do_painel_busca():
@@ -18043,7 +18083,7 @@ async def atualizar_texto_do_painel_busca():
             return
         try:
             await bot.edit_message_text(chat_id=BUSCA_GRUPO_ID, message_id=int(registro["id"]),
-                                        text=TEXTO_PAINEL_BUSCA, parse_mode="HTML",
+                                        text=texto_do_painel_busca(), parse_mode="HTML",
                                         disable_web_page_preview=True)
             editado = True
         except Exception as e:
@@ -18176,7 +18216,9 @@ async def buscador_produtos(message: types.Message):
         if user_id != ADMIN_ID:
             registrar_busca(user_id)
 
-        await procurando.edit_text(texto, parse_mode="HTML", disable_web_page_preview=True)
+        escolhidas = [oferta for _rotulo, oferta in escolher_destaques(ofertas)[0]]
+        await procurando.edit_text(texto, parse_mode="HTML", disable_web_page_preview=True,
+                                   reply_markup=botao_do_aviso(procurando.message_id, escolhidas))
         logger.info(f"✅ [Busca] Resposta entregue para '{termo}'.")
 
         # O painel volta para o fim do tópico quando a conversa esfriar
@@ -19631,6 +19673,10 @@ async def main():
 
     # O painel do Buscador, na Central de Achadinhos: renovado com 24 h, antes de o Autoexcluir do grupo o apagar.
     scheduler.add_job(renovar_painel_busca_velho, 'cron', minute=43, timezone=FUSO_STR, id='renovar_painel_busca',
+                      replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
+
+    # O Me avise se baixar 🔔 do Buscador: de manhã, à noite e, só nas datas duplas, logo depois da 0h.
+    scheduler.add_job(conferir_avisos_de_preco, 'cron', hour='0,10,20', minute=23, timezone=FUSO_STR, id='avisos_de_preco',
                       replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA, coalesce=True)
 
     # Backup diário do banco, sessões e .env (e um já, se o último estiver velho)
