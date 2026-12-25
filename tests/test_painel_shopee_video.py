@@ -2802,11 +2802,14 @@ def test_video_de_ia_liga_e_desliga_pelo_painel_e_diz_o_do_dia(bm, Msg, Est, mon
         assert trecho in msg.saidas[-1]
     # Escolha do Rafael (21/11, P269 3): todo vídeo de IA é a propaganda de TV de 8 s, um Gerar só e inteira; o
     # rascunho avisa a fala do locutor embolada ou cortada (P248 1).
-    for trecho in ("um vídeo de 8 s feito por IA com cara de propaganda de TV: o produto em 2 ou 3 planos de cinema",
+    for trecho in ("um vídeo de 8 s feito por IA com cara de propaganda de TV: o produto em planos de cinema",
                    "um locutor em off, sem ninguém falando para a câmera",
-                   # Escolha do Rafael (22/11, P278 1): com um dos personagens ou só com o produto.
-                   "A IA escolhe pelo produto se o comercial mostra um dos personagens que você aprovou usando "
-                   "o produto, sem falar", "ou só o produto, pela foto do anúncio",
+                   # O Rafael (25/12, 12h45): os vídeos de IA saíam todos no mesmo padrão; o de sempre fica, e outros entram.
+                   "O roteiro é sorteado, sem repetir os últimos: o de sempre (o produto surge, alguém usa e ele sozinho no fim)",
+                   "de perto para longe, um plano só, sem corte", "a luz, a voz e a trilha também mudam",
+                   # Escolhas do Rafael (22/11, P278 1; 20/12, P433 1): com uma pessoa nova ou só com o produto.
+                   "A IA escolhe pelo produto se o comercial mostra uma pessoa usando o produto, sem falar (uma nova a cada "
+                   "vídeo, de quem usa aquele produto", "ou só o produto, pela foto do anúncio",
                    "É um Gerar só no Omni 1.2 Flash (24 créditos, dentro dos 50 grátis do dia)",
                    "escreve o pedido e a fala do locutor (até 10 palavras, para caber nos 8 s)",
                    "o rascunho avisa se ela saiu embolada ou cortada",

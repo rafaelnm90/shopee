@@ -3619,6 +3619,102 @@ PESSOA_DO_TESTE = {"sexo": "mulher", "idade": "de uns 45 anos", "corpo": "gorda"
                              "overweight body, an ordinary everyday look (not a model) and a cheerful smile"}
 
 
+def test_o_pedido_para_o_anuncio_leva_o_roteiro_sorteado_e_volta_com_a_luz_da_ia(monkeypatch):
+    # O Rafael (25/12/2026, 12h45): os vídeos de IA saíam todos no mesmo padrão.
+    pedidos = []
+
+    async def gerar(prompt, imagens=None):
+        pedidos.append(prompt)
+        return json.dumps({"serve": True, "muda_na_ia": False, "letras_no_produto": "", "marca": "", "motivo": "",
+                           "prompt": "Macro of the lamp switch, then the whole lamp.", "fala": FALA_DO_LOCUTOR, "cena": "c",
+                           "luz": "clara"})
+    monkeypatch.setattr(flow.api_gemini, "gerar_texto_gemini", gerar)
+    sorteado = {"roteiro": "de_perto", "luzes": ["noite", "clara"], "voz": "homem_grave", "trilha": "piano"}
+    escolhido, serve = flow.pedido_para_o_anuncio("https://s/1", "Luminária", _jpeg(), longo=True, da_producao=True, propaganda=True,
+                                                  variacao=sorteado)
+    assert serve is True and flow.roteiros_do_flow.ROTEIROS["de_perto"]["foto"] in pedidos[0]
+    assert escolhido["variacao"] == {"roteiro": "de_perto", "luz": "clara", "voz": "homem_grave", "trilha": "piano"}
+    assert escolhido["prompt"].startswith("Macro of the lamp switch, then the whole lamp. Extreme close-ups of the product")
+    for trecho in ("bright airy daylight", "deep warm male voice", "gentle warm piano", f'"{FALA_DO_LOCUTOR}"', "No text"):
+        assert trecho in escolhido["prompt"], trecho
+    # O de sempre: o pedido de antes, letra por letra, e o fim de antes.
+    escolhido, _serve = flow.pedido_para_o_anuncio("https://s/1", "Luminária", _jpeg(), longo=True, da_producao=True, propaganda=True,
+                                                   variacao={"roteiro": flow.roteiros_do_flow.DE_SEMPRE})
+    assert pedidos[1] == flow.PEDIDO_DA_PROPAGANDA.format(nome="Luminária", evitar="", proibidos=flow.trecho_dos_proibidos())
+    assert flow.PLANOS_DO_PRODUTO in escolhido["prompt"] and escolhido["variacao"] == {"roteiro": "de_sempre"}
+    # As amostras, sem sorteio.
+    assert "variacao" not in flow.pedido_para_o_anuncio("https://s/1", "Luminária", _jpeg(), propaganda=True)[0]
+
+
+def test_amostras_dos_roteiros_vao_so_aos_casos_sem_o_celular_e_sem_credito(monkeypatch, capsys, tmp_path):
+    import robo_shopee_video as robo
+    monkeypatch.setattr(flow.casos_robo, "PASTA", str(tmp_path / "casos"))
+    bons = [{"item": str(n), "link": f"https://s/{n}", "nome": f"Produto {n}", "imagem": f"https://f/{n}.jpg"} for n in range(9)]
+    monkeypatch.setattr(robo, "ofertas_para_o_video_de_ia", lambda agora=None: (bons, "os em alta"))
+    monkeypatch.setattr(robo, "candidatos_do_video_de_ia", lambda ofertas, postados, fora=(): (list(ofertas), {}))
+    monkeypatch.setattr(robo, "foto_do_anuncio", lambda endereco: _jpeg())
+    pedidos = []
+
+    def pedir(link, nome, foto, **campos):
+        pedidos.append((nome, campos["variacao"]["roteiro"]))
+        # O 2º produto não serve: o roteiro dele fica com o seguinte.
+        return (None, False) if nome == "Produto 1" else ({"nome": nome, "foto": foto, "prompt": "p", "fala": "f", "cena": "c",
+                                                          "variacao": campos["variacao"]}, True)
+    monkeypatch.setattr(flow, "pedido_para_o_anuncio", pedir)
+    assert flow.main(["roteiros"]) == 0
+    saida = capsys.readouterr().out
+    assert saida == "Roteiros: 5 de 5 pedidos nos casos, para o Claude\n"
+    assert [nome for nome, _roteiro in pedidos] == [f"Produto {n}" for n in range(6)] and pedidos[1][1] == pedidos[2][1]
+    (caso,) = (tmp_path / "casos").iterdir()
+    feitos = json.loads((caso / "roteiros.json").read_text(encoding="utf-8"))
+    assert {feito["variacao"]["roteiro"] for feito in feitos} == set(flow.roteiros_do_flow.ROTEIROS) - {"de_sempre"}
+    assert len(list(caso.glob("foto_*.jpg"))) == 5 and flow.fotos_recusadas() == [] and flow.variacoes_recentes() == []
+
+
+def test_producao_com_um_roteiro_novo_leva_a_luz_a_imagem_e_os_planos_ao_pedido(celular, monkeypatch):
+    escolha = '{"quem": "qualquer", "veste": false, "acao": "holding the lamp", "cena": "in a cozy living room"}'
+    pedidos = _ia_da_imagem(monkeypatch, [escolha, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
+    _galeria(monkeypatch)
+    monkeypatch.setattr(flow.videos, "duracao", lambda caminho, timeout=30: 8.0)
+    monkeypatch.setattr(flow, "sortear_a_pessoa", lambda aleatorio=None, sexo="": dict(PESSOA_DO_TESTE))
+    flow.guardar(vez_do_pedido=flow.PEDIDO_DE_HOJE)
+    variacao = {"roteiro": "sem_corte", "luz": "noite", "voz": "mulher_animada", "trilha": "bossa"}
+    atual = flow.comecar_producao("2026-12-31", _escolhido_da_propaganda(variacao=variacao), 1)
+    assert atual["variacao"] == variacao and flow.variacoes_recentes() == []
+    assert flow.producao_no_celular(celular, atual) is True
+    # A luz já na imagem, que é o primeiro quadro; os planos no pedido à IA; a voz e a trilha no pedido ao Flow.
+    assert "in a cozy living room, cozy evening, warm lamps, cinematic lighting" in celular.textos_das_imagens[0]
+    assert flow.roteiros_do_flow.ROTEIROS["sem_corte"]["pessoa"] in pedidos[2][0] and flow.FIM_DO_PRODUTO not in pedidos[2][0]
+    for trecho in ("One continuous take, no cuts", "young cheerful female voice", "mellow bossa nova guitar", "keeps lips closed"):
+        assert trecho in celular.texto, trecho
+    # Gerado, ele não volta nos três seguintes, e o aviso diz qual foi.
+    assert flow.variacoes_recentes() == [variacao] and flow.sortear_a_variacao()["roteiro"] != "sem_corte"
+    assert "🎬 Roteiro: um plano só, sem corte (noite aconchegante, mulher animada, bossa nova)" in flow.legenda_da_producao(flow.producao())
+
+
+@pytest.mark.parametrize("certo", [True, False])
+def test_producao_pelo_storyboard_do_reel_e_sem_ele_certo_pela_foto_do_anuncio(celular, monkeypatch, certo):
+    # O roteiro do Reel no sorteio (roteiros_do_flow.STORYBOARD_NO_SORTEIO): o vídeo sai da imagem com as cenas; quando a IA não a
+    # confirma, ele não se perde: sai pela foto do anúncio, com o roteiro de sempre.
+    monkeypatch.setattr(flow, "sortear_a_pessoa", lambda aleatorio=None, sexo="": dict(PESSOA_DO_TESTE, sexo=sexo))
+    monkeypatch.setattr(flow.videos, "duracao", lambda caminho, timeout=30: 8.0)
+    flow.guardar(vez_do_pedido=flow.PEDIDO_DE_HOJE)
+    do_reel = {"roteiro": flow.roteiros_do_flow.STORYBOARD}
+    errado = STORYBOARD_CERTO.replace('"mesmo_produto": true', '"mesmo_produto": false')
+    respostas = [QUEM_VESTE, json.dumps(CENAS_DO_STORYBOARD)] + ([STORYBOARD_CERTO] if certo else [errado, errado])
+    quantas, pedidos = len(respostas), _ia_da_imagem(monkeypatch, respostas)
+    assert flow.producao_no_celular(celular, flow.comecar_producao("2026-12-31", _escolhido_da_propaganda(variacao=do_reel), 1)) is True
+    atual = flow.producao()
+    assert len(pedidos) == quantas and celular.geracoes == 1 and flow.variacoes_recentes() == [do_reel]
+    if certo:
+        assert atual["foto_do_video"].endswith("producao_2026-12-31_storyboard.jpg") and atual["imagem"]["storyboard"] == 6
+        # O pedido já conta as cenas: fica fora da medição do JSON, e a vez dele não anda.
+        assert "The reference image is its storyboard" in celular.texto and "pedido" not in atual
+    else:
+        assert atual["imagem"]["estado"] == "sem" and "foto_do_video" not in atual and atual["pedido"] == flow.PEDIDO_DE_HOJE
+        assert celular.texto == "Premium TV commercial of the exact tumbler."
+
+
 def test_producao_da_propaganda_sorteia_uma_pessoa_nova_pela_descricao(celular, monkeypatch, tmp_path):
     # Escolha do Rafael (20/12, P433 1): na propaganda do robô, a pessoa de cada vídeo é nova, sorteada pelo servidor,
     # sem as fotos aprovadas dos personagens (nenhuma aqui): a imagem sai da foto do anúncio (a única referência do

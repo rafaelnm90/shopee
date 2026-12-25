@@ -1,0 +1,102 @@
+"""Os roteiros da propaganda de TV que o robô pede ao Google Flow (roteiros_do_flow.py): o sorteio e o pedido de cada um."""
+import random
+
+import pytest
+
+import flow_shopee_video as flow
+import roteiros_do_flow as r
+
+NOVOS = [chave for chave in r.ROTEIROS if chave != r.DE_SEMPRE]
+FALA = "Vestido soltinho, de alcinha, para o calor. Garanta o seu."
+
+
+def _variacao(roteiro="de_perto", **campos):
+    luz = {} if roteiro in r.COM_A_LUZ_DELE else {"luz": "tarde"}
+    return dict({"roteiro": roteiro, "voz": "mulher_calma", "trilha": "violao", **luz}, **campos)
+
+
+def test_o_roteiro_de_sempre_tem_o_pedido_que_tinha():
+    # O Rafael (25/12/2026, 12h45): "não quero que mude o que a gente estava fazendo com o prompt daquele vídeo".
+    for variacao in (None, {}, {"roteiro": r.DE_SEMPRE}, {"roteiro": r.STORYBOARD}, {"roteiro": "outro"}):
+        assert not r.muda(variacao)
+        assert r.no_pedido_da_foto(flow.PEDIDO_DA_PROPAGANDA, variacao, 10) == flow.PEDIDO_DA_PROPAGANDA
+        assert r.no_pedido_da_pessoa(flow.PEDIDO_DA_PROPAGANDA_PELA_IMAGEM, variacao, 10) == flow.PEDIDO_DA_PROPAGANDA_PELA_IMAGEM
+    assert flow.PEDIDO_DA_PROPAGANDA.count(r.PLANOS_DE_SEMPRE) == 1
+    assert "a revelação do produto" in flow.PEDIDO_DA_PROPAGANDA and "Escreva no pedido: premium TV commercial" in flow.PEDIDO_DA_PROPAGANDA
+
+
+def test_o_sorteio_nao_repete_o_que_saiu_ha_pouco(monkeypatch):
+    sorteio, ultimas = random.Random(8), []
+    for _ in range(300):
+        variacao = r.sortear(ultimas, sorteio)
+        if r.muda(variacao):
+            assert variacao["voz"] in r.VOZES and variacao["trilha"] in r.TRILHAS
+            assert ("luzes" in variacao) != (variacao["roteiro"] in r.COM_A_LUZ_DELE)
+            for luz in variacao.get("luzes", ()):
+                assert luz not in [ultima.get("luz") for ultima in ultimas[-r.SEM_REPETIR["luz"]:]]
+        else:
+            assert variacao == {"roteiro": r.DE_SEMPRE}
+        for parte in ("roteiro", "voz", "trilha"):
+            recentes = [ultima.get(parte) for ultima in ultimas[-r.SEM_REPETIR[parte]:]]
+            assert parte not in variacao or variacao[parte] not in recentes
+        ultimas.append(r.com_a_luz(variacao, ""))
+    assert {variacao["roteiro"] for variacao in ultimas} == set(r.ROTEIROS)
+    assert {variacao.get("luz") for variacao in ultimas} >= set(r.LUZES)
+    # O do Reel só entra depois de a amostra dele sair boa.
+    assert not r.STORYBOARD_NO_SORTEIO and r.STORYBOARD not in {variacao["roteiro"] for variacao in ultimas}
+    monkeypatch.setattr(r, "STORYBOARD_NO_SORTEIO", True)
+    assert {"roteiro": r.STORYBOARD} in [r.sortear((), sorteio) for _ in range(80)] and len(r.nomes()) == len(r.ROTEIROS)
+
+
+@pytest.mark.parametrize("roteiro", NOVOS)
+def test_cada_roteiro_novo_leva_os_planos_dele_no_pedido_a_ia(roteiro):
+    variacao = dict(_variacao(roteiro), **({} if roteiro in r.COM_A_LUZ_DELE else {"luzes": ["noite", "clara"]}))
+    da_foto = r.no_pedido_da_foto(flow.PEDIDO_DA_PROPAGANDA, variacao, 10)
+    pronto = da_foto.format(nome="Vestido", proibidos="")
+    assert r.ROTEIROS[roteiro]["foto"] in pronto and r.PLANOS_DE_SEMPRE not in pronto
+    # As regras de sempre continuam; as frases que enchiam o pedido, não: o servidor as põe, curtas.
+    for trecho in ("idêntico ao da foto em todos os planos", "nenhum plano só de cenário", "serve", "letras_no_produto",
+                   "2 frases curtas com até 10 palavras ao todo", "Sem a fala do locutor"):
+        assert trecho in pronto, trecho
+    assert "shot on a cinema camera" not in pronto and "Escreva no pedido" not in pronto and "Portuguese diction" not in pronto
+    com_luz = roteiro not in r.COM_A_LUZ_DELE
+    assert ('"noite" (noite aconchegante), "clara" (tudo claro)' in pronto) == com_luz == ('"luz": "..."' in pronto)
+    da_pessoa = r.no_pedido_da_pessoa(flow.PEDIDO_DA_PROPAGANDA_PELA_IMAGEM, variacao, 10)
+    pronto = da_pessoa.format(nome="Vestido", quem="a pessoa da imagem", em_cada_plano=", com ela")
+    assert r.ROTEIROS[roteiro]["pessoa"] in pronto and r.FIM_DO_ROTEIRO in pronto
+    assert "a mesma pessoa da imagem em todos os planos" in pronto
+    assert pronto.index(r.ROTEIROS[roteiro]["pessoa"]) < pronto.index(r.RESPONDA) and '"luz"' not in pronto
+
+
+@pytest.mark.parametrize("roteiro", NOVOS)
+@pytest.mark.parametrize("pessoa, no_corpo", [(False, False), (True, False), (True, True)])
+def test_o_pedido_ao_flow_cabe_e_o_que_passa_sai_dos_planos(roteiro, pessoa, no_corpo):
+    # O pedido guarda 1.000 letras, e as frases de sempre enchiam mais de 700: aos planos sobrava pouco.
+    fala = "Vestido soltinho, de alcinha, bem fresco para o calor. Garanta já o seu."
+    planos = "Slow dolly over the floral print, " * 40 + f'the announcer says "{fala}"'
+    pedido = r.prompt(planos, fala, _variacao(roteiro), pessoa, no_corpo)
+    assert len(pedido) <= flow.LETRAS_DO_PROMPT and pedido.index(r.ROTEIROS[roteiro]["ingles"]) >= 330
+    assert pedido.count(f'"{fala}"') == 1 and pedido.endswith(r.SEM_TEXTO + ".")
+    assert (r.NO_CORPO if no_corpo else r.O_PRODUTO) in pedido and (r.BOCA_FECHADA if pessoa else r.NINGUEM_FALA) in pedido
+    assert "warm calm female voice" in pedido and "Music: soft acoustic guitar" in pedido
+    assert ("Light: golden late-afternoon sun" in pedido) == (roteiro not in r.COM_A_LUZ_DELE)
+    # Os planos curtos vão inteiros, e o texto entre aspas não vira letra no vídeo.
+    curto = r.prompt('Close-up of the print with "Garanta" written on it.', fala, _variacao(roteiro))
+    assert curto.startswith("Close-up of the print with written on it. ") and curto.count('"') == 2
+
+
+def test_a_luz_e_a_que_a_ia_escolheu_entre_as_sorteadas():
+    variacao = {"roteiro": "de_perto", "luzes": ["noite", "clara"], "voz": "homem_grave", "trilha": "pop"}
+    assert r.com_a_luz(variacao, " Clara ") == {"roteiro": "de_perto", "luz": "clara", "voz": "homem_grave", "trilha": "pop"}
+    # A que ela inventa, ou a que saiu há pouco, dá lugar à primeira das sorteadas.
+    assert r.com_a_luz(variacao, "manha")["luz"] == r.com_a_luz(variacao, None)["luz"] == "noite"
+    assert r.com_a_luz({"roteiro": r.DE_SEMPRE}, "manha") == {"roteiro": r.DE_SEMPRE} and r.com_a_luz(None, "manha") is None
+    assert r.luz_da_imagem(_variacao()) == ", golden late-afternoon sun, long shadows"
+    assert r.luz_da_imagem(_variacao("o_dia_passa")) == r.luz_da_imagem(None) == r.luz_da_imagem({"roteiro": r.DE_SEMPRE}) == ""
+
+
+def test_o_aviso_diz_o_roteiro():
+    assert r.linha(_variacao("sem_corte")) == "🎬 Roteiro: um plano só, sem corte (fim de tarde dourado, mulher de voz calma, violão)"
+    assert r.linha({"roteiro": r.DE_SEMPRE}) == "🎬 Roteiro: o de sempre: o produto surge, alguém usa e ele sozinho no fim"
+    assert "Reel" in r.linha({"roteiro": r.STORYBOARD}) and r.linha(None) == r.linha({}) == ""
+    assert len(r.nomes()) == len(NOVOS) and "de perto para longe" in r.nomes()

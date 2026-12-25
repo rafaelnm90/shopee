@@ -2008,13 +2008,16 @@ def texto_video_ia(config, agora=None):
     if robo.flow.SO_A_PROPAGANDA_NA_PRODUCAO:
         # Escolhas do Rafael (21/11, P269 3): todo vídeo de IA é a propaganda de TV de 8 s; (22/11, P278 1) com um dos
         # personagens ou só com o produto, que a IA escolhe pelo produto.
+        # E, desde 25/12/2026, com um roteiro sorteado, o de sempre ou um dos outros.
         formato = (
-            "um vídeo de 8 s feito por IA com cara de propaganda de TV: o produto em 2 ou 3 planos de cinema, com luz "
-            "de estúdio, e um locutor em off, sem ninguém falando para a câmera. A IA escolhe pelo produto se o "
-            "comercial mostra um dos personagens que você aprovou usando o produto, sem falar (o vídeo começa por uma "
-            "imagem dele com o produto, feita no modo Imagem do Flow, sem crédito, e conferida pela IA), ou só o "
-            f"produto, pela foto do anúncio. É um Gerar só no {modelo} ({custo_curto} créditos, dentro dos {gratis} "
-            "grátis do dia).")
+            "um vídeo de 8 s feito por IA com cara de propaganda de TV: o produto em planos de cinema e um locutor em "
+            "off, sem ninguém falando para a câmera. O roteiro é sorteado, sem repetir os últimos: o de sempre (o "
+            "produto surge, alguém usa e ele sozinho no fim), "
+            f"{', '.join(robo.flow.roteiros_do_flow.nomes())}; a luz, a voz e a trilha também mudam. A IA escolhe pelo "
+            "produto se o comercial mostra uma pessoa usando o produto, sem falar (uma nova a cada vídeo, de quem usa "
+            "aquele produto; o vídeo começa por uma imagem dela com ele, feita no modo Imagem do Flow, sem crédito, e "
+            f"conferida pela IA), ou só o produto, pela foto do anúncio. É um Gerar só no {modelo} ({custo_curto} "
+            f"créditos, dentro dos {gratis} grátis do dia).")
         roteiro = (f"escreve o pedido e a fala do locutor (até {robo.flow.PALAVRAS_DO_LOCUTOR_CURTO} palavras, para "
                    "caber nos 8 s)")
         silencio = "A propaganda fica sempre inteira, sem cortar o silêncio."
