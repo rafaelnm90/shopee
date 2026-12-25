@@ -85,6 +85,7 @@ A pasta `capas/` fica só no artifact, porque o repositório é público e os ca
 O site do TMDB (`www.themoviedb.org`) fecha as páginas dele aos robôs de IA, e o da HBO Max recusa a leitura automática
 (vistos em 25/12/2026). Então capa, nome e ano novos saem da API oficial do TMDB, com a chave do Rafael, e nunca das páginas
 do site; e o fim do endereço de um título, no `paginas.js`, da pesquisa na web ou do próprio endereço, copiado por alguém.
+Nesse dia, o `paginas.js` tinha 221 páginas, 208 delas da HBO Max.
 
 ## Publicar na Cloudflare
 
