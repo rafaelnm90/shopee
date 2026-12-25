@@ -498,8 +498,20 @@ TOM_MAIS_ESCURO, TOM_MAIS_CLARO = "um tom mais escuro", "um tom mais claro"
 SEM_COR = ("preto", "grafite", "cinza", "prata", "cinza-claro", "branco")
 PONTO_COM_COR, TOM_VIVO = (0.42, 0.35), (0.62, 0.66)
 PARTE_COM_COR, PESO_DA_PELE = 0.02, 0.25
-PROCESSO_DA_CAPA_SEM_COR = "edição do vídeo: capa do produto sem cor"
+PROCESSO_DA_CAPA_PELA_FOTO = "edição do vídeo: capa na cor da foto"
 A_COR_VIVA, O_LARANJA = "a cor viva da foto", "o laranja da Shopee"
+# Na foto só com cores claras (a lingerie lilás), cor_viva procura de novo com esta saturação, a partir de PARTE_PALIDA da
+# foto. E a cor que a IA disse só vai na capa quando ela aparece na foto do anúncio: a IA olha o vídeo, e o anúncio às
+# vezes mostra o produto de outra cor (a faixa marrom com o chinelo branco e com a caixa vermelha). Aparece: os pontos
+# com a matiz dela (até MATIZ_PERTO) são PARTE_DA_COR da foto ou mais e PARTE_ENTRE_AS_CORES dos pontos coloridos ou
+# mais; na cor escura (brilho abaixo de COR_ESCURA), só os escuros contam: a pele tem a matiz do marrom. Decisão do Claude
+# pela P449 1 (25/12): DECISOES.md, Shopee Vídeo.
+PONTO_PALIDO, PARTE_PALIDA = (0.2, 0.35), 0.08
+MATIZ_PERTO, PARTE_DA_COR, PARTE_ENTRE_AS_CORES = 20 / 360, 0.03, 0.12
+COR_ESCURA, FOLGA_DO_ESCURO = 0.6, 0.15
+FORA_DA_FOTO = "{cor}, que não está na foto"
+# As palavras antes de uma cor que faz parte do nome ("suco de laranja", "taça de vinho"): a frase da capa fica como veio.
+ANTES_DA_COR = ("de", "da", "do", "das", "dos", "com", "e", "em", "cor", "na", "no", "para")
 
 
 def cor_do_produto(nome):
@@ -1067,12 +1079,8 @@ def cor_da_faixa(foto, cor=None, segunda=None):
     return next((outra for outra in outras if outra != cor and not _some_na_foto(imagem, outra)), cor)
 
 
-def cor_viva(foto):
-    """
-    A cor viva (RGB) que mais aparece na foto do anúncio (bytes), num tom vivo tirado dela (P465 1): a faixa de matiz
-    com mais cor, contando menos a pele; None na foto quase sem cor ou que não abre.
-    """
-    import colorsys
+def _canais_da_foto(foto):
+    """Os pontos da foto (bytes) reduzida, em RGB (0 a 255), e a matiz, a saturação e o brilho deles (0 a 1); None se não abre."""
     import io
     import numpy
     from PIL import Image
@@ -1081,13 +1089,29 @@ def cor_viva(foto):
     except Exception:
         return None
     pontos = numpy.asarray(imagem, dtype=numpy.float32).reshape(-1, 3)
-    matiz, saturacao, brilho = (numpy.asarray(canal, dtype=numpy.float32).reshape(-1) / 255 for canal in
-                                imagem.convert("HSV").split())
-    com_cor = (saturacao >= PONTO_COM_COR[0]) & (brilho >= PONTO_COM_COR[1])
-    pele = ((matiz < 0.075) | (matiz > 0.97)) & (saturacao < 0.65)
-    if float((com_cor & ~pele).mean()) < PARTE_COM_COR:
+    return (pontos, *(numpy.asarray(canal, dtype=numpy.float32).reshape(-1) / 255 for canal in imagem.convert("HSV").split()))
+
+
+def cor_viva(foto):
+    """
+    A cor viva (RGB) que mais aparece na foto do anúncio (bytes), num tom vivo tirado dela (P465 1): a faixa de matiz
+    com mais cor, contando menos a pele; na foto só com cores claras, a clara que mais aparece (PONTO_PALIDO), sem a pele.
+    None na foto quase sem cor ou que não abre.
+    """
+    import colorsys
+    import numpy
+    canais = _canais_da_foto(foto)
+    if canais is None:
         return None
-    peso = numpy.where(com_cor, saturacao * brilho * numpy.where(pele, PESO_DA_PELE, 1.0), 0.0)
+    pontos, matiz, saturacao, brilho = canais
+    pele = ((matiz < 0.075) | (matiz > 0.97)) & (saturacao < 0.65)
+    for ponto, parte, da_pele in ((PONTO_COM_COR, PARTE_COM_COR, PESO_DA_PELE), (PONTO_PALIDO, PARTE_PALIDA, 0.0)):
+        com_cor = (saturacao >= ponto[0]) & (brilho >= ponto[1])
+        if float((com_cor & ~pele).mean()) >= parte:
+            break
+    else:
+        return None
+    peso = numpy.where(com_cor, saturacao * brilho * numpy.where(pele, da_pele, 1.0), 0.0)
     por_matiz = numpy.histogram(matiz, bins=24, range=(0, 1), weights=peso)[0]
     maior = int(numpy.argmax(por_matiz + (numpy.roll(por_matiz, 1) + numpy.roll(por_matiz, -1)) / 2))
     perto = numpy.abs((matiz - (maior + 0.5) / 24 + 0.5) % 1 - 0.5) < 1 / 16
@@ -1097,15 +1121,44 @@ def cor_viva(foto):
                                                                      max(brilho, TOM_VIVO[1])))
 
 
+def aparece_na_foto(foto, cor):
+    """
+    True quando a cor (RGB) aparece na foto do anúncio (bytes): PARTE_DA_COR da foto e PARTE_ENTRE_AS_CORES dos pontos
+    coloridos dela têm a matiz da cor. Também na foto que não abre, em que não há com que comparar.
+    """
+    import colorsys
+    import numpy
+    canais = _canais_da_foto(foto)
+    if canais is None:
+        return True
+    _pontos, matiz, saturacao, brilho = canais
+    alvo, viva, clara = colorsys.rgb_to_hsv(*(canal / 255 for canal in cor[:3]))
+    com_cor = (saturacao >= min(0.25, 0.6 * viva)) & (brilho >= 0.15)
+    perto = com_cor & (numpy.abs((matiz - alvo + 0.5) % 1 - 0.5) <= MATIZ_PERTO)
+    if clara < COR_ESCURA:
+        perto &= brilho <= clara + FOLGA_DO_ESCURO
+    return bool(perto.mean() >= PARTE_DA_COR and perto.sum() >= PARTE_ENTRE_AS_CORES * com_cor.sum())
+
+
+def cor_fora_da_foto(textos, foto):
+    """True quando a cor do produto que a IA viu no vídeo não aparece na foto do anúncio; o produto sem cor (SEM_COR), nunca."""
+    cor = cor_do_produto(textos.get("cor"))
+    return bool(cor) and textos.get("cor") not in SEM_COR and not aparece_na_foto(foto, cor)
+
+
 def cores_da_capa(textos, foto):
     """
-    (cor, 2ª cor) do fio e da faixa da capa, em RGB ou None: as do produto que a IA disse nos textos ou, no produto sem
-    cor (SEM_COR), a cor viva da foto do anúncio e, sem ela, a 2ª dele quando tem cor (P465 1); None, o laranja da Shopee.
+    (cor, 2ª cor) do fio e da faixa da capa, em RGB ou None: as do produto que a IA disse nos textos, quando aparecem na
+    foto do anúncio, ou, no produto sem cor (SEM_COR) e no de outra cor na foto (cor_fora_da_foto), a cor viva da foto e,
+    sem ela, a 2ª dele quando tem cor (P465 1); None, o laranja da Shopee.
     """
     cor, segunda = cor_do_produto(textos.get("cor")), cor_da_segunda(textos.get("cor_2"))
-    if textos.get("cor") not in SEM_COR:
+    sem_cor = textos.get("cor_2") in SEM_COR
+    if segunda and not sem_cor and not aparece_na_foto(foto, segunda):
+        segunda = None
+    if textos.get("cor") not in SEM_COR and not cor_fora_da_foto(textos, foto):
         return cor, segunda
-    segunda = None if textos.get("cor_2") in SEM_COR else segunda
+    segunda = None if sem_cor else segunda
     return cor_viva(foto) or segunda, segunda
 
 
@@ -3681,6 +3734,20 @@ def frase_da_capa(textos):
     return textos.get("capa") or textos.get("nome") or textos.get("vantagem", "")
 
 
+def sem_a_cor_de_fora(frase, foto):
+    """
+    A frase da capa sem a cor do fim dela quando a foto do anúncio (bytes), logo abaixo, mostra o produto de outra cor
+    ("Jaqueta de yoga rosa" com a jaqueta branca vira "Jaqueta de yoga"); com menos de duas palavras de sobra, como veio.
+    """
+    palavras = frase.split()
+    if len(palavras) < 3 or palavras[-2].lower() in ANTES_DA_COR:
+        return frase
+    nome = palavras[-1].lower().strip(".,!")
+    nome = nome if nome in CORES_DO_PRODUTO else nome[:-1] + "o"
+    cor = VERMELHO_DO_DESTAQUE if nome == "vermelho" else cor_do_produto(nome)
+    return frase if cor is None or nome in SEM_COR or aparece_na_foto(foto, cor) else " ".join(palavras[:-1])
+
+
 def _lado_no_prompt(lado):
     """
     O que os pedidos à IA dizem do lado da miniatura (P192 1): o canto que ela olha primeiro, o do lado da
@@ -5295,9 +5362,13 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         videos.mesmo_recorte(video, com_musica)
     if estilo and anotar is not None:
         anotar["estilo"] = estilo if nome_do_estilo else ESTILO_NORMAL
-    # O fio e a faixa da capa: a cor do produto ou, no produto sem cor, a cor viva da foto (P465 1), e a 2ª cor, para
-    # quando a principal some no fundo da foto (P173).
+    # O fio e a faixa da capa: a cor do produto ou, no produto sem cor (P465 1) e no de outra cor na foto, a cor viva
+    # dela, e a 2ª cor, para quando a principal some no fundo da foto (P173). A moldura da miniatura, que mostra a mesma
+    # foto, vai com a faixa quando a cor do produto não está nela.
     na_capa, segunda = cores_da_capa(textos, foto)
+    fora_da_foto = cor_fora_da_foto(textos, foto)
+    pela_foto = fora_da_foto or textos.get("cor") in SEM_COR
+    na_moldura = cor_da_faixa(foto, na_capa, segunda) if fora_da_foto else cor
     if textos:
         registro_processos.registrar("shopee_video", PROCESSO_DA_COR, textos.get("cor") if cor else COM_AS_CORES_DE_SEMPRE,
                                      "" if cor else (textos.get("cor") or "a IA não disse a cor"), ok=None)
@@ -5315,7 +5386,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # Sem a frase da capa, o nome e a vantagem da IA, a capa fica a de antes; a bebida alcoólica, com a
     # dos avisos. A capa com chamada vai em todos os vídeos, menos na bebida alcoólica, que abre
     # com a capa dos avisos. Escolha do Rafael (30/10, P100): DECISOES.md, Shopee Vídeo.
-    frase = frase_da_capa(textos)
+    frase = sem_a_cor_de_fora(frase_da_capa(textos), foto)
     capa = None
     if capa_ligada() and not avisos and frase:
         # Quantas capas saem com a frase curta (P122), quantas só na 2ª vez e quantas com o
@@ -5337,10 +5408,10 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
             registro_processos.registrar("shopee_video", PROCESSO_DAS_FAIXAS_BRANCAS, faixas[0], "", ok=None)
         capa = _capa_da_vez(foto, frase, cor=na_capa, segunda=segunda)
         faixa = cor_da_faixa(foto, na_capa, segunda) if capa else None
-        if faixa and textos.get("cor") in SEM_COR:
-            registro_processos.registrar("shopee_video", PROCESSO_DA_CAPA_SEM_COR,
+        if faixa and pela_foto:
+            registro_processos.registrar("shopee_video", PROCESSO_DA_CAPA_PELA_FOTO,
                                          O_LARANJA if not na_capa else A_2A_COR if na_capa == segunda else A_COR_VIVA,
-                                         textos["cor"], ok=None)
+                                         FORA_DA_FOTO.format(cor=textos["cor"]) if fora_da_foto else textos["cor"], ok=None)
             if anotar is not None:
                 anotar["cor"] = nome_da_cor(faixa)
         if faixa and faixa != (na_capa or LARANJA_DA_SHOPEE):
@@ -5376,7 +5447,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         registro_processos.registrar("shopee_video", PROCESSO_DO_CANTO, "menor" if miniatura else "de fora",
                                      por_que_a_miniatura(textos, canto)
                                      + (f"; {textos['outro_canto']}" if textos.get("outro_canto") else ""))
-    avisado = _avisado(avisos, bool(capa), musica, miniatura, outras_fotos, escolhas, cor, lado)
+    avisado = _avisado(avisos, bool(capa), musica, miniatura, outras_fotos, escolhas, na_moldura, lado)
     if corpo:
         avisado += COM_O_ESTILO.format(estilo=nome_do_estilo) if nome_do_estilo else COM_A_EDICAO_DO_CLAUDE
     # As legendas da fala (P118): só o que alguém fala, num vídeo que ainda não a tem escrita na tela,
@@ -5412,7 +5483,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                              "segundos_da_foto": SEGUNDOS_DA_FOTO, **({"da_skill": True} if corpo else {}),
                              **({"som_da_capa": True} if som_da_abertura == videos.NO_CORPO else {}),
                              **({"cor_da_capa": list(cor_da_faixa(foto, na_capa, segunda))}
-                                if capa and textos.get("cor") in SEM_COR else {}),
+                                if capa and pela_foto else {}),
                              **({"cena": cena["cena"]} if cena else {})}
     if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR and (cena or not corpo):
         # Quantos vídeos abrem com a frase do começo e quantos com o nome no lugar dela (P343 2).
@@ -5428,7 +5499,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     try:
         motivo_2, resumo = editar_2(corpo or com_musica or video, foto, destino, comeco, meio, fim,
                                     lugar_dos_textos(textos), avisos,
-                                    musica, abertura, miniatura, outras_fotos, legendas, rotulo_de_ia, cor=cor,
+                                    musica, abertura, miniatura, outras_fotos, legendas, rotulo_de_ia, cor=na_moldura,
                                     escolhas=escolhas, lugares=lugares_dos_textos(textos, canto),
                                     por_cima=textos.get("por_cima", ()),
                                     nos_momentos=lugares_nos_momentos(textos, canto),
@@ -5481,7 +5552,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         return "", (COM_LEGENDAS if resumo.get("textos") else SEM_LEGENDAS_NA_TELA) + avisado, detalhe
     sob = {}
     motivo_1 = editar(corpo or com_musica or video, foto, destino, avisos, musica, abertura, miniatura, outras_fotos,
-                      rotulo_de_ia, cor=cor, escolhas=escolhas, por_cima=textos.get("por_cima", ()), anotar=sob,
+                      rotulo_de_ia, cor=na_moldura, escolhas=escolhas, por_cima=textos.get("por_cima", ()), anotar=sob,
                       **({"cena": cena} if cena else {}), **({"som_da_abertura": som_da_abertura} if som_da_abertura else {}))
     if not motivo_1:
         _registrar_o_que_sumiu(sob.get("sob_o_criador"))
@@ -5569,10 +5640,12 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
         escolhas["legenda"] = bool(legenda)
     textos = _textos_guardados((guardado or {}).get("textos"))
     cor, segunda = cor_do_produto(textos.get("cor")), cor_da_segunda(textos.get("cor_2"))
-    na_capa = cor
+    na_capa = na_moldura = cor
     if (guardado or {}).get("cor_da_capa"):
-        # A faixa do produto sem cor, na cor em que ela saiu (P465 1); o rascunho de antes, na do produto.
+        # A faixa na cor da foto, como ela saiu (P465 1), e a moldura, quando a do produto não estava nela
+        # (cor_fora_da_foto); o rascunho de antes, na do produto.
         na_capa, segunda = tuple(guardado["cor_da_capa"]), None
+        na_moldura = cor if textos.get("cor") in SEM_COR else na_capa
     musica = dict(MUSICAS).get((guardado or {}).get("musica") or "")
     musica = os.path.join(PASTA_DA_MIDIA, musica) if musica else None
     avisos, frase = bool((guardado or {}).get("avisos")), (guardado or {}).get("frase") or ""
@@ -5610,7 +5683,7 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
         comeco = meio = None
     motivo, resumo = editar_2(video, foto, destino, comeco, meio, fim, lugar_dos_textos(textos), avisos,
                               musica, abertura, miniatura, outras_fotos if miniatura else (), legendas,
-                              bool((guardado or {}).get("rotulo_de_ia")), cor=cor, escolhas=escolhas,
+                              bool((guardado or {}).get("rotulo_de_ia")), cor=na_moldura, escolhas=escolhas,
                               lugares=lugares_dos_textos(textos, canto), por_cima=textos.get("por_cima", ()),
                               nos_momentos=lugares_nos_momentos(textos, canto),
                               segundos=segundos, vidro=manchetes_no_vidro(textos), **({"cena": cena} if cena else {}),
@@ -5619,7 +5692,7 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     if motivo:
         return motivo, ""
     como = ((COM_LEGENDAS if resumo.get("textos") else SEM_LEGENDAS_NA_TELA)
-            + _avisado(avisos, bool(abertura), musica, miniatura, outras_fotos, escolhas, cor)
+            + _avisado(avisos, bool(abertura), musica, miniatura, outras_fotos, escolhas, na_moldura)
             + (COM_AS_LEGENDAS_DA_FALA if resumo.get("legendas") else "")
             + (COM_A_EDICAO_DO_CLAUDE if da_skill else ""))
     return "", como
@@ -6075,7 +6148,7 @@ def exemplo_capa():
     def editar_um(arquivo, link, foto):
         produto = _produto_do_link(link)
         textos = textos_da_tela(arquivo, produto["nome"]) if produto.get("nome") else {}
-        frase = frase_da_capa(textos)
+        frase = sem_a_cor_de_fora(frase_da_capa(textos), foto)
         if not frase:
             return "a IA não escreveu a frase da capa, o nome nem a vantagem do produto deste vídeo", None
         # A foto do anúncio inteira (P181 2) e a cor da capa, como no vídeo que vai ao ar (P159 2 e P465 1).

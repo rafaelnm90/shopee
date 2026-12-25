@@ -4361,12 +4361,13 @@ def test_video_que_vai_ao_ar_leva_a_cor_do_produto_e_o_registro_conta(monkeypatc
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
     db.salvar_config("shopee_video", {edicao_video.CHAVE_DA_CAPA: True})
     azul = edicao_video.CORES_DO_PRODUTO["azul"]
+    foto = _foto_do_anuncio((250, 250, 250), (45, 80, 180))
     for cor, esperada, nome in (("azul", azul, "azul"), ("vermelho", None, ""), (None, None, "")):
         _textos_da_tela(monkeypatch, {**textos, "cor": cor} if cor else {k: v for k, v in textos.items() if k != "cor"})
         capas.clear()
         editores.clear()
         anotado = {}
-        edicao_video.editar_para_postar("v.mp4", _foto_jpg(), str(tmp_path / "r.mp4"), "Bolsa", anotar=anotado)
+        edicao_video.editar_para_postar("v.mp4", foto, str(tmp_path / "r.mp4"), "Bolsa", anotar=anotado)
         # O que o Editar ✏️ precisa (P192 1) vai junto, em "refazer".
         anotado.pop("refazer")
         assert (capas, editores, anotado) == ([esperada, esperada], [esperada], {"cor": nome, "letras": "0"}), cor
@@ -4533,8 +4534,8 @@ def test_a_capa_do_produto_sem_cor_vai_na_cor_viva_da_foto():
     for nome in edicao_video.SEM_COR:
         cor, segunda = edicao_video.cores_da_capa({"cor": nome, "cor_2": "cinza"}, tabua)
         assert _perto(cor, (214, 162, 84), 24) and segunda is None, nome
-    assert edicao_video.cores_da_capa({"cor": "azul", "cor_2": "branco"}, tabua) == (cores["azul"], cores["branco"])
-    assert edicao_video.cores_da_capa({"cor": "bege"}, tabua) == (cores["bege"], None)
+    assert edicao_video.cores_da_capa({"cor": "bege", "cor_2": "branco"}, tabua) == (cores["bege"], cores["branco"])
+    assert edicao_video.cores_da_capa({"cor": "mostarda"}, tabua) == (cores["mostarda"], None)
     # O vermelho e o vídeo sem a cor da IA continuam no laranja de sempre.
     assert edicao_video.cores_da_capa({"cor": "vermelho"}, tabua) == edicao_video.cores_da_capa({}, tabua) == (None, None)
 
@@ -4551,10 +4552,83 @@ def test_a_cor_viva_sai_da_foto_num_tom_vivo_e_sem_a_pele():
     assert viva(_foto_do_anuncio((250, 250, 250), (30, 30, 30))) is None
     assert viva(_foto_do_anuncio((250, 250, 250), (198, 134, 100))) is None
     assert viva(b"") is None
-    # Aí vai a 2ª cor do produto, quando ela tem cor, ou o laranja da Shopee.
+    # Aí vai a 2ª cor do produto, quando ela aparece na foto, ou o laranja da Shopee.
     forno = _foto_do_anuncio((250, 250, 250), (30, 30, 30))
-    assert edicao_video.cores_da_capa({"cor": "preto", "cor_2": "rosa"}, forno)[0] == edicao_video.CORES_DO_PRODUTO["rosa"]
+    assert edicao_video.cores_da_capa({"cor": "preto", "cor_2": "rosa"}, forno) == (None, None)
     assert edicao_video.cores_da_capa({"cor": "preto", "cor_2": "prata"}, forno) == (None, None)
+    # Na foto só com cores claras, a clara que mais aparece, num tom vivo dela, nunca a pele de quem mostra (25/12).
+    matiz, saturacao, brilho = colorsys.rgb_to_hsv(*(canal / 255 for canal in viva(_foto_do_anuncio(
+        (205, 150, 125), (170, 140, 212), (250, 100, 550, 500)))))
+    assert abs(matiz - 265 / 360) < 0.02 and saturacao >= 0.6
+
+
+def test_a_capa_nunca_vai_numa_cor_que_a_foto_do_anuncio_nao_mostra():
+    # Capas de 24/12: a IA diz a cor do produto do vídeo, e o anúncio mostrava o de outra cor: a faixa marrom com o chinelo
+    # branco, com a caixa vermelha e com a lingerie lilás. A faixa só vai numa cor que aparece na foto; sem ela, na cor
+    # viva da própria foto ou no laranja da Shopee.
+    cores, capa = edicao_video.CORES_DO_PRODUTO, edicao_video.cores_da_capa
+    chinelo = _foto_do_anuncio((112, 112, 112), (214, 212, 224))
+    assert edicao_video.cor_fora_da_foto({"cor": "marrom"}, chinelo) and capa({"cor": "marrom"}, chinelo) == (None, None)
+    caixa = _foto_do_anuncio((250, 250, 250), (175, 30, 50))
+    assert _perto(capa({"cor": "marrom", "cor_2": "azul"}, caixa)[0], (175, 30, 50), 30)
+    # O marrom tem a matiz da pele de quem mostra o produto: só os pontos escuros contam para ele.
+    lingerie = _foto_do_anuncio((205, 150, 125), (170, 140, 212), (250, 100, 550, 500))
+    assert edicao_video.cor_fora_da_foto({"cor": "marrom"}, lingerie)
+    roxo = capa({"cor": "marrom"}, lingerie)[0]
+    assert roxo[2] > roxo[0] > roxo[1]
+    # O produto na cor dele continua na cor dele, também o de madeira e o num tom perto do da lista.
+    mesa = _foto_do_anuncio((235, 232, 226), (112, 72, 44), (250, 400, 550, 700))
+    assert capa({"cor": "marrom"}, mesa) == (cores["marrom"], None)
+    mochila = _foto_do_anuncio((250, 250, 250), (45, 50, 130))
+    assert capa({"cor": "azul", "cor_2": "pink"}, mochila) == (cores["azul"], None)
+    # Sem a foto para comparar, a cor da IA vale; o produto sem cor segue a P465 1.
+    assert capa({"cor": "marrom"}, b"") == (cores["marrom"], None)
+    assert not edicao_video.cor_fora_da_foto({"cor": "preto"}, chinelo) and not edicao_video.cor_fora_da_foto({}, chinelo)
+
+
+def test_o_rascunho_da_cor_que_nao_esta_na_foto_leva_a_da_foto_na_capa_e_na_miniatura(monkeypatch, tmp_path):
+    # A capa e a moldura da miniatura, que mostram a foto do anúncio, vão na cor da foto; a cena da frase, que abre no
+    # vídeo, continua na cor do produto do vídeo; o post confere a faixa na cor em que ela saiu, e o Editar ✏️ a refaz.
+    _versoes_de_mentira(monkeypatch)
+    monkeypatch.setattr(edicao_video, "letras_da_foto", lambda foto: edicao_video.SEM_LETRAS)
+    capas, frases, editores = [], [], []
+    monkeypatch.setattr(edicao_video, "capa_com_chamada", lambda foto, frase, no_video=False, cor=None, segunda=None:
+                        capas.append(cor) or frases.append(frase) or b"capa")
+
+    def editar_2(video, foto, destino, *_args, cor=None, **_opcoes):
+        editores.append(cor)
+        return "", {"textos": ["x"], "legendas": 0}
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    db.salvar_config("shopee_video", {edicao_video.CHAVE_DA_CAPA: True})
+    _textos_da_tela(monkeypatch, {"nome": "Kit de cabelo", "vantagem": "Rende mais", "capa": "Kit para cabelo marrom",
+                                  "lugar": "alto", "cor": "marrom"})
+    foto = _foto_do_anuncio((250, 250, 250), (175, 30, 50))
+    anotado = {}
+    edicao_video.editar_para_postar("v.mp4", foto, str(tmp_path / "r.mp4"), "Kit", anotar=anotado)
+    guardado, da_foto = anotado["refazer"], tuple(anotado["refazer"]["cor_da_capa"])
+    assert _perto(da_foto, (175, 30, 50), 30) and capas == [da_foto, da_foto] and editores == [da_foto]
+    assert frases == ["Kit para cabelo", "Kit para cabelo"] and guardado["frase"] == "Kit para cabelo"
+    assert edicao_video.cor_guardada(anotado["cor"]) == da_foto
+    linhas = edicao_video.registro_processos.sequencia("shopee_video", edicao_video.PROCESSO_DA_CAPA_PELA_FOTO,
+                                                       "2000-01-01 00:00:00")
+    assert [(r[2], r[3]) for r in linhas] == [(edicao_video.A_COR_VIVA, "marrom, que não está na foto")]
+    capas.clear()
+    assert edicao_video.refazer_para_postar("v.mp4", foto, str(tmp_path / "s.mp4"), guardado)[0] == ""
+    assert capas == [da_foto, da_foto] and editores[-1] == da_foto
+
+
+def test_a_frase_da_capa_nao_diz_a_cor_que_a_foto_nao_mostra():
+    # "Jaqueta de yoga rosa" em cima da foto da jaqueta branca (capa de 24/12).
+    sem = edicao_video.sem_a_cor_de_fora
+    branca = _foto_do_anuncio((120, 122, 120), (236, 234, 226))
+    assert sem("Jaqueta de yoga rosa", branca) == "Jaqueta de yoga"
+    assert sem("Blusa canelada vermelha", branca) == "Blusa canelada"
+    # Com a cor na foto, fica; e fica o que não é a cor do produto, o preto (sem matiz para conferir) e a frase curta.
+    rosa = _foto_do_anuncio((250, 250, 250), (232, 96, 152))
+    assert sem("Jaqueta de yoga rosa", rosa) == "Jaqueta de yoga rosa"
+    for frase in ("Espremedor de laranja", "Jaqueta rosa", "Jaqueta de yoga preta", "Jaqueta de yoga", ""):
+        assert sem(frase, branca) == frase, frase
 
 
 def _perto(cor, outra, folga):
@@ -4585,7 +4659,7 @@ def test_o_rascunho_guarda_a_cor_viva_da_capa_e_o_editar_a_refaz(monkeypatch, tm
     branco = edicao_video.CORES_DO_PRODUTO["branco"]
     assert _perto(viva, (214, 162, 84), 24) and capas == [viva, viva] and editores == [branco]
     assert anotado["cor"] == "#%02x%02x%02x" % viva and edicao_video.cor_guardada(anotado["cor"]) == viva
-    linhas = edicao_video.registro_processos.sequencia("shopee_video", edicao_video.PROCESSO_DA_CAPA_SEM_COR,
+    linhas = edicao_video.registro_processos.sequencia("shopee_video", edicao_video.PROCESSO_DA_CAPA_PELA_FOTO,
                                                        "2000-01-01 00:00:00")
     assert [(r[2], r[3]) for r in linhas] == [(edicao_video.A_COR_VIVA, "branco")]
     capas.clear()
@@ -4632,17 +4706,17 @@ def test_video_com_a_faixa_que_some_na_foto_guarda_a_cor_em_que_ela_saiu(monkeyp
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
     db.salvar_config("shopee_video", {edicao_video.CHAVE_DA_CAPA: True})
     creme, azul = edicao_video.CORES_DO_PRODUTO["creme"], edicao_video.CORES_DO_PRODUTO["azul"]
-    fundo_creme = _foto_de_fundo(creme)
+    fundo_creme = _foto_do_anuncio(creme, azul, (250, 250, 550, 550))
     pe_azul = _foto_do_anuncio(creme, azul, (0, 700, 399, 799))
-    for foto, segunda, guardada in ((fundo_creme, "azul", "azul"), (fundo_creme, None, "#ada490"),
-                                    (pe_azul, "azul", "#ada490"), (_foto_jpg(), "azul", "creme")):
+    # A 2ª cor que a foto não mostra também não vai na capa (25/12).
+    for foto, segunda, tom, guardada in ((fundo_creme, "azul", azul, "azul"), (fundo_creme, None, None, "#ada490"),
+                                         (pe_azul, "azul", azul, "#ada490"), (_foto_jpg(), "azul", None, "creme")):
         _textos_da_tela(monkeypatch, dict(textos, cor_2=segunda) if segunda else textos)
         capas.clear()
         editores.clear()
         anotado = {}
         edicao_video.editar_para_postar("v.mp4", foto, str(tmp_path / "r.mp4"), "Creme de Cabelo", anotar=anotado)
         anotado.pop("refazer")
-        tom = azul if segunda else None
         assert (capas, editores, anotado) == ([(creme, tom), (creme, tom)], [creme],
                                               {"cor": guardada, "letras": "0"}), guardada
     linhas = edicao_video.registro_processos.sequencia("shopee_video", edicao_video.PROCESSO_DA_FAIXA_QUE_SOME,
