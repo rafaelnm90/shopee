@@ -617,6 +617,9 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       sai (`"miniatura": "sem"`): o vídeo já é a foto;
     - o que denuncia a montagem: a sombra fraca embaixo do pé (ela é escura onde ele encosta e some em poucos centímetros), o fio branco
       do fundo em volta do recorte, o vento que entorta a folha e a bancada com o veio de pé. Olhar os quatro de perto antes de mandar;
+    - a luz desenhada não pode disputar com o produto: no 1º que o servidor fez sozinho, as frestas da persiana cobriam a parede, a
+      bancada e o tênis de listras, e o olho não achava o tênis. A luz de janela fica do tamanho da janela, com o produto quase todo
+      numa luz só;
     - o arquivo pede o Rótulo de IA: a cena em volta é feita por computador.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o

@@ -72,6 +72,14 @@ def test_as_folhas_balancam_sem_sair_da_forma(caixa):
         assert 0.4 < (antes * depois).sum() / antes.sum() and abs(depois.mean() / antes.mean() - 1) < 0.25
 
 
+def test_a_luz_da_janela_nao_cobre_a_cena_inteira():
+    # 25/12/2026, o 1º comercial feito no servidor: as frestas da persiana na tela toda, e o produto sumido entre as listras.
+    for nome in ("janela", "persiana"):
+        claro = desenho.SOMBRAS[nome](300, 1.0) > 128
+        linhas, colunas = np.where(claro)
+        assert colunas.max() - colunas.min() < 300 * 0.4 and linhas.max() - linhas.min() < 300 * 0.5 and claro.mean() > 0.06
+
+
 def test_o_programa_da_os_quadros_e_o_video(caixa, tmp_path, monkeypatch):
     plano = tmp_path / "plano.json"
     plano.write_text(json.dumps(_plano(caixa)), encoding="utf-8")

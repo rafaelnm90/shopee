@@ -233,13 +233,15 @@ def _janela(lado, t):
 
 
 def _persiana(lado, t):
-    """As frestas de uma persiana, que respira um pouco com o vento."""
-    molde, abertas = np.zeros((lado, lado), np.uint8), 0.52 + 0.03 * math.sin(t * 0.7)
-    passo, torta = 0.036 * lado, 0.05
-    for k in range(-2, 24):
-        y = 0.04 * lado + k * passo + math.sin(t * 0.8 + k * 0.4) * 0.0012 * lado
-        faixa = [(0.14 * lado, y), (0.86 * lado, y + torta * lado), (0.86 * lado, y + torta * lado + passo * abertas),
-                 (0.14 * lado, y + passo * abertas)]
+    """
+    A luz de uma janela com a persiana aberta, que respira um pouco com o vento. Só o tamanho da janela: as frestas na tela inteira
+    cobriam a parede, a bancada e o produto de listras, e o olho não achava o produto.
+    """
+    molde, abertas = np.zeros((lado, lado), np.uint8), 0.70 + 0.03 * math.sin(t * 0.7)
+    passo, torta, esquerda, direita = 0.056 * lado, 0.02, 0.36 * lado, 0.68 * lado
+    for k in range(8):
+        y = 0.19 * lado + k * passo + math.sin(t * 0.8 + k * 0.4) * 0.0016 * lado
+        faixa = [(esquerda, y), (direita, y + torta * lado), (direita, y + torta * lado + passo * abertas), (esquerda, y + passo * abertas)]
         cv2.fillPoly(molde, [np.int32(np.array(faixa) * 8)], 255, cv2.LINE_AA, 3)
     return molde
 
@@ -257,7 +259,7 @@ CENARIOS = {
     "marmore": {"parede": "reboco", "bancada": "marmore", "cor": "#d9d6d1", "sombra": "ramos", "vai": (0.62, -0.78, -0.52),
                 "sol": (0.95, 1.08, 1.18), "ceu": (0.45, 0.42, 0.39), "macia": 4.5},
     "cimento": {"parede": "cimento", "bancada": "cimento", "cor": "#9b9a97", "sombra": "persiana", "vai": (0.60, -0.70, -0.60),
-                "sol": (0.80, 1.05, 1.30), "ceu": (0.50, 0.43, 0.37), "macia": 4.0},
+                "sol": (0.80, 1.05, 1.30), "ceu": (0.52, 0.47, 0.43), "macia": 5.0},
 }
 
 
