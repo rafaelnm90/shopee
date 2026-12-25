@@ -1,7 +1,8 @@
 'use strict';
 /* node conferir.js VIDEO: anda pelo vídeo inteiro, de 0,25 em 0,25 s, atrás da letra que o olho deixa passar: a que sai da
  * tela, a que passa da borda do cartão ou do botão, uma por cima da outra, a solta em cima da tela do celular e a que fica
- * atrás da etiqueta do passo ou da legenda. As passagens de uma cena para a outra não contam. */
+ * atrás da etiqueta do passo ou da legenda. As passagens de uma cena para a outra não contam. Escreve também o
+ * VIDEO/sons.json, para a mistura do som poder ser medida antes de o vídeo ser feito. */
 const { abrir } = require('./pagina.js');
 function andar(passo) {          // roda dentro da página
   const achados = new Map(), cobre = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
@@ -42,7 +43,8 @@ function andar(passo) {          // roda dentro da página
   return [...achados].map(([k, a]) => ({ k, ...a })).filter(a => a.n > 1 || !/encostado/.test(a.k)).sort((a, b) => a.de - b.de);
 }
 (async () => {
-  const a = await abrir(process.argv[2]), achados = await a.p.evaluate(`(${andar})(.25)`); await a.fechar();
+  const video = process.argv[2], a = await abrir(video), achados = await a.p.evaluate(`(${andar})(.25)`);
+  require('fs').writeFileSync(video + '/sons.json', JSON.stringify(await a.p.evaluate(() => window.sons))); await a.fechar();
   achados.forEach(x => console.log(`${x.cena}  ${x.de.toFixed(2)} a ${x.ate.toFixed(2)}  ${x.k}`));
   console.log(achados.length ? `${achados.length} para olhar` : 'nenhuma letra fora do lugar');
 })();

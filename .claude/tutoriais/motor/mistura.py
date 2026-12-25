@@ -75,6 +75,19 @@ def main():
         if i + len(x) <= len(ef):
             ef[i:i + len(x), 0] += y * np.sqrt((1 - lado) / 2) * 1.414; ef[i:i + len(x), 1] += y * np.sqrt((1 + lado) / 2) * 1.414
     print("sons:", conta)
+    # quem ouve pouco perde a palavra com um som por cima: embaixo de cada uma, o som fica 10 dB abaixo da voz
+    forca = lambda y, de, ate: 20 * np.log10(np.sqrt(np.mean(y[int(de * R):int(ate * R)] ** 2)) + 1e-7)
+    palavras = [(k, p, de, max(ate, de + .08)) for k, f in T["frases"].items() for p, de, ate in f["palavras"]]
+    em_cima = lambda y, de, ate: max(forca(y, a, a + .08) for a in np.arange(max(0, de - .04), ate, .04)) - forca(voz, de, ate)
+    desce, um = np.ones(n), ef[:n].mean(axis=1); baixados = 0
+    for _, _, de, ate in palavras:
+        d = em_cima(um, de, ate) + 10
+        if d > 0:
+            a, b = int(max(0, de - .06) * R), int((ate + .04) * R); desce[a:b] = np.minimum(desce[a:b], 10 ** (-min(d, 14) / 20)); baixados += 1
+    janela = np.hanning(int(.05 * R)); desce = np.convolve(np.pad(desce, len(janela), mode="edge"), janela / janela.sum(), "same")[len(janela):-len(janela)]
+    ef[:n] *= desce[:, None]; um = ef[:n].mean(axis=1)
+    perto = [f"{k} {p} {de:.1f}s ({d:+.0f} dB)" for k, p, de, ate in palavras if (d := em_cima(um, de, ate)) > -7]
+    print("palavras com o som baixado:", baixados, "; ainda alto:", ", ".join(perto) or "nenhuma")
     tudo = voz[:, None] + mus + ef[:n]
     v = som.volume(tudo); print("antes de fechar:", v)
     tudo = tudo * 10 ** ((-14 - v["I"]) / 20)

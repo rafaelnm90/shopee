@@ -637,3 +637,6 @@ T18. **O passo que abre com a cena já montada.** As pessoas do teste apareciam 
 T19. **O toque do telefone em cima da voz.** O sinal da ligação tocava junto com a última palavra, e o "Atendeu!" ficava meio
     segundo. **Regra:** som que conta a história entra na pausa depois da fala (a pausa cresce para ele caber), e palavra nova
     na tela fica 1 s ou mais.
+T20. **O barulhinho quase da altura da palavra.** Medidos os dois vídeos, 56 e 58 palavras tinham um som da edição por cima, e no
+    "Toque em..." ele passava da voz. Quem ouve pouco perde justo essa palavra. **Regra:** embaixo de cada palavra, o som da
+    edição fica 10 dB abaixo da voz; a mistura baixa sozinha e diz se sobrou alguma (`motor/mistura.py`).
