@@ -557,7 +557,7 @@ SEM_META = {
     ("shopee_video", "preparo interrompido"),
     ("shopee_video", PROCESSO_DA_RODADA_SV), ("shopee_video", "título da IA"),
     ("shopee_video", "voltar no app"), ("shopee_video", "app travado"), ("shopee_video", "app reaberto"),
-    ("shopee_video", "produto de loja de férias"), ("shopee_video", "comissão: "),
+    ("shopee_video", "produto de loja de férias"), ("shopee_video", "produto esgotado"), ("shopee_video", "comissão: "),
     ("shopee_video", "edição do vídeo: "), ("shopee_video", "visualizações na grade"),
     ("shopee_video", "vídeos no Perfil"),
     ("shopee_video", "responder comentário"), ("shopee_video", "curtir comentário"),
@@ -2312,7 +2312,7 @@ PROCESSOS_DE_INTERACAO = ("post antigo:",)
 PROCESSOS_DO_FEED = ("feed:", "live:")
 PROCESSOS_DAS_RESPOSTAS = ("notificações (respostas)", "responder comentário")
 PROCESSOS_DE_PREPARO = ("curtir o produto", "anexar o produto", "conferência da IA", "conferir a tela final",
-                        "título da IA", "produto de loja de férias", "descurtir no fim do rascunho",
+                        "título da IA", "produto de loja de férias", "produto esgotado", "descurtir no fim do rascunho",
                         "preparo interrompido", "próprio post:", "nome do produto no vídeo", "cupom do produto")
 # O vídeo de IA do dia no Flow (P232 1) usa o celular como um preparo.
 ACOES_DE_INTERACAO, ACOES_DE_PREPARO = ("post_antigo",), ("rascunho", "postar", "comentar_post", "refazer", "video_ia")

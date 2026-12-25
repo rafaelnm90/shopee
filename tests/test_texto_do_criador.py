@@ -122,3 +122,49 @@ def test_o_leitor_de_verdade_num_video_que_anda(tmp_path, monkeypatch):
     esquerda, direita, topo, base, inicio, fim = achados[0]["caixa"]
     assert topo < 50 < base and inicio == 0.0 and 1.5 < fim < 2.6
     assert tc.achar(str(tmp_path / "nao_existe.mp4")) is None
+
+
+def test_as_letras_que_ha_num_lugar_da_tela(monkeypatch):
+    # O canto da miniatura no vídeo que o Claude editou (25/12/2026, 10h25): o que conta é a letra que entra nele, parada ou não.
+    import numpy
+    pedidos = []
+    canto = (66.0, 91.0, 11.7, 25.8)
+
+    def quadros(video, espera, pedaco=None):
+        pedidos.append(pedaco)
+        return [numpy.full((300, 476), k, numpy.uint8) for k in range(8)]
+
+    monkeypatch.setattr(tc, "LIGADO", True)
+    monkeypatch.setattr(tc.shutil, "which", lambda _p: "/usr/bin/tesseract")
+    monkeypatch.setattr(tc, "_quadros", quadros)
+
+    def ler(por_quadro):
+        def _ler(quadro, _limite, conta):
+            conta["leituras"] += 1
+            return por_quadro(int(quadro[0, 0]))
+        monkeypatch.setattr(tc, "_ler", _ler)
+        return tc.no_lugar("v.mp4", canto)
+
+    # O pedaço lido começa bem antes do canto: 34% da tela no x 0, e o canto entra no x 230.
+    assert ler(lambda k: [("palmilha", 60, 120, 330, 170)] if 2 <= k < 5 else []) == 1.5
+    assert pedidos[0] == pytest.approx((34.0, 100, 7.7, 29.8))
+    assert ler(lambda k: [("antes", 60, 120, 225, 170), ("embaixo", 300, 280, 400, 299)]) == 0
+    monkeypatch.setattr(tc, "_quadros", lambda *a: [])
+    assert tc.no_lugar("v.mp4", canto) is None
+    monkeypatch.setattr(tc, "_quadros", quadros)
+    monkeypatch.setattr(tc, "LIGADO", False)
+    assert tc.no_lugar("v.mp4", canto) is None
+
+
+@pytest.mark.skipif(not shutil.which("tesseract") or not shutil.which("ffmpeg"), reason="precisa do tesseract e do ffmpeg")
+def test_o_leitor_de_verdade_le_so_o_canto_e_so_depois_da_hora(tmp_path, monkeypatch):
+    monkeypatch.setattr(tc, "LIGADO", True)
+    video, fonte = str(tmp_path / "v.mp4"), "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    texto = f"drawtext=fontfile={fonte}:text='PALMILHA MACIA':fontsize=60:fontcolor=black:x=110:y=210:enable='lt(t,2)'"
+    feito = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=0xE8E0D4:s=720x1280:r=10:d=4", "-vf", texto,
+                            "-pix_fmt", "yuv420p", video], capture_output=True)
+    if feito.returncode:
+        pytest.skip("o ffmpeg daqui não escreve texto")
+    direita, embaixo = (66.0, 91.0, 11.7, 25.8), (66.0, 91.0, 60.0, 75.0)
+    assert tc.no_lugar(video, direita) == pytest.approx(2.0, abs=0.5)
+    assert tc.no_lugar(video, embaixo) == 0 and tc.no_lugar(video, direita, desde=2.5) == 0

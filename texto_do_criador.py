@@ -92,23 +92,31 @@ def _ler(quadro, limite, conta):
     return achadas
 
 
-def _quadros(video, espera):
-    """Os quadros do vídeo em tons de cinza, POR_SEGUNDO por segundo, com LARGURA px (numpy); [] sem dar para abrir."""
+def _quadros(video, espera, pedaco=None):
+    """
+    Os quadros do vídeo em tons de cinza, POR_SEGUNDO por segundo, com LARGURA px (numpy); [] sem dar para abrir. pedaco: só esse
+    lugar deles, sem mudar o tamanho das letras (esquerda, direita, topo e base, em % do vídeo).
+    """
     import numpy
 
     import videos
     largura, altura = videos.medidas_na_tela(video) or (0, 0)
     if not largura or not altura:
         return []
-    altura = round(altura * LARGURA / largura / 2) * 2
+    largura, altura = LARGURA, round(altura * LARGURA / largura / 2) * 2
+    filtro = f"fps={POR_SEGUNDO},scale={largura}:{altura}"
+    if pedaco:
+        x1, x2 = (round(lado * largura / 100) for lado in pedaco[:2])
+        y1, y2 = (round(lado * altura / 100) for lado in pedaco[2:])
+        largura, altura = x2 - x1, y2 - y1
+        filtro += f",format=gray,crop={largura}:{altura}:{x1}:{y1}"
     try:
-        feito = subprocess.run(["ffmpeg", "-v", "error", "-t", str(SEGUNDOS_LIDOS), "-i", video, "-vf",
-                                f"fps={POR_SEGUNDO},scale={LARGURA}:{altura}", "-pix_fmt", "gray", "-f", "rawvideo", "-"],
-                               capture_output=True, timeout=espera)
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-t", str(SEGUNDOS_LIDOS), "-i", video, "-vf", filtro, "-pix_fmt", "gray",
+                                "-f", "rawvideo", "-"], capture_output=True, timeout=espera)
     except (OSError, subprocess.SubprocessError):
         return []
-    quantos = len(feito.stdout) // (LARGURA * altura)
-    return list(numpy.frombuffer(feito.stdout[:quantos * LARGURA * altura], numpy.uint8).reshape(quantos, altura, LARGURA))
+    quantos = len(feito.stdout) // (largura * altura)
+    return list(numpy.frombuffer(feito.stdout[:quantos * largura * altura], numpy.uint8).reshape(quantos, altura, largura))
 
 
 def _mesma(a, b):
@@ -187,6 +195,40 @@ def achar(video):
                      f"sem tempo, {conta['palavras']} palavra(s), {time.monotonic() - comeco:.0f} s")
     logger.info(f"🔤 [Texto do criador] {achados.conta}: {len(achados)} achado(s).")
     return achados
+
+
+# O que se lê em volta do lugar olhado, em % do vídeo: a palavra que começa fora dele é lida inteira.
+EM_VOLTA = (32, 4)
+ENTRA_NO_LUGAR = 1.0                    # % da tela que a palavra tem de entrar nele
+
+
+def no_lugar(video, caixa, desde=0.0):
+    """
+    Por quantos segundos, de `desde` em diante, há letras neste lugar do vídeo (caixa: esquerda, direita, topo e base, em %): o
+    nosso texto e também o impresso no produto. None sem o leitor ou sem dar para ler. É a conferência da miniatura que vai por
+    cima do vídeo editado pelo Claude (edicao_video.letras_no_canto).
+    """
+    if not LIGADO or not shutil.which("tesseract"):
+        return None
+    limite = time.monotonic() + ESPERA
+    pedaco = (max(0, caixa[0] - EM_VOLTA[0]), min(100, caixa[1] + EM_VOLTA[0]), max(0, caixa[2] - EM_VOLTA[1]),
+              min(100, caixa[3] + EM_VOLTA[1]))
+    quadros = _quadros(video, ESPERA, pedaco)[int(desde * POR_SEGUNDO):]
+    if not quadros:
+        return None
+    altura, largura = quadros[0].shape
+    conta = {"leituras": 0, "erros": 0, "sem_tempo": 0, "palavras": 0}
+    with ThreadPoolExecutor(LEITORES) as leitores:
+        lidas = list(leitores.map(lambda quadro: _ler(quadro, limite, conta), quadros))
+    if conta["leituras"] <= conta["erros"]:
+        return None
+
+    def entra(palavra):
+        x1, x2 = (pedaco[0] + lado / largura * (pedaco[1] - pedaco[0]) for lado in (palavra[1], palavra[3]))
+        y1, y2 = (pedaco[2] + lado / altura * (pedaco[3] - pedaco[2]) for lado in (palavra[2], palavra[4]))
+        return min(x2, caixa[1]) - max(x1, caixa[0]) >= ENTRA_NO_LUGAR and min(y2, caixa[3]) - max(y1, caixa[2]) >= ENTRA_NO_LUGAR
+
+    return sum(any(entra(palavra) for palavra in palavras) for palavras in lidas) / POR_SEGUNDO
 
 
 def _ja_vista(caixa, da_ia):

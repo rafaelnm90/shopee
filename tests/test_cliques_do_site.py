@@ -1,4 +1,5 @@
 """Os cliques do site do afiliado (cliques_do_site): a vez da semana, o Exportar no Chrome do Motorola, as contagens e o relatório."""
+import calendar
 import os
 from datetime import datetime, timedelta
 
@@ -38,27 +39,44 @@ class Celular:
     def __init__(self, computador=True, login=False, arquivo=ARQUIVO, demora=0):
         self.computador, self.login, self.arquivo, self.demora = computador, login, arquivo, demora
         self.pagina, self.menu, self.toques, self.baixados = "", False, [], {}
-        self.datas, self.campo, self.pesquisado, self.mudo_ao_teclado = ["21/12/2026", "27/12/2026"], None, None, False
+        # O calendário do período: o dia marcado nele (None com ele fechado) e o começo já escolhido.
+        self.datas, self.marcado, self.comeco = ["21/12/2026", "27/12/2026"], None, None
+        self.pesquisado, self.mudo_ao_teclado, self.so_ouve_as_setas = None, False, False
 
     def shell(self, comando):
         saida = ""
         if comando[:2] == ["am", "start"]:
             self.pagina, self.menu = comando[5].replace(ps.SITE_DO_AFILIADO, ""), False
-        elif comando[:2] == ["input", "keyevent"] and self.campo is not None and not self.mudo_ao_teclado:
+        elif comando[:2] == ["input", "keyevent"] and not self.mudo_ao_teclado:
             for tecla in comando[2:]:
-                if tecla == "KEYCODE_DEL":
-                    self.datas[self.campo] = self.datas[self.campo][:-1]
-                elif tecla == "KEYCODE_ENTER":
-                    self.campo = None
-                    break
-        elif comando[:2] == ["input", "text"] and self.campo is not None and not self.mudo_ao_teclado:
-            self.datas[self.campo] += comando[2]
+                if self.marcado:
+                    self._no_calendario(tecla)
         elif comando[0] == "find":
             saida = "".join(f"1798465800 {len(conteudo)} {nome}\n" for nome, conteudo in self.baixados.items())
         elif comando[:2] == ["rm", "-f"]:
             for nome in comando[2:]:
                 self.baixados.pop(nome, None)
         return type("Saida", (), {"output": saida, "exit_code": 0})()
+
+    def _no_calendario(self, tecla):
+        """Como no site em 25/12/2026: o texto digitado não entra, as teclas andam pelo dia marcado, e um dia que não chegou não vale."""
+        dia = self.marcado
+        if self.so_ouve_as_setas and tecla in ("KEYCODE_PAGE_UP", "KEYCODE_PAGE_DOWN", "KEYCODE_MOVE_HOME"):
+            return
+        if tecla in ("KEYCODE_PAGE_UP", "KEYCODE_PAGE_DOWN"):
+            meses = dia.year * 12 + dia.month - 1 + (1 if tecla.endswith("DOWN") else -1)
+            ano, mes = meses // 12, meses % 12 + 1
+            self.marcado = dia.replace(year=ano, month=mes, day=min(dia.day, calendar.monthrange(ano, mes)[1]))
+        elif tecla == "KEYCODE_MOVE_HOME":
+            self.marcado = dia.replace(day=1)
+        elif tecla in ("KEYCODE_DPAD_RIGHT", "KEYCODE_DPAD_LEFT"):
+            self.marcado = dia + timedelta(days=1 if tecla.endswith("RIGHT") else -1)
+        elif tecla == "KEYCODE_ENTER" and dia < AGORA.replace(tzinfo=None, hour=0):
+            if self.comeco:
+                self.datas = [escolhido.strftime("%d/%m/%Y") for escolhido in sorted((self.comeco, dia))]
+                self.comeco = self.marcado = None
+            else:
+                self.comeco = dia
 
     def dump_hierarchy(self):
         nos = [_no("", (954, 120, 1080, 267), "com.android.chrome:id/menu_button")]
@@ -91,7 +109,7 @@ class Celular:
         elif (x, y) == (1017, 193):
             self.menu = True
         elif self.pagina == cliques.RELATORIO and y == 454:
-            self.campo = 0          # o calendário abre sempre com o cursor na data do começo, e nem o Tab o tira dali
+            self.marcado, self.comeco = datetime.strptime(self.datas[0], "%d/%m/%Y"), None
         elif self.pagina == cliques.RELATORIO and (x, y) == (1028, 507):
             self.pesquisado = tuple(self.datas)
         elif self.pagina == cliques.RELATORIO and (x, y) == (1034, 585):
@@ -239,7 +257,7 @@ def test_o_erro_da_leitura_fica_no_registro_e_a_rodada_segue(monkeypatch):
     assert not cliques.pendente(AGORA)
 
 
-def test_o_periodo_escrito_nos_campos_traz_os_dias_de_antes():
+def test_o_periodo_escolhido_no_calendario_traz_os_dias_de_antes():
     celular, periodo = Celular(), ("01/12/2026", "27/12/2026")
     assert _ler(celular, periodo=periodo) == 5 and celular.pesquisado == periodo
     # Logo depois, outro período: o arquivo da leitura de antes não vale como o de agora.
@@ -249,17 +267,32 @@ def test_o_periodo_escrito_nos_campos_traz_os_dias_de_antes():
     with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_PERIODO):
         _ler(Celular(), periodo=("22/12/2026", "27/12/2026"))
     assert _linhas("SELECT SUM(cliques) FROM cliques_do_site") == [(5,)]
-    # O campo que não recebe o texto para antes do Pesquisar e do Exportar.
+    # O calendário que não recebe as teclas para antes do Pesquisar e do Exportar.
     celular = Celular()
     celular.mudo_ao_teclado = True
     with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_PERIODO):
         _ler(celular, periodo=periodo)
     assert celular.pesquisado is None and celular.pagina == cliques.RELATORIO
-    # Só a data do começo se escreve: o período que acaba noutro dia para antes de tocar no campo.
+    # O dia que ainda não chegou não se escolhe.
     celular = Celular()
-    with pytest.raises(cliques.SemOsCliques, match="acabar no dia que o site já traz"):
-        _ler(celular, periodo=("01/11/2026", "30/11/2026"))
+    with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_PERIODO):
+        _ler(celular, periodo=("01/12/2026", "31/12/2026"))
     assert celular.datas == ["21/12/2026", "27/12/2026"] and celular.pesquisado is None
+
+
+def test_sem_as_teclas_do_mes_o_periodo_vai_so_pelas_setas():
+    celular, periodo = Celular(), ("01/12/2026", "27/12/2026")
+    celular.so_ouve_as_setas = True
+    assert _ler(celular, periodo=periodo) == 5 and celular.pesquisado == periodo
+
+
+@pytest.mark.parametrize("periodo", [("01/11/2026", "24/12/2026"), ("15/10/2026", "31/10/2026"), ("26/12/2026", "27/12/2026"),
+                                     ("20/12/2025", "05/01/2026"), ("27/12/2026", "27/12/2026")])
+def test_qualquer_periodo_se_escolhe_pelo_teclado(periodo):
+    celular = Celular()
+    celular.pagina = cliques.RELATORIO
+    cliques.escolher_o_periodo(celular, lambda s: None, periodo)
+    assert celular.pesquisado == periodo
 
 
 def test_o_explorar_le_um_periodo_e_guarda_a_tela_em_que_parou(monkeypatch):

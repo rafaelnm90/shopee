@@ -551,8 +551,8 @@ class Filme:
         imagem, longe = self._cena(cenario, camera, molde, ceu)
         ate_o_produto = cenario.distancia(camera)
         imagem = self._desfocada(imagem, longe, camera, ate_o_produto)
-        self._com_o_produto(imagem, cenario, camera, molde, ceu)
-        self._com_a_poeira(imagem, cenario.sol, camera, molde, t, ate_o_produto)
+        fora = 1 - self._com_o_produto(imagem, cenario, camera, molde, ceu)
+        self._com_a_poeira(imagem, cenario.sol, camera, molde, t, ate_o_produto, fora)
         return self._revelada(imagem, t)
 
     def _cena(self, cenario, camera, molde, ceu):
@@ -600,9 +600,13 @@ class Filme:
         luz = cenario.luz_do_ceu * 1.05 * ceu + cenario.luz_do_sol * 0.74 * passa
         imagem *= 1 - contorno
         imagem += cor * luz * contorno
+        return contorno
 
-    def _com_a_poeira(self, imagem, sol, camera, molde, t, ate_o_produto):
-        """Uns grãos de poeira que só aparecem onde o sol passa."""
+    def _com_a_poeira(self, imagem, sol, camera, molde, t, ate_o_produto, fora):
+        """
+        Uns grãos de poeira que só aparecem onde o sol passa, e nunca na frente do produto: num chinelo preto, o grão claro parecia
+        uma mancha (25/12/2026). fora: por pixel, quanto dele está fora do produto.
+        """
         lugares = self.poeira + self.anda * t
         lugares = lugares + np.stack([np.sin(t * 0.7 + self.fase) * 0.01, np.cos(t * 0.5 + self.fase) * 0.012, 0 * self.fase], 1)
         for k, (a, b, longe) in enumerate((lugares - camera.lugar) @ camera.giro.T):
@@ -618,7 +622,7 @@ class Filme:
             linha, coluna = np.mgrid[y0:y1, x0:x1]
             forca = molde[v, u] * 0.34 * min(0.7, 4.0 / (raio / self.escala) ** 1.6) * (0.6 + 0.4 * math.sin(t * 2 + self.fase[k]))
             ponto = (1 - suave(np.hypot(coluna - x, linha - y), raio * 0.35, raio * 1.3)) * forca
-            imagem[y0:y1, x0:x1] += ponto[..., None] * np.float32([0.70, 0.88, 1.0])
+            imagem[y0:y1, x0:x1] += ponto[..., None] * fora[y0:y1, x0:x1] * np.float32([0.70, 0.88, 1.0])
 
     def _revelada(self, imagem, t):
         """Da luz à tela, como num filme: o claro dobra macio, sem estourar, com um brilho em volta e o grão da película."""

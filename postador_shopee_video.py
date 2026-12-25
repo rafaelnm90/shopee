@@ -359,6 +359,10 @@ ALTURA_MINIMA_DA_FOTO = 300
 LINHA_DO_PRECO = ("buttonItemLike", "buttonItemLiked", "labelSoldCount")
 # O aviso da página do produto de loja de férias (loja_de_ferias).
 AVISO_DE_FERIAS = "está de férias"
+# O link do produto sem estoque abre, no lugar da página, um cartão pequeno dele com "Esgotado" em cima da foto e uma lista de
+# parecidos embaixo (esgotado; visto no app em 25/12/2026, no ensaio do caminho).
+AVISO_DE_ESGOTADO = "esgotado"
+PRODUTO_ESGOTADO = "o produto do link está esgotado: nada tocado"
 # A foto do anúncio tem até isto de tamanho (bytes); maior que isso, a conferência segue só pelo nome.
 TAMANHO_MAXIMO_DA_FOTO = 5 * 1024 * 1024
 AVISO_JANELA_ERRADA = ("🤖 Robô da Shopee Vídeo: a janela de editar o nome aberta no celular é de outro "
@@ -2046,16 +2050,29 @@ def tem_coracao(lista):
     return any(el["id"] in ("buttonItemLike", "buttonItemLiked") for el in lista)
 
 
+def esgotado(xml):
+    """
+    O link abriu a tela do produto sem estoque (AVISO_DE_ESGOTADO), no lugar da página dele? Nela não há coração nem Compre
+    Agora, e os produtos embaixo são outros: nada ali é tocado.
+    """
+    lista = elementos(xml)
+    if tem_coracao(lista) or any("compre agora" in _normal(el["texto"]) for el in lista):
+        return False
+    return any(_normal(el["texto"]).strip() == AVISO_DE_ESGOTADO for el in lista)
+
+
 def abrir_pagina_completa(d, video):
     """
     A página completa do produto do vídeo, a que tem o coração. O link abre uma página
     curta (foto, preço, nome com a seta ">" e Compre Agora), sem o coração: o robô toca no
     nome do produto, achado pelo nome da API, e rola se o coração ficar mais embaixo.
-    Devolve (ok, o que dizer no log, a tela).
+    No produto sem estoque (esgotado), nada é tocado. Devolve (ok, o que dizer no log, a tela).
     """
     tela = d.dump_hierarchy()
     if tem_coracao(elementos(tela)):
         return True, "a página completa do produto já estava aberta", tela
+    if esgotado(tela):
+        return False, PRODUTO_ESGOTADO, tela
     nome = nome_do_produto(video)
     if not nome:
         return False, "o link não diz o produto do vídeo: não sei em que nome tocar", tela

@@ -3752,6 +3752,34 @@ def test_produto_de_loja_de_ferias_pula_o_video_antes_da_galeria(monkeypatch, av
         "vídeo pulado",)
 
 
+def _tela_do_esgotado(nome=VESTIDO):
+    """O que o link do produto sem estoque abre (25/12/2026): o cartão dele, sem o coração nem o Compre Agora, e os parecidos."""
+    return [_no("Esgotado", caixa=(78, 422, 184, 454), clicavel=False), _no(nome, caixa=(242, 305, 1028, 342), clicavel=False),
+            _no("4.5", caixa=(274, 363, 306, 395), clicavel=False),
+            _no("Escolhas Populares para Você", caixa=(312, 557, 769, 604), clicavel=False),
+            _no("Kit 4 Toalhas de Rosto", caixa=(42, 1172, 508, 1246), clicavel=False)]
+
+
+def test_a_tela_do_produto_esgotado_e_reconhecida():
+    assert robo.ps.esgotado(_xml(*_tela_do_esgotado()))
+    # A página de verdade, curta ou completa, nunca é tomada por ela, nem com a palavra num nome ou numa variação.
+    assert not robo.ps.esgotado(_xml(*TELAS["pagina_curta"], _no("Esgotado", caixa=(40, 1500, 200, 1540))))
+    assert not robo.ps.esgotado(_xml(*TELAS["pagina_completa"], _no("Esgotado", caixa=(40, 1500, 200, 1540))))
+    assert not robo.ps.esgotado(_xml(_no("Ingresso esgotado, camiseta", caixa=(0, 0, 500, 60))))
+
+
+def test_produto_esgotado_pula_o_video_antes_da_galeria(monkeypatch, avisos):
+    from conftest import consultar
+    _fonte(monkeypatch)
+    monkeypatch.setitem(TELAS, "pagina_curta", _tela_do_esgotado())
+    app = AppDeMentira()
+    resultado = robo.rodada(preparar=True, d=app, agora=momento("2026-10-22 23:59"))
+    assert robo.MOTIVO_DE_ESGOTADO in resultado and app.enviados == [] and VESTIDO not in app.toques
+    pulado = robo.listar("pulado")[0]
+    assert pulado["motivo"] == robo.MOTIVO_DE_ESGOTADO and robo.passo_do_motivo(pulado["motivo"]) == "produto esgotado"
+    assert consultar("SELECT resultado FROM registro_processos WHERE processo = 'produto esgotado'") == ("vídeo pulado",)
+
+
 def test_aviso_de_ferias_de_outra_tela_nao_conta():
     # O nome de um produto pode ter "de férias": só o aviso da loja conta.
     xml = _xml(_no("Kit de férias para praia", caixa=(0, 0, 500, 60)))
@@ -3832,6 +3860,57 @@ def test_o_ensaio_do_claude_faz_o_caminho_sem_contar_como_treino_nem_avisar(monk
     assert [caso.endswith("-treino") for caso in robo.casos_robo.casos()] == [True]
     estado = robo.ler_estado()
     assert estado["treino_semana"] == "2026-40" and estado["treino_resultado"] == "ok"
+
+
+def _usados_no_treino(monkeypatch, *nomes):
+    """Rascunhos já postados, do mais velho para o mais novo, cada um com o link do produto dele."""
+    async def link_para_converter(link):
+        return link
+    monkeypatch.setattr(robo, "link_para_converter", link_para_converter)
+    for i, nome in enumerate(nomes):
+        robo.atualizar(_rascunho("postado", criado=f"2026-10-2{i} 10:00:00"), link=f"https://s.shopee.com.br/{i}",
+                       produtos=[nome], anuncios=[nome])
+
+
+class AppComEsgotados(AppDeMentira):
+    """Os links de esgotados abrem a tela do produto sem estoque; os outros, a página do VESTIDO."""
+
+    def __init__(self, *esgotados):
+        super().__init__()
+        self.esgotados, self.abertos = esgotados, []
+
+    def shell(self, partes):
+        volta = super().shell(partes)
+        if "android.intent.action.VIEW" in partes:
+            link = next(parte for parte in partes if "s.shopee" in parte)
+            self.abertos.append(link.strip("'\"").rsplit("/", 1)[-1])
+            if self.abertos[-1] in self.esgotados:
+                self.atual = "esgotado"
+        return volta
+
+
+def test_o_treino_tenta_outro_produto_quando_o_ultimo_esgotou(monkeypatch, avisos):
+    # 25/12, 10h28: o 1º ensaio acusou "mudou: página do produto" num kit de Natal que tinha acabado.
+    monkeypatch.setitem(TELAS, "esgotado", _tela_do_esgotado("Kit de Natal"))
+    _usados_no_treino(monkeypatch, VESTIDO, "Kit de Natal")
+    app = AppComEsgotados("1")
+    certo, porque = robo.ensaiar(app, momento("2026-12-26 10:00"))
+    assert certo and porque == "caminho OK, da página do produto à tela final (nada salvo nem postado)"
+    assert app.abertos == ["1", "0"] and VESTIDO in app.toques and "Kit de Natal" not in app.toques
+    # Com todos esgotados, o resto do caminho é percorrido, e o aviso diz o que faltou.
+    app = AppComEsgotados("0", "1")
+    assert robo.rodada(treino=True, d=app, agora=momento("2026-10-22 03:00")) == "treino: caminho OK"
+    assert app.abertos == ["1", "0"] and robo.SEM_A_PAGINA_DO_PRODUTO in avisos[-1]
+
+
+def test_o_treino_so_acusa_a_pagina_quando_nenhum_produto_abre(monkeypatch, avisos):
+    # O anúncio que mudou de nome depois do post também não diz nada do app: vale o seguinte.
+    _usados_no_treino(monkeypatch, VESTIDO, "Anúncio que mudou de nome")
+    certo, _porque = robo.ensaiar(AppDeMentira(), momento("2026-12-26 10:00"))
+    assert certo
+    monkeypatch.setitem(TELAS, "pagina_curta", [_no("Compre Agora", caixa=(500, 1365, 720, 1410))])
+    certo, porque = robo.ensaiar(AppDeMentira(), momento("2026-12-26 10:10"))
+    assert not certo and porque.startswith("mudou: página do produto: o nome do produto do vídeo não está")
 
 
 def test_na_volta_do_curso_o_treino_e_a_primeira_coisa(monkeypatch):
@@ -14161,15 +14240,15 @@ def test_rascunho_da_fonte_com_o_corpo_do_claude_vai_sem_a_narracao_e_fora_das_m
     assert "medir_a_abertura" not in opcoes and "narracao" not in edicao and "sem_a_chamada" not in opcoes
     # O vídeo pronto é medido antes do rascunho, e o que sai com defeito vai ao registro (23/12/2026, 22h11).
     import olhar_critico
-    monkeypatch.setattr(olhar_critico, "defeitos", lambda pronto, original, abertura, fecho: [olhar_critico.MUDO]
+    monkeypatch.setattr(olhar_critico, "defeitos", lambda pronto, original, abertura: [olhar_critico.MUDO]
                         if os.path.exists(pronto) or original == "" else [])
     # O que o Claude pediu para o corpo dele: sem a chamada vermelha, no vídeo em que a voz já a faz (23/12/2026).
-    robo.copiar_para_o_rascunho(dict(video, sem_a_chamada=True, miniatura_em=2.0, som_da_capa=True, sem_a_miniatura=True), "autorais",
+    robo.copiar_para_o_rascunho(dict(video, sem_a_chamada=True, miniatura_em=2.0, som_da_capa=True), "autorais",
                                 str(tmp_path / "r.mp4"), [VESTIDO], edicao={}, narrar=True)
     assert opcoes_vistas[1][1]["sem_a_chamada"] is True and opcoes_vistas[1][1]["miniatura_em"] == 2.0
     assert opcoes_vistas[1][1]["som_da_capa"] is True and "som_da_capa" not in opcoes
-    assert opcoes_vistas[1][1]["sem_a_miniatura"] is True and "da_foto" not in opcoes_vistas[1][1]
-    # O comercial feito com a foto do anúncio vai sem a miniatura e com os textos acima do produto (25/12/2026).
+    assert "da_foto" not in opcoes_vistas[1][1]
+    # O comercial feito com a foto do anúncio vai com os textos acima do produto, ao lado da miniatura (25/12/2026).
     robo.copiar_para_o_rascunho(dict(video, id="viral:exclusiva_comercial_9"), "viral", str(tmp_path / "r.mp4"), [VESTIDO], edicao={})
     assert opcoes_vistas[2][1]["da_foto"] is True
     assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ? ORDER BY rowid DESC",

@@ -85,11 +85,13 @@ LARGURA_DOS_TEXTOS = 600
 MEIO = 360
 CENTROS = (478, 528, 578)           # o centro do bloco, do mais alto ao mais baixo; o do meio, na falta de motivo
 # No comercial feito com a foto do anúncio (comercial_da_foto), o produto fica no meio da tela do começo ao fim, bem onde os
-# textos iriam. Eles vão no alto, entre a barra de busca do app e ele, na letra que cabe ali em duas linhas, e o vídeo vai sem
-# a miniatura, que seria a mesma foto por cima dele. A câmera do comercial deixa esse lugar livre, e a do estilo quase não
-# chega perto. Análise de 25/12/2026: DECISOES.md, Shopee Vídeo.
-TOPO_NO_COMERCIAL, PE_NO_COMERCIAL, LETRA_NO_COMERCIAL = 144, 306, 0.8
+# textos iriam. Eles vão no alto, entre a barra de busca do app e ele, ao lado da miniatura (edicao_video.caixa_do_alto), na letra
+# que cabe ali em duas linhas. A câmera do comercial deixa esse lugar livre, e a do estilo quase não chega perto. Análise e pedido
+# do Rafael de 25/12/2026: DECISOES.md, Shopee Vídeo.
+TOPO_NO_COMERCIAL, PE_NO_COMERCIAL, LETRA_NO_COMERCIAL = 144, 330, 0.8
 PERTO_NO_COMERCIAL, LETRA_MINIMA_NO_COMERCIAL = 1.04, 50
+# px entre os textos e ela, porque o contorno da letra passa um pouco da medida; e a menor letra ali, para a palavra comprida caber.
+FOLGA_DA_MINIATURA, MENOR_AO_LADO_DELA = 14, 28
 PARTE_COBERTA_PELO_CRIADOR = 0.35   # do tempo: com o criador nesse lugar mais que isso, a edição normal
 
 # As letras de cada estilo (todas livres: midia/estilos/LICENCAS.md). maiusculas: a palavra inteira em CAIXA ALTA.
@@ -1112,10 +1114,16 @@ def _tinta(texto, letra, tamanho):
     return alto - meio - contorno, pe - meio + contorno
 
 
-def _que_cabe(texto, letra, tamanho, largura=LARGURA_DOS_TEXTOS):
-    """O maior tamanho de letra, até o pedido, em que o texto cabe na largura."""
+def _coluna(letra):
+    """A largura dos textos: a de sempre ou, no comercial da foto, a do lugar ao lado da miniatura (letra["coluna"])."""
+    return letra.get("coluna") or LARGURA_DOS_TEXTOS
+
+
+def _que_cabe(texto, letra, tamanho):
+    """O maior tamanho de letra, até o pedido, em que o texto cabe na coluna (_coluna)."""
     medida = _largura(texto, letra, 100) or 1
-    return max(MENOR_LETRA, min(tamanho, math.floor(100 * largura / medida)))
+    menor = MENOR_AO_LADO_DELA if letra.get("coluna") else MENOR_LETRA
+    return max(menor, min(tamanho, math.floor(100 * _coluna(letra) / medida)))
 
 
 def _tamanhos(letra, estilo):
@@ -1173,12 +1181,12 @@ def _linhas_da_legenda(bloco, letra):
     while True:
         linhas, atual = [], []
         for palavra in bloco:
-            if atual and _largura(_frase(atual + [palavra], letra), letra, tamanho) > LARGURA_DOS_TEXTOS:
+            if atual and _largura(_frase(atual + [palavra], letra), letra, tamanho) > _coluna(letra):
                 linhas.append(atual)
                 atual = []
             atual.append(palavra)
         linhas.append(atual)
-        cabe = all(_largura(_frase(linha, letra), letra, tamanho) <= LARGURA_DOS_TEXTOS for linha in linhas)
+        cabe = all(_largura(_frase(linha, letra), letra, tamanho) <= _coluna(letra) for linha in linhas)
         if (cabe and (len(linhas) <= 2 or (len(linhas) == 3 and tamanho <= em_tres))) or tamanho <= menor:
             return [{"tam": _que_cabe(_frase(linha, letra), letra, tamanho), "palavras": linha} for linha in linhas]
         tamanho -= 6
@@ -1194,7 +1202,7 @@ def _frase(palavras, letra):
 
 
 def _junto(palavras, letra, tamanho):
-    return _largura(_frase(palavras, letra), letra, tamanho) <= LARGURA_DOS_TEXTOS
+    return _largura(_frase(palavras, letra), letra, tamanho) <= _coluna(letra)
 
 
 def _meio(bloco):
@@ -1218,6 +1226,11 @@ def _faixa(marcas, fim):
     ali (marcas["alto_ate"], em segundos).
     """
     return (TOPO_NO_COMERCIAL, PE_NO_COMERCIAL) if fim <= (marcas.get("alto_ate") or 0) else (TOPO, PE)
+
+
+def _meio_da_faixa(marcas, fim):
+    """O meio dos textos na largura: o da tela ou, no alto do comercial da foto, o do lugar ao lado da miniatura."""
+    return marcas.get("meio_do_alto", MEIO) if _faixa(marcas, fim) != (TOPO, PE) else MEIO
 
 
 def _no_alto_do_comercial(linhas, letra, estilo):
@@ -1293,10 +1306,10 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
                 and TOPO + altura / 2 <= centro_de_antes <= PE - altura / 2:
             centro = centro_de_antes
         centro_de_antes = centro
-        alto_do_bloco = centro - altura / 2
+        alto_do_bloco, x = centro - altura / 2, _meio_da_faixa(marcas, fim)
         prontas = []
         for linha, meio in zip(linhas, alturas):
-            prontas.append({"tam": linha["tam"], "y": round(alto_do_bloco + meio),
+            prontas.append({"tam": linha["tam"], "y": round(alto_do_bloco + meio), **({"x": x} if x != MEIO else {}),
                             "palavras": [{"texto": _na_letra(p, letra), "t": round(max(0.0, p["t"] - ADIANTA), 2),
                                           "forte": bool(p["forte"])} for p in linha["palavras"]]})
         textos.append({"fim": round(fim, 2), "linhas": prontas, "faixa": list(faixa)})
@@ -1323,8 +1336,8 @@ def emojis_no_lugar(lugares, marcas, duracao):
             tamanho = min(TAMANHO_DO_EMOJI, _faixa(marcas, fim)[1] + 4 - pe)
             if tamanho < 76:
                 continue
-            achados.append({"nome": nome, "t": round(quando, 2), "fim": fim, "x": MEIO, "y": round(pe + tamanho / 2),
-                            "tam": tamanho})
+            achados.append({"nome": nome, "t": round(quando, 2), "fim": fim, "x": _meio_da_faixa(marcas, fim),
+                            "y": round(pe + tamanho / 2), "tam": tamanho})
             break
     return achados[:min(MAXIMO_DE_EMOJIS, max(2, round(duracao / 2.5)))]
 
@@ -1572,7 +1585,7 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     """
     O plano do vídeo no estilo, ou None quando não há nenhum texto para pôr nele. legendas: as da fala, no tempo do
     áudio; com_legenda e com_musica: as escolhas do painel; cor: a do produto (RGB). Com textos["da_foto"] (o comercial feito
-    com a foto do anúncio), os textos vão no alto da tela (_faixa).
+    com a foto do anúncio, e o lado da miniatura nele), os textos vão no alto da tela, ao lado dela (_faixa).
     """
     palavras = palavras_da_legenda(legendas) if legendas else []
     letra = dict(letra or _letra_da_vez(estilo))
@@ -1588,9 +1601,14 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     if not blocos:
         return None
     if textos.get("da_foto"):
-        letra["no_comercial"] = True
+        import edicao_video
+        esquerda, _topo, direita, _base = edicao_video.caixa_do_alto(textos["da_foto"])
+        esquerda += FOLGA_DA_MINIATURA if textos["da_foto"] == edicao_video.MINIATURA_A_ESQUERDA else 0
+        direita -= FOLGA_DA_MINIATURA if textos["da_foto"] == edicao_video.MINIATURA_A_DIREITA else 0
+        letra.update(no_comercial=True, coluna=direita - esquerda)
         chamada = _hora_da_chamada(duracao) if textos.get("chamada") else None
-        marcas = dict(marcas, da_foto=True, alto_ate=duracao + 1 if chamada is None else chamada)
+        marcas = dict(marcas, da_foto=True, alto_ate=duracao + 1 if chamada is None else chamada,
+                      meio_do_alto=round((esquerda + direita) / 2))
     suspense = None
     if estilo == ZOEIRA and not fala_do_produto and marcas.get("suspense"):
         suspense = _lugar_do_suspense(marcas["suspense"], blocos, duracao)
@@ -1738,7 +1756,7 @@ def defeitos_do_plano(plano):
             meia = _largura(frase, letra, linha["tam"]) / 2 + linha["tam"] * CONTORNO_POR_TAMANHO
             if pe_de_antes is not None and alto < pe_de_antes - 1.5:
                 achados.add(LINHA_NA_OUTRA)
-            if alto < topo - 20 or pe > base + 8 or meia > LARGURA_DOS_TEXTOS / 2 + 12:
+            if alto < topo - 20 or pe > base + 8 or meia > _coluna(letra) / 2 + 12:
                 achados.add(FORA_DO_LUGAR)
             pe_de_antes = pe
         caixas.append((entrada, texto["fim"], pe_de_antes))

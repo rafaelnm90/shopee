@@ -12,6 +12,7 @@ import casos_robo
 import comercial_da_foto as comercial
 import db
 import desenho_do_comercial as desenho
+import edicao_video
 import estilos_da_edicao
 import recorte_da_foto as recorte
 import robo_shopee_video as robo
@@ -216,9 +217,10 @@ def test_os_numeros_do_plano_sao_os_dos_programas_do_desenho():
     assert set(comercial.CENARIOS) == set(comercial.PAREDES) == set(desenho.CENARIOS)
 
 
-# Os textos da edição do comercial vão no alto, e nada do produto entra ali (25/12/2026, o vídeo do chinelo: a legenda e a
-# miniatura iam por cima dele).
-PE_DOS_TEXTOS = estilos_da_edicao.PE_NO_COMERCIAL * videos.ESCALA
+# Os textos da edição do comercial e a miniatura vão no alto, lado a lado, e nada do produto entra ali (25/12/2026, o vídeo do
+# chinelo: a legenda e a miniatura iam por cima dele).
+PE_DOS_TEXTOS = max(estilos_da_edicao.PE_NO_COMERCIAL,
+                    edicao_video.CANTO_DA_MINIATURA[1] + edicao_video.LARGURA_DA_MINIATURA) * videos.ESCALA
 
 
 def _na_tela(tomada, ponto, quando):
@@ -245,7 +247,7 @@ def test_o_plano_tem_o_produto_inteiro_acima_da_seta_e_dois_detalhes_de_perto(me
         for quando in ("de", "ate"):        # e o alto sempre abaixo dos textos da edição
             _x, pe = _na_tela(tomadas[numero], (0, 0), quando)
             _x, topo = _na_tela(tomadas[numero], (0, alto), quando)
-            assert 1000 < pe < 1210 and topo > PE_DOS_TEXTOS and (pe < 1060 or topo < PE_DOS_TEXTOS + 60)
+            assert 1000 < pe < 1240 and topo > PE_DOS_TEXTOS and (pe < 1060 or topo < PE_DOS_TEXTOS + 60)
     assert all(tomada["ate"][2] < tomadas[0]["ate"][2] * 0.75 for tomada in tomadas[1:3])
 
 
@@ -266,7 +268,7 @@ def test_o_deitado_e_visto_de_cima_inteiro_e_com_a_camera_virando(medidas):
         for quando in ("de", "ate"):
             esquerda, pe = _na_tela(tomadas[numero], (-meia, 0), quando)
             direita, topo = _na_tela(tomadas[numero], (meia, alto), quando)
-            assert pe < 1230 and topo > PE_DOS_TEXTOS and esquerda > 40 and direita < 1040
+            assert pe < 1260 and topo > PE_DOS_TEXTOS and esquerda > 40 and direita < 1040
 
 
 def test_a_mesa_nao_tem_a_cor_do_produto_deitado():

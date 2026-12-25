@@ -161,11 +161,8 @@ def test_o_claude_recebe_o_que_o_robo_poe_por_cima_e_pode_tirar_a_chamada(caminh
     assert espera._com_o_claude(ident, espera.ler()[ident])
     assert edicao_claude._anotar_o_aviso(ident, "opcoes", {})
     assert espera._com_o_claude(ident, espera.ler()[ident])
-    assert edicao_claude._anotar_o_aviso(ident, "opcoes", {edicao_claude.SEM_A_MINIATURA: True})
-    assert espera._com_o_claude(ident, espera.ler()[ident])
-    assert refeitos == [dict(textos, chamada=""), textos, textos] and sons == [True, None, None]
-    assert escolhas == [{"moldura": False, "miniatura_em": 2.0}, {"moldura": False},
-                        {"moldura": False, "miniatura": edicao_video.SEM_MINIATURA}]
+    assert refeitos == [dict(textos, chamada=""), textos] and sons == [True, None]
+    assert escolhas == [{"moldura": False, "miniatura_em": 2.0}, {"moldura": False}]
 
 
 def test_o_video_do_rafael_espera_10_min_e_vai_com_a_normal_e_a_do_claude_depois(caminho, monkeypatch):

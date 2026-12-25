@@ -56,6 +56,16 @@ def test_o_mesmo_segundo_da_sempre_o_mesmo_quadro(caixa):
     assert np.array_equal(um, outro)
 
 
+def test_a_poeira_da_luz_nunca_passa_na_frente_do_produto(caixa):
+    # No chinelo preto de 25/12/2026, o grão claro na frente dele parecia uma mancha do produto.
+    com, sem = desenho.Filme(_plano(caixa)), desenho.Filme(_plano(caixa))
+    com.poeira = np.random.default_rng(1).uniform([-0.5, 0.0, 0.3], [0.5, 1.0, 0.6], (60, 3))       # entre a câmera e ele
+    sem.poeira = sem.poeira + 99
+    com, sem = com.quadro(1.0).astype(int), sem.quadro(1.0).astype(int)
+    vermelho, mudou = (sem[:, :, 0] > sem[:, :, 1] * 2.2) & (sem[:, :, 0] > 45), np.abs(com - sem).max(2)
+    assert vermelho.mean() > 0.10 and mudou[vermelho].max() <= 2 and mudou[~vermelho].max() > 8
+
+
 def test_o_produto_faz_sombra_na_bancada(caixa):
     cenario = desenho.Filme(_plano(caixa)).cenario(_plano(caixa)["tomadas"][0])
     produto = desenho.Produto(caixa, 8)

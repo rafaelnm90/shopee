@@ -6,9 +6,10 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 
 ## O que ele gosta
 
-- **O vídeo inteiro com começo, meio e fim do mesmo conceito:** entre a edição da mochila (22 s: o tecido e o zíper dela abrem a tela, um
-  texto curto no momento de cada coisa, e o zíper fecha no fim) e a edição simples do robô (12 s), ficou com a primeira (25/12). O fim é
-  a abertura de trás para a frente, com a chamada para o produto na mesma letra.
+- **O vídeo inteiro no mesmo conceito, com a abertura feita do produto:** entre a edição da mochila (22 s: o tecido e o zíper dela abrem
+  a tela, e um texto curto no momento de cada coisa) e a edição simples do robô (12 s), ficou com a primeira (25/12). A animação é só do
+  começo: o vídeo acaba no produto, inteiro e à vista, com a chamada junto dele ("eu gosto da animação de entrada apenas para a entrada",
+  25/12, 10h25).
 - **A frase do começo elegante e sozinha:** serifa dourada com brilho, nunca com a cara da legenda da fala. A imagem mostra o que ela
   diz (a cortina que abre, o filme que a lâmina corta, a capa do livro que vira), e a abertura muda de um vídeo para o outro (24/12).
   Cada uma só onde faz sentido: o zíper, no que fecha com zíper; no resto, outra que combine com o produto (25/12).
@@ -25,10 +26,15 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
   anúncio, né? ... ficou uma pegada boa, que eu gosto", 25/12).
 - **O produto o tempo todo à vista,** usado de verdade, com a legenda pequena embaixo e a palavra forte na cor de destaque (12/11).
 - **O detalhe que acompanha a fala:** o contorno que anda com a frase lida, o ícone fino, o brilho do próprio produto (24/12).
+- **A miniatura do anúncio no canto, em todo vídeo:** "é importante ter a miniatura no vídeo tbm" (25/12, 10h47). Os textos ficam ao lado
+  dela, inteiros, e o produto começa embaixo dos dois.
 
 ## O que ele não gosta
 
 - Um texto em cima do outro, ou dois textos nossos ao mesmo tempo (23/12).
+- Texto cortado: qualquer coisa por cima da letra, como a foto pequena do canto ("o texto ficou cortado", 25/12, 10h25). O que muda de
+  lugar é o texto, e não a foto.
+- O vídeo que acaba com a animação do começo de trás para a frente (25/12, 10h25).
 - Mancha, borrão ou pedaço refeito que se nota: ele pausa o vídeo e olha o quadro (24/12).
 - Cara de IA: desenho pronto com degradê, lupa, casinha e coração (24/12).
 - Fala embolada, voz de um gênero e pessoa de outro, boca que não bate com a voz (17/11 e 21/12).
@@ -44,6 +50,8 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - O que atrapalha na imagem pode sair, e, quando dá, fica melhor do que era (24/12, 21h11).
 - A ideia melhor do Claude pode ir sem perguntar, com o antes e o depois à vista (22/12 e 24/12).
 - A pergunta dele não é ordem de parar: ele quer entender, e muitas vezes concorda (24/12, 21h08).
+- Ele percebe o vídeo que não foi visto por inteiro como chegou a ele ("vc revisou esse vídeo? acredito q não", 25/12, 10h25): abrir o que
+  está no privado dele, e não só o arquivo de casa.
 - A amostra que mostra só um detalhe parece uma versão do vídeo do dia: dizer nela que não é para postar (25/12).
 - O pedido dele costuma ser um detalhe a mais num vídeo que já está bom ("oq vc está fazendo já é uns 90%", 24/12, 23h07): fazer o
   detalhe sem mexer no resto.

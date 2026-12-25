@@ -79,9 +79,9 @@ DA_IA = (SEM_RESPOSTA, NAO_SO_O_PRODUTO, POR_CIMA, PERSONAGEM, TRANSPARENTE, DE_
 GRAUS = 28                                  # a foto vista de mais alto não combina com a bancada
 # Os dois pontos vistos de perto: a que distância um do outro, na medida da cena, e quantos px acima do meio da tela.
 LONGE_UM_DO_OUTRO, ACIMA_DO_MEIO = 0.16, 100
-# O lugar do produto na tela de 1080x1920, em px: abaixo dos textos da edição, que vão no alto (estilos_da_edicao.PE_NO_COMERCIAL),
-# e acima do cartão do produto do app; e onde fica o pé do que está de pé, logo acima da seta.
-ALTO_DO_LIVRE, PE_DO_LIVRE, PE_ACIMA_DA_SETA = 490, 1200, 1035
+# O lugar do produto na tela de 1080x1920, em px: abaixo da miniatura e dos textos da edição, que vão no alto, um ao lado do outro
+# (estilos_da_edicao.PE_NO_COMERCIAL), e acima do cartão do produto do app; e onde fica o pé do que está de pé, logo acima da seta.
+ALTO_DO_LIVRE, PE_DO_LIVRE, PE_ACIMA_DA_SETA = 515, 1230, 1035
 ESCALA_DA_PROVA = 0.4
 
 CENARIOS = {"pedra": "parede de barro, bancada de pedra clara e sombra de palmeira (moda, calçado, bolsa, verão)",

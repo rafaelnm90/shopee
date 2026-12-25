@@ -251,13 +251,21 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    seguidas (`LEITURAS_DA_VOLTA`). E a parada antes do fim diz agora por que parou e onde o vídeo está. **Regra:** uma leitura só do
    celular nunca joga fora um trabalho longo; o que faz parar é visto duas vezes.
 
-39. **O calendário do site abre sempre com o cursor na data do começo (25/12).** Às 8h47, o período do relatório de cliques não
-   entrou: a 1ª data foi escrita e fechada com o Enter; o toque no campo da 2ª abriu o calendário de novo, com o cursor na 1ª, e a
-   data do fim foi parar no começo. Às 9h27, com as duas na mesma abertura e o Tab entre elas, a mesma coisa: o Tab não muda de campo
-   ali. Resolvido: só a data do começo é escrita, e a do fim fica a que o site já traz, o dia de ontem. **Regra:** no campo que abre
-   uma janela por cima, o que se escreve vai para onde o cursor está nela, não para o campo tocado; conferir os valores na página
-   antes de seguir (foi o que impediu um relatório errado de ser guardado); e, antes de insistir no caminho difícil, ver se o fácil
-   (um campo só) já resolve.
+39. **O calendário do site não lê o que se digita: ele anda pelas teclas (25/12).** Três tentativas de escrever as datas no período do
+   relatório de cliques falharam (8h47, 9h27 e 10h29), cada uma por um motivo que eu supus. A foto da 3ª mostrou o que acontecia:
+   com o calendário aberto por cima, o teclado está nos **dias**, e não no campo. O "ir para o fim" que eu mandava marcou o dia 31,
+   e os números não foram a lugar nenhum. Resolvido: o dia marcado anda por teclas (Page Up e Page Down mudam o mês, Home vai ao dia
+   1º, a seta para a direita soma um dia), a partir do começo que está valendo, e o Enter escolhe o começo e depois o fim
+   (`cliques_do_site.escolher_o_periodo`). Assim qualquer período entra, também o que não acaba ontem. **Regra:** a janela que se abre
+   por cima não aparece na leitura da tela: olhar a **foto** dela logo na 1ª falha, antes de tentar outro palpite; e conferir os valores
+   na página antes de seguir (foi o que impediu um relatório errado de ser guardado).
+
+40. **"O app mudou" era só um produto esgotado (25/12).** O 1º ensaio do caminho, pelo Motorola, às 10h28, acusou que a página do produto
+   tinha mudado. A foto do caso mostrou o cartão de um kit de Natal com "Esgotado" em cima e uma lista de parecidos embaixo: sem
+   estoque, a Shopee não abre mais a página do produto. Resolvido: a tela do esgotado é reconhecida (`postador_shopee_video.esgotado`), o
+   vídeo dele fica de lado na hora, como o de loja de férias, sem gastar a edição, e o ensaio tenta outro produto, até 4, antes de
+   dizer que a tela mudou. **Regra:** antes de acusar uma tela nova, ver se ela não é a de um caso que acontece na loja (esgotado,
+   férias, anúncio que mudou de nome), e testar o caminho com mais de um produto.
 
 ## O que deu certo e vale repetir
 

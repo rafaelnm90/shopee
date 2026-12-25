@@ -1822,6 +1822,7 @@ PROCESSO_DA_FRASE_DA_CAPA = "edição do vídeo: frase da capa"
 # Pedido do Rafael: DECISOES.md, Shopee Vídeo.
 PALAVRAS_DA_CAPA = (2, 5)
 COMECO_IGUAL = 3                    # letras do começo, pelo menos, iguais às de uma palavra do nome
+OPCOES_DA_CAPA = 3                  # com um jeito só, 16 de 30 frases passavam das 24 letras e pediam a IA de novo (25/12/2026)
 SEM_FRASE = "sem frase"
 LONGA_DEMAIS = f"mais de {MAXIMO_DA_CAPA} letras"
 FORA_DAS_PALAVRAS = f"fora de {PALAVRAS_DA_CAPA[0]} a {PALAVRAS_DA_CAPA[1]} palavras"
@@ -1849,8 +1850,9 @@ PROMPT_DA_FRASE_DA_CAPA = (
 _NOME_NO_PROMPT = ("- \"nome\": o nome genérico do produto, como o comprador procura (ex.: \"Copo Térmico\"), "
                    f"até {MAXIMO_DO_NOME} caracteres;\n")
 _CAPA_NO_PROMPT = ("- \"capa\": para a capa do vídeo, o nome do produto como o comprador procura na Shopee, que "
-                   "diz o tipo e para que serve, para quem vê só a capa saber o que é, de "
-                   f"{PALAVRAS_DA_CAPA[0]} a {PALAVRAS_DA_CAPA[1]} palavras e até {MAXIMO_DA_CAPA} caracteres "
+                   "diz o tipo e para que serve, para quem vê só a capa saber o que é, escrito de três jeitos, do "
+                   f"melhor para o mais curto, cada um de {PALAVRAS_DA_CAPA[0]} a {PALAVRAS_DA_CAPA[1]} palavras e até "
+                   f"{MAXIMO_DA_CAPA} caracteres contando os espaços "
                    "(ex.: \"Aquecedor de mamadeira\", \"Serra mármore\", \"Caixa de som com luzes\"); a vantagem "
                    "que o vídeo mostra só entra depois do nome, se ainda couber (ex.: \"Mop giratório que "
                    "seca\"); nunca o nome de uma marca, só o nome genérico;\n")
@@ -2101,8 +2103,8 @@ PROMPT_DOS_TEXTOS = (
     + "{lugares_nos_momentos}" + _TEXTO_NO_VIDEO_NO_PROMPT + _POR_CIMA_NO_PROMPT + _CANTO_NO_PROMPT
     + _LEGENDAS_NO_PROMPT
     + "Responda só com o JSON: {{\"mostra\": \"...\", \"dor\": \"...\", \"nome\": \"...\", \"vantagem\": \"...\", "
-    "\"capa\": \"...\", \"gancho\": \"...\", \"chamada\": \"...\", \"marcas\": [], "
-    "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", \"tem_musica\": false, \"cena\": \"...\", "
+    "\"capa\": [\"...\", \"...\", \"...\"], \"gancho\": \"...\", \"chamada\": \"...\", \"marcas\": [], "
+    "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", \"tem_musica\": false, \"cenas\": [\"...\"], "
     "\"lugares\": [\"alto_esquerda\", \"meio\"], "
     "{chave_dos_momentos}"
     "\"textos_do_video\": [], "
@@ -3233,6 +3235,50 @@ def miniatura_no_video(textos, lado=MINIATURA_A_DIREITA):
     return largura if largura >= MENOR_MINIATURA else 0
 
 
+# O vídeo que o Claude editou já traz os textos dele, e a miniatura, que vai em todo vídeo, entra por cima. No do chinelo, ela tapou o
+# fim de todos, e o Rafael recebeu "o texto cortado" (25/12/2026, 10h25): antes de pô-la, o servidor lê as letras do canto dela.
+# DECISOES.md, Shopee Vídeo.
+PROCESSO_DAS_LETRAS_NO_CANTO = "edição do vídeo: letras no canto da miniatura"
+SEM_LETRAS_NO_CANTO, NO_CANTO_SEM_LETRAS = "canto livre", "no outro canto, sem letras"
+FORA_PELAS_LETRAS, SEM_LER_O_CANTO = "de fora: letras nos dois cantos", "sem o leitor"
+LETRAS_NO_CANTO = 1.0                   # s: menos que isso é uma leitura solta
+
+
+def letras_no_canto(corpo, escolhas):
+    """
+    Por quantos segundos o corpo que o Claude editou tem letras (os textos dele e as impressas no produto) no canto da miniatura
+    das escolhas, na hora em que ela está na tela (texto_do_criador.no_lugar); None sem o leitor.
+    """
+    (x, y), meia = centro_da_miniatura(LARGURA_DA_MINIATURA, escolhas["miniatura"]), LARGURA_DA_MINIATURA / 2
+    largura, altura = TELA
+    canto = ((x - meia) / largura * 100, (x + meia) / largura * 100, (y - meia) / altura * 100, (y + meia) / altura * 100)
+    return texto_do_criador.no_lugar(corpo, canto, escolhas.get(MINIATURA_EM) or 0.0)
+
+
+def canto_no_corpo(corpo, escolhas):
+    """
+    (o canto da miniatura no corpo que o Claude editou, o resultado fixo, o detalhe): o das escolhas; o outro canto de cima, quando
+    nele ela taparia letras; ou nenhum (SEM_MINIATURA), com letras nos dois.
+    """
+    lado, ditas = escolhas["miniatura"], []
+    outro = MINIATURA_A_ESQUERDA if lado == MINIATURA_A_DIREITA else MINIATURA_A_DIREITA
+    for canto, resultado in ((lado, SEM_LETRAS_NO_CANTO), (outro, NO_CANTO_SEM_LETRAS)):
+        segundos = letras_no_canto(corpo, dict(escolhas, miniatura=canto))
+        if segundos is None or segundos < LETRAS_NO_CANTO:
+            return canto, SEM_LER_O_CANTO if segundos is None else resultado, "; ".join(ditas)
+        ditas.append(f"{segundos:.1f} s com letras à {canto}")
+    return SEM_MINIATURA, FORA_PELAS_LETRAS, "; ".join(ditas)
+
+
+def _canto_no_corpo(corpo, escolhas):
+    """O canto_no_corpo, com o registro; com a miniatura desligada no painel, nada é lido."""
+    if escolhas["miniatura"] == SEM_MINIATURA:
+        return SEM_MINIATURA
+    canto, resultado, detalhe = canto_no_corpo(corpo, escolhas)
+    registro_processos.registrar("shopee_video", PROCESSO_DAS_LETRAS_NO_CANTO, resultado, detalhe, ok=None)
+    return canto
+
+
 # Por que a nossa miniatura não vai inteira num vídeo: o canto ocupado sem a IA dizer onde (P81)
 # ou a coisa do criador no alto que passa por ela (P97). O registro separa os dois, para o
 # checkup mostrar qual tira a miniatura dos rascunhos.
@@ -3813,16 +3859,22 @@ def _pedir_a_frase_de_novo(textos, frase, porque, marcas=()):
 
 def _com_a_frase_da_capa(bruto, textos, marcas=()):
     """
-    Põe em textos["capa"] a frase da capa (P122) que a IA escreveu, quando ela segue a regra
-    (por_que_a_frase_nao_serve). A que não segue volta à IA uma vez, só a frase, com o que estava
-    errado, e textos["capa_de_novo"] guarda o porquê da 1ª. Sem nenhuma certa, textos["sem_a_capa"]
-    guarda o porquê da 2ª, e a capa vai com a vantagem (frase_da_capa). Muda textos e o devolve.
+    Põe em textos["capa"] a frase da capa (P122): dos jeitos que a IA escreveu (bruto, a lista ou um só), o 1º que
+    segue a regra (por_que_a_frase_nao_serve), com o número dele em textos["capa_opcao"] quando não é o 1º. Sem nenhum,
+    o 1º volta à IA uma vez, só a frase, com o que estava errado, e textos["capa_de_novo"] guarda o porquê dele. Sem
+    nenhuma certa, textos["sem_a_capa"] guarda o porquê da 2ª, e a capa vai com o nome (frase_da_capa). Muda textos e o
+    devolve.
     """
     nome = textos.get("nome", "")
-    frase, porque = _frase_que_serve(bruto, nome, marcas)
-    if not porque:
-        textos["capa"] = frase
-        return textos
+    opcoes = [str(opcao or "") for opcao in (bruto if isinstance(bruto, list) else [bruto])][:OPCOES_DA_CAPA] or [""]
+    recusadas = []
+    for numero, opcao in enumerate(opcoes, 1):
+        frase, porque = _frase_que_serve(opcao, nome, marcas)
+        if not porque:
+            textos.update({"capa": frase}, **({"capa_opcao": numero} if numero > 1 else {}))
+            return textos
+        recusadas.append((frase, porque))
+    frase, porque = recusadas[0]
     textos["capa_de_novo"] = porque
     # Sem o nome nem a vantagem, a IA não teria de onde tirar a frase: sem pedir de novo.
     pedida = _pedir_a_frase_de_novo(textos, frase, porque, marcas) if nome or textos.get("vantagem") else ""
@@ -3845,7 +3897,7 @@ def registro_da_frase(textos, frase):
     if textos.get("capa"):
         if primeira:
             return "curta na 2ª vez", f"a 1ª: {primeira}; {letras}", True
-        return "curta", letras, True
+        return "curta", (f"a {textos['capa_opcao']}ª opção; " if textos.get("capa_opcao") else "") + letras, True
     resultado = "o nome (sem a curta)" if textos.get("nome") else "a vantagem (sem a curta nem o nome)"
     if primeira:
         return resultado, f"a 1ª: {primeira}; a 2ª: {textos.get('sem_a_capa', SEM_FRASE)}; {letras}", None
@@ -3973,8 +4025,9 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         textos = texto_do_criador.juntar(textos, _o_que_o_leitor_achou(achados))
         # A IA disse os lugares dos 3 momentos (a frase, a vantagem e a chamada): as manchetes vão no vidro (P442 1).
         textos[CHAVE_DAS_MANCHETES] = MANCHETES_NO_VIDRO
-        if dados.get("cena") in cena_da_frase.CENAS:
-            textos["cena"] = dados["cena"]
+        cenas = cena_da_frase.da_resposta(dados)
+        if cenas:
+            textos["cenas"] = cenas
         onde = cena_da_frase.produto_no_comeco(dados.get("produto_em"))
         if onde:
             textos["produto_em"] = onde
@@ -3986,7 +4039,7 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         opcoes = ao_lado.submit(contextvars.copy_context().run, opcoes_da_frase_do_comeco, textos.get("nome") or nome,
                                 dados, bool(formula), video)
         ao_lado.shutdown(wait=False)
-        textos = _sem_marca_nos_textos(_com_a_frase_da_capa(str(dados.get("capa") or ""), textos, marcas), marcas)
+        textos = _sem_marca_nos_textos(_com_a_frase_da_capa(dados.get("capa"), textos, marcas), marcas)
         textos = _sem_promessa_nos_textos(_sem_promocao_nos_textos(textos, cupom), nome)
         # Sem a miniatura, o canto dela não precisa da 2ª pergunta.
         if lado != SEM_MINIATURA:
@@ -5342,62 +5395,11 @@ def _a_cena_da_frase(video, textos, produto, cor, pasta, musica="", mudo=False, 
         da_foto = 0.0 if mudo else SEGUNDOS_DA_FOTO if da_foto is None else da_foto
         base = None if mudo else _musica_da_cena(video, textos, musica, plano, da_foto + duracao, pasta)
         feita = cena_da_frase.fazer(quadro, frase, cena, pasta, cor=cor, centro=onde, base=base, da_foto=da_foto if base else 0.0)
-        if isinstance(feita, dict):
-            feita["musica"] = base          # o fecho segue com a mesma (_musica_do_fecho)
     except Exception as e:
         logger.warning(f"⚠️ [Edição] A cena da frase deu erro: {type(e).__name__}")
         feita = cena_da_frase.SEM_O_DESENHO
     cena_da_frase.registrar(feita)
     return feita if isinstance(feita, dict) else None
-
-
-def _musica_do_fecho(video, textos, musica, plano, corpo, da_cena=None):
-    """
-    A música que segue pelo fecho da cena (cena_da_frase.fazer_o_fecho, base), a mesma do vídeo: a nossa que já vai nele, do ponto
-    em que ele acaba, uma subindo enquanto a outra desce; a do próprio vídeo, no trecho parecido com o fim dela
-    (videos.continuacao_da_musica); ou, com alguém falando, a dele sem a voz, que já tocou na cena (da_cena, _musica_da_cena). None
-    sem música que siga. Os outros parâmetros: _musica_da_cena; corpo: os segundos do vídeo.
-    """
-    import estilos_da_edicao
-    do_plano = ((plano or {}).get("som") or {}).get("musica") or {}
-    nossa = do_plano.get("arquivo") or musica
-    if nossa:
-        return {"arquivo": nossa, "de": do_plano.get("de", videos.comeco_da_parte_cheia(nossa)), "anda": corpo - MUSICA_CRUZA,
-                "ganho_db": do_plano.get("ganho_db", estilos_da_edicao.MUSICA_COM_VOZ), "antes": MUSICA_CRUZA}
-    if _tem_fala(textos):
-        return {"arquivo": da_cena["arquivo"], "de": 0.0, "ganho_db": da_cena["ganho_db"], "antes": MUSICA_CRUZA / 2} \
-            if da_cena else None
-    segue = videos.continuacao_da_musica(video, cena_da_frase.LER_O_FECHO + 1.0)
-    return segue and {"arquivo": video, "de": segue[0], "ganho_db": ganho_do_som(videos.volume_do_som(video)), "antes": segue[2]}
-
-
-# A nossa música desce no meio segundo do fim do corpo (estilos_da_edicao.comando_do_som): a do fecho sobe no mesmo tempo.
-MUSICA_CRUZA = 0.5
-
-
-def _por_o_fecho(cena, video, pronto, textos, cor, pasta, musica="", mudo=False, plano=None, segundos=None):
-    """
-    Põe em cena["fecho"] o fecho do vídeo (cena_da_frase.fazer_o_fecho), quando ele cabe no tempo da Shopee Vídeo: a cena da
-    frase do começo de trás para a frente, por cima do último quadro. Sem ela, ou se ele não sai, o vídeo acaba como veio, e o
-    registro diz o porquê. pronto: o corpo do vídeo como vai ao ar; segundos: os da foto do começo; os outros parâmetros são os de
-    _a_cena_da_frase.
-    """
-    if not cena or not cena_da_frase.FECHO_LIGADO:
-        return
-    try:
-        corpo = videos.duracao(pronto)
-        inteiro = (SEGUNDOS_DA_FOTO if segundos is None else segundos) + cena["segundos"] + corpo
-        if not corpo or inteiro + cena_da_frase.tempos_do_fecho(cena["cena"])[2] > videos.TEMPO_NA_SHOPEE_VIDEO[1]:
-            feito = cena_da_frase.LONGO_DEMAIS
-        else:
-            base = None if mudo else _musica_do_fecho(video, textos, musica, plano, corpo, cena.get("musica"))
-            feito = cena_da_frase.fazer_o_fecho(videos.quadro_na_tela(pronto, None, do_arquivo=True), cena["cena"], pasta, cor, base)
-    except Exception as e:
-        logger.warning(f"⚠️ [Edição] O fecho da cena deu erro: {type(e).__name__}")
-        feito = cena_da_frase.SEM_O_DESENHO
-    cena_da_frase.registrar_o_fecho(feito)
-    if isinstance(feito, dict):
-        cena["fecho"] = feito
 
 
 # A foto do começo ia em silêncio em todo vídeo com som próprio: 1,5 s parado e mudo, bem onde quem rola a tela decide se fica
@@ -5424,19 +5426,9 @@ def _som_da_foto(video, textos, pasta, musica="", plano=None, segundos=None):
     return feito
 
 
-def segundos_da_cena(cena):
-    """(os segundos da cena da frase, os do fecho dela) no vídeo editado; 0 no que não foi."""
-    return (cena["segundos"], (cena.get("fecho") or {}).get("segundos", 0.0)) if cena else (0.0, 0.0)
-
-
 def segundos_a_mais(pronto):
     """Quantos segundos a edição pôs antes do vídeo neste vídeo pronto: a foto do começo e a cena da frase, quando foi com ela."""
     return SEGUNDOS_DA_FOTO + cena_da_frase.segundos_no(pronto)
-
-
-def segundos_no_fim(pronto):
-    """Quantos segundos o fecho da cena pôs depois do vídeo neste vídeo pronto; 0 no que foi sem ele."""
-    return cena_da_frase.do_fecho_no(pronto)
 
 
 def _largar_a_cena(pasta):
@@ -5527,7 +5519,7 @@ def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False,
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
                        corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0,
-                       som_da_capa=False, sem_a_miniatura=False, da_foto=False):
+                       som_da_capa=False, da_foto=False):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -5573,19 +5565,17 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     de edição do curso, P420 1 e P421 1: edicao_claude), a IA vê o vídeo como veio (video), e a edição vai no corpo,
     que já tem a legenda e os textos da skill: por cima dele vão só a capa, a seta, a miniatura e a chamada do fim,
     sem a legenda da fala, a frase do começo e a música de fundo (e, com sem_a_chamada, sem a chamada: a voz já a faz, e
-    o Claude pediu; com miniatura_em, a miniatura só entra nesse segundo dele, MINIATURA_EM; com sem_a_miniatura, não entra; com
+    o Claude pediu; com miniatura_em, a miniatura só entra nesse segundo dele, MINIATURA_EM; com
     som_da_capa, o som dele já traz, no começo, o da foto do começo); o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️ refaz do
     mesmo jeito ("da_skill" no que ele guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo. Com um estilo
     (estilos_da_edicao: a Zoeira ou o Dinâmico), o servidor faz o corpo nele, com a legenda, a música e os sons, e por
     cima vão as mesmas peças; o vídeo que não serve para o estilo vai com a edição de sempre. Nela, com um estilo pedido
     (também o Normal), o vídeo sem música nenhuma ganha a nossa, baixinha (P447 1), e anotar recebe em "estilo" o que
     saiu. tem_musica: o vídeo já chega com música (a nossa, por baixo da narração, ou a separada da fala), e nenhuma
-    outra entra. da_foto: o vídeo é o comercial feito com a foto do anúncio (comercial_da_foto): vai sem a miniatura, que seria a
-    mesma foto por cima do produto, e os textos dos estilos vão no alto, acima dele (estilos_da_edicao._faixa).
+    outra entra. da_foto: o vídeo é o comercial feito com a foto do anúncio (comercial_da_foto): os textos dos estilos vão no alto,
+    acima do produto e ao lado da miniatura (estilos_da_edicao._faixa).
     """
     escolhas = escolhas_certas(escolhas_do_painel() if escolhas is None else escolhas)
-    if da_foto or corpo_da_skill and sem_a_miniatura:
-        escolhas = dict(escolhas, miniatura=SEM_MINIATURA)
     if musica_no_lugar or corpo_da_skill:
         escolhas = dict(escolhas, legenda=False)
     if corpo_da_skill and miniatura_em:
@@ -5604,8 +5594,6 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     esperar_as_medidas = _adiantar_as_medidas(video) if produto and not corpo_da_skill else None
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
                             **({"formula": formula} if formula is not None else {})) if produto else {}
-    if da_foto and textos:
-        textos["da_foto"] = True
     etapas.feita("textos")
     if esperar_as_medidas:
         esperar_as_medidas()
@@ -5638,6 +5626,11 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # e aí os nossos textos do alto vão para o lado oposto ao dela. Sem ela também quando o Rafael a
     # desliga no painel, que diz o canto dela (P192 1).
     canto = canto_da_miniatura(video, textos, lado)
+    if corpo_da_skill:
+        # A IA viu os cantos livres no vídeo original, e não no editado.
+        canto = _canto_no_corpo(corpo_da_skill, dict(escolhas, miniatura=canto))
+    if da_foto and textos:
+        textos["da_foto"] = canto
     # Num corpo já editado, por cima vai só a chamada do fim, e a voz que já a faz a tira.
     com_estilo = bool(estilo and textos and not avisos and not corpo_da_skill and not musica_no_lugar)
     sem_a_nossa_chamada = com_estilo and escolhas["legenda"] and textos.get("chamada") and a_fala_ja_chama(textos)
@@ -5747,8 +5740,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         if no_video:
             abertura = (capa, no_video)
     if canto != lado:
-        registro_processos.registrar("shopee_video", PROCESSO_DO_CANTO, MINIATURA_NO_OUTRO_CANTO,
-                                     f"o do painel: {por_que_a_miniatura(textos, lado)}", ok=True)
+        if not corpo_da_skill:
+            registro_processos.registrar("shopee_video", PROCESSO_DO_CANTO, MINIATURA_NO_OUTRO_CANTO,
+                                         f"o do painel: {por_que_a_miniatura(textos, lado)}", ok=True)
         escolhas = dict(escolhas, miniatura=canto)
     miniatura = miniatura_no_video(textos, canto)
     if textos.get("canto_filmado"):
@@ -5776,8 +5770,6 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
         cena = _a_cena_da_frase(video, textos, produto, cor, pasta_da_cena, baixinha, bool(musica), plano)
         etapas.feita("cena")
-        _por_o_fecho(cena, video, corpo or com_musica or video, textos, cor, pasta_da_cena, baixinha, bool(musica), plano)
-        etapas.feita("fecho")
     # A foto do começo com som (_som_da_foto): o da cena já a cobre, e a nossa música, quando é o som do vídeo, também.
     som_da_abertura = videos.NO_CORPO if corpo_da_skill and som_da_capa else None
     if textos and not cena and not musica and not corpo_da_skill:
@@ -5797,7 +5789,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                              **({"cor_da_capa": list(cor_da_faixa(foto, na_capa, segunda))}
                                 if capa and pela_foto else {}),
                              **({"baixinha": a_baixinha[0]} if a_baixinha else {}),
-                             **({"cena": cena["cena"], "fecho": bool(cena.get("fecho"))} if cena else {})}
+                             **({"cena": cena["cena"]} if cena else {})}
     if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR and (cena or not corpo):
         # Quantos vídeos abrem com a frase do começo e quantos com o nome no lugar dela (P343 2).
         registro_processos.registrar("shopee_video", PROCESSO_DO_GANCHO,
@@ -5863,8 +5855,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         _anotar_a_abertura(anotar, formula, vez_da_frase if cena or comeco in (resumo.get("textos") or ()) else "")
         _largar_o_corpo(corpo if nome_do_estilo else com_musica)
         _largar_a_cena(pasta_da_cena)
-        antes, depois = segundos_da_cena(cena)
-        cena_da_frase.lembrar(destino, antes, depois)
+        cena_da_frase.lembrar(destino, cena["segundos"] if cena else 0.0)
         return "", (COM_LEGENDAS if resumo.get("textos") else SEM_LEGENDAS_NA_TELA) + avisado, detalhe
     sob = {}
     motivo_1 = editar(corpo or com_musica or video, foto, destino, avisos, musica, abertura, miniatura, outras_fotos,
@@ -5875,8 +5866,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         _registrar_o_volume(sob.get("volume"))
         _registrar_o_baixinho(som.get("baixinho"))
         _registrar_a_musica(som.get("musica"))
-        antes, depois = segundos_da_cena(cena)
-        cena_da_frase.lembrar(destino, antes, depois)
+        cena_da_frase.lembrar(destino, cena["segundos"] if cena else 0.0)
     # O Editor 1 vai sem os textos da tela: sem a cena, a frase do começo não aparece, e o vídeo fica de fora da medição.
     _anotar_a_abertura(anotar, formula, vez_da_frase if cena else "")
     _largar_o_corpo(corpo if nome_do_estilo else com_musica)
@@ -5951,8 +5941,13 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     (motivo, como): motivo "" quando saiu.
     """
     escolhas = escolhas_certas((guardado or {}).get("escolhas"))
+    # O corpo editado pelo Claude (edicao_claude) ou por um estilo: o vídeo guardado já traz a legenda e os textos dele; por
+    # cima, como no rascunho, só a capa, a seta, a miniatura e a chamada do fim.
+    da_skill = bool((guardado or {}).get("da_skill"))
     if lado in LADOS_DA_MINIATURA:
         escolhas["miniatura"] = lado
+    elif da_skill:
+        escolhas["miniatura"] = _canto_no_corpo(video, escolhas)
     if legenda is not None:
         escolhas["legenda"] = bool(legenda)
     textos = _textos_guardados((guardado or {}).get("textos"))
@@ -5978,9 +5973,6 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     if canto != escolhas_certas((guardado or {}).get("escolhas"))["miniatura"]:
         momentos = [{chave: valor for chave, valor in momento.items() if chave != "livre"} for momento in momentos]
     miniatura = miniatura_no_video(textos, canto)
-    # O rascunho do corpo editado pelo Claude (edicao_claude): o vídeo guardado é o corpo, com a legenda e os textos da
-    # skill; por cima, como no rascunho, só a capa, a seta, a miniatura e a chamada do fim.
-    da_skill = bool((guardado or {}).get("da_skill"))
     if not da_skill:
         videos.recorte_da_tela(video)
     legendas = []
@@ -5998,8 +5990,6 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
         pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
         cena = _a_cena_da_frase(video, textos, "", cor, pasta_da_cena, baixinha, mudo=bool(musica), qual=guardado["cena"],
                                 da_foto=segundos)
-        if guardado.get("fecho"):
-            _por_o_fecho(cena, video, com_som, textos, cor, pasta_da_cena, baixinha, mudo=bool(musica), segundos=segundos)
     som_da_abertura = videos.NO_CORPO if da_skill and guardado.get("som_da_capa") else None
     if textos and not cena and not musica and not da_skill:
         pasta_da_cena = pasta_da_cena or tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
@@ -6538,7 +6528,9 @@ def fazer_as_amostras_dos_textos():
         marcas = marcas_do_produto(dados.get("marcas"))
         feitas.append({
             "produto": nome, "formula": formula, "segundos": round(time.monotonic() - comeco, 1),
-            **{chave: str(dados.get(chave) or "") for chave in ("mostra", "dor", *MAXIMOS_DOS_TEXTOS)},
+            **{chave: str(dados.get(chave) or "") for chave in ("mostra", "dor", *MAXIMOS_DOS_TEXTOS) if chave != "capa"},
+            "capa": _com_a_frase_da_capa(dados.get("capa"), {"nome": generico}, marcas).get("capa", ""), "capas": dados.get("capa"),
+            "cenas": cena_da_frase.da_resposta(dados),
             "opcoes": [[opcao, por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {generico}", formula, marcas)]
                        for opcao in opcoes]})
         do_criador = texto_do_criador.achar(arquivo)
