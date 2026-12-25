@@ -4,7 +4,8 @@
  * - instalado pelo Chrome, servido pelo servidor dele (servidor/index.js): dados do TMDB, lista guardada na internet;
  * - dentro do Claude, como artifact: quem busca é o próprio Claude, e a lista fica no banco do artifact.
  *
- * Aqui ficam só a escolha entre os dois, as rotas (#lista, #catalogos, #sorteio, #ajustes e #t-<id>) e a barra de baixo.
+ * Aqui ficam só a escolha entre os dois, as rotas (#lista, #estante, #catalogos, #sorteio, #ajustes e #t-<id>) e a barra
+ * de baixo.
  */
 
 import { avisar, h, icone } from "./js/base.js";
@@ -17,11 +18,12 @@ import { criarPorta } from "./js/porta.js";
 import { pedirAoServidor } from "./js/servidor.js";
 import { criarTelaAjustes } from "./js/tela_ajustes.js";
 import { criarTelaCatalogos } from "./js/tela_catalogos.js";
+import { criarTelaEstante } from "./js/tela_estante.js";
 import { criarTelaLista } from "./js/tela_lista.js";
 import { criarTelaSorteio } from "./js/tela_sorteio.js";
 import { fonteTmdb } from "./js/tmdb.js";
 
-const VERSAO = "1.0";
+const VERSAO = "2.0";
 /** Se a chave do TMDB já foi posta, para o app abrir sem internet do mesmo jeito que abre com ela. */
 const TEM_CHAVE = "quero-ver:tem-chave";
 
@@ -29,11 +31,13 @@ estado.noClaude = typeof window.claude?.use === "function";
 
 const casca = document.getElementById("casca");
 const porta = criarPorta(document.getElementById("porta"));
+const aoVoltar = () => voltar("#lista");
 const telas = {
-  lista: criarTelaLista(),
+  lista: criarTelaLista({ aoVerTudo }),
+  estante: criarTelaEstante({ aoVoltar }),
   catalogos: criarTelaCatalogos(),
   sorteio: criarTelaSorteio(),
-  ajustes: criarTelaAjustes({ aoSair: sair, aoMudarChave: () => ligarTmdb(true), versao: VERSAO }),
+  ajustes: criarTelaAjustes({ aoVoltar, aoSair: sair, aoMudarChave: () => ligarTmdb(true), versao: VERSAO }),
 };
 const ficha = criarFicha(document.getElementById("ficha"), { aoFechar: () => voltar(`#${atual}`) });
 
@@ -51,6 +55,8 @@ let passos = 0;
 let veioDaLista = false;
 let onde = null;
 const rolagens = {};
+/** A tela que não tem botão próprio na barra acende o de quem a abriu. */
+const NA_BARRA = { estante: "lista" };
 
 function trocarDeTela(nome) {
   if (atual) {
@@ -64,7 +70,7 @@ function trocarDeTela(nome) {
   scrollTo(0, rolagens[nome] || 0);
   document.title = nome === "lista" ? "Quero Ver" : `${tela.nome} · Quero Ver`;
   for (const elo of document.querySelectorAll(".barra a")) {
-    if (elo.hash === `#${nome}`) elo.setAttribute("aria-current", "page");
+    if (elo.hash === `#${NA_BARRA[nome] || nome}`) elo.setAttribute("aria-current", "page");
     else elo.removeAttribute("aria-current");
   }
 }
@@ -111,6 +117,13 @@ function irPara(nome) {
     location.hash = nome;
   } else if (nome === "lista" && veioDaLista) voltar("#lista");
   else location.replace(`#${nome}`);
+}
+
+/** Abre a estante do começo, em "quero" ou "visto". */
+function aoVerTudo(qual) {
+  telas.estante.mostrar(qual);
+  delete rolagens.estante;
+  irPara("estante");
 }
 
 const barra = document.querySelector(".barra");

@@ -153,7 +153,7 @@ function bancoDoClaude() {
   });
   const collection = (nome) => {
     const tudo = () => ({ docs: [...dados.keys()].filter((c) => c.startsWith(`${nome}/`)).map(foto), metadata: { fromCache: false } });
-    return { onSnapshot: (f) => ouvintes.push(() => f(tudo())) && f(tudo()) };
+    return { get: async () => tudo(), onSnapshot: (f) => ouvintes.push(() => f(tudo())) && f(tudo()) };
   };
   return { doc, collection, dados, falhas };
 }
@@ -174,11 +174,26 @@ test("dentro do Claude: guarda no banco do artifact, tenta de novo na falha pass
   guarda.salvar({ id: "claude-dark-2017", titulo: "Dark" });
   await folga();
   assert.deepEqual(avisos, ["cheio"]);
-  guarda.salvarCatalogo("netflix-tudo-todos", { itens: [1], em: 5 });
-  assert.deepEqual(await guarda.lerCatalogo("netflix-tudo-todos"), { itens: [1], em: 5 });
-  await folga();
-  assert.equal(await guarda.lerCatalogo("outro"), null);
   guarda.apagar("claude-duna-2021");
   await folga();
   assert.deepEqual(visto.titulos, []);
+});
+
+test("os catálogos: dentro do Claude, os de antes e os de agora ficam à mão; no celular, somem com a saída da pessoa", async () => {
+  const db = bancoDoClaude();
+  db.dados.set("catalogos/netflix-tudo-todos", { itens: [1], em: 5 });
+  const guarda = guardaDoClaude(db, { pausa: async () => {} });
+  guarda.abrir({ aoChegar() {}, aoFalhar() {} });
+  assert.deepEqual([...await guarda.lerCatalogos()], [["netflix-tudo-todos", { itens: [1], em: 5 }]]);
+  guarda.salvarCatalogo("hbomax-tudo-todos", { itens: [2], em: 6 });
+  await folga();
+  assert.deepEqual([...(await guarda.lerCatalogos()).keys()], ["netflix-tudo-todos", "hbomax-tudo-todos"]);
+  assert.deepEqual(db.dados.get("catalogos/hbomax-tudo-todos"), { itens: [2], em: 6 });
+
+  const a = await (await nuvem()).celular();
+  assert.equal((await a.guarda.lerCatalogos()).size, 0);
+  a.guarda.salvarCatalogo("sugestoes", { chave: "x", itens: [3], em: 7 });
+  assert.deepEqual((await a.guarda.lerCatalogos()).get("sugestoes"), { chave: "x", itens: [3], em: 7 });
+  a.guarda.esquecer();
+  assert.equal((await a.guarda.lerCatalogos()).size, 0);
 });

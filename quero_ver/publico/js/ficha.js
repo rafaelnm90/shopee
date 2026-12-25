@@ -1,10 +1,13 @@
-/** A ficha de um título, que abre por cima da tela em que a pessoa está. O voltar do celular fecha, porque ela tem endereço próprio. */
+/**
+ * A ficha de um título, com a caixinha dele na prateleira e os dados na beirada. Abre por cima da tela em que a pessoa
+ * está, e o voltar do celular fecha, porque ela tem endereço próprio.
+ */
 
-import { avisar, h, icone, linhaCurta, normalizar, nota, plural, quando } from "./base.js";
-import { IMAGENS, cartaz } from "./capa.js";
+import { avisar, duracao, h, icone, nomeDoTipo, normalizar, nota, plural, quando } from "./base.js";
+import { IMAGENS, caixinha } from "./capa.js";
 import { ondeVer } from "./filtros.js";
 import { adicionar, completar, editar, estado, marcarVisto, naLista, novidadeDe, remover } from "./nucleo.js";
-import { cartaoDoCatalogo, conhecidos, eloDeFora, explicar, grade, lembrar } from "./pecas.js";
+import { cartaoDoCatalogo, conhecidos, eloDeFora, explicar, lembrar, prateleira } from "./pecas.js";
 import { SERVICOS, buscaNoJustWatch, buscaNoServico, dadosDoServico } from "./servicos.js";
 
 const VALIDADE = 30 * 60 * 1000;
@@ -84,9 +87,8 @@ export function criarFicha(raiz, { aoFechar }) {
 
   function linhaDoServico(t, s, texto) {
     const dados = dadosDoServico(s.s, s.nome);
-    const marca = s.logo
-      ? h("img", { class: "marca", src: `${IMAGENS}w92${s.logo}`, alt: "", loading: "lazy", crossorigin: "anonymous" })
-      : h("span", { class: "marca", "aria-hidden": "true", estilo: { "--cor": dados.cor, "--tinta": dados.tinta } }, dados.nome[0].toUpperCase());
+    const letra = h("span", { class: "marca", "aria-hidden": "true", estilo: { "--cor": dados.cor, "--tinta": dados.tinta } }, dados.nome[0].toUpperCase());
+    const marca = s.logo ? h("img", { class: "marca", src: `${IMAGENS}w92${s.logo}`, alt: "", loading: "lazy", crossorigin: "anonymous", onerror: () => marca.replaceWith(letra) }) : letra;
     const destino = buscaNoServico(s.s, t.titulo) || t.onde.link || buscaNoJustWatch(t.titulo);
     return h("li", null, marca,
       h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, texto)),
@@ -143,37 +145,46 @@ export function criarFicha(raiz, { aoFechar }) {
     return conteudo.length ? h("p", { class: "creditos" }, conteudo) : null;
   }
 
+  /** O gênero e, na série, quantos episódios e de quanto tempo: "Drama · Crime · 62 episódios de 49 min". */
+  function sobreOTitulo(t) {
+    const cadaUm = t.tipo === "serie" && t.duracao ? `${t.duracao} min` : "";
+    const episodios = t.episodios ? plural(t.episodios, "episódio", "episódios") + (cadaUm && ` de ${cadaUm}`) : cadaUm && `${cadaUm} por episódio`;
+    return [...(t.generos || []), episodios].filter(Boolean).join(" · ");
+  }
+
   function corpo(t) {
     const chegou = novidadeDe(t);
     const outroNome = t.original && normalizar(t.original) !== normalizar(t.titulo) ? t.original : "";
-    const linha = [linhaCurta(t), t.tipo === "serie" && t.duracao && `${t.duracao} min por episódio`].filter(Boolean).join(" · ");
-    const parecidos = frescas.get(id)?.ficha.parecidos || [];
-    const trilho = parecidos.length ? grade(cartaoDoCatalogo, { classe: "trilho parecidos", rotulo: "Parecidos" }) : null;
-    trilho?.mostrar(parecidos);
+    const tamanho = t.tipo === "serie" ? t.temporadas && plural(t.temporadas, "temporada", "temporadas") : duracao(t.duracao);
+    const sobre = sobreOTitulo(t);
+    const { parecidos } = frescas.get(id)?.ficha || {};
+    const parecida = parecidos?.length ? prateleira(cartaoDoCatalogo, { nome: "Parecidos", onde: "nos parecidos" }) : null;
+    parecida?.el.classList.add("parecidos");
+    parecida?.mostrar(parecidos);
     return [
-      h("div", { class: "ficha-fundo" }, t.fundo && h("img", { src: `${IMAGENS}w780${t.fundo}`, alt: "", crossorigin: "anonymous" })),
+      h("div", { class: "ficha-fundo" }, t.fundo && h("img", { src: `${IMAGENS}w780${t.fundo}`, alt: "", crossorigin: "anonymous", onerror: (evento) => evento.target.remove() })),
       h("header", { class: "ficha-cabeca" },
-        h("span", { class: "quadro" }, cartaz(t)),
-        h("div", null,
+        caixinha(t),
+        h("div", { class: "ficha-nome" },
           h("h1", { id: "ficha-nome" }, t.titulo),
           outroNome && h("p", { class: "apoio" }, outroNome),
-          h("p", null, linha),
-          h("p", { class: "ficha-marcas" },
-            t.classificacao && h("span", { class: "classificacao", dados: { idade: t.classificacao }, "aria-label": t.classificacao === "L" ? "Livre" : `${t.classificacao} anos` }, t.classificacao),
-            t.nota && h("span", { class: "ficha-nota" }, h("strong", null, nota(t.nota)), ` no ${t.tmdb ? "TMDB" : "IMDb"}`)))),
+          t.nota && h("p", { class: "ficha-nota" }, h("strong", null, nota(t.nota)), ` no ${t.tmdb ? "TMDB" : "IMDb"}`)),
+        h("p", { class: "ficha-beirada" },
+          [nomeDoTipo(t.tipo), t.ano, tamanho].filter(Boolean).map((dado) => h("span", { class: "dado" }, String(dado))),
+          t.classificacao && h("span", { class: "classificacao", dados: { idade: t.classificacao }, "aria-label": t.classificacao === "L" ? "Livre" : `${t.classificacao} anos` }, t.classificacao))),
       botoesDaLista(t),
       chegou && h("p", { class: "novidades" }, `Chegou em ${dadosDoServico(chegou.s, ondeVer(t).find((s) => s.s === chegou.s)?.nome).nome} em ${quando(chegou.em)}.`),
       situacao && !["carregando", "pesquisando"].includes(situacao) && h("p", { class: "apoio", role: "status" }, situacao),
       ondeAssistir(t),
       pedidoAoClaude(t),
-      (t.sinopse || t.generos?.length) && h("section", null,
+      (t.sinopse || sobre) && h("section", null,
         h("h2", null, "Sinopse"),
         h("p", { class: "sinopse", lang: t.sinopseEmIngles ? "en" : null }, t.sinopse || "Sem sinopse."),
         t.sinopseEmIngles && h("p", { class: "apoio menor" }, "Ainda sem sinopse em português."),
-        t.generos?.length && h("p", { class: "apoio" }, [...t.generos, t.episodios && plural(t.episodios, "episódio", "episódios")].filter(Boolean).join(" · "))),
+        sobre && h("p", { class: "apoio" }, sobre)),
       h("section", null, eloDeFora(t.trailer ? `https://www.youtube.com/watch?v=${t.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${t.titulo} ${t.ano || ""} trailer`)}`, "botao largo", icone("trailer"), t.trailer ? "Ver o trailer" : "Procurar o trailer")),
       creditos(t),
-      trilho && h("section", null, h("h2", null, "Parecidos"), trilho.el),
+      parecida?.el,
     ];
   }
 

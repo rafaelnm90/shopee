@@ -1,6 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#2a0d1d"/>
-  <path fill="#fff6e6" fill-rule="evenodd" d="M246 74a172 172 0 1 0 0 344 172 172 0 0 0 0-344ZM184 164c0-10 11-16 20-11l108 65c8 5 8 17 0 22l-108 65c-9 5-20-1-20-11Z"/>
-  <path d="M322 332 412 422" stroke="#2a0d1d" stroke-width="96" stroke-linecap="round"/>
-  <path d="M322 332 412 422" stroke="#ff5436" stroke-width="60" stroke-linecap="round"/>
+  <defs>
+    <radialGradient id="parede" cy=".44" r=".7"><stop stop-color="#4a34b4"/><stop offset="1" stop-color="#130f40"/></radialGradient>
+    <filter id="luz" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="15"/></filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#parede)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g filter="url(#luz)" stroke-width="32"><rect x="72" y="134" width="368" height="244" rx="34" stroke="#00b7ff"/><circle cx="176" cy="268" r="46" stroke="#ff1f95"/><circle cx="336" cy="268" r="46" stroke="#ff1f95"/></g>
+    <rect x="72" y="134" width="368" height="244" rx="34" stroke="#8ff0ff" stroke-width="20"/>
+    <rect x="72" y="134" width="368" height="244" rx="34" stroke="#effdff" stroke-width="8"/>
+    <g stroke="#ff6fc0" stroke-width="22"><circle cx="176" cy="268" r="46"/><circle cx="336" cy="268" r="46"/></g>
+    <g stroke="#ffe3f3" stroke-width="9"><circle cx="176" cy="268" r="46"/><circle cx="336" cy="268" r="46"/></g>
+    <path d="M150 178h212" stroke="#ffe04a" stroke-width="18"/>
+  </g>
 </svg>

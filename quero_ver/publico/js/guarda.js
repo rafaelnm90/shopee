@@ -5,7 +5,8 @@
  *   seguida, sozinha. No celular novo ou resetado, a lista volta de lá.
  * - guardaDoClaude, na versão que abre dentro do Claude: o banco do próprio artifact, na conta da pessoa.
  *
- * Comandos: abrir({aoChegar, aoFalhar, aoMudarNuvem}), salvar(titulo), apagar(id), salvarAjustes(ajustes).
+ * Comandos: abrir({aoChegar, aoFalhar, aoMudarNuvem}), salvar(titulo), apagar(id), salvarAjustes(ajustes) e, para o que
+ * dá para buscar de novo (os catálogos do Claude, as sugestões do dia), lerCatalogos() e salvarCatalogo(chave, dados).
  * O aoChegar recebe {titulos, ajustes, confirmado}: sem a confirmação, uma lista vazia pode ser só a internet demorando.
  */
 
@@ -154,13 +155,23 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
     apagar: (id) => mudar(`titulos/${id}`, null),
     salvarAjustes: (ajustes) => mudar(AJUSTES, ajustes),
 
+    /** Só neste aparelho: não precisa ir ao servidor. */
+    lerCatalogos: async () => new Map(Object.entries(ler("catalogos", {}))),
+    salvarCatalogo(chave, dados) {
+      try {
+        loja.setItem(NO_CELULAR + "catalogos", JSON.stringify({ ...ler("catalogos", {}), [chave]: dados }));
+      } catch {
+        // Sem espaço no celular: da próxima vez o app busca de novo.
+      }
+    },
+
     /** Tira tudo deste aparelho (o servidor continua com a lista). */
     esquecer() {
       clearTimeout(relogio);
       itens = {};
       saida = new Set();
       ate = 0;
-      for (const nome of ["itens", "saida", "ate"]) loja.removeItem(NO_CELULAR + nome);
+      for (const nome of ["itens", "saida", "ate", "catalogos"]) loja.removeItem(NO_CELULAR + nome);
     },
   };
 }
@@ -172,6 +183,8 @@ export function guardaDoClaude(db, { sorte = Math.random, pausa = (ms) => new Pr
   let ouvir = {};
   let titulos = null;
   let ajustes = null;
+  /** A promessa do Map com os catálogos que o Claude já montou: lidos uma vez, abrem na hora em qualquer filtro. */
+  let catalogos = null;
 
   function contar() {
     if (!titulos || !ajustes) return;
@@ -228,13 +241,18 @@ export function guardaDoClaude(db, { sorte = Math.random, pausa = (ms) => new Pr
     apagar: (id) => mudar(`titulos/${id}`, null),
     salvarAjustes: (novos) => mudar(AJUSTES, novos),
 
-    /** Os catálogos que o Claude já montou ficam guardados: abrir de novo não gasta outra pesquisa. */
-    async lerCatalogo(chave) {
-      const pronto = esperando.get(`catalogos/${chave}`);
-      if (pronto) return pronto;
-      const s = await db.doc(`catalogos/${chave}`).get();
-      return s.exists ? s.data() : null;
+    async lerCatalogos() {
+      catalogos ??= db.collection("catalogos").get().then((s) => new Map(s.docs.map((d) => [d.id, d.data()])));
+      try {
+        return await catalogos;
+      } catch (erro) {
+        catalogos = null;
+        throw erro;
+      }
     },
-    salvarCatalogo: (chave, dados) => mudar(`catalogos/${chave}`, dados),
+    salvarCatalogo(chave, dados) {
+      mudar(`catalogos/${chave}`, dados);
+      this.lerCatalogos().then((todos) => todos.set(chave, dados)).catch(() => {});
+    },
   };
 }

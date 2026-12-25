@@ -4,6 +4,7 @@
  */
 
 import { ErroDaFonte, hoje } from "./base.js";
+import { ondeVer } from "./filtros.js";
 import { nomesDosGeneros, numerosDoGenero } from "./generos.js";
 import { pedirAoServidor } from "./servidor.js";
 import { SERVICOS, semRepetir, servicoPeloNome } from "./servicos.js";
@@ -11,6 +12,10 @@ import { SERVICOS, semRepetir, servicoPeloNome } from "./servicos.js";
 const LINGUA = "pt-BR";
 const PAIS = "BR";
 const CAMINHO = { filme: "movie", serie: "tv" };
+
+/** As sugestões: quantos títulos da pessoa dão palpite e quantos palpites têm o streaming conferido. */
+const PALPITEIROS = 6;
+const PALPITES = 20;
 
 const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
 
@@ -48,6 +53,9 @@ export function ondeNoBrasil(resposta) {
     );
   return { assinatura: lista("flatrate"), gratis: lista("free", "ads"), aluguel: lista("rent"), compra: lista("buy"), link: br.link || null };
 }
+
+/** Um recomendado do TMDB, que pode ser do outro tipo; quando ele não diz, é do mesmo de quem recomendou. */
+const recomendado = (item, tipo) => resumoDoItem(item, { tv: "serie", movie: "filme" }[item.media_type] || tipo);
 
 const nomes = (lista, quantos) => (lista || []).map((p) => p.name).filter(Boolean).slice(0, quantos);
 
@@ -197,7 +205,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, pausa = esperar } =
       ficha.parecidos = (item.recommendations?.results || [])
         .filter((i) => i.poster_path)
         .slice(0, 12)
-        .map((i) => resumoDoItem(i, i.media_type === "tv" ? "serie" : i.media_type === "movie" ? "filme" : tipo));
+        .map((i) => recomendado(i, tipo));
       if (!ficha.sinopse) {
         // Título ainda sem tradução: a sinopse em inglês é melhor que nenhuma.
         const original = await pedir(`${CAMINHO[tipo]}/${numero}`, { language: "en-US" }, sinal).catch(() => null);
@@ -215,6 +223,24 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, pausa = esperar } =
         itens: intercalar(ordem, ...lados.map((l) => l.itens)),
         temMais: lados.some((l) => pagina < l.paginas),
       };
+    },
+
+    /**
+     * Títulos para o gosto da pessoa: os que o TMDB recomenda a quem viu os últimos que ela guardou (`titulos`, os mais
+     * recentes primeiro). O recomendado por mais de um pesa mais, e os que estão num streaming dela vêm na frente.
+     */
+    async sugerir({ titulos, meus, jaTem }, { sinal } = {}) {
+      const respostas = await Promise.allSettled(titulos.filter((t) => t.tmdb).slice(0, PALPITEIROS)
+        .map(async (t) => (await pedir(`${CAMINHO[t.tipo]}/${t.tmdb}/recommendations`, { language: LINGUA, page: 1 }, sinal)).results.map((i) => recomendado(i, t.tipo))));
+      const falhou = respostas.find((r) => r.status === "rejected");
+      if (falhou && respostas.every((r) => r.status === "rejected")) throw falhou.reason;
+      const pesos = new Map();
+      for (const { value: recomendados = [] } of respostas)
+        recomendados.forEach((t, lugar) => t.poster && !jaTem(t) && pesos.set(t.id, { t, peso: (pesos.get(t.id)?.peso || 0) + 2 - lugar / recomendados.length }));
+      const palpites = [...pesos.values()].sort((a, b) => b.peso - a.peso).slice(0, PALPITES).map(({ t }) => t);
+      await Promise.all(palpites.map(async (t) => (t.onde = await this.ondeAssistir(t, { sinal }).catch(() => null))));
+      const nosMeus = (t) => ondeVer(t).some((s) => meus.includes(s.s));
+      return [...palpites.filter(nosMeus), ...palpites.filter((t) => !nosMeus(t))];
     },
 
     /** Um título bom ao acaso dos catálogos, para quando a lista da pessoa não ajuda. */

@@ -22,11 +22,13 @@ export function h(nome, props, ...filhos) {
 const TRACOS = {
   busca: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM15.3 15.3 20 20",
   ajustes: "M4 7h9M17 7h3M4 17h3M11 17h9M13 4.5v5M7 14.5v5",
-  lista: "M5 4h6v7H5zM13 4h6v7h-6zM5 13h6v7H5zM13 13h6v7h-6z",
+  lista: "M4 4.5h4.5V17H4zM10.5 4.5H15V17h-4.5zM17 5.8l3.4-.9 2.6 11.2-3.3.8zM2.5 20.5h19",
   catalogos: "M3.5 5h17v11.5h-17zM8.5 20h7M12 16.5V20",
   mais: "M12 5v14M5 12h14",
   feito: "m5 12.5 4.5 4.5L19 7.5",
   voltar: "M14.5 5 7.5 12l7 7",
+  antes: "M20 12H5M11 6l-6 6 6 6",
+  depois: "M4 12h15M13 6l6 6-6 6",
   fechar: "M6 6l12 12M18 6 6 18",
   abrir: "M13 5h6v6M19 5l-8.5 8.5M17 14v5H5V7h5",
   trailer: "M8 5.5v13l10.5-6.5z",
@@ -85,7 +87,7 @@ export class ErroDaFonte extends Error {
   }
 }
 
-const nomeDoTipo = (tipo) => (tipo === "serie" ? "Série" : "Filme");
+export const nomeDoTipo = (tipo) => (tipo === "serie" ? "Série" : "Filme");
 
 /** 155 vira "2h35"; 45 vira "45 min". */
 export function duracao(minutos) {

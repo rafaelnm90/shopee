@@ -10,12 +10,13 @@ import { formularioDaChave } from "./tela_ajustes.js";
 /** Cada passo devolve uma promessa que se cumpre quando a pessoa termina ele. */
 export function criarPorta(raiz) {
   const topo = letreiro();
+  topo.el.classList.add("da-casa");
+  topo.escrever({ nome: "Locadora", baixo: "Quero ver" });
   const corpo = h("div", { class: "porta-corpo" });
   raiz.replaceChildren(h("div", { class: "tela" }, topo.el, corpo));
 
-  const passo = (baixo, montar) => new Promise((pronto) => {
+  const passo = (montar) => new Promise((pronto) => {
     raiz.hidden = false;
-    topo.escrever({ nome: "Quero ver", baixo });
     corpo.replaceChildren(...montar(pronto).filter(Boolean));
     raiz.scrollTop = 0;
   });
@@ -26,16 +27,16 @@ export function criarPorta(raiz) {
 
     /** `nova`: a pessoa cria a senha; senão, entra com a que já tem. Devolve true quando a senha já existia. */
     senha({ nova }) {
-      return passo(nova ? "Primeira vez" : "Que bom te ver de novo", (pronto) => {
+      return passo((pronto) => {
         const campo = h("input", { type: "password", id: "senha", autocomplete: nova ? "new-password" : "current-password", minlength: nova ? 6 : null, maxlength: 200, required: true });
         const mostrar = h("input", { type: "checkbox", id: "mostrar-senha", onchange: () => (campo.type = mostrar.checked ? "text" : "password") });
         const resposta = h("p", { class: "resposta", role: "status" });
         const botao = h("button", { type: "submit", class: "botao forte grande" }, nova ? "Criar a senha" : "Entrar");
         return [
-          h("h2", null, nova ? "Crie a senha da sua lista" : "Entre com a sua senha"),
+          h("h2", null, nova ? "Crie a senha da sua lista" : "Que bom te ver de novo"),
           h("p", { class: "apoio" }, nova
             ? "A lista fica guardada na internet, e a senha é só sua. É com ela que tudo volta se você trocar ou resetar o celular."
-            : "A lista que está guardada na internet volta inteira para este celular."),
+            : "Entre com a sua senha: a lista que está guardada na internet volta inteira para este celular."),
           h("form", {
             class: "formulario",
             onsubmit: async (evento) => {
@@ -64,7 +65,7 @@ export function criarPorta(raiz) {
 
     /** Devolve true quando a chave foi guardada e false quando a pessoa deixou para depois. */
     chave() {
-      return passo("Falta a chave dos filmes", (pronto) => [
+      return passo((pronto) => [
         h("h2", null, "Ligue a busca de filmes e séries"),
         h("p", { class: "apoio" }, "Os dados vêm do TMDB, um site grátis. Ele pede uma chave, que você cria e põe aqui uma vez só."),
         formularioDaChave(() => pronto(true)),
@@ -73,7 +74,7 @@ export function criarPorta(raiz) {
     },
 
     streamings() {
-      return passo("O que você assina?", (pronto) => {
+      return passo((pronto) => {
         // Quem toca em Pronto sem mexer em nada fica com o que já estava aceso.
         let escolha = { meus: estado.ajustes.meus, nomes: estado.ajustes.nomes || {} };
         return [
@@ -92,7 +93,7 @@ export function criarPorta(raiz) {
 
     /** Sem conseguir abrir: diz o porquê e espera a pessoa tentar de novo. */
     tentarDeNovo(porque) {
-      return passo("Não abriu ainda", (pronto) => [
+      return passo((pronto) => [
         h("h2", null, "Não consegui abrir a sua lista"),
         h("p", { class: "apoio" }, porque),
         h("button", { type: "button", class: "botao forte grande", onclick: () => pronto() }, "Tentar de novo"),

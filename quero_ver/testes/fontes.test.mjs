@@ -107,6 +107,19 @@ test("o sorteio dos catálogos só traz os bem avaliados dos streamings pedidos"
   assert.deepEqual(await fonte.aoAcaso({ ids: ["netflix"], tipo: "serie", genero: "Música" }), []);
 });
 
+test("as sugestões do TMDB: as mais recomendadas, com as dos streamings da pessoa na frente e sem o que ela já tem", async () => {
+  const { fonte, pedidos } = doTmdb();
+  const lista = [["filme", 438631], ["filme", 27205], ["serie", 70523]].map(([tipo, tmdb]) => ({ id: `${tipo}-${tmdb}`, tipo, tmdb, titulo: "x" }));
+  const tem = new Set(lista.map((t) => t.id));
+  const itens = await fonte.sugerir({ titulos: [...lista, { id: "manual-x", tipo: "filme", titulo: "Fita" }], meus: ["netflix"], jaTem: (t) => tem.has(t.id) });
+  assert.ok(itens.length > 6 && itens.every((t) => !tem.has(t.id) && t.poster));
+  const nosMeus = itens.map((t) => Boolean(t.onde?.assinatura.some((s) => s.s === "netflix")));
+  assert.ok(nosMeus[0] && !nosMeus.at(-1), "tem dos dois");
+  assert.deepEqual(nosMeus, [...nosMeus].sort((a, b) => b - a));
+  assert.equal(pedidos.filter((p) => /recommendations$/.test(p.caminho)).length, 3, "o cadastrado à mão não tem recomendação");
+  await assert.rejects(doTmdb().fonte.sugerir({ titulos: [{ id: "filme-1", tipo: "filme", tmdb: 1 }], meus: [], jaTem: () => false }), { motivo: "sumiu" });
+});
+
 test("pedidos demais de uma vez: espera e tenta de novo uma vez", async () => {
   const { fonte, pedidos } = doTmdb({ antes: (vez) => {
     if (vez === 1) throw new ErroDaFonte("devagar");
@@ -146,6 +159,12 @@ test("a pesquisa do Claude: o que chegou antes da queda vale, e cada erro vira u
   assert.deepEqual(parciais, [1]);
   assert.deepEqual([chamadas[0].opcoes.webSearch, chamadas[0].opcoes.cache], [true, false]);
   assert.ok(chamadas[0].pedido.includes('"duna"'));
+
+  await boa.catalogo({ servicos: ["Netflix", "MUBI"], tipo: "serie", genero: "Drama", menos: ["Dark"] });
+  assert.match(chamadas[1].pedido, /no Brasil hoje: Netflix, MUBI\.\nA resposta tem 20 séries, todos do gênero Drama: /);
+  assert.ok(chamadas[1].pedido.includes('Não repita estes, que já estão na tela: ["Dark"]'));
+  await boa.sugerir({ titulos: [{ titulo: 'Ela disse "oi"' }, { titulo: "Dark" }], servicos: ["Netflix"] });
+  assert.ok(chamadas[2].pedido.includes('["Ela disse \\"oi\\"","Dark"]') && chamadas[2].pedido.includes("no Brasil hoje: Netflix."));
 
   const caiu = await com(async () => {
     throw Object.assign(new Error(""), { code: "rate_limited", text: '{"titulos":[{"titulo":"Duna"},{"titulo":"Da' });

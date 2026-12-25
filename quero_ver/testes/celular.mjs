@@ -35,8 +35,13 @@ export async function abrirCelular(navegador, casa, { tela = [393, 852], claude 
   const celular = { pagina, contexto, erros };
   celular.botao = (nome, onde = pagina) => onde.getByRole("button", { name: nome, exact: typeof nome === "string" });
   celular.elo = (nome, onde = pagina) => onde.getByRole("link", { name: nome, exact: typeof nome === "string" });
-  /** Os nomes dos cartazes que estão na tela, na ordem. */
-  celular.cartazes = (rotulo) => pagina.getByRole("list", { name: rotulo }).locator(".cartao").evaluateAll((elos) => elos.map((e) => e.getAttribute("aria-label").split(", ")[0]));
+  /** Os nomes das caixinhas de uma prateleira ou grade, na ordem. */
+  celular.cartazes = async (rotulo) => {
+    const lista = pagina.getByRole("list", { name: rotulo });
+    // A tela troca um instante depois do toque.
+    await lista.waitFor();
+    return lista.locator(".cartao").evaluateAll((elos) => elos.map((e) => e.getAttribute("aria-label").split(", ")[0]));
+  };
   celular.letreiro = () => pagina.locator(".letreiro:visible").innerText().then((t) => t.replace(/\s+/g, " "));
   celular.fiscalizar = (nome) => fiscalizar(pagina, nome);
   celular.fechar = async () => {
@@ -91,12 +96,16 @@ export async function fiscalizar(pagina, nome) {
     rolo.scrollTop = 1e6;
     for (const el of tocaveis) {
       const c = el.getBoundingClientRect();
-      const [x, y] = [c.left + c.width / 2, c.top + c.height / 2];
+      const [meioX, meioY] = [c.left + c.width / 2, c.top + c.height / 2];
       // O que ainda está para o lado, num trilho que se arrasta, não conta.
       const { left, right } = (el.closest(".trilho") || document.documentElement).getBoundingClientRect();
-      if (y < 0 || y > innerHeight || x < left || x > right) continue;
-      const emCima = document.elementFromPoint(x, y);
-      if (emCima && !el.contains(emCima) && !emCima.closest("label")?.contains(el) && !emCima.closest("#aviso")) achadas.add(`tampado por ${quem(emCima)}: ${quem(el)}`);
+      if (meioY < 0 || meioY > innerHeight || meioX < left || meioX > right) continue;
+      // O meio e o meio de cada lado: um botão com só um pedaço coberto também está errado.
+      for (const [x, y] of [[meioX, meioY], [meioX, c.top + 4], [meioX, c.bottom - 4], [c.left + 4, meioY], [c.right - 4, meioY]]) {
+        const emCima = document.elementFromPoint(x, y);
+        // O que passa por baixo do cabeçalho grudado no alto aparece rolando; o Limpar mora dentro do campo da busca.
+        if (emCima && !el.contains(emCima) && !emCima.contains(el) && !emCima.closest("label")?.contains(el) && !emCima.closest("#aviso, .cabeceira")) achadas.add(`tampado por ${quem(emCima)}: ${quem(el)}`);
+      }
     }
     rolo.scrollTop = antes;
     return [...achadas];

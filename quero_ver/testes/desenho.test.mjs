@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { larguraDoTexto, linhasDaCapa, repartir } from "../publico/js/capa.js";
+import { DO_NEON, larguraDoTexto, linhasDaCapa, repartir } from "../publico/js/capa.js";
 import { linhasDoLetreiro } from "../publico/js/pecas.js";
 
 const NOMES = ["It", "1917", "Duna", "O Auto da Compadecida", "Interestelar", "Onde os Fracos Não Têm Vez", "A Viagem de Chihiro", "Pneumonoultramicroscopicossilicovulcanoconiótico",
@@ -22,7 +22,7 @@ test("no letreiro, o nome cabe na largura e na altura reservada", () => {
   for (const nome of NOMES) {
     const { corpo, linhas } = linhasDoLetreiro(nome, { maximo: 3, altura: 36 });
     assert.ok(linhas.length >= 1 && linhas.length <= 3, nome);
-    for (const linha of linhas) assert.ok(corpo * larguraDoTexto(linha) <= 90.1, `${nome}: ${linha}`);
+    for (const linha of linhas) assert.ok(corpo * larguraDoTexto(linha, DO_NEON) <= 82.1, `${nome}: ${linha}`);
     assert.ok(corpo * linhas.length * 1.1 <= 36.1, nome);
   }
   assert.equal(linhasDoLetreiro("Meus streamings", { maximo: 1 }).linhas.length, 1);

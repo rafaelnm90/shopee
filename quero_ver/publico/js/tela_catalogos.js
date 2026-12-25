@@ -1,12 +1,14 @@
 /**
  * Os catálogos dos streamings, para achar o que pôr na lista. Com o TMDB, o catálogo inteiro vem sozinho, página a
- * página; com o Claude, ele monta uma parte do catálogo quando a pessoa pede, e o que montou fica guardado.
+ * página; com o Claude, ele monta uma parte do catálogo quando a pessoa pede. O que ele já achou fica guardado e aparece
+ * na hora em qualquer filtro em que sirva, sem outra pesquisa.
  */
 
 import { ErroDaFonte, h, normalizar, plural, quando } from "./base.js";
+import { jaAchados } from "./filtros.js";
 import { GENEROS } from "./generos.js";
 import { estado, lista } from "./nucleo.js";
-import { cartaoDoCatalogo, explicar, grade, letreiro, nomeDoRecorte, quadrosVazios, recado, segmentos, seletor, semFonte } from "./pecas.js";
+import { caixinhasVazias, cartaoDoCatalogo, explicar, grade, letreiro, nomeDoRecorte, recado, segmentos, seletor, semFonte } from "./pecas.js";
 import { SERVICOS, dadosDoServico } from "./servicos.js";
 
 const ORDENS = [["alta", "Em alta"], ["nota", "Melhor nota"], ["novos", "Mais novos"]];
@@ -33,6 +35,9 @@ export function criarTelaCatalogos() {
   /** O Claude está pesquisando agora (e não só abrindo o que ele já montou). */
   let montando = false;
   let itens = [];
+  /** Dos `itens`, os que o Claude montou para esta escolha, que ficam guardados com ela, e os que vieram das outras. */
+  let daqui = [];
+  let deFora = [];
   let pagina = 0;
   let temMais = false;
   let montadoEm = null;
@@ -73,7 +78,7 @@ export function criarTelaCatalogos() {
       estilo: { "--cor": cores.cor, "--tinta": cores.tinta },
     }, nome);
     trilho.replaceChildren(
-      ...(doDono.length > 1 ? [botao("meus", "Os meus", { cor: "#ff5436", tinta: "#1c0a13" })] : []),
+      ...(doDono.length > 1 ? [botao("meus", "Os meus", { cor: "var(--anil)", tinta: "#fff" })] : []),
       ...visiveis.map((id) => botao(id, nomeDo(id), dadosDoServico(id))),
       outros.el);
     const nosOutros = resto.slice(Math.max(3, NO_TRILHO - doDono.length)).sort((a, b) => nomeDo(a).localeCompare(nomeDo(b), "pt-BR"));
@@ -102,7 +107,7 @@ export function criarTelaCatalogos() {
     pedido?.abort();
     vez++;
     carregando = montando = false;
-    itens = [];
+    itens = daqui = deFora = [];
     pagina = 0;
     temMais = true;
     montadoEm = null;
@@ -147,26 +152,24 @@ export function criarTelaCatalogos() {
     const minha = vez;
     carregando = true;
     desenharPe();
-    const guardado = await estado.guarda.lerCatalogo(chave()).catch(() => null);
+    const guardados = await estado.guarda.lerCatalogos().catch(() => new Map());
     if (minha !== vez) return;
     carregando = false;
-    itens = Array.isArray(guardado?.itens) ? guardado.itens.filter((t) => t?.id && t.titulo) : [];
-    montadoEm = guardado?.em || null;
+    ({ daqui, deFora } = jaAchados(guardados, chave(), { ids: idsPedidos(), tipo: filtro.tipo, genero: filtro.genero }));
+    itens = [...daqui, ...deFora];
+    montadoEm = daqui.length ? guardados.get(chave()).em : null;
     grid.mostrar(itens);
     desenharPe();
   }
 
-  /** Pede ao Claude mais uma leva; os cartazes vão aparecendo enquanto ele escreve. */
+  /** Pede ao Claude mais uma leva; as caixinhas vão aparecendo enquanto ele escreve. */
   async function montar({ doZero = false } = {}) {
     if (carregando) return;
     const minha = vez;
     const antes = doZero ? [] : itens;
     carregando = montando = true;
     pedido = new AbortController();
-    const juntar = (novos) => {
-      const vistos = new Set(antes.map((t) => t.id));
-      return [...antes, ...novos.filter((t) => !vistos.has(t.id))].slice(0, LIMITE_DO_GUARDADO);
-    };
+    const sem = (titulos, estes) => titulos.filter((t) => !estes.some((e) => e.id === t.id));
     let chegaram = 0;
     desenharPe();
     try {
@@ -178,16 +181,17 @@ export function criarTelaCatalogos() {
         aoChegar(parciais) {
           if (minha !== vez) return;
           chegaram = parciais.length;
-          grid.mostrar(juntar(parciais));
+          grid.mostrar([...antes, ...sem(parciais, antes)]);
           desenharPe(null, chegaram);
         },
       });
       if (minha !== vez) return;
-      const juntos = juntar(novos);
-      if (juntos.length === antes.length) throw new ErroDaFonte("nada-novo");
-      itens = juntos;
+      const ineditos = sem(novos, antes);
+      if (!ineditos.length) throw new ErroDaFonte("nada-novo");
+      daqui = [...(doZero ? [] : daqui), ...ineditos].slice(0, LIMITE_DO_GUARDADO);
+      itens = doZero ? [...daqui, ...sem(deFora, daqui)] : [...antes, ...ineditos];
       montadoEm = Date.now();
-      estado.guarda.salvarCatalogo(chave(), { itens, em: montadoEm });
+      estado.guarda.salvarCatalogo(chave(), { itens: daqui, em: montadoEm });
       carregando = montando = false;
       grid.mostrar(itens);
       desenharPe();
@@ -201,7 +205,7 @@ export function criarTelaCatalogos() {
 
   function peDoTmdb(erro) {
     if (erro) return [recado("", explicar(erro), erro.motivo === "chave" ? ["Abrir os ajustes", "#ajustes"] : ["Tentar de novo", carregar])];
-    if (carregando) return itens.length ? [h("p", { class: "apoio" }, "Carregando mais…")] : [quadrosVazios(12)];
+    if (carregando) return itens.length ? [h("p", { class: "apoio" }, "Carregando mais…")] : [caixinhasVazias(12)];
     if (!itens.length) {
       const quem = filtro.servico === "meus" ? "Os seus streamings não têm" : `${nomeDo(filtro.servico)} não tem`;
       // Há streaming que o TMDB não acompanha: dizer que ele "não tem título" enganaria quem o assina.
@@ -213,24 +217,24 @@ export function criarTelaCatalogos() {
   }
 
   function peDoClaude(erro, chegaram = 0) {
-    if (carregando && !montando) return [quadrosVazios(6)];
+    if (carregando && !montando) return [caixinhasVazias(6)];
     if (montando) {
       return [
         h("p", { class: "apoio pesquisando", role: "status" }, chegaram ? `O Claude está montando o catálogo. ${plural(chegaram, "título até agora", "títulos até agora")}.` : "O Claude está pesquisando na internet. Pode levar um ou dois minutos."),
         h("button", { type: "button", class: "botao", onclick: () => pedido?.abort() }, "Parar"),
-        ...(itens.length || chegaram ? [] : [quadrosVazios(6)]),
+        ...(itens.length || chegaram ? [] : [caixinhasVazias(6)]),
       ];
     }
     const queda = erro && h("p", { class: "apoio", role: "status" }, explicar(erro));
     if (!itens.length) {
       const quem = filtro.servico === "meus" ? "dos seus streamings" : `de ${nomeDo(filtro.servico)}`;
-      return [queda, recado("Este catálogo ainda não foi montado", `O Claude pesquisa na internet e traz uns 20 títulos ${quem} por vez. Usa o limite do seu plano.`, ["Montar o catálogo", () => montar()])].filter(Boolean);
+      return [queda, recado("Este catálogo ainda não foi montado", `O Claude pesquisa na internet e traz até 20 títulos ${quem} por vez. Leva um ou dois minutos, usa o limite do seu plano e fica guardado.`, ["Montar o catálogo", () => montar()])].filter(Boolean);
     }
     return [
       queda,
       h("button", { type: "button", class: "botao forte", onclick: () => montar() }, "Trazer mais títulos"),
-      h("button", { type: "button", class: "botao", onclick: () => montar({ doZero: true }) }, "Montar de novo"),
-      montadoEm && h("p", { class: "apoio" }, `Montado em ${quando(montadoEm)}. O que está em cada streaming muda todo mês.`),
+      montadoEm && h("button", { type: "button", class: "botao", onclick: () => montar({ doZero: true }) }, "Montar de novo"),
+      h("p", { class: "apoio" }, montadoEm ? `Montado em ${quando(montadoEm)}. O que está em cada streaming muda todo mês.` : "São os que o Claude já tinha achado. Para ter mais, ele pesquisa de novo."),
     ].filter(Boolean);
   }
 
@@ -257,7 +261,7 @@ export function criarTelaCatalogos() {
     el,
     nome: "Catálogos",
     aoEntrar: entrar,
-    /** Com a tela já aberta, podem chegar a fonte e os streamings da pessoa; o resto só muda o botão de cada cartaz. */
+    /** Com a tela já aberta, podem chegar a fonte e os streamings da pessoa; o resto só muda o botão de cada caixinha. */
     aoMudar: () => (escolha() === mostrado ? grid.atualizar() : entrar()),
   };
 }

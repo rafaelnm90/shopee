@@ -47,6 +47,8 @@ const onde = ([id, lado, , , , , , , assinatura, aluguel]) => ({
   results: { BR: { link: `https://www.themoviedb.org/${lado}/${id}/watch?locale=BR`, ...(assinatura.length && { flatrate: assinatura.map(provedor) }), ...(aluguel.length && { rent: aluguel.map(provedor), buy: aluguel.map(provedor) }) } },
 });
 
+const parecidosCom = (t) => TITULOS.filter((x) => x[1] === t[1] && x[0] !== t[0]).slice(0, 8).map((x, i) => ({ ...resumo(x, i), media_type: x[1] }));
+
 /** Enche o catálogo com títulos repetidos de números novos, para ter mais de uma página. */
 const ACERVO = Array.from({ length: 7 }, (_, volta) => TITULOS.map((t) => (volta ? [t[0] + volta * 10_000_000, t[1], `${t[2]} ${volta + 1}`, `${t[3]} ${volta + 1}`, ...t.slice(4)] : t))).flat();
 
@@ -79,6 +81,10 @@ export function responderTmdb(url, { mudar = {} } = {}) {
     const t = achar(casa[1], casa[2]);
     return t ? [200, onde(t)] : [404, {}];
   }
+  if ((casa = caminho.match(/^(movie|tv)\/(\d+)\/recommendations$/))) {
+    const t = achar(casa[1], casa[2]);
+    return t ? [200, { results: parecidosCom(t) }] : [404, {}];
+  }
   if ((casa = caminho.match(/^(movie|tv)\/(\d+)$/))) {
     const t = achar(casa[1], casa[2]);
     if (!t) return [404, {}];
@@ -93,7 +99,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
       credits: { crew: [{ job: "Director", name: PESSOAS[0] }], cast: PESSOAS.slice(1).map((name) => ({ name })) },
       videos: { results: [{ site: "YouTube", type: "Trailer", key: "n9xhJrPXop4", iso_639_1: "en", official: true }, { site: "YouTube", type: "Trailer", key: "8g18jFHCLXk", iso_639_1: "pt" }] },
       "watch/providers": onde(t),
-      recommendations: { results: TITULOS.filter((x) => x[1] === casa[1] && x !== t).slice(0, 8).map((x, i) => ({ ...resumo(x, i), media_type: x[1] })) },
+      recommendations: { results: parecidosCom(t) },
     }];
   }
   return [404, {}];

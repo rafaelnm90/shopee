@@ -1,18 +1,27 @@
 /**
- * O cartaz de cada título: o pôster do TMDB ou, sem ele (cadastro à mão, busca pelo Claude, sem internet), uma capa
- * desenhada aqui. Ela segue os cartazes de tipo de madeira: cada linha do título cresce até encher a largura, em cima de
- * um desenho do gênero (a lua com dentes do terror, o planeta da ficção científica).
+ * A caixinha de cada título, como as da locadora: a lombada com o nome, a etiqueta de filme ou série e a capa. A capa é o
+ * pôster do TMDB ou, sem ele (cadastro à mão, busca pelo Claude, sem internet), uma desenhada aqui. Ela segue os cartazes
+ * de tipo de madeira: cada linha do título cresce até encher a largura, em cima de um desenho do gênero (a lua com dentes
+ * do terror, o planeta da ficção científica).
  */
 
-import { h, normalizar } from "./base.js";
+import { h, nomeDoTipo, normalizar } from "./base.js";
 
 export const IMAGENS = "https://image.tmdb.org/t/p/";
 
-/** Largura das letras da Archivo na largura 62 e no peso 800, em centésimos do corpo (medida no arquivo da fonte). */
-const LARGURAS = {
+/** Largura das letras, em centésimos do corpo (medida nos arquivos das fontes). A das capas: a Archivo na largura 62, peso 800. */
+const DA_CAPA = {
   A: 50, B: 48, C: 50, D: 50, E: 45, F: 40, G: 53, H: 50, I: 24, J: 43, K: 50, L: 41, M: 68, N: 51, O: 54, P: 47, Q: 54,
   R: 50, S: 45, T: 46, U: 50, V: 47, W: 70, X: 49, Y: 48, Z: 46, 0: 43, 1: 36, 2: 42, 3: 42, 4: 41, 5: 43, 6: 43, 7: 38,
-  8: 42, 9: 43, " ": 12, "-": 24, ":": 22, ".": 21, ",": 21, "!": 26, "?": 41, "'": 20, "&": 53,
+  8: 42, 9: 43, " ": 12, "-": 24, "–": 31, ":": 22, ".": 21, ",": 21, "…": 64, "!": 26, "?": 41, "'": 20, "’": 20, '"': 36,
+  "“": 35, "”": 35, "&": 53, "/": 27, "(": 37, ")": 37, "+": 51, "#": 48, "º": 28, "ª": 30, outra: 100,
+};
+/** A do letreiro: a Tilt Neon. */
+export const DO_NEON = {
+  A: 65, B: 54, C: 60, D: 66, E: 52, F: 50, G: 65, H: 69, I: 27, J: 45, K: 59, L: 50, M: 81, N: 69, O: 73, P: 56, Q: 73,
+  R: 60, S: 52, T: 50, U: 67, V: 62, W: 89, X: 62, Y: 58, Z: 60, 0: 59, 1: 34, 2: 50, 3: 49, 4: 52, 5: 50, 6: 53, 7: 48,
+  8: 54, 9: 53, " ": 22, "-": 34, "–": 56, ":": 26, ".": 26, ",": 27, "…": 78, "!": 26, "?": 51, "'": 30, "’": 28, '"': 50,
+  "“": 47, "”": 47, "&": 63, "/": 49, "(": 45, ")": 45, "+": 54, "#": 70, "º": 49, "ª": 50, outra: 100,
 };
 
 /** Tudo em cqw, os centésimos da largura da capa: a mesma capa serve da miniatura à tela cheia. */
@@ -20,9 +29,9 @@ const LARGURA_UTIL = 86;
 const ALTURA_UTIL = 78;
 const MAIOR_CORPO = 46;
 
-export function larguraDoTexto(texto) {
+export function larguraDoTexto(texto, letras = DA_CAPA) {
   let soma = 0;
-  for (const letra of texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "")) soma += LARGURAS[letra] ?? 50;
+  for (const letra of texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "")) soma += letras[letra] ?? letras.outra;
   return soma / 100;
 }
 
@@ -30,9 +39,9 @@ export function larguraDoTexto(texto) {
 const alturaDaLinha = (texto) => (/[ÀÁÂÃÉÊÍÓÔÕÚÜÑ]/.test(texto) ? 0.92 : 0.78);
 
 /** Reparte as palavras em `quantas` linhas seguidas, deixando a mais larga delas o menor possível. */
-export function repartir(palavras, quantas) {
-  const larguras = palavras.map(larguraDoTexto);
-  const trecho = (de, ate) => larguras.slice(de, ate).reduce((a, b) => a + b, 0) + (ate - de - 1) * 0.12;
+export function repartir(palavras, quantas, letras = DA_CAPA) {
+  const larguras = palavras.map((p) => larguraDoTexto(p, letras));
+  const trecho = (de, ate) => larguras.slice(de, ate).reduce((a, b) => a + b, 0) + ((ate - de - 1) * letras[" "]) / 100;
   const melhor = Array.from({ length: quantas + 1 }, () => Array(palavras.length + 1).fill(null));
   melhor[0][0] = { pior: 0, corte: 0 };
   for (let k = 1; k <= quantas; k++)
@@ -150,7 +159,7 @@ function semente(texto) {
   return soma;
 }
 
-/** A capa desenhada de um título. A mesma capa sai sempre igual, porque tudo nela vem do nome e do gênero. */
+/** A capa sem pôster. O desenho e as cores vêm do gênero e do nome: o mesmo título sai sempre igual. */
 function capaDesenhada(t) {
   const [desenho, ...versoes] = CARTAZES[(t.generos || []).find((g) => CARTAZES[g])] || SEM_GENERO;
   const sorte = semente(t.titulo);
@@ -171,4 +180,20 @@ export function cartaz(t, tamanho = "w342") {
   imagem.addEventListener("error", () => imagem.replaceWith(capaDesenhada(t)), { once: true });
   imagem.src = `${IMAGENS}${tamanho}${t.poster}`;
   return imagem;
+}
+
+/** O maior corpo do nome na lombada e o comprimento dela, em centésimos da largura da caixinha. */
+const LETRA_DA_LOMBADA = 7.4;
+const COMPRIDO_DA_LOMBADA = 124;
+/** A letra da lombada é a das capas, 30% mais larga e com um respiro entre uma e outra (`.lombada span`, no estilo.css). */
+const larguraNaLombada = (nome) => larguraDoTexto(nome) * 1.3 + nome.length * 0.06;
+
+/** A caixinha inteira. O nome já está escrito no cartão que a leva, então a lombada e a etiqueta são só para os olhos. */
+export function caixinha(t, tamanho) {
+  const nome = t.titulo.toUpperCase();
+  const corpo = Math.min(LETRA_DA_LOMBADA, COMPRIDO_DA_LOMBADA / larguraNaLombada(nome));
+  return h("span", { class: "caixinha" },
+    h("span", { class: "lombada", "aria-hidden": "true" }, h("span", { estilo: { "font-size": `${corpo.toFixed(2)}cqw` } }, nome)),
+    h("span", { class: "quadro" }, cartaz(t, tamanho)),
+    h("span", { class: `etiqueta ${t.tipo}`, "aria-hidden": "true" }, nomeDoTipo(t.tipo)));
 }

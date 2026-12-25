@@ -16,7 +16,7 @@ const ler = (arquivo) => readFileSync(PUBLICO + arquivo, "utf8");
 export function carimbar() {
   const modulos = ["app.js", ...readdirSync(`${PUBLICO}js`).sort().map((nome) => `js/${nome}`)];
   const pagina = ler("index.html").replace(/(?:<link rel="modulepreload"[^>]*>\n)+/, modulos.map((m) => `<link rel="modulepreload" href="${m}">\n`).join(""));
-  const arquivos = [...modulos, "estilo.css", "fontes/archivo.woff2", "icones/icone.svg", "icones/icone-192.png", "manifest.webmanifest"];
+  const arquivos = [...modulos, "estilo.css", "fontes/archivo.woff2", "fontes/neon.woff2", "icones/icone.svg", "icones/icone-192.png", "manifest.webmanifest"];
   const marca = createHash("sha256").update(pagina);
   for (const arquivo of arquivos) marca.update(arquivo).update(readFileSync(PUBLICO + arquivo));
   const sw = ler("sw.js")

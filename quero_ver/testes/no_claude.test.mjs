@@ -28,12 +28,18 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
       await botao("Pôr Duna na lista").click();
       await c.fiscalizar("busca");
       await botao("Limpar a busca").click();
-      assert.deepEqual(await c.cartazes("Títulos da lista"), ["Duna"]);
+      assert.deepEqual(await c.cartazes("Para ver"), ["Duna"]);
+      await pagina.getByText("Quer uma sugestão?").waitFor();
+      await c.fiscalizar("prateleiras");
 
       await elo("Catálogos").click();
       await pagina.getByText("Este catálogo ainda não foi montado").waitFor();
       await c.fiscalizar("catálogo por montar");
+      await mandar(pagina, { demora: 1500 });
       await botao("Montar o catálogo").click();
+      await pagina.getByText("O Claude está pesquisando na internet.").waitFor();
+      await c.fiscalizar("esperando a pesquisa");
+      await mandar(pagina, { demora: 5 });
       await botao("Trazer mais títulos").waitFor();
       assert.equal(await botao("Tirar Duna da lista").count(), 1, "o que já está na lista aparece marcado");
       await botao("Pôr Dark na lista").click();
@@ -47,7 +53,7 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
 
       await elo("Minha lista").click();
       await elo(/^Dark,/).waitFor();
-      assert.deepEqual(await c.cartazes("Títulos da lista"), ["Dark", "Duna"]);
+      assert.deepEqual(await c.cartazes("Para ver"), ["Dark", "Duna"]);
       await elo(/^Dark,/).click();
       await botao("Completar a ficha com o Claude").click();
       await botao("Conferir de novo com o Claude").waitFor();
@@ -95,6 +101,84 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await mandar(pagina, { resposta: { recado: "sem lista" } });
     await botao("Montar o catálogo").click();
     await pagina.getByText("O Claude não conseguiu montar a resposta desta vez.").waitFor();
+    await c.fechar();
+  });
+
+  test("o que o Claude já achou aparece na hora nos outros filtros, sem outra pesquisa", async () => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    await escolherStreamings(c, ["Netflix", "HBO Max", "Prime Video"]);
+    await elo("Catálogos").click();
+    await botao("Montar o catálogo").click();
+    await botao("Trazer mais títulos").waitFor();
+    const nomes = () => c.cartazes("Títulos do catálogo").then((n) => n.sort());
+    await botao("Netflix").click();
+    await botao("Trazer mais títulos").waitFor();
+    assert.deepEqual(await nomes(), ["A Viagem de Chihiro", "Dark", "La La Land: Cantando Estações"]);
+    assert.equal(await botao("Montar de novo").count(), 0, "este filtro ainda não teve a pesquisa dele");
+    await botao("Séries").click();
+    await pagina.waitForFunction(() => document.querySelectorAll('[aria-label="Títulos do catálogo"] .cartao').length === 1);
+    assert.deepEqual(await nomes(), ["Dark"]);
+    await botao("Tudo").click();
+    const genero = pagina.getByRole("region", { name: "Catálogos" }).getByLabel("Gênero");
+    await genero.selectOption("Animação");
+    await pagina.waitForFunction(() => document.querySelectorAll('[aria-label="Títulos do catálogo"] .cartao').length === 1);
+    assert.deepEqual(await nomes(), ["A Viagem de Chihiro"]);
+    await genero.selectOption("Terror");
+    await pagina.getByText("Este catálogo ainda não foi montado").waitFor();
+    assert.equal(await pedidos(pagina), 1, "tudo saiu da primeira pesquisa");
+
+    // Pedir mais neste filtro junta os novos aos que já estavam, e o guardado dele leva só os dele.
+    await genero.selectOption("");
+    await mandar(pagina, { resposta: { titulos: [{ titulo: "Round 6", ano: 2021, tipo: "serie", generos: ["Suspense"], assinatura: ["Netflix"] }] } });
+    await botao("Trazer mais títulos").click();
+    await botao("Montar de novo").waitFor();
+    assert.deepEqual(await nomes(), ["A Viagem de Chihiro", "Dark", "La La Land: Cantando Estações", "Round 6"]);
+    const guardado = await pagina.evaluate(() => JSON.parse(localStorage.getItem("banco-de-mentira"))["catalogos/netflix-tudo-todos"].itens.map((t) => t.titulo));
+    assert.deepEqual(guardado, ["Round 6"]);
+    await c.fechar();
+  });
+
+  test("as sugestões: na hora, o que o Claude já achou; no toque, uma leva escolhida para a pessoa", async () => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    await escolherStreamings(c, ["Netflix", "HBO Max"]);
+    assert.equal(await pagina.getByRole("heading", { name: "Nos seus streamings" }).count(), 0, "sem nada achado ainda, a prateleira não aparece");
+    await elo("Catálogos").click();
+    await botao("Montar o catálogo").click();
+    await botao("Pôr A Viagem de Chihiro na lista").click();
+    await botao("Trazer mais títulos").waitFor();
+    await elo("Minha lista").click();
+    // O resto do que foi achado nos streamings dela, sem outra pesquisa.
+    await pagina.getByRole("heading", { name: "Você também pode gostar" }).waitFor();
+    assert.deepEqual((await c.cartazes("Você também pode gostar")).sort(), ["Dark", "Duna", "La La Land: Cantando Estações"]);
+    assert.equal(await pedidos(pagina), 1);
+
+    await mandar(pagina, { demora: 1200, resposta: { titulos: [{ titulo: "Klaus", ano: 2019, tipo: "filme", generos: ["Animação"], assinatura: ["Netflix"] }, { titulo: "A Viagem de Chihiro", ano: 2001, tipo: "filme" }] } });
+    await botao("Pedir ao Claude").click();
+    await pagina.getByText("O Claude está pesquisando na internet.").waitFor();
+    await c.fiscalizar("esperando a sugestão");
+    // Ir ver outra tela não perde a pesquisa.
+    await elo("Sortear").click();
+    await mandar(pagina, { demora: 5 });
+    await elo("Minha lista").click();
+    await botao("Pôr Klaus na lista").waitFor();
+    await botao("Pedir ao Claude").waitFor();
+    assert.equal((await c.cartazes("Você também pode gostar"))[0], "Klaus", "as pedidas vêm na frente");
+    await pagina.waitForTimeout(300);
+    assert.equal(await pagina.getByRole("list", { name: "Você também pode gostar" }).evaluate((e) => e.scrollLeft), 0, "a prateleira mostra a que chegou, e não segue a que estava na ponta");
+    assert.equal((await c.cartazes("Você também pode gostar")).length, 4, "o que já está na lista não é sugestão");
+    assert.ok((await pagina.evaluate(() => window.mentira.pedidos.at(-1).pedido)).includes('["A Viagem de Chihiro"]'));
+
+    await mandar(pagina, { resposta: null, erro: "rate_limited", razao: "usage_limit" });
+    await botao("Pedir ao Claude").click();
+    await pagina.getByText("O limite do Claude acabou por agora.").waitFor();
+    assert.equal((await c.cartazes("Você também pode gostar")).length, 4, "a pesquisa que cai não apaga as de antes");
+
+    await pagina.reload();
+    await botao("Pôr Klaus na lista").waitFor();
+    assert.equal((await c.cartazes("Você também pode gostar"))[0], "Klaus");
+    assert.equal(await pedidos(pagina), 0, "as guardadas aparecem na hora");
     await c.fechar();
   });
 

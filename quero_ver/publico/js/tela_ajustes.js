@@ -1,7 +1,7 @@
-/** Os ajustes: os streamings da pessoa, a lista guardada na internet, a chave do TMDB, a cópia de segurança e os créditos. */
+/** Os ajustes: os streamings da pessoa, o nome na placa, a lista guardada na internet, a chave do TMDB, a cópia de segurança e os créditos. */
 
 import { avisar, h, icone, plural } from "./base.js";
-import { casarComTmdb, estado, exportar, importar, lista, salvarAjustes } from "./nucleo.js";
+import { MAIOR_PLACA, casarComTmdb, estado, exportar, importar, lista, salvarAjustes } from "./nucleo.js";
 import { eloDeFora, explicar } from "./pecas.js";
 import { pedirAoServidor } from "./servidor.js";
 import { escolhaDeStreamings } from "./streamings.js";
@@ -36,6 +36,20 @@ export function formularioDaChave(aoGuardar) {
         }
       },
     }, h("label", { for: "chave-tmdb" }, "Chave da API"), campo, botao, resposta));
+}
+
+function secaoDaPlaca() {
+  const campo = h("input", { type: "text", id: "placa", maxlength: MAIOR_PLACA, value: estado.ajustes.placa, placeholder: "da Ana", autocomplete: "off", enterkeyhint: "done" });
+  return secao("Nome na placa",
+    h("form", {
+      class: "formulario",
+      onsubmit: (evento) => {
+        evento.preventDefault();
+        campo.blur();
+        salvarAjustes({ placa: campo.value.trim() });
+        avisar(campo.value.trim() ? "O letreiro da tela inicial já está com o nome." : "O letreiro voltou a dizer Quero Ver.");
+      },
+    }, h("label", { for: "placa" }, "Locadora…"), campo, h("p", { class: "apoio" }, "Aparece no letreiro da tela inicial, embaixo de Locadora."), h("button", { type: "submit", class: "botao" }, "Pôr na placa")));
 }
 
 function secaoDaCopia() {
@@ -129,14 +143,15 @@ function secaoDaNuvem({ aoSair }) {
   return { el, atualizar: () => (frase.textContent = fraseDaNuvem(estado.nuvem || estado.guarda?.nuvem?.())) };
 }
 
-export function criarTelaAjustes({ aoSair, aoMudarChave, versao }) {
+export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, versao }) {
   const el = h("section", { class: "tela ajustes", "aria-label": "Ajustes" });
   let nuvem = null;
 
   function montar() {
     const partes = [
-      h("div", { class: "barra-de-titulo" }, h("a", { class: "botao-icone", href: "#lista", "aria-label": "Voltar" }, icone("voltar")), h("h1", null, "Ajustes")),
-      secao("Meus streamings", h("p", { class: "apoio" }, "Acenda os que você assina. Na lista, a placa colorida embaixo do cartaz é a do que dá para ver neles."), escolhaDeStreamings((meus, nomes) => salvarAjustes({ meus, nomes }))),
+      h("header", { class: "barra-de-titulo" }, h("button", { type: "button", class: "botao-icone", "aria-label": "Voltar", onclick: aoVoltar }, icone("voltar")), h("h1", null, "Ajustes")),
+      secao("Meus streamings", h("p", { class: "apoio" }, "Acenda os que você assina. Na prateleira, a etiqueta colorida é a do que dá para ver neles."), escolhaDeStreamings((meus, nomes) => salvarAjustes({ meus, nomes }))),
+      secaoDaPlaca(),
     ];
     if (!estado.noClaude) {
       nuvem = secaoDaNuvem({ aoSair });

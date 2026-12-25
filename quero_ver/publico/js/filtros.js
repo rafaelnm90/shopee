@@ -1,7 +1,10 @@
-/** Filtro, ordem e sorteio da lista. Funções puras: recebem a lista e devolvem outra, sem tocar na tela. */
+/** Filtro, ordem, gosto e sorteio da lista. Funções puras: recebem a lista e devolvem outra, sem tocar na tela. */
 
 import { normalizar } from "./base.js";
 import { semRepetir } from "./servicos.js";
+
+/** O que está em cada streaming muda todo mês: depois disso, o achado de uma pesquisa do Claude não vale para outra. */
+const VALIDADE_DO_ACHADO = 31 * 24 * 60 * 60 * 1000;
 
 /** Onde dá para ver sem pagar à parte (assinatura ou grátis), os streamings da pessoa primeiro. */
 export function ondeVer(t, meus = []) {
@@ -59,6 +62,31 @@ export function oQueTemNaLista(titulos) {
     servicos: [...servicos.values()].sort((a, b) => b.quantos - a.quantos || a.nome.localeCompare(b.nome)),
     generos: [...generos].sort((a, b) => a[0].localeCompare(b[0], "pt-BR")).map(([nome]) => nome),
   };
+}
+
+/**
+ * O que as pesquisas do Claude já acharam e serve para esta escolha, sem pesquisar de novo. `guardados` é um Map de chave
+ * para {itens, em}: `daqui` são os do catálogo da própria chave, e `deFora`, os dos outros, dos mais novos para os mais
+ * antigos, que estão num dos streamings `ids` (vazio é qualquer um) e passam no tipo e no gênero.
+ */
+export function jaAchados(guardados, chave, { ids = [], tipo = "", genero = "" }, agora = Date.now()) {
+  const itensDo = (catalogo) => (Array.isArray(catalogo?.itens) ? catalogo.itens : []).filter((t) => t?.id && t.titulo);
+  const daqui = itensDo(guardados.get(chave));
+  const vistos = new Set(daqui.map((t) => t.id));
+  const outros = [...guardados]
+    .filter(([outra, catalogo]) => outra !== chave && agora - (catalogo?.em || 0) < VALIDADE_DO_ACHADO)
+    .sort(([, a], [, b]) => b.em - a.em)
+    .flatMap(([, catalogo]) => itensDo(catalogo))
+    .filter((t) => !vistos.has(t.id) && vistos.add(t.id));
+  return { daqui, deFora: filtrar(outros, { tipo, genero }).filter((t) => !ids.length || estaNosMeus(t, ids)) };
+}
+
+/** Do que mais combina com a lista para o que menos combina: pesam os gêneros que a pessoa mais guarda e, um pouco, a nota. */
+export function porGosto(candidatos, titulos) {
+  const peso = new Map();
+  for (const t of titulos) for (const g of t.generos || []) peso.set(g, (peso.get(g) || 0) + 1 / titulos.length);
+  const gosto = ({ generos = [], nota }) => generos.reduce((soma, g) => soma + (peso.get(g) || 0), 0) / (generos.length || 1) + (nota || 6) / 20;
+  return candidatos.map((t) => [gosto(t), t]).sort(([a], [b]) => b - a).map(([, t]) => t);
 }
 
 /**

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ErroDaFonte, duracao, idDoNome, linhaCurta } from "../publico/js/base.js";
-import { cartazesDaFita, contar, filtrar, oQueTemNaLista, ondeVer, ordenar, sortear } from "../publico/js/filtros.js";
+import { cartazesDaFita, contar, filtrar, jaAchados, oQueTemNaLista, ondeVer, ordenar, porGosto, sortear } from "../publico/js/filtros.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 
@@ -134,6 +134,47 @@ test("os títulos trazidos do Claude viram os do TMDB, com o que a pessoa já ti
   assert.equal(await nucleo.casarComTmdb(), 1);
   assert.deepEqual(nucleo.lista().map((t) => [t.id, t.estado]).sort(), [["filme-438631", "visto"], ["manual-fita", "quero"]]);
   assert.ok(!guardados.has("claude-duna-2021"));
+});
+
+test("o nome na placa entra conferido e vai na cópia de segurança", () => {
+  const chegar = (ajustes) => nucleo.ligarGuarda({ abrir: ({ aoChegar }) => aoChegar({ titulos: [], ajustes, confirmado: true }), salvarAjustes() {} });
+  chegar({ placa: "  da   Ana  " });
+  assert.equal(estado.ajustes.placa, "da Ana");
+  const copia = nucleo.exportar();
+  chegar({ placa: { nome: "x" } });
+  assert.equal(estado.ajustes.placa, "");
+  nucleo.importar(copia);
+  assert.equal(estado.ajustes.placa, "da Ana");
+  chegar({ placa: "x".repeat(80) });
+  assert.equal(estado.ajustes.placa.length, nucleo.MAIOR_PLACA);
+});
+
+test("o que o Claude já achou serve para as outras escolhas, sem repetir e sem o que passou da validade", () => {
+  const agora = 100 * UM_DIA;
+  const guardados = new Map([
+    ["netflix-tudo-todos", { em: agora - 2 * UM_DIA, itens: [dark] }],
+    ["hbomax.netflix-tudo-todos", { em: agora - UM_DIA, itens: [duna, dark, { ...dark, id: "serie-2", titulo: "Outra" }] }],
+    ["mubi-tudo-todos", { em: agora - 40 * UM_DIA, itens: [{ ...dark, id: "serie-3" }] }],
+    ["torto", { em: agora, itens: "nada" }],
+    ["vazio", null],
+  ]);
+  const ids = (escolha, chave = "x") => {
+    const { daqui, deFora } = jaAchados(guardados, chave, escolha, agora);
+    return [daqui.map((t) => t.id), deFora.map((t) => t.id)];
+  };
+  assert.deepEqual(ids({ ids: ["netflix"], tipo: "tudo", genero: "" }, "netflix-tudo-todos"), [["serie-70523"], ["serie-2"]]);
+  assert.deepEqual(ids({ ids: ["hbomax"], tipo: "tudo" }), [[], ["filme-438631"]]);
+  assert.deepEqual(ids({ ids: ["netflix"], tipo: "filme" }), [[], []]);
+  assert.deepEqual(ids({ ids: [], genero: "Ficção científica" }), [[], ["filme-438631"]]);
+  assert.deepEqual(ids({}), [[], ["filme-438631", "serie-70523", "serie-2"]], "sem streaming escolhido, vale qualquer um");
+});
+
+test("as sugestões vêm do que mais combina com a lista para o que menos combina", () => {
+  const de = (id, nota, ...generos) => ({ id, nota, generos });
+  const lista = [de("a", 8, "Terror"), de("b", 8, "Terror", "Suspense"), de("c", 8, "Drama")];
+  const ordem = porGosto([de("comedia", 9, "Comédia"), de("terror", 6, "Terror"), de("drama", 7, "Drama"), de("sem", null)], lista).map((t) => t.id);
+  assert.deepEqual(ordem, ["terror", "drama", "comedia", "sem"]);
+  assert.deepEqual(porGosto([de("fraco", 5), de("bom", 9)], []).map((t) => t.id), ["bom", "fraco"], "com a lista vazia, pela nota");
 });
 
 test("os filtros da lista", () => {

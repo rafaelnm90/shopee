@@ -12,7 +12,7 @@
 const TMDB = "https://api.themoviedb.org/3";
 
 /** O que o app pergunta ao TMDB; qualquer outro caminho é recusado. */
-const PERGUNTAS = /^(search\/multi|(movie|tv)\/\d+(\/watch\/providers)?|discover\/(movie|tv)|watch\/providers\/(movie|tv))$/;
+const PERGUNTAS = /^(search\/multi|(movie|tv)\/\d+(\/watch\/providers|\/recommendations)?|discover\/(movie|tv)|watch\/providers\/(movie|tv))$/;
 
 const ID_DE_ITEM = /^(titulos|ajustes)\/[A-Za-z0-9_.~:@+-]{1,150}$/;
 /** Em cada direção. Cem fichas gastam uns 2 ms de processador, e o plano grátis da Cloudflare dá 10 por pedido. */

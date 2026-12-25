@@ -15,7 +15,7 @@ if (!destino) throw new Error("Diga a pasta: node ferramentas/para_o_claude.mjs 
 /** O que o Claude lê para achar o app quando a pessoa o procura. */
 const RESUMO = "Lista pessoal de filmes e séries para assistir (watchlist), com o streaming em que cada um está no Brasil: Netflix, Prime Video, HBO Max e outros. "
   + "A pessoa busca e cadastra títulos, passeia pelos catálogos dos streamings, marca o que já viu e sorteia um quando não sabe o que ver. "
-  + "Tem cara de letreiro de cinema de rua, com cartazes desenhados num fundo vinho escuro. Lembra o JustWatch e o Letterboxd, em português.";
+  + "Tem cara de videolocadora: letreiro de neon, caixinhas de filme em prateleiras de madeira e parede azul. Lembra o JustWatch e o Letterboxd, em português.";
 
 mkdirSync(destino);
 cpSync(fileURLToPath(new URL("../publico/", import.meta.url)), destino, { recursive: true });

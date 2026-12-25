@@ -51,8 +51,9 @@ describe("no celular", { concurrency: 4 }, () => {
       await botao("HBO Max").click();
       await c.fiscalizar("streamings");
       await botao("Pronto").click();
-      await pagina.getByText("Sua lista está vazia").waitFor();
-      await c.fiscalizar("lista vazia");
+      await pagina.getByText("Sua prateleira está vazia").waitFor();
+      await pagina.getByRole("heading", { name: "Nos seus streamings" }).waitFor();
+      await c.fiscalizar("prateleira vazia");
 
       await pagina.getByRole("searchbox").fill("du");
       await pagina.locator(".linha .placa", { hasText: "HBO Max" }).first().waitFor();
@@ -65,7 +66,7 @@ describe("no celular", { concurrency: 4 }, () => {
       await c.fiscalizar("cadastro à mão");
       await pagina.getByLabel("Minutos").fill("95");
       await botao("Pôr na lista").click();
-      assert.deepEqual(await c.cartazes("Títulos da lista"), ["fita do casamento", "Duna"]);
+      assert.deepEqual(await c.cartazes("Para ver"), ["fita do casamento", "Duna"]);
 
       await elo("Catálogos").click();
       await botao("Pôr Dark na lista").click();
@@ -76,9 +77,11 @@ describe("no celular", { concurrency: 4 }, () => {
       await pagina.getByLabel("Outros streamings").selectOption({ label: "Oldflix" });
       await pagina.getByText("Oldflix não tem título com esses filtros.").waitFor();
       await elo("Minha lista").click();
-      assert.deepEqual(await c.cartazes("Títulos da lista"), ["Ainda Estou Aqui", "Dark", "fita do casamento", "Duna"]);
-      assert.equal(await c.letreiro(), "QUERO VER 3 filmes · 1 série");
-      await c.fiscalizar("lista");
+      assert.deepEqual(await c.cartazes("Para ver"), ["Ainda Estou Aqui", "Dark", "fita do casamento", "Duna"]);
+      await pagina.getByRole("heading", { name: "Para ver — 4 títulos" }).waitFor();
+      await pagina.getByRole("heading", { name: "Você também pode gostar" }).waitFor();
+      assert.equal(await c.letreiro(), "LOCADORA QUERO VER");
+      await c.fiscalizar("prateleiras");
 
       await elo(/^Duna,/).click();
       await pagina.getByText("Conferido em").waitFor();
@@ -88,8 +91,14 @@ describe("no celular", { concurrency: 4 }, () => {
       await c.fiscalizar("ficha");
       await botao("Já vi").click();
       await botao("Voltar").click();
-      await botao("Já vi 1").click();
+      assert.deepEqual(await c.cartazes("Já vi"), ["Duna"]);
+      await c.fiscalizar("prateleiras com os vistos");
+      await elo("Ver tudo o que já vi").click();
       assert.deepEqual(await c.cartazes("Títulos da lista"), ["Duna"]);
+      await botao("Para ver 3").click();
+      assert.deepEqual(await c.cartazes("Títulos da lista"), ["Ainda Estou Aqui", "Dark", "fita do casamento"]);
+      await c.fiscalizar("estante");
+      await botao("Voltar").click();
 
       await elo("Ajustes").click();
       await pagina.getByText("Tudo salvo.").waitFor();
@@ -117,9 +126,8 @@ describe("no celular", { concurrency: 4 }, () => {
     await novo.pagina.getByLabel("Senha", { exact: true }).fill(SENHA);
     await novo.botao("Entrar").click();
     await novo.pagina.locator("#porta").waitFor({ state: "hidden" });
-    assert.deepEqual(await novo.cartazes("Títulos da lista"), ["Duna"]);
-    await novo.botao("Já vi 1").click();
-    assert.deepEqual(await novo.cartazes("Títulos da lista"), ["Dark"]);
+    assert.deepEqual(await novo.cartazes("Para ver"), ["Duna"]);
+    assert.deepEqual(await novo.cartazes("Já vi"), ["Dark"]);
     await novo.elo("Catálogos").click();
     await novo.botao("Os meus").waitFor();
     await novo.fechar();
@@ -137,7 +145,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo(/^Duna,/).click();
     await botao("Já vi").click();
     await botao("Voltar").click();
-    assert.deepEqual(await c.cartazes("Títulos da lista"), ["Dark"]);
+    assert.deepEqual(await c.cartazes("Para ver"), ["Dark"]);
     await elo("Sortear").click();
     await botao("Sortear").click();
     await pagina.getByRole("heading", { name: "Dark" }).waitFor();
@@ -168,16 +176,127 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.equal(await onde(), "#catalogos");
     assert.ok(await pagina.locator("#ficha").isHidden());
     await pagina.goBack();
+    await pagina.getByRole("list", { name: "Para ver" }).waitFor();
+    assert.equal((await c.cartazes("Para ver")).length, 2);
+
+    // Da estante para a ficha e de volta, uma tela por vez.
+    await elo("Ver tudo o que quero ver").click();
+    await pagina.getByRole("list", { name: "Títulos da lista" }).getByRole("link").first().click();
+    await pagina.goBack();
     await pagina.getByRole("list", { name: "Títulos da lista" }).waitFor();
-    assert.equal((await c.cartazes("Títulos da lista")).length, 2);
+    assert.equal(await onde(), "#estante");
+    await pagina.goBack();
+    await pagina.getByRole("list", { name: "Para ver" }).waitFor();
 
     // Direto numa ficha, como quem abre um endereço guardado: o voltar da tela leva à lista, e não para fora.
     const outra = await c.contexto.newPage();
     await outra.goto(`${casa.endereco}/#t-filme-438631`);
     await outra.getByRole("heading", { name: "Duna", exact: true }).waitFor();
-    await outra.getByRole("button", { name: "Voltar" }).click();
+    await outra.getByRole("button", { name: "Voltar", exact: true }).click();
     await outra.locator("#ficha").waitFor({ state: "hidden" });
     assert.match(outra.url(), /#lista$/);
+    await c.fechar();
+  });
+
+  naCasa("as sugestões saem da lista da pessoa, entram nela com um toque e valem por um dia", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    // Com a lista vazia, a prateleira mostra o que os streamings dela têm.
+    await pagina.getByRole("heading", { name: "Nos seus streamings" }).waitFor();
+    await porNaLista(c, "Duna", "Dark");
+    await pagina.getByRole("heading", { name: "Você também pode gostar" }).waitFor();
+    // As de antes ficam na prateleira até as novas chegarem.
+    await pagina.waitForFunction(() => !document.querySelector('ul[aria-label="Você também pode gostar"] [aria-label^="Succession 2"]'));
+    const sugestoes = await c.cartazes("Você também pode gostar");
+    assert.ok(sugestoes.length > 5 && !sugestoes.includes("Duna") && !sugestoes.includes("Dark"), sugestoes.join());
+    const recomendados = () => casa.mundo.pedidos.filter((p) => /^GET \/api\/tmdb\/(movie|tv)\/\d+\/recommendations/.test(p)).length;
+    assert.equal(recomendados(), 2, "uma pergunta para cada título da lista");
+
+    // A que entra na lista fica onde está até a pessoa voltar: ela pode estar olhando as vizinhas.
+    const [primeira] = sugestoes;
+    await botao(`Pôr ${primeira} na lista`).click();
+    await botao(`Tirar ${primeira} da lista`).waitFor();
+    assert.deepEqual(await c.cartazes("Você também pode gostar"), sugestoes);
+    assert.deepEqual(await c.cartazes("Para ver"), [primeira, "Dark", "Duna"]);
+    await elo("Sortear").click();
+    await elo("Minha lista").click();
+    await pagina.waitForFunction((nome) => ![...document.querySelectorAll('ul[aria-label="Você também pode gostar"] .cartao')].some((e) => e.getAttribute("aria-label").startsWith(nome)), primeira);
+
+    // A lista mudou, então as de agora são outras: uma pergunta por título, de novo.
+    await pagina.waitForFunction(() => JSON.parse(localStorage.getItem("quero-ver:catalogos")).sugestoes.chave.split(",").length === 5);
+    const antes = recomendados();
+    assert.equal(antes, 5);
+    await pagina.reload();
+    await pagina.getByRole("list", { name: "Você também pode gostar" }).getByRole("link").first().waitFor();
+    await elo("Catálogos").click();
+    await elo("Minha lista").click();
+    await pagina.getByRole("list", { name: "Você também pode gostar" }).getByRole("link").first().waitFor();
+    assert.equal(recomendados(), antes, "no mesmo dia e com a mesma lista, valem as guardadas");
+    await c.fechar();
+  });
+
+  naCasa("as setas passam a prateleira, que diz em que caixinha está", async (casa, abrir) => {
+    const c = await abrir({ movimento: true });
+    const { pagina, botao } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Duna", "Dark", "Succession", "Barbie", "Parasita", "Fleabag", "Ruptura");
+    const prateleira = pagina.getByRole("region", { name: "Para ver" });
+    const posicao = async () => (await prateleira.locator(".posicao").innerText()).toLowerCase();
+    assert.equal(await posicao(), "2 de 7 na prateleira");
+    assert.ok(await botao("Para ver: voltar").isDisabled());
+    while (await botao("Para ver: avançar").isEnabled()) {
+      const antes = await posicao();
+      await botao("Para ver: avançar").click();
+      await pagina.waitForFunction((a) => document.querySelector('section[aria-label="Para ver"] .posicao').textContent.toLowerCase() !== a, antes);
+      await pagina.waitForTimeout(500);
+    }
+    assert.equal(await posicao(), "7 de 7 na prateleira");
+    await botao("Para ver: voltar").click();
+    await pagina.waitForFunction(() => !/^7 /.test(document.querySelector('section[aria-label="Para ver"] .posicao').textContent));
+    await c.fechar();
+  });
+
+  naCasa("o nome na placa aparece no letreiro, neste e no outro celular", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao } = c;
+    await primeiraVez(c);
+    await pagina.goto(`${casa.endereco}/#ajustes`);
+    await pagina.getByRole("textbox", { name: "Locadora" }).fill("da Maria Aparecida e Zé");
+    await botao("Pôr na placa").click();
+    await botao("Voltar").click();
+    assert.equal(await c.letreiro(), "LOCADORA DA MARIA APARECIDA E ZÉ");
+    await c.fiscalizar("letreiro com o nome");
+    await tudoSalvo(pagina);
+    const outro = await abrir();
+    await outro.pagina.getByLabel("Senha", { exact: true }).fill(SENHA);
+    await outro.botao("Entrar").click();
+    await outro.pagina.locator("#porta").waitFor({ state: "hidden" });
+    assert.equal(await outro.letreiro(), "LOCADORA DA MARIA APARECIDA E ZÉ");
+    await outro.fechar();
+    await c.fechar();
+  });
+
+  naCasa("o nome comprido cabe na lombada e na capa, e o curto não estica", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao } = c;
+    await primeiraVez(c, { assina: ["Netflix"] });
+    for (const nome of ["It", "Dr. Fantástico ou: Como Aprendi a Parar de Me Preocupar e Amar a Bomba", "千と千尋の神隠し", "Pneumonoultramicroscopicossilicovulcanoconiótico"]) {
+      await pagina.getByRole("searchbox").fill(nome);
+      await botao("Cadastrar à mão").click();
+      await botao("Pôr na lista").click();
+    }
+    const sobras = await pagina.evaluate(async () => {
+      await document.fonts.ready;
+      return [...document.querySelectorAll('ul[aria-label="Para ver"] .caixinha')].map((caixa) => {
+        const faixa = document.createRange();
+        faixa.selectNodeContents(caixa.querySelector(".lombada span"));
+        const [letras, lombada, quadro] = [faixa, caixa.querySelector(".lombada"), caixa.querySelector(".quadro")].map((e) => e.getBoundingClientRect());
+        const linhas = [...caixa.querySelectorAll(".capa-nome span")].map((l) => ((faixa.selectNodeContents(l)), faixa.getBoundingClientRect()));
+        return { nome: caixa.textContent.slice(0, 20), lombada: lombada.height - letras.height, capa: quadro.width - Math.max(...linhas.map((l) => l.width)) };
+      });
+    });
+    for (const s of sobras) assert.ok(s.lombada >= 4 && s.capa >= 0, JSON.stringify(s));
     await c.fechar();
   });
 
@@ -186,7 +305,7 @@ describe("no celular", { concurrency: 4 }, () => {
     const { pagina, botao, elo } = c;
     await primeiraVez(c);
     await elo("Sortear").click();
-    await pagina.getByText("Sua lista está vazia").last().waitFor();
+    await pagina.getByText("Sua lista está vazia").waitFor();
     await elo("Minha lista").click();
     await porNaLista(c, "Duna", "Dark", "Succession");
     await elo("Sortear").click();
@@ -244,7 +363,7 @@ describe("no celular", { concurrency: 4 }, () => {
     }, 4 * UM_DIA);
     await pagina.reload();
     await pagina.getByText("Chegou no que você assina: Duna (Netflix)").waitFor();
-    assert.equal(await pagina.locator(".selo").innerText(), "Chegou");
+    assert.match(await pagina.locator(".selo").innerText(), /^chegou$/i);
     assert.equal(await pagina.locator(".rodape").innerText(), "Netflix");
     await c.fechar();
   });

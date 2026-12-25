@@ -1,7 +1,7 @@
-/** O sorteio: para quando a pessoa quer ver algo e não sabe o quê. Os cartazes correm e param no escolhido. */
+/** O sorteio: para quando a pessoa quer ver algo e não sabe o quê. As caixinhas correm na prateleira e param na escolhida. */
 
 import { ErroDaFonte, h, icone, linhaCurta, plural, semMovimento } from "./base.js";
-import { cartaz } from "./capa.js";
+import { caixinha } from "./capa.js";
 import { cartazesDaFita, filtrar, oQueTemNaLista, ondeVer, sortear } from "./filtros.js";
 import { NOMES_DOS_GENEROS } from "./generos.js";
 import { estado, lista } from "./nucleo.js";
@@ -9,10 +9,10 @@ import { eloDeFora, explicar, lembrar, letreiro, recado, segmentos, seletor } fr
 import { buscaNoServico } from "./servicos.js";
 
 const TEMPOS = [["", "Qualquer duração"], ["30", "Até 30 min"], ["60", "Até 1 hora"], ["100", "Até 1h40"], ["130", "Até 2h10"]];
-/** Quantos cartazes passam na fita antes do escolhido, e quantos ficam depois dele. */
+/** Quantas caixinhas passam na fita antes da escolhida, e quantas ficam depois dela. */
 const PASSAM = 22;
 const SOBRAM = 4;
-/** Quantos ficam na fita parada: ímpar, para o do meio cair dentro da moldura. */
+/** Quantas ficam na fita parada: ímpar, para a do meio cair dentro da moldura. */
 const PARADOS = 9;
 const TEMPO_DA_FITA = 3000;
 
@@ -58,14 +58,14 @@ export function criarTelaSorteio() {
     desenhar();
   }
 
-  /** Os cartazes parados na fita antes do sorteio: um pedaço do que está valendo. */
+  /** As caixinhas paradas na fita antes do sorteio: um pedaço do que está valendo. */
   function encherFita(titulos) {
     const chave = titulos.map((t) => t.id).join();
     if (chave === naFita) return;
     naFita = chave;
     trilho.style.transform = "";
     fita.classList.add("quieta");
-    trilho.replaceChildren(...titulos.map((t) => h("span", { class: "quadro" }, cartaz(t, "w185"))));
+    trilho.replaceChildren(...titulos.map((t) => h("span", { class: "fita-item" }, caixinha(t))));
   }
 
   function desenhar() {
@@ -107,7 +107,9 @@ export function criarTelaSorteio() {
     const onde = ondeVer(t, estado.ajustes.meus);
     const melhor = onde[0];
     const direto = melhor && buscaNoServico(melhor.s, t.titulo);
-    topo.escrever({ cima: "Hoje tem", nome: t.titulo, baixo: [linhaCurta(t), melhor?.nome].filter(Boolean).join(" · ") });
+    // Cada dado fica inteiro na linha: "3 temporadas" não se parte no meio.
+    const dados = [...linhaCurta(t).split(" · "), melhor?.nome].filter(Boolean).map((dado) => dado.replaceAll(" ", "\u00a0"));
+    topo.escrever({ cima: "Hoje tem", nome: t.titulo, baixo: dados.join(" · ") });
     acoes.replaceChildren(
       direto ? eloDeFora(direto, "botao aceso", `Abrir ${melhor.nome}`, icone("abrir")) : "",
       h("a", { class: "botao", href: `#t-${t.id}` }, "Ver a ficha"));
@@ -116,14 +118,14 @@ export function criarTelaSorteio() {
     botao.lastChild.textContent = "Sortear outro";
   }
 
-  /** Põe os cartazes na fita, com o escolhido no lugar certo, e corre até ele parar no meio. */
+  /** Põe as caixinhas na fita, com a escolhida no lugar certo, e corre até ela parar no meio. */
   async function correr(titulos, escolhido) {
     naFita = "";
     trilho.replaceChildren(...cartazesDaFita(titulos, escolhido, PASSAM, SOBRAM).map((t, i) => {
-      // O escolhido também abre a ficha, no toque; no teclado, quem abre é o botão de baixo.
+      // A escolhida também abre a ficha, no toque; no teclado, quem abre é o botão de baixo.
       const q = i === PASSAM
-        ? h("a", { class: "quadro escolhido", href: `#t-${t.id}`, tabindex: "-1" }, cartaz(t))
-        : h("span", { class: "quadro" }, cartaz(t, "w185"));
+        ? h("a", { class: "fita-item escolhido", href: `#t-${t.id}`, tabindex: "-1" }, caixinha(t))
+        : h("span", { class: "fita-item" }, caixinha(t));
       q.querySelector("img")?.setAttribute("loading", "eager");
       return q;
     }));
@@ -160,7 +162,7 @@ export function criarTelaSorteio() {
         if (!titulos.length) throw new ErroDaFonte("nada");
       }
       const escolhido = lembrar(sortear(titulos, sairam));
-      topo.escrever({ nome: "Hoje tem...", baixo: "Os cartazes estão correndo" });
+      topo.escrever({ nome: "Hoje tem...", baixo: "Procurando na prateleira" });
       // O tempo e o onde assistir do que veio do catálogo chegam enquanto a fita corre.
       const ficha = !escolhido.completo && fonte?.automatica && escolhido.tmdb ? fonte.detalhar(escolhido).catch(() => null) : null;
       await correr(titulos, escolhido);

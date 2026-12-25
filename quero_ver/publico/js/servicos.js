@@ -50,7 +50,7 @@ export function servicoPeloNome(nomeOriginal) {
 
 /** O nome e as cores de um serviço pelo id, também do que não está na lista (o nome vem de quem chamou). */
 export function dadosDoServico(id, nome) {
-  return POR_ID.get(id) || { id, nome: nome || id.replace(/^x-/, "").replace(/-/g, " "), cor: "#4a2438", tinta: "#ffffff" };
+  return POR_ID.get(id) || { id, nome: nome || id.replace(/^x-/, "").replace(/-/g, " "), cor: "#3f3aa0", tinta: "#ffffff" };
 }
 
 /** Junta os nomes repetidos do mesmo serviço; o assinado direto vale mais que o canal dentro de outro. */

@@ -14,6 +14,8 @@ const VALIDADE_DO_ONDE = 3 * UM_DIA;
 const FICHAS_POR_ABERTURA = 40;
 /** Por quantos dias o "Chegou na Netflix" fica no cartaz. */
 const DIAS_DA_NOVIDADE = 14;
+/** O maior nome que cabe embaixo do letreiro. */
+export const MAIOR_PLACA = 24;
 
 export const estado = {
   /** A lista já apareceu, nem que seja a cópia do celular. */
@@ -21,7 +23,7 @@ export const estado = {
   /** A guarda respondeu: uma lista vazia é vazia mesmo. */
   confirmado: false,
   titulos: new Map(),
-  ajustes: { meus: [], comecou: false },
+  ajustes: { meus: [], placa: "", comecou: false },
   guarda: null,
   fonte: null,
   nuvem: null,
@@ -30,6 +32,8 @@ export const estado = {
   /** Ainda não se sabe se há de onde buscar. */
   procurandoFonte: true,
 };
+
+const placaConferida = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, MAIOR_PLACA) : "");
 
 const ouvintes = new Set();
 let avisando = false;
@@ -59,6 +63,7 @@ export function ligarGuarda(guarda, { aoFalhar } = {}) {
       estado.ajustes = {
         meus: Array.isArray(ajustes.meus) ? ajustes.meus.filter((s) => typeof s === "string") : [],
         nomes: ajustes.nomes && typeof ajustes.nomes === "object" ? ajustes.nomes : {},
+        placa: placaConferida(ajustes.placa),
         comecou: ajustes.comecou === true,
       };
       estado.confirmado ||= confirmado;
@@ -211,9 +216,10 @@ export function salvarAjustes(campos) {
   mudou();
 }
 
-/** A cópia de segurança: a lista e os streamings da pessoa, nunca senha nem chave. */
+/** A cópia de segurança: a lista, os streamings e o nome na placa, nunca senha nem chave. */
 export function exportar() {
-  return JSON.stringify({ app: "quero-ver", versao: 1, em: new Date().toISOString(), titulos: lista(), ajustes: { meus: estado.ajustes.meus, nomes: estado.ajustes.nomes } });
+  const { meus, nomes, placa } = estado.ajustes;
+  return JSON.stringify({ app: "quero-ver", versao: 1, em: new Date().toISOString(), titulos: lista(), ajustes: { meus, nomes, placa } });
 }
 
 /** Junta uma cópia à lista: o que já está aqui fica como está, e o visto continua visto. Devolve quantos entraram. */
@@ -232,7 +238,9 @@ export function importar(texto) {
     guardar({ ...t, adicionado: t.adicionado || Date.now() });
     novos++;
   }
-  if (!estado.ajustes.meus.length && Array.isArray(copia.ajustes?.meus)) salvarAjustes({ meus: copia.ajustes.meus, nomes: copia.ajustes.nomes || {}, comecou: true });
+  const { meus, nomes, placa } = copia.ajustes || {};
+  if (!estado.ajustes.meus.length && Array.isArray(meus)) salvarAjustes({ meus, nomes: nomes || {}, comecou: true });
+  if (!estado.ajustes.placa && placaConferida(placa)) salvarAjustes({ placa: placaConferida(placa) });
   return novos;
 }
 

@@ -1,7 +1,7 @@
-/** As peças de tela que se repetem: o letreiro, os cartazes e a grade deles, a linha da busca, os seletores e os recados. */
+/** As peças de tela que se repetem: o letreiro, as caixinhas e as prateleiras, a linha da busca, os seletores e os recados. */
 
-import { ErroDaFonte, avisar, h, icone, linhaCurta, plural, quando } from "./base.js";
-import { cartaz, larguraDoTexto, repartir } from "./capa.js";
+import { ErroDaFonte, avisar, h, icone, linhaCurta, plural, quando, semMovimento } from "./base.js";
+import { DO_NEON, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
 import { ondeVer } from "./filtros.js";
 import { adicionar, estado, naLista, novidadeDe, remover } from "./nucleo.js";
 import { dadosDoServico } from "./servicos.js";
@@ -35,26 +35,29 @@ const EXPLICACOES = {
 
 export const explicar = (erro) => EXPLICACOES[erro instanceof ErroDaFonte ? erro.motivo : erro] || "A busca não respondeu. Tente de novo.";
 
+/** Quanto do letreiro as letras podem tomar, em cqw: o resto é a moldura e o ar em volta. */
+const LARGURA_DO_NEON = 82;
+
 /**
- * Parte o texto em até `maximo` linhas do mesmo tamanho, na maior letra que cabe, como as letras de um letreiro de verdade.
- * As medidas são em cqw: `maior` é a maior letra, e `altura`, o espaço de todas as linhas juntas.
+ * Parte o texto em até `maximo` linhas do mesmo tamanho, na maior letra que cabe, como num letreiro de verdade. As medidas
+ * são em cqw: `maior` é a maior letra, e `altura`, o espaço de todas as linhas juntas.
  */
-export function linhasDoLetreiro(texto, { maximo = 3, maior = 17, altura = Infinity } = {}) {
+export function linhasDoLetreiro(texto, { maximo = 3, maior = 14.5, altura = Infinity } = {}) {
   const palavras = String(texto).toUpperCase().split(/\s+/).filter(Boolean);
   let melhor = { corpo: 0, linhas: [] };
   for (let quantas = 1; quantas <= Math.min(maximo, palavras.length); quantas++) {
-    const linhas = repartir(palavras, quantas);
-    const corpo = Math.min(maior, 90 / Math.max(...linhas.map(larguraDoTexto)), altura / (quantas * 1.1));
+    const linhas = repartir(palavras, quantas, DO_NEON);
+    const corpo = Math.min(maior, LARGURA_DO_NEON / Math.max(...linhas.map((l) => larguraDoTexto(l, DO_NEON))), altura / (quantas * 1.1));
     // Uma linha a mais só quando a letra cresce de verdade.
     if (corpo > melhor.corpo * 1.1) melhor = { corpo, linhas };
   }
   return melhor;
 }
 
-/** O letreiro de cima de cada tela: diz onde a pessoa está ou o que o sorteio tirou. */
+/** O letreiro de neon de cada tela: diz onde a pessoa está ou o que o sorteio tirou. */
 export function letreiro(opcoes) {
   const painel = h("div", { class: "letreiro-painel" });
-  const el = h("div", { class: "letreiro" }, h("i", { class: "luzes" }), painel, h("i", { class: "luzes" }));
+  const el = h("div", { class: "letreiro" }, painel);
   let escrito = "";
   return {
     el,
@@ -80,7 +83,7 @@ export function placa({ s, nome }, { resto = "" } = {}) {
   return h("span", { class: "placa", estilo: { "--cor": dados.cor, "--tinta": dados.tinta } }, h("span", null, dados.nome), resto && h("b", null, resto));
 }
 
-/** O que vai embaixo do cartaz da lista: o streaming em que ele está, aceso só quando a pessoa assina. */
+/** O que vai na beirada da prateleira, embaixo da caixinha da lista: o streaming, na cor dele só quando a pessoa assina. */
 function rodapeDoCartaz(t) {
   if (t.estado === "visto") return h("span", { class: "placa apagada" }, h("span", null, t.vistoEm ? `Visto em ${quando(t.vistoEm)}` : "Visto"));
   const { meus } = estado.ajustes;
@@ -100,13 +103,13 @@ function emPalavras(t) {
   return [t.titulo, linhaCurta(t), onde && `em ${onde}`].filter(Boolean).join(", ");
 }
 
-const desenhoDo = (t) => `${t.poster || ""}|${t.titulo}|${(t.generos || [])[0] || ""}`;
+const desenhoDo = (t) => `${t.poster || ""}|${t.titulo}|${t.tipo}|${(t.generos || [])[0] || ""}`;
 
-/** O cartaz da lista: abre a ficha e mostra em que streaming o título está. */
+/** A caixinha da lista: abre a ficha e mostra em que streaming o título está. */
 export function cartaoDaLista(t) {
-  const quadro = h("span", { class: "quadro" });
+  const lugar = h("span", { class: "lugar" });
   const rodape = h("span", { class: "rodape" });
-  const elo = h("a", { class: "cartao" }, quadro, rodape);
+  const elo = h("a", { class: "cartao" }, lugar, rodape);
   let desenhado = "";
   const atualizar = (novo) => {
     lembrar(novo);
@@ -116,7 +119,7 @@ export function cartaoDaLista(t) {
     const desenho = `${desenhoDo(novo)}|${chegou?.s || ""}`;
     if (desenho !== desenhado) {
       desenhado = desenho;
-      quadro.replaceChildren(cartaz(novo), ...(chegou ? [h("span", { class: "selo" }, "Chegou")] : []));
+      lugar.replaceChildren(caixinha(novo), ...(chegou ? [h("span", { class: "selo" }, "Chegou")] : []));
     }
     rodape.replaceChildren(rodapeDoCartaz(novo));
   };
@@ -124,14 +127,15 @@ export function cartaoDaLista(t) {
   return { el: h("li", null, elo), atualizar };
 }
 
-/** O botão de pôr e tirar da lista: "+" quando está fora, aceso com o visto quando está dentro. */
-function botaoDaLista(t) {
-  const botao = h("button", { type: "button", class: "mais" });
+/** O botão de pôr e tirar da lista: "+" quando está fora, aceso com o visto quando está dentro. `escrito` põe o texto junto. */
+function botaoDaLista(t, { escrito = false } = {}) {
+  const botao = h("button", { type: "button", class: escrito ? "por" : "mais" });
   const atualizar = () => {
     const dentro = Boolean(naLista(t));
     botao.setAttribute("aria-pressed", String(dentro));
     botao.setAttribute("aria-label", dentro ? `Tirar ${t.titulo} da lista` : `Pôr ${t.titulo} na lista`);
-    botao.replaceChildren(icone(dentro ? "feito" : "mais"));
+    const sinal = icone(dentro ? "feito" : "mais");
+    botao.replaceChildren(escrito ? h("span", null, sinal, dentro ? "Na lista" : "Quero ver") : sinal);
   };
   botao.addEventListener("click", () => {
     const item = naLista(t);
@@ -142,11 +146,11 @@ function botaoDaLista(t) {
   return { el: botao, atualizar };
 }
 
-/** O cartaz do catálogo: abre a ficha, e o botão põe na lista sem sair da tela. */
+/** A caixinha do catálogo: abre a ficha, e a etiqueta da beirada põe na lista sem sair da tela. */
 export function cartaoDoCatalogo(t) {
   lembrar(t);
-  const botao = botaoDaLista(t);
-  const elo = h("a", { class: "cartao", href: `#t-${t.id}`, "aria-label": emPalavras(t) }, h("span", { class: "quadro" }, cartaz(t)));
+  const botao = botaoDaLista(t, { escrito: true });
+  const elo = h("a", { class: "cartao", href: `#t-${t.id}`, "aria-label": emPalavras(t) }, h("span", { class: "lugar" }, caixinha(t)));
   return { el: h("li", null, elo, botao.el), atualizar: botao.atualizar };
 }
 
@@ -194,10 +198,65 @@ export function grade(criar, { classe = "grade", rotulo } = {}) {
   };
 }
 
-/** Os quadros vazios que seguram o lugar enquanto os cartazes chegam. */
-export const quadrosVazios = (quantos) => h("div", { class: "grade esperando", "aria-hidden": "true" }, Array.from({ length: quantos }, () => h("span", { class: "quadro" })));
+/**
+ * Uma prateleira: a fileira de caixinhas em cima da tábua, que passa com o dedo ou com as setas. Embaixo dela, até onde a
+ * pessoa já passou ("3 de 7 na prateleira"), a `acao` e o `pe`, para o que mais a tela quiser dizer.
+ */
+export function prateleira(criar, { nome, onde = "na prateleira", acao = null }) {
+  const titulo = h("span");
+  const quantos = h("em");
+  const fila = grade(criar, { classe: "fileira trilho", rotulo: nome });
+  const andar = (lado) => () => fila.el.scrollBy({ left: lado * fila.el.clientWidth * 0.8, behavior: semMovimento() ? "auto" : "smooth" });
+  const antes = h("button", { type: "button", class: "seta", "aria-label": `${nome}: voltar`, onclick: andar(-1) }, icone("antes"));
+  const depois = h("button", { type: "button", class: "seta", "aria-label": `${nome}: avançar`, onclick: andar(1) }, icone("depois"));
+  const setas = h("div", { class: "setas" }, antes, depois);
+  const vaga = h("div", { class: "fileira vaga", hidden: true });
+  const posicao = h("p", { class: "posicao", "aria-hidden": "true" });
+  const embaixo = h("div", { class: "sob-a-tabua" }, posicao, acao);
+  const pe = h("div", { class: "pe-da-prateleira" });
+  const el = h("section", { class: "prateleira", "aria-label": nome },
+    h("div", { class: "prateleira-cabeca" }, h("h2", null, titulo, " ", quantos), setas), vaga, fila.el, embaixo, pe);
+  let total = 0;
+  let primeira;
 
-/** Um seletor do próprio celular, com cara de placa; aceso quando está filtrando. `opcoes` é [[valor, nome], ...]. */
+  function medir() {
+    const { scrollLeft, clientWidth, scrollWidth, children } = fila.el;
+    const sobra = scrollWidth - clientWidth;
+    setas.hidden = sobra < 8;
+    antes.disabled = scrollLeft < 8;
+    depois.disabled = scrollLeft > sobra - 8;
+    const inteiras = [...children].filter((li) => li.offsetLeft + li.offsetWidth <= scrollLeft + clientWidth + 4).length;
+    posicao.replaceChildren(h("b", null, String(inteiras)), ` de ${total} ${onde}`);
+  }
+  fila.el.addEventListener("scroll", medir, { passive: true });
+  new ResizeObserver(medir).observe(fila.el);
+
+  return {
+    el,
+    pe,
+    /** `quantosTem`: quantos títulos existem, quando a prateleira mostra só os primeiros. `vazia`: o que fica no lugar das caixinhas. */
+    mostrar(titulos, { titulo: escrito = nome, contagem: texto = "", quantosTem = titulos.length, vazia = null } = {}) {
+      titulo.textContent = escrito;
+      quantos.textContent = texto;
+      total = quantosTem;
+      fila.mostrar(titulos);
+      fila.el.hidden = embaixo.hidden = Boolean(vazia);
+      vaga.hidden = !vazia;
+      vaga.replaceChildren(...(vazia ? [vazia] : []));
+      // Com outra caixinha na ponta, a prateleira volta ao começo: sozinho, o navegador seguiria a que estava à vista.
+      if (titulos[0]?.id !== primeira) fila.el.scrollTo({ left: 0, behavior: "instant" });
+      primeira = titulos[0]?.id;
+      medir();
+    },
+    atualizar: fila.atualizar,
+  };
+}
+
+const caixinhaVazia = () => h("span", null, h("span", { class: "caixinha" }, h("span", { class: "lombada" }), h("span", { class: "quadro" })), h("span", { class: "rodape" }));
+/** As caixinhas apagadas que seguram o lugar enquanto as de verdade chegam, na estante ou numa prateleira só. */
+export const caixinhasVazias = (quantas, classe = "grade") => h("div", { class: `${classe} esperando`, "aria-hidden": "true" }, Array.from({ length: quantas }, caixinhaVazia));
+
+/** Um seletor do próprio celular; aceso quando está filtrando. `opcoes` é [[valor, nome], ...]. */
 export function seletor({ rotulo, opcoes, valor = "", aoMudar }) {
   const campo = h("select", { "aria-label": rotulo, onchange: () => {
     marcar();
@@ -241,19 +300,20 @@ export function segmentos({ rotulo, opcoes, valor, aoMudar }) {
   return { el, marcar, escrever: (v, nome) => botoes.get(v).replaceChildren(nome) };
 }
 
-/** Um recado no meio da tela: o que houve e o que fazer. `acao` é [rótulo, função ou endereço]. */
-export function recado(titulo, texto, ...acoes) {
-  return h("div", { class: "recado" },
-    titulo && h("h2", null, titulo),
-    texto && h("p", null, texto),
-    acoes.filter(Boolean).map(([rotulo, acao], i) => typeof acao === "string"
-      ? h("a", { class: i ? "botao" : "botao forte", href: acao }, rotulo)
-      : h("button", { type: "button", class: i ? "botao" : "botao forte", onclick: acao }, rotulo)));
-}
+/** Os botões de um recado, o primeiro deles em destaque. Cada ação é [rótulo, função ou endereço]. */
+const botoesDas = (acoes) => acoes.filter(Boolean).map(([rotulo, acao], i) => typeof acao === "string"
+  ? h("a", { class: i ? "botao" : "botao forte", href: acao }, rotulo)
+  : h("button", { type: "button", class: i ? "botao" : "botao forte", onclick: acao }, rotulo));
+
+/** Um recado no meio da tela: o que houve e o que fazer. */
+export const recado = (titulo, texto, ...acoes) => h("div", { class: "recado" }, titulo && h("h2", null, titulo), texto && h("p", null, texto), botoesDas(acoes));
+
+/** O que fica na prateleira ainda vazia: o lugar da primeira caixinha e o que fazer para ela chegar. */
+export const convite = (titulo, texto, ...acoes) => h("div", { class: "convite" }, h("div", null, h("strong", null, titulo), h("p", null, texto), botoesDas(acoes)));
 
 /** Sem de onde buscar: no app instalado, falta a chave; dentro do Claude, a página não conseguiu falar com ele. */
 export function semFonte(paraQue) {
-  if (estado.procurandoFonte) return quadrosVazios(6);
+  if (estado.procurandoFonte) return caixinhasVazias(6);
   if (estado.noClaude) return recado("O Claude não respondeu", `Sem ele, o app não consegue ${paraQue}. Feche e abra de novo.`);
   return recado("Falta a chave do TMDB", `É ela que deixa o app ${paraQue}. É grátis, e você põe uma vez só.`, ["Pôr a chave", "#ajustes"]);
 }

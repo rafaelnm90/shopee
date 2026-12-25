@@ -33,12 +33,13 @@
       },
       onSnapshot: (funcao) => assinar(() => funcao(foto(caminho, ler()))),
     }),
-    collection: (nome) => ({
-      onSnapshot: (funcao) => assinar(() => {
+    collection: (nome) => {
+      const todos = () => {
         const dados = ler();
-        funcao({ docs: Object.keys(dados).filter((c) => c.startsWith(`${nome}/`)).map((c) => foto(c, dados)), metadata: { fromCache: false } });
-      }),
-    }),
+        return { docs: Object.keys(dados).filter((c) => c.startsWith(`${nome}/`)).map((c) => foto(c, dados)), metadata: { fromCache: false } };
+      };
+      return { get: async () => todos(), onSnapshot: (funcao) => assinar(() => funcao(todos())) };
+    },
   };
 
   const FICHAS = [

@@ -18,6 +18,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   inteira; tem um botão de aleatório; e, se der, traz os catálogos dos streamings para achar títulos e pôr na lista.
 - 24/12/2026: "qndo eu resetar o celular esse aplicativo pelo Chrome fica salvo as informações?" Por isso a lista fica
   também na internet: no celular novo ou resetado, a senha traz tudo de volta.
+- 24/12/2026: "Mas toda vez q for montar catálogo demora esse tempo? Aí não fica legal". Por isso, dentro do Claude, o que
+  ele já achou aparece na hora em qualquer filtro em que sirva, e só um toque da pessoa pede outra pesquisa.
+- 24/12/2026: "Eu estava pensando em algo mais ou menos assim", com o vídeo de um app de locadora. Por isso o visual:
+  parede azul, letreiro de neon, caixinhas com lombada e etiqueta em prateleiras de madeira, a posição embaixo de cada
+  prateleira, a "Você também pode gostar" e o recado do rodapé.
 
 ## Onde fica cada coisa
 
@@ -27,14 +32,17 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `nucleo.js`: a lista na memória e o que acontece quando se mexe nela. As telas só falam com ele.
   - `guarda.js`: onde a lista fica (celular e internet, ou banco do artifact).
   - `tmdb.js` e `claude.js`: de onde vêm os dados. Os dois entregam o título no mesmo formato.
-  - `tela_*.js`, `ficha.js`, `porta.js`: as telas. `pecas.js`, `capa.js` e `streamings.js`: o que elas dividem.
+  - `filtros.js`: filtro, ordem, gosto e sorteio, e o que as pesquisas do Claude já acharam para cada escolha.
+  - `tela_*.js`, `ficha.js`, `porta.js`: as telas. A inicial (`tela_lista.js`) junta a busca (`busca.js`), as prateleiras
+    e as sugestões (`sugestoes.js`); a lista inteira, com os filtros, é a estante (`tela_estante.js`).
+  - `pecas.js`, `capa.js` e `streamings.js`: o que as telas dividem, como o letreiro, a prateleira e a caixinha.
 - `publico/sw.js`: o funcionamento sem internet.
 - `ferramentas/`: o carimbo da versão, a pasta da versão do Claude e os ícones.
 
 ## Mexer e conferir
 
 ```bash
-npm test                             # tudo, em uns 15 segundos; sem internet e sem chave
+npm test                             # tudo, em uns 20 segundos; sem internet e sem chave
 npm run ver                          # abre em http://localhost:8787, com um TMDB de mentira
 npm run carimbar                     # depois de mexer em publico/: sem isso o celular segue na versão antiga
 node ferramentas/para_o_claude.mjs PASTA   # a pasta para publicar a versão do Claude
