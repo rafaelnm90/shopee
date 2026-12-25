@@ -1339,3 +1339,125 @@ def test_post_que_mais_vendeu_removido_sai_da_conta_e_o_fixar_das_curtidas_segue
     assert app.fixados == ["A", "T1", "T3"]
     assert _registro()[0] == ("pulado", "pelas vendas: o post removido")
     assert robo._vistos_pelas_vendas(AGORA) == {robo.listar("postado")[0]["id"]}
+
+
+# --- A conta do Perfil inteiro e o fixado escolhido (25/12/2026) ---
+
+class CelularDoPerfil(CelularDasCurtidas):
+    """
+    O Perfil inteiro, como o app o mostra desde 25/12/2026: o lugar de cada vídeo na descrição do quadro e a sacolinha na capa do que
+    tem produto. videos: [(nome, visualizações, com produto)], depois dos fixados. A grade carrega de PAGINA em PAGINA: no fim do que
+    já veio, só o 3º arrasto traz a página seguinte.
+    """
+    PAGINA, FILEIRAS, ALTO = 60, 4, 400
+
+    def __init__(self, videos, fixados=(("T1", "6mil", False), ("T2", "245,7mil", True), ("T3", "290,2mil", True))):
+        super().__init__([], fixados=[nome for nome, _v, _p in fixados])
+        self.do_video = {nome: (vistas, produto) for nome, vistas, produto in list(fixados) + list(videos)}
+        self.videos, self.topo, self.vindos, self.parados = [nome for nome, _v, _p in videos], 0, self.PAGINA, 0
+        self.primeiros = list(self.fixados)
+
+    def _todos(self):
+        return (self.fixados + [v for v in self.videos if v not in self.fixados]
+                + [v for v in self.primeiros if v not in self.fixados])
+
+    def _na_tela(self):
+        inicio, fim = self.topo * 3, min(self.vindos, (self.topo + self.FILEIRAS) * 3)
+        return list(enumerate(self._todos()))[inicio:fim]
+
+    def _caixa(self, i):
+        x, y = 361 * (i % 3), self.ALTO + 478 * (i // 3)
+        return (x, y, x + 358, y + 470)
+
+    def _grade(self):
+        nos = []
+        for i, (lugar, video) in enumerate(self._na_tela()):
+            caixa = x, y, _x2, _y2 = self._caixa(i)
+            vistas, produto = self.do_video[video]
+            nos.append(_el(desc=f"click video {lugar}", classe="ViewGroup", caixa=caixa, clicavel=True))
+            nos.append(_el(str(vistas), caixa=(x + 53, y + 414, x + 343, y + 457)))
+            if video in self.fixados:
+                nos.append(_el("Fixado", caixa=(x + 20, y + 16, x + 120, y + 60)))
+            if produto:
+                nos.append(_el(classe="ImageView", caixa=(x + 285, y + 11, x + 348, y + 74)))
+        return nos, [(video, video in self.fixados) for _lugar, video in self._na_tela()]
+
+    def screenshot(self):
+        imagem = Image.new("RGB", (1080, 2400), "white")
+        if self.atual == "perfil":
+            for i, (_lugar, video) in enumerate(self._na_tela()):
+                imagem.paste(_capa_na_grade(video), self._caixa(i)[:2])
+        return imagem
+
+    def click(self, x, y):
+        if self.atual != "perfil":
+            return super().click(x, y)
+        self.aberto = next(video for i, (_lugar, video) in enumerate(self._na_tela()) if ps._dentro((x, y), self._caixa(i)))
+        self.toques.append(self.aberto)
+        self._abrir("perfil")
+
+    def swipe(self, _x1, de, _x2, ate, _segundos=None):
+        fim = max(0, -(-min(self.vindos, len(self._todos())) // 3) - self.FILEIRAS)
+        antes, self.topo = self.topo, min(fim, self.topo + 3)
+        self.parados = 0 if self.topo > antes else self.parados + 1
+        if self.parados == 3 and self.vindos < len(self._todos()):
+            self.vindos, self.parados = self.vindos + self.PAGINA, 0
+
+
+@pytest.fixture
+def perfil(monkeypatch):
+    monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: d.__dict__.update(atual="perfil", topo=0))
+    monkeypatch.setattr(robo, "_abrir_o_video_do_post", lambda d, link: d.__dict__.update(
+        aberto=link.rsplit("/", 1)[1], atual="player", de_onde="perfil") or it.video_do_feed(d.dump_hierarchy()))
+    # Mais de mil vídeos, como no Perfil dele: 1 em cada 6 sem produto, e o do lugar 700 com muito mais visualizações.
+    return CelularDoPerfil([(f"V{i}", "9,6mil" if i == 700 else str(i % 90), i % 6 != 0) for i in range(3, 1103)])
+
+
+def test_a_conta_vai_ate_o_ultimo_video_do_perfil(perfil):
+    # "Mas eu tenho mais de 1000 vídeos postados" (o Rafael, 25/12/2026, 19h5x): a leitura parava na 60ª tela e contava os 435 mais
+    # novos como se fossem todos. E a grade carrega aos pedaços: uma tela sem vídeo novo ainda não é o fim.
+    conta = robo.contar_os_videos(perfil, AGORA)
+    assert (conta["videos"], conta["lidos"], conta["fim"], conta["fixados_sem"]) == (1103, 1103, True, 1)
+    assert (conta["com"], conta["sem"]) == (1103 - 184, 184)
+    assert conta["grade"][:2] == [[0, 6000, 0], [1, 245700, 1]] and conta["grade"][700] == [700, 9600, 1]
+    # As capas dos mais vistos vão num caso, para o Claude ver quais são.
+    pasta, = [p for p in (robo.casos_robo.PASTA + "/" + nome for nome in robo.os.listdir(robo.casos_robo.PASTA)) if p.endswith("-perfil")]
+    assert Image.open(pasta + "/capas.jpg").size == (1800, 440 * 4)
+
+
+def test_a_leitura_da_semana_tambem_vai_ate_o_fim_e_o_limite_das_roladas_e_dito(perfil, monkeypatch):
+    robo.anotar_visualizacoes(perfil, AGORA, inteira=True)
+    assert vz.conta_dos_produtos()["videos"] == 1103 and vz.conta_dos_produtos()["fim"] is True
+    monkeypatch.setattr(robo, "ROLADAS_DA_CONTA", 5)
+    conta = robo.contar_os_videos(perfil, AGORA)
+    assert conta["fim"] is False and conta["videos"] < 100
+
+
+def test_o_escolhido_entra_nos_fixados_no_lugar_do_sem_produto(perfil, avisos, comentarios):
+    # "Eu já te ensinei a analisar quais vídeos tem q ser fixados e já te ensinei a ficar já" (25/12/2026, 19h5x): o vídeo escolhido
+    # pode ser um dos postados à mão, lá embaixo na grade; sai o fixado sem produto, e o aviso traz os dois links.
+    robo.contar_os_videos(perfil, AGORA)
+    feito = robo.fixar_o_escolhido(perfil, 700, agora=AGORA)
+    assert feito == "troquei o fixado sem produto pelo escolhido; comentei nele"
+    assert perfil.fixados == ["V700", "T2", "T3"]
+    assert "o que mais vendeu pelos seus vídeos, em unidades" in avisos[0] and "https://s.shopee.com.br/V700" in avisos[0]
+    assert "📤 Saiu dos fixados (a Shopee tirou o anúncio, e ele estava sem produto): https://s.shopee.com.br/T1" in avisos[0]
+    assert _registro()[-1] == ("trocado", "escolhido pelas vendas: no lugar do fixado sem produto")
+    assert comentarios["chamadas"][0]["aberto"] == "V700"
+
+
+@pytest.mark.parametrize("lugar,motivo", [(702, "está sem produto"), (1, "já está fixado"), (5000, "não apareceu na grade")])
+def test_o_escolhido_que_nao_serve_nao_mexe_nos_fixados(perfil, avisos, lugar, motivo):
+    robo.contar_os_videos(perfil, AGORA)
+    with pytest.raises(robo.Parada, match=motivo):
+        robo.fixar_o_escolhido(perfil, lugar, agora=AGORA)
+    assert perfil.fixados == ["T1", "T2", "T3"] and avisos == []
+
+
+def test_o_post_novo_que_empurra_a_grade_nao_fixa_o_video_errado(perfil, avisos):
+    # Entre a conta e o fixar, um vídeo novo desce todos os outros um lugar: o do lugar escolhido já é outro.
+    robo.contar_os_videos(perfil, AGORA)
+    perfil.do_video["NOVO"], perfil.videos = ("2", True), ["NOVO"] + perfil.videos
+    with pytest.raises(robo.Parada, match="conte de novo"):
+        robo.fixar_o_escolhido(perfil, 700, agora=AGORA)
+    assert perfil.fixados == ["T1", "T2", "T3"] and avisos == []

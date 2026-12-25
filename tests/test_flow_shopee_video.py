@@ -2649,6 +2649,20 @@ def test_sem_o_storyboard_confirmado_nenhum_video_e_gerado(celular, monkeypatch,
     assert flow.main(["amostra", "--storyboard"]) == flow.main(["amostra", "--tv", "--storyboard", "--pessoa"]) == 2
 
 
+@pytest.mark.parametrize("da_foto, esperado", [(True, False), (False, True), (None, True)])
+def test_a_pessoa_nova_nunca_e_a_modelo_da_foto_do_anuncio(monkeypatch, tmp_path, da_foto, esperado):
+    # A amostra nº 17 (25/12/2026, 20h04) saiu com a modelo da foto do anúncio, e não com a pessoa sorteada, e a IA deixou passar.
+    for nome in ("imagem.jpg", "foto.jpg", "vovo.jpg"):
+        (tmp_path / nome).write_bytes(_jpeg())
+    dados = dict({"mesmo_produto": True, "mesma_pessoa": True}, **({} if da_foto is None else {"pessoa_da_foto": da_foto}))
+    pedidos = _ia_da_imagem(monkeypatch, [json.dumps(dados), json.dumps(dados)])
+    imagem, foto = str(tmp_path / "imagem.jpg"), str(tmp_path / "foto.jpg")
+    assert flow.conferir_a_imagem(imagem, foto, None, PESSOA_DO_TESTE["descricao"], no_corpo=True)["pessoa"] is esperado
+    # O personagem fixo tem a foto dele para comparar: vale a resposta de sempre.
+    assert flow.conferir_a_imagem(imagem, foto, str(tmp_path / "vovo.jpg"))["pessoa"] is True and len(pedidos) == 2
+    assert "a person in it must not appear" in flow.PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA
+
+
 def test_a_amostra_pelo_storyboard_repete_o_produto_da_anterior(celular, monkeypatch, tmp_path, capsys):
     # P470 1 (25/12/2026, 19h24): a amostra do jeito do Reel sai com o vestido da amostra que ele viu, para comparar; do jeito que
     # estava, o servidor escolheria outro produto.

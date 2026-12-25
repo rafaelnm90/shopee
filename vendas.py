@@ -973,6 +973,18 @@ def texto_da_grade(grade):
     return "\n".join(texto) + "\n"
 
 
+def texto_da_conta(conta):
+    """
+    A conta do Perfil inteiro (visualizacoes_shopee_video.conta_dos_produtos), do primeiro ao último vídeo: quantos há sem produto e,
+    um por linha, o lugar, as visualizações e se tem produto. É dela que o Claude tira os fixados e os que merecem um vídeo novo.
+    """
+    if not conta or not conta.get("grade"):
+        return ""
+    texto = ["", f"A conta do Perfil, em {conta['em'][:16]}: {conta['videos']} vídeo(s), {conta['com']} com produto e {conta['sem']} "
+             "sem" + ("" if conta.get("fim") else " (não chegou ao último)") + ":", "", "lugar;vistas;produto"]
+    return "\n".join(texto + [f"{lugar};{'' if vistas is None else vistas};{produto}" for lugar, vistas, produto in conta["grade"]]) + "\n"
+
+
 def _parte_das_visualizacoes():
     """O texto_das_visualizacoes e o texto_da_grade pelo banco; o que der errado vira uma linha com o tipo do erro."""
     import contextlib
@@ -984,7 +996,8 @@ def _parte_das_visualizacoes():
             return texto_das_visualizacoes(
                 visualizacoes.ultima_leitura_da_grade(), visualizacoes.medianas_por_semana(visualizacoes.videos_da_grade()),
                 visualizacoes.medianas_por_estilo(assistente_shopee_video.vistos_por_estilo())) + texto_da_grade(
-                    visualizacoes.grade_na_ordem(robo_shopee_video.marcas_dos_posts()))
+                    visualizacoes.grade_na_ordem(robo_shopee_video.marcas_dos_posts())) + texto_da_conta(
+                        visualizacoes.conta_dos_produtos())
     except Exception as e:
         return f"{TITULO_DAS_VISUALIZACOES}\n\nNão entrou: {type(e).__name__}.\n"
 

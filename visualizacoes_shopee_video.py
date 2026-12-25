@@ -254,19 +254,26 @@ def videos_da_grade(desde=""):
 CHAVE_DOS_PRODUTOS = "shopee_video_com_produto"
 
 
-def guardar_a_conta_dos_produtos(vistos, momento):
-    """vistos: {o lugar na grade: (se a capa tem a sacolinha, se é fixado)}. Sem nenhum, a conta de antes fica."""
+def guardar_a_conta_dos_produtos(vistos, momento, fim=True):
+    """
+    vistos: {o lugar na grade: o quadro (robo_shopee_video.quadros_da_grade): "produto" (se a capa tem a sacolinha), "fixado" e
+    "vistas"}; fim: a leitura chegou ao último vídeo? Sem nenhum, a conta de antes fica.
+    """
     if not vistos:
         return
-    com = sum(1 for produto, _fixado in vistos.values() if produto)
+    com = sum(1 for quadro in vistos.values() if quadro["produto"])
     # O lugar mais alto diz quantos há: o que falta entre os lidos não apareceu inteiro em nenhuma tela.
-    db.salvar_config(CHAVE_DOS_PRODUTOS, {"em": momento, "videos": max(vistos) + 1, "lidos": len(vistos), "com": com,
-                                          "sem": len(vistos) - com,
-                                          "fixados_sem": sum(1 for produto, fixado in vistos.values() if fixado and not produto)})
+    db.salvar_config(CHAVE_DOS_PRODUTOS, {
+        "em": momento, "videos": max(vistos) + 1, "lidos": len(vistos), "com": com, "sem": len(vistos) - com,
+        "fixados_sem": sum(1 for quadro in vistos.values() if quadro["fixado"] and not quadro["produto"]), "fim": bool(fim),
+        "grade": [[lugar, vistos[lugar]["vistas"], int(vistos[lugar]["produto"])] for lugar in sorted(vistos)]})
 
 
 def conta_dos_produtos():
-    """{"em", "videos", "lidos", "com", "sem", "fixados_sem"} da última leitura até o fim da grade; None sem nenhuma."""
+    """
+    {"em", "videos", "lidos", "com", "sem", "fixados_sem", "fim" (chegou ao último vídeo?) e "grade" ([o lugar, as visualizações, 1 com
+    produto ou 0])} da última conta da grade; None sem nenhuma.
+    """
     return db.ler_config(CHAVE_DOS_PRODUTOS, None) or None
 
 

@@ -3277,7 +3277,7 @@ def separar_passos(texto):
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
                   "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "ajudante", "vitrine", "destaque",
-                  "grade", "perfil", "afiliado", "cliques", "treino"}
+                  "grade", "fixar", "perfil", "afiliado", "cliques", "treino"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -3444,24 +3444,52 @@ def cliques_no_explorar(d, argumento=""):
     return bool(lidos), f"{lidos} clique(s) lido(s)"
 
 
-def grade_no_explorar(d):
+def _conta_do_perfil(produtos):
+    """A conta dos vídeos com e sem produto numa frase, só com números; diz quando a leitura não chegou ao último vídeo."""
+    return (f"{produtos['com']} com produto e {produtos['sem']} sem, dos {produtos['videos']} "
+            + ("do Perfil" if produtos.get("fim") else "mais novos (não chegou ao último)") + f" ({produtos['fixados_sem']} fixado(s) sem)")
+
+
+def grade_no_explorar(d, argumento=""):
     """
-    O passo grade do explorar: a grade do Perfil lida até o fim, com as visualizações de cada vídeo, como o robô lê uma vez por mês
-    fora do curso (robo_shopee_video.anotar_visualizacoes), para comparar os vídeos de agora com os de meses atrás. Só rola; no
-    log, só quantos vídeos.
+    O passo grade do explorar: a grade do Perfil lida até o fim, com as visualizações de cada vídeo, como o robô lê uma vez por
+    semana fora do curso (robo_shopee_video.anotar_visualizacoes), para comparar os vídeos de agora com os de meses atrás.
+    grade:contar: só a conta, do primeiro ao último vídeo, com as capas dos mais vistos num caso (contar_os_videos). Só rola; no
+    log, só números.
     """
     import robo_shopee_video as robo   # o robô importa este módulo: só aqui, na hora do passo
     import visualizacoes_shopee_video as visualizacoes
+    if argumento not in ("", "contar"):
+        return False, "grade ou grade:contar"
     try:
+        if argumento:
+            return True, _conta_do_perfil(robo.contar_os_videos(d))
         robo.anotar_visualizacoes(d, inteira=True)
     except robo.Verificacao:
         return False, "a Verificação da Shopee na tela"
     except robo.Parada as e:
         return False, str(e)
     lida, produtos = visualizacoes.ultima_leitura_da_grade(), visualizacoes.conta_dos_produtos()
-    conta = (f"; {produtos['com']} com produto e {produtos['sem']} sem, dos {produtos['videos']} do Perfil "
-             f"({produtos['fixados_sem']} fixado(s) sem)" if produtos else "")
+    conta = f"; {_conta_do_perfil(produtos)}" if produtos else ""
     return bool(lida), f"{lida['videos'] if lida else 0} vídeo(s) lido(s) na grade{conta}"
+
+
+def fixar_no_explorar(d, argumento=""):
+    """
+    O passo fixar:LUGAR[:vendas|:vistas] do explorar: põe nos fixados do Perfil o vídeo desse lugar da grade (o da última conta,
+    grade:contar), que o Claude escolheu pela regra do Rafael (robo_shopee_video.fixar_o_escolhido). No log, só o que fez.
+    """
+    import robo_shopee_video as robo
+    lugar, _, porque = argumento.partition(":")
+    porque = porque or "vendas"
+    if not lugar.isdigit() or porque not in robo.PORQUE_DO_ESCOLHIDO:
+        return False, "fixar:LUGAR ou fixar:LUGAR:vistas"
+    try:
+        return True, robo.fixar_o_escolhido(d, int(lugar), porque)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
+    except robo.Parada as e:
+        return False, str(e)
 
 
 MAXIMO_DO_PERFIL = 6
@@ -3624,7 +3652,9 @@ def fazer_passo(d, nome, argumento):
     if nome == "cliques":
         return cliques_no_explorar(d, argumento)
     if nome == "grade":
-        return grade_no_explorar(d)
+        return grade_no_explorar(d, argumento)
+    if nome == "fixar":
+        return fixar_no_explorar(d, argumento)
     if nome == "perfil":
         return perfil_no_explorar(d, argumento)
     if nome == "vitrine":
