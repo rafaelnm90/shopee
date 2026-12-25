@@ -562,6 +562,8 @@ ESCOLHAS_PADRAO = {"miniatura": MINIATURA_A_DIREITA, "legenda": True, "setinhas"
 # Em quantos segundos do corpo do vídeo a miniatura entra, só quando a edição pede (o opcoes.json do Claude): a frase do
 # começo de ponta a ponta fica com o alto só para ela, e a miniatura entra quando ela sai.
 MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "miniatura_em", 6.0
+# [quanto ela desce, a largura], em px do vídeo de 720x1280, quando a coisa do criador ocupa os dois cantos de cima (miniatura_abaixo).
+MINIATURA_ABAIXO = "miniatura_abaixo"
 
 
 def escolhas_certas(escolhas):
@@ -579,6 +581,10 @@ def escolhas_certas(escolhas):
     espera = escolhas.get(MINIATURA_EM)
     if isinstance(espera, (int, float)) and not isinstance(espera, bool) and 0 < espera <= MINIATURA_NO_MAXIMO_EM:
         certas[MINIATURA_EM] = round(float(espera), 2)
+    abaixo = escolhas.get(MINIATURA_ABAIXO)
+    if (isinstance(abaixo, (list, tuple)) and len(abaixo) == 2 and all(type(medida) is int for medida in abaixo)
+            and abaixo[0] > 0 and MENOR_MINIATURA <= abaixo[1] <= LARGURA_DA_MINIATURA):
+        certas[MINIATURA_ABAIXO] = list(abaixo)
     return certas
 
 
@@ -1650,7 +1656,7 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
     # A seta é sempre vermelha (P365 1): a cor do painel vale só para a moldura do cartão.
     seta = SETA if escolhas["setinhas"] else None
     return videos.com_foto_e_miniatura(video, foto, destino, segundos, largura,
-                                       centro_da_miniatura(largura, lado), seta,
+                                       centro_da_miniatura(largura, lado, (escolhas.get(MINIATURA_ABAIXO) or [0])[0]), seta,
                                        (CENTRO_DA_SETA[0], CENTRO_DA_SETA[1] - subida), ESPERA_MAXIMA,
                                        PULSO_DA_SETA, capa, musica, outras=outras_fotos, moldura=moldura,
                                        espera_da_moldura=ESPERA_DA_MOLDURA,
@@ -1670,14 +1676,15 @@ def largura_da_miniatura(miniatura):
     return int(miniatura or 0)
 
 
-def centro_da_miniatura(largura, lado=MINIATURA_A_DIREITA):
+def centro_da_miniatura(largura, lado=MINIATURA_A_DIREITA, desce=0):
     """
     O centro da miniatura desta largura: com o canto de cima à direita no lugar de sempre (P97) ou, à
     esquerda (escolha do painel, P192 1), com o canto de cima à esquerda no espelho dele (CANTO_DA_ESQUERDA).
+    desce: os px que ela desce, embaixo da coisa que o criador pôs nos dois cantos (miniatura_abaixo).
     """
     if lado == MINIATURA_A_ESQUERDA:
-        return CANTO_DA_ESQUERDA[0] + largura // 2, CANTO_DA_ESQUERDA[1] + largura // 2
-    return CANTO_DA_MINIATURA[0] - largura // 2, CANTO_DA_MINIATURA[1] + largura // 2
+        return CANTO_DA_ESQUERDA[0] + largura // 2, CANTO_DA_ESQUERDA[1] + largura // 2 + desce
+    return CANTO_DA_MINIATURA[0] - largura // 2, CANTO_DA_MINIATURA[1] + largura // 2 + desce
 
 
 def fotos_que_cabem(duracao, quantas):
@@ -2882,12 +2889,13 @@ VERMELHO_DA_CONFERENCIA = (255, 0, 0)
 PROMPT_DO_ALTO = (
     "Você confere um vídeo de afiliado da Shopee antes de ele ir para a Shopee Vídeo.\n"
     "Cada imagem é um momento do vídeo, com {quadros} quadros dele lado a lado. O retângulo vermelho é onde vai "
-    "entrar um texto nosso por cima do vídeo. Diga, para cada imagem, na ordem, se em algum dos quadros dela o "
+    "entrar {o_que} por cima do vídeo. Diga, para cada imagem, na ordem, se em algum dos quadros dela o "
     "retângulo vermelho fica em cima de alguma parte do produto ({nome}) ou de alguma parte do rosto de alguém (a "
     "testa, os olhos, o nariz, a boca ou o queixo). O fundo, a mesa, as mãos e as outras coisas da cena que não são "
     "o produto nem um rosto não contam.\n"
     "Responda só com um JSON: {{\"cobre\": [true ou false para cada imagem, na ordem]}}"
 )
+UM_TEXTO_NOSSO, A_FOTO_DO_ANUNCIO = "um texto nosso", "uma foto pequena do anúncio"
 PROCESSO_DO_ALTO = "edição do vídeo: alto conferido nos quadros"
 ALTO_LIVRE, ALTO_OCUPADO, ALTO_LIVRE_EM_PARTE = "livre", "ocupado", "livre em parte"
 ALTO_SEM_RESPOSTA = "a 2ª pergunta ficou sem resposta"
@@ -2962,6 +2970,26 @@ def _quadros_do_momento(video, inicio, fim, caixa):
     return saida.getvalue()
 
 
+def _o_que_cobrem(video, lugares, nome, o_que):
+    """
+    [cobre?] de cada um dos lugares [(início, fim, caixa)], nos quadros do momento dele (_quadros_do_momento e PROMPT_DO_ALTO): em
+    algum quadro, o que vai entrar ali (o_que) fica em cima do produto ou de um rosto? (None, o porquê fixo) sem a resposta.
+    """
+    imagens = []
+    for inicio, fim, caixa in lugares:
+        imagem = _quadros_do_momento(video, inicio, fim, caixa)
+        if imagem is None:
+            return None, ALTO_SEM_OS_QUADROS
+        imagens.append((imagem, "image/jpeg"))
+    texto = _resposta_das_fotos(PROMPT_DO_ALTO.format(quadros=QUADROS_DO_ALTO, nome=nome or "o produto anunciado", o_que=o_que), imagens)
+    if not texto.strip():
+        return None, ALTO_SEM_A_IA
+    cobre = (_json_do_texto(texto) or {}).get("cobre")
+    if not isinstance(cobre, list) or len(cobre) != len(lugares) or not all(isinstance(c, bool) for c in cobre):
+        return None, ALTO_FORA_DO_FORMATO
+    return cobre, ""
+
+
 def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome="", na_cena=False):
     """
     Confere nos quadros (_quadros_do_momento e PROMPT_DO_ALTO) todos os momentos dos nossos textos, cada um com o
@@ -3012,20 +3040,11 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome="", na_cena=Fa
         conferidos += [(momento, _caixa_no_alto(_momento_no_lugar(momento, tamanho, COR_DA_FORTE, lado))) for momento in do_momento]
     if not conferidos:
         return 0, 0, {}
-    imagens = []
-    for momento, caixa in conferidos:
-        inicio, fim = (momento["inicio"], momento["fim"]) if isinstance(momento, dict) else momento[:2]
-        imagem = _quadros_do_momento(video, inicio, fim, caixa)
-        if imagem is None:
-            return len(conferidos), None, {"motivo": ALTO_SEM_OS_QUADROS}
-        imagens.append((imagem, "image/jpeg"))
-    texto = _resposta_das_fotos(PROMPT_DO_ALTO.format(quadros=QUADROS_DO_ALTO, nome=nome or "o produto anunciado"),
-                                imagens)
-    if not texto.strip():
-        return len(conferidos), None, {"motivo": ALTO_SEM_A_IA}
-    cobre = (_json_do_texto(texto) or {}).get("cobre")
-    if not isinstance(cobre, list) or len(cobre) != len(conferidos) or not all(isinstance(c, bool) for c in cobre):
-        return len(conferidos), None, {"motivo": ALTO_FORA_DO_FORMATO}
+    cobre, motivo = _o_que_cobrem(video, [
+        (*((momento["inicio"], momento["fim"]) if isinstance(momento, dict) else momento[:2]), caixa) for momento, caixa in conferidos],
+        nome, UM_TEXTO_NOSSO)
+    if cobre is None:
+        return len(conferidos), None, {"motivo": motivo}
     discordou = {"livre": 0, "ocupado": 0}
     for (momento, _caixa), coberto in zip(conferidos[das_partes:], cobre[das_partes:]):
         momento["livre"] = not coberto
@@ -3234,6 +3253,60 @@ def miniatura_no_video(textos, lado=MINIATURA_A_DIREITA):
             cabe = caixa[2] * TELA[1] / 100 - FOLGA_DA_MINIATURA - CANTO_DA_MINIATURA[1]
             largura = min(largura, int(cabe) // 2 * 2)
     return largura if largura >= MENOR_MINIATURA else 0
+
+
+# A miniatura vai em todo vídeo (pedido do Rafael de 25/12/2026, 10h47). Com coisa do criador nos dois cantos de cima, como o "POV: ..."
+# que ele escreve no meio do alto, ela desce, do lado do painel, para logo embaixo dessa coisa, sempre acima da seta e dos ícones do
+# app. Ali pode estar o produto: os quadros do vídeo com o lugar dela desenhado vão à mesma pergunta dos textos (_o_que_cobrem) e, com
+# ele ou um rosto embaixo dela na maior parte do vídeo, ou sem a resposta, ela vai no tamanho menor. DECISOES.md, Shopee Vídeo.
+MINIATURA_EMBAIXO_DO_CRIADOR = "embaixo da coisa do criador"
+MOMENTOS_DA_MINIATURA = 3
+FOLGA_DA_SETA = 10
+
+
+def _quanto_desce(textos, lado):
+    """
+    Quantos px a miniatura desce, no lado dela, para ficar embaixo de tudo o que o criador pôs no alto, com a folga; None quando ela
+    chegaria à seta ou aos ícones do app, ou sem saber onde a coisa dele está (P81).
+    """
+    if _canto_ocupado_sem_onde(textos, lado):
+        return None
+    largura, altura = TELA
+    x, meia = centro_da_miniatura(LARGURA_DA_MINIATURA, lado)[0], LARGURA_DA_MINIATURA / 2 + FOLGA_DA_MINIATURA
+    topo = CANTO_DA_MINIATURA[1]
+    for esquerda, direita, de_cima, base, *_tempo in sorted(textos.get("por_cima", ()), key=lambda caixa: caixa[2]):
+        if (esquerda * largura / 100 < x + meia and direita * largura / 100 > x - meia and base * altura / 100 > topo - FOLGA_DA_MINIATURA
+                and de_cima * altura / 100 < topo + LARGURA_DA_MINIATURA + FOLGA_DA_MINIATURA):
+            topo = math.ceil(base * altura / 100) + FOLGA_DA_MINIATURA
+    limite = min(ALTO_DOS_ICONES, caixa_das_setinhas(SUBIDA_COM_O_ROTULO_DE_IA)[1]) - FOLGA_DA_SETA
+    return topo - CANTO_DA_MINIATURA[1] if topo + LARGURA_DA_MINIATURA <= limite else None
+
+
+def miniatura_abaixo(video, textos, lado=MINIATURA_A_DIREITA, nome=""):
+    """
+    [quanto ela desce, a largura] da miniatura que não cabe em nenhum dos dois cantos de cima (miniatura_no_video 0, depois do
+    canto_da_miniatura), com o registro; None sem lugar para ela também embaixo da coisa do criador.
+    """
+    desce = _quanto_desce(textos, lado)
+    if not desce:
+        return None
+    (x, y), meia, duracao = centro_da_miniatura(LARGURA_DA_MINIATURA, lado, desce), LARGURA_DA_MINIATURA // 2, videos.duracao(video)
+    cobre, motivo = _o_que_cobrem(video, [
+        (duracao * n / MOMENTOS_DA_MINIATURA, duracao * (n + 1) / MOMENTOS_DA_MINIATURA, (x - meia, y - meia, x + meia, y + meia))
+        for n in range(MOMENTOS_DA_MINIATURA)], nome, A_FOTO_DO_ANUNCIO)
+    largura = MENOR_MINIATURA if cobre is None or sum(cobre) * 2 > len(cobre) else LARGURA_DA_MINIATURA
+    registro_processos.registrar(
+        "shopee_video", PROCESSO_DO_CANTO, MINIATURA_EMBAIXO_DO_CRIADOR,
+        f"desceu {desce * 100 / TELA[1]:.0f}% da altura, com {largura} px; "
+        + (motivo or f"em cima do produto ou de um rosto em {sum(cobre)} de {len(cobre)} momento(s)"), ok=True)
+    return [desce, largura]
+
+
+def largura_nas_escolhas(textos, escolhas):
+    """A largura da miniatura com as escolhas deste vídeo: a de embaixo da coisa do criador (MINIATURA_ABAIXO) ou a do canto."""
+    if escolhas["miniatura"] != SEM_MINIATURA and escolhas.get(MINIATURA_ABAIXO):
+        return escolhas[MINIATURA_ABAIXO][1]
+    return miniatura_no_video(textos, escolhas["miniatura"])
 
 
 # O vídeo que o Claude editou já traz os textos dele, e a miniatura, que vai em todo vídeo, entra por cima. No do chinelo, ela tapou o
@@ -5747,11 +5820,14 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
             registro_processos.registrar("shopee_video", PROCESSO_DO_CANTO, MINIATURA_NO_OUTRO_CANTO,
                                          f"o do painel: {por_que_a_miniatura(textos, lado)}", ok=True)
         escolhas = dict(escolhas, miniatura=canto)
-    miniatura = miniatura_no_video(textos, canto)
+    if textos and not corpo and canto != SEM_MINIATURA and not miniatura_no_video(textos, canto):
+        escolhas = escolhas_certas(dict(escolhas, **{MINIATURA_ABAIXO: miniatura_abaixo(video, textos, canto, produto)}))
+    # No corpo que o Claude editou, os cantos já foram conferidos nele (_canto_no_corpo): a coisa do criador do vídeo de antes não conta.
+    miniatura = LARGURA_DA_MINIATURA if corpo_da_skill and canto != SEM_MINIATURA else largura_nas_escolhas(textos, escolhas)
     if textos.get("canto_filmado"):
         registro_processos.registrar("shopee_video", PROCESSO_DO_CANTO, CANTO_FILMADO,
                                      f"a 1ª resposta: {textos['canto_filmado']}", ok=True)
-    if canto != SEM_MINIATURA and miniatura < LARGURA_DA_MINIATURA:
+    if canto != SEM_MINIATURA and miniatura < LARGURA_DA_MINIATURA and not escolhas.get(MINIATURA_ABAIXO):
         registro_processos.registrar("shopee_video", PROCESSO_DO_CANTO, "menor" if miniatura else "de fora",
                                      por_que_a_miniatura(textos, canto)
                                      + (f"; {textos['outro_canto']}" if textos.get("outro_canto") else ""))
@@ -5951,6 +6027,9 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
         escolhas["miniatura"] = lado
     elif da_skill:
         escolhas["miniatura"] = _canto_no_corpo(video, escolhas)
+    if da_skill:
+        # A que desceu era pela coisa do criador no vídeo de antes, e o corpo do Claude já tem o canto livre.
+        escolhas.pop(MINIATURA_ABAIXO, None)
     if legenda is not None:
         escolhas["legenda"] = bool(legenda)
     textos = _textos_guardados((guardado or {}).get("textos"))
@@ -5975,7 +6054,7 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     momentos = textos.get("momentos") or ()
     if canto != escolhas_certas((guardado or {}).get("escolhas"))["miniatura"]:
         momentos = [{chave: valor for chave, valor in momento.items() if chave != "livre"} for momento in momentos]
-    miniatura = miniatura_no_video(textos, canto)
+    miniatura = LARGURA_DA_MINIATURA if da_skill and canto != SEM_MINIATURA else largura_nas_escolhas(textos, escolhas)
     if not da_skill:
         videos.recorte_da_tela(video)
     legendas = []
@@ -6403,10 +6482,13 @@ def _exemplo_das_versoes(destino, lista, editar_versoes, escolhas=None):
         produto = _produto_do_link(link)
         textos = textos_das_versoes(arquivo, produto["nome"], lado) if produto.get("nome") else {}
         canto = canto_da_miniatura(arquivo, textos, lado)
-        motivo, resumo = editar_versoes(arquivo, foto, textos, produto, dict(escolhas, miniatura=canto))
+        deste = dict(escolhas, miniatura=canto)
+        if textos and canto != SEM_MINIATURA and not miniatura_no_video(textos, canto):
+            deste = escolhas_certas(dict(deste, **{MINIATURA_ABAIXO: miniatura_abaixo(arquivo, textos, canto, produto.get("nome", ""))}))
+        motivo, resumo = editar_versoes(arquivo, foto, textos, produto, deste)
         resumo["lugar_da_ia"] = "lugar" in textos or "lugares" in textos
         resumo["texto_no_video"] = bool(textos.get("texto_no_video"))
-        resumo["miniatura"] = miniatura_no_video(textos, canto)
+        resumo["miniatura"] = largura_nas_escolhas(textos, deste)
         resumo["lado"] = canto
         resumo["lado_do_painel"] = lado
         resumo["textos_da_ia"] = bool(textos.get("nome") or textos.get("vantagem") or textos.get("chamada"))
@@ -6424,7 +6506,7 @@ def exemplo_editor_1(destino):
     """
     return _exemplo_das_versoes(destino, "ids", lambda arquivo, foto, textos, produto, escolhas: editar_1_e_versoes(
         arquivo, foto, destino, textos.get("versoes", []), textos.get("falas"),
-        miniatura_no_video(textos, escolhas["miniatura"]), escolhas, textos.get("musica", "")), escolhas_do_painel())
+        largura_nas_escolhas(textos, escolhas), escolhas, textos.get("musica", "")), escolhas_do_painel())
 
 
 def exemplo_editor_2(destino):
@@ -6437,7 +6519,7 @@ def exemplo_editor_2(destino):
     return _exemplo_das_versoes(destino, "ids_2", lambda arquivo, foto, textos, produto, escolhas: editar_2_e_versoes(
         arquivo, foto, destino, textos.get("nome", ""), textos.get("vantagem", ""), textos.get("versoes", []),
         textos.get("chamada", ""), textos.get("falas"), lugar_dos_textos(textos),
-        miniatura_no_video(textos, escolhas["miniatura"]),
+        largura_nas_escolhas(textos, escolhas),
         legendas_no_tempo(arquivo, legendas_da_fala(textos)[0])[0] if escolhas["legenda"] else [],
         cor=cor_do_produto(textos.get("cor")), escolhas=escolhas,
         lugares=lugares_dos_textos(textos, escolhas["miniatura"]), por_cima=textos.get("por_cima", ()),

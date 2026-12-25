@@ -3312,20 +3312,23 @@ def test_a_miniatura_sai_quando_a_legenda_do_criador_passa_por_ela(monkeypatch, 
         (29.0, 69.0, 15.0, 18.0)]
     assert edicao_video._por_cima_no_alto(None) == [] and "por_cima" not in edicao_video._nome_lugar_e_falas(
         {"por_cima_no_alto": []})
-    # No que vai ao ar, o vídeo vai sem ela, e o registro diz.
+    # No que vai ao ar, ela desce para logo embaixo da legenda (25/12/2026, 19h: a miniatura vai em todo vídeo) e, com uma
+    # legenda que chega ao meio da tela, onde ela encostaria na seta, o vídeo vai sem ela.
     _versoes_de_mentira(monkeypatch)
     miniaturas = []
 
     def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura=True, outras_fotos=(),
                rotulo_de_ia=False, cor=None, escolhas=None, por_cima=(), anotar=None, segundos=None, letreiros=()):
-        miniaturas.append(miniatura)
+        miniaturas.append((miniatura, escolhas.get(edicao_video.MINIATURA_ABAIXO)))
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
-    _textos_da_tela(monkeypatch, {"nome": "Clipe de Unha", "vantagem": "Tira o gel sem esforço", "lugar": "alto",
-                                  "texto_no_video": True, "canto_ocupado": False,
-                                  "por_cima": [(29.0, 69.0, 11.0, 14.0)]})
-    como = edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Clipe de Unha")[1]
-    assert como.endswith(edicao_video.SEM_A_MINIATURA) and miniaturas == [0]
+    monkeypatch.setattr(edicao_video, "_o_que_cobrem", lambda _v, lugares, _n, _o: ([False] * len(lugares), ""))
+    for base, desce in ((14.0, 60), (42.0, None)):
+        _textos_da_tela(monkeypatch, {"nome": "Clipe de Unha", "vantagem": "Tira o gel sem esforço", "lugar": "alto",
+                                      "texto_no_video": True, "canto_ocupado": False, "por_cima": [(29.0, 69.0, 11.0, base)]})
+        como = edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Clipe de Unha")[1]
+        assert como.endswith(edicao_video.SEM_A_MINIATURA) is not bool(desce)
+        assert miniaturas.pop() == ((180, [desce, 180]) if desce else (0, None))
 
 
 def test_a_miniatura_fica_do_tamanho_de_sempre_abaixo_da_barra_de_busca_e_longe_da_borda():
@@ -6524,3 +6527,94 @@ def test_nenhuma_palavrinha_fica_sozinha_na_linha():
     tamanho, linhas = edicao_video.letra_e_linhas_da_legenda("com aparência de")
     assert linhas[-1] != "DE" and " ".join(linhas) == "COM APARÊNCIA DE"
     assert edicao_video._linhas_da_legenda("COM APARÊNCIA DE", lambda linha: len(linha) <= 13)[0] == ["COM", "APARÊNCIA DE"]
+
+
+# --- A miniatura embaixo da coisa do criador (25/12/2026, 19h): em todo vídeo, também com os dois cantos de cima ocupados ---
+
+# O texto do criador de um tênis que voltou dos não postados: "POV: ..." em duas linhas, no meio do alto, o vídeo todo.
+POV_NO_MEIO_DO_ALTO = (19.0, 81.5, 14.0, 25.3, 0.0, 10.4)
+
+
+def test_a_miniatura_desce_ate_embaixo_do_que_o_criador_pos_nos_dois_cantos(monkeypatch):
+    direita, esquerda = edicao_video.MINIATURA_A_DIREITA, edicao_video.MINIATURA_A_ESQUERDA
+    dos_dois = {"canto_ocupado": True, "outro_canto_ocupado": True, "por_cima": [POV_NO_MEIO_DO_ALTO]}
+    assert edicao_video.miniatura_no_video(dos_dois) == edicao_video.miniatura_no_video(dos_dois, esquerda) == 0
+    pedidas, cobre = [], []
+
+    def ver(video, lugares, nome, o_que):
+        pedidas.append((lugares, nome, o_que))
+        return cobre[-1]
+    monkeypatch.setattr(edicao_video, "_o_que_cobrem", ver)
+    monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, timeout=30: 12.0)
+    for resposta, largura in ((([False, True, False], ""), edicao_video.LARGURA_DA_MINIATURA),
+                              (([True, True, False], ""), edicao_video.MENOR_MINIATURA),
+                              ((None, edicao_video.ALTO_SEM_A_IA), edicao_video.MENOR_MINIATURA)):
+        cobre.append(resposta)
+        assert edicao_video.miniatura_abaixo("v.mp4", dos_dois, direita, "Tênis") == [204, largura]
+    # A pergunta vê o lugar dela no vídeo inteiro: embaixo do texto, com a folga, e acima dos ícones e da seta do app.
+    lugares, nome, o_que = pedidas[0]
+    assert (nome, o_que) == ("Tênis", edicao_video.A_FOTO_DO_ANUNCIO) and [lugar[:2] for lugar in lugares] == [(0, 4), (4, 8), (8, 12)]
+    x1, y1, x2, y2 = lugares[0][2]
+    assert (x1, x2) == (477, 657) and y1 == 354 and y1 > 25.3 * 12.8 and y2 < min(edicao_video.ALTO_DOS_ICONES, 691 - 40)
+    # Do outro lado do painel, no mesmo lugar, do lado dela.
+    cobre.append(([False] * 3, ""))
+    edicao_video.miniatura_abaixo("v.mp4", dos_dois, esquerda)
+    assert pedidas[-1][0][0][2][:2] == (63, 354)
+    # Duas coisas empilhadas: embaixo da última. Baixa demais, ou sem saber onde a coisa dele está (P81), ela não vai.
+    cobre.append(([False] * 3, ""))
+    assert edicao_video.miniatura_abaixo("v.mp4", {"por_cima": [(20, 80, 17, 24), (20, 80, 11, 15)]}, direita)[0] == 188
+    quantas = len(pedidas)
+    for textos in ({"por_cima": [(20, 80, 12, 40)]}, {"canto_ocupado": True}):
+        assert edicao_video.miniatura_abaixo("v.mp4", textos, direita) is None
+    assert len(pedidas) == quantas
+
+
+def test_as_escolhas_guardam_o_quanto_ela_desceu_e_o_centro_desce_junto():
+    abaixo = edicao_video.MINIATURA_ABAIXO
+    assert edicao_video.escolhas_certas({abaixo: [204, 120]})[abaixo] == [204, 120]
+    for errado in (None, [204], [0, 180], [204, 60], [204, 400], ["204", 180], [204.5, 180], [True, 180]):
+        assert abaixo not in edicao_video.escolhas_certas({abaixo: errado})
+    x, y = edicao_video.centro_da_miniatura(120)
+    assert edicao_video.centro_da_miniatura(120, desce=204) == (x, y + 204)
+
+
+def test_no_que_vai_ao_ar_ela_vai_embaixo_do_texto_do_criador_e_o_editar_a_repete(monkeypatch, tmp_path):
+    import json
+
+    import registro_processos as rp
+    _versoes_de_mentira(monkeypatch)
+    dos_dois = {"nome": "Tênis casual", "vantagem": "Leve", "chamada": "Toque aqui", "lugares": ["meio"], "canto_ocupado": True,
+                "outro_canto_ocupado": True, "por_cima": [POV_NO_MEIO_DO_ALTO]}
+    _textos_da_tela(monkeypatch, dos_dois)
+    perguntas, recebidos = [], []
+    monkeypatch.setattr(edicao_video, "_o_que_cobrem", lambda video, lugares, nome, o_que: perguntas.append(o_que)
+                        or ([True, False, False] if o_que == edicao_video.A_FOTO_DO_ANUNCIO else [False] * len(lugares), ""))
+
+    def editar_2(*_a, escolhas=None, **_mais):
+        recebidos.append((_a[10], escolhas["miniatura"], escolhas.get(edicao_video.MINIATURA_ABAIXO)))
+        return "", {"textos": [], "legendas": 0}
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    anotado, destino = {}, str(tmp_path / "rascunho.mp4")
+    certa = (edicao_video.LARGURA_DA_MINIATURA, edicao_video.MINIATURA_A_DIREITA, [204, edicao_video.LARGURA_DA_MINIATURA])
+    motivo, como, _porque = edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Tênis", anotar=anotado,
+                                                            escolhas=edicao_video.ESCOLHAS_PADRAO)
+    assert motivo == "" and recebidos == [certa] and perguntas.count(edicao_video.A_FOTO_DO_ANUNCIO) == 1
+    assert edicao_video.SEM_A_MINIATURA not in como and edicao_video.COM_A_MINIATURA_MENOR not in como
+    registro = rp.sequencia("shopee_video", edicao_video.PROCESSO_DO_CANTO, "2000-01-01 00:00:00")
+    assert [(r[2], r[3]) for r in registro] == [
+        (edicao_video.MINIATURA_EMBAIXO_DO_CRIADOR,
+         "desceu 16% da altura, com 180 px; em cima do produto ou de um rosto em 1 de 3 momento(s)")]
+    # O Editar ✏️ a põe no mesmo lugar, sem perguntar de novo; sem ela no painel, nada vai.
+    guardado = json.loads(json.dumps(anotado["refazer"]))
+    perguntas.clear()
+    assert edicao_video.refazer_para_postar("v.mp4", b"foto", destino, guardado)[0] == "" and recebidos[-1] == certa
+    edicao_video.refazer_para_postar("v.mp4", b"foto", destino, guardado, lado=edicao_video.SEM_MINIATURA)
+    assert recebidos[-1][:2] == (0, edicao_video.SEM_MINIATURA) and perguntas == []
+    # No corpo que o Claude editou, os cantos já foram conferidos nele: ela fica no canto, inteira, também por cima da reserva.
+    monkeypatch.setattr(edicao_video, "letras_no_canto", lambda corpo, escolhas: 0.0)
+    no_canto = (edicao_video.LARGURA_DA_MINIATURA, edicao_video.MINIATURA_A_DIREITA, None)
+    edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Tênis", corpo_da_skill="corpo.mp4",
+                                    escolhas=edicao_video.ESCOLHAS_PADRAO)
+    assert recebidos[-1] == no_canto
+    edicao_video.refazer_para_postar("corpo.mp4", b"foto", destino, dict(guardado, da_skill=True))
+    assert recebidos[-1] == no_canto
