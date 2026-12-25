@@ -642,7 +642,7 @@ def _com_o_livro(imagem, capa, p):
         de = np.float32([[0, 0], [LARGURA, 0], [LARGURA, ALTURA], [0, ALTURA]])
         folha = capa if k == 0 else _folha(k)
         folha = cv2.warpPerspective(np.dstack([folha, np.full(folha.shape[:2], 255, np.uint8)]),
-                                    cv2.getPerspectiveTransform(de, np.float32([na_tela(*ponto) for ponto in de])),
+                                    cv2.getPerspectiveTransform(de, np.float32([na_tela(x, y) for x, y in de])),
                                     (LARGURA, ALTURA), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
         # A sombra que ela deixa no que está embaixo, e a luz que cai nela conforme gira.
         sombra = cv2.GaussianBlur(cv2.resize(folha[..., 3], (LARGURA // 4, ALTURA // 4), interpolation=cv2.INTER_AREA), (0, 0), 16)

@@ -562,6 +562,11 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       (`apaga_legenda.py`) faz a máscara de cada bloco da legenda, só nos quadros em que ele aparece; põe o que outros quadros
       mostram ali, só onde eles concordam entre si e combinam com o que está em volta; o quadro que anda rápido e as bordas vão a
       uma rede própria para isso (LaMa, livre); e o tom é acertado no fim, sem degrau;
+    - o que deu o acabamento, na 3ª versão, foi o vizinho inteiro no lugar do remendo: para as letras miúdas impressas e a ponta
+      do dedo, um quadro só, já limpo, alinhado pelo que se vê em volta da legenda (`findTransformECC`, só com o livro ou só com
+      a mão no alinhamento), fica firme onde vários pedaços de quadros diferentes embaralham. O fundo liso (a parede e a risca
+      dela) é refeito pelo que está logo abaixo da legenda, porque anda diferente do produto. A beirada do que mexe por cima (o
+      dedo) vai até onde ela aparece entre as duas linhas da legenda. E o pedaço que um quadro tem e os vizinhos não é defeito;
     - quando nem assim fica limpo, o rodapé no material da abertura (`rodape`), do alto da legenda dele até o pé, ainda serve;
     - a mancha vista na folha é defeito, mesmo num lugar que o app cobre: o Rafael vê o vídeo inteiro no Telegram, antes de postar;
     - a folha de 0,17 em 0,17 s não mostra o que dura três quadros: em todo trecho em que algo foi tirado ou refeito, ver quadro a
