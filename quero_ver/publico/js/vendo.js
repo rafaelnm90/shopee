@@ -5,13 +5,11 @@
  */
 
 import { avisarNoFim, avisosAgora, cancelarAvisos, ligarAvisos } from "./avisos.js";
-import { andamento, episodiosDe, mesmoEpisodio, quemViu } from "./episodios.js";
+import { PARTE_VISTA, andamento, episodiosDe, mesmoEpisodio, quemViu } from "./episodios.js";
 import { mudou, naLista, temporadaDe } from "./nucleo.js";
 
 const NO_CELULAR = "quero-ver:vendo";
 const UM_MINUTO = 60_000;
-/** De quanto do tempo dele em diante o título conta como visto até o fim. */
-const PARTE_VISTA = 0.8;
 /** Depois de uma semana, a pergunta já não ajuda. */
 const VALIDADE = 7 * 24 * 60 * UM_MINUTO;
 /** O tempo de quem ninguém sabe quanto dura, em minutos. */

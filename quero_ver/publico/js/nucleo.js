@@ -5,7 +5,7 @@
  */
 
 import { ErroDaFonte, hoje, idDoNome, normalizar } from "./base.js";
-import { andamento, anotar, daTemporada, emDia, episodiosDe } from "./episodios.js";
+import { andamento, anotar, comEpisodios, comoVisto, daTemporada, emDia, episodiosDe } from "./episodios.js";
 import { ondeAlugar, ondeVer, semLugar } from "./filtros.js";
 import { paginaConferida } from "./paginas.js";
 import { exemploDaPagina, quemAbre } from "./servicos.js";
@@ -174,7 +174,7 @@ export function marcarVisto(t) {
   const antes = naLista(t);
   const ficha = antes || t;
   if (ficha.estado === "quero") paradas.set(ficha.id, ficha.vistos);
-  const item = guardar({ ...ficha, estado: "visto", vistos: anotar(ficha, episodiosDe(ficha)), adicionado: antes?.adicionado || Date.now(), vistoEm: Date.now() });
+  const item = guardar(comoVisto(ficha));
   if (!antes && !item.completo && estado.fonte?.automatica && item.tmdb) completar(item.id).catch(() => {});
   return () => (antes ? guardar(antes) : tirar(item.id));
 }
@@ -185,13 +185,10 @@ export function marcarVisto(t) {
  */
 export function marcarEpisodios(t, quais, viu = true) {
   const antes = naLista(t);
-  const ficha = antes || comPaginas(t);
-  const agora = { ...ficha, vistos: anotar(ficha, quais, viu), adicionado: ficha.adicionado || Date.now() };
-  const jaVista = ficha.estado === "visto";
-  const vista = viu && (jaVista || (Boolean(ficha.terminou) && emDia(agora)));
-  const item = guardar({ ...agora, estado: vista ? "visto" : "quero", vistoEm: vista ? Date.now() : null });
+  const item = guardar(comEpisodios(antes || comPaginas(t), quais, viu));
   if (!antes) agendarProcura();
-  return { entrou: !antes, acabou: vista && !jaVista, voltou: jaVista && !vista, desfazer: () => (antes ? guardar(antes) : tirar(item.id)) };
+  const [era, ficou] = [antes?.estado === "visto", item.estado === "visto"];
+  return { entrou: !antes, acabou: ficou && !era, voltou: era && !ficou, desfazer: () => (antes ? guardar(antes) : tirar(item.id)) };
 }
 
 /** As temporadas pedidas nesta abertura do app: {em, lista}, a lista só depois que chega. */

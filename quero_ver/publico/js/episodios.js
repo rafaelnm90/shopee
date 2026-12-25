@@ -6,6 +6,9 @@
  * que pode seguir contando de uma temporada para a outra, só aparece na sigla.
  */
 
+/** De quanto do tempo dele em diante um filme, ou um episódio, conta como visto até o fim. */
+export const PARTE_VISTA = 0.8;
+
 /** "1-3,5" vira o conjunto {1, 2, 3, 5}. */
 function abrirFaixas(texto) {
   const posicoes = new Set();
@@ -71,6 +74,16 @@ export function emDia(t) {
   if (t.tipo !== "serie" || !t.vistos) return false;
   const { total, proximo } = andamento(t);
   return total > 0 && !proximo;
+}
+
+/** O título como fica em Já vi; da série, contam como vistos os episódios que já saíram. */
+export const comoVisto = (t, agora = Date.now()) => ({ ...t, estado: "visto", vistos: anotar(t, episodiosDe(t)), adicionado: t.adicionado || agora, vistoEm: agora });
+
+/** A série com estes episódios vistos ou, com `viu` falso, por ver. Ela vai para Já vi quando acaba. */
+export function comEpisodios(t, quais, viu = true, agora = Date.now()) {
+  const marcada = { ...t, vistos: anotar(t, quais, viu), adicionado: t.adicionado || agora };
+  const vista = viu && (t.estado === "visto" || (Boolean(t.terminou) && emDia(marcada)));
+  return { ...marcada, estado: vista ? "visto" : "quero", vistoEm: vista ? agora : null };
 }
 
 /** Os que a pessoa deixou para trás sem marcar ao pular para este. Se ela viu o logo antes dele, não pulou nenhum agora. */

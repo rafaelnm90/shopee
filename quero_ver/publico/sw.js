@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira na próxima abertura.
  */
 
-const VERSAO = "297bed8fc4";
+const VERSAO = "d10d4f6c24";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -16,13 +16,13 @@ const ARQUIVOS = {
   "/js/busca.js": "sha256-B+nVmdYn/LEoG9jo/6+k6U+oN9/VZAy6g2HPem0XKTo=",
   "/js/capa.js": "sha256-JVSeW8SJ5jnbkNXExZMU0UkAe5wSO4NMBh1VjQxKIDE=",
   "/js/claude.js": "sha256-rFhW+R8hvFEknrL13AiHlEnjT3fq+IUlYKEQ5x4yC38=",
-  "/js/episodios.js": "sha256-xeyyh92q+mU7bPuI4KiKqK+LwAhWGdz1BAl/w1U5HTs=",
+  "/js/episodios.js": "sha256-FILR3myR1p+qhI2DV6ohityWl1gBXJ6UAF3UFUu7Vrw=",
   "/js/ficha.js": "sha256-sgmQ0tbExxlG/U689bc4XBkH/A9xJOO+fmnHR60S+/o=",
   "/js/ficha_episodios.js": "sha256-ANXqhVHTFrbYNE/mRaif2dcWAqtsJcJb2e1F8SgBQP8=",
   "/js/filtros.js": "sha256-7XLksH/hctgjCIXQRUVgdJJRGnDgHNJzukrkzDKP8fo=",
   "/js/generos.js": "sha256-VVC790YxR2xbNoT/bSQAigPJXjG4Z6tPstfEyN7fYRI=",
   "/js/guarda.js": "sha256-aAcMxaj1LF+P0o0FP2oNCyzab5tLJ0ftcon/7c8w78M=",
-  "/js/nucleo.js": "sha256-Ww0e8LzbAWPisXNdmUYdlL6WdYweS/tdbfO0A9neSfY=",
+  "/js/nucleo.js": "sha256-QukcX1KrZnvZfDiuJ3P5+OAdkooZ4fISLM8F2OsfM2I=",
   "/js/originais.js": "sha256-X+Duh67TaaeOr/eHVcVTWWuL3hCXsiTjdvL0ljHGcI8=",
   "/js/paginas.js": "sha256-+osAyIKCSfPgZ5LSE/A3sBh8vtsrWXcmuhQn1yFSF0I=",
   "/js/pecas.js": "sha256-oeg3kz4HroyZKkjTydW+HQwEciMLofkVNXdC/dO0m9I=",
@@ -40,7 +40,7 @@ const ARQUIVOS = {
   "/js/titulo.js": "sha256-gyAWZLUM3L23Sm7uKj1fph8gWcKB4YgARG5D2vfM7k4=",
   "/js/tmdb.js": "sha256-3z2txp35+ZIKP6c55bhDcZT1QP2R2ZossZ1UAFW8SUE=",
   "/js/trilho.js": "sha256-8ZmjEaK7gEc2JPBiXLPEGSWedbK3mW3gmrE4ehaxgd0=",
-  "/js/vendo.js": "sha256-RM4No4geLlzCdTX1fkZXKPXWG6nNXwUYF6eN/fY+qro=",
+  "/js/vendo.js": "sha256-uWwOrFPWAoIqBUXRmijXigiLutRgSgDuwKe+4LRQy9Y=",
   "/estilo.css": "sha256-z45bI3q/gN+CpdeV6lm1rCe34Xem/ocU/saBbleVt+4=",
   "/fontes/archivo.woff2": "sha256-46KOreIakAxxVaJHdX9LKDTAe7fvB61++lXOuqwej14=",
   "/fontes/neon.woff2": "sha256-U4qP1tdWjr7vUrvdBLQ1KETybVGXSoCubtj4ol+91AI=",
