@@ -345,7 +345,10 @@ class PaginaDeLogin:
     """
 
     def __init__(self, entra_pelo_enter=True, senha_sem_cursor=False, preenchimento=False, teclado_cobre=False,
-                 recusa=False):
+                 recusa=False, so_a_beirada=False):
+        # Como no curso guardado 3, em 25/12/2026, às 17h08: da senha só aparece uma beirada, embaixo da faixa de senhas do
+        # teclado, e o toque nela não pega.
+        self.so_a_beirada = so_a_beirada
         self.foco, self.teclado, self.entrou = None, False, False
         self.campos = {"email": "", "senha": ""}
         self.toques, self.teclas = [], []
@@ -382,7 +385,7 @@ class PaginaDeLogin:
         for nome, (x1, y1, x2, y2) in self._caixas().items():
             if x1 <= x <= x2 and y1 <= y <= y2 and self.preenchimento and not self.folha_fechada:
                 self.folha = True
-            elif x1 <= x <= x2 and y1 <= y <= y2 and not (nome == "senha" and self.senha_sem_cursor):
+            elif x1 <= x <= x2 and y1 <= y <= y2 and not (nome == "senha" and (self.senha_sem_cursor or self.so_a_beirada)):
                 self.foco, self.teclado = nome, True
 
     def escrever(self, texto):
@@ -449,8 +452,17 @@ def test_entrar_no_curso_nunca_escreve_a_senha_fora_do_campo_de_senha(bm):
     escrever = lambda d, texto: d.escrever(texto)
     assert cursos_robo.entrar_no_curso(celular, escrever, lambda tela, alvo: None, pausa=lambda s: None) == (
         False, "o cursor não ficou no campo certo do login")
-    # O cursor ficou no e-mail: a senha não foi escrita em lugar nenhum, e nada foi enviado.
-    assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": ""} and celular.teclas == []
+    # O cursor ficou no e-mail, também depois do Tab: a senha não foi escrita em lugar nenhum, e nada foi enviado.
+    assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": ""} and celular.teclas == [cursos_robo.TECLA_TAB]
+
+
+def test_o_toque_na_beirada_da_senha_que_nao_pega_da_lugar_ao_tab(bm):
+    _guardar_o_acesso(link="https://curso.exemplo.com", email=EMAIL_DO_TESTE, senha=SENHA_DO_TESTE)
+    celular = PaginaDeLogin(so_a_beirada=True)
+    assert cursos_robo.entrar_no_curso(celular, lambda d, texto: d.escrever(texto), lambda tela, alvo: None, pausa=lambda s: None) == (
+        True, "login feito")
+    assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE}
+    assert celular.teclas == [cursos_robo.TECLA_TAB, "enter"] and len(celular.toques) == 2
 
 
 def test_a_senha_embaixo_do_teclado_e_achada_pelo_tab(bm, monkeypatch):

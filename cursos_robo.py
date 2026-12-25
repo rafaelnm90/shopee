@@ -1217,10 +1217,14 @@ def _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso):
     for indice, valor in enumerate((acesso["email"], acesso["senha"])):
         # O toque no campo pode abrir a janela do gerenciador de senhas do Chrome, que cobre a página: ela é fechada,
         # e o campo é tocado de novo quando o cursor não ficou nele (o robô escreve o login guardado, conferido).
-        for _ in range(2):
+        for vez in range(2):
             tela = _fechar_a_folha_do_chrome(d, pausa)
             campos, etapa = campos_do_login(tela), etapa_do_login(tela)
-            if campos:
+            if indice and vez and campo_em_foco(tela) is False:
+                # O toque na senha não pegou: a faixa de senhas do teclado cobre quase todo o campo (só uma beirada dele à
+                # vista, no curso guardado 3, em 25/12/2026, às 17h08).
+                d.press(TECLA_TAB)
+            elif campos:
                 d.click(*campos[indice])
             elif etapa and etapa[0] == ("email", "senha")[indice]:
                 # Só o campo da vez à vista: o outro está embaixo do teclado.
