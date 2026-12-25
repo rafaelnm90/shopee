@@ -131,6 +131,9 @@ export function diaMarcado(data, agora = Date.now()) {
   return dia.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", ...(longe && { year: "numeric" }) });
 }
 
+/** Quando algo sai, numa frase: "hoje" ou "em 07/01". */
+export const noDia = (data) => (data === hoje() ? "hoje" : `em ${diaMarcado(data)}`);
+
 export const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
 
 export const semMovimento = () => matchMedia("(prefers-reduced-motion: reduce)").matches;

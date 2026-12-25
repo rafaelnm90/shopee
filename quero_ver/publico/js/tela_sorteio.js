@@ -5,7 +5,7 @@
  * série começada continua do próximo episódio (README.md, Decisões do Rafael).
  */
 
-import { ErroDaFonte, avisar, diaMarcado, duracao, esperar, h, hoje, icone, linhaCurta, plural, semMovimento } from "./base.js";
+import { ErroDaFonte, avisar, duracao, esperar, h, hoje, icone, linhaCurta, noDia, plural, semMovimento } from "./base.js";
 import { caixinha } from "./capa.js";
 import { andamento, emDia, sigla } from "./episodios.js";
 import { cartazesDaFita, escolhasDeAno, filtrar, oQueTemNaLista, ondeVer, porVerNaOrdem, sortear } from "./filtros.js";
@@ -239,7 +239,7 @@ export function criarTelaSorteio() {
   function daSerie(t) {
     const { proximo, vistos, total, sobre } = episodioDe(t);
     if (!total) return [];
-    if (!proximo) return ["Você está em dia.", t.proximoEm > hoje() && ` O próximo episódio sai em ${diaMarcado(t.proximoEm)}.`].filter(Boolean);
+    if (!proximo) return ["Você está em dia.", t.proximoEm >= hoje() && ` O próximo episódio sai ${noDia(t.proximoEm)}.`].filter(Boolean);
     return [`${vistos ? "Continue no" : "Comece pelo"} ${sigla(t, proximo)}${sobre?.nome ? `, “${sobre.nome}”` : ""}.`];
   }
 

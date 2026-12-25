@@ -6,7 +6,7 @@
 
 import { ErroDaFonte, hoje, idDoNome, normalizar } from "./base.js";
 import { andamento, anotar, daTemporada, emDia, episodiosDe } from "./episodios.js";
-import { ondeAlugar, ondeVer } from "./filtros.js";
+import { ondeAlugar, ondeVer, semLugar } from "./filtros.js";
 import { paginaConferida } from "./paginas.js";
 import { exemploDaPagina, quemAbre } from "./servicos.js";
 import { mesmaObra, tituloConferido } from "./titulo.js";
@@ -14,6 +14,8 @@ import { mesmaObra, tituloConferido } from "./titulo.js";
 const UM_DIA = 24 * 60 * 60 * 1000;
 /** O TMDB atualiza o onde assistir todo dia; de 3 em 3 dias basta para uma lista de casa. */
 const VALIDADE_DO_ONDE = 3 * UM_DIA;
+/** O que não está em lugar nenhum, ou só pela emissora, pode chegar a qualquer hora: é conferido todo dia. */
+const VALIDADE_DE_NENHUM = UM_DIA / 2;
 const FICHAS_POR_ABERTURA = 40;
 /** Quanto o sorteio espera para saber se um filme é continuação de outro. */
 const ESPERA_DA_SEQUENCIA = 20_000;
@@ -272,8 +274,9 @@ export async function completar(id, opcoes) {
 export async function conferirOnde(agora = Date.now()) {
   if (!estado.fonte?.automatica) return 0;
   const temEpisodioNovo = (t) => t.tipo === "serie" && (!t.porTemporada || (t.proximoEm && t.proximoEm <= hoje()));
+  const validade = (t) => (semLugar(t) || t.onde?.pelaEmissora ? VALIDADE_DE_NENHUM : VALIDADE_DO_ONDE);
   const vencidos = lista()
-    .filter((t) => t.tmdb && (!t.completo || !t.ondeEm || temEpisodioNovo(t) || agora - t.ondeEm > VALIDADE_DO_ONDE))
+    .filter((t) => t.tmdb && (!t.completo || !t.ondeEm || temEpisodioNovo(t) || agora - t.ondeEm > validade(t)))
     .sort((a, b) => Number(Boolean(a.completo)) - Number(Boolean(b.completo)) || (a.ondeEm || 0) - (b.ondeEm || 0))
     .slice(0, FICHAS_POR_ABERTURA);
   let conferidos = 0;

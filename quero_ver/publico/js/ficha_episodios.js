@@ -3,7 +3,7 @@
  * mostra onde está. Só existe para a série de que se sabem os episódios, e isso vem do TMDB.
  */
 
-import { avisar, diaMarcado, duracao, h, hoje, icone, plural } from "./base.js";
+import { avisar, duracao, h, hoje, icone, noDia, plural } from "./base.js";
 import { andamento, daTemporada, mesmoEpisodio, numeroDo, pulados, quemViu, sigla } from "./episodios.js";
 import { marcarEpisodios, naLista, temporadaDe } from "./nucleo.js";
 import { avisarEpisodios, seletor, viEpisodio } from "./pecas.js";
@@ -59,7 +59,7 @@ export function criarEpisodios() {
   function desenharDaVez({ total, vistos, proximo }) {
     const quantos = vistos ? `Você viu ${vistos} de ${total}` : plural(total, "episódio", "episódios");
     if (!proximo) {
-      const vem = t.proximoEm && t.proximoEm > hoje() ? `O próximo sai em ${diaMarcado(t.proximoEm)}.` : t.terminou ? "A série acabou." : "Ainda não há data para o próximo.";
+      const vem = t.proximoEm >= hoje() ? `O próximo sai ${noDia(t.proximoEm)}.` : t.terminou ? "A série acabou." : "Ainda não há data para o próximo.";
       return daVez.replaceChildren(h("p", { class: "linha-texto" }, h("strong", null, total === 1 ? "Você viu o episódio que saiu" : `Você viu os ${total} episódios`), h("span", { class: "apoio" }, vem)));
     }
     const sobre = temporadaDe(t, proximo.temporada)?.[proximo.episodio - 1];
@@ -93,7 +93,7 @@ export function criarEpisodios() {
 
   const linhaPorSair = (episodio, sobre) => h("li", { class: "por-sair" },
     h("span", { class: "episodio-numero" }, String(numeroDo(t, episodio))),
-    h("span", { class: "linha-texto" }, h("strong", null, sobre.nome || `Episódio ${numeroDo(t, episodio)}`), h("span", { class: "apoio" }, sobre.estreia ? `Sai em ${diaMarcado(sobre.estreia)}` : "Ainda sem data")));
+    h("span", { class: "linha-texto" }, h("strong", null, sobre.nome || `Episódio ${numeroDo(t, episodio)}`), h("span", { class: "apoio" }, sobre.estreia ? `Sai ${noDia(sobre.estreia)}` : "Ainda sem data")));
 
   function desenharTemporadas({ proximo }) {
     const viu = quemViu(t);

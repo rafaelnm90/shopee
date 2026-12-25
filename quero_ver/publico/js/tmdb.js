@@ -6,7 +6,7 @@
  */
 
 import { ErroDaFonte, esperar, hoje } from "./base.js";
-import { anosDe, ondeVer } from "./filtros.js";
+import { anosDe, ondeVer, semLugar } from "./filtros.js";
 import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
 import { pedirAoServidor } from "./servidor.js";
 import { SERVICOS, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
@@ -45,9 +45,17 @@ const NOS_LINKS = {
   netflix: "netflix", prime: "prime", hbo: "hbomax", disney: "disney", apple: "apple", paramount: "paramount", globoplay: "globoplay",
   crunchyroll: "crunchyroll", mubi: "mubi", mercadoplay: "mercadoplay", plutotv: "pluto", plex: "x-plex",
 };
-const COM_LINKS = new Set(Object.values(NOS_LINKS));
 /** Quantos títulos são perguntados ao mesmo tempo à API dos links. */
 const LINKS_POR_VEZ = 4;
+
+/** As emissoras do TMDB que são um streaming do Brasil: o número delas e o nome daqui. A série da HBO passa na HBO Max. */
+const EMISSORAS = {
+  49: "hbomax", 3186: "hbomax", 3618: "hbomax", 6783: "hbomax", 8304: "hbomax", 213: "netflix", 1024: "prime", 2739: "disney",
+  2552: "apple", 4330: "paramount", 6631: "paramount", 3290: "globoplay", 1112: "crunchyroll",
+};
+/** Até quantos dias depois da estreia a emissora diz onde a série está, e com quantos países já respondidos ela não diz mais. */
+const DIAS_DA_ESTREIA = 7;
+const PAISES_QUE_BASTAM = 10;
 
 /** Um item das listas do TMDB no formato do app. */
 function resumoDoItem(item, tipo) {
@@ -159,7 +167,13 @@ const ORDENS = {
 };
 
 const perguntarAoServidor = (caminho, params, sinal) => pedirAoServidor("GET", `tmdb/${caminho}`, { params, sinal });
-const pedirLinks = (titulo, sinal) => pedirAoServidor("GET", `links/${titulo}`, { sinal });
+const pedirLinks = (titulo, falta, sinal) => pedirAoServidor("GET", `links/${titulo}`, { params: { falta: falta.join(",") }, sinal });
+
+/** A série está na semana da estreia, contada no relógio da pessoa. */
+function acabouDeEstrear(estreia) {
+  const dias = (Date.parse(hoje()) - Date.parse(estreia)) / (24 * 60 * 60 * 1000);
+  return dias >= 0 && dias <= DIAS_DA_ESTREIA;
+}
 
 async function perguntarAoWikidata(consulta, sinal) {
   const resposta = await fetch(`${WIKIDATA}?${new URLSearchParams({ format: "json", query: consulta })}`, { signal: sinal });
@@ -223,6 +237,18 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     return provedores;
   }
 
+  /**
+   * O onde assistir de uma série, pela resposta inteira dela. Na semana da estreia o TMDB pode ainda não saber de quase país
+   * nenhum: vale então o streaming da emissora. Com muitos países respondidos e o Brasil não, a série não veio para cá.
+   */
+  async function ondeDaSerie({ first_air_date: estreia, networks = [], "watch/providers": lugares }) {
+    const onde = ondeNoBrasil(lugares);
+    if (!semLugar({ onde }) || !acabouDeEstrear(estreia) || Object.keys(lugares?.results || {}).length >= PAISES_QUE_BASTAM) return onde;
+    const daEmissora = networks.map((n) => EMISSORAS[n.id]);
+    const assinatura = (await servicos().catch(() => [])).filter((s) => daEmissora.includes(s.s)).map(({ s, nome, logo }) => ({ s, nome, logo }));
+    return assinatura.length ? { ...onde, assinatura, pelaEmissora: true } : onde;
+  }
+
   /** Uma página do catálogo de um lado (filme ou série). `servicos` são os ids do app; vazio é qualquer lugar. */
   async function paginaDoCatalogo(tipo, { ids, genero, ordem, pagina, extra }, sinal) {
     const doGenero = genero ? pedidoDoGenero(genero, tipo) : {};
@@ -284,7 +310,10 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     },
 
     async ondeAssistir(t, { sinal } = {}) {
-      return ondeNoBrasil(await pedir(`${CAMINHO[t.tipo]}/${t.tmdb}/watch/providers`, {}, sinal));
+      const caminho = `${CAMINHO[t.tipo]}/${t.tmdb}`;
+      // Só a resposta inteira da série diz de que emissora ela é.
+      if (t.tipo === "serie" && acabouDeEstrear(t.estreia)) return ondeDaSerie(await pedir(caminho, { append_to_response: "watch/providers" }, sinal));
+      return ondeNoBrasil(await pedir(`${caminho}/watch/providers`, {}, sinal));
     },
 
     async detalhar({ id }, { sinal } = {}) {
@@ -300,8 +329,9 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
         .filter((i) => i.poster_path)
         .slice(0, 12)
         .map((i) => recomendado(i, tipo));
+      if (tipo === "serie") ficha.onde = await ondeDaSerie(item);
       // Sem a resposta da coleção, a ficha vale do mesmo jeito, e o sorteio pergunta de novo.
-      if (tipo === "filme") ficha.sequencia = await anteriores(item, sinal).then((antes) => ({ antes }), () => null);
+      else ficha.sequencia = await anteriores(item, sinal).then((antes) => ({ antes }), () => null);
       if (!ficha.sinopse) {
         // Título ainda sem tradução: a sinopse em inglês é melhor que nenhuma.
         const original = await pedir(`${CAMINHO[tipo]}/${numero}`, { language: "en-US" }, sinal).catch(() => null);
@@ -345,10 +375,12 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
           if (s) guardar(doItem.get(item.value.split("/").pop()), s, pagina(numero.value));
         }
       }
-      const faltam = links ? titulos.filter((t) => t.tmdb && t.em.map(quemAbre).some((s) => COM_LINKS.has(s) && !achadas.get(t.id).links[s])) : [];
+      /** Os streamings do título que a API cobre, com o nome que ela dá, e de que ainda não há a página. */
+      const semPagina = (t) => Object.keys(NOS_LINKS).filter((nome) => t.em.some((s) => quemAbre(s) === NOS_LINKS[nome]) && !achadas.get(t.id).links[NOS_LINKS[nome]]);
+      const faltam = links ? titulos.filter((t) => t.tmdb && semPagina(t).length) : [];
       for (let i = 0; i < faltam.length; i += LINKS_POR_VEZ) await Promise.all(faltam.slice(i, i + LINKS_POR_VEZ).map(async (t) => {
         try {
-          const { opcoes } = await porLinks(`${CAMINHO[t.tipo]}/${t.tmdb}`, sinal);
+          const { opcoes } = await porLinks(`${CAMINHO[t.tipo]}/${t.tmdb}`, semPagina(t), sinal);
           for (const { servico, link } of opcoes) guardar(t, NOS_LINKS[servico], link);
         } catch {
           achadas.get(t.id).faltou = true;

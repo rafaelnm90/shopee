@@ -238,7 +238,7 @@ test("os links diretos: só com a chave certa, e cada título é perguntado uma 
   assert.equal(perguntas.length, 2);
 });
 
-test("as páginas guardadas são perguntadas de novo depois de um mês, e as que faltam, depois de uma semana", async (t) => {
+test("as páginas guardadas valem por um mês, e, sem a do streaming procurado, por uns dias", async (t) => {
   const dono = await comLinks();
   const comeco = Date.now();
   const dia = 24 * 60 * 60 * 1000;
@@ -246,16 +246,16 @@ test("as páginas guardadas são perguntadas de novo depois de um mês, e as que
   t.mock.method(Date, "now", () => agora);
   const pedir = async () => {
     const antes = perguntas.length;
-    for (const titulo of ["movie/900002", "tv/1"]) await dono("GET", `/api/links/${titulo}`);
+    for (const titulo of ["movie/900002?falta=hbo,apple", "tv/76331?falta=hbo,prime", "tv/1"]) await dono("GET", `/api/links/${titulo}`);
     return perguntas.slice(antes).map((p) => decodeURIComponent(p.url.pathname.split("/").pop()));
   };
-  assert.deepEqual(await pedir(), ["movie/900002", "tv/1"]);
-  agora = comeco + 6 * dia;
+  assert.deepEqual(await pedir(), ["movie/900002", "tv/76331", "tv/1"]);
+  agora = comeco + 3 * dia;
   assert.deepEqual(await pedir(), []);
-  agora = comeco + 8 * dia;
-  assert.deepEqual(await pedir(), ["tv/1"]);
+  agora = comeco + 5 * dia;
+  assert.deepEqual(await pedir(), ["tv/76331", "tv/1"], "o que falta pode ter chegado ao streaming depois da resposta guardada");
   agora = comeco + 31 * dia;
-  assert.deepEqual(await pedir(), ["movie/900002", "tv/1"]);
+  assert.deepEqual(await pedir(), ["movie/900002", "tv/76331", "tv/1"]);
 });
 
 test("com as perguntas do mês acabadas, vale o que já foi achado, e o servidor não insiste", async (t) => {

@@ -4,6 +4,9 @@
  * Junto dele, o Wikidata e a API dos links diretos, com a página de alguns desses títulos nos streamings.
  */
 
+/** O dia de `n` dias atrás no relógio do Brasil, como o TMDB o escreve; com `n` negativo, o que ainda vem. */
+export const haDias = (n) => new Date(Date.now() - n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+
 const PROVEDORES = {
   8: "Netflix", 1796: "Netflix Standard with Ads", 119: "Amazon Prime Video", 1899: "HBO Max", 1825: "HBO Max Amazon Channel", 337: "Disney Plus",
   307: "Globoplay", 350: "Apple TV+", 531: "Paramount Plus", 283: "Crunchyroll", 227: "Telecine Amazon Channel", 484: "Claro video", 11: "MUBI",
@@ -47,6 +50,7 @@ const NO_AR = {
   100088: { porTemporada: [9, 7], ultimo: [2, 7], proximo: null },
   111110: { porTemporada: [120], ultimo: [1, 120], proximo: null },
   240411: { porTemporada: [12, 12], ultimo: [2, 22], proximo: "2099-01-07" },
+  900003: { porTemporada: [8], ultimo: [1, 2], proximo: haDias(0) },
 };
 const NOMES_DOS_EPISODIOS = ["Piloto", "A Chegada", "O Segredo", "A Volta", "Do Outro Lado", "A Carta", "Sem Saída", "O Encontro", "O Fim da Linha"];
 
@@ -65,7 +69,13 @@ const SO_NA_BUSCA = [
   // Inventados: nunca vão estar entre as páginas que o app sabe de cor.
   [900001, "movie", "O Farol Achado", "O Farol Achado", "2020-01-10", [18], 100, 7.0, [1899], [], "12"],
   [900002, "movie", "O Farol Sumido", "O Farol Sumido", "2020-02-10", [18], 100, 7.0, [1899], [], "12"],
+  [900003, "tv", "Estreia da Semana", "Estreia da Semana", haDias(2), [18], 1, 7.0, [], [], "14"],
+  [900004, "tv", "Estreia de Outro País", "Estreia de Outro País", haDias(2), [18], 1, 7.0, [], [], "14"],
+  [900005, "movie", "Estreia do Mês que Vem", "Estreia do Mês que Vem", haDias(-30), [18], 100, 7.0, [], [], "14"],
 ];
+
+/** As séries que o TMDB ainda não acha no Brasil: a emissora de cada uma e de quantos outros países ele já sabe. */
+const SEM_O_BRASIL = { 900003: [{ id: 49, name: "HBO" }, 2], 900004: [{ id: 1024, name: "Prime Video" }, 29] };
 
 /**
  * As sequências, fora da ordem, como o TMDB às vezes manda, e com uma parte que ainda não estreou. A cópia da Duna: Parte
@@ -119,7 +129,7 @@ const resumo = ([id, lado, nome, original, estreia, generos, , nota], i) => ({
 });
 const provedor = (id) => ({ provider_id: id, provider_name: PROVEDORES[id], logo_path: `/logo${id}.jpg`, display_priority: id % 50, display_priorities: { BR: id % 50 } });
 const onde = ([id, lado, , , , , , , assinatura, aluguel]) => ({
-  results: { BR: { link: `https://www.themoviedb.org/${lado}/${id}/watch?locale=BR`, ...(assinatura.length && { flatrate: assinatura.map(provedor) }), ...(aluguel.length && { rent: aluguel.map(provedor), buy: aluguel.map(provedor) }) } },
+  results: SEM_O_BRASIL[id] && !assinatura.length ? Object.fromEntries(Array.from({ length: SEM_O_BRASIL[id][1] }, (_, i) => [`P${i}`, {}])) : { BR: { link: `https://www.themoviedb.org/${lado}/${id}/watch?locale=BR`, ...(assinatura.length && { flatrate: assinatura.map(provedor) }), ...(aluguel.length && { rent: aluguel.map(provedor), buy: aluguel.map(provedor) }) } },
 });
 
 const parecidosCom = (t) => TITULOS.filter((x) => x[1] === t[1] && x[0] !== t[0]).slice(0, 8).map((x, i) => ({ ...resumo(x, i), media_type: x[1] }));
@@ -197,7 +207,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
       genres: generos.map((id) => ({ id })),
       ...(filme && { belongs_to_collection: colecao ? { id: Number(colecao) } : null }),
       ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }] } }
-        : { number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], "season/1/episode/2": { runtime: 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: serie.terminou ? "Ended" : "Returning Series",
+        : { networks: SEM_O_BRASIL[t[0]]?.slice(0, 1) || [], number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], "season/1/episode/2": { runtime: 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: serie.terminou ? "Ended" : "Returning Series",
           last_episode_to_air: { runtime: 74, season_number: serie.ultimo[0], episode_number: serie.ultimo[1] }, next_episode_to_air: serie.proximo && { air_date: serie.proximo },
           seasons: [{ season_number: 0, episode_count: 5 }, ...serie.porTemporada.map((quantos, i) => ({ season_number: i + 1, episode_count: quantos }))], content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),
       credits: { crew: [{ job: "Director", name: PESSOAS[0] }], cast: PESSOAS.slice(1).map((name) => ({ name })) },

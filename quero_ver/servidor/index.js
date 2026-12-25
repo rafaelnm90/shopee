@@ -26,9 +26,9 @@ const ITENS_POR_VEZ = 100;
 const UM_ANO = 60 * 60 * 24 * 365;
 
 const UMA_HORA = 60 * 60 * 1000;
-/** As páginas de um título valem por um mês; o título sem nenhuma é perguntado de novo depois de uma semana. */
+/** As páginas de um título valem por um mês; sem a do streaming em que o app o procura, só por uns dias. */
 const VALIDADE_DOS_LINKS = 30 * 24 * UMA_HORA;
-const VALIDADE_DE_NENHUM = 7 * 24 * UMA_HORA;
+const VALIDADE_SEM_A_PROCURADA = 4 * 24 * UMA_HORA;
 /** Com as perguntas do mês acabadas ou a chave recusada, o servidor espera isto para perguntar de novo. */
 const PAUSA_DOS_LINKS = UMA_HORA;
 /** Quanto uma pergunta dos links pode demorar, e a espera antes de repetir a que foi recusada pela pressa. */
@@ -263,13 +263,17 @@ async function perguntarPelosLinks(ambiente, chave, titulo) {
   return [...unicas.values()].filter((o) => typeof o.servico === "string" && /^https:\/\/\S+$/.test(o.link));
 }
 
-/** Cada título é perguntado uma vez e fica guardado. Sem resposta nova, vale a de antes, mesmo vencida. */
-async function links(titulo, ambiente) {
+/**
+ * Cada título é perguntado uma vez e fica guardado. `falta` são os streamings de que o app procura a página: quando uma delas
+ * não está na resposta guardada, ele pode ter chegado lá depois. Sem resposta nova, vale a de antes, mesmo vencida.
+ */
+async function links(titulo, falta, ambiente) {
   const banco = ambiente.BANCO;
   const agora = Date.now();
   const linha = await banco.prepare("SELECT opcoes, em FROM links WHERE titulo = ?1").bind(titulo).first();
   const deAntes = linha && JSON.parse(linha.opcoes);
-  if (deAntes && agora - linha.em < (deAntes.length ? VALIDADE_DOS_LINKS : VALIDADE_DE_NENHUM)) return responder({ opcoes: deAntes });
+  const temTodas = deAntes?.length && falta.every((servico) => deAntes.some((o) => o.servico === servico));
+  if (deAntes && agora - linha.em < (temTodas ? VALIDADE_DOS_LINKS : VALIDADE_SEM_A_PROCURADA)) return responder({ opcoes: deAntes });
   const gaveta = segredos(banco);
   try {
     const { chave } = (await lerJson(gaveta, "links")) || {};
@@ -349,7 +353,7 @@ async function atender(pedido, ambiente) {
   }
   if (pedido.method === "GET" && url.pathname.startsWith("/api/tmdb/")) return tmdb(url, ambiente);
   const titulo = pedido.method === "GET" && url.pathname.match(/^\/api\/links\/((?:movie|tv)\/\d{1,9})$/)?.[1];
-  if (titulo) return links(titulo, ambiente);
+  if (titulo) return links(titulo, (url.searchParams.get("falta") || "").split(",").filter(Boolean), ambiente);
   throw new Recusa(404, "sumiu");
 }
 

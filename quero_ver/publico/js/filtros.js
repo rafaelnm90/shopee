@@ -16,6 +16,9 @@ export function ondeVer(t, meus = []) {
 /** Onde alugar ou comprar. */
 export const ondeAlugar = (t) => semRepetir([...(t.onde?.aluguel || []), ...(t.onde?.compra || [])]);
 
+/** Já se sabe que o título não está em lugar nenhum, nem para alugar. */
+export const semLugar = (t) => Boolean(t.onde) && !ondeVer(t).length && !ondeAlugar(t).length;
+
 const estaNosMeus = (t, meus) => ondeVer(t).some((s) => meus.includes(s.s));
 
 /** Onde está um achado da busca: "aqui" (num dos streamings `ids`), "outros", "fora" (só aluguel, ou em nenhum) ou "sem-saber". */

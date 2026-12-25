@@ -3,7 +3,7 @@
  * está, e o voltar do celular fecha, porque ela tem endereço próprio.
  */
 
-import { duracao, h, icone, nomeDoTipo, normalizar, nota, plural, quando } from "./base.js";
+import { duracao, h, hoje, icone, noDia, nomeDoTipo, normalizar, nota, plural, quando } from "./base.js";
 import { IMAGENS, caixinha } from "./capa.js";
 import { andamento } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
@@ -108,7 +108,7 @@ export function criarFicha(raiz, { aoFechar }) {
         s.canal && `canal dentro do ${s.canal}`,
       ].filter(Boolean).join(", ")))));
     } else if (pagos.length) partes.push(h("ul", { class: "onde" }, pagos.map((s) => linhaDoServico(t, s, "Para alugar ou comprar"))));
-    else if (t.onde) partes.push(h("p", null, "Não está em nenhum streaming do Brasil agora."));
+    else if (t.onde) partes.push(h("p", null, t.estreia > hoje() ? `Ainda não estreou: sai ${noDia(t.estreia)}.` : "Não está em nenhum streaming do Brasil agora."));
     else if (situacao === "carregando") partes.push(h("p", { class: "apoio" }, "Conferindo os streamings…"));
     else partes.push(h("p", { class: "apoio" }, vendoOnde(t) ? "Vendo onde está…" : "Ainda não sei onde está."));
     if (!procurandoPagina(t) && (lista.length ? lista : pagos).some((s) => caminhoNoServico(s, t.titulo)?.como === "inicio"))
@@ -120,7 +120,8 @@ export function criarFicha(raiz, { aoFechar }) {
     if (t.onde?.link) elos.push(eloDeFora(t.onde.link, "elo", t.tmdb ? "Ver os links diretos" : "Ver de onde veio a informação"));
     if (!t.tmdb) elos.push(eloDeFora(buscaNoJustWatch(t.titulo), "elo", "Procurar no JustWatch"));
     if (elos.length) partes.push(h("p", { class: "elos" }, elos));
-    if (t.ondeEm) partes.push(h("p", { class: "apoio menor" }, t.tmdb ? `Conferido em ${quando(t.ondeEm)}, com dados do JustWatch.` : `Pesquisado pelo Claude em ${quando(t.ondeEm)}. Pode ter mudado.`));
+    if (t.onde?.pelaEmissora) partes.push(h("p", { class: "apoio" }, "Acabou de estrear, e o JustWatch ainda não diz onde ela está no Brasil. Este é o streaming da emissora."));
+    else if (t.ondeEm) partes.push(h("p", { class: "apoio menor" }, t.tmdb ? `Conferido em ${quando(t.ondeEm)}, com dados do JustWatch.` : `Pesquisado pelo Claude em ${quando(t.ondeEm)}. Pode ter mudado.`));
     return h("section", null, partes);
   }
 

@@ -8,10 +8,13 @@ import { GENEROS, generosDe, generosPelasPalavras, nomesDosGeneros, pedidoDoGene
 import { conferidas, paginaConferida } from "../publico/js/paginas.js";
 import { SERVICOS, caminhoNoServico, dadosDoServico, doServico, exemploDaPagina, noServico, paginaNoServico, semRepetir, servicoPeloNome } from "../publico/js/servicos.js";
 import { fonteTmdb, ondeNoBrasil } from "../publico/js/tmdb.js";
-import { responderTmdb, responderWikidata } from "./tmdb_de_mentira.mjs";
+import { haDias, responderTmdb, responderWikidata } from "./tmdb_de_mentira.mjs";
 
-/** A fonte do TMDB ligada no TMDB de mentira; `pedidos` guarda o que foi perguntado, e `outras`, as respostas trocadas. */
-function doTmdb({ antes = () => null, ...outras } = {}) {
+/**
+ * A fonte do TMDB ligada no TMDB de mentira; `pedidos` guarda o que foi perguntado, `mudar` troca um título dele, e `outras`,
+ * as respostas dos outros serviços.
+ */
+function doTmdb({ antes = () => null, mudar, ...outras } = {}) {
   const pedidos = [];
   const fonte = fonteTmdb({ pausa: async () => {}, noWikidata: async (consulta) => responderWikidata(consulta), perguntar: async (caminho, params) => {
     const url = new URL(`https://tmdb.exemplo/tmdb/${caminho}`);
@@ -19,7 +22,7 @@ function doTmdb({ antes = () => null, ...outras } = {}) {
     pedidos.push({ caminho, p: Object.fromEntries(url.searchParams) });
     antes(pedidos.length, caminho);
     url.searchParams.set("api_key", "chave-de-mentira-para-o-teste");
-    const [status, dados] = responderTmdb(url);
+    const [status, dados] = responderTmdb(url, { mudar });
     if (status !== 200) throw new ErroDaFonte("sumiu");
     return dados;
   }, ...outras });
@@ -243,8 +246,8 @@ test("os links diretos: só o que o Wikidata não tem é perguntado, uma pergunt
   const doWikidata = [];
   const { fonte } = doTmdb({
     noWikidata: async (consulta) => (doWikidata.push(consulta), responderWikidata(consulta)),
-    porLinks: async (titulo) => {
-      pedidos.push(titulo);
+    porLinks: async (titulo, falta) => {
+      pedidos.push([titulo, ...falta].join(" "));
       if (!respostas[titulo]) throw new ErroDaFonte("cota");
       return { opcoes: respostas[titulo].map(([servico, link]) => ({ servico, link })) };
     },
@@ -257,7 +260,7 @@ test("os links diretos: só o que o Wikidata não tem é perguntado, uma pergunt
     filme(1, looke), { id: "manual-fita", tipo: "filme", em: [hbo] }, filme(7, hbo),
   ];
   const achadas = await fonte.paginas(titulos, { links: true });
-  assert.deepEqual(pedidos, ["movie/2565", "tv/70523", "movie/7"]);
+  assert.deepEqual(pedidos, ["movie/2565 prime hbo apple", "tv/70523 netflix", "movie/7 hbo"], "e o servidor sabe de que streamings falta a página");
   assert.equal(doWikidata.length, 1);
   assert.deepEqual(achadas.get("filme-2565"), { faltou: false, links: {
     hbomax: "https://play.hbomax.com/movie/ad25738a-89e2-42a4-ad92-fab3bcc27dd7",
@@ -281,6 +284,25 @@ test("sem sinopse em português, vem a inglesa com o aviso", async () => {
 
 test("sem nada no Brasil, o onde assistir volta vazio, e não desconhecido", () => {
   assert.deepEqual(ondeNoBrasil({ results: { US: { flatrate: [{ provider_name: "Hulu" }] } } }), { assinatura: [], gratis: [], aluguel: [], compra: [], link: null });
+});
+
+test("na semana da estreia, a série que o TMDB ainda não acha no Brasil está no streaming da emissora", async () => {
+  const mudar = {};
+  const { fonte } = doTmdb({ mudar });
+  const { itens } = await fonte.buscar("estreia");
+  const [daSemana, deFora] = ["serie-900003", "serie-900004"].map((id) => itens.find((t) => t.id === id));
+  const emNada = { assinatura: [], gratis: [], aluguel: [], compra: [], link: null };
+  const naHbo = { ...emNada, assinatura: [{ s: "hbomax", nome: "HBO Max", logo: "/logo1899.jpg" }], pelaEmissora: true };
+  assert.deepEqual((await fonte.detalhar(daSemana)).onde, naHbo);
+  assert.deepEqual(await fonte.ondeAssistir(daSemana), naHbo, "a busca diz o mesmo que a ficha");
+  assert.deepEqual((await fonte.detalhar(deFora)).onde, emNada, "em 29 países e não no Brasil: ela não veio para cá");
+  mudar[900003] = { 4: haDias(12) };
+  assert.deepEqual((await fonte.detalhar(daSemana)).onde, emNada, "passada a semana, ela também não veio");
+  mudar[900003] = { 4: haDias(-3) };
+  assert.deepEqual((await fonte.detalhar(daSemana)).onde, emNada, "antes da estreia, ainda não está em lugar nenhum");
+  mudar[900003] = { 8: [8] };
+  const { onde } = await fonte.detalhar(daSemana);
+  assert.deepEqual([onde.assinatura.map((s) => s.s), onde.pelaEmissora], [["netflix"], undefined], "quando o TMDB sabe, vale o que ele diz");
 });
 
 test("os streamings vêm na ordem do Brasil, com os que o app não conhece no fim", async () => {

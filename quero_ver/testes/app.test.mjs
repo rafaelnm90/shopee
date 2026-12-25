@@ -5,7 +5,7 @@ import { after, before, describe, test } from "node:test";
 import { marcaDe } from "../ferramentas/versao.mjs";
 import { abrirCasa } from "./casa.mjs";
 import { CHAVE, SENHA, abrirCelular, chromium, primeiraVez } from "./celular.mjs";
-import { CHAVE_DOS_LINKS } from "./tmdb_de_mentira.mjs";
+import { CHAVE_DOS_LINKS, haDias } from "./tmdb_de_mentira.mjs";
 
 const UM_DIA = 86_400_000;
 const CONVITE = "0123456789abcdef0123456789abcdef";
@@ -979,6 +979,45 @@ describe("no celular", { concurrency: 4 }, () => {
     await pagina.getByText("Chegou no que você assina: Duna (Netflix)").waitFor();
     assert.match(await pagina.locator(".selo").innerText(), /^chegou$/i);
     assert.equal(await pagina.locator(".rodape").innerText(), "Netflix");
+    await c.fechar();
+  });
+
+  naCasa("a estreia: a série já aparece no streaming da emissora, e quem ainda não chegou é conferido todo dia", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const ficha = pagina.locator("#ficha");
+    const doJustWatch = ficha.getByText(/^Conferido em .*, com dados do JustWatch\.$/);
+    await primeiraVez(c, { assina: ["HBO Max"] });
+    await porNaLista(c, "Estreia da Semana", "Estreia do Mês que Vem");
+    await elo(/^Estreia da Semana,.* em HBO Max/).click();
+    await ficha.getByText("Acabou de estrear, e o JustWatch ainda não diz onde ela está no Brasil. Este é o streaming da emissora.").waitFor();
+    assert.match(await ficha.locator(".onde").innerText(), /HBO Max\s+Você assina/);
+    assert.equal(await doJustWatch.count(), 0);
+    await botao("Vi este").click();
+    await daVez(pagina, "T1 E2");
+    await botao("Vi este").click();
+    await daVez(pagina, "Você viu os 2 episódios O próximo sai hoje.");
+    await c.fiscalizar("a série que acabou de estrear");
+    await botao("Voltar").click();
+    const [, mes, dia] = haDias(-30).split("-");
+    await elo(/^Estreia do Mês que Vem,/).click();
+    await ficha.getByText(`Ainda não estreou: sai em ${dia}/${mes}.`).waitFor();
+    await botao("Voltar").click();
+    await tudoSalvo(pagina);
+
+    // No dia seguinte o TMDB já sabe dos dois.
+    casa.mundo.mudar[900003] = { 8: [1899] };
+    casa.mundo.mudar[900005] = { 4: haDias(1), 8: [1899] };
+    await pagina.evaluate((passou) => {
+      const itens = JSON.parse(localStorage.getItem("quero-ver:itens"));
+      for (const id of ["serie-900003", "filme-900005"]) itens[`titulos/${id}`].dados.ondeEm -= passou;
+      localStorage.setItem("quero-ver:itens", JSON.stringify(itens));
+    }, UM_DIA);
+    await pagina.reload();
+    await pagina.getByText("Chegou no que você assina: Estreia do Mês que Vem (HBO Max)").waitFor();
+    await elo(/^Estreia da Semana,/).click();
+    await doJustWatch.waitFor();
+    assert.equal(await ficha.getByText("Acabou de estrear").count(), 0);
     await c.fechar();
   });
 
