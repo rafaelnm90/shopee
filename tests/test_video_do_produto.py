@@ -1,5 +1,6 @@
 """O vídeo de um produto que o Rafael escolhe pelo link (video_do_produto e painel_video_do_produto): a fila, o trabalho e o painel."""
 import asyncio
+import json
 import os
 from datetime import datetime, timedelta
 from types import SimpleNamespace as N
@@ -268,3 +269,38 @@ def test_o_pedido_que_nao_deu_aceita_outra_foto(base, Msg, Est):
     vp.tirar(pedido["id"])
     assert "já saiu da lista" in mandar(photo=[N(file_id="a")])[-1]
     assert rodar(est.get_state()) == painel.ShopeeVideoFluxo.aguardando_produto_do_video.state and est.dados["foto_do_pedido"]
+
+
+# --- O produto que o Claude escolhe (avisar.yml) ---
+
+def test_o_claude_poe_um_produto_na_fila_e_so_o_que_deu_certo_aparece(base, monkeypatch, capsys):
+    from cryptography.fernet import Fernet
+
+    import registro_privado
+    chave = Fernet.generate_key()
+    monkeypatch.setattr(registro_privado, "chave", lambda: chave)
+
+    def pedir(**dados):
+        saida = tela.main(["pedir", Fernet(chave).encrypt(json.dumps(dados).encode()).decode()])
+        return saida, capsys.readouterr().out
+    porque = "foi o que mais vendeu na semana, e não há vídeo <novo> dele."
+    codigo, texto = pedir(link=LINK, porque=porque)
+    # O registro do GitHub é público: nem o nome, nem o link, nem o porquê saem na tela.
+    assert codigo == 0 and "Pedido na fila; antes dele, 0" in texto and "Tênis" not in texto and "mais vendeu" not in texto
+    (pedido,) = vp.pedidos(vp.NA_FILA)
+    assert pedido["item"] == "77" and pedido["valor"] == 12.5 and pedido["do_claude"] == porque.rstrip(".")
+    rodar(vp.atender(None, AGORA))
+    rodar(tela.tarefa())
+    assert base.enviados == [(painel.ADMIN_ID, "pedido_comercial_1", "77", painel.ler_config()["fonte"])]
+    # O que não deu sai da fila sem mensagem: ele não pediu. Nem o comercial que não saiu, nem o que ficou pronto e não foi.
+    for base.comercial, base.resultado in ((base.comercial, asv.SEM_EDICAO), ((None, comercial_da_foto.NAO_SO_O_PRODUTO), "")):
+        pedir(link=LINK)
+        assert vp.pedidos(vp.NA_FILA)[0]["do_claude"] == "ele paga bem"
+        rodar(vp.atender(None, AGORA))
+        rodar(tela.tarefa())
+        assert vp.pedidos() == [] and base.mensagens == []
+    base.destino = "https://sv.shopee.com.br/share-video/abc"
+    assert pedir(link=LINK) == (1, "❌ Falhou: o link é de um vídeo\n")
+    base.destino, base.produto = TENIS["link"], None
+    assert pedir(link=LINK)[0] == 1 and pedir(porque="x")[0] == 1 and tela.main(["pedir", "abc"]) == 1 and tela.main([]) == 2
+    assert vp.pedidos() == []

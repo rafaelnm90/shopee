@@ -5,11 +5,18 @@ O pedido vai à fila do video_do_produto, que o motor_userbot atende (um vídeo 
 foto do anúncio). Junto com o link, ele pode mandar uma foto ou o print do produto, e o comercial sai com ela. A tarefa daqui manda
 o que ficou pronto, pelo caminho do Enviar 1 Agora 📤, ou diz por que não deu, com o botão de mandar outra foto.
 
-Usado por: bot_mestre (router incluído depois do painel_shopee_video). Pedido do Rafael (25/12/2026): DECISOES.md, Shopee Vídeo.
+O Claude também pede um, com o porquê da escolha (avisar.yml, acao=video-do-produto: painel_video_do_produto.py pedir, com o link
+cifrado por rotinas.py cifrar): o que não der sai da fila sem mensagem, porque o Rafael não pediu.
+
+Usado por: bot_mestre (router incluído depois do painel_shopee_video) e avisar.yml. Pedido do Rafael (25/12/2026): DECISOES.md,
+Shopee Vídeo.
 """
+import asyncio
 import html
+import json
 import logging
 import os
+import sys
 import time
 
 from aiogram import F, Router, types
@@ -203,12 +210,15 @@ async def _mandar(pedido):
                 logger.error(f"❌ [Vídeo do produto] Erro ao preparar: {type(erro).__name__}: {erro}")
                 resultado = f"deu erro ao preparar ({type(erro).__name__})"
     video_do_produto.tirar(pedido["id"])
-    if resultado != assistente.MANDADO_NO_PRIVADO:
+    if resultado != assistente.MANDADO_NO_PRIVADO and not pedido.get("do_claude"):
         await bot_instance.send_message(painel.ADMIN_ID, f"⚠️ O vídeo de <b>{html.escape(pedido['nome'])}</b> ficou pronto, mas não "
                                         f"foi: {html.escape(resultado)}. Peça de novo em Vídeo de um Produto 🎬.", parse_mode="HTML")
 
 
 async def _dizer_que_nao_deu(pedido):
+    if pedido.get("do_claude"):
+        video_do_produto.tirar(pedido["id"])    # o porquê já está no registro
+        return
     procurei = "" if pedido.get("foto") else "Não achei um vídeo dele nos grupos, e o comercial não saiu com a foto do anúncio. "
     botao = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Mandar outra foto 📷",
                                                                         callback_data=CALLBACK_DA_FOTO + pedido["id"])]])
@@ -217,3 +227,30 @@ async def _dizer_que_nao_deu(pedido):
         f"O porquê: {html.escape(pedido.get('porque') or 'sem resposta')}.\n\nCom uma foto só do produto, inteiro e de frente, sem nada "
         "escrito por cima, eu tento de novo.", parse_mode="HTML", reply_markup=botao)
     video_do_produto.mudar(pedido["id"], estado=video_do_produto.AVISADO)
+
+
+# --- O produto que o Claude escolhe (avisar.yml) ---
+
+def main(argumentos):
+    if len(argumentos) != 2 or argumentos[0] != "pedir":
+        print("uso: painel_video_do_produto.py pedir TEXTO_CIFRADO (rotinas.py cifrar, o JSON com link e porque)")
+        return 2
+    from cryptography.fernet import Fernet, InvalidToken
+
+    import registro_privado
+    try:
+        dados = json.loads(Fernet(registro_privado.chave()).decrypt(argumentos[1].strip().encode()))
+        produto, aviso = asyncio.run(_o_produto(dados["link"]))
+    except (InvalidToken, ValueError, KeyError) as erro:
+        print(f"❌ Falhou: o texto cifrado não abriu ou veio sem o link ({type(erro).__name__})")
+        return 1
+    if not produto:
+        print("❌ Falhou: " + ("o link é de um vídeo" if aviso == LINK_DE_VIDEO else "a API não deu os dados do produto"))
+        return 1
+    video_do_produto.pedir(produto, do_claude=(dados.get("porque") or "ele paga bem").strip().rstrip("."))
+    print(f"✅ Pedido na fila; antes dele, {len(video_do_produto.pedidos(video_do_produto.NA_FILA, video_do_produto.FAZENDO)) - 1}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

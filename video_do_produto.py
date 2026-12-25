@@ -9,6 +9,9 @@ ver. O bot_mestre manda o que ficou pronto pelo caminho do Enviar 1 Agora 📤, 
 
 No banco (chave video_do_produto), só os pedidos que ainda esperam. No registro, só rótulos e números.
 
+O Claude também põe um produto na fila (painel_video_do_produto.py pedir, pelo avisar.yml), com o porquê que os passos mostram: o
+que a análise das vendas aponta e o teste do caminho inteiro.
+
 Usado por: motor_userbot (loop) e painel_video_do_produto. Pedido do Rafael: DECISOES.md, Shopee Vídeo.
 """
 import asyncio
@@ -51,13 +54,14 @@ def pedidos(*estados):
     return [pedido for pedido in (db.ler_config(CHAVE, {}) or {}).get("pedidos") or [] if not estados or pedido["estado"] in estados]
 
 
-def pedir(produto, foto="", agora=None):
+def pedir(produto, foto="", agora=None, do_claude=""):
     """
     Põe na fila o vídeo de um produto (DO_PRODUTO), com a foto que o Rafael mandou (o arquivo) ou sem ela, e devolve o pedido. O do
-    mesmo produto que já esperava dá lugar a este.
+    mesmo produto que já esperava dá lugar a este. do_claude: o porquê do produto que o Claude escolheu; "" no pedido do Rafael.
     """
     pedido = {**{campo: produto.get(campo) for campo in DO_PRODUTO}, "id": f"{int(time.time())}_{random.randint(1000, 9999)}",
-              "foto": foto, "em": _agora(agora).strftime(FORMATO), "estado": NA_FILA, "vezes": 0, "video": "", "porque": ""}
+              "foto": foto, "em": _agora(agora).strftime(FORMATO), "estado": NA_FILA, "vezes": 0, "video": "", "porque": "",
+              "do_claude": do_claude}
 
     def por(dados):
         velhos = [outro for outro in dados.get("pedidos") or [] if outro["item"] == pedido["item"] and outro["estado"] != FAZENDO]
