@@ -3,7 +3,7 @@
 Os sons das edições, feitos do zero (síntese), sem direitos de ninguém (P435 1): os de comédia (o "tan tan taaan", o
 arranhão de disco, o boing, o apito subindo e descendo, os grilos, o "tum-dum-tsss" e a caixa registradora) e os das
 passagens e dos textos (o pop, o whoosh e o impacto) e os da cena da frase do começo (o clique da luz, o pano da cortina, o
-sopro, a lâmina, a caixa que se abre e o livro que se folheia), em WAV mono de 48 kHz, com o pico em 0,89. O Claude os usa
+sopro, a lâmina, a caixa que se abre, o livro que se folheia e o zíper que corre), em WAV mono de 48 kHz, com o pico em 0,89. O Claude os usa
 nas edições do scratchpad, e a midia/estilos/sons guarda os que o servidor usa (estilos_da_edicao.py e cena_da_frase.py), em
 FLAC; nenhum robô importa este arquivo.
 
@@ -260,8 +260,25 @@ def livro():
         x[a:a + len(k)] += (0.62 * vento / np.abs(vento).max() + 0.30 * estalo / np.abs(estalo).max()) * (1 - 0.12 * q)
     return x * np.interp(t, [0, d - 0.1, d], [1, 1, 0])
 
+# 17) o zíper: um estalinho por dente, mais rápido no meio da corrida, com o chiado do metal e a batida macia do cursor no fim
+def ziper():
+    corre = 0.66; t = t_(corre + 0.20); n = len(t)
+    fase = np.cumsum(70 + 150 * np.sin(np.pi * np.clip(t / corre, 0, 1)) ** 0.8) / R
+    dentes = np.nonzero(np.diff(np.floor(fase)) > 0)[0]
+    z = np.zeros(n)
+    for i, a in enumerate(dentes[dentes < corre * R]):
+        k = np.arange(int(0.006 * R)) / R; q = a / R / corre
+        agudo = 2300 + 2900 * np.sin(np.pi * q) ** 0.7
+        estalo = (np.sin(2 * np.pi * agudo * k) + 0.7 * rng.standard_normal(len(k))) * np.exp(-k / 0.0011)
+        z[a:a + len(k)] += estalo[: n - a] * (0.75 + 0.25 * (i % 2)) * np.interp(q, [0, 0.07, 0.9, 1], [0.35, 0.9, 1, 0.55])
+    chia = fft_filtro(rng.standard_normal(n), 2600, 9500) * np.interp(t / corre, [0, 0.1, 0.8, 1.0, 1.05], [0, 0.5, 1, 0.5, 0])
+    bate = np.zeros(n); a = int(corre * R); k = np.arange(n - a) / R
+    bate[a:] = np.sin(2 * np.pi * 210 * k) * np.exp(-k / 0.022) + 0.5 * fft_filtro(rng.standard_normal(n - a), 1500, 6000) * np.exp(-k / 0.010)
+    return sum(quanto * parte / np.abs(parte).max() for quanto, parte in ((0.62, z), (0.20, chia), (0.34, bate)))
+
 for nome, fn in (("pop", pop), ("whoosh", whoosh), ("impacto", impacto), ("sting", sting), ("scratch", scratch), ("boing", boing), ("apito_sobe", apito_sobe),
                  ("apito_desce", apito_desce), ("grilos", grilos), ("badumtss", badumtss), ("kaching", kaching),
-                 ("clique", clique), ("pano", pano), ("sopro", sopro), ("lamina", lamina), ("caixa", caixa), ("livro", livro)):
+                 ("clique", clique), ("pano", pano), ("sopro", sopro), ("lamina", lamina), ("caixa", caixa), ("livro", livro),
+                 ("ziper", ziper)):
     salvar(nome, fn())
     print("ok", nome)
