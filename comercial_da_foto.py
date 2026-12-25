@@ -758,10 +758,17 @@ def fotos_para_o_claude():
 
 
 def _mais_leve(video):
-    """A amostra numa cópia leve, no lugar dela: três das inteiras, de uns 37 MB cada, não cabem no pacote dos casos."""
+    """
+    A amostra numa cópia leve, no lugar dela: três das inteiras, de uns 37 MB cada, não cabem no pacote dos casos. Sem a cópia, vai
+    a inteira.
+    """
     leve = video + ".leve.mp4"
     comando = ["ffmpeg", "-y", "-v", "error", "-i", video, "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-an", leve]
-    if subprocess.run(comando, capture_output=True, timeout=ESPERA_DA_PROVA).returncode == 0:
+    try:
+        feita = subprocess.run(comando, capture_output=True, timeout=ESPERA_DA_PROVA).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        feita = False
+    if feita:
         os.replace(leve, video)
     elif os.path.exists(leve):
         os.remove(leve)
