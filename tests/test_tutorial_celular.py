@@ -387,6 +387,29 @@ def test_a_regua_vai_de_uma_parte_a_outra(ligado):
     assert rodar(d, "regua:100") is False
 
 
+def test_a_rolagem_nunca_comeca_em_cima_de_uma_regua(ligado):
+    """A régua do volume, arrastada, muda o som do celular e o toca no quarto do Rafael."""
+    def reguas(*alturas):
+        return tela(no("Volume do toque"), *(no("", "SeekBar", (60, y, 1020, y + 120)) for y in alturas))
+
+    d = Celular([reguas(300)])
+    assert rodar(d, "rolar:baixo") is True and d.arrastos == [(540, 1764, 540, 1008, 0.8)]
+    d = Celular([reguas(1000, 1700)])
+    assert rodar(d, "rolar:baixo; rolar:cima") is True
+    for _, de, _, _, _ in d.arrastos:
+        assert not any(y <= de <= y + 120 for y in (1000, 1700))
+    assert d.arrastos[0][1] - d.arrastos[0][3] == pytest.approx(756, abs=1)
+    d = Celular([reguas(*range(1200, 2300, 130))])
+    assert rodar(d, "rolar:baixo") is False and d.arrastos == []
+
+
+def test_achar_no_som_tambem_foge_das_reguas(ligado):
+    d = Celular([tela(no("Volume do toque"), no("", "SeekBar", (60, 1700, 1020, 1820))),
+                 tela(no("Não perturbe", caixa=(60, 1200, 900, 1300)))])
+    assert rodar(d, "achar:Não perturbe") is True
+    assert len(d.arrastos) == 1 and not 1700 <= d.arrastos[0][1] <= 1820
+
+
 def test_o_robo_que_pede_o_celular_para_a_vez(ligado, monkeypatch):
     d = Celular([tela(no("Tela"))])
     monkeypatch.setattr(cursos_robo, "pediram_o_celular", lambda desde, menos_de="": True)

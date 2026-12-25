@@ -34,6 +34,7 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from collections import namedtuple
 from datetime import datetime, timedelta
 
 import android_virtual as av
@@ -61,7 +62,8 @@ APPS_DO_TUTORIAL = {PACOTE_DAS_CONFIGURACOES} | BUSCA_DAS_CONFIGURACOES
 # As páginas do app de Configurações que o passo config:PÁGINA abre direto, só para o Claude olhar.
 PAGINAS = {"": "android.settings.SETTINGS", "tela": "android.settings.DISPLAY_SETTINGS",
            "acessibilidade": "android.settings.ACCESSIBILITY_SETTINGS",
-           "texto": "android.settings.TEXT_READING_SETTINGS"}
+           "texto": "android.settings.TEXT_READING_SETTINGS", "som": "android.settings.SOUND_SETTINGS",
+           "nao perturbe": "android.settings.ZEN_MODE_SETTINGS"}
 
 CONHECIDOS = {"inicio", "voltar", "apps", "config", "fechar", "tocar", "achar", "rolar", "regua", "escrever", "esperar",
               "foto", "gravar", "parar", "letra", "tema", "apaga"}
@@ -95,6 +97,11 @@ QUADROS_POR_SEGUNDO = 60
 ESPERA_DO_GRAVADOR = 4
 # A parte da tela em que o botão achado fica à vontade, longe das bordas.
 FAIXA_DO_MEIO = (0.18, 0.80)
+# De onde até onde o dedo rola a tela, em partes da altura, e quanto ele sai do lugar para não começar em cima de uma
+# régua: a do volume, arrastada, muda o som do celular e o toca no quarto do Rafael.
+ROLAGEM = {"baixo": (0.70, 0.40), "cima": (0.35, 0.65)}
+DESVIOS_DA_REGUA = (0, 0.05, -0.05, 0.10, -0.10, 0.15, -0.15)
+FOLGA_DA_REGUA = 24
 ROLAGENS_NO_MAXIMO = 10
 SEGUNDOS_DEPOIS = {"tocar": 2.0, "achar": 1.0, "rolar": 1.2, "voltar": 1.5, "inicio": 1.5, "apps": 1.8,
                    "config": 2.0, "regua": 2.0, "escrever": 2.0, "letra": 2.0, "tema": 3.0}
@@ -184,11 +191,16 @@ def por_tempo(d, valor):
     return ler_tempo(d) == valor
 
 
+# Uma coisa que a vez pode mudar no celular: o nome no log, o arquivo do valor de antes, como ler e como pôr, e o comando
+# com que o próprio celular a devolve.
+Coisa = namedtuple("Coisa", "nome arquivo ler por comando")
+
+
 def o_que_volta():
-    """O que a vez pode mudar no celular: (nome, arquivo do valor de antes, ler, pôr, o comando que o próprio celular roda)."""
-    return (("letra", LETRA_DE_ANTES, ler_letra, por_letra, "settings put system " + CONFIG_DA_LETRA + " {}"),
-            ("tema", TEMA_DE_ANTES, ler_tema, por_tema, "cmd uimode night {}"),
-            ("tempo da tela", TEMPO_DE_ANTES, ler_tempo, por_tempo, "settings put system " + CONFIG_DO_TEMPO + " {}"))
+    return (Coisa("letra", LETRA_DE_ANTES, ler_letra, por_letra, "settings put system " + CONFIG_DA_LETRA + " {}"),
+            Coisa("tema", TEMA_DE_ANTES, ler_tema, por_tema, "cmd uimode night {}"),
+            Coisa("tempo da tela", TEMPO_DE_ANTES, ler_tempo, por_tempo,
+                  "settings put system " + CONFIG_DO_TEMPO + " {}"))
 
 
 def script_da_volta(antes, marca):
@@ -197,7 +209,7 @@ def script_da_volta(antes, marca):
     morreu sem devolver o que mudou, e o próprio celular devolve. Sem aspas simples: vai dentro delas.
     """
     voltas = RELOGIO_DO_CELULAR // VOLTA_DO_RELOGIO
-    comandos = "".join(comando.format(antes[nome]) + "; " for nome, _, _, _, comando in o_que_volta() if antes.get(nome))
+    comandos = "".join(c.comando.format(antes[c.nome]) + "; " for c in o_que_volta() if antes.get(c.nome))
     return (f"i=0; while [ $i -lt {voltas} ] && [ -f {marca} ]; do sleep {VOLTA_DO_RELOGIO}; i=$((i+1)); done; "
             f"if [ -f {marca} ]; then {comandos}rm -f {marca}; fi")
 
@@ -222,23 +234,23 @@ def guardar_o_de_antes(d, alvo, marca):
     passo que o muda não é feito.
     """
     os.makedirs(PASTA, exist_ok=True)
-    for nome, caminho, _, por, _ in o_que_volta():
-        if os.path.exists(caminho):
-            with open(caminho, encoding="utf-8") as arquivo:
-                if not por(d, arquivo.read().strip()):
-                    dizer(f"{nome}: o de uma vez anterior não voltou")
+    for coisa in o_que_volta():
+        if os.path.exists(coisa.arquivo):
+            with open(coisa.arquivo, encoding="utf-8") as arquivo:
+                if not coisa.por(d, arquivo.read().strip()):
+                    dizer(f"{coisa.nome}: o de uma vez anterior não voltou")
                     return None
-            os.remove(caminho)
-            dizer(f"{nome}: o de uma vez anterior voltou")
-    antes = {nome: ler(d) for nome, _, ler, _, _ in o_que_volta()}
+            os.remove(coisa.arquivo)
+            dizer(f"{coisa.nome}: o de uma vez anterior voltou")
+    antes = {coisa.nome: coisa.ler(d) for coisa in o_que_volta()}
     antes = {nome: valor for nome, valor in antes.items() if valor}
     if "letra" not in antes:
         dizer("letra: o tamanho de agora não foi lido")
         return None
-    for nome, caminho, *_ in o_que_volta():
-        if nome in antes:
-            with open(caminho, "w", encoding="utf-8") as arquivo:
-                arquivo.write(antes[nome])
+    for coisa in o_que_volta():
+        if coisa.nome in antes:
+            with open(coisa.arquivo, "w", encoding="utf-8") as arquivo:
+                arquivo.write(antes[coisa.nome])
     if not ligar_o_relogio(alvo, antes, marca):
         dizer("letra: o relógio do celular não ligou")
         return None
@@ -250,18 +262,18 @@ def devolver_o_de_antes(d, antes, marca, tentativas=6, pausa=time.sleep):
     Tudo de volta ao de antes, com novas tentativas se a ligação caiu. Só com tudo conferido o relógio do celular é
     desligado e os arquivos do servidor saem; sem isso, eles ficam, e um deles devolve depois.
     """
-    mudados = [(caminho, por, antes[nome]) for nome, caminho, _, por, _ in o_que_volta() if nome in antes]
+    mudadas = [coisa for coisa in o_que_volta() if coisa.nome in antes]
     for tentativa in range(tentativas):
         if tentativa:
             pausa(5)
             celular_robo.conectado()
         try:
             # uma lista, e não um gerador: a que não volta não deixa as outras sem a tentativa
-            if all([por(d, valor) for _, por, valor in mudados]):
+            if all([coisa.por(d, antes[coisa.nome]) for coisa in mudadas]):
                 celular_robo._no_celular(d, ["rm", "-f", marca])
-                for caminho, _, _ in mudados:
-                    if os.path.exists(caminho):
-                        os.remove(caminho)
+                for coisa in mudadas:
+                    if os.path.exists(coisa.arquivo):
+                        os.remove(coisa.arquivo)
                 return True
         except Exception:
             continue
@@ -333,14 +345,29 @@ def linha_do_elemento(xml, el):
     return min(de_toque, key=lambda c: (c[2] - c[0]) * (c[3] - c[1])) if de_toque else el["caixa"]
 
 
-def regua_na_tela(xml):
-    """A caixa da régua (a SeekBar) da tela; None sem ela. Ela pode vir sem nome e sem id, que o elementos deixa de fora."""
+def reguas_na_tela(xml):
+    """As caixas das réguas (as SeekBar) da tela. Elas podem vir sem nome e sem id, que o elementos deixa de fora."""
     try:
         raiz = ET.fromstring(xml)
     except ET.ParseError:
-        return None
-    return next((ps._limites(no) for no in raiz.iter("node")
-                 if no.get("class", "").endswith("SeekBar") and ps._limites(no)), None)
+        return []
+    return [ps._limites(no) for no in raiz.iter("node") if no.get("class", "").endswith("SeekBar") and ps._limites(no)]
+
+
+def regua_na_tela(xml):
+    """A 1ª régua da tela (a da letra, que é uma só); None sem nenhuma."""
+    return next(iter(reguas_na_tela(xml)), None)
+
+
+def rolagem_longe_das_reguas(xml, sentido, altura):
+    """(de, até) da rolagem, em pontos, com o dedo começando fora de toda régua; None quando não sobra lugar."""
+    de, ate = ROLAGEM[sentido]
+    reguas = reguas_na_tela(xml)
+    for desvio in DESVIOS_DA_REGUA:
+        y = int(altura * (de + desvio))
+        if not any(cima - FOLGA_DA_REGUA <= y <= baixo + FOLGA_DA_REGUA for _, cima, _, baixo in reguas):
+            return y, int(altura * (ate + desvio))
+    return None
 
 
 def campo_com_o_cursor(xml):
@@ -431,14 +458,16 @@ class Vez:
         return True, "tocado", {"t": t, "ponto": [x, y], "caixa": list(el["caixa"]), "linha": list(linha),
                                 "rotulo": el["texto"] or el["descricao"] or el["id"]}
 
-    def _rolar(self, argumento):
+    def _rolar(self, argumento, xml=None):
         if not self._pode_tocar():
             return False, "outro app na frente; nada foi tocado"
-        largura, altura = self.tamanho
-        de, ate = (0.35, 0.65) if argumento.lower() == "cima" else (0.70, 0.40)
+        x, sentido = self.tamanho[0] // 2, "cima" if argumento.lower() == "cima" else "baixo"
+        lugar = rolagem_longe_das_reguas(xml or self.d.dump_hierarchy(), sentido, self.tamanho[1])
+        if not lugar:
+            return False, "sem lugar para rolar longe das réguas; nada foi tocado"
         t = self._tempo()
-        self.d.swipe(largura // 2, int(altura * de), largura // 2, int(altura * ate), 0.8)
-        return True, "rolado", {"t": t, "de": [largura // 2, int(altura * de)], "ate": [largura // 2, int(altura * ate)]}
+        self.d.swipe(x, lugar[0], x, lugar[1], 0.8)
+        return True, "rolado", {"t": t, "de": [x, lugar[0]], "ate": [x, lugar[1]]}
 
     def _achar(self, argumento):
         """Rola devagar até o botão ficar inteiro no meio da tela."""
@@ -456,7 +485,7 @@ class Vez:
                 return False, f"não apareceu até o fim da lista ({len(rolagens)} rolagem(ns))"
             anterior = xml
             sentido = "cima" if el and meio < FAIXA_DO_MEIO[0] else "baixo"
-            ok, motivo, *anotado = self._rolar(sentido)
+            ok, motivo, *anotado = self._rolar(sentido, xml)
             if not ok:
                 return False, motivo
             rolagens.append(anotado[0])
