@@ -928,8 +928,9 @@ def semana(agora=None):
 
 def treino_da_semana_pendente(agora=None):
     """
-    O treino tem de rodar? Na segunda, se o desta semana ainda não rodou; e o da segunda
-    que caiu na suspensão da conta, logo que ela acaba (adiar_treino_da_suspensao).
+    O treino tem de rodar? Na segunda, se o desta semana ainda não rodou; o da segunda
+    que caiu na suspensão da conta, logo que ela acaba (adiar_treino_da_suspensao); e na volta
+    do robô depois do curso, antes de tudo (treinar_na_volta).
     """
     estado = ler_estado()
     if estado.get("treino_depois_da_suspensao"):
@@ -947,6 +948,14 @@ def adiar_treino_da_suspensao(agora=None):
     if (not estado.get("treino_depois_da_suspensao") and agora_br(agora).weekday() == DIA_DO_TREINO
             and estado.get("treino_semana") != semana(agora)):
         gravar_estado(treino_depois_da_suspensao=True)
+
+
+def treinar_na_volta():
+    """
+    O robô volta depois de semanas parado pelo curso: a 1ª coisa dele é o treino, para a tela que a Shopee mudou nesse tempo
+    aparecer antes de um rascunho de verdade. Decisão do Claude (P449 1): DECISOES.md, Shopee Vídeo.
+    """
+    gravar_estado(treino_depois_da_suspensao=True)
 
 
 # --- Suspensão da conta pela Shopee ---
@@ -3749,6 +3758,11 @@ def saude_no_curso_pendente(config, agora=None):
 def anotar_a_saude_no_curso(agora=None):
     """A leitura do curso saiu para o celular agora: sem chegar à Saúde, a próxima só depois da espera."""
     gravar_estado(saude_no_curso_em=_momento(agora))
+
+
+def soltar_a_saude_no_curso():
+    """A leitura do curso não chegou ao celular, que já estava com o explorar do Claude: ela volta a valer na folga seguinte."""
+    gravar_estado(saude_no_curso_em="")
 
 
 def saude_pedida_pelo_recurso(agora=None):
@@ -12104,29 +12118,56 @@ def rascunho_do_treino():
     return None
 
 
-def treinar(d, agora=None):
-    """
-    Percorre o caminho todo até a tela final sem salvar nem postar, conferindo cada tela
-    com o mapa (os CAMINHOs): se a Shopee mudou o app, o Rafael fica sabendo antes de uma
-    rodada de verdade travar no meio. Abre também a página completa de um produto já
-    usado, sem curtir. Avisa no privado: caminho OK, ou a tela que mudou, com o print.
-    Decisão do Rafael: DECISOES.md, Shopee Vídeo.
-    """
-    # O resultado do treino anterior sai: enquanto este roda, o painel mostra "rodando".
-    gravar_estado(treino_semana=semana(agora), treino_em=_momento(agora), treino_resultado="",
-                  treino_depois_da_suspensao=False)
+# O treino passa pela Biblioteca, que pode estar vazia: a faxina tira dela cada vídeo usado, e o robô passa semanas parado
+# num curso. Ele leva um vídeo só dele, de poucos segundos, e o tira no fim.
+VIDEO_DO_TREINO = "treino_shopee_video.mp4"
+SEGUNDOS_DO_TREINO = 6
+
+
+def _video_do_treino():
+    """O vídeo curto do treino, feito aqui uma vez; None quando ele não sai (o treino segue com o que houver na galeria)."""
+    caminho = os.path.join(PASTA_RASCUNHOS, VIDEO_DO_TREINO)
+    if os.path.exists(caminho):
+        return caminho
+    feito = caminho + ".fazendo.mp4"
     try:
-        ultimo = rascunho_do_treino()
-        if ultimo:
-            ir_ao_inicio(d)
-            ps.abrir_link(d, ultimo["link"])
-            pausa(12)
-            # O nome guardado no rascunho, o que o app mostrou: a API pode não dizer mais o
-            # produto de um link antigo (a oferta saiu), e o treino acusaria uma mudança no app.
-            video = dict(video_do_rascunho(ultimo), produto=anuncios_do(ultimo)[0])
-            ok, motivo, _ = ps.abrir_pagina_completa(d, video)
-            if not ok:
-                raise Parada(f"página do produto: {motivo}")
+        os.makedirs(PASTA_RASCUNHOS, exist_ok=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30", "-f", "lavfi",
+                        "-i", "sine=frequency=220:sample_rate=44100", "-t", str(SEGUNDOS_DO_TREINO), "-c:v", "libx264", "-pix_fmt",
+                        "yuv420p", "-c:a", "aac", "-shortest", feito], check=True, timeout=120)
+        os.replace(feito, caminho)
+        return caminho
+    except (OSError, subprocess.SubprocessError) as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] O vídeo do treino não foi feito: {type(e).__name__}")
+        return None
+
+
+def _tirar_o_video_do_treino(d):
+    caminho = f"{ps.GALERIA}/{VIDEO_DO_TREINO}"
+    d.shell(["rm", "-f", caminho])
+    d.shell(["am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + caminho])
+
+
+def _caminho_do_treino(d, agora=None):
+    """
+    O caminho todo, da página de um produto já usado, sem curtir, à tela final, sem salvar nem postar. A tela que não é a do mapa
+    (os CAMINHOs) levanta a Parada, e a conta suspensa, a Suspensa.
+    """
+    ultimo = rascunho_do_treino()
+    if ultimo:
+        ir_ao_inicio(d)
+        ps.abrir_link(d, ultimo["link"])
+        pausa(12)
+        # O nome guardado no rascunho, o que o app mostrou: a API pode não dizer mais o
+        # produto de um link antigo (a oferta saiu), e o treino acusaria uma mudança no app.
+        video = dict(video_do_rascunho(ultimo), produto=anuncios_do(ultimo)[0])
+        ok, motivo, _ = ps.abrir_pagina_completa(d, video)
+        if not ok:
+            raise Parada(f"página do produto: {motivo}")
+    na_galeria = _video_do_treino()
+    if na_galeria:
+        ps.por_na_galeria(d, na_galeria, VIDEO_DO_TREINO)
+    try:
         # O quadro "Rascunhos: N" só aparece com algum rascunho salvo: o treino não o exige.
         ir_ao_perfil(d)
         abrir_galeria(d, agora)
@@ -12143,6 +12184,40 @@ def treinar(d, agora=None):
         if faltam:
             raise Parada(f"a tela final não tem {', '.join(faltam)}")
         seguir(d, CAMINHO_PRODUTO)
+    finally:
+        if na_galeria:
+            _tirar_o_video_do_treino(d)
+
+
+def ensaiar(d, agora=None):
+    """
+    O caminho do treino a pedido do Claude, pelo explorar, também com o robô pausado pelo curso: não conta como o da semana nem
+    avisa o Rafael. (True, o que ficou) ou (False, o porquê), e a tela que mudou vai num caso.
+    """
+    try:
+        _caminho_do_treino(d, agora)
+        certo, porque = True, "caminho OK, da página do produto à tela final (nada salvo nem postado)"
+    except Suspensa as e:
+        certo, porque = False, str(e)
+    except Parada as e:
+        casos_robo.guardar(d, "treino", "parou", e.motivo, passo="ensaio", agora=agora)
+        certo, porque = False, f"mudou: {e.motivo}"
+    _sair_sem_salvar(d)
+    return certo, porque
+
+
+def treinar(d, agora=None):
+    """
+    Percorre o caminho todo até a tela final sem salvar nem postar, conferindo cada tela
+    com o mapa (os CAMINHOs): se a Shopee mudou o app, o Rafael fica sabendo antes de uma
+    rodada de verdade travar no meio. Avisa no privado: caminho OK, ou a tela que mudou, com o print.
+    Decisão do Rafael: DECISOES.md, Shopee Vídeo.
+    """
+    # O resultado do treino anterior sai: enquanto este roda, o painel mostra "rodando".
+    gravar_estado(treino_semana=semana(agora), treino_em=_momento(agora), treino_resultado="",
+                  treino_depois_da_suspensao=False)
+    try:
+        _caminho_do_treino(d, agora)
     except Suspensa as e:
         gravar_estado(treino_resultado=str(e))
         _sair_sem_salvar(d)

@@ -1607,9 +1607,15 @@ def test_treino_sem_resultado_depois_de_meia_hora_diz_que_nao_terminou(bm):
 
 def test_treino_adiado_pela_suspensao_aparece_no_painel(bm):
     # Escolha do Rafael (P41): o treino da segunda que caiu na suspensão roda logo depois dela.
+    from datetime import datetime
     sv = _painel(bm)
     sv.robo.gravar_estado(treino_em="2026-10-19 10:00:00", treino_resultado="ok", treino_depois_da_suspensao=True)
-    assert sv._linha_treino() == "⏳ o desta semana roda logo que a suspensão acabar"
+    # Na volta do curso, sem suspensão nenhuma, ele é a próxima coisa do robô.
+    assert sv._linha_treino() == "⏳ é a próxima coisa que o robô faz"
+    sv.alterar_config(robo_suspenso_ate="2026-10-28 14:41:00")
+    segunda = datetime(2026, 10, 26, 10, 0, tzinfo=sv.fuso_horario)
+    assert sv._linha_treino(segunda) == "⏳ o desta semana roda logo que a suspensão acabar"
+    sv.alterar_config(robo_suspenso_ate="")
     sv.robo.gravar_estado(treino_depois_da_suspensao=False)
     assert sv._linha_treino().startswith("✅ caminho OK")
 
@@ -1973,6 +1979,29 @@ def test_a_saude_do_dia_no_curso_espera_o_fim_da_aula_e_a_vez_seguinte_liga_depo
     monkeypatch.setattr(sv.robo, "saude_no_curso_pendente", lambda config, agora=None: False)
     depois = agora + sv.timedelta(seconds=sv.cursos_robo.PEDIDO_DO_EXPLORAR_VALE + 60)
     assert not rodar(sv.saude_do_dia_no_curso(depois)) and not sv.cursos_robo.pedido_entre_as_aulas()
+
+
+def test_a_saude_do_dia_que_perde_o_celular_para_o_explorar_volta_na_folga_seguinte(bm, monkeypatch):
+    # 25/12, 8h47: o explorar do Claude e a leitura da manhã saíram na mesma folga; a leitura ficou sem o celular, contou como falha,
+    # só voltaria 1 h depois e ainda tirava o pedido do explorar.
+    from conftest import consultar
+    sv = _painel(bm)
+    monkeypatch.setattr(sv, "_saude_no_curso", None)
+    ligadas = []
+
+    async def rodar_robo(*_argumentos):
+        sv.cursos_robo.pedir_entre_as_aulas(quem=sv.cursos_robo.DO_EXPLORAR)
+
+    async def ligar():
+        ligadas.append(True)
+
+    monkeypatch.setattr(sv, "rodar_robo", rodar_robo)
+    monkeypatch.setattr(sv, "ligar_a_noite_do_curso", ligar)
+    sv.robo.anotar_a_saude_no_curso()
+    rodar(sv._ler_a_saude_e_voltar_ao_curso())
+    assert sv.cursos_robo.pedido_do_explorar() and not ligadas and not sv.robo.ler_estado()["saude_no_curso_em"]
+    assert consultar("SELECT resultado, ok FROM registro_processos WHERE processo = ? ORDER BY id DESC LIMIT 1",
+                     sv.PROCESSO_DA_SAUDE_NO_CURSO) == ("o celular com o explorar", None)
 
 
 def test_a_rodada_dos_15_min_liga_a_gravacao_do_curso(bm, monkeypatch):
@@ -2914,9 +2943,11 @@ def test_o_curso_o_dia_todo_pausa_o_robo_uma_vez_e_ele_volta_no_fim(bm, monkeypa
     assert sv.pausa_do_curso() == "" and not sv.ler_config()["robo_pausado"]
     sv.alterar_config(robo_pausado=True, robo_pausa_motivo=sv.cursos_robo.MOTIVO_DA_PAUSA)
     monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", False)
+    assert not sv.robo.ler_estado().get("treino_depois_da_suspensao")
     assert sv.pausa_do_curso() == sv.AVISO_DA_VOLTA_DO_CURSO
     config = sv.ler_config()
     assert not config["robo_pausado"] and not config["pausado_pelo_curso_em"] and sv.pausa_do_curso() == ""
+    assert sv.robo.ler_estado()["treino_depois_da_suspensao"] is True      # a 1ª coisa dele, na volta, é o treino
     # Pausado pelo Rafael quando o curso começa: no fim, continua pausado.
     monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", True)
     sv.alterar_config(robo_pausado=True, robo_pausa_motivo="")
