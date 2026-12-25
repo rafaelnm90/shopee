@@ -3,7 +3,7 @@
  *
  * O TMDB traz o mesmo serviço com vários nomes ("Netflix", "Netflix Standard with Ads", "HBO Max Amazon Channel").
  * Aqui todos viram um só, para o filtro e a ficha falarem "Netflix" e "HBO Max", como a pessoa fala. O que não está na
- * lista também funciona: ganha o próprio nome e o logo do TMDB.
+ * lista também funciona: ganha o próprio nome e o logo do TMDB, e o endereço dele está em OUTROS.
  */
 
 import { normalizar } from "./base.js";
@@ -32,6 +32,55 @@ export const SERVICOS = [
 ];
 
 const POR_ID = new Map(SERVICOS.map((s) => [s.id, s]));
+
+/**
+ * O endereço dos outros streamings do Brasil que o TMDB acompanha, os que abrem por si: quem só existe como canal do Prime
+ * Video ou da Apple TV abre num dos dois. Conferidos em 25/12/2026; o que não está aqui fica sem o Abrir.
+ */
+const OUTROS = {
+  // O próprio site escreve o nome assim no endereço da busca.
+  "x-netmovies": { busca: (t) => `https://www.netmovies.com.br/search/${t.replaceAll("%20", "-").replaceAll("%2F", "_")}` },
+  // Aqui o JustWatch é o próprio streaming, com os filmes grátis dele.
+  "x-justwatch-tv-beta": { busca: (t) => `https://www.justwatch.com/br/busca?q=${t}` },
+  "x-plex": { inicio: "https://watch.plex.tv/" },
+  "x-oldflix": { inicio: "https://oldflix.com.br/" },
+  "x-filmicca": { inicio: "https://www.filmicca.com.br/" },
+  "x-belas-artes-a-la-carte": { inicio: "https://www.belasartesalacarte.com.br/" },
+  "x-reserva-imovision": { inicio: "https://www.reservaimovision.com.br/" },
+  "x-univer-video": { inicio: "https://www.univervideo.com/" },
+  "x-gospel-play": { inicio: "https://www.gospelplay.com/" },
+  "x-tv-brasil-play": { inicio: "https://play.ebc.com.br/" },
+  "x-lente-curta": { inicio: "https://lentecurtaplus.com/" },
+  "x-libreflix": { inicio: "https://libreflix.org/" },
+  "x-runtime": { inicio: "https://www.runtime.tv/pt-br" },
+  "x-filmzie": { inicio: "https://filmzie.com/" },
+  "x-bloodstream": { inicio: "https://bloodstreamtv.com/" },
+  "x-artiflix": { inicio: "https://artiflix.com/home" },
+  "x-cultpix": { inicio: "https://www.cultpix.com/" },
+  "x-found-tv": { inicio: "https://foundtv.com/" },
+  "x-true-story": { inicio: "https://www.truestory.film/" },
+  "x-docalliance-films": { inicio: "https://dafilms.com/" },
+  "x-docsville": { inicio: "https://www.docsville.com/" },
+  "x-magellan-tv": { inicio: "https://www.magellantv.com/" },
+  "x-curiosity-stream": { inicio: "https://curiositystream.com/" },
+  "x-eventive": { inicio: "https://watch.eventive.org/" },
+  "x-pijama-films": { inicio: "https://pijamafilms.com/" },
+  "x-jolt-film": { inicio: "https://www.jolt.film/" },
+  "x-moviesaints": { inicio: "https://moviesaints.com/" },
+  "x-caixaforum": { inicio: "https://caixaforumplus.org/" },
+  "x-broadwayhd": { inicio: "https://www.broadwayhd.com/" },
+  "x-dekkoo": { inicio: "https://watch.dekkoo.com/" },
+  "x-revry": { inicio: "https://revry.tv/" },
+  "x-wow-presents": { inicio: "https://www.wowpresentsplus.com/" },
+  "x-kocowa": { inicio: "https://www.kocowa.com/" },
+  "x-tencent-video": { inicio: "https://wetv.vip/" },
+  "x-shahid-vip": { inicio: "https://shahid.mbc.net/en" },
+  "x-sun-nxt": { inicio: "https://www.sunnxt.com/" },
+  "x-hoichoi": { inicio: "https://www.hoichoi.tv/" },
+  "x-kableone": { inicio: "https://www.kableone.com/" },
+  "x-takflix": { inicio: "https://takflix.com/" },
+  "x-artify": { inicio: "https://artify.tv/en/" },
+};
 
 /** "HBO Max Amazon Channel" é o HBO Max assinado por dentro do Prime Video: o serviço é um, o caminho é outro. */
 const CANAL = /\s+(Amazon|Apple TV)\s+Channel$/i;
@@ -118,6 +167,27 @@ const PAGINAS = {
     site: /(^|\.)mubi\.com$/, titulo: /\/films\/([\w-]+)(?=\/|$)/,
     endereco: ([, qual]) => `https://mubi.com/pt/br/films/${qual}`, exemplo: "https://mubi.com/pt/br/films/NOME",
   },
+  claro: {
+    site: /(^|\.)clarotvmais\.com\.br$/, titulo: /^\/(filme\/[\w~-]+\/\d+)(?=\/|$)/,
+    endereco: ([, qual]) => `https://www.clarotvmais.com.br/${qual}`, exemplo: "https://www.clarotvmais.com.br/filme/NOME/NÚMERO",
+  },
+  mercadoplay: {
+    site: /^play\.mercadolivre\.com\.br$/, titulo: /^\/assistir\/([\w-]+\/[0-9a-f]{32})(?=\/|$)/,
+    endereco: ([, qual]) => `https://play.mercadolivre.com.br/assistir/${qual}`, exemplo: "https://play.mercadolivre.com.br/assistir/NOME/CÓDIGO",
+  },
+  pluto: {
+    // Cada país tem o próprio catálogo: só serve o do Brasil.
+    site: /(^|\.)pluto\.tv$/, titulo: /^\/br\/(movies\/[0-9a-f]{24}|shows\/[\w-]+|on-demand\/(?:movies|series)\/[\w-]+)(?=\/|$)/,
+    endereco: ([, qual]) => `https://pluto.tv/br/${qual}/`, exemplo: "https://pluto.tv/br/movies/CÓDIGO/ (ou /shows/NOME/)",
+  },
+  "x-netmovies": {
+    site: /(^|\.)netmovies\.com\.br$/, titulo: /^\/media\/(movies\/\d+\/[\w-]+)(?=\/|$)/,
+    endereco: ([, qual]) => `https://www.netmovies.com.br/media/${qual}`, exemplo: "https://www.netmovies.com.br/media/movies/NÚMERO/NOME",
+  },
+  "x-plex": {
+    site: /^watch\.plex\.tv$/, titulo: /\/((?:movie|show)\/[\w-]+)(?=\/|$)/,
+    endereco: ([, qual]) => `https://watch.plex.tv/${qual}`, exemplo: "https://watch.plex.tv/movie/NOME (ou /show/)",
+  },
 };
 
 /** Quem abre o título: o canal assinado por dentro de outro streaming só abre no aplicativo desse outro. */
@@ -134,17 +204,18 @@ export function paginaNoServico(servico, endereco) {
   return qual ? pagina.endereco(qual) : null;
 }
 
-/** O JustWatch mostra onde está quase tudo: é para onde vai quem quer conferir, e o título de um streaming que o app não conhece. */
+/** Quem quer conferir um título que o TMDB não acompanha encontra quase tudo no JustWatch. */
 export const buscaNoJustWatch = (titulo) => `https://www.justwatch.com/br/busca?q=${encodeURIComponent(titulo)}`;
 
 /**
- * Para onde o Abrir leva: a página do título no streaming, quando já se sabe qual é; senão, a busca de lá com o nome
- * escrito; senão, a entrada. `como` diz qual foi: "pagina", "busca", "inicio" ou "fora", quando o streaming não é
- * conhecido.
+ * Para onde o Abrir leva, sempre dentro do próprio streaming (README.md, Decisões do Rafael): a página do título, quando já se
+ * sabe qual é; senão, a busca de lá com o nome escrito; senão, a entrada. `como` diz qual foi: "pagina", "busca" ou "inicio".
+ * Do streaming de que o app não sabe o endereço vem null, e ele fica sem o Abrir.
  */
 export function caminhoNoServico(servico, titulo) {
   if (servico.link) return { href: servico.link, como: "pagina" };
-  const { busca, inicio } = POR_ID.get(quemAbre(servico)) || {};
+  const quem = quemAbre(servico);
+  const { busca, inicio } = POR_ID.get(quem) || OUTROS[quem] || {};
   if (busca) return { href: busca(encodeURIComponent(titulo)), como: "busca" };
-  return inicio ? { href: inicio, como: "inicio" } : { href: buscaNoJustWatch(titulo), como: "fora" };
+  return inicio ? { href: inicio, como: "inicio" } : null;
 }

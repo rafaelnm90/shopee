@@ -364,10 +364,10 @@ test("a página de cada título nos streamings: só procura as que faltam, as da
   const por = (id, titulo, ...servicos) => nucleo.adicionar({ id, titulo, tipo: "filme", ondeEm: 5, onde: em(...servicos) });
   por("claude-psicose-1960", "Psicose", "disney", "globoplay", "apple", "netflix");
   por("claude-duna-2021", "Duna", "hbomax");
-  por("claude-fita-2001", "Fita", "claro");
+  por("claude-fita-2001", "Fita", "looke");
   por("claude-1917-2019", "1917", "prime");
   await nucleo.acharPaginasDaLista();
-  assert.deepEqual(pedidos.map((leva) => leva.sort()), [[["1917", ["prime"]], ["Psicose", ["netflix", "disney", "globoplay"]]]], "a de Duna já é conferida, e a do Claro ninguém sabe como é");
+  assert.deepEqual(pedidos.map((leva) => leva.sort()), [[["1917", ["prime"]], ["Psicose", ["netflix", "disney", "globoplay"]]]], "a de Duna já é conferida, e a do Looke ninguém sabe como é");
   const links = (id) => nucleo.comPaginas(estado.titulos.get(id)).onde.assinatura.map((s) => s.link || null);
   assert.deepEqual(links("claude-psicose-1960"), [null, null, null, "https://www.netflix.com/title/123456"]);
   assert.deepEqual(links("claude-duna-2021"), ["https://play.hbomax.com/movie/e7dc7b3a-a494-4ef1-8107-f4308aa6bbf7"]);

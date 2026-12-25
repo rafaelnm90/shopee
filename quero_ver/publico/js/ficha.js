@@ -16,7 +16,7 @@ const VALIDADE = 30 * 60 * 1000;
 /** Quem para na ficha por este tempo está lendo, e não só passando por ela. */
 const TEMPO_DE_PASSAR = 1500;
 /** O que o Abrir faz quando ainda não se sabe qual é a página do título. */
-const AONDE_ABRE = { busca: "abre na busca", inicio: "abre na tela inicial", fora: "abre no JustWatch" };
+const AONDE_ABRE = { busca: "abre na busca", inicio: "abre na tela inicial" };
 
 export function criarFicha(raiz, { aoFechar }) {
   let id = null;
@@ -88,11 +88,12 @@ export function criarFicha(raiz, { aoFechar }) {
 
   function linhaDoServico(t, s, texto) {
     const dados = dadosDoServico(s.s, s.nome);
-    const { href, como } = caminhoNoServico(s, t.titulo);
-    const achando = como !== "pagina" && procurandoPagina(t) && exemploDaPagina(s);
+    const caminho = caminhoNoServico(s, t.titulo);
+    const direto = caminho?.como === "pagina";
+    const achando = !direto && procurandoPagina(t) && exemploDaPagina(s);
     return h("li", null, marcaDoServico(s),
-      h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, [texto, achando ? "achando a página…" : AONDE_ABRE[como]].filter(Boolean).join(" · "))),
-      eloParaVer(t, href, como === "pagina" ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
+      h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, [texto, achando ? "achando a página…" : AONDE_ABRE[caminho?.como]].filter(Boolean).join(" · "))),
+      caminho && eloParaVer(t, caminho, direto ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
   }
 
   function ondeAssistir(t) {
@@ -106,11 +107,13 @@ export function criarFicha(raiz, { aoFechar }) {
         meus.includes(s.s) ? "Você assina" : gratis.has(s.s) ? "De graça" : "Por assinatura",
         s.canal && `canal dentro do ${s.canal}`,
       ].filter(Boolean).join(", ")))));
-      if (pagos.length) partes.push(h("p", { class: "apoio" }, `Para alugar ou comprar: ${pagos.map((s) => s.nome).join(", ")}.`));
     } else if (pagos.length) partes.push(h("ul", { class: "onde" }, pagos.map((s) => linhaDoServico(t, s, "Para alugar ou comprar"))));
     else if (t.onde) partes.push(h("p", null, "Não está em nenhum streaming do Brasil agora."));
     else if (situacao === "carregando") partes.push(h("p", { class: "apoio" }, "Conferindo os streamings…"));
     else partes.push(h("p", { class: "apoio" }, vendoOnde(t) ? "Vendo onde está…" : "Ainda não sei onde está."));
+    if (!procurandoPagina(t) && (lista.length ? lista : pagos).some((s) => caminhoNoServico(s, t.titulo)?.como === "inicio"))
+      partes.push(h("p", { class: "apoio" }, "Onde abre na tela inicial, o nome vai copiado: é só colar na busca."));
+    if (lista.length && pagos.length) partes.push(h("p", { class: "apoio" }, `Para alugar ou comprar: ${pagos.map((s) => s.nome).join(", ")}.`));
 
     if (t.id.startsWith("manual-") && estado.titulos.has(t.id)) partes.push(escolherOnde(t));
     const elos = [];

@@ -31,6 +31,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   lista ou não passa nos filtros, com o Já vi este para quem já viu.
 - 25/12/2026: "Qndo eu flclocar abrir no streaming está abrindo em outro site e não no link do filme no streaming em si".
   Por isso o Abrir vai à página do título dentro do streaming e, sem ela, à busca ou à entrada dele, nunca a outro site.
+- 25/12/2026, em dois vídeos do Abrir: um filme do NetMovies caiu na busca do JustWatch, e um da HBO Max, na tela inicial, com
+  o filme para achar à mão ("Mais um erro"). Por isso todo streaming do Brasil tem o próprio endereço no app, o que não tem
+  fica sem o Abrir, e, quando só dá para chegar à tela inicial, o nome do título vai copiado, para colar na busca de lá.
 - 25/12/2026: "não tem lupa para pesquisar o filme e série dentro de casa streaming nem no aplicativo como um todo
   pesquisando em todos os streamings". Por isso há duas: a da tela inicial procura em todos, e a dos catálogos, no streaming
   escolhido, com o que está nos outros logo embaixo.
@@ -108,7 +111,7 @@ A pasta `capas/` fica só no artifact, porque o repositório é público e os ca
 O site do TMDB (`www.themoviedb.org`) fecha as páginas dele aos robôs de IA, e o da HBO Max recusa a leitura automática
 (vistos em 25/12/2026). Então capa, nome e ano novos saem da API oficial do TMDB, com a chave do Rafael, e nunca das páginas
 do site; e o fim do endereço de um título, no `paginas.js`, da pesquisa na web ou do próprio endereço, copiado por alguém.
-Nesse dia, o `paginas.js` tinha 221 páginas, 208 delas da HBO Max.
+Nesse dia, o `paginas.js` tinha 226 páginas, 213 delas da HBO Max.
 
 ## Publicar na Cloudflare
 

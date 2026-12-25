@@ -68,12 +68,20 @@ test("a página de um título em cada streaming: a de outro país vira a daqui, 
     ["hbomax", "https://www.hbomax.com/br/pt/movies/duna", null],
     ["hbomax", "https://www.netflix.com/title/70136120", null],
     ["disney", "https://www.disneyplus.com/pt-br/franchise/os-simpsons", null],
+    ["claro", "https://www.clarotvmais.com.br/filme/duna/2386254", "https://www.clarotvmais.com.br/filme/duna/2386254"],
     ["claro", "https://www.clarotvmais.com.br/filmes/duna", null],
+    ["mercadoplay", "https://play.mercadolivre.com.br/assistir/salt/ef36c8856e794d1d907223580502cdef/player?origin=x", "https://play.mercadolivre.com.br/assistir/salt/ef36c8856e794d1d907223580502cdef"],
+    ["mercadoplay", "https://www.mercadolivre.com.br/assistir/salt/ef36c8856e794d1d907223580502cdef", null],
+    ["pluto", "https://pluto.tv/br/movies/6074af9da224c9001bb9e8c9/", "https://pluto.tv/br/movies/6074af9da224c9001bb9e8c9/"],
+    ["pluto", "https://pluto.tv/br/shows/casual/season/2/", "https://pluto.tv/br/shows/casual/"],
+    ["pluto", "https://pluto.tv/us/movies/6074af9da224c9001bb9e8c9/", null],
+    ["x-netmovies", "https://www.netmovies.com.br/media/movies/1234/a-honra-do-poderoso-prizzi", "https://www.netmovies.com.br/media/movies/1234/a-honra-do-poderoso-prizzi"],
+    ["x-plex", "https://watch.plex.tv/pt/movie/nosferatu?utm=x", "https://watch.plex.tv/movie/nosferatu"],
     ["netflix", "javascript:alert(1)", null],
     ["netflix", undefined, null],
   ]) assert.equal(paginaNoServico({ s }, achada), certa, String(achada));
   assert.equal(paginaNoServico({ s: "hbomax", canal: "Prime Video" }, `https://www.primevideo.com/detail/${CODIGO}`), `https://www.primevideo.com/detail/${CODIGO}`, "o canal assinado no Prime Video abre no Prime Video");
-  assert.equal(exemploDaPagina({ s: "claro" }), null);
+  assert.equal(exemploDaPagina({ s: "looke" }), null);
 });
 
 test("o Abrir vai à página do título; sem ela, à busca do streaming; sem busca, à entrada dele, e nunca a outro site", () => {
@@ -82,8 +90,12 @@ test("o Abrir vai à página do título; sem ela, à busca do streaming; sem bus
   assert.deepEqual(caminhoNoServico({ s: "netflix" }, "Duna & Cia"), { href: "https://www.netflix.com/search?q=Duna%20%26%20Cia", como: "busca" });
   assert.deepEqual(caminhoNoServico({ s: "hbomax" }, "Duna"), { href: "https://play.hbomax.com/", como: "inicio" });
   assert.deepEqual(caminhoNoServico({ s: "hbomax", canal: "Prime Video" }, "Duna"), { href: "https://www.primevideo.com/search?phrase=Duna", como: "busca" });
-  assert.equal(caminhoNoServico({ s: "x-oldflix" }, "Duna").como, "fora");
-  for (const { id } of SERVICOS) assert.notEqual(caminhoNoServico({ s: id }, "Duna").como, "fora", id);
+  // O site do NetMovies escreve o nome da busca com hífen no lugar do espaço e _ no lugar da barra.
+  assert.deepEqual(caminhoNoServico({ s: "x-netmovies" }, "Fahrenheit 9/11"), { href: "https://www.netmovies.com.br/search/Fahrenheit-9_11", como: "busca" });
+  assert.deepEqual(caminhoNoServico({ s: "x-oldflix" }, "Duna"), { href: "https://oldflix.com.br/", como: "inicio" });
+  assert.equal(caminhoNoServico({ s: "x-ninguem-conhece" }, "Duna"), null, "sem saber o endereço, não há para onde abrir");
+  assert.deepEqual(caminhoNoServico({ s: "x-ninguem-conhece", canal: "Apple TV" }, "Duna"), { href: "https://tv.apple.com/br/search?term=Duna", como: "busca" });
+  for (const { id } of SERVICOS) assert.doesNotMatch(caminhoNoServico({ s: id }, "Duna").href, /justwatch/, id);
 });
 
 test("as páginas conferidas valem para o nome em português e para o original, só no streaming e no tipo delas", () => {

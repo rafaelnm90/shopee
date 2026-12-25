@@ -806,7 +806,8 @@ describe("no celular", { concurrency: 4 }, () => {
 
   naCasa("o Abrir cai na página do título dentro do streaming, e, sem ela, no próprio streaming", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
-    const { pagina, botao, elo } = c;
+    const { pagina, contexto, botao, elo } = c;
+    await contexto.route("https://play.hbomax.com/", (rota) => rota.fulfill({ contentType: "text/html", body: "" }));
     await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
     await porNaLista(c, "Duna", "O Farol Achado", "O Farol Sumido", "Parasita", "Hereditário");
     const naFicha = async (nome) => {
@@ -823,8 +824,12 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Voltar").click();
     await naFicha("O Farol Sumido");
     await linha("HBO Max").getByText("Você assina · abre na tela inicial").waitFor();
+    await pagina.getByText("Onde abre na tela inicial, o nome vai copiado: é só colar na busca.").waitFor();
     assert.equal(await elo("Abrir O Farol Sumido em HBO Max").getAttribute("href"), "https://play.hbomax.com/");
     await c.fiscalizar("ficha sem a página do título");
+    const [janela] = await Promise.all([contexto.waitForEvent("page"), elo("Abrir O Farol Sumido em HBO Max").click()]);
+    await janela.close();
+    assert.equal(await pagina.evaluate(() => navigator.clipboard.readText()), "O Farol Sumido");
     await botao("Voltar").click();
     await naFicha("Parasita");
     assert.equal(await elo("Abrir Parasita em Prime Video").getAttribute("href"), "https://www.primevideo.com/search?phrase=Parasita");
@@ -832,6 +837,20 @@ describe("no celular", { concurrency: 4 }, () => {
     await naFicha("Hereditário");
     await linha("Apple TV").getByText("Para alugar ou comprar · abre na busca").waitFor();
     await c.fiscalizar("ficha só com aluguel");
+
+    // No sorteio, quem vai cair na tela inicial fica sabendo antes de tocar.
+    await botao("Voltar").click();
+    await elo("Sortear").click();
+    const recado = pagina.getByText("O nome vai copiado: é só colar na busca.", { exact: true });
+    const placa = pagina.locator(".letreiro:visible h1");
+    for (let nome = await placa.getAttribute("aria-label"); nome !== "O Farol Sumido";) {
+      assert.equal(await recado.isHidden(), true, nome);
+      await botao(/^Sortear/).click();
+      await pagina.waitForFunction((antes) => ![antes, "Hoje tem...", "Procurando"].includes([...document.querySelectorAll(".letreiro h1")].find((el) => el.checkVisibility()).getAttribute("aria-label")), nome);
+      nome = await placa.getAttribute("aria-label");
+    }
+    await recado.waitFor();
+    await c.fiscalizar("sorteado sem a página do título");
     await c.fechar();
   });
 

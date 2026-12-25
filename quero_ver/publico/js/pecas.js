@@ -422,10 +422,16 @@ export function semFonte(paraQue) {
 /** Um endereço de fora do app, que abre no navegador ou no aplicativo do serviço. */
 export const eloDeFora = (href, classe, ...filhos) => h("a", { class: classe, href, target: "_blank", rel: "noopener noreferrer" }, ...filhos);
 
-/** O Abrir de um streaming: leva a pessoa até lá e guarda que ela foi ver o título, para o app perguntar na volta. */
-export function eloParaVer(t, href, classe, ...filhos) {
+/**
+ * O Abrir de um streaming, com o caminho que o caminhoNoServico deu: leva a pessoa até lá e guarda que ela foi ver o título,
+ * para o app perguntar na volta. Quando só dá para chegar à entrada, o nome vai copiado, para ela colar na busca de lá.
+ */
+export function eloParaVer(t, { href, como }, classe, ...filhos) {
   const elo = eloDeFora(href, classe, ...filhos);
-  elo.addEventListener("click", () => foiVer(t));
+  elo.addEventListener("click", () => {
+    foiVer(t);
+    if (como === "inicio") navigator.clipboard?.writeText(t.titulo).catch(() => {});
+  });
   return elo;
 }
 
