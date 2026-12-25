@@ -580,7 +580,7 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
 69. **O contorno dourado se desenhava em silêncio (24/12, 23h01).** O Rafael pediu um som baixo que imitasse o risco, e foram três
     versões. A 1ª, um chiado de feltro feito do zero: ele gostou, mas queria um lápis. A 2ª, um lápis de verdade escrevendo, em
     risquinhos curtos: "parece q está escrevendo e não fazendo um traço igual foi no vídeo". A 3ª, o mesmo lápis em dois traços
-    longos, um para cada lado comprido da linha. **Regras**:
+    longos, um para cada lado comprido da linha: "agora ficou muito bom". **Regras**:
     - antes de escolher o som, dizer o gesto em voz alta: a linha se **traça** (um som contínuo), a palavra se **escreve** (risquinhos,
       uns 12 por segundo, cada um sumindo antes do seguinte), o carimbo **bate**, a folha **vira**;
     - o traço longo sai de pedacinhos de 36 ms da gravação, emendados, os agudos quando a linha corre e os surdos nas curvas;
