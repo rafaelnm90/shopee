@@ -104,6 +104,7 @@ import canais_abertos  # os canais abertos que completam o dia fraco do Viral
 import pack_de_videos  # os vídeos do pack que o Rafael comprou (P458 2)
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
 import epocas  # as datas do comércio: a festa do Bom Dia e o achadinho da época
+import ofertas_exclusivas  # as lojas que pagam mais à conta dele: o achadinho do dia
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
 import servico_apify  # o Baixador entrega os vídeos da Shopee Vídeo? (a chave da Apify, P452 3)
@@ -8075,33 +8076,66 @@ async def escolher_achadinho(palavras):
 # Uma vez por dia, o achadinho é um produto que já vendeu pelos vídeos do Rafael na Shopee Vídeo, escolhido pelas vendas, e
 # não pela busca. O post é igual aos outros e não diz isso: o que vende para ele não vai à vista dos outros afiliados.
 # Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Grupo Público e Achadinhos.
-DIAS_DO_QUE_VENDEU, CONSULTAS_DO_QUE_VENDEU = 30, 5
+DIAS_DO_QUE_VENDEU, CONSULTAS_DO_DIA = 30, 5
 PROCESSO_DO_QUE_VENDEU = "achadinho: o que já vendeu"
+
+
+async def _primeira_oferta_boa(itens):
+    """
+    (a oferta do 1º produto da lista que ainda não virou achadinho e passa nas regras dos outros (a nota, os vendidos e o preço que não
+    é de um acessório) ou None, o resultado para o registro), em até CONSULTAS_DO_DIA consultas.
+    """
+    novos = [item for item in itens if not achadinho_ja_enviado(item)]
+    for item in novos[:CONSULTAS_DO_DIA]:
+        oferta = await api_shopee.oferta_do_item(item)
+        if (oferta and legendas.prova_do_produto((oferta.get("ratingStar"), oferta.get("sales")))
+                and not precos_vistos.preco_de_acessorio(oferta)):
+            return oferta, "oferta achada"
+    return None, "nenhum bom" if novos else "nenhum novo"
+
+
+def _uma_vez_por_dia(chave, agora):
+    """True na 1ª vez do dia para esta chave da config dos Achadinhos, que fica marcada; False nas outras."""
+    hoje, config = agora.strftime("%Y-%m-%d"), ler_achadinhos_config()
+    if config.get(chave) == hoje:
+        return False
+    config[chave] = hoje
+    salvar_achadinhos_config(config)
+    return True
 
 
 async def achadinho_do_que_vendeu(agora=None):
     """
     A oferta do produto que mais vendeu pelos vídeos da Shopee Vídeo nos últimos DIAS_DO_QUE_VENDEU dias e que ainda não
-    virou achadinho, com as mesmas regras dos outros (a nota, os vendidos e o preço que não é de um acessório), uma vez por
-    dia (a chave vendeu_em da config). None sem nenhum: o ciclo segue pela busca do nicho.
+    virou achadinho (_primeira_oferta_boa), uma vez por dia. None sem nenhum: o ciclo segue pela busca do nicho.
     """
     agora = agora or datetime.now(fuso_horario)
-    hoje, config = agora.strftime("%Y-%m-%d"), ler_achadinhos_config()
-    if config.get("vendeu_em") == hoje:
+    if not _uma_vez_por_dia("vendeu_em", agora):
         return None
-    config["vendeu_em"] = hoje
-    salvar_achadinhos_config(config)
     desde = (agora - timedelta(days=DIAS_DO_QUE_VENDEU)).strftime("%Y-%m-%d")
     vendidos = vendas.vendidos_pelos_videos(ler_banco_pedidos(), desde)
-    na_ordem = [item for item in sorted(vendidos, key=lambda item: (-vendidos[item], item)) if not achadinho_ja_enviado(item)]
-    for item in na_ordem[:CONSULTAS_DO_QUE_VENDEU]:
-        oferta = await api_shopee.oferta_do_item(item)
-        if (oferta and legendas.prova_do_produto((oferta.get("ratingStar"), oferta.get("sales")))
-                and not precos_vistos.preco_de_acessorio(oferta)):
-            registro_processos.registrar("bot_mestre", PROCESSO_DO_QUE_VENDEU, "oferta achada", ok=True)
-            return oferta
-    registro_processos.registrar("bot_mestre", PROCESSO_DO_QUE_VENDEU, "nenhum bom" if na_ordem else "nenhum novo")
-    return None
+    oferta, resultado = await _primeira_oferta_boa(sorted(vendidos, key=lambda item: (-vendidos[item], item)))
+    registro_processos.registrar("bot_mestre", PROCESSO_DO_QUE_VENDEU, resultado, ok=True if oferta else None)
+    return oferta
+
+
+# E um por dia é um produto das lojas das Ofertas Exclusivas da conta dele, as que pagam mais por venda: primeiro o que já tem vídeo
+# dele na Shopee Vídeo, que vai com o link do vídeo, e depois o que mais vale. O post não diz isso. Decisão do Claude pela P449 1
+# (25/12/2026): DECISOES.md, Grupo Público e Achadinhos.
+PROCESSO_DA_EXCLUSIVA = "achadinho: ofertas exclusivas"
+
+
+async def achadinho_da_exclusiva(agora=None):
+    """
+    A oferta de um produto das Ofertas Exclusivas (ofertas_exclusivas, a lista que a busca dos vídeos renova todo dia) que ainda não
+    virou achadinho (_primeira_oferta_boa), uma vez por dia. None sem nenhum: o ciclo segue pela busca do nicho.
+    """
+    if not _uma_vez_por_dia("exclusiva_em", agora or datetime.now(fuso_horario)):
+        return None
+    itens = [str(produto["id"]) for produto in ofertas_exclusivas.ler().get("produtos") or []]
+    oferta, resultado = await _primeira_oferta_boa(sorted(itens, key=lambda item: not robo_shopee_video.video_do_produto(item)))
+    registro_processos.registrar("bot_mestre", PROCESSO_DA_EXCLUSIVA, resultado, ok=True if oferta else None)
+    return oferta
 
 
 # E um achadinho por dia é um produto da próxima data do comércio, de 30 a 3 dias antes dela, como na escolha dos vídeos da
@@ -8116,11 +8150,9 @@ async def achadinho_da_epoca(agora=None):
     (escolher_achadinho), uma vez por dia (a chave epoca_em da config). None sem data perto ou sem oferta boa.
     """
     agora = agora or datetime.now(fuso_horario)
-    epoca, hoje, config = epocas.proxima_epoca(agora), agora.strftime("%Y-%m-%d"), ler_achadinhos_config()
-    if not epoca or config.get("epoca_em") == hoje:
+    epoca = epocas.proxima_epoca(agora)
+    if not epoca or not _uma_vez_por_dia("epoca_em", agora):
         return None
-    config["epoca_em"] = hoje
-    salvar_achadinhos_config(config)
     oferta, _palavra = await escolher_achadinho(epocas.na_shopee(epoca[1]))
     registro_processos.registrar("bot_mestre", PROCESSO_DA_EPOCA, "oferta achada" if oferta else "nenhuma oferta boa", epoca[1],
                                  ok=True if oferta else None)
@@ -8515,8 +8547,8 @@ async def processar_garimpo_automatico(forcado=False):
         if not keywords or not destino:
             continue
             
-        # O que já vendeu e o da época não vêm da busca do nicho: a IA diz o tópico de cada um.
-        de_fora = await achadinho_do_que_vendeu() or await achadinho_da_epoca()
+        # O que já vendeu, o das Ofertas Exclusivas e o da época não vêm da busca do nicho: a IA diz o tópico de cada um.
+        de_fora = await achadinho_do_que_vendeu() or await achadinho_da_exclusiva() or await achadinho_da_epoca()
         item_escolhido, keyword_sorteada = (de_fora, "") if de_fora else await escolher_achadinho(keywords)
         if not item_escolhido:
             logger.info(f"⏭️ [Achadinhos] '{nome_nicho}': nenhum produto inédito, bom e com {DESCONTO_DO_ACHADINHO}% de "
@@ -8524,7 +8556,7 @@ async def processar_garimpo_automatico(forcado=False):
             registro_processos.registrar("bot_mestre", "achadinho: escolha", "nenhuma oferta boa")
             continue
         logger.info(f"🔎 [Achadinhos] '{nome_nicho}': oferta achada "
-                    + ("entre os que já venderam ou os da época." if de_fora else f"em '{keyword_sorteada}'."))
+                    + ("entre os que já venderam, os exclusivos ou os da época." if de_fora else f"em '{keyword_sorteada}'."))
         menor_preco = precos_vistos.frase(item_escolhido)
         registro_processos.registrar("bot_mestre", "achadinho: escolha", "oferta achada",
                                      "no menor preço que os robôs viram" if menor_preco else "", ok=True)

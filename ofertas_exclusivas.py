@@ -9,8 +9,8 @@ guarda aqui o nome, a comissão e até quando vale cada convite. Uma vez por dia
 
 No banco (chave ofertas_exclusivas), as lojas e os produtos. No registro e no log, só contagens.
 
-Usado por: robo_shopee_video e postador_shopee_video (a tela) e videos_dos_campeoes (os produtos). Pedido do Rafael
-(24/12/2026): DECISOES.md, Shopee Vídeo.
+Usado por: robo_shopee_video e postador_shopee_video (a tela), videos_dos_campeoes (os produtos) e bot_mestre (o achadinho do dia).
+Pedido do Rafael (24/12/2026): DECISOES.md, Shopee Vídeo.
 """
 import asyncio
 import logging
