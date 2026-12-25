@@ -188,14 +188,17 @@ def _dias_do_periodo(periodo):
     return {(de + timedelta(days=n)).strftime("%Y-%m-%d") for n in range((ate - de).days + 1)}
 
 
-def _teclas_ate(marcado, dia):
-    """As teclas que levam o dia marcado no calendário do site até outro: os meses, o dia 1º e os dias."""
+def _teclas_ate(marcado, dia, so_as_setas=False):
+    """As teclas que levam o dia marcado no calendário do site até outro: os meses, o dia 1º e os dias; ou só as setas, dia a dia."""
+    if so_as_setas:
+        dias = (dia - marcado).days
+        return ["KEYCODE_DPAD_RIGHT" if dias > 0 else "KEYCODE_DPAD_LEFT"] * abs(dias)
     meses = (dia.year - marcado.year) * 12 + dia.month - marcado.month
     return (["KEYCODE_PAGE_DOWN" if meses > 0 else "KEYCODE_PAGE_UP"] * abs(meses) + ["KEYCODE_MOVE_HOME"]
             + ["KEYCODE_DPAD_RIGHT"] * (dia.day - 1))
 
 
-def escolher_o_periodo(d, pausa, periodo):
+def escolher_o_periodo(d, pausa, periodo, so_as_setas=False):
     """
     O período do relatório (as duas datas, dd/mm/aaaa) e o Pesquisar. Só o filtro da página muda, até ela ser aberta de novo. O toque
     num dos campos abre o calendário do site por cima deles, com o teclado nos dias, e não no campo: o que se digita não entra. As
@@ -210,7 +213,7 @@ def escolher_o_periodo(d, pausa, periodo):
     pausa(3)
     for data in periodo:
         dia = datetime.strptime(data, "%d/%m/%Y")
-        d.shell(["input", "keyevent"] + _teclas_ate(marcado, dia) + ["KEYCODE_ENTER"])
+        d.shell(["input", "keyevent"] + _teclas_ate(marcado, dia, so_as_setas) + ["KEYCODE_ENTER"])
         marcado = dia
         pausa(2)
     lista = _tela(d)
@@ -238,7 +241,15 @@ def baixar(d, pasta, agora=None, pausa=None, periodo=()):
     if not botao:
         raise SemOsCliques(SEM_A_PAGINA)
     if periodo:
-        escolher_o_periodo(d, pausa, periodo)
+        try:
+            escolher_o_periodo(d, pausa, periodo)
+        except SemOsCliques:
+            # O navegador pode ficar com o Page Up e o Home para ele: de novo, com a página aberta do zero, só pelas setas.
+            _abrir(d, RELATORIO)
+            botao = _esperar(d, pausa, lambda lista: _com(lista, EXPORTAR), ESPERA_DA_PAGINA)
+            if not botao:
+                raise SemOsCliques(SEM_A_PAGINA) from None
+            escolher_o_periodo(d, pausa, periodo, so_as_setas=True)
         comeco = _agora(agora)
     _tocar(d, botao)
 
