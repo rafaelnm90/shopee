@@ -1,6 +1,6 @@
 """
 A cena da frase do começo dos vídeos que o servidor edita sozinho (cena_da_frase e desenho_da_cena): a frase em partes, a
-escolha da cena, os seis desenhos, o som e o lugar dela entre a capa e o vídeo. Pedido do Rafael de 24/12/2026, P463 1.
+escolha da cena, os desenhos, o som e o lugar dela entre a capa e o vídeo. Pedido do Rafael de 24/12/2026, P463 1.
 """
 import io
 import os
@@ -129,8 +129,10 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         com_a_frase = _no_tempo(cena, revela - 0.05)
         # A imagem fica escondida, e a parte forte da frase, dourada, no meio da tela.
         assert com_a_frase[1100:1240, 40:680].mean() < 0.62 * inteiro[1100:1240, 40:680].mean(), nome
-        # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo.
-        alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "livro": slice(380, 600)}.get(nome, slice(430, 640))
+        # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo, e
+        # no tecido, com o zíper.
+        alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "livro": slice(380, 600),
+                "ziper": slice(230, 470)}.get(nome, slice(430, 640))
         r, g, b = (com_a_frase[alto, 60:660, k] for k in range(3))
         dourado = (r > 215) & (g > 180) & (r - b > 45)
         assert dourado.mean() > 0.02, nome
@@ -216,6 +218,53 @@ def test_a_capa_do_livro_vira_com_as_folhas_atras_dela(tmp_path):
     # No meio, a capa já virou, e o papel claro das folhas tapa a tela; o vídeo aparece por último.
     folhas = _no_tempo(cena, revela + 0.55 * cena_da_frase.REVELACAO["livro"])[300:1000, 60:360].reshape(-1, 3).mean(axis=0)
     assert folhas.min() > 95 and folhas[0] > folhas[2]
+
+
+def test_o_ziper_so_corre_no_que_fecha_com_ziper(banco):
+    # A abertura do vídeo da mochila que o Rafael preferiu (25/12/2026), nos produtos em que ela faz sentido.
+    for nome in ("Mochila Escolar com Estojo", "Bolsa Transversal", "Estojo 3 Andares", "Mala de Bordo", "Jaqueta Corta Vento",
+                 "Necessaire de Viagem", "Lancheira Térmica", "Capa de Notebook com Zíper"):
+        assert cena_da_frase.de_ziper(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "ziper", nome
+    for nome in ("Vestido Longo", "Bolsa de Água Quente", "Organizador de Porta-Malas", "Chaveiro"):
+        assert not cena_da_frase.de_ziper(nome, "Olha isso"), nome
+    # A frase que fala da bolsa de quem usa não faz do batom um produto com zíper: ele continua com a cortina.
+    assert cena_da_frase.pelas_palavras("Batom Matte", "Achei na Shopee o batom que cabe na bolsa") == "cortina"
+    # Nem a escolha da IA nem o sorteio põem o zíper num produto sem ele.
+    assert "ziper" not in {cena_da_frase.escolher({"cena": "ziper", "gancho": FRASE}, "Chaveiro") for _ in range(20)}
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    assert cena_da_frase.escolher({"gancho": FRASE}, "Mochila Escolar") == "ziper"
+    assert cena_da_frase.escolher({"cena": "ziper", "gancho": FRASE}, "Mochila Escolar") != "ziper"     # nunca a do vídeo anterior
+    # Com o texto de quem gravou atrás da frase, ele também tapa o quadro inteiro.
+    textos = {"gancho": FRASE, "cena": "ziper", "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
+    assert cena_da_frase.escolher(textos, "Mochila Escolar") == "ziper"
+    assert '\"ziper\"' in edicao_video.prompt_dos_textos("Mochila")
+
+
+def test_o_ziper_corre_e_as_duas_partes_do_tecido_saem_da_tela(tmp_path):
+    import desenho_da_cena as desenho
+    comprida = "Achei na Shopee a mochila que cabe tudo e ainda sobra espaço"
+    cena, revela = _desenho(tmp_path, "ziper", cor=[30, 60, 200], frase=cena_da_frase.partes_da_frase(comprida))
+    # A frase mais comprida fica inteira em cima do zíper, longe da costura e do alto que o app cobre.
+    assert 120 < cena.frase.de < cena.frase.ate < desenho.LINHA_DO_ZIPER - 56
+    # O puxador parado acaba acima da seta que pede o toque, que entra antes de ele correr.
+    assert desenho.LINHA_DO_ZIPER + (14 + 84 + 62) / desenho.E < edicao_video.CENTRO_DA_SETA[1] - edicao_video.TAMANHO_DA_SETA[1] / 2 + 6
+    fechado = _no_tempo(cena, 0.9 * revela)
+    pano = fechado[800:1200, 60:660].reshape(-1, 3).mean(axis=0)
+    assert pano[2] > pano[0] + 40                                       # o tecido, na cor do produto
+    dentes = fechado[desenho.LINHA_DO_ZIPER - 9:desenho.LINHA_DO_ZIPER + 9, 300:680]
+    assert (dentes[..., 0] - dentes[..., 2]).mean() > 30                # os dentes dourados
+    # No meio, o vídeo aparece à esquerda, por onde o cursor passou, e o tecido ainda tapa a direita e o pé da tela.
+    abrindo = _no_tempo(cena, revela + 0.40 * cena_da_frase.REVELACAO["ziper"])
+    linha = desenho.LINHA_DO_ZIPER
+    assert abrindo[linha - 20:linha + 20, 20:120].mean() > 120 and abrindo[linha - 8:linha + 8, 640:700, 2].mean() < 130
+    assert abrindo[1150:1270, 60:660].mean() < 90
+    # As duas partes saem inteiras antes do fim, sem um pedaço que some de repente.
+    antes, depois = (_no_tempo(cena, revela + parte * cena_da_frase.REVELACAO["ziper"]) for parte in (0.96, 1.0))
+    assert abs(antes - depois).mean() < 4
+    # No produto preto, branco ou cinza, o tecido vai no grafite.
+    preta, revela = _desenho(tmp_path, "ziper", cor=[45, 45, 45])
+    pano = _no_tempo(preta, 0.9 * revela)[800:1200, 60:660].reshape(-1, 3).mean(axis=0)
+    assert pano.max() - pano.min() < 16 and pano.max() < 80
 
 
 def test_o_fio_da_cortina_se_apaga_atras_das_letras(tmp_path):

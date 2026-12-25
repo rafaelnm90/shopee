@@ -6,7 +6,8 @@ a parte forte grande, dourada, com um brilho que passa por ela. Atrás dela, o 1
 jeitos, que se revela quando ela acaba: a luz que acende, a cortina na cor do produto que abre, a imagem embaçada que fica
 nítida, o holofote que acha o produto e se abre, a lâmina de luz que corta a tela, e a frase junto, em duas, a caixa de
 presente com o lacre dourado, que se parte, e as abas se abrem, ou, nos livros e cadernos, a capa dura que vira com as folhas
-atrás dela. O último quadro é o 1º do vídeo, para um emendar no outro.
+atrás dela, e, nas mochilas, bolsas e estojos, o tecido na cor do produto com o zíper dourado que corre e abre a tela. O último
+quadro é o 1º do vídeo, para um emendar no outro.
 
 O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro":
 [x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s}. Os tempos e os tamanhos são os do
@@ -35,11 +36,12 @@ LARGURA, ALTURA, QUADROS, E = base.LARGURA, base.ALTURA, base.QUADROS, base.E
 MEIO = base.MEIO
 MENOR = (round(2 * MEIO[0]), round(2 * MEIO[1]))        # a tela menor, 720x1280 (largura, altura)
 LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embacado", "holofote", "corte", "caixa", "livro"
-CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO)
+ZIPER = "ziper"
+CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER)
 # Quanto dura a revelação de cada uma, em segundos.
-REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10}
+REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
-CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05}
+CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05, ZIPER: 1.05}
 
 # --- A frase ---
 
@@ -49,6 +51,7 @@ MEIO_DA_FRASE = 522                     # o centro dela na altura: 41% da tela, 
 MEIO_NO_ALTO = 292                      # o dela no holofote, para o produto ficar com a luz: onde a capa pôs o título
 MEIO_NA_CAIXA = 330                     # o dela na caixa: no meio da aba de cima, longe do lacre
 MEIO_NO_LIVRO = 455                     # o dela na capa do livro: em cima do selo dourado
+MEIO_NO_ZIPER = 328                     # o dela no tecido: em cima do zíper
 LARGURA_DA_FRASE, LARGURA_NO_LIVRO = 604, 528           # a do livro é a de dentro da moldura
 LETRA_DA_FORTE, MENOR_DA_FORTE = 100, 58
 LETRA_DO_MEIO, MENOR_DO_MEIO = 55, 42
@@ -653,6 +656,138 @@ def _com_o_livro(imagem, capa, p):
     return pronta
 
 
+# --- O zíper ---
+
+LINHA_DO_ZIPER = 575                    # a altura dele: embaixo da frase, e o puxador acaba acima da seta
+CURSOR_PARADO = 100                     # onde o cursor espera, à esquerda
+SEM_COR_NO_TECIDO = (60, 62, 70)        # o grafite do produto preto, branco ou cinza
+PASSO_DOS_DENTES = 24                   # px do vídeo
+
+
+def _tom_do_tecido(cor):
+    """A cor do produto como tecido: a da cortina ou, no produto sem cor, o grafite."""
+    return _tom_da_cortina(cor) if cor and max(cor) - min(cor) >= 0.22 * max(cor) else np.array(SEM_COR_NO_TECIDO, np.float32)
+
+
+def _rugas(sorte, para_o_lado, para_baixo):
+    """As dobrinhas do tecido, de 0 a 1, no tamanho do vídeo (o espalhar de cada lado, em px dele)."""
+    pontos = cv2.GaussianBlur(sorte.standard_normal(MENOR[::-1]).astype(np.float32), (0, 0), sigmaX=para_o_lado / E,
+                              sigmaY=para_baixo / E)
+    return cv2.resize(np.exp(-(pontos / pontos.std() * 1.5) ** 2), (LARGURA, ALTURA), interpolation=cv2.INTER_LINEAR)
+
+
+def _os_panos(cor):
+    """
+    As duas partes do tecido presas pelo zíper, a de cima e a de baixo: [(a cor, a parte que cada uma cobre)], no tamanho do
+    vídeo, com a costura, a fita e os dentes dourados de cada lado.
+    """
+    tom, sorte = _tom_do_tecido(cor), np.random.default_rng(7)
+    luz = (0.90 - 0.13 * _rugas(sorte, 26, 12) - 0.10 * _rugas(sorte, 12, 24) + 0.10 * _rugas(sorte, 44, 20)
+           - 0.05 * _rugas(sorte, 6, 6))
+    yy, xx = np.mgrid[0:ALTURA, 0:LARGURA].astype(np.float32)
+    linha = videos.px(LINHA_DO_ZIPER)
+    luz *= 1 + 0.018 * np.sin(xx * 2.1) * np.sin(yy * 2.1)
+    luz *= 1.16 - 0.34 * np.hypot((xx - LARGURA * 0.42) / LARGURA, (yy - linha * 0.62) / ALTURA * 1.2)
+    pano = tom * luz[..., None] + (26 * np.clip(luz - 0.92, 0, 1))[..., None]
+    d = yy - linha
+    longe = np.abs(d)
+    trama = 0.94 + 0.06 * np.sin(xx * 1.05) * np.sin(yy * 1.6)
+    for onde, desvio in ((66, 0), (77, 14)):                # as duas costuras, em pontos dourados
+        ponto = ((xx + desvio) % 28 < 18) & (np.abs(longe - onde) < 1.8)
+        pano[ponto] = _metal(0.50 + 0.10 * np.sin(xx / 90))[ponto] * 0.92
+    pano[(longe > 58) & (longe < 62)] *= 0.72
+    vivo = (longe >= 28) & (longe < 52)                     # a beirada do tecido, dobrada em volta da fita
+    pano[vivo] = (np.minimum(tom * 1.42 + 14, 255) * (trama * (1.04 - 0.30 * np.clip((longe - 42) / 10, 0, 1)))[..., None])[vivo]
+    fita = longe < 28
+    pano[fita] = (tom * (0.46 * trama * (0.62 + 0.38 * np.clip(longe / 22, 0, 1)))[..., None])[fita]
+    panos = []
+    for cima in (True, False):
+        # Os dentes de uma parte passam um pouco da linha e se encaixam nos da outra.
+        meio_x = (np.floor(xx / PASSO_DOS_DENTES) + (0.25 if cima else 0.75)) * PASSO_DOS_DENTES
+        meio_y = -7.0 if cima else 7.0
+        fora = np.hypot(np.maximum(np.abs(xx - meio_x) - 3.6, 0), np.maximum(np.abs(d - meio_y) - 9.0, 0))
+        dente = np.clip(4.6 - fora, 0, 1)
+        brilho = 0.46 + 0.42 * np.clip(1 - (d - meio_y + 12) / 14, 0, 1)
+        sombra = np.clip(cv2.GaussianBlur(dente, (0, 0), 3) * 0.5, 0, 1) * (longe < 30)
+        da_parte = pano * (1 - sombra[..., None])
+        da_parte = da_parte * (1 - dente[..., None]) + _metal(brilho) * dente[..., None]
+        cobre = np.maximum(((d < 0) if cima else (d >= 0)).astype(np.float32), dente)
+        panos.append((np.clip(da_parte, 0, 255).astype(np.uint8), cobre))
+    return panos
+
+
+def _placa(x, y, meia_largura, meia_altura, raio):
+    """A distância de cada ponto à beirada de um retângulo de cantos redondos, no meio de (0, 0): negativa dentro dele."""
+    qx, qy = np.abs(x) - meia_largura + raio, np.abs(y) - meia_altura + raio
+    return np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - raio
+
+
+@lru_cache(None)
+def _o_cursor(graus):
+    """O cursor dourado, com o puxador virado `graus` (0: pendurado reto): RGBA, com o meio do cursor no meio da imagem."""
+    lado = 210
+    yy, xx = np.mgrid[-lado:lado, -lado:lado].astype(np.float32) + 0.5
+    c, s = math.cos(math.radians(graus)), math.sin(math.radians(graus))
+    px, py = c * xx - s * (yy - 14), s * xx + c * (yy - 14)
+    imagem, cobre = np.zeros((2 * lado, 2 * lado, 3), np.float32), np.zeros((2 * lado, 2 * lado), np.float32)
+    # De trás para a frente: o puxador, com o furo na ponta, a argola que o prende, o corpo e a ponte do meio dele.
+    puxador = np.maximum(_placa(px, py - 84, 20, 62, 19), -_placa(px, py - 116, 8.5, 21, 8))
+    for peca, claro in ((puxador, 0.58), (_placa(px, py - 18, 13, 15, 9), 0.50), (_placa(xx, yy, 55, 41, 15), 0.56),
+                        (_placa(xx - 2, yy, 30, 13, 11), 0.70)):
+        dentro = np.clip(0.5 - peca, 0, 1)
+        dy, dx = np.gradient(peca)
+        # A luz vem do alto, à esquerda, e bate nas beiradas redondas de cada peça.
+        beira = np.exp(-(np.minimum(peca, 0) / 7) ** 2)
+        brilho = claro - 0.38 * (0.45 * dx + 0.89 * dy) * beira + 0.10 * np.sin((xx + 2 * yy) / 60) - 0.16 * np.exp(-(peca / 1.6) ** 2)
+        imagem = imagem * (1 - dentro[..., None]) + _metal(brilho) * dentro[..., None]
+        cobre = np.maximum(cobre, dentro)
+    sombra = 0.55 * np.roll(cv2.GaussianBlur(cobre, (0, 0), 9), (12, 6), (0, 1))
+    cobre = cobre + sombra * (1 - cobre)
+    dentro = np.maximum(cobre, 1e-4)
+    # A cor das peças por cima da sombra preta, com o tanto que cada ponto tapa.
+    pecas = np.clip(imagem / dentro[..., None], 0, 255) * (cobre > 0.003)[..., None]
+    return np.dstack([pecas, cobre * 255]).astype(np.uint8)
+
+
+def _corrida(p):
+    """(o x do cursor, em px do vídeo, e quanto as partes já se afastaram, de 0 a 1) nesta parte da revelação."""
+    corre = base.suave(min(p / 0.62, 1.0))
+    de = videos.px(CURSOR_PARADO)
+    return de + (LARGURA + 130 - de) * corre, max(0.0, (p - 0.45) / 0.55) ** 2.2
+
+
+def _com_o_ziper(imagem, panos, t, p, por_quadro):
+    """O vídeo por baixo do tecido (panos, o de cima já com a frase): o cursor corre, e as duas partes se abrem atrás dele."""
+    x, longe = _corrida(p)
+    colunas, linha = np.arange(LARGURA, dtype=np.float32), videos.px(LINHA_DO_ZIPER)
+    atras = np.maximum(x - 26 - colunas, 0)
+    atras = np.where(atras > 0, atras + 500 * longe, 0)
+    abre = ((1 - np.exp(-(atras / 300) ** 1.25)) * (46 + 330 * min(max(0.0, x - 26) / LARGURA, 1.0))
+            + (1 - np.exp(-(atras / 420) ** 1.1)) * longe * 1500).astype(np.float32)
+    ladeira = np.clip(np.abs(np.gradient(abre)), 0, 1.4)
+    yy, xx = np.mgrid[0:ALTURA, 0:LARGURA].astype(np.float32)
+    partes, tapa = [], np.zeros((ALTURA, LARGURA), np.float32)
+    for (cor, cobre), lado in zip(panos, (1, -1)):
+        de = yy + lado * abre[None, :]
+        cor = cv2.remap(cor, xx, de, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        cobre = cv2.remap(cobre, xx, de, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        # O tecido escurece na dobra, onde ele vira.
+        escuro = 1 - 0.34 * ladeira[None, :] * np.exp(-np.abs(de - linha) / 210)
+        partes.append((cor.astype(np.float32) * escuro[..., None], cobre))
+        tapa = np.maximum(tapa, cobre)
+    sombra = cv2.GaussianBlur(cv2.resize(tapa, (LARGURA // 4, ALTURA // 4), interpolation=cv2.INTER_AREA), (0, 0), 9)
+    pronta = imagem.astype(np.float32) * (1 - 0.62 * np.clip(cv2.resize(sombra, (LARGURA, ALTURA)) * 1.25, 0, 1))[..., None]
+    for cor, cobre in partes[::-1]:
+        pronta = pronta * (1 - cobre[..., None]) + cor * cobre[..., None]
+    pronta = np.clip(pronta, 0, 255).astype(np.uint8)
+    if x < LARGURA + 120:
+        # O puxador fica para trás na corrida e balança um pouco parado.
+        anda = x - _corrida(max(0.0, p - por_quadro))[0]
+        graus = -min(anda * 1.1, 52) if anda >= 1 else 6 * math.sin(t * 5)
+        base.colar(pronta, _o_cursor(int(round(graus / 4)) * 4), x - 210, linha - 210)
+    return pronta.astype(np.float32)
+
+
 class Cena:
     def __init__(self, plano):
         self.cena, self.revela, self.duracao = plano["cena"], float(plano["revela"]), float(plano["duracao"])
@@ -661,10 +796,10 @@ class Cena:
         # A imagem no escuro, feita uma vez: a cada quadro, só a câmera chega perto dela.
         escura = ESCURIDAO.get(self.cena)
         self.no_escuro = _no_escuro(_na_menor(self.quadro), escura) if escura else None
-        self.tampa = {CAIXA: _a_tampa, LIVRO: _capa_dura}.get(self.cena, lambda cor: None)(plano.get("cor"))
+        self.tampa = {CAIXA: _a_tampa, LIVRO: _capa_dura, ZIPER: _os_panos}.get(self.cena, lambda cor: None)(plano.get("cor"))
         # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar. Na caixa e no livro, o do
-        # selo dourado.
-        meio = {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA, LIVRO: MEIO_NO_LIVRO}.get(self.cena, MEIO_DA_FRASE)
+        # selo dourado; no tecido, o do zíper.
+        meio = {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA, LIVRO: MEIO_NO_LIVRO, ZIPER: MEIO_NO_ZIPER}.get(self.cena, MEIO_DA_FRASE)
         self.frase = Frase(plano["frase"], self.revela, meio, LARGURA_NO_LIVRO if self.cena == LIVRO else LARGURA_DA_FRASE)
 
     def _atras_da_frase(self, t):
@@ -701,12 +836,18 @@ class Cena:
             capa = np.roll(self.tampa, -desvio, axis=1)
             self.frase.no_quadro(capa, t, fica=True)
             pronta = _com_o_livro(imagem, np.roll(capa, desvio, axis=1), p)
+        elif self.cena == ZIPER:
+            # A frase vai bordada na parte de cima do tecido e sobe com ela.
+            (cima, cobre), de_baixo = self.tampa
+            cima = cima.copy()
+            self.frase.no_quadro(cima, t, fica=True)
+            pronta = _com_o_ziper(imagem, ((cima, cobre), de_baixo), t, p, 1 / QUADROS / REVELACAO[ZIPER])
         else:
             tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)
             self.frase.no_quadro(tapa, t, fica=True)
             pronta = _cortada(imagem, tapa, t, self.revela)
         quadro = np.clip(pronta, 0, 255).astype(np.uint8)
-        if self.cena not in (CORTE, CAIXA, LIVRO):
+        if self.cena not in (CORTE, CAIXA, LIVRO, ZIPER):
             self.frase.no_quadro(quadro, t)
         return quadro
 
