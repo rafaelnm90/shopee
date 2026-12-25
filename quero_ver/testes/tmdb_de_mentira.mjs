@@ -45,7 +45,8 @@ const PALAVRAS = { 70523: [{ id: 316362, name: "thriller" }, { id: 4379, name: "
  * Os episódios das séries. As outras têm 9 por temporada, já saíram todos e a série acabou. Estas estão no ar:
  * [episódios de cada temporada, a temporada e o número do último que saiu, o dia do próximo]. A Dan Da Dan segue contando
  * de uma temporada para a outra, como os animes, e a 2ª dela tem dois episódios já marcados para sair. Na `atrasada`, só a
- * data de cada episódio diz que ele já saiu: na ficha, o TMDB ainda anuncia o primeiro como o próximo.
+ * data de cada episódio diz que ele já saiu: na ficha, o TMDB ainda anuncia o primeiro como o próximo. O teste que muda os
+ * episódios de uma delas os põe no `noAr` da obra.
  */
 const NO_AR = {
   100088: { porTemporada: [9, 7], ultimo: [2, 7], proximo: null },
@@ -56,12 +57,14 @@ const NO_AR = {
 };
 const NOMES_DOS_EPISODIOS = ["Piloto", "A Chegada", "O Segredo", "A Volta", "Do Outro Lado", "A Carta", "Sem Saída", "O Encontro", "O Fim da Linha"];
 
-function episodiosDaSerie([id, , , , estreia, , temporadas]) {
-  const { porTemporada = Array(temporadas).fill(9), ultimo = [temporadas, 9], proximo = null, atrasada } = NO_AR[id % 10_000_000] || {};
+function episodiosDaSerie(obra) {
+  const [id, , , , estreia, , temporadas] = obra;
+  const noAr = obra.noAr || NO_AR[id % 10_000_000];
+  const { porTemporada = Array(temporadas).fill(9), ultimo = [temporadas, 9], proximo = null, atrasada } = noAr || {};
   const segue = ultimo[1] > porTemporada.at(-1);
   const oEpisodio = (season_number, episode_number, air_date) => ({ season_number, episode_number, air_date, runtime: 74 });
   const naFicha = atrasada ? [null, oEpisodio(1, 1, estreia)] : [oEpisodio(...ultimo, estreia), proximo && oEpisodio(ultimo[0], ultimo[1] + 1, proximo)];
-  return { porTemporada, ultimo, proximo, naFicha, estreia, terminou: !NO_AR[id % 10_000_000], numero: (temporada, i) => (segue ? porTemporada.slice(0, temporada - 1).reduce((a, b) => a + b, 0) : 0) + i };
+  return { porTemporada, ultimo, proximo, naFicha, estreia, terminou: !noAr, numero: (temporada, i) => (segue ? porTemporada.slice(0, temporada - 1).reduce((a, b) => a + b, 0) : 0) + i };
 }
 
 /** Só aparecem na busca, para não mudar a ordem dos catálogos. */

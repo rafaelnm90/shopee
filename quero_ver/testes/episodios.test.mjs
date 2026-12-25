@@ -123,16 +123,17 @@ test("a série que volta de Já vi recomeça; a mandada para lá sem querer volt
   assert.equal(proximo(naMemoria(office)), "T1 E3");
 });
 
-test("em Já vi, o episódio que saiu depois é novo: marcar mantém a série lá, e pôr na lista continua dele", () => {
-  const antes = tituloConferido({ ...noAr, estado: "visto", vistoEm: 5, vistos: { 1: "1-6", 2: "1-4" } });
-  const comNovo = nucleo.juntarFicha(antes, { ...noAr, porTemporada: [[1, 6], [2, 5]] }, []);
-  assert.deepEqual([comNovo.estado, proximo(comNovo)], ["visto", "T2 E5"]);
-  estado.titulos.set(noAr.id, comNovo);
-  const { acabou, voltou } = nucleo.marcarEpisodios(comNovo, eps(2, 5));
-  assert.deepEqual([acabou, voltou, naMemoria(noAr).estado, proximo(naMemoria(noAr))], [false, false, "visto", null]);
-  estado.titulos.set(noAr.id, comNovo);
-  nucleo.adicionar(comNovo);
-  assert.deepEqual([naMemoria(noAr).estado, proximo(naMemoria(noAr))], ["quero", "T2 E5"]);
+test("a que está em Já vi volta para a lista quando sai episódio novo, e segue dele", () => {
+  const emJaVi = tituloConferido({ ...noAr, estado: "visto", vistoEm: 5, vistos: { 1: "1-6", 2: "1-4" } });
+  assert.deepEqual([nucleo.juntarFicha(emJaVi, noAr, []).estado, nucleo.juntarFicha(emJaVi, noAr, []).vistoEm], ["visto", 5], "sem episódio novo, ela fica lá");
+  const comNovo = nucleo.juntarFicha(emJaVi, { ...noAr, porTemporada: [[1, 6], [2, 5]] }, []);
+  assert.deepEqual([comNovo.estado, comNovo.vistoEm, proximo(comNovo)], ["quero", null, "T2 E5"]);
+  // O último de todos, já no dia em que ele sai, leva a série de volta para Já vi.
+  const oUltimo = nucleo.juntarFicha(emJaVi, { ...noAr, porTemporada: [[1, 6], [2, 5]], terminou: true }, []);
+  assert.deepEqual([oUltimo.estado, proximo(oUltimo)], ["quero", "T2 E5"]);
+  estado.titulos.set(noAr.id, oUltimo);
+  assert.equal(nucleo.marcarEpisodios(oUltimo, eps(2, 5)).acabou, true);
+  assert.equal(naMemoria(noAr).estado, "visto");
 });
 
 test("a ficha nova não mexe nos vistos, tira a data que passou e acerta a série que acabou", () => {

@@ -1158,13 +1158,18 @@ describe("no celular", { concurrency: 4 }, () => {
 
   naCasa("de volta ao app no dia seguinte, a lista é conferida sozinha, sem desfazer o que mudou em outro aparelho", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
-    const { pagina, elo } = c;
+    const { pagina, botao, elo } = c;
     await primeiraVez(c, { assina: ["HBO Max"] });
-    await porNaLista(c, "Estreia do Mês que Vem", "Duna", "Dark");
+    await porNaLista(c, "Estreia do Mês que Vem", "Estreia da Semana", "Duna", "Dark");
+    await elo(/^Estreia da Semana,/).click();
+    await botao("Já vi tudo").click();
+    await botao("Voltar").click();
+    assert.deepEqual(await c.cartazes("Já vi"), ["Estreia da Semana"]);
     await elo(/^Dark,.* em Netflix/).waitFor();
     await tudoSalvo(pagina);
 
-    // Enquanto o app está fora da tela, o outro celular marca a Duna, a estreia chega à HBO Max e a internet fica lenta.
+    // Enquanto o app está fora da tela, o outro celular marca a Duna, a estreia chega à HBO Max, a série que a pessoa já tinha
+    // visto ganha o terceiro episódio e a internet fica lenta.
     const outro = await abrir({ tela: [360, 640] });
     await outro.pagina.getByLabel("Senha", { exact: true }).fill(SENHA);
     await outro.botao("Entrar").click();
@@ -1173,24 +1178,29 @@ describe("no celular", { concurrency: 4 }, () => {
     await tudoSalvo(outro.pagina);
     await outro.fechar();
     casa.mundo.mudar[900005] = { 4: haDias(0), 8: [1899] };
+    casa.mundo.mudar[900003] = { noAr: { porTemporada: [8], ultimo: [1, 3], proximo: haDias(-12) } };
     await pagina.route("**/api/trocar", async (rota) => (await new Promise((pronto) => setTimeout(pronto, 400)), rota.continue()));
 
     const jaPedidos = casa.mundo.pedidos.length;
     await voltarDepoisDe(pagina, 24 * 60);
     await elo(/^Estreia do Mês que Vem,.* em HBO Max/).waitFor();
-    assert.deepEqual((await c.cartazes("Para ver")).sort(), ["Dark", "Estreia do Mês que Vem"]);
+    await botao("Vi T1 E3 de Estreia da Semana").waitFor();
+    assert.deepEqual(await c.cartazes("Assistindo"), ["Estreia da Semana"]);
+    assert.deepEqual((await c.cartazes("Para ver")).sort(), ["Dark", "Estreia da Semana", "Estreia do Mês que Vem"]);
+    assert.deepEqual(await c.cartazes("Já vi"), ["Duna"]);
+    await c.fiscalizar("a série de Já vi com episódio novo");
     await tudoSalvo(pagina);
     const conferidos = () => casa.mundo.pedidos.slice(jaPedidos).filter((p) => /^GET \/tmdb\/(movie|tv)\/\d+\?/.test(p)).map((p) => p.match(/\/(\d+)\?/)[1]).sort();
-    assert.deepEqual(conferidos(), ["438631", "70523", "900005"], "cada um, uma vez só");
+    assert.deepEqual(conferidos(), ["438631", "70523", "900003", "900005"], "cada um, uma vez só");
     await voltarDepoisDe(pagina, 10);
     await pagina.waitForTimeout(1200);
-    assert.equal(conferidos().length, 3, "no mesmo dia, ninguém é conferido de novo");
+    assert.equal(conferidos().length, 4, "no mesmo dia, ninguém é conferido de novo");
 
     const depois = await abrir();
     await depois.pagina.getByLabel("Senha", { exact: true }).fill(SENHA);
     await depois.botao("Entrar").click();
     await depois.elo(/^Dark,/).waitFor();
-    assert.deepEqual((await depois.cartazes("Para ver")).sort(), ["Dark", "Estreia do Mês que Vem"], "a Duna segue em Já vi");
+    assert.deepEqual((await depois.cartazes("Para ver")).sort(), ["Dark", "Estreia da Semana", "Estreia do Mês que Vem"], "a Duna segue em Já vi");
     await depois.fechar();
     await c.fechar();
   });

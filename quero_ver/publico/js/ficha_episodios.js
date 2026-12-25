@@ -66,10 +66,9 @@ export function criarEpisodios() {
       return daVez.replaceChildren(h("p", { class: "linha-texto" }, h("strong", null, total === 1 ? "Você viu o episódio que saiu" : `Você viu os ${total} episódios`), h("span", { class: "apoio" }, vem)));
     }
     const sobre = temporadaDe(t, proximo.temporada)?.[proximo.episodio - 1];
-    const chamada = t.estado === "visto" ? "Episódio novo" : vistos ? "O próximo é o" : "Comece pelo";
     daVez.replaceChildren(
       h("p", { class: "linha-texto" },
-        h("span", { class: "apoio" }, chamada),
+        h("span", { class: "apoio" }, vistos ? "O próximo é o" : "Comece pelo"),
         h("strong", null, h("b", null, sigla(t, proximo)), sobre?.nome && ` ${sobre.nome}`),
         // Cada dado fica inteiro na linha: "10 de 186" não se parte no meio.
         h("span", { class: "apoio" }, [...dadosDo(sobre), quantos].map((dado) => dado.replaceAll(" ", "\u00a0")).join(" · "))),

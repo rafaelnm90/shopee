@@ -147,8 +147,8 @@ const paradas = new Map();
 export function adicionar(t) {
   const antes = naLista(t);
   const { vistoEm, ...ficha } = antes || t;
-  // A série que volta de Já vi segue do episódio novo; sem nenhum, é para ver de novo, do começo.
-  if (antes?.estado === "visto" && !andamento(antes).proximo) ficha.vistos = paradas.get(antes.id);
+  // A série que a pessoa traz de Já vi é para ver de novo, do começo.
+  if (antes?.estado === "visto") ficha.vistos = paradas.get(antes.id);
   const item = guardar({ ...comPaginas(ficha), estado: "quero", adicionado: antes?.adicionado || Date.now() });
   if (!item.completo && estado.fonte?.automatica && item.tmdb) completar(item.id).catch(() => {});
   agendarProcura();
@@ -250,6 +250,8 @@ export function juntarFicha(antes, ficha, meus, agora = Date.now()) {
   };
   // A série que foi para Já vi antes de se saber os episódios: os que saíram até agora foram vistos, e os seguintes serão novos.
   if (juntos.estado === "visto" && !juntos.vistos) juntos.vistos = anotar(juntos, episodiosDe(juntos));
+  // Saiu episódio novo da que estava em Já vi: ela volta para a lista, para a pessoa seguir dele.
+  if (juntos.estado === "visto" && andamento(juntos).proximo) Object.assign(juntos, { estado: "quero", vistoEm: null });
   // A que a pessoa já tinha visto até onde ia, e não vai mais ter episódio novo.
   if (juntos.estado === "quero" && juntos.terminou && emDia(juntos)) Object.assign(juntos, { estado: "visto", vistoEm: agora });
   return juntos;

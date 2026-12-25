@@ -120,8 +120,8 @@ function rodapeDoCartaz(t) {
 /** O que a fita colada na capa conta da série que a pessoa segue, ou que o título chegou num streaming dela. */
 function seloDo(t) {
   if (t.tipo !== "serie" || !t.vistos) return novidadeDe(t) ? "Chegou" : "";
+  if (t.estado === "visto") return "";
   const { proximo } = andamento(t);
-  if (t.estado === "visto") return proximo ? "Episódio novo" : "";
   return proximo ? `Ver ${sigla(t, proximo)}` : "Em dia";
 }
 
@@ -203,10 +203,8 @@ export function botaoQuero(t, { destaque = false } = {}) {
     if (quer) avisar(`${t.titulo} saiu da lista.`, ["Desfazer", remover(item.id)]);
     else avisar(viu ? `${t.titulo} voltou para a lista.` : `${t.titulo} entrou na lista.`, ["Desfazer", adicionar(t)]);
   };
-  // A série que já tem episódio novo segue dele; sem nenhum, é para ver de novo, do começo.
-  const deNovo = viu && item.vistos && andamento(item).proximo ? "Continuar" : "Ver de novo";
   return h("button", { type: "button", class: quer ? "botao aceso" : destaque && !viu ? "botao forte" : "botao", "aria-pressed": String(quer), onclick: aoTocar },
-    icone(quer ? "feito" : "mais"), quer ? "Na lista" : viu ? deNovo : "Quero ver");
+    icone(quer ? "feito" : "mais"), quer ? "Na lista" : viu ? "Ver de novo" : "Quero ver");
 }
 
 /** Na ficha e no sorteio: manda para Já vi, ou traz de volta. */
