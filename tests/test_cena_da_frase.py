@@ -14,6 +14,7 @@ import db
 import edicao_video
 import estilos_da_edicao
 import olhar_critico
+import separacao_shopee_video
 import videos
 from conftest import na_tela_menor
 
@@ -364,7 +365,7 @@ def test_o_som_da_cena_cobre_tambem_a_foto_do_comeco():
 def test_a_foto_do_comeco_sai_com_som_e_o_do_video_no_tempo_dele(tmp_path):
     video, destino = _video(tmp_path / "v.mp4"), str(tmp_path / "d.mp4")
     assert videos.com_foto_e_miniatura(video, _quadro(), destino, 1.5) == "" and _comeco_mudo(destino)
-    for base in ({"arquivo": video, "de": 0.0, "ganho_db": 0.0}, {"arquivo": video, "de": 0.0, "ganho_db": 0.0, "some": True, "aberta": True}):
+    for base in ({"arquivo": video, "de": 0.0, "ganho_db": 0.0}, {"arquivo": video, "de": 0.0, "ganho_db": 0.0, "ate_db": -12.0}):
         som = cena_da_frase.som_da_foto(1.5, str(tmp_path), base)
         assert videos.com_foto_e_miniatura(video, _quadro(), destino, 1.5, som_da_abertura=som) == "" and not _comeco_mudo(destino)
         assert videos.duracao(destino) == pytest.approx(4.5, abs=0.1)
@@ -431,8 +432,8 @@ def test_a_edicao_escolhe_o_som_da_foto_do_comeco(monkeypatch, tmp_path, banco):
         recebidos.append(opcoes.get("som_da_abertura"))
         return "", {"textos": [], "legendas": 0}
 
-    def som_da_foto(video, som, textos, pasta, musica="", plano=None, segundos=None):
-        pedidos.append((som, segundos))
+    def som_da_foto(video, textos, pasta, musica="", plano=None, segundos=None):
+        pedidos.append((video, segundos))
         return "foto.wav"
     monkeypatch.setattr(edicao_video, "editar_2", editar_2)
     monkeypatch.setattr(edicao_video, "_som_da_foto", som_da_foto)
@@ -455,20 +456,21 @@ def test_a_edicao_escolhe_o_som_da_foto_do_comeco(monkeypatch, tmp_path, banco):
     assert [p for p in os.listdir(tmp_path) if p.startswith("tmp")] == []
 
 
-@pytest.mark.parametrize("base, aberta, anotado", [
-    ({"arquivo": "v.mp4", "de": 0.0, "ganho_db": 0.0}, False, "a do próprio vídeo"),
-    ({"arquivo": "musica_calma.m4a", "de": 4.6, "ganho_db": 0.0}, False, "a que segue no vídeo"),
-    ({"arquivo": "musica_calma.m4a", "de": 6.1, "ganho_db": 0.0, "some": True}, True, "uma nossa, até a voz entrar"),
-    (None, None, edicao_video.SEM_SOM_NA_FOTO)])
-def test_o_registro_diz_de_onde_veio_o_som_da_foto(monkeypatch, banco, base, aberta, anotado):
-    recebidas = []
+@pytest.mark.parametrize("base, anotado", [
+    ({"arquivo": "v.mp4", "de": 0.0, "ganho_db": 0.0, "qual": edicao_video.A_DO_VIDEO}, "a do próprio vídeo"),
+    ({"arquivo": "musica_calma.m4a", "de": 4.6, "ganho_db": 0.0, "qual": edicao_video.A_QUE_SEGUE}, "a nossa, que segue no vídeo"),
+    (None, edicao_video.SEM_SOM_NA_FOTO)])
+def test_o_registro_diz_de_onde_veio_o_som_da_foto(monkeypatch, banco, base, anotado):
     monkeypatch.setattr(edicao_video, "_musica_da_cena", lambda *a: base)
-    monkeypatch.setattr(cena_da_frase, "som_da_foto", lambda segundos, pasta, base: recebidas.append(base) or (base and "foto.wav"))
-    feito = edicao_video._som_da_foto("v.mp4", "v.mp4", {}, "pasta")
-    assert feito == ("foto.wav" if base else None) and (recebidas[0] or {}).get("aberta") in ((True,) if aberta else (None,))
+    monkeypatch.setattr(cena_da_frase, "som_da_foto", lambda segundos, pasta, base: base and "foto.wav")
+    assert edicao_video._som_da_foto("v.mp4", {}, "pasta") == ("foto.wav" if base else None)
+    assert _anotados(edicao_video.PROCESSO_DO_SOM_DA_FOTO) == [anotado]
+
+
+def _anotados(processo):
     with db.conexao() as con:
-        assert con.execute("SELECT resultado FROM registro_processos WHERE processo = ?",
-                           (edicao_video.PROCESSO_DO_SOM_DA_FOTO,)).fetchall() == [(anotado,)]
+        return [resultado for resultado, in con.execute("SELECT resultado FROM registro_processos WHERE processo = ? ORDER BY rowid",
+                                                        (processo,))]
 
 
 def _de_mentira(monkeypatch, cena):
@@ -533,34 +535,74 @@ def test_os_textos_do_estilo_seguem_da_frase_que_ja_abriu_sozinha(monkeypatch):
     assert "O 1º texto é esta frase" in pedidos[-1] and marcas["textos"][0]["texto"] == "Sua casa vai entender"
 
 
-def test_a_musica_da_cena_emenda_na_do_video(monkeypatch):
-    som_do_plano = {"som": {"musica": {"arquivo": "musica_calma.m4a", "de": 6.154, "ganho_db": -2.0}}}
-    base = edicao_video._musica_da_cena("v.mp4", "corpo.mp4", {}, "", som_do_plano, 2.0)
-    assert base["de"] == pytest.approx(4.154) and base["ate_db"] == -2.0 and not base.get("some")
-    monkeypatch.setattr(videos, "mudo", lambda video: False)
-    monkeypatch.setattr(videos, "volume_do_som", lambda video: -22.0)
-    # Com a música do criador e ninguém falando no começo, a dele, do começo; com a voz logo ali, uma nossa, que some.
-    dele = edicao_video._musica_da_cena("v.mp4", "v.mp4", {"tem_musica": True, "legendas": [(5.0, 6.0, "oi")]}, "", None, 2.0)
-    assert dele["arquivo"] == "v.mp4" and dele["ganho_db"] == 6.0
-    assert dele["de"] == 0.0 and "passa" not in dele
-    monkeypatch.setattr(edicao_video, "musicas_de_fundo", lambda *a, **k: [("calma", "musica_calma.m4a")])
-    nossa = edicao_video._musica_da_cena("v.mp4", "v.mp4", {"tem_musica": True, "legendas": [(0.3, 2.0, "oi")]}, "", None, 2.0)
-    assert nossa["arquivo"] == "musica_calma.m4a" and nossa["some"]
+# --- Uma música só, da capa ao fim ---
+# O Rafael, em 25/12/2026, 1h54, de um vídeo com uma música nossa na abertura e a dele depois: "dá um choque de quebra de ritmo".
+
+def test_a_nossa_que_vai_no_video_e_a_que_abre_a_cena(monkeypatch, banco, tmp_path):
+    do_plano = {"som": {"musica": {"arquivo": "musica_calma.m4a", "de": 6.154, "ganho_db": -2.0}}}
+    for musica, plano in (("", do_plano), ("musica_calma.m4a", None)):
+        base = edicao_video._musica_da_cena("v.mp4", {}, musica, plano, 2.0, str(tmp_path))
+        # Do ponto logo antes do dela no vídeo: uma emenda na outra.
+        assert base["arquivo"] == "musica_calma.m4a" and base["de"] == pytest.approx(4.154) and base["ate_db"] == -2.0
     monkeypatch.setattr(videos, "mudo", lambda video: True)
-    assert edicao_video._musica_da_cena("v.mp4", "v.mp4", {}, "", None, 2.0) is None
+    assert edicao_video._musica_da_cena("v.mp4", {}, "", None, 2.0, str(tmp_path)) is None
+    assert _anotados(edicao_video.PROCESSO_DA_MUSICA_DO_COMECO) == [edicao_video.A_QUE_SEGUE] * 2
 
 
 @pytest.mark.parametrize("emenda, anotado", [((1.05, 21.9, 0.8), edicao_video.COMECO_COBERTO), ((0.0, 9.2, 0.7), edicao_video.EMENDADA),
                                               ((0.0, 0.0, 0.1), edicao_video.SEM_EMENDA)])
-def test_sem_ninguem_falando_a_musica_do_video_emenda_na_batida(monkeypatch, banco, emenda, anotado):
+def test_sem_ninguem_falando_a_abertura_leva_a_musica_do_video_mesmo_sem_a_ia_a_ouvir(monkeypatch, banco, emenda, anotado):
     monkeypatch.setattr(videos, "mudo", lambda video: False)
-    monkeypatch.setattr(videos, "volume_do_som", lambda video: -16.0)
-    monkeypatch.setattr(videos, "emenda_da_musica", lambda som, antes: emenda if (som, antes) == ("corpo.mp4", 3.8) else None)
-    base = edicao_video._musica_da_cena("v.mp4", "corpo.mp4", {"tem_musica": True}, "", None, 3.8)
-    assert (base["arquivo"], base["de"], base["passa"]) == ("corpo.mp4", emenda[1], emenda[0])
-    with db.conexao() as con:
-        assert con.execute("SELECT resultado FROM registro_processos WHERE processo = ?",
-                           (edicao_video.PROCESSO_DA_EMENDA,)).fetchall() == [(anotado,)]
+    monkeypatch.setattr(videos, "volume_do_som", lambda video: -22.0)
+    monkeypatch.setattr(videos, "emenda_da_musica", lambda som, antes: emenda if (som, antes) == ("v.mp4", 3.8) else None)
+    for textos in ({"tem_musica": True}, {}, {"tem_musica": False, "legendas": [], "falas": []}):
+        base = edicao_video._musica_da_cena("v.mp4", textos, "", None, 3.8, "pasta")
+        assert (base["arquivo"], base["de"], base["passa"], base["ganho_db"]) == ("v.mp4", emenda[1], emenda[0], 6.0)
+    assert _anotados(edicao_video.PROCESSO_DA_EMENDA) == [anotado] * 3
+    assert _anotados(edicao_video.PROCESSO_DA_MUSICA_DO_COMECO) == [edicao_video.A_DO_VIDEO] * 3
+
+
+def test_com_alguem_falando_a_abertura_leva_a_musica_do_video_sem_a_voz(monkeypatch, banco, tmp_path):
+    achada = (b"o wav da musica", -34.0, True)
+    monkeypatch.setattr(videos, "mudo", lambda video: False)
+    monkeypatch.setattr(videos, "volume_do_som", lambda video: -22.0)
+    monkeypatch.setattr(videos, "emenda_da_musica", lambda som, antes: (0.0, 7.5, 0.8))
+    monkeypatch.setattr(separacao_shopee_video, "so_a_musica", lambda video: achada)
+    com_voz = {"tem_musica": True, "legendas": [(0.3, 2.0, "oi")]}
+    base = edicao_video._musica_da_cena("v.mp4", com_voz, "", None, 3.8, str(tmp_path))
+    # A que vai bem baixa por baixo da voz abre no volume das nossas e desce para o dela quando a voz entra.
+    assert base["de"] == 7.5 and base["ganho_db"] == 16.0 and base["ate_db"] == 6.0 and base["qual"] == edicao_video.A_DELE_SEM_A_VOZ
+    with open(base["arquivo"], "rb") as arquivo:
+        assert arquivo.read() == b"o wav da musica"
+    achada = (b"quase calada", -41.0, True)
+    assert edicao_video._musica_da_cena("v.mp4", com_voz, "", None, 3.8, str(tmp_path))["ganho_db"] == edicao_video.SOBE_SEM_A_VOZ
+    # Sem música nenhuma por baixo da voz, a cena vai só com o som dela: outra música ali seria uma troca.
+    achada = None
+    assert edicao_video._musica_da_cena("v.mp4", com_voz, "", None, 3.8, str(tmp_path)) is None
+    monkeypatch.setattr(separacao_shopee_video, "so_a_musica", lambda video: pytest.fail("separou à toa"))
+    assert edicao_video._musica_da_cena("v.mp4", dict(com_voz, tem_musica=False), "", None, 3.8, str(tmp_path)) is None
+    assert _anotados(edicao_video.PROCESSO_DA_MUSICA_DO_COMECO) == [edicao_video.A_DELE_SEM_A_VOZ] * 2 + [edicao_video.SO_O_DA_CENA] * 2
+
+
+@SEM_FFMPEG
+def test_a_abertura_e_o_video_tocam_a_mesma_musica(monkeypatch, banco, tmp_path):
+    # O caso do porta-joias: a IA disse que não havia música, e a da abertura era outra, com um buraco antes da do vídeo.
+    numpy = pytest.importorskip("numpy")
+    video, destino = _com_musica(tmp_path / "v.mp4"), str(tmp_path / "d.mp4")
+    som = edicao_video._som_da_foto(video, {"tem_musica": False}, str(tmp_path))
+    assert videos.com_foto_e_miniatura(video, _quadro(), destino, 1.5, som_da_abertura=som) == ""
+    niveis = videos.som_por_janela(destino, 0.25)
+    assert min(niveis[:10]) > -32
+    # Abafada, a abertura ainda é a música do vídeo: os graves dela se acham no som dele.
+    graves = []
+    for arquivo in (destino, video):
+        saida = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-vn", "-ac", "1", "-ar", "8000", "-af", "lowpass=f=400",
+                                "-f", "s16le", "-"], capture_output=True).stdout
+        graves.append(numpy.frombuffer(saida, dtype=numpy.int16).astype(float))
+    molde, dele = graves[0][1600:9600], graves[1]
+    parecidos = [float(numpy.dot(molde, dele[i:i + 8000]) / (numpy.linalg.norm(molde) * numpy.linalg.norm(dele[i:i + 8000]) + 1e-9))
+                 for i in range(0, len(dele) - 8000, 8)]
+    assert max(parecidos) > 0.8
 
 
 def test_a_ia_escolhe_a_cena_com_os_textos():

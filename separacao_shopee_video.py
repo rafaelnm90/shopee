@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import wave
 
@@ -158,6 +159,56 @@ def separar_o_video(video, pasta, prever):
             videos.volume_do_som(caminho_da_musica))
 
 
+# A música do próprio vídeo, sem a voz, para tocar por baixo da capa e da frase do começo dele: com alguém falando desde o
+# começo, era uma das nossas que tocava ali, e ela dava lugar à do vídeo na hora em que o produto aparece. O Rafael não gostou
+# (25/12/2026, 1h54): DECISOES.md, Shopee Vídeo. Só os primeiros segundos: é de onde sai a abertura.
+SEGUNDOS_DA_MUSICA, MUSICA_QUE_SE_OUVE = 17.0, -42.0        # s e LUFS
+
+
+def so_a_musica(video):
+    """
+    (o WAV em bytes, o volume em LUFS, se ela tem batida) da música do vídeo sem a voz, nos primeiros SEGUNDOS_DA_MUSICA; None sem
+    o modelo, sem o som ou quando o que sobra sem a voz não é música (videos.soa_como_musica). O mesmo arquivo é separado uma vez
+    só.
+    """
+    return videos.medida_uma_vez(SO_A_MUSICA, video, lambda: _separar_a_musica(video)) or None
+
+
+SO_A_MUSICA = "só a música"
+
+
+def _separar_a_musica(video):
+    """O que o so_a_musica diz; () quando não há música, que também vale como medido."""
+    som = ler_o_som(video)
+    if som is None or som.shape[1] < 2 * TAXA:
+        return None
+    try:
+        prever = _modelo()
+    except Exception:
+        return None
+    return _a_musica(separar(som[:, :int(SEGUNDOS_DA_MUSICA * TAXA)], prever)[1])
+
+
+def _a_musica(som):
+    """O que o so_a_musica diz do som que sobrou sem a voz, ou () quando ele não é música."""
+    with tempfile.TemporaryDirectory() as pasta:
+        caminho = os.path.join(pasta, "musica.wav")
+        gravar_wav(som, caminho)
+        volume = videos.volume_do_som(caminho)
+        if volume is None or volume < MUSICA_QUE_SE_OUVE or not videos.soa_como_musica(caminho):
+            return ()
+        with open(caminho, "rb") as arquivo:
+            return arquivo.read(), volume, videos.tem_batida(caminho)
+
+
+def _guardar_a_musica(video, caminho):
+    """A música que o separar_o_video já achou vale para o so_a_musica: o vídeo não é separado duas vezes."""
+    def medir():
+        som = ler_o_som(caminho)
+        return None if som is None else _a_musica(som[:, :int(SEGUNDOS_DA_MUSICA * TAXA)])
+    videos.medida_uma_vez(SO_A_MUSICA, video, medir)
+
+
 def musica_abafa(volume_da_voz, volume_da_musica):
     """A música separada fica a menos de MUSICA_QUE_ABAFA dB abaixo da voz (ou acima dela)?"""
     if volume_da_voz is None or volume_da_musica is None:
@@ -259,6 +310,7 @@ def _separar(video, destino, pasta):
     separado = separar_o_video(video, pasta, prever)
     if not separado:
         return SEM_A_SEPARACAO, SEM_O_SOM, False
+    _guardar_a_musica(video, separado[1])
     if not musica_abafa(separado[2], separado[3]):
         return SEM_ABAFAR, _numeros(separado), None
     porque = porque_nao_separar(video)

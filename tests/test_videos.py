@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import edicao_video
 import videos
 from conftest import rodar
 
@@ -1073,3 +1074,46 @@ def test_varios_quadros_do_video_numa_passada_so(tmp_path):
     assert [imagem.getpixel((60, 100))[0] > 128 for imagem in vistos] == [True, True, True, False, False]
     assert videos.quadros_dos_tempos(video, [1.0, 9.0]) == [] and videos.quadros_dos_tempos(video, []) == []
     assert videos.quadros_dos_tempos(str(tmp_path / "nao_existe.mp4"), [1.0]) == []
+
+
+# --- Música ou barulho (25/12/2026) ---
+
+def _wav(destino, som, taxa=44100):
+    import wave
+
+    import numpy
+    with wave.open(str(destino), "wb") as arquivo:
+        arquivo.setnchannels(1)
+        arquivo.setsampwidth(2)
+        arquivo.setframerate(taxa)
+        arquivo.writeframes((numpy.clip(som, -1, 1) * 32767).astype(numpy.int16).tobytes())
+    return str(destino)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+def test_a_musica_tem_batida_ou_notas_e_o_barulho_da_cena_nao(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    taxa, sorte = 44100, numpy.random.default_rng(3)
+    tempo = numpy.arange(taxa * 12) / taxa
+    nota = numpy.arange(taxa // 2) / taxa
+    batida = numpy.concatenate([numpy.sin(2 * numpy.pi * f * nota) * numpy.exp(-6 * nota) for f in (262, 330, 392, 523) * 6]) * 0.5
+    acorde = sum(numpy.sin(2 * numpy.pi * f * (1 + numpy.floor(tempo / 3) / 6) * tempo) for f in (220, 277, 330, 440)) * 0.1
+    chiado = sorte.standard_normal(len(tempo)) * 0.1
+    maos = numpy.zeros(len(tempo))
+    for inicio in (sorte.uniform(0, 11.8, 36) * taxa).astype(int):
+        maos[inicio:inicio + 5000] += sorte.standard_normal(5000) * numpy.exp(-numpy.arange(5000) / 1300) * 0.3
+    sons = {nome: _wav(tmp_path / f"{nome}.wav", som) for nome, som in
+            {"batida": batida, "acorde": acorde, "chiado": chiado, "maos": maos, "nada": numpy.zeros(len(tempo))}.items()}
+    assert [videos.tem_batida(sons[nome]) for nome in ("batida", "acorde", "chiado", "maos", "nada")] == [True] + [False] * 4
+    assert [videos.soa_como_musica(sons[nome]) for nome in ("batida", "acorde", "chiado", "maos", "nada")] == [True] * 2 + [False] * 3
+    # Mais baixa, a mesma música dá a mesma medida; o arquivo que não abre e o curto demais, nenhuma.
+    baixa = videos.batida_e_notas(_wav(tmp_path / "baixa.wav", batida * 0.02))
+    assert baixa == pytest.approx(videos.batida_e_notas(sons["batida"]), abs=0.12)
+    assert videos.batida_e_notas(str(tmp_path / "nao_ha.mp4")) == (0.0, 0.0)
+    assert videos.batida_e_notas(_wav(tmp_path / "curto.wav", batida[:taxa])) == (0.0, 0.0)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+def test_as_nossas_musicas_tem_batida():
+    for _nome, arquivo in edicao_video.MUSICAS:
+        assert videos.tem_batida(os.path.join(edicao_video.PASTA_DA_MIDIA, arquivo)), arquivo

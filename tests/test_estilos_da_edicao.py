@@ -10,6 +10,7 @@ import pytest
 
 import edicao_video
 import estilos_da_edicao as ee
+import separacao_shopee_video
 import videos
 
 FALA = "Esse aqui é o melhor protetor solar agora pro verão, ele tem 70 FPS, é muito resistente à água e ainda é toque seco."
@@ -458,9 +459,8 @@ def _editor_que_anota(monkeypatch, textos):
     return recebidos
 
 
-def test_o_video_sem_musica_ganha_a_nossa_baixinha_na_edicao_normal_pedida_na_hora(tmp_path, monkeypatch):
-    # P447 1: "põe só o que falta: legenda, música baixa". Só no vídeo pedido na hora (com estilo, também o Normal), e só
-    # quando a IA não ouve música nele e as pausas da fala estão quietas.
+def test_o_video_sem_musica_ganha_a_nossa_baixinha_na_edicao_normal(tmp_path, monkeypatch):
+    # P447 1: "põe só o que falta: legenda, música baixa". Só quando a IA não ouve música nele e as pausas da fala estão quietas.
     video, destino, postas = str(tmp_path / "bruto.mp4"), str(tmp_path / "pronto.mp4"), []
     open(video, "wb").write(b"v")
     recebidos = _editor_que_anota(monkeypatch, {"tem_musica": False})
@@ -479,15 +479,22 @@ def test_o_video_sem_musica_ganha_a_nossa_baixinha_na_edicao_normal_pedida_na_ho
     # O som do vídeo já leva a música: o Editor 2 não põe outra, e o arquivo sai do disco depois.
     assert recebidos == [("pronto_com_musica.mp4", None, True)]
     assert not os.path.exists(str(tmp_path / "pronto_com_musica.mp4"))
-    # Sem estilo (o robô e o envio do horário), tudo como antes.
-    edicao_video.editar_para_postar(video, b"foto", destino, "Luminária")
-    assert len(postas) == 1 and recebidos[-1][0] == "bruto.mp4"
+    # Sem estilo (o rascunho do robô), também: é ela que abre o vídeo e segue nele. O Editar ✏️ a põe de novo, a mesma.
+    anotado = {}
+    edicao_video.editar_para_postar(video, b"foto", destino, "Luminária", anotar=anotado)
+    assert len(postas) == 2 and recebidos[-1][0] == "pronto_com_musica.mp4" and anotado["refazer"]["baixinha"] == "calma"
+    edicao_video.refazer_para_postar(video, b"foto", destino, anotado["refazer"])
+    assert postas[2:] == [(2, "musica_calma.m4a")] and recebidos[-1][0] == "pronto_com_musica.mp4"
+    assert not os.path.exists(str(tmp_path / "pronto_com_musica.mp4"))
+    # O rascunho de antes, que foi com o som dele, sai como saiu.
+    edicao_video.refazer_para_postar(video, b"foto", destino, {k: v for k, v in anotado["refazer"].items() if k != "baixinha"})
+    assert len(postas) == 3 and recebidos[-1][0] == "bruto.mp4"
     # A IA que ouve música onde só há a voz: o silêncio entre as palavras a desmente (22/12/2026).
     _editor_que_anota(monkeypatch, {"tem_musica": True})
     vistas = []
     monkeypatch.setattr(ee, "sem_nada_por_baixo", lambda v, palavras: vistas.append(palavras) or True)
     edicao_video.editar_para_postar(video, b"foto", destino, "Luminária", estilo=ee.NORMAL)
-    assert len(postas) == 2 and vistas == [[{"t": 0.0, "fim": 0.4}, {"t": 0.5, "fim": 0.9}]]
+    assert len(postas) == 4 and vistas[0] == [{"t": 0.0, "fim": 0.4}, {"t": 0.5, "fim": 0.9}]
 
 
 def test_o_video_que_ja_chega_com_musica_nao_ganha_outra_nem_no_normal_nem_nos_estilos(tmp_path, monkeypatch):
@@ -530,6 +537,36 @@ def test_a_musica_nao_entra_onde_ja_ha_uma_ou_sem_a_certeza(tmp_path, monkeypatc
     monkeypatch.setattr(ee, "musica_por_baixo", lambda *a: chamadas.append(a) or porque)
     motivo, _como, _d = edicao_video.editar_para_postar(video, b"foto", destino, "Luminária", estilo=ee.NORMAL)
     assert motivo == "" and recebidos == [("bruto.mp4", None, True)] and len(chamadas) == (1 if porque else 0)
+
+
+@pytest.mark.parametrize("fala, batida, volume, sem_a_voz, ha", [
+    (False, True, -14.0, None, True), (False, False, -14.0, None, False), (False, True, -30.0, None, False),
+    (True, True, -14.0, (b"wav", -20.0, True), True), (True, True, -14.0, (b"wav", -20.0, False), False), (True, True, -14.0, None, False)])
+def test_a_musica_que_a_ia_nao_ouviu_nao_ganha_a_nossa_por_cima(tmp_path, monkeypatch, fala, batida, volume, sem_a_voz, ha):
+    # Em 25/12/2026, a IA disse que não havia música num vídeo com a dele bem alta: só a batida do som a desmente.
+    video, destino, chamadas = str(tmp_path / "bruto.mp4"), str(tmp_path / "pronto.mp4"), []
+    open(video, "wb").write(b"v")
+    recebidos = _editor_que_anota(monkeypatch, {"tem_musica": False})
+    monkeypatch.setattr(videos, "volume_do_som", lambda v: volume)
+    monkeypatch.setattr(videos, "palavras_faladas", lambda v: [(0.0, 0.4, "Olha")] if fala else [])
+    monkeypatch.setattr(videos, "tem_batida", lambda v: batida)
+    monkeypatch.setattr(separacao_shopee_video, "so_a_musica", lambda v: sem_a_voz)
+    monkeypatch.setattr(ee, "musica_por_baixo", lambda *a: chamadas.append(a) or open(a[-1], "wb").close() or "")
+    edicao_video.editar_para_postar(video, b"foto", destino, "Luminária")
+    assert len(chamadas) == (0 if ha else 1) and recebidos[-1][0] == ("bruto.mp4" if ha else "pronto_com_musica.mp4")
+
+
+def test_as_pausas_em_silencio_dizem_que_nao_ha_musica_sem_separar_o_video(monkeypatch):
+    monkeypatch.setattr(videos, "mudo", lambda v: False)
+    monkeypatch.setattr(videos, "palavras_faladas", lambda v: [(0.0, 0.4, "Olha")])
+    monkeypatch.setattr(separacao_shopee_video, "so_a_musica", lambda v: pytest.fail("separou à toa"))
+    for vazio, fundo in ((True, None), (False, 28.0)):
+        monkeypatch.setattr(ee, "sem_nada_por_baixo", lambda v, p: vazio)
+        monkeypatch.setattr(ee, "fundo_das_pausas", lambda v, p: fundo)
+        textos = {"tem_musica": False}
+        edicao_video._conferir_a_musica("v.mp4", textos)
+        edicao_video._adiantar_as_medidas("v.mp4")()
+        assert textos == {"tem_musica": False}
 
 
 def test_a_musica_por_baixo_deixa_a_imagem_igual_e_o_som_no_volume(tmp_path):

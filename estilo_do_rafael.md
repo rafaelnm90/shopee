@@ -10,10 +10,12 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
   texto curto no momento de cada coisa, e o zíper fecha no fim) e a edição simples do robô (12 s), ficou com a primeira (25/12).
 - **A frase do começo elegante e sozinha:** serifa dourada com brilho, nunca com a cara da legenda da fala. A imagem mostra o que ela
   diz (a cortina que abre, o filme que a lâmina corta, a capa do livro que vira), e a abertura muda de um vídeo para o outro (24/12).
+  Cada uma só onde faz sentido: o zíper, no que fecha com zíper; no resto, outra que combine com o produto (25/12).
 - **O som do que se vê:** o que se move ou se desenha na tela ganha o som dele, parecido com o de verdade e baixinho, embaixo da fala.
   O som imita o gesto que se vê: a linha que contorna uma frase tem o de um lápis traçando, longo e contínuo, e não o de alguém
   escrevendo, com risquinhos curtos; a capa, o do papel (24/12).
-- **O som desde o primeiro instante:** a música abafada na capa, que abre junto com a imagem, e bem baixa sob a voz (24/12).
+- **O som desde o primeiro instante, e uma música só:** a que toca abafada na capa é a mesma que abre junto com a imagem e segue até o
+  fim, bem baixa sob a voz (24/12 e 25/12).
 - **Cada vídeo com o conceito dele:** as cores, as letras e a ideia saem do produto e do que a voz conta; nada de um modelo só para tudo
   (20/12 e 24/12).
 - **A variedade:** o humor, o dinâmico e o normal se revezam, sem padrão que se adivinha (20/12 e 22/12).
@@ -28,6 +30,7 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - Cara de IA: desenho pronto com degradê, lupa, casinha e coração (24/12).
 - Fala embolada, voz de um gênero e pessoa de outro, boca que não bate com a voz (17/11 e 21/12).
 - Som que cobre a fala, ou um efeito alto e estranho (19/12).
+- Trocar de música no meio do vídeo: "dá um choque de quebra de ritmo" (25/12).
 - Som na seta "TOQUE NO PRODUTO": ela é muda ("eu não gostei do som da seta", 25/12).
 - Texto fixo que envelhece, com o produto do momento (24/12).
 - Esperar muito por um vídeo que ele pediu na hora (21/12).

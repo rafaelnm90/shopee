@@ -984,7 +984,7 @@ def emenda_da_musica(caminho, antes, timeout=60):
     começo). Sem um trecho parecido, a música da abertura é a da batida em diante. (0.0, 0.0, 0.0) no vídeo que não dá para
     medir. O mesmo arquivo é medido uma vez só.
     """
-    return _medida_uma_vez(f"emenda de {antes:.2f}", caminho, lambda: _achar_a_emenda(caminho, antes, timeout)) or (0.0, 0.0, 0.0)
+    return medida_uma_vez(f"emenda de {antes:.2f}", caminho, lambda: _achar_a_emenda(caminho, antes, timeout)) or (0.0, 0.0, 0.0)
 
 
 def _achar_a_emenda(caminho, antes, timeout):
@@ -1023,6 +1023,58 @@ def _achar_a_emenda(caminho, antes, timeout):
     return batida, onde / TAXA_DA_EMENDA - batida - antes, float(parecido[onde])
 
 
+# Música ou só barulho? A música tem batida (a energia que sobe sempre no mesmo passo) ou notas (os picos do som que ficam no
+# mesmo lugar). Medido em 25/12/2026 em 90 sons: as nossas 11, os vídeos da fonte, inteiros e sem a voz, misturas de voz e música
+# e barulhos simulados. Sem música, a batida vai até 0,17 e as notas até 0,8; só o motor, que tem notas e não tem batida, engana.
+BATIDA_DE_MUSICA, NOTAS_DE_MUSICA = 0.24, 1.3
+TAXA_DA_BATIDA, JANELA_DA_BATIDA, PASSO_DA_BATIDA = 11025, 1024, 256        # amostras por segundo, e as da conta
+ENTRE_AS_BATIDAS, QUADROS_DE_UMA_NOTA = (0.28, 1.2), 8                      # s; 8 quadros são uns 0,25 s
+
+
+def batida_e_notas(caminho, timeout=60):
+    """(quanto a batida se repete, de 0 a 1; quantas notas duram, em média) do som do arquivo; (0.0, 0.0) sem dar para medir."""
+    return medida_uma_vez("batida e notas", caminho, lambda: _medir_a_batida(caminho, timeout)) or (0.0, 0.0)
+
+
+def tem_batida(caminho):
+    """O som do arquivo tem a batida de uma música? A que não tem pode ser uma música calma ou só barulho."""
+    return batida_e_notas(caminho)[0] >= BATIDA_DE_MUSICA
+
+
+def soa_como_musica(caminho):
+    """O som do arquivo tem batida ou notas de música? O barulho da cena e a voz sozinha não têm."""
+    return tem_batida(caminho) or batida_e_notas(caminho)[1] >= NOTAS_DE_MUSICA
+
+
+def _medir_a_batida(caminho, timeout):
+    import numpy
+    try:
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vn", "-t", "30", "-ac", "1", "-ar", str(TAXA_DA_BATIDA),
+                                "-f", "s16le", "-"], capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    som = numpy.frombuffer(feito.stdout[:len(feito.stdout) // 2 * 2], dtype=numpy.int16).astype(numpy.float64)
+    if feito.returncode != 0 or len(som) < TAXA_DA_BATIDA * 4:
+        return None
+    volume = float(numpy.sqrt((som ** 2).mean()))
+    if volume < 1.0:
+        return 0.0, 0.0
+    som *= 0.1 / volume
+    janela, passo = JANELA_DA_BATIDA, PASSO_DA_BATIDA
+    quadros = numpy.stack([som[i:i + janela] for i in range(0, len(som) - janela, passo)]) * numpy.hanning(janela)
+    espectro = numpy.abs(numpy.fft.rfft(quadros, axis=1))
+    sobe = numpy.maximum(0.0, numpy.diff(numpy.log1p(1000 * espectro), axis=0)).sum(axis=1)
+    sobe -= sobe.mean()
+    repete = numpy.correlate(sobe, sobe, "full")[len(sobe) - 1:]
+    de, ate = (int(segundos * TAXA_DA_BATIDA / passo) for segundos in ENTRE_AS_BATIDAS)
+    # Uma nota é um pico do espectro, a menos de 20 dB do mais alto, no mesmo lugar por QUADROS_DE_UMA_NOTA seguidos.
+    meio = espectro[:, 1:-1]
+    pico = ((meio > espectro[:, :-2]) & (meio > espectro[:, 2:])
+            & (meio > 0.1 * espectro.max(axis=1, keepdims=True)))
+    ficam = numpy.logical_and.reduce([pico[k:len(pico) - QUADROS_DE_UMA_NOTA + 1 + k] for k in range(QUADROS_DE_UMA_NOTA)])
+    return float(repete[de:ate].max() / max(float(repete[0]), 1e-9)), float(ficam.sum(axis=1).mean())
+
+
 # O que já foi medido de cada arquivo (o volume do som, as trocas de cena), enquanto ele não muda: a música, a narração e a
 # montagem perguntam pelo mesmo vídeo, e o vídeo pedido na hora não espera a mesma conta duas vezes (P447 1). Só as últimas
 # MEDIDAS_GUARDADAS, e só a que deu certo.
@@ -1051,7 +1103,7 @@ def _um_por_vez(chave):
                 del _travas_dos_arquivos[chave]
 
 
-def _medida_uma_vez(nome, caminho, medir):
+def medida_uma_vez(nome, caminho, medir):
     """O que medir() diz do arquivo, guardado enquanto ele não muda (marca_do_arquivo); o None é medido de novo."""
     marca = marca_do_arquivo(caminho)
     if marca is None:
@@ -1077,7 +1129,7 @@ def volume_do_som(caminho, timeout=120):
     ffmpeg; None sem a trilha de áudio, no silêncio ou quando não dá para medir (P222 1). O mesmo arquivo, sem mudar, é
     medido uma vez só.
     """
-    return _medida_uma_vez("volume", caminho, lambda: _medir_o_volume(caminho, timeout))
+    return medida_uma_vez("volume", caminho, lambda: _medir_o_volume(caminho, timeout))
 
 
 def _medir_o_volume(caminho, timeout):
@@ -1107,7 +1159,7 @@ def cortes(caminho, limiar=0.30, timeout=120):
     Os segundos em que o próprio vídeo troca de cena, com a nota da mudança acima do limiar, na ordem: das trocas a menos de
     TROCA_JUNTA_S uma da outra, a mais forte. [] sem nenhuma ou quando ele não abre. O mesmo arquivo é medido uma vez só.
     """
-    notas = _medida_uma_vez("trocas de cena", caminho, lambda: _notas_das_trocas(caminho, timeout)) or ()
+    notas = medida_uma_vez("trocas de cena", caminho, lambda: _notas_das_trocas(caminho, timeout)) or ()
     juntas = []
     for t, nota in notas:
         if nota <= limiar:
@@ -1161,7 +1213,7 @@ def mudo(caminho, timeout=120):
         return False
     if not tem_audio(caminho):
         return True
-    volumes = _medida_uma_vez("janelas", caminho, lambda: som_por_janela(caminho, timeout=timeout) or None)
+    volumes = medida_uma_vez("janelas", caminho, lambda: som_por_janela(caminho, timeout=timeout) or None)
     return bool(volumes) and max(volumes) <= VOLUME_DO_MUDO
 
 

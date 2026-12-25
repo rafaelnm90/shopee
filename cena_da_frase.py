@@ -274,7 +274,6 @@ PASTA_DOS_SONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia
 SONS = {LUZ: ("clique", 0.01, 0.62), CORTINA: ("pano", 0.16, 0.50), EMBACADO: ("sopro", 0.10, 0.42),
         HOLOFOTE: ("sopro", 0.10, 0.42), CORTE: ("lamina", 0.0, 0.60), CAIXA: ("caixa", 0.0, 0.46), LIVRO: ("livro", 0.0, 0.44),
         ZIPER: ("ziper", 0.0, 0.42)}
-SOME_NA_FALA = 0.40                     # s: a música que só existe na cena some quando a voz do vídeo entra
 FIM_NA_BATIDA = 0.03                    # s: a do próprio vídeo acaba na batida em que ele continua
 # Sem a cena, a foto do começo leva só a música, e o vídeo entra com este som.
 SEM_CENA, SOM_DO_VIDEO_ENTRANDO, ABRE_ANTES_DO_VIDEO = "", ("sopro", 0.10, 0.30), 0.10
@@ -283,9 +282,8 @@ SEM_CENA, SOM_DO_VIDEO_ENTRANDO, ABRE_ANTES_DO_VIDEO = "", ("sopro", 0.10, 0.30)
 def _comando_do_som(cena, revela, duracao, destino, base=None):
     """
     O ffmpeg do som da cena, já no volume em que ele vai: só o som da revelação ou, com a base ({"arquivo", "de", "ganho_db",
-    "ate_db", "some", "aberta", "passa"}), a música por baixo, abafada até a revelação. ate_db: o volume com que ela segue no
-    vídeo; some: ela acaba junto com a cena; aberta: ela não vai abafada; passa: os segundos em que ela segue vídeo adentro, por
-    cima do começo baixinho da música dele (videos.emenda_da_musica).
+    "ate_db", "passa"}), a música por baixo, abafada até a revelação. ate_db: o volume com que ela segue no vídeo; passa: os
+    segundos em que ela segue vídeo adentro, por cima do começo baixinho da música dele (videos.emenda_da_musica).
     """
     nome, antes, volume = SONS.get(cena, SOM_DO_VIDEO_ENTRANDO)
     atraso = round(max(0.0, revela - antes) * 1000)
@@ -298,15 +296,12 @@ def _comando_do_som(cena, revela, duracao, destino, base=None):
         segue = float(base.get("ate_db", base["ganho_db"])) - float(base["ganho_db"])
         filtro = (f"[1:a]{preparo},atrim=start={max(0.0, base['de']):.3f},asetpts=PTS-STARTPTS,aloop=loop=-1:size=2000000000,"
                   f"atrim=0:{inteiro:.3f},asetpts=PTS-STARTPTS,volume={base['ganho_db']:.2f}dB,afade=t=in:d=0.12")
-        if base.get("some"):
-            filtro += f",afade=t=out:st={max(0.0, duracao - SOME_NA_FALA):.3f}:d={SOME_NA_FALA}"
-        elif "passa" in base:
+        if "passa" in base:
             filtro += f",afade=t=out:st={inteiro - FIM_NA_BATIDA:.3f}:d={FIM_NA_BATIDA}"
         elif abs(segue) > 0.5:
             filtro += (f",volume=eval=frame:volume='pow(10\\,{segue:.2f}*min(1\\,max(0\\,(t-{revela:.3f})/"
                        f"{max(0.1, duracao - revela):.3f}))/20)'")
-        filtros += [filtro + "[base]"] if base.get("aberta") else [filtro + "[musica]",
-                                                                   videos.abafar_ate(revela, "[musica]", "[base]")]
+        filtros += [filtro + "[musica]", videos.abafar_ate(revela, "[musica]", "[base]")]
         vozes += "[base]"
     filtros.append(f"{vozes}amix=inputs={2 if base else 1}:normalize=0:duration=longest,apad=whole_dur={inteiro:.3f},"
                    f"atrim=0:{inteiro:.3f},alimiter=limit={videos.PICO_DO_SOM}:level=disabled[som]")
