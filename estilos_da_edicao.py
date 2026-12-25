@@ -35,6 +35,7 @@ import math
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -745,8 +746,10 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     _textos_curtos; None sem os quadros ou sem a resposta dela, e [] quando quase nenhum serve. Ela manda HISTORINHAS inteiras, e
     fica a que tem mais linhas que servem, a 1ª no empate; a ETIQUETA só volta quando sobra menos da metade dos momentos com
     texto. frase: a do começo, que abre o vídeo ou, com na_cena, já passou sozinha antes dele. diario: a lista que recebe [número,
-    início, fim, na_imagem, texto, porquê] de cada linha, para as amostras (edicao_video.fazer_as_amostras_dos_textos).
+    início, fim, na_imagem, texto, porquê] de cada linha, para as amostras (edicao_video.fazer_as_amostras_dos_textos). Na edição
+    normal (textos_da_normal), a historinha é a do Dinâmico, a de quem comprou.
     """
+    do_estilo, estilo = estilo, DINAMICO if estilo == NORMAL else estilo
     momentos = momentos_do_video(video, duracao, estilo, DEPOIS_DA_CENA if na_cena else A_FRASE_ABRE if frase else 0.0)
     if not momentos:
         return None
@@ -774,7 +777,7 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
             diario.append([numero, inicio, fim, vistas.get(str(numero), ""), texto["texto"],
                            porque if i == escolhida else f"{OUTRA_VERSAO}: {porque or SERVIA}"])
     contados = ", ".join(f"{porques.count(porque)} {porque}" for porque in sorted(set(porques)))
-    registro_processos.registrar("shopee_video", PROCESSO_DOS_MOMENTOS, f"{estilo}",
+    registro_processos.registrar("shopee_video", PROCESSO_DOS_MOMENTOS, f"{do_estilo}",
                                  f"{len(certos)} texto(s) em {len(momentos)} momento(s), da versão {escolhida + 1} de {len(lidas)}"
                                  + (f"; {contados}" if contados else ""), ok=None)
     if len(certos) < MINIMO_DOS_MOMENTOS:
@@ -805,6 +808,17 @@ def _revisados(curtos):
             fortes = _limpa(texto["forte"]).lower().split()
             texto["forte"] = " ".join(nova for velha, nova in zip(palavras, depois) if _limpa(velha).lower() in fortes)
     return curtos
+
+
+def textos_da_normal(video, nome, duracao, textos, na_cena=False):
+    """
+    Os textos do momento da edição normal do vídeo em que ninguém fala (edicao_video.momentos_nos_vaos): [[início, fim, texto]], a
+    historinha dos textos_dos_momentos revisada, sem a frase do começo, que a edição já põe; [] sem ela.
+    """
+    frase = (textos or {}).get("gancho") or ""
+    escritos = textos_dos_momentos(video, NORMAL, nome, duracao, frase, na_cena, (textos or {}).get("marcas") or (), ())
+    escritos = _revisados([texto for texto in escritos or [] if texto["texto"] != frase])
+    return [[texto["inicio"], texto.get("fim", texto["inicio"] + MOMENTO_LONGO[DINAMICO]), texto["texto"]] for texto in escritos]
 
 
 def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
@@ -1739,11 +1753,17 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
 
 # O que mostrar: o estilo, se alguém fala no vídeo e, no sem fala, se ele leva a narração por voz de IA (P447 1).
 AMOSTRAS = ((ZOEIRA, True, False), (DINAMICO, True, False), (DINAMICO, False, False), (ZOEIRA, False, True))
+# A da edição normal com os textos do momento, só quando pedida: vai com o vídeo, a foto e o que o Editar ✏️ guarda, para o
+# Claude a refazer com e sem uma coisa, sem gastar a IA.
+SO_QUANDO_PEDIDAS = ((NORMAL, False, False),)
 VIDEOS_OLHADOS = 40
 
 
-def _uma_amostra(pedido, arquivo, foto, nome, destino):
-    """O vídeo editado como no pedido na hora (assistente_shopee_video._editar), com pressa. Devolve (motivo, como, conta)."""
+def _uma_amostra(pedido, arquivo, foto, nome, destino, anotar=None):
+    """
+    O vídeo editado como no pedido na hora (assistente_shopee_video._editar), com pressa. Devolve (motivo, como, conta). anotar
+    recebe o que o editar_para_postar anota.
+    """
     import api_gemini
     import edicao_video
     import narracao_shopee_video as narracao
@@ -1755,8 +1775,9 @@ def _uma_amostra(pedido, arquivo, foto, nome, destino):
             if narracao.narrar_para_postar(arquivo, nome, narrado, sorteada=narracao.COM_A_VOZ) == narracao.COM_A_VOZ:
                 com_o_som, tem_musica = narrado, narracao.com_a_nossa_musica(arquivo)
         try:
-            motivo, como, _detalhe = edicao_video.editar_para_postar(com_o_som, foto, destino, nome, estilo=estilo,
-                                                                     tem_musica=tem_musica)
+            motivo, como, _detalhe = edicao_video.editar_para_postar(
+                com_o_som, foto, destino, nome, estilo="" if estilo == NORMAL else estilo, tem_musica=tem_musica,
+                **({"anotar": anotar} if anotar is not None else {}))
         finally:
             if com_o_som != arquivo:
                 os.remove(com_o_som)
@@ -1773,13 +1794,14 @@ def fazer_as_amostras(quais=""):
     No servidor: uma amostra de cada linha de AMOSTRAS, com vídeos da fonte do robô, nos casos do Claude (casos_robo),
     com o plano de cada uma, o vídeo como veio e, nas sem narração, o mesmo vídeo com a edição de sempre, sem o estilo
     (o antes e o depois que o Claude mostra ao Rafael). Nada é postado nem mandado a ninguém, e o log só tem números.
-    quais: só estas (_nome_da_amostra), separadas por vírgula; vazio, todas.
+    quais: só estas (_nome_da_amostra, também a SO_QUANDO_PEDIDAS), separadas por vírgula; vazio, todas as AMOSTRAS.
     """
     import casos_robo
     import edicao_video
     import narracao_shopee_video as narracao
     pedidas = {nome.strip() for nome in quais.split(",") if nome.strip()}
-    faltam, feitas, olhados = [a for a in AMOSTRAS if not pedidas or _nome_da_amostra(a) in pedidas], 0, 0
+    faltam, feitas, olhados = [a for a in AMOSTRAS + SO_QUANDO_PEDIDAS * bool(pedidas)
+                               if not pedidas or _nome_da_amostra(a) in pedidas], 0, 0
     total = len(faltam)
     pasta = casos_robo.guardar(None, "estilos", "amostra", "os estilos da edição do servidor, para o Claude ver")
     if not pasta:
@@ -1808,8 +1830,9 @@ def fazer_as_amostras(quais=""):
         numero, comeco = feitas + 1, time.monotonic()
         destino = os.path.join(pasta, f"{numero}_{pedido[0]}_{'com_fala' if com_fala else 'sem_fala'}.mp4")
         ULTIMO.clear()
-        motivo, como, conta = _uma_amostra(pedido, arquivo, foto, nome, destino)
-        porque = ULTIMO.get("porque", "a edição não chegou ao estilo")
+        anotado = {} if pedido[0] == NORMAL else None
+        motivo, como, conta = _uma_amostra(pedido, arquivo, foto, nome, destino, anotado)
+        porque = motivo if pedido[0] == NORMAL else ULTIMO.get("porque", "a edição não chegou ao estilo")
         das_etapas = registro_processos.sequencia("shopee_video", edicao_video.PROCESSO_DAS_ETAPAS, "2000-01-01 00:00:00")
         print(f"Amostra {numero}: {NOMES[pedido[0]]}, {'com' if com_fala else 'sem'} fala"
               f"{', com a narração' if pedido[2] else ''}, vídeo de {duracao:.0f} s, "
@@ -1817,7 +1840,7 @@ def fazer_as_amostras(quais=""):
               f"{ULTIMO.get('na_ia', 0):.0f} s da IA): {porque or 'no estilo'}{f'; {motivo}' if motivo else ''}; {conta}"
               + (f"; {das_etapas[-1][3]}" if das_etapas else ""))
         with open(os.path.join(pasta, f"{numero}.json"), "w", encoding="utf-8") as saida:
-            json.dump({"nome": nome, "estilo": pedido[0], "como": como, "conta": conta, **ULTIMO}, saida,
+            json.dump({"nome": nome, "estilo": pedido[0], "como": como, "conta": conta, **ULTIMO, **(anotado or {})}, saida,
                       ensure_ascii=False, indent=1, default=list)
         if porque:
             if os.path.exists(destino):
@@ -1825,7 +1848,11 @@ def fazer_as_amostras(quais=""):
             continue                    # o vídeo que não serviu dá a vez a outro
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", arquivo, "-vf", "scale=360:-2", "-crf", "30", "-c:a", "aac",
                         "-b:a", "96k", os.path.join(pasta, f"{numero}_como_veio.mp4")], timeout=180)
-        if not pedido[2]:
+        if pedido[0] == NORMAL:
+            shutil.copy(arquivo, os.path.join(pasta, f"{numero}_fonte.mp4"))
+            with open(os.path.join(pasta, f"{numero}_foto.jpg"), "wb") as saida:
+                saida.write(foto)
+        elif not pedido[2]:
             _uma_amostra(("",) + pedido[1:], arquivo, foto, nome, os.path.join(pasta, f"{numero}_sem_estilo.mp4"))
         faltam.remove(pedido)
         feitas += 1

@@ -5031,6 +5031,114 @@ def test_o_texto_cujo_lugar_fixo_cobre_o_produto_na_hora_dele_nao_aparece():
         assert x + _medidas(imagem)[0] == edicao_video.TELA[0] - x_do_alto and y == alto
 
 
+HISTORINHA = [[0.5, 4.4, "Já chega com o estojo"], [4.4, 7.0, "Cada lápis no seu elástico"], [7.0, 9.6, "Aqui vai a garrafinha"],
+              [9.6, 14.0, "E ainda fica levinha"], [14.0, 14.9, "Partiu aula"], [15.0, 20.0, "Hoje ela é a minha de todo dia"]]
+
+
+def test_os_textos_do_momento_vao_nos_vaos_dos_outros():
+    # O jeito do vídeo que o Rafael preferiu em 25/12/2026: um texto curto na hora de cada coisa, um de cada vez na tela.
+    vaos = edicao_video.momentos_nos_vaos
+    chamada = [(11.0, 14.0)]
+    prontos = vaos(HISTORINHA, chamada, 20.0)
+    assert [(texto, inicio, fim) for texto, inicio, fim, _livre in prontos] == [
+        ("Já chega com o estojo", 0.5, 3.7), ("Cada lápis no seu elástico", 4.4, 6.75), ("Aqui vai a garrafinha", 7.0, 9.35),
+        ("Hoje ela é a minha de todo dia", 15.0, 18.2)]
+    # Com a frase do começo no vídeo, o 1º espera ela sair; o que passa pela chamada fica do lado em que sobra mais dele.
+    assert vaos([[0.5, 6.0, "Um"]], [(0.3, 3.3)], 20.0) == [("Um", 3.55, 6.0, None)]
+    assert vaos([[8.0, 13.0, "Um"], [13.0, 18.0, "Dois"]], chamada, 20.0) == [("Um", 8.0, 10.75, None), ("Dois", 14.25, 17.45, None)]
+    assert vaos([], chamada, 20.0) == vaos(None, (), 20.0) == []
+    # A resposta de quem conferiu o lugar vai junto.
+    assert vaos([[1.0, 4.0, "Um", False]], (), 20.0) == [("Um", 1.0, 4.0, False)]
+
+
+def test_o_texto_do_momento_que_cobriria_o_produto_nao_aparece():
+    textos = [(None, edicao_video.VIDRO), (None, edicao_video.VIDRO), ("Garanta a sua", edicao_video.FUNDO_DA_CHAMADA)]
+    momentos = [[0.5, 3.0, "Já chega com o estojo", True], [3.0, 6.0, "Cada lápis no lugar", False], [6.0, 9.0, "E fica levinha"]]
+    anotado = {}
+    letreiros, postos = edicao_video._letreiros(textos, "alto", 18.0, lugares=["alto"], anotar=anotado, momentos=momentos)
+    assert postos == ["Já chega com o estojo", "E fica levinha", "Garanta a sua"] and anotado == {"pelo_criador": 0, "pelo_produto": 1}
+    assert [(inicio, fim) for _imagem, inicio, fim, _x, _y in letreiros] == [(0.5, 2.75), (6.0, 9.0), (12.3, 15.3)]
+    # Sem a conferência, vale a lista do vídeo todo; e o que o criador pôs por cima tira o texto da hora dele.
+    assert edicao_video._letreiros(textos, "alto", 18.0, lugares=["meio"], momentos=momentos)[1] == ["Já chega com o estojo"]
+    postos = edicao_video._letreiros(textos, "alto", 18.0, lugares=["alto"], por_cima=[(10.0, 60.0, 12.0, 19.0, 0.0, 2.0)],
+                                     momentos=momentos)[1]
+    assert postos == ["E fica levinha", "Garanta a sua"]
+
+
+def test_o_alto_de_cada_texto_do_momento_e_conferido_na_mesma_pergunta(monkeypatch):
+    import json
+    vistos = []
+    monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, *a, **k: 18.0)
+    monkeypatch.setattr(edicao_video, "_quadros_do_momento", lambda video, inicio, fim, caixa: vistos.append((inicio, fim, caixa)) or b"f")
+    monkeypatch.setattr(edicao_video, "_resposta_das_fotos", lambda pedido, imagens: json.dumps({"cobre": [False, False, True, False]}))
+    textos = {"nome": "Mochila", "gancho": "Você leva tudo arrumado", "vantagem": "Vários bolsos", "chamada": "Toque aqui embaixo",
+              "manchetes": "vidro", "lugares": ["alto_esquerda"],
+              "lugares_nos_momentos": [[0.3, 3.3, ["alto_esquerda"]], [6.3, 9.3, ["alto_esquerda"]], [12.3, 15.3, ["alto_esquerda"]]],
+              "momentos": [[0.5, 3.0, "Já chega com o estojo"], [3.0, 6.0, "Cada lápis no lugar"]]}
+    # A vantagem deu lugar à historinha: confere a frase do começo, a chamada e os dois textos do momento.
+    assert edicao_video.partes_na_tela(textos) == ("Você leva tudo arrumado", None, "Toque aqui embaixo")
+    conferidos, livres, discordou = edicao_video.conferir_o_alto("v.mp4", textos, na_cena=True)
+    assert (conferidos, livres, discordou) == (4, 3, {"livre": 0, "ocupado": 0})
+    assert [(inicio, fim) for inicio, fim, _caixa in vistos] == [(0.3, 3.3), (12.3, 15.3), (0.5, 2.75), (3.0, 6.0)]
+    assert textos["momentos"] == [[0.5, 2.75, "Já chega com o estojo", False], [3.0, 6.0, "Cada lápis no lugar", True]]
+    assert [m[:2] for m in textos["lugares_nos_momentos"]] == [[0.3, 3.3], [12.3, 15.3]]
+    # Sem a resposta, os textos seguem com a lista do vídeo todo.
+    monkeypatch.setattr(edicao_video, "_resposta_das_fotos", lambda pedido, imagens: "")
+    textos["momentos"] = [[0.5, 3.0, "Já chega com o estojo"]]
+    assert edicao_video.conferir_o_alto("v.mp4", textos, na_cena=True)[1] is None
+    assert textos["momentos"] == [[0.5, 3.0, "Já chega com o estojo"]]
+
+
+def test_no_video_sem_fala_a_edicao_normal_leva_a_historinha_no_lugar_da_vantagem(monkeypatch, tmp_path):
+    import estilos_da_edicao
+    _versoes_de_mentira(monkeypatch)
+    pedidos, editores = [], []
+    monkeypatch.setattr(estilos_da_edicao, "textos_da_normal", lambda video, nome, duracao, textos, na_cena: pedidos.append(
+        (nome, duracao, na_cena)) or [[4.0, 7.0, "Já chega com o estojo"]])
+    monkeypatch.setattr(edicao_video, "conferir_o_alto", lambda video, textos, lado, nome, **mais: (0, 0, {}))
+
+    def editar_2(video, foto, destino, comeco="", meio="", fim="", *_args, momentos=(), **_opcoes):
+        editores.append((comeco, meio, fim, [m[2] for m in momentos]))
+        return "", {"textos": ["x"], "legendas": 0}
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    textos = {"nome": "Mochila", "gancho": "Você leva tudo arrumado", "vantagem": "Vários bolsos", "chamada": "Toque aqui embaixo",
+              "manchetes": "vidro", "lugar": "alto", "legendas": [], "falas": []}
+    _textos_da_tela(monkeypatch, textos)
+    monkeypatch.setattr(edicao_video.cena_da_frase, "LIGADA", False)
+    anotado = {}
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar", anotar=anotado)
+    assert pedidos == [("Mochila Escolar", 12.0, False)]
+    assert editores == [("Você leva tudo arrumado", None, "Toque aqui embaixo", ["Já chega com o estojo"])]
+    # O Editar ✏️ refaz com os mesmos textos; com a miniatura do outro lado, sem o lugar que foi conferido só neste.
+    guardado = anotado["refazer"]
+    guardado["textos"]["momentos"] = [[4.0, 7.0, "Já chega com o estojo", False]]
+    recebidos = []
+    monkeypatch.setattr(edicao_video, "editar_2", lambda *_args, momentos=(), **_opcoes: recebidos.append(momentos) or (
+        "", {"textos": ["x"], "legendas": 0}))
+    edicao_video.refazer_para_postar("v.mp4", b"foto", str(tmp_path / "s.mp4"), guardado)
+    edicao_video.refazer_para_postar("v.mp4", b"foto", str(tmp_path / "s.mp4"), guardado, lado=edicao_video.MINIATURA_A_ESQUERDA)
+    assert recebidos == [[[4.0, 7.0, "Já chega com o estojo", False]], [[4.0, 7.0, "Já chega com o estojo"]]]
+    # Com alguém falando, com texto do criador por cima ou sem a historinha, a vantagem fica no meio, como sempre.
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    for mais in ({"legendas": [(0.5, 2.0, "Olha essa mochila")]}, {"falas": [[0.5, 2.0]]},
+                 {"por_cima": [(10.0, 60.0, 12.0, 19.0, 0.0, 2.0)]}):
+        pedidos.clear()
+        _textos_da_tela(monkeypatch, dict(textos, **mais))
+        edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar")
+        assert pedidos == [] and editores[-1][1] == "Vários bolsos" and editores[-1][3] == [], mais
+
+    def quebrado(*_args):
+        raise RuntimeError("a IA caiu")
+    monkeypatch.setattr(estilos_da_edicao, "textos_da_normal", quebrado)
+    _textos_da_tela(monkeypatch, textos)
+    assert edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar")[0] == ""
+    assert editores[-1][1] == "Vários bolsos"
+    linhas = edicao_video.registro_processos.sequencia("shopee_video", edicao_video.PROCESSO_DOS_TEXTOS_DO_MOMENTO,
+                                                       "2000-01-01 00:00:00")
+    assert [(r[2], r[3]) for r in linhas] == [(edicao_video.COM_OS_DO_MOMENTO, "1 texto(s)"),
+                                              (edicao_video.SEM_OS_DO_MOMENTO, "erro (RuntimeError)")]
+
+
 def test_a_ia_recebe_os_momentos_e_os_textos_ficam_sempre_no_alto(monkeypatch):
     # Escolha do Rafael (13/11, P220 1): a IA recebe os momentos dos nossos textos e diz os lugares livres do
     # produto e do rosto em cada um; os textos ficam sempre no alto (nunca vão a outro lugar), e só o que cairia em
