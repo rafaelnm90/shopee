@@ -1,4 +1,5 @@
 """Os vídeos novos dos produtos que já venderam pelos vídeos do Rafael (videos_dos_campeoes): a busca, a fila e a faxina."""
+import asyncio
 import os
 import time
 from datetime import datetime, timedelta, timezone
@@ -601,6 +602,8 @@ def test_a_ia_compara_o_video_com_a_foto_do_anuncio_e_nao_so_com_o_nome(monkeypa
         pedidos.append((arquivo, prompt, imagens))
         return respostas[len(pedidos) - 1]
     monkeypatch.setattr(api_gemini, "analisar_video_gemini", ia)
+    # Antes, só os quadros dele: o vídeo que não abre segue para a conferência inteira.
+    monkeypatch.setattr(campeoes, "_alguns_quadros", lambda _arquivo: [])
 
     def conferir(*da_ia, foto=b"foto"):
         pedidos.clear()
@@ -660,10 +663,11 @@ def test_o_produto_pedido_ganha_o_video_que_ja_existe_nos_grupos(base):
     # Ele vai só ao pedido: não entra na fila dos horários nem conta como o de um campeão, e ninguém mais o recebe.
     assert campeoes.na_frente(AGORA) == [] and not campeoes.eh_de_campeao(video["id"]) and campeoes.so_do_rafael(f"viral:{video['id']}")
     assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?", campeoes.PROCESSO_DO_PEDIDO) == (
-        campeoes.GUARDADO, "3 post(s), 0 de outro anúncio; 1 outro produto no vídeo, 1 guardado")
-    # O mesmo produto pedido de novo, antes de o vídeo ser usado, volta na hora, sem outra busca.
+        campeoes.GUARDADO, "3 post(s), 0 de outro anúncio, em 0 s; 1 outro produto no vídeo, 2 guardado")
+    # O mesmo produto pedido de novo, antes de o vídeo ser usado, volta na hora, sem outra busca: qualquer um dos dois que a IA
+    # confirmou ao mesmo tempo serve.
     buscas = len(conta.buscas)
-    assert rodar(campeoes.procurar_um(conta, DO_PEDIDO, AGORA))["id"] == video["id"] and len(conta.buscas) == buscas
+    assert rodar(campeoes.procurar_um(conta, DO_PEDIDO, AGORA))["item"] == "88" and len(conta.buscas) == buscas
 
 
 def test_sem_video_nos_grupos_o_pedido_nao_ganha_um_errado(base):
@@ -676,6 +680,86 @@ def test_sem_video_nos_grupos_o_pedido_nao_ganha_um_errado(base):
     base.respostas = {f"vídeo {n}": None for n in range(1, 9)}
     assert rodar(campeoes.procurar_um(conta, dict(DO_PEDIDO, item="89"), AGORA)) is None
     detalhe = consultar("SELECT detalhe FROM registro_processos WHERE processo = ? ORDER BY rowid DESC", campeoes.PROCESSO_DO_PEDIDO)[0]
-    assert detalhe.endswith(f"{campeoes.SEM_RESPOSTA_SEGUIDAS} sem resposta da IA")
+    assert detalhe.endswith(f"{campeoes.DE_CADA_VEZ} sem resposta da IA")
     base.sem_foto = {"90"}
     assert rodar(campeoes.procurar_um(conta, dict(DO_PEDIDO, item="90"), AGORA)) is None
+
+
+def test_a_busca_interrompida_diz_no_registro_ate_onde_foi(base, monkeypatch):
+    # 25/12/2026: a busca do produto pedido passou dos 5 minutos duas vezes, e o registro só dizia que ela demorou.
+    async def olhar(post, *_a):
+        if post.id > campeoes.DE_CADA_VEZ:
+            raise asyncio.CancelledError
+        return campeoes.OUTRO_PRODUTO
+    monkeypatch.setattr(campeoes, "_olhar", olhar)
+    conta = _Conta(*[_Post(n, horas=n) for n in range(1, 7)])
+    with pytest.raises(asyncio.CancelledError):
+        rodar(campeoes.procurar_um(conta, DO_PEDIDO, AGORA))
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?", campeoes.PROCESSO_DO_PEDIDO) == (
+        "interrompida", f"6 post(s), 0 de outro anúncio, em 0 s; {campeoes.DE_CADA_VEZ} outro produto no vídeo")
+
+    async def nada_do_telegram(*_a):
+        raise asyncio.CancelledError
+    monkeypatch.setattr(campeoes, "_posts", nada_do_telegram)
+    with pytest.raises(asyncio.CancelledError):
+        rodar(campeoes.procurar_um(conta, dict(DO_PEDIDO, item="91"), AGORA))
+    assert consultar("SELECT detalhe FROM registro_processos WHERE processo = ? ORDER BY rowid DESC", campeoes.PROCESSO_DO_PEDIDO) == (
+        "procurando no Telegram",)
+
+
+def test_o_video_que_mostra_outro_produto_para_nos_quadros(monkeypatch):
+    # A maioria dos posts achados é de outro produto, e o vídeo inteiro demora a subir para a IA: seis quadros bastam para esses.
+    monkeypatch.undo()
+    pedidos, resposta, vistos = [], {}, []
+
+    async def pelos_quadros(texto, imagens=None):
+        pedidos.append((texto, imagens))
+        return resposta["quadros"]
+
+    async def inteiro(arquivo, _prompt, imagens=None):
+        vistos.append(arquivo)
+        return resposta["inteiro"]
+    resposta["inteiro"] = '{"confere": true}'
+    sorteio, registros = [campeoes.CONFERE_OS_QUADROS], []
+    monkeypatch.setattr(campeoes.random, "random", lambda: sorteio[0])
+    monkeypatch.setattr(campeoes.registro_processos, "registrar",
+                        lambda _robo, processo, resultado, *_a, ok=None: registros.append((processo, resultado, ok)))
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", pelos_quadros)
+    monkeypatch.setattr(api_gemini, "analisar_video_gemini", inteiro)
+    monkeypatch.setattr(campeoes, "_alguns_quadros", lambda _arquivo: [b"q1", b"q2"])
+
+    def conferir(da_ia, **do_campeao):
+        vistos.clear()
+        resposta["quadros"] = da_ia
+        return rodar(campeoes._e_o_produto("v.mp4", {"nome": "Chinelo Confortável", **do_campeao}, b"foto"))
+    outro = '{"produto_do_video": "uma panela", "pode_ser": false}'
+    assert conferir(outro) is False and not vistos
+    texto, imagens = pedidos[0]
+    assert '"Chinelo Confortável"' in texto and "Na dúvida, true" in texto and [dados for dados, _tipo in imagens] == [b"foto", b"q1", b"q2"]
+    # O sim, a dúvida e a falta de resposta seguem para o vídeo inteiro, que é quem confirma.
+    for da_ia in ('{"pode_ser": true}', "não sei", None, '{"pode_ser": "talvez"}'):
+        assert conferir(da_ia) is True and len(vistos) == campeoes.VEZES_DA_IA
+    # Um em cada quatro dos que param nos quadros vai também ao vídeo inteiro, e o registro conta se eles acertaram; o do pedido do
+    # Rafael, que está esperando, não.
+    sorteio[0] = 0.0
+    assert conferir(outro, pedido=True) is False and not vistos and not registros
+    assert conferir(outro) is True and len(vistos) == campeoes.VEZES_DA_IA
+    resposta["inteiro"] = '{"confere": false}'
+    assert conferir(outro) is False and len(vistos) == 1
+    resposta["inteiro"] = None
+    assert conferir(outro) is None
+    assert registros == [(campeoes.PROCESSO_DOS_QUADROS, campeoes.QUADROS_ERRADOS, False),
+                         (campeoes.PROCESSO_DOS_QUADROS, campeoes.QUADROS_CERTOS, True)]
+
+
+def test_os_quadros_da_olhada_vem_do_video_inteiro(tmp_path):
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        pytest.skip("sem o ffmpeg")
+    video = str(tmp_path / "v.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=3:size=320x568:rate=10", "-pix_fmt", "yuv420p", video],
+                   check=True)
+    feitos = campeoes._alguns_quadros(video)
+    assert len(feitos) == campeoes.QUADROS_DA_OLHADA and all(quadro.startswith(b"\xff\xd8") for quadro in feitos)
+    assert len(set(feitos)) == len(feitos) and campeoes._alguns_quadros(str(tmp_path / "nao_ha.mp4")) == []
