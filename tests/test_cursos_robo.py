@@ -607,6 +607,95 @@ def test_entrar_no_curso_em_etapas_escolhe_o_email_e_escreve_a_senha_so_no_campo
     assert (540, 1108) in celular.toques
 
 
+def _no_do_site(classe, caixa, texto="", senha=False, foco=False, clicavel=False, dica="", pacote="com.android.chrome"):
+    x1, y1, x2, y2 = caixa
+    return (f'<node class="android.{classe}" package="{pacote}" text="{texto}" hint="{dica}" password="{str(senha).lower()}" '
+            f'focused="{str(foco).lower()}" clickable="{str(clicavel).lower()}" bounds="[{x1},{y1}][{x2},{y2}]" />')
+
+
+class LoginComCodigoOuSenha:
+    """
+    O login do curso guardado 3, como as telas do Motorola de 25/12/2026, às 16h: o e-mail leva à tela que pede o código, com
+    o teclado aberto e o aviso de cookies por cima do "Entrar com senha"; ele leva à página dos dois campos, com o do e-mail
+    vazio e a senha embaixo do teclado.
+    """
+    CAMPOS = {"email": (70, 1143, 1008, 1256), "senha": (70, 1435, 1008, 1549)}
+
+    def __init__(self, com_a_senha=True):
+        self.tela, self.foco, self.teclado, self.cookies = "email", None, False, True
+        self.com_a_senha, self.campos, self.toques, self.teclas = com_a_senha, {"email": "", "senha": ""}, [], []
+
+    def dump_hierarchy(self):
+        teclado = _no_do_site("widget.FrameLayout", (5, 1774, 112, 1928), "q", pacote="com.google.android.inputmethod.latin")
+        nos = [BARRA_DO_CHROME]
+        if self.tela == "email":
+            nos.append(_no_do_site("widget.EditText", self.CAMPOS["email"], foco=bool(self.foco), dica="Digite seu e-mail"))
+            nos.append(_no_do_site("widget.Button", (70, 1296, 1008, 1422), "Entrar", clicavel=True))
+        elif self.tela == "codigo":
+            nos.append(_no_do_site("widget.TextView", (70, 965, 1000, 1054), "copie o código e insira aqui"))
+            nos += [_no_do_site("widget.EditText", (112 + 147 * n, 1180, 246 + 147 * n, 1309), foco=not n) for n in range(6)]
+            if not self.teclado and self.cookies:
+                nos.append(_no_do_site("widget.TextView", (70, 1771, 708, 1860), "Este site utiliza cookies"))
+                nos.append(_no_do_site("widget.Button", (70, 2264, 1008, 2353), "OK", clicavel=True))
+            elif not self.teclado and self.com_a_senha:
+                nos.append(_no_do_site("widget.Button", (74, 1740, 1006, 1856), "Entrar com senha", clicavel=True))
+        elif self.tela == "senha":
+            nos.append(_no_do_site("widget.EditText", self.CAMPOS["email"], foco=self.foco == "email",
+                                   dica="Digite seu e-mail ou usuário"))
+            if self.foco == "senha":
+                nos.append(_no_do_site("widget.EditText", self.CAMPOS["senha"], senha=True, foco=True))
+        else:
+            return TELA_DO_CURSO
+        pagina = f'<node class="android.webkit.WebView" bounds="[0,267][1080,2394]">{"".join(nos)}</node>'
+        return f'<hierarchy>{pagina}{teclado if self.teclado else ""}</hierarchy>'
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        if self.tela == "codigo" and not self.teclado:
+            if self.cookies and 2264 <= y <= 2353:
+                self.cookies = False
+            elif not self.cookies and self.com_a_senha and 1740 <= y <= 1856:
+                self.tela, self.teclado, self.foco = "senha", True, None
+        elif self.tela in ("email", "senha") and 1143 <= y <= 1256:
+            self.foco, self.teclado = "email", True
+
+    def escrever(self, texto):
+        self.campos[self.foco] = texto
+
+    def press(self, tecla):
+        self.teclas.append(tecla)
+        if tecla == "back":
+            assert self.teclado, "a tecla voltar sem o teclado volta a página"
+            self.teclado = False
+        elif tecla == cursos_robo.TECLA_TAB:
+            self.foco = "senha"
+        elif self.tela == "email" and self.campos["email"] == EMAIL_DO_TESTE:
+            self.tela, self.teclado, self.campos = "codigo", True, {"email": "", "senha": ""}
+        elif self.tela == "senha" and self.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE}:
+            self.tela = "dentro"
+
+
+def test_o_site_que_pede_o_codigo_deixa_entrar_com_a_senha(bm, monkeypatch):
+    # 25/12/2026, às 16h: "o site pediu um código para entrar", com o "Entrar com senha" embaixo do teclado e do aviso de
+    # cookies. O Rafael: "Acho melhor pela senha tbm".
+    _guardar_a_lista({"nome": "Curso", "link": "https://plataforma.exemplo", "login": EMAIL_DO_TESTE,
+                      "senha": SENHA_DO_TESTE})
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda *a: casos.append(a))
+    escrever = lambda d, texto: d.escrever(texto)
+    nada = lambda tela, alvo: None
+    celular = LoginComCodigoOuSenha()
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (True, "login feito")
+    assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE} and celular.tela == "dentro"
+    assert celular.teclas == ["enter", "back", cursos_robo.TECLA_TAB, "enter"] and casos == []
+    assert (539, 2308) in celular.toques and (540, 1798) in celular.toques
+    # Nada é escrito nos quadradinhos do código, e o site sem o botão da senha para como antes, com a tela nos casos.
+    celular = LoginComCodigoOuSenha(com_a_senha=False)
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (
+        False, cursos_robo.PEDIU_O_CODIGO)
+    assert celular.tela == "codigo" and celular.campos == {"email": "", "senha": ""} and len(casos) == 1
+
+
 def test_entrar_no_curso_em_etapas_para_no_codigo_sem_escrever_a_senha(bm, monkeypatch):
     _guardar_a_lista({"nome": "Curso", "link": "https://plataforma.exemplo", "login": EMAIL_DO_TESTE,
                       "senha": SENHA_DO_TESTE})
