@@ -692,6 +692,17 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - nada mais da edição entra na coluna: contorno, etiqueta, ícone, balão. O molde a tem como zona proibida e recusa o plano;
     - as folhas do `como_ele_ve.py` pintam a coluna de vermelho: olhar cada legenda contra ela;
     - o texto por cima da seta (acima de y 1050) não tem os ícones, e vai até a borda que o app mostra.
+78. **O rosto embaixo da barra de busca, e a abertura que nasce do gesto da peça (25/12, 18h35).** O vídeo do homem de terno vinha com a
+    cabeça encostada no alto, atrás da busca do app. Desci a imagem 200 px e continuei a parede para cima, repetindo a média das primeiras
+    linhas com um grão leve: em parede de ripas, cortina e porta, que são verticais, a emenda não aparece. A abertura foi o próprio paletó
+    fechado: a frase no forro de cetim, dentro da gola, o botão que passa pela casa e as duas abas que giram para os lados (uns 7 min para
+    desenhar, porque o tecido, a sombra e a dobra saem de contas simples). **Regras**:
+    - pessoa com o rosto acima de y 210 (de 1920): conferir se o alto é liso ou de linhas verticais e descer a imagem até o cabelo ficar
+      embaixo da busca; o que sai embaixo fica atrás do cartão do produto;
+    - procurar a abertura no gesto que a pessoa faz com o produto (abotoar, abrir o zíper, amarrar, virar a página), antes de um efeito;
+    - o avesso e a sombra vendem o desenho: avesso escuro, com um fio de brilho no meio da dobra, e nunca uma cor viva e chapada;
+    - em roupa clara, a faixa de luz bem fraca (0,09), porque o branco estoura;
+    - gravação a 24 quadros: passar a 30 pelo movimento calculado, com o quadro mais perto onde a mão é rápida, sem fantasma.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
