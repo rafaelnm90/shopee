@@ -177,10 +177,10 @@ function secaoDaChave(titulo, { tem, frase, formulario }) {
 
 /** Como estão os links diretos, em uma frase. */
 function fraseDosLinks(links) {
-  if (!links) return "Sem eles, o Abrir muitas vezes cai na tela inicial do streaming. Com esta chave, ele vai direto à página do título na HBO Max, Netflix, Prime Video, Disney+, Globoplay, Crunchyroll, Mercado Play, Pluto TV e outros. Você põe uma vez só, e ela vale para todos os celulares.";
+  if (!links) return "Sem eles, o Abrir muitas vezes cai na tela inicial do streaming. Com esta chave, ele vai direto à página do título na HBO Max, Netflix, Prime Video, Disney+, Globoplay, Crunchyroll, Mercado Play, Pluto TV e outros, e a ficha mostra também onde ele está de graça. Você põe uma vez só, e ela vale para todos os celulares.";
   if (links.parados === "cota") return "As mil consultas grátis do mês acabaram. O que o app já achou continua abrindo direto, e o resto volta sozinho quando elas se renovarem.";
   if (links.parados === "chave") return "O Movie of the Night parou de aceitar a chave. Copie a de agora e troque aqui.";
-  return "Ligados: o Abrir vai direto à página do título. A chave está guardada no servidor do app, e não no celular.";
+  return "Ligados: o Abrir vai direto à página do título, e a ficha mostra também onde ele está de graça. A chave está guardada no servidor do app, e não no celular.";
 }
 
 export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, aoMudarLinks, versao }) {

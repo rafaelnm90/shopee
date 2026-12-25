@@ -207,8 +207,8 @@ async function comLinks() {
   return dono;
 }
 const FAROL = [
-  { servico: "hbo", link: "https://play.hbomax.com/movie/88888888-2222-3333-4444-555555555555" },
-  { servico: "apple", link: "https://tv.apple.com/br/movie/o-farol-sumido/umc.cmc.mentira0filme0sumido?playableId=tvs.1" },
+  { servico: "hbo", link: "https://play.hbomax.com/movie/88888888-2222-3333-4444-555555555555", tipo: "subscription" },
+  { servico: "apple", link: "https://tv.apple.com/br/movie/o-farol-sumido/umc.cmc.mentira0filme0sumido?playableId=tvs.1", tipo: "rent" },
 ];
 
 test("os links diretos: só com a chave certa, e cada título é perguntado uma vez só", async () => {
@@ -256,6 +256,40 @@ test("as páginas guardadas valem por um mês, e, sem a do streaming procurado, 
   assert.deepEqual(await pedir(), ["tv/76331", "tv/1"], "o que falta pode ter chegado ao streaming depois da resposta guardada");
   agora = comeco + 31 * dia;
   assert.deepEqual(await pedir(), ["movie/900002", "tv/76331", "tv/1"]);
+});
+
+test("os lugares grátis: o servidor guarda o jeito de ver, e a resposta vale só até um deles sair", async (t) => {
+  const dono = await comLinks();
+  const comeco = Date.now();
+  const dia = 24 * 60 * 60 * 1000;
+  let agora = comeco;
+  t.mock.method(Date, "now", () => agora);
+  const deGraca = async (titulo) => {
+    const { opcoes, ate } = (await dono("GET", `/api/links/${titulo}`)).dados;
+    return [opcoes.filter((o) => o.tipo === "free").map((o) => o.servico), Math.round((ate - comeco) / dia)];
+  };
+  const saiEm = (dias) => [200, { streamingOptions: { br: [
+    { service: { id: "prime" }, type: "rent", link: "https://www.primevideo.com/detail/A", expiresOn: Math.round((comeco + 2 * dia) / 1000) },
+    { service: { id: "plutotv" }, type: "free", link: "https://pluto.tv/br/movies/B", expiresOn: Math.round((comeco + dias * dia) / 1000) },
+  ] } }];
+  assert.deepEqual(await deGraca("movie/598"), [["plutotv"], 30]);
+
+  // A guardada antes de o servidor saber o que é grátis é perguntada de novo, sem esperar vencer.
+  const linha = ambiente.BANCO.prepare("UPDATE links SET opcoes = ?1 WHERE titulo = 'movie/598'");
+  await linha.bind('[{"servico":"plutotv","link":"https://pluto.tv/br/movies/0123456789abcdef01234567/"}]').run();
+  assert.deepEqual(await deGraca("movie/598"), [["plutotv"], 30]);
+  assert.equal(perguntas.length, 2);
+
+  recusas = [saiEm(5)];
+  assert.deepEqual(await deGraca("movie/7"), [["plutotv"], 5], "o que sai do aluguel não interessa");
+  agora = comeco + 4 * dia;
+  await deGraca("movie/7");
+  assert.equal(perguntas.length, 3);
+  agora = comeco + 6 * dia;
+  recusas = [saiEm(5)];
+  assert.deepEqual(await deGraca("movie/7"), [["plutotv"], 36], "a data que já passou quando a resposta veio não faz perguntar todo dia");
+  await deGraca("movie/7");
+  assert.equal(perguntas.length, 4);
 });
 
 test("com as perguntas do mês acabadas, vale o que já foi achado, e o servidor não insiste", async (t) => {

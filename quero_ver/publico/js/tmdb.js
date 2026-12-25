@@ -9,7 +9,7 @@ import { ErroDaFonte, esperar, hoje } from "./base.js";
 import { anosDe, ondeVer, semLugar } from "./filtros.js";
 import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
 import { pedirAoServidor } from "./servidor.js";
-import { SERVICOS, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
+import { SERVICOS, dadosDoServico, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
 
 const LINGUA = "pt-BR";
 const PAIS = "BR";
@@ -237,6 +237,16 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     return provedores;
   }
 
+  /** Os lugares grátis de uma resposta da API dos links, com o nome e o logo do TMDB e a página do título em cada um. */
+  async function osGratis(opcoes, paginas) {
+    const quais = new Set(opcoes.filter((o) => o.tipo === "free" && NOS_LINKS[o.servico]).map((o) => NOS_LINKS[o.servico]));
+    const conhecidos = quais.size ? await servicos() : [];
+    return [...quais].map((s) => {
+      const { nome, logo } = conhecidos.find((c) => c.s === s) || dadosDoServico(s);
+      return { s, nome, logo, link: paginas[s] };
+    });
+  }
+
   /**
    * O onde assistir de uma série, pela resposta inteira dela. Na semana da estreia o TMDB pode ainda não saber de quase país
    * nenhum: vale então o streaming da emissora. Com muitos países respondidos e o Brasil não, a série não veio para cá.
@@ -356,7 +366,8 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     /**
      * A página de cada título dentro dos streamings: um Map de id para {links, faltou}, com os links por quem abre o título
      * ({streaming: endereço}). Com `links`, a que o Wikidata não tem é pedida ao servidor, que gasta uma pergunta da API por
-     * título. O que ficou sem essa resposta vem com `faltou`: vale procurar de novo.
+     * título; a mesma resposta diz onde ele está de graça (`deGraca`, que vale até `deGracaAte`), e o título com `semGratis`
+     * é perguntado só por isso. O que ficou sem resposta vem com `faltou`: vale procurar de novo.
      */
     async paginas(titulos, { links = false, sinal } = {}) {
       const achadas = new Map(titulos.map((t) => [t.id, { links: {}, faltou: false }]));
@@ -377,13 +388,15 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       }
       /** Os streamings do título que a API cobre, com o nome que ela dá, e de que ainda não há a página. */
       const semPagina = (t) => Object.keys(NOS_LINKS).filter((nome) => t.em.some((s) => quemAbre(s) === NOS_LINKS[nome]) && !achadas.get(t.id).links[NOS_LINKS[nome]]);
-      const faltam = links ? titulos.filter((t) => t.tmdb && semPagina(t).length) : [];
+      const faltam = links ? titulos.filter((t) => t.tmdb && (t.semGratis || semPagina(t).length)) : [];
       for (let i = 0; i < faltam.length; i += LINKS_POR_VEZ) await Promise.all(faltam.slice(i, i + LINKS_POR_VEZ).map(async (t) => {
+        const achado = achadas.get(t.id);
         try {
-          const { opcoes } = await porLinks(`${CAMINHO[t.tipo]}/${t.tmdb}`, semPagina(t), sinal);
+          const { opcoes, ate } = await porLinks(`${CAMINHO[t.tipo]}/${t.tmdb}`, semPagina(t), sinal);
           for (const { servico, link } of opcoes) guardar(t, NOS_LINKS[servico], link);
+          Object.assign(achado, { deGraca: await osGratis(opcoes, achado.links), deGracaAte: ate });
         } catch {
-          achadas.get(t.id).faltou = true;
+          achado.faltou = true;
         }
       }));
       return achadas;

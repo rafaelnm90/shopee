@@ -103,8 +103,11 @@ export function responderWikidata(consulta) {
 }
 
 export const CHAVE_DOS_LINKS = "chave-de-mentira-dos-links-diretos";
-/** As páginas que a API dos links conhece, por título: [serviço, jeito de ver, endereço]. */
+/** As páginas que a API dos links conhece, por título: [serviço, jeito de ver, endereço, quando sai de lá]. */
 const NOS_LINKS = {
+  // De graça em lugares que o TMDB não diz: a Pluto TV, que ele conhece de outros títulos, e o Mercado Play, que nem isso.
+  "movie/598": [["globoplay", "subscription", "https://globoplay.globo.com/cidade-de-deus/t/0MENTIRA00/"], ["prime", "rent", "https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0002"], ["plutotv", "free", "https://pluto.tv/br/movies/0123456789abcdef01234567/", "2099-01-01"]],
+  "movie/313369": [["mercadoplay", "free", "https://play.mercadolivre.com.br/assistir/la-la-land/0123456789abcdef0123456789abcdef"]],
   "movie/238": [["paramount", "subscription", "https://www.paramountplus.com/br/movies/video/mentira0chefao0mentira/"]],
   "movie/900002": [["hbo", "subscription", "https://play.hbomax.com/movie/88888888-2222-3333-4444-555555555555"], ["apple", "rent", "https://tv.apple.com/br/movie/o-farol-sumido/umc.cmc.mentira0filme0sumido?playableId=tvs.1"], ["apple", "buy", "https://tv.apple.com/br/movie/o-farol-sumido/umc.cmc.mentira0filme0sumido?playableId=tvs.1"]],
   "tv/76331": [["hbo", "subscription", "https://play.hbomax.com/show/77777777-2222-3333-4444-555555555555"]],
@@ -116,7 +119,7 @@ export function responderLinks(url, chave) {
   if (chave !== CHAVE_DOS_LINKS) return [401, { message: "Invalid API key" }];
   const titulo = decodeURIComponent(url.pathname.split("/shows/")[1] || "");
   if (!NOS_LINKS[titulo]) return [404, { message: "Show not found" }];
-  return [200, { itemType: "show", tmdbId: titulo, streamingOptions: { br: NOS_LINKS[titulo].map(([id, type, link]) => ({ service: { id, name: id, homePage: "https://exemplo.invalid/" }, type, link, expiresSoon: false, availableSince: 1 })) } }];
+  return [200, { itemType: "show", tmdbId: titulo, streamingOptions: { br: NOS_LINKS[titulo].map(([id, type, link, sai]) => ({ service: { id, name: id, homePage: "https://exemplo.invalid/" }, type, link, expiresSoon: false, ...(sai && { expiresOn: Date.parse(sai) / 1000 }), availableSince: 1 })) } }];
 }
 
 const SINOPSE = "Uma família importante aceita cuidar do planeta mais perigoso do universo, o único que produz a substância mais valiosa que existe. Quando a traição chega, o herdeiro foge para o deserto e precisa ganhar a confiança do povo de lá.";

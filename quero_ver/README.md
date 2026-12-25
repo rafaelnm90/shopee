@@ -57,6 +57,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 25/12/2026, num vídeo da tela dos streamings: "quando clico em outro stream, ele sai, tá vendo? Não gostaria que ele
   saísse", e devia ter "um botão pra sair". Por isso os streamings ficam numa lista só, com todos e com busca pelo nome, que
   continua aberta enquanto ele acende quantos quiser e só sai pelo Fechar a lista, pela seta ou pelo voltar do celular.
+- 25/12/2026: "Abrem sim", dos links da Cidade de Deus na Pluto TV e da Duna no Mercado Play, os dois de graça e fora do que o
+  TMDB sabe. Por isso o onde assistir mostra também os lugares grátis que só a API dos links conhece. O TMDB continua mandando
+  nos que ele conhece, porque é conferido todo dia, e achar um lugar desses não conta como "Chegou": ele já estava lá.
 
 ## Onde fica cada coisa
 
@@ -118,10 +121,10 @@ Nesse dia, o `paginas.js` tinha 226 páginas, 213 delas da HBO Max.
 
 Os links diretos vêm da [Streaming Availability API](https://docs.movieofthenight.com/), do Movie of the Night, que sabe a
 página de cada título na HBO Max, Netflix, Prime Video, Disney+, Globoplay, Crunchyroll, Mercado Play, Pluto TV e outros do
-Brasil. O plano grátis dá mil consultas por mês, sem cobrar o que passar, e deixa guardar as respostas: por isso o servidor
-pergunta uma vez por título, só do que o Wikidata não tem, e guarda por um mês (na tabela `links`); a resposta sem a página
-do streaming procurado, por 4 dias, porque o título pode ter chegado lá depois. Com as consultas do mês acabadas, vale o que já
-está guardado. Na HBO Max, a tabela e o Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de
+Brasil, e onde ele está de graça. O plano grátis dá mil consultas por mês, sem cobrar o que passar, e deixa guardar as
+respostas: por isso o servidor pergunta uma vez por título, só dos que a pessoa quer ver ou abre, e guarda por um mês (na tabela
+`links`), ou até o dia em que um lugar grátis dela sai; a resposta sem a página do streaming procurado, por 4 dias, porque o
+título pode ter chegado lá depois. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e o Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de
 102 das 1.769 séries (contados em 25/12/2026).
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia

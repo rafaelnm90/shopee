@@ -239,7 +239,8 @@ export function juntarFicha(antes, ficha, meus, agora = Date.now()) {
     ...antes,
     ...Object.fromEntries(Object.entries(campos).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length))),
     // O onde assistir troca inteiro, porque o streaming de que o título saiu não pode ficar; as páginas já achadas ficam.
-    onde: comLinks(ficha.onde, (s) => s.link || linksDe(antes.onde)[quemAbre(s)]),
+    onde: comLinks(ficha.onde, (s) => s.link || linksDe(antes)[quemAbre(s)]),
+    deGraca: foraDoTmdb(antes.deGraca, ficha.onde),
     sinopseEmIngles: ficha.sinopse ? ficha.sinopseEmIngles : antes.sinopseEmIngles,
     id: antes.id,
     estado: antes.estado,
@@ -365,8 +366,11 @@ function agendarProcura() {
 
 const GRUPOS_DO_ONDE = ["assinatura", "gratis", "aluguel", "compra"];
 
-/** Os endereços que o onde assistir já tem, por quem abre o título: {streaming: endereço}. */
-const linksDe = (onde) => Object.fromEntries(GRUPOS_DO_ONDE.flatMap((g) => onde?.[g] || []).filter((s) => s.link).map((s) => [quemAbre(s), s.link]));
+/** Os endereços que o título já tem, por quem o abre: {streaming: endereço}. */
+const linksDe = ({ onde, deGraca = [] }) => Object.fromEntries([...deGraca, ...GRUPOS_DO_ONDE.flatMap((g) => onde?.[g] || [])].filter((s) => s.link).map((s) => [quemAbre(s), s.link]));
+
+/** Os lugares grátis que o TMDB não diz. Do streaming que ele conhece vale a palavra dele, que é conferida todo dia. */
+const foraDoTmdb = (deGraca = [], onde) => deGraca.filter(({ s }) => !ondeVer({ onde }).some((outro) => outro.s === s));
 
 /** O onde assistir com o endereço que `achar` der a cada streaming. */
 function comLinks(onde, achar) {
@@ -378,16 +382,16 @@ function comLinks(onde, achar) {
   return { ...onde, ...Object.fromEntries(GRUPOS_DO_ONDE.filter((g) => onde[g]).map((g) => [g, onde[g].map(comLink)])) };
 }
 
-/** As páginas achadas nesta abertura do app, também as dos títulos de fora da lista: id para {links, em}. */
+/** O que foi achado nesta abertura do app, também dos títulos de fora da lista: id para {links, em, deGraca, deGracaAte}. */
 const paginas = new Map();
 const procurando = new Set();
 /** Cada onde assistir é procurado uma vez só por abertura do app, com ou sem sucesso. */
 const jaProcurados = new Set();
 
-/** O título com as páginas que o app sabe dele: a conferida vale mais que a que ele achou. */
+/** O título com as páginas e os lugares grátis que o app sabe dele: a página conferida vale mais que a que ele achou. */
 export function comPaginas(t) {
-  const { links = {}, em = t.paginasEm } = paginas.get(t.id) || {};
-  return { ...t, onde: comLinks(t.onde, (s) => paginaConferida(s, t) || s.link || links[quemAbre(s)]), paginasEm: em };
+  const { links = {}, em = t.paginasEm, deGraca = t.deGraca, deGracaAte = t.deGracaAte } = paginas.get(t.id) || {};
+  return { ...t, onde: comLinks(t.onde, (s) => paginaConferida(s, t) || s.link || links[quemAbre(s)]), deGraca: foraDoTmdb(deGraca, t.onde), deGracaAte, paginasEm: em };
 }
 
 export const procurandoPagina = (t) => procurando.has(t.id);
@@ -407,22 +411,28 @@ export function ondeFaltaPagina(t) {
   return (daAssinatura.length ? daAssinatura : ondeAlugar(t)).slice(0, estado.fonte?.automatica ? Infinity : STREAMINGS_POR_TITULO).filter((s) => !s.link && exemploDaPagina(s));
 }
 
-/** Procura as páginas que faltam. As dos títulos da lista ficam guardadas com eles; sem resposta, o Abrir segue pela busca. */
+/** Falta perguntar à API dos links se o título, já lançado, está de graça em algum lugar, ou o que ela disse já venceu. */
+const faltaOGratis = (t) => Boolean(estado.links && !estado.links.parados && t.tmdb && !(t.estreia > hoje()) && !(t.deGracaAte > Date.now()));
+
+/**
+ * Procura as páginas que faltam e, com os links ligados, os lugares grátis. O dos títulos da lista fica guardado com eles;
+ * sem resposta, o Abrir segue pela busca.
+ */
 export async function acharPaginas(titulos) {
   const { fonte } = estado;
   if (!fonte?.paginas) return;
   const vez = (t) => `${t.id}|${t.ondeEm || 0}`;
-  const quais = titulos.map(comPaginas).filter((t) => !jaProcurados.has(vez(t)) && ondeFaltaPagina(t).length);
+  const quais = titulos.map(comPaginas).filter((t) => !jaProcurados.has(vez(t)) && (ondeFaltaPagina(t).length || faltaOGratis(t)));
   for (let i = 0; i < quais.length; i += PAGINAS_POR_VEZ) {
     const leva = quais.slice(i, i + PAGINAS_POR_VEZ);
     for (const t of leva) procurando.add(t.id) && jaProcurados.add(vez(t));
     mudou();
-    const achadas = await fonte.paginas(leva.map((t) => ({ ...t, em: ondeFaltaPagina(t) })), { links: Boolean(estado.links) }).catch(() => null);
+    const achadas = await fonte.paginas(leva.map((t) => ({ ...t, em: ondeFaltaPagina(t), semGratis: faltaOGratis(t) })), { links: Boolean(estado.links) }).catch(() => null);
     for (const t of leva) {
       procurando.delete(t.id);
       if (!achadas) continue;
-      const { links = {}, faltou } = achadas.get(t.id) || {};
-      paginas.set(t.id, { links: { ...linksDe(t.onde), ...links }, em: faltou ? undefined : Date.now() });
+      const { links = {}, faltou, deGraca, deGracaAte } = achadas.get(t.id) || {};
+      paginas.set(t.id, { links: { ...linksDe(t), ...links }, em: faltou ? undefined : Date.now(), deGraca, deGracaAte });
       if (estado.titulos.has(t.id) && !(faltou && !Object.keys(links).length)) guardar(comPaginas(estado.titulos.get(t.id)));
     }
     mudou();

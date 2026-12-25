@@ -262,10 +262,10 @@ test("os links diretos: só o que o Wikidata não tem é perguntado, uma pergunt
   const achadas = await fonte.paginas(titulos, { links: true });
   assert.deepEqual(pedidos, ["movie/2565 prime hbo apple", "tv/70523 netflix", "movie/7 hbo"], "e o servidor sabe de que streamings falta a página");
   assert.equal(doWikidata.length, 1);
-  assert.deepEqual(achadas.get("filme-2565"), { faltou: false, links: {
+  assert.deepEqual(achadas.get("filme-2565").links, {
     hbomax: "https://play.hbomax.com/movie/ad25738a-89e2-42a4-ad92-fab3bcc27dd7",
     prime: "https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0001",
-  } });
+  });
   assert.deepEqual(titulos.map((t) => achadas.get(t.id).faltou), [false, false, false, false, false, true]);
   await fonte.paginas(titulos);
   assert.equal(pedidos.length, 3, "sem a chave dos links, ninguém pergunta");
@@ -273,6 +273,33 @@ test("os links diretos: só o que o Wikidata não tem é perguntado, uma pergunt
   const semWikidata = doTmdb({ noWikidata: async () => { throw new ErroDaFonte("fora"); }, porLinks: async () => ({ opcoes: [] }) }).fonte;
   assert.equal((await semWikidata.paginas([titulos[2]], { links: true })).size, 1, "com os links, a queda do Wikidata não para a procura");
   await assert.rejects(semWikidata.paginas([titulos[2]]), { motivo: "fora" });
+});
+
+test("os lugares grátis vêm na mesma resposta dos links, com o nome e o logo do TMDB, e também de quem não tem página a procurar", async () => {
+  const pedidos = [];
+  const { fonte } = doTmdb({ porLinks: async (titulo, falta) => {
+    pedidos.push([titulo, ...falta].join(" "));
+    return { ate: 99, opcoes: [
+      { servico: "globoplay", tipo: "subscription", link: "https://globoplay.globo.com/cidade-de-deus/t/0MENTIRA00/" },
+      { servico: "plutotv", tipo: "free", link: "https://pluto.tv/br/movies/0123456789abcdef01234567/?utm=1" },
+      { servico: "mercadoplay", tipo: "free", link: "https://play.mercadolivre.com.br/em-outro-lugar" },
+      { servico: "curiosity", tipo: "free", link: "https://curiositystream.com/video/1" },
+    ] };
+  } });
+  const filme = (tmdb, mais) => ({ id: `filme-${tmdb}`, tipo: "filme", tmdb, em: [], ...mais });
+  const achadas = await fonte.paginas([filme(598, { semGratis: true }), filme(7)], { links: true });
+  assert.deepEqual(pedidos, ["movie/598"]);
+  assert.deepEqual(achadas.get("filme-598"), {
+    faltou: false, deGracaAte: 99,
+    links: { globoplay: "https://globoplay.globo.com/cidade-de-deus/t/0MENTIRA00/", pluto: "https://pluto.tv/br/movies/0123456789abcdef01234567/" },
+    deGraca: [
+      { s: "pluto", nome: "Pluto TV", logo: "/logo300.jpg", link: "https://pluto.tv/br/movies/0123456789abcdef01234567/" },
+      // Sem a página, ou fora da lista de streamings do TMDB, o lugar aparece do mesmo jeito.
+      { s: "mercadoplay", nome: "Mercado Play", logo: undefined, link: undefined },
+    ],
+  });
+  await fonte.paginas([filme(598, { semGratis: true })]);
+  assert.equal(pedidos.length, 1, "sem a chave dos links, ninguém pergunta");
 });
 
 test("sem sinopse em português, vem a inglesa com o aviso", async () => {

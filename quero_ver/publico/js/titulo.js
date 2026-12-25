@@ -74,6 +74,9 @@ const CAMPOS = {
   trailer: (v) => (typeof v === "string" && /^[\w-]{5,20}$/.test(v) ? v : null),
   onde,
   ondeEm: numero,
+  // Os lugares grátis que o TMDB não conhece, achados pela API dos links, e até quando vale a resposta dela.
+  deGraca: servicos,
+  deGracaAte: numero,
   // Quando o app perguntou onde ele está e ninguém soube dizer.
   perguntadoEm: numero,
   // Quando o app procurou a página do título nos streamings, com ou sem sucesso.

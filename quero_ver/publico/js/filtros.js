@@ -7,9 +7,12 @@ import { semOsDe, semRepetirObra } from "./titulo.js";
 /** O que está em cada streaming muda todo mês: depois disso, o achado de uma pesquisa do Claude não vale para outra. */
 const VALIDADE_DO_ACHADO = 31 * 24 * 60 * 60 * 1000;
 
+/** Onde é de graça: o que o TMDB sabe e o que só a API dos links conhece. */
+export const ondeDeGraca = (t) => semRepetir([...(t.onde?.gratis || []), ...(t.deGraca || [])]);
+
 /** Onde dá para ver sem pagar à parte (assinatura ou grátis), os streamings da pessoa primeiro. */
 export function ondeVer(t, meus = []) {
-  const todos = semRepetir([...(t.onde?.assinatura || []), ...(t.onde?.gratis || [])]);
+  const todos = semRepetir([...(t.onde?.assinatura || []), ...ondeDeGraca(t)]);
   return [...todos.filter((s) => meus.includes(s.s)), ...todos.filter((s) => !meus.includes(s.s))];
 }
 

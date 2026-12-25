@@ -6,7 +6,8 @@
  * - confere quem entra: o app tem um dono só, que cria a senha na primeira vez (/api/comecar, /api/entrar, /api/senha), e,
  *   com um CONVITE nos segredos do Worker, só pelo link que o traz: sem isso, a senha seria de quem achasse o endereço antes;
  * - pergunta ao TMDB no lugar do celular, para a chave nunca sair daqui (GET /api/tmdb/..., PUT /api/chave);
- * - sabe a página de cada título dentro dos streamings, para o Abrir cair nela (GET /api/links/..., PUT /api/links/chave).
+ * - sabe a página de cada título dentro dos streamings, para o Abrir cair nela, e onde ele está de graça (GET /api/links/...,
+ *   PUT /api/links/chave).
  *
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
  */
@@ -29,6 +30,8 @@ const UMA_HORA = 60 * 60 * 1000;
 /** As páginas de um título valem por um mês; sem a do streaming em que o app o procura, só por uns dias. */
 const VALIDADE_DOS_LINKS = 30 * 24 * UMA_HORA;
 const VALIDADE_SEM_A_PROCURADA = 4 * 24 * UMA_HORA;
+/** Os jeitos de ver que a API dos links conhece, do melhor ao pior: a mesma página pode vir em mais de um. */
+const JEITOS_DE_VER = ["free", "subscription", "addon", "rent", "buy"];
 /** Com as perguntas do mês acabadas ou a chave recusada, o servidor espera isto para perguntar de novo. */
 const PAUSA_DOS_LINKS = UMA_HORA;
 /** Quanto uma pergunta dos links pode demorar, e a espera antes de repetir a que foi recusada pela pressa. */
@@ -233,8 +236,8 @@ async function estadoDosLinks(gaveta) {
 }
 
 /**
- * As páginas de um título ("movie/2565") nos streamings do Brasil, que a API devolve todas de uma vez: [{servico, link}], ou
- * null para o título que ela não conhece.
+ * As páginas de um título ("movie/2565") nos streamings do Brasil, que a API devolve todas de uma vez: [{servico, link, tipo,
+ * ate}], o `tipo` é o jeito de ver, e o `ate`, quando ele sai de lá, se ela souber. Null é o título que ela não conhece.
  */
 async function perguntarPelosLinks(ambiente, chave, titulo) {
   const endereco = `${ambiente.LINKS || LINKS}/shows/${encodeURIComponent(titulo)}?country=br&series_granularity=show`;
@@ -258,22 +261,34 @@ async function perguntarPelosLinks(ambiente, chave, titulo) {
     if ([401, 403].includes(resposta.status) || /api.?key/i.test(motivo)) throw new Recusa(424, "chave");
   }
   if (!resposta.ok || !dados) throw new Recusa(502, "fora", resposta.status);
-  const opcoes = dados.streamingOptions?.br || [];
-  const unicas = new Map(opcoes.map((o) => [`${o.service?.id} ${o.link}`, { servico: o.service?.id, link: o.link }]));
-  return [...unicas.values()].filter((o) => typeof o.servico === "string" && /^https:\/\/\S+$/.test(o.link));
+  const unicas = new Map();
+  for (const { service, link, type: tipo, expiresOn } of (dados.streamingOptions?.br || []).sort((a, b) => JEITOS_DE_VER.indexOf(a.type) - JEITOS_DE_VER.indexOf(b.type))) {
+    const chave = `${service?.id} ${link}`;
+    if (typeof service?.id === "string" && /^https:\/\/\S+$/.test(link) && !unicas.has(chave)) unicas.set(chave, { servico: service.id, link, tipo: tipo ?? null, ...(expiresOn && { ate: expiresOn * 1000 }) });
+  }
+  return [...unicas.values()];
+}
+
+/** Até quando vale a resposta que veio `em`: um mês ou, sem a página que o app procura, uns dias; e só até um lugar grátis dela sair. */
+function valeAte(opcoes, em, falta) {
+  // A guardada sem o jeito de ver não diz o que é grátis.
+  if (opcoes.some((o) => o.tipo === undefined)) return 0;
+  const temTodas = opcoes.length && falta.every((servico) => opcoes.some((o) => o.servico === servico));
+  return Math.min(em + (temTodas ? VALIDADE_DOS_LINKS : VALIDADE_SEM_A_PROCURADA), ...opcoes.filter((o) => o.tipo === "free" && o.ate > em).map((o) => o.ate));
 }
 
 /**
  * Cada título é perguntado uma vez e fica guardado. `falta` são os streamings de que o app procura a página: quando uma delas
- * não está na resposta guardada, ele pode ter chegado lá depois. Sem resposta nova, vale a de antes, mesmo vencida.
+ * não está na resposta guardada, ele pode ter chegado lá depois. Sem resposta nova, vale a de antes, mesmo vencida. Vai junto
+ * o `ate`, quando o app pode perguntar de novo.
  */
 async function links(titulo, falta, ambiente) {
   const banco = ambiente.BANCO;
   const agora = Date.now();
   const linha = await banco.prepare("SELECT opcoes, em FROM links WHERE titulo = ?1").bind(titulo).first();
-  const deAntes = linha && JSON.parse(linha.opcoes);
-  const temTodas = deAntes?.length && falta.every((servico) => deAntes.some((o) => o.servico === servico));
-  if (deAntes && agora - linha.em < (temTodas ? VALIDADE_DOS_LINKS : VALIDADE_SEM_A_PROCURADA)) return responder({ opcoes: deAntes });
+  const deAntes = linha && { opcoes: JSON.parse(linha.opcoes) };
+  if (deAntes) deAntes.ate = valeAte(deAntes.opcoes, linha.em, falta);
+  if (deAntes?.ate > agora) return responder(deAntes);
   const gaveta = segredos(banco);
   try {
     const { chave } = (await lerJson(gaveta, "links")) || {};
@@ -285,9 +300,9 @@ async function links(titulo, falta, ambiente) {
       throw erro;
     })) || [];
     await banco.prepare("INSERT INTO links (titulo, opcoes, em) VALUES (?1, ?2, ?3) ON CONFLICT (titulo) DO UPDATE SET opcoes = excluded.opcoes, em = excluded.em").bind(titulo, JSON.stringify(opcoes), agora).run();
-    return responder({ opcoes });
+    return responder({ opcoes, ate: valeAte(opcoes, agora, falta) });
   } catch (erro) {
-    if (erro instanceof Recusa && deAntes) return responder({ opcoes: deAntes });
+    if (erro instanceof Recusa && deAntes) return responder(deAntes);
     throw erro;
   }
 }

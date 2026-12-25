@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira na próxima abertura.
  */
 
-const VERSAO = "10b5bf7946";
+const VERSAO = "17b1226bed";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -16,12 +16,12 @@ const ARQUIVOS = {
   "/js/capa.js": "sha256-JVSeW8SJ5jnbkNXExZMU0UkAe5wSO4NMBh1VjQxKIDE=",
   "/js/claude.js": "sha256-rFhW+R8hvFEknrL13AiHlEnjT3fq+IUlYKEQ5x4yC38=",
   "/js/episodios.js": "sha256-xeyyh92q+mU7bPuI4KiKqK+LwAhWGdz1BAl/w1U5HTs=",
-  "/js/ficha.js": "sha256-wHCcYfXm+A0NKEegY5m0xVS8d6D+SYVJQGifs0qofis=",
+  "/js/ficha.js": "sha256-7Bk4Gb6GOugVF1dZrSyTo2Sur5I5ynThNlvTHOrlLFY=",
   "/js/ficha_episodios.js": "sha256-ANXqhVHTFrbYNE/mRaif2dcWAqtsJcJb2e1F8SgBQP8=",
-  "/js/filtros.js": "sha256-PP14xM7Xshv1lRuEnnKJL+vhVfiHRjjeItoXgYy5sOM=",
+  "/js/filtros.js": "sha256-7XLksH/hctgjCIXQRUVgdJJRGnDgHNJzukrkzDKP8fo=",
   "/js/generos.js": "sha256-VVC790YxR2xbNoT/bSQAigPJXjG4Z6tPstfEyN7fYRI=",
   "/js/guarda.js": "sha256-aAcMxaj1LF+P0o0FP2oNCyzab5tLJ0ftcon/7c8w78M=",
-  "/js/nucleo.js": "sha256-Q1qIhE9xisN/WzNuo8DAfXMclWMiuME7CHc62ouPwwY=",
+  "/js/nucleo.js": "sha256-NLf4by4oK4SDf05qNQx91T/1rXH86hNKwQ5dDOgBzEs=",
   "/js/originais.js": "sha256-X+Duh67TaaeOr/eHVcVTWWuL3hCXsiTjdvL0ljHGcI8=",
   "/js/paginas.js": "sha256-+osAyIKCSfPgZ5LSE/A3sBh8vtsrWXcmuhQn1yFSF0I=",
   "/js/pecas.js": "sha256-Ig5U6L+H6Y3MMduPsQgVkDLaO9nMhSVnwrvuoN7G3U4=",
@@ -31,13 +31,13 @@ const ARQUIVOS = {
   "/js/servidor.js": "sha256-n06uYf5EnWGcBaVjTPhJExUYkHIOrkYH6gYyUVqJmKA=",
   "/js/streamings.js": "sha256-7mB/hD8g4JzPNM3Vgz3rtvemFRT3Zc+cDd4MHnKV/6I=",
   "/js/sugestoes.js": "sha256-cWm9NmDK/l+oAWpdZJs3nE9VAlHY+nNM2qWcaxlCb24=",
-  "/js/tela_ajustes.js": "sha256-nuDctp5lWSaRGEK3GPyrvv9sfYXCWyI9hSsquNNfbQs=",
+  "/js/tela_ajustes.js": "sha256-a2hL0TCC4707A+KjIQznTvgDQDDYk5urmQHk7LjQyN8=",
   "/js/tela_catalogos.js": "sha256-nxa30Q+FoUM264Q4orBYE/3bg73jcGZHfqgi0TCuMCE=",
   "/js/tela_estante.js": "sha256-hO+zB0l1tApbv6FxHEh95WWDkvuhn4xmcmYeId7c/b0=",
   "/js/tela_lista.js": "sha256-zKX1f4QZfUHJvvzuFzKDLAHhC1SSYFeTfmKhJ2eB2uw=",
   "/js/tela_sorteio.js": "sha256-9e3rbDnrQg525n9ORsGd20FBZzAa3vEBMP/07vyhjqE=",
-  "/js/titulo.js": "sha256-C4FtgSFX8KbqpqbZ5gwP4Dv02mhM8eclX+L7PuqTicI=",
-  "/js/tmdb.js": "sha256-HlHnjrbw02LxvWnSJ7MbfmG9b01OqieP/x5yVf3XHy0=",
+  "/js/titulo.js": "sha256-gyAWZLUM3L23Sm7uKj1fph8gWcKB4YgARG5D2vfM7k4=",
+  "/js/tmdb.js": "sha256-3z2txp35+ZIKP6c55bhDcZT1QP2R2ZossZ1UAFW8SUE=",
   "/js/trilho.js": "sha256-8ZmjEaK7gEc2JPBiXLPEGSWedbK3mW3gmrE4ehaxgd0=",
   "/js/vendo.js": "sha256-5F5MYcuwGAOce405HJXZ4VnynFh6l1KLicJ+6sp0k2k=",
   "/estilo.css": "sha256-0wMwRJwwDoOvnd+fNlsxhd9flXAwjs+cn/2vKJxt2n4=",

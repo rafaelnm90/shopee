@@ -923,7 +923,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await contexto.unroute("**/api/links/chave");
     await links.getByLabel("API Key").fill(CHAVE_DOS_LINKS);
     await botao("Conferir e guardar", links).click();
-    await links.getByText("Ligados: o Abrir vai direto à página do título.").waitFor();
+    await links.getByText("Ligados: o Abrir vai direto à página do título, e a ficha mostra também onde ele está de graça.").waitFor();
     assert.equal(await links.getByLabel("API Key").isHidden(), true);
     await c.fiscalizar("links diretos ligados");
     await botao("Voltar").click();
@@ -959,6 +959,38 @@ describe("no celular", { concurrency: 4 }, () => {
     await links.getByText("As mil consultas grátis do mês acabaram.").waitFor();
     await botao("Trocar a chave", links).click();
     await c.fiscalizar("links diretos parados");
+    await c.fechar();
+  });
+
+  /* Decisão do Rafael: README.md, os lugares grátis que o TMDB não conhece. */
+  naCasa("de graça num lugar que o TMDB não conhece: a ficha e a lista mostram, e o Abrir vai à página de lá", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c, { assina: ["Pluto TV"] });
+    await porNaLista(c, "La La Land: Cantando Estações", "Cidade de Deus");
+    await elo(/^La La Land/).click();
+    await pagina.getByText("Não está em nenhum streaming do Brasil agora.").waitFor();
+    await botao("Voltar").click();
+    await tudoSalvo(pagina);
+
+    await pagina.evaluate((chave) => fetch("/api/links/chave", { method: "PUT", body: JSON.stringify({ chave }) }), CHAVE_DOS_LINKS);
+    await pagina.reload();
+    const caixinha = (nome) => pagina.locator(".prateleira .cartao", { hasText: nome }).first().locator(".rodape");
+    await caixinha("La La Land").getByText("Mercado Play").waitFor();
+    // A Pluto TV está acesa nos streamings dela: vem antes da Netflix e do Globoplay.
+    await caixinha("Cidade de Deus").getByText("Pluto TV").waitFor();
+    await elo(/^La La Land/).click();
+    const linha = pagina.locator(".onde li");
+    await linha.locator('a[href="https://play.mercadolivre.com.br/assistir/la-la-land/0123456789abcdef0123456789abcdef"]').waitFor();
+    assert.match(await linha.innerText(), /Mercado Play\s+De graça\s+Abrir/);
+    await pagina.getByText(/^Conferido em .+, com dados do JustWatch e do Movie of the Night\.$/).waitFor();
+    await c.fiscalizar("ficha com um lugar grátis");
+    await botao("Voltar").click();
+    await elo(/^Cidade de Deus/).click();
+    await linha.nth(2).waitFor();
+    assert.deepEqual(await pagina.locator(".onde li strong").allInnerTexts(), ["Pluto TV", "Globoplay", "Netflix"]);
+    assert.match(await linha.first().innerText(), /Pluto TV\s+De graça\s+Abrir/, "acesa nos streamings dela, continua de graça");
+    assert.equal(await linha.first().getByRole("link").getAttribute("href"), "https://pluto.tv/br/movies/0123456789abcdef01234567/");
     await c.fechar();
   });
 

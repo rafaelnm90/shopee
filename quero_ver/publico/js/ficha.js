@@ -7,7 +7,7 @@ import { duracao, h, hoje, icone, noDia, nomeDoTipo, normalizar, nota, plural, q
 import { IMAGENS, caixinha } from "./capa.js";
 import { andamento } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
-import { ondeAlugar, ondeVer } from "./filtros.js";
+import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
 import { acharPaginas, comPaginas, completar, editar, estado, naLista, novidadeDe, procurandoPagina, vendoOnde } from "./nucleo.js";
 import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, prateleira } from "./pecas.js";
 import { SERVICOS, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina, noServico } from "./servicos.js";
@@ -102,12 +102,15 @@ export function criarFicha(raiz, { aoFechar }) {
     const lista = ondeVer(t, meus);
     const pagos = ondeAlugar(t);
     if (lista.length) {
-      const gratis = new Set((t.onde.gratis || []).map((s) => s.s));
+      const gratis = new Set(ondeDeGraca(t).map((s) => s.s));
       partes.push(h("ul", { class: "onde" }, lista.map((s) => linhaDoServico(t, s, [
-        meus.includes(s.s) ? "Você assina" : gratis.has(s.s) ? "De graça" : "Por assinatura",
+        // Quem acendeu a Pluto TV não a assina: ela é de graça para todo mundo.
+        gratis.has(s.s) ? "De graça" : meus.includes(s.s) ? "Você assina" : "Por assinatura",
         s.canal && `canal dentro do ${s.canal}`,
       ].filter(Boolean).join(", ")))));
     } else if (pagos.length) partes.push(h("ul", { class: "onde" }, pagos.map((s) => linhaDoServico(t, s, "Para alugar ou comprar"))));
+    // Sem nada no TMDB, ainda pode estar de graça num lugar que ele não conhece.
+    else if (t.onde && procurandoPagina(t)) partes.push(h("p", { class: "apoio" }, "Vendo se está de graça em algum lugar…"));
     else if (t.onde) partes.push(h("p", null, t.estreia > hoje() ? `Ainda não estreou: sai ${noDia(t.estreia)}.` : "Não está em nenhum streaming do Brasil agora."));
     else if (situacao === "carregando") partes.push(h("p", { class: "apoio" }, "Conferindo os streamings…"));
     else partes.push(h("p", { class: "apoio" }, vendoOnde(t) ? "Vendo onde está…" : "Ainda não sei onde está."));
@@ -121,7 +124,7 @@ export function criarFicha(raiz, { aoFechar }) {
     if (!t.tmdb) elos.push(eloDeFora(buscaNoJustWatch(t.titulo), "elo", "Procurar no JustWatch"));
     if (elos.length) partes.push(h("p", { class: "elos" }, elos));
     if (t.onde?.pelaEmissora) partes.push(h("p", { class: "apoio" }, "Acabou de estrear, e o JustWatch ainda não diz onde ela está no Brasil. Este é o streaming da emissora."));
-    else if (t.ondeEm) partes.push(h("p", { class: "apoio menor" }, t.tmdb ? `Conferido em ${quando(t.ondeEm)}, com dados do JustWatch.` : `Pesquisado pelo Claude em ${quando(t.ondeEm)}. Pode ter mudado.`));
+    else if (t.ondeEm) partes.push(h("p", { class: "apoio menor" }, t.tmdb ? `Conferido em ${quando(t.ondeEm)}, com dados do JustWatch${t.deGraca?.length ? " e do Movie of the Night" : ""}.` : `Pesquisado pelo Claude em ${quando(t.ondeEm)}. Pode ter mudado.`));
     return h("section", null, partes);
   }
 
