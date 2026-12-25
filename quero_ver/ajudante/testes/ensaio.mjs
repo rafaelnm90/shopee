@@ -134,6 +134,13 @@ async function acharNaPagina(oQue, segundos = 90) {
 }
 const tocarNaPagina = async (oQue) => celular.tocarEm(await acharNaPagina(oQue));
 
+/** O celular emulado às vezes liga sem entrar no Wi-Fi dele, e é por ele que o ajudante fala com a TV. Devolve o endereço que o celular ganhou. */
+async function ligarOWifi() {
+  const endereco = () => celular.shell("ip -4 addr show wlan0 | grep -o 'inet [0-9.]*' || true");
+  for (const fim = Date.now() + 90_000; !endereco() && Date.now() < fim; await esperar(8000)) celular.shell("svc wifi enable; cmd wifi connect-network AndroidWifi open || true");
+  return endereco();
+}
+
 /** O Chrome novo em folha faz as perguntas dele antes de mostrar a primeira página. Os avisos, quem já o usa já respondeu. */
 async function estrearOChrome() {
   celular.shell("pm grant com.android.chrome android.permission.POST_NOTIFICATIONS");
@@ -185,7 +192,7 @@ async function instalar() {
 try {
   tunel();
   dizer("Android", celular.shell("getprop ro.build.version.release"), "e", tv.shell("getprop ro.build.version.release"), "|", celular.shell("getprop persist.sys.locale"));
-  dizer("Chrome", celular.shell("dumpsys package com.android.chrome | grep -m1 versionName"), "|", celular.shell("ip -4 addr show wlan0 | grep inet || true"));
+  dizer("Chrome", celular.shell("dumpsys package com.android.chrome | grep -m1 versionName"), "|", await ligarOWifi());
   tv.adb("install", "-r", "tocador.apk");
 
   /* O Quero Ver no Chrome do celular. O Playwright só o deixa pronto: com ele, a página se acha sempre à vista, e não perceberia a volta de outro aplicativo. */
