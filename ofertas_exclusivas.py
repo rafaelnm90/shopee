@@ -153,7 +153,8 @@ async def produtos_para_a_busca(agora=None):
             if oferta.get("productLink") and robo.anuncio_bom(nota, vendas) and valor >= robo.MINIMO_POR_VENDA:
                 servem.append((valor * robo.peso_dos_vendidos(vendas), {
                     "id": str(oferta["itemId"]), "nome": oferta.get("productName") or "", "loja": loja["nome"],
-                    "porcento": porcento, "valor": round(valor, 2)}))
+                    "porcento": porcento, "valor": round(valor, 2), "preco": float(oferta.get("priceMin") or 0),
+                    "nota": nota, "vendas": vendas, "imagem": oferta.get("imageUrl") or "", "link": oferta["productLink"]}))
         for peso, produto in sorted(servem, key=lambda par: -par[0])[:POR_LOJA]:
             todos.setdefault(produto["id"], (peso, produto))
     produtos = [produto for _peso, produto in sorted(todos.values(), key=lambda par: -par[0])][:PRODUTOS]

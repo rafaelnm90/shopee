@@ -141,7 +141,8 @@ def test_a_leitura_que_para_nao_derruba_a_rodada_nem_apaga_as_lojas(monkeypatch)
 
 def _oferta(item, preco, taxa_do_vendedor, vendas=500, nota="4.8", link=True):
     return {"itemId": item, "productName": f"Produto {item}", "priceMin": str(preco), "ratingStar": nota, "sales": vendas,
-            "productLink": f"https://shopee.com.br/product/9/{item}" if link else "", "commissionRate": str(taxa_do_vendedor + 0.03),
+            "productLink": f"https://shopee.com.br/product/9/{item}" if link else "", "imageUrl": f"https://fotos/{item}.jpg",
+            "commissionRate": str(taxa_do_vendedor + 0.03),
             "sellerCommissionRate": str(taxa_do_vendedor), "shopeeCommissionRate": "0.03"}
 
 
@@ -175,7 +176,10 @@ def test_os_produtos_sao_os_anuncios_bons_do_que_mais_vale_para_o_que_menos(api)
     produtos = rodar(exclusivas.produtos_para_a_busca(AGORA))
     # 197,94 x 16,5% x 2 (121 vendidos) passa de 60 x 16,5% x 3 (5.000); de cada loja, só os POR_LOJA melhores.
     assert [p["id"] for p in produtos] == ["20", "21", "6", "5", "4", "3"]
-    assert produtos[0] == {"id": "20", "nome": "Produto 20", "loja": "Calçados da Serra", "porcento": 16.5, "valor": 32.66}
+    # A foto e o link do anúncio vão junto: o Claude faz o vídeo do que não tem vídeo nos grupos (video_das_fotos).
+    assert produtos[0] == {"id": "20", "nome": "Produto 20", "loja": "Calçados da Serra", "porcento": 16.5, "valor": 32.66,
+                           "preco": 197.94, "nota": 4.8, "vendas": 121, "imagem": "https://fotos/20.jpg",
+                           "link": "https://shopee.com.br/product/9/20"}
     assert exclusivas.ler()["produtos"] == produtos
     # O número achado fica guardado, também depois de outra leitura da tela; a loja que a API não acha é procurada de novo.
     assert api["pedidas"] == ["Calçados da Serra", "Loja dos Sapatos", "Loja dos Sapatos", "Tudo da Casa"]
