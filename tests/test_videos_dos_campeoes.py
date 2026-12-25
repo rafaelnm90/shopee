@@ -8,6 +8,7 @@ import pytest
 
 import api_gemini
 import assistente_shopee_video as asv
+import comercial_da_foto
 import db
 import pack_de_videos as pack
 import videos_da_epoca
@@ -66,6 +67,9 @@ def base(bm, monkeypatch):
 
     async def sem_a_epoca(_client, _agora):
         return False                    # a busca dela tem os testes em test_videos_da_epoca.py
+
+    async def sem_o_comercial(_agora):
+        return False                    # ele tem os testes em test_comercial_da_foto.py
     monkeypatch.setattr(campeoes.asyncio, "sleep", sem_esperar)
     monkeypatch.setattr(campeoes, "verificar_e_otimizar_video", como_veio)
     monkeypatch.setattr(api_gemini, "gerar_texto_gemini", escreve)
@@ -77,6 +81,7 @@ def base(bm, monkeypatch):
     monkeypatch.setattr(campeoes, "_e_o_produto", confere)
     monkeypatch.setattr(campeoes, "_foto_do_anuncio", foto_do_anuncio)
     monkeypatch.setattr(videos_da_epoca, "do_dia", sem_a_epoca)
+    monkeypatch.setattr(comercial_da_foto, "do_dia", sem_o_comercial)
     monkeypatch.setattr(asv, "_cabe_no_tempo", lambda arquivo: "comprido" not in miolo({"arquivo": arquivo}))
     monkeypatch.setattr(asv, "_assinatura_do", miolo)
     monkeypatch.setattr(asv, "_video_ja_usado", lambda assinatura: assinatura in feito.usadas)
@@ -411,6 +416,49 @@ def test_o_video_das_ofertas_exclusivas_vai_depois_dos_campeoes_e_nunca_e_o_do_d
     assert campeoes.com_o_do_dia(ordem, AGORA)[0]["video"]["id"] == "viral:campeao_1"
     # O amigo não o recebe: a comissão maior é só da conta do Rafael.
     assert [v["id"] for v in asv._proximos_videos("viral", para_outro=True)] == []
+
+
+def test_o_comercial_feito_com_a_foto_entra_na_fila_um_por_vez():
+    # Pedido do Rafael de 25/12/2026: um vídeo para o produto que paga bem e não tem vídeo pronto nos grupos.
+    _guardado("comercial_1", "81", 50.0, comercial=True)
+    assert "🎬 <b>Comerciais:</b> 1 na fila, feito com a foto do anúncio" in campeoes.linha_do_painel()
+    _guardado("comercial_2", "82", 60.0, comercial=True)
+    _guardado("exclusiva_comercial_3", "71", 32.66, loja="Loja do Tênis", comercial=True)
+    _guardado("campeao_1", "11", 20.0)
+    # O da loja que convidou vai na vez delas; o do produto em alta, um só, por último.
+    assert [v["id"] for v in campeoes.na_frente(AGORA)] == ["campeao_1", "exclusiva_comercial_3", "comercial_2"]
+    assert "3 na fila, feitos com as fotos dos anúncios" in campeoes.linha_do_painel()
+    ordem = [_opcao("viral:comercial_2", 60.0), _opcao("viral:campeao_1", 4.0)]
+    assert [o["video"]["id"] for o in campeoes.com_o_do_dia(ordem, AGORA)] == ["viral:campeao_1", "viral:comercial_2"]
+    assert campeoes.eh_comercial("viral:exclusiva_comercial_3") and not campeoes.eh_comercial("viral:campeao_1")
+    assert campeoes.so_do_rafael("viral:comercial_2") and not campeoes.das_exclusivas("viral:comercial_2")
+    assert [v["id"] for v in asv._proximos_videos("viral", para_outro=True)] == []
+
+
+def test_o_comercial_do_dia_vem_depois_das_buscas(monkeypatch):
+    vez = []
+
+    async def procura(_client, _agora):
+        vez.append("campeões")
+
+    async def do_dia(_agora):
+        vez.append("comercial")
+        return True
+    monkeypatch.setattr(campeoes, "procurar", procura)
+    monkeypatch.setattr(comercial_da_foto, "do_dia", do_dia)
+    assert rodar(campeoes.olhada(None, AGORA)) and vez == ["campeões", "comercial"]
+    monkeypatch.setattr(pack, "_disco_em_uso", lambda: pack.DISCO_CHEIO)
+    assert not rodar(campeoes.olhada(None, AGORA)) and len(vez) == 2
+
+
+def test_a_mensagem_diz_que_o_video_e_um_comercial_feito_por_mim():
+    import robo_shopee_video as robo
+    escolha = {"entre": 10, "valor": 32.66, "vendas": 121, "nota": 4.9, "exclusiva": True, "comercial": True}
+    assert asv.linha_da_escolha(escolha).endswith(
+        "com a comissão maior. Não há vídeo deste produto nos grupos: eu fiz este comercial com a foto do anúncio.\n")
+    video = {"id": "viral:comercial_1_2", "valor": 32.66, "vendas": 121, "nota": 4.9}
+    assert "eu fiz este comercial com a foto do anúncio" in robo.de_onde_veio_o_video(video, "viral")
+    assert "comercial" not in robo.de_onde_veio_o_video(dict(video, id="viral:campeao_1_2"), "viral")
 
 
 def _opcao(ident, valor):

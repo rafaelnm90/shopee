@@ -1258,6 +1258,8 @@ def _notas_das_trocas(caminho, timeout):
 # celular: em 23/12/2026, 4 dos 122 vídeos da fila a tinham, e num deles a IA que olha a imagem disse "filmado, com certeza".
 CREDENCIAL_DE_IA = (b"c2pa", b"rainedAlgorithmicMedia")
 ROTULO_AIGC = (b"AIGC", b"ContentProducer")
+# O nosso comercial, com a cena feita por computador em volta da foto do anúncio (comercial_da_foto): também pede o Rótulo de IA.
+DO_COMERCIAL = "comercial feito com a foto do anuncio"
 
 
 def marca_de_ia(caminho):
@@ -1267,7 +1269,17 @@ def marca_de_ia(caminho):
             dados = arquivo.read()
     except OSError:
         return False
-    return any(all(parte in dados for parte in marca) for marca in (CREDENCIAL_DE_IA, ROTULO_AIGC))
+    return any(all(parte in dados for parte in marca) for marca in (CREDENCIAL_DE_IA, ROTULO_AIGC, (DO_COMERCIAL.encode(),)))
+
+
+def com_a_marca_do_comercial(origem, destino):
+    """O vídeo de origem em destino, sem refazer, com a marca do nosso comercial gravada nele (marca_de_ia). True quando saiu."""
+    try:
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", origem, "-map", "0", "-c", "copy", "-metadata",
+                                f"comment={DO_COMERCIAL}", "-movflags", "+faststart", destino], capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return not feito.returncode and os.path.exists(destino)
 
 
 # Abaixo disto do começo ao fim, o vídeo é mudo: o silêncio digital fica em -100 e o chiado

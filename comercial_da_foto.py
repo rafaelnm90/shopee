@@ -1,0 +1,554 @@
+"""
+O comercial feito com a foto do anúncio, para o produto que paga bem e não tem vídeo pronto nos grupos.
+
+A comissão das lojas das Ofertas Exclusivas é a maior que o Rafael recebe, e quase nenhum produto delas aparece em vídeo nos
+grupos dele. Uma vez por dia, depois da busca da madrugada (videos_dos_campeoes), o servidor escolhe um deles, ou, sem nenhum que
+sirva, um dos produtos em alta da Shopee, e faz um comercial de uns 13 s com a foto do anúncio: o produto recortado (recorte_da_foto),
+de pé numa bancada, com sol, sombra de folhas ou de janela e a câmera andando, de longe e nos detalhes (desenho_do_comercial). O
+produto é a própria foto, e nada dele muda. O vídeo sai sem texto e sem som e entra na fila dos vídeos que o Rafael posta, como os
+outros: a edição põe a capa, a frase, os textos, a música e a chamada.
+
+A foto passa pelo recorte, que diz se o fundo é liso e se o produto está inteiro, e pela IA, que a olha uma vez antes (serve? quais
+são os detalhes?) e outra em cima de uns quadros de prova, antes do desenho, que demora.
+
+No banco (chave comercial_da_foto), o que já foi feito e o que não serviu. No registro e no log, só contagens e textos fixos.
+
+    python3 comercial_da_foto.py fotos            põe nos casos as fotos dos anúncios dos candidatos, para o Claude
+    python3 comercial_da_foto.py instalar         baixa o modelo do recorte, se falta
+    python3 comercial_da_foto.py amostra [N]      faz o comercial de N candidatos (1) e o põe nos casos, sem entrar na fila
+
+Usado por: videos_dos_campeoes (a vez do dia) e o video_ia.yml. Pedido do Rafael (25/12/2026): DECISOES.md, Shopee Vídeo.
+"""
+import asyncio
+import json
+import logging
+import math
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timedelta
+
+import casos_robo
+import db
+import ofertas_exclusivas
+import postador_shopee_video as ps
+import registro_processos
+import videos
+from fuso import fuso_horario
+
+logger = logging.getLogger("Comercial_da_Foto")
+
+CHAVE = "comercial_da_foto"
+LIGADO = True
+PASTA = os.path.expanduser("~/shopee_video/comerciais")
+PROCESSO = "campeões: comercial da foto"
+FORMATO = "%Y-%m-%d %H:%M:%S"
+# Depois da busca dos vídeos (3h), com a cota grátis da IA já virada, e antes do 1º vídeo do dia.
+HORA = 4
+GUARDADOS = 2                               # quantos comerciais por usar já bastam
+FOTOS_POR_DIA, PELA_IA = 60, 12             # as fotos olhadas no dia, e quantas delas podem ir à IA
+POR_LOJA, DAS_LOJAS = 15, 80                # os anúncios de cada loja das Ofertas Exclusivas, e quantos ao todo
+# O mesmo produto ganha outro comercial, com outros cenários, depois deste tempo; a foto que não serve é olhada de novo depois do outro.
+DIAS_DO_MESMO, DIAS_DO_RECUSADO, FEITOS_GUARDADOS = 21, 30, 60
+ESPERA_DO_RECORTE, ESPERA_DA_PROVA, ESPERA_DO_DESENHO = 300, 300, 75 * 60     # s, no servidor
+AQUI = os.path.dirname(os.path.abspath(__file__))
+# O que os programas do recorte e do desenho usam, sem trazer o OpenCV para a memória do robô (o teste confere).
+MODELO_DO_RECORTE = os.path.join(os.path.expanduser("~"), "shopee_video", "recorte", "isnet-general-use.onnx")
+VEZES_DA_FOTO, FOCO, ALTURA_DO_PRODUTO = 2, 2700, 0.68
+
+FEITO, SEM_FOTO, SEM_RESPOSTA = "feito", "a foto do anúncio não veio", "sem resposta da IA"
+SEM_RECORTE, SEM_DESENHO = "o recorte não saiu", "o desenho não terminou"
+NAO_SO_O_PRODUTO, POR_CIMA = "a foto não é só do produto", "a foto tem algo por cima do produto"
+NAO_FICA_DE_PE, DE_CIMA, PERSONAGEM = "o produto não fica de pé", "a foto é vista de cima", "tem personagem ou marca de outro"
+TRANSPARENTE, PROVA_RUIM = "o fundo aparece através do produto", "a prova não ficou boa"
+# O que não diz nada contra a foto: o produto é olhado de novo no dia seguinte.
+DE_NOVO = (SEM_FOTO, SEM_RESPOSTA, SEM_RECORTE, SEM_DESENHO)
+# Os que custaram um pedido à IA (a prova, dois); os outros são do recorte ou da foto que não veio.
+DA_IA = (SEM_RESPOSTA, NAO_SO_O_PRODUTO, POR_CIMA, PERSONAGEM, TRANSPARENTE, DE_CIMA, NAO_FICA_DE_PE, PROVA_RUIM)
+
+GRAUS = 28                                  # a foto vista de mais alto não combina com a bancada
+# Os dois pontos vistos de perto: a que distância um do outro, na medida da cena, e quantos px acima do meio da tela.
+LONGE_UM_DO_OUTRO, ACIMA_DO_MEIO = 0.16, 170
+ESCALA_DA_PROVA = 0.4
+
+CENARIOS = {"pedra": "parede de barro, bancada de pedra clara e sombra de palmeira (moda, calçado, bolsa, verão)",
+            "madeira": "madeira e a luz do sol pela janela (casa, cozinha, decoração, papelaria, brinquedo)",
+            "marmore": "parede clara, mármore e sombra de ramos (beleza, joia, bebê, louça, perfume)",
+            "cimento": "cimento e a luz de uma persiana (ferramenta, esporte, eletrônico, carro)"}
+# As cores de parede de cada um: vai a que mais se separa das cores do produto.
+PAREDES = {"pedra": ("#b98a6c", "#c7ae8e", "#8fa08a", "#7f95a3"), "madeira": ("#6f7a5e", "#cdbfa8", "#4f6d75", "#a5654c"),
+           "marmore": ("#c9a79c", "#b9c3b4", "#a9bac6", "#d8ccbd"), "cimento": ("#6b7378", "#8f8f8d", "#54616e", "#a08a74")}
+
+PROMPT_DA_FOTO = (
+    'Esta é a foto do anúncio de "{nome}", na Shopee. Com ela, um programa vai recortar o produto do fundo branco e pô-lo de pé numa '
+    "bancada, com sol e sombra, para um comercial. Olhe a foto e responda:\n"
+    '- "so_o_produto": ela mostra só o produto à venda, inteiro, sem pessoa, mão, animal, móvel nem cenário? Um kit do mesmo '
+    "produto e o que vem com ele contam como o produto.\n"
+    '- "por_cima": há nela algo que não é do produto: texto ou preço, selo, seta, bolinha de cor, logo num canto, foto menor, moldura '
+    "ou o reflexo do produto no chão? O que está impresso no próprio produto não conta.\n"
+    '- "transparente": o fundo branco aparece através dele, como em vidro, plástico transparente, tela, grade ou renda?\n'
+    '- "fica_de_pe": do jeito que está na foto, o produto pode estar apoiado numa mesa, com a parte de baixo encostada nela? false '
+    "para o que foi fotografado deitado e visto de cima, pendurado, aberto no ar ou no meio de um movimento.\n"
+    '- "graus": de quanto acima a câmera o vê: 0 bem de frente, na altura dele; 15 um pouco de cima; 45 bem de cima; 90 de cima.\n'
+    '- "personagem": há nele personagem de desenho, filme ou jogo, time de futebol, ou o logo de uma marca famosa que parece cópia?\n'
+    '- "detalhes": os dois pontos do produto que mais dão vontade de comprar, vistos de perto (o acabamento, a costura, o painel, o '
+    "fecho, o material), longe um do outro, cada um como [y, x], de 0 a 1000 na foto.\n"
+    '- "cenario" e "segundo": os dois lugares que mais combinam com ele, diferentes um do outro, entre estes: {cenarios}.\n'
+    'Responda só com um JSON: {{"so_o_produto": true ou false, "por_cima": true ou false, "transparente": true ou false, '
+    '"fica_de_pe": true ou false, "graus": número, "personagem": true ou false, "detalhes": [[y, x], [y, x]], "cenario": "...", '
+    '"segundo": "..."}}')
+
+PROMPT_DA_PROVA = (
+    'A 1ª imagem é a foto do anúncio de "{nome}". As outras são quadros de um comercial feito com ela: o produto foi recortado do fundo '
+    "branco e posto numa bancada, com sol e sombra; nas de perto, a câmera corta o produto de propósito. Olhe os quadros com olho "
+    "crítico, como quem vai comprar, e responda:\n"
+    '- "inteiro": o produto está igual ao da foto, sem pedaço comido nem apagado pelo recorte?\n'
+    '- "sobra": ficou nele, em volta ou nos vãos (a alça, entre as pernas), um pedaço do fundo branco da foto ou algo que não é dele?\n'
+    '- "apoiado": ele parece mesmo apoiado na bancada, sem flutuar nem afundar nela?\n'
+    '- "de_verdade": a cena parece uma foto de verdade, com o produto do jeito que ele fica em cima de uma mesa?\n'
+    'Responda só com um JSON: {{"inteiro": true ou false, "sobra": true ou false, "apoiado": true ou false, "de_verdade": true ou '
+    'false}}')
+
+
+def _agora(agora=None):
+    return agora or datetime.now(fuso_horario)
+
+
+def ler():
+    return db.ler_config(CHAVE, {}) or {}
+
+
+def tem_o_modelo():
+    """O modelo do recorte já está no servidor (recorte_da_foto.py instalar)?"""
+    return os.path.exists(MODELO_DO_RECORTE)
+
+
+# --- Os candidatos ---
+
+DO_PRODUTO = ("nome", "link", "imagem", "valor", "vendas", "nota", "loja")
+
+
+def _fora(agora):
+    """Os produtos que não ganham um comercial agora: o postado há menos de 7 dias, o que já tem vídeo na fila e os olhados há pouco."""
+    import robo_shopee_video as robo
+    import videos_dos_campeoes
+    estado = ler()
+    corte = (agora - timedelta(days=DIAS_DO_MESMO)).strftime(FORMATO)
+    recusa = (agora - timedelta(days=DIAS_DO_RECUSADO)).strftime(FORMATO)
+    return (set(robo.produtos_que_nao_voltam(agora)) | {video["item"] for video in videos_dos_campeoes.por_usar()}
+            | {feito["item"] for feito in estado.get("feitos") or [] if feito["em"] >= corte}
+            | {item for item, quando in (estado.get("recusados") or {}).items() if quando >= recusa})
+
+
+def _em_alta(agora, fora):
+    """Os produtos em alta da Shopee, na ordem em que o robô escolhe o do vídeo de IA (a época, o que vende mais, o que paga mais)."""
+    import robo_shopee_video as robo
+    try:
+        ofertas, _de_onde = robo.ofertas_para_o_video_de_ia(agora)
+        bons, _contas = robo.candidatos_do_video_de_ia(ofertas, fora)
+        bons, _epoca = robo.pela_epoca([bom for bom in bons if robo.anuncio_bom(robo.NOTA_MINIMA_DO_VIDEO_DE_IA, bom["vendas"])], agora)
+        return robo.pelos_dois_niveis(bons, {}, robo.filtros_do_video_de_ia())[0]
+    except Exception as erro:
+        logger.warning(f"⚠️ [Comercial] Sem os produtos em alta: {type(erro).__name__}")
+        return []
+
+
+async def candidatos(agora=None):
+    """
+    Os produtos sem vídeo, um a um: antes, os das lojas das Ofertas Exclusivas e, depois, os em alta da Shopee, os mesmos do vídeo de
+    IA do robô. {"item", "nome", "link", "imagem", "valor", "vendas", "nota", "loja"}, com o que houver.
+    """
+    agora = _agora(agora)
+    fora = await asyncio.to_thread(_fora, agora)
+    for produto in await ofertas_exclusivas.anuncios_bons(agora, POR_LOJA, DAS_LOJAS):
+        if produto["id"] not in fora and produto.get("imagem"):
+            fora.add(produto["id"])
+            yield {"item": produto["id"], **{campo: produto.get(campo) for campo in DO_PRODUTO}}
+    for produto in await asyncio.to_thread(_em_alta, agora, fora):
+        yield {"item": produto["item"], **{campo: produto.get(campo) for campo in DO_PRODUTO}}
+
+
+# --- A foto ---
+
+def _foto(endereco):
+    try:
+        return ps.baixar_foto(endereco)
+    except Exception as erro:
+        logger.warning(f"⚠️ [Comercial] A foto de um anúncio não baixou: {type(erro).__name__}")
+        return None
+
+
+def _rodar(programa, *argumentos, espera):
+    """Um dos programas de desenho, à parte e com prioridade baixa; None quando ele não termina."""
+    comando = ["nice", "-n", "15", sys.executable, os.path.join(AQUI, programa)]
+    comando.extend(argumentos)
+    try:
+        return subprocess.run(comando, capture_output=True, text=True, timeout=espera)
+    except (OSError, subprocess.SubprocessError) as erro:
+        logger.warning(f"⚠️ [Comercial] {programa} não terminou: {type(erro).__name__}")
+        return None
+
+
+def recortar(foto, saida):
+    """O que o recorte_da_foto.recortar diz da foto, com o produto em saida; {} sem ele."""
+    feito = _rodar("recorte_da_foto.py", foto, saida, espera=ESPERA_DO_RECORTE)
+    try:
+        return json.loads(feito.stdout)
+    except (AttributeError, ValueError):
+        return {}
+
+
+async def _perguntar(pergunta, imagens, campos):
+    """A resposta da IA às imagens, ou None sem ela ou sem o sim ou não de cada um dos campos."""
+    from api_gemini import gerar_texto_gemini
+    visto = ps._json_da_ia(await gerar_texto_gemini(pergunta, [(dados, ps.tipo_da_foto(dados)) for dados in imagens]))
+    return visto if isinstance(visto, dict) and all(isinstance(visto.get(campo), bool) for campo in campos) else None
+
+
+async def ver_a_foto(foto, nome):
+    """O que a IA diz da foto (PROMPT_DA_FOTO), ou None sem a resposta dela."""
+    cenarios = "; ".join(f'"{chave}" ({como})' for chave, como in CENARIOS.items())
+    visto = await _perguntar(PROMPT_DA_FOTO.format(nome=nome, cenarios=cenarios), [foto],
+                             ("so_o_produto", "por_cima", "transparente", "fica_de_pe", "personagem"))
+    try:
+        return visto and dict(visto, graus=float(visto["graus"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def por_que_a_foto_nao_serve(visto):
+    """Por que a foto não dá um comercial, pelo que a IA viu; "" quando dá."""
+    motivos = ((not visto["so_o_produto"], NAO_SO_O_PRODUTO), (visto["por_cima"], POR_CIMA), (visto["personagem"], PERSONAGEM),
+               (visto["transparente"], TRANSPARENTE), (visto["graus"] > GRAUS, DE_CIMA), (not visto["fica_de_pe"], NAO_FICA_DE_PE))
+    return next((motivo for vale, motivo in motivos if vale), "")
+
+
+# --- O plano ---
+
+def _lab(cor):
+    """A cor (r, g, b), de 0 a 255, no espaço em que a distância é a diferença que o olho vê."""
+    r, g, b = (((v / 255 + 0.055) / 1.055) ** 2.4 if v > 10 else v / 255 / 12.92 for v in cor)
+    x, y, z = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505, 0.2126 * r + 0.7152 * g + 0.0722 * b, \
+        (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089
+    fx, fy, fz = (v ** (1 / 3) if v > 0.008856 else 7.787 * v + 16 / 116 for v in (x, y, z))
+    return 116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+
+
+def parede_que_combina(cenario, cores, menos=()):
+    """A cor de parede do cenário que mais se separa das cores do produto ([[r, g, b, parte], ...]), fora as de menos."""
+    def separa(parede):
+        da_parede = _lab([int(parede[i:i + 2], 16) for i in (1, 3, 5)])
+        return sum(cor[3] * min(60, math.dist(da_parede, _lab(cor[:3]))) for cor in cores)
+    opcoes = [parede for parede in PAREDES[cenario] if parede not in menos] or list(PAREDES[cenario])
+    return max(opcoes, key=separa)
+
+
+def _os_cenarios(visto, ultimos):
+    """Os dois cenários do comercial: os que a IA escolheu, sem repetir como primeiro o do último comercial."""
+    escolhidos = [c for c in (visto.get("cenario"), visto.get("segundo")) if c in CENARIOS]
+    escolhidos += [c for c in CENARIOS if c not in escolhidos]
+    escolhidos = list(dict.fromkeys(escolhidos))[:2]
+    return escolhidos[::-1] if ultimos and ultimos[0] == escolhidos[0] else escolhidos
+
+
+def os_detalhes(visto, medidas, unidade):
+    """
+    Os dois pontos do produto que a IA apontou, na medida da cena ([(x, y)], o x a partir do meio dele e o y a partir do pé). [] sem os
+    dois, com um fora dele ou com um colado no outro: a câmera passeia pelo produto inteiro.
+    """
+    pontos, (largura, altura) = [], medidas["foto"]
+    try:
+        for y, x in visto.get("detalhes") or []:
+            x, y = float(x) / 1000, float(y) / 1000
+            if not (medidas["esquerda"] <= x <= medidas["esquerda"] + medidas["largura"]
+                    and medidas["alto"] <= y <= medidas["alto"] + medidas["altura"]):
+                return []
+            pontos.append(((x - medidas["esquerda"] - medidas["largura"] / 2) * largura / unidade,
+                           (medidas["alto"] + medidas["altura"] - y) * altura / unidade))
+    except (TypeError, ValueError):
+        return []
+    return pontos[:2] if len(pontos) >= 2 and math.dist(pontos[0], pontos[1]) >= LONGE_UM_DO_OUTRO else []
+
+
+def montar_o_plano(foto, medidas, visto, ultimos=(), sorteio=random):
+    """
+    O plano do desenho_do_comercial: o produto chegando, dois detalhes de perto, o segundo cenário e o produto inteiro de novo.
+    De perto, a câmera vai aos pontos que a IA apontou (os_detalhes); sem eles, vê o produto largo de lado a lado, e o alto e
+    estreito, de cima para baixo.
+    """
+    largo, alto = medidas["largura"] * medidas["foto"][0], medidas["altura"] * medidas["foto"][1]
+    unidade = max(largo, alto / ALTURA_DO_PRODUTO)      # px da foto do anúncio
+    largura, altura = largo / unidade, alto / unidade
+    primeiro, segundo = _os_cenarios(visto, ultimos)
+    lado, semente = sorteio.choice((1, -1)), sorteio.randrange(1, 9999)
+    parede = parede_que_combina(primeiro, medidas["cores"])
+    a, b = ({"cenario": primeiro, "parede": parede, "lado": lado, "semente": semente},
+            {"cenario": segundo, "parede": parede_que_combina(segundo, medidas["cores"], (parede,)), "lado": -lado, "semente": semente + 1})
+    inclina = math.tan(math.radians(min(24, max(8, visto["graus"]))))
+
+    def olhar(distancia, x=0.0, y=None):
+        """Para onde a câmera olha, com o pé do produto logo acima da seta da edição (ou na altura y dele)."""
+        return [round(x, 4), round(75 / FOCO * distancia if y is None else y, 4)]
+
+    def camera(x, distancia, olha, sobe):
+        return [round(x, 4), round(olha[1] + distancia * inclina * sobe, 4), round(distancia, 4)]
+
+    tomadas = []
+
+    def tomada(cena, dura, de, ate, sobe=1.0, giro=(0, 0)):
+        """de e ate: (o x da câmera, a distância, para onde ela olha)."""
+        comeca = tomadas[-1]["fim"] if tomadas else 0
+        tomadas.append(dict(cena, comeca=comeca, fim=round(comeca + dura, 2), de=camera(de[0], de[1], de[2], sobe),
+                            ate=camera(ate[0], ate[1], ate[2], sobe), olha=de[2], olha_ate=ate[2], giro=giro[0], giro_ate=giro[1]))
+
+    def no_detalhe(ponto, deriva, vezes):
+        """A câmera num ponto do produto, com ele um pouco acima do meio da tela e o pé nunca acima da seta."""
+        x, y = ponto
+        alto_da_tela = max(75 * vezes, y * FOCO / perto - ACIMA_DO_MEIO)        # px
+        return x + deriva, perto * vezes, olhar(perto * vezes, x + deriva * 0.4, alto_da_tela * perto / FOCO)
+
+    # De perto, até onde a foto ainda é nítida.
+    perto = min(2.2, max(1.15, largura * 1.25, FOCO / (1.35 * unidade * VEZES_DA_FOTO)))
+    sobra, detalhes = max(0.0, largura / 2 - 0.2 * perto), os_detalhes(visto, medidas, unidade)
+    if detalhes:
+        um = [no_detalhe(detalhes[0], -0.10 * lado, 1.06), no_detalhe(detalhes[0], 0.05 * lado, 0.96)]
+        outro = [no_detalhe(detalhes[1], 0.11, 0.97), no_detalhe(detalhes[1], -0.05, 1.03)]
+    elif sobra > 0.06:
+        um = [(x - 0.09 * lado * s, perto * z, olhar(perto * z, x)) for x, z, s in ((0.60 * sobra, 1.04, 1), (1.24 * sobra, 0.96, -0.6))]
+        outro = [(x - 0.12, perto * z, olhar(perto * z, x)) for x, z in ((-1.24 * sobra, 0.96), (-0.60 * sobra, 1.0))]
+    else:
+        cima, meio = altura - 0.16 * perto, max(75 / FOCO * perto, altura * 0.40)
+        um = [(-0.10, perto * 1.04, olhar(perto, 0, cima)), (0.06, perto * 0.96, olhar(perto, 0, (cima + meio) / 2))]
+        outro = [(0.12, perto, olhar(perto, 0, meio)), (-0.06, perto * 0.95, olhar(perto))]
+    tomada(a, 2.8, (-0.24 * lado, 3.40, olhar(3.40)), (0.12 * lado, 2.92, olhar(2.92)))
+    tomada(a, 2.5, um[0], um[1], sobe=0.7, giro=(-2.0 * lado, -0.4 * lado))
+    tomada(a, 2.5, outro[0], outro[1], sobe=0.5, giro=(1.4 * lado, 0))
+    tomada(b, 2.7, (0.60 * lado, 3.0, olhar(3.0)), (0.14 * lado, 2.78, olhar(2.78)))
+    tomada(a, 2.6, (0.16 * lado, 2.92, olhar(2.92)), (0.0, 3.42, olhar(3.42)))
+    return {"foto": foto, "inclinacao": visto["graus"], "duracao": tomadas[-1]["fim"], "tomadas": tomadas}
+
+
+# --- Fazer ---
+
+def _desenhar(plano, destino, *segundos, espera=ESPERA_DO_DESENHO):
+    """O vídeo do plano em destino ou, com os segundos, só os quadros deles, em PNG, na pasta destino. True quando o programa terminou."""
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as arquivo:
+        json.dump(plano, arquivo)
+    try:
+        feito = _rodar("desenho_do_comercial.py", arquivo.name, destino, *map(str, segundos), espera=espera)
+    finally:
+        os.remove(arquivo.name)
+    if feito is None or feito.returncode or not os.path.exists(destino):
+        logger.warning(f"⚠️ [Comercial] O desenho falhou: {(feito.stderr or '').strip().splitlines()[-1:] if feito else ''}")
+        return False
+    return True
+
+
+async def a_prova_ficou_boa(plano, foto, nome, pasta):
+    """
+    A IA olha uns quadros do comercial, menores, antes do desenho inteiro: (True ou False, "" ou por que ele não vai). O recorte que
+    comeu um pedaço ou deixou o fundo num vão só aparece aqui.
+    """
+    provas = os.path.join(pasta, "prova")
+    meios = [round((tomada["comeca"] + tomada["fim"]) / 2, 2) for tomada in plano["tomadas"][:4]]
+    if not await asyncio.to_thread(_desenhar, dict(plano, escala=ESCALA_DA_PROVA), provas, *meios, espera=ESPERA_DA_PROVA):
+        return False, SEM_DESENHO
+    quadros = []
+    for nome_do_quadro in sorted(os.listdir(provas)):
+        with open(os.path.join(provas, nome_do_quadro), "rb") as arquivo:
+            quadros.append(arquivo.read())
+    visto = await _perguntar(PROMPT_DA_PROVA.format(nome=nome), [foto, *quadros], ("inteiro", "sobra", "apoiado", "de_verdade"))
+    if not visto:
+        return False, SEM_RESPOSTA
+    boa = visto["inteiro"] and visto["apoiado"] and visto["de_verdade"] and not visto["sobra"]
+    return boa, "" if boa else PROVA_RUIM
+
+
+async def fazer(produto, destino, ultimos=()):
+    """
+    O comercial do produto em destino. Devolve (FEITO ou por que não, os cenários dele). O que não gasta a IA vem primeiro: a foto
+    passa pelo recorte e, servindo, pela IA (ver_a_foto), pela prova (a_prova_ficou_boa) e só então pelo desenho.
+    """
+    foto = await asyncio.to_thread(_foto, produto["imagem"])
+    if not foto:
+        return SEM_FOTO, []
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(destino)) as pasta:
+        do_anuncio, recorte = os.path.join(pasta, "foto"), os.path.join(pasta, "produto.png")
+        with open(do_anuncio, "wb") as arquivo:
+            arquivo.write(foto)
+        medidas = await asyncio.to_thread(recortar, do_anuncio, recorte)
+        if "foto" not in medidas:
+            return medidas.get("motivo") or SEM_RECORTE, []
+        visto = await ver_a_foto(foto, produto["nome"])
+        if not visto:
+            return SEM_RESPOSTA, []
+        motivo = por_que_a_foto_nao_serve(visto)
+        if motivo:
+            return motivo, []
+        plano = montar_o_plano(recorte, medidas, visto, ultimos)
+        boa, motivo = await a_prova_ficou_boa(plano, foto, produto["nome"], pasta)
+        if not boa:
+            return motivo, []
+        if not await asyncio.to_thread(_desenhar, plano, destino) or abs(videos.duracao(destino) - plano["duracao"]) > 0.5:
+            return SEM_DESENHO, []
+    return FEITO, list(dict.fromkeys(tomada["cenario"] for tomada in plano["tomadas"]))
+
+
+async def fazer_um(destino, agora=None, ultimos=()):
+    """
+    O comercial do primeiro candidato que serve: (o produto ou None, os cenários, [(produto, resultado) de cada foto olhada]). Para
+    com FOTOS_POR_DIA fotos, com PELA_IA vistas por ela ou, no meio, sem a resposta dela ou sem o desenho.
+    """
+    olhados, pela_ia = [], 0
+    async for produto in candidatos(agora):
+        resultado, cenarios = await fazer(produto, destino, ultimos)
+        olhados.append((produto, resultado))
+        if resultado == FEITO:
+            return produto, cenarios, olhados
+        pela_ia += resultado in DA_IA
+        if resultado in (SEM_RESPOSTA, SEM_DESENHO) or pela_ia >= PELA_IA or len(olhados) >= FOTOS_POR_DIA:
+            break
+    return None, [], olhados
+
+
+def _guardar(produto, arquivo, cenarios, agora):
+    """O comercial na fila dos vídeos do Rafael (videos_dos_campeoes), com o link do anúncio, e anotado como feito."""
+    import assistente_shopee_video as assistente
+    import videos_dos_campeoes
+    ident = f"{'exclusiva_' if produto.get('loja') else ''}comercial_{int(time.time())}_{random.randint(1000, 9999)}"
+    os.makedirs(videos_dos_campeoes.PASTA, exist_ok=True)
+    caminho = os.path.join(videos_dos_campeoes.PASTA, f"{ident}.mp4")
+    if videos.com_a_marca_do_comercial(arquivo, caminho):
+        os.remove(arquivo)
+    else:
+        shutil.move(arquivo, caminho)
+    videos_dos_campeoes.guardar({
+        "id": ident, "item": produto["item"], "nome": produto["nome"], "unidades": 0, "comissao": produto["valor"],
+        "caminho_video": caminho, "link_original": produto["link"], "marca": videos.calcular_hash_video(caminho),
+        "assinatura": assistente._assinatura_do({"arquivo": caminho}), "imagem": produto["imagem"], "chat_origem": "", "nome_origem": "",
+        "msg_id": 0, "comercial": True, **({"loja": produto["loja"]} if produto.get("loja") else {})}, agora)
+    feito = {"item": produto["item"], "em": agora.strftime(FORMATO), "cenarios": cenarios}
+    db.atualizar_config(CHAVE, lambda dados: dados.update(feitos=[*(dados.get("feitos") or []), feito][-FEITOS_GUARDADOS:]))
+
+
+def _anotar_os_recusados(olhados, agora):
+    """A foto que não serve não é olhada de novo por DIAS_DO_RECUSADO; as anotações mais velhas que isso saem."""
+    quando, corte = agora.strftime(FORMATO), (agora - timedelta(days=DIAS_DO_RECUSADO)).strftime(FORMATO)
+    novos = {produto["item"]: quando for produto, resultado in olhados if resultado != FEITO and resultado not in DE_NOVO}
+    db.atualizar_config(CHAVE, lambda dados: dados.update(
+        recusados={**{item: em for item, em in (dados.get("recusados") or {}).items() if em >= corte}, **novos}))
+
+
+def contas_dos_olhados(olhados):
+    """Quantas fotos pararam em cada motivo, para o registro e o log; só textos fixos."""
+    contas = {}
+    for _produto, resultado in olhados:
+        contas[resultado] = contas.get(resultado, 0) + 1
+    return ", ".join(f"{quantos} {motivo}" for motivo, quantos in contas.items()) or "sem candidatos"
+
+
+async def do_dia(agora=None):
+    """
+    A vez do dia, da HORA em diante: um comercial, quando há menos de GUARDADOS por usar. As fotos que não servem são anotadas e
+    passam a vez à seguinte. True quando a vez rodou.
+    """
+    import videos_dos_campeoes
+    agora, hoje = _agora(agora), _agora(agora).strftime("%Y-%m-%d")
+    if not LIGADO or agora.hour < HORA or ler().get("dia") == hoje or not tem_o_modelo():
+        return False
+    db.atualizar_config(CHAVE, lambda dados: dados.update(dia=hoje))        # antes: a vez que cai no meio não recomeça a cada olhada
+    if sum(1 for video in videos_dos_campeoes.por_usar() if video.get("comercial")) >= GUARDADOS:
+        registro_processos.registrar("espiao", PROCESSO, "já há comerciais na fila", ok=None)
+        return False
+    os.makedirs(PASTA, exist_ok=True)
+    comeco, destino = time.monotonic(), os.path.join(PASTA, "fazendo.mp4")
+    ultimos = (ler().get("feitos") or [{}])[-1].get("cenarios") or []
+    produto, cenarios, olhados = await fazer_um(destino, agora, ultimos)
+    _anotar_os_recusados(olhados, agora)
+    if produto:
+        await asyncio.to_thread(_guardar, produto, destino, cenarios, agora)
+        de_onde = "das Ofertas Exclusivas" if produto.get("loja") else "dos produtos em alta"
+        registro_processos.registrar("espiao", PROCESSO, FEITO, f"{de_onde}; a {len(olhados)}ª foto; em "
+                                     f"{(time.monotonic() - comeco) / 60:.0f} min", ok=True)
+        return True
+    falhou = any(resultado in (SEM_DESENHO, SEM_RECORTE) for _produto, resultado in olhados)
+    registro_processos.registrar("espiao", PROCESSO, "nenhum", contas_dos_olhados(olhados), ok=False if falhou else None)
+    return True
+
+
+# --- Para o Claude ---
+
+async def _guardar_as_fotos():
+    """Os primeiros candidatos (produtos.json) e a foto de cada um (foto_NN.jpg, na mesma ordem) num caso: (produtos, fotos)."""
+    produtos = []
+    async for produto in candidatos():
+        produtos.append(produto)
+        if len(produtos) >= FOTOS_POR_DIA:
+            break
+    if not produtos:
+        return 0, 0
+    pasta = casos_robo.guardar(None, "fotos dos anuncios", "amostra", "as fotos dos produtos sem vídeo, para o Claude")
+    if not pasta:
+        return len(produtos), 0
+    fotos = 0
+    for numero, produto in enumerate(produtos, 1):
+        foto = await asyncio.to_thread(_foto, produto["imagem"])
+        if foto:
+            fotos += 1
+            with open(os.path.join(pasta, f"foto_{numero:02d}.jpg"), "wb") as arquivo:
+                arquivo.write(foto)
+    with open(os.path.join(pasta, "produtos.json"), "w", encoding="utf-8") as arquivo:
+        json.dump(produtos, arquivo, ensure_ascii=False, indent=1)
+    return len(produtos), fotos
+
+
+def fotos_para_o_claude():
+    return asyncio.run(_guardar_as_fotos())
+
+
+async def _fazer_as_amostras(quantas):
+    """Até quantas comerciais dos primeiros candidatos que servem, nos casos, sem entrar na fila. Diz só os números de cada uma."""
+    pasta = casos_robo.guardar(None, "comerciais", "amostra", "comerciais feitos com a foto do anúncio, para o Claude")
+    feitos, todos, ultimos = 0, [], ()
+    for numero in range(1, quantas + 1):
+        comeco = time.monotonic()
+        produto, ultimos, olhados = await fazer_um(os.path.join(pasta, f"comercial_{numero:02d}.mp4"), None, ultimos)
+        print(f"Comercial {numero}: {contas_dos_olhados(olhados)}; em {time.monotonic() - comeco:.0f} s", flush=True)
+        todos += [dict(olhado, resultado=resultado) for olhado, resultado in olhados]
+        feitos += produto is not None
+        if not produto:
+            break
+    with open(os.path.join(pasta, "produtos.json"), "w", encoding="utf-8") as arquivo:
+        json.dump(todos, arquivo, ensure_ascii=False, indent=1)
+    return feitos
+
+
+def main(argumentos):
+    if not argumentos or argumentos[0] not in ("fotos", "instalar", "amostra"):
+        print(__doc__)
+        return 2
+    logging.disable(logging.CRITICAL)
+    try:
+        if argumentos[0] == "instalar":
+            import recorte_da_foto
+            return recorte_da_foto.instalar()
+        if argumentos[0] == "amostra":
+            quantas = int(argumentos[1]) if argumentos[1:] and argumentos[1].isdigit() else 1
+            print(f"Comerciais: {asyncio.run(_fazer_as_amostras(quantas))} nos casos, para o Claude")
+            return 0
+        produtos, fotos = fotos_para_o_claude()
+        print(f"Comercial da foto: {produtos} candidato(s), {fotos} foto(s) nos casos, para o Claude")
+        return 0
+    except Exception as erro:
+        print(f"Comercial da foto: erro inesperado ({type(erro).__name__})")
+        return 1
+    finally:
+        logging.disable(logging.NOTSET)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

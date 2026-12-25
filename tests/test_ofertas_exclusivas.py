@@ -176,7 +176,7 @@ def test_os_produtos_sao_os_anuncios_bons_do_que_mais_vale_para_o_que_menos(api)
     produtos = rodar(exclusivas.produtos_para_a_busca(AGORA))
     # 197,94 x 16,5% x 2 (121 vendidos) passa de 60 x 16,5% x 3 (5.000); de cada loja, só os POR_LOJA melhores.
     assert [p["id"] for p in produtos] == ["20", "21", "6", "5", "4", "3"]
-    # A foto e o link do anúncio vão junto: o Claude faz o vídeo do que não tem vídeo nos grupos (video_das_fotos).
+    # A foto e o link do anúncio vão junto: o Claude faz o vídeo do que não tem vídeo nos grupos (comercial_da_foto).
     assert produtos[0] == {"id": "20", "nome": "Produto 20", "loja": "Calçados da Serra", "porcento": 16.5, "valor": 32.66,
                            "preco": 197.94, "nota": 4.8, "vendas": 121, "imagem": "https://fotos/20.jpg",
                            "link": "https://shopee.com.br/product/9/20"}
