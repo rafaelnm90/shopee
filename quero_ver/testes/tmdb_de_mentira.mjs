@@ -202,7 +202,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
     return [200, { season_number: temporada, episodes: Array.from({ length: serie.porTemporada[temporada - 1] }, (_, i) => {
       const numero = serie.numero(temporada, i + 1);
       const porSair = temporada === serie.ultimo[0] && numero > serie.ultimo[1];
-      return { season_number: temporada, episode_number: numero, name: NOMES_DOS_EPISODIOS[i] || `Episódio ${numero}`, runtime: 52, air_date: porSair ? (numero === serie.ultimo[1] + 1 ? serie.proximo : null) : serie.estreia };
+      return { season_number: temporada, episode_number: numero, name: NOMES_DOS_EPISODIOS[i] || `Episódio ${numero}`, runtime: t.minutos ?? 52, air_date: porSair ? (numero === serie.ultimo[1] + 1 ? serie.proximo : null) : serie.estreia };
     }) }];
   }
   if ((casa = caminho.match(/^(movie|tv)\/(\d+)$/))) {
@@ -218,7 +218,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
       genres: generos.map((id) => ({ id })),
       ...(filme && { belongs_to_collection: colecao ? { id: Number(colecao) } : null }),
       ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }, ...(ANOTADOS[t[0]] || [])] } }
-        : { networks: SEM_O_BRASIL[t[0]]?.slice(0, 1) || [], number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], "season/1/episode/2": { runtime: 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: serie.terminou ? "Ended" : "Returning Series",
+        : { networks: SEM_O_BRASIL[t[0]]?.slice(0, 1) || [], number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], "season/1/episode/2": { runtime: t.minutos ?? 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: serie.terminou ? "Ended" : "Returning Series",
           last_episode_to_air: serie.naFicha[0], next_episode_to_air: serie.naFicha[1],
           seasons: [{ season_number: 0, episode_count: 5 }, ...serie.porTemporada.map((quantos, i) => ({ season_number: i + 1, episode_count: quantos }))], content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),
       credits: { crew: [{ job: "Director", name: PESSOAS[0] }], cast: PESSOAS.slice(1).map((name) => ({ name })) },

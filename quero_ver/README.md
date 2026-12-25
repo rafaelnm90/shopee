@@ -79,6 +79,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   está tocando, nem ele é preciso. A TV que não chega ao streaming, ou que ninguém achou, deixa a pergunta com o celular, como
   antes. O que passa no próprio celular também segue com a pergunta: o Google barra a instalação do aplicativo que lê o que toca
   nos outros. A Google TV é a primeira; faltam a LG, a Samsung e o Fire TV Stick.
+- 25/12/2026, com o aviso de um episódio de 11 minutos na tela: "e os outros em alguns eu assisto mais de um episódio em seguida.
+  Vc vai conseguir automatizar pra ver os que eu vi ou não?" Por isso o app conta umas 4 horas de episódios seguidos (22 de 11
+  minutos, cinco de 50), a ficha avisa que eles também contam e a pergunta sobre muitos mostra os números, para ele tocar até
+  qual viu. Com o ajudante, cada um é marcado na hora dele. A série que a TV diz pelo nome é seguida até onde ele for; a que ela
+  não diz, só por essas horas, porque ele podia ter dormido com a TV ligada.
 
 ## Onde fica cada coisa
 

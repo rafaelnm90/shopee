@@ -98,6 +98,13 @@ describe("no servidor", () => {
     assert.equal(chegaram.length, 3, "quem disse que não viu parou de ver");
   });
 
+  test("quem emenda uma noite de episódios curtos responde uma vez só, no fim", async () => {
+    await foiVer({ id: "serie-1", nome: "Aqua Teen", partes: partes(...Array.from({ length: 22 }, (_, i) => [`T1 E${i + 1}`, (i + 1) * 11])) });
+    for (let minuto = 0; minuto <= 300; minuto++) await relogio(minuto);
+    assert.equal(chegaram.length, 22);
+    assert.deepEqual([chegaram.at(-1).titulo, chegaram.at(-1).actions[0].title, chegaram.filter((a) => !a.silent).length], ["Aqua Teen: viu até o T1 E22?", "Vi os 22", 1]);
+  });
+
   test("vale o último que a pessoa foi ver; quem responde no app ou desiste não recebe mais nada", async () => {
     await foiVer(office);
     await relogio(22);
@@ -298,7 +305,7 @@ describe("no celular", { concurrency: 3 }, () => {
     const comeco = Date.now();
     await elo(/^Dark,/).click();
     await irAoStreaming(c);
-    await pagina.getByText(/^O celular pergunta às \d+h\d* se você viu o T1 E1 até o fim\.$/).waitFor();
+    await pagina.getByText(/^O celular pergunta às \d+h\d* se você viu o T1 E1 até o fim\. Se emendar os próximos, ele pergunta até qual\.$/).waitFor();
     await botao("Voltar").click();
     // O segundo aviso toma o lugar do primeiro. Cada episódio tem 52 minutos.
     for (const [minutos, titulo] of [[53, "Viu Dark T1 E1 até o fim?"], [105, "Dark: viu até o T1 E2?"]]) {

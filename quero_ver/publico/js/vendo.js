@@ -7,7 +7,7 @@
 
 import { acompanharNaTv, comoVaiOToque, conferirAjudante, naTvAgora, ondeNaTv, pararNaTv, temAjudante } from "./ajudante.js";
 import { avisarNoFim, avisosAgora, cancelarAvisos, ligarAvisos } from "./avisos.js";
-import { PARTE_VISTA, andamento, episodiosDe, mesmoEpisodio, quemViu } from "./episodios.js";
+import { MAIS_SEGUIDOS, PARTE_VISTA, andamento, episodiosDe, mesmoEpisodio, quemViu } from "./episodios.js";
 import { ondeDeGraca } from "./filtros.js";
 import { mudou, naLista, temporadaDe } from "./nucleo.js";
 
@@ -19,8 +19,8 @@ const VALIDADE = 7 * 24 * 60 * UM_MINUTO;
 const TEMPO_COMUM = { filme: 100, serie: 40 };
 /** Nos de graça, os intervalos esticam o filme, uns 9 minutos a cada hora. Sem isso, a pergunta chegaria no meio do final dele. */
 const COM_INTERVALOS = 1.15;
-/** Até quantos episódios seguidos o app imagina que a pessoa viu. */
-const SEGUIDOS = 5;
+/** Por quanto tempo o app imagina que a pessoa emendou um episódio no outro: cinco de 50 minutos ou vinte e dois de 11. */
+const EMENDADOS = 4 * 60 * UM_MINUTO;
 
 function lerDoCelular() {
   try {
@@ -56,13 +56,14 @@ const deuOTempo = ({ de, ate }, agora) => agora >= de + (ate - de) * PARTE_VISTA
 function partesDe(t, episodio, em, deGraca) {
   const todos = episodio ? episodiosDe(t) : [{}];
   const daqui = Math.max(0, todos.findIndex((e) => mesmoEpisodio(e, episodio)));
-  let ate = em;
-  return todos.slice(daqui, daqui + SEGUIDOS).map((e) => {
+  const partes = [];
+  for (const e of todos.slice(daqui, daqui + MAIS_SEGUIDOS)) {
+    const de = partes.at(-1)?.ate ?? em;
+    if (de - em >= EMENDADOS) break;
     const minutos = (e.episodio && temporadaDe(t, e.temporada)?.[e.episodio - 1]?.minutos) || t.duracao || TEMPO_COMUM[t.tipo];
-    const de = ate;
-    ate += Math.round(minutos * UM_MINUTO * (deGraca ? COM_INTERVALOS : 1));
-    return { ...e, de, ate };
-  });
+    partes.push({ ...e, de, ate: de + Math.round(minutos * UM_MINUTO * (deGraca ? COM_INTERVALOS : 1)) });
+  }
+  return partes;
 }
 
 /** Se há o que marcar depois. Não há no que a pessoa já viu, nem na série de que não se sabem os episódios. */
@@ -121,10 +122,11 @@ export async function perguntarPeloCelular() {
   if (vendo?.partes.at(-1).ate > Date.now()) avisarNoFim(vendo);
 }
 
-/** A parte que a pessoa está vendo deste título agora; null é que ela não foi ver, ou que o tempo já acabou. */
+/** A parte que a pessoa está vendo deste título agora, e se é a `ultima`; null é que ela não foi ver, ou que o tempo já acabou. */
 export function vendoEste(t, agora = Date.now()) {
   if (!vendo || oTitulo().id !== t.id) return null;
-  return vendo.partes.slice(vendo.feitas).find((p) => p.ate > agora) || null;
+  const parte = vendo.partes.slice(vendo.feitas).find((p) => p.ate > agora);
+  return parte ? { ...parte, ultima: parte === vendo.partes.at(-1) } : null;
 }
 
 /** O que perguntar agora: {t, episodios}, com os episódios que deu tempo de ver (no filme, nenhum); null é que não há o quê. */

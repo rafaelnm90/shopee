@@ -8,6 +8,8 @@
 
 /** De quanto do tempo dele em diante um filme, ou um episódio, conta como visto até o fim. */
 export const PARTE_VISTA = 0.8;
+/** Quantos episódios seguidos o app e o servidor contam de uma vez, no máximo. */
+export const MAIS_SEGUIDOS = 30;
 
 /** "1-3,5" vira o conjunto {1, 2, 3, 5}. */
 function abrirFaixas(texto) {

@@ -539,6 +539,11 @@ option { background: var(--mesa); color: var(--texto); }
 /* A pergunta de quem volta do streaming: uma placa acesa, que fica até a resposta. */
 #pergunta { position: fixed; z-index: 15; left: 50%; bottom: calc(var(--altura-da-barra) + 34px); transform: translateX(-50%); display: grid; gap: 10px; width: min(480px, calc(100vw - 24px)); padding: 14px 16px 16px; border: 2px solid var(--aceso); border-radius: 14px; background: var(--parede); box-shadow: 0 0 5px var(--ciano), 0 0 18px rgb(0 183 255 / .7), 0 8px 30px rgb(0 0 0 / .6); font-size: 17px; }
 #pergunta .botao { flex: 1 1 auto; }
+/* Muitos episódios: só os números, uma temporada embaixo da outra. */
+.ate-qual { display: flex; gap: 12px; width: 100%; }
+.ate-qual > span { flex: none; min-width: 2ch; line-height: 48px; color: var(--ciano); font-weight: 760; }
+.ate-qual > div { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 8px; }
+.ate-qual .botao { padding: 0; font-variant-numeric: tabular-nums; }
 .com-ficha #pergunta { bottom: calc(20px + env(safe-area-inset-bottom)); }
 
 @media (min-width: 560px) {

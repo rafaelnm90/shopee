@@ -891,6 +891,27 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  naCasa("quem emendou muitos episódios escolhe até qual pelos números, uma temporada embaixo da outra", async (casa, abrir) => {
+    casa.mundo.mudar[70523] = { minutos: 11 };
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Dark");
+    const pergunta = pagina.locator("#pergunta");
+    await elo(/^Dark,/).click();
+    await irAoStreaming(c);
+    await pagina.getByText("Quando você voltar, o app pergunta se você viu o T1 E1 até o fim. Se emendar os próximos, ele pergunta até qual.").waitFor();
+    await c.fiscalizar("a ficha, contando a série");
+    await voltarDepoisDe(pagina, 24 * 60);
+    await pergunta.getByText("Dark: até qual você viu?").waitFor();
+    assert.deepEqual(await pergunta.locator(".ate-qual").allInnerTexts().then((linhas) => linhas.map((l) => l.split(/\s+/).join(" "))), ["T1 1 2 3 4 5 6 7 8 9", "T2 1 2 3 4 5 6 7 8 9", "T3 1 2 3 4"]);
+    await c.fiscalizar("a pergunta com muitos episódios");
+    await botao("T2 E3", pergunta).click();
+    await pagina.getByText("Dark: T1 E1 a T2 E3 vistos.").waitFor();
+    await daVez(pagina, "Você viu 12 de 27");
+    await c.fechar();
+  });
+
   naCasa("mudar o filtro com a fita correndo começa de novo, sem mostrar o que ia sair", async (casa, abrir) => {
     const c = await abrir({ movimento: true });
     const { pagina, botao, elo } = c;

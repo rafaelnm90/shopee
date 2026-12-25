@@ -241,7 +241,7 @@ test("na volta da série, pergunta do episódio da vez e dos seguintes que deu t
   assert.deepEqual(quais(18), ["T1 E5"]);
   assert.deepEqual(quais(39), ["T1 E5"]);
   assert.deepEqual(quais(40), ["T1 E5", "T1 E6"]);
-  assert.deepEqual(quais(600), ["T1 E5", "T1 E6", "T2 E1", "T2 E2", "T2 E3"], "nunca mais do que cinco");
+  assert.deepEqual(quais(600), ["T1 E5", "T1 E6", "T2 E1", "T2 E2", "T2 E3", "T2 E4"], "até o último que saiu");
   estado.fonte = { temporada: async () => Array.from({ length: 6 }, (_, i) => ({ minutos: i === 4 ? 50 : 22 })) };
   nucleo.temporadaDe(naMemoria(office), 1);
   await new Promise(setImmediate);
@@ -253,6 +253,16 @@ test("na volta da série, pergunta do episódio da vez e dos seguintes que deu t
   assert.equal(quais(600), null);
   foiVer({ ...office, id: "serie-1", tmdb: 1, titulo: "Sem episódios", porTemporada: undefined }, { agora: em });
   assert.equal(quais(600), null, "sem saber os episódios, não há o que marcar");
+});
+
+test("conta umas quatro horas de episódios seguidos: mais dos curtos, menos dos compridos", () => {
+  const em = 1_000_000_000_000;
+  const quantos = (minutos) => {
+    esquecer();
+    foiVer({ id: "serie-9", tmdb: 9, tipo: "serie", titulo: "De teste", duracao: minutos, porTemporada: [[1, 20], [2, 40]] }, { agora: em });
+    return paraPerguntar(em + UM_DIA).episodios.length;
+  };
+  assert.deepEqual([3, 11, 50, 65, 300].map(quantos), [30, 22, 5, 4, 1]);
 });
 
 test("nos de graça, a pergunta espera também os intervalos", () => {
@@ -271,7 +281,7 @@ test("a ficha sabe o que está sendo contado, e até quando", () => {
   foiVer(office, { agora: em });
   assert.deepEqual([vez(0), vez(21)].map((p) => [sigla(office, p), (p.ate - em) / UM_MINUTO]), [["T1 E5", 22], ["T1 E5", 22]]);
   assert.equal(sigla(office, vez(22)), "T1 E6");
-  assert.equal(vez(5 * 22), null, "acabou tudo o que se contou");
+  assert.deepEqual([vez(0).ultima, vez(6 * 22 - 1).ultima, vez(6 * 22)], [false, true, null], "acabou tudo o que se contou");
   assert.equal(vez(0, duna), null);
   esquecer();
   assert.equal(vez(0), null);

@@ -444,7 +444,8 @@ export function contando(t) {
   const vez = vendoEste(t);
   if (!vez) return null;
   const oQue = vez.episodio ? `o ${sigla(t, vez)} ` : "";
-  return avisosAgora() === "ligados" ? `O celular pergunta ${asHoras(vez.ate)} se você viu ${oQue}até o fim.` : `Quando você voltar, o app pergunta se você viu ${oQue}até o fim.`;
+  const quem = avisosAgora() === "ligados" ? `O celular pergunta ${asHoras(vez.ate)}` : "Quando você voltar, o app pergunta";
+  return `${quem} se você viu ${oQue}até o fim.${vez.ultima ? "" : " Se emendar os próximos, ele pergunta até qual."}`;
 }
 
 /**

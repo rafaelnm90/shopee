@@ -7,6 +7,7 @@
  * só aquele aparelho abre (RFC 8291), assinada com a chave do app (VAPID, RFC 8292), que nasce aqui na primeira vez.
  */
 
+import { MAIS_SEGUIDOS } from "../publico/js/episodios.js";
 import { comoVai } from "./ajudante.js";
 
 const UM_MINUTO = 60_000;
@@ -16,7 +17,6 @@ const VALIDADE = 12 * 60 * UM_MINUTO;
 const INSISTE = 60 * UM_MINUTO;
 /** Quantos avisos saem em cada batida do relógio: cada um gasta uns 2 dos 10 ms de processador do plano grátis. */
 const POR_BATIDA = 4;
-const MAIS_PARTES = 12;
 /** De quanto em quanto tempo a pergunta confere se o ajudante continua acompanhando a TV. */
 const ESPERA_O_AJUDANTE = 5 * UM_MINUTO;
 
@@ -109,7 +109,7 @@ export async function marcarAvisos(banco, { inscricao, sessao }) {
     await banco.prepare("DELETE FROM avisos WHERE aparelho = ?1").bind(aparelho).run();
     return true;
   }
-  const partes = (Array.isArray(sessao.partes) ? sessao.partes : []).slice(0, MAIS_PARTES).map((p) => ({ nome: texto(p?.nome, 40), ate: p?.ate }));
+  const partes = (Array.isArray(sessao.partes) ? sessao.partes : []).slice(0, MAIS_SEGUIDOS).map((p) => ({ nome: texto(p?.nome, 40), ate: p?.ate }));
   if (!Number.isInteger(sessao.em) || !partes.length || !partes.every((p) => Number.isInteger(p.ate))) return false;
   const guardada = { id: texto(sessao.id, 150), nome: texto(sessao.nome, 200), imagem: texto(sessao.imagem, 100), partes };
   await banco.prepare(`
