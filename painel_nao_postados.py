@@ -486,8 +486,16 @@ def mais(quantos, agora=None):
 
 
 def do_claude(dados):
-    """O que o Claude decidiu depois de olhar: o que fica de lado, os textos que mudam e o que vai agora. Devolve as contagens."""
+    """
+    O que o Claude decidiu depois de olhar: o que fica de lado, o que passa de novo pela edição do servidor, que ele acabou de
+    consertar ("de_novo"), os textos que mudam e o que vai agora. Devolve as contagens.
+    """
     seguros = {video["chave"]: video for video in nao_postados.na_lista(BAIXADO, NA_FILA, BAIXAR)}
+    for chave in dados.get("de_novo") or ():
+        if chave in seguros and seguros[chave]["passos"].get("refeito"):
+            # O vídeo cru saiu do disco com a edição pronta: vem de novo do grupo de onde veio, para um caso novo.
+            nao_postados.mudar(seguros.pop(chave)["id_unico"], estado=NOS_GRUPOS)
+            nao_postados.mudar_o_pedido(caso=False)
     for chave in dados.get("de_lado") or {}:
         if chave in seguros:
             nao_postados.mudar(seguros.pop(chave)["id_unico"], estado=DE_LADO, porque=str(dados["de_lado"][chave]))
