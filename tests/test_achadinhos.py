@@ -296,7 +296,10 @@ def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, top
     do_post = [bm.api_shopee.ETIQUETA_ACHADINHOS, etiqueta]
     assert etiquetas_do_link == [do_post, do_post + [bm.rotinas.ETIQUETA_DO_AMIGO]]
     from urllib.parse import unquote
-    pronto = unquote(botoes[0].inline_keyboard[0][0].url)
+    # O de abrir em cima, com o link do post, como nos cupons (25/12/2026).
+    (abrir,), (para_o_amigo,) = botoes[0].inline_keyboard
+    assert (abrir.text, abrir.url) == (bm.rotinas.BOTAO_DA_OFERTA, "https://s.shopee.com.br/2")
+    pronto = unquote(para_o_amigo.url)
     # O amigo que recebe a oferta recebe também o convite do grupo das ofertas (23/12/2026).
     assert pronto == ("https://wa.me/?text=Kit Farol Milha por R$ 30,00 na Shopee:\nhttps://s.shopee.com.br/3\n\n"
                       f"Todo dia tem mais ofertas garimpadas aqui:\n{bm.LINK_CANAL_ACHADINHOS}")
@@ -434,7 +437,7 @@ def test_o_que_ja_vendeu_e_o_da_epoca_vao_ao_topico_da_ia_ou_so_as_ofertas_do_di
     assert "vendeu" not in envios[0][1] and "OFF" not in envios[0][1] and "por <b>R$" in envios[0][1]
 
 
-def test_sem_a_conversao_o_achadinho_vai_sem_o_botao(bm, monkeypatch):
+def test_sem_a_conversao_o_achadinho_vai_sem_o_botao_do_amigo(bm, monkeypatch):
     async def converter(link, etiquetas, avisar_falha=True):
         assert avisar_falha is False         # o link que não vai ao post não conta como link sem conversão
         return link

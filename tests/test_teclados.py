@@ -18,6 +18,19 @@ def test_montar_teclado_fixa_embaixo_e_ajusta_o_tamanho(bm):
     assert _botoes(bm.teclado_janela_dia_todo) == [["Dia Todo (24h) 🕛"], ["Cancelar ❌"]]
 
 
+def test_o_botao_de_abrir_vai_em_cima_dos_outros_ou_sozinho():
+    import teclados
+    link = "https://s.shopee.com.br/abc"
+    amigo = teclados.botoes_para_um_amigo("Os cupons:", link, telegram=True)
+    linhas = teclados.com_o_botao_de_abrir("Resgatar", link, amigo).inline_keyboard
+    assert [b.text for linha in linhas for b in linha] == ["Resgatar", "Mandar no WhatsApp 💬", "Mandar no Telegram ✈️"]
+    assert (linhas[0][0].url, linhas[0][0].style) == (link, "danger") and linhas[1][0].style is None
+    # O teclado de antes não muda, e, sem ele, o de abrir vai sozinho; sem o link, nada muda.
+    assert len(amigo.inline_keyboard) == 2
+    assert [len(linha) for linha in teclados.com_o_botao_de_abrir("Resgatar", link).inline_keyboard] == [1]
+    assert teclados.com_o_botao_de_abrir("Resgatar", "", amigo) is amigo and teclados.com_o_botao_de_abrir("Resgatar", None) is None
+
+
 def test_ninguem_monta_teclado_a_mao():
     # Todo teclado sai do teclados.montar_teclado, fixo embaixo da conversa, no bot_mestre
     # e nos painéis em arquivo próprio: assim um ajuste vale para todos.

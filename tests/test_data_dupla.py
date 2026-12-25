@@ -23,8 +23,12 @@ def envio(bm, monkeypatch):
     """(chat, texto, tópico, sem_som) de cada mensagem que o bot mandou; a IA não pode ser chamada."""
     enviados = []
 
-    async def send_message(chat, texto, message_thread_id=None, disable_notification=None, **k):
+    async def send_message(chat, texto, message_thread_id=None, disable_notification=None, reply_markup=None, **k):
         enviados.append((chat, texto, message_thread_id, disable_notification))
+        # O link do aviso também abre pelo botão, em cima do Mandar no WhatsApp (pedido do Rafael de 25/12/2026).
+        (abrir,), (para_o_amigo,) = reply_markup.inline_keyboard
+        assert (abrir.text, abrir.url) == (rotinas.BOTAO_DOS_CUPONS, texto.split("\n")[-1])
+        assert para_o_amigo.url.startswith("https://wa.me/")
         return SimpleNamespace(message_id=len(enviados))
 
     async def ia(prompt):

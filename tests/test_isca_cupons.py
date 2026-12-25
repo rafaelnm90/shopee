@@ -91,7 +91,10 @@ def test_isca_com_o_link_converte_com_a_marca_e_o_lugar_e_posta_o_texto_fixo(bm,
     rodar(bm.disparar_mensagem("isca_cupons_viral"))
     # O link do post e o do Mandar no WhatsApp, que diz quem veio por um amigo.
     assert pedidos == [(PAGINA, ["isca", "viral"]), (PAGINA, ["isca", "viral", "amigo"])]
-    (botao,), = botoes[0].inline_keyboard
+    # O de abrir vem em cima, com o link do próprio post (pedido do Rafael de 25/12/2026: "tem pra enviar mas não tem o
+    # botão para abrir o link").
+    (abrir,), (botao,) = botoes[0].inline_keyboard
+    assert (abrir.text, abrir.url, abrir.style) == (rotinas.BOTAO_DOS_CUPONS, CONVERTIDO, "danger")
     assert botao.text == "Mandar no WhatsApp 💬"
     assert unquote(botao.url) == (f"https://wa.me/?text={rotinas.CUPONS_PARA_UM_AMIGO}\n{CONVERTIDO}\n\n"
                                   f"{rotinas.CONVITE_DA_CENTRAL}\n{bm.LINK_CANAL_ACHADINHOS}")
@@ -102,7 +105,7 @@ def test_isca_com_o_link_converte_com_a_marca_e_o_lugar_e_posta_o_texto_fixo(bm,
     assert bm.ler_config_rotina()["historico_diario"]["contagem"]["isca_cupons_viral"] == ["15:00"]
 
 
-def test_a_isca_sai_sem_o_botao_quando_so_o_link_do_amigo_nao_converte(bm, relogio, envio, monkeypatch):
+def test_a_isca_sai_so_com_o_botao_de_abrir_quando_o_link_do_amigo_nao_converte(bm, relogio, envio, monkeypatch):
     relogio("15:00")
     _canal_aberto(bm, datetime.now(bm.fuso_horario).strftime("%Y-%m-%d"))
     bm.db.salvar_config(rotinas.CHAVE_DA_ISCA, {"link": PAGINA})
@@ -112,7 +115,8 @@ def test_a_isca_sai_sem_o_botao_quando_so_o_link_do_amigo_nao_converte(bm, relog
         return link if "amigo" in sub_ids else CONVERTIDO
     monkeypatch.setattr(api_shopee, "converter_link_shopee", converter)
     rodar(bm.disparar_mensagem("isca_cupons_viral"))
-    assert len(envio) == 1 and rodar(bm.botao_da_isca("isca_cupons_viral")) is None
+    (abrir,), = rodar(bm.botoes_da_isca("isca_cupons_viral", CONVERTIDO)).inline_keyboard
+    assert len(envio) == 1 and abrir.url == CONVERTIDO
 
 
 @pytest.mark.parametrize("tipo, link", [("link_grupo_viral", "LINK_GRUPO_VIRAL"), ("link_grupo_publico", "LINK_GRUPO_PUBLICO")])

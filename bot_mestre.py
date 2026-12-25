@@ -58,7 +58,7 @@ import legendas  # legenda dos posts e pedido de nome e hashtags à IA, iguais e
 from links_grupos import nome_clicavel  # nome do grupo como atalho para abri-lo
 from links_grupos import arroba as arroba_do_grupo
 from teclados import (montar_teclado, teclado_com_cancelar, teclado_cancelar, teclado_aprovar_cancelar, teclado_janela_dia_todo,
-                      botoes_para_um_amigo)
+                      botoes_para_um_amigo, com_o_botao_de_abrir)
 import fila_espelhador  # a fila do Espelhador, no banco
 from motor_filas import calcular_horarios_distribuicao, aplicar_limite_diario_fila, ler_faixa_limite, sortear_teto_do_dia, faixa_de_config, recompactar_horarios
 
@@ -3020,7 +3020,7 @@ async def _disparar_mensagem(tipo, forcar=False):
                                        festa[1] if festa else TEXTOS_SEM_PROMESSA[tipo])
     else:
         texto = texto_da_isca or await gerar_mensagem_gemini(prompt)
-    botao = await botao_da_isca(tipo) if texto_da_isca else None
+    botao = await botoes_da_isca(tipo, links_shopee.primeiro_link(texto_da_isca)) if texto_da_isca else None
     
     logger.info(f"🚀 Preparando rotina ({tipo}) para o chat {chat_destino}.")
     
@@ -3196,17 +3196,19 @@ async def texto_da_isca_de_cupons(tipo):
     return (f"{texto}\n{segunda_chance}" if segunda_chance else texto), ""
 
 
-async def botao_da_isca(tipo, texto=rotinas.CUPONS_PARA_UM_AMIGO):
+async def botoes_da_isca(tipo, do_post, texto=rotinas.CUPONS_PARA_UM_AMIGO):
     """
-    O Mandar no WhatsApp 💬 embaixo da isca de cupons do canal do tipo: o texto pronto e o mesmo link da página dos cupons,
-    com a etiqueta de quem veio por um amigo (rotinas.ETIQUETA_DO_AMIGO), e o convite da Central embaixo. None quando a
-    conversão não sai: a isca vai sem o botão.
+    Os botões embaixo da isca de cupons do canal do tipo: o Resgatar os cupons 🎟️, que abre o link do próprio post
+    (do_post), e o Mandar no WhatsApp 💬, com o texto pronto e o mesmo link da página dos cupons, com a etiqueta de quem veio
+    por um amigo (rotinas.ETIQUETA_DO_AMIGO), e o convite da Central embaixo. Sem a conversão do link do amigo, vai só o de
+    abrir.
     """
     link = link_da_isca(tipo)
     convertido = await api_shopee.converter_link_shopee(
         link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo], rotinas.ETIQUETA_DO_AMIGO], avisar_falha=False)
-    return (botoes_para_um_amigo(texto, convertido, depois=convite_da_central()) if convertido and convertido != link
-            else None)
+    para_o_amigo = (botoes_para_um_amigo(texto, convertido, depois=convite_da_central())
+                    if convertido and convertido != link else None)
+    return com_o_botao_de_abrir(rotinas.BOTAO_DOS_CUPONS, do_post, para_o_amigo)
 
 
 def convite_da_central():
@@ -3371,7 +3373,7 @@ async def avisos_da_data_dupla(agora=None):
             registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA,
                                          f"não saiu ({qual}: o link da página dos cupons não converteu)", tipo, ok=False)
             continue
-        botao, enviados = await botao_da_isca(tipo, f"{texto}:"), 0
+        botao, enviados = await botoes_da_isca(tipo, convertido, f"{texto}:"), 0
         for topico in topicos:
             try:
                 msg = await com_espera_do_telegram(lambda: bot.send_message(
@@ -8250,8 +8252,8 @@ def montar_legenda_achadinho(nome, preco, taxa, prova, link, gancho=None, varios
 async def botao_do_achadinho(link_original, nicho, nome, preco, varios_precos=False):
     """
     O Mandar no WhatsApp 💬 embaixo do achadinho: o produto com o preço e o link dele, com a etiqueta de quem veio por um
-    amigo (rotinas.ETIQUETA_DO_AMIGO), e o convite da Central embaixo. None quando a conversão não sai: o achadinho vai
-    sem o botão.
+    amigo (rotinas.ETIQUETA_DO_AMIGO), e o convite da Central embaixo. None quando a conversão não sai: o achadinho vai só
+    com o Ver na Shopee 🛒, que abre o link do post.
     """
     _antes, atual, _taxa = preco_de_por(preco, 0)
     convertido = await converter_link_shopee(
@@ -8596,7 +8598,8 @@ async def processar_garimpo_automatico(forcado=False):
                                              if numero == SEM_TOPICO_CERTO else "trocado pelo certo", ok=None)
             nome_nicho, destino, thread_id_nicho = certo.get("nome"), certo.get("destino"), certo.get("thread_id", "0")
         link_curto = await converter_link_shopee(link_original, [api_shopee.ETIQUETA_ACHADINHOS, nome_nicho])
-        botao = await botao_do_achadinho(link_original, nome_nicho, nome, preco, varios_precos)
+        botao = com_o_botao_de_abrir(rotinas.BOTAO_DA_OFERTA, link_curto, await botao_do_achadinho(
+            link_original, nome_nicho, nome, preco, varios_precos))
         prova = legendas.prova_do_produto((item_escolhido.get("ratingStar"), item_escolhido.get("sales")))
         legenda_final = montar_legenda_achadinho(nome, preco, taxa_desconto, prova, link_curto, gancho, varios_precos,
                                                  menor_preco, await video_do_achadinho(item_id, nome_nicho))
