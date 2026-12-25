@@ -48,6 +48,7 @@ import logging
 import os
 import random
 import re
+import shutil
 import tempfile
 import time
 import unicodedata
@@ -391,9 +392,10 @@ def decidir_envio(config, agora=None, adianto=timedelta(0)):
 # capa: a marca da capa dele na grade do Perfil (visualizacoes_shopee_video.marca_do_video), por onde a leitura de cada
 # manhã o acha entre os vídeos do Perfil (P457 1): no_ar_em, quando ele foi ao ar, pela 1ª leitura em que apareceu, e
 # vistas, as visualizações de cada dia ([[momento, número]]). destaques: quantos vídeos em destaque a página do produto já
-# tinha na escolha (destaques_shopee_video); vazia sem a contagem.
+# tinha na escolha (destaques_shopee_video); vazia sem a contagem. arquivo_tg e passos: o arquivo do Telegram e os textos do vídeo que
+# foi ao Rafael (guardar_o_mandado), com que ele volta em Não Postados 📼 mesmo depois de a conversa apagar a mensagem.
 COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao", "rosto", "estilo", "capa",
-                 "no_ar_em", "vistas", "trocado_em", "destaques", "reenviado_em")
+                 "no_ar_em", "vistas", "trocado_em", "destaques", "reenviado_em", "arquivo_tg", "passos")
 # Quando o Rafael postou o vídeo mandado: o Postei ✅ e, sem ele, a leitura da grade (P457 1).
 QUANDO_FOI_AO_AR = "COALESCE(NULLIF(postado_em, ''), NULLIF(no_ar_em, ''), '')"
 # Até quantos dias depois de mandado o vídeo ainda é procurado na grade.
@@ -699,16 +701,52 @@ def sem_postei(desde=""):
             f"AND COALESCE(trocado_em, '') = '' AND {QUANDO_FOI_AO_AR} = '' AND enviado_em >= ? ORDER BY enviado_em", (desde,))]
 
 
-def anotar_o_reenvio(id_unico, capa, agora=None):
+def anotar_o_reenvio(id_unico, capa, agora=None, edicao=None):
     """
     O vídeo voltou ao privado do Rafael (nao_postados), com a marca da capa dele: é por ela que a leitura do Perfil acha o que
-    ele postar sem tocar no Postei ✅.
+    ele postar sem tocar no Postei ✅. edicao: {"estilo", "narracao"} do que foi editado de novo, para as medições.
     """
     momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
     with db.conexao() as con:
         _criar_tabela(con)
         con.execute("UPDATE shopee_video_enviados SET reenviado_em = ?, capa = COALESCE(NULLIF(?, ''), capa) WHERE id_unico = ?",
                     (momento, capa or "", id_unico))
+        if edicao:
+            con.execute("UPDATE shopee_video_enviados SET estilo = ?, narracao = ? WHERE id_unico = ?",
+                        (edicao.get("estilo") or edicao_claude.TOM_NORMAL, edicao.get("narracao") or "", id_unico))
+
+
+def para_voltar(textos, produtos, link, nomes=None, narrado=False, mudo=False):
+    """Os textos do vídeo, como o nao_postados os lê da conversa (dos_passos): com eles, a mensagem dos passos é montada de novo."""
+    return {"titulo": textos.get("titulo") or "", "comentario": textos.get("comentario") or "", "link": link or "",
+            "nomes": [nome for nome in [(nomes or {}).get(produtos[0].get("nome"))] if nome] if produtos else [],
+            "produtos": [{campo: produto.get(campo) for campo in ("nome", "preco", "comissao")} for produto in produtos],
+            "narrado": bool(narrado), "feito_por_ia": bool(textos.get("feito_por_ia")), "mudo": bool(mudo)}
+
+
+def guardar_o_mandado(id_unico, enviado, passos=None):
+    """
+    Guarda o arquivo do Telegram do vídeo que acabou de ir ao Rafael (enviado: a mensagem) e, quando vêm, os textos dele (para_voltar).
+    A conversa dele apaga as mensagens depois de uns dias, e o bot manda o arquivo de novo por aqui, sem baixar nem subir nada.
+    """
+    arquivo = str(getattr(getattr(enviado, "video", None), "file_id", "") or "")
+    if not arquivo:
+        return
+    with db.conexao() as con:
+        _criar_tabela(con)
+        con.execute("UPDATE shopee_video_enviados SET arquivo_tg = ?, passos = COALESCE(?, passos) WHERE id_unico = ?",
+                    (arquivo, json.dumps(passos, ensure_ascii=False) if passos else None, id_unico))
+
+
+def guardados_dos_mandados(ids):
+    """{id_unico: os textos, com o arquivo do Telegram em "arquivo_tg" e a marca da capa} dos vídeos com os dois guardados."""
+    with db.conexao() as con:
+        _criar_tabela(con)
+        linhas = con.execute("SELECT id_unico, arquivo_tg, passos, capa FROM shopee_video_enviados "
+                             "WHERE COALESCE(arquivo_tg, '') != '' AND COALESCE(passos, '') != ''").fetchall()
+    ids = set(ids)
+    return {id_unico: dict(json.loads(passos), arquivo_tg=arquivo, capa=capa or "")
+            for id_unico, arquivo, passos, capa in linhas if id_unico in ids}
 
 
 def anotar_na_grade(achados, momento):
@@ -2098,6 +2136,28 @@ async def enviar_este(bot, admin_id, guardado, pedido, agora=None, fonte=FONTE_P
     return resultado
 
 
+# O vídeo não postado que saiu da conversa e foi editado de novo, pronto para voltar (painel_nao_postados).
+DE_VOLTA = "vídeo não postado editado de novo"
+
+
+async def refazer_este(bot, admin_id, video, bruto, destino, agora=None, fonte=FONTE_PADRAO):
+    """
+    O vídeo que já foi ao Rafael e saiu da conversa (painel_nao_postados), editado de novo do original (bruto, o que veio do grupo)
+    com a edição de hoje, sem mandar nada: o editado fica em destino. Devolve (a frase fixa do que aconteceu, os textos dele).
+    """
+    feito = {}
+
+    def guardar(arquivo, passos):
+        shutil.copyfile(arquivo, destino)
+        feito.update(passos)
+
+    de_volta = {"id": f"volta_{video['chave']}", "arquivo": bruto, "link": video["passos"]["link"],
+                "nome": (video["passos"].get("hoje") or {}).get("nome") or "", "pedido": True, "de_volta": guardar}
+    with tempfile.TemporaryDirectory() as pasta:
+        resultado = await _preparar_e_enviar(bot, admin_id, de_volta, agora, fonte, pasta)
+    return resultado, feito
+
+
 # O grupo dos amigos (amigos_shopee_video.py): cada vídeo vai a uma pessoa só, no grupo, em resposta ao pedido dela,
 # e fica no mesmo registro dos vídeos mandados (nem o assistente nem o robô o pegam de novo). O produto que o amigo já
 # recebeu não volta para ele: o vídeo fica na fonte para os outros, e o produto pode ir a outra pessoa (P271 2).
@@ -2365,7 +2425,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         return JA_POSTADO
     # O vídeo que o robô ou o assistente já usou não volta, nem noutro arquivo, para ninguém (P307).
     assinatura = await asyncio.to_thread(_assinatura_do, video)
-    if _video_ja_usado(assinatura):
+    if _video_ja_usado(assinatura) and not video.get("de_volta"):
         registrar(video["id"], "mesmo_video", MESMO_VIDEO, agora, amigo=dono)
         return MESMO_VIDEO
     if not await asyncio.to_thread(_cabe_no_tempo, video["arquivo"]):
@@ -2419,7 +2479,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         # Sem o título o vídeo não vai: este pedido sai mesmo com o prazo da pressa no fim (P447 1).
         api_gemini.mais_tempo()
         textos = await textos_do_video(video["arquivo"], video["nome"], **com_o_cupom)
-    if ULTIMA_RECUSA:
+    if ULTIMA_RECUSA and not video.get("de_volta"):
         # Escolha do Rafael (P29): cada vídeo recusado pelo Google chega no privado na hora.
         await bot.send_video(admin_id, video=FSInputFile(video["arquivo"]), supports_streaming=True,
                              caption=texto_da_recusa(ULTIMA_RECUSA, video["nome"])[:1000],
@@ -2429,9 +2489,10 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         return SEM_TEXTO_DA_IA
     if textos["violacao"]:
         registrar(video["id"], "violacao", textos["motivo"], agora, amigo=dono)
-        await bot.send_message(admin_id, "⚠️ <b>Shopee Vídeo:</b> pulei um vídeo. A IA viu "
-                               f"possível violação das diretrizes: {html.escape(textos['motivo'] or 'sem motivo')}",
-                               parse_mode="HTML")
+        if not video.get("de_volta"):
+            await bot.send_message(admin_id, "⚠️ <b>Shopee Vídeo:</b> pulei um vídeo. A IA viu "
+                                   f"possível violação das diretrizes: {html.escape(textos['motivo'] or 'sem motivo')}",
+                                   parse_mode="HTML")
         return VIOLACAO
     logo = logo_que_tira(textos, fonte)
     if logo:
@@ -2488,6 +2549,12 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         await _mandar_ao_amigo(bot, amigo, arquivo, passos, estilo=vez_da_narracao.get("estilo") or "", botoes=botoes)
         registrar(video["id"], "enviado", "", agora, item=item, amigo=dono, assinatura=assinatura)
         return MANDADO_AO_AMIGO
+    voltam = para_voltar(textos, produtos, link, nomes, narrado, mudo)
+    if video.get("de_volta"):
+        # Só o preparo: a mensagem é montada na hora em que ele volta ao privado (refazer_este).
+        await asyncio.to_thread(video["de_volta"], arquivo, dict(voltam, estilo=vez_da_narracao.get("estilo") or "",
+                                                                 narracao=vez_da_narracao.get("narracao") or ""))
+        return DE_VOLTA
     passos = montar_mensagem(textos, produtos, link, mudo, cobrindo, nomes,
                              mais=await com_os_links(mais, api_shopee.ETIQUETA_SHOPEE_VIDEO), narrado=narrado,
                              escolha=video.get("escolha"), conferencia=conferencia)
@@ -2507,7 +2574,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
              "no_grupo": dict(no_grupo) if no_grupo and passos_do_grupo else None, "passos_do_grupo": passos_do_grupo,
              "botoes": o_que_os_botoes_levam(textos, produtos, link, nomes), "botoes_do_grupo": botoes_do_grupo,
              "tom": (no_grupo or {}).get("tom") or "", "escolhas": dict((no_grupo or {}).get("escolhas") or {}),
-             "estilo": vez_da_narracao.get("estilo") or "",
+             "estilo": vez_da_narracao.get("estilo") or "", "para_voltar": voltam,
              "registro": {"cobrindo": bool(cobrindo), "item": item, "assinatura": assinatura,
                           "em_uso": marca_do_em_uso(textos), "narracao": vez_da_narracao.get("narracao") or "",
                           "rosto": marca_do_rosto(textos), "contagem": (video.get("escolha") or {}).get("destaques")}}
@@ -2556,10 +2623,10 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
         registrar(envio["video_id"], "enviado", "", agora, item=registro.get("item", ""),
                   amigo=registro.get("amigo", ""), assinatura=registro.get("assinatura", ""))
         return MANDADO_AO_AMIGO
-    await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True,
-                         caption=f"🎬 Vídeo para a Shopee Vídeo{_no_estilo(envio.get('estilo'))}: siga os passos da "
-                                 "mensagem abaixo.",
-                         **await videos.para_o_telegram(arquivo))
+    enviado = await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True,
+                                   caption=f"🎬 Vídeo para a Shopee Vídeo{_no_estilo(envio.get('estilo'))}: siga os passos da "
+                                           "mensagem abaixo.",
+                                   **await videos.para_o_telegram(arquivo))
     await bot.send_message(admin_id, envio["passos"] + aviso, parse_mode="HTML", disable_web_page_preview=True,
                            reply_markup=botoes_da_postagem(envio.get("botoes"), envio["video_id"]))
     registrar(envio["video_id"], "enviado", "", agora, cobrindo=registro.get("cobrindo", False),
@@ -2568,6 +2635,7 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
               contagem=registro.get("contagem"),
               estilo=EDICAO_DO_CLAUDE if envio.get("do_claude") else envio.get("estilo") or edicao_claude.TOM_NORMAL,
               capa=await asyncio.to_thread(visualizacoes.marca_do_video, arquivo))
+    guardar_o_mandado(envio["video_id"], enviado, envio.get("para_voltar"))
     if envio.get("no_grupo") and envio.get("passos_do_grupo"):
         try:
             await _mandar_ao_amigo(bot, envio["no_grupo"], arquivo, envio["passos_do_grupo"] + aviso,
@@ -2605,9 +2673,10 @@ async def entregar_a_segunda_versao(bot, envio, arquivo, admin_id=None, nota="")
     from aiogram.types import FSInputFile
     nota = nota_do_claude(nota)
     if envio.get("tipo") == espera.DO_RAFAEL:
-        await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True, parse_mode="HTML",
-                             caption=LEGENDA_DA_SEGUNDA_VERSAO_DO_RAFAEL + nota, **await videos.para_o_telegram(arquivo))
+        enviado = await bot.send_video(admin_id, video=FSInputFile(arquivo), supports_streaming=True, parse_mode="HTML",
+                                       caption=LEGENDA_DA_SEGUNDA_VERSAO_DO_RAFAEL + nota, **await videos.para_o_telegram(arquivo))
         anotar_as_duas_versoes(envio.get("video_id") or "")
+        guardar_o_mandado(envio.get("video_id") or "", enviado)
         no_grupo = envio.get("no_grupo")
         if no_grupo:
             try:

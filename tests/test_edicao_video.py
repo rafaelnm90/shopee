@@ -6353,10 +6353,11 @@ def test_o_comercial_da_foto_vai_com_a_miniatura_e_os_textos_ao_lado_dela(monkey
 
 def test_a_miniatura_nunca_tapa_as_letras_do_video_que_o_claude_editou(monkeypatch, tmp_path):
     # O chinelo de 25/12/2026, 10h25: ela tapou o fim de todos os textos do vídeo do Claude. "Pq o texto ficou cortado", escreveu o
-    # Rafael. Com letras no canto dela, ela vai ao outro; com letras nos dois, fica de fora.
+    # Rafael. Com letras no canto dela, ela vai ao outro; com letras nos dois (a capa de um livro), fica no dela: "É importante ter
+    # a miniatura no vídeo tbm".
     _versoes_de_mentira(monkeypatch)
     letras, lidos, pedidos, anotados = {}, [], [], []
-    direita, esquerda, sem = edicao_video.MINIATURA_A_DIREITA, edicao_video.MINIATURA_A_ESQUERDA, edicao_video.SEM_MINIATURA
+    direita, esquerda = edicao_video.MINIATURA_A_DIREITA, edicao_video.MINIATURA_A_ESQUERDA
     lugares = {(66, 91, 12, 26): direita, (9, 34, 12, 26): esquerda}
 
     def no_lugar(video, caixa, desde):
@@ -6394,8 +6395,8 @@ def test_a_miniatura_nunca_tapa_as_letras_do_video_que_o_claude_editou(monkeypat
     assert anotados.pop() == ("no outro canto, sem letras", "9.5 s com letras à direita")
     letras[esquerda] = 3.0
     guardado = editar(corpo_da_skill="corpo.mp4")
-    assert pedidos.pop() == (0, sem) and guardado["escolhas"]["miniatura"] == sem
-    assert anotados.pop() == ("de fora: letras nos dois cantos", "9.5 s com letras à direita; 3.0 s com letras à esquerda")
+    assert pedidos.pop() == (inteira, direita) and guardado["escolhas"]["miniatura"] == direita
+    assert anotados.pop() == ("letras nos dois cantos: fica no dela", "9.5 s com letras à direita; 3.0 s com letras à esquerda")
     # O vídeo do modo assistente volta do Claude pelo refazer; no Editar ✏️, o lado que o Rafael escolhe vale.
     do_envio = dict(guardado, escolhas=dict(guardado["escolhas"], miniatura=direita))
     letras[esquerda] = 0

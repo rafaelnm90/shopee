@@ -677,6 +677,21 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - as trocas de cena caem no tempo da música, uma a cada compasso, e cada texto só entra na cena que mostra o que ele diz (a costura
       no detalhe da costura, o solado no detalhe do solado);
     - o texto claro com sombra serve para a parede escura, e o escuro, para a clara: escolher pelo quadro, e não pelo molde.
+76. **O vídeo de antes que volta (25/12, 17h40).** Ao juntar os vídeos que o Rafael ainda não tinha postado, três dos sete tinham o que
+    ele já havia pedido para mudar: o fim com a animação da abertura (a mochila e o livro) e os textos embaixo da miniatura (o chinelo).
+    E, no livro refeito, a miniatura sumiu: as letras da própria capa, nos dois cantos, foram tomadas por textos da edição. **Regras**:
+    - vídeo guardado que volta a ele passa antes pelo `estilo_do_rafael.md` de hoje, e não pelo do dia em que foi feito;
+    - para tirar a animação do fim: sair o `fecha` do plano, a última cena seguir mais devagar e a chamada entrar ao lado da miniatura;
+    - o molde de hoje recusa o plano de antes (a busca do app no alto, os lados que ele corta): descer e encolher só as linhas apontadas;
+    - no produto coberto de letras (livro, caixa, cartaz), `letras_do_produto` no `opcoes.json`, e a miniatura fica no canto dela.
+77. **A legenda embaixo dos ícones do app (25/12, 17h57).** O Rafael abriu o vídeo do livro no app, e o fim da legenda passava por baixo da
+    foto do perfil. O molde a centrava perto do meio da tela, até x 1010 (de 1080 por 1920). Eu conferia o que o app corta dos lados, a
+    barra de busca e o cartão do produto, mas não a coluna dos ícones, que vai da foto do perfil (y 1072, com o Rótulo de IA) para baixo, a
+    partir de x 880. **Regras**:
+    - ao lado da seta, a legenda cabe de x 360 a 858. A que não cabe numa letra boa vai em duas linhas, a de baixo no pé de sempre;
+    - nada mais da edição entra na coluna: contorno, etiqueta, ícone, balão. O molde a tem como zona proibida e recusa o plano;
+    - as folhas do `como_ele_ve.py` pintam a coluna de vermelho: olhar cada legenda contra ela;
+    - o texto por cima da seta (acima de y 1050) não tem os ícones, e vai até a borda que o app mostra.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

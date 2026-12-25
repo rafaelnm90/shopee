@@ -71,8 +71,12 @@ class Bot:
         self.videos, self.textos = [], []
 
     async def send_video(self, _quem, video, caption, **mais):
+        if isinstance(video, str):              # o arquivo que o Telegram já tem
+            self.videos.append((video, caption, mais.get("disable_notification")))
+            return N(video=N(file_id=video))
         with open(video.path, encoding="utf-8") as arquivo:
             self.videos.append((arquivo.read(), caption, mais.get("disable_notification")))
+        return N(video=N(file_id=f"tg{len(self.videos)}"))
 
     async def send_message(self, _quem, texto, **mais):
         self.textos.append((texto, mais.get("reply_markup"), mais.get("disable_notification")))
@@ -331,3 +335,161 @@ def test_a_tela_diz_quantos_sao_e_o_cuidado_com_os_pontos(base, Msg, Est, monkey
     ("", "")])
 def test_o_que_ja_passou_sai_do_texto(antes, depois):
     assert tela.sem_o_que_passou(antes) == depois
+
+
+# --- O que saiu da conversa (25/12/2026, 17h26: 57 dos 64 já não estavam lá), de volta do grupo de onde veio ---
+
+PEGADO = datetime(2026, 12, 10, 15, 0, 30, tzinfo=np.fuso_horario)
+
+
+def _do_clone(item, quando=PEGADO):
+    return f"viral:clone_{int(quando.timestamp())}_{item}{item}"
+
+
+class Espiao:
+    """A conta do Espião: os grupos vigiados, cada um com os posts do mais novo para o mais velho."""
+
+    def __init__(self, grupos):
+        self.grupos, self.lidos, self.baixados = grupos, [], []
+
+    async def iter_dialogs(self):
+        for nome in self.grupos:
+            yield N(id=nome, entity=N(username=None), input_entity=nome)
+
+    async def iter_messages(self, grupo, offset_date, limit):
+        self.lidos.append(grupo)
+        for post in [post for post in self.grupos[grupo] if post.date < offset_date][:limit]:
+            yield post
+
+    async def download_media(self, post, file):
+        self.baixados.append(post.id)
+        with open(file, "w", encoding="utf-8") as arquivo:
+            arquivo.write(f"cru {post.id}")
+
+
+def _post(numero, segundos_antes, item, video=True):
+    return N(id=numero, date=PEGADO - timedelta(seconds=segundos_antes), item=item, video=video or None, file=N(size=1000))
+
+
+@pytest.fixture
+def grupos(base, monkeypatch):
+    """Dois grupos vigiados e um que não é, a API pelo número do produto e a edição do servidor de mentira."""
+    import videos_dos_campeoes
+    conta = Espiao({-1001: [_post(1, 5, "44")], -1002: [_post(2, 1, "22"), _post(3, 2, "11", video=False), _post(4, 3, "11"),
+                                                          _post(5, 3000, "11")], -1009: [_post(6, 1, "11")]})
+    editados = []
+
+    async def item_do_post(post):
+        return post.item
+
+    async def anuncio(item):
+        return {"link": _link(item), "nome": ANUNCIOS[item][0]} if item in ANUNCIOS and item not in base.sumidos else None
+
+    async def refazer(_bot, _admin, video, cru, destino, _agora):
+        with open(cru, encoding="utf-8") as arquivo:
+            editados.append(arquivo.read())
+        resultado = base.recusas.pop(0) if base.recusas else asv.DE_VOLTA
+        if resultado != asv.DE_VOLTA:
+            return resultado, {}
+        with open(destino, "w", encoding="utf-8") as arquivo:
+            arquivo.write("video 900")
+        return resultado, {"titulo": "Tênis Novo 👟 #tenis", "comentario": "Novo comentário", "nomes": ["Tênis 👟"], "produtos": [],
+                           "link": video["passos"]["link"], "narrado": False, "feito_por_ia": False, "mudo": False,
+                           "estilo": "zoeira", "narracao": "musica"}
+    monkeypatch.setattr(videos_dos_campeoes, "_liberados", lambda: {"-1001", "-1002"})
+    monkeypatch.setattr(videos_dos_campeoes, "_item_do_post", item_do_post)
+    monkeypatch.setattr(tela.api_shopee, "anuncio_do_item", anuncio)
+    monkeypatch.setattr(asv, "refazer_este", refazer)
+    monkeypatch.setattr(np, "ENTRE_OS_GRUPOS", 0)
+    base.recusas = []
+    tela._sem_a_ia.clear()
+    return N(conta=conta, editados=editados)
+
+
+def _com_os_grupos(conta, espiao, voltas=30, ate=lambda: not np.pedido()):
+    for _ in range(voltas):
+        rodar(np.achar_na_conversa(conta))
+        rodar(np.baixar(conta))
+        rodar(np.achar_nos_grupos(espiao))
+        rodar(tela.tarefa(AGORA))
+        if ate():
+            return
+    raise AssertionError("não chegou ao fim")
+
+
+def test_o_que_saiu_da_conversa_volta_do_grupo_com_a_edicao_de_hoje(base, grupos):
+    conversa, velho = [], _do_clone("11")
+    _mandado("viral:novo", "44", 1, conversa, 10)
+    asv.registrar(velho, "enviado", agora=AGORA - timedelta(days=15), item="11")
+    asv.registrar("autorais:9", "enviado", agora=AGORA - timedelta(days=20), item="22")      # não veio do Espião: não há como achar
+    assert np.pedir(tela.os_mandados(AGORA), agora=AGORA) == 3
+    _com_os_grupos(Conta(conversa), grupos.conta)
+    # O post certo: o de vídeo daquela hora, com o mesmo anúncio, num grupo vigiado; nem a foto, nem o de antes, nem o grupo de fora.
+    assert grupos.conta.baixados == [4] and grupos.editados == ["cru 4"] and set(grupos.conta.lidos) == {-1001, -1002}
+    # O que já está pronto vai antes do que ainda passa pela edição, com os textos de hoje.
+    assert [video for video, *_resto in base.bot.videos] == ["video 10", "video 900"]
+    [passos] = [texto for texto, *_resto in base.bot.textos if "Tênis Novo 👟 #tenis" in texto]
+    assert "Te mandei este vídeo em 10/12" in passos
+    assert "1 não está mais na nossa conversa" in base.bot.textos[-1][0] and not os.path.exists(np.PASTA)
+    assert consultar("SELECT estilo, narracao, capa FROM shopee_video_enviados WHERE id_unico = ?", velho)[:2] == ("zoeira", "musica")
+
+
+def test_o_que_nao_esta_nos_grupos_e_o_que_nao_sai_editado_ficam_de_fora(base, grupos):
+    asv.registrar(_do_clone("33"), "enviado", agora=AGORA - timedelta(days=15), item="33")                    # a festa passou
+    asv.registrar(_do_clone("44", PEGADO - timedelta(days=9)), "enviado", agora=AGORA - timedelta(days=24), item="44")
+    asv.registrar(_do_clone("11"), "enviado", agora=AGORA - timedelta(days=15), item="11")
+    base.recusas = [asv.SEM_TEXTO_DA_IA, asv.COM_LOGO]
+    assert np.pedir(tela.os_mandados(AGORA), agora=AGORA) == 3
+    _com_os_grupos(Conta([]), grupos.conta)
+    # A IA que não respondeu é pedida de novo com o mesmo vídeo cru; o do logo sai.
+    assert grupos.editados == ["cru 4", "cru 4"] and not base.bot.videos
+    assert {video["item"]: video["porque"] for video in np.na_lista(np.FORA)} == {
+        "33": tela.DA_FESTA, "44": np.SEM_NOS_GRUPOS, "11": asv.COM_LOGO}
+    assert "1 já saiu da nossa conversa e do grupo de onde veio" in base.bot.textos[-1][0]
+
+
+def test_o_claude_pede_mais_no_mesmo_pedido(base, grupos, monkeypatch):
+    casos = []
+    monkeypatch.setattr(tela, "_guardar_o_caso", lambda atual: (casos.append([v["item"] for v in np.na_lista(np.BAIXADO)]),
+                                                                np.mudar_o_pedido(caso=True)))
+    for item in ("11", "44", "22"):
+        asv.registrar(_do_clone(item), "enviado", agora=AGORA - timedelta(days=15), item=item)
+    assert tela.main(["claude", "mais:2"]) == 1                                 # sem um pedido aberto
+    np.pedir(tela.os_mandados(AGORA), segurar=True, agora=AGORA)
+    # Como estava em 25/12/2026, às 17h26: tudo de fora por não estar na conversa.
+    for video in np.na_lista():
+        np.mudar(video["id_unico"], estado=np.FORA, porque=np.SEM_NA_CONVERSA)
+    assert tela.main(["claude", "mais:2"]) == 0
+    _com_os_grupos(Conta([]), grupos.conta, ate=lambda: len(casos) == 1)
+    assert casos == [["11", "22"]] and [video["item"] for video in np.na_lista(np.NA_FILA)] == ["44"]
+    assert tela.do_claude({"mandar": [np.na_lista(np.BAIXADO)[0]["chave"]]})[0] == 1
+    rodar(tela.tarefa(AGORA))
+    assert len(base.bot.videos) == 1 and np.pedido()                            # o seguro continua esperando o Claude
+    assert tela.main(["claude", "mais:5"]) == 0
+    _com_os_grupos(Conta([]), grupos.conta, ate=lambda: len(casos) == 2)
+    assert casos[1] == ["22", "44"]
+
+
+def test_o_mandado_de_agora_em_diante_volta_sem_a_conversa(base, monkeypatch):
+    # O banco guarda o arquivo do Telegram e os textos: nada é baixado, e a conta não precisa achar a mensagem.
+    html, botoes = _passos("viral:clone_1", "11")
+    produto = {"nome": ANUNCIOS["11"][0], "preco": 197.94, "comissao": 16.5, "item": "11", "imagem": "foto"}
+    textos = asv.para_voltar({"titulo": "Tênis Casual 👟 #tenis", "comentario": "Que tênis bom!", "feito_por_ia": True}, [produto],
+                             _link("11"), {produto["nome"]: "Tênis Macio 👟"}, narrado=True)
+    assert textos["nomes"] == ["Tênis Macio 👟"] and "imagem" not in textos["produtos"][0]
+    envio = {"tipo": asv.espera.DO_RAFAEL, "video_id": "viral:clone_1", "passos": html, "registro": {"item": "11"}, "para_voltar": textos}
+    arquivo = os.path.join(os.path.dirname(np.PASTA), "pronto.mp4")
+    with open(arquivo, "w", encoding="utf-8") as pronto:
+        pronto.write("video 1")
+    base.capas[1] = "a1"
+    rodar(asv.entregar_o_envio(base.bot, 1, envio, arquivo, agora=AGORA - timedelta(days=9)))
+    assert tela._pedir() == 1 and np.na_lista(np.ACHADO)[0]["passos"]["arquivo_tg"] == "tg1"
+    rodar(tela.tarefa(AGORA))
+    rodar(tela.tarefa(AGORA))
+    assert [video for video, *_resto in base.bot.videos] == ["video 1", "tg1"]
+    passos = base.bot.textos[-1][0]
+    assert "Que tênis bom!" in passos and "Narração por voz de IA" in passos and "Te mandei este vídeo em 16/12" in passos
+    # A 2ª versão troca o arquivo, e os textos ficam.
+    rodar(asv.entregar_a_segunda_versao(base.bot, envio, arquivo, admin_id=1))
+    guardado = asv.guardados_dos_mandados(["viral:clone_1", "outro"])
+    assert guardado["viral:clone_1"]["arquivo_tg"] == "tg3" and guardado["viral:clone_1"]["titulo"] == "Tênis Casual 👟 #tenis"

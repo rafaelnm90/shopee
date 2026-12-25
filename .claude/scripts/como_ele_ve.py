@@ -20,7 +20,8 @@ capa (o som_da_capa do opcoes.json); sem ele, a capa vai em silêncio. --capa e 
 dados.json não traz o por_cima (o vídeo de IA do robô, cujos textos o servidor só escreve depois).
 
 As folhas mostram também o que o app da Shopee faz com ele no celular do Rafael (edicao_video.VISIVEL_NO_APP): as tiras escuras dos
-lados são cortadas, e o alto e a caixa clara ficam embaixo da barra de busca e do cartão do produto. Nada escrito passa ali.
+lados são cortadas; o alto, a caixa clara e a coluna vermelha da direita ficam embaixo da barra de busca, do cartão do produto e dos
+ícones (a foto do perfil, o coração, os comentários). Nada escrito passa ali.
 """
 import argparse
 import glob
@@ -57,14 +58,15 @@ def o_que_vai_por_cima(dados, capa="", sem_a_chamada=False, miniatura_em=0.0, co
 
 
 def o_que_o_app_tapa():
-    """O filtro do ffmpeg que escurece o que o app corta dos lados e clareia o lugar da barra de busca e do cartão do produto."""
+    """O filtro do ffmpeg que escurece o que o app corta dos lados e pinta o lugar da barra de busca, do cartão do produto e dos ícones."""
     import edicao_video
     vezes = LARGURA / edicao_video.TELA[0]
     esquerda, direita = (round(x * vezes) for x in edicao_video.VISIVEL_NO_APP)
     x1, y1, x2, y2 = (round(medida * vezes) for medida in edicao_video.CARTAO_DO_PRODUTO)
+    icones, alto = round(edicao_video.COLUNA_DOS_ICONES * vezes), round(edicao_video.ALTO_DOS_ICONES * vezes)
     caixas = ((0, 0, esquerda, "ih", "black@0.65"), (direita, 0, LARGURA - direita, "ih", "black@0.65"),
               (esquerda, 0, direita - esquerda, round(edicao_video.FIM_DA_BARRA_DE_BUSCA * vezes), "white@0.4"),
-              (x1, y1, x2 - x1, y2 - y1, "white@0.5"))
+              (x1, y1, x2 - x1, y2 - y1, "white@0.5"), (icones, alto, direita - icones, "ih", "red@0.35"))
     return ",".join(f"drawbox=x={x}:y={y}:w={largura}:h={altura}:color={cor}:t=fill" for x, y, largura, altura, cor in caixas)
 
 
@@ -118,7 +120,8 @@ def main():
     print(f"A chamada do robô: {(guardado.get('textos') or {}).get('chamada') or 'nenhuma'}")
     canto, porque, detalhe = edicao_video.canto_no_corpo(pedido.corpo, edicao_video.escolhas_certas(guardado.get("escolhas")))
     if canto != edicao_video.MINIATURA_A_DIREITA or detalhe:
-        print(f"⚠️ A miniatura: {porque} ({detalhe}). Os textos dão lugar a ela: refazer com o canto dela livre.")
+        print(f"⚠️ A miniatura: {porque} ({detalhe}). Se são os textos da edição, eles dão lugar a ela: refazer com o canto dela "
+              "livre. Se são as letras impressas no produto, letras_do_produto no opcoes.json.")
     for folha in folhas(pedido.saida, os.path.splitext(pedido.saida)[0]):
         print(folha)
     print("Assistir a todas as folhas, do começo ao fim, antes de devolver.")

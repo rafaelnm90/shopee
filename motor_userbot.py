@@ -59,6 +59,7 @@ import fila_espelhador
 import rotas_espelhador
 import rotas_sem_permissao  # a rota sem permissão no destino pausa depois de 7 dias (P384 1)
 import canais_abertos  # os canais abertos que completam o dia fraco do Viral, lidos sem entrar neles
+import nao_postados  # os vídeos mandados que o Rafael ainda não postou, de volta do grupo de onde vieram
 import pack_de_videos  # os vídeos do pack que o Rafael comprou (P458 2)
 import videos_dos_campeoes  # vídeos novos dos produtos que já venderam pelos vídeos dele
 import video_do_produto  # o vídeo do produto que ele escolhe pelo link
@@ -1699,6 +1700,7 @@ async def main():
     asyncio.create_task(pack_de_videos.loop(client))
     asyncio.create_task(videos_dos_campeoes.loop(client))
     asyncio.create_task(video_do_produto.loop(client))
+    asyncio.create_task(nao_postados.loop_dos_grupos(client))
 
     # A conta nova do Rafael se a principal dele for banida (P412 e P413): esta conta se anota (o id e o @, só no
     # banco) e entra pelos convites do preparo. Decisão do Rafael: DECISOES.md, Monitor, deploy e servidor.

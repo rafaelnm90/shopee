@@ -2,13 +2,15 @@
 Não Postados 📼 (Shopee Vídeo 🎬 → Modo Assistente 📲): os vídeos que o bot já mandou ao Rafael e ele ainda não postou voltam ao
 privado, com os passos de hoje, do que paga e vende mais para o que menos.
 
-O nao_postados acha cada um na conversa e baixa o vídeo. Aqui ficam a tela, a conferência (o anúncio de agora, a festa que passou, o
-produto postado há pouco, dois vídeos do mesmo produto, o que já está no Perfil) e o envio, um por vez, na tarefa.
+O nao_postados acha cada um na conversa e baixa o vídeo; o que a conversa já apagou ele traz cru do grupo de onde veio, e aqui ele é
+editado de novo (assistente.refazer_este). Aqui ficam a tela, a conferência (o anúncio de agora, a festa que passou, o produto postado há
+pouco, dois vídeos do mesmo produto, o que já está no Perfil) e o envio, um por vez, na tarefa.
 
 O Claude também abre um pedido (avisar.yml, acao=nao-postados: painel_nao_postados.py claude levantar) que fica seguro até ele olhar cada
 vídeo: as folhas e os textos vão num caso (casos_robo), e ele devolve o que vai, o que fica de lado, o texto que mudou e o vídeo que ele
 refez (o mudanca_*.mp4 do pacote dos editados), cifrado (rotinas.py cifrar): {"mandar": [chaves] ou "todos", "de_lado": {chave: porquê},
-"textos": {chave: {"titulo", "comentario", "nome"}}, "refeitos": {chave: arquivo}}.
+"textos": {chave: {"titulo", "comentario", "nome", "narrado", "feito_por_ia"}}, "refeitos": {chave: arquivo}}. Com "mais:N", os N
+seguintes do mesmo pedido são trazidos e editados, para ele olhar num caso novo.
 
 Usado por: bot_mestre (router e tarefa) e avisar.yml. Pedido do Rafael (25/12/2026): DECISOES.md, Shopee Vídeo.
 """
@@ -27,6 +29,7 @@ from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import FSInputFile, InlineKeyboardButton, KeyboardButton
 
+import api_shopee
 import apelacoes_shopee_video as apelacoes
 import assistente_shopee_video as assistente
 import casos_robo
@@ -39,7 +42,7 @@ import robo_shopee_video as robo
 import videos
 import videos_dos_campeoes
 import visualizacoes_shopee_video as visualizacoes
-from nao_postados import ACHADO, BAIXADO, BAIXAR, DE_LADO, FORA, LIBERADO, MANDADO, NA_FILA, PROCURAR
+from nao_postados import ACHADO, BAIXADO, BAIXAR, CRU, DE_LADO, FORA, LIBERADO, MANDADO, NA_FILA, NOS_GRUPOS, PROCURAR
 from painel_shopee_video import BOTAO_NAO_POSTADOS
 from teclados import montar_teclado
 
@@ -65,15 +68,24 @@ DITO = {NO_PERFIL: ("já está no seu Perfil", "já estão no seu Perfil"),
         MESMO_PRODUTO: ("é do mesmo produto de outro que foi agora: volta no próximo pedido",
                         "são do mesmo produto de outro que foi agora: voltam no próximo pedido"),
         nao_postados.SEM_NA_CONVERSA: ("não está mais na nossa conversa", "não estão mais na nossa conversa"),
-        nao_postados.SEM_O_ARQUIVO: ("não baixou da nossa conversa", "não baixaram da nossa conversa")}
+        nao_postados.SEM_O_ARQUIVO: ("não baixou da nossa conversa", "não baixaram da nossa conversa"),
+        nao_postados.SEM_NOS_GRUPOS: ("já saiu da nossa conversa e do grupo de onde veio",
+                                      "já saíram da nossa conversa e do grupo de onde vieram"),
+        assistente.VIOLACAO: ("pode ir contra as regras da Shopee", "podem ir contra as regras da Shopee"),
+        assistente.COM_LOGO: ("traz o logo de uma loja ou o @ de outra pessoa", "trazem o logo de uma loja ou o @ de outra pessoa"),
+        assistente.OUTRO_PRODUTO: ("mostra outro produto, e não o do link", "mostram outro produto, e não o do link"),
+        assistente.SEM_BEBIDA: ("mostra bebida alcoólica", "mostram bebida alcoólica")}
 # A conta principal lê a conversa em 1 ou 2 min; o divulgacao_canal parado não segura o pedido para sempre.
 ESPERA_DA_CONTA = timedelta(minutes=20)
-VALIDADE = timedelta(days=2)
-QUEDAS = 5
+VALIDADE = timedelta(days=4)
+QUEDAS, VEZES_SEM_A_IA = 5, 3
+_sem_a_ia = Counter()                       # {chave: quantas vezes a IA não respondeu para o vídeo editado de novo}
 # O que só valia no dia em que o vídeo foi mandado: o cupom do vídeo e as festas do fim do ano.
 JA_PASSOU = re.compile(r"\bcupo[mn]s?\b|frete gr[áa]tis|\bnatal|natalin|papai noel|amigo secreto|black ?friday", re.IGNORECASE)
 _HASHTAG_QUE_PASSOU = re.compile(r"cupo[mn]|natal(?!ia)|papainoel|amigosecreto|blackfriday", re.IGNORECASE)
 _ENTRE_FRASES = re.compile(r"(?<=[.!?])\s+|(?<=[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F])\s+(?=[^\W\d_])")
+# O que o banco guarda do vídeo que volta, para a próxima vez (assistente.para_voltar).
+OS_TEXTOS = ("titulo", "comentario", "link", "nomes", "produtos", "narrado", "feito_por_ia", "mudo")
 _vez = asyncio.Lock()
 
 
@@ -92,6 +104,13 @@ def os_mandados(agora=None):
     """Os vídeos mandados sem o Postei ✅ (assistente.sem_postei), do Postei ✅ para cá e nos últimos DIAS."""
     desde = max(DESDE_O_POSTEI, (_agora(agora) - timedelta(days=DIAS)).strftime("%Y-%m-%d"))
     return assistente.sem_postei(desde)
+
+
+def _pedir(quantos=0, segurar=False):
+    """Abre o pedido com os mandados e o que o banco guarda de cada um (nao_postados.pedir)."""
+    mandados = os_mandados()
+    return nao_postados.pedir(mandados, quantos, segurar=segurar,
+                              guardados=assistente.guardados_dos_mandados(mandado[0] for mandado in mandados))
 
 
 # --- A tela ---
@@ -140,20 +159,21 @@ async def mostrar(message: types.Message, state: FSMContext):
 
 
 def _andamento():
-    esperam = len(nao_postados.na_lista(PROCURAR, ACHADO, BAIXAR, BAIXADO, LIBERADO))
+    esperam = len(nao_postados.na_lista(PROCURAR, ACHADO, BAIXAR, NOS_GRUPOS, CRU, BAIXADO, LIBERADO))
     return f"📼 Os vídeos que você ainda não postou já estão vindo: {esperam} na fila. Chegam um por vez, aqui mesmo."
 
 
 @router.message(F.text.in_(list(QUANTOS)), StateFilter("*"))
 async def mandar_de_novo(message: types.Message, state: FSMContext):
     if not painel._admin(message): return
-    entraram = nao_postados.pedir(os_mandados(), QUANTOS[message.text])
+    entraram = _pedir(QUANTOS[message.text])
     if entraram is None:
         await message.answer(_andamento())
     elif entraram:
         logger.info("📼 Shopee Vídeo: vídeos não postados pedidos de novo.")
         await message.answer("📼 Pedido anotado. Procuro cada um na nossa conversa, confiro o anúncio de hoje, e o primeiro chega "
-                             "em uns 3 min.")
+                             "em uns 3 min. O que a conversa já apagou eu busco de novo no grupo de onde veio e refaço com a edição "
+                             "de hoje: uns 4 min cada um.")
     else:
         await message.answer("📼 Os que faltam eu já te mandei de novo nesta semana. Eles voltam a aparecer aqui depois de "
                              f"{nao_postados.DIAS_ATE_VOLTAR} dias.")
@@ -180,6 +200,10 @@ async def deixar_de_lado(callback: types.CallbackQuery):
 
 async def _o_anuncio_de_hoje(video):
     """(o produto do link com o preço e a comissão de agora, ou None; se o anúncio saiu da Shopee)."""
+    if not video["passos"].get("link"):
+        # O que saiu da conversa: o anúncio, pelo número do produto. Sem ele, não há com que editar o vídeo de novo.
+        anuncio = await api_shopee.anuncio_do_item(video["item"])
+        video["passos"]["link"] = (anuncio or {}).get("link") or ""
     link = video["passos"].get("link") or ""
     produtos, _destino = await assistente.produtos_do_link(link) if link else ([], "")
     if produtos:
@@ -196,7 +220,7 @@ async def conferir(lista, agora=None):
     opcoes, sem_oferta = [], []
     for posicao, video in enumerate(sorted(lista, key=lambda video: video["enviado_em"], reverse=True), 1):
         produto, sumiu = await _o_anuncio_de_hoje(video)
-        if sumiu:
+        if sumiu or not produto and not video["passos"].get("titulo"):
             nao_postados.mudar(video["id_unico"], estado=FORA, porque=SEM_ANUNCIO)
         elif produto:
             video["passos"]["hoje"] = produto
@@ -301,18 +325,46 @@ async def _um_passo(atual, agora):
     achados = nao_postados.na_lista(ACHADO)
     if achados:
         na_fila = await conferir(achados, agora)
-        for video in nao_postados.na_lista(NA_FILA)[:atual["quantos"] or na_fila]:
-            nao_postados.mudar(video["id_unico"], estado=BAIXAR)
+        _os_da_vez(atual["quantos"] or na_fila)
         return
-    if atual["segurar"] and not atual.get("caso") and not nao_postados.na_lista(BAIXAR):
+    a_caminho = nao_postados.na_lista(BAIXAR, NOS_GRUPOS, CRU)
+    if atual["segurar"] and not atual.get("caso") and not a_caminho:
+        await _baixar_os_do_telegram()
         await asyncio.to_thread(_guardar_o_caso, atual)
         return
     prontos = nao_postados.na_lista(LIBERADO, *(() if atual["segurar"] else (BAIXADO,)))
-    if prontos and not painel._envio.locked():
+    crus = nao_postados.na_lista(CRU)
+    if (prontos or crus) and not painel._envio.locked():
         async with painel._envio:
-            await _mandar(prontos[0], atual, agora)
-    elif not nao_postados.na_lista(BAIXAR, BAIXADO, LIBERADO):
+            await (_mandar(prontos[0], atual, agora) if prontos else _editar_de_novo(crus[0], agora))
+    elif not a_caminho and not nao_postados.na_lista(BAIXADO, LIBERADO, *((NA_FILA,) if atual["segurar"] else ())):
         await _acabar(atual)
+
+
+def _os_da_vez(quantos):
+    """Os primeiros da fila vão adiante: o que tem o arquivo do Telegram já está pronto; o da conversa baixa; o resto vem do grupo."""
+    for video in nao_postados.na_lista(NA_FILA)[:quantos]:
+        nao_postados.mudar(video["id_unico"], estado=BAIXADO if video["passos"].get("arquivo_tg") else BAIXAR if video["msg"]
+                           else NOS_GRUPOS)
+
+
+async def _editar_de_novo(video, agora):
+    """O vídeo cru que veio do grupo ganha a edição e os textos de hoje (assistente.refazer_este); o que não sai fica de fora."""
+    cru = nao_postados.arquivo_cru(video["chave"])
+    resultado, textos = await assistente.refazer_este(bot_instance, painel.ADMIN_ID, video, cru, nao_postados.arquivo(video["chave"]),
+                                                      agora)
+    if resultado == assistente.SEM_TEXTO_DA_IA and _sem_a_ia[video["chave"]] < VEZES_SEM_A_IA:
+        # A IA que não respondeu agora responde daqui a pouco: o vídeo cru espera.
+        _sem_a_ia[video["chave"]] += 1
+        return
+    if resultado == assistente.DE_VOLTA:
+        nao_postados.mudar(video["id_unico"], estado=BAIXADO, passos=dict(video["passos"], **textos, refeito=True))
+    else:
+        nao_postados.mudar(video["id_unico"], estado=FORA, porque=resultado)
+    if os.path.exists(cru):
+        os.remove(cru)
+    registro_processos.registrar("shopee_video", PROCESSO, "editado de novo" if resultado == assistente.DE_VOLTA else "não editado",
+                                 "" if resultado == assistente.DE_VOLTA else resultado, ok=resultado == assistente.DE_VOLTA or None)
 
 
 async def _desistir(porque):
@@ -327,22 +379,28 @@ async def _dizer(texto, **mais):
 
 
 async def _mandar(video, atual, agora):
-    arquivo, marca = await asyncio.to_thread(_versao_que_vai, video, atual)
+    # O que tem o arquivo do Telegram vai por ele, sem baixar nem subir; o que o Claude refez vai pelo arquivo novo.
+    do_telegram = "" if video["passos"].get("refeito") else video["passos"].get("arquivo_tg") or ""
+    arquivo, marca = (("", video["passos"].get("capa") or "") if do_telegram
+                      else await asyncio.to_thread(_versao_que_vai, video, atual))
     if await asyncio.to_thread(_ja_no_perfil, video, marca):
         nao_postados.mudar(video["id_unico"], estado=FORA, porque=NO_PERFIL)
         return
     if not atual["mandados"]:
-        vao = len(nao_postados.na_lista(BAIXAR, BAIXADO, LIBERADO))
+        vao = len(nao_postados.na_lista(BAIXAR, NOS_GRUPOS, CRU, BAIXADO, LIBERADO))
         await _dizer(f"📼 <b>Os vídeos que você ainda não postou</b>\n\nVão uns <b>{vao}</b>, um por vez, do que paga e vende mais "
                      "para o que menos, cada um com os passos de hoje. Postou, toque em <b>Postei ✅</b>; não quer, toque em "
                      f"<b>{BOTAO_DE_LADO}</b>.{linha_dos_pontos(agora)}")
     numero = atual["mandados"] + 1
     texto, botoes = os_passos(video, agora)
     # Só o começo toca o celular dele: os vídeos chegam em silêncio, um atrás do outro.
-    await bot_instance.send_video(painel.ADMIN_ID, video=FSInputFile(arquivo), supports_streaming=True, disable_notification=True,
-                                  caption=f"📼 {numero}º: siga os passos da mensagem abaixo.", **await videos.para_o_telegram(arquivo))
+    enviado = await bot_instance.send_video(
+        painel.ADMIN_ID, video=do_telegram or FSInputFile(arquivo), supports_streaming=True, disable_notification=True,
+        caption=f"📼 {numero}º: siga os passos da mensagem abaixo.", **({} if do_telegram else await videos.para_o_telegram(arquivo)))
     await _dizer(texto, disable_web_page_preview=True, disable_notification=True, reply_markup=botoes)
-    assistente.anotar_o_reenvio(video["id_unico"], marca, agora)
+    assistente.anotar_o_reenvio(video["id_unico"], marca, agora, edicao={campo: video["passos"].get(campo) for campo in
+                                                                         ("estilo", "narracao")} if "estilo" in video["passos"] else None)
+    assistente.guardar_o_mandado(video["id_unico"], enviado, {campo: video["passos"].get(campo) for campo in OS_TEXTOS})
     nao_postados.mudar(video["id_unico"], estado=MANDADO, mandado_em=agora.strftime(nao_postados.FORMATO))
     nao_postados.mudar_o_pedido(mandados=numero, quedas=0)
     for sobra in {arquivo, nao_postados.arquivo(video["chave"])}:
@@ -369,6 +427,18 @@ async def _acabar(atual):
 
 # --- O olhar do Claude ---
 
+async def _baixar_os_do_telegram():
+    """O vídeo que volta pelo arquivo do Telegram vem ao disco só para o Claude o ver; o grande demais para o bot vai sem as folhas."""
+    os.makedirs(nao_postados.PASTA, exist_ok=True)
+    for video in nao_postados.na_lista(BAIXADO):
+        destino = nao_postados.arquivo(video["chave"])
+        if video["passos"].get("arquivo_tg") and not os.path.exists(destino):
+            try:
+                await bot_instance.download(video["passos"]["arquivo_tg"], destination=destino)
+            except Exception as erro:
+                logger.warning(f"⚠️ [Não postados] Um vídeo não veio do Telegram para o Claude ver: {type(erro).__name__}")
+
+
 def _guardar_o_caso(atual):
     """As folhas de cada vídeo e a lista com os textos, para o Claude ver antes de liberar (o casos_robo.yml leva cifrado)."""
     pasta = casos_robo.guardar(None, "nao-postados", "para olhar", "os vídeos que o Rafael não postou, para o Claude ver antes")
@@ -376,6 +446,10 @@ def _guardar_o_caso(atual):
         return
     lista = []
     for video in nao_postados.na_lista(BAIXADO):
+        if not os.path.exists(nao_postados.arquivo(video["chave"])):
+            lista.append({"chave": video["chave"], "enviado_em": video["enviado_em"], "id": video["id_unico"], "passos": video["passos"],
+                          "folhas": [], "mensagem": os_passos(video)[0]})
+            continue
         arquivo, marca = _versao_que_vai(video, atual)
         if _ja_no_perfil(video, marca):
             nao_postados.mudar(video["id_unico"], estado=FORA, porque=NO_PERFIL)
@@ -394,6 +468,23 @@ def _guardar_o_caso(atual):
     nao_postados.mudar_o_pedido(caso=True)
 
 
+def mais(quantos, agora=None):
+    """
+    Os seguintes do pedido que o Claude segura, para um caso novo: os que ficaram de fora só por não estarem mais na conversa voltam à
+    conferência, e vêm quantos por vez, do que paga e vende mais. Devolve quantos esperam, ou None sem um pedido aberto.
+    """
+    if not nao_postados.pedido():
+        return None
+    for video in nao_postados.na_lista(FORA):
+        if video["porque"] == nao_postados.SEM_NA_CONVERSA:
+            nao_postados.fora_da_conversa(video)
+    nao_postados.mudar_o_pedido(em=_agora(agora).strftime(nao_postados.FORMATO), quantos=quantos, caso=False)
+    esperam = nao_postados.na_lista(ACHADO, NA_FILA)
+    if not nao_postados.na_lista(ACHADO):
+        _os_da_vez(quantos)
+    return len(esperam)
+
+
 def do_claude(dados):
     """O que o Claude decidiu depois de olhar: o que fica de lado, os textos que mudam e o que vai agora. Devolve as contagens."""
     seguros = {video["chave"]: video for video in nao_postados.na_lista(BAIXADO, NA_FILA, BAIXAR)}
@@ -404,6 +495,7 @@ def do_claude(dados):
         if chave in seguros:
             passos = seguros[chave]["passos"]
             passos.update({campo: textos[campo] for campo in ("titulo", "comentario") if textos.get(campo)})
+            passos.update({campo: bool(textos[campo]) for campo in ("narrado", "feito_por_ia") if campo in textos})
             if textos.get("nome"):
                 passos["nomes"] = [textos["nome"]]
             nao_postados.mudar(seguros[chave]["id_unico"], passos=passos)
@@ -424,7 +516,7 @@ def do_claude(dados):
 
 def main(argumentos):
     if len(argumentos) != 2 or argumentos[0] != "claude":
-        print("uso: painel_nao_postados.py claude levantar|estado|TEXTO_CIFRADO (rotinas.py cifrar)")
+        print("uso: painel_nao_postados.py claude levantar|estado|mais:N|TEXTO_CIFRADO (rotinas.py cifrar)")
         return 2
     if argumentos[1] == "estado":
         contagem = Counter(video["estado"] for video in nao_postados.na_lista())
@@ -433,9 +525,13 @@ def main(argumentos):
               + (", ".join(f"{quantos} {estado}" for estado, quantos in contagem.most_common()) or "lista vazia"))
         return 0
     if argumentos[1] == "levantar":
-        entraram = nao_postados.pedir(os_mandados(), segurar=True)
+        entraram = _pedir(segurar=True)
         print("❌ Já há um pedido andando" if entraram is None else f"✅ {entraram} vídeo(s) na lista, seguros até o Claude olhar")
         return 0 if entraram else 1
+    if re.fullmatch(r"mais:\d{1,2}", argumentos[1]):
+        esperam = mais(int(argumentos[1].split(":")[1]))
+        print("❌ Nenhum pedido aberto" if esperam is None else f"✅ {esperam} vídeo(s) de volta à fila; vêm {argumentos[1][5:]} por vez")
+        return 0 if esperam else 1
     from cryptography.fernet import Fernet, InvalidToken
 
     import registro_privado

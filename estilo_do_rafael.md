@@ -34,6 +34,8 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - Um texto em cima do outro, ou dois textos nossos ao mesmo tempo (23/12).
 - Texto cortado: qualquer coisa por cima da letra, como a foto pequena do canto ("o texto ficou cortado", 25/12, 10h25). O que muda de
   lugar é o texto, e não a foto.
+- Legenda por baixo dos ícones do app, à direita (o perfil, o coração, os comentários): ele confere o vídeo aberto na Shopee ("a legenda
+  está indo pra debaixo dos ícones da direita", 25/12, 17h57, e 02/11).
 - O vídeo que acaba com a animação do começo de trás para a frente (25/12, 10h25).
 - Mancha, borrão ou pedaço refeito que se nota: ele pausa o vídeo e olha o quadro (24/12).
 - Cara de IA: desenho pronto com degradê, lupa, casinha e coração (24/12).
