@@ -1,5 +1,5 @@
 /**
- * O servidor do Quero Ver, um Worker da Cloudflare. Faz cinco coisas, todas em /api (o resto do endereço são os arquivos do
+ * O servidor do Quero Ver, um Worker da Cloudflare. Faz seis coisas, todas em /api (o resto do endereço são os arquivos do
  * app, que o arquivos.js entrega):
  *
  * - guarda a lista na internet, para ela voltar inteira num celular novo ou resetado (POST /api/trocar);
@@ -8,13 +8,16 @@
  * - pergunta ao TMDB no lugar do celular, para a chave nunca sair daqui (GET /api/tmdb/..., PUT /api/chave);
  * - sabe a página de cada título dentro dos streamings, para o Abrir cair nela, e onde ele está de graça (GET /api/links/...,
  *   PUT /api/links/chave);
- * - pergunta no celular se a pessoa viu até o fim, na hora em que acaba (/api/avisos; avisos.js).
+ * - pergunta no celular se a pessoa viu até o fim, na hora em que acaba (/api/avisos; avisos.js);
+ * - marca sozinho o que ela vê na TV, pelo que o ajudante conta (/api/ajudante, /api/vendo; ajudante.js).
  *
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
  */
 
+import { TABELAS_DO_AJUDANTE, ajudanteDo, ajudantes, comoVai, convidar, desligar, foiVerNaTv, ligar, olhou, tocou } from "./ajudante.js";
 import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
+import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
 
 const TMDB = "https://api.themoviedb.org/3";
 /** A Streaming Availability API, do Movie of the Night. O plano grátis dá mil perguntas por mês e deixa guardar as respostas. */
@@ -52,6 +55,7 @@ const TABELAS = [
   "CREATE TABLE IF NOT EXISTS passes (marca TEXT PRIMARY KEY, criado INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS links (titulo TEXT PRIMARY KEY, opcoes TEXT NOT NULL, em INTEGER NOT NULL)",
   ...TABELAS_DOS_AVISOS,
+  ...TABELAS_DO_AJUDANTE,
 ];
 
 /** O erro que o app sabe explicar: o número do HTTP e uma palavra. Em `veio`, o número que o serviço de fora respondeu. */
@@ -69,22 +73,12 @@ const responder = (dados, status = 200, cabecalhos = {}) =>
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...cabecalhos },
   });
 
-const emHexa = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const deHexa = (texto) => Uint8Array.from(texto.match(/../g), (par) => parseInt(par, 16));
-const sortear = (quantos) => emHexa(crypto.getRandomValues(new Uint8Array(quantos)));
-const marcaDo = async (passe) => emHexa(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(passe)));
 
 /** O embaralhado da senha. As 10 mil voltas gastam uns 2 dos 10 ms de processador do plano grátis; 100 mil passariam. */
 async function embaralhar(senha, sal) {
   const chave = await crypto.subtle.importKey("raw", new TextEncoder().encode(senha.normalize("NFC")), "PBKDF2", false, ["deriveBits"]);
   return emHexa(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: deHexa(sal), iterations: 10_000 }, chave, 256));
-}
-
-function iguais(a, b) {
-  if (a.length !== b.length) return false;
-  let diferenca = 0;
-  for (let i = 0; i < a.length; i++) diferenca |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diferenca === 0;
 }
 
 const bancosProntos = new WeakSet();
@@ -94,20 +88,6 @@ async function prepararBanco(banco) {
   await banco.batch(TABELAS.map((t) => banco.prepare(t)));
   bancosProntos.add(banco);
 }
-
-const segredos = (banco) => ({
-  async ler(nome) {
-    return (await banco.prepare("SELECT valor FROM segredos WHERE nome = ?1").bind(nome).first())?.valor ?? null;
-  },
-  async guardar(nome, valor) {
-    await banco.prepare("INSERT INTO segredos (nome, valor) VALUES (?1, ?2) ON CONFLICT (nome) DO UPDATE SET valor = excluded.valor").bind(nome, valor).run();
-  },
-  /** Guarda só se ainda não existe; diz se guardou. Duas primeiras vezes ao mesmo tempo não criam duas senhas. */
-  async criar(nome, valor) {
-    const feito = await banco.prepare("INSERT INTO segredos (nome, valor) VALUES (?1, ?2) ON CONFLICT (nome) DO NOTHING").bind(nome, valor).run();
-    return feito.meta.changes > 0;
-  },
-});
 
 async function corpoDo(pedido) {
   const dados = await pedido.json().catch(() => null);
@@ -157,6 +137,12 @@ async function exigirPasse(pedido, banco) {
   const achado = passe && (await banco.prepare("SELECT 1 AS sim FROM passes WHERE marca = ?1").bind(await marcaDo(passe)).first());
   if (!achado) throw new Recusa(401, "entrar");
   return passe;
+}
+
+async function exigirAjudante(pedido, banco) {
+  const quem = await ajudanteDo(banco, pedido);
+  if (!quem) throw new Recusa(401, "desligado");
+  return quem;
 }
 
 /** Recebe o que mudou no aparelho e devolve o que mudou nos outros desde a última vez. Vale a mudança mais nova. */
@@ -227,8 +213,6 @@ async function guardarChave(pedido, ambiente) {
 }
 
 /* As páginas dos títulos nos streamings. Na gaveta dos segredos, `links` é {chave, desde} e `links-pausa`, {porque, ate}. */
-
-const lerJson = async (gaveta, nome) => JSON.parse((await gaveta.ler(nome)) || "null");
 
 /** O que o app precisa saber dos links: desde quando há chave e por que eles estão parados. Sem chave, null. */
 async function estadoDosLinks(gaveta) {
@@ -347,6 +331,21 @@ async function atender(pedido, ambiente) {
     case "POST /api/entrar":
       await conferirSenha(banco, (await corpoDo(pedido)).senha);
       return comPasse(banco);
+    case "POST /api/ajudante/ligar": {
+      const passe = await ligar(banco, segredos(banco), await corpoDo(pedido));
+      if (!passe) throw new Recusa(403, "convite");
+      return responder({ passe });
+    }
+    case "POST /api/ajudante/olhou": {
+      const quem = await exigirAjudante(pedido, banco);
+      const resposta = await olhou(banco, segredos(banco), quem, await corpoDo(pedido));
+      if (!resposta) throw new Recusa(400, "pedido");
+      return responder(resposta);
+    }
+    case "POST /api/ajudante/tocou":
+      await exigirAjudante(pedido, banco);
+      await tocou(banco, segredos(banco), await corpoDo(pedido));
+      return responder({ ok: true });
   }
   const passe = await exigirPasse(pedido, banco);
   switch (`${pedido.method} ${url.pathname}`) {
@@ -370,13 +369,25 @@ async function atender(pedido, ambiente) {
       if (veio < 200 || veio > 299) throw new Recusa(502, "fora", veio);
       return responder({ ok: true });
     }
+    case "GET /api/ajudante":
+      return responder({ ligados: await ajudantes(banco) });
+    case "POST /api/ajudante/convite":
+      return responder({ convite: await convidar(segredos(banco)) });
+    case "POST /api/ajudante/desligar":
+      await desligar(banco);
+      return responder({ ok: true });
+    case "PUT /api/vendo":
+      if (!(await foiVerNaTv(segredos(banco), await corpoDo(pedido)))) throw new Recusa(400, "pedido");
+      return responder({ ok: true });
+    case "GET /api/vendo":
+      return responder(await comoVai(segredos(banco), url.searchParams.has("em") ? Number(url.searchParams.get("em")) : null));
     case "POST /api/senha": {
       // Senha nova tira o passe dos outros aparelhos: é o jeito de fechar a porta de um celular perdido.
       const { atual, nova } = await corpoDo(pedido);
       senhaDo(nova);
       await conferirSenha(banco, atual);
       await segredos(banco).guardar("senha", await senhaNova(nova));
-      await banco.batch([banco.prepare("DELETE FROM passes"), banco.prepare("DELETE FROM avisos")]);
+      await banco.batch(["passes", "avisos", "ajudantes"].map((tabela) => banco.prepare(`DELETE FROM ${tabela}`)));
       return comPasse(banco);
     }
     case "POST /api/sair":

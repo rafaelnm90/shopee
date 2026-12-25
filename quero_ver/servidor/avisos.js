@@ -7,6 +7,8 @@
  * só aquele aparelho abre (RFC 8291), assinada com a chave do app (VAPID, RFC 8292), que nasce aqui na primeira vez.
  */
 
+import { comoVai } from "./ajudante.js";
+
 const UM_MINUTO = 60_000;
 /** O celular desligado ou sem internet ainda recebe a pergunta por este tempo. */
 const VALIDADE = 12 * 60 * UM_MINUTO;
@@ -15,6 +17,8 @@ const INSISTE = 60 * UM_MINUTO;
 /** Quantos avisos saem em cada batida do relógio: cada um gasta uns 2 dos 10 ms de processador do plano grátis. */
 const POR_BATIDA = 4;
 const MAIS_PARTES = 12;
+/** De quanto em quanto tempo a pergunta confere se o ajudante continua acompanhando a TV. */
+const ESPERA_O_AJUDANTE = 5 * UM_MINUTO;
 
 export const TABELAS_DOS_AVISOS = [
   "CREATE TABLE IF NOT EXISTS avisos (aparelho TEXT PRIMARY KEY, chaves TEXT NOT NULL, em INTEGER NOT NULL, sessao TEXT NOT NULL, feitas INTEGER NOT NULL, quando INTEGER NOT NULL)",
@@ -141,13 +145,22 @@ function pergunta({ id, nome, imagem, partes }, { aparelho, em, feitas }, ate) {
   };
 }
 
-/** A batida do relógio: manda as perguntas cuja hora chegou e marca a hora da seguinte. */
+/**
+ * A batida do relógio: manda as perguntas cuja hora chegou e marca a hora da seguinte. Enquanto o ajudante acompanha o que a
+ * pessoa vê na TV, quem marca é ele, e a pergunta só fica de prontidão para o caso de ele se perder.
+ */
 export async function mandarAvisos(banco, gaveta, agora) {
   const { results } = await banco.prepare("SELECT * FROM avisos WHERE quando <= ?1 ORDER BY quando LIMIT ?2").bind(agora, POR_BATIDA).all();
   if (!results.length) return;
   const app = JSON.parse(await gaveta.ler("avisos"));
   for (const linha of results) {
     const sessao = JSON.parse(linha.sessao);
+    const { situacao } = await comoVai(gaveta, linha.em, agora);
+    if (situacao !== "perdeu") {
+      if (situacao === "vendo") await banco.prepare("UPDATE avisos SET quando = ?3 WHERE aparelho = ?1 AND em = ?2").bind(linha.aparelho, linha.em, agora + ESPERA_O_AJUDANTE).run();
+      else await banco.prepare("DELETE FROM avisos WHERE aparelho = ?1 AND em = ?2").bind(linha.aparelho, linha.em).run();
+      continue;
+    }
     const ate = sessao.partes.findLastIndex((p) => p.ate <= agora);
     // Quem já respondeu por esta parte no app ou no aviso anterior não é perguntado de novo.
     const status = ate < linha.feitas ? 200 : await entregar(linha.aparelho, JSON.parse(linha.chaves), pergunta(sessao, linha, ate), app);
