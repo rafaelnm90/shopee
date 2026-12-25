@@ -152,16 +152,17 @@ def test_o_campeao_sem_video_novo_ganha_o_comercial_antes_dos_outros(base, monke
 
 
 def _a_mao(**visto):
-    """As três partes de um recorte feito à mão pelo Claude: o capacete, de pé, com três cenários que combinam."""
+    """As duas partes de um recorte feito à mão pelo Claude: o capacete, de pé, com três cenários que combinam."""
     dados = {"medidas": dict(TENIS, largura=0.8, altura=0.75, esquerda=0.1, alto=0.12),
              "visto": dict({"deitado": False, "fica_de_pe": True, "no_chao": False, "graus": 12, "detalhes": [[330, 640], [640, 720]],
                             "cenarios": ["cimento", "pedra", "marmore"]}, **visto)}
-    return {"png": b"\x89PNG o capacete", "jpg": b"\xff\xd8 no branco", "json": json.dumps(dados).encode()}
+    return {"png": b"\x89PNG o capacete", "json": json.dumps(dados).encode()}
 
 
-def test_o_campeao_que_o_claude_recortou_a_mao_vai_direto_a_prova(base, monkeypatch):
+def test_o_campeao_que_o_claude_recortou_a_mao_vai_direto_ao_desenho(base, monkeypatch):
     # Em 25/12/2026, a foto dos dois campeões que mais rendem era recusada: a marca na caixa ao lado do chinelo e a viseira transparente.
-    # O recorte feito à mão fica no servidor, que passa a fazer os comerciais deles sozinho, um diferente do outro.
+    # O recorte feito à mão fica no servidor, que passa a fazer os comerciais deles sozinho. A prova pela IA recusou os dois na 1ª amostra
+    # ("falta um pedaço": o anúncio vende o par, e o recorte tem um pé), e o Claude já tinha visto cada um nos seis roteiros.
     _campeoes(monkeypatch, ("11", 304, 1000.0))
     base["ia"] = {"11": dict(BOA, transparente=True)}
     base["lojas"] = base["em_alta"] = []
@@ -169,44 +170,25 @@ def test_o_campeao_que_o_claude_recortou_a_mao_vai_direto_a_prova(base, monkeypa
     assert comercial.ler()["recusados"].keys() == {"11"} and base["pedidos"] == [("foto", "11")]
     assert comercial.guardar_o_recorte("11", _a_mao()) is True and comercial.ler()["recusados"] == {}
     base["pedidos"].clear()
-    monkeypatch.setattr("api_gemini.gerar_texto_gemini", _so_a_prova(base, PROVA))
+    base["desenhos"].clear()
     assert rodar(comercial.do_dia(AGORA + timedelta(days=1))) is True
     (video,) = campeoes.por_usar()
-    assert video["item"] == "11" and video["campeao"] is True and base["pedidos"] == [("prova", _a_mao()["jpg"])]
+    assert video["item"] == "11" and video["campeao"] is True and base["pedidos"] == [] and len(base["desenhos"]) == 1
     assert base["desenhos"][-1][0]["foto"] == os.path.join(comercial.RECORTES, "11.png")
     resultado, detalhe, _certo = _registro()
     assert resultado == "feito" and detalhe.startswith("de um campeão, recortado à mão; roteiro detalhes; a 1ª foto")
     assert comercial.ler()["feitos"][0]["a_mao"] is True
 
 
-def _so_a_prova(base, resposta):
-    async def escreve(pedido, imagens=None):
-        base["pedidos"].append(("prova" if len(imagens) > 1 else "foto", imagens[0][0]))
-        return json.dumps(resposta)
-    return escreve
-
-
-def test_a_prova_ruim_do_recortado_a_mao_nao_o_tira_do_dia_seguinte(base, monkeypatch):
-    # O recorte já foi conferido: o que não ficou bom foi a cena, e a do dia seguinte é outra.
-    _campeoes(monkeypatch, ("11", 304, 1000.0))
-    base["lojas"] = base["em_alta"] = []
-    comercial.guardar_o_recorte("11", _a_mao())
-    monkeypatch.setattr("api_gemini.gerar_texto_gemini", _so_a_prova(base, dict(PROVA, apoiado=False)))
-    assert rodar(comercial.do_dia(AGORA)) is True and campeoes.por_usar() == []
-    assert len(base["pedidos"]) == 2 and comercial.ler()["recusados"] == {}
-    assert _registro()[1] == "1 a prova não ficou boa: parece solto no ar"
-
-
 def test_os_cenarios_do_recortado_a_mao_sao_sorteados_entre_os_que_combinam(base):
     comercial.guardar_o_recorte("11", _a_mao())
-    pares = {(visto["cenario"], visto["segundo"]) for _png, _medidas, visto, _foto in
-             (comercial.recorte_do_claude("11") for _ in range(120))}
+    pares = {(visto["cenario"], visto["segundo"]) for _png, _medidas, visto in (comercial.recorte_do_claude("11") for _ in range(120))}
     assert len(pares) == 6 and not [par for par in pares if "madeira" in par] and comercial.recorte_do_claude("12") is None
     comercial.guardar_o_recorte("12", _a_mao(cenarios=[], cenario="pedra", segundo="madeira"))
     assert comercial.recorte_do_claude("12")[2]["cenario"] == "pedra"
 
 
-@pytest.mark.parametrize("muda", [{"png": b"JFIF"}, {"jpg": b""}, {"json": b"{"}, {"json": b'{"medidas": {}, "visto": {}}'}])
+@pytest.mark.parametrize("muda", [{"png": b"JFIF"}, {"json": b"{"}, {"json": b'{"medidas": {}, "visto": {}}'}])
 def test_o_recorte_que_nao_serve_nao_toma_o_lugar_do_de_antes(base, muda):
     comercial.guardar_o_recorte("11", _a_mao())
     antes = comercial.recorte_do_claude("11")[1]

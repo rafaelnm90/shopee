@@ -224,9 +224,9 @@ NOME_DO_VIDEO = re.compile(r"[0-9A-Za-z_-]{1,80}")
 # nome, e ficam até a mensagem da mudança levá-los (mudancas_rafael.PASTA_DOS_VIDEOS); os esquecidos saem sozinhos.
 VIDEO_DA_MUDANCA = re.compile(r"mudanca_[0-9a-z_]{1,60}")
 DIAS_DO_VIDEO_DA_MUDANCA = 3
-# O recorte que o Claude faz à mão da foto de um campeão (comercial_da_foto.RECORTES) também vem no pacote de volta: três partes, com o
+# O recorte que o Claude faz à mão da foto de um campeão (comercial_da_foto.RECORTES) também vem no pacote de volta: duas partes, com o
 # número do anúncio no nome.
-PARTE_DO_RECORTE = re.compile(r"recorte_(\d{5,20})\.(png|jpg|json)")
+PARTE_DO_RECORTE = re.compile(r"recorte_(\d{5,20})\.(png|json)")
 
 
 def _agora(agora=None):
@@ -979,13 +979,13 @@ def _opcoes_da_pasta(pasta, nomes):
 def cifrar_editados(pasta, valor_chave):
     """
     Os <nome>.mp4 da pasta (os editados pelo Claude), o avisos.json dela ({nome: porquê}: o que não deu para fazer, com
-    ou sem o editado, P430 1), o opcoes.json (sem_a_chamada, miniatura_em, som_da_capa) e as três partes de cada recorte_*
+    ou sem o editado, P430 1), o opcoes.json (sem_a_chamada, miniatura_em, som_da_capa) e as duas partes de cada recorte_*
     num zip cifrado com a chave. Devolve (texto, nomes dos editados, nomes dos avisos). A opção que não serve e o recorte sem uma
     das partes levantam ValueError com o porquê: o pacote não é feito.
     """
     recortes = _recortes(sorted(os.listdir(pasta)))
-    if any(len(partes) != 3 for partes in recortes.values()):
-        raise ValueError("falta uma das partes de um recorte (o png, o jpg e o json)")
+    if any(len(partes) != 2 for partes in recortes.values()):
+        raise ValueError("falta uma das partes de um recorte (o png e o json)")
     nomes = sorted(arquivo[:-4] for arquivo in os.listdir(pasta)
                    if arquivo.endswith(".mp4") and NOME_DO_VIDEO.fullmatch(arquivo[:-4]))
     avisos = {}
