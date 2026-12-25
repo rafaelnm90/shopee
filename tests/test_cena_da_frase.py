@@ -78,15 +78,32 @@ def test_a_frase_vai_em_partes_com_a_mais_forte_no_fim():
 
 
 def test_a_cena_e_a_da_ia_ou_a_das_palavras_e_nunca_a_do_video_anterior(banco):
-    assert cena_da_frase.escolher({"cena": "luz", "gancho": FRASE}, "Air fryer") == "luz"
+    assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": FRASE}, "Air fryer") == "luz"
     # A mesma escolha no vídeo seguinte dá lugar à que combina com o produto; o vestido, à cortina.
-    assert cena_da_frase.escolher({"cena": "luz", "gancho": FRASE}, "Vestido longo") == "cortina"
-    assert cena_da_frase.escolher({"cena": "inventada", "gancho": FRASE}, "Vestido longo") != "cortina"
+    assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": FRASE}, "Vestido longo") == "cortina"
+    assert cena_da_frase.escolher({"cenas": ["inventada"], "gancho": FRASE}, "Vestido longo") != "cortina"
     for nome, cena in (("Cortador de filme", "corte"), ("Mop giratório", "embacado"), ("Luminária de mesa", "luz"),
                        ("Tênis feminino", "cortina"), ("Chaveiro", "")):
         assert cena_da_frase.pelas_palavras(nome, "Olha isso") == cena, nome
-    ultimas = [cena_da_frase.escolher({"cena": "holofote"}, "Chaveiro") for _ in range(12)]
+    ultimas = [cena_da_frase.escolher({"cenas": ["holofote"]}, "Chaveiro") for _ in range(12)]
     assert all(a != b for a, b in zip(ultimas, ultimas[1:])) and set(ultimas) <= set(cena_da_frase.CENAS)
+
+
+def test_das_que_combinam_vai_a_que_esta_ha_mais_tempo_sem_aparecer(banco):
+    # 25/12/2026: com uma escolha só da IA por vídeo, 18 de 25 aberturas eram a cortina ou a lâmina, e a caixa, nenhuma.
+    textos = {"gancho": FRASE, "cenas": ["cortina", "corte", "caixa"]}
+    assert [cena_da_frase.escolher(textos, "Vestido") for _ in range(6)] == ["cortina", "corte", "caixa"] * 2
+    # A que só ela faz sentido vai sempre que não é a do vídeo anterior, e o zíper, no que fecha com zíper, passa na frente.
+    assert cena_da_frase.escolher({"gancho": FRASE, "cenas": ["corte"]}, "Faca") == "corte"
+    da_mochila = {"gancho": FRASE, "cenas": ["luz", "ziper", "cortina"]}
+    assert [cena_da_frase.escolher(da_mochila, "Mochila Escolar") for _ in range(3)] == ["ziper", "luz", "ziper"]
+    assert len(db.ler_config(cena_da_frase.CHAVE, {})["usadas"]) == 10
+
+
+def test_a_resposta_da_ia_so_deixa_as_cenas_que_existem():
+    assert cena_da_frase.da_resposta({"cenas": ["luz", "inventada", "luz", 3, "caixa", "corte", "cortina"]}) == ["luz", "caixa", "corte"]
+    assert cena_da_frase.da_resposta({"cenas": "holofote"}) == ["holofote"]
+    assert cena_da_frase.da_resposta({"cenas": None}) == cena_da_frase.da_resposta({}) == cena_da_frase.da_resposta(None) == []
 
 
 def test_por_que_o_video_vai_sem_a_cena():
@@ -159,9 +176,9 @@ def test_o_holofote_so_vai_com_o_produto_num_lugar_que_a_luz_alcanca(banco, tmp_
     assert cena_da_frase.a_luz_alcanca([367, 614])
     assert not any(cena_da_frase.a_luz_alcanca(onde) for onde in (None, [367, 420], [367, 1000], [20, 700]))
     for _ in range(12):
-        assert cena_da_frase.escolher({"cena": "holofote", "gancho": FRASE}, "Chaveiro") != "holofote"
+        assert cena_da_frase.escolher({"cenas": ["holofote"], "gancho": FRASE}, "Chaveiro") != "holofote"
     db.salvar_config(cena_da_frase.CHAVE, {})
-    assert cena_da_frase.escolher({"cena": "holofote", "gancho": FRASE}, "Chaveiro", onde=[367, 614]) == "holofote"
+    assert cena_da_frase.escolher({"cenas": ["holofote"], "gancho": FRASE}, "Chaveiro", onde=[367, 614]) == "holofote"
     # O que a IA diz do lugar dele, e a resposta torta, que não vale.
     assert cena_da_frase.produto_no_comeco({"x": 51, "y": "48"}) == [51.0, 48.0]
     for bruto in (None, [51, 48], {"x": 51}, {"x": 510, "y": 480}, {"x": "meio", "y": 3}):
@@ -196,12 +213,12 @@ def test_a_capa_do_livro_so_vira_no_que_tem_folhas(banco):
     for nome in ("Protetor Solar de Uso Diário", "Camisa Manga Longa", "Mochila", "Suporte de Celular"):
         assert not cena_da_frase.de_folhear(nome, "Olha isso"), nome
     # Nem a escolha da IA nem o sorteio põem a capa num produto sem folhas.
-    assert "livro" not in {cena_da_frase.escolher({"cena": "livro", "gancho": FRASE}, "Chaveiro") for _ in range(20)}
+    assert "livro" not in {cena_da_frase.escolher({"cenas": ["livro"], "gancho": FRASE}, "Chaveiro") for _ in range(20)}
     db.salvar_config(cena_da_frase.CHAVE, {})
     assert cena_da_frase.escolher({"gancho": FRASE}, "Agenda 2027") == "livro"
-    assert cena_da_frase.escolher({"cena": "livro", "gancho": FRASE}, "Agenda 2027") != "livro"      # nunca a do vídeo anterior
+    assert cena_da_frase.escolher({"cenas": ["livro"], "gancho": FRASE}, "Agenda 2027") != "livro"      # nunca a do vídeo anterior
     # Com o texto de quem gravou atrás da frase, ela também tapa o quadro inteiro.
-    textos = {"gancho": FRASE, "cena": "livro", "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
+    textos = {"gancho": FRASE, "cenas": ["livro"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
     assert cena_da_frase.escolher(textos, "Livro de Receitas") == "livro"
 
 
@@ -232,12 +249,12 @@ def test_o_ziper_so_corre_no_que_fecha_com_ziper(banco):
     # A frase que fala da bolsa de quem usa não faz do batom um produto com zíper: ele continua com a cortina.
     assert cena_da_frase.pelas_palavras("Batom Matte", "Achei na Shopee o batom que cabe na bolsa") == "cortina"
     # Nem a escolha da IA nem o sorteio põem o zíper num produto sem ele.
-    assert "ziper" not in {cena_da_frase.escolher({"cena": "ziper", "gancho": FRASE}, "Chaveiro") for _ in range(20)}
+    assert "ziper" not in {cena_da_frase.escolher({"cenas": ["ziper"], "gancho": FRASE}, "Chaveiro") for _ in range(20)}
     db.salvar_config(cena_da_frase.CHAVE, {})
     assert cena_da_frase.escolher({"gancho": FRASE}, "Mochila Escolar") == "ziper"
-    assert cena_da_frase.escolher({"cena": "ziper", "gancho": FRASE}, "Mochila Escolar") != "ziper"     # nunca a do vídeo anterior
+    assert cena_da_frase.escolher({"cenas": ["ziper"], "gancho": FRASE}, "Mochila Escolar") != "ziper"     # nunca a do vídeo anterior
     # Com o texto de quem gravou atrás da frase, ele também tapa o quadro inteiro.
-    textos = {"gancho": FRASE, "cena": "ziper", "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
+    textos = {"gancho": FRASE, "cenas": ["ziper"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
     assert cena_da_frase.escolher(textos, "Mochila Escolar") == "ziper"
     assert '\"ziper\"' in edicao_video.prompt_dos_textos("Mochila")
 
@@ -647,7 +664,7 @@ def test_a_abertura_e_o_video_tocam_a_mesma_musica(monkeypatch, banco, tmp_path)
 
 def test_a_ia_escolhe_a_cena_com_os_textos():
     pedido = edicao_video.prompt_dos_textos("Vestido")
-    assert "\"cena\": como a imagem se revela" in pedido and "\"cena\": \"...\"" in pedido
+    assert "\"cenas\": como a imagem se revela" in pedido and "\"cenas\": [\"...\"]" in pedido
     for cena in cena_da_frase.CENAS:
         assert f"\"{cena}\"" in pedido, cena
 
@@ -655,7 +672,7 @@ def test_a_ia_escolhe_a_cena_com_os_textos():
 def test_com_o_texto_do_criador_atras_da_frase_a_cortina_ou_a_caixa_tapa_tudo(banco):
     # Na amostra do forno, de 24/12/2026, o "Forninho" do criador aparecia no escuro, atrás do "no forno novo".
     forninho = (28.7, 72.2, 44.8, 60.9, 0.0, 1.45)
-    textos = {"gancho": "Meu bolo agora cresce inteiro no forno novo", "cena": cena_da_frase.LUZ, "por_cima": [forninho]}
+    textos = {"gancho": "Meu bolo agora cresce inteiro no forno novo", "cenas": [cena_da_frase.LUZ], "por_cima": [forninho]}
     cenas = [cena_da_frase.escolher(textos, "Forno") for _ in range(4)]
     assert set(cenas) == {cena_da_frase.CORTINA, cena_da_frase.CAIXA} and all(a != b for a, b in zip(cenas, cenas[1:]))
     # Longe da frase (no pé da tela), depois do começo ou sem o tempo, ele não muda a cena.

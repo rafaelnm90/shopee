@@ -34,7 +34,8 @@ import videos
 logger = logging.getLogger(__name__)
 
 LIGADA = True
-CHAVE = "cena_da_frase"                 # a cena do último vídeo, para a seguinte ser outra
+CHAVE = "cena_da_frase"                 # as cenas dos últimos vídeos, da mais velha para a mais nova: a seguinte é outra
+USADAS_GUARDADAS, DA_IA = 12, 3         # quantas ficam guardadas, e até quantas a IA dá para cada vídeo
 PROCESSO = "edição do vídeo: cena da frase"
 LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embacado", "holofote", "corte", "caixa", "livro"
 ZIPER = "ziper"
@@ -46,8 +47,8 @@ SEM_A_CENA = "sem a cena"
 
 # O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos, com as chaves dobradas do
 # format).
-NO_PROMPT = ("- \"cena\": como a imagem se revela quando a frase do começo acaba, a que mais combina com o que a frase diz e com "
-             "o produto: \"cortina\" (uma cortina de teatro na cor do produto: roupa, calçado, bolsa, beleza, o que se exibe), "
+NO_PROMPT = ("- \"cenas\": como a imagem se revela quando a frase do começo acaba: as que combinam com o que a frase diz e com "
+             "o produto, da que mais combina para a que menos, até três, e uma só quando só ela faz sentido: \"cortina\" (uma cortina de teatro na cor do produto: roupa, calçado, bolsa, beleza, o que se exibe), "
              "\"luz\" (a luz acende: eletrônico, cozinha, o que acende, mostra ou surpreende), \"embacado\" (o vidro embaçado fica "
              "nítido: limpeza, banho, bebida, o que era confuso e fica claro), \"holofote\" (a roda de luz acha o produto no "
              "escuro: um objeto só, um detalhe, um achado), \"corte\" (uma lâmina de luz corta a tela em duas: o que corta, "
@@ -232,29 +233,46 @@ def do_criador_no_comeco(textos):
                for caixa in (textos or {}).get("por_cima") or ())
 
 
+def da_resposta(dados):
+    """As cenas que a IA deu (NO_PROMPT), sem repetir e só as que existem, até DA_IA."""
+    dadas = (dados or {}).get("cenas")
+    cenas = [cena for cena in (dadas if isinstance(dadas, list) else [dadas]) if isinstance(cena, str) and cena in CENAS]
+    return list(dict.fromkeys(cenas))[:DA_IA]
+
+
 def escolher(textos, nome="", sorte=random, onde=None):
     """
-    A cena do vídeo: a que a IA escolheu (textos["cena"]), a das palavras dele ou uma sorteada, nesta ordem, e nunca a do
-    vídeo anterior. onde: o produto no 1º quadro (px); sem ele num lugar que a luz alcança, o holofote fica de fora. O livro
-    e o zíper só vão no que tem capa e folhas ou fecha com zíper (SO_NO_PRODUTO). Com o texto do criador atrás da frase
-    (do_criador_no_comeco), só as que tapam o quadro inteiro: a cortina, a caixa, o livro e o zíper.
+    A cena do vídeo: das que a IA disse que combinam (textos["cenas"]), a feita do próprio produto (SO_NO_PRODUTO) ou a que está há
+    mais tempo sem aparecer; sem elas, a das palavras dele ou uma sorteada; e nunca a do vídeo anterior. onde: o produto no 1º
+    quadro (px); sem ele num lugar que a luz alcança, o holofote fica de fora. O livro e o zíper só vão no que tem capa e folhas ou
+    fecha com zíper. Com o texto do criador atrás da frase (do_criador_no_comeco), só as que tapam o quadro inteiro: a cortina, a
+    caixa, o livro e o zíper.
     """
     podem = (CORTINA, CAIXA, LIVRO, ZIPER) if do_criador_no_comeco(textos) else CENAS
     frase = (textos or {}).get("gancho")
     outras = [cena for cena in podem if (cena != HOLOFOTE or a_luz_alcanca(onde))
               and (cena not in SO_NO_PRODUTO or SO_NO_PRODUTO[cena](nome, frase))]
     sorte.shuffle(outras)
-    ordem = [c for c in ((textos or {}).get("cena"), pelas_palavras(nome, frase)) if c in outras] + outras
+    da_ia = [cena for cena in (textos or {}).get("cenas") or () if cena in outras]
+    grupos = [[cena for cena in da_ia if cena in SO_NO_PRODUTO], da_ia,
+              [cena for cena in (pelas_palavras(nome, frase),) if cena in outras], outras]
 
     def andar(dados):
-        cena = next(c for c in ordem if c != dados.get("ultima"))
-        dados["ultima"] = cena
+        usadas = list(dados.get("usadas") or [])
+        # Há quantos vídeos cada uma apareceu; a que nunca apareceu vem antes, e, no empate, vale a ordem da IA.
+        ha_quanto = {cena: vezes for vezes, cena in reversed(list(enumerate(reversed(usadas))))}
+        for grupo in grupos:
+            livres = [cena for cena in grupo if ha_quanto.get(cena) != 0]
+            if livres:
+                cena = max(livres, key=lambda c: ha_quanto.get(c, USADAS_GUARDADAS))
+                break
+        dados["usadas"] = (usadas + [cena])[-USADAS_GUARDADAS:]
         return cena
     try:
-        return db.atualizar_config(CHAVE, andar) or ordem[0]
+        return db.atualizar_config(CHAVE, andar)
     except Exception as e:
-        logger.warning(f"⚠️ [Cena da frase] A última cena não foi lida: {type(e).__name__}")
-        return ordem[0]
+        logger.warning(f"⚠️ [Cena da frase] As últimas cenas não foram lidas: {type(e).__name__}")
+        return next(grupo for grupo in grupos if grupo)[0]
 
 
 def quadro_serve(png):

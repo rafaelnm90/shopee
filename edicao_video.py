@@ -2102,7 +2102,7 @@ PROMPT_DOS_TEXTOS = (
     + _LEGENDAS_NO_PROMPT
     + "Responda só com o JSON: {{\"mostra\": \"...\", \"dor\": \"...\", \"nome\": \"...\", \"vantagem\": \"...\", "
     "\"capa\": \"...\", \"gancho\": \"...\", \"chamada\": \"...\", \"marcas\": [], "
-    "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", \"tem_musica\": false, \"cena\": \"...\", "
+    "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", \"tem_musica\": false, \"cenas\": [\"...\"], "
     "\"lugares\": [\"alto_esquerda\", \"meio\"], "
     "{chave_dos_momentos}"
     "\"textos_do_video\": [], "
@@ -3973,8 +3973,9 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         textos = texto_do_criador.juntar(textos, _o_que_o_leitor_achou(achados))
         # A IA disse os lugares dos 3 momentos (a frase, a vantagem e a chamada): as manchetes vão no vidro (P442 1).
         textos[CHAVE_DAS_MANCHETES] = MANCHETES_NO_VIDRO
-        if dados.get("cena") in cena_da_frase.CENAS:
-            textos["cena"] = dados["cena"]
+        cenas = cena_da_frase.da_resposta(dados)
+        if cenas:
+            textos["cenas"] = cenas
         onde = cena_da_frase.produto_no_comeco(dados.get("produto_em"))
         if onde:
             textos["produto_em"] = onde
