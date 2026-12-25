@@ -106,12 +106,6 @@ CENTRO_DA_SETA = (150, 761)
 # Rafael (16/11, P239 1, para a mãozinha; vale para a seta da P365 1): DECISOES.md, Shopee Vídeo.
 ENTRADA_DA_MAOZINHA = 2.5           # segundos desde o começo do vídeo (com a foto da abertura)
 SURGIR_DA_MAOZINHA = 0.15
-# O som de um dedo tocando na tela, uma vez, baixinho, na primeira vez em que a seta chega embaixo (meia volta depois de entrar, e
-# a cada volta): o que se move na tela ganha o som dele, no gosto do Rafael (estilo_do_rafael.md). Decisão do Claude pela P449 1
-# (24/12/2026): DECISOES.md, Shopee Vídeo.
-SOM_DO_TOQUE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia", "estilos", "sons", "toque.flac")
-VOLUME_DO_TOQUE = -8                # dB; o pico do arquivo é -6 dBFS, uns 10 dB abaixo do pico da fala
-VOLTA_DA_SETA = 1.0                 # s
 # O que se vê da seta no vídeo de 720x1280 (x1, y1, x2, y2: com a caixa, o contorno e a sombra, em todos
 # os quadros do arquivo, sem a margem transparente; o tests/test_edicao_video.py confere no arquivo), sem a
 # subida do Rótulo de IA: o lugar dela que o que o criador pôs por cima não pode cruzar (P218 1).
@@ -1601,8 +1595,6 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
             anotar["volume"] = {"medido": round(medido, 1), "ganho": ganho}
     # A seta é sempre vermelha (P365 1): a cor do painel vale só para a moldura do cartão.
     seta = SETA if escolhas["setinhas"] else None
-    # O corpo que o Claude edita já vem com os sons dele (videos.NO_CORPO).
-    toque = toque_da_seta(segundos, cena, sem_seta) if seta and som_da_abertura != videos.NO_CORPO else None
     return videos.com_foto_e_miniatura(video, foto, destino, segundos, largura,
                                        centro_da_miniatura(largura, lado), seta,
                                        (CENTRO_DA_SETA[0], CENTRO_DA_SETA[1] - subida), ESPERA_MAXIMA,
@@ -1614,21 +1606,7 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
                                        surgir_da_seta=SURGIR_DA_MAOZINHA,
                                        espera_da_miniatura=escolhas.get(MINIATURA_EM, 0.0),
                                        **({"cena": cena} if cena else {}), **({"letreiros": letreiros} if letreiros else {}),
-                                       **({"som_da_abertura": som_da_abertura} if som_da_abertura else {}),
-                                       **({"toque": toque} if toque else {}))
-
-
-def toque_da_seta(segundos, cena=None, sem_seta=()):
-    """
-    (arquivo, segundo do vídeo pronto, volume) do toque da seta: a primeira vez em que ela chega embaixo depois da cena da frase do
-    começo, que tem o som dela. None quando, nessa hora, ela está escondida (sem_seta, em segundos do corpo).
-    """
-    corpo = segundos + (float(cena["segundos"]) if cena else 0.0)
-    instante = ENTRADA_DA_MAOZINHA + VOLTA_DA_SETA / 2
-    while instante < corpo:
-        instante += VOLTA_DA_SETA
-    escondida = any(inicio <= instante - corpo <= fim for inicio, fim in sem_seta)
-    return None if escondida else (SOM_DO_TOQUE, instante, VOLUME_DO_TOQUE)
+                                       **({"som_da_abertura": som_da_abertura} if som_da_abertura else {}))
 
 
 def largura_da_miniatura(miniatura):

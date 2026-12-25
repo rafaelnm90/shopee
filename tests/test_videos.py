@@ -577,30 +577,6 @@ def test_juntar_as_partes_do_video_de_ia_de_16_s(tmp_path):
     assert {p.name for p in tmp_path.iterdir() if p.is_dir()} == pastas
 
 
-def test_o_toque_entra_so_no_instante_dele_por_cima_do_som(tmp_path):
-    # O som do dedo na tela com a seta (24/12/2026): num vídeo calado, só ele se ouve, na hora marcada, e o som não encolhe.
-    import io
-    import shutil
-    import subprocess
-    import numpy
-    from PIL import Image
-    import edicao_video
-    if not shutil.which("ffmpeg"):
-        return
-    calado, pronto, foto = str(tmp_path / "calado.mp4"), str(tmp_path / "pronto.mp4"), io.BytesIO()
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:size=360x640:rate=24:duration=4",
-                    "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100", "-shortest", calado], check=True)
-    Image.new("RGB", (300, 300), "white").save(foto, "PNG")
-    assert videos.com_foto_e_miniatura(calado, foto.getvalue(), pronto, 1.5,
-                                       toque=(edicao_video.SOM_DO_TOQUE, 3.0, edicao_video.VOLUME_DO_TOQUE)) == ""
-    lido = subprocess.run(["ffmpeg", "-v", "error", "-i", pronto, "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
-                          capture_output=True, check=True).stdout
-    som = numpy.abs(numpy.frombuffer(lido, numpy.int16).astype(int))
-    ouvido = numpy.nonzero(som > 200)[0] / 8000
-    assert 2.95 < ouvido[0] < 3.05 and ouvido[-1] < 3.25 and som.max() < 9000    # curto e baixo
-    assert abs(len(som) / 8000 - 5.5) < 0.2
-
-
 def test_sem_som_so_nos_trechos(tmp_path):
     # P444 1: a marca falada no vídeo de IA fica muda só no trecho dela; o resto do som e a duração ficam iguais.
     import shutil

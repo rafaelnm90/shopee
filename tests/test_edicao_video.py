@@ -85,9 +85,7 @@ def test_edita_com_a_foto_no_comeco_a_miniatura_no_canto_e_a_seta(monkeypatch, t
     entradas = [ffmpeg[i + 1] for i, parte in enumerate(ffmpeg) if parte == "-i"]
     assert entradas[3] == edicao_video.SETA
     # Com som: o áudio do vídeo começa depois da foto, que vai em silêncio.
-    assert "[4:a][som]concat=n=2:v=0:a=1[a]" in filtro
-    # O dedo toca a tela na hora em que a seta chega embaixo pela 1ª vez, por cima do som, e é o que vai ao arquivo.
-    assert "adelay=3000|3000[toque];[a][toque]amix=" in filtro and "[com_o_toque]" in ffmpeg and "[a]" not in ffmpeg
+    assert "[4:a][som]concat=n=2:v=0:a=1[a]" in filtro and "[a]" in ffmpeg
     # Só o vídeo editado fica na pasta do rascunho.
     assert os.listdir(pasta) == ["rascunho.mp4"]
     # Escolha do Rafael (29/10, P81): sem a nossa miniatura, o vídeo passa direto, e as outras
@@ -99,8 +97,7 @@ def test_edita_com_a_foto_no_comeco_a_miniatura_no_canto_e_a_seta(monkeypatch, t
     # A moldura do cartão (P128) entra por último, por cima do corpo do vídeo, e sai em [comfoto]. Ela
     # espera o cartão do app aparecer: entra ESPERA_DA_MOLDURA segundos depois do fim da abertura
     # (vídeos do Rafael das 00:32 e 00:36 de 03/11, P140 2: a moldura vazia ficava solta).
-    ultimas = [ffmpeg[i + 1] for i, parte in enumerate(ffmpeg) if parte == "-i"][-2:]
-    assert ultimas[0].endswith("moldura.png") and ultimas[1] == edicao_video.SOM_DO_TOQUE
+    assert ffmpeg[[i for i, parte in enumerate(ffmpeg) if parte == "-i"][-1] + 1].endswith("moldura.png")
     espera = edicao_video.ESPERA_DA_MOLDURA
     assert 1 <= espera <= 2
     assert (f"[5:v]{videos.POR_CIMA}[moldura];[semmoldura][moldura]overlay=0:0:shortest=1"
@@ -1888,25 +1885,7 @@ def test_comando_com_musica_poe_ela_no_video_inteiro_em_laco(monkeypatch, tmp_pa
     assert ("[4:a]aresample=44100,aformat=channel_layouts=stereo,atrim=start=0,asetpts=PTS-STARTPTS,"
             "aloop=loop=-1:size=2000000000,atrim=0:11.500") in filtro
     assert "afade=t=in:d=0.3" in filtro and "afade=t=out:st=10.000:d=1.5[a]" in filtro
-    assert "[1:a]" not in filtro and "[com_o_toque]" in ffmpeg
-
-
-def test_o_dedo_toca_quando_a_seta_chega_embaixo_e_nunca_sem_ela(monkeypatch, tmp_path):
-    # O que se move na tela ganha o som dele, no gosto do Rafael (24/12/2026, 23h01): a seta entra aos 2,5 s e chega embaixo meia
-    # volta depois; na cena da frase do começo, que tem o som dela, ele espera a volta seguinte.
-    toque = edicao_video.toque_da_seta
-    assert toque(1.5)[1] == 3.0 and toque(1.5, {"segundos": 2.0})[1] == 4.0
-    # Escondida nessa hora (o criador pôs algo no lugar dela), o toque não vem sozinho.
-    assert toque(1.5, None, [(1.0, 2.0)]) is None and toque(1.5, None, [(3.0, 5.0)])[1] == 3.0
-    comandos = _programas(monkeypatch)
-    destino = str(tmp_path / "r.mp4")
-    for opcoes in ({"escolhas": {"setinhas": False}}, {"som_da_abertura": videos.NO_CORPO}):
-        assert edicao_video.editar("video.mp4", b"foto", destino, **opcoes) == ""
-        assert edicao_video.SOM_DO_TOQUE not in comandos[-1]     # sem a seta, ou no corpo que o Claude edita, com os sons dele
-    # O vídeo sem som nenhum continua sem som.
-    comandos = _programas(monkeypatch, audio="")
-    assert edicao_video.editar("video.mp4", b"foto", destino) == ""
-    assert edicao_video.SOM_DO_TOQUE not in comandos[-1] and "toque" not in " ".join(comandos[-1])
+    assert "[1:a]" not in filtro and "[a]" in ffmpeg
 
 
 def test_cada_musica_do_robo_tem_a_parte_cheia_anotada_e_comeca_nela():
@@ -3112,9 +3091,8 @@ def test_a_miniatura_troca_entre_todas_as_fotos_uma_volta_so(monkeypatch, tmp_pa
     ffmpeg = comandos[-1]
     filtro = ffmpeg[ffmpeg.index("-filter_complex") + 1]
     entradas = [ffmpeg[i + 1] for i, parte in enumerate(ffmpeg) if parte == "-i"]
-    # A moldura do cartão do produto (P128) e o toque da seta entram por último: as outras entradas não mudam de número.
-    assert len(entradas) == 9 and entradas[3] == edicao_video.SETA and entradas[7].endswith("moldura.png")
-    assert entradas[8] == edicao_video.SOM_DO_TOQUE
+    # A moldura do cartão do produto (P128) entra por último: as outras entradas não mudam de número.
+    assert len(entradas) == 8 and entradas[3] == edicao_video.SETA and entradas[7].endswith("moldura.png")
     assert entradas[5].endswith("outra_0.jpg") and entradas[6].endswith("outra_1.jpg")
     lado = videos.px(edicao_video.LARGURA_DA_MINIATURA)
     quadrado = (f"scale={lado}:{lado}:force_original_aspect_ratio=decrease,format=rgba,"
@@ -3132,17 +3110,17 @@ def test_a_miniatura_troca_entre_todas_as_fotos_uma_volta_so(monkeypatch, tmp_pa
     ffmpeg = comandos[-1]
     filtro = ffmpeg[ffmpeg.index("-filter_complex") + 1]
     entradas = [ffmpeg[i + 1] for i, parte in enumerate(ffmpeg) if parte == "-i"]
-    assert len(entradas) == 8 and entradas[5].endswith("outra_1.jpg")
+    assert len(entradas) == 7 and entradas[5].endswith("outra_1.jpg")
     assert "enable='lt(t,4.500)'" in filtro and "enable='gte(t,4.500)'[semmoldura]" in filtro
     # Sem a nossa miniatura (P81), nada troca, e as outras fotos nem entram; sem a duração do
     # vídeo, a miniatura fica uma só.
     assert edicao_video.editar("video.mp4", b"foto", destino, miniatura=False, outras_fotos=[b"bola"]) == ""
     ffmpeg = comandos[-1]
-    assert "mini0" not in ffmpeg[ffmpeg.index("-filter_complex") + 1] and ffmpeg.count("-i") == 7
+    assert "mini0" not in ffmpeg[ffmpeg.index("-filter_complex") + 1] and ffmpeg.count("-i") == 6
     monkeypatch.setattr(edicao_video.videos, "duracao", lambda caminho: 0.0)
     assert edicao_video.editar("video.mp4", b"foto", destino, outras_fotos=[b"bola"]) == ""
     ffmpeg = comandos[-1]
-    assert f"[2:v]scale={lado}:-2,{videos.POR_CIMA},{videos.REPETIR}[mini]" in ffmpeg[ffmpeg.index("-filter_complex") + 1] and ffmpeg.count("-i") == 7
+    assert f"[2:v]scale={lado}:-2,{videos.POR_CIMA},{videos.REPETIR}[mini]" in ffmpeg[ffmpeg.index("-filter_complex") + 1] and ffmpeg.count("-i") == 6
     # No que vai ao ar, o registro diz; sem a nossa miniatura, não.
     _versoes_de_mentira(monkeypatch)
     pedidas = []
