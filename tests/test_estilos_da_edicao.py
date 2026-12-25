@@ -739,8 +739,10 @@ def test_as_amostras_saem_como_o_video_pedido_na_hora(monkeypatch, tmp_path, cap
         open(destino, "wb").write(b"narrado")
         return narracao.COM_A_VOZ
 
-    def editar(video, foto, destino, produto="", estilo="", tem_musica=False):
+    def editar(video, foto, destino, produto="", estilo="", tem_musica=False, anotar=None):
         assert api_gemini._pressa.get() is not None
+        if anotar is not None:
+            anotar["refazer"] = {"textos": {"momentos": [{"texto": "Acende no toque"}]}}
         edicoes.append((os.path.basename(video), estilo, tem_musica))
         ee.ULTIMO.update(porque="", segundos=21.4, na_ia=6.2, plano={"duracao": 9})
         open(destino, "wb").write(b"editado")
@@ -775,6 +777,11 @@ def test_as_amostras_saem_como_o_video_pedido_na_hora(monkeypatch, tmp_path, cap
     assert ee.fazer_as_amostras("dinamico-sem-fala") == 0
     assert edicoes == [("mudo1.mp4", ee.DINAMICO, False), ("mudo1.mp4", "", False)]
     assert "Amostras nos casos: 1 de 1" in capsys.readouterr().out
+    # A da edição normal, só quando pedida, com o que o Claude precisa para refazê-la sem a IA.
+    edicoes.clear()
+    assert ee.fazer_as_amostras("normal-sem-fala") == 0
+    assert edicoes == [("mudo1.mp4", "", False)] and (pasta / "1_foto.jpg").read_bytes() == b"foto"
+    assert (pasta / "1_fonte.mp4").exists() and "Acende no toque" in (pasta / "1.json").read_text(encoding="utf-8")
 
 
 # --- As peças ---
@@ -968,6 +975,27 @@ def test_o_texto_sai_da_imagem_do_momento_dele(conferencia, monkeypatch):
     assert conferencia.anotados == [(ee.PROCESSO_DOS_MOMENTOS, ee.DINAMICO,
                                      "3 texto(s) em 10 momento(s), da versão 1 de 1; 1 de outra cor, 1 não serve, 1 repete, "
                                      "1 sem o que dizer, 2 só descreve, 1 verbo solto")]
+
+
+def test_a_edicao_normal_leva_a_historinha_sem_a_frase_do_comeco(conferencia, monkeypatch):
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0, 9.0])
+    revisados = []
+    monkeypatch.setattr(ee, "_revisados", lambda curtos: revisados.append(len(curtos)) or curtos)
+    conferencia.resposta = _resposta([_momento(1, "a caixa", "Chegou tudo na mesma caixa", "Chegou", forte="caixa"),
+                                      _momento(2, "o frasco", "Esse eu passo antes", "passo"),
+                                      _momento(3, "o kit", "Hoje eu nem saio do box", "saio")])
+    textos = {"gancho": "Meu cabelo pediu socorro", "marcas": []}
+    # Com a frase na cena de antes do vídeo, os textos começam logo; sem ela, depois da frase, que a edição já põe.
+    assert ee.textos_da_normal("v.mp4", "Kit de cabelo", 12.0, textos, True) == [
+        {"inicio": 0.5, "fim": 3.0, "texto": "Chegou tudo na mesma caixa", "forte": "caixa"},
+        {"inicio": 3.0, "fim": 6.0, "texto": "Esse eu passo antes", "forte": ""},
+        {"inicio": 6.0, "fim": 9.0, "texto": "Hoje eu nem saio do box", "forte": ""}]
+    sem_a_cena = ee.textos_da_normal("v.mp4", "Kit de cabelo", 12.0, textos, False)
+    assert sem_a_cena[0]["texto"] == "Chegou tudo na mesma caixa" and sem_a_cena[0]["inicio"] >= ee.A_FRASE_ABRE
+    assert revisados == [3, 3] and conferencia.anotados[0][:2] == (ee.PROCESSO_DOS_MOMENTOS, ee.NORMAL)
+    # Sem a resposta da IA, nenhum, e a edição fica com a vantagem.
+    conferencia.resposta = {}
+    assert ee.textos_da_normal("v.mp4", "Kit de cabelo", 12.0, textos, True) == []
 
 
 def test_a_historinha_do_pedido_nao_vira_texto_do_video(conferencia, monkeypatch):
