@@ -14120,10 +14120,14 @@ def test_rascunho_da_fonte_com_o_corpo_do_claude_vai_sem_a_narracao_e_fora_das_m
     monkeypatch.setattr(olhar_critico, "defeitos", lambda pronto, original, abertura, fecho: [olhar_critico.MUDO]
                         if os.path.exists(pronto) or original == "" else [])
     # O que o Claude pediu para o corpo dele: sem a chamada vermelha, no vídeo em que a voz já a faz (23/12/2026).
-    robo.copiar_para_o_rascunho(dict(video, sem_a_chamada=True, miniatura_em=2.0, som_da_capa=True), "autorais",
+    robo.copiar_para_o_rascunho(dict(video, sem_a_chamada=True, miniatura_em=2.0, som_da_capa=True, sem_a_miniatura=True), "autorais",
                                 str(tmp_path / "r.mp4"), [VESTIDO], edicao={}, narrar=True)
     assert opcoes_vistas[1][1]["sem_a_chamada"] is True and opcoes_vistas[1][1]["miniatura_em"] == 2.0
     assert opcoes_vistas[1][1]["som_da_capa"] is True and "som_da_capa" not in opcoes
+    assert opcoes_vistas[1][1]["sem_a_miniatura"] is True and "da_foto" not in opcoes_vistas[1][1]
+    # O comercial feito com a foto do anúncio vai sem a miniatura e com os textos acima do produto (25/12/2026).
+    robo.copiar_para_o_rascunho(dict(video, id="viral:exclusiva_comercial_9"), "viral", str(tmp_path / "r.mp4"), [VESTIDO], edicao={})
+    assert opcoes_vistas[2][1]["da_foto"] is True
     assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ? ORDER BY rowid DESC",
                      olhar_critico.PROCESSO) == (olhar_critico.COM_DEFEITO, olhar_critico.MUDO, 0)
 

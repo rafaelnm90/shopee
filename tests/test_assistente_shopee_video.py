@@ -2803,7 +2803,10 @@ def test_a_edicao_na_hora_sabe_quando_o_video_ja_leva_musica(monkeypatch, vez, m
     assert recebidos[0]["estilo"] == "normal" and recebidos[0]["tem_musica"] is tem
     # Sem estilo (os estilos desligados e o robô), nada disso vai à edição.
     asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", narrar=True)
-    assert "tem_musica" not in recebidos[1] and "estilo" not in recebidos[1]
+    assert "tem_musica" not in recebidos[1] and "estilo" not in recebidos[1] and "da_foto" not in recebidos[1]
+    # O comercial feito com a foto do anúncio, sem a miniatura e com os textos acima do produto (25/12/2026).
+    asv._editar({"arquivo": "a.mp4", "id": "pedido_comercial_9_1"}, produtos, "b.mp4", narrar=True, estilo="normal")
+    assert recebidos[2]["da_foto"] is True
 
 
 def test_o_video_com_defeito_num_estilo_e_refeito_na_edicao_normal(monkeypatch):

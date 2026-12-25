@@ -78,8 +78,10 @@ DA_IA = (SEM_RESPOSTA, NAO_SO_O_PRODUTO, POR_CIMA, PERSONAGEM, TRANSPARENTE, DE_
 
 GRAUS = 28                                  # a foto vista de mais alto não combina com a bancada
 # Os dois pontos vistos de perto: a que distância um do outro, na medida da cena, e quantos px acima do meio da tela.
-LONGE_UM_DO_OUTRO, ACIMA_DO_MEIO = 0.16, 170
-NO_MEIO_DO_LIVRE = 270                      # px acima do meio da tela: o meio do lugar livre entre a frase e a seta
+LONGE_UM_DO_OUTRO, ACIMA_DO_MEIO = 0.16, 100
+# O lugar do produto na tela de 1080x1920, em px: abaixo dos textos da edição, que vão no alto (estilos_da_edicao.PE_NO_COMERCIAL),
+# e acima do cartão do produto do app; e onde fica o pé do que está de pé, logo acima da seta.
+ALTO_DO_LIVRE, PE_DO_LIVRE, PE_ACIMA_DA_SETA = 490, 1200, 1035
 ESCALA_DA_PROVA = 0.4
 
 CENARIOS = {"pedra": "parede de barro, bancada de pedra clara e sombra de palmeira (moda, calçado, bolsa, verão)",
@@ -382,12 +384,15 @@ def montar_o_plano(foto, medidas, visto, ultimos=(), sorteio=random):
 
     def olhar(distancia, x=0.0, y=None):
         """
-        Para onde a câmera olha, com o pé do produto logo acima da seta da edição (ou na altura y dele); o deitado e baixo, com o meio
-        dele no meio do lugar livre, entre a frase e a seta.
+        Para onde a câmera olha (ou na altura y dele): o deitado, com o meio dele no meio do lugar livre; o que está de pé, com o pé
+        logo acima da seta da edição, ou mais embaixo, quando o alto dele entraria no lugar dos textos.
         """
-        no_pe = 75 / FOCO * distancia
-        no_meio = altura / 2 - NO_MEIO_DO_LIVRE / FOCO * distancia if deitado else no_pe
-        return [round(x, 4), round(min(no_pe, no_meio) if y is None else y, 4)]
+        if y is None:
+            tamanho = altura * FOCO / distancia                 # px
+            pe = (ALTO_DO_LIVRE + PE_DO_LIVRE + tamanho) / 2 if deitado \
+                else min(PE_DO_LIVRE, max(PE_ACIMA_DA_SETA, ALTO_DO_LIVRE + tamanho))
+            y = (pe - 960) * distancia / FOCO
+        return [round(x, 4), round(y, 4)]
 
     def camera(x, distancia, olha, sobe):
         return [round(x, 4), round(olha[1] + distancia * inclina * sobe, 4), round(distancia, 4)]

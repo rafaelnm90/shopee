@@ -84,6 +84,12 @@ TOPO, PE = 372, 672
 LARGURA_DOS_TEXTOS = 600
 MEIO = 360
 CENTROS = (478, 528, 578)           # o centro do bloco, do mais alto ao mais baixo; o do meio, na falta de motivo
+# No comercial feito com a foto do anúncio (comercial_da_foto), o produto fica no meio da tela do começo ao fim, bem onde os
+# textos iriam. Eles vão no alto, entre a barra de busca do app e ele, na letra que cabe ali em duas linhas, e o vídeo vai sem
+# a miniatura, que seria a mesma foto por cima dele. A câmera do comercial deixa esse lugar livre, e a do estilo quase não
+# chega perto. Análise de 25/12/2026: DECISOES.md, Shopee Vídeo.
+TOPO_NO_COMERCIAL, PE_NO_COMERCIAL, LETRA_NO_COMERCIAL = 144, 306, 0.8
+PERTO_NO_COMERCIAL, LETRA_MINIMA_NO_COMERCIAL = 1.04, 50
 PARTE_COBERTA_PELO_CRIADOR = 0.35   # do tempo: com o criador nesse lugar mais que isso, a edição normal
 
 # As letras de cada estilo (todas livres: midia/estilos/LICENCAS.md). maiusculas: a palavra inteira em CAIXA ALTA.
@@ -1112,12 +1118,17 @@ def _que_cabe(texto, letra, tamanho, largura=LARGURA_DOS_TEXTOS):
     return max(MENOR_LETRA, min(tamanho, math.floor(100 * largura / medida)))
 
 
+def _tamanhos(letra, estilo):
+    """Os TAMANHOS do estilo, menores no comercial da foto (letra["no_comercial"])."""
+    return tuple(round(tamanho * LETRA_NO_COMERCIAL) for tamanho in TAMANHOS[estilo]) if letra.get("no_comercial") else TAMANHOS[estilo]
+
+
 def _linhas_do_meme(bloco, letra):
     """
     As linhas do bloco na Zoeira, como nos memes: a palavra forte sozinha e grande, e o resto pequeno em cima ou embaixo;
     sem palavra forte, uma ou duas linhas do mesmo tamanho.
     """
-    grande, pequena, media = TAMANHOS[ZOEIRA]
+    grande, pequena, media = _tamanhos(letra, ZOEIRA)
     fortes = [i for i, p in enumerate(bloco) if p["forte"]]
     if fortes:
         de, ate = fortes[0], fortes[0] + 1
@@ -1154,9 +1165,11 @@ def _alturas_das_linhas(linhas, letra, estilo):
 def _linhas_da_legenda(bloco, letra):
     """
     As linhas do bloco no Dinâmico: todas do mesmo tamanho, quebradas onde a frase cabe, em até duas; a frase que só
-    caberia em duas com a letra pequena vai em três, com a letra ainda grande (LETRA_EM_TRES_LINHAS).
+    caberia em duas com a letra pequena vai em três, com a letra ainda grande (LETRA_EM_TRES_LINHAS). No alto do comercial da
+    foto só cabem duas.
     """
-    tamanho = TAMANHOS[DINAMICO][0]
+    tamanho, no_comercial = _tamanhos(letra, DINAMICO)[0], letra.get("no_comercial")
+    menor, em_tres = (LETRA_MINIMA_NO_COMERCIAL, 0) if no_comercial else (56, LETRA_EM_TRES_LINHAS)
     while True:
         linhas, atual = [], []
         for palavra in bloco:
@@ -1166,7 +1179,7 @@ def _linhas_da_legenda(bloco, letra):
             atual.append(palavra)
         linhas.append(atual)
         cabe = all(_largura(_frase(linha, letra), letra, tamanho) <= LARGURA_DOS_TEXTOS for linha in linhas)
-        if (cabe and (len(linhas) <= 2 or (len(linhas) == 3 and tamanho <= LETRA_EM_TRES_LINHAS))) or tamanho <= 56:
+        if (cabe and (len(linhas) <= 2 or (len(linhas) == 3 and tamanho <= em_tres))) or tamanho <= menor:
             return [{"tam": _que_cabe(_frase(linha, letra), letra, tamanho), "palavras": linha} for linha in linhas]
         tamanho -= 6
 
@@ -1197,6 +1210,30 @@ def _do_criador(por_cima):
 
 
 FOLGA_DO_CRIADOR = 12                   # px entre o nosso texto e o do criador
+
+
+def _faixa(marcas, fim):
+    """
+    (topo, pé) da faixa dos textos: TOPO a PE ou, no comercial da foto, o alto da tela, até a chamada vermelha do robô entrar
+    ali (marcas["alto_ate"], em segundos).
+    """
+    return (TOPO_NO_COMERCIAL, PE_NO_COMERCIAL) if fim <= (marcas.get("alto_ate") or 0) else (TOPO, PE)
+
+
+def _no_alto_do_comercial(linhas, letra, estilo):
+    """
+    (linhas, alturas, altura, centro) do bloco no alto do comercial da foto, pelo que se vê das letras: o acento da maiúscula não
+    entra na barra de busca do app, e a cedilha não encosta no produto. A letra desce até o bloco caber.
+    """
+    for _vez in range(4):
+        alturas, altura = _alturas_das_linhas(linhas, letra, estilo)
+        alto = alturas[0] + _tinta(_frase(linhas[0]["palavras"], letra), letra, linhas[0]["tam"])[0]
+        tinta = alturas[-1] + _tinta(_frase(linhas[-1]["palavras"], letra), letra, linhas[-1]["tam"])[1] - alto
+        cabe = PE_NO_COMERCIAL - TOPO_NO_COMERCIAL
+        if tinta <= cabe:
+            break
+        linhas = [dict(linha, tam=max(MENOR_LETRA, math.floor(linha["tam"] * cabe / tinta))) for linha in linhas]
+    return linhas, alturas, altura, round(TOPO_NO_COMERCIAL + max(0, (cabe - tinta) / 2) - alto + altura / 2)
 
 
 def _centro_do_bloco(inicio, fim, altura, estilo, marcas):
@@ -1243,12 +1280,16 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
         if fim - inicio < MINIMO_DO_BLOCO:
             fim = min(seguinte, duracao, inicio + MINIMO_DO_BLOCO)
         linhas = _linhas_do_meme(bloco, letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, letra)
-        alturas, altura = _alturas_das_linhas(linhas, letra, estilo)
-        centro = _centro_do_bloco(inicio, fim, altura, estilo, marcas)
+        faixa = _faixa(marcas, fim)
+        if faixa == (TOPO, PE):
+            alturas, altura = _alturas_das_linhas(linhas, letra, estilo)
+            centro = _centro_do_bloco(inicio, fim, altura, estilo, marcas)
+        else:
+            linhas, alturas, altura, centro = _no_alto_do_comercial(linhas, letra, estilo)
         if centro is None:
             continue                    # o texto do criador ocupa o lugar todo: o nosso não entra por cima dele
         # A legenda que pula de lugar a cada frase cansa: só muda quando a mudança é grande.
-        if estilo == DINAMICO and centro_de_antes is not None and abs(centro - centro_de_antes) < 70 \
+        if estilo == DINAMICO and faixa == (TOPO, PE) and centro_de_antes is not None and abs(centro - centro_de_antes) < 70 \
                 and TOPO + altura / 2 <= centro_de_antes <= PE - altura / 2:
             centro = centro_de_antes
         centro_de_antes = centro
@@ -1258,7 +1299,7 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
             prontas.append({"tam": linha["tam"], "y": round(alto_do_bloco + meio),
                             "palavras": [{"texto": _na_letra(p, letra), "t": round(max(0.0, p["t"] - ADIANTA), 2),
                                           "forte": bool(p["forte"])} for p in linha["palavras"]]})
-        textos.append({"fim": round(fim, 2), "linhas": prontas})
+        textos.append({"fim": round(fim, 2), "linhas": prontas, "faixa": list(faixa)})
         lugares.append((round(inicio, 2), round(fim, 2), round(alto_do_bloco + altura), bloco))
     return textos, lugares
 
@@ -1279,7 +1320,7 @@ def emojis_no_lugar(lugares, marcas, duracao):
             quando = max(inicio, palavra["t"])
             if not nome or fim - quando < 0.5 or (achados and quando - achados[-1]["t"] < ENTRE_OS_EMOJIS):
                 continue
-            tamanho = min(TAMANHO_DO_EMOJI, PE + 4 - pe)
+            tamanho = min(TAMANHO_DO_EMOJI, _faixa(marcas, fim)[1] + 4 - pe)
             if tamanho < 76:
                 continue
             achados.append({"nome": nome, "t": round(quando, 2), "fim": fim, "x": MEIO, "y": round(pe + tamanho / 2),
@@ -1318,8 +1359,9 @@ def _chegadas(blocos, marcas, duracao):
                 continue
             x, y = _produto_em(marcas, palavra["t"])
             fim = round(min(duracao, palavra["t"] + FICA_PERTO), 2)
-            y = _sem_cortar_o_rosto(y, CHEGA_PERTO * CAMERA_ATE, palavra["t"], fim, marcas)
-            chegadas.append({"t": round(palavra["t"] - 0.02, 2), "fim": fim, "vezes": CHEGA_PERTO, "x": x, "y": y})
+            vezes = PERTO_NO_COMERCIAL if marcas.get("da_foto") else CHEGA_PERTO
+            y = _sem_cortar_o_rosto(y, vezes * CAMERA_ATE, palavra["t"], fim, marcas)
+            chegadas.append({"t": round(palavra["t"] - 0.02, 2), "fim": fim, "vezes": vezes, "x": x, "y": y})
             break
     return chegadas
 
@@ -1333,10 +1375,11 @@ def cenas_do_dinamico(blocos, cortes, marcas, duracao, sorte=random):
     """
     (cenas, passagens): uma cena por frase, de CENA_MINIMA a CENA_MAXIMA, cada uma com um enquadramento e um empurrão
     lento diferentes do da anterior. As trocas caem primeiro nos cortes do próprio vídeo, para não brigar com eles, e
-    depois no começo das frases; a mesma passagem nunca vem duas vezes seguidas.
+    depois no começo das frases; a mesma passagem nunca vem duas vezes seguidas. No comercial da foto, que já tem as cenas e a
+    câmera dele, só os cortes dele, e a câmera quase não chega perto (PERTO_NO_COMERCIAL).
     """
     trocas = [0.0, duracao]
-    for t in list(cortes) + [round(bloco[0]["t"] - ADIANTA, 2) for bloco in blocos[1:]]:
+    for t in list(cortes) + ([] if marcas.get("da_foto") else [round(bloco[0]["t"] - ADIANTA, 2) for bloco in blocos[1:]]):
         if all(abs(t - outra) >= CENA_MINIMA for outra in trocas):
             trocas.append(t)
     inteiras = [0.0]
@@ -1347,7 +1390,8 @@ def cenas_do_dinamico(blocos, cortes, marcas, duracao, sorte=random):
     cenas, passagens, de_antes = [], [], ""
     for k, (inicio, fim) in enumerate(zip(inteiras, inteiras[1:])):
         x, y = _produto_em(marcas, (inicio + fim) / 2)
-        de, ate = ((1.0, 1.08) if k % 3 == 0 else (1.16, 1.24) if k % 3 == 1 else (1.12, 1.03))
+        de, ate = ((1.0, 1.08) if k % 3 == 0 else (1.16, 1.24) if k % 3 == 1 else (1.12, 1.03)) if not marcas.get("da_foto") \
+            else ((1.0, PERTO_NO_COMERCIAL) if k % 2 == 0 else (PERTO_NO_COMERCIAL, 1.0))
         y = _sem_cortar_o_rosto(y, max(de, ate), inicio, fim, marcas)
         cenas.append({"t": inicio, "fim": fim, "de": de, "ate": ate, "x": x, "y": y})
         if k:
@@ -1527,7 +1571,8 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
                    cor=None, letra=None, sorte=random):
     """
     O plano do vídeo no estilo, ou None quando não há nenhum texto para pôr nele. legendas: as da fala, no tempo do
-    áudio; com_legenda e com_musica: as escolhas do painel; cor: a do produto (RGB).
+    áudio; com_legenda e com_musica: as escolhas do painel; cor: a do produto (RGB). Com textos["da_foto"] (o comercial feito
+    com a foto do anúncio), os textos vão no alto da tela (_faixa).
     """
     palavras = palavras_da_legenda(legendas) if legendas else []
     letra = dict(letra or _letra_da_vez(estilo))
@@ -1542,6 +1587,10 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
         blocos = _tempos_dos_textos(_na_troca(curtos, cortes_do_video(video, duracao)), duracao)
     if not blocos:
         return None
+    if textos.get("da_foto"):
+        letra["no_comercial"] = True
+        chamada = _hora_da_chamada(duracao) if textos.get("chamada") else None
+        marcas = dict(marcas, da_foto=True, alto_ate=duracao + 1 if chamada is None else chamada)
     suspense = None
     if estilo == ZOEIRA and not fala_do_produto and marcas.get("suspense"):
         suspense = _lugar_do_suspense(marcas["suspense"], blocos, duracao)
@@ -1671,7 +1720,7 @@ RAPIDO_PARA_LER = 0.12              # s: nem um piscar
 def defeitos_do_plano(plano):
     """
     Os defeitos que os números do plano já mostram, sem desenhar; [] sem nenhum: dois textos juntos, uma linha encostada
-    na outra (o acento), texto fora da faixa livre (TOPO a PE) ou do que o app mostra, texto que mal aparece e emoji por
+    na outra (o acento), texto fora da faixa dele (_faixa) ou do que o app mostra, texto que mal aparece e emoji por
     cima de palavra. Pedido do Rafael (23/12/2026, 22h11): DECISOES.md, Trabalho com o Claude.
     """
     letra, textos, achados = plano["letra"], plano["textos"], set()
@@ -1682,14 +1731,14 @@ def defeitos_do_plano(plano):
             achados.add(DOIS_TEXTOS)
         if texto["fim"] - entrada < RAPIDO_PARA_LER:
             achados.add(RAPIDO)
-        pe_de_antes = None
+        pe_de_antes, (topo, base) = None, texto.get("faixa") or (TOPO, PE)
         for linha in texto["linhas"]:
             frase = " ".join(palavra["texto"] for palavra in linha["palavras"])
             alto, pe = (linha["y"] + valor for valor in _tinta(frase, letra, linha["tam"]))
             meia = _largura(frase, letra, linha["tam"]) / 2 + linha["tam"] * CONTORNO_POR_TAMANHO
             if pe_de_antes is not None and alto < pe_de_antes - 1.5:
                 achados.add(LINHA_NA_OUTRA)
-            if alto < TOPO - 20 or pe > PE + 8 or meia > LARGURA_DOS_TEXTOS / 2 + 12:
+            if alto < topo - 20 or pe > base + 8 or meia > LARGURA_DOS_TEXTOS / 2 + 12:
                 achados.add(FORA_DO_LUGAR)
             pe_de_antes = pe
         caixas.append((entrada, texto["fim"], pe_de_antes))

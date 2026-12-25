@@ -12,6 +12,7 @@ import casos_robo
 import comercial_da_foto as comercial
 import db
 import desenho_do_comercial as desenho
+import estilos_da_edicao
 import recorte_da_foto as recorte
 import robo_shopee_video as robo
 import videos
@@ -215,6 +216,11 @@ def test_os_numeros_do_plano_sao_os_dos_programas_do_desenho():
     assert set(comercial.CENARIOS) == set(comercial.PAREDES) == set(desenho.CENARIOS)
 
 
+# Os textos da edição do comercial vão no alto, e nada do produto entra ali (25/12/2026, o vídeo do chinelo: a legenda e a
+# miniatura iam por cima dele).
+PE_DOS_TEXTOS = estilos_da_edicao.PE_NO_COMERCIAL * videos.ESCALA
+
+
 def _na_tela(tomada, ponto, quando):
     """Onde o ponto (x, y) do produto aparece na tela, em px, no começo ou no fim da tomada."""
     de, olha = (tomada["de"], tomada["olha"]) if quando == "de" else (tomada["ate"], tomada["olha_ate"])
@@ -235,11 +241,11 @@ def test_o_plano_tem_o_produto_inteiro_acima_da_seta_e_dois_detalhes_de_perto(me
     assert [tomada["cenario"] for tomada in tomadas] == ["madeira"] * 3 + ["cimento", "madeira"]
     unidade = max(medidas["largura"], medidas["altura"] / desenho.ALTURA_DO_PRODUTO)
     alto = medidas["altura"] / unidade
-    for numero in (0, 3, 4):                # o produto inteiro: o pé logo acima da seta (54% da tela) e o alto dentro dela
-        for quando in ("de", "ate"):
+    for numero in (0, 3, 4):                # o produto inteiro: o pé logo acima da seta (54% da tela) ou, com ele alto, mais embaixo,
+        for quando in ("de", "ate"):        # e o alto sempre abaixo dos textos da edição
             _x, pe = _na_tela(tomadas[numero], (0, 0), quando)
             _x, topo = _na_tela(tomadas[numero], (0, alto), quando)
-            assert 1000 < pe < 1060 and topo > 230
+            assert 1000 < pe < 1210 and topo > PE_DOS_TEXTOS and (pe < 1060 or topo < PE_DOS_TEXTOS + 60)
     assert all(tomada["ate"][2] < tomadas[0]["ate"][2] * 0.75 for tomada in tomadas[1:3])
 
 
@@ -256,11 +262,11 @@ def test_o_deitado_e_visto_de_cima_inteiro_e_com_a_camera_virando(medidas):
     assert all(3 <= abs(tomada["giro"] - tomada["giro_ate"]) <= 8 for tomada in tomadas)
     unidade = max(medidas["largura"], medidas["altura"] / desenho.ALTURA_DO_PRODUTO)
     alto, meia = medidas["altura"] / unidade, medidas["largura"] / unidade / 2
-    for numero in (0, 3, 4):                # o produto inteiro, entre a frase do alto e a seta (54% da tela)
+    for numero in (0, 3, 4):                # o produto inteiro, entre os textos do alto e o cartão do produto do app
         for quando in ("de", "ate"):
             esquerda, pe = _na_tela(tomadas[numero], (-meia, 0), quando)
             direita, topo = _na_tela(tomadas[numero], (meia, alto), quando)
-            assert pe < 1060 and topo > 250 and esquerda > 40 and direita < 1040
+            assert pe < 1230 and topo > PE_DOS_TEXTOS and esquerda > 40 and direita < 1040
 
 
 def test_a_mesa_nao_tem_a_cor_do_produto_deitado():
