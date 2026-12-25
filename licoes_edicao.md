@@ -630,6 +630,19 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - trecho parado de mais de 4 s pede um acontecimento (um contorno, um texto, uma aproximação): o livro ficou uns 9 s igual;
     - o que deu certo e vale repetir: a abertura e o fim feitos do próprio produto, o texto exato do que a mão mostra na hora em que
       mostra, e o contorno que acompanha a frase lida.
+73. **O texto por cima do produto que não sai do lugar (25/12, 8h).** O 1º comercial feito pelo botão Vídeo de um Produto, o de um
+    chinelo de banho, tinha a legenda em cima dele do começo ao fim e a miniatura com a mesma foto ao lado. No vídeo de gente usando, a
+    mão e o produto se mexem, e a legenda passa; na foto do anúncio, ele fica parado embaixo do texto. **Regras**:
+    - no comercial feito com a foto, nenhum texto e nenhuma miniatura por cima do produto: o texto vai no alto, a partir de 228 px (de
+      1920), depois da barra de busca do app, que vai até 210, e o produto inteiro começa embaixo dele. O servidor já faz assim
+      (`estilos_da_edicao._no_alto_do_comercial`); na edição do Claude, `sem_a_miniatura` no `opcoes.json`;
+    - quando a tela não tem lugar para os dois, a câmera desce o produto: refazer o quadro custa menos do que espremer a letra;
+    - o acento da maiúscula sobe uns 20 px acima da letra: medir a tinta, e não a caixa do texto;
+    - a abertura do chinelo de banho foi o vidro do box embaçado, que três passadas de mão limpam, e volta a embaçar no fim: a abertura
+      pode sair do lugar em que o produto é usado, e não só do material dele;
+    - o efeito se mede contra a música no pedaço dele, e não no vídeo inteiro: o vidro sumia embaixo dela com o mesmo número que servia
+      no silêncio. O vidro limpo ficou 7 dB abaixo da música, o embaçar, 6, o vento, 11, e o lápis, 10;
+    - o traço que ainda não começou deixa um ponto na tela quando a ponta dele é redonda: começar com o traço todo fora.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
