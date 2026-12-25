@@ -8,9 +8,10 @@ a tela do Gmail nunca vira caso (casos_robo). O código sai daqui direto para o 
 1. A notificação do Gmail no próprio celular (só as dele), sem sair da página do curso.
 2. Sem ela, o aplicativo: a linha mais nova da caixa de entrada que fala de um código e, sem o número na linha, esse e-mail aberto.
 3. Sem ela na caixa de entrada, a busca do próprio Gmail (BUSCA): o e-mail pode ter ido para outra aba ou para o spam.
+4. Sem o e-mail, o robô toca uma vez no "receber novamente" do site e lê de novo (cursos_robo).
 
-O e-mail que não aparece diz por quê só com contagens (_o_que_se_viu): quantas linhas o robô leu, quantas são de depois do login,
-quantas falam de um código e se a conta do Gmail é a do login.
+O e-mail que não aparece diz por quê só com contagens (_o_que_se_viu): quantas linhas o robô leu, há quanto tempo chegou a mais nova,
+quantas são de depois do login, quantas falam de um código, se a conta do Gmail é a do login e se o celular sincroniza sozinho.
 
 Usado por: cursos_robo (o login). DECISOES.md, Trabalho com o Claude.
 """
@@ -27,6 +28,9 @@ ESPERA_DO_EMAIL = 90                        # s, com o aplicativo aberto
 PASSO = 3
 VOLTAS_NA_CAIXA = 10                        # leituras da caixa de entrada antes da busca
 BUSCA = "in:anywhere%scodigo%snewer_than:1d"        # %s é o espaço no teclado do adb
+# O pedido de busca do Android, sem depender do campo na tela: no Motorola, o robô não achou o campo (25/12/2026, 19h58).
+BUSCA_PELO_ANDROID = ["am", "start", "-a", "android.intent.action.SEARCH", "-p", PACOTE_DO_GMAIL, "--es", "query",
+                      BUSCA.replace("%s", " ")]
 # O Gmail aberto pela 1ª vez mostra as novidades antes da caixa de entrada.
 BOAS_VINDAS = ("entendi", "acessar o gmail", "ir para o gmail", "agora não")
 FOLGA = timedelta(minutes=1)                # o relógio do celular e o do servidor
@@ -110,28 +114,46 @@ def _a_conta(xml, login):
     return "sim" if any(login.lower() in conta for conta in contas) else "não"
 
 
+def _a_mais_nova(linhas, agora):
+    """Há quanto tempo chegou o e-mail mais novo da tela, sem dizer qual é: a caixa parada no tempo é a que não sincroniza."""
+    horas = [re.findall(r"(?<!\d)(\d{1,2}):(\d{2})(?!\d)", escrito) for escrito, *_resto in linhas]
+    minutos = [(agora - agora.replace(hour=int(h[-1][0]) % 24, minute=int(h[-1][1]) % 60)).total_seconds() / 60 for h in horas if h]
+    if not minutos:
+        return "de outro dia"
+    menor = max(0, round(min(minutos)))
+    return f"há {menor} min" if menor < 120 else f"há {menor // 60} h"
+
+
 def _o_que_se_viu(xml, desde, agora, login):
     """O que a leitura da caixa mostrou, só em contagens, para o registro dizer por que o e-mail não apareceu."""
     linhas = _linhas(xml, desde, agora)
-    return (f"{len(linhas)} linha(s) lida(s), {sum(1 for linha in linhas if linha[2])} de depois do login, "
+    return (f"{len(linhas)} linha(s) lida(s)" + (f", a mais nova {_a_mais_nova(linhas, agora)}" if linhas else "")
+            + f", {sum(1 for linha in linhas if linha[2])} de depois do login, "
             f"{sum(1 for linha in linhas if linha[3])} com a palavra código; a conta do Gmail é a do login: {_a_conta(xml, login)}")
+
+
+def _sincroniza_sozinho(d):
+    """O celular traz os e-mails sozinho? "sim", "não" ou "não deu para ver" (a sincronização automática do Android)."""
+    dito = re.search(r"auto sync: *(?:u0=)?(true|false)", getattr(d.shell(["dumpsys", "content"]), "output", "") or "", re.IGNORECASE)
+    return {"true": "sim", "false": "não"}[dito.group(1).lower()] if dito else "não deu para ver"
 
 
 def _procurar(d, pausa):
     """
     A busca do próprio Gmail pelo e-mail do código, também nas outras abas e no spam: a caixa de entrada abre só na aba Principal.
-    False sem o campo da busca na tela.
+    Pelo campo da busca na tela (o texto ou o nome dele no aplicativo) ou, sem ele, pelo pedido de busca do Android.
     """
     for no in _nos_do_gmail(d.dump_hierarchy()):
         caixa, dito = _caixa(no), (no.get("text") or no.get("content-desc") or no.get("hint") or "").lower()
-        if caixa and dito.startswith("pesquisar"):
+        if caixa and (dito.startswith("pesquisar") or "search_bar" in (no.get("resource-id") or "")):
             d.click((caixa[0] + caixa[2]) // 2, (caixa[1] + caixa[3]) // 2)
             pausa(PASSO)
             d.shell(["input", "text", BUSCA])
             d.press("enter")
             pausa(PASSO)
-            return True
-    return False
+            return
+    d.shell(BUSCA_PELO_ANDROID)
+    pausa(PASSO)
 
 
 def _passar_das_boas_vindas(d, xml):
@@ -171,8 +193,10 @@ def _do_aplicativo(d, desde, pausa, agora, login):
             largura, altura = d.window_size()
             d.swipe(largura // 2, altura * 2 // 5, largura // 2, altura * 4 // 5, 0.3)
         elif abriu and not procurou and volta >= VOLTAS_NA_CAIXA - 1:
-            procurou = _procurar(d, pausa)
-    return "", f"{SEM_O_EMAIL} ({na_caixa}{na_busca})" if abriu else GMAIL_NAO_ABRIU
+            _procurar(d, pausa)
+            procurou = True
+    return "", (f"{SEM_O_EMAIL} ({na_caixa}{na_busca}; o celular sincroniza sozinho: {_sincroniza_sozinho(d)})" if abriu
+                else GMAIL_NAO_ABRIU)
 
 
 def _no_email_aberto(d, pausa):

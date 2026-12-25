@@ -708,6 +708,9 @@ PISTAS_DO_EMAIL = ("mail", "login", "usuario", "username")
 PALAVRAS_DO_CODIGO = ("codigo", "code", "token")
 PEDIU_O_CODIGO = "o site pediu um código para entrar"
 PISTAS_DO_ENVIO = ("enviamos", "enviado", "mail", "digitos")
+# O botão da tela do código que manda outro e-mail, tocado uma vez quando o 1º não chega (o do curso guardado 2 diz "Clique aqui
+# para receber novamente"; 25/12/2026, 19h58).
+RECEBER_DE_NOVO = ("receber novamente", "receber de novo", "reenviar", "enviar novamente", "enviar de novo")
 BOTOES_DO_CODIGO = ("verificar", "confirmar", "validar", "enviar codigo") + BOTOES_DA_ETAPA
 # O código que o site manda por e-mail: o robô o lê no Gmail do próprio celular, só o e-mail dele, e o escreve no campo
 # (codigo_do_email), como o Rafael liberou em 25/12/2026 ("vc mesmo ver o código q eles mandam"). O site que também deixa entrar
@@ -1054,6 +1057,20 @@ def campo_do_codigo(xml):
     return (campo, botao) if campo else None
 
 
+def _pedir_outro_codigo(d, pausa):
+    """Toca no botão da tela do código que manda outro e-mail (RECEBER_DE_NOVO). False sem ele."""
+    tela = _fechar_a_folha_do_chrome(d, pausa)
+    if not _pede_o_codigo(tela):
+        return False
+    for no in ET.fromstring(tela).iter("node"):
+        dito, centro = _texto_normal(no.get("text") or no.get("content-desc") or ""), _centro_do_no(no)
+        if centro and no.get("clickable") == "true" and any(rotulo in dito for rotulo in RECEBER_DE_NOVO):
+            d.click(*centro)
+            pausa(PASSO_DA_ESPERA)
+            return True
+    return False
+
+
 def _com_o_codigo_do_email(d, escrever, pausa, desde, login):
     """
     A tela do código, com o que o site mandou por e-mail depois de desde (a hora do login), lido no Gmail do celular
@@ -1061,6 +1078,12 @@ def _com_o_codigo_do_email(d, escrever, pausa, desde, login):
     """
     codigo, onde = codigo_do_email.ler(d, desde, pausa, login=login)
     trazer_o_chrome(d, pausa)
+    if not codigo:
+        pedido = datetime.now(fuso_horario)
+        if _pedir_outro_codigo(d, pausa):
+            codigo, de_novo = codigo_do_email.ler(d, pedido, pausa, login=login)
+            onde = f"{de_novo}, no 2º envio" if codigo else f"{onde}; no 2º envio, {de_novo}"
+            trazer_o_chrome(d, pausa)
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "código do e-mail" if codigo else "sem o código do e-mail",
                                  onde, ok=None)
     if not codigo:

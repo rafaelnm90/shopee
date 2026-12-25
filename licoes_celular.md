@@ -343,6 +343,17 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    Os toques seguintes, pelo lugar, foram parar nela, e a volta inteira se perdeu. **Regra:** nó que cobre a tela toda não se toca no
    meio: toca-se na parte dele que ninguém cobre; e, melhor que fechar o menu, é não o abrir quando a página de trás já é a certa.
 
+54. **A conta que parou no meio e pareceu inteira (25/12).** A leitura da grade do Perfil parava na 60ª tela, e eu disse ao Rafael que ele
+   tinha 435 vídeos. Ele respondeu: "mas eu tenho mais de 1000 vídeos postados". Um limite de roladas, posto para a leitura diária não
+   demorar, virou o tamanho do Perfil na minha conta. Agora ela desce até a tela parar de mudar, esperando a página seguinte carregar, e
+   diz quando não chegou ao último. **Regra:** número só vale com a certeza de que a leitura chegou ao fim; com limite, ela diz "até
+   aqui", e eu também.
+
+55. **O código que o site diz que mandou, e não chega (25/12).** Às 19h58, o Gmail do Motorola tinha 5 e-mails e nenhum depois do login, e
+   a busca não achou o campo dela na tela. Agora o robô procura também pelo pedido de busca do Android, toca uma vez no "receber
+   novamente" do site e diz há quanto tempo chegou o e-mail mais novo e se o celular sincroniza sozinho. **Regra:** o que não chegou pede
+   a 2ª tentativa pelo próprio site, e o registro diz se a caixa está parada ou só não recebeu aquele.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando
