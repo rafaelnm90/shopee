@@ -66,6 +66,14 @@ O mesmo código (`publico/`) abre de dois jeitos:
   TMDB sabe. Por isso o onde assistir mostra também os lugares grátis que só a API dos links conhece. O TMDB continua mandando
   nos que ele conhece, porque é conferido todo dia, e achar um lugar desses não conta como "Chegou": ele já estava lá.
 
+Em aberto:
+
+- 25/12/2026: "não teria como fazer um aplicativo no estilo do trakt vip para ele monitorar e marcar sozinho os filmes e
+  episódios de séries q eu assisti não?" Esta página não enxerga os outros aplicativos do celular; um aplicativo de Android,
+  com o acesso às notificações, enxerga o que toca nele (`MediaSessionManager`), quando o streaming conta, e nunca o que passa
+  direto na TV. O Trakt VIP copia o histórico de cada conta uma vez por dia, e dos streamings do Rafael só tem a HBO Max e o
+  YouTube. Ele escolhe entre fazer esse ajudante, ficar só com o aviso ou assinar o Trakt VIP.
+
 ## Onde fica cada coisa
 
 - `servidor/index.js`: o Worker. Guarda a lista, confere a senha e pergunta ao TMDB e à API dos links diretos com as chaves,
