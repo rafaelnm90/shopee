@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- O botão principal, amarelo como o do Quero Ver. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#40150f38">
+    <item>
+        <selector>
+            <item android:state_enabled="false">
+                <shape><solid android:color="@color/risca" /><corners android:radius="10dp" /></shape>
+            </item>
+            <item>
+                <shape><solid android:color="@color/amarelo" /><corners android:radius="10dp" /></shape>
+            </item>
+        </selector>
+    </item>
+</ripple>

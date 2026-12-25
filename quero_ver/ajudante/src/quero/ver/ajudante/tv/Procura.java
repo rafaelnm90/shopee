@@ -41,10 +41,10 @@ public final class Procura {
 
     private Procura() {}
 
-    /** As TVs achadas, {tipo, nome, id, endereco} cada uma. O `meuEndereco` é o do celular no Wi-Fi de casa. */
+    /** As TVs achadas, {tipo, nome, id, endereco} cada uma. O `meuEndereco` é o do celular no Wi-Fi de casa; sem ele, só pergunta, sem bater em porta nenhuma. */
     public static List<JSONObject> procurar(Rede rede, Identidade identidade, String meuEndereco) throws IOException, InterruptedException {
         Map<String, String> nomes = quemResponde(rede, GOOGLE_TV);
-        if (nomes.isEmpty()) nomes = comPortaAberta(rede, meuEndereco, GoogleTv.COMANDOS);
+        if (nomes.isEmpty() && meuEndereco != null) nomes = comPortaAberta(rede, meuEndereco, GoogleTv.COMANDOS);
         List<JSONObject> tvs = new ArrayList<>();
         for (Map.Entry<String, String> achada : nomes.entrySet()) {
             try {

@@ -16,15 +16,18 @@ import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
+import java.security.Principal;
+import java.security.PrivateKey;
 import java.security.SecureRandom;
 import java.security.Signature;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
-import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.KeyManager;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509ExtendedKeyManager;
 import javax.net.ssl.X509TrustManager;
 
 /**
@@ -41,15 +44,15 @@ public final class Identidade {
     private static final byte[] ASSINA_A_SI = {0x06, 0x03, 0x55, 0x1D, 0x13, 0x04, 0x05, 0x30, 0x03, 0x01, 0x01, (byte) 0xFF};
     private static final int ESPERA = 5000;
 
-    private final KeyStore cofre;
+    private final PrivateKey chave;
+    private final X509Certificate certificado;
     private final SSLContext tls;
 
     private Identidade(KeyStore cofre) throws GeneralSecurityException {
-        this.cofre = cofre;
-        KeyManagerFactory chaves = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-        chaves.init(cofre, SENHA);
+        chave = (PrivateKey) cofre.getKey(NOME, SENHA);
+        certificado = (X509Certificate) cofre.getCertificate(NOME);
         tls = SSLContext.getInstance("TLS");
-        tls.init(chaves.getKeyManagers(), new TrustManager[] {new QualquerTv()}, null);
+        tls.init(new KeyManager[] {new SempreEste()}, new TrustManager[] {new QualquerTv()}, null);
     }
 
     /** Lê a deste celular ou, na primeira vez, faz uma. */
@@ -72,8 +75,8 @@ public final class Identidade {
         return new Identidade(cofre);
     }
 
-    X509Certificate certificado() throws GeneralSecurityException {
-        return (X509Certificate) cofre.getCertificate(NOME);
+    X509Certificate certificado() {
+        return certificado;
     }
 
     /** Uma ligação cifrada com a TV, com a apresentação já feita. */
@@ -117,6 +120,33 @@ public final class Identidade {
         saida.write(tamanho);
         for (byte[] parte : partes) saida.write(parte);
         return saida.toByteArray();
+    }
+
+    /** Mostra este certificado a qualquer TV que peça um. O de fábrica só o mostra a quem diz conhecer quem o assinou, e ninguém conhece. */
+    private final class SempreEste extends X509ExtendedKeyManager {
+        @Override public String chooseClientAlias(String[] tipos, Principal[] quemAssina, Socket ligacao) {
+            return NOME;
+        }
+
+        @Override public X509Certificate[] getCertificateChain(String nome) {
+            return new X509Certificate[] {certificado};
+        }
+
+        @Override public PrivateKey getPrivateKey(String nome) {
+            return chave;
+        }
+
+        @Override public String[] getClientAliases(String tipo, Principal[] quemAssina) {
+            return new String[] {NOME};
+        }
+
+        @Override public String[] getServerAliases(String tipo, Principal[] quemAssina) {
+            return null;
+        }
+
+        @Override public String chooseServerAlias(String tipo, Principal[] quemAssina, Socket ligacao) {
+            return null;
+        }
     }
 
     /**

@@ -37,6 +37,7 @@ final class GoogleTv extends Tv {
     private static final int PONG = 9;
     private static final int NA_FRENTE = 20;
     private static final int LIGADA = 40;
+    private static final int ABRIR = 90;
     /** O que este controle diz saber fazer: ping, botões, texto, ligar, volume e links. É o "texto" que faz a TV dizer o aplicativo da frente. */
     private static final int RECURSOS = 1 | 2 | 4 | 32 | 64 | 512;
 
@@ -54,6 +55,8 @@ final class GoogleTv extends Tv {
     private static final Mensagem SEIS_HEXA = new Mensagem().com(1, 3).com(2, 6);
 
     private static final int ESPERA_DA_TV = 10_000;
+    /** Quanto o controle continua ligado depois de um pedido, para ela o atender antes de ele sumir. */
+    private static final int ESPERA_DO_PEDIDO = 2000;
     private static final Pattern NOME_DA_TV = Pattern.compile("CN=((?:[^,\\\\]|\\\\.)+)");
 
     GoogleTv(Rede rede, Identidade identidade, String endereco) {
@@ -128,7 +131,7 @@ final class GoogleTv extends Tv {
     @Override public Map<String, Object> olhar() throws IOException {
         Map<String, Object> vista = new LinkedHashMap<>();
         JSONObject cru = new JSONObject();
-        peloControle(vista);
+        peloControle(vista, null);
         if (Boolean.TRUE.equals(vista.get("ligada"))) {
             try {
                 Cast.olhar(rede, identidade, endereco, vista, cru);
@@ -142,8 +145,12 @@ final class GoogleTv extends Tv {
         return vista;
     }
 
-    /** O controle conta as duas coisas assim que é ligado: se a TV está ligada e o aplicativo da frente. */
-    private void peloControle(Map<String, Object> vista) throws IOException {
+    @Override public void abrir(String link) throws IOException {
+        peloControle(new LinkedHashMap<>(), link);
+    }
+
+    /** O controle conta as duas coisas assim que é ligado: se a TV está ligada e o aplicativo da frente. O `link` é para ela abrir. */
+    private void peloControle(Map<String, Object> vista, String link) throws IOException {
         try (SSLSocket tv = identidade.ligar(rede, endereco, COMANDOS)) {
             DataInputStream entrada = new DataInputStream(new BufferedInputStream(tv.getInputStream()));
             long recursos = RECURSOS;
@@ -166,6 +173,10 @@ final class GoogleTv extends Tv {
                 byte[] volta = resposta.comTamanho();
                 if (volta.length > 1) tv.getOutputStream().write(volta);
             }
+            if (link == null || !Boolean.TRUE.equals(vista.get("ligada"))) return;
+            tv.getOutputStream().write(new Mensagem().com(ABRIR, new Mensagem().com(1, link)).comTamanho());
+            tv.setSoTimeout(ESPERA_DO_PEDIDO);
+            while (true) Mensagem.receber(entrada);
         } catch (SocketTimeoutException e) {
             // Há TV que só diz o aplicativo quando ele muda: o que ela contou até aqui já serve.
             if (!vista.containsKey("ligada")) throw e;

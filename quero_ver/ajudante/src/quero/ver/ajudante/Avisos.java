@@ -1,0 +1,93 @@
+package quero.ver.ajudante;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.drawable.Icon;
+import android.net.Uri;
+import android.os.Build;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Os avisos no celular. Os dizeres e os botões vêm prontos do servidor: {id, titulo, texto, botoes: [[rótulo, ação]], abrir}. */
+final class Avisos {
+    /** O que fica à vista enquanto ele olha a TV. */
+    static final int FIXO = 1;
+    private static final int SOLTO = 2;
+    private static final String OLHANDO = "olhando";
+    private static final String MARCOU = "marcou";
+
+    private Avisos() {}
+
+    private static NotificationManager gerente(Context contexto) {
+        return contexto.getSystemService(NotificationManager.class);
+    }
+
+    static Notification fixo(Context contexto, JSONObject aviso) {
+        Notification.Builder fixo = montar(contexto, OLHANDO, "fixo", aviso).setOngoing(true).setOnlyAlertOnce(true);
+        // Sem isto, o Android 12 em diante espera uns segundos para o mostrar.
+        if (Build.VERSION.SDK_INT >= 31) fixo.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        return fixo.build();
+    }
+
+    static void mudarFixo(Context contexto, JSONObject aviso) {
+        gerente(contexto).notify(FIXO, fixo(contexto, aviso));
+    }
+
+    static void mostrar(Context contexto, JSONArray avisos) {
+        for (int i = 0; avisos != null && i < avisos.length(); i++) {
+            JSONObject aviso = avisos.optJSONObject(i);
+            String id = aviso.optString("id");
+            gerente(contexto).notify(id, SOLTO, montar(contexto, MARCOU, id, aviso).setAutoCancel(true).build());
+        }
+    }
+
+    /** O único que não vem do servidor: ele não atende mais este ajudante. */
+    static void desligado(Context contexto) {
+        try {
+            mostrar(contexto, new JSONArray().put(new JSONObject().put("id", "desligado").put("titulo", "O ajudante foi desligado")
+                    .put("texto", "Para ligar de novo, abra o Quero Ver, vá em Ajustes e toque em Ligar o ajudante.")));
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static void tirar(Context contexto, String id) {
+        gerente(contexto).cancel(id, SOLTO);
+    }
+
+    private static Notification.Builder montar(Context contexto, String canal, String id, JSONObject aviso) {
+        gerente(contexto).createNotificationChannel(new NotificationChannel(OLHANDO, "Enquanto olha a TV", NotificationManager.IMPORTANCE_LOW));
+        gerente(contexto).createNotificationChannel(new NotificationChannel(MARCOU, "O que foi marcado", NotificationManager.IMPORTANCE_DEFAULT));
+        String texto = aviso.optString("texto");
+        Notification.Builder montado = new Notification.Builder(contexto, canal)
+                .setSmallIcon(R.drawable.aviso)
+                .setColor(contexto.getColor(R.color.parede))
+                .setContentTitle(aviso.optString("titulo"))
+                .setContentText(texto)
+                .setStyle(new Notification.BigTextStyle().bigText(texto))
+                .setContentIntent(abrir(contexto, aviso.optString("abrir")));
+        JSONArray botoes = aviso.optJSONArray("botoes");
+        for (int i = 0; botoes != null && i < botoes.length(); i++) {
+            JSONArray botao = botoes.optJSONArray(i);
+            montado.addAction(new Notification.Action.Builder((Icon) null, botao.optString(0), toque(contexto, id, botao.optString(1))).build());
+        }
+        return montado;
+    }
+
+    /** Abre o Quero Ver, na ficha do título quando o aviso é sobre um. */
+    private static PendingIntent abrir(Context contexto, String onde) {
+        Intent quero = new Intent(Intent.ACTION_VIEW, Uri.parse(new Guardado(contexto).casa() + "/" + onde)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return PendingIntent.getActivity(contexto, 0, quero, PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** O toque no botão vai para o Despertar. É pelo endereço que o Android sabe que cada botão é um pedido diferente. */
+    private static PendingIntent toque(Context contexto, String id, String acao) {
+        Intent quero = new Intent(contexto, Despertar.class).setAction(Despertar.BOTAO).setData(Uri.fromParts("botao", id, acao));
+        return PendingIntent.getBroadcast(contexto, 0, quero, PendingIntent.FLAG_IMMUTABLE);
+    }
+}

@@ -45,4 +45,7 @@ public abstract class Tv {
 
     /** O que a TV está mostrando agora. */
     public abstract Map<String, Object> olhar() throws IOException;
+
+    /** Abre na TV o endereço de um título, que ela entrega ao aplicativo do streaming dele. */
+    public abstract void abrir(String endereco) throws IOException;
 }

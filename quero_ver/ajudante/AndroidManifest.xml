@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  O ajudante do Quero Ver: um aplicativo pequeno, que olha pela rede de casa o que a TV está mostrando e conta ao servidor do
+  Quero Ver, que marca sozinho o que a pessoa viu (servidor/ajudante.js). Não lê nada do celular: nem as notificações, nem a
+  tela, nem os outros aplicativos.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="quero.ver.ajudante">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Achar o Wi-Fi de casa, onde a TV está. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Continuar olhando a TV com o celular bloqueado, com um aviso à vista. O tipo do serviço, o de quem fala com outro
+         aparelho, pede uma destas permissões de rede. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Voltar a olhar depois que o celular reinicia. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:label="Ajudante do Quero Ver"
+        android:icon="@mipmap/icone"
+        android:theme="@style/Locadora"
+        android:allowBackup="false">
+
+        <!-- O Quero Ver a abre com o convite para se ligar a ele. -->
+        <activity
+            android:name=".Tela"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="quero-ver-ajudante" android:host="ligar" />
+            </intent-filter>
+        </activity>
+
+        <!-- O toque no Vou ver na TV: acorda o ajudante e some, sem tirar a pessoa do Quero Ver. -->
+        <activity
+            android:name=".Chamada"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity=""
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="quero-ver-ajudante" android:host="acompanhar" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".Olheiro"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <receiver
+            android:name=".Despertar"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

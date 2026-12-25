@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- As cores e a letra do Quero Ver (publico/estilo.css). -->
+<resources>
+    <color name="parede">#17134a</color>
+    <color name="mesa">#211d58</color>
+    <color name="risca">#38338a</color>
+    <color name="texto">#f8f6ff</color>
+    <color name="apoio">#bdb8f0</color>
+    <color name="tinta">#150f38</color>
+    <color name="amarelo">#ffe04a</color>
+    <color name="ciano">#6be9ff</color>
+    <color name="aceso">#d3f9ff</color>
+
+    <style name="Locadora" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/parede</item>
+        <item name="android:statusBarColor">@color/parede</item>
+        <item name="android:navigationBarColor">@color/parede</item>
+        <item name="android:colorAccent">@color/ciano</item>
+        <item name="android:textColor">@color/texto</item>
+        <item name="android:fontFamily">@font/archivo</item>
+    </style>
+</resources>
