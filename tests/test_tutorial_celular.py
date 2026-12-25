@@ -36,8 +36,8 @@ def tela(*nos):
 class Celular:
     """Um celular de mentira: a letra, o app da frente e as telas, uma para cada leitura (a última se repete)."""
 
-    def __init__(self, telas=None, frente=tc.PACOTE_DAS_CONFIGURACOES, letra="1.0"):
-        self.telas, self.frente, self.letra = list(telas or [tela()]), frente, letra
+    def __init__(self, telas=None, frente=tc.PACOTE_DAS_CONFIGURACOES, letra="1.0", tema="auto"):
+        self.telas, self.frente, self.letra, self.tema = list(telas or [tela()]), frente, letra, tema
         self.toques, self.arrastos, self.teclas, self.comandos, self.fechados = [], [], [], [], []
         self.serial = "10.0.0.1:5555"
 
@@ -47,6 +47,9 @@ class Celular:
             return SimpleNamespace(output=f"{self.letra}\n")
         if partes[:4] == ["settings", "put", "system", "font_scale"]:
             self.letra = partes[4]
+        if partes[:3] == ["cmd", "uimode", "night"] and self.tema:
+            self.tema = partes[3] if len(partes) > 3 else self.tema
+            return SimpleNamespace(output=f"Night mode: {self.tema}\n")
         if partes[:3] == ["cmd", "package", "resolve-activity"]:
             return SimpleNamespace(output=f"priority=0\n{INICIO}/.Launcher\n")
         if partes[:1] == ["getprop"]:
@@ -83,6 +86,7 @@ def pasta(tmp_path, monkeypatch):
     monkeypatch.setattr(tc, "PASTA", base)
     monkeypatch.setattr(tc, "PASTA_DA_VEZ", os.path.join(base, "vez"))
     monkeypatch.setattr(tc, "LETRA_DE_ANTES", os.path.join(base, "letra_de_antes.txt"))
+    monkeypatch.setattr(tc, "TEMA_DE_ANTES", os.path.join(base, "tema_de_antes.txt"))
     return base
 
 
@@ -127,6 +131,33 @@ def test_a_letra_volta_no_fim_e_o_relogio_do_celular_sai(ligado):
     marca = re.search(r"touch (\S+);", armado[0][-1]).group(1)
     assert armado[0][-1].startswith(f"rm -f {tc.MARCAS_DO_RELOGIO}*;") and marca.startswith(tc.MARCAS_DO_RELOGIO)
     assert ["rm", "-f", marca] in d.comandos
+
+
+def test_o_tema_volta_com_a_letra(ligado, monkeypatch):
+    d = Celular(tema="auto")
+    vistos = []
+    monkeypatch.setattr(tc.Vez, "_esperar", lambda self, _: vistos.append((self.d.tema, self.d.letra)) or (True, ""))
+    assert rodar(d, "tema:claro; letra:1.3; esperar:1") is True
+    assert vistos == [("no", "1.3")] and (d.tema, d.letra) == ("auto", "1.0")
+    assert not os.path.exists(tc.TEMA_DE_ANTES) and not os.path.exists(tc.LETRA_DE_ANTES)
+    armado = next(c[-1] for c in ligado if "nohup" in c[-1])
+    assert "settings put system font_scale 1.0; cmd uimode night auto; rm -f" in armado
+
+
+def test_o_tema_que_o_celular_nao_diz_nao_muda(ligado):
+    d = Celular(tema="")
+    assert rodar(d, "tema:claro") is False
+    assert not [c for c in d.comandos if c[:3] == ["cmd", "uimode", "night"] and len(c) > 3]
+    assert rodar(Celular(), "tema:azul") is False
+
+
+def test_o_tema_esquecido_por_uma_vez_que_morreu_volta_na_seguinte(ligado):
+    os.makedirs(tc.PASTA, exist_ok=True)
+    with open(tc.TEMA_DE_ANTES, "w", encoding="utf-8") as arquivo:
+        arquivo.write("auto")
+    d = Celular(tema="no")
+    assert rodar(d, "esperar:1") is True
+    assert d.tema == "auto" and not os.path.exists(tc.TEMA_DE_ANTES)
 
 
 def test_sem_o_relogio_do_celular_nada_e_tocado(ligado, monkeypatch, capsys):
@@ -177,7 +208,7 @@ def test_a_letra_volta_quando_a_vez_quebra_no_meio(ligado, monkeypatch, erro):
 
 def test_sem_a_ligacao_no_fim_o_relogio_e_o_arquivo_ficam(ligado):
     d = Celular()
-    assert tc.guardar_letra(d, d.serial, "/data/local/tmp/m") == "1.0"
+    assert tc.guardar_letra(d, d.serial, "/data/local/tmp/m") == ("1.0", "auto")
     d.letra = "1.3"
 
     def caiu(partes):
