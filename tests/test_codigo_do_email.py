@@ -1,0 +1,188 @@
+"""O código do site do curso lido no Gmail do celular do robô (codigo_do_email) e escrito no login (cursos_robo)."""
+from datetime import datetime, timedelta
+from types import SimpleNamespace as N
+
+import pytest
+
+import codigo_do_email as ce
+import cursos_robo
+from conftest import consultar
+
+AGORA = datetime(2026, 12, 25, 16, 33, tzinfo=ce.fuso_horario)
+CORPO = ("Olá, tudo bem? Copie e cole o código de autenticação abaixo para verificar o seu acesso.\n\n 402913\n\n"
+         "O código expira em 15 minutos.")
+
+
+def _linha(texto, y=600, altura=220, clicavel="true"):
+    return (f'<node package="{ce.PACOTE_DO_GMAIL}" class="android.view.ViewGroup" clickable="{clicavel}" content-desc="{texto}" '
+            f'bounds="[0,{y}][1080,{y + altura}]" />')
+
+
+def _aviso(texto, chegou, pacote=ce.PACOTE_DO_GMAIL):
+    return (f"  NotificationRecord(0x0a1b2c: pkg={pacote} user=UserHandle{{0}} id=123456 tag=null)\n    mCreationTimeMs="
+            f"{int(chegou.timestamp() * 1000)}\n    extras={{\n      android.title=String (Escola)\n      android.appInfo=ApplicationInfo "
+            f"(778899)\n      android.bigText=SpannableString ({texto})\n    }}\n")
+
+
+class Celular:
+    """O celular com o Gmail: as notificações, as telas (a caixa de entrada e o e-mail aberto) e o que foi tocado."""
+
+    def __init__(self, avisos="", caixa="", aberto=""):
+        self.avisos, self.caixa, self.aberto = avisos, caixa, aberto
+        self.na_frente, self.toques, self.teclas, self.comandos, self.puxadas = "site", [], [], [], 0
+
+    def shell(self, partes):
+        self.comandos.append(partes)
+        return N(output=self.avisos)
+
+    def app_start(self, pacote, **_mais):
+        self.na_frente = "caixa" if pacote == ce.PACOTE_DO_GMAIL else "site"
+
+    def dump_hierarchy(self):
+        return f"<hierarchy>{ {'caixa': self.caixa, 'aberto': self.aberto}.get(self.na_frente, '')}</hierarchy>"
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        self.na_frente = "aberto"
+
+    def press(self, tecla):
+        self.teclas.append(tecla)
+        self.na_frente = "caixa"
+
+    def window_size(self):
+        return 1080, 2400
+
+    def swipe(self, *_a):
+        self.puxadas += 1
+
+
+def _ler(celular):
+    return ce.ler(celular, AGORA - timedelta(minutes=1), pausa=lambda s: None, agora=lambda: AGORA)
+
+
+@pytest.mark.parametrize("texto, codigo", [
+    (CORPO, "402913"), ("Seu código: 402913.", "402913"), ("Código 402913 às 16:32", "402913"), ("Seu pedido 402913 saiu", ""),
+    ("código do pedido 20261225402913", ""), ("O código vence em 25/12/2026", ""), ("", ""), (None, "")])
+def test_o_codigo_e_o_de_seis_numeros_depois_da_palavra(texto, codigo):
+    assert ce.codigo_no_texto(texto) == codigo
+
+
+def test_o_codigo_vem_da_notificacao_que_acabou_de_chegar():
+    velho, novo = AGORA - timedelta(minutes=9), AGORA - timedelta(seconds=20)
+    celular = Celular(_aviso(CORPO.replace("402913", "111222"), velho) + _aviso("O código é 333444", novo, "com.outro.app")
+                      + _aviso(CORPO, novo))
+    assert _ler(celular) == ("402913", ce.PELA_NOTIFICACAO)
+    assert celular.na_frente == "site" and celular.toques == []
+    assert celular.comandos[0][-2:] == ["--package", ce.PACOTE_DO_GMAIL]          # só as do Gmail
+
+
+def test_sem_a_notificacao_abre_so_o_email_do_codigo():
+    outras = _linha("Banco, Fatura do cartão 998877, 16:33", 300) + _linha("Escola, Seu código de acesso, 14:05", 900)
+    celular = Celular(caixa=outras + _linha("Escola, Código de autenticação, Olá, tudo bem?, 16:32", 600), aberto=_linha(CORPO))
+    assert _ler(celular) == ("402913", ce.PELO_APLICATIVO)
+    assert celular.toques == [(540, 710)] and celular.teclas == ["back"]
+    # Com o número já na linha, nada é aberto.
+    celular = Celular(caixa=_linha("Escola, Seu código é 402913, 16:32"))
+    assert _ler(celular) == ("402913", ce.PELO_APLICATIVO) and celular.toques == []
+
+
+def test_sem_o_email_diz_por_que():
+    celular = Celular(caixa=_linha("Escola, Código de autenticação, 14:05") + _linha("Escola, Código, 24 de dez.", 900))
+    assert _ler(celular) == ("", ce.SEM_O_EMAIL) and celular.toques == [] and celular.puxadas
+    assert _ler(Celular()) == ("", ce.GMAIL_NAO_ABRIU)
+    celular = Celular(caixa=_linha("Escola, Código de autenticação, 16:32"), aberto=_linha("Carregando"))
+    assert _ler(celular) == ("", ce.SEM_O_NUMERO) and celular.teclas == ["back"]
+
+
+# --- No login do curso ---
+
+class LoginComOsDoisFatores:
+    """O login do curso guardado 2, como na tela do Motorola de 25/12/2026, às 16h33: a senha e, depois dela, o código."""
+
+    def __init__(self, certo="402913", so_pelo_botao=False):
+        self.tela, self.foco, self.teclado, self.certo, self.so_pelo_botao = "senha", None, False, certo, so_pelo_botao
+        self.escritos, self.toques, self.teclas = [], [], []
+
+    def dump_hierarchy(self):
+        campos = {"senha": '<node class="android.widget.EditText" hint="E-mail" focused="%s" bounds="[70,700][1010,800]" />'
+                           '<node class="android.widget.EditText" password="true" focused="%s" bounds="[70,900][1010,1000]" />'
+                           % (str(self.foco == "email").lower(), str(self.foco == "senha").lower()),
+                  "codigo": '<node class="android.widget.TextView" text="Autenticação de 2 fatores" bounds="[105,414][976,495]" />'
+                            '<node class="android.widget.TextView" text="Antes de prosseguir, informe o código de 6 dígitos que enviamos '
+                            'para seu e-mail." bounds="[105,532][976,645]" />'
+                            '<node class="android.widget.EditText" focused="%s" bounds="[105,687][777,797]" />'
+                            % str(self.foco == "codigo").lower()
+                            + ('' if self.teclado else '<node class="android.widget.Button" text="Verificar" clickable="true" '
+                                                       'bounds="[105,815][330,918]" />')}
+        teclado = '<node package="com.google.android.inputmethod.latin" class="q" bounds="[0,1700][1080,2394]" />' if self.teclado else ""
+        return f"<hierarchy>{campos.get(self.tela, '')}{teclado}</hierarchy>"
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        if self.tela == "senha":
+            self.foco = "email" if y < 850 else "senha"
+        elif self.tela == "codigo" and y < 800:
+            self.foco, self.teclado = "codigo", True
+        elif self.tela == "codigo" and not self.teclado:
+            self._conferir()
+
+    def escrever(self, texto):
+        self.escritos.append((self.foco, texto))
+
+    def _conferir(self):
+        if self.escritos[-1] == ("codigo", self.certo):
+            self.tela = "dentro"
+
+    def press(self, tecla):
+        self.teclas.append(tecla)
+        if tecla == "back":
+            self.teclado = False
+        elif self.tela == "senha":
+            self.tela, self.foco = "codigo", None
+        elif not self.so_pelo_botao:
+            self._conferir()
+
+
+@pytest.fixture
+def entrar(bm, monkeypatch):
+    """O login do curso 1 da lista, com o Gmail de mentira."""
+    feito = N(codigo=("402913", ce.PELA_NOTIFICACAO), casos=[], desde=[])
+
+    def ler(_d, desde, _pausa):
+        feito.desde.append(desde)
+        return feito.codigo
+    monkeypatch.setattr(ce, "ler", ler)
+    monkeypatch.setattr(cursos_robo, "trazer_o_chrome", lambda *_a: "")
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda *caso: feito.casos.append(caso[1:]))
+    monkeypatch.setattr(cursos_robo, "curso_guardado", lambda _n: ({"login": "aluno@exemplo.com", "senha": "segredo"}, 1))
+    feito.no = lambda celular: cursos_robo.entrar_no_curso(celular, lambda d, texto: d.escrever(texto), lambda *_a: None,
+                                                           pausa=lambda s: None, numero=1)
+    return feito
+
+
+def test_o_site_que_pede_o_codigo_depois_da_senha_o_recebe_do_gmail(entrar):
+    celular = LoginComOsDoisFatores()
+    assert entrar.no(celular) == (True, "login feito, com o código do e-mail") and celular.tela == "dentro"
+    assert celular.escritos == [("email", "aluno@exemplo.com"), ("senha", "segredo"), ("codigo", "402913")]
+    assert consultar("SELECT resultado, detalhe FROM registro_processos ORDER BY rowid DESC") == ("código do e-mail", ce.PELA_NOTIFICACAO)
+    assert abs(entrar.desde[0] - datetime.now(ce.fuso_horario)) < timedelta(minutes=2)
+    # O Enter que não basta: o teclado, que cobre o botão, fecha, e o Verificar é tocado.
+    celular = LoginComOsDoisFatores(so_pelo_botao=True)
+    assert entrar.no(celular)[0] is True and celular.teclas[-1] == "back" and celular.toques[-1] == (217, 866)
+
+
+def test_sem_o_codigo_ou_com_ele_recusado_o_login_para_e_diz_por_que(entrar):
+    entrar.codigo = ("", ce.SEM_O_EMAIL)
+    celular = LoginComOsDoisFatores()
+    assert entrar.no(celular) == (False, f"{cursos_robo.PEDIU_O_CODIGO}, e {ce.SEM_O_EMAIL}")
+    assert [campo for campo, _texto in celular.escritos] == ["email", "senha"] and len(entrar.casos) == 1
+    entrar.codigo = ("999999", ce.PELO_APLICATIVO)
+    assert entrar.no(LoginComOsDoisFatores()) == (False, "o código do e-mail não passou")
+    # O código nunca vai ao registro.
+    assert consultar("SELECT COUNT(*) FROM registro_processos WHERE detalhe LIKE '%999999%'") == (0,)
+
+
+def test_a_pagina_do_curso_com_busca_e_a_palavra_codigo_nao_e_a_do_codigo(entrar):
+    pagina = ('<hierarchy><node class="android.widget.EditText" hint="Buscar" bounds="[70,300][1010,400]" />'
+              '<node class="android.widget.TextView" text="Aula 3: o código da oferta" bounds="[70,500][1010,600]" /></hierarchy>')
+    assert cursos_robo._pediu_o_codigo_depois(N(dump_hierarchy=lambda: pagina), lambda s: None) is False

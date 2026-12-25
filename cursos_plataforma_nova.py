@@ -214,15 +214,19 @@ def modulos_na_tela(xml):
 
 
 def _tipo_do_conteudo(nos, titulo, meta, segundos):
-    """O tipo do conteúdo da linha: pela extensão do arquivo da miniatura à esquerda do título, ou pelo rótulo."""
+    """
+    O tipo do conteúdo da linha: com a duração, é sempre vídeo; sem ela, pela extensão do arquivo da miniatura à esquerda do
+    título ou pelo rótulo.
+    """
+    if segundos is not None:
+        # A miniatura pode ser uma imagem que o professor pôs ("....png"), e não o quadro do vídeo com o nome dele.
+        return VIDEO
     for no in nos:
         arquivo = ARQUIVO_DA_AULA.fullmatch(no["descricao"].strip())
         # A miniatura à esquerda do título, na altura dele (a do e-book acaba antes da linha do rótulo).
         if (no["classe"] == "Image" and arquivo and no["caixa"][2] <= titulo["caixa"][0] + 5
                 and no["caixa"][1] <= titulo["caixa"][3] and no["caixa"][3] >= titulo["caixa"][1]):
             return VIDEO if arquivo["extensao"].lower() in EXTENSOES_DE_VIDEO else DOCUMENTO
-    if segundos is not None:
-        return VIDEO
     rotulo = meta["texto"].strip()
     return {ROTULO_DA_PUBLICACAO: PUBLICACAO, ROTULO_DO_DOCUMENTO: DOCUMENTO}.get(rotulo, OUTRO)
 
@@ -620,6 +624,15 @@ def aula_por_gravar(pular=(), mapa=None):
     return None
 
 
+def tipo_da(aula):
+    """
+    O tipo da aula guardada na lista. O documento com duração é um vídeo de miniatura própria: em 25/12/2026, às 16h49, a aula
+    8 do curso 26 estava como documento, a página dela era um vídeo, e a vez parou sem achar o leitor de PDF.
+    """
+    tipo = (aula or {}).get("tipo")
+    return VIDEO if tipo == DOCUMENTO and aula.get("segundos") else tipo
+
+
 def tem_caminho(numero, indice, mapa=None):
     """A aula do curso novo tem o caminho da gravação (o vídeo, a publicação ou o documento)? O "outro" ainda não tem."""
     lista = cursos_robo.lista_do_curso(numero, mapa or cursos_robo.mapa_das_aulas())
@@ -892,7 +905,7 @@ def anotar_a_aula_aberta(numero, indice, endereco="", segundos=None):
 def descrever_a_lista(numero, lista, fora=0):
     """A lista em números para o log: os módulos, as aulas, os vídeos e os documentos, e a duração."""
     modulos = len({aula.get("modulo") for aula in lista})
-    videos = sum(1 for aula in lista if aula.get("tipo") == VIDEO)
+    videos = sum(1 for aula in lista if tipo_da(aula) == VIDEO)
     segundos = sum(aula.get("segundos") or 0 for aula in lista)
     return (f"curso {numero}: {modulos} módulo(s), {len(lista)} aula(s) ({videos} vídeo(s), "
             f"{len(lista) - videos} documento(s)), {segundos // 3600} h {segundos % 3600 // 60} min"
@@ -1877,7 +1890,7 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, vigiar=None, **
     if not 1 <= indice <= len(lista):
         return False, False, cursos_robo.FORA_DA_LISTA
     aula = lista[indice - 1]
-    if aula.get("tipo") != VIDEO:
+    if tipo_da(aula) != VIDEO:
         return False, False, CONTEUDO_SEM_CAMINHO
     aberta, porque = ir_para_a_aula(d, numero, indice, pausa)
     if not aberta:

@@ -70,6 +70,7 @@ import painel_espelhos
 import painel_notas
 import painel_shopee_video  # painel do robô da Shopee Vídeo (Outros Canais)
 import painel_video_do_produto  # Vídeo de um Produto 🎬: o vídeo do produto que o Rafael escolhe pelo link
+import painel_nao_postados  # Não Postados 📼: os vídeos mandados que o Rafael ainda não postou, de volta ao privado
 import amigos_shopee_video  # o grupo dos amigos: os vídeos que os amigos liberados pedem no grupo (Shopee Vídeo)
 import robo_shopee_video  # a suspensão da conta de Shopee Vídeo, que pausa o Canal Afiliados sozinho
 import painel_convites  # Convites nos Grupos dos outros (Outros Canais, P452 3)
@@ -597,7 +598,9 @@ logger.info("✅ Módulo de Notas montado com segurança.")
 dp.include_router(painel_shopee_video.router)
 painel_shopee_video.configurar_dependencias(bot, scheduler, ADMIN_ID)
 dp.include_router(painel_video_do_produto.router)
+dp.include_router(painel_nao_postados.router)
 painel_video_do_produto.configurar_dependencias(bot, scheduler)
+painel_nao_postados.configurar_dependencias(bot, scheduler)
 
 dp.include_router(amigos_shopee_video.router)
 amigos_shopee_video.configurar_dependencias(bot, scheduler, ADMIN_ID)

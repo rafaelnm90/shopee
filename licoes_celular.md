@@ -304,6 +304,18 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    procurava "https://" no texto e contava 0 links, e ninguém reclamava. **Regra:** contar como link o que a página trata como link (o
    nó que se toca, com a descrição), e não o que parece um endereço; o "0 links" numa página com "clique aqui" é defeito.
 
+47. **O "login feito" que ainda não era (25/12).** Às 16h33, o login de um site disse "feito" e a página era outra: o pedido de um código
+   de 6 números, mandado por e-mail, com 15 minutos de validade. O robô só olhava se o campo da senha tinha saído da tela. Agora, depois
+   da senha, ele espera a tela do código por uns segundos e, com ela, lê o número no Gmail do próprio celular, só o e-mail dele
+   (`codigo_do_email`), e o escreve. **Regra:** o fim de um login é a página que ele abre, e não a senha que saiu da tela; e a página que
+   pede um código é reconhecida pela frase que diz para onde ele foi, porque a palavra "código" sozinha aparece em qualquer curso.
+
+48. **A lista que disse documento e era vídeo (25/12).** Às 16h49, a gravação parou numa aula que a lista dava como documento: a página
+   era um vídeo de 8 min, com uma imagem de capa feita pelo professor. O robô decidia o tipo pelo nome do arquivo da miniatura (".png"
+   não é de vídeo) antes de olhar a duração, que estava ao lado. Agora a duração decide primeiro (`cursos_plataforma_nova.tipo_da`).
+   **Regra:** entre duas pistas do mesmo item, decidir pela que só um dos tipos pode ter (documento não tem duração), e não pela que o
+   dono da página pode trocar.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

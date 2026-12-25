@@ -531,6 +531,7 @@ SEM_META = {
     ("espelhador", "vídeo com link na origem da rota"),
     ("espiao", "canais abertos: "), ("espiao", "pack: "), ("espiao", "campeões: "),
     ("espiao", "vídeo do produto pedido"), ("shopee_video", "assistente: vídeo do produto pedido"),
+    ("divulgacao", "vídeos não postados"), ("shopee_video", "vídeos não postados: envio"),
     ("espiao", "captura de vídeo"), ("espiao", "vídeo com link no grupo vigiado"), ("espiao", "IA: nome do produto"),
     ("espiao", "vídeo sem link no grupo vigiado"), ("espelhador", "vídeo sem link na origem da rota"),
     ("notas", "envio de nota fiscal"),

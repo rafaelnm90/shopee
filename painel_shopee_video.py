@@ -686,6 +686,7 @@ class ShopeeVideoFluxo(StatesGroup):
     aguardando_confirmacao_comentarios = State()
     aguardando_produto_do_video = State()       # Vídeo de um Produto 🎬 (painel_video_do_produto)
     aguardando_foto_do_video = State()
+    escolhendo_os_nao_postados = State()       # Não Postados 📼 (painel_nao_postados)
 
 
 # --- Configuração ---
@@ -1157,13 +1158,14 @@ def teclado_aprovacao(config):
 
 
 BOTAO_VIDEO_DE_UM_PRODUTO = "Vídeo de um Produto 🎬"         # o painel_video_do_produto o atende
+BOTAO_NAO_POSTADOS = "Não Postados 📼"                        # o painel_nao_postados o atende
 
 
 def teclado_assistente(config):
     pausa = "Retomar Assistente ▶️" if config["pausado"] else "Pausar Assistente ⏸️"
     return montar_teclado([
         [KeyboardButton(text=pausa), KeyboardButton(text="Enviar 1 Agora 📤")],
-        [KeyboardButton(text=BOTAO_VIDEO_DE_UM_PRODUTO)],
+        [KeyboardButton(text=BOTAO_VIDEO_DE_UM_PRODUTO), KeyboardButton(text=BOTAO_NAO_POSTADOS)],
         [KeyboardButton(text="Vídeos por Dia 📦"), KeyboardButton(text="Horário de Postagem ⏰")],
         [KeyboardButton(text=BOTAO_VOLTAR)],
     ])
@@ -1598,6 +1600,7 @@ def texto_assistente(config, agora=None):
         "depois, como a 2ª versão.\n"
         "🎬 <b>Vídeo de um Produto</b>: você manda o link de um produto, e eu procuro um vídeo dele nos grupos; sem nenhum, "
         "faço um comercial com a foto do anúncio (ou com a que você mandar).\n"
+        "📼 <b>Não Postados</b>: os vídeos que eu já te mandei e você ainda não postou voltam para cá, com o preço de hoje.\n"
         "📦 <b>Vídeos por Dia</b>: quantas postagens por dia (uma faixa, sorteada a cada dia).\n"
         "⏰ <b>Horário de Postagem</b>: em que horário as postagens chegam."
     )
@@ -1660,7 +1663,7 @@ ESTADOS_DO_ROBO = ("aguardando_tipo_faixa_robo", "aguardando_faixa_robo", "aguar
 ESTADOS_DO_RASCUNHO = ("aguardando_produtos_a_tirar", "editando_rascunho")
 ESTADOS_DO_ASSISTENTE = ("aguardando_tipo_faixa", "aguardando_faixa", "aguardando_confirmacao_faixa", "aguardando_janela",
                          "aguardando_confirmacao_janela", "aguardando_confirmacao_pausa", "menu_assistente",
-                         "aguardando_produto_do_video", "aguardando_foto_do_video")
+                         "aguardando_produto_do_video", "aguardando_foto_do_video", "escolhendo_os_nao_postados")
 ESTADOS_DO_CELULAR = ("celular", "aguardando_escolha_celular", "aguardando_pareamento", "aguardando_porta")
 # Dos números do 2º nível (P252 1), o Cancelar ❌ volta à tela do Vídeo de IA ✨.
 ESTADOS_DO_VIDEO_IA = ("aguardando_filtro_video_ia",)

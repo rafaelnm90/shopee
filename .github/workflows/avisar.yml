@@ -38,6 +38,9 @@ name: Avisar o Rafael
 #   video-do-produto um produto que o Claude escolheu, para o Rafael receber o vídeo dele (o caminho do Vídeo de um
 #               Produto 🎬), cifrado em "dados" (rotinas.py cifrar, o JSON com "porque" e "link" ou, no produto das
 #               Ofertas Exclusivas ou dos que mais venderam, "nome", o começo do nome); o log diz só se entrou na fila.
+#   nao-postados os vídeos que o bot já mandou ao Rafael e ele ainda não postou (painel_nao_postados.py): "dados" =
+#               levantar (acha e baixa todos, seguros até o Claude olhar cada um), estado ou o que o Claude decidiu,
+#               cifrado (rotinas.py cifrar); o log mostra só contagens.
 #   convites    liga ou para os convites nos grupos dos outros (convites_nos_grupos.py, P452 3), com a
 #               resposta do Rafael: "dados" = ligar (marca os grupos que deixam divulgar) ou parar; o
 #               log mostra só quantos grupos.
@@ -50,10 +53,10 @@ on:
   workflow_dispatch:
     inputs:
       acao:
-        description: "aviso (lembrete diário ou pedido de ajuda), pergunta (nova, cifrada), respondida, informacao (cifrada), vista, informacoes (as abertas de novo, juntas), mudanca (cifrada), desfeita, lida, print (do rascunho mais novo), acesso (cifrado), link-cupons (cifrado), link-indicacao (cifrado), video-do-produto (cifrado) ou convites (ligar ou parar)"
+        description: "aviso (lembrete diário ou pedido de ajuda), pergunta (nova, cifrada), respondida, informacao (cifrada), vista, informacoes (as abertas de novo, juntas), mudanca (cifrada), desfeita, lida, print (do rascunho mais novo), acesso (cifrado), link-cupons (cifrado), link-indicacao (cifrado), video-do-produto (cifrado), nao-postados (levantar, estado ou cifrado) ou convites (ligar ou parar)"
         required: false
         type: choice
-        options: [aviso, pergunta, respondida, informacao, vista, informacoes, mudanca, desfeita, lida, print, acesso, link-cupons, link-indicacao, video-do-produto, convites]
+        options: [aviso, pergunta, respondida, informacao, vista, informacoes, mudanca, desfeita, lida, print, acesso, link-cupons, link-indicacao, video-do-produto, nao-postados, convites]
         default: aviso
       assunto:
         description: "Só no aviso: assunto em poucas palavras e sem dado privado"
@@ -64,7 +67,7 @@ on:
         required: false
         type: string
       dados:
-        description: "pergunta, informacao, mudanca, acesso, link-cupons, link-indicacao e video-do-produto: o texto cifrado; respondida e vista: o código (ex.: P3, I3); desfeita e lida: o número; convites: ligar ou parar; print: desde quando (AAAA-MM-DDTHH:MM)"
+        description: "pergunta, informacao, mudanca, acesso, link-cupons, link-indicacao e video-do-produto: o texto cifrado; respondida e vista: o código (ex.: P3, I3); desfeita e lida: o número; nao-postados: levantar, estado ou o texto cifrado; convites: ligar ou parar; print: desde quando (AAAA-MM-DDTHH:MM)"
         required: false
         type: string
 
@@ -105,6 +108,7 @@ jobs:
               link-cupons) venv/bin/python3 rotinas.py pedir "$DADOS" ;;
               link-indicacao) venv/bin/python3 apresentacao_canais.py guardar "$DADOS" ;;
               video-do-produto) venv/bin/python3 painel_video_do_produto.py pedir "$DADOS" ;;
+              nao-postados) venv/bin/python3 painel_nao_postados.py claude "$DADOS" ;;
               convites) venv/bin/python3 convites_nos_grupos.py "$DADOS" ;;
               *) venv/bin/python3 avisar_rafael.py "$ASSUNTO" "$LINK" ;;
             esac

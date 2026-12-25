@@ -392,6 +392,21 @@ def test_o_e_book_e_um_documento_pela_miniatura_e_pelo_rotulo():
     assert [(a["nome"], a["tipo"]) for a in nova.aulas_na_tela(tela)] == [("Livro de exemplo", nova.DOCUMENTO)]
 
 
+def test_a_aula_com_duracao_e_video_mesmo_com_uma_imagem_do_professor_na_miniatura(bm):
+    # 25/12/2026, às 16h49: a aula 8 do curso 26 ficou na lista como documento, porque a miniatura era um ".png", e a vez parou
+    # sem achar o leitor de PDF numa página que era um vídeo.
+    tela = _xml([PAGINA,
+                 _no("View", (42, 820, 1039, 1128), descricao="1 Aula de exemplo", clicavel=True),
+                 _no("Image", (157, 844, 454, 1023), descricao="Aula de exemplo.png"),
+                 _no("TextView", (490, 841, 913, 1036), "Aula de exemplo"),
+                 _no("TextView", (548, 1057, 679, 1104), "08 min")])
+    assert [(a["nome"], a["segundos"], a["tipo"]) for a in nova.aulas_na_tela(tela)] == [("Aula de exemplo", 480, nova.VIDEO)]
+    # A lista já guardada com o tipo errado vai pelo caminho do vídeo; o documento de verdade não tem duração.
+    assert nova.tipo_da({"tipo": nova.DOCUMENTO, "segundos": 480}) == nova.VIDEO
+    assert nova.tipo_da({"tipo": nova.DOCUMENTO, "segundos": 0}) == nova.DOCUMENTO == nova.tipo_da({"tipo": nova.DOCUMENTO})
+    assert nova.tipo_da({"tipo": nova.PUBLICACAO, "segundos": None}) == nova.PUBLICACAO and nova.tipo_da(None) is None
+
+
 def test_a_pagina_inicial_tem_o_perfil_abaixo_do_aviso_do_app_e_o_baixar_agora_e_proibido():
     assert nova.botao_do_perfil(INICIO) == (959, 864)
     baixar = next(no for no in cursos_robo._nos(INICIO) if "Baixar" in no["texto"])
