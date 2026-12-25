@@ -7446,6 +7446,29 @@ def test_a_vez_para_entre_as_aulas_para_a_saude_do_dia(noite_do_curso, monkeypat
     assert cursos_robo.pode_comecar_a_noite()
 
 
+def test_a_vez_volta_sozinha_uns_minutos_depois_do_explorar(noite_do_curso, monkeypatch):
+    # 24/12/2026: às 20h41, acabou o último de nove explorar seguidos entre as aulas, e o celular ficou 11 min parado, até a
+    # volta do agendador do robô. A vez seguinte espera uns minutos (o explorar costuma voltar com os passos seguintes) e
+    # começa sozinha; começada, o painel não liga outra por causa dele.
+    from datetime import timedelta
+    _lista_no_mapa(4)
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", True)
+    fim = cursos_robo._agora()
+    assert not cursos_robo.vez_seguinte_logo(fim) and cursos_robo.pode_comecar_a_noite(fim)
+    cursos_robo.anotar_o_fim_do_explorar(fim)
+    logo = fim + timedelta(seconds=cursos_robo.ESPERA_DEPOIS_DO_EXPLORAR - 30)
+    assert not cursos_robo.vez_seguinte_logo(logo) and not cursos_robo.pode_comecar_a_noite(logo)
+    depois = fim + timedelta(seconds=cursos_robo.ESPERA_DEPOIS_DO_EXPLORAR + 30)
+    assert cursos_robo.vez_seguinte_logo(depois) and cursos_robo.pode_comecar_a_noite(depois)
+    assert not cursos_robo.vez_seguinte_logo(fim + timedelta(seconds=cursos_robo.VEZ_SEGUINTE_VALE + 60))
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", False)
+    assert not cursos_robo.vez_seguinte_logo(depois)
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", True)
+    cursos_robo.anotar_o_fim_do_explorar(fim - timedelta(minutes=10))
+    noite_do_curso(_curso_da_noite(), AjudanteNaHora())
+    assert not cursos_robo.estado_da_noite().get("explorar_acabou_em")
+
+
 def test_a_noite_que_comeca_com_a_shopee_na_frente_e_a_sessao_vencida(noite_do_curso, monkeypatch):
     # A rodada do robô deixa a Shopee no Eu: o Chrome vem antes da 1ª aula. Com a sessão do site vencida, o login fica
     # fora da gravação (o curso abre antes, mudo e sem o gravador).

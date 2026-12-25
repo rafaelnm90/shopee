@@ -18,6 +18,8 @@ para resolver. Com o robô automático (robo_shopee_video.py) tocando no celular
 
 Passos, separados por ponto e vírgula:
     abrir            abre o app da Shopee (fechar: fecha); abrir:flow abre o Google Flow
+    afiliado:PÁGINA  abre no Chrome uma página do site do afiliado, em que a conta do Google do Rafael já entrou
+                     (ex.: afiliado:report/click_report), só para olhar: o que edita, salva ou saca é recusado
     tocar:TEXTO      toca no botão com esse texto ou descrição (tocar:@id pelo id); no Google Flow, o
                      Gerar só com "0 créditos de IA" na tela (a imagem do modo Imagem, que não gasta)
     xy:X,Y           toca nesse ponto da tela
@@ -650,6 +652,34 @@ def gerar_com_custo(xml, x, y):
                    and el["caixa"][0] <= x <= el["caixa"][2] and el["caixa"][1] <= y <= el["caixa"][3]
                    for el in elementos(xml))
     return no_gerar and flow.custo_na_tela(xml) != 0
+
+
+# O site do afiliado, no Chrome do Motorola, onde o Claude entrou pelo Google em 24/12/2026: só para olhar (a situação do
+# cadastro e os relatórios que o app não tem). O que muda a conta ou o dinheiro nunca é tocado. Decisão do Rafael:
+# DECISOES.md, Trabalho com o Claude.
+SITE_DO_AFILIADO = "https://affiliate.shopee.com.br/"
+PAGINA_DO_AFILIADO = re.compile(r"[a-z0-9_]{0,40}(/[a-z0-9_]{1,40}){0,3}")
+MUDA_A_CONTA = frozenset({"editar", "salvar", "enviar", "alterar", "excluir", "remover", "sacar", "solicitar saque",
+                          "solicitar pagamento", "vincular", "desvincular", "enviar para análise"})
+RECUSA_DO_AFILIADO = "recusado: num site, o explorar só olha; o que edita, salva, envia ou saca nunca é tocado"
+
+
+def abrir_o_site_do_afiliado(d, pagina):
+    """A página do site do afiliado no Chrome, na guia do robô. (deu certo, o que dizer no log)."""
+    pagina = (pagina or "").strip().strip("/")
+    if not PAGINA_DO_AFILIADO.fullmatch(pagina):
+        return False, "afiliado pede só o caminho da página (ex.: afiliado:report/click_report)"
+    d.shell(["am", "start", "-a", "android.intent.action.VIEW", "-d", SITE_DO_AFILIADO + pagina,
+             "-p", cursos_robo.PACOTE_DO_CHROME, "--es", "com.android.browser.application_id", cursos_robo.ABA_DO_ROBO])
+    return True, "site do afiliado aberto no Chrome"
+
+
+def muda_a_conta(xml, x, y):
+    """O toque cai, numa página do Chrome, num botão que edita, salva, envia ou saca (MUDA_A_CONTA)?"""
+    return any(el["pacote"] == cursos_robo.PACOTE_DO_CHROME
+               and el["caixa"][0] <= x <= el["caixa"][2] and el["caixa"][1] <= y <= el["caixa"][3]
+               and any(_normal(el[campo]) in MUDA_A_CONTA for campo in ("texto", "descricao") if el[campo])
+               for el in elementos(xml))
 
 
 def video_da_fonte(de_video=False):
@@ -3222,7 +3252,7 @@ def separar_passos(texto):
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
                   "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "ajudante", "vitrine", "destaque",
-                  "grade"}
+                  "grade", "afiliado"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -3426,6 +3456,8 @@ def fazer_passo(d, nome, argumento):
         # O Chrome sempre em pé, como na noite do curso (cursos_robo.chrome_em_pe).
         em_pe = cursos_robo.chrome_em_pe(d, time.sleep)
         return em_pe != cursos_robo.CHROME_DEITADO, (f"app aberto ({em_pe})" if em_pe else "app aberto")
+    if nome == "afiliado":
+        return abrir_o_site_do_afiliado(d, argumento)
     if nome == "fechar":
         d.app_stop(PACOTE)
         return True, "app fechado"
@@ -3445,6 +3477,8 @@ def fazer_passo(d, nome, argumento):
             return False, RECUSA
         if gerar_com_custo(tela, x, y):
             return False, RECUSA_DO_GERAR
+        if muda_a_conta(tela, x, y):
+            return False, RECUSA_DO_AFILIADO
         if toca_em_rascunhos(tela, x, y):
             ok, resultado = conferir_tela_final(d, db.ler_config(CHAVE_TESTE, {}))
             if not ok:
@@ -3458,6 +3492,8 @@ def fazer_passo(d, nome, argumento):
             return False, RECUSA
         if gerar_com_custo(tela, x, y):
             return False, RECUSA_DO_GERAR
+        if muda_a_conta(tela, x, y):
+            return False, RECUSA_DO_AFILIADO
         if toca_em_rascunhos(tela, x, y):
             ok, resultado = conferir_tela_final(d, db.ler_config(CHAVE_TESTE, {}))
             if not ok:
@@ -3781,11 +3817,13 @@ def _explorar_entre_as_aulas(passos):
     if recusa:
         return _recusar_fora_do_horario(recusa)
     cursos_robo.pedir_entre_as_aulas(quem=cursos_robo.DO_EXPLORAR)
+    usou = False
     try:
         for tentativa in range(ESPERA_ENTRE_AULAS // PAUSA_DA_ESPERA + 1):
             if not cursos_robo.gravando():
                 with celular_robo.trava() as livre:
                     if livre:
+                        usou = True
                         return _explorar(passos, None, True)
             elif tentativa == 0:
                 print(f"celular: esperando a aula acabar (até {ESPERA_ENTRE_AULAS // 60} min)")
@@ -3794,6 +3832,8 @@ def _explorar_entre_as_aulas(passos):
         return None
     finally:
         cursos_robo.soltar_o_pedido_entre_as_aulas()
+        if usou:
+            cursos_robo.anotar_o_fim_do_explorar()
 
 
 def menu_do_explorar(d, passos):
@@ -3802,7 +3842,7 @@ def menu_do_explorar(d, passos):
     ele, o Chrome 158 não mostra a página à leitura da tela), e desligado nos outros, antes da Shopee. Só o estado vai
     ao log.
     """
-    do_curso = any(nome == "curso" or (nome == "abrir" and app_do_abrir(argumento) in APPS_DA_MADRUGADA)
+    do_curso = any(nome in ("curso", "afiliado") or (nome == "abrir" and app_do_abrir(argumento) in APPS_DA_MADRUGADA)
                    for nome, argumento in passos)
     feito = cursos_robo.menu_do_curso(d) if do_curso else celular_robo.desligar_o_menu(d)
     if feito and feito != celular_robo.MENU_JA_LIGADO:

@@ -367,6 +367,9 @@ def test_hashtag_repetida_sai_do_titulo():
     # 23/12/2026: o título da air fryer foi com "Eletrica".
     ("Fritadeira Eletrica Digital 🍳 #airfryer #eletrica", "", "Fritadeira Elétrica Digital 🍳 #airfryer #eletrica"),
     ("SANDALIA com No e oculos, da marmore 👡 #sandalia", "", "SANDÁLIA com No e óculos, da mármore 👡 #sandalia"),
+    # 24/12/2026: o do livro foi com "Financas", e o anúncio não tinha a palavra.
+    ("Livro de Financas Pessoais 📚 #financas", "Livro Edição de 20 Anos", "Livro de Finanças Pessoais 📚 #financas"),
+    ("Garrafa de Aco Inox, Mascara e Cafe", "", "Garrafa de Aço Inox, Máscara e Café"),
     # O anúncio ensina a palavra que a lista não tem; a curta (e, para, no) nunca muda por causa dele.
     ("Pinca de Sobrancelha e Espelho #pinca", "Pinça de Sobrancelha é Aço", "Pinça de Sobrancelha e Espelho #pinca"),
     ("Pratica e Bonita, a la carte", "Kit Lã", "Pratica e Bonita, a la carte"),

@@ -222,6 +222,19 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    direita dele. **Regra:** em lista que rola para o lado, o arrasto é menor que um item; assim, a posição sozinha
    identifica cada um, sem depender do texto. E a parte da página que carrega por último é esperada antes de dizer que
    ela não existe.
+36. **O site do afiliado no Chrome (24/12, das 20h15 às 20h41).** Entrar pelo Google deu certo de primeira, e o caminho deixou
+   cinco lições. A página de login da Shopee não aparece na leitura da tela (só o boneco do VLibras): o Ok do idioma e o
+   "Entrar com Google" saíram pelo ponto, com a foto vista antes. O tocar "Google" caiu no menu ⋮, que se chama
+   "Personalizar e controlar o Google Chrome": **Regra:** com um rótulo curto, usar o texto inteiro do botão. Arrastar
+   devagar para o lado, numa página, seleciona o texto e abre a pesquisa do Google. O voltar sai da página, não só da
+   janela que abriu. O endereço do painel inicial leva à loja de aplicativos, mas o do cadastro (`payment_setting`) e o do
+   relatório de cliques (`report/click_report`) abrem direto. Resolvido com o passo `afiliado:PÁGINA`, que abre sempre na
+   guia do robô (cada olhada pela barra de endereço deixava uma guia a mais) e em que o Editar, o Salvar e o Sacar são
+   recusados.
+37. **Ver, pensar e tocar em exploradas seguidas (24/12).** Nove exploradas curtas, uma atrás da outra, cada uma com a foto da
+   tela vista antes da seguinte, abriram o site em 13 min, sem nenhum toque às cegas. O preço: a vez do curso ficou 11 min
+   parada depois da última, até a volta do agendador. Agora ela volta sozinha 5 min depois
+   (`cursos_robo.ESPERA_DEPOIS_DO_EXPLORAR`).
 
 ## O que deu certo e vale repetir
 
