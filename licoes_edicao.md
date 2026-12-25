@@ -650,3 +650,31 @@ T22. **A página desenhada no lugar da de verdade.** As cenas ficaram prontas an
 T23. **O final cheio de um e o vazio do outro.** Vistos um depois do outro, o resumo e o "te ajudou" do vídeo 2 tinham menos coisa
     na tela que os do 3. **Regra:** o que todo vídeo tem mora no `motor/pecas.js` (`vagasDoResumo`, `teAjudou`, `comentario`,
     `despedida`), e a melhora feita num vídeo vale para os seguintes.
+T24. **O problema que só se lia depois de dito (25/12, os três primeiros vídeos analisados).** No 1º segundo, o vídeo 2 mostrava só
+    "A tela", e o 3, "Ligaram para você,": quem passa o dedo vai embora antes da pergunta. **Regra:** a pergunta inteira já no 1º
+    quadro (instante -1 no `titulo`), e cada palavra dá um pulo quando a voz a diz (`bate`). Vale também para a palavra que a voz
+    só diz no fim da frase: ela entra antes, para dar tempo de ler.
+T25. **O 1 ou 2 s de tela quase vazia.** Vistos em folhas, os três tinham de 4% a 6% do tempo com quase nada na tela, sempre à
+    espera de uma palavra. **Regra:** `python3 motor/analise.py V` diz os segundos vazios e os parados; cada um ganha o que a voz
+    está dizendo, escrito ("No meio da ligação"), ou a peça que ia entrar depois.
+T26. **A voz que veio grave e sem melodia.** Na 1ª gravação do vídeo 4, a mesma voz dos outros veio mais baixa e mais reta, com o
+    último pedido bem mais lento que os dois primeiros. **Regra:** o `tempo.py` mostra a melodia (em Hz) e as letras por segundo
+    de cada pedido. Abaixo de 130-165-210 Hz, gravar de novo antes das cenas, porque a gravação nova muda todos os tempos; a
+    diferença pequena de ritmo se acerta com o `RITMO` do roteiro.
+T27. **O dedo em cima do nome do botão.** No vídeo 1, a mão tampava "Configurar", "Grande" e "Enorme" bem na hora do toque, que é
+    quando a pessoa procura o nome. **Regra:** botão com o nome embaixo recebe o dedo pelo lado (`lado: true` no `dedoToca`), e o
+    nome nunca some.
+T28. **O celular de lado com a borda preta.** Para mostrar os botões de volume, o celular vira em 3D, e o navegador desenhava ora a
+    borda, ora o fundo dela. **Regra:** só a borda que está de frente para quem olha existe naquele quadro, em pedaços curtos
+    (`Fone.lados`); e a foto de cada meio segundo da virada, porque o defeito some e volta de um quadro para o outro.
+T29. **A palavra que pulava em cima da outra.** Com o `bate`, "achou?" e "ajudou?" cresciam para os dois lados e encostavam no "Não"
+    e no "Te". **Regra:** a palavra cresce só para a direita; na ponta da tela, sobra lugar para esse pulo (o `conferir.js`
+    aponta); e a palavra que entra na mesma hora em que é dita não precisa dele.
+T30. **O fim velho no vídeo novo.** Refeitos só os trechos que eu listei, o último meio segundo do vídeo 2 ficou com a despedida de
+    antes: a lista ia até 150 s, e o vídeo tem 150,4 s. **Regra:** nunca listar à mão no vídeo que vai ser entregue. O
+    `motor/pronto.sh` compara cada pedaço guardado com a página de agora e refaz o que mudou, e o arquivo só troca de nome
+    depois de inteiro.
+T31. **A piscada de um quadro na emenda.** No 1º quadro de dois pedaços refeitos (115 s do vídeo 2 e 70 s do 4), a carinha e a
+    mão saíam fora do lugar, e nas folhas de meio em meio segundo não se via. O lugar delas é medido na tela, e a cena ainda
+    estava deslocada pela passagem vista antes. **Regra:** a cena volta ao lugar antes de ser animada, e o `conferir.js` desenha
+    cada instante vindo do anterior e vindo de outro qualquer: os dois têm de sair iguais.

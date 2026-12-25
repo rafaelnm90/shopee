@@ -1101,6 +1101,10 @@ O Buscador fica no tópico General da Central de Achadinhos VIP (`BUSCA_GRUPO_ID
   - No celular, o tutorial muda só o que o vídeo mostra, entre um trabalho e outro dos robôs, e no fim tudo volta como estava, também na falha (`tutorial_celular.py`).
   - O que faz som ou cala o celular (o volume, o Não perturbe, o Modo avião) nunca é tocado nele: no vídeo, é desenhado.
   - O que estiver desligado no celular e ajudar, o Claude pode ligar, contando ao Rafael o antes e o depois.
+- **25/12/2026 (05:05):** "pode ir fazendo o do som baixo tbm. Eu gostei do jeito q ficou mas faz igual eu falei na conversa da Shopee, vc deve ir analisando os vídeos gerados para ir aprendendo com eles mesmo, vendo os pontos de melhorias os pontos de correções e até mesmp os pontos q estão bons e não deveexer" (não deve mexer). **Regra:**
+  - O jeito dos três primeiros vídeos está aprovado. O 4º (o som baixo demais) é feito em seguida, também só para ele ver.
+  - Cada vídeo pronto é visto inteiro e medido, e o que ele ensina vai para uma de três listas: o que está bom e não se mexe, o que melhorar e o que corrigir (`.claude/tutoriais/ANALISE.md`). O Claude lê as três antes do roteiro do vídeo seguinte.
+  - A correção achada num vídeo de teste também é feita nele, antes de ele ir ao YouTube. O defeito que se repete vira conferência automática (`conferir.js`, `analise.py`).
 
 ## Monitor, deploy e servidor
 
