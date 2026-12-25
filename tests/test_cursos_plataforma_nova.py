@@ -1411,8 +1411,8 @@ class CursoDosCartoes:
     PASSO = 84                              # px de um módulo ao seguinte na lista da escolha
     CARTOES = ((1, 936), (12, 2206))        # (o módulo que o cartão abre, o alto dele na página do produto)
 
-    def __init__(self, modulos=MODULOS_DO_26, demora=2):
-        self.modulos, self.demora = modulos, demora
+    def __init__(self, modulos=MODULOS_DO_26, demora=2, nome_parado=False):
+        self.modulos, self.demora, self.nome_parado = modulos, demora, nome_parado
         self.tela, self.rolada, self.toques = "produto", 0, []
         self.modulo, self.lista, self.faltam, self.de_antes = 0, None, 0, 0
         self.aula = None
@@ -1439,7 +1439,7 @@ class CursoDosCartoes:
                    _no("View", (42, 2251, 1039, 2359), descricao="Próximo conteúdo", clicavel=True)]
             return nos, (162, 267), 2700
         nos = [_no("TextView", (42, 1464, 309, 1542), nova.TITULO_DOS_CONTEUDOS),
-               _no("Spinner", (42, 1579, 462, 1689), self.modulos[self.modulo][0], clicavel=True)]
+               _no("Spinner", (42, 1579, 462, 1689), self.modulos[self.de_antes if self.nome_parado else self.modulo][0], clicavel=True)]
         for posicao, nome in enumerate(self._aulas()):
             y = 1726 + posicao * 300
             nos += [_no("View", (42, y, 1039, y + 263), descricao=f"{posicao + 1} {nome}.mp4 {nome} 04 min", clicavel=True),
@@ -1560,6 +1560,18 @@ def test_a_aula_do_curso_de_cartoes_abre_pela_escolha_e_a_seguinte_pelo_proximo(
         assert nova.ir_para_a_aula(site, 26, 2, lambda s: None) == (True, "") and site.aula == (1, 0)
         site.toques.clear()
         assert nova.ir_para_a_aula(site, 26, 3, lambda s: None) == (True, "") and site.aula == (1, 1) and len(site.toques) == 1
+
+
+def test_o_modulo_abre_com_o_nome_do_de_antes_na_leitura_da_tela(curso_dos_cartoes):
+    # Em 25/12/2026, às 15h24, a tela mostrava o módulo tocado e as aulas dele, e a leitura ainda dizia o nome do de antes: a 2ª aula do
+    # curso 26 não abriu.
+    site = curso_dos_cartoes
+    assert nova.preparar_a_lista(site, 26, lambda s: None)[0]
+    site.nome_parado = True
+    lista = cursos_robo.lista_do_curso(26)
+    indice = next(i for i, uma in enumerate(lista, 1) if uma["nome"] == "Aula M14")
+    assert nova.ir_para_a_aula(site, 26, indice, lambda s: None) == (True, "")
+    assert nova.aula_na_tela(site.dump_hierarchy(), lista[indice - 1])
 
 
 def test_o_curso_com_o_assista_e_cartoes_de_imagem_abre_pelo_assista(bm, monkeypatch):
