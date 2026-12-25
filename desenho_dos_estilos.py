@@ -390,20 +390,22 @@ def _pedaco(tarefa):
     return gravador.wait()
 
 
-def em_pedacos(os_quadros, plano, total, destino, partes=PARTES):
+def em_pedacos(os_quadros, plano, total, destino, partes=PARTES, pedacos=0):
     """
-    O vídeo de `total` quadros em destino, desenhado em pedaços ao mesmo tempo e juntado sem refazer: os_quadros(plano, de,
-    até) dá os quadros de cada pedaço, em RGB. Devolve quantos quadros.
+    O vídeo de `total` quadros em destino, desenhado em `partes` pedaços ao mesmo tempo e juntado sem refazer: os_quadros(plano,
+    de, até) dá os quadros de cada pedaço, em RGB. Com `pedacos`, ele vai em mais pedaços do que os que andam juntos: quando uns
+    quadros custam muito mais que os outros, um pedaço pesado não segura o vídeo inteiro. Devolve quantos quadros.
     """
     partes = max(1, min(partes, total // MINIMO_POR_PARTE))
-    cortes = [round(total * i / partes) for i in range(partes + 1)]
+    quantos = max(partes, min(pedacos, total)) if partes > 1 else 1
+    cortes = [round(total * i / quantos) for i in range(quantos + 1)]
     with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino))) as pasta:
-        tarefas = [(os_quadros, plano, cortes[i], cortes[i + 1], os.path.join(pasta, f"p{i}.mp4")) for i in range(partes)]
+        tarefas = [(os_quadros, plano, cortes[i], cortes[i + 1], os.path.join(pasta, f"p{i:02d}.mp4")) for i in range(quantos)]
         if partes == 1:
             codigos = [_pedaco(tarefas[0])]
         else:
             with multiprocessing.get_context("fork").Pool(partes) as grupo:
-                codigos = grupo.map(_pedaco, tarefas)
+                codigos = grupo.map(_pedaco, tarefas, chunksize=1)
         if any(codigos):
             raise RuntimeError(f"a gravação falhou: {codigos}")
         lista = os.path.join(pasta, "lista.txt")
