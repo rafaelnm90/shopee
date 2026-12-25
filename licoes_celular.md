@@ -316,6 +316,16 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    **Regra:** entre duas pistas do mesmo item, decidir pela que só um dos tipos pode ter (documento não tem duração), e não pela que o
    dono da página pode trocar.
 
+49. **O campo com só uma beirada à vista (25/12).** Às 17h08, no login de um site, a leitura da tela dava o campo da senha com 37 px de
+   altura: o resto estava embaixo da faixa de senhas do teclado. O toque no meio dessa beirada não pôs o cursor nele, e o robô parou, sem
+   escrever nada (certo). Agora, na 2ª vez, ele usa a tecla Tab, que passa ao campo seguinte e o traz à vista, e escreve só com o cursor
+   conferido nele. **Regra:** campo cortado pelo teclado não se toca: vai-se a ele pelo Tab.
+
+50. **O "4 comentários" de que só 1 era lido (25/12).** Embaixo de uma aula, a página dizia 4 comentários, e o robô guardava 1, sem reclamar:
+   as respostas ficam fechadas no "1 resposta", que continua com esse nome depois de aberto (tocado de novo, fecha), e os seguintes, num
+   "Ver mais" no fim da lista. Agora ele abre os dois e anota "X de Y". **Regra:** quando a página diz quantos há, a leitura confere a conta
+   e anota os dois números; e o botão que não muda de nome é conferido pelo que apareceu embaixo dele, nunca pelo nome.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

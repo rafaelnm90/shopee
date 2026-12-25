@@ -1703,6 +1703,91 @@ def test_a_publicacao_e_guardada_com_as_telas_o_texto_e_o_convite_so_anotado(bm,
     assert json.load(open(os.path.join(pasta, "aula.json"), encoding="utf-8"))["links"] == 1
 
 
+class PaginaComComentarios(PublicacaoNaTela):
+    """
+    A página da videoaula com os comentários dos alunos, como a do Motorola de 25/12/2026, às 17h12 (os casos do explorar), com
+    nomes inventados: as respostas fechadas no "1 resposta", que continua com o mesmo rótulo depois de aberto, e o Ver mais,
+    que traz os seguintes e some.
+    """
+
+    def __init__(self, mudos=False):
+        super().__init__()
+        self.abertas, self.todos, self.toques, self.mudos = set(), False, [], mudos
+        # (quem, quando, o que disse, [as respostas]): o 1º à vista e, com o Ver mais, os outros.
+        self.comentarios = [("Fulana de Tal", "há um mês", "Tenho receio de errar", [("Professora", "há 2 dias", "Exato!")]),
+                            ("Beltrano", "há uma hora", "Muito bom", []),
+                            ("Sicrana", "agora", "E o link?", [("Professora", "agora", "Está embaixo"), ("Fulana", "agora", "Achei")])]
+
+    def _itens(self):
+        y, itens = 900, [("TextView", (42, 700, 385, 776), f"{4 if not self.todos else 6} comentários"),
+                         ("TextView", (661, 716, 897, 761), "Mais recentes"), ("TextView", (80, 830, 110, 870), "R"),
+                         ("TextView", (175, 850, 400, 890), "0/1050 caracteres")]
+        for quem, quando, disse, respostas in self.comentarios if self.todos else self.comentarios[:1]:
+            itens += [("TextView", (80, y + 20, 110, y + 60), quem[0]), ("TextView", (175, y, 480, y + 52), quem),
+                      ("TextView", (500, y + 2, 700, y + 49), quando), ("TextView", (175, y + 60, 1039, y + 160), disse),
+                      ("Button", (175, y + 180, 480, y + 280), "Responder")]
+            y += 300
+            if respostas:
+                rotulo = f"{len(respostas)} resposta" + ("s" if len(respostas) > 1 else "")
+                itens.append(("Button", (175, y, 475, y + 97), rotulo))
+                y += 130
+                for dele, dela, dita in respostas if quem in self.abertas else ():
+                    itens += [("Image", (273, y, 338, y + 68), ""), ("TextView", (367, y, 632, y + 52), dele),
+                              ("TextView", (651, y + 2, 832, y + 49), dela), ("TextView", (367, y + 65, 1039, y + 133), dita),
+                              ("Button", (367, y + 150, 669, y + 250), "Responder")]
+                    y += 280
+        if not self.todos:
+            itens.append(("Button", (391, y + 60, 687, y + 157), "Ver mais"))
+        return itens + [("Button", (42, y + 300, 1039, y + 480), "1 Módulo dois 2 conteúdo(s) 0%"),
+                        ("Button", (42, y + 480, 1039, y + 2400), "2 Módulo três 9 conteúdo(s) 0%")]
+
+    def _a_vista(self):
+        return [(classe, (x1, y1 - self.rolagem, x2, y2 - self.rolagem), texto) for classe, (x1, y1, x2, y2), texto in self._itens()
+                if y2 - self.rolagem > ALTO and y1 - self.rolagem < PE]
+
+    def dump_hierarchy(self):
+        return _xml([PAGINA, BARRA] + [_no(classe, caixa, texto, clicavel=classe == "Button")
+                                       for classe, caixa, texto in self._a_vista()])
+
+    def swipe_points(self, pontos, tempo=None):
+        self.rolagem += pontos[0][1] - pontos[1][1]
+
+    def click(self, x, y):
+        tocado = next(texto for classe, (x1, y1, x2, y2), texto in self._a_vista()
+                      if classe == "Button" and x1 <= x <= x2 and y1 <= y <= y2)
+        self.toques.append(tocado)
+        if self.mudos:
+            return
+        if tocado == "Ver mais":
+            self.todos = True
+            return
+        # Quem tem as respostas no botão tocado: o último nome de comentário acima dele. Tocado de novo, ele as fecharia.
+        quem = [texto for classe, (x1, _y1, _x2, y2), texto in self._a_vista()
+                if x1 == 175 and y2 < y and texto in [c[0] for c in self.comentarios]][-1]
+        assert quem not in self.abertas, "tocado de novo, o botão fecha as respostas"
+        self.abertas.add(quem)
+
+
+def test_os_comentarios_e_as_respostas_sao_lidos_todos_e_sem_os_nomes(bm, monkeypatch, tmp_path):
+    # Regra do Rafael (25/12/2026, às 17h09): "vendo o curso vendo os comentários os links, vendo tudo q tem direito".
+    site = PaginaComComentarios()
+    textos, links, _telas, parou = nova._ler_a_pagina(site, str(tmp_path), lambda s: None)
+    assert parou == nova.NA_LISTA_DOS_MODULOS and links == []
+    assert site.toques == ["1 resposta", "Ver mais", "2 respostas"]          # nunca o Responder, e cada um uma vez
+    assert nova.texto_embaixo_do_video(textos, "Aula")[1:] == [
+        "Comentário, há um mês", "Tenho receio de errar", "Resposta, há 2 dias", "Exato!", "Comentário, há uma hora", "Muito bom",
+        "Comentário, agora", "E o link?", "Resposta, agora", "Está embaixo", "Resposta, agora", "Achei"]
+    assert nova.comentarios_lidos(textos)["comentarios"] == 6
+    assert not any(nome in " ".join(textos) for nome in ("Fulana", "Beltrano", "Sicrana", "Professora"))
+
+
+def test_o_botao_dos_comentarios_que_nao_abre_nao_segura_a_leitura(bm, tmp_path):
+    site = PaginaComComentarios(mudos=True)
+    textos, _links, _telas, parou = nova._ler_a_pagina(site, str(tmp_path), lambda s: None)
+    assert parou == nova.NA_LISTA_DOS_MODULOS and site.toques == ["1 resposta"] * nova.TOQUES_SEM_EFEITO
+    assert nova.comentarios_lidos(textos) == {"comentarios": 1, "comentarios_na_conta": 4}
+
+
 CONTA_DAS_PAGINAS = (273, 957, 934, 1023)
 BOTAO_DO_PDF = (952, 936, 1060, 1044)
 
@@ -1935,6 +2020,23 @@ def test_o_texto_embaixo_do_video_vai_ao_claude_e_a_pagina_volta_ao_player(bm, m
     assert info["tipo"] == cursos_robo.PAGINA_DA_VIDEOAULA and (info["curso"], info["aula"]) == (21, 1)
     # De volta ao alto, na mesma aula, sem tocar em nada.
     assert site.rolagem == 0 and nova.aula_na_tela(site.dump_hierarchy(), aula) and site.toques == []
+
+
+def test_o_explorar_le_so_a_pagina_da_aula_sem_gravar_o_video(bm, monkeypatch, tmp_path):
+    # A aula já vista ganha os links e os comentários que o robô aprendeu a ler depois dela, sem o vídeo de novo.
+    import json
+    pastas = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pastas))
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: True)
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda d, numero, indice, pausa=None: (True, ""))
+    _mapa_com_a_lista()
+    site = PlataformaComTexto(MODULOS)
+    _com_as_fotos(site, monkeypatch)
+    ok, texto = nova.passo_no_explorar(site, ["pagina", "21", "1"], lambda s: None)
+    assert ok and texto.startswith("página da aula 1 do curso 21 guardada: 3 linha(s), 1 link(s), 0 aberto(s), 0 de 0 comentário(s)")
+    (pasta,) = os.listdir(pastas)
+    assert json.load(open(pastas / pasta / "aula.json", encoding="utf-8"))["tipo"] == cursos_robo.PAGINA_DA_VIDEOAULA
+    assert site.toques == [] and nova.passo_no_explorar(site, ["pagina", "21", "99"], None)[0] is False
 
 
 # A página da aula que manda ler um livro, como a do Motorola de 25/12/2026, às 16h08 (o caso do explorar), com nomes inventados:

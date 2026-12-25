@@ -2113,10 +2113,30 @@ def _ver_no_explorar(d, numero, indice, pausa):
     return True, f"aula {indice} do curso {numero} tocada; a tela de depois nos casos"
 
 
+def _pagina_no_explorar(d, numero, indice, pausa):
+    """
+    O passo curso:nova:pagina:N:K: só a página da videoaula K do curso N, sem gravar o vídeo de novo: o texto, o que cada link
+    abre e os comentários com as respostas, no pacote das aulas. É como a aula já vista ganha o que o robô aprendeu a ler depois
+    dela (a regra do Rafael de 25/12/2026, às 17h09: ver tudo de cada aula).
+    """
+    lista = cursos_robo.lista_do_curso(numero)
+    if not 0 < indice <= len(lista):
+        return False, f"o curso {numero} não tem a aula {indice} na lista"
+    aberta, porque = ir_para_a_aula(d, numero, indice, pausa)
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    if not aberta:
+        return False, f"a aula {indice} do curso {numero} não abriu ({porque})"
+    _pasta, info = guardar_o_texto_do_video(d, numero, indice, lista[indice - 1].get("nome"), pausa, guardar_sempre=True)
+    return True, (f"página da aula {indice} do curso {numero} guardada: {info['linhas']} linha(s), {info['links']} link(s), "
+                  f"{info['links_abertos']} aberto(s), {info['comentarios']} de {info['comentarios_na_conta']} comentário(s), "
+                  f"até {info['parou']}; para ler: cursos_robo.yml exportar")
+
+
 AJUDA_DOS_PASSOS = ("curso:nova diz os cursos novos em números; curso:nova:produtos lê a lista de compras; "
                     "curso:nova:escolher:N:P põe no curso N o produto P da lista; curso:nova:lista:N lê a lista das "
                     "aulas do curso N; curso:nova:abrir:N:K abre a aula K; curso:nova:gravar:N:K grava de dia a aula K; "
-                    "curso:nova:ver:N:K toca a aula K sem caminho e guarda a tela")
+                    "curso:nova:ver:N:K toca a aula K sem caminho e guarda a tela; curso:nova:pagina:N:K lê só a página "
+                    "da aula K, sem o vídeo")
 
 
 def passo_no_explorar(d, partes, pausa):
@@ -2141,6 +2161,8 @@ def passo_no_explorar(d, partes, pausa):
         return _gravar_no_explorar(d, numeros[0], numeros[1], pausa)
     if acao == "ver" and len(numeros) == 2:
         return _ver_no_explorar(d, numeros[0], numeros[1], pausa)
+    if acao == "pagina" and len(numeros) == 2:
+        return _pagina_no_explorar(d, numeros[0], numeros[1], pausa)
     return False, AJUDA_DOS_PASSOS
 
 
@@ -2177,18 +2199,90 @@ def _nos_da_pagina(xml):
     return [no for no in cursos_robo._nos(xml) if _dentro(_centro(no["caixa"]), pagina)]
 
 
+# Os comentários dos alunos, depois do Próximo conteúdo: a conta ("4 comentários"), a ordem, o campo para escrever (nunca
+# tocado) e cada um com o Responder (nunca tocado) e, quando há, o "1 resposta", que abre as respostas embaixo dele e continua
+# com o mesmo rótulo; o "Ver mais", logo antes da lista dos módulos, traz os seguintes e some no fim. Mapa de 25/12/2026, às
+# 17h12, na aula 2 do curso 26: a conta dizia 4, e a leitura só via o 1º. Regra do Rafael, no mesmo dia: "vendo os comentários os
+# links, vendo tudo q tem direito" (DECISOES.md, Trabalho com o Claude). Só para ler, e sem os nomes.
+CONTA_DOS_COMENTARIOS = re.compile(r"(?P<total>\d+) comentários?")
+ROTULO_DAS_RESPOSTAS = re.compile(r"\d+ respostas?")
+VER_MAIS_COMENTARIOS = "Ver mais"
+QUANDO_COMENTOU = re.compile(r"há (?:um|uma|\d+|poucos|alguns) .+|agora(?: mesmo)?", re.I)
+DE_UM_COMENTARIO, DE_UMA_RESPOSTA = "Comentário,", "Resposta,"
+FIXO_DOS_COMENTARIOS = re.compile(r"Mais (?:recentes|antigos|relevantes)|\d+/\d+ caracteres|Nenhum comentário|\w")
+RECUO_DA_RESPOSTA = 250             # px: a resposta começa mais à direita que o comentário (273 contra 42 e 175)
+LUGAR_DAS_RESPOSTAS = 260           # px embaixo do botão, para ver se elas já estão abertas
+TOQUES_NOS_COMENTARIOS, TOQUES_SEM_EFEITO = 60, 2
+ESPERA_DOS_COMENTARIOS = 3          # s
+
+
+def _nomes_dos_comentarios(nos):
+    """
+    {posição do nó: o que vai no lugar dele} na linha de cima de cada comentário: o nome e a letra do retrato saem (""), e o
+    "há um mês" diz se é um comentário ou uma resposta.
+    """
+    trocas = {}
+    for i, no in enumerate(nos):
+        quando = no["texto"].strip()
+        if no["classe"] != "TextView" or not QUANDO_COMENTOU.fullmatch(quando):
+            continue
+        nomes = [(outro["caixa"][2], j) for j, outro in enumerate(nos) if outro["classe"] == "TextView" and outro["texto"].strip()
+                 and abs(_meio_y(outro) - _meio_y(no)) <= 15 and outro["caixa"][2] <= no["caixa"][0] + 5]
+        if not nomes:
+            continue
+        nome = max(nomes)[1]
+        trocas[nome] = ""
+        trocas[i] = f"{DE_UMA_RESPOSTA if nos[nome]['caixa'][0] >= RECUO_DA_RESPOSTA else DE_UM_COMENTARIO} {quando}"
+        for j, outro in enumerate(nos):
+            if (len(outro["texto"].strip()) == 1 and outro["caixa"][2] <= nos[nome]["caixa"][0]
+                    and abs(_meio_y(outro) - _meio_y(no)) <= 80):
+                trocas[j] = ""
+    return trocas
+
+
+def botao_dos_comentarios(xml):
+    """
+    O centro do botão seguinte dos comentários à vista: as respostas ainda fechadas, de cima para baixo, e, sem nenhuma, o Ver
+    mais. None sem eles. As respostas estão abertas quando o que vem logo embaixo do botão começa recuado; o botão perto do pé
+    da tela, sem lugar para ver isso, espera a página rolar.
+    """
+    nos = _nos_da_pagina(xml)
+    pe = max((no["caixa"][3] for no in nos), default=0)
+    fim = min((m["caixa"][1] for m in modulos_na_tela(xml)), default=pe)
+    botoes = [no for no in nos if no["classe"] == "Button" and no["caixa"][3] <= fim]
+    for botao in botoes:
+        _x1, _y1, _x2, y2 = botao["caixa"]
+        if not ROTULO_DAS_RESPOSTAS.fullmatch(botao["texto"].strip()) or fim == pe and y2 + LUGAR_DAS_RESPOSTAS > pe:
+            continue
+        embaixo = [no["caixa"] for no in nos if no["classe"] in ("TextView", "Image") and y2 <= no["caixa"][1] < fim]
+        alto = min((caixa[1] for caixa in embaixo), default=pe)
+        abertas = (alto <= y2 + LUGAR_DAS_RESPOSTAS
+                   and min(caixa[0] for caixa in embaixo if caixa[1] <= alto + 80) >= RECUO_DA_RESPOSTA)
+        if not abertas:
+            return _centro(botao["caixa"])
+    return next((_centro(no["caixa"]) for no in botoes if no["texto"].strip() == VER_MAIS_COMENTARIOS), None)
+
+
+def comentarios_lidos(textos):
+    """{"comentarios": quantos lidos, com as respostas, "comentarios_na_conta": o que a página diz que há} nas linhas da página."""
+    conta = next((achado for achado in map(CONTA_DOS_COMENTARIOS.fullmatch, textos) if achado), None)
+    return {"comentarios": sum(1 for linha in textos if linha.startswith((DE_UM_COMENTARIO, DE_UMA_RESPOSTA))),
+            "comentarios_na_conta": int(conta["total"]) if conta else 0}
+
+
 def textos_da_publicacao(xml):
     """
     Os textos da publicação na tela, na ordem da página, até a lista dos módulos: sem os botões (o Concluir, a IA da
-    plataforma, a bolha da conversa) e sem a mesma linha duas vezes seguidas (o texto e a descrição do link).
+    plataforma, a bolha da conversa), sem os nomes de quem comentou e sem a mesma linha duas vezes seguidas (o texto e a
+    descrição do link).
     """
     nos = _nos_da_pagina(xml)
     fim = min((m["caixa"][1] for m in modulos_na_tela(xml)), default=None)
-    textos = []
-    for no in nos:
+    textos, trocas = [], _nomes_dos_comentarios(nos)
+    for i, no in enumerate(nos):
         if no["classe"] in CLASSES_SEM_TEXTO or toque_proibido(no) or (fim is not None and no["caixa"][1] >= fim):
             continue
-        for valor in (no["texto"], no["descricao"]):
+        for valor in (trocas.get(i, no["texto"]), "" if i in trocas else no["descricao"]):
             valor = " ".join(valor.split())
             if valor and (not textos or textos[-1] != valor):
                 textos.append(valor)
@@ -2295,7 +2389,7 @@ def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None, vigiar=None)
     _escrever_o_texto(pasta, textos, links, abertos)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
             "tipo": cursos_robo.SEM_VIDEO, "problema": "", "telas": telas, "linhas": len(textos),
-            **_numeros_dos_links(links, abertos)}
+            **_numeros_dos_links(links, abertos), **comentarios_lidos(textos)}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     return pasta, info
@@ -2317,7 +2411,7 @@ LETRAS_DO_TEXTO = 30
 def texto_embaixo_do_video(textos, nome):
     """As linhas da página da videoaula sem o que toda página tem: o título, o módulo, a data, os botões e o tempo."""
     return [linha for linha in textos if not FIXO_DA_PAGINA.fullmatch(linha) and not CONTEUDO.fullmatch(linha)
-            and _normal(linha) != _normal(nome)]
+            and not FIXO_DOS_COMENTARIOS.fullmatch(linha) and _normal(linha) != _normal(nome)]
 
 
 def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None, guardar_sempre=False, vigiar=None):
@@ -2342,7 +2436,8 @@ def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None, gu
         raise
     da_pagina, textos = textos, texto_embaixo_do_video(textos, nome)
     lido = {"telas": telas, "lidas": len(da_pagina), "parou": parou}
-    sem_texto = sum(len(linha) for linha in textos) < LETRAS_DO_TEXTO and not links
+    comentarios = comentarios_lidos(textos)
+    sem_texto = sum(len(linha) for linha in textos) < LETRAS_DO_TEXTO and not links and not comentarios["comentarios"]
     if sem_texto and not guardar_sempre:
         shutil.rmtree(pasta, ignore_errors=True)
         return None, lido
@@ -2351,7 +2446,7 @@ def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None, gu
     _escrever_o_texto(pasta, textos, links, abertos)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
             "tipo": cursos_robo.PAGINA_DA_VIDEOAULA, "problema": "", "sem_texto": sem_texto, "linhas": len(textos),
-            **_numeros_dos_links(links, abertos), **lido}
+            **_numeros_dos_links(links, abertos), **comentarios, **lido}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     return pasta, info
@@ -2372,7 +2467,7 @@ def _texto_do_video_antes_do_play(d, numero, indice, aula, pausa, vigiar=None):
             lidos = f" ({info['links_abertos']} aberto(s), {info['links_ja_lidos']} já lido(s))" if info["links"] else ""
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página guardada",
                                          f"{qual}: {info['linhas']} linha(s) e {info['links']} link(s) embaixo do vídeo"
-                                         f"{lidos}", ok=True)
+                                         f"{lidos}; {info['comentarios']} de {info['comentarios_na_conta']} comentário(s)", ok=True)
         else:
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, SEM_TEXTO_EMBAIXO,
                                          f"{qual}: {info['telas']} tela(s), {info['lidas']} linha(s), até "
@@ -2397,13 +2492,17 @@ def _ler_a_pagina(d, pasta, pausa):
     A página da aula lida do lugar em que está até a lista dos módulos ou o fim (a rolagem que não muda a tela): uma
     foto de cada tela (tela_NN.jpg) e o texto na ordem, com os links, [(texto, endereço)]: o escrito por extenso e o que só
     tem nome, com o endereço pelo menu do Chrome, com o dedo segurado nele, como na plataforma de antes ("" quando o menu não
-    abre). (textos, links, telas, onde a leitura parou).
+    abre). As respostas e o Ver mais dos comentários são abertos no caminho (botao_dos_comentarios). (textos, links, telas,
+    onde a leitura parou).
     """
     import os
     textos, links, telas, antes, parou, toques = [], [], 0, None, NO_LIMITE_DE_TELAS, 0
-    for _ in range(TELAS_DA_PUBLICACAO):
+    ate_aqui, abriu, tocada, abertos, sem_efeito = [], False, None, 0, 0
+    for _ in range(TELAS_DA_PUBLICACAO + TOQUES_NOS_COMENTARIOS):
         xml = d.dump_hierarchy()
-        textos = cursos_robo.juntar_os_textos(textos, textos_da_publicacao(xml))
+        # A tela em que um comentário abriu é lida de novo no mesmo lugar: o texto dela entra no lugar do de antes.
+        ate_aqui = ate_aqui if abriu else textos
+        textos = cursos_robo.juntar_os_textos(ate_aqui, textos_da_publicacao(xml))
         links += [(link, link) for link in links_da_publicacao(xml) if (link, link) not in links]
         telas += 1
         cursos_robo.guardar_a_tela(d, os.path.join(pasta, f"tela_{telas:02d}.jpg"))
@@ -2412,13 +2511,21 @@ def _ler_a_pagina(d, pasta, pausa):
         com_nome = links_com_nome(xml) if retrato != antes else []
         for texto, ponto in com_nome:
             # O mesmo nome pode levar a outros endereços: o repetido na tela é segurado de novo, e sai pelo endereço.
-            unico = sum(1 for outro, _ponto in com_nome if outro == texto) == 1
+            unico = abriu or sum(1 for outro, _ponto in com_nome if outro == texto) == 1
             if toques >= cursos_robo.TOQUES_LONGOS_POR_AULA or (unico and any(lido == texto for lido, _end in links)):
                 continue
             toques += 1
             achado = (texto, cursos_robo.endereco_do_link(d, ponto, pausa))
             if achado not in links:
                 links.append(achado)
+        # O toque que não muda a tela conta como sem efeito: com TOQUES_SEM_EFEITO, a leitura segue sem abrir mais nada.
+        sem_efeito = sem_efeito + 1 if abriu and retrato == tocada else 0 if abriu else sem_efeito
+        ponto = botao_dos_comentarios(xml) if abertos < TOQUES_NOS_COMENTARIOS and sem_efeito < TOQUES_SEM_EFEITO else None
+        abriu = bool(ponto) and _tocar(d, xml, ponto)
+        if abriu:
+            abertos, tocada = abertos + 1, retrato
+            pausa(ESPERA_DOS_COMENTARIOS)
+            continue
         if modulos_na_tela(xml) or retrato == antes:
             # A lista dos módulos é o fim do texto da publicação; a página que não andou, o fim da página.
             parou = NA_LISTA_DOS_MODULOS if modulos_na_tela(xml) else NO_FIM_DA_PAGINA
@@ -2646,7 +2753,7 @@ def guardar_o_documento(d, numero, indice, pausa=None, agora=None, vigiar=None):
     _escrever_o_texto(pasta, textos or [SEM_O_TEXTO], links, abertos)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
             "tipo": cursos_robo.SEM_VIDEO, "problema": "", "telas": telas, "linhas": len(textos),
-            **_numeros_dos_links(links, abertos),
+            **_numeros_dos_links(links, abertos), **comentarios_lidos(textos),
             # O PDF grande demais para o pacote fica só anotado, como na aula sem vídeo de antes: a aula não volta à
             # fila a cada vez, e o Claude vê o tamanho no registro.
             "documento": ({"nome": nome, "bytes": tamanho, "aberto": ""} if nome
