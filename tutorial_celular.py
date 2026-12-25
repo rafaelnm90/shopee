@@ -631,10 +631,19 @@ def entre_as_aulas(a_vez, espera=ESPERA_ENTRE_AULAS, pausa=time.sleep):
 
 # --- As vozes ---
 
+def modelos_de_voz(cliente):
+    """Os modelos de voz da chave grátis, o de sempre (narracao_shopee_video) primeiro: cada um tem a cota do dia dele."""
+    import narracao_shopee_video as narracao
+    primeiro = narracao.modelo_de_voz(cliente)
+    outros = sorted(m.name.split("/")[-1] for m in cliente.models.list() if "tts" in (m.name or "") and "flash" in m.name)
+    return [primeiro, *(nome for nome in outros if nome != primeiro)] if primeiro else []
+
+
 def gravar_vozes(texto_cifrado, valor_chave=None, pausa=time.sleep):
     """
     As falas cifradas do Claude na voz do Google, só pela chave grátis (narracao_shopee_video), cada uma num WAV, com o
-    tempo de cada palavra ouvida de volta (videos.palavras_faladas), para a edição saber quando a voz diz o quê.
+    tempo de cada palavra ouvida de volta (videos.palavras_faladas), para a edição saber quando a voz diz o quê. Com a
+    cota do dia de um modelo gasta, a mesma voz sai pelo seguinte.
     """
     from cryptography.fernet import Fernet
 
@@ -653,10 +662,11 @@ def gravar_vozes(texto_cifrado, valor_chave=None, pausa=time.sleep):
     if not falas or cliente is None:
         dizer("vozes: nenhuma fala válida" if not falas else "vozes: sem a chave grátis")
         return False
-    modelo = narracao.modelo_de_voz(cliente)
-    if not modelo:
+    modelos = modelos_de_voz(cliente)
+    if not modelos:
         dizer("vozes: a chave grátis não tem modelo de voz")
         return False
+    dizer(f"modelos de voz: {', '.join(modelos)}")
     shutil.rmtree(PASTA_DA_VEZ, ignore_errors=True)
     os.makedirs(PASTA_DA_VEZ, exist_ok=True)
     feitas = {}
@@ -664,24 +674,30 @@ def gravar_vozes(texto_cifrado, valor_chave=None, pausa=time.sleep):
         if numero:
             pausa(narracao.ESPERA_ENTRE_AS_FALAS)
         destino = os.path.join(PASTA_DA_VEZ, f"{nome}.wav")
-        for tentativa in range(2):
+        esperou = False
+        while True:
             try:
-                segundos = narracao.falar_pelo_google(cliente, modelo, texto, voz, jeito, destino)
-                feitas[nome] = {"voz": voz, "texto": texto, "segundos": round(segundos, 3)}
+                segundos = narracao.falar_pelo_google(cliente, modelos[0], texto, voz, jeito, destino)
+                feitas[nome] = {"voz": voz, "texto": texto, "modelo": modelos[0], "segundos": round(segundos, 3)}
                 break
             except Exception as e:
-                feitas[nome] = {"voz": voz, "texto": texto, "erro": narracao._cota(e)}
-                if feitas[nome]["erro"] != "cota" or tentativa:
+                feitas[nome] = {"voz": voz, "texto": texto, "modelo": modelos[0], "erro": narracao._cota(e)}
+                if feitas[nome]["erro"] == "cota" and not esperou:
+                    esperou = True       # a cota do minuto volta logo; a do dia, não
+                    pausa(narracao.ESPERA_DA_COTA)
+                elif len(modelos) > 1:
+                    modelos.pop(0)
+                    esperou = False
+                else:
                     break
-                pausa(narracao.ESPERA_DA_COTA)
-        dizer(f"fala {numero + 1}: {feitas[nome].get('segundos', feitas[nome].get('erro'))}")
+        dizer(f"fala {numero + 1}: {feitas[nome].get('segundos', feitas[nome].get('erro'))} ({feitas[nome]['modelo']})")
     for nome, fala in feitas.items():
         if "segundos" in fala:
             fala["palavras"] = videos.palavras_faladas(os.path.join(PASTA_DA_VEZ, f"{nome}.wav")) or []
     with open(os.path.join(PASTA_DA_VEZ, "vozes.json"), "w", encoding="utf-8") as arquivo:
-        json.dump({"modelo": modelo, "falas": feitas}, arquivo, ensure_ascii=False, indent=1)
+        json.dump({"falas": feitas}, arquivo, ensure_ascii=False, indent=1)
     gravadas = sum(1 for fala in feitas.values() if "segundos" in fala)
-    dizer(f"vozes: {gravadas} de {len(falas)} fala(s), modelo {modelo}")
+    dizer(f"vozes: {gravadas} de {len(falas)} fala(s)")
     return gravadas == len(falas)
 
 

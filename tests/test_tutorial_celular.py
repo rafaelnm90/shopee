@@ -417,3 +417,35 @@ def test_o_log_publico_nao_tem_o_que_esta_escrito_na_tela(ligado, capsys):
     rodar(d, "tocar:Tela; tocar?:Fulano; achar?:Fulano")
     saida = capsys.readouterr().out
     assert "Fulano" not in saida and "10.0.0.1" not in saida
+
+
+def test_a_cota_do_dia_de_um_modelo_de_voz_passa_ao_seguinte(pasta, monkeypatch, capsys):
+    import api_gemini
+    import narracao_shopee_video as narracao
+    import videos
+    from cryptography.fernet import Fernet
+    modelos = SimpleNamespace(list=lambda: [SimpleNamespace(name=f"models/{n}") for n in (
+        "gemini-9-pro-tts", "gemini-9.5-flash-tts", "gemini-9-flash", "gemini-9-flash-tts")])
+    monkeypatch.setattr(api_gemini, "cliente_da_gratis", lambda: SimpleNamespace(models=modelos))
+    monkeypatch.setattr(videos, "palavras_faladas", lambda caminho: [(0.0, 0.4, "Oi")])
+    pedidos, pausas = [], []
+
+    def falar(cliente, modelo, texto, voz, jeito, destino):
+        pedidos.append((modelo, texto))
+        if modelo == "gemini-9-flash-tts" and len(pedidos) > 1:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"som")
+        return 2.0
+    monkeypatch.setattr(narracao, "falar_pelo_google", falar)
+    chave = Fernet.generate_key()
+    falas = {"falas": [{"nome": n, "texto": n, "voz": "Gacrux", "jeito": ""} for n in ("um", "dois", "tres")]}
+    cifrado = Fernet(chave).encrypt(json.dumps(falas).encode()).decode()
+    assert tc.gravar_vozes(cifrado, chave, pausa=pausas.append) is True
+    # O modelo de sempre primeiro; na cota, uma espera, e a do dia passa ao seguinte, que faz o resto. O Pro nunca entra.
+    assert pedidos == [("gemini-9-flash-tts", "um"), ("gemini-9-flash-tts", "dois"), ("gemini-9-flash-tts", "dois"),
+                       ("gemini-9.5-flash-tts", "dois"), ("gemini-9.5-flash-tts", "tres")]
+    assert pausas.count(narracao.ESPERA_DA_COTA) == 1
+    feitas = json.load(open(os.path.join(tc.PASTA_DA_VEZ, "vozes.json"), encoding="utf-8"))["falas"]
+    assert [f["modelo"] for f in feitas.values()] == ["gemini-9-flash-tts", "gemini-9.5-flash-tts", "gemini-9.5-flash-tts"]
+    assert "3 de 3" in capsys.readouterr().out
