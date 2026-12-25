@@ -31,3 +31,10 @@ variantes/
 .claude/tutoriais/*/vozes*/
 .claude/tutoriais/*/voz.wav
 .claude/tutoriais/*/saida/
+.claude/tutoriais/*/telas/
+.claude/tutoriais/*/som.wav
+.claude/tutoriais/ver/
+# Exceção: o que o motor dos vídeos usa, sem nada do celular dele
+!.claude/tutoriais/motor/cena.html
+!.claude/tutoriais/motor/mao.png
+!.claude/tutoriais/*/tempo.json
