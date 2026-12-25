@@ -1,6 +1,6 @@
 """
 O gravador dos tutoriais do celular (tutorial_celular.py): a letra sempre volta ao tamanho de antes, o toque só nas
-Configurações e na tela inicial, a vez pedida entre as aulas do curso e o pacote cifrado.
+Configurações e na tela inicial, a vez pedida entre as aulas do curso e o resultado num caso só dele.
 """
 import json
 import os
@@ -8,9 +8,9 @@ import subprocess
 from types import SimpleNamespace
 
 import pytest
-from cryptography.fernet import Fernet
 
 import android_virtual as av
+import casos_robo
 import celular_robo
 import cursos_robo
 import db
@@ -81,7 +81,6 @@ def pasta(tmp_path, monkeypatch):
     base = str(tmp_path / "tutorial")
     monkeypatch.setattr(tc, "PASTA", base)
     monkeypatch.setattr(tc, "PASTA_DA_VEZ", os.path.join(base, "vez"))
-    monkeypatch.setattr(tc, "PACOTE", os.path.join(base, "pacote.cifrado"))
     monkeypatch.setattr(tc, "LETRA_DE_ANTES", os.path.join(base, "letra_de_antes.txt"))
     return base
 
@@ -282,7 +281,7 @@ def test_de_madrugada_e_com_a_tela_aberta_nada_e_tocado(relogio, monkeypatch, pa
     assert not cursos_robo.pedido_entre_as_aulas()
 
 
-def test_a_filmagem_e_a_foto_vao_no_pacote_cifrado(ligado, monkeypatch, tmp_path):
+def test_a_filmagem_e_a_foto_vao_num_caso_e_o_apagar_so_tira_os_do_tutorial(ligado, monkeypatch):
     class Scrcpy:
         def __init__(self, comando, **_):
             assert "--no-control" in comando and "--no-audio" in comando
@@ -305,14 +304,17 @@ def test_a_filmagem_e_a_foto_vao_no_pacote_cifrado(ligado, monkeypatch, tmp_path
     vez = tc.Vez
     monkeypatch.setattr(tc, "Vez", lambda d, alvo, pasta, pausa: vez(d, alvo, pasta, pausa=pausa, abrir=Scrcpy))
     assert rodar(d, "gravar; tocar:Tela; foto:config; parar") is True
-    chave = Fernet.generate_key()
-    assert tc.empacotar(tc.PASTA_DA_VEZ, tc.PACOTE, chave) == 4
+    outro = casos_robo.guardar(None, "rascunho", "parou", "de outra coisa")
+    assert tc.guardar_no_caso("passos") == 4
     assert not os.path.exists(tc.PASTA_DA_VEZ)
-    assert b"Tela" not in open(tc.PACOTE, "rb").read()
-    nomes = tc.ler(tc.PACOTE, str(tmp_path / "aberto"), chave)
-    assert sorted(nomes) == ["01_config.png", "01_config.xml", "passos.json", "tela_1.mkv"]
-    passos = json.load(open(tmp_path / "aberto" / "passos.json", encoding="utf-8"))
+    meu = next(nome for nome in casos_robo.casos() if nome.endswith("-tutorial"))
+    pasta_do_caso = os.path.join(casos_robo.PASTA, meu)
+    assert sorted(os.listdir(pasta_do_caso)) == ["01_config.png", "01_config.xml", "caso.json", "passos.json",
+                                                "tela_1.mkv"]
+    passos = json.load(open(os.path.join(pasta_do_caso, "passos.json"), encoding="utf-8"))
     assert [p["filme"] for p in passos["passos"]] == ["tela_1.mkv", "tela_1.mkv", "tela_1.mkv", ""]
+    assert tc.apagar() == 1
+    assert casos_robo.casos() == [os.path.basename(outro)]
 
 
 def test_o_log_publico_nao_tem_o_que_esta_escrito_na_tela(ligado, capsys):

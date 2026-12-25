@@ -4,7 +4,8 @@ Rafael, 24/12/2026: DECISOES.md, Tutoriais do celular no YouTube). O Claude escr
 faz devagar, com a tela filmada, e cada toque fica anotado com o tempo, o lugar e a caixa do botão, para a edição pôr
 o círculo, o zoom e a pausa no lugar certo. A voz do vídeo também sai daqui, pela chave grátis do Google.
 
-Quem usa: só o Claude, pelo android.yml ("tutorial" e "tutorial-vozes"). Nada disto roda sozinho no servidor.
+Quem usa: só o Claude, pelo android.yml ("tutorial", "tutorial-vozes" e "tutorial-apagar"). Nada disto roda sozinho no
+servidor.
 
 O que ele nunca faz:
 - tocar fora do app de Configurações e da tela inicial (APPS_DO_TUTORIAL e o app de início do celular);
@@ -13,14 +14,14 @@ O que ele nunca faz:
 - deixar o celular diferente: o tamanho da letra volta ao de antes no fim, também na falha, e um relógio solto no
   próprio celular (script_da_volta) o devolve sozinho se a ligação cair no meio.
 
-A filmagem, os prints e as telas vão num pacote cifrado (a chave do registro_privado) que o workflow leva a um
-artefato de 1 dia e apaga do servidor. O log do Actions é público: nele só entram o nome de cada passo e números.
+A filmagem, os prints e as vozes ficam num caso do casos_robo ("-tutorial" no nome), que o casos_robo.yml leva cifrado ao
+Claude, como as outras telas do celular; lidos, o "apagar" tira do servidor só os deste módulo. O log do Actions é
+público: nele só entram o nome de cada passo e números.
 
-Uso: python3 tutorial_celular.py passos < PASSOS       (no servidor; os passos separados por ";")
-     python3 tutorial_celular.py vozes < FALAS_CIFRADAS (no servidor; cifradas com narracao_shopee_video.py cifrar-falas)
-     python3 tutorial_celular.py ler ARQUIVO PASTA      (no ambiente do Claude)
+Uso, no servidor: python3 tutorial_celular.py passos < PASSOS        (os passos separados por ";")
+                  python3 tutorial_celular.py vozes < FALAS_CIFRADAS (narracao_shopee_video.py cifrar-falas)
+                  python3 tutorial_celular.py apagar
 """
-import io
 import json
 import logging
 import os
@@ -31,16 +32,16 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
-import zipfile
 
 import android_virtual as av
+import casos_robo
 import celular_robo
 import cursos_robo
 import postador_shopee_video as ps
 
 PASTA = os.path.join(av.PASTA_TRABALHO, "tutorial")
 PASTA_DA_VEZ = os.path.join(PASTA, "vez")
-PACOTE = os.path.join(PASTA, "pacote.cifrado")
+ACAO_DO_CASO = "tutorial"
 # O tamanho da letra de antes, guardado enquanto o tutorial mexe nele: a vez que morre sem devolver deixa o arquivo, e a
 # seguinte o devolve antes de tudo.
 LETRA_DE_ANTES = os.path.join(PASTA, "letra_de_antes.txt")
@@ -614,41 +615,34 @@ def gravar_vozes(texto_cifrado, valor_chave=None, pausa=time.sleep):
     return gravadas == len(falas)
 
 
-# --- O pacote cifrado ---
+# --- O que vai ao Claude ---
 
-def empacotar(pasta=PASTA_DA_VEZ, destino=PACOTE, valor_chave=None):
-    """A pasta da vez num zip cifrado com a chave do servidor; a pasta aberta sai. Quantos arquivos foram."""
-    from cryptography.fernet import Fernet
-
-    import registro_privado
+def guardar_no_caso(o_que, pasta=None):
+    """A pasta da vez vira um caso do casos_robo, que o casos_robo.yml exporta cifrado. Quantos arquivos foram."""
+    pasta = pasta or PASTA_DA_VEZ
     nomes = sorted(os.listdir(pasta)) if os.path.isdir(pasta) else []
     if not nomes:
         return 0
-    memoria = io.BytesIO()
-    with zipfile.ZipFile(memoria, "w", zipfile.ZIP_STORED) as pacote:
-        for nome in nomes:
-            pacote.write(os.path.join(pasta, nome), nome)
-    with open(destino, "wb") as arquivo:
-        arquivo.write(Fernet(valor_chave or registro_privado.chave()).encrypt(memoria.getvalue()))
+    caso = casos_robo.guardar(None, ACAO_DO_CASO, o_que, "vídeo tutorial do celular, do Claude: não é uma falha")
+    if not caso:
+        dizer("caso: não foi guardado")
+        return 0
+    tamanho = 0
+    for nome in nomes:
+        shutil.move(os.path.join(pasta, nome), os.path.join(caso, nome))
+        tamanho += os.path.getsize(os.path.join(caso, nome))
     shutil.rmtree(pasta, ignore_errors=True)
-    dizer(f"pacote cifrado: {len(nomes)} arquivo(s), {os.path.getsize(destino) / 1e6:.1f} MB")
+    dizer(f"caso guardado: {len(nomes)} arquivo(s), {tamanho / 1e6:.1f} MB")
     return len(nomes)
 
 
-def ler(arquivo, pasta, valor_chave):
-    """No ambiente do Claude: abre o pacote numa pasta (só nomes simples, nunca um caminho). Os nomes."""
-    from cryptography.fernet import Fernet
-    with open(arquivo, "rb") as entrada:
-        aberto = Fernet(valor_chave).decrypt(entrada.read())
-    os.makedirs(pasta, exist_ok=True)
-    nomes = []
-    with zipfile.ZipFile(io.BytesIO(aberto)) as pacote:
-        for nome in pacote.namelist():
-            if re.fullmatch(r"[\w.-]+", nome) and not nome.startswith("."):
-                with open(os.path.join(pasta, nome), "wb") as saida:
-                    saida.write(pacote.read(nome))
-                nomes.append(nome)
-    return nomes
+def apagar():
+    """Tira do servidor só os casos deste módulo, depois de o Claude os ler. Quantos saíram."""
+    meus = [nome for nome in casos_robo.casos() if nome.rstrip("+").endswith("-" + ACAO_DO_CASO)]
+    for nome in meus:
+        shutil.rmtree(os.path.join(casos_robo.PASTA, nome), ignore_errors=True)
+    dizer(f"casos do tutorial apagados: {len(meus)} (ficam {len(casos_robo.casos())} de outros)")
+    return len(meus)
 
 
 def _parar_direito(_sinal, _quadro):
@@ -657,22 +651,17 @@ def _parar_direito(_sinal, _quadro):
 
 
 def main(argumentos):
-    if len(argumentos) == 3 and argumentos[0] == "ler":
-        import registro_privado
-        valor = os.environ.get(registro_privado.VARIAVEL_CHAVE, "")
-        if not valor:
-            print(f"Falta a variável {registro_privado.VARIAVEL_CHAVE} no ambiente do Claude.")
-            return 1
-        print("\n".join(ler(argumentos[1], argumentos[2], valor.strip().encode("ascii"))))
-        return 0
-    if argumentos not in (["passos"], ["vozes"]):
+    if argumentos not in (["passos"], ["vozes"], ["apagar"]):
         print(__doc__)
         return 2
     for sinal in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sinal, _parar_direito)
     # Os módulos que ele usa logam endereços e nomes, e o log do Actions é público.
     logging.disable(logging.CRITICAL)
-    pedido = sys.stdin.read()
+    if argumentos == ["apagar"]:
+        apagar()
+        return 0
+    pedido, certo = sys.stdin.read(), False
     try:
         if argumentos == ["vozes"]:
             certo = gravar_vozes(pedido)
@@ -687,7 +676,7 @@ def main(argumentos):
                 return 1
             certo = entre_as_aulas(lambda: no_celular(passos))
     finally:
-        empacotar()
+        guardar_no_caso(argumentos[0])
         logging.disable(logging.NOTSET)
     return 0 if certo else 1
 

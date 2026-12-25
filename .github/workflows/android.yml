@@ -34,9 +34,11 @@ run-name: ${{ startsWith(inputs.acao, 'tutorial') && 'Tutorial do celular (YouTu
 #                   a letra do celular volta ao tamanho de antes no fim;
 #   tutorial-vozes  as falas do tutorial na voz do Google, só pela chave grátis;
 #                   "passos" leva as falas cifradas (narracao_shopee_video.py
-#                   cifrar-falas). Os dois rodam com o código do ramo disparado, numa
-#                   cópia à parte apagada no fim, e o resultado sai cifrado, num
-#                   artefato de 1 dia: nada do celular aparece no log.
+#                   cifrar-falas);
+#   tutorial-apagar tira do servidor os casos do tutorial, depois de lidos. Os três
+#                   rodam com o código do ramo disparado, numa cópia à parte apagada no
+#                   fim, e o resultado fica nos casos, que o casos_robo.yml leva cifrado
+#                   ao Claude: nada do celular aparece no log.
 #
 # O repositório é público, e os logs do Actions também: o android_virtual.py
 # imprime só estados e números, nunca o link da tela, e o explorar mostra só a
@@ -47,7 +49,7 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [estado, preparar, instalar-loja, instalar-shopee, tela, explorar, explorar-celular, desligar, apagar, tailscale, instalar-gravador, instalar-ajudante, tutorial, tutorial-vozes]
+        options: [estado, preparar, instalar-loja, instalar-shopee, tela, explorar, explorar-celular, desligar, apagar, tailscale, instalar-gravador, instalar-ajudante, tutorial, tutorial-vozes, tutorial-apagar]
         default: estado
       passos:
         description: "Só no explorar e no tutorial: passos separados por ; (ex.: abrir; tocar:Eu)"
@@ -119,7 +121,7 @@ jobs:
           USUARIO: ${{ secrets.ORACLE_USER }}
           CHAVE_SSH: ${{ secrets.ORACLE_SSH_KEY }}
           PASSOS: ${{ inputs.passos }}
-          O_QUE: ${{ inputs.acao == 'tutorial-vozes' && 'vozes' || 'passos' }}
+          O_QUE: ${{ inputs.acao == 'tutorial-vozes' && 'vozes' || inputs.acao == 'tutorial-apagar' && 'apagar' || 'passos' }}
         run: |
           set -euo pipefail
           install -m 700 -d ~/.ssh
@@ -136,16 +138,5 @@ jobs:
           CERTO=0
           printf '%s' "$PASSOS" \
             | servidor "cd ~/shopee && nice -n 5 venv/bin/python3 .ensaio-tutorial/tutorial_celular.py $O_QUE" || CERTO=$?
-          servidor 'cat ~/shopee_video/tutorial/pacote.cifrado 2>/dev/null || true' > pacote.cifrado
-          [ -s pacote.cifrado ] || rm -f pacote.cifrado
-          servidor 'rm -rf ~/shopee/.ensaio-tutorial ~/shopee_video/tutorial/pacote.cifrado ~/shopee_video/tutorial/vez'
+          servidor 'rm -rf ~/shopee/.ensaio-tutorial'
           exit "$CERTO"
-
-      - name: Guardar o pacote cifrado por 1 dia
-        if: ${{ always() && hashFiles('pacote.cifrado') != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: tutorial-cifrado
-          path: pacote.cifrado
-          retention-days: 1
-          compression-level: 0
