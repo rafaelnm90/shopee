@@ -11,8 +11,10 @@ O que ele nunca faz:
 - tocar fora do app de Configurações e da tela inicial (APPS_DO_TUTORIAL e o app de início do celular);
 - cortar uma aula do curso ou uma rodada do robô: ele pede o celular entre uma aula e outra, como o explorar, e cede
   o celular ao robô no passo seguinte;
-- deixar o celular diferente: o tamanho da letra e o tema (claro ou escuro) voltam aos de antes no fim, também na
-  falha, e um relógio solto no próprio celular (script_da_volta) os devolve sozinho se a ligação cair no meio.
+- deixar o celular diferente: o tamanho da letra, o tema (claro ou escuro) e o tempo que a tela espera antes de apagar
+  voltam aos de antes no fim, também na falha (o_que_volta), e um relógio solto no próprio celular (script_da_volta) os
+  devolve sozinho se a ligação cair no meio. A tela só ganha um tempo curto no carregador e com o Manter ativado ligado:
+  apagada, ela cai na tela de bloqueio, que o robô não desbloqueia.
 
 A filmagem, os prints e as vozes ficam num caso do casos_robo ("-tutorial" no nome), que o casos_robo.yml leva cifrado ao
 Claude, como as outras telas do celular; lidos, o "apagar" tira do servidor os deste módulo que ele disser pelo nome. O
@@ -46,21 +48,23 @@ PASTA = os.path.join(av.PASTA_TRABALHO, "tutorial")
 PASTA_DA_VEZ = os.path.join(PASTA, f"vez_{os.getpid()}")
 DIAS_DA_SOBRA = 1
 ACAO_DO_CASO = "tutorial"
-# O tamanho da letra de antes, guardado enquanto o tutorial mexe nele: a vez que morre sem devolver deixa o arquivo, e a
-# seguinte o devolve antes de tudo.
+# O tamanho da letra, o tema e o tempo da tela de antes, guardados enquanto o tutorial mexe neles: a vez que morre sem
+# devolver deixa os arquivos, e a seguinte os devolve antes de tudo.
 LETRA_DE_ANTES = os.path.join(PASTA, "letra_de_antes.txt")
-# O tema de antes, do mesmo jeito.
 TEMA_DE_ANTES = os.path.join(PASTA, "tema_de_antes.txt")
+TEMPO_DE_ANTES = os.path.join(PASTA, "tempo_de_antes.txt")
 
 PACOTE_DAS_CONFIGURACOES = "com.android.settings"
-APPS_DO_TUTORIAL = {PACOTE_DAS_CONFIGURACOES}
+# A busca das Configurações (a lupa do alto da lista) é um app à parte do Android, com um destes nomes.
+BUSCA_DAS_CONFIGURACOES = {"com.android.settings.intelligence", "com.google.android.settings.intelligence"}
+APPS_DO_TUTORIAL = {PACOTE_DAS_CONFIGURACOES} | BUSCA_DAS_CONFIGURACOES
 # As páginas do app de Configurações que o passo config:PÁGINA abre direto, só para o Claude olhar.
 PAGINAS = {"": "android.settings.SETTINGS", "tela": "android.settings.DISPLAY_SETTINGS",
            "acessibilidade": "android.settings.ACCESSIBILITY_SETTINGS",
            "texto": "android.settings.TEXT_READING_SETTINGS"}
 
-CONHECIDOS = {"inicio", "voltar", "apps", "config", "fechar", "tocar", "achar", "rolar", "regua", "esperar", "foto",
-              "gravar", "parar", "letra", "tema"}
+CONHECIDOS = {"inicio", "voltar", "apps", "config", "fechar", "tocar", "achar", "rolar", "regua", "escrever", "esperar",
+              "foto", "gravar", "parar", "letra", "tema", "apaga"}
 # O passo com "?" no nome (tocar?:Tela) que não acha o botão não para a vez: serve para mapear.
 OPCIONAL = "?"
 
@@ -70,6 +74,11 @@ LETRA_NORMAL = "1.0"
 CONFIG_DA_LETRA = "font_scale"
 # O tema do Android ("cmd uimode night"): o vídeo é no claro, que quase todo celular traz; o deste escurece à noite.
 TEMAS = {"claro": "no", "escuro": "yes"}
+# Quanto a tela espera antes de apagar, em milésimos de segundo: só os tempos que a própria lista do celular oferece.
+CONFIG_DO_TEMPO = "screen_off_timeout"
+TEMPOS = {"30s": "30000", "1m": "60000", "2m": "120000", "5m": "300000", "10m": "600000", "30m": "1800000"}
+# O que o passo escrever põe num campo das Configurações: letra sem acento, número e espaço, e pouco.
+LETRAS_DO_ESCREVER = re.compile(r"[A-Za-z0-9 ]{1,30}")
 
 ESPERA_ENTRE_AULAS = 28 * 60
 PAUSA_DA_ESPERA = 10
@@ -88,7 +97,7 @@ ESPERA_DO_GRAVADOR = 4
 FAIXA_DO_MEIO = (0.18, 0.80)
 ROLAGENS_NO_MAXIMO = 10
 SEGUNDOS_DEPOIS = {"tocar": 2.0, "achar": 1.0, "rolar": 1.2, "voltar": 1.5, "inicio": 1.5, "apps": 1.8,
-                   "config": 2.0, "regua": 2.0, "letra": 2.0, "tema": 3.0}
+                   "config": 2.0, "regua": 2.0, "escrever": 2.0, "letra": 2.0, "tema": 3.0}
 
 
 def dizer(texto):
@@ -161,81 +170,98 @@ def por_tema(d, valor):
     return ler_tema(d) == valor
 
 
-def script_da_volta(letra, marca, tema=""):
+def ler_tempo(d):
+    """O tempo da tela de agora, em milésimos de segundo; "" sem a resposta do Android."""
+    saida = (celular_robo._no_celular(d, ["settings", "get", "system", CONFIG_DO_TEMPO]) or "").strip()
+    return saida if saida.isdigit() else ""
+
+
+def por_tempo(d, valor):
+    """Põe o tempo da tela e confere pela leitura de novo."""
+    if not (valor or "").isdigit():
+        return False
+    celular_robo._no_celular(d, ["settings", "put", "system", CONFIG_DO_TEMPO, valor])
+    return ler_tempo(d) == valor
+
+
+def o_que_volta():
+    """O que a vez pode mudar no celular: (nome, arquivo do valor de antes, ler, pôr, o comando que o próprio celular roda)."""
+    return (("letra", LETRA_DE_ANTES, ler_letra, por_letra, "settings put system " + CONFIG_DA_LETRA + " {}"),
+            ("tema", TEMA_DE_ANTES, ler_tema, por_tema, "cmd uimode night {}"),
+            ("tempo da tela", TEMPO_DE_ANTES, ler_tempo, por_tempo, "settings put system " + CONFIG_DO_TEMPO + " {}"))
+
+
+def script_da_volta(antes, marca):
     """
     O relógio solto no celular: enquanto a marca existe, espera até RELOGIO_DO_CELULAR s; com ela ainda lá no fim, a vez
-    morreu sem devolver a letra e o tema, e o próprio celular os devolve. Sem aspas simples: vai dentro delas.
+    morreu sem devolver o que mudou, e o próprio celular devolve. Sem aspas simples: vai dentro delas.
     """
     voltas = RELOGIO_DO_CELULAR // VOLTA_DO_RELOGIO
-    volta_do_tema = f"cmd uimode night {tema}; " if tema else ""
+    comandos = "".join(comando.format(antes[nome]) + "; " for nome, _, _, _, comando in o_que_volta() if antes.get(nome))
     return (f"i=0; while [ $i -lt {voltas} ] && [ -f {marca} ]; do sleep {VOLTA_DO_RELOGIO}; i=$((i+1)); done; "
-            f"if [ -f {marca} ]; then settings put system {CONFIG_DA_LETRA} {letra}; {volta_do_tema}rm -f {marca}; fi")
+            f"if [ -f {marca} ]; then {comandos}rm -f {marca}; fi")
 
 
-def ligar_o_relogio(alvo, letra, marca, tema=""):
+def ligar_o_relogio(alvo, antes, marca):
     """
-    Liga no celular o relógio que devolve a letra sozinho, e desliga o de uma vez anterior, que a mudaria no meio desta.
+    Liga no celular o relógio que devolve tudo sozinho, e desliga o de uma vez anterior, que mexeria no meio desta.
     O adb pode ficar preso ao programa solto: quem diz se ele ligou é o celular, e não a resposta do comando.
     """
     av._rodar("adb", "-s", alvo, "shell",
               f"rm -f {MARCAS_DO_RELOGIO}*; touch {marca}; "
-              f"nohup sh -c '{script_da_volta(letra, marca, tema)}' > /dev/null 2>&1 < /dev/null &", timeout=15)
+              f"nohup sh -c '{script_da_volta(antes, marca)}' > /dev/null 2>&1 < /dev/null &", timeout=15)
     # Com a última letra da marca entre colchetes, o pgrep não conta o próprio comando da conferência.
     r = av._rodar("adb", "-s", alvo, "shell", f"[ -f {marca} ] && pgrep -f '{marca[:-1]}[{marca[-1]}]' | wc -l", timeout=15)
     return av._ok(r) and r[1].strip().isdigit() and int(r[1]) > 0
 
 
-def guardar_letra(d, alvo, marca):
+def guardar_o_de_antes(d, alvo, marca):
     """
-    Antes de tudo: devolve a letra e o tema que uma vez anterior deixou mudados, guarda os de agora no servidor e liga o
-    relógio do celular. (letra, tema) de antes, ou None (e nada é feito) sem a leitura da letra; o tema sem leitura fica
-    vazio, e o passo que o muda não é feito.
+    Antes de tudo: devolve o que uma vez anterior deixou mudado, guarda o de agora no servidor e liga o relógio do
+    celular. {nome: valor de antes}, ou None (e nada é feito) sem a leitura da letra; o que não foi lido fica de fora, e o
+    passo que o muda não é feito.
     """
     os.makedirs(PASTA, exist_ok=True)
-    if os.path.exists(TEMA_DE_ANTES):
-        with open(TEMA_DE_ANTES, encoding="utf-8") as arquivo:
-            if not por_tema(d, arquivo.read().strip()):
-                dizer("tema: o de uma vez anterior não voltou")
-                return None
-        os.remove(TEMA_DE_ANTES)
-        dizer("tema: o de uma vez anterior voltou")
-    if os.path.exists(LETRA_DE_ANTES):
-        with open(LETRA_DE_ANTES, encoding="utf-8") as arquivo:
-            esquecida = letra_valida(arquivo.read()) or LETRA_NORMAL
-        if not por_letra(d, esquecida):
-            return None
-        dizer("letra: a de uma vez anterior voltou ao tamanho de antes")
-    antes = ler_letra(d)
-    if antes is None:
+    for nome, caminho, _, por, _ in o_que_volta():
+        if os.path.exists(caminho):
+            with open(caminho, encoding="utf-8") as arquivo:
+                if not por(d, arquivo.read().strip()):
+                    dizer(f"{nome}: o de uma vez anterior não voltou")
+                    return None
+            os.remove(caminho)
+            dizer(f"{nome}: o de uma vez anterior voltou")
+    antes = {nome: ler(d) for nome, _, ler, _, _ in o_que_volta()}
+    antes = {nome: valor for nome, valor in antes.items() if valor}
+    if "letra" not in antes:
         dizer("letra: o tamanho de agora não foi lido")
         return None
-    with open(LETRA_DE_ANTES, "w", encoding="utf-8") as arquivo:
-        arquivo.write(antes)
-    tema = ler_tema(d)
-    if tema:
-        with open(TEMA_DE_ANTES, "w", encoding="utf-8") as arquivo:
-            arquivo.write(tema)
-    if not ligar_o_relogio(alvo, antes, marca, tema):
+    for nome, caminho, *_ in o_que_volta():
+        if nome in antes:
+            with open(caminho, "w", encoding="utf-8") as arquivo:
+                arquivo.write(antes[nome])
+    if not ligar_o_relogio(alvo, antes, marca):
         dizer("letra: o relógio do celular não ligou")
         return None
-    return antes, tema
+    return antes
 
 
-def devolver_letra(d, antes, marca, tema="", tentativas=6, pausa=time.sleep):
+def devolver_o_de_antes(d, antes, marca, tentativas=6, pausa=time.sleep):
     """
-    A letra e o tema de volta aos de antes, com novas tentativas se a ligação caiu. Só com os dois conferidos o relógio
-    do celular é desligado e os arquivos do servidor saem; sem isso, eles ficam, e um deles os devolve depois.
+    Tudo de volta ao de antes, com novas tentativas se a ligação caiu. Só com tudo conferido o relógio do celular é
+    desligado e os arquivos do servidor saem; sem isso, eles ficam, e um deles devolve depois.
     """
+    mudados = [(caminho, por, antes[nome]) for nome, caminho, _, por, _ in o_que_volta() if nome in antes]
     for tentativa in range(tentativas):
         if tentativa:
             pausa(5)
             celular_robo.conectado()
         try:
-            if por_letra(d, antes) and (not tema or por_tema(d, tema)):
+            # uma lista, e não um gerador: a que não volta não deixa as outras sem a tentativa
+            if all([por(d, valor) for _, por, valor in mudados]):
                 celular_robo._no_celular(d, ["rm", "-f", marca])
-                for arquivo in (LETRA_DE_ANTES, TEMA_DE_ANTES):
-                    if os.path.exists(arquivo):
-                        os.remove(arquivo)
+                for caminho, _, _ in mudados:
+                    if os.path.exists(caminho):
+                        os.remove(caminho)
                 return True
         except Exception:
             continue
@@ -315,6 +341,15 @@ def regua_na_tela(xml):
         return None
     return next((ps._limites(no) for no in raiz.iter("node")
                  if no.get("class", "").endswith("SeekBar") and ps._limites(no)), None)
+
+
+def campo_com_o_cursor(xml):
+    """Se a tela tem um campo de escrever com o cursor nele."""
+    try:
+        raiz = ET.fromstring(xml)
+    except ET.ParseError:
+        return False
+    return any(no.get("class", "").endswith("EditText") and no.get("focused") == "true" for no in raiz.iter("node"))
 
 
 def app_de_inicio(d):
@@ -449,6 +484,18 @@ class Vez:
         self.d.swipe(de, y, ate, y, 1.0)
         return True, "arrastada", {"t": t, "de": [de, y], "ate": [ate, y], "caixa": list(caixa)}
 
+    def _escrever(self, argumento):
+        """O texto curto no campo com o cursor, dentro das Configurações, com o teclado do celular à vista."""
+        if self._na_frente() not in APPS_DO_TUTORIAL:
+            return False, "outro app na frente; nada foi escrito"
+        if not LETRAS_DO_ESCREVER.fullmatch(argumento):
+            return False, "escrever pede até 30 letras sem acento, números e espaços"
+        if not campo_com_o_cursor(self.d.dump_hierarchy()):
+            return False, "sem um campo de escrever na tela"
+        t = self._tempo()
+        celular_robo._no_celular(self.d, ["input", "text", argumento.replace(" ", "%s")])
+        return True, "escrito", {"t": t}
+
     def _letra(self, argumento):
         """O tamanho da letra posto direto, sem tocar na tela (para comparar o antes e o depois)."""
         return (True, "posta") if por_letra(self.d, argumento) else (False, "a letra não ficou no tamanho pedido")
@@ -459,6 +506,16 @@ class Vez:
         if not valor or not os.path.exists(TEMA_DE_ANTES):
             return False, "o tema não muda sem o de antes guardado" if valor else "tema pede claro ou escuro"
         return (True, "posto") if por_tema(self.d, valor) else (False, "o tema não ficou no pedido")
+
+    def _apaga(self, argumento):
+        """Quanto a tela espera antes de apagar, só durante a vez (apaga:30s), e só quando ela não apaga de verdade."""
+        valor = TEMPOS.get(argumento.lower())
+        if not valor or not os.path.exists(TEMPO_DE_ANTES):
+            return False, "o tempo não muda sem o de antes guardado" if valor else f"apaga pede um destes: {', '.join(TEMPOS)}"
+        energia = celular_robo.ler_energia() or {}
+        if not energia.get("carregador") or not energia.get("manter_ativado"):
+            return False, "fora do carregador ou sem o Manter ativado, a tela apagaria de verdade; o tempo não mudou"
+        return (True, "posto") if por_tempo(self.d, valor) else (False, "o tempo não ficou no pedido")
 
     def _esperar(self, argumento):
         segundos = min(20.0, float(argumento or 1))
@@ -548,7 +605,7 @@ class Vez:
 
 
 def no_celular(passos, conectar=None, pausa=time.sleep):
-    """Os passos no celular, com a letra guardada antes e devolvida no fim. True se todos deram certo."""
+    """Os passos no celular, com o que eles mudam guardado antes e devolvido no fim. True se todos deram certo."""
     if not celular_robo.conectado():
         dizer("celular: desconectado; nada foi tocado")
         return False
@@ -562,18 +619,18 @@ def no_celular(passos, conectar=None, pausa=time.sleep):
     # O Menu de acessibilidade do curso põe um botão por cima da tela: sai antes, e a vez do curso o liga de novo.
     celular_robo.desligar_o_menu(d)
     marca = f"{MARCAS_DO_RELOGIO}{int(time.time())}"
-    antes = guardar_letra(d, alvo, marca)
+    antes = guardar_o_de_antes(d, alvo, marca)
     if antes is None:
-        dizer("letra: não deu para guardar o tamanho de antes; nada foi tocado")
+        dizer("letra, tema e tempo da tela: não deu para guardar os de antes; nada foi tocado")
         return False
     shutil.rmtree(PASTA_DA_VEZ, ignore_errors=True)
     os.makedirs(PASTA_DA_VEZ, exist_ok=True)
     try:
         return Vez(d, alvo, PASTA_DA_VEZ, pausa=pausa).rodar(passos)
     finally:
-        voltou = devolver_letra(d, antes[0], marca, antes[1], pausa=pausa)
-        dizer("letra e tema: como antes" if voltou else
-              "letra ou tema: NÃO voltou agora; o relógio do próprio celular devolve em até 15 min")
+        voltou = devolver_o_de_antes(d, antes, marca, pausa=pausa)
+        dizer("letra, tema e tempo da tela: como antes" if voltou else
+              "letra, tema ou tempo da tela: NÃO voltou agora; o relógio do próprio celular devolve em até 15 min")
         try:
             d.app_stop(PACOTE_DAS_CONFIGURACOES)
             d.press("home")

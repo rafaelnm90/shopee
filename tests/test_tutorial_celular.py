@@ -1,6 +1,6 @@
 """
-O gravador dos tutoriais do celular (tutorial_celular.py): a letra sempre volta ao tamanho de antes, o toque só nas
-Configurações e na tela inicial, a vez pedida entre as aulas do curso e o resultado num caso só dele.
+O gravador dos tutoriais do celular (tutorial_celular.py): a letra, o tema e o tempo da tela sempre voltam aos de antes,
+o toque só nas Configurações e na tela inicial, a vez pedida entre as aulas do curso e o resultado num caso só dele.
 """
 import json
 import os
@@ -37,8 +37,9 @@ def tela(*nos):
 class Celular:
     """Um celular de mentira: a letra, o app da frente e as telas, uma para cada leitura (a última se repete)."""
 
-    def __init__(self, telas=None, frente=tc.PACOTE_DAS_CONFIGURACOES, letra="1.0", tema="auto"):
+    def __init__(self, telas=None, frente=tc.PACOTE_DAS_CONFIGURACOES, letra="1.0", tema="auto", tempo="1800000"):
         self.telas, self.frente, self.letra, self.tema = list(telas or [tela()]), frente, letra, tema
+        self.tempo = tempo
         self.toques, self.arrastos, self.teclas, self.comandos, self.fechados = [], [], [], [], []
         self.serial = "10.0.0.1:5555"
 
@@ -48,6 +49,10 @@ class Celular:
             return SimpleNamespace(output=f"{self.letra}\n")
         if partes[:4] == ["settings", "put", "system", "font_scale"]:
             self.letra = partes[4]
+        if partes[:4] == ["settings", "get", "system", "screen_off_timeout"]:
+            return SimpleNamespace(output=f"{self.tempo}\n")
+        if partes[:4] == ["settings", "put", "system", "screen_off_timeout"]:
+            self.tempo = partes[4]
         if partes[:3] == ["cmd", "uimode", "night"] and self.tema:
             self.tema = partes[3] if len(partes) > 3 else self.tema
             return SimpleNamespace(output=f"Night mode: {self.tema}\n")
@@ -88,6 +93,7 @@ def pasta(tmp_path, monkeypatch):
     monkeypatch.setattr(tc, "PASTA_DA_VEZ", os.path.join(base, "vez"))
     monkeypatch.setattr(tc, "LETRA_DE_ANTES", os.path.join(base, "letra_de_antes.txt"))
     monkeypatch.setattr(tc, "TEMA_DE_ANTES", os.path.join(base, "tema_de_antes.txt"))
+    monkeypatch.setattr(tc, "TEMPO_DE_ANTES", os.path.join(base, "tempo_de_antes.txt"))
     return base
 
 
@@ -101,6 +107,8 @@ def ligado(monkeypatch, pasta):
     monkeypatch.setattr(celular_robo, "deixar_a_tela_em_pe", lambda d: celular_robo.JA_EM_PE)
     monkeypatch.setattr(celular_robo, "esconder_as_notificacoes", lambda d: celular_robo.JA_ESCONDIDAS)
     monkeypatch.setattr(celular_robo, "desligar_o_menu", lambda d: "")
+    monkeypatch.setattr(celular_robo, "ler_energia",
+                        lambda: {"carregador": True, "bateria": 80, "manter_ativado": True})
 
 
     def _rodar(*partes, timeout=0):
@@ -151,7 +159,8 @@ def test_o_tema_volta_com_a_letra(ligado, monkeypatch):
     assert vistos == [("no", "1.3")] and (d.tema, d.letra) == ("auto", "1.0")
     assert not os.path.exists(tc.TEMA_DE_ANTES) and not os.path.exists(tc.LETRA_DE_ANTES)
     armado = next(c[-1] for c in ligado if "nohup" in c[-1])
-    assert "settings put system font_scale 1.0; cmd uimode night auto; rm -f" in armado
+    assert ("settings put system font_scale 1.0; cmd uimode night auto; settings put system screen_off_timeout 1800000; "
+            "rm -f") in armado
 
 
 def test_o_tema_que_o_celular_nao_diz_nao_muda(ligado):
@@ -168,6 +177,67 @@ def test_o_tema_esquecido_por_uma_vez_que_morreu_volta_na_seguinte(ligado):
     d = Celular(tema="no")
     assert rodar(d, "esperar:1") is True
     assert d.tema == "auto" and not os.path.exists(tc.TEMA_DE_ANTES)
+
+
+def test_o_tempo_da_tela_volta_no_fim(ligado, monkeypatch):
+    d = Celular(tempo="1800000")
+    vistos = []
+    monkeypatch.setattr(tc.Vez, "_esperar", lambda self, _: vistos.append(self.d.tempo) or (True, ""))
+    assert rodar(d, "apaga:30s; esperar:1") is True
+    assert vistos == ["30000"] and d.tempo == "1800000"
+    assert not os.path.exists(tc.TEMPO_DE_ANTES)
+    # o que o toque na lista do celular mudou volta do mesmo jeito, sem o passo apaga
+    d = Celular([tela(no("5 minutos"))], tempo="1800000")
+    d.click = lambda x, y: setattr(d, "tempo", "300000")
+    assert rodar(d, "tocar:5 minutos") is True
+    assert d.tempo == "1800000"
+
+
+@pytest.mark.parametrize("energia", [
+    None, {"carregador": False, "manter_ativado": True}, {"carregador": True, "manter_ativado": False}])
+def test_a_tela_que_apagaria_de_verdade_nao_ganha_o_tempo_curto(ligado, monkeypatch, energia):
+    monkeypatch.setattr(celular_robo, "ler_energia", lambda: energia)
+    d = Celular()
+    assert rodar(d, "apaga:30s") is False
+    assert not [c for c in d.comandos if c[:4] == ["settings", "put", "system", "screen_off_timeout"] and c[4] != d.tempo]
+
+
+def test_o_tempo_que_o_celular_nao_diz_ou_que_nao_e_da_lista_nao_muda(ligado):
+    d = Celular(tempo="null")
+    assert rodar(d, "apaga:30s") is False
+    assert d.tempo == "null"
+    d = Celular()
+    assert rodar(d, "apaga:3s") is False
+    assert d.tempo == "1800000"
+    assert tc.por_tempo(d, "5; reboot") is False and tc.por_tempo(d, "") is False
+
+
+def test_uma_coisa_que_nao_volta_nao_deixa_as_outras_mudadas(ligado):
+    d = Celular()
+    antes = tc.guardar_o_de_antes(d, d.serial, "/data/local/tmp/m")
+    assert antes == {"letra": "1.0", "tema": "auto", "tempo da tela": "1800000"}
+    d.letra, d.tema, d.tempo = "1.3", "no", "30000"
+    normal = d.shell
+    d.shell = lambda partes: (SimpleNamespace(output="") if partes[:3] == ["cmd", "uimode", "night"] else normal(partes))
+    assert tc.devolver_o_de_antes(d, antes, "/data/local/tmp/m", tentativas=1) is False
+    assert (d.letra, d.tema, d.tempo) == ("1.0", "no", "1800000")
+    # sem tudo conferido, os arquivos ficam para a vez seguinte, e o relógio do celular segue armado
+    assert all(os.path.exists(c) for c in (tc.LETRA_DE_ANTES, tc.TEMA_DE_ANTES, tc.TEMPO_DE_ANTES))
+    assert ["rm", "-f", "/data/local/tmp/m"] not in d.comandos
+
+
+def test_escrever_so_num_campo_das_configuracoes(ligado):
+    campo = tela('<node text="" class="android.widget.EditText" focused="true" bounds="[0,0][900,100]" />')
+    d = Celular([campo], frente="com.android.settings.intelligence")
+    assert rodar(d, "escrever:tempo limite") is True
+    assert ["input", "text", "tempo%slimite"] in d.comandos
+    for outro, passo in ((Celular([campo], frente="com.shopee.br"), "escrever:tempo"),
+                         (Celular([campo], frente=INICIO), "escrever:tempo"),
+                         (Celular([tela(no("Tela"))]), "escrever:tempo"),
+                         (Celular([campo]), "escrever:$(reboot)"),
+                         (Celular([campo]), "escrever:")):
+        assert rodar(outro, passo) is False
+        assert not [c for c in outro.comandos if c[:2] == ["input", "text"]]
 
 
 def test_sem_o_relogio_do_celular_nada_e_tocado(ligado, monkeypatch, capsys):
@@ -189,8 +259,8 @@ def test_o_relogio_ligado_e_contado_e_o_de_antes_sai(tmp_path, monkeypatch):
     monkeypatch.setattr(av, "_rodar", _rodar)
     velha, nova = f"{tc.MARCAS_DO_RELOGIO}111", f"{tc.MARCAS_DO_RELOGIO}222"
     try:
-        assert tc.ligar_o_relogio("x", "1.0", velha) is True
-        assert tc.ligar_o_relogio("x", "1.0", nova) is True
+        assert tc.ligar_o_relogio("x", {"letra": "1.0"}, velha) is True
+        assert tc.ligar_o_relogio("x", {"letra": "1.0"}, nova) is True
         assert not os.path.exists(velha) and os.path.exists(nova)
         fora = f"[ -f {nova} ] && pgrep -f '{nova[:-1]}[3]' | wc -l"
         assert _rodar(fora) == (0, "0")
@@ -218,13 +288,13 @@ def test_a_letra_volta_quando_a_vez_quebra_no_meio(ligado, monkeypatch, erro):
 
 def test_sem_a_ligacao_no_fim_o_relogio_e_o_arquivo_ficam(ligado):
     d = Celular()
-    assert tc.guardar_letra(d, d.serial, "/data/local/tmp/m") == ("1.0", "auto")
+    antes = tc.guardar_o_de_antes(d, d.serial, "/data/local/tmp/m")
     d.letra = "1.3"
 
     def caiu(partes):
         raise ConnectionError
     d.shell = caiu
-    assert tc.devolver_letra(d, "1.0", "/data/local/tmp/m", pausa=lambda s: None) is False
+    assert tc.devolver_o_de_antes(d, antes, "/data/local/tmp/m", pausa=lambda s: None) is False
     assert open(tc.LETRA_DE_ANTES, encoding="utf-8").read() == "1.0"
 
 
@@ -253,11 +323,12 @@ def test_o_relogio_do_celular_devolve_a_letra_so_com_a_marca(tmp_path, monkeypat
     os.chmod(tmp_path / "settings", 0o755)
     ambiente = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}")
     marca = tmp_path / "marca"
-    script = tc.script_da_volta("1.0", marca)
+    script = tc.script_da_volta({"letra": "1.0", "tempo da tela": "1800000"}, marca)
     assert "'" not in script
     marca.write_text("")
     subprocess.run(["sh", "-c", script], env=ambiente, timeout=20, check=True)
-    assert anotado.read_text() == "put system font_scale 1.0\n" and not marca.exists()
+    assert anotado.read_text() == "put system font_scale 1.0\nput system screen_off_timeout 1800000\n"
+    assert not marca.exists()
     anotado.unlink()
     subprocess.run(["sh", "-c", script], env=ambiente, timeout=20, check=True)
     assert not anotado.exists()
