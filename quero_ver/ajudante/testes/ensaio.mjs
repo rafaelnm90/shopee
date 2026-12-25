@@ -93,12 +93,15 @@ const naLista = async (id) => (await dono("POST", "trocar", { desde: 0, mudancas
 
 const chromeNaFrente = async () => (celular.shell("am start -n com.android.chrome/com.google.android.apps.chrome.Main"), esperar(2500));
 
+/** As portas que o Chrome abre a quem programa. O nome delas muda com o jeito como ele foi aberto. */
+const portasDoChrome = () => [...new Set(celular.shell("cat /proc/net/unix").match(/[^\s@]*devtools_remote\S*/g))];
+
 /**
- * Roda `funcao` dentro da página do Quero Ver aberta no celular, pela porta que o Chrome abre a quem programa. A leitura da
- * tela do Android às vezes só enxerga a barra dele, e com o Playwright a página se acharia sempre à vista.
+ * Roda `funcao` dentro da página do Quero Ver aberta no celular, por uma dessas portas. A leitura da tela do Android às vezes só
+ * enxerga a barra do Chrome, e com o Playwright a página se acharia sempre à vista.
  */
 async function naPagina(funcao, ...args) {
-  celular.adb("forward", `tcp:${PORTA_DO_CHROME}`, "localabstract:chrome_devtools_remote");
+  celular.adb("forward", `tcp:${PORTA_DO_CHROME}`, `localabstract:${portasDoChrome().at(-1)}`);
   const abas = await (await fetch(`http://127.0.0.1:${PORTA_DO_CHROME}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
   const linha = new WebSocket(abas.find((a) => a.type === "page" && a.url.startsWith(casa.endereco)).webSocketDebuggerUrl);
   try {
@@ -323,7 +326,7 @@ try {
   falhas++;
   dizer("PAROU:", erro.stack);
   dizer("no celular:", celular.escrito());
-  dizer("na página:", await naPagina(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900)).catch(String));
+  dizer("na página:", portasDoChrome().join(" "), await naPagina(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900)).catch((e) => `${e} ${e.cause}`));
   dizer("na TV:", tv.escrito());
   dizer("avisos:", avisos().join(" | "));
   celular.foto("celular parou");
