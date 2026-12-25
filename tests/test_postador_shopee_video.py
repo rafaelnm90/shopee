@@ -3715,9 +3715,33 @@ def test_passo_da_grade_no_explorar_le_ate_o_fim(monkeypatch):
     # Com a conta dos vídeos com e sem produto (25/12/2026), o log a diz, só em números.
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
     monkeypatch.setattr(robo, "anotar_visualizacoes", lambda d, inteira: None)
-    visualizacoes.guardar_a_conta_dos_produtos({0: (False, True), 1: (True, True), 3: (True, False)}, "2026-12-25 19:00:00")
+    vistos = {lugar: {"produto": produto, "fixado": lugar < 2, "vistas": 9} for lugar, produto in ((0, False), (1, True), (3, True))}
+    visualizacoes.guardar_a_conta_dos_produtos(vistos, "2026-12-25 19:00:00")
     assert ps.fazer_passo(None, "grade", "") == (True, "312 vídeo(s) lido(s) na grade; 2 com produto e 1 sem, dos 4 do Perfil "
                                                        "(1 fixado(s) sem)")
+    # A que não chegou ao último vídeo diz isso, e nunca passa por conta do Perfil inteiro (25/12/2026, 19h5x).
+    visualizacoes.guardar_a_conta_dos_produtos(vistos, "2026-12-25 19:00:00", fim=False)
+    assert ps.fazer_passo(None, "grade", "")[1].endswith("dos 4 mais novos (não chegou ao último) (1 fixado(s) sem)")
+
+
+def test_passos_da_conta_do_perfil_e_do_fixado_escolhido(monkeypatch):
+    import robo_shopee_video as robo
+    conta = {"com": 5, "sem": 2, "videos": 7, "fixados_sem": 1, "fim": True}
+    monkeypatch.setattr(robo, "contar_os_videos", lambda d: conta)
+    assert ps.fazer_passo(None, "grade", "contar") == (True, "5 com produto e 2 sem, dos 7 do Perfil (1 fixado(s) sem)")
+    assert not ps.fazer_passo(None, "grade", "tudo")[0]
+    pedidos = []
+    monkeypatch.setattr(robo, "fixar_o_escolhido", lambda d, lugar, porque: pedidos.append((lugar, porque)) or "troquei")
+    assert ps.separar_passos("fixar:281; fixar:12:vistas") == [("fixar", "281"), ("fixar", "12:vistas")]
+    assert ps.fazer_passo(None, "fixar", "281") == ps.fazer_passo(None, "fixar", "12:vistas") == (True, "troquei")
+    assert pedidos == [(281, "vendas"), (12, "vistas")] and ps.recusa_da_madrugada([("fixar", "281")])
+    assert not ps.fazer_passo(None, "fixar", "")[0] and not ps.fazer_passo(None, "fixar", "281:gosto")[0]
+
+    def parou(d, *_a):
+        raise robo.Parada("o vídeo escolhido está sem produto")
+    monkeypatch.setattr(robo, "fixar_o_escolhido", parou)
+    monkeypatch.setattr(robo, "contar_os_videos", parou)
+    assert ps.fazer_passo(None, "fixar", "281") == ps.fazer_passo(None, "grade", "contar") == (False, "o vídeo escolhido está sem produto")
 
 
 def test_passo_do_perfil_no_explorar_abre_videos_ao_acaso(monkeypatch):

@@ -9859,8 +9859,17 @@ ROLADAS_DA_GRADE = 6
 ROLADAS_NO_CURSO = 3
 # Uma vez por semana, fora do curso, a leitura vai até o fim da grade: os vídeos que o Rafael postou à mão antes do robô, os
 # que mais venderam, ao lado dos posts do robô (visualizacoes.grade_na_ordem), e quantos estão sem produto, porque a Shopee tira
-# o anúncio que acabou (mensagem dele de 25/12/2026, 18h03). DECISOES.md, Shopee Vídeo.
+# o anúncio que acabou (mensagem dele de 25/12/2026, 18h03). As primeiras telas, com a marca de cada capa; daí até o último vídeo
+# (contar_ate_o_fim), só a conta, num arrasto maior e sem o print: ele tem mais de mil vídeos, e a leitura que parava na 60ª tela
+# contava só os 435 mais novos como se fossem todos ("Mas eu tenho mais de 1000 vídeos postados", 25/12, 19h5x). DECISOES.md, Shopee Vídeo.
 ROLADAS_DA_GRADE_INTEIRA = 60
+# O arrasto da conta anda 3 fileiras, menos que as 4 que cabem na tela: nenhuma passa sem aparecer inteira.
+ARRASTO_DA_CONTA = (0.90, 0.32)
+ROLADAS_DA_CONTA = 900
+# O app carrega a grade aos pedaços: sem vídeo novo embaixo, a conta espera e tenta de novo antes de dizer que acabou (s).
+ESPERAS_DO_FIM_DA_GRADE = (4, 8, 12)
+# As capas dos vídeos mais vistos vão num caso, com o lugar de cada um: é como o Claude vê quais são, entre os postados à mão.
+CAPAS_DOS_MAIS_VISTOS = 24
 DIAS_ENTRE_AS_GRADES_INTEIRAS = 7
 PROCESSO_DA_GRADE = "vídeos no Perfil"
 # A capa do vídeo novo pode demorar a carregar na grade: até tantas tentativas, com a pausa entre elas.
@@ -9998,6 +10007,91 @@ def grade_inteira_pendente(agora=None):
     return (ler_estado().get("grade_inteira_em") or "") < limite
 
 
+def _por_na_conta(vistos, quadros):
+    """Os quadros da tela em vistos ({o lugar na grade: o quadro}), sem perder o número de visualizações já lido."""
+    for quadro in quadros:
+        lugar = quadro["numero"]
+        if lugar is not None and (quadro["vistas"] is not None or lugar not in vistos):
+            vistos[lugar] = quadro
+
+
+def _guardar_as_capas(d, quadros, capas):
+    """As capas da tela que estão entre as CAPAS_DOS_MAIS_VISTOS de maior número até aqui: capas {o lugar: (as visualizações, a imagem)}."""
+    piso = sorted((vistas for vistas, _capa in capas.values()), reverse=True)[:CAPAS_DOS_MAIS_VISTOS]
+    piso = piso[-1] if len(piso) == CAPAS_DOS_MAIS_VISTOS else 0
+    novas = [q for q in quadros if q["numero"] is not None and q["numero"] not in capas and (q["vistas"] or 0) > piso]
+    if novas:
+        pausa(1)
+        imagem = d.screenshot().convert("RGB")
+        capas.update({q["numero"]: (q["vistas"], imagem.crop(q["caixa"])) for q in novas})
+
+
+def contar_ate_o_fim(d, vistos, capas=None, parar_em=None):
+    """
+    Desce a grade do Perfil, de onde ela está, até o último vídeo (ou até o do lugar parar_em entrar na tela), e põe em vistos {o
+    lugar na grade: o quadro (se tem a sacolinha, se é fixado e as visualizações)}. capas (um dicionário): recebe as capas dos mais
+    vistos. True quando chegou ao fim ou ao parar_em; False quando parou no limite das roladas.
+    """
+    largura, altura = d.window_size()
+    de, ate = (int(altura * parte) for parte in ARRASTO_DA_CONTA)
+    esperas = 0
+    for _rolada in range(ROLADAS_DA_CONTA):
+        ultimo = max(vistos, default=-1)
+        d.swipe(largura // 2, de, largura // 2, ate, 0.4)
+        pausa(0)
+        quadros = quadros_da_grade(tela(d))
+        _por_na_conta(vistos, quadros)
+        if capas is not None:
+            _guardar_as_capas(d, quadros, capas)
+        if parar_em in vistos:
+            return True
+        if max(vistos, default=-1) > ultimo:
+            esperas = 0
+        elif esperas == len(ESPERAS_DO_FIM_DA_GRADE):
+            return True
+        else:
+            pausa(ESPERAS_DO_FIM_DA_GRADE[esperas])
+            esperas += 1
+    return False
+
+
+def contar_os_videos(d, agora=None):
+    """
+    Só a conta, do primeiro ao último vídeo do Perfil (o passo grade:contar do explorar): quantos têm produto e quantos não têm, com
+    as visualizações de cada um guardadas e as capas dos mais vistos num caso, para o Claude escolher os fixados e os que merecem um
+    vídeo novo. Devolve visualizacoes.conta_dos_produtos().
+    """
+    ir_ao_perfil(d)
+    quadros = quadros_da_grade(tela(d))
+    if not quadros:
+        raise Parada("a grade do Perfil não apareceu")
+    vistos, capas = {}, {}
+    _por_na_conta(vistos, quadros)
+    _guardar_as_capas(d, quadros, capas)
+    fim = contar_ate_o_fim(d, vistos, capas)
+    visualizacoes.guardar_a_conta_dos_produtos(vistos, _momento(agora), fim)
+    _guardar_o_caso_das_capas(vistos, capas)
+    return visualizacoes.conta_dos_produtos()
+
+
+def _guardar_o_caso_das_capas(vistos, capas):
+    """As CAPAS_DOS_MAIS_VISTOS de maior número numa folha, com o lugar na grade em cima de cada uma, num caso para o Claude ver."""
+    from PIL import Image, ImageDraw
+    pasta = casos_robo.guardar(None, "perfil", "para olhar", "as capas dos vídeos mais vistos do Perfil, para o Claude ver", passo="grade")
+    escolhidos = sorted(capas, key=lambda lugar: -capas[lugar][0])[:CAPAS_DOS_MAIS_VISTOS]
+    if not pasta or not escolhidos:
+        return
+    largura, altura, colunas = 300, 440, 6
+    folha = Image.new("RGB", (largura * colunas, altura * -(-len(escolhidos) // colunas)), "white")
+    for i, lugar in enumerate(escolhidos):
+        capa = capas[lugar][1]
+        x, y = largura * (i % colunas), altura * (i // colunas)
+        folha.paste(capa.resize((largura - 10, min(altura - 34, round(capa.height * (largura - 10) / capa.width)))), (x, y + 30))
+        ImageDraw.Draw(folha).text((x + 4, y + 8), f"lugar {lugar} | {capas[lugar][0]} vistas | "
+                                   + ("com produto" if vistos[lugar]["produto"] else "SEM produto"), fill="black")
+    folha.save(os.path.join(pasta, "capas.jpg"), quality=85)
+
+
 def anotar_visualizacoes(d, agora=None, no_curso=False, inteira=None):
     """
     No Perfil, acha na grade, pela marca, cada vídeo que o robô postou nos últimos
@@ -10041,7 +10135,7 @@ def anotar_visualizacoes(d, agora=None, no_curso=False, inteira=None):
         vistos.update(quadros)
         todos += visualizacoes.sem_repetir([(marca, vistas, q["fixado"], q["produto"])
                                             for (marca, vistas), q in zip(quadros, caixas)], todos)
-        com_produto.update({q["numero"]: (q["produto"], q["fixado"]) for q in caixas if q["numero"] is not None})
+        _por_na_conta(com_produto, caixas)
         faltam = [(r["id"], r["marca"]) for r in procurados if r["id"] not in achados]
         achados.update(visualizacoes.casar(novos, faltam))
         if quadros == anterior or (procurados and not no_curso and not inteira and len(achados) == len(procurados)):
@@ -10050,7 +10144,7 @@ def anotar_visualizacoes(d, agora=None, no_curso=False, inteira=None):
     momento = _momento(agora)
     _guardar_a_grade_do_dia(todos, mandados, momento)
     if inteira:
-        visualizacoes.guardar_a_conta_dos_produtos(com_produto, momento)
+        visualizacoes.guardar_a_conta_dos_produtos(com_produto, momento, contar_ate_o_fim(d, com_produto))
     if inteira and todos:
         gravar_estado(grade_inteira_em=momento)
     if not procurados:
@@ -13109,6 +13203,80 @@ def _fixar_o_que_mais_vendeu(d, agora):
     return f"fixar no perfil: {feito}; {comentario}"
 
 
+# O fixado escolhido pelo Claude com as vendas e as visualizações na mão, também entre os vídeos que o Rafael postou à mão, que são
+# os que mais vendem e de que o robô não sabe o produto: "Eu já te ensinei a analisar quais vídeos tem q ser fixados e já te ensinei
+# a ficar já" (25/12/2026, 19h5x; a regra é a dele, P263 1, P300 1 e P317 1). DECISOES.md, Shopee Vídeo.
+PORQUE_DO_ESCOLHIDO = {
+    "vendas": "o que mais vendeu pelos seus vídeos, em unidades, entre os que não estavam fixados",
+    "vistas": "o mais visto dos seus vídeos com produto, entre os que não estavam fixados"}
+
+
+def _o_quadro_do_lugar(d, lugar):
+    """
+    O quadro do vídeo do lugar (o que o app dá na grade do Perfil, do 0 em diante), com a grade parada nele. Parada quando ele não
+    aparece ou não é mais o vídeo que a última conta viu ali (um post novo empurra os outros): as visualizações só crescem.
+    """
+    vistos = {}
+    _por_na_conta(vistos, quadros_da_grade(tela(d)))
+    if lugar not in vistos:
+        contar_ate_o_fim(d, vistos, parar_em=lugar)
+        pausa(2)
+    quadro = next((q for q in quadros_da_grade(tela(d)) if q["numero"] == lugar), None)
+    if not quadro:
+        raise Parada(MOTIVO_DO_FIXAR + "o vídeo escolhido não apareceu na grade")
+    conta = {numero: vistas for numero, vistas, _produto in (visualizacoes.conta_dos_produtos() or {}).get("grade") or []}
+    antes, agora_ = conta.get(lugar), quadro["vistas"]
+    if antes is None or agora_ is None or not antes <= agora_ <= antes * 1.1 + 50:
+        raise Parada(MOTIVO_DO_FIXAR + "o vídeo desse lugar não é o que a conta viu; conte de novo")
+    return quadro
+
+
+def fixar_o_escolhido(d, lugar, porque="vendas", agora=None):
+    """
+    Fixa no Perfil o vídeo do lugar da grade (contar_os_videos), aberto pela capa, conferido na folha do compartilhar e nos
+    fixados, como no fixar das curtidas. Só o que tem produto. Com os FIXADOS_NO_PERFIL ocupados, sai o de sempre
+    (_o_que_esfriou: o sem produto antes dos outros). O aviso com os dois links e o comentário no vídeo também são os de
+    sempre. Devolve o que fez; Parada diz por que não.
+    """
+    agora = agora_br(agora)
+    anotar_os_fixados(d, agora)
+    quadro = _o_quadro_do_lugar(d, lugar)
+    if quadro["fixado"]:
+        raise Parada(MOTIVO_DO_FIXAR + "o vídeo escolhido já está fixado")
+    if not quadro["produto"]:
+        raise Parada(MOTIVO_DO_FIXAR + "o vídeo escolhido está sem produto")
+    ponto = ps._centro(quadro)
+    if ps.proibido_no_ponto(tela(d), *ponto):
+        raise Parada(ps.RECUSA)
+    d.click(*ponto)
+    pausa(6)
+    legenda = interacoes.video_do_feed(_esperar_o_player(d))["legenda"]
+    if interacoes.estado_do_fixar(_abrir_a_folha(d)) != "fixar":
+        raise Parada(MOTIVO_DO_FIXAR + "a folha do vídeo escolhido não mostrou o Fixar")
+    link = _copiar_link_da_folha(d)
+    if not link:
+        raise Parada(MOTIVO_DO_FIXAR + "sem o link do vídeo escolhido")
+    _fechar_a_folha(d)
+    curtidas = []
+    if _entre_os_fixados(d, legenda, curtidas):
+        raise Parada(MOTIVO_DO_FIXAR + "o vídeo escolhido já está fixado")
+    fixados = _fixados_do_perfil(d)
+    saiu = (_desfixar_o_que_esfriou(d, fixados, agora, curtidas, vendidos_dos_posts(agora))
+            if len(fixados) >= FIXADOS_NO_PERFIL else None)
+    para_que = f"para dar lugar a {PORQUE_DO_ESCOLHIDO[porque]}"
+    if not _fixar_ou_devolver(d, lambda: _fixar_o_video(d, None, legenda, link=link), saiu, link, para_que, agora):
+        return _ja_fixado_depois(d, {"video": MARCA_SEM_A_CAPA, "curtidas": 0}, link, saiu, agora, "escolhido; ", comentar=False,
+                                 para_que=para_que) or "o vídeo escolhido já estava fixado"
+    registro_processos.registrar(REGISTRO, PROCESSO_DO_FIXAR, "trocado" if saiu else "fixado",
+                                 f"escolhido pelas {porque}: " + (f"no lugar do fixado {_qual(saiu)}" if saiu else "no lugar vazio"),
+                                 ok=True, agora=agora)
+    avisar(f"📌 Robô da Shopee Vídeo: fixei no seu Perfil {PORQUE_DO_ESCOLHIDO[porque]}.\n\n📌 Fixado agora: {link}"
+           + (_linha_do_que_saiu(saiu) if saiu else f"\n\nAinda havia lugar entre os {FIXADOS_NO_PERFIL} fixados: nenhum saiu."))
+    comentario = _comentar_no_fixado(d, MARCA_SEM_A_CAPA, link, agora)
+    _anotar_os_fixados_junto(d, agora)
+    return (f"troquei o fixado {_qual(saiu)} pelo escolhido" if saiu else "fixei o escolhido no lugar vazio") + f"; {comentario}"
+
+
 def _o_tirado():
     """O último vídeo que o robô tirou dos fixados e não voltou: {"link", "marca", "em", "falhas"}, ou None."""
     tirado = (db.ler_config(CHAVE_DOS_FIXADOS, {}) or {}).get("tirado") or {}
@@ -13331,8 +13499,10 @@ def _o_que_o_fixar_diz(candidato, link, saiu, no_lugar_vazio=False, vendidos=Non
 
 
 def _qual(saiu):
-    """Como o fixado que saiu é chamado: o que menos vendeu (P317 1), o que menos cresceu (P300 1) ou o de menos
-    visualizações."""
+    """Como o fixado que saiu é chamado: o que está sem produto, o que menos vendeu (P317 1), o que menos cresceu
+    (P300 1) ou o de menos visualizações."""
+    if saiu.get("sem_produto"):
+        return "sem produto"
     if saiu.get("pelas_vendas"):
         return "que menos vendeu"
     return "que menos cresceu" if saiu.get("ritmo") is not None else "de menos visualizações"
@@ -13340,6 +13510,8 @@ def _qual(saiu):
 
 def _linha_do_que_saiu(saiu):
     """A linha do aviso com o fixado que saiu e o link dele."""
+    if saiu.get("sem_produto"):
+        return f"\n📤 Saiu dos fixados (a Shopee tirou o anúncio, e ele estava sem produto): {saiu['link'] or SEM_O_LINK}"
     if saiu.get("pelas_vendas"):
         return (f"\n📤 Saiu dos fixados (o que menos vendeu nos últimos {DIAS_DAS_VENDAS_DOS_FIXADOS} dias: "
                 f"{_unidades(saiu['vendidos'])}): {saiu['link'] or SEM_O_LINK}")
@@ -13637,7 +13809,8 @@ def _ritmo_do_fixado(notas, marca, vistas, agora=None):
 def _o_que_esfriou(fixados, marcas, agora=None, curtidas=None, vendidos=None):
     """
     O fixado que sai na troca (P300 1), entre os que mostram o número na grade: (quadro, ritmo, porque), ritmo o
-    {"ritmo", "dias"} dele. vendidos (as unidades de cada fixado, na ordem deles, P317 1): sai o que menos vendeu, e
+    {"ritmo", "dias"} dele. O que está sem produto (a capa sem a sacolinha: a Shopee tirou o anúncio) sai antes dos que
+    têm um. vendidos (as unidades de cada fixado, na ordem deles, P317 1): sai o que menos vendeu, e
     o resto vale no empate. Sai o de menor ritmo (_ritmo_do_fixado); no empate, o de menos curtidas no coração
     (curtidas: as de cada fixado, na ordem deles, lidas em _entre_os_fixados; sem o número de algum, não desempatam) e
     depois o de menos visualizações. O fixado sem o ritmo (o recém-fixado) fica. Sem o ritmo de nenhum, sai o de menos
@@ -13655,13 +13828,16 @@ def _o_que_esfriou(fixados, marcas, agora=None, curtidas=None, vendidos=None):
     if not lidos:
         return None, None, ""
     antes = ""
+    # Quem abre o fixado sem produto não tem o que comprar. Decisão do Claude (25/12/2026, P449 1): DECISOES.md, Shopee Vídeo.
+    sem_produto = [f for f in lidos if f["quadro"].get("produto") is False]
+    if 0 < len(sem_produto) < len(lidos):
+        lidos, antes = sem_produto, "o que está sem produto"
     menos = min(f["vendidos"] for f in lidos)
     if any(f["vendidos"] > menos for f in lidos):
-        lidos, antes = [f for f in lidos if f["vendidos"] == menos], "o que menos vendeu"
-        if len(lidos) == 1:
-            alvo = lidos[0]
-            return alvo["quadro"], ({"ritmo": alvo["ritmo"], "dias": alvo["dias"]}
-                                    if alvo["ritmo"] is not None else None), antes
+        lidos, antes = [f for f in lidos if f["vendidos"] == menos], (antes + ", " if antes else "") + "o que menos vendeu"
+    if antes and len(lidos) == 1:
+        alvo = lidos[0]
+        return alvo["quadro"], ({"ritmo": alvo["ritmo"], "dias": alvo["dias"]} if alvo["ritmo"] is not None else None), antes
     no_empate = (antes + "; no empate, ") if antes else ""
     com_ritmo = [f for f in lidos if f["ritmo"] is not None]
     if not com_ritmo:
@@ -13683,8 +13859,9 @@ def _desfixar_o_que_esfriou(d, fixados, agora, curtidas=None, posts=None):
     Tira dos fixados o que esfriou (_o_que_esfriou, P300 1), pelas capas na tela da grade: abre o vídeo, confere o
     Desfixar na folha do compartilhar, copia o link, toca no Desfixar e confere com a folha aberta de novo (o Fixar no
     lugar). posts (vendidos_dos_posts, P317 1): sai o que menos vendeu, e o resto vale no empate. Devolve {"link",
-    "vistas", "ritmo", "dias", "vendidos", "pelas_vendas"}, o ritmo None quando saiu o de menos visualizações e
-    pelas_vendas True quando outro fixado vendeu mais que ele. O que saiu fica guardado (_anotar_o_tirado): ele volta
+    "vistas", "ritmo", "dias", "vendidos", "pelas_vendas", "sem_produto"}, o ritmo None quando saiu o de menos
+    visualizações, pelas_vendas True quando outro fixado vendeu mais que ele e sem_produto True quando ele saiu por estar
+    sem produto. O que saiu fica guardado (_anotar_o_tirado): ele volta
     no lugar vazio sem vídeo curtido para ele (P299 1).
     """
     marcas = _marcas_dos_fixados(d, fixados)
@@ -13714,7 +13891,7 @@ def _desfixar_o_que_esfriou(d, fixados, agora, curtidas=None, posts=None):
     _anotar_o_tirado(link, marcas[fixados.index(alvo)], agora)
     registro_processos.registrar(REGISTRO, PROCESSO_DO_FIXAR, "desfixado", porque, ok=True, agora=agora)
     return {"link": link, "vistas": alvo["vistas"], **(ritmo or {"ritmo": None, "dias": 0}), "vendidos": dele,
-            "pelas_vendas": pelas_vendas}
+            "pelas_vendas": pelas_vendas, "sem_produto": porque.startswith("o que está sem produto")}
 
 
 def _mesmo_video(legenda, outra):

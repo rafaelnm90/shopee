@@ -10494,7 +10494,9 @@ def test_a_leitura_inteira_conta_os_videos_com_e_sem_produto(monkeypatch):
     assert [(q["numero"], q["produto"], q["fixado"]) for q in robo.quadros_da_grade(primeira[0])][:2] == [(0, False, True), (1, True, True)]
     robo.anotar_visualizacoes(AppDaGrade([primeira, segunda]), dia, inteira=True)
     conta = vsv.conta_dos_produtos()
-    assert conta == {"em": "2026-12-25 19:00:00", "videos": 9, "lidos": 9, "com": 6, "sem": 3, "fixados_sem": 1}
+    assert conta == {"em": "2026-12-25 19:00:00", "videos": 9, "lidos": 9, "com": 6, "sem": 3, "fixados_sem": 1, "fim": True,
+                     "grade": [[0, 6000, 0], [1, 245700, 1], [2, 290200, 1], [3, 2, 1], [4, 44, 0], [5, 7, 1], [6, 18, 1], [7, 90, 0],
+                               [8, 11, 1]]}
     sem = [(v["vistas"], v["sem_produto_desde"]) for v in vsv.grade_na_ordem([]) if v["produto"] is False]
     assert sem == [(6000, ""), (44, ""), (90, "")]
     # Na leitura seguinte, a sacolinha de um sumiu: o robô guarda o dia. A leitura do curso, que não vai até o fim, não muda a conta.

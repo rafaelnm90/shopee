@@ -2216,7 +2216,10 @@ def test_o_checkup_mostra_a_leitura_do_perfil_e_os_estilos_so_em_porcento():
         lida = visualizacoes.guardar_a_grade([(marcas[0], da_zoeira, False), (marcas[1], da_normal, False), (marcas[3], 901, False)],
                                              assistente.para_achar_na_grade(AGORA), momento)
         assistente.anotar_na_grade(lida["dele"], momento)
-    visualizacoes.guardar_a_conta_dos_produtos({0: (False, True), 1: (True, False), 2: (True, False)}, "2026-12-25 19:00:00")
+    vistos = {lugar: {"produto": lugar > 0, "fixado": not lugar, "vistas": 9} for lugar in range(3)}
+    visualizacoes.guardar_a_conta_dos_produtos(vistos, "2026-12-25 19:00:00", fim=False)
+    assert checkup._linhas_do_perfil(AGORA)[1].endswith("só os 3 mais novos: a leitura não chegou ao último")
+    visualizacoes.guardar_a_conta_dos_produtos(vistos, "2026-12-25 19:00:00")
     primeira, produtos, *estilos = checkup._linhas_do_perfil(AGORA)
     assert "3 vídeo(s), 0 novo(s), 2 dos mandados ao Rafael" in primeira
     assert produtos.endswith("de 25/12): 2; sem produto: 1, 1 deles fixado(s); 3 vídeo(s) no Perfil")
