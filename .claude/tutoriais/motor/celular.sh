@@ -8,7 +8,8 @@
 #                                                             vão a VIDEO/vozes/
 #
 # O servidor roda o código do ramo de agora: mudou o tutorial_celular.py, git push antes. O pacote dos casos é o mesmo da
-# conversa da Shopee: aqui só abrem os do tutorial, e o ramo casos-robo só sai quando não há caso dela junto.
+# conversa da Shopee: aqui só abrem os do tutorial, e só eles saem do servidor (tutorial-apagar). O apagar do
+# casos_robo.yml é só dela.
 set -euo pipefail
 REPO=rafaelnm90/shopee; RAMO=$(git branch --show-current); AQUI=$(dirname "$0"); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 hora() { TZ=America/Sao_Paulo date +%H:%M:%S; }
@@ -35,8 +36,7 @@ traz() { # PASTA → os casos do tutorial, abertos, e o servidor limpo
   local meus=() outros=0 c
   for c in "$T"/abertos/*/; do c=$(basename "$c"); case "$c" in *-tutorial*) meus+=("$c"); cp -r "$T/abertos/$c" "$1/";; *) outros=$((outros + 1));; esac; done
   echo "do tutorial: ${#meus[@]}; da conversa da Shopee: $outros"
-  if [ "$outros" = 0 ]; then corpo main acao=apagar; dispara casos_robo.yml main > /dev/null
-  elif [ "${#meus[@]}" -gt 0 ]; then corpo "$RAMO" acao=tutorial-apagar "passos=$(printf '%s\n' "${meus[@]}")"; dispara android.yml "$RAMO" > /dev/null; fi
+  [ "${#meus[@]}" = 0 ] || { corpo "$RAMO" acao=tutorial-apagar "passos=$(printf '%s\n' "${meus[@]}")"; dispara android.yml "$RAMO" > /dev/null; }
   ls -d "$1"/*/
 }
 case "${1:-}" in
