@@ -1,0 +1,37 @@
+# O estilo do Rafael
+
+O gosto dele nos vídeos, tirado do que ele pediu, elogiou e recusou (pedido dele de 24/12/2026, 23h07; DECISOES.md, Trabalho com o
+Claude). Ler antes de cada edição, junto do `licoes_edicao.md` (a técnica). O que ele pede num vídeo vale nos seguintes, sem ele
+repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma mudança que o atende.
+
+## O que ele gosta
+
+- **A frase do começo elegante e sozinha:** serifa dourada com brilho, nunca com a cara da legenda da fala. A imagem mostra o que ela
+  diz (a cortina que abre, o filme que a lâmina corta, a capa do livro que vira), e a abertura muda de um vídeo para o outro (24/12).
+- **O som do que se vê:** o que se move ou se desenha na tela ganha o som dele, parecido com o de verdade e baixinho, embaixo da fala.
+  A linha que contorna uma frase tem o som de um lápis escrevendo; a capa, o do papel (24/12).
+- **O som desde o primeiro instante:** a música abafada na capa, que abre junto com a imagem, e bem baixa sob a voz (24/12).
+- **Cada vídeo com o conceito dele:** as cores, as letras e a ideia saem do produto e do que a voz conta; nada de um modelo só para tudo
+  (20/12 e 24/12).
+- **A variedade:** o humor, o dinâmico e o normal se revezam, sem padrão que se adivinha (20/12 e 22/12).
+- **A voz natural,** do gênero de quem aparece, no tempo da boca, falando como uma amiga, sem silêncio parado no meio (20/11 a 24/12).
+- **O produto o tempo todo à vista,** usado de verdade, com a legenda pequena embaixo e a palavra forte na cor de destaque (12/11).
+- **O detalhe que acompanha a fala:** o contorno que anda com a frase lida, o ícone fino, o brilho do próprio produto (24/12).
+
+## O que ele não gosta
+
+- Um texto em cima do outro, ou dois textos nossos ao mesmo tempo (23/12).
+- Mancha, borrão ou pedaço refeito que se nota: ele pausa o vídeo e olha o quadro (24/12).
+- Cara de IA: desenho pronto com degradê, lupa, casinha e coração (24/12).
+- Fala embolada, voz de um gênero e pessoa de outro, boca que não bate com a voz (17/11 e 21/12).
+- Som que cobre a fala, ou um efeito alto e estranho (19/12).
+- Texto fixo que envelhece, com o produto do momento (24/12).
+- Esperar muito por um vídeo que ele pediu na hora (21/12).
+
+## Como ele trabalha com o Claude
+
+- O que atrapalha na imagem pode sair, e, quando dá, fica melhor do que era (24/12, 21h11).
+- A ideia melhor do Claude pode ir sem perguntar, com o antes e o depois à vista (22/12 e 24/12).
+- A pergunta dele não é ordem de parar: ele quer entender, e muitas vezes concorda (24/12, 21h08).
+- O pedido dele costuma ser um detalhe a mais num vídeo que já está bom ("oq vc está fazendo já é uns 90%", 24/12, 23h07): fazer o
+  detalhe sem mexer no resto.
