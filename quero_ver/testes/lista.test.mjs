@@ -19,7 +19,7 @@ beforeEach(() => {
   guardados = new Map();
   estado.titulos = new Map();
   estado.ajustes = { meus: [], nomes: {}, comecou: false };
-  estado.fonte = null;
+  estado.fonte = estado.links = null;
   nucleo.ligarGuarda({
     abrir: ({ aoChegar }) => aoChegar({ titulos: [], ajustes: {}, confirmado: true }),
     salvar: (t) => guardados.set(t.id, t),
@@ -358,7 +358,7 @@ test("aprende de uma vez a sequência de todos os da lista, guarda, e não pergu
 
 test("a página de cada título nos streamings: só procura as que faltam, as da pessoa primeiro, e guarda as que achou", async () => {
   const pedidos = [];
-  const achadas = { "claude-psicose-1960": { netflix: "https://www.netflix.com/title/123456" } };
+  const achadas = { "claude-psicose-1960": { links: { netflix: "https://www.netflix.com/title/123456" } } };
   estado.ajustes.meus = ["netflix"];
   estado.fonte = { paginas: async (titulos) => (pedidos.push(titulos.map((t) => [t.titulo, t.em.map((s) => s.s)])), new Map(titulos.map((t) => [t.id, achadas[t.id] || {}]))) };
   const por = (id, titulo, ...servicos) => nucleo.adicionar({ id, titulo, tipo: "filme", ondeEm: 5, onde: em(...servicos) });
@@ -380,6 +380,34 @@ test("a página de cada título nos streamings: só procura as que faltam, as da
   const nova = nucleo.juntarFicha(estado.titulos.get("claude-psicose-1960"), { titulo: "Psicose", tipo: "filme", onde: em("netflix", "prime"), ondeEm: Date.now() + 1000 }, ["netflix"]);
   assert.deepEqual(nova.onde.assinatura.map((s) => s.link || null), ["https://www.netflix.com/title/123456", null]);
   assert.deepEqual(nucleo.ondeFaltaPagina(nova).map((s) => s.s), ["prime"]);
+});
+
+test("os links diretos: a chave nova manda procurar de novo o que ficou sem página, e o que falhou não conta como procurado", async () => {
+  const pedidos = [];
+  let falha = true;
+  estado.fonte = { automatica: true, paginas: async (titulos, opcoes) => (pedidos.push([titulos.map((t) => t.titulo).sort(), titulos[0].em.length, opcoes]), new Map(titulos.map((t) => [t.id, opcoes.links && !falha
+    ? { links: { prime: "https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0001" }, faltou: false }
+    : { links: {}, faltou: opcoes.links }]))) };
+  // O canal assinado no Prime Video e o próprio Prime Video abrem a mesma página.
+  const onde = { assinatura: [{ s: "netflix", nome: "Netflix" }, { s: "disney", nome: "Disney+" }, { s: "globoplay", nome: "Globoplay" }, { s: "prime", nome: "Prime Video" }, { s: "paramount", nome: "Paramount+", canal: "Prime Video" }] };
+  nucleo.adicionar({ id: "claude-links-2001", titulo: "Fita", tipo: "filme", ondeEm: 5, onde });
+  await nucleo.acharPaginasDaLista();
+  assert.deepEqual(pedidos, [[["Fita"], 5, { links: false }]], "uma pergunta só traz todos: vai cada streaming do título");
+  const semChave = guardados.get("claude-links-2001").paginasEm;
+  assert.ok(semChave);
+
+  nucleo.ligarLinks({ desde: semChave + 1, parados: null });
+  await nucleo.acharPaginasDaLista();
+  assert.deepEqual(pedidos.at(-1), [["Fita"], 5, { links: true }]);
+  assert.equal(guardados.get("claude-links-2001").paginasEm, semChave, "sem resposta, continua por procurar");
+  falha = false;
+  await nucleo.acharPaginasDaLista();
+  assert.equal(pedidos.length, 2, "mas não nesta abertura");
+  nucleo.ligarLinks({ desde: semChave + 2, parados: null });
+  await nucleo.acharPaginasDaLista();
+  assert.equal(pedidos.length, 3);
+  assert.deepEqual(guardados.get("claude-links-2001").onde.assinatura.filter((s) => s.link).map((s) => [s.nome, s.link]), ["Prime Video", "Paramount+"].map((nome) => [nome, "https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0001"]));
+  assert.ok(guardados.get("claude-links-2001").paginasEm >= semChave);
 });
 
 test("sem resposta na procura das páginas, nada é guardado, e a mesma procura não se repete nesta abertura", async () => {

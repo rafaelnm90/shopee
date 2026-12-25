@@ -1,14 +1,15 @@
 /**
  * O TMDB (themoviedb.org), a fonte dos dados do app instalado: busca, ficha, pôster, catálogo de cada streaming e onde
  * assistir no Brasil (que o TMDB recebe do JustWatch). Quem pergunta é o servidor do app, que guarda a chave. A página de
- * cada título dentro dos streamings vem do Wikidata, que é aberto e não pede chave.
+ * cada título dentro dos streamings vem do Wikidata, que é aberto e não pede chave, e, a que ele não tem, da API dos links,
+ * também pelo servidor.
  */
 
 import { ErroDaFonte, esperar, hoje } from "./base.js";
 import { anosDe, ondeVer } from "./filtros.js";
 import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
 import { pedirAoServidor } from "./servidor.js";
-import { SERVICOS, paginaNoServico, semRepetir, servicoPeloNome } from "./servicos.js";
+import { SERVICOS, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
 
 const LINGUA = "pt-BR";
 const PAIS = "BR";
@@ -38,6 +39,15 @@ const NO_WIKIDATA = {
   P9586: ["apple", (n) => `https://tv.apple.com/br/movie/${n}`],
   P9751: ["apple", (n) => `https://tv.apple.com/br/show/${n}`],
 };
+
+/** Os streamings do Brasil que a API dos links cobre: o nome dela e o daqui. */
+const NOS_LINKS = {
+  netflix: "netflix", prime: "prime", hbo: "hbomax", disney: "disney", apple: "apple", paramount: "paramount", globoplay: "globoplay",
+  crunchyroll: "crunchyroll", mubi: "mubi", mercadoplay: "mercadoplay", plutotv: "pluto", plex: "x-plex",
+};
+const COM_LINKS = new Set(Object.values(NOS_LINKS));
+/** Quantos títulos são perguntados ao mesmo tempo à API dos links. */
+const LINKS_POR_VEZ = 4;
 
 /** Um item das listas do TMDB no formato do app. */
 function resumoDoItem(item, tipo) {
@@ -149,6 +159,7 @@ const ORDENS = {
 };
 
 const perguntarAoServidor = (caminho, params, sinal) => pedirAoServidor("GET", `tmdb/${caminho}`, { params, sinal });
+const pedirLinks = (titulo, sinal) => pedirAoServidor("GET", `links/${titulo}`, { sinal });
 
 async function perguntarAoWikidata(consulta, sinal) {
   const resposta = await fetch(`${WIKIDATA}?${new URLSearchParams({ format: "json", query: consulta })}`, { signal: sinal });
@@ -156,7 +167,7 @@ async function perguntarAoWikidata(consulta, sinal) {
   return resposta.json();
 }
 
-export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, pausa = esperar } = {}) {
+export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, porLinks = pedirLinks, pausa = esperar } = {}) {
   let provedores = null;
 
   async function pedir(caminho, params, sinal) {
@@ -312,19 +323,37 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       return new Map(respostas.filter((r) => r.status === "fulfilled").map((r) => r.value));
     },
 
-    /** A página de cada título dentro dos streamings: um Map de id para {streaming: endereço}, só com as que o Wikidata tem. */
-    async paginas(titulos, { sinal } = {}) {
-      const achadas = new Map(titulos.map((t) => [t.id, {}]));
+    /**
+     * A página de cada título dentro dos streamings: um Map de id para {links, faltou}, com os links por quem abre o título
+     * ({streaming: endereço}). Com `links`, a que o Wikidata não tem é pedida ao servidor, que gasta uma pergunta da API por
+     * título. O que ficou sem essa resposta vem com `faltou`: vale procurar de novo.
+     */
+    async paginas(titulos, { links = false, sinal } = {}) {
+      const achadas = new Map(titulos.map((t) => [t.id, { links: {}, faltou: false }]));
+      const guardar = (t, s, endereco) => {
+        const pagina = t && s && paginaNoServico({ s }, endereco);
+        if (pagina) achadas.get(t.id).links[s] ??= pagina;
+      };
       const doItem = new Map(titulos.filter((t) => t.wikidata).map((t) => [t.wikidata, t]));
-      if (!doItem.size) return achadas;
-      const lista = (prefixo, nomes) => [...nomes].map((n) => `${prefixo}:${n}`).join(" ");
-      const resposta = await noWikidata(`SELECT ?item ?qual ?numero WHERE { VALUES ?item { ${lista("wd", doItem.keys())} } VALUES ?qual { ${lista("wdt", Object.keys(NO_WIKIDATA))} } ?item ?qual ?numero }`, sinal);
-      for (const { item, qual, numero } of resposta.results?.bindings || []) {
-        const t = doItem.get(item.value.split("/").pop());
-        const [s, pagina] = NO_WIKIDATA[qual.value.split("/").pop()] || [];
-        const endereco = t && s && paginaNoServico({ s }, pagina(numero.value));
-        if (endereco) achadas.get(t.id)[s] ??= endereco;
+      if (doItem.size) {
+        const lista = (prefixo, nomes) => [...nomes].map((n) => `${prefixo}:${n}`).join(" ");
+        const resposta = await noWikidata(`SELECT ?item ?qual ?numero WHERE { VALUES ?item { ${lista("wd", doItem.keys())} } VALUES ?qual { ${lista("wdt", Object.keys(NO_WIKIDATA))} } ?item ?qual ?numero }`, sinal).catch((erro) => {
+          if (!links) throw erro;
+        });
+        for (const { item, qual, numero } of resposta?.results?.bindings || []) {
+          const [s, pagina] = NO_WIKIDATA[qual.value.split("/").pop()] || [];
+          if (s) guardar(doItem.get(item.value.split("/").pop()), s, pagina(numero.value));
+        }
       }
+      const faltam = links ? titulos.filter((t) => t.tmdb && t.em.map(quemAbre).some((s) => COM_LINKS.has(s) && !achadas.get(t.id).links[s])) : [];
+      for (let i = 0; i < faltam.length; i += LINKS_POR_VEZ) await Promise.all(faltam.slice(i, i + LINKS_POR_VEZ).map(async (t) => {
+        try {
+          const { opcoes } = await porLinks(`${CAMINHO[t.tipo]}/${t.tmdb}`, sinal);
+          for (const { servico, link } of opcoes) guardar(t, NOS_LINKS[servico], link);
+        } catch {
+          achadas.get(t.id).faltou = true;
+        }
+      }));
       return achadas;
     },
 

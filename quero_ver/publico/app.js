@@ -12,7 +12,7 @@ import { ErroDaFonte, avisar, h, icone } from "./js/base.js";
 import { fonteClaude } from "./js/claude.js";
 import { criarFicha } from "./js/ficha.js";
 import { guardaDaNuvem, guardaDoClaude } from "./js/guarda.js";
-import { acharPaginasDaLista, conferirOnde, estado, ligarFonte, ligarGuarda, ouvir, procurarOQueFalta } from "./js/nucleo.js";
+import { acharPaginasDaLista, conferirOnde, estado, ligarFonte, ligarGuarda, ligarLinks, ouvir, procurarOQueFalta } from "./js/nucleo.js";
 import { lerCapas } from "./js/originais.js";
 import { explicar } from "./js/pecas.js";
 import { criarPergunta } from "./js/pergunta.js";
@@ -40,7 +40,7 @@ const telas = {
   estante: criarTelaEstante({ aoVoltar }),
   catalogos: criarTelaCatalogos(),
   sorteio: criarTelaSorteio(),
-  ajustes: criarTelaAjustes({ aoVoltar, aoSair: sair, aoMudarChave: () => ligarTmdb(true), versao: VERSAO }),
+  ajustes: criarTelaAjustes({ aoVoltar, aoSair: sair, aoMudarChave: () => ligarTmdb(true), aoMudarLinks, versao: VERSAO }),
 };
 const ficha = criarFicha(document.getElementById("ficha"), { aoFechar: () => voltar(`#${atual}`) });
 const pergunta = criarPergunta(document.getElementById("pergunta"));
@@ -165,6 +165,12 @@ function ligarTmdb(tem) {
   if (tem !== (estado.fonte !== null) || estado.procurandoFonte) ligarFonte(tem ? fonteTmdb() : null);
 }
 
+/** A chave dos links entrou ou mudou: os títulos da lista que ficaram sem página são procurados já. */
+function aoMudarLinks(links) {
+  ligarLinks(links);
+  acharPaginasDaLista();
+}
+
 /** O convite do link da primeira vez: sem ele, o servidor não deixa ninguém criar a senha. */
 const convite = () => location.hash.match(/^#convite-([0-9a-f]{32})$/)?.[1];
 
@@ -195,6 +201,7 @@ async function abrirPorta() {
     }
     if (convite()) history.replaceState(null, "", location.pathname + location.search);
     ligarTmdb(servidor.temChave);
+    ligarLinks(servidor.links || null);
     if (!servidor.temChave && !estado.ajustes.comecou && (await porta.chave())) ligarTmdb(true);
     if (!estado.ajustes.comecou) await porta.streamings();
     porta.fechar();

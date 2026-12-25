@@ -1,11 +1,12 @@
 /**
- * O servidor do Quero Ver, um Worker da Cloudflare. Faz três coisas, todas em /api (o resto do endereço são os arquivos do
+ * O servidor do Quero Ver, um Worker da Cloudflare. Faz quatro coisas, todas em /api (o resto do endereço são os arquivos do
  * app, que o arquivos.js entrega):
  *
  * - guarda a lista na internet, para ela voltar inteira num celular novo ou resetado (POST /api/trocar);
  * - confere quem entra: o app tem um dono só, que cria a senha na primeira vez (/api/comecar, /api/entrar, /api/senha), e,
  *   com um CONVITE nos segredos do Worker, só pelo link que o traz: sem isso, a senha seria de quem achasse o endereço antes;
- * - pergunta ao TMDB no lugar do celular, para a chave nunca sair daqui (GET /api/tmdb/..., PUT /api/chave).
+ * - pergunta ao TMDB no lugar do celular, para a chave nunca sair daqui (GET /api/tmdb/..., PUT /api/chave);
+ * - sabe a página de cada título dentro dos streamings, para o Abrir cair nela (GET /api/links/..., PUT /api/links/chave).
  *
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
  */
@@ -13,6 +14,8 @@
 import { entregar } from "./arquivos.js";
 
 const TMDB = "https://api.themoviedb.org/3";
+/** A Streaming Availability API, do Movie of the Night. O plano grátis dá mil perguntas por mês e deixa guardar as respostas. */
+const LINKS = "https://api.movieofthenight.com/v4";
 
 /** O que o app pergunta ao TMDB; qualquer outro caminho é recusado. */
 const PERGUNTAS = /^(search\/multi|(movie|tv)\/\d+(\/watch\/providers|\/recommendations)?|tv\/\d+\/season\/\d+|collection\/\d+|discover\/(movie|tv)|watch\/providers\/(movie|tv))$/;
@@ -21,6 +24,16 @@ const ID_DE_ITEM = /^(titulos|ajustes)\/[A-Za-z0-9_.~:@+-]{1,150}$/;
 /** Em cada direção. Cem fichas gastam uns 2 ms de processador, e o plano grátis da Cloudflare dá 10 por pedido. */
 const ITENS_POR_VEZ = 100;
 const UM_ANO = 60 * 60 * 24 * 365;
+
+const UMA_HORA = 60 * 60 * 1000;
+/** As páginas de um título valem por um mês; o título sem nenhuma é perguntado de novo depois de uma semana. */
+const VALIDADE_DOS_LINKS = 30 * 24 * UMA_HORA;
+const VALIDADE_DE_NENHUM = 7 * 24 * UMA_HORA;
+/** Com as perguntas do mês acabadas ou a chave recusada, o servidor espera isto para perguntar de novo. */
+const PAUSA_DOS_LINKS = UMA_HORA;
+/** Quanto uma pergunta dos links pode demorar, e a espera antes de repetir a que foi recusada pela pressa. */
+const ESPERA_DOS_LINKS = 10_000;
+const FOLGA_DOS_LINKS = 1500;
 
 /** Dez senhas erradas fecham a porta por 15 minutos. */
 const ERROS_ATE_FECHAR = 10;
@@ -32,6 +45,7 @@ const TABELAS = [
   "CREATE INDEX IF NOT EXISTS itens_por_ordem ON itens (ordem)",
   "CREATE TABLE IF NOT EXISTS segredos (nome TEXT PRIMARY KEY, valor TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS passes (marca TEXT PRIMARY KEY, criado INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS links (titulo TEXT PRIMARY KEY, opcoes TEXT NOT NULL, em INTEGER NOT NULL)",
 ];
 
 /** O erro que o app sabe explicar: o número do HTTP e uma palavra. */
@@ -189,14 +203,98 @@ async function tmdb(url, ambiente) {
   return new Response(resposta.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": `private, max-age=${validade}` } });
 }
 
-async function guardarChave(pedido, ambiente) {
+/** A chave que a pessoa colou, sem espaço em volta. */
+async function chaveDo(pedido) {
   const chave = String((await corpoDo(pedido)).chave ?? "").trim();
   if (!/^[\w.-]{20,600}$/.test(chave)) throw new Recusa(422, "chave");
+  return chave;
+}
+
+async function guardarChave(pedido, ambiente) {
+  const chave = await chaveDo(pedido);
   const resposta = await perguntarAoTmdb(ambiente, chave, "configuration");
   if (resposta.status === 401) throw new Recusa(422, "chave");
   if (!resposta.ok) throw new Recusa(502, "fora");
   await segredos(ambiente.BANCO).guardar("tmdb", chave);
   return responder({ ok: true });
+}
+
+/* As páginas dos títulos nos streamings. Na gaveta dos segredos, `links` é {chave, desde} e `links-pausa`, {porque, ate}. */
+
+const lerJson = async (gaveta, nome) => JSON.parse((await gaveta.ler(nome)) || "null");
+
+/** O que o app precisa saber dos links: desde quando há chave e por que eles estão parados. Sem chave, null. */
+async function estadoDosLinks(gaveta) {
+  const guardada = await lerJson(gaveta, "links");
+  if (!guardada) return null;
+  const pausa = await lerJson(gaveta, "links-pausa");
+  return { desde: guardada.desde, parados: pausa?.ate > Date.now() ? pausa.porque : null };
+}
+
+/** As páginas de um título ("movie/2565") nos streamings do Brasil: [{servico, link}]. A API devolve todas de uma vez. */
+async function perguntarPelosLinks(ambiente, chave, titulo) {
+  const endereco = `${ambiente.LINKS || LINKS}/shows/${encodeURIComponent(titulo)}?country=br&series_granularity=show`;
+  const pedir = () => fetch(endereco, { headers: { accept: "application/json", "x-api-key": chave }, signal: AbortSignal.timeout(ESPERA_DOS_LINKS) }).catch(() => {
+    throw new Recusa(502, "fora");
+  });
+  let resposta = await pedir();
+  // O mesmo 429 serve para a pressa e para a cota do mês: só o segundo seguido diz que ela acabou.
+  if (resposta.status === 429) {
+    await new Promise((segue) => setTimeout(segue, ambiente.FOLGA ?? FOLGA_DOS_LINKS));
+    resposta = await pedir();
+  }
+  if (resposta.status === 404) return [];
+  const dados = await resposta.json().catch(() => null);
+  if (!resposta.ok) {
+    // A documentação não diz o número de cada recusa: o motivo que vem escrito desempata.
+    const motivo = String(dados?.message ?? "");
+    if ([402, 429].includes(resposta.status) || /quota|limit/i.test(motivo)) throw new Recusa(429, "cota");
+    if ([401, 403].includes(resposta.status) || /api.?key/i.test(motivo)) throw new Recusa(424, "chave");
+  }
+  if (!resposta.ok || !dados) throw new Recusa(502, "fora");
+  const opcoes = dados.streamingOptions?.br || [];
+  const unicas = new Map(opcoes.map((o) => [`${o.service?.id} ${o.link}`, { servico: o.service?.id, link: o.link }]));
+  return [...unicas.values()].filter((o) => typeof o.servico === "string" && /^https:\/\/\S+$/.test(o.link));
+}
+
+/** Cada título é perguntado uma vez e fica guardado. Sem resposta nova, vale a de antes, mesmo vencida. */
+async function links(titulo, ambiente) {
+  const banco = ambiente.BANCO;
+  const agora = Date.now();
+  const linha = await banco.prepare("SELECT opcoes, em FROM links WHERE titulo = ?1").bind(titulo).first();
+  const deAntes = linha && JSON.parse(linha.opcoes);
+  if (deAntes && agora - linha.em < (deAntes.length ? VALIDADE_DOS_LINKS : VALIDADE_DE_NENHUM)) return responder({ opcoes: deAntes });
+  const gaveta = segredos(banco);
+  try {
+    const { chave } = (await lerJson(gaveta, "links")) || {};
+    if (!chave) throw new Recusa(424, "chave");
+    const pausa = await lerJson(gaveta, "links-pausa");
+    if (pausa?.ate > agora) throw new Recusa(pausa.porque === "cota" ? 429 : 424, pausa.porque);
+    const opcoes = await perguntarPelosLinks(ambiente, chave, titulo).catch(async (erro) => {
+      if (erro instanceof Recusa && erro.message !== "fora") await gaveta.guardar("links-pausa", JSON.stringify({ porque: erro.message, ate: agora + PAUSA_DOS_LINKS }));
+      throw erro;
+    });
+    await banco.prepare("INSERT INTO links (titulo, opcoes, em) VALUES (?1, ?2, ?3) ON CONFLICT (titulo) DO UPDATE SET opcoes = excluded.opcoes, em = excluded.em").bind(titulo, JSON.stringify(opcoes), agora).run();
+    return responder({ opcoes });
+  } catch (erro) {
+    if (erro instanceof Recusa && deAntes) return responder({ opcoes: deAntes });
+    throw erro;
+  }
+}
+
+async function guardarChaveDosLinks(pedido, ambiente) {
+  const chave = await chaveDo(pedido);
+  let parados = null;
+  // Um filme que não sai do ar serve de prova. A chave certa com as perguntas do mês acabadas também vale.
+  await perguntarPelosLinks(ambiente, chave, "movie/238").catch((erro) => {
+    if (erro.message !== "cota") throw erro.message === "chave" ? new Recusa(422, "chave") : erro;
+    parados = "cota";
+  });
+  const desde = Date.now();
+  const gaveta = segredos(ambiente.BANCO);
+  await gaveta.guardar("links", JSON.stringify({ chave, desde }));
+  await gaveta.guardar("links-pausa", JSON.stringify(parados && { porque: parados, ate: desde + PAUSA_DOS_LINKS }));
+  return responder({ desde, parados });
 }
 
 async function atender(pedido, ambiente) {
@@ -207,7 +305,7 @@ async function atender(pedido, ambiente) {
     case "GET /api/estado": {
       const gaveta = segredos(banco);
       const temSenha = Boolean(await gaveta.ler("senha"));
-      return responder({ app: "quero-ver", temSenha, temChave: Boolean(await gaveta.ler("tmdb")), pedeConvite: !temSenha && Boolean(ambiente.CONVITE) });
+      return responder({ app: "quero-ver", temSenha, temChave: Boolean(await gaveta.ler("tmdb")), links: await estadoDosLinks(gaveta), pedeConvite: !temSenha && Boolean(ambiente.CONVITE) });
     }
     case "POST /api/comecar": {
       const { senha, convite } = await corpoDo(pedido);
@@ -225,6 +323,8 @@ async function atender(pedido, ambiente) {
       return trocar(pedido, banco);
     case "PUT /api/chave":
       return guardarChave(pedido, ambiente);
+    case "PUT /api/links/chave":
+      return guardarChaveDosLinks(pedido, ambiente);
     case "POST /api/senha": {
       // Senha nova tira o passe dos outros aparelhos: é o jeito de fechar a porta de um celular perdido.
       const { atual, nova } = await corpoDo(pedido);
@@ -239,6 +339,8 @@ async function atender(pedido, ambiente) {
       return responder({ ok: true }, 200, { "set-cookie": cookieDo("", 0) });
   }
   if (pedido.method === "GET" && url.pathname.startsWith("/api/tmdb/")) return tmdb(url, ambiente);
+  const titulo = pedido.method === "GET" && url.pathname.match(/^\/api\/links\/((?:movie|tv)\/\d{1,9})$/)?.[1];
+  if (titulo) return links(titulo, ambiente);
   throw new Recusa(404, "sumiu");
 }
 

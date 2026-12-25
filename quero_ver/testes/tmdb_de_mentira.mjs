@@ -1,7 +1,7 @@
 /**
  * Um TMDB de mentira para os testes: responde nos mesmos caminhos e no mesmo formato, com uns poucos títulos inventados
  * a partir de títulos de verdade. Os números de provedor são os que o TMDB usa no Brasil para os serviços mais comuns.
- * Junto dele, o Wikidata, com a página de alguns desses títulos nos streamings.
+ * Junto dele, o Wikidata e a API dos links diretos, com a página de alguns desses títulos nos streamings.
  */
 
 const PROVEDORES = {
@@ -90,6 +90,22 @@ export function responderWikidata(consulta) {
     .filter(([p]) => pedidos("wdt").includes(p))
     .map(([p, numero]) => ({ item: uri("entity", q), qual: uri("prop/direct", p), numero: { type: "literal", value: numero } })));
   return { head: { vars: ["item", "qual", "numero"] }, results: { bindings } };
+}
+
+export const CHAVE_DOS_LINKS = "chave-de-mentira-dos-links-diretos";
+/** As páginas que a API dos links conhece, por título: [serviço, jeito de ver, endereço]. */
+const NOS_LINKS = {
+  "movie/900002": [["hbo", "subscription", "https://play.hbomax.com/movie/88888888-2222-3333-4444-555555555555"], ["apple", "rent", "https://tv.apple.com/br/movie/o-farol-sumido/umc.cmc.mentira0filme0sumido?playableId=tvs.1"], ["apple", "buy", "https://tv.apple.com/br/movie/o-farol-sumido/umc.cmc.mentira0filme0sumido?playableId=tvs.1"]],
+  "tv/76331": [["hbo", "subscription", "https://play.hbomax.com/show/77777777-2222-3333-4444-555555555555"]],
+  "movie/496243": [["prime", "subscription", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.66666666-2222-3333-4444-555555555555"]],
+};
+
+/** O que a API responde a GET /shows/movie%2F900002. A resposta de verdade traz bem mais do que o app usa. */
+export function responderLinks(url, chave) {
+  if (chave !== CHAVE_DOS_LINKS) return [401, { message: "Invalid API key" }];
+  const titulo = decodeURIComponent(url.pathname.split("/shows/")[1] || "");
+  if (!NOS_LINKS[titulo]) return [404, { message: "Show not found" }];
+  return [200, { itemType: "show", tmdbId: titulo, streamingOptions: { br: NOS_LINKS[titulo].map(([id, type, link]) => ({ service: { id, name: id, homePage: "https://exemplo.invalid/" }, type, link, expiresSoon: false, availableSince: 1 })) } }];
 }
 
 const SINOPSE = "Uma família importante aceita cuidar do planeta mais perigoso do universo, o único que produz a substância mais valiosa que existe. Quando a traição chega, o herdeiro foge para o deserto e precisa ganhar a confiança do povo de lá.";

@@ -1,4 +1,4 @@
-/** O servidor: quem entra, a lista que volta inteira num celular novo e as perguntas ao TMDB. */
+/** O servidor: quem entra, a lista que volta inteira num celular novo e as perguntas ao TMDB e à API dos links. */
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -6,20 +6,28 @@ import { afterEach, beforeEach, test } from "node:test";
 import { arquivosDoApp } from "../ferramentas/empacotar.mjs";
 import { montar } from "../servidor/index.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
+import { CHAVE_DOS_LINKS, responderLinks } from "./tmdb_de_mentira.mjs";
 
 const CASA = "https://app.exemplo";
 const CHAVE = "chave-de-mentira-para-o-teste";
 const servidor = montar(arquivosDoApp());
 let ambiente;
 let perguntas;
+/** O que a API dos links responde no lugar do de sempre: [status, dados], um por pergunta. */
+let recusas;
 const fetchDeVerdade = globalThis.fetch;
 
 beforeEach(() => {
-  ambiente = { BANCO: bancoDeMentira() };
+  ambiente = { BANCO: bancoDeMentira(), FOLGA: 0 };
   perguntas = [];
+  recusas = [];
   globalThis.fetch = async (endereco, opcoes) => {
     const url = new URL(endereco);
     perguntas.push({ url, opcoes });
+    if (url.hostname === "api.movieofthenight.com") {
+      const [status, dados] = recusas.shift() || responderLinks(url, opcoes.headers["x-api-key"]);
+      return new Response(JSON.stringify(dados), { status });
+    }
     const chave = url.searchParams.get("api_key") || opcoes.headers.authorization?.slice(7);
     if (chave !== CHAVE && !chave?.startsWith("eyJ")) return new Response("{}", { status: 401 });
     if (url.pathname.endsWith("/movie/404")) return new Response("{}", { status: 404 });
@@ -48,7 +56,7 @@ const titulo = (id, nome, mudou) => ({ id: `titulos/${id}`, dados: { titulo: nom
 
 test("celular resetado: entra com a senha e a lista volta inteira", async () => {
   const antigo = aparelho();
-  assert.deepEqual((await antigo("GET", "/api/estado")).dados, { app: "quero-ver", temSenha: false, temChave: false, pedeConvite: false });
+  assert.deepEqual((await antigo("GET", "/api/estado")).dados, { app: "quero-ver", temSenha: false, temChave: false, links: null, pedeConvite: false });
   assert.equal((await antigo("POST", "/api/comecar", { senha: "pipoca doce" })).status, 200);
   const ida = await antigo("POST", "/api/trocar", {
     desde: 0,
@@ -187,6 +195,116 @@ test("o servidor não vira ponte para outros caminhos do TMDB", async () => {
   for (const caminho of ["account", "movie/1/rating", "movie/../account", "authentication/token/new", "person/1/recommendations", "movie/x/recommendations", "collection/2344/images", "tv/70523/season/2/images", "movie/1/season/2"])
     assert.equal((await dono("GET", `/api/tmdb/${caminho}`)).status, 404, caminho);
   assert.equal(perguntas.length, antes);
+});
+
+/** Um aparelho que já entrou, com a chave dos links guardada. */
+async function comLinks() {
+  const dono = aparelho();
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  assert.equal((await dono("PUT", "/api/links/chave", { chave: CHAVE_DOS_LINKS })).status, 200);
+  perguntas = [];
+  return dono;
+}
+const FAROL = [
+  { servico: "hbo", link: "https://play.hbomax.com/movie/88888888-2222-3333-4444-555555555555" },
+  { servico: "apple", link: "https://tv.apple.com/br/movie/o-farol-sumido/umc.cmc.mentira0filme0sumido?playableId=tvs.1" },
+];
+
+test("os links diretos: só com a chave certa, e cada título é perguntado uma vez só", async () => {
+  const dono = aparelho();
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  assert.equal((await aparelho()("GET", "/api/links/movie/900002")).status, 401);
+  assert.equal((await aparelho()("PUT", "/api/links/chave", { chave: CHAVE_DOS_LINKS })).status, 401);
+  assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados, { erro: "chave" });
+  const errada = await dono("PUT", "/api/links/chave", { chave: "uma-chave-que-ninguem-conhece" });
+  assert.deepEqual([errada.status, errada.dados.erro], [422, "chave"]);
+  assert.equal((await dono("GET", "/api/estado")).dados.links, null);
+  const guardada = await dono("PUT", "/api/links/chave", { chave: ` ${CHAVE_DOS_LINKS}\n` });
+  assert.ok(guardada.dados.desde > 0 && guardada.dados.parados === null);
+  assert.deepEqual((await dono("GET", "/api/estado")).dados.links, guardada.dados);
+
+  perguntas = [];
+  assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados.opcoes, FAROL, "o alugar e o comprar na mesma página viram um só");
+  const [{ url, opcoes }] = perguntas;
+  assert.equal(url.href, "https://api.movieofthenight.com/v4/shows/movie%2F900002?country=br&series_granularity=show");
+  assert.equal(opcoes.headers["x-api-key"], CHAVE_DOS_LINKS);
+  assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados.opcoes, FAROL);
+  assert.deepEqual((await dono("GET", "/api/links/tv/1")).dados.opcoes, [], "o que a API não conhece também fica guardado");
+  assert.deepEqual((await dono("GET", "/api/links/tv/1")).dados.opcoes, []);
+  assert.equal(perguntas.length, 2);
+  for (const torto of ["person/1", "movie/x", "movie/1/images", "movie/", "movie/1234567890"]) assert.equal((await dono("GET", `/api/links/${torto}`)).status, 404, torto);
+  assert.equal(perguntas.length, 2);
+});
+
+test("as páginas guardadas são perguntadas de novo depois de um mês, e as que faltam, depois de uma semana", async (t) => {
+  const dono = await comLinks();
+  const comeco = Date.now();
+  const dia = 24 * 60 * 60 * 1000;
+  let agora = comeco;
+  t.mock.method(Date, "now", () => agora);
+  const pedir = async () => {
+    const antes = perguntas.length;
+    for (const titulo of ["movie/900002", "tv/1"]) await dono("GET", `/api/links/${titulo}`);
+    return perguntas.slice(antes).map((p) => decodeURIComponent(p.url.pathname.split("/").pop()));
+  };
+  assert.deepEqual(await pedir(), ["movie/900002", "tv/1"]);
+  agora = comeco + 6 * dia;
+  assert.deepEqual(await pedir(), []);
+  agora = comeco + 8 * dia;
+  assert.deepEqual(await pedir(), ["tv/1"]);
+  agora = comeco + 31 * dia;
+  assert.deepEqual(await pedir(), ["movie/900002", "tv/1"]);
+});
+
+test("com as perguntas do mês acabadas, vale o que já foi achado, e o servidor não insiste", async (t) => {
+  const dono = await comLinks();
+  await dono("GET", "/api/links/movie/900002");
+  const cheia = [429, { message: "Too many requests" }];
+  recusas = [cheia];
+  assert.deepEqual((await dono("GET", "/api/links/tv/76331")).dados.opcoes.map((o) => o.servico), ["hbo"], "a recusa pela pressa passa na segunda vez");
+  assert.equal((await dono("GET", "/api/estado")).dados.links.parados, null);
+
+  perguntas = [];
+  recusas = [cheia, cheia];
+  const recusada = await dono("GET", "/api/links/movie/496243");
+  assert.deepEqual([recusada.status, recusada.dados.erro], [429, "cota"]);
+  assert.equal((await dono("GET", "/api/estado")).dados.links.parados, "cota");
+  assert.equal((await dono("GET", "/api/links/tv/1")).status, 429);
+  assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados.opcoes, FAROL);
+  assert.equal(perguntas.length, 2, "parado, só responde o que já sabe");
+
+  // Vencida, a página guardada ainda vale enquanto não vem outra; passada a hora, o servidor pergunta de novo.
+  const agora = Date.now();
+  t.mock.method(Date, "now", () => agora + 40 * 24 * 60 * 60 * 1000);
+  recusas = [[403, { message: "You have exceeded your monthly quota" }]];
+  assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados.opcoes, FAROL);
+  assert.equal((await dono("GET", "/api/estado")).dados.links.parados, "cota", "a recusa que fala de cota não é da chave");
+  t.mock.method(Date, "now", () => agora + 41 * 24 * 60 * 60 * 1000);
+  assert.equal((await dono("GET", "/api/estado")).dados.links.parados, null);
+  assert.equal((await dono("GET", "/api/links/movie/496243")).status, 200);
+});
+
+test("a chave dos links recusada depois para tudo até a troca; a queda da API não para nada", async () => {
+  const dono = await comLinks();
+  recusas = [[500, {}]];
+  assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados, { erro: "fora" });
+  assert.equal((await dono("GET", "/api/estado")).dados.links.parados, null);
+  recusas = [[400, { message: "Invalid API key" }]];
+  assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados, { erro: "chave" }, "vale o motivo escrito");
+  assert.equal((await dono("GET", "/api/estado")).dados.links.parados, "chave");
+  assert.equal((await dono("GET", "/api/links/movie/900002")).status, 424);
+  assert.equal((await dono("PUT", "/api/links/chave", { chave: CHAVE_DOS_LINKS })).dados.parados, null);
+  assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados.opcoes, FAROL);
+});
+
+test("a chave certa com as perguntas do mês acabadas é guardada, e o app fica sabendo", async () => {
+  const dono = aparelho();
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  recusas = [[429, {}], [429, {}]];
+  assert.equal((await dono("PUT", "/api/links/chave", { chave: CHAVE_DOS_LINKS })).dados.parados, "cota");
+  recusas = [[503, {}]];
+  assert.deepEqual((await dono("PUT", "/api/links/chave", { chave: "outra-chave-com-a-api-fora-do-ar" })).dados, { erro: "fora" });
+  assert.equal((await dono("GET", "/api/estado")).dados.links.parados, "cota", "sem conferir, a de antes continua");
 });
 
 test("pedido torto é recusado", async () => {

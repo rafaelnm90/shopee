@@ -8,7 +8,7 @@ import { ErroDaFonte, hoje, idDoNome, normalizar } from "./base.js";
 import { andamento, anotar, daTemporada, emDia, episodiosDe } from "./episodios.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
 import { paginaConferida } from "./paginas.js";
-import { exemploDaPagina } from "./servicos.js";
+import { exemploDaPagina, quemAbre } from "./servicos.js";
 import { mesmaObra, tituloConferido } from "./titulo.js";
 
 const UM_DIA = 24 * 60 * 60 * 1000;
@@ -19,7 +19,7 @@ const FICHAS_POR_ABERTURA = 40;
 const ESPERA_DA_SEQUENCIA = 20_000;
 /** Quantos títulos vão em cada pergunta de onde estão. */
 const ONDE_POR_VEZ = 10;
-/** Quantos títulos vão em cada procura de páginas, e em quantos streamings cada um é procurado. */
+/** Quantos títulos vão em cada procura de páginas, e em quantos streamings o Claude procura cada um. */
 const PAGINAS_POR_VEZ = 8;
 const STREAMINGS_POR_TITULO = 3;
 const ESPERA_DE_QUEM_ESCOLHE = 4000;
@@ -39,6 +39,8 @@ export const estado = {
   ajustes: { meus: [], placa: "", comecou: false },
   guarda: null,
   fonte: null,
+  /** Os links diretos que o servidor acha: {desde, parados}. Sem a chave deles, null. */
+  links: null,
   nuvem: null,
   /** O app está aberto dentro do Claude, e não instalado pelo Chrome. */
   noClaude: false,
@@ -235,7 +237,7 @@ export function juntarFicha(antes, ficha, meus, agora = Date.now()) {
     ...antes,
     ...Object.fromEntries(Object.entries(campos).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length))),
     // O onde assistir troca inteiro, porque o streaming de que o título saiu não pode ficar; as páginas já achadas ficam.
-    onde: comLinks(ficha.onde, (s) => s.link || linksDe(antes.onde)[s.s]),
+    onde: comLinks(ficha.onde, (s) => s.link || linksDe(antes.onde)[quemAbre(s)]),
     sinopseEmIngles: ficha.sinopse ? ficha.sinopseEmIngles : antes.sinopseEmIngles,
     id: antes.id,
     estado: antes.estado,
@@ -360,8 +362,8 @@ function agendarProcura() {
 
 const GRUPOS_DO_ONDE = ["assinatura", "gratis", "aluguel", "compra"];
 
-/** Os endereços que o onde assistir já tem: {streaming: endereço}. */
-const linksDe = (onde) => Object.fromEntries(GRUPOS_DO_ONDE.flatMap((g) => onde?.[g] || []).filter((s) => s.link).map((s) => [s.s, s.link]));
+/** Os endereços que o onde assistir já tem, por quem abre o título: {streaming: endereço}. */
+const linksDe = (onde) => Object.fromEntries(GRUPOS_DO_ONDE.flatMap((g) => onde?.[g] || []).filter((s) => s.link).map((s) => [quemAbre(s), s.link]));
 
 /** O onde assistir com o endereço que `achar` der a cada streaming. */
 function comLinks(onde, achar) {
@@ -382,16 +384,24 @@ const jaProcurados = new Set();
 /** O título com as páginas que o app sabe dele: a conferida vale mais que a que ele achou. */
 export function comPaginas(t) {
   const { links = {}, em = t.paginasEm } = paginas.get(t.id) || {};
-  return { ...t, onde: comLinks(t.onde, (s) => paginaConferida(s, t) || s.link || links[s.s]), paginasEm: em };
+  return { ...t, onde: comLinks(t.onde, (s) => paginaConferida(s, t) || s.link || links[quemAbre(s)]), paginasEm: em };
 }
 
 export const procurandoPagina = (t) => procurando.has(t.id);
 
+/** O que o servidor diz dos links diretos. Com uma chave nova, o que foi procurado antes dela é procurado de novo. */
+export function ligarLinks(links) {
+  if (links?.desde !== estado.links?.desde) jaProcurados.clear();
+  estado.links = links;
+  mudou();
+}
+
 /** Os streamings em que falta achar a página do título, os da pessoa primeiro; sem assinatura nenhuma, os do aluguel. */
 export function ondeFaltaPagina(t) {
-  if (t.paginasEm && t.paginasEm >= (t.ondeEm || 0)) return [];
+  if (t.paginasEm && t.paginasEm >= Math.max(t.ondeEm || 0, estado.links?.desde || 0)) return [];
   const daAssinatura = ondeVer(t, estado.ajustes.meus);
-  return (daAssinatura.length ? daAssinatura : ondeAlugar(t)).slice(0, STREAMINGS_POR_TITULO).filter((s) => !s.link && exemploDaPagina(s));
+  // Fora do Claude, uma pergunta só traz todos os streamings do título.
+  return (daAssinatura.length ? daAssinatura : ondeAlugar(t)).slice(0, estado.fonte?.automatica ? Infinity : STREAMINGS_POR_TITULO).filter((s) => !s.link && exemploDaPagina(s));
 }
 
 /** Procura as páginas que faltam. As dos títulos da lista ficam guardadas com eles; sem resposta, o Abrir segue pela busca. */
@@ -404,13 +414,13 @@ export async function acharPaginas(titulos) {
     const leva = quais.slice(i, i + PAGINAS_POR_VEZ);
     for (const t of leva) procurando.add(t.id) && jaProcurados.add(vez(t));
     mudou();
-    const achadas = await fonte.paginas(leva.map((t) => ({ ...t, em: ondeFaltaPagina(t) }))).catch(() => null);
+    const achadas = await fonte.paginas(leva.map((t) => ({ ...t, em: ondeFaltaPagina(t) })), { links: Boolean(estado.links) }).catch(() => null);
     for (const t of leva) {
       procurando.delete(t.id);
       if (!achadas) continue;
-      const doTitulo = { links: { ...linksDe(t.onde), ...achadas.get(t.id) }, em: Date.now() };
-      paginas.set(t.id, doTitulo);
-      if (estado.titulos.has(t.id)) guardar(comPaginas(estado.titulos.get(t.id)));
+      const { links = {}, faltou } = achadas.get(t.id) || {};
+      paginas.set(t.id, { links: { ...linksDe(t.onde), ...links }, em: faltou ? undefined : Date.now() });
+      if (estado.titulos.has(t.id) && !(faltou && !Object.keys(links).length)) guardar(comPaginas(estado.titulos.get(t.id)));
     }
     mudou();
     // O limite do Claude ou a internet acabou: o resto fica para a próxima abertura do app.

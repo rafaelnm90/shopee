@@ -33,7 +33,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   Por isso o Abrir vai à página do título dentro do streaming e, sem ela, à busca ou à entrada dele, nunca a outro site.
 - 25/12/2026, em dois vídeos do Abrir: um filme do NetMovies caiu na busca do JustWatch, e um da HBO Max, na tela inicial, com
   o filme para achar à mão ("Mais um erro"). Por isso todo streaming do Brasil tem o próprio endereço no app, o que não tem
-  fica sem o Abrir, e, quando só dá para chegar à tela inicial, o nome do título vai copiado, para colar na busca de lá.
+  fica sem o Abrir, e, quando só dá para chegar à tela inicial, o nome do título vai copiado, para colar na busca de lá. E,
+  com a chave dos links diretos nos ajustes, o servidor acha a página de quase todo título.
 - 25/12/2026: "não tem lupa para pesquisar o filme e série dentro de casa streaming nem no aplicativo como um todo
   pesquisando em todos os streamings". Por isso há duas: a da tela inicial procura em todos, e a dos catálogos, no streaming
   escolhido, com o que está nos outros logo embaixo.
@@ -59,7 +60,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 
 ## Onde fica cada coisa
 
-- `servidor/index.js`: o Worker. Guarda a lista, confere a senha e pergunta ao TMDB com a chave, que nunca vai ao celular.
+- `servidor/index.js`: o Worker. Guarda a lista, confere a senha e pergunta ao TMDB e à API dos links diretos com as chaves,
+  que nunca vão ao celular.
 - `servidor/arquivos.js`: entrega os arquivos de `publico/`, que vão dentro do Worker, e diz de que sites a página pode puxar algo.
 - `publico/app.js`: o arranque, a escolha entre os dois jeitos de abrir e as rotas.
 - `publico/js/`:
@@ -67,7 +69,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `guarda.js`: onde a lista fica (celular e internet, ou banco do artifact).
   - `tmdb.js` e `claude.js`: de onde vêm os dados. Os dois entregam o título no mesmo formato.
   - `servicos.js` e `paginas.js`: os streamings, como é a página de um título em cada um e as que já foram conferidas.
-    As que faltam, o `nucleo.js` procura: pelo Claude ou, no app instalado, pelo Wikidata.
+    As que faltam, o `nucleo.js` procura: pelo Claude ou, no app instalado, pelo Wikidata e, o que ele não tem, pelos links
+    diretos.
   - `filtros.js`: filtro, ordem, gosto e sorteio, e o que as pesquisas do Claude já acharam para cada escolha.
   - `busca.js`: a lupa, a mesma na tela inicial e nos catálogos. Dentro do Claude, a procura vem em duas partes: os nomes na
     frente e o onde depois; o que a pessoa pôs na lista antes do onde chegar, o `nucleo.js` pergunta depois.
@@ -90,7 +93,7 @@ npm run carimbar                     # depois de mexer em publico/: sem isso o c
 node ferramentas/para_o_claude.mjs PASTA   # a pasta para publicar a versão do Claude
 ```
 
-No `npm run ver`, a chave do TMDB é `chave-de-mentira-para-o-teste`.
+No `npm run ver`, a chave do TMDB é `chave-de-mentira-para-o-teste`, e a dos links diretos, `chave-de-mentira-dos-links-diretos`.
 
 ## Atualizar a versão do Claude
 
@@ -113,6 +116,13 @@ O site do TMDB (`www.themoviedb.org`) fecha as páginas dele aos robôs de IA, e
 do site; e o fim do endereço de um título, no `paginas.js`, da pesquisa na web ou do próprio endereço, copiado por alguém.
 Nesse dia, o `paginas.js` tinha 226 páginas, 213 delas da HBO Max.
 
+Os links diretos vêm da [Streaming Availability API](https://docs.movieofthenight.com/), do Movie of the Night, que sabe a
+página de cada título na HBO Max, Netflix, Prime Video, Disney+, Globoplay, Crunchyroll, Mercado Play, Pluto TV e outros do
+Brasil. O plano grátis dá mil consultas por mês, sem cobrar o que passar, e deixa guardar as respostas: por isso o servidor
+pergunta uma vez por título, só do que o Wikidata não tem, e guarda por um mês (na tabela `links`). Com as consultas do mês
+acabadas, vale o que já está guardado. Na HBO Max, a tabela e o Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de
+102 das 1.769 séries (contados em 25/12/2026).
+
 ## Publicar na Cloudflare
 
 Fica numa conta grátis só dele. O Claude publica pelo ambiente "Quero Ver (app de filmes)": é nele que estão a chave da
@@ -123,4 +133,5 @@ conta, que o proxy põe nos pedidos sem ninguém ver, e o endereço do app, na l
 - O convite: antes de alguém criar a senha, o app não tem dono. Por isso o Worker tem o segredo `CONVITE` (32 letras e
   números, de 0 a 9 e de a a f, por `wrangler deploy --secrets-file`), e a senha só nasce pelo link `/#convite-<segredo>`.
   Depois dela, o convite não abre mais nada, e o celular novo entra só com a senha.
-- A chave do TMDB é grátis e entra pela própria tela do app, na primeira vez ou nos ajustes. Nunca no código.
+- A chave do TMDB e a dos links diretos são grátis e entram pela própria tela do app: a primeira, na primeira vez ou nos
+  ajustes; a outra, nos ajustes. Nunca no código.

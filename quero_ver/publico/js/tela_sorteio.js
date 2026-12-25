@@ -371,6 +371,8 @@ export function criarTelaSorteio() {
       if (!aindaVale()) return;
       saiu = porVerNaOrdem(sorteado, naLista).map(juntarAoConhecido);
       perguntarPor(saiu[0]);
+      // Com a página achada enquanto a fita corre, o Abrir já aparece indo direto a ela.
+      acharPaginas([saiu[0]]);
       topo.escrever({ nome: "Hoje tem...", baixo: "Procurando na prateleira" });
       await correr(titulos, aindaVale);
       if (!aindaVale()) return;

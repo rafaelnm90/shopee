@@ -1,4 +1,4 @@
-/** Os ajustes: os streamings da pessoa, o nome na placa, a lista guardada na internet, a chave do TMDB, a cópia de segurança e os créditos. */
+/** Os ajustes: os streamings da pessoa, o nome na placa, a lista guardada na internet, as chaves, a cópia de segurança e os créditos. */
 
 import { avisar, h, icone, plural } from "./base.js";
 import { MAIOR_PLACA, casarComTmdb, estado, exportar, importar, lista, salvarAjustes } from "./nucleo.js";
@@ -9,35 +9,55 @@ import { escolhaDeStreamings } from "./streamings.js";
 
 const secao = (titulo, ...conteudo) => h("section", null, h("h2", null, titulo), ...conteudo.filter(Boolean));
 
-/** O passo a passo e o campo da chave do TMDB, iguais na primeira vez e aqui. `aoGuardar` roda quando ela foi aceita. */
-export function formularioDaChave(aoGuardar) {
-  const campo = h("input", { type: "text", id: "chave-tmdb", autocomplete: "off", autocapitalize: "off", spellcheck: "false", required: true });
+/**
+ * O passo a passo e o campo de uma chave. O servidor confere com `quem` a deu e guarda no `caminho`; aceita, `aoGuardar`
+ * recebe a resposta dele.
+ */
+function formularioDeChave({ id, rotulo, quem, caminho, passos, aoGuardar }) {
+  const campo = h("input", { type: "text", id, autocomplete: "off", autocapitalize: "off", spellcheck: "false", required: true });
   const resposta = h("p", { class: "resposta", role: "status" });
   const botao = h("button", { type: "submit", class: "botao forte" }, "Conferir e guardar");
   return h("div", { class: "chave" },
-    h("ol", { class: "passos" },
-      h("li", null, eloDeFora("https://www.themoviedb.org/signup", "elo", "Crie a conta grátis no TMDB"), " e confirme pelo e-mail que eles mandam. Se já tem conta, vá para o 2."),
-      h("li", null, "Entre na ", eloDeFora("https://www.themoviedb.org/settings/api", "elo", "página da chave"), ". Se ainda não tem uma, peça a de uso pessoal."),
-      h("li", null, "Copie a \"Chave da API\", a mais curta da página, e cole aqui.")),
+    h("ol", { class: "passos" }, passos.map((passo) => h("li", null, passo))),
     h("form", {
       class: "formulario",
       onsubmit: async (evento) => {
         evento.preventDefault();
         botao.disabled = true;
-        resposta.textContent = "Conferindo com o TMDB…";
+        resposta.textContent = `Conferindo com o ${quem}…`;
         try {
-          await pedirAoServidor("PUT", "chave", { corpo: { chave: campo.value.trim() } });
+          const guardada = await pedirAoServidor("PUT", caminho, { corpo: { chave: campo.value.trim() } });
           campo.value = "";
           resposta.textContent = "";
-          aoGuardar();
+          aoGuardar(guardada);
         } catch (erro) {
-          resposta.textContent = erro.motivo === "chave" ? "O TMDB não reconheceu essa chave. Copie de novo, inteira." : explicar(erro);
+          resposta.textContent = erro.motivo === "chave" ? `O ${quem} não reconheceu essa chave. Copie de novo, inteira.` : explicar(erro);
         } finally {
           botao.disabled = false;
         }
       },
-    }, h("label", { for: "chave-tmdb" }, "Chave da API"), campo, botao, resposta));
+    }, h("label", { for: id }, rotulo), campo, botao, resposta));
 }
+
+/** A chave do TMDB, que a primeira vez e os ajustes pedem do mesmo jeito. */
+export const formularioDaChave = (aoGuardar) => formularioDeChave({
+  id: "chave-tmdb", rotulo: "Chave da API", quem: "TMDB", caminho: "chave", aoGuardar,
+  passos: [
+    [eloDeFora("https://www.themoviedb.org/signup", "elo", "Crie a conta grátis no TMDB"), " e confirme pelo e-mail que eles mandam. Se já tem conta, vá para o 2."],
+    ["Entre na ", eloDeFora("https://www.themoviedb.org/settings/api", "elo", "página da chave"), ". Se ainda não tem uma, peça a de uso pessoal."],
+    "Copie a \"Chave da API\", a mais curta da página, e cole aqui.",
+  ],
+});
+
+/** A chave dos links diretos, com que o Abrir cai na página de quase todo título. */
+const formularioDosLinks = (aoGuardar) => formularioDeChave({
+  id: "chave-links", rotulo: "API Key", quem: "Movie of the Night", caminho: "links/chave", aoGuardar,
+  passos: [
+    [eloDeFora("https://developers.movieofthenight.com/", "elo", "Crie a conta grátis no Movie of the Night"), ", ou entre na que já tem. Não pede cartão."],
+    "Na página da conta, ache \"API Key\" e toque em \"Copy\". O plano grátis já vem ligado: não mexa nos outros.",
+    "Cole aqui.",
+  ],
+});
 
 function secaoDaPlaca() {
   const campo = h("input", { type: "text", id: "placa", maxlength: MAIOR_PLACA, value: estado.ajustes.placa, placeholder: "da Ana", autocomplete: "off", enterkeyhint: "done" });
@@ -144,7 +164,21 @@ function secaoDaNuvem({ aoSair }) {
   return { el, atualizar: () => (frase.textContent = fraseDaNuvem(estado.nuvem || estado.guarda?.nuvem?.())) };
 }
 
-export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, versao }) {
+/** Uma chave que já está guardada mostra só o botão de trocar; a que falta, o passo a passo aberto. */
+function secaoDaChave(titulo, { tem, frase, formulario }) {
+  const chave = h("div", { hidden: tem }, formulario);
+  return secao(titulo, h("p", { class: "apoio" }, frase), tem && h("button", { type: "button", class: "botao", onclick: () => (chave.hidden = !chave.hidden) }, "Trocar a chave"), chave);
+}
+
+/** Como estão os links diretos, em uma frase. */
+function fraseDosLinks(links) {
+  if (!links) return "Sem eles, o Abrir muitas vezes cai na tela inicial do streaming. Com esta chave, ele vai direto à página do título na HBO Max, Netflix, Prime Video, Disney+, Globoplay, Crunchyroll, Mercado Play, Pluto TV e outros. Você põe uma vez só, e ela vale para todos os celulares.";
+  if (links.parados === "cota") return "As mil consultas grátis do mês acabaram. O que o app já achou continua abrindo direto, e o resto volta sozinho quando elas se renovarem.";
+  if (links.parados === "chave") return "O Movie of the Night parou de aceitar a chave. Copie a de agora e troque aqui.";
+  return "Ligados: o Abrir vai direto à página do título. A chave está guardada no servidor do app, e não no celular.";
+}
+
+export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, aoMudarLinks, versao }) {
   const el = h("section", { class: "tela ajustes", "aria-label": "Ajustes" });
   let nuvem = null;
 
@@ -157,21 +191,31 @@ export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, versao }) {
     if (!estado.noClaude) {
       nuvem = secaoDaNuvem({ aoSair });
       partes.push(nuvem.el);
-      const chave = h("div", { hidden: Boolean(estado.fonte) }, formularioDaChave(() => {
-        avisar("Chave guardada. A busca e os catálogos já funcionam.");
-        aoMudarChave();
-        montar();
+      // A API dos links conhece os títulos pelo número do TMDB: sem a chave dele, a dela não serve para nada.
+      if (estado.fonte) partes.push(secaoDaChave("Links diretos", {
+        tem: Boolean(estado.links),
+        frase: fraseDosLinks(estado.links),
+        formulario: formularioDosLinks((links) => {
+          avisar("Chave guardada. O Abrir já procura a página de cada título.");
+          aoMudarLinks(links);
+          montar();
+        }),
       }));
-      partes.push(secao("Chave do TMDB",
-        h("p", { class: "apoio" }, estado.fonte ? "A chave está guardada no servidor do app, e não no celular." : "É ela que traz a busca, os pôsteres e os catálogos. Você põe uma vez só."),
-        estado.fonte && h("button", { type: "button", class: "botao", onclick: () => (chave.hidden = !chave.hidden) }, "Trocar a chave"),
-        chave));
+      partes.push(secaoDaChave("Chave do TMDB", {
+        tem: Boolean(estado.fonte),
+        frase: estado.fonte ? "A chave está guardada no servidor do app, e não no celular." : "É ela que traz a busca, os pôsteres e os catálogos. Você põe uma vez só.",
+        formulario: formularioDaChave(() => {
+          avisar("Chave guardada. A busca e os catálogos já funcionam.");
+          aoMudarChave();
+          montar();
+        }),
+      }));
     }
     partes.push(secaoDaCopia());
     partes.push(secao("Sobre",
       h("p", { class: "apoio" }, estado.noClaude
         ? "Quem busca os títulos e os catálogos aqui é o Claude, pesquisando na internet, e só quando você pede. Confira no streaming antes de contar com um título."
-        : ["Os dados e os pôsteres vêm do ", eloDeFora("https://www.themoviedb.org", "elo", "TMDB"), ". O onde assistir vem do ", eloDeFora("https://www.justwatch.com/br", "elo", "JustWatch"), "."]),
+        : ["Os dados e os pôsteres vêm do ", eloDeFora("https://www.themoviedb.org", "elo", "TMDB"), ". O onde assistir vem do ", eloDeFora("https://www.justwatch.com/br", "elo", "JustWatch"), estado.links ? ", e os links diretos, do " : ".", estado.links && eloDeFora("https://www.movieofthenight.com/about/api", "elo", "Movie of the Night"), estado.links && "."]),
       estado.noClaude && temOriginais() && h("p", { class: "apoio" }, "As capas originais vêm do ", eloDeFora("https://www.themoviedb.org", "elo", "TMDB"), ". O título que ainda não tem a dele aparece com uma capa desenhada."),
       !estado.noClaude && h("p", { class: "apoio menor", lang: "en" }, "This product uses the TMDB API but is not endorsed or certified by TMDB."),
       h("p", { class: "apoio menor" }, `Quero Ver ${versao}, com ${plural(lista().length, "título", "títulos")} na lista.`)));

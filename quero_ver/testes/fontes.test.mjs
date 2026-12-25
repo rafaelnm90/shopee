@@ -10,8 +10,8 @@ import { SERVICOS, caminhoNoServico, dadosDoServico, doServico, exemploDaPagina,
 import { fonteTmdb, ondeNoBrasil } from "../publico/js/tmdb.js";
 import { responderTmdb, responderWikidata } from "./tmdb_de_mentira.mjs";
 
-/** A fonte do TMDB ligada no TMDB de mentira; `pedidos` guarda o que foi perguntado. */
-function doTmdb({ antes = () => null } = {}) {
+/** A fonte do TMDB ligada no TMDB de mentira; `pedidos` guarda o que foi perguntado, e `outras`, as respostas trocadas. */
+function doTmdb({ antes = () => null, ...outras } = {}) {
   const pedidos = [];
   const fonte = fonteTmdb({ pausa: async () => {}, noWikidata: async (consulta) => responderWikidata(consulta), perguntar: async (caminho, params) => {
     const url = new URL(`https://tmdb.exemplo/tmdb/${caminho}`);
@@ -22,7 +22,7 @@ function doTmdb({ antes = () => null } = {}) {
     const [status, dados] = responderTmdb(url);
     if (status !== 200) throw new ErroDaFonte("sumiu");
     return dados;
-  } });
+  }, ...outras });
   return { fonte, pedidos };
 }
 
@@ -61,6 +61,10 @@ test("a página de um título em cada streaming: a de outro país vira a daqui, 
     ["mubi", "https://mubi.com/en/us/films/parasite", "https://mubi.com/pt/br/films/parasite"],
     // O endereço da Paramount+ muda de um país para outro: o dos Estados Unidos não abre aqui.
     ["paramount", "https://www.paramountplus.com/shows/south-park/", null],
+    ["paramount", "https://www.paramountplus.com/movies/top-gun-maverick/", null],
+    ["paramount", "https://www.paramountplus.com/movies/video/gMentira0Mentira0Mentira0Mentira/", "https://www.paramountplus.com/movies/video/gMentira0Mentira0Mentira0Mentira/"],
+    ["prime", `https://app.primevideo.com/detail?gti=amzn1.dv.gti.${DUNA}&tag=x`, `https://app.primevideo.com/detail?gti=amzn1.dv.gti.${DUNA}`],
+    ["prime", `https://app.primevideo.com/detail?outro=amzn1.dv.gti.${DUNA}`, null],
     ["netflix", "https://about.netflix.com/pt_br/news/title/70136120x", null],
     ["netflix", "https://netflix.com.golpe.exemplo/title/70136120", null],
     ["netflix", "http://www.netflix.com/title/70136120", null],
@@ -221,12 +225,51 @@ test("a página nos streamings pelo Wikidata: só a que tem o jeito da página d
   const ficha = await fonte.detalhar({ id: "filme-27205" });
   assert.equal(ficha.wikidata, "Q27205");
   const achadas = await fonte.paginas([ficha, ...[70523, 95396, 1396, 76331].map((n) => ({ id: `serie-${n}`, wikidata: `Q${n}` })), { id: "manual-fita" }]);
-  assert.deepEqual(Object.fromEntries(achadas), {
+  assert.deepEqual(Object.fromEntries([...achadas].map(([id, { links }]) => [id, links])), {
     "filme-27205": { hbomax: "https://play.hbomax.com/movie/11111111-2222-3333-4444-555555555555" },
     "serie-70523": { netflix: "https://www.netflix.com/title/80100172" },
     "serie-95396": { apple: "https://tv.apple.com/br/show/umc.cmc.mentira0serie0ruptura" },
     "serie-1396": {}, "serie-76331": {}, "manual-fita": {},
   });
+});
+
+test("os links diretos: só o que o Wikidata não tem é perguntado, uma pergunta traz todos os streamings, e a que falhou fica por fazer", async () => {
+  const [netflix, hbo, prime, apple, looke] = ["Netflix", "HBO Max", "Prime Video", "Apple TV", "Looke"].map(servicoPeloNome);
+  const respostas = {
+    "movie/2565": [["hbo", "https://play.hbomax.com/movie/ad25738a-89e2-42a4-ad92-fab3bcc27dd7"], ["prime", "https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0001?ref_=atv_dp"], ["globoplay", "https://ruim.exemplo/joe/t/3ZRJKjQ7Hv/"], ["curiosity", "https://curiositystream.com/video/1"]],
+    "tv/70523": [["netflix", "https://www.netflix.com/title/80100172"]],
+  };
+  const pedidos = [];
+  const doWikidata = [];
+  const { fonte } = doTmdb({
+    noWikidata: async (consulta) => (doWikidata.push(consulta), responderWikidata(consulta)),
+    porLinks: async (titulo) => {
+      pedidos.push(titulo);
+      if (!respostas[titulo]) throw new ErroDaFonte("cota");
+      return { opcoes: respostas[titulo].map(([servico, link]) => ({ servico, link })) };
+    },
+  });
+  const filme = (tmdb, ...em) => ({ id: `filme-${tmdb}`, tipo: "filme", tmdb, em });
+  const titulos = [
+    filme(2565, { ...hbo, canal: "Prime Video" }, apple, hbo),
+    { id: "serie-70523", tipo: "serie", tmdb: 70523, em: [netflix] },
+    { ...filme(27205, hbo), wikidata: "Q27205" },
+    filme(1, looke), { id: "manual-fita", tipo: "filme", em: [hbo] }, filme(7, hbo),
+  ];
+  const achadas = await fonte.paginas(titulos, { links: true });
+  assert.deepEqual(pedidos, ["movie/2565", "tv/70523", "movie/7"]);
+  assert.equal(doWikidata.length, 1);
+  assert.deepEqual(achadas.get("filme-2565"), { faltou: false, links: {
+    hbomax: "https://play.hbomax.com/movie/ad25738a-89e2-42a4-ad92-fab3bcc27dd7",
+    prime: "https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0001",
+  } });
+  assert.deepEqual(titulos.map((t) => achadas.get(t.id).faltou), [false, false, false, false, false, true]);
+  await fonte.paginas(titulos);
+  assert.equal(pedidos.length, 3, "sem a chave dos links, ninguém pergunta");
+
+  const semWikidata = doTmdb({ noWikidata: async () => { throw new ErroDaFonte("fora"); }, porLinks: async () => ({ opcoes: [] }) }).fonte;
+  assert.equal((await semWikidata.paginas([titulos[2]], { links: true })).size, 1, "com os links, a queda do Wikidata não para a procura");
+  await assert.rejects(semWikidata.paginas([titulos[2]]), { motivo: "fora" });
 });
 
 test("sem sinopse em português, vem a inglesa com o aviso", async () => {
@@ -491,7 +534,7 @@ test("as páginas que o Claude acha: o pedido diz a obra e os streamings dela, e
     null,
   ] };
   const achadas = await fonte.paginas(titulos);
-  assert.deepEqual(Object.fromEntries(achadas), { "claude-round-6-2021": { netflix: "https://www.netflix.com/title/81040344" }, "claude-psicose-1960": {} });
+  assert.deepEqual(Object.fromEntries(achadas), { "claude-round-6-2021": { links: { netflix: "https://www.netflix.com/title/81040344" } }, "claude-psicose-1960": { links: {} } });
   const [{ pedido, opcoes }] = chamadas;
   assert.equal(opcoes.webSearch, true);
   assert.ok(pedido.includes('1. "Round 6" ("오징어 게임", série, 2021): Netflix\n2. "Psicose" ("Psycho", filme, 1960): Prime Video, HBO Max\n'));

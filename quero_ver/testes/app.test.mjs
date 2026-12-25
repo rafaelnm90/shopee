@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { abrirCasa } from "./casa.mjs";
 import { CHAVE, SENHA, abrirCelular, chromium, primeiraVez } from "./celular.mjs";
+import { CHAVE_DOS_LINKS } from "./tmdb_de_mentira.mjs";
 
 const UM_DIA = 86_400_000;
 const CONVITE = "0123456789abcdef0123456789abcdef";
@@ -851,6 +852,65 @@ describe("no celular", { concurrency: 4 }, () => {
     }
     await recado.waitFor();
     await c.fiscalizar("sorteado sem a página do título");
+    await c.fechar();
+  });
+
+  naCasa("com a chave dos links diretos, o Abrir cai na página do que já estava na lista e do que sai no sorteio", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, contexto, botao, elo } = c;
+    const paginaDoFarol = "https://play.hbomax.com/movie/88888888-2222-3333-4444-555555555555";
+    const perguntas = () => casa.mundo.pedidos.filter((p) => p.includes("/links/shows/")).map((p) => decodeURIComponent(p.match(/shows\/([^?]+)/)[1]));
+    await primeiraVez(c, { assina: ["HBO Max"] });
+    await porNaLista(c, "O Farol Sumido");
+    await elo(/^O Farol Sumido,/).click();
+    await pagina.getByText("Você assina · abre na tela inicial").waitFor();
+    await botao("Voltar").click();
+    assert.deepEqual(perguntas(), [], "sem a chave, ninguém pergunta");
+
+    await elo("Ajustes").click();
+    const links = pagina.locator(".ajustes > section", { has: pagina.getByRole("heading", { name: "Links diretos" }) });
+    await links.getByLabel("API Key").fill("uma-chave-que-ninguem-conhece");
+    await botao("Conferir e guardar", links).click();
+    await links.getByText("O Movie of the Night não reconheceu essa chave").waitFor();
+    await c.fiscalizar("links diretos sem a chave");
+    await links.getByLabel("API Key").fill(CHAVE_DOS_LINKS);
+    await botao("Conferir e guardar", links).click();
+    await links.getByText("Ligados: o Abrir vai direto à página do título.").waitFor();
+    assert.equal(await links.getByLabel("API Key").isHidden(), true);
+    await c.fiscalizar("links diretos ligados");
+    await botao("Voltar").click();
+    await elo(/^O Farol Sumido,/).click();
+    await pagina.locator(`.onde a[href="${paginaDoFarol}"]`).waitFor();
+    assert.match(await pagina.locator(".onde li").innerText(), /Você assina\s+Abrir/);
+    await botao("Voltar").click();
+    await elo("Sortear").click();
+    await botao("Sortear").click();
+    await elo("Abrir HBO Max").waitFor();
+    assert.equal(await elo("Abrir HBO Max").getAttribute("href"), paginaDoFarol);
+    await tudoSalvo(pagina);
+    assert.deepEqual(perguntas().slice(-1), ["movie/900002"]);
+
+    // Outro celular já chega com os links ligados, e o que foi perguntado uma vez não gasta outra pergunta.
+    const quantas = perguntas().length;
+    const outro = await abrir({ tela: [360, 640] });
+    await outro.pagina.getByLabel("Senha", { exact: true }).fill(SENHA);
+    await outro.botao("Entrar").click();
+    await outro.elo(/^O Farol Sumido,/).click();
+    await outro.pagina.locator(`.onde a[href="${paginaDoFarol}"]`).waitFor();
+    assert.equal(perguntas().length, quantas);
+    await outro.fechar();
+
+    // As consultas do mês acabaram: os ajustes explicam.
+    await contexto.route("**/api/estado", async (rota) => {
+      const resposta = await rota.fetch();
+      const dados = await resposta.json();
+      await rota.fulfill({ response: resposta, json: { ...dados, links: { ...dados.links, parados: "cota" } } });
+    });
+    await pagina.goto(casa.endereco);
+    await elo("Ajustes").click();
+    await links.getByText("As mil consultas grátis do mês acabaram.").waitFor();
+    await botao("Trocar a chave", links).click();
+    await c.fiscalizar("links diretos parados");
     await c.fechar();
   });
 

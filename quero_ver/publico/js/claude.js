@@ -8,7 +8,7 @@ import { ErroDaFonte, hoje, idDoNome } from "./base.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
 import { NOMES_DOS_GENEROS } from "./generos.js";
 import { nomeNoBrasil } from "./originais.js";
-import { SERVICOS, exemploDaPagina, paginaNoServico, semRepetir, servicoPeloNome } from "./servicos.js";
+import { SERVICOS, exemploDaPagina, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
 import { mesmaObra } from "./titulo.js";
 
 const POR_VEZ = 20;
@@ -336,8 +336,9 @@ Responda só com este JSON, sem as obras que a pesquisa não mostrou; a que ela 
     },
 
     /**
-     * A página de cada título dentro dos streamings: um Map de id para {streaming: endereço}. Cada título traz no `em` os
-     * serviços em que falta achar. Só passa o endereço que é mesmo do streaming e tem o jeito da página de um título.
+     * A página de cada título dentro dos streamings: um Map de id para {links}, por quem abre o título, como no tmdb.js. Cada
+     * título traz no `em` os serviços em que falta achar. Só passa o endereço que é mesmo do streaming e tem o jeito da página
+     * de um título.
      */
     async paginas(titulos, { sinal } = {}) {
       if (!pesquisa) return new Map();
@@ -351,11 +352,11 @@ ${[...servicos.values()].map((s) => `- ${s.nome}: ${exemploDaPagina(s)}`).join("
 Pesquise uma vez para cada obra em cada streaming, com o site e o nome original, como "site:netflix.com/title The Office 2005". Serve a página de qualquer país.
 Só vale o endereço que apareceu numa pesquisa agora, nunca um de memória nem montado por você, e só quando o nome e o ano batem com a obra: há refilmagens e séries com o mesmo nome.
 Responda só com este JSON, sem o que você não achou: {"paginas": [{"numero": o número da obra na lista, "streaming": "o nome dele", "endereco": "https://…"}]}`, { webSearch: true, signal: sinal });
-      const achadas = new Map(titulos.map((t) => [t.id, {}]));
+      const achadas = new Map(titulos.map((t) => [t.id, { links: {} }]));
       for (const [t, p] of respostas) {
         const servico = t.em.find((s) => s.s === servicoPeloNome(p.streaming)?.s);
         const endereco = servico && paginaNoServico(servico, p.endereco);
-        if (endereco) achadas.get(t.id)[servico.s] ??= endereco;
+        if (endereco) achadas.get(t.id).links[quemAbre(servico)] ??= endereco;
       }
       return achadas;
     },

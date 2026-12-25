@@ -135,8 +135,8 @@ const PAGINAS = {
     endereco: ([, n]) => `https://www.netflix.com/title/${n}`, exemplo: "https://www.netflix.com/title/NÚMERO",
   },
   prime: {
-    site: /(^|\.)primevideo\.com$/, titulo: new RegExp(`/(?:detail|dp)/(?:[^/]+/)?(0[A-Z0-9]{24,27}|amzn1\\.dv\\.gti\\.${UUID})(?=/|$)`),
-    endereco: ([, n]) => `https://www.primevideo.com/detail/${n}`, exemplo: "https://www.primevideo.com/detail/CÓDIGO",
+    site: /(^|\.)primevideo\.com$/, titulo: new RegExp(`/(?:(?:detail|dp)/(?:[^/]+/)?|detail\\?gti=)(0[A-Z0-9]{24,27}|amzn1\\.dv\\.gti\\.${UUID})(?=/|$)`),
+    endereco: ([, n]) => (n.startsWith("amzn1") ? `https://app.primevideo.com/detail?gti=${n}` : `https://www.primevideo.com/detail/${n}`), exemplo: "https://www.primevideo.com/detail/CÓDIGO",
   },
   hbomax: {
     site: /(^|\.)(hbo)?max\.com$/, titulo: new RegExp(`/(movie|show|mini-series|topical|standalone)s?/(?:[^/]+/){0,2}(${UUID})(?=/|$)`),
@@ -155,9 +155,9 @@ const PAGINAS = {
     endereco: ([, tipo, n]) => `https://tv.apple.com/br/${tipo}/${n}`, exemplo: "https://tv.apple.com/br/movie/NOME/umc.cmc.CÓDIGO (ou /show/)",
   },
   paramount: {
-    // Aqui o endereço muda de um país para outro: só serve o do Brasil.
-    site: /(^|\.)paramountplus\.com$/, titulo: /^\/br\/((?:movies|shows)\/[\w-]+(?:\/[\w-]+)*)\/?$/,
-    endereco: ([, qual]) => `https://www.paramountplus.com/br/${qual}/`, exemplo: "https://www.paramountplus.com/br/shows/NOME/ (ou /movies/)",
+    // Aqui o nome no endereço muda de um país para outro: sem o /br/, só serve o do filme que vai pelo código.
+    site: /(^|\.)paramountplus\.com$/, titulo: /^\/(br\/(?:movies|shows)\/[\w-]+(?:\/[\w-]+)*|movies\/video\/[\w-]{20,40})\/?$/,
+    endereco: ([, qual]) => `https://www.paramountplus.com/${qual}/`, exemplo: "https://www.paramountplus.com/br/shows/NOME/ (ou /movies/)",
   },
   crunchyroll: {
     site: /(^|\.)crunchyroll\.com$/, titulo: /\/series\/([A-Z0-9]{8,12})(?=\/|$)/,
@@ -199,7 +199,8 @@ export const exemploDaPagina = (servico) => PAGINAS[quemAbre(servico)]?.exemplo 
 /** O endereço conferido da página de um título; null quando não é do site do streaming ou não é a página de um título. */
 export function paginaNoServico(servico, endereco) {
   const pagina = PAGINAS[quemAbre(servico)];
-  const [, site, caminho] = String(endereco ?? "").match(/^https:\/\/([a-z0-9.-]+)(\/[^?#\s]*)/) || [];
+  // Do que vem depois do ?, só o gti do Prime Video diz qual é o título.
+  const [, site, caminho] = String(endereco ?? "").match(/^https:\/\/([a-z0-9.-]+)(\/[^?#\s]*(?:\?gti=[\w.-]+)?)/) || [];
   const qual = pagina && site && pagina.site.test(site) && caminho.match(pagina.titulo);
   return qual ? pagina.endereco(qual) : null;
 }
