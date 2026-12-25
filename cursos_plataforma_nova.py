@@ -19,6 +19,7 @@ import difflib
 import hashlib
 import re
 import unicodedata
+import xml.etree.ElementTree as ET
 from datetime import datetime
 
 import cursos_robo
@@ -306,6 +307,45 @@ def linhas_dos_conteudos(xml):
     return aulas
 
 
+# O curso em que os cartões são só imagens (mapa de 25/12/2026, o curso 26): a página do produto não tem o Assista nem o NENHUM_CONTEUDO,
+# só fileiras de cartões que rolam para o lado, cada um com o nome do arquivo da imagem ("01.jpg") no lugar do nome do módulo, e o mesmo
+# módulo em mais de uma. Qualquer cartão abre a página Conteúdos de um módulo, e a escolha dela (o Spinner com o nome do módulo aberto)
+# abre por cima a lista de todos os módulos do curso, na ordem (34 no curso 26). O cabeçalho do site fica parado no alto dessas páginas.
+IMAGEM_NO_NOME = re.compile(r".+\.(?:jpe?g|png|webp|gif)", re.I)
+
+
+def cartoes_so_com_imagem(xml):
+    """Os cartões à vista têm só o nome do arquivo da imagem, sem o do módulo?"""
+    nomes = [cartao["nome"] for cartao in cartoes_na_tela(xml)]
+    return bool(nomes) and all(IMAGEM_NO_NOME.fullmatch(nome) for nome in nomes)
+
+
+def modulo_da_escolha(xml):
+    """A escolha do módulo da página Conteúdos, inteira à vista: (o nome do módulo aberto, o centro dela); None sem ela."""
+    if not pagina_dos_conteudos(xml):
+        return None
+    escolha = next((no for no in cursos_robo._nos(xml) if no["classe"] == "Spinner"), None)
+    return (escolha["texto"].strip(), _centro(escolha["caixa"])) if escolha and _linha_inteira(xml, escolha["caixa"]) else None
+
+
+def lista_da_escolha(xml):
+    """
+    A lista dos módulos que a escolha abre por cima da página: (a caixa da parte que rola, [(o nome, o centro, ou None no que está
+    escondido por ela)] de cima para baixo); (None, []) com ela fechada. A parte que rola encolhe com as setas do alto e do pé.
+    """
+    try:
+        raiz = ET.fromstring(xml or "")
+    except ET.ParseError:
+        return None, []
+    lista = next((no for no in raiz.iter("node") if (no.get("class") or "").endswith("ListView") and no.get("clickable") == "true"), None)
+    if lista is None:
+        return None, []
+    caixa = cursos_robo._caixa_do_elemento(next((no for no in lista.iter("node") if no.get("scrollable") == "true"), lista))
+    nomes = sorted(((no["caixa"], no["texto"].strip()) for no in map(cursos_robo._no, lista.iter("node"))
+                    if no and no["classe"] == "TextView" and no["texto"].strip()), key=lambda item: item[0][1])
+    return caixa, [(nome, _centro(dela) if caixa[1] <= dela[1] and dela[3] <= caixa[3] else None) for dela, nome in nomes]
+
+
 def _imagem_do_video(xml):
     """O nó da imagem do vídeo do player (caixa_do_video), ou None."""
     nos = cursos_robo._nos(xml)
@@ -444,16 +484,22 @@ def botao_com_texto(xml, rotulo):
     return None
 
 
-def botao_do_perfil(xml):
-    """O botão do perfil da conta, no alto da página, à direita (a inicial do nome); None sem ele."""
+def _no_do_perfil(xml):
+    """O nó do botão do perfil da conta, no alto da página, à direita (a inicial do nome); None sem ele."""
     nos = cursos_robo._nos(xml)
     largura = max((no["caixa"][2] for no in nos), default=0)
     altura = max((no["caixa"][3] for no in nos), default=0)
     for no in nos:
         if (no["classe"] == "Button" and no["clicavel"] and INICIAL.fullmatch(no["texto"].strip())
                 and no["caixa"][3] <= ALTO_DO_CABECALHO * altura and no["caixa"][0] >= largura * 0.6):
-            return _centro(no["caixa"])
+            return no
     return None
+
+
+def botao_do_perfil(xml):
+    """O centro do botão do perfil da conta; None sem ele."""
+    no = _no_do_perfil(xml)
+    return _centro(no["caixa"]) if no else None
 
 
 def pagina_do_player(xml):
@@ -791,13 +837,14 @@ def remarcar_as_de_fora(numero=CURSO_DA_FORMACAO_ANTIGA):
     return antes, depois
 
 
-def guardar_a_lista(numero, lista, agora=None):
+def guardar_a_lista(numero, lista, agora=None, pela_escolha=False):
     """
     A lista das aulas do curso novo, lida do player ([{"modulo", "nome", "segundos", "tipo"}], na ordem), no mapa: as
     marcas de cada aula (gravada, vista, o endereço e a duração exata do player) passam para a lista nova pelo módulo e
     pelo nome. Na formação antiga, as aulas da edição nova e as que repetem o curso 3 ficam com a marca FORA (P403 1 e
     P427 1), e, nos produtos que repetem um curso de antes, as já vistas nele (P432), que ficam também com o produto
-    achado pela marca guardado no curso. Devolve quantas ficaram de fora.
+    achado pela marca guardado no curso. pela_escolha: a lista veio da escolha do módulo (ler_a_lista_pela_escolha), e as aulas abrem
+    por ela. Devolve quantas ficaram de fora.
     """
     momento = cursos_robo._texto(cursos_robo._agora(agora))
     lista = [dict(aula) for aula in lista]
@@ -819,7 +866,7 @@ def guardar_a_lista(numero, lista, agora=None):
                 # A duração exata do player (a da lista vem em minutos) vale mais que a lida de novo.
                 aula["segundos"] = de_antes["segundos"]
             nova.append(aula)
-        dados.update(lista=nova, lista_em=momento)
+        dados.update(lista=nova, lista_em=momento, pela_escolha=bool(pela_escolha))
         dados.pop("lista_sem_bater", None)
     cursos_robo._mudar_o_curso(numero, mudar)
     return fora
@@ -904,6 +951,9 @@ SEM_O_ASSISTA = "a página do produto não mostrou o Assista"
 SO_OS_CARTOES = "o produto sem o Assista, com os módulos em cartões"
 SEM_O_PLAYER = "a página do player não abriu"
 SEM_A_AULA_NA_LISTA = "a aula não apareceu na lista do player"
+SEM_OS_CONTEUDOS = "nenhum cartão abriu a página Conteúdos"
+SEM_A_ESCOLHA = "a escolha do módulo não abriu"
+SEM_O_MODULO = "o módulo não ficou aberto pela escolha"
 OUTRA_AULA = "a página aberta não é a da aula da vez"
 LISTA_PELA_METADE = "a lista não chegou ao fim"
 CONTEUDO_SEM_CAMINHO = "o conteúdo da vez não é um vídeo, e o caminho desse tipo ainda não foi feito"
@@ -1123,6 +1173,12 @@ def abrir_o_player(d, numero, pausa):
             if so_com_os_cartoes(xml):
                 return SO_OS_CARTOES
         ponto = botao_com_texto(xml, ASSISTA)
+        if not ponto and cartoes_so_com_imagem(xml):
+            pausa(cursos_robo.PASSO_DA_ESPERA)
+            xml = d.dump_hierarchy()
+            ponto = botao_com_texto(xml, ASSISTA)
+            if not ponto and cartoes_so_com_imagem(xml):
+                return SO_OS_CARTOES
         alto, pe = _altura_util(xml)
         if ponto and alto <= ponto[1] <= pe and _tocar(d, xml, ponto):
             achado, _xml = _esperar(d, pausa, pagina_do_player)
@@ -1365,6 +1421,9 @@ def _abrir_o_cartao(d, pausa, nome):
     return False
 
 
+SEM_AULAS = "nenhuma aula na página Conteúdos"
+
+
 def _ler_os_conteudos(d, pausa):
     """
     A página Conteúdos de um módulo lida do alto ao fim (a rolagem que não muda a tela): as aulas na ordem dos números
@@ -1383,7 +1442,7 @@ def _ler_os_conteudos(d, pausa):
     else:
         return [], LISTA_PELA_METADE
     if not por_numero:
-        return [], "nenhuma aula na página Conteúdos"
+        return [], SEM_AULAS
     if sorted(por_numero) != list(range(1, len(por_numero) + 1)):
         return [], f"a numeração das aulas pulou ({len(por_numero)} lida(s) até a {max(por_numero)})"
     return [por_numero[numero] for numero in sorted(por_numero)], ""
@@ -1414,10 +1473,163 @@ def ler_a_lista_dos_cartoes(d, numero, pausa):
     return lista, ""
 
 
+# --- O curso pela escolha do módulo (os cartões só com imagem) ---
+ROLAGENS_DA_ESCOLHA = 30
+MARGEM_DA_ESCOLHA = 60              # px: o dedo começa e acaba dentro da parte que rola
+ESPERA_DO_MODULO = 15               # s: as aulas do módulo escolhido no lugar das do de antes
+VEZES_DO_MODULO = 2
+
+
+def _abrir_os_conteudos(d, pausa):
+    """Da página do produto, a página Conteúdos pelo 1º cartão inteiro à vista, seja de que módulo for. True com ela na tela."""
+    for _ in range(ROLAGENS_DAS_COMPRAS):
+        xml = d.dump_hierarchy()
+        cartao = next((c for c in cartoes_na_tela(xml) if _linha_inteira(xml, c["caixa"])), None)
+        if cartao and _tocar(d, xml, _centro(cartao["caixa"])):
+            return bool(_esperar(d, pausa, pagina_dos_conteudos)[0])
+        _rolar(d, pausa, xml=xml)
+    return False
+
+
+def _abrir_a_escolha(d, pausa):
+    """A lista dos módulos aberta por cima da página Conteúdos (a que já está aberta fica): True com ela na tela."""
+    for _ in range(VOLTAS_DA_LISTA):
+        xml = d.dump_hierarchy()
+        if lista_da_escolha(xml)[1]:
+            return True
+        aberto = modulo_da_escolha(xml)
+        if aberto:
+            _tocar(d, xml, aberto[1])
+            return bool(_esperar(d, pausa, lambda tela: lista_da_escolha(tela)[1], espera=ESPERA_DO_MENU)[0])
+        if not pagina_dos_conteudos(xml) and not linhas_dos_conteudos(xml):
+            return False
+        # Nas aulas de um módulo comprido: a escolha fica no alto delas, e aparece antes de a página chegar ao alto.
+        _rolar(d, pausa, para_cima=True, xml=xml)
+    return False
+
+
+def _rolar_a_escolha(d, pausa, caixa, para_cima=False):
+    """A lista dos módulos rolada por dentro dela."""
+    de_y, ate_y = caixa[3] - MARGEM_DA_ESCOLHA, caixa[1] + MARGEM_DA_ESCOLHA
+    if para_cima:
+        de_y, ate_y = ate_y, de_y
+    cursos_robo.arrastar_sem_embalo(d, (caixa[0] + caixa[2]) // 2, de_y, ate_y, TEMPO_DO_ARRASTO)
+    pausa(1)
+
+
+def modulos_da_escolha(d, pausa):
+    """Os nomes de todos os módulos do curso, na ordem, lidos na lista da escolha, do alto ao fim dela; ela fica aberta. [] sem ela."""
+    if not _abrir_a_escolha(d, pausa):
+        return []
+    lidos = []
+    for para_cima in (True, False):
+        # Aberta, ela mostra o módulo de agora, que pode ser do meio do curso: primeiro, até o alto; depois, lendo até o fim.
+        antes = None
+        for _ in range(ROLAGENS_DA_ESCOLHA):
+            caixa, vistos = lista_da_escolha(d.dump_hierarchy())
+            if not vistos or vistos == antes:
+                break
+            antes = vistos
+            if not para_cima:
+                lidos = _juntar_as_aulas(lidos, [{"nome": nome} for nome, _centro_dele in vistos])
+            _rolar_a_escolha(d, pausa, caixa, para_cima)
+    return [modulo["nome"] for modulo in lidos]
+
+
+def _onde_na_escolha(nomes, vistos):
+    """A posição, entre os nomes do curso, do 1º módulo à vista na lista; None quando os vistos não são um trecho deles."""
+    iguais = [_normal(nome) for nome, _centro_dele in vistos]
+    return next((inicio for inicio in range(len(nomes) - len(iguais) + 1)
+                 if [_normal(nome) for nome in nomes[inicio:inicio + len(iguais)]] == iguais), None)
+
+
+def por_o_modulo(d, nomes, indice, pausa, de_antes=()):
+    """
+    O módulo `indice` (de 0 em diante) dos nomes do curso na página Conteúdos, tocado na lista da escolha. de_antes: os nomes das aulas
+    do módulo que está aberto. "" com ele aberto e as aulas dele no lugar das de antes; o porquê fixo sem ele.
+    """
+    if not _abrir_a_escolha(d, pausa):
+        return SEM_A_ESCOLHA
+    for _ in range(ROLAGENS_DA_ESCOLHA):
+        xml = d.dump_hierarchy()
+        caixa, vistos = lista_da_escolha(xml)
+        onde = _onde_na_escolha(nomes, vistos) if vistos else None
+        if onde is None:
+            return SEM_O_MODULO
+        ponto = vistos[indice - onde][1] if onde <= indice < onde + len(vistos) else None
+        if ponto:
+            if not _tocar(d, xml, ponto):
+                return SEM_O_MODULO
+            break
+        inteiros = [onde + posicao for posicao, (_nome, centro) in enumerate(vistos) if centro]
+        _rolar_a_escolha(d, pausa, caixa, para_cima=bool(inteiros) and indice < inteiros[0])
+    else:
+        return SEM_O_MODULO
+
+    def aberto(tela):
+        escolhido = modulo_da_escolha(tela)
+        return bool(escolhido) and _normal(escolhido[0]) == _normal(nomes[indice])
+    if not _esperar(d, pausa, aberto)[0]:
+        return SEM_O_MODULO
+    # O nome muda antes das aulas: elas valem quando não são mais as do módulo de antes.
+    _esperar(d, pausa, lambda tela: any(aula["nome"] not in de_antes for aula in linhas_dos_conteudos(tela)), espera=ESPERA_DO_MODULO)
+    pausa(cursos_robo.PASSO_DA_ESPERA)
+    return ""
+
+
+def ler_a_lista_pela_escolha(d, pausa):
+    """
+    A lista do curso em que os cartões são só imagens, com a página do produto na tela: a página Conteúdos aberta por um cartão e, módulo
+    por módulo da escolha dela, as aulas de cada um, do alto ao fim. O módulo sem nenhuma aula em VEZES_DO_MODULO leituras fica de fora,
+    contado no registro. (a lista [{"modulo", "nome", "segundos", "tipo"}] ou [], o porquê fixo).
+    """
+    if not _abrir_os_conteudos(d, pausa):
+        return [], SEM_OS_CONTEUDOS
+    de_antes = [aula["nome"] for aula in linhas_dos_conteudos(d.dump_hierarchy())]
+    nomes = modulos_da_escolha(d, pausa)
+    if not nomes:
+        return [], SEM_A_ESCOLHA
+    lista, vazios = [], 0
+    for indice, nome in enumerate(nomes):
+        for _vez in range(VEZES_DO_MODULO):
+            porque = por_o_modulo(d, nomes, indice, pausa, de_antes)
+            aulas, porque = ([], porque) if porque else _ler_os_conteudos(d, pausa)
+            if aulas:
+                break
+        if not aulas and porque != SEM_AULAS:
+            return [], f"o módulo {indice + 1}: {porque}"
+        vazios += not aulas
+        de_antes = [aula["nome"] for aula in aulas]
+        lista += [{"modulo": nome, "nome": aula["nome"], "segundos": aula["segundos"], "tipo": aula["tipo"]} for aula in aulas]
+    registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "lista pela escolha do módulo",
+                                 f"{len(nomes)} módulo(s), {vazios} sem aula", ok=bool(lista))
+    return lista, "" if lista else SEM_AULAS
+
+
+def _pela_escolha(d, numero, aula, pausa):
+    """
+    Do produto aberto (SO_OS_CARTOES) à linha da aula tocada: a página Conteúdos por um cartão, o módulo dela pela escolha e a linha.
+    (True, "") com a linha tocada: quem chama espera a página dela.
+    """
+    nomes = list(dict.fromkeys(uma.get("modulo") for uma in cursos_robo.lista_do_curso(numero)))
+    if not _abrir_os_conteudos(d, pausa):
+        return False, SEM_OS_CONTEUDOS
+    de_antes = [uma["nome"] for uma in linhas_dos_conteudos(d.dump_hierarchy())]
+    todos = modulos_da_escolha(d, pausa)
+    indice = next((posicao for posicao, nome in enumerate(todos) if _normal(nome) == _normal(aula.get("modulo"))), None)
+    if indice is None or aula.get("modulo") not in nomes:
+        return False, SEM_O_MODULO
+    porque = por_o_modulo(d, todos, indice, pausa, de_antes)
+    if porque:
+        return False, porque
+    return (True, "") if _tocar_na_linha_dos_conteudos(d, pausa, aula["nome"], do_alto=False) else (False, SEM_A_AULA_NA_LISTA)
+
+
 def _linha_inteira(xml, caixa):
-    """A linha (a caixa) está inteira na parte da página que se vê?"""
+    """A linha (a caixa) está inteira na parte da página que se vê, abaixo do cabeçalho do site que fica parado no alto dela?"""
     alto, pe = _altura_util(xml)
-    return alto <= caixa[1] and caixa[3] <= pe
+    perfil = _no_do_perfil(xml)
+    return max(alto, perfil["caixa"][3] if perfil else 0) <= caixa[1] and caixa[3] <= pe
 
 
 def _tocar_na_lista(d, aula, pausa, ordem_do_modulo=None):
@@ -1498,7 +1710,8 @@ def ir_para_a_aula(d, numero, indice, pausa):
     """
     A aula `indice` (de 1 em diante) da lista do curso novo aberta no player, com o celular mudo (quem chama o cala):
     a que já está na tela; pelo Próximo conteúdo da aula de antes na tela; pelo endereço guardado dela; ou pela lista
-    do player do curso, aberto antes pela lista de compras e o Assista quando a tela não é a de uma aula dele. (True,
+    do player do curso, aberto antes pela lista de compras e o Assista quando a tela não é a de uma aula dele (no curso
+    em que os cartões são só imagens, pela escolha do módulo da página Conteúdos). (True,
     "") com ela na tela e a página no alto (o vídeo à vista); (False, o porquê fixo) sem ela.
     """
     lista = cursos_robo.lista_do_curso(numero)
@@ -1515,7 +1728,15 @@ def ir_para_a_aula(d, numero, indice, pausa):
         aberta, porque = _pelo_proximo(d, aula, pausa)
     if not aberta and aula.get("endereco"):
         aberta, porque = _pelo_endereco(d, aula, pausa)
-    if not aberta:
+    if not aberta and curso(numero).get("pela_escolha"):
+        porque = abrir_o_player(d, numero, pausa)
+        if porque != SO_OS_CARTOES:
+            return False, porque or OUTRA_AULA
+        tocada, porque = _pela_escolha(d, numero, aula, pausa)
+        if not tocada:
+            return False, porque
+        aberta, porque = bool(_esperar(d, pausa, lambda tela: aula_na_tela(tela, aula))[0]), OUTRA_AULA
+    elif not aberta:
         if not _do_curso(d.dump_hierarchy(), lista):
             porque = abrir_o_player(d, numero, pausa)
             if porque:
@@ -1738,7 +1959,10 @@ def preparar_a_lista(d, numero, pausa):
     conteúdos dos módulos não é guardada). (True, a lista em números) ou (False, o porquê fixo).
     """
     porque = abrir_o_player(d, numero, pausa)
-    if porque == SO_OS_CARTOES:
+    pela_escolha = porque == SO_OS_CARTOES and cartoes_so_com_imagem(d.dump_hierarchy())
+    if pela_escolha:
+        lista, porque = ler_a_lista_pela_escolha(d, pausa)
+    elif porque == SO_OS_CARTOES:
         lista, porque = ler_a_lista_dos_cartoes(d, numero, pausa)
     elif porque:
         return False, f"o player do curso {numero} não abriu ({porque})"
@@ -1751,7 +1975,7 @@ def preparar_a_lista(d, numero, pausa):
             # A lista lida que não bateu fica à parte, para o Claude ver os nomes de cada módulo (o mapa.json do pacote).
             guardar_a_lista_sem_bater(numero, lista)
         return False, f"a lista do curso {numero} não foi lida ({porque})"
-    fora = guardar_a_lista(numero, lista)
+    fora = guardar_a_lista(numero, lista, pela_escolha=pela_escolha)
     return True, descrever_a_lista(numero, lista, fora)
 
 
@@ -1821,9 +2045,9 @@ def _gravar_no_explorar(d, numero, indice, pausa):
         f"{info.get('problema') or 'sem problema'}; para ler: cursos_robo.yml exportar")
 
 
-def _tocar_na_linha_dos_conteudos(d, pausa, nome):
-    """Na página Conteúdos, a linha da aula (o nome) tocada inteira à vista, rolando do alto; True se tocou."""
-    if not subir_ao_alto(d, pausa):
+def _tocar_na_linha_dos_conteudos(d, pausa, nome, do_alto=True):
+    """Na página Conteúdos, a linha da aula (o nome) tocada inteira à vista, rolando do alto (ou de onde está); True se tocou."""
+    if do_alto and not subir_ao_alto(d, pausa):
         return False
     for _ in range(VOLTAS_DA_LISTA):
         xml = d.dump_hierarchy()
@@ -1837,6 +2061,13 @@ def _tocar_na_linha_dos_conteudos(d, pausa, nome):
 
 # Depois do toque na linha da aula sem caminho, a tela que ela abriu é guardada passado este tanto, em segundos.
 ESPERA_DEPOIS_DO_TOQUE = 10
+
+
+def _tocar_pelos_cartoes(d, numero, aula, pausa):
+    """No produto sem o Assista, a linha da aula tocada: pela escolha do módulo ou, nos e-books, pelo cartão dele. True se tocou."""
+    if curso(numero).get("pela_escolha"):
+        return _pela_escolha(d, numero, aula, pausa)[0]
+    return _abrir_o_cartao(d, pausa, aula["modulo"]) and _tocar_na_linha_dos_conteudos(d, pausa, aula["nome"])
 
 
 def _ver_no_explorar(d, numero, indice, pausa):
@@ -1854,7 +2085,7 @@ def _ver_no_explorar(d, numero, indice, pausa):
     if porque != SO_OS_CARTOES:
         return False, f"o produto do curso {numero} não abriu ({porque})"
     aula = lista[indice - 1]
-    tocada = _abrir_o_cartao(d, pausa, aula["modulo"]) and _tocar_na_linha_dos_conteudos(d, pausa, aula["nome"])
+    tocada = _tocar_pelos_cartoes(d, numero, aula, pausa)
     if tocada:
         pausa(ESPERA_DEPOIS_DO_TOQUE)
     cursos_robo.pausar_o_que_toca(d, pausa)
@@ -2243,7 +2474,7 @@ def abrir_o_documento(d, numero, indice, pausa):
             return False, porque
     elif porque != SO_OS_CARTOES:
         return False, porque
-    elif not (_abrir_o_cartao(d, pausa, aula["modulo"]) and _tocar_na_linha_dos_conteudos(d, pausa, aula["nome"])):
+    elif not _tocar_pelos_cartoes(d, numero, aula, pausa):
         return False, "a linha do documento não foi tocada na página Conteúdos"
     achado, xml = _esperar(d, pausa, leitor_na_tela)
     if not achado:
