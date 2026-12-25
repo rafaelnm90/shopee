@@ -6,8 +6,9 @@ a parte forte grande, dourada, com um brilho que passa por ela. Atrás dela, o 1
 jeitos, que se revela quando ela acaba: a luz que acende, a cortina na cor do produto que abre, a imagem embaçada que fica
 nítida, o holofote que acha o produto e se abre, a lâmina de luz que corta a tela, e a frase junto, em duas, a caixa de
 presente com o lacre dourado, que se parte, e as abas se abrem, ou, nos livros e cadernos, a capa dura que vira com as folhas
-atrás dela, e, nas mochilas, bolsas e estojos, o tecido na cor do produto com o zíper dourado que corre e abre a tela. O último
-quadro é o 1º do vídeo, para um emendar no outro.
+atrás dela, e, nas mochilas, bolsas e estojos, o tecido na cor do produto com o zíper dourado que corre e abre a tela; no que é da
+casa, a persiana que vira as lâminas e sobe; e, na cozinha, no banheiro e na limpeza, os azulejos que viram um a um. O último quadro é o
+1º do vídeo, para um emendar no outro.
 
 O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro":
 [x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s}. Os tempos e os tamanhos são os do
@@ -36,12 +37,14 @@ LARGURA, ALTURA, QUADROS, E = base.LARGURA, base.ALTURA, base.QUADROS, base.E
 MEIO = base.MEIO
 MENOR = (round(2 * MEIO[0]), round(2 * MEIO[1]))        # a tela menor, 720x1280 (largura, altura)
 LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embacado", "holofote", "corte", "caixa", "livro"
-ZIPER = "ziper"
-CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER)
+ZIPER, PERSIANA, AZULEJO = "ziper", "persiana", "azulejo"
+CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO)
 # Quanto dura a revelação de cada uma, em segundos.
-REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00}
+REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
+             PERSIANA: 1.05, AZULEJO: 1.05}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
-CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05, ZIPER: 1.05}
+CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05, ZIPER: 1.05,
+                PERSIANA: 1.05, AZULEJO: 1.05}
 
 # --- A frase ---
 
@@ -803,6 +806,190 @@ def _com_o_ziper(imagem, panos, t, p, por_quadro, fechado=None):
     return pronta.astype(np.float32)
 
 
+# --- A persiana ---
+
+LAMINAS = 20                            # quantas, de cima a baixo da tela
+FITAS = (112, 608)                      # as fitas que as prendem: o meio de cada uma
+JUNTA = 9.0                             # a altura de cada lâmina recolhida
+
+
+def _a_persiana(cor):
+    """A persiana fechada, no tamanho do vídeo: as lâminas na cor do produto, com a luz de fora vazando entre elas, e as fitas."""
+    tom, sorte = _tom_do_tecido(cor), np.random.default_rng(13)
+    passo = ALTURA / LAMINAS
+    x, y = np.arange(LARGURA, dtype=np.float32)[None, :], np.arange(ALTURA, dtype=np.float32)[:, None] + 0.5
+    v = (y % passo) / passo                                 # de 0, no alto da lâmina, a 1
+    # A lâmina é curva: a luz da sala bate na parte de cima dela e some na de baixo, que a seguinte cobre.
+    luz = 0.60 + 0.52 * np.cos((v - 0.26) * 2.05)
+    luz = luz + 0.30 * np.exp(-((v - 0.10) * passo / 5.0) ** 2) - 0.62 * np.exp(-((1 - v) * passo / 9.0) ** 2)
+    risco = cv2.GaussianBlur(sorte.standard_normal((ALTURA, LARGURA)).astype(np.float32), (0, 0), sigmaX=70, sigmaY=0.9)
+    luz = luz * (1 + 0.045 * risco / risco.std())
+    da_lamina = sorte.uniform(0.95, 1.05, LAMINAS)[np.minimum((y / passo).astype(int), LAMINAS - 1)]
+    foco = 0.62 + 0.52 * np.exp(-(((x / E - MEIO[0]) / 420) ** 2 + ((y / E - 520) / 560) ** 2))
+    pano = tom * (luz * da_lamina * foco)[..., None] + (30 * np.clip(luz - 1.02, 0, 1) * foco)[..., None]
+    # A luz de fora, um fio quente entre uma lâmina e a outra, mais forte no meio da janela.
+    fio = np.exp(-(np.minimum(v, 1 - v) * passo / 1.5) ** 2) * (0.30 + 0.70 * np.exp(-((x / E - MEIO[0]) / 300) ** 2))
+    pano = pano * (1 - 0.55 * fio[..., None]) + fio[..., None] * np.array([255, 214, 150], np.float32) * 0.78
+    for meio in FITAS:
+        longe = np.abs(x - E * meio)
+        larga = 0.5 * videos.px(25)
+        sombra = 0.40 * np.exp(-(np.clip(longe - larga, 0, None) / 10) ** 2)
+        pano = pano * (1 - sombra[..., None])
+        trama = 0.92 + 0.08 * np.sin(x * 1.3) * np.sin(y * 1.3)
+        beira = 1 - 0.25 * np.exp(-((larga - longe) / 4) ** 2)
+        fita = np.clip(larga - longe + 0.5, 0, 1)[..., None]
+        da_fita = trama * beira * foco * (0.86 + 0.14 * np.cos((v - 0.3) * 4))
+        pano = pano * (1 - fita) + np.minimum(tom * 0.60 + 10, 255) * da_fita[..., None] * fita
+    return np.clip(pano, 0, 255).astype(np.uint8)
+
+
+def _com_a_persiana(imagem, fechada, p):
+    """O vídeo por trás da persiana (fechada, já com a frase): as lâminas viram, a luz entra entre elas, e ela sobe, juntando-as."""
+    if p <= 0:
+        return fechada.astype(np.float32)
+    passo, junta = ALTURA / LAMINAS, E * JUNTA
+    vira = base.suave(min(p / 0.46, 1.0))
+    aberta = math.cos(math.radians(80) * vira)              # quanto se vê da altura de cada lâmina
+    sobe = min(max((p - 0.34) / 0.62, 0.0), 1.0) ** 1.9
+    pe = ALTURA + junta - (ALTURA + junta + 40) * sobe      # onde está a barra de baixo
+    linhas = np.arange(ALTURA, dtype=np.float32) + 0.5
+    de, cobre = np.zeros(ALTURA, np.float32), np.zeros(ALTURA, np.float32)
+    for k in range(LAMINAS):
+        no_lugar = (k + 0.5) * passo
+        y = min(no_lugar, pe - (LAMINAS - k - 0.5) * junta)
+        meia = max(0.5 * passo * aberta, 2.5)
+        if y != no_lugar:
+            meia = min(meia, max(junta * 0.62, 0.5 * passo * aberta * (1 - min(1.0, (no_lugar - y) / passo))))
+        dentro = np.clip(meia - np.abs(linhas - y) + 0.5, 0, 1)
+        ali = dentro > cobre
+        de[ali] = ((k + 0.5) * passo + (linhas - y) / (2 * meia) * passo)[ali]
+        cobre = np.maximum(cobre, dentro)
+    de = np.clip(de, 0, ALTURA - 1.001)
+    cima = de.astype(int)
+    resto = (de - cima)[:, None, None]
+    lamina = fechada[cima].astype(np.float32) * (1 - resto) + fechada[np.minimum(cima + 1, ALTURA - 1)].astype(np.float32) * resto
+    # De lado, a lâmina escurece, e a luz de fora acende a beirada dela.
+    quente = np.array([255, 216, 156], np.float32)
+    lamina = lamina * (1 - 0.42 * vira) + quente * (0.16 * vira)
+    sombra = cv2.GaussianBlur(cobre[:, None], (0, 0), 11)[:, 0]
+    fora = imagem.astype(np.float32) * ((0.50 + 0.50 * base.suave(p * 1.35)) * (1 - 0.40 * sombra * (1 - 0.5 * sobe)))[:, None, None]
+    # O clarão da janela, enquanto as lâminas viram.
+    clarao = math.sin(math.pi * min(1.0, p / 0.62)) if p < 0.62 else 0.0
+    fora = fora + quente * (0.13 * clarao)
+    cobre = cobre[:, None, None]
+    pronta = fora * (1 - cobre) + lamina * cobre
+    # As fitas aparecem também nos vãos, até a barra de baixo.
+    ate = int(min(max(pe, 0), ALTURA))
+    for meio in FITAS:
+        larga = videos.px(25)
+        x0 = videos.px(meio) - larga // 2
+        vao = (1 - cobre[:ate]) * 0.94
+        pronta[:ate, x0:x0 + larga] = (pronta[:ate, x0:x0 + larga] * (1 - vao)
+                                       + fechada[:ate, x0:x0 + larga].astype(np.float32) * (0.80 * vao))
+    # A barra de baixo, na mesma cor.
+    alta = videos.px(17)
+    topo = int(round(pe))
+    if topo < ALTURA and topo + alta > 0:
+        v = (np.arange(alta, dtype=np.float32) + 0.5) / alta
+        barra = fechada[int(passo * 0.35)][None].astype(np.float32) * (0.62 + 0.50 * np.cos((v - 0.25) * 2.4))[:, None, None]
+        a, b = max(topo, 0), min(topo + alta, ALTURA)
+        pronta[a:b] = barra[a - topo:b - topo]
+        s0, s1 = b, min(b + 46, ALTURA)
+        if s1 > s0:
+            pronta[s0:s1] *= (1 - 0.45 * np.exp(-np.arange(s1 - s0, dtype=np.float32) / 15))[:, None, None]
+    return pronta
+
+
+# --- Os azulejos ---
+
+LADO_DO_AZULEJO = 120                   # 6 colunas; as linhas, com a mesma sobra em cima e embaixo
+A_VIRADA = 0.50                         # a parte da revelação que cada um leva para virar
+DE_ONDE_VIRAM = (360, 560)              # os da frase viram primeiro, e a onda sai dali
+FUNDURA_DO_AZULEJO = 0.22               # quanto a beirada que vem para a frente cresce
+
+
+def _a_parede():
+    """(o lado do azulejo, a altura em que a 1ª linha deles começa, quantas linhas), em px do vídeo."""
+    lado = videos.px(LADO_DO_AZULEJO)
+    alto = (ALTURA % lado - lado) / 2 if ALTURA % lado else 0.0
+    return lado, alto, int(math.ceil((ALTURA - alto) / lado))
+
+
+def _os_azulejos(cor):
+    """A parede de azulejos, no tamanho do vídeo: o esmalte na cor do produto, com o desenho em ouro que quatro deles formam."""
+    tom, sorte = _tom_do_tecido(cor), np.random.default_rng(17)
+    lado, alto, _linhas = _a_parede()
+    yy, xx = np.mgrid[0:ALTURA, 0:LARGURA].astype(np.float32) + 0.5
+    i, j = np.floor(xx / lado).astype(int), np.floor((yy - alto) / lado).astype(int)
+    u, v = xx - i * lado, yy - alto - j * lado              # px dentro do azulejo
+    beira = np.minimum(np.minimum(u, lado - u), np.minimum(v, lado - v))
+    de_cada = sorte.uniform(0.92, 1.07, (j.max() + 1, i.max() + 1)).astype(np.float32)[j, i]
+    onda = _textura(sorte, 26)                              # o esmalte nunca é liso
+    luz = de_cada * (0.86 + 0.05 * onda)
+    luz = luz * (1.18 - 0.52 * np.hypot((xx / E - MEIO[0]) / 720, (yy / E - 470) / 1150))
+    # O chanfro: claro em cima e à esquerda, escuro embaixo e à direita.
+    chanfro = np.exp(-((beira - 7) / 5.0) ** 2)
+    do_lado = np.where(np.minimum(u, v) <= np.minimum(lado - u, lado - v), 1.0, -1.0)
+    luz = luz + 0.26 * chanfro * do_lado
+    cor_ = tom * luz[..., None] + (46 * np.clip(luz - 0.98, 0, 1))[..., None]
+    # O reflexo da janela no esmalte, atravessado.
+    faixa = np.exp(-((((xx + 0.55 * yy) / E - 500) % 900 - 450) / 70) ** 2)
+    cor_ = cor_ + (faixa * 13 * (beira > 9))[..., None]
+    # O desenho: um quarto de volta em cada canto, que com os vizinhos fecha a roda, e a pinta no meio.
+    raio = np.hypot(np.minimum(u, lado - u), np.minimum(v, lado - v))           # do canto mais perto
+    traco = np.exp(-((raio - lado * 0.40) / 1.5) ** 2) + 0.7 * np.exp(-((raio - lado * 0.34) / 0.9) ** 2)
+    pinta = np.clip(lado * 0.045 - (np.abs(u - lado / 2) + np.abs(v - lado / 2)) * 0.75, 0, 1)
+    ouro = (np.clip(traco + pinta, 0, 1) * 0.50 * (beira > 5))[..., None]
+    cor_ = cor_ * (1 - ouro) + _metal(0.56 + 0.22 * np.sin(xx / 190 + yy / 260)) * ouro
+    rejunte = np.clip(3.4 - beira, 0, 1)[..., None]
+    cor_ = cor_ * (1 - rejunte) + np.minimum(tom * 0.30 + 8, 255) * rejunte
+    return np.clip(cor_, 0, 255).astype(np.uint8)
+
+
+def _com_os_azulejos(imagem, parede, p):
+    """O vídeo atrás dos azulejos (parede, já com a frase): cada um vira, em onda a partir da frase, e mostra o pedaço dele do vídeo."""
+    if p <= 0:
+        return parede.astype(np.float32)
+    lado, alto, linhas = _a_parede()
+    colunas = LARGURA // lado
+    cx, cy = (np.arange(colunas) + 0.5) * lado, alto + (np.arange(linhas) + 0.5) * lado
+    longe = np.hypot((cx[None, :] - E * DE_ONDE_VIRAM[0]) * 1.15, cy[:, None] - E * DE_ONDE_VIRAM[1])
+    virou = np.clip((p - longe / longe.max() * (1 - A_VIRADA)) / A_VIRADA, 0, 1)
+    pronta = np.empty((ALTURA, LARGURA, 3), np.float32)
+    de_lado_a_lado = (np.arange(lado, dtype=np.float32) + 0.5 - lado / 2) / (lado / 2)
+    grade_x, grade_y = np.meshgrid(de_lado_a_lado, de_lado_a_lado)
+    fundo = parede[LARGURA // 2, LARGURA // 2].astype(np.float32) * 0.30            # a parede por trás deles
+    for j in range(linhas):
+        y0 = int(round(alto + j * lado))
+        a, b = max(0, -y0), min(lado, ALTURA - y0)
+        if b <= a:
+            continue
+        for i in range(colunas):
+            x0, giro = i * lado, math.pi * base.suave(float(virou[j, i]))
+            onde = (slice(y0 + a, y0 + b), slice(x0, x0 + lado))
+            if giro <= 0:
+                pronta[onde] = parede[onde]
+                continue
+            if giro >= math.pi - 1e-3:
+                pronta[onde] = imagem[onde]
+                continue
+            c, s = math.cos(giro), math.sin(giro)
+            # De que ponto do azulejo vem cada ponto da tela, com a beirada que vem para a frente um pouco maior. De perfil, nenhum.
+            u = grade_x / (c + FUNDURA_DO_AZULEJO * grade_x * s) if abs(c) > 0.23 else np.full_like(grade_x, 9.0)
+            v = grade_y * (1 - FUNDURA_DO_AZULEJO * u * s)
+            cobre = np.clip((1 - np.abs(u)) * abs(c) * lado / 2 + 0.5, 0, 1) * np.clip((1 - np.abs(v)) * lado / 2 + 0.5, 0, 1)
+            frente = c > 0
+            de = parede if frente else imagem
+            mx = (x0 + lado / 2 + (u if frente else -u) * lado / 2 - 0.5).astype(np.float32)
+            my = (y0 + lado / 2 + v * lado / 2 - 0.5).astype(np.float32)
+            face = cv2.remap(de, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
+            brilho = 0.42 * math.exp(-((giro - 2.25) / 0.30) ** 2) + 0.20 * math.exp(-((giro - 0.5) / 0.25) ** 2)
+            face = face * (1 - 0.50 * s) + 255 * brilho * 0.35
+            cobre = cobre[..., None]
+            pronta[onde] = (fundo * (1 - cobre) + face * cobre)[a:b]
+    return pronta
+
+
 class Cena:
     def __init__(self, plano):
         self.cena, self.revela, self.duracao = plano["cena"], float(plano["revela"]), float(plano["duracao"])
@@ -811,7 +998,8 @@ class Cena:
         # A imagem no escuro, feita uma vez: a cada quadro, só a câmera chega perto dela.
         escura = ESCURIDAO.get(self.cena)
         self.no_escuro = _no_escuro(_na_menor(self.quadro), escura) if escura else None
-        self.tampa = {CAIXA: _a_tampa, LIVRO: _capa_dura, ZIPER: _os_panos}.get(self.cena, lambda cor: None)(plano.get("cor"))
+        tampas = {CAIXA: _a_tampa, LIVRO: _capa_dura, ZIPER: _os_panos, PERSIANA: _a_persiana, AZULEJO: _os_azulejos}
+        self.tampa = tampas[self.cena](plano.get("cor")) if self.cena in tampas else None
         self.fechado = _o_tecido([cobre for _cor, cobre in self.tampa], 0.0) if self.cena == ZIPER else None
         # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar. Na caixa e no livro, o do
         # selo dourado; no tecido, o do zíper.
@@ -858,12 +1046,17 @@ class Cena:
             cima = cima.copy()
             self.frase.no_quadro(cima, t, fica=True)
             pronta = _com_o_ziper(imagem, ((cima, cobre), de_baixo), t, p, 1 / QUADROS / REVELACAO[ZIPER], self.fechado)
+        elif self.cena in (PERSIANA, AZULEJO):
+            # A frase vai pintada nos azulejos e vira com eles; na persiana, some enquanto as lâminas viram.
+            tampa = self.tampa.copy()
+            self.frase.no_quadro(tampa, t, fica=self.cena == AZULEJO)
+            pronta = (_com_a_persiana if self.cena == PERSIANA else _com_os_azulejos)(imagem, tampa, p)
         else:
             tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)
             self.frase.no_quadro(tapa, t, fica=True)
             pronta = _cortada(imagem, tapa, t, self.revela)
         quadro = np.clip(pronta, 0, 255).astype(np.uint8)
-        if self.cena not in (CORTE, CAIXA, LIVRO, ZIPER):
+        if self.cena not in (CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO):
             self.frase.no_quadro(quadro, t)
         return quadro
 

@@ -299,6 +299,56 @@ def test_o_ziper_corre_e_as_duas_partes_do_tecido_saem_da_tela(tmp_path):
     assert pano.max() - pano.min() < 16 and pano.max() < 80
 
 
+def test_a_persiana_e_os_azulejos_so_vao_no_que_e_da_casa(banco):
+    # As duas de 25/12/2026, à tarde. Elas falam de um lugar: num sapato, não fariam sentido ("quando não fizer sentido, pode ter outro
+    # tipo de abertura", o Rafael, 25/12, 1h56).
+    for nome in ("Cadeira de Jantar", "Jogo de Lençol Casal", "Tapete Felpudo", "Capa de Sofá", "Almofada Decorativa"):
+        assert cena_da_frase.pelas_palavras(nome, "Olha isso") == "persiana", nome
+    for nome in ("Porta Temperos Giratório", "Kit Potes Herméticos", "Lixeira de Pia", "Organizador de Geladeira"):
+        assert cena_da_frase.pelas_palavras(nome, "Olha isso") == "azulejo", nome
+    sorteadas = {cena_da_frase.escolher({"gancho": FRASE}, "Chaveiro") for _ in range(60)}
+    assert not sorteadas & {"persiana", "azulejo"} and len(sorteadas) >= 5
+    # Quem vê o vídeo é a IA: a que ela escolhe vai, também com o texto de quem gravou atrás da frase, que as duas tapam.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"gancho": FRASE, "cenas": ["azulejo", "persiana"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
+    assert [cena_da_frase.escolher(textos, "Mop") for _ in range(4)] == ["azulejo", "persiana"] * 2
+    prompt = edicao_video.prompt_dos_textos("Mop")
+    assert '"persiana"' in prompt and '"azulejo"' in prompt
+
+
+def test_a_persiana_vira_as_laminas_e_sobe(tmp_path):
+    import desenho_da_cena as desenho
+    cena, revela = _desenho(tmp_path, "persiana", cor=[30, 60, 200])
+    dura, lamina = cena_da_frase.REVELACAO["persiana"], desenho.ALTURA / desenho.LAMINAS / desenho.E
+    fechada = _no_tempo(cena, 0.9 * revela)
+    pano = fechada[1000:1200, 160:560].reshape(-1, 3).mean(axis=0)
+    assert pano[2] > pano[0] + 40                                       # as lâminas, na cor do produto
+    # No meio, o vídeo aparece nos vãos, e a lâmina, no meio de cada uma; as letras já se foram.
+    abrindo = _no_tempo(cena, revela + 0.42 * dura)
+    na_lamina, no_vao = ([abrindo[int((k + parte) * lamina), 135:205].mean() for k in range(2, 16)] for parte in (0.5, 1.0))
+    assert min(no_vao) > max(na_lamina) + 25
+    # Na subida, o pé da tela já é o vídeo, e as lâminas juntas ainda tapam o alto.
+    subindo = _no_tempo(cena, revela + 0.88 * dura)
+    assert abs(subindo[1100:1270, 60:660] - _no_tempo(cena, revela + dura)[1100:1270, 60:660]).mean() < 12
+    assert subindo[int(4 * lamina), 160:560].mean() < 130
+    antes, depois = (_no_tempo(cena, revela + parte * dura) for parte in (0.98, 1.0))
+    assert abs(antes - depois).mean() < 5
+
+
+def test_os_azulejos_viram_da_frase_para_fora(tmp_path):
+    cena, revela = _desenho(tmp_path, "azulejo", cor=[30, 60, 200])
+    dura = cena_da_frase.REVELACAO["azulejo"]
+    parede = _no_tempo(cena, 0.9 * revela)
+    assert parede[1000:1200, 60:660, 2].mean() > parede[1000:1200, 60:660, 0].mean() + 40        # o esmalte, na cor do produto
+    no_fim = _no_tempo(cena, revela + dura)
+    # Os da frase já mostram o vídeo quando os do canto de baixo ainda são a parede.
+    abrindo = _no_tempo(cena, revela + 0.56 * dura)
+    assert abs(abrindo[540:600, 260:460] - no_fim[540:600, 260:460]).mean() < 14
+    assert abs(abrindo[1180:1260, 20:100] - parede[1180:1260, 20:100]).mean() < 14
+    antes = _no_tempo(cena, revela + 0.98 * dura)
+    assert abs(antes - no_fim).mean() < 5
+
+
 def test_o_fio_da_cortina_se_apaga_atras_das_letras(tmp_path):
     cena, revela = _desenho(tmp_path, "cortina")
     meio = int((cena.frase.de + cena.frase.ate) / 2)
