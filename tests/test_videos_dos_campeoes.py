@@ -437,6 +437,25 @@ def test_o_comercial_feito_com_a_foto_entra_na_fila_um_por_vez():
     assert [v["id"] for v in asv._proximos_videos("viral", para_outro=True)] == []
 
 
+def test_o_comercial_do_campeao_vale_como_um_video_dele(monkeypatch):
+    # O dia 1º chega com um vídeo novo de cada campeão, mesmo sem nenhum nos grupos; o achado neles, com o produto em uso, vai antes.
+    _guardado("campeao_comercial_1", "11", 1000.0, dia="2026-12-24", comercial=True, campeao=True)
+    _guardado("campeao_comercial_2", "22", 800.0, dia="2026-12-24", comercial=True, campeao=True)
+    _guardado("campeao_3", "11", 1000.0)
+    _guardado("comercial_4", "81", 50.0, comercial=True)
+    assert [v["id"] for v in campeoes.na_frente(AGORA)] == ["campeao_3", "campeao_comercial_2", "comercial_4"]
+    ordem = [_opcao("viral:comercial_4", 60.0), _opcao("viral:campeao_comercial_2", 4.0)]
+    primeiro = campeoes.com_o_do_dia(ordem, AGORA)[0]
+    assert primeiro["video"]["id"] == "viral:campeao_comercial_2" and primeiro["do_dia"]
+    campeoes._guardar(feita_em="2026-12-23 03:10:00")
+    painel = campeoes.linha_do_painel()
+    assert "3 vídeo(s) novo(s)" in painel and "ou feitos com a foto do anúncio (2)." in painel
+    assert "<b>Comerciais:</b> 1 na fila" in painel
+    # Nos últimos dias antes de os pontos zerarem, os campeões esperam, os dois tipos.
+    monkeypatch.setattr(campeoes.apelacoes, "falta_pouco_para_zerar", lambda agora=None: True)
+    assert [v["id"] for v in campeoes.na_frente(AGORA)] == ["comercial_4"]
+
+
 def test_o_comercial_do_dia_vem_depois_das_buscas(monkeypatch):
     vez = []
 
@@ -461,6 +480,10 @@ def test_a_mensagem_diz_que_o_video_e_um_comercial_feito_por_mim():
     video = {"id": "viral:comercial_1_2", "valor": 32.66, "vendas": 121, "nota": 4.9}
     assert "eu fiz este comercial com a foto do anúncio" in robo.de_onde_veio_o_video(video, "viral")
     assert "comercial" not in robo.de_onde_veio_o_video(dict(video, id="viral:campeao_1_2"), "viral")
+    # O do campeão não diz que não há vídeo dele: há os que já venderam.
+    do_campeao = "Não há vídeo novo dele nos grupos: eu fiz este comercial com a foto do anúncio."
+    assert do_campeao in robo.de_onde_veio_o_video(dict(video, id="viral:campeao_comercial_1_2"), "viral")
+    assert do_campeao in asv.linha_da_escolha(dict(escolha, exclusiva=False, do_dia=True, ja_vendeu=304))
 
 
 def _opcao(ident, valor):

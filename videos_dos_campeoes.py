@@ -189,6 +189,21 @@ def _anuncio_serve(oferta):
             and robo.valor_por_venda(preco, api_shopee.porcento_no_video(oferta)) >= robo.MINIMO_POR_VENDA)
 
 
+async def para_o_comercial(agora, fora):
+    """
+    Os campeões que podem ganhar um comercial feito com a foto do anúncio (comercial_da_foto), do que mais rendeu para o que menos, sem
+    os itens de fora: o produto com o anúncio de agora ainda bom, na forma dos candidatos de lá.
+    """
+    import robo_shopee_video as robo
+    for campeao in campeoes(agora):
+        oferta = await api_shopee.oferta_do_item(campeao["id"]) if campeao["id"] not in fora else None
+        if _anuncio_serve(oferta) and oferta.get("imageUrl"):
+            yield {"item": campeao["id"], "nome": campeao["nome"], "link": oferta["productLink"], "imagem": oferta["imageUrl"],
+                   "valor": robo.valor_por_venda(float(oferta["priceMin"]), api_shopee.porcento_no_video(oferta)),
+                   "vendas": int(float(oferta.get("sales") or 0)), "nota": float(oferta["ratingStar"]), "campeao": True,
+                   "unidades": campeao["unidades"], "comissao": campeao["comissao"]}
+
+
 # --- Os vídeos guardados ---
 
 def guardados():
@@ -219,8 +234,11 @@ def so_do_rafael(id_video):
 
 
 def _do_campeao(video):
-    """O vídeo guardado é de um produto que já vendeu, e não de uma loja que convidou, da época, de um pedido nem feito com a foto?"""
-    return not any(video.get(campo) for campo in ("loja", "epoca", "comercial", "pedido"))
+    """
+    O vídeo guardado é de um produto que já vendeu, achado nos grupos ou feito com a foto do anúncio dele ("campeao"), e não de uma
+    loja que convidou, da época, de um pedido nem o comercial de outro produto?
+    """
+    return bool(video.get("campeao")) or not any(video.get(campo) for campo in ("loja", "epoca", "comercial", "pedido"))
 
 
 def guardar(video, agora=None):
@@ -263,7 +281,8 @@ def na_frente(agora=None):
     """
     Os vídeos que vão na frente da fila da escolha, até NO_COMECO: os DA_EPOCA_NA_FRENTE da próxima data do comércio que mais
     valem, um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, e depois um de cada produto das ofertas exclusivas,
-    dos LOJAS_NA_FRENTE que mais pagam por venda, e um comercial de um produto em alta; sem o produto que ainda não volta (P307 e
+    dos LOJAS_NA_FRENTE que mais pagam por venda, e um comercial de um produto em alta; o achado nos grupos, com o produto em uso,
+    antes do comercial feito com a foto do mesmo produto; sem o produto que ainda não volta (P307 e
     P323 1) nem o de que o Rafael recebeu um vídeo há menos de ESPERA_DO_PRODUTO: o vídeo escolhido antes da hora seria descartado
     de vez. Um erro aqui nunca segura a fila: ela segue sem eles.
     """
@@ -283,14 +302,14 @@ def _na_frente(agora):
     esperam = (assistente.itens_mandados(((agora or _agora()) - ESPERA_DO_PRODUTO).strftime(FORMATO))
                | set(assistente.produtos_ja_postados(agora)))
     de_cada = {}
-    for video in disponiveis:
+    for video in sorted(disponiveis, key=lambda video: bool(video.get("comercial"))):
         if video["item"] not in esperam:
             de_cada.setdefault(video["item"], video)
     em_ordem = sorted(de_cada.values(), key=lambda video: -(video.get("comissao") or 0))
     quantos = 0 if apelacoes.falta_pouco_para_zerar(agora or _agora()) else NA_FRENTE
     return (videos_da_epoca.da_vez(em_ordem, agora)[:DA_EPOCA_NA_FRENTE] + [video for video in em_ordem if _do_campeao(video)][:quantos]
             + [video for video in em_ordem if video.get("loja")][:LOJAS_NA_FRENTE]
-            + [video for video in em_ordem if video.get("comercial") and not video.get("loja")][:1])[:NO_COMECO]
+            + [video for video in em_ordem if video.get("comercial") and not (video.get("loja") or video.get("campeao"))][:1])[:NO_COMECO]
 
 
 # Pelo que o anúncio paga e vende no geral, o produto caro que nunca vendeu pelos vídeos do Rafael passava na frente do que já
@@ -813,12 +832,14 @@ def linha_do_painel():
     import videos_da_epoca    # ele importa este módulo
     livres, lojas, linhas = por_usar(), ofertas_exclusivas.lojas(), []
     das_lojas = sum(1 for video in livres if video.get("loja"))
-    comerciais = sum(1 for video in livres if video.get("comercial"))
+    comerciais = sum(1 for video in livres if video.get("comercial") and not video.get("campeao"))
     if ler().get("feita_em"):
         vez = (f"Eles esperam o dia {apelacoes.quando_zeram()}, quando os pontos da sua conta zeram e os vídeos novos voltam a "
                "aparecer para mais gente." if apelacoes.falta_pouco_para_zerar() else "Eles vão na frente da fila.")
+        da_foto = sum(1 for video in livres if video.get("campeao"))
         linhas.append(f"🏆 <b>Campeões:</b> {sum(map(_do_campeao, livres))} vídeo(s) novo(s) dos produtos que já venderam pelos "
-                      f"seus vídeos, achados nos grupos em que você está. {vez}")
+                      "seus vídeos, achados nos grupos em que você está"
+                      + (f" ou feitos com a foto do anúncio ({da_foto})" if da_foto else "") + f". {vez}")
     if lojas:
         convite = "1 loja convidou você" if len(lojas) == 1 else f"{len(lojas)} lojas convidaram você"
         maior = f"{lojas[0]['comissao']:.1f}".replace(".", ",")

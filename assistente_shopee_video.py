@@ -609,7 +609,8 @@ def linha_da_escolha(escolha):
     A linha dos passos que diz por que este vídeo veio antes dos outros, ou, no do produto que o Rafael pediu ("pedido"; "do_claude", o
     porquê do que o Claude escolheu), de onde ele veio; "" no que veio só por ser o mais novo.
     """
-    comercial = "Não há vídeo deste produto nos grupos: eu fiz este comercial com a foto do anúncio."
+    comercial = (f"Não há vídeo {'novo dele' if escolha and escolha.get('ja_vendeu') else 'deste produto'} nos grupos: eu fiz este "
+                 "comercial com a foto do anúncio.")
     if not escolha or (escolha.get("entre") or 0) < 2 and not escolha.get("pedido"):
         return f"🎬 {comercial}\n" if escolha and escolha.get("comercial") else ""
     vendas = int(escolha.get("vendas") or 0)

@@ -114,6 +114,52 @@ def test_o_comercial_do_dia_entra_na_fila_dos_videos_do_rafael(base):
     assert _registro()[0] == "já há comerciais na fila" and len(base["desenhos"]) == 4
 
 
+def _campeoes(monkeypatch, *lista):
+    """Os campeões (o item, as unidades e a comissão), com o anúncio de cada um na API; o item sem a nota boa está em ruins."""
+    ruins = set()
+
+    async def oferta(item):
+        return {"itemId": item, "productLink": f"https://shopee.com.br/product/9/{item}", "priceMin": "400", "sales": "1200",
+                "ratingStar": "3.9" if item in ruins else "4.9", "imageUrl": f"https://fotos/{item}.jpg", "commissionRate": "0.13",
+                "sellerCommissionRate": "0.10"}
+    monkeypatch.setattr(campeoes, "campeoes", lambda agora=None: [
+        {"id": item, "nome": f"Campeão {item}", "unidades": unidades, "comissao": comissao} for item, unidades, comissao in lista])
+    monkeypatch.setattr(campeoes.api_shopee, "oferta_do_item", oferta)
+    return ruins
+
+
+def test_o_campeao_sem_video_novo_ganha_o_comercial_antes_dos_outros(base, monkeypatch):
+    # Em 25/12/2026, dois produtos tinham rendido quase 70% da comissão de 90 dias, e a busca nos grupos não achava vídeo novo deles.
+    ruins = _campeoes(monkeypatch, ("11", 304, 1000.0), ("12", 20, 800.0), ("13", 5, 100.0), ("14", 4, 90.0))
+    ruins.add("14")
+    base["ia"] = {"12": dict(BOA, por_cima=True)}
+    for dia in range(4):
+        assert rodar(comercial.do_dia(AGORA + timedelta(days=dia))) is True
+    na_ordem = list(reversed(campeoes.por_usar()))
+    assert [video["item"] for video in na_ordem] == ["11", "13", "20", "30"]        # a foto do 12 não serve; o anúncio do 14, também não
+    do_campeao = na_ordem[0]
+    assert do_campeao["id"].startswith("campeao_comercial_") and do_campeao["comercial"] and do_campeao["campeao"]
+    assert (do_campeao["unidades"], do_campeao["comissao"]) == (304, 1000.0)         # a comissão dos 90 dias, que dá a ordem da fila
+    assert campeoes.eh_de_campeao(f"viral:{do_campeao['id']}") and campeoes.eh_comercial(do_campeao["id"])
+    assert campeoes.so_do_rafael(do_campeao["id"]) and campeoes.ja_vendeu(f"viral:{do_campeao['id']}") == 304
+    with db.conexao() as con:
+        detalhes = [linha[0].split(";")[0] for linha in con.execute(
+            "SELECT detalhe FROM registro_processos WHERE processo = ? ORDER BY rowid", (comercial.PROCESSO,))]
+    assert detalhes == ["de um campeão", "de um campeão", "das Ofertas Exclusivas", "dos produtos em alta"]
+
+
+def test_com_a_fila_dos_outros_cheia_so_o_campeao_ganha_mais_um(base, monkeypatch):
+    _campeoes(monkeypatch, ("11", 304, 1000.0))
+    for dia in range(3):
+        assert rodar(comercial.do_dia(AGORA + timedelta(days=dia))) is True
+    assert rodar(comercial.do_dia(AGORA + timedelta(days=3))) is False and _registro()[0] == "já há comerciais na fila"
+    # Usado o dele, o campeão ganha outro depois de uma semana do primeiro, com os dois dos outros ainda na fila.
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.update(videos=[v for v in dados["videos"] if v["item"] != "11"]))
+    assert rodar(comercial.do_dia(AGORA + timedelta(days=5))) is False
+    assert rodar(comercial.do_dia(AGORA + timedelta(days=comercial.DIAS_DO_CAMPEAO, minutes=1))) is True
+    assert sorted(video["item"] for video in campeoes.por_usar()) == ["11", "20", "30"]
+
+
 def test_antes_da_hora_ou_sem_o_modelo_o_dia_nao_e_gasto(base, monkeypatch):
     assert rodar(comercial.do_dia(AGORA.replace(hour=3))) is False and "dia" not in comercial.ler()
     monkeypatch.setattr(comercial, "tem_o_modelo", lambda: False)
