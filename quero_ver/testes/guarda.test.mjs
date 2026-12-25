@@ -1,0 +1,184 @@
+/** A guarda da lista: no celular na hora, na internet logo depois, e nada se perde no caminho. */
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { guardaDaNuvem, guardaDoClaude } from "../publico/js/guarda.js";
+import servidor from "../servidor/index.js";
+import { bancoDeMentira } from "./banco_de_mentira.mjs";
+
+globalThis.window ??= { addEventListener() {} };
+globalThis.document ??= { addEventListener() {} };
+
+const loja = () => {
+  const dados = new Map();
+  return { getItem: (k) => dados.get(k) ?? null, setItem: (k, v) => dados.set(k, v), removeItem: (k) => dados.delete(k), dados };
+};
+
+/** O servidor de verdade com um banco de mentira, já com a senha criada; cada celular entra com o próprio passe. */
+async function nuvem() {
+  const ambiente = { BANCO: bancoDeMentira() };
+  const pedir = (caminho, corpo, cookie = "") => servidor.fetch(new Request(`https://app.exemplo/api/${caminho}`, { method: "POST", headers: { cookie }, body: JSON.stringify(corpo) }), ambiente);
+  await pedir("comecar", { senha: "pipoca doce" });
+  const rede = { fora: false };
+  return {
+    rede,
+    async celular(minhaLoja = loja()) {
+      const cookie = (await pedir("entrar", { senha: "pipoca doce" })).headers.get("set-cookie").split(";")[0];
+      const guarda = guardaDaNuvem({ loja: minhaLoja, espera: 1e6, trocar: async (corpo) => {
+        if (rede.fora) throw Object.assign(new Error("rede"), { motivo: "rede" });
+        const resposta = await pedir("trocar", corpo, cookie);
+        const dados = await resposta.json();
+        if (!resposta.ok) throw Object.assign(new Error(dados.erro), { motivo: dados.erro });
+        return dados;
+      } });
+      const visto = { titulos: [], ajustes: {}, confirmado: false };
+      guarda.abrir({ aoChegar: (chegou) => Object.assign(visto, chegou), aoFalhar: (m) => assert.fail(m) });
+      return { guarda, visto, loja: minhaLoja, nomes: () => visto.titulos.map((t) => t.titulo).sort() };
+    },
+  };
+}
+
+test("o celular resetado recebe a lista e os ajustes de volta", async () => {
+  const casa = await nuvem();
+  const antigo = await casa.celular();
+  antigo.guarda.salvar({ id: "filme-1", titulo: "Duna" });
+  antigo.guarda.salvar({ id: "serie-2", titulo: "Dark" });
+  antigo.guarda.salvarAjustes({ meus: ["netflix"], comecou: true });
+  await antigo.guarda.sincronizar();
+
+  const novo = await casa.celular();
+  assert.equal(novo.guarda.temDados(), false);
+  await novo.guarda.recomecar();
+  assert.deepEqual(novo.nomes(), ["Dark", "Duna"]);
+  assert.deepEqual(novo.visto.ajustes, { meus: ["netflix"], comecou: true });
+  assert.equal(novo.visto.confirmado, true);
+});
+
+test("sem internet, a mudança fica no celular, sobrevive a fechar o app e vai quando a rede volta", async () => {
+  const casa = await nuvem();
+  const a = await casa.celular();
+  casa.rede.fora = true;
+  a.guarda.salvar({ id: "filme-1", titulo: "Duna" });
+  await a.guarda.sincronizar();
+  assert.deepEqual(a.guarda.nuvem(), { situacao: "rede", faltam: 1 });
+
+  const reaberto = await casa.celular(a.loja);
+  assert.deepEqual(reaberto.nomes(), ["Duna"]);
+  casa.rede.fora = false;
+  await reaberto.guarda.sincronizar();
+  assert.deepEqual(reaberto.guarda.nuvem(), { situacao: "salvo", faltam: 0 });
+  const outro = await casa.celular();
+  await outro.guarda.recomecar();
+  assert.deepEqual(outro.nomes(), ["Duna"]);
+});
+
+test("entre dois celulares vale a mudança mais nova, e o tirado some nos dois", async () => {
+  const casa = await nuvem();
+  let hora = 1000;
+  const deVerdade = Date.now;
+  Date.now = () => ++hora;
+  try {
+    const [a, b] = [await casa.celular(), await casa.celular()];
+    a.guarda.salvar({ id: "filme-1", titulo: "Duna", estado: "quero" });
+    await a.guarda.sincronizar();
+    await b.guarda.sincronizar();
+    b.guarda.salvar({ id: "filme-1", titulo: "Duna", estado: "visto" });
+    await b.guarda.sincronizar();
+    await a.guarda.sincronizar();
+    assert.equal(a.visto.titulos[0].estado, "visto");
+    a.guarda.apagar("filme-1");
+    await a.guarda.sincronizar();
+    await b.guarda.sincronizar();
+    assert.deepEqual([a.nomes(), b.nomes()], [["Duna"], []], "quem tirou não precisa do aviso; o outro, sim");
+    assert.equal(JSON.parse(b.loja.getItem("quero-ver:itens"))["titulos/filme-1"], undefined);
+  } finally {
+    Date.now = deVerdade;
+  }
+});
+
+test("uma lista maior que uma remessa vai e volta inteira", async () => {
+  const casa = await nuvem();
+  const a = await casa.celular();
+  for (let i = 1; i <= 750; i++) a.guarda.salvar({ id: `filme-${i}`, titulo: `Filme ${i}` });
+  await a.guarda.sincronizar();
+  const b = await casa.celular();
+  await b.guarda.recomecar();
+  assert.equal(b.visto.titulos.length, 750);
+  assert.equal(b.visto.confirmado, true);
+});
+
+test("com o passe vencido, a mudança espera a pessoa entrar de novo", async () => {
+  const casa = await nuvem();
+  const a = await casa.celular();
+  const sem = guardaDaNuvem({ loja: a.loja, espera: 1e6, trocar: async () => {
+    throw Object.assign(new Error("entrar"), { motivo: "entrar" });
+  } });
+  sem.salvar({ id: "filme-1", titulo: "Duna" });
+  await sem.sincronizar();
+  assert.deepEqual(sem.nuvem(), { situacao: "entrar", faltam: 1 });
+});
+
+test("sair do celular apaga o que está nele, e não o que está na internet", async () => {
+  const casa = await nuvem();
+  const a = await casa.celular();
+  a.guarda.salvar({ id: "filme-1", titulo: "Duna" });
+  await a.guarda.sincronizar();
+  a.guarda.esquecer();
+  assert.equal(a.loja.dados.size, 0);
+  assert.equal(a.guarda.temDados(), false);
+  const b = await casa.celular();
+  await b.guarda.recomecar();
+  assert.deepEqual(b.nomes(), ["Duna"]);
+});
+
+/** O banco do artifact, com as escritas na mão do teste. */
+function bancoDoClaude() {
+  const dados = new Map();
+  const ouvintes = [];
+  const falhas = [];
+  const foto = (caminho) => ({ id: caminho.split("/").pop(), exists: dados.has(caminho), data: () => dados.get(caminho), metadata: { fromCache: false } });
+  const avisar = () => ouvintes.forEach((f) => f());
+  const doc = (caminho) => ({
+    async set(valor) {
+      if (falhas.length) throw Object.assign(new Error("de mentira"), { code: falhas.shift() });
+      dados.set(caminho, valor);
+      avisar();
+    },
+    async delete() {
+      dados.delete(caminho);
+      avisar();
+    },
+    get: async () => foto(caminho),
+    onSnapshot: (f) => ouvintes.push(() => f(foto(caminho))) && f(foto(caminho)),
+  });
+  const collection = (nome) => {
+    const tudo = () => ({ docs: [...dados.keys()].filter((c) => c.startsWith(`${nome}/`)).map(foto), metadata: { fromCache: false } });
+    return { onSnapshot: (f) => ouvintes.push(() => f(tudo())) && f(tudo()) };
+  };
+  return { doc, collection, dados, falhas };
+}
+const folga = () => new Promise((p) => setTimeout(p, 5));
+
+test("dentro do Claude: guarda no banco do artifact, tenta de novo na falha passageira e avisa na que não passa", async () => {
+  const db = bancoDoClaude();
+  const guarda = guardaDoClaude(db, { pausa: async () => {} });
+  const visto = {};
+  const avisos = [];
+  guarda.abrir({ aoChegar: (c) => Object.assign(visto, c), aoFalhar: (m) => avisos.push(m) });
+  assert.deepEqual([visto.titulos, visto.confirmado], [[], true]);
+  db.falhas.push("unavailable");
+  guarda.salvar({ id: "claude-duna-2021", titulo: "Duna" });
+  await folga();
+  assert.deepEqual(visto.titulos, [{ id: "claude-duna-2021", titulo: "Duna" }]);
+  db.falhas.push("quota_exceeded");
+  guarda.salvar({ id: "claude-dark-2017", titulo: "Dark" });
+  await folga();
+  assert.deepEqual(avisos, ["cheio"]);
+  guarda.salvarCatalogo("netflix-tudo-todos", { itens: [1], em: 5 });
+  assert.deepEqual(await guarda.lerCatalogo("netflix-tudo-todos"), { itens: [1], em: 5 });
+  await folga();
+  assert.equal(await guarda.lerCatalogo("outro"), null);
+  guarda.apagar("claude-duna-2021");
+  await folga();
+  assert.deepEqual(visto.titulos, []);
+});

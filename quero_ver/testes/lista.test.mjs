@@ -1,0 +1,193 @@
+/** A lista: o que entra, o que sai, os filtros, o sorteio e a cópia de segurança. */
+
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import { ErroDaFonte, duracao, idDoNome, linhaCurta } from "../publico/js/base.js";
+import { contar, filtrar, oQueTemNaLista, ondeVer, ordenar, sortear } from "../publico/js/filtros.js";
+import * as nucleo from "../publico/js/nucleo.js";
+import { tituloConferido } from "../publico/js/titulo.js";
+
+const { estado } = nucleo;
+const UM_DIA = 86_400_000;
+const em = (...servicos) => ({ assinatura: servicos.map((s) => ({ s, nome: s })) });
+const duna = { id: "filme-438631", tmdb: 438631, tipo: "filme", titulo: "Duna", original: "Dune", ano: 2021, duracao: 155, nota: 7.8, generos: ["Ficção científica"], onde: em("hbomax") };
+const dark = { id: "serie-70523", tmdb: 70523, tipo: "serie", titulo: "Dark", ano: 2017, duracao: 53, nota: 8.4, generos: ["Mistério"], onde: em("netflix") };
+
+let guardados;
+beforeEach(() => {
+  guardados = new Map();
+  estado.titulos = new Map();
+  estado.ajustes = { meus: [], nomes: {}, comecou: false };
+  estado.fonte = null;
+  nucleo.ligarGuarda({
+    abrir: ({ aoChegar }) => aoChegar({ titulos: [], ajustes: {}, confirmado: true }),
+    salvar: (t) => guardados.set(t.id, t),
+    apagar: (id) => guardados.delete(id),
+    salvarAjustes: (a) => guardados.set("ajustes", a),
+  });
+});
+
+test("pôr na lista guarda, e o Desfazer tira", () => {
+  const desfazer = nucleo.adicionar(duna);
+  assert.equal(guardados.get(duna.id).estado, "quero");
+  desfazer();
+  assert.equal(guardados.size, 0);
+  assert.equal(nucleo.lista().length, 0);
+});
+
+test("o visto que volta para a lista perde a data de visto e guarda a de quando entrou", () => {
+  nucleo.adicionar(duna);
+  const entrou = guardados.get(duna.id).adicionado;
+  const desfazer = nucleo.marcarVisto(duna);
+  assert.equal(guardados.get(duna.id).estado, "visto");
+  assert.ok(guardados.get(duna.id).vistoEm);
+  nucleo.adicionar(duna);
+  assert.equal(guardados.get(duna.id).estado, "quero");
+  assert.equal(guardados.get(duna.id).vistoEm, undefined);
+  assert.equal(guardados.get(duna.id).adicionado, entrou);
+  desfazer();
+  assert.equal(guardados.get(duna.id).estado, "quero");
+});
+
+test("o mesmo título de outra origem é reconhecido pelo nome, com um ano de folga, e nunca entra duas vezes", () => {
+  nucleo.adicionar({ id: "claude-duna-2021", tipo: "filme", titulo: "Duna", ano: 2021 });
+  assert.equal(nucleo.naLista(duna).id, "claude-duna-2021");
+  assert.equal(nucleo.naLista({ ...duna, ano: 2022 }).id, "claude-duna-2021");
+  assert.equal(nucleo.naLista({ ...duna, ano: 1984 }), null);
+  assert.equal(nucleo.naLista({ ...duna, tipo: "serie" }), null);
+  nucleo.adicionar(duna);
+  assert.equal(nucleo.lista().length, 1);
+});
+
+test("duas obras do TMDB com o mesmo nome e ano parecido são duas", () => {
+  nucleo.adicionar(duna);
+  assert.equal(nucleo.naLista({ ...duna, id: "filme-9", tmdb: 9, ano: 2020 }), null);
+});
+
+test("o cadastro à mão sem streaming fica sem saber onde está, e não como fora de todos", () => {
+  nucleo.adicionarAMao({ titulo: "Fita do casamento", tipo: "filme", ano: null, duracao: 95, servico: null });
+  const [t] = nucleo.lista();
+  assert.equal(t.id, "manual-fita-do-casamento");
+  assert.equal(t.onde, undefined);
+  nucleo.adicionarAMao({ titulo: "Aula", tipo: "serie", ano: 2020, servico: { id: "youtube", nome: "YouTube" } });
+  assert.deepEqual(nucleo.lista()[1].onde, { assinatura: [{ s: "youtube", nome: "YouTube" }] });
+});
+
+test("o título que chega num streaming da pessoa é notado; o que já estava lá ou não é dela, não", () => {
+  const antes = { ...duna, estado: "quero", ondeEm: 1, onde: em("hbomax") };
+  const junta = (servicos, meus) => nucleo.juntarFicha(antes, { ...duna, onde: em(...servicos) }, meus, 500).chegou;
+  assert.deepEqual(junta(["hbomax", "netflix"], ["netflix"]), { s: "netflix", em: 500 });
+  assert.equal(junta(["hbomax", "netflix"], ["hbomax"]), undefined);
+  assert.equal(junta(["hbomax", "netflix"], []), undefined);
+  assert.equal(nucleo.juntarFicha({ ...antes, ondeEm: undefined }, { ...duna, onde: em("netflix") }, ["netflix"]).chegou, undefined, "na primeira conferência nada é novidade");
+});
+
+test("a ficha nova troca o onde assistir inteiro, guarda o que é da pessoa e não apaga o que veio vazio", () => {
+  const antes = { ...duna, estado: "visto", adicionado: 5, vistoEm: 9, sinopse: "In English.", sinopseEmIngles: true, elenco: ["Zendaya"] };
+  const depois = nucleo.juntarFicha(antes, { ...duna, sinopse: "Em português.", elenco: [], onde: em("netflix") }, []);
+  assert.deepEqual(depois.onde, em("netflix"));
+  assert.deepEqual([depois.estado, depois.adicionado, depois.vistoEm], ["visto", 5, 9]);
+  assert.deepEqual(depois.elenco, ["Zendaya"]);
+  assert.equal(depois.sinopse, "Em português.");
+  assert.ok(!depois.sinopseEmIngles);
+});
+
+test("ao abrir, confere os sem ficha e os de mais de 3 dias, e para quando a internet cai", async () => {
+  const pedidos = [];
+  estado.fonte = { automatica: true, detalhar: async (t) => {
+    pedidos.push(t.id);
+    if (t.id === "filme-3") throw new ErroDaFonte("rede");
+    return { ...t, onde: em("netflix"), ondeEm: Date.now(), completo: true };
+  } };
+  const agora = Date.now();
+  const itens = [
+    { ...duna, id: "filme-1", tmdb: 1, completo: true, ondeEm: agora - UM_DIA },
+    { ...duna, id: "filme-2", tmdb: 2, completo: true, ondeEm: agora - 5 * UM_DIA },
+    { ...duna, id: "filme-3", tmdb: 3, completo: true, ondeEm: agora - 4 * UM_DIA },
+    { ...duna, id: "filme-4", tmdb: 4 },
+    { ...duna, id: "manual-x", tmdb: undefined },
+  ];
+  for (const t of itens) estado.titulos.set(t.id, tituloConferido({ ...t, estado: "quero" }));
+  assert.equal(await nucleo.conferirOnde(agora), 2);
+  assert.deepEqual(pedidos, ["filme-4", "filme-2", "filme-3"]);
+});
+
+test("a cópia de segurança volta inteira, sem repetir o que já está na lista", () => {
+  nucleo.adicionar(duna);
+  nucleo.marcarVisto(dark);
+  nucleo.salvarAjustes({ meus: ["netflix"], comecou: true });
+  const copia = nucleo.exportar();
+  estado.titulos = new Map();
+  estado.ajustes = { meus: [], nomes: {}, comecou: false };
+  nucleo.adicionar(duna);
+  assert.equal(nucleo.importar(copia), 1);
+  assert.deepEqual(nucleo.lista().map((t) => [t.titulo, t.estado]), [["Duna", "quero"], ["Dark", "visto"]]);
+  assert.deepEqual(estado.ajustes.meus, ["netflix"]);
+  assert.throws(() => nucleo.importar("qualquer coisa"), { motivo: "copia" });
+  assert.throws(() => nucleo.importar('{"app":"outro","titulos":[]}'), { motivo: "copia" });
+});
+
+test("os títulos trazidos do Claude viram os do TMDB, com o que a pessoa já tinha marcado", async () => {
+  nucleo.marcarVisto({ id: "claude-duna-2021", tipo: "filme", titulo: "Duna", ano: 2021 });
+  nucleo.adicionar({ id: "manual-fita", tipo: "filme", titulo: "Fita do casamento" });
+  estado.fonte = { nome: "tmdb", buscar: async (nome) => (nome === "Duna" ? [{ ...duna, id: "filme-9", ano: 1984, tmdb: 9 }, duna] : []), detalhar: async (t) => ({ ...t, completo: true }) };
+  assert.equal(await nucleo.casarComTmdb(), 1);
+  assert.deepEqual(nucleo.lista().map((t) => [t.id, t.estado]).sort(), [["filme-438631", "visto"], ["manual-fita", "quero"]]);
+  assert.ok(!guardados.has("claude-duna-2021"));
+});
+
+test("os filtros da lista", () => {
+  const lista = [{ ...duna, estado: "quero" }, { ...dark, estado: "quero" }, { ...duna, id: "x", titulo: "Visto", estado: "visto" }];
+  const nomes = (filtro, meus) => filtrar(lista, filtro, meus).map((t) => t.titulo);
+  assert.deepEqual(nomes({ estado: "quero" }), ["Duna", "Dark"]);
+  assert.deepEqual(nomes({ estado: "quero", tipo: "serie" }), ["Dark"]);
+  assert.deepEqual(nomes({ estado: "quero", ate: 60 }), ["Dark"]);
+  assert.deepEqual(nomes({ estado: "quero", servico: "meus" }, ["hbomax"]), ["Duna"]);
+  assert.deepEqual(nomes({ genero: "Mistério" }), ["Dark"]);
+  assert.deepEqual(nomes({ texto: "DUNÁ" }), ["Duna"]);
+  assert.deepEqual(nomes({ texto: "dune" }), ["Duna", "Visto"]);
+  assert.deepEqual(filtrar([{ ...duna, duracao: undefined }], { ate: 200 }), [], "sem duração conhecida, fica fora do filtro de tempo");
+  assert.deepEqual(contar(lista), { filmes: 2, series: 1 });
+  assert.deepEqual(oQueTemNaLista(lista), { servicos: [{ id: "hbomax", nome: "hbomax", quantos: 2 }, { id: "netflix", nome: "netflix", quantos: 1 }], generos: ["Ficção científica", "Mistério"] });
+  assert.deepEqual(ordenar(lista, "curtos").map((t) => t.titulo), ["Dark", "Duna", "Visto"]);
+  assert.deepEqual(ordenar(lista, "nota").map((t) => t.titulo), ["Dark", "Duna", "Visto"]);
+});
+
+test("os streamings da pessoa vêm primeiro no onde assistir", () => {
+  const t = { onde: { ...em("globoplay", "netflix"), gratis: [{ s: "pluto", nome: "Pluto TV" }] } };
+  assert.deepEqual(ondeVer(t, ["netflix"]).map((s) => s.s), ["netflix", "globoplay", "pluto"]);
+});
+
+test("o sorteio passa por todos antes de repetir, e nunca repete o último em seguida", () => {
+  const titulos = ["a", "b", "c", "d"].map((id) => ({ id }));
+  const sairam = new Set();
+  const volta = () => Array.from({ length: 4 }, () => sortear(titulos, sairam).id);
+  for (let i = 0; i < 40; i++) {
+    const primeira = volta();
+    assert.equal(new Set(primeira).size, 4);
+    const seguinte = sortear(titulos, sairam).id;
+    assert.notEqual(seguinte, primeira[3]);
+    sairam.clear();
+  }
+  assert.equal(sortear([], sairam), null);
+  const um = [{ id: "só" }];
+  assert.equal(sortear(um, sairam).id, "só");
+  assert.equal(sortear(um, sairam).id, "só");
+});
+
+test("o que é guardado só leva campos conhecidos e conferidos", () => {
+  assert.equal(tituloConferido(null), null);
+  assert.equal(tituloConferido({ id: "filme-1" }), null);
+  assert.equal(tituloConferido({ id: "../fora", titulo: "X" }), null);
+  const t = tituloConferido({ ...duna, poster: "https://ruim.exemplo/x.jpg", trailer: "abc\"><b", votos: 9, onde: { assinatura: [{ s: "netflix", nome: "Netflix", logo: "/ok.jpg" }, "x"], link: "javascript:alert(1)" } });
+  assert.deepEqual(t.onde, { assinatura: [{ s: "netflix", nome: "Netflix", logo: "/ok.jpg" }] });
+  for (const campo of ["poster", "trailer", "votos"]) assert.ok(!(campo in t), campo);
+});
+
+test("os formatos dos textos curtos", () => {
+  assert.deepEqual([45, 60, 125, 155, 0].map(duracao), ["45 min", "1h", "2h05", "2h35", ""]);
+  assert.equal(linhaCurta(duna), "2021 · Filme · 2h35");
+  assert.equal(linhaCurta({ tipo: "serie", ano: 2019, temporadas: 1 }), "2019 · Série · 1 temporada");
+  assert.equal(idDoNome("claude", "Ação & Reação!", 2020), "claude-acao-reacao-2020");
+  assert.match(idDoNome("claude", "기생충", null), /^claude-\w+$/);
+});

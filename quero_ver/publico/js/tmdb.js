@@ -1,0 +1,234 @@
+/**
+ * O TMDB (themoviedb.org), a fonte dos dados do app instalado: busca, ficha, pôster, catálogo de cada streaming e onde
+ * assistir no Brasil (que o TMDB recebe do JustWatch). Quem pergunta é o servidor do app, que guarda a chave.
+ */
+
+import { ErroDaFonte, hoje } from "./base.js";
+import { nomesDosGeneros, numerosDoGenero } from "./generos.js";
+import { pedirAoServidor } from "./servidor.js";
+import { SERVICOS, semRepetir, servicoPeloNome } from "./servicos.js";
+
+const LINGUA = "pt-BR";
+const PAIS = "BR";
+const CAMINHO = { filme: "movie", serie: "tv" };
+
+const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
+
+/** Um item das listas do TMDB no formato do app. */
+function resumoDoItem(item, tipo) {
+  const filme = tipo === "filme";
+  const estreia = (filme ? item.release_date : item.first_air_date) || "";
+  return {
+    id: `${tipo}-${item.id}`,
+    tmdb: item.id,
+    tipo,
+    titulo: (filme ? item.title : item.name) || "",
+    original: (filme ? item.original_title : item.original_name) || "",
+    ano: Number(estreia.slice(0, 4)) || null,
+    estreia,
+    sinopse: item.overview || "",
+    nota: item.vote_count ? item.vote_average : null,
+    votos: item.vote_count || 0,
+    popularidade: item.popularity || 0,
+    generos: nomesDosGeneros(item.genre_ids || item.genres?.map((g) => g.id)),
+    poster: item.poster_path || null,
+    fundo: item.backdrop_path || null,
+  };
+}
+
+/** O "onde assistir" do Brasil: assinatura, grátis (com ou sem anúncio), aluguel e compra, um serviço por linha. */
+export function ondeNoBrasil(resposta) {
+  const br = resposta?.results?.[PAIS] || {};
+  const lista = (...grupos) =>
+    semRepetir(
+      grupos
+        .flatMap((g) => br[g] || [])
+        .sort((a, b) => (a.display_priority ?? 999) - (b.display_priority ?? 999))
+        .map((p) => ({ ...servicoPeloNome(p.provider_name), logo: p.logo_path || null })),
+    );
+  return { assinatura: lista("flatrate"), gratis: lista("free", "ads"), aluguel: lista("rent"), compra: lista("buy"), link: br.link || null };
+}
+
+const nomes = (lista, quantos) => (lista || []).map((p) => p.name).filter(Boolean).slice(0, quantos);
+
+function classificacao(item, tipo) {
+  const doBrasil = (lista) => lista?.results?.find((r) => r.iso_3166_1 === PAIS);
+  const valor = tipo === "filme"
+    ? doBrasil(item.release_dates)?.release_dates?.map((r) => r.certification).find(Boolean)
+    : doBrasil(item.content_ratings)?.rating;
+  return valor ? valor.replace(/^A(?=\d)/, "") : null;
+}
+
+/** O trailer em português, quando existe; senão, o original. */
+function trailer(videos) {
+  const doYoutube = (videos?.results || []).filter((v) => v.site === "YouTube" && /trailer|teaser/i.test(v.type));
+  const peso = (v) => (v.iso_639_1 === "pt" ? 4 : 0) + (v.type === "Trailer" ? 2 : 0) + (v.official ? 1 : 0);
+  return doYoutube.sort((a, b) => peso(b) - peso(a))[0]?.key || null;
+}
+
+/** A ficha completa, a partir da resposta com tudo junto (append_to_response). */
+function fichaDoItem(item, tipo) {
+  const equipe = item.credits?.crew || [];
+  return {
+    ...resumoDoItem(item, tipo),
+    duracao: tipo === "filme" ? item.runtime || null : item.episode_run_time?.[0] || item.last_episode_to_air?.runtime || null,
+    temporadas: tipo === "serie" ? item.number_of_seasons || null : null,
+    episodios: tipo === "serie" ? item.number_of_episodes || null : null,
+    terminou: tipo === "serie" ? ["Ended", "Canceled"].includes(item.status) : null,
+    classificacao: classificacao(item, tipo),
+    direcao: tipo === "filme" ? nomes(equipe.filter((p) => p.job === "Director"), 3) : nomes(item.created_by, 3),
+    elenco: nomes(item.credits?.cast, 8),
+    trailer: trailer(item.videos),
+    onde: ondeNoBrasil(item["watch/providers"]),
+    ondeEm: Date.now(),
+    completo: true,
+  };
+}
+
+const ORDENS = {
+  alta: { filme: "popularity.desc", serie: "popularity.desc" },
+  nota: { filme: "vote_average.desc", serie: "vote_average.desc" },
+  novos: { filme: "primary_release_date.desc", serie: "first_air_date.desc" },
+};
+
+const perguntarAoServidor = (caminho, params, sinal) => pedirAoServidor("GET", `tmdb/${caminho}`, { params, sinal });
+
+export function fonteTmdb({ perguntar = perguntarAoServidor, pausa = esperar } = {}) {
+  let provedores = null;
+
+  async function pedir(caminho, params, sinal) {
+    try {
+      return await perguntar(caminho, params, sinal);
+    } catch (erro) {
+      // Pedidos demais de uma vez: um segundo de espera e uma nova tentativa bastam.
+      if (erro.motivo !== "devagar") throw erro;
+      await pausa(1200);
+      return perguntar(caminho, params, sinal);
+    }
+  }
+
+  /** Os serviços que o TMDB conhece no Brasil: cada um com os números dele, para pedir o catálogo, e o logo. */
+  async function servicos() {
+    provedores ??= (async () => {
+      const respostas = await Promise.all(["movie", "tv"].map((lado) => pedir(`watch/providers/${lado}`, { language: LINGUA, watch_region: PAIS })));
+      const juntos = new Map();
+      for (const p of respostas.flatMap((r) => r.results || [])) {
+        const servico = servicoPeloNome(p.provider_name);
+        if (!servico) continue;
+        const posicao = p.display_priorities?.[PAIS] ?? p.display_priority ?? 999;
+        const antes = juntos.get(servico.s);
+        if (!antes) juntos.set(servico.s, { ...servico, numeros: new Set([p.provider_id]), logo: p.logo_path, posicao, canal: Boolean(servico.canal) });
+        else {
+          antes.numeros.add(p.provider_id);
+          // O logo e a posição são os do serviço em si, e não os do canal dentro de outro.
+          if ((antes.canal && !servico.canal) || (antes.canal === Boolean(servico.canal) && posicao < antes.posicao))
+            Object.assign(antes, { logo: p.logo_path, posicao, canal: Boolean(servico.canal) });
+        }
+      }
+      // Primeiro os que o app conhece, na ordem dele, que é a do Brasil; depois o resto, na do TMDB.
+      const daCasa = SERVICOS.map((s) => s.id);
+      const lugar = ({ s }) => (daCasa.includes(s) ? daCasa.indexOf(s) : daCasa.length);
+      return [...juntos.values()].sort((a, b) => lugar(a) - lugar(b) || a.posicao - b.posicao).map((s) => ({ ...s, numeros: [...s.numeros] }));
+    })().catch((erro) => {
+      provedores = null;
+      throw erro;
+    });
+    return provedores;
+  }
+
+  /** Uma página do catálogo de um lado (filme ou série). `servicos` são os ids do app; vazio é qualquer lugar. */
+  async function paginaDoCatalogo(tipo, { ids, genero, ordem, pagina, extra }, sinal) {
+    const generos = genero ? numerosDoGenero(genero, tipo) : null;
+    if (genero && !generos) return { itens: [], paginas: 0 };
+    const numeros = ids.length ? (await servicos()).filter((s) => ids.includes(s.s)).flatMap((s) => s.numeros) : [];
+    if (ids.length && !numeros.length) return { itens: [], paginas: 0 };
+    const estreia = tipo === "filme" ? "primary_release_date.lte" : "first_air_date.lte";
+    const resposta = await pedir(`discover/${CAMINHO[tipo]}`, {
+      language: LINGUA,
+      include_adult: false,
+      watch_region: PAIS,
+      with_watch_providers: numeros.join("|"),
+      with_watch_monetization_types: "flatrate|free|ads",
+      with_genres: generos?.join("|"),
+      // Sem gênero escolhido, os programas de entrevista e os jornais ficam de fora: tomavam a frente das séries.
+      without_genres: tipo === "serie" && !genero ? "10763,10767" : null,
+      sort_by: ORDENS[ordem][tipo],
+      "vote_count.gte": ordem === "nota" ? 300 : ordem === "novos" ? 5 : null,
+      [estreia]: ordem === "novos" ? hoje() : null,
+      page: pagina,
+      ...extra,
+    }, sinal);
+    return { itens: (resposta.results || []).map((i) => resumoDoItem(i, tipo)), paginas: Math.min(500, resposta.total_pages || 0) };
+  }
+
+  /** Filmes e séries juntos numa lista só, na mesma ordem que cada lado pediu. */
+  function intercalar(ordem, ...lados) {
+    const criterio = { alta: (t) => t.popularidade, nota: (t) => t.nota || 0, novos: (t) => t.estreia };
+    const valor = criterio[ordem];
+    return lados.flat().sort((a, b) => (valor(b) > valor(a) ? 1 : valor(b) < valor(a) ? -1 : 0));
+  }
+
+  return {
+    nome: "tmdb",
+    /** Responde na hora e sem custo: as telas podem perguntar sozinhas, sem esperar um toque. */
+    automatica: true,
+    servicos,
+
+    async buscar(texto, { sinal } = {}) {
+      const resposta = await pedir("search/multi", { query: texto, language: LINGUA, include_adult: false, page: 1 }, sinal);
+      return (resposta.results || [])
+        .filter((i) => i.media_type === "movie" || i.media_type === "tv")
+        .map((i) => resumoDoItem(i, i.media_type === "movie" ? "filme" : "serie"));
+    },
+
+    async ondeAssistir(t, { sinal } = {}) {
+      return ondeNoBrasil(await pedir(`${CAMINHO[t.tipo]}/${t.tmdb}/watch/providers`, {}, sinal));
+    },
+
+    async detalhar({ id }, { sinal } = {}) {
+      const [tipo, numero] = id.split("-");
+      if (!CAMINHO[tipo] || !/^\d+$/.test(numero || "")) throw new ErroDaFonte("sumiu");
+      const item = await pedir(`${CAMINHO[tipo]}/${numero}`, {
+        language: LINGUA,
+        append_to_response: `watch/providers,videos,credits,recommendations,${tipo === "filme" ? "release_dates" : "content_ratings"}`,
+        include_video_language: "pt,en",
+      }, sinal);
+      const ficha = fichaDoItem(item, tipo);
+      ficha.parecidos = (item.recommendations?.results || [])
+        .filter((i) => i.poster_path)
+        .slice(0, 12)
+        .map((i) => resumoDoItem(i, i.media_type === "tv" ? "serie" : i.media_type === "movie" ? "filme" : tipo));
+      if (!ficha.sinopse) {
+        // Título ainda sem tradução: a sinopse em inglês é melhor que nenhuma.
+        const original = await pedir(`${CAMINHO[tipo]}/${numero}`, { language: "en-US" }, sinal).catch(() => null);
+        if (original?.overview) Object.assign(ficha, { sinopse: original.overview, sinopseEmIngles: true });
+      }
+      return ficha;
+    },
+
+    /** O catálogo de um ou mais serviços. `tipo`: "tudo", "filme" ou "serie"; `ordem`: "alta", "nota" ou "novos". */
+    async catalogo({ ids = [], tipo = "tudo", genero = null, ordem = "alta", pagina = 1 }, { sinal } = {}) {
+      const lados = await Promise.all(
+        (tipo === "tudo" ? ["filme", "serie"] : [tipo]).map((lado) => paginaDoCatalogo(lado, { ids, genero, ordem, pagina }, sinal)),
+      );
+      return {
+        itens: intercalar(ordem, ...lados.map((l) => l.itens)),
+        temMais: lados.some((l) => pagina < l.paginas),
+      };
+    },
+
+    /** Um título bom ao acaso dos catálogos, para quando a lista da pessoa não ajuda. */
+    async aoAcaso({ ids = [], tipo = "tudo", genero = null }, { sinal, sorte = Math.random } = {}) {
+      const lados = tipo === "tudo" ? (sorte() < 0.6 ? ["filme", "serie"] : ["serie", "filme"]) : [tipo];
+      for (const lado of lados) {
+        const pedido = { ids, genero, ordem: "alta", extra: { "vote_average.gte": 6.8, "vote_count.gte": 150 } };
+        const primeira = await paginaDoCatalogo(lado, { ...pedido, pagina: 1 }, sinal);
+        if (!primeira.itens.length) continue;
+        const pagina = 1 + Math.floor(sorte() * Math.min(primeira.paginas, 15));
+        const itens = pagina === 1 ? primeira.itens : (await paginaDoCatalogo(lado, { ...pedido, pagina }, sinal)).itens;
+        return itens.length ? itens : primeira.itens;
+      }
+      return [];
+    },
+  };
+}

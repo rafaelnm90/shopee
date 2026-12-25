@@ -1,0 +1,50 @@
+# Quero Ver
+
+A lista de filmes e séries que o Rafael quer assistir, com o streaming de cada um, os catálogos para achar mais e um
+sorteio para quando ele não sabe o que ver. É um projeto à parte dos robôs da Shopee: nada daqui usa nada de lá.
+
+O mesmo código (`publico/`) abre de dois jeitos:
+
+| | Instalado no celular | Dentro do Claude |
+|---|---|---|
+| Onde fica | num Worker da Cloudflare, aberto pelo Chrome e instalado na tela inicial | um artifact privado |
+| De onde vêm os dados | TMDB, com pôster, trailer e o onde assistir do JustWatch | o Claude pesquisa na internet, só quando se pede |
+| Onde a lista fica guardada | no celular e no banco D1 da Cloudflare, atrás de uma senha | no banco do artifact, na conta do Claude |
+| Sem internet | abre e deixa mexer na lista; manda depois sozinho | não abre |
+
+## Decisões do Rafael
+
+- 24/12/2026: o app cadastra filmes e séries, preenche as informações e diz em que streaming cada um está; mostra a lista
+  inteira; tem um botão de aleatório; e, se der, traz os catálogos dos streamings para achar títulos e pôr na lista.
+- 24/12/2026: "qndo eu resetar o celular esse aplicativo pelo Chrome fica salvo as informações?" Por isso a lista fica
+  também na internet: no celular novo ou resetado, a senha traz tudo de volta.
+
+## Onde fica cada coisa
+
+- `servidor/index.js`: o Worker. Guarda a lista, confere a senha e pergunta ao TMDB com a chave, que nunca vai ao celular.
+- `publico/app.js`: o arranque, a escolha entre os dois jeitos de abrir e as rotas.
+- `publico/js/`:
+  - `nucleo.js`: a lista na memória e o que acontece quando se mexe nela. As telas só falam com ele.
+  - `guarda.js`: onde a lista fica (celular e internet, ou banco do artifact).
+  - `tmdb.js` e `claude.js`: de onde vêm os dados. Os dois entregam o título no mesmo formato.
+  - `tela_*.js`, `ficha.js`, `porta.js`: as telas. `pecas.js`, `capa.js` e `streamings.js`: o que elas dividem.
+- `publico/sw.js`: o funcionamento sem internet.
+- `ferramentas/`: o carimbo da versão, a pasta da versão do Claude e os ícones.
+
+## Mexer e conferir
+
+```bash
+npm test                             # tudo, em uns 15 segundos; sem internet e sem chave
+npm run ver                          # abre em http://localhost:8787, com um TMDB de mentira
+npm run carimbar                     # depois de mexer em publico/: sem isso o celular segue na versão antiga
+node ferramentas/para_o_claude.mjs PASTA   # a pasta para publicar a versão do Claude
+```
+
+No `npm run ver`, a chave do TMDB é `chave-de-mentira-para-o-teste`.
+
+## Publicar na Cloudflare
+
+`npm run publicar`, ou ligar o repositório em Workers & Pages e deixar a Cloudflare publicar a cada mudança. O banco D1 é
+criado sozinho na primeira vez. Depois de publicar, abrir logo o endereço e criar a senha: ela é de quem chegar primeiro.
+
+A chave do TMDB é grátis e entra pela própria tela do app, na primeira vez ou nos ajustes. Nunca no código.

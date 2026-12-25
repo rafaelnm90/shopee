@@ -1,0 +1,120 @@
+/** A versão que abre dentro do Claude, com o Claude de mentira: a mesma lista, com a pesquisa dele no lugar do TMDB. */
+
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+import { abrirCasa } from "./casa.mjs";
+import { abrirCelular, chromium, escolherStreamings } from "./celular.mjs";
+
+let navegador;
+let casa;
+before(async () => ([navegador, casa] = await Promise.all([chromium.launch(), abrirCasa()])));
+after(() => Promise.all([navegador.close(), casa.fechar()]));
+
+const abrir = (opcoes) => abrirCelular(navegador, casa, { ...opcoes, claude: true });
+/** Muda o Claude de mentira no meio do teste: demora, erro... */
+const mandar = (pagina, campos) => pagina.evaluate((c) => Object.assign(window.mentira, c), campos);
+const pedidos = (pagina) => pagina.evaluate(() => window.mentira.pedidos.length);
+
+describe("dentro do Claude", { concurrency: 4 }, () => {
+  for (const tela of [[360, 640], [393, 852], [1024, 768]]) {
+    test(`busca, catálogo, ficha e lista guardada, em ${tela.join("x")}`, async () => {
+      const c = await abrir({ tela });
+      const { pagina, botao, elo } = c;
+      await c.fiscalizar("streamings");
+      await escolherStreamings(c, ["Netflix", "HBO Max"]);
+      await pagina.getByRole("searchbox").fill("duna");
+      assert.equal(await pedidos(pagina), 0, "digitar não gasta pesquisa");
+      await botao('Procurar "duna" com o Claude').click();
+      await botao("Pôr Duna na lista").click();
+      await c.fiscalizar("busca");
+      await botao("Limpar a busca").click();
+      assert.deepEqual(await c.cartazes("Títulos da lista"), ["Duna"]);
+
+      await elo("Catálogos").click();
+      await pagina.getByText("Este catálogo ainda não foi montado").waitFor();
+      await c.fiscalizar("catálogo por montar");
+      await botao("Montar o catálogo").click();
+      await botao("Trazer mais títulos").waitFor();
+      assert.equal(await botao("Tirar Duna da lista").count(), 1, "o que já está na lista aparece marcado");
+      await botao("Pôr Dark na lista").click();
+      await c.fiscalizar("catálogo montado");
+      assert.equal(await pedidos(pagina), 2);
+
+      await pagina.reload();
+      await botao("Trazer mais títulos").waitFor();
+      assert.equal(await pedidos(pagina), 0, "o catálogo montado não gasta outra pesquisa");
+      assert.match(await c.letreiro(), /^MEUS STREAMINGS/);
+
+      await elo("Minha lista").click();
+      await elo(/^Dark,/).waitFor();
+      assert.deepEqual(await c.cartazes("Títulos da lista"), ["Dark", "Duna"]);
+      await elo(/^Dark,/).click();
+      await botao("Completar a ficha com o Claude").click();
+      await botao("Conferir de novo com o Claude").waitFor();
+      await c.fiscalizar("ficha");
+      await botao("Voltar").click();
+      await elo("Sortear").click();
+      await botao("Sortear").click();
+      await elo("Ver a ficha").waitFor();
+      assert.equal(await botao("Dos catálogos").count(), 0, "sortear dos catálogos gastaria pesquisa");
+      await c.fiscalizar("sorteio");
+      await pagina.goto(`${casa.endereco}/#ajustes`);
+      await pagina.getByText("com 2 títulos na lista").waitFor();
+      assert.equal(await pagina.getByText("senha").count(), 0);
+      await c.fiscalizar("ajustes");
+      await c.fechar();
+    });
+  }
+
+  test("a pesquisa que para, a que cai e a sem permissão: a tela explica e deixa tentar de novo", async () => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    await escolherStreamings(c, ["Netflix"]);
+    await mandar(pagina, { erro: "not_granted" });
+    await pagina.getByRole("searchbox").fill("dark");
+    await botao(/Procurar "dark"/).click();
+    await pagina.getByText("O Claude só pesquisa se você permitir.").waitFor();
+    await mandar(pagina, { erro: null });
+    await botao("Tentar de novo").click();
+    await botao("Pôr Dark na lista").waitFor();
+    await botao("Limpar a busca").click();
+
+    await elo("Catálogos").click();
+    await mandar(pagina, { demora: 400 });
+    await botao("Montar o catálogo").click();
+    await pagina.getByText(/títulos? até agora/).waitFor();
+    await botao("Parar").click();
+    await pagina.getByRole("list", { name: "Títulos do catálogo" }).getByRole("link").first().waitFor();
+    await mandar(pagina, { erro: "rate_limited", demora: 5 });
+    await botao("Netflix").count();
+    await botao("HBO Max").click();
+    await botao("Montar o catálogo").click();
+    await pagina.getByText("O limite do Claude acabou por agora.").waitFor();
+    await c.fechar();
+  });
+
+  test("a versão nova que chega no meio da digitação não apaga o que estava na busca", async () => {
+    const c = await abrir();
+    await escolherStreamings(c, ["Netflix"]);
+    await c.pagina.getByRole("searchbox").fill("a viagem de chi");
+    await c.pagina.evaluate(() => window.mentira.versaoNova()).catch(() => {});
+    await c.botao('Procurar "a viagem de chi" com o Claude').waitFor();
+    assert.equal(await c.pagina.getByRole("searchbox").inputValue(), "a viagem de chi");
+    await c.fechar();
+  });
+
+  test("a cópia sai pela área de transferência, para levar a lista ao app instalado", async () => {
+    const c = await abrir();
+    await escolherStreamings(c, ["Netflix"]);
+    await c.pagina.getByRole("searchbox").fill("1917");
+    await c.botao(/Procurar "1917"/).click();
+    await c.botao("Pôr 1917 na lista").click();
+    await c.pagina.goto(`${casa.endereco}/#ajustes`);
+    await c.botao("Copiar a lista").click();
+    await c.pagina.getByText("Lista copiada.").waitFor();
+    const copia = JSON.parse(await c.pagina.evaluate(() => navigator.clipboard.readText()));
+    assert.deepEqual(copia.titulos.map((t) => t.id), ["claude-1917-2019"]);
+    assert.equal(await c.botao("Baixar o arquivo").count(), 0, "dentro do Claude, baixar é bloqueado");
+    await c.fechar();
+  });
+});

@@ -1,0 +1,93 @@
+/**
+ * O window.claude de mentira, para abrir nos testes a versão que roda dentro do Claude. Entra na página antes do app.
+ * O banco fica no localStorage, para a lista sobreviver ao recarregar; a pesquisa devolve fichas prontas, aos pedaços,
+ * como a resposta de verdade vai chegando. O window.mentira deixa o teste mandar: demora, erro e o que foi pedido.
+ */
+
+(() => {
+  const mentira = (window.mentira = { pedidos: [], erro: null, demora: 30, semBanco: false, semPesquisa: false });
+  const ler = () => JSON.parse(localStorage.getItem("banco-de-mentira") || "{}");
+  const ouvintes = new Set();
+  const gravar = (dados) => {
+    localStorage.setItem("banco-de-mentira", JSON.stringify(dados));
+    for (const ouvinte of ouvintes) setTimeout(ouvinte, 5);
+  };
+  const congelar = (v) => {
+    if (v && typeof v === "object") Object.values(Object.freeze(v)).forEach(congelar);
+    return v;
+  };
+  const foto = (caminho, dados) => ({ id: caminho.split("/").pop(), exists: caminho in dados, data: () => congelar(dados[caminho]), metadata: { fromCache: false, hasPendingWrites: false } });
+  const assinar = (funcao) => {
+    ouvintes.add(funcao);
+    setTimeout(funcao, mentira.demora);
+    return () => ouvintes.delete(funcao);
+  };
+  const db = {
+    doc: (caminho) => ({
+      get: async () => foto(caminho, ler()),
+      set: async (valor) => gravar({ ...ler(), [caminho]: valor }),
+      delete: async () => {
+        const dados = ler();
+        delete dados[caminho];
+        gravar(dados);
+      },
+      onSnapshot: (funcao) => assinar(() => funcao(foto(caminho, ler()))),
+    }),
+    collection: (nome) => ({
+      onSnapshot: (funcao) => assinar(() => {
+        const dados = ler();
+        funcao({ docs: Object.keys(dados).filter((c) => c.startsWith(`${nome}/`)).map((c) => foto(c, dados)), metadata: { fromCache: false } });
+      }),
+    }),
+  };
+
+  const FICHAS = [
+    { titulo: "Duna", original: "Dune", ano: 2021, tipo: "filme", duracao: 155, sinopse: "Uma família aceita cuidar do planeta mais perigoso do universo.", generos: ["Ficção científica", "Aventura"], classificacao: "14", nota: 8, direcao: ["Denis Villeneuve"], elenco: ["Timothée Chalamet", "Rebecca Ferguson"], assinatura: ["HBO Max"], gratis: [], aluguel: ["Apple TV"], link: "https://www.justwatch.com/br/filme/duna-2021" },
+    { titulo: "O Auto da Compadecida", ano: 2000, tipo: "filme", duracao: 104, sinopse: "As trapaças de João Grilo e Chicó no sertão.", generos: ["Comédia"], nota: 8.6, assinatura: ["Globoplay"] },
+    { titulo: "Dark", ano: 2017, tipo: "serie", duracao: 53, temporadas: 3, sinopse: "Crianças somem numa cidade alemã.", generos: ["Mistério", "Suspense"], nota: 8.7, assinatura: ["Netflix"] },
+    { titulo: "Hereditário", ano: 2018, tipo: "filme", duracao: 127, sinopse: "Uma família descobre os segredos da avó.", generos: ["Terror"], nota: 7.3, assinatura: ["Prime Video"] },
+    { titulo: "Ruptura", original: "Severance", ano: 2022, tipo: "serie", duracao: 50, temporadas: 2, sinopse: "Funcionários separam a memória do trabalho da vida.", generos: ["Suspense", "Drama"], nota: 8.7, assinatura: ["Apple TV"] },
+    { titulo: "La La Land: Cantando Estações", ano: 2016, tipo: "filme", duracao: 129, sinopse: "Uma atriz e um pianista em Los Angeles.", generos: ["Romance", "Música"], nota: 8, assinatura: ["Netflix"] },
+    { titulo: "Cidade de Deus", ano: 2002, tipo: "filme", duracao: 129, sinopse: "Dois meninos crescem no mesmo lugar.", generos: ["Crime", "Drama"], nota: 8.6, assinatura: ["Globoplay"] },
+    { titulo: "A Viagem de Chihiro", ano: 2001, tipo: "filme", duracao: 125, sinopse: "Uma menina entra no mundo dos espíritos.", generos: ["Animação", "Fantasia"], nota: 8.6, assinatura: ["Netflix"] },
+    { titulo: "Onde os Fracos Não Têm Vez", ano: 2007, tipo: "filme", duracao: 122, sinopse: "Um caçador acha uma mala de dinheiro.", generos: ["Faroeste", "Suspense"], nota: 8.2, assinatura: ["Paramount+"] },
+    { titulo: "Planeta Terra", ano: 2006, tipo: "serie", duracao: 50, temporadas: 1, sinopse: "Os lugares mais selvagens do planeta.", generos: ["Documentário"], nota: 9.4, assinatura: ["Prime Video"] },
+    { titulo: "Top Gun: Maverick", ano: 2022, tipo: "filme", duracao: 131, sinopse: "O piloto volta para treinar a turma nova.", generos: ["Ação"], nota: 8.2, assinatura: ["Paramount+"] },
+    { titulo: "1917", ano: 2019, tipo: "filme", duracao: 119, sinopse: "Dois soldados precisam levar uma mensagem.", generos: ["Guerra"], nota: 8.2, assinatura: ["Prime Video"] },
+  ];
+
+  const sample = {
+    limits: async () => ({ webSearch: !mentira.semPesquisa }),
+    async json(pedido, { signal, onText, webSearch } = {}) {
+      mentira.pedidos.push({ pedido, webSearch });
+      const busca = pedido.match(/instrução para você:?\)?:?\n(.+)\n/)?.[1] || "";
+      const limpo = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const quais = pedido.includes("Monte uma parte do catálogo") ? FICHAS : FICHAS.filter((f) => limpo(busca).includes(limpo(f.titulo)) || limpo(f.titulo).includes(limpo(busca.replace(/"/g, ""))));
+      const texto = JSON.stringify({ titulos: quais });
+      for (let i = 0; i < texto.length; i += 700) {
+        await new Promise((pronto) => setTimeout(pronto, mentira.demora));
+        if (signal?.aborted) throw Object.assign(new Error("parado"), { code: "cancelled", text: texto.slice(0, i) });
+        if (mentira.erro) throw Object.assign(new Error("de mentira"), { code: mentira.erro, text: texto.slice(0, i) });
+        onText?.({ text: texto.slice(0, i + 700), delta: texto.slice(i, i + 700) });
+      }
+      return JSON.parse(texto);
+    },
+  };
+
+  // O hot leva o que a página guardou para a mesma página recarregada por uma versão nova.
+  let guardar = () => ({});
+  mentira.versaoNova = () => {
+    sessionStorage.setItem("antes-da-versao-nova", JSON.stringify(guardar()));
+    location.reload();
+  };
+  const hot = {
+    snapshot: (funcao) => (guardar = funcao),
+    ready(funcao) {
+      const antes = JSON.parse(sessionStorage.getItem("antes-da-versao-nova") || "{}");
+      sessionStorage.removeItem("antes-da-versao-nova");
+      funcao(antes);
+    },
+  };
+
+  window.claude = { hot, use: async (nome) => ({ db: mentira.semBanco ? null : db, sample }[nome] ?? null) };
+})();

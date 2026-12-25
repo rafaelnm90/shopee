@@ -1,0 +1,100 @@
+/**
+ * Um TMDB de mentira para os testes: responde nos mesmos caminhos e no mesmo formato, com uns poucos títulos inventados
+ * a partir de títulos de verdade. Os números de provedor são os que o TMDB usa no Brasil para os serviços mais comuns.
+ */
+
+const PROVEDORES = {
+  8: "Netflix", 1796: "Netflix Standard with Ads", 119: "Amazon Prime Video", 1899: "HBO Max", 1825: "HBO Max Amazon Channel", 337: "Disney Plus",
+  307: "Globoplay", 350: "Apple TV+", 531: "Paramount Plus", 283: "Crunchyroll", 227: "Telecine Amazon Channel", 484: "Claro video", 11: "MUBI",
+  2: "Apple TV Store", 3: "Google Play Movies", 10: "Amazon Video", 47: "Looke", 300: "Pluto TV", 538: "Plex", 167: "Claro tv+", 1853: "Oldflix",
+};
+
+/** [id, tipo, nome, original, estreia, gêneros, minutos ou temporadas, nota, assinatura, aluguel, classificação] */
+const TITULOS = [
+  [438631, "movie", "Duna", "Dune", "2021-09-16", [878, 12], 155, 7.8, [1899, 1825], [2, 3, 10], "14"],
+  [693134, "movie", "Duna: Parte Dois", "Dune: Part Two", "2024-02-28", [878, 12], 166, 8.1, [1899, 8], [2, 3], "14"],
+  [496243, "movie", "Parasita", "기생충", "2019-05-30", [35, 53, 18], 133, 8.5, [119], [2], "16"],
+  [598, "movie", "Cidade de Deus", "Cidade de Deus", "2002-08-31", [18, 80], 129, 8.4, [307, 8], [], "18"],
+  [1000837, "movie", "Ainda Estou Aqui", "Ainda Estou Aqui", "2024-11-07", [18, 36], 137, 7.9, [307], [2, 3], "14"],
+  [129, "movie", "A Viagem de Chihiro", "千と千尋の神隠し", "2001-07-20", [16, 10751, 14], 125, 8.5, [8], [], "L"],
+  [27205, "movie", "A Origem", "Inception", "2010-07-15", [28, 878, 12], 148, 8.4, [1899], [2], "14"],
+  [157336, "movie", "Interestelar", "Interstellar", "2014-11-05", [12, 18, 878], 169, 8.4, [531, 119], [2, 3], "10"],
+  [346698, "movie", "Barbie", "Barbie", "2023-07-19", [35, 12], 114, 7.0, [1899], [2], "12"],
+  [493922, "movie", "Hereditário", "Hereditary", "2018-06-07", [27, 9648], 127, 7.3, [], [2, 3], "16"],
+  [1184918, "movie", "Robô Selvagem", "The Wild Robot", "2024-09-12", [16, 878, 10751], 102, 8.3, [8], [], "L"],
+  [313369, "movie", "La La Land: Cantando Estações", "La La Land", "2016-11-29", [35, 18, 10749], 129, 7.9, [], [], "L"],
+  [76331, "tv", "Succession", "Succession", "2018-06-03", [18, 35], 4, 8.3, [1899], [], "16"],
+  [70523, "tv", "Dark", "Dark", "2017-12-01", [80, 18, 10765], 3, 8.4, [8, 1796], [], "16"],
+  [95396, "tv", "Ruptura", "Severance", "2022-02-17", [18, 9648, 10765], 2, 8.4, [350], [], "16"],
+  [136315, "tv", "O Urso", "The Bear", "2022-06-23", [35, 18], 4, 8.2, [337], [], "16"],
+  [1396, "tv", "Breaking Bad: A Química do Mal", "Breaking Bad", "2008-01-20", [18, 80], 5, 8.9, [8], [], "18"],
+  [100088, "tv", "The Last of Us", "The Last of Us", "2023-01-15", [18, 10765], 2, 8.5, [1899], [], "18"],
+  [67070, "tv", "Fleabag", "Fleabag", "2016-07-21", [35, 18], 2, 8.2, [119], [], "16"],
+  [111110, "tv", "One Piece: A Série", "ONE PIECE", "2023-08-31", [10759, 10765], 1, 8.1, [8], [], "14"],
+  [240411, "tv", "Dan Da Dan", "ダンダダン", "2024-10-04", [16, 35, 10765], 2, 8.6, [8, 283], [], "16"],
+];
+
+const SINOPSE = "Uma família importante aceita cuidar do planeta mais perigoso do universo, o único que produz a substância mais valiosa que existe. Quando a traição chega, o herdeiro foge para o deserto e precisa ganhar a confiança do povo de lá.";
+const PESSOAS = ["Denis Villeneuve", "Timothée Chalamet", "Rebecca Ferguson", "Zendaya", "Oscar Isaac", "Jason Momoa", "Stellan Skarsgård", "Josh Brolin", "Javier Bardem"];
+
+const resumo = ([id, lado, nome, original, estreia, generos, , nota], i) => ({
+  id, overview: SINOPSE, vote_average: nota, vote_count: 9000 - i, popularity: 900 - i * 7, genre_ids: generos,
+  poster_path: `/poster${id}.jpg`, backdrop_path: `/fundo${id}.jpg`,
+  ...(lado === "movie" ? { title: nome, original_title: original, release_date: estreia } : { name: nome, original_name: original, first_air_date: estreia }),
+});
+const provedor = (id) => ({ provider_id: id, provider_name: PROVEDORES[id], logo_path: `/logo${id}.jpg`, display_priority: id % 50, display_priorities: { BR: id % 50 } });
+const onde = ([id, lado, , , , , , , assinatura, aluguel]) => ({
+  results: { BR: { link: `https://www.themoviedb.org/${lado}/${id}/watch?locale=BR`, ...(assinatura.length && { flatrate: assinatura.map(provedor) }), ...(aluguel.length && { rent: aluguel.map(provedor), buy: aluguel.map(provedor) }) } },
+});
+
+/** Enche o catálogo com títulos repetidos de números novos, para ter mais de uma página. */
+const ACERVO = Array.from({ length: 7 }, (_, volta) => TITULOS.map((t) => (volta ? [t[0] + volta * 10_000_000, t[1], `${t[2]} ${volta + 1}`, `${t[3]} ${volta + 1}`, ...t.slice(4)] : t))).flat();
+
+export function responderTmdb(url, { mudar = {} } = {}) {
+  const caminho = url.pathname.replace(/^\/tmdb\//, "");
+  const p = url.searchParams;
+  if (p.get("api_key") !== "chave-de-mentira-para-o-teste") return [401, { status_code: 7 }];
+  const achar = (lado, id) => {
+    const t = ACERVO.find((x) => x[1] === lado && x[0] === Number(id));
+    return t && mudar[t[0]] ? Object.assign([...t], mudar[t[0]]) : t;
+  };
+  let casa;
+  if (caminho === "configuration") return [200, { images: {} }];
+  if (caminho === "search/multi") {
+    const limpo = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const busca = limpo(p.get("query"));
+    return [200, { results: [{ id: 1, media_type: "person", name: "Uma pessoa" }, ...TITULOS.filter((t) => limpo(`${t[2]} ${t[3]}`).includes(busca)).map((t, i) => ({ ...resumo(t, i), media_type: t[1] }))] }];
+  }
+  if (/^watch\/providers\/(movie|tv)$/.test(caminho)) return [200, { results: Object.keys(PROVEDORES).map((id) => provedor(Number(id))) }];
+  if ((casa = caminho.match(/^discover\/(movie|tv)$/))) {
+    const quais = (p.get("with_watch_providers") || "").split("|").filter(Boolean).map(Number);
+    const generos = (p.get("with_genres") || "").split("|").filter(Boolean).map(Number);
+    const todos = ACERVO.filter((t) => t[1] === casa[1] && (!quais.length || t[8].some((s) => quais.includes(s))) && (!generos.length || t[5].some((g) => generos.includes(g))) && t[7] >= Number(p.get("vote_average.gte") || 0));
+    const campo = { "vote_average.desc": 7, "popularity.desc": null }[p.get("sort_by")];
+    if (campo) todos.sort((a, b) => b[campo] - a[campo]);
+    const pagina = Number(p.get("page") || 1);
+    return [200, { page: pagina, total_pages: Math.ceil(todos.length / 20), results: todos.slice((pagina - 1) * 20, pagina * 20).map(resumo) }];
+  }
+  if ((casa = caminho.match(/^(movie|tv)\/(\d+)\/watch\/providers$/))) {
+    const t = achar(casa[1], casa[2]);
+    return t ? [200, onde(t)] : [404, {}];
+  }
+  if ((casa = caminho.match(/^(movie|tv)\/(\d+)$/))) {
+    const t = achar(casa[1], casa[2]);
+    if (!t) return [404, {}];
+    const filme = casa[1] === "movie";
+    const { genre_ids: generos, ...base } = resumo(t, 0);
+    return [200, {
+      ...base,
+      overview: t[2] === "Fleabag" && p.get("language") === "pt-BR" ? "" : base.overview,
+      genres: generos.map((id) => ({ id })),
+      ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }] } }
+        : { number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], last_episode_to_air: { runtime: 52 }, status: "Ended", content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),
+      credits: { crew: [{ job: "Director", name: PESSOAS[0] }], cast: PESSOAS.slice(1).map((name) => ({ name })) },
+      videos: { results: [{ site: "YouTube", type: "Trailer", key: "n9xhJrPXop4", iso_639_1: "en", official: true }, { site: "YouTube", type: "Trailer", key: "8g18jFHCLXk", iso_639_1: "pt" }] },
+      "watch/providers": onde(t),
+      recommendations: { results: TITULOS.filter((x) => x[1] === casa[1] && x !== t).slice(0, 8).map((x, i) => ({ ...resumo(x, i), media_type: x[1] })) },
+    }];
+  }
+  return [404, {}];
+}

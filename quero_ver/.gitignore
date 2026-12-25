@@ -1,0 +1,6 @@
+# O .gitignore de cima tira estes tipos de arquivo, que aqui fazem parte do app.
+!package.json
+!*.html
+!*.png
+node_modules/
+.wrangler/

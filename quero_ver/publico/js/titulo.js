@@ -1,0 +1,66 @@
+/**
+ * O título como ele fica guardado: só os campos que o app usa, cada um conferido. Serve para o que vai à guarda e para o
+ * que volta dela ou de uma cópia de segurança, que pode ter sido mexida ou vir de uma versão antiga do app.
+ */
+
+import { NOMES_DOS_GENEROS } from "./generos.js";
+
+const texto = (limite) => (v) => (typeof v === "string" && v ? v.slice(0, limite) : null);
+const numero = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+const simOuNao = (v) => (v === true ? true : null);
+const nomes = (v) => (Array.isArray(v) ? v.filter((n) => typeof n === "string" && n).map((n) => n.slice(0, 80)).slice(0, 12) : []);
+/** O caminho de uma imagem no TMDB: "/abc123.jpg". */
+const imagem = (v) => (typeof v === "string" && /^\/[\w.-]+$/.test(v) ? v : null);
+
+const servicos = (v) =>
+  (Array.isArray(v) ? v : [])
+    .filter((s) => typeof s?.s === "string" && typeof s.nome === "string")
+    .map((s) => semVazios({ s: s.s.slice(0, 60), nome: s.nome.slice(0, 60), logo: imagem(s.logo), canal: texto(40)(s.canal) }));
+
+const onde = (v) => {
+  if (!v || typeof v !== "object") return null;
+  const link = typeof v.link === "string" && /^https:\/\/\S+$/.test(v.link) ? v.link : null;
+  return semVazios({ assinatura: servicos(v.assinatura), gratis: servicos(v.gratis), aluguel: servicos(v.aluguel), compra: servicos(v.compra), link });
+};
+
+const CAMPOS = {
+  id: (v) => (typeof v === "string" && /^[a-z0-9-]{3,120}$/.test(v) ? v : null),
+  tmdb: numero,
+  tipo: (v) => (v === "serie" ? "serie" : "filme"),
+  titulo: texto(200),
+  original: texto(200),
+  ano: numero,
+  estreia: (v) => (/^\d{4}-\d\d-\d\d$/.test(v) ? v : null),
+  sinopse: texto(2000),
+  sinopseEmIngles: simOuNao,
+  nota: numero,
+  generos: (v) => nomes(v).filter((g) => NOMES_DOS_GENEROS.includes(g)),
+  poster: imagem,
+  fundo: imagem,
+  duracao: numero,
+  temporadas: numero,
+  episodios: numero,
+  terminou: simOuNao,
+  classificacao: texto(4),
+  direcao: nomes,
+  elenco: nomes,
+  trailer: (v) => (typeof v === "string" && /^[\w-]{5,20}$/.test(v) ? v : null),
+  onde,
+  ondeEm: numero,
+  completo: simOuNao,
+  estado: (v) => (v === "visto" ? "visto" : "quero"),
+  adicionado: numero,
+  vistoEm: numero,
+  chegou: (v) => (typeof v?.s === "string" && numero(v.em) ? { s: v.s.slice(0, 60), em: v.em } : null),
+};
+
+function semVazios(objeto) {
+  return Object.fromEntries(Object.entries(objeto).filter(([, v]) => v != null && !(Array.isArray(v) && !v.length)));
+}
+
+/** O título conferido, sem campos vazios; null quando falta o id ou o nome. */
+export function tituloConferido(bruto) {
+  if (!bruto || typeof bruto !== "object") return null;
+  const t = semVazios(Object.fromEntries(Object.entries(CAMPOS).map(([campo, conferir]) => [campo, conferir(bruto[campo])])));
+  return t.id && t.titulo ? t : null;
+}

@@ -1,0 +1,225 @@
+/** A ficha de um título, que abre por cima da tela em que a pessoa está. O voltar do celular fecha, porque ela tem endereço próprio. */
+
+import { avisar, h, icone, linhaCurta, normalizar, nota, plural, quando } from "./base.js";
+import { IMAGENS, cartaz } from "./capa.js";
+import { ondeVer } from "./filtros.js";
+import { adicionar, completar, editar, estado, marcarVisto, naLista, novidadeDe, remover } from "./nucleo.js";
+import { cartaoDoCatalogo, conhecidos, eloDeFora, explicar, grade, lembrar } from "./pecas.js";
+import { SERVICOS, buscaNoJustWatch, buscaNoServico, dadosDoServico } from "./servicos.js";
+
+const VALIDADE = 30 * 60 * 1000;
+
+export function criarFicha(raiz, { aoFechar }) {
+  let id = null;
+  let pedido = null;
+  let situacao = "";
+  /** As fichas buscadas há pouco, com os parecidos, que não ficam guardados na lista. */
+  const frescas = new Map();
+  /** Até onde cada ficha estava rolada, para o voltar cair no mesmo lugar. */
+  const rolagens = new Map();
+  let desenhada = "";
+
+  const doTitulo = () => {
+    const daLista = estado.titulos.get(id);
+    const conhecido = conhecidos.get(id);
+    if (!daLista && !conhecido) return null;
+    return { ...conhecido, ...frescas.get(id)?.ficha, ...daLista, id };
+  };
+
+  /** Pede a ficha ao TMDB. Vem sempre antes do desenhar, para a tela já dizer que está conferindo. */
+  async function carregar() {
+    const { fonte } = estado;
+    const meu = id;
+    const jaVeio = frescas.get(meu);
+    if (!fonte?.automatica || !/^(filme|serie)-\d+$/.test(meu) || situacao === "carregando" || (jaVeio && Date.now() - jaVeio.em < VALIDADE)) return;
+    situacao = "carregando";
+    pedido = new AbortController();
+    try {
+      const ficha = estado.titulos.has(meu) ? await completar(meu, { sinal: pedido.signal }) : await fonte.detalhar({ id: meu }, { sinal: pedido.signal });
+      frescas.set(meu, { ficha, em: Date.now() });
+      lembrar(ficha);
+      if (meu === id) situacao = "";
+    } catch (erro) {
+      if (meu !== id || erro.name === "AbortError") return;
+      situacao = explicar(erro);
+    }
+    if (meu === id) desenhar();
+  }
+
+  /** Dentro do Claude, a ficha inteira só vem quando a pessoa pede, porque cada pesquisa gasta do limite dela. */
+  async function pedirAoClaude() {
+    const meu = id;
+    const t = doTitulo();
+    situacao = "pesquisando";
+    pedido = new AbortController();
+    desenhar();
+    try {
+      const daLista = estado.titulos.has(meu);
+      const ficha = daLista ? await completar(meu, { sinal: pedido.signal }) : await estado.fonte.detalhar(t, { sinal: pedido.signal });
+      if (!daLista) lembrar({ ...ficha, id: meu });
+      if (meu === id) situacao = "";
+    } catch (erro) {
+      if (meu !== id) return;
+      situacao = explicar(erro);
+    }
+    if (meu === id) desenhar();
+  }
+
+  function botoesDaLista(t) {
+    const item = naLista(t);
+    const quer = item?.estado === "quero";
+    const viu = item?.estado === "visto";
+    const aoQuerer = () => {
+      if (quer) avisar(`${t.titulo} saiu da lista.`, ["Desfazer", remover(item.id)]);
+      else avisar(viu ? `${t.titulo} voltou para a lista.` : `${t.titulo} entrou na lista.`, ["Desfazer", adicionar(doTitulo())]);
+    };
+    const aoVer = () => {
+      if (viu) avisar(`${t.titulo} voltou para a lista.`, ["Desfazer", adicionar(item)]);
+      else avisar(`${t.titulo} foi para Já vi.`, ["Desfazer", marcarVisto(doTitulo())]);
+    };
+    return h("div", { class: "ficha-acoes" },
+      h("button", { type: "button", class: quer ? "botao aceso" : viu ? "botao" : "botao forte", "aria-pressed": String(quer), onclick: aoQuerer }, icone(quer ? "feito" : "mais"), quer ? "Na lista" : viu ? "Ver de novo" : "Quero ver"),
+      h("button", { type: "button", class: viu ? "botao aceso" : "botao", "aria-pressed": String(viu), onclick: aoVer }, icone(viu ? "feito" : "olho"), "Já vi"));
+  }
+
+  function linhaDoServico(t, s, texto) {
+    const dados = dadosDoServico(s.s, s.nome);
+    const marca = s.logo
+      ? h("img", { class: "marca", src: `${IMAGENS}w92${s.logo}`, alt: "", loading: "lazy", crossorigin: "anonymous" })
+      : h("span", { class: "marca", "aria-hidden": "true", estilo: { "--cor": dados.cor, "--tinta": dados.tinta } }, dados.nome[0].toUpperCase());
+    const destino = buscaNoServico(s.s, t.titulo) || t.onde.link || buscaNoJustWatch(t.titulo);
+    return h("li", null, marca,
+      h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, texto)),
+      eloDeFora(destino, "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
+  }
+
+  function ondeAssistir(t) {
+    const { meus } = estado.ajustes;
+    const partes = [h("h2", null, "Onde assistir")];
+    const lista = ondeVer(t, meus);
+    if (lista.length) {
+      const gratis = new Set((t.onde.gratis || []).map((s) => s.s));
+      partes.push(h("ul", { class: "onde" }, lista.map((s) => linhaDoServico(t, s, [
+        meus.includes(s.s) ? "Você assina" : gratis.has(s.s) ? "De graça" : "Por assinatura",
+        s.canal && `canal dentro do ${s.canal}`,
+      ].filter(Boolean).join(", ")))));
+    } else if (t.onde) partes.push(h("p", null, "Não está em nenhum streaming do Brasil agora."));
+    else if (situacao === "carregando") partes.push(h("p", { class: "apoio" }, "Conferindo os streamings…"));
+    else partes.push(h("p", { class: "apoio" }, "Ainda não sei onde está."));
+
+    const pagos = [...new Set([...(t.onde?.aluguel || []), ...(t.onde?.compra || [])].map((s) => s.nome))];
+    if (pagos.length) partes.push(h("p", { class: "apoio" }, `Para alugar ou comprar: ${pagos.join(", ")}.`));
+
+    if (t.id.startsWith("manual-") && estado.titulos.has(t.id)) partes.push(escolherOnde(t));
+    const elos = [];
+    if (t.onde?.link) elos.push(eloDeFora(t.onde.link, "elo", t.tmdb ? "Ver os links diretos" : "Ver de onde veio a informação"));
+    if (!t.tmdb) elos.push(eloDeFora(buscaNoJustWatch(t.titulo), "elo", "Procurar no JustWatch"));
+    if (elos.length) partes.push(h("p", { class: "elos" }, elos));
+    if (t.ondeEm) partes.push(h("p", { class: "apoio menor" }, t.tmdb ? `Conferido em ${quando(t.ondeEm)}, com dados do JustWatch.` : `Pesquisado pelo Claude em ${quando(t.ondeEm)}. Pode ter mudado.`));
+    return h("section", null, partes);
+  }
+
+  /** O título cadastrado à mão não tem quem confira: a própria pessoa diz onde ele está. */
+  function escolherOnde(t) {
+    const agora = t.onde?.assinatura?.[0]?.s || "";
+    const campo = h("select", { id: "ficha-onde", onchange: () => {
+      const servico = campo.value && dadosDoServico(campo.value);
+      editar(t.id, { onde: servico ? { assinatura: [{ s: servico.id, nome: servico.nome }] } : null });
+    } }, h("option", { value: "" }, "Não sei"), SERVICOS.map((s) => h("option", { value: s.id, selected: s.id === agora }, s.nome)));
+    return h("div", { class: "formulario" }, h("label", { for: "ficha-onde" }, "Onde está"), campo);
+  }
+
+  function pedidoAoClaude(t) {
+    if (!estado.noClaude || !estado.fonte) return null;
+    if (situacao === "pesquisando") {
+      return h("section", { role: "status" }, h("p", { class: "apoio pesquisando" }, "O Claude está pesquisando na internet. Pode levar um minuto."), h("button", { type: "button", class: "botao", onclick: () => pedido?.abort() }, "Parar"));
+    }
+    return h("section", null, h("button", { type: "button", class: "botao largo", onclick: pedirAoClaude }, icone("girar"), t.completo ? "Conferir de novo com o Claude" : "Completar a ficha com o Claude"));
+  }
+
+  function creditos(t) {
+    const linha = (rotulo, nomes) => nomes?.length && [h("span", null, rotulo), " ", nomes.join("  "), "  "];
+    const conteudo = [linha(t.tipo === "serie" ? "criação" : "direção", t.direcao), linha("com", t.elenco)].filter(Boolean);
+    return conteudo.length ? h("p", { class: "creditos" }, conteudo) : null;
+  }
+
+  function corpo(t) {
+    const chegou = novidadeDe(t);
+    const outroNome = t.original && normalizar(t.original) !== normalizar(t.titulo) ? t.original : "";
+    const linha = [linhaCurta(t), t.tipo === "serie" && t.duracao && `${t.duracao} min por episódio`].filter(Boolean).join(" · ");
+    const parecidos = frescas.get(id)?.ficha.parecidos || [];
+    const trilho = parecidos.length ? grade(cartaoDoCatalogo, { classe: "trilho parecidos", rotulo: "Parecidos" }) : null;
+    trilho?.mostrar(parecidos);
+    return [
+      h("div", { class: "ficha-fundo" }, t.fundo && h("img", { src: `${IMAGENS}w780${t.fundo}`, alt: "", crossorigin: "anonymous" })),
+      h("header", { class: "ficha-cabeca" },
+        h("span", { class: "quadro" }, cartaz(t)),
+        h("div", null,
+          h("h1", { id: "ficha-nome" }, t.titulo),
+          outroNome && h("p", { class: "apoio" }, outroNome),
+          h("p", null, linha),
+          h("p", { class: "ficha-marcas" },
+            t.classificacao && h("span", { class: "classificacao", dados: { idade: t.classificacao }, "aria-label": t.classificacao === "L" ? "Livre" : `${t.classificacao} anos` }, t.classificacao),
+            t.nota && h("span", { class: "ficha-nota" }, h("strong", null, nota(t.nota)), ` no ${t.tmdb ? "TMDB" : "IMDb"}`)))),
+      botoesDaLista(t),
+      chegou && h("p", { class: "novidades" }, `Chegou em ${dadosDoServico(chegou.s, ondeVer(t).find((s) => s.s === chegou.s)?.nome).nome} em ${quando(chegou.em)}.`),
+      situacao && !["carregando", "pesquisando"].includes(situacao) && h("p", { class: "apoio", role: "status" }, situacao),
+      ondeAssistir(t),
+      pedidoAoClaude(t),
+      (t.sinopse || t.generos?.length) && h("section", null,
+        h("h2", null, "Sinopse"),
+        h("p", { class: "sinopse", lang: t.sinopseEmIngles ? "en" : null }, t.sinopse || "Sem sinopse."),
+        t.sinopseEmIngles && h("p", { class: "apoio menor" }, "Ainda sem sinopse em português."),
+        t.generos?.length && h("p", { class: "apoio" }, [...t.generos, t.episodios && plural(t.episodios, "episódio", "episódios")].filter(Boolean).join(" · "))),
+      h("section", null, eloDeFora(t.trailer ? `https://www.youtube.com/watch?v=${t.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${t.titulo} ${t.ano || ""} trailer`)}`, "botao largo", icone("trailer"), t.trailer ? "Ver o trailer" : "Procurar o trailer")),
+      creditos(t),
+      trilho && h("section", null, h("h2", null, "Parecidos"), trilho.el),
+    ];
+  }
+
+  function desenhar() {
+    if (id === null) return;
+    const t = doTitulo();
+    // Redesenha só quando algo desta ficha mudou: a pessoa pode estar no meio da leitura.
+    const agora = JSON.stringify([t, naLista(t || { id })?.estado, situacao, Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id)]);
+    if (agora === desenhada) return;
+    const mesma = desenhada && raiz.dataset.id === id;
+    const rolado = raiz.scrollTop;
+    desenhada = agora;
+    raiz.dataset.id = id;
+    const voltar = h("button", { type: "button", class: "botao-icone ficha-voltar", "aria-label": "Voltar", onclick: aoFechar }, icone("voltar"));
+    const vazia = h("p", { class: "recado" }, situacao && situacao !== "carregando" ? situacao : estado.fonte?.automatica || estado.procurandoFonte || !estado.pronto ? "Abrindo…" : "Não achei esse título.");
+    raiz.replaceChildren(voltar, h("div", { class: "ficha-corpo" }, (t ? corpo(t) : [vazia]).filter(Boolean)));
+    if (mesma) raiz.scrollTop = rolado;
+  }
+
+  return {
+    aberta: () => id !== null,
+    abrir(novo) {
+      if (novo === id) return;
+      if (id) rolagens.set(id, raiz.scrollTop);
+      pedido?.abort();
+      id = novo;
+      situacao = "";
+      desenhada = "";
+      raiz.hidden = false;
+      carregar();
+      desenhar();
+      raiz.scrollTop = rolagens.get(id) || 0;
+      raiz.focus({ preventScroll: true });
+    },
+    fechar() {
+      if (id === null) return;
+      pedido?.abort();
+      id = null;
+      rolagens.clear();
+      raiz.hidden = true;
+      raiz.replaceChildren();
+    },
+    aoMudar() {
+      if (id === null) return;
+      carregar();
+      desenhar();
+    },
+  };
+}

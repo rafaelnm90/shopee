@@ -1,0 +1,175 @@
+/** O servidor: quem entra, a lista que volta inteira num celular novo e as perguntas ao TMDB. */
+
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, test } from "node:test";
+import servidor from "../servidor/index.js";
+import { bancoDeMentira } from "./banco_de_mentira.mjs";
+
+const CASA = "https://app.exemplo";
+const CHAVE = "chave-de-mentira-para-o-teste";
+let ambiente;
+let perguntas;
+const fetchDeVerdade = globalThis.fetch;
+
+beforeEach(() => {
+  ambiente = { BANCO: bancoDeMentira(), ARQUIVOS: { fetch: async () => new Response("arquivo do app") } };
+  perguntas = [];
+  globalThis.fetch = async (endereco, opcoes) => {
+    const url = new URL(endereco);
+    perguntas.push({ url, opcoes });
+    const chave = url.searchParams.get("api_key") || opcoes.headers.authorization?.slice(7);
+    if (chave !== CHAVE && !chave?.startsWith("eyJ")) return new Response("{}", { status: 401 });
+    if (url.pathname.endsWith("/movie/404")) return new Response("{}", { status: 404 });
+    return new Response(JSON.stringify({ caminho: url.pathname }), { status: 200 });
+  };
+});
+afterEach(() => (globalThis.fetch = fetchDeVerdade));
+
+/** Um aparelho com o próprio cookie, como o Chrome de um celular. */
+function aparelho() {
+  let cookie = "";
+  return async (metodo, caminho, corpo) => {
+    const resposta = await servidor.fetch(new Request(CASA + caminho, {
+      method: metodo,
+      headers: { ...(cookie && { cookie }), "content-type": "application/json" },
+      body: corpo && JSON.stringify(corpo),
+    }), ambiente);
+    const novo = resposta.headers.get("set-cookie");
+    if (novo) cookie = novo.split(";")[0];
+    const texto = await resposta.text();
+    return { status: resposta.status, dados: texto.startsWith("{") ? JSON.parse(texto) : texto, cookie: novo };
+  };
+}
+
+const titulo = (id, nome, mudou) => ({ id: `titulos/${id}`, dados: { titulo: nome }, mudou });
+
+test("celular resetado: entra com a senha e a lista volta inteira", async () => {
+  const antigo = aparelho();
+  assert.deepEqual((await antigo("GET", "/api/estado")).dados, { app: "quero-ver", temSenha: false, temChave: false });
+  assert.equal((await antigo("POST", "/api/comecar", { senha: "pipoca doce" })).status, 200);
+  const ida = await antigo("POST", "/api/trocar", {
+    desde: 0,
+    mudancas: [titulo("filme-1", "Duna", 10), titulo("serie-2", "Dark", 11), { id: "ajustes/geral", dados: { meus: ["netflix"] }, mudou: 12 }],
+  });
+  assert.equal(ida.dados.ate, 3);
+
+  const novo = aparelho();
+  assert.equal((await novo("POST", "/api/trocar", { desde: 0, mudancas: [] })).status, 401);
+  assert.equal((await novo("POST", "/api/entrar", { senha: "pipoca doce" })).status, 200);
+  const volta = await novo("POST", "/api/trocar", { desde: 0, mudancas: [] });
+  assert.deepEqual(volta.dados.itens.map((i) => i.id), ["titulos/filme-1", "titulos/serie-2", "ajustes/geral"]);
+  assert.deepEqual(volta.dados.itens[2].dados, { meus: ["netflix"] });
+  assert.equal(volta.dados.temMais, false);
+});
+
+test("a mudança mais nova vale, e o que foi tirado chega como tirado", async () => {
+  const um = aparelho();
+  await um("POST", "/api/comecar", { senha: "pipoca doce" });
+  await um("POST", "/api/trocar", { desde: 0, mudancas: [titulo("filme-1", "Duna", 100)] });
+  const atrasada = await um("POST", "/api/trocar", { desde: 1, mudancas: [titulo("filme-1", "Nome velho", 50)] });
+  assert.deepEqual(atrasada.dados, { itens: [], ate: 1, temMais: false });
+  const tirada = await um("POST", "/api/trocar", { desde: 1, mudancas: [{ id: "titulos/filme-1", dados: null, mudou: 101 }] });
+  assert.deepEqual(tirada.dados.itens, [{ id: "titulos/filme-1", dados: null, mudou: 101 }]);
+});
+
+test("uma lista grande chega em partes, sem faltar nada", async () => {
+  const um = aparelho();
+  await um("POST", "/api/comecar", { senha: "pipoca doce" });
+  for (const comeco of [0, 300]) {
+    const leva = Array.from({ length: 300 }, (_, i) => titulo(`filme-${comeco + i}`, "Título", 1));
+    assert.equal((await um("POST", "/api/trocar", { desde: 0, mudancas: leva })).status, 200);
+  }
+  const vistos = new Set();
+  let desde = 0;
+  let voltas = 0;
+  for (let temMais = true; temMais; voltas++) {
+    const { dados } = await um("POST", "/api/trocar", { desde, mudancas: [] });
+    dados.itens.forEach((i) => vistos.add(i.id));
+    ({ ate: desde, temMais } = dados);
+  }
+  assert.equal(vistos.size, 600);
+  assert.ok(voltas <= 3);
+  assert.equal((await um("POST", "/api/trocar", { desde: 0, mudancas: Array(301).fill(titulo("filme-1", "x", 1)) })).status, 400);
+});
+
+test("a senha só é criada uma vez, e a errada fecha a porta depois de dez vezes", async () => {
+  const dono = aparelho();
+  assert.equal((await dono("POST", "/api/comecar", { senha: "curta" })).dados.erro, "senha-curta");
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  assert.equal((await aparelho()("POST", "/api/comecar", { senha: "outra senha" })).dados.erro, "ja-tem");
+  const estranho = aparelho();
+  for (let i = 0; i < 10; i++) assert.equal((await estranho("POST", "/api/entrar", { senha: `chute ${i}` })).status, 403);
+  assert.equal((await estranho("POST", "/api/entrar", { senha: "pipoca doce" })).dados.erro, "espera");
+  assert.equal((await dono("POST", "/api/trocar", { desde: 0, mudancas: [] })).status, 200, "quem já entrou continua dentro");
+});
+
+test("trocar a senha fecha a porta dos outros aparelhos", async () => {
+  const dono = aparelho();
+  const perdido = aparelho();
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  await perdido("POST", "/api/entrar", { senha: "pipoca doce" });
+  assert.equal((await dono("POST", "/api/senha", { atual: "errada errada", nova: "pipoca salgada" })).status, 403);
+  assert.equal((await dono("POST", "/api/senha", { atual: "pipoca doce", nova: "pipoca salgada" })).status, 200);
+  assert.equal((await perdido("POST", "/api/trocar", { desde: 0, mudancas: [] })).status, 401);
+  assert.equal((await dono("POST", "/api/trocar", { desde: 0, mudancas: [] })).status, 200);
+  assert.equal((await aparelho()("POST", "/api/entrar", { senha: "pipoca salgada" })).status, 200);
+});
+
+test("sair tira o passe só deste aparelho", async () => {
+  const dono = aparelho();
+  const outro = aparelho();
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  await outro("POST", "/api/entrar", { senha: "pipoca doce" });
+  assert.equal((await outro("POST", "/api/sair")).status, 200);
+  assert.equal((await outro("POST", "/api/trocar", { desde: 0, mudancas: [] })).status, 401);
+  assert.equal((await dono("POST", "/api/trocar", { desde: 0, mudancas: [] })).status, 200);
+});
+
+test("o cookie do passe não é lido pela página nem mandado por outro site", async () => {
+  const { cookie } = await aparelho()("POST", "/api/comecar", { senha: "pipoca doce" });
+  assert.match(cookie, /^passe=[0-9a-f]{64}; .*HttpOnly; Secure; SameSite=Strict$/);
+});
+
+test("o TMDB só responde a quem entrou, com a chave guardada no servidor", async () => {
+  const dono = aparelho();
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  assert.equal((await aparelho()("GET", "/api/tmdb/search/multi?query=duna")).status, 401);
+  assert.equal((await dono("GET", "/api/tmdb/search/multi?query=duna")).dados.erro, "chave");
+  assert.equal((await dono("PUT", "/api/chave", { chave: "chave-que-o-tmdb-recusa" })).dados.erro, "chave");
+  assert.equal((await dono("PUT", "/api/chave", { chave: ` ${CHAVE} ` })).status, 200);
+  assert.equal((await dono("GET", "/api/estado")).dados.temChave, true);
+
+  const achado = await dono("GET", "/api/tmdb/search/multi?query=duna%20parte&language=pt-BR&api_key=intrusa");
+  assert.deepEqual(achado.dados, { caminho: "/3/search/multi" });
+  const { url } = perguntas.at(-1);
+  assert.equal(url.searchParams.get("query"), "duna parte");
+  assert.deepEqual(url.searchParams.getAll("api_key"), [CHAVE]);
+  assert.equal((await dono("GET", "/api/tmdb/movie/404")).dados.erro, "sumiu");
+});
+
+test("o Token de leitura do TMDB vai no cabeçalho, e não no endereço", async () => {
+  const dono = aparelho();
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  assert.equal((await dono("PUT", "/api/chave", { chave: "eyJ-token-de-mentira-do-teste" })).status, 200);
+  const { url, opcoes } = perguntas.at(-1);
+  assert.equal(url.searchParams.has("api_key"), false);
+  assert.equal(opcoes.headers.authorization, "Bearer eyJ-token-de-mentira-do-teste");
+});
+
+test("o servidor não vira ponte para outros caminhos do TMDB", async () => {
+  const dono = aparelho();
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  await dono("PUT", "/api/chave", { chave: CHAVE });
+  const antes = perguntas.length;
+  for (const caminho of ["account", "movie/1/rating", "movie/../account", "authentication/token/new"])
+    assert.equal((await dono("GET", `/api/tmdb/${caminho}`)).status, 404, caminho);
+  assert.equal(perguntas.length, antes);
+});
+
+test("pedido torto é recusado, e o resto do endereço são os arquivos do app", async () => {
+  const dono = aparelho();
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  for (const mudancas of [[{ id: "outra/coisa", dados: {}, mudou: 1 }], [{ id: "titulos/a b", dados: {}, mudou: 1 }], [{ id: "titulos/a", dados: [], mudou: 1 }], [{ id: "titulos/a", dados: {}, mudou: "1" }], "nada"])
+    assert.equal((await dono("POST", "/api/trocar", { desde: 0, mudancas })).status, 400);
+  assert.equal((await dono("GET", "/index.html")).dados, "arquivo do app");
+});

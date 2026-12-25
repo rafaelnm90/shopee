@@ -1,0 +1,236 @@
+/**
+ * O arranque do Quero Ver. O mesmo app abre de dois jeitos:
+ *
+ * - instalado pelo Chrome, servido pelo servidor dele (servidor/index.js): dados do TMDB, lista guardada na internet;
+ * - dentro do Claude, como artifact: quem busca é o próprio Claude, e a lista fica no banco do artifact.
+ *
+ * Aqui ficam só a escolha entre os dois, as rotas (#lista, #catalogos, #sorteio, #ajustes e #t-<id>) e a barra de baixo.
+ */
+
+import { avisar, h, icone } from "./js/base.js";
+import { fonteClaude } from "./js/claude.js";
+import { criarFicha } from "./js/ficha.js";
+import { guardaDaNuvem, guardaDoClaude } from "./js/guarda.js";
+import { conferirOnde, estado, ligarFonte, ligarGuarda, ouvir } from "./js/nucleo.js";
+import { explicar } from "./js/pecas.js";
+import { criarPorta } from "./js/porta.js";
+import { pedirAoServidor } from "./js/servidor.js";
+import { criarTelaAjustes } from "./js/tela_ajustes.js";
+import { criarTelaCatalogos } from "./js/tela_catalogos.js";
+import { criarTelaLista } from "./js/tela_lista.js";
+import { criarTelaSorteio } from "./js/tela_sorteio.js";
+import { fonteTmdb } from "./js/tmdb.js";
+
+const VERSAO = "1.0";
+/** Se a chave do TMDB já foi posta, para o app abrir sem internet do mesmo jeito que abre com ela. */
+const TEM_CHAVE = "quero-ver:tem-chave";
+
+estado.noClaude = typeof window.claude?.use === "function";
+
+const casca = document.getElementById("casca");
+const porta = criarPorta(document.getElementById("porta"));
+const telas = {
+  lista: criarTelaLista(),
+  catalogos: criarTelaCatalogos(),
+  sorteio: criarTelaSorteio(),
+  ajustes: criarTelaAjustes({ aoSair: sair, aoMudarChave: () => ligarTmdb(true), versao: VERSAO }),
+};
+const ficha = criarFicha(document.getElementById("ficha"), { aoFechar: () => voltar(`#${atual}`) });
+
+for (const tela of Object.values(telas)) {
+  tela.el.hidden = true;
+  document.getElementById("telas").append(tela.el);
+}
+
+/* As rotas. */
+
+let atual = null;
+/** Quantos passos a pessoa deu por dentro do app: sem nenhum, o voltar não pode sair dele. */
+let passos = 0;
+/** O passo de antes foi a lista: voltar para ela desfaz esse passo, em vez de empilhar outro. */
+let veioDaLista = false;
+let onde = null;
+const rolagens = {};
+
+function trocarDeTela(nome) {
+  if (atual) {
+    rolagens[atual] = scrollY;
+    telas[atual].el.hidden = true;
+  }
+  atual = nome;
+  const tela = telas[nome];
+  tela.el.hidden = false;
+  tela.aoEntrar();
+  scrollTo(0, rolagens[nome] || 0);
+  document.title = nome === "lista" ? "Quero Ver" : `${tela.nome} · Quero Ver`;
+  for (const elo of document.querySelectorAll(".barra a")) {
+    if (elo.hash === `#${nome}`) elo.setAttribute("aria-current", "page");
+    else elo.removeAttribute("aria-current");
+  }
+}
+
+function seguirRota() {
+  const nome = location.hash.slice(1);
+  const id = nome.match(/^t-([a-z0-9-]+)$/)?.[1];
+  if (!id) {
+    const tela = telas[nome] ? nome : "lista";
+    if (tela !== atual) trocarDeTela(tela);
+    if (tela === "lista") veioDaLista = false;
+  } else if (!atual) trocarDeTela("lista");
+  casca.inert = Boolean(id);
+  document.documentElement.classList.toggle("com-ficha", Boolean(id));
+  if (id) {
+    if (!ficha.aberta()) onde = document.activeElement;
+    ficha.abrir(id);
+  } else if (ficha.aberta()) {
+    ficha.fechar();
+    if (onde?.isConnected) onde.focus({ preventScroll: true });
+  }
+}
+
+/** Volta um passo; se o voltar não levar a lugar nenhum (o app abriu direto numa ficha), vai para `destino`. */
+function voltar(destino) {
+  const antes = location.hash;
+  if (!passos) return location.replace(destino);
+  passos -= 2; // O hashchange do voltar soma um.
+  history.back();
+  setTimeout(() => location.hash === antes && location.replace(destino), 300);
+}
+
+addEventListener("hashchange", () => {
+  passos = Math.max(0, passos + 1);
+  seguirRota();
+});
+history.scrollRestoration = "manual";
+
+/** Entre as telas de baixo, o voltar do celular leva à lista, e dela para fora, em vez de refazer cada toque. */
+function irPara(nome) {
+  if (nome === atual) return scrollTo({ top: 0, behavior: "smooth" });
+  if (atual === "lista") {
+    veioDaLista = true;
+    location.hash = nome;
+  } else if (nome === "lista" && veioDaLista) voltar("#lista");
+  else location.replace(`#${nome}`);
+}
+
+const barra = document.querySelector(".barra");
+barra.replaceChildren(...[["lista", "lista", "Minha lista"], ["sorteio", "dado", "Sortear"], ["catalogos", "catalogos", "Catálogos"]].map(([nome, desenho, rotulo]) =>
+  h("a", {
+    href: `#${nome}`, class: nome === "sorteio" ? "sortear" : null,
+    onclick: (evento) => {
+      evento.preventDefault();
+      irPara(nome);
+    },
+  }, h("span", null, icone(desenho)), rotulo)));
+
+let jaEstavaPronto = false;
+ouvir(() => {
+  // A lista acabou de chegar: a tela que abriu sem ela começa de novo.
+  if (estado.pronto && !jaEstavaPronto && atual) telas[atual].aoEntrar();
+  else if (atual) telas[atual].aoMudar();
+  jaEstavaPronto = estado.pronto;
+  ficha.aoMudar();
+});
+
+/* Instalado pelo Chrome. */
+
+const guarda = estado.noClaude ? null : guardaDaNuvem();
+let abrindo = false;
+
+function ligarTmdb(tem) {
+  if (tem) localStorage.setItem(TEM_CHAVE, "sim");
+  else localStorage.removeItem(TEM_CHAVE);
+  if (tem !== (estado.fonte !== null) || estado.procurandoFonte) ligarFonte(tem ? fonteTmdb() : null);
+}
+
+/** Da primeira vez ou no celular novo: senha, chave e streamings. Com a lista já no celular, abre direto. */
+async function abrirPorta() {
+  if (abrindo) return;
+  abrindo = true;
+  try {
+    let servidor = null;
+    while (!servidor) {
+      try {
+        servidor = await pedirAoServidor("GET", "estado");
+      } catch (erro) {
+        if (guarda.temDados()) return;
+        await porta.tentarDeNovo(explicar(erro));
+      }
+    }
+    if (!guarda.temDados() || guarda.nuvem().situacao === "entrar") {
+      await porta.senha({ nova: !servidor.temSenha });
+      navigator.storage?.persist?.();
+      await guarda.recomecar();
+      while (!estado.confirmado) {
+        await porta.tentarDeNovo(explicar(guarda.nuvem().situacao));
+        await guarda.sincronizar();
+      }
+    }
+    ligarTmdb(servidor.temChave);
+    if (!servidor.temChave && !estado.ajustes.comecou && (await porta.chave())) ligarTmdb(true);
+    if (!estado.ajustes.comecou) await porta.streamings();
+    porta.fechar();
+    conferirOnde();
+  } finally {
+    abrindo = false;
+  }
+}
+
+async function sair() {
+  const { faltam } = guarda.nuvem();
+  if (faltam) await guarda.sincronizar();
+  if (guarda.nuvem().faltam) return avisar("Ainda há mudança por salvar. Saia quando a internet voltar.");
+  await pedirAoServidor("POST", "sair").catch(() => {});
+  guarda.esquecer();
+  localStorage.removeItem(TEM_CHAVE);
+  location.replace(location.pathname);
+}
+
+/** O nome que veio do Compartilhar de outro aplicativo: sem o endereço, e só o que estiver entre aspas, quando houver. */
+function nomeCompartilhado(busca) {
+  const partes = new URLSearchParams(busca);
+  const texto = [partes.get("titulo"), partes.get("texto")].filter(Boolean).join(" ").replace(/https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim();
+  return (texto.match(/["“”']([^"“”']{2,80})["“”']/)?.[1] || texto).slice(0, 80).trim();
+}
+
+function iniciarNoCelular() {
+  navigator.serviceWorker?.register("sw.js").catch(() => {});
+  ligarGuarda(guarda, { aoFalhar: (motivo) => avisar(explicar(motivo)) });
+  if (guarda.temDados()) {
+    ligarTmdb(localStorage.getItem(TEM_CHAVE) === "sim");
+    guarda.sincronizar();
+  }
+  ouvir(() => estado.nuvem?.situacao === "entrar" && !porta.aberta() && abrirPorta());
+  abrirPorta().then(() => {
+    const nome = nomeCompartilhado(location.search);
+    if (!nome) return;
+    history.replaceState(null, "", location.pathname + location.hash);
+    telas.lista.procurarPor(nome);
+  });
+}
+
+/* Dentro do Claude. */
+
+async function iniciarNoClaude() {
+  // Uma versão nova do app recarrega a página de quem está com ele aberto: o que a pessoa digitava na busca volta.
+  window.claude.hot?.snapshot?.(() => ({ busca: telas.lista.digitado() }));
+  window.claude.hot?.ready?.((antes) => antes?.busca && telas.lista.procurarPor(antes.busca));
+  const demora = setTimeout(() => avisar("Está demorando para abrir a sua lista. Confira a internet."), 10_000);
+  window.claude.use("sample").then(async (sample) => ligarFonte(sample ? await fonteClaude(sample) : null)).catch(() => ligarFonte(null));
+  const db = await window.claude.use("db").catch(() => null);
+  if (!db) {
+    clearTimeout(demora);
+    return porta.tentarDeNovo("O Claude não deixou abrir a sua lista aqui. Feche e abra o app de novo.").then(() => location.reload());
+  }
+  const parar = ouvir(() => {
+    if (!estado.confirmado) return;
+    parar();
+    clearTimeout(demora);
+    if (!estado.ajustes.comecou) porta.streamings().then(porta.fechar);
+  });
+  ligarGuarda(guardaDoClaude(db), { aoFalhar: (motivo) => avisar(explicar(motivo)) });
+}
+
+seguirRota();
+if (estado.noClaude) iniciarNoClaude();
+else iniciarNoCelular();

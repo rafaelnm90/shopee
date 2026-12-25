@@ -1,0 +1,104 @@
+/** O celular dos testes: um Chrome emulado, com toque, ligado na casa do testes/casa.mjs. E o fiscal, que olha cada tela. */
+
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+export const { chromium } = createRequire(import.meta.url)("playwright");
+export const SENHA = "pipoca doce";
+export const CHAVE = "chave-de-mentira-para-o-teste";
+const CLAUDE = fileURLToPath(new URL("claude_de_mentira.js", import.meta.url));
+
+/** Um cartaz de mentira, na cor do número do título. */
+function cartaz(rota) {
+  const numero = Number(rota.request().url().match(/(\d+)\.jpg/)?.[1] || 0);
+  return rota.fulfill({ contentType: "image/svg+xml", headers: { "access-control-allow-origin": "*" }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="342" height="513"><rect width="342" height="513" fill="hsl(${(numero * 47) % 360} 45% 38%)"/></svg>` });
+}
+
+/** Cada celular tem a própria memória: um novo é como o de antes resetado. `erros` junta o que a página reclamou. */
+export async function abrirCelular(navegador, casa, { tela = [393, 852], claude = false, semInternet = false, movimento = false, noCaminho = "/" } = {}) {
+  const contexto = await navegador.newContext({
+    viewport: { width: tela[0], height: tela[1] }, isMobile: tela[0] < 700, hasTouch: tela[0] < 700, locale: "pt-BR", timezoneId: "America/Sao_Paulo",
+    reducedMotion: movimento ? "no-preference" : "reduce", serviceWorkers: semInternet ? "allow" : "block", permissions: ["clipboard-read", "clipboard-write"],
+  });
+  const erros = [];
+  contexto.on("weberror", (e) => erros.push(String(e.error()?.stack)));
+  contexto.on("console", (m) => m.type() === "error" && !/Failed to load resource|Service Worker registration blocked/.test(m.text()) && erros.push(m.text()));
+  await contexto.route("https://image.tmdb.org/**", cartaz);
+  if (claude) {
+    await contexto.addInitScript({ path: CLAUDE });
+    await contexto.route((url) => url.origin !== casa.endereco || url.pathname.startsWith("/api/"), (rota) => (erros.push(`dentro do Claude, pediu ${rota.request().url()}`), rota.abort()));
+  }
+  const pagina = await contexto.newPage();
+  pagina.setDefaultTimeout(8000);
+  await pagina.goto(casa.endereco + noCaminho);
+  const celular = { pagina, contexto, erros };
+  celular.botao = (nome, onde = pagina) => onde.getByRole("button", { name: nome, exact: typeof nome === "string" });
+  celular.elo = (nome, onde = pagina) => onde.getByRole("link", { name: nome, exact: typeof nome === "string" });
+  /** Os nomes dos cartazes que estão na tela, na ordem. */
+  celular.cartazes = (rotulo) => pagina.getByRole("list", { name: rotulo }).locator(".cartao").evaluateAll((elos) => elos.map((e) => e.getAttribute("aria-label").split(", ")[0]));
+  celular.letreiro = () => pagina.locator(".letreiro:visible").innerText().then((t) => t.replace(/\s+/g, " "));
+  celular.fiscalizar = (nome) => fiscalizar(pagina, nome);
+  celular.fechar = async () => {
+    await contexto.close();
+    assert.deepEqual(erros, []);
+  };
+  return celular;
+}
+
+/** A primeira vez de alguém: a senha, a chave do TMDB e os streamings que assina. */
+export async function primeiraVez({ pagina, botao }, { assina = ["Netflix", "HBO Max"] } = {}) {
+  await pagina.getByLabel("Senha", { exact: true }).fill(SENHA);
+  await botao("Criar a senha").click();
+  await pagina.getByLabel("Chave da API").fill(CHAVE);
+  await botao("Conferir e guardar").click();
+  await escolherStreamings({ pagina, botao }, assina);
+}
+
+export async function escolherStreamings({ pagina, botao }, assina) {
+  for (const nome of assina) await botao(nome, pagina.locator("#porta")).click();
+  await botao("Pronto").click();
+  await pagina.locator("#porta").waitFor({ state: "hidden" });
+}
+
+/**
+ * O que atrapalha quem usa no dedo, em qualquer tela: página que rola para o lado, letra miúda, botão pequeno demais e
+ * botão tampado pela barra de baixo com a tela rolada até o fim. O aviso do rodapé não conta: ele some no toque seguinte.
+ */
+export async function fiscalizar(pagina, nome) {
+  const queixas = await pagina.evaluate(() => {
+    const achadas = new Set();
+    const raiz = [...document.querySelectorAll("#porta, #ficha")].find((el) => !el.hidden) || document.getElementById("casca");
+    const rolo = raiz.id === "casca" ? document.scrollingElement : raiz;
+    if (rolo.scrollWidth > rolo.clientWidth) achadas.add(`rola para o lado: ${rolo.scrollWidth} em ${rolo.clientWidth}`);
+    const visivel = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !el.closest(".so-leitor, [aria-hidden=true]");
+    const quem = (el) => `${el.tagName.toLowerCase()}.${el.className} "${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 30)}"`;
+    const andador = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);
+    for (let no; (no = andador.nextNode());) {
+      if (!no.data.trim() || !visivel(no.parentElement) || no.parentElement.closest("option, .capa")) continue;
+      const letra = parseFloat(getComputedStyle(no.parentElement).fontSize);
+      if (letra < 13) achadas.add(`letra de ${letra}px: ${quem(no.parentElement)}`);
+    }
+    // O link no meio de uma frase segue a altura da frase.
+    const tocaveis = [...raiz.querySelectorAll("a[href], button, select, input, textarea")].filter((el) => visivel(el) && !el.matches(".elo, .novidades a, [type=checkbox], [tabindex='-1']"));
+    for (const el of tocaveis) {
+      const { width, height } = el.getBoundingClientRect();
+      if (width < 43.9 || height < 43.9) achadas.add(`alvo de ${Math.round(width)}x${Math.round(height)}: ${quem(el)}`);
+      if (el.matches("input, select, textarea") && parseFloat(getComputedStyle(el).fontSize) < 16) achadas.add(`campo que faz o celular dar zoom: ${quem(el)}`);
+    }
+    const antes = rolo.scrollTop;
+    rolo.scrollTop = 1e6;
+    for (const el of tocaveis) {
+      const c = el.getBoundingClientRect();
+      const [x, y] = [c.left + c.width / 2, c.top + c.height / 2];
+      // O que ainda está para o lado, num trilho que se arrasta, não conta.
+      const { left, right } = (el.closest(".trilho") || document.documentElement).getBoundingClientRect();
+      if (y < 0 || y > innerHeight || x < left || x > right) continue;
+      const emCima = document.elementFromPoint(x, y);
+      if (emCima && !el.contains(emCima) && !emCima.closest("label")?.contains(el) && !emCima.closest("#aviso")) achadas.add(`tampado por ${quem(emCima)}: ${quem(el)}`);
+    }
+    rolo.scrollTop = antes;
+    return [...achadas];
+  });
+  assert.deepEqual(queixas, [], nome);
+}

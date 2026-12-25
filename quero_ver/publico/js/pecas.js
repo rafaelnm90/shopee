@@ -1,0 +1,263 @@
+/** As peças de tela que se repetem: o letreiro, os cartazes e a grade deles, a linha da busca, os seletores e os recados. */
+
+import { ErroDaFonte, avisar, h, icone, linhaCurta, plural, quando } from "./base.js";
+import { cartaz, larguraDoTexto, repartir } from "./capa.js";
+import { ondeVer } from "./filtros.js";
+import { adicionar, estado, naLista, novidadeDe, remover } from "./nucleo.js";
+import { dadosDoServico } from "./servicos.js";
+
+/** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
+export const conhecidos = new Map();
+export const lembrar = (t) => (conhecidos.set(t.id, { ...conhecidos.get(t.id), ...t }), t);
+
+const EXPLICACOES = {
+  rede: "Sem internet agora. A sua lista continua aqui.",
+  chave: "O TMDB não aceitou a chave. Confira em Ajustes.",
+  entrar: "Entre de novo com a sua senha para continuar.",
+  limite: "O limite do Claude acabou por agora. Tente de novo mais tarde.",
+  permissao: "O Claude só pesquisa se você permitir. Toque de novo e aceite o pedido.",
+  parou: "Pesquisa parada.",
+  devagar: "Foram pedidos demais de uma vez. Espere um minuto e tente de novo.",
+  sumiu: "Não achei esse título.",
+  copia: "Esse texto não é uma cópia do Quero Ver.",
+  cheio: "Acabou o espaço para guardar. Tire alguns títulos da lista.",
+  guardar: "A última mudança não foi salva. Faça de novo.",
+  abrir: "Não consegui abrir a sua lista. Feche e abra o app de novo.",
+  senha: "Senha errada.",
+  "senha-curta": "A senha precisa de pelo menos 6 letras ou números.",
+  "ja-tem": "Este app já tem senha. Entre com ela.",
+  espera: "Muitas senhas erradas. Espere 15 minutos.",
+};
+
+export const explicar = (erro) => EXPLICACOES[erro instanceof ErroDaFonte ? erro.motivo : erro] || "A busca não respondeu. Tente de novo.";
+
+/**
+ * Parte o texto em até `maximo` linhas do mesmo tamanho, na maior letra que cabe, como as letras de um letreiro de verdade.
+ * As medidas são em cqw: `maior` é a maior letra, e `altura`, o espaço de todas as linhas juntas.
+ */
+export function linhasDoLetreiro(texto, { maximo = 3, maior = 17, altura = Infinity } = {}) {
+  const palavras = String(texto).toUpperCase().split(/\s+/).filter(Boolean);
+  let melhor = { corpo: 0, linhas: [] };
+  for (let quantas = 1; quantas <= Math.min(maximo, palavras.length); quantas++) {
+    const linhas = repartir(palavras, quantas);
+    const corpo = Math.min(maior, 90 / Math.max(...linhas.map(larguraDoTexto)), altura / (quantas * 1.1));
+    // Uma linha a mais só quando a letra cresce de verdade.
+    if (corpo > melhor.corpo * 1.1) melhor = { corpo, linhas };
+  }
+  return melhor;
+}
+
+/** O letreiro de cima de cada tela: diz onde a pessoa está ou o que o sorteio tirou. */
+export function letreiro(opcoes) {
+  const painel = h("div", { class: "letreiro-painel" });
+  const el = h("div", { class: "letreiro" }, h("i", { class: "luzes" }), painel, h("i", { class: "luzes" }));
+  let escrito = "";
+  return {
+    el,
+    escrever({ cima, nome, baixo }) {
+      const novo = [cima, nome, baixo].join("|");
+      if (novo === escrito) return;
+      escrito = novo;
+      const { corpo, linhas } = linhasDoLetreiro(nome, opcoes);
+      painel.replaceChildren(
+        ...[
+          cima && h("p", { class: "letreiro-menor" }, cima),
+          h("h1", { class: "letreiro-nome", "aria-label": nome, estilo: { "font-size": `${corpo.toFixed(2)}cqw` } }, linhas.map((l) => h("span", null, l))),
+          baixo && h("p", { class: "letreiro-menor" }, baixo),
+        ].filter(Boolean),
+      );
+    },
+  };
+}
+
+/** A placa de um streaming, na cor dele. */
+export function placa({ s, nome }, { resto = "" } = {}) {
+  const dados = dadosDoServico(s, nome);
+  return h("span", { class: "placa", estilo: { "--cor": dados.cor, "--tinta": dados.tinta } }, h("span", null, dados.nome), resto && h("b", null, resto));
+}
+
+/** O que vai embaixo do cartaz da lista: o streaming em que ele está, aceso só quando a pessoa assina. */
+function rodapeDoCartaz(t) {
+  if (t.estado === "visto") return h("span", { class: "placa apagada" }, h("span", null, t.vistoEm ? `Visto em ${quando(t.vistoEm)}` : "Visto"));
+  const { meus } = estado.ajustes;
+  const onde = ondeVer(t, meus);
+  if (!onde.length) {
+    const pago = [...(t.onde?.aluguel || []), ...(t.onde?.compra || [])].length;
+    return h("span", { class: "placa apagada" }, h("span", null, pago ? "Só aluguel" : t.onde ? "Sem streaming" : "Onde está?"));
+  }
+  const p = placa(onde[0], { resto: onde.length > 1 ? `+${onde.length - 1}` : "" });
+  if (meus.length && !meus.includes(onde[0].s)) p.classList.add("de-fora");
+  return p;
+}
+
+/** Tudo o que o cartaz mostra, dito em palavras para quem usa leitor de tela. */
+function emPalavras(t) {
+  const onde = ondeVer(t, estado.ajustes.meus).map((s) => s.nome).join(", ");
+  return [t.titulo, linhaCurta(t), onde && `em ${onde}`].filter(Boolean).join(", ");
+}
+
+const desenhoDo = (t) => `${t.poster || ""}|${t.titulo}|${(t.generos || [])[0] || ""}`;
+
+/** O cartaz da lista: abre a ficha e mostra em que streaming o título está. */
+export function cartaoDaLista(t) {
+  const quadro = h("span", { class: "quadro" });
+  const rodape = h("span", { class: "rodape" });
+  const elo = h("a", { class: "cartao" }, quadro, rodape);
+  let desenhado = "";
+  const atualizar = (novo) => {
+    lembrar(novo);
+    elo.href = `#t-${novo.id}`;
+    elo.setAttribute("aria-label", emPalavras(novo));
+    const chegou = novidadeDe(novo);
+    const desenho = `${desenhoDo(novo)}|${chegou?.s || ""}`;
+    if (desenho !== desenhado) {
+      desenhado = desenho;
+      quadro.replaceChildren(cartaz(novo), ...(chegou ? [h("span", { class: "selo" }, "Chegou")] : []));
+    }
+    rodape.replaceChildren(rodapeDoCartaz(novo));
+  };
+  atualizar(t);
+  return { el: h("li", null, elo), atualizar };
+}
+
+/** O botão de pôr e tirar da lista: "+" quando está fora, aceso com o visto quando está dentro. */
+function botaoDaLista(t) {
+  const botao = h("button", { type: "button", class: "mais" });
+  const atualizar = () => {
+    const dentro = Boolean(naLista(t));
+    botao.setAttribute("aria-pressed", String(dentro));
+    botao.setAttribute("aria-label", dentro ? `Tirar ${t.titulo} da lista` : `Pôr ${t.titulo} na lista`);
+    botao.replaceChildren(icone(dentro ? "feito" : "mais"));
+  };
+  botao.addEventListener("click", () => {
+    const item = naLista(t);
+    if (item) avisar(`${t.titulo} saiu da lista.`, ["Desfazer", remover(item.id)]);
+    else avisar(`${t.titulo} entrou na lista.`, ["Desfazer", adicionar(conhecidos.get(t.id) || t)]);
+  });
+  atualizar();
+  return { el: botao, atualizar };
+}
+
+/** O cartaz do catálogo: abre a ficha, e o botão põe na lista sem sair da tela. */
+export function cartaoDoCatalogo(t) {
+  lembrar(t);
+  const botao = botaoDaLista(t);
+  const elo = h("a", { class: "cartao", href: `#t-${t.id}`, "aria-label": emPalavras(t) }, h("span", { class: "quadro" }, cartaz(t)));
+  return { el: h("li", null, elo, botao.el), atualizar: botao.atualizar };
+}
+
+/** A linha de um resultado da busca: aqui o nome, o ano e o streaming ajudam a escolher o título certo. */
+export function linhaDeResultado(t) {
+  lembrar(t);
+  const botao = botaoDaLista(t);
+  const onde = h("span", { class: "linha-onde" });
+  const mostrarOnde = (novo) => {
+    const lista = ondeVer(novo, estado.ajustes.meus);
+    onde.replaceChildren(...lista.slice(0, 3).map((s) => placa(s)), ...(lista.length > 3 ? [h("span", { class: "apoio" }, `+${lista.length - 3}`)] : []));
+    if (!lista.length && novo.onde) onde.replaceChildren(h("span", { class: "apoio" }, (novo.onde.aluguel || []).length || (novo.onde.compra || []).length ? "Só para alugar ou comprar" : "Em nenhum streaming agora"));
+  };
+  mostrarOnde(t);
+  const elo = h("a", { class: "linha-elo", href: `#t-${t.id}` },
+    h("span", { class: "quadro" }, cartaz(t, "w185")),
+    h("span", { class: "linha-texto" }, h("strong", null, t.titulo), h("span", { class: "apoio" }, linhaCurta(t)), onde),
+  );
+  return { el: h("li", { class: "linha" }, elo, botao.el), atualizar: botao.atualizar, mostrarOnde };
+}
+
+/** Uma lista de cartões que troca só o que mudou: o cartaz que continua na tela não pisca nem carrega de novo. */
+export function grade(criar, { classe = "grade", rotulo } = {}) {
+  const el = h("ul", { class: classe, "aria-label": rotulo });
+  let cartoes = new Map();
+  return {
+    el,
+    cartoes: () => cartoes,
+    mostrar(titulos) {
+      const novos = new Map();
+      for (const t of titulos) {
+        if (novos.has(t.id)) continue;
+        const cartao = cartoes.get(t.id) || criar(t);
+        if (cartoes.has(t.id)) cartao.atualizar(t);
+        const noLugar = el.children[novos.size];
+        if (noLugar !== cartao.el) el.insertBefore(cartao.el, noLugar || null);
+        novos.set(t.id, cartao);
+      }
+      while (el.children.length > novos.size) el.lastChild.remove();
+      cartoes = novos;
+    },
+    atualizar() {
+      for (const cartao of cartoes.values()) cartao.atualizar();
+    },
+  };
+}
+
+/** Os quadros vazios que seguram o lugar enquanto os cartazes chegam. */
+export const quadrosVazios = (quantos) => h("div", { class: "grade esperando", "aria-hidden": "true" }, Array.from({ length: quantos }, () => h("span", { class: "quadro" })));
+
+/** Um seletor do próprio celular, com cara de placa; aceso quando está filtrando. `opcoes` é [[valor, nome], ...]. */
+export function seletor({ rotulo, opcoes, valor = "", aoMudar }) {
+  const campo = h("select", { "aria-label": rotulo, onchange: () => {
+    marcar();
+    aoMudar(campo.value);
+  } });
+  const el = h("span", { class: "seletor" }, campo);
+  const marcar = () => el.classList.toggle("aceso", campo.selectedIndex > 0);
+  const oferecer = (novas, escolhido = campo.value) => {
+    const iguais = campo.options.length === novas.length && novas.every(([v, n], i) => campo.options[i].value === v && campo.options[i].text === n);
+    if (!iguais) campo.replaceChildren(...novas.map(([v, nome]) => h("option", { value: v }, nome)));
+    campo.value = novas.some(([v]) => v === escolhido) ? escolhido : novas[0][0];
+    marcar();
+    return campo.value;
+  };
+  oferecer(opcoes, valor);
+  const escolher = (novo) => {
+    campo.value = novo;
+    marcar();
+  };
+  return { el, oferecer, escolher, valor: () => campo.value };
+}
+
+/** Duas ou três escolhas lado a lado; a acesa é a que vale. */
+export function segmentos({ rotulo, opcoes, valor, aoMudar }) {
+  const botoes = new Map();
+  const el = h("div", { class: "segmentos", role: "group", "aria-label": rotulo });
+  const marcar = (novo) => {
+    valor = novo;
+    for (const [v, b] of botoes) b.setAttribute("aria-pressed", String(v === novo));
+  };
+  for (const [v, nome] of opcoes) {
+    const b = h("button", { type: "button", onclick: () => {
+      if (v === valor) return;
+      marcar(v);
+      aoMudar(v);
+    } }, nome);
+    botoes.set(v, b);
+    el.append(b);
+  }
+  marcar(valor);
+  return { el, marcar, escrever: (v, nome) => botoes.get(v).replaceChildren(nome) };
+}
+
+/** Um recado no meio da tela: o que houve e o que fazer. `acao` é [rótulo, função ou endereço]. */
+export function recado(titulo, texto, ...acoes) {
+  return h("div", { class: "recado" },
+    titulo && h("h2", null, titulo),
+    texto && h("p", null, texto),
+    acoes.filter(Boolean).map(([rotulo, acao], i) => typeof acao === "string"
+      ? h("a", { class: i ? "botao" : "botao forte", href: acao }, rotulo)
+      : h("button", { type: "button", class: i ? "botao" : "botao forte", onclick: acao }, rotulo)));
+}
+
+/** Sem de onde buscar: no app instalado, falta a chave; dentro do Claude, a página não conseguiu falar com ele. */
+export function semFonte(paraQue) {
+  if (estado.procurandoFonte) return quadrosVazios(6);
+  if (estado.noClaude) return recado("O Claude não respondeu", `Sem ele, o app não consegue ${paraQue}. Feche e abra de novo.`);
+  return recado("Falta a chave do TMDB", `É ela que deixa o app ${paraQue}. É grátis, e você põe uma vez só.`, ["Pôr a chave", "#ajustes"]);
+}
+
+/** Um endereço de fora do app, que abre no navegador ou no aplicativo do serviço. */
+export const eloDeFora = (href, classe, ...filhos) => h("a", { class: classe, href, target: "_blank", rel: "noopener noreferrer" }, ...filhos);
+
+export const contagem = ({ filmes, series }) =>
+  [filmes && plural(filmes, "filme", "filmes"), series && plural(series, "série", "séries")].filter(Boolean).join(" · ");
+
+export const nomeDoRecorte = (tipo) => ({ filme: "Filmes", serie: "Séries" })[tipo] || "Filmes e séries";

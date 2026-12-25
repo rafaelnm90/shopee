@@ -1,0 +1,166 @@
+/** Os ajustes: os streamings da pessoa, a lista guardada na internet, a chave do TMDB, a cópia de segurança e os créditos. */
+
+import { avisar, h, icone, plural } from "./base.js";
+import { casarComTmdb, estado, exportar, importar, lista, salvarAjustes } from "./nucleo.js";
+import { eloDeFora, explicar } from "./pecas.js";
+import { pedirAoServidor } from "./servidor.js";
+import { escolhaDeStreamings } from "./streamings.js";
+
+const secao = (titulo, ...conteudo) => h("section", null, h("h2", null, titulo), ...conteudo.filter(Boolean));
+
+/** O passo a passo e o campo da chave do TMDB, iguais na primeira vez e aqui. `aoGuardar` roda quando ela foi aceita. */
+export function formularioDaChave(aoGuardar) {
+  const campo = h("input", { type: "text", id: "chave-tmdb", autocomplete: "off", autocapitalize: "off", spellcheck: "false", required: true });
+  const resposta = h("p", { class: "resposta", role: "status" });
+  const botao = h("button", { type: "submit", class: "botao forte" }, "Conferir e guardar");
+  return h("div", { class: "chave" },
+    h("ol", { class: "passos" },
+      h("li", null, eloDeFora("https://www.themoviedb.org/signup", "elo", "Crie a conta grátis no TMDB"), " e confirme pelo e-mail que eles mandam."),
+      h("li", null, "Com a conta aberta, entre na ", eloDeFora("https://www.themoviedb.org/settings/api", "elo", "página da chave"), " e peça uma de uso pessoal."),
+      h("li", null, "Copie a \"Chave da API\" e cole aqui.")),
+    h("form", {
+      class: "formulario",
+      onsubmit: async (evento) => {
+        evento.preventDefault();
+        botao.disabled = true;
+        resposta.textContent = "Conferindo com o TMDB…";
+        try {
+          await pedirAoServidor("PUT", "chave", { corpo: { chave: campo.value.trim() } });
+          campo.value = "";
+          resposta.textContent = "";
+          aoGuardar();
+        } catch (erro) {
+          resposta.textContent = erro.motivo === "chave" ? "O TMDB não reconheceu essa chave. Copie de novo, inteira." : explicar(erro);
+        } finally {
+          botao.disabled = false;
+        }
+      },
+    }, h("label", { for: "chave-tmdb" }, "Chave da API"), campo, botao, resposta));
+}
+
+function secaoDaCopia() {
+  const campo = h("textarea", { id: "copia", rows: 3, spellcheck: "false", autocomplete: "off" });
+  const arquivo = h("input", { type: "file", id: "copia-arquivo", accept: ".json,application/json", class: "so-leitor" });
+  const trazer = async (texto) => {
+    try {
+      const novos = importar(texto);
+      campo.value = "";
+      avisar(novos ? `${plural(novos, "título entrou", "títulos entraram")} na lista.` : "Tudo dessa cópia já estava na lista.");
+      const casados = await casarComTmdb().catch(() => 0);
+      if (casados) avisar(`${plural(casados, "título ganhou", "títulos ganharam")} o pôster e a ficha do TMDB.`);
+    } catch (erro) {
+      avisar(explicar(erro));
+    }
+  };
+  arquivo.addEventListener("change", async () => {
+    if (arquivo.files[0]) await trazer(await arquivo.files[0].text());
+    arquivo.value = "";
+  });
+  const copiar = h("button", {
+    type: "button", class: "botao", onclick: async () => {
+      try {
+        await navigator.clipboard.writeText(exportar());
+        avisar("Lista copiada. Cole numa conversa ou nota sua para guardar.");
+      } catch {
+        campo.value = exportar();
+        campo.focus();
+        campo.select();
+        avisar("Copie o texto que apareceu no campo.");
+      }
+    },
+  }, icone("copiar"), "Copiar a lista");
+  const baixar = !estado.noClaude && h("button", {
+    type: "button", class: "botao", onclick: () => {
+      const elo = h("a", { href: URL.createObjectURL(new Blob([exportar()], { type: "application/json" })), download: "quero-ver.json" });
+      elo.click();
+      setTimeout(() => URL.revokeObjectURL(elo.href), 60_000);
+    },
+  }, icone("baixar"), "Baixar o arquivo");
+  return secao("Cópia da lista",
+    h("p", { class: "apoio" }, estado.noClaude
+      ? "Serve para levar a lista ao app instalado: copie aqui e cole lá, nos ajustes."
+      : "A lista já fica guardada na internet. A cópia serve para trazer a lista de outro lugar ou guardar uma com você."),
+    h("div", { class: "botoes" }, copiar, baixar),
+    h("form", { class: "formulario", onsubmit: (evento) => {
+      evento.preventDefault();
+      if (campo.value.trim()) trazer(campo.value);
+    } },
+      h("label", { for: "copia" }, "Trazer uma cópia"), campo,
+      h("div", { class: "botoes" }, h("button", { type: "submit", class: "botao" }, "Trazer o texto"), h("label", { for: "copia-arquivo", class: "botao" }, "Escolher um arquivo"), arquivo)));
+}
+
+/** Como está a lista na internet, em uma frase. */
+function fraseDaNuvem({ situacao, faltam } = {}) {
+  if (situacao === "salvando") return "Salvando…";
+  if (situacao === "salvo") return faltam ? "Salvando…" : "Tudo salvo.";
+  const quantas = faltam ? `${plural(faltam, "mudança espera", "mudanças esperam")} para ser${faltam === 1 ? "" : "em"} salva${faltam === 1 ? "" : "s"}. ` : "";
+  if (situacao === "rede") return `${quantas}Sem internet agora; o app salva sozinho quando ela voltar.`;
+  if (situacao === "entrar") return `${quantas}Entre de novo com a senha.`;
+  return `${quantas}O servidor não respondeu; o app tenta de novo sozinho.`;
+}
+
+function secaoDaNuvem({ aoSair }) {
+  const frase = h("p", { role: "status" });
+  const atual = h("input", { type: "password", id: "senha-atual", autocomplete: "current-password", required: true });
+  const nova = h("input", { type: "password", id: "senha-nova", autocomplete: "new-password", minlength: 6, required: true });
+  const troca = h("form", {
+    class: "formulario", hidden: true,
+    onsubmit: async (evento) => {
+      evento.preventDefault();
+      try {
+        await pedirAoServidor("POST", "senha", { corpo: { atual: atual.value, nova: nova.value } });
+        atual.value = nova.value = "";
+        troca.hidden = true;
+        avisar("Senha trocada. Os outros aparelhos vão pedir a nova.");
+      } catch (erro) {
+        avisar(erro.motivo === "senha" ? "A senha atual não confere." : explicar(erro));
+      }
+    },
+  }, h("input", { type: "text", autocomplete: "username", value: "quero-ver", class: "so-leitor", tabindex: "-1", "aria-hidden": "true", readonly: true }),
+    h("label", { for: "senha-atual" }, "Senha atual"), atual, h("label", { for: "senha-nova" }, "Senha nova"), nova,
+    h("button", { type: "submit", class: "botao forte" }, "Trocar a senha"));
+  const el = secao("Sua lista na internet",
+    frase,
+    h("p", { class: "apoio" }, "Trocou ou resetou o celular? Abra o app de novo, ponha a senha e a lista volta inteira."),
+    h("div", { class: "botoes" },
+      h("button", { type: "button", class: "botao", onclick: () => (troca.hidden = !troca.hidden) }, "Trocar a senha"),
+      h("button", { type: "button", class: "botao", onclick: aoSair }, "Sair deste celular")),
+    troca);
+  return { el, atualizar: () => (frase.textContent = fraseDaNuvem(estado.nuvem || estado.guarda?.nuvem?.())) };
+}
+
+export function criarTelaAjustes({ aoSair, aoMudarChave, versao }) {
+  const el = h("section", { class: "tela ajustes", "aria-label": "Ajustes" });
+  let nuvem = null;
+
+  function montar() {
+    const partes = [
+      h("div", { class: "barra-de-titulo" }, h("a", { class: "botao-icone", href: "#lista", "aria-label": "Voltar" }, icone("voltar")), h("h1", null, "Ajustes")),
+      secao("Meus streamings", h("p", { class: "apoio" }, "Acenda os que você assina. Na lista, a placa colorida embaixo do cartaz é a do que dá para ver neles."), escolhaDeStreamings((meus, nomes) => salvarAjustes({ meus, nomes }))),
+    ];
+    if (!estado.noClaude) {
+      nuvem = secaoDaNuvem({ aoSair });
+      partes.push(nuvem.el);
+      const chave = h("div", { hidden: Boolean(estado.fonte) }, formularioDaChave(() => {
+        avisar("Chave guardada. A busca e os catálogos já funcionam.");
+        aoMudarChave();
+        montar();
+      }));
+      partes.push(secao("Chave do TMDB",
+        h("p", { class: "apoio" }, estado.fonte ? "A chave está guardada no servidor do app, e não no celular." : "É ela que traz a busca, os pôsteres e os catálogos. Você põe uma vez só."),
+        estado.fonte && h("button", { type: "button", class: "botao", onclick: () => (chave.hidden = !chave.hidden) }, "Trocar a chave"),
+        chave));
+    }
+    partes.push(secaoDaCopia());
+    partes.push(secao("Sobre",
+      h("p", { class: "apoio" }, estado.noClaude
+        ? "Quem busca os títulos e os catálogos aqui é o Claude, pesquisando na internet, e só quando você pede. Confira no streaming antes de contar com um título."
+        : ["Os dados e os pôsteres vêm do ", eloDeFora("https://www.themoviedb.org", "elo", "TMDB"), ". O onde assistir vem do ", eloDeFora("https://www.justwatch.com/br", "elo", "JustWatch"), "."]),
+      !estado.noClaude && h("p", { class: "apoio menor", lang: "en" }, "This product uses the TMDB API but is not endorsed or certified by TMDB."),
+      h("p", { class: "apoio menor" }, `Quero Ver ${versao}, com ${plural(lista().length, "título", "títulos")} na lista.`)));
+    el.replaceChildren(...partes);
+    nuvem?.atualizar();
+  }
+
+  return { el, nome: "Ajustes", aoEntrar: montar, aoMudar: () => nuvem?.atualizar() };
+}

@@ -1,0 +1,10 @@
+{
+  // O app na Cloudflare: os arquivos de publico/ e o servidor que guarda a lista. O banco é criado na primeira publicação.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "quero-ver",
+  "main": "servidor/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "publico", "binding": "ARQUIVOS" },
+  "d1_databases": [{ "binding": "BANCO", "database_name": "quero-ver" }],
+  "observability": { "enabled": true }
+}
