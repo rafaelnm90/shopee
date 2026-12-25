@@ -129,7 +129,8 @@ function fimDaPagina() {
 
 /**
  * O que a pessoa lê na página como `oQue`, trazido para o meio dela, com o lugar na tela do celular. O que ainda está chegando na
- * página empurra o que já está nela, e ler a tela do Android demora: só vale o lugar que se repete.
+ * página empurra o que já está nela, e ler a tela do Android demora: só vale o lugar que se repete. Dali em diante, a página
+ * anota onde sente o dedo, e o que cair fora do alvo não aperta nada.
  */
 async function acharNaPagina(oQue, segundos = 90) {
   let porque, antes;
@@ -137,23 +138,54 @@ async function acharNaPagina(oQue, segundos = 90) {
     try {
       const fim = fimDaPagina();
       const achado = await naPagina((fonte) => {
+        const QUAIS = "a, button, p, strong";
         const lido = (no) => (no.getAttribute("aria-label") || no.innerText).replace(/\s+/g, " ").trim();
-        const no = [...document.querySelectorAll("a, button, p, strong")].find((n) => n.checkVisibility() && new RegExp(fonte).test(lido(n)));
-        no?.scrollIntoView({ block: "center" });
-        const { x, y, width, height } = no?.getBoundingClientRect() || {};
-        // A altura conta de baixo para cima: em cima, a barra do Chrome entra e sai.
-        return no && { texto: lido(no), x: Math.round((x + width / 2) * devicePixelRatio), y: Math.round((y + height / 2 - innerHeight) * devicePixelRatio) };
+        const serve = (no) => Boolean(no) && new RegExp(fonte).test(lido(no));
+        const no = [...document.querySelectorAll(QUAIS)].find((n) => n.checkVisibility() && serve(n));
+        if (!no) return null;
+        no.scrollIntoView({ block: "center" });
+        window.pararDeSentir?.abort();
+        window.pararDeSentir = new AbortController();
+        window.sentiu = [];
+        for (const tipo of ["pointerdown", "click"])
+          addEventListener(tipo, (evento) => {
+            if (!evento.isTrusted) return;
+            const certo = serve(evento.target.closest(QUAIS));
+            window.sentiu.push({ tipo, certo, x: evento.clientX, y: evento.clientY });
+            if (certo) return;
+            evento.preventDefault();
+            evento.stopImmediatePropagation();
+          }, { capture: true, signal: window.pararDeSentir.signal });
+        const { x, y, width, height } = no.getBoundingClientRect();
+        return { texto: lido(no), x: x + width / 2, y: y + height / 2, altura: innerHeight, escala: devicePixelRatio };
       }, oQue.source);
-      const lugar = achado && { ...achado, y: fim + achado.y };
-      if (lugar && lugar.x === antes?.x && lugar.y === antes.y) return lugar;
-      antes = lugar;
+      // A altura conta de baixo para cima: em cima, a barra do Chrome entra e sai.
+      const lugar = achado && { ...achado, naTela: { x: Math.round(achado.x * achado.escala), y: Math.round(fim + (achado.y - achado.altura) * achado.escala) } };
+      if (lugar && JSON.stringify(lugar) === antes) return lugar;
+      antes = JSON.stringify(lugar);
     } catch (erro) {
       porque = erro;
     }
   }
   throw new Error(`a página não tem ${oQue}`, { cause: porque });
 }
-const tocarNaPagina = async (oQue) => celular.tocarEm(await acharNaPagina(oQue));
+
+/** Quanto a página sentiu o dedo fora de onde ele foi posto, na última vez que ele errou. */
+let desvio = { x: 0, y: 0 };
+/** Toca no que a pessoa lê na página como `oQue`. O dedo que a página sente fora dele ensina o lugar certo, e vai de novo. */
+async function tocarNaPagina(oQue) {
+  for (let vez = 1; vez <= 4; vez++) {
+    const { texto, x, y, escala, naTela } = await acharNaPagina(oQue);
+    await celular.tocarEm({ x: naTela.x + desvio.x, y: naTela.y + desvio.y });
+    // A página que não responde deu lugar ao aplicativo que o toque abriu.
+    const sentiu = await naPagina(() => window.sentiu).catch(() => null);
+    if (!sentiu || sentiu.some((s) => s.tipo === "click" && s.certo)) return;
+    dizer(`o toque ${vez} em "${texto}" não valeu:`, JSON.stringify({ x, y, naTela, desvio, sentiu }));
+    const [dedo] = sentiu;
+    if (dedo && !dedo.certo) desvio = { x: desvio.x + Math.round((x - dedo.x) * escala), y: desvio.y + Math.round((y - dedo.y) * escala) };
+  }
+  throw new Error(`a página não sentiu o toque em ${oQue}`);
+}
 
 /** O celular emulado às vezes liga sem entrar no Wi-Fi dele, e é por ele que o ajudante fala com a TV. Devolve o endereço que o celular ganhou. */
 async function ligarOWifi() {
