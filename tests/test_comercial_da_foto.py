@@ -1,0 +1,289 @@
+"""O comercial feito com a foto do anúncio (comercial_da_foto): os candidatos, a foto que serve, o plano, a prova e a vez do dia."""
+import json
+import os
+import random
+from datetime import datetime, timedelta
+
+import pytest
+
+import casos_robo
+import comercial_da_foto as comercial
+import db
+import desenho_do_comercial as desenho
+import recorte_da_foto as recorte
+import robo_shopee_video as robo
+import videos
+import videos_dos_campeoes as campeoes
+from conftest import consultar, rodar
+
+AGORA = datetime(2026, 12, 26, 4, 10, tzinfo=comercial.fuso_horario)
+# Um tênis (largo) e uma garrafa (alta e estreita), como o recorte_da_foto.recortar mede.
+TENIS = {"area": 0.25, "largura": 0.93, "altura": 0.41, "esquerda": 0.03, "alto": 0.29, "encosta": False, "pedacos": 1,
+         "foto": [1000, 1000], "cores": [[211, 200, 178, 0.6], [133, 112, 88, 0.4]]}
+GARRAFA = dict(TENIS, largura=0.26, altura=0.90, esquerda=0.37, alto=0.05, cores=[[30, 60, 140, 1.0]])
+BOA = {"so_o_produto": True, "por_cima": False, "transparente": False, "fica_de_pe": True, "graus": 10, "personagem": False,
+       "detalhes": [[600, 200], [450, 800]], "cenario": "madeira", "segundo": "cimento"}
+PROVA = {"inteiro": True, "sobra": False, "apoiado": True, "de_verdade": True}
+
+
+def _produto(item, **campos):
+    return dict({"id": item, "item": item, "nome": f"Produto {item}", "imagem": f"https://fotos/{item}.jpg", "valor": 10.0, "vendas": 900,
+                 "nota": 4.8, "link": f"https://shopee.com.br/product/9/{item}"}, **campos)
+
+
+@pytest.fixture
+def base(bm, monkeypatch, tmp_path):
+    """Dois produtos das Ofertas Exclusivas e dois em alta, com a foto, a IA, o recorte e o desenho de mentira."""
+    feito = {"lojas": [_produto("20", loja="Calçados da Serra"), _produto("21", loja="Calçados da Serra")],
+             "em_alta": [_produto("30"), _produto("31")], "foto": {}, "recorte": {}, "ia": {}, "prova": {}, "pedidos": [], "desenhos": []}
+
+    async def das_lojas(_agora=None, _por_loja=0, _quantos=0):
+        return feito["lojas"]
+
+    async def escreve(pedido, imagens=None):
+        item = imagens[0][0].decode()
+        da_prova = len(imagens) > 1
+        feito["pedidos"].append(("prova" if da_prova else "foto", item))
+        return json.dumps(feito["prova"].get(item, PROVA) if da_prova else feito["ia"].get(item, BOA))
+
+    def recortar(foto, saida):
+        with open(foto, "rb") as arquivo:
+            return feito["recorte"].get(arquivo.read().decode(), TENIS)
+
+    def desenhar(plano, destino, *segundos, espera=0):
+        feito["desenhos"].append((plano, segundos))
+        if segundos:
+            os.makedirs(destino)
+            for segundo in segundos:
+                with open(os.path.join(destino, f"q_{segundo:05.2f}.png"), "wb") as arquivo:
+                    arquivo.write(b"\x89PNG quadro")
+        else:
+            with open(destino, "wb") as arquivo:
+                arquivo.write(b"video")
+        return True
+    monkeypatch.setattr(comercial.ofertas_exclusivas, "anuncios_bons", das_lojas)
+    monkeypatch.setattr(comercial, "_em_alta", lambda agora, fora: [p for p in feito["em_alta"] if p["item"] not in fora])
+    monkeypatch.setattr(robo, "produtos_que_nao_voltam", lambda agora=None: {"21"})
+    monkeypatch.setattr(comercial, "_foto", lambda endereco: feito["foto"].get(endereco, os.path.basename(endereco)[:2].encode()))
+    monkeypatch.setattr("api_gemini.gerar_texto_gemini", escreve)
+    monkeypatch.setattr(comercial, "recortar", recortar)
+    monkeypatch.setattr(comercial, "_desenhar", desenhar)
+    monkeypatch.setattr(comercial, "tem_o_modelo", lambda: True)
+    monkeypatch.setattr(comercial.videos, "duracao", lambda caminho: 13.1)
+    monkeypatch.setattr(comercial.videos, "com_a_marca_do_comercial", lambda origem, destino: False)
+    monkeypatch.setattr("assistente_shopee_video._assinatura_do", lambda video: "assinatura")
+    monkeypatch.setattr(comercial, "PASTA", str(tmp_path / "comerciais"))
+    monkeypatch.setattr(casos_robo, "PASTA", str(tmp_path / "casos"))
+    return feito
+
+
+def _registro():
+    return consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ? ORDER BY rowid DESC", comercial.PROCESSO)
+
+
+# --- A vez do dia ---
+
+def test_o_comercial_do_dia_entra_na_fila_dos_videos_do_rafael(base):
+    # Pedido do Rafael de 25/12/2026: "às vezes podemos fazer um vídeo para poder postar um produto específico no qual não temos
+    # vídeos prontos".
+    assert rodar(comercial.do_dia(AGORA)) is True
+    (video,) = campeoes.por_usar()
+    assert video["item"] == "20" and video["loja"] == "Calçados da Serra" and video["comercial"] is True
+    assert video["link_original"] == "https://shopee.com.br/product/9/20" and os.path.exists(video["caminho_video"])
+    assert campeoes.eh_comercial(f"viral:{video['id']}") and campeoes.das_exclusivas(video["id"]) and campeoes.so_do_rafael(video["id"])
+    assert base["pedidos"] == [("foto", "20"), ("prova", "20")]
+    resultado, detalhe, certo = _registro()
+    assert (resultado, certo) == ("feito", 1) and detalhe.startswith("das Ofertas Exclusivas; a 1ª foto; em ")
+    assert comercial.ler()["feitos"][0]["cenarios"] == ["madeira", "cimento"]
+    # Uma vez por dia; no dia seguinte, o mesmo produto não: ele já tem o vídeo por usar.
+    assert rodar(comercial.do_dia(AGORA + timedelta(hours=3))) is False
+    assert rodar(comercial.do_dia(AGORA + timedelta(days=1))) is True
+    assert {v["item"] for v in campeoes.por_usar()} == {"20", "30"} and len(base["desenhos"]) == 4
+    # Com dois por usar, o servidor não faz mais.
+    assert rodar(comercial.do_dia(AGORA + timedelta(days=2))) is False
+    assert _registro()[0] == "já há comerciais na fila" and len(base["desenhos"]) == 4
+
+
+def test_antes_da_hora_ou_sem_o_modelo_o_dia_nao_e_gasto(base, monkeypatch):
+    assert rodar(comercial.do_dia(AGORA.replace(hour=3))) is False and "dia" not in comercial.ler()
+    monkeypatch.setattr(comercial, "tem_o_modelo", lambda: False)
+    assert rodar(comercial.do_dia(AGORA)) is False and "dia" not in comercial.ler()
+
+
+def test_a_foto_que_nao_serve_passa_a_vez_e_nao_e_olhada_de_novo(base):
+    base["recorte"] = {"20": {"motivo": recorte.FUNDO}, "31": {}}
+    base["ia"] = {"30": dict(BOA, por_cima=True)}
+    assert rodar(comercial.do_dia(AGORA)) is True
+    assert not campeoes.por_usar() and base["pedidos"] == [("foto", "30")]          # a do fundo cheio não gastou a IA
+    resultado, detalhe, certo = _registro()
+    assert resultado == "nenhum" and certo == 0         # o recorte que não saiu é falha do servidor
+    assert detalhe == f"1 {recorte.FUNDO}, 1 {comercial.POR_CIMA}, 1 {comercial.SEM_RECORTE}"
+    # Só a que não saiu do recorte volta amanhã; as outras, um mês depois.
+    assert set(comercial.ler()["recusados"]) == {"20", "30"}
+    base["recorte"], base["ia"] = {}, {}
+
+    async def os_de(agora):
+        return [produto["item"] async for produto in comercial.candidatos(agora)]
+    assert rodar(os_de(AGORA + timedelta(days=1))) == ["31"]
+    assert rodar(os_de(AGORA + timedelta(days=31))) == ["20", "30", "31"]
+
+
+@pytest.mark.parametrize("prova", [dict(PROVA, inteiro=False), dict(PROVA, sobra=True), dict(PROVA, apoiado=False),
+                                   dict(PROVA, de_verdade=False)])
+def test_a_prova_que_nao_fica_boa_nao_vira_video(base, prova):
+    base["prova"] = {"20": prova}
+    produto, _cenarios, olhados = rodar(comercial.fazer_um("v.mp4", AGORA))
+    assert produto["item"] == "30" and olhados[0][1] == comercial.PROVA_RUIM
+    provas = [segundos for _plano, segundos in base["desenhos"]]
+    assert len(provas[0]) == 4 and provas[2] == ()      # a do 1º produto, a do 2º e o vídeo inteiro dele, só depois das duas
+    assert base["desenhos"][0][0]["escala"] == comercial.ESCALA_DA_PROVA and "escala" not in base["desenhos"][2][0]
+
+
+def test_sem_a_resposta_da_ia_a_vez_para_e_o_produto_volta_amanha(base):
+    base["ia"] = {"20": {"so_o_produto": True}}
+    produto, _cenarios, olhados = rodar(comercial.fazer_um("v.mp4", AGORA))
+    assert produto is None and [resultado for _p, resultado in olhados] == [comercial.SEM_RESPOSTA]
+    comercial._anotar_os_recusados(olhados, AGORA)
+    assert not comercial.ler().get("recusados")
+
+
+def test_a_vez_tem_um_limite_de_fotos_e_de_pedidos_a_ia(base, monkeypatch):
+    base["lojas"], base["em_alta"] = [], [_produto(str(n)) for n in range(40, 60)]
+    base["recorte"] = {str(n): {"motivo": recorte.CORTADO} for n in range(40, 50)}
+    base["ia"] = {str(n): dict(BOA, fica_de_pe=False) for n in range(50, 60)}
+    monkeypatch.setattr(comercial, "PELA_IA", 3)
+    assert len(rodar(comercial.fazer_um("v.mp4", AGORA))[2]) == 13 and len(base["pedidos"]) == 3
+    monkeypatch.setattr(comercial, "FOTOS_POR_DIA", 5)
+    assert len(rodar(comercial.fazer_um("v.mp4", AGORA))[2]) == 5
+
+
+# --- A foto e a IA ---
+
+@pytest.mark.parametrize("campos, motivo", [
+    ({}, ""), ({"so_o_produto": False}, comercial.NAO_SO_O_PRODUTO), ({"por_cima": True}, comercial.POR_CIMA),
+    ({"personagem": True}, comercial.PERSONAGEM), ({"transparente": True}, comercial.TRANSPARENTE),
+    ({"graus": 45}, comercial.DE_CIMA), ({"fica_de_pe": False}, comercial.NAO_FICA_DE_PE)])
+def test_por_que_a_foto_nao_serve(campos, motivo):
+    assert comercial.por_que_a_foto_nao_serve(dict(BOA, **campos)) == motivo
+
+
+@pytest.mark.parametrize("resposta", ["", "não sei", '{"so_o_produto": true}', json.dumps(dict(BOA, graus="de frente")),
+                                      json.dumps(dict(BOA, fica_de_pe="sim"))])
+def test_a_resposta_pela_metade_nao_vale(monkeypatch, resposta):
+    async def escreve(_pedido, imagens=None):
+        return resposta
+    monkeypatch.setattr("api_gemini.gerar_texto_gemini", escreve)
+    assert rodar(comercial.ver_a_foto(b"foto", "Tênis")) is None
+
+
+def test_o_pedido_a_ia_leva_o_nome_e_os_cenarios(monkeypatch):
+    pedidos = []
+
+    async def escreve(pedido, imagens=None):
+        pedidos.append(pedido)
+        return json.dumps(dict(BOA, graus="12"))
+    monkeypatch.setattr("api_gemini.gerar_texto_gemini", escreve)
+    assert rodar(comercial.ver_a_foto(b"foto", "Tênis Bege"))["graus"] == 12.0
+    assert '"Tênis Bege"' in pedidos[0] and all(f'"{cenario}"' in pedidos[0] for cenario in comercial.CENARIOS)
+
+
+# --- O plano ---
+
+def test_os_numeros_do_plano_sao_os_dos_programas_do_desenho():
+    assert (comercial.FOCO, comercial.ALTURA_DO_PRODUTO) == (desenho.FOCO, desenho.ALTURA_DO_PRODUTO)
+    assert comercial.VEZES_DA_FOTO == recorte.VEZES and comercial.MODELO_DO_RECORTE == recorte.caminho_do_modelo()
+    assert set(comercial.CENARIOS) == set(comercial.PAREDES) == set(desenho.CENARIOS)
+
+
+def _na_tela(tomada, ponto, quando):
+    """Onde o ponto (x, y) do produto aparece na tela, em px, no começo ou no fim da tomada."""
+    de, olha = (tomada["de"], tomada["olha"]) if quando == "de" else (tomada["ate"], tomada["olha_ate"])
+    camera = desenho.Camera(de, [*olha, 0], 0, 1)
+    x, y, fundo = camera.lente @ camera.giro @ ([*ponto, 0] - camera.lugar)
+    return x / fundo, y / fundo
+
+
+@pytest.mark.parametrize("medidas", [TENIS, GARRAFA])
+@pytest.mark.parametrize("detalhes", [[], BOA["detalhes"]])
+def test_o_plano_tem_o_produto_inteiro_acima_da_seta_e_dois_detalhes_de_perto(medidas, detalhes):
+    if detalhes and medidas is GARRAFA:
+        detalhes = [[120, 500], [700, 480]]
+    plano = comercial.montar_o_plano("p.png", medidas, dict(BOA, detalhes=detalhes), sorteio=random.Random(3))
+    tomadas = plano["tomadas"]
+    assert len(tomadas) == 5 and tomadas[0]["comeca"] == 0 and 12.5 < plano["duracao"] == tomadas[-1]["fim"] < 14
+    assert all(antes["fim"] == depois["comeca"] for antes, depois in zip(tomadas, tomadas[1:]))
+    assert [tomada["cenario"] for tomada in tomadas] == ["madeira"] * 3 + ["cimento", "madeira"]
+    unidade = max(medidas["largura"], medidas["altura"] / desenho.ALTURA_DO_PRODUTO)
+    alto = medidas["altura"] / unidade
+    for numero in (0, 3, 4):                # o produto inteiro: o pé logo acima da seta (54% da tela) e o alto dentro dela
+        for quando in ("de", "ate"):
+            _x, pe = _na_tela(tomadas[numero], (0, 0), quando)
+            _x, topo = _na_tela(tomadas[numero], (0, alto), quando)
+            assert 1000 < pe < 1060 and topo > 230
+    assert all(tomada["ate"][2] < tomadas[0]["ate"][2] * 0.75 for tomada in tomadas[1:3])
+
+
+def test_a_camera_vai_aos_dois_pontos_que_a_ia_apontou():
+    plano = comercial.montar_o_plano("p.png", TENIS, BOA, sorteio=random.Random(3))
+    pontos = comercial.os_detalhes(BOA, TENIS, 930)
+    # O (600, 200) da foto: 20% da largura dela e 60% da altura; o pé do tênis está a 70%.
+    assert pontos[0] == pytest.approx(((0.20 - 0.495) * 1000 / 930, 100 / 930), abs=0.002)
+    for tomada, ponto in zip(plano["tomadas"][1:3], pontos):
+        for quando in ("de", "ate"):
+            x, y = _na_tela(tomada, ponto, quando)
+            assert 330 < x < 750 and 600 < y < 1040
+
+
+@pytest.mark.parametrize("detalhes", [None, [], [[600, 200]], [[600, 200], [610, 210]], [[600, 200], [950, 800]], [["a", "b"], [1, 2]], [5, 6]])
+def test_sem_dois_pontos_no_produto_a_camera_passeia_por_ele_inteiro(detalhes):
+    assert comercial.os_detalhes({"detalhes": detalhes}, TENIS, 930) == []
+
+
+def test_a_parede_se_separa_da_cor_do_produto_e_o_cenario_nao_repete_o_do_ultimo():
+    bege, azul = TENIS["cores"], [[40, 60, 150, 1.0]]
+    assert comercial.parede_que_combina("pedra", azul) in ("#b98a6c", "#c7ae8e")
+    assert comercial.parede_que_combina("pedra", bege) == "#7f95a3"
+    assert comercial.parede_que_combina("pedra", bege, ("#7f95a3",)) != "#7f95a3"
+    assert comercial._os_cenarios(BOA, []) == ["madeira", "cimento"] == comercial._os_cenarios(BOA, ["pedra", "madeira"])
+    assert comercial._os_cenarios(BOA, ["madeira", "cimento"]) == ["cimento", "madeira"]
+    assert comercial._os_cenarios({"cenario": "praia", "segundo": "pedra"}, []) == ["pedra", "madeira"]
+
+
+# --- Para o Claude ---
+
+def test_as_fotos_vao_num_caso_com_o_numero_de_cada_produto(base, capsys):
+    base["foto"] = {"https://fotos/30.jpg": None}
+    assert comercial.main(["fotos"]) == 0
+    dito = capsys.readouterr().out
+    assert "3 candidato(s)" in dito and "2 foto(s)" in dito and "Produto" not in dito and "Serra" not in dito
+    caso = os.path.join(casos_robo.PASTA, os.listdir(casos_robo.PASTA)[0])
+    assert sorted(nome for nome in os.listdir(caso) if nome != "caso.json") == ["foto_01.jpg", "foto_03.jpg", "produtos.json"]
+    with open(os.path.join(caso, "produtos.json"), encoding="utf-8") as arquivo:
+        assert [produto["item"] for produto in json.load(arquivo)] == ["20", "30", "31"]
+
+
+def test_a_amostra_vai_so_aos_casos_e_o_log_diz_so_os_numeros(base, capsys):
+    base["recorte"] = {"20": {"motivo": recorte.SOLTO}}
+    assert comercial.main(["amostra", "1"]) == 0
+    dito = capsys.readouterr().out
+    assert f"Comercial 1: 1 {recorte.SOLTO}, 1 feito; em " in dito and "Comerciais: 1 nos casos" in dito and "Produto" not in dito
+    caso = os.path.join(casos_robo.PASTA, os.listdir(casos_robo.PASTA)[0])
+    assert "comercial_01.mp4" in os.listdir(caso) and not campeoes.por_usar() and not db.ler_config(comercial.CHAVE, {})
+    assert comercial.main([]) == 2
+
+
+def test_o_robo_segue_o_programa_que_nao_termina(monkeypatch):
+    def trava(*_a, **_k):
+        raise comercial.subprocess.TimeoutExpired("x", 1)
+    monkeypatch.setattr(comercial.subprocess, "run", trava)
+    assert comercial.recortar("foto", "saida.png") == {} and comercial._desenhar({"duracao": 1}, "v.mp4") is False
+
+
+def test_o_video_leva_a_marca_que_lembra_do_rotulo_de_ia(tmp_path):
+    if not comercial.shutil.which("ffmpeg"):
+        pytest.skip("sem o ffmpeg")
+    cru, marcado = str(tmp_path / "cru.mp4"), str(tmp_path / "marcado.mp4")
+    comercial.subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=90x160:d=0.4", cru], check=True)
+    assert not videos.marca_de_ia(cru)
+    assert videos.com_a_marca_do_comercial(cru, marcado) and videos.marca_de_ia(marcado)
+    assert not videos.com_a_marca_do_comercial(str(tmp_path / "nao_ha.mp4"), str(tmp_path / "x.mp4"))

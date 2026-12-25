@@ -137,10 +137,11 @@ async def _numero_da_loja(loja):
     return numero or None
 
 
-async def produtos_para_a_busca(agora=None):
+async def anuncios_bons(agora=None, por_loja=POR_LOJA, quantos=PRODUTOS):
     """
-    Os anúncios das lojas que servem para um vídeo, como na escolha do robô (nota, vendidos e o mínimo por venda), até POR_LOJA
-    de cada uma, do que mais vale para o que menos: [{"id", "nome", "loja", "porcento", "valor"}].
+    Os anúncios das lojas que servem para um vídeo, como na escolha do robô (nota, vendidos e o mínimo por venda), até por_loja de
+    cada uma, do que mais vale para o que menos: [{"id", "nome", "loja", "porcento", "valor", "preco", "nota", "vendas", "imagem",
+    "link"}].
     """
     import robo_shopee_video as robo    # ele importa o assistente, que importa o videos_dos_campeoes
     todos = {}
@@ -153,9 +154,15 @@ async def produtos_para_a_busca(agora=None):
             if oferta.get("productLink") and robo.anuncio_bom(nota, vendas) and valor >= robo.MINIMO_POR_VENDA:
                 servem.append((valor * robo.peso_dos_vendidos(vendas), {
                     "id": str(oferta["itemId"]), "nome": oferta.get("productName") or "", "loja": loja["nome"],
-                    "porcento": porcento, "valor": round(valor, 2)}))
-        for peso, produto in sorted(servem, key=lambda par: -par[0])[:POR_LOJA]:
+                    "porcento": porcento, "valor": round(valor, 2), "preco": float(oferta.get("priceMin") or 0),
+                    "nota": nota, "vendas": vendas, "imagem": oferta.get("imageUrl") or "", "link": oferta["productLink"]}))
+        for peso, produto in sorted(servem, key=lambda par: -par[0])[:por_loja]:
             todos.setdefault(produto["id"], (peso, produto))
-    produtos = [produto for _peso, produto in sorted(todos.values(), key=lambda par: -par[0])][:PRODUTOS]
+    return [produto for _peso, produto in sorted(todos.values(), key=lambda par: -par[0])][:quantos]
+
+
+async def produtos_para_a_busca(agora=None):
+    """Os anuncios_bons do dia, que o videos_dos_campeoes procura nos grupos, também guardados no banco."""
+    produtos = await anuncios_bons(agora)
     db.atualizar_config(CHAVE, lambda dados: dados.update(produtos=produtos, produtos_em=_agora(agora).strftime(FORMATO)))
     return produtos

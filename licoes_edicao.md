@@ -601,6 +601,27 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - antes de mandar, comparar o som dos primeiros segundos com o do vídeo de origem e o das 11 músicas, e olhar o volume de 0,1 em
       0,1 s na hora em que o produto aparece: nenhum buraco ali.
 
+71. **O produto sem vídeo nenhum virou um comercial, com a foto do anúncio (25/12, 3h36).** O tênis de uma loja das Ofertas
+    Exclusivas não aparecia em vídeo nos grupos, e o Rafael mostrou um Reel de sapato numa pedra, com sol e sombra de planta: "tipo de
+    anúncio, né? ... ficou uma pegada boa, que eu gosto". O servidor faz isso sozinho (`comercial_da_foto.py`); para um caso que pede
+    mais cuidado, o motor é o mesmo (`desenho_do_comercial.py`, com o plano em JSON), e a edição vai por cima. **Regras**:
+    - o produto é a foto do anúncio, recortada, e nunca é redesenhado: a letra e a costura mudadas viram punição. Só a luz da cena passa
+      por cima dele;
+    - serve a foto de fundo liso, com o produto inteiro, em pé e visto quase de frente. A montagem, a modelo, o produto deitado visto de
+      cima e o logo solto do vendedor não servem, e nenhum enquadramento salva;
+    - as tomadas do Reel: o produto chegando, dois detalhes de perto, outro cenário e ele inteiro de novo, cada corte na batida (com a
+      música elegante, um a cada 4 batidas), e o sol entrando na hora em que a música abre;
+    - o texto de cada tomada diz o que a imagem está mostrando ("OLHA ESSA COSTURA DUPLA", com a costura na tela) e só o que a foto e o
+      anúncio provam: "camurça" saiu, porque o anúncio diz sintético;
+    - de perto, a sola fica acima da seta, com o texto ao lado dela; de longe, o texto vai no alto, do lado da parede vazia. A miniatura
+      sai (`"miniatura": "sem"`): o vídeo já é a foto;
+    - o que denuncia a montagem: a sombra fraca embaixo do pé (ela é escura onde ele encosta e some em poucos centímetros), o fio branco
+      do fundo em volta do recorte, o vento que entorta a folha e a bancada com o veio de pé. Olhar os quatro de perto antes de mandar;
+    - a luz desenhada não pode disputar com o produto: no 1º que o servidor fez sozinho, as frestas da persiana cobriam a parede, a
+      bancada e o tênis de listras, e o olho não achava o tênis. A luz de janela fica do tamanho da janela, com o produto quase todo
+      numa luz só;
+    - o arquivo pede o Rótulo de IA: a cena em volta é feita por computador.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o

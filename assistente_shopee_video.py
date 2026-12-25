@@ -600,7 +600,8 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
                                                "destaques")},
         entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA,
         ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]),
-        exclusiva=videos_dos_campeoes.das_exclusivas(opcao["video"]["id"]))) for opcao in ordem]
+        exclusiva=videos_dos_campeoes.das_exclusivas(opcao["video"]["id"]),
+        comercial=videos_dos_campeoes.eh_comercial(opcao["video"]["id"]))) for opcao in ordem]
 
 
 def linha_da_escolha(escolha):
@@ -624,7 +625,9 @@ def linha_da_escolha(escolha):
               else "já vendeu pelos seus vídeos nesta semana" if escolha.get("campeao") else ""]
     a_mais = " e ".join(frase for frase in a_mais if frase)
     return (f"💰 {motivo}: uns {_reais(escolha.get('valor') or 0)} por venda, {vendidos}{nota}."
-            + (f" Também {a_mais}." if a_mais else "") + "\n")
+            + (f" Também {a_mais}." if a_mais else "")
+            + (" Não há vídeo deste produto nos grupos: eu fiz este comercial com a foto do anúncio." if escolha.get("comercial") else "")
+            + "\n")
 
 
 def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura="", em_uso="",

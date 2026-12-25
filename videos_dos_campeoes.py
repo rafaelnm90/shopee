@@ -87,6 +87,9 @@ ID_DE_EXCLUSIVA = re.compile(r"(?:^|[^a-z])exclusiva_")
 # Os dos produtos da próxima data do comércio (videos_da_epoca). NO_COMECO: quantos daqui vão na frente da fila, ao todo.
 DA_EPOCA_NA_FRENTE, NO_COMECO = 2, 7
 ID_DA_EPOCA = re.compile(r"(?:^|[^a-z])epoca_")
+# O comercial que o servidor faz com a foto do anúncio (comercial_da_foto): o das Ofertas Exclusivas entra na vez delas, e o dos
+# produtos em alta, um por vez, depois dos outros.
+ID_DE_COMERCIAL = re.compile(r"(?:^|[^a-z])comercial_")
 
 GUARDADO, OUTRO_PRODUTO = "guardado", "outro produto no vídeo"
 REPETIDO, JA_USADO, FORA_DO_TEMPO = "repetido", "já usado", "fora do tempo da Shopee Vídeo"
@@ -183,14 +186,26 @@ def das_exclusivas(id_video):
     return bool(ID_DE_EXCLUSIVA.search(str(id_video or "")))
 
 
+def eh_comercial(id_video):
+    """O id é de um comercial feito com a foto do anúncio, sozinho ou com a fonte na frente?"""
+    return bool(ID_DE_COMERCIAL.search(str(id_video or "")))
+
+
 def so_do_rafael(id_video):
-    """O vídeo foi achado aqui para o Rafael postar, e não vai a outra pessoa?"""
-    return eh_de_campeao(id_video) or das_exclusivas(id_video) or bool(ID_DA_EPOCA.search(str(id_video or "")))
+    """O vídeo foi achado, ou feito, aqui para o Rafael postar, e não vai a outra pessoa?"""
+    return (eh_de_campeao(id_video) or das_exclusivas(id_video) or eh_comercial(id_video)
+            or bool(ID_DA_EPOCA.search(str(id_video or ""))))
 
 
 def _do_campeao(video):
-    """O vídeo guardado é de um produto que já vendeu, e não de uma loja que convidou nem da época?"""
-    return not video.get("loja") and not video.get("epoca")
+    """O vídeo guardado é de um produto que já vendeu, e não de uma loja que convidou, da época nem feito com a foto?"""
+    return not video.get("loja") and not video.get("epoca") and not video.get("comercial")
+
+
+def guardar(video, agora=None):
+    """Um vídeo feito aqui mesmo (comercial_da_foto) na fila, com a conferência e a hora de agora."""
+    completo = dict(video, conferencia=CONFERENCIA, data_captura=(agora or _agora()).strftime(FORMATO))
+    db.atualizar_config(CHAVE, lambda dados: dados.setdefault("videos", []).append(completo))
 
 
 def ja_vendeu(id_video):
@@ -227,9 +242,9 @@ def na_frente(agora=None):
     """
     Os vídeos que vão na frente da fila da escolha, até NO_COMECO: os DA_EPOCA_NA_FRENTE da próxima data do comércio que mais
     valem, um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, e depois um de cada produto das ofertas exclusivas,
-    dos LOJAS_NA_FRENTE que mais pagam por venda; sem o produto que ainda não volta (P307 e P323 1) nem o de que o Rafael recebeu
-    um vídeo há menos de ESPERA_DO_PRODUTO: o vídeo escolhido antes da hora seria descartado de vez. Um erro aqui nunca segura a
-    fila: ela segue sem eles.
+    dos LOJAS_NA_FRENTE que mais pagam por venda, e um comercial de um produto em alta; sem o produto que ainda não volta (P307 e
+    P323 1) nem o de que o Rafael recebeu um vídeo há menos de ESPERA_DO_PRODUTO: o vídeo escolhido antes da hora seria descartado
+    de vez. Um erro aqui nunca segura a fila: ela segue sem eles.
     """
     try:
         return _na_frente(agora)
@@ -253,7 +268,8 @@ def _na_frente(agora):
     em_ordem = sorted(de_cada.values(), key=lambda video: -(video.get("comissao") or 0))
     quantos = 0 if apelacoes.falta_pouco_para_zerar(agora or _agora()) else NA_FRENTE
     return (videos_da_epoca.da_vez(em_ordem, agora)[:DA_EPOCA_NA_FRENTE] + [video for video in em_ordem if _do_campeao(video)][:quantos]
-            + [video for video in em_ordem if video.get("loja")][:LOJAS_NA_FRENTE])[:NO_COMECO]
+            + [video for video in em_ordem if video.get("loja")][:LOJAS_NA_FRENTE]
+            + [video for video in em_ordem if video.get("comercial") and not video.get("loja")][:1])[:NO_COMECO]
 
 
 # Pelo que o anúncio paga e vende no geral, o produto caro que nunca vendeu pelos vídeos do Rafael passava na frente do que já
@@ -644,14 +660,19 @@ async def procurar(client, agora=None):
 
 
 async def olhada(client, agora=None):
-    """A faxina e, uma vez por dia, da HORA_DA_BUSCA em diante, a busca (a dos campeões e a da época). True quando alguma rodou."""
-    import videos_da_epoca    # ele importa este módulo
+    """
+    A faxina e, uma vez por dia, da HORA_DA_BUSCA em diante, a busca (a dos campeões e a da época) e, depois dela, o comercial de um
+    produto que não tem vídeo. True quando algum rodou.
+    """
+    import comercial_da_foto  # os dois importam este módulo
+    import videos_da_epoca
     agora = agora or _agora()
     faxina(agora)
     if not LIGADO or agora.hour < HORA_DA_BUSCA or pack_de_videos._disco_em_uso() >= pack_de_videos.DISCO_CHEIO:
         return False
     dos_campeoes = await _a_busca_do_dia(client, agora)
-    return await videos_da_epoca.do_dia(client, agora) or dos_campeoes
+    da_epoca = await videos_da_epoca.do_dia(client, agora)
+    return await comercial_da_foto.do_dia(agora) or da_epoca or dos_campeoes
 
 
 async def _a_busca_do_dia(client, agora):
@@ -690,6 +711,7 @@ def linha_do_painel():
     import videos_da_epoca    # ele importa este módulo
     livres, lojas, linhas = por_usar(), ofertas_exclusivas.lojas(), []
     das_lojas = sum(1 for video in livres if video.get("loja"))
+    comerciais = sum(1 for video in livres if video.get("comercial"))
     if ler().get("feita_em"):
         vez = (f"Eles esperam o dia {apelacoes.quando_zeram()}, quando os pontos da sua conta zeram e os vídeos novos voltam a "
                "aparecer para mais gente." if apelacoes.falta_pouco_para_zerar() else "Eles vão na frente da fila.")
@@ -700,6 +722,10 @@ def linha_do_painel():
         maior = f"{lojas[0]['comissao']:.1f}".replace(".", ",")
         linhas.append(f"🤝 <b>Ofertas Exclusivas:</b> {convite}, com até {maior}% de comissão. Procuro vídeos dos produtos delas "
                       f"todo dia: {das_lojas} na fila.")
+    if comerciais:
+        linhas.append(f"🎬 <b>Comerciais:</b> {comerciais} na fila, " + (
+            "feito com a foto do anúncio de um produto que não tem vídeo nos grupos." if comerciais == 1 else
+            "feitos com as fotos dos anúncios de produtos que não têm vídeo nos grupos."))
     linhas.append(videos_da_epoca.linha_do_painel(livres))
     return "".join(f"\n\n{linha}" for linha in linhas if linha)
 
