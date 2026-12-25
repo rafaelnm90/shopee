@@ -190,7 +190,7 @@ def plano(estilo, texto=FALA, marcas=None, duracao=9.0, musica="/m/musica_calma.
     legendas = [(0.0, duracao - 0.5, texto, [(p["t"], p["fim"]) for p in palavras(texto)])] if texto else []
     marcas = {"fala": "produto", "fortes": {4, 5, 6, 12, 16, 22}, "emojis": [(5, "sol"), (18, "gota")], "arremate": 16,
               "produto": [(0, 400, 700)], "rostos": [], **(marcas or {})}
-    return ee.plano_do_video("v.mp4", estilo, "Protetor", {"chamada": "Toca aqui"}, legendas, duracao, marcas,
+    return ee.plano_do_video("v.mp4", estilo, "Protetor", mais.pop("textos", {"chamada": "Toca aqui"}), legendas, duracao, marcas,
                              musica=musica, cor=(30, 90, 210), letra=mais.pop("letra", ee.LETRAS[estilo][0]),
                              sorte=random.Random(3), **mais)
 
@@ -265,6 +265,37 @@ def _na_tela(estilo, letra, frase, fortes=()):
               "numero": i, "pausa": 1.0} for i, palavra in enumerate(frase.split())]
     textos, _lugares = ee.textos_no_lugar([bloco], estilo, letra, {}, 3.0)
     return [(linha["y"], linha["tam"], " ".join(p["texto"] for p in linha["palavras"])) for linha in textos[0]["linhas"]]
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+@pytest.mark.parametrize("letra", [0, 1, 2])
+def test_no_comercial_da_foto_os_textos_vao_no_alto_e_nao_no_produto(som_do_video, monkeypatch, estilo, letra):
+    # Análise de 25/12/2026: no vídeo do chinelo, feito com a foto do anúncio, a legenda ia por cima dele do começo ao fim.
+    cortes = [2.8, 5.3]
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, *a: cortes)
+    p = plano(estilo, letra=ee.LETRAS[estilo][letra], textos={"da_foto": True})
+    assert ee.TOPO_NO_COMERCIAL >= edicao_video.FIM_DA_BARRA_DE_BUSCA and ee.defeitos_do_plano(p) == [] and p["emojis"] == []
+    for texto in p["textos"]:
+        linhas = texto["linhas"]
+        frases = [" ".join(w["texto"] for w in linha["palavras"]) for linha in linhas]
+        tintas = [[linha["y"] + v for v in ee._tinta(frase, p["letra"], linha["tam"])] for linha, frase in zip(linhas, frases)]
+        # O acento da maiúscula não entra na barra de busca do app, nem a cedilha no produto.
+        assert ee.TOPO_NO_COMERCIAL - 2 <= tintas[0][0] and tintas[-1][1] <= ee.PE_NO_COMERCIAL + 2 and len(linhas) <= 3, frases
+    if estilo == ee.DINAMICO:
+        # As cenas são as do comercial, que já tem a câmera dele: a do estilo quase não chega perto, e o alto continua livre.
+        assert [cena["t"] for cena in p["cenas"]] == [0.0, *cortes]
+        assert max(max(cena["de"], cena["ate"]) for cena in p["cenas"]) <= ee.PERTO_NO_COMERCIAL
+        assert all(len(texto["linhas"]) <= 2 for texto in p["textos"])
+    else:
+        assert all(chegada["vezes"] <= ee.PERTO_NO_COMERCIAL for chegada in p["aproximacoes"])
+
+
+def test_com_a_chamada_vermelha_no_alto_o_texto_do_comercial_desce(som_do_video):
+    p = plano(ee.DINAMICO, textos={"da_foto": True, "chamada": "Toca aqui"})
+    chamada = ee._hora_da_chamada(9.0)
+    faixas = [(texto["fim"] <= chamada, tuple(texto["faixa"])) for texto in p["textos"]]
+    assert {faixa for antes, faixa in faixas if antes} == {(ee.TOPO_NO_COMERCIAL, ee.PE_NO_COMERCIAL)}
+    assert {faixa for antes, faixa in faixas if not antes} == {(ee.TOPO, ee.PE)} and ee.defeitos_do_plano(p) == []
 
 
 @pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])

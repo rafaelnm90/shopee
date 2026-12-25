@@ -6302,6 +6302,54 @@ def test_o_que_vai_ao_ar_tira_o_texto_que_os_quadros_veem_no_rosto(monkeypatch, 
     assert all("alto_esquerda" not in livres for _i, _f, livres in guardado["textos"]["lugares_nos_momentos"])
 
 
+def test_o_comercial_da_foto_vai_sem_a_miniatura_e_com_os_textos_no_alto(monkeypatch, tmp_path):
+    # Análise de 25/12/2026: no vídeo do chinelo, feito com a foto do anúncio, a miniatura era a mesma foto por cima do produto.
+    _versoes_de_mentira(monkeypatch)
+    lados, textos_do_estilo, pedidos = [], [], []
+
+    def textos_da_tela(video, nome, lado=edicao_video.MINIATURA_A_DIREITA, **opcoes):
+        lados.append(lado)
+        return {"gancho": "O chinelo do banho", "chamada": "Toque no produto", "lugar": "alto", "falas": [], "legendas": []}
+
+    def corpo_do_estilo(video, estilo, produto, textos, *resto):
+        textos_do_estilo.append(textos.get("da_foto"))
+        return "estilo.mp4", "Dinâmico", None
+
+    def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None, avisos=False, musica=None, capa=None,
+                 miniatura=True, *resto, escolhas=None, **opcoes):
+        pedidos.append((miniatura, escolhas["miniatura"]))
+        return "", {"textos": [], "legendas": 0}
+    monkeypatch.setattr(edicao_video, "textos_da_tela", textos_da_tela)
+    monkeypatch.setattr(edicao_video, "_corpo_do_estilo", corpo_do_estilo)
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    monkeypatch.setattr(edicao_video, "_largar_o_corpo", lambda corpo: None)
+    guardados = []
+    for opcoes in ({"da_foto": True, "estilo": "dinamico"}, {"estilo": "dinamico"},
+                   {"corpo_da_skill": "corpo.mp4", "sem_a_miniatura": True}, {"corpo_da_skill": "corpo.mp4"}):
+        anotado = {}
+        edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Chinelo", anotar=anotado, **opcoes)
+        guardados.append(anotado["refazer"]["escolhas"]["miniatura"])
+    sem, direita = edicao_video.SEM_MINIATURA, edicao_video.MINIATURA_A_DIREITA
+    assert lados == guardados == [sem, direita, sem, direita] and textos_do_estilo == [True, None]
+    assert [lado for _largura, lado in pedidos] == [sem, direita, sem, direita] and pedidos[0][0] == pedidos[2][0] == 0
+
+
+def test_sem_a_miniatura_os_textos_do_alto_vao_no_meio():
+    # Ao lado da miniatura, eles vão à esquerda; sem ela, ficavam num canto, com o resto do alto vazio.
+    largura, sem = edicao_video.TELA[0], edicao_video.SEM_MINIATURA
+    for fundo in (edicao_video.FUNDO_DA_CHAMADA, edicao_video.VIDRO):
+        imagem, x, _y = edicao_video._letreiro_no_lugar("Toque no produto", fundo, "alto", sem)
+        assert abs(x + edicao_video._medidas_do_png(imagem)[0] / 2 - largura / 2) <= 1
+        assert edicao_video._letreiro_no_lugar("Toque no produto", fundo, "alto")[1] < x
+    imagem, x, _y = edicao_video._momento_no_lugar({"texto": "Já tá no pé", "forte": "pé"}, 60, (255, 200, 0), sem)
+    assert abs(x + edicao_video._medidas_do_png(imagem)[0] / 2 - largura / 2) <= 1
+    x1, y1, x2, y2 = edicao_video.caixa_do_alto(sem)
+    assert x1 + x2 == largura and (x2 - x1, y1, y2) == (402, 150, 296)
+    # No meio, ele passa pelos dois cantos: só está livre com os dois livres.
+    assert edicao_video.lugares_dos_textos({"lugares": ["alto_esquerda", "meio"]}, sem) == ["meio"]
+    assert edicao_video.lugares_dos_textos({"lugares": ["alto_esquerda", "alto_direita"]}, sem) == ["alto"]
+
+
 def test_no_estilo_com_a_fala_ja_chamando_a_caixa_vermelha_fica_de_fora(monkeypatch, tmp_path):
     # Na amostra de 24/12, a legenda dizia "clica no carrinho abaixo" e, ao mesmo tempo, a caixa vermelha dizia "toque no
     # produto aqui embaixo": duas chamadas juntas.

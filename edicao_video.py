@@ -2441,11 +2441,13 @@ def letreiro_do_momento(momento, tamanho, cor=COR_DA_FORTE):
 
 
 def _momento_no_lugar(momento, tamanho, cor, lado=MINIATURA_A_DIREITA):
-    """(imagem, x, y) do texto do momento no alto, do lado oposto ao da miniatura (lado), como o _letreiro_no_lugar."""
+    """(imagem, x, y) do texto do momento no alto, do lado oposto ao da miniatura (lado) ou, sem ela, no meio."""
     imagem = letreiro_do_momento(momento, tamanho, cor)
     x = X_DO_MOMENTO - FOLGA_DO_MOMENTO
     if lado == MINIATURA_A_ESQUERDA:
         x = TELA[0] - x - _medidas_do_png(imagem)[0]
+    elif lado == SEM_MINIATURA:
+        x = (TELA[0] - _medidas_do_png(imagem)[0]) // 2
     return imagem, x, LUGARES_DOS_TEXTOS[LUGAR_PADRAO][1] - FOLGA_DO_MOMENTO
 
 
@@ -2805,10 +2807,12 @@ def _lugares_da_ia_nos_momentos(bruto, momentos):
 def _no_lado(lugares, lado):
     """
     Os lugares da IA (LUGARES_DA_IA) com a miniatura no lado (o deste vídeo, que pode ser o outro canto, P213 1):
-    o alto do lado oposto ao dela vira o "alto", e o do lado dela fica de fora; sem a miniatura, vale o alto da
-    esquerda, o de sempre.
+    o alto do lado oposto ao dela vira o "alto", e o do lado dela fica de fora; sem a miniatura, os textos vão no meio do
+    alto, que só está livre com os dois lados livres.
     """
     alto = "alto_direita" if lado == MINIATURA_A_ESQUERDA else "alto_esquerda"
+    if lado == SEM_MINIATURA and "alto_direita" not in lugares:
+        alto = None
     return ["alto" if lugar == alto else lugar for lugar in lugares if lugar == alto or lugar in LUGARES_DOS_TEXTOS]
 
 
@@ -2891,8 +2895,10 @@ ALTO_FORA_DO_FORMATO = "a resposta veio fora do formato"
 
 
 def caixa_do_alto(lado=MINIATURA_A_DIREITA):
-    """O retângulo dos nossos textos no alto (CAIXA_DO_ALTO), do lado oposto ao da miniatura (lado)."""
+    """O retângulo dos nossos textos no alto (CAIXA_DO_ALTO), do lado oposto ao da miniatura (lado) ou, sem ela, no meio."""
     x1, y1, x2, y2 = CAIXA_DO_ALTO
+    if lado == SEM_MINIATURA:
+        return ((TELA[0] - x2 + x1) // 2, y1, (TELA[0] + x2 - x1) // 2, y2)
     return (TELA[0] - x2, y1, TELA[0] - x1, y2) if lado == MINIATURA_A_ESQUERDA else CAIXA_DO_ALTO
 
 
@@ -4736,11 +4742,11 @@ def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA):
     """
     (imagem, x, y) do texto da tela (com o fundo; a chamada, na caixa dela; o fundo VIDRO, a manchete no vidro, P442
     1) no lugar (LUGARES_DOS_TEXTOS). Com a miniatura à esquerda (lado, P192 1), o "alto" passa para a direita, ao lado
-    dela.
+    dela; sem ela, para o meio.
     """
     x_do_lugar, topo, largura_maxima, linhas_maximas = LUGARES_DOS_TEXTOS[lugar]
-    if lugar == "alto" and lado == MINIATURA_A_ESQUERDA:
-        x_do_lugar = -x_do_lugar
+    if lugar == "alto" and lado != MINIATURA_A_DIREITA:
+        x_do_lugar = -x_do_lugar if lado == MINIATURA_A_ESQUERDA else None
     if fundo == FUNDO_DA_CHAMADA:
         imagem = letreiro_da_chamada(texto, largura_maxima, linhas_maximas)
     elif fundo == VIDRO:
@@ -5521,7 +5527,7 @@ def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False,
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
                        corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0,
-                       som_da_capa=False):
+                       som_da_capa=False, sem_a_miniatura=False, da_foto=False):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -5567,16 +5573,19 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     de edição do curso, P420 1 e P421 1: edicao_claude), a IA vê o vídeo como veio (video), e a edição vai no corpo,
     que já tem a legenda e os textos da skill: por cima dele vão só a capa, a seta, a miniatura e a chamada do fim,
     sem a legenda da fala, a frase do começo e a música de fundo (e, com sem_a_chamada, sem a chamada: a voz já a faz, e
-    o Claude pediu; com miniatura_em, a miniatura só entra nesse segundo dele, MINIATURA_EM; com som_da_capa, o som dele já
-    traz, no começo, o da foto do começo); o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️ refaz do mesmo jeito ("da_skill" no que ele
-    guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo. Com um estilo
+    o Claude pediu; com miniatura_em, a miniatura só entra nesse segundo dele, MINIATURA_EM; com sem_a_miniatura, não entra; com
+    som_da_capa, o som dele já traz, no começo, o da foto do começo); o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️ refaz do
+    mesmo jeito ("da_skill" no que ele guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo. Com um estilo
     (estilos_da_edicao: a Zoeira ou o Dinâmico), o servidor faz o corpo nele, com a legenda, a música e os sons, e por
     cima vão as mesmas peças; o vídeo que não serve para o estilo vai com a edição de sempre. Nela, com um estilo pedido
     (também o Normal), o vídeo sem música nenhuma ganha a nossa, baixinha (P447 1), e anotar recebe em "estilo" o que
     saiu. tem_musica: o vídeo já chega com música (a nossa, por baixo da narração, ou a separada da fala), e nenhuma
-    outra entra.
+    outra entra. da_foto: o vídeo é o comercial feito com a foto do anúncio (comercial_da_foto): vai sem a miniatura, que seria a
+    mesma foto por cima do produto, e os textos dos estilos vão no alto, acima dele (estilos_da_edicao._faixa).
     """
     escolhas = escolhas_certas(escolhas_do_painel() if escolhas is None else escolhas)
+    if da_foto or corpo_da_skill and sem_a_miniatura:
+        escolhas = dict(escolhas, miniatura=SEM_MINIATURA)
     if musica_no_lugar or corpo_da_skill:
         escolhas = dict(escolhas, legenda=False)
     if corpo_da_skill and miniatura_em:
@@ -5595,6 +5604,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     esperar_as_medidas = _adiantar_as_medidas(video) if produto and not corpo_da_skill else None
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
                             **({"formula": formula} if formula is not None else {})) if produto else {}
+    if da_foto and textos:
+        textos["da_foto"] = True
     etapas.feita("textos")
     if esperar_as_medidas:
         esperar_as_medidas()
