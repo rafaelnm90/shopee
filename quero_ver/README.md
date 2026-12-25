@@ -50,6 +50,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   aplicativo o que está tocando nele. Por isso o app guarda a hora do toque no Abrir e, quando ele volta depois de 80% do
   tempo do filme ou do episódio, pergunta se viu até o fim, e um toque marca. Sozinho ele não marca: quem abriu e não viu
   perderia o título da lista sem notar.
+- 25/12/2026, num vídeo da tela dos streamings: "quando clico em outro stream, ele sai, tá vendo? Não gostaria que ele
+  saísse", e devia ter "um botão pra sair". Por isso os streamings ficam numa lista só, com todos e com busca pelo nome, que
+  continua aberta enquanto ele acende quantos quiser e só sai pelo Fechar a lista, pela seta ou pelo voltar do celular.
 
 ## Onde fica cada coisa
 

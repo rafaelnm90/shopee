@@ -90,14 +90,16 @@ export async function escolherStreamings({ pagina, botao }, assina) {
 export async function fiscalizar(pagina, nome) {
   const queixas = await pagina.evaluate(() => {
     const achadas = new Set();
-    const raiz = [...document.querySelectorAll("#porta, #ficha")].find((el) => !el.hidden) || document.getElementById("casca");
-    const rolo = raiz.id === "casca" ? document.scrollingElement : raiz;
+    // A lista aberta por cima de tudo é a tela da vez, e nela só o meio rola.
+    const porCima = document.querySelector("dialog[open]");
+    const raiz = porCima || [...document.querySelectorAll("#porta, #ficha")].find((el) => !el.hidden) || document.getElementById("casca");
+    const rolo = porCima ? porCima.querySelector(".rolo") : raiz.id === "casca" ? document.scrollingElement : raiz;
     if (rolo.scrollWidth > rolo.clientWidth) achadas.add(`rola para o lado: ${rolo.scrollWidth} em ${rolo.clientWidth}`);
     if (raiz.id !== "casca" && getComputedStyle(document.documentElement).overflowY !== "hidden") achadas.add("a página de trás rola junto");
     const visivel = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !el.closest(".so-leitor, [aria-hidden=true]");
     const quem = (el) => `${el.tagName.toLowerCase()}.${el.className} "${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 30)}"`;
-    // A pergunta de quem volta do streaming fica por cima da tela.
-    const partes = [raiz, document.getElementById("pergunta")];
+    // A pergunta de quem volta do streaming fica por cima da tela, e a lista aberta, por cima dela.
+    const partes = porCima ? [porCima] : [raiz, document.getElementById("pergunta")];
     for (const andador of partes.map((parte) => document.createTreeWalker(parte, NodeFilter.SHOW_TEXT)))
       for (let no; (no = andador.nextNode());) {
         if (!no.data.trim() || !visivel(no.parentElement) || no.parentElement.closest("option, .capa")) continue;
@@ -125,11 +127,13 @@ export async function fiscalizar(pagina, nome) {
     for (const el of tocaveis) {
       const c = el.getBoundingClientRect();
       const [meioX, meioY] = [c.left + c.width / 2, c.top + c.height / 2];
-      // O que ainda está para o lado, num trilho que se arrasta, não conta.
+      // O que ainda está para o lado, num trilho que se arrasta, ou fora da vista do que rola não conta.
       const { left, right } = (el.closest(".trilho") || document.documentElement).getBoundingClientRect();
-      if (meioY < 0 || meioY > innerHeight || meioX < left || meioX > right) continue;
+      const { top, bottom } = el.closest(".rolo")?.getBoundingClientRect() || { top: 0, bottom: innerHeight };
+      if (meioY < top || meioY > bottom || meioX < left || meioX > right) continue;
       // O meio e o meio de cada lado: um botão com só um pedaço coberto também está errado.
       for (const [x, y] of [[meioX, meioY], [meioX, c.top + 4], [meioX, c.bottom - 4], [c.left + 4, meioY], [c.right - 4, meioY]]) {
+        if (el.closest(".rolo") && (y < top || y > bottom)) continue;
         const emCima = document.elementFromPoint(x, y);
         // O que passa por baixo do que fica grudado no alto aparece rolando; o Limpar mora dentro do campo da busca.
         if (emCima && !el.contains(emCima) && !emCima.contains(el) && !emCima.closest("label")?.contains(el) && !emCima.closest("#aviso, .cabeceira, .ficha-voltar")) achadas.add(`tampado por ${quem(emCima)}: ${quem(el)}`);

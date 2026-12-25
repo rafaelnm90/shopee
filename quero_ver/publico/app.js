@@ -80,6 +80,8 @@ function trocarDeTela(nome) {
 }
 
 function seguirRota() {
+  // A lista que estivesse aberta por cima da tela de antes deixaria esta sem responder ao toque.
+  document.querySelector("dialog[open]")?.close();
   const nome = location.hash.slice(1);
   const id = nome.match(/^t-([a-z0-9-]+)$/)?.[1];
   if (!id) {

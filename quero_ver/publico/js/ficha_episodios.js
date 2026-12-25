@@ -87,7 +87,7 @@ export function criarEpisodios() {
     const botao = h("button", { type: "button", class: "episodio", "aria-label": `${sigla(t, episodio)}, ${nome}`, onclick: () => marcar([episodio], botao.getAttribute("aria-pressed") !== "true") },
       h("span", { class: "episodio-numero" }, String(numeroDo(t, episodio))),
       h("span", { class: "linha-texto" }, h("strong", null, nome), sobre?.minutos && h("span", { class: "apoio" }, duracao(sobre.minutos))),
-      h("span", { class: "episodio-visto" }, icone("feito")));
+      h("span", { class: "bolinha" }, icone("feito")));
     return h("li", null, botao);
   }
 

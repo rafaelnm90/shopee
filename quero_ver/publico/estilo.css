@@ -54,9 +54,9 @@
 [hidden] { display: none !important; }
 
 html { background: var(--chao); -webkit-text-size-adjust: 100%; }
-/* Com a ficha ou a porta abertas por cima, a página de trás fica parada. */
+/* Com a ficha, a porta ou uma lista abertas por cima, a página de trás fica parada. */
 html.com-ficha { overflow: hidden; }
-html:has(#porta:not([hidden])) { overflow: hidden; }
+html:has(#porta:not([hidden]), dialog[open]) { overflow: hidden; }
 
 /* Com pouco conteúdo, a parede ainda vai até o fim da tela. */
 body {
@@ -464,15 +464,16 @@ option { background: var(--mesa); color: var(--texto); }
 .episodios li + li { border-top: 1px solid var(--risca); }
 /* A lista comprida só é desenhada onde está à vista. */
 .episodios li { content-visibility: auto; contain-intrinsic-height: auto 56px; }
-.episodio, .por-sair { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 6px 0; border: 0; background: none; text-align: left; }
+.episodio, .por-sair, .streaming { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 6px 0; border: 0; background: none; text-align: left; }
 .por-sair { opacity: .7; }
 .episodio-numero { min-width: 2.2ch; color: var(--amarelo); font-size: 17px; font-weight: 760; text-align: right; font-variant-numeric: tabular-nums; }
 .episodio .linha-texto { flex: 1; }
 .episodios strong { font-weight: 620; }
-.episodio-visto { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 2px solid var(--fio); border-radius: 50%; }
-.episodio-visto .icone { width: 20px; height: 20px; stroke-width: 3; opacity: 0; }
-.episodio[aria-pressed="true"] .episodio-visto { background: var(--aceso); border-color: var(--aceso); color: var(--tinta); }
-.episodio[aria-pressed="true"] .episodio-visto .icone { opacity: 1; }
+/* A bolinha acende na linha marcada: o episódio visto, o streaming assinado. */
+.bolinha { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 2px solid var(--fio); border-radius: 50%; }
+.bolinha .icone { width: 20px; height: 20px; stroke-width: 3; opacity: 0; }
+[aria-pressed="true"] > .bolinha { background: var(--aceso); border-color: var(--aceso); color: var(--tinta); }
+[aria-pressed="true"] > .bolinha .icone { opacity: 1; }
 /* Os créditos, como no verso da caixinha: letra alta e estreita, tudo junto. */
 .creditos { padding: 6px 0; text-align: center; text-transform: uppercase; font-size: 23px; font-weight: 460; font-stretch: 62%; line-height: 1.12; white-space: pre-wrap; text-wrap: balance; }
 .creditos span { color: var(--apoio); text-transform: lowercase; font-size: 17px; }
@@ -488,7 +489,18 @@ option { background: var(--mesa); color: var(--texto); }
 .ajustes section { display: grid; gap: 12px; justify-items: start; padding: 24px 0; border-bottom: 1px solid var(--risca); }
 .ajustes section:last-child { border: 0; }
 .ajustes .formulario, .ajustes .chave, .escolha-de-streamings { width: 100%; }
-.placas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.placas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+/* A lista de todos os streamings: a busca no alto e a saída embaixo ficam sempre à vista; só as linhas rolam. */
+.todos-os-streamings { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: env(safe-area-inset-top) var(--margem) 0; border: 0; background: linear-gradient(var(--parede), var(--chao) 900px); color: var(--texto); }
+.todos-os-streamings[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; animation: subir .2s ease-out; }
+.todos-os-streamings .barra-de-titulo { min-height: 60px; }
+.todos-os-streamings .busca input { padding-right: 54px; }
+.todos-os-streamings .limpar { right: 1px; }
+.todos-os-streamings input:placeholder-shown + .limpar { display: none; }
+.todos-os-streamings .rolo { overflow: hidden auto; overscroll-behavior: contain; margin: 0 calc(var(--margem) * -1); padding: 6px var(--margem) 14px; }
+.todos-os-streamings li:not([hidden]) ~ li { border-top: 1px solid var(--risca); }
+.todos-os-streamings footer { padding: 12px 0 calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--risca); }
+.streaming strong { flex: 1; min-width: 0; font-size: 17px; font-weight: 620; line-height: 1.25; }
 .passos { counter-reset: passo; display: grid; gap: 12px; margin-bottom: 18px; }
 .passos li { counter-increment: passo; position: relative; padding-left: 40px; min-height: 28px; }
 .passos li::before { content: counter(passo); position: absolute; left: 0; top: -1px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 3px; background: var(--amarelo); color: var(--tinta); font-weight: 780; }

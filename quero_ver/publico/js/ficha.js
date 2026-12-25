@@ -9,7 +9,7 @@ import { andamento } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
 import { acharPaginas, comPaginas, completar, editar, estado, naLista, novidadeDe, procurandoPagina, vendoOnde } from "./nucleo.js";
-import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, prateleira } from "./pecas.js";
+import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, prateleira } from "./pecas.js";
 import { SERVICOS, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina } from "./servicos.js";
 
 const VALIDADE = 30 * 60 * 1000;
@@ -88,11 +88,9 @@ export function criarFicha(raiz, { aoFechar }) {
 
   function linhaDoServico(t, s, texto) {
     const dados = dadosDoServico(s.s, s.nome);
-    const letra = h("span", { class: "marca", "aria-hidden": "true", estilo: { "--cor": dados.cor, "--tinta": dados.tinta } }, dados.nome[0].toUpperCase());
-    const marca = s.logo ? h("img", { class: "marca", src: `${IMAGENS}w92${s.logo}`, alt: "", loading: "lazy", crossorigin: "anonymous", onerror: () => marca.replaceWith(letra) }) : letra;
     const { href, como } = caminhoNoServico(s, t.titulo);
     const achando = como !== "pagina" && procurandoPagina(t) && exemploDaPagina(s);
-    return h("li", null, marca,
+    return h("li", null, marcaDoServico(s),
       h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, [texto, achando ? "achando a página…" : AONDE_ABRE[como]].filter(Boolean).join(" · "))),
       eloParaVer(t, href, como === "pagina" ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
   }

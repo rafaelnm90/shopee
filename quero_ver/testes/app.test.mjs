@@ -113,6 +113,109 @@ describe("no celular", { concurrency: 4 }, () => {
     });
   }
 
+  naCasa("a lista de todos os streamings fica aberta enquanto a pessoa acende quantos quiser", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao } = c;
+    const lista = pagina.getByRole("dialog", { name: "Todos os streamings" });
+    const placas = pagina.getByRole("group", { name: "Streamings que você assina" });
+    const nomes = () => lista.locator(".streaming:visible strong").allInnerTexts();
+    const acesos = (onde) => onde.locator('[aria-pressed="true"]').allInnerTexts().then((textos) => textos.map((t) => t.trim()));
+    await pagina.getByLabel("Senha", { exact: true }).fill(SENHA);
+    await botao("Criar a senha").click();
+    await pagina.getByLabel("Chave da API").fill(CHAVE);
+    await botao("Conferir e guardar").click();
+    await botao("Netflix", placas).click();
+
+    await botao("Ver todos os streamings").click();
+    await botao("Oldflix", lista).waitFor();
+    assert.deepEqual(await acesos(lista), ["Netflix"], "o que já estava aceso vem aceso");
+    const todos = await nomes();
+    assert.deepEqual(todos, [...todos].sort((a, b) => a.localeCompare(b, "pt-BR")));
+    // O Mercado Play não é do TMDB, e o Plex não é de fábrica: a lista tem os dois.
+    for (const nome of ["Mercado Play", "Plex", "Pluto TV"]) assert.ok(todos.includes(nome), nome);
+    await c.fiscalizar("todos os streamings");
+    for (const nome of ["Plex", "Oldflix", "Crunchyroll"]) await botao(nome, lista).click();
+    assert.ok(await lista.isVisible(), "a lista não sai a cada toque");
+    assert.deepEqual(await acesos(lista), ["Crunchyroll", "Netflix", "Oldflix", "Plex"]);
+
+    const busca = lista.getByRole("searchbox", { name: "Procurar streaming pelo nome" });
+    for (const jeito of ["pluto", "PLUTOTV"]) {
+      await busca.fill(jeito);
+      assert.deepEqual(await nomes(), ["Pluto TV"], jeito);
+    }
+    await botao("Pluto TV", lista).click();
+    await busca.fill("locadora da esquina");
+    await lista.getByText('Nenhum streaming com o nome "locadora da esquina".').waitFor();
+    assert.deepEqual(await nomes(), []);
+    await botao("Limpar a busca", lista).click();
+    assert.deepEqual(await nomes(), todos);
+    await botao("Fechar a lista").click();
+    await lista.waitFor({ state: "hidden" });
+    // Fechada a lista, os de fora de fábrica ganham a placa deles.
+    assert.deepEqual(await acesos(placas), ["Netflix", "Crunchyroll", "Pluto TV", "Plex", "Oldflix"]);
+    await botao("Pronto").click();
+    await pagina.locator("#porta").waitFor({ state: "hidden" });
+    assert.deepEqual(await pagina.evaluate(async () => (await import("/js/nucleo.js")).estado.ajustes.meus), ["netflix", "x-plex", "x-oldflix", "crunchyroll", "pluto"]);
+    await c.fechar();
+  });
+
+  naCasa("nos ajustes, cada toque na lista de streamings já fica salvo, e ela sai de todo jeito que a pessoa tentar", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    const lista = pagina.getByRole("dialog", { name: "Todos os streamings" });
+    const placas = pagina.getByRole("group", { name: "Streamings que você assina" });
+    const meus = () => pagina.evaluate(async () => (await import("/js/nucleo.js")).estado.ajustes.meus);
+    await primeiraVez(c, { assina: ["Netflix"] });
+    await elo("Ajustes").click();
+    const abrirLista = async () => {
+      await botao("Ver todos os streamings").click();
+      await lista.waitFor();
+    };
+    await abrirLista();
+    await botao("Plex", lista).click();
+    assert.deepEqual(await meus(), ["netflix", "x-plex"]);
+    await botao("Voltar", lista).click();
+    await lista.waitFor({ state: "hidden" });
+    await botao("Plex", placas).waitFor();
+
+    // A placa apagada fica no lugar, para quem errou o toque, e sai quando a lista fecha.
+    await botao("Plex", placas).click();
+    assert.deepEqual([await meus(), await botao("Plex", placas).getAttribute("aria-pressed")], [["netflix"], "false"]);
+    await abrirLista();
+    await pagina.keyboard.press("Escape");
+    await lista.waitFor({ state: "hidden" });
+    assert.equal(await botao("Plex", placas).count(), 0);
+
+    await abrirLista();
+    await pagina.evaluate(() => (location.hash = "#lista"));
+    await lista.waitFor({ state: "hidden" });
+    await elo("Catálogos").click();
+    await botao("Pôr Dark na lista").waitFor();
+    await tudoSalvo(pagina);
+    await c.fechar();
+  });
+
+  naCasa("a lista de todos os streamings sem a resposta do TMDB: os que o app conhece e o recado", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    const lista = pagina.getByRole("dialog", { name: "Todos os streamings" });
+    await primeiraVez(c, { assina: ["Netflix"] });
+    await pagina.route("**/api/tmdb/watch/providers/**", (rota) => rota.fulfill({ status: 502, json: { erro: "fora" } }));
+    await pagina.reload();
+    await elo("Ajustes").click();
+    await botao("Ver todos os streamings").click();
+    await lista.getByText("Os outros não vieram agora.").waitFor();
+    await botao("Pluto TV", lista).click();
+    assert.equal(await botao("Plex", lista).count(), 0);
+    await c.fiscalizar("a lista sem a resposta");
+    await pagina.unroute("**/api/tmdb/watch/providers/**");
+    await botao("Fechar a lista").click();
+    await botao("Ver todos os streamings").click();
+    await botao("Plex", lista).waitFor();
+    assert.equal(await lista.getByText("Os outros não vieram agora.").count(), 0);
+    await c.fechar();
+  });
+
   naCasa("celular resetado: a senha certa traz a lista, os vistos e os streamings de volta", async (casa, abrir) => {
     const antigo = await abrir();
     await primeiraVez(antigo);

@@ -1,7 +1,7 @@
 /** As peças de tela que se repetem: o letreiro, as caixinhas e as prateleiras, a linha da busca, os seletores e os recados. */
 
 import { ErroDaFonte, avisar, h, icone, linhaCurta, plural, quando, semMovimento } from "./base.js";
-import { DO_NEON, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
+import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
 import { andamento, sigla } from "./episodios.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
 import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
@@ -91,6 +91,15 @@ export function letreiro(opcoes) {
 export function placa({ s, nome }, { resto = "" } = {}) {
   const dados = dadosDoServico(s, nome);
   return h("span", { class: "placa", estilo: { "--cor": dados.cor, "--tinta": dados.tinta } }, h("span", null, dados.nome), resto && h("b", null, resto));
+}
+
+/** O logo de um streaming, que vem do TMDB; sem ele, a primeira letra do nome, na cor do serviço. */
+export function marcaDoServico({ s, nome, logo }) {
+  const dados = dadosDoServico(s, nome);
+  const letra = h("span", { class: "marca", "aria-hidden": "true", estilo: { "--cor": dados.cor, "--tinta": dados.tinta } }, dados.nome[0].toUpperCase());
+  if (!logo) return letra;
+  const imagem = h("img", { class: "marca", src: `${IMAGENS}w92${logo}`, alt: "", loading: "lazy", crossorigin: "anonymous", onerror: () => imagem.replaceWith(letra) });
+  return imagem;
 }
 
 /** O que vai na beirada da prateleira, embaixo da caixinha da lista: o streaming, na cor dele só quando a pessoa assina. */
