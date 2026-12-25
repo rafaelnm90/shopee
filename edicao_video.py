@@ -6549,6 +6549,7 @@ def fazer_as_amostras_dos_textos():
             "produto": nome, "formula": formula, "segundos": round(time.monotonic() - comeco, 1),
             **{chave: str(dados.get(chave) or "") for chave in ("mostra", "dor", *MAXIMOS_DOS_TEXTOS) if chave != "capa"},
             "capa": _com_a_frase_da_capa(dados.get("capa"), {"nome": generico}, marcas).get("capa", ""), "capas": dados.get("capa"),
+            "cenas": cena_da_frase.da_resposta(dados),
             "opcoes": [[opcao, por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {generico}", formula, marcas)]
                        for opcao in opcoes]})
         do_criador = texto_do_criador.achar(arquivo)
