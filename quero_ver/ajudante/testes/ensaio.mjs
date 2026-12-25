@@ -130,13 +130,16 @@ try {
   dizer("Chrome", celular.shell("dumpsys package com.android.chrome | grep -m1 versionName"), "|", celular.shell("ip -4 addr show wlan0 | grep inet || true"));
   tv.adb("install", "-r", "tocador.apk");
 
-  /* O Quero Ver no Chrome do celular. */
+  /* O Quero Ver no Chrome do celular. Quem já usa o Chrome já respondeu se ele pode mandar avisos. */
+  celular.shell("pm grant com.android.chrome android.permission.POST_NOTIFICATIONS");
   const ligado = (await _android.devices()).find((d) => d.serial() === CELULAR);
   const contexto = await ligado.launchBrowser();
   const pagina = contexto.pages()[0] || (await contexto.newPage());
   pagina.setDefaultTimeout(30_000);
   const botao = (nome, onde = pagina) => onde.getByRole("button", { name: nome, exact: typeof nome === "string" });
   const elo = (nome) => pagina.getByRole("link", { name: nome, exact: typeof nome === "string" });
+  /** O toque que chama o ajudante: a página não muda, e não há o que esperar dela. */
+  const chamar = (nome) => botao(nome).click({ noWaitAfter: true });
   const chromeNaFrente = async () => (celular.shell("am start -n com.android.chrome/com.google.android.apps.chrome.Main"), esperar(2500));
   await pagina.goto(casa.endereco);
   await primeiraVez({ pagina, botao });
@@ -159,7 +162,7 @@ try {
 
   /* Ligar: o convite, a TV, o código e as permissões. */
   await chromeNaFrente();
-  await botao("Ligar o ajudante").click();
+  await chamar("Ligar o ajudante");
   await celular.achar("Eu marco sozinho o que você vê na TV");
   celular.foto("ligar");
   await celular.tocar(/^Ligar$/);
@@ -199,7 +202,7 @@ try {
   celular.foto("ajustes ligado");
   await botao("Voltar").click();
   await elo(/^Duna,/).click();
-  await botao("Vou ver na TV").click();
+  await chamar("Vou ver na TV");
   await esperar(1500);
   conferir("o Chrome segue na frente", /chrome/.test(celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity")), celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity"));
   await ate("o ajudante começou", temAviso(/^Duna na TV: Esperando a TV entrar/), 40);
@@ -227,7 +230,7 @@ try {
   /* A TV que se apaga, e o Parar no aviso. */
   tv.shell("input keyevent HOME");
   await chromeNaFrente();
-  await botao("Vou ver na TV").click();
+  await chamar("Vou ver na TV");
   await ate("começou de novo", temAviso(/^Duna na TV:/), 40);
   tv.shell("input keyevent SLEEP");
   await ate("sabe que a TV apagou", async () => (await dono("GET", "ajudante")).naTv?.texto, 80);
