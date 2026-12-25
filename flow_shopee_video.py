@@ -55,7 +55,9 @@ a IA que escolhe o formato (agora também o mãos e voz) escolhe 8 s, um Gerar s
 o silêncio de mais de 1 s ou mantém o vídeo inteiro (decidir_o_silencio). Desde a P269 3 (21/11/2026), todo vídeo de
 IA do dia e do De IA ✨ é a propaganda de TV da amostra, de 8 s, pela foto do anúncio e inteira, sem o corte do
 silêncio (SO_A_PROPAGANDA_NA_PRODUCAO); os outros formatos ficam só nas amostras, e o checkup compara as visualizações
-da propaganda com as dos vídeos de IA dos formatos de antes. A amostra pelo storyboard (25/12/2026; --tv --storyboard),
+da propaganda com as dos vídeos de IA dos formatos de antes. Desde 25/12/2026, cada propaganda do robô tem um roteiro
+sorteado (roteiros_do_flow), o de sempre ou um dos outros, sem repetir os últimos, com a luz, a voz e a trilha; as
+amostras seguem com o de sempre. A amostra pelo storyboard (25/12/2026; --tv --storyboard),
 o jeito do Reel que o Rafael mandou: uma imagem com as cenas e, dela, o vídeo (storyboard_do_flow.py); com --entre-aulas,
 ela espera a folga entre uma aula do curso e outra. A amostra da propaganda com um dos personagens (P270 1,
 21/11/2026; --tv --personagem), o teste que o Rafael pediu antes do robô: a IA escolhe o personagem pelo produto, o
@@ -85,6 +87,7 @@ vídeo, no privado.
     python3 flow_shopee_video.py amostra --tv --personagem  # a propaganda com um dos personagens (P270 1)
     python3 flow_shopee_video.py amostra --tv --pessoa  # a propaganda com uma pessoa nova, sorteada (P433 1)
     python3 flow_shopee_video.py amostra --tv --storyboard --entre-aulas  # pela imagem com as cenas (25/12/2026)
+    python3 flow_shopee_video.py roteiros               # os pedidos dos roteiros novos nos casos, sem o celular
     python3 flow_shopee_video.py amostra --tv --como-hoje  # a propaganda como o robô faz hoje (P385 1)
     python3 flow_shopee_video.py amostra --tv --json  # o mesmo produto da anterior, com o pedido em JSON (P385 1)
     python3 flow_shopee_video.py personagens          # as fotos dos personagens que faltam (P250 1 e P258 1)
@@ -125,6 +128,7 @@ import celular_robo
 import cursos_robo
 import db
 import postador_shopee_video as ps
+import roteiros_do_flow
 import storyboard_do_flow
 import videos
 from fuso import fuso_horario
@@ -759,10 +763,8 @@ PEDIDO_DA_PROPAGANDA = (
     "de propaganda de TV de verdade, feita por uma produtora, e não de vídeo caseiro, de vídeo de loja ou de vídeo "
     "feito por IA: o produto em 2 ou 3 planos de cinema ligados por cortes limpos, com luz de estúdio ou de cena bem "
     "cuidada, cores ricas, fundo desfocado e a câmera se movendo devagar (aproximação lenta, giro em volta do produto "
-    "ou travelling). Os planos: a revelação do produto (por exemplo, a luz acendendo sobre ele num fundo escuro); o "
-    "produto em uso num lugar bonito e real do Brasil (se aparecer alguém, só de passagem, de lado ou de costas, ou só "
-    "as mãos, sem falar e sem olhar para a câmera); e, no fim, o produto sozinho no centro do quadro, como o plano "
-    "final de um comercial. Por cima, um locutor profissional, brasileiro, com voz firme e calorosa, fala em off "
+    "ou travelling). " + roteiros_do_flow.PLANOS_DE_SEMPRE + " Por cima, um locutor profissional, brasileiro, com voz firme e calorosa, "
+    "fala em off "
     "(ninguém fala na tela), com uma trilha suave de comercial por baixo. A IA de vídeo inventa coisas quando a cena "
     "pede demais; por isso, o produto aparece idêntico ao da foto em todos os planos, do jeito que é usado (vestido, "
     "montado, no lugar), sem mudar de forma, cor, tamanho ou estado; no plano de uso, um gesto só, o mais simples "
@@ -1002,7 +1004,9 @@ def pedido_da_vez(atual):
     andamento.
     """
     if not (METADE_EM_JSON_NA_PRODUCAO and atual.get("curta") and atual.get("formato") == ESTILO_DA_PROPAGANDA
-            and atual.get("estado") == "escolhido" and not atual.get("pedido") and atual.get("prompt")):
+            and atual.get("estado") == "escolhido" and not atual.get("pedido") and atual.get("prompt")
+            # O pedido do storyboard já conta as cenas uma a uma, e o JSON o desmontaria: ele fica fora da medição.
+            and not (atual.get("imagem") or {}).get("storyboard")):
         return atual
     vez = tirar_a_vez_do_pedido()
     if vez == PEDIDO_JSON:
@@ -1048,7 +1052,7 @@ def _texto_de_verdade(valor):
     return "" if not normal or normal in SEM_NADA_ESCRITO else texto
 
 
-def ler_resposta(texto, longo=False, unboxing=False, maos_e_voz=False, curto=False, propaganda=False):
+def ler_resposta(texto, longo=False, unboxing=False, maos_e_voz=False, curto=False, propaganda=False, variacao=None):
     """
     {"serve", "muda_na_ia", "letras", "marca", "motivo", "estilo", "prompt", "cena"} da resposta da IA; None quando
     ela não veio num JSON ou disse que serve sem escrever o pedido. "letras": o que está escrito no produto da foto, que
@@ -1056,7 +1060,8 @@ def ler_resposta(texto, longo=False, unboxing=False, maos_e_voz=False, curto=Fal
     "continuacao" (o pedido do Estender, sem ela também None) e a "fala", no estilo do vendedor; unboxing: a do
     unboxing de 16 s (P256 2), sem fala; maos_e_voz: a do formato mãos e voz (P261 1), com a fala da voz. curto: a
     do pedido de 8 s (P262), do vendedor ou do mãos e voz, com a "fala" (sem ela, None) e sem a continuação;
-    propaganda (com curto): a da propaganda de TV de 8 s (P268 1), com a fala do locutor.
+    propaganda (com curto): a da propaganda de TV de 8 s (P268 1), com a fala do locutor; variacao: o roteiro sorteado
+    dela (roteiros_do_flow), que volta com a luz que a IA escolheu.
     """
     if curto:
         resposta = ler_resposta(texto)
@@ -1068,7 +1073,11 @@ def ler_resposta(texto, longo=False, unboxing=False, maos_e_voz=False, curto=Fal
             return None
         estilo = (ESTILO_DA_PROPAGANDA if propaganda else ESTILO_DAS_MAOS_E_VOZ if maos_e_voz
                   else ESTILO_DO_VENDEDOR)
-        if propaganda:
+        if propaganda and roteiros_do_flow.muda(variacao):
+            variacao = roteiros_do_flow.com_a_luz(variacao, achado.get("luz"))
+            resposta["variacao"] = variacao
+            prompt = roteiros_do_flow.prompt(resposta["prompt"], fala, variacao, letras=LETRAS_DO_PROMPT)
+        elif propaganda:
             prompt = prompt_da_propaganda(resposta["prompt"])
         else:
             prompt = com_a_diccao(resposta["prompt"]) if fala else resposta["prompt"]
@@ -1194,7 +1203,7 @@ def ultimo_foi_unboxing():
 
 
 def pedido_para_o_anuncio(link, nome, foto, evitar="", longo=False, fala_inteira=False, com_unboxing=False,
-                          com_comedia=False, maos_e_voz=False, da_producao=False, propaganda=False):
+                          com_comedia=False, maos_e_voz=False, da_producao=False, propaganda=False, variacao=None):
     """
     O pedido do vídeo para o anúncio já em mãos (o link, o nome e os bytes da foto do anúncio): a foto sem os
     dados de câmera e o que a IA escreveu, num estilo diferente dos últimos vídeos quando combina (evitar, o
@@ -1212,7 +1221,8 @@ def pedido_para_o_anuncio(link, nome, foto, evitar="", longo=False, fala_inteira
     ("duracao_pedida" 8) vem sem a continuação, com a fala do começo ao fim, e o de 16 s do vendedor, com a fala do
     começo ao fim de cada parte. propaganda: o pedido de 8 s com cara de propaganda de TV, com a fala do locutor, sem a
     escolha do formato: o da amostra (P268 1) e, desde a P269 3, o de todo vídeo de IA da produção, que o robô pede
-    junto com da_producao (SO_A_PROPAGANDA_NA_PRODUCAO).
+    junto com da_producao (SO_A_PROPAGANDA_NA_PRODUCAO). variacao: o roteiro sorteado da propaganda da produção
+    (sortear_a_variacao), que segue no pedido; sem ele, o de sempre.
     """
     foto = jpeg_sem_metadados(foto) if foto and nome else None
     if not foto:
@@ -1233,7 +1243,7 @@ def pedido_para_o_anuncio(link, nome, foto, evitar="", longo=False, fala_inteira
     unboxing = formato == ESTILO_DO_UNBOXING
     maos = formato == ESTILO_DAS_MAOS_E_VOZ
     if propaganda:
-        pedido = PEDIDO_DA_PROPAGANDA
+        pedido = roteiros_do_flow.no_pedido_da_foto(PEDIDO_DA_PROPAGANDA, variacao, PALAVRAS_DO_LOCUTOR_CURTO)
     elif unboxing:
         pedido = PEDIDO_DO_UNBOXING
     elif maos:
@@ -1248,7 +1258,7 @@ def pedido_para_o_anuncio(link, nome, foto, evitar="", longo=False, fala_inteira
     resposta = ler_resposta(asyncio.run(api_gemini.gerar_texto_gemini(
         pedido.format(nome=nome, evitar=evitar, proibidos=trecho_dos_proibidos()),
         imagens=[(foto, "image/jpeg")])), longo=longo and not curto, unboxing=unboxing, maos_e_voz=maos, curto=curto,
-        propaganda=propaganda)
+        propaganda=propaganda, variacao=variacao)
     if not resposta:
         return None, None
     if not resposta["serve"]:
@@ -1260,6 +1270,8 @@ def pedido_para_o_anuncio(link, nome, foto, evitar="", longo=False, fala_inteira
     if resposta.get("marca"):
         # A marca do produto, para o servidor deixar muda na fala do vídeo pronto, se o locutor a falar (P444 1).
         escolhido["marca"] = resposta["marca"]
+    if propaganda and variacao:
+        escolhido["variacao"] = resposta.get("variacao") or variacao
     if curto:
         escolhido.update(fala=resposta["fala"], formato=formato)
     elif longo:
@@ -3030,6 +3042,26 @@ def lembrar_o_formato(estilo):
     db.atualizar_config(CHAVE, alterar)
 
 
+def variacoes_recentes():
+    """Os roteiros sorteados dos últimos vídeos de IA da produção gerados no Flow, o mais novo por último."""
+    return [variacao for variacao in (db.ler_config(CHAVE, {}) or {}).get("variacoes") or [] if isinstance(variacao, dict)]
+
+
+def sortear_a_variacao():
+    """
+    O roteiro, a luz, a voz e a trilha do próximo vídeo de IA da produção (roteiros_do_flow.sortear): o de sempre ou um
+    dos outros, sem repetir os dos últimos gerados.
+    """
+    return roteiros_do_flow.sortear(variacoes_recentes())
+
+
+def lembrar_a_variacao(variacao):
+    """O vídeo de IA da produção foi gerado: o roteiro dele entra nas variacoes_recentes (sem sorteio, foi o de sempre)."""
+    nova = variacao or {"roteiro": roteiros_do_flow.DE_SEMPRE}
+    db.atualizar_config(CHAVE, lambda dados: dados.update(
+        variacoes=[*(dados.get("variacoes") or []), nova][-roteiros_do_flow.LEMBRADOS:]))
+
+
 def comedia_pode():
     """
     A comédia (P251 1) pode sair no próximo vídeo de IA? No máximo 1 a cada VIDEOS_POR_COMEDIA vídeos (nenhuma entre
@@ -3075,6 +3107,8 @@ def comecar_producao(dia, escolhido, tentativas_de_gerar, do_botao=False):
                      **({"cupom": True} if escolhido.get("cupom") else {}),
                      # A marca do produto, que fica muda se o locutor a falar no vídeo pronto (P444 1).
                      **({"marca": escolhido["marca"]} if escolhido.get("marca") else {}),
+                     # O roteiro sorteado da propaganda (25/12/2026), para a imagem, o pedido e o aviso.
+                     **({"variacao": escolhido["variacao"]} if escolhido.get("variacao") else {}),
                      **({"longa": True, "continuacao": escolhido["continuacao"], "fala": escolhido.get("fala", "")}
                         if longa else {}),
                      **({"curta": True, "fala": escolhido.get("fala", "")} if curta else {}),
@@ -3101,6 +3135,9 @@ def producao_no_celular(d, atual):
     """
     local = os.path.join(PASTA, f"producao_{atual['data']}.mp4")
     try:
+        if (atual.get("variacao") or {}).get("roteiro") == roteiros_do_flow.STORYBOARD and pede_a_imagem(atual):
+            # O roteiro do Reel: a imagem com as cenas; sem ela certa, o vídeo sai pela foto do anúncio, com o de sempre.
+            atual = storyboard_do_flow.na_producao(d, atual)
         if pede_a_imagem(atual):
             atual = imagem_da_producao(d, atual)
         # O pedido de hoje ou em JSON, um e outro, depois da imagem, que pode reescrever o pedido (P387 1).
@@ -3137,6 +3174,7 @@ def _marcar_a_producao(**campos):
         lembrar_item_gerado(producao().get("item"), campos["gerado_em"])
     if primeiro_gerar:
         lembrar_o_formato(producao().get("estilo"))
+        lembrar_a_variacao(producao().get("variacao"))
 
 
 def conferir_a_producao():
@@ -3281,6 +3319,9 @@ def legenda_da_producao(atual, com_a_conferencia=True):
     # A duração que a IA escolheu pelo produto (P262).
     if linha_da_duracao(atual):
         linhas.append(linha_da_duracao(atual))
+    # O roteiro sorteado, com a luz, a voz e a trilha (25/12/2026).
+    if roteiros_do_flow.linha(atual.get("variacao")):
+        linhas.append(roteiros_do_flow.linha(atual["variacao"]))
     if linha_do_personagem(atual):
         linhas.append(linha_do_personagem(atual))
     # O pedido em JSON ou do jeito de hoje, na medição dos dois (P387 1).
@@ -4348,15 +4389,16 @@ def elenco_do_formato(formato, aprovadas=None):
     return [p for p in PERSONAGENS if p["chave"] in aprovadas and p["chave"] not in SO_NA_COMEDIA]
 
 
-def pedido_pela_imagem(nome, imagem, foto, chave, comedia=False, curto=False, propaganda=False, quem="", no_corpo=False):
+def pedido_pela_imagem(nome, imagem, foto, chave, comedia=False, curto=False, propaganda=False, quem="", no_corpo=False,
+                       variacao=None):
     """
     O pedido do vídeo de 16 s pela imagem do personagem com o produto (P260 1), com a foto do anúncio junto: {"estilo",
     "prompt", "continuacao", "fala", "cena"}, no vendedor ou na comédia (P251 1); None sem a resposta da IA ou sem uma
     das partes (o prompt, a continuação ou a fala). curto: o de 8 s do vendedor (P262), sem a continuação.
     propaganda: a propaganda de TV de 8 s com o personagem sem falar e o locutor em off (P270 1), sem a continuação.
     quem: quem está na imagem, quando não é um personagem fixo (a pessoa sorteada da P433 1, pela descrição dela).
-    no_corpo: o produto que se veste, que a pessoa leva no corpo do começo ao fim (PLANOS_NO_CORPO). Na propaganda, a
-    fala vazia (fala_vazia) é pedida de novo, uma vez.
+    no_corpo: o produto que se veste, que a pessoa leva no corpo do começo ao fim (PLANOS_NO_CORPO). variacao: o roteiro
+    sorteado da propaganda da produção. Na propaganda, a fala vazia (fala_vazia) é pedida de novo, uma vez.
     """
     curto = curto or propaganda
     p = personagem(chave) or {"nome": chave, "resumo": ""}
@@ -4376,6 +4418,8 @@ def pedido_pela_imagem(nome, imagem, foto, chave, comedia=False, curto=False, pr
               else PEDIDO_DO_VENDEDOR_PELA_IMAGEM_CURTO if curto else PEDIDO_DO_VENDEDOR_PELA_IMAGEM)
     planos = ({"fim": FIM_NO_CORPO if no_corpo else FIM_DO_PRODUTO,
                "em_cada_plano": CADA_PLANO_NO_CORPO if no_corpo else CADA_PLANO_DO_PRODUTO} if propaganda else {})
+    if propaganda:
+        pedido = roteiros_do_flow.no_pedido_da_pessoa(pedido, variacao, PALAVRAS_DO_LOCUTOR_CURTO)
     pedido, resposta = pedido.format(nome=nome, quem=quem, **planos), None
     for vez in range(2 if propaganda else 1):
         try:
@@ -4394,7 +4438,9 @@ def pedido_pela_imagem(nome, imagem, foto, chave, comedia=False, curto=False, pr
         return None
     estilo = ESTILO_DA_PROPAGANDA if propaganda else ESTILO_DA_COMEDIA if comedia else ESTILO_DO_VENDEDOR
     escrito = {"estilo": estilo,
-               "prompt": (prompt_da_propaganda(partes["prompt"], com_pessoa=True, no_corpo=no_corpo) if propaganda
+               "prompt": (roteiros_do_flow.prompt(partes["prompt"], partes["fala"], variacao, com_pessoa=True, no_corpo=no_corpo,
+                                                  letras=LETRAS_DO_PROMPT) if propaganda and roteiros_do_flow.muda(variacao)
+                          else prompt_da_propaganda(partes["prompt"], com_pessoa=True, no_corpo=no_corpo) if propaganda
                           else com_a_diccao(partes["prompt"])),
                "fala": partes["fala"][:400], "cena": partes["cena"][:300]}
     if not curto:
@@ -4495,7 +4541,9 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
         arquivo.write(referencia)
     imagem = os.path.join(PASTA, f"{prefixo}_imagem.jpg")
     if pessoa:
-        prompt = PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA.format(pessoa=pessoa["ingles"], acao=escolha["acao"], cena=escolha["cena"],
+        # A luz sorteada já na imagem, que é o primeiro quadro do vídeo.
+        prompt = PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA.format(pessoa=pessoa["ingles"], acao=escolha["acao"],
+                                                           cena=escolha["cena"] + roteiros_do_flow.luz_da_imagem(atual.get("variacao")),
                                                            no_corpo=IMAGEM_NO_CORPO if no_corpo else "")
     else:
         prompt = (PEDIDO_DA_IMAGEM_DA_PROPAGANDA if propaganda else PEDIDO_DA_IMAGEM_COM_O_PRODUTO).format(
@@ -4530,7 +4578,8 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
         return sem(f"a IA não confirmou o produto e a pessoa em {feitas} imagens", chave, conferencia)
     pedido = pedido_pela_imagem(atual.get("nome", ""), imagem, atual["foto"], chave, formato == ESTILO_DA_COMEDIA,
                                 curto=bool(atual.get("curta")), propaganda=propaganda,
-                                quem=f"a pessoa da imagem ({pessoa['descricao']})" if pessoa else "", no_corpo=no_corpo)
+                                quem=f"a pessoa da imagem ({pessoa['descricao']})" if pessoa else "", no_corpo=no_corpo,
+                                variacao=atual.get("variacao"))
     if not pedido:
         return sem("a IA não escreveu o pedido do vídeo pela imagem", chave, conferencia)
     descrita = {"pessoa": pessoa["descricao"]} if pessoa else {}
@@ -5099,6 +5148,7 @@ def teste(sem_gerar=False):
 # de hoje (pedido do Rafael de 19/12/2026: "o flow faz o vídeo e a skill edita", e P419 1). Os mais novos, até
 # VIDEOS_PARA_O_CLAUDE, com a foto do anúncio e, do da amostra, o nome do produto, a fala do locutor e a edição de
 # hoje do robô no mesmo vídeo.
+PRODUTOS_DAS_AMOSTRAS = 15         # dos roteiros: cada um olhado é um pedido à IA
 VIDEOS_PARA_O_CLAUDE = 3
 
 
@@ -5141,7 +5191,46 @@ def videos_para_o_claude(maximo=VIDEOS_PARA_O_CLAUDE):
     return len(nomes)
 
 
+def amostras_dos_roteiros():
+    """
+    O pedido de cada roteiro novo (roteiros_do_flow), escrito pela IA para um produto diferente dos que o robô escolheria agora, num
+    caso do Claude, com a foto de cada um: sem o celular, sem crédito, sem mudar a escolha e sem ir a ninguém. Devolve quantos.
+    """
+    import robo_shopee_video as robo     # ele importa este módulo
+    ofertas, _origem = robo.ofertas_para_o_video_de_ia()
+    bons, _contagem = robo.candidatos_do_video_de_ia(ofertas, robo.produtos_ja_postados(), itens_gerados() + fotos_recusadas())
+    pasta = casos_robo.guardar(None, "roteiros do flow", "amostra", "os pedidos dos roteiros novos, para o Claude ler")
+    if not pasta:
+        return 0
+    feitos, produtos = [], iter(bons[:PRODUTOS_DAS_AMOSTRAS])
+    for roteiro in [chave for chave in roteiros_do_flow.ROTEIROS if chave != roteiros_do_flow.DE_SEMPRE]:
+        variacao = roteiros_do_flow.sortear([feito["variacao"] for feito in feitos], roteiro=roteiro)
+        for produto in produtos:
+            foto = robo.foto_do_anuncio(produto["imagem"])
+            pedido, _serve = pedido_para_o_anuncio(produto["link"], produto["nome"], foto, longo=True, da_producao=True,
+                                                   propaganda=True, variacao=variacao)
+            if pedido:
+                feitos.append({campo: pedido.get(campo) for campo in ("nome", "variacao", "prompt", "fala", "cena")})
+                with open(os.path.join(pasta, f"foto_{len(feitos)}.jpg"), "wb") as arquivo:
+                    arquivo.write(pedido["foto"])
+                break
+    with open(os.path.join(pasta, "roteiros.json"), "w", encoding="utf-8") as arquivo:
+        json.dump(feitos, arquivo, ensure_ascii=False, indent=1)
+    return len(feitos)
+
+
 def main(argumentos):
+    if argumentos == ["roteiros"]:
+        logging.disable(logging.CRITICAL)
+        try:
+            feitos = amostras_dos_roteiros()
+            print(f"Roteiros: {feitos} de {len(roteiros_do_flow.ROTEIROS) - 1} pedidos nos casos, para o Claude")
+            return 0 if feitos else 1
+        except Exception as e:
+            print(f"Flow: erro inesperado ({type(e).__name__})")
+            return 1
+        finally:
+            logging.disable(logging.NOTSET)
     if argumentos == ["para-o-claude"]:
         logging.disable(logging.CRITICAL)
         try:

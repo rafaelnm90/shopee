@@ -5022,6 +5022,8 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
     so_a_propaganda = da_producao and flow.SO_A_PROPAGANDA_NA_PRODUCAO
     com_unboxing = da_producao and not so_a_propaganda and not flow.ultimo_foi_unboxing()
     com_comedia = da_producao and not so_a_propaganda and flow.comedia_pode()
+    # E cada um com um roteiro sorteado, o de sempre ou outro: todos saíam iguais (o Rafael, 25/12/2026, 12h45).
+    variacao = flow.sortear_a_variacao() if so_a_propaganda else None
     olhadas = recusadas = mudam = sem_link = seguidos = 0
     for posicao, bom in enumerate(bons, 1):
         if olhadas >= FOTOS_PARA_A_IA or seguidos >= SEM_LINK_CURTO_SEGUIDOS:
@@ -5039,7 +5041,8 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
                                                    longo=longo, fala_inteira=fala_inteira, com_unboxing=com_unboxing,
                                                    com_comedia=com_comedia, maos_e_voz=maos_e_voz,
                                                    da_producao=da_producao,
-                                                   **({"propaganda": True} if propaganda or so_a_propaganda else {}))
+                                                   **({"propaganda": True} if propaganda or so_a_propaganda else {}),
+                                                   **({"variacao": variacao} if variacao else {}))
         if pedido:
             # Na comédia, o pedido daqui é o do vendedor (para quando a imagem do personagem não vale): o formato à
             # parte. A duração que a IA escolheu (P262) vai junto.
@@ -5052,6 +5055,7 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
                               + ("de volta; " if bom["item"] in de_volta else "") + f"estilo {pedido['estilo']}"
                               + (f"; formato {formato}" if formato and formato != pedido["estilo"] else "")
                               + (f"; {pedido['duracao_pedida']} s" if pedido.get("duracao_pedida") else "")
+                              + (f"; roteiro {variacao['roteiro']}" if variacao else "")
                               + (f"; {mudam} pulado(s) pelo que a IA de vídeo muda" if mudam else ""), agora)
             return (dict(pedido, id=f"ia:{agora_br(agora).strftime('%Y-%m-%d')}", item=bom["item"],
                          valor=bom["valor"], posicao=posicao, origem=origem, nivel=bom["nivel"],
@@ -5645,17 +5649,17 @@ def resumo_do_video_de_ia(atual):
     pedida e a que o servidor ouviu, que o Rafael vê em Rascunhos do Robô 📝 antes de aprovar (P248 1), e o formato e o
     personagem, ou por que o vídeo saiu sem ele (P260 1). Desde a P262, a duração que a IA escolheu, com o porquê, e o
     silêncio cortado ou mantido (o de 8 s, "curta", também). Desde a P387 1, o jeito do pedido ("pedido": em JSON ou o
-    de hoje), para o checkup comparar as visualizações dos dois.
+    de hoje), para o checkup comparar as visualizações dos dois; e, desde 25/12/2026, o roteiro sorteado ("variacao").
     """
     resumo = {chave: atual.get(chave) for chave in ("modelo", "custo", "estilo", "cena", "conferencia", "gerado_em",
                                                     "resolucao")}
     resumo.update({chave: atual[chave] for chave in ("longa", "curta", "duracao", "fala", "fala_conferida", "formato",
                                                       "personagem", "duracao_pedida", "motivo_da_duracao", "silencio",
-                                                      "pedido", "json_falhou")
+                                                      "pedido", "json_falhou", "variacao")
                    if atual.get(chave)})
     if atual.get("imagem"):
-        resumo["imagem"] = {chave: atual["imagem"][chave] for chave in ("estado", "personagem", "motivo", "tentativas")
-                            if chave in atual["imagem"]}
+        resumo["imagem"] = {chave: atual["imagem"][chave] for chave in ("estado", "personagem", "pessoa", "storyboard", "motivo",
+                                                                        "tentativas") if chave in atual["imagem"]}
     return resumo
 
 

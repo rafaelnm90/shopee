@@ -8,9 +8,10 @@ prende o mesmo produto, a mesma pessoa e a mesma luz em todas. Do nosso, quem ap
 é de vestir (flow.quem_usa_o_produto), e o locutor diz o que é o produto e a vantagem que se vê.
 
 O storyboard é feito no modo Imagem do Flow, sem crédito, com a foto do anúncio de referência; a IA o confere quadro a quadro com a
-foto, e ele é refeito uma vez. Só com ele certo o vídeo é gerado. Por enquanto, só numa amostra, no privado do Rafael
-(flow_shopee_video.py amostra --tv --storyboard); o produto é o que paga e vende mais entre os das lojas das Ofertas Exclusivas e,
-depois, os em alta, também o que a foto não deixa virar comercial no servidor (comercial_da_foto), como a roupa vestida.
+foto, e ele é refeito uma vez. Só com ele certo o vídeo é gerado. A amostra vai só ao privado do Rafael (flow_shopee_video.py amostra
+--tv --storyboard); o produto dela é o que paga e vende mais entre os das lojas das Ofertas Exclusivas e, depois, os em alta, também o
+que a foto não deixa virar comercial no servidor (comercial_da_foto), como a roupa vestida. No robô, ele é um dos roteiros sorteados
+(roteiros_do_flow, com STORYBOARD_NO_SORTEIO); sem o storyboard certo, o vídeo sai pela foto do anúncio, com o roteiro de sempre.
 
 Usado por: flow_shopee_video. Pedido do Rafael: DECISOES.md, Shopee Vídeo.
 """
@@ -170,15 +171,28 @@ def conferir(storyboard, foto, pessoa=None, no_corpo=False):
 
 
 def na_amostra(d, atual):
+    """O storyboard da amostra (_fazer); sem ele, nada é gerado, e o porquê fica nela. Devolve a amostra."""
+    flow = _flow()
+    return _fazer(d, atual, flow.marcar_amostra, flow.amostra_guardada, "amostra", "Amostra", pela_foto=False)
+
+
+def na_producao(d, atual):
+    """O storyboard do vídeo de IA do robô (_fazer); sem ele, o vídeo sai pela foto do anúncio. Devolve o andamento."""
+    flow = _flow()
+    return _fazer(d, atual, flow.guardar_producao, flow.producao, f"producao_{atual['data']}", "Vídeo de IA", pela_foto=True)
+
+
+def _fazer(d, atual, guardar_no, ler, prefixo, rotulo, pela_foto):
     """
-    O storyboard da amostra, com a trava do celular na mão, antes do Gerar do vídeo: quem usa o produto, as cenas, a imagem no modo
-    Imagem (sem crédito) e a conferência da IA, refeita uma vez. Valendo, a amostra passa a ter a "foto_do_video" e o pedido do
-    vídeo; sem ele, nada é gerado, e o porquê fica nela. Devolve a amostra. SemCreditos sobe: sem os do vídeo, nem a imagem é feita.
+    O storyboard, com a trava do celular na mão, antes do Gerar do vídeo: quem usa o produto, as cenas, a imagem no modo Imagem (sem
+    crédito) e a conferência da IA, refeita uma vez. Valendo, o andamento passa a ter a "foto_do_video" e o pedido do vídeo.
+    guardar_no e ler: onde ele fica; prefixo: o começo do nome do arquivo; pela_foto: sem o storyboard, o vídeo sai pela foto do
+    anúncio. Devolve o andamento. SemCreditos sobe: sem os do vídeo, nem a imagem é feita.
     """
     flow = _flow()
 
     def sem(motivo, conferencia=None):
-        return flow._sem_a_imagem(motivo, "", conferencia, flow.marcar_amostra, flow.amostra_guardada, "Amostra", pela_foto=False)
+        return flow._sem_a_imagem(motivo, "", conferencia, guardar_no, ler, rotulo, pela_foto=pela_foto)
     with open(atual["foto"], "rb") as arquivo:
         foto = flow.jpeg_sem_metadados(arquivo.read())
     quem = flow.quem_usa_o_produto(atual.get("nome", ""), foto, so_o_produto=True)
@@ -190,8 +204,9 @@ def na_amostra(d, atual):
     cenas = escrever_as_cenas(atual.get("nome", ""), foto, pessoa, no_corpo)
     if not cenas:
         return sem(SEM_AS_CENAS)
-    print(f"Amostra: {QUADROS} cenas escritas ({'com a pessoa sorteada' if pessoa else 'só o produto'}); o storyboard antes do vídeo")
-    storyboard, na_galeria = os.path.join(flow.PASTA, "amostra_storyboard.jpg"), flow.foto_na_galeria(d, atual["foto"], "_referencia")
+    print(f"{rotulo}: {QUADROS} cenas escritas ({'com a pessoa sorteada' if pessoa else 'só o produto'}); o storyboard antes do vídeo")
+    storyboard = os.path.join(flow.PASTA, f"{prefixo}_storyboard.jpg")
+    na_galeria = flow.foto_na_galeria(d, atual["foto"], "_referencia")
     if not na_galeria:
         return sem(SEM_A_FOTO)
     visto, feitas, vale = None, 0, False
@@ -202,7 +217,7 @@ def na_amostra(d, atual):
             flow.gerar_a_imagem(d, pedido_da_imagem(cenas, pessoa, no_corpo), storyboard, com_foto=True)
             visto = conferir(storyboard, atual["foto"], pessoa, no_corpo)
             vale = visto["mesmo"] is True and visto["pessoa"] is True and visto["quadros"] == QUADROS
-            print(f"Amostra: storyboard {feitas} feito; a IA conferiu: {flow.ROTULOS_DA_CONFERENCIA[visto['mesmo']]}; "
+            print(f"{rotulo}: storyboard {feitas} feito; a IA conferiu: {flow.ROTULOS_DA_CONFERENCIA[visto['mesmo']]}; "
                   f"{visto['quadros'] if visto['quadros'] is not None else '?'} quadro(s)")
     except flow.SemCreditos:
         raise
@@ -213,12 +228,11 @@ def na_amostra(d, atual):
         flow.tirar_da_galeria(d, na_galeria)
     if not vale:
         return sem(f"a IA não confirmou o storyboard em {feitas} imagens", visto)
-    flow.marcar_amostra(foto_do_video=storyboard, prompt=pedido_do_video(cenas, pessoa, no_corpo), fala=cenas["fala"],
-                        cena=cenas["cena"], imagem={"estado": "feita", "storyboard": QUADROS, "tentativas": feitas,
-                                                    "conferencia": visto, "em": flow.agora(),
-                                                    **({"pessoa": pessoa["descricao"]} if pessoa else {})})
-    print(f"Amostra: o storyboard vale ({feitas} imagem(ns)); o vídeo sai dele")
-    return flow.amostra_guardada()
+    guardar_no(foto_do_video=storyboard, prompt=pedido_do_video(cenas, pessoa, no_corpo), fala=cenas["fala"], cena=cenas["cena"],
+               imagem={"estado": "feita", "storyboard": QUADROS, "tentativas": feitas, "conferencia": visto, "em": flow.agora(),
+                       **({"pessoa": pessoa["descricao"]} if pessoa else {})})
+    print(f"{rotulo}: o storyboard vale ({feitas} imagem(ns)); o vídeo sai dele")
+    return ler()
 
 
 def escolher(fora=()):

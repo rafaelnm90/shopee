@@ -60,6 +60,8 @@ name: Vídeo de IA (Shopee Vídeo)
 # falta), e "comercial-amostra" faz o comercial de 1 produto sem vídeo nos grupos (com "quais" = um número, de mais) e o
 # põe nos casos, sem entrar na fila (comercial_da_foto.py, pedido do Rafael de 25/12/2026); "fotos-dos-anuncios" põe nos
 # casos só as fotos dos candidatos. As três do mesmo jeito: com o código do ramo.
+# "roteiros-amostras" pede à IA o pedido de cada roteiro novo da propaganda do Flow (roteiros_do_flow.py), cada um para um
+# produto que o robô escolheria agora, e os põe nos casos, do mesmo jeito: sem o celular e sem gastar crédito.
 # "vozes-para-o-claude" grava, com a voz do Google e só pela chave grátis do servidor, as falas que o Claude escreveu
 # para a narração de uma edição com a skill (cifradas em "dados", narracao_shopee_video.py cifrar-falas) e as põe nos
 # casos, que o casos_robo.yml leva cifrados de volta (pedido do Rafael de 20/12/2026). O log diz só o modelo, as vozes e
@@ -79,7 +81,8 @@ on:
                   amostra-tv-pessoa, amostra-tv-storyboard, amostra-tv-hoje, amostra-tv-json, personagens,
                   aprovar-personagens, imagem-teste, narracao-instalar, narracao-amostras, separacao-instalar,
                   separacao-amostras, estilos-amostras, textos-amostras, conferencia-amostras, para-o-claude,
-                  vozes-para-o-claude, comercial-instalar, comercial-amostra, fotos-dos-anuncios]
+                  vozes-para-o-claude, comercial-instalar, comercial-amostra, fotos-dos-anuncios,
+                  roteiros-amostras]
         default: modelos
       quais:
         description: "Só no personagens (refazer) e no aprovar-personagens: as chaves, separadas por vírgula (ex.: bonitao,vovo); vazio = as que faltam (no aprovar, as 10). No estilos-amostras: só estas (ex.: dinamico-sem-fala); vazio = todas. No comercial-amostra: quantos (vazio = 1)"
@@ -137,13 +140,14 @@ jobs:
               narracao-amostras) venv/bin/python3 narracao_shopee_video.py amostras ;;
               separacao-instalar) venv/bin/python3 separacao_shopee_video.py instalar ;;
               separacao-amostras) venv/bin/python3 separacao_shopee_video.py amostras ;;
-              estilos-amostras|textos-amostras|conferencia-amostras|fotos-dos-anuncios|comercial-instalar|comercial-amostra)
+              estilos-amostras|textos-amostras|conferencia-amostras|fotos-dos-anuncios|comercial-instalar|comercial-amostra|roteiros-amostras)
                 case "${{ inputs.acao }}" in
                   estilos-amostras) set -- estilos_da_edicao.py amostras "$QUAIS" ;;
                   textos-amostras) set -- edicao_video.py textos-amostras ;;
                   fotos-dos-anuncios) set -- comercial_da_foto.py fotos ;;
                   comercial-instalar) set -- comercial_da_foto.py instalar ;;
                   comercial-amostra) set -- comercial_da_foto.py amostra "$QUAIS" ;;
+                  roteiros-amostras) set -- flow_shopee_video.py roteiros ;;
                   *) set -- postador_shopee_video.py conferencia-amostras ;;
                 esac
                 if [ "$RAMO" = main ]; then

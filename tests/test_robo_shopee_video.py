@@ -11354,7 +11354,7 @@ def _lista_da_api(monkeypatch, ofertas, recusadas=(), sem_resposta=(), sem_link=
         return link if item in sem_link else f"https://s.shopee.com.br/curto{item}"
 
     def pedido(link, nome, foto, evitar="", longo=False, fala_inteira=False, com_unboxing=False, com_comedia=False,
-               maos_e_voz=False, da_producao=False, propaganda=False):
+               maos_e_voz=False, da_producao=False, propaganda=False, variacao=None):
         item = link.split("curto")[-1]
         foram.append(item)
         assert nome == f"Produto {item}" and foto == f"foto {item}".encode()
@@ -11370,6 +11370,7 @@ def _lista_da_api(monkeypatch, ofertas, recusadas=(), sem_resposta=(), sem_link=
     monkeypatch.setattr(robo.api_shopee, "converter_link_shopee", converter)
     monkeypatch.setattr(robo, "foto_do_anuncio", lambda endereco: f"foto {endereco.rsplit('/', 1)[-1]}".encode())
     monkeypatch.setattr(robo.flow, "pedido_para_o_anuncio", pedido)
+    monkeypatch.setattr(robo.flow, "sortear_a_variacao", dict)         # o roteiro sorteado tem o teste dele
     return foram
 
 
@@ -11551,7 +11552,7 @@ def test_todo_video_de_ia_do_dia_pede_a_propaganda_de_tv_sem_a_escolha_do_format
     pedido, propagandas = robo.flow.pedido_para_o_anuncio, []
 
     def anotar(*argumentos, longo=False, fala_inteira=False, com_unboxing=False, com_comedia=False, maos_e_voz=False,
-               da_producao=False, propaganda=False):
+               da_producao=False, propaganda=False, variacao=None):
         propagandas.append((propaganda, longo, da_producao, com_unboxing, com_comedia))
         return pedido(*argumentos, longo=longo)
 
@@ -11570,6 +11571,40 @@ def test_todo_video_de_ia_do_dia_pede_a_propaganda_de_tv_sem_a_escolha_do_format
     # As outras amostras continuam como estão.
     robo.escolher_para_o_video_de_ia(momento("2026-10-22 08:20"), amostra=True, longo=True, maos_e_voz=True)
     assert propagandas[-1] == (False, True, False, False, False)
+
+
+def test_cada_video_de_ia_do_robo_sai_com_um_roteiro_sorteado(monkeypatch):
+    # O Rafael (25/12/2026, 12h45): os vídeos de IA saíam todos no mesmo padrão. O roteiro é sorteado uma vez por vídeo, vai com
+    # todos os produtos olhados e fica no registro; a amostra continua com o de sempre.
+    foram, roteiros = _lista_da_api(monkeypatch, [_oferta_da_lista("13", comissao=0.09), _oferta_da_lista("14", comissao=0.08)],
+                                    recusadas={"13"}), []
+    pedido, sorteados = robo.flow.pedido_para_o_anuncio, iter([{"roteiro": "sem_corte", "voz": "homem_jovem", "trilha": "pop"}])
+
+    def anotar(*argumentos, variacao=None, **resto):
+        roteiros.append((variacao or {}).get("roteiro"))
+        return pedido(*argumentos, **resto)
+    monkeypatch.setattr(robo.flow, "pedido_para_o_anuncio", anotar)
+    monkeypatch.setattr(robo.flow, "sortear_a_variacao", lambda: next(sorteados))
+    escolhido, _origem, _restam = robo.escolher_para_o_video_de_ia(momento("2026-10-22 08:05"))
+    assert escolhido["item"] == "14" and foram == ["13", "14"] and roteiros == ["sem_corte", "sem_corte"]
+    assert "; estilo fala; roteiro sem_corte" in _registro_do_video_de_ia()[-1][1]
+    robo.escolher_para_o_video_de_ia(momento("2026-10-22 08:10"), amostra=True, longo=False, propaganda=True)
+    assert roteiros[-1] is None
+
+
+def test_o_rascunho_do_video_de_ia_guarda_o_roteiro_e_quem_apareceu():
+    # O texto do rascunho sai do resumo: a pessoa sorteada aparecia como "?".
+    atual = {"modelo": "Omni", "custo": 24, "estilo": robo.flow.ESTILO_DA_PROPAGANDA, "cena": "c", "curta": True, "fala": "f",
+             "formato": robo.flow.ESTILO_DA_PROPAGANDA, "variacao": {"roteiro": "sem_corte", "luz": "noite", "voz": "homem_jovem",
+                                                                    "trilha": "pop"},
+             "imagem": {"estado": "feita", "personagem": robo.flow.PESSOA_SORTEADA, "pessoa": "mulher de uns 30 anos", "em": "agora"}}
+    legenda = robo.flow.legenda_da_producao(robo.resumo_do_video_de_ia(atual))
+    assert "👤 Pessoa sorteada: mulher de uns 30 anos" in legenda
+    assert "🎬 Roteiro: um plano só, sem corte (noite aconchegante, homem jovem, pop leve)" in legenda
+    atual["imagem"] = {"estado": "feita", "storyboard": 6, "pessoa": "mulher de uns 30 anos"}
+    atual["variacao"] = {"roteiro": robo.flow.roteiros_do_flow.STORYBOARD}
+    legenda = robo.flow.legenda_da_producao(robo.resumo_do_video_de_ia(atual))
+    assert "🎞️ Storyboard: 6 cenas numa imagem só" in legenda and "🎬 Roteiro: o do Reel" in legenda
 
 
 def test_video_de_ia_anota_a_imagem_do_personagem_e_o_rascunho_leva_o_personagem(monkeypatch, avisos, tmp_path):

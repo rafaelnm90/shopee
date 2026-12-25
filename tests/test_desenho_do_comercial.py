@@ -41,6 +41,38 @@ def test_o_produto_fica_em_pe_na_bancada_com_a_cor_dele(caixa, cenario):
     assert np.abs(quadro[4:14].reshape(-1, 3).mean(0) - quadro[-14:-4].reshape(-1, 3).mean(0)).max() > 8
 
 
+@pytest.mark.parametrize("cenario", ["madeira", "cimento"])
+def test_o_movel_fica_no_chao_que_vem_ate_a_camera(caixa, cenario):
+    # Na bancada, a frente dela aparece embaixo do produto; no chão, é a mesma superfície até o pé da tela.
+    perto = dict(de=[0, 0.45, 1.9], ate=[0, 0.45, 1.9], olha=[0, 0.30], olha_ate=[0, 0.30])
+    filmes = [desenho.Filme(dict(_plano(caixa, cenario, **perto), no_chao=no_chao)) for no_chao in (False, True)]
+    na_bancada, no_chao = (filme.cenario(filme.plano["tomadas"][0]) for filme in filmes)
+    assert len(na_bancada.planos) == 3 and len(no_chao.planos) == 2 and no_chao.frente is None
+    assert no_chao.parede.origem[2] < na_bancada.parede.origem[2]                    # a parede, mais longe: os pés de trás ficam no chão
+    assert filmes[1].produto.volume.max() < filmes[0].produto.volume.max() * 0.4     # e a perna fina não entorta
+    # O chão passa por baixo da câmera, e o que está atrás dela nunca aparece: em cima, só a parede.
+    parede, quadro = no_chao.planos[0], filmes[1].quadro(1.0)
+    no_chao.planos = (parede,)
+    so_a_parede = filmes[1].quadro(1.0)
+    alto, baixo = slice(0, len(quadro) // 8), slice(-len(quadro) // 8, None)
+    assert np.abs(quadro[alto].astype(int) - so_a_parede[alto]).max() <= 2
+    assert np.abs(quadro[baixo].astype(int) - so_a_parede[baixo]).mean() > 8
+
+
+def test_a_sombra_da_perna_fina_e_uma_so_e_nao_um_pente(tmp_path):
+    # Na cadeira (25/12/2026), cada fatia do volume fazia a sombra dela, e a da perna saía listrada no chão.
+    foto = np.zeros((600, 600, 4), np.uint8)
+    foto[60:200, 100:500], foto[200:560, 120:140], foto[200:560, 460:480] = ((60, 90, 150, 255),) * 3
+    caminho = str(tmp_path / "banqueta.png")
+    desenho.cv2.imwrite(caminho, foto)
+    filme = desenho.Filme(dict(_plano(caminho, "cimento"), no_chao=True))
+    cenario = filme.cenario(filme.plano["tomadas"][0])
+    livre, _aberto = filme.produto.sombra(cenario.sol, cenario.tampo, *cenario.tampo.sol.shape[:2])
+    # Em cada linha do chão, para o lado, o sol volta no máximo entre a sombra de uma perna e a da outra.
+    for linha in (livre < 0.5).astype(np.int8):
+        assert np.count_nonzero(np.diff(linha) == 1) <= 3
+
+
 def test_a_camera_anda_e_o_sol_entra_em_cena(caixa):
     filme = desenho.Filme(_plano(caixa, luz={"chega": [0.2, 1.0]}))
     escuro, claro = (filme.quadro(t).astype(np.float32) for t in (0.0, 1.9))
