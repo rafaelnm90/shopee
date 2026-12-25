@@ -66,7 +66,7 @@ ROTEIROS = {
 }
 # (como o aviso diz, o que vai no pedido, em inglês). O dia que passa já traz a luz dele.
 LUZES = {
-    "manha": ("luz da manhã", "soft morning sun through a window"),
+    "manha": ("luz da manhã", "soft morning sunlight"),
     "tarde": ("fim de tarde dourado", "golden late-afternoon sun, long shadows"),
     "noite": ("noite aconchegante", "cozy evening, warm lamps"),
     "clara": ("tudo claro", "bright airy daylight, light tones"),
@@ -97,13 +97,15 @@ PLANOS_DE_SEMPRE = (
     "produto em uso num lugar bonito e real do Brasil (se aparecer alguém, só de passagem, de lado ou de costas, ou só "
     "as mãos, sem falar e sem olhar para a câmera); e, no fim, o produto sozinho no centro do quadro, como o plano "
     "final de um comercial.")
-VALE_ESTE = " Vale este roteiro no lugar do número de planos dito acima."
+# O número de planos e os cortes são os do roteiro: o "plano só, sem corte" não pode ler antes que são 2 ou 3 com cortes.
+OS_CORTES = re.compile(r"(?:o produto em )?2 ou 3 planos de cinema ligados por cortes limpos, ")
 QUEM_PASSA = " Se aparecer alguém, só de passagem, de lado ou de costas, ou só as mãos, sem falar e sem olhar para a câmera."
 FIM_DO_ROTEIRO = "os planos e o fim são os do roteiro abaixo"
 RESPONDA = "Responda só com um JSON"
 DO_PROMPT = (
     "- prompt: em inglês, até 60 palavras, só os planos do roteiro deste comercial, na ordem, com o que se vê e o movimento da câmera em "
-    "cada um; {o_que_se_ve}. Sem a fala do locutor e sem dizer nada de voz, de música ou da qualidade da imagem: o robô acrescenta.\n")
+    "cada um; {o_que_se_ve}. Sem a fala do locutor e sem dizer nada de voz, de música, da duração, do formato ou da qualidade da imagem: "
+    "o robô acrescenta.\n")
 NA_FOTO = "o produto da foto, idêntico (mesma forma, cor, material, tamanho, quantidade e detalhes) e bem à vista em todos"
 NA_IMAGEM = "a pessoa da imagem e o produto, idêntico ao da foto do anúncio (mesma forma, cor, material e detalhes), bem à vista em todos"
 DA_FALA = (
@@ -162,6 +164,7 @@ def com_a_luz(variacao, escolhida):
 def _com_as_linhas(pedido, o_que_se_ve, palavras, luzes=()):
     """O pedido à IA com as linhas do prompt e da fala dos roteiros novos (e, com as luzes, a da luz) no lugar das de sempre."""
     novas = DO_PROMPT.format(o_que_se_ve=o_que_se_ve)
+    pedido = OS_CORTES.sub("", pedido, count=1)
     if luzes:
         novas += DA_LUZ.format(luzes=", ".join(f'"{luz}" ({LUZES[luz][0]})' for luz in luzes))
         pedido = pedido.replace('"cena": "..."}}', '"luz": "...", "cena": "..."}}', 1)
@@ -173,7 +176,7 @@ def no_pedido_da_foto(pedido, variacao, palavras):
     """O pedido à IA da propaganda que sai da foto do anúncio, com o roteiro sorteado; no de sempre, fica como é."""
     if not muda(variacao):
         return pedido
-    planos = f"Os planos deste comercial: {ROTEIROS[variacao['roteiro']]['foto']}.{VALE_ESTE}{QUEM_PASSA}"
+    planos = f"Os planos deste comercial: {ROTEIROS[variacao['roteiro']]['foto']}.{QUEM_PASSA}"
     return _com_as_linhas(pedido.replace(PLANOS_DE_SEMPRE, planos), NA_FOTO, palavras, variacao.get("luzes") or ())
 
 
@@ -181,7 +184,7 @@ def no_pedido_da_pessoa(pedido, variacao, palavras):
     """O pedido à IA da propaganda que sai da imagem da pessoa com o produto, com o roteiro sorteado; no de sempre, fica como é."""
     if not muda(variacao):
         return pedido
-    roteiro = f"O roteiro deste comercial: {ROTEIROS[variacao['roteiro']]['pessoa']}.{VALE_ESTE} "
+    roteiro = f"O roteiro deste comercial: {ROTEIROS[variacao['roteiro']]['pessoa']}. "
     pedido = pedido.replace("{fim}", FIM_DO_ROTEIRO).replace(RESPONDA, roteiro + RESPONDA, 1)
     return _com_as_linhas(pedido, NA_IMAGEM, palavras)
 

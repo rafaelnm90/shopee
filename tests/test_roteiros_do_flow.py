@@ -54,6 +54,8 @@ def test_cada_roteiro_novo_leva_os_planos_dele_no_pedido_a_ia(roteiro):
     da_foto = r.no_pedido_da_foto(flow.PEDIDO_DA_PROPAGANDA, variacao, 10)
     pronto = da_foto.format(nome="Vestido", proibidos="")
     assert r.ROTEIROS[roteiro]["foto"] in pronto and r.PLANOS_DE_SEMPRE not in pronto
+    # Quantos planos e que cortes, só o roteiro diz: com o "2 ou 3 com cortes limpos" antes, a IA pedia "3 clean cuts" no dia que passa.
+    assert "2 ou 3 planos" not in pronto and "feito por IA: com luz de estúdio ou de cena" in pronto
     # As regras de sempre continuam; as frases que enchiam o pedido, não: o servidor as põe, curtas.
     for trecho in ("idêntico ao da foto em todos os planos", "nenhum plano só de cenário", "serve", "letras_no_produto",
                    "2 frases curtas com até 10 palavras ao todo", "Sem a fala do locutor"):
@@ -64,6 +66,7 @@ def test_cada_roteiro_novo_leva_os_planos_dele_no_pedido_a_ia(roteiro):
     da_pessoa = r.no_pedido_da_pessoa(flow.PEDIDO_DA_PROPAGANDA_PELA_IMAGEM, variacao, 10)
     pronto = da_pessoa.format(nome="Vestido", quem="a pessoa da imagem", em_cada_plano=", com ela")
     assert r.ROTEIROS[roteiro]["pessoa"] in pronto and r.FIM_DO_ROTEIRO in pronto
+    assert "2 ou 3" not in pronto and "feito por IA: com luz de comercial" in pronto
     assert "a mesma pessoa da imagem em todos os planos" in pronto
     assert pronto.index(r.ROTEIROS[roteiro]["pessoa"]) < pronto.index(r.RESPONDA) and '"luz"' not in pronto
 
@@ -83,6 +86,11 @@ def test_o_pedido_ao_flow_cabe_e_o_que_passa_sai_dos_planos(roteiro, pessoa, no_
     # Os planos curtos vão inteiros, e o texto entre aspas não vira letra no vídeo.
     curto = r.prompt('Close-up of the print with "Garanta" written on it.', fala, _variacao(roteiro))
     assert curto.startswith("Close-up of the print with written on it. ") and curto.count('"') == 2
+
+
+def test_a_luz_serve_dentro_e_fora_de_casa():
+    # O vestido na praia saía com a luz "through a window": a luz diz como é, nunca de onde vem.
+    assert not [luz for luz, (_, ingles) in r.LUZES.items() if "window" in ingles]
 
 
 def test_a_luz_e_a_que_a_ia_escolheu_entre_as_sorteadas():
