@@ -228,6 +228,7 @@ test("os links diretos: só com a chave certa, e cada título é perguntado uma 
   const [{ url, opcoes }] = perguntas;
   assert.equal(url.href, "https://api.movieofthenight.com/v4/shows/movie%2F900002?country=br&series_granularity=show");
   assert.equal(opcoes.headers["x-api-key"], CHAVE_DOS_LINKS);
+  assert.ok(opcoes.headers["user-agent"], "sem se apresentar, o Worker pode ser recusado");
   assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados.opcoes, FAROL);
   assert.deepEqual((await dono("GET", "/api/links/tv/1")).dados.opcoes, [], "o que a API não conhece também fica guardado");
   assert.deepEqual((await dono("GET", "/api/links/tv/1")).dados.opcoes, []);
@@ -287,7 +288,7 @@ test("com as perguntas do mês acabadas, vale o que já foi achado, e o servidor
 test("a chave dos links recusada depois para tudo até a troca; a queda da API não para nada", async () => {
   const dono = await comLinks();
   recusas = [[500, {}]];
-  assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados, { erro: "fora" });
+  assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados, { erro: "fora", veio: 500 });
   assert.equal((await dono("GET", "/api/estado")).dados.links.parados, null);
   recusas = [[400, { message: "Invalid API key" }]];
   assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados, { erro: "chave" }, "vale o motivo escrito");
@@ -303,7 +304,9 @@ test("a chave certa com as perguntas do mês acabadas é guardada, e o app fica 
   recusas = [[429, {}], [429, {}]];
   assert.equal((await dono("PUT", "/api/links/chave", { chave: CHAVE_DOS_LINKS })).dados.parados, "cota");
   recusas = [[503, {}]];
-  assert.deepEqual((await dono("PUT", "/api/links/chave", { chave: "outra-chave-com-a-api-fora-do-ar" })).dados, { erro: "fora" });
+  assert.deepEqual((await dono("PUT", "/api/links/chave", { chave: "outra-chave-com-a-api-fora-do-ar" })).dados, { erro: "fora", veio: 503 });
+  recusas = [[404, { message: "Not found" }]];
+  assert.deepEqual((await dono("PUT", "/api/links/chave", { chave: "outra-chave-com-o-endereco-mudado" })).dados, { erro: "fora", veio: 404 }, "nem o filme de prova ela conhece");
   assert.equal((await dono("GET", "/api/estado")).dados.links.parados, "cota", "sem conferir, a de antes continua");
 });
 

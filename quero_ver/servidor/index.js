@@ -48,11 +48,12 @@ const TABELAS = [
   "CREATE TABLE IF NOT EXISTS links (titulo TEXT PRIMARY KEY, opcoes TEXT NOT NULL, em INTEGER NOT NULL)",
 ];
 
-/** O erro que o app sabe explicar: o número do HTTP e uma palavra. */
+/** O erro que o app sabe explicar: o número do HTTP e uma palavra. Em `veio`, o número que o serviço de fora respondeu. */
 class Recusa extends Error {
-  constructor(status, erro) {
+  constructor(status, erro, veio) {
     super(erro);
     this.status = status;
+    this.veio = veio;
   }
 }
 
@@ -214,7 +215,7 @@ async function guardarChave(pedido, ambiente) {
   const chave = await chaveDo(pedido);
   const resposta = await perguntarAoTmdb(ambiente, chave, "configuration");
   if (resposta.status === 401) throw new Recusa(422, "chave");
-  if (!resposta.ok) throw new Recusa(502, "fora");
+  if (!resposta.ok) throw new Recusa(502, "fora", resposta.status);
   await segredos(ambiente.BANCO).guardar("tmdb", chave);
   return responder({ ok: true });
 }
@@ -231,10 +232,15 @@ async function estadoDosLinks(gaveta) {
   return { desde: guardada.desde, parados: pausa?.ate > Date.now() ? pausa.porque : null };
 }
 
-/** As páginas de um título ("movie/2565") nos streamings do Brasil: [{servico, link}]. A API devolve todas de uma vez. */
+/**
+ * As páginas de um título ("movie/2565") nos streamings do Brasil, que a API devolve todas de uma vez: [{servico, link}], ou
+ * null para o título que ela não conhece.
+ */
 async function perguntarPelosLinks(ambiente, chave, titulo) {
   const endereco = `${ambiente.LINKS || LINKS}/shows/${encodeURIComponent(titulo)}?country=br&series_granularity=show`;
-  const pedir = () => fetch(endereco, { headers: { accept: "application/json", "x-api-key": chave }, signal: AbortSignal.timeout(ESPERA_DOS_LINKS) }).catch(() => {
+  // O Worker não se apresenta sozinho, e há serviço que recusa quem chega sem User-Agent.
+  const headers = { accept: "application/json", "user-agent": "lista-de-filmes/1.0", "x-api-key": chave };
+  const pedir = () => fetch(endereco, { headers, signal: AbortSignal.timeout(ESPERA_DOS_LINKS) }).catch(() => {
     throw new Recusa(502, "fora");
   });
   let resposta = await pedir();
@@ -243,7 +249,7 @@ async function perguntarPelosLinks(ambiente, chave, titulo) {
     await new Promise((segue) => setTimeout(segue, ambiente.FOLGA ?? FOLGA_DOS_LINKS));
     resposta = await pedir();
   }
-  if (resposta.status === 404) return [];
+  if (resposta.status === 404) return null;
   const dados = await resposta.json().catch(() => null);
   if (!resposta.ok) {
     // A documentação não diz o número de cada recusa: o motivo que vem escrito desempata.
@@ -251,7 +257,7 @@ async function perguntarPelosLinks(ambiente, chave, titulo) {
     if ([402, 429].includes(resposta.status) || /quota|limit/i.test(motivo)) throw new Recusa(429, "cota");
     if ([401, 403].includes(resposta.status) || /api.?key/i.test(motivo)) throw new Recusa(424, "chave");
   }
-  if (!resposta.ok || !dados) throw new Recusa(502, "fora");
+  if (!resposta.ok || !dados) throw new Recusa(502, "fora", resposta.status);
   const opcoes = dados.streamingOptions?.br || [];
   const unicas = new Map(opcoes.map((o) => [`${o.service?.id} ${o.link}`, { servico: o.service?.id, link: o.link }]));
   return [...unicas.values()].filter((o) => typeof o.servico === "string" && /^https:\/\/\S+$/.test(o.link));
@@ -270,10 +276,10 @@ async function links(titulo, ambiente) {
     if (!chave) throw new Recusa(424, "chave");
     const pausa = await lerJson(gaveta, "links-pausa");
     if (pausa?.ate > agora) throw new Recusa(pausa.porque === "cota" ? 429 : 424, pausa.porque);
-    const opcoes = await perguntarPelosLinks(ambiente, chave, titulo).catch(async (erro) => {
+    const opcoes = (await perguntarPelosLinks(ambiente, chave, titulo).catch(async (erro) => {
       if (erro instanceof Recusa && erro.message !== "fora") await gaveta.guardar("links-pausa", JSON.stringify({ porque: erro.message, ate: agora + PAUSA_DOS_LINKS }));
       throw erro;
-    });
+    })) || [];
     await banco.prepare("INSERT INTO links (titulo, opcoes, em) VALUES (?1, ?2, ?3) ON CONFLICT (titulo) DO UPDATE SET opcoes = excluded.opcoes, em = excluded.em").bind(titulo, JSON.stringify(opcoes), agora).run();
     return responder({ opcoes });
   } catch (erro) {
@@ -285,11 +291,14 @@ async function links(titulo, ambiente) {
 async function guardarChaveDosLinks(pedido, ambiente) {
   const chave = await chaveDo(pedido);
   let parados = null;
-  // Um filme que não sai do ar serve de prova. A chave certa com as perguntas do mês acabadas também vale.
-  await perguntarPelosLinks(ambiente, chave, "movie/238").catch((erro) => {
+  // O Poderoso Chefão serve de prova: se nem ele a API conhece, os endereços dela mudaram, e a chave não adiantaria nada. A
+  // chave certa com as perguntas do mês acabadas também vale.
+  const prova = await perguntarPelosLinks(ambiente, chave, "movie/238").catch((erro) => {
     if (erro.message !== "cota") throw erro.message === "chave" ? new Recusa(422, "chave") : erro;
     parados = "cota";
+    return [];
   });
+  if (!prova) throw new Recusa(502, "fora", 404);
   const desde = Date.now();
   const gaveta = segredos(ambiente.BANCO);
   await gaveta.guardar("links", JSON.stringify({ chave, desde }));
@@ -351,7 +360,7 @@ export const montar = (arquivos) => ({
     try {
       return await atender(pedido, ambiente);
     } catch (erro) {
-      if (erro instanceof Recusa) return responder({ erro: erro.message }, erro.status);
+      if (erro instanceof Recusa) return responder({ erro: erro.message, veio: erro.veio }, erro.status);
       console.error("erro no servidor:", erro?.message);
       return responder({ erro: "fora" }, 500);
     }

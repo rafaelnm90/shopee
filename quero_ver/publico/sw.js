@@ -4,7 +4,7 @@
  * mudou qualquer um, muda ela, e o celular troca a casca inteira na próxima abertura.
  */
 
-const VERSAO = "dbc99a0f7d";
+const VERSAO = "f1a5308357";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;

@@ -79,11 +79,15 @@ export function idDoNome(origem, titulo, ano) {
   return [origem, nome || Date.now().toString(36), ano].filter(Boolean).join("-");
 }
 
-/** O erro de busca que as telas sabem explicar. O `motivo` é uma palavra: "chave", "rede", "limite"... */
+/**
+ * O erro de busca que as telas sabem explicar. O `motivo` é uma palavra: "chave", "rede", "limite"... Em `veio`, quando há, o
+ * número que o serviço de fora respondeu.
+ */
 export class ErroDaFonte extends Error {
-  constructor(motivo) {
+  constructor(motivo, veio) {
     super(motivo);
     this.motivo = motivo;
+    this.veio = veio;
   }
 }
 

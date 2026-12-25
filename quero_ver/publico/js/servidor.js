@@ -19,5 +19,5 @@ export async function pedirAoServidor(metodo, caminho, { corpo, params, sinal } 
   }
   const dados = await resposta.json().catch(() => null);
   if (resposta.ok && dados) return dados;
-  throw new ErroDaFonte(dados?.erro || "fora");
+  throw new ErroDaFonte(dados?.erro || "fora", dados?.veio);
 }

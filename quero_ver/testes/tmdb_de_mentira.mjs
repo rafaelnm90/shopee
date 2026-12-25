@@ -95,6 +95,7 @@ export function responderWikidata(consulta) {
 export const CHAVE_DOS_LINKS = "chave-de-mentira-dos-links-diretos";
 /** As páginas que a API dos links conhece, por título: [serviço, jeito de ver, endereço]. */
 const NOS_LINKS = {
+  "movie/238": [["paramount", "subscription", "https://www.paramountplus.com/br/movies/video/mentira0chefao0mentira/"]],
   "movie/900002": [["hbo", "subscription", "https://play.hbomax.com/movie/88888888-2222-3333-4444-555555555555"], ["apple", "rent", "https://tv.apple.com/br/movie/o-farol-sumido/umc.cmc.mentira0filme0sumido?playableId=tvs.1"], ["apple", "buy", "https://tv.apple.com/br/movie/o-farol-sumido/umc.cmc.mentira0filme0sumido?playableId=tvs.1"]],
   "tv/76331": [["hbo", "subscription", "https://play.hbomax.com/show/77777777-2222-3333-4444-555555555555"]],
   "movie/496243": [["prime", "subscription", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.66666666-2222-3333-4444-555555555555"]],

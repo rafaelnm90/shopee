@@ -31,7 +31,12 @@ function formularioDeChave({ id, rotulo, quem, caminho, passos, aoGuardar }) {
           resposta.textContent = "";
           aoGuardar(guardada);
         } catch (erro) {
-          resposta.textContent = erro.motivo === "chave" ? `O ${quem} não reconheceu essa chave. Copie de novo, inteira.` : explicar(erro);
+          const recados = {
+            chave: `O ${quem} não reconheceu essa chave. Copie de novo, inteira.`,
+            // O número não ajuda quem lê, mas diz a quem conserta o app o que aconteceu.
+            fora: `O ${quem} não respondeu como devia${erro.veio ? ` (erro ${erro.veio})` : ""}. A chave não foi guardada: tente de novo daqui a pouco.`,
+          };
+          resposta.textContent = recados[erro.motivo] || explicar(erro);
         } finally {
           botao.disabled = false;
         }

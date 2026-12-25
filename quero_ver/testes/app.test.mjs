@@ -873,6 +873,11 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Conferir e guardar", links).click();
     await links.getByText("O Movie of the Night não reconheceu essa chave").waitFor();
     await c.fiscalizar("links diretos sem a chave");
+    // A API de fora respondeu algo que ninguém esperava: o recado leva o número, e a chave não é guardada.
+    await contexto.route("**/api/links/chave", (rota) => rota.fulfill({ status: 502, json: { erro: "fora", veio: 503 } }));
+    await botao("Conferir e guardar", links).click();
+    await links.getByText("O Movie of the Night não respondeu como devia (erro 503). A chave não foi guardada").waitFor();
+    await contexto.unroute("**/api/links/chave");
     await links.getByLabel("API Key").fill(CHAVE_DOS_LINKS);
     await botao("Conferir e guardar", links).click();
     await links.getByText("Ligados: o Abrir vai direto à página do título.").waitFor();
