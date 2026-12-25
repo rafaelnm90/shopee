@@ -1105,6 +1105,10 @@ O Buscador fica no tópico General da Central de Achadinhos VIP (`BUSCA_GRUPO_ID
   - O jeito dos três primeiros vídeos está aprovado. O 4º (o som baixo demais) é feito em seguida, também só para ele ver.
   - Cada vídeo pronto é visto inteiro e medido, e o que ele ensina vai para uma de três listas: o que está bom e não se mexe, o que melhorar e o que corrigir (`.claude/tutoriais/ANALISE.md`). O Claude lê as três antes do roteiro do vídeo seguinte.
   - A correção achada num vídeo de teste também é feita nele, antes de ele ir ao YouTube. O defeito que se repete vira conferência automática (`conferir.js`, `analise.py`).
+- **25/12/2026 (11:25):** a resposta dele à ideia do 5º vídeo (a propaganda que aparece na tela): "Pode ir, mas tudo que está fazendo ainda é teste. Quando eu liberar o canal no YouTube para você vai gerar tudo, até capa, as descrições, vai postar os vídeos, vai escrever a descrição de cada vídeo, vai responder comentários, quando houver, vai analisar os vídeos postados, o andamento deles e tudo mais." **Regra:**
+  - Até ele liberar o canal, todo vídeo é teste: só na conversa, sem nada no YouTube.
+  - Com o canal liberado, fica tudo com o Claude: o vídeo, a capa, o título, a descrição, a postagem, as respostas aos comentários e a análise de cada vídeo postado e de como ele anda.
+  - Decisão do Claude: do 5º em diante, o teste já sai completo, com a capa, o título e a descrição (`publicar.md` na pasta do vídeo), para ele ver e corrigir antes de o canal existir.
 
 ## Monitor, deploy e servidor
 

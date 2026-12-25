@@ -39,9 +39,17 @@ Aqui nesta pasta, com `V` = a pasta do vídeo (o `celular.sh` roda na raiz do re
    `V/saida/pronto.mp4`. Depois de um conserto, o mesmo comando compara cada pedaço de 5 s com a página de agora e refaz só o que
    mudou, uns 20 s mais 7 s por pedaço (T30); com `tudo` no fim, refaz tudo.
 9. Visto inteiro (as folhas pequenas e 3 quadros grandes de cada frase, T9, contando quanto tempo cada texto fica, T21), com o
-   som medido, ele vai ao Rafael na conversa.
+   som medido, ele vai ao Rafael na conversa, junto com a capa (a função `capa` do `cenas.js`: `node motor/capa.js V
+   V/saida/capa.jpg`) e com o `V/publicar.md`: o título, com as palavras que mais gente procura, a descrição com os passos e a
+   hora de cada um, o comentário fixado e as etiquetas.
 10. `python3 motor/pacote.py V guardar`, os números e o que se viu no `ANALISE.md` (o bom, o que melhorar e o que corrigir), a
     lição nova no `licoes_edicao.md` (T…) e o assunto marcado no `ASSUNTOS.md`.
+
+## Quando o canal for liberado
+
+Até o Rafael dizer que o canal está pronto, cada vídeo é teste e só aparece na conversa. Liberado, tudo do canal é do Claude (pedido
+dele de 25/12/2026, 11:25): a capa, o título, a descrição, a postagem, a resposta a cada comentário e a análise dos vídeos postados
+(quem clicou, até onde assistiu e o que perguntou), que volta para o `ANALISE.md` e para a ordem do `ASSUNTOS.md`.
 
 O `voz.cifrado` e o `telas.cifrado` de cada vídeo têm a voz e as telas (`python3 motor/pacote.py V abrir` as devolve). Abertas,
 nunca vão ao repositório: o `.gitignore` barra. E os `.cifrado` ficam só no ramo: pesam, e saem antes de qualquer merge.
