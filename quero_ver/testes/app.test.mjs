@@ -153,7 +153,8 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.deepEqual(await nomes(), todos);
     await botao("Fechar a lista").click();
     await lista.waitFor({ state: "hidden" });
-    // Fechada a lista, os de fora de fábrica ganham a placa deles.
+    // Fechada a lista, os de fora de fábrica ganham a placa deles; o navegador avisa que ela fechou um instante depois.
+    await botao("Oldflix", placas).waitFor();
     assert.deepEqual(await acesos(placas), ["Netflix", "Crunchyroll", "Pluto TV", "Plex", "Oldflix"]);
     await botao("Pronto").click();
     await pagina.locator("#porta").waitFor({ state: "hidden" });
@@ -186,7 +187,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await abrirLista();
     await pagina.keyboard.press("Escape");
     await lista.waitFor({ state: "hidden" });
-    assert.equal(await botao("Plex", placas).count(), 0);
+    await botao("Plex", placas).waitFor({ state: "detached" });
 
     await abrirLista();
     await pagina.evaluate(() => (location.hash = "#lista"));
