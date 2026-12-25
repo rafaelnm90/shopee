@@ -132,17 +132,15 @@ export function avisar(texto, acao) {
   // O toque seguinte em qualquer outro lugar tira o aviso, que senão cobriria por uns segundos o que está embaixo dele.
   if (!relogioDoAviso) document.addEventListener("click", (evento) => (caixa.hidden ||= !caixa.contains(evento.target)), { capture: true });
   clearTimeout(relogioDoAviso);
-  caixa.replaceChildren(
-    h("span", null, texto),
-    acao &&
-      h("button", {
-        type: "button",
-        onclick: () => {
-          caixa.hidden = true;
-          acao[1]();
-        },
-      }, acao[0]),
-  );
+  const desfazer = acao && h("button", {
+    type: "button",
+    onclick: () => {
+      caixa.hidden = true;
+      acao[1]();
+    },
+  }, acao[0]);
+  // O replaceChildren escreveria "undefined" no lugar do botão que não existe.
+  caixa.replaceChildren(h("span", null, texto), ...(desfazer ? [desfazer] : []));
   caixa.hidden = false;
   relogioDoAviso = setTimeout(() => (caixa.hidden = true), acao ? 7000 : 4000);
 }

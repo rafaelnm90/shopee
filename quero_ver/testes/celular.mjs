@@ -16,6 +16,14 @@ function cartaz(rota) {
   return rota.fulfill({ contentType: "image/svg+xml", headers: { "access-control-allow-origin": "*" }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="342" height="513"><rect width="342" height="513" fill="hsl(${(numero * 47) % 360} 45% 38%)"/></svg>` });
 }
 
+/** Roda dentro da página: "undefined" e parecidos num texto da tela viram um erro do teste, em qualquer hora dele. */
+function acusarPalavraDePrograma() {
+  new MutationObserver((mudancas) => {
+    for (const no of mudancas.flatMap((m) => (m.type === "characterData" ? [m.target] : [...m.addedNodes])))
+      if (/\b(undefined|null|NaN)\b|\[object /.test(no.textContent || "")) console.error(`palavra de programa na tela: ${no.textContent.slice(0, 120)}`);
+  }).observe(document, { childList: true, characterData: true, subtree: true });
+}
+
 /**
  * Cada celular tem a própria memória: um novo é como o de antes resetado. `erros` junta o que a página reclamou. `capas`
  * é a lista das capas originais que vão com a versão do Claude; sem ela, a pasta não existe.
@@ -28,6 +36,7 @@ export async function abrirCelular(navegador, casa, { tela = [393, 852], claude 
   const erros = [];
   contexto.on("weberror", (e) => erros.push(String(e.error()?.stack)));
   contexto.on("console", (m) => m.type() === "error" && !/Failed to load resource|Service Worker registration blocked/.test(m.text()) && erros.push(m.text()));
+  await contexto.addInitScript(acusarPalavraDePrograma);
   await contexto.route("https://image.tmdb.org/**", cartaz);
   await contexto.route("https://query.wikidata.org/**", (rota) => (casa.mundo.fora ? rota.abort("internetdisconnected")
     : rota.fulfill({ json: responderWikidata(new URL(rota.request().url()).searchParams.get("query")), headers: { "access-control-allow-origin": "*" } })));
