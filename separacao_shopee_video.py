@@ -26,6 +26,7 @@ import narracao_shopee_video as narracao
 import registro_processos
 import videos
 
+logger = logging.getLogger(__name__)
 PASTA_DO_MODELO = os.path.join(os.path.expanduser("~"), "shopee_video", "separacao")
 PASTA = os.path.join(PASTA_DO_MODELO, "amostras")
 MODELO = "Kim_Vocal_2.onnx"
@@ -178,15 +179,18 @@ SO_A_MUSICA = "só a música"
 
 
 def _separar_a_musica(video):
-    """O que o so_a_musica diz; () quando não há música, que também vale como medido."""
+    """
+    O que o so_a_musica diz; () quando não há música, que também vale como medido. A separação que falha nunca segura o vídeo: a
+    abertura vai sem ela.
+    """
     som = ler_o_som(video)
     if som is None or som.shape[1] < 2 * TAXA:
         return None
     try:
-        prever = _modelo()
-    except Exception:
+        return _a_musica(separar(som[:, :int(SEGUNDOS_DA_MUSICA * TAXA)], _modelo())[1])
+    except Exception as e:
+        logger.warning(f"⚠️ [Separação] A música do vídeo não saiu de baixo da voz: {type(e).__name__}")
         return None
-    return _a_musica(separar(som[:, :int(SEGUNDOS_DA_MUSICA * TAXA)], prever)[1])
 
 
 def _a_musica(som):

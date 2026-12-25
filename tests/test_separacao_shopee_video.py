@@ -282,6 +282,10 @@ def test_sem_o_modelo_ou_sem_o_som_nao_ha_musica_para_a_abertura(monkeypatch):
     monkeypatch.setattr(sep, "ler_o_som", lambda caminho: _tom(5.0))
     monkeypatch.setattr(sep, "_modelo", sem_modelo)
     assert sep.so_a_musica("v.mp4") is None
+    # A separação que falha no meio também não segura o vídeo.
+    monkeypatch.setattr(sep, "_modelo", lambda: "o modelo")
+    monkeypatch.setattr(sep, "separar", lambda som, prever: 1 / 0)
+    assert sep.so_a_musica("v.mp4") is None
 
 
 def test_a_separacao_do_envio_serve_tambem_para_a_abertura(monkeypatch, tmp_path):
