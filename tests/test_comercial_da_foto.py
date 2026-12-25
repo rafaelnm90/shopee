@@ -20,14 +20,14 @@ from conftest import consultar, rodar
 
 AGORA = datetime(2026, 12, 26, 4, 10, tzinfo=comercial.fuso_horario)
 # Um tênis (largo) e uma garrafa (alta e estreita), como o recorte_da_foto.recortar mede.
-TENIS = {"area": 0.25, "largura": 0.93, "altura": 0.41, "esquerda": 0.03, "alto": 0.29, "encosta": False, "pedacos": 1,
+TENIS = {"area": 0.25, "largura": 0.93, "altura": 0.41, "esquerda": 0.03, "alto": 0.29, "cortado": False, "pedacos": 1,
          "foto": [1000, 1000], "cores": [[211, 200, 178, 0.6], [133, 112, 88, 0.4]]}
 GARRAFA = dict(TENIS, largura=0.26, altura=0.90, esquerda=0.37, alto=0.05, cores=[[30, 60, 140, 1.0]])
 BOA = {"so_o_produto": True, "da_para_tirar": True, "por_cima": False, "em_volta": False, "caixa": [280, 20, 720, 970],
        "transparente": False, "fica_de_pe": True, "deitado": False, "graus": 10, "personagem": False,
        "detalhes": [[600, 200], [450, 800]], "cenario": "madeira", "segundo": "cimento"}
 # Um par de chinelos fotografado de cima.
-CHINELO = {"area": 0.44, "largura": 0.66, "altura": 0.81, "esquerda": 0.17, "alto": 0.085, "encosta": False, "pedacos": 1,
+CHINELO = {"area": 0.44, "largura": 0.66, "altura": 0.81, "esquerda": 0.17, "alto": 0.085, "cortado": False, "pedacos": 1,
            "foto": [800, 800], "cores": [[28, 29, 30, 0.6], [9, 9, 11, 0.4]]}
 PROVA = {"inteiro": True, "sobra": False, "apoiado": True, "de_verdade": True}
 
@@ -462,3 +462,26 @@ def test_a_foto_que_ele_manda_pode_ter_qualquer_fundo(tmp_path, monkeypatch):
     assert recorte.LADO_DO_PRINT <= 400 < recorte.LADO_MENOR
     feito = recorte.por_que_nao_serve(recorte.medidas(alfa), foto, recorte.LADO_DO_PRINT)
     assert feito == "" and recorte.por_que_nao_serve(recorte.medidas(alfa), foto) == recorte.PEQUENO
+
+
+def test_o_produto_que_so_encosta_na_beira_da_foto_esta_inteiro():
+    """Um círculo que encosta na beira, o mesmo cortado por ela, uma caixa que sai da foto e a ponta de um cabo que sai dela."""
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+
+    def visto(desenhar):
+        alfa = np.zeros((800, 800), np.uint8)
+        desenhar(alfa)
+        return recorte.por_que_nao_serve(recorte.medidas(alfa.astype(np.float32)), np.zeros((800, 800, 3), np.uint8))
+
+    assert visto(lambda alfa: cv2.circle(alfa, (400, 400), 300, 1, -1)) == ""
+    for meio in ((300, 400), (499, 400), (400, 300), (400, 499)):
+        assert visto(lambda alfa: cv2.circle(alfa, meio, 300, 1, -1)) == ""
+    for meio in ((260, 400), (540, 400), (400, 260), (400, 540)):
+        assert visto(lambda alfa: cv2.circle(alfa, meio, 300, 1, -1)) == recorte.CORTADO
+    assert visto(lambda alfa: cv2.rectangle(alfa, (0, 200), (500, 600), 1, -1)) == recorte.CORTADO
+
+    def com_o_cabo(alfa):
+        cv2.circle(alfa, (400, 400), 200, 1, -1)
+        cv2.line(alfa, (400, 400), (799, 420), 1, 12)
+    assert visto(com_o_cabo) == recorte.CORTADO

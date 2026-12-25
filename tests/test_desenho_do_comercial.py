@@ -146,7 +146,7 @@ def test_o_recorte_mede_o_produto_e_guarda_ele_sem_o_fundo(tmp_path, monkeypatch
     cv2.imwrite(caminho, _foto())
     assert recorte.main([caminho, saida]) == 0
     medido = json.loads(capsys.readouterr().out)
-    assert medido["foto"] == [700, 700] and medido["pedacos"] == 1 and not medido["encosta"]
+    assert medido["foto"] == [700, 700] and medido["pedacos"] == 1 and not medido["cortado"]
     assert (medido["largura"], medido["altura"]) == pytest.approx((0.427, 0.527), abs=0.003)
     assert (medido["esquerda"], medido["alto"]) == pytest.approx((200 / 700, 250 / 700), abs=0.003)
     assert medido["cores"][0][:3] == pytest.approx([200, 40, 40], abs=3)
@@ -165,7 +165,7 @@ def test_o_recorte_diz_por_que_a_foto_nao_serve(tmp_path, monkeypatch, caixa, mo
     assert recorte.recortar(str(tmp_path / "foto.png"), str(tmp_path / "saida.png")) == {"motivo": motivo}
     assert not os.path.exists(tmp_path / "saida.png")
     em_pedacos = recorte.medidas(np.float32(np.tile(np.kron([[1, 0]], np.ones((40, 20))), (1, 4))))
-    assert em_pedacos["pedacos"] == 4 and recorte.por_que_nao_serve(dict(em_pedacos, encosta=False), _foto()) == recorte.SOLTO
+    assert em_pedacos["pedacos"] == 4 and recorte.por_que_nao_serve(dict(em_pedacos, cortado=False), _foto()) == recorte.SOLTO
     assert recorte.medidas(np.zeros((10, 10)))["area"] == 0
 
 
