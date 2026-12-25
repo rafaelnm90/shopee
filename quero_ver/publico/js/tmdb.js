@@ -94,6 +94,21 @@ function trailer(videos) {
   return doYoutube.sort((a, b) => peso(b) - peso(a))[0]?.key || null;
 }
 
+/**
+ * Quantos episódios já saíram em cada temporada, sem os especiais, que o TMDB põe na temporada 0. A última vai só até o que
+ * já foi ao ar, e o número dele pode vir contado desde a primeira temporada: o do One Piece passa de mil.
+ */
+function osEpisodios({ seasons = [], last_episode_to_air: ultimo }) {
+  if (!ultimo) return {};
+  const quantos = new Map(seasons.filter((s) => s.season_number > 0 && s.season_number <= ultimo.season_number && s.episode_count).map((s) => [s.season_number, s.episode_count]));
+  const anunciados = quantos.get(ultimo.season_number) || 0;
+  const segueContando = ultimo.episode_number > anunciados;
+  const deAntes = [...quantos].reduce((soma, [n, q]) => soma + (n < ultimo.season_number ? q : 0), 0);
+  const sairam = ultimo.episode_number - (segueContando ? deAntes : 0);
+  if (sairam > 0 && sairam < anunciados) quantos.set(ultimo.season_number, sairam);
+  return { porTemporada: [...quantos], segueContando };
+}
+
 /** O que só a série tem. */
 function daSerie(item, generos) {
   return {
@@ -102,6 +117,8 @@ function daSerie(item, generos) {
     temporadas: item.number_of_seasons || null,
     episodios: item.number_of_episodes || null,
     terminou: ["Ended", "Canceled"].includes(item.status),
+    ...osEpisodios(item),
+    proximoEm: item.next_episode_to_air?.air_date || null,
     generos: [...new Set([...generos, ...generosPelasPalavras(item.keywords?.results)])],
   };
 }
@@ -280,6 +297,12 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
         if (original?.overview) Object.assign(ficha, { sinopse: original.overview, sinopseEmIngles: true });
       }
       return ficha;
+    },
+
+    /** Os episódios de uma temporada, na ordem, também os que ainda vão sair: [{nome, minutos, estreia}, ...]. */
+    async temporada({ tmdb }, qual, { sinal } = {}) {
+      const { episodes = [] } = await pedir(`tv/${tmdb}/season/${qual}`, { language: LINGUA }, sinal);
+      return episodes.map((e) => ({ nome: e.name || "", minutos: e.runtime || null, estreia: e.air_date || null }));
     },
 
     /** De cada filme, os que vêm antes dele: um Map de id para a lista. Serve aos que ficaram sem essa resposta na ficha. */

@@ -38,6 +38,24 @@ const TITULOS = [
 /** As marcas que o TMDB dá à obra, por título: o terror e o suspense das séries só vêm por aqui. */
 const PALAVRAS = { 70523: [{ id: 316362, name: "thriller" }, { id: 4379, name: "time travel" }], 95396: [{ id: 288394, name: "suspense" }] };
 
+/**
+ * Os episódios das séries. As outras têm 9 por temporada, já saíram todos e a série acabou. Estas estão no ar:
+ * [episódios de cada temporada, a temporada e o número do último que saiu, o dia do próximo]. A Dan Da Dan segue contando
+ * de uma temporada para a outra, como os animes, e a 2ª dela tem dois episódios já marcados para sair.
+ */
+const NO_AR = {
+  100088: { porTemporada: [9, 7], ultimo: [2, 7], proximo: null },
+  111110: { porTemporada: [120], ultimo: [1, 120], proximo: null },
+  240411: { porTemporada: [12, 12], ultimo: [2, 22], proximo: "2099-01-07" },
+};
+const NOMES_DOS_EPISODIOS = ["Piloto", "A Chegada", "O Segredo", "A Volta", "Do Outro Lado", "A Carta", "Sem Saída", "O Encontro", "O Fim da Linha"];
+
+function episodiosDaSerie([id, , , , estreia, , temporadas]) {
+  const { porTemporada = Array(temporadas).fill(9), ultimo = [temporadas, 9], proximo = null } = NO_AR[id % 10_000_000] || {};
+  const segue = ultimo[1] > porTemporada.at(-1);
+  return { porTemporada, ultimo, proximo, estreia, terminou: !NO_AR[id % 10_000_000], numero: (temporada, i) => (segue ? porTemporada.slice(0, temporada - 1).reduce((a, b) => a + b, 0) : 0) + i };
+}
+
 /** Só aparecem na busca, para não mudar a ordem dos catálogos. */
 const SO_NA_BUSCA = [
   [603, "movie", "Matrix", "The Matrix", "1999-03-31", [28, 878], 136, 8.2, [1899], [2], "14"],
@@ -138,19 +156,33 @@ export function responderTmdb(url, { mudar = {} } = {}) {
     const partes = COLECOES[casa[1]];
     return partes ? [200, { parts: [POR_VIR, ...partes.map((id) => resumo(achar("movie", id), 0))] }] : [404, {}];
   }
+  if ((casa = caminho.match(/^tv\/(\d+)\/season\/(\d+)$/))) {
+    const t = achar("tv", casa[1]);
+    const temporada = Number(casa[2]);
+    const serie = t && episodiosDaSerie(t);
+    if (!serie?.porTemporada[temporada - 1]) return [404, {}];
+    return [200, { season_number: temporada, episodes: Array.from({ length: serie.porTemporada[temporada - 1] }, (_, i) => {
+      const numero = serie.numero(temporada, i + 1);
+      const porSair = temporada === serie.ultimo[0] && numero > serie.ultimo[1];
+      return { episode_number: numero, name: NOMES_DOS_EPISODIOS[i] || `Episódio ${numero}`, runtime: 52, air_date: porSair ? (numero === serie.ultimo[1] + 1 ? serie.proximo : null) : serie.estreia };
+    }) }];
+  }
   if ((casa = caminho.match(/^(movie|tv)\/(\d+)$/))) {
     const t = achar(casa[1], casa[2]);
     if (!t) return [404, {}];
     const filme = casa[1] === "movie";
     const { genre_ids: generos, ...base } = resumo(t, 0);
     const colecao = Object.keys(COLECOES).find((id) => filme && COLECOES[id].includes(t[0]));
+    const serie = !filme && episodiosDaSerie(t);
     return [200, {
       ...base,
       overview: t[2] === "Fleabag" && p.get("language") === "pt-BR" ? "" : base.overview,
       genres: generos.map((id) => ({ id })),
       ...(filme && { belongs_to_collection: colecao ? { id: Number(colecao) } : null }),
       ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }] } }
-        : { number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], last_episode_to_air: { runtime: 74 }, "season/1/episode/2": { runtime: 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: "Ended", content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),
+        : { number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], "season/1/episode/2": { runtime: 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: serie.terminou ? "Ended" : "Returning Series",
+          last_episode_to_air: { runtime: 74, season_number: serie.ultimo[0], episode_number: serie.ultimo[1] }, next_episode_to_air: serie.proximo && { air_date: serie.proximo },
+          seasons: [{ season_number: 0, episode_count: 5 }, ...serie.porTemporada.map((quantos, i) => ({ season_number: i + 1, episode_count: quantos }))], content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),
       credits: { crew: [{ job: "Director", name: PESSOAS[0] }], cast: PESSOAS.slice(1).map((name) => ({ name })) },
       videos: { results: [{ site: "YouTube", type: "Trailer", key: "n9xhJrPXop4", iso_639_1: "en", official: true }, { site: "YouTube", type: "Trailer", key: "8g18jFHCLXk", iso_639_1: "pt" }] },
       "watch/providers": onde(t),

@@ -4,7 +4,8 @@
  * dados) são ligadas no começo pelo app.js, e nada mais no app precisa saber quais são.
  */
 
-import { ErroDaFonte, idDoNome, normalizar } from "./base.js";
+import { ErroDaFonte, hoje, idDoNome, normalizar } from "./base.js";
+import { andamento, anotar, daTemporada, emDia, episodiosDe } from "./episodios.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
 import { paginaConferida } from "./paginas.js";
 import { exemploDaPagina } from "./servicos.js";
@@ -22,6 +23,8 @@ const ONDE_POR_VEZ = 10;
 const PAGINAS_POR_VEZ = 8;
 const STREAMINGS_POR_TITULO = 3;
 const ESPERA_DE_QUEM_ESCOLHE = 4000;
+/** Quanto o app espera para pedir de novo os nomes de uma temporada que não vieram. */
+const ESPERA_DA_TEMPORADA = 30_000;
 /** Por quantos dias o "Chegou na Netflix" fica no cartaz. */
 const DIAS_DA_NOVIDADE = 14;
 /** O maior nome que cabe embaixo do letreiro. */
@@ -132,10 +135,15 @@ function tirar(id) {
   mudou();
 }
 
+/** Onde a pessoa estava em cada série que mandou para Já vi nesta abertura do app, para quem tocou nele sem querer. */
+const paradas = new Map();
+
 /** Põe na lista (ou devolve para "Para ver" o que já foi visto) e completa a ficha. Devolve a função que desfaz. */
 export function adicionar(t) {
   const antes = naLista(t);
   const { vistoEm, ...ficha } = antes || t;
+  // A série que volta de Já vi segue do episódio novo; sem nenhum, é para ver de novo, do começo.
+  if (antes?.estado === "visto" && !andamento(antes).proximo) ficha.vistos = paradas.get(antes.id);
   const item = guardar({ ...comPaginas(ficha), estado: "quero", adicionado: antes?.adicionado || Date.now() });
   if (!item.completo && estado.fonte?.automatica && item.tmdb) completar(item.id).catch(() => {});
   agendarProcura();
@@ -157,11 +165,50 @@ export function remover(id) {
   return () => guardar(antes);
 }
 
+/** Manda para Já vi; da série, contam como vistos os episódios que já saíram. Devolve a função que desfaz. */
 export function marcarVisto(t) {
   const antes = naLista(t);
-  const item = guardar({ ...(antes || t), estado: "visto", adicionado: antes?.adicionado || Date.now(), vistoEm: Date.now() });
+  const ficha = antes || t;
+  if (ficha.estado === "quero") paradas.set(ficha.id, ficha.vistos);
+  const item = guardar({ ...ficha, estado: "visto", vistos: anotar(ficha, episodiosDe(ficha)), adicionado: antes?.adicionado || Date.now(), vistoEm: Date.now() });
   if (!antes && !item.completo && estado.fonte?.automatica && item.tmdb) completar(item.id).catch(() => {});
   return () => (antes ? guardar(antes) : tirar(item.id));
+}
+
+/**
+ * Marca episódios de uma série como vistos ou, com `viu` falso, como por ver. Quem marca um episódio está vendo a série:
+ * ela entra na lista, se não estava, e vai para Já vi quando acaba. Devolve {entrou, acabou, voltou, desfazer}.
+ */
+export function marcarEpisodios(t, quais, viu = true) {
+  const antes = naLista(t);
+  const ficha = antes || comPaginas(t);
+  const agora = { ...ficha, vistos: anotar(ficha, quais, viu), adicionado: ficha.adicionado || Date.now() };
+  const jaVista = ficha.estado === "visto";
+  const vista = viu && (jaVista || (Boolean(ficha.terminou) && emDia(agora)));
+  const item = guardar({ ...agora, estado: vista ? "visto" : "quero", vistoEm: vista ? Date.now() : null });
+  if (!antes) agendarProcura();
+  return { entrou: !antes, acabou: vista && !jaVista, voltou: jaVista && !vista, desfazer: () => (antes ? guardar(antes) : tirar(item.id)) };
+}
+
+/** As temporadas pedidas nesta abertura do app: {em, lista}, a lista só depois que chega. */
+const temporadas = new Map();
+
+/**
+ * Os episódios de uma temporada, [{nome, minutos, estreia}, ...], na ordem; null enquanto não se sabe. Quem pergunta não
+ * espera: a primeira pergunta faz o pedido, e as telas são avisadas quando ele chega. Com episódio novo no ar, pede de novo.
+ */
+export function temporadaDe(t, qual) {
+  if (!estado.fonte?.temporada || !t.tmdb) return null;
+  const chave = [t.id, qual, daTemporada(t, qual).length].join("|");
+  const antes = temporadas.get(chave);
+  if (antes?.lista || Date.now() - (antes?.em || 0) < ESPERA_DA_TEMPORADA) return antes.lista || null;
+  const pedida = { em: Date.now(), lista: null };
+  temporadas.set(chave, pedida);
+  estado.fonte.temporada(t, qual).then((lista) => {
+    pedida.lista = lista;
+    mudou();
+  }, () => {});
+  return null;
 }
 
 export function editar(id, campos) {
@@ -184,7 +231,7 @@ export function juntarFicha(antes, ficha, meus, agora = Date.now()) {
   // Entre duas respostas do Claude, o streaming a mais quase nunca é novidade: a segunda pesquisa só achou mais.
   const chegou = antes.ondeEm && !estado.noClaude ? ondeVer(ficha, meus).find((s) => meus.includes(s.s) && !doAntes.has(s.s)) : null;
   const { parecidos, ...campos } = ficha;
-  return {
+  const juntos = {
     ...antes,
     ...Object.fromEntries(Object.entries(campos).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length))),
     // O onde assistir troca inteiro, porque o streaming de que o título saiu não pode ficar; as páginas já achadas ficam.
@@ -194,8 +241,15 @@ export function juntarFicha(antes, ficha, meus, agora = Date.now()) {
     estado: antes.estado,
     adicionado: antes.adicionado,
     vistoEm: antes.vistoEm,
+    // Sem data marcada, a de antes já passou ou foi desmarcada.
+    proximoEm: "proximoEm" in ficha ? ficha.proximoEm : antes.proximoEm,
     chegou: chegou ? { s: chegou.s, em: agora } : antes.chegou,
   };
+  // A série que foi para Já vi antes de se saber os episódios: os que saíram até agora foram vistos, e os seguintes serão novos.
+  if (juntos.estado === "visto" && !juntos.vistos) juntos.vistos = anotar(juntos, episodiosDe(juntos));
+  // A que a pessoa já tinha visto até onde ia, e não vai mais ter episódio novo.
+  if (juntos.estado === "quero" && juntos.terminou && emDia(juntos)) Object.assign(juntos, { estado: "visto", vistoEm: agora });
+  return juntos;
 }
 
 /** Busca a ficha inteira de um título da lista e guarda. Devolve a ficha da fonte, que traz também os parecidos. */
@@ -209,11 +263,15 @@ export async function completar(id, opcoes) {
   return ficha;
 }
 
-/** Ao abrir o app, confere de novo onde estão os títulos: primeiro os sem ficha, depois os de conferência mais antiga. */
+/**
+ * Ao abrir o app, confere de novo onde estão os títulos e que episódios as séries já têm: primeiro os sem ficha, depois os
+ * de conferência mais antiga. A série com episódio marcado para hoje, ou para antes, entra sem esperar os dias dela.
+ */
 export async function conferirOnde(agora = Date.now()) {
   if (!estado.fonte?.automatica) return 0;
+  const temEpisodioNovo = (t) => t.tipo === "serie" && (!t.porTemporada || (t.proximoEm && t.proximoEm <= hoje()));
   const vencidos = lista()
-    .filter((t) => t.tmdb && (!t.completo || !t.ondeEm || agora - t.ondeEm > VALIDADE_DO_ONDE))
+    .filter((t) => t.tmdb && (!t.completo || !t.ondeEm || temEpisodioNovo(t) || agora - t.ondeEm > VALIDADE_DO_ONDE))
     .sort((a, b) => Number(Boolean(a.completo)) - Number(Boolean(b.completo)) || (a.ondeEm || 0) - (b.ondeEm || 0))
     .slice(0, FICHAS_POR_ABERTURA);
   let conferidos = 0;

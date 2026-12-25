@@ -290,7 +290,8 @@ option { background: var(--mesa); color: var(--texto); }
 .placa span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 2px 0; }
 .placa b { font-weight: 700; opacity: .85; }
 .placa.apagada, .placa.de-fora { background: var(--vidro); color: var(--texto); }
-.selo { position: absolute; left: 11%; bottom: 8px; padding: 4px 8px; background: var(--aceso); color: var(--tinta); font-size: 13px; font-weight: 760; font-stretch: 84%; line-height: 1.1; box-shadow: var(--brilho); }
+.selo { position: absolute; left: 11%; bottom: 8px; max-width: 86%; padding: 4px 8px; background: var(--aceso); color: var(--tinta); font-size: 13px; font-weight: 760; font-stretch: 84%; line-height: 1.1; box-shadow: var(--brilho); }
+.selo.apagado { background: var(--tinta); color: var(--apoio); box-shadow: 0 1px 3px rgb(0 0 0 / .5); }
 
 .por { display: grid; align-content: center; width: 100%; height: var(--beirada); padding: 0; border: 0; background: none; }
 .por span { display: flex; align-items: center; justify-content: center; gap: 4px; height: 27px; border-radius: 3px; background: var(--vidro); font-size: 14px; font-weight: 700; font-stretch: 80%; line-height: 1; white-space: nowrap; box-shadow: 0 1px 3px rgb(0 0 0 / .45), inset 0 0 0 1px rgb(255 255 255 / .16); }
@@ -446,6 +447,32 @@ option { background: var(--mesa); color: var(--texto); }
 .marca { display: grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 9px; background: var(--cor); color: var(--tinta); font-size: 24px; font-weight: 800; font-stretch: 75%; }
 .elos { display: flex; flex-wrap: wrap; gap: 6px 20px; }
 .elos .elo { display: inline-flex; align-items: center; min-height: 44px; }
+/* Os episódios: o da vez, com o quanto da série já foi visto no pé, e a lista de cada temporada. */
+.da-vez { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 14px; overflow: hidden; padding: 12px 14px 16px; border-radius: var(--raio); background: var(--mesa); }
+.da-vez .botao, .temporadas-cabeca .botao { flex: none; padding: 6px 14px; }
+.da-vez b { color: var(--amarelo); font-weight: 800; }
+.quanto-viu { position: absolute; inset: auto 0 0; height: 4px; background: linear-gradient(90deg, var(--ciano) var(--viu), var(--risca) 0); }
+.temporadas { display: grid; gap: 8px; }
+.temporadas-cabeca { display: flex; gap: 8px; }
+.temporadas-cabeca .seletor { flex: 1; min-width: 0; }
+/* No celular mais estreito, "Temporada 12 · 14 de 22" precisa da linha inteira. */
+@media (max-width: 350px) {
+  .temporadas-cabeca { flex-wrap: wrap; }
+  .temporadas-cabeca .seletor, .temporadas-cabeca .botao { flex: 1 1 100%; }
+}
+.temporadas-cabeca select { width: 100%; max-width: none; height: 48px; }
+.episodios li + li { border-top: 1px solid var(--risca); }
+/* A lista comprida só é desenhada onde está à vista. */
+.episodios li { content-visibility: auto; contain-intrinsic-height: auto 56px; }
+.episodio, .por-sair { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 6px 0; border: 0; background: none; text-align: left; }
+.por-sair { opacity: .7; }
+.episodio-numero { min-width: 2.2ch; color: var(--amarelo); font-size: 17px; font-weight: 760; text-align: right; font-variant-numeric: tabular-nums; }
+.episodio .linha-texto { flex: 1; }
+.episodios strong { font-weight: 620; }
+.episodio-visto { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 2px solid var(--fio); border-radius: 50%; }
+.episodio-visto .icone { width: 20px; height: 20px; stroke-width: 3; opacity: 0; }
+.episodio[aria-pressed="true"] .episodio-visto { background: var(--aceso); border-color: var(--aceso); color: var(--tinta); }
+.episodio[aria-pressed="true"] .episodio-visto .icone { opacity: 1; }
 /* Os créditos, como no verso da caixinha: letra alta e estreita, tudo junto. */
 .creditos { padding: 6px 0; text-align: center; text-transform: uppercase; font-size: 23px; font-weight: 460; font-stretch: 62%; line-height: 1.12; white-space: pre-wrap; text-wrap: balance; }
 .creditos span { color: var(--apoio); text-transform: lowercase; font-size: 17px; }
@@ -486,7 +513,7 @@ option { background: var(--mesa); color: var(--texto); }
 
 #aviso { position: fixed; z-index: 30; left: 50%; bottom: calc(var(--altura-da-barra) + 34px); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(520px, calc(100vw - 24px)); padding: 6px 6px 6px 16px; border-radius: var(--raio); background: var(--texto); color: var(--tinta); font-weight: 560; box-shadow: 0 8px 30px rgb(0 0 0 / .5); }
 #aviso span { padding: 8px 8px 8px 0; }
-#aviso button { min-height: 44px; padding: 0 12px; border: 0; background: none; color: #a8136d; font-weight: 740; }
+#aviso button { min-height: 44px; flex: none; padding: 0 12px; border: 0; background: none; color: #a8136d; font-weight: 740; }
 .com-ficha #aviso { bottom: calc(20px + env(safe-area-inset-bottom)); }
 
 @media (min-width: 560px) {

@@ -2,13 +2,21 @@
 
 import { ErroDaFonte, avisar, h, icone, linhaCurta, plural, quando, semMovimento } from "./base.js";
 import { DO_NEON, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
+import { andamento, sigla } from "./episodios.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
-import { adicionar, estado, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
+import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
 import { dadosDoServico } from "./servicos.js";
 
 /** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
 export const conhecidos = new Map();
-export const lembrar = (t) => (conhecidos.set(t.id, { ...conhecidos.get(t.id), ...t }), t);
+/** O que é da pessoa, e não da obra, só a lista sabe: aqui, ficaria valendo depois de ela desfazer ou tirar o título. */
+const DA_PESSOA = ["estado", "adicionado", "vistoEm", "vistos"];
+
+export function lembrar(t) {
+  const daObra = Object.fromEntries(Object.entries(t).filter(([campo]) => !DA_PESSOA.includes(campo)));
+  conhecidos.set(t.id, { ...conhecidos.get(t.id), ...daObra });
+  return t;
+}
 
 const EXPLICACOES = {
   rede: "Sem internet agora. A sua lista continua aqui.",
@@ -97,10 +105,18 @@ function rodapeDoCartaz(t) {
   return p;
 }
 
+/** O que a fita colada na capa conta da série que a pessoa segue, ou que o título chegou num streaming dela. */
+function seloDo(t) {
+  if (t.tipo !== "serie" || !t.vistos) return novidadeDe(t) ? "Chegou" : "";
+  const { proximo } = andamento(t);
+  if (t.estado === "visto") return proximo ? "Episódio novo" : "";
+  return proximo ? `Ver ${sigla(t, proximo)}` : "Em dia";
+}
+
 /** Tudo o que o cartaz mostra, dito em palavras para quem usa leitor de tela. */
-function emPalavras(t) {
+function emPalavras(t, selo = "") {
   const onde = ondeVer(t, estado.ajustes.meus).map((s) => s.nome).join(", ");
-  return [t.titulo, linhaCurta(t), onde && `em ${onde}`].filter(Boolean).join(", ");
+  return [t.titulo, linhaCurta(t), onde && `em ${onde}`, selo.toLowerCase()].filter(Boolean).join(", ");
 }
 
 const desenhoDo = (t) => `${t.poster || ""}|${t.titulo}|${t.tipo}|${(t.generos || [])[0] || ""}`;
@@ -114,17 +130,37 @@ export function cartaoDaLista(t) {
   const atualizar = (novo) => {
     lembrar(novo);
     elo.href = `#t-${novo.id}`;
-    elo.setAttribute("aria-label", emPalavras(novo));
-    const chegou = novidadeDe(novo);
-    const desenho = `${desenhoDo(novo)}|${chegou?.s || ""}`;
+    const selo = seloDo(novo);
+    elo.setAttribute("aria-label", emPalavras(novo, selo));
+    const desenho = `${desenhoDo(novo)}|${selo}`;
     if (desenho !== desenhado) {
       desenhado = desenho;
-      lugar.replaceChildren(caixinha(novo), ...(chegou ? [h("span", { class: "selo" }, "Chegou")] : []));
+      lugar.replaceChildren(caixinha(novo), ...(selo ? [h("span", { class: selo === "Em dia" ? "selo apagado" : "selo" }, selo)] : []));
     }
     rodape.replaceChildren(rodapeDoCartaz(novo));
   };
   atualizar(t);
   return { el: h("li", null, elo), atualizar };
+}
+
+/** A caixinha de uma série começada: a etiqueta da beirada marca o episódio da vez como visto sem sair da tela. */
+export function cartaoDaComecada(t) {
+  const lugar = h("span", { class: "lugar" });
+  const elo = h("a", { class: "cartao" }, lugar);
+  const botao = h("button", { type: "button", class: "por", onclick: () => viEpisodio(t, andamento(t).proximo) });
+  let desenhado = "";
+  const atualizar = (novo) => {
+    t = lembrar(novo);
+    elo.href = `#t-${t.id}`;
+    elo.setAttribute("aria-label", emPalavras(t));
+    const { proximo } = andamento(t);
+    botao.setAttribute("aria-label", `Vi ${sigla(t, proximo)} de ${t.titulo}`);
+    botao.replaceChildren(h("span", null, icone("feito"), `Vi ${sigla(t, proximo)}`));
+    if (desenhoDo(t) !== desenhado) lugar.replaceChildren(caixinha(t));
+    desenhado = desenhoDo(t);
+  };
+  atualizar(t);
+  return { el: h("li", null, elo, botao), atualizar };
 }
 
 /** O botão de pôr e tirar da lista: "+" quando está fora, aceso com o visto quando está dentro. `escrito` põe o texto junto. */
@@ -155,8 +191,10 @@ export function botaoQuero(t, { destaque = false } = {}) {
     if (quer) avisar(`${t.titulo} saiu da lista.`, ["Desfazer", remover(item.id)]);
     else avisar(viu ? `${t.titulo} voltou para a lista.` : `${t.titulo} entrou na lista.`, ["Desfazer", adicionar(t)]);
   };
+  // A série que já tem episódio novo segue dele; sem nenhum, é para ver de novo, do começo.
+  const deNovo = viu && item.vistos && andamento(item).proximo ? "Continuar" : "Ver de novo";
   return h("button", { type: "button", class: quer ? "botao aceso" : destaque && !viu ? "botao forte" : "botao", "aria-pressed": String(quer), onclick: aoTocar },
-    icone(quer ? "feito" : "mais"), quer ? "Na lista" : viu ? "Ver de novo" : "Quero ver");
+    icone(quer ? "feito" : "mais"), quer ? "Na lista" : viu ? deNovo : "Quero ver");
 }
 
 /** Na ficha e no sorteio: manda para Já vi, ou traz de volta. */
@@ -167,8 +205,17 @@ export function botaoJaVi(t) {
     if (viu) avisar(`${t.titulo} voltou para a lista.`, ["Desfazer", adicionar(item)]);
     else avisar(`${t.titulo} foi para Já vi.`, ["Desfazer", marcarVisto(t)]);
   };
-  return h("button", { type: "button", class: viu ? "botao aceso" : "botao", "aria-pressed": String(viu), onclick: aoTocar }, icone(viu ? "feito" : "olho"), "Já vi");
+  return h("button", { type: "button", class: viu ? "botao aceso" : "botao", "aria-pressed": String(viu), onclick: aoTocar }, icone(viu ? "feito" : "olho"), t.porTemporada ? "Já vi tudo" : "Já vi");
 }
+
+/** O que dizer depois de marcar episódios: a série que acabou, a que entrou na lista ou o que foi marcado (`feito`). */
+export function avisarEpisodios(t, { entrou, acabou, voltou, desfazer }, feito = "") {
+  const texto = acabou ? `${t.titulo} acabou e foi para Já vi.` : entrou ? `${t.titulo} entrou na lista.` : voltou ? `${t.titulo} voltou para a lista.` : feito;
+  if (texto) avisar(texto, ["Desfazer", desfazer]);
+}
+
+/** Marca o episódio da vez como visto. */
+export const viEpisodio = (t, episodio) => avisarEpisodios(t, marcarEpisodios(t, [episodio]), `${t.titulo}: ${sigla(t, episodio)} visto.`);
 
 /** A caixinha do catálogo: abre a ficha, e a etiqueta da beirada põe na lista sem sair da tela. */
 export function cartaoDoCatalogo(t) {
@@ -259,6 +306,8 @@ export function prateleira(criar, { nome, onde = "na prateleira", acao = null })
     setas.hidden = sobra < 8;
     antes.disabled = scrollLeft < 8;
     depois.disabled = scrollLeft > sobra - 8;
+    // Com tudo à vista, não há até onde passar.
+    embaixo.hidden = !vaga.hidden || (sobra < 8 && !acao);
     const inteiras = [...children].filter((li) => li.offsetLeft + li.offsetWidth <= scrollLeft + clientWidth + 4).length;
     posicao.replaceChildren(h("b", null, String(inteiras)), ` de ${total} ${onde}`);
   }
@@ -274,7 +323,7 @@ export function prateleira(criar, { nome, onde = "na prateleira", acao = null })
       quantos.textContent = texto;
       total = quantosTem;
       fila.mostrar(titulos);
-      fila.el.hidden = embaixo.hidden = Boolean(vazia);
+      fila.el.hidden = Boolean(vazia);
       vaga.hidden = !vazia;
       vaga.replaceChildren(...(vazia ? [vazia] : []));
       // Com outra caixinha na ponta, a prateleira volta ao começo: sozinho, o navegador seguiria a que estava à vista.
@@ -292,14 +341,17 @@ export const caixinhasVazias = (quantas, classe = "grade") => h("div", { class: 
 
 const opcao = ([valor, nome]) => h("option", { value: valor }, nome);
 
-/** Um seletor do próprio celular; aceso quando está filtrando. `opcoes` é [[valor, nome], ...], com {grupo, opcoes} no meio para as que andam juntas. */
-export function seletor({ rotulo, opcoes, valor = "", aoMudar }) {
+/**
+ * Um seletor do próprio celular; aceso quando está filtrando, a não ser o que só escolhe o que mostrar (`filtra` falso).
+ * `opcoes` é [[valor, nome], ...], com {grupo, opcoes} no meio para as que andam juntas.
+ */
+export function seletor({ rotulo, opcoes, valor = "", filtra = true, aoMudar }) {
   const campo = h("select", { "aria-label": rotulo, onchange: () => {
     marcar();
     aoMudar(campo.value);
   } });
   const el = h("span", { class: "seletor" }, campo);
-  const marcar = () => el.classList.toggle("aceso", campo.selectedIndex > 0);
+  const marcar = () => el.classList.toggle("aceso", filtra && campo.selectedIndex > 0);
   let oferecidas = "";
   const oferecer = (novas, escolhido = campo.value) => {
     const quais = JSON.stringify(novas);

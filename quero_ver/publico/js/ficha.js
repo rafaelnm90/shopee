@@ -5,6 +5,8 @@
 
 import { duracao, h, icone, nomeDoTipo, normalizar, nota, plural, quando } from "./base.js";
 import { IMAGENS, caixinha } from "./capa.js";
+import { andamento } from "./episodios.js";
+import { criarEpisodios } from "./ficha_episodios.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
 import { acharPaginas, comPaginas, completar, editar, estado, naLista, novidadeDe, procurandoPagina, vendoOnde } from "./nucleo.js";
 import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, explicar, lembrar, prateleira } from "./pecas.js";
@@ -25,6 +27,7 @@ export function criarFicha(raiz, { aoFechar }) {
   const frescas = new Map();
   /** Até onde cada ficha estava rolada, para o voltar cair no mesmo lugar. */
   const rolagens = new Map();
+  const episodios = criarEpisodios();
   let desenhada = "";
 
   const doTitulo = () => {
@@ -175,6 +178,7 @@ export function criarFicha(raiz, { aoFechar }) {
       chegou && h("p", { class: "novidades" }, `Chegou em ${dadosDoServico(chegou.s, ondeVer(t).find((s) => s.s === chegou.s)?.nome).nome} em ${quando(chegou.em)}.`),
       situacao && !["carregando", "pesquisando"].includes(situacao) && h("p", { class: "apoio", role: "status" }, situacao),
       ondeAssistir(t),
+      episodios.el,
       pedidoAoClaude(t),
       (t.sinopse || sobre) && h("section", null,
         h("h2", null, "Sinopse"),
@@ -190,17 +194,23 @@ export function criarFicha(raiz, { aoFechar }) {
   function desenhar() {
     if (id === null) return;
     const t = doTitulo();
+    // Os episódios se acertam sozinhos: marcar um não pode fazer a ficha inteira piscar.
+    episodios.mostrar(t);
+    const { vistos, vistoEm, ...resto } = t || {};
     // Redesenha só quando algo desta ficha mudou: a pessoa pode estar no meio da leitura.
-    const agora = JSON.stringify([t, naLista(t || { id })?.estado, situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id)]);
+    const agora = JSON.stringify([resto, naLista(t || { id })?.estado, Boolean(vistos && andamento(t).proximo), situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id)]);
     if (agora === desenhada) return;
     const mesma = desenhada && raiz.dataset.id === id;
     const rolado = raiz.scrollTop;
+    const foco = document.activeElement;
     desenhada = agora;
     raiz.dataset.id = id;
     const voltar = h("button", { type: "button", class: "botao-icone ficha-voltar", "aria-label": "Voltar", onclick: aoFechar }, icone("voltar"));
     const vazia = h("p", { class: "recado" }, situacao && situacao !== "carregando" ? situacao : estado.fonte?.automatica || estado.procurandoFonte || !estado.pronto ? "Abrindo…" : "Não achei esse título.");
     raiz.replaceChildren(voltar, h("div", { class: "ficha-corpo" }, (t ? corpo(t) : [vazia]).filter(Boolean)));
     if (mesma) raiz.scrollTop = rolado;
+    // Os episódios mudam de lugar junto com a ficha, e quem estava num deles segue nele.
+    if (episodios.el.contains(foco)) foco.focus({ preventScroll: true });
     acharPagina();
   }
 

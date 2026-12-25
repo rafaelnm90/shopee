@@ -33,6 +33,17 @@ const sequencia = (v) =>
     ? { antes: v.antes.map((f) => semVazios({ id: id(f?.id), tmdb: numero(f?.tmdb), titulo: texto(200)(f?.titulo), ano: numero(f?.ano), poster: imagem(f?.poster) })).filter((f) => f.id && f.titulo).slice(0, 40) }
     : null;
 
+/** Quantos episódios já saíram em cada temporada: [[1, 6], [2, 22]]. */
+const porTemporada = (v) => (Array.isArray(v) ? v.filter((par) => Array.isArray(par) && par.length === 2 && par.every((n) => Number.isInteger(n) && n > 0 && n < 5000)).slice(0, 120) : []);
+
+/** Os episódios vistos de cada temporada, em faixas: {"1": "1-6", "2": "1-3,5"}. */
+const vistos = (v) => {
+  const certos = Object.entries(v && typeof v === "object" ? v : {}).filter(([n, faixas]) => /^\d{1,3}$/.test(n) && typeof faixas === "string" && /^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$/.test(faixas));
+  return certos.length ? Object.fromEntries(certos) : null;
+};
+
+const data = (v) => (/^\d{4}-\d\d-\d\d$/.test(v) ? v : null);
+
 const CAMPOS = {
   id,
   tmdb: numero,
@@ -40,7 +51,7 @@ const CAMPOS = {
   titulo: texto(200),
   original: texto(200),
   ano: numero,
-  estreia: (v) => (/^\d{4}-\d\d-\d\d$/.test(v) ? v : null),
+  estreia: data,
   sinopse: texto(2000),
   sinopseEmIngles: simOuNao,
   nota: numero,
@@ -51,6 +62,12 @@ const CAMPOS = {
   temporadas: numero,
   episodios: numero,
   terminou: simOuNao,
+  porTemporada,
+  // A série numera os episódios sem recomeçar a cada temporada.
+  segueContando: simOuNao,
+  // Quando sai o próximo episódio.
+  proximoEm: data,
+  vistos,
   classificacao: texto(4),
   direcao: nomes,
   elenco: nomes,

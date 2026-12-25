@@ -30,6 +30,9 @@ async function porNaLista({ pagina, botao }, ...nomes) {
   await botao("Limpar a busca").click();
 }
 
+/** Espera o painel do episódio da vez, na ficha, dizer isto. */
+const daVez = (pagina, frase) => pagina.waitForFunction((f) => document.querySelector("#ficha .da-vez")?.innerText.replace(/\s+/g, " ").includes(f), frase);
+
 /** Espera a mudança chegar ao servidor. */
 const tudoSalvo = (pagina) => pagina.waitForFunction(() => localStorage.getItem("quero-ver:saida") === "[]");
 
@@ -115,7 +118,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await primeiraVez(antigo);
     await porNaLista(antigo, "Duna", "Dark");
     await antigo.elo(/^Dark,/).click();
-    await antigo.botao("Já vi").click();
+    await antigo.botao("Já vi tudo").click();
     await tudoSalvo(antigo.pagina);
     await antigo.fechar();
 
@@ -479,6 +482,132 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo("Minha lista").click();
     assert.deepEqual((await c.cartazes("Já vi")).sort(), ["Matrix", "Matrix Reloaded", "Matrix Revolutions"]);
     assert.deepEqual(await c.cartazes("Para ver"), ["Matrix Resurrections"]);
+    await c.fechar();
+  });
+
+  naCasa("a série episódio por episódio: marca na ficha, segue na prateleira, e o sorteio continua do próximo", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "The Last of Us");
+    const ficha = pagina.locator("#ficha");
+    await elo(/^The Last of Us,/).click();
+    await daVez(pagina, "Comece pelo T1 E1 Piloto 52 min · 16 episódios");
+    await botao("Vi este").click();
+    await pagina.getByText("The Last of Us: T1 E1 visto.").waitFor();
+    await daVez(pagina, "O próximo é o T1 E2 A Chegada 52 min · Você viu 1 de 16");
+    await botao("Desfazer").click();
+    await daVez(pagina, "Comece pelo");
+
+    // Quem já está adiantada marca o último que viu, e os de antes vão num toque.
+    await botao("Ver os episódios").click();
+    const temporada = ficha.getByLabel("Temporada");
+    assert.deepEqual(await temporada.locator("option").allTextContents(), ["Temporada 1", "Temporada 2"]);
+    await temporada.selectOption("Temporada 2");
+    await botao("T2 E3, O Segredo").click();
+    await pagina.getByText("Viu também os 11 de antes?").waitFor();
+    await c.fiscalizar("a pessoa pulou para a frente");
+    await botao("Vi", pagina.locator("#aviso")).click();
+    await daVez(pagina, "T2 E4 A Volta 52 min · Você viu 12 de 16");
+    assert.deepEqual(await temporada.locator("option").allTextContents(), ["Temporada 1 · vista", "Temporada 2 · 3 de 7"]);
+    assert.equal(await ficha.locator(".episodio[aria-pressed=true]").count(), 3);
+    await botao("T2 E3, O Segredo").click();
+    await daVez(pagina, "T2 E3 O Segredo");
+    await botao("T2 E3, O Segredo").click();
+    await c.fiscalizar("a lista dos episódios");
+
+    await botao("Voltar").click();
+    assert.deepEqual(await c.cartazes("Assistindo"), ["The Last of Us"]);
+    await elo(/^The Last of Us,.*, ver t2 e4$/).waitFor();
+    await c.fiscalizar("a prateleira das começadas");
+    await botao("Vi T2 E4 de The Last of Us").click();
+    await botao("Vi T2 E5 de The Last of Us").waitFor();
+    await tudoSalvo(pagina);
+    await pagina.reload();
+    await botao("Vi T2 E5 de The Last of Us").waitFor();
+
+    await elo("Sortear").click();
+    await botao("Sortear").click();
+    await pagina.getByText("Continue no T2 E5, “Do Outro Lado”.").waitFor();
+    assert.match(await c.letreiro(), /T2 E5 · 52 min · HBO Max$/);
+    await c.fiscalizar("a série começada no sorteio");
+    await botao("Vi este episódio").click();
+    await pagina.getByText("Continue no T2 E6, “A Carta”.").waitFor();
+    await c.fechar();
+  });
+
+  naCasa("a série em dia espera o próximo episódio fora do sorteio, e a que acabou vai para Já vi", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Dan Da Dan", "Fleabag");
+    const ficha = pagina.locator("#ficha");
+    const verTudo = async (nome) => {
+      await elo(new RegExp(`^${nome},`)).click();
+      await botao("Ver os episódios").click();
+      for (const qual of ["Temporada 1", "Temporada 2"]) {
+        await ficha.getByLabel("Temporada").selectOption(qual);
+        await botao("Vi todos").click();
+        await botao("Desmarcar").waitFor();
+      }
+    };
+    await verTudo("Dan Da Dan");
+    await ficha.getByText("Você viu os 22 episódios").waitFor();
+    await ficha.locator(".da-vez").getByText("O próximo sai em 07/01/2099.").waitFor();
+    // A 2ª temporada segue a conta da primeira: do 13 ao 22, e os dois que ainda vão sair.
+    await ficha.locator(".por-sair").first().waitFor();
+    assert.deepEqual(await ficha.locator(".episodio-numero").allTextContents(), Array.from({ length: 12 }, (_, i) => String(13 + i)));
+    assert.deepEqual(await ficha.locator(".por-sair .apoio").allTextContents(), ["Sai em 07/01/2099", "Ainda sem data"]);
+    await c.fiscalizar("a série em dia");
+    // Tirada da lista, a série não guarda o que a pessoa viu; desfeito, volta tudo.
+    await botao("Na lista").click();
+    await daVez(pagina, "Comece pelo T1 E1");
+    assert.equal(await ficha.locator(".episodio[aria-pressed=true]").count(), 0);
+    await botao("Desfazer").click();
+    await daVez(pagina, "Você viu os 22 episódios");
+    await botao("Voltar").click();
+    await elo(/^Dan Da Dan,.*, em dia$/).waitFor();
+    assert.equal(await pagina.getByRole("heading", { name: /^Assistindo/ }).isHidden(), true);
+
+    await elo("Sortear").click();
+    await pagina.getByText("1 título no sorteio").waitFor();
+    await botao("Sortear").click();
+    await pagina.getByText("Comece pelo T1 E1, “Piloto”.").waitFor();
+    await elo("Minha lista").click();
+    await verTudo("Fleabag");
+    await pagina.getByText("Fleabag acabou e foi para Já vi.").waitFor();
+    await ficha.getByText("A série acabou.").waitFor();
+    await botao("Voltar").click();
+    assert.deepEqual(await c.cartazes("Já vi"), ["Fleabag"]);
+    await elo("Sortear").click();
+    await botao("Sortear outro").waitFor();
+    await pagina.locator("[aria-label=Sorteio]").getByLabel("Tipo", { exact: true }).selectOption({ label: "Séries" });
+    await pagina.getByText("Você está em dia").waitFor();
+    await c.fiscalizar("em dia no sorteio");
+    await c.fechar();
+  });
+
+  naCasa("a temporada comprida vem em partes, e cada uma abre no episódio da vez", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "One Piece: A Série");
+    const ficha = pagina.locator("#ficha");
+    await elo(/^One Piece/).click();
+    await botao("Ver os episódios").click();
+    const temporada = ficha.getByLabel("Temporada");
+    assert.deepEqual(await temporada.locator("option").allTextContents(), ["T1 · 1 a 50", "T1 · 51 a 100", "T1 · 101 a 120"]);
+    await temporada.selectOption("T1 · 51 a 100");
+    assert.equal(await ficha.locator(".episodio").count(), 50);
+    await botao("T1 E60, Episódio 60").click();
+    await pagina.getByText("Viu também os 59 de antes?").waitFor();
+    await botao("Vi", pagina.locator("#aviso")).click();
+    await daVez(pagina, "Você viu 60 de 120");
+    await c.fiscalizar("a temporada em partes");
+    await tudoSalvo(pagina);
+    await pagina.reload();
+    await botao("Ver os episódios").click();
+    assert.equal(await temporada.inputValue(), "1-51");
     await c.fechar();
   });
 

@@ -1,16 +1,17 @@
 /**
  * O sorteio: para quando a pessoa quer ver algo e não sabe o quê. As caixinhas correm na prateleira e param na sorteada,
  * que sai da lista dela ou do catálogo inteiro de um streaming, sempre com os filtros que ela escolher. Quando a sorteada
- * é a continuação de um filme que a pessoa ainda não viu, a fita volta até ele: as sequências são vistas na ordem
- * (README.md, Decisões do Rafael).
+ * é a continuação de um filme que a pessoa ainda não viu, a fita volta até ele: as sequências são vistas na ordem. E a
+ * série começada continua do próximo episódio (README.md, Decisões do Rafael).
  */
 
-import { ErroDaFonte, avisar, esperar, h, icone, linhaCurta, plural, semMovimento } from "./base.js";
+import { ErroDaFonte, avisar, diaMarcado, duracao, esperar, h, hoje, icone, linhaCurta, plural, semMovimento } from "./base.js";
 import { caixinha } from "./capa.js";
+import { andamento, emDia, sigla } from "./episodios.js";
 import { cartazesDaFita, escolhasDeAno, filtrar, oQueTemNaLista, ondeVer, porVerNaOrdem, sortear } from "./filtros.js";
 import { generosDe } from "./generos.js";
-import { acharPaginas, aprenderSequencias, comPaginas, estado, lista, marcarVisto, naLista } from "./nucleo.js";
-import { botaoJaVi, botaoQuero, conhecidos, eloDeFora, explicar, lembrar, letreiro, recado, segmentos, seletor } from "./pecas.js";
+import { acharPaginas, aprenderSequencias, comPaginas, estado, lista, marcarVisto, naLista, temporadaDe } from "./nucleo.js";
+import { botaoJaVi, botaoQuero, conhecidos, eloDeFora, explicar, lembrar, letreiro, recado, segmentos, seletor, viEpisodio } from "./pecas.js";
 import { caminhoNoServico } from "./servicos.js";
 import { criarTrilho } from "./trilho.js";
 
@@ -76,7 +77,9 @@ export function criarTelaSorteio() {
     h("div", { class: "filtros-do-sorteio" }, tipo.el, genero.el, ano.el, nota.el, tempo.el, soOsMeus.el));
 
   const daLista = () => deOnde === "lista";
-  const paraVer = () => lista().filter((t) => t.estado === "quero");
+  const queroVer = () => lista().filter((t) => t.estado === "quero");
+  /** Sem as séries de que a pessoa já viu tudo o que saiu: até o episódio novo, não há o que ver nelas. */
+  const paraVer = () => queroVer().filter((t) => !emDia(t));
   /** O que vale nos dois: o tipo, o gênero, os anos e o tempo. */
   const escolhas = () => ({ tipo: filtro.tipo, genero: filtro.genero, anos: filtro.anos, ate: Number(filtro.ate) });
   const candidatos = () => {
@@ -160,6 +163,7 @@ export function criarTelaSorteio() {
       if (titulos.length) return { titulos, conta: `${plural(titulos.length, "título", "títulos")} no sorteio` };
       return { titulos, conta: "Nada no sorteio", vazio: paraVer().length
         ? recado("Nada com esses filtros", "Mude os filtros aqui embaixo para voltar a sortear.")
+        : queroVer().length ? recado("Você está em dia", "As séries da sua lista esperam episódio novo. Ponha outros títulos para sortear.", ["Ver os catálogos", "#catalogos"])
         : recado("Sua lista está vazia", "O sorteio tira um título do que você quer ver. Ponha alguns primeiro.", ["Ver os catálogos", "#catalogos"]) };
     }
     const { total, itens = [], erro } = catalogo;
@@ -220,7 +224,23 @@ export function criarTelaSorteio() {
       const foraDoStreaming = !daLista() && t.onde && !ondeVer(t).some((s) => trilho.ids().includes(s.s));
       return ["Saiu ", h("a", { class: "elo", href: `#t-${sorteado.id}` }, sorteado.titulo), `, mas este vem antes${foraDosFiltros ? ", mesmo fora dos filtros" : foraDoStreaming ? `, e não está ${trilho.em()}` : ""}.`];
     }
-    return t.tipo === "filme" && !t.sequencia ? ["Não consegui ver se ele é continuação de outro filme."] : [];
+    if (t.tipo === "serie") return daSerie(t);
+    return t.sequencia ? [] : ["Não consegui ver se ele é continuação de outro filme."];
+  }
+
+  /** O que se sabe do episódio da vez: {proximo, vistos, total} e, quando o TMDB responde, o `sobre` dele. */
+  function episodioDe(t) {
+    if (t.tipo !== "serie" || !t.porTemporada || t.estado === "visto") return {};
+    const agora = andamento(t);
+    return { ...agora, sobre: agora.proximo && temporadaDe(t, agora.proximo.temporada)?.[agora.proximo.episodio - 1] };
+  }
+
+  /** De que episódio a pessoa continua, ou por qual começa. */
+  function daSerie(t) {
+    const { proximo, vistos, total, sobre } = episodioDe(t);
+    if (!total) return [];
+    if (!proximo) return ["Você está em dia.", t.proximoEm > hoje() && ` O próximo episódio sai em ${diaMarcado(t.proximoEm)}.`].filter(Boolean);
+    return [`${vistos ? "Continue no" : "Comece pelo"} ${sigla(t, proximo)}${sobre?.nome ? `, “${sobre.nome}”` : ""}.`];
   }
 
   /** Mostra o indicado: o primeiro ainda por ver do que saiu. */
@@ -236,12 +256,15 @@ export function criarTelaSorteio() {
     acharPaginas([t]);
     const melhor = ondeVerO(t);
     const caminho = melhor && caminhoNoServico(melhor, t.titulo);
+    const { proximo, vistos, sobre } = episodioDe(t);
+    const daObra = proximo && vistos ? [sigla(t, proximo), duracao(sobre?.minutos || t.duracao)] : linhaCurta(t).split(" · ");
     // Cada dado fica inteiro na linha: "3 temporadas" não se parte no meio.
-    const dados = [...linhaCurta(t).split(" · "), melhor?.nome].filter(Boolean).map((dado) => dado.replaceAll(" ", "\u00a0"));
+    const dados = [...daObra, melhor?.nome].filter(Boolean).map((dado) => dado.replaceAll(" ", "\u00a0"));
     topo.escrever({ cima: antes.length ? "Antes, veja" : "Hoje tem", nome: t.titulo, baixo: dados.join(" · ") });
     acoes.replaceChildren(
       ...[
         caminho && caminho.como !== "fora" && eloDeFora(caminho.href, "botao aceso", `Abrir ${melhor.nome}`, icone("abrir")),
+        proximo && h("button", { type: "button", class: "botao", onclick: () => viEpisodio(t, proximo) }, icone("feito"), "Vi este episódio"),
         !daLista() && botaoQuero(t),
         // Quem já viu o que a lista ainda não sabe diz aqui, e a fita anda para o seguinte.
         antes.length ? h("button", { type: "button", class: "botao", onclick: jaVi([t]) }, icone("olho"), "Já vi este") : botaoJaVi(t),

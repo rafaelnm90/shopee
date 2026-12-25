@@ -164,6 +164,26 @@ test("a ficha do TMDB: tempo, classificação do Brasil, trailer em português, 
   await assert.rejects(fonte.detalhar({ id: "manual-x" }), { motivo: "sumiu" });
 });
 
+test("os episódios de uma série no TMDB: os que já saíram em cada temporada, o dia do próximo e o nome de cada um", async () => {
+  const { fonte, pedidos } = doTmdb();
+  const episodios = async (numero) => {
+    const { porTemporada, segueContando, proximoEm, terminou } = await fonte.detalhar({ id: `serie-${numero}` });
+    return { porTemporada, segueContando, proximoEm, terminou };
+  };
+  assert.deepEqual(await episodios(70523), { porTemporada: [[1, 9], [2, 9], [3, 9]], segueContando: false, proximoEm: null, terminou: true }, "os especiais ficam de fora");
+  assert.deepEqual(await episodios(240411), { porTemporada: [[1, 12], [2, 10]], segueContando: true, proximoEm: "2099-01-07", terminou: false }, "dos 12 anunciados, saíram 10: o último é o 22, contado desde a primeira");
+  const segunda = await fonte.temporada({ tmdb: 240411 }, 2);
+  assert.deepEqual([segunda.length, segunda[0], segunda[10].estreia, segunda[11].estreia], [12, { nome: "Piloto", minutos: 52, estreia: "2024-10-04" }, "2099-01-07", null]);
+  assert.deepEqual(pedidos.at(-1), { caminho: "tv/240411/season/2", p: { language: "pt-BR" } });
+  assert.equal((await fonte.detalhar({ id: "filme-438631" })).porTemporada, undefined);
+
+  const ficha = (campos) => fonteTmdb({ perguntar: async () => ({ id: 5, name: "Série", ...campos }) }).detalhar({ id: "serie-5" });
+  const seasons = [{ season_number: 0, episode_count: 40 }, { season_number: 1, episode_count: 22 }, { season_number: 2, episode_count: 11 }, { season_number: 3, episode_count: 8 }];
+  assert.deepEqual((await ficha({ seasons, last_episode_to_air: { season_number: 2, episode_number: 7 } })).porTemporada, [[1, 22], [2, 7]], "a temporada anunciada ainda não conta");
+  assert.equal((await ficha({ seasons, last_episode_to_air: null })).porTemporada, undefined, "a que ainda não estreou");
+  assert.equal((await ficha({})).porTemporada, undefined);
+});
+
 test("a sequência de um filme no TMDB: os que vêm antes, na ordem da estreia e sem o que ainda não estreou", async () => {
   const { fonte, pedidos } = doTmdb();
   const antes = async (numero) => (await fonte.detalhar({ id: `filme-${numero}` })).sequencia?.antes.map((f) => f.titulo);

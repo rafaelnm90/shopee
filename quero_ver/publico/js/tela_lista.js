@@ -1,13 +1,15 @@
 /**
- * A tela inicial, a locadora: o letreiro, a busca e as prateleiras do que a pessoa quer ver, do que ela pode gostar e do
- * que ela já viu. Cada prateleira mostra os mais recentes; a lista inteira, com os filtros, fica na estante.
+ * A tela inicial, a locadora: o letreiro, a busca e as prateleiras das séries começadas, do que a pessoa quer ver, do que
+ * ela pode gostar e do que ela já viu. Cada prateleira mostra os mais recentes; a lista inteira, com os filtros, fica na
+ * estante.
  */
 
 import { h, icone, plural } from "./base.js";
 import { criarBusca } from "./busca.js";
+import { andamento } from "./episodios.js";
 import { ordenar } from "./filtros.js";
 import { estado, lista, novidadeDe } from "./nucleo.js";
-import { caixinhasVazias, cartaoDaLista, convite, letreiro, prateleira } from "./pecas.js";
+import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, convite, letreiro, prateleira } from "./pecas.js";
 import { dadosDoServico } from "./servicos.js";
 import { criarSugestoes } from "./sugestoes.js";
 
@@ -22,11 +24,12 @@ export function criarTelaLista({ aoVerTudo }) {
     evento.preventDefault();
     aoVerTudo(qual);
   } }, "Ver tudo", icone("depois"));
+  const assistindo = prateleira(cartaoDaComecada, { nome: "Assistindo" });
   const paraVer = prateleira(cartaoDaLista, { nome: "Para ver", acao: verTudo("quero", "Ver tudo o que quero ver") });
   const jaVi = prateleira(cartaoDaLista, { nome: "Já vi", acao: verTudo("visto", "Ver tudo o que já vi") });
   const sugestoes = criarSugestoes();
 
-  const minha = h("div", null, novidades, paraVer.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
+  const minha = h("div", null, novidades, assistindo.el, paraVer.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
   const busca = criarBusca({ nome: "lista", aoAbrir: (aberta) => {
     // Com o teclado aberto sobra meia tela: o letreiro sai para os resultados caberem.
     topo.el.hidden = minha.hidden = aberta;
@@ -61,6 +64,10 @@ export function criarTelaLista({ aoVerTudo }) {
     const quer = todos.filter((t) => t.estado === "quero");
     const viu = todos.filter((t) => t.estado === "visto").sort((a, b) => (b.vistoEm || 0) - (a.vistoEm || 0));
     mostrarNovidades(quer);
+    // As que estão à espera de um episódio novo não têm o que ver agora.
+    const comecadas = quer.filter((t) => t.vistos && andamento(t).proximo);
+    assistindo.el.hidden = !comecadas.length;
+    assistindo.mostrar(comecadas, { contagem: `— ${comecadas.length}` });
     paraVer.mostrar(quer.slice(0, NA_PRATELEIRA), {
       contagem: quer.length ? `— ${plural(quer.length, "título", "títulos")}` : "",
       quantosTem: quer.length,

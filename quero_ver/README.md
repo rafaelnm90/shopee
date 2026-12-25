@@ -40,6 +40,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   eu posso escolher o gênero do filme ou série, se eu quero ver apenas filme ou apenas série, e o ano de lançamento [...] e
   em qual aplicativo". Por isso o sorteio tem o Dos streamings, que tira do catálogo inteiro: sem escolher uma nota, sai
   qualquer título, e não só os bem avaliados. Só não sai o que já está na lista ou em Já vi.
+- 25/12/2026: "Se tiver como fazer episódio por episódio de série, seria bom, porque quando eu aleatorizar uma série e eu já
+  assisti alguns episódios, então ele vai começar a partir do próximo episódio e não do começo da série." Por isso a ficha da
+  série tem a lista dos episódios, a começada fica na prateleira Assistindo e o sorteio diz de qual continuar. O próximo é o
+  que vem depois do último visto: quem pulou um episódio não volta a ele. A série em dia, à espera de episódio novo, fica
+  fora do sorteio, e a que ele viu inteira e não vai ter mais episódios vai sozinha para Já vi.
 
 ## Onde fica cada coisa
 
@@ -59,6 +64,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
     (`sugestoes.js`); a lista inteira, com os filtros, é a estante (`tela_estante.js`).
   - `pecas.js`, `capa.js`, `streamings.js` e `trilho.js`: o que as telas dividem, como o letreiro, a prateleira, a caixinha
     e a fila dos streamings.
+  - `episodios.js` e `ficha_episodios.js`: os episódios de cada série, qual é o próximo e a parte deles na ficha.
   - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
 - `publico/sw.js`: o funcionamento sem internet.
 - `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a pasta da versão do Claude e os ícones.
@@ -66,7 +72,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
 ## Mexer e conferir
 
 ```bash
-npm test                             # tudo, em uns 30 segundos; sem internet e sem chave
+npm test                             # tudo, em menos de um minuto; sem internet e sem chave
 npm run ver                          # abre em http://localhost:8787, com um TMDB de mentira
 npm run carimbar                     # depois de mexer em publico/: sem isso o celular segue na versão antiga
 node ferramentas/para_o_claude.mjs PASTA   # a pasta para publicar a versão do Claude

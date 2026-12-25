@@ -4,7 +4,7 @@
  * mudou qualquer um, muda ela, e o celular troca a casca inteira na próxima abertura.
  */
 
-const VERSAO = "adedf6a4e3";
+const VERSAO = "e799bd9a35";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -15,7 +15,9 @@ const ARQUIVOS = [
   "/js/busca.js",
   "/js/capa.js",
   "/js/claude.js",
+  "/js/episodios.js",
   "/js/ficha.js",
+  "/js/ficha_episodios.js",
   "/js/filtros.js",
   "/js/generos.js",
   "/js/guarda.js",

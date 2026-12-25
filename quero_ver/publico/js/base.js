@@ -120,6 +120,13 @@ export function quando(ms) {
   return new Date(ms).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 }
 
+/** "2027-01-07" vira "07/01", com o ano quando faltam mais de seis meses. */
+export function diaMarcado(data, agora = Date.now()) {
+  const dia = new Date(`${data}T12:00:00`);
+  const longe = dia - agora > 183 * 24 * 60 * 60 * 1000;
+  return dia.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", ...(longe && { year: "numeric" }) });
+}
+
 export const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
 
 export const semMovimento = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
