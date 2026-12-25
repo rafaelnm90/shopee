@@ -42,6 +42,13 @@ node ferramentas/para_o_claude.mjs PASTA   # a pasta para publicar a versão do 
 
 No `npm run ver`, a chave do TMDB é `chave-de-mentira-para-o-teste`.
 
+## Atualizar a versão do Claude
+
+É o artifact "Quero Ver", privado, na conta do Rafael. Montar a pasta com o `para_o_claude.mjs`, publicar por cima só os
+arquivos que mudaram e manter as permissões dele: `db` (a lista), `sample` com `webSearch` (a pesquisa) e `ui` com
+`claims: "all"` (sem a barra do Claude em cima do app). O banco não muda com a página: a lista de quem já usa continua lá,
+então os campos guardados (`publico/js/titulo.js`) nunca mudam de nome.
+
 ## Publicar na Cloudflare
 
 `npm run publicar`, ou ligar o repositório em Workers & Pages e deixar a Cloudflare publicar a cada mudança. O banco D1 é
