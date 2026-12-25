@@ -85,7 +85,7 @@ ID_DE_CAMPEAO = re.compile(r"(?:^|[^a-z])campeao_")
 OLHADOS_DAS_LOJAS, GUARDADOS_DAS_LOJAS, LOJAS_NA_FRENTE = 6, 2, 2
 ID_DE_EXCLUSIVA = re.compile(r"(?:^|[^a-z])exclusiva_")
 # Os dos produtos da próxima data do comércio (videos_da_epoca). NO_COMECO: quantos daqui vão na frente da fila, ao todo.
-DA_EPOCA_NA_FRENTE, NO_COMECO = 2, 8
+DA_EPOCA_NA_FRENTE, NO_COMECO = 2, 7
 ID_DA_EPOCA = re.compile(r"(?:^|[^a-z])epoca_")
 # O comercial que o servidor faz com a foto do anúncio (comercial_da_foto): o das Ofertas Exclusivas entra na vez delas, e o dos
 # produtos em alta, um por vez, depois dos outros.

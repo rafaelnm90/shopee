@@ -21,6 +21,8 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
   (20/12 e 24/12).
 - **A variedade:** o humor, o dinâmico e o normal se revezam, sem padrão que se adivinha (20/12 e 22/12).
 - **A voz natural,** do gênero de quem aparece, no tempo da boca, falando como uma amiga, sem silêncio parado no meio (20/11 a 24/12).
+- **A cara de anúncio:** o produto de pé, com sol, sombra de planta e a câmera andando devagar, no lugar da foto parada ("tipo de
+  anúncio, né? ... ficou uma pegada boa, que eu gosto", 25/12).
 - **O produto o tempo todo à vista,** usado de verdade, com a legenda pequena embaixo e a palavra forte na cor de destaque (12/11).
 - **O detalhe que acompanha a fala:** o contorno que anda com a frase lida, o ícone fino, o brilho do próprio produto (24/12).
 
