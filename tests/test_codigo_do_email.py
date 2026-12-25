@@ -9,7 +9,8 @@ import cursos_robo
 from conftest import consultar
 
 AGORA = datetime(2026, 12, 25, 16, 33, tzinfo=ce.fuso_horario)
-CORPO = "Olá, tudo bem? Copie e cole o código de autenticação abaixo para verificar o seu acesso.\n\n 402913\n\nO código expira em 15 minutos."
+CORPO = ("Olá, tudo bem? Copie e cole o código de autenticação abaixo para verificar o seu acesso.\n\n 402913\n\n"
+         "O código expira em 15 minutos.")
 
 
 def _linha(texto, y=600, altura=220, clicavel="true"):

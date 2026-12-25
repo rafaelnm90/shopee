@@ -6,8 +6,9 @@ O nao_postados acha cada um na conversa e baixa o vídeo. Aqui ficam a tela, a c
 produto postado há pouco, dois vídeos do mesmo produto, o que já está no Perfil) e o envio, um por vez, na tarefa.
 
 O Claude também abre um pedido (avisar.yml, acao=nao-postados: painel_nao_postados.py claude levantar) que fica seguro até ele olhar cada
-vídeo: as folhas e os textos vão num caso (casos_robo), e ele devolve o que vai, o que fica de lado e o texto que mudou, cifrado
-(rotinas.py cifrar): {"mandar": [chaves] ou "todos", "de_lado": {chave: porquê}, "textos": {chave: {"titulo", "comentario", "nome"}}}.
+vídeo: as folhas e os textos vão num caso (casos_robo), e ele devolve o que vai, o que fica de lado, o texto que mudou e o vídeo que ele
+refez (o mudanca_*.mp4 do pacote dos editados), cifrado (rotinas.py cifrar): {"mandar": [chaves] ou "todos", "de_lado": {chave: porquê},
+"textos": {chave: {"titulo", "comentario", "nome"}}, "refeitos": {chave: arquivo}}.
 
 Usado por: bot_mestre (router e tarefa) e avisar.yml. Pedido do Rafael (25/12/2026): DECISOES.md, Shopee Vídeo.
 """
@@ -16,6 +17,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 from collections import Counter
 from datetime import datetime, timedelta
@@ -28,6 +30,7 @@ from aiogram.types import FSInputFile, InlineKeyboardButton, KeyboardButton
 import apelacoes_shopee_video as apelacoes
 import assistente_shopee_video as assistente
 import casos_robo
+import mudancas_rafael
 import nao_postados
 import painel_shopee_video as painel
 import registro_processos
@@ -55,10 +58,14 @@ CALLBACK_DE_LADO, BOTAO_DE_LADO = "nao_postados:lado:", "Não quero este ❌"
 # Por que um vídeo fica de fora, nas palavras do resumo ("3 já estão no seu Perfil").
 NO_PERFIL, SEM_ANUNCIO = "já no Perfil", "sem o anúncio"
 DA_FESTA, POSTADO_HA_POUCO, MESMO_PRODUTO = "da festa que passou", "produto postado há pouco", "mesmo produto de outro"
-DITO = {NO_PERFIL: "já está(ão) no seu Perfil", SEM_ANUNCIO: "de anúncio que saiu da Shopee",
-        DA_FESTA: "que só servia(m) para a festa que passou", POSTADO_HA_POUCO: "de produto que você postou há menos de 7 dias",
-        MESMO_PRODUTO: "do mesmo produto de outro que foi agora (com 7 dias entre um e outro)",
-        nao_postados.SEM_NA_CONVERSA: "que não está(ão) mais na nossa conversa", nao_postados.SEM_O_ARQUIVO: "que não baixou(aram)"}
+DITO = {NO_PERFIL: ("já está no seu Perfil", "já estão no seu Perfil"),
+        SEM_ANUNCIO: ("é de um anúncio que saiu da Shopee", "são de anúncios que saíram da Shopee"),
+        DA_FESTA: ("só servia para a festa que passou", "só serviam para a festa que passou"),
+        POSTADO_HA_POUCO: ("é de um produto que você postou há menos de 7 dias", "são de produtos que você postou há menos de 7 dias"),
+        MESMO_PRODUTO: ("é do mesmo produto de outro que foi agora: volta no próximo pedido",
+                        "são do mesmo produto de outro que foi agora: voltam no próximo pedido"),
+        nao_postados.SEM_NA_CONVERSA: ("não está mais na nossa conversa", "não estão mais na nossa conversa"),
+        nao_postados.SEM_O_ARQUIVO: ("não baixou da nossa conversa", "não baixaram da nossa conversa")}
 # A conta principal lê a conversa em 1 ou 2 min; o divulgacao_canal parado não segura o pedido para sempre.
 ESPERA_DA_CONTA = timedelta(minutes=20)
 VALIDADE = timedelta(days=2)
@@ -102,9 +109,13 @@ def linha_dos_pontos(agora=None):
             f"{por_dia}. Depois, pode aumentar.")
 
 
+def _videos(quantos):
+    return f"{quantos} vídeo{'' if quantos == 1 else 's'}"
+
+
 def texto_da_tela(quantos, agora=None):
     return ("📼 <b>Não Postados</b>\n\n"
-            + (f"Já te mandei <b>{quantos}</b> vídeo(s) que você ainda não postou. Eu mando de novo aqui, com o preço, o título e os "
+            + (f"Já te mandei <b>{_videos(quantos)}</b> que você ainda não postou. Eu mando de novo aqui, com o preço, o título e os "
                "passos de hoje, do que paga e vende mais para o que menos.\n\n"
                "Ficam de fora os que já estão no seu Perfil e os de anúncio que saiu da Shopee. O que você não quiser, toque em "
                f"<b>{BOTAO_DE_LADO}</b>, e ele não volta mais." if quantos else
@@ -212,10 +223,10 @@ async def conferir(lista, agora=None):
 
 
 def _versao_que_vai(video, atual):
-    """(o arquivo, a marca da capa): a 2ª versão, com a mesma capa, no lugar da 1ª, quando ela veio."""
+    """(o arquivo, a marca da capa): o que o Claude refez; a 2ª versão, com a mesma capa, quando ela veio; ou a 1ª."""
     primeira = nao_postados.arquivo(video["chave"])
     marca, perto = visualizacoes.marca_do_video(primeira), []
-    for segunda in nao_postados.segundas_de(video, atual):
+    for segunda in () if video["passos"].get("refeito") else nao_postados.segundas_de(video, atual):
         outra = visualizacoes.marca_do_video(segunda) if marca and os.path.exists(segunda) else ""
         if outra and visualizacoes.diferenca(marca, outra) <= visualizacoes.MARCA_PARECIDA:
             perto.append((visualizacoes.diferenca(marca, outra), segunda, outra))
@@ -341,9 +352,10 @@ async def _mandar(video, atual, agora):
 
 def resumo(mandados, fora):
     """O fim do pedido: quantos foram e quantos ficaram de fora, com o porquê."""
-    partes = [f"• {quantos} {DITO.get(porque, porque)}" for porque, quantos in fora.most_common()]
-    return ((f"✅ <b>Foram {mandados} vídeo(s).</b>" if mandados else "📼 Nenhum vídeo para mandar agora.")
-            + (f"\n\nFicaram de fora {sum(fora.values())}:\n" + "\n".join(partes) if partes else ""))
+    partes = [f"• {quantos} {DITO[porque][quantos > 1] if porque in DITO else porque}" for porque, quantos in fora.most_common()]
+    total = sum(fora.values())
+    return ((f"✅ <b>{'Foi' if mandados == 1 else 'Foram'} {_videos(mandados)}.</b>" if mandados else "📼 Nenhum vídeo para mandar agora.")
+            + (f"\n\n{'Ficou' if total == 1 else 'Ficaram'} de fora {total}:\n" + "\n".join(partes) if partes else ""))
 
 
 async def _acabar(atual):
@@ -365,6 +377,9 @@ def _guardar_o_caso(atual):
     lista = []
     for video in nao_postados.na_lista(BAIXADO):
         arquivo, marca = _versao_que_vai(video, atual)
+        if _ja_no_perfil(video, marca):
+            nao_postados.mudar(video["id_unico"], estado=FORA, porque=NO_PERFIL)
+            continue
         segundos = videos.duracao(arquivo) or 1
         folhas = videos.folhas_do_video_inteiro(arquivo, os.path.join(pasta, video["chave"]), por_segundo=min(2, 40 / segundos),
                                                 largura=200)
@@ -392,6 +407,12 @@ def do_claude(dados):
             if textos.get("nome"):
                 passos["nomes"] = [textos["nome"]]
             nao_postados.mudar(seguros[chave]["id_unico"], passos=passos)
+    for chave, nome in (dados.get("refeitos") or {}).items():
+        refeito = os.path.join(mudancas_rafael.PASTA_DOS_VIDEOS, os.path.basename(nome))
+        if chave in seguros and seguros[chave]["estado"] == BAIXADO and os.path.exists(refeito):
+            shutil.copy(refeito, nao_postados.arquivo(chave))
+            seguros[chave]["passos"]["refeito"] = True
+            nao_postados.mudar(seguros[chave]["id_unico"], passos=seguros[chave]["passos"])
     mandar = dados.get("mandar") or []
     vao = [chave for chave, video in seguros.items() if video["estado"] == BAIXADO and (mandar == "todos" or chave in mandar)]
     for chave in vao:

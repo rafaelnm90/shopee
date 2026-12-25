@@ -179,9 +179,9 @@ def test_voltam_os_que_ele_nao_postou_do_que_paga_mais_para_o_que_menos(base):
     assert asv.BOTAO_OUTRO not in do_tenis[0]
     # O cupom daquele dia e o Natal saem do título.
     assert "Porta-joias 💍 #joias" in das_joias[0] and "cupom" not in das_joias[0].lower() and "#natal" not in das_joias[0]
-    assert "Foram 2 vídeo(s)" in fim[0] and "Ficaram de fora 4" in fim[0]
-    assert "1 de anúncio que saiu da Shopee" in fim[0] and "1 que só servia(m) para a festa que passou" in fim[0]
-    assert "1 do mesmo produto de outro" in fim[0] and "1 que não está(ão) mais na nossa conversa" in fim[0]
+    assert "Foram 2 vídeos." in fim[0] and "Ficaram de fora 4" in fim[0]
+    assert "1 é de um anúncio que saiu da Shopee" in fim[0] and "1 só servia para a festa que passou" in fim[0]
+    assert "1 é do mesmo produto de outro" in fim[0] and "1 não está mais na nossa conversa" in fim[0]
     # A capa fica guardada, para a leitura do Perfil achar o que ele postar sem o Postei ✅, e o disco fica limpo.
     assert consultar("SELECT capa, reenviado_em FROM shopee_video_enviados WHERE id_unico = 'viral:tenis'") == (
         "00000000000000fe", "2026-12-25 18:00:00")
@@ -201,7 +201,7 @@ def test_o_que_ja_esta_no_perfil_fica_de_fora_e_conta_como_postado(base, monkeyp
     monkeypatch.setattr(robo, "marcas_dos_posts", lambda: [("2026-11-20 10:00:00", "0f0f0f0f0f0f0f0f")])
     np.pedir(tela.os_mandados(AGORA), agora=AGORA)
     _ate_o_fim(Conta(conversa))
-    assert base.bot.videos == [] and "1 já está(ão) no seu Perfil" in base.bot.textos[-1][0]
+    assert base.bot.videos == [] and "1 já está no seu Perfil" in base.bot.textos[-1][0]
     assert tela.os_mandados(AGORA) == [] and consultar("SELECT enviado FROM shopee_video_grade WHERE id = 1") == ("viral:tenis",)
 
 
@@ -262,10 +262,14 @@ def test_o_claude_olha_antes_e_so_libera_o_que_presta(base, monkeypatch, tmp_pat
     rodar(tela.tarefa(AGORA))
     rodar(tela.tarefa(AGORA))
     assert [video for video, *_ in base.bot.videos] == ["video 20"] and "Tênis novo 👟" in base.bot.textos[1][0] and np.pedido()
-    assert tela.do_claude({"mandar": "todos"}) == (1, 0, 0)
+    # O que ele refez vai no lugar do que estava na conversa.
+    monkeypatch.setattr(tela.mudancas_rafael, "PASTA_DOS_VIDEOS", str(tmp_path))
+    (tmp_path / "mudanca_joias.mp4").write_text("video 77", encoding="utf-8")
+    joias = lista[1]["chave"]
+    assert tela.do_claude({"mandar": "todos", "refeitos": {joias: "mudanca_joias.mp4", tenis: "mudanca_joias.mp4"}}) == (1, 0, 0)
     _ate_o_fim(conta)
-    assert [video for video, *_ in base.bot.videos] == ["video 20", "video 10"]
-    assert "Foram 2 vídeo(s)" in base.bot.textos[-1][0]
+    assert [video for video, *_ in base.bot.videos] == ["video 20", "video 77"]
+    assert "Foram 2 vídeos." in base.bot.textos[-1][0]
 
 
 def test_a_conta_que_nao_le_e_a_queda_que_se_repete_nao_seguram_o_pedido(base, monkeypatch):
@@ -297,7 +301,7 @@ def test_o_download_que_cai_tenta_de_novo_e_depois_fica_de_fora(base):
     conta.download_media = cai
     np.pedir(tela.os_mandados(AGORA), agora=AGORA)
     _ate_o_fim(conta)
-    assert "1 que não baixou(aram)" in base.bot.textos[-1][0] and np._falhas == {"viral:tenis": np.VEZES_DO_DOWNLOAD}
+    assert "1 não baixou da nossa conversa" in base.bot.textos[-1][0] and np._falhas == {"viral:tenis": np.VEZES_DO_DOWNLOAD}
 
 
 def test_a_tela_diz_quantos_sao_e_o_cuidado_com_os_pontos(base, Msg, Est, monkeypatch):
@@ -309,7 +313,7 @@ def test_a_tela_diz_quantos_sao_e_o_cuidado_com_os_pontos(base, Msg, Est, monkey
     monkeypatch.setattr(apelacoes, "pontos_de_agora", lambda *_a, **_k: 8)
     rodar(tela.mostrar(aberta, est))
     texto = aberta.saidas[-1]
-    assert "<b>1</b> vídeo(s)" in texto and "<b>8 pontos</b>, e com 9 a Shopee para a conta por 7 dias" in texto and "por dia" in texto
+    assert "<b>1 vídeo</b>" in texto and "<b>8 pontos</b>, e com 9 a Shopee para a conta por 7 dias" in texto and "por dia" in texto
     toque = Msg("Mandar Todos 📼")
     rodar(tela.mandar_de_novo(toque, est))
     assert "Pedido anotado" in toque.saidas[0] and np.pedido()["quantos"] == 0
