@@ -23,6 +23,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 24/12/2026: "Eu estava pensando em algo mais ou menos assim", com o vídeo de um app de locadora. Por isso o visual:
   parede azul, letreiro de neon, caixinhas com lombada e etiqueta em prateleiras de madeira, a posição embaixo de cada
   prateleira, a "Você também pode gostar" e o recado do rodapé.
+- 25/12/2026: "Se no sorteio for selecionado o matrix 2 e eu não assisti o 1 o sorteio deve me indicar o 1 e não o 2, pois
+  tenho q ver na ordem". Por isso o sorteio indica o primeiro filme da sequência ainda por ver, mesmo o que não está na
+  lista ou não passa nos filtros, com o Já vi este para quem já viu.
+- 25/12/2026: "Qndo eu flclocar abrir no streaming está abrindo em outro site e não no link do filme no streaming em si".
+  Por isso o Abrir vai à página do título dentro do streaming e, sem ela, à busca ou à entrada dele, nunca a outro site.
 
 ## Onde fica cada coisa
 
@@ -32,6 +37,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `nucleo.js`: a lista na memória e o que acontece quando se mexe nela. As telas só falam com ele.
   - `guarda.js`: onde a lista fica (celular e internet, ou banco do artifact).
   - `tmdb.js` e `claude.js`: de onde vêm os dados. Os dois entregam o título no mesmo formato.
+  - `servicos.js` e `paginas.js`: os streamings, como é a página de um título em cada um e as que já foram conferidas.
+    As que faltam, o `nucleo.js` procura: pelo Claude ou, no app instalado, pelo Wikidata.
   - `filtros.js`: filtro, ordem, gosto e sorteio, e o que as pesquisas do Claude já acharam para cada escolha.
   - `tela_*.js`, `ficha.js`, `porta.js`: as telas. A inicial (`tela_lista.js`) junta a busca (`busca.js`), as prateleiras
     e as sugestões (`sugestoes.js`); a lista inteira, com os filtros, é a estante (`tela_estante.js`).

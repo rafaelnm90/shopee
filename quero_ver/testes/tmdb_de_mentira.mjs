@@ -1,6 +1,7 @@
 /**
  * Um TMDB de mentira para os testes: responde nos mesmos caminhos e no mesmo formato, com uns poucos títulos inventados
  * a partir de títulos de verdade. Os números de provedor são os que o TMDB usa no Brasil para os serviços mais comuns.
+ * Junto dele, o Wikidata, com a página de alguns desses títulos nos streamings.
  */
 
 const PROVEDORES = {
@@ -34,6 +35,35 @@ const TITULOS = [
   [240411, "tv", "Dan Da Dan", "ダンダダン", "2024-10-04", [16, 35, 10765], 2, 8.6, [8, 283], [], "16"],
 ];
 
+/** Só aparecem na busca, para não mudar a ordem dos catálogos. */
+const SO_NA_BUSCA = [
+  [603, "movie", "Matrix", "The Matrix", "1999-03-31", [28, 878], 136, 8.2, [1899], [2], "14"],
+  [604, "movie", "Matrix Reloaded", "The Matrix Reloaded", "2003-05-15", [28, 878], 138, 7.1, [1899], [2], "14"],
+  [605, "movie", "Matrix Revolutions", "The Matrix Revolutions", "2003-11-05", [28, 878], 129, 6.7, [], [2, 3], "14"],
+  [624860, "movie", "Matrix Resurrections", "The Matrix Resurrections", "2021-12-16", [28, 878], 148, 5.7, [8], [2], "14"],
+];
+
+/** As sequências, fora da ordem, como o TMDB às vezes manda, e com uma parte que ainda não estreou. */
+const COLECOES = { 726871: [693134, 438631], 2344: [605, 603, 624860, 604] };
+const POR_VIR = { id: 9, title: "Uma parte que ainda não estreou", release_date: "2099-01-01", genre_ids: [] };
+
+/** O item do Wikidata de cada título é o número do TMDB com um Q na frente. */
+const NO_WIKIDATA = {
+  Q27205: { P8298: "movie/11111111-2222-3333-4444-555555555555" },
+  Q70523: { P1874: "80100172" },
+  Q95396: { P9751: "umc.cmc.mentira0serie0ruptura" },
+  Q1396: { P1874: "isto não é um número" },
+};
+
+export function responderWikidata(consulta) {
+  const pedidos = (letra) => [...consulta.matchAll(new RegExp(`${letra}:(\\w+)`, "g"))].map(([, nome]) => nome);
+  const uri = (tipo, nome) => ({ type: "uri", value: `http://www.wikidata.org/${tipo}/${nome}` });
+  const bindings = pedidos("wd").flatMap((q) => Object.entries(NO_WIKIDATA[q] || {})
+    .filter(([p]) => pedidos("wdt").includes(p))
+    .map(([p, numero]) => ({ item: uri("entity", q), qual: uri("prop/direct", p), numero: { type: "literal", value: numero } })));
+  return { head: { vars: ["item", "qual", "numero"] }, results: { bindings } };
+}
+
 const SINOPSE = "Uma família importante aceita cuidar do planeta mais perigoso do universo, o único que produz a substância mais valiosa que existe. Quando a traição chega, o herdeiro foge para o deserto e precisa ganhar a confiança do povo de lá.";
 const PESSOAS = ["Denis Villeneuve", "Timothée Chalamet", "Rebecca Ferguson", "Zendaya", "Oscar Isaac", "Jason Momoa", "Stellan Skarsgård", "Josh Brolin", "Javier Bardem"];
 
@@ -57,7 +87,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
   const p = url.searchParams;
   if (p.get("api_key") !== "chave-de-mentira-para-o-teste") return [401, { status_code: 7 }];
   const achar = (lado, id) => {
-    const t = ACERVO.find((x) => x[1] === lado && x[0] === Number(id));
+    const t = [...ACERVO, ...SO_NA_BUSCA].find((x) => x[1] === lado && x[0] === Number(id));
     return t && mudar[t[0]] ? Object.assign([...t], mudar[t[0]]) : t;
   };
   let casa;
@@ -65,7 +95,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
   if (caminho === "search/multi") {
     const limpo = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     const busca = limpo(p.get("query"));
-    return [200, { results: [{ id: 1, media_type: "person", name: "Uma pessoa" }, ...TITULOS.filter((t) => limpo(`${t[2]} ${t[3]}`).includes(busca)).map((t, i) => ({ ...resumo(t, i), media_type: t[1] }))] }];
+    return [200, { results: [{ id: 1, media_type: "person", name: "Uma pessoa" }, ...[...TITULOS, ...SO_NA_BUSCA].filter((t) => limpo(`${t[2]} ${t[3]}`).includes(busca)).map((t, i) => ({ ...resumo(t, i), media_type: t[1] }))] }];
   }
   if (/^watch\/providers\/(movie|tv)$/.test(caminho)) return [200, { results: Object.keys(PROVEDORES).map((id) => provedor(Number(id))) }];
   if ((casa = caminho.match(/^discover\/(movie|tv)$/))) {
@@ -85,21 +115,28 @@ export function responderTmdb(url, { mudar = {} } = {}) {
     const t = achar(casa[1], casa[2]);
     return t ? [200, { results: parecidosCom(t) }] : [404, {}];
   }
+  if ((casa = caminho.match(/^collection\/(\d+)$/))) {
+    const partes = COLECOES[casa[1]];
+    return partes ? [200, { parts: [POR_VIR, ...partes.map((id) => resumo(achar("movie", id), 0))] }] : [404, {}];
+  }
   if ((casa = caminho.match(/^(movie|tv)\/(\d+)$/))) {
     const t = achar(casa[1], casa[2]);
     if (!t) return [404, {}];
     const filme = casa[1] === "movie";
     const { genre_ids: generos, ...base } = resumo(t, 0);
+    const colecao = Object.keys(COLECOES).find((id) => filme && COLECOES[id].includes(t[0]));
     return [200, {
       ...base,
       overview: t[2] === "Fleabag" && p.get("language") === "pt-BR" ? "" : base.overview,
       genres: generos.map((id) => ({ id })),
+      ...(filme && { belongs_to_collection: colecao ? { id: Number(colecao) } : null }),
       ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }] } }
         : { number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], last_episode_to_air: { runtime: 52 }, status: "Ended", content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),
       credits: { crew: [{ job: "Director", name: PESSOAS[0] }], cast: PESSOAS.slice(1).map((name) => ({ name })) },
       videos: { results: [{ site: "YouTube", type: "Trailer", key: "n9xhJrPXop4", iso_639_1: "en", official: true }, { site: "YouTube", type: "Trailer", key: "8g18jFHCLXk", iso_639_1: "pt" }] },
       "watch/providers": onde(t),
       recommendations: { results: parecidosCom(t) },
+      external_ids: { imdb_id: "tt0000001", wikidata_id: `Q${t[0]}` },
     }];
   }
   return [404, {}];

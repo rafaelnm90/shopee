@@ -146,6 +146,7 @@ test("o TMDB só responde a quem entrou, com a chave guardada no servidor", asyn
   assert.deepEqual(url.searchParams.getAll("api_key"), [CHAVE]);
   assert.equal((await dono("GET", "/api/tmdb/movie/404")).dados.erro, "sumiu");
   assert.equal((await dono("GET", "/api/tmdb/tv/70523/recommendations?page=1")).status, 200);
+  assert.equal((await dono("GET", "/api/tmdb/collection/2344")).status, 200);
 });
 
 test("o Token de leitura do TMDB vai no cabeçalho, e não no endereço", async () => {
@@ -162,7 +163,7 @@ test("o servidor não vira ponte para outros caminhos do TMDB", async () => {
   await dono("POST", "/api/comecar", { senha: "pipoca doce" });
   await dono("PUT", "/api/chave", { chave: CHAVE });
   const antes = perguntas.length;
-  for (const caminho of ["account", "movie/1/rating", "movie/../account", "authentication/token/new", "person/1/recommendations", "movie/x/recommendations"])
+  for (const caminho of ["account", "movie/1/rating", "movie/../account", "authentication/token/new", "person/1/recommendations", "movie/x/recommendations", "collection/2344/images"])
     assert.equal((await dono("GET", `/api/tmdb/${caminho}`)).status, 404, caminho);
   assert.equal(perguntas.length, antes);
 });

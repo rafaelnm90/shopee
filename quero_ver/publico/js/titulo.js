@@ -4,6 +4,7 @@
  */
 
 import { NOMES_DOS_GENEROS } from "./generos.js";
+import { paginaNoServico } from "./servicos.js";
 
 const texto = (limite) => (v) => (typeof v === "string" && v ? v.slice(0, limite) : null);
 const numero = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
@@ -15,7 +16,7 @@ const imagem = (v) => (typeof v === "string" && /^\/[\w.-]+$/.test(v) ? v : null
 const servicos = (v) =>
   (Array.isArray(v) ? v : [])
     .filter((s) => typeof s?.s === "string" && typeof s.nome === "string")
-    .map((s) => semVazios({ s: s.s.slice(0, 60), nome: s.nome.slice(0, 60), logo: imagem(s.logo), canal: texto(40)(s.canal) }));
+    .map((s) => semVazios({ s: s.s.slice(0, 60), nome: s.nome.slice(0, 60), logo: imagem(s.logo), canal: texto(40)(s.canal), link: paginaNoServico(s, s.link) }));
 
 const onde = (v) => {
   if (!v || typeof v !== "object") return null;
@@ -23,8 +24,16 @@ const onde = (v) => {
   return semVazios({ assinatura: servicos(v.assinatura), gratis: servicos(v.gratis), aluguel: servicos(v.aluguel), compra: servicos(v.compra), link });
 };
 
+const id = (v) => (typeof v === "string" && /^[a-z0-9-]{3,120}$/.test(v) ? v : null);
+
+/** Os filmes que vêm antes deste, na ordem. Sem o campo, ainda não se sabe; com ele vazio, não há nenhum. */
+const sequencia = (v) =>
+  Array.isArray(v?.antes)
+    ? { antes: v.antes.map((f) => semVazios({ id: id(f?.id), tmdb: numero(f?.tmdb), titulo: texto(200)(f?.titulo), ano: numero(f?.ano), poster: imagem(f?.poster) })).filter((f) => f.id && f.titulo).slice(0, 40) }
+    : null;
+
 const CAMPOS = {
-  id: (v) => (typeof v === "string" && /^[a-z0-9-]{3,120}$/.test(v) ? v : null),
+  id,
   tmdb: numero,
   tipo: (v) => (v === "serie" ? "serie" : "filme"),
   titulo: texto(200),
@@ -47,6 +56,10 @@ const CAMPOS = {
   trailer: (v) => (typeof v === "string" && /^[\w-]{5,20}$/.test(v) ? v : null),
   onde,
   ondeEm: numero,
+  // Quando o app procurou a página do título nos streamings, com ou sem sucesso.
+  paginasEm: numero,
+  wikidata: (v) => (typeof v === "string" && /^Q\d{1,12}$/.test(v) ? v : null),
+  sequencia,
   completo: simOuNao,
   estado: (v) => (v === "visto" ? "visto" : "quero"),
   adicionado: numero,

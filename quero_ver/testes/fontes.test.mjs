@@ -5,18 +5,19 @@ import { test } from "node:test";
 import { ErroDaFonte } from "../publico/js/base.js";
 import { fichasProntas, fonteClaude, tituloDoClaude } from "../publico/js/claude.js";
 import { GENEROS, nomesDosGeneros, numerosDoGenero } from "../publico/js/generos.js";
-import { buscaNoServico, dadosDoServico, semRepetir, servicoPeloNome } from "../publico/js/servicos.js";
+import { paginaConferida } from "../publico/js/paginas.js";
+import { SERVICOS, caminhoNoServico, dadosDoServico, exemploDaPagina, paginaNoServico, semRepetir, servicoPeloNome } from "../publico/js/servicos.js";
 import { fonteTmdb, ondeNoBrasil } from "../publico/js/tmdb.js";
-import { responderTmdb } from "./tmdb_de_mentira.mjs";
+import { responderTmdb, responderWikidata } from "./tmdb_de_mentira.mjs";
 
 /** A fonte do TMDB ligada no TMDB de mentira; `pedidos` guarda o que foi perguntado. */
 function doTmdb({ antes = () => null } = {}) {
   const pedidos = [];
-  const fonte = fonteTmdb({ pausa: async () => {}, perguntar: async (caminho, params) => {
+  const fonte = fonteTmdb({ pausa: async () => {}, noWikidata: async (consulta) => responderWikidata(consulta), perguntar: async (caminho, params) => {
     const url = new URL(`https://tmdb.exemplo/tmdb/${caminho}`);
     for (const [nome, valor] of Object.entries(params || {})) if (valor != null && valor !== "") url.searchParams.set(nome, valor);
     pedidos.push({ caminho, p: Object.fromEntries(url.searchParams) });
-    antes(pedidos.length);
+    antes(pedidos.length, caminho);
     url.searchParams.set("api_key", "chave-de-mentira-para-o-teste");
     const [status, dados] = responderTmdb(url);
     if (status !== 200) throw new ErroDaFonte("sumiu");
@@ -39,8 +40,62 @@ test("os nomes que o TMDB dá ao mesmo streaming viram um só", () => {
   assert.equal(servicoPeloNome("  "), null);
   assert.deepEqual(semRepetir([servicoPeloNome("HBO Max Amazon Channel"), servicoPeloNome("HBO Max")]), [{ s: "hbomax", nome: "HBO Max" }]);
   assert.equal(dadosDoServico("x-oldflix", "Oldflix").nome, "Oldflix");
-  assert.equal(buscaNoServico("netflix", "Duna & Cia"), "https://www.netflix.com/search?q=Duna%20%26%20Cia");
-  assert.equal(buscaNoServico("x-oldflix", "Duna"), null);
+});
+
+test("a página de um título em cada streaming: a de outro país vira a daqui, e a que não é de um título não passa", () => {
+  const DUNA = "e7dc7b3a-a494-4ef1-8107-f4308aa6bbf7";
+  const CODIGO = "0MENTIRAMENTIRAMENTIRA0001";
+  for (const [s, achada, certa] of [
+    ["netflix", "https://www.netflix.com/nl-en/title/70136120", "https://www.netflix.com/title/70136120"],
+    ["prime", `https://www.primevideo.com/-/es_419/detail/Hamnet/${CODIGO}?tr=us`, `https://www.primevideo.com/detail/${CODIGO}`],
+    ["prime", `https://primevideo.com/dp/${CODIGO}/ref=atv_dl`, `https://www.primevideo.com/detail/${CODIGO}`],
+    ["hbomax", `https://www.hbomax.com/br/pt/movies/duna/${DUNA}`, `https://play.hbomax.com/movie/${DUNA}`],
+    ["hbomax", `https://www.hbomax.com/show/${DUNA}/s9`, `https://play.hbomax.com/show/${DUNA}`],
+    ["hbomax", `https://hbomax.com/mv/en/shows/chernobyl/s1/${DUNA}/e1-1-23-45/21acd328-6298-4928-bb08-e926d776f63d`, `https://play.hbomax.com/show/${DUNA}`],
+    ["disney", `https://www.disneyplus.com/browse/entity-${DUNA}`, `https://www.disneyplus.com/pt-br/browse/entity-${DUNA}`],
+    ["disney", "https://disneyplus.com/en-cr/movies/intensa-mente-2/6MeZYf9JkFii", "https://www.disneyplus.com/pt-br/movies/intensa-mente-2/6MeZYf9JkFii"],
+    ["globoplay", "https://globoplay.globo.com/uma-novela/t/3ZRJKjQ7Hv/detalhes", "https://globoplay.globo.com/uma-novela/t/3ZRJKjQ7Hv/"],
+    ["apple", "https://tv.apple.com/gw/movie/hamnet/umc.cmc.459n4f98t82t8ommdoa7ebnny?l=en", "https://tv.apple.com/br/movie/umc.cmc.459n4f98t82t8ommdoa7ebnny"],
+    ["paramount", "https://www.paramountplus.com/br/shows/south-park/", "https://www.paramountplus.com/br/shows/south-park/"],
+    ["crunchyroll", "https://www.crunchyroll.com/series/GG5H5XQ7D/dan-da-dan", "https://www.crunchyroll.com/pt-br/series/GG5H5XQ7D"],
+    ["mubi", "https://mubi.com/en/us/films/parasite", "https://mubi.com/pt/br/films/parasite"],
+    // O endereço da Paramount+ muda de um país para outro: o dos Estados Unidos não abre aqui.
+    ["paramount", "https://www.paramountplus.com/shows/south-park/", null],
+    ["netflix", "https://about.netflix.com/pt_br/news/title/70136120x", null],
+    ["netflix", "https://netflix.com.golpe.exemplo/title/70136120", null],
+    ["netflix", "http://www.netflix.com/title/70136120", null],
+    ["hbomax", `https://notmax.com/movie/${DUNA}`, null],
+    ["hbomax", "https://www.hbomax.com/br/pt/movies/duna", null],
+    ["hbomax", "https://www.netflix.com/title/70136120", null],
+    ["disney", "https://www.disneyplus.com/pt-br/franchise/os-simpsons", null],
+    ["claro", "https://www.clarotvmais.com.br/filmes/duna", null],
+    ["netflix", "javascript:alert(1)", null],
+    ["netflix", undefined, null],
+  ]) assert.equal(paginaNoServico({ s }, achada), certa, String(achada));
+  assert.equal(paginaNoServico({ s: "hbomax", canal: "Prime Video" }, `https://www.primevideo.com/detail/${CODIGO}`), `https://www.primevideo.com/detail/${CODIGO}`, "o canal assinado no Prime Video abre no Prime Video");
+  assert.equal(exemploDaPagina({ s: "claro" }), null);
+});
+
+test("o Abrir vai à página do título; sem ela, à busca do streaming; sem busca, à entrada dele, e nunca a outro site", () => {
+  const { href, como } = caminhoNoServico({ s: "netflix", link: "https://www.netflix.com/title/1" }, "Duna");
+  assert.deepEqual([href, como], ["https://www.netflix.com/title/1", "pagina"]);
+  assert.deepEqual(caminhoNoServico({ s: "netflix" }, "Duna & Cia"), { href: "https://www.netflix.com/search?q=Duna%20%26%20Cia", como: "busca" });
+  assert.deepEqual(caminhoNoServico({ s: "hbomax" }, "Duna"), { href: "https://play.hbomax.com/", como: "inicio" });
+  assert.deepEqual(caminhoNoServico({ s: "hbomax", canal: "Prime Video" }, "Duna"), { href: "https://www.primevideo.com/search?phrase=Duna", como: "busca" });
+  assert.equal(caminhoNoServico({ s: "x-oldflix" }, "Duna").como, "fora");
+  for (const { id } of SERVICOS) assert.notEqual(caminhoNoServico({ s: id }, "Duna").como, "fora", id);
+});
+
+test("as páginas conferidas valem para o nome em português e para o original, só no streaming e no tipo delas", () => {
+  const casa = "https://play.hbomax.com/";
+  const [filme, serie] = [`${casa}movie/e7dc7b3a-a494-4ef1-8107-f4308aa6bbf7`, `${casa}show/78e15665-f6c8-4b58-8786-e0d9e2b65ced`];
+  const hbo = servicoPeloNome("HBO Max");
+  assert.equal(paginaConferida(hbo, { tipo: "filme", titulo: "Duna", original: "Dune" }), filme);
+  assert.equal(paginaConferida(hbo, { tipo: "filme", titulo: "DUNA!" }), filme);
+  assert.equal(paginaConferida(hbo, { tipo: "serie", titulo: "The Office: Vida de Escritório", original: "The Office" }), serie);
+  assert.equal(paginaConferida(hbo, { tipo: "serie", titulo: "Duna" }), null);
+  assert.equal(paginaConferida(servicoPeloNome("Globoplay"), { tipo: "filme", titulo: "Duna" }), null);
+  assert.equal(paginaConferida(servicoPeloNome("HBO Max Amazon Channel"), { tipo: "filme", titulo: "Conclave" }), null, "o canal do Prime Video não abre na HBO Max");
 });
 
 test("cada gênero do app tem número no TMDB, e cada número volta com o nome dele", () => {
@@ -67,6 +122,39 @@ test("a ficha do TMDB: tempo, classificação do Brasil, trailer em português, 
   assert.deepEqual([serie.temporadas, serie.duracao, serie.terminou, serie.direcao], [4, 52, true, ["Denis Villeneuve"]]);
   await assert.rejects(fonte.detalhar({ id: "filme-1" }), { motivo: "sumiu" });
   await assert.rejects(fonte.detalhar({ id: "manual-x" }), { motivo: "sumiu" });
+});
+
+test("a sequência de um filme no TMDB: os que vêm antes, na ordem da estreia e sem o que ainda não estreou", async () => {
+  const { fonte, pedidos } = doTmdb();
+  const antes = async (numero) => (await fonte.detalhar({ id: `filme-${numero}` })).sequencia?.antes.map((f) => f.titulo);
+  assert.deepEqual(await antes(624860), ["Matrix", "Matrix Reloaded", "Matrix Revolutions"]);
+  assert.deepEqual(await antes(603), []);
+  assert.deepEqual(await antes(27205), [], "sem coleção, não há nada antes");
+  assert.equal((await fonte.detalhar({ id: "serie-70523" })).sequencia, undefined);
+  const { sequencia } = await fonte.detalhar({ id: "filme-693134" });
+  assert.deepEqual(sequencia.antes, [{ id: "filme-438631", tmdb: 438631, titulo: "Duna", ano: 2021, poster: "/poster438631.jpg" }]);
+  assert.ok(pedidos.some((p) => p.caminho === "collection/726871"));
+
+  const achadas = await fonte.sequencias([{ id: "filme-604", tmdb: 604 }, { id: "filme-1", tmdb: 1 }, { id: "manual-fita" }]);
+  assert.deepEqual([...achadas].map(([id, lista]) => [id, lista.map((f) => f.titulo)]), [["filme-604", ["Matrix"]]], "o que o TMDB não respondeu fica por saber");
+  const semColecao = doTmdb({ antes: (_, caminho) => {
+    if (caminho.startsWith("collection/")) throw new ErroDaFonte("fora");
+  } });
+  const ficha = await semColecao.fonte.detalhar({ id: "filme-604" });
+  assert.deepEqual([ficha.titulo, ficha.sequencia], ["Matrix Reloaded", null], "a ficha vale mesmo sem a resposta da coleção");
+});
+
+test("a página nos streamings pelo Wikidata: só a que tem o jeito da página de um título", async () => {
+  const { fonte } = doTmdb();
+  const ficha = await fonte.detalhar({ id: "filme-27205" });
+  assert.equal(ficha.wikidata, "Q27205");
+  const achadas = await fonte.paginas([ficha, ...[70523, 95396, 1396, 76331].map((n) => ({ id: `serie-${n}`, wikidata: `Q${n}` })), { id: "manual-fita" }]);
+  assert.deepEqual(Object.fromEntries(achadas), {
+    "filme-27205": { hbomax: "https://play.hbomax.com/movie/11111111-2222-3333-4444-555555555555" },
+    "serie-70523": { netflix: "https://www.netflix.com/title/80100172" },
+    "serie-95396": { apple: "https://tv.apple.com/br/show/umc.cmc.mentira0serie0ruptura" },
+    "serie-1396": {}, "serie-76331": {}, "manual-fita": {},
+  });
 });
 
 test("sem sinopse em português, vem a inglesa com o aviso", async () => {
@@ -163,6 +251,7 @@ test("a pesquisa do Claude: o que chegou antes da queda vale, e cada erro vira u
   await boa.catalogo({ servicos: ["Netflix", "MUBI"], tipo: "serie", genero: "Drama", menos: ["Dark"] });
   assert.match(chamadas[1].pedido, /no Brasil hoje: Netflix, MUBI\.\nA resposta tem 20 séries, todos do gênero Drama: /);
   assert.ok(chamadas[1].pedido.includes('Não repita estes, que já estão na tela: ["Dark"]'));
+  assert.ok(chamadas[1].pedido.includes("no máximo 4 pesquisas ao todo"), "o pedido tem teto de pesquisas: a espera é delas");
   await boa.sugerir({ titulos: [{ titulo: 'Ela disse "oi"' }, { titulo: "Dark" }], servicos: ["Netflix"] });
   assert.ok(chamadas[2].pedido.includes('["Ela disse \\"oi\\"","Dark"]') && chamadas[2].pedido.includes("no Brasil hoje: Netflix."));
 
@@ -182,4 +271,50 @@ test("a pesquisa do Claude: o que chegou antes da queda vale, e cada erro vira u
   assert.deepEqual((await (await com(async () => [{ titulo: "Duna" }])).buscar("duna")).map((t) => t.titulo), ["Duna"], "a lista solta também serve");
   await assert.rejects((await com(async () => ({ outra: 1 }))).buscar("d"), { motivo: "estranha" });
   await assert.rejects((await com(async () => ({ titulos: [] }))).detalhar({ titulo: "X", tipo: "filme" }), { motivo: "sumiu" });
+});
+
+test("as páginas que o Claude acha: o pedido diz a obra e os streamings dela, e só passa o endereço do streaming certo", async () => {
+  const chamadas = [];
+  let resposta;
+  const fonte = await fonteClaude({ limits: async () => ({ webSearch: true }), json: async (pedido, opcoes) => (chamadas.push({ pedido, opcoes }), resposta) });
+  const [netflix, hbo, prime] = ["Netflix", "HBO Max", "Prime Video"].map(servicoPeloNome);
+  const titulos = [
+    { id: "claude-round-6-2021", titulo: "Round 6", original: "오징어 게임", ano: 2021, tipo: "serie", em: [netflix] },
+    { id: "claude-psicose-1960", titulo: "Psicose", original: "Psycho", ano: 1960, tipo: "filme", em: [prime, hbo] },
+  ];
+  resposta = { paginas: [
+    { numero: 1, streaming: "Netflix", endereco: "https://www.netflix.com/br/title/81040344" },
+    { numero: 1, streaming: "Netflix", endereco: "https://www.netflix.com/title/99999999" },
+    { numero: 2, streaming: "Prime Video", endereco: "https://www.netflix.com/title/123456" },
+    { numero: 2, streaming: "Globoplay", endereco: "https://globoplay.globo.com/psicose/t/3ZRJKjQ7Hv/" },
+    { numero: 7, streaming: "Netflix", endereco: "https://www.netflix.com/title/123456" },
+    null,
+  ] };
+  const achadas = await fonte.paginas(titulos);
+  assert.deepEqual(Object.fromEntries(achadas), { "claude-round-6-2021": { netflix: "https://www.netflix.com/title/81040344" }, "claude-psicose-1960": {} });
+  const [{ pedido, opcoes }] = chamadas;
+  assert.equal(opcoes.webSearch, true);
+  assert.ok(pedido.includes('1. "Round 6" ("오징어 게임", série, 2021): Netflix\n2. "Psicose" ("Psycho", filme, 1960): Prime Video, HBO Max\n'));
+  assert.ok(!pedido.includes("Globoplay"), "só vai o que falta achar");
+  resposta = { outra: 1 };
+  await assert.rejects(fonte.paginas(titulos), { motivo: "estranha" });
+  const semPesquisa = await fonteClaude({ limits: async () => ({ webSearch: false }), json: async () => assert.fail("sem a pesquisa, não pergunta") });
+  assert.equal((await semPesquisa.paginas(titulos)).size, 0);
+});
+
+test("de que filme cada um é continuação, pelo Claude: num pedido só e sem pesquisa; o que ele não cita não é continuação", async () => {
+  const chamadas = [];
+  let resposta = { sequencias: [{ numero: 1, antes: [{ titulo: "Top Gun: Ases Indomáveis", ano: 1986 }] }, { numero: 2, antes: [] }, { numero: 9, antes: [] }] };
+  const fonte = await fonteClaude({ limits: async () => ({ webSearch: true }), json: async (pedido, opcoes) => (chamadas.push({ pedido, opcoes }), resposta) });
+  const filmes = [{ id: "a", titulo: "Top Gun: Maverick", ano: 2022, tipo: "filme" }, { id: "b", titulo: "Klaus", ano: 2019, tipo: "filme" }];
+  const achadas = await fonte.sequencias(filmes);
+  assert.deepEqual(achadas.get("a"), [{ id: "claude-top-gun-ases-indomaveis-1986", titulo: "Top Gun: Ases Indomáveis", ano: 1986 }]);
+  assert.deepEqual(achadas.get("b"), []);
+  assert.equal(achadas.size, 2);
+  assert.equal(Boolean(chamadas[0].opcoes.webSearch), false, "é rápido porque não pesquisa");
+  resposta = { outra: 1 };
+  await assert.rejects(fonte.sequencias(filmes), { motivo: "estranha" });
+  const ficha = tituloDoClaude({ titulo: "Rio 2", ano: 2014, tipo: "filme", antes: [{ titulo: "Rio", ano: 2011 }, { ano: 2010 }] });
+  assert.deepEqual(ficha.sequencia, { antes: [{ id: "claude-rio-2011", titulo: "Rio", ano: 2011 }] });
+  assert.equal(tituloDoClaude({ titulo: "Rio 2", tipo: "filme" }).sequencia, null, "sem o campo, ainda não se sabe");
 });

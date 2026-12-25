@@ -1,13 +1,14 @@
 /**
  * O TMDB (themoviedb.org), a fonte dos dados do app instalado: busca, ficha, pôster, catálogo de cada streaming e onde
- * assistir no Brasil (que o TMDB recebe do JustWatch). Quem pergunta é o servidor do app, que guarda a chave.
+ * assistir no Brasil (que o TMDB recebe do JustWatch). Quem pergunta é o servidor do app, que guarda a chave. A página de
+ * cada título dentro dos streamings vem do Wikidata, que é aberto e não pede chave.
  */
 
-import { ErroDaFonte, hoje } from "./base.js";
+import { ErroDaFonte, esperar, hoje } from "./base.js";
 import { ondeVer } from "./filtros.js";
 import { nomesDosGeneros, numerosDoGenero } from "./generos.js";
 import { pedirAoServidor } from "./servidor.js";
-import { SERVICOS, semRepetir, servicoPeloNome } from "./servicos.js";
+import { SERVICOS, paginaNoServico, semRepetir, servicoPeloNome } from "./servicos.js";
 
 const LINGUA = "pt-BR";
 const PAIS = "BR";
@@ -16,8 +17,18 @@ const CAMINHO = { filme: "movie", serie: "tv" };
 /** As sugestões: quantos títulos da pessoa dão palpite e quantos palpites têm o streaming conferido. */
 const PALPITEIROS = 6;
 const PALPITES = 20;
+const SEQUENCIAS_POR_VEZ = 20;
 
-const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
+const WIKIDATA = "https://query.wikidata.org/sparql";
+/** O número de um título em cada streaming: a propriedade do Wikidata que o guarda e a página que ele vira. */
+const NO_WIKIDATA = {
+  P1874: ["netflix", (n) => `https://www.netflix.com/title/${n}`],
+  P8298: ["hbomax", (n) => `https://play.hbomax.com/${n}`],
+  P7595: ["disney", (n) => `https://www.disneyplus.com/movies/-/${n}`],
+  P7596: ["disney", (n) => `https://www.disneyplus.com/series/-/${n}`],
+  P9586: ["apple", (n) => `https://tv.apple.com/br/movie/${n}`],
+  P9751: ["apple", (n) => `https://tv.apple.com/br/show/${n}`],
+};
 
 /** Um item das listas do TMDB no formato do app. */
 function resumoDoItem(item, tipo) {
@@ -89,6 +100,7 @@ function fichaDoItem(item, tipo) {
     trailer: trailer(item.videos),
     onde: ondeNoBrasil(item["watch/providers"]),
     ondeEm: Date.now(),
+    wikidata: item.external_ids?.wikidata_id || null,
     completo: true,
   };
 }
@@ -101,7 +113,13 @@ const ORDENS = {
 
 const perguntarAoServidor = (caminho, params, sinal) => pedirAoServidor("GET", `tmdb/${caminho}`, { params, sinal });
 
-export function fonteTmdb({ perguntar = perguntarAoServidor, pausa = esperar } = {}) {
+async function perguntarAoWikidata(consulta, sinal) {
+  const resposta = await fetch(`${WIKIDATA}?${new URLSearchParams({ format: "json", query: consulta })}`, { signal: sinal });
+  if (!resposta.ok) throw new ErroDaFonte("fora");
+  return resposta.json();
+}
+
+export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, pausa = esperar } = {}) {
   let provedores = null;
 
   async function pedir(caminho, params, sinal) {
@@ -113,6 +131,19 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, pausa = esperar } =
       await pausa(1200);
       return perguntar(caminho, params, sinal);
     }
+  }
+
+  /** Os filmes da mesma coleção que estrearam antes deste (`item`, a resposta de movie/ID), do primeiro ao último. */
+  async function anteriores(item, sinal) {
+    if (!item.belongs_to_collection) return [];
+    const { parts = [] } = await pedir(`collection/${item.belongs_to_collection.id}`, { language: LINGUA }, sinal);
+    return parts
+      .filter((p) => p.id !== item.id && p.release_date && !(item.release_date && p.release_date >= item.release_date) && p.release_date <= hoje())
+      .sort((a, b) => (a.release_date < b.release_date ? -1 : 1))
+      .map((p) => {
+        const { id, tmdb, titulo, ano, poster } = resumoDoItem(p, "filme");
+        return { id, tmdb, titulo, ano, poster };
+      });
   }
 
   /** Os serviços que o TMDB conhece no Brasil: cada um com os números dele, para pedir o catálogo, e o logo. */
@@ -198,7 +229,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, pausa = esperar } =
       if (!CAMINHO[tipo] || !/^\d+$/.test(numero || "")) throw new ErroDaFonte("sumiu");
       const item = await pedir(`${CAMINHO[tipo]}/${numero}`, {
         language: LINGUA,
-        append_to_response: `watch/providers,videos,credits,recommendations,${tipo === "filme" ? "release_dates" : "content_ratings"}`,
+        append_to_response: `watch/providers,videos,credits,recommendations,external_ids,${tipo === "filme" ? "release_dates" : "content_ratings"}`,
         include_video_language: "pt,en",
       }, sinal);
       const ficha = fichaDoItem(item, tipo);
@@ -206,12 +237,37 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, pausa = esperar } =
         .filter((i) => i.poster_path)
         .slice(0, 12)
         .map((i) => recomendado(i, tipo));
+      // Sem a resposta da coleção, a ficha vale do mesmo jeito, e o sorteio pergunta de novo.
+      if (tipo === "filme") ficha.sequencia = await anteriores(item, sinal).then((antes) => ({ antes }), () => null);
       if (!ficha.sinopse) {
         // Título ainda sem tradução: a sinopse em inglês é melhor que nenhuma.
         const original = await pedir(`${CAMINHO[tipo]}/${numero}`, { language: "en-US" }, sinal).catch(() => null);
         if (original?.overview) Object.assign(ficha, { sinopse: original.overview, sinopseEmIngles: true });
       }
       return ficha;
+    },
+
+    /** De cada filme, os que vêm antes dele: um Map de id para a lista. Serve aos que ficaram sem essa resposta na ficha. */
+    async sequencias(filmes, { sinal } = {}) {
+      const respostas = await Promise.allSettled(filmes.filter((t) => t.tmdb).slice(0, SEQUENCIAS_POR_VEZ).map(async (t) =>
+        [t.id, await anteriores(await pedir(`movie/${t.tmdb}`, { language: LINGUA }, sinal), sinal)]));
+      return new Map(respostas.filter((r) => r.status === "fulfilled").map((r) => r.value));
+    },
+
+    /** A página de cada título dentro dos streamings: um Map de id para {streaming: endereço}, só com as que o Wikidata tem. */
+    async paginas(titulos, { sinal } = {}) {
+      const achadas = new Map(titulos.map((t) => [t.id, {}]));
+      const doItem = new Map(titulos.filter((t) => t.wikidata).map((t) => [t.wikidata, t]));
+      if (!doItem.size) return achadas;
+      const lista = (prefixo, nomes) => [...nomes].map((n) => `${prefixo}:${n}`).join(" ");
+      const resposta = await noWikidata(`SELECT ?item ?qual ?numero WHERE { VALUES ?item { ${lista("wd", doItem.keys())} } VALUES ?qual { ${lista("wdt", Object.keys(NO_WIKIDATA))} } ?item ?qual ?numero }`, sinal);
+      for (const { item, qual, numero } of resposta.results?.bindings || []) {
+        const t = doItem.get(item.value.split("/").pop());
+        const [s, pagina] = NO_WIKIDATA[qual.value.split("/").pop()] || [];
+        const endereco = t && s && paginaNoServico({ s }, pagina(numero.value));
+        if (endereco) achadas.get(t.id)[s] ??= endereco;
+      }
+      return achadas;
     },
 
     /** O catálogo de um ou mais serviços. `tipo`: "tudo", "filme" ou "serie"; `ordem`: "alta", "nota" ou "novos". */

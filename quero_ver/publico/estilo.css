@@ -366,6 +366,7 @@ option { background: var(--mesa); color: var(--texto); }
 
 .fita {
   --caixa: 150px;
+  --passo: calc(var(--caixa) + 16px);
   position: relative;
   height: calc(var(--caixa) * 1.335 + 14px + var(--beirada));
   margin: 0 calc(var(--margem) * -1);
@@ -374,14 +375,15 @@ option { background: var(--mesa); color: var(--texto); }
   background: var(--madeira) 0 100% / 100% var(--beirada) no-repeat;
 }
 .fita::after { content: ""; position: absolute; left: 50%; top: 4px; width: calc(var(--caixa) + 20px); height: calc(var(--caixa) * 1.335 + 20px); transform: translateX(-50%); border: 3px solid var(--aceso); border-radius: 10px; box-shadow: 0 0 5px var(--ciano), 0 0 20px #00b7ff, inset 0 0 12px rgb(0 183 255 / .5); }
-.fita-trilho { position: relative; display: flex; gap: 16px; width: max-content; padding: 14px 0 0; will-change: transform; }
-.quieta .fita-trilho { left: 50%; transform: translateX(-50%); }
+.fita-trilho { position: relative; left: 50%; display: flex; gap: 16px; width: max-content; padding: 14px 0 0; will-change: transform; }
 .fita-item { display: block; width: var(--caixa); flex: none; transition: opacity .35s, transform .35s; }
 .fita.parada .fita-item { opacity: .25; transform: scale(.94); }
 .fita.parada .escolhido { opacity: 1; transform: none; pointer-events: auto; }
 .comando { max-width: 480px; margin: 16px auto 12px; }
 .acoes-do-sorteio { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 14px; }
 .acoes-do-sorteio:empty { display: none; }
+/* Por que o sorteio indica o filme de antes, e não o que saiu. */
+.na-ordem { margin-bottom: 10px; text-align: center; text-wrap: balance; }
 @media (max-height: 700px) { .fita { --caixa: 112px; } }
 
 /* A ficha do título: a caixinha na mão, com os dados na beirada. */

@@ -12,6 +12,9 @@ export function ondeVer(t, meus = []) {
   return [...todos.filter((s) => meus.includes(s.s)), ...todos.filter((s) => !meus.includes(s.s))];
 }
 
+/** Onde alugar ou comprar. */
+export const ondeAlugar = (t) => semRepetir([...(t.onde?.aluguel || []), ...(t.onde?.compra || [])]);
+
 const estaNosMeus = (t, meus) => ondeVer(t).some((s) => meus.includes(s.s));
 
 /**
@@ -90,29 +93,40 @@ export function porGosto(candidatos, titulos) {
 }
 
 /**
- * Tira um título ao acaso sem repetir: os que já saíram (`sairam`, um Set que este sorteio atualiza) só voltam depois
- * que todos passaram, e mesmo aí nunca o último duas vezes seguidas.
+ * O título e, antes dele, os filmes da mesma sequência que a pessoa ainda não viu, na ordem de assistir. O primeiro é o
+ * que o sorteio indica. `achar` diz qual da lista é um filme; o que não está nela conta como não visto.
  */
-export function sortear(titulos, sairam, sorte = Math.random) {
+export function porVerNaOrdem(t, achar) {
+  const anteriores = (t.sequencia?.antes || []).map((f) => achar({ ...f, tipo: "filme" }) || { generos: t.generos, ...f, tipo: "filme" });
+  return [...anteriores.filter((f) => f.estado !== "visto"), t];
+}
+
+/**
+ * Tira um título ao acaso sem repetir: os que já saíram (`sairam`, um Set que este sorteio atualiza) só voltam depois
+ * que todos passaram, e mesmo aí nunca o último duas vezes seguidas. `quem` diz o que cada título faz aparecer: três
+ * continuações que levam ao mesmo filme saem uma vez só.
+ */
+export function sortear(titulos, sairam, { quem = (t) => t.id, sorte = Math.random } = {}) {
   if (!titulos.length) return null;
-  let livres = titulos.filter((t) => !sairam.has(t.id));
+  let livres = titulos.filter((t) => !sairam.has(quem(t)));
   if (!livres.length) {
     const ultimo = [...sairam].at(-1);
-    for (const t of titulos) sairam.delete(t.id);
-    livres = titulos.length > 1 ? titulos.filter((t) => t.id !== ultimo) : titulos;
+    for (const t of titulos) sairam.delete(quem(t));
+    livres = titulos.filter((t) => quem(t) !== ultimo);
+    if (!livres.length) livres = titulos;
   }
   const escolhido = livres[Math.floor(sorte() * livres.length)];
-  sairam.add(escolhido.id);
+  sairam.add(quem(escolhido));
   return escolhido;
 }
 
 /**
- * Os cartazes que correm no sorteio: `antes` deles, o escolhido e `depois` deles. Ninguém repete quem está perto; com
- * dois ou três títulos na lista, eles se revezam.
+ * Os cartazes que correm no sorteio: `antes` deles, os de `emOrdem` (a sequência por ver, com o indicado na frente) e
+ * `depois` deles. Ninguém repete quem está perto; com dois ou três títulos na lista, eles se revezam.
  */
-export function cartazesDaFita(titulos, escolhido, antes, depois, sorte = Math.random) {
+export function cartazesDaFita(titulos, emOrdem, antes, depois, sorte = Math.random) {
   const perto = Math.min(4, titulos.length - 1);
-  const fita = [escolhido];
+  const fita = [...emOrdem].reverse();
   const encher = (quantos) => {
     for (let i = 0; i < quantos; i++) {
       const vizinhos = perto > 0 ? fita.slice(-perto).map((t) => t.id) : [];
@@ -120,7 +134,7 @@ export function cartazesDaFita(titulos, escolhido, antes, depois, sorte = Math.r
       fita.push(podem[Math.floor(sorte() * podem.length)]);
     }
   };
-  // Do escolhido para fora, dos dois lados: é nele que a fita para, e é ali que a repetição apareceria.
+  // Do meio para fora, dos dois lados: é ali que a fita para, e é ali que a repetição apareceria.
   encher(antes);
   fita.reverse();
   encher(depois);

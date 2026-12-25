@@ -12,7 +12,7 @@ import { avisar, h, icone } from "./js/base.js";
 import { fonteClaude } from "./js/claude.js";
 import { criarFicha } from "./js/ficha.js";
 import { guardaDaNuvem, guardaDoClaude } from "./js/guarda.js";
-import { conferirOnde, estado, ligarFonte, ligarGuarda, ouvir } from "./js/nucleo.js";
+import { acharPaginasDaLista, conferirOnde, estado, ligarFonte, ligarGuarda, ouvir } from "./js/nucleo.js";
 import { explicar } from "./js/pecas.js";
 import { criarPorta } from "./js/porta.js";
 import { pedirAoServidor } from "./js/servidor.js";
@@ -183,7 +183,7 @@ async function abrirPorta() {
     if (!servidor.temChave && !estado.ajustes.comecou && (await porta.chave())) ligarTmdb(true);
     if (!estado.ajustes.comecou) await porta.streamings();
     porta.fechar();
-    conferirOnde();
+    conferirOnde().then(acharPaginasDaLista);
   } finally {
     abrindo = false;
   }
@@ -240,6 +240,11 @@ async function iniciarNoClaude() {
     parar();
     clearTimeout(demora);
     if (!estado.ajustes.comecou) porta.streamings().then(porta.fechar);
+  });
+  const pararDeEsperar = ouvir(() => {
+    if (!estado.confirmado || !estado.fonte) return;
+    pararDeEsperar();
+    acharPaginasDaLista();
   });
   ligarGuarda(guardaDoClaude(db), { aoFalhar: (motivo) => avisar(explicar(motivo)) });
 }

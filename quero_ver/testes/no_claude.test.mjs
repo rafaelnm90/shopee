@@ -182,6 +182,83 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  /** Procura com o Claude e põe na lista. */
+  const porNaLista = async ({ pagina, botao }, ...nomes) => {
+    for (const nome of nomes) {
+      await pagina.getByRole("searchbox").fill(nome);
+      await botao(`Procurar "${nome}" com o Claude`).click();
+      await botao(`Pôr ${nome} na lista`).click();
+    }
+    await botao("Limpar a busca").click();
+  };
+  const naPlaca = ({ pagina }, nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+
+  test("o sorteio pergunta uma vez só de que filme cada um é continuação, e indica o que vem antes", async () => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await escolherStreamings(c, ["Netflix", "Paramount+"]);
+    await porNaLista(c, "Top Gun: Maverick");
+    await elo("Sortear").click();
+    await mandar(pagina, { demora: 600 });
+    await botao("Sortear").click();
+    await pagina.getByText("Vendo se é continuação de outro").waitFor();
+    await mandar(pagina, { demora: 5 });
+    await naPlaca(c, "Top Gun: Ases Indomáveis");
+    await pagina.getByText("Saiu Top Gun: Maverick, mas este vem antes.").waitFor();
+    await c.fiscalizar("o que vem antes");
+    const ultimo = await pagina.evaluate(() => window.mentira.pedidos.at(-1));
+    assert.ok(ultimo.pedido.includes('1. "Top Gun: Maverick" (2022)') && !ultimo.webSearch, "a pergunta é curta e sem pesquisa");
+    await botao("Já vi este").click();
+    await naPlaca(c, "Top Gun: Maverick");
+    await pagina.locator('.acoes-do-sorteio a[href="https://www.paramountplus.com/br/movies/top-gun-maverick/"]').waitFor();
+    const antes = await pedidos(pagina);
+    await botao("Sortear outro").click();
+    await naPlaca(c, "Top Gun: Maverick");
+    assert.equal(await pedidos(pagina), antes, "a resposta ficou guardada");
+    await c.fechar();
+  });
+
+  test("sem a resposta da sequência, o sorteio vale e diz o que não conseguiu ver", async () => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    await escolherStreamings(c, ["Netflix"]);
+    await porNaLista(c, "1917");
+    await elo("Sortear").click();
+    await mandar(pagina, { erro: "rate_limited", razao: "usage_limit" });
+    await botao("Sortear").click();
+    await naPlaca(c, "1917");
+    await pagina.getByText("Não consegui ver se ele é continuação de outro filme.").waitFor();
+    await c.fechar();
+  });
+
+  test("o Abrir: o Claude acha a página do título, só a do streaming certo serve, e a procura não se repete", async () => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    const procuras = () => pagina.evaluate(() => window.mentira.procuras);
+    await escolherStreamings(c, ["Netflix", "Prime Video"]);
+    await mandar(pagina, { demoraDaPagina: 1500 });
+    await porNaLista(c, "Hereditário", "La La Land: Cantando Estações");
+    await elo(/^Hereditário,/, pagina.getByRole("list", { name: "Para ver" })).click();
+    const linha = (servico) => pagina.locator(".onde li", { hasText: servico });
+    await linha("Prime Video").getByText("Você assina · achando a página…").waitFor();
+    assert.equal(await elo("Abrir Hereditário em Prime Video").getAttribute("href"), "https://www.primevideo.com/search?phrase=Heredit%C3%A1rio", "enquanto procura, já abre na busca");
+    await c.fiscalizar("achando a página");
+    await pagina.locator('.onde a[href="https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0001"]').waitFor();
+    await botao("Voltar").click();
+    await elo(/^La La Land/, pagina.getByRole("list", { name: "Para ver" })).click();
+    await linha("Netflix").getByText("Você assina · abre na busca").waitFor();
+    assert.equal(await elo(/^Abrir La La Land/).getAttribute("href"), "https://www.netflix.com/search?q=La%20La%20Land%3A%20Cantando%20Esta%C3%A7%C3%B5es", "a matéria da Netflix não é a página do filme");
+    assert.ok((await procuras()).every((p) => /^1\. .*: (Netflix|Prime Video)$/m.test(p)));
+
+    await pagina.reload();
+    await pagina.waitForTimeout(600);
+    assert.deepEqual(await procuras(), [], "o que foi achado, e o que não foi, fica guardado");
+    await botao("Voltar").click();
+    await elo(/^Hereditário,/, pagina.getByRole("list", { name: "Para ver" })).click();
+    assert.equal(await elo("Abrir Hereditário em Prime Video").getAttribute("href"), "https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0001");
+    await c.fechar();
+  });
+
   test("trazer mais títulos sem nada novo, ou montar de novo sem resposta, não apaga o catálogo que já estava lá", async () => {
     const c = await abrir();
     const { pagina, botao, elo } = c;

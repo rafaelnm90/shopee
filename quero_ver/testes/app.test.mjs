@@ -87,7 +87,7 @@ describe("no celular", { concurrency: 4 }, () => {
       await pagina.getByText("Conferido em").waitFor();
       await pagina.getByRole("heading", { name: "Parecidos" }).waitFor();
       assert.match(await pagina.locator(".onde").innerText(), /HBO Max\s+Você assina/);
-      assert.equal(await elo("Abrir Duna em HBO Max").getAttribute("href"), "https://www.themoviedb.org/movie/438631/watch?locale=BR");
+      assert.equal(await elo("Abrir Duna em HBO Max").getAttribute("href"), "https://play.hbomax.com/movie/e7dc7b3a-a494-4ef1-8107-f4308aa6bbf7");
       await c.fiscalizar("ficha");
       await botao("Já vi").click();
       await botao("Voltar").click();
@@ -345,6 +345,95 @@ describe("no celular", { concurrency: 4 }, () => {
     const achado = await pagina.locator(".letreiro:visible h1").getAttribute("aria-label");
     assert.notEqual(achado, "Duna");
     assert.match(await c.letreiro(), /Filme · \dh\d\d · (Netflix|HBO Max)$/);
+    await c.fechar();
+  });
+
+  naCasa("saiu a continuação de um filme que a pessoa não viu: o sorteio indica o primeiro por ver, e o Já vi anda na ordem", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Matrix Resurrections");
+    await elo("Sortear").click();
+    await botao("Sortear").click();
+    const naPlaca = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+    await naPlaca("Matrix");
+    await pagina.getByText("Saiu Matrix Resurrections, mas este vem antes.").waitFor();
+    assert.match(await c.letreiro(), /^Antes, veja MATRIX /i);
+    assert.equal(await elo("Ver a ficha").getAttribute("href"), "#t-filme-603");
+    assert.equal(await elo(/^Abrir/).getAttribute("href"), "https://play.hbomax.com/movie/012cacbd-5893-4379-b7a6-d3737c61d4b5");
+    await c.fiscalizar("o que vem antes");
+    await botao("Já vi este").click();
+    await naPlaca("Matrix Reloaded");
+    await botao("Desfazer").click();
+    await naPlaca("Matrix");
+    await botao("Já vi os 3 de antes").click();
+    await naPlaca("Matrix Resurrections");
+    assert.match(await c.letreiro(), /^Hoje tem /i);
+    assert.equal(await botao(/^Já vi/).count(), 0);
+    await botao("Sortear outro").click();
+    await naPlaca("Matrix Resurrections");
+    await elo("Minha lista").click();
+    assert.deepEqual((await c.cartazes("Já vi")).sort(), ["Matrix", "Matrix Reloaded", "Matrix Revolutions"]);
+    assert.deepEqual(await c.cartazes("Para ver"), ["Matrix Resurrections"]);
+    await c.fechar();
+  });
+
+  naCasa("mudar o filtro com a fita correndo começa de novo, sem mostrar o que ia sair", async (casa, abrir) => {
+    const c = await abrir({ movimento: true });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Matrix Resurrections", "Dark");
+    await elo("Sortear").click();
+    const tipo = pagina.locator("[aria-label=Sorteio]").getByLabel("Tipo");
+    await tipo.selectOption({ label: "Filmes" });
+    await botao("Sortear").click();
+    await pagina.locator(".letreiro.correndo").waitFor();
+    await pagina.evaluate(() => {
+      window.recados = [];
+      const aviso = document.querySelector("[aria-label=Sorteio] [role=status]");
+      new MutationObserver(() => aviso.textContent && window.recados.push(aviso.textContent)).observe(aviso, { childList: true, subtree: true });
+    });
+    await tipo.selectOption({ label: "Séries" });
+    await pagina.getByText("1 título no sorteio").waitFor();
+    assert.ok(await botao("Sortear").isEnabled());
+    // O tempo de a fita antiga chegar ao fim, com a volta até o filme que vem antes.
+    await pagina.waitForTimeout(5500);
+    assert.match(await c.letreiro(), /1 título no sorteio$/i);
+    assert.deepEqual(await pagina.evaluate(() => window.recados), []);
+    await botao("Sortear").click();
+    await pagina.getByRole("heading", { name: "Dark", exact: true }).waitFor();
+    await botao("Sortear outro").waitFor();
+    await c.fechar();
+  });
+
+  naCasa("o Abrir cai na página do título dentro do streaming, e, sem ela, no próprio streaming", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
+    await porNaLista(c, "Duna", "A Origem", "Barbie", "Parasita", "Hereditário");
+    const naFicha = async (nome) => {
+      await elo(new RegExp(`^${nome},`), pagina.getByRole("list", { name: "Para ver" })).click();
+      await pagina.locator("#ficha").getByRole("heading", { name: nome, exact: true }).waitFor();
+    };
+    const linha = (servico) => pagina.locator(".onde li", { hasText: servico });
+    await naFicha("Duna");
+    assert.equal(await elo("Abrir Duna em HBO Max").getAttribute("href"), "https://play.hbomax.com/movie/e7dc7b3a-a494-4ef1-8107-f4308aa6bbf7", "a conferida");
+    await botao("Voltar").click();
+    await naFicha("A Origem");
+    await pagina.locator('.onde a[href="https://play.hbomax.com/movie/11111111-2222-3333-4444-555555555555"]').waitFor();
+    assert.match(await linha("HBO Max").innerText(), /Você assina\s+Abrir/, "com a página certa, não há o que explicar");
+    await botao("Voltar").click();
+    await naFicha("Barbie");
+    await linha("HBO Max").getByText("Você assina · abre na tela inicial").waitFor();
+    assert.equal(await elo("Abrir Barbie em HBO Max").getAttribute("href"), "https://play.hbomax.com/");
+    await c.fiscalizar("ficha sem a página do título");
+    await botao("Voltar").click();
+    await naFicha("Parasita");
+    assert.equal(await elo("Abrir Parasita em Prime Video").getAttribute("href"), "https://www.primevideo.com/search?phrase=Parasita");
+    await botao("Voltar").click();
+    await naFicha("Hereditário");
+    await linha("Apple TV").getByText("Para alugar ou comprar · abre na busca").waitFor();
+    await c.fiscalizar("ficha só com aluguel");
     await c.fechar();
   });
 

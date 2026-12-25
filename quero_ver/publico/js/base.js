@@ -120,6 +120,8 @@ export function quando(ms) {
   return new Date(ms).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 }
 
+export const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
+
 export const semMovimento = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let relogioDoAviso;

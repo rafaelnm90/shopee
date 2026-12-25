@@ -5,13 +5,22 @@
  */
 
 import { ErroDaFonte, idDoNome, normalizar } from "./base.js";
-import { ondeVer } from "./filtros.js";
+import { ondeAlugar, ondeVer } from "./filtros.js";
+import { paginaConferida } from "./paginas.js";
+import { exemploDaPagina } from "./servicos.js";
 import { tituloConferido } from "./titulo.js";
 
 const UM_DIA = 24 * 60 * 60 * 1000;
 /** O TMDB atualiza o onde assistir todo dia; de 3 em 3 dias basta para uma lista de casa. */
 const VALIDADE_DO_ONDE = 3 * UM_DIA;
 const FICHAS_POR_ABERTURA = 40;
+/** Quanto o sorteio espera para saber se um filme é continuação de outro. */
+const ESPERA_DA_SEQUENCIA = 20_000;
+/** Quantos títulos vão em cada procura de páginas, e em quantos streamings cada um é procurado. */
+const PAGINAS_POR_VEZ = 8;
+const STREAMINGS_POR_TITULO = 3;
+/** Quem põe um título costuma pôr outros: a procura espera para levar todos de uma vez. */
+const ESPERA_DE_QUEM_ESCOLHE = 4000;
 /** Por quantos dias o "Chegou na Netflix" fica no cartaz. */
 const DIAS_DA_NOVIDADE = 14;
 /** O maior nome que cabe embaixo do letreiro. */
@@ -126,8 +135,10 @@ function tirar(id) {
 export function adicionar(t) {
   const antes = naLista(t);
   const { vistoEm, ...ficha } = antes || t;
-  const item = guardar({ ...ficha, estado: "quero", adicionado: antes?.adicionado || Date.now() });
+  const item = guardar({ ...comPaginas(ficha), estado: "quero", adicionado: antes?.adicionado || Date.now() });
   if (!item.completo && estado.fonte?.automatica && item.tmdb) completar(item.id).catch(() => {});
+  clearTimeout(esperaDasPaginas);
+  esperaDasPaginas = setTimeout(acharPaginasDaLista, ESPERA_DE_QUEM_ESCOLHE);
   return () => (antes ? guardar(antes) : tirar(item.id));
 }
 
@@ -167,8 +178,8 @@ export function juntarFicha(antes, ficha, meus, agora = Date.now()) {
   return {
     ...antes,
     ...Object.fromEntries(Object.entries(campos).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length))),
-    // O onde assistir troca inteiro: o streaming de que o título saiu não pode ficar.
-    onde: ficha.onde,
+    // O onde assistir troca inteiro, porque o streaming de que o título saiu não pode ficar; as páginas já achadas ficam.
+    onde: comLinks(ficha.onde, (s) => s.link || linksDe(antes.onde)[s.s]),
     sinopseEmIngles: ficha.sinopse ? ficha.sinopseEmIngles : antes.sinopseEmIngles,
     id: antes.id,
     estado: antes.estado,
@@ -207,6 +218,84 @@ export async function conferirOnde(agora = Date.now()) {
   }
   return conferidos;
 }
+
+/**
+ * De que filmes este da lista é continuação, quando ele veio sem essa resposta. Os outros que também estão sem ela vão na
+ * mesma pergunta, e o que volta fica guardado: no sorteio seguinte ninguém espera.
+ */
+export async function aprenderSequencias(t) {
+  const semSaber = (outro) => outro.tipo === "filme" && !outro.sequencia;
+  if (!semSaber(t) || !estado.fonte?.sequencias) return;
+  const filmes = [t, ...lista().filter((outro) => outro.id !== t.id && outro.estado === "quero" && semSaber(outro))];
+  const achadas = await estado.fonte.sequencias(filmes, { sinal: AbortSignal.timeout(ESPERA_DA_SEQUENCIA) }).catch(() => new Map());
+  for (const [id, antes] of achadas) if (estado.titulos.has(id)) editar(id, { sequencia: { antes } });
+}
+
+/* A página de cada título dentro dos streamings, para o Abrir cair nela, e não na entrada do site. */
+
+const GRUPOS_DO_ONDE = ["assinatura", "gratis", "aluguel", "compra"];
+
+/** Os endereços que o onde assistir já tem: {streaming: endereço}. */
+const linksDe = (onde) => Object.fromEntries(GRUPOS_DO_ONDE.flatMap((g) => onde?.[g] || []).filter((s) => s.link).map((s) => [s.s, s.link]));
+
+/** O onde assistir com o endereço que `achar` der a cada streaming. */
+function comLinks(onde, achar) {
+  if (!onde) return onde;
+  const comLink = (s) => {
+    const link = achar(s);
+    return link ? { ...s, link } : s;
+  };
+  return { ...onde, ...Object.fromEntries(GRUPOS_DO_ONDE.filter((g) => onde[g]).map((g) => [g, onde[g].map(comLink)])) };
+}
+
+/** As páginas achadas nesta abertura do app, também as dos títulos de fora da lista: id para {links, em}. */
+const paginas = new Map();
+const procurando = new Set();
+/** Cada onde assistir é procurado uma vez só por abertura do app, com ou sem sucesso. */
+const jaProcurados = new Set();
+let esperaDasPaginas = null;
+
+/** O título com as páginas que o app sabe dele: a conferida vale mais que a que ele achou. */
+export function comPaginas(t) {
+  const { links = {}, em = t.paginasEm } = paginas.get(t.id) || {};
+  return { ...t, onde: comLinks(t.onde, (s) => paginaConferida(s, t) || s.link || links[s.s]), paginasEm: em };
+}
+
+export const procurandoPagina = (t) => procurando.has(t.id);
+
+/** Os streamings em que falta achar a página do título, os da pessoa primeiro; sem assinatura nenhuma, os do aluguel. */
+export function ondeFaltaPagina(t) {
+  if (t.paginasEm && t.paginasEm >= (t.ondeEm || 0)) return [];
+  const daAssinatura = ondeVer(t, estado.ajustes.meus);
+  return (daAssinatura.length ? daAssinatura : ondeAlugar(t)).slice(0, STREAMINGS_POR_TITULO).filter((s) => !s.link && exemploDaPagina(s));
+}
+
+/** Procura as páginas que faltam. As dos títulos da lista ficam guardadas com eles; sem resposta, o Abrir segue pela busca. */
+export async function acharPaginas(titulos) {
+  const { fonte } = estado;
+  if (!fonte?.paginas) return;
+  const vez = (t) => `${t.id}|${t.ondeEm || 0}`;
+  const quais = titulos.map(comPaginas).filter((t) => !jaProcurados.has(vez(t)) && ondeFaltaPagina(t).length);
+  for (let i = 0; i < quais.length; i += PAGINAS_POR_VEZ) {
+    const leva = quais.slice(i, i + PAGINAS_POR_VEZ);
+    for (const t of leva) procurando.add(t.id) && jaProcurados.add(vez(t));
+    mudou();
+    const achadas = await fonte.paginas(leva.map((t) => ({ ...t, em: ondeFaltaPagina(t) }))).catch(() => null);
+    for (const t of leva) {
+      procurando.delete(t.id);
+      if (!achadas) continue;
+      const doTitulo = { links: { ...linksDe(t.onde), ...achadas.get(t.id) }, em: Date.now() };
+      paginas.set(t.id, doTitulo);
+      if (estado.titulos.has(t.id)) guardar(comPaginas(estado.titulos.get(t.id)));
+    }
+    mudou();
+    // O limite do Claude ou a internet acabou: o resto fica para a próxima abertura do app.
+    if (!achadas) return;
+  }
+}
+
+/** As páginas do que a pessoa quer ver, para já estarem prontas quando ela escolher. */
+export const acharPaginasDaLista = () => acharPaginas(lista().filter((t) => t.estado === "quero"));
 
 export const novidadeDe = (t, agora = Date.now()) => (t.chegou && agora - t.chegou.em < DIAS_DA_NOVIDADE * UM_DIA ? t.chegou : null);
 

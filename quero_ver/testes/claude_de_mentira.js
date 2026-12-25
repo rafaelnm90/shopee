@@ -5,7 +5,7 @@
  */
 
 (() => {
-  const mentira = (window.mentira = { pedidos: [], erro: null, razao: undefined, resposta: null, demora: 30, semBanco: false, semPesquisa: false });
+  const mentira = (window.mentira = { pedidos: [], procuras: [], demoraDaPagina: 30, erro: null, razao: undefined, resposta: null, demora: 30, semBanco: false, semPesquisa: false });
   const ler = () => JSON.parse(localStorage.getItem("banco-de-mentira") || "{}");
   const ouvintes = new Set();
   const gravar = (dados) => {
@@ -57,14 +57,37 @@
     { titulo: "1917", ano: 2019, tipo: "filme", duracao: 119, sinopse: "Dois soldados precisam levar uma mensagem.", generos: ["Guerra"], nota: 8.2, assinatura: ["Prime Video"] },
   ];
 
+  /** O que vem antes de cada continuação, para o pedido curto do sorteio. */
+  const ANTES = {
+    "Top Gun: Maverick": [{ titulo: "Top Gun: Ases Indomáveis", ano: 1986 }],
+    "Rio 2": [{ titulo: "Rio", ano: 2011 }],
+  };
+
+  /** A página de cada título nos streamings, para o pedido do Abrir. A da Netflix não é de um título, e não pode passar. */
+  const PAGINAS = {
+    Hereditário: { "Prime Video": "https://www.primevideo.com/-/pt/detail/Hereditario/0MENTIRAMENTIRAMENTIRA0001/ref=x" },
+    "Top Gun: Maverick": { "Paramount+": "https://www.paramountplus.com/br/movies/top-gun-maverick/" },
+    "La La Land: Cantando Estações": { Netflix: "https://www.netflix.com/tudum/la-la-land" },
+  };
+  const paginas = (pedido) => [...pedido.matchAll(/^(\d+)\. "(.+?)" \(.*?\): (.+)$/gm)].flatMap(([, numero, nome, onde]) =>
+    Object.entries(PAGINAS[nome] || {}).filter(([s]) => onde.split(", ").includes(s)).map(([streaming, endereco]) => ({ numero: Number(numero), streaming, endereco })));
+
   const sample = {
     limits: async () => ({ webSearch: !mentira.semPesquisa }),
     async json(pedido, { signal, onText, webSearch } = {}) {
+      // A procura das páginas corre sozinha, por trás do que o teste está fazendo: fica na conta dela.
+      if (pedido.includes("Ache a página da obra")) {
+        mentira.procuras.push(pedido);
+        await new Promise((pronto) => setTimeout(pronto, mentira.demoraDaPagina));
+        if (mentira.erro) throw Object.assign(new Error("de mentira"), { code: mentira.erro, reason: mentira.razao });
+        return { paginas: paginas(pedido) };
+      }
       mentira.pedidos.push({ pedido, webSearch });
       const busca = pedido.match(/instrução para você:?\)?:?\n(.+)\n/)?.[1] || "";
       const limpo = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
       const quais = pedido.includes("Monte uma parte do catálogo") ? FICHAS : FICHAS.filter((f) => limpo(busca).includes(limpo(f.titulo)) || limpo(f.titulo).includes(limpo(busca.replace(/"/g, ""))));
-      const texto = JSON.stringify(mentira.resposta || { titulos: quais });
+      const sequencias = [...pedido.matchAll(/^(\d+)\. "(.+?)"/gm)].filter(([, , nome]) => ANTES[nome]).map(([, numero, nome]) => ({ numero: Number(numero), antes: ANTES[nome] }));
+      const texto = JSON.stringify(mentira.resposta || (pedido.includes("continuação de outro filme") ? { sequencias } : { titulos: quais }));
       for (let i = 0; i < texto.length; i += 700) {
         await new Promise((pronto) => setTimeout(pronto, mentira.demora));
         if (signal?.aborted) throw Object.assign(new Error("parado"), { code: "cancelled", text: texto.slice(0, i) });

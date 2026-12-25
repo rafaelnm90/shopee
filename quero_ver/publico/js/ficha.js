@@ -5,16 +5,21 @@
 
 import { avisar, duracao, h, icone, nomeDoTipo, normalizar, nota, plural, quando } from "./base.js";
 import { IMAGENS, caixinha } from "./capa.js";
-import { ondeVer } from "./filtros.js";
-import { adicionar, completar, editar, estado, marcarVisto, naLista, novidadeDe, remover } from "./nucleo.js";
+import { ondeAlugar, ondeVer } from "./filtros.js";
+import { acharPaginas, adicionar, comPaginas, completar, editar, estado, marcarVisto, naLista, novidadeDe, procurandoPagina, remover } from "./nucleo.js";
 import { cartaoDoCatalogo, conhecidos, eloDeFora, explicar, lembrar, prateleira } from "./pecas.js";
-import { SERVICOS, buscaNoJustWatch, buscaNoServico, dadosDoServico } from "./servicos.js";
+import { SERVICOS, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina } from "./servicos.js";
 
 const VALIDADE = 30 * 60 * 1000;
+/** Quem para na ficha por este tempo está lendo, e não só passando por ela. */
+const TEMPO_DE_PASSAR = 1500;
+/** O que o Abrir faz quando ainda não se sabe qual é a página do título. */
+const AONDE_ABRE = { busca: "abre na busca", inicio: "abre na tela inicial", fora: "abre no JustWatch" };
 
 export function criarFicha(raiz, { aoFechar }) {
   let id = null;
   let pedido = null;
+  let relogio = null;
   let situacao = "";
   /** As fichas buscadas há pouco, com os parecidos, que não ficam guardados na lista. */
   const frescas = new Map();
@@ -26,8 +31,18 @@ export function criarFicha(raiz, { aoFechar }) {
     const daLista = estado.titulos.get(id);
     const conhecido = conhecidos.get(id);
     if (!daLista && !conhecido) return null;
-    return { ...conhecido, ...frescas.get(id)?.ficha, ...daLista, id };
+    return comPaginas({ ...conhecido, ...frescas.get(id)?.ficha, ...daLista, id });
   };
+
+  /** Acha a página do título nos streamings, para o Abrir. No Claude isso gasta do limite: fora da lista, só para quem parou na ficha. */
+  function acharPagina() {
+    clearTimeout(relogio);
+    const meu = id;
+    relogio = setTimeout(() => {
+      const t = meu === id && doTitulo();
+      if (t) acharPaginas([t]);
+    }, estado.fonte?.automatica || estado.titulos.has(meu) ? 0 : TEMPO_DE_PASSAR);
+  }
 
   /** Pede a ficha ao TMDB. Vem sempre antes do desenhar, para a tela já dizer que está conferindo. */
   async function carregar() {
@@ -89,28 +104,29 @@ export function criarFicha(raiz, { aoFechar }) {
     const dados = dadosDoServico(s.s, s.nome);
     const letra = h("span", { class: "marca", "aria-hidden": "true", estilo: { "--cor": dados.cor, "--tinta": dados.tinta } }, dados.nome[0].toUpperCase());
     const marca = s.logo ? h("img", { class: "marca", src: `${IMAGENS}w92${s.logo}`, alt: "", loading: "lazy", crossorigin: "anonymous", onerror: () => marca.replaceWith(letra) }) : letra;
-    const destino = buscaNoServico(s.s, t.titulo) || t.onde.link || buscaNoJustWatch(t.titulo);
+    const { href, como } = caminhoNoServico(s, t.titulo);
+    const achando = como !== "pagina" && procurandoPagina(t) && exemploDaPagina(s);
     return h("li", null, marca,
-      h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, texto)),
-      eloDeFora(destino, "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
+      h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, [texto, achando ? "achando a página…" : AONDE_ABRE[como]].filter(Boolean).join(" · "))),
+      eloDeFora(href, como === "pagina" ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
   }
 
   function ondeAssistir(t) {
     const { meus } = estado.ajustes;
     const partes = [h("h2", null, "Onde assistir")];
     const lista = ondeVer(t, meus);
+    const pagos = ondeAlugar(t);
     if (lista.length) {
       const gratis = new Set((t.onde.gratis || []).map((s) => s.s));
       partes.push(h("ul", { class: "onde" }, lista.map((s) => linhaDoServico(t, s, [
         meus.includes(s.s) ? "Você assina" : gratis.has(s.s) ? "De graça" : "Por assinatura",
         s.canal && `canal dentro do ${s.canal}`,
       ].filter(Boolean).join(", ")))));
-    } else if (t.onde) partes.push(h("p", null, "Não está em nenhum streaming do Brasil agora."));
+      if (pagos.length) partes.push(h("p", { class: "apoio" }, `Para alugar ou comprar: ${pagos.map((s) => s.nome).join(", ")}.`));
+    } else if (pagos.length) partes.push(h("ul", { class: "onde" }, pagos.map((s) => linhaDoServico(t, s, "Para alugar ou comprar"))));
+    else if (t.onde) partes.push(h("p", null, "Não está em nenhum streaming do Brasil agora."));
     else if (situacao === "carregando") partes.push(h("p", { class: "apoio" }, "Conferindo os streamings…"));
     else partes.push(h("p", { class: "apoio" }, "Ainda não sei onde está."));
-
-    const pagos = [...new Set([...(t.onde?.aluguel || []), ...(t.onde?.compra || [])].map((s) => s.nome))];
-    if (pagos.length) partes.push(h("p", { class: "apoio" }, `Para alugar ou comprar: ${pagos.join(", ")}.`));
 
     if (t.id.startsWith("manual-") && estado.titulos.has(t.id)) partes.push(escolherOnde(t));
     const elos = [];
@@ -192,7 +208,7 @@ export function criarFicha(raiz, { aoFechar }) {
     if (id === null) return;
     const t = doTitulo();
     // Redesenha só quando algo desta ficha mudou: a pessoa pode estar no meio da leitura.
-    const agora = JSON.stringify([t, naLista(t || { id })?.estado, situacao, Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id)]);
+    const agora = JSON.stringify([t, naLista(t || { id })?.estado, situacao, Boolean(t) && procurandoPagina(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id)]);
     if (agora === desenhada) return;
     const mesma = desenhada && raiz.dataset.id === id;
     const rolado = raiz.scrollTop;
@@ -202,6 +218,7 @@ export function criarFicha(raiz, { aoFechar }) {
     const vazia = h("p", { class: "recado" }, situacao && situacao !== "carregando" ? situacao : estado.fonte?.automatica || estado.procurandoFonte || !estado.pronto ? "Abrindo…" : "Não achei esse título.");
     raiz.replaceChildren(voltar, h("div", { class: "ficha-corpo" }, (t ? corpo(t) : [vazia]).filter(Boolean)));
     if (mesma) raiz.scrollTop = rolado;
+    acharPagina();
   }
 
   return {
@@ -222,6 +239,7 @@ export function criarFicha(raiz, { aoFechar }) {
     fechar() {
       if (id === null) return;
       pedido?.abort();
+      clearTimeout(relogio);
       id = null;
       rolagens.clear();
       raiz.hidden = true;
