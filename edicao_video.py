@@ -1822,6 +1822,7 @@ PROCESSO_DA_FRASE_DA_CAPA = "edição do vídeo: frase da capa"
 # Pedido do Rafael: DECISOES.md, Shopee Vídeo.
 PALAVRAS_DA_CAPA = (2, 5)
 COMECO_IGUAL = 3                    # letras do começo, pelo menos, iguais às de uma palavra do nome
+OPCOES_DA_CAPA = 3                  # com um jeito só, 16 de 30 frases passavam das 24 letras e pediam a IA de novo (25/12/2026)
 SEM_FRASE = "sem frase"
 LONGA_DEMAIS = f"mais de {MAXIMO_DA_CAPA} letras"
 FORA_DAS_PALAVRAS = f"fora de {PALAVRAS_DA_CAPA[0]} a {PALAVRAS_DA_CAPA[1]} palavras"
@@ -1849,8 +1850,9 @@ PROMPT_DA_FRASE_DA_CAPA = (
 _NOME_NO_PROMPT = ("- \"nome\": o nome genérico do produto, como o comprador procura (ex.: \"Copo Térmico\"), "
                    f"até {MAXIMO_DO_NOME} caracteres;\n")
 _CAPA_NO_PROMPT = ("- \"capa\": para a capa do vídeo, o nome do produto como o comprador procura na Shopee, que "
-                   "diz o tipo e para que serve, para quem vê só a capa saber o que é, de "
-                   f"{PALAVRAS_DA_CAPA[0]} a {PALAVRAS_DA_CAPA[1]} palavras e até {MAXIMO_DA_CAPA} caracteres "
+                   "diz o tipo e para que serve, para quem vê só a capa saber o que é, escrito de três jeitos, do "
+                   f"melhor para o mais curto, cada um de {PALAVRAS_DA_CAPA[0]} a {PALAVRAS_DA_CAPA[1]} palavras e até "
+                   f"{MAXIMO_DA_CAPA} caracteres contando os espaços "
                    "(ex.: \"Aquecedor de mamadeira\", \"Serra mármore\", \"Caixa de som com luzes\"); a vantagem "
                    "que o vídeo mostra só entra depois do nome, se ainda couber (ex.: \"Mop giratório que "
                    "seca\"); nunca o nome de uma marca, só o nome genérico;\n")
@@ -2101,7 +2103,7 @@ PROMPT_DOS_TEXTOS = (
     + "{lugares_nos_momentos}" + _TEXTO_NO_VIDEO_NO_PROMPT + _POR_CIMA_NO_PROMPT + _CANTO_NO_PROMPT
     + _LEGENDAS_NO_PROMPT
     + "Responda só com o JSON: {{\"mostra\": \"...\", \"dor\": \"...\", \"nome\": \"...\", \"vantagem\": \"...\", "
-    "\"capa\": \"...\", \"gancho\": \"...\", \"chamada\": \"...\", \"marcas\": [], "
+    "\"capa\": [\"...\", \"...\", \"...\"], \"gancho\": \"...\", \"chamada\": \"...\", \"marcas\": [], "
     "\"cor\": \"...\", \"cor_2\": \"...\", \"musica\": \"...\", \"tem_musica\": false, \"cenas\": [\"...\"], "
     "\"lugares\": [\"alto_esquerda\", \"meio\"], "
     "{chave_dos_momentos}"
@@ -3813,16 +3815,22 @@ def _pedir_a_frase_de_novo(textos, frase, porque, marcas=()):
 
 def _com_a_frase_da_capa(bruto, textos, marcas=()):
     """
-    Põe em textos["capa"] a frase da capa (P122) que a IA escreveu, quando ela segue a regra
-    (por_que_a_frase_nao_serve). A que não segue volta à IA uma vez, só a frase, com o que estava
-    errado, e textos["capa_de_novo"] guarda o porquê da 1ª. Sem nenhuma certa, textos["sem_a_capa"]
-    guarda o porquê da 2ª, e a capa vai com a vantagem (frase_da_capa). Muda textos e o devolve.
+    Põe em textos["capa"] a frase da capa (P122): dos jeitos que a IA escreveu (bruto, a lista ou um só), o 1º que
+    segue a regra (por_que_a_frase_nao_serve), com o número dele em textos["capa_opcao"] quando não é o 1º. Sem nenhum,
+    o 1º volta à IA uma vez, só a frase, com o que estava errado, e textos["capa_de_novo"] guarda o porquê dele. Sem
+    nenhuma certa, textos["sem_a_capa"] guarda o porquê da 2ª, e a capa vai com o nome (frase_da_capa). Muda textos e o
+    devolve.
     """
     nome = textos.get("nome", "")
-    frase, porque = _frase_que_serve(bruto, nome, marcas)
-    if not porque:
-        textos["capa"] = frase
-        return textos
+    opcoes = [str(opcao or "") for opcao in (bruto if isinstance(bruto, list) else [bruto])][:OPCOES_DA_CAPA] or [""]
+    recusadas = []
+    for numero, opcao in enumerate(opcoes, 1):
+        frase, porque = _frase_que_serve(opcao, nome, marcas)
+        if not porque:
+            textos.update({"capa": frase}, **({"capa_opcao": numero} if numero > 1 else {}))
+            return textos
+        recusadas.append((frase, porque))
+    frase, porque = recusadas[0]
     textos["capa_de_novo"] = porque
     # Sem o nome nem a vantagem, a IA não teria de onde tirar a frase: sem pedir de novo.
     pedida = _pedir_a_frase_de_novo(textos, frase, porque, marcas) if nome or textos.get("vantagem") else ""
@@ -3845,7 +3853,7 @@ def registro_da_frase(textos, frase):
     if textos.get("capa"):
         if primeira:
             return "curta na 2ª vez", f"a 1ª: {primeira}; {letras}", True
-        return "curta", letras, True
+        return "curta", (f"a {textos['capa_opcao']}ª opção; " if textos.get("capa_opcao") else "") + letras, True
     resultado = "o nome (sem a curta)" if textos.get("nome") else "a vantagem (sem a curta nem o nome)"
     if primeira:
         return resultado, f"a 1ª: {primeira}; a 2ª: {textos.get('sem_a_capa', SEM_FRASE)}; {letras}", None
@@ -3987,7 +3995,7 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         opcoes = ao_lado.submit(contextvars.copy_context().run, opcoes_da_frase_do_comeco, textos.get("nome") or nome,
                                 dados, bool(formula), video)
         ao_lado.shutdown(wait=False)
-        textos = _sem_marca_nos_textos(_com_a_frase_da_capa(str(dados.get("capa") or ""), textos, marcas), marcas)
+        textos = _sem_marca_nos_textos(_com_a_frase_da_capa(dados.get("capa"), textos, marcas), marcas)
         textos = _sem_promessa_nos_textos(_sem_promocao_nos_textos(textos, cupom), nome)
         # Sem a miniatura, o canto dela não precisa da 2ª pergunta.
         if lado != SEM_MINIATURA:
@@ -6539,7 +6547,8 @@ def fazer_as_amostras_dos_textos():
         marcas = marcas_do_produto(dados.get("marcas"))
         feitas.append({
             "produto": nome, "formula": formula, "segundos": round(time.monotonic() - comeco, 1),
-            **{chave: str(dados.get(chave) or "") for chave in ("mostra", "dor", *MAXIMOS_DOS_TEXTOS)},
+            **{chave: str(dados.get(chave) or "") for chave in ("mostra", "dor", *MAXIMOS_DOS_TEXTOS) if chave != "capa"},
+            "capa": _com_a_frase_da_capa(dados.get("capa"), {"nome": generico}, marcas).get("capa", ""), "capas": dados.get("capa"),
             "opcoes": [[opcao, por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {generico}", formula, marcas)]
                        for opcao in opcoes]})
         do_criador = texto_do_criador.achar(arquivo)

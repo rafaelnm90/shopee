@@ -2825,6 +2825,24 @@ def test_frase_da_capa_longa_demais_volta_a_ia_uma_vez_com_o_tamanho(monkeypatch
         "curta na 2ª vez", "a 1ª: mais de 24 letras; 17 letras", True)
 
 
+def test_dos_jeitos_da_frase_da_capa_vai_o_1o_que_segue_a_regra_sem_pedir_de_novo(monkeypatch):
+    # 25/12/2026: com um jeito só, 16 de 30 frases passavam das 24 letras, e cada uma pedia a IA outra vez.
+    import json
+    pedidos = _ia_dos_textos(monkeypatch, json.dumps({
+        "nome": "Removedor de Bolinhas", "vantagem": "Remove bolinhas de tecido",
+        "capa": ["Removedor de bolinhas de roupa", "Remove bolinhas", "Removedor sem fio", "Removedor"]}), [])
+    textos = edicao_video.textos_da_tela("v.mp4", "Removedor")
+    assert textos["capa"] == "Remove bolinhas" and textos["capa_opcao"] == 2 and "capa_de_novo" not in textos and not pedidos
+    assert edicao_video.registro_da_frase(textos, textos["capa"]) == ("curta", "a 2ª opção; 15 letras", True)
+    # Nenhum dos três serve: a 1ª volta à IA, com o que estava errado nela.
+    pedidos = _ia_dos_textos(monkeypatch, json.dumps({
+        "nome": "Removedor de Bolinhas", "vantagem": "Remove bolinhas de tecido",
+        "capa": ["Removedor de bolinhas de roupa", "Melhor visibilidade", "Removedor"]}), ["Removedor sem fio"])
+    textos = edicao_video.textos_da_tela("v.mp4", "Removedor")
+    assert textos["capa"] == "Removedor sem fio" and textos["capa_de_novo"] == edicao_video.LONGA_DEMAIS
+    assert "tem 30 caracteres, mais que 24" in pedidos[0]
+
+
 def test_frase_da_capa_sem_dizer_o_que_e_o_produto_volta_a_ia(monkeypatch):
     # A P122: a frase começa pelo que é o produto. "Melhor visibilidade", numa viseira de carro,
     # só trazia a vantagem: volta à IA, que reescreve começando pelo produto.
@@ -2955,7 +2973,7 @@ def test_frase_da_capa_e_o_nome_como_o_comprador_procura_e_a_vantagem_so_se_coub
     for prompt in (edicao_video.prompt_dos_textos("Calça"), edicao_video._CAPA_NO_PROMPT):
         for pedaco in ("o nome do produto como o comprador procura na Shopee", "diz o tipo e para que serve",
                        "só entra depois do nome, se ainda couber", "nunca o nome de uma marca",
-                       "de 2 a 5 palavras e até 24 caracteres"):
+                       "de três jeitos, do melhor para o mais curto, cada um de 2 a 5 palavras e até 24 caracteres"):
             assert pedaco in prompt, pedaco
         assert "começa pelo que é o produto e traz a vantagem" not in prompt
     assert "Nunca o nome de uma marca" in edicao_video.PROMPT_DA_FRASE_DA_CAPA
