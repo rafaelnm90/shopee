@@ -334,6 +334,8 @@ ESPERA_DO_AGUARDAR = 15
 ESPERA_DEPOIS_DE_REABRIR = 20
 # Produto de loja de férias (a página avisa) não entra no Adicionar Produto do vídeo.
 MOTIVO_DE_FERIAS = "a loja do produto está de férias: a Shopee não deixa anexar o produto ao vídeo"
+# Nem o esgotado, que o link abre sem a página dele (ps.esgotado).
+MOTIVO_DE_ESGOTADO = "o produto do link está esgotado: não dá para vender com o vídeo"
 # A Saúde é lida de novo pelo aviso de penalidade nas Notificações só depois disto.
 INTERVALO_DA_SAUDE = timedelta(hours=6)
 # Depois do Já recorri, a Saúde é lida de hora em hora até sair o resultado (escolha do
@@ -1522,6 +1524,7 @@ PASSOS = (
     ("câmera da busca", "busca pela foto"),
     ("Criadores & Afiliados", "descurtir em Meus Favoritos"),
     ("de férias", "loja de férias"),
+    ("está esgotado", "produto esgotado"),
     ("notificação do comentário", "achar a notificação"),
     ("vídeo do post não abriu", "abrir o vídeo do post"),
     ("painel de comentários", "abrir os comentários"),
@@ -7519,7 +7522,7 @@ def curtir_de_reserva(d, video, produto, curtidos):
     pausa(3)
     if not curtiu or not curtiu[0]:
         registro_processos.registrar(REGISTRO, PROCESSO_DA_COMISSAO, "sem o do criador de reserva",
-                                     "loja de férias" if curtiu is False else "não curtiu", ok=None)
+                                     "loja de férias ou esgotado" if curtiu is False else "não curtiu", ok=None)
         return False
     if curtiu[1] == ps.CURTIDO_DE_ANTES:
         gravar_estado(favoritos_limpos=False)
@@ -9345,19 +9348,25 @@ def anuncio_do_ver_produtos(nome):
 def _esperar_a_pagina_do_produto(d, voltas=4, a_mais=False):
     """
     Espera a página do produto abrir (uns 12 s), olhando a cada volta o aviso de loja de
-    férias, que some em segundos. Produto de loja de férias não entra no Adicionar Produto
-    do vídeo, mesmo curtido (24/10/2026, o teclado curtido às 14:25 não estava na lista):
-    o vídeo fica de lado na hora, antes da galeria e do título. O produto a mais (a_mais=True,
-    P59) só fica de fora: devolve False. Página sem o aviso: True.
+    férias, que some em segundos, e a tela do produto esgotado (ps.esgotado). Produto de loja de
+    férias não entra no Adicionar Produto do vídeo, mesmo curtido (24/10/2026, o teclado curtido às
+    14:25 não estava na lista), e o esgotado não vende: o vídeo fica de lado na hora, antes da galeria
+    e do título. O produto a mais (a_mais=True, P59) só fica de fora: devolve False. Página sem
+    nenhum dos dois: True.
     """
     for _ in range(voltas):
         pausa(2)
-        if ps.loja_de_ferias(d, tela(d)):
-            registro_processos.registrar(REGISTRO, "produto de loja de férias",
-                                         "produto a mais de fora" if a_mais else "vídeo pulado", ok=None)
+        xml = tela(d)
+        de_ferias = ps.loja_de_ferias(d, xml)
+        if de_ferias or ps.esgotado(xml):
+            como = "produto a mais de fora" if a_mais else "vídeo pulado"
+            if de_ferias:
+                registro_processos.registrar(REGISTRO, "produto de loja de férias", como, ok=None)
+            else:
+                registro_processos.registrar(REGISTRO, "produto esgotado", como, ok=None)
             if a_mais:
                 return False
-            raise Parada(MOTIVO_DE_FERIAS, do_video=True)
+            raise Parada(MOTIVO_DE_FERIAS if de_ferias else MOTIVO_DE_ESGOTADO, do_video=True)
     return True
 
 
@@ -12100,19 +12109,50 @@ def faxina_dos_arquivos(d):
 
 # Quantos rascunhos usados, do mais novo para o mais velho, o treino olha atrás de um de
 # link de produto: o de link de vídeo (Ver Produtos) abre o vídeo, não a página do produto.
-RASCUNHOS_DO_TREINO = 5
+RASCUNHOS_DO_TREINO = 12
+# Quantos produtos ele tenta: o que esgotou ou mudou de nome desde o post não diz nada do app (25/12/2026, o 1º ensaio
+# acusou "mudou" num kit de Natal esgotado).
+PRODUTOS_DO_TREINO = 4
+SEM_A_PAGINA_DO_PRODUTO = "sem a página do produto, porque os últimos usados estão esgotados"
 
 
-def rascunho_do_treino():
+def rascunhos_do_treino():
     """
-    O rascunho usado mais novo com link de produto, para o treino abrir a página completa
-    do produto; None sem nenhum.
+    Os rascunhos usados com link de produto, do mais novo para o mais velho, para o treino abrir a página completa de um deles:
+    até PRODUTOS_DO_TREINO, entre os últimos RASCUNHOS_DO_TREINO, um de cada produto.
     """
-    usados = listar(*NO_APP, "postado", "apagado")
+    usados, vistos = listar(*NO_APP, "postado", "apagado"), set()
     for rascunho in list(reversed(usados))[:RASCUNHOS_DO_TREINO]:
-        if rascunho["link"] and rascunho["produtos"] and not eh_video(asyncio.run(link_para_converter(rascunho["link"]))):
-            return rascunho
-    return None
+        if len(vistos) >= PRODUTOS_DO_TREINO:
+            return
+        nome = anuncios_do(rascunho)[0] if rascunho["produtos"] else ""
+        if rascunho["link"] and nome and nome not in vistos \
+                and not eh_video(asyncio.run(link_para_converter(rascunho["link"]))):
+            vistos.add(nome)
+            yield rascunho
+
+
+def _pagina_no_treino(d):
+    """
+    A página completa de um produto já usado, sem curtir: o 1º que abrir. Devolve "" ou, com todos esgotados,
+    SEM_A_PAGINA_DO_PRODUTO; o que não abre sem estar esgotado, em todos, levanta a Parada, porque a página pode ter mudado.
+    """
+    outro, tentados = "", 0
+    for usado in rascunhos_do_treino():
+        tentados += 1
+        ir_ao_inicio(d)
+        ps.abrir_link(d, usado["link"])
+        pausa(12)
+        # O nome guardado no rascunho, o que o app mostrou: a API pode não dizer mais o
+        # produto de um link antigo (a oferta saiu), e o treino acusaria uma mudança no app.
+        video = dict(video_do_rascunho(usado), produto=anuncios_do(usado)[0])
+        ok, motivo, _ = ps.abrir_pagina_completa(d, video)
+        if ok:
+            return ""
+        outro = outro if motivo == ps.PRODUTO_ESGOTADO else motivo
+    if outro:
+        raise Parada(f"página do produto: {outro}")
+    return SEM_A_PAGINA_DO_PRODUTO if tentados else ""
 
 
 # O treino passa pela Biblioteca, que pode estar vazia: a faxina tira dela cada vídeo usado, e o robô passa semanas parado
@@ -12148,19 +12188,10 @@ def _tirar_o_video_do_treino(d):
 def _caminho_do_treino(d, agora=None):
     """
     O caminho todo, da página de um produto já usado, sem curtir, à tela final, sem salvar nem postar. A tela que não é a do mapa
-    (os CAMINHOs) levanta a Parada, e a conta suspensa, a Suspensa.
+    (os CAMINHOs) levanta a Parada, e a conta suspensa, a Suspensa. Devolve o que ficou por conferir ("" ou
+    SEM_A_PAGINA_DO_PRODUTO).
     """
-    ultimo = rascunho_do_treino()
-    if ultimo:
-        ir_ao_inicio(d)
-        ps.abrir_link(d, ultimo["link"])
-        pausa(12)
-        # O nome guardado no rascunho, o que o app mostrou: a API pode não dizer mais o
-        # produto de um link antigo (a oferta saiu), e o treino acusaria uma mudança no app.
-        video = dict(video_do_rascunho(ultimo), produto=anuncios_do(ultimo)[0])
-        ok, motivo, _ = ps.abrir_pagina_completa(d, video)
-        if not ok:
-            raise Parada(f"página do produto: {motivo}")
+    ressalva = _pagina_no_treino(d)
     na_galeria = _video_do_treino()
     if na_galeria:
         ps.por_na_galeria(d, na_galeria, VIDEO_DO_TREINO)
@@ -12181,6 +12212,7 @@ def _caminho_do_treino(d, agora=None):
         if faltam:
             raise Parada(f"a tela final não tem {', '.join(faltam)}")
         seguir(d, CAMINHO_PRODUTO)
+        return ressalva
     finally:
         if na_galeria:
             _tirar_o_video_do_treino(d)
@@ -12192,8 +12224,9 @@ def ensaiar(d, agora=None):
     avisa o Rafael. (True, o que ficou) ou (False, o porquê), e a tela que mudou vai num caso.
     """
     try:
-        _caminho_do_treino(d, agora)
-        certo, porque = True, "caminho OK, da página do produto à tela final (nada salvo nem postado)"
+        ressalva = _caminho_do_treino(d, agora)
+        certo, porque = True, ("caminho OK, da página do produto à tela final (nada salvo nem postado)" if not ressalva
+                               else f"caminho OK até a tela final (nada salvo nem postado), {ressalva}")
     except Suspensa as e:
         certo, porque = False, str(e)
     except Parada as e:
@@ -12214,7 +12247,7 @@ def treinar(d, agora=None):
     gravar_estado(treino_semana=semana(agora), treino_em=_momento(agora), treino_resultado="",
                   treino_depois_da_suspensao=False)
     try:
-        _caminho_do_treino(d, agora)
+        ressalva = _caminho_do_treino(d, agora)
     except Suspensa as e:
         gravar_estado(treino_resultado=str(e))
         _sair_sem_salvar(d)
@@ -12228,7 +12261,8 @@ def treinar(d, agora=None):
     _sair_sem_salvar(d)
     gravar_estado(treino_resultado="ok")
     avisar("🧭 Treino do robô da Shopee Vídeo: caminho OK. Todas as telas estão como o robô conhece, "
-           "do link do produto até a tela final (sem salvar nem postar).")
+           + ("do link do produto até a tela final (sem salvar nem postar)." if not ressalva else
+              f"até a tela final (sem salvar nem postar), {ressalva}."))
     return "treino: caminho OK"
 
 
