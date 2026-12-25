@@ -72,8 +72,8 @@ def test_o_bom_dia_so_fala_de_videos_prontos_com_video_marcado_para_hoje(bm, rel
 
 
 def _datas(ano):
-    import robo_shopee_video as robo
-    return [data for um in (ano, ano + 1) for data in robo.datas_do_comercio(um)]
+    import epocas
+    return [data for um in (ano, ano + 1) for data in epocas.datas_do_comercio(um)]
 
 
 @pytest.mark.parametrize("tipo, dia, comeco", [

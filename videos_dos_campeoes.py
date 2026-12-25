@@ -12,13 +12,14 @@ mesma: o que paga e vende mais, sem repetir o produto antes da hora (P307 e P323
 grupo dos amigos não os recebe.
 
 Do mesmo jeito, e com limites próprios, entram os vídeos dos produtos das lojas que convidaram a conta dele com uma comissão maior
-(ofertas_exclusivas): vão perto do começo da fila, e a escolha decide se algum ganha dos outros.
+(ofertas_exclusivas): vão perto do começo da fila, e a escolha decide se algum ganha dos outros. E os dos produtos da próxima data
+do comércio (videos_da_epoca).
 
 No banco (chave videos_dos_campeoes), as buscas de cada campeão, os posts já olhados e os vídeos guardados. No registro, só
 contagens: os nomes dos produtos ficam no banco e no pacote cifrado do Claude (para_o_claude).
 
-Usado por: motor_userbot (a busca), assistente_shopee_video, painel_shopee_video e olhar_canais. Decisão do Claude pela P449 1:
-DECISOES.md, Shopee Vídeo.
+Usado por: motor_userbot (a busca), videos_da_epoca, assistente_shopee_video, painel_shopee_video e olhar_canais. Decisão do Claude
+pela P449 1: DECISOES.md, Shopee Vídeo.
 """
 import asyncio
 import json
@@ -83,6 +84,9 @@ ID_DE_CAMPEAO = re.compile(r"(?:^|[^a-z])campeao_")
 # eles terem a vez, porque os campeões gastam sempre os do dia.
 OLHADOS_DAS_LOJAS, GUARDADOS_DAS_LOJAS, LOJAS_NA_FRENTE = 6, 2, 2
 ID_DE_EXCLUSIVA = re.compile(r"(?:^|[^a-z])exclusiva_")
+# Os dos produtos da próxima data do comércio (videos_da_epoca). NO_COMECO: quantos daqui vão na frente da fila, ao todo.
+DA_EPOCA_NA_FRENTE, NO_COMECO = 2, 7
+ID_DA_EPOCA = re.compile(r"(?:^|[^a-z])epoca_")
 
 GUARDADO, OUTRO_PRODUTO = "guardado", "outro produto no vídeo"
 REPETIDO, JA_USADO, FORA_DO_TEMPO = "repetido", "já usado", "fora do tempo da Shopee Vídeo"
@@ -181,7 +185,12 @@ def das_exclusivas(id_video):
 
 def so_do_rafael(id_video):
     """O vídeo foi achado aqui para o Rafael postar, e não vai a outra pessoa?"""
-    return eh_de_campeao(id_video) or das_exclusivas(id_video)
+    return eh_de_campeao(id_video) or das_exclusivas(id_video) or bool(ID_DA_EPOCA.search(str(id_video or "")))
+
+
+def _do_campeao(video):
+    """O vídeo guardado é de um produto que já vendeu, e não de uma loja que convidou nem da época?"""
+    return not video.get("loja") and not video.get("epoca")
 
 
 def ja_vendeu(id_video):
@@ -216,10 +225,11 @@ def por_usar():
 # Shopee Vídeo.
 def na_frente(agora=None):
     """
-    Os vídeos que vão na frente da fila da escolha: um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, e depois
-    um de cada produto das ofertas exclusivas, dos LOJAS_NA_FRENTE que mais pagam por venda; sem o produto que ainda não volta
-    (P307 e P323 1) nem o de que o Rafael recebeu um vídeo há menos de ESPERA_DO_PRODUTO: o vídeo escolhido antes da hora seria
-    descartado de vez. Um erro aqui nunca segura a fila: ela segue sem eles.
+    Os vídeos que vão na frente da fila da escolha, até NO_COMECO: os DA_EPOCA_NA_FRENTE da próxima data do comércio que mais
+    valem, um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, e depois um de cada produto das ofertas exclusivas,
+    dos LOJAS_NA_FRENTE que mais pagam por venda; sem o produto que ainda não volta (P307 e P323 1) nem o de que o Rafael recebeu
+    um vídeo há menos de ESPERA_DO_PRODUTO: o vídeo escolhido antes da hora seria descartado de vez. Um erro aqui nunca segura a
+    fila: ela segue sem eles.
     """
     try:
         return _na_frente(agora)
@@ -230,6 +240,7 @@ def na_frente(agora=None):
 
 def _na_frente(agora):
     import assistente_shopee_video as assistente    # ele importa este módulo
+    import videos_da_epoca                          # idem
     disponiveis = por_usar()
     if not disponiveis:
         return []
@@ -241,8 +252,8 @@ def _na_frente(agora):
             de_cada.setdefault(video["item"], video)
     em_ordem = sorted(de_cada.values(), key=lambda video: -(video.get("comissao") or 0))
     quantos = 0 if apelacoes.falta_pouco_para_zerar(agora or _agora()) else NA_FRENTE
-    return ([video for video in em_ordem if not video.get("loja")][:quantos]
-            + [video for video in em_ordem if video.get("loja")][:LOJAS_NA_FRENTE])
+    return (videos_da_epoca.da_vez(em_ordem, agora)[:DA_EPOCA_NA_FRENTE] + [video for video in em_ordem if _do_campeao(video)][:quantos]
+            + [video for video in em_ordem if video.get("loja")][:LOJAS_NA_FRENTE])[:NO_COMECO]
 
 
 # Pelo que o anúncio paga e vende no geral, o produto caro que nunca vendeu pelos vídeos do Rafael passava na frente do que já
@@ -269,7 +280,7 @@ def com_o_do_dia(ordem, agora=None):
     na frente, e "do_dia" nele, quando nenhum foi hoje. Um erro aqui nunca segura a escolha: ela segue como veio.
     """
     try:
-        render = {video["id"]: video.get("comissao") or 0 for video in guardados() if not video.get("loja")}
+        render = {video["id"]: video.get("comissao") or 0 for video in guardados() if _do_campeao(video)}
         deles = [(rendeu, opcao) for opcao in ordem for ident, rendeu in render.items()
                  if str(opcao["video"]["id"]).endswith(ident)]
         if not deles or _um_ja_foi_hoje(agora):
@@ -283,12 +294,13 @@ def com_o_do_dia(ordem, agora=None):
 
 def faxina(agora=None):
     """
-    Sai com o arquivo o vídeo com mais de DIAS_GUARDADOS dias, o conferido do jeito de antes e o usado há mais de
-    DIAS_DO_USADO dias (antes, a edição ainda pode precisar dele); e o arquivo da pasta que não é de ninguém, depois de uma hora.
+    Sai com o arquivo o vídeo com mais de DIAS_GUARDADOS dias, o conferido do jeito de antes, o da época que passou ("ate") e o
+    usado há mais de DIAS_DO_USADO dias (antes, a edição ainda pode precisar dele); e o arquivo da pasta que não é de ninguém,
+    depois de uma hora.
     """
     agora, usados = agora or _agora(), _usados()
     corte = (agora - timedelta(days=DIAS_GUARDADOS)).strftime(FORMATO)
-    do_usado = (agora - timedelta(days=DIAS_DO_USADO)).strftime(FORMATO)
+    do_usado, hoje = (agora - timedelta(days=DIAS_DO_USADO)).strftime(FORMATO), agora.strftime("%Y-%m-%d")
 
     def velhos(dados):
         videos = dados.get("videos") or []
@@ -296,7 +308,7 @@ def faxina(agora=None):
             if video["id"] in usados:
                 video.setdefault("usado_em", agora.strftime(FORMATO))
         ficam = [v for v in videos if (v.get("data_captura") or "") >= corte and v.get("usado_em", "9") >= do_usado
-                 and (v.get("conferencia") == CONFERENCIA or v["id"] in usados)]
+                 and ((v.get("conferencia") == CONFERENCIA and (v.get("ate") or hoje) >= hoje) or v["id"] in usados)]
         dados["videos"] = ficam
         return [v for v in videos if v not in ficam]
 
@@ -484,12 +496,15 @@ async def _foto_do_anuncio(oferta):
 
 
 async def _olhar(post, campeao, oferta, foto, agora):
-    """Baixa o vídeo do post e o guarda, com o link do anúncio (oferta), se é o produto da foto. Devolve o que aconteceu."""
+    """
+    Baixa o vídeo do post e o guarda, com o link do anúncio (oferta), se é o produto da foto. O da época (campeao["epoca"]) vem do
+    link do próprio post, e a conferência com a foto fica para antes de ele ir, como nos vídeos da fonte. Devolve o que aconteceu.
+    """
     import assistente_shopee_video as assistente
     link, do_pack = oferta["productLink"], str(post.chat_id) == pack_de_videos.grupo_liberado()
     # O "pack_" no id mantém as regras do pack: a música trocada e nunca a outra pessoa.
-    ident = (f"{'exclusiva' if campeao.get('loja') else 'campeao'}_{'pack_' if do_pack else ''}{int(time.time())}_"
-             f"{random.randint(1000, 9999)}")
+    tipo = "exclusiva" if campeao.get("loja") else "epoca" if campeao.get("epoca") else "campeao"
+    ident = f"{tipo}_{'pack_' if do_pack else ''}{int(time.time())}_{random.randint(1000, 9999)}"
     os.makedirs(PASTA, exist_ok=True)
     try:
         caminho = await post.download_media(file=os.path.join(PASTA, ident))
@@ -508,7 +523,7 @@ async def _olhar(post, campeao, oferta, foto, agora):
         marca = calcular_hash_video(caminho)
         if any(marca == v.get("marca") or mesmo_video(assinatura, v.get("assinatura")) for v in ler().get("videos") or []):
             return REPETIDO
-        confere = await _e_o_produto(caminho, campeao, foto)
+        confere = True if campeao.get("epoca") else await _e_o_produto(caminho, campeao, foto)
         if not confere:
             return OUTRO_PRODUTO if confere is False else SEM_RESPOSTA
         caminho = await verificar_e_otimizar_video(caminho)
@@ -516,7 +531,8 @@ async def _olhar(post, campeao, oferta, foto, agora):
                  "comissao": campeao["comissao"], "conferencia": CONFERENCIA, "caminho_video": caminho, "link_original": link,
                  "marca": marca, "assinatura": assinatura, "imagem": oferta.get("imageUrl") or "", "chat_origem": str(post.chat_id),
                  "nome_origem": getattr(getattr(post, "chat", None), "title", None) or "", "msg_id": post.id,
-                 "data_captura": agora.strftime(FORMATO), **({"loja": campeao["loja"]} if campeao.get("loja") else {})}
+                 "data_captura": agora.strftime(FORMATO),
+                 **{campo: campeao[campo] for campo in ("loja", "epoca", "ate") if campeao.get(campo)}}
         db.atualizar_config(CHAVE, lambda dados: dados.setdefault("videos", []).append(video))
         ficou = True
         return GUARDADO
@@ -628,13 +644,21 @@ async def procurar(client, agora=None):
 
 
 async def olhada(client, agora=None):
-    """A faxina e, uma vez por dia, da HORA_DA_BUSCA em diante, a busca. True quando a busca rodou."""
+    """A faxina e, uma vez por dia, da HORA_DA_BUSCA em diante, a busca (a dos campeões e a da época). True quando alguma rodou."""
+    import videos_da_epoca    # ele importa este módulo
     agora = agora or _agora()
     faxina(agora)
+    if not LIGADO or agora.hour < HORA_DA_BUSCA or pack_de_videos._disco_em_uso() >= pack_de_videos.DISCO_CHEIO:
+        return False
+    dos_campeoes = await _a_busca_do_dia(client, agora)
+    return await videos_da_epoca.do_dia(client, agora) or dos_campeoes
+
+
+async def _a_busca_do_dia(client, agora):
+    """A busca dos campeões (procurar), se a de hoje ainda não rodou do jeito de agora. True quando rodou."""
     dia, estado = agora.strftime("%Y-%m-%d"), ler()
     do_jeito_de_agora = estado.get("conferencia") == CONFERENCIA
-    if (not LIGADO or agora.hour < HORA_DA_BUSCA or (do_jeito_de_agora and estado.get("dia") == dia)
-            or pack_de_videos._disco_em_uso() >= pack_de_videos.DISCO_CHEIO):
+    if do_jeito_de_agora and estado.get("dia") == dia:
         return False
     # Anotado antes: a busca que cai no meio não recomeça a cada olhada. Com a conferência nova, os olhados de antes voltam.
     _guardar(dia=dia, conferencia=CONFERENCIA, **({} if do_jeito_de_agora else {"vistos": [], "buscas": {}}))
@@ -663,19 +687,21 @@ def linha_do_painel():
     """O que a Fonte dos Vídeos diz dos campeões e das ofertas exclusivas; vazio enquanto não há o que dizer."""
     if not LIGADO:
         return ""
+    import videos_da_epoca    # ele importa este módulo
     livres, lojas, linhas = por_usar(), ofertas_exclusivas.lojas(), []
     das_lojas = sum(1 for video in livres if video.get("loja"))
     if ler().get("feita_em"):
         vez = (f"Eles esperam o dia {apelacoes.quando_zeram()}, quando os pontos da sua conta zeram e os vídeos novos voltam a "
                "aparecer para mais gente." if apelacoes.falta_pouco_para_zerar() else "Eles vão na frente da fila.")
-        linhas.append(f"🏆 <b>Campeões:</b> {len(livres) - das_lojas} vídeo(s) novo(s) dos produtos que já venderam pelos seus "
-                      f"vídeos, achados nos grupos em que você está. {vez}")
+        linhas.append(f"🏆 <b>Campeões:</b> {sum(map(_do_campeao, livres))} vídeo(s) novo(s) dos produtos que já venderam pelos "
+                      f"seus vídeos, achados nos grupos em que você está. {vez}")
     if lojas:
         convite = "1 loja convidou você" if len(lojas) == 1 else f"{len(lojas)} lojas convidaram você"
         maior = f"{lojas[0]['comissao']:.1f}".replace(".", ",")
         linhas.append(f"🤝 <b>Ofertas Exclusivas:</b> {convite}, com até {maior}% de comissão. Procuro vídeos dos produtos delas "
                       f"todo dia: {das_lojas} na fila.")
-    return "".join(f"\n\n{linha}" for linha in linhas)
+    linhas.append(videos_da_epoca.linha_do_painel(livres))
+    return "".join(f"\n\n{linha}" for linha in linhas if linha)
 
 
 def para_o_claude():
@@ -683,6 +709,7 @@ def para_o_claude():
     Os campeões e os produtos das ofertas exclusivas, o que foi procurado e o que ficou guardado, para o olho do Claude (o
     pacote só sai cifrado).
     """
+    import videos_da_epoca    # ele importa este módulo
     estado = ler()
     if not estado.get("feita_em"):
         return ""
@@ -702,4 +729,4 @@ def para_o_claude():
                       f"{exclusivas.get('lido_em') or 'nenhum dia'}; {_em_palavras(estado.get('contas_das_lojas') or {})}")
         linhas += [linha(produto, f"{produto['loja']}, {produto['porcento']}%, R$ {produto['valor']:.2f} por venda")
                    for produto in exclusivas.get("produtos") or []]
-    return "\n".join(linhas) + "\n"
+    return "\n".join(linhas + videos_da_epoca.para_o_claude(livres)) + "\n"

@@ -102,6 +102,7 @@ import apresentacao_canais  # a descrição dos canais: o que a pessoa ganha, an
 import canais_abertos  # os canais abertos que completam o dia fraco do Viral
 import pack_de_videos  # os vídeos do pack que o Rafael comprou (P458 2)
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
+import epocas  # as datas do comércio: a festa do Bom Dia e o achadinho da época
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
 import servico_apify  # o Baixador entrega os vídeos da Shopee Vídeo? (a chave da Apify, P452 3)
@@ -2920,7 +2921,7 @@ async def _disparar_mensagem(tipo, forcar=False):
 
     # Num dia de festa, o Bom Dia e a Boa Noite desejam a festa (rotinas.festa_do_dia).
     festa = rotinas.festa_do_dia(tipo, agora_tz.date(), [data for ano in (agora_tz.year, agora_tz.year + 1)
-                                                         for data in robo_shopee_video.datas_do_comercio(ano)])
+                                                         for data in epocas.datas_do_comercio(ano)])
 
     # Prompts da IA
     if festa:
@@ -8100,6 +8101,29 @@ async def achadinho_do_que_vendeu(agora=None):
     return None
 
 
+# E um achadinho por dia é um produto da próxima data do comércio, de 30 a 3 dias antes dela, como na escolha dos vídeos da
+# Shopee Vídeo (P310 1 e P460 2): em janeiro, a mochila e o estojo. Decisão do Claude pela P449 1 (25/12/2026):
+# DECISOES.md, Grupo Público e Achadinhos.
+PROCESSO_DA_EPOCA = "achadinho: a época"
+
+
+async def achadinho_da_epoca(agora=None):
+    """
+    A oferta de um produto da próxima data do comércio (epocas), pelas palavras dela e com as mesmas regras dos outros
+    (escolher_achadinho), uma vez por dia (a chave epoca_em da config). None sem data perto ou sem oferta boa.
+    """
+    agora = agora or datetime.now(fuso_horario)
+    epoca, hoje, config = epocas.proxima_epoca(agora), agora.strftime("%Y-%m-%d"), ler_achadinhos_config()
+    if not epoca or config.get("epoca_em") == hoje:
+        return None
+    config["epoca_em"] = hoje
+    salvar_achadinhos_config(config)
+    oferta, _palavra = await escolher_achadinho(epocas.na_shopee(epoca[1]))
+    registro_processos.registrar("bot_mestre", PROCESSO_DA_EPOCA, "oferta achada" if oferta else "nenhuma oferta boa", epoca[1],
+                                 ok=True if oferta else None)
+    return oferta
+
+
 # O preço de cada peça de um kit no post, com a quantidade que o nome do produto diz. Decisão do Claude pela P449 1:
 # DECISOES.md, Grupo Público e Achadinhos.
 MAXIMO_DE_PECAS = 30
@@ -8488,15 +8512,16 @@ async def processar_garimpo_automatico(forcado=False):
         if not keywords or not destino:
             continue
             
-        do_que_vendeu = await achadinho_do_que_vendeu()
-        item_escolhido, keyword_sorteada = (do_que_vendeu, "") if do_que_vendeu else await escolher_achadinho(keywords)
+        # O que já vendeu e o da época não vêm da busca do nicho: a IA diz o tópico de cada um.
+        de_fora = await achadinho_do_que_vendeu() or await achadinho_da_epoca()
+        item_escolhido, keyword_sorteada = (de_fora, "") if de_fora else await escolher_achadinho(keywords)
         if not item_escolhido:
             logger.info(f"⏭️ [Achadinhos] '{nome_nicho}': nenhum produto inédito, bom e com {DESCONTO_DO_ACHADINHO}% de "
                         f"desconto (a última busca: '{keyword_sorteada}'). Poupando a vitrine.")
             registro_processos.registrar("bot_mestre", "achadinho: escolha", "nenhuma oferta boa")
             continue
         logger.info(f"🔎 [Achadinhos] '{nome_nicho}': oferta achada "
-                    + ("entre os produtos que já venderam." if do_que_vendeu else f"em '{keyword_sorteada}'."))
+                    + ("entre os que já venderam ou os da época." if de_fora else f"em '{keyword_sorteada}'."))
         menor_preco = precos_vistos.frase(item_escolhido)
         registro_processos.registrar("bot_mestre", "achadinho: escolha", "oferta achada",
                                      "no menor preço que os robôs viram" if menor_preco else "", ok=True)
@@ -8513,11 +8538,11 @@ async def processar_garimpo_automatico(forcado=False):
         vizinhos = [n for n in nichos if n.get("nome") and str(n.get("destino")) == str(destino)]
         gancho, nome, numero = await textos_do_achadinho(
             limpar_nome_produto(item_escolhido.get("productName")), [n["nome"] for n in vizinhos],
-            None if do_que_vendeu else vizinhos.index(nicho) + 1 if nicho in vizinhos else 1)
-        # O que já vendeu não veio da busca do nicho: sem a resposta da IA, vai só ao feed central.
-        certo = nicho_do_produto(SEM_TOPICO_CERTO if do_que_vendeu and numero is None else numero, nicho, vizinhos)
+            None if de_fora else vizinhos.index(nicho) + 1 if nicho in vizinhos else 1)
+        # Sem a resposta da IA, o de fora da busca do nicho vai só ao feed central.
+        certo = nicho_do_produto(SEM_TOPICO_CERTO if de_fora and numero is None else numero, nicho, vizinhos)
         if certo is not nicho:
-            if not do_que_vendeu:
+            if not de_fora:
                 logger.info(f"🧭 [Achadinhos] O produto achado em '{nome_nicho}' combina mais com '{certo.get('nome')}'.")
                 registro_processos.registrar("bot_mestre", PROCESSO_DO_TOPICO, "sem tópico certo: só nas ofertas do dia"
                                              if numero == SEM_TOPICO_CERTO else "trocado pelo certo", ok=None)

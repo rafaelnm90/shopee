@@ -10,6 +10,7 @@ import api_gemini
 import assistente_shopee_video as asv
 import db
 import pack_de_videos as pack
+import videos_da_epoca
 import videos_dos_campeoes as campeoes
 from conftest import consultar, inserir, rodar
 
@@ -62,6 +63,9 @@ def base(bm, monkeypatch):
 
     async def foto_do_anuncio(oferta):
         return None if oferta["itemId"] in feito.sem_foto else b"foto"
+
+    async def sem_a_epoca(_client, _agora):
+        return False                    # a busca dela tem os testes em test_videos_da_epoca.py
     monkeypatch.setattr(campeoes.asyncio, "sleep", sem_esperar)
     monkeypatch.setattr(campeoes, "verificar_e_otimizar_video", como_veio)
     monkeypatch.setattr(api_gemini, "gerar_texto_gemini", escreve)
@@ -72,6 +76,7 @@ def base(bm, monkeypatch):
     monkeypatch.setattr(asv, "produtos_ja_postados", lambda agora=None: feito.presos)
     monkeypatch.setattr(campeoes, "_e_o_produto", confere)
     monkeypatch.setattr(campeoes, "_foto_do_anuncio", foto_do_anuncio)
+    monkeypatch.setattr(videos_da_epoca, "do_dia", sem_a_epoca)
     monkeypatch.setattr(asv, "_cabe_no_tempo", lambda arquivo: "comprido" not in miolo({"arquivo": arquivo}))
     monkeypatch.setattr(asv, "_assinatura_do", miolo)
     monkeypatch.setattr(asv, "_video_ja_usado", lambda assinatura: assinatura in feito.usadas)
