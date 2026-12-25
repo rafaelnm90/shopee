@@ -13,13 +13,13 @@ grupo dos amigos não os recebe.
 
 Do mesmo jeito, e com limites próprios, entram os vídeos dos produtos das lojas que convidaram a conta dele com uma comissão maior
 (ofertas_exclusivas): vão perto do começo da fila, e a escolha decide se algum ganha dos outros. E os dos produtos da próxima data
-do comércio (videos_da_epoca).
+do comércio (videos_da_epoca). O do produto que ele escolhe pelo link (procurar_um) vai só ao pedido dele (video_do_produto).
 
 No banco (chave videos_dos_campeoes), as buscas de cada campeão, os posts já olhados e os vídeos guardados. No registro, só
 contagens: os nomes dos produtos ficam no banco e no pacote cifrado do Claude (para_o_claude).
 
-Usado por: motor_userbot (a busca), videos_da_epoca, assistente_shopee_video, painel_shopee_video e olhar_canais. Decisão do Claude
-pela P449 1: DECISOES.md, Shopee Vídeo.
+Usado por: motor_userbot (a busca), videos_da_epoca, video_do_produto, assistente_shopee_video, painel_shopee_video e olhar_canais.
+Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
 """
 import asyncio
 import json
@@ -90,6 +90,10 @@ ID_DA_EPOCA = re.compile(r"(?:^|[^a-z])epoca_")
 # O comercial que o servidor faz com a foto do anúncio (comercial_da_foto): o das Ofertas Exclusivas entra na vez delas, e o dos
 # produtos em alta, um por vez, depois dos outros.
 ID_DE_COMERCIAL = re.compile(r"(?:^|[^a-z])comercial_")
+# O vídeo do produto que o Rafael pediu pelo link: fica fora da fila, porque vai direto ao pedido dele.
+ID_DE_PEDIDO = re.compile(r"(?:^|[^a-z])pedido_")
+PROCESSO_DO_PEDIDO = "campeões: busca do produto pedido"
+OLHADOS_DO_PEDIDO = 5
 
 GUARDADO, OUTRO_PRODUTO = "guardado", "outro produto no vídeo"
 REPETIDO, JA_USADO, FORA_DO_TEMPO = "repetido", "já usado", "fora do tempo da Shopee Vídeo"
@@ -194,12 +198,12 @@ def eh_comercial(id_video):
 def so_do_rafael(id_video):
     """O vídeo foi achado, ou feito, aqui para o Rafael postar, e não vai a outra pessoa?"""
     return (eh_de_campeao(id_video) or das_exclusivas(id_video) or eh_comercial(id_video)
-            or bool(ID_DA_EPOCA.search(str(id_video or ""))))
+            or any(marca.search(str(id_video or "")) for marca in (ID_DA_EPOCA, ID_DE_PEDIDO)))
 
 
 def _do_campeao(video):
-    """O vídeo guardado é de um produto que já vendeu, e não de uma loja que convidou, da época nem feito com a foto?"""
-    return not video.get("loja") and not video.get("epoca") and not video.get("comercial")
+    """O vídeo guardado é de um produto que já vendeu, e não de uma loja que convidou, da época, de um pedido nem feito com a foto?"""
+    return not any(video.get(campo) for campo in ("loja", "epoca", "comercial", "pedido"))
 
 
 def guardar(video, agora=None):
@@ -256,7 +260,7 @@ def na_frente(agora=None):
 def _na_frente(agora):
     import assistente_shopee_video as assistente    # ele importa este módulo
     import videos_da_epoca                          # idem
-    disponiveis = por_usar()
+    disponiveis = [video for video in por_usar() if not video.get("pedido")]
     if not disponiveis:
         return []
     esperam = (assistente.itens_mandados(((agora or _agora()) - ESPERA_DO_PRODUTO).strftime(FORMATO))
@@ -519,7 +523,8 @@ async def _olhar(post, campeao, oferta, foto, agora):
     import assistente_shopee_video as assistente
     link, do_pack = oferta["productLink"], str(post.chat_id) == pack_de_videos.grupo_liberado()
     # O "pack_" no id mantém as regras do pack: a música trocada e nunca a outra pessoa.
-    tipo = "exclusiva" if campeao.get("loja") else "epoca" if campeao.get("epoca") else "campeao"
+    tipo = next((nome for nome, campo in (("pedido", "pedido"), ("exclusiva", "loja"), ("epoca", "epoca")) if campeao.get(campo)),
+                "campeao")
     ident = f"{tipo}_{'pack_' if do_pack else ''}{int(time.time())}_{random.randint(1000, 9999)}"
     os.makedirs(PASTA, exist_ok=True)
     try:
@@ -548,7 +553,7 @@ async def _olhar(post, campeao, oferta, foto, agora):
                  "marca": marca, "assinatura": assinatura, "imagem": oferta.get("imageUrl") or "", "chat_origem": str(post.chat_id),
                  "nome_origem": getattr(getattr(post, "chat", None), "title", None) or "", "msg_id": post.id,
                  "data_captura": agora.strftime(FORMATO),
-                 **{campo: campeao[campo] for campo in ("loja", "epoca", "ate") if campeao.get(campo)}}
+                 **{campo: campeao[campo] for campo in ("loja", "epoca", "ate", "pedido") if campeao.get(campo)}}
         db.atualizar_config(CHAVE, lambda dados: dados.setdefault("videos", []).append(video))
         ficou = True
         return GUARDADO
@@ -657,6 +662,40 @@ async def procurar(client, agora=None):
         _guardar(contas_das_lojas=das_exclusivas_de_hoje)
         registro_processos.registrar("espiao", PROCESSO_DAS_LOJAS, "feita", _em_palavras(das_exclusivas_de_hoje), ok=True)
     return contas
+
+
+async def procurar_um(client, produto, agora=None):
+    """
+    Um vídeo do produto que o Rafael pediu ({"item", "nome", "valor"}: video_do_produto): o que já está guardado aqui ou o 1º que a
+    busca acha nos grupos e a IA confirma com a foto do anúncio, com até OLHADOS_DO_PEDIDO olhados. Devolve o vídeo guardado, ou None.
+    """
+    agora, item, olhados = agora or _agora(), str(produto["item"]), []
+
+    def guardado():
+        return next((video for video in por_usar() if str(video["item"]) == item), None)
+
+    ja, porque = guardado(), ""
+    if ja:
+        registro_processos.registrar("espiao", PROCESSO_DO_PEDIDO, "já estava guardado", ok=True)
+        return ja
+    oferta = await api_shopee.oferta_do_item(item)
+    foto = await _foto_do_anuncio(oferta) if (oferta or {}).get("productLink") else None
+    if foto:
+        campeao = {"id": item, "nome": produto["nome"], "unidades": 0, "comissao": round(produto.get("valor") or 0, 2), "pedido": True}
+        posts, de_outro = await _posts(client, campeao, foto, _liberados())
+        _ja_vistos(de_outro, campeao)
+        for post in posts[:OLHADOS_DO_PEDIDO]:
+            olhados.append(await _olhar(post, campeao, oferta, foto, agora))
+            if olhados[-1] not in DE_NOVO:
+                _ja_vistos([post], campeao)
+            if olhados[-1] == GUARDADO or olhados[-SEM_RESPOSTA_SEGUIDAS:] == [SEM_RESPOSTA] * SEM_RESPOSTA_SEGUIDAS:
+                break
+        contados = ", ".join(f"{quantos} {nome}" for nome, quantos in Counter(olhados).items())
+        porque = f"{len(posts) + len(de_outro)} post(s), {len(de_outro)} de outro anúncio" + (f"; {contados}" if contados else "")
+    achou = GUARDADO in olhados
+    registro_processos.registrar("espiao", PROCESSO_DO_PEDIDO, GUARDADO if achou else "nenhum", porque or "sem a foto do anúncio",
+                                 ok=True if achou else None)
+    return guardado() if achou else None
 
 
 async def olhada(client, agora=None):

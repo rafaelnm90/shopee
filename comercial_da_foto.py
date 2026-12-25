@@ -17,7 +17,10 @@ No banco (chave comercial_da_foto), o que já foi feito e o que não serviu. No 
     python3 comercial_da_foto.py instalar         baixa o modelo do recorte, se falta
     python3 comercial_da_foto.py amostra [N]      faz o comercial de N candidatos (1) e o põe nos casos, sem entrar na fila
 
-Usado por: videos_dos_campeoes (a vez do dia) e o video_ia.yml. Pedido do Rafael (25/12/2026): DECISOES.md, Shopee Vídeo.
+O do produto que o Rafael escolhe, com a foto do anúncio ou com a foto ou o print que ele manda, também sai daqui (fazer_o_pedido).
+
+Usado por: videos_dos_campeoes (a vez do dia), video_do_produto (o produto que ele escolhe) e o video_ia.yml. Pedido do Rafael
+(25/12/2026): DECISOES.md, Shopee Vídeo.
 """
 import asyncio
 import json
@@ -50,6 +53,8 @@ FORMATO = "%Y-%m-%d %H:%M:%S"
 # Depois da busca dos vídeos (3h), com a cota grátis da IA já virada, e antes do 1º vídeo do dia.
 HORA = 4
 GUARDADOS = 2                               # quantos comerciais por usar já bastam
+MINUTOS_SEM_MEDIDA = 10
+_UM_POR_VEZ = asyncio.Lock()                # o do dia e o pedido desenham com o servidor inteiro
 FOTOS_POR_DIA, PELA_IA = 60, 12             # as fotos olhadas no dia, e quantas delas podem ir à IA
 POR_LOJA, DAS_LOJAS = 15, 80                # os anúncios de cada loja das Ofertas Exclusivas, e quantos ao todo
 # O mesmo produto ganha outro comercial, com outros cenários, depois deste tempo; a foto que não serve é olhada de novo depois do outro.
@@ -65,10 +70,11 @@ SEM_RECORTE, SEM_DESENHO = "o recorte não saiu", "o desenho não terminou"
 NAO_SO_O_PRODUTO, POR_CIMA = "a foto não é só do produto", "a foto tem algo por cima do produto"
 NAO_FICA_DE_PE, DE_CIMA, PERSONAGEM = "o produto não fica de pé", "a foto é vista de cima", "tem personagem ou marca de outro"
 TRANSPARENTE, PROVA_RUIM = "o fundo aparece através do produto", "a prova não ficou boa"
+SEM_O_PRODUTO = "não achei o produto na foto"
 # O que não diz nada contra a foto: o produto é olhado de novo no dia seguinte.
 DE_NOVO = (SEM_FOTO, SEM_RESPOSTA, SEM_RECORTE, SEM_DESENHO)
 # Os que custaram um pedido à IA (a prova, dois); os outros são do recorte ou da foto que não veio.
-DA_IA = (SEM_RESPOSTA, NAO_SO_O_PRODUTO, POR_CIMA, PERSONAGEM, TRANSPARENTE, DE_CIMA, NAO_FICA_DE_PE, PROVA_RUIM)
+DA_IA = (SEM_RESPOSTA, NAO_SO_O_PRODUTO, POR_CIMA, PERSONAGEM, TRANSPARENTE, DE_CIMA, NAO_FICA_DE_PE, PROVA_RUIM, SEM_O_PRODUTO)
 
 GRAUS = 28                                  # a foto vista de mais alto não combina com a bancada
 # Os dois pontos vistos de perto: a que distância um do outro, na medida da cena, e quantos px acima do meio da tela.
@@ -112,6 +118,13 @@ PROMPT_DA_PROVA = (
     '- "de_verdade": a cena parece uma foto de verdade, com o produto do jeito que ele fica em cima de uma mesa?\n'
     'Responda só com um JSON: {{"inteiro": true ou false, "sobra": true ou false, "apoiado": true ou false, "de_verdade": true ou '
     'false}}')
+
+
+PROMPT_DO_PRINT = (
+    'Esta imagem foi mandada para mostrar o produto "{nome}": pode ser uma foto dele ou o print de um anúncio, com a tela do celular '
+    "em volta. Ache nela a foto maior e mais limpa do produto e dê a caixa que pega só ele, inteiro, sem as letras, os preços e os "
+    'botões da tela, como [y1, x1, y2, x2], de 0 a 1000 na imagem. Responda só com um JSON: {{"achei": true ou false, "caixa": [y1, x1, '
+    'y2, x2]}}')
 
 
 def _agora(agora=None):
@@ -182,10 +195,9 @@ def _foto(endereco):
         return None
 
 
-def _rodar(programa, *argumentos, espera):
+def _rodar(programa, argumentos, espera):
     """Um dos programas de desenho, à parte e com prioridade baixa; None quando ele não termina."""
-    comando = ["nice", "-n", "15", sys.executable, os.path.join(AQUI, programa)]
-    comando.extend(argumentos)
+    comando = ["nice", "-n", "15", sys.executable, os.path.join(AQUI, programa)] + list(argumentos)
     try:
         return subprocess.run(comando, capture_output=True, text=True, timeout=espera)
     except (OSError, subprocess.SubprocessError) as erro:
@@ -193,9 +205,9 @@ def _rodar(programa, *argumentos, espera):
         return None
 
 
-def recortar(foto, saida):
+def recortar(foto, saida, qualquer_fundo=False):
     """O que o recorte_da_foto.recortar diz da foto, com o produto em saida; {} sem ele."""
-    feito = _rodar("recorte_da_foto.py", foto, saida, espera=ESPERA_DO_RECORTE)
+    feito = _rodar("recorte_da_foto.py", [foto, saida] + ["--qualquer-fundo"] * qualquer_fundo, ESPERA_DO_RECORTE)
     try:
         return json.loads(feito.stdout)
     except (AttributeError, ValueError):
@@ -207,6 +219,30 @@ async def _perguntar(pergunta, imagens, campos):
     from api_gemini import gerar_texto_gemini
     visto = ps._json_da_ia(await gerar_texto_gemini(pergunta, [(dados, ps.tipo_da_foto(dados)) for dados in imagens]))
     return visto if isinstance(visto, dict) and all(isinstance(visto.get(campo), bool) for campo in campos) else None
+
+
+async def cortar_a_dele(foto, nome):
+    """
+    Da foto (o arquivo) que o Rafael mandou, só o pedaço com o produto, no mesmo arquivo: o print vem com a tela do celular em volta.
+    Devolve "" ou por que não deu.
+    """
+    with open(foto, "rb") as arquivo:
+        visto = await _perguntar(PROMPT_DO_PRINT.format(nome=nome), [arquivo.read()], ("achei",))
+    if not visto:
+        return SEM_RESPOSTA
+    try:
+        caixa = [float(valor) for valor in visto.get("caixa") or []]
+    except (TypeError, ValueError):
+        caixa = []
+    if not visto["achei"] or len(caixa) != 4 or caixa[2] - caixa[0] < 50 or caixa[3] - caixa[1] < 50:
+        return SEM_O_PRODUTO
+    cortada = foto + ".jpg"
+    feito = await asyncio.to_thread(_rodar, "recorte_da_foto.py",
+                                    ["cortar", foto, cortada, ",".join(f"{valor:.0f}" for valor in caixa)], ESPERA_DO_RECORTE)
+    if feito is None or feito.returncode or not os.path.exists(cortada):
+        return SEM_RECORTE
+    os.replace(cortada, foto)
+    return ""
 
 
 async def ver_a_foto(foto, nome):
@@ -339,7 +375,7 @@ def _desenhar(plano, destino, *segundos, espera=ESPERA_DO_DESENHO):
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as arquivo:
         json.dump(plano, arquivo)
     try:
-        feito = _rodar("desenho_do_comercial.py", arquivo.name, destino, *map(str, segundos), espera=espera)
+        feito = _rodar("desenho_do_comercial.py", [arquivo.name, destino, *map(str, segundos)], espera)
     finally:
         os.remove(arquivo.name)
     if feito is None or feito.returncode or not os.path.exists(destino):
@@ -368,19 +404,28 @@ async def a_prova_ficou_boa(plano, foto, nome, pasta):
     return boa, "" if boa else PROVA_RUIM
 
 
-async def fazer(produto, destino, ultimos=()):
+async def fazer(produto, destino, ultimos=(), foto_dele=""):
     """
     O comercial do produto em destino. Devolve (FEITO ou por que não, os cenários dele). O que não gasta a IA vem primeiro: a foto
-    passa pelo recorte e, servindo, pela IA (ver_a_foto), pela prova (a_prova_ficou_boa) e só então pelo desenho.
+    passa pelo recorte e, servindo, pela IA (ver_a_foto), pela prova (a_prova_ficou_boa) e só então pelo desenho. foto_dele: o arquivo
+    da foto ou do print que o Rafael mandou, no lugar da do anúncio, com o fundo que ela tiver.
     """
-    foto = await asyncio.to_thread(_foto, produto["imagem"])
-    if not foto:
-        return SEM_FOTO, []
     with tempfile.TemporaryDirectory(dir=os.path.dirname(destino)) as pasta:
-        do_anuncio, recorte = os.path.join(pasta, "foto"), os.path.join(pasta, "produto.png")
-        with open(do_anuncio, "wb") as arquivo:
-            arquivo.write(foto)
-        medidas = await asyncio.to_thread(recortar, do_anuncio, recorte)
+        do_produto, recorte = os.path.join(pasta, "foto"), os.path.join(pasta, "produto.png")
+        if foto_dele:
+            shutil.copyfile(foto_dele, do_produto)
+            motivo = await cortar_a_dele(do_produto, produto["nome"])
+            if motivo:
+                return motivo, []
+            with open(do_produto, "rb") as arquivo:
+                foto = arquivo.read()
+        else:
+            foto = await asyncio.to_thread(_foto, produto["imagem"])
+            if not foto:
+                return SEM_FOTO, []
+            with open(do_produto, "wb") as arquivo:
+                arquivo.write(foto)
+        medidas = await asyncio.to_thread(recortar, do_produto, recorte, bool(foto_dele))
         if "foto" not in medidas:
             return medidas.get("motivo") or SEM_RECORTE, []
         visto = await ver_a_foto(foto, produto["nome"])
@@ -415,24 +460,34 @@ async def fazer_um(destino, agora=None, ultimos=()):
     return None, [], olhados
 
 
-def _guardar(produto, arquivo, cenarios, agora):
-    """O comercial na fila dos vídeos do Rafael (videos_dos_campeoes), com o link do anúncio, e anotado como feito."""
+def _guardar(produto, arquivo, cenarios, agora, minutos):
+    """
+    O comercial na fila dos vídeos do Rafael (videos_dos_campeoes), com o link do anúncio, e anotado como feito, com os minutos que ele
+    levou. Devolve o vídeo guardado.
+    """
     import assistente_shopee_video as assistente
     import videos_dos_campeoes
-    ident = f"{'exclusiva_' if produto.get('loja') else ''}comercial_{int(time.time())}_{random.randint(1000, 9999)}"
+    tipo = "pedido_" if produto.get("pedido") else "exclusiva_" if produto.get("loja") else ""
+    ident = f"{tipo}comercial_{int(time.time())}_{random.randint(1000, 9999)}"
     os.makedirs(videos_dos_campeoes.PASTA, exist_ok=True)
     caminho = os.path.join(videos_dos_campeoes.PASTA, f"{ident}.mp4")
     if videos.com_a_marca_do_comercial(arquivo, caminho):
         os.remove(arquivo)
     else:
         shutil.move(arquivo, caminho)
-    videos_dos_campeoes.guardar({
+    video = {
         "id": ident, "item": produto["item"], "nome": produto["nome"], "unidades": 0, "comissao": produto["valor"],
         "caminho_video": caminho, "link_original": produto["link"], "marca": videos.calcular_hash_video(caminho),
         "assinatura": assistente._assinatura_do({"arquivo": caminho}), "imagem": produto["imagem"], "chat_origem": "", "nome_origem": "",
-        "msg_id": 0, "comercial": True, **({"loja": produto["loja"]} if produto.get("loja") else {})}, agora)
-    feito = {"item": produto["item"], "em": agora.strftime(FORMATO), "cenarios": cenarios}
+        "msg_id": 0, "comercial": True, **{campo: produto[campo] for campo in ("loja", "pedido") if produto.get(campo)}}
+    videos_dos_campeoes.guardar(video, agora)
+    feito = {"item": produto["item"], "em": agora.strftime(FORMATO), "cenarios": cenarios, "minutos": round(minutos, 1)}
     db.atualizar_config(CHAVE, lambda dados: dados.update(feitos=[*(dados.get("feitos") or []), feito][-FEITOS_GUARDADOS:]))
+    return video
+
+
+def _os_ultimos_cenarios():
+    return (ler().get("feitos") or [{}])[-1].get("cenarios") or []
 
 
 def _anotar_os_recusados(olhados, agora):
@@ -461,23 +516,48 @@ async def do_dia(agora=None):
     if not LIGADO or agora.hour < HORA or ler().get("dia") == hoje or not tem_o_modelo():
         return False
     db.atualizar_config(CHAVE, lambda dados: dados.update(dia=hoje))        # antes: a vez que cai no meio não recomeça a cada olhada
-    if sum(1 for video in videos_dos_campeoes.por_usar() if video.get("comercial")) >= GUARDADOS:
+    if sum(1 for video in videos_dos_campeoes.por_usar() if video.get("comercial") and not video.get("pedido")) >= GUARDADOS:
         registro_processos.registrar("espiao", PROCESSO, "já há comerciais na fila", ok=None)
         return False
     os.makedirs(PASTA, exist_ok=True)
     comeco, destino = time.monotonic(), os.path.join(PASTA, "fazendo.mp4")
-    ultimos = (ler().get("feitos") or [{}])[-1].get("cenarios") or []
-    produto, cenarios, olhados = await fazer_um(destino, agora, ultimos)
+    async with _UM_POR_VEZ:
+        produto, cenarios, olhados = await fazer_um(destino, agora, _os_ultimos_cenarios())
+        minutos = (time.monotonic() - comeco) / 60
+        if produto:
+            await asyncio.to_thread(_guardar, produto, destino, cenarios, agora, minutos)
     _anotar_os_recusados(olhados, agora)
     if produto:
-        await asyncio.to_thread(_guardar, produto, destino, cenarios, agora)
         de_onde = "das Ofertas Exclusivas" if produto.get("loja") else "dos produtos em alta"
-        registro_processos.registrar("espiao", PROCESSO, FEITO, f"{de_onde}; a {len(olhados)}ª foto; em "
-                                     f"{(time.monotonic() - comeco) / 60:.0f} min", ok=True)
+        registro_processos.registrar("espiao", PROCESSO, FEITO, f"{de_onde}; a {len(olhados)}ª foto; em {minutos:.0f} min", ok=True)
         return True
     falhou = any(resultado in (SEM_DESENHO, SEM_RECORTE) for _produto, resultado in olhados)
     registro_processos.registrar("espiao", PROCESSO, "nenhum", contas_dos_olhados(olhados), ok=False if falhou else None)
     return True
+
+
+# --- O produto que o Rafael escolhe (video_do_produto) ---
+
+async def fazer_o_pedido(pedido, agora=None):
+    """
+    O comercial do produto de um pedido dele ({"item", "nome", "link", "imagem", "valor", "foto"}), com a foto que ele mandou ou a do
+    anúncio: (o vídeo guardado ou None, FEITO ou por que não). A foto que não serve não fica anotada como ruim: ele pode mandar outra.
+    """
+    agora, comeco = _agora(agora), time.monotonic()
+    os.makedirs(PASTA, exist_ok=True)
+    destino, foto = os.path.join(PASTA, "pedido.mp4"), pedido.get("foto") or ""
+    async with _UM_POR_VEZ:
+        resultado, cenarios = await fazer(pedido, destino, _os_ultimos_cenarios(), foto)
+        if resultado != FEITO:
+            return None, resultado
+        return await asyncio.to_thread(_guardar, dict(pedido, pedido=True), destino, cenarios, agora,
+                                       (time.monotonic() - comeco) / 60), FEITO
+
+
+def minutos_do_ultimo():
+    """Quantos minutos levou o mais demorado dos últimos comerciais, da foto ao vídeo; MINUTOS_SEM_MEDIDA antes do 1º."""
+    medidos = [feito["minutos"] for feito in (ler().get("feitos") or [])[-5:] if feito.get("minutos")]
+    return math.ceil(max(medidos)) if medidos else MINUTOS_SEM_MEDIDA
 
 
 # --- Para o Claude ---

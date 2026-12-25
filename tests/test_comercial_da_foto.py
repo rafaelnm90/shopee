@@ -3,6 +3,7 @@ import json
 import os
 import random
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -46,7 +47,7 @@ def base(bm, monkeypatch, tmp_path):
         feito["pedidos"].append(("prova" if da_prova else "foto", item))
         return json.dumps(feito["prova"].get(item, PROVA) if da_prova else feito["ia"].get(item, BOA))
 
-    def recortar(foto, saida):
+    def recortar(foto, saida, qualquer_fundo=False):
         with open(foto, "rb") as arquivo:
             return feito["recorte"].get(arquivo.read().decode(), TENIS)
 
@@ -287,3 +288,89 @@ def test_o_video_leva_a_marca_que_lembra_do_rotulo_de_ia(tmp_path):
     assert not videos.marca_de_ia(cru)
     assert videos.com_a_marca_do_comercial(cru, marcado) and videos.marca_de_ia(marcado)
     assert not videos.com_a_marca_do_comercial(str(tmp_path / "nao_ha.mp4"), str(tmp_path / "x.mp4"))
+
+
+# --- O produto que o Rafael escolhe (video_do_produto) ---
+
+def _pedido(item="77", **campos):
+    return dict({"id": "1_2", "item": item, "nome": "Tênis de corrida", "link": f"https://shopee.com.br/product/9/{item}",
+                 "imagem": f"https://fotos/{item}.jpg", "valor": 12.5, "vendas": 400, "nota": 4.9, "foto": ""}, **campos)
+
+
+def test_o_comercial_do_produto_que_ele_pediu_fica_fora_da_fila(base):
+    # Pedido do Rafael de 25/12/2026, 3h40: o vídeo de um produto específico. Ele vai ao pedido, e não à fila dos horários.
+    video, resultado = rodar(comercial.fazer_o_pedido(_pedido(), AGORA))
+    assert resultado == comercial.FEITO and video["id"].startswith("pedido_comercial_") and os.path.exists(video["caminho_video"])
+    (guardado,) = campeoes.por_usar()
+    assert guardado["pedido"] is True and guardado["comercial"] is True and campeoes.na_frente(AGORA) == []
+    assert campeoes.so_do_rafael(video["id"]) and not campeoes.eh_de_campeao(video["id"])
+    # Ele não tira a vez do comercial do dia, que segue contando só os dele, e a medida do tempo fica para a estimativa.
+    assert rodar(comercial.do_dia(AGORA)) is True and [v["item"] for v in campeoes.por_usar() if v.get("loja")] == ["20"]
+    assert comercial.minutos_do_ultimo() >= 0 and len(comercial.ler()["feitos"]) == 2
+
+
+def test_a_foto_que_nao_serve_no_pedido_nao_fica_anotada_como_ruim(base):
+    base["ia"] = {"77": dict(BOA, por_cima=True)}
+    assert rodar(comercial.fazer_o_pedido(_pedido(), AGORA)) == (None, comercial.POR_CIMA)
+    assert not comercial.ler().get("recusados") and not campeoes.por_usar()
+    assert comercial.minutos_do_ultimo() == comercial.MINUTOS_SEM_MEDIDA
+
+
+def test_o_print_que_ele_manda_vira_so_o_produto(base, monkeypatch, tmp_path):
+    # O print vem com a tela do celular em volta: a IA dá a caixa do produto, e só esse pedaço vai ao recorte.
+    print_dele, chamadas = tmp_path / "print.jpg", []
+    print_dele.write_bytes(b"88")
+
+    async def escreve(pedido, imagens=None):
+        if "print de um" in pedido or "print do" in pedido:
+            return json.dumps(resposta)
+        return json.dumps(PROVA if len(imagens) > 1 else BOA)
+
+    def rodar_programa(programa, argumentos, espera):
+        chamadas.append((programa, argumentos))
+        with open(argumentos[2], "wb") as arquivo:
+            arquivo.write(b"99")
+        return SimpleNamespace(returncode=0, stdout="")
+    monkeypatch.setattr("api_gemini.gerar_texto_gemini", escreve)
+    monkeypatch.setattr(comercial, "_rodar", rodar_programa)
+    resposta = {"achei": True, "caixa": [200, 100, 800, 900]}
+    video, resultado = rodar(comercial.fazer_o_pedido(_pedido(foto=str(print_dele)), AGORA))
+    assert resultado == comercial.FEITO and video["item"] == "77"
+    (programa, argumentos), = chamadas
+    assert programa == "recorte_da_foto.py" and argumentos[0] == "cortar" and argumentos[3] == "200,100,800,900"
+    assert print_dele.read_bytes() == b"88"             # a dele fica como veio, até o pedido sair da lista
+    for resposta in ({"achei": False, "caixa": [0, 0, 1000, 1000]}, {"achei": True, "caixa": [1, 2]}, {"achei": True, "caixa": "x"},
+                     {"achei": True, "caixa": [500, 500, 510, 520]}):
+        assert rodar(comercial.fazer_o_pedido(_pedido(foto=str(print_dele)), AGORA)) == (None, comercial.SEM_O_PRODUTO)
+    resposta = "x"
+    assert rodar(comercial.fazer_o_pedido(_pedido(foto=str(print_dele)), AGORA)) == (None, comercial.SEM_RESPOSTA)
+
+
+def test_o_pedaco_cortado_do_print_tem_uma_folga(tmp_path):
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+    tela, saida = np.full((1000, 500, 3), 255, np.uint8), str(tmp_path / "pedaco.jpg")
+    tela[300:700, 100:400] = (30, 60, 200)
+    cv2.imwrite(str(tmp_path / "print.png"), tela)
+    assert recorte.main(["cortar", str(tmp_path / "print.png"), saida, "300,200,700,800"]) == 0
+    pedaco = cv2.imread(saida)
+    # O produto inteiro (400 x 300), com FOLGA_DO_PRINT em volta, e nada do resto da tela.
+    assert 400 < pedaco.shape[0] < 480 and 300 < pedaco.shape[1] < 360 and tuple(pedaco[pedaco.shape[0] // 2, 5]) > (200, 200, 200)
+    assert recorte.main(["cortar", str(tmp_path / "nao_existe.png"), saida, "0,0,1000,1000"]) == 1
+    assert recorte.main(["cortar", str(tmp_path / "print.png"), saida, "500,500,510,510"]) == 1
+
+
+def test_a_foto_que_ele_manda_pode_ter_qualquer_fundo(tmp_path, monkeypatch):
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+    sorte = np.random.default_rng(3)
+    foto = sorte.integers(0, 255, (400, 400, 3), dtype=np.uint8)
+    cv2.imwrite(str(tmp_path / "foto.png"), foto)
+    alfa = np.zeros((400, 400), np.float32)
+    alfa[80:320, 100:300] = 1.0
+    monkeypatch.setattr(recorte, "contorno", lambda _foto: alfa)
+    monkeypatch.setattr(recorte, "nitidez", lambda imagem: cv2.resize(imagem, None, fx=2, fy=2), raising=False)
+    assert recorte.recortar(str(tmp_path / "foto.png"), str(tmp_path / "s.png")) == {"motivo": recorte.FUNDO}
+    assert recorte.LADO_DO_PRINT <= 400 < recorte.LADO_MENOR
+    feito = recorte.por_que_nao_serve(recorte.medidas(alfa), foto, recorte.LADO_DO_PRINT)
+    assert feito == "" and recorte.por_que_nao_serve(recorte.medidas(alfa), foto) == recorte.PEQUENO
