@@ -79,43 +79,57 @@ DA_IA = (SEM_RESPOSTA, NAO_SO_O_PRODUTO, POR_CIMA, PERSONAGEM, TRANSPARENTE, DE_
 GRAUS = 28                                  # a foto vista de mais alto não combina com a bancada
 # Os dois pontos vistos de perto: a que distância um do outro, na medida da cena, e quantos px acima do meio da tela.
 LONGE_UM_DO_OUTRO, ACIMA_DO_MEIO = 0.16, 170
+NO_MEIO_DO_LIVRE = 270                      # px acima do meio da tela: o meio do lugar livre entre a frase e a seta
 ESCALA_DA_PROVA = 0.4
 
 CENARIOS = {"pedra": "parede de barro, bancada de pedra clara e sombra de palmeira (moda, calçado, bolsa, verão)",
             "madeira": "madeira e a luz do sol pela janela (casa, cozinha, decoração, papelaria, brinquedo)",
             "marmore": "parede clara, mármore e sombra de ramos (beleza, joia, bebê, louça, perfume)",
             "cimento": "cimento e a luz de uma persiana (ferramenta, esporte, eletrônico, carro)"}
-# As cores de parede de cada um: vai a que mais se separa das cores do produto.
+# A cor da mesa de cada um, para o produto deitado, e a que distância dela a dele some. E as cores de parede: vai a que mais se separa
+# das cores do produto.
+MESAS, DA_COR_DELE = {"pedra": "#cdbda4", "madeira": "#a9784e", "marmore": "#d9d6d1", "cimento": "#9b9a97"}, 20
 PAREDES = {"pedra": ("#b98a6c", "#c7ae8e", "#8fa08a", "#7f95a3"), "madeira": ("#6f7a5e", "#cdbfa8", "#4f6d75", "#a5654c"),
            "marmore": ("#c9a79c", "#b9c3b4", "#a9bac6", "#d8ccbd"), "cimento": ("#6b7378", "#8f8f8d", "#54616e", "#a08a74")}
 
 PROMPT_DA_FOTO = (
     'Esta é a foto do anúncio de "{nome}", na Shopee. Com ela, um programa vai recortar o produto do fundo branco e pô-lo de pé numa '
-    "bancada, com sol e sombra, para um comercial. Olhe a foto e responda:\n"
-    '- "so_o_produto": ela mostra só o produto à venda, inteiro, sem pessoa, mão, animal, móvel nem cenário? Um kit do mesmo '
-    "produto e o que vem com ele contam como o produto.\n"
-    '- "por_cima": há nela algo que não é do produto: texto ou preço, selo, seta, bolinha de cor, logo num canto, foto menor, moldura '
-    "ou o reflexo do produto no chão? O que está impresso no próprio produto não conta.\n"
+    "bancada, ou deitado numa mesa e visto de cima, com sol e sombra, para um comercial. Olhe a foto e responda:\n"
+    '- "so_o_produto": ela mostra o produto à venda inteiro num fundo liso, sem pessoa, mão, animal, móvel nem cenário? Um kit do '
+    "mesmo produto e o que vem com ele contam como o produto; as letras e as fotos menores em volta não atrapalham.\n"
+    '- "da_para_tirar": mesmo num cenário, o produto está inteiro, sem nada na frente nem ninguém segurando, usando ou encostando '
+    "nele, e dá para recortar só ele?\n"
+    '- "por_cima": há algo que não é do produto em cima dele, tampando um pedaço: letra, preço, selo, seta ou foto menor? Não contam o '
+    "que está impresso, costurado ou colado no próprio produto (a etiqueta e o logo da marca) nem a sombra e o reflexo dele no chão.\n"
+    '- "em_volta": fora dele, há na foto letra, preço, selo, seta, bolinha de cor, ícone, logo, moldura, foto menor ou outro objeto?\n'
+    '- "caixa": a caixa que pega só o produto, inteiro, sem o que está em volta, como [y1, x1, y2, x2], de 0 a 1000 na foto.\n'
     '- "transparente": o fundo branco aparece através dele, como em vidro, plástico transparente, tela, grade ou renda?\n'
     '- "fica_de_pe": do jeito que está na foto, o produto pode estar apoiado numa mesa, com a parte de baixo encostada nela? false '
     "para o que foi fotografado deitado e visto de cima, pendurado, aberto no ar ou no meio de um movimento.\n"
+    '- "deitado": com o produto deitado numa mesa e a câmera bem em cima dele, esta mesma imagem pareceria uma foto de verdade? true '
+    "para o que é baixo ou se abre na mesa e aparece por inteiro de cima ou bem de frente: chinelo, sandália, roupa aberta ou dobrada, "
+    "toalha, tapete, joia, capa de celular, bolsa ou mochila de frente, ferramenta, talher, kit de peças lado a lado. false para o que "
+    "a foto mostra de três quartos, com a profundidade dele aparecendo, ou que só existe em pé: panela, garrafa, luminária, móvel, "
+    "eletrônico, caixa.\n"
     '- "graus": de quanto acima a câmera o vê: 0 bem de frente, na altura dele; 15 um pouco de cima; 45 bem de cima; 90 de cima.\n'
     '- "personagem": há nele personagem de desenho, filme ou jogo, time de futebol, ou o logo de uma marca famosa que parece cópia?\n'
     '- "detalhes": os dois pontos do produto que mais dão vontade de comprar, vistos de perto (o acabamento, a costura, o painel, o '
     "fecho, o material), longe um do outro, cada um como [y, x], de 0 a 1000 na foto.\n"
     '- "cenario" e "segundo": os dois lugares que mais combinam com ele, diferentes um do outro, entre estes: {cenarios}.\n'
-    'Responda só com um JSON: {{"so_o_produto": true ou false, "por_cima": true ou false, "transparente": true ou false, '
-    '"fica_de_pe": true ou false, "graus": número, "personagem": true ou false, "detalhes": [[y, x], [y, x]], "cenario": "...", '
+    'Responda só com um JSON: {{"so_o_produto": true ou false, "da_para_tirar": true ou false, "por_cima": true ou false, '
+    '"em_volta": true ou false, "caixa": [y1, x1, y2, x2], "transparente": true ou false, '
+    '"fica_de_pe": true ou false, "deitado": true ou false, "graus": número, "personagem": true ou false, "detalhes": [[y, x], [y, x]], "cenario": "...", '
     '"segundo": "..."}}')
 
 PROMPT_DA_PROVA = (
     'A 1ª imagem é a foto do anúncio de "{nome}". As outras são quadros de um comercial feito com ela: o produto foi recortado do fundo '
-    "branco e posto numa bancada, com sol e sombra; nas de perto, a câmera corta o produto de propósito. Olhe os quadros com olho "
+    "branco e posto {onde}, com sol e sombra; nas de perto, a câmera corta o produto de propósito. Olhe os quadros com olho "
     "crítico, como quem vai comprar, e responda:\n"
     '- "inteiro": o produto está igual ao da foto, sem pedaço comido nem apagado pelo recorte?\n'
-    '- "sobra": ficou nele, em volta ou nos vãos (a alça, entre as pernas), um pedaço do fundo branco da foto ou algo que não é dele?\n'
-    '- "apoiado": ele parece mesmo apoiado na bancada, sem flutuar nem afundar nela?\n'
-    '- "de_verdade": a cena parece uma foto de verdade, com o produto do jeito que ele fica em cima de uma mesa?\n'
+    '- "sobra": ficou nele, em volta ou nos vãos (a alça, entre as pernas), um pedaço do fundo branco da foto, o reflexo dele no chão '
+    "da foto ou algo que não é dele?\n"
+    '- "apoiado": ele parece mesmo apoiado ali, sem flutuar nem afundar?\n'
+    '- "de_verdade": a cena parece uma foto de verdade, com o produto do jeito que ele fica numa mesa?\n'
     'Responda só com um JSON: {{"inteiro": true ou false, "sobra": true ou false, "apoiado": true ou false, "de_verdade": true ou '
     'false}}')
 
@@ -230,36 +244,70 @@ async def cortar_a_dele(foto, nome):
         visto = await _perguntar(PROMPT_DO_PRINT.format(nome=nome), [arquivo.read()], ("achei",))
     if not visto:
         return SEM_RESPOSTA
+    return (await asyncio.to_thread(cortar_na_caixa, foto, visto["achei"] and visto.get("caixa")))[1]
+
+
+def cortar_na_caixa(foto, caixa):
+    """
+    A foto (o arquivo) só com o pedaço da caixa [y1, x1, y2, x2] (de 0 a 1000), no mesmo arquivo: (a caixa cortada, com a folga, ou None,
+    "" ou por que não deu).
+    """
     try:
-        caixa = [float(valor) for valor in visto.get("caixa") or []]
+        caixa = [float(valor) for valor in caixa or []]
     except (TypeError, ValueError):
         caixa = []
-    if not visto["achei"] or len(caixa) != 4 or caixa[2] - caixa[0] < 50 or caixa[3] - caixa[1] < 50:
-        return SEM_O_PRODUTO
+    if len(caixa) != 4 or caixa[2] - caixa[0] < 50 or caixa[3] - caixa[1] < 50:
+        return None, SEM_O_PRODUTO
     cortada = foto + ".jpg"
-    feito = await asyncio.to_thread(_rodar, "recorte_da_foto.py",
-                                    ["cortar", foto, cortada, ",".join(f"{valor:.0f}" for valor in caixa)], ESPERA_DO_RECORTE)
+    feito = _rodar("recorte_da_foto.py", ["cortar", foto, cortada, ",".join(f"{valor:.0f}" for valor in caixa)], ESPERA_DO_RECORTE)
     if feito is None or feito.returncode or not os.path.exists(cortada):
-        return SEM_RECORTE
+        return None, SEM_RECORTE
     os.replace(cortada, foto)
-    return ""
+    return json.loads(feito.stdout)["caixa"], ""
+
+
+def so_ele(foto, saida, visto):
+    """
+    O recorte de novo, com a foto antes cortada na caixa do produto que a IA deu: as letras e os selos em volta ficam de fora. Os
+    detalhes que ela apontou passam para a medida do pedaço. As medidas do recorte ou só o "motivo".
+    """
+    cortada, porque = cortar_na_caixa(foto, visto.get("caixa"))
+    if porque:
+        return {"motivo": porque}
+    y1, x1, y2, x2 = cortada
+    try:
+        visto["detalhes"] = [[(float(y) - y1) / (y2 - y1) * 1000, (float(x) - x1) / (x2 - x1) * 1000] for y, x in visto.get("detalhes") or []]
+    except (TypeError, ValueError):
+        visto["detalhes"] = []
+    return recortar(foto, saida, True)
 
 
 async def ver_a_foto(foto, nome):
     """O que a IA diz da foto (PROMPT_DA_FOTO), ou None sem a resposta dela."""
     cenarios = "; ".join(f'"{chave}" ({como})' for chave, como in CENARIOS.items())
     visto = await _perguntar(PROMPT_DA_FOTO.format(nome=nome, cenarios=cenarios), [foto],
-                             ("so_o_produto", "por_cima", "transparente", "fica_de_pe", "personagem"))
+                             ("so_o_produto", "da_para_tirar", "por_cima", "em_volta", "transparente", "fica_de_pe", "deitado",
+                              "personagem"))
     try:
         return visto and dict(visto, graus=float(visto["graus"]))
     except (KeyError, TypeError, ValueError):
         return None
 
 
-def por_que_a_foto_nao_serve(visto):
-    """Por que a foto não dá um comercial, pelo que a IA viu; "" quando dá."""
-    motivos = ((not visto["so_o_produto"], NAO_SO_O_PRODUTO), (visto["por_cima"], POR_CIMA), (visto["personagem"], PERSONAGEM),
-               (visto["transparente"], TRANSPARENTE), (visto["graus"] > GRAUS, DE_CIMA), (not visto["fica_de_pe"], NAO_FICA_DE_PE))
+def vai_deitado(visto):
+    """O produto vai deitado na mesa e visto de cima: o que não fica de pé (ou a foto vê de cima) e, assim, pareceria de verdade."""
+    return visto["deitado"] and (not visto["fica_de_pe"] or visto["graus"] > GRAUS)
+
+
+def por_que_a_foto_nao_serve(visto, insistir=False):
+    """
+    Por que a foto não dá um comercial, pelo que a IA viu; "" quando dá. insistir: a do produto que ele pediu, que serve também num
+    cenário, se dá para tirar só ele de lá.
+    """
+    de_pe, sozinho = not vai_deitado(visto), visto["so_o_produto"] or insistir and visto["da_para_tirar"]
+    motivos = ((not sozinho, NAO_SO_O_PRODUTO), (visto["por_cima"], POR_CIMA), (visto["personagem"], PERSONAGEM),
+               (visto["transparente"], TRANSPARENTE), (de_pe and visto["graus"] > GRAUS, DE_CIMA),
+               (de_pe and not visto["fica_de_pe"], NAO_FICA_DE_PE))
     return next((motivo for vale, motivo in motivos if vale), "")
 
 
@@ -283,11 +331,17 @@ def parede_que_combina(cenario, cores, menos=()):
     return max(opcoes, key=separa)
 
 
-def _os_cenarios(visto, ultimos):
-    """Os dois cenários do comercial: os que a IA escolheu, sem repetir como primeiro o do último comercial."""
+def _os_cenarios(visto, ultimos, cores=()):
+    """
+    Os dois cenários do comercial: os que a IA escolheu, sem repetir como primeiro o do último comercial. cores: as do produto deitado,
+    que não vai numa mesa da cor dele.
+    """
     escolhidos = [c for c in (visto.get("cenario"), visto.get("segundo")) if c in CENARIOS]
-    escolhidos += [c for c in CENARIOS if c not in escolhidos]
-    escolhidos = list(dict.fromkeys(escolhidos))[:2]
+    escolhidos = list(dict.fromkeys(escolhidos + list(CENARIOS)))
+    if cores:
+        separa = {c: math.dist(_lab([int(MESAS[c][i:i + 2], 16) for i in (1, 3, 5)]), _lab(cores[0][:3])) for c in CENARIOS}
+        escolhidos.sort(key=lambda c: separa[c] < DA_COR_DELE)
+    escolhidos = escolhidos[:2]
     return escolhidos[::-1] if ultimos and ultimos[0] == escolhidos[0] else escolhidos
 
 
@@ -314,21 +368,26 @@ def montar_o_plano(foto, medidas, visto, ultimos=(), sorteio=random):
     """
     O plano do desenho_do_comercial: o produto chegando, dois detalhes de perto, o segundo cenário e o produto inteiro de novo.
     De perto, a câmera vai aos pontos que a IA apontou (os_detalhes); sem eles, vê o produto largo de lado a lado, e o alto e
-    estreito, de cima para baixo.
+    estreito, de cima para baixo. O que vai deitado (vai_deitado) é visto de cima, com a câmera virando devagar.
     """
     largo, alto = medidas["largura"] * medidas["foto"][0], medidas["altura"] * medidas["foto"][1]
     unidade = max(largo, alto / ALTURA_DO_PRODUTO)      # px da foto do anúncio
-    largura, altura = largo / unidade, alto / unidade
-    primeiro, segundo = _os_cenarios(visto, ultimos)
+    largura, altura, deitado = largo / unidade, alto / unidade, vai_deitado(visto)
+    primeiro, segundo = _os_cenarios(visto, ultimos, medidas["cores"] if deitado else ())
     lado, semente = sorteio.choice((1, -1)), sorteio.randrange(1, 9999)
     parede = parede_que_combina(primeiro, medidas["cores"])
     a, b = ({"cenario": primeiro, "parede": parede, "lado": lado, "semente": semente},
             {"cenario": segundo, "parede": parede_que_combina(segundo, medidas["cores"], (parede,)), "lado": -lado, "semente": semente + 1})
-    inclina = math.tan(math.radians(min(24, max(8, visto["graus"]))))
+    inclina = 0.0 if deitado else math.tan(math.radians(min(24, max(8, visto["graus"]))))
 
     def olhar(distancia, x=0.0, y=None):
-        """Para onde a câmera olha, com o pé do produto logo acima da seta da edição (ou na altura y dele)."""
-        return [round(x, 4), round(75 / FOCO * distancia if y is None else y, 4)]
+        """
+        Para onde a câmera olha, com o pé do produto logo acima da seta da edição (ou na altura y dele); o deitado e baixo, com o meio
+        dele no meio do lugar livre, entre a frase e a seta.
+        """
+        no_pe = 75 / FOCO * distancia
+        no_meio = altura / 2 - NO_MEIO_DO_LIVRE / FOCO * distancia if deitado else no_pe
+        return [round(x, 4), round(min(no_pe, no_meio) if y is None else y, 4)]
 
     def camera(x, distancia, olha, sobe):
         return [round(x, 4), round(olha[1] + distancia * inclina * sobe, 4), round(distancia, 4)]
@@ -360,12 +419,21 @@ def montar_o_plano(foto, medidas, visto, ultimos=(), sorteio=random):
         cima, meio = altura - 0.16 * perto, max(75 / FOCO * perto, altura * 0.40)
         um = [(-0.10, perto * 1.04, olhar(perto, 0, cima)), (0.06, perto * 0.96, olhar(perto, 0, (cima + meio) / 2))]
         outro = [(0.12, perto, olhar(perto, 0, meio)), (-0.06, perto * 0.95, olhar(perto))]
-    tomada(a, 2.8, (-0.24 * lado, 3.40, olhar(3.40)), (0.12 * lado, 2.92, olhar(2.92)))
-    tomada(a, 2.5, um[0], um[1], sobe=0.7, giro=(-2.0 * lado, -0.4 * lado))
-    tomada(a, 2.5, outro[0], outro[1], sobe=0.5, giro=(1.4 * lado, 0))
-    tomada(b, 2.7, (0.60 * lado, 3.0, olhar(3.0)), (0.14 * lado, 2.78, olhar(2.78)))
-    tomada(a, 2.6, (0.16 * lado, 2.92, olhar(2.92)), (0.0, 3.42, olhar(3.42)))
-    return {"foto": foto, "inclinacao": visto["graus"], "duracao": tomadas[-1]["fim"], "tomadas": tomadas}
+    if deitado:
+        # Quanto mais estreito, mais perto: a câmera de cima não corta nada dele.
+        longe = round(min(2.92, max(2.45, 2.92 * largura)), 2)
+        tomada(a, 2.8, (-0.05 * lado, longe * 1.16, olhar(longe * 1.16)), (0.02 * lado, longe, olhar(longe)), giro=(-9 * lado, -3 * lado))
+        tomada(a, 2.5, um[0], um[1], giro=(-6 * lado, -2.5 * lado))
+        tomada(a, 2.5, outro[0], outro[1], giro=(5 * lado, 1.5 * lado))
+        tomada(b, 2.7, (0.06 * lado, longe * 1.08, olhar(longe * 1.08)), (0.0, longe, olhar(longe)), giro=(8 * lado, 2.5 * lado))
+        tomada(a, 2.6, (0.0, longe, olhar(longe)), (0.0, longe * 1.14, olhar(longe * 1.14)), giro=(-2 * lado, 2.5 * lado))
+    else:
+        tomada(a, 2.8, (-0.24 * lado, 3.40, olhar(3.40)), (0.12 * lado, 2.92, olhar(2.92)))
+        tomada(a, 2.5, um[0], um[1], sobe=0.7, giro=(-2.0 * lado, -0.4 * lado))
+        tomada(a, 2.5, outro[0], outro[1], sobe=0.5, giro=(1.4 * lado, 0))
+        tomada(b, 2.7, (0.60 * lado, 3.0, olhar(3.0)), (0.14 * lado, 2.78, olhar(2.78)))
+        tomada(a, 2.6, (0.16 * lado, 2.92, olhar(2.92)), (0.0, 3.42, olhar(3.42)))
+    return {"foto": foto, "inclinacao": visto["graus"], "deitado": deitado, "duracao": tomadas[-1]["fim"], "tomadas": tomadas}
 
 
 # --- Fazer ---
@@ -397,18 +465,21 @@ async def a_prova_ficou_boa(plano, foto, nome, pasta):
     for nome_do_quadro in sorted(os.listdir(provas)):
         with open(os.path.join(provas, nome_do_quadro), "rb") as arquivo:
             quadros.append(arquivo.read())
-    visto = await _perguntar(PROMPT_DA_PROVA.format(nome=nome), [foto, *quadros], ("inteiro", "sobra", "apoiado", "de_verdade"))
+    onde = "deitado numa mesa e visto de cima" if plano.get("deitado") else "numa bancada"
+    visto = await _perguntar(PROMPT_DA_PROVA.format(nome=nome, onde=onde), [foto, *quadros], ("inteiro", "sobra", "apoiado", "de_verdade"))
     if not visto:
         return False, SEM_RESPOSTA
     boa = visto["inteiro"] and visto["apoiado"] and visto["de_verdade"] and not visto["sobra"]
     return boa, "" if boa else PROVA_RUIM
 
 
-async def fazer(produto, destino, ultimos=(), foto_dele=""):
+async def fazer(produto, destino, ultimos=(), foto_dele="", insistir=False):
     """
     O comercial do produto em destino. Devolve (FEITO ou por que não, os cenários dele). O que não gasta a IA vem primeiro: a foto
-    passa pelo recorte e, servindo, pela IA (ver_a_foto), pela prova (a_prova_ficou_boa) e só então pelo desenho. foto_dele: o arquivo
-    da foto ou do print que o Rafael mandou, no lugar da do anúncio, com o fundo que ela tiver.
+    passa pelo recorte e, servindo, pela IA (ver_a_foto), pela prova (a_prova_ficou_boa) e só então pelo desenho. A que tem letras em
+    volta do produto é cortada na caixa dele e recortada de novo (so_ele). foto_dele: o arquivo da foto ou do print que o Rafael
+    mandou, no lugar da do anúncio, com o fundo que ela tiver. insistir: no produto que ele pediu, a foto que o recorte recusa também
+    vai à IA.
     """
     with tempfile.TemporaryDirectory(dir=os.path.dirname(destino)) as pasta:
         do_produto, recorte = os.path.join(pasta, "foto"), os.path.join(pasta, "produto.png")
@@ -426,14 +497,18 @@ async def fazer(produto, destino, ultimos=(), foto_dele=""):
             with open(do_produto, "wb") as arquivo:
                 arquivo.write(foto)
         medidas = await asyncio.to_thread(recortar, do_produto, recorte, bool(foto_dele))
-        if "foto" not in medidas:
+        if "foto" not in medidas and not (insistir and medidas.get("motivo")):
             return medidas.get("motivo") or SEM_RECORTE, []
         visto = await ver_a_foto(foto, produto["nome"])
         if not visto:
             return SEM_RESPOSTA, []
-        motivo = por_que_a_foto_nao_serve(visto)
+        motivo = por_que_a_foto_nao_serve(visto, insistir)
         if motivo:
             return motivo, []
+        if visto["em_volta"] or "foto" not in medidas:
+            medidas = await asyncio.to_thread(so_ele, do_produto, recorte, visto)
+            if "foto" not in medidas:
+                return medidas.get("motivo") or SEM_RECORTE, []
         plano = montar_o_plano(recorte, medidas, visto, ultimos)
         boa, motivo = await a_prova_ficou_boa(plano, foto, produto["nome"], pasta)
         if not boa:
@@ -547,7 +622,7 @@ async def fazer_o_pedido(pedido, agora=None):
     os.makedirs(PASTA, exist_ok=True)
     destino, foto = os.path.join(PASTA, "pedido.mp4"), pedido.get("foto") or ""
     async with _UM_POR_VEZ:
-        resultado, cenarios = await fazer(pedido, destino, _os_ultimos_cenarios(), foto)
+        resultado, cenarios = await fazer(pedido, destino, _os_ultimos_cenarios(), foto, insistir=True)
         if resultado != FEITO:
             return None, resultado
         return await asyncio.to_thread(_guardar, dict(pedido, pedido=True), destino, cenarios, agora,

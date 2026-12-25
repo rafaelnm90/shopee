@@ -63,6 +63,27 @@ def test_o_produto_faz_sombra_na_bancada(caixa):
     assert livre.min() < 0.2 and livre.max() > 0.95 and perto.min() < 0.5
 
 
+@pytest.mark.parametrize("cenario", sorted(desenho.CENARIOS))
+def test_o_deitado_na_mesa_aparece_de_cima_com_a_sombra_em_volta(caixa, cenario):
+    plano = dict(_plano(caixa, cenario, de=[0, 0.1, 2.9], ate=[0, 0.1, 2.9], olha=[0, 0.1], olha_ate=[0, 0.1]), deitado=True)
+    filme = desenho.Filme(plano)
+    quadro = filme.quadro(1.0)
+    vermelho = (quadro[:, :, 0] > quadro[:, :, 1] * 2.2) & (quadro[:, :, 0] > 45)
+    linhas, colunas = np.where(vermelho)
+    assert abs(colunas.mean() / quadro.shape[1] - 0.5) < 0.05 and vermelho.mean() > 0.10
+    # Uma mesa só, atrás dele: a sombra cai perto, para o lado aonde o sol vai, e não há beira de bancada.
+    do_cenario = filme.cenario(plano["tomadas"][0])
+    assert len(do_cenario.planos) == 1 and do_cenario.distancia(filme.camera(plano["tomadas"][0], 0)) == pytest.approx(2.9, abs=0.02)
+    mesa = do_cenario.planos[0]
+    livre, perto = filme.produto.sombra_deitado(do_cenario.sol, mesa, *mesa.sol.shape[:2])
+    altura, largura = livre.shape
+    escuros = np.where(livre < 0.5)
+    embaixo = np.where(perto < 0.35)
+    assert 0.05 < (livre < 0.5).mean() < 0.35 and escuros[1].mean() > embaixo[1].mean() and escuros[0].mean() > embaixo[0].mean()
+    # O volume do deitado é menor: de cima, ele quase não tem lado.
+    assert filme.produto.volume.max() < desenho.Produto(caixa, 8).volume.max() * 0.6
+
+
 def test_as_folhas_balancam_sem_sair_da_forma(caixa):
     # O vento só verga a folha um pouco: no fim do vídeo, ela ainda é a do começo.
     def sombra(nome, t):

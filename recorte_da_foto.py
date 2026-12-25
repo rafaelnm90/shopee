@@ -9,7 +9,8 @@ o tecido e a camurça), porque o comercial a mostra de perto. A cor e as letras 
     python3 recorte_da_foto.py FOTO SAIDA.png       grava o produto com transparência e imprime as medidas dele, em JSON; a foto que
                                                     não serve volta só com o "motivo"
     python3 recorte_da_foto.py FOTO SAIDA.png --qualquer-fundo      a foto que o Rafael mandou: o fundo pode ser outro
-    python3 recorte_da_foto.py cortar FOTO SAIDA.jpg Y1,X1,Y2,X2    só o pedaço da foto com o produto (de 0 a 1000), para o print
+    python3 recorte_da_foto.py cortar FOTO SAIDA.jpg Y1,X1,Y2,X2    só o pedaço da foto com o produto (de 0 a 1000): o do print e o da
+                                                    foto com letras em volta; imprime a caixa cortada, já com a folga
     python3 recorte_da_foto.py instalar             baixa o modelo, se falta, e o testa
 """
 import json
@@ -159,17 +160,23 @@ def cores(foto, alfa):
 
 
 def cortar(caminho, saida, caixa):
-    """Só o pedaço da foto da caixa [y1, x1, y2, x2] (de 0 a 1000), com uma folga em volta, em saida. False quando não há o que cortar."""
+    """
+    Só o pedaço da foto da caixa [y1, x1, y2, x2] (de 0 a 1000), com uma folga em volta, em saida. Devolve a caixa cortada, na mesma
+    medida, ou None quando não há o que cortar.
+    """
     foto = cv2.imread(caminho, cv2.IMREAD_COLOR)
     if foto is None:
-        return False
+        return None
     altura, largura = foto.shape[:2]
     y1, x1, y2, x2 = (min(1000, max(0, valor)) / 1000 for valor in caixa)
     folga = FOLGA_DO_PRINT * max(y2 - y1, x2 - x1)
     linhas = slice(max(0, int((y1 - folga) * altura)), min(altura, int((y2 + folga) * altura)))
     colunas = slice(max(0, int((x1 - folga) * largura)), min(largura, int((x2 + folga) * largura)))
     pedaco = foto[linhas, colunas]
-    return min(pedaco.shape[:2]) >= 50 and bool(cv2.imwrite(saida, pedaco, [cv2.IMWRITE_JPEG_QUALITY, 97]))
+    if min(pedaco.shape[:2]) < 50 or not cv2.imwrite(saida, pedaco, [cv2.IMWRITE_JPEG_QUALITY, 97]):
+        return None
+    return [round(valor * 1000 / lado, 1) for valor, lado in ((linhas.start, altura), (colunas.start, largura), (linhas.stop, altura),
+                                                              (colunas.stop, largura))]
 
 
 def recortar(caminho, saida, qualquer_fundo=False):
@@ -213,7 +220,9 @@ def main(argumentos):
     if argumentos == ["instalar"]:
         return instalar()
     if len(argumentos) == 4 and argumentos[0] == "cortar":
-        return 0 if cortar(argumentos[1], argumentos[2], [float(valor) for valor in argumentos[3].split(",")]) else 1
+        cortada = cortar(argumentos[1], argumentos[2], [float(valor) for valor in argumentos[3].split(",")])
+        print(json.dumps({"caixa": cortada}))
+        return 0 if cortada else 1
     if len(argumentos) not in (2, 3) or argumentos[2:] not in ([], ["--qualquer-fundo"]):
         print(__doc__)
         return 2

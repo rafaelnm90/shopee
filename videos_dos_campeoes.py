@@ -93,7 +93,7 @@ ID_DE_COMERCIAL = re.compile(r"(?:^|[^a-z])comercial_")
 # O vídeo do produto que o Rafael pediu pelo link: fica fora da fila, porque vai direto ao pedido dele.
 ID_DE_PEDIDO = re.compile(r"(?:^|[^a-z])pedido_")
 PROCESSO_DO_PEDIDO = "campeões: busca do produto pedido"
-OLHADOS_DO_PEDIDO = 5
+OLHADOS_DO_PEDIDO, DE_CADA_VEZ = 6, 2       # quantos a IA olha, e quantos ao mesmo tempo: ele está esperando
 
 GUARDADO, OUTRO_PRODUTO = "guardado", "outro produto no vídeo"
 REPETIDO, JA_USADO, FORA_DO_TEMPO = "repetido", "já usado", "fora do tempo da Shopee Vídeo"
@@ -684,11 +684,12 @@ async def procurar_um(client, produto, agora=None):
         campeao = {"id": item, "nome": produto["nome"], "unidades": 0, "comissao": round(produto.get("valor") or 0, 2), "pedido": True}
         posts, de_outro = await _posts(client, campeao, foto, _liberados())
         _ja_vistos(de_outro, campeao)
-        for post in posts[:OLHADOS_DO_PEDIDO]:
-            olhados.append(await _olhar(post, campeao, oferta, foto, agora))
-            if olhados[-1] not in DE_NOVO:
-                _ja_vistos([post], campeao)
-            if olhados[-1] == GUARDADO or olhados[-SEM_RESPOSTA_SEGUIDAS:] == [SEM_RESPOSTA] * SEM_RESPOSTA_SEGUIDAS:
+        for i in range(0, min(OLHADOS_DO_PEDIDO, len(posts)), DE_CADA_VEZ):
+            da_vez = posts[i:i + DE_CADA_VEZ]
+            feitos = await asyncio.gather(*(_olhar(post, campeao, oferta, foto, agora) for post in da_vez))
+            olhados += feitos
+            _ja_vistos([post for post, feito in zip(da_vez, feitos) if feito not in DE_NOVO], campeao)
+            if GUARDADO in feitos or feitos == [SEM_RESPOSTA] * len(feitos):
                 break
         contados = ", ".join(f"{quantos} {nome}" for nome, quantos in Counter(olhados).items())
         porque = f"{len(posts) + len(de_outro)} post(s), {len(de_outro)} de outro anúncio" + (f"; {contados}" if contados else "")

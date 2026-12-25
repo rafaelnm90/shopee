@@ -120,8 +120,11 @@ def minutos_estimados(com_foto=False, na_frente=0):
 
 async def _achar_nos_grupos(client, pedido, agora):
     """O vídeo pronto do produto nos grupos, já guardado; None sem nenhum, e o registro diz o porquê (videos_dos_campeoes)."""
+    import api_gemini
     try:
-        return await asyncio.wait_for(videos_dos_campeoes.procurar_um(client, pedido, agora), LIMITE_DA_BUSCA)
+        # Com a IA no modo do vídeo pedido na hora: o modelo lento vai para o fim da fila (P447 1).
+        with api_gemini.com_pressa(LIMITE_DA_BUSCA):
+            return await asyncio.wait_for(videos_dos_campeoes.procurar_um(client, pedido, agora), LIMITE_DA_BUSCA)
     except Exception as erro:
         porque = DEMOROU if isinstance(erro, asyncio.TimeoutError) else type(erro).__name__
         registro_processos.registrar("espiao", PROCESSO, "a busca não terminou", porque, ok=False)

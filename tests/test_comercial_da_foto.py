@@ -1,5 +1,6 @@
 """O comercial feito com a foto do anúncio (comercial_da_foto): os candidatos, a foto que serve, o plano, a prova e a vez do dia."""
 import json
+import math
 import os
 import random
 from datetime import datetime, timedelta
@@ -22,8 +23,12 @@ AGORA = datetime(2026, 12, 26, 4, 10, tzinfo=comercial.fuso_horario)
 TENIS = {"area": 0.25, "largura": 0.93, "altura": 0.41, "esquerda": 0.03, "alto": 0.29, "encosta": False, "pedacos": 1,
          "foto": [1000, 1000], "cores": [[211, 200, 178, 0.6], [133, 112, 88, 0.4]]}
 GARRAFA = dict(TENIS, largura=0.26, altura=0.90, esquerda=0.37, alto=0.05, cores=[[30, 60, 140, 1.0]])
-BOA = {"so_o_produto": True, "por_cima": False, "transparente": False, "fica_de_pe": True, "graus": 10, "personagem": False,
+BOA = {"so_o_produto": True, "da_para_tirar": True, "por_cima": False, "em_volta": False, "caixa": [280, 20, 720, 970],
+       "transparente": False, "fica_de_pe": True, "deitado": False, "graus": 10, "personagem": False,
        "detalhes": [[600, 200], [450, 800]], "cenario": "madeira", "segundo": "cimento"}
+# Um par de chinelos fotografado de cima.
+CHINELO = {"area": 0.44, "largura": 0.66, "altura": 0.81, "esquerda": 0.17, "alto": 0.085, "encosta": False, "pedacos": 1,
+           "foto": [800, 800], "cores": [[28, 29, 30, 0.6], [9, 9, 11, 0.4]]}
 PROVA = {"inteiro": True, "sobra": False, "apoiado": True, "de_verdade": True}
 
 
@@ -36,7 +41,8 @@ def _produto(item, **campos):
 def base(bm, monkeypatch, tmp_path):
     """Dois produtos das Ofertas Exclusivas e dois em alta, com a foto, a IA, o recorte e o desenho de mentira."""
     feito = {"lojas": [_produto("20", loja="Calçados da Serra"), _produto("21", loja="Calçados da Serra")],
-             "em_alta": [_produto("30"), _produto("31")], "foto": {}, "recorte": {}, "ia": {}, "prova": {}, "pedidos": [], "desenhos": []}
+             "em_alta": [_produto("30"), _produto("31")], "foto": {}, "recorte": {}, "ia": {}, "prova": {}, "pedidos": [], "desenhos": [],
+             "textos": []}
 
     async def das_lojas(_agora=None, _por_loja=0, _quantos=0):
         return feito["lojas"]
@@ -45,6 +51,7 @@ def base(bm, monkeypatch, tmp_path):
         item = imagens[0][0].decode()
         da_prova = len(imagens) > 1
         feito["pedidos"].append(("prova" if da_prova else "foto", item))
+        feito["textos"].append(pedido)
         return json.dumps(feito["prova"].get(item, PROVA) if da_prova else feito["ia"].get(item, BOA))
 
     def recortar(foto, saida, qualquer_fundo=False):
@@ -163,9 +170,21 @@ def test_a_vez_tem_um_limite_de_fotos_e_de_pedidos_a_ia(base, monkeypatch):
 @pytest.mark.parametrize("campos, motivo", [
     ({}, ""), ({"so_o_produto": False}, comercial.NAO_SO_O_PRODUTO), ({"por_cima": True}, comercial.POR_CIMA),
     ({"personagem": True}, comercial.PERSONAGEM), ({"transparente": True}, comercial.TRANSPARENTE),
-    ({"graus": 45}, comercial.DE_CIMA), ({"fica_de_pe": False}, comercial.NAO_FICA_DE_PE)])
+    ({"graus": 45}, comercial.DE_CIMA), ({"fica_de_pe": False}, comercial.NAO_FICA_DE_PE),
+    # O que não fica de pé, mas parece de verdade deitado na mesa, vai visto de cima; as letras em volta saem no corte.
+    ({"graus": 90, "fica_de_pe": False, "deitado": True}, ""), ({"graus": 45, "deitado": True}, ""), ({"em_volta": True}, "")])
 def test_por_que_a_foto_nao_serve(campos, motivo):
     assert comercial.por_que_a_foto_nao_serve(dict(BOA, **campos)) == motivo
+
+
+def test_o_produto_que_ele_pediu_serve_tambem_no_meio_de_um_cenario():
+    no_cenario = dict(BOA, so_o_produto=False)
+    assert comercial.por_que_a_foto_nao_serve(no_cenario) == comercial.NAO_SO_O_PRODUTO
+    assert comercial.por_que_a_foto_nao_serve(no_cenario, insistir=True) == ""
+    com_alguem = dict(no_cenario, da_para_tirar=False)
+    assert comercial.por_que_a_foto_nao_serve(com_alguem, insistir=True) == comercial.NAO_SO_O_PRODUTO
+    # O que fica de pé, na altura dos olhos, segue na bancada.
+    assert not comercial.vai_deitado(dict(BOA, deitado=True)) and comercial.vai_deitado(dict(BOA, deitado=True, fica_de_pe=False))
 
 
 @pytest.mark.parametrize("resposta", ["", "não sei", '{"so_o_produto": true}', json.dumps(dict(BOA, graus="de frente")),
@@ -222,6 +241,75 @@ def test_o_plano_tem_o_produto_inteiro_acima_da_seta_e_dois_detalhes_de_perto(me
             _x, topo = _na_tela(tomadas[numero], (0, alto), quando)
             assert 1000 < pe < 1060 and topo > 230
     assert all(tomada["ate"][2] < tomadas[0]["ate"][2] * 0.75 for tomada in tomadas[1:3])
+
+
+@pytest.mark.parametrize("medidas", [CHINELO, TENIS])
+def test_o_deitado_e_visto_de_cima_inteiro_e_com_a_camera_virando(medidas):
+    # 25/12/2026: o chinelo das Ofertas Exclusivas não ganhava vídeo, porque ele não fica de pé.
+    visto = dict(BOA, graus=90, fica_de_pe=False, deitado=True, detalhes=[[330, 370], [620, 620]] if medidas is CHINELO else [])
+    plano = comercial.montar_o_plano("p.png", medidas, visto, sorteio=random.Random(3))
+    tomadas = plano["tomadas"]
+    assert plano["deitado"] is True and len(tomadas) == 5 and 12.5 < plano["duracao"] < 14
+    # A câmera fica quase bem em cima do ponto para onde olha (a menos de 7 graus) e vira devagar em cada tomada.
+    assert all(math.dist(lugar[:2], olha) < 0.12 * lugar[2] for tomada in tomadas
+               for lugar, olha in ((tomada["de"], tomada["olha"]), (tomada["ate"], tomada["olha_ate"])))
+    assert all(3 <= abs(tomada["giro"] - tomada["giro_ate"]) <= 8 for tomada in tomadas)
+    unidade = max(medidas["largura"], medidas["altura"] / desenho.ALTURA_DO_PRODUTO)
+    alto, meia = medidas["altura"] / unidade, medidas["largura"] / unidade / 2
+    for numero in (0, 3, 4):                # o produto inteiro, entre a frase do alto e a seta (54% da tela)
+        for quando in ("de", "ate"):
+            esquerda, pe = _na_tela(tomadas[numero], (-meia, 0), quando)
+            direita, topo = _na_tela(tomadas[numero], (meia, alto), quando)
+            assert pe < 1060 and topo > 250 and esquerda > 40 and direita < 1040
+
+
+def test_a_mesa_nao_tem_a_cor_do_produto_deitado():
+    branco = [[222, 220, 215, 1.0]]
+    marmore = {"cenario": "marmore", "segundo": "pedra"}
+    assert comercial._os_cenarios(marmore, []) == ["marmore", "pedra"]
+    deitado = comercial._os_cenarios(marmore, [], branco)
+    assert "marmore" not in deitado and len(deitado) == 2
+    assert comercial._os_cenarios(marmore, [], [[28, 29, 30, 1.0]]) == ["marmore", "pedra"]
+    assert comercial.MESAS == {nome: jeito["cor"] for nome, jeito in desenho.CENARIOS.items()}
+
+
+def test_a_prova_diz_a_ia_se_ele_esta_de_pe_ou_deitado(base):
+    base["ia"], base["recorte"] = {"77": dict(BOA, graus=90, fica_de_pe=False, deitado=True)}, {"77": CHINELO}
+    video, resultado = rodar(comercial.fazer_o_pedido(_pedido(), AGORA))
+    assert resultado == comercial.FEITO and video["item"] == "77"
+    assert "deitado numa mesa e visto de cima" in base["textos"][-1] and base["desenhos"][-1][0]["deitado"] is True
+    rodar(comercial.fazer_o_pedido(_pedido("30"), AGORA))
+    assert "posto numa bancada" in base["textos"][-1] and base["desenhos"][-1][0]["deitado"] is False
+
+
+def test_a_foto_com_letras_em_volta_e_cortada_no_produto_e_recortada_de_novo(base, monkeypatch):
+    # O farol de bicicleta e a rasteirinha das Ofertas Exclusivas: as letras do anúncio ficam fora da caixa do produto.
+    chamadas, recortes = [], []
+
+    def rodar_programa(programa, argumentos, espera):
+        chamadas.append(argumentos)
+        with open(argumentos[2], "wb") as arquivo:
+            arquivo.write(b"77")
+        return SimpleNamespace(returncode=0, stdout='{"caixa": [250.0, 100.0, 750.0, 900.0]}')
+
+    def recortar(foto, saida, qualquer_fundo=False):
+        recortes.append(qualquer_fundo)
+        return TENIS if qualquer_fundo else {"motivo": recorte.SOLTO}
+    monkeypatch.setattr(comercial, "_rodar", rodar_programa)
+    monkeypatch.setattr(comercial, "recortar", recortar)
+    base["ia"] = {"77": dict(BOA, em_volta=True), "20": dict(BOA, em_volta=True)}
+    assert rodar(comercial.fazer_o_pedido(_pedido(), AGORA))[1] == comercial.FEITO
+    assert chamadas[0][0] == "cortar" and chamadas[0][3] == "280,20,720,970" and recortes == [False, True]
+    # Os dois pontos vistos de perto passam para a medida do pedaço cortado.
+    visto = dict(BOA)
+    comercial.so_ele("f.jpg", "s.png", visto)
+    assert visto["detalhes"] == [[700.0, 125.0], [400.0, 875.0]]
+    # No comercial do dia, a foto que o recorte recusa nem vai à IA: há outros produtos.
+    base["pedidos"].clear()
+    produto, _cenarios, olhados = rodar(comercial.fazer_um("v.mp4", AGORA))
+    assert produto is None and base["pedidos"] == [] and {motivo for _p, motivo in olhados} == {recorte.SOLTO}
+    # Sem a caixa, não há o que cortar.
+    assert comercial.so_ele("f.jpg", "s.png", dict(BOA, caixa=None)) == {"motivo": comercial.SEM_O_PRODUTO}
 
 
 def test_a_camera_vai_aos_dois_pontos_que_a_ia_apontou():
@@ -330,7 +418,7 @@ def test_o_print_que_ele_manda_vira_so_o_produto(base, monkeypatch, tmp_path):
         chamadas.append((programa, argumentos))
         with open(argumentos[2], "wb") as arquivo:
             arquivo.write(b"99")
-        return SimpleNamespace(returncode=0, stdout="")
+        return SimpleNamespace(returncode=0, stdout='{"caixa": [170.0, 70.0, 830.0, 930.0]}')
     monkeypatch.setattr("api_gemini.gerar_texto_gemini", escreve)
     monkeypatch.setattr(comercial, "_rodar", rodar_programa)
     resposta = {"achei": True, "caixa": [200, 100, 800, 900]}
