@@ -45,4 +45,9 @@ case "${1:-}" in
     corpo "$RAMO" acao=tutorial-vozes "passos=$(cat "$T/falas.cifrado")"; DESTINO=$2/vozes;;
   *) sed -n '2,12p' "$0"; exit 1;;
 esac
-R=$(dispara android.yml "$RAMO"); echo "rodada $R ($(hora))"; CERTO=0; espera "$R" || CERTO=1; registro "$R"; traz "$DESTINO"; exit $CERTO
+for vez in 1 2 3; do   # uma aula do curso passa de 28 min: a vez que não achou o celular livre não tocou em nada, e outra segue a espera
+  R=$(dispara android.yml "$RAMO"); echo "rodada $R ($(hora))"; CERTO=0; espera "$R" || CERTO=1
+  registro "$R" | tee "$T/registro"; grep -q "nada foi tocado" "$T/registro" || break
+  [ "$vez" != 3 ] || exit 1
+done
+traz "$DESTINO"; exit $CERTO

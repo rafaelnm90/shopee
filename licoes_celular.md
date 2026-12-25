@@ -246,6 +246,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    Configurações mudam a cada abertura e empurram a lista. **Regra:** programa solto no celular se confere no celular; o que a
    vez muda (a letra, o tema) é anotado antes e devolvido também na falha (`tutorial_celular.py`); na lista das Configurações,
    tocar pelo texto, nunca pelo lugar.
+39. **A aula mais comprida que a espera (25/12, os tutoriais 2 e 3).** A vez do tutorial espera a aula do curso acabar por até
+   28 min. Às 4h08 a aula era maior, e a vez acabou sem tocar em nada; a das 4h38 achou o celular livre e fez os 22 passos em
+   menos de 2 min, com a letra, o tema e o tempo da tela de volta. **Regra:** a vez que não tocou em nada se repete, até 3 vezes
+   (`.claude/tutoriais/motor/celular.sh`), e a aula nunca é cortada. A régua do volume toca um som ao ser arrastada: no
+   celular ela só é fotografada, e o arrasto do vídeo é desenhado por cima da foto.
 
 ## O que deu certo e vale repetir
 
