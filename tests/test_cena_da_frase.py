@@ -129,8 +129,8 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         com_a_frase = _no_tempo(cena, revela - 0.05)
         # A imagem fica escondida, e a parte forte da frase, dourada, no meio da tela.
         assert com_a_frase[1100:1240, 40:680].mean() < 0.62 * inteiro[1100:1240, 40:680].mean(), nome
-        # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa, com o lacre.
-        alto = slice(190, 430) if nome in ("holofote", "caixa") else slice(430, 640)
+        # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo.
+        alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "livro": slice(380, 600)}.get(nome, slice(430, 640))
         r, g, b = (com_a_frase[alto, 60:660, k] for k in range(3))
         dourado = (r > 215) & (g > 180) & (r - b > 45)
         assert dourado.mean() > 0.02, nome
@@ -184,6 +184,38 @@ def test_a_caixa_tem_a_frase_na_aba_de_cima_e_o_lacre_na_juncao(tmp_path):
     # No meio da abertura, o vídeo aparece na fresta, entre as abas que ainda tapam o alto e o pé da tela.
     abrindo = _no_tempo(cena, revela + 0.5 * cena_da_frase.REVELACAO["caixa"])
     assert abrindo[desenho.JUNCAO - 60:desenho.JUNCAO + 60, 60:200].mean() > 60 and abrindo[1200:1270, 60:660].mean() < 60
+
+
+def test_a_capa_do_livro_so_vira_no_que_tem_folhas(banco):
+    for nome in ("Livro de Receitas", "Agenda 2027", "Kit 2 Cadernos", "Bíblia Sagrada", "Álbum de Figurinhas", "Planner Semanal"):
+        assert cena_da_frase.de_folhear(nome, "Olha isso"), nome
+    for nome in ("Protetor Solar de Uso Diário", "Camisa Manga Longa", "Mochila", "Suporte de Celular"):
+        assert not cena_da_frase.de_folhear(nome, "Olha isso"), nome
+    # Nem a escolha da IA nem o sorteio põem a capa num produto sem folhas.
+    assert "livro" not in {cena_da_frase.escolher({"cena": "livro", "gancho": FRASE}, "Chaveiro") for _ in range(20)}
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    assert cena_da_frase.escolher({"gancho": FRASE}, "Agenda 2027") == "livro"
+    assert cena_da_frase.escolher({"cena": "livro", "gancho": FRASE}, "Agenda 2027") != "livro"      # nunca a do vídeo anterior
+    # Com o texto de quem gravou atrás da frase, ela também tapa o quadro inteiro.
+    textos = {"gancho": FRASE, "cena": "livro", "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
+    assert cena_da_frase.escolher(textos, "Livro de Receitas") == "livro"
+
+
+def test_a_capa_do_livro_vira_com_as_folhas_atras_dela(tmp_path):
+    import desenho_da_cena as desenho
+    comprida = "Achei na Shopee o livro que mudou como eu penso sobre dinheiro"
+    cena, revela = _desenho(tmp_path, "livro", cor=[30, 60, 200], frase=cena_da_frase.partes_da_frase(comprida))
+    # A frase mais comprida fica dentro da moldura e em cima do selo.
+    assert 60 < cena.frase.de < cena.frase.ate < desenho.SELO_DO_LIVRO - desenho.RAIO_DO_LACRE - 20
+    assert cena.frase.mascara_forte.size[0] - 2 * videos.px(40) <= desenho.E * desenho.LARGURA_NO_LIVRO + 1
+    fechada = _no_tempo(cena, 0.9 * revela)
+    couro = fechada[960:1160, 120:620].reshape(-1, 3).mean(axis=0)
+    assert couro[2] > couro[0] + 30
+    selo = fechada[desenho.SELO_DO_LIVRO - 40:desenho.SELO_DO_LIVRO + 40, 345:425]
+    assert selo[..., 0].mean() > 150 and (selo[..., 0] - selo[..., 2]).mean() > 60
+    # No meio, a capa já virou, e o papel claro das folhas tapa a tela; o vídeo aparece por último.
+    folhas = _no_tempo(cena, revela + 0.55 * cena_da_frase.REVELACAO["livro"])[300:1000, 60:360].reshape(-1, 3).mean(axis=0)
+    assert folhas.min() > 95 and folhas[0] > folhas[2]
 
 
 def test_o_fio_da_cortina_se_apaga_atras_das_letras(tmp_path):

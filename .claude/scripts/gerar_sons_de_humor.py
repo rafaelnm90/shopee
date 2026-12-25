@@ -3,9 +3,9 @@
 Os sons das edições, feitos do zero (síntese), sem direitos de ninguém (P435 1): os de comédia (o "tan tan taaan", o
 arranhão de disco, o boing, o apito subindo e descendo, os grilos, o "tum-dum-tsss" e a caixa registradora) e os das
 passagens e dos textos (o pop, o whoosh e o impacto) e os da cena da frase do começo (o clique da luz, o pano da cortina, o
-sopro, a lâmina e a caixa que se abre), em WAV mono de 48 kHz, com o pico em 0,89. O Claude os usa nas edições do scratchpad, e a
-midia/estilos/sons guarda os que o servidor usa (estilos_da_edicao.py e cena_da_frase.py), em FLAC; nenhum robô importa
-este arquivo.
+sopro, a lâmina, a caixa que se abre e o livro que se folheia), em WAV mono de 48 kHz, com o pico em 0,89. O Claude os usa
+nas edições do scratchpad, e a midia/estilos/sons guarda os que o servidor usa (estilos_da_edicao.py e cena_da_frase.py), em
+FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_de_humor.py PASTA
 """
@@ -246,8 +246,22 @@ def caixa():
     partes = ((0.62, rasgo), (0.60, dobra), (0.26, range_), (0.30, ar), (0.075, brilho))
     return sum(quanto * parte / np.abs(parte).max() for quanto, parte in partes) * np.interp(t, [0, d - 0.1, d], [1, 1, 0])
 
+# 16) o livro: a capa dura que range e se solta, e três folhas que viram, cada uma um sopro que sobe e um estalinho no fim
+def livro():
+    d = 1.25; t = t_(d); n = len(t)
+    x = fft_filtro(rng.standard_normal(n), 160, 900) * np.interp(t, [0, 0.10, 0.32, 0.55], [0, 1, 0.5, 0])
+    x *= 0.55 / np.abs(x).max()
+    for q, quando in enumerate((0.15, 0.30, 0.45, 0.59)):
+        a = int(quando * R); k = np.arange(min(int(0.30 * R), n - a)) / R
+        sobe = np.interp(k, [0, 0.10, 0.19, 0.24, 0.30], [0, 0.45, 1, 0.25, 0]) ** 1.3
+        vento = fft_filtro(rng.standard_normal(len(k)), 900 + 250 * q, 6500) * sobe
+        estalo = np.zeros(len(k)); b = int(0.19 * R); kk = k[: len(k) - b]
+        estalo[b:] = fft_filtro(rng.standard_normal(len(kk)), 1800, 7500) * np.exp(-kk / 0.007)
+        x[a:a + len(k)] += (0.62 * vento / np.abs(vento).max() + 0.30 * estalo / np.abs(estalo).max()) * (1 - 0.12 * q)
+    return x * np.interp(t, [0, d - 0.1, d], [1, 1, 0])
+
 for nome, fn in (("pop", pop), ("whoosh", whoosh), ("impacto", impacto), ("sting", sting), ("scratch", scratch), ("boing", boing), ("apito_sobe", apito_sobe),
                  ("apito_desce", apito_desce), ("grilos", grilos), ("badumtss", badumtss), ("kaching", kaching),
-                 ("clique", clique), ("pano", pano), ("sopro", sopro), ("lamina", lamina), ("caixa", caixa)):
+                 ("clique", clique), ("pano", pano), ("sopro", sopro), ("lamina", lamina), ("caixa", caixa), ("livro", livro)):
     salvar(nome, fn())
     print("ok", nome)
