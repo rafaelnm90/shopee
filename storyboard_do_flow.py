@@ -10,8 +10,9 @@ prende o mesmo produto, a mesma pessoa e a mesma luz em todas. Do nosso, quem ap
 O storyboard é feito no modo Imagem do Flow, sem crédito, com a foto do anúncio de referência; a IA o confere quadro a quadro com a
 foto, e ele é refeito uma vez. Só com ele certo o vídeo é gerado. A amostra vai só ao privado do Rafael (flow_shopee_video.py amostra
 --tv --storyboard); o produto dela é o que paga e vende mais entre os das lojas das Ofertas Exclusivas e, depois, os em alta, também o
-que a foto não deixa virar comercial no servidor (comercial_da_foto), como a roupa vestida. No robô, ele é um dos roteiros sorteados
-(roteiros_do_flow, com STORYBOARD_NO_SORTEIO); sem o storyboard certo, o vídeo sai pela foto do anúncio, com o roteiro de sempre.
+que a foto não deixa virar comercial no servidor (comercial_da_foto), como a roupa vestida; com --mesmo, o da amostra anterior, para as
+duas ficarem lado a lado. No robô, ele é um dos roteiros sorteados (roteiros_do_flow, com STORYBOARD_NO_SORTEIO); sem o storyboard
+certo, o vídeo sai pela foto do anúncio, com o roteiro de sempre.
 
 Usado por: flow_shopee_video. Pedido do Rafael: DECISOES.md, Shopee Vídeo.
 """
@@ -27,6 +28,7 @@ TENTATIVAS = 2
 PRODUTOS_OLHADOS = 12                       # cada um custa um pedido à IA
 PALAVRAS_DO_QUADRO, PALAVRAS_DO_PLANO = 20, 8
 LETRAS_DO_PLANO = 60
+DO_PRODUTO = ("link", "nome", "item", "valor", "origem", "estilo", "prompt", "cena")     # o que passa de uma amostra à outra
 SEM_QUEM, SEM_AS_CENAS = "a IA não disse quem usa o produto", "a IA não escreveu as cenas"
 SEM_A_FOTO = "a foto de referência não apareceu na galeria do celular"
 
@@ -233,6 +235,21 @@ def _fazer(d, atual, guardar_no, ler, prefixo, rotulo, pela_foto):
                        **({"pessoa": pessoa["descricao"]} if pessoa else {})})
     print(f"{rotulo}: o storyboard vale ({feitas} imagem(ns)); o vídeo sai dele")
     return ler()
+
+
+def o_da_anterior(anterior):
+    """
+    O produto da amostra anterior do Flow, para as duas ficarem lado a lado (o vestido da P470 1): os campos dela e a "foto" do
+    anúncio (os bytes), sem perguntar nada à IA; None sem a amostra ou sem a foto dela no servidor.
+    """
+    if not (anterior.get("link") and anterior.get("nome") and anterior.get("item") and anterior.get("prompt")):
+        return None
+    try:
+        with open(anterior["foto"], "rb") as arquivo:
+            foto = arquivo.read()
+    except (KeyError, OSError):
+        return None
+    return dict({campo: anterior.get(campo) for campo in DO_PRODUTO}, foto=foto)
 
 
 def escolher(fora=()):

@@ -4655,8 +4655,9 @@ def legenda_da_amostra(atual, conferencia, fala_ouvida=None, corte=None, com_fal
     if propaganda:
         com_personagem = atual.get("com_personagem")
         if atual.get("com_storyboard"):
-            titulo = (f"🎬 Amostra nº {atual.get('numero', 1)}: o ensaio do Reel que você mandou, misturado ao nosso "
-                      "roteiro: uma imagem com as cenas e, dela, o vídeo de 8 s")
+            o_mesmo = f"o mesmo produto da nº {atual['mesmo_de']}, com " if atual.get("mesmo_de") else ""
+            titulo = (f"🎬 Amostra nº {atual.get('numero', 1)}: {o_mesmo}o ensaio do Reel que você mandou, misturado ao "
+                      "nosso roteiro: uma imagem com as cenas e, dela, o vídeo de 8 s")
         elif atual.get("em_json"):
             titulo = (f"🎬 Amostra nº {atual.get('numero', 1)}: o mesmo produto da nº {atual.get('mesmo_de')}, com o "
                       "pedido em JSON, com as cenas por segundo (P385 1)")
@@ -4893,7 +4894,8 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
     (P246 1), com o Estender; a que ficou pela metade continua do jeito dela. mesmo: com o produto da amostra
     anterior e um pedido novo da IA (P248 1). fala_inteira (só com longa): a de 16 s com a fala do começo ao fim de
     cada parte e o corte do parado (P255 1). maos_e_voz (só com longa, sem fala_inteira): a de 16 s no formato mãos e
-    voz (P261 1). tv (sem longa e sem mesmo): a de 8 s com cara de propaganda de TV, com o locutor em off (P268 1).
+    voz (P261 1). tv (sem longa; com mesmo, só pelo storyboard): a de 8 s com cara de propaganda de TV, com o locutor em
+    off (P268 1).
     personagem (só com tv): a propaganda começa pela imagem de um dos personagens com o produto, e ele é o ator do
     comercial, sem falar (P270 1); sem a imagem, nada é gerado. como_hoje (só com tv): a propaganda como o robô a faz
     hoje (P278 1), com a IA escolhendo pelo produto se ela mostra um personagem ou só o produto (P385 1). em_json (só
@@ -4906,7 +4908,7 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
     """
     fala_inteira = fala_inteira and longa
     maos_e_voz = maos_e_voz and longa and not fala_inteira
-    tv = tv and not (longa or mesmo)
+    tv = tv and not longa and (storyboard or not mesmo)
     personagem = personagem and tv
     storyboard = storyboard and tv
     pessoa = pessoa and tv and not personagem
@@ -4939,7 +4941,8 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
     else:
         numero_anterior = int(atual.get("numero") or 0)
         if mesmo:
-            escolhido, origem = _pedido_do_mesmo_produto(atual, longa, fala_inteira, maos_e_voz), ""
+            escolhido, origem = (storyboard_do_flow.o_da_anterior(atual) if storyboard
+                                 else _pedido_do_mesmo_produto(atual, longa, fala_inteira, maos_e_voz)), ""
             if not escolhido:
                 print("Amostra: sem a amostra anterior ou sem o pedido novo da IA para o mesmo produto; "
                       "nada foi tocado")
@@ -5270,7 +5273,8 @@ def main(argumentos):
     # As duas da P385 1 também são só da propaganda, uma de cada vez e sem o personagem forçado.
     variantes_da_tv = {"--personagem", "--como-hoje", "--json", "--pessoa", "--storyboard"}
     sem_jeito = (("--maos-e-voz" in opcoes and ("--longa" not in opcoes or "--fala-inteira" in opcoes))
-                 or ("--tv" in opcoes and not opcoes <= {"--tv", "--sem-gerar", "--entre-aulas"} | variantes_da_tv)
+                 or ("--tv" in opcoes and not opcoes <= {"--tv", "--sem-gerar", "--entre-aulas"} | variantes_da_tv
+                     | ({"--mesmo"} if "--storyboard" in opcoes else set()))
                  or (opcoes & variantes_da_tv and "--tv" not in opcoes)
                  or len(opcoes & variantes_da_tv) > 1)
     if argumentos and not sem_jeito and ((argumentos[0] == "teste" and opcoes <= {"--sem-gerar"})

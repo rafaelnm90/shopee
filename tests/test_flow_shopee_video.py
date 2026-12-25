@@ -2649,6 +2649,29 @@ def test_sem_o_storyboard_confirmado_nenhum_video_e_gerado(celular, monkeypatch,
     assert flow.main(["amostra", "--storyboard"]) == flow.main(["amostra", "--tv", "--storyboard", "--pessoa"]) == 2
 
 
+def test_a_amostra_pelo_storyboard_repete_o_produto_da_anterior(celular, monkeypatch, tmp_path, capsys):
+    # P470 1 (25/12/2026, 19h24): a amostra do jeito do Reel sai com o vestido da amostra que ele viu, para comparar; do jeito que
+    # estava, o servidor escolheria outro produto.
+    foto = tmp_path / "amostra_anterior.jpg"
+    foto.write_bytes(_jpeg())
+    anterior = {"link": "https://s.shopee.com.br/curto55", "nome": "Vestido Longo", "item": "55", "valor": 6.1, "prompt": "x y",
+                "origem": "os em alta da Shopee", "estilo": flow.ESTILO_DA_PROPAGANDA, "cena": "z", "foto": str(foto),
+                "formato": flow.ESTILO_DA_PROPAGANDA, "estado": "enviado", "numero": 16, "pessoa_sorteada": True}
+    flow.guardar(amostra=anterior)
+    _do_storyboard(monkeypatch, celular, [QUEM_VESTE, json.dumps(CENAS_DO_STORYBOARD), STORYBOARD_CERTO])
+    monkeypatch.setattr(flow.storyboard_do_flow, "escolher", lambda fora=(): pytest.fail("escolheu outro produto"))
+    assert flow.main(["amostra", "--tv", "--storyboard", "--mesmo"]) == 0 and celular.geracoes == 1
+    atual = flow.amostra_guardada()
+    assert (atual["item"], atual["link"], atual["valor"]) == ("55", anterior["link"], 6.1) and "pessoa_sorteada" not in atual
+    assert (atual["numero"], atual["mesmo_de"], atual["estado"], atual["com_storyboard"]) == (17, 16, "enviado", True)
+    assert "Amostra nº 17: o mesmo produto da nº 16, com o ensaio do Reel que você mandou" in celular.mandados[-1][1]
+    assert "o mesmo produto da amostra nº 16" in capsys.readouterr().out
+    # Sem a foto dela no servidor, nada é tocado nem gasto.
+    os.remove(atual["foto"])
+    assert flow.main(["amostra", "--tv", "--storyboard", "--mesmo"]) == 1 and celular.geracoes == 1
+    assert "nada foi tocado" in capsys.readouterr().out and len(celular.mandados) == 1
+
+
 def test_a_amostra_espera_a_folga_entre_as_aulas_do_curso(celular, monkeypatch):
     # P448 3: enquanto os cursos rodam, o Motorola é deles; com o --entre-aulas, a amostra usa a folga sem cortar nenhuma.
     folgas = []
