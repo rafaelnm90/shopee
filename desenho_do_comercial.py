@@ -45,7 +45,7 @@ PAREDE_DO_CHAO, CHAO_NA_FRENTE, TABUAS_DO_CHAO = 1.10, 2.70, 21
 # O volume do produto: quanto o meio dele vem para a frente. Mais que isso entortava a perna que passa na frente do assento da cadeira.
 VOLUME, VOLUME_DEITADO, VOLUME_NO_CHAO = 0.10, 0.045, 0.02
 ABERTURA = 0.045                        # da lente: quanto o que está longe do produto desfoca
-FUNDURA = 0.34                          # do produto, para a sombra dele: a foto só mostra a frente
+FUNDURA, FATIAS = 0.34, 36              # do produto, para a sombra dele: a foto só mostra a frente; com 8, a da perna virava um pente
 ESPESSURA = 0.055                       # do produto deitado na mesa e visto de cima
 
 
@@ -403,9 +403,9 @@ class Produto:
         livre, volta, vai = np.ones((altura, largura), np.float32), np.linalg.inv(bancada.na_textura), sol.vai
         chao_x = np.array([bancada.u[0], bancada.v[0], bancada.origem[0]])
         chao_z = np.array([bancada.u[2], bancada.v[2], bancada.origem[2]])
-        for k in range(9):                  # o volume dele em fatias, mais finas na frente e no fundo
-            z = -FUNDURA * k / 8
-            fina, atras = 1 - 0.10 * (k / 4 - 1) ** 2, chao_z - np.array([0, 0, z])
+        for k in range(FATIAS + 1):         # o volume dele em fatias, mais finas na frente e no fundo
+            z = -FUNDURA * k / FATIAS
+            fina, atras = 1 - 0.10 * (2 * k / FATIAS - 1) ** 2, chao_z - np.array([0, 0, z])
             na_fatia = self.na_foto @ np.array([chao_x - atras * vai[0] / vai[2], -atras * vai[1] / vai[2] / fina, [0, 0, 1.0]])
             passa = 1 - cv2.warpPerspective(self.contorno, na_fatia @ volta, (largura, altura),
                                             flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderValue=0)

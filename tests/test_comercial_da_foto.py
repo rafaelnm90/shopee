@@ -186,15 +186,35 @@ def test_a_foto_que_nao_serve_passa_a_vez_e_nao_e_olhada_de_novo(base):
     assert rodar(os_de(AGORA + timedelta(days=31))) == ["20", "30", "31"]
 
 
-@pytest.mark.parametrize("prova", [dict(PROVA, inteiro=False), dict(PROVA, sobra=True), dict(PROVA, apoiado=False),
-                                   dict(PROVA, de_verdade=False)])
-def test_a_prova_que_nao_fica_boa_nao_vira_video(base, prova):
+@pytest.mark.parametrize("prova, porque", [(dict(PROVA, inteiro=False), "falta um pedaço"), (dict(PROVA, sobra=True), "sobrou fundo"),
+                                           (dict(PROVA, apoiado=False), "parece solto no ar"),
+                                           (dict(PROVA, de_verdade=False), "não parece de verdade")])
+def test_a_prova_que_nao_fica_boa_nao_vira_video(base, prova, porque):
     base["prova"] = {"20": prova}
     produto, _cenarios, olhados = rodar(comercial.fazer_um("v.mp4", AGORA))
-    assert produto["item"] == "30" and olhados[0][1] == comercial.PROVA_RUIM
+    assert produto["item"] == "30" and olhados[0][1] == f"{comercial.PROVA_RUIM}: {porque}" and olhados[0][1] in comercial.DA_IA
     provas = [segundos for _plano, segundos in base["desenhos"]]
     assert len(provas[0]) == 4 and provas[2] == ()      # a do 1º produto, a do 2º e o vídeo inteiro dele, só depois das duas
     assert base["desenhos"][0][0]["escala"] == comercial.ESCALA_DA_PROVA and "escala" not in base["desenhos"][2][0]
+
+
+def test_a_prova_do_campeao_que_nao_passa_e_refeita_noutro_lugar(base, monkeypatch):
+    # A cadeira, um dos nove campeões, foi recusada na prova, sem dizer por quê (25/12/2026, 13h).
+    _campeoes(monkeypatch, ("11", 304, 1000.0))
+    respostas = [dict(PROVA, apoiado=False), PROVA]
+
+    async def perguntar(pergunta, imagens, campos):
+        return respostas.pop(0) if "apoiado" in campos else dict(BOA)
+    monkeypatch.setattr(comercial, "_perguntar", perguntar)
+    monkeypatch.setattr(comercial, "ver_a_foto", lambda foto, nome: perguntar("", [], ("so_o_produto",)))
+    roteiros = iter(["luz", "passeio"])
+    monkeypatch.setattr(comercial, "roteiro_da_vez", lambda ultimos: next(roteiros))
+    produto, feito, olhados = rodar(comercial.fazer_um("v.mp4", AGORA))
+    assert produto["item"] == "11" and [resultado for _produto, resultado in olhados] == [comercial.FEITO] and not respostas
+    # Duas provas e o vídeo inteiro, este com o cenário e o roteiro da 2ª.
+    (primeira, _q), (segunda, _q), (inteiro, sem_segundos) = base["desenhos"]
+    assert primeira["tomadas"][0]["cenario"] != segunda["tomadas"][0]["cenario"] == inteiro["tomadas"][0]["cenario"]
+    assert sem_segundos == () and feito == {"cenarios": [segunda["tomadas"][0]["cenario"]], "roteiro": "passeio"}
 
 
 def test_sem_a_resposta_da_ia_a_vez_para_e_o_produto_volta_amanha(base):

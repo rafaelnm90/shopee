@@ -71,12 +71,17 @@ FEITO, SEM_FOTO, SEM_RESPOSTA = "feito", "a foto do anúncio não veio", "sem re
 SEM_RECORTE, SEM_DESENHO = "o recorte não saiu", "o desenho não terminou"
 NAO_SO_O_PRODUTO, POR_CIMA = "a foto não é só do produto", "a foto tem algo por cima do produto"
 NAO_FICA_DE_PE, DE_CIMA, PERSONAGEM = "o produto não fica de pé", "a foto é vista de cima", "tem personagem ou marca de outro"
-TRANSPARENTE, PROVA_RUIM = "o fundo aparece através do produto", "a prova não ficou boa"
+TRANSPARENTE = "o fundo aparece através do produto"
+# Por que a prova não passou: o que a IA vê nela (a resposta de cada pergunta que a deixa passar).
+PROVA_RUIM = "a prova não ficou boa"
+DA_PROVA = {"inteiro": (True, f"{PROVA_RUIM}: falta um pedaço"), "sobra": (False, f"{PROVA_RUIM}: sobrou fundo"),
+            "apoiado": (True, f"{PROVA_RUIM}: parece solto no ar"), "de_verdade": (True, f"{PROVA_RUIM}: não parece de verdade")}
 SEM_O_PRODUTO = "não achei o produto na foto"
 # O que não diz nada contra a foto: o produto é olhado de novo no dia seguinte.
 DE_NOVO = (SEM_FOTO, SEM_RESPOSTA, SEM_RECORTE, SEM_DESENHO)
 # Os que custaram um pedido à IA (a prova, dois); os outros são do recorte ou da foto que não veio.
-DA_IA = (SEM_RESPOSTA, NAO_SO_O_PRODUTO, POR_CIMA, PERSONAGEM, TRANSPARENTE, DE_CIMA, NAO_FICA_DE_PE, PROVA_RUIM, SEM_O_PRODUTO)
+DA_IA = (SEM_RESPOSTA, NAO_SO_O_PRODUTO, POR_CIMA, PERSONAGEM, TRANSPARENTE, DE_CIMA, NAO_FICA_DE_PE, SEM_O_PRODUTO,
+         *(motivo for _boa, motivo in DA_PROVA.values()))
 
 GRAUS = 28                                  # a foto vista de mais alto não combina com a bancada
 DE_CIMA_UM_POUCO = 8                        # daqui em diante, a câmera de perto fica na altura da foto
@@ -539,20 +544,20 @@ async def a_prova_ficou_boa(plano, foto, nome, pasta):
     A IA olha uns quadros do comercial, menores, antes do desenho inteiro: (True ou False, "" ou por que ele não vai). O recorte que
     comeu um pedaço ou deixou o fundo num vão só aparece aqui.
     """
-    provas, quando = os.path.join(pasta, "prova"), segundos_da_prova(plano["tomadas"])
-    if not await asyncio.to_thread(_desenhar, dict(plano, escala=ESCALA_DA_PROVA), provas, *quando, espera=ESPERA_DA_PROVA):
+    quando = segundos_da_prova(plano["tomadas"])
+    if not await asyncio.to_thread(_desenhar, dict(plano, escala=ESCALA_DA_PROVA), pasta, *quando, espera=ESPERA_DA_PROVA):
         return False, SEM_DESENHO
     quadros = []
-    for nome_do_quadro in sorted(os.listdir(provas)):
-        with open(os.path.join(provas, nome_do_quadro), "rb") as arquivo:
+    for nome_do_quadro in sorted(os.listdir(pasta)):
+        with open(os.path.join(pasta, nome_do_quadro), "rb") as arquivo:
             quadros.append(arquivo.read())
     onde = ("deitado numa mesa e visto de cima" if plano.get("deitado") else "de pé no chão de uma sala" if plano.get("no_chao")
             else "numa bancada")
     visto = await _perguntar(PROMPT_DA_PROVA.format(nome=nome, onde=onde), [foto, *quadros], ("inteiro", "sobra", "apoiado", "de_verdade"))
     if not visto:
         return False, SEM_RESPOSTA
-    boa = visto["inteiro"] and visto["apoiado"] and visto["de_verdade"] and not visto["sobra"]
-    return boa, "" if boa else PROVA_RUIM
+    motivo = next((motivo for campo, (certa, motivo) in DA_PROVA.items() if visto[campo] is not certa), "")
+    return not motivo, motivo
 
 
 async def fazer(produto, destino, ultimos=(), foto_dele="", insistir=False):
@@ -562,7 +567,7 @@ async def fazer(produto, destino, ultimos=(), foto_dele="", insistir=False):
     em volta do produto é cortada na caixa dele e recortada de novo (so_ele). ultimos: os comerciais já feitos, o mais novo no fim, para
     o cenário e o roteiro não repetirem os deles. foto_dele: o arquivo da foto ou do print que o Rafael
     mandou, no lugar da do anúncio, com o fundo que ela tiver. insistir: no produto que ele pediu e no campeão, a foto que o recorte
-    recusa também vai à IA.
+    recusa também vai à IA, e a prova que não passa é refeita uma vez, noutro cenário e com outro roteiro.
     """
     with tempfile.TemporaryDirectory(dir=os.path.dirname(destino)) as pasta:
         do_produto, recorte = os.path.join(pasta, "foto"), os.path.join(pasta, "produto.png")
@@ -592,14 +597,19 @@ async def fazer(produto, destino, ultimos=(), foto_dele="", insistir=False):
             medidas = await asyncio.to_thread(so_ele, do_produto, recorte, visto)
             if "foto" not in medidas:
                 return medidas.get("motivo") or SEM_RECORTE, {}
-        do_ultimo = (ultimos[-1].get("cenarios") or []) if ultimos else []
-        plano = montar_o_plano(recorte, medidas, visto, do_ultimo, roteiro=roteiro_da_vez(ultimos))
-        boa, motivo = await a_prova_ficou_boa(plano, foto, produto["nome"], pasta)
+        for vez in range(2 if insistir else 1):
+            do_ultimo = (ultimos[-1].get("cenarios") or []) if ultimos else []
+            plano = montar_o_plano(recorte, medidas, visto, do_ultimo, roteiro=roteiro_da_vez(ultimos))
+            feito = {"cenarios": list(dict.fromkeys(tomada["cenario"] for tomada in plano["tomadas"])), "roteiro": plano["roteiro"]}
+            boa, motivo = await a_prova_ficou_boa(plano, foto, produto["nome"], os.path.join(pasta, f"prova_{vez}"))
+            if boa or motivo in (SEM_RESPOSTA, SEM_DESENHO):
+                break
+            ultimos = [*ultimos, feito]         # a 2ª vez, noutro lugar e com outro roteiro
         if not boa:
             return motivo, {}
         if not await asyncio.to_thread(_desenhar, plano, destino) or abs(videos.duracao(destino) - plano["duracao"]) > 0.5:
             return SEM_DESENHO, {}
-    return FEITO, {"cenarios": list(dict.fromkeys(tomada["cenario"] for tomada in plano["tomadas"])), "roteiro": plano["roteiro"]}
+    return FEITO, feito
 
 
 async def fazer_um(destino, agora=None, ultimos=(), so_campeoes=False, menos=()):

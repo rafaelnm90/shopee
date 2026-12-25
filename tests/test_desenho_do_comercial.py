@@ -59,6 +59,20 @@ def test_o_movel_fica_no_chao_que_vem_ate_a_camera(caixa, cenario):
     assert np.abs(quadro[baixo].astype(int) - so_a_parede[baixo]).mean() > 8
 
 
+def test_a_sombra_da_perna_fina_e_uma_so_e_nao_um_pente(tmp_path):
+    # Na cadeira (25/12/2026), cada fatia do volume fazia a sombra dela, e a da perna saía listrada no chão.
+    foto = np.zeros((600, 600, 4), np.uint8)
+    foto[60:200, 100:500], foto[200:560, 120:140], foto[200:560, 460:480] = ((60, 90, 150, 255),) * 3
+    caminho = str(tmp_path / "banqueta.png")
+    desenho.cv2.imwrite(caminho, foto)
+    filme = desenho.Filme(dict(_plano(caminho, "cimento"), no_chao=True))
+    cenario = filme.cenario(filme.plano["tomadas"][0])
+    livre, _aberto = filme.produto.sombra(cenario.sol, cenario.tampo, *cenario.tampo.sol.shape[:2])
+    # Em cada linha do chão, para o lado, o sol volta no máximo entre a sombra de uma perna e a da outra.
+    for linha in (livre < 0.5).astype(np.int8):
+        assert np.count_nonzero(np.diff(linha) == 1) <= 3
+
+
 def test_a_camera_anda_e_o_sol_entra_em_cena(caixa):
     filme = desenho.Filme(_plano(caixa, luz={"chega": [0.2, 1.0]}))
     escuro, claro = (filme.quadro(t).astype(np.float32) for t in (0.0, 1.9))
