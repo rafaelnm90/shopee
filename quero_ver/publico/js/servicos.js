@@ -15,7 +15,7 @@ import { normalizar } from "./base.js";
 export const SERVICOS = [
   { id: "netflix", nome: "Netflix", artigo: "a", cor: "#c11119", tinta: "#ffffff", casa: /netflix/i, busca: (t) => `https://www.netflix.com/search?q=${t}` },
   { id: "prime", nome: "Prime Video", artigo: "o", cor: "#0b74c4", tinta: "#ffffff", casa: /^(amazon )?prime video|^amazon video/i, busca: (t) => `https://www.primevideo.com/search?phrase=${t}` },
-  { id: "hbomax", nome: "HBO Max", artigo: "a", cor: "#08070d", tinta: "#ffffff", casa: /^hbo( max)?$|^max$/i, inicio: "https://play.hbomax.com/" },
+  { id: "hbomax", nome: "HBO Max", artigo: "a", cor: "#08070d", tinta: "#ffffff", casa: /^hbo ?(max)?$|^max$/i, inicio: "https://play.hbomax.com/" },
   { id: "disney", nome: "Disney+", artigo: "o", cor: "#11276f", tinta: "#ffffff", casa: /^disney/i, inicio: "https://www.disneyplus.com/pt-br" },
   { id: "globoplay", nome: "Globoplay", artigo: "o", cor: "#ff5a2b", tinta: "#2a0900", casa: /globoplay/i, busca: (t) => `https://globoplay.globo.com/busca/?q=${t}` },
   { id: "apple", nome: "Apple TV", artigo: "a", cor: "#e9e9ee", tinta: "#111114", casa: /^apple tv/i, busca: (t) => `https://tv.apple.com/br/search?term=${t}` },

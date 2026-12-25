@@ -139,24 +139,38 @@ test("a ficha nova troca o onde assistir inteiro, guarda o que é da pessoa e n�
   assert.ok(!depois.sinopseEmIngles);
 });
 
-test("ao abrir, confere os sem ficha e os de mais de 3 dias, e para quando a internet cai", async () => {
+test("tudo é conferido uma vez por dia, a série com episódio hoje na frente, e a conferência para quando a internet cai", async () => {
   const pedidos = [];
   estado.fonte = { automatica: true, detalhar: async (t) => {
     pedidos.push(t.id);
     if (t.id === "filme-3") throw new ErroDaFonte("rede");
     return { ...t, onde: em("netflix"), ondeEm: Date.now(), completo: true };
   } };
-  const agora = Date.now();
+  // Dez da noite: o conferido às dez da manhã ainda é de hoje, e o das onze da noite de ontem, não.
+  const agora = new Date(2026, 11, 25, 22).getTime();
+  const HORA = UM_DIA / 24;
+  const filme = (n, horas, mais) => ({ ...duna, id: `filme-${n}`, tmdb: n, completo: true, ondeEm: agora - horas * HORA, ...mais });
   const itens = [
-    { ...duna, id: "filme-1", tmdb: 1, completo: true, ondeEm: agora - UM_DIA },
-    { ...duna, id: "filme-2", tmdb: 2, completo: true, ondeEm: agora - 5 * UM_DIA },
-    { ...duna, id: "filme-3", tmdb: 3, completo: true, ondeEm: agora - 4 * UM_DIA },
+    filme(1, 12),
+    filme(2, 23),
+    filme(3, 22.5),
     { ...duna, id: "filme-4", tmdb: 4 },
     { ...duna, id: "manual-x", tmdb: undefined },
+    // Sem lugar nenhum, ou só pela estreia, pode chegar a qualquer hora.
+    filme(5, 4, { onde: em() }),
+    filme(6, 5, { onde: { ...em("netflix"), pelaEstreia: true } }),
+    filme(7, 2, { onde: em() }),
+    { ...dark, completo: true, ondeEm: agora - HORA, porTemporada: [[1, 3]], proximoEm: "2026-12-25" },
   ];
   for (const t of itens) estado.titulos.set(t.id, tituloConferido({ ...t, estado: "quero" }));
-  assert.equal(await nucleo.conferirOnde(agora), 2);
-  assert.deepEqual(pedidos, ["filme-4", "filme-2", "filme-3"]);
+  const [conferidos, juntos] = await Promise.all([nucleo.conferirOnde(agora), nucleo.conferirOnde(agora)]);
+  assert.deepEqual([conferidos, juntos], [3, 3], "duas ao mesmo tempo são uma só");
+  assert.deepEqual(pedidos, [dark.id, "filme-4", "filme-2", "filme-3"]);
+  estado.titulos.delete("filme-3");
+  pedidos.length = 0;
+  estado.titulos.get(dark.id).proximoEm = null;
+  await nucleo.conferirOnde(agora);
+  assert.deepEqual(pedidos.filter((id) => ["filme-5", "filme-6", "filme-7", "filme-1"].includes(id)), ["filme-6", "filme-5"]);
 });
 
 test("a cópia de segurança volta inteira, sem repetir o que já está na lista", () => {

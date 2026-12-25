@@ -65,7 +65,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 25/12/2026: "Abrem sim", dos links da Cidade de Deus na Pluto TV e da Duna no Mercado Play, os dois de graça e fora do que o
   TMDB sabe. Por isso o onde assistir mostra também os lugares grátis que só a API dos links conhece. O TMDB continua mandando
   nos que ele conhece, porque é conferido todo dia, e achar um lugar desses não conta como "Chegou": ele já estava lá.
-
+- 25/12/2026: "O Harry Potter já saiu 2 episódios é vc qm não atualizou? Ou a base?" e "como vc vai fazer para sempre atualizar
+  independente de qual série e filme". Por isso nada é acertado título por título: a regra é uma para a lista inteira
+  (`conferirOnde`, no `nucleo.js`). Ao abrir, a cada volta ao app e quando a internet volta, ele confere tudo o que ainda não
+  conferiu no dia; a série com episódio marcado para hoje, sempre e na frente; e o que não está em lugar nenhum, de 3 em 3
+  horas. A ficha aberta é conferida na hora e diz quando foi. E no dia da estreia o app não espera a base: conta os episódios
+  pela data deles e usa o streaming da emissora da série, ou o anotado no lançamento do filme.
 - 25/12/2026: "não teria como fazer um aplicativo no estilo do trakt vip para ele monitorar e marcar sozinho os filmes e
   episódios de séries q eu assisti não?" E, sabendo do que dava: "Pode fazer o ajudante sozinho, mas eu vou ver na grande
   maioria pela tv e não celular" e "Eu gostaria q fosse de todos os modelos", Fire TV Stick, LG, Samsung e Google TV, que é a
@@ -157,6 +162,12 @@ em que entrou na HBO Max. Por isso vale o streaming da emissora (`EMISSORAS`, no
 responder ou a semana passar. Das 41 séries que as emissoras da tabela estrearam nas três semanas até 25/12/2026, o TMDB sabia
 de 26 no Brasil, e todas estavam no streaming da emissora. As outras 15 eram quase todas séries locais, já em vários países e
 não aqui: com 10 países ou mais na resposta, a emissora não conta.
+
+Com o filme é igual: em 25/12/2026, um que estreava nesse dia na Netflix ainda não tinha streaming em país nenhum, mas as datas
+de lançamento já traziam "Netflix" anotado. Então vale o nome anotado na data do Brasil, na semana dela ou enquanto o TMDB não
+souber de quase país nenhum; e, na semana da estreia do filme, o anotado nos outros países, quando dois ou mais dizem o mesmo
+(`anotadosNoLancamento`, no `tmdb.js`). De 491 filmes que saíram em casa nos três meses até esse dia, a anotação do Brasil
+acertou 110 de 111 em que dava para conferir. A dos outros países errou 5 de 32, e nesses o TMDB já respondia por mais de 20.
 
 E o TMDB só passa um episódio de "próximo" a "último que saiu" no dia seguinte: às 18h30 de 25/12/2026, de 301 séries (as mais
 populares e as que estão no ar), 109 tinham episódio com a data do dia, e nenhum estava virado. O Rafael viu isso no Harry

@@ -22,7 +22,7 @@ const servicos = (v) =>
 const onde = (v) => {
   if (!v || typeof v !== "object") return null;
   const link = typeof v.link === "string" && /^https:\/\/\S+$/.test(v.link) ? v.link : null;
-  return semVazios({ assinatura: servicos(v.assinatura), gratis: servicos(v.gratis), aluguel: servicos(v.aluguel), compra: servicos(v.compra), link, pelaEmissora: simOuNao(v.pelaEmissora) });
+  return semVazios({ assinatura: servicos(v.assinatura), gratis: servicos(v.gratis), aluguel: servicos(v.aluguel), compra: servicos(v.compra), link, pelaEstreia: simOuNao(v.pelaEstreia) });
 };
 
 const id = (v) => (typeof v === "string" && /^[a-z0-9-]{3,120}$/.test(v) ? v : null);

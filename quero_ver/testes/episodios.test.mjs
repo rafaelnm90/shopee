@@ -149,11 +149,11 @@ test("a ficha nova não mexe nos vistos, tira a data que passou e acerta a séri
   assert.deepEqual([acabou.estado, acabou.vistoEm], ["visto", 500]);
 });
 
-test("ao abrir, a série sem os episódios ou com um marcado para hoje é conferida sem esperar os três dias", async () => {
+test("a série sem os episódios ou com um marcado para hoje é conferida mesmo que já tenha sido hoje", async () => {
   const agora = Date.now();
   const pedidas = [];
   estado.fonte = { automatica: true, detalhar: async (t) => (pedidas.push(t.id), { ...t, porTemporada: t.porTemporada || [[1, 6]], proximoEm: null }) };
-  const conferida = { ...office, estado: "quero", ondeEm: agora - UM_DIA };
+  const conferida = { ...office, estado: "quero", completo: true, ondeEm: agora };
   for (const [id, campos] of [["serie-1", {}], ["serie-2", { porTemporada: undefined }], ["serie-3", { proximoEm: "2020-01-01" }], ["serie-4", { proximoEm: "2099-01-01" }]])
     estado.titulos.set(id, tituloConferido({ ...conferida, ...campos, id }));
   await nucleo.conferirOnde(agora);

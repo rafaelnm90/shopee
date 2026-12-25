@@ -77,10 +77,13 @@ const SO_NA_BUSCA = [
   [900004, "tv", "Estreia de Outro País", "Estreia de Outro País", haDias(2), [18], 1, 7.0, [], [], "14"],
   [900005, "movie", "Estreia do Mês que Vem", "Estreia do Mês que Vem", haDias(-30), [18], 100, 7.0, [], [], "14"],
   [900006, "tv", "Estreia de Hoje", "Estreia de Hoje", haDias(0), [18], 1, 7.0, [], [], "14"],
+  [900007, "movie", "Filme de Hoje", "Filme de Hoje", haDias(0), [18], 100, 7.0, [], [], "14"],
 ];
 
-/** As séries que o TMDB ainda não acha no Brasil: a emissora de cada uma e de quantos outros países ele já sabe. */
-const SEM_O_BRASIL = { 900003: [{ id: 49, name: "HBO" }, 2], 900004: [{ id: 1024, name: "Prime Video" }, 29], 900006: [{ id: 49, name: "HBO" }, 2] };
+/** Os títulos que o TMDB ainda não acha no Brasil: a emissora de cada um, se é série, e de quantos outros países ele já sabe. */
+const SEM_O_BRASIL = { 900003: [{ id: 49, name: "HBO" }, 2], 900004: [{ id: 1024, name: "Prime Video" }, 29], 900006: [{ id: 49, name: "HBO" }, 2], 900007: [null, 0] };
+/** O que ele anota na data em que um filme sai em casa, em cada país. */
+const ANOTADOS = { 900007: ["US", "PT"].map((pais) => ({ iso_3166_1: pais, release_dates: [{ type: 4, release_date: `${haDias(0)}T00:00:00.000Z`, note: "Netflix" }] })) };
 
 /**
  * As sequências, fora da ordem, como o TMDB às vezes manda, e com uma parte que ainda não estreou. A cópia da Duna: Parte
@@ -214,7 +217,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
       overview: t[2] === "Fleabag" && p.get("language") === "pt-BR" ? "" : base.overview,
       genres: generos.map((id) => ({ id })),
       ...(filme && { belongs_to_collection: colecao ? { id: Number(colecao) } : null }),
-      ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }] } }
+      ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }, ...(ANOTADOS[t[0]] || [])] } }
         : { networks: SEM_O_BRASIL[t[0]]?.slice(0, 1) || [], number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], "season/1/episode/2": { runtime: 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: serie.terminou ? "Ended" : "Returning Series",
           last_episode_to_air: serie.naFicha[0], next_episode_to_air: serie.naFicha[1],
           seasons: [{ season_number: 0, episode_count: 5 }, ...serie.porTemporada.map((quantos, i) => ({ season_number: i + 1, episode_count: quantos }))], content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),

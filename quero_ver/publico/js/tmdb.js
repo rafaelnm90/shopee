@@ -53,7 +53,11 @@ const EMISSORAS = {
   49: "hbomax", 3186: "hbomax", 3618: "hbomax", 6783: "hbomax", 8304: "hbomax", 213: "netflix", 1024: "prime", 2739: "disney",
   2552: "apple", 4330: "paramount", 6631: "paramount", 3290: "globoplay", 1112: "crunchyroll",
 };
-/** Até quantos dias depois da estreia a emissora diz onde a série está, e com quantos países já respondidos ela não diz mais. */
+/** Os streamings que têm estreia própria: só o nome de um deles vale, anotado na data de lançamento de um filme. */
+const DE_ESTREIA = new Set(["mubi", ...Object.values(EMISSORAS)]);
+/** Os lançamentos do TMDB em que o filme chega à casa das pessoas: o digital e o da TV. */
+const EM_CASA = [4, 6];
+/** Por quantos dias a estreia ainda pode não ter chegado ao onde assistir, e com quantos países já respondidos ela chegou. */
 const DIAS_DA_ESTREIA = 7;
 const PAISES_QUE_BASTAM = 10;
 
@@ -152,7 +156,6 @@ function fichaDoItem(item, tipo) {
     direcao: tipo === "filme" ? nomes(equipe.filter((p) => p.job === "Director"), 3) : nomes(item.created_by, 3),
     elenco: nomes(item.credits?.cast, 8),
     trailer: trailer(item.videos),
-    onde: ondeNoBrasil(item["watch/providers"]),
     ondeEm: Date.now(),
     wikidata: item.external_ids?.wikidata_id || null,
     completo: true,
@@ -169,10 +172,26 @@ const ORDENS = {
 const perguntarAoServidor = (caminho, params, sinal) => pedirAoServidor("GET", `tmdb/${caminho}`, { params, sinal });
 const pedirLinks = (titulo, falta, sinal) => pedirAoServidor("GET", `links/${titulo}`, { params: { falta: falta.join(",") }, sinal });
 
-/** A série está na semana da estreia, contada no relógio da pessoa. */
+/** A estreia foi nesta semana, contada no relógio da pessoa. */
 function acabouDeEstrear(estreia) {
   const dias = (Date.parse(hoje()) - Date.parse(estreia)) / (24 * 60 * 60 * 1000);
   return dias >= 0 && dias <= DIAS_DA_ESTREIA;
+}
+
+/**
+ * Os streamings anotados na data em que um filme saiu em casa. A do Brasil vale na semana dela ou enquanto o onde assistir
+ * estiver `calado`, sem saber de quase país nenhum; as dos outros países, só na estreia do filme e quando todas dizem o mesmo.
+ */
+function anotadosNoLancamento({ release_date: estreia, release_dates: datas }, calado) {
+  const deUm = ({ release_dates: saidas }) => saidas
+    .map((d) => ({ tipo: d.type, dia: d.release_date?.slice(0, 10), s: servicoPeloNome(d.note)?.s }))
+    .filter(({ tipo, dia, s }) => EM_CASA.includes(tipo) && dia <= hoje() && DE_ESTREIA.has(s));
+  const paises = datas?.results || [];
+  const daqui = paises.filter((p) => p.iso_3166_1 === PAIS).flatMap(deUm).filter(({ dia }) => calado || acabouDeEstrear(dia));
+  if (daqui.length || !calado || !acabouDeEstrear(estreia)) return daqui.map(({ s }) => s);
+  const deFora = paises.map(deUm).filter((saidas) => saidas.length);
+  const quais = new Set(deFora.flat().map(({ s }) => s));
+  return deFora.length > 1 && quais.size === 1 ? [...quais] : [];
 }
 
 async function perguntarAoWikidata(consulta, sinal) {
@@ -248,15 +267,20 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
   }
 
   /**
-   * O onde assistir de uma série, pela resposta inteira dela. Na semana da estreia o TMDB pode ainda não saber de quase país
-   * nenhum: vale então o streaming da emissora. Com muitos países respondidos e o Brasil não, a série não veio para cá.
+   * O onde assistir de um título, pela resposta inteira dele. Na estreia o TMDB pode ainda não saber de quase país nenhum: vale
+   * então o streaming da emissora da série, ou o anotado no lançamento do filme. Com muitos países respondidos e o Brasil não,
+   * o título não veio para cá.
    */
-  async function ondeDaSerie({ first_air_date: estreia, networks = [], "watch/providers": lugares }) {
+  async function ondeEsta(item, tipo) {
+    const lugares = item["watch/providers"];
     const onde = ondeNoBrasil(lugares);
-    if (!semLugar({ onde }) || !acabouDeEstrear(estreia) || Object.keys(lugares?.results || {}).length >= PAISES_QUE_BASTAM) return onde;
-    const daEmissora = networks.map((n) => EMISSORAS[n.id]);
-    const assinatura = (await servicos().catch(() => [])).filter((s) => daEmissora.includes(s.s)).map(({ s, nome, logo }) => ({ s, nome, logo }));
-    return assinatura.length ? { ...onde, assinatura, pelaEmissora: true } : onde;
+    if (ondeVer({ onde }).length) return onde;
+    const calado = semLugar({ onde }) && Object.keys(lugares?.results || {}).length < PAISES_QUE_BASTAM;
+    const daEstreia = tipo === "filme" ? anotadosNoLancamento(item, calado)
+      : calado && acabouDeEstrear(item.first_air_date) ? (item.networks || []).map((n) => EMISSORAS[n.id]) : [];
+    if (!daEstreia.length) return onde;
+    const assinatura = (await servicos().catch(() => [])).filter((s) => daEstreia.includes(s.s)).map(({ s, nome, logo }) => ({ s, nome, logo }));
+    return assinatura.length ? { ...onde, assinatura, pelaEstreia: true } : onde;
   }
 
   /**
@@ -333,11 +357,8 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       };
     },
 
-    async ondeAssistir(t, { sinal } = {}) {
-      const caminho = `${CAMINHO[t.tipo]}/${t.tmdb}`;
-      // Só a resposta inteira da série diz de que emissora ela é.
-      if (t.tipo === "serie" && acabouDeEstrear(t.estreia)) return ondeDaSerie(await pedir(caminho, { append_to_response: "watch/providers" }, sinal));
-      return ondeNoBrasil(await pedir(`${caminho}/watch/providers`, {}, sinal));
+    async ondeAssistir({ tipo, tmdb }, { sinal } = {}) {
+      return ondeEsta(await pedir(`${CAMINHO[tipo]}/${tmdb}`, { append_to_response: `watch/providers${tipo === "filme" ? ",release_dates" : ""}` }, sinal), tipo);
     },
 
     async detalhar({ id }, { sinal } = {}) {
@@ -354,9 +375,9 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
         .filter((i) => i.poster_path)
         .slice(0, 12)
         .map((i) => recomendado(i, tipo));
-      if (tipo === "serie") ficha.onde = await ondeDaSerie(item);
+      ficha.onde = await ondeEsta(item, tipo);
       // Sem a resposta da coleção, a ficha vale do mesmo jeito, e o sorteio pergunta de novo.
-      else ficha.sequencia = await anteriores(item, sinal).then((antes) => ({ antes }), () => null);
+      if (tipo === "filme") ficha.sequencia = await anteriores(item, sinal).then((antes) => ({ antes }), () => null);
       if (!ficha.sinopse) {
         // Título ainda sem tradução: a sinopse em inglês é melhor que nenhuma.
         const original = await pedir(`${CAMINHO[tipo]}/${numero}`, { language: "en-US" }, sinal).catch(() => null);

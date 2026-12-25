@@ -141,6 +141,9 @@ export function asHoras(ms) {
   return `${quando.getHours() === 1 ? "à" : "às"} ${quando.getHours()}h${minutos ? String(minutos).padStart(2, "0") : ""}`;
 }
 
+/** Quando algo foi feito, numa frase: "hoje, às 22h35" ou "em 24/12". */
+export const quandoFoi = (ms) => (hoje(new Date(ms)) === hoje() ? `hoje, ${asHoras(ms)}` : `em ${quando(ms)}`);
+
 export const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
 
 export const semMovimento = () => matchMedia("(prefers-reduced-motion: reduce)").matches;

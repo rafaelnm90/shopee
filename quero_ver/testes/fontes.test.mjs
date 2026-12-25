@@ -32,7 +32,7 @@ function doTmdb({ antes = () => null, mudar, ...outras } = {}) {
 test("os nomes que o TMDB dá ao mesmo streaming viram um só", () => {
   const nome = (n) => servicoPeloNome(n).s;
   assert.deepEqual(["Netflix", "Netflix Standard with Ads", "Netflix basic with Ads"].map(nome), ["netflix", "netflix", "netflix"]);
-  assert.deepEqual(["HBO Max", "Max", "HBO Max Amazon Channel", "HBO Max  Amazon Channel"].map(nome), Array(4).fill("hbomax"));
+  assert.deepEqual(["HBO Max", "Max", "HBOMax", "HBO Max Amazon Channel", "HBO Max  Amazon Channel"].map(nome), Array(5).fill("hbomax"));
   assert.deepEqual(["Amazon Prime Video", "Amazon Prime Video with Ads", "Prime Video"].map(nome), Array(3).fill("prime"));
   assert.deepEqual(["Disney Plus", "Disney+", "Paramount Plus", "Paramount+ Amazon Channel", "Apple TV+", "Apple TV", "Globoplay", "Claro tv+", "Claro video"].map(nome),
     ["disney", "disney", "paramount", "paramount", "apple", "apple", "globoplay", "claro", "claro"]);
@@ -355,7 +355,7 @@ test("na semana da estreia, a série que o TMDB ainda não acha no Brasil está 
   const { itens } = await fonte.buscar("estreia");
   const [daSemana, deFora] = ["serie-900003", "serie-900004"].map((id) => itens.find((t) => t.id === id));
   const emNada = { assinatura: [], gratis: [], aluguel: [], compra: [], link: null };
-  const naHbo = { ...emNada, assinatura: [{ s: "hbomax", nome: "HBO Max", logo: "/logo1899.jpg" }], pelaEmissora: true };
+  const naHbo = { ...emNada, assinatura: [{ s: "hbomax", nome: "HBO Max", logo: "/logo1899.jpg" }], pelaEstreia: true };
   assert.deepEqual((await fonte.detalhar(daSemana)).onde, naHbo);
   assert.deepEqual(await fonte.ondeAssistir(daSemana), naHbo, "a busca diz o mesmo que a ficha");
   assert.deepEqual((await fonte.detalhar(deFora)).onde, emNada, "em 29 países e não no Brasil: ela não veio para cá");
@@ -365,7 +365,36 @@ test("na semana da estreia, a série que o TMDB ainda não acha no Brasil está 
   assert.deepEqual((await fonte.detalhar(daSemana)).onde, emNada, "antes da estreia, ainda não está em lugar nenhum");
   mudar[900003] = { 8: [8] };
   const { onde } = await fonte.detalhar(daSemana);
-  assert.deepEqual([onde.assinatura.map((s) => s.s), onde.pelaEmissora], [["netflix"], undefined], "quando o TMDB sabe, vale o que ele diz");
+  assert.deepEqual([onde.assinatura.map((s) => s.s), onde.pelaEstreia], [["netflix"], undefined], "quando o TMDB sabe, vale o que ele diz");
+});
+
+test("no lançamento, o filme que o TMDB ainda não acha no Brasil está no streaming anotado na data dele", async () => {
+  const provedor = (provider_id, provider_name) => ({ provider_id, provider_name, logo_path: "/x.jpg", display_priority: 1 });
+  const todos = [provedor(8, "Netflix"), provedor(1899, "HBO Max"), provedor(119, "Amazon Prime Video"), provedor(307, "Globoplay")];
+  const emMuitos = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`P${i}`, {}]));
+  /** Onde está um filme que estreou em `estreia`, com as datas [país, tipo, dia, anotação] e os lugares que o TMDB sabe. */
+  const onde = async (estreia, datas, lugares = {}) => {
+    const release_dates = { results: datas.map(([iso_3166_1, type, dia, note]) => ({ iso_3166_1, release_dates: [{ type, release_date: `${dia}T00:00:00.000Z`, note }] })) };
+    const fonte = fonteTmdb({ perguntar: async (caminho) => (caminho.startsWith("watch/providers/") ? { results: todos } : { id: 1, title: "Um filme", release_date: estreia, release_dates, "watch/providers": { results: lugares } }) });
+    const { assinatura, aluguel, pelaEstreia } = await fonte.ondeAssistir({ tipo: "filme", tmdb: 1 });
+    return [assinatura.map((s) => s.s).join(), aluguel.map((s) => s.s).join(), Boolean(pelaEstreia)];
+  };
+  const [hoje, antes, amanha] = [0, 40, -1].map(haDias);
+  const nada = ["", "", false];
+  const naNetflix = [["US", 4, hoje, "Netflix"], ["PT", 6, hoje, "Netflix "]];
+  assert.deepEqual(await onde(hoje, naNetflix), ["netflix", "", true], "estreou hoje, e dois países dizem o mesmo");
+  assert.deepEqual(await onde(hoje, naNetflix.slice(1)), nada, "um país só pode ser só dele");
+  assert.deepEqual(await onde(hoje, [...naNetflix, ["FR", 4, hoje, "HBO Max"]]), nada, "cada país num lugar");
+  assert.deepEqual(await onde(hoje, naNetflix, emMuitos), nada, "o TMDB já sabe de muitos países, e o Brasil não é um deles");
+  assert.deepEqual(await onde(antes, naNetflix), nada, "não é mais estreia");
+  assert.deepEqual(await onde(hoje, [["US", 4, hoje, "VOD"], ["PT", 4, hoje, "Rent / Buy"]]), nada, "só para alugar");
+
+  assert.deepEqual(await onde(antes, [["BR", 4, hoje, "HBOMax"]], { ...emMuitos, BR: { rent: [todos[2]] } }), ["hbomax", "prime", true], "saiu do cinema e do aluguel para o streaming hoje");
+  assert.deepEqual(await onde(antes, [["BR", 4, antes, "HBOMax"]], emMuitos), nada, "faz tempo, e o TMDB teria visto");
+  assert.deepEqual(await onde(antes, [["BR", 4, antes, "Globoplay"]]), ["globoplay", "", true], "o TMDB não acompanha este em país nenhum");
+  assert.deepEqual(await onde(antes, [["BR", 4, amanha, "HBO Max"]]), nada, "ainda não chegou");
+  assert.deepEqual(await onde(hoje, [["BR", 3, hoje, "Netflix"]]), nada, "a estreia no cinema não conta");
+  assert.deepEqual(await onde(hoje, [["BR", 4, hoje, "Netflix"]], { BR: { flatrate: [todos[2]] } }), ["prime", "", false], "quando o TMDB sabe, vale o que ele diz");
 });
 
 test("os streamings vêm na ordem do Brasil, com os que o app não conhece no fim", async () => {

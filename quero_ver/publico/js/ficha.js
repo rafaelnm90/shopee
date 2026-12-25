@@ -3,7 +3,7 @@
  * está, e o voltar do celular fecha, porque ela tem endereço próprio.
  */
 
-import { duracao, h, hoje, icone, noDia, nomeDoTipo, normalizar, nota, plural, quando } from "./base.js";
+import { duracao, h, hoje, icone, noDia, nomeDoTipo, normalizar, nota, plural, quando, quandoFoi } from "./base.js";
 import { IMAGENS, caixinha } from "./capa.js";
 import { andamento } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
@@ -125,8 +125,10 @@ export function criarFicha(raiz, { aoFechar }) {
     if (t.onde?.link) elos.push(eloDeFora(t.onde.link, "elo", t.tmdb ? "Ver os links diretos" : "Ver de onde veio a informação"));
     if (!t.tmdb) elos.push(eloDeFora(buscaNoJustWatch(t.titulo), "elo", "Procurar no JustWatch"));
     if (elos.length) partes.push(h("p", { class: "elos" }, elos));
-    if (t.onde?.pelaEmissora) partes.push(h("p", { class: "apoio" }, "Acabou de estrear, e o JustWatch ainda não diz onde ela está no Brasil. Este é o streaming da emissora."));
-    else if (t.ondeEm) partes.push(h("p", { class: "apoio menor" }, t.tmdb ? `Conferido em ${quando(t.ondeEm)}, com dados do JustWatch${t.deGraca?.length ? " e do Movie of the Night" : ""}.` : `Pesquisado pelo Claude em ${quando(t.ondeEm)}. Pode ter mudado.`));
+    if (t.onde?.pelaEstreia) partes.push(h("p", { class: "apoio" }, t.tipo === "serie"
+      ? "Acabou de estrear, e o JustWatch ainda não diz onde ela está no Brasil. Este é o streaming da emissora."
+      : "O JustWatch ainda não diz em que streaming do Brasil ele está. Este é o anunciado no lançamento."));
+    else if (t.ondeEm) partes.push(h("p", { class: "apoio menor" }, t.tmdb ? `Conferido ${quandoFoi(t.ondeEm)}, com dados do JustWatch${t.deGraca?.length ? " e do Movie of the Night" : ""}.` : `Pesquisado pelo Claude ${quandoFoi(t.ondeEm)}. Pode ter mudado.`));
     return h("section", null, partes.filter(Boolean));
   }
 

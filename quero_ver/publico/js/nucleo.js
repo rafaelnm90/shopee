@@ -12,11 +12,12 @@ import { exemploDaPagina, quemAbre } from "./servicos.js";
 import { mesmaObra, tituloConferido } from "./titulo.js";
 
 const UM_DIA = 24 * 60 * 60 * 1000;
-/** O TMDB atualiza o onde assistir todo dia; de 3 em 3 dias basta para uma lista de casa. */
-const VALIDADE_DO_ONDE = 3 * UM_DIA;
-/** O que não está em lugar nenhum, ou só pela emissora, pode chegar a qualquer hora: é conferido todo dia. */
-const VALIDADE_DE_NENHUM = UM_DIA / 2;
-const FICHAS_POR_ABERTURA = 40;
+/** Tudo é conferido uma vez por dia, e o que não está em lugar nenhum, ou só pela estreia, de 3 em 3 horas: ele pode chegar a qualquer momento. */
+const VALIDADE_DE_NENHUM = UM_DIA / 8;
+/** Quantos títulos são conferidos de cada vez: uma lista maior que isto termina na volta seguinte ao app. */
+const FICHAS_POR_VEZ = 100;
+/** Por quanto tempo o Claude não é perguntado de novo de um título que ele não achou. */
+const VALIDADE_DO_CLAUDE = 3 * UM_DIA;
 /** Quanto o sorteio espera para saber se um filme é continuação de outro. */
 const ESPERA_DA_SEQUENCIA = 20_000;
 /** Quantos títulos vão em cada pergunta de onde estão. */
@@ -265,18 +266,27 @@ export async function completar(id, opcoes) {
   return ficha;
 }
 
+let conferindo = null;
+
 /**
- * Ao abrir o app, confere de novo onde estão os títulos e que episódios as séries já têm: primeiro os sem ficha, depois os
- * de conferência mais antiga. A série com episódio marcado para hoje, ou para antes, entra sem esperar os dias dela.
+ * Confere de novo onde estão os títulos da lista e que episódios as séries já têm. Todos, uma vez por dia; a série com
+ * episódio marcado para hoje, ou para antes, sempre, e na frente dos outros. Chamada no meio de uma conferência, espera essa.
  */
-export async function conferirOnde(agora = Date.now()) {
+export function conferirOnde(agora = Date.now()) {
+  return (conferindo ??= conferirVencidos(agora).finally(() => (conferindo = null)));
+}
+
+async function conferirVencidos(agora) {
   if (!estado.fonte?.automatica) return 0;
-  const temEpisodioNovo = (t) => t.tipo === "serie" && (!t.porTemporada || (t.proximoEm && t.proximoEm <= hoje()));
-  const validade = (t) => (semLugar(t) || t.onde?.pelaEmissora ? VALIDADE_DE_NENHUM : VALIDADE_DO_ONDE);
+  const dia = hoje(new Date(agora));
+  const temEpisodioNovo = (t) => t.tipo === "serie" && (!t.porTemporada || (t.proximoEm && t.proximoEm <= dia));
+  const venceu = (t) => hoje(new Date(t.ondeEm)) !== dia || ((semLugar(t) || t.onde?.pelaEstreia) && agora - t.ondeEm > VALIDADE_DE_NENHUM);
+  /** Quem vai primeiro: o que tem episódio novo, o que ainda não tem ficha e, dos outros, o de conferência mais antiga. */
+  const ordem = (t) => (temEpisodioNovo(t) ? -2 : t.completo && t.ondeEm ? t.ondeEm : -1);
   const vencidos = lista()
-    .filter((t) => t.tmdb && (!t.completo || !t.ondeEm || temEpisodioNovo(t) || agora - t.ondeEm > validade(t)))
-    .sort((a, b) => Number(Boolean(a.completo)) - Number(Boolean(b.completo)) || (a.ondeEm || 0) - (b.ondeEm || 0))
-    .slice(0, FICHAS_POR_ABERTURA);
+    .filter((t) => t.tmdb && (ordem(t) < 0 || venceu(t)))
+    .sort((a, b) => ordem(a) - ordem(b))
+    .slice(0, FICHAS_POR_VEZ);
   let conferidos = 0;
   for (const t of vencidos) {
     try {
@@ -326,7 +336,7 @@ export async function acharOndeDaLista(agora = Date.now()) {
   const { fonte } = estado;
   if (!fonte?.ondeEstao || perguntando.size) return;
   const quais = lista()
-    .filter((t) => t.estado === "quero" && !t.onde && !t.id.startsWith("manual-") && agora - (t.perguntadoEm || 0) > VALIDADE_DO_ONDE)
+    .filter((t) => t.estado === "quero" && !t.onde && !t.id.startsWith("manual-") && agora - (t.perguntadoEm || 0) > VALIDADE_DO_CLAUDE)
     .slice(0, ONDE_POR_VEZ);
   if (!quais.length) return;
   for (const t of quais) perguntando.add(t.id);

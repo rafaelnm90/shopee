@@ -172,7 +172,11 @@ ouvir(() => {
   if (sabeAsRespostas) pergunta.desenhar();
 });
 // Quem volta do streaming encontra a pergunta na tela em que estava.
-document.addEventListener("visibilitychange", () => !document.hidden && perguntar());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  perguntar();
+  conferirALista();
+});
 
 /* Instalado pelo Chrome. */
 
@@ -188,6 +192,18 @@ function ligarTmdb(tem) {
 /** A chave dos links entrou ou mudou: os títulos da lista que ficaram sem página são procurados já. */
 function aoMudarLinks(links) {
   ligarLinks(links);
+  acharPaginasDaLista();
+}
+
+/**
+ * Confere os títulos da lista com o TMDB: ao abrir, a cada volta ao app e quando a internet volta. Antes vem o que mudou nos
+ * outros aparelhos e o que o ajudante marcou: a ficha nova, guardada por cima, desfaria o Já vi que este celular ainda não sabe.
+ */
+async function conferirALista() {
+  if (!guarda?.temDados() || porta.aberta()) return;
+  await guarda.sincronizar();
+  if (guarda.nuvem().situacao !== "salvo") return;
+  await conferirOnde();
   acharPaginasDaLista();
 }
 
@@ -225,7 +241,7 @@ async function abrirPorta() {
     if (!servidor.temChave && !estado.ajustes.comecou && (await porta.chave())) ligarTmdb(true);
     if (!estado.ajustes.comecou) await porta.streamings();
     porta.fechar();
-    conferirOnde().then(acharPaginasDaLista);
+    conferirALista();
   } finally {
     abrindo = false;
   }
@@ -258,6 +274,7 @@ function iniciarNoCelular() {
     guarda.sincronizar();
   }
   aoResponderNoAviso(perguntar);
+  window.addEventListener("online", conferirALista);
   ouvir(() => estado.nuvem?.situacao === "entrar" && !porta.aberta() && abrirPorta());
   abrirPorta().then(() => {
     const nome = nomeCompartilhado(location.search);

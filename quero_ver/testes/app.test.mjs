@@ -84,7 +84,7 @@ describe("no celular", { concurrency: 4 }, () => {
       await c.fiscalizar("prateleiras");
 
       await elo(/^Duna,/).click();
-      await pagina.getByText("Conferido em").waitFor();
+      await pagina.getByText("Conferido hoje").waitFor();
       await pagina.getByRole("heading", { name: "Parecidos" }).waitFor();
       assert.match(await pagina.locator(".onde").innerText(), /HBO Max\s+Você assina/);
       assert.equal(await elo("Abrir Duna em HBO Max").getAttribute("href"), "https://play.hbomax.com/movie/e7dc7b3a-a494-4ef1-8107-f4308aa6bbf7");
@@ -1054,7 +1054,7 @@ describe("no celular", { concurrency: 4 }, () => {
     const linha = pagina.locator(".onde li");
     await linha.locator('a[href="https://play.mercadolivre.com.br/assistir/la-la-land/0123456789abcdef0123456789abcdef"]').waitFor();
     assert.match(await linha.innerText(), /Mercado Play\s+De graça\s+Abrir/);
-    await pagina.getByText(/^Conferido em .+, com dados do JustWatch e do Movie of the Night\.$/).waitFor();
+    await pagina.getByText(/^Conferido hoje, às? .+, com dados do JustWatch e do Movie of the Night\.$/).waitFor();
     await c.fiscalizar("ficha com um lugar grátis");
     await botao("Voltar").click();
     await elo(/^Cidade de Deus/).click();
@@ -1089,13 +1089,18 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
-  naCasa("a estreia: a série já aparece no streaming da emissora, e quem ainda não chegou é conferido todo dia", async (casa, abrir) => {
+  naCasa("a estreia: a série já aparece no streaming da emissora, o filme, no anunciado, e quem ainda não chegou é conferido todo dia", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;
     const ficha = pagina.locator("#ficha");
-    const doJustWatch = ficha.getByText(/^Conferido em .*, com dados do JustWatch\.$/);
+    const doJustWatch = ficha.getByText(/^Conferido hoje, (às|à) \d+h\d*, com dados do JustWatch\.$/);
     await primeiraVez(c, { assina: ["HBO Max"] });
-    await porNaLista(c, "Estreia da Semana", "Estreia do Mês que Vem");
+    await porNaLista(c, "Estreia da Semana", "Estreia do Mês que Vem", "Filme de Hoje");
+    await elo(/^Filme de Hoje,.* em Netflix/).click();
+    await ficha.getByText("O JustWatch ainda não diz em que streaming do Brasil ele está. Este é o anunciado no lançamento.").waitFor();
+    assert.match(await ficha.locator(".onde").innerText(), /Netflix/);
+    await c.fiscalizar("o filme que saiu hoje no streaming");
+    await botao("Voltar").click();
     await elo(/^Estreia da Semana,.* em HBO Max/).click();
     await ficha.getByText("Acabou de estrear, e o JustWatch ainda não diz onde ela está no Brasil. Este é o streaming da emissora.").waitFor();
     assert.match(await ficha.locator(".onde").innerText(), /HBO Max\s+Você assina/);
@@ -1127,6 +1132,45 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo(/^Estreia da Semana,/).click();
     await doJustWatch.waitFor();
     assert.equal(await ficha.getByText("Acabou de estrear").count(), 0);
+    await c.fechar();
+  });
+
+  naCasa("de volta ao app no dia seguinte, a lista é conferida sozinha, sem desfazer o que mudou em outro aparelho", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, elo } = c;
+    await primeiraVez(c, { assina: ["HBO Max"] });
+    await porNaLista(c, "Estreia do Mês que Vem", "Duna", "Dark");
+    await elo(/^Dark,.* em Netflix/).waitFor();
+    await tudoSalvo(pagina);
+
+    // Enquanto o app está fora da tela, o outro celular marca a Duna, a estreia chega à HBO Max e a internet fica lenta.
+    const outro = await abrir({ tela: [360, 640] });
+    await outro.pagina.getByLabel("Senha", { exact: true }).fill(SENHA);
+    await outro.botao("Entrar").click();
+    await outro.elo(/^Duna,/).click();
+    await outro.botao("Já vi").click();
+    await tudoSalvo(outro.pagina);
+    await outro.fechar();
+    casa.mundo.mudar[900005] = { 4: haDias(0), 8: [1899] };
+    await pagina.route("**/api/trocar", async (rota) => (await new Promise((pronto) => setTimeout(pronto, 400)), rota.continue()));
+
+    const jaPedidos = casa.mundo.pedidos.length;
+    await voltarDepoisDe(pagina, 24 * 60);
+    await elo(/^Estreia do Mês que Vem,.* em HBO Max/).waitFor();
+    assert.deepEqual((await c.cartazes("Para ver")).sort(), ["Dark", "Estreia do Mês que Vem"]);
+    await tudoSalvo(pagina);
+    const conferidos = () => casa.mundo.pedidos.slice(jaPedidos).filter((p) => /^GET \/tmdb\/(movie|tv)\/\d+\?/.test(p)).map((p) => p.match(/\/(\d+)\?/)[1]).sort();
+    assert.deepEqual(conferidos(), ["438631", "70523", "900005"], "cada um, uma vez só");
+    await voltarDepoisDe(pagina, 10);
+    await pagina.waitForTimeout(1200);
+    assert.equal(conferidos().length, 3, "no mesmo dia, ninguém é conferido de novo");
+
+    const depois = await abrir();
+    await depois.pagina.getByLabel("Senha", { exact: true }).fill(SENHA);
+    await depois.botao("Entrar").click();
+    await depois.elo(/^Dark,/).waitFor();
+    assert.deepEqual((await depois.cartazes("Para ver")).sort(), ["Dark", "Estreia do Mês que Vem"], "a Duna segue em Já vi");
+    await depois.fechar();
     await c.fechar();
   });
 
