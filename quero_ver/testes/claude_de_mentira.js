@@ -1,11 +1,18 @@
 /**
  * O window.claude de mentira, para abrir nos testes a versão que roda dentro do Claude. Entra na página antes do app.
  * O banco fica no localStorage, para a lista sobreviver ao recarregar; a pesquisa devolve fichas prontas, aos pedaços,
- * como a resposta de verdade vai chegando. O window.mentira deixa o teste mandar: demora, erro e o que foi pedido.
+ * como a resposta de verdade vai chegando. O window.mentira deixa o teste mandar: demora, erro e o que foi pedido; o
+ * demoraDoOnde e o erroDoOnde são só da metade da busca que pesquisa onde assistir. O que o app pergunta por conta
+ * própria fica à parte dos `pedidos`: as páginas dos títulos em `procuras`, e o onde dos da lista em `ondes`.
  */
 
 (() => {
-  const mentira = (window.mentira = { pedidos: [], procuras: [], demoraDaPagina: 30, erro: null, razao: undefined, resposta: null, demora: 30, semBanco: false, semPesquisa: false });
+  const mentira = (window.mentira = { pedidos: [], procuras: [], ondes: [], demoraDaPagina: 30, erro: null, razao: undefined, resposta: null, demora: 30, demoraDoOnde: null, erroDoOnde: null, semBanco: false, semPesquisa: false });
+  /** Quem para a pesquisa não espera o resto dela. */
+  const esperar = (tempo, signal) => new Promise((pronto) => {
+    setTimeout(pronto, tempo);
+    signal?.addEventListener("abort", pronto);
+  });
   const ler = () => JSON.parse(localStorage.getItem("banco-de-mentira") || "{}");
   const ouvintes = new Set();
   const gravar = (dados) => {
@@ -78,20 +85,31 @@
       // A procura das páginas corre sozinha, por trás do que o teste está fazendo: fica na conta dela.
       if (pedido.includes("Ache a página da obra")) {
         mentira.procuras.push(pedido);
-        await new Promise((pronto) => setTimeout(pronto, mentira.demoraDaPagina));
+        await esperar(mentira.demoraDaPagina);
         if (mentira.erro) throw Object.assign(new Error("de mentira"), { code: mentira.erro, reason: mentira.razao });
         return { paginas: paginas(pedido) };
       }
+      if (pedido.includes("Diga onde assistir cada obra")) {
+        mentira.ondes.push(pedido);
+        await esperar(mentira.demora);
+        if (mentira.erro) throw Object.assign(new Error("de mentira"), { code: mentira.erro, reason: mentira.razao });
+        return { lugares: [...pedido.matchAll(/^(\d+)\. "(.+?)"/gm)].flatMap(([, numero, nome]) => FICHAS.filter((f) => f.titulo === nome).map(({ assinatura, gratis, aluguel }) => ({ numero: Number(numero), assinatura, gratis, aluguel }))) };
+      }
       mentira.pedidos.push({ pedido, webSearch });
+      // A busca pelo nome são dois pedidos: as fichas, sem o onde, e o onde, sem o resto da ficha.
+      const doOnde = pedido.includes("Diga onde assistir");
+      const metade = ({ assinatura, gratis, aluguel, link, ...ficha }) => (doOnde ? { titulo: ficha.titulo, original: ficha.original, ano: ficha.ano, tipo: ficha.tipo, assinatura, gratis, aluguel, link } : ficha);
       const busca = pedido.match(/instrução para você:?\)?:?\n(.+)\n/)?.[1] || "";
       const limpo = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-      const quais = pedido.includes("Monte uma parte do catálogo") ? FICHAS : FICHAS.filter((f) => limpo(busca).includes(limpo(f.titulo)) || limpo(f.titulo).includes(limpo(busca.replace(/"/g, ""))));
+      const comONome = () => FICHAS.filter((f) => limpo(busca).includes(limpo(f.titulo)) || limpo(f.titulo).includes(limpo(busca.replace(/"/g, ""))));
+      const quais = pedido.includes("Monte uma parte do catálogo") ? FICHAS : pedido.includes("digitou na busca do app") ? comONome().map(metade) : comONome();
       const sequencias = [...pedido.matchAll(/^(\d+)\. "(.+?)"/gm)].filter(([, , nome]) => ANTES[nome]).map(([, numero, nome]) => ({ numero: Number(numero), antes: ANTES[nome] }));
       const texto = JSON.stringify(mentira.resposta || (pedido.includes("continuação de outro filme") ? { sequencias } : { titulos: quais }));
       for (let i = 0; i < texto.length; i += 700) {
-        await new Promise((pronto) => setTimeout(pronto, mentira.demora));
+        await esperar((doOnde && mentira.demoraDoOnde) || mentira.demora, signal);
+        const erro = mentira.erro || (doOnde && mentira.erroDoOnde);
         if (signal?.aborted) throw Object.assign(new Error("parado"), { code: "cancelled", text: texto.slice(0, i) });
-        if (mentira.erro) throw Object.assign(new Error("de mentira"), { code: mentira.erro, reason: mentira.razao, text: texto.slice(0, i) });
+        if (erro) throw Object.assign(new Error("de mentira"), { code: erro, reason: mentira.razao, text: texto.slice(0, i) });
         onText?.({ text: texto.slice(0, i + 700), delta: texto.slice(i, i + 700) });
       }
       return JSON.parse(texto);

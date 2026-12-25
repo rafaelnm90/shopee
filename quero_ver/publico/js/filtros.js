@@ -17,6 +17,9 @@ export const ondeAlugar = (t) => semRepetir([...(t.onde?.aluguel || []), ...(t.o
 
 const estaNosMeus = (t, meus) => ondeVer(t).some((s) => meus.includes(s.s));
 
+/** Onde está um achado da busca: "aqui" (num dos streamings `ids`), "outros", "fora" (só aluguel, ou em nenhum) ou "sem-saber". */
+export const lugarDo = (t, ids) => (estaNosMeus(t, ids) ? "aqui" : ondeVer(t).length ? "outros" : t.onde ? "fora" : "sem-saber");
+
 /**
  * `filtro`: {estado, tipo, genero, servico, ate, texto}, tudo opcional. O servico pode ser um id ou "meus"; o `ate` é o
  * tempo máximo em minutos (o do episódio, em série), e o título sem duração conhecida fica de fora dele.
@@ -67,21 +70,36 @@ export function oQueTemNaLista(titulos) {
   };
 }
 
+const itensDo = (catalogo) => (Array.isArray(catalogo?.itens) ? catalogo.itens : []).filter((t) => t?.id && t.titulo);
+
+/** Tudo o que as pesquisas do Claude já acharam e ainda vale, do mais novo ao mais antigo. `guardados`: Map de chave para {itens, em}. */
+export function achadosDeAntes(guardados, agora = Date.now()) {
+  const vistos = new Set();
+  return [...guardados.values()]
+    .sort((a, b) => (b?.em || 0) - (a?.em || 0))
+    .flatMap((catalogo) => itensDo(catalogo).filter((t) => agora - (t.ondeEm || catalogo.em || 0) < VALIDADE_DO_ACHADO))
+    .filter((t) => !vistos.has(t.id) && vistos.add(t.id));
+}
+
 /**
- * O que as pesquisas do Claude já acharam e serve para esta escolha, sem pesquisar de novo. `guardados` é um Map de chave
- * para {itens, em}: `daqui` são os do catálogo da própria chave, e `deFora`, os dos outros, dos mais novos para os mais
- * antigos, que estão num dos streamings `ids` (vazio é qualquer um) e passam no tipo e no gênero.
+ * O que já foi achado e serve para esta escolha, sem pesquisar de novo: `daqui` são os do catálogo da própria chave, e
+ * `deFora`, os dos outros que estão num dos streamings `ids` (vazio é qualquer um) e passam no tipo e no gênero.
  */
 export function jaAchados(guardados, chave, { ids = [], tipo = "", genero = "" }, agora = Date.now()) {
-  const itensDo = (catalogo) => (Array.isArray(catalogo?.itens) ? catalogo.itens : []).filter((t) => t?.id && t.titulo);
   const daqui = itensDo(guardados.get(chave));
-  const vistos = new Set(daqui.map((t) => t.id));
-  const outros = [...guardados]
-    .filter(([outra, catalogo]) => outra !== chave && agora - (catalogo?.em || 0) < VALIDADE_DO_ACHADO)
-    .sort(([, a], [, b]) => b.em - a.em)
-    .flatMap(([, catalogo]) => itensDo(catalogo))
-    .filter((t) => !vistos.has(t.id) && vistos.add(t.id));
-  return { daqui, deFora: filtrar(outros, { tipo, genero }).filter((t) => !ids.length || estaNosMeus(t, ids)) };
+  const daChave = new Set(daqui.map((t) => t.id));
+  const deFora = filtrar(achadosDeAntes(guardados, agora), { tipo, genero })
+    .filter((t) => !daChave.has(t.id) && (ids.length ? estaNosMeus(t, ids) : ondeVer(t).length));
+  return { daqui, deFora };
+}
+
+/** Os que têm o texto no nome, do mais parecido ao menos: o nome igual, o que começa com ele e o que tem ele no meio. */
+export function porNomeParecido(titulos, texto) {
+  const procurado = normalizar(texto);
+  if (!procurado) return [];
+  const distancia = (t) => Math.min(...[t.titulo, t.original].filter(Boolean).map(normalizar)
+    .map((n) => (n === procurado ? 0 : n.startsWith(procurado) ? 1 : ` ${n}`.includes(` ${procurado}`) ? 2 : n.includes(procurado) ? 3 : 9)));
+  return titulos.map((t) => [distancia(t), t]).filter(([d]) => d < 9).sort(([a], [b]) => a - b).map(([, t]) => t);
 }
 
 /** Do que mais combina com a lista para o que menos combina: pesam os gêneros que a pessoa mais guarda e, um pouco, a nota. */

@@ -27,7 +27,7 @@ export function criarTelaLista({ aoVerTudo }) {
   const sugestoes = criarSugestoes();
 
   const minha = h("div", null, novidades, paraVer.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
-  const busca = criarBusca({ aoAbrir: (aberta) => {
+  const busca = criarBusca({ nome: "lista", aoAbrir: (aberta) => {
     // Com o teclado aberto sobra meia tela: o letreiro sai para os resultados caberem.
     topo.el.hidden = minha.hidden = aberta;
     if (!aberta) aoEntrar();

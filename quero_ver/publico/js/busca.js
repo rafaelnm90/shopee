@@ -1,23 +1,70 @@
-/** A busca da tela inicial, que também cadastra: procura na lista da pessoa e na fonte, e o que não existe lá entra à mão. */
+/**
+ * A lupa: a busca pelo nome. A da tela inicial procura em todos os streamings; a dos catálogos mostra primeiro o que está
+ * no streaming escolhido, e os outros embaixo. É por ela também que a pessoa cadastra à mão o que não existe na fonte.
+ *
+ * Com o TMDB, procura enquanto a pessoa digita. Com o Claude, cada pesquisa demora e gasta do limite dela: o que ele já
+ * achou antes aparece na hora, e a pesquisa nova só sai de um toque.
+ */
 
 import { avisar, h, icone, plural } from "./base.js";
-import { filtrar, ordenar } from "./filtros.js";
-import { adicionarAMao, estado, lista, naLista } from "./nucleo.js";
-import { explicar, grade, linhaDeResultado, segmentos, semFonte } from "./pecas.js";
+import { achadosDeAntes, filtrar, lugarDo, porNomeParecido } from "./filtros.js";
+import { adicionarAMao, estado, lista, naLista, procurarNaLupa, saberOnde, vendoOnde } from "./nucleo.js";
+import { conhecidos, explicar, grade, lembrar, linhaDeResultado, segmentos, semFonte } from "./pecas.js";
 import { SERVICOS, dadosDoServico } from "./servicos.js";
+import { mesmaObra } from "./titulo.js";
 
 const MENOR_BUSCA = 2;
 const PAUSA_DE_QUEM_DIGITA = 350;
-/** Quantos resultados mostram o streaming já na busca: um pedido a mais para cada um. */
-const RESULTADOS_COM_ONDE = 8;
+/** Quantos da lista da pessoa, e quantos dos que o Claude já achou, aparecem para o que ela digitou. */
+const DA_LISTA = 6;
+const DE_ANTES = 12;
+/** Quanto a busca dos catálogos espera saber onde está cada título, antes de separar os que já se sabe. */
+const ESPERA_DO_ONDE = 4000;
+/** Por quanto tempo vale a resposta do TMDB sobre onde um título está: quem digita vê o mesmo título em várias buscas. */
+const VALIDADE_DO_ONDE = 60 * 60 * 1000;
+/** Onde a guarda deixa o que a busca do Claude achou, ao lado dos catálogos dele, e quantos títulos cabem ali. */
+const GAVETA = "busca";
+const NA_GAVETA = 100;
 
-/** O cadastro à mão, para o que a busca não acha. */
-function formularioAMao(nome, aoGuardar) {
+/** Sem repetir a obra: fica a primeira, que ganha o onde da repetida quando não tem o dela. */
+function semRepetirObra(titulos) {
+  const unicos = [];
+  for (const t of titulos) {
+    const i = unicos.findIndex((u) => u.id === t.id || mesmaObra(u, t));
+    if (i < 0) unicos.push(t);
+    else if (!unicos[i].onde && t.onde) unicos[i] = { ...unicos[i], onde: t.onde, ondeEm: t.ondeEm };
+  }
+  return unicos;
+}
+
+/** O onde de um título no TMDB, que pede uma pergunta para cada um; null quando ela não responde. */
+async function perguntarOnde(t, sinal) {
+  const jaSabe = conhecidos.get(t.id);
+  if (jaSabe?.onde && Date.now() - (jaSabe.ondeEm || 0) < VALIDADE_DO_ONDE) return jaSabe;
+  try {
+    return lembrar({ ...t, onde: await estado.fonte.ondeAssistir(t, { sinal }), ondeEm: Date.now() });
+  } catch {
+    return null;
+  }
+}
+
+/** O que a pesquisa do Claude achou vale para as próximas buscas, para os catálogos e para as sugestões. */
+async function guardarAchados(novos) {
+  const comOnde = novos.filter((t) => t.onde);
+  const guardados = comOnde.length && (await estado.guarda.lerCatalogos().catch(() => null));
+  if (!guardados) return;
+  const antes = guardados.get(GAVETA)?.itens || [];
+  estado.guarda.salvarCatalogo(GAVETA, { em: Date.now(), itens: [...comOnde, ...antes.filter((a) => !comOnde.some((t) => t.id === a.id))].slice(0, NA_GAVETA) });
+}
+
+/** O cadastro à mão, para o que a busca não acha. `noServico` é o streaming que já vem escolhido. */
+function formularioAMao({ nome, noServico, daTela, aoGuardar }) {
   let tipo = "filme";
-  const campoNome = h("input", { type: "text", required: true, maxlength: 120, value: nome, id: "mao-nome", autocomplete: "off" });
-  const campoAno = h("input", { type: "number", min: 1890, max: 2100, inputmode: "numeric", id: "mao-ano" });
-  const campoTempo = h("input", { type: "number", min: 1, max: 900, inputmode: "numeric", id: "mao-tempo" });
-  const onde = h("select", { id: "mao-onde" }, h("option", { value: "" }, "Não sei"), SERVICOS.map((s) => h("option", { value: s.id }, s.nome)));
+  const id = (campo) => `mao-${campo}-${daTela}`;
+  const campoNome = h("input", { type: "text", required: true, maxlength: 120, value: nome, id: id("nome"), autocomplete: "off" });
+  const campoAno = h("input", { type: "number", min: 1890, max: 2100, inputmode: "numeric", id: id("ano") });
+  const campoTempo = h("input", { type: "number", min: 1, max: 900, inputmode: "numeric", id: id("tempo") });
+  const onde = h("select", { id: id("onde") }, h("option", { value: "" }, "Não sei"), SERVICOS.map((s) => h("option", { value: s.id, selected: s.id === noServico }, s.nome)));
   return h("form", {
     class: "formulario",
     onsubmit: (evento) => {
@@ -30,151 +77,303 @@ function formularioAMao(nome, aoGuardar) {
       aoGuardar();
     },
   },
-    h("label", { for: "mao-nome" }, "Nome"), campoNome,
+    h("label", { for: id("nome") }, "Nome"), campoNome,
     segmentos({ rotulo: "Tipo", opcoes: [["filme", "Filme"], ["serie", "Série"]], valor: tipo, aoMudar: (t) => (tipo = t) }).el,
     h("div", { class: "lado-a-lado" },
-      h("div", null, h("label", { for: "mao-ano" }, "Ano"), campoAno),
-      h("div", null, h("label", { for: "mao-tempo" }, "Minutos"), campoTempo)),
-    h("label", { for: "mao-onde" }, "Onde está"), onde,
+      h("div", null, h("label", { for: id("ano") }, "Ano"), campoAno),
+      h("div", null, h("label", { for: id("tempo") }, "Minutos"), campoTempo)),
+    h("label", { for: id("onde") }, "Onde está"), onde,
     h("button", { type: "submit", class: "botao forte" }, "Pôr na lista"));
 }
 
-/** Com o TMDB, procura enquanto a pessoa digita; com o Claude, só quando ela manda. */
-export function criarBusca({ aoAbrir }) {
-  const campo = h("input", {
-    type: "search", id: "campo-busca", placeholder: "Buscar filme ou série", "aria-label": "Buscar filme ou série",
-    autocomplete: "off", autocapitalize: "sentences", enterkeyhint: "search", maxlength: 120,
-  });
+/**
+ * `nome` diz de que tela é a busca. `escopo()` devolve os streamings em que a pessoa procura: {ids, nomes, em}, com o `em`
+ * dito numa frase ("na Netflix"); null é em todos. `aoAbrir` recebe true quando os resultados tomam a tela, e false quando
+ * a tela volta.
+ */
+export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
+  const campo = h("input", { type: "search", id: `busca-${daTela}`, autocomplete: "off", autocapitalize: "sentences", enterkeyhint: "search", maxlength: 120 });
   const limpar = h("button", { type: "button", class: "botao-icone limpar", "aria-label": "Limpar a busca", hidden: true }, icone("fechar"));
-  const formulario = h("form", { class: "busca", role: "search" }, icone("busca"), campo, limpar);
+  const lupa = h("button", { type: "submit", class: "lupa", "aria-label": "Buscar" }, icone("busca"));
+  const formulario = h("form", { class: "busca", role: "search" }, campo, limpar, lupa);
 
-  const doDono = grade(linhaDeResultado, { classe: "linhas", rotulo: "Na sua lista" });
-  const deFora = grade(linhaDeResultado, { classe: "linhas", rotulo: "Resultados da busca" });
-  const tituloDoDono = h("h2", null, "Na sua lista");
-  const tituloDeFora = h("h2", null, "Para adicionar");
   const situacao = h("div", { class: "situacao", role: "status" });
-  const aMao = h("div", { class: "a-mao" });
-  const el = h("div", { class: "achados", hidden: true }, tituloDoDono, doDono.el, tituloDeFora, situacao, deFora.el, aMao);
+  const convite = h("div", { class: "situacao" });
+  const linha = (t) => linhaDeResultado(t, {
+    primeiros: () => escopo()?.ids || estado.ajustes.meus,
+    // Nos catálogos, quem diz que ainda não se sabe é o nome do grupo.
+    semOnde: (novo) => (escopo() ? "" : vendoOnde(novo) ? "Vendo onde está…" : "Ainda não sei onde está"),
+  });
+  const grupos = Array.from({ length: 4 }, () => {
+    const titulo = h("h2");
+    const nada = h("div", { class: "situacao" });
+    const linhas = grade(linha, { classe: "linhas" });
+    return { el: h("section", { class: "grupo", hidden: true }, titulo, nada, linhas.el), titulo, nada, linhas };
+  });
+  const mais = h("button", { type: "button", class: "botao", onclick: trazerMais }, "Mais resultados");
+  const aMao = h("div");
+  const el = h("div", { class: "achados", hidden: true }, convite, situacao, grupos.map((g) => g.el), h("div", { class: "pe-da-busca" }, mais, aMao));
 
-  let pedido = null;
   let relogio = null;
-  let achados = [];
+  let pedido = null;
+  /** Falta resposta: os nomes ainda chegam, ou já chegaram e falta o onde. */
+  let andamento = false;
+  /** Por que a busca não respondeu, nas palavras da tela. */
+  let falha = "";
+  /** O que a fonte respondeu para o texto `procurado`, no Claude com a pesquisa voltada para os streamings `procuradoEm`. */
+  let itens = [];
   let procurado = "";
-  /** A fonte pode chegar com o nome já digitado: aí a busca convida de novo. */
-  const comoEstaAFonte = () => estado.fonte || estado.procurandoFonte;
-  let fonteDoConvite = null;
+  let procuradoEm = [];
+  let pagina = 0;
+  let temMais = false;
+  /** O que o Claude já achou em outras pesquisas. */
+  let guardados = [];
+  /** Destes e da lista da pessoa, os que têm o texto no nome. */
+  let deAntes = [];
+  let daLista = [];
+  /** Para que texto e com que fonte a tela foi montada: mudou, ela começa de novo. */
+  let olhado = "";
+  let vista = "";
+  let comLista = false;
+  let dito = "";
+  let rolagem = 0;
 
   const texto = () => campo.value.trim();
+  const queFonte = () => estado.fonte?.nome || String(estado.procurandoFonte);
+  const emQuais = () => escopo()?.ids || [];
+  /** A resposta do TMDB vale para todos os streamings; o Claude procura pensando em alguns. */
+  const valeAqui = () => estado.fonte.automatica || emQuais().every((id) => procuradoEm.includes(id));
 
-  function mostrarDoDono() {
-    const meus = ordenar(filtrar(lista(), { texto: texto() }), "nome").slice(0, 6);
-    doDono.mostrar(meus);
-    tituloDoDono.hidden = !meus.length;
-    return meus;
+  /** Os grupos da tela: [nome, títulos]. Na inicial, o que já está na lista e o que não está; nos catálogos, por lugar. */
+  function emGrupos() {
+    const onde = escopo();
+    if (!onde) {
+      const emCima = new Set(daLista.map((t) => t.id));
+      return [["Na sua lista", daLista], ["Para adicionar", semRepetirObra([...itens, ...deAntes]).filter((t) => !emCima.has(naLista(t)?.id))]];
+    }
+    const todos = semRepetirObra([...itens, ...daLista, ...deAntes]);
+    const em = (lugar) => todos.filter((t) => lugarDo(t, onde.ids) === lugar);
+    return [
+      [onde.em[0].toUpperCase() + onde.em.slice(1), em("aqui")],
+      ["Em outros streamings", em("outros")],
+      ["Fora dos streamings", em("fora")],
+      [andamento ? "Vendo onde estão" : "Falta ver onde estão", em("sem-saber")],
+    ];
   }
 
-  function mostrarAchados() {
-    // O que já apareceu em cima, na lista da pessoa, não se repete embaixo.
-    const emCima = new Set(doDono.cartoes().keys());
-    const novos = achados.filter((t) => !emCima.has(naLista(t)?.id));
-    deFora.mostrar(novos);
-    tituloDeFora.hidden = !novos.length && !situacao.childNodes.length;
+  const frase = (dita, classe = "apoio") => h("p", { class: classe }, dita);
+
+  /** Passando para outro streaming, o que já veio só muda de grupo. Outra pesquisa, agora pensando nele, fica para quem quiser. */
+  const conferirAqui = () => (valeAqui() ? [] : [h("button", { type: "button", class: "botao", onclick: procurar }, icone("busca"), "Conferir com o Claude")]);
+
+  function desenhar() {
+    const { fonte } = estado;
+    const nome = texto();
+    const quais = emGrupos();
+    const vazio = !quais.some(([, titulos]) => titulos.length);
+    const parado = Boolean(fonte) && !andamento && !falha;
+    const respondido = parado && procurado === nome;
+    grupos.forEach((grupo, i) => {
+      const [titulo, titulos] = quais[i] || ["", []];
+      const nadaAqui = !i && escopo() && respondido && !vazio && !titulos.length;
+      grupo.el.hidden = !titulos.length && !nadaAqui;
+      grupo.titulo.textContent = titulo;
+      grupo.nada.replaceChildren(...(nadaAqui ? [frase(`Nada com esse nome ${escopo().em}.`), ...conferirAqui()] : []));
+      grupo.linhas.el.setAttribute("aria-label", titulo);
+      grupo.linhas.mostrar(titulos);
+    });
+    const convida = parado && !respondido && !fonte.automatica && nome.length >= MENOR_BUSCA;
+    convite.replaceChildren(...(convida ? [h("button", { type: "button", class: "botao forte largo", onclick: procurar }, icone("busca"), `Procurar "${nome}" com o Claude`)] : []));
+    dizer(oQueDizer({ vazio, respondido }));
+    formulario.classList.toggle("procurando", andamento);
+    mais.hidden = !temMais || andamento;
   }
 
-  function dizer(...conteudo) {
-    situacao.replaceChildren(...conteudo.filter(Boolean));
-    mostrarAchados();
+  /** Só troca a situação quando ela muda: o leitor de tela lê de novo o que é trocado ali. */
+  function dizer(partes) {
+    const agora = partes.map((p) => p.textContent).join("|");
+    if (agora === dito && partes.length === situacao.children.length) return;
+    dito = agora;
+    situacao.replaceChildren(...partes);
+  }
+
+  function oQueDizer({ vazio, respondido }) {
+    const { fonte } = estado;
+    if (!fonte) return [semFonte("buscar títulos novos")];
+    if (falha) return [frase(falha), h("button", { type: "button", class: "botao", onclick: procurar }, "Tentar de novo")];
+    if (andamento && !fonte.automatica) {
+      const quantos = itens.length;
+      const jaVeio = quantos ? `${plural(quantos, "título achado", "títulos achados")}. O Claude está vendo onde ${quantos === 1 ? "ele está" : "eles estão"}, e isso leva um ou dois minutos.`
+        : "O Claude está procurando. Primeiro vêm os nomes; depois, onde cada um está.";
+      return [frase(jaVeio, "apoio pesquisando"), h("button", { type: "button", class: "botao", onclick: () => pedido?.abort() }, "Parar")];
+    }
+    // Com resultado na tela, quem mostra que falta resposta é a lupa: uma frase que vai e vem empurraria as linhas.
+    if (andamento) return vazio ? [frase("Procurando…")] : [];
+    return respondido && vazio ? [frase(`Nada com o nome "${texto()}".`), ...conferirAqui()] : [];
+  }
+
+  /** Os da lista e os de antes que têm o texto no nome. As linhas ficam assim até o texto mudar, mesmo que a lista mude. */
+  function olharOQueTem() {
+    comLista = estado.pronto;
+    daLista = porNomeParecido(lista(), texto()).slice(0, DA_LISTA);
+    deAntes = porNomeParecido(guardados, texto()).slice(0, DE_ANTES);
+  }
+
+  async function lembrarDeAntes() {
+    if (estado.fonte?.automatica || !estado.guarda) return;
+    guardados = achadosDeAntes(await estado.guarda.lerCatalogos().catch(() => new Map()));
+    if (el.hidden) return;
+    olharOQueTem();
+    desenhar();
+  }
+
+  /** Pergunta ao TMDB onde está cada um. */
+  async function verOnde(titulos, meu) {
+    // Nos catálogos a resposta muda a linha de grupo: elas mudam todas juntas, para a tela não ficar pulando.
+    let juntas = Boolean(escopo());
+    const cansou = setTimeout(() => {
+      juntas = false;
+      if (meu === pedido) desenhar();
+    }, ESPERA_DO_ONDE);
+    await Promise.all(titulos.map(async (t) => {
+      const achado = await perguntarOnde(t, meu.signal);
+      if (!achado || meu !== pedido) return;
+      Object.assign(t, { onde: achado.onde, ondeEm: achado.ondeEm });
+      if (!juntas) desenhar();
+    }));
+    clearTimeout(cansou);
+  }
+
+  /** O que chegou na busca `meu`. A que a pessoa largou ainda diz onde está o que ela já pôs na lista. */
+  function receber(novos, meu) {
+    novos.forEach(saberOnde);
+    if (meu !== pedido) return;
+    itens = novos;
+    procurarNaLupa(meu, novos);
+    desenhar();
+  }
+
+  /** A busca de antes não interessa mais: o texto mudou, ou vai começar outra. */
+  function largar() {
+    clearTimeout(relogio);
+    if (pedido) {
+      pedido.abort();
+      procurarNaLupa(pedido, null);
+    }
+    pedido = null;
+    procurado = falha = "";
+    andamento = temMais = false;
+  }
+
+  async function procurar() {
+    const { fonte } = estado;
+    const nome = texto();
+    if (!fonte || nome.length < MENOR_BUSCA || (procurado === nome && (andamento || valeAqui()))) return;
+    largar();
+    const meu = (pedido = new AbortController());
+    procurado = nome;
+    procuradoEm = emQuais();
+    andamento = true;
+    procurarNaLupa(meu, []);
+    desenhar();
+    try {
+      const resposta = await fonte.buscar(nome, { sinal: meu.signal, servicos: escopo()?.nomes, aoChegar: (parciais) => receber(parciais, meu) });
+      receber(resposta.itens, meu);
+      if (!fonte.automatica) {
+        guardarAchados(resposta.itens);
+        guardados = [...resposta.itens.filter((t) => t.onde), ...guardados];
+      }
+      if (meu !== pedido) return;
+      pagina = 1;
+      ({ temMais } = resposta);
+      if (fonte.ondeAssistir) await verOnde(resposta.itens, meu);
+      if (meu !== pedido) return;
+      if (resposta.semOnde) falha = `${explicar(resposta.semOnde)} Faltou ver onde eles estão.`;
+    } catch (erro) {
+      if (meu !== pedido) return;
+      falha = explicar(erro);
+    } finally {
+      procurarNaLupa(meu, null);
+    }
+    andamento = false;
+    if (falha) procurado = "";
+    desenhar();
+  }
+
+  /** A página seguinte do TMDB. */
+  async function trazerMais() {
+    const meu = pedido;
+    mais.disabled = true;
+    try {
+      const resposta = await estado.fonte.buscar(procurado, { sinal: meu.signal, pagina: pagina + 1 });
+      if (meu !== pedido) return;
+      pagina++;
+      ({ temMais } = resposta);
+      andamento = true;
+      receber([...itens, ...resposta.itens], meu);
+      await verOnde(resposta.itens, meu);
+      if (meu !== pedido) return;
+      andamento = false;
+      desenhar();
+    } catch (erro) {
+      if (meu === pedido) avisar(explicar(erro));
+    } finally {
+      procurarNaLupa(meu, null);
+      mais.disabled = false;
+    }
   }
 
   function oferecerAMao() {
-    const nome = texto();
     aMao.replaceChildren(h("button", {
       type: "button", class: "botao", onclick: () => {
-        aMao.replaceChildren(formularioAMao(nome, fechar));
+        const ids = escopo()?.ids || [];
+        aMao.replaceChildren(formularioAMao({ nome: texto(), noServico: ids.length === 1 ? ids[0] : "", daTela, aoGuardar: fechar }));
         aMao.querySelector("input").focus();
       },
     }, icone("lapis"), "Cadastrar à mão"));
   }
 
-  /** Os streamings de cada resultado chegam depois do nome, um pedido para cada. */
-  async function mostrarOnde(titulos, sinal) {
-    await Promise.all(titulos.slice(0, RESULTADOS_COM_ONDE).map(async (t) => {
-      try {
-        t.onde = await estado.fonte.ondeAssistir(t, { sinal });
-        deFora.cartoes().get(t.id)?.mostrarOnde(t);
-      } catch {
-        // Sem essa resposta, a linha só fica sem as placas; a ficha pergunta de novo.
-      }
-    }));
-  }
-
-  async function procurar() {
-    clearTimeout(relogio);
-    const { fonte } = estado;
-    const nome = texto();
-    if (!fonte || nome.length < MENOR_BUSCA || nome === procurado) return;
-    pedido?.abort();
-    const meu = (pedido = new AbortController());
-    procurado = nome;
-    achados = [];
-    const parar = h("button", { type: "button", class: "botao", onclick: () => meu.abort() }, "Parar");
-    const andamento = (quantos) => (fonte.automatica
-      ? [h("p", { class: "apoio" }, "Procurando…")]
-      : [h("p", { class: "apoio pesquisando" }, quantos ? `O Claude está pesquisando. ${plural(quantos, "título achado", "títulos achados")}.` : "O Claude está pesquisando na internet. Pode levar um minuto."), parar]);
-    dizer(...andamento(0));
-    try {
-      const chegaram = await fonte.buscar(nome, {
-        sinal: meu.signal,
-        aoChegar: (parciais) => {
-          achados = parciais;
-          dizer(...andamento(parciais.length));
-        },
-      });
-      if (meu !== pedido) return;
-      achados = chegaram.slice(0, 20);
-      dizer(!achados.length && h("p", { class: "apoio" }, `Nada com o nome "${nome}".`));
-      if (fonte.ondeAssistir) mostrarOnde(achados, meu.signal);
-    } catch (erro) {
-      if (meu !== pedido) return;
-      procurado = "";
-      const parou = erro.name === "AbortError" || erro.motivo === "parou";
-      dizer(h("p", { class: "apoio" }, parou ? "Pesquisa parada." : explicar(erro)), h("button", { type: "button", class: "botao", onclick: procurar }, "Tentar de novo"));
+  function abrirOuFechar(aberta) {
+    if (el.hidden !== aberta) return;
+    if (aberta) {
+      rolagem = scrollY;
+      lembrarDeAntes();
     }
-  }
-
-  function convidar() {
-    const { fonte } = estado;
-    fonteDoConvite = comoEstaAFonte();
-    if (!fonte) return dizer(semFonte("buscar títulos novos"));
-    if (texto().length < MENOR_BUSCA || fonte.automatica) return dizer();
-    dizer(h("button", { type: "button", class: "botao forte largo", onclick: procurar }, icone("busca"), `Procurar "${texto()}" com o Claude`));
+    el.hidden = !aberta;
+    aoAbrir(aberta);
+    scrollTo(0, aberta ? 0 : rolagem);
   }
 
   function aoDigitar() {
-    const aberta = campo.value.trim().length > 0;
+    const nome = texto();
     limpar.hidden = !campo.value;
-    if (el.hidden === aberta) {
-      el.hidden = !aberta;
-      aoAbrir(aberta);
-    }
-    clearTimeout(relogio);
-    if (!aberta || texto() !== procurado) {
-      pedido?.abort();
-      pedido = null;
-      procurado = "";
-      achados = [];
-    }
-    if (!aberta) return;
-    mostrarDoDono();
-    if (texto() === procurado) return;
+    abrirOuFechar(nome.length > 0);
+    if (nome === olhado && queFonte() === vista) return;
+    olhado = nome;
+    vista = queFonte();
+    largar();
+    // Até a resposta nova chegar, ficam os que ainda servem: a tela não pisca a cada letra.
+    itens = nome ? filtrar(itens, { texto: nome }) : [];
+    if (!nome) return;
+    olharOQueTem();
     oferecerAMao();
-    convidar();
+    desenhar();
     if (estado.fonte?.automatica) relogio = setTimeout(procurar, PAUSA_DE_QUEM_DIGITA);
   }
 
   function fechar() {
     campo.value = "";
     aoDigitar();
+  }
+
+  /** O campo diz em que streamings a lupa procura. */
+  function dizerOnde() {
+    const dica = `Buscar ${escopo()?.em || "em todos os streamings"}`;
+    // O catálogo de outro streaming abre do começo.
+    if (dica !== campo.placeholder) rolagem = 0;
+    campo.placeholder = dica;
+    campo.setAttribute("aria-label", dica);
+    if (!el.hidden) desenhar();
   }
 
   campo.addEventListener("input", aoDigitar);
@@ -184,16 +383,19 @@ export function criarBusca({ aoAbrir }) {
   });
   formulario.addEventListener("submit", (evento) => {
     evento.preventDefault();
+    if (!texto()) return campo.focus();
     campo.blur();
     procurar();
   });
+  dizerOnde();
 
   return {
     formulario,
     el,
-    fechar,
     digitado: () => campo.value,
     aberta: () => !el.hidden,
+    /** A pessoa passou para outro streaming. */
+    aoTrocarEscopo: dizerOnde,
     /** Abre já procurando um nome, como o que veio do Compartilhar de outro aplicativo. */
     procurarPor(nome) {
       campo.value = nome;
@@ -202,13 +404,14 @@ export function criarBusca({ aoAbrir }) {
     },
     aoMudar() {
       if (el.hidden) return;
-      if (comoEstaAFonte() !== fonteDoConvite) {
-        convidar();
-        if (estado.fonte?.automatica) procurar();
+      if (queFonte() !== vista) {
+        lembrarDeAntes();
+        return aoDigitar();
       }
-      // Enquanto a pessoa vê os resultados, as linhas ficam onde estão: só o botão de cada uma muda.
-      doDono.atualizar();
-      deFora.atualizar();
+      if (estado.pronto !== comLista) olharOQueTem();
+      // O que está na lista pode ter ganhado o onde agora.
+      daLista = daLista.map((t) => estado.titulos.get(t.id) || t);
+      desenhar();
     },
   };
 }

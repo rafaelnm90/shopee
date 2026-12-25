@@ -213,11 +213,15 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     automatica: true,
     servicos,
 
-    async buscar(texto, { sinal } = {}) {
-      const resposta = await pedir("search/multi", { query: texto, language: LINGUA, include_adult: false, page: 1 }, sinal);
-      return (resposta.results || [])
-        .filter((i) => i.media_type === "movie" || i.media_type === "tv")
-        .map((i) => resumoDoItem(i, i.media_type === "movie" ? "filme" : "serie"));
+    /** Uma página dos títulos com o nome digitado. O TMDB não procura dentro de um streaming: onde cada um está vem do ondeAssistir. */
+    async buscar(texto, { sinal, pagina = 1 } = {}) {
+      const resposta = await pedir("search/multi", { query: texto, language: LINGUA, include_adult: false, page: pagina }, sinal);
+      return {
+        itens: (resposta.results || [])
+          .filter((i) => i.media_type === "movie" || i.media_type === "tv")
+          .map((i) => resumoDoItem(i, i.media_type === "movie" ? "filme" : "serie")),
+        temMais: pagina < (resposta.total_pages || 0),
+      };
     },
 
     async ondeAssistir(t, { sinal } = {}) {

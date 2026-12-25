@@ -2,8 +2,8 @@
 
 import { ErroDaFonte, avisar, h, icone, linhaCurta, plural, quando, semMovimento } from "./base.js";
 import { DO_NEON, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
-import { ondeVer } from "./filtros.js";
-import { adicionar, estado, naLista, novidadeDe, remover } from "./nucleo.js";
+import { ondeAlugar, ondeVer } from "./filtros.js";
+import { adicionar, estado, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
 import { dadosDoServico } from "./servicos.js";
 
 /** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
@@ -89,8 +89,7 @@ function rodapeDoCartaz(t) {
   const { meus } = estado.ajustes;
   const onde = ondeVer(t, meus);
   if (!onde.length) {
-    const pago = [...(t.onde?.aluguel || []), ...(t.onde?.compra || [])].length;
-    return h("span", { class: "placa apagada" }, h("span", null, pago ? "Só aluguel" : t.onde ? "Sem streaming" : "Onde está?"));
+    return h("span", { class: "placa apagada" }, h("span", null, ondeAlugar(t).length ? "Só aluguel" : t.onde ? "Sem streaming" : vendoOnde(t) ? "Procurando…" : "Onde está?"));
   }
   const p = placa(onde[0], { resto: onde.length > 1 ? `+${onde.length - 1}` : "" });
   if (meus.length && !meus.includes(onde[0].s)) p.classList.add("de-fora");
@@ -154,22 +153,33 @@ export function cartaoDoCatalogo(t) {
   return { el: h("li", null, elo, botao.el), atualizar: botao.atualizar };
 }
 
-/** A linha de um resultado da busca: aqui o nome, o ano e o streaming ajudam a escolher o título certo. */
-export function linhaDeResultado(t) {
-  lembrar(t);
+/**
+ * A linha de um resultado da busca: aqui o nome, o ano e o streaming ajudam a escolher o título certo. O onde pode chegar
+ * depois da linha. `primeiros()` são os streamings que aparecem antes, e `semOnde(t)`, o que dizer enquanto não se sabe.
+ */
+export function linhaDeResultado(t, { primeiros, semOnde }) {
   const botao = botaoDaLista(t);
   const onde = h("span", { class: "linha-onde" });
+  let escrito = "";
   const mostrarOnde = (novo) => {
-    const lista = ondeVer(novo, estado.ajustes.meus);
-    onde.replaceChildren(...lista.slice(0, 3).map((s) => placa(s)), ...(lista.length > 3 ? [h("span", { class: "apoio" }, `+${lista.length - 3}`)] : []));
-    if (!lista.length && novo.onde) onde.replaceChildren(h("span", { class: "apoio" }, (novo.onde.aluguel || []).length || (novo.onde.compra || []).length ? "Só para alugar ou comprar" : "Em nenhum streaming agora"));
+    const lista = ondeVer(novo, primeiros());
+    const resto = lista.length > 3 ? `+${lista.length - 3}` : "";
+    const texto = lista.length ? resto : !novo.onde ? semOnde(novo) : ondeAlugar(novo).length ? "Só para alugar ou comprar" : "Em nenhum streaming agora";
+    const agora = [...lista.map((s) => s.s), texto].join();
+    if (agora === escrito) return;
+    escrito = agora;
+    onde.replaceChildren(...lista.slice(0, 3).map((s) => placa(s)), ...(texto ? [h("span", { class: "apoio" }, texto)] : []));
   };
-  mostrarOnde(t);
+  const atualizar = (novo) => {
+    if (novo) mostrarOnde(lembrar(novo));
+    botao.atualizar();
+  };
+  atualizar(t);
   const elo = h("a", { class: "linha-elo", href: `#t-${t.id}` },
     h("span", { class: "quadro" }, cartaz(t, "w185")),
     h("span", { class: "linha-texto" }, h("strong", null, t.titulo), h("span", { class: "apoio" }, linhaCurta(t)), onde),
   );
-  return { el: h("li", { class: "linha" }, elo, botao.el), atualizar: botao.atualizar, mostrarOnde };
+  return { el: h("li", { class: "linha" }, elo, botao.el), atualizar };
 }
 
 /** Uma lista de cartões que troca só o que mudou: o cartaz que continua na tela não pisca nem carrega de novo. */
@@ -178,7 +188,6 @@ export function grade(criar, { classe = "grade", rotulo } = {}) {
   let cartoes = new Map();
   return {
     el,
-    cartoes: () => cartoes,
     mostrar(titulos) {
       const novos = new Map();
       for (const t of titulos) {

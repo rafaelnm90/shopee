@@ -12,7 +12,7 @@ import { avisar, h, icone } from "./js/base.js";
 import { fonteClaude } from "./js/claude.js";
 import { criarFicha } from "./js/ficha.js";
 import { guardaDaNuvem, guardaDoClaude } from "./js/guarda.js";
-import { acharPaginasDaLista, conferirOnde, estado, ligarFonte, ligarGuarda, ouvir } from "./js/nucleo.js";
+import { acharPaginasDaLista, conferirOnde, estado, ligarFonte, ligarGuarda, ouvir, procurarOQueFalta } from "./js/nucleo.js";
 import { explicar } from "./js/pecas.js";
 import { criarPorta } from "./js/porta.js";
 import { pedirAoServidor } from "./js/servidor.js";
@@ -226,8 +226,9 @@ function iniciarNoCelular() {
 
 async function iniciarNoClaude() {
   // Uma versão nova do app recarrega a página de quem está com ele aberto: o que a pessoa digitava na busca volta.
-  window.claude.hot?.snapshot?.(() => ({ busca: telas.lista.digitado() }));
-  window.claude.hot?.ready?.((antes) => antes?.busca && telas.lista.procurarPor(antes.busca));
+  const comBusca = ["lista", "catalogos"];
+  window.claude.hot?.snapshot?.(() => ({ buscas: comBusca.map((nome) => telas[nome].digitado()) }));
+  window.claude.hot?.ready?.((antes) => comBusca.forEach((nome, i) => antes?.buscas?.[i] && telas[nome].procurarPor(antes.buscas[i])));
   const demora = setTimeout(() => avisar("Está demorando para abrir a sua lista. Confira a internet."), 10_000);
   window.claude.use("sample").then(async (sample) => ligarFonte(sample ? await fonteClaude(sample) : null)).catch(() => ligarFonte(null));
   const db = await window.claude.use("db").catch(() => null);
@@ -244,7 +245,7 @@ async function iniciarNoClaude() {
   const pararDeEsperar = ouvir(() => {
     if (!estado.confirmado || !estado.fonte) return;
     pararDeEsperar();
-    acharPaginasDaLista();
+    procurarOQueFalta();
   });
   ligarGuarda(guardaDoClaude(db), { aoFalhar: (motivo) => avisar(explicar(motivo)) });
 }

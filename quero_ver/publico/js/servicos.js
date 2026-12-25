@@ -9,26 +9,26 @@
 import { normalizar } from "./base.js";
 
 /**
- * A ordem é a dos botões quando ainda não se sabe o que a pessoa assina. `busca` recebe o título já codificado; o serviço
- * que não aceita o nome no endereço da busca abre no `inicio`.
+ * A ordem é a dos botões quando ainda não se sabe o que a pessoa assina. `artigo` é o que vai antes do nome numa frase.
+ * `busca` recebe o título já codificado; o serviço que não aceita o nome no endereço da busca abre no `inicio`.
  */
 export const SERVICOS = [
-  { id: "netflix", nome: "Netflix", cor: "#c11119", tinta: "#ffffff", casa: /netflix/i, busca: (t) => `https://www.netflix.com/search?q=${t}` },
-  { id: "prime", nome: "Prime Video", cor: "#0b74c4", tinta: "#ffffff", casa: /^(amazon )?prime video|^amazon video/i, busca: (t) => `https://www.primevideo.com/search?phrase=${t}` },
-  { id: "hbomax", nome: "HBO Max", cor: "#08070d", tinta: "#ffffff", casa: /^hbo( max)?$|^max$/i, inicio: "https://play.hbomax.com/" },
-  { id: "disney", nome: "Disney+", cor: "#11276f", tinta: "#ffffff", casa: /^disney/i, inicio: "https://www.disneyplus.com/pt-br" },
-  { id: "globoplay", nome: "Globoplay", cor: "#ff5a2b", tinta: "#2a0900", casa: /globoplay/i, busca: (t) => `https://globoplay.globo.com/busca/?q=${t}` },
-  { id: "apple", nome: "Apple TV", cor: "#e9e9ee", tinta: "#111114", casa: /^apple tv/i, busca: (t) => `https://tv.apple.com/br/search?term=${t}` },
-  { id: "paramount", nome: "Paramount+", cor: "#0b57e0", tinta: "#ffffff", casa: /^paramount/i, inicio: "https://www.paramountplus.com/br/search/" },
-  { id: "crunchyroll", nome: "Crunchyroll", cor: "#f47521", tinta: "#1c0a00", casa: /crunchyroll/i, busca: (t) => `https://www.crunchyroll.com/pt-br/search?q=${t}` },
-  { id: "telecine", nome: "Telecine", cor: "#8c1230", tinta: "#ffffff", casa: /telecine/i, busca: (t) => `https://globoplay.globo.com/busca/?q=${t}` },
-  { id: "claro", nome: "Claro tv+", cor: "#c8201a", tinta: "#ffffff", casa: /^claro/i, inicio: "https://www.clarotvmais.com.br/" },
-  { id: "mubi", nome: "MUBI", cor: "#f2efe6", tinta: "#001489", casa: /^mubi/i, inicio: "https://mubi.com/pt/br" },
-  { id: "looke", nome: "Looke", cor: "#5b2a86", tinta: "#ffffff", casa: /^looke/i, inicio: "https://www.looke.com.br/" },
-  { id: "mercadoplay", nome: "Mercado Play", cor: "#ffe600", tinta: "#23285f", casa: /^mercado ?play/i, inicio: "https://play.mercadolivre.com.br/" },
-  { id: "pluto", nome: "Pluto TV", cor: "#fff200", tinta: "#111114", casa: /^pluto/i, inicio: "https://pluto.tv/br" },
-  { id: "youtube", nome: "YouTube", cor: "#d90429", tinta: "#ffffff", casa: /^youtube/i, busca: (t) => `https://www.youtube.com/results?search_query=${t}` },
-  { id: "google", nome: "Google Play", cor: "#2f6fed", tinta: "#ffffff", casa: /^google/i, busca: (t) => `https://play.google.com/store/search?c=movies&q=${t}` },
+  { id: "netflix", nome: "Netflix", artigo: "a", cor: "#c11119", tinta: "#ffffff", casa: /netflix/i, busca: (t) => `https://www.netflix.com/search?q=${t}` },
+  { id: "prime", nome: "Prime Video", artigo: "o", cor: "#0b74c4", tinta: "#ffffff", casa: /^(amazon )?prime video|^amazon video/i, busca: (t) => `https://www.primevideo.com/search?phrase=${t}` },
+  { id: "hbomax", nome: "HBO Max", artigo: "a", cor: "#08070d", tinta: "#ffffff", casa: /^hbo( max)?$|^max$/i, inicio: "https://play.hbomax.com/" },
+  { id: "disney", nome: "Disney+", artigo: "o", cor: "#11276f", tinta: "#ffffff", casa: /^disney/i, inicio: "https://www.disneyplus.com/pt-br" },
+  { id: "globoplay", nome: "Globoplay", artigo: "o", cor: "#ff5a2b", tinta: "#2a0900", casa: /globoplay/i, busca: (t) => `https://globoplay.globo.com/busca/?q=${t}` },
+  { id: "apple", nome: "Apple TV", artigo: "a", cor: "#e9e9ee", tinta: "#111114", casa: /^apple tv/i, busca: (t) => `https://tv.apple.com/br/search?term=${t}` },
+  { id: "paramount", nome: "Paramount+", artigo: "o", cor: "#0b57e0", tinta: "#ffffff", casa: /^paramount/i, inicio: "https://www.paramountplus.com/br/search/" },
+  { id: "crunchyroll", nome: "Crunchyroll", artigo: "a", cor: "#f47521", tinta: "#1c0a00", casa: /crunchyroll/i, busca: (t) => `https://www.crunchyroll.com/pt-br/search?q=${t}` },
+  { id: "telecine", nome: "Telecine", artigo: "o", cor: "#8c1230", tinta: "#ffffff", casa: /telecine/i, busca: (t) => `https://globoplay.globo.com/busca/?q=${t}` },
+  { id: "claro", nome: "Claro tv+", artigo: "o", cor: "#c8201a", tinta: "#ffffff", casa: /^claro/i, inicio: "https://www.clarotvmais.com.br/" },
+  { id: "mubi", nome: "MUBI", artigo: "a", cor: "#f2efe6", tinta: "#001489", casa: /^mubi/i, inicio: "https://mubi.com/pt/br" },
+  { id: "looke", nome: "Looke", artigo: "o", cor: "#5b2a86", tinta: "#ffffff", casa: /^looke/i, inicio: "https://www.looke.com.br/" },
+  { id: "mercadoplay", nome: "Mercado Play", artigo: "o", cor: "#ffe600", tinta: "#23285f", casa: /^mercado ?play/i, inicio: "https://play.mercadolivre.com.br/" },
+  { id: "pluto", nome: "Pluto TV", artigo: "a", cor: "#fff200", tinta: "#111114", casa: /^pluto/i, inicio: "https://pluto.tv/br" },
+  { id: "youtube", nome: "YouTube", artigo: "o", cor: "#d90429", tinta: "#ffffff", casa: /^youtube/i, busca: (t) => `https://www.youtube.com/results?search_query=${t}` },
+  { id: "google", nome: "Google Play", artigo: "o", cor: "#2f6fed", tinta: "#ffffff", casa: /^google/i, busca: (t) => `https://play.google.com/store/search?c=movies&q=${t}` },
 ];
 
 const POR_ID = new Map(SERVICOS.map((s) => [s.id, s]));
@@ -55,6 +55,14 @@ export function servicoPeloNome(nomeOriginal) {
 export function dadosDoServico(id, nome) {
   return POR_ID.get(id) || { id, nome: nome || id.replace(/^x-/, "").replace(/-/g, " "), cor: "#3f3aa0", tinta: "#ffffff" };
 }
+
+/** O nome numa frase: "na Netflix", "do Globoplay". O que não está na lista fica com "em" e "de", que servem a qualquer um. */
+const naFrase = (letra, semArtigo) => (id, nome) => {
+  const dados = dadosDoServico(id, nome);
+  return dados.artigo ? `${letra}${dados.artigo} ${dados.nome}` : `${semArtigo} ${dados.nome}`;
+};
+export const noServico = naFrase("n", "em");
+export const doServico = naFrase("d", "de");
 
 /** Junta os nomes repetidos do mesmo serviço; o assinado direto vale mais que o canal dentro de outro. */
 export function semRepetir(servicos) {

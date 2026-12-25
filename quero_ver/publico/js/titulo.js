@@ -3,6 +3,7 @@
  * que volta dela ou de uma cópia de segurança, que pode ter sido mexida ou vir de uma versão antiga do app.
  */
 
+import { normalizar } from "./base.js";
 import { NOMES_DOS_GENEROS } from "./generos.js";
 import { paginaNoServico } from "./servicos.js";
 
@@ -56,6 +57,8 @@ const CAMPOS = {
   trailer: (v) => (typeof v === "string" && /^[\w-]{5,20}$/.test(v) ? v : null),
   onde,
   ondeEm: numero,
+  // Quando o app perguntou onde ele está e ninguém soube dizer.
+  perguntadoEm: numero,
   // Quando o app procurou a página do título nos streamings, com ou sem sucesso.
   paginasEm: numero,
   wikidata: (v) => (typeof v === "string" && /^Q\d{1,12}$/.test(v) ? v : null),
@@ -76,4 +79,12 @@ export function tituloConferido(bruto) {
   if (!bruto || typeof bruto !== "object") return null;
   const t = semVazios(Object.fromEntries(Object.entries(CAMPOS).map(([campo, conferir]) => [campo, conferir(bruto[campo])])));
   return t.id && t.titulo ? t : null;
+}
+
+/** Se os dois são a mesma obra, venham de onde vierem: o tipo, um dos nomes e o ano, com um de folga. O número do TMDB decide sozinho. */
+export function mesmaObra(a, b) {
+  if (a.tipo !== b.tipo) return false;
+  if (a.tmdb && b.tmdb) return a.tmdb === b.tmdb;
+  const nomes = (t) => [t.titulo, t.original].filter(Boolean).map(normalizar);
+  return nomes(a).some((n) => nomes(b).includes(n)) && (!a.ano || !b.ano || Math.abs(a.ano - b.ano) <= 1);
 }

@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ErroDaFonte, duracao, idDoNome, linhaCurta } from "../publico/js/base.js";
-import { cartazesDaFita, contar, filtrar, jaAchados, oQueTemNaLista, ondeVer, ordenar, porGosto, porVerNaOrdem, sortear } from "../publico/js/filtros.js";
+import { achadosDeAntes, cartazesDaFita, contar, filtrar, jaAchados, lugarDo, oQueTemNaLista, ondeVer, ordenar, porGosto, porNomeParecido, porVerNaOrdem, sortear } from "../publico/js/filtros.js";
 import * as nucleo from "../publico/js/nucleo.js";
-import { tituloConferido } from "../publico/js/titulo.js";
+import { mesmaObra, tituloConferido } from "../publico/js/titulo.js";
 
 const { estado } = nucleo;
 const UM_DIA = 86_400_000;
@@ -130,7 +130,7 @@ test("a cópia de segurança volta inteira, sem repetir o que já está na lista
 test("os títulos trazidos do Claude viram os do TMDB, com o que a pessoa já tinha marcado", async () => {
   nucleo.marcarVisto({ id: "claude-duna-2021", tipo: "filme", titulo: "Duna", ano: 2021 });
   nucleo.adicionar({ id: "manual-fita", tipo: "filme", titulo: "Fita do casamento" });
-  estado.fonte = { nome: "tmdb", buscar: async (nome) => (nome === "Duna" ? [{ ...duna, id: "filme-9", ano: 1984, tmdb: 9 }, duna] : []), detalhar: async (t) => ({ ...t, completo: true }) };
+  estado.fonte = { nome: "tmdb", buscar: async (nome) => ({ itens: nome === "Duna" ? [{ ...duna, id: "filme-9", ano: 1984, tmdb: 9 }, duna] : [] }), detalhar: async (t) => ({ ...t, completo: true }) };
   assert.equal(await nucleo.casarComTmdb(), 1);
   assert.deepEqual(nucleo.lista().map((t) => [t.id, t.estado]).sort(), [["filme-438631", "visto"], ["manual-fita", "quero"]]);
   assert.ok(!guardados.has("claude-duna-2021"));
@@ -167,6 +167,30 @@ test("o que o Claude já achou serve para as outras escolhas, sem repetir e sem 
   assert.deepEqual(ids({ ids: ["netflix"], tipo: "filme" }), [[], []]);
   assert.deepEqual(ids({ ids: [], genero: "Ficção científica" }), [[], ["filme-438631"]]);
   assert.deepEqual(ids({}), [[], ["filme-438631", "serie-70523", "serie-2"]], "sem streaming escolhido, vale qualquer um");
+});
+
+test("para a busca, o achado de antes vale pela data de quando se viu onde ele está", () => {
+  const agora = 100 * UM_DIA;
+  const guardados = new Map([["busca", { em: agora, itens: [{ ...dark, ondeEm: agora - 40 * UM_DIA }, { ...duna, ondeEm: agora - UM_DIA }] }], ["mubi", { em: agora - 2 * UM_DIA, itens: [{ ...duna, nota: 1 }] }]]);
+  assert.deepEqual(achadosDeAntes(guardados, agora).map((t) => [t.titulo, t.nota]), [["Duna", 7.8]]);
+});
+
+test("a busca põe o nome igual na frente, depois o que começa com ele e o que tem ele no meio", () => {
+  const titulos = ["A Matrix de Ouro", "Automatrix", "Matrix Reloaded", "Matrix", "Outro"].map((titulo) => ({ titulo }));
+  assert.deepEqual(porNomeParecido([...titulos, { titulo: "Ruptura", original: "Matrix: Severance" }], "matríx").map((t) => t.titulo), ["Matrix", "Matrix Reloaded", "Ruptura", "A Matrix de Ouro", "Automatrix"]);
+  assert.deepEqual(porNomeParecido(titulos, "  "), []);
+});
+
+test("a busca de um streaming separa o que está nele, o que está em outros, o que está fora e o que falta ver", () => {
+  const so = (onde) => lugarDo({ onde }, ["netflix", "prime"]);
+  assert.deepEqual([em("hbomax", "prime"), { gratis: [{ s: "netflix", nome: "Netflix" }] }, em("hbomax"), { aluguel: [{ s: "prime", nome: "Prime Video" }] }, em(), null].map(so), ["aqui", "aqui", "outros", "fora", "fora", "sem-saber"]);
+});
+
+test("a mesma obra em duas fontes: um dos nomes e o ano, com um de folga; o número do TMDB decide sozinho", () => {
+  const doClaude = { id: "claude-dune-2020", tipo: "filme", titulo: "Dune", ano: 2020 };
+  assert.ok(mesmaObra(duna, doClaude) && mesmaObra(duna, { ...doClaude, ano: null }));
+  assert.ok(!mesmaObra(duna, { ...doClaude, ano: 1984 }) && !mesmaObra(duna, { ...doClaude, tipo: "serie" }) && !mesmaObra(duna, { ...doClaude, titulo: "Dark" }));
+  assert.ok(!mesmaObra(duna, { ...duna, tmdb: 9 }));
 });
 
 test("as sugestões vêm do que mais combina com a lista para o que menos combina", () => {
@@ -307,6 +331,47 @@ test("sem resposta na procura das páginas, nada é guardado, e a mesma procura 
   assert.equal(vezes, 1, "o limite acabou: a segunda leva nem é pedida");
   assert.equal(guardados.get("claude-x-11").paginasEm, undefined);
   assert.ok(!nucleo.procurandoPagina({ id: "claude-x-11" }));
+});
+
+test("o título que entrou na lista antes de se saber onde está: a busca diz quando acha, ou o app pergunta depois", async () => {
+  const semOnde = (id, titulo) => ({ id, titulo, tipo: "filme", ano: 2020 });
+  const perguntas = [];
+  const lugares = { "claude-b": em("netflix"), "claude-c": em() };
+  estado.fonte = { ondeEstao: async (titulos) => {
+    perguntas.push(titulos.map((t) => t.id));
+    assert.ok(titulos.every(nucleo.vendoOnde), "a caixinha diz que está procurando");
+    if (perguntas.length === 1) nucleo.adicionar(semOnde("claude-e", "E"));
+    return new Map(titulos.filter((t) => lugares[t.id]).map((t) => [t.id, { onde: lugares[t.id], ondeEm: 7, completo: true }]));
+  } };
+  for (const letra of ["a", "b", "c", "d"]) nucleo.adicionar(semOnde(`claude-${letra}`, letra.toUpperCase()));
+  nucleo.adicionar({ ...semOnde("manual-fita", "Fita") });
+  nucleo.marcarVisto(semOnde("claude-v", "V"));
+
+  const busca = {};
+  nucleo.procurarNaLupa(busca, [semOnde("claude-a", "A"), duna]);
+  assert.deepEqual(["claude-a", duna.id].map((id) => nucleo.vendoOnde({ id })), [true, false]);
+  nucleo.saberOnde({ ...semOnde("claude-a", "A"), onde: em("hbomax"), ondeEm: 6 });
+  nucleo.saberOnde(duna);
+  nucleo.procurarNaLupa(busca, null);
+  assert.ok(!nucleo.vendoOnde({ id: "claude-a" }));
+  assert.deepEqual([guardados.get("claude-a").onde.assinatura[0].s, guardados.has(duna.id)], ["hbomax", false], "a busca não põe ninguém na lista");
+  nucleo.saberOnde({ ...semOnde("claude-a", "A"), onde: em("mubi") });
+  assert.equal(guardados.get("claude-a").onde.assinatura[0].s, "hbomax", "o que já se sabe fica");
+
+  await nucleo.acharOndeDaLista();
+  assert.deepEqual(perguntas.map((p) => p.sort()), [["claude-b", "claude-c", "claude-d"], ["claude-e"]], "sem o cadastrado à mão, o já visto e o que já tem onde");
+  assert.deepEqual([guardados.get("claude-b").onde.assinatura[0].s, guardados.get("claude-b").completo, Boolean(guardados.get("claude-c").onde)], ["netflix", true, true]);
+  assert.ok(!guardados.get("claude-d").onde && guardados.get("claude-d").perguntadoEm, "o que ninguém achou não é perguntado em toda abertura");
+  await nucleo.acharOndeDaLista();
+  assert.equal(perguntas.length, 2);
+  await nucleo.acharOndeDaLista(Date.now() + 4 * UM_DIA);
+  assert.deepEqual(perguntas.at(-1).sort(), ["claude-d", "claude-e"], "dias depois, pergunta de novo");
+
+  estado.fonte = { ondeEstao: async () => Promise.reject(new ErroDaFonte("limite")) };
+  nucleo.adicionar(semOnde("claude-f", "F"));
+  await nucleo.acharOndeDaLista();
+  assert.equal(guardados.get("claude-f").perguntadoEm, undefined, "sem resposta, continua por perguntar");
+  assert.ok(!nucleo.vendoOnde({ id: "claude-f" }));
 });
 
 test("o que é guardado só leva campos conhecidos e conferidos", () => {

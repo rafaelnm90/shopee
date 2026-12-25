@@ -520,6 +520,89 @@ describe("no celular", { concurrency: 4 }, () => {
     await b.fechar();
   });
 
+  naCasa("a lupa dos catálogos: o streaming escolhido vem primeiro, e tocar em outro só muda os grupos", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const nomes = (grupo) => pagina.getByRole("list", { name: grupo, exact: true }).locator(".linha strong").allInnerTexts();
+    const titulo = (grupo) => pagina.getByRole("heading", { name: grupo, exact: true }).waitFor();
+    const catalogo = pagina.getByRole("list", { name: "Títulos do catálogo" });
+    await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
+    await elo("Catálogos").click();
+    await catalogo.getByRole("link").first().waitFor();
+    await pagina.evaluate(() => scrollTo(0, 420));
+    await pagina.getByRole("searchbox", { name: "Buscar nos seus streamings" }).fill("duna");
+    await titulo("Nos seus streamings");
+    assert.deepEqual([await nomes("Nos seus streamings"), await catalogo.count(), await pagina.evaluate(() => scrollY)], [["Duna", "Duna: Parte Dois"], 0, 0]);
+    await botao("Limpar a busca").click();
+    await catalogo.waitFor();
+    assert.equal(await pagina.evaluate(() => scrollY), 420, "fechar a lupa volta ao ponto do catálogo");
+
+    await pagina.getByRole("searchbox").fill("duna");
+    await titulo("Nos seus streamings");
+    const pedidos = () => casa.mundo.pedidos.filter((p) => /search|watch\/providers/.test(p)).length;
+    const antes = pedidos();
+    await botao("Netflix").click();
+    await titulo("Em outros streamings");
+    assert.deepEqual([await nomes("Na Netflix"), await nomes("Em outros streamings")], [["Duna: Parte Dois"], ["Duna"]]);
+    assert.equal(await pagina.getByRole("searchbox", { name: "Buscar na Netflix" }).inputValue(), "duna");
+    await botao("Disney+").click();
+    await pagina.getByText("Nada com esse nome no Disney+.").waitFor();
+    assert.equal(await botao("Conferir com o Claude").count(), 0);
+    assert.equal(pedidos(), antes, "o que veio serve para qualquer streaming");
+    await c.fiscalizar("a lupa do catálogo");
+    await botao("Pôr Duna na lista").click();
+    await botao("Tirar Duna da lista").waitFor();
+    await botao("Limpar a busca").click();
+    await elo(/^O Urso,/, catalogo).first().waitFor();
+    assert.ok((await c.cartazes("Títulos do catálogo")).every((n) => n.startsWith("O Urso")), "o catálogo que abre é o do streaming escolhido na lupa");
+
+    await pagina.getByRole("searchbox").fill("hered");
+    await titulo("Fora dos streamings");
+    await pagina.getByText("Só para alugar ou comprar").waitFor();
+    await pagina.getByRole("searchbox").fill("zzzz");
+    await pagina.getByText('Nada com o nome "zzzz".').waitFor();
+    await botao("Cadastrar à mão").click();
+    assert.equal(await pagina.getByLabel("Onde está").inputValue(), "disney", "o cadastro já vem com o streaming da tela");
+    await c.fechar();
+  });
+
+  naCasa("a lupa da tela inicial: a lista da pessoa na frente, o onde de cada um e o resto dos resultados", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    const linhas = (grupo) => pagina.getByRole("list", { name: grupo, exact: true }).locator(".linha");
+    await primeiraVez(c, { assina: ["Netflix"] });
+    await porNaLista(c, "Matrix Resurrections");
+    const campo = pagina.getByRole("searchbox", { name: "Buscar em todos os streamings" });
+    await campo.fill("matrix");
+    await pagina.getByText("Em nenhum streaming agora").or(pagina.getByText("Só para alugar ou comprar")).first().waitFor();
+    assert.match((await linhas("Na sua lista").allInnerTexts()).join(), /^Matrix Resurrections\s+2021 · Filme.*\s+Netflix$/);
+    assert.deepEqual(await linhas("Para adicionar").locator("strong").allInnerTexts(), ["Matrix", "Matrix Reloaded", "Matrix Revolutions"]);
+    // Tirado da lista, continua no lugar, para o Desfazer estar à mão.
+    await botao("Tirar Matrix Resurrections da lista").click();
+    await botao("Pôr Matrix Resurrections na lista", linhas("Na sua lista")).waitFor();
+    await c.fiscalizar("a lupa da tela inicial");
+
+    await campo.fill("the");
+    await botao("Mais resultados").click();
+    await pagina.waitForFunction(() => document.querySelectorAll('[aria-label="Para adicionar"] .linha').length === 7);
+    await botao("Mais resultados").waitFor({ state: "hidden" });
+    assert.ok(await pagina.evaluate(async () => {
+      const { vendoOnde } = await import("/js/nucleo.js");
+      const { conhecidos } = await import("/js/pecas.js");
+      const acabou = () => conhecidos.size > 7 && ![...conhecidos.values()].some(vendoOnde);
+      for (let i = 0; i < 40 && !acabou(); i++) await new Promise((pronto) => setTimeout(pronto, 50));
+      return acabou();
+    }), "a lupa avisa que acabou de ver o onde também no Mais resultados");
+    casa.mundo.fora = true;
+    await campo.fill("the b");
+    await pagina.getByText("Sem internet agora.").waitFor();
+    assert.deepEqual(await linhas("Para adicionar").locator("strong").allInnerTexts(), ["O Urso"], "o que já tinha vindo continua na tela");
+    casa.mundo.fora = false;
+    await botao("Tentar de novo").click();
+    await pagina.getByText("Sem internet agora.").waitFor({ state: "hidden" });
+    await c.fechar();
+  });
+
   naCasa("sem a chave do TMDB, dá para cadastrar à mão e pôr a chave depois", async (casa, abrir) => {
     const c = await abrir();
     const { pagina, botao, elo } = c;
@@ -545,8 +628,8 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Mercado Play").click();
     await pagina.getByRole("heading", { name: "Mercado Play não tem catálogo aqui" }).waitFor();
     await c.fiscalizar("streaming sem catálogo");
-    await elo("Ir para a busca").click();
-    await pagina.getByRole("searchbox").waitFor();
+    await pagina.getByText("Os títulos dele você acha pelo nome, na lupa.").waitFor();
+    await pagina.getByRole("searchbox", { name: "Buscar no Mercado Play" }).waitFor();
     await c.fechar();
   });
 });

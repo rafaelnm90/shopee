@@ -13,6 +13,7 @@ after(() => Promise.all([navegador.close(), casa.fechar()]));
 const abrir = (opcoes) => abrirCelular(navegador, casa, { ...opcoes, claude: true });
 /** Muda o Claude de mentira no meio do teste: demora, erro... */
 const mandar = (pagina, campos) => pagina.evaluate((c) => Object.assign(window.mentira, c), campos);
+/** Quantos pedidos saíram de um toque da pessoa. A busca por um nome são dois: os nomes e o onde. */
 const pedidos = (pagina) => pagina.evaluate(() => window.mentira.pedidos.length);
 
 describe("dentro do Claude", { concurrency: 4 }, () => {
@@ -33,10 +34,13 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
       await c.fiscalizar("prateleiras");
 
       await elo("Catálogos").click();
+      await botao("Globoplay").click();
       await pagina.getByText("Este catálogo ainda não foi montado").waitFor();
       await c.fiscalizar("catálogo por montar");
+      await botao("Os meus").click();
+      await botao("Tirar Duna da lista").waitFor();
       await mandar(pagina, { demora: 1500 });
-      await botao("Montar o catálogo").click();
+      await botao("Trazer mais títulos").click();
       await pagina.getByText("O Claude está pesquisando na internet.").waitFor();
       await c.fiscalizar("esperando a pesquisa");
       await mandar(pagina, { demora: 5 });
@@ -44,7 +48,7 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
       assert.equal(await botao("Tirar Duna da lista").count(), 1, "o que já está na lista aparece marcado");
       await botao("Pôr Dark na lista").click();
       await c.fiscalizar("catálogo montado");
-      assert.equal(await pedidos(pagina), 2);
+      assert.equal(await pedidos(pagina), 3);
 
       await pagina.reload();
       await botao("Trazer mais títulos").waitFor();
@@ -87,12 +91,12 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
 
     await elo("Catálogos").click();
     await mandar(pagina, { demora: 400 });
-    await botao("Montar o catálogo").click();
+    await botao("Trazer mais títulos").click();
     await pagina.getByText(/títulos? até agora/).waitFor();
     await botao("Parar").click();
     await pagina.getByRole("list", { name: "Títulos do catálogo" }).getByRole("link").first().waitFor();
     await mandar(pagina, { erro: "rate_limited", razao: "usage_limit", demora: 5 });
-    await botao("HBO Max").click();
+    await botao("Disney+").click();
     await botao("Montar o catálogo").click();
     await pagina.getByText("O limite do Claude acabou por agora.").waitFor();
     await mandar(pagina, { erro: null, resposta: { titulos: [] } });
@@ -182,16 +186,121 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
-  /** Procura com o Claude e põe na lista. */
+  /** Procura com o Claude, espera ele dizer onde está e põe na lista. */
   const porNaLista = async ({ pagina, botao }, ...nomes) => {
     for (const nome of nomes) {
       await pagina.getByRole("searchbox").fill(nome);
       await botao(`Procurar "${nome}" com o Claude`).click();
+      await pagina.locator(".linha .placa").first().waitFor();
       await botao(`Pôr ${nome} na lista`).click();
     }
     await botao("Limpar a busca").click();
   };
   const naPlaca = ({ pagina }, nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+
+  test("a lupa: os nomes vêm na frente, o onde chega depois, e a ficha aberta no meio também recebe", async () => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await escolherStreamings(c, ["Netflix", "HBO Max"]);
+    await mandar(pagina, { demora: 5, demoraDoOnde: 1500 });
+    await pagina.getByRole("searchbox", { name: "Buscar em todos os streamings" }).fill("duna");
+    await botao("Buscar").click();
+    await pagina.getByText("1 título achado. O Claude está vendo onde ele está").waitFor();
+    await pagina.locator(".linha", { hasText: "Vendo onde está…" }).waitFor();
+    await c.fiscalizar("vendo onde está");
+    await elo(/^Duna/).click();
+    await pagina.locator("#ficha").getByText("Vendo onde está…").waitFor();
+    await pagina.locator("#ficha .onde li", { hasText: "HBO Max" }).waitFor();
+    await botao("Voltar").click();
+    await pagina.locator(".linha .placa", { hasText: "HBO Max" }).waitFor();
+    assert.equal(await pagina.getByText("O Claude está vendo").count(), 0);
+
+    await mandar(pagina, { erroDoOnde: "rate_limited", demoraDoOnde: 5 });
+    await pagina.getByRole("searchbox").fill("ruptura");
+    await botao("Buscar").click();
+    await pagina.getByText("Espere um minuto e tente de novo. Faltou ver onde eles estão.").waitFor();
+    await pagina.locator(".linha", { hasText: "Ainda não sei onde está" }).waitFor();
+    await mandar(pagina, { erroDoOnde: null, demoraDoOnde: 60_000 });
+    await botao("Tentar de novo").click();
+    await pagina.locator(".linha", { hasText: "Vendo onde está…" }).waitFor();
+    await botao("Parar").click();
+    await pagina.getByText("Pesquisa parada. Faltou ver onde eles estão.").waitFor();
+    await c.fiscalizar("a pesquisa parada");
+    await c.fechar();
+  });
+
+  test("a lupa dos catálogos: procura pensando no streaming escolhido, e o que já foi achado aparece na hora em qualquer lupa", async () => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    const ultimo = () => pagina.evaluate(() => window.mentira.pedidos.findLast((p) => p.pedido.includes("Diga onde assistir")).pedido);
+    await escolherStreamings(c, ["Netflix", "Globoplay"]);
+    await elo("Catálogos").click();
+    await pagina.getByRole("searchbox", { name: "Buscar nos seus streamings" }).fill("cidade de deus");
+    await botao('Procurar "cidade de deus" com o Claude').click();
+    await pagina.getByRole("heading", { name: "Nos seus streamings" }).waitFor();
+    assert.ok((await ultimo()).includes("Ela procura isso em: Netflix, Globoplay."));
+    await botao("Netflix").click();
+    await pagina.getByText("Nada com esse nome na Netflix.").waitFor();
+    assert.equal(await botao("Conferir com o Claude").count(), 0, "a Netflix já estava na pesquisa");
+    await botao("Disney+").click();
+    await pagina.getByText("Nada com esse nome no Disney+.").waitFor();
+    await c.fiscalizar("nada no streaming escolhido");
+    await botao("Conferir com o Claude").click();
+    await botao("Conferir com o Claude").waitFor({ state: "hidden" });
+    assert.ok((await ultimo()).includes("Ela procura isso em: Disney+."));
+    await pagina.getByText("Nada com esse nome no Disney+.").waitFor();
+    assert.equal(await pedidos(pagina), 4);
+
+    await elo("Minha lista").click();
+    const naInicial = pagina.getByRole("region", { name: "Minha lista" });
+    const jaAparece = async () => {
+      await naInicial.getByRole("searchbox").fill("cid");
+      await naInicial.locator(".linha .placa", { hasText: "Globoplay" }).waitFor();
+    };
+    await jaAparece();
+    await pagina.reload();
+    await jaAparece();
+    assert.equal(await pedidos(pagina), 0);
+    await c.fechar();
+  });
+
+  test("quem põe na lista antes de o Claude ver onde está não fica sem saber: o app pergunta depois, de uma vez", async () => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    await escolherStreamings(c, ["Netflix"]);
+    await mandar(pagina, { demora: 5, demoraDoOnde: 60_000 });
+    for (const nome of ["Dark", "Ruptura"]) {
+      await pagina.getByRole("searchbox").fill(nome);
+      await botao(`Procurar "${nome}" com o Claude`).click();
+      await botao(`Pôr ${nome} na lista`).click();
+    }
+    await botao("Limpar a busca").click();
+    const caixinha = (nome, onde) => elo(new RegExp(`^${nome},`), pagina.getByRole("list", { name: "Para ver" })).filter({ hasText: onde }).waitFor();
+    await caixinha("Dark", "Onde está?");
+    await caixinha("Dark", "Netflix");
+    await caixinha("Ruptura", "Apple TV");
+    const ondes = await pagina.evaluate(() => window.mentira.ondes);
+    assert.equal(ondes.length, 1);
+    assert.match(ondes[0], /1\. "Dark" \(série, 2017\)\n2\. "Ruptura" \("Severance", série, 2022\)\n/);
+    await c.fechar();
+  });
+
+  test("o que o catálogo já tinha trazido quando a pessoa passou para outro streaming fica guardado", async () => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    await escolherStreamings(c, ["Netflix", "Globoplay"]);
+    await elo("Catálogos").click();
+    await mandar(pagina, { demora: 400 });
+    await botao("Montar o catálogo").click();
+    await pagina.getByText(/títulos? até agora/).waitFor();
+    await botao("Crunchyroll").click();
+    await pagina.getByText("Este catálogo ainda não foi montado").waitFor();
+    await botao("Os meus").click();
+    await botao("Trazer mais títulos").waitFor();
+    assert.ok((await c.cartazes("Títulos do catálogo")).includes("O Auto da Compadecida"));
+    assert.equal(await pedidos(pagina), 1);
+    await c.fechar();
+  });
 
   test("o sorteio pergunta uma vez só de que filme cada um é continuação, e indica o que vem antes", async () => {
     const c = await abrir({ tela: [360, 640] });
@@ -207,7 +316,7 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await pagina.getByText("Saiu Top Gun: Maverick, mas este vem antes.").waitFor();
     await c.fiscalizar("o que vem antes");
     const ultimo = await pagina.evaluate(() => window.mentira.pedidos.at(-1));
-    assert.ok(ultimo.pedido.includes('1. "Top Gun: Maverick" (2022)') && !ultimo.webSearch, "a pergunta é curta e sem pesquisa");
+    assert.ok(ultimo.pedido.includes('1. "Top Gun: Maverick" (filme, 2022)') && !ultimo.webSearch, "a pergunta é curta e sem pesquisa");
     await botao("Já vi este").click();
     await naPlaca(c, "Top Gun: Maverick");
     await pagina.locator('.acoes-do-sorteio a[href="https://www.paramountplus.com/br/movies/top-gun-maverick/"]').waitFor();
@@ -246,13 +355,15 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await pagina.locator('.onde a[href="https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0001"]').waitFor();
     await botao("Voltar").click();
     await elo(/^La La Land/, pagina.getByRole("list", { name: "Para ver" })).click();
+    // A procura que não achou também fica guardada com o título.
+    await pagina.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("banco-de-mentira"))).some((t) => /^La La Land/.test(t.titulo) && t.paginasEm));
     await linha("Netflix").getByText("Você assina · abre na busca").waitFor();
     assert.equal(await elo(/^Abrir La La Land/).getAttribute("href"), "https://www.netflix.com/search?q=La%20La%20Land%3A%20Cantando%20Esta%C3%A7%C3%B5es", "a matéria da Netflix não é a página do filme");
     assert.ok((await procuras()).every((p) => /^1\. .*: (Netflix|Prime Video)$/m.test(p)));
 
     await pagina.reload();
     await pagina.waitForTimeout(600);
-    assert.deepEqual(await procuras(), [], "o que foi achado, e o que não foi, fica guardado");
+    assert.deepEqual([await procuras(), await pagina.evaluate(() => window.mentira.ondes)], [[], []], "o que foi achado, e o que não foi, fica guardado");
     await botao("Voltar").click();
     await elo(/^Hereditário,/, pagina.getByRole("list", { name: "Para ver" })).click();
     assert.equal(await elo("Abrir Hereditário em Prime Video").getAttribute("href"), "https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0001");
@@ -293,9 +404,14 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     const c = await abrir();
     await escolherStreamings(c, ["Netflix"]);
     await c.pagina.getByRole("searchbox").fill("a viagem de chi");
+    await c.elo("Catálogos").click();
+    const nosCatalogos = c.pagina.getByRole("searchbox", { name: "Buscar na Netflix" });
+    await nosCatalogos.fill("dar");
     await c.pagina.evaluate(() => window.mentira.versaoNova()).catch(() => {});
+    await c.botao('Procurar "dar" com o Claude').waitFor();
+    assert.equal(await nosCatalogos.inputValue(), "dar");
+    await c.elo("Minha lista").click();
     await c.botao('Procurar "a viagem de chi" com o Claude').waitFor();
-    assert.equal(await c.pagina.getByRole("searchbox").inputValue(), "a viagem de chi");
     await c.fechar();
   });
 

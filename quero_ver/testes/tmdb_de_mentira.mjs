@@ -95,7 +95,10 @@ export function responderTmdb(url, { mudar = {} } = {}) {
   if (caminho === "search/multi") {
     const limpo = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     const busca = limpo(p.get("query"));
-    return [200, { results: [{ id: 1, media_type: "person", name: "Uma pessoa" }, ...[...TITULOS, ...SO_NA_BUSCA].filter((t) => limpo(`${t[2]} ${t[3]}`).includes(busca)).map((t, i) => ({ ...resumo(t, i), media_type: t[1] }))] }];
+    const achados = [{ id: 1, media_type: "person", name: "Uma pessoa" }, ...[...TITULOS, ...SO_NA_BUSCA].filter((t) => limpo(`${t[2]} ${t[3]}`).includes(busca)).map((t, i) => ({ ...resumo(t, i), media_type: t[1] }))];
+    const pagina = Number(p.get("page") || 1);
+    // Páginas curtas, para haver uma segunda sem precisar de muitos títulos.
+    return [200, { page: pagina, total_pages: Math.ceil(achados.length / 5), results: achados.slice((pagina - 1) * 5, pagina * 5) }];
   }
   if (/^watch\/providers\/(movie|tv)$/.test(caminho)) return [200, { results: Object.keys(PROVEDORES).map((id) => provedor(Number(id))) }];
   if ((casa = caminho.match(/^discover\/(movie|tv)$/))) {

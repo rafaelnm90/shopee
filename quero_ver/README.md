@@ -28,6 +28,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   lista ou não passa nos filtros, com o Já vi este para quem já viu.
 - 25/12/2026: "Qndo eu flclocar abrir no streaming está abrindo em outro site e não no link do filme no streaming em si".
   Por isso o Abrir vai à página do título dentro do streaming e, sem ela, à busca ou à entrada dele, nunca a outro site.
+- 25/12/2026: "não tem lupa para pesquisar o filme e série dentro de casa streaming nem no aplicativo como um todo
+  pesquisando em todos os streamings". Por isso há duas: a da tela inicial procura em todos, e a dos catálogos, no streaming
+  escolhido, com o que está nos outros logo embaixo.
 
 ## Onde fica cada coisa
 
@@ -40,8 +43,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `servicos.js` e `paginas.js`: os streamings, como é a página de um título em cada um e as que já foram conferidas.
     As que faltam, o `nucleo.js` procura: pelo Claude ou, no app instalado, pelo Wikidata.
   - `filtros.js`: filtro, ordem, gosto e sorteio, e o que as pesquisas do Claude já acharam para cada escolha.
-  - `tela_*.js`, `ficha.js`, `porta.js`: as telas. A inicial (`tela_lista.js`) junta a busca (`busca.js`), as prateleiras
-    e as sugestões (`sugestoes.js`); a lista inteira, com os filtros, é a estante (`tela_estante.js`).
+  - `busca.js`: a lupa, a mesma na tela inicial e nos catálogos. Dentro do Claude, a procura vem em duas partes: os nomes na
+    frente e o onde depois; o que a pessoa pôs na lista antes do onde chegar, o `nucleo.js` pergunta depois.
+  - `tela_*.js`, `ficha.js`, `porta.js`: as telas. A inicial (`tela_lista.js`) junta a lupa, as prateleiras e as sugestões
+    (`sugestoes.js`); a lista inteira, com os filtros, é a estante (`tela_estante.js`).
   - `pecas.js`, `capa.js` e `streamings.js`: o que as telas dividem, como o letreiro, a prateleira e a caixinha.
 - `publico/sw.js`: o funcionamento sem internet.
 - `ferramentas/`: o carimbo da versão, a pasta da versão do Claude e os ícones.
@@ -49,7 +54,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
 ## Mexer e conferir
 
 ```bash
-npm test                             # tudo, em uns 20 segundos; sem internet e sem chave
+npm test                             # tudo, em uns 30 segundos; sem internet e sem chave
 npm run ver                          # abre em http://localhost:8787, com um TMDB de mentira
 npm run carimbar                     # depois de mexer em publico/: sem isso o celular segue na versão antiga
 node ferramentas/para_o_claude.mjs PASTA   # a pasta para publicar a versão do Claude

@@ -6,7 +6,7 @@
 import { avisar, duracao, h, icone, nomeDoTipo, normalizar, nota, plural, quando } from "./base.js";
 import { IMAGENS, caixinha } from "./capa.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
-import { acharPaginas, adicionar, comPaginas, completar, editar, estado, marcarVisto, naLista, novidadeDe, procurandoPagina, remover } from "./nucleo.js";
+import { acharPaginas, adicionar, comPaginas, completar, editar, estado, marcarVisto, naLista, novidadeDe, procurandoPagina, remover, vendoOnde } from "./nucleo.js";
 import { cartaoDoCatalogo, conhecidos, eloDeFora, explicar, lembrar, prateleira } from "./pecas.js";
 import { SERVICOS, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina } from "./servicos.js";
 
@@ -126,7 +126,7 @@ export function criarFicha(raiz, { aoFechar }) {
     } else if (pagos.length) partes.push(h("ul", { class: "onde" }, pagos.map((s) => linhaDoServico(t, s, "Para alugar ou comprar"))));
     else if (t.onde) partes.push(h("p", null, "Não está em nenhum streaming do Brasil agora."));
     else if (situacao === "carregando") partes.push(h("p", { class: "apoio" }, "Conferindo os streamings…"));
-    else partes.push(h("p", { class: "apoio" }, "Ainda não sei onde está."));
+    else partes.push(h("p", { class: "apoio" }, vendoOnde(t) ? "Vendo onde está…" : "Ainda não sei onde está."));
 
     if (t.id.startsWith("manual-") && estado.titulos.has(t.id)) partes.push(escolherOnde(t));
     const elos = [];
@@ -208,7 +208,7 @@ export function criarFicha(raiz, { aoFechar }) {
     if (id === null) return;
     const t = doTitulo();
     // Redesenha só quando algo desta ficha mudou: a pessoa pode estar no meio da leitura.
-    const agora = JSON.stringify([t, naLista(t || { id })?.estado, situacao, Boolean(t) && procurandoPagina(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id)]);
+    const agora = JSON.stringify([t, naLista(t || { id })?.estado, situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id)]);
     if (agora === desenhada) return;
     const mesma = desenhada && raiz.dataset.id === id;
     const rolado = raiz.scrollTop;

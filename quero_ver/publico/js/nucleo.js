@@ -8,7 +8,7 @@ import { ErroDaFonte, idDoNome, normalizar } from "./base.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
 import { paginaConferida } from "./paginas.js";
 import { exemploDaPagina } from "./servicos.js";
-import { tituloConferido } from "./titulo.js";
+import { mesmaObra, tituloConferido } from "./titulo.js";
 
 const UM_DIA = 24 * 60 * 60 * 1000;
 /** O TMDB atualiza o onde assistir todo dia; de 3 em 3 dias basta para uma lista de casa. */
@@ -16,10 +16,11 @@ const VALIDADE_DO_ONDE = 3 * UM_DIA;
 const FICHAS_POR_ABERTURA = 40;
 /** Quanto o sorteio espera para saber se um filme é continuação de outro. */
 const ESPERA_DA_SEQUENCIA = 20_000;
+/** Quantos títulos vão em cada pergunta de onde estão. */
+const ONDE_POR_VEZ = 10;
 /** Quantos títulos vão em cada procura de páginas, e em quantos streamings cada um é procurado. */
 const PAGINAS_POR_VEZ = 8;
 const STREAMINGS_POR_TITULO = 3;
-/** Quem põe um título costuma pôr outros: a procura espera para levar todos de uma vez. */
 const ESPERA_DE_QUEM_ESCOLHE = 4000;
 /** Por quantos dias o "Chegou na Netflix" fica no cartaz. */
 const DIAS_DA_NOVIDADE = 14;
@@ -137,9 +138,16 @@ export function adicionar(t) {
   const { vistoEm, ...ficha } = antes || t;
   const item = guardar({ ...comPaginas(ficha), estado: "quero", adicionado: antes?.adicionado || Date.now() });
   if (!item.completo && estado.fonte?.automatica && item.tmdb) completar(item.id).catch(() => {});
-  clearTimeout(esperaDasPaginas);
-  esperaDasPaginas = setTimeout(acharPaginasDaLista, ESPERA_DE_QUEM_ESCOLHE);
+  agendarProcura();
   return () => (antes ? guardar(antes) : tirar(item.id));
+}
+
+/** O onde assistir que só chegou depois de a pessoa pôr o título na lista: ela não espera a pesquisa acabar para escolher. */
+export function saberOnde(t) {
+  const item = naLista(t);
+  if (!item || item.onde || !t.onde) return;
+  guardar(comPaginas(juntarFicha(item, t, estado.ajustes.meus)));
+  agendarProcura();
 }
 
 export function remover(id) {
@@ -231,6 +239,64 @@ export async function aprenderSequencias(t) {
   for (const [id, antes] of achadas) if (estado.titulos.has(id)) editar(id, { sequencia: { antes } });
 }
 
+/* O que falta saber dos títulos da lista. */
+
+/** As buscas da lupa em andamento, cada uma com os títulos de que ela ainda vê o onde. */
+const naLupa = new Map();
+/** Os da lista de que o app está perguntando o onde por conta própria. */
+const perguntando = new Set();
+
+/** A lupa conta de que títulos está vendo o onde; `titulos` null é que a busca acabou. */
+export function procurarNaLupa(busca, titulos) {
+  if (titulos) naLupa.set(busca, new Set(titulos.filter((t) => !t.onde).map((t) => t.id)));
+  else naLupa.delete(busca);
+  mudou();
+}
+
+/** Alguém está vendo agora onde este título está. */
+export const vendoOnde = (t) => perguntando.has(t.id) || [...naLupa.values()].some((ids) => ids.has(t.id));
+
+/**
+ * Onde estão os títulos que entraram na lista sem essa resposta, todos numa pergunta só: na busca do Claude o nome vem
+ * antes do onde, e a pessoa pode pôr o título na lista e fechar a busca, ou o app, sem esperar.
+ */
+export async function acharOndeDaLista(agora = Date.now()) {
+  const { fonte } = estado;
+  if (!fonte?.ondeEstao || perguntando.size) return;
+  const quais = lista()
+    .filter((t) => t.estado === "quero" && !t.onde && !t.id.startsWith("manual-") && agora - (t.perguntadoEm || 0) > VALIDADE_DO_ONDE)
+    .slice(0, ONDE_POR_VEZ);
+  if (!quais.length) return;
+  for (const t of quais) perguntando.add(t.id);
+  mudou();
+  const lugares = await fonte.ondeEstao(quais).catch(() => null);
+  perguntando.clear();
+  mudou();
+  // O limite do Claude ou a internet acabou: fica para quando a pessoa puser outro título ou abrir o app de novo.
+  if (!lugares) return;
+  for (const { id } of quais) {
+    const item = estado.titulos.get(id);
+    if (!item || item.onde) continue;
+    if (lugares.has(id)) saberOnde({ ...item, ...lugares.get(id) });
+    if (!estado.titulos.get(id).onde) guardar({ ...item, perguntadoEm: agora });
+  }
+  // Os que entraram enquanto a resposta não vinha.
+  await acharOndeDaLista();
+}
+
+export async function procurarOQueFalta() {
+  await acharOndeDaLista();
+  await acharPaginasDaLista();
+}
+
+let esperaDaProcura = null;
+
+/** Quem põe um título costuma pôr outros: a procura espera para levar todos de uma vez, e nunca corre junto com a da lupa. */
+function agendarProcura() {
+  clearTimeout(esperaDaProcura);
+  esperaDaProcura = setTimeout(() => (naLupa.size ? agendarProcura() : procurarOQueFalta()), ESPERA_DE_QUEM_ESCOLHE);
+}
+
 /* A página de cada título dentro dos streamings, para o Abrir cair nela, e não na entrada do site. */
 
 const GRUPOS_DO_ONDE = ["assinatura", "gratis", "aluguel", "compra"];
@@ -253,7 +319,6 @@ const paginas = new Map();
 const procurando = new Set();
 /** Cada onde assistir é procurado uma vez só por abertura do app, com ou sem sucesso. */
 const jaProcurados = new Set();
-let esperaDasPaginas = null;
 
 /** O título com as páginas que o app sabe dele: a conferida vale mais que a que ele achou. */
 export function comPaginas(t) {
@@ -333,20 +398,12 @@ export function importar(texto) {
   return novos;
 }
 
-/** O título do TMDB que é o mesmo de um cadastrado à mão ou pelo Claude; null quando nenhum combina. */
-function mesmaObra(t, achados) {
-  const nomes = new Set([t.titulo, t.original].filter(Boolean).map(normalizar));
-  return achados.find((a) => a.tipo === t.tipo
-    && [a.titulo, a.original].some((n) => n && nomes.has(normalizar(n)))
-    && (!t.ano || !a.ano || Math.abs(t.ano - a.ano) <= 1)) || null;
-}
-
 /** Troca os títulos que não vieram do TMDB (os trazidos do Claude) pelos de lá, para ganharem pôster e catálogo. */
 export async function casarComTmdb() {
   if (estado.fonte?.nome !== "tmdb") return 0;
   let casados = 0;
   for (const t of lista().filter((x) => !x.tmdb)) {
-    const achado = mesmaObra(t, await estado.fonte.buscar(t.titulo));
+    const achado = (await estado.fonte.buscar(t.titulo)).itens.find((a) => mesmaObra(t, a));
     if (!achado) continue;
     const daPessoa = { estado: t.estado, adicionado: t.adicionado, vistoEm: t.vistoEm };
     tirar(t.id);

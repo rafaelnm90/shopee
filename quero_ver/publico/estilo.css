@@ -58,7 +58,9 @@ html { background: var(--chao); -webkit-text-size-adjust: 100%; }
 html.com-ficha { overflow: hidden; }
 html:has(#porta:not([hidden])) { overflow: hidden; }
 
+/* Com pouco conteúdo, a parede ainda vai até o fim da tela. */
 body {
+  min-height: 100dvh;
   margin: 0;
   color: var(--texto);
   background: linear-gradient(var(--parede), var(--chao) 900px);
@@ -125,12 +127,13 @@ button:disabled { opacity: .45; cursor: default; }
   justify-content: center;
   gap: 8px;
   min-height: 48px;
-  padding: 0 18px;
+  padding: 6px 18px;
   border: 1px solid var(--fio);
   border-radius: var(--raio);
   background: var(--anil);
   color: var(--texto);
   font-weight: 650;
+  line-height: 1.25;
   text-decoration: none;
   text-align: center;
 }
@@ -197,22 +200,28 @@ option { background: var(--mesa); color: var(--texto); }
 .resposta { color: var(--amarelo); }
 .resposta:empty { margin-top: -8px; }
 
-/* A busca da tela inicial. */
+/* A lupa: o campo grudado no alto da tela e, embaixo, os resultados. */
 
 .cabeceira { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; margin: 0 calc(var(--margem) * -1); padding: 8px var(--margem); background: rgb(20 17 66 / .78); backdrop-filter: blur(14px); }
 .busca { position: relative; flex: 1; min-width: 0; }
-.busca > .icone { position: absolute; left: 14px; top: 13px; color: var(--apoio); pointer-events: none; }
-.busca input { width: 100%; height: 50px; padding: 0 48px 0 48px; border: 1px solid var(--fio); border-radius: 12px; background: var(--parede); font-size: 17px; appearance: none; }
-.busca input::placeholder { color: var(--apoio); opacity: 1; }
+.busca input { width: 100%; height: 50px; padding: 0 98px 0 14px; border: 1px solid var(--fio); border-radius: 12px; background: var(--parede); font-size: 17px; appearance: none; }
+.busca input:placeholder-shown { padding-right: 54px; }
+.busca input::placeholder { color: var(--apoio); font-stretch: 80%; opacity: 1; }
 .busca input::-webkit-search-cancel-button { display: none; }
-.busca .limpar { position: absolute; right: 1px; top: 1px; color: var(--apoio); }
+.busca .limpar { position: absolute; right: 48px; top: 1px; color: var(--apoio); }
+/* O dedo acerta o quadrado inteiro; o amarelo é menor, para caber dentro do campo. */
+.lupa { position: absolute; right: 0; top: 0; display: grid; place-items: center; width: 50px; height: 50px; padding: 5px; border: 0; border-radius: 12px; background: var(--amarelo) content-box; color: var(--tinta); }
+.lupa .icone { stroke-width: 2.6; }
+.procurando .lupa { animation: respirar .7s ease-in-out infinite alternate; }
 .cabeceira > .botao-icone { width: 50px; height: 50px; border: 1px solid var(--fio); border-radius: 12px; background: var(--parede); }
 
 .achados { display: grid; gap: 14px; padding-top: 6px; }
 .situacao { display: grid; gap: 10px; justify-items: start; }
 .situacao:empty { display: none; }
 .situacao .recado { justify-self: center; }
-.a-mao { padding: 6px 0 20px; }
+.grupo { display: grid; gap: 8px; }
+.pe-da-busca { display: flex; flex-wrap: wrap; gap: 10px; padding: 6px 0 20px; }
+.pe-da-busca > :has(form) { flex: 1 1 100%; }
 .linhas { display: grid; gap: 4px; }
 .linha { display: flex; align-items: center; gap: 4px; margin: 0 -8px 0 0; }
 .linha-elo { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 6px 0; text-decoration: none; }
@@ -357,6 +366,9 @@ option { background: var(--mesa); color: var(--texto); }
 }
 .placa-botao[aria-pressed="true"] { background: var(--cor); color: var(--tinta); border-color: var(--aceso); box-shadow: 0 0 12px rgb(0 183 255 / .8); }
 .tela > .filtros { margin-bottom: 14px; }
+/* Os botões do tipo dividem a linha com os seletores, na mesma altura. */
+.filtros .segmentos { flex: none; grid-auto-columns: auto; margin: 0; padding: 0; }
+.filtros .segmentos button { padding: 0 13px; border-radius: 8px; }
 .pe-do-catalogo { display: grid; gap: 12px; justify-items: center; padding: 14px 0 22px; text-align: center; }
 .pe-do-catalogo > .grade { justify-self: stretch; }
 /* As caixinhas que ainda vêm ficam no lugar das de verdade, logo embaixo dos filtros ou da última prateleira. */
