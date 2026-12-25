@@ -1,29 +1,7 @@
 'use strict';
 /* "O celular não toca quando ligam?": as cenas, na ordem das frases do roteiro. */
 
-/* A página Som e vibração do celular: a linha do Volume do toque, e a régua dele. */
-const TOQUE = { linha: [34, 1082, 1046, 1290], x1: 189, x2: 1005, y: 1234, desenho: [94, 1179] };
-const FUNDO_DA_PAGINA = '#F1F0F4', AZUL_DA_REGUA = '#3C5E98';
-/* A linha Som e vibração na lista das configurações, e quanto a lista sobe até ela ficar no meio. */
-const LINHA_DO_SOM = [1922, 2112], SOBE_A_LISTA = 700;
-
-/* A página de som com a régua do toque desenhada por cima da de verdade: arrastá-la no celular faria barulho. */
-function paginaDoSom(f) {
-  const p = f.desenho('som', `<img src="${DO_VIDEO}telas/som.png" style="width:1080px;display:block">`), { x1, x2, y, desenho: [ix, iy] } = TOQUE;
-  const peca = (l, t, w, h, css) => el(p, '', '', { position: 'absolute', left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px', ...css });
-  peca(x1 - 46, y - 46, x2 - x1 + 92, 92, { background: FUNDO_DA_PAGINA }); peca(ix - 46, iy - 46, 92, 92, { background: FUNDO_DA_PAGINA });
-  const desenhos = ['vibrar', 'sino'].map(n => { const d = peca(ix - 34, iy - 34, 68, 68, {}); d.innerHTML = icone(n, 68, '#44464E'); return d; });
-  peca(x1, y - 4, x2 - x1, 8, { borderRadius: '4px', background: '#C5C4C9' });
-  const cheio = peca(x1, y - 4, 0, 8, { borderRadius: '4px', background: AZUL_DA_REGUA }), bola = peca(-22, y - 22, 44, 44, { borderRadius: '50%', background: AZUL_DA_REGUA });
-  /* a bolinha no lugar: k de 0 (ponta esquerda, mudo) a 1 (o som todo); `cresce`, a bolinha apertada */
-  p.regua = (k, cresce = 0) => {
-    const x = mix(x1, x2, k); cheio.style.width = x - x1 + 'px'; bola.style.transform = `translateX(${x}px) scale(${1 + .35 * cresce})`;
-    desenhos[0].style.visibility = k < .02 ? 'visible' : 'hidden'; desenhos[1].style.visibility = k < .02 ? 'hidden' : 'visible';
-  };
-  p.regua(0);
-  return p;
-}
-
+const TOQUE = REGUA_DO_SOM.toque;   // a linha do Volume do toque, na página Som e vibração
 const BLOQUEIO = `<div style="width:1080px;height:2520px;background:linear-gradient(165deg,#6F56D9,#33449B 48%,#16244F);color:#fff;text-align:center"><div style="padding-top:240px;font-size:330px;line-height:1;font-weight:700">10:30</div></div>`;
 const FAMILIA = [['Minha filha', 'woman-medium-light-skin-tone'], ['Meu neto', 'boy-medium-skin-tone'], ['Vizinha', 'woman-medium-skin-tone']];
 const AVO = 'old-woman-medium-light-skin-tone';
@@ -45,7 +23,7 @@ function montar() {
   cena('a1', 0, 'marinho', 'corte', 0, (e) => {
     const f = new Fone(e), carimbo = diz('a1', 'tocou') + .1; f.desenho('lig', ligacao(...FAMILIA[0])); const sim = f.t.lig.querySelector('.sim');
     const luz = el(e, 'peca', '', { width: '1500px', height: '1500px', borderRadius: '50%', background: 'radial-gradient(circle,rgba(90,190,230,.5),rgba(90,190,230,0) 62%)' }); e.insertBefore(luz, f.raiz);
-    const w = titulo(e, [['Ligaram', -1, { tam: 210 }], ['|'], ['para você,', diz('a1', 'para') - .06, { tam: 150 }], ['|'], ['e o celular', diz('a1', 'celular') - .32, { tam: 130 }], ['|'], ['não tocou?', diz('a1', 'nao') - .06, { cor: AMARELO, tam: 190 }]], 100, 60, 190, 1020);
+    const w = titulo(e, [['Ligaram', -1, { tam: 210 }], ['|'], ['para você,', -1, { tam: 150, bate: diz('a1', 'para') - .06 }], ['|'], ['e o celular', -1, { tam: 130, bate: diz('a1', 'celular') - .15 }], ['|'], ['não tocou?', -1, { cor: AMARELO, tam: 190, bate: diz('a1', 'nao') - .06 }]], 100, 60, 190, 1020);
     const mudo = desenho(e, 'bell-with-slash', 350);
     som(diz('a1', 'para') - .06, 'pop', .5); som(diz('a1', 'nao') - .06, 'pop', .9); som(carimbo, 'apaga', 1.1);
     return t => {
@@ -109,15 +87,15 @@ function montar() {
       gs[0].girar(t < g0 ? 0 : (t - g0) * 40); gs[1].girar(t * 30);
       const lx = valor(t, roda.map(([em, i]) => [em, pos[i][0]])), ly = valor(t, roda.map(([em, i]) => [em, pos[i][1]])), ls = salto(t, p + .1); lugar(lupa, lx + 62, ly + 66, { s: ls.s, o: ls.o * (1 - sv(en(t, g0 + .1, g0 + .4))) });
       const s2 = salto(t, q[1], 1e9, .5), so = salto(t, qo); lugar(dois, 1400, 400, { s: s2.s, o: s2.o }); lugar(ou, 960, 400, { s: so.s, o: so.o });
-      nome.forEach((x, i) => { const s = salto(t, q[i], 1e9, .4); lugar(x, i ? 1400 : 500, 690, { s: s.s, o: s.o }); });
+      nome.forEach((x, i) => { const s = salto(t, i ? q[1] : n + .4, 1e9, .4); lugar(x, i ? 1400 : 500, 690, { s: s.s * (1 + (i ? 0 : .14 * Math.sin(Math.PI * en(t, q[0], q[0] + .45)))), o: s.o }); });
     };
   });
   cena('b2', F('b2').de - .12, 'azul', 'sobe', .5, (e) => {
-    const f = new Fone(e); f.camada('home'); const gv = f.camada('gaveta'), luz = new Holofote(f), l = f.camada('lista'), luz2 = new Holofote(f), pg = paginaDoSom(f), m = new Mao(e);
+    const f = new Fone(e); f.camada('home'); const gv = f.camada('gaveta'), luz = new Holofote(f), l = f.camada('lista'), luz2 = new Holofote(f), pg = paginaDoSom(f, 'toque'), m = new Mao(e);
     const ar = diz('b2', 'arraste') - .1, ini = diz('b2', 'baixo') - .35, fim = disse('b2', 'cima') + .25, z = F('b3').de - .1, tq = diz('b3', 'toque') + .42, ab = F('b3').ate + .55;
     const r1 = F('b4').de - .1, r2 = r1 + 1.15, z2 = diz('b4', 'toque') - .35, tq2 = diz('b4', 'vibracao') + .45, ab2 = F('b4').ate + .7, meio = (LINHA_DO_SOM[0] + LINHA_DO_SOM[1]) / 2 - SOBE_A_LISTA;
-    const w = titulo(e, [['Não está', diz('b2', 'nao') - .05], ['|'], ['na sua tela?', diz('b2', 'sua') - .05, { cor: AMARELO }]], 1090, 300, 134, 800);
-    const w2 = titulo(e, [['Arraste', ar + .02], ['|'], ['de baixo', diz('b2', 'baixo') - .2], ['|'], ['para cima', diz('b2', 'cima') - .2, { cor: AMARELO }]], 1290, 260, 112, 600), sobe = seta(e, { alto: 400 });
+    const w = titulo(e, [['Não está', diz('b2', 'nao') - .05], ['|'], ['na sua tela?', diz('b2', 'nao') + .05, { cor: AMARELO, bate: diz('b2', 'sua') - .05 }]], 1064, 306, 120, 800);
+    const w2 = titulo(e, [['Arraste', ar + .02], ['|'], ['de baixo', ar + .3, { bate: diz('b2', 'baixo') - .1 }], ['|'], ['para cima', ar + .5, { cor: AMARELO, bate: diz('b2', 'cima') - .05 }]], 1290, 260, 112, 600), sobe = seta(e, { alto: 400 });
     const selo = el(e, 'peca', '1 vez<br>só!', { width: '330px', height: '330px', borderRadius: '50%', background: AMARELO, color: NOITE, fontSize: '104px', lineHeight: '1', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 24px 60px rgba(0,0,0,.35)' });
     som(diz('b2', 'sua') - .05, 'pop', .8); som(ini, 'arrasta', 1); som(tq, 'toc', 1.1); som(diz('b3', 'uma') - .05, 'pop', .9); som(ab, 'abre', .9); som(r1, 'arrasta', .8); som(tq2, 'toc', 1.1); som(ab2, 'abre', .9);
     return (t, c) => {
@@ -127,20 +105,20 @@ function montar() {
       l.style.transformOrigin = '540px 800px'; const a = io(en(t, ab, ab + .5)), sb = valor(t, [[r1, 0], [r2, SOBE_A_LISTA]], sv);
       l.style.visibility = a > 0 ? 'visible' : 'hidden'; l.style.opacity = sv(en(a, 0, .35)); l.style.transform = `translateY(${-sb}px) scale(${mix(.12, 1, a)})`; l.style.borderRadius = mix(400, 0, a) + 'px';
       if (t < z + .4) { const [x, y] = f.ponto(560, mix(2330, 700, k)), n = io(en(t, diz('b2', 'dedo') - .5, ini - .05)); m.por(mix(x + 260, x, n), mix(y + 300, y, n), { o: Math.min(sv(en(t, diz('b2', 'dedo') - .5, diz('b2', 'dedo') - .1)), 1 - sv(en(t, fim + .1, fim + .4))), aperto: Math.min(sv(en(t, ini - .15, ini + .05)), 1 - sv(en(t, fim, fim + .2))), tam: 300 }); }
-      else if (t < ab + .4) dedoToca(m, f.ponto(560, 830), t, tq, ab, { de: z + .7, larga: 150 });
+      else if (t < ab + .4) dedoToca(m, f.ponto(560, 830), t, tq, ab, { de: z + .7, larga: 150, lado: true });
       else if (t < r2 + .5) { m.ondas(0, 0, 0, 9); const [x, y] = f.ponto(700, mix(1560, 860, sv(en(t, r1, r2)))), n = io(en(t, r1 - .6, r1 - .05)); m.por(mix(x + 260, x, n), mix(y + 420, y, n), { o: Math.min(sv(en(t, r1 - .6, r1 - .3)), 1 - sv(en(t, r2 + .05, r2 + .35))), aperto: Math.min(sv(en(t, r1 - .15, r1)), 1 - sv(en(t, r2, r2 + .15))), tam: 300 }); }
       else dedoToca(m, f.ponto(620, meio + 10), t, tq2, ab2);
       const pulso = .5 + .5 * Math.sin(t * 5); luz.por(438, 688, 642, 975, 46, Math.min(sv(en(t, z + .6, z + 1)), 1 - sv(en(t, ab, ab + .25))), pulso);
       luz2.por(24, LINHA_DO_SOM[0] - SOBE_A_LISTA, 1056, LINHA_DO_SOM[1] - SOBE_A_LISTA, 40, Math.min(sv(en(t, z2 + .25, z2 + .6)), 1 - sv(en(t, ab2, ab2 + .25))), pulso);
       abrePelaDireita(pg, io(en(t, ab2, ab2 + .5)));
       w.em(t, ar - .2); w2.em(t, fim + .35); const u = aparece(t, ar, fim + .3), v = (t * 1.1) % 1; lugar(sobe, 1150, 500 - 110 * v, { o: u * (1 - .55 * v) });
-      const s = salto(t, diz('b3', 'uma') - .05, ab); lugar(selo, 1600, 300, { s: s.s, o: s.o, g: -10 + 2 * Math.sin(t * 6) });
+      const s = salto(t, diz('b3', 'uma') - .05, ab); lugar(selo, 1650, 262, { s: s.s, o: s.o, g: -10 + 2 * Math.sin(t * 6) });
     };
   });
 
   /* ---------- Passo 2: Volume do toque ---------- */
   cena('c1', F('c1').de - .2, 'verde', 'circulo', .5, (e) => {
-    const f = new Fone(e), pg = paginaDoSom(f), luz = new Holofote(f), n = diz('c1', 'dois') + .7, pp = diz('c1', 'procure') - .1, pt = diz('c1', 'volume') - .1;
+    const f = new Fone(e), pg = paginaDoSom(f, 'toque'), luz = new Holofote(f), n = diz('c1', 'dois') + .7, pp = diz('c1', 'procure') - .1, pt = diz('c1', 'volume') - .1;
     const b = bilhete(e, 'Volume<br>do toque', 170); som(n, 'sopro', .5); som(pp, 'papel', 1); som(pt, 'pop', 1); pg.regua(0);
     return t => {
       f.camera(camera(t, [[n - .1, { x: 1370, y: 2150, px: 540, py: 1000, l: 700, ry: 14, rx: 8 }], [n + .8, { y: 480, ry: 0, rx: 0 }], [F('c1').ate + .8, { l: 740 }]]));
@@ -156,7 +134,7 @@ function montar() {
     return (t, c) => { w.em(t); const s = salto(t, c.de + .1, 1e9, .5), k = t > tr ? Math.max(.35, Math.exp(-.7 * (t - tr))) : 0; lugar(tel, 1390, 480 - 14 * k * Math.abs(Math.sin(t * 30)), { s: s.s, o: s.o, g: 5 * k * Math.sin(t * 46) }); lugar(o, 1390, 440, { o: 1 }); o.bate(t - tr, k > 0 ? 1 : 0); };
   });
   cena('c3', F('c3').de - .12, 'verde', 'sobe', .5, (e) => {
-    const f = new Fone(e), pg = paginaDoSom(f), luz = new Holofote(f, { escuro: .66 }), m = new Mao(e), [x1, y1, x2, y2] = TOQUE.linha;
+    const f = new Fone(e), pg = paginaDoSom(f, 'toque'), luz = new Holofote(f, { escuro: .66 }), m = new Mao(e), [x1, y1, x2, y2] = TOQUE.linha;
     const mudo = desenho(e, 'bell-with-slash', 330), sino = desenho(e, 'bell', 380), o = ondas(e, 330), certo = desenho(e, 'check-mark-button', 180), notas = [0, 1, 2, 3, 4].map(() => desenho(e, 'musical-note', 130, { filter: 'brightness(0) invert(1)' }));
     const b0 = diz('c3', 'bolinha') - .15, md = diz('c3', 'mudo') - .1, a0 = diz('c4', 'arraste') + .25, a1 = disse('c4', 'fim') + .35, tr = diz('c5', 'toca') - .05;
     const alvo = el(f.por_cima, '', '', { position: 'absolute', width: '124px', height: '124px', borderRadius: '50%', border: '13px solid #E5433A' });
@@ -175,20 +153,7 @@ function montar() {
       notas.forEach((x, i) => { const d = t - tr - .1 - i * .32, n = en(d, 0, 1.7); lugar(x, [300, 420, 240, 480, 340][i] + 40 * Math.sin(d * 4 + i), 780 - 560 * n, { s: mix(.5, 1.1, sai(n)), o: d > 0 ? Math.min(1, d * 5) * (1 - sv(en(n, .6, 1))) : 0, g: 14 * Math.sin(d * 5 + i) }); });
     };
   });
-  cena('c6', F('c6').de - .12, 'verde', 'chicote', .5, (e) => {
-    // no Samsung, as réguas ficam uma página adiante: a linha Volume, e dentro dela o Toque
-    const cartao = (h, css) => el(e, 'peca', h, { width: '780px', height: '640px', borderRadius: '60px', background: '#F5F6FA', color: NOITE, boxShadow: '0 34px 80px rgba(0,0,0,.3)', padding: '44px 54px', ...css }), v = diz('c6', 'entre') - .1, tq = v + .5, ab = v + .8;
-    const a = cartao(`<div style="font-size:72px;margin-bottom:26px">Sons e vibração</div>${[0, 1, 2].map(i => i === 1 ? '<div class="alvo" style="display:flex;align-items:center;gap:36px;height:170px;margin:14px -24px;padding:0 24px;border-radius:44px">' + icone('som', 96, '#0F9A63') + '<span style="font-size:112px">Volume</span></div>' : `<div style="display:flex;gap:36px;align-items:center;height:120px"><i style="width:80px;height:80px;border-radius:50%;background:#D9DCE6"></i>${linhaLisa([430, 0, 520][i])}</div>`).join('')}`);
-    const regua = (nome, k, forte) => `<div style="height:${forte ? 230 : 130}px;padding-top:10px"><div style="font-size:${forte ? 96 : 0}px;line-height:1.1">${nome}</div>${forte ? '' : linhaLisa(260, 30)}<div class="${forte ? 'r' : ''}" style="position:relative;height:16px;border-radius:8px;background:#C9CEDA;margin-top:${forte ? 44 : 34}px"><i style="position:absolute;left:0;top:0;height:16px;width:${k * 100}%;border-radius:8px;background:${forte ? '#0F9A63' : '#A9B1C2'}"></i><b style="position:absolute;left:${k * 100}%;top:-24px;width:64px;height:64px;margin-left:-32px;border-radius:50%;background:${forte ? '#0F9A63' : '#A9B1C2'}"></b></div></div>`;
-    const d = cartao(`<div style="font-size:72px;margin-bottom:26px">Volume</div>${regua('Toque', .02, true)}${regua('', .5)}${regua('', .7)}`), marca = etiqueta(e, 'Samsung', 96), m = new Mao(e), st = seta(e, { alto: 210 });
-    const alvo = a.querySelector('.alvo'), r = d.querySelector('.r'), [cheio, bola] = r.children; som(diz('c6', 'samsung') - .1, 'pop', .9); som(tq, 'toc', 1); som(ab, 'abre', .9); som(ab + .75, 'sino', .7);
-    return (t, c) => {
-      const s = salto(t, c.de + .02, 1e9, .45), q = salto(t, ab, 1e9, .5), n = salto(t, diz('c6', 'samsung') - .1), k = valor(t, [[ab + .3, .02], [ab + .85, 1]], io), z = io(en(t, ab - .1, ab + .4));
-      lugar(a, mix(960, 480, z), 530, { s: s.s, o: s.o, g: -1.5 }); lugar(d, 1440, 530, { s: q.s, o: q.o, g: 1.5 }); lugar(marca, 960, 130, { s: n.s, o: n.o }); lugar(st, 960, 530, { s: q.s, o: q.o, g: 90 });
-      alvo.style.background = `rgba(255,212,59,${sv(en(t, v, v + .25))})`; cheio.style.width = k * 100 + '%'; bola.style.left = k * 100 + '%';
-      dedoToca(m, [mix(960, 480, z) + 270, 590], t, tq, ab + .1, { de: v - .35, tam: 300 });
-    };
-  });
+  cena('c6', F('c6').de - .12, 'verde', 'chicote', .5, (e, c) => volumeNoSamsung(e, c, 'Toque', diz('c6', 'entre') + .4, diz('c6', 'samsung') - .1));
   cena('c7', F('c7').de - .12, 'teal', 'sobe', .5, (e) => {
     const f = new Fone(e); f.desenho('video', `<div style="width:1080px;height:2520px;background:linear-gradient(165deg,#0E2A44,#0A1626)"><div style="position:absolute;left:0;top:640px;width:1080px;height:620px;background:linear-gradient(135deg,#FF9A5A,#E23D7B 60%,#7C4DFF);display:flex;align-items:center;justify-content:center"><i style="width:300px;height:300px;border-radius:50%;background:rgba(255,255,255,.92);display:flex;align-items:center;justify-content:center">${icone('tocar', 210, '#E23D7B')}</i></div></div>`); f.botao.style.display = 'none'; const m = new Mao(e), tecla = [620, 960].map(y => el(f.raiz, '', '', { position: 'absolute', right: '-78px', top: y + 'px', width: '60px', height: '300px', borderRadius: '24px', background: AMARELO, zIndex: -1 }));
     const barra = (n, ic) => { const x = el(e, 'peca', `<img src="ic/${ic}.svg" style="width:170px"><span style="flex:1"><b style="display:block;font-size:96px;line-height:1.1">${n}</b><i style="display:flex;gap:14px;margin-top:14px">${[...Array(7)].map(() => '<u style="flex:1;height:54px;border-radius:14px;background:rgba(255,255,255,.22)"></u>').join('')}</i></span>`, { width: '800px', height: '270px', borderRadius: '56px', background: 'rgba(5,40,44,.45)', display: 'flex', alignItems: 'center', gap: '36px', padding: '0 44px' }); x.passos = [...x.querySelectorAll('u')]; return x; };
@@ -277,7 +242,7 @@ function montar() {
       const s1 = salto(t, n), s2 = salto(t, n + .12), toca = t > tr ? 1 : 0, treme = toca * 3 * Math.sin(t * 55);
       lugar(vo, 330, 590 + 5 * Math.sin(t * 2.4) - 20 * toca * Math.abs(Math.sin(t * 8)), { s: s1.s, o: s1.o, g: 4 }); lugar(filha, 1600, 590 + 5 * Math.sin(t * 2.2 + 1), { s: s2.s, o: s2.o, g: -4 });
       f.camera(camera(t, [[pe - .2, { x: 960, y: 1900, px: 540, py: 1130, l: 330 }], [pe + .5, { y: 640 }], [tr - .05, {}], [tr + .3, { l: 390, y: 610, rz: 0 }]])); f.raiz.style.transform += ` rotate(${treme}deg)`; f.apagar(1 - toca); lugar(o, 960, 420, { o: toca }); o.bate(t - tr, toca);
-      w.em(t, pe + .1); const a = salto(t, pe, li + .2), b = salto(t, li, tr); lugar(f1, 480, 300, { s: a.s, o: a.o, g: -4 }); lugar(f2, 1500, 300, { s: b.s, o: b.o, g: 4 });
+      w.em(t, pe + .1); const a = salto(t, pe, tr), b = salto(t, li, tr); lugar(f1, 480, 300, { s: a.s, o: a.o, g: -4 }); lugar(f2, 1500, 300, { s: b.s, o: b.o, g: 4 });
       fios.forEach((x, i) => { const k = en(t, li + .25 + i * .22, li + .95 + i * .22); lugar(x, mix(1480, 1090, k), 560 - 90 * Math.sin(Math.PI * k), { o: k > 0 && k < 1 ? 1 : 0, s: mix(.7, 1, k) }); });
     };
   });
@@ -288,11 +253,11 @@ function montar() {
   });
   cena('e3', F('e3').de - .12, 'laranja', 'chicote', .5, (e) => {
     const f = new Fone(e); f.camada('home'); const lig = f.desenho('lig', ligacao(...FAMILIA[0])), gira = el(e, 'peca', '<svg viewBox="-50 -50 100 100" width="190">' + [...Array(8)].map((_, i) => `<circle r="7" cx="${36 * Math.cos(i * Math.PI / 4)}" cy="${36 * Math.sin(i * Math.PI / 4)}" fill="#fff" opacity="${.15 + .12 * i}"/>`).join('') + '</svg>', { lineHeight: 0 });
-    const q = [diz('e3', 'desligue') - .1, diz('e3', 'ligue') - .1, diz('e3', 'tente') - .1], w = titulo(e, [['Não', diz('e3', 'nao') - .05], ['|'], ['tocou?', diz('e3', 'tocou') - .05, { cor: AMARELO }]], 1030, 260, 230, 830);
+    const q = [diz('e3', 'desligue') - .1, diz('e3', 'ligue') - .1, diz('e3', 'tente') - .1], w = titulo(e, [['Não', diz('e3', 'nao') - .05], ['|'], ['tocou?', diz('e3', 'nao') + .05, { cor: AMARELO, bate: diz('e3', 'tocou') }]], 1030, 260, 230, 830);
     const linhas = [['desligar', '#D63A2F', 'Desligue'], ['desligar', '#12A56B', 'Ligue de novo'], ['fone', '#2A74F0', 'Tente outra vez']].map(([i, cor, x]) => el(e, 'cartao', `<i style="flex:none;width:170px;height:170px;border-radius:50%;background:${cor};display:flex;align-items:center;justify-content:center">${icone(i, 112, '#fff')}</i><span>${x}</span>`, { width: '980px', height: '218px', borderRadius: '109px', justifyContent: 'flex-start', gap: '36px', padding: '0 30px 0 24px', fontSize: '94px' }));
     const off = q[0] + .35, on = q[1] + .3, casa = on + .75; som(diz('e3', 'tocou') - .05, 'pop', .7); som(q[0], 'pop', .9); som(off, 'apaga', 1); som(q[1], 'pop', .9); som(on, 'acende', .8); som(q[2], 'pop', .9); som(F('e3').ate - .04, 'trim', .7);
     return (t, c) => {
-      f.camera(camera(t, [[c.de - .3, { x: 520, y: 640, px: 540, py: 1130, l: 480, ry: 16, rz: -2 }], [F('e3').ate, { l: 510, ry: 5, rz: 0 }]], sv)); w.em(t, q[0] - .1);
+      f.camera(camera(t, [[c.de - .3, { x: 560, y: 712, px: 540, py: 1130, l: 480, ry: 16, rz: -2 }], [F('e3').ate, { l: 500, ry: 5, rz: 0 }]], sv)); w.em(t, q[0] - .1);
       const tem = t >= q[2] + .5; lig.style.visibility = tem ? 'visible' : 'hidden'; f.apagar(t < off ? 0 : t < casa ? apagando(t, off) : 1 - sv(en(t, casa, casa + .3))); if (tem) f.raiz.style.transform += ` rotate(${2 * Math.sin(t * 55)}deg)`;
       const [x, y] = f.ponto(540, 1100); lugar(gira, x, y, { o: Math.min(sv(en(t, on, on + .15)), 1 - sv(en(t, casa - .1, casa + .1))), g: t * 300 });
       linhas.forEach((l, i) => { const s = salto(t, q[i], 1e9, .45); lugar(l, 1340, 250 + 250 * i, { s: s.s * (1 + .03 * aparece(t, q[i], q[i] + .9, .2, .5)), o: s.o }); });
@@ -315,13 +280,8 @@ function montar() {
 
   /* ---------- O resumo, o pedido e a despedida ---------- */
   cena('f1', F('f1').de - .12, 'marinho', 'sobe', .5, (e) => {
-    const q = [diz('f1', 'engrenagem'), diz('f1', 'volume'), diz('f2', 'alto'), F('f2').ate + .22].map(x => x - .1), nomes = ['Som e<br>vibração', 'Volume<br>do toque', 'Os dois<br>apagados', 'Peça para<br>ligarem'], ss = diz('f1', 'som') - .1, di = diz('f1', 'direita') - .35, ap = diz('f2', 'apagados') - .1;
-    const c = nomes.map((n, i) => {
-      const x = el(e, 'peca', '', { width: '430px', height: '700px', borderRadius: '48px', background: `linear-gradient(160deg, ${COR[PASSOS[i]][0]}, ${COR[PASSOS[i]][1]})`, boxShadow: '0 30px 70px rgba(0,0,0,.4)', border: '6px solid rgba(255,255,255,.22)' });
-      el(x, '', i + 1 + '', { position: 'absolute', left: '50%', top: '34px', width: '128px', height: '128px', marginLeft: '-64px', borderRadius: '50%', background: '#fff', color: COR[PASSOS[i]][0], fontSize: '96px', lineHeight: '122px', textAlign: 'center' });
-      x.nome = el(x, '', n, { position: 'absolute', left: 0, right: 0, bottom: '56px', textAlign: 'center', fontSize: '76px', lineHeight: '1.06' }); return x;
-    });
-    const vagas = vagasDoResumo(e, c[0], q);
+    const q = [diz('f1', 'engrenagem'), diz('f1', 'volume'), diz('f2', 'alto'), diz('f2', 'apagados') + .85].map(x => x - .1), nomes = ['Som e<br>vibração', 'Volume<br>do toque', 'Os dois<br>apagados', 'Peça para<br>ligarem'], ss = diz('f1', 'som') - .1, di = diz('f1', 'direita') - .35, ap = diz('f2', 'apagados') - .1;
+    const { cartoes: c, anima } = cartoesDoResumo(e, nomes, q);
     const g = engrenagem(c[0], 230, { bola: 'rgba(255,255,255,.16)', sombra: false }); Object.assign(g.style, { left: '94px', top: '210px' });
     const r = el(c[1], '', '<i style="position:absolute;left:0;top:0;height:20px;border-radius:10px;background:#FFD43B"></i><b style="position:absolute;top:-28px;width:76px;height:76px;margin-left:-38px;border-radius:50%;background:#FFD43B;box-shadow:0 8px 20px rgba(0,0,0,.3)"></b>', { position: 'absolute', left: '60px', top: '330px', width: '300px', height: '20px', borderRadius: '10px', background: 'rgba(255,255,255,.4)' }), [cheio, bola] = r.children;
     const mini = ['nao perturbe', 'aviao'].map((n, i) => { const x = botaoDoPainel(c[2], n, '', 170, 170); Object.assign(x.style, { position: 'absolute', left: 32 + 184 * i + 'px', top: '240px', justifyContent: 'center', gap: 0, padding: 0, borderRadius: '56px' }); x.innerHTML = icone(n, 116); return x; });
@@ -329,7 +289,7 @@ function montar() {
     q.forEach((x, i) => som(x, i < 3 ? 'pop' : 'sino', 1)); som(ss, 'pop', .7); som(di, 'arrasta', .9); som(ap, 'apaga', .7); som(q[3] + .1, 'trim', .7);
     const w = titulo(e, [['Vamos', diz('f1', 'vamos') - .05], ['|'], ['repetir?', diz('f1', 'repetir') - .05, { cor: AMARELO }]], 160, 220, 250, 1600, { justifyContent: 'center' }); som(diz('f1', 'repetir') - .05, 'pop', .8);
     return t => {
-      w.em(t, q[0] - .32); vagas(t); c.forEach((x, i) => { const s = salto(t, q[i], 1e9, .5), p = aparece(t, q[i], q[i] + .9, .25, .5); lugar(x, 285 + 450 * i, 420, { s: s.s * (.96 + .05 * p), o: s.o, g: (1 - Math.min(1, s.o)) * 8 }); });
+      w.em(t, q[0] - .32); anima(t);
       g.girar(t * 26); c[0].nome.style.opacity = salto(t, ss).o; const k = io(en(t, di, di + .8)); cheio.style.width = 300 * k + 'px'; bola.style.left = 300 * k + 'px'; mini.forEach(x => x.pinta(1 - sv(en(t, ap, ap + .2)))); tel.style.transform = `rotate(${t > q[3] + .1 ? 7 * Math.sin(t * 40) : 0}deg)`;
     };
   });
@@ -345,7 +305,7 @@ function montar() {
       const k = io(en(t, sai_, chega)); lugar(env, mix(760, 1330, k), mix(520, 420, k) - 220 * Math.sin(Math.PI * k), { o: k > 0 && k < 1 ? 1 : 0, g: -16 + 24 * k });
     };
   });
-  comentario('f4', 'Voltou a tocar!', AVO, diz('f4', 'seu') - .1, diz('f4', 'tocar') + .05, diz('f4', 'embaixo') - .35);
+  comentario('f4', 'Voltou a tocar!', AVO, diz('f4', 'escreva'), diz('f4', 'embaixo') + .5, diz('f4', 'embaixo') - .35);
   despedida('f5');
   return [['b1', 'c1', 'd1', 'e1'], 'f1'];
 }

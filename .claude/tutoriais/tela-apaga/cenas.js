@@ -44,7 +44,7 @@ function montar() {
   cena('a1', 0, 'marinho', 'corte', 0, (e) => {
     const f = new Fone(e), ap = diz('a1', 'apaga') + .16; f.desenho('receita', RECEITA);
     const luz = el(e, 'peca', '', { width: '1500px', height: '1500px', borderRadius: '50%', background: 'radial-gradient(circle,rgba(255,236,190,.55),rgba(255,236,190,0) 62%)' }); e.insertBefore(luz, f.raiz);
-    const w1 = titulo(e, [['A tela', -1]], 110, 64, 190), w2 = titulo(e, [['apaga', diz('a1', 'apaga') - .08, { cor: AMARELO }]], 104, 240, 290), w3 = titulo(e, [['rápido', diz('a1', 'rapido') - .06], ['|'], ['demais?', diz('a1', 'demais') - .06]], 112, 568, 134, 800);
+    const w1 = titulo(e, [['A tela', -1]], 110, 64, 190), w2 = titulo(e, [['apaga', -1, { cor: AMARELO, bate: diz('a1', 'apaga') - .08 }]], 104, 240, 290), w3 = titulo(e, [['rápido', -1, { bate: diz('a1', 'rapido') - .06 }], ['|'], ['demais?', -1, { bate: diz('a1', 'demais') - .06 }]], 112, 568, 134, 800);
     const sono = dorme(e, 300), escuro = el(e, 'peca', '', { inset: 0, background: '#030814' }); e.insertBefore(escuro, w1.e);
     som(diz('a1', 'apaga') - .08, 'pop', .9); som(ap, 'apaga', 1); som(diz('a1', 'demais') - .06, 'pop', .7);
     return t => {
@@ -96,7 +96,7 @@ function montar() {
   });
   cena('a5', F('a5').de - .12, 'marinho', 'sobe', .5, (e) => {
     const sola = '<svg viewBox="0 0 100 220" width="170" height="374" style="display:block"><path d="M50 4 C82 4 97 40 91 86 C87 112 77 128 73 142 L27 142 C23 128 13 112 9 86 C3 40 18 4 50 4 Z" fill="COR"/><path d="M29 156 H71 C79 182 74 215 50 215 C26 215 21 182 29 156 Z" fill="COR"/></svg>';
-    const q = [diz('a5', 'so') - .05, diz('a5', 'quatro') - .05, diz('a5', 'quatro') + .22, diz('a5', 'passos')], lados = [[300, 300], [740, 470], [1180, 300], [1620, 470]];
+    const q = [diz('a5', 'sao') - .1, diz('a5', 'so') + .02, diz('a5', 'quatro') - .02, diz('a5', 'quatro') + .32], lados = [[300, 300], [740, 470], [1180, 300], [1620, 470]];
     const p = lados.map((_, i) => [el(e, 'peca', sola.replaceAll('COR', COR[PASSOS[i]][0]), { filter: 'drop-shadow(0 16px 26px rgba(0,0,0,.35)) brightness(1.18)' }), el(e, 'peca', i + 1 + '', { fontSize: '150px' })]);
     const tart = desenho(e, 'turtle', 270); q.forEach((x, i) => som(x, 'pegada', 1 + .1 * i));
     return t => {
@@ -128,13 +128,13 @@ function montar() {
     const ap = ['Configurar', 'Configurações'].map((n, i) => aplicativo(e, 360, q => { q.style.background = '#3C5A99'; gs[i] = engrenagem(q, 360, { sombra: false, bola: 'transparent' }); }, n, 118));
     const ou = el(e, 'peca', 'ou', { fontSize: '120px', color: AMARELO }), qo = diz('b2', 'ou') - .06;
     const nomes = ap.map(a => a.lastElementChild), entra = [F('b2').de + .1, quando[1]];
-    nomes.forEach(n => { n.style.transformOrigin = '50% 50%'; });
+    nomes.forEach(n => { n.style.transformOrigin = '50% 50%'; });   // o nome entra com a engrenagem e cresce quando é dito
     quando.forEach(q => som(q, 'pop', 1)); som(qo, 'pop', .5);
     return t => {
       ap.forEach((a, i) => {
-        const s = salto(t, entra[i], 1e9, .5), k = salto(t, quando[i], 1e9, .4);
+        const s = salto(t, entra[i], 1e9, .5), k = .14 * Math.sin(Math.PI * en(t, quando[i], quando[i] + .45));
         lugar(a, mix(960, i ? 1400 : 500, i ? 1 : io(en(t, qo - .5, qo + .05))), 400, { s: s.s, o: s.o }); gs[i].girar((t - entra[i]) * 30);
-        if (!i) { nomes[i].style.opacity = k.o; nomes[i].style.transform = `translateX(-50%) scale(${k.s})`; }
+        if (!i) nomes[i].style.transform = `translateX(-50%) scale(${1 + k})`;
       });
       const s = salto(t, qo); lugar(ou, 960, 400, { s: s.s, o: s.o });
     };
@@ -142,8 +142,8 @@ function montar() {
   cena('b3', F('b3').de - .12, 'azul', 'sobe', .5, (e) => {
     const f = new Fone(e); f.camada('home'); const gv = f.camada('gaveta'), luz = new Holofote(f), abre = f.camada('lista'), m = new Mao(e);
     const ar = diz('b3', 'arraste') - .1, ini = diz('b3', 'baixo') - .35, fim = disse('b3', 'cima') + .25, tudo = diz('b3', 'aparece') - .06, z = F('b4').de - .1, tq = diz('b4', 'toque') + .42, ab = F('b4').ate + .55;
-    const w = titulo(e, [['Não está', diz('b3', 'nao') - .05], ['|'], ['na sua tela?', diz('b3', 'sua') - .05, { cor: AMARELO }]], 1090, 300, 134, 800);
-    const w2 = titulo(e, [['Arraste', ar + .02], ['|'], ['de baixo', diz('b3', 'baixo') - .2], ['|'], ['para cima', diz('b3', 'cima') - .2, { cor: AMARELO }]], 1290, 260, 112, 600);
+    const w = titulo(e, [['Não está', diz('b3', 'nao') - .05], ['|'], ['na sua tela?', diz('b3', 'nao') + .05, { cor: AMARELO, bate: diz('b3', 'sua') - .05 }]], 1064, 306, 120, 800);
+    const w2 = titulo(e, [['Arraste', ar + .02], ['|'], ['de baixo', ar + .3, { bate: diz('b3', 'baixo') - .1 }], ['|'], ['para cima', ar + .5, { cor: AMARELO, bate: diz('b3', 'cima') - .05 }]], 1290, 260, 112, 600);
     const w3 = titulo(e, [['Aparece', tudo], ['|'], ['tudo!', diz('b3', 'tudo') - .05, { cor: AMARELO, tam: 230 }]], 1290, 270, 142, 620);
     const sobe = seta(e, { alto: 400 }), selo = el(e, 'peca', '1 vez<br>só!', { width: '330px', height: '330px', borderRadius: '50%', background: AMARELO, color: NOITE, fontSize: '104px', lineHeight: '1', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 24px 60px rgba(0,0,0,.35)' });
     som(diz('b3', 'sua') - .05, 'pop', .8); som(ini, 'arrasta', 1); som(diz('b3', 'tudo') - .05, 'pop', 1); som(tq, 'toc', 1.1); som(diz('b4', 'uma') - .05, 'pop', .9); som(ab, 'abre', .9);
@@ -151,15 +151,14 @@ function montar() {
       f.camera(camera(t, [[c.de - .2, { x: 780, y: 492, px: 540, py: 1260, l: 352, ry: 24, rx: 5, rz: -4 }], [ar - .1, { l: 398, ry: 4, rx: 0, rz: 0 }], [fim + .05, {}], [fim + .95, { py: 860, y: 480, l: 625, x: 880, ry: 0 }], [z, { l: 645, ry: -3 }],
         [z + 1.05, { x: 940, y: 430, px: 540, py: 815, l: 1500, ry: 0 }, z], [ab - .1, { l: 1580 }], [ab + .75, { x: 960, y: 470, px: 540, py: 800, l: 760 }]]));
       const k = io(en(t, ini + .05, fim)); gv.style.transform = `translateY(${2520 * (1 - k)}px)`;
-      const [mx, my] = f.ponto(560, mix(2330, 700, k)), [gx, gy] = f.ponto(560, 830), chega = io(en(t, diz('b3', 'dedo') - .5, ini - .05)), chega2 = io(en(t, z + .7, tq - .12));
+      const [mx, my] = f.ponto(560, mix(2330, 700, k)), [gx, gy] = f.ponto(560, 830), chega = io(en(t, diz('b3', 'dedo') - .5, ini - .05));
       if (t < z + .4) m.por(mix(mx + 260, mx, chega), mix(my + 300, my, chega), { o: Math.min(sv(en(t, diz('b3', 'dedo') - .5, diz('b3', 'dedo') - .1)), 1 - sv(en(t, fim + .1, fim + .4))), aperto: Math.min(sv(en(t, ini - .15, ini + .05)), 1 - sv(en(t, fim, fim + .2))), tam: 300 });
-      else { const larga = 150 * io(en(t, tq + .3, tq + .8)); m.por(mix(gx + 420, gx, chega2) + larga, mix(gy + 420, gy, chega2) + larga, { o: Math.min(sv(en(t, z + .7, z + 1)), 1 - sv(en(t, ab - .1, ab + .15))), aperto: aperto(t, tq), tam: 330 }); }
-      m.ondas(gx, gy, t, tq, 1.5);
+      else dedoToca(m, [gx, gy], t, tq, ab, { de: z + .7, larga: 150, lado: true });
       luz.por(438, 688, 642, 975, 46, Math.min(sv(en(t, z + .6, z + 1)), 1 - sv(en(t, ab, ab + .25))), .5 + .5 * Math.sin(t * 5));
       const a = io(en(t, ab, ab + .5)); abre.style.visibility = a > 0 ? 'visible' : 'hidden'; abre.style.opacity = sv(en(a, 0, .35)); abre.style.transformOrigin = '540px 800px'; abre.style.transform = `scale(${mix(.12, 1, a)})`; abre.style.borderRadius = mix(400, 0, a) + 'px';
       w.em(t, ar - .2); w2.em(t, tudo - .2); w3.em(t, z);
       const u = aparece(t, ar, tudo - .05), v = (t * 1.1) % 1; lugar(sobe, 1150, 500 - 110 * v, { o: u * (1 - .55 * v) });
-      const s = salto(t, diz('b4', 'uma') - .05, ab); lugar(selo, 1600, 300, { s: s.s, o: s.o, g: -10 + 2 * Math.sin(t * 6) });
+      const s = salto(t, diz('b4', 'uma') - .05, ab); lugar(selo, 1650, 262, { s: s.s, o: s.o, g: -10 + 2 * Math.sin(t * 6) });
     };
   });
 
@@ -245,10 +244,10 @@ function montar() {
   });
   cena('d4', F('d4').de - .12, 'roxo', 'sobe', .5, (e) => {
     const b = [bilhete(e, 'Tempo', 176), bilhete(e, 'Suspensão', 176, { em_cima: 'ou' })], q = [diz('d4', 'tempo') - .15, diz('d4', 'suspensao') - .15];
-    const w = titulo(e, [['Não', diz('d4', 'nao') - .05], ['achou?', diz('d4', 'achou') - .05, { cor: AMARELO }]], 160, 340, 240, 1600, { justifyContent: 'center' }), lupa = desenho(e, 'magnifying-glass-tilted-left', 340);
-    som(diz('d4', 'achou') - .05, 'pop', .8); q.forEach(x => som(x, 'papel', 1));
+    const w = titulo(e, [['Não', diz('d4', 'nao') - .1], ['achou?', diz('d4', 'nao') + .05, { cor: AMARELO }]], 160, 150, 240, 1600, { justifyContent: 'center' }), lupa = desenho(e, 'magnifying-glass-tilted-left', 340);
+    som(diz('d4', 'nao') - .1, 'pop', .8); q.forEach(x => som(x, 'papel', 1));
     return t => {
-      w.em(t, diz('d4', 'procure') - .15);
+      w.em(t, q[0] - .2);
       b.forEach((x, i) => { const s = salto(t, q[i], 1e9, .5); lugar(x, i ? 1322 : 424, i ? 520 : 470, { s: s.s, o: s.o, g: (i ? 3 : -5) + 1.4 * Math.sin(t * 2.4 + i) }); });
       const s = salto(t, diz('d4', 'procure') - .05), k = io(en(t, q[1] - .55, q[1] + .15)); lugar(lupa, mix(960, 2180, k) + 12 * Math.sin(t * 4), mix(700, 760, k) + 10 * Math.cos(t * 4), { s: s.s, o: s.o });   // sai da tela: nada por cima da palavra
     };
@@ -258,7 +257,7 @@ function montar() {
   cena('e1', F('e1').de - .2, 'laranja', 'circulo', .5, (e) => {
     const f = new Fone(e); f.camada('tempo_30s'); const novo = f.camada('tempo_5min'), luz = new Holofote(f, { cor: '#EA5B0C', escuro: .5, borda: 12 }), m = new Mao(e, '#EA5B0C');
     const n = diz('e1', 'quatro') + .65, passeio = diz('e1', 'escolha') - .1, z = F('e2').de - .15, tq = diz('e2', 'cinco') + .15, L = OPCOES;
-    const w = titulo(e, [['Escolha', diz('e1', 'escolha') - .05], ['|'], ['o tempo', diz('e1', 'tempo') - .05, { cor: AMARELO }]], 100, 330, 200, 900), cinco = el(e, 'peca', '5<small style="display:block;font-size:.26em;line-height:1">minutos</small>', { fontSize: '310px', lineHeight: '.95', textAlign: 'center', width: '480px', height: '480px', paddingTop: '50px', borderRadius: '50%', background: AMARELO, color: NOITE, boxShadow: '0 24px 60px rgba(0,0,0,.35)' });
+    const w = titulo(e, [['Escolha', diz('e1', 'escolha') - .05], ['|'], ['o tempo', diz('e1', 'escolha') + .1, { cor: AMARELO, bate: diz('e1', 'tempo') - .05 }]], 100, 330, 200, 900), cinco = el(e, 'peca', '5<small style="display:block;font-size:.26em;line-height:1">minutos</small>', { fontSize: '310px', lineHeight: '.95', textAlign: 'center', width: '480px', height: '480px', paddingTop: '50px', borderRadius: '50%', background: AMARELO, color: NOITE, boxShadow: '0 24px 60px rgba(0,0,0,.35)' });
     som(n, 'sopro', .5); L.forEach((_, i) => som(passeio + .12 + i * .16, 'tique', .7)); som(tq, 'toc', 1.1); som(tq + .22, 'sino', .7); som(diz('e2', 'cinco') - .05, 'pop', .8);
     return t => {
       f.camera(camera(t, [[n - .1, { x: 1370, y: 2350, px: 540, py: MEIO_DAS_OPCOES, l: 760, rx: 10 }], [n + .7, { y: 470, rx: 0 }], [z, { l: 780 }], [z + .9, { x: 1240, y: 430, py: L[4], l: 1360 }, z], [tq + 1.6, { l: 1420 }], [F('e3').de + .3, { l: 1440 }]]));
@@ -332,8 +331,8 @@ function montar() {
   });
   cena('f3', F('f3').de - .12, 'teal', 'perto', .5, (e) => {
     const f = new Fone(e); f.desenho('receita', RECEITA); const m = new Mao(e); f.botao.style.cssText = 'position:absolute;right:-74px;top:700px;width:56px;height:340px;border-radius:22px;background:#FFD43B;z-index:-1';
-    const bt = diz('f3', 'botao') - .1, tq = diz('f3', 'hora') - .15, w = titulo(e, [['Acabou', diz('f3', 'acabou') - .05], ['|'], ['de usar?', diz('f3', 'usar') - .1, { cor: AMARELO }]], 1080, 270, 190, 820), w2 = titulo(e, [['Botão', bt], ['|'], ['do lado', diz('f3', 'lado') - .06, { cor: AMARELO }]], 1160, 64, 168, 720);
-    som(diz('f3', 'usar') - .1, 'pop', .8); som(bt, 'pop', .9); som(tq, 'botao', 1); som(tq + .06, 'apaga', 1);
+    const bt = diz('f3', 'botao') - .1, tq = diz('f3', 'hora') - .15, w = titulo(e, [['Acabou', diz('f3', 'acabou') - .05], ['|'], ['de usar?', diz('f3', 'acabou') + .1, { cor: AMARELO, bate: diz('f3', 'usar') - .05 }]], 1070, 286, 172, 820), w2 = titulo(e, [['Botão', bt], ['|'], ['do lado', diz('f3', 'lado') - .06, { cor: AMARELO }]], 1160, 64, 168, 720);
+    som(diz('f3', 'acabou'), 'pop', .8); som(bt, 'pop', .9); som(tq, 'botao', 1); som(tq + .06, 'apaga', 1);
     return (t, c) => {
       f.camera(camera(t, [[c.de - .3, { x: 560, y: 520, px: 540, py: 1000, l: 700, ry: 10 }], [bt - .2, { ry: 4 }], [bt + .7, { x: 470, y: 670, px: 640, py: 900, l: 980, ry: 0 }]]));
       f.apagar(apagando(t, tq + .06)); const p = aperto(t, tq, tq + .2), brilho = t > bt ? .5 + .5 * Math.sin((t - bt) * 7) : 0; f.botao.style.transform = `translateX(${-26 * p}px)`; f.botao.style.boxShadow = `0 0 ${20 + 60 * brilho}px ${10 * brilho}px rgba(255,212,59,.75)`;
@@ -342,21 +341,15 @@ function montar() {
     };
   });
   cena('f4', F('f4').de - .12, 'marinho', 'sobe', .5, (e) => {
-    const quando = [diz('f4', 'engrenagem'), diz('f4', 'tela'), diz('f4', 'tempo'), diz('f4', 'cinco')].map(x => x - .1), nomes = ['Engrenagem', 'Tela', 'Tempo<br>limite<br>da tela', '5 minutos'];
-    const c = nomes.map((n, i) => {
-      const x = el(e, 'peca', '', { width: '430px', height: '700px', borderRadius: '48px', background: `linear-gradient(160deg, ${COR[PASSOS[i]][0]}, ${COR[PASSOS[i]][1]})`, boxShadow: '0 30px 70px rgba(0,0,0,.4)', border: '6px solid rgba(255,255,255,.22)' });
-      el(x, '', i + 1 + '', { position: 'absolute', left: '50%', top: '34px', width: '128px', height: '128px', marginLeft: '-64px', borderRadius: '50%', background: '#fff', color: COR[PASSOS[i]][0], fontSize: '96px', lineHeight: '122px', textAlign: 'center' });
-      el(x, '', n, { position: 'absolute', left: 0, right: 0, bottom: ['88px', '108px', '34px', '88px'][i], textAlign: 'center', fontSize: ['62px', '88px', '66px', '78px'][i], lineHeight: '1.06' });
-      if (i === 1) el(x, '', 'Samsung: Visor', { position: 'absolute', left: 0, right: 0, bottom: '40px', textAlign: 'center', fontSize: '50px', fontWeight: 600 });
-      return x;
-    });
-    const g = engrenagem(c[0], 220, { bola: 'rgba(255,255,255,.16)', sombra: false }), vagas = vagasDoResumo(e, c[0], quando); Object.assign(g.style, { left: '99px', top: '216px' });
+    const quando = [diz('f4', 'engrenagem'), diz('f4', 'tela'), diz('f4', 'tempo'), diz('f4', 'cinco')].map(x => x - .1), nomes = [['Engrenagem', { bottom: '88px', fontSize: '62px' }], ['Tela', { bottom: '108px', fontSize: '88px' }], ['Tempo<br>limite<br>da tela', { bottom: '34px', fontSize: '66px' }], ['5 minutos', { bottom: '88px', fontSize: '78px' }]];
+    const { cartoes: c, anima } = cartoesDoResumo(e, nomes, quando); el(c[1], '', 'Samsung: Visor', { position: 'absolute', left: 0, right: 0, bottom: '40px', textAlign: 'center', fontSize: '50px', fontWeight: 600 });
+    const g = engrenagem(c[0], 220, { bola: 'rgba(255,255,255,.16)', sombra: false }); Object.assign(g.style, { left: '99px', top: '216px' });
     const figura = (i, h, css) => el(c[i], '', h, { position: 'absolute', left: 0, right: 0, top: '196px', height: '250px', display: 'flex', alignItems: 'center', justifyContent: 'center', ...css });
     figura(1, '<svg viewBox="0 0 24 24" width="220" fill="#fff"><path d="M20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12 20 8.69zM12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6c3.31 0 6 2.69 6 6s-2.69 6-6 6z"/></svg>');
     figura(2, '<img src="ic/stopwatch.svg" width="230">'); figura(3, `<span style="font-size:300px;color:${AMARELO}">5</span>`);
     quando.forEach(q => som(q, 'pop', 1)); som(quando[3] + .3, 'sino', .6);
     const w = titulo(e, [['Vamos', diz('f4', 'vamos') - .05], ['|'], ['repetir?', diz('f4', 'repetir') - .05, { cor: AMARELO }]], 160, 220, 250, 1600, { justifyContent: 'center' }); som(diz('f4', 'repetir') - .05, 'pop', .8);
-    return t => { w.em(t, quando[0] - .32); vagas(t); c.forEach((x, i) => { const s = salto(t, quando[i], 1e9, .5), p = aparece(t, quando[i], quando[i] + .9, .25, .5); lugar(x, 285 + 450 * i, 420, { s: s.s * (.96 + .05 * p), o: s.o, g: (1 - Math.min(1, s.o)) * 8 }); if (!i) g.girar(t * 26); }); };
+    return t => { w.em(t, quando[0] - .32); anima(t); g.girar(t * 26); };
   });
   cena('f5', F('f5').de - .12, 'roxo', 'chicote', .5, (e) => {
     const me = diz('f5', 'mande') - .1, ajuda = teAjudou(e, 'f5', me + .1), f = new Fone(e), m = new Mao(e), cara = desenho(e, 'old-man-medium-skin-tone', 430), bravo = desenho(e, 'speech-balloon', 1); f.desenho('receita', RECEITA);
@@ -373,7 +366,7 @@ function montar() {
       const prox = toques.find(x => t < x + .16) || toques[3], [gx, gy] = f.ponto(560, 1250), p = aperto(t, prox); m.por(gx + 60 * (1 - p), gy + 70 * (1 - p), { o: sv(en(t, me + .5, me + .9)), aperto: p, tam: 330 }); m.ondas(gx, gy, t, toques.filter(x => t >= x).pop() ?? 1e9, 1.3);
     };
   });
-  comentario('f6', 'O mais difícil é…', 'older-person', diz('f6', 'que') - .1, diz('f6', 'voce') + .2, diz('f6', 'embaixo') - .35);
+  comentario('f6', 'O mais difícil é…', 'older-person', diz('f6', 'escreva'), diz('f6', 'embaixo') + .5, diz('f6', 'embaixo') - .35);
   despedida('f7');
   return [['b1', 'c1', 'd1', 'e1'], 'f1'];
 }

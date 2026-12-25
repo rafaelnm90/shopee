@@ -29,8 +29,8 @@ function montar() {
     const dentro = img(lente, 'telas/lista.png', { position: 'absolute', left: 0, top: 0, width: '1080px', transformOrigin: '0 0' });
     const aro = el(f.raiz, '', `<svg viewBox="0 0 700 700" width="1000" height="1000" style="overflow:visible"><line x1="410" y1="410" x2="610" y2="610" stroke="#2b2f3a" stroke-width="58" stroke-linecap="round"/><circle cx="210" cy="210" r="206" fill="none" stroke="#E9EDF5" stroke-width="30"/><circle cx="210" cy="210" r="190" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="4"/></svg>`,
       { position: 'absolute', left: 0, top: 0, lineHeight: 0 });
-    const w1 = titulo(e, [['Letra', -1]], 110, 170, 190), w2 = titulo(e, [['pequena', diz('a1', 'pequena') - .1, { cor: AMARELO }]], 118, 420, 62),
-      w3 = titulo(e, [['demais?', diz('a1', 'demais') - .1]], 110, 520, 190);
+    const w1 = titulo(e, [['Letra', -1]], 110, 170, 190), w2 = titulo(e, [['pequena', -1, { cor: AMARELO, bate: diz('a1', 'pequena') - .1 }]], 118, 420, 62),
+      w3 = titulo(e, [['demais?', -1, { bate: diz('a1', 'demais') - .1 }]], 110, 520, 190);
     som(diz('a1', 'pequena') - .1, 'pop', .7); som(diz('a1', 'demais') - .1, 'pop', .9);
     return t => {
       f.camera(camera(t, [[-.6, { x: 1370, y: 500, px: 540, py: 980, l: 560, ry: -30, rx: 12, rz: 4 }], [F('a1').ate + .4, { l: 760, ry: -13, rx: 5, rz: 1.5 }]], sai));
@@ -120,14 +120,14 @@ function montar() {
       g.girar((t - s1) * 26);
       lugar(g, mix(1450, 960, k), mix(470, 300, k), { s: s.s * mix(1, .66, k), o: s.o });
       w.em(t, v);
-      [d1, d2].forEach((d, i) => { const n = salto(t, d); lugar(nomes[i], i ? 1330 : 480, 690, { s: n.s, o: n.o, g: i ? 2 : -2 }); });
+      [v + .5, d2].forEach((d, i) => { const n = salto(t, d); lugar(nomes[i], i ? 1330 : 480, 690, { s: n.s * (1 + (i ? 0 : .12 * Math.sin(Math.PI * en(t, d1, d1 + .45)))), o: n.o, g: i ? 2 : -2 }); });
     };
   });
   cena('b3', F('b3').de - .15, 'azul', 'chicote', .5, (e) => {
     const f = new Fone(e); f.camada('home'); const g = f.camada('gaveta'); const luz = new Holofote(f); const abre = f.camada('lista');
-    const w = titulo(e, [['Não', diz('b3', 'nao') - .05], ['achou?', diz('b3', 'achou') - .05, { cor: AMARELO }]], 110, 330, 190, 860);
+    const w = titulo(e, [['Não', diz('b3', 'nao') - .05], ['achou?', diz('b3', 'nao') + .05, { cor: AMARELO }]], 110, 330, 190, 860);
     const arr = diz('b3', 'arraste') - .1, sobe = seta(e, { alto: 360 });
-    const w2 = titulo(e, [['Arraste', arr], ['|'], ['para', diz('b3', 'para') - .05], ['cima', diz('b3', 'cima') - .05, { cor: AMARELO }]], 330, 300, 150, 700);
+    const w2 = titulo(e, [['Arraste', arr], ['|'], ['para', arr + .25], ['cima', arr + .35, { cor: AMARELO, bate: diz('b3', 'cima') - .05 }]], 330, 300, 150, 700);
     const w3 = titulo(e, [['Aparece', diz('b4', 'assim') + .1], ['|'], ['tudo!', diz('b4', 'tudo') - .1, { cor: AMARELO, tam: 250 }]], 110, 300, 190, 860);
     const selo = el(e, '', '1 vez<br>só!', { position: 'absolute', left: 0, top: 0, width: '330px', height: '330px', borderRadius: '50%', background: AMARELO, color: NOITE, fontSize: '104px', lineHeight: '1', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 24px 60px rgba(0,0,0,.35)' });
     const m = new Mao(e), dedo = diz('b3', 'dedo'), fim = disse('b3', 'cima') + .35, tq = diz('b5', 'toque') + .45, ab = F('b5').ate + .45;
@@ -143,7 +143,7 @@ function montar() {
       const [gx, gy] = f.ponto(560, 830);
       const chega = io(en(t, dedo - .35, diz('b3', 'meio') + .15)), chega2 = io(en(t, z + .8, tq - .15));
       if (t < z + .4) m.por(mix(mx + 260, mx, chega), mix(my + 420, my, chega), { o: Math.min(sv(en(t, dedo - .35, dedo)), 1 - sv(en(t, fim + .15, fim + .45))), aperto: Math.min(sv(en(t, arr - .15, arr + .05)), 1 - sv(en(t, fim, fim + .2))), tam: 300 });
-      else { const larga = 150 * io(en(t, tq + .3, tq + .8)); m.por(mix(gx + 420, gx, chega2) + larga, mix(gy + 420, gy, chega2) + larga, { o: Math.min(sv(en(t, z + .8, z + 1.1)), 1 - sv(en(t, ab - .1, ab + .15))), aperto: aperto(t, tq), tam: 330 }); }
+      else { const larga = 150 * io(en(t, tq + .3, tq + .8)); m.por(mix(gx + 560, gx, chega2) + larga, mix(gy + 20, gy, chega2), { o: Math.min(sv(en(t, z + .8, z + 1.1)), 1 - sv(en(t, ab - .1, ab + .15))), aperto: aperto(t, tq), tam: 330, giro: -84 }); }
       m.ondas(gx, gy, t, tq, 1.5);
       const hl = Math.min(sv(en(t, z + .7, z + 1.1)), 1 - sv(en(t, ab, ab + .25)));
       luz.por(438, 688, 642, 975, 46, hl, .5 + .5 * Math.sin(t * 5));
@@ -218,16 +218,16 @@ function montar() {
     };
   });
   cena('d2', F('d2').de - .12, 'roxo', 'sobe', .5, (e) => {
-    const w = titulo(e, [['Fonte', diz('d2', 'fonte') - .05], ['=', diz('d2', 'nome') - .05, { cor: 'rgba(255,255,255,.7)' }], ['letra', diz('d2', 'letra') - .1, { cor: AMARELO }]], 60, 340, 280, 1800, { justifyContent: 'center' });
-    som(diz('d2', 'fonte') - .05, 'pop', 1); som(diz('d2', 'nome') - .05, 'pop', .6); som(diz('d2', 'letra') - .1, 'sino', .6);
+    const w = titulo(e, [['Fonte', diz('d2', 'fonte') - .05], ['=', diz('d2', 'so') - .05, { cor: 'rgba(255,255,255,.7)' }], ['letra', diz('d2', 'nome') - .05, { cor: AMARELO, bate: diz('d2', 'letra') - .05 }]], 60, 340, 280, 1800, { justifyContent: 'center' });
+    som(diz('d2', 'fonte') - .05, 'pop', 1); som(diz('d2', 'so') - .05, 'pop', .6); som(diz('d2', 'nome') - .05, 'pop', .8); som(diz('d2', 'letra') - .1, 'sino', .6);
     return t => w.em(t);
   });
   cena('d3', F('d3').de - .15, 'roxo', 'chicote', .5, (e) => {
-    const l = [['Tamanho e estilo da <span class="marca"><i></i>fonte</span>', diz('d3', 'procure') - .1, diz('d3', 'fonte') - .05], ['<span class="marca"><i></i>Texto</span> e tamanho de exibição', diz('d3', 'linha') + .1, diz('d3', 'texto') - .05]]
+    const l = [['Tamanho e estilo da <span class="marca"><i></i>fonte</span>', diz('d3', 'uma') - .05, diz('d3', 'fonte') - .05], ['<span class="marca"><i></i>Texto</span> e tamanho de exibição', diz('d3', 'linha') + .2, diz('d3', 'texto') - .05]]
       .map(([x, em, ac]) => ({ e: el(e, 'cartao', `<span>${x}</span>`, { fontSize: '96px', fontWeight: 700, width: '1480px', height: '230px', justifyContent: 'flex-start', paddingLeft: '70px', paddingBottom: '8px' }), em, ac }));
     const lupa = img(e, 'ic/magnifying-glass-tilted-left.svg', { position: 'absolute', left: 0, top: 0, width: '330px' });
     l.forEach(x => { som(x.em, 'sopro', .6); som(x.ac, 'risca', .9); });
-    const w = titulo(e, [['Não', diz('d3', 'nao') - .05], ['achou?', diz('d3', 'achou') - .05, { cor: AMARELO }]], 110, 370, 230, 1700, { justifyContent: 'center' });
+    const w = titulo(e, [['Não', diz('d3', 'nao') - .05], ['achou?', diz('d3', 'nao') + .05, { cor: AMARELO }]], 110, 370, 230, 1700, { justifyContent: 'center' });
     som(diz('d3', 'achou') - .05, 'pop', .8);
     return t => {
       w.em(t, l[0].em - .15);
@@ -257,7 +257,7 @@ function montar() {
       if (passeio) luz.por(cx[i] - 96, 1862, cx[i] + 96, 2172, 40, .999, 0); else luz.por(cx[alvo] - 104, 1856, cx[alvo] + 104, 2180, 44, foco, .5 + .5 * Math.sin(t * 6));
       luz.e.style.boxShadow = passeio ? 'none' : luz.e.style.boxShadow;
       const tq = alvo === 2 ? tg : te, [gx, gy] = f.ponto(cx[alvo] + 10, 1965), k = io(en(t, tq - .8, tq - .1));
-      m.por(mix(gx + 330, gx, k), mix(gy + 420, gy, k), { o: Math.min(sv(en(t, tq - .8, tq - .5)), 1 - sv(en(t, tq + .35, tq + .6))), aperto: aperto(t, tq), tam: 330 });
+      m.por(mix(gx + 560, gx, k), mix(gy - 40, gy, k), { o: Math.min(sv(en(t, tq - .8, tq - .5)), 1 - sv(en(t, tq + .35, tq + .6))), aperto: aperto(t, tq), tam: 330, giro: -84 });
       m.ondas(gx, gy, t, tq, 1.5);
     };
   });
@@ -413,7 +413,7 @@ function ir(t) {
     s.display = vis ? '' : 'none';
     if (!vis) continue;
     c.bolhas.forEach(([b, x, y], n) => { b.style.transform = `translate(${x - 260 + 40 * Math.sin(t * .35 + n * 2)}px,${y - 260 + 30 * Math.cos(t * .3 + n)}px)`; });
-    c.anima(t, c);
+    s.transform = ''; c.anima(t, c);
     let tr = '', fi = '', cp = '', z = i + 1;
     if (c.d && t < c.de + c.d / 2) {
       const k = en(t, ini, c.de + c.d / 2), e = io(k), v = Math.sin(Math.PI * k);

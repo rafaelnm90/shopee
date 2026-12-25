@@ -160,11 +160,11 @@ class Palavras {
   }
   em(t, ate = 1e9) {
     let algum = false;
-    for (const { s, em } of this.itens) {
-      const k = salto(t, em, ate, .38);
+    for (const { s, em, op } of this.itens) {
+      const k = salto(t, em, ate, .38), b = op.bate === undefined ? 0 : .12 * Math.sin(Math.PI * en(t, op.bate, op.bate + .42));   // a palavra que já estava na tela cresce quando é dita
       s.style.opacity = k.o;
       s.style.visibility = k.o <= .003 ? 'hidden' : 'visible';
-      s.style.transform = `translateY(${(1 - Math.min(1, k.o)) * 40}px) scale(${k.s})`;
+      s.style.transform = `translate(${b * 50}%, ${(1 - Math.min(1, k.o)) * 40}px) scale(${k.s + b})`;   // cresce para a direita, sem encostar na palavra de antes
       algum = algum || k.o > 0;
     }
     this.e.style.visibility = algum ? 'visible' : 'hidden';

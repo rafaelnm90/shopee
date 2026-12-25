@@ -29,7 +29,7 @@ BLOCOS = {
         ("d3", "É o Não perturbe.|Aceso, ele deixa|o celular mudo.", 0.7),
         ("d4", "Está aceso?|Toque nele,|e ele apaga.", 2.2),
         ("d5", "Em alguns celulares,|o desenho é uma lua.", 0.8),
-        ("d6", "E veja o aviãozinho:|com ele aceso,|nenhuma ligação chega.", 2.0),
+        ("d6", "E veja o aviãozinho:|com ele aceso,|nenhuma ligação chega.", 2.4),
     ],
     "passo4": [
         ("e1", "Passo quatro.|O teste:|peça para alguém|ligar para você.", 1.8),
