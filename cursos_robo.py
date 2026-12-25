@@ -706,6 +706,10 @@ PISTAS_DO_EMAIL = ("mail", "login", "usuario", "username")
 PALAVRAS_DO_CODIGO = ("codigo", "code", "token")
 PEDIU_O_CODIGO = "o site pediu um código para entrar (fica com o Rafael)"
 ID_DO_CHROME = "com.android.chrome:id/"
+# O teclado aberto cobre a parte de baixo da página, e o campo escondido por ele sai da leitura da tela: no curso guardado
+# 2, em 25/12/2026, às 15h17, a senha ficou embaixo do teclado, e o login parou logo depois do e-mail. O Tab leva o
+# cursor ao campo seguinte, e o Chrome sobe a página até ele.
+TECLA_TAB = 61
 
 
 def _texto_normal(texto):
@@ -935,18 +939,19 @@ def _fechar_o_documento_aberto(d, pausa, espera=ESPERA_DO_PDF):
 
 def _saiu_do_login(d, pausa, em_etapas=False):
     """
-    Espera o site entrar, conferindo a página de 2 em 2 s. (saiu, a última tela lida). No login em etapas, a tela de
-    uma etapa também é login, e a que pede um código encerra a espera na hora.
+    Espera o site entrar, conferindo a página de 2 em 2 s. (saiu, a última tela lida). A tela só com a senha, com o
+    e-mail escondido pelo teclado, ainda é o login. No login em etapas, a de qualquer etapa também, e a que pede um
+    código encerra a espera na hora.
     """
     tela = ""
     for _ in range(ESPERA_DO_LOGIN // PASSO_DA_ESPERA):
         pausa(PASSO_DA_ESPERA)
         # A janela de salvar a senha cobre a página e esconde os campos: fechada antes, a leitura é a da página.
         tela = _fechar_a_folha_do_chrome(d, pausa)
-        etapa = etapa_do_login(tela) if em_etapas else None
-        if etapa and etapa[0] == "codigo":
+        etapa = (etapa_do_login(tela) or ("",))[0]
+        if em_etapas and etapa == "codigo":
             return False, tela
-        if not campos_do_login(tela) and not etapa:
+        if not campos_do_login(tela) and etapa != "senha" and not (em_etapas and etapa):
             return True, tela
     return False, tela
 
@@ -1078,14 +1083,29 @@ def entrar_no_curso(d, escrever, achar, pausa=time.sleep, numero=None):
         if etapa_do_login(tela):
             return _entrar_em_etapas(d, escrever, pausa, acesso, tela)
         return False, "a tela não é a de login do curso"
+    ok, porque = _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso)
+    if not ok:
+        guardar_o_caso(d, porque, "login não feito", "entrar no curso")
+    return ok, porque
+
+
+def _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso):
+    """
+    O login com o e-mail e a senha na mesma tela (entrar_no_curso). A senha escondida pelo teclado é achada pelo Tab
+    (TECLA_TAB), e só é escrita com o cursor conferido num campo de senha. (ok, o que dizer no log).
+    """
     for indice, valor in enumerate((acesso["email"], acesso["senha"])):
         # O toque no campo pode abrir a janela do gerenciador de senhas do Chrome, que cobre a página: ela é fechada,
         # e o campo é tocado de novo quando o cursor não ficou nele (o robô escreve o login guardado, conferido).
         for _ in range(2):
-            campos = campos_do_login(_fechar_a_folha_do_chrome(d, pausa))
-            if not campos:
+            tela = _fechar_a_folha_do_chrome(d, pausa)
+            campos = campos_do_login(tela)
+            if campos:
+                d.click(*campos[indice])
+            elif indice and campo_em_foco(tela) is False:
+                d.press(TECLA_TAB)
+            else:
                 return False, "a página de login mudou no meio"
-            d.click(*campos[indice])
             pausa(1)
             foco = campo_em_foco(_fechar_a_folha_do_chrome(d, pausa))
             if foco is not None and foco == (indice == 1):

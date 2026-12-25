@@ -10,9 +10,11 @@ barra teclado montado à mão.
   vários painéis usam iguais, para o texto de um botão mudar em todos.
 - botoes_para_um_amigo(texto, link): os botões embaixo de um post dos canais, para quem lê
   mandar o link a um amigo com o texto pronto.
+- com_o_botao_de_abrir(rotulo, link, teclado): o botão que abre o link do post, em cima deles.
 """
 from urllib.parse import quote
 
+from aiogram.enums import ButtonStyle
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 
 
@@ -45,3 +47,15 @@ def botoes_para_um_amigo(texto, link, telegram=False, depois=""):
             text="Mandar no Telegram ✈️",
             url=f"https://t.me/share/url?url={quote(link, safe='')}&text={quote(texto, safe='')}")])
     return InlineKeyboardMarkup(inline_keyboard=linhas)
+
+
+def com_o_botao_de_abrir(rotulo, link, teclado=None):
+    """
+    O teclado de um post dos canais com o botão que abre o link dele na 1ª linha, em vermelho, em cima dos outros (ou
+    sozinho): quem lê toca no botão, sem procurar o link no texto. Sem o link, o teclado fica como veio.
+    Pedido do Rafael (25/12/2026): DECISOES.md, Canal principal.
+    """
+    if not link:
+        return teclado
+    abrir = InlineKeyboardButton(text=rotulo, url=link, style=ButtonStyle.DANGER)
+    return InlineKeyboardMarkup(inline_keyboard=[[abrir], *(teclado.inline_keyboard if teclado else [])])
