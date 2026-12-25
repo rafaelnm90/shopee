@@ -9,7 +9,7 @@
  */
 
 import { duracao as emHoras, normalizar } from "../publico/js/base.js";
-import { PARTE_VISTA, andamento, comEpisodios, comoVisto, episodiosDe, mesmoEpisodio, numeroDo, quemViu, sigla } from "../publico/js/episodios.js";
+import { MAIS_SEGUIDOS, PARTE_VISTA, andamento, comEpisodios, comoVisto, episodiosDe, mesmoEpisodio, numeroDo, quemViu, sigla } from "../publico/js/episodios.js";
 import { ondeVer } from "../publico/js/filtros.js";
 import { dadosDoServico, noServico, servicoPeloNome } from "../publico/js/servicos.js";
 import { tituloConferido } from "../publico/js/titulo.js";
@@ -35,8 +35,7 @@ const ESPERA_O_APP = 2 * UM_MINUTO;
 /** Depois disto, o pedido de abrir o título na TV já não vale: a pessoa seguiu em frente. */
 const VALIDADE_DO_ABRIR = 2 * UM_MINUTO;
 const VALIDADE_DO_CONVITE = 15 * UM_MINUTO;
-const MAIS_PARTES = 12;
-/** Quantos episódios seguidos o ajudante acompanha quando descobre a série sozinho, e o tempo de cada um se ninguém souber. */
+/** De quantos em quantos episódios o ajudante segue na série que a TV diz qual é, e o tempo de cada um se ninguém souber. */
 const SEGUIDOS = 5;
 const TEMPO_COMUM = { filme: 100, serie: 40 };
 const MAIS_OLHADAS = 500;
@@ -127,7 +126,7 @@ export async function foiVerNaTv(gaveta, { em, t, id, servicos, partes, abrir },
     await parar(gaveta, agora, id);
     return true;
   }
-  const certas = (Array.isArray(partes) ? partes : []).slice(0, MAIS_PARTES).map((p) => ({ ...(p?.episodio && { temporada: p.temporada, episodio: p.episodio }), ms: p?.ms }));
+  const certas = (Array.isArray(partes) ? partes : []).slice(0, MAIS_SEGUIDOS).map((p) => ({ ...(p?.episodio && { temporada: p.temporada, episodio: p.episodio }), ms: p?.ms }));
   const certa = (p) => Object.values(p).every((n) => inteiro(n) !== null) && p.ms >= UM_MINUTO;
   const conferido = tituloConferido(t);
   if (!conferido || !Number.isInteger(em) || !certas.length || !certas.every(certa)) return false;
@@ -190,15 +189,22 @@ function ehEste(t, { titulo, mais }) {
 const servicoDa = ({ app, nome }) => APLICATIVOS[app] || servicoPeloNome(nome)?.s || null;
 const mostrando = ({ ligada, tocando, app, nome }) => ligada !== false && tocando !== false && Boolean(app || nome) && !NAO_E_STREAMING.test(app);
 
-/** Se a TV diz outro nome e o tempo também não é o deste filme: a pessoa pôs outro. Só o nome não basta, porque ele pode vir em inglês. */
-const ehOutroFilme = (t, olhada) => Boolean(t.tipo === "filme" && t.duracao && olhada.titulo && olhada.duracao) && !ehEste(t, olhada) && Math.abs(olhada.duracao / (t.duracao * UM_MINUTO) - 1) > 0.06;
+/**
+ * Se a TV diz outro nome, e a pessoa pôs outro. Só o nome não basta, porque ele pode vir em inglês, ou ser o do episódio: o
+ * filme precisa ter também outro tempo, e a série, já ter aparecido com o nome dela.
+ */
+function ehOutro({ t, peloNome }, olhada) {
+  if (!olhada.titulo || ehEste(t, olhada)) return false;
+  return t.tipo === "serie" ? Boolean(peloNome) : Boolean(t.duracao && olhada.duracao) && Math.abs(olhada.duracao / (t.duracao * UM_MINUTO) - 1) > 0.06;
+}
 
 /**
  * Se a TV está no que a pessoa foi ver. O aplicativo que ninguém conhece vale: ela acabou de dizer que ia ver, e os que se
  * sabe que são outra coisa ficam de fora.
  */
-function noLugar({ t, servicos }, olhada) {
-  if (!mostrando(olhada) || olhada.deOutro || ehOutroFilme(t, olhada)) return false;
+function noLugar(vendo, olhada) {
+  const { t, servicos } = vendo;
+  if (!mostrando(olhada) || olhada.deOutro || ehOutro(vendo, olhada)) return false;
   const aberto = servicoDa(olhada);
   return !aberto || aberto.startsWith("x-") || ehEste(t, olhada) || !servicos.length || servicos.some(({ s }) => s === aberto);
 }
@@ -308,9 +314,11 @@ function passar(vendo, olhada) {
   const estava = vendo.certo;
   vendo.ultima = olhada.em;
   vendo.certo = noLugar(vendo, olhada);
+  vendo.outro = mostrando(olhada) && ehOutro(vendo, olhada);
   if (vendo.certo) {
     vendo.certoEm = olhada.em;
     vendo.naTv = oQueToca(olhada);
+    vendo.peloNome = ehEste(vendo.t, olhada);
     peloEpisodio(vendo, olhada);
   }
   const contada = vendo.certo && pelaPosicao(vendo, olhada);
@@ -394,6 +402,7 @@ function comoEsta(vendo) {
   if (vendo.certo && vendo.marcada) return "Já marquei. Se vier outro episódio, sigo contando.";
   if (vendo.certo) return `${vendo.visto < UM_MINUTO ? "Começou agora" : `${minutos(vendo.visto)} de ${minutos(parte.ms)}`}. Marco sozinho daqui a ${minutos(parte.ms * PARTE_VISTA - vendo.visto)}.`;
   if (vendo.semTv) return porqueSemTv(vendo.semTv);
+  if (vendo.outro) return "A TV está em outro título. Volto a contar quando este voltar.";
   if (vendo.visto < UM_MINUTO) return `Esperando a TV entrar ${onde}.`;
   return `Parado em ${minutos(vendo.visto)}. Volto a contar quando ${vendo.pausado ? "você der o play" : `a TV estiver ${onde}`}.`;
 }
@@ -437,6 +446,8 @@ async function acompanhar(banco, gaveta, sessao, olhadas, ultima, agora) {
   const marcadas = vendo.parte + (vendo.marcada ? 1 : 0);
   // Se o ajudante se perder daqui em diante, a pergunta do celular é só sobre o que ele não marcou.
   if (vistas.length) await banco.prepare("UPDATE avisos SET feitas = MAX(feitas, ?2) WHERE em = ?1").bind(vendo.em, marcadas).run();
+  // A série que a TV diz pelo nome segue enquanto a pessoa emendar. Só pelo tempo, não: ela podia ter dormido com a TV ligada.
+  if (marcadas >= vendo.partes.length && vendo.peloNome) vendo.partes.push(...partesDaqui(vendo.t, vendo.partes.at(-1), vendo.partes.at(-1).ms).slice(1));
   const acabou = marcadas >= vendo.partes.length;
   const desistiu = ultima.em - (vendo.certoEm ?? vendo.em) > (vendo.certoEm ? ESPERA_VOLTAR : ESPERA_COMECAR);
   if (acabou || desistiu) vendo.fim = vendo.certoEm ? "acabou" : "perdeu";

@@ -342,6 +342,21 @@ test("na série, a TV diz o episódio: vale o dela, e o seguinte entra quando el
   assert.deepEqual((await daLista(lost)).vistos, { 1: "1-3,6-7" });
 });
 
+test("quem emenda os episódios: a TV que diz o nome da série leva o ajudante até onde a pessoa for; a que não diz, só até os do toque", async () => {
+  const curta = { ...DARK, id: "serie-9", tmdb: 9, titulo: "Curta", duracao: 10, porTemporada: [[1, 30]] };
+  await porNaLista(curta);
+  const naTv = (nome) => (m) => tocando(NA_NETFLIX, nome, (m % 10) + 1, 10);
+  // Uma olhada sem resposta logo depois de marcar o último dos primeiros cinco não o faz contar o seguinte pelo fim deste.
+  const { avisos } = await acompanhar(0, 119, (m) => (m === 48 ? { erro: "sem resposta" } : naTv("Curta")(m)));
+  assert.deepEqual(avisos, Array.from({ length: 12 }, (_, i) => [i * 10 + 7, `Curta T1 E${i + 1} visto`]));
+  assert.equal((await olhar(120, naTv("Outra Série")(0))).fixo.texto, "A TV está em outro título. Volto a contar quando este voltar.");
+  assert.deepEqual((await acompanhar(121, 159, naTv("Outra Série"))).avisos, [], "outra série no mesmo streaming não é ela");
+
+  await foiVer(curta, { em: 200, partes: [13, 14, 15].map((episodio) => ({ temporada: 1, episodio, ms: 10 * UM_MINUTO })) });
+  const calada = await acompanhar(200, 300, NA_NETFLIX, { sessao: 200 });
+  assert.deepEqual(calada.avisos.map(([, titulo]) => titulo), [13, 14, 15].map((n) => `Curta T1 E${n} visto`), "a pessoa podia ter dormido com a TV ligada");
+});
+
 test("os créditos de um episódio não contam como o seguinte inteiro", async () => {
   await porNaLista(DARK);
   await foiVer(DARK, { partes: episodios([1, 1], [1, 2]) });
@@ -371,11 +386,14 @@ test("o que tocou por último noutro aplicativo não é o que está na frente", 
 
 test("outro filme no mesmo streaming não conta; o mesmo com o nome em inglês, ou num aplicativo que ninguém conhece, conta", async () => {
   await foiVer(DUNA);
-  assert.equal((await acompanhar(0, 30, (m) => tocando(NA_HBO, "Um filme qualquer", m, 95), { sessao: 0 })).fixo.texto, "Esperando a TV entrar na HBO Max.");
+  assert.equal((await acompanhar(0, 30, (m) => tocando(NA_HBO, "Um filme qualquer", m, 95), { sessao: 0 })).fixo.texto, "A TV está em outro título. Volto a contar quando este voltar.");
   assert.equal((await olhar(31, tocando(NA_HBO, "Dune: Part One", 40, 156))).fixo.texto, "40 min de 2h35. Marco sozinho daqui a 1h24.");
   await foiVer({ ...DUNA, id: "filme-3", titulo: "Joe Contra o Vulcão", original: "", duracao: 100 }, { em: 40, servicos: [{ s: "x-netmovies", nome: "NetMovies" }] });
   const naNetMovies = { ligada: true, app: "br.com.netmovies.tv", nome: "NetMovies TV" };
   assert.equal((await acompanhar(40, 60, naNetMovies, { sessao: 40 })).fixo.texto, "20 min de 1h40. Marco sozinho daqui a 1h.");
+  // A TV que só diz o nome do episódio não está em outra série.
+  await foiVer(DARK, { em: 70, partes: episodios([1, 1]) });
+  assert.equal((await acompanhar(70, 80, (m) => tocando(NA_NETFLIX, "Segredos", m - 69, 50), { sessao: 70 })).fixo.texto, "11 min de 50 min. Marco sozinho daqui a 29 min.");
 });
 
 test("a pessoa passou para outro título da lista: segue o que está na TV, sem perder o que ela acabou de tocar", async () => {
