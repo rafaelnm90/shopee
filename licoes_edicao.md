@@ -678,3 +678,21 @@ T31. **A piscada de um quadro na emenda.** No 1º quadro de dois pedaços refeit
     mão saíam fora do lugar, e nas folhas de meio em meio segundo não se via. O lugar delas é medido na tela, e a cena ainda
     estava deslocada pela passagem vista antes. **Regra:** a cena volta ao lugar antes de ser animada, e o `conferir.js` desenha
     cada instante vindo do anterior e vindo de outro qualquer: os dois têm de sair iguais.
+T32. **Metade da tela esperando a segunda coisa.** No rascunho do vídeo 5, a propaganda do prêmio ficava 3 s sozinha de um lado,
+    guardando o lugar da do vírus. **Regra:** a 1ª peça entra no meio e abre lugar quando a 2ª chega; e a cena que só começa
+    numa palavra do meio da frase já entra com alguma coisa no lugar.
+T33. **O aviso que só cabia em meio segundo.** O cartão de quem não tem os três botões vinha depois do toque, que vinha depois da
+    frase. **Regra:** o dedo toca na última palavra da frase, e o que ele causa fica com a pausa inteira.
+T34. **A pausa do passo com a tela parada.** Os 2 s em que a pessoa toca no celular dela eram um cartão do Samsung imóvel. **Regra:**
+    na pausa, o dedo mostra o mesmo toque na outra marca, ou o papel "Procure" do toque seguinte já entra.
+T35. **A propaganda de mentira que parece de verdade.** As propagandas, o aplicativo culpado e o nome dele são inventados, e o nome é
+    procurado na internet antes, para não acusar um que existe. Na capa, a propaganda leva o sinal de proibido em cima: sem ele,
+    quem passa os olhos toma a própria capa por uma propaganda.
+T36. **A tela de verdade com o que é dele coberto.** A página Apps é a do Motorola, com quadradinhos de cor no lugar dos dois
+    aplicativos abertos há pouco e sem os números do uso (o `telas.py` da pasta do vídeo). Só é desenhada inteira a página que
+    não se abre no celular dele: a que tem o Desinstalar e a Play Store.
+T37. **O anel cortado na borda do celular.** A luz em volta do botão de baixo passava da tela e saía reta embaixo; nas folhas pequenas
+    não se via. **Regra:** a luz cabe inteira na tela, com a folga do pulso (14 px) e da borda dela; e o vídeo pronto passa sempre
+    pelos quadros grandes de cada frase (o `olhar_grande.py`), que mostraram mais seis detalhes que as folhas não mostravam.
+T38. **O círculo que abria em cima de outra propaganda.** A passagem em círculo abre num ponto, e ali apareciam as duas cenas
+    misturadas, com o mesmo desenho em dois tamanhos. **Regra:** o ponto (`cx`, `cy`) fica onde a cena nova é lisa.
