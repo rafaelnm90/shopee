@@ -224,6 +224,9 @@ NOME_DO_VIDEO = re.compile(r"[0-9A-Za-z_-]{1,80}")
 # nome, e ficam até a mensagem da mudança levá-los (mudancas_rafael.PASTA_DOS_VIDEOS); os esquecidos saem sozinhos.
 VIDEO_DA_MUDANCA = re.compile(r"mudanca_[0-9a-z_]{1,60}")
 DIAS_DO_VIDEO_DA_MUDANCA = 3
+# O recorte que o Claude faz à mão da foto de um campeão (comercial_da_foto.RECORTES) também vem no pacote de volta: três partes, com o
+# número do anúncio no nome.
+PARTE_DO_RECORTE = re.compile(r"recorte_(\d{5,20})\.(png|jpg|json)")
 
 
 def _agora(agora=None):
@@ -667,6 +670,24 @@ def _guardar_o_video_da_mudanca(arquivo_zip, item, temporaria, agora=None):
     return True
 
 
+def _recortes(nomes):
+    """Os recortes feitos à mão entre os arquivos: {o número do anúncio: {a parte: o nome do arquivo}}."""
+    achados = {}
+    for nome in nomes:
+        parte = PARTE_DO_RECORTE.fullmatch(os.path.basename(nome))
+        if parte:
+            achados.setdefault(parte[1], {})[parte[2]] = nome
+    return achados
+
+
+def _guardar_os_recortes(arquivo_zip):
+    """Os recortes feitos à mão do pacote de volta vão ao comercial da foto: (quantos serviram, quantos não)."""
+    import comercial_da_foto
+    serviram = [comercial_da_foto.guardar_o_recorte(item, {parte: arquivo_zip.read(nome) for parte, nome in partes.items()})
+                for item, partes in _recortes(arquivo_zip.namelist()).items()]
+    return serviram.count(True), serviram.count(False)
+
+
 def _avisos_do_pacote(arquivo_zip):
     """O avisos.json do pacote de volta ({nome: porquê}, P430 1), só com os nomes e textos que servem; {} sem ele."""
     try:
@@ -742,8 +763,8 @@ def receber(texto_cifrado, agora=None):
     vídeo que voltou editado vai com ele (anotado antes de o editado entrar, para o bot nunca o mandar sem o aviso); o
     de um vídeo sem o editado é o que o Claude não pôde fazer, e o pedido acaba com o porquê. O opcoes.json diz o que do
     robô não vai por cima de cada editado (sem_a_chamada). Os mudanca_*.mp4 são o
-    antes e o depois de uma mudança do Claude (P449 1). Devolve {"recebidos", "recusados", "sem_quem_espere", "nao_deu",
-    "opcoes"} (só contagens; opcoes: quantas foram anotadas).
+    antes e o depois de uma mudança do Claude (P449 1), e os recorte_*, a foto de um campeão que ele recortou à mão. Devolve
+    {"recebidos", "recusados", "sem_quem_espere", "nao_deu", "opcoes"} (só contagens; opcoes: quantas foram anotadas).
     """
     import registro_privado
     contagem = {"recebidos": 0, "recusados": 0, "sem_quem_espere": 0, "nao_deu": 0, "opcoes": 0}
@@ -752,6 +773,7 @@ def receber(texto_cifrado, agora=None):
     with tempfile.TemporaryDirectory(dir=PASTA_DOS_EDITADOS) as temporaria, \
             zipfile.ZipFile(io.BytesIO(dados)) as arquivo_zip:
         avisos, opcoes = _avisos_do_pacote(arquivo_zip), _opcoes_do_pacote(arquivo_zip)
+        contagem["recebidos"], contagem["recusados"] = _guardar_os_recortes(arquivo_zip)
         com_o_video = {os.path.basename(item.filename)[:-4] for item in arquivo_zip.infolist()
                        if not item.is_dir() and item.filename.endswith(".mp4")}
         for ident, texto in avisos.items():
@@ -957,10 +979,13 @@ def _opcoes_da_pasta(pasta, nomes):
 def cifrar_editados(pasta, valor_chave):
     """
     Os <nome>.mp4 da pasta (os editados pelo Claude), o avisos.json dela ({nome: porquê}: o que não deu para fazer, com
-    ou sem o editado, P430 1) e o opcoes.json (sem_a_chamada, miniatura_em, som_da_capa) num zip cifrado com a
-    chave. Devolve (texto, nomes dos editados, nomes dos avisos). A opção que não serve levanta ValueError com o porquê
-    (opcoes_que_nao_servem): o pacote não é feito.
+    ou sem o editado, P430 1), o opcoes.json (sem_a_chamada, miniatura_em, som_da_capa) e as três partes de cada recorte_*
+    num zip cifrado com a chave. Devolve (texto, nomes dos editados, nomes dos avisos). A opção que não serve e o recorte sem uma
+    das partes levantam ValueError com o porquê: o pacote não é feito.
     """
+    recortes = _recortes(sorted(os.listdir(pasta)))
+    if any(len(partes) != 3 for partes in recortes.values()):
+        raise ValueError("falta uma das partes de um recorte (o png, o jpg e o json)")
     nomes = sorted(arquivo[:-4] for arquivo in os.listdir(pasta)
                    if arquivo.endswith(".mp4") and NOME_DO_VIDEO.fullmatch(arquivo[:-4]))
     avisos = {}
@@ -972,8 +997,8 @@ def cifrar_editados(pasta, valor_chave):
     opcoes = _opcoes_da_pasta(pasta, nomes)
     memoria = io.BytesIO()
     with zipfile.ZipFile(memoria, "w", zipfile.ZIP_STORED) as arquivo_zip:
-        for nome in nomes:
-            arquivo_zip.write(os.path.join(pasta, f"{nome}.mp4"), f"{nome}.mp4")
+        for arquivo in [f"{nome}.mp4" for nome in nomes] + [nome for partes in recortes.values() for nome in partes.values()]:
+            arquivo_zip.write(os.path.join(pasta, arquivo), arquivo)
         if avisos:
             arquivo_zip.writestr(ARQUIVO_DOS_AVISOS, json.dumps(avisos, ensure_ascii=False))
         if opcoes:
@@ -1041,7 +1066,8 @@ def _cifrar(pasta, destino):
     except ValueError as e:
         print(f"❌ Nada foi cifrado. {e}. A pasta do código está em dia com a main?")
         return 1
-    if not nomes and not avisos:
+    recortes = len(_recortes(os.listdir(pasta)))
+    if not nomes and not avisos and not recortes:
         print(f"Nenhum <nome>.mp4 nem o {ARQUIVO_DOS_AVISOS} na pasta.")
         return 1
     tapados = onde_a_miniatura_nao_cabe(pasta, nomes, _opcoes_da_pasta(pasta, nomes))
@@ -1053,7 +1079,8 @@ def _cifrar(pasta, destino):
         arquivo.write(texto)
     for nome, quais in _opcoes_da_pasta(pasta, nomes).items():
         print(f"   {nome}: " + ", ".join(escolha if valor is True else f"{escolha} {valor}" for escolha, valor in quais.items()))
-    print(f"{len(nomes)} editado(s) e {len(avisos)} aviso(s) cifrado(s) em {destino}.")
+    a_mao = f", mais {recortes} recorte(s) de campeão," if recortes else ""
+    print(f"{len(nomes)} editado(s) e {len(avisos)} aviso(s){a_mao} cifrado(s) em {destino}.")
     return 0
 
 

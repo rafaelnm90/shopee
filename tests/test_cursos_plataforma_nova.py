@@ -1401,6 +1401,186 @@ def test_o_explorar_toca_o_e_book_e_guarda_a_tela_sem_nomes(bm, monkeypatch):
     assert site.toques == [(301, 2065), (701, 1268)] and casos == ["aula tocada"]
 
 
+# O curso em que os cartões são só imagens (mapa de 25/12/2026): 22 módulos, um deles sem nenhuma aula e um comprido.
+MODULOS_DO_26 = [(f"Módulo {letra}", [f"Aula {letra}{n}" for n in range(1, 1 + quantas)])
+                 for letra, quantas in zip("ABCDEFGHIJKLMNOPQRSTUV", [1, 3, 0, 9, 2, 1, 1, 2, 3, 1, 1, 2, 14, 1, 2, 1, 1, 3, 1, 1, 2, 1])]
+
+
+class CursoDosCartoes:
+    """O site do curso 26, de mentira: a página do produto, a página Conteúdos com a escolha do módulo e a página da aula."""
+    PASSO = 84                              # px de um módulo ao seguinte na lista da escolha
+    CARTOES = ((1, 936), (12, 2206))        # (o módulo que o cartão abre, o alto dele na página do produto)
+
+    def __init__(self, modulos=MODULOS_DO_26, demora=2):
+        self.modulos, self.demora = modulos, demora
+        self.tela, self.rolada, self.toques = "produto", 0, []
+        self.modulo, self.lista, self.faltam, self.de_antes = 0, None, 0, 0
+        self.aula = None
+
+    # --- a tela
+    def _aulas(self):
+        return self.modulos[self.de_antes if self.faltam else self.modulo][1]
+
+    def _pagina(self):
+        if self.tela == "produto":
+            nos = [_no("Image", (0, 120, 1080, 697), descricao="CAPA.jpg")]
+            for vez, (_modulo, y) in enumerate(self.CARTOES):
+                nos += [_no("TextView", (42, y - 105, 532, y - 29), f"SEÇÃO {vez}")]
+                for x, arquivo in ((42, f"{vez} img.jpg"), (577, "ChatGPT Image 30 de jul. de 2026.png")):
+                    nos += [_no("View", (x, y, x + 519, y + 864), descricao=arquivo, clicavel=True),
+                            _no("View", (x, y, x + 519, y + 864), rid=nova.ID_DO_CARTAO)]
+            return nos, (663, 771), 3100
+        if self.tela == "aula":
+            modulo, numero = self.aula
+            nos = [_no("Image", (0, 309, 1080, 918), descricao=self.modulos[modulo][1][numero]),
+                   _no("TextView", (65, 768, 147, 813), "0:00"), _no("TextView", (186, 768, 294, 813), "4:56"),
+                   _no("TextView", (42, 1083, 1039, 1138), f"{self.modulos[modulo][0]} • Conteúdo {numero + 1}"),
+                   _no("TextView", (42, 1135, 1039, 1222), self.modulos[modulo][1][numero]),
+                   _no("View", (42, 2251, 1039, 2359), descricao="Próximo conteúdo", clicavel=True)]
+            return nos, (162, 267), 2700
+        nos = [_no("TextView", (42, 1464, 309, 1542), nova.TITULO_DOS_CONTEUDOS),
+               _no("Spinner", (42, 1579, 462, 1689), self.modulos[self.modulo][0], clicavel=True)]
+        for posicao, nome in enumerate(self._aulas()):
+            y = 1726 + posicao * 300
+            nos += [_no("View", (42, y, 1039, y + 263), descricao=f"{posicao + 1} {nome}.mp4 {nome} 04 min", clicavel=True),
+                    _no("TextView", (65, y + 100, 123, y + 165), str(posicao + 1)),
+                    _no("Image", (168, y + 24, 464, y + 202), descricao=f"{nome}.mp4"),
+                    _no("TextView", (504, y + 63, 782, y + 129), nome), _no("TextView", (559, y + 152, 677, y + 197), "04 min")]
+        return nos, (162, 267), 1800 + 300 * len(self._aulas())
+
+    def _caixa_da_lista(self):
+        """A parte que rola: com a seta do alto fora do começo e com a do pé antes do fim."""
+        fim = len(self.modulos) * self.PASSO + 40
+        return (42, 563 if self.lista <= 0 else 626, 1029, 1571 if self.lista + 1008 >= fim else 1508)
+
+    def dump_hierarchy(self):
+        if self.lista is not None:
+            x1, y1, x2, y2 = self._caixa_da_lista()
+            nomes = "".join(
+                f'<node class="android.widget.TextView" bounds="[136,{max(120, y)}][600,{min(PE, y + 56)}]" text={quoteattr(nome)} />'
+                for i, (nome, _aulas) in enumerate(self.modulos) for y in [589 + i * self.PASSO - self.lista] if y + 56 > 120 and y < PE)
+            return ('<hierarchy><node class="android.webkit.WebView" bounds="[0,120][1080,2394]" text="">'
+                    '<node class="android.widget.ListView" clickable="true" bounds="[42,561][1031,1574]" text="">'
+                    f'<node class="android.view.View" scrollable="true" bounds="[{x1},{y1}][{x2},{y2}]" text="">{nomes}</node></node></node>'
+                    "</hierarchy>")
+        self.faltam = max(0, self.faltam - 1)
+        nos, (y1, y2), _altura = self._pagina()
+        na_tela = [_no("WebView", (0, 120, 1080, PE)), _no("Button", (879, y1, 1039, y2), "R", clicavel=True)]
+        for classe, (a, b, c, d), *resto in nos:
+            b, d = max(120, b - self.rolada), min(PE, d - self.rolada)
+            if d > b:
+                na_tela.append((classe, (a, b, c, d), *resto))
+        return _xml(na_tela)
+
+    # --- o dedo
+    def click(self, x, y):
+        self.toques.append((x, y))
+        if self.lista is not None:
+            _x1, y1, _x2, y2 = self._caixa_da_lista()
+            escolhido = (y - 589 + self.lista) // self.PASSO
+            if y1 <= y <= y2 and 0 <= escolhido < len(self.modulos):
+                self.de_antes, self.faltam, self.modulo, self.lista = self.modulo, self.demora, escolhido, None
+                self.rolada = 0
+            return
+        y += self.rolada
+        if self.tela == "produto":
+            modulo = next((modulo for modulo, alto in self.CARTOES if alto <= y <= alto + 864), None)
+            if modulo is not None:
+                self.tela, self.modulo, self.rolada = "conteudos", modulo, 0
+        elif self.tela == "aula" and 2251 <= y <= 2359:
+            # O Próximo daqui não passa do fim do módulo.
+            self.aula, self.rolada = (self.aula[0], min(self.aula[1] + 1, len(self.modulos[self.aula[0]][1]) - 1)), 0
+        elif self.tela == "conteudos" and 1579 <= y <= 1689 and x <= 462:
+            # A lista abre com o módulo de agora à vista.
+            self.lista = max(0, min(self.modulo * self.PASSO - 400, len(self.modulos) * self.PASSO + 40 - 1008))
+        elif self.tela == "conteudos" and y >= 1726 and (y - 1726) // 300 < len(self._aulas()):
+            self.tela, self.aula, self.rolada = "aula", (self.modulo, (y - 1726) // 300), 0
+
+    def swipe_points(self, pontos, tempo=None):
+        anda = pontos[0][1] - pontos[-1][1]
+        if self.lista is not None:
+            self.lista = max(0, min(self.lista + anda, len(self.modulos) * self.PASSO + 40 - 1008))
+        else:
+            self.rolada = max(0, min(self.rolada + anda, max(0, self._pagina()[2] - PE)))
+
+    def app_current(self):
+        return {"package": "com.android.chrome"}
+
+
+@pytest.fixture
+def curso_dos_cartoes(bm, monkeypatch):
+    """O curso 26 escolhido na lista de compras e o site dele aberto na página do produto."""
+    nova.guardar_os_produtos(["Curso Um", "Método"])
+    nova.escolher_o_produto(26, 2)
+    site = CursoDosCartoes()
+
+    def abrir(d, nome, pausa):
+        site.tela, site.rolada, site.lista = "produto", 0, None
+        return ""
+    monkeypatch.setattr(nova, "abrir_as_compras", lambda d, pausa: "")
+    monkeypatch.setattr(nova, "abrir_o_produto", abrir)
+    return site
+
+
+def test_o_curso_de_cartoes_so_com_imagem_tem_a_lista_pela_escolha_do_modulo(curso_dos_cartoes):
+    # Em 25/12/2026, às 13h33, a página do curso 26 não tinha o Assista nem o nome dos módulos, e o celular ficou parado.
+    ok, texto = nova.preparar_a_lista(curso_dos_cartoes, 26, lambda s: None)
+    assert ok and "53 aula(s)" in texto and "Aula" not in texto and "Módulo" not in texto
+    lista = cursos_robo.lista_do_curso(26)
+    assert [(aula["modulo"], aula["nome"]) for aula in lista] == [(nome, aula) for nome, aulas in MODULOS_DO_26 for aula in aulas]
+    assert {(aula["segundos"], aula["tipo"]) for aula in lista} == {(240, nova.VIDEO)} and nova.curso(26)["pela_escolha"] is True
+    from conftest import consultar
+    assert consultar("SELECT detalhe FROM registro_processos WHERE resultado = 'lista pela escolha do módulo'")[0] == \
+        "22 módulo(s), 1 sem aula"
+
+
+def test_as_aulas_do_modulo_de_antes_nao_entram_no_seguinte(curso_dos_cartoes):
+    # O nome do módulo muda na hora, e as aulas dele chegam depois.
+    curso_dos_cartoes.demora = 5
+    assert nova.preparar_a_lista(curso_dos_cartoes, 26, lambda s: None)[0]
+    assert len(cursos_robo.lista_do_curso(26)) == sum(len(aulas) for _nome, aulas in MODULOS_DO_26)
+
+
+def test_o_modulo_que_nao_abre_nao_deixa_a_lista_pela_metade(curso_dos_cartoes, monkeypatch):
+    curso_dos_cartoes.click = lambda x, y, tocar=curso_dos_cartoes.click: None if curso_dos_cartoes.lista is not None else tocar(x, y)
+    ok, texto = nova.preparar_a_lista(curso_dos_cartoes, 26, lambda s: None)
+    assert not ok and nova.SEM_O_MODULO in texto and not cursos_robo.lista_do_curso(26)
+
+
+@pytest.mark.parametrize("modulo, aula", [("Módulo A", "Aula A1"), ("Módulo M", "Aula M14"), ("Módulo V", "Aula V1")])
+def test_a_aula_do_curso_de_cartoes_abre_pela_escolha_e_a_seguinte_pelo_proximo(curso_dos_cartoes, modulo, aula):
+    site = curso_dos_cartoes
+    assert nova.preparar_a_lista(site, 26, lambda s: None)[0]
+    lista = cursos_robo.lista_do_curso(26)
+    indice = next(i for i, uma in enumerate(lista, 1) if (uma["modulo"], uma["nome"]) == (modulo, aula))
+    assert nova.ir_para_a_aula(site, 26, indice, lambda s: None) == (True, "")
+    assert nova.aula_na_tela(site.dump_hierarchy(), lista[indice - 1])
+    if aula == "Aula A1":
+        # A do módulo seguinte não vem pelo Próximo do site de mentira: a escolha a abre.
+        assert nova.ir_para_a_aula(site, 26, 2, lambda s: None) == (True, "") and site.aula == (1, 0)
+        site.toques.clear()
+        assert nova.ir_para_a_aula(site, 26, 3, lambda s: None) == (True, "") and site.aula == (1, 1) and len(site.toques) == 1
+
+
+def test_o_curso_com_o_assista_e_cartoes_de_imagem_abre_pelo_assista(bm, monkeypatch):
+    # O Assista vale mais que os cartões, mesmo quando ele chega depois deles na tela.
+    _livros_escolhidos(monkeypatch)
+    site, telas = CursoDosCartoes(), []
+
+    def tela():
+        telas.append(1)
+        if site.toques:
+            return PLAYER_DEITADO
+        cartoes = site.dump_hierarchy()
+        assista = _xml([_no("Button", (42, 1300, 1039, 1420), "Assista", clicavel=True)])
+        return cartoes if len(telas) == 1 else cartoes.replace("</hierarchy>", assista.replace("<hierarchy>", ""))
+
+    class Celular:
+        dump_hierarchy = staticmethod(tela)
+        click = staticmethod(lambda x, y: site.toques.append((x, y)))
+    assert nova.abrir_o_player(Celular(), 23, lambda s: None) == "" and site.toques == [(540, 1360)]
+
+
 def test_o_painel_nao_liga_a_vez_so_para_parar_no_conteudo_sem_caminho(bm, monkeypatch):
     monkeypatch.setattr(cursos_robo, "aula_por_gravar", lambda pular=(): None)
     monkeypatch.setattr(cursos_robo, "curso_sem_a_lista", lambda mapa=None: None)

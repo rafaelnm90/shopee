@@ -10,7 +10,8 @@ produto é a própria foto, e nada dele muda. O vídeo sai sem texto e sem som e
 outros: a edição põe a capa, a frase, os textos, a música e a chamada.
 
 A foto passa pelo recorte, que diz se o fundo é liso e se o produto está inteiro, e pela IA, que a olha uma vez antes (serve? quais
-são os detalhes?) e outra em cima de uns quadros de prova, antes do desenho, que demora.
+são os detalhes?) e outra em cima de uns quadros de prova, antes do desenho, que demora. A do campeão que não serve assim, o Claude
+recorta à mão e manda ao servidor (guardar_o_recorte), que passa a fazer os comerciais dele sozinho.
 
 No banco (chave comercial_da_foto), o que já foi feito e o que não serviu. No registro e no log, só contagens e textos fixos.
 
@@ -66,6 +67,11 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 # O que os programas do recorte e do desenho usam, sem trazer o OpenCV para a memória do robô (o teste confere).
 MODELO_DO_RECORTE = os.path.join(os.path.expanduser("~"), "shopee_video", "recorte", "isnet-general-use.onnx")
 VEZES_DA_FOTO, FOCO, ALTURA_DO_PRODUTO = 2, 2700, 0.68
+# O recorte que o Claude faz à mão, do campeão cuja foto o servidor recusa (a caixa com a marca ao lado, a viseira transparente, o par num
+# cenário): o produto com a transparência (png), ele num fundo branco, que é a foto da prova (jpg), e as medidas do recorte com as
+# respostas do PROMPT_DA_FOTO (json). Vem no pacote dos vídeos editados (edicao_claude), e cada parte começa com isto:
+RECORTES = os.path.join(os.path.dirname(MODELO_DO_RECORTE), "do_claude")
+PARTES_DO_RECORTE = {"png": b"\x89PNG", "jpg": b"\xff\xd8", "json": b"{"}
 
 FEITO, SEM_FOTO, SEM_RESPOSTA = "feito", "a foto do anúncio não veio", "sem resposta da IA"
 SEM_RECORTE, SEM_DESENHO = "o recorte não saiu", "o desenho não terminou"
@@ -560,47 +566,95 @@ async def a_prova_ficou_boa(plano, foto, nome, pasta):
     return not motivo, motivo
 
 
+def guardar_o_recorte(item, partes):
+    """
+    O recorte que o Claude fez à mão da foto do anúncio (RECORTES), no lugar do de antes, com o produto livre para a vez do dia. partes:
+    os bytes de cada uma das PARTES_DO_RECORTE. False, e nada guardado, quando uma falta ou delas não sai um plano.
+    """
+    try:
+        if not all(partes[parte].startswith(comeco) for parte, comeco in PARTES_DO_RECORTE.items()):
+            return False
+        dados = json.loads(partes["json"])
+        montar_o_plano("", dados["medidas"], dados["visto"])
+    except (KeyError, TypeError, ValueError, IndexError, ZeroDivisionError):
+        return False
+    os.makedirs(RECORTES, exist_ok=True)
+    for parte in PARTES_DO_RECORTE:
+        with open(os.path.join(RECORTES, f"{item}.{parte}"), "wb") as arquivo:
+            arquivo.write(partes[parte])
+    db.atualizar_config(CHAVE, lambda dados: dados.update(
+        recusados={recusado: em for recusado, em in (dados.get("recusados") or {}).items() if recusado != str(item)}))
+    return True
+
+
+def recorte_do_claude(item):
+    """
+    O recorte feito à mão do produto: (o arquivo dele, as medidas, o que há na foto, a foto da prova), ou None sem ele. Os cenários vêm
+    dos que o Claude disse que combinam com ele, sorteados a cada vez.
+    """
+    base = os.path.join(RECORTES, str(item))
+    if not all(os.path.exists(f"{base}.{parte}") for parte in PARTES_DO_RECORTE):
+        return None
+    with open(f"{base}.json", encoding="utf-8") as arquivo:
+        dados = json.load(arquivo)
+    with open(f"{base}.jpg", "rb") as arquivo:
+        foto = arquivo.read()
+    visto = dict(dados["visto"])
+    if len(visto.get("cenarios") or []) > 1:
+        visto["cenario"], visto["segundo"] = random.sample(visto["cenarios"], 2)
+    return f"{base}.png", dados["medidas"], visto, foto
+
+
+async def _pela_foto(produto, pasta, foto_dele, insistir):
+    """
+    A foto do anúncio (ou a dele) pelo recorte e pela IA: ("", o arquivo do produto recortado, as medidas, o que a IA viu, a foto), ou só
+    por que ela não serve.
+    """
+    do_produto, recorte = os.path.join(pasta, "foto"), os.path.join(pasta, "produto.png")
+    if foto_dele:
+        shutil.copyfile(foto_dele, do_produto)
+        motivo = await cortar_a_dele(do_produto, produto["nome"])
+        if motivo:
+            return motivo, "", {}, {}, b""
+        with open(do_produto, "rb") as arquivo:
+            foto = arquivo.read()
+    else:
+        foto = await asyncio.to_thread(_foto, produto["imagem"])
+        if not foto:
+            return SEM_FOTO, "", {}, {}, b""
+        with open(do_produto, "wb") as arquivo:
+            arquivo.write(foto)
+    medidas = await asyncio.to_thread(recortar, do_produto, recorte, bool(foto_dele))
+    if "foto" not in medidas and not (insistir and medidas.get("motivo")):
+        return medidas.get("motivo") or SEM_RECORTE, "", {}, {}, b""
+    visto = await ver_a_foto(foto, produto["nome"])
+    motivo = por_que_a_foto_nao_serve(visto, insistir) if visto else SEM_RESPOSTA
+    if not motivo and (visto["em_volta"] or "foto" not in medidas):
+        medidas = await asyncio.to_thread(so_ele, do_produto, recorte, visto)
+        motivo = "" if "foto" in medidas else medidas.get("motivo") or SEM_RECORTE
+    return motivo, recorte, medidas, visto, foto
+
+
 async def fazer(produto, destino, ultimos=(), foto_dele="", insistir=False):
     """
-    O comercial do produto em destino. Devolve (FEITO ou por que não, {"cenarios", "roteiro"} dele). O que não gasta a IA vem primeiro: a
-    foto passa pelo recorte e, servindo, pela IA (ver_a_foto), pela prova (a_prova_ficou_boa) e só então pelo desenho. A que tem letras
-    em volta do produto é cortada na caixa dele e recortada de novo (so_ele). ultimos: os comerciais já feitos, o mais novo no fim, para
-    o cenário e o roteiro não repetirem os deles. foto_dele: o arquivo da foto ou do print que o Rafael
-    mandou, no lugar da do anúncio, com o fundo que ela tiver. insistir: no produto que ele pediu e no campeão, a foto que o recorte
-    recusa também vai à IA, e a prova que não passa é refeita uma vez, noutro cenário e com outro roteiro.
+    O comercial do produto em destino. Devolve (FEITO ou por que não, {"cenarios", "roteiro", "a_mao"} dele). O que não gasta a IA vem
+    primeiro: a foto passa pelo recorte e, servindo, pela IA (ver_a_foto), pela prova (a_prova_ficou_boa) e só então pelo desenho. A que
+    tem letras em volta do produto é cortada na caixa dele e recortada de novo (so_ele); a que o Claude já recortou à mão vai direto à
+    prova (recorte_do_claude). ultimos: os comerciais já feitos, o mais novo no fim, para o cenário e o roteiro não repetirem os deles.
+    foto_dele: o arquivo da foto ou do print que o Rafael mandou, no lugar da do anúncio, com o fundo que ela tiver. insistir: no produto
+    que ele pediu e no campeão, a foto que o recorte recusa também vai à IA, e a prova que não passa é refeita uma vez, noutro cenário e
+    com outro roteiro.
     """
     with tempfile.TemporaryDirectory(dir=os.path.dirname(destino)) as pasta:
-        do_produto, recorte = os.path.join(pasta, "foto"), os.path.join(pasta, "produto.png")
-        if foto_dele:
-            shutil.copyfile(foto_dele, do_produto)
-            motivo = await cortar_a_dele(do_produto, produto["nome"])
-            if motivo:
-                return motivo, {}
-            with open(do_produto, "rb") as arquivo:
-                foto = arquivo.read()
-        else:
-            foto = await asyncio.to_thread(_foto, produto["imagem"])
-            if not foto:
-                return SEM_FOTO, {}
-            with open(do_produto, "wb") as arquivo:
-                arquivo.write(foto)
-        medidas = await asyncio.to_thread(recortar, do_produto, recorte, bool(foto_dele))
-        if "foto" not in medidas and not (insistir and medidas.get("motivo")):
-            return medidas.get("motivo") or SEM_RECORTE, {}
-        visto = await ver_a_foto(foto, produto["nome"])
-        if not visto:
-            return SEM_RESPOSTA, {}
-        motivo = por_que_a_foto_nao_serve(visto, insistir)
+        a_mao = None if foto_dele else await asyncio.to_thread(recorte_do_claude, produto["item"])
+        motivo, recorte, medidas, visto, foto = ("", *a_mao) if a_mao else await _pela_foto(produto, pasta, foto_dele, insistir)
         if motivo:
             return motivo, {}
-        if visto["em_volta"] or "foto" not in medidas:
-            medidas = await asyncio.to_thread(so_ele, do_produto, recorte, visto)
-            if "foto" not in medidas:
-                return medidas.get("motivo") or SEM_RECORTE, {}
         for vez in range(2 if insistir else 1):
             do_ultimo = (ultimos[-1].get("cenarios") or []) if ultimos else []
             plano = montar_o_plano(recorte, medidas, visto, do_ultimo, roteiro=roteiro_da_vez(ultimos))
-            feito = {"cenarios": list(dict.fromkeys(tomada["cenario"] for tomada in plano["tomadas"])), "roteiro": plano["roteiro"]}
+            feito = {"cenarios": list(dict.fromkeys(tomada["cenario"] for tomada in plano["tomadas"])), "roteiro": plano["roteiro"],
+                     **({"a_mao": True} if a_mao else {})}
             boa, motivo = await a_prova_ficou_boa(plano, foto, produto["nome"], os.path.join(pasta, f"prova_{vez}"))
             if boa or motivo in (SEM_RESPOSTA, SEM_DESENHO):
                 break
@@ -667,9 +721,13 @@ def _os_ultimos():
 
 
 def _anotar_os_recusados(olhados, agora):
-    """A foto que não serve não é olhada de novo por DIAS_DO_RECUSADO; as anotações mais velhas que isso saem."""
+    """
+    A foto que não serve não é olhada de novo por DIAS_DO_RECUSADO; as anotações mais velhas que isso saem. O que o Claude recortou à mão
+    volta no dia seguinte, noutro cenário.
+    """
     quando, corte = agora.strftime(FORMATO), (agora - timedelta(days=DIAS_DO_RECUSADO)).strftime(FORMATO)
-    novos = {produto["item"]: quando for produto, resultado in olhados if resultado != FEITO and resultado not in DE_NOVO}
+    novos = {produto["item"]: quando for produto, resultado in olhados
+             if resultado != FEITO and resultado not in DE_NOVO and not recorte_do_claude(produto["item"])}
     db.atualizar_config(CHAVE, lambda dados: dados.update(
         recusados={**{item: em for item, em in (dados.get("recusados") or {}).items() if em >= corte}, **novos}))
 
@@ -708,6 +766,7 @@ async def do_dia(agora=None):
         return False
     if produto:
         de_onde = "de um campeão" if produto.get("campeao") else "das Ofertas Exclusivas" if produto.get("loja") else "dos produtos em alta"
+        de_onde += ", recortado à mão" if feito.get("a_mao") else ""
         registro_processos.registrar("espiao", PROCESSO, FEITO, f"{de_onde}; roteiro {feito['roteiro']}; a {len(olhados)}ª foto; "
                                                                 f"em {minutos:.0f} min", ok=True)
         return True

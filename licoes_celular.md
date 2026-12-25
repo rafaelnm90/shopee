@@ -276,6 +276,16 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    virar. **Regra:** o botão tocado que não dá em nada pede a foto da tela **logo depois do toque**, e
    não a da página em que o programa desistiu.
 
+42. **O curso em que os cartões são só imagens (25/12).** Às 13h33, a lista de um curso da plataforma nova não foi lida, e o celular ficou
+   parado: a página do produto não tinha o Assista, nem o aviso dos e-books, nem o nome dos módulos, só fileiras de imagens que rolam para o
+   lado, com o nome do arquivo no lugar do nome. Em vez de ler as imagens, a olhada no que um cartão abre resolveu: a página Conteúdos de
+   qualquer módulo tem a escolha com **todos** os módulos do curso, na ordem. Resolvido: um cartão qualquer é aberto, e a lista sai módulo
+   por módulo pela escolha (`cursos_plataforma_nova.ler_a_lista_pela_escolha`); a aula abre pelo mesmo caminho. Três cuidados: nessas
+   páginas o cabeçalho do site fica parado no alto (o que está atrás dele não é tocado); a lista da escolha encolhe com as setas do alto e
+   do pé, e a opção embaixo delas não é tocada; e o nome do módulo muda antes das aulas, que só valem quando não são mais as do módulo de
+   antes. **Regra:** a página sem o que o programa procura quase sempre leva a outra que tem; antes de decifrar a difícil, abrir um item dela
+   e olhar a seguinte. E o arrasto lento do explorar em cima de um cartão ou de um texto vira toque longo: começar o dedo num vão da página.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando
