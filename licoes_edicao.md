@@ -554,10 +554,15 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     erro: a legenda do criador, no pé da tela, fica embaixo do cartão do produto do app, e eu a apaguei para pôr a nossa ao lado
     da seta, refazendo o pedaço do livro que ela cobria. Parado, ficou perfeito; com o livro mexendo rápido, virou um borrão
     escuro. Eu vi umas manchas nas folhas e deixei passar, porque "o cartão do app cobre". Ele viu no Telegram e parou o vídeo
-    bem ali. **Regras**:
-    - nunca apagar nada da imagem do criador e refazer por cima. A legenda dele no pé da tela some embaixo de uma peça do próprio
-      vídeo, inteira e parada: um rodapé no material da abertura (no livro, o couro da capa com o fio dourado: `rodape`), do alto
-      da legenda dele até o pé;
+    bem ali. Troquei o apagado por um rodapé de couro, e ele preferiu o livro inteiro, apagado como na primeira vez, sem a
+    mancha: "pode continuar apagando igual vc fez da primeira vez ficou melhor". **Regras**:
+    - a legenda do criador que atrapalha pode sair, com o que ficava embaixo refeito, e dá para melhorar o que se tira. A mancha
+      vinha de três coisas: a máscara das letras incompleta (o miolo do "o" e do "a", o halo da compressão), a máscara de um
+      quadro usada no vizinho em que a legenda já tinha saído, e o pedaço de outro quadro posto torto. A ferramenta nova
+      (`apaga_legenda.py`) faz a máscara de cada bloco da legenda, só nos quadros em que ele aparece; põe o que outros quadros
+      mostram ali, só onde eles concordam entre si e combinam com o que está em volta; o quadro que anda rápido e as bordas vão a
+      uma rede própria para isso (LaMa, livre); e o tom é acertado no fim, sem degrau;
+    - quando nem assim fica limpo, o rodapé no material da abertura (`rodape`), do alto da legenda dele até o pé, ainda serve;
     - a mancha vista na folha é defeito, mesmo num lugar que o app cobre: o Rafael vê o vídeo inteiro no Telegram, antes de postar;
     - a folha de 0,17 em 0,17 s não mostra o que dura três quadros: em todo trecho em que algo foi tirado ou refeito, ver quadro a
       quadro as partes em que a imagem mexe rápido;
