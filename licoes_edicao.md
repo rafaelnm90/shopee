@@ -626,16 +626,17 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o texto entra no quadro em que a coisa já aparece, e nunca antes: "Coloquei as correntes nos ganchinhos" ficou 3 s na tela com a
       caixa vazia. Marcar no plano o segundo em que a mão termina a ação, e pôr o texto dali em diante;
     - a miniatura não fica em cima do nome do produto: no livro, ela cobriu o título o vídeo inteiro. Olhar o canto dela em todas as
-      cenas e, quando cobre, tirar (`"miniatura": "sem"`) ou pôr só depois (`miniatura_em`);
+      cenas e, quando cobre, descer ou afastar o produto no quadro, ou pôr a miniatura só depois (`miniatura_em`): ela vai em todo
+      vídeo (lição 74);
     - trecho parado de mais de 4 s pede um acontecimento (um contorno, um texto, uma aproximação): o livro ficou uns 9 s igual;
     - o que deu certo e vale repetir: a abertura feita do próprio produto (só ela; o fim, não: lição 74), o texto exato do que a mão
       mostra na hora em que mostra, e o contorno que acompanha a frase lida.
 73. **O texto por cima do produto que não sai do lugar (25/12, 8h).** O 1º comercial feito pelo botão Vídeo de um Produto, o de um
     chinelo de banho, tinha a legenda em cima dele do começo ao fim e a miniatura com a mesma foto ao lado. No vídeo de gente usando, a
     mão e o produto se mexem, e a legenda passa; na foto do anúncio, ele fica parado embaixo do texto. **Regras**:
-    - no comercial feito com a foto, nenhum texto e nenhuma miniatura por cima do produto: o texto vai no alto, a partir de 228 px (de
-      1920), depois da barra de busca do app, que vai até 210, e o produto inteiro começa embaixo dele. O servidor já faz assim
-      (`estilos_da_edicao._no_alto_do_comercial`); na edição do Claude, `sem_a_miniatura` no `opcoes.json`;
+    - no comercial feito com a foto, nenhum texto por cima do produto: a miniatura no canto de cima e o texto ao lado dela, a partir de
+      228 px (de 1920), depois da barra de busca do app, que vai até 210, e o produto inteiro começa embaixo dos dois, de uns 510 px. O
+      servidor já faz assim (`estilos_da_edicao._no_alto_do_comercial`);
     - quando a tela não tem lugar para os dois, a câmera desce o produto: refazer o quadro custa menos do que espremer a letra;
     - o acento da maiúscula sobe uns 20 px acima da letra: medir a tinta, e não a caixa do texto;
     - a abertura do chinelo de banho foi o vidro do box embaçado, que três passadas de mão limpam: ela pode sair do lugar em que o
@@ -646,7 +647,13 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
 74. **O texto cortado que eu não vi, porque não abri o que ele recebeu (25/12, 10h25).** A 2ª versão do chinelo chegou ao Rafael com a
     foto pequena do canto por cima do fim de todos os textos, e com o vidro embaçando de novo no fim: "Vc revisou esse vídeo? acredito q
     não. Pq o texto ficou cortado". Eu tinha visto o vídeo inteiro, sem a foto, no meu computador. O pacote foi fechado com uma cópia
-    antiga do código, que não conhecia o `sem_a_miniatura` e o jogou fora calada. **Regras**:
+    antiga do código, que não conhecia a opção de deixá-la de fora e a jogou fora calada. Tirei a foto, e ele: "Mas cadê a miniatura? É
+    importante ter a miniatura no vídeo tbm". **Regras**:
+    - a miniatura vai em todo vídeo, e quem se arruma são os textos: ela ocupa de 715 a 985 px da esquerda e de 225 a 495 px do alto (de
+      1080 por 1920), e o texto fica à esquerda dela, em duas linhas, de 96 a uns 690 px. O produto começa embaixo dos dois;
+    - o app corta 70 px de cada lado: o texto que começava em 58 saía sem a primeira letra. As folhas do `como_ele_ve.py` escurecem essas
+      tiras e clareiam a busca e o cartão do produto: nada escrito passa ali;
+    - o defeito se resolve no lugar dele: a foto tapava o texto, então muda o texto de lugar, e não se tira a foto;
     - a pasta de onde sai o pacote fica em dia com a main antes de cifrar, e o `cifrar` lista as opções de cada vídeo: conferir que estão
       todas. A opção que ele não conhece não passa mais;
     - devolvido o vídeo, abrir o que **chegou no privado dele** (o `olhar` do `olhar_canais.yml`), do começo ao fim, antes de dizer que

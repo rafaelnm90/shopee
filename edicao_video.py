@@ -3235,29 +3235,48 @@ def miniatura_no_video(textos, lado=MINIATURA_A_DIREITA):
     return largura if largura >= MENOR_MINIATURA else 0
 
 
-# O vídeo que o Claude editou já traz os textos dele, e a miniatura vai por cima. No do chinelo, ela tapou o fim de todos, e o Rafael
-# recebeu "o texto cortado" (25/12/2026, 10h25): antes de pô-la, o servidor lê as letras do canto dela. DECISOES.md, Shopee Vídeo.
+# O vídeo que o Claude editou já traz os textos dele, e a miniatura, que vai em todo vídeo, entra por cima. No do chinelo, ela tapou o
+# fim de todos, e o Rafael recebeu "o texto cortado" (25/12/2026, 10h25): antes de pô-la, o servidor lê as letras do canto dela.
+# DECISOES.md, Shopee Vídeo.
 PROCESSO_DAS_LETRAS_NO_CANTO = "edição do vídeo: letras no canto da miniatura"
-FORA_PELAS_LETRAS, SEM_LETRAS_NO_CANTO, SEM_LER_O_CANTO = "a miniatura ficou de fora", "canto livre", "sem o leitor"
+SEM_LETRAS_NO_CANTO, NO_CANTO_SEM_LETRAS = "canto livre", "no outro canto, sem letras"
+FORA_PELAS_LETRAS, SEM_LER_O_CANTO = "de fora: letras nos dois cantos", "sem o leitor"
 LETRAS_NO_CANTO = 1.0                   # s: menos que isso é uma leitura solta
 
 
-def _miniatura_do_corpo(corpo, escolhas):
+def letras_no_canto(corpo, escolhas):
     """
-    As escolhas da edição do corpo que o Claude editou, sem a miniatura quando ela taparia letras dele (os textos, ou as impressas
-    no produto) na hora em que está na tela (texto_do_criador.no_lugar), com o registro.
+    Por quantos segundos o corpo que o Claude editou tem letras (os textos dele e as impressas no produto) no canto da miniatura
+    das escolhas, na hora em que ela está na tela (texto_do_criador.no_lugar); None sem o leitor.
     """
-    lado = escolhas["miniatura"]
-    if lado == SEM_MINIATURA:
-        return escolhas
-    (x, y), meia, (largura, altura) = centro_da_miniatura(LARGURA_DA_MINIATURA, lado), LARGURA_DA_MINIATURA / 2, TELA
+    (x, y), meia = centro_da_miniatura(LARGURA_DA_MINIATURA, escolhas["miniatura"]), LARGURA_DA_MINIATURA / 2
+    largura, altura = TELA
     canto = ((x - meia) / largura * 100, (x + meia) / largura * 100, (y - meia) / altura * 100, (y + meia) / altura * 100)
-    segundos = texto_do_criador.no_lugar(corpo, canto, escolhas.get(MINIATURA_EM) or 0.0)
-    fora = segundos is not None and segundos >= LETRAS_NO_CANTO
-    registro_processos.registrar("shopee_video", PROCESSO_DAS_LETRAS_NO_CANTO,
-                                 SEM_LER_O_CANTO if segundos is None else FORA_PELAS_LETRAS if fora else SEM_LETRAS_NO_CANTO,
-                                 f"{segundos:.1f} s com letras" if segundos else "", ok=None)
-    return dict(escolhas, miniatura=SEM_MINIATURA) if fora else escolhas
+    return texto_do_criador.no_lugar(corpo, canto, escolhas.get(MINIATURA_EM) or 0.0)
+
+
+def canto_no_corpo(corpo, escolhas):
+    """
+    (o canto da miniatura no corpo que o Claude editou, o resultado fixo, o detalhe): o das escolhas; o outro canto de cima, quando
+    nele ela taparia letras; ou nenhum (SEM_MINIATURA), com letras nos dois.
+    """
+    lado, ditas = escolhas["miniatura"], []
+    outro = MINIATURA_A_ESQUERDA if lado == MINIATURA_A_DIREITA else MINIATURA_A_DIREITA
+    for canto, resultado in ((lado, SEM_LETRAS_NO_CANTO), (outro, NO_CANTO_SEM_LETRAS)):
+        segundos = letras_no_canto(corpo, dict(escolhas, miniatura=canto))
+        if segundos is None or segundos < LETRAS_NO_CANTO:
+            return canto, SEM_LER_O_CANTO if segundos is None else resultado, "; ".join(ditas)
+        ditas.append(f"{segundos:.1f} s com letras à {canto}")
+    return SEM_MINIATURA, FORA_PELAS_LETRAS, "; ".join(ditas)
+
+
+def _canto_no_corpo(corpo, escolhas):
+    """O canto_no_corpo, com o registro; com a miniatura desligada no painel, nada é lido."""
+    if escolhas["miniatura"] == SEM_MINIATURA:
+        return SEM_MINIATURA
+    canto, resultado, detalhe = canto_no_corpo(corpo, escolhas)
+    registro_processos.registrar("shopee_video", PROCESSO_DAS_LETRAS_NO_CANTO, resultado, detalhe, ok=None)
+    return canto
 
 
 # Por que a nossa miniatura não vai inteira num vídeo: o canto ocupado sem a IA dizer onde (P81)
@@ -5500,7 +5519,7 @@ def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False,
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
                        corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0,
-                       som_da_capa=False, sem_a_miniatura=False, da_foto=False):
+                       som_da_capa=False, da_foto=False):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -5546,19 +5565,17 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     de edição do curso, P420 1 e P421 1: edicao_claude), a IA vê o vídeo como veio (video), e a edição vai no corpo,
     que já tem a legenda e os textos da skill: por cima dele vão só a capa, a seta, a miniatura e a chamada do fim,
     sem a legenda da fala, a frase do começo e a música de fundo (e, com sem_a_chamada, sem a chamada: a voz já a faz, e
-    o Claude pediu; com miniatura_em, a miniatura só entra nesse segundo dele, MINIATURA_EM; com sem_a_miniatura, não entra; com
+    o Claude pediu; com miniatura_em, a miniatura só entra nesse segundo dele, MINIATURA_EM; com
     som_da_capa, o som dele já traz, no começo, o da foto do começo); o jeito leva COM_A_EDICAO_DO_CLAUDE, e o Editar ✏️ refaz do
     mesmo jeito ("da_skill" no que ele guarda). Escolhas do Rafael: DECISOES.md, Shopee Vídeo. Com um estilo
     (estilos_da_edicao: a Zoeira ou o Dinâmico), o servidor faz o corpo nele, com a legenda, a música e os sons, e por
     cima vão as mesmas peças; o vídeo que não serve para o estilo vai com a edição de sempre. Nela, com um estilo pedido
     (também o Normal), o vídeo sem música nenhuma ganha a nossa, baixinha (P447 1), e anotar recebe em "estilo" o que
     saiu. tem_musica: o vídeo já chega com música (a nossa, por baixo da narração, ou a separada da fala), e nenhuma
-    outra entra. da_foto: o vídeo é o comercial feito com a foto do anúncio (comercial_da_foto): vai sem a miniatura, que seria a
-    mesma foto por cima do produto, e os textos dos estilos vão no alto, acima dele (estilos_da_edicao._faixa).
+    outra entra. da_foto: o vídeo é o comercial feito com a foto do anúncio (comercial_da_foto): os textos dos estilos vão no alto,
+    acima do produto e ao lado da miniatura (estilos_da_edicao._faixa).
     """
     escolhas = escolhas_certas(escolhas_do_painel() if escolhas is None else escolhas)
-    if da_foto or corpo_da_skill and sem_a_miniatura:
-        escolhas = dict(escolhas, miniatura=SEM_MINIATURA)
     if musica_no_lugar or corpo_da_skill:
         escolhas = dict(escolhas, legenda=False)
     if corpo_da_skill and miniatura_em:
@@ -5577,8 +5594,6 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     esperar_as_medidas = _adiantar_as_medidas(video) if produto and not corpo_da_skill else None
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
                             **({"formula": formula} if formula is not None else {})) if produto else {}
-    if da_foto and textos:
-        textos["da_foto"] = True
     etapas.feita("textos")
     if esperar_as_medidas:
         esperar_as_medidas()
@@ -5612,11 +5627,10 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # desliga no painel, que diz o canto dela (P192 1).
     canto = canto_da_miniatura(video, textos, lado)
     if corpo_da_skill:
-        # Também no outro canto, que a IA viu livre no vídeo original, e não no editado.
-        do_corpo = _miniatura_do_corpo(corpo_da_skill, dict(escolhas, miniatura=canto))
-        if do_corpo["miniatura"] == SEM_MINIATURA:
-            canto = lado = SEM_MINIATURA
-            escolhas = do_corpo
+        # A IA viu os cantos livres no vídeo original, e não no editado.
+        canto = _canto_no_corpo(corpo_da_skill, dict(escolhas, miniatura=canto))
+    if da_foto and textos:
+        textos["da_foto"] = canto
     # Num corpo já editado, por cima vai só a chamada do fim, e a voz que já a faz a tira.
     com_estilo = bool(estilo and textos and not avisos and not corpo_da_skill and not musica_no_lugar)
     sem_a_nossa_chamada = com_estilo and escolhas["legenda"] and textos.get("chamada") and a_fala_ja_chama(textos)
@@ -5726,8 +5740,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         if no_video:
             abertura = (capa, no_video)
     if canto != lado:
-        registro_processos.registrar("shopee_video", PROCESSO_DO_CANTO, MINIATURA_NO_OUTRO_CANTO,
-                                     f"o do painel: {por_que_a_miniatura(textos, lado)}", ok=True)
+        if not corpo_da_skill:
+            registro_processos.registrar("shopee_video", PROCESSO_DO_CANTO, MINIATURA_NO_OUTRO_CANTO,
+                                         f"o do painel: {por_que_a_miniatura(textos, lado)}", ok=True)
         escolhas = dict(escolhas, miniatura=canto)
     miniatura = miniatura_no_video(textos, canto)
     if textos.get("canto_filmado"):
@@ -5932,7 +5947,7 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     if lado in LADOS_DA_MINIATURA:
         escolhas["miniatura"] = lado
     elif da_skill:
-        escolhas = _miniatura_do_corpo(video, escolhas)
+        escolhas["miniatura"] = _canto_no_corpo(video, escolhas)
     if legenda is not None:
         escolhas["legenda"] = bool(legenda)
     textos = _textos_guardados((guardado or {}).get("textos"))

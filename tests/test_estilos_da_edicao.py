@@ -273,10 +273,16 @@ def test_no_comercial_da_foto_os_textos_vao_no_alto_e_nao_no_produto(som_do_vide
     # Análise de 25/12/2026: no vídeo do chinelo, feito com a foto do anúncio, a legenda ia por cima dele do começo ao fim.
     cortes = [2.8, 5.3]
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, *a: cortes)
-    p = plano(estilo, letra=ee.LETRAS[estilo][letra], textos={"da_foto": True})
+    p = plano(estilo, letra=ee.LETRAS[estilo][letra], textos={"da_foto": edicao_video.MINIATURA_A_DIREITA})
     assert ee.TOPO_NO_COMERCIAL >= edicao_video.FIM_DA_BARRA_DE_BUSCA and ee.defeitos_do_plano(p) == [] and p["emojis"] == []
+    da_miniatura = edicao_video.CANTO_DA_MINIATURA[0] - edicao_video.LARGURA_DA_MINIATURA
     for texto in p["textos"]:
         linhas = texto["linhas"]
+        # A miniatura vai em todo vídeo (pedido de 25/12/2026, 10h47), e o texto fica inteiro ao lado dela.
+        for linha in linhas:
+            meia = ee._largura(" ".join(w["texto"] for w in linha["palavras"]), p["letra"], linha["tam"]) / 2 \
+                + linha["tam"] * ee.CONTORNO_POR_TAMANHO
+            assert edicao_video.VISIVEL_NO_APP[0] <= linha["x"] - meia and linha["x"] + meia <= da_miniatura
         frases = [" ".join(w["texto"] for w in linha["palavras"]) for linha in linhas]
         tintas = [[linha["y"] + v for v in ee._tinta(frase, p["letra"], linha["tam"])] for linha, frase in zip(linhas, frases)]
         # O acento da maiúscula não entra na barra de busca do app, nem a cedilha no produto.
@@ -291,11 +297,15 @@ def test_no_comercial_da_foto_os_textos_vao_no_alto_e_nao_no_produto(som_do_vide
 
 
 def test_com_a_chamada_vermelha_no_alto_o_texto_do_comercial_desce(som_do_video):
-    p = plano(ee.DINAMICO, textos={"da_foto": True, "chamada": "Toca aqui"})
+    p = plano(ee.DINAMICO, textos={"da_foto": edicao_video.MINIATURA_A_DIREITA, "chamada": "Toca aqui"})
     chamada = ee._hora_da_chamada(9.0)
     faixas = [(texto["fim"] <= chamada, tuple(texto["faixa"])) for texto in p["textos"]]
     assert {faixa for antes, faixa in faixas if antes} == {(ee.TOPO_NO_COMERCIAL, ee.PE_NO_COMERCIAL)}
     assert {faixa for antes, faixa in faixas if not antes} == {(ee.TOPO, ee.PE)} and ee.defeitos_do_plano(p) == []
+    # No alto, ao lado da miniatura; embaixo, no meio da tela.
+    assert all(("x" in linha) == (texto["fim"] <= chamada) for texto in p["textos"] for linha in texto["linhas"])
+    do_outro_lado = plano(ee.DINAMICO, textos={"da_foto": edicao_video.MINIATURA_A_ESQUERDA})
+    assert {linha["x"] for texto in do_outro_lado["textos"] for linha in texto["linhas"]} == {451}
 
 
 @pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])

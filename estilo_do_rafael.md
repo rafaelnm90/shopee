@@ -26,11 +26,14 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
   anúncio, né? ... ficou uma pegada boa, que eu gosto", 25/12).
 - **O produto o tempo todo à vista,** usado de verdade, com a legenda pequena embaixo e a palavra forte na cor de destaque (12/11).
 - **O detalhe que acompanha a fala:** o contorno que anda com a frase lida, o ícone fino, o brilho do próprio produto (24/12).
+- **A miniatura do anúncio no canto, em todo vídeo:** "é importante ter a miniatura no vídeo tbm" (25/12, 10h47). Os textos ficam ao lado
+  dela, inteiros, e o produto começa embaixo dos dois.
 
 ## O que ele não gosta
 
 - Um texto em cima do outro, ou dois textos nossos ao mesmo tempo (23/12).
-- Texto cortado: qualquer coisa por cima da letra, como a foto pequena do canto ("o texto ficou cortado", 25/12, 10h25).
+- Texto cortado: qualquer coisa por cima da letra, como a foto pequena do canto ("o texto ficou cortado", 25/12, 10h25). O que muda de
+  lugar é o texto, e não a foto.
 - O vídeo que acaba com a animação do começo de trás para a frente (25/12, 10h25).
 - Mancha, borrão ou pedaço refeito que se nota: ele pausa o vídeo e olha o quadro (24/12).
 - Cara de IA: desenho pronto com degradê, lupa, casinha e coração (24/12).

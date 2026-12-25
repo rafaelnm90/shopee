@@ -43,11 +43,12 @@ ao log.
 O vídeo como ele sai (pedido do Rafael, 23/12/2026, 22h11: uma legenda minha saiu por cima da outra): o dados.json do
 vídeo da fonte traz em por_cima o que o robô põe em cima do corpo do Claude (a capa, a miniatura, a seta e a chamada),
 para o Claude montar aqui o vídeo final e assisti-lo inteiro antes de devolver (.claude/scripts/como_ele_ve.py). E o
-opcoes.json do pacote de volta ({nome: {"sem_a_chamada": true, "miniatura_em": 2.0, "som_da_capa": true}}) tira a chamada vermelha do vídeo em
-que a voz já faz a chamada, para não haver duas falando ao mesmo tempo (sem_a_chamada), e deixa a miniatura para depois
-da frase do começo, que assim vai de ponta a ponta no alto (miniatura_em, em segundos do corpo; 24/12/2026), ou de fora
-(sem_a_miniatura, 25/12/2026). Com som_da_capa, o som do corpo começa SEGUNDOS_DA_FOTO antes da imagem dele: é o som da capa,
-que senão vai em silêncio (24/12/2026).
+opcoes.json do pacote de volta ({nome: {"sem_a_chamada": true, "miniatura_em": 2.0, "som_da_capa": true}}) tira a chamada
+vermelha do vídeo em que a voz já faz a chamada, para não haver duas falando ao mesmo tempo (sem_a_chamada), e deixa a miniatura
+para depois da frase do começo, que assim vai de ponta a ponta no alto (miniatura_em, em segundos do corpo; 24/12/2026). Com
+som_da_capa, o som do corpo começa SEGUNDOS_DA_FOTO antes da imagem dele: é o som da capa, que senão vai em silêncio (24/12/2026).
+A miniatura vai em todo vídeo, e os textos dão lugar a ela (pedido do Rafael, 25/12/2026): o cifrar não fecha o pacote com letras
+nos dois cantos de cima (onde_a_miniatura_nao_cabe), nem com uma opção que ele não conhece (opcoes_que_nao_servem).
 
 A espera (LIGADA) está ligada desde o teste de ponta a ponta de 20/12/2026 (P424 1): desligada, os vídeos vão com a
 edição de hoje, sem esperar.
@@ -195,9 +196,7 @@ ARQUIVO_DOS_AVISOS = "avisos.json"
 # O que o Claude escolhe do que o robô põe por cima do corpo dele: SEM_A_CHAMADA, a caixa vermelha do fim, e MINIATURA_EM,
 # o segundo do corpo em que a miniatura entra (até MINIATURA_NO_MAXIMO_EM; edicao_video.MINIATURA_EM).
 ARQUIVO_DAS_OPCOES = "opcoes.json"
-# SEM_A_MINIATURA tira a miniatura de vez: no comercial feito com a foto do anúncio, e no vídeo em que ela taparia o produto.
 SEM_A_CHAMADA, MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "sem_a_chamada", "miniatura_em", 6.0
-SEM_A_MINIATURA = "sem_a_miniatura"
 SOM_DA_CAPA = "som_da_capa"         # o som do corpo já traz, no começo, o da capa (edicao_video, som_da_abertura)
 
 # O nome da pasta de cada vídeo: só letras, números, hífen e sublinhado (o id do vídeo de IA, "ia:2026-12-19", vira
@@ -611,11 +610,6 @@ def miniatura_em(ident):
     return float(_opcoes_do_editado(ident).get(MINIATURA_EM) or 0.0)
 
 
-def sem_a_miniatura(ident):
-    """O Claude pediu este vídeo sem a miniatura da foto do anúncio."""
-    return bool(_opcoes_do_editado(ident).get(SEM_A_MINIATURA))
-
-
 def som_da_capa(ident):
     """O som do corpo do Claude começa na capa, os segundos da foto do começo antes da imagem dele."""
     return bool(_opcoes_do_editado(ident).get(SOM_DA_CAPA))
@@ -692,7 +686,7 @@ def _opcoes_certas(opcoes):
         if not NOME_DO_VIDEO.fullmatch(str(nome)) or not isinstance(quais, dict):
             continue
         espera = quais.get(MINIATURA_EM)
-        certa = {**{escolha: True for escolha in (SEM_A_CHAMADA, SEM_A_MINIATURA, SOM_DA_CAPA) if quais.get(escolha) is True},
+        certa = {**{escolha: True for escolha in (SEM_A_CHAMADA, SOM_DA_CAPA) if quais.get(escolha) is True},
                  **({MINIATURA_EM: round(float(espera), 2)} if isinstance(espera, (int, float))
                     and not isinstance(espera, bool) and 0 < espera <= MINIATURA_NO_MAXIMO_EM else {})}
         if certa:
@@ -703,8 +697,8 @@ def _opcoes_certas(opcoes):
 def opcoes_que_nao_servem(opcoes, nomes):
     """
     O que há de errado no opcoes.json da pasta dos editados, em palavras; [] quando tudo serve. nomes: os dos vídeos dela. Em
-    25/12/2026, uma cópia antiga deste código não conhecia o sem_a_miniatura e o jogou fora sem dizer nada: o vídeo chegou ao
-    Rafael com a foto do canto por cima dos textos.
+    25/12/2026, uma cópia antiga deste código não conhecia uma delas e a jogou fora sem dizer nada: o vídeo chegou ao Rafael com a
+    miniatura por cima dos textos.
     """
     if not isinstance(opcoes, dict):
         return ["não é uma lista de vídeos com as opções de cada um"]
@@ -963,7 +957,7 @@ def _opcoes_da_pasta(pasta, nomes):
 def cifrar_editados(pasta, valor_chave):
     """
     Os <nome>.mp4 da pasta (os editados pelo Claude), o avisos.json dela ({nome: porquê}: o que não deu para fazer, com
-    ou sem o editado, P430 1) e o opcoes.json (sem_a_chamada, miniatura_em, sem_a_miniatura, som_da_capa) num zip cifrado com a
+    ou sem o editado, P430 1) e o opcoes.json (sem_a_chamada, miniatura_em, som_da_capa) num zip cifrado com a
     chave. Devolve (texto, nomes dos editados, nomes dos avisos). A opção que não serve levanta ValueError com o porquê
     (opcoes_que_nao_servem): o pacote não é feito.
     """
@@ -986,6 +980,29 @@ def cifrar_editados(pasta, valor_chave):
             arquivo_zip.writestr(ARQUIVO_DAS_OPCOES, json.dumps(opcoes))
     return (Fernet(valor_chave.strip().encode("ascii")).encrypt(memoria.getvalue()).decode("ascii"), nomes,
             sorted(avisos))
+
+
+# O vídeo mandado solto ao bot e o de uma mudança vão sem as peças do robô por cima (editor_pelo_bot, mudancas_rafael).
+SEM_AS_PECAS_DO_ROBO = ("rafael_", "amigo_", "mudanca_")
+
+
+def onde_a_miniatura_nao_cabe(pasta, nomes, opcoes):
+    """
+    Os vídeos da pasta dos editados com letras nos dois cantos de cima, onde a miniatura do robô taparia uma delas
+    (edicao_video.canto_no_corpo), em palavras; [] com o lugar dela livre em todos.
+    """
+    os.environ.setdefault("GEMINI_API_KEY", "x")        # os módulos do robô a pedem ao abrir; aqui ninguém chama a IA
+    import edicao_video
+    achados = []
+    for nome in nomes:
+        if nome.startswith(SEM_AS_PECAS_DO_ROBO):
+            continue
+        espera = (opcoes.get(nome) or {}).get(MINIATURA_EM)
+        escolhas = edicao_video.escolhas_certas({edicao_video.MINIATURA_EM: espera} if espera else {})
+        canto, _resultado, detalhe = edicao_video.canto_no_corpo(os.path.join(pasta, f"{nome}.mp4"), escolhas)
+        if canto == edicao_video.SEM_MINIATURA:
+            achados.append(f"{nome}: {detalhe}")
+    return achados
 
 
 def _chave_do_ambiente():
@@ -1026,6 +1043,11 @@ def _cifrar(pasta, destino):
         return 1
     if not nomes and not avisos:
         print(f"Nenhum <nome>.mp4 nem o {ARQUIVO_DOS_AVISOS} na pasta.")
+        return 1
+    tapados = onde_a_miniatura_nao_cabe(pasta, nomes, _opcoes_da_pasta(pasta, nomes))
+    if tapados:
+        print("❌ Nada foi cifrado. A miniatura vai em todo vídeo, e taparia o texto em " + "; ".join(tapados)
+              + ". Os textos dão lugar a ela: refazer com o canto dela livre.")
         return 1
     with open(destino, "w", encoding="ascii") as arquivo:
         arquivo.write(texto)

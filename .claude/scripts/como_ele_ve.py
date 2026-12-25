@@ -10,14 +10,17 @@ pacote), e faz as folhas para assistir do começo ao fim, em tamanho que dá par
 de devolver, nunca o corpo sozinho. Ferramenta do Claude, fora dos robôs.
 
     python3 .claude/scripts/como_ele_ve.py CORPO.mp4 PASTA_DO_VIDEO SAIDA.mp4 [--sem-a-chamada] [--miniatura-em 2.0]
-        [--sem-a-miniatura] [--capa "Frase"] [--cor preto] [--som-da-capa]
+        [--capa "Frase"] [--cor preto] [--som-da-capa]
 
 PASTA_DO_VIDEO: a do vídeo no pacote aberto, com o dados.json e a foto.jpg. --sem-a-chamada: sem a caixa vermelha (o
 mesmo do opcoes.json que volta com o editado). --miniatura-em: a miniatura só entra nesse segundo do corpo (o miniatura_em
-do opcoes.json), com a frase do começo de ponta a ponta. --sem-a-miniatura: sem ela (o sem_a_miniatura do opcoes.json), como no
-comercial feito com a foto do anúncio. --som-da-capa: o som do corpo já traz, no começo, os 1,5 s da
+do opcoes.json), com a frase do começo de ponta a ponta; a miniatura vai em todo vídeo (pedido do Rafael, 25/12/2026), e com
+letras no canto dela o programa avisa. --som-da-capa: o som do corpo já traz, no começo, os 1,5 s da
 capa (o som_da_capa do opcoes.json); sem ele, a capa vai em silêncio. --capa e --cor: a frase da capa e a cor do produto, quando o
 dados.json não traz o por_cima (o vídeo de IA do robô, cujos textos o servidor só escreve depois).
+
+As folhas mostram também o que o app da Shopee faz com ele no celular do Rafael (edicao_video.VISIVEL_NO_APP): as tiras escuras dos
+lados são cortadas, e o alto e a caixa clara ficam embaixo da barra de busca e do cartão do produto. Nada escrito passa ali.
 """
 import argparse
 import glob
@@ -34,7 +37,7 @@ os.environ.setdefault("BOT_TOKEN", "1:a")
 QUADROS_POR_SEGUNDO, LARGURA, COLUNAS, LINHAS = 6, 360, 6, 2
 
 
-def o_que_vai_por_cima(dados, capa="", sem_a_chamada=False, miniatura_em=0.0, cor="", som_da_capa=False, sem_a_miniatura=False):
+def o_que_vai_por_cima(dados, capa="", sem_a_chamada=False, miniatura_em=0.0, cor="", som_da_capa=False):
     """O "refazer" do edicao_video para este vídeo, como o espera_do_claude o usa no servidor."""
     guardado = dict(dados.get("por_cima") or {})
     if not guardado:
@@ -48,19 +51,29 @@ def o_que_vai_por_cima(dados, capa="", sem_a_chamada=False, miniatura_em=0.0, co
         guardado["textos"] = dict(guardado.get("textos") or {}, chamada="")
     if miniatura_em:
         guardado["escolhas"] = dict(guardado.get("escolhas") or {}, miniatura_em=miniatura_em)
-    if sem_a_miniatura:
-        guardado["escolhas"] = dict(guardado.get("escolhas") or {}, miniatura="sem")
     if som_da_capa:
         guardado["som_da_capa"] = True
     return guardado
 
 
+def o_que_o_app_tapa():
+    """O filtro do ffmpeg que escurece o que o app corta dos lados e clareia o lugar da barra de busca e do cartão do produto."""
+    import edicao_video
+    vezes = LARGURA / edicao_video.TELA[0]
+    esquerda, direita = (round(x * vezes) for x in edicao_video.VISIVEL_NO_APP)
+    x1, y1, x2, y2 = (round(medida * vezes) for medida in edicao_video.CARTAO_DO_PRODUTO)
+    caixas = ((0, 0, esquerda, "ih", "black@0.65"), (direita, 0, LARGURA - direita, "ih", "black@0.65"),
+              (esquerda, 0, direita - esquerda, round(edicao_video.FIM_DA_BARRA_DE_BUSCA * vezes), "white@0.4"),
+              (x1, y1, x2 - x1, y2 - y1, "white@0.5"))
+    return ",".join(f"drawbox=x={x}:y={y}:w={largura}:h={altura}:color={cor}:t=fill" for x, y, largura, altura, cor in caixas)
+
+
 def folhas(video, prefixo):
-    """As folhas do vídeo inteiro, 12 quadros em cada uma, com o segundo de cada quadro."""
+    """As folhas do vídeo inteiro, 12 quadros em cada uma, com o segundo de cada quadro e o que o app corta e tapa."""
     for velha in glob.glob(f"{glob.escape(prefixo)}_ver_*.jpg"):
         os.remove(velha)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf",
-                    f"fps={QUADROS_POR_SEGUNDO},scale={LARGURA}:-2,drawtext=text='%{{pts\\:flt}}':x=6:y=6:fontsize=24:"
+                    f"fps={QUADROS_POR_SEGUNDO},scale={LARGURA}:-2,{o_que_o_app_tapa()},drawtext=text='%{{pts\\:flt}}':x=6:y=6:fontsize=24:"
                     f"fontcolor=yellow:box=1:boxcolor=black,tile={COLUNAS}x{LINHAS}:padding=6", "-q:v", "3",
                     f"{prefixo}_ver_%02d.jpg"], check=True)
     return sorted(glob.glob(f"{glob.escape(prefixo)}_ver_*.jpg"))
@@ -81,7 +94,6 @@ def main():
     leitor.add_argument("saida")
     leitor.add_argument("--sem-a-chamada", action="store_true")
     leitor.add_argument("--miniatura-em", type=float, default=0.0)
-    leitor.add_argument("--sem-a-miniatura", action="store_true")
     leitor.add_argument("--som-da-capa", action="store_true")
     leitor.add_argument("--capa", default="")
     leitor.add_argument("--cor", default="")
@@ -93,7 +105,7 @@ def main():
     with open(os.path.join(pedido.pasta, "foto.jpg"), "rb") as arquivo:
         foto = arquivo.read()
     guardado = o_que_vai_por_cima(dados, pedido.capa, pedido.sem_a_chamada, pedido.miniatura_em, pedido.cor,
-                                  pedido.som_da_capa, pedido.sem_a_miniatura)
+                                  pedido.som_da_capa)
     if pedido.cor in edicao_video.SEM_COR and not guardado.get("cor_da_capa"):
         # O produto sem cor: a capa na cor viva da foto, como o servidor a faz.
         guardado["cor_da_capa"] = list(edicao_video.cor_da_faixa(foto, *edicao_video.cores_da_capa(guardado["textos"], foto)))
@@ -104,6 +116,9 @@ def main():
     alto, pico = volume(pedido.saida)
     print(f"✅ {como}; {videos.duracao(pedido.saida):.1f} s; {alto or 'sem som'} LUFS, pico {pico or '-'} dBFS.")
     print(f"A chamada do robô: {(guardado.get('textos') or {}).get('chamada') or 'nenhuma'}")
+    canto, porque, detalhe = edicao_video.canto_no_corpo(pedido.corpo, edicao_video.escolhas_certas(guardado.get("escolhas")))
+    if canto != edicao_video.MINIATURA_A_DIREITA or detalhe:
+        print(f"⚠️ A miniatura: {porque} ({detalhe}). Os textos dão lugar a ela: refazer com o canto dela livre.")
     for folha in folhas(pedido.saida, os.path.splitext(pedido.saida)[0]):
         print(folha)
     print("Assistir a todas as folhas, do começo ao fim, antes de devolver.")

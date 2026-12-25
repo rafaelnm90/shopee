@@ -511,8 +511,8 @@ def test_o_que_o_claude_nao_pode_fazer_volta_com_o_porque(tmp_path, chave):
 
 
 def test_a_opcao_que_o_codigo_nao_conhece_nao_fecha_o_pacote(tmp_path, chave, monkeypatch, capsys):
-    # 25/12/2026, 10h25: uma cópia antiga do código jogou fora o sem_a_miniatura sem dizer nada, e o Rafael recebeu o vídeo do
-    # chinelo com a foto do canto por cima de todos os textos: "o texto ficou cortado".
+    # 25/12/2026, 10h25: uma cópia antiga do código jogou fora uma opção sem dizer nada, e o Rafael recebeu o vídeo do chinelo com
+    # a miniatura por cima de todos os textos: "o texto ficou cortado".
     import registro_privado
     editados, volta = tmp_path / "volta", tmp_path / "volta.cifrado"
     editados.mkdir()
@@ -525,14 +525,40 @@ def test_a_opcao_que_o_codigo_nao_conhece_nao_fecha_o_pacote(tmp_path, chave, mo
     monkeypatch.setenv(registro_privado.VARIAVEL_CHAVE, chave.decode("ascii"))
     for opcoes, porque in (({"fonte_a": {"sem_a_chamada": True, "opcao_nova": True}}, "fonte_a: opcao_nova"),
                            ({"fonte_a": {"miniatura_em": 60}}, "fonte_a: miniatura_em"),
-                           ({"fonte_a": {"sem_a_miniatura": "sim"}}, "fonte_a: sem_a_miniatura"),
+                           ({"fonte_a": {"som_da_capa": "sim"}}, "fonte_a: som_da_capa"),
                            ({"fonte_b": {"sem_a_chamada": True}}, "fonte_b: não há esse vídeo na pasta"),
                            ({"fonte_a": True}, "fonte_a: as opções não são uma lista"), (["fonte_a"], "não é uma lista de vídeos")):
         codigo, saida = cifrar(opcoes)
         assert codigo == 1 and porque in saida and "Nada foi cifrado" in saida and not volta.exists(), opcoes
     # As que servem vão, e o Claude as lê antes de mandar.
-    codigo, saida = cifrar({"fonte_a": {"sem_a_miniatura": True, "miniatura_em": 2.5, "sem_a_chamada": False}})
-    assert codigo == 0 and volta.exists() and "fonte_a: sem_a_miniatura, miniatura_em 2.5" in saida
+    codigo, saida = cifrar({"fonte_a": {"som_da_capa": True, "miniatura_em": 2.5, "sem_a_chamada": False}})
+    assert codigo == 0 and volta.exists() and "fonte_a: som_da_capa, miniatura_em 2.5" in saida
+
+
+def test_o_texto_embaixo_da_miniatura_nao_fecha_o_pacote(tmp_path, chave, monkeypatch, capsys):
+    # Pedido do Rafael (25/12/2026, 10h47): "É importante ter a miniatura no vídeo tbm". Os textos dão lugar a ela.
+    import edicao_video
+    import registro_privado
+    editados, volta, lidos = tmp_path / "volta", tmp_path / "volta.cifrado", []
+    editados.mkdir()
+    for nome in ("fonte_a", "ia_2026-12-25", "rafael_20261225-100000", "mudanca_x"):
+        _video(editados / f"{nome}.mp4")
+    (editados / "opcoes.json").write_text(json.dumps({"fonte_a": {"miniatura_em": 2.5}}), encoding="utf-8")
+    nos_dois = [True]
+
+    def letras_no_canto(corpo, escolhas):
+        lidos.append((os.path.basename(corpo), escolhas["miniatura"], escolhas.get("miniatura_em")))
+        return 4.0 if corpo.endswith("fonte_a.mp4") and (nos_dois[0] or escolhas["miniatura"] == "direita") else 0
+
+    monkeypatch.setattr(edicao_video, "letras_no_canto", letras_no_canto)
+    monkeypatch.setenv(registro_privado.VARIAVEL_CHAVE, chave.decode("ascii"))
+    assert edicao_claude.main(["cifrar", str(editados), str(volta)]) == 1 and not volta.exists()
+    saida = capsys.readouterr().out
+    assert "fonte_a: 4.0 s com letras à direita; 4.0 s com letras à esquerda" in saida and "ia_2026" not in saida
+    # O vídeo solto e o de uma mudança vão sem as peças do robô; com um dos cantos livre, o pacote sai.
+    assert lidos == [("fonte_a.mp4", "direita", 2.5), ("fonte_a.mp4", "esquerda", 2.5), ("ia_2026-12-25.mp4", "direita", None)]
+    nos_dois[0] = False
+    assert edicao_claude.main(["cifrar", str(editados), str(volta)]) == 0 and volta.exists()
 
 
 def test_o_claude_tira_a_chamada_do_robo_do_video_em_que_a_voz_ja_a_faz(tmp_path, chave, monkeypatch):
@@ -544,22 +570,20 @@ def test_o_claude_tira_a_chamada_do_robo_do_video_em_que_a_voz_ja_a_faz(tmp_path
     for nome in ("fonte_a", "fonte_b"):
         _video(editados / f"{nome}.mp4")
     (editados / "opcoes.json").write_text(json.dumps({
-        "fonte_a": {"sem_a_chamada": True, "miniatura_em": 2, "outra": 1, "som_da_capa": True, "sem_a_miniatura": True},
-        "fonte_b": {"sem_a_chamada": "sim", "miniatura_em": 60, "som_da_capa": 1, "sem_a_miniatura": "sim"}, "../fora": {}}),
+        "fonte_a": {"sem_a_chamada": True, "miniatura_em": 2, "outra": 1, "som_da_capa": True},
+        "fonte_b": {"sem_a_chamada": "sim", "miniatura_em": 60, "som_da_capa": 1}, "../fora": {}}),
         encoding="utf-8")
     # O servidor aceita só o que conhece (aqui, um pacote de quem não confere antes de cifrar).
     monkeypatch.setattr(edicao_claude, "opcoes_que_nao_servem", lambda *_a: [])
     volta, nomes, _avisos = edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))
     assert nomes == ["fonte_a", "fonte_b"]
     contagem = edicao_claude.receber(volta, agora=AGORA)
-    assert contagem["recebidos"] == 2 and contagem["opcoes"] == 4
+    assert contagem["recebidos"] == 2 and contagem["opcoes"] == 3
     assert edicao_claude.sem_a_chamada("fonte_a") and not edicao_claude.sem_a_chamada("fonte_b")
     assert not edicao_claude.sem_a_chamada("ninguem_espera")
     # A miniatura que espera a frase do começo (24/12/2026); o tempo que não existe não vale.
     assert edicao_claude.miniatura_em("fonte_a") == 2.0
     assert edicao_claude.som_da_capa("fonte_a") and not edicao_claude.som_da_capa("fonte_b")
-    # Sem a miniatura, no comercial feito com a foto do anúncio (25/12/2026).
-    assert edicao_claude.sem_a_miniatura("fonte_a") and not edicao_claude.sem_a_miniatura("fonte_b")
     assert edicao_claude.miniatura_em("fonte_b") == edicao_claude.miniatura_em("ninguem_espera") == 0.0
     # Devolvido de novo sem a escolha, o vídeo volta a ter a chamada.
     (editados / "opcoes.json").unlink()

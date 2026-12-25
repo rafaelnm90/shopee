@@ -206,7 +206,7 @@ def no_lugar(video, caixa, desde=0.0):
     """
     Por quantos segundos, de `desde` em diante, há letras neste lugar do vídeo (caixa: esquerda, direita, topo e base, em %): o
     nosso texto e também o impresso no produto. None sem o leitor ou sem dar para ler. É a conferência da miniatura que vai por
-    cima do vídeo editado pelo Claude (edicao_video._miniatura_do_corpo).
+    cima do vídeo editado pelo Claude (edicao_video.letras_no_canto).
     """
     if not LIGADO or not shutil.which("tesseract"):
         return None
