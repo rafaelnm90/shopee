@@ -63,9 +63,8 @@ IMAGEM = (
     "In every panel the product looks exactly like in the reference image: same shape, colors, materials, seams, details and "
     "proportions{no_corpo}. No text, no numbers, no captions, no logo and no watermark."
 )
-# A 1ª amostra (25/12/2026, 20h04) saiu com a modelo da foto do anúncio, e não com a pessoa sorteada: a foto só empresta o produto.
-A_MESMA_PESSOA = ("Take only the product from the reference image, never the person in it. The same new person in every panel that "
-                  "shows someone: {pessoa}, invented, looking like a real person and not like anyone famous. ")
+A_MESMA_PESSOA = ("The same person in every panel that shows someone: {pessoa}, invented, looking like a real person and not like "
+                  "anyone famous. ")
 NO_CORPO = ", always worn on the body the way it is meant to be worn, never held in the hands and never on a hanger"
 VIDEO = (
     "Premium vertical TV commercial, photorealistic, shot on a cinema camera. The reference image is its storyboard, {quantos} "
@@ -79,8 +78,7 @@ CONFERENCIA = (
     "A 1ª imagem é um storyboard feito por IA, uma imagem só com vários quadros, de um comercial do produto da 2ª, a foto do "
     "anúncio. Olhe quadro por quadro e compare só o que se vê. {detalhes}{pessoa} Responda só com um JSON, sem mais nada: "
     '{{"quadros": quantos quadros o storyboard tem, "mesmo_produto": true ou false (em todos os quadros em que ele aparece, é o '
-    'mesmo da foto: forma, cores, partes e detalhes), "mesma_pessoa": true ou false{da_pessoa}, "pessoa_da_foto": true ou false '
-    '(quem aparece é a pessoa da foto do anúncio, pelo rosto, pelo corpo e pelo cabelo), "diferencas": "em português, curto, '
+    'mesmo da foto: forma, cores, partes e detalhes), "mesma_pessoa": true ou false{da_pessoa}, "diferencas": "em português, curto, '
     'o que mudou e em que quadro; vazio se nada", "defeitos": "em português, curto, defeitos visíveis, como mãos, dedos, rosto, '
     'letras ou objeto solto no ar, e em que quadro; vazio se nada"}}'
 )
@@ -156,7 +154,9 @@ def conferir(storyboard, foto, pessoa=None, no_corpo=False):
     """
     flow = _flow()
     quem = (f" A pessoa pedida: {pessoa['descricao']}." if pessoa else " Só as mãos de alguém podem aparecer.")
-    da_pessoa = (" (quem aparece é a mesma pessoa em todos e combina com a pedida no sexo, na idade, no corpo, na pele e no cabelo"
+    # A mulher da amostra saiu igual à da foto do anúncio, e o Rafael deixou (25/12/2026, 20h14): o que não pode é trocar de um quadro
+    # para o outro, nem ser quem não usa o produto.
+    da_pessoa = (" (quem aparece é a mesma pessoa em todos e combina com a pedida, ou é a da foto do anúncio"
                  + (", sempre com o produto no corpo, nunca com ele na mão ou no cabide)" if no_corpo else ")")
                  if pessoa else " (nenhum rosto aparece)")
     pedido = CONFERENCIA.format(detalhes=ps.DETALHES_QUE_A_IA_MUDA, pessoa=quem, da_pessoa=da_pessoa)
@@ -171,8 +171,6 @@ def conferir(storyboard, foto, pessoa=None, no_corpo=False):
     visto, dados = flow.ler_conferencia(texto), ps._json_da_ia(texto)
     dados = dados if isinstance(dados, dict) else {}
     certa, quantos = dados.get("mesma_pessoa"), dados.get("quadros")
-    if pessoa and dados.get("pessoa_da_foto") is True:
-        certa = False
     return dict(visto, pessoa=certa if isinstance(certa, bool) else None, quadros=quantos if isinstance(quantos, int) else None)
 
 

@@ -3970,8 +3970,7 @@ ROTULOS_DA_PESSOA = {True: "a pessoa é a mesma do personagem", False: "a pessoa
 # A imagem da pessoa sorteada com o produto (P433 1): a única referência é a foto do anúncio, e a pessoa vem pela
 # descrição dela (sortear_a_pessoa), no quadro de um comercial, como a do personagem fixo.
 PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA = (
-    "The reference image is only the product: a person in it must not appear. Create one new photorealistic vertical image, like a "
-    "frame of a premium TV "
+    "The reference image is the product. Create one new photorealistic vertical image, like a frame of a premium TV "
     "commercial shot on a cinema camera: {pessoa}, {acao}, {cena}, cinematic lighting, rich colors, shallow depth "
     "of field. The person is invented, looks like a real person and does not resemble anyone famous. The product "
     "must look exactly like in the reference image: same shape, colors, materials, logos, text and proportions, "
@@ -3987,9 +3986,9 @@ PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA = (
     "pessoa pedida: {pessoa}. Compare só o que se vê nas imagens. " + ps.DETALHES_QUE_A_IA_MUDA +
     " Responda só com um JSON, sem mais nada: "
     "{{\"mesmo_produto\": true ou false (o produto da 1ª é o mesmo da 2ª: forma, cores, logotipo e letras), "
-    "\"mesma_pessoa\": true ou false (a 1ª tem uma pessoa só, que combina com a pedida: o sexo, a idade aproximada, o "
-    "corpo, a pele e o cabelo{no_corpo}), "
-    "\"pessoa_da_foto\": true ou false (quem aparece na 1ª é a pessoa da foto do anúncio, pelo rosto, pelo corpo e pelo cabelo), "
+    # A pessoa parecida com a da foto do anúncio também serve ("isso não é problema, pode deixar igual sim", o Rafael, 25/12/2026, 20h14).
+    "\"mesma_pessoa\": true ou false (a 1ª tem uma pessoa só, que combina com a pedida: o sexo, a idade aproximada, a "
+    "pele e o cabelo; a pessoa parecida com a da foto do anúncio também vale{no_corpo}), "
     "\"diferencas\": \"em português, curto, o que mudou no produto ou o que não combina na pessoa; vazio se nada\", "
     "\"defeitos\": \"em português, curto, defeitos visíveis, como mãos, dedos, rosto ou letras estranhas; vazio se "
     "nada\"}}"
@@ -4084,12 +4083,10 @@ def conferir_a_imagem(imagem, foto, foto_do_personagem, pessoa="", no_corpo=Fals
     conferencia = ler_conferencia(texto)
     achado = re.search(r"\{.*\}", texto or "", re.S)
     try:
-        dados = json.loads(achado.group(0)) if achado else {}
-        # A pessoa nova nunca é a da foto do anúncio (a amostra de 25/12/2026, 20h04, saiu com a modelo dela).
-        certa = False if dados.get("pessoa_da_foto") is True and not foto_do_personagem else dados.get("mesma_pessoa")
+        pessoa = json.loads(achado.group(0)).get("mesma_pessoa") if achado else None
     except (ValueError, AttributeError):
-        certa = None
-    conferencia["pessoa"] = certa if isinstance(certa, bool) else None
+        pessoa = None
+    conferencia["pessoa"] = pessoa if isinstance(pessoa, bool) else None
     return conferencia
 
 

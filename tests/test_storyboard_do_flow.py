@@ -64,12 +64,10 @@ def test_a_fala_de_comercial_qualquer_e_pedida_de_novo(ia):
 def test_o_pedido_da_imagem_prende_o_produto_e_a_pessoa_em_todos_os_quadros():
     pedido = st.pedido_da_imagem(CENAS, PESSOA, no_corpo=True)
     assert "exactly 6 photorealistic panels" in pedido and all(f"{n}) {quadro}" in pedido for n, quadro in enumerate(CENAS["quadros"], 1))
-    # A 1ª amostra (25/12/2026, 20h04) saiu com a modelo da foto do anúncio no lugar da pessoa sorteada.
-    assert f"The same new person in every panel that shows someone: {PESSOA['ingles']}" in pedido
-    assert "only the product from the reference image, never the person in it" in pedido
+    assert f"The same person in every panel that shows someone: {PESSOA['ingles']}" in pedido
     assert "never on a hanger" in pedido and "No text" in pedido
     sozinho = st.pedido_da_imagem(CENAS)
-    assert "person" not in sozinho and "hanger" not in sozinho
+    assert "same person" not in sozinho and "hanger" not in sozinho
 
 
 def test_o_pedido_do_video_cabe_no_flow_e_a_fala_vai_inteira():
@@ -84,8 +82,6 @@ def test_o_pedido_do_video_cabe_no_flow_e_a_fala_vai_inteira():
 @pytest.mark.parametrize("resposta, esperado", [
     ({"quadros": 6, "mesmo_produto": True, "mesma_pessoa": True, "diferencas": "", "defeitos": ""}, (True, True, 6)),
     ({"quadros": 4, "mesmo_produto": True, "mesma_pessoa": False, "diferencas": "", "defeitos": ""}, (True, False, 4)),
-    ({"quadros": 6, "mesmo_produto": True, "mesma_pessoa": True, "pessoa_da_foto": True, "diferencas": "", "defeitos": ""}, (True, False, 6)),
-    ({"quadros": 6, "mesmo_produto": True, "mesma_pessoa": True, "pessoa_da_foto": False, "defeitos": ""}, (True, True, 6)),
     ({"quadros": "seis", "mesmo_produto": False, "diferencas": "a alça mudou", "defeitos": ""}, (False, None, None)), (None, (None, None, None))])
 def test_a_ia_confere_quadro_a_quadro_ao_lado_da_foto(ia, tmp_path, resposta, esperado):
     respostas, pedidos = ia
@@ -95,6 +91,8 @@ def test_a_ia_confere_quadro_a_quadro_ao_lado_da_foto(ia, tmp_path, resposta, es
     visto = st.conferir(str(tmp_path / "storyboard.jpg"), str(tmp_path / "foto.jpg"), PESSOA, no_corpo=True)
     assert (visto["mesmo"], visto["pessoa"], visto["quadros"]) == esperado
     assert pedidos[0][1] == 2 and PESSOA["descricao"] in pedidos[0][0] and "nunca com ele na mão ou no cabide" in pedidos[0][0]
+    # A mulher igual à do anúncio pode ficar (o Rafael, 25/12/2026, 20h14, da amostra nº 17).
+    assert "ou é a da foto do anúncio" in pedidos[0][0]
 
 
 def test_o_produto_vem_antes_das_ofertas_exclusivas_e_o_que_a_ia_muda_fica_de_fora(monkeypatch):

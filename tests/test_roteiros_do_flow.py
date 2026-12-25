@@ -35,17 +35,16 @@ def test_o_sorteio_nao_repete_o_que_saiu_ha_pouco(monkeypatch):
             for luz in variacao.get("luzes", ()):
                 assert luz not in [ultima.get("luz") for ultima in ultimas[-r.SEM_REPETIR["luz"]:]]
         else:
-            assert variacao == {"roteiro": r.DE_SEMPRE}
+            assert variacao in ({"roteiro": r.DE_SEMPRE}, {"roteiro": r.STORYBOARD})
         for parte in ("roteiro", "voz", "trilha"):
             recentes = [ultima.get(parte) for ultima in ultimas[-r.SEM_REPETIR[parte]:]]
             assert parte not in variacao or variacao[parte] not in recentes
         ultimas.append(r.com_a_luz(variacao, ""))
-    assert {variacao["roteiro"] for variacao in ultimas} == set(r.ROTEIROS)
+    # O do Reel entra com os outros (P471 1, 25/12/2026); fora do sorteio, ele não sai.
+    assert {variacao["roteiro"] for variacao in ultimas} == {*r.ROTEIROS, r.STORYBOARD} and len(r.nomes()) == len(r.ROTEIROS)
     assert {variacao.get("luz") for variacao in ultimas} >= set(r.LUZES)
-    # O do Reel só entra depois de a amostra dele sair boa.
-    assert not r.STORYBOARD_NO_SORTEIO and r.STORYBOARD not in {variacao["roteiro"] for variacao in ultimas}
-    monkeypatch.setattr(r, "STORYBOARD_NO_SORTEIO", True)
-    assert {"roteiro": r.STORYBOARD} in [r.sortear((), sorteio) for _ in range(80)] and len(r.nomes()) == len(r.ROTEIROS)
+    monkeypatch.setattr(r, "STORYBOARD_NO_SORTEIO", False)
+    assert r.STORYBOARD not in {r.sortear((), sorteio)["roteiro"] for _ in range(80)} and len(r.nomes()) == len(r.ROTEIROS) - 1
 
 
 @pytest.mark.parametrize("roteiro", NOVOS)
@@ -107,4 +106,4 @@ def test_o_aviso_diz_o_roteiro():
     assert r.linha(_variacao("sem_corte")) == "🎬 Roteiro: um plano só, sem corte (fim de tarde dourado, mulher de voz calma, violão)"
     assert r.linha({"roteiro": r.DE_SEMPRE}) == "🎬 Roteiro: o de sempre: o produto surge, alguém usa e ele sozinho no fim"
     assert "Reel" in r.linha({"roteiro": r.STORYBOARD}) and r.linha(None) == r.linha({}) == ""
-    assert len(r.nomes()) == len(NOVOS) and "de perto para longe" in r.nomes()
+    assert len(r.nomes()) == len(NOVOS) + 1 and "de perto para longe" in r.nomes() and "Reel" in r.nomes()[-1]
