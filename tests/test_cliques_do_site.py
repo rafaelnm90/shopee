@@ -1,0 +1,216 @@
+"""Os cliques do site do afiliado (cliques_do_site): a vez da semana, o Exportar no Chrome do Motorola, as contagens e o relatório."""
+import os
+from datetime import datetime, timedelta
+
+import pytest
+
+import casos_robo
+import cliques_do_site as cliques
+import cursos_robo
+import db
+import postador_shopee_video as ps
+import robo_shopee_video as robo
+import vendas
+from conftest import inserir
+
+AGORA = datetime(2026, 12, 28, 10, 50, tzinfo=cliques.fuso_horario)      # uma segunda
+CABECALHO = "ID dos Cliques,Período dos Cliques,Região dos Cliques,Sub_id,Referenciador\n"
+ARQUIVO = CABECALHO + "".join(f"{n:032x},{hora},Brazil,{etiqueta},{origem}\n" for n, (hora, etiqueta, origem) in enumerate((
+    ("2026-12-27 21:52:36", "", "Shopeevideo-Shopee"), ("2026-12-27 21:10:01", "", "Shopeevideo-Shopee"),
+    ("2026-12-27 12:05:00", "viral----", "Websites"), ("2026-12-26 09:00:00", "isca-viral---", "Telegram"),
+    ("2026-12-21 21:30:00", "", "Shopeevideo-Shopee"))))
+
+
+def _linhas(consulta):
+    with db.conexao() as conexao:
+        return conexao.execute(consulta).fetchall()
+
+
+def _no(texto, caixa, ident="", descricao="", pacote="com.android.chrome", marcado="false"):
+    x1, y1, x2, y2 = caixa
+    return (f'<node text="{texto}" content-desc="{descricao}" resource-id="{ident}" class="android.view.View" clickable="true" '
+            f'checked="{marcado}" package="{pacote}" bounds="[{x1},{y1}][{x2},{y2}]" />')
+
+
+class Celular:
+    """O Chrome do Motorola no site do afiliado, como em 24/12/2026: fora do modo computador, o relatório abre o app da Shopee."""
+
+    def __init__(self, computador=True, login=False, arquivo=ARQUIVO, demora=0):
+        self.computador, self.login, self.arquivo, self.demora = computador, login, arquivo, demora
+        self.pagina, self.menu, self.toques, self.baixados = "", False, [], {}
+
+    def shell(self, comando):
+        saida = ""
+        if comando[:2] == ["am", "start"]:
+            self.pagina, self.menu = comando[5].replace(ps.SITE_DO_AFILIADO, ""), False
+        elif comando[0] == "find":
+            saida = "".join(f"1798465800 {len(conteudo)} {nome}\n" for nome, conteudo in self.baixados.items())
+        elif comando[:2] == ["rm", "-f"]:
+            for nome in comando[2:]:
+                self.baixados.pop(nome, None)
+        return type("Saida", (), {"output": saida, "exit_code": 0})()
+
+    def dump_hierarchy(self):
+        nos = [_no("", (954, 120, 1080, 267), "com.android.chrome:id/menu_button")]
+        if self.menu:
+            nos += [_no("", (350, 2120, 1062, 2252), "com.android.chrome:id/request_desktop_site_id"),
+                    _no("Para computador", (480, 2160, 900, 2212), "com.android.chrome:id/menu_item_text"),
+                    _no("", (964, 2160, 1016, 2212), "com.android.chrome:id/checkbox", marcado=str(self.computador).lower())]
+        elif self.login:
+            nos += [_no("Faça Login", (100, 500, 400, 560))]
+        elif self.pagina == cliques.RELATORIO and self.computador:
+            nos += [_no("Relatório de cliques", (79, 372, 1080, 402)), _no("Exportar", (988, 567, 1080, 604))]
+        elif self.pagina == cliques.RELATORIO:
+            nos = [_no("Início", (0, 2200, 200, 2300), pacote="com.shopee.br")]
+        elif self.pagina == cliques.EXPORTADOS:
+            self.demora -= 1
+            nos += [_no("WebsiteClickReport202612281050.csv", (162, 530, 423, 549)),
+                    _no("Gerando" if self.demora >= 0 else "Gerado", (738, 558, 787, 576)),
+                    _no("", (1007, 538, 1028, 568), descricao="icon: download"),
+                    _no("MonthlyReport_202612081029.csv", (162, 676, 398, 696)), _no("Gerado", (738, 703, 787, 723)),
+                    _no("", (1007, 683, 1028, 714), descricao="icon: download")]
+        return "<hierarchy>" + "".join(nos) + "</hierarchy>"
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        if self.menu and y > 2100:
+            self.computador, self.menu = not self.computador, False
+        elif (x, y) == (1017, 193):
+            self.menu = True
+        elif self.pagina == cliques.RELATORIO and (x, y) == (1034, 585):
+            self.pagina = cliques.EXPORTADOS
+        elif self.pagina == cliques.EXPORTADOS:
+            assert (x, y) == (1017, 553)           # só o arquivo de agora, nunca o de um dia anterior
+            self.baixados[cursos_robo.PASTA_DOS_BAIXADOS + "/WebsiteClickReport202612281050.csv"] = self.arquivo
+
+    def press(self, tecla):
+        assert tecla == "back" and self.menu
+        self.menu = False
+
+    def pull(self, remoto, local):
+        with open(local, "w", encoding="utf-8-sig") as f:
+            f.write(self.baixados[remoto])
+
+
+@pytest.fixture(autouse=True)
+def no_celular(monkeypatch):
+    """O Chrome na frente e o Menu de acessibilidade têm os testes deles; no servidor, a tabela das configurações já existe."""
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    monkeypatch.setattr(cliques, "_chrome_pronto", lambda d, pausa: None)
+    monkeypatch.setattr(cliques.time, "sleep", lambda s: None)
+
+
+def _ler(celular, **opcoes):
+    return cliques.ler(celular, AGORA, pausa=lambda s: None, **opcoes)
+
+
+def test_le_o_relatorio_da_semana_e_apaga_o_arquivo(monkeypatch, tmp_path):
+    passagem = tmp_path / "passagem"
+    passagem.mkdir()
+    monkeypatch.setattr(cliques.tempfile, "tempdir", str(passagem))
+    celular = Celular(demora=2)
+    assert _ler(celular) == 5
+    assert celular.baixados == {} and not os.listdir(passagem)           # o arquivo sai do celular e do servidor
+    assert _linhas("SELECT dia, hora, etiqueta, origem, cliques FROM cliques_do_site ORDER BY dia, hora") == [
+        ("2026-12-21", 21, "", "Shopeevideo-Shopee", 1), ("2026-12-26", 9, "isca-viral", "Telegram", 1),
+        ("2026-12-27", 12, "viral", "Websites", 1), ("2026-12-27", 21, "", "Shopeevideo-Shopee", 2)]
+    assert _linhas("SELECT resultado, detalhe FROM registro_processos") == [("lida", "5 clique(s) em 3 dia(s)")]
+    # Lida de novo, cada dia fica com a contagem nova, sem somar.
+    assert _ler(Celular()) == 5
+    assert _linhas("SELECT SUM(cliques) FROM cliques_do_site") == [(5,)]
+
+
+def test_fora_do_modo_computador_o_robo_o_liga_uma_vez_e_segue():
+    celular = Celular(computador=False)
+    assert _ler(celular) == 5 and celular.computador
+    # Já ligado, o menu é aberto só para conferir, e nada muda nele.
+    celular = Celular()
+    cliques.ligar_o_modo_computador(celular, lambda s: None)
+    assert celular.computador and not celular.menu
+
+
+@pytest.mark.parametrize("celular, motivo", [
+    (Celular(login=True), cliques.SEM_O_LOGIN),
+    (Celular(demora=10_000), cliques.SEM_O_ARQUIVO),
+    (Celular(arquivo="a,b,c\n1,2026-12-27 10:00:00,3\n"), cliques.SEM_AS_COLUNAS),
+])
+def test_a_parada_diz_o_motivo_e_o_dia_nao_tenta_de_novo(celular, motivo):
+    with pytest.raises(cliques.SemOsCliques, match=motivo):
+        _ler(celular)
+    assert celular.baixados == {}
+    assert _linhas("SELECT resultado, detalhe FROM registro_processos") == [("parou", motivo)]
+    assert not cliques.pendente(AGORA + timedelta(hours=3)) and cliques.pendente(AGORA + timedelta(days=1))
+
+
+def test_a_vez_e_uma_por_semana_na_segunda():
+    assert cliques.pendente(AGORA)
+    db.salvar_config(cliques.CHAVE, {"lido_em": "2026-12-28 10:52:00"})
+    assert not any(cliques.pendente(AGORA + timedelta(days=dias)) for dias in range(1, 7))
+    assert cliques.pendente(AGORA + timedelta(days=7))
+    # Lida numa quarta (a segunda parou), a segunda seguinte já lê; antes dela, não.
+    db.salvar_config(cliques.CHAVE, {"lido_em": "2026-12-30 10:52:00"})
+    assert not cliques.pendente(datetime(2027, 1, 3, 11, tzinfo=cliques.fuso_horario))
+    assert cliques.pendente(datetime(2027, 1, 4, 11, tzinfo=cliques.fuso_horario))
+
+
+def test_o_dia_que_vem_no_formato_do_site_conta_igual(tmp_path):
+    arquivo = tmp_path / "a.csv"
+    arquivo.write_text(CABECALHO + "1,23/12/2026 23:52:36,Brazil,viral----,Websites\n", encoding="utf-8")
+    assert cliques.contar(str(arquivo)) == {("2026-12-23", 23, "viral", "Websites"): 1}
+    arquivo.write_text(CABECALHO, encoding="utf-8")                       # a semana sem nenhum clique
+    assert cliques.contar(str(arquivo)) == {}
+
+
+def test_o_relatorio_poe_os_cliques_ao_lado_dos_pedidos():
+    assert "Nenhuma leitura ainda" in cliques.texto({}, AGORA)
+    _ler(Celular())
+    video = {"data": "2026-12-27", "status": "PENDING", "etiqueta": "", "itens": [{"tipo": vendas.ORIGEM_DO_VIDEO}]}
+    pedidos = {"1": video, "2": dict(video, status="CANCELLED"), "3": dict(video, data="2026-12-01"),
+               "4": {"data": "2026-12-26", "status": "COMPLETED", "etiqueta": "viral", "itens": [{"tipo": "Social Medias"}]},
+               "5": {"data": "2026-12-26", "status": "COMPLETED", "etiqueta": "busca", "itens": []}}
+    texto = cliques.texto(pedidos, AGORA)
+    assert "| Shopee Vídeo | 3 | 0 | 1 | 33,3 |" in texto
+    assert "| Viral (Espião) | 1 | 0 | 1 | 100,0 |" in texto and "| Isca de cupons do Viral | 1 | 0 | 0 | 0,0 |" in texto
+    assert "De 21/12 a 27/12" in texto and "de um lugar sem clique: 1" in texto
+    assert "| 21h | 3 | 100% | 0 | 0% |" in texto and "| 27/12 | 3 |" in texto
+    assert "Shopee Vídeo | 3" in vendas._parte_dos_cliques(pedidos, AGORA)
+
+
+def test_o_explorar_guarda_o_arquivo_num_caso_so_quando_pedido(monkeypatch, tmp_path):
+    feitos, caso = [], tmp_path / "caso"
+    caso.mkdir()
+    monkeypatch.setattr(casos_robo, "guardar", lambda d, *a, **k: str(caso))
+    monkeypatch.setattr(cursos_robo, "anotar_o_sinal", lambda: feitos.append("sinal"))
+    monkeypatch.setattr(ps.time, "sleep", lambda s: None)
+    monkeypatch.setattr(cliques, "_agora", lambda agora=None: agora or AGORA)
+    assert ps.separar_passos("cliques") == [("cliques", "")]
+    assert ps.fazer_passo(Celular(), "cliques", "") == (True, "5 clique(s) lido(s)") and not os.listdir(caso)
+    assert ps.fazer_passo(Celular(), "cliques", "arquivo")[0] and os.listdir(caso) == ["cliques.csv"] and feitos
+    assert ps.fazer_passo(Celular(login=True), "cliques", "") == (False, cliques.SEM_O_LOGIN)
+    assert not ps.fazer_passo(Celular(), "cliques", "todos")[0]
+
+
+def test_no_robo_a_leitura_e_a_ultima_da_saude_e_o_erro_nao_derruba(monkeypatch):
+    lidas, casos = [], []
+    monkeypatch.setattr(robo.casos_robo, "guardar", lambda d, *a, **k: casos.append(a))
+    monkeypatch.setattr(cliques, "ler", lambda d, agora, pausa=None: lidas.append(agora))
+    robo._ler_os_cliques_junto(None, AGORA)
+    db.salvar_config(cliques.CHAVE, {"lido_em": AGORA.strftime(cliques.FORMATO)})
+    robo._ler_os_cliques_junto(None, AGORA + timedelta(days=1))
+    assert len(lidas) == 1
+
+    def parar(*a, **k):
+        raise cliques.SemOsCliques(cliques.SEM_A_PAGINA)
+    monkeypatch.setattr(cliques, "ler", parar)
+    robo._ler_os_cliques_junto(None, AGORA + timedelta(days=7))
+    assert casos == [("saude", "parou", cliques.SEM_A_PAGINA)]
+
+
+
+def test_o_erro_da_leitura_fica_no_registro_e_a_rodada_segue(monkeypatch):
+    def quebrar(*a, **k):
+        raise TimeoutError
+    monkeypatch.setattr(cliques, "baixar", quebrar)
+    robo._ler_os_cliques_junto(None, AGORA)
+    assert _linhas("SELECT processo, resultado FROM registro_processos") == [(cliques.PROCESSO, "erro (TimeoutError)")]
+    assert not cliques.pendente(AGORA)

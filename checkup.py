@@ -536,7 +536,7 @@ SEM_META = {
     ("shopee_video", "anexar o produto"), ("shopee_video", "sinais do app no anexar"),
     ("shopee_video", "nome do produto no vídeo"), ("shopee_video", "cupom do produto"),
     ("shopee_video", "cupom do vídeo: "), ("shopee_video", "mais vendidos: "), ("shopee_video", "campanhas: "),
-    ("shopee_video", "ofertas exclusivas: "),
+    ("shopee_video", "ofertas exclusivas: "), ("shopee_video", "cliques do site: "),
     ("shopee_video", "vitrine do afiliado"), ("shopee_video", "vídeos em destaque"),
     ("shopee_video", "assistente: envio"), ("shopee_video", "assistente: links a mais"),
     ("shopee_video", "assistente: escolha do vídeo"), ("shopee_video", "assistente: horários do dia"),
@@ -2245,7 +2245,7 @@ def _linha_da_tentativa(tentativa):
 # só no registro, e a retomada não a via (a vitrine de 19/12/2026, às 08:08, só apareceu nos casos). Os nomes são os
 # do robo_shopee_video (o teste confere).
 PROCESSOS_FORA_DAS_TENTATIVAS = ("vitrine do afiliado", "mais vendidos: leitura da lista", "campanhas: leitura da lista",
-                                 "ofertas exclusivas: leitura das lojas")
+                                 "ofertas exclusivas: leitura das lojas", "cliques do site: leitura")
 
 
 def paradas_fora_das_tentativas(horas, agora=None):

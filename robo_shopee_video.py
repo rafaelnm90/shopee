@@ -97,6 +97,7 @@ import assistente_shopee_video as assistente
 import avisar_rafael
 import casos_robo
 import celular_robo
+import cliques_do_site
 import cursos_robo
 import db
 import destaques_shopee_video as destaques
@@ -11061,6 +11062,22 @@ def _ler_as_exclusivas_junto(d, agora=None):
         registro_processos.registrar(REGISTRO, PROCESSO_DAS_EXCLUSIVAS, f"erro ({type(e).__name__})", ok=False, agora=agora)
 
 
+def _ler_os_cliques_junto(d, agora=None):
+    """
+    Os cliques nos links dele, do site do afiliado (cliques_do_site), na vez de cada semana: a última leitura da Saúde, porque sai
+    da Shopee para o Chrome. A tela em que ela para vai aos casos; o erro não derruba a rodada.
+    """
+    if not cliques_do_site.pendente(agora_br(agora)):
+        return
+    try:
+        cliques_do_site.ler(d, agora_br(agora), pausa=pausa)
+    except cliques_do_site.SemOsCliques as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Não li os cliques do site: {e}")
+        casos_robo.guardar(d, "saude", "parou", str(e), passo="cliques do site", agora=agora)
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Erro ao ler os cliques do site: {type(e).__name__}")
+
+
 # --- A vitrine do afiliado (P406 1) ---
 # Uma vez por dia, de passagem depois das leituras da Saúde do Vídeo (na pausa do curso, junto com a Saúde da manhã,
 # P348 2), o robô mantém a Vitrine do Afiliado da conta (Eu → Criadores & Afiliados → Conta → Vitrine do Afiliado →
@@ -15617,6 +15634,8 @@ def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de
             _atualizar_a_vitrine_junto(d, agora, no_curso=so_a_saude)
             # E, de 3 em 3 dias, as lojas das Ofertas Exclusivas, também na Saúde do dia no curso (menos de 1 min).
             _ler_as_exclusivas_junto(d, agora)
+            # E, uma vez por semana, os cliques nos links dele, no site do afiliado (uns 2 min).
+            _ler_os_cliques_junto(d, agora)
             return resultado
         if acao == "descurtir":
             # A lista só fica limpa se este descurtir chegar ao fim (P27).
