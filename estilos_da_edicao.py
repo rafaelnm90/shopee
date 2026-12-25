@@ -446,7 +446,8 @@ def _com_a_frase(frase, curtos):
 # de 24/12/2026). Com os quadros do momento de cada texto na mão, ela diz qual não bate e escreve outro, do que aparece ali.
 # Cada imagem leva o número dela, e a IA diz o que vê antes de comparar: com 11 imagens soltas e só o veredito, na amostra
 # seguinte ela pôs "O chinelo branco estiloso" em cima do preto.
-QUADROS_DE_CADA_TEXTO = (0.35, 0.8)     # as partes do tempo do texto na tela em que a imagem é olhada
+QUADROS_DE_CADA_TEXTO = (0.35, 0.8)     # as partes do tempo da frase da narração em que a imagem é olhada
+QUADROS_DA_CONFERENCIA = (0.1, 0.6)     # as do texto na tela: ele já tem de bater com a imagem quando entra
 PROMPT_DA_IMAGEM = (
     "As imagens são de um vídeo do produto \"{nome}\". Cada uma tem um número em cima e mostra dois momentos seguidos, enquanto o "
     "texto daquele número está na tela. Os textos:\n{textos}\n\nFaça um número de cada vez. Primeiro, em \"na_imagem\", diga o que "
@@ -513,14 +514,14 @@ def _momentos_na_tela(curtos, duracao):
     return momentos
 
 
-def _perguntar_com_as_imagens(video, momentos, duracao, pedido, instantes=None):
+def _perguntar_com_as_imagens(video, momentos, duracao, pedido, instantes=None, partes=None):
     """
-    O texto que a IA responde ao pedido vendo cada momento do vídeo ([(início, fim)], em segundos): os QUADROS_DE_CADA_TEXTO dele
-    ou os instantes ({letra: parte do tempo dele}), com a letra de cada um, numa imagem com o número (1 em diante). "" sem a
-    resposta dela e None sem os quadros.
+    O texto que a IA responde ao pedido vendo cada momento do vídeo ([(início, fim)], em segundos): as partes do tempo dele (os
+    QUADROS_DE_CADA_TEXTO, sem elas) ou os instantes ({letra: parte do tempo dele}), com a letra de cada um, numa imagem com o
+    número (1 em diante). "" sem a resposta dela e None sem os quadros.
     """
     import edicao_video
-    partes = tuple((instantes or {}).values()) or QUADROS_DE_CADA_TEXTO
+    partes = tuple((instantes or {}).values()) or partes or QUADROS_DE_CADA_TEXTO
     cada = len(partes)
     quadros = videos.quadros_dos_tempos(video, [min(inicio + (fim - inicio) * parte, duracao - 0.1)
                                                 for inicio, fim in momentos for parte in partes])
@@ -541,13 +542,13 @@ def _por_numero(itens, quantos):
     return certos
 
 
-def ver_as_imagens(video, momentos, duracao, pedido):
+def ver_as_imagens(video, momentos, duracao, pedido, partes=None):
     """
     O que a IA responde de cada momento do vídeo ([(início, fim)], em segundos), na lista "textos": {"1": resposta}. {} sem a
     resposta dela e None sem os quadros. Também a narração (narracao_shopee_video._com_a_imagem).
     """
     import edicao_video
-    resposta = _perguntar_com_as_imagens(video, momentos, duracao, pedido)
+    resposta = _perguntar_com_as_imagens(video, momentos, duracao, pedido, partes=partes)
     if resposta is None:
         return None
     return _por_numero((edicao_video._json_do_texto(resposta) or {}).get("textos"), len(momentos))
@@ -565,7 +566,7 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
         return curtos
     lista = "\n".join(f"{i}. \"{texto['texto']}\"" for i, texto in enumerate(olhados, 1))
     respostas = ver_as_imagens(video, _momentos_na_tela(olhados, duracao), duracao,
-                               PROMPT_DA_IMAGEM.format(nome=nome, textos=lista, limite=LIMITE_DO_TEXTO_CURTO))
+                               PROMPT_DA_IMAGEM.format(nome=nome, textos=lista, limite=LIMITE_DO_TEXTO_CURTO), QUADROS_DA_CONFERENCIA)
     if not respostas:
         registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, SEM_A_CONFERENCIA,
                                      SEM_OS_QUADROS if respostas is None else SEM_A_RESPOSTA, ok=None)
@@ -662,7 +663,8 @@ PROMPT_DOS_MOMENTOS = (
     "emoji. Só vale o que está em \"imagens\" no mesmo número: nem a cor, nem a parte, nem a ação de outro, nem dizer que cabe "
     "ou que serve o que não aparece ali (o notebook que ninguém pôs na mochila). A linha entra na tela no instante de \"desde\", a "
     "letra do primeiro em que já se vê o que ela diz: A, sempre que der, ou B. O que só aparece em C é da linha do número seguinte, "
-    "porque a pessoa nunca lê o que ainda não aconteceu (\"Guardei tudo no lugar\", com a caixa ainda vazia). Nunca uma ordem "
+    "porque a pessoa nunca lê o que ainda não aconteceu: com a caixa ainda vazia, \"Guardei tudo no lugar\" está errado, e \"Tem lugar "
+    "até pra corrente\", certo. Se nenhum dos três mostra o que a linha diz, \"desde\": \"\". Nunca uma ordem "
     "(\"Lave com ele\", \"Abra para ver\"), um verbo solto (\"Segurar firme\"), a descrição da imagem ou do que a mão faz, que a "
     "pessoa já está vendo (\"A sola mostra detalhes\", \"Segurei a alça\"), a etiqueta que serve para todo produto igual (\"A tampa "
     "abre fácil\", \"As alças são macias\", \"O kit completo resolve\") nem o elogio (\"Super macio\", \"A qualidade surpreende\"). "
@@ -671,7 +673,8 @@ PROMPT_DOS_MOMENTOS = (
     "própria coisa que a linha diz, ou \"\": {emojis}.")
 SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
     "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido", "verbo solto")
-DE_OUTRA_COR, REPETE_A_IDEIA, E_ETIQUETA, APARECE_TARDE = "de outra cor", "repete", "etiqueta", "aparece tarde"
+DE_OUTRA_COR, REPETE_A_IDEIA, E_ETIQUETA = "de outra cor", "repete", "etiqueta"
+APARECE_TARDE, NAO_APARECE = "aparece tarde", "não aparece"
 COMPRIDO, SEM_O_FIM = "comprido demais", "sem o fim"
 OUTRA_VERSAO, SERVIA = "outra versão", "servia"
 SEM_A_RESPOSTA, SEM_OS_QUADROS = "sem a resposta da IA", "sem os quadros"
@@ -737,11 +740,12 @@ def _o_que_a_ia_viu(item):
 
 def _instante_da_linha(linha, texto, vista):
     """
-    A letra do instante em que a linha entra: a do "desde" da IA (A, sem ela), ou a seguinte, quando a cor que o texto diz só
-    aparece depois.
+    A letra do instante em que a linha entra: a do "desde" da IA (A, sem o campo), ou a seguinte, quando a cor que o texto diz só
+    aparece depois; "" quando a IA diz que nenhum dos três mostra aquilo.
     """
-    letra = str(linha.get("desde") or "A").strip().upper()[:1]
-    letra = letra if letra in INSTANTES else "A"
+    letra = str(linha.get("desde", "A") or "").strip().upper()[:1]
+    if letra not in INSTANTES:
+        return ""
     return next((outra for outra in INSTANTES if outra >= letra and not _outra_cor(texto, vista.get(outra, ""))), letra)
 
 
@@ -764,8 +768,10 @@ def _linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_prod
         linha, vista = linhas.get(str(numero)) or {}, vistas.get(str(numero)) or {}
         texto, porque, serve = str(linha.get("texto") or "").strip(), SEM_O_QUE_DIZER, []
         letra = _instante_da_linha(linha, texto, vista)
-        entra = inicio if letra == "A" else round(inicio + (fim - inicio) * INSTANTES[letra], 2)
-        if texto and letra != "A" and fim - entra < DA_PARA_LER:
+        entra = inicio if letra in ("A", "") else round(inicio + (fim - inicio) * INSTANTES[letra], 2)
+        if texto and not letra:
+            porque = NAO_APARECE
+        elif texto and letra != "A" and fim - entra < DA_PARA_LER:
             porque = APARECE_TARDE
         elif _comprido(texto, fim - entra):
             porque = COMPRIDO
@@ -830,7 +836,8 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     prontos = [certos[numero] for numero in sorted(certos)]
     if frase and not na_cena:
         prontos.insert(0, _a_frase_abre(frase))
-    return prontos
+    # Quem escreveu não vê o próprio erro: a mesma IA, olhando só se cada texto pronto bate com a imagem dele, pega o que passou.
+    return _que_a_imagem_mostra(video, nome, prontos, duracao, do_produto, fixo=bool(frase) and not na_cena)
 
 
 def _a_frase_abre(frase):

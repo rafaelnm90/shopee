@@ -6541,10 +6541,11 @@ def fazer_as_amostras_dos_textos():
             feitas[-1]["estilos"] = {}
             for estilo in (estilos_da_edicao.DINAMICO, estilos_da_edicao.ZOEIRA):
                 diario, comeco = [], time.monotonic()
-                estilos_da_edicao.textos_dos_momentos(
+                finais = estilos_da_edicao.textos_dos_momentos(
                     arquivo, estilo, nome, duracao, next((o for o, porque in feitas[-1]["opcoes"] if not porque), ""), True,
                     marcas or (), estilos_da_edicao.emojis_do_produto(nome), diario)
-                feitas[-1]["estilos"][estilo] = {"momentos": diario, "segundos": round(time.monotonic() - comeco, 1)}
+                feitas[-1]["estilos"][estilo] = {"momentos": diario, "segundos": round(time.monotonic() - comeco, 1),
+                                                 "na_tela": [[texto["inicio"], texto["texto"]] for texto in finais or []]}
         videos.folha_de_quadros(arquivo, os.path.join(pasta, f"textos_{len(feitas)}.jpg"))
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2", "-i", arquivo, "-vf",
                         f"{videos.FILTRO_720P},setsar=1", "-frames:v", "1",
