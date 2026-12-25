@@ -79,6 +79,7 @@ DE_NOVO = (SEM_FOTO, SEM_RESPOSTA, SEM_RECORTE, SEM_DESENHO)
 DA_IA = (SEM_RESPOSTA, NAO_SO_O_PRODUTO, POR_CIMA, PERSONAGEM, TRANSPARENTE, DE_CIMA, NAO_FICA_DE_PE, PROVA_RUIM, SEM_O_PRODUTO)
 
 GRAUS = 28                                  # a foto vista de mais alto não combina com a bancada
+DE_CIMA_UM_POUCO = 8                        # daqui em diante, a câmera de perto fica na altura da foto
 # Os dois pontos vistos de perto: a que distância um do outro, na medida da cena, e quantos px acima do meio da tela.
 LONGE_UM_DO_OUTRO, ACIMA_DO_MEIO = 0.16, 100
 # O lugar do produto na tela de 1080x1920, em px: abaixo da miniatura e dos textos da edição, que vão no alto, um ao lado do outro
@@ -460,8 +461,10 @@ def montar_o_plano(foto, medidas, visto, ultimos=(), sorteio=random, roteiro=DET
         cima, meio = altura - 0.16 * perto, max(75 / FOCO * perto, altura * 0.40)
         um = [(-0.10, perto * 1.04, olhar(perto, 0, cima)), (0.06, perto * 0.96, olhar(perto, 0, (cima + meio) / 2))]
         outro = [(0.12, perto, olhar(perto, 0, meio)), (-0.06, perto * 0.95, olhar(perto))]
-    um = [(*lugar, 0.7, giro * lado) for lugar, giro in zip(um, (-6, -2.5) if deitado else (-2.0, -0.4))]
-    outro = [(*lugar, 0.5, giro * lado) for lugar, giro in zip(outro, (5, 1.5) if deitado else (1.4, 0))]
+    # De perto, a câmera desce um pouco; no que a foto vê mais de cima, não: a sombra se soltava do pé dele, que parecia no ar.
+    desce = (1.0, 1.0) if visto["graus"] > DE_CIMA_UM_POUCO else (0.7, 0.5)
+    um = [(*lugar, desce[0], giro * lado) for lugar, giro in zip(um, (-6, -2.5) if deitado else (-2.0, -0.4))]
+    outro = [(*lugar, desce[1], giro * lado) for lugar, giro in zip(outro, (5, 1.5) if deitado else (1.4, 0))]
     # Quanto mais estreito, mais perto: a câmera de cima não corta nada dele.
     longe = round(min(2.92, max(2.45, 2.92 * largura)), 2) if deitado else 2.92
     if roteiro == DETALHES and deitado:

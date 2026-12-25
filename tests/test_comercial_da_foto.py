@@ -6,6 +6,7 @@ import random
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 import casos_robo
@@ -343,6 +344,47 @@ def test_em_todo_roteiro_o_produto_aparece_inteiro_e_de_perto_sem_entrar_no_luga
     provas = comercial.segundos_da_prova(tomadas)
     assert len(provas) == len({tomada["cenario"] for tomada in tomadas}) + 2 == len(set(provas))
     assert provas == sorted(provas) and 0 <= provas[0] and provas[-1] < plano["duracao"]
+
+
+def _cobre(plano, camera, x, y):
+    """O pixel (x, y) da tela cai dentro da superfície?"""
+    u, v, fundo = np.linalg.inv(camera.ve(plano.origem, plano.u, plano.v)) @ (x, y, 1)
+    if fundo <= 0:
+        return False
+    coluna, linha, _um = plano.na_textura @ (u / fundo, v / fundo, 1)
+    altura, largura = plano.ceu.shape[:2]
+    return 0 <= coluna < largura and 0 <= linha < altura
+
+
+@pytest.mark.parametrize("no_chao", [False, True])
+@pytest.mark.parametrize("graus", [6, 24])
+def test_nenhum_canto_da_tela_fica_sem_cenario(tmp_path, monkeypatch, graus, no_chao):
+    # No chinelo fotografado de 24 graus acima, a frente da bancada acabava antes do pé da tela, e sobrava uma lasca preta no canto.
+    foto = np.zeros((300, 700, 4), np.uint8)
+    foto[150:250, 60:640] = (90, 120, 180, 255)
+    desenho.cv2.imwrite(str(tmp_path / "p.png"), foto)
+    monkeypatch.setattr(desenho.Cenario, "_sombras", lambda self, produto: None)
+    for roteiro in comercial.ROTEIROS:
+        for medidas in (TENIS, GARRAFA):
+            plano = _plano(roteiro, medidas, dict(BOA, graus=graus, no_chao=no_chao, detalhes=[]))
+            filme = desenho.Filme(dict(plano, foto=str(tmp_path / "p.png"), escala=0.1))
+            for tomada in plano["tomadas"]:
+                for quando in (tomada["comeca"], tomada["fim"] - 1e-4):
+                    camera, superficies = filme.camera(tomada, quando), filme.cenario(tomada).planos
+                    for x, y in ((0, 0), (filme.largura - 1, 0), (0, filme.altura - 1), (filme.largura - 1, filme.altura - 1)):
+                        assert any(_cobre(superficie, camera, x, y) for superficie in superficies), (roteiro, quando, x, y)
+
+
+def test_de_perto_a_sombra_nao_se_solta_do_pe_do_produto_visto_de_cima():
+    # No chinelo de 25/12/2026, fotografado de uns 25 graus acima, a câmera de perto descia, e a sombra aparecia embaixo do calcanhar,
+    # como se ele flutuasse. De perto, a câmera fica na altura da foto; na foto de frente, desce, como antes.
+    def alturas(graus):
+        tomadas = _plano(comercial.DETALHES, visto=dict(BOA, graus=graus))["tomadas"]
+        return [(tomada["de"][1] - tomada["olha"][1]) / tomada["de"][2] for tomada in tomadas]
+    for graus in (9, 14, 24):
+        assert all(abs(altura - math.tan(math.radians(graus))) < 0.001 for altura in alturas(graus)), graus
+    longe, um, outro, *_resto = alturas(6)
+    assert outro < um < longe
 
 
 def test_cada_roteiro_tem_o_jeito_dele():

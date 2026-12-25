@@ -442,7 +442,7 @@ class Cenario:
                                   (3.0, 2.3), 760, semente)
         self.tampo = self._plano(bancada, cor, (0, 0, 0), (1, 0, 0), (0, 0, 1), (-1.5, -atras), (3.0, self.fundura),
                                  950, semente + 100)
-        self.frente = None if no_chao else self._plano(bancada, cor, (0, 0, ATE_A_BEIRA), (1, 0, 0), (0, -1, 0), (-1.5, 0), (3.0, 1.3),
+        self.frente = None if no_chao else self._plano(bancada, cor, (0, 0, ATE_A_BEIRA), (1, 0, 0), (0, -1, 0), (-1.5, 0), (3.0, 1.7),
                                                        900, semente + 112)
         self.planos = tuple(plano for plano in (self.parede, self.tampo, self.frente) if plano)
         self._sombras(produto)
