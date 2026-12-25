@@ -2813,8 +2813,8 @@ def test_o_video_com_defeito_num_estilo_e_refeito_na_edicao_normal(monkeypatch):
     monkeypatch.setattr(edicao_video, "editar_para_postar", lambda *a, **k: edicoes.append(k.get("estilo")) or (
         "", f"editado ({k.get('estilo')})", ""))
     medidos = []
-    monkeypatch.setattr(olhar_critico, "defeitos", lambda pronto, original, abertura: medidos.append(
-        (pronto, original, abertura)) or achados.pop(0))
+    monkeypatch.setattr(olhar_critico, "defeitos", lambda pronto, original, abertura, fecho: medidos.append(
+        (pronto, original, abertura, fecho)) or achados.pop(0))
     produtos = [{"nome": "Garrafa", "imagem": "https://cf.shopee.com.br/g"}]
 
     def registros():
@@ -2822,7 +2822,7 @@ def test_o_video_com_defeito_num_estilo_e_refeito_na_edicao_normal(monkeypatch):
     # Sem defeito, vai o do estilo.
     achados[:] = [[]]
     assert asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", estilo="zoeira") == "" and edicoes == ["zoeira"]
-    assert medidos == [("b.mp4", "a.mp4", edicao_video.SEGUNDOS_DA_FOTO)]
+    assert medidos == [("b.mp4", "a.mp4", edicao_video.SEGUNDOS_DA_FOTO, 0.0)]
     # Com defeito no estilo, a edição Normal vai no lugar dele, medida também.
     edicoes.clear()
     achados[:] = [[olhar_critico.PRETO], []]
