@@ -517,6 +517,25 @@ def test_cada_amostra_e_de_um_produto(base, capsys, monkeypatch):
     assert [item for tipo, item in base["pedidos"] if tipo == "foto"] == ["20", "30"]
 
 
+@pytest.mark.parametrize("falha", ["sem o ffmpeg", "demorou", "erro", ""])
+def test_sem_a_copia_leve_a_amostra_vai_inteira(monkeypatch, tmp_path, falha):
+    # O CI não tem o ffmpeg: a amostra inteira se perdia com o erro dele (PR #977).
+    video = tmp_path / "comercial_01.mp4"
+    video.write_bytes(b"inteiro")
+
+    def rodar_o_ffmpeg(comando, **_resto):
+        if falha == "sem o ffmpeg":
+            raise FileNotFoundError("ffmpeg")
+        with open(comando[-1], "wb") as arquivo:
+            arquivo.write(b"leve")
+        if falha == "demorou":
+            raise comercial.subprocess.TimeoutExpired("ffmpeg", 300)
+        return SimpleNamespace(returncode=1 if falha else 0)
+    monkeypatch.setattr(comercial.subprocess, "run", rodar_o_ffmpeg)
+    comercial._mais_leve(str(video))
+    assert video.read_bytes() == (b"inteiro" if falha else b"leve") and not list(tmp_path.glob("*.leve.mp4"))
+
+
 def test_o_robo_segue_o_programa_que_nao_termina(monkeypatch):
     def trava(*_a, **_k):
         raise comercial.subprocess.TimeoutExpired("x", 1)
