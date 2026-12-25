@@ -4,24 +4,25 @@ import { avisar, h } from "./base.js";
 import { sigla } from "./episodios.js";
 import { marcarEpisodios, marcarVisto } from "./nucleo.js";
 import { avisarEpisodios } from "./pecas.js";
-import { esquecer, paraPerguntar } from "./vendo.js";
+import { aindaNao, esquecer, paraPerguntar } from "./vendo.js";
+
+/** Marca o que a pessoa disse que viu, na pergunta ou no aviso do celular. */
+export function marcarOQueViu({ t, episodios }) {
+  if (!episodios.length) return avisar(`${t.titulo} foi para Já vi.`, ["Desfazer", marcarVisto(t)]);
+  const quais = sigla(t, episodios[0]) + (episodios.length > 1 ? ` a ${sigla(t, episodios.at(-1))}` : "");
+  avisarEpisodios(t, marcarEpisodios(t, episodios), `${t.titulo}: ${quais} ${episodios.length > 1 ? "vistos" : "visto"}.`);
+}
 
 export function criarPergunta(el) {
   let feita = "";
 
-  function responder(acao) {
-    esquecer();
-    acao?.();
+  const botao = (rotulo, visto) => h("button", { type: "button", class: visto ? "botao aceso" : "botao", onclick: () => {
+    if (visto) {
+      esquecer();
+      marcarOQueViu(visto);
+    } else aindaNao();
     desenhar();
-  }
-
-  const viu = (t, episodios) => () => {
-    if (!episodios.length) return avisar(`${t.titulo} foi para Já vi.`, ["Desfazer", marcarVisto(t)]);
-    const quais = sigla(t, episodios[0]) + (episodios.length > 1 ? ` a ${sigla(t, episodios.at(-1))}` : "");
-    avisarEpisodios(t, marcarEpisodios(t, episodios), `${t.titulo}: ${quais} ${episodios.length > 1 ? "vistos" : "visto"}.`);
-  };
-
-  const botao = (rotulo, acao, classe = "botao") => h("button", { type: "button", class: classe, onclick: () => responder(acao) }, rotulo);
+  } }, rotulo);
 
   function desenhar() {
     const agora = paraPerguntar();
@@ -40,7 +41,7 @@ export function criarPergunta(el) {
     return [
       h("p", null, varios ? [h("strong", null, t.titulo), ": até qual você viu?"] : ["Viu ", h("strong", null, t.titulo), episodios.length ? ` ${sigla(t, episodios[0])}` : "", " até o fim?"]),
       h("div", { class: "botoes" },
-        varios ? episodios.map((e, i) => botao(sigla(t, e), viu(t, episodios.slice(0, i + 1)), "botao aceso")) : botao("Vi", viu(t, episodios), "botao aceso"),
+        varios ? episodios.map((e, i) => botao(sigla(t, e), { t, episodios: episodios.slice(0, i + 1) })) : botao("Vi", { t, episodios }),
         botao(varios ? "Nenhum" : "Ainda não")),
     ];
   }

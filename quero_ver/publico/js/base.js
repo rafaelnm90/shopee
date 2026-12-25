@@ -134,6 +134,13 @@ export function diaMarcado(data, agora = Date.now()) {
 /** Quando algo sai, numa frase: "hoje" ou "em 07/01". */
 export const noDia = (data) => (data === hoje() ? "hoje" : `em ${diaMarcado(data)}`);
 
+/** A hora como se fala: "às 22h35", "à 1h". */
+export function asHoras(ms) {
+  const quando = new Date(ms);
+  const minutos = quando.getMinutes();
+  return `${quando.getHours() === 1 ? "à" : "às"} ${quando.getHours()}h${minutos ? String(minutos).padStart(2, "0") : ""}`;
+}
+
 export const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
 
 export const semMovimento = () => matchMedia("(prefers-reduced-motion: reduce)").matches;

@@ -26,12 +26,13 @@ function acusarPalavraDePrograma() {
 
 /**
  * Cada celular tem a própria memória: um novo é como o de antes resetado. `erros` junta o que a página reclamou. `capas`
- * é a lista das capas originais que vão com a versão do Claude; sem ela, a pasta não existe.
+ * é a lista das capas originais que vão com a versão do Claude; sem ela, a pasta não existe. `permissoes` são as que a pessoa
+ * já deu ao app.
  */
-export async function abrirCelular(navegador, casa, { tela = [393, 852], claude = false, capas = null, semInternet = false, movimento = false, noCaminho = "/" } = {}) {
+export async function abrirCelular(navegador, casa, { tela = [393, 852], claude = false, capas = null, semInternet = false, movimento = false, noCaminho = "/", permissoes = [] } = {}) {
   const contexto = await navegador.newContext({
     viewport: { width: tela[0], height: tela[1] }, isMobile: tela[0] < 700, hasTouch: tela[0] < 700, locale: "pt-BR", timezoneId: "America/Sao_Paulo",
-    reducedMotion: movimento ? "no-preference" : "reduce", serviceWorkers: semInternet ? "allow" : "block", permissions: ["clipboard-read", "clipboard-write"],
+    reducedMotion: movimento ? "no-preference" : "reduce", serviceWorkers: semInternet ? "allow" : "block", permissions: ["clipboard-read", "clipboard-write", ...permissoes],
   });
   const erros = [];
   contexto.on("weberror", (e) => erros.push(String(e.error()?.stack)));
@@ -81,6 +82,29 @@ export async function escolherStreamings({ pagina, botao }, assina) {
   await botao("Pronto").click();
   await pagina.locator("#porta").waitFor({ state: "hidden" });
 }
+
+/** Procura e põe na lista pela busca, com a tela da lista aberta. */
+export async function porNaLista({ pagina, botao }, ...nomes) {
+  for (const nome of nomes) {
+    await pagina.getByRole("searchbox").fill(nome);
+    await botao(`Pôr ${nome} na lista`).click();
+  }
+  await botao("Limpar a busca").click();
+}
+
+/** A pessoa toca no Abrir da ficha, vai ao streaming, que aqui é uma janela vazia, e fecha. */
+export async function irAoStreaming({ pagina, contexto, elo }) {
+  await contexto.route(/^https:\/\/(www\.netflix\.com|play\.hbomax\.com|pluto\.tv)\//, (rota) => rota.fulfill({ contentType: "text/html", body: "" }));
+  const [janela] = await Promise.all([contexto.waitForEvent("page"), elo(/^Abrir/, pagina.locator("#ficha")).first().click()]);
+  await janela.close();
+}
+
+/** E volta para o app `minutos` depois. */
+export const voltarDepoisDe = (pagina, minutos) => pagina.evaluate((ms) => {
+  const antes = Date.now;
+  Date.now = () => antes() + ms;
+  document.dispatchEvent(new Event("visibilitychange"));
+}, minutos * 60_000);
 
 /**
  * O que atrapalha quem usa no dedo, em qualquer tela: página que rola para o lado, letra miúda, texto cortado no seletor,

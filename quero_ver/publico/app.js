@@ -8,6 +8,7 @@
  * de baixo.
  */
 
+import { aoResponderNoAviso, desligarAvisos, respostasDosAvisos } from "./js/avisos.js";
 import { ErroDaFonte, avisar, h, icone } from "./js/base.js";
 import { fonteClaude } from "./js/claude.js";
 import { criarFicha } from "./js/ficha.js";
@@ -15,7 +16,7 @@ import { guardaDaNuvem, guardaDoClaude } from "./js/guarda.js";
 import { acharPaginasDaLista, conferirOnde, estado, ligarFonte, ligarGuarda, ligarLinks, ouvir, procurarOQueFalta } from "./js/nucleo.js";
 import { lerCapas } from "./js/originais.js";
 import { explicar } from "./js/pecas.js";
-import { criarPergunta } from "./js/pergunta.js";
+import { criarPergunta, marcarOQueViu } from "./js/pergunta.js";
 import { criarPorta } from "./js/porta.js";
 import { pedirAoServidor } from "./js/servidor.js";
 import { criarTelaAjustes } from "./js/tela_ajustes.js";
@@ -24,7 +25,7 @@ import { criarTelaEstante } from "./js/tela_estante.js";
 import { criarTelaLista } from "./js/tela_lista.js";
 import { criarTelaSorteio } from "./js/tela_sorteio.js";
 import { fonteTmdb } from "./js/tmdb.js";
-import { esquecer } from "./js/vendo.js";
+import { esquecer, respondeuNoAviso } from "./js/vendo.js";
 
 const VERSAO = "2.0";
 /** Se a chave do TMDB já foi posta, para o app abrir sem internet do mesmo jeito que abre com ela. */
@@ -142,17 +143,33 @@ barra.replaceChildren(...[["lista", "lista", "Minha lista"], ["sorteio", "dado",
     },
   }, h("span", null, icone(desenho)), rotulo)));
 
+/** Se as respostas dadas nos avisos já foram lidas: antes disso, a pergunta na tela podia ser uma que a pessoa já respondeu. */
+let sabeAsRespostas = false;
+
+async function perguntar() {
+  if (!estado.pronto) return;
+  for (const resposta of await respostasDosAvisos()) {
+    const visto = respondeuNoAviso(resposta);
+    if (visto) marcarOQueViu(visto);
+    // Quem tocou no próprio aviso veio responder aqui, na ficha do título.
+    if (resposta.acao === "abrir") location.hash = `t-${resposta.id}`;
+  }
+  sabeAsRespostas = true;
+  pergunta.desenhar();
+}
+
 let jaEstavaPronto = false;
 ouvir(() => {
   // A lista acabou de chegar: a tela que abriu sem ela começa de novo.
   if (estado.pronto && !jaEstavaPronto && atual) telas[atual].aoEntrar();
   else if (atual) telas[atual].aoMudar();
+  if (estado.pronto && !jaEstavaPronto) perguntar();
   jaEstavaPronto = estado.pronto;
   ficha.aoMudar();
-  if (estado.pronto) pergunta.desenhar();
+  if (sabeAsRespostas) pergunta.desenhar();
 });
 // Quem volta do streaming encontra a pergunta na tela em que estava.
-document.addEventListener("visibilitychange", () => !document.hidden && estado.pronto && pergunta.desenhar());
+document.addEventListener("visibilitychange", () => !document.hidden && perguntar());
 
 /* Instalado pelo Chrome. */
 
@@ -215,10 +232,11 @@ async function sair() {
   const { faltam } = guarda.nuvem();
   if (faltam) await guarda.sincronizar();
   if (guarda.nuvem().faltam) return avisar("Ainda há mudança por salvar. Saia quando a internet voltar.");
+  await desligarAvisos().catch(() => {});
   await pedirAoServidor("POST", "sair").catch(() => {});
   guarda.esquecer();
   esquecer();
-  localStorage.removeItem(TEM_CHAVE);
+  localStorage.clear();
   location.replace(location.pathname);
 }
 
@@ -236,6 +254,7 @@ function iniciarNoCelular() {
     ligarTmdb(localStorage.getItem(TEM_CHAVE) === "sim");
     guarda.sincronizar();
   }
+  aoResponderNoAviso(perguntar);
   ouvir(() => estado.nuvem?.situacao === "entrar" && !porta.aberta() && abrirPorta());
   abrirPorta().then(() => {
     const nome = nomeCompartilhado(location.search);

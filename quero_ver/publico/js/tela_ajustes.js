@@ -1,11 +1,13 @@
-/** Os ajustes: os streamings da pessoa, o nome na placa, a lista guardada na internet, as chaves, a cópia de segurança e os créditos. */
+/** Os ajustes: os streamings da pessoa, o nome na placa, os avisos, a lista guardada na internet, as chaves, a cópia de segurança e os créditos. */
 
+import { avisosAgora, desligarAvisos, testarAvisos } from "./avisos.js";
 import { avisar, h, icone, plural } from "./base.js";
 import { MAIOR_PLACA, casarComTmdb, estado, exportar, importar, lista, salvarAjustes } from "./nucleo.js";
 import { temOriginais } from "./originais.js";
 import { eloDeFora, explicar } from "./pecas.js";
 import { pedirAoServidor } from "./servidor.js";
 import { escolhaDeStreamings } from "./streamings.js";
+import { perguntarPeloCelular } from "./vendo.js";
 
 const secao = (titulo, ...conteudo) => h("section", null, h("h2", null, titulo), ...conteudo.filter(Boolean));
 
@@ -76,6 +78,44 @@ function secaoDaPlaca() {
         avisar(campo.value.trim() ? "O letreiro da tela inicial já está com o nome." : "O letreiro voltou a dizer Quero Ver.");
       },
     }, h("label", { for: "placa" }, "Locadora…"), campo, h("p", { class: "apoio" }, "Aparece no letreiro da tela inicial, embaixo de Locadora."), h("button", { type: "submit", class: "botao" }, "Pôr na placa")));
+}
+
+/** Os avisos no celular, que ele mesmo pode ter bloqueado. */
+function secaoDosAvisos() {
+  const corpo = h("div", { class: "avisos" });
+  const teste = h("p", { class: "apoio", role: "status" });
+  const botao = (rotulo, acao, classe = "botao") => h("button", { type: "button", class: classe, onclick: acao }, rotulo);
+  let desenhada = null;
+
+  async function testar() {
+    teste.textContent = "Mandando…";
+    teste.textContent = (await testarAvisos().catch(() => false))
+      ? "Chegou. Está tudo certo."
+      : "O aviso não apareceu em 20 segundos. Confira se o celular está com internet e se as notificações do Quero Ver e do Chrome estão ligadas nas configurações dele.";
+  }
+
+  function atualizar() {
+    const agora = avisosAgora();
+    if (agora === desenhada) return;
+    desenhada = agora;
+    teste.textContent = "";
+    corpo.replaceChildren(...({
+      desligados: [
+        h("p", { class: "apoio" }, "Na hora em que acaba o filme ou o episódio que você foi ver, o celular pergunta se você viu até o fim. O Vi e o Ainda não vêm no próprio aviso."),
+        botao("Ligar os avisos", perguntarPeloCelular),
+      ],
+      ligados: [
+        h("p", { class: "apoio" }, "Ligados neste celular: na hora em que acaba o filme ou o episódio que você foi ver, ele pergunta se você viu até o fim."),
+        h("div", { class: "botoes" }, botao("Mandar um de teste", testar), botao("Desligar", desligarAvisos)),
+        teste,
+      ],
+      bloqueados: [
+        h("p", { class: "apoio" }, `O celular está bloqueando os avisos do Quero Ver. Para liberar, ${matchMedia("(display-mode: standalone)").matches ? "segure o dedo no ícone do app, toque em Informações do app e em Notificações, e ligue" : "toque no ícone que fica à esquerda do endereço, no alto do Chrome, e em Permissões, e ligue as Notificações"}. Depois, feche e abra o app.`),
+      ],
+    })[agora]);
+  }
+
+  return { el: secao("Avisos no celular", corpo), atualizar };
 }
 
 function secaoDaCopia() {
@@ -186,6 +226,7 @@ function fraseDosLinks(links) {
 export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, aoMudarLinks, versao }) {
   const el = h("section", { class: "tela ajustes", "aria-label": "Ajustes" });
   let nuvem = null;
+  let avisos = null;
 
   function montar() {
     const partes = [
@@ -194,6 +235,8 @@ export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, aoMudarLinks,
       secaoDaPlaca(),
     ];
     if (!estado.noClaude) {
+      avisos = avisosAgora() && secaoDosAvisos();
+      if (avisos) partes.push(avisos.el);
       nuvem = secaoDaNuvem({ aoSair });
       partes.push(nuvem.el);
       // A API dos links conhece os títulos pelo número do TMDB: sem a chave dele, a dela não serve para nada.
@@ -225,8 +268,13 @@ export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, aoMudarLinks,
       !estado.noClaude && h("p", { class: "apoio menor", lang: "en" }, "This product uses the TMDB API but is not endorsed or certified by TMDB."),
       h("p", { class: "apoio menor" }, `Quero Ver ${versao}, com ${plural(lista().length, "título", "títulos")} na lista.`)));
     el.replaceChildren(...partes);
-    nuvem?.atualizar();
+    atualizar();
   }
 
-  return { el, nome: "Ajustes", aoEntrar: montar, aoMudar: () => nuvem?.atualizar() };
+  function atualizar() {
+    nuvem?.atualizar();
+    avisos?.atualizar();
+  }
+
+  return { el, nome: "Ajustes", aoEntrar: montar, aoMudar: atualizar };
 }

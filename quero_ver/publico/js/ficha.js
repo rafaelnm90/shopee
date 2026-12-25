@@ -9,8 +9,10 @@ import { andamento } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
 import { acharPaginas, comPaginas, completar, editar, estado, naLista, novidadeDe, procurandoPagina, vendoOnde } from "./nucleo.js";
-import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, prateleira } from "./pecas.js";
+import { avisosAgora, podeOferecerAvisos } from "./avisos.js";
+import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, naTv, prateleira } from "./pecas.js";
 import { SERVICOS, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina, noServico } from "./servicos.js";
+import { vendoEste } from "./vendo.js";
 
 const VALIDADE = 30 * 60 * 1000;
 /** Quem para na ficha por este tempo está lendo, e não só passando por ela. */
@@ -93,7 +95,7 @@ export function criarFicha(raiz, { aoFechar }) {
     const achando = !direto && procurandoPagina(t) && exemploDaPagina(s);
     return h("li", null, marcaDoServico(s),
       h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, [texto, achando ? "achando a página…" : AONDE_ABRE[caminho?.como]].filter(Boolean).join(" · "))),
-      caminho && eloParaVer(t, caminho, direto ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
+      caminho && eloParaVer(t, s, caminho, direto ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
   }
 
   function ondeAssistir(t) {
@@ -117,6 +119,8 @@ export function criarFicha(raiz, { aoFechar }) {
     if (!procurandoPagina(t) && (lista.length ? lista : pagos).some((s) => caminhoNoServico(s, t.titulo)?.como === "inicio"))
       partes.push(h("p", { class: "apoio" }, "Onde abre na tela inicial, o nome vai copiado: é só colar na busca."));
     if (lista.length && pagos.length) partes.push(h("p", { class: "apoio" }, `Para alugar ou comprar: ${pagos.map((s) => s.nome).join(", ")}.`));
+    const tv = naTv(t);
+    partes.push(tv, tv?.matches(".botao") && h("p", { class: "apoio" }, `Toque na hora de começar, e o ${avisosAgora() === "ligados" || podeOferecerAvisos() ? "celular pergunta no fim" : "app pergunta na volta"} se você viu.`));
 
     if (t.id.startsWith("manual-") && estado.titulos.has(t.id)) partes.push(escolherOnde(t));
     const elos = [];
@@ -125,7 +129,7 @@ export function criarFicha(raiz, { aoFechar }) {
     if (elos.length) partes.push(h("p", { class: "elos" }, elos));
     if (t.onde?.pelaEmissora) partes.push(h("p", { class: "apoio" }, "Acabou de estrear, e o JustWatch ainda não diz onde ela está no Brasil. Este é o streaming da emissora."));
     else if (t.ondeEm) partes.push(h("p", { class: "apoio menor" }, t.tmdb ? `Conferido em ${quando(t.ondeEm)}, com dados do JustWatch${t.deGraca?.length ? " e do Movie of the Night" : ""}.` : `Pesquisado pelo Claude em ${quando(t.ondeEm)}. Pode ter mudado.`));
-    return h("section", null, partes);
+    return h("section", null, partes.filter(Boolean));
   }
 
   /** O título cadastrado à mão não tem quem confira: a própria pessoa diz onde ele está. */
@@ -203,7 +207,7 @@ export function criarFicha(raiz, { aoFechar }) {
     episodios.mostrar(t);
     const { vistos, vistoEm, ...resto } = t || {};
     // Redesenha só quando algo desta ficha mudou: a pessoa pode estar no meio da leitura.
-    const agora = JSON.stringify([resto, naLista(t || { id })?.estado, Boolean(vistos && andamento(t).proximo), situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id)]);
+    const agora = JSON.stringify([resto, naLista(t || { id })?.estado, Boolean(vistos && andamento(t).proximo), situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id), t && vendoEste(t), avisosAgora()]);
     if (agora === desenhada) return;
     const mesma = desenhada && raiz.dataset.id === id;
     const rolado = raiz.scrollTop;

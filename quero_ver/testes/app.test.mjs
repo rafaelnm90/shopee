@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { marcaDe } from "../ferramentas/versao.mjs";
 import { abrirCasa } from "./casa.mjs";
-import { CHAVE, SENHA, abrirCelular, chromium, primeiraVez } from "./celular.mjs";
+import { CHAVE, SENHA, abrirCelular, chromium, irAoStreaming, porNaLista, primeiraVez, voltarDepoisDe } from "./celular.mjs";
 import { CHAVE_DOS_LINKS, haDias } from "./tmdb_de_mentira.mjs";
 
 const UM_DIA = 86_400_000;
@@ -22,15 +22,6 @@ const naCasa = (nome, funcao, opcoesDaCasa) => test(nome, async () => {
     await casa.fechar();
   }
 });
-
-/** Procura e põe na lista pela busca, com a tela da lista aberta. */
-async function porNaLista({ pagina, botao }, ...nomes) {
-  for (const nome of nomes) {
-    await pagina.getByRole("searchbox").fill(nome);
-    await botao(`Pôr ${nome} na lista`).click();
-  }
-  await botao("Limpar a busca").click();
-}
 
 /** Espera o painel do episódio da vez, na ficha, dizer isto. */
 const daVez = (pagina, frase) => pagina.waitForFunction((f) => document.querySelector("#ficha .da-vez")?.innerText.replace(/\s+/g, " ").includes(f), frase);
@@ -773,28 +764,16 @@ describe("no celular", { concurrency: 4 }, () => {
 
   naCasa("quem volta do streaming depois de dar o tempo diz num toque o que viu", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
-    const { pagina, contexto, botao, elo } = c;
-    // O streaming abre em outra janela; aqui, vazia.
-    await contexto.route(/^https:\/\/(www\.netflix|play\.hbomax)\.com\//, (rota) => rota.fulfill({ contentType: "text/html", body: "" }));
+    const { pagina, botao, elo } = c;
     await primeiraVez(c);
     await porNaLista(c, "Duna", "Dark");
     const pergunta = pagina.locator("#pergunta");
-    const iraoStreaming = async () => {
-      const [janela] = await Promise.all([contexto.waitForEvent("page"), elo(/^Abrir/, pagina.locator("#ficha")).first().click()]);
-      await janela.close();
-    };
-    /** A pessoa volta para o app `minutos` depois. */
-    const voltarDepoisDe = (minutos) => pagina.evaluate((ms) => {
-      const antes = Date.now;
-      Date.now = () => antes() + ms;
-      document.dispatchEvent(new Event("visibilitychange"));
-    }, minutos * 60_000);
 
     await elo(/^Duna,/).click();
-    await iraoStreaming();
-    await voltarDepoisDe(60);
+    await irAoStreaming(c);
+    await voltarDepoisDe(pagina, 60);
     assert.equal(await pergunta.isHidden(), true, "no meio do filme, não pergunta");
-    await voltarDepoisDe(65);
+    await voltarDepoisDe(pagina, 65);
     await pergunta.getByText("Viu Duna até o fim?").waitFor();
     await c.fiscalizar("a pergunta por cima da ficha");
     await botao("Voltar").click();
@@ -807,8 +786,8 @@ describe("no celular", { concurrency: 4 }, () => {
     // Na série, a ficha aberta já sabe qual é a vez, e o tempo que passou deu para dois.
     await elo(/^Dark,/).click();
     await botao("Vi este").click();
-    await iraoStreaming();
-    await voltarDepoisDe(100);
+    await irAoStreaming(c);
+    await voltarDepoisDe(pagina, 100);
     await pergunta.getByText("Dark: até qual você viu?").waitFor();
     assert.deepEqual(await pergunta.getByRole("button").allTextContents(), ["T1 E2", "T1 E3", "Nenhum"]);
     await c.fiscalizar("a pergunta da série");
@@ -817,11 +796,13 @@ describe("no celular", { concurrency: 4 }, () => {
     await daVez(pagina, "Você viu 3 de 27");
 
     // O app fechado e aberto de novo ainda pergunta; quem não acabou responde uma vez só.
-    await iraoStreaming();
+    await irAoStreaming(c);
     // Aberta de novo, a página volta ao relógio de verdade.
     await pagina.evaluate(() => {
       const vendo = JSON.parse(localStorage.getItem("quero-ver:vendo"));
-      localStorage.setItem("quero-ver:vendo", JSON.stringify({ ...vendo, em: performance.timeOrigin - 50 * 60_000 }));
+      const passaram = Date.now() - performance.timeOrigin + 50 * 60_000;
+      const partes = vendo.partes.map((p) => ({ ...p, de: p.de - passaram, ate: p.ate - passaram }));
+      localStorage.setItem("quero-ver:vendo", JSON.stringify({ ...vendo, partes, em: vendo.em - passaram }));
     });
     await pagina.reload();
     await pergunta.getByText("Viu Dark T1 E4 até o fim?").waitFor();
@@ -1004,6 +985,10 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.deepEqual(await pagina.locator(".onde li strong").allInnerTexts(), ["Pluto TV", "Globoplay", "Netflix"]);
     assert.match(await linha.first().innerText(), /Pluto TV\s+De graça\s+Abrir/, "acesa nos streamings dela, continua de graça");
     assert.equal(await linha.first().getByRole("link").getAttribute("href"), "https://pluto.tv/br/movies/0123456789abcdef01234567/");
+    // Lá o filme de 129 minutos tem intervalos, e a pergunta espera por eles.
+    await irAoStreaming(c);
+    const [{ de, ate }] = await pagina.evaluate(() => JSON.parse(localStorage.getItem("quero-ver:vendo")).partes);
+    assert.equal(Math.round((ate - de) / 60_000), 148);
     await c.fechar();
   });
 

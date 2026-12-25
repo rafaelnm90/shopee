@@ -335,6 +335,7 @@ option { background: var(--mesa); color: var(--texto); }
 .pe-da-prateleira:not(:empty) { padding-top: 12px; }
 
 .novidades { margin: 8px 0 14px; padding: 10px 14px; border-left: 4px solid var(--amarelo); border-radius: 0 var(--raio) var(--raio) 0; background: var(--mesa); }
+.novidades .botoes { margin: 10px 0 4px; }
 .estante > .filtros { margin-bottom: 14px; }
 .lema { padding: 6px 0 4px; color: var(--amarelo); font-size: 13px; font-weight: 720; letter-spacing: .13em; text-align: center; text-transform: uppercase; }
 
@@ -440,6 +441,10 @@ option { background: var(--mesa); color: var(--texto); }
 .ficha-corpo section { display: grid; gap: 10px; }
 .ficha-corpo h2 { color: var(--ciano); font-size: 15px; font-weight: 760; font-stretch: 100%; letter-spacing: .13em; text-transform: uppercase; }
 .sinopse { font-size: 17px; line-height: 1.5; }
+/* O tempo contando do que a pessoa foi ver, no lugar do Vou ver na TV. */
+.contando { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-left: 4px solid var(--ciano); border-radius: 0 var(--raio) var(--raio) 0; background: var(--mesa); text-align: left; }
+.contando p { flex: 1; }
+.contando .botao { flex: none; }
 .onde { display: grid; gap: 4px; }
 .onde li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
 .onde-texto { flex: 1; min-width: 0; display: grid; line-height: 1.3; }
@@ -488,6 +493,7 @@ option { background: var(--mesa); color: var(--texto); }
 .barra-de-titulo .apoio { margin-left: auto; }
 .ajustes section { display: grid; gap: 12px; justify-items: start; padding: 24px 0; border-bottom: 1px solid var(--risca); }
 .ajustes section:last-child { border: 0; }
+.avisos { display: grid; gap: 12px; justify-items: start; }
 .ajustes .formulario, .ajustes .chave, .escolha-de-streamings { width: 100%; }
 .placas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 /* A lista de todos os streamings: a busca no alto e a saída embaixo ficam sempre à vista; só as linhas rolam. */

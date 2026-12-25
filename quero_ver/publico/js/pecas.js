@@ -1,12 +1,13 @@
 /** As peças de tela que se repetem: o letreiro, as caixinhas e as prateleiras, a linha da busca, os seletores e os recados. */
 
-import { ErroDaFonte, avisar, h, icone, linhaCurta, plural, quando, semMovimento } from "./base.js";
+import { avisosAgora, ligarAvisos, podeOferecerAvisos } from "./avisos.js";
+import { ErroDaFonte, asHoras, avisar, h, hoje, icone, linhaCurta, plural, quando, semMovimento } from "./base.js";
 import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
 import { andamento, sigla } from "./episodios.js";
-import { ondeAlugar, ondeVer } from "./filtros.js";
+import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
 import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
 import { dadosDoServico } from "./servicos.js";
-import { foiVer } from "./vendo.js";
+import { esquecer, foiVer, temOQueVer, vendoEste } from "./vendo.js";
 
 /** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
 export const conhecidos = new Map();
@@ -423,16 +424,36 @@ export function semFonte(paraQue) {
 export const eloDeFora = (href, classe, ...filhos) => h("a", { class: classe, href, target: "_blank", rel: "noopener noreferrer" }, ...filhos);
 
 /**
- * O Abrir de um streaming, com o caminho que o caminhoNoServico deu: leva a pessoa até lá e guarda que ela foi ver o título,
+ * O Abrir do streaming `s`, com o caminho que o caminhoNoServico deu: leva a pessoa até lá e guarda que ela foi ver o título,
  * para o app perguntar na volta. Quando só dá para chegar à entrada, o nome vai copiado, para ela colar na busca de lá.
  */
-export function eloParaVer(t, { href, como }, classe, ...filhos) {
+export function eloParaVer(t, s, { href, como }, classe, ...filhos) {
   const elo = eloDeFora(href, classe, ...filhos);
   elo.addEventListener("click", () => {
-    foiVer(t);
+    foiVer(t, { deGraca: ondeDeGraca(t).some((outro) => outro.s === s.s) });
     if (como === "inicio") navigator.clipboard?.writeText(t.titulo).catch(() => {});
   });
   return elo;
+}
+
+/**
+ * Quem vê na TV não passa pelo Abrir: diz aqui, e o tempo conta do mesmo jeito. Contando, por aqui ou pelo Abrir, no lugar do
+ * botão fica quando vem a pergunta. Null é que não há o que marcar depois.
+ */
+export function naTv(t) {
+  const vez = vendoEste(t);
+  const peloCelular = avisosAgora() === "ligados";
+  if (vez) {
+    const oQue = vez.episodio ? `o ${sigla(t, vez)} ` : "";
+    return h("div", { class: "contando", role: "status" },
+      h("p", null, peloCelular ? `O celular pergunta ${asHoras(vez.ate)} se você viu ${oQue}até o fim.` : `Quando você voltar, o app pergunta se você viu ${oQue}até o fim.`),
+      h("button", { type: "button", class: "botao", onclick: esquecer }, "Cancelar"));
+  }
+  if (!temOQueVer(t) || t.estreia > hoje()) return null;
+  return h("button", { type: "button", class: "botao", onclick: async () => {
+    if (podeOferecerAvisos()) await ligarAvisos();
+    foiVer(t);
+  } }, icone("catalogos"), "Vou ver na TV");
 }
 
 export const contagem = ({ filmes, series }) =>

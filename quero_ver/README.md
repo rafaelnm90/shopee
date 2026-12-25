@@ -54,6 +54,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   aplicativo o que está tocando nele. Por isso o app guarda a hora do toque no Abrir e, quando ele volta depois de 80% do
   tempo do filme ou do episódio, pergunta se viu até o fim, e um toque marca. Sozinho ele não marca: quem abriu e não viu
   perderia o título da lista sem notar.
+- 25/12/2026: "Para a pergunta aberta eu vou de 1", o aviso no celular quando o filme acaba, com o Vi e o Ainda não no próprio
+  aviso, e o botão Vou ver na TV, para o que ele não abre pelo celular. Por isso o servidor sabe a que horas acaba o que ele foi
+  ver e pergunta nessa hora, mesmo com o app fechado. O Vi marca na abertura seguinte do app; na série, quem responde Vi é
+  perguntado de novo no fim do episódio seguinte. Só o primeiro aviso toca, e nenhum toca até as 7 da manhã. O Ainda não de
+  antes do fim, na pergunta do app, deixa o aviso para o fim; responder no app, marcar à mão ou cancelar na ficha o desfaz.
 - 25/12/2026, num vídeo da tela dos streamings: "quando clico em outro stream, ele sai, tá vendo? Não gostaria que ele
   saísse", e devia ter "um botão pra sair". Por isso os streamings ficam numa lista só, com todos e com busca pelo nome, que
   continua aberta enquanto ele acende quantos quiser e só sai pelo Fechar a lista, pela seta ou pelo voltar do celular.
@@ -65,6 +70,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 
 - `servidor/index.js`: o Worker. Guarda a lista, confere a senha e pergunta ao TMDB e à API dos links diretos com as chaves,
   que nunca vão ao celular.
+- `servidor/avisos.js`: os avisos no celular. Guarda o que cada aparelho foi ver e a que horas acaba, e o relógio do Worker, que
+  bate a cada minuto, manda a pergunta.
 - `servidor/arquivos.js`: entrega os arquivos de `publico/`, que vão dentro do Worker, e diz de que sites a página pode puxar algo.
 - `publico/app.js`: o arranque, a escolha entre os dois jeitos de abrir e as rotas.
 - `publico/js/`:
@@ -82,9 +89,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `pecas.js`, `capa.js`, `streamings.js` e `trilho.js`: o que as telas dividem, como o letreiro, a prateleira, a caixinha
     e a fila dos streamings.
   - `episodios.js` e `ficha_episodios.js`: os episódios de cada série, qual é o próximo e a parte deles na ficha.
-  - `vendo.js` e `pergunta.js`: o que a pessoa foi ver no streaming e a pergunta de quando ela volta.
+  - `vendo.js` e `pergunta.js`: o que a pessoa foi ver, a que horas acaba e a pergunta de quando ela volta.
+  - `avisos.js`: os avisos no celular, por este lado: ligar, desligar, contar ao servidor o que ela foi ver e usar as respostas.
   - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
-- `publico/sw.js`: o funcionamento sem internet.
+- `publico/sw.js`: o funcionamento sem internet, e quem mostra o aviso e recebe o toque nele com o app fechado.
 - `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a pasta da versão do Claude e os ícones.
 
 ## Mexer e conferir
@@ -140,6 +148,9 @@ conta, que o proxy põe nos pedidos sem ninguém ver, e o endereço do app, na l
 
 - `npm run publicar` manda o servidor com os arquivos dentro. O banco D1 é criado sozinho na primeira vez, e o número dele,
   que o wrangler escreve no `wrangler.jsonc`, não precisa ir para o repositório.
+- O relógio dos avisos (`triggers`, no `wrangler.jsonc`) vai junto. Cada celular liga os avisos uma vez, e quem entrega é o
+  serviço do navegador dele (no Chrome, o do Google), que recebe a mensagem cifrada, sem saber do filme. A chave com que o app
+  se apresenta a esse serviço nasce sozinha no banco; sem ela, todo celular teria de ligar os avisos de novo.
 - O convite: antes de alguém criar a senha, o app não tem dono. Por isso o Worker tem o segredo `CONVITE` (32 letras e
   números, de 0 a 9 e de a a f, por `wrangler deploy --secrets-file`), e a senha só nasce pelo link `/#convite-<segredo>`.
   Depois dela, o convite não abre mais nada, e o celular novo entra só com a senha.

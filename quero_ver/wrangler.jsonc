@@ -7,6 +7,8 @@
   "build": { "command": "node ferramentas/empacotar.mjs", "watch_dir": ["publico", "servidor"] },
   "compatibility_date": "2026-12-01",
   "d1_databases": [{ "binding": "BANCO", "database_name": "quero-ver" }],
+  // O relógio dos avisos no celular, de minuto em minuto (servidor/avisos.js).
+  "triggers": { "crons": ["* * * * *"] },
   // Só o endereço do app: sem um endereço à parte para cada versão publicada.
   "workers_dev": true,
   "preview_urls": false,

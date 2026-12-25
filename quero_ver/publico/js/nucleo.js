@@ -62,7 +62,7 @@ export function ouvir(funcao) {
 }
 
 /** Junta as mudanças do mesmo instante num aviso só. */
-function mudou() {
+export function mudou() {
   porNome = null;
   if (avisando) return;
   avisando = true;

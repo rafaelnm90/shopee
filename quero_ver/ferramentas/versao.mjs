@@ -20,7 +20,7 @@ export const marcaDe = (corpo) => `sha256-${createHash("sha256").update(corpo).d
 export function carimbar() {
   const modulos = ["app.js", ...readdirSync(`${PUBLICO}js`).sort().map((nome) => `js/${nome}`)];
   const pagina = ler("index.html").replace(/(?:<link rel="modulepreload"[^>]*>\n)+/, modulos.map((m) => `<link rel="modulepreload" href="${m}">\n`).join(""));
-  const arquivos = [...modulos, "estilo.css", "fontes/archivo.woff2", "fontes/neon.woff2", "icones/icone.svg", "icones/icone-192.png", "manifest.webmanifest"];
+  const arquivos = [...modulos, "estilo.css", "fontes/archivo.woff2", "fontes/neon.woff2", "icones/icone.svg", "icones/icone-192.png", "icones/aviso.png", "manifest.webmanifest"];
   // A página entra como "/": o endereço /index.html leva a ela, e um desvio não pode ficar guardado.
   const lista = [["", pagina], ...arquivos.map((arquivo) => [arquivo, readFileSync(PUBLICO + arquivo)])].map(([endereco, corpo]) => `  "/${endereco}": "${marcaDe(corpo)}",\n`).join("");
   const sw = ler("sw.js")

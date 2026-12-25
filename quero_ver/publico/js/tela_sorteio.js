@@ -11,7 +11,7 @@ import { andamento, emDia, sigla } from "./episodios.js";
 import { cartazesDaFita, escolhasDeAno, filtrar, oQueTemNaLista, ondeVer, porVerNaOrdem, sortear } from "./filtros.js";
 import { generosDe } from "./generos.js";
 import { acharPaginas, aprenderSequencias, comPaginas, estado, lista, marcarVisto, naLista, procurandoPagina, temporadaDe } from "./nucleo.js";
-import { botaoJaVi, botaoQuero, conhecidos, eloParaVer, explicar, lembrar, letreiro, recado, segmentos, seletor, viEpisodio } from "./pecas.js";
+import { botaoJaVi, botaoQuero, conhecidos, eloParaVer, explicar, lembrar, letreiro, naTv, recado, segmentos, seletor, viEpisodio } from "./pecas.js";
 import { caminhoNoServico } from "./servicos.js";
 import { criarTrilho } from "./trilho.js";
 
@@ -263,12 +263,13 @@ export function criarTelaSorteio() {
     topo.escrever({ cima: antes.length ? "Antes, veja" : "Hoje tem", nome: t.titulo, baixo: dados.join(" · ") });
     acoes.replaceChildren(
       ...[
-        caminho && eloParaVer(t, caminho, "botao aceso", `Abrir ${melhor.nome}`, icone("abrir")),
+        caminho && eloParaVer(t, melhor, caminho, "botao aceso", `Abrir ${melhor.nome}`, icone("abrir")),
         proximo && h("button", { type: "button", class: "botao", onclick: () => viEpisodio(t, proximo) }, icone("feito"), "Vi este episódio"),
         !daLista() && botaoQuero(t),
         // Quem já viu o que a lista ainda não sabe diz aqui, e a fita anda para o seguinte.
         antes.length ? h("button", { type: "button", class: "botao", onclick: jaVi([t]) }, icone("olho"), "Já vi este") : botaoJaVi(t),
         antes.length > 1 && h("button", { type: "button", class: "botao", onclick: jaVi(antes) }, `Já vi os ${antes.length} de antes`),
+        naTv(t),
         h("a", { class: "botao", href: `#t-${t.id}` }, "Ver a ficha"),
       ].filter(Boolean));
     const explicacao = porque(t, antes, sorteado);

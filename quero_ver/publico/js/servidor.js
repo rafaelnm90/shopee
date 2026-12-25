@@ -2,7 +2,8 @@
 
 import { ErroDaFonte } from "./base.js";
 
-export async function pedirAoServidor(metodo, caminho, { corpo, params, sinal } = {}) {
+/** `mesmoSaindo` é para o pedido que não pode se perder quando a pessoa vai para outro aplicativo no mesmo toque. */
+export async function pedirAoServidor(metodo, caminho, { corpo, params, sinal, mesmoSaindo } = {}) {
   const endereco = new URL(`/api/${caminho}`, location.origin);
   for (const [nome, valor] of Object.entries(params || {})) if (valor != null && valor !== "") endereco.searchParams.set(nome, valor);
   let resposta;
@@ -10,6 +11,7 @@ export async function pedirAoServidor(metodo, caminho, { corpo, params, sinal } 
     resposta = await fetch(endereco, {
       method: metodo,
       signal: sinal,
+      keepalive: mesmoSaindo,
       headers: corpo ? { "content-type": "application/json" } : undefined,
       body: corpo ? JSON.stringify(corpo) : undefined,
     });

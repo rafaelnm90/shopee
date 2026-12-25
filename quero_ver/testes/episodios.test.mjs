@@ -6,7 +6,7 @@ import { ErroDaFonte, diaMarcado } from "../publico/js/base.js";
 import { andamento, anotar, daTemporada, emDia, numeroDo, pulados, sigla } from "../publico/js/episodios.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { tituloConferido } from "../publico/js/titulo.js";
-import { esquecer, foiVer, paraPerguntar, quantosCouberam } from "../publico/js/vendo.js";
+import { esquecer, foiVer, paraPerguntar, vendoEste } from "../publico/js/vendo.js";
 
 const { estado } = nucleo;
 const UM_MINUTO = 60_000;
@@ -203,39 +203,31 @@ test("o dia do próximo episódio leva o ano só quando está longe", () => {
 
 /* Decisão do Rafael: README.md, marcar o que foi visto. */
 
-test("conta como visto a partir de 80% do tempo; dos seguidos, cada um depois do outro", () => {
-  assert.equal(quantosCouberam([100], 79.9), 0);
-  assert.equal(quantosCouberam([100], 80), 1);
-  assert.equal(quantosCouberam([20, 20, 20], 35), 1);
-  assert.equal(quantosCouberam([20, 20, 20], 36), 2);
-  assert.equal(quantosCouberam([20, 20, 20], 600), 3);
-});
-
-test("na volta do filme, só pergunta depois de dar o tempo dele, e por uma semana", () => {
+test("na volta do filme, só pergunta depois de 80% do tempo dele, e por uma semana", () => {
   nucleo.adicionar(duna);
   const em = 1_000_000_000_000;
   assert.equal(paraPerguntar(em), null);
-  foiVer(duna, em);
+  foiVer(duna, { agora: em });
   assert.equal(paraPerguntar(em + 123 * UM_MINUTO), null);
   assert.deepEqual([paraPerguntar(em + 124 * UM_MINUTO).t.id, paraPerguntar(em + 6 * UM_DIA).episodios], [duna.id, []]);
   assert.equal(paraPerguntar(em + 8 * UM_DIA), null);
   assert.equal(paraPerguntar(em + 124 * UM_MINUTO), null, "passada a semana, ela esquece");
-  foiVer(duna, em);
+  foiVer(duna, { agora: em });
   nucleo.marcarVisto(duna);
   assert.equal(paraPerguntar(em + UM_DIA), null, "a pessoa já marcou por conta própria");
-  foiVer(duna, em);
+  foiVer(duna, { agora: em });
   assert.equal(paraPerguntar(em + UM_DIA), null, "rever o que já está em Já vi não tem o que marcar");
 });
 
 test("quem para no meio e abre o mesmo de novo segue contando do primeiro toque; o que já deu o tempo começa outra vez", () => {
   const em = 1_000_000_000_000;
-  foiVer(duna, em);
-  foiVer(duna, em + 60 * UM_MINUTO);
+  foiVer(duna, { agora: em });
+  foiVer(duna, { agora: em + 60 * UM_MINUTO });
   assert.ok(paraPerguntar(em + 130 * UM_MINUTO));
-  foiVer(duna, em + 130 * UM_MINUTO);
+  foiVer(duna, { agora: em + 130 * UM_MINUTO });
   assert.equal(paraPerguntar(em + 140 * UM_MINUTO), null);
   assert.ok(paraPerguntar(em + 260 * UM_MINUTO));
-  foiVer({ ...duna, id: "filme-2", tmdb: 2, titulo: "Outro" }, em + 130 * UM_MINUTO);
+  foiVer({ ...duna, id: "filme-2", tmdb: 2, titulo: "Outro" }, { agora: em + 130 * UM_MINUTO });
   assert.equal(paraPerguntar(em + 260 * UM_MINUTO).t.titulo, "Outro", "vale o último que a pessoa abriu");
 });
 
@@ -244,18 +236,43 @@ test("na volta da série, pergunta do episódio da vez e dos seguintes que deu t
   const em = 1_000_000_000_000;
   const quais = (minutos) => paraPerguntar(em + minutos * UM_MINUTO)?.episodios.map((e) => sigla(office, e)) ?? null;
   // A tela pode ter ficado com o título de antes: vale o que está na lista.
-  foiVer(office, em);
+  foiVer(office, { agora: em });
   assert.equal(quais(17), null);
   assert.deepEqual(quais(18), ["T1 E5"]);
-  assert.deepEqual(quais(45), ["T1 E5", "T1 E6"]);
+  assert.deepEqual(quais(39), ["T1 E5"]);
+  assert.deepEqual(quais(40), ["T1 E5", "T1 E6"]);
   assert.deepEqual(quais(600), ["T1 E5", "T1 E6", "T2 E1", "T2 E2", "T2 E3"], "nunca mais do que cinco");
   estado.fonte = { temporada: async () => Array.from({ length: 6 }, (_, i) => ({ minutos: i === 4 ? 50 : 22 })) };
-  quais(18);
+  nucleo.temporadaDe(naMemoria(office), 1);
   await new Promise(setImmediate);
+  esquecer();
+  foiVer(office, { agora: em });
   assert.equal(quais(18), null, "com o tempo de cada episódio, vale o dele");
   assert.deepEqual(quais(40), ["T1 E5"]);
   nucleo.marcarEpisodios(office, eps(1, 5));
   assert.equal(quais(600), null);
-  foiVer({ ...office, id: "serie-1", tmdb: 1, titulo: "Sem episódios", porTemporada: undefined }, em);
+  foiVer({ ...office, id: "serie-1", tmdb: 1, titulo: "Sem episódios", porTemporada: undefined }, { agora: em });
   assert.equal(quais(600), null, "sem saber os episódios, não há o que marcar");
+});
+
+test("nos de graça, a pergunta espera também os intervalos", () => {
+  const em = 1_000_000_000_000;
+  foiVer(duna, { deGraca: true, agora: em });
+  assert.equal(paraPerguntar(em + 142 * UM_MINUTO), null);
+  assert.ok(paraPerguntar(em + 143 * UM_MINUTO));
+  assert.equal(vendoEste(duna, em).ate, em + 178.25 * UM_MINUTO);
+});
+
+test("a ficha sabe o que está sendo contado, e até quando", () => {
+  nucleo.marcarEpisodios(office, eps(1, 1, 2, 3, 4));
+  const em = 1_000_000_000_000;
+  const vez = (minutos, t = office) => vendoEste(t, em + minutos * UM_MINUTO);
+  assert.equal(vez(0), null);
+  foiVer(office, { agora: em });
+  assert.deepEqual([vez(0), vez(21)].map((p) => [sigla(office, p), (p.ate - em) / UM_MINUTO]), [["T1 E5", 22], ["T1 E5", 22]]);
+  assert.equal(sigla(office, vez(22)), "T1 E6");
+  assert.equal(vez(5 * 22), null, "acabou tudo o que se contou");
+  assert.equal(vez(0, duna), null);
+  esquecer();
+  assert.equal(vez(0), null);
 });

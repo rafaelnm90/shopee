@@ -1,5 +1,5 @@
 /**
- * O servidor do Quero Ver, um Worker da Cloudflare. Faz quatro coisas, todas em /api (o resto do endereço são os arquivos do
+ * O servidor do Quero Ver, um Worker da Cloudflare. Faz cinco coisas, todas em /api (o resto do endereço são os arquivos do
  * app, que o arquivos.js entrega):
  *
  * - guarda a lista na internet, para ela voltar inteira num celular novo ou resetado (POST /api/trocar);
@@ -7,12 +7,14 @@
  *   com um CONVITE nos segredos do Worker, só pelo link que o traz: sem isso, a senha seria de quem achasse o endereço antes;
  * - pergunta ao TMDB no lugar do celular, para a chave nunca sair daqui (GET /api/tmdb/..., PUT /api/chave);
  * - sabe a página de cada título dentro dos streamings, para o Abrir cair nela, e onde ele está de graça (GET /api/links/...,
- *   PUT /api/links/chave).
+ *   PUT /api/links/chave);
+ * - pergunta no celular se a pessoa viu até o fim, na hora em que acaba (/api/avisos; avisos.js).
  *
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
  */
 
 import { entregar } from "./arquivos.js";
+import { TABELAS_DOS_AVISOS, chaveDosAvisos, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
 
 const TMDB = "https://api.themoviedb.org/3";
 /** A Streaming Availability API, do Movie of the Night. O plano grátis dá mil perguntas por mês e deixa guardar as respostas. */
@@ -49,6 +51,7 @@ const TABELAS = [
   "CREATE TABLE IF NOT EXISTS segredos (nome TEXT PRIMARY KEY, valor TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS passes (marca TEXT PRIMARY KEY, criado INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS links (titulo TEXT PRIMARY KEY, opcoes TEXT NOT NULL, em INTEGER NOT NULL)",
+  ...TABELAS_DOS_AVISOS,
 ];
 
 /** O erro que o app sabe explicar: o número do HTTP e uma palavra. Em `veio`, o número que o serviço de fora respondeu. */
@@ -353,13 +356,27 @@ async function atender(pedido, ambiente) {
       return guardarChave(pedido, ambiente);
     case "PUT /api/links/chave":
       return guardarChaveDosLinks(pedido, ambiente);
+    case "GET /api/avisos":
+      return responder({ chave: await chaveDosAvisos(segredos(banco), url.origin) });
+    case "PUT /api/avisos":
+      if (!(await marcarAvisos(banco, await corpoDo(pedido)))) throw new Recusa(400, "pedido");
+      return responder({ ok: true });
+    case "POST /api/avisos/resposta":
+      await responderAviso(banco, await corpoDo(pedido));
+      return responder({ ok: true });
+    case "POST /api/avisos/teste": {
+      const veio = await testarAviso(segredos(banco), url.origin, await corpoDo(pedido));
+      if (veio === null) throw new Recusa(400, "pedido");
+      if (veio < 200 || veio > 299) throw new Recusa(502, "fora", veio);
+      return responder({ ok: true });
+    }
     case "POST /api/senha": {
       // Senha nova tira o passe dos outros aparelhos: é o jeito de fechar a porta de um celular perdido.
       const { atual, nova } = await corpoDo(pedido);
       senhaDo(nova);
       await conferirSenha(banco, atual);
       await segredos(banco).guardar("senha", await senhaNova(nova));
-      await banco.prepare("DELETE FROM passes").run();
+      await banco.batch([banco.prepare("DELETE FROM passes"), banco.prepare("DELETE FROM avisos")]);
       return comPasse(banco);
     }
     case "POST /api/sair":
@@ -383,5 +400,10 @@ export const montar = (arquivos) => ({
       console.error("erro no servidor:", erro?.message);
       return responder({ erro: "fora" }, 500);
     }
+  },
+  /** O relógio, que bate a cada minuto (wrangler.jsonc). */
+  async scheduled({ scheduledTime }, { BANCO: banco }) {
+    await prepararBanco(banco);
+    await mandarAvisos(banco, segredos(banco), scheduledTime);
   },
 });
