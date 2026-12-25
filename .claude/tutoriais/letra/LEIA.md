@@ -1,8 +1,8 @@
 # As cenas do vídeo "Como aumentar a letra do celular"
 
-O 1º tutorial do YouTube (DECISOES.md, Tutoriais do celular no YouTube), nas duas versões que o Rafael compara: a calma
-(`calmo`) e a dinâmica (`dinamico`), com a mesma voz e os mesmos passos. Serve de molde para os próximos. Usado só pelo
-Claude, no ambiente dele: nenhum robô lê esta pasta.
+O 1º tutorial do YouTube (DECISOES.md, Tutoriais do celular no YouTube), em duas versões com a mesma voz e os mesmos
+passos: a dinâmica (`dinamico`), que é o modelo dos próximos, e a calma (`calmo`), guardada. Usado só pelo Claude, no
+ambiente dele: nenhum robô lê esta pasta.
 
 Para refazer, aqui nesta pasta:
 
