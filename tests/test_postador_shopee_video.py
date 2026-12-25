@@ -3685,6 +3685,19 @@ def test_passo_das_exclusivas_no_explorar_le_como_o_robo(monkeypatch):
     assert ps.recusa_da_madrugada([("exclusivas", "")])
 
 
+def test_passo_do_treino_no_explorar_ensaia_o_caminho_do_robo(monkeypatch):
+    import robo_shopee_video as robo
+    monkeypatch.setattr(robo, "ensaiar", lambda d: (True, "caminho OK"))
+    assert ps.separar_passos("abrir; treino") == [("abrir", ""), ("treino", "")]
+    assert ps.fazer_passo(None, "treino", "") == (True, "caminho OK")
+
+    def verificacao(_d):
+        raise robo.Verificacao("na tela")
+    monkeypatch.setattr(robo, "ensaiar", verificacao)
+    assert ps.fazer_passo(None, "treino", "") == (False, "a Verificação da Shopee na tela")
+    assert ps.recusa_da_madrugada([("treino", "")])
+
+
 def test_passo_da_grade_no_explorar_le_ate_o_fim(monkeypatch):
     import robo_shopee_video as robo
     import visualizacoes_shopee_video as visualizacoes

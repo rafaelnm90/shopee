@@ -3800,6 +3800,50 @@ def test_treino_percorre_o_caminho_sem_salvar_nem_postar(monkeypatch, avisos):
     assert robo.ler_estado()["treino_resultado"] == "ok" and vistos == [""]
 
 
+def test_treino_leva_o_proprio_video_para_a_galeria_e_o_tira_no_fim(monkeypatch, avisos):
+    # 25/12: depois de semanas parado pelo curso, a galeria está vazia (a faxina tira cada vídeo usado), e o treino acusaria
+    # "algo mudou no app" sem o app ter mudado.
+    monkeypatch.setattr(robo.subprocess, "run", lambda comando, **_k: open(comando[-1], "wb").close())
+    app = AppDeMentira()
+    assert robo.rodada(treino=True, d=app, agora=momento("2026-10-22 03:00")) == "treino: caminho OK"
+    assert [nome for _origem, nome in app.enviados] == [robo.VIDEO_DO_TREINO] and robo.VIDEO_DO_TREINO not in app.galeria
+    assert ["rm", "-f", f"{robo.ps.GALERIA}/{robo.VIDEO_DO_TREINO}"] in app.comandos
+
+    # Sem o ffmpeg, o treino segue com o que houver na galeria.
+    def sem_ffmpeg(*_a, **_k):
+        raise FileNotFoundError("ffmpeg")
+    os.remove(os.path.join(robo.PASTA_RASCUNHOS, robo.VIDEO_DO_TREINO))
+    monkeypatch.setattr(robo.subprocess, "run", sem_ffmpeg)
+    app = AppDeMentira()
+    assert robo.rodada(treino=True, d=app, agora=momento("2026-10-22 04:00")) == "treino: caminho OK" and not app.enviados
+
+
+def test_o_ensaio_do_claude_faz_o_caminho_sem_contar_como_treino_nem_avisar(monkeypatch, avisos):
+    # Antes da volta do robô, com ele ainda pausado pelo curso: a tela que a Shopee mudou aparece dias antes.
+    robo.gravar_estado(treino_semana="2026-40", treino_resultado="ok")
+    app = AppDeMentira()
+    certo, porque = robo.ensaiar(app, momento("2026-12-26 10:00"))
+    assert certo and porque.startswith("caminho OK") and avisos == [] and robo.casos_robo.casos() == []
+    assert "@tv_drafts_box" not in app.toques and "@btn_post" not in app.toques and "Postar" not in app.toques
+    monkeypatch.setitem(TELAS, "camera_nova", [_no("Galeria", caixa=(800, 2100, 1000, 2200))])
+    monkeypatch.setitem(CAMINHO, ("perfil", "Postar vídeo"), "camera_nova")
+    certo, porque = robo.ensaiar(AppDeMentira(), momento("2026-12-26 10:10"))
+    assert not certo and porque.startswith("mudou: ") and "Biblioteca" in porque and avisos == []
+    assert [caso.endswith("-treino") for caso in robo.casos_robo.casos()] == [True]
+    estado = robo.ler_estado()
+    assert estado["treino_semana"] == "2026-40" and estado["treino_resultado"] == "ok"
+
+
+def test_na_volta_do_curso_o_treino_e_a_primeira_coisa(monkeypatch):
+    ativar(robo_inicio=0, robo_fim=24)
+    quarta = momento("2026-12-30 10:00")
+    monkeypatch.setattr(robo, "consumir_horarios", lambda config, agora=None: True)
+    robo.gravar_estado(treino_semana=robo.semana(quarta))
+    assert robo.o_que_fazer(robo.ler_config(), quarta) != ("treino", None)
+    robo.treinar_na_volta()
+    assert robo.o_que_fazer(robo.ler_config(), quarta) == ("treino", None)
+
+
 def test_treino_abre_o_produto_do_rascunho_de_link_de_produto_pelo_nome_guardado(monkeypatch, avisos):
     # 28/10: o rascunho mais novo era de link de vídeo (ou a oferta do link saiu), a API não
     # disse o produto, e o treino acusou "algo mudou no app" sem o app ter mudado.

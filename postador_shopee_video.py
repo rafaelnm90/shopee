@@ -22,6 +22,8 @@ Passos, separados por ponto e vírgula:
                      (ex.: afiliado:report/click_report), só para olhar: o que edita, salva ou saca é recusado
     cliques          lê o relatório de cliques desse site, como o robô uma vez por semana (cliques:arquivo guarda uma
                      cópia num caso; cliques:dd/mm/aaaa-dd/mm/aaaa lê os dias desse período)
+    treino           faz o caminho do robô até a tela final, sem salvar nem postar, e guarda num caso a tela que a
+                     Shopee mudou (sem contar como o treino da semana nem avisar o Rafael)
     tocar:TEXTO      toca no botão com esse texto ou descrição (tocar:@id pelo id); no Google Flow, o
                      Gerar só com "0 créditos de IA" na tela (a imagem do modo Imagem, que não gasta)
     xy:X,Y           toca nesse ponto da tela
@@ -3255,7 +3257,7 @@ def separar_passos(texto):
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
                   "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "ajudante", "vitrine", "destaque",
-                  "grade", "afiliado", "cliques"}
+                  "grade", "afiliado", "cliques", "treino"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -3382,6 +3384,18 @@ def exclusivas_no_explorar(d):
     except robo.Parada as e:
         return False, str(e)
     return bool(lidas), f"{lidas} loja(s) lida(s)"
+
+
+def treino_no_explorar(d):
+    """
+    O passo treino do explorar: o caminho do robô até a tela final, sem salvar nem postar (robo_shopee_video.ensaiar), para ver
+    antes da volta dele, depois de semanas parado pelo curso, se a Shopee mudou alguma tela. No log, só textos fixos do código.
+    """
+    import robo_shopee_video as robo   # o robô importa este módulo: só aqui, na hora do passo
+    try:
+        return robo.ensaiar(d)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
 
 
 DO_PERIODO = re.compile(r"\d{2}/\d{2}/\d{4}-\d{2}/\d{2}/\d{4}")
@@ -3561,6 +3575,8 @@ def fazer_passo(d, nome, argumento):
         return campanhas_no_explorar(d)
     if nome == "exclusivas":
         return exclusivas_no_explorar(d)
+    if nome == "treino":
+        return treino_no_explorar(d)
     if nome == "cliques":
         return cliques_no_explorar(d, argumento)
     if nome == "grade":

@@ -338,7 +338,8 @@ AVISO_DA_PAUSA_DO_CURSO = ("⏸️ <b>Robô da Shopee Vídeo pausado pelo curso.
                            "até ele acabar (P332 1). Enquanto isso, o modo assistente manda os vídeos aqui para você "
                            "postar à mão (se ele estiver pausado, ligue em <b>Modo Assistente 📲</b>). No fim do curso, o "
                            "robô volta sozinho.")
-AVISO_DA_VOLTA_DO_CURSO = "▶️ <b>Curso terminado.</b> O robô da Shopee Vídeo voltou ao normal, como antes do curso."
+AVISO_DA_VOLTA_DO_CURSO = ("▶️ <b>Curso terminado.</b> O robô da Shopee Vídeo voltou ao normal, como antes do curso. A 1ª coisa que "
+                           "ele faz é conferir se a Shopee mudou alguma tela nesse tempo, sem postar nada.")
 
 
 def pausa_no_meio_do_curso(config):
@@ -377,6 +378,7 @@ def pausa_do_curso(agora=None):
             alterar_config(pausado_pelo_curso_em="")
             return ""
         alterar_config(robo_pausado=False, robo_pausa_motivo="", pausado_pelo_curso_em="", robo_retomado_em=momento)
+        robo.treinar_na_volta()
         logger.info("▶️ [Robô Shopee Vídeo] O curso terminou: o robô voltou.")
         return AVISO_DA_VOLTA_DO_CURSO
     return ""
@@ -1167,8 +1169,9 @@ MINUTOS_DO_TREINO = 30
 def _linha_treino(agora=None):
     estado = robo.ler_estado()
     if estado.get("treino_depois_da_suspensao"):
-        # A segunda caiu na suspensão: o treino roda logo que ela acaba (P41).
-        return "⏳ o desta semana roda logo que a suspensão acabar"
+        # A segunda caiu na suspensão: o treino roda logo que ela acaba (P41). Na volta do curso, na 1ª rodada.
+        return ("⏳ o desta semana roda logo que a suspensão acabar" if robo.suspensa(robo.ler_config(), agora)
+                else "⏳ é a próxima coisa que o robô faz")
     if not estado.get("treino_em"):
         return "ainda não rodou"
     resultado = estado.get("treino_resultado") or ""

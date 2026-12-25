@@ -1607,9 +1607,15 @@ def test_treino_sem_resultado_depois_de_meia_hora_diz_que_nao_terminou(bm):
 
 def test_treino_adiado_pela_suspensao_aparece_no_painel(bm):
     # Escolha do Rafael (P41): o treino da segunda que caiu na suspensão roda logo depois dela.
+    from datetime import datetime
     sv = _painel(bm)
     sv.robo.gravar_estado(treino_em="2026-10-19 10:00:00", treino_resultado="ok", treino_depois_da_suspensao=True)
-    assert sv._linha_treino() == "⏳ o desta semana roda logo que a suspensão acabar"
+    # Na volta do curso, sem suspensão nenhuma, ele é a próxima coisa do robô.
+    assert sv._linha_treino() == "⏳ é a próxima coisa que o robô faz"
+    sv.alterar_config(robo_suspenso_ate="2026-10-28 14:41:00")
+    segunda = datetime(2026, 10, 26, 10, 0, tzinfo=sv.fuso_horario)
+    assert sv._linha_treino(segunda) == "⏳ o desta semana roda logo que a suspensão acabar"
+    sv.alterar_config(robo_suspenso_ate="")
     sv.robo.gravar_estado(treino_depois_da_suspensao=False)
     assert sv._linha_treino().startswith("✅ caminho OK")
 
@@ -2914,9 +2920,11 @@ def test_o_curso_o_dia_todo_pausa_o_robo_uma_vez_e_ele_volta_no_fim(bm, monkeypa
     assert sv.pausa_do_curso() == "" and not sv.ler_config()["robo_pausado"]
     sv.alterar_config(robo_pausado=True, robo_pausa_motivo=sv.cursos_robo.MOTIVO_DA_PAUSA)
     monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", False)
+    assert not sv.robo.ler_estado().get("treino_depois_da_suspensao")
     assert sv.pausa_do_curso() == sv.AVISO_DA_VOLTA_DO_CURSO
     config = sv.ler_config()
     assert not config["robo_pausado"] and not config["pausado_pelo_curso_em"] and sv.pausa_do_curso() == ""
+    assert sv.robo.ler_estado()["treino_depois_da_suspensao"] is True      # a 1ª coisa dele, na volta, é o treino
     # Pausado pelo Rafael quando o curso começa: no fim, continua pausado.
     monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", True)
     sv.alterar_config(robo_pausado=True, robo_pausa_motivo="")
