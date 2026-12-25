@@ -6,6 +6,7 @@ import io
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -533,6 +534,45 @@ def test_os_textos_do_estilo_seguem_da_frase_que_ja_abriu_sozinha(monkeypatch):
     # Sem a cena, o Dinâmico abre com a frase, como antes.
     marcas = estilos_da_edicao.marcas_da_ia("v.mp4", estilos_da_edicao.DINAMICO, "Sandália", [], 12.0, {"gancho": "Sua casa vai entender"})
     assert "O 1º texto é esta frase" in pedidos[-1] and marcas["textos"][0]["texto"] == "Sua casa vai entender"
+
+
+def test_o_desenho_em_mais_pedacos_tem_todos_os_quadros_na_ordem(tmp_path):
+    # Os quadros em que a tela se abre custam várias vezes os da tela parada: em pedaços curtos, nenhum núcleo fica com todos eles.
+    pytest.importorskip("cv2")
+    if not shutil.which("ffmpeg"):
+        pytest.skip("sem o ffmpeg")
+    import numpy
+    destino, programa = str(tmp_path / "v.mp4"), tmp_path / "cinzas.py"
+    # Num processo só dele, como no robô: os pedaços nascem de um processo em que o OpenCV ainda não abriu as threads.
+    programa.write_text(CINZAS, encoding="utf-8")
+    subprocess.run([sys.executable, str(programa), destino], check=True, timeout=100,
+                   env=dict(os.environ, PYTHONPATH=os.path.dirname(videos.__file__)))
+    saida = subprocess.run(["ffmpeg", "-v", "error", "-i", destino, "-vf", "scale=2:2", "-pix_fmt", "gray", "-f", "rawvideo", "-"],
+                           capture_output=True).stdout
+    tons = numpy.frombuffer(saida, dtype=numpy.uint8).reshape(-1, 4).mean(axis=1)
+    assert len(tons) == 47 and list(tons) == sorted(tons) and tons[-1] - tons[0] > 150
+    # O zíper parado, que é o mesmo em mais da metade dos quadros, é feito uma vez só.
+    import desenho_da_cena
+    caminho = tmp_path / "quadro.png"
+    caminho.write_bytes(_quadro())
+    revela, duracao = cena_da_frase.tempos(FRASE, "ziper")
+    cena = desenho_da_cena.Cena({"quadro": str(caminho), "cena": "ziper", "cor": [40, 60, 170], "frase": cena_da_frase.partes_da_frase(FRASE),
+                                 "revela": revela, "duracao": duracao})
+    com, cena.fechado = cena.no_tempo(0.9), None
+    assert (com == cena.no_tempo(0.9)).all()
+
+
+CINZAS = """
+import sys
+import numpy
+import desenho_dos_estilos as base
+
+def cinzas(plano, de, ate):
+    for k in range(de, ate):
+        yield numpy.full((base.ALTURA, base.LARGURA, 3), 20 + 4 * k, numpy.uint8)
+
+assert base.em_pedacos(cinzas, {}, 47, sys.argv[1], 4, 8) == 47
+"""
 
 
 # --- Uma música só, da capa ao fim ---

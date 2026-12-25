@@ -760,8 +760,11 @@ def _corrida(p):
     return de + (LARGURA + 130 - de) * corre, max(0.0, (p - 0.45) / 0.55) ** 2.2
 
 
-def _com_o_ziper(imagem, panos, t, p, por_quadro):
-    """O vídeo por baixo do tecido (panos, o de cima já com a frase): o cursor corre, e as duas partes se abrem atrás dele."""
+def _o_tecido(cobres, p):
+    """
+    Com o cursor em p: de cada parte do tecido (cobres: onde a de cima e a de baixo cobrem), (de onde vem cada ponto dela, o
+    quanto ela cobre, o escuro da dobra), e o quanto a sombra das duas escurece o vídeo.
+    """
     x, longe = _corrida(p)
     colunas, linha = np.arange(LARGURA, dtype=np.float32), videos.px(LINHA_DO_ZIPER)
     atras = np.maximum(x - 26 - colunas, 0)
@@ -771,19 +774,29 @@ def _com_o_ziper(imagem, panos, t, p, por_quadro):
     ladeira = np.clip(np.abs(np.gradient(abre)), 0, 1.4)
     yy, xx = np.mgrid[0:ALTURA, 0:LARGURA].astype(np.float32)
     partes, tapa = [], np.zeros((ALTURA, LARGURA), np.float32)
-    for (cor, cobre), lado in zip(panos, (1, -1)):
+    for cobre, lado in zip(cobres, (1, -1)):
         de = yy + lado * abre[None, :]
-        cor = cv2.remap(cor, xx, de, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
         cobre = cv2.remap(cobre, xx, de, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         # O tecido escurece na dobra, onde ele vira.
         escuro = 1 - 0.34 * ladeira[None, :] * np.exp(-np.abs(de - linha) / 210)
-        partes.append((cor.astype(np.float32) * escuro[..., None], cobre))
+        partes.append(((xx, de), cobre[..., None], escuro[..., None]))
         tapa = np.maximum(tapa, cobre)
     sombra = cv2.GaussianBlur(cv2.resize(tapa, (LARGURA // 4, ALTURA // 4), interpolation=cv2.INTER_AREA), (0, 0), 9)
-    pronta = imagem.astype(np.float32) * (1 - 0.62 * np.clip(cv2.resize(sombra, (LARGURA, ALTURA)) * 1.25, 0, 1))[..., None]
-    for cor, cobre in partes[::-1]:
-        pronta = pronta * (1 - cobre[..., None]) + cor * cobre[..., None]
+    return partes, (1 - 0.62 * np.clip(cv2.resize(sombra, (LARGURA, ALTURA)) * 1.25, 0, 1))[..., None]
+
+
+def _com_o_ziper(imagem, panos, t, p, por_quadro, fechado=None):
+    """
+    O vídeo por baixo do tecido (panos, o de cima já com a frase): o cursor corre, e as duas partes se abrem atrás dele. fechado:
+    o _o_tecido do zíper parado (p = 0), que é o mesmo em mais da metade dos quadros.
+    """
+    partes, sombra = fechado if fechado and p <= 0 else _o_tecido([cobre for _cor, cobre in panos], p)
+    pronta = imagem.astype(np.float32) * sombra
+    for (cor, _cobre), ((xx, de), cobre, escuro) in list(zip(panos, partes))[::-1]:
+        cor = cv2.remap(cor, xx, de, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT).astype(np.float32) * escuro
+        pronta = pronta * (1 - cobre) + cor * cobre
     pronta = np.clip(pronta, 0, 255).astype(np.uint8)
+    x, linha = _corrida(p)[0], videos.px(LINHA_DO_ZIPER)
     if x < LARGURA + 120:
         # O puxador fica para trás de para onde o cursor corre, e balança um pouco com ele parado.
         anda = x - _corrida(min(max(0.0, p - por_quadro), 1.0))[0]
@@ -812,6 +825,7 @@ class Cena:
         escura = ESCURIDAO.get(self.cena)
         self.no_escuro = _no_escuro(_na_menor(self.quadro), escura) if escura else None
         self.tampa = {CAIXA: _a_tampa, LIVRO: _capa_dura, ZIPER: _os_panos}.get(self.cena, lambda cor: None)(plano.get("cor"))
+        self.fechado = _o_tecido([cobre for _cor, cobre in self.tampa], 0.0) if self.cena == ZIPER else None
         # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar. Na caixa e no livro, o do
         # selo dourado; no tecido, o do zíper.
         meio = {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA, LIVRO: MEIO_NO_LIVRO, ZIPER: MEIO_NO_ZIPER}.get(self.cena, MEIO_DA_FRASE)
@@ -867,7 +881,7 @@ class Cena:
             cima = cima.copy()
             self.frase.no_quadro(cima, da_frase, fica=True)
             por_quadro = -1 / QUADROS / self.fecha if self.fecha else 1 / QUADROS / REVELACAO[ZIPER]
-            pronta = _com_o_ziper(imagem, ((cima, cobre), de_baixo), t, p, por_quadro)
+            pronta = _com_o_ziper(imagem, ((cima, cobre), de_baixo), t, p, por_quadro, self.fechado)
         else:
             tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)
             self.frase.no_quadro(tapa, da_frase, fica=True)
@@ -878,15 +892,26 @@ class Cena:
         return quadro
 
 
+# Os quadros em que a tela se abre custam várias vezes os da tela parada: em pedaços curtos, os núcleos os dividem.
+PARTES, PEDACOS = 4, 8
+_prontas = {}
+
+
 def _os_quadros(plano, de, ate):
-    cena = Cena(plano)
+    cena = _prontas.get("cena") or Cena(plano)
     for k in range(de, ate):
         yield cena.no_tempo(k / QUADROS)
 
 
 def desenhar(plano, destino):
     """A cena inteira em destino, sem som, em pedaços ao mesmo tempo. Devolve quantos quadros."""
-    return base.em_pedacos(_os_quadros, plano, max(2, round(plano["duracao"] * QUADROS)), destino)
+    # Um núcleo só no preparo: os pedaços nascem deste processo, e as threads do OpenCV não passam para eles.
+    cv2.setNumThreads(1)
+    _prontas["cena"] = Cena(plano)      # preparada uma vez, para todos os pedaços
+    try:
+        return base.em_pedacos(_os_quadros, plano, max(2, round(plano["duracao"] * QUADROS)), destino, PARTES, PEDACOS)
+    finally:
+        _prontas.clear()
 
 
 def main(argumentos):
