@@ -8,9 +8,12 @@ import java.net.SocketTimeoutException;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.cert.Certificate;
+import java.security.cert.X509Certificate;
 import java.security.interfaces.RSAPublicKey;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
 import org.json.JSONException;
@@ -50,11 +53,24 @@ final class GoogleTv extends Tv {
     private static final int QUEM_DIGITA = 1;
     private static final Mensagem SEIS_HEXA = new Mensagem().com(1, 3).com(2, 6);
 
-    /** A pessoa pode demorar a olhar para a TV e digitar. */
     private static final int ESPERA_DA_TV = 10_000;
+    private static final Pattern NOME_DA_TV = Pattern.compile("CN=((?:[^,\\\\]|\\\\.)+)");
 
     GoogleTv(Rede rede, Identidade identidade, String endereco) {
         super(rede, identidade, endereco);
+    }
+
+    /**
+     * O nome e o número dela, que estão no certificado com que se apresenta: "atvremote/modelo/modelo/Nome da TV/número" ou, nas
+     * antigas, o nome num campo e o número no outro.
+     */
+    static String[] nomeEId(Rede rede, Identidade identidade, String endereco) throws IOException {
+        try (SSLSocket tv = identidade.ligar(rede, endereco, CODIGO)) {
+            String quem = ((X509Certificate) tv.getSession().getPeerCertificates()[0]).getSubjectX500Principal().getName();
+            Matcher nome = NOME_DA_TV.matcher(quem);
+            String[] partes = nome.find() ? nome.group(1).split("/") : new String[] {quem};
+            return new String[] {partes.length > 2 ? partes[partes.length - 2] : "Google TV", partes[partes.length - 1]};
+        }
     }
 
     @Override public boolean ligar(Pessoa pessoa) throws IOException, InterruptedException {

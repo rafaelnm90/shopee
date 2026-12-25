@@ -6,11 +6,14 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.DatagramSocket;
 import java.net.Socket;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.json.JSONObject;
 
 /**
- * As TVs do ajudante fora do celular, para os testes: `ligar TIPO ENDERECO` pede o código no teclado, e `olhar TIPO ENDERECO`
- * mostra o que a TV conta. A identidade do celular fica no arquivo identidade.p12 desta pasta.
+ * As TVs do ajudante fora do celular, para os testes: `procurar MEU_ENDERECO` acha as da rede, `ligar TIPO ENDERECO` pede o
+ * código no teclado, `olhar TIPO ENDERECO` mostra o que a TV conta e `cast ENDERECO`, só o que o Google Cast dela conta. A
+ * identidade do celular fica no arquivo identidade.p12 da pasta em que ele roda.
  */
 public final class Olhar {
     private static final Rede REDE = new Rede() {
@@ -24,7 +27,19 @@ public final class Olhar {
     };
 
     public static void main(String[] args) throws Exception {
-        Tv tv = Tv.de(new JSONObject().put("tipo", args[1]).put("endereco", args[2]), REDE, Identidade.em(new File("identidade.p12")));
+        Identidade identidade = Identidade.em(new File("identidade.p12"));
+        if (args[0].equals("procurar")) {
+            Procura.procurar(REDE, identidade, args[1]).forEach(System.out::println);
+            return;
+        }
+        if (args[0].equals("cast")) {
+            Map<String, Object> vista = new LinkedHashMap<>();
+            JSONObject cru = new JSONObject();
+            Cast.olhar(REDE, identidade, args[1], vista, cru);
+            System.out.println(new JSONObject(vista) + " " + cru);
+            return;
+        }
+        Tv tv = Tv.de(new JSONObject().put("tipo", args[1]).put("endereco", args[2]), REDE, identidade);
         if (args[0].equals("olhar")) {
             System.out.println(new JSONObject(tv.olhar()));
             return;

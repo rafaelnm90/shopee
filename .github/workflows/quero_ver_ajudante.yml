@@ -49,50 +49,36 @@ jobs:
           sleep 40
           echo "== pacotes"; "$ADB" shell pm list packages | grep -iE "remote|cast|shell|tv|gms" | sort
           echo "== portas"; "$ADB" shell "cat /proc/net/tcp /proc/net/tcp6" | awk '$4=="0A"{split($2,a,":"); print strtonum("0x" a[2])}' | sort -nu
-          "$ADB" forward tcp:6466 tcp:6466; "$ADB" forward tcp:6467 tcp:6467; "$ADB" forward tcp:8009 tcp:8009; "$ADB" forward tcp:8008 tcp:8008
-          pip install -q androidtvremote2 2>&1 | tail -1
-          cat > par.py <<'PY'
-          import asyncio, logging, subprocess, re, sys
-          logging.basicConfig(level=logging.DEBUG)
-          from androidtvremote2 import AndroidTVRemote
-          async def main():
-              r = AndroidTVRemote("teste", "cert.pem", "key.pem", "127.0.0.1")
-              await r.async_generate_cert_if_missing()
-              print("nome e mac:", await r.async_get_name_and_mac())
-              await r.async_start_pairing()
-              await asyncio.sleep(4)
-              adb = sys.argv[1]
-              subprocess.run([adb, "shell", "uiautomator", "dump", "/sdcard/t.xml"])
-              xml = subprocess.run([adb, "shell", "cat", "/sdcard/t.xml"], capture_output=True, text=True).stdout
-              textos = [t for t in re.findall(r'text="([^"]+)"', xml)]
-              print("na tela:", textos)
-              codigo = "".join(re.findall(r"[0-9A-F]", next((t for t in textos if re.fullmatch(r"[0-9A-Fa-f ]{6,12}", t)), "").upper()))
-              print("codigo:", codigo)
-              if len(codigo) == 6:
-                  await r.async_finish_pairing(codigo)
-                  await r.async_connect()
-                  await asyncio.sleep(5)
-                  print("aberto:", r.current_app, "ligada:", r.is_on, r.device_info)
-          asyncio.run(main())
-          PY
-          timeout 90 python3 par.py "$ADB" || true
-          "$ADB" exec-out screencap -p > tela.png; ls -la tela.png
-          echo "== o ajudante"
+          export ANDROID_HOME="$SDK"
           curl -sSo json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
           mkdir -p classes && javac --release 17 -cp json.jar -d classes quero_ver/ajudante/src/quero/ver/ajudante/tv/*.java quero_ver/ajudante/testes/Olhar.java
-          java -cp classes:json.jar quero.ver.ajudante.tv.Olhar olhar google 127.0.0.1 2>&1 | head -8
-          mkfifo codigo
-          java -cp classes:json.jar quero.ver.ajudante.tv.Olhar ligar google 127.0.0.1 < codigo 2>&1 | head -12 &
+          bash quero_ver/ajudante/montar.sh quero_ver/ajudante/testes/tocador tocador.apk 2>&1 | tail -5
+          olhar() { timeout 40 java -cp classes:json.jar quero.ver.ajudante.tv.Olhar "$@" 2>&1 | grep -vE "^\s+at " | cut -c1-1500; }
+          "$ADB" forward tcp:6467 tcp:6467; "$ADB" forward tcp:8009 tcp:8009
+          # A porta dos comandos atende pelo endereço de rede da TV, e não pelo de dentro dela.
+          "$ADB" forward tcp:16466 tcp:6466; "$ADB" emu redir add tcp:6466:6466
+          "$ADB" shell dumpsys package com.google.android.tv.remote.service | grep -E "versionName|lastUpdate"
+          "$ADB" shell dumpsys package com.google.android.apps.mediashell | grep -E "versionName"
+          "$ADB" shell "netstat -ltnp 2>/dev/null || ss -ltnp" | grep -E "646|80[0-9][0-9]"
+          for p in 6466 16466; do echo "== TLS $p"; timeout 10 openssl s_client -connect 127.0.0.1:$p < /dev/null 2>&1 | grep -E "subject|issuer|Protocol|Cipher|Acceptable|CN|error|errno|alert|read|client cert" | head -14; done
+          echo "== cast, antes"; olhar cast 127.0.0.1
+          "$ADB" install -r tocador.apk
+          tocar() { "$ADB" shell "am start -n quero.ver.tocador/.Tocador $*" > /dev/null; sleep 6; }
+          tocar "--es titulo Dark --es mais Segredos --ei posicao 600 --ei duracao 3000"; echo "== cast, tocando"; olhar cast 127.0.0.1
+          "$ADB" shell dumpsys media_session | grep -E "package=|state=|metadata|active=" | head
+          tocar "--es titulo Dark --es mais Segredos --ei posicao 660 --ei duracao 3000 --ez pausa true"; echo "== cast, em pausa"; olhar cast 127.0.0.1
+          "$ADB" shell input keyevent HOME; sleep 5; echo "== cast, na tela inicial"; olhar cast 127.0.0.1
+          echo "== o controle"
+          "$ADB" logcat -c
+          mkfifo codigo; (olhar ligar google 127.0.0.1 < codigo | head -12) &
           exec 3> codigo; sleep 8
           "$ADB" shell uiautomator dump /sdcard/t.xml > /dev/null; "$ADB" shell cat /sdcard/t.xml > tela.xml; grep -oE 'text="[^"]+"' tela.xml
-          echo 000000 >&3; sleep 1
+          "$ADB" exec-out screencap -p > tela.png
           grep -oE 'text="[0-9A-Fa-f ]{6,12}"' tela.xml | head -1 | tr -cd '0-9A-F' >&3; echo >&3; sleep 4; exec 3>&-
-          for app in "" com.android.tv.settings com.google.android.youtube.tv; do
-            [ -n "$app" ] && "$ADB" shell monkey -p "$app" 1 > /dev/null 2>&1 && sleep 6
-            java -cp classes:json.jar quero.ver.ajudante.tv.Olhar olhar google 127.0.0.1 2>&1 | head -8
-          done
-          "$ADB" shell input keyevent SLEEP; sleep 4
-          java -cp classes:json.jar quero.ver.ajudante.tv.Olhar olhar google 127.0.0.1 2>&1 | head -8
+          olhar olhar google 127.0.0.1
+          "$ADB" logcat -d | grep -iE "remote|atv|6466|ssl|polo" | grep -viE "RemoteCallback|remoteviews" | cut -c1-260 | tail -60
+          tocar "--es titulo Dark"; olhar olhar google 127.0.0.1
+          "$ADB" shell input keyevent SLEEP; sleep 4; olhar olhar google 127.0.0.1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
