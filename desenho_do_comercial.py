@@ -9,8 +9,11 @@ A medida da cena é o produto: 1 é a largura dele (no alto e estreito, a altura
 para cima e o z para a câmera; o produto fica em z = 0, com o pé em y = 0. As contas da luz são em luz linear, na ordem de cores
 do OpenCV (BGR).
 
-O plano (JSON): {"foto": o PNG do produto recortado, com transparência, "inclinacao": de quantos graus acima a foto o vê, "duracao":
-s, "escala": 1 (menor nos testes), "tomadas": [{"cenario": um de CENARIOS, "parede": "#rrggbb", "lado": 1 ou -1 (para onde o sol
+O produto que não fica de pé (o chinelo, a roupa dobrada) vai deitado numa mesa e visto de cima (CenarioDeCima): a mesma conta, com a
+mesa no lugar da parede, logo atrás dele.
+
+O plano (JSON): {"foto": o PNG do produto recortado, com transparência, "inclinacao": de quantos graus acima a foto o vê, "deitado":
+true ou false, "duracao": s, "escala": 1 (menor nos testes), "tomadas": [{"cenario": um de CENARIOS, "parede": "#rrggbb", "lado": 1 ou -1 (para onde o sol
 vai), "semente": número, "comeca", "fim": s, "de", "ate": [x, y, z] da câmera, "olha", "olha_ate": [x, y] para onde ela olha,
 "giro", "giro_ate": graus, "luz": {"chega": [s, duração]} ou {"vai": [s, duração]}, para o sol que entra ou sai da cena}]}.
 Pedido do Rafael (25/12/2026): DECISOES.md, Shopee Vídeo.
@@ -36,6 +39,7 @@ FOCO = 2700                             # px: a lente longa das fotos de produto
 ATE_A_PAREDE, ATE_A_BEIRA = 0.62, 0.30  # do produto à parede, atrás dele, e à beira da bancada, na frente
 ABERTURA = 0.045                        # da lente: quanto o que está longe do produto desfoca
 FUNDURA = 0.34                          # do produto, para a sombra dele: a foto só mostra a frente
+ESPESSURA = 0.055                       # do produto deitado na mesa e visto de cima
 
 
 # --- As contas pequenas ---
@@ -250,16 +254,17 @@ SOMBRAS = {"palmeira": _palmeira, "ramos": _ramos, "janela": _janela, "persiana"
 
 # --- Os cenários ---
 # A parede e a bancada (a superfície, a cor da bancada), o que faz a sombra, para onde o sol vai (com o lado 1, para a direita, para
-# baixo e para a parede), a cor do sol e a do céu, em luz linear e em BGR, e quanto a beirada da sombra é macia (px do molde).
+# baixo e para a parede), a cor do sol e a do céu, em luz linear e em BGR, quanto a beirada da sombra é macia (px do molde) e, com o
+# produto deitado e visto de cima, quanto o molde anda (em partes dele) para o sol cair no produto, e não a sombra.
 CENARIOS = {
     "pedra": {"parede": "reboco", "bancada": "pedra", "cor": "#cdbda4", "sombra": "palmeira", "vai": (0.62, -0.78, -0.52),
-              "sol": (0.845, 1.10, 1.28), "ceu": (0.40, 0.344, 0.296), "macia": 4.5},
+              "sol": (0.845, 1.10, 1.28), "ceu": (0.40, 0.344, 0.296), "macia": 4.5, "de_cima": (0.17, 0.06)},
     "madeira": {"parede": "reboco", "bancada": "madeira", "cor": "#a9784e", "sombra": "janela", "vai": (0.60, -0.70, -0.60),
-                "sol": (0.74, 1.02, 1.34), "ceu": (0.36, 0.33, 0.29), "macia": 5.0},
+                "sol": (0.74, 1.02, 1.34), "ceu": (0.36, 0.33, 0.29), "macia": 5.0, "de_cima": (0.0, 0.0)},
     "marmore": {"parede": "reboco", "bancada": "marmore", "cor": "#d9d6d1", "sombra": "ramos", "vai": (0.62, -0.78, -0.52),
-                "sol": (0.95, 1.08, 1.18), "ceu": (0.45, 0.42, 0.39), "macia": 4.5},
+                "sol": (0.95, 1.08, 1.18), "ceu": (0.45, 0.42, 0.39), "macia": 4.5, "de_cima": (0.02, 0.05)},
     "cimento": {"parede": "cimento", "bancada": "cimento", "cor": "#9b9a97", "sombra": "persiana", "vai": (0.60, -0.70, -0.60),
-                "sol": (0.80, 1.05, 1.30), "ceu": (0.52, 0.47, 0.43), "macia": 5.0},
+                "sol": (0.80, 1.05, 1.30), "ceu": (0.52, 0.47, 0.43), "macia": 5.0, "de_cima": (0.0, 0.0)},
 }
 
 
@@ -292,30 +297,30 @@ class Sol:
     """A direção da luz e o molde da sombra, um quadrado de frente para ela, que cobre a cena inteira."""
     POR_UNIDADE, LADO = 420, 1500
 
-    def __init__(self, vai, lado, escala):
+    def __init__(self, vai, lado, escala, desvio=(0, 0)):
         self.vai = unidade((vai[0] * lado, vai[1], vai[2]))
         self.a = unidade(np.cross(self.vai, [0, 1, 0]))
         self.b = np.cross(self.a, self.vai)
         self.por_unidade, self.lado, self.para = self.POR_UNIDADE * escala, round(self.LADO * escala), lado
+        self.meio = [(0.5 + anda) * self.lado for anda in desvio]
 
     def no_molde(self, plano):
         """Do ponto (u, v, 1) do plano ao pixel do molde."""
-        meio, k = self.lado / 2, self.por_unidade * self.para
-        return np.array([[k * (plano.u @ self.a), k * (plano.v @ self.a), k * (plano.origem @ self.a) + meio],
+        k = self.por_unidade * self.para
+        return np.array([[k * (plano.u @ self.a), k * (plano.v @ self.a), k * (plano.origem @ self.a) + self.meio[0]],
                          [-self.por_unidade * (plano.u @ self.b), -self.por_unidade * (plano.v @ self.b),
-                          -self.por_unidade * (plano.origem @ self.b) + meio], [0, 0, 1.0]])
+                          -self.por_unidade * (plano.origem @ self.b) + self.meio[1]], [0, 0, 1.0]])
 
     def de(self, x, y, z):
         """O pixel do molde de cada ponto (x, y, z)."""
-        meio, k = self.lado / 2, self.por_unidade * self.para
-        return ((x * self.a[0] + y * self.a[1] + z * self.a[2]) * k + meio,
-                -(x * self.b[0] + y * self.b[1] + z * self.b[2]) * self.por_unidade + meio)
+        return ((x * self.a[0] + y * self.a[1] + z * self.a[2]) * self.por_unidade * self.para + self.meio[0],
+                -(x * self.b[0] + y * self.b[1] + z * self.b[2]) * self.por_unidade + self.meio[1])
 
 
 class Produto:
-    """A foto recortada, de pé em z = 0: a cor em luz linear, o contorno e o volume."""
+    """A foto recortada, de pé em z = 0: a cor em luz linear, o contorno e o volume (menos, no deitado na mesa)."""
 
-    def __init__(self, caminho, inclinacao):
+    def __init__(self, caminho, inclinacao, deitado=False):
         foto = cv2.imread(caminho, cv2.IMREAD_UNCHANGED)
         self.contorno = foto[:, :, 3].astype(np.float32) / 255
         self.cor = np.power(foto[:, :, :3].astype(np.float32) / 255, 2.2)
@@ -328,7 +333,8 @@ class Produto:
         self.por_unidade = max(self.direita - self.esquerda, (self.pe - self.alto) / ALTURA_DO_PRODUTO)
         self.meio, self.inclinacao = (self.esquerda + self.direita) / 2, inclinacao
         da_beira = cv2.distanceTransform(dentro.astype(np.uint8), cv2.DIST_L2, 5) / self.por_unidade
-        self.volume = cv2.GaussianBlur(np.sqrt(np.clip(da_beira / 0.11, 0, 1)) * 0.10, (0, 0), 0.0026 * self.por_unidade + 0.3)
+        self.volume = cv2.GaussianBlur(np.sqrt(np.clip(da_beira / 0.11, 0, 1)) * (0.045 if deitado else 0.10), (0, 0),
+                                       0.0026 * self.por_unidade + 0.3)
         self.na_foto = np.array([[self.por_unidade, 0, self.meio], [0, -self.por_unidade, self.pe], [0, 0, 1.0]])
         self.origem, self.u, self.v = np.zeros(3), np.array([1.0, 0, 0]), np.array([0, 1.0, 0])
         self._menor = (cv2.resize(self.cor, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA),
@@ -398,6 +404,19 @@ class Produto:
         escuro = sum(cv2.GaussianBlur(pegada, (0, 0), raio * um) * forca for raio, forca in ((0.009, 0.72), (0.040, 0.45), (0.09, 0.25)))
         return cv2.GaussianBlur(livre, (0, 0), 0.0053 * um), 1 - np.clip(escuro, 0, 1) * 0.95
 
+    def sombra_deitado(self, sol, mesa, altura, largura):
+        """(quanto do sol, quanto do céu) chega na mesa em volta do produto deitado nela, de 0 a 1."""
+        volta, vai, cobertos = np.linalg.inv(mesa.na_textura), sol.vai, []
+        for k in range(7):                  # o volume dele em fatias, da mesa para cima
+            anda = -ESPESSURA * k / 6 / vai[2]
+            na_fatia = self.na_foto @ np.array([[1, 0, -anda * vai[0]], [0, -1, -anda * vai[1]], [0, 0, 1.0]])
+            cobertos.append(cv2.warpPerspective(self.contorno, na_fatia @ volta, (largura, altura),
+                                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderValue=0))
+        livre, um = 1 - np.max(cobertos, 0), mesa.na_textura[0, 0]
+        escuro = sum(cv2.GaussianBlur(cobertos[0], (0, 0), raio * um) * forca
+                     for raio, forca in ((0.008, 0.45), (0.030, 0.40), (0.085, 0.30)))
+        return cv2.GaussianBlur(livre, (0, 0), 0.0062 * um), 1 - np.clip(escuro, 0, 1) * 0.92
+
 
 class Cenario:
     """A parede, o tampo e a frente da bancada, com a sombra do produto já no lugar."""
@@ -412,7 +431,12 @@ class Cenario:
         self.tampo = self._plano(bancada, cor, (0, 0, 0), (1, 0, 0), (0, 0, 1), (-1.5, -ATE_A_PAREDE), (3.0, ATE_A_PAREDE + ATE_A_BEIRA),
                                  950, semente + 100)
         self.frente = self._plano(bancada, cor, (0, 0, ATE_A_BEIRA), (1, 0, 0), (0, -1, 0), (-1.5, 0), (3.0, 1.3), 900, semente + 112)
+        self.planos = (self.parede, self.tampo, self.frente)
         self._sombras(produto)
+
+    def distancia(self, camera):
+        """Da câmera ao produto, para a lente."""
+        return math.hypot(camera.lugar[1] - 0.15, camera.lugar[2] - 0.03)
 
     def _plano(self, superficie, cor, origem, u, v, canto, tamanho, por_unidade, semente):
         por_unidade *= self.escala
@@ -455,6 +479,24 @@ class Cenario:
         return molde
 
 
+class CenarioDeCima(Cenario):
+    """O produto deitado numa mesa e visto de cima: uma superfície só, logo embaixo dele."""
+
+    def __init__(self, tomada, produto, escala):
+        self.jeito, self.escala = CENARIOS[tomada["cenario"]], escala
+        self.sol = Sol(self.jeito["vai"], tomada.get("lado", 1), escala, self.jeito["de_cima"])
+        self.luz_do_sol, self.luz_do_ceu = np.float32(self.jeito["sol"]), np.float32(self.jeito["ceu"])
+        mesa = self._plano(self.jeito["bancada"], self.jeito["cor"], (0, 0, -ESPESSURA), (1, 0, 0), (0, -1, 0), (-1.35, -1.95),
+                           (2.7, 3.3), 880, tomada.get("semente", 5) + 100)
+        livre, aberto = produto.sombra_deitado(self.sol, mesa, *mesa.sol.shape[:2])
+        mesa.sol *= (livre * aberto ** 0.6)[..., None]
+        mesa.ceu *= aberto[..., None]
+        self.planos = (mesa,)
+
+    def distancia(self, camera):
+        return camera.lugar[2]
+
+
 class Filme:
     """O comercial: cada quadro dele, pelo plano."""
     DESFOQUES = ((1.6, 1), (4, 2), (9, 4), (20, 8))         # px da tela, e quanto a imagem encolhe para ir mais depressa
@@ -463,7 +505,7 @@ class Filme:
     def __init__(self, plano):
         self.plano, self.escala = plano, float(plano.get("escala", 1))
         self.largura, self.altura = round(LARGURA * self.escala), round(ALTURA * self.escala)
-        self.produto = Produto(plano["foto"], float(plano.get("inclinacao", 0)))
+        self.produto = Produto(plano["foto"], float(plano.get("inclinacao", 0)), bool(plano.get("deitado")))
         self._cenarios = {}
         for tomada in plano["tomadas"]:
             self.cenario(tomada)
@@ -477,7 +519,7 @@ class Filme:
     def cenario(self, tomada):
         chave = tuple(str(tomada.get(campo)) for campo in ("cenario", "parede", "lado", "semente"))
         if chave not in self._cenarios:
-            self._cenarios[chave] = Cenario(tomada, self.produto, self.escala)
+            self._cenarios[chave] = (CenarioDeCima if self.plano.get("deitado") else Cenario)(tomada, self.produto, self.escala)
         return self._cenarios[chave]
 
     def tomada(self, t):
@@ -507,18 +549,18 @@ class Filme:
         cenario, camera, (chegou, ceu) = self.cenario(tomada), self.camera(tomada, t), self._luz(tomada, t)
         molde = 0.10 * ceu + 0.90 * cenario.molde(t + tomada["comeca"], chegou)
         imagem, longe = self._cena(cenario, camera, molde, ceu)
-        ate_o_produto = math.hypot(camera.lugar[1] - 0.15, camera.lugar[2] - 0.03)
+        ate_o_produto = cenario.distancia(camera)
         imagem = self._desfocada(imagem, longe, camera, ate_o_produto)
         self._com_o_produto(imagem, cenario, camera, molde, ceu)
         self._com_a_poeira(imagem, cenario.sol, camera, molde, t, ate_o_produto)
         return self._revelada(imagem, t)
 
     def _cena(self, cenario, camera, molde, ceu):
-        """(a parede e a bancada na tela, a que distância está cada pixel)."""
+        """(a parede e a bancada, ou a mesa, na tela, a que distância está cada pixel)."""
         tela, imagem, longe = (self.largura, self.altura), None, None
         linha, coluna = np.mgrid[0:self.altura, 0:self.largura].astype(np.float32)
         jeito = {"flags": cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP}
-        for plano in (cenario.parede, cenario.tampo, cenario.frente):
+        for plano in cenario.planos:
             volta = np.linalg.inv(camera.ve(plano.origem, plano.u, plano.v))
             na_textura = plano.na_textura @ volta
             do_ceu, do_sol = (cv2.warpPerspective(luz, na_textura, tela, **jeito) for luz in (plano.ceu, plano.sol))
