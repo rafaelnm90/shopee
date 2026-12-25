@@ -91,15 +91,32 @@ async function dono(metodo, caminho, corpo) {
 const ajudante = async () => (await dono("GET", "ajudante")).ligados[0];
 const naLista = async (id) => (await dono("POST", "trocar", { desde: 0, mudancas: [] })).itens.find((i) => i.id === `titulos/${id}`)?.dados;
 
+const chromeNaFrente = async () => (celular.shell("am start -n com.android.chrome/com.google.android.apps.chrome.Main"), esperar(2500));
+
+/** O Chrome novo em folha faz as perguntas dele antes de mostrar a primeira página. Os avisos, quem já o usa já respondeu. */
+async function estrearOChrome() {
+  celular.shell("pm grant com.android.chrome android.permission.POST_NOTIFICATIONS");
+  await chromeNaFrente();
+  for (const fim = Date.now() + 60_000; Date.now() < fim; await esperar(1500)) {
+    const tela = celular.tela();
+    if (tela.some((no) => /Personalizar e controlar o Google Chrome/.test(no.texto))) return;
+    const pular = tela.find((no) => /^(Usar sem uma conta|Continuar sem uma conta|Agora não|Não, obrigado|Entendi|Mais)$/i.test(no.texto));
+    if (pular) await celular.tocarEm(pular);
+  }
+  dizer("o Chrome ficou em:", celular.escrito());
+}
+
 /** Passa pelas telas do celular até o aplicativo estar instalado, como a pessoa faria. */
 async function instalar() {
+  let permitido = 0;
   const passos = [
     [/^(Fazer (o )?download mesmo assim|Baixar mesmo assim|Fazer download)$/i],
     [/^Configurações$/i],
+    // Ao permitir, o Android fecha o Chrome e, logo depois, põe a pergunta de instalar na frente: voltar antes a tiraria.
     [/^Permitir (desta|dessa) fonte$/i, async (no) => {
       const chave = celular.tela().find((n) => n.classe === "Switch");
       if (!chave?.marcado) await celular.tocarEm(chave || no);
-      celular.shell("input keyevent BACK");
+      else if (++permitido > 4) celular.shell("input keyevent BACK");
     }],
     [/^(Instalar|Continuar)$/i],
     [/^Abrir$/i],
@@ -130,24 +147,28 @@ try {
   dizer("Chrome", celular.shell("dumpsys package com.android.chrome | grep -m1 versionName"), "|", celular.shell("ip -4 addr show wlan0 | grep inet || true"));
   tv.adb("install", "-r", "tocador.apk");
 
-  /* O Quero Ver no Chrome do celular. Quem já usa o Chrome já respondeu se ele pode mandar avisos. */
-  celular.shell("pm grant com.android.chrome android.permission.POST_NOTIFICATIONS");
+  /* O Quero Ver no Chrome do celular. */
   const ligado = (await _android.devices()).find((d) => d.serial() === CELULAR);
-  const contexto = await ligado.launchBrowser();
-  const pagina = contexto.pages()[0] || (await contexto.newPage());
-  pagina.setDefaultTimeout(30_000);
-  const botao = (nome, onde = pagina) => onde.getByRole("button", { name: nome, exact: typeof nome === "string" });
+  let contexto, pagina;
+  async function abrirOQueroVer(tela = "") {
+    contexto = await ligado.launchBrowser();
+    pagina = contexto.pages()[0] || (await contexto.newPage());
+    pagina.setDefaultTimeout(30_000);
+    await pagina.goto(casa.endereco + tela);
+  }
+  const botao = (nome) => pagina.getByRole("button", { name: nome, exact: typeof nome === "string" });
   const elo = (nome) => pagina.getByRole("link", { name: nome, exact: typeof nome === "string" });
   /** O toque que chama o ajudante: a página não muda, e não há o que esperar dela. */
   const chamar = (nome) => botao(nome).click({ noWaitAfter: true });
-  const chromeNaFrente = async () => (celular.shell("am start -n com.android.chrome/com.google.android.apps.chrome.Main"), esperar(2500));
-  await pagina.goto(casa.endereco);
+  await estrearOChrome();
+  await abrirOQueroVer();
   await primeiraVez({ pagina, botao });
   await pagina.getByRole("searchbox").fill("Duna");
   await botao("Pôr Duna na lista").click();
   await botao("Limpar a busca").click();
   await elo("Ajustes").click();
   await elo("Baixar o ajudante").scrollIntoViewIfNeeded();
+  await esperar(1500);
   celular.foto("ajustes");
 
   /* Baixar e instalar. */
@@ -160,8 +181,8 @@ try {
   dizer("instalado:", celular.escrito());
   celular.foto("instalado");
 
-  /* Ligar: o convite, a TV, o código e as permissões. */
-  await chromeNaFrente();
+  /* Ligar: o convite, a TV, o código e as permissões. O Chrome, que o Android fechou, abre de novo com a mesma lista. */
+  await abrirOQueroVer("/#ajustes");
   await chamar("Ligar o ajudante");
   await celular.achar("Eu marco sozinho o que você vê na TV");
   celular.foto("ligar");
