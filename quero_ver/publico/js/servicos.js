@@ -42,7 +42,8 @@ export function servicoPeloNome(nomeOriginal) {
   const conhecido = SERVICOS.find((s) => s.casa.test(nome));
   const servico = conhecido
     ? { s: conhecido.id, nome: conhecido.nome }
-    : { s: `x-${normalizar(nome).replace(/ /g, "-")}`, nome };
+    // "MGM Plus" e "MGM+" são o mesmo: o sinal e a palavra do fim não contam.
+    : { s: `x-${normalizar(nome.replace(/ plus$/i, "")).replace(/ /g, "-")}`, nome };
   if (canal) servico.canal = /apple/i.test(canal) ? "Apple TV" : "Prime Video";
   return servico;
 }

@@ -34,6 +34,8 @@ test("os nomes que o TMDB dá ao mesmo streaming viram um só", () => {
     ["disney", "disney", "paramount", "paramount", "apple", "apple", "globoplay", "claro", "claro"]);
   assert.deepEqual(servicoPeloNome("Reserva Imovision"), { s: "x-reserva-imovision", nome: "Reserva Imovision" });
   assert.deepEqual(servicoPeloNome("Telecine Amazon Channel"), { s: "telecine", nome: "Telecine", canal: "Prime Video" });
+  assert.deepEqual(["MGM Plus Amazon Channel", "MGM+ Apple TV Channel", "MGM+"].map(nome), Array(3).fill("x-mgm"));
+  assert.deepEqual(servicoPeloNome("Adrenalina Pura Apple TV channel"), { s: "x-adrenalina-pura", nome: "Adrenalina Pura", canal: "Apple TV" });
   assert.equal(servicoPeloNome("  "), null);
   assert.deepEqual(semRepetir([servicoPeloNome("HBO Max Amazon Channel"), servicoPeloNome("HBO Max")]), [{ s: "hbomax", nome: "HBO Max" }]);
   assert.equal(dadosDoServico("x-oldflix", "Oldflix").nome, "Oldflix");

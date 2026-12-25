@@ -202,7 +202,13 @@ export function criarTelaCatalogos() {
   function peDoTmdb(erro) {
     if (erro) return [recado("", explicar(erro), erro.motivo === "chave" ? ["Abrir os ajustes", "#ajustes"] : ["Tentar de novo", carregar])];
     if (carregando) return itens.length ? [h("p", { class: "apoio" }, "Carregando mais…")] : [quadrosVazios(12)];
-    if (!itens.length) return [recado("Nada por aqui", `${filtro.servico === "meus" ? "Os seus streamings não têm" : `${nomeDo(filtro.servico)} não tem`} título com esses filtros.`)];
+    if (!itens.length) {
+      const quem = filtro.servico === "meus" ? "Os seus streamings não têm" : `${nomeDo(filtro.servico)} não tem`;
+      // Há streaming que o TMDB não acompanha: dizer que ele "não tem título" enganaria quem o assina.
+      if (!idsPedidos().some((id) => servicos.some((s) => s.s === id)))
+        return [recado(`${quem} catálogo aqui`, "O TMDB, de onde vêm os catálogos, não acompanha esse streaming. Os títulos dele você acha pela busca, na sua lista.", ["Ir para a busca", "#lista"])];
+      return [recado("Nada por aqui", `${quem} título com esses filtros.`)];
+    }
     return temMais ? [h("button", { type: "button", class: "botao", onclick: carregar }, "Carregar mais")] : [h("p", { class: "apoio" }, "O catálogo acaba aqui.")];
   }
 

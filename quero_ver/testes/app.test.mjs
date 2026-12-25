@@ -319,6 +319,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Criar a senha").click();
     await botao("Fazer isso depois").click();
     await botao("Netflix").click();
+    await botao("Mercado Play").click();
     await botao("Pronto").click();
     await pagina.getByRole("searchbox").fill("Duna");
     await botao("Cadastrar à mão").click();
@@ -332,6 +333,12 @@ describe("no celular", { concurrency: 4 }, () => {
     await pagina.getByText("Chave guardada.").waitFor();
     await elo("Catálogos").click();
     await botao("Pôr Dark na lista").waitFor();
+    // O TMDB não acompanha todo streaming: a tela diz isso, e não que ele está vazio.
+    await botao("Mercado Play").click();
+    await pagina.getByRole("heading", { name: "Mercado Play não tem catálogo aqui" }).waitFor();
+    await c.fiscalizar("streaming sem catálogo");
+    await elo("Ir para a busca").click();
+    await pagina.getByRole("searchbox").waitFor();
     await c.fechar();
   });
 });
