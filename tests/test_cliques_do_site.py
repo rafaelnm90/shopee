@@ -48,8 +48,6 @@ class Celular:
             for tecla in comando[2:]:
                 if tecla == "KEYCODE_DEL":
                     self.datas[self.campo] = self.datas[self.campo][:-1]
-                elif tecla == "KEYCODE_TAB":
-                    self.campo = 1
                 elif tecla == "KEYCODE_ENTER":
                     self.campo = None
                     break
@@ -93,7 +91,7 @@ class Celular:
         elif (x, y) == (1017, 193):
             self.menu = True
         elif self.pagina == cliques.RELATORIO and y == 454:
-            self.campo = 0          # o calendário abre sempre com o cursor na data do começo, seja qual for o campo tocado
+            self.campo = 0          # o calendário abre sempre com o cursor na data do começo, e nem o Tab o tira dali
         elif self.pagina == cliques.RELATORIO and (x, y) == (1028, 507):
             self.pesquisado = tuple(self.datas)
         elif self.pagina == cliques.RELATORIO and (x, y) == (1034, 585):
@@ -257,6 +255,11 @@ def test_o_periodo_escrito_nos_campos_traz_os_dias_de_antes():
     with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_PERIODO):
         _ler(celular, periodo=periodo)
     assert celular.pesquisado is None and celular.pagina == cliques.RELATORIO
+    # Só a data do começo se escreve: o período que acaba noutro dia para antes de tocar no campo.
+    celular = Celular()
+    with pytest.raises(cliques.SemOsCliques, match="acabar no dia que o site já traz"):
+        _ler(celular, periodo=("01/11/2026", "30/11/2026"))
+    assert celular.datas == ["21/12/2026", "27/12/2026"] and celular.pesquisado is None
 
 
 def test_o_explorar_le_um_periodo_e_guarda_a_tela_em_que_parou(monkeypatch):

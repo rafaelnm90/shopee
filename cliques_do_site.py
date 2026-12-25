@@ -54,6 +54,7 @@ SEM_O_LOGIN = "o site do afiliado pediu o login"
 SEM_O_ARQUIVO = "o arquivo do Exportar não ficou pronto"
 SEM_AS_COLUNAS = "o arquivo dos cliques veio com outras colunas"
 SEM_O_PERIODO = "o período não entrou no relatório de cliques"
+OUTRO_FIM = "o período tem de acabar no dia que o site já traz (ontem)"
 # Os arquivos que este programa já trouxe: numa leitura logo depois da outra, o da primeira ainda parece o de agora.
 _JA_TRAZIDOS = set()
 
@@ -190,21 +191,22 @@ def _dias_do_periodo(periodo):
 
 def escolher_o_periodo(d, pausa, periodo):
     """
-    O período do relatório (as duas datas, dd/mm/aaaa), escrito tecla por tecla, e o Pesquisar. Só o filtro da página muda, até
-    ela ser aberta de novo. O toque num dos campos abre o calendário do site por cima deles, sempre com o cursor na data do começo:
-    as duas vão na mesma abertura, com o Tab entre uma e outra, e o Enter o fecha.
+    O período do relatório (as duas datas, dd/mm/aaaa) e o Pesquisar. Só o filtro da página muda, até ela ser aberta de novo. O toque
+    num dos campos abre o calendário do site por cima deles, sempre com o cursor na data do começo, e nem o Tab o leva à do fim: só a
+    do começo é escrita, tecla por tecla, e a do fim tem de ser a que o site já traz, o dia de ontem.
     """
     campos = _datas(_tela(d))
     if len(campos) != 2:
         raise SemOsCliques(SEM_O_PERIODO)
+    if campos[1]["texto"].strip() != periodo[1]:
+        raise SemOsCliques(OUTRO_FIM)
     _tocar(d, campos[0])
     pausa(3)
-    for data, tecla in zip(periodo, ("KEYCODE_TAB", "KEYCODE_ENTER")):
-        d.shell(["input", "keyevent", "KEYCODE_MOVE_END"] + ["KEYCODE_DEL"] * len("dd/mm/aaaa"))
-        d.shell(["input", "text", data])
-        pausa(1)
-        d.shell(["input", "keyevent", tecla])
-        pausa(2)
+    d.shell(["input", "keyevent", "KEYCODE_MOVE_END"] + ["KEYCODE_DEL"] * len("dd/mm/aaaa"))
+    d.shell(["input", "text", periodo[0]])
+    pausa(1)
+    d.shell(["input", "keyevent", "KEYCODE_ENTER"])
+    pausa(2)
     lista = _tela(d)
     botao = _com(lista, PESQUISAR)
     if not botao or [campo["texto"].strip() for campo in _datas(lista)] != list(periodo):

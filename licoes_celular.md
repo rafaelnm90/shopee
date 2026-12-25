@@ -253,9 +253,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
 
 39. **O calendário do site abre sempre com o cursor na data do começo (25/12).** Às 8h47, o período do relatório de cliques não
    entrou: a 1ª data foi escrita e fechada com o Enter; o toque no campo da 2ª abriu o calendário de novo, com o cursor na 1ª, e a
-   data do fim foi parar no começo. Resolvido: as duas na mesma abertura, com o Tab entre uma e outra e o Enter no fim. **Regra:** no
-   campo que abre uma janela por cima, o que se escreve vai para onde o cursor está nela, não para o campo tocado; conferir os dois
-   valores na página antes de seguir (foi o que impediu um relatório errado de ser guardado).
+   data do fim foi parar no começo. Às 9h27, com as duas na mesma abertura e o Tab entre elas, a mesma coisa: o Tab não muda de campo
+   ali. Resolvido: só a data do começo é escrita, e a do fim fica a que o site já traz, o dia de ontem. **Regra:** no campo que abre
+   uma janela por cima, o que se escreve vai para onde o cursor está nela, não para o campo tocado; conferir os valores na página
+   antes de seguir (foi o que impediu um relatório errado de ser guardado); e, antes de insistir no caminho difícil, ver se o fácil
+   (um campo só) já resolve.
 
 ## O que deu certo e vale repetir
 
