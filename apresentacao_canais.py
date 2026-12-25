@@ -55,8 +55,8 @@ TEXTOS = {
         "🛍️ Buscador de produtos: t.me/centraldeachadinhosvip"),
     "central": (
         "🛍️ Ofertas garimpadas todo dia, só de anúncio com nota boa e muita gente que já comprou.\n\n"
-        "🔎 Quer um produto? Escreva o nome dele para o robô do Buscador e veja o mais barato, o mais bem avaliado e o de "
-        "maior desconto.\n\n"
+        "🔎 Quer um produto? Escreva o nome para o Buscador: ele mostra o mais barato e o mais bem avaliado, e te avisa se "
+        "baixar 🔔\n\n"
         "Convide quem ama uma promoção 💬"),
 }
 
