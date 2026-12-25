@@ -77,3 +77,24 @@ export function sortear(titulos, sairam, sorte = Math.random) {
   sairam.add(escolhido.id);
   return escolhido;
 }
+
+/**
+ * Os cartazes que correm no sorteio: `antes` deles, o escolhido e `depois` deles. Ninguém repete quem está perto; com
+ * dois ou três títulos na lista, eles se revezam.
+ */
+export function cartazesDaFita(titulos, escolhido, antes, depois, sorte = Math.random) {
+  const perto = Math.min(4, titulos.length - 1);
+  const fita = [escolhido];
+  const encher = (quantos) => {
+    for (let i = 0; i < quantos; i++) {
+      const vizinhos = perto > 0 ? fita.slice(-perto).map((t) => t.id) : [];
+      const podem = titulos.filter((t) => !vizinhos.includes(t.id));
+      fita.push(podem[Math.floor(sorte() * podem.length)]);
+    }
+  };
+  // Do escolhido para fora, dos dois lados: é nele que a fita para, e é ali que a repetição apareceria.
+  encher(antes);
+  fita.reverse();
+  encher(depois);
+  return fita;
+}

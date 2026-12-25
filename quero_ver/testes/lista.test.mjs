@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ErroDaFonte, duracao, idDoNome, linhaCurta } from "../publico/js/base.js";
-import { contar, filtrar, oQueTemNaLista, ondeVer, ordenar, sortear } from "../publico/js/filtros.js";
+import { cartazesDaFita, contar, filtrar, oQueTemNaLista, ondeVer, ordenar, sortear } from "../publico/js/filtros.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 
@@ -173,6 +173,20 @@ test("o sorteio passa por todos antes de repetir, e nunca repete o último em se
   const um = [{ id: "só" }];
   assert.equal(sortear(um, sairam).id, "só");
   assert.equal(sortear(um, sairam).id, "só");
+});
+
+test("na fita do sorteio, o escolhido fica no lugar dele e ninguém repete quem está perto", () => {
+  for (const [quantos, longe] of [[2, 1], [3, 2], [5, 4], [30, 4]]) {
+    const titulos = Array.from({ length: quantos }, (_, i) => ({ id: `t${i}` }));
+    for (let vez = 0; vez < 60; vez++) {
+      const escolhido = titulos[vez % quantos];
+      const fita = cartazesDaFita(titulos, escolhido, 22, 4).map((t) => t.id);
+      assert.equal(fita.length, 27);
+      assert.equal(fita[22], escolhido.id);
+      for (let i = 1; i < fita.length; i++) for (let d = 1; d <= longe && d <= i; d++) assert.notEqual(fita[i], fita[i - d], `${quantos} títulos, lugares ${i - d} e ${i}`);
+    }
+  }
+  assert.deepEqual(new Set(cartazesDaFita([{ id: "só" }], { id: "só" }, 22, 4).map((t) => t.id)), new Set(["só"]));
 });
 
 test("o que é guardado só leva campos conhecidos e conferidos", () => {

@@ -2,7 +2,7 @@
 
 import { ErroDaFonte, h, icone, linhaCurta, plural, semMovimento } from "./base.js";
 import { cartaz } from "./capa.js";
-import { filtrar, oQueTemNaLista, ondeVer, sortear } from "./filtros.js";
+import { cartazesDaFita, filtrar, oQueTemNaLista, ondeVer, sortear } from "./filtros.js";
 import { NOMES_DOS_GENEROS } from "./generos.js";
 import { estado, lista } from "./nucleo.js";
 import { eloDeFora, explicar, lembrar, letreiro, recado, segmentos, seletor } from "./pecas.js";
@@ -118,11 +118,8 @@ export function criarTelaSorteio() {
 
   /** Põe os cartazes na fita, com o escolhido no lugar certo, e corre até ele parar no meio. */
   async function correr(titulos, escolhido) {
-    const enchimento = (i) => titulos[(i * 7 + Math.floor(Math.random() * titulos.length)) % titulos.length];
-    const passando = Array.from({ length: PASSAM }, (_, i) => enchimento(i));
-    const depois = Array.from({ length: SOBRAM }, (_, i) => enchimento(i + PASSAM));
     naFita = "";
-    trilho.replaceChildren(...[...passando, escolhido, ...depois].map((t, i) => {
+    trilho.replaceChildren(...cartazesDaFita(titulos, escolhido, PASSAM, SOBRAM).map((t, i) => {
       // O escolhido também abre a ficha, no toque; no teclado, quem abre é o botão de baixo.
       const q = i === PASSAM
         ? h("a", { class: "quadro escolhido", href: `#t-${t.id}`, tabindex: "-1" }, cartaz(t))
