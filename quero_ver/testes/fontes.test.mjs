@@ -302,6 +302,42 @@ test("os lugares grátis vêm na mesma resposta dos links, com o nome e o logo d
   assert.equal(pedidos.length, 1, "sem a chave dos links, ninguém pergunta");
 });
 
+test("no dia do episódio, a data dele vale mais que a marca do TMDB, que ainda o anuncia como o próximo", async () => {
+  const [antes, hoje, depois] = [haDias(7), haDias(0), haDias(-7)];
+  const numerados = (temporada, ...datas) => datas.map((air_date, i) => ({ season_number: temporada, episode_number: i + 1, air_date }));
+  const episodio = (season_number, episode_number, air_date) => ({ season_number, episode_number, air_date });
+  /** O que o app fica sabendo de uma série, e que temporadas ele precisou perguntar. */
+  const conferir = async (campos, episodes) => {
+    const temporadas = [];
+    const perguntar = async (caminho) => {
+      const temporada = caminho.split("/season/")[1];
+      if (!temporada) return { id: 5, name: "Série", first_air_date: antes, ...campos };
+      temporadas.push(Number(temporada));
+      if (!episodes) throw new ErroDaFonte("fora");
+      return { episodes };
+    };
+    const { porTemporada, proximoEm } = await fonteTmdb({ perguntar }).detalhar({ id: "serie-5" });
+    return { porTemporada, proximoEm, temporadas };
+  };
+  const seasons = [{ season_number: 0, episode_count: 3, air_date: antes }, { season_number: 1, episode_count: 5, air_date: antes }, { season_number: 2, episode_count: 3, air_date: hoje }];
+
+  assert.deepEqual(await conferir({ first_air_date: hoje, seasons: [seasons[1]], next_episode_to_air: episodio(1, 1, hoje) }, numerados(1, hoje, hoje, depois, null, null)),
+    { porTemporada: [[1, 2]], proximoEm: depois, temporadas: [1] }, "a estreia com dois episódios");
+  assert.deepEqual(await conferir({ seasons: [seasons[1]], last_episode_to_air: episodio(1, 3, antes), next_episode_to_air: episodio(1, 4, hoje) }, numerados(1, antes, antes, antes, hoje, depois)),
+    { porTemporada: [[1, 4]], proximoEm: depois, temporadas: [1] }, "um por semana");
+  assert.deepEqual(await conferir({ seasons, last_episode_to_air: episodio(1, 5, antes), next_episode_to_air: episodio(2, 1, hoje) }, numerados(2, hoje, hoje, hoje)),
+    { porTemporada: [[1, 5], [2, 3]], proximoEm: null, temporadas: [2] }, "a temporada nova inteira de uma vez");
+  assert.deepEqual(await conferir({ seasons: [...seasons, { season_number: 3, episode_count: 8, air_date: depois }] }, numerados(2, hoje, hoje, depois)),
+    { porTemporada: [[1, 5], [2, 2]], proximoEm: depois, temporadas: [2] }, "sem dizer o último nem o próximo, vale a última temporada que começou");
+
+  assert.deepEqual(await conferir({ seasons: [seasons[1]], last_episode_to_air: episodio(1, 3, antes), next_episode_to_air: episodio(1, 4, depois) }),
+    { porTemporada: [[1, 3]], proximoEm: depois, temporadas: [] }, "em dia, não há o que perguntar");
+  assert.deepEqual(await conferir({ first_air_date: depois, seasons: [{ ...seasons[1], air_date: depois }], next_episode_to_air: episodio(1, 1, depois) }),
+    { porTemporada: undefined, proximoEm: depois, temporadas: [] }, "antes da estreia, também não");
+  assert.deepEqual(await conferir({ seasons: [seasons[1]], last_episode_to_air: episodio(1, 3, antes), next_episode_to_air: episodio(1, 4, hoje) }),
+    { porTemporada: [[1, 3]], proximoEm: hoje, temporadas: [1] }, "sem a resposta da temporada, vale o que o TMDB disse");
+});
+
 test("sem sinopse em português, vem a inglesa com o aviso", async () => {
   const { fonte } = doTmdb();
   const ficha = await fonte.detalhar({ id: "serie-67070" });

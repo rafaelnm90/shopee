@@ -16,6 +16,9 @@ const POR_SAIR = 3;
 const partesDe = (t) => t.porTemporada.flatMap(([temporada, quantos]) =>
   Array.from({ length: Math.ceil(quantos / POR_PARTE) }, (_, i) => daTemporada(t, temporada).slice(i * POR_PARTE, (i + 1) * POR_PARTE)));
 
+/** O tempo do episódio e, no dia dele, que estreia hoje: o TMDB diz o dia, e não a hora em que o streaming o põe no ar. */
+const dadosDo = (sobre) => [duracao(sobre?.minutos), sobre?.estreia === hoje() && "estreia hoje"].filter(Boolean);
+
 /** Uma parte se chama pelo primeiro episódio dela. */
 const chaveDa = ([{ temporada, episodio }]) => `${temporada}-${episodio}`;
 
@@ -69,7 +72,7 @@ export function criarEpisodios() {
         h("span", { class: "apoio" }, chamada),
         h("strong", null, h("b", null, sigla(t, proximo)), sobre?.nome && ` ${sobre.nome}`),
         // Cada dado fica inteiro na linha: "10 de 186" não se parte no meio.
-        h("span", { class: "apoio" }, [duracao(sobre?.minutos), quantos].filter(Boolean).map((dado) => dado.replaceAll(" ", "\u00a0")).join(" · "))),
+        h("span", { class: "apoio" }, [...dadosDo(sobre), quantos].map((dado) => dado.replaceAll(" ", "\u00a0")).join(" · "))),
       h("button", { type: "button", class: "botao", onclick: () => viEpisodio(t, proximo) }, icone("olho"), "Vi este"),
       h("span", { class: "quanto-viu", "aria-hidden": "true", estilo: { "--viu": `${(vistos / total) * 100}%` } }));
   }
@@ -84,9 +87,10 @@ export function criarEpisodios() {
 
   function linhaDo(episodio, sobre) {
     const nome = sobre?.nome || `Episódio ${numeroDo(t, episodio)}`;
+    const dados = dadosDo(sobre).join(" · ");
     const botao = h("button", { type: "button", class: "episodio", "aria-label": `${sigla(t, episodio)}, ${nome}`, onclick: () => marcar([episodio], botao.getAttribute("aria-pressed") !== "true") },
       h("span", { class: "episodio-numero" }, String(numeroDo(t, episodio))),
-      h("span", { class: "linha-texto" }, h("strong", null, nome), sobre?.minutos && h("span", { class: "apoio" }, duracao(sobre.minutos))),
+      h("span", { class: "linha-texto" }, h("strong", null, nome), dados && h("span", { class: "apoio" }, dados)),
       h("span", { class: "bolinha" }, icone("feito")));
     return h("li", null, botao);
   }

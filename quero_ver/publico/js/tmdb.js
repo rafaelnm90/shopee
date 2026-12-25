@@ -124,7 +124,7 @@ function osEpisodios({ seasons = [], last_episode_to_air: ultimo }) {
   const deAntes = [...quantos].reduce((soma, [n, q]) => soma + (n < ultimo.season_number ? q : 0), 0);
   const sairam = ultimo.episode_number - (segueContando ? deAntes : 0);
   if (sairam > 0 && sairam < anunciados) quantos.set(ultimo.season_number, sairam);
-  return { porTemporada: [...quantos], segueContando };
+  return quantos.size ? { porTemporada: [...quantos], segueContando } : {};
 }
 
 /** O que só a série tem. */
@@ -259,6 +259,20 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     return assinatura.length ? { ...onde, assinatura, pelaEmissora: true } : onde;
   }
 
+  /**
+   * O último episódio que saiu e o próximo, no dia em que sai algum: o TMDB só passa um episódio de próximo a último no dia
+   * seguinte, e a data de cada um, na temporada, já diz quais saíram. Vazio é que vale o que ele disse.
+   */
+  async function pelasDatas({ id, first_air_date: estreia, seasons = [], last_episode_to_air: ultimo, next_episode_to_air: proximo }, sinal) {
+    const jaSaiu = (oQue) => Boolean(oQue?.air_date) && oQue.air_date <= hoje();
+    const atrasado = proximo ? jaSaiu(proximo) : !ultimo && jaSaiu({ air_date: estreia });
+    const temporada = atrasado && (proximo || seasons.findLast((s) => s.season_number && jaSaiu(s)))?.season_number;
+    if (!temporada) return {};
+    const { episodes = [] } = await pedir(`tv/${id}/season/${temporada}`, { language: LINGUA }, sinal).catch(() => ({}));
+    const oUltimo = episodes.findLast(jaSaiu);
+    return oUltimo ? { last_episode_to_air: { ...oUltimo, season_number: temporada }, next_episode_to_air: episodes.find((e) => e.air_date && !jaSaiu(e)) } : {};
+  }
+
   /** Uma página do catálogo de um lado (filme ou série). `servicos` são os ids do app; vazio é qualquer lugar. */
   async function paginaDoCatalogo(tipo, { ids, genero, ordem, pagina, extra }, sinal) {
     const doGenero = genero ? pedidoDoGenero(genero, tipo) : {};
@@ -334,6 +348,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
         append_to_response: `watch/providers,videos,credits,recommendations,external_ids,${tipo === "filme" ? "release_dates" : `content_ratings,keywords,${UM_COMUM}`}`,
         include_video_language: "pt,en",
       }, sinal);
+      if (tipo === "serie") Object.assign(item, await pelasDatas(item, sinal));
       const ficha = fichaDoItem(item, tipo);
       ficha.parecidos = (item.recommendations?.results || [])
         .filter((i) => i.poster_path)

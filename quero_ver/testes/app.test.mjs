@@ -26,6 +26,9 @@ const naCasa = (nome, funcao, opcoesDaCasa) => test(nome, async () => {
 /** Espera o painel do episódio da vez, na ficha, dizer isto. */
 const daVez = (pagina, frase) => pagina.waitForFunction((f) => document.querySelector("#ficha .da-vez")?.innerText.replace(/\s+/g, " ").includes(f), frase);
 
+/** O dia de `n` dias atrás como o app o escreve: "25/12". */
+const diaEMes = (n) => haDias(n).split("-").slice(1).reverse().join("/");
+
 /** Espera a mudança chegar ao servidor. */
 const tudoSalvo = (pagina) => pagina.waitForFunction(() => localStorage.getItem("quero-ver:saida") === "[]");
 
@@ -1026,12 +1029,11 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Vi este").click();
     await daVez(pagina, "T1 E2");
     await botao("Vi este").click();
-    await daVez(pagina, "Você viu os 2 episódios O próximo sai hoje.");
+    await daVez(pagina, `Você viu os 2 episódios O próximo sai em ${diaEMes(-5)}.`);
     await c.fiscalizar("a série que acabou de estrear");
     await botao("Voltar").click();
-    const [, mes, dia] = haDias(-30).split("-");
     await elo(/^Estreia do Mês que Vem,/).click();
-    await ficha.getByText(`Ainda não estreou: sai em ${dia}/${mes}.`).waitFor();
+    await ficha.getByText(`Ainda não estreou: sai em ${diaEMes(-30)}.`).waitFor();
     await botao("Voltar").click();
     await tudoSalvo(pagina);
 
@@ -1051,6 +1053,24 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo(/^Estreia da Semana,/).click();
     await doJustWatch.waitFor();
     assert.equal(await ficha.getByText("Acabou de estrear").count(), 0);
+    await c.fechar();
+  });
+
+  naCasa("o dia da estreia: com o TMDB atrasado, os episódios de hoje já aparecem, contados pela data de cada um", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const ficha = pagina.locator("#ficha");
+    await primeiraVez(c, { assina: ["HBO Max"] });
+    await porNaLista(c, "Estreia de Hoje");
+    await elo(/^Estreia de Hoje,.* em HBO Max/).click();
+    await daVez(pagina, "Comece pelo T1 E1 Piloto 52 min · estreia hoje · 2 episódios");
+    await botao("Ver os episódios").click();
+    await ficha.locator(".por-sair").first().waitFor();
+    assert.deepEqual(await ficha.locator(".episodio .apoio").allTextContents(), ["52 min · estreia hoje", "52 min · estreia hoje"]);
+    assert.deepEqual(await ficha.locator(".por-sair .apoio").allTextContents(), [`Sai em ${diaEMes(-9)}`, "Ainda sem data", "Ainda sem data"]);
+    await c.fiscalizar("a série no dia da estreia");
+    await botao("Vi todos").click();
+    await daVez(pagina, `Você viu os 2 episódios O próximo sai em ${diaEMes(-9)}.`);
     await c.fechar();
   });
 

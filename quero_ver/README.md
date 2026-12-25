@@ -157,6 +157,11 @@ responder ou a semana passar. Das 41 séries que as emissoras da tabela estreara
 de 26 no Brasil, e todas estavam no streaming da emissora. As outras 15 eram quase todas séries locais, já em vários países e
 não aqui: com 10 países ou mais na resposta, a emissora não conta.
 
+E o TMDB só passa um episódio de "próximo" a "último que saiu" no dia seguinte: às 18h30 de 25/12/2026, de 301 séries (as mais
+populares e as que estão no ar), 109 tinham episódio com a data do dia, e nenhum estava virado. O Rafael viu isso no Harry
+Potter, com dois no ar e nenhum no app. Por isso, no dia, o app lê a temporada e conta pela data de cada episódio
+(`pelasDatas`, no `tmdb.js`), com um "estreia hoje" ao lado: o TMDB não diz a hora em que o streaming os solta.
+
 ## Publicar na Cloudflare
 
 Fica numa conta grátis só dele. O Claude publica pelo ambiente "Quero Ver (app de filmes)": é nele que estão a chave da

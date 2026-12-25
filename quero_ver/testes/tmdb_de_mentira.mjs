@@ -44,20 +44,24 @@ const PALAVRAS = { 70523: [{ id: 316362, name: "thriller" }, { id: 4379, name: "
 /**
  * Os episódios das séries. As outras têm 9 por temporada, já saíram todos e a série acabou. Estas estão no ar:
  * [episódios de cada temporada, a temporada e o número do último que saiu, o dia do próximo]. A Dan Da Dan segue contando
- * de uma temporada para a outra, como os animes, e a 2ª dela tem dois episódios já marcados para sair.
+ * de uma temporada para a outra, como os animes, e a 2ª dela tem dois episódios já marcados para sair. Na `atrasada`, só a
+ * data de cada episódio diz que ele já saiu: na ficha, o TMDB ainda anuncia o primeiro como o próximo.
  */
 const NO_AR = {
   100088: { porTemporada: [9, 7], ultimo: [2, 7], proximo: null },
   111110: { porTemporada: [120], ultimo: [1, 120], proximo: null },
   240411: { porTemporada: [12, 12], ultimo: [2, 22], proximo: "2099-01-07" },
-  900003: { porTemporada: [8], ultimo: [1, 2], proximo: haDias(0) },
+  900003: { porTemporada: [8], ultimo: [1, 2], proximo: haDias(-5) },
+  900006: { porTemporada: [8], ultimo: [1, 2], proximo: haDias(-9), atrasada: true },
 };
 const NOMES_DOS_EPISODIOS = ["Piloto", "A Chegada", "O Segredo", "A Volta", "Do Outro Lado", "A Carta", "Sem Saída", "O Encontro", "O Fim da Linha"];
 
 function episodiosDaSerie([id, , , , estreia, , temporadas]) {
-  const { porTemporada = Array(temporadas).fill(9), ultimo = [temporadas, 9], proximo = null } = NO_AR[id % 10_000_000] || {};
+  const { porTemporada = Array(temporadas).fill(9), ultimo = [temporadas, 9], proximo = null, atrasada } = NO_AR[id % 10_000_000] || {};
   const segue = ultimo[1] > porTemporada.at(-1);
-  return { porTemporada, ultimo, proximo, estreia, terminou: !NO_AR[id % 10_000_000], numero: (temporada, i) => (segue ? porTemporada.slice(0, temporada - 1).reduce((a, b) => a + b, 0) : 0) + i };
+  const oEpisodio = (season_number, episode_number, air_date) => ({ season_number, episode_number, air_date, runtime: 74 });
+  const naFicha = atrasada ? [null, oEpisodio(1, 1, estreia)] : [oEpisodio(...ultimo, estreia), proximo && oEpisodio(ultimo[0], ultimo[1] + 1, proximo)];
+  return { porTemporada, ultimo, proximo, naFicha, estreia, terminou: !NO_AR[id % 10_000_000], numero: (temporada, i) => (segue ? porTemporada.slice(0, temporada - 1).reduce((a, b) => a + b, 0) : 0) + i };
 }
 
 /** Só aparecem na busca, para não mudar a ordem dos catálogos. */
@@ -72,10 +76,11 @@ const SO_NA_BUSCA = [
   [900003, "tv", "Estreia da Semana", "Estreia da Semana", haDias(2), [18], 1, 7.0, [], [], "14"],
   [900004, "tv", "Estreia de Outro País", "Estreia de Outro País", haDias(2), [18], 1, 7.0, [], [], "14"],
   [900005, "movie", "Estreia do Mês que Vem", "Estreia do Mês que Vem", haDias(-30), [18], 100, 7.0, [], [], "14"],
+  [900006, "tv", "Estreia de Hoje", "Estreia de Hoje", haDias(0), [18], 1, 7.0, [], [], "14"],
 ];
 
 /** As séries que o TMDB ainda não acha no Brasil: a emissora de cada uma e de quantos outros países ele já sabe. */
-const SEM_O_BRASIL = { 900003: [{ id: 49, name: "HBO" }, 2], 900004: [{ id: 1024, name: "Prime Video" }, 29] };
+const SEM_O_BRASIL = { 900003: [{ id: 49, name: "HBO" }, 2], 900004: [{ id: 1024, name: "Prime Video" }, 29], 900006: [{ id: 49, name: "HBO" }, 2] };
 
 /**
  * As sequências, fora da ordem, como o TMDB às vezes manda, e com uma parte que ainda não estreou. A cópia da Duna: Parte
@@ -194,7 +199,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
     return [200, { season_number: temporada, episodes: Array.from({ length: serie.porTemporada[temporada - 1] }, (_, i) => {
       const numero = serie.numero(temporada, i + 1);
       const porSair = temporada === serie.ultimo[0] && numero > serie.ultimo[1];
-      return { episode_number: numero, name: NOMES_DOS_EPISODIOS[i] || `Episódio ${numero}`, runtime: 52, air_date: porSair ? (numero === serie.ultimo[1] + 1 ? serie.proximo : null) : serie.estreia };
+      return { season_number: temporada, episode_number: numero, name: NOMES_DOS_EPISODIOS[i] || `Episódio ${numero}`, runtime: 52, air_date: porSair ? (numero === serie.ultimo[1] + 1 ? serie.proximo : null) : serie.estreia };
     }) }];
   }
   if ((casa = caminho.match(/^(movie|tv)\/(\d+)$/))) {
@@ -211,7 +216,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
       ...(filme && { belongs_to_collection: colecao ? { id: Number(colecao) } : null }),
       ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }] } }
         : { networks: SEM_O_BRASIL[t[0]]?.slice(0, 1) || [], number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], "season/1/episode/2": { runtime: 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: serie.terminou ? "Ended" : "Returning Series",
-          last_episode_to_air: { runtime: 74, season_number: serie.ultimo[0], episode_number: serie.ultimo[1] }, next_episode_to_air: serie.proximo && { air_date: serie.proximo },
+          last_episode_to_air: serie.naFicha[0], next_episode_to_air: serie.naFicha[1],
           seasons: [{ season_number: 0, episode_count: 5 }, ...serie.porTemporada.map((quantos, i) => ({ season_number: i + 1, episode_count: quantos }))], content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),
       credits: { crew: [{ job: "Director", name: PESSOAS[0] }], cast: PESSOAS.slice(1).map((name) => ({ name })) },
       videos: { results: [{ site: "YouTube", type: "Trailer", key: "n9xhJrPXop4", iso_639_1: "en", official: true }, { site: "YouTube", type: "Trailer", key: "8g18jFHCLXk", iso_639_1: "pt" }] },
