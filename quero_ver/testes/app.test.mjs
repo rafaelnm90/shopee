@@ -304,6 +304,80 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  naCasa("a versão nova entra sozinha: na hora em quem acabou de abrir, e depois, sem perder o que a pessoa escrevia", async (casa, abrir) => {
+    const c = await abrir({ semInternet: true });
+    const { pagina, botao, elo } = c;
+    const { arquivos } = casa.mundo;
+    /** Põe no ar uma versão em que a página diz o próprio nome. */
+    function publicar(nome) {
+      const velho = arquivos["/app.js"].corpo;
+      const novo = Buffer.concat([velho, Buffer.from(`document.documentElement.dataset.versao = "${nome}";\n`)]);
+      const sw = arquivos["/sw.js"].corpo.toString().replace(marcaDe(velho), marcaDe(novo)).replace(/^const VERSAO = .*$/m, `const VERSAO = "${nome}";`);
+      arquivos["/app.js"] = { corpo: novo, marca: `app-${nome}` };
+      arquivos["/sw.js"] = { corpo: Buffer.from(sw), marca: `sw-${nome}` };
+    }
+    const naTela = () => pagina.evaluate(() => document.documentElement.dataset.versao);
+    const chegar = (nome) => pagina.waitForFunction((v) => document.documentElement.dataset.versao === v, nome);
+    /** Sai uma versão, a pessoa volta ao app `minutos` depois, e a página que estava aberta fica sabendo dela. */
+    async function sairComOAppAberto(nome, minutos) {
+      publicar(nome);
+      await pagina.evaluate(() => navigator.serviceWorker.addEventListener("controllerchange", () => (window.soube = true), { once: true }));
+      await voltarDepoisDe(pagina, minutos);
+      await pagina.waitForFunction(() => window.soube);
+    }
+    await primeiraVez(c);
+    await tudoSalvo(pagina);
+    await pagina.evaluate(() => navigator.serviceWorker.ready);
+    await elo("Catálogos").click();
+
+    publicar("segunda");
+    await pagina.reload();
+    await chegar("segunda");
+    assert.equal(await pagina.evaluate(() => location.hash), "#catalogos", "a página volta no mesmo lugar");
+
+    // Com o app aberto, ele procura quando volta à frente, de 10 em 10 minutos no máximo. A pessoa já mexia, e vai fazer uma busca.
+    await elo("Minha lista").click();
+    await pagina.evaluate(() => {
+      const { prototype } = ServiceWorkerRegistration;
+      const { update } = prototype;
+      window.procuras = 0;
+      prototype.update = function () {
+        window.procuras++;
+        return update.call(this);
+      };
+    });
+    await voltarDepoisDe(pagina, 5);
+    await sairComOAppAberto("terceira", 6);
+    assert.equal(await pagina.evaluate(() => window.procuras), 1);
+    const busca = pagina.locator("#busca-lista");
+    await busca.fill("du");
+    await elo(/^Duna/).first().click();
+    await botao("Voltar").click();
+    assert.deepEqual([await naTela(), await busca.inputValue()], ["segunda", "du"]);
+    await botao("Limpar a busca").click();
+    assert.equal(await naTela(), "segunda", "sem mudar de tela, nada pisca");
+    await elo("Sortear").click();
+    await chegar("terceira");
+    assert.equal(await pagina.evaluate(() => location.hash), "#sorteio");
+
+    // Quem sai do app encontra a versão nova na volta, tenha ela chegado antes ou depois.
+    const irEmbora = () => pagina.evaluate(() => {
+      Object.defineProperty(document, "hidden", { value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await elo("Catálogos").click();
+    await sairComOAppAberto("quarta", 25);
+    assert.equal(await naTela(), "terceira");
+    await irEmbora();
+    await chegar("quarta");
+    await elo("Minha lista").click();
+    publicar("quinta");
+    await voltarDepoisDe(pagina, 40);
+    await irEmbora();
+    await chegar("quinta");
+    await c.fechar();
+  });
+
   naCasa("o voltar do celular: da ficha para onde estava, das telas para a lista, e nunca para fora do app no meio", async (casa, abrir) => {
     const c = await abrir();
     const { pagina, botao, elo } = c;

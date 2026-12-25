@@ -104,6 +104,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `vendo.js` e `pergunta.js`: o que a pessoa foi ver, a que horas acaba e a pergunta de quando ela volta.
   - `avisos.js`: os avisos no celular, por este lado: ligar, desligar, contar ao servidor o que ela foi ver e usar as respostas.
   - `ajudante.js`: o ajudante, por este lado: ligar, chamar no Vou ver na TV e mostrar como vai.
+  - `versao_nova.js`: a página aberta que passa sozinha para a versão que acabou de sair, sem esperar fechar e abrir.
   - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
 - `publico/sw.js`: o funcionamento sem internet, e quem mostra o aviso e recebe o toque nele com o app fechado.
 - `ajudante/`: o aplicativo de Android, em Java, sem o Android Studio: o `montar.sh` o monta em segundos. Só olha a TV, conta ao

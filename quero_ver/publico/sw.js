@@ -1,16 +1,16 @@
 /**
  * O que faz o app abrir na hora e sem internet: a casca dele fica guardada no celular, por versão, e os pôsteres vão
  * sendo guardados conforme aparecem. A VERSAO e a marca de cada arquivo saem do ferramentas/versao.mjs: mudou qualquer um,
- * muda ela, e o celular troca a casca inteira na próxima abertura.
+ * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "24b0e701fa";
+const VERSAO = "f4c774ddf2";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
 const ARQUIVOS = {
-  "/": "sha256-92j/DZM6NzVvafE+WK+mgZBnxTQe487C4k9WpxaGMM0=",
-  "/app.js": "sha256-CKSqp28kX3kc4ktFLAa2IeTSSteA1IIaW0j/w7wbnHY=",
+  "/": "sha256-FxLGGeJuhcDHLI1rSBoffeJ87ciUsEKAu9GPeVBZ9Dg=",
+  "/app.js": "sha256-lio7GpY3vf7x9WS/R3ujNXKV+wTr4L40DrBFFSQV0EM=",
   "/js/ajudante.js": "sha256-YZbHoYniSOTmgXlo4famk9xiwBVivPGzBrKX0wtX6dA=",
   "/js/avisos.js": "sha256-gjyxQfYCnxfH6zzJ9WJK8yGAVBc8InKjKAiUY0RSxbU=",
   "/js/base.js": "sha256-uvtiUU6vqA63nAJvUY7cDRayhrbSY0Oz+3r3XSucXgM=",
@@ -42,6 +42,7 @@ const ARQUIVOS = {
   "/js/tmdb.js": "sha256-TWHusl3LU37/G2hGpwC7lOJAgMfg3QwAW8x+L99MN1g=",
   "/js/trilho.js": "sha256-8ZmjEaK7gEc2JPBiXLPEGSWedbK3mW3gmrE4ehaxgd0=",
   "/js/vendo.js": "sha256-e6ejlLodEuPiQWlwa8vE75BsZhAthbwur85Q4eI82ks=",
+  "/js/versao_nova.js": "sha256-0WTLqmJcT8+KNaQDl2SDxm3kTmo2rWZFQMlb+znhKPE=",
   "/estilo.css": "sha256-EWHXs2HhmNxNkkax0bltT+b4gsOjJHZCVgMbzSow/Mw=",
   "/fontes/archivo.woff2": "sha256-46KOreIakAxxVaJHdX9LKDTAe7fvB61++lXOuqwej14=",
   "/fontes/neon.woff2": "sha256-U4qP1tdWjr7vUrvdBLQ1KETybVGXSoCubtj4ol+91AI=",

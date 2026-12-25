@@ -27,6 +27,7 @@ import { criarTelaLista } from "./js/tela_lista.js";
 import { criarTelaSorteio } from "./js/tela_sorteio.js";
 import { fonteTmdb } from "./js/tmdb.js";
 import { conferirNaTv, esquecer, respondeuNoAviso } from "./js/vendo.js";
+import { seguirAVersao } from "./js/versao_nova.js";
 
 const VERSAO = "2.0";
 /** Se a chave do TMDB já foi posta, para o app abrir sem internet do mesmo jeito que abre com ela. */
@@ -250,7 +251,7 @@ function nomeCompartilhado(busca) {
 }
 
 function iniciarNoCelular() {
-  navigator.serviceWorker?.register("sw.js").catch(() => {});
+  seguirAVersao();
   ligarGuarda(guarda, { aoFalhar: (motivo) => avisar(explicar(motivo)) });
   if (guarda.temDados()) {
     ligarTmdb(localStorage.getItem(TEM_CHAVE) === "sim");
