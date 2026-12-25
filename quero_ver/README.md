@@ -119,8 +119,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `publico/sw.js`: o funcionamento sem internet, e quem mostra o aviso e recebe o toque nele com o app fechado.
 - `ajudante/`: o aplicativo de Android, em Java, sem o Android Studio: o `montar.sh` o monta em segundos. Só olha a TV, conta ao
   servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir instalar de novo. Cada marca de TV é uma classe em
-  `tv/`. O `quero_ver_ajudante.yml`, no GitHub, o confere com TVs e celulares emulados.
-- `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a pasta da versão do Claude e os ícones.
+  `tv/`. O `quero_ver_ajudante.yml`, no GitHub, o confere com TVs e celulares emulados. Em `pronto/` fica a versão assinada, a
+  que vai para os celulares.
+- `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a versão nova do ajudante (`ajudante.mjs`), a
+  pasta da versão do Claude e os ícones.
 
 ## Mexer e conferir
 
@@ -189,6 +191,10 @@ conta, que o proxy põe nos pedidos sem ninguém ver, e o endereço do app, na l
 - O relógio dos avisos (`triggers`, no `wrangler.jsonc`) vai junto. Cada celular liga os avisos uma vez, e quem entrega é o
   serviço do navegador dele (no Chrome, o do Google), que recebe a mensagem cifrada, sem saber do filme. A chave com que o app
   se apresenta a esse serviço nasce sozinha no banco; sem ela, todo celular teria de ligar os avisos de novo.
+- O ajudante vai junto, o de `ajudante/pronto/`, e o app o entrega para baixar. Mudou o `ajudante/`? O `node
+  ferramentas/ajudante.mjs` monta a versão seguinte e a assina com a chave que fica no banco do app (`ajudante-chave`, nos
+  `segredos`). O celular só aceita a versão nova com a mesma assinatura: sem essa chave, todos teriam de tirar o ajudante e pôr
+  outro.
 - O convite: antes de alguém criar a senha, o app não tem dono. Por isso o Worker tem o segredo `CONVITE` (32 letras e
   números, de 0 a 9 e de a a f, por `wrangler deploy --secrets-file`), e a senha só nasce pelo link `/#convite-<segredo>`.
   Depois dela, o convite não abre mais nada, e o celular novo entra só com a senha.

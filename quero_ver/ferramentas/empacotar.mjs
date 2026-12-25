@@ -10,7 +10,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PUBLICO = fileURLToPath(new URL("../publico", import.meta.url));
-const PRONTOS = fileURLToPath(new URL("../ajudante/pronto", import.meta.url));
+export const PRONTOS = fileURLToPath(new URL("../ajudante/pronto", import.meta.url));
 const SAIDA = fileURLToPath(new URL("../.publicar", import.meta.url));
 
 /** Os arquivos do app como o servidor os entrega: { "/app.js": { corpo, marca } }, com a página em "/". */
@@ -22,10 +22,12 @@ export function arquivosDoApp() {
   }));
 }
 
-/** O aplicativo do ajudante já montado e assinado, ajudante/pronto/ajudante-<versão>.apk, na versão mais nova: {corpo, versao}. */
-export function aplicativoPronto() {
-  const versao = Math.max(...readdirSync(PRONTOS).map((nome) => Number(nome.match(/^ajudante-(\d+)\.apk$/)?.[1] || 0)));
-  return { corpo: readFileSync(join(PRONTOS, `ajudante-${versao}.apk`)), versao };
+/** A versão mais nova do aplicativo do ajudante já montado e assinado, ajudante/pronto/ajudante-<versão>.apk. Zero é nenhuma. */
+export const versaoPronta = (pasta = PRONTOS) => Math.max(0, ...readdirSync(pasta).map((nome) => Number(nome.match(/^ajudante-(\d+)\.apk$/)?.[1] || 0)));
+
+export function aplicativoPronto(pasta = PRONTOS) {
+  const versao = versaoPronta(pasta);
+  return { corpo: readFileSync(join(pasta, `ajudante-${versao}.apk`)), versao };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
