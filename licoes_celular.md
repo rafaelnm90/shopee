@@ -294,6 +294,15 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    Agora, com o cursor no e-mail e a senha fora da leitura, ele aperta o Tab, confere que o cursor caiu num campo de senha e só então
    escreve; e a tela em que um login para vai aos casos. **Regra:** antes de dizer que a página mudou, lembrar do teclado aberto: o
    que ele cobre não aparece na leitura, e o Tab leva ao campo seguinte sem precisar vê-lo.
+45. **O toque pelo lugar da foto de antes (25/12).** Às 16h12, no login de outro site, toquei no lugar em que o "Entrar com senha" estava
+   na foto da tela de 10 minutos antes. O voltar que eu dei para fechar o teclado, já fechado, tinha voltado uma página, e o toque caiu no
+   "Entrar com Apple". Nada foi escrito, mas a tela era outra. Antes disso, o mesmo tipo de passo cortou uma aula que tinha voltado a
+   gravar. **Regras:** toque pelo lugar só logo depois de uma foto da mesma tela, na mesma leva de passos; a tecla voltar só com o
+   teclado aberto na leitura da tela; e, em página de login, nunca pelo lugar: o caminho vai no código, pelo texto do botão, com teste.
+46. **O link que só tem nome (25/12).** Embaixo das aulas da plataforma nova há links como "... CLIQUE AQUI". A leitura da tela traz o
+   nome, e não o endereço: ele só vem do menu que o Chrome abre com o dedo segurado no link ("Copiar endereço do link"). A leitura
+   procurava "https://" no texto e contava 0 links, e ninguém reclamava. **Regra:** contar como link o que a página trata como link (o
+   nó que se toca, com a descrição), e não o que parece um endereço; o "0 links" numa página com "clique aqui" é defeito.
 
 ## O que deu certo e vale repetir
 

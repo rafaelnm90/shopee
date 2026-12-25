@@ -669,7 +669,8 @@ def campos_do_login(xml):
     email = senha = None
     for no in raiz.iter("node"):
         caixa = re.fullmatch(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", no.get("bounds", ""))
-        if not no.get("class", "").endswith("EditText") or not caixa:
+        if (not no.get("class", "").endswith("EditText") or not caixa
+                or no.get("resource-id", "").startswith(ID_DO_CHROME)):
             continue
         x1, y1, x2, y2 = map(int, caixa.groups())
         centro = ((x1 + x2) // 2, (y1 + y2) // 2)
@@ -705,6 +706,12 @@ BOTOES_DA_ETAPA = ("continuar", "proximo", "avancar", "entrar", "acessar")
 PISTAS_DO_EMAIL = ("mail", "login", "usuario", "username")
 PALAVRAS_DO_CODIGO = ("codigo", "code", "token")
 PEDIU_O_CODIGO = "o site pediu um código para entrar (fica com o Rafael)"
+# O site que manda um código por e-mail e também deixa entrar com a senha, num botão embaixo dele (o do curso guardado 3,
+# em 25/12/2026): o robô vai pela senha guardada, e o código não é lido nem escrito ("Acho melhor pela senha tbm", o Rafael,
+# no mesmo dia; DECISOES.md, Trabalho com o Claude). O teclado, que o site abre no código, cobre o botão: fecha antes.
+ROTULOS_DA_SENHA = ("entrar com senha", "entrar com a senha", "usar senha", "usar a senha", "usar minha senha")
+PACOTE_DO_TECLADO = ".inputmethod."
+ESPERA_DA_SENHA = 12
 ID_DO_CHROME = "com.android.chrome:id/"
 # O teclado aberto cobre a parte de baixo da página, e o campo escondido por ele sai da leitura da tela: no curso guardado
 # 2, em 25/12/2026, às 15h17, a senha ficou embaixo do teclado, e o login parou logo depois do e-mail. O Tab leva o
@@ -985,6 +992,46 @@ def _campo_da_etapa(tipo):
     return onde
 
 
+def _teclado_aberto(xml):
+    """O teclado do Android está na tela? A tecla voltar, com ele, só o fecha; sem ele, voltaria a página."""
+    return any(PACOTE_DO_TECLADO in pacote for pacote in re.findall(r'package="([^"]*)"', xml or ""))
+
+
+def botao_da_senha(xml):
+    """O centro do botão que leva da tela do código à da senha (ROTULOS_DA_SENHA), ou None."""
+    try:
+        raiz = ET.fromstring(xml or "")
+    except ET.ParseError:
+        return None
+    for no in raiz.iter("node"):
+        if (no.get("clickable") == "true"
+                and _texto_normal(no.get("text") or no.get("content-desc") or "") in ROTULOS_DA_SENHA):
+            return _centro_do_no(no)
+    return None
+
+
+def _da_senha_no_lugar_do_codigo(d, pausa, tela):
+    """
+    Da tela do código à da senha, pelo botão dela: o aviso de cookies e o teclado, que o cobrem, saem antes. True com a
+    página da senha na tela; False sem o botão (o código fica com o Rafael).
+    """
+    if _teclado_aberto(tela):
+        d.press("back")
+        pausa(1)
+        tela = d.dump_hierarchy()
+    tela, _fechados = _fechar_os_avisos(d, tela, pausa)
+    ponto = botao_da_senha(tela)
+    if not ponto:
+        return False
+    d.click(*ponto)
+    for _ in range(ESPERA_DA_SENHA // PASSO_DA_ESPERA):
+        pausa(PASSO_DA_ESPERA)
+        tela = _fechar_a_folha_do_chrome(d, pausa)
+        if campos_do_login(tela) or (etapa_do_login(tela) or ("",))[0] in ("email", "senha"):
+            return True
+    return False
+
+
 def _pede_o_codigo(tela):
     """A tela é a que pede um código para entrar?"""
     etapa = etapa_do_login(tela)
@@ -1010,19 +1057,20 @@ def _entrou(d, pausa, botao):
     return True, "login feito em etapas"
 
 
-def _entrar_em_etapas(d, escrever, pausa, acesso, tela):
+def _entrar_em_etapas(d, escrever, achar, pausa, acesso, tela):
     """
-    O login em etapas (ETAPAS_DO_LOGIN): a escolha do e-mail, o e-mail e o Continuar, e a senha. A tela que pede um
-    código para tudo, sem nada escrito nela. (ok, o que dizer no log). A tela em que o login parou fica nos casos,
-    para o Claude ver o porquê (casos_robo, cifrada no exportar).
+    O login em etapas (ETAPAS_DO_LOGIN): a escolha do e-mail, o e-mail e o Continuar, e a senha. Na tela que pede um
+    código, a entrada pela senha, quando o site a oferece (ROTULOS_DA_SENHA); sem ela, para tudo, sem nada escrito. (ok,
+    o que dizer no log). A tela em que o login parou fica nos casos, para o Claude ver o porquê (casos_robo, cifrada no
+    exportar).
     """
-    ok, porque = _as_etapas_do_login(d, escrever, pausa, acesso, tela)
+    ok, porque = _as_etapas_do_login(d, escrever, achar, pausa, acesso, tela)
     if not ok:
         guardar_o_caso(d, porque, "login não feito", "entrar no curso")
     return ok, porque
 
 
-def _as_etapas_do_login(d, escrever, pausa, acesso, tela):
+def _as_etapas_do_login(d, escrever, achar, pausa, acesso, tela):
     """Cada etapa do login em etapas, uma tela por vez (_entrar_em_etapas). (ok, o que dizer no log)."""
     email_escrito = False
     for _ in range(ETAPAS_DO_LOGIN):
@@ -1036,7 +1084,10 @@ def _as_etapas_do_login(d, escrever, pausa, acesso, tela):
         if not etapa:
             return False, "o login em etapas parou numa tela que não é de login"
         if etapa[0] == "codigo":
-            return False, PEDIU_O_CODIGO
+            if not _da_senha_no_lugar_do_codigo(d, pausa, tela):
+                return False, PEDIU_O_CODIGO
+            # A página da senha pede os dois campos de novo, com o do e-mail vazio.
+            return _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso)
         if etapa[0] == "senha":
             ok, porque = _escrever_no_campo(d, escrever, pausa, _campo_da_etapa("senha"), True, acesso["senha"])
             return _entrou(d, pausa, etapa[2]) if ok else (False, porque)
@@ -1081,7 +1132,7 @@ def entrar_no_curso(d, escrever, achar, pausa=time.sleep, numero=None):
     tela = _fechar_a_folha_do_chrome(d, pausa)
     if not campos_do_login(tela):
         if etapa_do_login(tela):
-            return _entrar_em_etapas(d, escrever, pausa, acesso, tela)
+            return _entrar_em_etapas(d, escrever, achar, pausa, acesso, tela)
         return False, "a tela não é a de login do curso"
     ok, porque = _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso)
     if not ok:
@@ -1099,9 +1150,12 @@ def _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso):
         # e o campo é tocado de novo quando o cursor não ficou nele (o robô escreve o login guardado, conferido).
         for _ in range(2):
             tela = _fechar_a_folha_do_chrome(d, pausa)
-            campos = campos_do_login(tela)
+            campos, etapa = campos_do_login(tela), etapa_do_login(tela)
             if campos:
                 d.click(*campos[indice])
+            elif etapa and etapa[0] == ("email", "senha")[indice]:
+                # Só o campo da vez à vista: o outro está embaixo do teclado.
+                d.click(*etapa[1])
             elif indice and campo_em_foco(tela) is False:
                 d.press(TECLA_TAB)
             else:
@@ -4659,7 +4713,7 @@ def textos_da_tela(xml):
 # só esses rótulos e, o de aceitar, só com a palavra cookie na página; nada mais é tocado nem escrito.
 ROTULOS_DO_FECHAR = ("Fechar", "Close", "×", "✕", "✖")
 ROTULOS_DO_ACEITAR = ("Aceitar todos", "Aceitar tudo", "Aceitar cookies", "Aceitar todos os cookies", "Accept all",
-                      "Accept all cookies", "Allow all", "Permitir todos")
+                      "Accept all cookies", "Allow all", "Permitir todos", "OK")
 # A propaganda do app sem o Fechar (a do documento do Google, por cima dele, em 29/11/2026) sai pelo "Agora não" dela,
 # o fechar que ela tem (P305 1), em qualquer caixa de letra e só com a palavra app (ou aplicativo) na página; o botão
 # de usar o app nunca é tocado.
@@ -5094,7 +5148,7 @@ def _guardar_a_foto_da_causa(d, caminho):
         pass
 
 
-def _baixar_de_novo(d, endereco, tela, pausa, info, foto_da_janela):
+def _baixar_de_novo(d, endereco, tela, pausa, info, foto_da_janela, e_a_aula=pagina_da_aula_pronta):
     """
     O link de um arquivo que o Chrome já baixou antes: a janela "Baixar o arquivo novamente?" respondida pelo Baixar
     (_responder_o_baixar_de_novo), com a foto dela em foto_da_janela, e o arquivo esperado até
@@ -5107,7 +5161,7 @@ def _baixar_de_novo(d, endereco, tela, pausa, info, foto_da_janela):
     for vez in range(VEZES_DO_BAIXAR_DE_NOVO):
         if vez:
             _saida(d, ["am", "start", "-a", "android.intent.action.VIEW", "-d", endereco, "-p", PACOTE_DO_CHROME])
-            tela, app = _pagina_do_link_pronta(d, pausa)
+            tela, app = _pagina_do_link_pronta(d, pausa, e_a_aula)
             if app != PACOTE_DO_CHROME or not janela_do_baixar_de_novo(tela):
                 return tela, app, None
         if not vez:
@@ -5149,11 +5203,11 @@ def _tirar_as_folhas_do_link(d, tela, pausa, info):
     return tela
 
 
-def _pagina_do_link_pronta(d, pausa):
+def _pagina_do_link_pronta(d, pausa, e_a_aula=pagina_da_aula_pronta):
     """
-    Espera a página do link: outro app na frente, ou o Chrome com uma página que não é a da aula (sem as abas do curso)
-    e que parou de mudar, o mesmo texto em duas leituras seguidas, depois de ESPERA_MINIMA_DO_LINK s. O site que abre
-    com uma tela de carregamento troca de texto alguns segundos depois de aparecer; a página sem texto nenhum (um
+    Espera a página do link: outro app na frente, ou o Chrome com uma página que não é a da aula (e_a_aula; sem as abas do
+    curso) e que parou de mudar, o mesmo texto em duas leituras seguidas, depois de ESPERA_MINIMA_DO_LINK s. O site que
+    abre com uma tela de carregamento troca de texto alguns segundos depois de aparecer; a página sem texto nenhum (um
     desenho) espera até ESPERA_DO_LINK s. Uma janela do Chrome por cima (respondida depois) e o link que só baixou um
     arquivo (_link_virou_download) não esperam. (a tela, o app).
     """
@@ -5165,7 +5219,7 @@ def _pagina_do_link_pronta(d, pausa):
             break
         if folha_do_chrome_na_tela(tela) or _link_virou_download(d, tela):
             break
-        if pagina_da_aula_pronta(tela) or pagina_em_branco(tela):
+        if e_a_aula(tela) or pagina_em_branco(tela):
             antes = None
             continue
         agora = textos_da_pagina(tela)
@@ -5175,22 +5229,22 @@ def _pagina_do_link_pronta(d, pausa):
     return tela, app
 
 
-def _voltar_da_pagina_do_link(d, pausa):
+def _voltar_da_pagina_do_link(d, pausa, e_a_aula=pagina_da_aula_pronta):
     """
     A aula de volta na frente: a tecla voltar fecha a guia do link (ou sai do app que ele abriu), até VOLTAS_DO_LINK
-    vezes, conferindo a tela a cada uma, e o Chrome volta à frente. True com a página da aula (as abas do curso).
+    vezes, conferindo a tela a cada uma, e o Chrome volta à frente. True com a página da aula (e_a_aula; as abas do curso).
     """
     for _ in range(VOLTAS_DO_LINK):
         d.press("back")
         pausa(ESPERA_DO_CHROME)
         if app_da_frente(d) != PACOTE_DO_CHROME:
             trazer_o_chrome(d, pausa)
-        if app_da_frente(d) == PACOTE_DO_CHROME and pagina_da_aula_pronta(d.dump_hierarchy()):
+        if app_da_frente(d) == PACOTE_DO_CHROME and e_a_aula(d.dump_hierarchy()):
             return True
     return False
 
 
-def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
+def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
     """
     A página do link aberta numa guia nova do Chrome, pelo Android (o endereço nunca é escrito na barra da aula), e
     guardada para o Claude: as telas (link_NN_tela_MM.jpg) e os textos (link_NN.txt), rolando até TELAS_DO_LINK telas;
@@ -5200,12 +5254,14 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
     (_ler_o_mapa_que_chegou, P306 1); nada é escrito (pedido do Rafael de 26/11/2026:
     nunca dados de cartão ou pessoais, nunca a compra). O link que abre outro app (o Telegram, o YouTube) fica com uma
     tela dele, sem rolar e sem toque. O que tocar é pausado, e o arquivo que o link baixar vem ao servidor, como o
-    documento da aula.
+    documento da aula. e_a_aula diz se uma tela é a da aula, para onde o robô volta: sem ele, a da plataforma de antes.
     {"telas", "linhas", "pela_foto", "app", "avisos", "fechados", "mapa", "documento", "voltou", "problema"}:
     pela_foto, as telas sem texto à leitura da tela, lidas na foto (MARCA_DA_FOTO); fechados, os rótulos tocados nos
     avisos; mapa, o que o mapa mental deu (None sem ele); propaganda_por_cima, só com a propaganda do app por cima do
     mapa, sem o Continuar (PROPAGANDA_POR_CIMA).
     """
+    pronta = e_a_aula or pagina_da_aula_pronta
+    na_frente = e_a_aula or aula_na_frente
     info = {"telas": 0, "linhas": 0, "pela_foto": 0, "app": "", "avisos": 0, "fechados": [], "mapa": None,
             "documento": None, "voltou": False, "problema": "", "folhas": 0, "baixou": False, "de_novo": False,
             "respostas_de_novo": [], "nao_veio": False}
@@ -5213,22 +5269,22 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
     foto_da_frente = os.path.join(pasta, f"link_{numero:02d}_frente.jpg")
     marcar_antes_de_baixar(d)
     _saida(d, ["am", "start", "-a", "android.intent.action.VIEW", "-d", endereco, "-p", PACOTE_DO_CHROME])
-    tela, app = _pagina_do_link_pronta(d, pausa)
+    tela, app = _pagina_do_link_pronta(d, pausa, pronta)
     if app == PACOTE_DO_CHROME and janela_do_baixar_de_novo(tela):
-        tela, app, chegando = _baixar_de_novo(d, endereco, tela, pausa, info, foto_da_janela)
+        tela, app, chegando = _baixar_de_novo(d, endereco, tela, pausa, info, foto_da_janela, pronta)
         # Respondida a janela sem o arquivo chegar, a tela da frente não é a página do link (NAO_VEIO).
         info["nao_veio"] = info["de_novo"] and chegando is False
         if app == PACOTE_DO_CHROME:
-            tela, app = _pagina_do_link_pronta(d, pausa)
+            tela, app = _pagina_do_link_pronta(d, pausa, pronta)
     if app == PACOTE_DO_CHROME and janela_do_abrir_pdf(tela) and _responder_o_abrir_pdf(d, tela, pausa):
         # O link que baixa um PDF: a janela respondida como o Rafael escolheu (P346 2), e o documento que o Chrome abre
         # é a página lida; a volta à aula fecha a guia dele com a do link.
-        tela, app = _pagina_do_link_pronta(d, pausa)
+        tela, app = _pagina_do_link_pronta(d, pausa, pronta)
     if app == PACOTE_DO_CHROME:
         tela = _tirar_as_folhas_do_link(d, tela, pausa, info)
         if info["folhas"]:
             # Sem a janela por cima, a página do link ainda pode estar carregando.
-            tela, app = _pagina_do_link_pronta(d, pausa)
+            tela, app = _pagina_do_link_pronta(d, pausa, pronta)
     if app == PACOTE_DO_CHROME:
         info["baixou"] = _link_virou_download(d, tela)
         if not info["baixou"] and not info["nao_veio"] and lista_de_transferencias(tela):
@@ -5242,7 +5298,7 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
             # O que fez o link parecer um download: a forma do que estava na pasta e o que estava na frente, com a
             # foto da tela, que só fica se nada chegar (ARQUIVOS_ANOTADOS).
             info["arquivos_vistos"] = formas_dos_arquivos(_arquivos_depois_da_marca(d))
-            info["pagina_web"], info["aula_na_frente"] = not _sem_a_pagina_web(tela), aula_na_frente(tela)
+            info["pagina_web"], info["aula_na_frente"] = not _sem_a_pagina_web(tela), na_frente(tela)
             _guardar_a_foto_da_causa(d, foto_da_frente)
     info["app"] = "chrome" if app == PACOTE_DO_CHROME else "outro app"
     desenhado = app == PACOTE_DO_CHROME and bool(DOCUMENTO_DESENHADO.match(endereco))
@@ -5327,12 +5383,12 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar):
         saida.write(endereco + "\n\n" + "\n".join([f"[{marca}]"] if marca else textos) + "\n")
     info["linhas"] = len(textos)
     if ((info["baixou"] or info["nao_veio"]) and app_da_frente(d) == PACOTE_DO_CHROME
-            and aula_na_frente(d.dump_hierarchy())):
+            and na_frente(d.dump_hierarchy())):
         # O link que só baixou (ou cujo arquivo não veio) e deixou a aula na frente: a tecla voltar voltaria a página
         # da aula.
         info["voltou"] = True
     else:
-        info["voltou"] = _voltar_da_pagina_do_link(d, pausa)
+        info["voltou"] = _voltar_da_pagina_do_link(d, pausa, pronta)
     if not info["voltou"] and not info["problema"]:
         info["problema"] = NAO_VOLTOU
     return info
@@ -5501,7 +5557,7 @@ def _anotar_o_link_ja_lido(pasta, numero, endereco, lido):
                     "aula.\n")
 
 
-def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False):
+def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=None):
     """
     Cada endereço achado na aula aberto uma vez (abrir_o_link), na ordem da página, até LINKS_POR_AULA; o que não é
     uma página da internet (um e-mail, um telefone) só fica anotado. A aula que não volta depois de um link não para os
@@ -5527,7 +5583,7 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False):
             item["ja_lido"] = lidos[marca_do_link(endereco)]
             _anotar_o_link_ja_lido(pasta, len(resultado) + 1, endereco, item["ja_lido"])
         else:
-            item.update(abrir_o_link(d, endereco, pasta, len(resultado) + 1, pausa, vigiar))
+            item.update(abrir_o_link(d, endereco, pasta, len(resultado) + 1, pausa, vigiar, e_a_aula))
         resultado.append(item)
         if item.get("problema") in PARADAS_DA_AULA:
             return resultado, item["problema"]
@@ -8949,7 +9005,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                         # A publicação de texto e o documento (o e-book, com o PDF inteiro) da plataforma nova, guardados
                         # como as aulas sem vídeo.
                         guardar = nova.guardar_a_publicacao if tipo_novo == nova.PUBLICACAO else nova.guardar_o_documento
-                        pasta, info = guardar(d, posicao, numero, pausa)
+                        pasta, info = guardar(d, posicao, numero, pausa, vigiar=vigiar)
                         aberta_na_gravacao = bool(pasta)
                         guardada, fim = bool(pasta), (SEM_VIDEO if pasta else info["problema"])
                         aberta = None
@@ -8957,7 +9013,8 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                         # A aula da plataforma nova: aberta antes, muda e sem o gravador (o vídeo de lá não começa
                         # sozinho), e gravada como as outras; depois, o celular fica mudo de novo.
                         destino = os.path.join(PASTA_DAS_GRAVACOES, f"{_agora():%Y%m%d-%H%M%S}.mkv")
-                        aberta_na_gravacao, inteira, fim = nova.gravar_a_aula_da_vez(d, posicao, numero, destino, pausa)
+                        aberta_na_gravacao, inteira, fim = nova.gravar_a_aula_da_vez(d, posicao, numero, destino, pausa,
+                                                                                     vigiar=vigiar)
                         calar_o_celular(d)
                         aberta = None
                     elif video:

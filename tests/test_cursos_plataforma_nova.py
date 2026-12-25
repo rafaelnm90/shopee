@@ -1171,7 +1171,7 @@ def test_a_vez_guarda_a_publicacao_como_aula_sem_video_e_segue(vez_da_plataforma
     cursos_robo.conferir_as_aulas(21, [1, 2, 3])
     guardadas = []
 
-    def guardar(d, numero, indice, pausa=None, agora=None):
+    def guardar(d, numero, indice, pausa=None, agora=None, vigiar=None):
         guardadas.append((numero, indice))
         return str(tmp_path), {"telas": 2, "linhas": 5, "links": 1, "links_abertos": 0, "tipo": cursos_robo.SEM_VIDEO}
     monkeypatch.setattr(nova, "guardar_a_publicacao", guardar)
@@ -1189,7 +1189,7 @@ def test_a_vez_guarda_o_documento_com_o_pdf_e_segue_para_a_aula_seguinte(vez_da_
     _mapa_com_a_lista([("Livros", [("Livro um", None, nova.DOCUMENTO), ("Aula dois", 60, nova.VIDEO)])])
     guardados = []
 
-    def guardar(d, numero, indice, pausa=None, agora=None):
+    def guardar(d, numero, indice, pausa=None, agora=None, vigiar=None):
         guardados.append((numero, indice))
         return str(tmp_path), {"telas": 2, "linhas": 4, "links": 0, "links_abertos": 0, "tipo": cursos_robo.SEM_VIDEO,
                                "documento": {"nome": "documento_1.pdf", "bytes": 7245000, "aberto": ""}}
@@ -1920,6 +1920,90 @@ def test_o_texto_embaixo_do_video_vai_ao_claude_e_a_pagina_volta_ao_player(bm, m
     assert info["tipo"] == cursos_robo.PAGINA_DA_VIDEOAULA and (info["curso"], info["aula"]) == (21, 1)
     # De volta ao alto, na mesma aula, sem tocar em nada.
     assert site.rolagem == 0 and nova.aula_na_tela(site.dump_hierarchy(), aula) and site.toques == []
+
+
+# A página da aula que manda ler um livro, como a do Motorola de 25/12/2026, às 16h08 (o caso do explorar), com nomes inventados:
+# os links do texto só têm nome, e o endereço de cada um vem do menu do Chrome, com o dedo segurado nele.
+AULA_COM_O_LIVRO = _xml([
+    PAGINA, BARRA,
+    _no("View", (244, 332, 325, 390), descricao="Tarefa: ler o livro", clicavel=True),
+    _no("Button", (879, 309, 1039, 414), "A", clicavel=True),
+    _no("TextView", (42, 1230, 800, 1285), "Módulo dois • Conteúdo 2"),
+    _no("TextView", (42, 1282, 800, 1369), "Tarefa: ler o livro"),
+    _no("Button", (42, 1503, 370, 1611), "Concluído", clicavel=True),
+    _no("View", (84, 1600, 884, 1655), "Os links citados na aula"),
+    _no("View", (84, 1700, 887, 1760), descricao="O livro: CLIQUE AQUI", clicavel=True),
+    _no("View", (84, 1780, 887, 1840), descricao="CLIQUE AQUI", clicavel=True),
+    _no("View", (84, 1860, 887, 1920), descricao="CLIQUE AQUI", clicavel=True),
+    _no("View", (42, 1940, 1039, 2040), descricao="Próximo conteúdo", clicavel=True),
+    _no("View", (84, 2364, 924, 2394), descricao="Cortado no pé da tela", clicavel=True),
+    _no("Button", (879, 2193, 1039, 2353), descricao="Abrir conversa", clicavel=True),
+])
+
+
+def test_os_links_com_nome_sao_so_os_do_texto_da_aula():
+    # Fora: o caminho no alto, o Próximo, o cortado no pé da tela e, com a lista dos módulos à vista, o que vem depois dela.
+    assert nova.links_com_nome(AULA_COM_O_LIVRO) == [
+        ("O livro: CLIQUE AQUI", (485, 1730)), ("CLIQUE AQUI", (485, 1810)), ("CLIQUE AQUI", (485, 1890))]
+    assert nova.links_com_nome(PLAYER_DEITADO) == [] and nova.links_com_nome(COMPRAS) == []
+    assert nova.aula_na_frente(AULA_COM_O_LIVRO) and nova.aula_na_frente(PLAYER_DEITADO)
+    assert not nova.aula_na_frente(_xml([PAGINA, _no("TextView", (42, 1230, 800, 1285), "Uma loja de livros")]))
+
+
+def test_cada_link_com_nome_e_aberto_so_para_ver_e_o_que_ele_deu_vai_no_texto(bm, monkeypatch, tmp_path):
+    # Pedido do Rafael (25/12/2026, às 16h13): "ela pede pra ler o livro , eu acredito q ela disponibilizou, pode ler o livro".
+    # A leitura guardava só "O livro: CLIQUE AQUI", sem o endereço, e nada era aberto.
+    import json
+    enderecos = {1730: "https://livraria.exemplo/livro.pdf", 1810: "https://docs.google.com/forms/d/e/abc/viewform",
+                 1890: "https://site.exemplo/m/curso01/p/aula0002"}
+    segurados = []
+    monkeypatch.setattr(cursos_robo, "endereco_do_link",
+                        lambda d, ponto, pausa: segurados.append(ponto[1]) or enderecos[ponto[1]])
+    monkeypatch.setattr(cursos_robo, "guardar_a_tela", lambda d, caminho: None)
+    monkeypatch.setattr(nova, "_rolar", lambda d, pausa, xml=None: None)
+    abertos = []
+
+    def abrir(d, endereco, pasta, numero, pausa, vigiar, e_a_aula):
+        # O robô volta à aula pela página desta plataforma, e não pelas abas da de antes.
+        assert e_a_aula(AULA_COM_O_LIVRO) and not cursos_robo.pagina_da_aula_pronta(AULA_COM_O_LIVRO)
+        abertos.append(endereco)
+        return {"telas": 0, "linhas": 0, "voltou": True, "problema": "", "baixou": True,
+                "documento": {"nome": "link_01.pdf", "bytes": 3 << 20}}
+    monkeypatch.setattr(cursos_robo, "abrir_o_link", abrir)
+
+    class Celular:
+        def dump_hierarchy(self):
+            return AULA_COM_O_LIVRO
+    pasta = str(tmp_path)
+    textos, links, _telas, _parou = nova._ler_a_pagina(Celular(), pasta, lambda s: None)
+    # Na página que não anda, cada um é segurado uma vez só, também os de nome repetido.
+    assert segurados == [1730, 1810, 1890]
+    assert links == [("O livro: CLIQUE AQUI", "https://livraria.exemplo/livro.pdf"),
+                     ("CLIQUE AQUI", "https://docs.google.com/forms/d/e/abc/viewform"),
+                     ("CLIQUE AQUI", "https://site.exemplo/m/curso01/p/aula0002")]
+    lidos, porque = nova._abrir_os_links_da_aula(Celular(), pasta, links, lambda s: None, None, 26, 3,
+                                                 cursos_robo._agora())
+    assert abertos == ["https://livraria.exemplo/livro.pdf"] and porque == ""
+    nova._escrever_o_texto(pasta, textos, links, lidos)
+    texto = open(tmp_path / "texto.txt", encoding="utf-8").read()
+    assert "- O livro: CLIQUE AQUI: https://livraria.exemplo/livro.pdf; " in texto
+    assert "viewform (formulário: nunca aberto)" in texto and "aula0002" + nova.OUTRA_AULA_DO_SITE in texto
+    assert nova._numeros_dos_links(links, lidos) == {"links": 3, "links_abertos": 1, "links_ja_lidos": 0,
+                                                     "links_sem_endereco": 0}
+    assert json.load(open(tmp_path / "links.json", encoding="utf-8"))[0]["endereco"].endswith("livro.pdf")
+    # Lido inteiro, ele não abre de novo na aula seguinte que o traz.
+    lidos, _porque = nova._abrir_os_links_da_aula(Celular(), pasta, links, lambda s: None, None, 26, 4,
+                                                  cursos_robo._agora())
+    assert len(abertos) == 1 and lidos[0]["ja_lido"]["aula"] == 3
+
+
+@pytest.mark.parametrize("endereco, porque", [
+    ("https://t.me/+abc", nova.CONVITE_NAO_ABERTO), ("https://wa.me/5511?text=oi", " (conversa do WhatsApp: nunca aberta)"),
+    ("https://api.whatsapp.com/send?phone=1", " (conversa do WhatsApp: nunca aberta)"),
+    ("https://forms.gle/abc", " (formulário: nunca aberto)"), ("https://docs.google.com/document/d/abc/edit", ""),
+    ("https://drive.google.com/file/d/abc/view", ""), ("", "")])
+def test_so_fica_sem_abrir_o_que_pede_algo_a_conta_dele(endereco, porque):
+    assert nova.porque_nao_abrir(endereco) == porque
 
 
 def test_a_aula_sem_texto_embaixo_nao_deixa_nada_no_disco(bm, monkeypatch, tmp_path):
