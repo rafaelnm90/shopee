@@ -421,6 +421,41 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  test("a pergunta de quem volta do streaming vale no filme, e a série daqui, sem os episódios, segue com o Já vi", async () => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, contexto, botao, elo } = c;
+    await contexto.route(/^https:\/\/(www\.netflix|play\.hbomax|www\.hbomax)\.com\//, (rota) => rota.fulfill({ contentType: "text/html", body: "" }));
+    await escolherStreamings(c, ["Netflix", "HBO Max"]);
+    await porNaLista(c, "Duna", "Dark");
+    const pergunta = pagina.locator("#pergunta");
+    const irEVoltarDepoisDe = async (minutos) => {
+      const [janela] = await Promise.all([contexto.waitForEvent("page"), elo(/^Abrir/, pagina.locator("#ficha")).first().click()]);
+      await janela.close();
+      await pagina.evaluate((ms) => {
+        const antes = Date.now;
+        Date.now = () => antes() + ms;
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, minutos * 60_000);
+    };
+
+    await elo(/^Dark,/).click();
+    await elo(/^Abrir/, pagina.locator("#ficha")).first().waitFor();
+    assert.equal(await pagina.getByRole("heading", { name: "Episódios" }).isHidden(), true);
+    assert.equal(await botao("Já vi", pagina.locator("#ficha")).isVisible(), true);
+    await irEVoltarDepoisDe(200);
+    assert.equal(await pergunta.isHidden(), true, "sem saber o episódio, não há o que marcar");
+    await botao("Voltar").click();
+
+    await elo(/^Duna,/).click();
+    await irEVoltarDepoisDe(200);
+    await pergunta.getByText("Viu Duna até o fim?").waitFor();
+    await c.fiscalizar("a pergunta, dentro do Claude");
+    await botao("Vi", pergunta).click();
+    await botao("Voltar").click();
+    assert.deepEqual(await c.cartazes("Já vi"), ["Duna"]);
+    await c.fechar();
+  });
+
   test("trazer mais títulos sem nada novo, ou montar de novo sem resposta, não apaga o catálogo que já estava lá", async () => {
     const c = await abrir();
     const { pagina, botao, elo } = c;
