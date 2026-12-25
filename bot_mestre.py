@@ -3277,8 +3277,8 @@ def destinos_da_isca(tipo):
 
 
 async def por_a_apresentacao_dos_canais():
-    """Ao ligar, o nome, a descrição e a foto do Canal Afiliados e do Viral, e a descrição do Grupo Público e da Central de
-    Achadinhos, uma vez por texto e por arquivo (apresentacao_canais)."""
+    """Ao ligar e uma vez por dia, o nome, a descrição e a foto do Canal Afiliados e do Viral, e a descrição do Grupo Público e
+    da Central de Achadinhos; cada texto e cada arquivo entra uma vez só (apresentacao_canais)."""
     publico = ler_submissao_config().get("grupo_id")
     await apresentacao_canais.aplicar(bot, {"canal": GRUPO_ID, "viral": GRUPO_VIRAL_ID, "central": BUSCA_GRUPO_ID,
                                             "publico": None if publico == "Não definido" else publico})
@@ -19605,6 +19605,10 @@ async def main():
                       id='data_dupla_atrasada', replace_existing=True, misfire_grace_time=None)
     scheduler.add_job(por_a_apresentacao_dos_canais, 'date', run_date=datetime.now(fuso_horario) + timedelta(minutes=1),
                       id='apresentacao_dos_canais', replace_existing=True, misfire_grace_time=None)
+    # E uma vez por dia: a foto nova chega ao servidor sem reiniciar o bot (o deploy não reinicia ninguém por uma imagem).
+    scheduler.add_job(por_a_apresentacao_dos_canais, 'cron', hour=10, minute=16, timezone=FUSO_STR,
+                      id='apresentacao_dos_canais_do_dia', replace_existing=True, misfire_grace_time=FOLGA_DOS_JOBS_DE_HORA,
+                      coalesce=True)
     # A mensagem fixada dos canais: ao ligar e, todo dia, a do Viral que está para vencer (o Autoexcluir de 7 dias).
     scheduler.add_job(por_o_comeco_dos_canais, 'date', run_date=datetime.now(fuso_horario) + timedelta(minutes=2),
                       id='comeco_dos_canais_ao_ligar', replace_existing=True, misfire_grace_time=None)

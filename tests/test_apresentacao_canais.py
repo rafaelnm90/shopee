@@ -116,6 +116,14 @@ def test_o_bot_poe_nos_tres_lugares_ao_ligar(bm, monkeypatch, grupo, esperado):
                        {"canal": bm.GRUPO_ID, "viral": bm.GRUPO_VIRAL_ID}]
 
 
+def test_a_foto_nova_entra_no_mesmo_dia_sem_reiniciar_o_bot(bm):
+    # 25/12/2026: o deploy não reinicia ninguém por uma imagem, e o bot só conferia as fotos ao ligar.
+    import inspect
+    agenda = " ".join(inspect.getsource(bm.main).split())
+    assert "scheduler.add_job(por_a_apresentacao_dos_canais, 'cron', hour=10, minute=16" in agenda
+    assert "scheduler.add_job(por_a_apresentacao_dos_canais, 'date'" in agenda
+
+
 class _ComFotos:
     """O bot com a foto de cada canal; cada foto nova ganha um id novo, como no Telegram."""
 
