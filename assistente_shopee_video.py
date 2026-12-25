@@ -606,10 +606,30 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
         comercial=videos_dos_campeoes.eh_comercial(opcao["video"]["id"]))) for opcao in ordem]
 
 
+DOS_GRUPOS = "dos grupos"
+DA_FONTE = {"autorais": "dos seus Autorais", "principal": "do Canal Afiliados", "publico": "do Grupo Público"}
+
+
+def linha_de_onde_veio(id_unico, escolha=None):
+    """
+    A linha dos passos que diz de onde o vídeo veio: dos grupos, do pack ou montado no servidor com a foto. O Rafael tomou um montado
+    com a foto por vídeo do Flow com outro prompt ("esse do chineloq eu mandei foi gerado lá né?", 25/12/2026, 19h08).
+    DECISOES.md, Shopee Vídeo.
+    """
+    escolha = escolha or {}
+    if videos_dos_campeoes.eh_comercial(id_unico) or escolha.get("comercial") or escolha.get("da_foto"):
+        onde = (f"montei com a foto {escolha.get('da_foto') or 'do anúncio'}, sem o Flow, porque não há vídeo "
+                f"{'novo dele' if escolha.get('ja_vendeu') else 'deste produto'} nos grupos")
+    else:
+        onde = (("do pack de vídeos" if pack_de_videos.eh_do_pack(id_unico)
+                 else DA_FONTE.get(str(id_unico or "").split(":")[0], DOS_GRUPOS)) + ", com a nossa edição")
+    return f"📍 <b>De onde veio:</b> {onde}.\n"
+
+
 def linha_da_escolha(escolha):
     """
     A linha dos passos que diz por que este vídeo veio antes dos outros, ou, no do produto que o Rafael pediu ("pedido"; "do_claude", o
-    porquê do que o Claude escolheu), de onde ele veio, ou, no que voltou em Não Postados 📼 ("de_volta"), quando ele chegou antes; ""
+    porquê do que o Claude escolheu), quanto ele paga, ou, no que voltou em Não Postados 📼 ("de_volta"), quando ele chegou antes; ""
     no que veio só por ser o mais novo.
     """
     if escolha and escolha.get("de_volta"):
@@ -617,19 +637,15 @@ def linha_da_escolha(escolha):
                                                                           if escolha.get("vendas") else "")
                 + (f", nota {escolha['nota']:.1f}".replace(".", ",") if escolha.get("nota") else "") + ".") if escolha.get("valor") else ""
         return f"🔁 Te mandei este vídeo em {escolha['de_volta']}, e você ainda não postou.{paga}\n"
-    comercial = (f"Não há vídeo {'novo dele' if escolha and escolha.get('ja_vendeu') else 'deste produto'} nos grupos: eu fiz este "
-                 "comercial com a foto do anúncio.")
     if not escolha or (escolha.get("entre") or 0) < 2 and not escolha.get("pedido"):
-        return f"🎬 {comercial}\n" if escolha and escolha.get("comercial") else ""
+        return ""
     vendas = int(escolha.get("vendas") or 0)
     vendidos = f"{vendas:,} vendidos".replace(",", ".") if vendas else "sem venda recente no anúncio"
     nota = f", nota {escolha['nota']:.1f}".replace(".", ",") if escolha.get("nota") else ""
     if escolha.get("pedido"):
         quem = (f"🎬 Escolhi este produto: {html.escape(escolha['do_claude'])}. Uns" if escolha.get("do_claude")
                 else "🙋 O produto que você pediu: uns")
-        return (f"{quem} {_reais(escolha.get('valor') or 0)} por venda, {vendidos}{nota}. "
-                + (f"Não achei vídeo dele nos grupos: eu fiz este comercial com a foto {escolha['da_foto']}." if escolha.get("da_foto")
-                   else "Achei este vídeo dele nos grupos.") + "\n")
+        return f"{quem} {_reais(escolha.get('valor') or 0)} por venda, {vendidos}{nota}.\n"
     do_dia = escolha.get("do_dia") and escolha.get("ja_vendeu")
     motivo = (f"Vídeo novo de um produto que já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if do_dia
               else f"Entre os próximos {escolha['entre']} vídeos, nenhum paga bem; este é o que paga mais" if escolha.get("pouco")
@@ -644,9 +660,7 @@ def linha_da_escolha(escolha):
               else "já vendeu pelos seus vídeos nesta semana" if escolha.get("campeao") else ""]
     a_mais = " e ".join(frase for frase in a_mais if frase)
     return (f"💰 {motivo}: uns {_reais(escolha.get('valor') or 0)} por venda, {vendidos}{nota}."
-            + (f" Também {a_mais}." if a_mais else "")
-            + (f" {comercial}" if escolha.get("comercial") else "")
-            + "\n")
+            + (f" Também {a_mais}." if a_mais else "") + "\n")
 
 
 def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura="", em_uso="",
@@ -1904,7 +1918,7 @@ LEMBRETE_DA_REUTILIZACAO = ("🔒 <b>Na última tela, antes de Postar,</b> desli
 
 
 def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=None, amigo="", mais=(), narrado=False,
-                    escolha=None, conferencia=""):
+                    escolha=None, conferencia="", id_unico=""):
     """
     A mensagem do privado, em passos na ordem de fazer, com título e comentário para
     copiar com um toque: salvar o vídeo, favoritar o produto, postar, comentar e tocar em
@@ -1920,7 +1934,8 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
     viu que foi feito por IA (textos["feito_por_ia"]), o passo de postar lembra de ligar o Rótulo de conteúdo gerado por
     IA na tela final (P8). Toda mensagem, também a
     do grupo dos amigos, lembra de desligar a Permitir a reutilização na tela final (P409 1). Os botões que vão embaixo
-    são os de botoes_da_postagem. escolha: por que este vídeo veio antes dos outros (linha_da_escolha), só no privado.
+    são os de botoes_da_postagem. escolha: por que este vídeo veio antes dos outros (linha_da_escolha), só no privado, como o
+    id_unico, que diz de onde ele veio (linha_de_onde_veio).
     conferencia: CONFERIDO ou SEM_CONFERIR, a linha da comparação do produto do link com o vídeo.
     Decisão do Rafael: DECISOES.md, Shopee Vídeo.
     """
@@ -1966,7 +1981,8 @@ def montar_mensagem(textos, produtos, link, mudo=False, cobrindo=False, nomes=No
                  "que falta para fechar o dia." if cobrindo else ""))
     return (
         (f"🎬 {amigo}, a sua postagem para a Shopee Vídeo está pronta\n" if amigo
-         else "🎬 <b>Postagem pronta para a Shopee Vídeo</b>\n" + linha_da_escolha(escolha))
+         else "🎬 <b>Postagem pronta para a Shopee Vídeo</b>\n" + (linha_de_onde_veio(id_unico, escolha) if id_unico else "")
+         + linha_da_escolha(escolha))
         + "Siga na ordem: abrir o link no meio da postagem faz a Shopee perder o que você já fez. Os botões embaixo "
         "abrem o produto e copiam cada texto com um toque.\n\n"
         "1️⃣ <b>Salve o vídeo</b> acima na galeria.\n\n"
@@ -2557,7 +2573,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         return DE_VOLTA
     passos = montar_mensagem(textos, produtos, link, mudo, cobrindo, nomes,
                              mais=await com_os_links(mais, api_shopee.ETIQUETA_SHOPEE_VIDEO), narrado=narrado,
-                             escolha=video.get("escolha"), conferencia=conferencia)
+                             escolha=video.get("escolha"), conferencia=conferencia, id_unico=video["id"])
     passos_do_grupo, botoes_do_grupo = "", {}
     if no_grupo:
         # O pedido do Rafael no grupo dos amigos: o mesmo vídeo vai ao grupo, em resposta ao pedido, com os passos sem

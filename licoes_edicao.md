@@ -704,6 +704,11 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - em roupa clara, a faixa de luz bem fraca (0,09), porque o branco estoura;
     - gravação a 24 quadros: passar a 30 pelo movimento calculado, com o quadro mais perto onde a mão é rápida, sem fantasma.
 
+79. **A regra nova não chegou ao caso antigo (25/12, 19h02).** Às 10h47, o Rafael pediu a miniatura em todo vídeo, e a regra entrou nas
+    edições do Claude. Às 19h, um tênis dos não postados saiu do robô sem ela: o "POV: ..." do criador ocupava os dois cantos de cima, e a
+    regra de outubro ainda a tirava. Agora ela desce para logo embaixo do texto dele, menor quando o produto está ali. **Regra:** quando
+    ele pede uma coisa "em todo vídeo", procurar no código cada lugar que a tira, e não só o que deu o defeito do dia.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o

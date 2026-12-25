@@ -288,7 +288,7 @@ def os_passos(video, agora=None):
                "nota": hoje.get("nota"), "destaques": hoje.get("destaques"),
                "ja_vendeu": videos_dos_campeoes.ja_vendeu(video["id_unico"])}
     texto = assistente.montar_mensagem(textos, produtos, passos["link"], passos.get("mudo"), nomes=nomes,
-                                       narrado=passos.get("narrado"), escolha=escolha)
+                                       narrado=passos.get("narrado"), escolha=escolha, id_unico=video["id_unico"])
     de_lado = InlineKeyboardButton(text=BOTAO_DE_LADO, callback_data=f"{CALLBACK_DE_LADO}{video['chave']}")
     botoes = assistente.botoes_da_postagem(assistente.o_que_os_botoes_levam(textos, produtos, passos["link"], nomes),
                                            video["id_unico"], no_lugar_do_outro=de_lado)
@@ -486,8 +486,16 @@ def mais(quantos, agora=None):
 
 
 def do_claude(dados):
-    """O que o Claude decidiu depois de olhar: o que fica de lado, os textos que mudam e o que vai agora. Devolve as contagens."""
+    """
+    O que o Claude decidiu depois de olhar: o que fica de lado, o que passa de novo pela edição do servidor, que ele acabou de
+    consertar ("de_novo"), os textos que mudam e o que vai agora. Devolve as contagens.
+    """
     seguros = {video["chave"]: video for video in nao_postados.na_lista(BAIXADO, NA_FILA, BAIXAR)}
+    for chave in dados.get("de_novo") or ():
+        if chave in seguros and seguros[chave]["passos"].get("refeito"):
+            # O vídeo cru saiu do disco com a edição pronta: vem de novo do grupo de onde veio, para um caso novo.
+            nao_postados.mudar(seguros.pop(chave)["id_unico"], estado=NOS_GRUPOS)
+            nao_postados.mudar_o_pedido(caso=False)
     for chave in dados.get("de_lado") or {}:
         if chave in seguros:
             nao_postados.mudar(seguros.pop(chave)["id_unico"], estado=DE_LADO, porque=str(dados["de_lado"][chave]))

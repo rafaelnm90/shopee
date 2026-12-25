@@ -24,30 +24,35 @@ def _aviso(texto, chegou, pacote=ce.PACOTE_DO_GMAIL):
             f"(778899)\n      android.bigText=SpannableString ({texto})\n    }}\n")
 
 
-class Celular:
-    """O celular com o Gmail: as notificações, as telas (a caixa de entrada e o e-mail aberto) e o que foi tocado."""
+PESQUISAR = (f'<node package="{ce.PACOTE_DO_GMAIL}" class="android.widget.TextView" clickable="false" text="Pesquisar no e-mail" '
+             'bounds="[160,150][800,250]" />')
 
-    def __init__(self, avisos="", caixa="", aberto=""):
-        self.avisos, self.caixa, self.aberto = avisos, caixa, aberto
+
+class Celular:
+    """O celular com o Gmail: as notificações, as telas (a caixa de entrada, a busca e o e-mail aberto) e o que foi tocado."""
+
+    def __init__(self, avisos="", caixa="", aberto="", achados=""):
+        self.avisos, self.caixa, self.aberto, self.achados = avisos, caixa, aberto, achados
         self.na_frente, self.toques, self.teclas, self.comandos, self.puxadas = "site", [], [], [], 0
 
     def shell(self, partes):
         self.comandos.append(partes)
         return N(output=self.avisos)
 
-    def app_start(self, pacote, **_mais):
-        self.na_frente = "caixa" if pacote == ce.PACOTE_DO_GMAIL else "site"
+    def app_start(self, pacote, stop=False):
+        self.na_frente = "caixa" if pacote == ce.PACOTE_DO_GMAIL and stop else "site"
 
     def dump_hierarchy(self):
-        return f"<hierarchy>{ {'caixa': self.caixa, 'aberto': self.aberto}.get(self.na_frente, '')}</hierarchy>"
+        telas = {"caixa": self.caixa, "aberto": self.aberto, "achados": self.achados}
+        return f"<hierarchy>{telas.get(self.na_frente, '')}</hierarchy>"
 
     def click(self, x, y):
         self.toques.append((x, y))
-        self.na_frente = "aberto"
+        self.na_frente = "busca" if (x, y) == (480, 200) else "aberto"
 
     def press(self, tecla):
         self.teclas.append(tecla)
-        self.na_frente = "caixa"
+        self.na_frente = "achados" if tecla == "enter" else "caixa"
 
     def window_size(self):
         return 1080, 2400
@@ -86,10 +91,37 @@ def test_sem_a_notificacao_abre_so_o_email_do_codigo():
     assert _ler(celular) == ("402913", ce.PELO_APLICATIVO) and celular.toques == []
 
 
-def test_sem_o_email_diz_por_que():
-    celular = Celular(caixa=_linha("Escola, Código de autenticação, 14:05") + _linha("Escola, Código, 24 de dez.", 900))
-    assert _ler(celular) == ("", ce.SEM_O_EMAIL) and celular.toques == [] and celular.puxadas
+def test_o_email_que_foi_para_outra_aba_sai_da_busca():
+    """No login do curso guardado 2, em 25/12/2026, às 16h33, o e-mail não apareceu na aba Principal, a que o Gmail abre."""
+    celular = Celular(caixa=PESQUISAR + _linha("Banco, Fatura, 16:33"),
+                      achados=PESQUISAR + _linha("Escola, Código de autenticação, Olá, 16:32", 700), aberto=_linha(CORPO))
+    assert _ler(celular) == ("402913", ce.PELO_APLICATIVO)
+    assert celular.toques == [(480, 200), (540, 810)] and celular.teclas == ["enter", "back"]
+    assert ["input", "text", ce.BUSCA] in celular.comandos and "in:anywhere" in ce.BUSCA
+
+
+def test_sem_o_email_diz_por_que_so_em_contagens():
+    conta = (f'<node package="{ce.PACOTE_DO_GMAIL}" content-desc="Fez login como Fulano outro@exemplo.com Conta e configurações." '
+             'bounds="[900,150][1040,250]" />')
+    celular = Celular(caixa=PESQUISAR + conta + _linha("Escola, Código de autenticação, 14:05")
+                      + _linha("Escola, Código, 24 de dez.", 900) + _linha("Banco, Fatura, 16:33", 1200), achados=PESQUISAR)
+    codigo, porque = ce.ler(celular, AGORA - timedelta(minutes=1), pausa=lambda s: None, agora=lambda: AGORA, login="aluno@exemplo.com")
+    assert codigo == "" and celular.puxadas and celular.toques == [(480, 200)]
+    conta_certa = "a conta do Gmail é a do login:"
+    assert porque == (f"{ce.SEM_O_EMAIL} (3 linha(s) lida(s), 1 de depois do login, 2 com a palavra código; {conta_certa} não; "
+                      f"na busca, 0 linha(s) lida(s), 0 de depois do login, 0 com a palavra código; {conta_certa} não deu para ver)")
+    assert ce._a_conta(f"<hierarchy>{conta}</hierarchy>", "OUTRO@exemplo.com") == "sim"
     assert _ler(Celular()) == ("", ce.GMAIL_NAO_ABRIU)
+
+
+def test_as_novidades_do_gmail_aberto_pela_1a_vez_saem_pelo_botao_delas():
+    novidades = "".join(f'<node package="{ce.PACOTE_DO_GMAIL}" text="{dito}" clickable="true" bounds="{lugar}" />' for dito, lugar in (
+        ("Entendi", "[400,2000][680,2100]"), ("Adicionar outro endereço de e-mail", "[0,900][1080,1000]")))
+    celular = Celular(caixa=novidades, aberto=_linha("Escola, Seu código é 402913, 16:32"))
+    assert _ler(celular) == ("402913", ce.PELO_APLICATIVO) and celular.toques == [(540, 2050)]
+
+
+def test_o_email_do_codigo_que_abre_sem_o_numero():
     celular = Celular(caixa=_linha("Escola, Código de autenticação, 16:32"), aberto=_linha("Carregando"))
     assert _ler(celular) == ("", ce.SEM_O_NUMERO) and celular.teclas == ["back"]
 
@@ -148,8 +180,9 @@ def entrar(bm, monkeypatch):
     """O login do curso 1 da lista, com o Gmail de mentira."""
     feito = N(codigo=("402913", ce.PELA_NOTIFICACAO), casos=[], desde=[])
 
-    def ler(_d, desde, _pausa):
+    def ler(_d, desde, _pausa, login):
         feito.desde.append(desde)
+        assert login == "aluno@exemplo.com"
         return feito.codigo
     monkeypatch.setattr(ce, "ler", ler)
     monkeypatch.setattr(cursos_robo, "trazer_o_chrome", lambda *_a: "")
