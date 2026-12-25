@@ -577,6 +577,16 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       passar uma palavra para o bloco do lado, com a última palavra de cada um 0,22 s ou mais na tela;
     - a palavra em que o reconhecimento de voz fica em dúvida está escrita na legenda do próprio criador: conferir nela.
 
+69. **O contorno dourado se desenhava em silêncio (24/12, 23h01).** O Rafael pediu um som baixo que imitasse o risco. A 1ª versão, um
+    chiado de feltro feito do zero, ele gostou, mas preferiu um lápis escrevendo. Um chiado contínuo não soa como lápis: o que faz o
+    lápis são os risquinhos curtos, uns 12 por segundo, cada um nascendo rápido e sumindo antes do seguinte. Com os risquinhos bem
+    colados, virou chiado de novo. **Regras**:
+    - o som de uma coisa conhecida sai de uma gravação de verdade, quando há uma livre: os pacotes `@fastmotion/sfx` (320 efeitos,
+      CC0) e `game-sound-effects` (909, CC0) do npm têm lápis, giz, papel, caixa, moeda e porta; o feito do zero fica para o resto;
+    - o som segue o que se vê: começa com a linha, fica mais forte quando ela corre, anda de um lado ao outro com ela e acaba junto;
+    - embaixo da fala, uns 10 dB abaixo dela no trecho, na faixa em que a voz tem pouco som (de 2 a 7 kHz), e a fala transcrita de
+      novo tem de sair igual, palavra por palavra.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
