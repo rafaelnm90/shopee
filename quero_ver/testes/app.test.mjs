@@ -339,6 +339,19 @@ describe("no celular", { concurrency: 4 }, () => {
     await pagina.goBack();
     await pagina.getByRole("list", { name: "Para ver" }).waitFor();
 
+    // Quem volta e abre a mesma ficha logo em seguida fica nela.
+    await elo(/^Duna,/).click();
+    await botao("Voltar").waitFor();
+    const ficha = await onde();
+    assert.equal(await pagina.evaluate(async (ficha) => {
+      const voltou = new Promise((pronto) => addEventListener("hashchange", pronto, { once: true }));
+      document.querySelector('#ficha [aria-label="Voltar"]').click();
+      await voltou;
+      location.hash = ficha;
+      await new Promise((pronto) => setTimeout(pronto, 400));
+      return location.hash;
+    }, ficha), ficha);
+
     // Direto numa ficha, como quem abre um endereço guardado: o voltar da tela leva à lista, e não para fora.
     const outra = await c.contexto.newPage();
     await outra.goto(`${casa.endereco}/#t-filme-438631`);

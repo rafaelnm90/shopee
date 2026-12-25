@@ -4,13 +4,13 @@
  * muda ela, e o celular troca a casca inteira na próxima abertura.
  */
 
-const VERSAO = "17b1226bed";
+const VERSAO = "9c609327bf";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
 const ARQUIVOS = {
   "/": "sha256-2O8A8USFB6x/+uLLkJcjPrY3cmctvPPXM/Lee6Yil9M=",
-  "/app.js": "sha256-O/4mWDPHvgMZiC+wmE7uhJzPDFdrYcrcGv//rl9VIJY=",
+  "/app.js": "sha256-m3EfeVYvYUHCUnpL5d+0jlgAGZ6iqIdLOX73cs8PQG4=",
   "/js/base.js": "sha256-sBIsXm1ICEPy8zwr23SKWOn+JKWL/h7Ag2MANwPaVgQ=",
   "/js/busca.js": "sha256-B+nVmdYn/LEoG9jo/6+k6U+oN9/VZAy6g2HPem0XKTo=",
   "/js/capa.js": "sha256-JVSeW8SJ5jnbkNXExZMU0UkAe5wSO4NMBh1VjQxKIDE=",

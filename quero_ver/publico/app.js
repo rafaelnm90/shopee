@@ -102,11 +102,11 @@ function seguirRota() {
 
 /** Volta um passo; se o voltar não levar a lugar nenhum (o app abriu direto numa ficha), vai para `destino`. */
 function voltar(destino) {
-  const antes = location.hash;
   if (!passos) return location.replace(destino);
   passos -= 2; // O hashchange do voltar soma um.
   history.back();
-  setTimeout(() => location.hash === antes && location.replace(destino), 300);
+  const naoVoltou = setTimeout(() => location.replace(destino), 300);
+  addEventListener("hashchange", () => clearTimeout(naoVoltou), { once: true });
 }
 
 addEventListener("hashchange", () => {
