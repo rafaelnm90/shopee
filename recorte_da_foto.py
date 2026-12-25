@@ -36,6 +36,9 @@ BEIRADA, PARTE_LISA, DIFERENCA, CLARO = 0.03, 0.93, 14, 205
 # O produto que serve: quanto da foto ele ocupa, o menor lado dela (px) e em quantos pedaços soltos ele pode vir.
 AREA_MINIMA, LADO_MENOR, PEDACOS = 0.05, 600, 2
 LADO_DO_PRINT, FOLGA_DO_PRINT = 350, 0.04       # o pedaço cortado de um print pode ser menor (px), com esta folga em volta do produto
+# A foto corta o produto quando ele chega à beira dela já com esta parte do tamanho que tem logo depois (as duas distâncias, em partes
+# da foto). A curva que só encosta chega fininha e cresce depressa.
+SEM_CURVA, NA_BEIRA, LOGO_DEPOIS = 0.6, 0.004, 0.02
 FUNDO, PEQUENO, CORTADO, SOLTO = "o fundo da foto não é liso", "produto pequeno na foto", "produto cortado na foto", "produto em pedaços"
 
 
@@ -120,20 +123,28 @@ def sem_o_fundo_na_beirada(foto, alfa):
     return foto * da_foto + puxada * (1 - da_foto)
 
 
+def cortado(dentro):
+    """A beira da foto corta o produto (os pontos dele, sim ou não)? O que só encosta nela está inteiro."""
+    for de_fora_para_dentro in (dentro, dentro[:, ::-1], dentro.T, dentro[::-1].T):
+        lado = de_fora_para_dentro.shape[1]
+        na_beira, depois = (de_fora_para_dentro[:, :max(1, round(parte * lado))].any(1).mean() for parte in (NA_BEIRA, LOGO_DEPOIS))
+        if na_beira and na_beira >= SEM_CURVA * depois:
+            return True
+    return False
+
+
 def medidas(alfa):
-    """O tamanho e o lugar do produto na foto, em partes dela, se ele encosta na beirada e de quantos pedaços soltos ele é."""
+    """O tamanho e o lugar do produto na foto, em partes dela, se a beira dela o corta e de quantos pedaços soltos ele é."""
     dentro = (alfa > 0.5).astype(np.uint8)
     altura, largura = dentro.shape
     if not dentro.any():
-        return {"area": 0.0, "largura": 0.0, "altura": 0.0, "esquerda": 0.0, "alto": 0.0, "encosta": False, "pedacos": 0}
+        return {"area": 0.0, "largura": 0.0, "altura": 0.0, "esquerda": 0.0, "alto": 0.0, "cortado": False, "pedacos": 0}
     linhas, colunas = np.where(dentro)
     quantos, _marcas, dados, _centros = cv2.connectedComponentsWithStats(dentro, connectivity=8)
-    folga = max(1, round(0.004 * largura))
     return {"area": round(float(dentro.mean()), 4), "largura": round((int(colunas.max()) - int(colunas.min())) / largura, 4),
             "altura": round((int(linhas.max()) - int(linhas.min())) / altura, 4),
             "esquerda": round(int(colunas.min()) / largura, 4), "alto": round(int(linhas.min()) / altura, 4),
-            "encosta": bool(colunas.min() < folga or colunas.max() >= largura - folga or linhas.min() < folga
-                            or linhas.max() >= altura - folga),
+            "cortado": bool(cortado(dentro)),
             "pedacos": int(sum(1 for k in range(1, quantos) if dados[k, cv2.CC_STAT_AREA] > 0.004 * dentro.size))}
 
 
@@ -141,7 +152,7 @@ def por_que_nao_serve(do_produto, foto, lado_menor=LADO_MENOR):
     """Por que o recorte não dá um comercial, pelas medidas dele; "" quando dá."""
     if do_produto["area"] < AREA_MINIMA or min(foto.shape[:2]) < lado_menor:
         return PEQUENO
-    if do_produto["encosta"]:
+    if do_produto["cortado"]:
         return CORTADO
     return "" if do_produto["pedacos"] <= PEDACOS else SOLTO
 
