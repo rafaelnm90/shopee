@@ -54,7 +54,6 @@ SEM_O_LOGIN = "o site do afiliado pediu o login"
 SEM_O_ARQUIVO = "o arquivo do Exportar não ficou pronto"
 SEM_AS_COLUNAS = "o arquivo dos cliques veio com outras colunas"
 SEM_O_PERIODO = "o período não entrou no relatório de cliques"
-OUTRO_FIM = "o período tem de acabar no dia que o site já traz (ontem)"
 # Os arquivos que este programa já trouxe: numa leitura logo depois da outra, o da primeira ainda parece o de agora.
 _JA_TRAZIDOS = set()
 
@@ -189,24 +188,31 @@ def _dias_do_periodo(periodo):
     return {(de + timedelta(days=n)).strftime("%Y-%m-%d") for n in range((ate - de).days + 1)}
 
 
+def _teclas_ate(marcado, dia):
+    """As teclas que levam o dia marcado no calendário do site até outro: os meses, o dia 1º e os dias."""
+    meses = (dia.year - marcado.year) * 12 + dia.month - marcado.month
+    return (["KEYCODE_PAGE_DOWN" if meses > 0 else "KEYCODE_PAGE_UP"] * abs(meses) + ["KEYCODE_MOVE_HOME"]
+            + ["KEYCODE_DPAD_RIGHT"] * (dia.day - 1))
+
+
 def escolher_o_periodo(d, pausa, periodo):
     """
     O período do relatório (as duas datas, dd/mm/aaaa) e o Pesquisar. Só o filtro da página muda, até ela ser aberta de novo. O toque
-    num dos campos abre o calendário do site por cima deles, sempre com o cursor na data do começo, e nem o Tab o leva à do fim: só a
-    do começo é escrita, tecla por tecla, e a do fim tem de ser a que o site já traz, o dia de ontem.
+    num dos campos abre o calendário do site por cima deles, com o teclado nos dias, e não no campo: o que se digita não entra. As
+    teclas andam pelo dia marcado, a partir do começo que está valendo, e o Enter escolhe o começo e, depois, o fim. O calendário não
+    aparece na leitura da tela: quem diz que deu certo são os dois campos.
     """
     campos = _datas(_tela(d))
     if len(campos) != 2:
         raise SemOsCliques(SEM_O_PERIODO)
-    if campos[1]["texto"].strip() != periodo[1]:
-        raise SemOsCliques(OUTRO_FIM)
+    marcado = datetime.strptime(campos[0]["texto"].strip(), "%d/%m/%Y")
     _tocar(d, campos[0])
     pausa(3)
-    d.shell(["input", "keyevent", "KEYCODE_MOVE_END"] + ["KEYCODE_DEL"] * len("dd/mm/aaaa"))
-    d.shell(["input", "text", periodo[0]])
-    pausa(1)
-    d.shell(["input", "keyevent", "KEYCODE_ENTER"])
-    pausa(2)
+    for data in periodo:
+        dia = datetime.strptime(data, "%d/%m/%Y")
+        d.shell(["input", "keyevent"] + _teclas_ate(marcado, dia) + ["KEYCODE_ENTER"])
+        marcado = dia
+        pausa(2)
     lista = _tela(d)
     botao = _com(lista, PESQUISAR)
     if not botao or [campo["texto"].strip() for campo in _datas(lista)] != list(periodo):
